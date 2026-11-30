@@ -435,6 +435,73 @@ static void spl_cut_install(void) {
 static void spl_cut_restore(void) {
     if(spl_cut_installed && pres_site_uninstall(SPL_CUT_SITE,SPL_CUT,spl_cut_patched)) spl_cut_installed=0;
 }
+/* The request's first walk, per player too (#88). X4 refuses a new line to the player while any line in progress in its
+ * set (the walk 0x561fcd..0x56203f) has a priority (+0x58) above the request's (its priority, one less without the
+ * interrupt flag), whoever's line that is: 29 Nov hz2, both players crossed into the Tide in one tick; player 1's computer
+ * started its warning and player 2's computer's request of the same line in that tick was refused (SPEECH_REQUEST result=0
+ * state 0/0): player 2 had the warning's notice and click but no voice. The test of one line (0x562028: state 7 skipped,
+ * then X4's compare and its jl 0x561e87, the refusal path) goes through ours: another player's line (its speaker's owner
+ * as spl_cut reads it, an unnoted speaker slot 1's) never holds the request back; the requesting player's lines, and every
+ * line outside a request of ours, meet X4's own compare. Canonical: the owners come from MD frames and scopes, noted the
+ * same on every client, and the request's owner as for its cut; never this client's own slot. Pinned: the walk. Status
+ * first=installed/same/other/plain. */
+#define SPL_FIRST_WALK 0x561fcdu
+#define SPL_FIRST_WALK_SIZE 0x73u
+#define SPL_FIRST_WALK_SHA "9377ac67e64743948fb533650cc4a162a548b1e2fc6ac4aa2160e2d7a7eaeab4"
+#define SPL_FIRST_SITE 0x562028u          /* cmp r10d,7 / je 0x562040: 41 83 fa 07 74 (one 16-byte block) */
+#define SPL_FIRST_COMPARE 0x562032u       /* X4's jl 0x561e87 after its cmp r11d,[r9+0x58] */
+#define SPL_FIRST_NEXT 0x562040u          /* the walk's in-order step */
+#define SPL_FIRST_STUB 0x9c0u             /* on the slots' near page (0x9a0..0xa3f free) */
+#define SPL_FIRST_STUB_SIZE 0x60u
+static const unsigned char spl_first_head[5]={0x41,0x83,0xfa,0x07,0x74};
+static unsigned char spl_first_patched[5];
+static int spl_first_installed;
+static volatile LONG64 spl_first_same_n,spl_first_other,spl_first_plain;
+static int spl_first_pins(const unsigned char *base) {return hash_ok(base+SPL_FIRST_WALK,SPL_FIRST_WALK_SIZE,SPL_FIRST_WALK_SHA);}
+/* 1: X4's compare decides (the requesting player's line, or no request of ours); 0: another player's line goes on. */
+static unsigned char spl_first_same(const unsigned char *sd) {
+    if(!spl_armed || !stats.active || GetCurrentThreadId()!=ui_thread || !spl_request_data) {InterlockedIncrement64(&spl_first_plain);return 1;}
+    const unsigned owner=spl_speaker_owner((void*)sd);
+    if((owner?owner:1u)==spl_request_owner) {InterlockedIncrement64(&spl_first_same_n);return 1;}
+    InterlockedIncrement64(&spl_first_other);return 0;
+}
+/* The stub (X4's own walk registers live: rcx the node, r8 the set's first node, r9 the line, r10d its state, r11d the
+ * request's priority, r12 the walk's constant; rsp 16-aligned in the body): X4's state-7 skip, then spl_first_same with
+ * the volatile ones kept; the requester's player: X4's compare into its jl; another's: equal flags, the jl not taken. */
+static void spl_first_stub_write(unsigned char *p,const void *fn,const void *compare,const void *next) {
+    static const unsigned char code[70]={
+        0x41,0x83,0xfa,0x07,                              /*  0 cmp r10d,7 */
+        0x74,0x3a,                                        /*  4 je next (64) */
+        0x51,0x41,0x50,0x41,0x51,0x41,0x52,0x41,0x53,     /*  6 push rcx, r8, r9, r10, r11 */
+        0x48,0x83,0xec,0x28,                              /* 15 sub rsp,0x28 */
+        0x4c,0x89,0xc9,                                   /* 19 mov rcx,r9 */
+        0xff,0x15,0x2c,0x00,0x00,0x00,                    /* 22 call [rip+44]: fn at 72 */
+        0x48,0x83,0xc4,0x28,                              /* 28 add rsp,0x28 */
+        0x41,0x5b,0x41,0x5a,0x41,0x59,0x41,0x58,0x59,     /* 32 pop r11, r10, r9, r8, rcx */
+        0x84,0xc0,                                        /* 41 test al,al */
+        0x74,0x0a,                                        /* 43 jz other (55) */
+        0x45,0x3b,0x59,0x58,                              /* 45 cmp r11d,[r9+0x58] (X4's) */
+        0xff,0x25,0x19,0x00,0x00,0x00,                    /* 49 jmp [rip+25]: compare at 80 */
+        0x45,0x39,0xdb,                                   /* 55 other: cmp r11d,r11d */
+        0xff,0x25,0x10,0x00,0x00,0x00,                    /* 58 jmp [rip+16]: compare at 80 */
+        0xff,0x25,0x12,0x00,0x00,0x00};                   /* 64 next: jmp [rip+18]: next at 88 */
+    memset(p,0xcc,SPL_FIRST_STUB_SIZE);memcpy(p,code,sizeof(code));
+    memcpy(p+72,&fn,8);memcpy(p+80,&compare,8);memcpy(p+88,&next,8);
+}
+static void spl_first_install(void) {
+    DWORD old,ignored;
+    if(spl_first_installed || !spl_queue_installed || !pslot_page || !spl_first_pins(image) || memcmp(pnat_base+SPL_FIRST_SITE,spl_first_head,5)) return;
+    if(!VirtualProtect(pslot_page,PVIEW_PAGE,PAGE_READWRITE,&old)) return;
+    spl_first_stub_write(pslot_page+SPL_FIRST_STUB,(const void*)spl_first_same,pnat_base+SPL_FIRST_COMPARE,pnat_base+SPL_FIRST_NEXT);
+    if(!VirtualProtect(pslot_page,PVIEW_PAGE,PAGE_EXECUTE_READ,&ignored)) return;
+    FlushInstructionCache(GetCurrentProcess(),pslot_page,PVIEW_PAGE);
+    const int32_t rel=(int32_t)((intptr_t)(pslot_page+SPL_FIRST_STUB)-(intptr_t)(pnat_base+SPL_FIRST_SITE+5));
+    spl_first_patched[0]=0xe9;memcpy(spl_first_patched+1,&rel,4);
+    if(pview_cas(SPL_FIRST_SITE,spl_first_head,spl_first_patched,5)) spl_first_installed=1;
+}
+static void spl_first_restore(void) {
+    if(spl_first_installed && pview_cas(SPL_FIRST_SITE,spl_first_patched,spl_first_head,5)) spl_first_installed=0;
+}
 static unsigned char spl_option(void *config,const char *key,unsigned char fallback) {
     const unsigned char on=(spl_option_original?spl_option_original:(spl_option_fn)(image+SPL_OPTION))(config,key,fallback);
     if(on && spl_armed && stats.active && GetCurrentThreadId()==ui_thread) {
@@ -569,6 +636,7 @@ static void spl_lines_install(void) {
     spl_lines_tried=1;
     spl_queue_install();   /* on its own: the notes it takes are read by the four calls below when they are there */
     spl_cut_install();     /* with the request's hook: the request's player */
+    spl_first_install();   /* the same player's lines alone hold a request back */
     spl_finish_install();  /* rows only */
     spl_pick_install();    /* on its own too: without the four calls below nothing is noted and it picks as X4 does */
     if(!hash_ok(image+SPL_OPTION,SPL_OPTION_HEAD,SPL_OPTION_SHA) || !hash_ok(image+SPL_SPEAKER,SPL_SPEAKER_SIZE,SPL_SPEAKER_SHA) ||
@@ -586,6 +654,7 @@ static void spl_lines_install(void) {
 }
 static void spl_lines_restore(void) {
     spl_finish_restore();
+    spl_first_restore();
     spl_cut_restore();
     spl_queue_restore();
     spl_pick_restore();
@@ -629,13 +698,14 @@ static void spl_restore(void) {
 }
 static int spl_status(char *out,size_t capacity) {
     int n=snprintf(out,capacity,"armed=%d muted=%d site=%04x frames=%llu toggles=%llu catchup=%llu far=%llu near=%llu unknown=%llu stage=%s "
-        "owned=%llu/%llu/%llu lines=%d/%lld/%lld/%lld cues=%d/%lld/%lld subtitles=%d/%lld cut=%d/%lld/%lld/%lld/%lld finish=%d/%lld durs=%lld",
+        "owned=%llu/%llu/%llu lines=%d/%lld/%lld/%lld cues=%d/%lld/%lld subtitles=%d/%lld cut=%d/%lld/%lld/%lld/%lld finish=%d/%lld durs=%lld first=%d/%lld/%lld/%lld",
         spl_armed,spl_muted,speak_mute_site(),(unsigned long long)spl_frames,(unsigned long long)spl_toggles,(unsigned long long)spl_catchup,
         (unsigned long long)spl_far,(unsigned long long)spl_near,(unsigned long long)spl_unknown,spl_stage,
         (unsigned long long)spl_owner_frames,(unsigned long long)spl_owner_played,(unsigned long long)spl_owner_muted,
         spl_lines_installed,(long long)spl_lines_noted,(long long)spl_lines_played,(long long)spl_lines_muted,
         spl_queue_installed,(long long)spl_cues_noted,(long long)spl_cues_cleared,spl_pick_installed,(long long)spl_pick_hidden,
         spl_cut_installed,(long long)spl_cut_calls,(long long)spl_cut_ended,(long long)spl_cut_none,(long long)spl_cut_plain,
-        spl_finish_installed,(long long)spl_finish_calls,(long long)spl_dur_changes);
+        spl_finish_installed,(long long)spl_finish_calls,(long long)spl_dur_changes,
+        spl_first_installed,(long long)spl_first_same_n,(long long)spl_first_other,(long long)spl_first_plain);
     return n>0 && (size_t)n<capacity?n:0;
 }

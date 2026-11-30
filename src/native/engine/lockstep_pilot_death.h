@@ -1059,9 +1059,61 @@ static void pvehk_scan_restore(void) {
  * runs them again; the disengaged post's call (0x72bcab) is re-pointed to pvehk_computer_post. Both routines' entries are
  * the UI replay's (its pins read them first, before this module's first pass installs), so the pins start behind them:
  * 0x72bf40..0x72c0b1 and 0x72bb20..0x72bcb0. The sites are checked every gate tick (221 player sound,
- * why=computer_site_lost). Not covered: the computer's other signals (entering_atmosphere 0x711bd4,
- * entering_hazardous_region 0x711e5e) from U::Player's update, which runs for P_k outside every scope.
- * Status computer=on/installed/seen/forwarded/unscoped. */
+ * why=computer_site_lost).
+ * The computer's two signals from U::Player's own update (28 Nov, #88: players 2..N got no hazard warning; player 1
+ * heard Betty's "Danger! Hazardous region detected." in the Tide's sector). U::Player::vfunc674 runs for every player
+ * object, P_k too, outside every scope; its hazard check (lockstep_hazard_check.h, on the tick grid for every player)
+ * signals 'entering_hazardous_region' to that player's computer (0x703ac0 at 0x711d9c; the event built 0x711db1..0x711e3c;
+ * posted at 0x711e5e, immediate), and its atmosphere check 'entering_atmosphere' the same way (posted at 0x711bd4).
+ * BettyNotifications speaks line 708 / 704 for them; for P_k the signal reached its own computer only. Both posts are
+ * answered as the autopilot's are: the hazard post's call crosses a 16-byte block, so the two instructions before it
+ * (mov rdx,rsi; mov rcx,rdi at 0x711e58, six bytes in one block, inside the hazard check's pinned block, whose hash reads
+ * them as X4's while they are this jump: lockstep_hazard_check.h hzc_block_ok) jump to a stub that calls the note with
+ * (rdi, rsi, xmm2) and runs them again; the atmosphere post's call (0x711bd4, in one block) is re-pointed to
+ * pvehk_computer_post. The note opens slot k's scope there (no scope is open in the update) and forwards the event; the
+ * cue's frame is slot k's, its line voiced on client k only. Every client alike: the update and its checks are the
+ * simulation's, on the same ticks. The cue's cooldowns are kept per player by the notifications' patch
+ * (tools/dev/native_gate_quiet_notifications.xml: the player entity's own time of its last warning, as X4 keeps one for
+ * its one player). Pinned: the hazard check's block (its own pin, the patch read as X4's) with the post's call and its
+ * string, the atmosphere's build and post 0x711b45..0x711bd9 with its string. A build without them keeps X4's posts.
+ * Status computer=on/installed/seen/forwarded/unscoped/player signals installed (hazard, atmosphere). */
+#define PVEHK_COMPUTER_HAZARD 0x711e58u              /* mov rdx,rsi; mov rcx,rdi before the hazard post's call at 0x711e5e */
+#define PVEHK_COMPUTER_HAZARD_RESUME 0x711e5eu
+#define PVEHK_COMPUTER_HAZARD_NAME 0x2b4a9f0u        /* "entering_hazardous_region" (its lea at 0x711ded) */
+#define PVEHK_COMPUTER_ATMOSPHERE 0x711bd4u          /* call 0x99a3f0: the atmosphere post */
+#define PVEHK_COMPUTER_ATMOSPHERE_PIN 0x711b45u
+#define PVEHK_COMPUTER_ATMOSPHERE_PIN_SIZE 0x94u
+#define PVEHK_COMPUTER_ATMOSPHERE_SHA "95f5ba39f7188e21d174782baa19b1451270fcd3f4d2238011cde5d9e6a96092"
+#define PVEHK_COMPUTER_ATMOSPHERE_NAME 0x2b4aa10u    /* "entering_atmosphere" (its lea at 0x711b63) */
+#define PVEHK_COMPUTER_HAZARD_STUB 0xb00u            /* on the slots' near page (free from 0xb00 to 0xbff, 28 Nov), PSND_STUB_ROOM */
+#define PVEHK_COMPUTER_ATMOSPHERE_STUB 0xbc0u        /* ...and the 0x20 after it */
+static const unsigned char pvehk_computer_hazard_movs[6]={0x48,0x8b,0xd6,0x48,0x8b,0xcf};   /* mov rdx,rsi; mov rcx,rdi */
+static int pvehk_computer_player_pins_ok,pvehk_computer_hazard_installed,pvehk_computer_atmosphere_installed,pvehk_hazard_click_installed;
+static unsigned char pvehk_computer_hazard_patched[6],pvehk_computer_atmosphere_patched[5],pvehk_hazard_click_patched[5];
+/* The warning's click (#88, with the signal): the same check, when a hazard is near, plays region_radiation_01 every 0.25
+ * to 2 s (0x7120c5: XSfx 0x14e94f0, its emitter r8 = 0x9f7de0(), the universe's player's +0x30 interface). For P_k's
+ * Move that is player 1's interface, so player k's clicks sounded at player 1's place: on client 1 as player 1's own
+ * (beside its listener), on client k only where player 1 was near. The call goes to pvehk_hazard_click: while the Move
+ * of a slot k's player runs (lockstep_hazard_check.h hzc_moving, the player timer's wrapper), the emitter is that
+ * player's own +0x30, as X4's is its own player's; anything else X4's. Presentation only (the click's own draw at
+ * 0x7120e8 is after it, unchanged). The call lies in one block inside the hazard check's pinned block (read as X4's while
+ * it is this call: hzc_block_ok); the sound start 0x14e94f0 pinned. Status computer=...: clicks moved/kept. */
+#define PVEHK_HAZARD_CLICK HZC_CLICK_CALL            /* call 0x14e94f0 */
+#define PVEHK_HAZARD_SOUND 0x14e94f0u
+#define PVEHK_HAZARD_SOUND_SIZE 0x9au
+#define PVEHK_HAZARD_SOUND_SHA "c6341a89f5403d65aaacf6aa1cf3f56a5f7b77c4328eef78a0b4f826722565bb"
+#define PVEHK_HAZARD_CLICK_STUB 0xbe0u               /* on the slots' near page, after the atmosphere's */
+#define PVEHK_PLAYER_SOUND_INTERFACE 0x30u           /* a player's sound interface (0x9f7de0's +0x30) */
+typedef uintptr_t (*pvehk_sound_fn)(void*,void*,void*,void*,void*,void*,int,float,float,short,double,int,void*,void*);
+static volatile LONG64 pvehk_clicks_moved,pvehk_clicks_kept;
+static pvehk_sound_fn pvehk_sound_test;   /* tests: in place of 0x14e94f0 */
+static uintptr_t pvehk_hazard_click(void *manager,void *sound,void *emitter,void *r9,void *a5,void *a6,int a7,float a8,float a9,short a10,
+                                    double a11,int a12,void *a13,void *a14) {
+    unsigned char *const moving=(unsigned char*)hzc_moving;int moved=0;
+    for(unsigned k=2;moving && !moved && k<=PILOT_SLOTS;k++) if(pslots[k].player==moving) {emitter=moving+PVEHK_PLAYER_SOUND_INTERFACE;moved=1;}
+    InterlockedIncrement64(moved?&pvehk_clicks_moved:&pvehk_clicks_kept);
+    return (pvehk_sound_test?pvehk_sound_test:(pvehk_sound_fn)(void*)(pnat_base+PVEHK_HAZARD_SOUND))(manager,sound,emitter,r9,a5,a6,a7,a8,a9,a10,a11,a12,a13,a14);
+}
 #define PVEHK_COMPUTER_ENGAGED 0x72c0a6u             /* mov rdx,r14; mov rcx,rsi before the engaged post at 0x72c0ac */
 #define PVEHK_COMPUTER_ENGAGED_RESUME 0x72c0acu
 #define PVEHK_COMPUTER_ENGAGED_PIN 0x72bf40u
@@ -1126,12 +1178,46 @@ static uintptr_t pvehk_computer_post(unsigned char *source,unsigned char *event,
     if(pvehk_computer_post_test) return pvehk_computer_post_test(source,event,time,immediate);
     return ((uintptr_t(*)(void*,void*,double,unsigned char))(void*)(pnat_base+PVEHK_EVENT_POST_NOW))(source,event,time,immediate);
 }
+/* The player update's two posts (above): each a call of the immediate post after its event's build, with its signal's
+ * name; the hazard check's block as X4 shipped it (its hash reads this module's patch as X4's bytes). */
+static uint32_t pvehk_call_target(unsigned site) {int32_t rel;memcpy(&rel,image+site+1,4);return site+5u+(uint32_t)rel;}
+static uint32_t pvehk_lea_target(unsigned site) {int32_t rel;memcpy(&rel,image+site+3,4);return site+7u+(uint32_t)rel;}
+static int pvehk_computer_player_pins(void) {
+    static const char hazard[]="entering_hazardous_region",atmosphere[]="entering_atmosphere";
+    return hzc_block_ok() && image[PVEHK_COMPUTER_HAZARD_RESUME]==0xe8 && pvehk_call_target(PVEHK_COMPUTER_HAZARD_RESUME)==PVEHK_EVENT_POST_NOW &&
+        !memcmp(image+0x711dedu,"\x48\x8d\x05",3) && pvehk_lea_target(0x711dedu)==PVEHK_COMPUTER_HAZARD_NAME &&
+        image[PVEHK_HAZARD_CLICK]==0xe8 && pvehk_call_target(PVEHK_HAZARD_CLICK)==PVEHK_HAZARD_SOUND &&
+        hash_ok(image+PVEHK_HAZARD_SOUND,PVEHK_HAZARD_SOUND_SIZE,PVEHK_HAZARD_SOUND_SHA) &&
+        !memcmp(image+PVEHK_COMPUTER_HAZARD_NAME,hazard,sizeof(hazard)) &&
+        hash_ok(image+PVEHK_COMPUTER_ATMOSPHERE_PIN,PVEHK_COMPUTER_ATMOSPHERE_PIN_SIZE,PVEHK_COMPUTER_ATMOSPHERE_SHA) &&
+        image[PVEHK_COMPUTER_ATMOSPHERE]==0xe8 && pvehk_call_target(PVEHK_COMPUTER_ATMOSPHERE)==PVEHK_EVENT_POST_NOW &&
+        pvehk_lea_target(0x711b63u)==PVEHK_COMPUTER_ATMOSPHERE_NAME && !memcmp(image+PVEHK_COMPUTER_ATMOSPHERE_NAME,atmosphere,sizeof(atmosphere));
+}
 /* gate.computer_forward(1): before the first tick, with the forward armed; installed at this module's first pass. */
 static int pvehk_computer_arm(void) {
     if(pvehk_computer_on) return 1;
     if(!pvehk_forward_on || !stats.active || stats.issued || GetCurrentThreadId()!=ui_thread || !pvehk_computer_pins() ||
        memcmp(image+PVEHK_COMPUTER_ENGAGED,pvehk_computer_movs,6)) return 0;
+    pvehk_computer_player_pins_ok=pvehk_computer_player_pins() && !memcmp(image+PVEHK_COMPUTER_HAZARD,pvehk_computer_hazard_movs,6);
     pvehk_computer_seen=pvehk_computer_forwarded=pvehk_computer_unscoped=0;pvehk_computer_on=1;return 1;
+}
+/* The player update's two sites (with the autopilot's, after them): each ours by CAS, or neither. */
+static void pvehk_computer_player_install(void) {
+    static const unsigned char load[]={0x48,0x89,0xf9,0x48,0x89,0xf2};   /* mov rcx,rdi; mov rdx,rsi (the time is in xmm2 already) */
+    if(!pvehk_computer_player_pins_ok || pvehk_computer_hazard_installed || pvehk_computer_atmosphere_installed || !pslot_page) return;
+    if(!pres_site_install(PVEHK_COMPUTER_ATMOSPHERE,PVEHK_EVENT_POST_NOW,PVEHK_COMPUTER_ATMOSPHERE_STUB,(void*)pvehk_computer_post,pvehk_computer_atmosphere_patched)) return;
+    pvehk_computer_atmosphere_installed=1;
+    if(!psnd_site_install(PVEHK_COMPUTER_HAZARD,pvehk_computer_hazard_movs,6,PVEHK_COMPUTER_HAZARD_STUB,load,sizeof(load),(const void*)pvehk_computer_note,
+                          PSND_OUT_NONE,0,pvehk_computer_hazard_movs,6,PVEHK_COMPUTER_HAZARD_RESUME,pvehk_computer_hazard_patched)) {
+        if(pres_site_uninstall(PVEHK_COMPUTER_ATMOSPHERE,PVEHK_EVENT_POST_NOW,pvehk_computer_atmosphere_patched)) pvehk_computer_atmosphere_installed=0;
+        return;
+    }
+    memcpy(hzc_post_patched,pvehk_computer_hazard_patched,6);hzc_post_ours=1;   /* the hazard check's hash reads it as X4's */
+    pvehk_computer_hazard_installed=1;
+    {   const int32_t rel=(int32_t)(PVEHK_HAZARD_SOUND-(PVEHK_HAZARD_CLICK+5u));hzc_click_original[0]=0xe8;memcpy(hzc_click_original+1,&rel,4);}
+    if(pres_site_install(PVEHK_HAZARD_CLICK,PVEHK_HAZARD_SOUND,PVEHK_HAZARD_CLICK_STUB,(void*)pvehk_hazard_click,pvehk_hazard_click_patched)) {
+        memcpy(hzc_click_patched,pvehk_hazard_click_patched,5);hzc_click_ours=1;pvehk_hazard_click_installed=1;
+    }
 }
 static void pvehk_computer_install(void) {
     static const unsigned char load[]={0x48,0x89,0xf1,0x4c,0x89,0xf2};   /* mov rcx,rsi; mov rdx,r14 (the time is in xmm2 already) */
@@ -1142,17 +1228,31 @@ static void pvehk_computer_install(void) {
         (void)pres_site_uninstall(PVEHK_COMPUTER_DISENGAGED,PVEHK_EVENT_POST_NOW,pvehk_computer_disengaged_patched);return;
     }
     pvehk_computer_installed=1;
+    pvehk_computer_player_install();
 }
 static int pvehk_computer_intact(void) {
     return !pvehk_computer_installed || (!memcmp(pnat_base+PVEHK_COMPUTER_ENGAGED,pvehk_computer_engaged_patched,6) &&
-                                         !memcmp(pnat_base+PVEHK_COMPUTER_DISENGAGED,pvehk_computer_disengaged_patched,5));
+                                         !memcmp(pnat_base+PVEHK_COMPUTER_DISENGAGED,pvehk_computer_disengaged_patched,5) &&
+                                         (!pvehk_computer_hazard_installed || !memcmp(pnat_base+PVEHK_COMPUTER_HAZARD,pvehk_computer_hazard_patched,6)) &&
+                                         (!pvehk_computer_atmosphere_installed || !memcmp(pnat_base+PVEHK_COMPUTER_ATMOSPHERE,pvehk_computer_atmosphere_patched,5)) &&
+                                         (!pvehk_hazard_click_installed || !memcmp(pnat_base+PVEHK_HAZARD_CLICK,pvehk_hazard_click_patched,5)));
 }
 static void pvehk_computer_restore(void) {
     if(!pvehk_computer_installed) return;
     pvehk_computer_installed=0;   /* the note does nothing from here on */
     const int a=pview_cas(PVEHK_COMPUTER_ENGAGED,pvehk_computer_engaged_patched,pvehk_computer_movs,6);
     const int b=pres_site_uninstall(PVEHK_COMPUTER_DISENGAGED,PVEHK_EVENT_POST_NOW,pvehk_computer_disengaged_patched);
-    if(!a || !b) pvehk_computer_installed=1;   /* not ours any more: the check names it */
+    int c=1,d=1;
+    if(pvehk_computer_hazard_installed && (c=pview_cas(PVEHK_COMPUTER_HAZARD,pvehk_computer_hazard_patched,pvehk_computer_hazard_movs,6))) {
+        pvehk_computer_hazard_installed=0;hzc_post_ours=0;
+    }
+    if(pvehk_computer_atmosphere_installed && (d=pres_site_uninstall(PVEHK_COMPUTER_ATMOSPHERE,PVEHK_EVENT_POST_NOW,pvehk_computer_atmosphere_patched)))
+        pvehk_computer_atmosphere_installed=0;
+    int e=1;
+    if(pvehk_hazard_click_installed && (e=pres_site_uninstall(PVEHK_HAZARD_CLICK,PVEHK_HAZARD_SOUND,pvehk_hazard_click_patched))) {
+        pvehk_hazard_click_installed=0;hzc_click_ours=0;
+    }
+    if(!a || !b || !c || !d || !e) pvehk_computer_installed=1;   /* not ours any more: the check names it */
 }
 /* ---- player sound: the tick check of this package's sites (stop 221, PSND_STOP_REASON) ----
  * lockstep_pilot_present.h's sound entry and sound source, the computer's two sites above. Status PLAYER_SOUND. */
@@ -1165,8 +1265,9 @@ static int psnd_check(void) {
     return 0;
 }
 static int pvehk_computer_status(char *out,size_t capacity) {
-    const int n=snprintf(out,capacity," computer=%d/%d/%lld/%lld/%lld",pvehk_computer_on,pvehk_computer_installed,(long long)pvehk_computer_seen,
-        (long long)pvehk_computer_forwarded,(long long)pvehk_computer_unscoped);
+    const int n=snprintf(out,capacity," computer=%d/%d/%lld/%lld/%lld/%d%d%d/%lld/%lld",pvehk_computer_on,pvehk_computer_installed,(long long)pvehk_computer_seen,
+        (long long)pvehk_computer_forwarded,(long long)pvehk_computer_unscoped,pvehk_computer_hazard_installed,pvehk_computer_atmosphere_installed,
+        pvehk_hazard_click_installed,(long long)pvehk_clicks_moved,(long long)pvehk_clicks_kept);
     return n>0 && (size_t)n<capacity?n:0;
 }
 /* ---- a slot's player's sector, zone and cluster changes for the scripts nobody owns (with native_gate_shared_listeners) ----

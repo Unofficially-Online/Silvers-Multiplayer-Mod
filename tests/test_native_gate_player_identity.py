@@ -712,7 +712,7 @@ class MdScriptTests(unittest.TestCase):
                          [('replace', notice % cue) for cue in ('OnDockingGranted', 'OnDockingAborted', 'OnDocked')])
         # ...and cancels the AutoSave tree once the players are named (each PC's own autosave option and a save on one
         # client reset it apart; issue 120's audit): a root cue, nothing else.
-        self.assertEqual([(e.tag, e.get('sel')) for e in notes[4:]], [('add', '/mdscript/cues')])
+        self.assertEqual([(e.tag, e.get('sel')) for e in notes[4:5]], [('add', '/mdscript/cues')])
         off, = notes[4]
         self.assertEqual((off.tag, off.get('name'), off.get('instantiate'), off.get('checkinterval')), ('cue', 'X4LAN_SessionAutoSaveOff', None, '1s'))
         self.assertEqual([(e.tag, e.attrib) for e in off.find('conditions')], [('check_value', {'value': 'global.$X4LAN_Players?'})])
@@ -727,6 +727,24 @@ class MdScriptTests(unittest.TestCase):
                 self.assertEqual(len(node), 1)
                 param = node[0].find('actions/signal_cue_instantly').get('param')
                 self.assertEqual(' '.join(e.text.replace(actors, '', 1).split()), ' '.join(param.split()))
+        # ...and keeps the computer's hazard and atmosphere warning times per player (#88): the stock condition and its
+        # variable on the player's entity, nothing else (the stock rule and cooldown otherwise as X4's).
+        branch = ("/mdscript/cues/cue[@name='Init']/cues/cue[@name='BettyNotifications']/actions/do_elseif[@value=\"event.param == "
+                  "'%s'\"]/do_if/%s")
+        cooldowns = (('entering_hazardous_region', 'LastHazardRegionTime'), ('entering_atmosphere', 'LastAtmosphereTime'))
+        self.assertEqual([(e.tag, e.get('sel')) for e in notes[5:]],
+                         [('replace', branch % (signal, part)) for signal, _ in cooldowns for part in ('@value', 'set_value/@name')])
+        for (signal, var), (value, name) in zip(cooldowns, zip(notes[5::2], notes[6::2])):
+            self.assertEqual(name.text, 'player.entity.$X4LAN_' + var)
+            self.assertEqual(value.text.count('player.entity.$X4LAN_' + var), 2)
+            if stock is not None:   # X4's condition with its variable on the player's entity, nothing else changed
+                node = [c for c in ET.fromstring(stock).iter('cue') if c.get('name') == 'BettyNotifications']
+                self.assertEqual(len(node), 1)
+                branches = [b for b in node[0].find('actions') if b.get('value') == "event.param == '%s'" % signal]
+                self.assertEqual(len(branches), 1)
+                stock_value = branches[0].find('do_if').get('value')
+                self.assertEqual(value.text, stock_value.replace('$' + var, 'player.entity.$X4LAN_' + var))
+                self.assertEqual(branches[0].find('do_if/set_value').get('name'), '$' + var)
 
     # Every patch of a stock script selects exactly one node of that script (the read-only x4-re copies, when present):
     # a selector that misses or hits twice would leave X4's script as it was or patch the wrong place.

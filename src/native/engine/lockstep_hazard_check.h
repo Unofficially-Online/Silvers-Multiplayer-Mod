@@ -77,9 +77,28 @@ static double hzc_wrote_due,hzc_wrote_click;   /* what the last before wrote (on
 static int hzc_wrote,hzc_wrote_due_tick;
 static hzc_clock_fn hzc_clock_override;   /* tests only; NULL reads X4's clock */
 static const char *hzc_stage="idle";
+/* Two sites of the block are re-pointed for players 2..N (lockstep_pilot_death.h, the computer's player signals and the
+ * warning's click): the six bytes before the signal post's call (mov rdx,rsi; mov rcx,rdi at HZC_POST_MOVS) become a
+ * jump to a stub of that module, and the click's sound call (HZC_CLICK_CALL) a call of its wrapper. The block's hash
+ * reads each as X4's while it is exactly that patch (hzc_post_patched / hzc_click_patched, set when it is made). */
+#define HZC_POST_MOVS 0x711e58u
+#define HZC_CLICK_CALL 0x7120c5u
+static const unsigned char hzc_post_original[6]={0x48,0x8b,0xd6,0x48,0x8b,0xcf};
+static unsigned char hzc_post_patched[6],hzc_click_original[5],hzc_click_patched[5];
+static int hzc_post_ours,hzc_click_ours;
+static int hzc_block_ok(void) {
+    if(!hzc_post_ours && !hzc_click_ours) return hash_ok(image+HZC_BLOCK,HZC_BLOCK_SIZE,HZC_BLOCK_SHA);
+    unsigned char copy[HZC_BLOCK_SIZE];
+    if(!read_local(image+HZC_BLOCK,copy,HZC_BLOCK_SIZE)) return 0;
+    unsigned char *const post=copy+(HZC_POST_MOVS-HZC_BLOCK),*const click=copy+(HZC_CLICK_CALL-HZC_BLOCK);
+    if(hzc_post_ours && !memcmp(post,hzc_post_patched,sizeof(hzc_post_patched))) memcpy(post,hzc_post_original,sizeof(hzc_post_original));
+    if(hzc_click_ours && !memcmp(click,hzc_click_patched,sizeof(hzc_click_patched))) memcpy(click,hzc_click_original,sizeof(hzc_click_original));
+    return hash_ok(copy,HZC_BLOCK_SIZE,HZC_BLOCK_SHA);
+}
+/* The player object whose Move runs now (the timer's wrapper, below; NULL between them): the click's wrapper asks. */
+static void *hzc_moving;
 static int hzc_pins(void) {
-    return hash_ok(image+HZC_BLOCK,HZC_BLOCK_SIZE,HZC_BLOCK_SHA) && hash_ok(image+HZC_INIT,HZC_INIT_SIZE,HZC_INIT_SHA) &&
-        hash_ok(image+HZC_CLOCK,HZC_CLOCK_SIZE,HZC_CLOCK_SHA);
+    return hzc_block_ok() && hash_ok(image+HZC_INIT,HZC_INIT_SIZE,HZC_INIT_SHA) && hash_ok(image+HZC_CLOCK,HZC_CLOCK_SIZE,HZC_CLOCK_SHA);
 }
 static unsigned hzc_hz(void) {return gate_tick_hz?gate_tick_hz:30u;}
 /* A check tick for this object: once a game second, once per object (index 0: no place, no once-rule). */
@@ -88,7 +107,7 @@ static int hzc_due(uint64_t tick,unsigned index) {
     return index>=HZC_INDEXES || !index || hzc_index_tick[index]!=tick;
 }
 static void hzc_before(void *self,uint64_t tick,unsigned index) {
-    ++hzc_calls;hzc_wrote=0;
+    ++hzc_calls;hzc_wrote=0;hzc_moving=self;
     unsigned char *p=(unsigned char*)self;double due=0,click=0,hold=0;
     if(!p || !read_local(p+HZC_DUE,&due,8) || !read_local(p+HZC_CLICK_DUE,&click,8) || !read_local(p+HZC_HOLD,&hold,8)) {++hzc_unreadable;return;}
     const double real=(hzc_clock_override?hzc_clock_override:(hzc_clock_fn)(void*)(image+HZC_CLOCK))();
@@ -101,6 +120,7 @@ static void hzc_before(void *self,uint64_t tick,unsigned index) {
     hzc_wrote=1;hzc_wrote_due_tick=now;
 }
 static void hzc_after(void *self,uint64_t tick,unsigned index) {
+    hzc_moving=NULL;
     if(!hzc_wrote) return;
     hzc_wrote=0;
     unsigned char *p=(unsigned char*)self;double due=0,click=0,interval=-1.0;

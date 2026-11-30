@@ -24,7 +24,14 @@
      joiner, the joiner's load) resets the tree on that client alone: cue instances, runtime IDs and timers apart as
      soon as two players' options differ, which real players' do. Once the probe has named the players
      (global.$X4LAN_Players, the same ticks on every client, kept in the session's saves), X4LAN_SessionAutoSaveOff
-     cancels the tree on every client; the session saves by its own periodic saves. Without the gate it never fires. -->
+     cancels the tree on every client; the session saves by its own periodic saves. Without the gate it never fires.
+
+     The ship computer's hazard and atmosphere warnings for every player (#88, 28 Nov). BettyNotifications keeps the time
+     of its last "Danger! Hazardous region detected." (and "Danger! Entering atmosphere.") on its script's root cue, one
+     time for the one player of a stock game, and stays silent for a minute (five seconds) after it. With every player's
+     signal handed to it in that player's scope (lockstep_pilot_death.h, the computer's player signals), one player's
+     warning silenced the next player's for that minute. Here each player's own time is kept on its own entity
+     (player.entity is that player in its scope), with the stock rule and the stock cooldowns. -->
 <diff>
  <add sel="/mdscript/cues/cue[@name='Init']/cues/cue[@name='PlayerDiscountCommission']/conditions">
   <check_value value="not @md.$X4LAN_QuietRelations"/>
@@ -42,4 +49,8 @@
    </actions>
   </cue>
  </add>
+ <replace sel="/mdscript/cues/cue[@name='Init']/cues/cue[@name='BettyNotifications']/actions/do_elseif[@value=&quot;event.param == 'entering_hazardous_region'&quot;]/do_if/@value">not @player.entity.$X4LAN_LastHazardRegionTime or player.age ge player.entity.$X4LAN_LastHazardRegionTime + (param.cooldown.entering_hazardous_region * [player.timewarp.factor, 1].max)</replace>
+ <replace sel="/mdscript/cues/cue[@name='Init']/cues/cue[@name='BettyNotifications']/actions/do_elseif[@value=&quot;event.param == 'entering_hazardous_region'&quot;]/do_if/set_value/@name">player.entity.$X4LAN_LastHazardRegionTime</replace>
+ <replace sel="/mdscript/cues/cue[@name='Init']/cues/cue[@name='BettyNotifications']/actions/do_elseif[@value=&quot;event.param == 'entering_atmosphere'&quot;]/do_if/@value">not @player.entity.$X4LAN_LastAtmosphereTime or player.age ge player.entity.$X4LAN_LastAtmosphereTime + (param.cooldown.entering_atmosphere * [player.timewarp.factor, 1].max)</replace>
+ <replace sel="/mdscript/cues/cue[@name='Init']/cues/cue[@name='BettyNotifications']/actions/do_elseif[@value=&quot;event.param == 'entering_atmosphere'&quot;]/do_if/set_value/@name">player.entity.$X4LAN_LastAtmosphereTime</replace>
 </diff>

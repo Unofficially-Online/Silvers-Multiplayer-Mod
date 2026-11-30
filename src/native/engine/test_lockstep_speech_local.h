@@ -197,6 +197,29 @@ static void test_speech_local(void) {
         spl_request_data=sds[2];assert(spl_cut(sds[1],0x7fffffff)==1 && test_cut_got==sds[0]); /* never the requester itself */
         spl_request_data=NULL;assert(spl_cut(sds[1],0x7fffffff)==1 && test_cut_got==sds[1] && spl_cut_plain==1);   /* not ours: X4's */
         assert(spl_cut_calls==7 && spl_cut_ended==6 && spl_cut_none==1);
+        /* The first walk (spl_first_same, #88): the requesting player's line meets X4's compare, another player's never holds
+         * the request back; an unnoted speaker is slot 1's; outside a request of ours, X4's compare for every line. */
+        spl_first_same_n=spl_first_other=spl_first_plain=0;
+        spl_request_data=sds[3];spl_request_owner=2;
+        assert(spl_first_same(sds[0])==1 && spl_first_same(sds[2])==1 && spl_first_same(sds[1])==0);   /* 2's, 2's, slot 1's */
+        spl_request_owner=1;assert(spl_first_same(sds[1])==1 && spl_first_same(sds[0])==0);
+        spl_request_owner=3;assert(!spl_first_same(sds[0]) && !spl_first_same(sds[1]) && !spl_first_same(sds[2]));   /* slot 3: none of theirs */
+        spl_request_data=NULL;assert(spl_first_same(sds[1])==1 && spl_first_same(sds[0])==1);
+        assert(spl_first_same_n==3 && spl_first_other==5 && spl_first_plain==2);
+        {const int a=spl_armed;spl_armed=0;spl_request_data=sds[3];spl_request_owner=3;assert(spl_first_same(sds[0])==1 && spl_first_plain==3);spl_armed=a;}
+        {char status[1024];assert(spl_status(status,sizeof(status))>0 && strstr(status," first=0/3/5/3"));}
+        spl_first_same_n=spl_first_other=spl_first_plain=0;spl_request_data=NULL;
+        /* The stub as written: X4's state-7 skip, the call of ours, X4's compare into its jl, equal flags for another's line. */
+        {static unsigned char stub[SPL_FIRST_STUB_SIZE];const void *fn=(const void*)spl_first_same,*cmp_at=(const void*)0x1111,*next_at=(const void*)0x2222;
+         spl_first_stub_write(stub,fn,cmp_at,next_at);
+         int32_t d;void *got;
+         memcpy(&d,stub+24,4);memcpy(&got,stub+28+d,8);assert(stub[22]==0xff && stub[23]==0x15 && got==fn);
+         memcpy(&d,stub+51,4);memcpy(&got,stub+55+d,8);assert(got==cmp_at);
+         memcpy(&d,stub+60,4);memcpy(&got,stub+64+d,8);assert(got==cmp_at);
+         memcpy(&d,stub+66,4);memcpy(&got,stub+70+d,8);assert(got==next_at);
+         assert(stub[4]==0x74 && 6+stub[5]==64 && stub[43]==0x74 && 45+stub[44]==55);
+         assert(!memcmp(stub,"\x41\x83\xfa\x07",4) && !memcmp(stub+45,"\x45\x3b\x59\x58",4) && !memcmp(stub+55,"\x45\x39\xdb",3));
+         }
         char cut_rows[SPL_ROWS*420];assert(spl_rows_text(cut_rows,sizeof(cut_rows))>0 && strstr(cut_rows,"SPEECH_CUT tick=") &&
             strstr(cut_rows," owner=2 scope=0 first=5eec0003 ended=5eec0002 candidates=3 own=2") && strstr(cut_rows," ended=0 candidates=3 own=0"));
         spl_cut_begin=spl_cut_end=NULL;spl_cut_original=NULL;spl_request_data=NULL;spl_request_owner=0;memset(spl_speakers,0,sizeof(spl_speakers));
@@ -238,6 +261,15 @@ static void test_speech_pick_native_image(const char *path) {
     at[SPL_CUT_WALK+0x10]^=0x01;assert(!spl_cut_pins(at));at[SPL_CUT_WALK+0x10]^=0x01;
     at[SPL_CUT_NEXT+2]^=0x01;assert(!spl_cut_pins(at));at[SPL_CUT_NEXT+2]^=0x01;
     at[SPL_CUT+0x20]^=0x01;assert(!spl_cut_pins(at));at[SPL_CUT+0x20]^=0x01;assert(spl_cut_pins(at));
+    /* The first walk (#88): pinned; the site is X4's state-7 test in one 16-byte block; X4's compare and jl after it, the jl
+     * to the refusal path that also takes the higher-priority case of a request to an NPC; the step after the site's je. */
+    assert(spl_first_pins(at) && ((SPL_FIRST_SITE+4u)&~15u)==(SPL_FIRST_SITE&~15u) && !memcmp(at+SPL_FIRST_SITE,spl_first_head,5));
+    assert(at[SPL_FIRST_SITE+5]==(unsigned char)(SPL_FIRST_NEXT-(SPL_FIRST_SITE+6u)));                 /* je 0x562040 */
+    assert(!memcmp(at+0x56202e,"\x45\x3b\x59\x58",4) && at[SPL_FIRST_COMPARE]==0x0f && at[SPL_FIRST_COMPARE+1]==0x8c);
+    {int32_t jl=0;memcpy(&jl,at+SPL_FIRST_COMPARE+2,4);assert(SPL_FIRST_COMPARE+6u+(uint32_t)jl==0x561e87u);}
+    assert(!memcmp(at+SPL_FIRST_NEXT,"\x48\x8b\x41\x10",4));                                           /* mov rax,[rcx+0x10] */
+    assert(!memcmp(at+0x561ff0,"\x4c\x8b\x49\x20",4) && !memcmp(at+0x561ff4,"\x45\x8b\x51\x10",4));   /* r9 the line, r10d its state */
+    at[SPL_FIRST_WALK+0x40]^=0x01;assert(!spl_first_pins(at));at[SPL_FIRST_WALK+0x40]^=0x01;assert(spl_first_pins(at));
     VirtualFree(at,0,MEM_RELEASE);
     printf("speech pick native image: the subtitle picker and its two set operands pinned; tests PASS\n");
 }

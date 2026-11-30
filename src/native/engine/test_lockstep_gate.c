@@ -1372,7 +1372,7 @@ int main(int argc,char **argv) {
     test_pilot_deliver();
     test_pilot_place();
     test_player_sound_stubs();
-    test_player_sound_rules();
+    test_player_sound_rules();test_hazard_click_rules();
     test_player_sound_play();
     test_anim_listeners();
     test_undock_screen();

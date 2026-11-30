@@ -109,8 +109,43 @@ static unsigned char tpsnd_entry[0x18];static unsigned char *tpsnd_lookup_source
 static unsigned char *tpsnd_lookup(void *source,unsigned type) {assert(type==91u);tpsnd_lookup_source=source;return tpsnd_entry;}
 static unsigned tpsnd_owner(const unsigned char *cue) {(void)cue;return 0;}
 static unsigned tpsnd_posts;
+/* slot 8's player and computer (the player update's signals, #88: any slot) */
+static unsigned char tpsnd_p8[0x80],tpsnd_computer8[0x40];
+static void *tpsnd_computer_of8(void *player,void **out) {return player==tpsnd_p8?(*out=tpsnd_computer8,out):tpsnd_computer_of(player,out);}
 static uintptr_t tpsnd_post(void *source,void *event,double time,unsigned char immediate) {
     assert(source==tpsnd_computer[2] && event && time==7.0 && immediate==1);++tpsnd_posts;return 0x55;
+}
+/* The warning's click (#88): while a slot k's player's Move runs (hzc_moving), the click's emitter is that player's own
+ * +0x30 interface; player 1's Move and no Move keep X4's; every other argument goes through as it came. Slots 2, 3, 8. */
+static void *tpsnd_click_emitter;static int tpsnd_click_calls,tpsnd_click_args_ok;
+static uintptr_t tpsnd_click_sound(void *manager,void *sound,void *emitter,void *r9,void *a5,void *a6,int a7,float a8,float a9,short a10,
+                                   double a11,int a12,void *a13,void *a14) {
+    ++tpsnd_click_calls;tpsnd_click_emitter=emitter;
+    tpsnd_click_args_ok=manager==(void*)0x1111 && sound==(void*)0x2222 && r9==(void*)0x4444 && a5==(void*)0x5555 && a6==(void*)0x6666 && a7==7 &&
+        a8==8.5f && a9==9.25f && a10==(short)-10 && a11==11.125 && a12==0x11 && a13==(void*)0x1313 && a14==(void*)0x1414;
+    return 0x77;
+}
+static void test_hazard_click_rules(void) {
+    static unsigned char p2[0x80],p3[0x80],p8[0x80],p1[0x80];
+    const pslot_slot kept2=pslots[2],kept3=pslots[3],kept8=pslots[8];void *const moving_was=hzc_moving;
+    const LONG64 moved=pvehk_clicks_moved,kept=pvehk_clicks_kept;
+    pslots[2].player=p2;pslots[3].player=p3;pslots[8].player=p8;pvehk_sound_test=tpsnd_click_sound;tpsnd_click_calls=0;
+    unsigned char *const slots[3]={p2,p3,p8},*const x4=(unsigned char*)0x9f30;
+    for(unsigned i=0;i<3;i++) {
+        hzc_moving=slots[i];tpsnd_click_args_ok=0;
+        assert(pvehk_hazard_click((void*)0x1111,(void*)0x2222,x4,(void*)0x4444,(void*)0x5555,(void*)0x6666,7,8.5f,9.25f,-10,11.125,0x11,(void*)0x1313,(void*)0x1414)==0x77);
+        assert(tpsnd_click_emitter==slots[i]+PVEHK_PLAYER_SOUND_INTERFACE && tpsnd_click_args_ok);
+    }
+    /* player 1's Move, no Move, a player of no slot: X4's emitter */
+    void *const others[3]={p1,NULL,(void*)0x5150};
+    for(unsigned i=0;i<3;i++) {
+        hzc_moving=others[i];tpsnd_click_args_ok=0;
+        (void)pvehk_hazard_click((void*)0x1111,(void*)0x2222,x4,(void*)0x4444,(void*)0x5555,(void*)0x6666,7,8.5f,9.25f,-10,11.125,0x11,(void*)0x1313,(void*)0x1414);
+        assert(tpsnd_click_emitter==x4 && tpsnd_click_args_ok);
+    }
+    assert(tpsnd_click_calls==6 && pvehk_clicks_moved==moved+3 && pvehk_clicks_kept==kept+3);
+    pslots[2]=kept2;pslots[3]=kept3;pslots[8]=kept8;pvehk_sound_test=NULL;hzc_moving=moving_was;pvehk_clicks_moved=moved;pvehk_clicks_kept=kept;
+    printf("hazard click: slots 2, 3 and 8 play their warning click from their own player, player 1's Move and none keep X4's, every argument through; tests PASS\n");
 }
 static void test_player_sound_rules(void) {
     const pslot_slot kept2=pslots[2],kept3=pslots[3];unsigned char *const first=pslot_p1,*const base=pnat_base,*const page_was=pslot_page;
@@ -183,12 +218,22 @@ static void test_player_sound_rules(void) {
         pstk_scope_slot=3;pvehk_computer_post_test=tpsnd_post;tpsnd_posts=0;
         assert(pvehk_computer_post(tpsnd_computer[2],(unsigned char*)event,7.0,1)==0x55 && tpsnd_posts==1 && tpsnd_cue_calls==3 && tpsnd_cue_slot[2]==3);
         pvehk_computer_post_test=NULL;
+        /* Slot 8 (the player update's hazard or atmosphere signal, outside every scope: the note opens slot 8's scope and
+         * hands it the event as slots 2 and 3 above); the scope's slot is 8 during the cue's call. */
+        {   const pslot_slot kept8=pslots[8];
+            memset(&pslots[8],0,sizeof(pslots[8]));memset(tpsnd_computer8,0,sizeof(tpsnd_computer8));
+            pslots[8].player=tpsnd_p8;pslots[8].seated=1;pvehk_computer_fn=tpsnd_computer_of8;
+            assert(pvehk_computer_slot(tpsnd_computer8)==8);
+            pstk_scope_slot=8;const unsigned calls=tpsnd_cue_calls;
+            pvehk_computer_note(tpsnd_computer8,(unsigned char*)event,7.0);
+            assert(tpsnd_cue_calls==calls+1 && tpsnd_cue_slot[calls<4?calls:3]==8 && tpsnd_cue_source[calls<4?calls:3]==tpsnd_computer[0] && pstk_scope_slot==8);
+            pslots[8]=kept8;pvehk_computer_fn=tpsnd_computer_of;pvehk_computer_seen--;pvehk_computer_forwarded--;}
         /* The notices' rule reads a computer's ID as its slot's (lockstep_mission_owners.h): 1, 2, 3; not with the rule off. */
         assert(mpp_slot_by_id(0x9100)==1 && mpp_slot_by_id(0x9101)==2 && mpp_slot_by_id(0x9102)==3 && !mpp_slot_by_id(0x9103) && !mpp_slot_by_id(0));
         assert(pvehk_computer_slot_by_id(0x9102)==3);
         pslots[3].seated=0;assert(!pvehk_computer_slot_by_id(0x9102));pslots[3].seated=1;
         pvehk_computer_installed=0;assert(!mpp_slot_by_id(0x9101) && !mpp_slot_by_id(0x9100));
-        char status[128];assert(pvehk_computer_status(status,sizeof(status))>0 && !strcmp(status," computer=1/0/7/3/1"));
+        char status[128];assert(pvehk_computer_status(status,sizeof(status))>0 && !strcmp(status," computer=1/0/7/3/1/000/0/0"));
         pvehk_forward_lookup_test=NULL;pvehk_forward_owner_test=NULL;pvehk_forward_on=on_was;pvehk_computer_fn=NULL;pvehk_computer_on=0;
         memcpy(image+SCRIPT_RNG_CUE_VT+0x20,&slot_was,8);pvehk_computer_seen=pvehk_computer_forwarded=pvehk_computer_unscoped=0;}
     /* The sites on a region of the image's shape: each one ours by CAS, the stub on the near page, the tick check names
@@ -211,6 +256,44 @@ static void test_player_sound_rules(void) {
         pvehk_computer_restore();
         assert(!pvehk_computer_installed && !memcmp(region+PVEHK_COMPUTER_ENGAGED,pvehk_computer_movs,6) && !memcmp(region+PVEHK_COMPUTER_DISENGAGED,disengaged,5));
         pvehk_computer_on=0;pvehk_computer_install();assert(!pvehk_computer_installed);   /* not armed: nothing */
+        /* The player update's two sites (#88) with the autopilot's two: the atmosphere post re-pointed, the hazard post's
+         * two movs a jump to a stub that calls the note with (rdi, rsi) and runs them again, the hazard check told the
+         * patch; the tick check names either one lost; all back by CAS. Without their pins: the autopilot's only. */
+        {   unsigned char *const big=VirtualAlloc(NULL,0x30000,MEM_COMMIT|MEM_RESERVE,PAGE_READWRITE);assert(big);
+            unsigned char *const r2=big-0x710000u;   /* the RVAs 0x710000..0x740000 */
+            pnat_base=r2;
+            memcpy(r2+PVEHK_COMPUTER_ENGAGED,pvehk_computer_movs,6);
+            {const int32_t rel=(int32_t)(PVEHK_EVENT_POST_NOW-(PVEHK_COMPUTER_DISENGAGED+5u));r2[PVEHK_COMPUTER_DISENGAGED]=0xe8;memcpy(r2+PVEHK_COMPUTER_DISENGAGED+1,&rel,4);}
+            {const int32_t rel=(int32_t)(PVEHK_EVENT_POST_NOW-(PVEHK_COMPUTER_ATMOSPHERE+5u));r2[PVEHK_COMPUTER_ATMOSPHERE]=0xe8;memcpy(r2+PVEHK_COMPUTER_ATMOSPHERE+1,&rel,4);}
+            memcpy(r2+PVEHK_COMPUTER_HAZARD,pvehk_computer_hazard_movs,6);
+            {const int32_t rel=(int32_t)(PVEHK_EVENT_POST_NOW-(PVEHK_COMPUTER_HAZARD_RESUME+5u));r2[PVEHK_COMPUTER_HAZARD_RESUME]=0xe8;memcpy(r2+PVEHK_COMPUTER_HAZARD_RESUME+1,&rel,4);}
+            {const int32_t rel=(int32_t)(PVEHK_HAZARD_SOUND-(PVEHK_HAZARD_CLICK+5u));r2[PVEHK_HAZARD_CLICK]=0xe8;memcpy(r2+PVEHK_HAZARD_CLICK+1,&rel,4);}
+            unsigned char atmosphere[5],click[5];memcpy(atmosphere,r2+PVEHK_COMPUTER_ATMOSPHERE,5);memcpy(click,r2+PVEHK_HAZARD_CLICK,5);
+            pvehk_computer_on=1;pvehk_computer_player_pins_ok=0;pvehk_computer_install();
+            assert(pvehk_computer_installed && !pvehk_computer_hazard_installed && !pvehk_computer_atmosphere_installed && !hzc_post_ours &&
+                   !memcmp(r2+PVEHK_COMPUTER_HAZARD,pvehk_computer_hazard_movs,6) && !memcmp(r2+PVEHK_COMPUTER_ATMOSPHERE,atmosphere,5));
+            pvehk_computer_restore();assert(!pvehk_computer_installed);
+            pvehk_computer_player_pins_ok=1;pvehk_computer_install();
+            assert(pvehk_computer_installed && pvehk_computer_hazard_installed && pvehk_computer_atmosphere_installed && hzc_post_ours &&
+                   !memcmp(hzc_post_patched,pvehk_computer_hazard_patched,6) && psnd_check() && pvehk_computer_intact());
+            assert(pvehk_hazard_click_installed && hzc_click_ours && !memcmp(hzc_click_patched,pvehk_hazard_click_patched,5) && !memcmp(hzc_click_original,click,5));
+            {int32_t rel;memcpy(&rel,r2+PVEHK_HAZARD_CLICK+1,4);assert(r2[PVEHK_HAZARD_CLICK]==0xe8 && r2+PVEHK_HAZARD_CLICK+5+rel==npage+PVEHK_HAZARD_CLICK_STUB);
+             void *to=NULL;memcpy(&to,npage+PVEHK_HAZARD_CLICK_STUB+6,8);assert(to==(void*)pvehk_hazard_click);}
+            {int32_t rel;memcpy(&rel,r2+PVEHK_COMPUTER_HAZARD+1,4);
+             assert(r2[PVEHK_COMPUTER_HAZARD]==0xe9 && r2[PVEHK_COMPUTER_HAZARD+5]==0x90 && r2+PVEHK_COMPUTER_HAZARD+5+rel==npage+PVEHK_COMPUTER_HAZARD_STUB);
+             assert(!memcmp(npage+PVEHK_COMPUTER_HAZARD_STUB,"\x50\x51\x52",3));
+             memcpy(&rel,r2+PVEHK_COMPUTER_ATMOSPHERE+1,4);assert(r2+PVEHK_COMPUTER_ATMOSPHERE+5+rel==npage+PVEHK_COMPUTER_ATMOSPHERE_STUB);
+             void *to=NULL;memcpy(&to,npage+PVEHK_COMPUTER_ATMOSPHERE_STUB+6,8);assert(to==(void*)pvehk_computer_post);}
+            assert(!memcmp(hzc_post_original,pvehk_computer_hazard_movs,6) && HZC_POST_MOVS==PVEHK_COMPUTER_HAZARD);   /* the hazard check reads what is ours */
+            r2[PVEHK_COMPUTER_HAZARD+5]=0xcc;assert(!psnd_check() && !strcmp(psnd_why,"computer_site_lost"));r2[PVEHK_COMPUTER_HAZARD+5]=0x90;psnd_why="-";
+            r2[PVEHK_COMPUTER_ATMOSPHERE+4]^=1;assert(!psnd_check() && !strcmp(psnd_why,"computer_site_lost"));r2[PVEHK_COMPUTER_ATMOSPHERE+4]^=1;
+            psnd_why="-";r2[PVEHK_HAZARD_CLICK+2]^=1;assert(!psnd_check() && !strcmp(psnd_why,"computer_site_lost"));r2[PVEHK_HAZARD_CLICK+2]^=1;psnd_why="-";
+            pvehk_computer_restore();
+            assert(!pvehk_computer_installed && !pvehk_computer_hazard_installed && !pvehk_computer_atmosphere_installed && !hzc_post_ours &&
+                   !memcmp(r2+PVEHK_COMPUTER_HAZARD,pvehk_computer_hazard_movs,6) && !memcmp(r2+PVEHK_COMPUTER_ATMOSPHERE,atmosphere,5) &&
+                   !memcmp(r2+PVEHK_COMPUTER_ENGAGED,pvehk_computer_movs,6));
+            assert(!pvehk_hazard_click_installed && !hzc_click_ours && !memcmp(r2+PVEHK_HAZARD_CLICK,click,5));
+            pvehk_computer_player_pins_ok=0;pvehk_computer_on=0;pnat_base=region;VirtualFree(big,0,MEM_RELEASE);}
         /* the sound start's entry */
         pnat_base=block-0x14e8000u;memcpy(pnat_base+PRES_SOURCE,pres_source_head,PRES_SOURCE_HEAD);
         assert(pres_source_install() && pres_source_installed && psnd_check());
@@ -492,6 +575,34 @@ static void test_player_sound_native_image(const char *path) {
      memcpy(&rel,image+0x72bc27+3,4);assert(!strcmp((const char*)image+0x72bc2eu+(uint32_t)rel,"autopilot_disengaged"));}
     assert(tpsnd_call_target(image,0x72bfc8)==SPL_SPEAKER && tpsnd_call_target(image,0x72bb6f)==SPL_SPEAKER);  /* the computer: 0x703ac0(player) */
     assert(PVEHK_COMPUTER_ENGAGED_PIN>=0x72bf20u+7u && PVEHK_COMPUTER_DISENGAGED_PIN>=0x72bb10u+5u);             /* behind the UI replay's entry patches */
+    /* The player update's two posts (#88): both the immediate post of the player's computer's signal, their names; the
+     * hazard post's call crosses a 16-byte block, the two movs before it do not; the atmosphere's call lies in one. The
+     * hazard check's block hash reads exactly the patch as X4's bytes, nothing else. */
+    assert(pvehk_computer_player_pins() && !memcmp(image+PVEHK_COMPUTER_HAZARD,pvehk_computer_hazard_movs,6) &&
+           ((PVEHK_COMPUTER_HAZARD+5u)&~15u)==(PVEHK_COMPUTER_HAZARD&~15u) && ((PVEHK_COMPUTER_HAZARD_RESUME+4u)&~15u)!=(PVEHK_COMPUTER_HAZARD_RESUME&~15u) &&
+           ((PVEHK_COMPUTER_ATMOSPHERE+4u)&~15u)==(PVEHK_COMPUTER_ATMOSPHERE&~15u));
+    assert(tpsnd_call_target(image,0x711d9c)==SPL_SPEAKER && !memcmp(image+0x711da1,"\x48\x8b\xbd\x38\x01\x00\x00",7));   /* rdi = 0x703ac0(player) */
+    assert(!memcmp(image+0x711bce,"\x49\x8b\xd5\x48\x8b\xce",6));   /* the atmosphere's: rcx = rsi (the computer), rdx = r13 (the event) */
+    assert(HZC_BLOCK<=PVEHK_COMPUTER_HAZARD && PVEHK_COMPUTER_HAZARD+6u<=HZC_BLOCK+HZC_BLOCK_SIZE && HZC_POST_MOVS==PVEHK_COMPUTER_HAZARD);
+    {   unsigned char was[6],patched_was[6];static const unsigned char fake[6]={0xe9,0x11,0x22,0x33,0x44,0x90};const int ours_was=hzc_post_ours;
+        memcpy(was,image+PVEHK_COMPUTER_HAZARD,6);memcpy(patched_was,hzc_post_patched,6);
+        memcpy(hzc_post_patched,fake,6);hzc_post_ours=1;assert(hzc_pins());                 /* told, not made yet */
+        memcpy(image+PVEHK_COMPUTER_HAZARD,fake,6);assert(hzc_pins());                       /* made */
+        image[PVEHK_COMPUTER_HAZARD+5]=0xcc;assert(!hzc_pins());                            /* something else */
+        memcpy(image+PVEHK_COMPUTER_HAZARD,fake,6);hzc_post_ours=0;assert(!hzc_pins());      /* not told */
+        memcpy(image+PVEHK_COMPUTER_HAZARD,was,6);assert(hzc_pins());
+        memcpy(hzc_post_patched,patched_was,6);hzc_post_ours=ours_was;}
+    /* ...and the click's call (one block, inside the hazard check's): read as X4's while it is exactly the patch */
+    assert(HZC_BLOCK<=PVEHK_HAZARD_CLICK && PVEHK_HAZARD_CLICK+5u<=HZC_BLOCK+HZC_BLOCK_SIZE && ((PVEHK_HAZARD_CLICK+4u)&~15u)==(PVEHK_HAZARD_CLICK&~15u));
+    assert(tpsnd_call_target(image,0x71207f)==0x9f7de0u && image[0x7120bb]==0x4c && image[0x7120bc]==0x8b && image[0x7120bd]==0xc0);   /* r8 = 0x9f7de0() */
+    {   unsigned char was[5],patched_was[5],original_was[5];static const unsigned char fake[5]={0xe8,0x55,0x66,0x77,0x08};const int ours_was=hzc_click_ours;
+        memcpy(was,image+PVEHK_HAZARD_CLICK,5);memcpy(patched_was,hzc_click_patched,5);memcpy(original_was,hzc_click_original,5);
+        memcpy(hzc_click_original,was,5);memcpy(hzc_click_patched,fake,5);hzc_click_ours=1;assert(hzc_pins());
+        memcpy(image+PVEHK_HAZARD_CLICK,fake,5);assert(hzc_pins());
+        image[PVEHK_HAZARD_CLICK+4]^=1;assert(!hzc_pins());
+        memcpy(image+PVEHK_HAZARD_CLICK,fake,5);hzc_click_ours=0;assert(!hzc_pins());
+        memcpy(image+PVEHK_HAZARD_CLICK,was,5);assert(hzc_pins());
+        memcpy(hzc_click_patched,patched_was,5);memcpy(hzc_click_original,original_was,5);hzc_click_ours=ours_was;}
     /* The animated shot: pinned to its site, the shot in r14 from the entry on, its target and cutscene where the camera shot has them. */
     assert(hash_ok(image+VCAM_ANIMATED_FN,VCAM_ANIMATED_SIZE,VCAM_ANIMATED_SHA) && VCAM_ANIMATED_FN+VCAM_ANIMATED_SIZE==VCAM_SITE_ANIMATED);
     assert(!memcmp(image+0x10e2361,"\x4c\x8b\xf1\x48\x83\xc1\x20\xe8",8) && tpsnd_call_target(image,0x10e2368)==0x1102ae0u);

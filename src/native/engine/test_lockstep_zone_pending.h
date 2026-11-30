@@ -41,8 +41,8 @@ static void test_zone_pending(void) {
  * (18 Nov: the zone pending stub over the area jobs' probe stub; the first resource probe ended both clients). Every
  * stub and trampoline the modules place there, each in its own bytes and inside the page. */
 static void test_near_page(void) {
-    struct {const char *name;unsigned at,size;} used[80];unsigned n=0;
-    #define NEAR_STUB(what,offset,bytes) do {assert(n<80);used[n].name=what;used[n].at=(offset);used[n].size=(bytes);n++;} while(0)
+    struct {const char *name;unsigned at,size;} used[96];unsigned n=0;
+    #define NEAR_STUB(what,offset,bytes) do {assert(n<96);used[n].name=what;used[n].at=(offset);used[n].size=(bytes);n++;} while(0)
     NEAR_STUB("the slots' update",0,0x40);NEAR_STUB("refill",PRES_STUB_OFFSET,0x20);NEAR_STUB("pick",PRES_PICK_STUB,0x20);NEAR_STUB("game over",PDEATH_STUB,0x20);
     NEAR_STUB("foot update",PFSLOT_STUB,0x20);NEAR_STUB("kill guard",PFBODY_KILL_STUB,0x20);NEAR_STUB("lookup",PSLOT_LOOKUP_STUB,0x20);
     NEAR_STUB("enter",PVEHK_ENTER_STUB,0x20);NEAR_STUB("fade",PVEHK_FADE_STUB,0x20);NEAR_STUB("fade trampoline",PVEHK_FADE_TRAMPOLINE,0x20);
@@ -67,6 +67,9 @@ static void test_near_page(void) {
     NEAR_STUB("fullscreen end",MFS_LEAVE_STUB,PSND_STUB_ROOM);NEAR_STUB("fullscreen end done",MFS_DONE_STUB,PSND_STUB_ROOM);
     NEAR_STUB("fullscreen listener",MFS_LISTENER_STUB,PSND_STUB_ROOM);NEAR_STUB("fullscreen presentation",MFS_ENTER_STUB,0x20);NEAR_STUB("fullscreen key event",MFS_RAISE_STUB,0x20);
     NEAR_STUB("sound play",PRES_PLAY_STUB,PSND_STUB_ROOM);NEAR_STUB("doors",PFDOOR_STUB,0x20);NEAR_STUB("doors trampoline",PFDOOR_TRAMPOLINE,0x20);
+    NEAR_STUB("speech finish",SPL_FINISH_STUB,0x20);NEAR_STUB("speech finish trampoline",SPL_FINISH_TRAMPOLINE,0x20);
+    NEAR_STUB("speech cut",SPL_CUT_STUB,0x20);NEAR_STUB("speech first walk",SPL_FIRST_STUB,SPL_FIRST_STUB_SIZE);
+    NEAR_STUB("computer hazard",PVEHK_COMPUTER_HAZARD_STUB,PSND_STUB_ROOM);NEAR_STUB("computer atmosphere",PVEHK_COMPUTER_ATMOSPHERE_STUB,0x20);NEAR_STUB("hazard click",PVEHK_HAZARD_CLICK_STUB,0x20);
     #undef NEAR_STUB
     for(unsigned i=0;i<n;i++) {
         assert(used[i].at+used[i].size<=PVIEW_PAGE);
