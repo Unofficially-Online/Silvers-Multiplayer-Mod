@@ -116,7 +116,7 @@ D.ON={
  -- A hot joiner's load hands out other BodyIDs (hq129: 61 of 71 live bodies), and Jolt sorted each island's contacts by them
  -- (a docking transport's four contacts solved in another order at 21921, the census of 22200 apart).
  {'native_gate_island_order',true,'native_gate_world_identities','island contacts solved in an order keyed alike on every client'},
- {'native_gate_solver_init',true,'','every motion solver (of an Agent or a PlayerController) starts from zero bytes: the first steps of a new solver read bytes its constructors leave unset, heap residue that differs per client'},
+ {'native_gate_solver_init',true,'','the simulation objects X4 builds (2,299 pinned allocations: motion solvers, Agents, flight models, behaviours, movement controllers, AI contexts, components) start from zero bytes, filled at the allocation before X4 writes them: the bytes their constructors leave unset otherwise hold heap residue that differs per client'},
  -- Which body of a contact pair is body 1 (the narrow phase's space, the contact caches' keys, the constraint's r1 + u) was
  -- Jolt's lower BodyID: a joiner's or another process's BodyIDs can turn a pair round. Every client runs it, so the Linux
  -- gate needs the twin before Windows and Linux players share a session.
@@ -409,6 +409,10 @@ D.DIAGNOSTIC={
  {'native_gate_contact_diag','CONTACT rows'},
  {'native_gate_constraint_diag','CONSTRAINT rows: the fixture contact constraints at the velocity solve and their stored lambdas'},
  {'native_gate_fit_rows','FIT_ROW rows: the Steering flight integration calls in a tick window, arguments before and after'},
+ {'native_gate_solver_init_only','the site indices {lo,hi} the measure and cross modes of native_gate_solver_init apply to (a bisection aid; the others zero-filled)'},
+ {'native_gate_solver_init_fill','the byte native_gate_solver_init measure and cross fill with (default 165 = 0xa5, close to zero as a double; 255 = 0xff: NaN)'},
+ {'native_gate_solver_init_skip','the object families native_gate_solver_init leaves unpatched (a bit each as for _cats; bit 7 the inline-constructed blocks)'},
+ {'native_gate_solver_init_cats','the object families the measure and cross modes of native_gate_solver_init apply to (a bit each: pathing, movement, AI, physics, JPM, components, motion solvers, inline; default all), the others zero-filled'},
  {'native_gate_bank_watch','BANK_WATCH_ROW rows: hardware write watches on the pathing banks of one ship (Windows gate)'},
  {'native_gate_body_watch','BODY_WATCH_ROW rows: hardware write watches on one physics body position, with the writers chains (Windows gate)'},
  {'native_gate_contact_order','CONTACT_ORDER rows'},

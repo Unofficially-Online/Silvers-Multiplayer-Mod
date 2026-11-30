@@ -645,11 +645,16 @@ Modules (define, owner):
                                 the constructor's stores or the clock 0xe9f90 changed: block_changed; the player timer's
                                 Move wrapper or its hooks gone: timer_lost. The arming refuses without the timer: timer;
                                 the pins: pins; status HAZARD_CHECK)
-  254 SINIT_STOP_REASON         lockstep_solver_init.h (native_gate_solver_init, a default: every motion solver, an
-                                Agent's (0xe9603c) and a PlayerController's (0xd837a5, 0xd83d22, 0xd84026), is filled
-                                with zeros before its constructor 0xd47ac0 runs; a call site no longer ours or our page
-                                changed: site_changed; the constructor or a site's window changed: block_changed. The
-                                arming refuses: site, pins, memory, page, cas; status SOLVER_INIT)
+  254 SINIT_STOP_REASON         lockstep_solver_init.h (native_gate_solver_init, a default: the 2,299 pinned allocations
+                                (lockstep_solver_init_sites.h: motion solvers, Agents, flight models, behaviours, movement
+                                controllers, AI contexts, physics, JPM profiles, components, 1,817 inline-built) return
+                                zeroed blocks: each allocation call through a thunk of its site to the allocation stub,
+                                which fills the block of the pinned size before X4 has it (another size: other_size, not
+                                filled); the three in-place controller solvers through the constructor stub ('measure':
+                                0xa5 and a read-back, 'cross': zeros on slot 1 only, 'verify': no fill, allocations per
+                                site); a call no longer ours or our page changed: site_changed; a site's pinned window changed:
+                                block_changed. The arming refuses: mode, site, pins, memory, page, unwind, cas; status
+                                SOLVER_INIT, rows SOLVER_INIT_ROW and SOLVER_INIT_SITE)
   free: 109, 114-119, 122-129, 147-149, 227-229, 232, 233, 235, 243-245, 247, 255.
 Not stop reasons although named *_STOP*: PSLOT_STOP_WAIT (a wait count),
 PFIRE_STOP, PNAT_STOP_IN_MENU, PNAT_FULL_STOP (flags, 0).

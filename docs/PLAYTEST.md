@@ -3549,7 +3549,8 @@ running beside the pair: on the build-8 line at 1,612/1,621 (12 of 17 runs), on 
   go through a stub that fills the solver's 0x18f60 bytes with zeros first. The four calls are the Agent's
   (0xe9603c) and the three in-place PlayerController solvers at controller +0x3b0 (0xd837a5, 0xd83d22, 0xd84026).
   Every client's new solver then starts from the same bytes. Status `SOLVER_INIT ... agents= controllers=` (cap0: 44
-  Agent solvers and 2 controller solvers per client).
+  Agent solvers and 2 controller solvers per client). Since generalised to 2,299 pinned allocations, filled at the
+  allocation: see the next section (the status now counts fills per family, `solvers=`).
 - **Proof** (release line 7b4bb617 plus the fix, cap0 with a third X4 beside the pair): with
   `native_gate_solver_init=false` 2 of 2 runs split at 1,407; with the default 4 of 4 stayed in sync to 1,840 (three
   with the third X4 running through the whole run). The release check's satellite, 2 players: PASS 15 of 15, in sync,
@@ -3700,6 +3701,102 @@ later, live: "the HUD glitch is triggered when you fire guns at a locked target"
   (cam_aged=360 on each of clients 2 and 3, no fault). Slot 2 fighting (fix4slot2): clients 1 and 3 -0.003/+0.001 and
   -0.001/-0.008, slot 2's own HUD 0.042, in sync (slot 2's fire makes no shake: X4 makes them for view point 1's camera).
 - Not yet: the shake of client k's own shots and hits (X4 makes it for view point 1's camera only).
+
+## Every simulation object from zero bytes: 2,299 pinned allocations (28 Nov; offline audit, one-X4 and pair runs)
+
+The motion solver was one case of a general pattern. X4's allocator 0x14b7140 does not clear memory, and X4's
+constructors leave fields and padding unset in many simulation objects. `native_gate_solver_init` (the same default,
+the same stop 254) now zero-fills the pinned allocations of the pathing, movement, AI, physics, JPM and component
+families and the motion solvers, at the allocation, before X4 stores anything into the block.
+
+- **The audit (offline, .local/audit).** A harness maps X4.exe with its relocations, imports and unwind tables, points
+  the allocator at its own, and runs each constructor twice, over 0xab and over 0x5c. A byte that keeps the fill both
+  times is one the constructor leaves unset. It reproduces the solver's 24,126. Unset bytes elsewhere: the Agent 0xe85360,
+  279 of 0xf90 (whole 16-byte fields at +0xf0 and +0x290); the Linear flight model 0xeb4f40, 100 of 0x4c0; the Highway
+  model 0xeb1a10, 53 of 0x270; the Player and EnterFurnace movement controllers, 212 and 148 of 0x3c0; AIScriptContext
+  0x1071ce0, 300 of 0x260 (a 256-byte block at +0x148); the behaviours BigFight 0xed1560 and SwarmDrone 0xed2a10, 22 to 54;
+  about 20 classes on one 0xf8-byte value-source base, 193 each. The Steering model, the region fields, the
+  GravidarListener, XPhys, the PlayerController and the component loaders need live game state and fault offline. A
+  static read-before-write check is not conclusive: the reads of unset offsets sit in code that several classes share.
+- **The sites** (`lockstep_solver_init_sites.h`): 479 allocations of a constant size (`mov ecx, size; ...; call
+  0x14b7140`, nothing else writing rcx in between), each followed by the block's constructor, and the three in-place
+  controller solvers. Each site's window, from the size load to the end of the constructor call, is pinned.
+  The 'inline' family (bit 7) adds 1,817 more: allocations whose block X4 builds inline, with no constructor call,
+  found by `.local/audit/scan_inline.py` (a vtable stored at +0 of the block before a ret or jmp). Examples are events
+  (TriggerAnimationEvent, WarpEvent, KillCheckEvent), movement controllers, cutscene value sources and UI conditions.
+  They include the 0xc0 LinearDecelerationController that the kill path builds at 0x517009, with 20 more of its places
+  from the lazy-load agent's list and 0xd66b6a added by hand. The two TargetSpeedController places that rebuild a
+  controller in place have no allocation, so the allocation fill does not cover them. 322 more inline sites are left out
+  (`.local/audit/collide.py`) because they lie inside a function whose RVA another module's code names, and such a
+  module's pin may read those bytes from the image directly. The speech module (lockstep_npc_deadline.h) hashes
+  1,555 bytes at 0x563d30 that way, and two inline sites there made it refuse to arm.
+  `native_gate_solver_init_skip` leaves families unpatched: skip=128 runs without the inline family.
+- **Where the fill happens.** Each site's allocation call goes through a thunk of its own (`mov r11d, site; jmp`) to an
+  allocation stub. The stub calls X4's allocator on its own frame, copying the allocator's fifth argument (its only
+  stack argument), then fills the block if the requested size is the site's pinned size. Any other size is left alone
+  and counted (`other_size`). It then returns the block to X4: calloc for those sites. The in-place controller solvers
+  have no allocation. Their constructor call (`lea rcx,[this+0x3b0]` inside the PlayerController's own constructors,
+  which write nothing at +0x3b0..+0x1930f before it) goes through a constructor stub that fills the solver's bytes.
+- **Why at the allocation.** The first version filled at the constructor call, and two kinds of site broke it.
+  - At 0xeb5de5 and 0xebe9e3 the call after the allocation runs on a container, not on the new node. The fill wiped a
+    flight model's live list, and both clients crashed at 0xeb7595 on tick 4.
+  - 21 sites store into the block before that call: `new std::string` is `[rax]=0, [rax+0x10]=0, [rax+0x18]=0xf; call
+    0x975a0` (assign); others write list heads and a -1.0f. The fill overwrote those stores. With 0xa5 X4 crashed in
+    the load at 0x19eff96 (memcpy into a string whose pointer and capacity read 0xa5a5...). With zeros the damage was
+    mostly hidden: an empty string with capacity 0 simply reallocates.
+  Filled at the allocation, every site is safe by construction.
+  rk22's four-site module (the Agent's solver 0xe9603c and the three in-place ones) has neither case. Between that
+  allocation and its call there is only a stack store, and nothing is written into the solver's bytes before the
+  in-place calls.
+- **The release line's call.** rk22's probe arms the module with `gate.solver_init()`, no arguments. This DLL takes
+  that form as rk22's own mode: zeros at the four motion-solver sites only (the 'solvers' family), every other family
+  unpatched. So an overlay whose probe comes from the release line keeps its behaviour with this DLL. This branch's
+  probe passes the mode (1 zeros, 2 measure, 3 cross, 4 verify) and the diagnostic keys; any other mode is refused.
+  Tested in `test_lockstep_solver_init.h` (the old form arms exactly the four sites of rk22's table).
+- **Modes.** true (zeros). 'verify' (no fill; each site's allocations, `SOLVER_INIT_SITE ... allocated= other_size=`).
+  'measure' (0xa5, read back a tick later: `SOLVER_INIT_ROW`). 'cross' (zeros on slot 1, 0xa5 on the others: a pair
+  parts where a residue byte is read). `native_gate_solver_init_cats` picks the families 'cross' and 'measure' apply
+  to; the others get zeros. The motion solvers are family bit 6, so cats=63 crosses everything but the known reader.
+  `native_gate_solver_init_only={lo,hi}` restricts them to a range of site indices (a bisection aid).
+- **Live, filled at the allocation** (pair runs on one PC, cap0 with a third X4 beside each run; 29 Nov):
+  - DLL b372785a. cap0 zero: in sync to 1,840, twice. cap0 full cross with 0xa5 (slot 1 zeros, slot 2 0xa5, the
+    solvers included) and cross with cats=191 (everything but the solvers), twice: all in sync. The release check's
+    satellite, 2 players: PASS 15 of 15.
+  - DLL ce5dd318 (`native_gate_solver_init_fill`). Cross with 0xff (NaN as a double or a float, all ones as an
+    integer or a pointer): cap0 with the solvers and with cats=191, the Mars battle and the busy wharf with cats=191:
+    all in sync to their ends, and no crash. The Mars battle on zero: in sync to 3,460.
+  - One X4, all sites filled with 0xa5 (measure): cap0, and on the laptop the Mars battle and the wharf, all to their
+    ends.
+  - So in these scenes no read of these blocks' unset bytes changes the simulation, whether the bytes are zero, 0xa5
+    or 0xff, and no unset pointer is followed. The cap0 split that rk22's module cured came from residue of another
+    form: real pointers or values of live objects. The cross test cannot model that; a fill of zeros makes it the
+    same on every client.
+  - The decisive A/B (30 Nov 01:00 to 01:40, cap0, a third X4 beside every pair run, each variant twice and
+    interleaved). Both off (the new DLL with `native_gate_solver_init=false`): split at 1,597 and at 1,610 (245 and 232
+    desync ticks). rk22's four-site module (DLL 5e3aecdb): in sync to 1,840 twice. The new module on zero (ce5dd318,
+    2,299 sites): in sync to 1,840 twice. The new module crossing 0xff with the solvers: in sync to 1,840. So zero at
+    the allocation cures cap0 as rk22's module does, and the cross does not part the pair: the residue that matters
+    is real data, and zeros make it the same on every client.
+  - Scenes rk22's four sites might not cover (30 Nov 05:14 to 05:52, pair runs, the takes built with the showcase
+    tree's Lua, F = rk22 6d73a441, N = ce5dd318 on zero). crisis0 (the Xenon crisis in Argon Prime, 40 ships, which
+    split at 11,882 on 27 Nov with an older DLL): F and N both in sync to 12,640. mine8 (the rid split): F and N both
+    split at 4,757 with 6,400 desync ticks each, the same. So neither scene shows a split the zero fill cures and rk22's
+    module does not; mine8's is of another class.
+- **Earlier live results** (the fill at the constructor call, before these fixes). Verify on one X4: cap0 184 sites
+  and 204,879 constructions; the Mars battle 188 and 229,752; the wharf 185 and 297,906. No construction had a block
+  other than its allocation's. cap0 zero on the pair: in sync to 1,840 twice. The Mars battle on zero: in sync to 3,460.
+  The release check's satellite, 2 players: PASS 15 of 15.
+- **Cost with the inline family** (zero, per client). cap0: about 1.06 million fills, 260 MB over 1,840 ticks (140
+  KiB a tick). The Mars battle: 1.24 to 1.30 million, 294 to 304 MB over 3,460 ticks (85 KiB a tick). The wharf: 2.3
+  million, 450 MB over 11,553 ticks (38 KiB a tick). The busiest tick, the load, is 75,000 to 87,000 fills and 8 to
+  13 MB. Without the inline family, cap0 takes about 205,000 fills and 136 MB.
+- **Time against rk22's four-site module** (30 Nov, this PC, F = rk22 6d73a441, N = this module on zero, ce5dd318).
+  The rk9 flight, `release_check perf --solo 1 --minutes 4 --repeat 2` (interleaved, x4-a, x4-b and x4-d held):
+  PASS, per tick 30,640 against 30,639 us, processor time per tick 40,083 against 39,851 us, 30.0 ticks/s both. The
+  Mars battle (two clients, 3,460 ticks, `native_gate_frame_timing`, F/N/F/N, `release_check perf-logs`): per tick
+  34,660 against 34,906 us on client 1 and 33,415 against 33,626 us on client 2 (+0.7% and +0.6%; the two F runs alone
+  differ by 0.6%), 27.3 to 27.4 ticks/s both, all four in sync. Each fill is a fresh block that its constructor then
+  writes for the most part anyway.
 
 ## Not yet
 

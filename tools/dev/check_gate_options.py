@@ -140,7 +140,7 @@ PROBE_REQUIRES_ALL = {
     'native_gate_actor_rng_all': (('true',), ('native_gate_world_identities', 'native_gate_agent_rng', 'native_gate_ship_rng')),
     'native_gate_actor_rng_ml': (('true',), ('native_gate_actor_rng_all',)),   # lockstep_ship.h ship_ml_*
     'native_gate_hazard_check': (('true',), ('native_gate_player_timer',)),   # lockstep_hazard_check.h: the timer's Move wrapper
-    'native_gate_solver_init': (('true',), ()),   # lockstep_solver_init.h: the motion solver's four constructor calls
+    'native_gate_solver_init': (('true', 'measure', 'cross', 'verify'), ()),   # lockstep_solver_init.h: the 2,299 pinned allocations
     'native_gate_created_load': (('true',), ('native_gate_world_identities', 'native_gate_created_identities')),
     'native_gate_gravidar_deadlines': (('true',), ('native_gate_world_identities', 'native_gate_gravidar_time_sync')),
     'native_gate_weapon_fire_rng': (('true',), ('native_gate_world_identities',)),

@@ -1963,6 +1963,21 @@ end
 local function drain_traces()
  drain_bullets();drain_deaths();drain_mass();drain_radar();drain_damage();drain_interrupts();drain_contacts();drain_constraints();drain_fit_rows();drain_shape_lifetimes();drain_flight_faults();drain_build_rows()
 end
+-- SOLVER_INIT_SITE rows (lockstep_solver_init.h): a site's allocations of its pinned size and of another size. all: every
+-- site called (verify mode's report at the stop); else a site's first allocation of another size, once. (A field: the chunk has no locals to spare.)
+ticklog.solver_init_sites=(function()
+ local reported={}
+ return function(all)
+  if not gate.solver_init_site then return end
+  for i=0,4095 do
+   local row=gate.solver_init_site(i)
+   if row==nil then break end
+   if row~='' and (all or (not reported[i] and not row:find(' other_size=0 ',1,true))) then
+    reported[i]=true;log('SOLVER_INIT_SITE '..row)
+   end
+  end
+ end
+end)()
 local radar_objects={}
 local world_actors={} -- WORLD_ACTOR logged (log only): a joiner logs its own at T+1, with the saved-identity check
 local world_hash_state
@@ -1987,7 +2002,7 @@ local probe_last_us -- previous frame() wall time, native_gate_frame_timing only
 local camera_perturb=false -- this client perturbs its camera (native_gate_camera_perturb)
 local camera_offset -- {x,y,z} when this client moves its camera (native_gate_camera_offset); {follow=slot} for native_gate_camera_anchor
 local nav_cadence_cursor=0
-local row_cursors={coverage=0,step_trace=0,fp_redirect=0,fp_attack=0,view=0,policy=0,highway=0,command_order=0,actor_rng=0,draw_watch=0,draw_watch_stray=0,warp_rng=0,transition=0,tempzone=0,gravidar_post=0,physics={[0]=0,0,0,0},body_order=0,shape_order=0,character_play=0,anim_load=0,present_rng=0,nav_octree=0,nav_octree_lookup=0,nav_mesh=0,nav_mesh_req=0,nav_mesh_geom=0,anim_hold=0,anim_served=0,vplayer_map=0,vplayer_spike='',event_rng=0,build_rng=0,economy_load_rng=0,ui_cargo=0,supply=0,ui_lazy=0,supply_wants=0,loadout_order=0,order_canon=0,address_order=0,pick_order=0,macro_arena=0,path_transforms=0,body_pose=0,render_display=0,ui_exports=0,runtime_ids=0} -- one upvalue: frame() is at LuaJIT's limit of 60
+local row_cursors={solver_init=0,coverage=0,step_trace=0,fp_redirect=0,fp_attack=0,view=0,policy=0,highway=0,command_order=0,actor_rng=0,draw_watch=0,draw_watch_stray=0,warp_rng=0,transition=0,tempzone=0,gravidar_post=0,physics={[0]=0,0,0,0},body_order=0,shape_order=0,character_play=0,anim_load=0,present_rng=0,nav_octree=0,nav_octree_lookup=0,nav_mesh=0,nav_mesh_req=0,nav_mesh_geom=0,anim_hold=0,anim_served=0,vplayer_map=0,vplayer_spike='',event_rng=0,build_rng=0,economy_load_rng=0,ui_cargo=0,supply=0,ui_lazy=0,supply_wants=0,loadout_order=0,order_canon=0,address_order=0,pick_order=0,macro_arena=0,path_transforms=0,body_pose=0,render_display=0,ui_exports=0,runtime_ids=0} -- one upvalue: frame() is at LuaJIT's limit of 60
 row_cursors.navmesh_post = 0
 row_cursors.render_foot = 0
 row_cursors.drain_navmesh_post = function(can_resolve)
@@ -6450,11 +6465,18 @@ local function frame()
     gate.island_order_status and gate.island_order()==1,'island order refused')
    log('ISLAND_ORDER_ARMED')
   end
-  -- Motion solvers (lockstep_solver_init.h): an Agent's or a PlayerController's new motion solver (0x18f60 bytes, its
-  -- constructors write 76% of them) is filled with zeros before X4 builds it, so a new solver's first steps read the same
-  -- bytes on every client (cap0: a fighter launched from a carrier steered by heap residue). A default.
+  -- Simulation objects from zero bytes (lockstep_solver_init.h): the pinned allocations of the pathing, movement, AI,
+  -- physics, JPM, component and inline-built families (2,299, the motion solvers among them) return zeroed blocks, filled before X4
+  -- writes them, so the bytes X4's constructors leave unset hold the same on every client (cap0: a fighter launched
+  -- from a carrier steered by a new solver's heap residue). A default. 'measure': a diagnostic fill 0xa5, read back a tick
+  -- later (SOLVER_INIT_ROW); 'cross': slot 1 fills zeros, the others 0xa5 (a test that parts a pair where residue matters);
+  -- 'verify': no fill, only each site's allocations (SOLVER_INIT_SITE). The fill happens in the allocation stub, on the
+  -- block the allocator just returned and of the size the site asked for, before X4 stores anything into it.
   if cfg.native_gate_solver_init then
-   assert(cfg.native_gate_solver_init==true and gate.solver_init and gate.solver_init_status and gate.solver_init()==1,
+   local v=cfg.native_gate_solver_init
+   local m=v==true and 1 or v=='measure' and 2 or v=='cross' and 3 or v=='verify' and 4 or nil
+   local cats=cfg.native_gate_solver_init_cats or 255   -- a diagnostic: the families 'measure'/'cross' apply to (bit 0 pathing .. bit 6 motion solvers, bit 7 inline), the others zero
+   assert(m and gate.solver_init and gate.solver_init_status and gate.solver_init(m,cats,cfg.native_gate_solver_init_only and cfg.native_gate_solver_init_only[1],cfg.native_gate_solver_init_only and cfg.native_gate_solver_init_only[2],cfg.native_gate_solver_init_skip or 0,cfg.native_gate_solver_init_fill or 165)==1,
     'solver init refused '..tostring(gate.solver_init_status and gate.solver_init_status()))
    log('SOLVER_INIT_ARMED '..tostring(gate.solver_init_status()))
   end
@@ -8790,7 +8812,9 @@ local function frame()
   if cfg.native_gate_hazard_check and gate.hazard_check_status then log('HAZARD_CHECK_STOP '..tostring(gate.hazard_check_status())) end
   if cfg.native_gate_warp_rng then log('WARP_RNG_STOP '..tostring(gate.warp_rng_status())) end
   if cfg.native_gate_island_order then log('ISLAND_ORDER_STOP '..tostring(gate.island_order_status())) end
-  if cfg.native_gate_solver_init and gate.solver_init_status then log('SOLVER_INIT_STOP '..tostring(gate.solver_init_status())) end
+  if cfg.native_gate_solver_init and gate.solver_init_status then
+   log('SOLVER_INIT_STOP '..tostring(gate.solver_init_status()));ticklog.try(function() ticklog.solver_init_sites(cfg.native_gate_solver_init=='verify') end)
+  end
   if cfg.native_gate_contact_orient then log('CONTACT_ORIENT_STOP '..tostring(gate.contact_orient_status())) end
   if gate.unwind_status then
    log('UNWIND_STOP '..tostring(gate.unwind_status()))
@@ -9314,7 +9338,18 @@ local function frame()
  if cfg.native_gate_hazard_check then
   ticklog.status('HAZARD_CHECK',tick,gate.hazard_check_status,'hazard check status unavailable')
  end
- if cfg.native_gate_solver_init and tick%600==0 then ticklog.status('SOLVER_INIT',tick,gate.solver_init_status,'solver init status unavailable') end
+ if cfg.native_gate_solver_init and tick>=(ticklog.solver_init_next or 600) then   -- this runs on status ticks only: the first past each 600
+  ticklog.solver_init_next=(math.floor(tick/600)+1)*600
+  log('SOLVER_INIT tick='..tick..' '..tostring(gate.solver_init_status and gate.solver_init_status()))
+  ticklog.try(function() ticklog.solver_init_sites(false) end)
+ end
+ if cfg.native_gate_solver_init=='measure' and gate.solver_init_row then
+  for _=1,256 do
+   local row=gate.solver_init_row(row_cursors.solver_init)
+   if not row then break end
+   log('SOLVER_INIT_ROW '..row);row_cursors.solver_init=row_cursors.solver_init+1
+  end
+ end
  if cfg.native_gate_island_order then
   ticklog.status('ISLAND_ORDER',tick,gate.island_order_status,'island order status unavailable')
  end
@@ -10535,7 +10570,8 @@ SetScript('onUpdate',function()
    if cfg.native_gate_ship_sound_rng then ticklog.try(function() log('SHIP_SOUND_RNG_STOP '..tostring(gate.ship_sound_rng_status())) end) end
    if cfg.native_gate_player_timer then ticklog.try(function() log('PLAYER_TIMER_STOP '..tostring(gate.player_timer_status())) end) end
    if cfg.native_gate_hazard_check and gate.hazard_check_status then ticklog.try(function() log('HAZARD_CHECK_STOP '..tostring(gate.hazard_check_status())) end) end
-   if cfg.native_gate_solver_init and gate.solver_init_status then ticklog.try(function() log('SOLVER_INIT_STOP '..tostring(gate.solver_init_status())) end) end
+   if cfg.native_gate_solver_init and gate.solver_init_status then ticklog.try(function() log('SOLVER_INIT_STOP '..tostring(gate.solver_init_status()))
+    ticklog.solver_init_sites(cfg.native_gate_solver_init=='verify') end) end
    if cfg.native_gate_warp_rng then ticklog.try(function() log('WARP_RNG_STOP '..tostring(gate.warp_rng_status())) end) end
    if cfg.native_gate_transition_rows then ticklog.try(function() log('TRANSITION_ROWS_STOP '..tostring(gate.transition_rows_status())) end) end
    if cfg.native_gate_tempzone_order then ticklog.try(function() log('TEMPZONE_ORDER_STOP '..tostring(gate.tempzone_order_status())) end) end
