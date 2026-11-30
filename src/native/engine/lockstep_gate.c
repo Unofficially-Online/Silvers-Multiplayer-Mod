@@ -386,6 +386,7 @@ static int world_nav_live_prefixes(void) {
 #include "lockstep_pilot_foot_transport.h"   /* slots 2..N take X4's transporter (with the bodies' room change) */
 #include "lockstep_foot_figure.h"      /* a client does not draw its own stand-in figure */
 #include "lockstep_ui_holds.h"         /* a client's UI holds no temporary component in the simulation (native_gate_ui_holds) */
+#include "lockstep_view_events.h"      /* a client's view key raises no view event in the simulation (native_gate_view_events) */
 #include "lockstep_pilot_foot_slots.h"  /* slots 2..N get up and walk (native_gate_pilot_foot_slots) */
 #include "lockstep_pilot_helm.h"        /* the ship's NPC pilot at their seats, as at X4's own (native_gate_pilot_helm) */
 #include "lockstep_pilot_foot_doors.h"  /* X4's doors open for slots 2..N on foot (with the bodies' room change) */
@@ -901,7 +902,7 @@ static void finish(unsigned reason) {
     shape_restore();
     velocity_restore();
     ss_restore();
-    mrng_restore();uih_restore();ffig_restore();
+    mrng_restore();uih_restore();vev_restore();ffig_restore();
     hzc_restore(); /* before the timer whose wrapper calls it */
     pt_restore();
     wr_restore();
@@ -2178,6 +2179,15 @@ static int lua_foot_figure_own(lua_State *L) {
 }
 static int lua_foot_figure_status(lua_State *L) {
     char out[160];int n=accept_ui()?ffig_status(out,sizeof(out)):0;
+    if(n) p_lua_pushlstring(L,out,(size_t)n);else p_lua_pushnil(L);return 1;
+}
+/* gate.view_events(1): a client's view key raises no view event in the simulation (lockstep_view_events.h). */
+static int lua_view_events(lua_State *L) {
+    double on=p_lua_tonumber(L,1);
+    p_lua_pushnumber(L,accept_ui() && on==1 && vev_arm());return 1;
+}
+static int lua_view_events_status(lua_State *L) {
+    char out[192];int n=accept_ui()?vev_status(out,sizeof(out)):0;
     if(n) p_lua_pushlstring(L,out,(size_t)n);else p_lua_pushnil(L);return 1;
 }
 static int lua_ui_holds_status(lua_State *L) {
@@ -5553,7 +5563,7 @@ __declspec(dllexport) int luaopen_x4lan_gate(lua_State *L) {
     METHOD(present_rng);METHOD(present_rng_status);METHOD(present_rng_row);METHOD(present_rng_trace);
     METHOD(nav_octree);METHOD(nav_octree_status);METHOD(nav_octree_row);METHOD(nav_octree_report);METHOD(nav_octree_agree);METHOD(nav_octree_lookup_row);METHOD(nav_octree_sites);METHOD(nav_octree_sites_status);METHOD(nav_octree_site_row);METHOD(nav_mesh);METHOD(nav_mesh_window);METHOD(nav_mesh_report);METHOD(nav_mesh_agree);METHOD(nav_mesh_slow);METHOD(nav_mesh_status);METHOD(nav_mesh_frame);METHOD(nav_mesh_row);METHOD(nav_mesh_watch);METHOD(nav_mesh_req_row);METHOD(nav_mesh_geom_row);
     METHOD(camera_offset);METHOD(camera_offset_status);METHOD(camera_anchor);METHOD(camera_anchor_keys);METHOD(camera_anchor_status);
-    METHOD(ui_holds);METHOD(ui_holds_status);METHOD(foot_figure_own);METHOD(foot_figure_status);METHOD(move_rng);METHOD(move_rng_status);METHOD(move_rng_rows);METHOD(move_rng_row);METHOD(body_clock);METHOD(body_clock_rows);METHOD(body_clock_row);
+    METHOD(ui_holds);METHOD(ui_holds_status);METHOD(view_events);METHOD(view_events_status);METHOD(foot_figure_own);METHOD(foot_figure_status);METHOD(move_rng);METHOD(move_rng_status);METHOD(move_rng_rows);METHOD(move_rng_row);METHOD(body_clock);METHOD(body_clock_rows);METHOD(body_clock_row);
     METHOD(mass_traffic);METHOD(mass_traffic_status);METHOD(region_pass);METHOD(region_pass_status);METHOD(gravidar_digest);METHOD(gravidar_digest_frame);METHOD(gravidar_digest_row);
     METHOD(gravidar_deadlines);METHOD(gravidar_deadlines_status);
     METHOD(economy_load_rng);METHOD(economy_load_rng_status);METHOD(build_rows);METHOD(build_rows_status);METHOD(build_rows_row);METHOD(flight_faults);METHOD(flight_fault_row);METHOD(play_mode);METHOD(unowned);METHOD(ui_exports);METHOD(ui_lazy_callers);METHOD(ui_exports_status);METHOD(ui_exports_row);METHOD(ui_exports_relay);METHOD(ui_exports_block);METHOD(ui_exports_relay_kinds);METHOD(ui_exports_take);METHOD(ui_exports_name);METHOD(runtime_of);METHOD(key_of);METHOD(ui_exports_address);METHOD(observer_status);METHOD(npc_action_rows);METHOD(interrupt_faults);METHOD(interrupt_fault_row);METHOD(wire);METHOD(propose);METHOD(relay_host);METHOD(lookahead);METHOD(lookahead_status);METHOD(tick_rate);METHOD(fast_reads);METHOD(path_budget);METHOD(worker_layout);METHOD(worker_layout_status);METHOD(path_budget_status);METHOD(path_transforms);METHOD(path_transforms_status);METHOD(path_transforms_row);METHOD(path_transforms_dock_rows);METHOD(path_transforms_rows_all);METHOD(view_scenes_anchor);METHOD(body_pose);METHOD(body_pose_status);METHOD(body_pose_row);METHOD(pass_stride);METHOD(render_frames);METHOD(render_frames_status);METHOD(render_split);METHOD(lookahead_adaptive);METHOD(adaptive_status);METHOD(adaptive_plan);METHOD(wire_crypto);METHOD(wire_crypto_status);METHOD(render_camera);METHOD(render_motion);METHOD(render_display_rows);METHOD(render_display_status);METHOD(render_display_row);METHOD(peer_links);METHOD(peer_status);

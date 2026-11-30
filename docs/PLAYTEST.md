@@ -3798,6 +3798,35 @@ families and the motion solvers, at the allocation, before X4 stores anything in
   differ by 0.6%), 27.3 to 27.4 ticks/s both, all four in sync. Each fill is a fresh block that its constructor then
   writes for the most part anyway.
 
+## A client's view key raises no view event in the simulation (30 Nov; synthetic test, offline reading)
+
+Seen in #121's runs (kill120 (a) with the signal rows, two clients on one PC): one tick after each of client 2's own
+view keys (external view at 360 and 1,812, cockpit at 1,770, 3,570 and 3,612) client 2 alone had MD event frames on
+player.entity, raised with no script frame above them. Without the view keys (the same take, the five keys left out)
+the two clients' notice rows were the same. The stack: X4::GameClient::vfunc2 (the client's input) ->
+U::UniverseMapBehavior's view switch -> EventSource::PostEvent 0x99a3f0 -> dispatched at once -> the cues.
+
+Each view switch posts a view event on the player (U::CockpitViewActivatedEvent at 0x9fa361, ExternalView at 0x9fa8d8,
+ExternalTargetView at 0x9fafc1, FloatingView at 0x9fb636) and then signals player.entity 'deactivate_cinematic_camera'
+(0x9fbd40). MD hears the four events as event_player_activated_cockpit_view / _external_view / _external_target_view /
+_floating_view; only md/scenario_tutorials.xml listens, and no tutorial is offered in a session.
+
+`native_gate_view_events` (a session default; `lockstep_view_events.h`; no stop reason: a pin that does not match
+leaves X4 as it is and says so in the status) points the four PostEvent calls at a wrapper: while it is on, an event of
+one of the four classes is released as PostEvent releases a dispatched one (its deleting destructor 0xf04b0 with 1) and
+not posted; anything else passes unchanged. Every slot alike, player 1's view key too. Status `VIEW_EVENTS installed=
+on= dropped=cockpit/external/external_target/floating passed= why=` with the other status rows.
+
+Not here: the cinematic camera's player.entity signals (0x9fbd40's 'deactivate_cinematic_camera' and the live stream's
+'activate_cinematic_camera', 'activate_liveStream_Map', 'cinematic_camera_change_target', 'cinematic_camera_change_
+location'). They hold MD state while a cinematic camera runs (md/cinematiccamera.xml: GalaxyObserver's groups, the
+manager's reset), so they become per-player actions through the input stream, with the presentation on the owner's
+screen only; until then they are inert unless a live-stream camera runs (no listener otherwise).
+
+Tested: the gate build's synthetic test (off passes every event; on releases each of the four with flag 1 unposted,
+whatever the open slot: 2, 3 and 8; any other event, a null one passes; arming refused after the first tick). Not yet
+run live.
+
 ## Not yet
 
 - **Two PCs: built and run on one PC through the LAN address, not yet between two PCs.** See "Two PCs" above.

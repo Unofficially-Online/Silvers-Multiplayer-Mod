@@ -8420,6 +8420,12 @@ local function frame()
    -- What a client's own UI refers to (a target, a menu) holds no temporary component in the simulation: X4 kept a
    -- mass traffic ship alive for it and killed it later instead of keeping it for reuse, on that client only
    -- (lockstep_ui_holds.h).
+   -- A client's view key raises no view event in the simulation (lockstep_view_events.h).
+   if cfg.native_gate_view_events then
+    assert(cfg.native_gate_view_events==true and gate.view_events and gate.view_events_status and gate.view_events(1)==1,
+     'view events refused '..tostring(gate.view_events_status and gate.view_events_status()))
+    log('VIEW_EVENTS_ARMED '..tostring(gate.view_events_status()))
+   end
    if cfg.native_gate_ui_holds then
     assert(cfg.native_gate_ui_holds==true and gate.ui_holds and gate.ui_holds_status and gate.ui_holds(1)==1,
      'ui holds refused '..tostring(gate.ui_holds_status and gate.ui_holds_status()))
@@ -9305,6 +9311,9 @@ local function frame()
    if not row then break end
    ticklog.write('DEATH_ALL_ROW '..row);row_cursors.death_all=(row_cursors.death_all or 0)+1
   end
+ end
+ if cfg.native_gate_view_events then
+  ticklog.status('VIEW_EVENTS',tick,gate.view_events_status,'view events status unavailable')
  end
  if cfg.native_gate_ui_holds then
   ticklog.status('UI_HOLDS',tick,gate.ui_holds_status,'ui holds status unavailable')

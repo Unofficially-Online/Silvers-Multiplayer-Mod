@@ -34,6 +34,7 @@
 #include "test_lockstep_ship_sound.h"
 #include "test_lockstep_move_rng.h"
 #include "test_lockstep_ui_holds.h"
+#include "test_lockstep_view_events.h"
 #include "test_lockstep_foot_figure.h"
 #include "test_lockstep_pilot_foot_transport.h"
 #include "test_lockstep_draw_watch.h"
@@ -1195,6 +1196,7 @@ int main(int argc,char **argv) {
     if(argc==2) test_guidance_local_native_image(argv[1]);
     if(argc==2) test_swarm_seed_native_image(argv[1]);
     if(argc==2) test_solver_init_native_image(argv[1]);
+    if(argc==2) test_view_events_native_image(argv[1]);
     if(argc==2) {test_undock_screen_native_image(argv[1]);test_speech_pick_native_image(argv[1]);}
     if(argc==2) test_ui_replay_native_image(argv[1]);
     if(argc==2) test_pilot_place_native_image(argv[1]);
@@ -1313,6 +1315,7 @@ int main(int argc,char **argv) {
     test_ship_sound();
     test_move_rng();
     test_ui_holds();
+    test_view_events();
     test_foot_figure();
     test_pilot_foot_transport();
     test_pilot_foot_doors();
