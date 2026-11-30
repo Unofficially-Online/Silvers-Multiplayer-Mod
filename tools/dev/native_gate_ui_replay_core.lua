@@ -4661,18 +4661,22 @@ end
 --    story mission (the first listed mission that is this slot's, or whose name holds TEXT) made active as above; Shift+A
 --    (input action 0xb3 as this client's own key: X4's local dispatch, whose autopilot start the autopilot family
 --    captures as a click) while the autopilot is off and the objective is away; the satellite launched by
---    the ship menu's call at a deploy objective; at the repair objective the get-up key, "Use Spacesuit", the suit put
---    12 m from the satellite, looking at it (the test placement MtGoto: the flight there is not the test), the satellite
---    as the target and the repair laser fired at it (a manual aim straight ahead) until the objective moves on. One row
---    per call (the state and what it did).
+--    the ship menu's call at a deploy objective; at the repair objective the get-up key, "Use Spacesuit", after the
+--    exit's first second the suit stopped by X4's stop key as the player's own action, and once at rest put 12 m from
+--    the satellite, looking at it (the test placement MtGoto: the flight there is not the test; RC.SUIT_SETTLE..
+--    RC.STOPS), the satellite as the target and the repair laser fired at it (a manual aim straight ahead) until the
+--    objective moves on. One row per call (the state, the suit's speed and place relative to the target, what it did).
+--  {tick,'rc_drive',TEXT,NOT_BEFORE} (TEXT '' for the player's own story mission): the same, but at the repair
+--    objective the get-up waits until tick NOT_BEFORE ('did=wait_until T'): two players' repairs at once for a film
+--    (each player's chapter reaches the repair at its own time; 28 Nov: ticks 6340 and 6940). Off without it.
 --  {tick,'rc_state'} (scoped, read only): what decides Shift+A and the lead mark's range on this client, as X4 asks
 --    them: 'ap=0|1 active=ID target=ID td=M soft=ID sd=M in_range=B pos=X,Y,Z group=P/D primary=N'. td: the
 --    distance to the active mission's objective target; soft: the soft target, sd its distance (GetDistanceBetween),
 --    in_range X4's IsTargetInPlayerWeaponRange; pos: this ship's position in its sector (metres); group: the active
 --    primary weapon group (the HUD's, and the ship's own); primary: the HUD's primary weapons.
-X4LAN_RELEASE_CHECK={SCRIPT_OPS={rc_look=true,rc_offers=true,rc_mm=true,rc_activate=true,rc_accept=true,rc_drive=true,rc_ship=true,rc_state=true}}
+X4LAN_RELEASE_CHECK={SCRIPT_OPS={rc_look=true,rc_offers=true,rc_mm=true,rc_activate=true,rc_accept=true,rc_drive=true,rc_ship=true,rc_state=true,rc_watch=true}}
 local RC=X4LAN_RELEASE_CHECK
-RC.SCOPED={rc_look=true,rc_offers=true,rc_mm=true,rc_activate=true,rc_drive=true,rc_state=true}
+RC.SCOPED={rc_look=true,rc_offers=true,rc_mm=true,rc_activate=true,rc_drive=true,rc_state=true,rc_watch=true}
 RC.SATELLITE='eq_arg_satellite_01_macro'
 RC.AUTOPILOT_KEY,RC.GET_UP_KEY=0xb3,0x115
 RC.FAR=900          -- metres: an objective further away than this is flown to by the autopilot
@@ -4680,6 +4684,19 @@ RC.RETRY=240        -- ticks between two Shift+A while the autopilot stays off
 RC.NEAR,RC.NEAR_AT=480,300   -- metres: an objective the autopilot left further than NEAR, put NEAR_AT from it
 RC.LIST_MAX=10      -- entries of a list in one answer
 RC.REPAIR_AT=12     -- metres from the repair target: the suit's repair laser reaches it there (live 25 Nov: at 40 m it did not)
+-- The suit at the repair objective is placed once and then held by its own controls (the user, 28 Nov: a suit that
+-- kept falling and was put back again and again). X4's "Use Spacesuit" pushes it out at 2 m/s and nothing brakes an
+-- idle suit (contrib/ferrite-suit-exit: 0/-2/0 m/s for player 1, unbraked); the placement (MD <warp>) keeps that
+-- velocity. So: the exit as X4 gives it for SUIT_SETTLE ticks (its push second and the controller handover at +0.5 s),
+-- then X4's stop key as the player's own action (scoped, every slot alike), again every HOLD_EVERY ticks while the suit
+-- still moves faster than STILL m/s (its speed from its own movement between two calls), at most STOPS times, and only
+-- then the placement, once (live 28 Nov, 99ca928f: the stop a second after the placement held both suits, but a
+-- second's fall below the satellite, so the beam passed under it). A test step, not product behaviour.
+RC.SUIT_SETTLE=45
+RC.STOP_KEY=0x7b    -- X4's stop (throttle to zero, full stop): an input action of the player's own ship or suit
+RC.HOLD_EVERY=60
+RC.STILL=0.3
+RC.STOPS=5
 local function word(v) return (tostring(v):gsub('[%s,;|%[%]/]+','_')) end
 -- A mission's or component's ID as decimal digits: X4 hands Lua IDs ('ID: 1416125'), 64-bit cdata ('1416125ULL'), strings.
 local function decimal(v) return tostring(v):match('(%d+)') or '0' end
@@ -4747,6 +4764,36 @@ function RC.distance(tools,target)
   return math.sqrt((q.x-p.x)^2+(q.y-p.y)^2+(q.z-p.z)^2)
  end)
  return ok and tonumber(d) or nil
+end
+-- Where the player's suit is in its sector (metres), nil when unknown.
+local function suit_position(tools)
+ local ok,p=pcall(function()
+  local ship=decimal(tools.C.GetPlayerOccupiedShipID())
+  if ship=='0' then return nil end
+  return tools.C.GetObjectPositionInSector(tools.env.ConvertStringTo64Bit(ship))
+ end)
+ return ok and p and tonumber(p.x) and p or nil
+end
+-- The suit's speed in m/s from its own movement since the call before (d.last_pos at d.last_tick; X4 reports no
+-- 'speed' for a spacesuit: live 28 Nov, every row '-'), nil on the first call and after a placement.
+function RC.suit_motion(tools,d,tick)
+ local p=suit_position(tools)
+ local speed=nil
+ if p and d.last_pos and tick>d.last_tick then
+  local q=d.last_pos
+  speed=math.sqrt((p.x-q.x)^2+(p.y-q.y)^2+(p.z-q.z)^2)/((tick-d.last_tick)/30)
+ end
+ d.last_pos,d.last_tick=p and {x=p.x,y=p.y,z=p.z} or nil,tick
+ return speed
+end
+-- The suit's place relative to the target in the sector's axes, 'dx/dy/dz' in metres ('-' when unknown): a suit
+-- below the target has dy<0.
+function RC.suit_rel(tools,target)
+ if not target or target=='0' or target=='?' then return '-' end
+ local p=suit_position(tools)
+ local ok,q=pcall(function() return tools.C.GetObjectPositionInSector(tools.env.ConvertStringTo64Bit(target)) end)
+ if not p or not ok or not q or not tonumber(q.x) then return '-' end
+ return string.format('%.1f/%.1f/%.1f',p.x-q.x,p.y-q.y,p.z-q.z)
 end
 local function capped(items)
  local out={}
@@ -4855,7 +4902,61 @@ end
 -- The cadet's first chapter, one step per call (state RC.d, this client's). Phases: fly (Shift+A to the objective),
 -- deploy (the satellite launched once at the deploy objective), suit (get up, out in the suit, near the satellite, the
 -- repair laser on it), done (the mission is no longer the chapter's).
-function RC.drive(tools,text,tick)
+-- {tick,'rc_watch',A,B,{ox,oy,oz}[,{lx,ly,lz}]} (scoped; test only, a film's watcher: the satellite takes of 29 Nov): this
+-- player's ship (one that does not fly its own chapter) held by X4's stop key, then, once slot A's and slot B's repair
+-- targets are known (each one's mission whose objective is the repair: their satellites), put ONCE at the midpoint of
+-- the two plus the offset (metres, the zone's axes; default 0/120/-280: behind and above the suits, which sit on the
+-- -z side of their satellites), looking at the midpoint (MD MtGotoLook), and never again ('did=held'). One row per
+-- call: what it found and did, and the spot. A=B: one slot's target. {lx,ly,lz}: the look-at point (and the spot with
+-- it) moved that far off the midpoint (e.g. 0/0/-6: halfway between a satellite and its repairing suit, 12 m before it).
+RC.WATCH_OFFSET={0,120,-280}
+function RC.watch_target(tools,slot)
+ for _,m in ipairs(RC.stock(tools.env)) do
+  if RC.owner(tools,m.id)==tostring(slot) then
+   local _,_,objective=RC.objective(tools,m.id)
+   if tostring(objective):lower():find('repair',1,true) then
+    local t=RC.target(tools,m.id)
+    if t~='0' and t~='?' then return t end
+   end
+  end
+ end
+ return nil
+end
+function RC.watch(tools,a,b,offset,tick,look)
+ local w=RC.w or {}
+ RC.w=w
+ local C,env,gate=tools.C,tools.env,tools.gate
+ if w.placed then
+  -- where the ship is now, and how far from the spot it was put at (29 Nov: a placement the MD did not carry out shows)
+  local p=suit_position(tools)
+  if not p or not w.spot then return 'did=held placed='..w.placed end
+  return string.format('did=held placed=%d at=%.0f/%.0f/%.0f off=%.0f',w.placed,p.x,p.y,p.z,
+   math.sqrt((p.x-w.spot[1])^2+(p.y-w.spot[2])^2+(p.z-w.spot[3])^2))
+ end
+ if not w.stopped then
+  w.stopped=tick
+  gate.pilot_stock_inject('action',RC.STOP_KEY,0)
+  return 'did=stop'
+ end
+ local ta,tb=RC.watch_target(tools,a),RC.watch_target(tools,b)
+ if not (ta and tb) then return 'did=wait a='..tostring(ta)..' b='..tostring(tb) end
+ local ok,pa,pb=pcall(function()
+  return C.GetObjectPositionInSector(env.ConvertStringTo64Bit(ta)),C.GetObjectPositionInSector(env.ConvertStringTo64Bit(tb))
+ end)
+ if not ok or not pa or not pb or not tonumber(pa.x) or not tonumber(pb.x) then return 'did=wait positions a='..ta..' b='..tb end
+ local o=type(offset)=='table' and offset or RC.WATCH_OFFSET
+ local ox,oy,oz=tonumber(o[1]) or 0,tonumber(o[2]) or 0,tonumber(o[3]) or 0
+ local mx,my,mz=(pa.x+pb.x)/2,(pa.y+pb.y)/2,(pa.z+pb.z)/2
+ if type(look)=='table' then          -- the look-at point off the midpoint (a side view of a suit and its target)
+  mx,my,mz=mx+(tonumber(look[1]) or 0),my+(tonumber(look[2]) or 0),mz+(tonumber(look[3]) or 0)
+ end
+ w.placed,w.spot=tick,{mx+ox,my+oy,mz+oz}
+ env.SignalObject(env.ConvertStringTo64Bit(tostring(C.GetPlayerGalaxyID())),'x4lan_goto_look',env.ConvertStringToLuaID(ta),
+  {mx+ox-pa.x,my+oy-pa.y,mz+oz-pa.z,mx-pa.x,my-pa.y,mz-pa.z})
+ return string.format('did=place a=%s b=%s pa=%.0f/%.0f/%.0f pb=%.0f/%.0f/%.0f mid=%.0f/%.0f/%.0f spot=%.0f/%.0f/%.0f apart=%.0f',
+  ta,tb,pa.x,pa.y,pa.z,pb.x,pb.y,pb.z,mx,my,mz,mx+ox,my+oy,mz+oz,math.sqrt((pa.x-pb.x)^2+(pa.y-pb.y)^2+(pa.z-pb.z)^2))
+end
+function RC.drive(tools,text,tick,not_before)
  local d=RC.d or {phase='fly',ap_at=-1e9,step_at=0,fired=false}
  RC.d=d
  local C,env,gate=tools.C,tools.env,tools.gate
@@ -4883,6 +4984,7 @@ function RC.drive(tools,text,tick)
   local suit=C.IsComponentClass(C.GetPlayerOccupiedShipID(),'spacesuit')
   if not suit and not d.ship then d.ship=tostring(C.GetPlayerOccupiedShipID()) end   -- the ship it leaves (rc_ship)
   if not suit then
+   if not d.got_up and not_before and tick<not_before then return out..' did=wait_until '..not_before end
    if not d.got_up then d.got_up=tick;gate.pilot_stock_inject('action',RC.GET_UP_KEY,0);return out..' did=get_up' end
    if tick-d.got_up<90 then return out..' did=wait_up' end
    if not d.out then
@@ -4892,8 +4994,25 @@ function RC.drive(tools,text,tick)
    end
    return out..' did=wait_suit'
   end
+  d.in_suit=d.in_suit or tick
+  local speed=RC.suit_motion(tools,d,tick)
+  out=out..' speed='..(speed and string.format('%.2f',speed) or '-')..' rel='..RC.suit_rel(tools,target)
   if not d.placed and target~='0' and target~='?' then
-   d.placed=tick
+   if tick-d.in_suit<RC.SUIT_SETTLE then return out..' did=wait_settle' end   -- the exit as X4 gives it
+   -- the suit's own controls first, the placement once it is at rest: the placement keeps the suit's velocity, and a
+   -- stop after it (live 28 Nov, 99ca928f) left both suits a second's fall (2 m) below the satellite, the beam under it
+   if not d.stopped then
+    d.stopped,d.stops=tick,1
+    gate.pilot_stock_inject('action',RC.STOP_KEY,0)
+    return out..' did=stop'
+   end
+   if (not speed or speed>RC.STILL) and d.stops<RC.STOPS then
+    if tick-d.stopped<RC.HOLD_EVERY then return out..' did=wait_still' end
+    d.stopped,d.stops=tick,d.stops+1
+    gate.pilot_stock_inject('action',RC.STOP_KEY,0)
+    return out..' did=stop_again'
+   end
+   d.placed,d.last_pos=tick,nil            -- (the warp's jump is no motion)
    env.SignalObject(env.ConvertStringTo64Bit(tostring(C.GetPlayerGalaxyID())),'x4lan_goto',env.ConvertStringToLuaID(target),RC.REPAIR_AT)
    return out..' did=place'
   end
@@ -4904,13 +5023,10 @@ function RC.drive(tools,text,tick)
    gate.pilot_aim_script(1,0,0,RC.REPAIR_AT,1)
    return out..' did=fire'
   end
-  -- a suit that drifts off (live 25 Nov: player 1's went from 12 to 45 m in 20 s) is put back, looking at it again,
-  -- and the laser aimed at the new distance
-  if d.placed and distance and distance>RC.REPAIR_AT+8 and tick-d.placed>=120 then
-   d.placed=tick
-   env.SignalObject(env.ConvertStringTo64Bit(tostring(C.GetPlayerGalaxyID())),'x4lan_goto',env.ConvertStringToLuaID(target),RC.REPAIR_AT)
-   if d.fired then gate.pilot_aim_script(1,0,0,RC.REPAIR_AT,1) end
-   return out..' did=place_again'
+  if speed and speed>RC.STILL and d.stops<RC.STOPS and tick-d.stopped>=RC.HOLD_EVERY then
+   d.stopped,d.stops=tick,d.stops+1
+   gate.pilot_stock_inject('action',RC.STOP_KEY,0)
+   return out..' did=stop_again'
   end
   return out..' did=repairing'
  end
@@ -5022,7 +5138,8 @@ function RC.script_call(e,tools)
  if op=='rc_mm' then return function() return RC.mm(tools,e[3]) end end
  if op=='rc_activate' then return function() return RC.activate(tools,e[3]) end end
  if op=='rc_accept' then return function() return RC.accept(tools,e[3]) end end
- if op=='rc_drive' then return function(S) return RC.drive(tools,e[3],S and S.tick or 0) end end
+ if op=='rc_drive' then return function(S) return RC.drive(tools,e[3],S and S.tick or 0,tonumber(e[4])) end end
+ if op=='rc_watch' then return function(S) return RC.watch(tools,e[3],e[4],e[5],S and S.tick or 0,e[6]) end end
  if op=='rc_ship' then return function() return RC.ship_state(tools) end end
  if op=='rc_state' then return function() return RC.state(tools) end end
  error('unknown release check op '..tostring(op))

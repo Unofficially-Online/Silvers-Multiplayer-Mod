@@ -173,6 +173,23 @@ class Perf(unittest.TestCase):
             self.assertAlmostEqual(rc.shown_figures(kept)['shown_us'], p['shown_us'])
             self.assertIsNone(rc.shown_figures({'rates': {}, 'ticks': None, 'tps': None})['shown_us'])
 
+    def test_shown_frames_with_no_extra_frame(self):
+        # a run that never draws a frame besides the step's own (the midstep skipped as behind in every step): the
+        # counter stays flat, perf_profile keeps it as a level, and that is 1 frame per tick, not an unknown
+        with tempfile.TemporaryDirectory() as d:
+            lines = [timing_log(40000, 3000, 10)]
+            for t in range(600, 1300, 60):
+                lines.append('[X4LAN] NATIVE_GATE RENDER_DISPLAY tick=%d render_frames=3 swapped=%d\n' % (t, t * 20))
+            log = write(d, 'client1/x4ls-c1.log', ''.join(lines))
+            write(d, 'native-inputs.jsonl', ''.join('{"tick":%d,"released_at":%.3f,"rows":{}}\n' % (t, 1000 + t / 24.0) for t in range(0, 1300, 10)))
+            p = rc.perf_profile(log, d)
+            self.assertNotIn('RENDER_DISPLAY.render_frames', p['rates'])
+            self.assertAlmostEqual(p['frames_per_tick'], 1.0)
+            self.assertAlmostEqual(p['shown_us'], 1e6 / 24.0, places=0)
+            kept = json.loads(json.dumps({'rates': p['rates'], 'timing': p['timing'], 'ticks': list(p['ticks']), 'tps': p['tps']}))
+            self.assertAlmostEqual(rc.shown_figures(kept)['frames_per_tick'], 1.0)    # a kept profile (report perf)
+            self.assertIsNone(rc.shown_figures({'rates': {}, 'timing': {}, 'ticks': [600, 1200], 'tps': 24.0})['frames_per_tick'])
+
     def test_render_only_frames_decide_only_when_comparable(self):
         def p(frame, n, shown, tick=30000, tps=29.0):
             return {'tick_us': tick, 'frame_us': frame, 'rframes_n': n, 'shown_us': shown, 'tps': tps, 'timing': {}, 'rates': {}}
@@ -307,6 +324,35 @@ class Perf(unittest.TestCase):
         with mock.patch.object(rc, 'other_x4_now', side_effect=[[(4242, 'X4.exe')], []]), mock.patch.object(rc.time, 'sleep'):
             rc.wait_alone(log=seen.append, limit=600)
         self.assertIn('waits for them', seen[0])
+
+    def test_perf_plan_lua_replaces_the_flight_plan(self):
+        # contrib/ferrite-parallel: --plan-lua gives every build of the run the same op lists (a battle) instead of the flight
+        class Stop(Exception):
+            pass
+        seen = {}
+
+        def capture(repo, dll, save, out, minutes, sets=(), **kw):
+            seen['sets'] = list(sets)
+            raise Stop()
+        with tempfile.TemporaryDirectory() as d:
+            plan = write(d, 'battle.lua', "{{{400,'hostile',1,'Raider'}},{{400,'hostile',1,'Raider'}}}\n")
+            args = argparse.Namespace(set=['native_gate_path_parallel=2'], sample_ms=0, plan_lua=str(plan), session=None, solo=None,
+                                      minutes=1, ablate='', with_keys='', save=str(Path(d) / 'c3.xml.gz'), tag='', recipe=None)
+            with mock.patch.object(rc, 'Runner'), mock.patch.object(rc, 'build_list', return_value=[('candidate', 'g.dll', ROOT)]), \
+                    mock.patch.object(rc, 'default_keys', return_value=set()), mock.patch.object(rc, 'file_sha', return_value='0' * 64), \
+                    mock.patch.object(rc, 'continue_session', side_effect=capture):
+                with self.assertRaises(Stop):
+                    rc.cmd_perf(args)
+        scripts = [s for s in seen['sets'] if s.startswith('native_gate_ui_replay_script=')]
+        self.assertEqual(scripts, ["native_gate_ui_replay_script={{{400,'hostile',1,'Raider'}},{{400,'hostile',1,'Raider'}}}"])
+        self.assertIn('native_gate_path_parallel=2', seen['sets'])
+
+    def test_the_perf_plan_turns_by_the_stock_yaw_range(self):
+        # 29 Nov: the yaw used the range 0xd, which turns nothing (release_check hud: the ship kept its picture and HUD)
+        plan = rc.perf_plan(3600)
+        self.assertEqual(rc.YAW_AXIS, 1)
+        self.assertIn([1200, 'every', 2, 1500, [['input', 'range', 1, 0.5]]], plan)
+        self.assertIn([1502, 'input', 'range', 1, 0.0], plan)
 
     def test_missing_measures_are_not_failures(self):
         lines, failed = rc.perf_verdict('x', {'timing': {}, 'rates': {}}, {'timing': {}, 'rates': {}})
@@ -591,6 +637,49 @@ class SatelliteVerdicts(unittest.TestCase):
 
 
 class LockRules(unittest.TestCase):
+    def test_the_users_priority_holds_until_its_lift(self):
+        # the coordinator, 29 Nov: a 'PRIORITY (user)' note holds every start until a later "showcase PRIORITY lifted"
+        with tempfile.TemporaryDirectory() as d:
+            notes = Path(d) / 'PROFILES.txt'
+            locks = rc.Locks('agent-a', 'test', root=d, log=lambda s: None, poll=0)
+            allowed = rc.Locks('agent-b', 'film', root=d, log=lambda s: None, poll=0, during_priority=True)
+
+            def note(text):
+                with notes.open('a', encoding='utf-8') as f:
+                    f.write(text + chr(10))
+            note('UPDATE 28 Nov 23:44: showcase 4-client turn DONE (rot4; 1 takes played). Normal slot rules again.')
+            self.assertIsNone(locks.showcase_priority())
+            note('2026-11-29 00:06 PRIORITY (user): the SHOWCASE and what it needs come first on this PC.')
+            self.assertIn('PRIORITY (user)', locks.showcase_priority())
+            held, why = locks.try_acquire('two')
+            self.assertIsNone(held)
+            self.assertIn('showcase priority', why)
+            # a showcase per-turn DONE, a NOT lifted, another rule LIFTED, a quoted lift phrase: still held
+            note('UPDATE 29 Nov 00:22: showcase 4-client turn DONE (walk4, crisis6t). Normal slot rules again until the next PRIORITY note.')
+            note('2026-11-29 00:54 PRIORITY (user) STILL IN FORCE: the showcase priority is NOT lifted by per-turn "DONE" notes.')
+            note('UPDATE 29 Nov 01:40 (user): the no-recursive-delete rule is LIFTED.')
+            note('UPDATE 29 Nov 01:45: only a line with "showcase PRIORITY lifted" ends a PRIORITY (user) hold.')
+            self.assertIsNotNone(locks.showcase_priority())
+            # the runs the showcase asks for start under it
+            self.assertIsNone(allowed.showcase_priority())
+            self.assertEqual(sorted(allowed.try_acquire('two')[0]), ['x4-a', 'x4-b'])
+            allowed.done()
+            note('UPDATE 29 Nov 03:00: showcase PRIORITY lifted (user): normal slot rules again.')
+            self.assertIsNone(locks.showcase_priority())
+            note('2026-11-29 04:00 PRIORITY (user): the showcase again.')       # a new one holds again
+            self.assertIsNotNone(locks.showcase_priority())
+
+    def test_a_showcase_turn_holds_until_its_done_whatever_it_quotes(self):
+        with tempfile.TemporaryDirectory() as d:
+            notes = Path(d) / 'PROFILES.txt'
+            locks = rc.Locks('agent-a', 'test', root=d, log=lambda s: None, poll=0, during_priority=True)
+            notes.write_text('UPDATE 29 Nov 00:05: showcase PRIORITY for ONE 4-client turn (walk4): no other X4 starts until '
+                             '"showcase 4-client turn DONE".' + chr(10), encoding='utf-8')
+            self.assertIsNotNone(locks.showcase_priority())     # its quoted DONE ends nothing; --during-priority neither
+            with notes.open('a', encoding='utf-8') as f:
+                f.write('UPDATE 29 Nov 00:22: showcase 4-client turn DONE (walk4). Normal slot rules again.' + chr(10))
+            self.assertIsNone(locks.showcase_priority())
+
     def test_one_two_three_and_the_user(self):
         with tempfile.TemporaryDirectory() as d:
             a = rc.Locks('agent-a', 'test', root=d, log=lambda s: None, poll=0)
@@ -903,12 +992,12 @@ class ScriptOps(unittest.TestCase):
             GetMissionObjective=function(i) if missions[i].id==state.active then return state.objective end return 'other' end,
             ConvertStringTo64Bit=function(s) return tostring(s) end,ConvertStringToLuaID=function(s) return 'L'..tostring(s) end,
             GetActiveGuidanceMissionComponent=function() return state.target end,
-            GetComponentData=function() return 'sector1' end,
+            GetComponentData=function(id,key) if key=='speed' then return state.speed end return 'sector1' end,
             SignalObject=function(...) calls[#calls+1]='signal:'..table.concat({...},',') end,
             OpenMenu=function(name,p) calls[#calls+1]='open:'..name..':'..tostring(p[6]) end}
           C={GetActiveMissionID=function() return state.active..'ULL' end,IsAutoPilotActive=function() return state.ap end,
             GetMissionIDObjectiveTarget=function() return state.target..'ULL' end,GetPlayerOccupiedShipID=function() return '5ULL' end,
-            GetObjectPositionInSector=function(id) if tostring(id):match('%d+')=='5' then return {x=0,y=0,z=0} end return {x=0,y=0,z=state.distance} end,
+            GetObjectPositionInSector=function(id) if tostring(id):match('%d+')=='5' then return state.suit_pos or {x=0,y=0,z=0} end return {x=0,y=0,z=state.distance} end,
             SetActiveMission=function(id) calls[#calls+1]='active:'..tostring(id);state.active=tostring(id) end,
             LaunchSatellite=function(ship,macro) calls[#calls+1]='launch:'..macro end,
             IsComponentClass=function() return state.suit end,GetPlayerGalaxyID=function() return 'g' end,
@@ -970,12 +1059,29 @@ class ScriptOps(unittest.TestCase):
         self.assertIn('did=get_up', L.eval("RC.drive(tools,nil,300)"))
         self.assertIn('did=wait_up', L.eval("RC.drive(tools,nil,330)"))
         self.assertIn('did=suit_out true', L.eval("RC.drive(tools,nil,400)"))
-        self.assertIn('did=place', L.eval("RC.drive(tools,nil,430)"))
-        self.assertIn('did=repairing', L.eval("RC.drive(tools,nil,460)"))
-        self.assertIn('did=fire', L.eval("RC.drive(tools,nil,500)"))
-        L.execute("state.distance=45")                                  # the suit drifted off
-        self.assertIn('did=repairing', L.eval("RC.drive(tools,nil,520)"))    # not before 120 ticks after the placement
-        self.assertIn('did=place_again', L.eval("RC.drive(tools,nil,560)"))
+        # the exit as X4 gives it for SUIT_SETTLE ticks (its 2 m/s push second)
+        self.assertIn('did=wait_settle', L.eval("RC.drive(tools,nil,430)"))
+        # then the suit's own controls: X4's stop key as this player's own action, BEFORE the placement (the placement
+        # keeps the velocity; a stop after it left the suits a second's fall below the satellite, live 28 Nov)
+        self.assertIn('did=stop', L.eval("RC.drive(tools,nil,480)"))
+        L.execute("state.suit_pos={x=0,y=-2,z=0}")                       # falling 2 m/s (X4's exit push)
+        row = L.eval("RC.drive(tools,nil,510)")
+        self.assertIn('did=wait_still', row)
+        self.assertIn('speed=2.00', row)                                 # from the suit's own movement
+        self.assertIn('rel=0.0/-2.0/-300.0', row)                        # the suit below and before the satellite
+        L.execute("state.suit_pos={x=0,y=-4,z=0}")
+        self.assertIn('did=stop_again', L.eval("RC.drive(tools,nil,540)"))   # still moving after HOLD_EVERY
+        L.execute("state.suit_pos={x=0,y=-4.1,z=0}")
+        self.assertIn('did=place', L.eval("RC.drive(tools,nil,570)"))    # at rest (0.1 m/s): placed once
+        self.assertIn('did=repairing', L.eval("RC.drive(tools,nil,600)"))
+        self.assertIn('did=fire', L.eval("RC.drive(tools,nil,630)"))
+        L.execute("state.distance=45")                                   # never put back
+        for t in (690, 750, 810):
+            self.assertIn('did=repairing', L.eval("RC.drive(tools,nil,%d)" % t))
+        calls = list(L.eval('calls').values())
+        self.assertEqual(calls.count('action:0x7b'), 2)
+        self.assertEqual(sum(c.startswith('signal:') and 'x4lan_goto' in c for c in calls), 1)   # placed once
+        self.assertLess(calls.index('action:0x7b'), next(i for i, c in enumerate(calls) if 'x4lan_goto' in c))
         L.execute("state.distance=12")
         L.execute("state.objective='Follow your wingmate'")
         self.assertIn('did=cease_fire', L.eval("RC.drive(tools,nil,530)"))
@@ -985,6 +1091,82 @@ class ScriptOps(unittest.TestCase):
             self.assertIn(expected, calls)
         self.assertEqual(calls.count('launch:eq_arg_satellite_01_macro'), 1)
         self.assertIn('signal:g,x4lan_goto,L55,12', calls)       # the suit 12 m from the satellite: the laser's reach
+
+    def test_the_repair_waits_for_its_tick_when_asked(self):
+        # a film's two players repairing at once (each chapter reaches the repair at its own time): the get-up waits
+        L = self.L
+        L.execute("state.objective='Repair the satellite';state.distance=300")
+        self.assertIn('did=wait_until 1000', L.eval("RC.drive(tools,'',940,1000)"))
+        self.assertNotIn('action:0x115', list(L.eval('calls').values()))
+        self.assertIn('did=get_up', L.eval("RC.drive(tools,'',1000,1000)"))
+        self.assertIn('did=wait_up', L.eval("RC.drive(tools,'',1030,1000)"))     # once up, the tick no longer matters
+        # the release check's own plan is unchanged; the option only where a caller sets it
+        self.assertEqual(rc.lua(rc.satellite_plan(9000)), "{{200,'rc_look'},{210,'rc_offers'},{300,'every',30,9000,{{'rc_drive'}}},"
+                                                          "{330,'every',300,9000,{{'rc_look'}}}}")
+        self.assertIn("{300,'every',30,9000,{{'rc_drive','',7100}}}", rc.lua(rc.satellite_plan(9000, repair_not_before=7100)))
+
+    def test_the_film_watcher_is_placed_once_between_both_repair_targets(self):
+        # the showcase's 3-client take (29 Nov): slot 3 watches slots 1 and 2 repairing their satellites
+        L = self.L
+        L.execute('''
+          missions={{id='21',name='Cadet A',owner=1,kind='plot'},{id='22',name='Cadet B',owner=2,kind='plot'}}
+          objective={['21']='Repair: Satellite to 100%',['22']='Deploy a satellite'}
+          env.GetMissionObjective=function(i) return objective[missions[i].id] end
+          C.GetMissionIDObjectiveTarget=function(id) return (tostring(id):match('21') and '301' or '302')..'ULL' end
+          C.GetObjectPositionInSector=function(id)
+            local s=tostring(id)
+            if s:match('301') then return {x=104000,y=0,z=66003} end
+            if s:match('302') then return {x=104300,y=0,z=66003} end
+            if s=='5' then return state.suit_pos or {x=0,y=0,z=0} end     -- this player's ship
+            return {x=0,y=0,z=0} end
+          env.SignalObject=function(galaxy,name,ref,at) calls[#calls+1]='signal:'..name..':'..tostring(ref)..':'..table.concat(at,'/') end
+        ''')
+        self.assertEqual(L.eval("RC.watch(tools,1,2,nil,6900)"), 'did=stop')           # held by the stop key first
+        self.assertEqual(L.eval("RC.watch(tools,1,2,nil,6930)"), 'did=wait a=301 b=nil')    # slot 2 not at the repair yet
+        L.execute("objective['22']='Repair: Satellite to 100%'")
+        row = L.eval("RC.watch(tools,1,2,nil,6960)")
+        self.assertIn('did=place a=301 b=302', row)
+        self.assertIn('mid=104150/0/66003 spot=104150/120/65723 apart=300', row)
+        # never again; the row says where the ship is and how far from its spot (an MD that did not move it shows)
+        L.execute("state.suit_pos={x=104150,y=120,z=65723}")
+        self.assertEqual(L.eval("RC.watch(tools,1,2,nil,6990)"), 'did=held placed=6960 at=104150/120/65723 off=0')
+        L.execute("state.suit_pos={x=100600,y=0,z=50000}")                  # 29 Nov take 2: the ship never moved
+        self.assertIn('off=16119', L.eval("RC.watch(tools,1,2,nil,7020)"))
+        calls = list(L.eval('calls').values())
+        # the spot and the look-at point from slot 1's satellite, in metres: midpoint + offset, and the midpoint
+        self.assertEqual([c for c in calls if c.startswith('signal:x4lan_goto_look')], ['signal:x4lan_goto_look:L301:150/120/-280/150/0/0'])
+        self.assertEqual(calls.count('action:0x7b'), 1)
+        # the release check's plan: slot 3 placed by at-360 at the latest, slots 1 and 2 held until `at`
+        plan = rc.film_plan(3, 8200, 7500)
+        self.assertEqual(plan[2], [[6900, 'every', 30, 7140, [['rc_watch', 1, 2, [0, 120, -280]]]]])
+        self.assertEqual(plan[0], rc.satellite_plan(8200, repair_not_before=7500))
+        # a later window end when a capture reaches the repair objectives late (29 Nov: the 3p's second after at-360)
+        self.assertEqual(rc.film_plan(3, 8600, 7900, watch_until=7700)[2], [[7300, 'every', 30, 7700, [['rc_watch', 1, 2, [0, 120, -280]]]]])
+
+    def test_the_two_client_film_puts_slot_1_beside_slot_2s_satellite(self):
+        # 29 Nov (the user): one player looks at the other while the other keeps repairing its satellite
+        L = self.L
+        L.execute('''
+          missions={{id='22',name='Cadet B',owner=2,kind='plot'}}
+          env.GetMissionObjective=function(i) return 'Repair: Satellite to 100%' end
+          C.GetMissionIDObjectiveTarget=function(id) return '302ULL' end
+          C.GetObjectPositionInSector=function(id)
+            if tostring(id):match('302') then return {x=104300,y=0,z=66003} end
+            return {x=104000,y=0,z=65991} end
+          env.SignalObject=function(galaxy,name,ref,at) calls[#calls+1]='signal:'..name..':'..tostring(ref)..':'..table.concat(at,'/') end
+        ''')
+        self.assertEqual(L.eval("RC.watch(tools,2,2,{-45,10,-6},8410,{0,0,-6})"), 'did=stop')
+        row = L.eval("RC.watch(tools,2,2,{-45,10,-6},8440,{0,0,-6})")
+        # the look-at point halfway between slot 2's satellite and its suit (12 m before it), the spot 45 m to its side
+        self.assertIn('did=place a=302 b=302', row)
+        self.assertIn('mid=104300/0/65997 spot=104255/10/65991', row)
+        self.assertIn('signal:x4lan_goto_look:L302:-45/10/-12/0/0/-6', list(L.eval('calls').values()))
+        plan = rc.film2p_plan(8460, 7300)
+        self.assertEqual(plan[0][-2:], [[7795, 'aim_fire', 0], [7810, 'every', 30, 7900, [['rc_watch', 2, 2, [-45, 10, -6], [0, 0, -6]]]]])
+        self.assertIn([300, 'every', 30, 7780, [['rc_drive', '', 7300]]], plan[0])      # slot 1's drive ends after its repair
+        self.assertEqual(plan[1], rc.satellite_plan(8460, repair_not_before=7750))      # slot 2's get-up 450 ticks later
+        # a closer side view (the showcase, 29 Nov: at 45 m the pair was small): 15 m off the midpoint of satellite and suit
+        self.assertEqual(rc.film2p_plan(8460, 7300, spot=(-15, 3, -6))[0][-1][4], [['rc_watch', 2, 2, [-15, 3, 0], [0, 0, -6]]])
 
     def test_an_objective_the_autopilot_left_out_of_reach_is_reached_by_placement(self):
         L = self.L

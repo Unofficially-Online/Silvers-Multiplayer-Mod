@@ -255,11 +255,32 @@ def install_lobby(overlay, extensions, clients, profile_id, show=False, server=F
 
 
 class Request:
-    """The game's choices, in order: the rows '[X4LAN] LOBBY REQUEST <text>' of its log, each one once."""
+    """The game's choices, in order: the rows '[X4LAN] LOBBY REQUEST <text>' of its log, each one once. started_after
+    (epoch seconds: when this X4 was started): a log whose first line names an earlier X4 start is another X4's, left
+    in the profile, and none of its rows count; it is read once this X4 has written its own (29 Nov, #112: a LEAVE of an
+    earlier session in that log made a joiner leave its new game about 20 s after joining)."""
     ROW = re.compile(rb'\[X4LAN\] LOBBY REQUEST ([^\r\n]*)')
+    STARTED = re.compile(rb'Logfile started, time ([^\r\n]+)')
+    STARTED_SLACK_S = 5   # the log's start time is local wall time in whole seconds
 
-    def __init__(self, path):
+    def __init__(self, path, started_after=None):
         self.path, self.offset, self.tail, self.queue = Path(path), 0, b'', []
+        self.started_after, self.checked = started_after, started_after is None
+
+    def fresh(self, data):
+        """The log's first line names an X4 start no earlier than started_after (a log without that line counts as
+        fresh); False also while the first line is not complete."""
+        if b'\n' not in data:
+            return False
+        m = self.STARTED.match(data)
+        if m:
+            try:
+                started = time.mktime(time.strptime(m.group(1).decode('ascii', 'replace').strip(), '%a %b %d %H:%M:%S %Y'))
+            except (ValueError, OverflowError):
+                started = None
+            if started is not None and started < self.started_after - self.STARTED_SLACK_S:
+                return False
+        return True
 
     def poll(self):
         try:
@@ -268,6 +289,10 @@ class Request:
                 data = f.read()
         except OSError:
             data = b''
+        if not self.checked:
+            if not self.fresh(data):
+                return None           # another X4's log, or this one's first line still unwritten: nothing read
+            self.checked = True
         self.offset += len(data)
         *rows, self.tail = (self.tail + data).split(b'\n')   # a row counts once its line is complete
         for row in rows:

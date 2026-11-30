@@ -133,6 +133,9 @@ D.ON={
  {'native_gate_shape_order','sync','','collision files loaded before the part is built'},
  {'native_gate_character_play','sync','','a body animation start loads its character and motion first and draws on a keyed word (stop 188): the DF2 wharf patrol split without it'},
  {'native_gate_body_clock',true,'native_gate_move_rng native_gate_character_play','a station person animation ends by the simulation time on every client'},
+ -- The assets the sync loads made resident stay resident (29 Nov, laptop rk9 flight: a motion loaded 9 times, 51-496 ms each, the
+ -- flight's longest step; mixed runs with one client keeping and one not stayed in sync, the flight with and without A, the battle).
+ {'native_gate_character_keep',true,'native_gate_character_play=sync','the assets a body animation start loaded stay resident (asked again every 30 ticks): a motion loads once, not each time it expired'},
  {'native_gate_portable_math',true,'','CRT math entries on the portable library'},
  {'native_gate_exact_reciprocal',true,'','RCPSS/RSQRTSS exactly rounded'},
  {'native_gate_decimal',true,'','saved values read by the portable decimal reader'},
@@ -252,6 +255,9 @@ D.ON={
  -- A build's gather reads simulation poses on the join's thread, never a client's published view caches (27 Nov, showcase crisis1:
  -- player 2's frigate rebuilt from other part poses on each client, snap= apart at 8,447).
  {'native_gate_nav_mesh_pose','sim','native_gate_nav_mesh=async','interior nav helpers built from the simulation poses (the live parent chain, the parts sampled at the join), the same on every client'},
+ -- A build is released when every client built it, not at the model's T + K (29 Nov, laptop rk9 flight: 11 builds of 0.4-0.9 s
+ -- against K of 8-10 ticks held the join 68-350 ms each, about two freezes a minute; the meshes' asset loads are no term of the model).
+ {'native_gate_nav_mesh_release','agreed','native_gate_nav_mesh=async @wire3','interior nav helpers published at the first join every client has built them: no join waits for a late build'},
  {'native_gate_pilot_foot_bodies',true,'native_gate_pilot_foot native_gate_pilot_stock_slots','slots 2..N in their seats rooms'},
  {'native_gate_pilot_foot_slots',true,'native_gate_pilot_foot native_gate_pilot_stock_slots','slots 2..N get up and walk'},
  -- X4 moves its own player's pilot chair at the seat and the stand-up (TriggerAnimationEvents to the ship): players 2..N sat
@@ -362,6 +368,8 @@ D.DIAGNOSTIC={
  {'native_gate_frame_timing','FRAME_TIMING per frame (measurement)'},
  {'native_gate_probe_profile','PROBE_PROFILE timing (measurement)'},
  {'native_gate_sample_profile','MoveWorker stack sampler (measurement)'},
+ {'native_gate_path_join_rows','PATH_JOIN rows: the parts of every pathing join this many ms or longer (measurement)'},
+ {'native_gate_sample_spike_ms','SAMPLE_SPIKE rows: the marks and top functions of every step this long (measurement)'},
  {'native_gate_world_hash_watch','WORLD rows of watched objects'},
  {'native_gate_world_health_ticks','WORLD_HEALTH rows'},
  {'native_gate_world_hash_join','hot join census: one more world capture at the join T+1'},
@@ -391,6 +399,9 @@ D.DIAGNOSTIC={
  {'native_gate_object_watch','OBJECT_WATCH rows: listed objects words and joints at the trace window ticks'},
  {'native_gate_weapon_check','WEAPON_CHECK rows: a weapon launch frame and its target pick arc check at the trace window ticks'},
  {'native_gate_anim_watch','ANIM_SET_ROW rows: every animation set-state of the listed objects and what is under them, with scope and stack'},
+ {'native_gate_nav_mesh_slow_ms','test only: this many ms more for every background nav mesh build of slot native_gate_nav_mesh_slow_slot'},
+ {'native_gate_nav_mesh_slow_slot','test only: the slot native_gate_nav_mesh_slow_ms slows'},
+ {'native_gate_character_keep_slot','test only: native_gate_character_keep on this slot alone (the mixed proof)'},
  {'native_gate_nav_mesh_watch','NAV_MESH_REQ_ROW and NAV_MESH_GEOM_ROW rows: every interior nav mesh rebuild request (caller, listener, box) and every gathered geometry (owner, kind, pose source)'},
  {'native_gate_shape_diag','SHAPE rows'},
  {'native_gate_attention_diag','ATTENTION rows'},
@@ -443,6 +454,8 @@ D.DIAGNOSTIC={
  {'native_gate_nav_search_watch','nav search rows {from,to}: a row a nav graph search, its caller, steps, how it stopped and whether it found a path (diagnostic)'},
  {'native_gate_route_queue_watch','route queue rows {from,to}: what each phase point of the route calculator drains, its queues in order by portable keys and the times of the jobs (diagnostic)'},
  {'native_gate_spline_calc_delay','test only: {slot, ms}, the route calculator of that client sleeps ms at every job (a busy PC)'},
+ {'native_gate_gravidar_overlap_test','test only: {slot, on} that client runs the Gravidar pass beside the pathing pass (on) or not'},
+ {'native_gate_path_parallel_test','test only: {slot, H[, order]} that client runs its pathing batches with H helpers (and the order: size, forward, reverse)'},
  {'native_gate_worker_layout_test','test only: {slot, W} that client lays out its pathing batches and Jolt jobs as for W job threads (another PC); {slot, P, W} first as X4 does for P'},
  {'native_gate_safe_pos_dump','safe pos dump rows: the GetSafePos solver calls in a tick window, every box as given (diagnostic)'},
  {'native_gate_world_static','world static rows: the published poses of uncompared positional objects at ticks (diagnostic)'},
@@ -495,6 +508,7 @@ D.DIAGNOSTIC={
  {'native_gate_join_refp','hot join: reference and override prices take the session values to the hundredth, which the save rounds (REFP)'},
  {'native_gate_join_spwn','hot join: field-spawned objects take the field and resource area they came from, which the save leaves out (SPWN)'},
  {'native_gate_join_bclk','hot join: the animations the people run at T end at the session ticks: the joiner takes the session body clock notes (BCLK)'},
+ {'native_gate_join_hwcf','hot join: the route planner picks the session highway access points: the joiner takes each highway list of junctions (HWCF)'},
  {'native_gate_join_defr','hot join: the joiner posts again the events the session had deferred at T, drone flights that landed in its last pass (DEFR)'},
  {'native_gate_join_porders','hot join: the joiner drops the pathing manager queued Path orders at the admission (PORD)'},
  {'native_gate_join_bp','hot join: a one-shot breakpoint after the admission (JOIN_BP)'},
@@ -511,6 +525,7 @@ D.DIAGNOSTIC={
  {'native_gate_join_cue_ids','hot join: the joiner loaded MD cue instances take the runtime IDs the join save names (missions, offers)'},
  {'native_gate_join_shoot_far','hot join: SHOOT also writes the session last shot time where the joiner gun was reset by its load (class A)'},
  {'native_gate_join_shape_hold','hot join: every physics compound refreshed from the poses of the join step on every client and held for one step'},
+ {'native_gate_join_traffic_watch','hot join: a joiner logs its traffic objects on for 12 ticks after its restart (diagnostic)'},
  {'native_gate_join_attn_arrive','hot join: with ATTN set, a level written up to 9 or more is made by SetAttention from the load level (the compound and nav helper of level 9)'},
  {'native_gate_join_attn_leave','hot join: with ATTN set, a level written down from 9 or more is made by SetAttention from the load level (the nav helper released as on the session)'},
  {'native_gate_join_attn_states','hot join: with ATTN set, SetAttention at the admission for every object whose per-level state is apart there and settled on the session, its allocations on the load list'},
@@ -675,6 +690,8 @@ D.EXCLUDED={
  {'native_gate_interrupt_rng','excluded by the keyed script RNG'},
  {'native_gate_boot_rng_anchor','boot RNG anchor experiment'},
  {'native_gate_travel_snapshot','parallel pathing jobs with a per-pass travel snapshot: the alternative to the default native_gate_travel_determinism (mutually exclusive)'},
+ {'native_gate_gravidar_overlap','opt-in (contrib/ferrite-parallel, 28 Nov): the gated Gravidar pass runs beside the pathing pass, joined right after the pathing join (lockstep_gravidar.h); the same simulation with it or without (mixed laptop runs): the choice of each client'},
+ {'native_gate_path_parallel','opt-in (contrib/ferrite-parallel, 28 Nov): the agents of native_gate_travel_determinism run on the pathing thread and N helper JobThreads, each formation (and the unkeyed agents of a batch) on one thread in the inline order, the events in that order: the simulation of the inline mode exactly (lockstep_path_parallel.h)'},
  {'native_gate_nav_key','Linux gate only'},
  {'native_gate_warp_exit','Linux gate only: the gate exit sum in the Windows order (Windows is that order); a Linux default after a 0 W vs L census'},
  {'native_gate_flight_limits','Linux gate only: the engine parameters limit words with the hoisted reciprocal (Windows is that order)'},
@@ -705,6 +722,7 @@ D.EXCLUDED={
 }
 -- Settings of a feature with the probe's own value when absent (no session default needed). {'key','why'}.
 D.TUNING={
+ {'native_gate_path_parallel_order','the parallel pathing batches schedule: size (probe: largest first), forward or reverse (order tests)'},
  {'native_gate_nav_search_rate','nav search budget: steps a second of a search limit (gate: the built-in rate)'},
  {'native_gate_own_predict_horizon','own-ship prediction cap in ticks (probe: 10)'},
  {'native_gate_own_predict_tau','own-ship correction time constant (probe: 150 ms)'},
@@ -743,7 +761,7 @@ D.STOP_REASONS={[1]='the relay stopped the session',[2]='not the main thread or 
  [169]='region camera (highway rows)',[170]='UI lazy',[171]='supply wants',[172]='loadout order',[173]='order canon',[174]='pick order',
  [175]='macro arena',[176]='path budget',[177]='economy load',[178]='cutscene ready',[179]='fp redirect',[180]='path transforms',
  [181]='body pose',[182]='render frames',[183]='render display',[184]='own-ship prediction',[185]='on foot',[186]='nav mesh',
- [187]='hybrid sectors',[188]='character play',[189]='flight limits',[190]='adaptive plan',[191]='adaptive source',[192]='adaptive quiet',[193]='adaptive dropped',[194]='adaptive pilot',[195]='UI write guard',[196]='speech clock',[197]='safe pos order',[198]='nav refresh watch',[199]='spline calc watch',[252]='nav search',[253]='hazard check',[254]='solver init',[204]='body1 mass',[205]='body step',[206]='impulse',[207]='impulse',[208]='ik step',[209]='ik wrap',[210]='steer roll',[212]='avoid angle',[213]='pursuit speed',[216]='weave phase',[211]='shape refresh',[219]='contact orient',[221]='player sound',[223]='player sound context',[224]='worker layout',[222]='pilot teleport',[225]='pilot helm',[226]='pilot chair',[230]='render radar',[231]='render shots',[234]='render foot',[240]='player attack',[241]='render midstep'}
+ [187]='hybrid sectors',[188]='character play',[189]='flight limits',[190]='adaptive plan',[191]='adaptive source',[192]='adaptive quiet',[193]='adaptive dropped',[194]='adaptive pilot',[195]='UI write guard',[196]='speech clock',[197]='safe pos order',[198]='nav refresh watch',[199]='spline calc watch',[252]='nav search',[253]='hazard check',[254]='solver init',[204]='body1 mass',[205]='body step',[206]='impulse',[207]='impulse',[208]='ik step',[209]='ik wrap',[210]='steer roll',[212]='avoid angle',[213]='pursuit speed',[216]='weave phase',[211]='shape refresh',[219]='contact orient',[221]='player sound',[223]='player sound context',[224]='worker layout',[222]='pilot teleport',[225]='pilot helm',[226]='pilot chair',[230]='render radar',[231]='render shots',[234]='render foot',[240]='player attack',[241]='render midstep',[242]='path parallel'}
 
 local function on(v) return v~=nil and v~=false end
 local function copy(v)
@@ -966,7 +984,13 @@ function D.announce(R)
  -- configured (the peer window of a one-PC or relay session) and the keys that only follow it are normal: log rows only.
  local quiet={}
  for _,s in ipairs(R.skipped) do
-  if s[2]:find('^not configured') then quiet[s[1]]=true end
+  -- also what every player's game leaves off by design (29 Nov: the hosted games of the rk22 kit all showed "2 default
+  -- features are off"): wire crypto without a credential (an opt-in of the relay; NETPLAY.md: the launcher never starts
+  -- the relay with --wire-crypto) and the adaptive window's bound while the session keeps the fixed window (the
+  -- default: render frames, own-ship prediction and wire crypto need it)
+  if s[2]:find('^not configured') or s[2]:find('^no credential') or s[2]:find('needs native_gate_lookahead=adaptive ',1,true)==1 then
+   quiet[s[1]]=true
+  end
  end
  local names={}
  for _,s in ipairs(R.skipped) do

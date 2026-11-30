@@ -613,6 +613,73 @@ static void test_nav_mesh_async(void) {
         assert(test_nma_gather_thread && test_nma_gather_thread!=GetCurrentThreadId() && nmesh_gathers==g0+1 && nmesh_gathers_native>=1);
         nmesh_pose_sim=0;
     }
+    /* 'agreed' release (native_gate_nav_mesh_release): admission t, then join t, as the gate runs them. */
+    {   char rep[16],rc[32],before[64],after[64];
+        test_nma_restart();nmesh_win_on=0;assert(nmesh_frame_text(before,sizeof(before)));
+        nmesh_agreed=1;assert(nmesh_frame_text(after,sizeof(after)) && strncmp(before,after,17));   /* the bit joins the model's hash */
+        assert(nmesh_set_release(1) && !nmesh_set_release(0) && nmesh_agreed==1);   /* installed: the same rule only */
+        test_nma_join(800);
+        /* K = 4 from the model; released neither at 804 nor before every playing slot reported it built. */
+        test_nma_geoms[0x9a1]=4;InterlockedExchange(&test_nma_work_ms,0);test_nmesh_request(0x9a1,0);test_nma_join(801);
+        EnterCriticalSection(&nmesh_lock);
+        assert(nmesh_b.take==801 && nmesh_b.release==801+NMESH_AGREE_CAP && nmesh_ag_take==801 && nmesh_b.snapped);
+        LeaveCriticalSection(&nmesh_lock);
+        Sleep(20);assert(nmesh_tstate==NS_RELEASE_WAIT && nmesh_ready_take==801);
+        assert(nmesh_report_text(rep,sizeof(rep))==8 && !strcmp(rep,"21030000"));   /* 801 = 0x321, u32 little endian */
+        assert(nmesh_agree_text(802,3,",,",0,rc,sizeof(rc)) && !strcmp(rc,"NMA_1"));test_nma_join(802);
+        assert(nmesh_agree_text(803,3,"21030000,,",0,rc,sizeof(rc)));test_nma_join(803);
+        assert(nmesh_agree_text(804,3,",21030000,",0,rc,sizeof(rc)));test_nma_join(804);   /* slot 1 kept; slot 3 not yet */
+        assert(nmesh_agree_text(805,3,",,",0,rc,sizeof(rc)));test_nma_join(805);
+        assert(!test_nma_npub && nmesh_ag_take==801 && !nmesh_agreements);
+        /* Refused payloads change nothing: a short report, a non-hex one, one slot too many. */
+        assert(!nmesh_agree_text(806,3,"2103000,,",0,rc,sizeof(rc)) && !nmesh_agree_text(806,3,"zz030000,,",0,rc,sizeof(rc)) &&
+               !nmesh_agree_text(806,3,",,,",0,rc,sizeof(rc)) && nmesh_ag_take==801);
+        /* Slot 3 silent (the relay stands in): not waited for; released at the join of 806, no stall. */
+        const uint64_t stalls0=nmesh_stalls;
+        assert(nmesh_agree_text(806,3,",,",4,rc,sizeof(rc)));
+        assert(nmesh_b.release==806 && nmesh_b.k==5 && !nmesh_ag_take && nmesh_agreements==1 && nmesh_agree_unheard==1 && nmesh_agree_max_wait==5);
+        test_nma_join(806);
+        assert(test_nma_npub==1 && test_nma_pub[0].id==0x9a1 && test_nma_pub[0].join_tick==806 && test_nma_pub[0].tls_time==403.0 &&
+               nmesh_stalls==stalls0 && !nmesh_report_text(rep,sizeof(rep)));
+        char text[512];assert(nmesh_row_text(0,text,sizeof(text)) && strstr(text,"tick=806 ") && strstr(text," take=801 ") && strstr(text," k=5 "));
+        /* A slot's report of an earlier build covers no later one; every slot's report of 807 releases it at 809. */
+        test_nma_geoms[0x9a2]=3;test_nmesh_request(0x9a2,0);test_nma_join(807);assert(nmesh_ag_take==807);
+        assert(nmesh_agree_text(808,3,",,",0,rc,sizeof(rc)));test_nma_join(808);assert(test_nma_npub==1);
+        assert(nmesh_agree_text(809,3,"27030000,27030000,27030000",0,rc,sizeof(rc)) && nmesh_b.release==809);test_nma_join(809);
+        assert(test_nma_npub==2 && test_nma_pub[1].join_tick==809 && nmesh_agreements==2 && nmesh_agree_unheard==1);
+        /* Agreed while this client's build still works (a silent client's catch-up): its join waits for it (a stall). */
+        test_nma_geoms[0x9a3]=2;InterlockedExchange(&test_nma_work_ms,400);test_nmesh_request(0x9a3,0);test_nma_join(810);
+        assert(nmesh_agree_text(811,3,"2a030000,2a030000,2a030000",0,rc,sizeof(rc)) && nmesh_b.release==811);
+        test_nma_join(811);assert(test_nma_npub==3 && test_nma_pub[2].join_tick==811 && nmesh_stalls==stalls0+1 && nmesh_agreements==3);
+        InterlockedExchange(&test_nma_work_ms,0);
+        /* Nobody plays (every slot silent): nothing is agreed; the cap releases it at T + max(K, cap). */
+        test_nma_geoms[0x9a4]=2;test_nmesh_request(0x9a4,0);test_nma_join(812);
+        assert(nmesh_agree_text(813,3,"2c030000,2c030000,2c030000",7,rc,sizeof(rc)) && nmesh_ag_take==812 && nmesh_b.release==812+NMESH_AGREE_CAP);
+        for(uint64_t t=813;t<812+NMESH_AGREE_CAP;t++) test_nma_join(t);
+        assert(test_nma_npub==3);
+        test_nma_join(812+NMESH_AGREE_CAP);
+        assert(test_nma_npub==4 && test_nma_pub[3].join_tick==812+NMESH_AGREE_CAP && nmesh_agree_capped==1 && !nmesh_ag_take && nmesh_agreements==3);
+        /* A hot join's window releases a waiting build at its T (flushed), and what it takes then is built inside its join. */
+        const uint64_t w=812+NMESH_AGREE_CAP+1;
+        test_nma_geoms[0x9a5]=3;test_nmesh_request(0x9a5,0);test_nma_join(w);assert(nmesh_ag_take==w);
+        assert(nmesh_window_at(w+2));test_nma_join(w+1);assert(test_nma_npub==4);
+        test_nma_join(w+2);assert(test_nma_npub==5 && test_nma_pub[4].join_tick==w+2 && nmesh_agree_flushed==1 && !nmesh_ag_take);
+        test_nma_geoms[0x9a6]=3;test_nmesh_request(0x9a6,0);test_nma_join(w+3);
+        assert(test_nma_npub==6 && test_nma_pub[5].join_tick==w+3 && !nmesh_ag_take);
+        {char status[2048];assert(nmesh_status(status,sizeof(status)) && strstr(status," release_mode=agreed agreed=3:") &&
+                                  strstr(status," capped=1 flushed_agreed=1 unheard=1 ") && strstr(status," failures=0"));}
+        /* Test only, a slow client: its background build waits 150 ms more before its release wait (and its report). */
+        InterlockedExchange(&nmesh_slow_ms,150);nmesh_win_on=0;
+        test_nma_geoms[0x9a7]=2;test_nmesh_request(0x9a7,0);test_nma_join(w+20);Sleep(60);
+        assert(nmesh_ag_take==w+20 && nmesh_tstate!=NS_RELEASE_WAIT && !nmesh_report_text(rep,sizeof(rep)) && nmesh_slowed==1);
+        Sleep(200);assert(nmesh_tstate==NS_RELEASE_WAIT && nmesh_report_text(rep,sizeof(rep))==8);
+        {char status[2048];assert(nmesh_status(status,sizeof(status)) && strstr(status," slow=150:1 "));}
+        InterlockedExchange(&nmesh_slow_ms,0);
+        {char pay[32];snprintf(pay,sizeof(pay),"%s,,",rep);assert(nmesh_agree_text(w+21,3,pay,6,rc,sizeof(rc)) && nmesh_b.release==w+21);}   /* slots 2 and 3 silent */
+        test_nma_join(w+21);assert(test_nma_npub==7 && test_nma_pub[6].join_tick==w+21);
+        nmesh_win_on=0;nmesh_installed=0;assert(nmesh_set_release(0) && !nmesh_agreed);nmesh_installed=1;
+        assert(!nmesh_agree_text(w+4,3,",,",0,rc,sizeof(rc)) && !nmesh_report_text(rep,sizeof(rep)));   /* 'model': no section */
+    }
     nmesh_open_builds();InterlockedExchange(&test_nmesh_stop,1);WaitForSingleObject(builder,2000);CloseHandle(builder);InterlockedExchange(&test_nmesh_stop,0);
     CloseHandle(test_nmesh_wake);DeleteCriticalSection(&test_nmesh_queue_lock);DeleteCriticalSection(&test_nmesh_mark_lock);
     DeleteCriticalSection((CRITICAL_SECTION *)(void *)(test_nmesh_cache+NMESH_MAP_LOCK));
@@ -623,6 +690,7 @@ static void test_nav_mesh_async(void) {
     stats.issued=saved_issued;stats.active=saved_active;boot_mode=saved_boot;boot_phase=saved_phase;ui_thread=saved_ui;gate_tick_hz=saved_hz;
     printf("nav mesh async: snapshot in its join, background, release at T+K (publish, held tiles swapped, event, record/TLS time), stall, "
            "one build at a time, inline K=0, hot join window and flush, deferral, model receipt, stop/reset/shutdown escapes, joiner window, "
+           "agreed release (reports, silent slots, a stale report, a late build, the cap, the window), "
            "merge/tile filter, model parse, snapshot hash PASS\n");
 }
 /* The facts on the pinned image: the cache thread's loop and its three calls, the sizes it tests, the singleton, the

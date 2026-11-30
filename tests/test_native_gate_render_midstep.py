@@ -47,7 +47,16 @@ class RenderMidstepProbeTests(unittest.TestCase):
         self.start('X4LAN_CONFIG.native_gate_render_fps=60;X4LAN_CONFIG.native_gate_render_midstep=true;midstep_refused=true')
         self.assertEqual(self.lua.globals().loads, 0)
         self.assertNotIn('boot', self.order())
-        self.assertTrue(any('REFUSED render_midstep=true' in line for line in self.logs()))
+        self.assertTrue(any('REFUSED render_midstep=true: the gate answered 0' in line for line in self.logs()))
+
+    def test_a_gate_without_render_midstep_is_named_as_older_than_its_probe(self):
+        # 28 Nov: shipctl's fight take ran a reused overlay with rk18's gate (c7c7ece3, no render_midstep) under the
+        # rk22 probe and defaults; the refusal said only 'render_midstep=true'
+        self.start('X4LAN_CONFIG.native_gate_render_fps=60;X4LAN_CONFIG.native_gate_render_midstep=true\ngate.render_midstep=nil')
+        self.assertEqual(self.lua.globals().loads, 0)
+        self.assertNotIn('boot', self.order())
+        self.assertTrue(any('REFUSED render_midstep=true: this gate has no render_midstep, older than its probe' in line
+                            for line in self.logs()))
 
     def test_bad_values_and_missing_render_frames_fail_before_the_gate_hears_of_it(self):
         for broken in ('X4LAN_CONFIG.native_gate_render_midstep=true',

@@ -609,6 +609,21 @@ static uint64_t noct_content(const unsigned char *octree,uint64_t *cells) {
 /* Inside a build ('deadline'): the octree just made, hidden until its record is due. */
 /* Hot join (noct_join_adopt): the keys the session held hidden that had no octree on the joiner at its admission. An octree
  * built for one of them later without a record stays hidden, as the session's (its stale build, hidden for good). Under the lock. */
+/* Hot join, the joiner's own load (jsn15, 25 Nov: a fixture-free session, the host at its start beside a large station).
+ * The load asks for the octrees of the objects it makes (0x75b280) before the admission, so they open records (noct_note_request)
+ * that the adoption left without an index (noct_fresh_count=0): due never, so each build was hidden for good, every lookup
+ * re-requested it (rerequests=1598, builds=1321 in 60 ticks) and nothing near the host had an octree on the joiner, where the
+ * session's (its boot's, shown at ticks 3..14) had stood all along. X4's traffic build (0x8ad220) then failed on the joiner and
+ * succeeded on the session at the join's traffic restart, and the worlds parted. So the adoption gives those records what the
+ * session's boot's octrees have: shown when built (state VISIBLE), unless the session holds the key hidden or as an index of
+ * its own; one already built shows at once. The session's octrees exist at T, so the joiner's first join (after its snapshot
+ * capture, so the builder can run) waits until X4's cache holds each of them (0x1092300, no request), at most
+ * noct_join_hold_ms; the catch-up waits, nothing in the world moves. A big station takes long (key 139c1: 362k cells, 39 s on
+ * the session's boot, 42 s on the joiner). Status join_native=records:waited_ms:left. */
+#define NOCT_JOIN_WAITS 1024u
+static uint64_t noct_join_waits[NOCT_JOIN_WAITS];static unsigned noct_join_nwaits;
+static uint64_t noct_join_native_records,noct_join_waited_ms,noct_join_wait_left,noct_join_shown_added;static int noct_join_hold;
+static unsigned noct_join_hold_ms=300000u;
 #define NOCT_JOIN_MARKS 4096u
 static uint64_t noct_join_marks[NOCT_JOIN_MARKS];static unsigned noct_join_nmarked;static uint64_t noct_join_marked_hides;
 static void noct_join_mark(uint64_t key) {
@@ -1000,6 +1015,67 @@ static int noct_join_export(uint64_t head[4],noct_join_entry **entries,uint32_t 
     LeaveCriticalSection(&noct_lock);
     return 1;
 }
+/* The joiner's own load requests (records without an index, not held hidden by the session): shown when built, as the
+ * session's boot's; those not built yet are waited for at the first join. Under the lock. */
+static void noct_join_native(const noct_join_hide *h,uint32_t nh) {
+    noct_join_nwaits=0;noct_join_native_records=0;noct_join_wait_left=0;
+    for(unsigned i=0;i<NOCT_RECORDS;i++) {
+        noct_record *r=&noct_records[i];
+        if(!noct_is_live(r) || r->index) continue;
+        int held=0;for(uint32_t k=0;k<nh && !held;k++) held=h[k].id && h[k].id*2+(h[k].flag&1u)==r->key;
+        if(held) continue;
+        noct_show(r->octree,r->key);
+        if(!r->octree && noct_join_nwaits<NOCT_JOIN_WAITS) noct_join_waits[noct_join_nwaits++]=r->key;
+        r->state=NOCT_R_VISIBLE;r->octree=NULL;--noct_live;++noct_join_native_records;
+    }
+    noct_join_hold=noct_join_nwaits>0;noct_join_wait_left=noct_join_nwaits;
+}
+/* jsn17 (25 Nov): the joiner's load had not asked for every octree the session shows. The traffic build looked up object
+ * 13b0b's (flag 0; the session asked at tick 4, its build a no-op on a root-keyed octree, shown at 13): a miss, then the
+ * joiner's own request, a fresh record with an index the session never assigns (receipt next 7 against 6, the 'input' digest
+ * part apart from T+3) and hidden for good. So the saver also exports every octree it shows (its records in state VISIBLE:
+ * object, flag; NOCT kind 3), and the joiner gives each a shown record of its own where it has none, asks X4 for it (as a
+ * request with a snapshot) and waits for it at the first join with the others. Main thread, at the admission, after the
+ * adoption. Status join_native=...:added. */
+static int noct_join_export_shown(noct_join_hide **shown,uint32_t *ns) {
+    *shown=NULL;*ns=0;
+    if(!noct_installed || !noct_lock_ready || noct_mode!=NOCT_AGREED) return 0;
+    EnterCriticalSection(&noct_lock);
+    uint32_t n=0;for(unsigned i=0;i<NOCT_RECORDS;i++) if(noct_records[i].state==NOCT_R_VISIBLE) ++n;
+    noct_join_hide *s=n?calloc(n,sizeof(*s)):NULL;
+    if(n && !s) {LeaveCriticalSection(&noct_lock);return 0;}
+    uint32_t k=0;
+    for(unsigned i=0;i<NOCT_RECORDS && k<n;i++) if(noct_records[i].state==NOCT_R_VISIBLE)
+        s[k++]=(noct_join_hide){noct_records[i].key>>1,0,(uint8_t)(noct_records[i].key&1u)};
+    LeaveCriticalSection(&noct_lock);
+    *shown=s;*ns=k;return 1;
+}
+static noct_request_fn noct_join_request_test;   /* tests only */
+static int noct_join_shown_with(unsigned char *cache,const noct_join_hide *s,uint32_t ns,void *const *objects) {
+    const noct_request_fn request=noct_join_request_test?noct_join_request_test:(noct_request_fn)(void *)(image+NOCT_REQUEST);
+    uint8_t *ask=calloc(ns?ns:1u,1);
+    if(!ask) return 0;
+    EnterCriticalSection(&noct_lock);
+    for(uint32_t i=0;i<ns;i++) {
+        if(!s[i].id || !objects[i]) continue;
+        const uint64_t key=s[i].id*2+(s[i].flag&1u);noct_record *r=noct_find(key);
+        if(r) continue;   /* the joiner's own record: shown when built (noct_join_native), or the session's index (the adoption's) */
+        if(!(r=noct_insert(key))) continue;
+        r->state=NOCT_R_VISIBLE;r->gen=++noct_gen;r->opened=noct_frame();++noct_join_shown_added;
+        noct_snap_note(s[i].id,s[i].flag&1u);
+        if(noct_join_nwaits<NOCT_JOIN_WAITS) noct_join_waits[noct_join_nwaits++]=key;
+        ask[i]=1;
+    }
+    noct_join_hold=noct_join_nwaits>0;noct_join_wait_left=noct_join_nwaits;
+    LeaveCriticalSection(&noct_lock);
+    for(uint32_t i=0;i<ns;i++) if(ask[i]) request(cache,s[i].id,s[i].flag&1u);
+    free(ask);return 1;
+}
+static int noct_join_adopt_shown(const noct_join_hide *s,uint32_t ns,void *const *objects) {
+    unsigned char *cache=NULL;
+    if(!noct_installed || !noct_lock_ready || noct_mode!=NOCT_AGREED || !read_local(image+NOCT_CACHE,&cache,8) || !cache) return 0;
+    return noct_join_shown_with(cache,s,ns,objects);
+}
 /* objects_e / objects_h: the joiner's objects of the entries and hidden keys (NULL: not here; e[i].id the joiner's runtime ID).
  * counts: 0 live records made, 1 requested natively, 2 octrees hidden, 3 hidden keys without an octree here. */
 static int noct_join_adopt(const uint64_t head[4],const noct_join_entry *e,uint32_t ne,const noct_join_hide *h,uint32_t nh,
@@ -1032,6 +1108,7 @@ static int noct_join_adopt(const uint64_t head[4],const noct_join_entry *e,uint3
         if(!found_h[i]) {++counts[3];if(h[i].id) noct_join_mark(h[i].id*2+(h[i].flag&1u));continue;}
         if(noct_hidden_find(found_h[i])<0) {noct_hide(found_h[i],h[i].due,h[i].id*2+(h[i].flag&1u));++counts[2];}
     }
+    noct_join_native(h,nh);
     LeaveCriticalSection(&noct_lock);
     for(uint32_t i=0;i<ne;i++) if(e[i].live && e[i].id && objects_e[i] && !found_e[i]) {request(cache,e[i].id,e[i].flag);++counts[1];}
     for(uint32_t i=0;i<ne;i++) if(found_e[i]) InterlockedDecrement((volatile LONG *)found_e[i]);   /* the get's reference */
@@ -1039,12 +1116,39 @@ static int noct_join_adopt(const uint64_t head[4],const noct_join_entry *e,uint3
     free(found_e);free(found_h);
     return !InterlockedCompareExchange64(&noct_failures,0,0);
 }
+/* A hot joiner's first join: until X4's cache holds every octree of noct_join_waits (or the cap). Main thread. */
+static noct_get_fn noct_join_get_test;   /* tests only */
+static void noct_join_wait(unsigned char *cache,uint64_t tick) {
+    const noct_get_fn get=noct_join_get_test?noct_join_get_test:(noct_get_fn)(void *)(image+NOCT_GET);
+    const ULONGLONG start=GetTickCount64();
+    for(;;) {
+        unsigned left=0;
+        for(unsigned i=0;i<noct_join_nwaits;i++) {
+            const uint64_t key=noct_join_waits[i];void *object=NULL,*octree=NULL;
+            if(!key) continue;
+            if(noct_join_get_test) object=(void *)(uintptr_t)key;else noct_lookup_original(&object,key>>1);
+            if(!object) {noct_join_waits[i]=0;continue;}   /* gone: nothing to wait for */
+            get(cache,&octree,object,(uint32_t)(key&1u),0);
+            if(!noct_join_get_test) noct_object_release(object);
+            if(octree) {
+                EnterCriticalSection(&noct_lock);noct_show(octree,key);LeaveCriticalSection(&noct_lock);
+                InterlockedDecrement((volatile LONG *)octree);noct_join_waits[i]=0;continue;
+            }
+            ++left;
+        }
+        noct_join_wait_left=left;
+        if(!left || GetTickCount64()-start>=noct_join_hold_ms) break;
+        Sleep(20);noct_snap_capture(tick);   /* a request the builder made meanwhile is captured too */
+    }
+    noct_join_waited_ms=GetTickCount64()-start;
+}
 /* Gate tick, main thread (MoveWorker joined, before FrameTick). 0 fails closed. */
 static int noct_join_with(unsigned char *cache,noct_build_fn build,uint64_t tick,unsigned timeout_ms) {
     if(!noct_installed || !noct_lock_ready || (noct_mode<NOCT_SYNC && !noct_snapshot)) return 1;
     if(InterlockedCompareExchange64(&noct_failures,0,0)) return 0;
     LARGE_INTEGER t0,t1,frequency;QueryPerformanceCounter(&t0);
     noct_snap_capture(tick); /* first: this frame's requests are collected before any build of them */
+    if(noct_join_hold) {noct_join_hold=0;noct_join_wait(cache,tick);}
     if(noct_mode<NOCT_SYNC) {
         if(InterlockedCompareExchange64(&noct_failures,0,0)) return 0;
         QueryPerformanceCounter(&t1);QueryPerformanceFrequency(&frequency);uint64_t us=noct_us(t0,t1,frequency);
@@ -1172,6 +1276,7 @@ static void noct_snap_clear(void) {
 }
 static void noct_reset_counters(void) {
     noct_join_nmarked=0;noct_join_marked_hides=0;
+    noct_join_nwaits=0;noct_join_native_records=noct_join_waited_ms=noct_join_wait_left=noct_join_shown_added=0;noct_join_hold=0;
     noct_closed=noct_busy=noct_held=noct_deferred=noct_joining=noct_drained=0;
     noct_rows=noct_failures=0;noct_pops=noct_builds=noct_deferrals=noct_join_builds=noct_free_builds=noct_build_us=noct_max_build_us=noct_waited=0;
     noct_joins=noct_join_passes=noct_join_us=noct_max_join_us=noct_last_pending=noct_max_pending=noct_held_deferred=0;
@@ -1323,6 +1428,12 @@ static int noct_status(char *out,size_t cap) {
         (unsigned long long)noct_snap_max_parts,(unsigned long long)noct_snap_us,(unsigned long long)noct_snap_max_us,
         (long)InterlockedCompareExchange(&noct_builder_view,0,0),(long)noct_main_view,
         (long long)noct_rows,noct_restored,noct_stage,(long long)noct_failures);
+    if(n>0 && (size_t)n<cap) {
+        const int m=snprintf(out+n,cap-(size_t)n," join_native=%llu:%llu:%llu:%llu",(unsigned long long)noct_join_native_records,
+                             (unsigned long long)noct_join_waited_ms,(unsigned long long)noct_join_wait_left,
+                             (unsigned long long)noct_join_shown_added);
+        n=m>0 && (size_t)(n+m)<cap?n+m:n;
+    }
     if(noct_lock_ready) LeaveCriticalSection(&noct_lock);
     return n>0 && (size_t)n<cap?n:0;
 }

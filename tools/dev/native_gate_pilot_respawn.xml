@@ -60,8 +60,13 @@
     <set_value name="$n" exact="@State.$slots.{'$s' + $a.$slotname}"/>
     <set_value name="$suit" exact="null"/>
     <do_if value="typeof $n == datatype.table">
-     <!-- through an airlock the ship lives: its sector now; after a death the sector noted at the start -->
+     <!-- through an airlock the ship lives: its sector now; after a death the sector the ship last flew in (the probe's
+          last pose, #111: until 29 Nov the sector noted at the start, so a player who died away from it floated alone
+          in the start's sector at the death's coordinates); the noted sector only without either -->
      <set_value name="$sector" exact="$n.$sector"/>
+     <do_if value="@$a.$sector.isclass.sector">
+      <set_value name="$sector" exact="$a.$sector"/>
+     </do_if>
      <do_if value="@$a.$object.isoperational and @$a.$object.sector.exists">
       <set_value name="$sector" exact="$a.$object.sector"/>
      </do_if>
@@ -90,7 +95,7 @@
      <set_object_min_hull object="$suit" exact="100"/>
      <pause_spacesuit_oxygen object="$suit"/>
      <set_value name="$n.$suit" exact="$suit"/>   <!-- the slot's suit, for the Air cue -->
-     <debug_text text="'[X4LAN] PILOT_RESPAWN_SUIT slot=%s macro=%s owner=%s time=%s'.[$a.$slotname, $suit.macro.id, $suit.owner.id, player.age]"/>
+     <debug_text text="'[X4LAN] PILOT_RESPAWN_SUIT slot=%s macro=%s owner=%s sector=%s time=%s'.[$a.$slotname, $suit.macro.id, $suit.owner.id, @$suit.sector.macro.id, player.age]"/>
      <raise_lua_event name="'X4LAN_PilotRespawn.Suit' + $a.$slotname" param="$suit"/>
      <!-- Its equipment. X4's eject creates its player's suit from a loadout of the player's suit wares; a suit made here
           has its macro's engine and no weapon (live sx1, sx2). Standard issue: the repair laser on its mount (the suit's

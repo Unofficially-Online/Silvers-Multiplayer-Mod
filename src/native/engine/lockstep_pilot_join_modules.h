@@ -11,7 +11,8 @@
  *   dh      slot 1's held keys (pdeath_held: released at a respawn's seat).
  *   urK_I   the UI replay's staged sections with an apply tick after T (uirep_ring slot K index I), as R4 carries the stock
  *           ring: captured before T, in rows the joiner's catch-up does not carry.
- *   hrI     the hit claims staged for an apply tick after T (hit_stage_ring index I: tick, count, the staged claims).
+ *   hrI     the hit claims staged for an apply tick after T (hit_stage_ring index I: tick, count, the staged claims;
+ *           raw, so a deferred shooter claim keeps its HIT_STAGED_DEFERRED flag, lockstep_hit_claims.h section 5).
  *   hc      the consumed projectile keys (hit_consumed).
  * The joiner binds each leased gun to its own object by runtime ID. The controller comes with the save (w1x: the joiner's
  * own lease at T+1 found every slot gun with its MindlessShootController, installs 0); a gun that is gone or whose

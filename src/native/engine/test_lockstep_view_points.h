@@ -117,9 +117,10 @@ static void test_view_points(void) {
     }
     pilot_slots[1].runtime=0x999;unsigned before=test_vp_refreshed;stats.issued=9;
     assert(view_frame(9) && view_count==1 && view_unreadable==1 && test_vp_refreshed>before); /* a mismatched slot is skipped */
-    /* A dead slot (lockstep_pilot_death.h: not resolved, no object), in its suit or not, is no viewpoint, and the latch reads the
-     * slots only: the client's own slot and what it presents change nothing (missile1: viewpoints=1 ids=1658d6 on both clients
-     * from slot 2's death on; reports/LOCKSTEP-SUIT-VIEW-20261101.txt). */
+    /* A dead slot (lockstep_pilot_death.h: not resolved, no object) is no viewpoint, nor a seat of its alone (the death module
+     * has it in no suit here: below for one that is), and the latch reads the slots only: the client's own slot and what it
+     * presents change nothing (missile1: viewpoints=1 ids=1658d6 on both clients from slot 2's death on;
+     * reports/LOCKSTEP-SUIT-VIEW-20261101.txt). */
     {unsigned saved_slot=stats.slot,saved_pres=pres_slot;pslot_slot saved_seat=pslots[2];void *sets[2][VIEW_MAX];unsigned counts[2];
      pilot_slots[1].runtime=test_vp_b.id;pilot_slots[1].resolved=0;pilot_slots[1].object=NULL;pilot_slots[1].dead=1;
      for(unsigned client=0;client<2;client++) {
@@ -129,6 +130,39 @@ static void test_view_points(void) {
      }
      assert(counts[0]==1 && counts[1]==1 && sets[0][0]==&test_vp_a && sets[1][0]==&test_vp_a && view_unreadable==1);
      stats.slot=saved_slot;pres_slot=saved_pres;pslots[2]=saved_seat;pilot_slots[1].dead=0;}
+    /* #111: a dead slot 2..N seated in its own spacesuit has that suit as its view point (slots 2, 3 and 8), in slot order, the
+     * same whichever client latches; waiting without its suit, or the death module off, it has none; alive again, its ship. */
+    {int saved_armed=pdeath_armed;static pdeath_slot saved_death[PILOT_SLOTS];static pslot_slot saved_seats[PILOT_SLOTS+1];
+     memcpy(saved_death,pdeath_slots,sizeof(saved_death));memcpy(saved_seats,pslots,sizeof(saved_seats));
+     unsigned saved_slot=stats.slot,saved_pres=pres_slot;const unsigned slots[3]={2,3,8};
+     pilot_slot_count=8;memset(pilot_slots,0,sizeof(pilot_slots));
+     pilot_slots[0].resolved=1;pilot_slots[0].object=(unsigned char*)&test_vp_a;pilot_slots[0].runtime=test_vp_a.id;
+     for(unsigned t=0;t<3;t++) {
+         const unsigned k=slots[t];
+         memset(pdeath_slots,0,sizeof(pdeath_slots));memset(pslots,0,sizeof(pslots));pdeath_armed=1;
+         pilot_slots[k-1].dead=1;pilot_slots[k-1].runtime=0x777;   /* its dead ship: no object */
+         pdeath_slots[k-1].state=PDEATH_DEAD;pdeath_slots[k-1].in_suit=1;
+         pslots[k].seated=1;pslots[k].roomless=1;pslots[k].ship=pslots[k].room=(unsigned char*)&test_vp_b;pslots[k].runtime=test_vp_b.id;
+         for(unsigned client=0;client<2;client++) {
+             stats.slot=client?k:1;pres_slot=client?k:0u;
+             assert(view_frame(9) && view_count==2 && view_points[0]==&test_vp_a && view_points[1]==&test_vp_b && view_ids[1]==test_vp_b.id);
+             assert(view_suits==1 && view_source==1);
+         }
+         {char text[1280];assert(view_status(text,sizeof(text)) && strstr(text," suits=1"));}
+         pdeath_slots[k-1].in_suit=0;assert(view_frame(9) && view_count==1 && view_points[0]==&test_vp_a && !view_suits);
+         pdeath_slots[k-1].in_suit=1;pdeath_armed=0;assert(view_frame(9) && view_count==1 && !view_suits);
+         pdeath_armed=1;pslots[k].runtime=0x888;   /* the seat's ID is not the object's: skipped as unreadable */
+         {unsigned long long was=(unsigned long long)view_unreadable;assert(view_frame(9) && view_count==1 && (unsigned long long)view_unreadable==was+1);}
+         pilot_slots[k-1].dead=0;pilot_slots[k-1].resolved=1;pilot_slots[k-1].object=(unsigned char*)&test_vp_b;pilot_slots[k-1].runtime=test_vp_b.id;
+         pdeath_slots[k-1].state=PDEATH_ALIVE;pdeath_slots[k-1].in_suit=0;pslots[k].runtime=test_vp_b.id;
+         assert(view_frame(9) && view_count==2 && view_points[1]==&test_vp_b && !view_suits);   /* respawned: its ship */
+         memset(&pilot_slots[k-1],0,sizeof(pilot_slot));
+     }
+     memcpy(pdeath_slots,saved_death,sizeof(saved_death));memcpy(pslots,saved_seats,sizeof(saved_seats));pdeath_armed=saved_armed;
+     stats.slot=saved_slot;pres_slot=saved_pres;
+     pilot_slot_count=2;memset(pilot_slots,0,sizeof(pilot_slots));
+     pilot_slots[0].resolved=1;pilot_slots[0].object=(unsigned char*)&test_vp_a;pilot_slots[0].runtime=test_vp_a.id;pilot_slots[1].runtime=test_vp_b.id;
+     assert(view_frame(9) && view_count==1 && !view_suits);}
     view_mode=VIEW_OBSERVE;pilot_slot_count=0;before=test_vp_refreshed;stats.issued=10;
     assert(view_frame(10) && view_count==1 && view_points[0]==&test_vp_player && view_source==2 && test_vp_refreshed==before); /* observe never refreshes */
     view_set_attention_override=NULL;pilot_slot_count=saved_pilots;memset(pilot_slots,0,sizeof(pilot_slots));
@@ -568,7 +602,8 @@ static void test_view_mask(void) {
     view_mode=VIEW_OBSERVE;assert(!view_mask_arm(2));view_mode=VIEW_PLAYERS;
     stats.issued=3;assert(!view_mask_arm(2));stats.issued=0;
     ui_thread=GetCurrentThreadId()+1;assert(!view_mask_arm(2));ui_thread=GetCurrentThreadId();
-    assert(!view_mask_arm(-1) && !view_mask_arm(16) && !view_mask_arm(1.5) && !view_mask_arm(NAN) && view_slot_mask==VIEW_MASK_ALL);
+    assert(VIEW_MASK_ALL==0xffu);   /* every one of the eight slots (until 29 Nov 0xf: slots 5..8 masked by default) */
+    assert(!view_mask_arm(-1) && !view_mask_arm(256) && !view_mask_arm(1.5) && !view_mask_arm(NAN) && view_slot_mask==VIEW_MASK_ALL);
     assert(view_mask_arm(2) && view_slot_mask==2 && !view_masked);
     /* Slots 1 (a) and 2 (b) resolved, mask 2: only b is a view point; the first latch recomputes the live
      * player object's chain (zone2, which keeps its own attention) before b's (zone). */

@@ -149,11 +149,19 @@ enum {RID_OFF,RID_OBSERVE,RID_SET};
 enum {RID_ROUTE_SHARED,RID_ROUTE_UI,RID_ROUTE_VIEW,RID_ROUTES};
 typedef uint64_t (*rid_remove_fn)(void *,uint64_t);
 /* An MD cue instance's ID (ScriptEventHandler's constructor called from MD::Cue_CreateInstance) carries
- * the static cue's name: rows of different cues on the same stack are counted apart (cue=...). */
-#define RID_CUE 48u
+ * the static cue's name: rows of different cues on the same stack are counted apart (cue=...). RID_CUE holds a
+ * name of up to 95 bytes: X4 9.00's longest is 76, and while it was 48 the 651 names of 48 or more read as unnamed
+ * (30 Nov, issue 120: the cap4 split's key 4a708afd, a kill heard through a group, had no cue=). */
+#define RID_CUE 96u
+#define RID_CUE_SANE 512u             /* a name this long or longer is not a name (CUE_PATH_NAME_MAX) */
 #define RID_CUE_HANDLER 0xcaab18u     /* AssignNewID returns here, in the ScriptEventHandler constructor */
 #define RID_CUE_CREATE 0x1111aaau     /* the constructor returns here, in MD::Cue_CreateInstance; rdi = the static cue */
 #define RID_CUE_NAME 0xc8u            /* the static cue's name, std::string (copied to the instance at +0xc8) */
+/* An AI script context's ID (the same constructor called from AI::AIScriptContext's constructor 0x10631b0: a script
+ * launched or pushed on an entity) carries the AI script's name, "ai.<name>" (30 Nov, issue 117: client 4's extra
+ * contexts under AIDirector::Move for 42 pirate fighters, one key for every script). */
+#define RID_AI_CREATE 0x106321au      /* the constructor returns here, in AIScriptContext's constructor; rsi = the AI script */
+#define RID_AI_NAME 0x10u             /* the AI script's name, std::string (ai_script_with: the context's +0xd8 is the script) */
 typedef struct {uint64_t hash,count;uint32_t frames[RID_FRAMES];unsigned char phase,thread,route;char cue[RID_CUE];} rid_caller_t;
 typedef struct {uint64_t inserts;uint32_t live,free,head,tail,generation;} rid_counts_t;
 typedef struct {uint64_t allocs,frees;uint32_t head,tail,free;} rid_local_t;
@@ -715,19 +723,29 @@ static void rid_caller_add_cue(const uint32_t *frames,unsigned phase,unsigned th
     ReleaseSRWLockExclusive(&rid_callers_lock);InterlockedIncrement64(&rid_caller_overflow);
 }
 __attribute__((unused)) static void rid_caller_add(const uint32_t *frames,unsigned phase,unsigned thread,unsigned route) {rid_caller_add_cue(frames,phase,thread,route,NULL);}
-/* The name of a static MD cue (an std::string at +0xc8), read without trusting it: letters, digits, _ . $ only. */
-static void rid_cue_of_static(const unsigned char *cue,char out[RID_CUE]) {
-    unsigned char text[24];uint64_t size=0,capacity=0;const unsigned char *at=NULL;
+/* The name of a static MD cue (an std::string at +0xc8), read without trusting it: letters, digits, _ . $ only; a
+ * name of RID_CUE bytes or more keeps its first RID_CUE-1 (a prefix still tells the cue; never lost as unnamed). */
+static void rid_name_at(const unsigned char *string,char *out,size_t capacity) {
+    unsigned char text[24];uint64_t size=0,cap=0;const unsigned char *at=NULL;
     out[0]=0;
-    if(!cue || !read_local(cue+RID_CUE_NAME,text,16) || !read_local(cue+RID_CUE_NAME+0x10,&size,8) || !read_local(cue+RID_CUE_NAME+0x18,&capacity,8) ||
-       !size || size>=RID_CUE || size>capacity) return;
-    if(capacity>15) {if(!read_local(cue+RID_CUE_NAME,&at,8) || !at || !read_local(at,out,(size_t)size)) {out[0]=0;return;}}
+    if(!string || capacity<2 || !read_local(string,text,16) || !read_local(string+0x10,&size,8) || !read_local(string+0x18,&cap,8) ||
+       !size || size>=RID_CUE_SANE || size>cap) return;
+    if(size>=capacity) size=capacity-1u;
+    if(cap>15) {if(!read_local(string,&at,8) || !at || !read_local(at,out,(size_t)size)) {out[0]=0;return;}}
     else memcpy(out,text,(size_t)size);
     out[size]=0;
     for(uint64_t i=0;i<size;i++) {
         char c=out[i];
         if(!((c>='a' && c<='z') || (c>='A' && c<='Z') || (c>='0' && c<='9') || c=='_' || c=='.' || c=='$')) {out[0]=0;return;}
     }
+}
+static void rid_cue_of_static(const unsigned char *cue,char out[RID_CUE]) {rid_name_at(cue?cue+RID_CUE_NAME:NULL,out,RID_CUE);}
+/* An AI script's name as "ai.<name>" (the same rules; the prefix tells it from an MD cue's). */
+__attribute__((unused)) static void rid_ai_of_script(const unsigned char *script,char out[RID_CUE]) {
+    out[0]=0;
+    if(!script) return;
+    rid_name_at(script+RID_AI_NAME,out+3,RID_CUE-3u);
+    if(out[3]) memcpy(out,"ai.",3);else out[0]=0;
 }
 #ifndef RID_OWN_PLATFORM
 /* Pins of the cue path: Cue_CreateInstance keeps the static cue in rdi up to the constructor's call. */
@@ -738,18 +756,34 @@ static int rid_cue_pins(void) {
         image[0xcaab13]==0xe8?1:-1;
     return rid_cue_pins_checked==1;
 }
-/* From inside the allocation: unwind to Cue_CreateInstance's frame and take its rdi. */
+/* ...and of the AI path: AIScriptContext's constructor keeps the AI script (its second argument) in rsi up to the call. */
+static int rid_ai_pins_checked;
+static int rid_ai_pins(void) {
+    if(!rid_ai_pins_checked) rid_ai_pins_checked=
+        hash_ok(image+0x10631b0,0x6a,"d5af58d3afae5dab7a78dd9a9b978b83fb8ee8816ecc793d0c531bcfc59440c4") &&
+        image[0xcaab13]==0xe8?1:-1;
+    return rid_ai_pins_checked==1;
+}
+/* From inside the allocation: unwind to the frame that returns to want; 1 with that frame's registers in *c. */
+static int rid_frame_at(DWORD64 want,CONTEXT *c) {
+    RtlCaptureContext(c);
+    for(unsigned depth=0;depth<RID_STACK && c->Rip;depth++) {
+        if(c->Rip==want) return 1;
+        DWORD64 base=0;PRUNTIME_FUNCTION fn=RtlLookupFunctionEntry(c->Rip,&base,NULL);
+        if(fn) {PVOID handler=NULL;DWORD64 frame=0;RtlVirtualUnwind(UNW_FLAG_NHANDLER,base,c->Rip,fn,c,&handler,&frame,NULL);}
+        else {DWORD64 back=0;if(!read_local((const void*)(uintptr_t)c->Rsp,&back,8)) return 0;c->Rip=back;c->Rsp+=8;}
+    }
+    return 0;
+}
+/* Cue_CreateInstance's frame: its rdi. */
 static void rid_cue_name(char out[RID_CUE]) {
     CONTEXT c;out[0]=0;
-    if(!rid_cue_pins()) return;
-    RtlCaptureContext(&c);
-    const DWORD64 want=(DWORD64)(uintptr_t)(image+RID_CUE_CREATE);
-    for(unsigned depth=0;depth<RID_STACK && c.Rip;depth++) {
-        if(c.Rip==want) {rid_cue_of_static((const unsigned char*)(uintptr_t)c.Rdi,out);return;}
-        DWORD64 base=0;PRUNTIME_FUNCTION fn=RtlLookupFunctionEntry(c.Rip,&base,NULL);
-        if(fn) {PVOID handler=NULL;DWORD64 frame=0;RtlVirtualUnwind(UNW_FLAG_NHANDLER,base,c.Rip,fn,&c,&handler,&frame,NULL);}
-        else {DWORD64 back=0;if(!read_local((const void*)(uintptr_t)c.Rsp,&back,8)) return;c.Rip=back;c.Rsp+=8;}
-    }
+    if(rid_cue_pins() && rid_frame_at((DWORD64)(uintptr_t)(image+RID_CUE_CREATE),&c)) rid_cue_of_static((const unsigned char*)(uintptr_t)c.Rdi,out);
+}
+/* AIScriptContext's constructor's frame: its rsi. */
+static void rid_ai_name(char out[RID_CUE]) {
+    CONTEXT c;out[0]=0;
+    if(rid_ai_pins() && rid_frame_at((DWORD64)(uintptr_t)(image+RID_AI_CREATE),&c)) rid_ai_of_script((const unsigned char*)(uintptr_t)c.Rsi,out);
 }
 #endif
 #ifndef RID_OWN_PLATFORM
@@ -862,6 +896,8 @@ static void rid_setatt_cue(const uint32_t *frames,unsigned count,char *cue) {
 #endif
 /* A stack that creates an MD cue instance (the first two frames). */
 static int rid_is_cue(const uint32_t *frames,unsigned count) {return count>=2 && frames[0]==RID_CUE_HANDLER && frames[1]==RID_CUE_CREATE;}
+/* ...an AI script context. */
+__attribute__((unused)) static int rid_is_ai(const uint32_t *frames,unsigned count) {return count>=2 && frames[0]==RID_CUE_HANDLER && frames[1]==RID_AI_CREATE;}
 #ifndef RID_OWN_PLATFORM
 /* The created identities hook with this module on: the stack, the route, the original once, the note. */
 /* An observer of every assignment's route and ID (lockstep_present_rng.h: the IDs an effect's call takes). */
@@ -873,6 +909,7 @@ static uint64_t rid_assign(void *object,void *caller) {
     if(rid_sealed && InterlockedCompareExchange(&unwind_compare_on,0,0)) rid_compare_route(frames,count);
     char cue[RID_CUE];cue[0]=0;
     if(rid_sealed && rid_is_cue(frames,count)) rid_cue_name(cue);
+    else if(rid_sealed && rid_is_ai(frames,count)) rid_ai_name(cue);
 #ifdef RID_SETATT_CUE
     if(rid_sealed && !cue[0]) rid_setatt_cue(frames,count,cue);
 #endif

@@ -177,6 +177,98 @@ class SnapshotProbeTests(unittest.TestCase):
         self.assertTrue(any('TRAVEL_DETERMINISM tick=1 armed=1 installed=1' in line for line in lines))
         self.assertFalse(any('ERROR' in line for line in lines))
 
+    def test_path_parallel_arms_after_travel_determinism_with_the_slot_test_override(self):
+        # lockstep_path_parallel.h: after the travel module; true is seven helpers; native_gate_path_parallel_test gives
+        # one slot its own helper count and order; every admitted tick logs PATH_PARALLEL.
+        for slot, expect in (('p1', '7:size'), ('p2', '0:reverse')):
+            self.setUp()
+            self.lua.execute('''
+              X4LAN_CONFIG.native_gate_serial_pathing=true
+              X4LAN_CONFIG.native_gate_path_determinism=3
+              X4LAN_CONFIG.native_gate_travel_determinism=true
+              X4LAN_CONFIG.native_gate_path_budget=100
+              X4LAN_CONFIG.native_gate_path_parallel=true
+              X4LAN_CONFIG.native_gate_path_parallel_test={2,0,'reverse'}
+              X4LAN_CONFIG.slot='%s'
+              local gate=package.loadlib('gate')();order={}
+              gate.path_determinism=function(mask) order[#order+1]='path';return 1 end
+              gate.path_determinism_status=function() return 'armed=1 mask=3' end
+              gate.travel_determinism=function() order[#order+1]='travel';return 1 end
+              gate.travel_determinism_status=function() return 'armed=1' end
+              gate.path_budget=function(n) return 1 end
+              gate.path_budget_status=function() return 'installed=1 n=100' end
+              gate.path_parallel=function(h,o) order[#order+1]=h..':'..o;return 1 end
+              gate.path_parallel_status=function() return 'armed=1 installed=1 helpers=7 failures=0' end
+            ''' % slot)
+            self.lua.execute(SOURCE);self.lua.execute('update();update();update()')
+            self.assertEqual(list(self.lua.globals().order.values()), ['path', 'travel', expect])
+            self.lua.execute('state.boot_phase=3;state.issued=1;is_menu=false')
+            self.lua.execute(SOURCE);self.lua.execute('update()')
+            lines = list(self.lua.globals().logs.values())
+            self.assertTrue(any('PATH_PARALLEL_ARMED helpers=%s order=%s' % tuple(expect.split(':')) in line for line in lines))
+            self.assertTrue(any('PATH_PARALLEL tick=1 armed=1 installed=1' in line for line in lines))
+            self.assertFalse(any('ERROR' in line for line in lines))
+
+    def test_path_parallel_test_override_minus_one_runs_that_client_inline(self):
+        # the mixed test: native_gate_path_parallel_test = {slot, -1} leaves that client on the inline mode
+        for slot, expect in (('p1', ['7:size']), ('p2', [])):
+            self.setUp()
+            self.lua.execute('''
+              X4LAN_CONFIG.native_gate_serial_pathing=true
+              X4LAN_CONFIG.native_gate_path_determinism=3
+              X4LAN_CONFIG.native_gate_travel_determinism=true
+              X4LAN_CONFIG.native_gate_path_budget=100
+              X4LAN_CONFIG.native_gate_path_parallel=7
+              X4LAN_CONFIG.native_gate_path_parallel_test={2,-1}
+              X4LAN_CONFIG.slot='%s'
+              local gate=package.loadlib('gate')();calls={}
+              gate.path_determinism=function() return 1 end
+              gate.path_determinism_status=function() return 'armed=1' end
+              gate.travel_determinism=function() return 1 end
+              gate.travel_determinism_status=function() return 'armed=1' end
+              gate.path_budget=function(n) return 1 end
+              gate.path_budget_status=function() return 'installed=1' end
+              gate.path_parallel=function(h,o) calls[#calls+1]=h..':'..o;return 1 end
+              gate.path_parallel_status=function() return 'armed=0' end
+            ''' % slot)
+            self.lua.execute(SOURCE);self.lua.execute('update();update();update()')
+            self.assertEqual(list(self.lua.globals().calls.values()), expect)
+            self.assertFalse(any('CONFIG_REFUSED' in line for line in self.lua.globals().logs.values()))
+
+    def test_gravidar_overlap_arms_per_slot_with_the_test_override(self):
+        # lockstep_gravidar.h: native_gate_gravidar_overlap_test = {slot, on} turns it on for that client alone.
+        for slot, expect in (('p1', 1), ('p2', 0)):
+            self.setUp()
+            self.lua.execute('''
+              X4LAN_CONFIG.native_gate_serial_pathing=true
+              X4LAN_CONFIG.native_gate_radar_serial=true
+              X4LAN_CONFIG.native_gate_gravidar_overlap_test={1,true}
+              X4LAN_CONFIG.slot='%s'
+              local gate=package.loadlib('gate')();overlap_calls=0
+              gate.gravidar_overlap=function() overlap_calls=overlap_calls+1;return 1 end
+              gate.gravidar_overlap_status=function() return 'armed=1 pending=0 kicks=0' end
+            ''' % slot)
+            self.lua.execute(SOURCE);self.lua.execute('update();update();update()')
+            self.assertEqual(self.lua.globals().overlap_calls, expect)
+            lines = list(self.lua.globals().logs.values())
+            self.assertEqual(any('GRAVIDAR_OVERLAP_ARMED' in line for line in lines), bool(expect))
+            self.assertFalse(any('CONFIG_REFUSED' in line for line in lines))
+
+    def test_path_parallel_refuses_without_travel_determinism(self):
+        self.lua.execute('''
+          X4LAN_CONFIG.native_gate_serial_pathing=true
+          X4LAN_CONFIG.native_gate_path_determinism=3
+          X4LAN_CONFIG.native_gate_path_parallel=4
+          local gate=package.loadlib('gate')();parallel_calls=0
+          gate.path_determinism=function() return 1 end
+          gate.path_determinism_status=function() return 'armed=1' end
+          gate.path_parallel=function() parallel_calls=parallel_calls+1;return 1 end
+          gate.path_parallel_status=function() return 'armed=0' end
+        ''')
+        self.lua.execute(SOURCE);self.lua.execute('update();update();update()')
+        self.assertEqual(self.lua.globals().parallel_calls, 0)
+        self.assertTrue(any('path parallel refused' in line for line in self.lua.globals().logs.values()))
+
     def test_linux_path_transform_observer_arms_after_ordered_batches(self):
         self.lua.execute("""
           X4LAN_CONFIG.native_gate_serial_pathing=true
@@ -1857,7 +1949,7 @@ class SnapshotProbeTests(unittest.TestCase):
             self.assertTrue(any(why in line for line in self.lua.globals().logs.values()),why)
 
     def test_view_points_mask_arms_after_view_points(self):
-        for mask in (0,1,2,15):
+        for mask in (0,1,2,15,255):   # bit k-1 = slot k, all eight slots
             self.setUp()
             self.lua.execute("""
               X4LAN_CONFIG.native_gate_view_points='players'
@@ -1873,7 +1965,7 @@ class SnapshotProbeTests(unittest.TestCase):
             self.assertTrue(any('VIEW_POINTS_MASK_ARMED mask=%d' % mask in line for line in self.lua.globals().logs.values()))
         for config,why in (("X4LAN_CONFIG.native_gate_view_points_mask=1",'view points mask needs native_gate_view_points'),
                            ("X4LAN_CONFIG.native_gate_view_points='observe';X4LAN_CONFIG.native_gate_view_points_mask=1",'view points mask refused'),
-                           ("X4LAN_CONFIG.native_gate_view_points='players';X4LAN_CONFIG.native_gate_view_points_mask=16",'view points mask refused'),
+                           ("X4LAN_CONFIG.native_gate_view_points='players';X4LAN_CONFIG.native_gate_view_points_mask=256",'view points mask refused'),
                            ("X4LAN_CONFIG.native_gate_view_points='players';X4LAN_CONFIG.native_gate_view_points_mask=1.5",'view points mask refused'),
                            ("X4LAN_CONFIG.native_gate_view_points='players';X4LAN_CONFIG.native_gate_view_points_mask='1'",'view points mask refused'),
                            ("X4LAN_CONFIG.native_gate_view_points='players';X4LAN_CONFIG.native_gate_view_points_mask=1;native=0",'view points mask refused')):

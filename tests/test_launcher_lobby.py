@@ -94,6 +94,27 @@ class Launcher(unittest.TestCase):
                 f.write(('CEL' + NL + row + 'REQUEST JOIN' + NL + row + 'REQUEST COPY' + NL).encode())
             self.assertEqual([r.poll(), r.poll(), r.poll(), r.poll()], ['CANCEL', 'JOIN', 'COPY', None])
 
+    def test_a_log_left_by_another_x4_is_not_read(self):
+        # 29 Nov (#112): a LEAVE of an earlier session, in the log another X4 had left in the profile, made a joiner
+        # leave its new game about 20 s after joining
+        with tempfile.TemporaryDirectory() as tmp:
+            path = Path(tmp) / 'x4ls-c1.log'
+            row = '[=ERROR=] 4.21 [X4LAN] LOBBY '
+            old = time.strftime('%a %b %d %H:%M:%S %Y', time.localtime(time.time() - 3600))
+            path.write_bytes(('Logfile started, time ' + old + NL + row + 'REQUEST LEAVE' + NL).encode())
+            r = lobby.Request(path, started_after=time.time())
+            self.assertEqual([r.poll(), r.poll()], [None, None])          # another X4's log: none of its rows count
+            path.write_bytes(b'Logfile started, time ')                    # this X4's first line, not complete yet
+            self.assertIsNone(r.poll())
+            new = time.strftime('%a %b %d %H:%M:%S %Y')
+            path.write_bytes(('Logfile started, time ' + new + NL + row + 'REQUEST JOIN' + NL).encode())   # this X4's own
+            self.assertEqual([r.poll(), r.poll()], ['JOIN', None])
+            with path.open('ab') as f:
+                f.write((row + 'REQUEST READY' + NL).encode())
+            self.assertEqual([r.poll(), r.poll()], ['READY', None])        # read on from there, once each
+            # a reader that knows no start (the other lobbies, which read only after their own X4's start menu): as before
+            self.assertEqual(lobby.Request(path).poll(), 'JOIN')
+
     def test_host_admits_refuses_and_starts(self):
         logs = []
         with socket.socket() as probe:

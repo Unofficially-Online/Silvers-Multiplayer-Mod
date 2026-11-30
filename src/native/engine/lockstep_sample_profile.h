@@ -192,8 +192,19 @@ static void sprof_inner_add(uint32_t key,int step) {sprof_count_add(sprof_inner,
 #define SPROF_GATE_CALLS 0x80000000u
 static sprof_count sprof_gate[SPROF_GATE],sprof_gate_top[SPROF_TOP];
 static unsigned sprof_gate_top_count;
-/* After the thread runs again: classify and count one sample. */
-static void sprof_tally(const uintptr_t *pcs,unsigned n,int why,int step) {
+/* gatecaller: when the sample's leaf is a gate function (it calls nothing: memcpy, a hash), the gate function that called
+ * it, keyed (leaf index << 24) | caller rva: who copies. Leaves are numbered as they come (at most 255). */
+static sprof_count sprof_gate_caller[SPROF_GATE],sprof_gate_caller_top[SPROF_TOP];
+static unsigned sprof_gate_caller_top_count;
+static uint32_t sprof_leaves[256];static unsigned sprof_leaf_count;
+static unsigned sprof_leaf_index(uint32_t rva) {
+    for(unsigned i=0;i<sprof_leaf_count;i++) if(sprof_leaves[i]==rva) return i;
+    if(sprof_leaf_count<255) {sprof_leaves[sprof_leaf_count]=rva;return sprof_leaf_count++;}
+    return 255;
+}
+/* After the thread runs again: classify and count one sample (*seen: its marks, *innermost: its inner key, 0: none). */
+static void sprof_tally(const uintptr_t *pcs,unsigned n,int why,int step,uint64_t *out_seen,uint32_t *innermost) {
+    *out_seen=0;*innermost=0;
     ++sprof_samples;if(step) ++sprof_step;
     if(!n) {++sprof_unwalked;return;}
     ++sprof_walked;sprof_frames+=n;if(why==1) ++sprof_truncated;
@@ -209,6 +220,15 @@ static void sprof_tally(const uintptr_t *pcs,unsigned n,int why,int step) {
             const RUNTIME_FUNCTION *f=sprof_entry(g,i?pcs[i]-1:pcs[i]);
             const uint32_t owner=f?sprof_owner(g,f):(uint32_t)(pcs[i]-g->base);
             sprof_count_add(sprof_gate,SPROF_GATE,(owner&~SPROF_GATE_CALLS)|(i?SPROF_GATE_CALLS:0u),step);
+            if(!i) for(unsigned j=i+1;j<n;j++) {   /* a gate leaf: its first gate caller of another function */
+                if(pcs[j]>=x4->base && pcs[j]<x4->end) break;
+                if(pcs[j]<g->base || pcs[j]>=g->end) continue;
+                const RUNTIME_FUNCTION *cf=sprof_entry(g,pcs[j]-1);
+                const uint32_t caller=cf?sprof_owner(g,cf):(uint32_t)(pcs[j]-g->base);
+                if(caller==owner) continue;
+                sprof_count_add(sprof_gate_caller,SPROF_GATE,(sprof_leaf_index(owner)<<24)|(caller&0xffffffu),step);
+                break;
+            }
             break;
         }
     }
@@ -217,19 +237,88 @@ static void sprof_tally(const uintptr_t *pcs,unsigned n,int why,int step) {
         if(pcs[i]<x4->base || pcs[i]>=x4->end) continue;
         const RUNTIME_FUNCTION *f=sprof_entry(x4,i?pcs[i]-1:pcs[i]);
         const uint32_t owner=f?sprof_owner(x4,f):0;
-        if(!inner) {inner=1;sprof_inner_add(i?SPROF_SITE|(uint32_t)(pcs[i]-x4->base):owner,step);}
+        if(!inner) {inner=1;*innermost=i?SPROF_SITE|(uint32_t)(pcs[i]-x4->base):owner;sprof_inner_add(*innermost,step);}
         if(owner) for(unsigned k=0;k<SPROF_MARKS && k<64;k++) if(sprof_marks[k].rva==owner) seen|=1ULL<<k;
     }
     for(unsigned k=0;k<SPROF_MARKS && k<64;k++) if((seen>>k)&1u) {++sprof_marks[k].count;if(step) ++sprof_marks[k].step;}
+    *out_seen=seen;
+}
+/* Spikes, DEFAULT OFF (native_gate_sample_spike_ms = S, beside native_gate_sample_profile): the samples of every
+ * simulation window (gate_sim_started, one step) that lasted at least S ms, as one SAMPLE_SPIKE row each: the tick, the
+ * window's length (its first sample to its last plus a period), per mark how many of its samples were inside it, and its
+ * three most frequent innermost X4 functions or call sites. The window's samples wait in a buffer of the sampler
+ * thread; a short window's are dropped. The rows go through a ring the UI thread drains (gate.sample_spike()). Reads
+ * only, like the sampler. */
+#define SPROF_SPIKE_SAMPLES 8192u
+#define SPROF_SPIKE_RING 128u
+typedef struct {uint64_t tick,us;uint32_t samples,lost;uint32_t marks[64];uint32_t top[3],top_n[3];} sprof_spike;
+static uint64_t sprof_spike_us;                       /* 0: off */
+static uint64_t sprof_win_start,sprof_win_tick,sprof_win_last;
+static uint32_t sprof_win_n,sprof_win_lost;
+static uint64_t sprof_win_seen[SPROF_SPIKE_SAMPLES];
+static uint32_t sprof_win_inner[SPROF_SPIKE_SAMPLES];
+static sprof_spike sprof_spikes[SPROF_SPIKE_RING];
+static volatile LONG64 sprof_spike_head,sprof_spike_tail,sprof_spike_dropped,sprof_spike_windows;
+static int sprof_u32_order(const void *a,const void *b) {uint32_t x=*(const uint32_t*)a,y=*(const uint32_t*)b;return x<y?-1:x>y;}
+static void sprof_spike_close(void) {
+    if(!sprof_win_start) return;
+    LARGE_INTEGER f;QueryPerformanceFrequency(&f);
+    const uint64_t us=f.QuadPart?(sprof_win_last-sprof_win_start)*1000000/(uint64_t)f.QuadPart+sprof_period_ms*1000u:0;
+    ++sprof_spike_windows;
+    if(us>=sprof_spike_us && sprof_win_n) {
+        const LONG64 head=sprof_spike_head;
+        if(head-InterlockedCompareExchange64(&sprof_spike_tail,0,0)>=(LONG64)SPROF_SPIKE_RING) ++sprof_spike_dropped;
+        else {
+            sprof_spike *s=&sprof_spikes[head%SPROF_SPIKE_RING];memset(s,0,sizeof(*s));
+            s->tick=sprof_win_tick;s->us=us;s->samples=sprof_win_n;s->lost=sprof_win_lost;
+            for(uint32_t i=0;i<sprof_win_n;i++) for(unsigned k=0;k<SPROF_MARKS && k<64;k++) if((sprof_win_seen[i]>>k)&1u) ++s->marks[k];
+            qsort(sprof_win_inner,sprof_win_n,sizeof(uint32_t),sprof_u32_order);
+            for(uint32_t i=0;i<sprof_win_n;) {
+                uint32_t j=i;while(j<sprof_win_n && sprof_win_inner[j]==sprof_win_inner[i]) ++j;
+                const uint32_t c=j-i,key=sprof_win_inner[i];
+                if(key) for(unsigned t=0;t<3;t++) if(c>s->top_n[t]) {
+                    for(unsigned u=2;u>t;u--) {s->top[u]=s->top[u-1];s->top_n[u]=s->top_n[u-1];}
+                    s->top[t]=key;s->top_n[t]=c;break;
+                }
+                i=j;
+            }
+            InterlockedExchange64(&sprof_spike_head,head+1);
+        }
+    }
+    sprof_win_start=0;sprof_win_n=0;sprof_win_lost=0;
+}
+static void sprof_spike_note(int step,uint64_t started,uint64_t now,uint64_t seen,uint32_t inner) {
+    if(!sprof_spike_us) return;
+    if(sprof_win_start && (!step || started!=sprof_win_start)) sprof_spike_close();
+    if(!step || !started) return;
+    if(!sprof_win_start) {sprof_win_start=started;sprof_win_tick=stats.issued;}
+    if(sprof_win_n<SPROF_SPIKE_SAMPLES) {sprof_win_seen[sprof_win_n]=seen;sprof_win_inner[sprof_win_n]=inner;++sprof_win_n;}
+    else ++sprof_win_lost;
+    sprof_win_last=now;
+}
+/* The next spike row (UI thread), 0 when none waits. */
+static int sprof_spike_row(char *out,size_t capacity) {
+    const LONG64 tail=sprof_spike_tail;
+    if(tail>=InterlockedCompareExchange64(&sprof_spike_head,0,0)) return 0;
+    const sprof_spike *s=&sprof_spikes[tail%SPROF_SPIKE_RING];
+    int n=snprintf(out,capacity,"tick=%llu dur_us=%llu samples=%u lost=%u marks=",(unsigned long long)s->tick,(unsigned long long)s->us,
+                   s->samples,s->lost);
+    for(unsigned k=0;k<SPROF_MARKS && k<64 && n>0 && (size_t)n<capacity;k++) if(s->marks[k])
+        n+=snprintf(out+n,capacity-(size_t)n,"%s:%u,",sprof_marks[k].label,s->marks[k]);
+    if(n>0 && (size_t)n<capacity) n+=snprintf(out+n,capacity-(size_t)n," top=");
+    for(unsigned t=0;t<3 && n>0 && (size_t)n<capacity;t++) if(s->top_n[t])
+        n+=snprintf(out+n,capacity-(size_t)n,"%x%s:%u,",s->top[t]&~SPROF_SITE,(s->top[t]&SPROF_SITE)?"s":"",s->top_n[t]);
+    InterlockedExchange64(&sprof_spike_tail,tail+1);
+    return n>0 && (size_t)n<capacity?n:0;
 }
 /* One sample of the target thread. */
 static void sprof_sample(void) {
     LARGE_INTEGER a,b,f;QueryPerformanceCounter(&a);
     if(SuspendThread(sprof_target)==(DWORD)-1) {++sprof_failed;return;}
-    unsigned n=0;int why=0,step=0;
+    unsigned n=0;int why=0,step=0;uint64_t started=0;
     memset(&sprof_context,0,sizeof(sprof_context));sprof_context.ContextFlags=CONTEXT_FULL;
     if(GetThreadContext(sprof_target,&sprof_context)) {
-        step=gate_sim_started.QuadPart!=0;
+        started=(uint64_t)gate_sim_started.QuadPart;step=started!=0;
         __try {
             const uintptr_t lo=*(volatile uintptr_t *)(sprof_teb+0x10),hi=*(volatile uintptr_t *)(sprof_teb+0x08); /* NT_TIB StackLimit, StackBase */
             n=sprof_walk(&sprof_context,lo,hi,sprof_pcs,SPROF_DEPTH,&why);
@@ -239,7 +328,9 @@ static void sprof_sample(void) {
     QueryPerformanceCounter(&b);QueryPerformanceFrequency(&f);
     const uint64_t us=f.QuadPart?(uint64_t)((b.QuadPart-a.QuadPart)*1000000/f.QuadPart):0;
     sprof_pause_us+=us;if(us>sprof_pause_max_us) sprof_pause_max_us=us;
-    sprof_tally(sprof_pcs,n,why,step);
+    uint64_t seen;uint32_t inner;
+    sprof_tally(sprof_pcs,n,why,step,&seen,&inner);
+    sprof_spike_note(step,started,(uint64_t)a.QuadPart,seen,inner);
 }
 static DWORD WINAPI sprof_main(LPVOID unused) {
     (void)unused;
@@ -266,6 +357,7 @@ static int sprof_arm_on(unsigned period,const unsigned char *x4_base) {
     if(!sprof_tables(x4_base)) {sprof_stage="tables";return 0;}
     for(unsigned k=0;k<SPROF_MARKS;k++) sprof_marks[k].count=sprof_marks[k].step=0;
     memset(sprof_inner,0,sizeof(sprof_inner));sprof_top_count=0;memset(sprof_gate,0,sizeof(sprof_gate));sprof_gate_top_count=0;
+    memset(sprof_gate_caller,0,sizeof(sprof_gate_caller));sprof_gate_caller_top_count=0;sprof_leaf_count=0;
     sprof_samples=sprof_step=sprof_walked=sprof_leaf_x4=sprof_leaf_gate=sprof_leaf_other=sprof_leaf_unknown=0;
     sprof_truncated=sprof_unwalked=sprof_faults=sprof_failed=sprof_dropped=sprof_frames=sprof_pause_us=sprof_pause_max_us=0;
     sprof_teb=(unsigned char *)NtCurrentTeb();sprof_target_id=GetCurrentThreadId();sprof_retargets=0;
@@ -333,10 +425,18 @@ static int sprof_row(unsigned index,char *out,size_t capacity) {
         if(!k) {
             sprof_top_count=sprof_top_of(sprof_inner,SPROF_INNER,sprof_top);
             sprof_gate_top_count=sprof_top_of(sprof_gate,SPROF_GATE,sprof_gate_top);
+            sprof_gate_caller_top_count=sprof_top_of(sprof_gate_caller,SPROF_GATE,sprof_gate_caller_top);
         }
         if(k>=sprof_top_count) {   /* then the gate's functions */
             k-=sprof_top_count;
-            if(k>=sprof_gate_top_count) return 0;
+            if(k>=sprof_gate_top_count) {   /* then the gate leaves' callers */
+                k-=sprof_gate_top_count;
+                if(k>=sprof_gate_caller_top_count) return 0;
+                const uint32_t key=sprof_gate_caller_top[k].key;
+                n=snprintf(out,capacity,"index=%u kind=gatecaller rva=%x leaf=%x count=%llu step=%llu",index,key&0xffffffu,
+                           sprof_leaves[key>>24],(unsigned long long)sprof_gate_caller_top[k].count,(unsigned long long)sprof_gate_caller_top[k].step);
+                return n>0 && (size_t)n<capacity?n:0;
+            }
             n=snprintf(out,capacity,"index=%u kind=gate rva=%x calls=%d count=%llu step=%llu",index,sprof_gate_top[k].key&~SPROF_GATE_CALLS,
                        (sprof_gate_top[k].key&SPROF_GATE_CALLS)!=0,(unsigned long long)sprof_gate_top[k].count,(unsigned long long)sprof_gate_top[k].step);
             return n>0 && (size_t)n<capacity?n:0;

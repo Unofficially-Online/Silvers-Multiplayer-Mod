@@ -709,12 +709,16 @@ class Heartbeat:
 
 
 def player_rows(answer, fallback=()):
-    """The players of a lobby answer as the state's players list ({slot, ready, host})."""
+    """The players of a lobby answer as the state's players list ({slot, ready, host}). The host's row is Ready (the
+    page's waiting room, MULTIPLAYER-PAGE.md: "Player 1 Host · You Ready"): its session is ready while it waits. The
+    master counts the host's Start as its ready (NETPLAY.md "Slots and start"), which decides nothing on this side:
+    the start's checks count the joiners only (29 Nov, #112: the host's row said "Getting ready")."""
     rows = []
     for player in (answer or {}).get('players') or []:
         if not isinstance(player, dict) or not isinstance(player.get('slot'), int):
             continue
-        rows.append({'slot': player['slot'], 'ready': bool(player.get('ready')), 'host': bool(player.get('host'))})
+        host = bool(player.get('host'))
+        rows.append({'slot': player['slot'], 'ready': bool(player.get('ready')) or host, 'host': host})
     return sorted(rows, key=lambda row: row['slot']) or list(fallback)
 
 

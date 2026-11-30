@@ -647,8 +647,9 @@ other sessions' clients beside them; late joins at T about 6,000, 200 s into a s
 - **Joins at some ticks parted** (relay digest from the handover on; the census motion domain from T+1), in the old order
   as in the new, each time by one medium ship in low attention. Joins from tick 6,183 of the test session: fixed
   (24 Nov: a ship drifting on a linear controller at T took the save's rounded start rotation; the package now carries it,
-  fjf1 equal). Joins at T=6140..6147: still part (a ship with a navigation controller; open,
-  reports/LOCKSTEP-FAST-JOIN-20261123.txt).
+  fjf1 equal). Joins at T=6140..6147: fixed (25 Nov: X4 held a path order for a ship, queued during step T to run at
+  T+1, which the save does not contain; the saver now declines a save while such orders are queued and the relay asks
+  again a few ticks later, each try about a second, with no pause: fjn6/fjn7 equal; reports/LOCKSTEP-FAST-JOIN-20261123.txt).
 - **Why one PC still stops at the handover.** Both X4 are bound by the simulation step (about 31-35 ms on this PC with
   other clients beside them; drawing is about 1 ms of it, waiting for permits 0.1 ms), so a joiner on the same PC steps no
   faster than the session and the handover stop is its gap over its rate. A joiner on its own PC that steps faster than
@@ -1963,7 +1964,10 @@ python tools/dev/release_check.py perf-logs BASE_CLIENT.log CAND_CLIENT.log [--b
   taken, one `--solo` X4 or the pair, while x4-c and x4-d stay closed and no three-client run starts. A capture (`x4ls new-session`) waits for any other X4 on the capture profile 45841 and
   holds `C:/x4ls-locks/capture-45841` meanwhile. Without `--locks` give `--first-profile`. While a `*-RECORDING.txt` file is in `C:/x4ls-locks` (a video being
   recorded) no run starts, nor while the latest `UPDATE` note about the showcase in `PROFILES.txt` says PRIORITY and not
-  DONE. A file `.local/release-check/PAUSE` in this checkout holds every
+  DONE (its one-turn takes), nor from a note with `PRIORITY (user)` until a later one says `showcase PRIORITY lifted`,
+  that exact phrase (29 Nov: a "NOT lifted", or another rule's "LIFTED", ends nothing). Quoted text in a note counts
+  for neither (a PRIORITY note that quotes its DONE words). `--during-priority` is for a run the showcase asks for: it
+  may start under the user's PRIORITY, not during a showcase turn. A file `.local/release-check/PAUSE` in this checkout holds every
   new run of it (the one in progress goes on) until it is removed: the slots go to another agent's runs meanwhile.
   A paused pair run keeps its line in `want-both.txt`: at the head it stands right behind the next line (that run goes
   first), and once the pause is lifted it is at the head again (27 Nov: the pause took the line out, and the run came
@@ -1988,7 +1992,10 @@ python tools/dev/release_check.py perf-logs BASE_CLIENT.log CAND_CLIENT.log [--b
   be a baseline only of a new session, not of a continued save.
 - **perf.** The same save is continued by each build's own `x4ls continue` with `native_gate_probe_profile=true` and
   `native_gate_frame_timing=true`, and every build plays the same plan (each minute: throttle up, the travel drive on
-  for 15 s, a yaw turn, the guns fired ahead). Measured from tick 600: per tick, the simulation thread's frame and
+  for 15 s, a yaw turn, the guns fired ahead). From 29 Nov the perf plan actually turns: its yaw used the range 0xd,
+  which turns nothing, and now uses the stock yaw range 1 (`YAW_AXIS`). Figures before and after that are not
+  comparable; every perf run measures its baselines in the same turn with the same plan, so a run re-baselines all of
+  them together. Measured from tick 600: per tick, the simulation thread's frame and
   the gate's pre-step work (`FRAME_TIMING sim_us + pre_us`); per render-only frame, its period (`rframe_us`); per
   shown frame, the time between frames on screen (`shown_us` = 1 / (ticks per second x frames drawn per tick), the
   frames being the step's own plus RENDER_DISPLAY's `render_frames`: render-only and midstep frames); ticks
@@ -2024,6 +2031,41 @@ python tools/dev/release_check.py perf-logs BASE_CLIENT.log CAND_CLIENT.log [--b
   (`--ablate-repeat N` for more). The module costs are printed beside the largest run-to-run spread of a build that ran
   twice, and a cost inside that spread is marked so: on a PC other agents load, a module's cost below it is no cost
   that was measured.
+- **perf on the laptop** (the second test PC: `tools/dev/laptop_run.py`, held by `C:/x4ls-locks/laptop`). `push --name
+  N --commit C --dll DLL --save DIR` puts a git archive of C, the DLL and the save folder into `C:\x4mp\N` (sha256
+  checked, a venv with psutil for the processor samples); `perf --name N --solo 1` (or no `--solo`: every client of the
+  session) runs `release_check.py perf` there from a one-off scheduled task in the user's session (priority 4, as a
+  shell-started run here; no stop on battery), with the laptop's profiles 45850/45851 and `--keep-logs` (nothing is
+  deleted there), waits, and fetches the run folders and the samplers (processor clock, GPU, each X4's memory) into
+  `.local/laptop-runs/N/<job>`; `state` reports power, plan, clocks, memory, programs and the user's idle time. Measured
+  28 Nov (rk22 tree 7b4bb617, gate d9f637ad, rk9 save, the perf plan, 6 minutes, after a warm-up start; ASUS Zephyrus
+  G14, Ryzen AI 9 HX 370, RTX 5080 laptop, on AC, Armoury Crate Turbo plan, best performance mode, 4.6 GHz effective):
+  solo 24.4 ticks/s, per tick 40.7 ms, processor time per tick 47.9 ms, 1.00 frames per tick (the midstep skipped as
+  behind in every step), 41 ms between shown frames; two clients 20.6 ticks/s, per tick 47.2 / 48.2 ms, processor time
+  58.5 ms, 1.23 / 1.03 frames per tick, 39 / 47 ms between shown frames, in sync (0 mismatches, 6 census captures
+  equal), at 1.7 GB of free memory (two X4 of 7 GB each; the laptop has 15 GB free with its own programs). This PC:
+  solo 28.4 to 29.4 ticks/s at 33.4 to 34.9 ms per tick (rk22's own solo ran beside other X4), two clients 29.5 ticks/s
+  at 32.0 / 32.7 ms (1b8ebb3d, the rk22 midstep rule). One laptop client holds a session on this save at about 24
+  ticks/s (0.81x), two at 21 (0.69x).
+- **Plain X4 against the mod on the laptop** (28 Nov; `laptop_run.py vanilla` and `perf --plan still`, the same world at
+  rest: the rk9 continue's session save, both ships at rest; frames by PresentMon 2.6.0, the official GameTechDev build;
+  X4's game clock read from its memory). Plain X4 runs from a game view with the seven official DLCs only (no x4_lan_lab,
+  no x4online_menu, no gate: no x4lan module loaded, no `[X4LAN]` row) and loads the save by Continue: "Savegame signature
+  verification failed", our factions' script values dropped, our player figures skipped, no dialog. Three runs: 102.6,
+  104.7 and 106.2 fps, frame time 9.4 to 9.7 ms (p99 12.9 to 13.5), game time 1.000x real time, 5.0 cores (47 to 48 ms
+  of processor time per frame) at 4.0 GHz. The mod (rk22 tree 7b4bb617, gate d9f637ad), two runs: 22.8 and 23.7 ticks/s
+  = fps (one frame per tick: the midstep skipped as behind), frame time 43.9 and 42.1 ms, game time 0.76x and 0.79x,
+  1.2 cores (51 to 52 ms per tick) at 4.6 GHz. Per frame both spend about the same processor time; plain X4 spreads it
+  over five cores (the 22 JobThreads 2.0 cores, the Movement worker 0.93, Gravidar 0.57, MassTrafficUpdateTask 0.45,
+  Pathing Manager 0.15), the mod's tick runs on about one: per tick (42 ms) the Movement worker uses 20.5 ms of processor
+  time and waits the rest, the Pathing Manager 12.9 ms (the 30 pathing batches inline in order,
+  `native_gate_travel_determinism`: 13.3 ms waited at the join), Gravidar 4.5 ms (the radar pass serialized before the
+  pathing release, `native_gate_radar_serial`: 6.2 ms in the join's pre work), mass traffic joined 1.8 ms; the
+  JobThreads idle. Gate rows per tick: FRAME_TIMING sim 38.8 ms + pre 3.1 (the probe 1.2); TRAVEL_DETERMINISM join pre 6.3
+  (gravidar 6.2), wait 13.3 (head 1.0, span 12.0 of which the batch jobs 10.4, tail 0.3), post 1.7 (stamps); slot 10 1.3;
+  MASS_TRAFFIC 1.8; the rest of the step, about 14 ms, has no row. Solo runs do not reproduce each other's census (three
+  solo runs of rk21 on this PC differ at their first capture, tick 1800), so a determinism check across the PCs is one
+  session with a client on each, not two solo runs.
 - **missions** (each player's own client; the ops are `rc_look`, `rc_mm`, `rc_accept`, `rc_activate` in
   `native_gate_ui_replay_core.lua`, scoped like a person's menu): the mission manager opens (the map in its mission
   mode); every mission the client lists is that player's or nobody's (`gate.mpp_owner`), and every mission MD claimed
@@ -3513,6 +3555,115 @@ running beside the pair: on the build-8 line at 1,612/1,621 (12 of 17 runs), on 
   with the third X4 running through the whole run). The release check's satellite, 2 players: PASS 15 of 15, in sync,
   7 census ticks equal.
 - The Linux gate has no twin yet: a mixed session needs one on the Linux side. A Proton client is the Windows gate.
+
+## The pathing agents in parallel again (28 Nov; one and two clients on the laptop)
+
+Where a modded step went (laptop, Ryzen AI 9 HX 370, rk22 = DLL d9f637ad, the rk9 save at rest, 23.7 ticks/s, 1.20
+cores): the MoveWorker waited 13.3 ms per tick for the pathing pass (`TRAVEL_DETERMINISM join_wait_us`), because the
+Pathing Manager thread ran X4's 30 batch jobs one after another (12.9 ms of that thread's processor time per tick:
+`native_gate_travel_determinism`), while X4's 22 JobThreads stayed idle. Next were the gated Gravidar pass (6.3 ms,
+`sum_pre_gravidar_us`), the navigation stamps (1.7 ms, `sum_post_stamp_us`), the mass traffic join (1.8 ms) and about
+14 ms of the MoveWorker's own frame (AI, MD, physics, slot 10). Plain X4 on the same world: 106 fps, 4.99 cores, the
+JobThreads 2.03 of them.
+
+`native_gate_path_parallel = H` (`lockstep_path_parallel.h`, off by default, stop reason 242) runs the pass's agents
+(about 10,100 on the rk9 save) on the pathing thread and H of X4's JobThreads (true = 7), and computes what the inline
+mode computes, whatever the number of threads and their timing:
+- the agents that read each other inside the pass run on one thread in the inline order: every formation (its members
+  with their leader) is one group, and so are all agents of a batch that have no portable key (they draw on the batch's
+  random word one after another); every other agent is a group of its own;
+- every agent's events go to a list of its own, spliced into X4's event queue in the inline order before RunPass goes
+  on;
+- UpdateBatch's count rule (`native_gate_path_budget`), its cursor, its barrier count and the view cache readers are
+  replayed as the inline mode leaves them; after the pass every batch is walked again, and one whose members changed
+  stops the gate.
+So a client with the key and one without compute the same world: the key is each client's own choice.
+`native_gate_path_parallel_order` = size (largest group first) | forward | reverse, and `native_gate_path_parallel_test
+= {slot, H[, order]}` give one client its own (H = -1: that client runs the inline mode; the tests below).
+
+The first design (f23fc538: batches in parallel, a wingman reading a pass-start copy of its leader's waypoint flag) was
+the same on every thread count on the rk9 flight, but parted at the census of tick 3600 in a battle (the rk9 save with
+waves of hostile ships near both players, `tools/dev/perf_plan_battle.lua` through `release_check perf --plan-lua`): 2 against 16
+helpers, and as much with the pathing thread alone in batch order against reverse order; `census_record_diff` named a
+ShipMedium and six ShipSmall of one zone (motion), a formation. The same battle with the inline mode on both clients
+stayed in sync. A formation depends on the order of its members' updates beyond that one flag; hence the groups.
+
+```
+# a client of the session: seven helpers (eight threads with the pathing thread)
+python tools/x4ls.py continue ... --set native_gate_path_parallel=7
+# on the laptop, the same DLL with the key off and on (solo; without --solo every client of the session)
+python tools/dev/laptop_run.py perf --name <tree> --solo 1 --minutes 6 ... -- --with path_parallel
+# the mixed test: client 1 inline, client 2 with seven helpers
+python tools/dev/laptop_run.py perf --name <tree> --minutes 5 ... -- --set native_gate_path_parallel=7 \
+  "--set=native_gate_path_parallel_test={1,-1}"
+```
+
+Proofs (two clients on the laptop through one relay, the relay comparing every tick's digest, the census every 1,800
+ticks; census record files compared byte for byte afterwards; 24b04385 = DLL 1f70df35, 5aa42686 = DLL 4dc65d4a):
+- The battle, mixed (E1, 24b04385): client 1 the inline mode, client 2 seven helpers: 9,040 ticks, 0 mismatches,
+  all 5 census captures equal; client 2 ran every one of its 9,019 passes in parallel (no fallback, no failure). The
+  MoveWorker's pathing wait: 20.2 ms per tick on client 1, 9.4 ms on client 2.
+- The battle, 2 against 16 helpers (E2, 24b04385; the run that parted the first design): 9,040 ticks, 0 mismatches,
+  all 5 census captures equal.
+- The rk9 flight, mixed (E3, 24b04385): client 1 inline, client 2 seven helpers: 7,240 ticks, 0 mismatches, all 4
+  census captures equal.
+- The battle, mixed, with the faster walk (F1, 5aa42686): client 1 inline, client 2 sixteen helpers: 9,040 ticks,
+  0 mismatches, all 5 census captures equal; client 2's walk 1.4 ms a pass (4.0 ms before: lists 0.09, keys and
+  formations 1.1, groups 0.14), its pathing wait 6.1 ms per tick against client 1's 21.1 ms.
+- The rk9 flight, mixed the other way round (F6, 5aa42686): client 1 seven helpers, client 2 inline: 9,040 ticks,
+  0 mismatches, all 5 census captures equal.
+- For comparison: the battle with the key off on both clients (D2x) stayed in sync with every census equal; the two
+  F2/F3 A/B runs of the flight (two clients, both off, then both on) stayed in sync with all 6 census captures equal.
+
+Gains, the laptop alone, the same DLL with the key off and on (seven helpers):
+- solo, the rk9 save with the perf flight (F2, 5aa42686): 25.4 -> 29.7 ticks/s (the 30 Hz tick rate), game clock
+  0.85x -> 0.99x real time; per tick 39.2 -> 32.7 ms; the MoveWorker's pathing wait 13.1 -> 5.8 ms (walk 1.2 ms, pass
+  3.2 ms); shown frames 25.4 -> 58.0 fps (PresentMon; the midstep frames come back once the step fits the tick); X4
+  1.20 -> 1.84 cores (JobThreads 0 -> 0.50);
+- two clients on the laptop, the same flight (F3; both X4 on its 12 cores): 21.9 -> 27.7 ticks/s (game clock 0.73x ->
+  0.92x), per tick 45.1 -> 35.4 ms, pathing wait 16.3 -> 6.5 ms, shown frames 24 -> 41 fps; both runs in sync to the end
+  with all 6 census captures equal;
+- solo at rest (F4, `--plan still`, the situation of the plain-X4 benchmark): 23.5 -> 28.5 ticks/s, game clock 0.78x
+  -> 0.95x, per tick 42.5 -> 34.9 ms, 23.5 -> 43.3 fps, X4 1.20 -> 1.82 cores;
+- solo in the battle (F5): 20.3 -> 24.7 ticks/s, game clock 0.68x -> 0.82x, per tick 48.9 -> 40.1 ms, pathing wait
+  14.0 -> 6.2 ms, 20.3 -> 24.7 fps, X4 1.28 -> 1.80 cores.
+The first design measured about the same on the flight (25.2 -> 29.7 ticks/s solo, 21.0 -> 28.0 with two clients): the
+exact layout costs the walk (1.2 ms a pass) and gives a client the choice.
+Not run yet: a hot join (the module keeps no state between passes; listed stateless in the join's module table), the
+Linux gate (no twin: the key is Windows-only; as it leaves the simulation unchanged, a Linux client would run the inline
+mode beside it, untested), a session between two PCs.
+
+## The Gravidar frame beside the pathing pass (28 Nov; laptop)
+
+After the parallel pathing agents, the gated Gravidar frame is the next part of the MoveWorker's wait: the MoveWorker
+publishes the Gravidar pass (`native_gate_radar_serial`) and waits for it before it releases the pathing pass (about
+6-7 ms per tick, `TRAVEL_DETERMINISM sum_pre_gravidar_us`). `native_gate_gravidar_overlap = true` (`lockstep_gravidar.h`,
+off by default) publishes it at the same point of the frame (the same idle wait, keyed word, synced time and publish, so
+the previous pass's events reach the queue where they did), releases the pathing pass, and joins the Gravidar right
+after the pathing join, before anything else of the frame runs: the two passes run beside each other, as stock X4 runs
+them. The Gravidar pass writes the units' contact sets and its own private command list (spliced at the next publish)
+and reads the published view caches; the pathing pass writes the agents and its command lists. Whether either reads
+what the other writes is what the mixed runs test: one client with the key, the other without.
+`native_gate_gravidar_overlap_test = {slot, on}` gives one client its own.
+
+Proofs (two clients on the laptop, the relay comparing every tick's digest, census every 1,800 ticks, census record
+files compared byte for byte; f5cc9250 = the agent groups 5aa42686 + this, DLL e5a24dac):
+- The battle (`tools/dev/perf_plan_battle.lua`), mixed (G2): client 1 with the overlap, client 2 without, both seven
+  path helpers: 9,040 ticks, 0 mismatches, all 5 census captures equal. Client 1's Gravidar part of the frame went from
+  7.5 to 1.3 ms per tick (the join after the pathing join waited 0.3 ms on average).
+- The rk9 flight, the overlap on both, 2 against 16 path helpers (G3): 9,040 ticks, 0 mismatches, all 5 census captures
+  equal; the two clients ran at 28.8 ticks/s (27.7 without the overlap, F3).
+- The rk9 flight, mixed, over the first pathing design (G1, 2c222ba4): 10,840 ticks, 0 mismatches, all 6 census
+  captures equal; `NAV_REFRESH_WATCH` (ticks 600..3000) saw no navigation controller refreshed by any thread but the
+  MoveWorker on either client.
+
+Gains, the laptop alone, solo, the rk9 save with the perf flight, seven path helpers, the overlap off and on (G4):
+- per tick 32.4 -> 28.8 ms (the MoveWorker's Gravidar part 5.8 -> 1.2 ms; the pathing join 1.0 ms longer, the Gravidar
+  pass now ending beside it); the flight was already at the 30 Hz tick rate (29.7 -> 29.9 ticks/s, game clock 0.99x ->
+  1.00x), so the gain shows as headroom: shown frames 57.7 -> 59.8 fps, the 99th percentile frame 35.4 -> 21.1 ms;
+  X4 1.81 -> 1.92 cores.
+- With two clients on the laptop (G3 against F3, both keys on against path_parallel alone): 27.7 -> 28.8 ticks/s.
+Not run yet: a hot join, the Linux gate (Windows-only), a session between two PCs.
 
 ## Not yet
 

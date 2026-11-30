@@ -112,6 +112,12 @@ static uint64_t world_identity_lookup(uint64_t runtime) {
     AcquireSRWLockShared(&world_identity_lock);uint64_t saved=world_identity_probe(runtime);
     ReleaseSRWLockShared(&world_identity_lock);return saved;
 }
+/* The calling thread's cache entry for runtime into its cache, ahead of world_identity_lookup (a prefetch: no state). */
+static void world_identity_prefetch(uint64_t runtime) {
+    if(!world_identities || !runtime || !*(volatile LONG*)&world_identity_sealed) return;
+    world_id_cache_slab *slab=world_id_cache_here();
+    if(slab) __builtin_prefetch(&slab->entries[world_identity_bucket(runtime)&(WORLD_ID_CACHE_ENTRIES-1u)]);
+}
 /* Cache hits and misses over every slab (status rows; each slab's counters are its thread's, read without a lock). */
 static void world_id_cache_counts(uint64_t *hits,uint64_t *misses,unsigned *slabs) {
     *hits=*misses=0;*slabs=0;

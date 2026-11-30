@@ -11,6 +11,7 @@ from pathlib import Path
 import struct
 import sys
 import unittest
+from unittest import mock
 
 ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT/'tools/dev'))
@@ -469,10 +470,11 @@ def golden_v13():
             join.SEC_DEFR: [(0x2002, join.DEFR_ARRIVED, 0, 0x406a1fb0cf87d87f, 0x406961d2f1a9fab1, 0, 0x2002, 0x2005, 0x2002, 500, 1),
                             (0x2005, join.DEFR_RETURN, 1, 0x406a22e402bb0bb2, 0, 0x20db55294400, 0, 0, 0, 0, 2)],
             join.SEC_BCLK: [(0x2001, 0, 0xee000001, 17, 0x4069800000000000, 0x4011800000000000),
-                            (0x2005, 6100, 0x07000002, 900, 0x4069700000000000, 0xbff0000000000000)]}
+                            (0x2005, 6100, 0x07000002, 900, 0x4069700000000000, 0xbff0000000000000)],
+            join.SEC_HWCF: [(0x2001, 0, 2, 0x3f2f68c8), (0x2001, 1, 2, 0x3f800000), (0x2005, 0, 0, 0)]}
 
 
-GOLDEN_SHA = '1de70b9300ba4ff32f70dd6139a0b21bfa5055032371088f3b5d9eb95f14122a'
+GOLDEN_SHA = '8a131bb3434b9055a6d1cc244f1421994e66b69d71094cad6ffb2395e4c48715'
 GOLDEN_SHA_V12 = '67459b50e3057be54939b69aae43c7fc8ba426523b78274f70eb2702beaff7ef'   # a version 12 package (before JOBE)
 GOLDEN_SHA_V11 = 'f0874152607c013ff72febfbf675b20f64b391fb5a9d431795bd302fc0964e7f'   # a version 11 package (before SPLM..GRAVP)
 GOLDEN_SHA_V10 = '1a324e00b49dbc814f757c26ad28741675b7d8e0b9df120c63d52594724e27bd'   # a version 10 package (before GRAV, GRAVC, GRAVS)
@@ -498,7 +500,7 @@ class Package(unittest.TestCase):
                                        'spline': 2, 'agent': 2, 'route': 3, 'param': 2, 'dock': 1, 'steer': 1, 'steerpt': 1, 'solver': 1,
                                        'bullet': 2, 'grav': 2, 'gravc': 3, 'gravs': 4, 'splm': 1, 'splme': 1,
                                        'splmseg': 4, 'gravn': 3, 'gravp': 3, 'gravq': 3, 'jobe': 1, 'evqt': 3, 'gravd': 2,
-                                       'viewk': 2, 'viewkc': 2, 'viewf': 2, 'viewp': 1, 'shoot': 1, 'attk': 1, 'livef': 1, 'spec': 2, 'navc': 1, 'jobs': 1, 'gone': 2, 'body': 1, 'bupd': 2, 'ldc': 1, 'navt': 1, 'nmesh': 4, 'noct': 4, 'agtt': 2, 'agcb': 1, 'pbnk': 1, 'pend': 2, 'gravb': 2, 'viewl': 2, 'ikv': 2, 'rcnt': 1, 'ecos': 1, 'shpw': 1, 'trdn': 1, 'npca': 1, 'jobg': 1, 'code': 1, 'engr': 1, 'shgr': 1, 'bnds': 1, 'omgs': 1, 'resv': 1, 'pcsv': 1, 'conn': 1, 'warp': 1, 'ares': 1, 'lstn': 1, 'undk': 1, 'srcs': 1, 'fobj': 1, 'cuei': 1, 'anis': 1, 'anil': 1, 'zref': 2, 'sref': 2, 'pmod': 2, 'need': 3, 'acct': 2, 'kids': 2, 'door': 2, 'dron': 2, 'refp': 2, 'spwn': 1, 'dkey': 2, 'defr': 2, 'bclk': 2})
+                                       'viewk': 2, 'viewkc': 2, 'viewf': 2, 'viewp': 1, 'shoot': 1, 'attk': 1, 'livef': 1, 'spec': 2, 'navc': 1, 'jobs': 1, 'gone': 2, 'body': 1, 'bupd': 2, 'ldc': 1, 'navt': 1, 'nmesh': 4, 'noct': 4, 'agtt': 2, 'agcb': 1, 'pbnk': 1, 'pend': 2, 'gravb': 2, 'viewl': 2, 'ikv': 2, 'rcnt': 1, 'ecos': 1, 'shpw': 1, 'trdn': 1, 'npca': 1, 'jobg': 1, 'code': 1, 'engr': 1, 'shgr': 1, 'bnds': 1, 'omgs': 1, 'resv': 1, 'pcsv': 1, 'conn': 1, 'warp': 1, 'ares': 1, 'lstn': 1, 'undk': 1, 'srcs': 1, 'fobj': 1, 'cuei': 1, 'anis': 1, 'anil': 1, 'zref': 2, 'sref': 2, 'pmod': 2, 'need': 3, 'acct': 2, 'kids': 2, 'door': 2, 'dron': 2, 'refp': 2, 'spwn': 1, 'dkey': 2, 'defr': 2, 'bclk': 2, 'hwcf': 3})
         self.assertEqual(s['version'], 13)
         self.assertEqual(s['save_sha'], bytes(range(32)).hex())
         # The MD heap enters the portable digest in pop order (time, then seq) and without its seq.
@@ -1070,7 +1072,7 @@ class Package(unittest.TestCase):
         # Version 13 (report 1.17): JOBE after GRAVQ, in the digest whole; the reader refuses its shape faults and a version 12 header
         # with it.
         v13 = join.read_package(golden())
-        self.assertEqual((v13['sha'], v13['header']['version'], v13['header']['sections']), (GOLDEN_SHA, 13, 98))
+        self.assertEqual((v13['sha'], v13['header']['version'], v13['header']['sections']), (GOLDEN_SHA, 13, 99))
         self.assertEqual(join.portable_text(v13['sections']).splitlines()[-1].split('|')[:2], ['JOBE', '1'])   # EVQT: not in the digest
         other = dict(v13['sections']);other['evqt'] = []
         self.assertEqual(join.portable_digest(other), join.portable_digest(v13['sections']))
@@ -1206,6 +1208,32 @@ class Package(unittest.TestCase):
         for mutate, reason in cases:
             with self.subTest(reason=reason), self.assertRaisesRegex(join.JoinError, reason):
                 join.read_package(resealed(mutate))
+
+    def test_hwcf_shape(self):
+        # HWCF: by highway, each once; count records of index 0.., a highway with none as one record of count 0
+        self.assertTrue(join.hwcf_shape([(0x2001, 0, 2, 0x3f2f68c8), (0x2001, 1, 2, 0x3f800000), (0x2005, 0, 0, 0)]))
+        self.assertTrue(join.hwcf_shape([]))
+        for bad in ([(0x2001, 0, 2, 1)],                                  # fewer records than the count
+                    [(0x2001, 1, 1, 1)],                                  # an index other than 0
+                    [(0x2001, 0, 1, 1), (0x2001, 0, 1, 2)],               # the highway twice
+                    [(0x2005, 0, 0, 0), (0x2001, 0, 0, 0)],               # out of order
+                    [(0x2001, 0, 0, 5)],                                  # an empty list with a fraction
+                    [(0, 0, 0, 0)],                                       # no highway
+                    [(0x2001, 0, join.HWCF_MAX+1, 0)]):                   # past the limit
+            self.assertFalse(join.hwcf_shape(bad), bad)
+
+    def test_noct_shape_shown_keys(self):
+        # NOCT kind 3 (25 Nov, jsn17): the octrees the saver shows, after the hidden keys, each with a portable key.
+        head = (3, 1, 0, 0x67a8, 0, 0, 0, 0, 0)
+        entries = [(1, 0x2001, 12, 1, 2, 1, 1, 0, 0), (2, 0x2003, 12, 0, 2, 0, 1, 1, 0)]
+        hidden = [(0xffffffffffffffff, 0x2001, 0, 0, 2, 1, 2, 0, 0)]
+        shown = [(0, 0x2005, 0, 0, 2, 0, 3, 0, 0), (0, 0x2006, 0, 0, 2, 1, 3, 0, 0)]
+        self.assertTrue(join.noct_shape([head, *entries, *hidden, *shown]))
+        self.assertTrue(join.noct_shape([head, *entries, *shown]))
+        self.assertFalse(join.noct_shape([head, *entries, *shown, *hidden]))      # hidden keys come first
+        self.assertFalse(join.noct_shape([head, *entries, (0, 0, 0, 0, 2, 0, 3, 0, 0)]))   # no key
+        self.assertFalse(join.noct_shape([head, *entries, (0, 0x2005, 0, 0, 2, 2, 3, 0, 0)]))   # flag 2
+        self.assertFalse(join.noct_shape([head, *entries, (0, 0x2005, 0, 0, 2, 0, 4, 0, 0)]))   # no kind 4
 
     def test_flight_generations(self):
         # Each fixture actor's flight sample init generation at T rides the GATE record's former padding (j1-120: steering=1 on
@@ -1579,6 +1607,49 @@ class Relay(unittest.TestCase):
         for _ in range(save_tick+5-net.relay.released):
             net.round()
         self.assertEqual((net.relay.join.state, net.relay.join.failure), ('failed', 'not_possible:slot_2'))
+
+    def test_busy_saver_is_asked_again_at_a_later_tick(self):
+        # lockstep_join.h declines a save as busy when Path orders are queued at T (they run at T+1 and are not in the
+        # save): the relay places a new SAVE_AT instead of failing the join
+        net = Network()
+        for _ in range(40):
+            net.round()
+        first = int(net.request()[6])
+        for saver in (net.live[1], net.live[2]):            # every saver sees the same queue: busy once, then it saves
+            saver.fail_save = join.REASON_CODES['busy']
+        while net.relay.join.state == 'queued' and net.relay.released < first+400:
+            net.round()
+        j = net.relay.join
+        self.assertEqual(j.state, 'saved')
+        self.assertEqual(j.busy_retries, 1)
+        self.assertGreater(j.save_tick, first)
+        self.assertEqual({r['tick'] for r in j.saved.values()}, {j.save_tick})
+        self.assertTrue(any(f'busy slot=' in n and f'save_tick={first} retry=1' in n for n in net.notices), net.notices)
+        net.boot_joiner()
+        for _ in range(3000):
+            net.round(joiner_steps=2)
+            if j.state in ('joined', 'failed') and net.relay.released > j.handover+40:
+                break
+        self.assertEqual(j.state, 'joined', (j.failure, net.notices[-5:]))
+        self.assertEqual(net.joiner.joined_from, j.save_tick)   # the joiner loaded the later save
+
+    def test_saver_busy_every_time_fails_after_the_retries(self):
+        net = Network()
+        for _ in range(40):
+            net.round()
+        net.request()
+        savers = (net.live[1], net.live[2])
+        for saver in savers:
+            saver.fail_save = join.REASON_CODES['busy']
+        with mock.patch.object(join, 'BUSY_RETRIES', 2):
+            while net.relay.join.state == 'queued' and net.relay.released < 2000:
+                for saver in savers:
+                    if saver.failed and saver.failed.get('announced'):
+                        saver.failed = None                   # busy again at the next save tick
+                net.round()
+        j = net.relay.join
+        self.assertEqual((j.state, j.busy_retries), ('failed', 2))
+        self.assertRegex(j.failure, r'^busy:slot_[12]$')
 
     def test_relay_cli_options(self):
         relay = (ROOT/'tools/dev/native_gate_relay.py').read_text(encoding='utf-8')

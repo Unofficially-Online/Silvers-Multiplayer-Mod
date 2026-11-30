@@ -177,7 +177,7 @@ SEC_STEER, SEC_STEERPT = 23, 24
 SEC_SOLVER, SEC_BULLET = 25, 26
 SEC_GRAV, SEC_GRAVC, SEC_GRAVS = 27, 28, 29
 SEC_SPLM, SEC_SPLME, SEC_SPLMSEG, SEC_GRAVN, SEC_GRAVP, SEC_GRAVQ, SEC_JOBE, SEC_EVQT, SEC_GRAVD = 30, 31, 32, 33, 34, 35, 36, 37, 38
-SEC_VIEWK, SEC_VIEWKC, SEC_VIEWF, SEC_VIEWP, SEC_SHOOT, SEC_ATTK, SEC_LIVEF, SEC_SPEC, SEC_NAVC, SEC_JOBS, SEC_GONE, SEC_BODY, SEC_BUPD, SEC_LDC, SEC_NAVT, SEC_NMESH, SEC_NOCT, SEC_AGTT, SEC_AGCB, SEC_PBNK, SEC_PEND, SEC_GRAVB, SEC_VIEWL, SEC_IKV, SEC_RCNT, SEC_ECOS, SEC_SHPW, SEC_TRDN, SEC_NPCA, SEC_JOBG, SEC_CODE, SEC_ENGR, SEC_SHGR, SEC_BNDS, SEC_OMGS, SEC_RESV, SEC_PCSV, SEC_CONN, SEC_WARP, SEC_ARES, SEC_LSTN, SEC_UNDK, SEC_SRCS, SEC_FOBJ, SEC_CUEI, SEC_ANIS, SEC_ANIL, SEC_ZREF, SEC_SREF, SEC_PMOD, SEC_NEED, SEC_ACCT, SEC_KIDS, SEC_DOOR, SEC_DRON, SEC_REFP, SEC_SPWN, SEC_DKEY, SEC_DEFR, SEC_BCLK = 39, 40, 41, 42, 43, 44, 45, 46, 47, 48, 49, 50, 51, 52, 53, 54, 55, 56, 57, 58, 59, 60, 61, 62, 63, 64, 65, 66, 67, 68, 69, 70, 71, 72, 73, 74, 75, 76, 77, 78, 79, 80, 81, 82, 83, 84, 85, 86, 87, 88, 89, 90, 91, 92, 93, 94, 95, 96, 97, 98
+SEC_VIEWK, SEC_VIEWKC, SEC_VIEWF, SEC_VIEWP, SEC_SHOOT, SEC_ATTK, SEC_LIVEF, SEC_SPEC, SEC_NAVC, SEC_JOBS, SEC_GONE, SEC_BODY, SEC_BUPD, SEC_LDC, SEC_NAVT, SEC_NMESH, SEC_NOCT, SEC_AGTT, SEC_AGCB, SEC_PBNK, SEC_PEND, SEC_GRAVB, SEC_VIEWL, SEC_IKV, SEC_RCNT, SEC_ECOS, SEC_SHPW, SEC_TRDN, SEC_NPCA, SEC_JOBG, SEC_CODE, SEC_ENGR, SEC_SHGR, SEC_BNDS, SEC_OMGS, SEC_RESV, SEC_PCSV, SEC_CONN, SEC_WARP, SEC_ARES, SEC_LSTN, SEC_UNDK, SEC_SRCS, SEC_FOBJ, SEC_CUEI, SEC_ANIS, SEC_ANIL, SEC_ZREF, SEC_SREF, SEC_PMOD, SEC_NEED, SEC_ACCT, SEC_KIDS, SEC_DOOR, SEC_DRON, SEC_REFP, SEC_SPWN, SEC_DKEY, SEC_DEFR, SEC_BCLK, SEC_HWCF = 39, 40, 41, 42, 43, 44, 45, 46, 47, 48, 49, 50, 51, 52, 53, 54, 55, 56, 57, 58, 59, 60, 61, 62, 63, 64, 65, 66, 67, 68, 69, 70, 71, 72, 73, 74, 75, 76, 77, 78, 79, 80, 81, 82, 83, 84, 85, 86, 87, 88, 89, 90, 91, 92, 93, 94, 95, 96, 97, 98, 99
 SECTION_NAMES = {SEC_GATE: 'gate', SEC_IDS: 'ids', SEC_WAKE: 'wake', SEC_WAKEVEC: 'wakevec', SEC_MDHEAP: 'mdheap',
                  SEC_MODULES: 'modules', SEC_CTX: 'ctx', SEC_LUA: 'lua', SEC_HEALTH: 'health', SEC_POSE: 'pose',
                  SEC_SHIELD: 'shield', SEC_NAV: 'nav', SEC_ATTN: 'attn', SEC_KEYS: 'keys', SEC_PATH: 'path', SEC_REGION: 'region',
@@ -186,7 +186,7 @@ SECTION_NAMES = {SEC_GATE: 'gate', SEC_IDS: 'ids', SEC_WAKE: 'wake', SEC_WAKEVEC
                  SEC_GRAV: 'grav', SEC_GRAVC: 'gravc', SEC_GRAVS: 'gravs', SEC_SPLM: 'splm', SEC_SPLME: 'splme',
                  SEC_SPLMSEG: 'splmseg', SEC_GRAVN: 'gravn', SEC_GRAVP: 'gravp',
                  SEC_GRAVQ: 'gravq', SEC_JOBE: 'jobe',
-                 SEC_EVQT: 'evqt', SEC_GRAVD: 'gravd', SEC_VIEWK: 'viewk', SEC_VIEWKC: 'viewkc', SEC_VIEWF: 'viewf', SEC_VIEWP: 'viewp', SEC_SHOOT: 'shoot', SEC_ATTK: 'attk', SEC_LIVEF: 'livef', SEC_SPEC: 'spec', SEC_NAVC: 'navc', SEC_JOBS: 'jobs', SEC_GONE: 'gone', SEC_BODY: 'body', SEC_BUPD: 'bupd', SEC_LDC: 'ldc', SEC_NAVT: 'navt', SEC_NMESH: 'nmesh', SEC_NOCT: 'noct', SEC_AGTT: 'agtt', SEC_AGCB: 'agcb', SEC_PBNK: 'pbnk', SEC_PEND: 'pend', SEC_GRAVB: 'gravb', SEC_VIEWL: 'viewl', SEC_IKV: 'ikv', SEC_RCNT: 'rcnt', SEC_ECOS: 'ecos', SEC_SHPW: 'shpw', SEC_TRDN: 'trdn', SEC_NPCA: 'npca', SEC_JOBG: 'jobg', SEC_CODE: 'code', SEC_ENGR: 'engr', SEC_SHGR: 'shgr', SEC_BNDS: 'bnds', SEC_OMGS: 'omgs', SEC_RESV: 'resv', SEC_PCSV: 'pcsv', SEC_CONN: 'conn', SEC_WARP: 'warp', SEC_ARES: 'ares', SEC_LSTN: 'lstn', SEC_UNDK: 'undk', SEC_SRCS: 'srcs', SEC_FOBJ: 'fobj', SEC_CUEI: 'cuei', SEC_ANIS: 'anis', SEC_ANIL: 'anil', SEC_ZREF: 'zref', SEC_SREF: 'sref', SEC_PMOD: 'pmod', SEC_NEED: 'need', SEC_ACCT: 'acct', SEC_KIDS: 'kids', SEC_DOOR: 'door', SEC_DRON: 'dron', SEC_REFP: 'refp', SEC_SPWN: 'spwn', SEC_DKEY: 'dkey', SEC_DEFR: 'defr', SEC_BCLK: 'bclk'}
+                 SEC_EVQT: 'evqt', SEC_GRAVD: 'gravd', SEC_VIEWK: 'viewk', SEC_VIEWKC: 'viewkc', SEC_VIEWF: 'viewf', SEC_VIEWP: 'viewp', SEC_SHOOT: 'shoot', SEC_ATTK: 'attk', SEC_LIVEF: 'livef', SEC_SPEC: 'spec', SEC_NAVC: 'navc', SEC_JOBS: 'jobs', SEC_GONE: 'gone', SEC_BODY: 'body', SEC_BUPD: 'bupd', SEC_LDC: 'ldc', SEC_NAVT: 'navt', SEC_NMESH: 'nmesh', SEC_NOCT: 'noct', SEC_AGTT: 'agtt', SEC_AGCB: 'agcb', SEC_PBNK: 'pbnk', SEC_PEND: 'pend', SEC_GRAVB: 'gravb', SEC_VIEWL: 'viewl', SEC_IKV: 'ikv', SEC_RCNT: 'rcnt', SEC_ECOS: 'ecos', SEC_SHPW: 'shpw', SEC_TRDN: 'trdn', SEC_NPCA: 'npca', SEC_JOBG: 'jobg', SEC_CODE: 'code', SEC_ENGR: 'engr', SEC_SHGR: 'shgr', SEC_BNDS: 'bnds', SEC_OMGS: 'omgs', SEC_RESV: 'resv', SEC_PCSV: 'pcsv', SEC_CONN: 'conn', SEC_WARP: 'warp', SEC_ARES: 'ares', SEC_LSTN: 'lstn', SEC_UNDK: 'undk', SEC_SRCS: 'srcs', SEC_FOBJ: 'fobj', SEC_CUEI: 'cuei', SEC_ANIS: 'anis', SEC_ANIL: 'anil', SEC_ZREF: 'zref', SEC_SREF: 'sref', SEC_PMOD: 'pmod', SEC_NEED: 'need', SEC_ACCT: 'acct', SEC_KIDS: 'kids', SEC_DOOR: 'door', SEC_DRON: 'dron', SEC_REFP: 'refp', SEC_SPWN: 'spwn', SEC_DKEY: 'dkey', SEC_DEFR: 'defr', SEC_BCLK: 'bclk', SEC_HWCF: 'hwcf'}
 WORLD_SECTIONS = (SEC_HEALTH, SEC_POSE)         # version 2 and later, always both
 WORLD3_SECTIONS = (SEC_SHIELD, SEC_NAV, SEC_ATTN, SEC_KEYS)   # version 3, always all four
 WORLD4_SECTIONS = (SEC_PATH, SEC_REGION)                      # version 4, always both
@@ -199,9 +199,9 @@ WORLD10_SECTIONS = (SEC_SOLVER, SEC_BULLET)                   # version 10, alwa
 WORLD11_SECTIONS = (SEC_GRAV, SEC_GRAVC, SEC_GRAVS)           # version 11, always all three
 WORLD12_SECTIONS = (SEC_SPLM, SEC_SPLME, SEC_SPLMSEG, SEC_GRAVN, SEC_GRAVP, SEC_GRAVQ)   # version 12, always all six
 WORLD13_SECTIONS = (SEC_JOBE, SEC_EVQT, SEC_GRAVD, SEC_VIEWK, SEC_VIEWKC, SEC_VIEWF, SEC_VIEWP, SEC_SHOOT, SEC_ATTK,
-                    SEC_LIVEF, SEC_SPEC, SEC_NAVC, SEC_JOBS, SEC_GONE, SEC_BODY, SEC_BUPD, SEC_LDC, SEC_NAVT, SEC_NMESH, SEC_NOCT, SEC_AGTT, SEC_AGCB, SEC_PBNK, SEC_PEND, SEC_GRAVB, SEC_VIEWL, SEC_IKV, SEC_RCNT, SEC_ECOS, SEC_SHPW, SEC_TRDN, SEC_NPCA, SEC_JOBG, SEC_CODE, SEC_ENGR, SEC_SHGR, SEC_BNDS, SEC_OMGS, SEC_RESV, SEC_PCSV, SEC_CONN, SEC_WARP, SEC_ARES, SEC_LSTN, SEC_UNDK, SEC_SRCS, SEC_FOBJ, SEC_CUEI, SEC_ANIS, SEC_ANIL, SEC_ZREF, SEC_SREF, SEC_PMOD, SEC_NEED, SEC_ACCT, SEC_KIDS, SEC_DOOR, SEC_DRON, SEC_REFP, SEC_SPWN, SEC_DKEY, SEC_DEFR, SEC_BCLK)   # version 13, all sixty-three
+                    SEC_LIVEF, SEC_SPEC, SEC_NAVC, SEC_JOBS, SEC_GONE, SEC_BODY, SEC_BUPD, SEC_LDC, SEC_NAVT, SEC_NMESH, SEC_NOCT, SEC_AGTT, SEC_AGCB, SEC_PBNK, SEC_PEND, SEC_GRAVB, SEC_VIEWL, SEC_IKV, SEC_RCNT, SEC_ECOS, SEC_SHPW, SEC_TRDN, SEC_NPCA, SEC_JOBG, SEC_CODE, SEC_ENGR, SEC_SHGR, SEC_BNDS, SEC_OMGS, SEC_RESV, SEC_PCSV, SEC_CONN, SEC_WARP, SEC_ARES, SEC_LSTN, SEC_UNDK, SEC_SRCS, SEC_FOBJ, SEC_CUEI, SEC_ANIS, SEC_ANIL, SEC_ZREF, SEC_SREF, SEC_PMOD, SEC_NEED, SEC_ACCT, SEC_KIDS, SEC_DOOR, SEC_DRON, SEC_REFP, SEC_SPWN, SEC_DKEY, SEC_DEFR, SEC_BCLK, SEC_HWCF)   # version 13, all sixty-four
 LAST_SECTION = {1: SEC_LUA, 2: SEC_POSE, 3: SEC_KEYS, 4: SEC_REGION, 5: SEC_SPLINE, 6: SEC_AGENT, 7: SEC_ROUTE, 8: SEC_DOCK, 9: SEC_STEERPT,
-                10: SEC_BULLET, 11: SEC_GRAVS, 12: SEC_GRAVQ, 13: SEC_BCLK}
+                10: SEC_BULLET, 11: SEC_GRAVS, 12: SEC_GRAVQ, 13: SEC_HWCF}
 TEXT_SECTIONS = (SEC_MODULES, SEC_LUA)          # newline-terminated printable lines; count = lines
 # Fixed record shapes (lockstep_join.h join_*_rec). GATE is one 256-byte record; MODULES and LUA (the probe's own state
 # providers, native_gate_join_core.lua) are text (count = lines).
@@ -379,7 +379,7 @@ BUPD = struct.Struct('<QQ')     # BUPD: a class-0x6f object's last build update 
 LDC = struct.Struct('<Q113s7x')   # LDC: a LinearDecelerationController's fields (transform, start, velocities, duration, flag)
 NAVT = struct.Struct('<Q30I')     # NAVT: a navigation controller's bank vectors +0x60..+0xaf, x, y, z lanes, two banks by role
 NMESH = struct.Struct('<Q')       # NMESH: the nav mesh receipt, its build count, then the folded terms (sorted, each once)
-NOCT = struct.Struct('<QQQQIBBBB')   # NOCT: the octree index table: a, b, c, d, class, flag, kind (0 head, 1 entry, 2 hidden), agreed, shown
+NOCT = struct.Struct('<QQQQIBBBB')   # NOCT: the octree index table: a, b, c, d, class, flag, kind (0 head, 1 entry, 2 hidden, 3 shown), agreed, shown
 AGTT = struct.Struct('<QQQQ')        # AGTT: per AGENT record, the Agent's times +0x658, +0xf40, +0xf38 (the doubles' bits)
 AGCB = struct.Struct('<Q1024s')      # AGCB: a pilot slot ship's Agent's command and probe block (+0x6e0, raw)
 PBNK = struct.Struct('<QII'+NAV_BANK*2+'30I')   # PBNK: a pilot slot ship's Agent's banks by role (NAV's fields, NAVT's vectors)
@@ -437,13 +437,16 @@ DEFR_ARRIVED, DEFR_RETURN = 0x2baab60, 0x2ba7788   # TradeCargoArrivedEvent (fla
 BCLK = struct.Struct('<QQIIQQ')   # BCLK: a body clock note: person, over tick, motion key, slot, start and whole time (bits)
 assert BCLK.size == 40
 BCLK_ENTRIES = 4096
+HWCF = struct.Struct('<QHHI')   # HWCF: a highway's access point: highway, index, the list's count, fraction (float bits)
+assert HWCF.size == 16
+HWCF_MAX = 256
 assert ANIL.size == 32 and ANIS.size == 136 and CUEI.size == 16 and FOBJ.size == 32 and SRCS.size == 40 and UNDK.size == 224 and LSTN.size == 40 and ARES.size == 224 and WARP.size == 88 and CONN.size == 32 and RESV.size == 144 and SPLM.size == 1264 and SPLME.size == 192 and GRAVN.size == 32 and GRAVP.size == 80 and GRAVQ.size == 48 and JOBE.size == 128 and EVQT.size == 32 and GRAVD.size == 24 and VIEWK.size == 24 and VIEWKC.size == 24 and VIEWF.size == 24 and VIEWP.size == 72 and SHOOT.size == 104 and ATTK.size == 48 and LIVEF.size == 16 and SPEC.size == 40 and NAVC.size == 104 and JOBS.size == 24 and GONE.size == 8 and BODY.size == 208 and BUPD.size == 16 and LDC.size == 128 and NAVT.size == 128 and NMESH.size == 8 and NOCT.size == 40 and AGTT.size == 32 and AGCB.size == 1032 and PBNK.size == 376 and PEND.size == 16 and GRAVB.size == 24 and VIEWL.size == 16 and IKV.size == 40 and RCNT.size == 16 and ECOS.size == 24 and SHPW.size == 56 and TRDN.size == 16 and NPCA.size == 64 and JOBG.size == 16 and CODE.size == 8 and ENGR.size == 40 and SHGR.size == 40 and BNDS.size == 216 and OMGS.size == 8776
 RECORDS = {SEC_IDS: IDS, SEC_CTX: CTX, SEC_WAKE: WAKE, SEC_WAKEVEC: WAKEVEC, SEC_MDHEAP: MDHEAP, SEC_HEALTH: HEALTH, SEC_POSE: POSE,
            SEC_SHIELD: SHIELD, SEC_NAV: NAV, SEC_ATTN: ATTN, SEC_KEYS: KEYS, SEC_PATH: PATH, SEC_REGION: REGION,
            SEC_FLIGHT: FLIGHT, SEC_SPLINE: SPLINE, SEC_AGENT: AGENT, SEC_ROUTE: ROUTE, SEC_PARAM: PARAM, SEC_DOCK: DOCK,
            SEC_STEER: STEER, SEC_STEERPT: ROUTE, SEC_SOLVER: SOLVER, SEC_BULLET: BULLET, SEC_GRAV: GRAV, SEC_GRAVC: GRAVC,
            SEC_GRAVS: GRAVS, SEC_SPLM: SPLM, SEC_SPLME: SPLME, SEC_SPLMSEG: SPLINE, SEC_GRAVN: GRAVN,
-           SEC_GRAVP: GRAVP, SEC_GRAVQ: GRAVQ, SEC_JOBE: JOBE, SEC_EVQT: EVQT, SEC_GRAVD: GRAVD, SEC_VIEWK: VIEWK, SEC_VIEWKC: VIEWKC, SEC_VIEWF: VIEWF, SEC_VIEWP: VIEWP, SEC_SHOOT: SHOOT, SEC_ATTK: ATTK, SEC_LIVEF: LIVEF, SEC_SPEC: SPEC, SEC_NAVC: NAVC, SEC_JOBS: JOBS, SEC_GONE: GONE, SEC_BODY: BODY, SEC_BUPD: BUPD, SEC_LDC: LDC, SEC_NAVT: NAVT, SEC_NMESH: NMESH, SEC_NOCT: NOCT, SEC_AGTT: AGTT, SEC_AGCB: AGCB, SEC_PBNK: PBNK, SEC_PEND: PEND, SEC_GRAVB: GRAVB, SEC_VIEWL: VIEWL, SEC_IKV: IKV, SEC_RCNT: RCNT, SEC_ECOS: ECOS, SEC_SHPW: SHPW, SEC_TRDN: TRDN, SEC_NPCA: NPCA, SEC_JOBG: JOBG, SEC_CODE: CODE, SEC_ENGR: ENGR, SEC_SHGR: SHGR, SEC_BNDS: BNDS, SEC_OMGS: OMGS, SEC_RESV: RESV, SEC_PCSV: SOLVER, SEC_CONN: CONN, SEC_WARP: WARP, SEC_ARES: ARES, SEC_LSTN: LSTN, SEC_UNDK: UNDK, SEC_SRCS: SRCS, SEC_FOBJ: FOBJ, SEC_CUEI: CUEI, SEC_ANIS: ANIS, SEC_ANIL: ANIL, SEC_ZREF: ZREF, SEC_SREF: SREF, SEC_PMOD: PMOD, SEC_NEED: NEED, SEC_ACCT: ACCT, SEC_KIDS: KIDS, SEC_DOOR: DOOR, SEC_DRON: DRON, SEC_REFP: REFP, SEC_SPWN: SPWN, SEC_DKEY: DKEY, SEC_DEFR: DEFR, SEC_BCLK: BCLK}
+           SEC_GRAVP: GRAVP, SEC_GRAVQ: GRAVQ, SEC_JOBE: JOBE, SEC_EVQT: EVQT, SEC_GRAVD: GRAVD, SEC_VIEWK: VIEWK, SEC_VIEWKC: VIEWKC, SEC_VIEWF: VIEWF, SEC_VIEWP: VIEWP, SEC_SHOOT: SHOOT, SEC_ATTK: ATTK, SEC_LIVEF: LIVEF, SEC_SPEC: SPEC, SEC_NAVC: NAVC, SEC_JOBS: JOBS, SEC_GONE: GONE, SEC_BODY: BODY, SEC_BUPD: BUPD, SEC_LDC: LDC, SEC_NAVT: NAVT, SEC_NMESH: NMESH, SEC_NOCT: NOCT, SEC_AGTT: AGTT, SEC_AGCB: AGCB, SEC_PBNK: PBNK, SEC_PEND: PEND, SEC_GRAVB: GRAVB, SEC_VIEWL: VIEWL, SEC_IKV: IKV, SEC_RCNT: RCNT, SEC_ECOS: ECOS, SEC_SHPW: SHPW, SEC_TRDN: TRDN, SEC_NPCA: NPCA, SEC_JOBG: JOBG, SEC_CODE: CODE, SEC_ENGR: ENGR, SEC_SHGR: SHGR, SEC_BNDS: BNDS, SEC_OMGS: OMGS, SEC_RESV: RESV, SEC_PCSV: SOLVER, SEC_CONN: CONN, SEC_WARP: WARP, SEC_ARES: ARES, SEC_LSTN: LSTN, SEC_UNDK: UNDK, SEC_SRCS: SRCS, SEC_FOBJ: FOBJ, SEC_CUEI: CUEI, SEC_ANIS: ANIS, SEC_ANIL: ANIL, SEC_ZREF: ZREF, SEC_SREF: SREF, SEC_PMOD: PMOD, SEC_NEED: NEED, SEC_ACCT: ACCT, SEC_KIDS: KIDS, SEC_DOOR: DOOR, SEC_DRON: DRON, SEC_REFP: REFP, SEC_SPWN: SPWN, SEC_DKEY: DKEY, SEC_DEFR: DEFR, SEC_BCLK: BCLK, SEC_HWCF: HWCF}
 GATE_FIELDS = ('tick', 'game', 'real', 'wire_version', 'clients', 'lookahead', 'tick_hz', 'slot', 'md_seq', 'rid_next',
                'created_generation', 'created_live', 'identities', 'ctx_count', 'wake_count', 'vec_index', 'vec0', 'vec1',
                'md_count', 'md_void', 'md_release', 'md_queued', 'unsupported', 'digest', 'portable', 'save_us',
@@ -924,7 +927,7 @@ def read_package(data):
     if hashlib.sha256(data[:-32]).digest() != data[-32:]:
         raise JoinError('package_sha')
     magic, version, count, tick, game, real, save_sha, save_bytes, slot, flags, reserved = HEADER.unpack_from(data)
-    if magic != MAGIC or version not in PACKAGE_VERSIONS or reserved or count > 98:
+    if magic != MAGIC or version not in PACKAGE_VERSIONS or reserved or count > 99:
         raise JoinError('package_magic')
     header = {'tick': tick, 'game': game, 'real': real, 'save_sha': save_sha.hex(), 'save_bytes': save_bytes, 'slot': slot,
               'flags': flags, 'sections': count, 'version': version}
@@ -1135,6 +1138,8 @@ def read_package(data):
     bclk = sections.get('bclk', [])   # BCLK: a person's note, in slot order, each slot in the table
     if version >= 13 and any(not r[0] or r[3] >= BCLK_ENTRIES or (i and bclk[i-1][3] >= r[3]) for i, r in enumerate(bclk)):
         raise JoinError('bclk_shape')
+    if version >= 13 and not hwcf_shape(sections.get('hwcf', [])):
+        raise JoinError('hwcf_shape')
     defr = sections.get('defr', [])   # DEFR: in list order; a trade's arrival or a unit's return, nothing else set
     for i, r in enumerate(defr if version >= 13 else []):
         portable, cls, index, _time, stamp, word, seller, buyer, partner, amount, flags = r
@@ -1257,9 +1262,25 @@ def portable_digest(sections):
     return hashlib.sha256(portable_text(sections).encode('ascii')).digest()[:16].hex()
 
 
+def hwcf_shape(records):
+    """HWCF as lockstep_join_world.h join_hwcf_shape: by highway, each once; count records of index 0.. (one of count 0 for none)."""
+    i, previous = 0, None
+    while i < len(records):
+        portable, _index, count, _frac = records[i]
+        span = count or 1
+        if not portable or count > HWCF_MAX or span > len(records)-i or (previous is not None and previous >= portable):
+            return False
+        for k in range(span):
+            p, index, c, frac = records[i+k]
+            if p != portable or index != k or c != count or (not count and frac):
+                return False
+        previous, i = portable, i+span
+    return True
+
+
 def noct_shape(records):
     """NOCT (lockstep_join.h join_noct_shape): none, or the head (next >= shown), one entry per index shown..next-1 in order
-    (flag and live 0/1), then hidden keys (flag 0/1)."""
+    (flag and live 0/1), then hidden keys (flag 0/1), then the octrees the saver shows (kind 3: a portable key, flag 0/1)."""
     if not records:
         return True
     head = records[0]
@@ -1272,7 +1293,11 @@ def noct_shape(records):
         want, i = want+1, i+1
     if want != head[0]:
         return False
-    return all(r[6] == 2 and r[5] <= 1 for r in records[i:])
+    while i < len(records) and records[i][6] == 2:
+        if records[i][5] > 1:
+            return False
+        i += 1
+    return all(r[6] == 3 and r[5] <= 1 and r[1] for r in records[i:])
 
 
 def write_package(gate, sections, save_sha=b'\0'*32, save_bytes=0, flags=0, version=PACKAGE_VERSION):
@@ -1469,6 +1494,8 @@ RATE_WINDOW_S = 10.0       # the joiner's rate: its reports of the last 10 s
 RATE_SETTLE_S = 10.0       # a rate is trusted after 10 s of catch-up (the first steps after a load are slow)
 CONVERGE_MARGIN = 0.05     # gaining: at least 5 % faster than the session
 CONVERGE_LIMIT_S = 600.0   # the longest catch-up a gaining joiner is given before the pause (--join-converge-limit)
+BUSY_RETRIES = 20          # a saver's FAILED busy (X4's own save pending, Path orders queued at T: lockstep_join.h): the save
+                           # is asked again at a later tick, up to this many times, before the join fails
 
 
 def handover_pause(gap_ticks, lead_ticks, live_hz, joiner_steps_per_second):
@@ -1524,6 +1551,7 @@ class JoinCoordinator:
         self.joiner_tick, self.first_real, self.started, self.progress = None, None, None, []
         self.catchup_started = None   # the first report's time (progress keeps the reports of the last RATE_WINDOW_S)
         self.decision = None          # why the handover was placed: gap (caught up), not_gaining or limit
+        self.busy_retries = 0         # SAVE_ATs asked again after a saver's FAILED busy
         self.address, self.last_seen, self.notices = None, None, []
 
     def notice(self, text):
@@ -1559,6 +1587,14 @@ class JoinCoordinator:
             self.fail(f'refused_by_relay:unexpected_{record["op"]}_slot_{slot}', now)
             return
         if record['op'] == 'failed':
+            # busy: the saver could not save at T but can a few ticks later (its gate declines before X4's save, so nothing
+            # was written); every saver sees the same world, so the first one's answer stands for all
+            if record['reason'] == 'busy' and self.busy_retries < BUSY_RETRIES:
+                self.busy_retries += 1
+                self.saved.clear()
+                self.notice(f'busy slot={slot} save_tick={self.save_tick} retry={self.busy_retries} at={tick}')
+                self.start(now)
+                return
             self.fail(f'{record["reason"]}:slot_{slot}', now)
             return
         if record['op'] != 'saved':

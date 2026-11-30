@@ -124,6 +124,28 @@
  *   escapes    a build waiting for its R holds X4's build lock +0x30, which the cache clear 0x1088360 of a world reset
  *              takes: the wait lets go when the reset's flag (appStateFlags & 8, 0x6adf9fc, set first by 0x9ec1d0) is up
  *              (stage reset), when the builds are open for good (a stop), the module failed, or the cache shuts down.
+ *   agreed     (native_gate_nav_mesh_release 'agreed', protocol 3 input wire): R is not T + K but the first admission at
+ *              which every playing slot has reported the build done, as the nav octrees' 'agreed' mode shows an octree.
+ *              The stalls it replaces (laptop, 29 Nov, rk9 flight with both parallel keys: 11 builds of 390-890 ms against
+ *              K = 8-10 ticks, the join waiting 68-350 ms each, on both clients; the meshes' asset loads, prep_us, are most
+ *              of the work and the model has no term for them, nor for a slower PC). In flight there is one build (X4's
+ *              build lock), named by its take T: the takes are inside joins, so T is the same on every client, and a later
+ *              build has a later T (it is taken at the earlier one's release at the soonest). So:
+ *                report    while a build waits for agreement, a client whose build of T arrived at its release wait sends
+ *                          T in its 'navmesh' input section (kind 0x4e, 4 bytes, u32 little endian; cumulative: a dropped
+ *                          tick loses nothing);
+ *                agree     on admission of tick A (every client, the identical blobs; a slot's latest report kept) the
+ *                          build of T is released at A when every slot covers T (its report >= T) or does not play at
+ *                          those blobs' proposal tick (the relay stands in: dropped, --solo, before a hot join's
+ *                          handover; noct_silent_slots); the join of A releases it, a playing client's build is done by
+ *                          then, so no join waits for it. A silent client's build may be late: its join waits (a stall).
+ *                cap       a build not agreed by T + max(K, NMESH_AGREE_CAP) is released there (the model's rule then:
+ *                          the join waits for a late build), so a build no other client takes (none known) or a report
+ *                          lost for good never holds the meshes back for more than the cap.
+ *              The hot join's window releases a waiting build at T as before; what is taken in the window is built inside
+ *              its join, and a joiner starts with no report and no build waiting, as every session client after T. The
+ *              section's receipt is the constant NMA_1 (the agreement only moves R; the NMESH_A1 receipt folds each join's
+ *              builds, so clients that released at another join part at once). The 'agreed' bit joins the model's hash.
  * Rows (every mode): take=, release=, gather_us= (inside the join in 'async'), prep_us= (the meshes), us= (the work),
  * wait_us= (ready to R), stall_us= (join R waited), tiles=/kept=/skipped=, geoms=, est_us=, k=, merged=, snap= (a hash of what
  * the gather copied, process addresses left out: equal on every client unless an animated part's transform differs).
@@ -284,6 +306,26 @@ typedef struct {
     nmesh_tile *tiles_held;unsigned nheld,held_cap;
 } nmesh_build;
 static nmesh_build nmesh_b;
+/* 'agreed' release (native_gate_nav_mesh_release): the take of the build waiting for agreement (0 none; set inside its take's
+ * join, cleared at the admission that agrees or at its release), this client's report (the take of the latest build that
+ * arrived at its release wait here) and every slot's latest report. Under the lock. */
+#define NMESH_AGREE_BYTES 4u
+#define NMESH_AGREE_CAP 900u                /* ticks: a build not agreed by T + max(K, cap) is released there */
+static int nmesh_agreed;                    /* set before arming */
+static uint64_t nmesh_ag_take,nmesh_ready_take,nmesh_slot_ready[GATE_CLIENTS_MAX];
+static uint8_t nmesh_slot_seen[GATE_CLIENTS_MAX];
+static uint64_t nmesh_agreements,nmesh_agree_wait,nmesh_agree_max_wait,nmesh_agree_capped,nmesh_agree_unheard,nmesh_agree_admissions,
+                nmesh_agree_reports,nmesh_agree_flushed;
+static unsigned nmesh_agree_silent;
+/* Test only (native_gate_nav_mesh_slow_ms with _slot): this client's background builds wait this long before their release
+ * wait, as a slow PC's would (a hot join that arrives while a build is in flight; 'agreed' with one late client). Wall clock
+ * only: what a build makes and when it is released are as before ('agreed': the others wait for this client's report). */
+static volatile LONG nmesh_slow_ms;
+static uint64_t nmesh_slowed;
+static void nmesh_slow_down(void) {
+    const LONG ms=InterlockedCompareExchange(&nmesh_slow_ms,0,0);
+    if(ms>0 && nmesh_b.active && nmesh_b.async && nmesh_b.snapped && nmesh_b.k && !nmesh_b.released) {++nmesh_slowed;Sleep((DWORD)ms);}
+}
 static int nmesh_mode,nmesh_installed,nmesh_restored,nmesh_lock_ready;
 static unsigned nmesh_done;
 static unsigned char *nmesh_stubs;
@@ -372,6 +414,7 @@ static uint32_t nmesh_model_hash(void) {
     const uint32_t *f=&nmesh_model.base_us;uint64_t h=0xcbf29ce484222325ull;
     for(unsigned i=0;i<sizeof(nmesh_model)/sizeof(uint32_t);i++) h=nmesh_fnv(h,f[i]);
     if(nmesh_pose_sim) h=nmesh_fnv(h,0x65736f70u);   /* 'pose': the gather reads simulation poses */
+    if(nmesh_agreed) h=nmesh_fnv(h,0x64726761u);     /* 'agrd': released when every client built it */
     return (uint32_t)(h^(h>>32));
 }
 /* 'base:geom:tile:safety:kmin:kmax:sync:coalesce[:pair]' (decimal; no pair: 0); 0 refused. */
@@ -471,6 +514,7 @@ static uint64_t nmesh_release_eff_locked(void) {
  * failed, the cache shuts down, the world is torn down). 1 inside its join. */
 static int nmesh_release_wait_locked(const unsigned char *cache) {
     nmesh_tstate=NS_RELEASE_WAIT;
+    if(nmesh_b.snapped && nmesh_b.take>nmesh_ready_take) nmesh_ready_take=nmesh_b.take;   /* 'agreed': this client's report */
     LARGE_INTEGER w0;QueryPerformanceCounter(&w0);int in=0;
     if(nmesh_joining && nmesh_join_tick>=nmesh_release_eff_locked() && nmesh_b.k && nmesh_join_opened.QuadPart)
         nmesh_b.stall_us=nmesh_us_since(nmesh_join_opened);   /* its R is open already: that join waited for it */
@@ -486,6 +530,11 @@ static int nmesh_release_wait_locked(const unsigned char *cache) {
     }
     const uint64_t waited=nmesh_us_since(w0);nmesh_b.wait_us+=waited;nmesh_wait_us+=waited;
     if(in && nmesh_b.take<nmesh_win_from && nmesh_b.release>nmesh_join_tick) ++nmesh_flushed;
+    if(nmesh_ag_take && nmesh_ag_take==nmesh_b.take) {   /* 'agreed': released without an agreement (window, cap, escape) */
+        nmesh_ag_take=0;
+        if(in && nmesh_b.take<nmesh_win_from && nmesh_b.release>nmesh_join_tick) ++nmesh_agree_flushed;else if(in) ++nmesh_agree_capped;
+        if(in && nmesh_join_tick>nmesh_b.take) nmesh_b.k=nmesh_join_tick-nmesh_b.take;   /* the row's k: when it was released */
+    }
     nmesh_b.release_time=nmesh_time;nmesh_tstate=NS_RELEASING;
     return in;
 }
@@ -808,6 +857,8 @@ static void nmesh_gather(void *object,void *list,void *bounds,void *obstacles,vo
     if(nmesh_b.async && nmesh_tstate==NS_SNAPSHOT) {
         nmesh_b.k=nmesh_k_locked();nmesh_b.release=nmesh_b.take+nmesh_b.k;nmesh_b.snapped=1;
         if(nmesh_b.k>nmesh_max_k) nmesh_max_k=nmesh_b.k;
+        /* 'agreed': released at the admission every playing client reported it done, at the latest at the cap. */
+        if(nmesh_agreed && nmesh_b.k) {nmesh_b.release=nmesh_b.take+(nmesh_b.k>NMESH_AGREE_CAP?nmesh_b.k:NMESH_AGREE_CAP);nmesh_ag_take=nmesh_b.take;}
         if(!nmesh_b.k) ++nmesh_async_inline;
         nmesh_tstate=NS_BACKGROUND;
     }
@@ -878,6 +929,7 @@ static void nmesh_mark_ready(void) {if(!nmesh_b.work_us && nmesh_b.t0.QuadPart) 
 /* Site 5: the generate's publish, at its release in 'async' (the record's time and the event's are the release's). */
 static uint64_t nmesh_publish(void *cache,uint64_t id,void *record) {
     if(!nmesh_lock_ready) return nmesh_publish_call(cache,id,record);
+    nmesh_slow_down();
     EnterCriticalSection(&nmesh_lock);
     const int gate=nmesh_b.active && nmesh_b.async && nmesh_b.snapped && !nmesh_b.released;int in=0;double time=0;
     if(gate) {nmesh_mark_ready();in=nmesh_release_wait_locked(cache);time=nmesh_time;}
@@ -890,6 +942,7 @@ static uint64_t nmesh_publish(void *cache,uint64_t id,void *record) {
 /* Site 8: the rebuild's event, at its release in 'async': first the held tiles, then the event at the release's time. */
 static uint64_t nmesh_post(void *object,void *event,double time) {
     if(!nmesh_lock_ready) return nmesh_post_call(object,event,time);
+    if(nmesh_b.kind==NMESH_K_REGENERATE) nmesh_slow_down();
     EnterCriticalSection(&nmesh_lock);
     const int gate=nmesh_b.active && nmesh_b.async && nmesh_b.snapped && !nmesh_b.released && nmesh_b.kind==NMESH_K_REGENERATE;int in=0;double at=0;
     if(gate) {nmesh_mark_ready();in=nmesh_release_wait_locked(nmesh_b.cache);at=nmesh_time;}
@@ -973,6 +1026,64 @@ static uint64_t nmesh_generate(void *cache,uint64_t id) {
 }
 static uint64_t nmesh_regenerate(void *cache,uint64_t id,void *params) {
     return nmesh_run(NMESH_K_REGENERATE,cache,id,params,(void *)(image+NMESH_REGENERATE),(nmesh_busy_fn)(void *)(image+NMESH_BUSY));
+}
+/* ---- 'agreed' release: the reports and the agreement ---- */
+/* This client's 'navmesh' section: 8 hex (u32 little endian, the take it built), 0 while no build waits for agreement or this
+ * client's is not done. Local (the proposal). */
+static int nmesh_report_text(char *out,size_t cap) {
+    if(!nmesh_agreed || nmesh_mode!=NMESH_ASYNC || !nmesh_installed || !nmesh_lock_ready || cap<2*NMESH_AGREE_BYTES+1) return 0;
+    EnterCriticalSection(&nmesh_lock);
+    const uint64_t waiting=nmesh_ag_take,ready=nmesh_ready_take;
+    LeaveCriticalSection(&nmesh_lock);
+    if(!waiting || ready<waiting || ready>0xffffffffull) return 0;
+    for(unsigned i=0;i<NMESH_AGREE_BYTES;i++) snprintf(out+2*i,3,"%02x",(unsigned)((ready>>(8*i))&0xffu));
+    ++nmesh_agree_reports;
+    return 2*NMESH_AGREE_BYTES;
+}
+static int nmesh_hex_byte(const char *h,unsigned *v) {
+    unsigned x=0;for(unsigned i=0;i<2;i++) {char c=h[i];unsigned d=c>='0'&&c<='9'?(unsigned)(c-'0'):c>='a'&&c<='f'?(unsigned)(c-'a'+10):16;if(d>15) return 0;x=x<<4|d;}
+    *v=x;return 1;
+}
+/* Admission of tick A, every client with the identical blobs: payloads are the slots' 'navmesh' sections, comma separated
+ * ('' for none); silent: bit k-1 for a slot whose blob is not its own client's. The build waiting for agreement is released at
+ * the join of A when every other slot covers it. The receipt (NMA_1) or 0 when refused. MoveWorker. */
+static int nmesh_agree_text(uint64_t tick,unsigned clients,const char *payloads,unsigned silent,char *out,size_t cap) {
+    if(!nmesh_agreed || nmesh_mode!=NMESH_ASYNC || !nmesh_installed || !nmesh_lock_ready || !payloads || clients<1 || clients>GATE_CLIENTS_MAX) return 0;
+    const unsigned all=(1u<<clients)-1u;silent&=all;
+    uint64_t parsed[GATE_CLIENTS_MAX];int has[GATE_CLIENTS_MAX];memset(has,0,sizeof(has));
+    const char *at=payloads;
+    for(unsigned k=0;k<clients;k++) {
+        size_t n=strcspn(at,",");
+        if(n==2*NMESH_AGREE_BYTES) {
+            uint64_t v=0;
+            for(unsigned i=0;i<NMESH_AGREE_BYTES;i++) {unsigned b;if(!nmesh_hex_byte(at+2*i,&b)) return 0;v|=(uint64_t)b<<(8*i);}
+            parsed[k]=v;has[k]=1;
+        } else if(n) return 0;
+        at+=n;
+        if(k+1<clients) {if(*at!=',') return 0;++at;}
+    }
+    if(*at) return 0;
+    EnterCriticalSection(&nmesh_lock);
+    ++nmesh_agree_admissions;
+    for(unsigned k=0;k<clients;k++) if(has[k] && (!nmesh_slot_seen[k] || parsed[k]>nmesh_slot_ready[k])) {nmesh_slot_ready[k]=parsed[k];nmesh_slot_seen[k]=1;}
+    nmesh_agree_silent=silent;
+    if(nmesh_ag_take && silent!=all) {   /* nobody plays: nothing to agree on (the cap releases it) */
+        int every=1;
+        for(unsigned k=0;k<clients && every;k++) every=(silent>>k&1u) || (nmesh_slot_seen[k] && nmesh_slot_ready[k]>=nmesh_ag_take);
+        if(every) {
+            const uint64_t release=tick>nmesh_ag_take?tick:nmesh_ag_take+1u;
+            if(nmesh_b.active && nmesh_b.async && nmesh_b.snapped && nmesh_b.take==nmesh_ag_take && release<nmesh_b.release) {
+                nmesh_b.release=release;nmesh_b.k=release-nmesh_b.take;
+            }
+            const uint64_t wait=release-nmesh_ag_take;
+            ++nmesh_agreements;nmesh_agree_wait+=wait;if(wait>nmesh_agree_max_wait) nmesh_agree_max_wait=wait;
+            if(silent) ++nmesh_agree_unheard;
+            nmesh_ag_take=0;
+        }
+    }
+    LeaveCriticalSection(&nmesh_lock);
+    int n=snprintf(out,cap,"NMA_1");
+    return n>0 && (size_t)n<cap?n:0;
 }
 /* ---- the main thread's join (MoveWorker joined, before the frame's tick report) ---- */
 /* Under the lock: the thread holds nothing this join must wait for. */
@@ -1296,6 +1407,9 @@ static void nmesh_reset_counters(void) {
     nmesh_async_builds=nmesh_async_inline=nmesh_stalls=nmesh_stall_us=nmesh_max_stall_us=nmesh_gather_total_us=nmesh_max_gather_us=0;
     nmesh_merged=nmesh_merges=nmesh_tiles_swapped=nmesh_tiles_dropped=nmesh_tiles_skipped=nmesh_tiles_failed=nmesh_max_k=nmesh_flushed=nmesh_resets=nmesh_wait_us=0;
     nmesh_win_on=0;nmesh_win_from=nmesh_win_until=0;
+    nmesh_ag_take=nmesh_ready_take=0;memset(nmesh_slot_ready,0,sizeof(nmesh_slot_ready));memset(nmesh_slot_seen,0,sizeof(nmesh_slot_seen));
+    nmesh_agreements=nmesh_agree_wait=nmesh_agree_max_wait=nmesh_agree_capped=nmesh_agree_unheard=nmesh_agree_admissions=nmesh_agree_reports=0;
+    nmesh_agree_flushed=0;nmesh_agree_silent=0;
     free(nmesh_b.tiles_held);memset(&nmesh_b,0,sizeof(nmesh_b));
     nmesh_gathers=nmesh_gathers_native=nmesh_pose_links=nmesh_pose_parts=nmesh_pose_failed=0;nmesh_gq.state=NMESH_GQ_NONE;nmesh_gq_thread=0;
     nmesh_receipt=0xcbf29ce484222325ull;nmesh_restored=0;nmesh_join_forget();
@@ -1344,6 +1458,11 @@ static int nmesh_set_model(const char *text,size_t length) {
     if(!nmesh_model_parse(text,length,&m)) return 0;
     if(nmesh_installed) return !memcmp(&m,&nmesh_model,sizeof(m));   /* the probe arms again after a UI reload: the same model */
     nmesh_model=m;return 1;
+}
+/* native_gate_nav_mesh_release before arming: 1 'agreed', 0 'model' (0 refused: another rule once armed). */
+static int nmesh_set_release(int agreed) {
+    if(nmesh_installed) return nmesh_agreed==(agreed!=0);
+    nmesh_agreed=agreed!=0;return 1;
 }
 /* native_gate_nav_mesh_pose before arming: 1 'sim', 0 'stock' (0 refused: another rule once armed). */
 static int nmesh_set_pose(int sim) {
@@ -1426,7 +1545,9 @@ static int nmesh_status(char *out,size_t cap) {
         "max_join_us=%llu build_us=%llu max_build_us=%llu last_pending=%llu max_pending=%llu tls_set=%llu tls_inits=%llu tls_missing=%llu "
         "receipt=%llu/%016llx unkeyed=%llu released=%llu rows=%lld restored=%d thread=%s async=%llu:%llu release=%llu stalls=%llu:%llu:%llu "
         "gather_us=%llu:%llu merged=%llu:%llu tiles=%llu:%llu:%llu max_k=%llu wait_us=%llu flushed=%llu window=%d:%llu:%llu resets=%llu "
-        "model=%u:%u:%u:%u:%u:%u:%u:%u:%u/%08x pose=%s:%llu:%llu:%llu:%llu:%llu watch=%d:%lld:%lld stage=%s failures=%lld",nmesh_mode_name(),nmesh_installed,
+        "model=%u:%u:%u:%u:%u:%u:%u:%u:%u/%08x pose=%s:%llu:%llu:%llu:%llu:%llu watch=%d:%lld:%lld "
+        "release_mode=%s agreed=%llu:%llu:%llu waiting=%llu capped=%llu flushed_agreed=%llu unheard=%llu admissions=%llu reports=%llu silent=%x "
+        "slow=%ld:%llu stage=%s failures=%lld",nmesh_mode_name(),nmesh_installed,
         (unsigned long long)stats.issued,(unsigned long long)nmesh_generated,(unsigned long long)nmesh_regenerated,
         (unsigned long long)nmesh_join_builds,(unsigned long long)nmesh_free_builds,(unsigned long long)nmesh_waited,nmesh_gate_name(),
         (unsigned long long)nmesh_gated,(unsigned long long)nmesh_pre_gate,(unsigned long long)nmesh_deferrals,
@@ -1446,7 +1567,10 @@ static int nmesh_status(char *out,size_t cap) {
         nmesh_model.kmax,nmesh_model.sync_us,nmesh_model.coalesce,nmesh_model.pair_us,nmesh_model_hash(),nmesh_pose_sim?"sim":"stock",
         (unsigned long long)nmesh_gathers,(unsigned long long)nmesh_gathers_native,(unsigned long long)nmesh_pose_links,
         (unsigned long long)nmesh_pose_parts,(unsigned long long)nmesh_pose_failed,nmesh_watch_on,(long long)nmesh_req_rows,(long long)nmesh_geom_rows,
-        nmesh_stage,(long long)nmesh_failures);
+        nmesh_agreed?"agreed":"model",(unsigned long long)nmesh_agreements,(unsigned long long)nmesh_agree_wait,(unsigned long long)nmesh_agree_max_wait,
+        (unsigned long long)nmesh_ag_take,(unsigned long long)nmesh_agree_capped,(unsigned long long)nmesh_agree_flushed,
+        (unsigned long long)nmesh_agree_unheard,(unsigned long long)nmesh_agree_admissions,(unsigned long long)nmesh_agree_reports,nmesh_agree_silent,
+        (long)nmesh_slow_ms,(unsigned long long)nmesh_slowed,nmesh_stage,(long long)nmesh_failures);
     if(nmesh_lock_ready) LeaveCriticalSection(&nmesh_lock);
     return n>0 && (size_t)n<cap?n:0;
 }

@@ -561,9 +561,25 @@ static int world_hash_motion(void *object,unsigned char *controller,world_hash_d
     /* Unknown controller identity is still visible; its state is not claimed. */
     *flags|=8;return 1;
 }
+/* A temp zone without a parent counts as gone (jsn19, 26 Nov): X4 has detached it and deletes it later (the session's four
+ * temp zones of ticks ~570 were detached by 2400 and gone by 3000). It is in no save, so a hot joiner has none (its row of
+ * that ID is a gone object's): the census at the join's T+1 parted on them alone until the next capture. Every client counts
+ * such a zone as gone, Windows and Linux alike. */
+#define WORLD_DEAD_ZONE_TYPE 0x2b66080u
+static uint64_t world_hash_dead_zones;
+/* Only a zone made at runtime (a created key, bit 63): X4 makes and drops temp zones as ships travel; a saved zone without a
+ * parent is the census fixtures' top level, not a dead one. */
+static int world_dead_zone(unsigned type,const void *parent,uint64_t saved) {return type==WORLD_DEAD_ZONE_TYPE && !parent && (saved>>63);}
 static int world_hash_record(world_hash_item *item,world_hash_data data[WORLD_HASH_DOMAINS],unsigned char *object) {
     world_hash_stage="topology";
     item->type=item->flags=0;item->parent=0;item->nav_raw_length=0;
+    if(object) {
+        unsigned char head[LXW_OBJ_SPAN];uintptr_t vt;unsigned char *up;
+        if(WREAD(object,head,sizeof(head))) {
+            memcpy(&vt,head,8);memcpy(&up,head+LXW_OBJ_PARENT,8);const lxw_class *c=lxw_class_of(vt);
+            if(c && c->family==LXW_FAMILY_NONE && world_dead_zone(c->windows_rva,up,item->saved)) {++world_hash_dead_zones;object=NULL;}
+        }
+    }
     if(object) {
         unsigned char copy[LXW_OBJ_SPAN];uint64_t id;uintptr_t vtable;unsigned char *parent;unsigned classes,mode;
         if(!WREAD(object,copy,sizeof(copy))) return 0;

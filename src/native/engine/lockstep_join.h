@@ -167,7 +167,7 @@
 enum {JOIN_SEC_GATE=1,JOIN_SEC_IDS,JOIN_SEC_WAKE,JOIN_SEC_WAKEVEC,JOIN_SEC_MDHEAP,JOIN_SEC_MODULES,JOIN_SEC_CTX,JOIN_SEC_LUA,
       JOIN_SEC_HEALTH,JOIN_SEC_POSE,JOIN_SEC_SHIELD,JOIN_SEC_NAV,JOIN_SEC_ATTN,JOIN_SEC_KEYS,JOIN_SEC_PATH,JOIN_SEC_REGION,JOIN_SEC_FLIGHT,JOIN_SEC_SPLINE,
       JOIN_SEC_AGENT,JOIN_SEC_ROUTE,JOIN_SEC_PARAM,JOIN_SEC_DOCK,JOIN_SEC_STEER,JOIN_SEC_STEERPT,JOIN_SEC_SOLVER,JOIN_SEC_BULLET,
-      JOIN_SEC_GRAV,JOIN_SEC_GRAVC,JOIN_SEC_GRAVS,JOIN_SEC_SPLM,JOIN_SEC_SPLME,JOIN_SEC_SPLMSEG,JOIN_SEC_GRAVN,JOIN_SEC_GRAVP,JOIN_SEC_GRAVQ,JOIN_SEC_JOBE,JOIN_SEC_EVQT,JOIN_SEC_GRAVD,JOIN_SEC_VIEWK,JOIN_SEC_VIEWKC,JOIN_SEC_VIEWF,JOIN_SEC_VIEWP,JOIN_SEC_SHOOT,JOIN_SEC_ATTK,JOIN_SEC_LIVEF,JOIN_SEC_SPEC,JOIN_SEC_NAVC,JOIN_SEC_JOBS,JOIN_SEC_GONE,JOIN_SEC_BODY,JOIN_SEC_BUPD,JOIN_SEC_LDC,JOIN_SEC_NAVT,JOIN_SEC_NMESH,JOIN_SEC_NOCT,JOIN_SEC_AGTT,JOIN_SEC_AGCB,JOIN_SEC_PBNK,JOIN_SEC_PEND,JOIN_SEC_GRAVB,JOIN_SEC_VIEWL,JOIN_SEC_IKV,JOIN_SEC_RCNT,JOIN_SEC_ECOS,JOIN_SEC_SHPW,JOIN_SEC_TRDN,JOIN_SEC_NPCA,JOIN_SEC_JOBG,JOIN_SEC_CODE,JOIN_SEC_ENGR,JOIN_SEC_SHGR,JOIN_SEC_BNDS,JOIN_SEC_OMGS,JOIN_SEC_RESV,JOIN_SEC_PCSV,JOIN_SEC_CONN,JOIN_SEC_WARP,JOIN_SEC_ARES,JOIN_SEC_LSTN,JOIN_SEC_UNDK,JOIN_SEC_SRCS,JOIN_SEC_FOBJ,JOIN_SEC_CUEI,JOIN_SEC_ANIS,JOIN_SEC_ANIL,JOIN_SEC_ZREF,JOIN_SEC_SREF,JOIN_SEC_PMOD,JOIN_SEC_NEED,JOIN_SEC_ACCT,JOIN_SEC_KIDS,JOIN_SEC_DOOR,JOIN_SEC_DRON,JOIN_SEC_REFP,JOIN_SEC_SPWN,JOIN_SEC_DKEY,JOIN_SEC_DEFR,JOIN_SEC_BCLK};
+      JOIN_SEC_GRAV,JOIN_SEC_GRAVC,JOIN_SEC_GRAVS,JOIN_SEC_SPLM,JOIN_SEC_SPLME,JOIN_SEC_SPLMSEG,JOIN_SEC_GRAVN,JOIN_SEC_GRAVP,JOIN_SEC_GRAVQ,JOIN_SEC_JOBE,JOIN_SEC_EVQT,JOIN_SEC_GRAVD,JOIN_SEC_VIEWK,JOIN_SEC_VIEWKC,JOIN_SEC_VIEWF,JOIN_SEC_VIEWP,JOIN_SEC_SHOOT,JOIN_SEC_ATTK,JOIN_SEC_LIVEF,JOIN_SEC_SPEC,JOIN_SEC_NAVC,JOIN_SEC_JOBS,JOIN_SEC_GONE,JOIN_SEC_BODY,JOIN_SEC_BUPD,JOIN_SEC_LDC,JOIN_SEC_NAVT,JOIN_SEC_NMESH,JOIN_SEC_NOCT,JOIN_SEC_AGTT,JOIN_SEC_AGCB,JOIN_SEC_PBNK,JOIN_SEC_PEND,JOIN_SEC_GRAVB,JOIN_SEC_VIEWL,JOIN_SEC_IKV,JOIN_SEC_RCNT,JOIN_SEC_ECOS,JOIN_SEC_SHPW,JOIN_SEC_TRDN,JOIN_SEC_NPCA,JOIN_SEC_JOBG,JOIN_SEC_CODE,JOIN_SEC_ENGR,JOIN_SEC_SHGR,JOIN_SEC_BNDS,JOIN_SEC_OMGS,JOIN_SEC_RESV,JOIN_SEC_PCSV,JOIN_SEC_CONN,JOIN_SEC_WARP,JOIN_SEC_ARES,JOIN_SEC_LSTN,JOIN_SEC_UNDK,JOIN_SEC_SRCS,JOIN_SEC_FOBJ,JOIN_SEC_CUEI,JOIN_SEC_ANIS,JOIN_SEC_ANIL,JOIN_SEC_ZREF,JOIN_SEC_SREF,JOIN_SEC_PMOD,JOIN_SEC_NEED,JOIN_SEC_ACCT,JOIN_SEC_KIDS,JOIN_SEC_DOOR,JOIN_SEC_DRON,JOIN_SEC_REFP,JOIN_SEC_SPWN,JOIN_SEC_DKEY,JOIN_SEC_DEFR,JOIN_SEC_BCLK,JOIN_SEC_HWCF};
 /* Package versions: 1 (sections GATE..LUA), 2 (and the world side table HEALTH, POSE: lockstep_join_world.h), 3 (and SHIELD,
  * NAV, ATTN, KEYS: the shield groups' other census fields, flying ships' navigation state, every object's attention level and
  * due, the gate's first-call key tables; J1 j1-12, report 1.7), 4 (and PATH, REGION: the pathing manager's agent batches and
@@ -184,7 +184,7 @@ enum {JOIN_SEC_GATE=1,JOIN_SEC_IDS,JOIN_SEC_WAKE,JOIN_SEC_WAKEVEC,JOIN_SEC_MDHEA
  * the Gravidar zone groups' neighbour lists, which X4 builds when a zone is added: j1-37).
  * A version 11, 10, 9, 8, 7, 6, 5, 4, 3, 2 or 1 package is still read; a strict joiner refuses it (package_v11 ... package_v1). */
 #define JOIN_PACKAGE_VERSION 13u
-#define JOIN_SECTIONS(version) ((version)>=13?98u:(version)>=12?35u:(version)>=11?29u:(version)>=10?26u:(version)>=9?24u:(version)>=8?22u:(version)>=7?20u:(version)>=6?19u:(version)>=5?18u:(version)>=4?16u:(version)>=3?14u:\
+#define JOIN_SECTIONS(version) ((version)>=13?99u:(version)>=12?35u:(version)>=11?29u:(version)>=10?26u:(version)>=9?24u:(version)>=8?22u:(version)>=7?20u:(version)>=6?19u:(version)>=5?18u:(version)>=4?16u:(version)>=3?14u:\
                                 (version)>=2?10u:8u)
 /* FAILED/ABORT reasons, shared with native_gate_join.py REASONS and native_gate_join_core.lua. */
 enum {JOIN_WHY_NONE,JOIN_WHY_NOT_ARMED,JOIN_WHY_NOT_POSSIBLE,JOIN_WHY_SAVE_FAILED,JOIN_WHY_FILE_MISSING,JOIN_WHY_CAPTURE,
@@ -608,7 +608,7 @@ typedef struct {uint64_t v;} join_nmesh_rec;
 /* NOCT (v13, section 55): the nav octree's 'agreed' index table (lockstep_nav_octree.h): kind 0 first (a next index, b shown,
  * c agreed, d keys hash), then kind 1 per index not shown, by index (a index, b portable, c assigned tick, d live; flag,
  * agreed, shown), then kind 2 per hidden key (a due, b portable; flag). None without 'agreed'. */
-enum {JOIN_NOCT_HEAD=0u,JOIN_NOCT_ENTRY=1u,JOIN_NOCT_HIDDEN=2u};
+enum {JOIN_NOCT_HEAD=0u,JOIN_NOCT_ENTRY=1u,JOIN_NOCT_HIDDEN=2u,JOIN_NOCT_SHOWN=3u};   /* 3 (25 Nov): per octree shown (b portable; flag) */
 typedef struct {uint64_t a,b,c,d;uint32_t klass;uint8_t flag,kind,agreed,shown;} join_noct_rec;
 static int join_noct_shape(const join_noct_rec *r,uint32_t n);   /* at join_admit_rid */
 /* AGTT (v13, section 56): one record per AGENT record (same portable IDs, same order): the Agent's times the loader resets
@@ -786,6 +786,12 @@ typedef struct {uint64_t portable;uint32_t cls,index;uint64_t time,stamp,word,se
  * the tick its animation was over by the clock (0: running), the motion key, the note's slot in the table, the play's game time
  * and the animation's whole time (the bits of the doubles). In slot order. */
 typedef struct {uint64_t id,over_tick;uint32_t motion,slot;uint64_t start,whole;} join_bclk_rec;
+/* HWCF (v13, section 99): a highway's access points (lockstep_join_world.h): the highway's portable ID, the point's index in its
+ * list, the list's count and the point's fraction along the spline (float bits); per highway count records, index 0.., a highway
+ * with none as one record of count 0. By highway, each once. */
+#define JOIN_HWCF_MAX 256u
+typedef struct {uint64_t portable;uint16_t index,count;uint32_t frac;} join_hwcf_rec;
+static int join_hwcf_shape(const join_hwcf_rec *r,uint32_t n);   /* lockstep_join_world.h */
 /* PCSV (v13, section 75): every PlayerController's own motion solver (the controller+0x3b0 .. +0x1930f, built by 0xd47ac0 like an
  * Agent's), by the ship's portable ID, in SOLVER's record (kind PSLOT_VTABLE; lockstep_join_world.h). */
 /* OMGS (v13, section 73): each steering ship's two OmegaSwitched controllers (Agent+0xf80's +0xa0c8 and +0x16398), the object
@@ -797,7 +803,7 @@ typedef struct {uint64_t portable;uint32_t which,pad;unsigned char data[JOIN_OMG
 _Static_assert(sizeof(join_splm_rec)==1264 && sizeof(join_splme_rec)==192 && sizeof(join_gravn_rec)==32 && sizeof(join_gravp_rec)==80 &&
                sizeof(join_gravq_rec)==48 && sizeof(join_jobe_rec)==128 && sizeof(join_evqt_rec)==32 &&
                sizeof(join_gravd_rec)==24 && sizeof(join_viewk_rec)==24 && sizeof(join_viewkc_rec)==24 &&
-               sizeof(join_viewf_rec)==24 && sizeof(join_viewp_rec)==72 && sizeof(join_shoot_rec)==104 && sizeof(join_attk_rec)==48 && sizeof(join_livef_rec)==16 && sizeof(join_spec_rec)==40 && sizeof(join_navc_rec)==104 && sizeof(join_jobs_rec)==24 && sizeof(join_gone_rec)==8 && sizeof(join_body_rec)==208 && sizeof(join_bupd_rec)==16 && sizeof(join_ldc_rec)==128 && sizeof(join_navt_rec)==128 && sizeof(join_nmesh_rec)==8 && sizeof(join_noct_rec)==40 && sizeof(join_agtt_rec)==32 && sizeof(join_agcb_rec)==1032 && sizeof(join_pbnk_rec)==376 && sizeof(join_pend_rec)==16 && sizeof(join_gravb_rec)==24 && sizeof(join_viewl_rec)==16 && sizeof(join_ikv_rec)==40 && sizeof(join_rcnt_rec)==16 && sizeof(join_ecos_rec)==24 && sizeof(join_shpw_rec)==56 && sizeof(join_trdn_rec)==16 && sizeof(join_npca_rec)==64 && sizeof(join_jobg_rec)==16 && sizeof(join_code_rec)==8 && sizeof(join_engr_rec)==40 && sizeof(join_shgr_rec)==40 && sizeof(join_bnds_rec)==216 && sizeof(join_omgs_rec)==8776 && sizeof(join_resv_rec)==144 && sizeof(join_conn_rec)==32 && sizeof(join_warp_rec)==88 && sizeof(join_ares_rec)==224 && sizeof(join_lstn_rec)==40 && sizeof(join_undk_rec)==224 && sizeof(join_srcs_rec)==40 && sizeof(join_fobj_rec)==32 && sizeof(join_cuei_rec)==16 && sizeof(join_anis_rec)==136 && sizeof(join_anil_rec)==32 && sizeof(join_zref_rec)==24 && sizeof(join_sref_rec)==56 && sizeof(join_pmod_rec)==24 && sizeof(join_need_rec)==24 && sizeof(join_acct_rec)==16 && sizeof(join_kids_rec)==24 && sizeof(join_door_rec)==16 && sizeof(join_dron_rec)==24 && sizeof(join_refp_rec)==40 && sizeof(join_spwn_rec)==40 && sizeof(join_dkey_rec)==16 && sizeof(join_defr_rec)==72 && sizeof(join_bclk_rec)==40,
+               sizeof(join_viewf_rec)==24 && sizeof(join_viewp_rec)==72 && sizeof(join_shoot_rec)==104 && sizeof(join_attk_rec)==48 && sizeof(join_livef_rec)==16 && sizeof(join_spec_rec)==40 && sizeof(join_navc_rec)==104 && sizeof(join_jobs_rec)==24 && sizeof(join_gone_rec)==8 && sizeof(join_body_rec)==208 && sizeof(join_bupd_rec)==16 && sizeof(join_ldc_rec)==128 && sizeof(join_navt_rec)==128 && sizeof(join_nmesh_rec)==8 && sizeof(join_noct_rec)==40 && sizeof(join_agtt_rec)==32 && sizeof(join_agcb_rec)==1032 && sizeof(join_pbnk_rec)==376 && sizeof(join_pend_rec)==16 && sizeof(join_gravb_rec)==24 && sizeof(join_viewl_rec)==16 && sizeof(join_ikv_rec)==40 && sizeof(join_rcnt_rec)==16 && sizeof(join_ecos_rec)==24 && sizeof(join_shpw_rec)==56 && sizeof(join_trdn_rec)==16 && sizeof(join_npca_rec)==64 && sizeof(join_jobg_rec)==16 && sizeof(join_code_rec)==8 && sizeof(join_engr_rec)==40 && sizeof(join_shgr_rec)==40 && sizeof(join_bnds_rec)==216 && sizeof(join_omgs_rec)==8776 && sizeof(join_resv_rec)==144 && sizeof(join_conn_rec)==32 && sizeof(join_warp_rec)==88 && sizeof(join_ares_rec)==224 && sizeof(join_lstn_rec)==40 && sizeof(join_undk_rec)==224 && sizeof(join_srcs_rec)==40 && sizeof(join_fobj_rec)==32 && sizeof(join_cuei_rec)==16 && sizeof(join_anis_rec)==136 && sizeof(join_anil_rec)==32 && sizeof(join_zref_rec)==24 && sizeof(join_sref_rec)==56 && sizeof(join_pmod_rec)==24 && sizeof(join_need_rec)==24 && sizeof(join_acct_rec)==16 && sizeof(join_kids_rec)==24 && sizeof(join_door_rec)==16 && sizeof(join_dron_rec)==24 && sizeof(join_refp_rec)==40 && sizeof(join_spwn_rec)==40 && sizeof(join_dkey_rec)==16 && sizeof(join_defr_rec)==72 && sizeof(join_bclk_rec)==40 && sizeof(join_hwcf_rec)==16,
                "join v12 record layout (native_gate_join.py)");
 typedef struct {
     uint64_t tick,game,real;uint32_t wire_version,clients,lookahead,tick_hz,slot,md_seq;uint64_t rid_next,created_generation;
@@ -829,7 +835,7 @@ typedef struct {
     join_solver_rec *solver;uint32_t nsolver;join_bullet_rec *bullet;uint32_t nbullet; /* version 10 */
     join_grav_rec *grav;uint32_t ngrav;join_gravc_rec *gravc;uint32_t ngravc;join_gravs_rec *gravs;uint32_t ngravs;   /* version 11 */
     join_splm_rec *splm;uint32_t nsplm;join_splme_rec *splme;uint32_t nsplme;join_spline_rec *splmseg;uint32_t nsplmseg;   /* version 12 */
-    join_gravn_rec *gravn;uint32_t ngravn;join_gravp_rec *gravp;uint32_t ngravp;join_gravq_rec *gravq;uint32_t ngravq;join_jobe_rec *jobe;uint32_t njobe;join_evqt_rec *evqt;uint32_t nevqt;join_gravd_rec *gravd;uint32_t ngravd;join_viewk_rec *viewk;uint32_t nviewk;join_viewkc_rec *viewkc;uint32_t nviewkc;join_viewf_rec *viewf;uint32_t nviewf;join_viewp_rec *viewp;uint32_t nviewp;join_shoot_rec *shoot;uint32_t nshoot;join_attk_rec *attk;uint32_t nattk;join_livef_rec *livef;uint32_t nlivef;join_spec_rec *spec;uint32_t nspec;join_navc_rec *navc;uint32_t nnavc;join_jobs_rec *jobs;uint32_t njobs;join_gone_rec *gone;uint32_t ngone;join_body_rec *body;uint32_t nbody;join_bupd_rec *bupd;uint32_t nbupd;join_ldc_rec *ldc;uint32_t nldc;join_navt_rec *navt;uint32_t nnavt;join_nmesh_rec *nmesh;uint32_t nnmesh;join_noct_rec *noct;uint32_t nnoct;join_agtt_rec *agtt;uint32_t nagtt;join_agcb_rec *agcb;uint32_t nagcb;join_pbnk_rec *pbnk;uint32_t npbnk;join_pend_rec *pend;uint32_t npend;join_gravb_rec *gravb;uint32_t ngravb;join_viewl_rec *viewl;uint32_t nviewl;join_ikv_rec *ikv;uint32_t nikv;join_rcnt_rec *rcnt;uint32_t nrcnt;join_ecos_rec *ecos;uint32_t necos;join_shpw_rec *shpw;uint32_t nshpw;join_trdn_rec *trdn;uint32_t ntrdn;join_npca_rec *npca;uint32_t nnpca;join_jobg_rec *jobg;uint32_t njobg;join_code_rec *code;uint32_t ncode;join_engr_rec *engr;uint32_t nengr;join_shgr_rec *shgr;uint32_t nshgr;join_bnds_rec *bnds;uint32_t nbnds;join_omgs_rec *omgs;uint32_t nomgs;join_resv_rec *resv;uint32_t nresv;join_solver_rec *pcsv;uint32_t npcsv;join_conn_rec *conn;uint32_t nconn;join_warp_rec *warp;uint32_t nwarp;join_ares_rec *ares;uint32_t nares;join_lstn_rec *lstn;uint32_t nlstn;join_undk_rec *undk;uint32_t nundk;join_srcs_rec *srcs;uint32_t nsrcs;join_fobj_rec *fobj;uint32_t nfobj;join_cuei_rec *cuei;uint32_t ncuei;join_anis_rec *anis;uint32_t nanis;join_anil_rec *anil;uint32_t nanil;join_zref_rec *zref;uint32_t nzref;join_sref_rec *sref;uint32_t nsref;join_pmod_rec *pmod;uint32_t npmod;join_need_rec *need;uint32_t nneed;join_acct_rec *acct;uint32_t nacct;join_kids_rec *kids;uint32_t nkids;join_door_rec *door;uint32_t ndoor;join_dron_rec *dron;uint32_t ndron;join_refp_rec *refp;uint32_t nrefp;join_spwn_rec *spwn;uint32_t nspwn;join_dkey_rec *dkey;uint32_t ndkey;join_defr_rec *defr;uint32_t ndefr;join_bclk_rec *bclk;uint32_t nbclk;
+    join_gravn_rec *gravn;uint32_t ngravn;join_gravp_rec *gravp;uint32_t ngravp;join_gravq_rec *gravq;uint32_t ngravq;join_jobe_rec *jobe;uint32_t njobe;join_evqt_rec *evqt;uint32_t nevqt;join_gravd_rec *gravd;uint32_t ngravd;join_viewk_rec *viewk;uint32_t nviewk;join_viewkc_rec *viewkc;uint32_t nviewkc;join_viewf_rec *viewf;uint32_t nviewf;join_viewp_rec *viewp;uint32_t nviewp;join_shoot_rec *shoot;uint32_t nshoot;join_attk_rec *attk;uint32_t nattk;join_livef_rec *livef;uint32_t nlivef;join_spec_rec *spec;uint32_t nspec;join_navc_rec *navc;uint32_t nnavc;join_jobs_rec *jobs;uint32_t njobs;join_gone_rec *gone;uint32_t ngone;join_body_rec *body;uint32_t nbody;join_bupd_rec *bupd;uint32_t nbupd;join_ldc_rec *ldc;uint32_t nldc;join_navt_rec *navt;uint32_t nnavt;join_nmesh_rec *nmesh;uint32_t nnmesh;join_noct_rec *noct;uint32_t nnoct;join_agtt_rec *agtt;uint32_t nagtt;join_agcb_rec *agcb;uint32_t nagcb;join_pbnk_rec *pbnk;uint32_t npbnk;join_pend_rec *pend;uint32_t npend;join_gravb_rec *gravb;uint32_t ngravb;join_viewl_rec *viewl;uint32_t nviewl;join_ikv_rec *ikv;uint32_t nikv;join_rcnt_rec *rcnt;uint32_t nrcnt;join_ecos_rec *ecos;uint32_t necos;join_shpw_rec *shpw;uint32_t nshpw;join_trdn_rec *trdn;uint32_t ntrdn;join_npca_rec *npca;uint32_t nnpca;join_jobg_rec *jobg;uint32_t njobg;join_code_rec *code;uint32_t ncode;join_engr_rec *engr;uint32_t nengr;join_shgr_rec *shgr;uint32_t nshgr;join_bnds_rec *bnds;uint32_t nbnds;join_omgs_rec *omgs;uint32_t nomgs;join_resv_rec *resv;uint32_t nresv;join_solver_rec *pcsv;uint32_t npcsv;join_conn_rec *conn;uint32_t nconn;join_warp_rec *warp;uint32_t nwarp;join_ares_rec *ares;uint32_t nares;join_lstn_rec *lstn;uint32_t nlstn;join_undk_rec *undk;uint32_t nundk;join_srcs_rec *srcs;uint32_t nsrcs;join_fobj_rec *fobj;uint32_t nfobj;join_cuei_rec *cuei;uint32_t ncuei;join_anis_rec *anis;uint32_t nanis;join_anil_rec *anil;uint32_t nanil;join_zref_rec *zref;uint32_t nzref;join_sref_rec *sref;uint32_t nsref;join_pmod_rec *pmod;uint32_t npmod;join_need_rec *need;uint32_t nneed;join_acct_rec *acct;uint32_t nacct;join_kids_rec *kids;uint32_t nkids;join_door_rec *door;uint32_t ndoor;join_dron_rec *dron;uint32_t ndron;join_refp_rec *refp;uint32_t nrefp;join_spwn_rec *spwn;uint32_t nspwn;join_dkey_rec *dkey;uint32_t ndkey;join_defr_rec *defr;uint32_t ndefr;join_bclk_rec *bclk;uint32_t nbclk;join_hwcf_rec *hwcf;uint32_t nhwcf;
     unsigned char save_sha[32];uint64_t save_bytes;uint32_t flags,version;
 } join_tables;
 /* The engine as the module sees it; tests build a synthetic one. */
@@ -856,7 +862,7 @@ static struct {
     int state,mode;unsigned why,slot_k,mask;uint64_t tick;char name[24];WCHAR folder[MAX_PATH];uintptr_t mw_tls;
     unsigned char package_sha[32],portable[16],save_sha[32];uint64_t save_bytes,package_bytes,save_us,capture_us;
     unsigned modified_cleared,possible;char detail[320];char *lua;size_t lua_len;uint32_t nlua;unsigned char fixture[12];
-    uint32_t health,pose,shield,nav,attn,keys,path,region,flight,spline,agent,route,param,dock,steer,steerpt,solver,bullet,grav,gravc,gravs,splm,splme,splmseg,gravn,gravp,gravq,jobe,evqt,gravd,viewk,viewkc,viewf,viewp,shoot,attk,livef,spec,navc,jobs,gone,body,bupd,ldc,navt,nmesh,noct,agtt,agcb,pbnk,pend,gravb,viewl,ikv,rcnt,ecos,shpw,trdn,npca,jobg,code,engr,shgr,bnds,omgs,resv,pcsv,conn,warp,ares,lstn,undk,srcs,fobj,anis,anil,zref,sref,pmod,need,acct,kids,door,dron,refp,spwn,dkey,defr,bclk;   /* the world side table at the last capture */
+    uint32_t health,pose,shield,nav,attn,keys,path,region,flight,spline,agent,route,param,dock,steer,steerpt,solver,bullet,grav,gravc,gravs,splm,splme,splmseg,gravn,gravp,gravq,jobe,evqt,gravd,viewk,viewkc,viewf,viewp,shoot,attk,livef,spec,navc,jobs,gone,body,bupd,ldc,navt,nmesh,noct,agtt,agcb,pbnk,pend,gravb,viewl,ikv,rcnt,ecos,shpw,trdn,npca,jobg,code,engr,shgr,bnds,omgs,resv,pcsv,conn,warp,ares,lstn,undk,srcs,fobj,anis,anil,zref,sref,pmod,need,acct,kids,door,dron,refp,spwn,dkey,defr,bclk,hwcf;   /* the world side table at the last capture */
     uint32_t solver_over,bullet_fault;                                         /* dormant solvers past the cap, bullets not readable */
     uint32_t solver_mapped;                                                    /* version 12: solver qwords that were addresses of this process */
     uint32_t gravq_global,gravq_busy;                                          /* GRAVQ: entries in the event queue at T (not carried), worker not idle */
@@ -972,7 +978,7 @@ static int join_grow(void **items,uint32_t *count,uint32_t *cap,size_t size) {
 static void join_tables_free(join_tables *t) {
     free(t->ctx);free(t->wake);free(t->vec);free(t->md);free(t->ids);free(t->modules);free(t->lua);free(t->health);free(t->pose);
     free(t->shield);free(t->nav);free(t->attn);free(t->keys);free(t->path);free(t->region);free(t->flight);free(t->spline);free(t->agent);
-    free(t->route);free(t->param);free(t->dock);free(t->steer);free(t->steerpt);free(t->solver);free(t->bullet);free(t->grav);free(t->gravc);free(t->gravs);free(t->splm);free(t->splme);free(t->splmseg);free(t->gravn);free(t->gravp);free(t->gravq);free(t->jobe);free(t->evqt);free(t->gravd);free(t->viewk);free(t->viewkc);free(t->viewf);free(t->viewp);free(t->shoot);free(t->attk);free(t->livef);free(t->spec);free(t->navc);free(t->jobs);free(t->gone);free(t->body);free(t->bupd);free(t->ldc);free(t->navt);free(t->nmesh);free(t->noct);free(t->agtt);free(t->agcb);free(t->pbnk);free(t->pend);free(t->gravb);free(t->viewl);free(t->ikv);free(t->rcnt);free(t->ecos);free(t->shpw);free(t->trdn);free(t->npca);free(t->jobg);free(t->code);free(t->engr);free(t->shgr);free(t->bnds);free(t->omgs);free(t->resv);free(t->pcsv);free(t->conn);free(t->warp);free(t->ares);free(t->lstn);free(t->undk);free(t->srcs);free(t->fobj);free(t->cuei);free(t->anis);free(t->anil);free(t->zref);free(t->sref);free(t->pmod);free(t->need);free(t->acct);free(t->kids);free(t->door);free(t->dron);free(t->refp);free(t->spwn);free(t->dkey);free(t->defr);free(t->bclk);memset(t,0,sizeof(*t));
+    free(t->route);free(t->param);free(t->dock);free(t->steer);free(t->steerpt);free(t->solver);free(t->bullet);free(t->grav);free(t->gravc);free(t->gravs);free(t->splm);free(t->splme);free(t->splmseg);free(t->gravn);free(t->gravp);free(t->gravq);free(t->jobe);free(t->evqt);free(t->gravd);free(t->viewk);free(t->viewkc);free(t->viewf);free(t->viewp);free(t->shoot);free(t->attk);free(t->livef);free(t->spec);free(t->navc);free(t->jobs);free(t->gone);free(t->body);free(t->bupd);free(t->ldc);free(t->navt);free(t->nmesh);free(t->noct);free(t->agtt);free(t->agcb);free(t->pbnk);free(t->pend);free(t->gravb);free(t->viewl);free(t->ikv);free(t->rcnt);free(t->ecos);free(t->shpw);free(t->trdn);free(t->npca);free(t->jobg);free(t->code);free(t->engr);free(t->shgr);free(t->bnds);free(t->omgs);free(t->resv);free(t->pcsv);free(t->conn);free(t->warp);free(t->ares);free(t->lstn);free(t->undk);free(t->srcs);free(t->fobj);free(t->cuei);free(t->anis);free(t->anil);free(t->zref);free(t->sref);free(t->pmod);free(t->need);free(t->acct);free(t->kids);free(t->door);free(t->dron);free(t->refp);free(t->spwn);free(t->dkey);free(t->defr);free(t->bclk);free(t->hwcf);memset(t,0,sizeof(*t));
 }
 static uint64_t join_bits(double v) {uint64_t b;memcpy(&b,&v,8);return b;}
 static double join_double(uint64_t b) {double v;memcpy(&v,&b,8);return v;}
@@ -1639,6 +1645,7 @@ static int join_package_build(join_tables *t,join_buf *b) {
     join_section(b,JOIN_SEC_DKEY,t->ndkey,t->dkey,(uint64_t)t->ndkey*sizeof(*t->dkey));
     join_section(b,JOIN_SEC_DEFR,t->ndefr,t->defr,(uint64_t)t->ndefr*sizeof(*t->defr));
     join_section(b,JOIN_SEC_BCLK,t->nbclk,t->bclk,(uint64_t)t->nbclk*sizeof(*t->bclk));
+    join_section(b,JOIN_SEC_HWCF,t->nhwcf,t->hwcf,(uint64_t)t->nhwcf*sizeof(*t->hwcf));
     unsigned char sha[32];if(!b->failed) {lockstep_sha256(b->data,b->size,sha);join_put(b,sha,32);}
     return !b->failed;
 }
@@ -1654,9 +1661,9 @@ static int join_package_parse(const unsigned char *data,size_t size,join_tables 
     uint32_t version,count,slot,flags;uint64_t tick,game,real,reserved;*why="package_magic";
     memcpy(&version,data+8,4);memcpy(&count,data+12,4);memcpy(&tick,data+16,8);memcpy(&game,data+24,8);memcpy(&real,data+32,8);
     memcpy(&slot,data+80,4);memcpy(&flags,data+84,4);memcpy(&reserved,data+88,8);
-    if(memcmp(data,"X4MPJN01",8) || version<1 || version>JOIN_PACKAGE_VERSION || reserved || count>98) return 0;
+    if(memcmp(data,"X4MPJN01",8) || version<1 || version>JOIN_PACKAGE_VERSION || reserved || count>99) return 0;
     memcpy(t->save_sha,data+40,32);memcpy(&t->save_bytes,data+72,8);t->flags=flags;t->version=version;
-    const uint32_t last=version>=13?JOIN_SEC_BCLK:version>=12?JOIN_SEC_GRAVQ:version>=11?JOIN_SEC_GRAVS:version>=10?JOIN_SEC_BULLET:version>=9?JOIN_SEC_STEERPT:version>=8?JOIN_SEC_DOCK:version>=7?JOIN_SEC_ROUTE:version>=6?JOIN_SEC_AGENT:version>=5?JOIN_SEC_SPLINE:version>=4?JOIN_SEC_REGION:version>=3?JOIN_SEC_KEYS:
+    const uint32_t last=version>=13?JOIN_SEC_HWCF:version>=12?JOIN_SEC_GRAVQ:version>=11?JOIN_SEC_GRAVS:version>=10?JOIN_SEC_BULLET:version>=9?JOIN_SEC_STEERPT:version>=8?JOIN_SEC_DOCK:version>=7?JOIN_SEC_ROUTE:version>=6?JOIN_SEC_AGENT:version>=5?JOIN_SEC_SPLINE:version>=4?JOIN_SEC_REGION:version>=3?JOIN_SEC_KEYS:
                         version>=2?JOIN_SEC_POSE:JOIN_SEC_LUA;
     size_t at=96,end=size-32;unsigned __int128 seen=0;   /* 128 bits: section kinds reach 64 (version 13, ECOS) */
     for(uint32_t s=0;s<count;s++) {
@@ -1676,7 +1683,7 @@ static int join_package_parse(const unsigned char *data,size_t size,join_tables 
                                      sizeof(join_splm_rec),sizeof(join_splme_rec),sizeof(join_spline_rec),sizeof(join_gravn_rec),
                                      sizeof(join_gravp_rec),sizeof(join_gravq_rec),
                                      sizeof(join_jobe_rec),sizeof(join_evqt_rec),sizeof(join_gravd_rec),sizeof(join_viewk_rec),
-                                     sizeof(join_viewkc_rec),sizeof(join_viewf_rec),sizeof(join_viewp_rec),sizeof(join_shoot_rec),sizeof(join_attk_rec),sizeof(join_livef_rec),sizeof(join_spec_rec),sizeof(join_navc_rec),sizeof(join_jobs_rec),sizeof(join_gone_rec),sizeof(join_body_rec),sizeof(join_bupd_rec),sizeof(join_ldc_rec),sizeof(join_navt_rec),sizeof(join_nmesh_rec),sizeof(join_noct_rec),sizeof(join_agtt_rec),sizeof(join_agcb_rec),sizeof(join_pbnk_rec),sizeof(join_pend_rec),sizeof(join_gravb_rec),sizeof(join_viewl_rec),sizeof(join_ikv_rec),sizeof(join_rcnt_rec),sizeof(join_ecos_rec),sizeof(join_shpw_rec),sizeof(join_trdn_rec),sizeof(join_npca_rec),sizeof(join_jobg_rec),sizeof(join_code_rec),sizeof(join_engr_rec),sizeof(join_shgr_rec),sizeof(join_bnds_rec),sizeof(join_omgs_rec),sizeof(join_resv_rec),sizeof(join_solver_rec),sizeof(join_conn_rec),sizeof(join_warp_rec),sizeof(join_ares_rec),sizeof(join_lstn_rec),sizeof(join_undk_rec),sizeof(join_srcs_rec),sizeof(join_fobj_rec),sizeof(join_cuei_rec),sizeof(join_anis_rec),sizeof(join_anil_rec),sizeof(join_zref_rec),sizeof(join_sref_rec),sizeof(join_pmod_rec),sizeof(join_need_rec),sizeof(join_acct_rec),sizeof(join_kids_rec),sizeof(join_door_rec),sizeof(join_dron_rec),sizeof(join_refp_rec),sizeof(join_spwn_rec),sizeof(join_dkey_rec),sizeof(join_defr_rec),sizeof(join_bclk_rec)};
+                                     sizeof(join_viewkc_rec),sizeof(join_viewf_rec),sizeof(join_viewp_rec),sizeof(join_shoot_rec),sizeof(join_attk_rec),sizeof(join_livef_rec),sizeof(join_spec_rec),sizeof(join_navc_rec),sizeof(join_jobs_rec),sizeof(join_gone_rec),sizeof(join_body_rec),sizeof(join_bupd_rec),sizeof(join_ldc_rec),sizeof(join_navt_rec),sizeof(join_nmesh_rec),sizeof(join_noct_rec),sizeof(join_agtt_rec),sizeof(join_agcb_rec),sizeof(join_pbnk_rec),sizeof(join_pend_rec),sizeof(join_gravb_rec),sizeof(join_viewl_rec),sizeof(join_ikv_rec),sizeof(join_rcnt_rec),sizeof(join_ecos_rec),sizeof(join_shpw_rec),sizeof(join_trdn_rec),sizeof(join_npca_rec),sizeof(join_jobg_rec),sizeof(join_code_rec),sizeof(join_engr_rec),sizeof(join_shgr_rec),sizeof(join_bnds_rec),sizeof(join_omgs_rec),sizeof(join_resv_rec),sizeof(join_solver_rec),sizeof(join_conn_rec),sizeof(join_warp_rec),sizeof(join_ares_rec),sizeof(join_lstn_rec),sizeof(join_undk_rec),sizeof(join_srcs_rec),sizeof(join_fobj_rec),sizeof(join_cuei_rec),sizeof(join_anis_rec),sizeof(join_anil_rec),sizeof(join_zref_rec),sizeof(join_sref_rec),sizeof(join_pmod_rec),sizeof(join_need_rec),sizeof(join_acct_rec),sizeof(join_kids_rec),sizeof(join_door_rec),sizeof(join_dron_rec),sizeof(join_refp_rec),sizeof(join_spwn_rec),sizeof(join_dkey_rec),sizeof(join_defr_rec),sizeof(join_bclk_rec),sizeof(join_hwcf_rec)};
         *why="section_shape";
         if(kind==JOIN_SEC_MODULES || kind==JOIN_SEC_LUA) {
             uint32_t lines=0;for(uint64_t i=0;i<bytes;i++) {if(payload[i]=='\n') ++lines;else if(payload[i]<32 || payload[i]>126) return 0;}
@@ -1785,6 +1792,7 @@ static int join_package_parse(const unsigned char *data,size_t size,join_tables 
             else if(kind==JOIN_SEC_DKEY) {t->dkey=copy;t->ndkey=n;}
             else if(kind==JOIN_SEC_DEFR) {t->defr=copy;t->ndefr=n;}
             else if(kind==JOIN_SEC_BCLK) {t->bclk=copy;t->nbclk=n;}
+            else if(kind==JOIN_SEC_HWCF) {t->hwcf=copy;t->nhwcf=n;}
             else {t->ctx=copy;t->nctx=n;}
         }
         at+=48+(size_t)bytes;
@@ -1801,7 +1809,7 @@ static int join_package_parse(const unsigned char *data,size_t size,join_tables 
     if(version>=10 && ((seen>>JOIN_SEC_SOLVER&3u)!=3u)) return 0;                               /* v10: SOLVER, BULLET */
     if(version>=11 && ((seen>>JOIN_SEC_GRAV&7u)!=7u)) return 0;                                 /* v11: GRAV, GRAVC, GRAVS */
     if(version>=12 && ((seen>>JOIN_SEC_SPLM&63u)!=63u)) return 0;                               /* v12: SPLM .. GRAVQ */
-    if(version>=13 && ((seen>>JOIN_SEC_JOBE&9223372036854775807ull)!=9223372036854775807ull)) return 0;     /* v13: JOBE .. BCLK */
+    if(version>=13 && (uint64_t)(seen>>JOIN_SEC_JOBE)!=UINT64_MAX) return 0;     /* v13: JOBE .. HWCF, all sixty-four */
     *why="world_order";   /* the world records sorted by portable ID, each once (the admission's identity lookups rely on it) */
     for(uint32_t i=1;i<t->nhealth;i++) if(t->health[i].portable<=t->health[i-1].portable) return 0;
     for(uint32_t i=1;i<t->npose;i++) if(t->pose[i].portable<=t->pose[i-1].portable) return 0;
@@ -2010,6 +2018,7 @@ static int join_package_parse(const unsigned char *data,size_t size,join_tables 
         const join_bclk_rec *r=&t->bclk[i];
         if(!r->id || r->slot>=BCLK_ENTRIES || (i && r[-1].slot>=r->slot)) {*why="bclk_shape";return 0;}
     }
+    if(version>=13 && !join_hwcf_shape(t->hwcf,t->nhwcf)) {*why="hwcf_shape";return 0;}
     if(version>=13) for(uint32_t i=0;i<t->ndefr;i++) {   /* DEFR: in list order; a trade's arrival or a unit's return, nothing else set */
         const join_defr_rec *r=&t->defr[i];
         const int trade=r->flags==JOIN_DEFR_TRADE && r->cls==JOIN_DEFR_ARRIVED && !r->word && (r->seller || r->buyer);
@@ -2556,7 +2565,8 @@ static unsigned join_audit(join_tables *t) {
         {"nav_octree",noct_installed,"unaudited"},{"nav_mesh",nmesh_installed,"unaudited"},{"mass_traffic",mt_installed,"unaudited"},
         {"character_play",cplay_installed,"stateless"},  /* per-tick keys; the loads make residency alike */
         {"region_camera",rc_installed,"unaudited"},{"view_points",view_installed,"unaudited"},{"hybrid",hyb_armed,"unaudited"},
-        {"travel",travel_installed,"unaudited"},{"travel_snapshot",tsnap_installed,"unaudited"},{"path_determinism",path_det_mask!=0,"serialized"},
+        {"travel",travel_installed,"unaudited"},{"path_parallel",ppar_installed,"stateless"},   /* the walk is retaken every pass */
+        {"travel_snapshot",tsnap_installed,"unaudited"},{"path_determinism",path_det_mask!=0,"serialized"},
         {"pilot",pilot_armed,"unaudited"},{"command_order",co_armed,"unaudited"},{"bullet_cadence",bullet_cadence_installed,"unaudited"},
         {"speak_timer",speak_timer_installed,"unaudited"},{"render_rng",render_rng_installed,"unaudited"},
         {"weapon_fire",wfire_installed,"unaudited"},{"engine_rng",erng_installed,"unaudited"},{"build_rng",brng_installed,"unaudited"},
@@ -2872,6 +2882,17 @@ static void join_writer_poll(void) {
     free(join_writer.data);join_writer.data=NULL;
     if(ok) join_cap.state=JOIN_DONE;else join_fail_cap(JOIN_WHY_PACKAGE_WRITE,"write");
 }
+/* The save boundary's PORD test. Path orders that step T queued after the frame's dispatch (0xeace40 from UniverseFrameUpdate)
+ * run at T+1 and are not in the save, so a joiner never runs them (fjn4, T=6147: pord_s=1:2c513b8=1, an AbortPathOrder for
+ * WIR-567 after its travel stop at 6142; at T+1 it sets the Agent's re-plan flag +0xf33 (0xe98040 -> 0xe89f10) on the session
+ * only and the pathing banks part at T+5, fjn2). 1 (why "path_orders:N", the classes in
+ * pord_s=) when the list holds orders: the save is declined as busy and the relay asks again a few ticks later
+ * (native_gate_join.py BUSY_RETRIES). An unreadable list does not hold the save (the capture counts it as -1). */
+static int join_orders_pending(char *why,size_t cap) {
+    const int64_t pending=join_pord_walk(0,join_pord_svt,join_pord_svtn);
+    if(pending<=0) return 0;
+    join_pord_saver=pending;snprintf(why,cap,"path_orders:%lld",(long long)pending);return 1;
+}
 static void join_boundary(uint64_t completed) {
     join_writer_poll();
     if(join_shape_hold_on && !join_shape_joiner && join_shape_at) {   /* a session client: step T refreshes all, step T+1 none */
@@ -2907,6 +2928,7 @@ static void join_boundary(uint64_t completed) {
     if(unsupported) t.flags|=1u;
     {char why[48];if(!join_pins_check(why,sizeof(why))) {join_tables_free(&t);join_fail_cap(JOIN_WHY_CAPTURE,why);return;}}
     if(*(volatile int *)(image+JOIN_SAVE_COUNTDOWN)) {join_tables_free(&t);join_fail_cap(JOIN_WHY_BUSY,"engine_save_pending");return;}
+    {char why[48];if(join_orders_pending(why,sizeof(why))) {join_tables_free(&t);join_fail_cap(JOIN_WHY_BUSY,why);return;}}
     join_cap.possible=(unsigned)((join_possible_fn)(image+JOIN_SAVE_POSSIBLE))(image+JOIN_SAVE_GAME,0);
     if(join_cap.possible!=1) {join_tables_free(&t);join_fail_cap(JOIN_WHY_NOT_POSSIBLE,"is_saving_possible");return;}
     WCHAR dir[MAX_PATH],path[MAX_PATH];
@@ -2955,7 +2977,7 @@ static void join_boundary(uint64_t completed) {
     join_cap.path=t.npath;join_cap.region=t.nregion;join_cap.flight=t.nflight;join_cap.spline=t.nspline;join_cap.agent=t.nagent;
     join_cap.route=t.nroute;join_cap.param=t.nparam;join_cap.dock=t.ndock;join_cap.steer=t.nsteer;join_cap.steerpt=t.nsteerpt;
     join_cap.solver=t.nsolver;join_cap.bullet=t.nbullet;join_cap.grav=t.ngrav;join_cap.gravc=t.ngravc;join_cap.gravs=t.ngravs;
-    join_cap.splm=t.nsplm;join_cap.splme=t.nsplme;join_cap.splmseg=t.nsplmseg;join_cap.gravn=t.ngravn;join_cap.gravp=t.ngravp;join_cap.gravq=t.ngravq;join_cap.jobe=t.njobe;join_cap.evqt=t.nevqt;join_cap.gravd=t.ngravd;join_cap.viewk=t.nviewk;join_cap.viewkc=t.nviewkc;join_cap.viewf=t.nviewf;join_cap.viewp=t.nviewp;join_cap.shoot=t.nshoot;join_cap.attk=t.nattk;join_cap.livef=t.nlivef;join_cap.spec=t.nspec;join_cap.navc=t.nnavc;join_cap.jobs=t.njobs;join_cap.gone=t.ngone;join_cap.body=t.nbody;join_cap.bupd=t.nbupd;join_cap.ldc=t.nldc;join_cap.navt=t.nnavt;join_cap.nmesh=t.nnmesh;join_cap.noct=t.nnoct;join_cap.agtt=t.nagtt;join_cap.agcb=t.nagcb;join_cap.pbnk=t.npbnk;join_cap.pend=t.npend;join_cap.gravb=t.ngravb;join_cap.viewl=t.nviewl;join_cap.ikv=t.nikv;join_cap.rcnt=t.nrcnt;join_cap.ecos=t.necos;join_cap.shpw=t.nshpw;join_cap.trdn=t.ntrdn;join_cap.npca=t.nnpca;join_cap.jobg=t.njobg;join_cap.code=t.ncode;join_cap.engr=t.nengr;join_cap.shgr=t.nshgr;join_cap.bnds=t.nbnds;join_cap.omgs=t.nomgs;join_cap.resv=t.nresv;join_cap.pcsv=t.npcsv;join_cap.conn=t.nconn;join_cap.warp=t.nwarp;join_cap.ares=t.nares;join_cap.lstn=t.nlstn;join_cap.undk=t.nundk;join_cap.srcs=t.nsrcs;join_cap.fobj=t.nfobj;join_cap.anis=t.nanis;join_cap.anil=t.nanil;join_cap.zref=t.nzref;join_cap.sref=t.nsref;join_cap.pmod=t.npmod;join_cap.need=t.nneed;join_cap.acct=t.nacct;join_cap.kids=t.nkids;join_cap.door=t.ndoor;join_cap.dron=t.ndron;join_cap.refp=t.nrefp;join_cap.spwn=t.nspwn;join_cap.dkey=t.ndkey;join_cap.defr=t.ndefr;join_cap.bclk=t.nbclk;
+    join_cap.splm=t.nsplm;join_cap.splme=t.nsplme;join_cap.splmseg=t.nsplmseg;join_cap.gravn=t.ngravn;join_cap.gravp=t.ngravp;join_cap.gravq=t.ngravq;join_cap.jobe=t.njobe;join_cap.evqt=t.nevqt;join_cap.gravd=t.ngravd;join_cap.viewk=t.nviewk;join_cap.viewkc=t.nviewkc;join_cap.viewf=t.nviewf;join_cap.viewp=t.nviewp;join_cap.shoot=t.nshoot;join_cap.attk=t.nattk;join_cap.livef=t.nlivef;join_cap.spec=t.nspec;join_cap.navc=t.nnavc;join_cap.jobs=t.njobs;join_cap.gone=t.ngone;join_cap.body=t.nbody;join_cap.bupd=t.nbupd;join_cap.ldc=t.nldc;join_cap.navt=t.nnavt;join_cap.nmesh=t.nnmesh;join_cap.noct=t.nnoct;join_cap.agtt=t.nagtt;join_cap.agcb=t.nagcb;join_cap.pbnk=t.npbnk;join_cap.pend=t.npend;join_cap.gravb=t.ngravb;join_cap.viewl=t.nviewl;join_cap.ikv=t.nikv;join_cap.rcnt=t.nrcnt;join_cap.ecos=t.necos;join_cap.shpw=t.nshpw;join_cap.trdn=t.ntrdn;join_cap.npca=t.nnpca;join_cap.jobg=t.njobg;join_cap.code=t.ncode;join_cap.engr=t.nengr;join_cap.shgr=t.nshgr;join_cap.bnds=t.nbnds;join_cap.omgs=t.nomgs;join_cap.resv=t.nresv;join_cap.pcsv=t.npcsv;join_cap.conn=t.nconn;join_cap.warp=t.nwarp;join_cap.ares=t.nares;join_cap.lstn=t.nlstn;join_cap.undk=t.nundk;join_cap.srcs=t.nsrcs;join_cap.fobj=t.nfobj;join_cap.anis=t.nanis;join_cap.anil=t.nanil;join_cap.zref=t.nzref;join_cap.sref=t.nsref;join_cap.pmod=t.npmod;join_cap.need=t.nneed;join_cap.acct=t.nacct;join_cap.kids=t.nkids;join_cap.door=t.ndoor;join_cap.dron=t.ndron;join_cap.refp=t.nrefp;join_cap.spwn=t.nspwn;join_cap.dkey=t.ndkey;join_cap.defr=t.ndefr;join_cap.bclk=t.nbclk;join_cap.hwcf=t.nhwcf;
     JOIN_CAP_PHASE(5);
     QueryPerformanceCounter(&t2);t.gate.save_us=join_cap.save_us;t.gate.capture_us=(uint64_t)((t2.QuadPart-t1.QuadPart)*1000000/f.QuadPart);
     /* The portable key (the SAVED record's) here; the package itself is built by the worker (join_package_build computes the
@@ -4285,14 +4307,16 @@ static int join_noct_shape(const join_noct_rec *r,uint32_t n) {
     uint32_t i=1;uint64_t want=r[0].b;
     for(;i<n && r[i].kind==JOIN_NOCT_ENTRY;i++) {if(r[i].a!=want || r[i].flag>1u || r[i].d>1u) return 0;++want;}
     if(want!=r[0].a) return 0;
-    for(;i<n;i++) if(r[i].kind!=JOIN_NOCT_HIDDEN || r[i].flag>1u) return 0;
+    for(;i<n && r[i].kind==JOIN_NOCT_HIDDEN;i++) if(r[i].flag>1u) return 0;
+    for(;i<n;i++) if(r[i].kind!=JOIN_NOCT_SHOWN || r[i].flag>1u || !r[i].b) return 0;
     return 1;
 }
 static void join_capture_noct(join_tables *t) {
-    uint64_t head[4];noct_join_entry *e=NULL;noct_join_hide *h=NULL;uint32_t ne=0,nh=0;
+    uint64_t head[4];noct_join_entry *e=NULL;noct_join_hide *h=NULL,*s=NULL;uint32_t ne=0,nh=0,ns=0;
     if(!noct_join_export(head,&e,&ne,&h,&nh)) return;
-    join_noct_rec *r=calloc((size_t)ne+nh+1u,sizeof(*r));
-    if(!r) {free(e);free(h);return;}
+    if(!noct_join_export_shown(&s,&ns)) {s=NULL;ns=0;}
+    join_noct_rec *r=calloc((size_t)ne+nh+ns+1u,sizeof(*r));
+    if(!r) {free(e);free(h);free(s);return;}
     uint32_t n=0;r[n++]=(join_noct_rec){head[0],head[1],head[2],head[3],0,0,JOIN_NOCT_HEAD,0,0};
     for(uint32_t i=0;i<ne;i++) {
         unsigned klass=0;uint64_t portable=e[i].id?join_key(e[i].id,&klass):0;
@@ -4302,18 +4326,23 @@ static void join_capture_noct(join_tables *t) {
         unsigned klass=0;uint64_t portable=h[i].id?join_key(h[i].id,&klass):0;
         if(portable) r[n++]=(join_noct_rec){h[i].due,portable,0,0,klass,h[i].flag,JOIN_NOCT_HIDDEN,0,0};
     }
-    free(e);free(h);t->noct=r;t->nnoct=n;
+    for(uint32_t i=0;i<ns;i++) {
+        unsigned klass=0;uint64_t portable=s[i].id?join_key(s[i].id,&klass):0;
+        if(portable) r[n++]=(join_noct_rec){0,portable,0,0,klass,s[i].flag,JOIN_NOCT_SHOWN,0,0};
+    }
+    free(e);free(h);free(s);t->noct=r;t->nnoct=n;
 }
 static void join_admit_noct(const join_tables *s,const join_tables *mine) {
     if(s->version<13 || !s->nnoct) return;
-    uint32_t ne=0,nh=0;
-    for(uint32_t i=1;i<s->nnoct;i++) {if(s->noct[i].kind==JOIN_NOCT_ENTRY) ++ne;else ++nh;}
+    uint32_t ne=0,nh=0,ns=0;
+    for(uint32_t i=1;i<s->nnoct;i++) {if(s->noct[i].kind==JOIN_NOCT_ENTRY) ++ne;else if(s->noct[i].kind==JOIN_NOCT_SHOWN) ++ns;else ++nh;}
     noct_join_entry *e=calloc(ne?ne:1u,sizeof(*e));noct_join_hide *h=calloc(nh?nh:1u,sizeof(*h));
     void **oe=calloc(ne?ne:1u,sizeof(void *)),**oh=calloc(nh?nh:1u,sizeof(void *));
     if(!e || !h || !oe || !oh) {free(e);free(h);free(oe);free(oh);return;}
     uint32_t je=0,jh=0;
     for(uint32_t i=1;i<s->nnoct;i++) {
         const join_noct_rec *r=&s->noct[i];
+        if(r->kind==JOIN_NOCT_SHOWN) continue;
         const uint64_t runtime=r->b?join_runtime_of(mine,r->b):0;unsigned char *object=runtime?join_object(runtime):NULL;
         if(r->b && !object) ++join_noct_unmapped;
         if(r->kind==JOIN_NOCT_ENTRY) {e[je]=(noct_join_entry){r->a,runtime,r->c,r->flag,r->agreed,r->shown,(uint8_t)r->d};oe[je++]=object;}
@@ -4322,6 +4351,18 @@ static void join_admit_noct(const join_tables *s,const join_tables *mine) {
     const uint64_t head[4]={s->noct[0].a,s->noct[0].b,s->noct[0].c,s->noct[0].d};
     join_noct_adopted=noct_join_adopt(head,e,ne,h,nh,oe,oh,join_noct_counts);
     free(e);free(h);free(oe);free(oh);
+    if(!ns) return;
+    noct_join_hide *sh=calloc(ns,sizeof(*sh));void **os=calloc(ns,sizeof(void *));uint32_t js=0;
+    if(!sh || !os) {free(sh);free(os);return;}
+    for(uint32_t i=1;i<s->nnoct;i++) {
+        const join_noct_rec *r=&s->noct[i];
+        if(r->kind!=JOIN_NOCT_SHOWN) continue;
+        const uint64_t runtime=join_runtime_of(mine,r->b);unsigned char *object=runtime?join_object(runtime):NULL;
+        if(!object) ++join_noct_unmapped;
+        sh[js]=(noct_join_hide){runtime,0,r->flag};os[js++]=object;
+    }
+    if(!noct_join_adopt_shown(sh,js,os)) join_noct_adopted=0;
+    free(sh);free(os);
 }
 static int join_admit_rid(void) {
     if(rid_mode!=RID_SET || !join_rx.t.gate.rid_next) {join_ids_restore();return 1;}
@@ -4386,6 +4427,7 @@ static int join_admit(void) {
     if(!e.director || !e.scheduler) return join_fail_rx(JOIN_WHY_CAPTURE,"engine");
     if(!join_admit_ai(&e) || !join_admit_md(&e)) return 0;
     if(join_admit_before_skip && !join_admit_before_skip()) return join_fail_rx(JOIN_WHY_CAPTURE,"before_skip");
+    join_admit_hwcf(&join_rx.t);   /* the session's highway access points, before the ID skip (a Junction takes a UniverseID) */
     if(!join_admit_rid() || !join_admit_world()) return 0;
     join_admit_cid();join_admit_unpaused();join_admit_nmesh();
     join_admit_flight_generations();
@@ -4395,6 +4437,9 @@ static int join_admit(void) {
     if(join_admit_passes && !join_admit_passes(join_rx.t.gate.tick)) return join_fail_rx(JOIN_WHY_CAPTURE,"passes");
     {int64_t c=join_pord_walk(join_pord_on,join_pord_vt,join_pord_vtn);join_pord_count=c<0?(uint64_t)-1:(uint64_t)c;}   /* PORD */
     join_bp_arm();   /* diagnostic (native_gate_join_bp) */
+    /* The join's quiet traffic (lockstep_mass_traffic.h mt_quiet_at): the joiner's first frames T+1, T+2 as the session's; its
+     * first frame's traffic kick is held here (no gate tick of its own before it). */
+    if(mt_quiet_at(join_rx.t.gate.tick,join_rx.t.gate.tick) && mt_quiet(join_rx.t.gate.tick+1) && !mt_traffic.held) {mt_hold(&mt_traffic);++mt_quiet_holds;}
     join_rx.based=1;join_rx.skip_dt=1;join_t1_arm(join_rx.t.gate.tick);join_watch_arm(join_rx.t.gate.tick);return 1;   /* FLIGHT listed what it wrote */
 }
 /* The first report after the admission is the loaded world at T: no dt to check against. */
@@ -4429,7 +4474,7 @@ static int join_status(char *out,size_t cap) {
         " md_ambiguous=%llu md_activation_fixed=%llu md_activation_far=%llu md_diff=%llu:%llu:%llu:%llu unpaired_rows=%u clock_fixed=%llu"
         " clock_delta=%.9g rid_skipped=%llu rx_tick=%llu rx_save_sha=%s rx_why=%u rx_detail=%s failures=%lld pins=%s patched=%u:%s armed_kept=%u"
         " fixture=%s rx_fixture=%s world_cap=%u/%u/%u/%u/%u/%u/%u/%u/%u/%u/%u/%u/%u/%u/%u/%u/%u/%u/%u/%u/%u/%u/%u/%u/%u/%u/%u/%u rx_version=%u health=%llu:%llu:%llu:%llu:%llu:%llu pose=%llu:%llu:%llu:%llu"
-        " shield=%llu:%llu:%llu:%llu:%llu:%llu nav=%llu:%llu:%llu:%llu:%llu nav_fields=%s attn=%llu:%llu:%llu:%llu:%llu attn_high=%llu:%s attn_set=%d:%llu:%llu:%llu:%llu:%llu:%llu attn_set_refused=%llu attn_states=%d:%llu:%llu:%llu:%llu:%llu:%llu attn_leave=%d:%llu:%llu:%llu attn_arrive=%d:%llu:%llu:%llu shape_hold=%d:%llu:%llu:%llu shoot_far=%d:%llu bootev_session=%d:%u npc_mute=%d:%lld cue_ids=%d:%lld:%lld:%lld cuei=%u:%u:%u:%u:%ld hold_fire=%d:%lld bootev_released=%u grav_dead=%d:%u:%llu gravp_late=%llu attn_set_loaded=%llu body_make=%d:%llu:%lld:%lld anis=%d:%llu:%llu:%llu:%llu:%llu:%llu anis_cap=%u anis_kinds=%llu:%llu:%llu:%llu:%llu anis_shape=%s anis_state=%d:%llu:%llu:%llu:%llu:%llu anis_why=%llu:%llu:%llu:%llu:%llu anil=%llu:%llu:%llu:%llu anil_cap=%u zref=%d:%llu:%llu:%llu:%llu:%llu:%llu zref_cap=%u sref=%d:%u:%llu/%llu:%llu/%llu:%llu:%llu:%llu sref_cap=%u pmod=%d:%llu:%llu:%llu pmod_cap=%u need=%d:%llu:%llu:%llu:%llu:%llu:%llu need_cap=%u acct=%d:%llu:%llu:%llu:%llu acct_cap=%u kids=%d:%llu:%llu:%llu:%llu kids_cap=%u door=%d:%llu:%llu:%llu door_cap=%u dron=%d:%llu:%llu:%llu dron_cap=%u refp=%d:%llu:%llu:%llu:%llu refp_cap=%u spwn=%d:%llu:%llu:%llu:%llu spwn_cap=%u dkey=%d:%llu:%llu:%llu:%llu dkey_cap=%u defr=%d:%llu:%llu:%llu:%llu defr_cap=%u:%u:%u:%x bclk=%d:%llu:%llu bclk_cap=%u bullets=%llu:%llu:%llu:%llu:%llu:%llu bullet_hold=%d:%lld keep_stamps=%d:%llu:%u:%llu:%llu:%llu:%llu:%lld:%lld rcnt_held=%llu:%llu"
+        " shield=%llu:%llu:%llu:%llu:%llu:%llu nav=%llu:%llu:%llu:%llu:%llu nav_fields=%s attn=%llu:%llu:%llu:%llu:%llu attn_high=%llu:%s attn_set=%d:%llu:%llu:%llu:%llu:%llu:%llu attn_set_refused=%llu attn_states=%d:%llu:%llu:%llu:%llu:%llu:%llu attn_leave=%d:%llu:%llu:%llu attn_arrive=%d:%llu:%llu:%llu shape_hold=%d:%llu:%llu:%llu shoot_far=%d:%llu bootev_session=%d:%u npc_mute=%d:%lld cue_ids=%d:%lld:%lld:%lld cuei=%u:%u:%u:%u:%ld hold_fire=%d:%lld bootev_released=%u grav_dead=%d:%u:%llu gravp_late=%llu attn_set_loaded=%llu body_make=%d:%llu:%lld:%lld anis=%d:%llu:%llu:%llu:%llu:%llu:%llu anis_cap=%u anis_kinds=%llu:%llu:%llu:%llu:%llu anis_shape=%s anis_state=%d:%llu:%llu:%llu:%llu:%llu anis_why=%llu:%llu:%llu:%llu:%llu anil=%llu:%llu:%llu:%llu anil_cap=%u zref=%d:%llu:%llu:%llu:%llu:%llu:%llu zref_cap=%u sref=%d:%u:%llu/%llu:%llu/%llu:%llu:%llu:%llu sref_cap=%u pmod=%d:%llu:%llu:%llu pmod_cap=%u need=%d:%llu:%llu:%llu:%llu:%llu:%llu need_cap=%u acct=%d:%llu:%llu:%llu:%llu acct_cap=%u kids=%d:%llu:%llu:%llu:%llu kids_cap=%u door=%d:%llu:%llu:%llu door_cap=%u dron=%d:%llu:%llu:%llu dron_cap=%u refp=%d:%llu:%llu:%llu:%llu refp_cap=%u spwn=%d:%llu:%llu:%llu:%llu spwn_cap=%u dkey=%d:%llu:%llu:%llu:%llu dkey_cap=%u defr=%d:%llu:%llu:%llu:%llu defr_cap=%u:%u:%u:%x bclk=%d:%llu:%llu bclk_cap=%u hwcf=%d:%llu:%llu:%llu:%llu:%llu:%llu:%s hwcf_cap=%u:%u bullets=%llu:%llu:%llu:%llu:%llu:%llu bullet_hold=%d:%lld keep_stamps=%d:%llu:%u:%llu:%llu:%llu:%llu:%lld:%lld rcnt_held=%llu:%llu"
         " keys=%llu:%llu:%llu:%llu:%llu:%llu:%llu:%llu:%llu created_extra=%llu:%llu path=%llu:%llu:%llu:%llu:%llu:%llu:%llu"
         " region=%llu:%llu:%llu:%llu flight=%llu:%llu:%llu:%llu:%llu:%llu:%llu:%llu:%llu agent=%llu:%llu:%llu:%llu:%llu agent_fields=%s"
         " route=%llu:%llu:%llu:%llu:%llu:%llu:%llu param=%llu:%llu:%llu:%llu:%llu:%llu:%llu:%llu:%llu dock=%llu:%llu:%llu:%llu:%llu"
@@ -4509,6 +4554,9 @@ static int join_status(char *out,size_t cap) {
         join_defr_on,(unsigned long long)join_defr_posted,(unsigned long long)join_defr_unmatched,(unsigned long long)join_defr_missing,
         (unsigned long long)join_defr_alloc,join_cap.defr,join_defr_cap_other,join_defr_cap_unkeyed,join_defr_cap_class,
         join_bclk_on,(unsigned long long)join_bclk_written,(unsigned long long)join_bclk_own,join_cap.bclk,
+        join_hwcf_on,(unsigned long long)join_hwcf_highways,(unsigned long long)join_hwcf_equal,(unsigned long long)join_hwcf_rewritten,
+        (unsigned long long)join_hwcf_built,(unsigned long long)join_hwcf_destroyed,(unsigned long long)join_hwcf_missing,join_hwcf_why,
+        join_cap.hwcf,join_hwcf_unread,
         (unsigned long long)join_bul_session,(unsigned long long)join_bul_own,(unsigned long long)join_bul_paired,(unsigned long long)join_bul_missing,
         (unsigned long long)join_bul_extra,(unsigned long long)join_bul_apart,
         join_hold_bullets_on,(long long)InterlockedCompareExchange64(&bullet_held,0,0),

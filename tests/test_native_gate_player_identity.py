@@ -568,16 +568,35 @@ class MdScriptTests(unittest.TestCase):
         # include the library after their own actions, the container cue reads the player's own previous container).
         groups = ET.fromstring((DEV / defaults.MD_PATCHES['md/setup.xml']).read_text(encoding='utf-8'))
         keeper = "/mdscript/cues/cue[@name='Start']/cues/cue[@name='GameStart']/cues/cue[@name='%s']/%s"
+        achievement = "/mdscript/cues/cue[@name='Start']/cues/cue[@name='%s']/conditions/check_all/check_value[@value='%s']/@value"
         self.assertEqual([(e.tag, e.get('sel'), e.get('pos')) for e in groups],
                          [('add', '/mdscript/cues', None),
                           ('replace', keeper % ('PlayerObjectChanged', 'conditions/check_value/@value'), None),
                           ('add', keeper % ('PlayerObjectChanged', 'actions'), 'prepend'),
                           ('add', keeper % ('PlayerObjectChanged', 'actions'), None),
                           ('add', keeper % ('PlayerShipsGroupUpdate', 'actions'), None),
-                          ('add', keeper % ('PlayerControlledChanged', 'actions'), None)])
+                          ('add', keeper % ('PlayerControlledChanged', 'actions'), None),
+                          ('replace', achievement % ('DestroyShips_ExternalViewAchievement_ShipDestroyed', 'player.camera.external'), None),
+                          ('replace', achievement % ('ZoomedIn_EnemyDestroyedAchievement', 'player.camera.zoom gt 1.0'), None),
+                          ('add', "/mdscript/cues/cue[@name='Start']/cues", None)])
         self.assertEqual([(e.tag, e.get('name')) for e in groups[0]], [('library', 'X4LAN_PlayerGroups'), ('cue', 'X4LAN_PlayerGroupsPlayers')])
-        for e in groups[3:]:
+        for e in groups[3:6]:
             self.assertEqual([(a.tag, a.get('ref')) for a in e], [('include_actions', 'X4LAN_PlayerGroups')])
+        # md.Setup's two kill achievements read this client's own camera (issue 120: an instance on the clients in X4's
+        # external view only): once the players are named neither stock cue fires and the stat is not counted on any
+        # client; the zoomed one's platform achievement comes from an instance every client makes for every kill
+        self.assertEqual([e.text for e in groups[6:8]], ['(not global.$X4LAN_Players?) and player.camera.external',
+                                                         '(not global.$X4LAN_Players?) and player.camera.zoom gt 1.0'])
+        zoom, = groups[8]
+        self.assertEqual((zoom.tag, zoom.get('name'), zoom.get('instantiate')), ('cue', 'X4LAN_ZoomedIn_EnemyDestroyed', 'true'))
+        self.assertEqual([(e.tag, e.attrib) for e in zoom.find('conditions/check_all')],
+                         [('event_object_killed_object', {'group': 'global.$PlayerOccupiedShipGroup'}),
+                          ('check_value', {'value': 'global.$X4LAN_Players?'}), ('check_value', {'value': 'event.param.isclass.ship'})])
+        self.assertNotIn('camera', ET.tostring(zoom.find('conditions'), encoding='unicode'))
+        branch, = zoom.find('actions')
+        self.assertEqual((branch.tag, branch.get('value'), [(e.tag, e.attrib) for e in branch]),
+                         ('do_if', 'player.camera.zoom gt 1.0', [('unlock_achievement', {'name': 'SHOOT_ZOOMED'})]))
+        self.assertNotIn('stat.', ET.tostring(zoom, encoding='unicode'))
         # every line of it leaves the stock behaviour until the probe has named the players
         self.assertEqual(groups[0][0].find('actions')[0].get('value'), 'global.$X4LAN_Players?')
         # the naming sets the groups again when what a player has differs from what they were set from

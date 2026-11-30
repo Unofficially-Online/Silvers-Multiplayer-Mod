@@ -64,7 +64,8 @@ MD_FILES = ('md/native_gate_battle.xml', 'md/native_gate_player_identity.xml', '
 # Patches of stock MD scripts (X4's own diff loading: the overlay's file has the stock file's name; our lines only):
 # a start's standings arrive quietly (native_gate_player_identity.xml's relation steps); the new-game hint box leaves
 # after its 15 s instead of staying on the crosshair of every player in every session (a fresh profile each time);
-# the stock lists of "the player's" objects hold every player's (native_gate_player_groups.xml, native_gate_player_groups);
+# the stock lists of "the player's" objects hold every player's (native_gate_player_groups.xml, native_gate_player_groups;
+# the same file: md.Setup's two kill achievements read no client's own camera once the players are named, issue 120);
 # every player's own Plot course (native_gate_player_guidance.xml, with the player groups); and two stock AI scripts: a
 # wharf refits every player's own ship, not only player 1's (native_gate_player_refit.xml, with the player groups), and a
 # ship that protects a player's own ship (the Terran cadet's wingmate) takes that player as the ship's pilot, as it takes

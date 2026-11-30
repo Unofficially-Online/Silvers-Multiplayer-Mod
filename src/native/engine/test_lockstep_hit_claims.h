@@ -107,6 +107,23 @@ static void test_hit_mux(void) {
     odd[m++]=INPUT_KIND_OCTREE;odd[m++]=sizeof(octree);memcpy(odd+m,octree,sizeof(octree));m+=sizeof(octree);
     assert(!input_mux_decode(odd,m,&out,&why) && !strcmp(why,"order"));
     memset(&in,0,sizeof(in));in.octree=octree;in.octree_len=19;assert(!input_mux_encode(&in,blob,sizeof(blob)));
+    /* The nav mesh report (kind 0x4e, 4 bytes): alone a container; between the hot join record and the octree report. */
+    {   const unsigned char navmesh[INPUT_NAVMESH_BYTES]={0x21,0x03,0,0};
+        memset(&in,0,sizeof(in));in.navmesh=navmesh;in.navmesh_len=sizeof(navmesh);
+        size_t k=input_mux_encode(&in,blob,sizeof(blob));
+        assert(k==2+2+INPUT_NAVMESH_BYTES && blob[0]==INPUT_MUX_TAG && blob[2]==INPUT_KIND_NAVMESH && blob[3]==INPUT_NAVMESH_BYTES);
+        assert(input_mux_decode(blob,k,&out,&why) && out.navmesh_len==INPUT_NAVMESH_BYTES && !memcmp(out.navmesh,navmesh,4) && !out.octree);
+        in.hits=hits;in.hits_len=sizeof(hits);in.octree=octree;in.octree_len=sizeof(octree);
+        k=input_mux_encode(&in,blob,sizeof(blob));assert(k);
+        assert(blob[2]==INPUT_KIND_HITS && blob[4+sizeof(hits)]==INPUT_KIND_NAVMESH && blob[6+sizeof(hits)+INPUT_NAVMESH_BYTES]==INPUT_KIND_OCTREE);
+        assert(input_mux_decode(blob,k,&out,&why) && input_mux_encode(&out,again,sizeof(again))==k && !memcmp(again,blob,k));
+        m=0;odd[m++]=INPUT_MUX_TAG;odd[m++]=1;odd[m++]=INPUT_KIND_NAVMESH;odd[m++]=3;memcpy(odd+m,navmesh,3);m+=3;
+        assert(!input_mux_decode(odd,m,&out,&why) && !strcmp(why,"navmesh_length"));
+        m=2;odd[m++]=INPUT_KIND_OCTREE;odd[m++]=sizeof(octree);memcpy(odd+m,octree,sizeof(octree));m+=sizeof(octree);
+        odd[m++]=INPUT_KIND_NAVMESH;odd[m++]=4;memcpy(odd+m,navmesh,4);m+=4;
+        assert(!input_mux_decode(odd,m,&out,&why) && !strcmp(why,"order"));
+        memset(&in,0,sizeof(in));in.navmesh=navmesh;in.navmesh_len=5;assert(!input_mux_encode(&in,blob,sizeof(blob)));
+    }
     /* Strict refusals. */
     memset(&in,0,sizeof(in));in.pilot=pilot;in.pilot_len=PILOT_RECORD_BYTES;in.hits=hits;in.hits_len=sizeof(hits);
     size_t n=input_mux_encode(&in,blob,sizeof(blob));
@@ -219,16 +236,90 @@ static void test_hit_stage_and_resolve(void) {
     }
     for(unsigned p=0;p<3;p++) assert(receipts[p][0]==receipts[p][1]); /* arrival order does not matter */
     assert(receipts[0][0]!=receipts[1][0]);
-    /* The side a policy does not let decide is refused even when it claims alone. */
-    for(unsigned p=0;p<2;p++) {
-        hit_reset();test_hit_world(&w,&api);const hit_claim *alone=p?&shooter:&victim;
-        assert(hit_stage(p?1:2,alone,1,103,3,0)==1 && hit_resolve(&api,103,2,3,0,policies[p],out,16,&receipt)==1);
-        assert(out[0].result==HIT_REFUSED_PVP && !w.applied);
+    /* Under 'shooter' the victim's claim alone is refused; under 'first' the shooter's alone applies at once (under
+     * 'victim' it is deferred: test_hit_deferred). */
+    hit_reset();test_hit_world(&w,&api);
+    assert(hit_stage(2,&victim,1,103,3,0)==1 && hit_resolve(&api,103,2,3,0,HIT_POLICY_SHOOTER,out,16,&receipt)==1);
+    assert(out[0].result==HIT_REFUSED_PVP && !w.applied);
+    for(unsigned p=0;p<3;p+=2) {
+        hit_reset();test_hit_world(&w,&api);
+        assert(hit_stage(1,&shooter,1,103,3,0)==1 && hit_resolve(&api,103,2,3,0,policies[p],out,16,&receipt)==1);
+        assert(out[0].result==HIT_ACCEPTED && w.applied==1 && !hit_counts[HIT_DEFERRED]);
     }
     hit_reset();
 }
+/* #110, section 5: under 'victim' the shooter's claim on another player's ship waits D = HIT_DEFER_TICKS + k ticks for
+ * the victim's; the victim's still wins, and with none the shooter's applies (it was refused until 29 Nov). */
+static void test_hit_deferred(void) {
+    test_hit_world_state w;hit_world api;hit_outcome out[16];uint64_t receipt=0,receipts[2];
+    const hit_claim shooter=test_hit_claim(HIT_OUTGOING,100,0x33,0xb2);   /* slot 1's shot at slot 2's ship, apply 103 */
+    const uint64_t later=103+HIT_DEFER_TICKS;
+    const int64_t past=(30000+5000)*5+HIT_TOLERANCE_MM+1;   /* farther than a fresh claim's distance allows */
+    /* alone: deferred at 103 (counted, in the receipt, nothing applied), applied at 103+D where the projectile flew on */
+    hit_reset();test_hit_world(&w,&api);
+    assert(hit_stage(1,&shooter,1,103,3,0)==1 && hit_resolve(&api,103,2,3,0,HIT_POLICY_VICTIM,out,16,&receipt)==1);
+    assert(out[0].result==HIT_DEFERRED && out[0].slot==1 && !w.applied && receipt==out[0].receipt && hit_counts[HIT_DEFERRED]==1 &&
+           !hit_counts[HIT_REFUSED_PVP] && !hit_was_consumed(0x33) && !strcmp(hit_result_names[HIT_DEFERRED],"deferred"));
+    {const hit_staged *d=&hit_stage_ring[later%HIT_RING][0];
+     assert(hit_stage_tick[later%HIT_RING]==later && hit_stage_count[later%HIT_RING]==1 && d->apply==later && d->observe==100 &&
+            d->slot==1 && d->claim.flags==HIT_STAGED_DEFERRED && d->claim.projectile==0x33 && d->claim.kind==HIT_OUTGOING);}
+    for(uint64_t t=104;t<later;t++) assert(!hit_resolve(&api,t,2,3,0,HIT_POLICY_VICTIM,out,16,&receipt) && !w.applied);
+    w.projectiles[2].position[1]=past;
+    assert(hit_resolve(&api,later,2,3,0,HIT_POLICY_VICTIM,out,16,&receipt)==1 && out[0].result==HIT_ACCEPTED && out[0].slot==1);
+    assert(w.applied==1 && w.last_key==0x33 && hit_was_consumed(0x33) && hit_counts[HIT_ACCEPTED]==1);
+    /* the victim's claim inside the wait (admitted at 105, as most were in the 29 Nov run): the victim's applies, the
+     * deferred one is refused as consumed */
+    hit_reset();test_hit_world(&w,&api);
+    assert(hit_stage(1,&shooter,1,103,3,0)==1 && hit_resolve(&api,103,2,3,0,HIT_POLICY_VICTIM,out,16,&receipt)==1 && out[0].result==HIT_DEFERRED);
+    {hit_claim v=test_hit_claim(HIT_INCOMING,104,0x33,0xb2);assert(hit_stage(2,&v,1,105,3,0)==1);}
+    assert(!hit_resolve(&api,104,2,3,0,HIT_POLICY_VICTIM,out,16,&receipt));
+    assert(hit_resolve(&api,105,2,3,0,HIT_POLICY_VICTIM,out,16,&receipt)==1 && out[0].result==HIT_ACCEPTED && out[0].slot==2 && w.applied==1);
+    for(uint64_t t=106;t<later;t++) assert(!hit_resolve(&api,t,2,3,0,HIT_POLICY_VICTIM,out,16,&receipt));
+    assert(hit_resolve(&api,later,2,3,0,HIT_POLICY_VICTIM,out,16,&receipt)==1 && out[0].result==HIT_REFUSED_CONSUMED && out[0].slot==1);
+    assert(w.applied==1 && hit_counts[HIT_ACCEPTED]==1 && hit_counts[HIT_REFUSED_CONSUMED]==1 && hit_counts[HIT_DEFERRED]==1);
+    /* the victim's claim for t+D itself ranks first, staged before or after the deferral: the same outcomes and receipt */
+    for(unsigned order=0;order<2;order++) {
+        hit_reset();test_hit_world(&w,&api);
+        hit_claim v=test_hit_claim(HIT_INCOMING,later-1,0x33,0xb2);
+        assert(hit_stage(1,&shooter,1,103,3,0)==1);
+        if(order) assert(hit_stage(2,&v,1,later,3,0)==1);
+        assert(hit_resolve(&api,103,2,3,0,HIT_POLICY_VICTIM,out,16,&receipt)==1 && out[0].result==HIT_DEFERRED);
+        if(!order) assert(hit_stage(2,&v,1,later,3,0)==1);
+        assert(hit_stage_count[later%HIT_RING]==2);
+        for(uint64_t t=104;t<later;t++) assert(!hit_resolve(&api,t,2,3,0,HIT_POLICY_VICTIM,out,16,&receipt));
+        assert(hit_resolve(&api,later,2,3,0,HIT_POLICY_VICTIM,out,16,&receipt)==2 && w.applied==1);
+        assert(out[0].result==HIT_ACCEPTED && out[0].slot==2 && out[1].result==HIT_REFUSED_CONSUMED && out[1].slot==1);
+        receipts[order]=receipt;
+    }
+    assert(receipts[0]==receipts[1]);
+    /* gone by t+D (its lifetime, a native hit elsewhere): refused as projectile, nothing applied */
+    hit_reset();test_hit_world(&w,&api);
+    assert(hit_stage(1,&shooter,1,103,3,0)==1 && hit_resolve(&api,103,2,3,0,HIT_POLICY_VICTIM,out,16,&receipt)==1 && out[0].result==HIT_DEFERRED);
+    w.projectiles[2].alive=0;
+    for(uint64_t t=104;t<later;t++) hit_resolve(&api,t,2,3,0,HIT_POLICY_VICTIM,out,16,&receipt);
+    assert(hit_resolve(&api,later,2,3,0,HIT_POLICY_VICTIM,out,16,&receipt)==1 && out[0].result==HIT_REFUSED_PROJECTILE && !w.applied);
+    /* geometry first: a shooter claim too far at t is refused as distance, never deferred */
+    hit_reset();test_hit_world(&w,&api);w.projectiles[2].position[1]=past;
+    assert(hit_stage(1,&shooter,1,103,3,0)==1 && hit_resolve(&api,103,2,3,0,HIT_POLICY_VICTIM,out,16,&receipt)==1);
+    assert(out[0].result==HIT_REFUSED_DISTANCE && !hit_counts[HIT_DEFERRED] && hit_stage_tick[later%HIT_RING]!=later);
+    /* a non-player target stays immediate under 'victim' (only player versus player waits) */
+    hit_reset();test_hit_world(&w,&api);
+    {hit_claim npc=test_hit_claim(HIT_OUTGOING,99,0x22,0xc3);
+     assert(hit_stage(1,&npc,1,102,3,0)==1 && hit_resolve(&api,102,2,3,0,HIT_POLICY_VICTIM,out,16,&receipt)==1 && out[0].result==HIT_ACCEPTED);}
+    /* the lookahead widens the wait: k 2 defers to 103+D+2 */
+    hit_reset();test_hit_world(&w,&api);
+    assert(hit_stage(1,&shooter,1,103,3,2)==1 && hit_resolve(&api,103,2,3,2,HIT_POLICY_VICTIM,out,16,&receipt)==1 && out[0].result==HIT_DEFERRED);
+    assert(hit_stage_tick[(later+2)%HIT_RING]==later+2 && hit_stage_count[(later+2)%HIT_RING]==1 && hit_stage_count[later%HIT_RING]==0);
+    assert(hit_defer_ticks(0)==HIT_DEFER_TICKS && hit_defer_ticks(HIT_RING)==HIT_RING/2-1);
+    /* t+D full: refused as before (pvp_policy), counted as overflow */
+    hit_reset();test_hit_world(&w,&api);
+    hit_stage_tick[later%HIT_RING]=later;hit_stage_count[later%HIT_RING]=HIT_STAGED_MAX;
+    assert(hit_stage(1,&shooter,1,103,3,0)==1 && hit_resolve(&api,103,2,3,0,HIT_POLICY_VICTIM,out,16,&receipt)==1);
+    assert(out[0].result==HIT_REFUSED_PVP && hit_stage_overflow==1 && !hit_counts[HIT_DEFERRED]);
+    hit_reset();
+}
 static void test_hit_claims(void) {
-    test_hit_mux();test_hit_codec();test_hit_stage_and_resolve();
+    test_hit_mux();test_hit_codec();test_hit_stage_and_resolve();test_hit_deferred();
     assert(hit_projectile_key(10,0xa1,0,0)!=hit_projectile_key(10,0xa1,0,1) && (hit_projectile_key(1,2,3,4)&1));
-    printf("hit claims mux/codec/staging/geometry/validation/policies/order-independence tests PASS\n");
+    printf("hit claims mux/codec/staging/geometry/validation/policies/order-independence/victim's deferred shooter claims tests PASS\n");
 }

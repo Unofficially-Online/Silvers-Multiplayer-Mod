@@ -48,6 +48,12 @@
 #define PATH_DET_SYNC 0x14b8e20u
 #define PATH_DET_NAV_VTABLE 0x2c51158u
 #define PATH_DET_PLAYER_VTABLE 0x2c39488u /* U::PlayerController: slot copies read as it (pslot_canonical_vtable) */
+/* The refresh's own reads (RefreshFromPathingState 0xea2a20), prefetched ahead of the stamping walk: the pathing state
+ * buffers (+0x30, 0x1a0 bytes a bank; the waypoint fields at +0x150) and the transition entries (+0x50, 16 bytes a bank). */
+#define PATH_DET_NAV_STATE 0x30
+#define PATH_DET_NAV_TRANSITIONS 0x50
+#define PATH_DET_STATE_STRIDE 0x1a0
+#define PATH_DET_STATE_EVENT 0x150
 #define PATH_DET_READ_BANK 0x38f4ee4u
 #define PATH_DET_BUDGET 0x218u
 #define PATH_DET_BATCH_BEGIN 0x180
@@ -102,10 +108,36 @@ static uint64_t path_det_fnv(uint64_t hash,const void *data,size_t size) {
     for(size_t i=0;i<size;i++) {hash^=p[i];hash*=0x100000001b3ULL;}
     return hash;
 }
-static int path_det_item_order(const void *a,const void *b) {
+static __attribute__((unused)) int path_det_item_order(const void *a,const void *b) {   /* the reference order (tests) */
     const path_det_item *p=a,*q=b;
     if(p->klass!=q->klass) return p->klass<q->klass?-1:1;
     return p->id<q->id?-1:p->id>q->id;
+}
+/* The stamping order sorted: by class, then key, ascending (path_det_item_order's order). The keys of one class are
+ * unique in a frame that stamps (a duplicate fails it), so the order is total and any correct sort gives the same array.
+ * An LSD radix sort (stable; byte passes whose bytes are all equal skipped, then the class) instead of qsort: on the
+ * laptop's rk9 battle a rebuild (41% of the frames) sorted 10,200 items in 0.85 ms. */
+static path_det_item path_det_sort_tmp[PATH_DET_CAPACITY];
+static void path_det_sort_items(path_det_item *items,unsigned n) {
+    static uint32_t counts[9][256];
+    memset(counts,0,sizeof(counts));
+    for(unsigned i=0;i<n;i++) {
+        uint64_t id=items[i].id;
+        for(unsigned d=0;d<8;d++) ++counts[d][(id>>(8*d))&0xffu];
+        ++counts[8][items[i].klass&0xffu];
+    }
+    path_det_item *from=items,*to=path_det_sort_tmp;
+    for(unsigned d=0;d<9;d++) {
+        unsigned used=0;for(unsigned v=0;v<256;v++) if(counts[d][v]) ++used;
+        if(used<=1) continue;   /* every item has the same byte here: the pass would keep the order */
+        uint32_t at[256];for(unsigned v=0,sum=0;v<256;v++) {at[v]=sum;sum+=counts[d][v];}
+        for(unsigned i=0;i<n;i++) {
+            unsigned v=d<8?(unsigned)((from[i].id>>(8*d))&0xffu):(from[i].klass&0xffu);
+            to[at[v]++]=from[i];
+        }
+        path_det_item *swap=from;from=to;to=swap;
+    }
+    if(from!=items) memcpy(items,from,sizeof(*items)*n);
 }
 /* Per-member memory of the previous walk, in traversal order. It serves as
  * the saved-ID cache and as proof that the sorted item list is unchanged.
@@ -217,7 +249,7 @@ static int path_det_collect(unsigned char *manager,const unsigned char *nav_vtab
         if(e->klass==WORLD_KEY_CREATED) {item->id=e->saved;item->klass=PATH_DET_CREATED;}
         else {item->id=e->saved?e->saved:(1ULL<<63)|e->runtime;item->klass=item->id>>63?PATH_DET_LOCAL:PATH_DET_SAVED;}
     }
-    qsort(path_det_items,n,sizeof(path_det_items[0]),path_det_item_order);
+    path_det_sort_items(path_det_items,n);
     path_det_items_valid=0;path_det_cache_count=n;*count=n;++path_det_rebuilds;
     for(unsigned i=1;i<n;i++) if(path_det_items[i].id==path_det_items[i-1].id && path_det_items[i].klass==path_det_items[i-1].klass) {
         path_det_seq_valid=0;return 2;
@@ -243,7 +275,18 @@ static int path_det_refresh_frame(path_det_refresh_fn refresh,path_det_sync_fn s
         if(isfinite(now) && now>before && bank<=1) {
             uint64_t order=0xcbf29ce484222325ULL,stamp=order,stamped=0,current=0,stale=0;path_det_stage="refresh";
             for(unsigned i=0;i<count;i++) {
+                /* Two stages ahead: the controller's lines, then (its pointers read) the bank's state and transition entry. */
+                if(i+16<count) {unsigned char *ahead=path_det_items[i+16].controller;__builtin_prefetch(ahead);__builtin_prefetch(ahead+0xc0);}
+#ifdef PATH_DET_NAV_STATE
+                if(i+8<count) {
+                    unsigned char *ahead=path_det_items[i+8].controller;
+                    unsigned char *state=*(unsigned char**)(ahead+PATH_DET_NAV_STATE),*entry=*(unsigned char**)(ahead+PATH_DET_NAV_TRANSITIONS);
+                    if(state) __builtin_prefetch(state+(size_t)bank*PATH_DET_STATE_STRIDE+PATH_DET_STATE_EVENT);
+                    if(entry) __builtin_prefetch(entry+(size_t)bank*16u);
+                }
+#else
                 if(i+8<count) {unsigned char *ahead=path_det_items[i+8].controller;__builtin_prefetch(ahead);__builtin_prefetch(ahead+0xc0);}
+#endif
                 unsigned char *c=path_det_items[i].controller;
                 uint32_t cursor=*(volatile uint32_t*)(c+0xc8);
                 refresh(c);

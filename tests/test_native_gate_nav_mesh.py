@@ -19,7 +19,10 @@ PROBE = (ROOT/'tools/dev/native_gate_probe.lua').read_text(encoding='utf-8')
 
 MOCKS = '''
   local gate=package.loadlib('gate')();order={};frames=0
-  gate.nav_mesh=function(mode,model,pose) order[#order+1]='mesh:'..tostring(mode)..(model and ':'..model or '')..(pose and '/'..pose or '');return mesh_native or 1 end
+  gate.nav_mesh=function(mode,model,pose,release) order[#order+1]='mesh:'..tostring(mode)..(model and ':'..model or '')..(pose and '/'..pose or '')..
+    (release and '+'..release or '');return mesh_native or 1 end
+  gate.nav_mesh_report=function() return nil end
+  gate.nav_mesh_agree=function() return 'NMA_1' end
   gate.nav_mesh_watch=function() order[#order+1]='watch';return watch_native or 1 end
   req_rows={[0]='index=0 tick=8631 thread=1 scope=0 key=00000000000a214c klass=0 box=1.000,2.000,3.000,4.000 site=116e7e6 listener=2c7a628'}
   geom_rows={[0]='index=0 take=8631 kind=regenerate key=00000000000a214c klass=0 i=0/31 gkind=1 owner=00000000000a2152 src=bank'}
@@ -80,6 +83,13 @@ class NavMeshProbeTests(unittest.TestCase):
         self.assertEqual(list(self.lua.globals().order.values()), ['mesh:async/sim', 'mesh:async/sim'])
         self.assertTrue(any(line.endswith('NAV_MESH_ARMED mode=async pose=sim') for line in lines))
 
+    def test_async_takes_the_model_release_rule(self):
+        self.lua.execute("X4LAN_CONFIG.native_gate_nav_mesh_release='model'")
+        lines = self.run_session('async')
+        self.assertEqual(list(self.lua.globals().order.values()), ['mesh:async+model', 'mesh:async+model'])
+        self.assertTrue(any(line.endswith('NAV_MESH_ARMED mode=async release=model') for line in lines))
+        self.assertFalse(any('INPUT_SECTION ARMED section=navmesh' in line for line in lines))   # 'model': no section
+
     def test_the_watch_arms_after_the_mesh_and_drains_its_rows(self):
         self.lua.execute("X4LAN_CONFIG.native_gate_nav_mesh_watch=true")
         lines = self.run_session('async')
@@ -102,13 +112,21 @@ class NavMeshProbeTests(unittest.TestCase):
                        "X4LAN_CONFIG.native_gate_nav_mesh='async';X4LAN_CONFIG.native_gate_nav_mesh_model=5",
                        "X4LAN_CONFIG.native_gate_nav_mesh='observe';X4LAN_CONFIG.native_gate_nav_mesh_pose='sim'",
                        "X4LAN_CONFIG.native_gate_nav_mesh='async';X4LAN_CONFIG.native_gate_nav_mesh_pose='live'",
-                       "X4LAN_CONFIG.native_gate_nav_mesh='async';X4LAN_CONFIG.native_gate_nav_mesh_watch=true;watch_native=0"):
+                       "X4LAN_CONFIG.native_gate_nav_mesh='async';X4LAN_CONFIG.native_gate_nav_mesh_watch=true;watch_native=0",
+                       # only 'async' waits for releases
+                       "X4LAN_CONFIG.native_gate_nav_mesh='sync';X4LAN_CONFIG.native_gate_nav_mesh_release='agreed'",
+                       "X4LAN_CONFIG.native_gate_nav_mesh='async';X4LAN_CONFIG.native_gate_nav_mesh_release='soon'"):
             with self.subTest(config=config):
                 self.setUp()
                 self.lua.execute(config+MOCKS)
                 self.lua.execute(probe.SOURCE);self.lua.execute('update();update();update()')
                 self.assertEqual(self.lua.globals().loads, 0)
                 self.assertTrue(any('nav mesh refused' in line for line in self.lua.globals().logs.values()), config)
+        # 'agreed' rides the protocol 3 input wire: without it (this session has none) the probe does not load.
+        self.setUp()
+        self.lua.execute("X4LAN_CONFIG.native_gate_nav_mesh='async';X4LAN_CONFIG.native_gate_nav_mesh_release='agreed'"+MOCKS)
+        with self.assertRaisesRegex(Exception, 'navmesh inputs need the protocol 3 input wire'):
+            self.lua.execute(probe.SOURCE)
 
 
 class NavMeshOptionTests(unittest.TestCase):
@@ -147,6 +165,19 @@ class NavMeshOptionTests(unittest.TestCase):
                 self.assertEqual(self.failures(self.BASE+ids+mesh+extra), [])
                 self.assertEqual(len(self.failures(self.BASE+ids+extra)), 1)
         self.assertEqual(len(self.failures(self.BASE+ids+mesh+"X4LAN_CONFIG.native_gate_nav_mesh_pose = 'live'\n")), 1)
+
+    def test_the_agreed_release_needs_async_and_the_input_wire(self):
+        ids = 'X4LAN_CONFIG.native_gate_world_identities = true\n'
+        wire = 'X4LAN_CONFIG.native_gate_clients = 2\n'
+        agreed = "X4LAN_CONFIG.native_gate_nav_mesh_release = 'agreed'\n"
+        self.assertEqual(self.failures(self.BASE+ids+wire+"X4LAN_CONFIG.native_gate_nav_mesh = 'async'\n"+agreed), [])
+        self.assertEqual(self.failures(self.BASE+ids+"X4LAN_CONFIG.native_gate_nav_mesh = 'async'\n"+
+                                       "X4LAN_CONFIG.native_gate_nav_mesh_release = 'model'\n"), [])
+        self.assertEqual(len(self.failures(self.BASE+ids+"X4LAN_CONFIG.native_gate_nav_mesh = 'async'\n"+agreed)), 1)   # no wire
+        self.assertEqual(len(self.failures(self.BASE+ids+wire+"X4LAN_CONFIG.native_gate_nav_mesh = 'sync'\n"+agreed)), 1)
+        self.assertGreaterEqual(len(self.failures(self.BASE+ids+wire+agreed)), 1)   # no mesh
+        self.assertEqual(len(self.failures(self.BASE+ids+wire+"X4LAN_CONFIG.native_gate_nav_mesh = 'async'\n"+
+                                           "X4LAN_CONFIG.native_gate_nav_mesh_release = 'soon'\n")), 1)
 
 
 class MirrorTests(unittest.TestCase):

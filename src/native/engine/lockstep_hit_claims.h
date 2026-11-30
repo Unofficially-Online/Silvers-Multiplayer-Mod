@@ -18,7 +18,8 @@
  *    Everything else uses the container:
  *      0 'M' (0x4d) | 1 version 1 | sections: kind u8, length u8, payload
  *    kinds strictly ascending, each at most once: 0x01 pilot record (28 bytes),
- *    0x48 'H' hit claims, 0x4f 'O' nav octree report (20 bytes,
+ *    0x48 'H' hit claims, 0x4e 'N' nav mesh report (4 bytes, lockstep_nav_mesh.h 'agreed'
+ *    release), 0x4f 'O' nav octree report (20 bytes,
  *    lockstep_nav_octree.h 'agreed'), 0x50 'P' player orders (its own v1
  *    bytes), 0x53 'S' stock piloting record (lockstep_pilot_stock.h, first
  *    byte = its version 3), 0x55 'U' UI replay events (lockstep_ui_replay.h, first
@@ -52,6 +53,19 @@
  *    claim is validated against the simulated state at t; the first valid
  *    claim consumes its projectile; later claims for it are refused. Results
  *    fold into an order-independent receipt for the declared state.
+ * 5. The victim's policy (#110). Under 'victim' a valid shooter claim on another
+ *    player's ship is not refused but deferred: it is staged again for
+ *    t + HIT_DEFER_TICKS + k with HIT_STAGED_DEFERRED in its staged flags (never
+ *    on the wire), outcome 'deferred'. The victim's own claim for that projectile
+ *    is admitted 1+k ticks after the shooter's apply tick, at most two later
+ *    (29 Nov pvp run, k 1: 182 of 216 refused shooter claims had the victim's
+ *    applied 1..3 ticks later, the other 34 hits were lost). It still wins:
+ *    it consumes the projectile, and at t+D the deferred claim is refused as
+ *    consumed (a victim claim of t+D itself ranks first). With no victim claim
+ *    the deferred claim applies at t+D. Its geometry was validated at t, so t+D
+ *    checks everything but the distance (the projectile flew on, its native hit
+ *    on a slot ship blanked); a projectile gone by then (lifetime, a native hit
+ *    elsewhere) is refused as 'projectile'. Never two hits for one projectile.
  * Geometry is integer only (millimetres, Q30 rotation rows) so validation is
  * bit-identical across compilers and platforms. */
 #define INPUT_MUX_TAG 0x4du
@@ -63,6 +77,8 @@
 #define INPUT_KIND_HITS 0x48u
 #define INPUT_KIND_JOIN 0x4au   /* hot join records (lockstep_join.h, tools/dev/native_gate_join.py) */
 #define INPUT_JOIN_VERSION 1u
+#define INPUT_KIND_NAVMESH 0x4eu
+#define INPUT_NAVMESH_BYTES 4u
 #define INPUT_KIND_OCTREE 0x4fu
 #define INPUT_OCTREE_BYTES 20u
 #define INPUT_KIND_ORDERS 0x50u
@@ -87,14 +103,16 @@
 #define HIT_POINT_UNIT_MM 125
 #define HIT_TOLERANCE_MM 10000      /* 10 m: prediction error plus shape extent */
 #define HIT_POINT_MARGIN_MM 5000
+#define HIT_DEFER_TICKS 4u           /* plus the lookahead k: the wait of a deferred shooter claim (section 5) */
+#define HIT_STAGED_DEFERRED 0x100u   /* hit_staged.claim.flags only (the wire byte stays 0): a deferred shooter claim */
 #define HIT_DOMAIN 0x484954434c4d3156ULL /* "HITCLM1V" */
 #define HIT_PROJECTILE_DOMAIN 0x50524f4a4b455931ULL
 enum {HIT_POLICY_SHOOTER=1,HIT_POLICY_VICTIM,HIT_POLICY_FIRST};
 enum {HIT_ACCEPTED,HIT_REFUSED_LATE,HIT_REFUSED_FAR,HIT_REFUSED_PROJECTILE,HIT_REFUSED_CONSUMED,HIT_REFUSED_TARGET,
-      HIT_REFUSED_OWNER,HIT_REFUSED_SELF,HIT_REFUSED_POINT,HIT_REFUSED_DISTANCE,HIT_REFUSED_PVP,HIT_REFUSED_APPLY,HIT_RESULTS};
+      HIT_REFUSED_OWNER,HIT_REFUSED_SELF,HIT_REFUSED_POINT,HIT_REFUSED_DISTANCE,HIT_REFUSED_PVP,HIT_REFUSED_APPLY,HIT_DEFERRED,HIT_RESULTS};
 static const char *const hit_result_names[HIT_RESULTS]={"applied","late","far","projectile","consumed","target","owner","self",
-    "point","distance","pvp_policy","apply"};
-typedef struct {const unsigned char *pilot,*hits,*orders,*octree,*stock,*ui,*ffi,*hybrid,*join,*chat;unsigned pilot_len,hits_len,orders_len,octree_len,stock_len,ui_len,ffi_len,hybrid_len,join_len,chat_len;} input_sections;
+    "point","distance","pvp_policy","apply","deferred"};
+typedef struct {const unsigned char *pilot,*hits,*orders,*octree,*stock,*ui,*ffi,*hybrid,*join,*chat,*navmesh;unsigned pilot_len,hits_len,orders_len,octree_len,stock_len,ui_len,ffi_len,hybrid_len,join_len,chat_len,navmesh_len;} input_sections;
 typedef struct {unsigned kind,flags;uint16_t observe16;uint64_t projectile,target;int16_t point[3];} hit_claim;
 typedef struct {hit_claim claim;uint64_t observe,apply;unsigned slot,index;} hit_staged;
 /* The simulated state a claim is validated against (native adapter later). */
@@ -136,6 +154,7 @@ static int input_mux_decode(const unsigned char *b,size_t n,input_sections *out,
         if(kind==INPUT_KIND_PILOT) {if(length!=PILOT_RECORD_BYTES || b[at]!=PILOT_RECORD_VERSION) {*why="pilot_length";return 0;}out->pilot=b+at;out->pilot_len=length;}
         else if(kind==INPUT_KIND_HITS) {out->hits=b+at;out->hits_len=length;}
         else if(kind==INPUT_KIND_JOIN) {if(b[at]!=INPUT_JOIN_VERSION) {*why="join_version";return 0;}out->join=b+at;out->join_len=length;}
+        else if(kind==INPUT_KIND_NAVMESH) {if(length!=INPUT_NAVMESH_BYTES) {*why="navmesh_length";return 0;}out->navmesh=b+at;out->navmesh_len=length;}
         else if(kind==INPUT_KIND_OCTREE) {if(length!=INPUT_OCTREE_BYTES) {*why="octree_length";return 0;}out->octree=b+at;out->octree_len=length;}
         else if(kind==INPUT_KIND_ORDERS) {if(b[at]!=INPUT_KIND_ORDERS) {*why="orders_channel";return 0;}out->orders=b+at;out->orders_len=length;}
         else if(kind==INPUT_KIND_STOCK) {if(b[at]!=INPUT_STOCK_VERSION) {*why="stock_version";return 0;}out->stock=b+at;out->stock_len=length;}
@@ -146,12 +165,13 @@ static int input_mux_decode(const unsigned char *b,size_t n,input_sections *out,
         else {*why="kind";return 0;}
         last=kind;++sections;at+=length;
     }
-    if(!sections || (sections==1 && !out->hits && !out->octree && !out->stock && !out->ui && !out->ffi && !out->hybrid && !out->join && !out->chat)) {*why="noncanonical";memset(out,0,sizeof(*out));return 0;}
+    if(!sections || (sections==1 && !out->hits && !out->navmesh && !out->octree && !out->stock && !out->ui && !out->ffi && !out->hybrid && !out->join && !out->chat)) {*why="noncanonical";memset(out,0,sizeof(*out));return 0;}
     return 1;
 }
 static size_t input_mux_encode(const input_sections *in,unsigned char *out,size_t capacity) {
-    unsigned sections=!!in->pilot_len+!!in->hits_len+!!in->orders_len+!!in->octree_len+!!in->stock_len+!!in->ui_len+!!in->ffi_len+!!in->hybrid_len+!!in->join_len+!!in->chat_len;
+    unsigned sections=!!in->pilot_len+!!in->hits_len+!!in->orders_len+!!in->navmesh_len+!!in->octree_len+!!in->stock_len+!!in->ui_len+!!in->ffi_len+!!in->hybrid_len+!!in->join_len+!!in->chat_len;
     if(in->pilot_len && in->pilot_len!=PILOT_RECORD_BYTES) return 0;
+    if(in->navmesh_len && in->navmesh_len!=INPUT_NAVMESH_BYTES) return 0;
     if(in->octree_len && in->octree_len!=INPUT_OCTREE_BYTES) return 0;
     if(in->stock_len && in->stock[0]!=INPUT_STOCK_VERSION) return 0;
     if(in->ui_len && in->ui[0]!=INPUT_UI_VERSION) return 0;
@@ -160,18 +180,18 @@ static size_t input_mux_encode(const input_sections *in,unsigned char *out,size_
     if(in->join_len && in->join[0]!=INPUT_JOIN_VERSION) return 0;
     if(in->chat_len && in->chat[0]!=INPUT_CHAT_VERSION) return 0;
     if(!sections) return 0;
-    if(sections==1 && !in->hits_len && !in->octree_len && !in->stock_len && !in->ui_len && !in->ffi_len && !in->hybrid_len && !in->join_len && !in->chat_len) {
+    if(sections==1 && !in->hits_len && !in->navmesh_len && !in->octree_len && !in->stock_len && !in->ui_len && !in->ffi_len && !in->hybrid_len && !in->join_len && !in->chat_len) {
         const unsigned char *p=in->pilot_len?in->pilot:in->orders;unsigned length=in->pilot_len?in->pilot_len:in->orders_len;
         if(length>capacity || length>INPUT_MUX_MAX) return 0;
         memcpy(out,p,length);return length;
     }
     size_t at=2;
-    const unsigned char *parts[10]={in->pilot,in->chat,in->hits,in->join,in->octree,in->orders,in->stock,in->ui,in->ffi,in->hybrid};
-    const unsigned lengths[10]={in->pilot_len,in->chat_len,in->hits_len,in->join_len,in->octree_len,in->orders_len,in->stock_len,in->ui_len,in->ffi_len,in->hybrid_len},
-                   kinds[10]={INPUT_KIND_PILOT,INPUT_KIND_CHAT,INPUT_KIND_HITS,INPUT_KIND_JOIN,INPUT_KIND_OCTREE,INPUT_KIND_ORDERS,INPUT_KIND_STOCK,INPUT_KIND_UI,INPUT_KIND_FFI,INPUT_KIND_HYBRID};
+    const unsigned char *parts[11]={in->pilot,in->chat,in->hits,in->join,in->navmesh,in->octree,in->orders,in->stock,in->ui,in->ffi,in->hybrid};
+    const unsigned lengths[11]={in->pilot_len,in->chat_len,in->hits_len,in->join_len,in->navmesh_len,in->octree_len,in->orders_len,in->stock_len,in->ui_len,in->ffi_len,in->hybrid_len},
+                   kinds[11]={INPUT_KIND_PILOT,INPUT_KIND_CHAT,INPUT_KIND_HITS,INPUT_KIND_JOIN,INPUT_KIND_NAVMESH,INPUT_KIND_OCTREE,INPUT_KIND_ORDERS,INPUT_KIND_STOCK,INPUT_KIND_UI,INPUT_KIND_FFI,INPUT_KIND_HYBRID};
     if(capacity<2) return 0;
     out[0]=INPUT_MUX_TAG;out[1]=INPUT_MUX_VERSION;
-    for(unsigned i=0;i<10;i++) {
+    for(unsigned i=0;i<11;i++) {
         if(!lengths[i]) continue;
         if(lengths[i]>255 || at+2+lengths[i]>capacity || at+2+lengths[i]>INPUT_MUX_MAX) return 0;
         out[at]=(unsigned char)kinds[i];out[at+1]=(unsigned char)lengths[i];memcpy(out+at+2,parts[i],lengths[i]);at+=2+lengths[i];
@@ -283,18 +303,30 @@ static unsigned hit_validate(const hit_world *w,const hit_staged *s,unsigned slo
     if(c->kind==HIT_INCOMING ? (c->target!=own) : (p.shooter!=own)) return HIT_REFUSED_OWNER;
     if(p.shooter==c->target) return HIT_REFUSED_SELF;
     /* Player versus player: both owners may claim the same projectile. */
-    unsigned shooter_slot=hit_side(w,p.shooter,slots),victim_slot=hit_side(w,c->target,slots);
-    if(shooter_slot && victim_slot && ((policy==HIT_POLICY_SHOOTER && c->kind==HIT_INCOMING) ||
-       (policy==HIT_POLICY_VICTIM && c->kind==HIT_OUTGOING))) return HIT_REFUSED_PVP;
+    const int pvp=hit_side(w,p.shooter,slots) && hit_side(w,c->target,slots),deferred=(c->flags&HIT_STAGED_DEFERRED)!=0;
+    if(pvp && policy==HIT_POLICY_SHOOTER && c->kind==HIT_INCOMING) return HIT_REFUSED_PVP;
     int64_t local[3];
     for(unsigned i=0;i<3;i++) local[i]=(int64_t)c->point[i]*HIT_POINT_UNIT_MM;
     if(!hit_within(local,(const int64_t[3]){0,0,0},t.radius+HIT_POINT_MARGIN_MM)) return HIT_REFUSED_POINT;
     hit_world_point(&t,c->point,world_mm);
+    if(deferred) return HIT_ACCEPTED;   /* section 5: its distance was checked when it was deferred */
     /* The simulated projectile at t versus the claimed impact: both sides may
      * have moved up to delay+2 ticks since what the claimant saw. */
     int64_t bound=(hit_norm1(p.velocity)+hit_norm1(t.velocity))*(int64_t)(delay+2)+HIT_TOLERANCE_MM;
     if(!hit_within(p.position,world_mm,bound)) return HIT_REFUSED_DISTANCE;
+    if(pvp && policy==HIT_POLICY_VICTIM && c->kind==HIT_OUTGOING) return HIT_DEFERRED;   /* section 5 */
     return HIT_ACCEPTED;
+}
+/* Section 5: the wait D, and a valid shooter claim staged again for tick apply with the deferred flag (0: that tick is full). */
+static unsigned hit_defer_ticks(unsigned lookahead) {
+    const unsigned d=HIT_DEFER_TICKS+lookahead;return d<HIT_RING/2?d:HIT_RING/2-1;
+}
+static int hit_defer(const hit_staged *s,uint64_t apply) {
+    unsigned at=(unsigned)(apply%HIT_RING);
+    if(hit_stage_tick[at]!=apply) {hit_stage_tick[at]=apply;hit_stage_count[at]=0;}
+    if(hit_stage_count[at]>=HIT_STAGED_MAX) {++hit_stage_overflow;return 0;}
+    hit_staged *d=&hit_stage_ring[at][hit_stage_count[at]++];
+    *d=*s;d->claim.flags|=HIT_STAGED_DEFERRED;d->apply=apply;return 1;
 }
 static unsigned hit_rank(const hit_world *w,const hit_staged *s,unsigned slots,int policy) {
     hit_projectile p;
@@ -325,6 +357,7 @@ static unsigned hit_resolve(const hit_world *w,uint64_t t,unsigned slots,unsigne
     for(unsigned k=0;k<n;k++) {
         const hit_staged *s=&hit_stage_ring[at][order[k]];int64_t world_mm[3]={0,0,0};
         unsigned result=hit_validate(w,s,slots,delay+lookahead,policy,world_mm);
+        if(result==HIT_DEFERRED && !hit_defer(s,t+hit_defer_ticks(lookahead))) result=HIT_REFUSED_PVP;
         if(result==HIT_ACCEPTED) {
             if(w->apply && w->apply(w->context,s,world_mm)) hit_consume(s->claim.projectile);
             else result=HIT_REFUSED_APPLY;

@@ -600,6 +600,13 @@ Modules (define, owner):
                                 step's pathing join; a pin of the main loop's wait, FrameTick's step path, the MoveWorker's
                                 post-kick code or the camera pre-pass at the install (pin_*), the wait site no longer ours
                                 (site_changed), no flip from the main thread within 2 s (flip_timeout); status RENDER_MIDSTEP)
+  242 PPAR_STOP_REASON          lockstep_path_parallel.h (native_gate_path_parallel, default off: the pathing batches of
+                                native_gate_travel_determinism run in parallel from RunPass's barrier wait, the inline mode's
+                                simulation exactly; RunPass's barrier wait call (0xeae9c8) or our page's wait pointer no longer
+                                ours: site_changed; a batch payload the travel module did not record (batch), more than 64
+                                batches (batches), no TLS block on a worker (tls), a batch whose members changed during its pass
+                                (batch_changed): failures; a pass the walk cannot lay out runs inline (inline=, no stop). The
+                                pins refuse the arming: pins, wait_site; status PATH_PARALLEL)
   246 PCOV_STOP_REASON          lockstep_cover_slots.h (native_gate_cover_slots, a default: every player's cover and ship
                                 stance; one of the four reader entries (GetObjectCoverAbilityFaction, IsPlayerCoverable,
                                 CanPlayerActivateCoverAbility, GetPlayerCoverFaction) no longer jumps to its page; why
@@ -643,7 +650,7 @@ Modules (define, owner):
                                 with zeros before its constructor 0xd47ac0 runs; a call site no longer ours or our page
                                 changed: site_changed; the constructor or a site's window changed: block_changed. The
                                 arming refuses: site, pins, memory, page, cas; status SOLVER_INIT)
-  free: 109, 114-119, 122-129, 147-149, 227-229, 232, 233, 235, 242-245, 247, 255.
+  free: 109, 114-119, 122-129, 147-149, 227-229, 232, 233, 235, 243-245, 247, 255.
 Not stop reasons although named *_STOP*: PSLOT_STOP_WAIT (a wait count),
 PFIRE_STOP, PNAT_STOP_IN_MENU, PNAT_FULL_STOP (flags, 0).
 Renumbered on 1 November 2026 (integration): region camera 130 -> 165, speak
@@ -664,6 +671,8 @@ tick). Mirrors: tools/dev/native_gate_inputs_core.lua K.KIND, tools/dev/native_g
   0x4a  join      lockstep_join.h / native_gate_join.py           hot join record v1 (version byte 1, op byte): SAVE_AT and
                   (native_gate_join_core.lua)                      HANDOVER/ABORT in an absent slot's relay stand-in blob,
                                                                    SAVED/FAILED in a saving client's own blob
+  0x4e  navmesh   lockstep_nav_mesh.h (native_gate_nav_mesh_      build report (4 bytes: u32 little endian, the take tick
+                  release 'agreed')                                of the build this client has done; only while one waits)
   0x4f  octree    lockstep_nav_octree.h ('agreed')                 build report (20 bytes)
   0x50  orders    native_gate_player_orders                        player orders v1 (alone: legacy form)
   0x53  stock     lockstep_pilot_stock.h                           stock piloting record (version byte 3)

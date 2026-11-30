@@ -95,7 +95,7 @@ static int pdeath_pins_checked,pdeath_guard_installed;
 static unsigned char pdeath_guard_patched[5];
 static const char *pdeath_stage="off";
 static const char *pdeath_why="-";
-static char pdeath_events[128];
+static char pdeath_events[1024];
 static size_t pdeath_event_length;
 static volatile LONG64 pdeath_game_overs;
 static unsigned pdeath_released,pdeath_retired;   /* how seats ended: whole ship, or the kill already through */
@@ -112,13 +112,23 @@ static const struct {unsigned rva,size;const char *sha;} pdeath_pin_table[]={
     {0x4e54c0,0x37,"2083f135f1e033fe41391afdd048b628ea732a6add082fc7cdc9346b71c6651b"},   /* into its weapon group */
     {0x4e4a70,0x2d,"0ba1635085785d8ec7ed4cf3f1aa4dd81b546856c166d0880d5b630378330125"},   /* the active group */
     {0x59bdb0,0xbb,"e263a08b00707549efe1aba1f6b740af0eadfb7bf15096b5fc36bc0a2dd2702e"},   /* the ship macro's data (its group counts) */
-    {0x11ded0,0x1e,"cc74f421cb491db7782bd543d0c3555c2d6fc2a8e739ebd1d1463ac642ccbc71"}};  /* the install description's end */
+    {0x11ded0,0x1e,"cc74f421cb491db7782bd543d0c3555c2d6fc2a8e739ebd1d1463ac642ccbc71"},   /* the install description's end */
+    /* the suit's start as the eject gives it (pvehk_launch) */
+    {0x4e7e50,0x10d,"e48eca9fe3c28e54c564c75265df0309286401c9030b255023bc766422124006"},  /* the eject's place and push */
+    {0x3db8a0,0x465,"6e28847e1ab6eb2e206ec564645b32dee94a0fdd2eefe0884bdedad46da1ad90"},  /* ...its pose (GetTransformRelativeTo) */
+    {0x3dc690,0xa48,"325cf23e8c8c6233175773f2acc8c24b8515e0e479cdecab41fe3e9f34e3eaae"},  /* ...or its pose and velocity */
+    {0x3dc040,0x643,"d0455a15969addc25f201703da416f281cedc7c2d44fa9737ab1cb20037e7be8"},  /* a component's velocity (the rows) */
+    {0x14b7140,0x160,"2f92bf1bda4f4f9e7bfa7bdd22e5f146ef38f9bca8caa7cabfba71a89939e38e"}, /* SMem::Allocate */
+    {0xe23440,0xd1,"cf11e81a5bf496f1284f98c9b34a8245df44a27e304640186309244cc0d2dcf0"},   /* U::LinearVelocityController's constructor */
+    {0x6cd8b0,0x27,"9317be9e33cdf30695ab01f4dfb062d85b836a872a3019c103cf9279c4ff2a32"}};  /* the suit's slot 829 (its setter
+                                                     0x745e00 not: the creation trace hooks that entry) */
 static int pdeath_pins(void) {
     if(!pdeath_pins_checked) {
         int ok=1;
         for(unsigned i=0;ok && i<sizeof(pdeath_pin_table)/sizeof(*pdeath_pin_table);i++)
             if(!(ok=hash_ok(image+pdeath_pin_table[i].rva,pdeath_pin_table[i].size,pdeath_pin_table[i].sha))) pin_failed_rva=pdeath_pin_table[i].rva;
         if(ok && !(ok=((void**)(image+VPS_PLAYER_VTABLE))[PDEATH_PLAYER_KILLED_SLOT]==(void*)(image+0x7046e0))) pin_failed_rva=VPS_PLAYER_VTABLE;
+        if(ok && !(ok=((void**)(image+0x2b789b0u))[829]==(void*)(image+0x6cd8b0))) pin_failed_rva=0x2b789b0u;   /* SpaceSuit: its movement setter */
         pdeath_pins_checked=ok?1:-1;
     }
     return pdeath_pins_checked==1;
@@ -1577,9 +1587,9 @@ static int pveh_adopt_ok(uint64_t tick,const unsigned char *ship_now) {
     if(!pdeath_armed) return 0;
     return !ship_now || (pveh_allow_until && tick<=pveh_allow_until);
 }
+static void pvehk_watch_start(unsigned k,unsigned char *suit,uint64_t tick);   /* below */
 static int pveh_adopt(uint64_t tick,unsigned char *controller) {
     pilot_slot *s=&pilot_slots[0];pdeath_slot *d=&pdeath_slots[0];unsigned char *ship=NULL;uint64_t id=0;void *vtable=NULL;
-    (void)tick;
     if(!controller || !read_local(controller+0x28,&ship,8) || !ship || !read_local(ship+8,&id,8) || !id) {pveh_why="vehicle_controller";return 0;}
     if(pfire_armed) {(void)pfire_end(s,&pfire_slots[0],1);memset(&pfire_slots[0],0,sizeof(pfire_slots[0]));}
     s->runtime=id;s->reversed=1;s->renewed=1;s->dead=0;s->seen=0;
@@ -1588,6 +1598,7 @@ static int pveh_adopt(uint64_t tick,unsigned char *controller) {
     d->lost=0;d->state=PDEATH_ALIVE;
     pveh_in_suit=read_local(ship,&vtable,8) && pnat_base && vtable==(void*)(pnat_base+PVEH_SUIT_VTABLE);
     pveh_allow_until=0;++pveh_adopts;pdeath_event(pveh_in_suit?"suit1":"seat1",1);
+    if(pveh_in_suit) pvehk_watch_start(1,ship,tick);
     return 1;
 }
 /* Slot 1's player is off its suit and lives (the suit gone, or X4's player without a PlayerController): X4 teleported it
@@ -1707,6 +1718,23 @@ static void pfbody_place_seat(unsigned k);   /* lockstep_pilot_foot_body.h: P_k'
 #define PVEHK_ACTIVE_PRIMARY 0x6a88u
 #define PVEHK_ACTIVE_SECONDARY 0x6a8cu
 #define PVEHK_DESCRIPTION_VTABLE 0x2ac18a0u
+#define PVEHK_PLACE 0x4e7e50u          /* the eject's place and push: (ship, out PosRot, out velocity, push m/s, zone, time) */
+#define PVEHK_PUSH 2.0f                /* the transporter's "Use Spacesuit" (0xef3ca6: eject(player, 0, 1, 0, 0)) */
+#define PVEHK_VELOCITY 0x3dc040u       /* (component, out velocity (8 floats), time, space, 0, 1, NULL) */
+#define PVEHK_LINEAR 0xe23440u         /* U::LinearVelocityController(memory, &pose, &velocity, time, 1) */
+#define PVEHK_LINEAR_SIZE 0xb0u
+#define PVEHK_ALLOCATE 0x14b7140u      /* SMem::Allocate(size, -, -, -, alignment) */
+#define PVEHK_SET_MOVEMENT 829u        /* Positional slot 829 (+0x19e8): (object, controller, 1, 0) */
+#define PVEHK_MOVEMENT 0x200u          /* ...where the setter keeps it (0x745fd9) */
+#define PVEHK_ZONE_CLASS 0x6d
+#define PVEHK_WATCH_TICKS 30u          /* a second of the suit's velocity in PILOT_DEATH after an exit (suitv:k@x/y/z) */
+typedef struct {
+    void (*place)(void *ship,float *pose,float *velocity,float push,void *zone,double time);
+    void (*velocity)(void *component,float *out,double time,void *space,unsigned char a,unsigned char b,void *c);
+    void *(*linear)(void *memory,const float *pose,const float *velocity,double time,int flag);
+    void *(*allocate)(size_t size,uintptr_t a,uintptr_t b,uintptr_t c,unsigned alignment);
+} pvehk_launch_fns;
+static pvehk_launch_fns pvehk_lf;
 typedef struct {
     void (*install)(void *ship,void **weapon,void *description);                  /* 4d08a0: the ship's weapon of the macro, or none */
     void (*group)(void *ship,void *weapon,unsigned group,unsigned char primary);  /* 4e54c0 */
@@ -1720,6 +1748,10 @@ static void pvehk_use_image(void) {
     pvehk_fn.install=(void(*)(void*,void**,void*))(image+0x4d08a0);pvehk_fn.group=(void(*)(void*,void*,unsigned,unsigned char))(image+0x4e54c0);
     pvehk_fn.activate=(void(*)(void*,unsigned,unsigned char))(image+0x4e4a70);pvehk_fn.macro_data=(unsigned char*(*)(void*))(image+0x59bdb0);
     pvehk_fn.description_end=(void(*)(void*))(image+0x11ded0);
+    pvehk_lf.place=(void(*)(void*,float*,float*,float,void*,double))(image+PVEHK_PLACE);
+    pvehk_lf.velocity=(void(*)(void*,float*,double,void*,unsigned char,unsigned char,void*))(image+PVEHK_VELOCITY);
+    pvehk_lf.linear=(void*(*)(void*,const float*,const float*,double,int))(image+PVEHK_LINEAR);
+    pvehk_lf.allocate=(void*(*)(size_t,uintptr_t,uintptr_t,uintptr_t,unsigned))(image+PVEHK_ALLOCATE);
 }
 static int pvehk_table_any(const unsigned char *player,unsigned at) {
     unsigned char *begin=NULL,*end=NULL;
@@ -1761,6 +1793,96 @@ static void pvehk_equip(unsigned k,unsigned char *suit) {
     }
     __except(GetExceptionCode()==EXCEPTION_ACCESS_VIOLATION?EXCEPTION_EXECUTE_HANDLER:EXCEPTION_CONTINUE_SEARCH) {fault=1;}
     pvehk_weapons+=n;if(fault) ++pvehk_equip_faults;
+}
+/* The suit's start [F, 9.00]. Seen 28 Nov by the user, watching the satellite check: player 1 left the ship with some
+ * velocity, player 2 came out at rest (its suit is MD's, create_ship beside the ship, at rest). X4's eject 0x70efd0
+ * (player, emergency, push, ...) has three ways to place the new suit and start it moving; the transporter menu's "Use
+ * Spacesuit" (TransportPlayerToTarget with a zone: 0xef3bf0 -> 0x70efd0(player, 0, 1, 0, 0) at 0xef3ca6) takes the push
+ * way: 0x4e7e50(ship, &pose, &velocity, 2.0, zone, game time), from a zero pose with identity rows and zero velocity
+ * (32 bytes: linear, angular): the ship's pose in its zone and, where the ship says it moves (its slot 0x1580), its
+ * velocity (0x3dc690); the ship's slot 0x2280 puts the pose at its exit; the velocity gains 2 m/s along that exit's
+ * third row; the rows go back to the ship's. The suit is made at that pose with a U::LinearVelocityController of the
+ * pose and the velocity (0xe23440(SMem::Allocate(0xb0, .., 16), &pose, &velocity, time, 1), the suit's slot 829
+ * (+0x19e8): (suit, controller, 1, 0)). Measured live (satellite 2p, 28 Nov, both clients alike): player 1's suit
+ * 0/-2/0 m/s from its first tick for the whole second, its level ship near rest.
+ * Here, at the tick slot k is seated in its suit (every client the same tick, simulation state only), after the seat's
+ * pointers went back and before P_k takes the suit's controls, the same steps for the ship it leaves, in that ship's
+ * zone: the suit goes to X4's exit pose with X4's velocity. Without these functions (tests) nothing happens. Status
+ * launch=launched/skipped/why/the last velocity. */
+static uint64_t pvehk_launches,pvehk_launch_skips;static float pvehk_launch_velocity[3];static const char *pvehk_launch_why="-";
+static struct {unsigned char *suit;uint64_t id,until;void *movement;} pvehk_watch[PILOT_SLOTS];
+static int pvehk_is(void *component,int cls) {
+    void **vtable=NULL;
+    if(!component || !read_local(component,&vtable,8) || !vtable) return 0;
+    return ((unsigned char(*)(void*,int))vtable[0x11e8u/8u])(component,cls)!=0;
+}
+static unsigned char *pvehk_zone_of(unsigned char *component) {
+    unsigned char *p=NULL;
+    if(!component || !read_local(component+0x70,&p,8)) return NULL;
+    for(unsigned depth=0;p && depth<16;depth++) {
+        if(pvehk_is(p,PVEHK_ZONE_CLASS)) return p;
+        if(!read_local(p+0x70,&p,8)) return NULL;
+    }
+    return NULL;
+}
+static void pvehk_launch_skip(const char *why) {pvehk_launch_why=why;++pvehk_launch_skips;}
+/* Slot k's suit, `ship` the one it leaves: X4's start (above). 1 given, 0 not (the why counted). */
+static int pvehk_launch(unsigned k,unsigned char *suit,unsigned char *ship) {
+    (void)k;
+    if(!pvehk_lf.place || !pvehk_lf.velocity || !pvehk_lf.linear || !pvehk_lf.allocate) {pvehk_launch_skip("functions");return 0;}
+    if(!suit || !ship || suit==ship) {pvehk_launch_skip("objects");return 0;}
+    unsigned char *zone=pvehk_zone_of(ship);double now=0;void **vtable=NULL;   /* the eject's: the zone of the ship */
+    if(!zone) {pvehk_launch_skip("zone");return 0;}
+    if(!pnat_fn.time || !pnat_fn.time(&now)) {pvehk_launch_skip("time");return 0;}
+    if(!read_local(suit,&vtable,8) || !vtable || !vtable[PVEHK_SET_MOVEMENT]) {pvehk_launch_skip("vtable");return 0;}
+    _Alignas(16) float pose[16],velocity[8];int fault=0;void *controller=NULL;
+    memset(pose,0,sizeof(pose));pose[4]=pose[9]=pose[14]=1.0f;memset(velocity,0,sizeof(velocity));
+    __try {
+        pvehk_lf.place(ship,pose,velocity,PVEHK_PUSH,zone,now);
+        void *memory=pvehk_lf.allocate(PVEHK_LINEAR_SIZE,0,0,0,0x10);
+        if(memory) {
+            controller=pvehk_lf.linear(memory,pose,velocity,now,1);
+            ((void(*)(void*,void*,unsigned char,unsigned char))vtable[PVEHK_SET_MOVEMENT])(suit,controller,1,0);
+        }
+    }
+    __except(GetExceptionCode()==EXCEPTION_ACCESS_VIOLATION?EXCEPTION_EXECUTE_HANDLER:EXCEPTION_CONTINUE_SEARCH) {fault=1;}
+    if(fault) {pvehk_launch_skip("fault");return 0;}
+    if(!controller) {pvehk_launch_skip("allocate");return 0;}
+    memcpy(pvehk_launch_velocity,velocity,sizeof(pvehk_launch_velocity));pvehk_launch_why="-";++pvehk_launches;
+    return 1;
+}
+/* A second of a suit's velocity after slot k got into it (slot 1 too: X4's own eject), as PILOT_DEATH events, for the
+ * comparison of the players' exits: suitv:k@x/y/z (m/s in the suit's zone); and its movement controller's class at the
+ * first row and at every change, suitc:k@<its vtable's RVA, 0 none, h outside the image>. Read only. */
+static void pvehk_watch_start(unsigned k,unsigned char *suit,uint64_t tick) {
+    uint64_t id=0;
+    if(k<1 || k>PILOT_SLOTS || !suit || !read_local(suit+8,&id,8)) return;
+    pvehk_watch[k-1].suit=suit;pvehk_watch[k-1].id=id;pvehk_watch[k-1].until=tick+PVEHK_WATCH_TICKS;pvehk_watch[k-1].movement=(void*)1;
+}
+static void pvehk_watch_add(const char *kind) {
+    int n=snprintf(pdeath_events+pdeath_event_length,sizeof(pdeath_events)-pdeath_event_length,"%s%s",pdeath_event_length?",":"",kind);
+    if(n>0 && pdeath_event_length+(size_t)n<sizeof(pdeath_events)) pdeath_event_length+=(size_t)n;
+}
+static void pvehk_watch_row(unsigned k,uint64_t tick) {
+    if(k<1 || k>PILOT_SLOTS || !pvehk_watch[k-1].suit) return;
+    unsigned char *suit=pvehk_watch[k-1].suit;uint64_t id=0;double now=0;void *movement=NULL,*vtable=NULL;char kind[64];
+    if(tick>pvehk_watch[k-1].until || !read_local(suit+8,&id,8) || id!=pvehk_watch[k-1].id || !pvehk_lf.velocity) {memset(&pvehk_watch[k-1],0,sizeof(pvehk_watch[k-1]));return;}
+    if(read_local(suit+PVEHK_MOVEMENT,&movement,8) && movement!=pvehk_watch[k-1].movement) {
+        pvehk_watch[k-1].movement=movement;
+        if(movement && !read_local(movement,&vtable,8)) vtable=NULL;
+        const uintptr_t at=(uintptr_t)vtable,base=(uintptr_t)image;
+        if(!movement) snprintf(kind,sizeof(kind),"suitc:%u@0",k);
+        else if(base && at>base && at-base<0x8000000u) snprintf(kind,sizeof(kind),"suitc:%u@%x",k,(unsigned)(at-base));
+        else snprintf(kind,sizeof(kind),"suitc:%u@h",k);
+        pvehk_watch_add(kind);
+    }
+    unsigned char *zone=pvehk_zone_of(suit);_Alignas(16) float v[8]={0,0,0,0,0,0,0,0};int fault=0;
+    if(!zone || !pnat_fn.time || !pnat_fn.time(&now)) return;
+    __try {pvehk_lf.velocity(suit,v,now,zone,0,1,NULL);}
+    __except(GetExceptionCode()==EXCEPTION_ACCESS_VIOLATION?EXCEPTION_EXECUTE_HANDLER:EXCEPTION_CONTINUE_SEARCH) {fault=1;}
+    if(fault) return;
+    snprintf(kind,sizeof(kind),"suitv:%u@%.3f/%.3f/%.3f",k,v[0],v[1],v[2]);
+    pvehk_watch_add(kind);
 }
 static uint64_t pvehk_outs,pvehk_homes,pvehk_far;
 static int pvehk_suited(unsigned k) {
@@ -1871,13 +1993,15 @@ static int pvehk_pass(unsigned k,uint64_t tick) {
         unsigned char *suit=d->suit?pdeath_find(pdeath_map,d->suit,4):NULL;
         d->suit_tick=0;
         if(!suit || !x->seated || !x->walking) {d->out=0;d->suit=0;pdeath_event("noout",k);return 1;}
-        const uint64_t home=x->runtime;
+        const uint64_t home=x->runtime;unsigned char *const left_ship=x->ship;
         uint64_t left_object=0,left_room=0;pvehk_where(k,&left_object,&left_room);
         pfslot_lose(k);                                                 /* the walk ends where it is */
         if(!pfbody_release_slot(k)) {pdeath_why=pfbody_why;return 0;}   /* none while it walks (parked); for the order */
         if(!pslot_release(k)) {pdeath_why=pslot_why;return 0;}          /* the seat's pointers back */
         pvehk_equip(k,suit);                                            /* its weapon groups, as X4's eject restores them */
+        (void)pvehk_launch(k,suit,left_ship);                           /* its start: X4's exit pose and push from the ship left */
         if(!pvehk_seat(k,d->suit,"suited")) return 0;
+        pvehk_watch_start(k,suit,tick);
         pvehk_changed(k,left_object,left_room);                         /* MD: its player changed object and room */
         pvehk_control(k,1);                                             /* ...and took the suit's controls */
         d->home=home;d->out=2;d->ask=d->ranged=0;d->dock_tick=0;d->arrive=0;d->arrive_room=NULL;++pvehk_outs;
@@ -1961,6 +2085,7 @@ static int pdeath_pass(uint64_t tick,unsigned char *controller) {
          * the seat (161 absent_ship_lost). */
         if(!pilot_slot_enrolled(k,tick) || (pilot_slot_absent(k) && !pslots[k].seated && !pilot_slots[k-1].dead)) continue;
         pilot_slot *s=&pilot_slots[k-1];pdeath_slot *d=&pdeath_slots[k-1];
+        pvehk_watch_row(k,tick);
         if(k==1 && pveh_left(s,d,tick,controller)) continue;   /* out of its spacesuit by a teleport into a ship: no death */
         if(k==1 && d->lost && !s->dead && !controller && pveh_aboard_until && tick<=pveh_aboard_until) (void)pveh_aboard(s,d);   /* ...and on foot in a ship by now */
         /* X4's entry check, where its own player's byte keeps it off: a slot in its suit. (A slot's ship at its dock is
@@ -2060,5 +2185,8 @@ static int pdeath_status(char *out,size_t capacity) {
     if(n>0 && (size_t)n<capacity) n+=snprintf(out+n,capacity-(size_t)n," airlock=%llu/%llu/%llu/%llu/%u",(unsigned long long)pvehk_outs,
                                               (unsigned long long)pvehk_homes,(unsigned long long)pvehk_far,(unsigned long long)pvehk_weapons,
                                               pvehk_equip_faults);   /* slots 2..N: into a suit, home again, asked too far away; suit weapons installed, faults */
+    if(n>0 && (size_t)n<capacity) n+=snprintf(out+n,capacity-(size_t)n," launch=%llu/%llu/%s/%.3f,%.3f,%.3f",(unsigned long long)pvehk_launches,
+                                              (unsigned long long)pvehk_launch_skips,pvehk_launch_why,pvehk_launch_velocity[0],pvehk_launch_velocity[1],
+                                              pvehk_launch_velocity[2]);   /* slots 2..N: suits started as X4's eject starts them, skipped, why */
     return n>0 && (size_t)n<capacity?n:0;
 }

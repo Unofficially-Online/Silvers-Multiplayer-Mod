@@ -29,6 +29,7 @@ static void test_rgn_noop(void *self) {(void)self;++test_rgn_calls;}
 static void test_rgn_call(uint64_t *word) {test_sr_word=word;region_rng_run(test_rgn_move,word,test_rgn_region);}
 static void test_rgn_due(unsigned field,double due) {memcpy(test_rgn_fields[field]+REGION_RNG_DUE,&due,8);}
 static double test_rgn_get(unsigned field,unsigned offset) {double v;memcpy(&v,test_rgn_fields[field]+offset,8);return v;}
+static uint64_t test_rgn_get_bits(unsigned field,unsigned offset) {uint64_t v;memcpy(&v,test_rgn_fields[field]+offset,8);return v;}
 /* fields: count of vector entries; entry 1 is a foreign field type. */
 static void test_rgn_layout(unsigned fields) {
     memset(test_rgn_region,0,sizeof(test_rgn_region));memset(test_rgn_fields,0,sizeof(test_rgn_fields));
@@ -46,6 +47,7 @@ static void test_rgn_reset(void) {
     region_rng_calls=region_rng_scoped=region_rng_keyed=region_rng_passed=region_rng_threads=region_rng_nested=0;
     region_rng_unmapped=region_rng_table_full=region_rng_fields_seen=region_rng_field_overflow=region_rng_passes=0;
     region_rng_draws_unknown=region_rng_cursor=region_rng_failures=0;test_rgn_calls=0;test_rgn_extra=0;test_rgn_throw=0;test_rgn_now=10.0;
+    region_rng_walks=region_rng_memo_hits=0;region_rng_memo_flush();
     script_rng_cache_flush();
 }
 static void test_region_rng(void) {
@@ -128,6 +130,37 @@ static void test_region_rng(void) {
     test_rgn_reset();test_rgn_layout(REGION_RNG_FIELD_CAP+2);word=0x1111;test_rgn_call(&word);
     assert(region_rng_field_overflow==1 && region_rng_fields_seen==REGION_RNG_FIELD_CAP && region_rng_cursor==REGION_RNG_FIELD_CAP &&
            !region_rng_failures && word==0x1111);
+
+    /* The walk is remembered by the vector's contents: the same vector finds the same DamageFields (and their new times)
+     * without reading the other fields; a DamageField turned into another object, another entry or another length is walked
+     * again. The overflow is counted on every call either way. */
+    test_rgn_reset();test_rgn_layout(3);
+    {   region_rng_field_t f[REGION_RNG_FIELD_CAP];unsigned c=0;
+        assert(region_rng_fields(test_rgn_region,f,&c,1) && c==2 && f[0].index==0 && f[1].index==2 && region_rng_walks==1 && !region_rng_memo_hits);
+        test_rgn_due(2,12.5);
+        assert(region_rng_fields(test_rgn_region,f,&c,1) && c==2 && f[1].index==2 && f[1].due==test_rgn_get_bits(2,REGION_RNG_DUE) &&
+               region_rng_walks==1 && region_rng_memo_hits==1);
+        *(void**)test_rgn_fields[2]=image+0x2c4b108;   /* now another field type at the same address: walked again */
+        assert(region_rng_fields(test_rgn_region,f,&c,1) && c==1 && f[0].index==0 && region_rng_walks==2);
+        *(void**)test_rgn_fields[2]=image+REGION_RNG_FIELD_VTABLE;test_rgn_vector[1]=(uintptr_t)test_rgn_fields[1];
+        *(void**)test_rgn_fields[1]=image+REGION_RNG_FIELD_VTABLE;   /* another entry: walked again, three now */
+        assert(region_rng_fields(test_rgn_region,f,&c,1) && c==3 && region_rng_walks==3);
+        assert(region_rng_fields(test_rgn_region,f,&c,1) && c==3 && region_rng_walks==3 && region_rng_memo_hits==2);
+        test_rgn_reset();test_rgn_layout(REGION_RNG_FIELD_CAP+2);   /* nine DamageFields: one over the cap, every call */
+        assert(region_rng_fields(test_rgn_region,f,&c,1) && c==REGION_RNG_FIELD_CAP && region_rng_field_overflow==1);
+        assert(region_rng_fields(test_rgn_region,f,&c,1) && c==REGION_RNG_FIELD_CAP && region_rng_field_overflow==2 && region_rng_memo_hits==1);
+        assert(region_rng_fields(test_rgn_region,f,&c,0) && region_rng_field_overflow==2);   /* the record's walk counts none */
+        test_rgn_vector[3]=0;assert(!region_rng_fields(test_rgn_region,f,&c,1) && !c);   /* a null entry: unreadable */
+    }
+    /* Many regions at once (the flight's 461 a tick): after one walk each, every one is found again. */
+    {   static unsigned char regions[600][0x300];region_rng_field_t f[REGION_RNG_FIELD_CAP];unsigned c=0;
+        test_rgn_reset();test_rgn_layout(3);
+        for(unsigned r=0;r<600;r++) memcpy(regions[r],test_rgn_region,sizeof(regions[r]));
+        for(unsigned r=0;r<600;r++) assert(region_rng_fields(regions[r],f,&c,1) && c==2);
+        const LONG64 walks=region_rng_walks;assert(walks==600);
+        for(unsigned r=0;r<600;r++) assert(region_rng_fields(regions[r],f,&c,1) && c==2);
+        assert(region_rng_memo_hits>=570 && region_rng_walks-walks<=30);   /* two ways: a few sets get three regions */
+    }
 
     /* Rows: format, eviction marker, end, worst width. */
     test_rgn_reset();test_rgn_layout(3);word=0x1111;test_rgn_call(&word);

@@ -36,6 +36,7 @@ CLAIM = {'kind': 2, 'observe16': 0xbeef, 'projectile': '0123456789abcdef', 'targ
 CLAIM_HEX = ('12' '00' 'efbe' 'efcdab8967452301' 'd56a170000000000' 'f8ff' 'ff7f' '0800')
 HITS = '01' + CLAIM_HEX
 OCTREE = '05000000' + '0d' + '00' * 15                                 # nav octree report: W=5, index 6, 8 and 9 built
+NAVMESH = '21030000'                                                   # nav mesh report: the build taken at 801 is done here
 # Stock piloting record v3 (lockstep_pilot_stock.h): flags active, capture 0x0102, no cursor, aim or view, one state event BOOST=1.
 STOCK = '04' + '01' + '0201' + '00' * 24 + '00' + '00' * 13 + '01' + '1140' + '01000000'
 UI = '01' + '6400' + '01' + '0102' + '0100'   # UI replay section v1 (lockstep_ui_replay.h): capture 100, one travel start
@@ -59,7 +60,8 @@ def lua_result(value):
 
 
 def lua_sections(table):
-    return {k: table[k] for k in ('pilot', 'chat', 'hits', 'join', 'octree', 'orders', 'stock', 'ui', 'ffi', 'hybrid') if table[k] is not None}
+    return {k: table[k] for k in ('pilot', 'chat', 'hits', 'join', 'navmesh', 'octree', 'orders', 'stock', 'ui', 'ffi', 'hybrid')
+            if table[k] is not None}
 
 
 def blob(*parts):
@@ -88,6 +90,11 @@ VALID = {
     'hits+octree+orders': (container((0x48, HITS), (0x4f, OCTREE), (0x50, ORDERS)), {'hits': HITS, 'octree': OCTREE, 'orders': ORDERS}),
     'all+octree': (container((0x01, PILOT), (0x48, HITS), (0x4f, OCTREE), (0x50, ORDERS)),
                    {'pilot': PILOT, 'hits': HITS, 'octree': OCTREE, 'orders': ORDERS}),
+    # The nav mesh report (kind 0x4e, lockstep_nav_mesh.h 'agreed') sits between the hot join record and the octree report.
+    'navmesh': (container((0x4e, NAVMESH)), {'navmesh': NAVMESH}),
+    'hits+navmesh+octree+orders': (container((0x48, HITS), (0x4e, NAVMESH), (0x4f, OCTREE), (0x50, ORDERS)),
+                                   {'hits': HITS, 'navmesh': NAVMESH, 'octree': OCTREE, 'orders': ORDERS}),
+    'join+navmesh': (container((0x4a, JOIN), (0x4e, NAVMESH)), {'join': JOIN, 'navmesh': NAVMESH}),
     # The stock piloting record (kind 0x53) has no legacy form: alone it is a container, last in wire order.
     'stock': (container((0x53, STOCK)), {'stock': STOCK}),
     'pilot+stock': (container((0x01, PILOT), (0x53, STOCK)), {'pilot': PILOT, 'stock': STOCK}),
@@ -121,6 +128,8 @@ INVALID = [
     (container((0x4f, OCTREE[:-2])), 'octree_length'), (container((0x4f, OCTREE + '00')), 'octree_length'),
     (container((0x50, ORDERS), (0x4f, OCTREE)), 'order'), (container((0x4f, OCTREE), (0x48, HITS)), 'order'),
     (container((0x4f, OCTREE), (0x4f, OCTREE)), 'order'),
+    (container((0x4e, NAVMESH[:-2])), 'navmesh_length'), (container((0x4e, NAVMESH + '00')), 'navmesh_length'),
+    (container((0x4f, OCTREE), (0x4e, NAVMESH)), 'order'), (container((0x4e, NAVMESH), (0x4a, JOIN)), 'order'),
     (container((0x53, '02' + STOCK[2:])), 'stock_version'), (container((0x53, STOCK), (0x50, ORDERS)), 'order'),
     (container((0x53, STOCK), (0x53, STOCK)), 'order'),
     (container((0x55, '02' + UI[2:])), 'ui_version'), (container((0x55, UI), (0x53, STOCK)), 'order'),
@@ -230,7 +239,7 @@ class CodecTests(unittest.TestCase):
             with self.subTest(blob=text[:24]):
                 try:
                     sections = ref.decode(text)
-                    self.assertEqual(line, 'OK ' + ' '.join(sections.get(k, '-') for k in ('pilot', 'chat', 'hits', 'join', 'octree', 'orders', 'stock', 'ui', 'ffi', 'hybrid')) + ' ' +
+                    self.assertEqual(line, 'OK ' + ' '.join(sections.get(k, '-') for k in ('pilot', 'chat', 'hits', 'join', 'navmesh', 'octree', 'orders', 'stock', 'ui', 'ffi', 'hybrid')) + ' ' +
                                      (ref.encode(sections) or '-'))
                 except ref.Refused as error:
                     self.assertEqual(line, 'NO ' + str(error))
@@ -269,7 +278,7 @@ int main(void){char line[2048];
   input_sections s;const char *why;
   if(!input_mux_decode(b,m,&s,&why)){printf("NO %s\n",why);continue;}
   unsigned char again[512];size_t r=input_mux_encode(&s,again,sizeof again);
-  fputs("OK ",stdout);hex(s.pilot,s.pilot_len);putchar(' ');hex(s.chat,s.chat_len);putchar(' ');hex(s.hits,s.hits_len);putchar(' ');hex(s.join,s.join_len);putchar(' ');hex(s.octree,s.octree_len);putchar(' ');
+  fputs("OK ",stdout);hex(s.pilot,s.pilot_len);putchar(' ');hex(s.chat,s.chat_len);putchar(' ');hex(s.hits,s.hits_len);putchar(' ');hex(s.join,s.join_len);putchar(' ');hex(s.navmesh,s.navmesh_len);putchar(' ');hex(s.octree,s.octree_len);putchar(' ');
   hex(s.orders,s.orders_len);putchar(' ');hex(s.stock,s.stock_len);putchar(' ');hex(s.ui,s.ui_len);putchar(' ');hex(s.ffi,s.ffi_len);putchar(' ');hex(s.hybrid,s.hybrid_len);putchar(' ');hex(again,r);putchar('\n');
  }
  return 0;}
@@ -380,19 +389,23 @@ class MuxTests(unittest.TestCase):
         # A priority list from before the section keeps working (the report goes last); one naming it is taken as is.
         self.lua.execute("M.set_priority({'hits','pilot','orders'});a=table.concat(M.priority,',')")
         self.lua.execute("M.set_priority({'octree','hits','pilot','orders'});b=table.concat(M.priority,',')")
-        self.assertEqual((g.a, g.b), ('join,stock,ui,ffi,hits,chat,pilot,orders,octree,hybrid', 'join,stock,ui,ffi,octree,hits,chat,pilot,orders,hybrid'))
+        self.assertEqual((g.a, g.b), ('join,stock,ui,ffi,hits,chat,pilot,orders,navmesh,octree,hybrid',
+                                      'join,stock,ui,ffi,navmesh,octree,hits,chat,pilot,orders,hybrid'))
+        # The nav mesh report may be listed too; unlisted it is offered just before the octree report.
+        self.lua.execute("M.set_priority({'navmesh','hits','pilot','orders'});g=table.concat(M.priority,',')")
+        self.assertEqual(g.g, 'join,stock,ui,ffi,navmesh,hits,chat,pilot,orders,octree,hybrid')
         # Stock may be listed too; unlisted it is offered first (it flies a slot).
         self.lua.execute("M.set_priority({'pilot','stock','orders','hits'});c=table.concat(M.priority,',')")
-        self.assertEqual(g.c, 'join,pilot,stock,ui,ffi,orders,hits,chat,octree,hybrid')
+        self.assertEqual(g.c, 'join,pilot,stock,ui,ffi,orders,hits,chat,navmesh,octree,hybrid')
         # The hybrid record may be listed too; unlisted it comes after everything else.
         self.lua.execute("M.set_priority({'hybrid','hits','pilot','orders'});d=table.concat(M.priority,',')")
-        self.assertEqual(g.d, 'join,stock,ui,ffi,hybrid,hits,chat,pilot,orders,octree')
+        self.assertEqual(g.d, 'join,stock,ui,ffi,hybrid,hits,chat,pilot,orders,navmesh,octree')
         # Hot join records may be listed too; unlisted they are offered first.
         self.lua.execute("M.set_priority({'hits','pilot','orders','join'});e=table.concat(M.priority,',')")
-        self.assertEqual(g.e, 'stock,ui,ffi,hits,chat,pilot,orders,join,octree,hybrid')
+        self.assertEqual(g.e, 'stock,ui,ffi,hits,chat,pilot,orders,join,navmesh,octree,hybrid')
         # The chat (presentation only) may be listed too; unlisted it follows the hit claims.
         self.lua.execute("M.set_priority({'chat','hits','pilot','orders'});f=table.concat(M.priority,',')")
-        self.assertEqual(g.f, 'join,stock,ui,ffi,chat,hits,pilot,orders,octree,hybrid')
+        self.assertEqual(g.f, 'join,stock,ui,ffi,chat,hits,pilot,orders,navmesh,octree,hybrid')
 
     def test_registration_owner_tags_and_malformed_proposals_fail_closed(self):
         self.lua.execute("M.register('orders','orders',section('orders',{}))")
@@ -443,7 +456,7 @@ class ProbeClient:
     """One synthetic client: the real probe, input multiplexer, orders core/glue and hit carrier under
     LuaJIT; a mocked gate with wire piloting (protocol 3, three clients)."""
 
-    def __init__(self, slot, octree=False):
+    def __init__(self, slot, octree=False, navmesh=False):
         self.slot = slot
         lua = self.lua = LuaRuntime(unpack_returned_tuples=True)
         cfg = {'native_gate_defaults': False, 'native_gate_test': True, 'test_profile': '45841', 'slot': f'p{slot}', 'native_gate_hash': 'clock',
@@ -457,6 +470,9 @@ class ProbeClient:
                'native_gate_hit_claims': 'carry'}
         if octree:
             cfg['native_gate_nav_octree'] = 'agreed'
+        if navmesh:
+            cfg['native_gate_nav_mesh'] = 'async'
+            cfg['native_gate_nav_mesh_release'] = 'agreed'
         lua.execute('X4LAN_CONFIG=' + json_to_lua(cfg))
         lua.execute('''X4LAN_CONFIG.native_gate_hit_claims_script={
           [2]={[2]={{kind=2,back=0,projectile='00000000000000b1',target='000000000000a003',point={0,0,8}}}},
@@ -511,6 +527,18 @@ class ProbeClient:
           gate.nav_octree_agree=function(tick,n,payloads) octree_agreed[#octree_agreed+1]=tick..'/'..n..'/'..payloads
             return 'OCT_1|'..tick..'|'..payloads end
         ''')
+        # Nav mesh 'agreed' release (mocked gate): slot 2 and 3 report the build taken at 801 from tick 2, slot 1 from tick 4;
+        # the agreement returns the constant receipt and keeps what it was handed.
+        lua.execute('''
+          navmesh_agreed={};navmesh_armed=nil
+          gate.nav_mesh=function(mode,model,pose,release) navmesh_armed=mode..':'..tostring(release);return 1 end
+          gate.nav_mesh_status=function() return 'mode=async installed=1' end
+          gate.nav_mesh_row=function() return nil end
+          gate.nav_mesh_frame=function() return 'NMESH_A1:test' end
+          gate.nav_mesh_window=function() return 1 end
+          gate.nav_mesh_report=function() if state.issued>=(SLOT==1 and 4 or 2) then return '21030000' end end
+          gate.nav_mesh_agree=function(tick,n,payloads) navmesh_agreed[#navmesh_agreed+1]=tick..'/'..n..'/'..payloads;return 'NMA_1' end
+        ''')
         for source in (MUX, ORDERS_CORE, ORDERS_GLUE, PROBE):
             lua.execute(source)
         lua.execute('update();update();update()')                       # arms before loading
@@ -552,6 +580,32 @@ class ProbeThreeClientTests(unittest.TestCase):
         self.assertTrue(all(h == hashes[0] for h in hashes))
         self.assertIn('|octree:3/60|OCT_1|2|', hashes[0][1])
 
+
+    def test_nav_mesh_reports_ride_the_blob_before_the_octree_report_and_agree_identically(self):
+        clients = [ProbeClient(k, octree=True, navmesh=True) for k in (1, 2, 3)]
+        inputs, blobs = ['', '', ''], {}
+        for tick in range(1, 6):
+            blobs[tick] = [c.tick(tick, inputs) for c in clients]
+            inputs = blobs[tick]
+        for c in clients:
+            logs = c.values('logs')
+            self.assertFalse(any('ERROR' in line for line in logs), [line for line in logs if 'ERROR' in line])
+            self.assertTrue(any('INPUT_SECTION ARMED section=navmesh owner=navmesh' in line for line in logs))
+            self.assertTrue(any(line.endswith('NAV_MESH_ARMED mode=async release=agreed') for line in logs))
+            self.assertEqual(c.lua.globals().navmesh_armed, 'async:agreed')
+        # Slot 2's tick-2 blob: pilot, hits, the nav mesh report, the octree report, orders, in kind order.
+        self.assertEqual(list(ref.decode(blobs[2][1])), ['pilot', 'hits', 'navmesh', 'octree', 'orders'])
+        self.assertEqual(ref.decode(blobs[2][1])['navmesh'], '21030000')
+        self.assertNotIn('navmesh', ref.decode(blobs[3][0]))
+        self.assertEqual(ref.decode(blobs[4][0])['navmesh'], '21030000')
+        # Every client handed the gate the same admitted reports; the receipt carries the section and its constant receipt.
+        agreed = [c.values('navmesh_agreed') for c in clients]
+        self.assertTrue(all(a == agreed[0] for a in agreed))
+        self.assertEqual(agreed[0][1], '2/3/,,')
+        self.assertEqual(agreed[0][2], '3/3/,21030000,21030000')
+        hashes = [[h for h in c.values('hashes') if h.startswith('CLOCK_ONLY_1')] for c in clients]
+        self.assertTrue(all(h == hashes[0] for h in hashes))
+        self.assertIn('|navmesh:2/8|NMA_1|octree:3/60|OCT_1|3|', hashes[0][2])
 
     def test_pilot_orders_and_hit_claims_share_one_blob_per_slot_on_three_clients(self):
         clients = [ProbeClient(k) for k in (1, 2, 3)]

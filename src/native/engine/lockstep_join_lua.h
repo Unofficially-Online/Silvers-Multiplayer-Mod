@@ -46,6 +46,25 @@ static int lua_join_lua(lua_State *L) {
     double tick=p_lua_tonumber(L,1);size_t length=0;const char *text=p_lua_tolstring(L,2,&length);
     p_lua_pushnumber(L,isfinite(tick) && floor(tick)==tick && tick>0 && join_lua_put((uint64_t)tick,text,length));return 1;
 }
+/* gate.traffic_active_state(): every traffic network's objects on, by zone (lockstep_traffic_rows.h tp_active_state; a saver's
+ * probe state 'traffic' at its frame T). gate.traffic_active_restore(text): a joiner's copy, for its restart at T+2. */
+static int lua_traffic_active_state(lua_State *L) {
+    static char out[65536];const int n=accept_ui()?tp_active_state(out,sizeof(out)):0;
+    if(n) p_lua_pushlstring(L,out,(size_t)n);else p_lua_pushnil(L);return 1;
+}
+/* gate.traffic_quiet_at(T): a present client's quiet traffic window for the join saving after T (lockstep_mass_traffic.h). */
+static int lua_traffic_quiet_at(lua_State *L) {
+    const double t=p_lua_tonumber(L,1);
+    p_lua_pushnumber(L,accept_ui() && isfinite(t) && floor(t)==t && t>0 && mt_quiet_at((uint64_t)t,stats.issued));return 1;
+}
+/* gate.traffic_pass_status(): the traffic pass status in full (diagnostic; the region status holds a cut copy). */
+static int lua_traffic_pass_status(lua_State *L) {
+    static char out[4096];out[0]=0;if(accept_ui()) tp_status(out,sizeof(out));p_lua_pushlstring(L,out,strlen(out));return 1;
+}
+static int lua_traffic_active_restore(lua_State *L) {
+    size_t length=0;const char *text=p_lua_tolstring(L,1,&length);
+    p_lua_pushnumber(L,accept_ui() && text && strlen(text)==length && tp_active_restore(text));return 1;
+}
 static int lua_join_lua_state(lua_State *L) {
     if(accept_ui() && join_rx.loaded) p_lua_pushlstring(L,join_rx.t.lua?join_rx.t.lua:"",join_rx.t.lua_len);else p_lua_pushnil(L);
     return 1;
@@ -117,6 +136,8 @@ static int lua_join_spwn(lua_State *L) {join_spwn_on=p_lua_tonumber(L,1)!=0.0;p_
 static int lua_join_defr(lua_State *L) {join_defr_on=p_lua_tonumber(L,1)!=0.0;p_lua_pushnumber(L,1);return 1;}
 /* gate.join_bclk(on): a joiner takes the session's body clock notes, so the animations running at T end at its ticks (BCLK). */
 static int lua_join_bclk(lua_State *L) {join_bclk_on=p_lua_tonumber(L,1)!=0.0;p_lua_pushnumber(L,1);return 1;}
+/* gate.join_hwcf(on): a joiner takes the session's highway access points, so its route planner picks the session's (HWCF). */
+static int lua_join_hwcf(lua_State *L) {join_hwcf_on=p_lua_tonumber(L,1)!=0.0;p_lua_pushnumber(L,1);return 1;}
 /* gate.join_pcsv(on): a joiner takes the session's PlayerControllers' own motion solvers (PCSV, default off). */
 static int lua_join_pcsv(lua_State *L) {join_pcsv_on=p_lua_tonumber(L,1)!=0.0;p_lua_pushnumber(L,1);return 1;}
 /* gate.join_conn(on): a joiner connects the NPC connections the session has connected and its load left without a partner

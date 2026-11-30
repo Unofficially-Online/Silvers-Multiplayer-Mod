@@ -85,15 +85,33 @@ static void travel_join_timing(uint64_t entered,uint64_t released,uint64_t joine
 /* ...and the post work's parts (path_release after the wait): the travel snapshot's splices, the world trace, the tempzone
  * grant, the path stamping, the command order's events, the spline routes (sum_post_*_us). */
 #define TRAVEL_POST_PARTS 6u
-static uint64_t travel_sum_post_part_us[TRAVEL_POST_PARTS];
+static uint64_t travel_sum_post_part_us[TRAVEL_POST_PARTS],travel_last_post_part_us[TRAVEL_POST_PARTS];
 static void travel_post_timing(const LARGE_INTEGER at[TRAVEL_POST_PARTS+1]) {
-    for(unsigned i=0;i<TRAVEL_POST_PARTS;i++)
-        if(at[i].QuadPart && at[i+1].QuadPart) travel_sum_post_part_us[i]+=travel_qpc_us((uint64_t)at[i].QuadPart,(uint64_t)at[i+1].QuadPart);
+    for(unsigned i=0;i<TRAVEL_POST_PARTS;i++) {
+        travel_last_post_part_us[i]=at[i].QuadPart && at[i+1].QuadPart?travel_qpc_us((uint64_t)at[i].QuadPart,(uint64_t)at[i+1].QuadPart):0;
+        travel_sum_post_part_us[i]+=travel_last_post_part_us[i];
+    }
 }
-static uint64_t travel_sum_pre_part_us[TRAVEL_PRE_PARTS];
+static uint64_t travel_sum_pre_part_us[TRAVEL_PRE_PARTS],travel_last_pre_part_us[TRAVEL_PRE_PARTS];
 static void travel_pre_timing(const LARGE_INTEGER at[TRAVEL_PRE_PARTS+1]) {
-    for(unsigned i=0;i<TRAVEL_PRE_PARTS;i++)
-        if(at[i].QuadPart && at[i+1].QuadPart) travel_sum_pre_part_us[i]+=travel_qpc_us((uint64_t)at[i].QuadPart,(uint64_t)at[i+1].QuadPart);
+    for(unsigned i=0;i<TRAVEL_PRE_PARTS;i++) {
+        travel_last_pre_part_us[i]=at[i].QuadPart && at[i+1].QuadPart?travel_qpc_us((uint64_t)at[i].QuadPart,(uint64_t)at[i+1].QuadPart):0;
+        travel_sum_pre_part_us[i]+=travel_last_pre_part_us[i];
+    }
+}
+/* The last pathing join's parts (us), for a per-tick row (PATH_JOIN, measurement): 0 when it took less than min_us. */
+static int travel_join_row(uint64_t min_us,char *out,size_t capacity) {
+    if(travel_rel_pre_us+travel_rel_wait_us+travel_rel_post_us<min_us) return 0;
+    static const char *const pre[TRAVEL_PRE_PARTS]={"trace","ai_sched","gravidar","settle","modules","tempzone","routes"};
+    static const char *const post[TRAVEL_POST_PARTS]={"tsnap","trace","tempzone","stamp","events","routes"};
+    int n=snprintf(out,capacity,"pre=%llu wait=%llu post=%llu head=%llu span=%llu tail=%llu",(unsigned long long)travel_rel_pre_us,
+                   (unsigned long long)travel_rel_wait_us,(unsigned long long)travel_rel_post_us,(unsigned long long)travel_head_us,
+                   (unsigned long long)travel_span_us,(unsigned long long)travel_tail_us);
+    for(unsigned i=0;i<TRAVEL_PRE_PARTS && n>0 && (size_t)n<capacity;i++)
+        n+=snprintf(out+n,capacity-(size_t)n," pre_%s=%llu",pre[i],(unsigned long long)travel_last_pre_part_us[i]);
+    for(unsigned i=0;i<TRAVEL_POST_PARTS && n>0 && (size_t)n<capacity;i++)
+        n+=snprintf(out+n,capacity-(size_t)n," post_%s=%llu",post[i],(unsigned long long)travel_last_post_part_us[i]);
+    return n>0 && (size_t)n<capacity?n:0;
 }
 static int travel_run_inline(travel_job_fn job,void *payload,unsigned char *tls) {
     if(!tls) {travel_stage="tls";return 0;}
@@ -123,12 +141,15 @@ static int travel_run_inline(travel_job_fn job,void *payload,unsigned char *tls)
     travel_pass_hash=hash;travel_pass_agents+=agents;travel_unmapped+=unmapped;++travel_batches;travel_stage="done";
     return 1;
 }
+static int ppar_on(void);static int ppar_record(void *payload);   /* lockstep_path_parallel.h */
 static int travel_queue_impl(travel_queue_fn queue,const void *job_thunk,const void *body,unsigned char *tls,
                              void *mgr,void *cb,void *payload,unsigned cat,unsigned prio) {
     if(!InterlockedCompareExchange(&travel_active,0,0) || !stats.active || boot_phase!=3 ||
        cb!=job_thunk || !travel_payload_ok(payload,body)) {
         InterlockedIncrement64(&travel_forwarded);return queue(mgr,cb,payload,cat,prio);
     }
+    /* native_gate_path_parallel (lockstep_path_parallel.h): only recorded here, run from RunPass's barrier wait. */
+    if(ppar_on()) return ppar_record(payload)?0:queue(mgr,cb,payload,cat,prio);
     /* Nothing has run if inlining refuses; the job is then queued natively. */
     if(!travel_run_inline((travel_job_fn)cb,payload,tls)) {InterlockedIncrement64(&travel_failures);return queue(mgr,cb,payload,cat,prio);}
     return 0;

@@ -11,6 +11,22 @@ SPEC.loader.exec_module(module)
 BASE = 'X4LAN_CONFIG.native_gate_snapshot_sha = "%s"\n' % ('a'*64)
 
 
+class BareNameValueTests(unittest.TestCase):
+    def failures(self, text):
+        return [f['rule'] for f in module.check(text)[1] if 'Lua name' in f['rule']]
+
+    def test_an_unquoted_word_is_refused_with_the_fix(self):
+        rules = self.failures(BASE+'X4LAN_CONFIG.native_gate_fire_hold = observe\n')
+        self.assertEqual(rules, ["native_gate_fire_hold=observe is a Lua name, not a string: quote it (native_gate_fire_hold='observe')"])
+        self.assertEqual(len(self.failures(BASE+'X4LAN_CONFIG.native_gate_present_rng = effect  -- a comment\n')), 1)
+        self.assertEqual(len(self.failures(BASE+'X4LAN_CONFIG.native_gate_x = math.huge\n')), 1)
+
+    def test_strings_numbers_booleans_tables_and_nil_pass(self):
+        for value in ("'observe'", '"slots"', '42', '-3.5', '0x10', 'true', 'false', 'nil', '{4200,4800}', "{'a','b'}", '[[raw]]'):
+            with self.subTest(value=value):
+                self.assertEqual(self.failures(BASE+'X4LAN_CONFIG.native_gate_fire_hold = %s\n' % value), [])
+
+
 class BulletCadenceOptionTests(unittest.TestCase):
     def failures(self, text):
         return [f['rule'] for f in module.check(text)[1] if 'bullet_cadence' in f['rule']]
@@ -309,11 +325,11 @@ class ViewPointsMaskOptionTests(unittest.TestCase):
         return [f['rule'] for f in module.check(text)[1] if 'view_points_mask' in f['rule']]
 
     def test_values_players_mode_and_snapshot(self):
-        for value in ('0', '1', '2', '15'):
+        for value in ('0', '1', '2', '15', '255'):
             with self.subTest(value=value):
                 self.assertEqual(self.failures(BASE+self.VIEW+'X4LAN_CONFIG.native_gate_view_points_mask = %s\n' % value), [])
         self.assertEqual(self.failures(BASE+'X4LAN_CONFIG.native_gate_view_points = true\nX4LAN_CONFIG.native_gate_view_points_mask = 1\n'), [])
-        for value in ('16', '-1', '1.5', 'true'):
+        for value in ('256', '-1', '1.5', 'true'):
             with self.subTest(value=value):
                 self.assertEqual(len(self.failures(BASE+self.VIEW+'X4LAN_CONFIG.native_gate_view_points_mask = %s\n' % value)), 1)
         self.assertEqual(len(self.failures(BASE+'X4LAN_CONFIG.native_gate_view_points_mask = 1\n')), 1)

@@ -23,7 +23,8 @@
  *   object's own slot-703 implementation once per viewpoint and returns the
  *   highest level (the native rules combine viewers by maximum).
  * Viewpoints, latched each admitted frame in slot 6 (gate.view_points_frame):
- * the resolved pilot slot ships in slot order (native_gate_pilot_slots), else
+ * the resolved pilot slot ships in slot order (native_gate_pilot_slots; a dead slot 2..N seated in its own
+ * spacesuit: that suit, view_dead_suit), else
  * the local player object (identical on all clients of a same-save census;
  * per client in real multiplayer, so use slots there). Until the first latch
  * the live player object is used. A changed set or viewpoint zone recomputes
@@ -89,6 +90,7 @@ static void *view_points[VIEW_MAX],*view_previous[VIEW_MAX],*view_previous_zone[
 static void (*view_before_refresh)(uint64_t tick);
 static uint64_t view_previous_zone_id[VIEW_MAX],view_sector_moves;
 static unsigned view_count,view_previous_count,view_latched,view_source; /* source: 0 none, 1 slots, 2 player object, 3 occupied ship */
+static unsigned view_suits;   /* dead slots' spacesuits in the latched set (view_dead_suit) */
 static uint64_t view_ids[VIEW_MAX],view_previous_ids[VIEW_MAX];
 /* Phantom players (native_gate_phantom_players, a measurement switch; the module is further down): the ships that stand in
  * for players who are not connected, latched with the view points and evaluated after them. */
@@ -743,7 +745,7 @@ static int view_arm(int mode) {
     unsigned char *universe=*(unsigned char*volatile*)(image+VIEW_UNIVERSE);
     *(volatile uint64_t *)(view_page+VIEW_PAGE_UNIVERSE)=(uint64_t)(uintptr_t)universe;
     view_tick=UINT64_MAX;view_calls=view_evaluations=view_differ=view_first_differ=view_refreshes=view_latches=view_unreadable=0;
-    view_latched=view_count=view_previous_count=view_source=0;view_restored=0;view_foreign=0;view_depth=0;
+    view_latched=view_count=view_previous_count=view_source=0;view_suits=0;view_restored=0;view_foreign=0;view_depth=0;
     memset(view_points,0,sizeof(view_points));memset(view_previous,0,sizeof(view_previous));memset(view_previous_zone,0,sizeof(view_previous_zone));
     memset(view_previous_zone_id,0,sizeof(view_previous_zone_id));view_sector_moves=0;view_point_floors=0;
     view_connect_calls=view_connect_raises=0;
@@ -922,7 +924,7 @@ static int view_source_arm(const char *name) {
     view_source_mode=mode;view_source_armed=1;
     view_ship_misses=0;return 1;
 }
-/* Measurement knob, DEFAULT OFF (native_gate_view_points_mask = 0..15, attention
+/* Measurement knob, DEFAULT OFF (native_gate_view_points_mask = 0..255, attention
  * study C9, reports/LOCKSTEP-ATTENTION-STUDY-20261101.txt): which pilot slots count
  * as view points, bit k-1 = slot k (without pilot slots bit 0 = the player object
  * or its ship). A masked slot is left out of the latched list on every client
@@ -939,7 +941,9 @@ static int view_source_arm(const char *name) {
  * and cannot fire (shoot_at needs 'visible'). players mode only; before the first
  * admitted frame, on the MoveWorker. Status: mask= masked= (slots left out, summed
  * over latches). */
-#define VIEW_MASK_ALL 0xfu
+/* Every pilot slot (29 Nov: 0xf until then, from when there were four slots; since 953b1303 'Up to 8 players' slots 5..8
+ * were masked by default: no view point, their surroundings at low attention). */
+#define VIEW_MASK_ALL ((1u<<PILOT_SLOTS)-1u)
 static unsigned view_slot_mask=VIEW_MASK_ALL;
 static uint64_t view_masked;
 static int view_mask_arm(double mask) {
@@ -1018,24 +1022,36 @@ static int view_frame(uint64_t tick) {
     __try {ok=view_frame_locked(tick);} __finally {LeaveCriticalSection(&view_lock);}
     return ok;
 }
+/* #111 (29 Nov): a dead slot 2..N seated in its own spacesuit (lockstep_pilot_death.h pdeath_suit_pass) has that suit as
+ * its view point, as a living slot has its ship. Until then a dead slot was none (reports/LOCKSTEP-SUIT-VIEW-20261101.txt
+ * left a seated suit's view point open), so a suit in a sector without another view point had nothing around it at the
+ * attention that brings its zone's objects and scene: the film's tide4, Tobi's window empty and black for the 10 s until
+ * his respawn. The death state and the seat change on every client in the same tick, and a hot join refuses a T with a
+ * dead slot (pjoin 'death_at_T'), so the set stays the same everywhere. Slot 1's suit is X4's own player's. */
+static unsigned char *view_dead_suit(unsigned k,uint64_t *runtime) {
+    if(!pdeath_armed || k<2 || k>PILOT_SLOTS) return NULL;
+    const pdeath_slot *d=&pdeath_slots[k-1];const pslot_slot *x=&pslots[k];
+    if(d->state!=PDEATH_DEAD || !d->in_suit || !x->seated || !x->ship || !x->runtime) return NULL;
+    *runtime=x->runtime;return x->ship;
+}
 /* refresh 0 (lockstep_join_passes.h: a joiner's latch at its admission, the main thread with the MoveWorker parked): the latch
  * without the attention refresh a change brings, which the session made long before; the latch at T+1 then finds the same
  * view points, as the session's does. */
 static int view_frame_latch(uint64_t tick,int refresh) {
-    void *points[VIEW_MAX];uint64_t ids[VIEW_MAX];unsigned n=0,source=0;const int first=!view_latched;
+    void *points[VIEW_MAX];uint64_t ids[VIEW_MAX];unsigned n=0,source=0,suits=0;const int first=!view_latched;
     /* Hybrid sectors: the split starts at this latch (every client alike); another client's owned slot is
      * no view point here, this client's own owned slot is, and evaluates only inside its sector. */
     const int hybrid_start=hyb_latch_begin(tick);int own_index=-1;
     if(pilot_slot_count) {
         source=1;
         for(unsigned i=0;i<pilot_slot_count && i<VIEW_MAX;i++) {
-            pilot_slot *s=&pilot_slots[i];uint64_t id=0;
-            if(!s->resolved || !s->object) continue;
+            pilot_slot *s=&pilot_slots[i];uint64_t id=0,want=s->runtime;unsigned char *object=s->resolved?s->object:NULL,*suit=NULL;
+            if(!object && !(object=suit=view_dead_suit(i+1,&want))) continue;
             if(!((view_slot_mask>>i)&1u)) {++view_masked;continue;}
             if(hyb_latch_skip(i)) continue;
-            if(!read_local(s->object+8,&id,8) || id!=s->runtime) {++view_unreadable;continue;}
+            if(!read_local(object+8,&id,8) || id!=want) {++view_unreadable;continue;}
             if(hyb_latch_own(i)) own_index=(int)n;
-            points[n]=s->object;ids[n]=id;++n;
+            points[n]=object;ids[n]=id;++n;suits+=suit!=NULL;
         }
     } else {
         unsigned char *universe=*(unsigned char*volatile*)(image+VIEW_UNIVERSE);void *p=NULL;uint64_t id=0;
@@ -1064,7 +1080,7 @@ static int view_frame_latch(uint64_t tick,int refresh) {
         for(unsigned i=0;i<view_count;i++) {view_previous[i]=view_points[i];view_previous_ids[i]=view_ids[i];}
         view_previous_count=view_count;
     }
-    memcpy(view_points,points,sizeof(points));memcpy(view_ids,ids,sizeof(ids));view_count=n;view_source=source;
+    memcpy(view_points,points,sizeof(points));memcpy(view_ids,ids,sizeof(ids));view_count=n;view_source=source;view_suits=suits;
     memcpy(view_previous_zone,zones,sizeof(zones));memcpy(view_previous_zone_id,zone_ids,sizeof(zone_ids));view_latched=1;++view_latches;
     hyb_view_index_set(own_index); /* before the refreshes: they evaluate with the split */
     if(refresh && changed && view_mode==VIEW_PLAYERS) {
@@ -1104,7 +1120,7 @@ static int view_status(char *out,size_t capacity) {
     int n=snprintf(out,capacity,"mode=%s armed=%ld installed=%d frame=%llu source=%s viewpoints=%u ids=%s calls=%llu evaluations=%llu "
         "levels=%s differ=%llu total_calls=%llu total_evaluations=%llu total_differ=%llu first_differ=%llu refreshes=%llu latches=%llu "
         "unreadable=%llu foreign=%lld restored=%d stage=%s failures=%lld triggers=%s:%llu/%llu/%llu/%llu/%llu blocked=%llu "
-        "source_mode=%s ship_misses=%llu cutscene=%llu/%llu/%llu/%llu callers=%s callers_other=%llu ui=%s:%llu/%llu/%llu/%llu/%llu/%llu ui_blocked=%llu ui_local=%llu mask=%x masked=%llu sector_moves=%llu phantoms=%u/%u moves=%llu gone=%llu point_floor=%llu connect=%d/%lld/%lld",
+        "source_mode=%s ship_misses=%llu cutscene=%llu/%llu/%llu/%llu callers=%s callers_other=%llu ui=%s:%llu/%llu/%llu/%llu/%llu/%llu ui_blocked=%llu ui_local=%llu mask=%x masked=%llu sector_moves=%llu phantoms=%u/%u moves=%llu gone=%llu point_floor=%llu connect=%d/%lld/%lld suits=%u",
         view_mode==VIEW_PLAYERS?"players":view_mode==VIEW_OBSERVE?"observe":"off",view_active,view_installed,
         (unsigned long long)(view_tick==UINT64_MAX?0:view_tick),view_source==1?"slots":view_source==2?"player":view_source==3?"ship":"none",view_count,
         view_count?ids:"-",(unsigned long long)(fresh?view_frame_calls:0),(unsigned long long)(fresh?view_frame_evaluations:0),levels,
@@ -1122,6 +1138,6 @@ static int view_status(char *out,size_t capacity) {
         (unsigned long long)view_ui_counts[VIEW_UI_RENDER],(unsigned long long)view_ui_counts[VIEW_UI_SLOT6],(unsigned long long)view_ui_counts[VIEW_UI_CAMERA],
         (unsigned long long)view_ui_blocked,(unsigned long long)view_ui_local,view_slot_mask,(unsigned long long)view_masked,(unsigned long long)view_sector_moves,
         view_extra_count,view_extra_players,(unsigned long long)view_extra_moves,(unsigned long long)view_extra_gone,(unsigned long long)view_point_floors,
-        view_connect_done,(long long)view_connect_raises,(long long)view_connect_calls);
+        view_connect_done,(long long)view_connect_raises,(long long)view_connect_calls,view_suits);
     return n>0 && (size_t)n<capacity?n:0;
 }

@@ -426,6 +426,9 @@ if cfg.native_gate_join then
  if cfg.native_gate_join_bclk then   -- a joiner takes the session's body clock notes (BCLK)
   assert(gate.join_bclk and gate.join_bclk(1)==1,'join bclk refused')
  end
+ if cfg.native_gate_join_hwcf then   -- a joiner takes the session's highway access points (HWCF)
+  assert(gate.join_hwcf and gate.join_hwcf(1)==1,'join hwcf refused')
+ end
  if cfg.native_gate_join_pcsv then   -- a joiner takes the session's PlayerControllers' own motion solvers (PCSV)
   assert(gate.join_pcsv and gate.join_pcsv(1)==1,'join pcsv refused')
  end
@@ -624,6 +627,21 @@ if cfg.native_gate_join then
    end)
   end
  end
+ -- The session's traffic objects on (lockstep_traffic_rows.h tp_active_state): a zone's traffic members are in no save, and a
+ -- joiner's objects switch on later by themselves, so its restart at T+2 also switches on what the session had on (jsn10).
+ if gate.traffic_active_state and gate.traffic_active_restore then
+  core.provide('traffic',function() return gate.traffic_active_state() or 'v1|-' end,function(text)
+   assert(gate.traffic_active_restore(text)==1,'traffic state refused '..tostring(text):sub(1,80))
+   DebugError('[X4LAN] NATIVE_GATE JOIN_TRAFFIC_RESTORED '..tostring(text):sub(1,300))
+   -- Diagnostic (native_gate_join_traffic_watch = true): the joiner's own objects on, by zone, for 12 ticks after the restart.
+   if cfg.native_gate_join_traffic_watch then
+    local base=gate.join_base and gate.join_base() or 0
+    X4LAN_JOIN_TRAFFIC_WATCH=function(tick)
+     if tick>=base+1 and tick<=base+12 then DebugError('[X4LAN] NATIVE_GATE JOIN_TRAFFIC_STATE tick='..tick..' '..tostring(gate.traffic_active_state()):sub(1,600)..' pass='..tostring(gate.traffic_pass_status and gate.traffic_pass_status())) end
+    end
+   end
+  end)
+ end
  join_client=core.client{slot=own,joiner=join_joiner~=nil,log=function(text) DebugError('[X4LAN] NATIVE_GATE '..text) end,
   arm=function(t,k,mask)
    -- Only the Windows gate writes the join package; the Linux gate's fork-save has no side table yet.
@@ -632,9 +650,12 @@ if cfg.native_gate_join then
   result=function()
    local r=gate.join_result()
    -- Where the saver's stop went (lockstep_join.h cap_ms: engine save/tables/ids/gone/fixture/world/hand-off; write_ms: the worker's build,
-   -- package's write and hash off the frame), once the result is final.
+   -- package's write and hash off the frame), once the result is final; pord_s: the pathing manager's queued Path orders at T
+   -- (count:classes), which run at T+1 on the session and are not in the save.
    if r and (r:match('^done|') or r:match('^failed|')) and gate.join_status then
-    DebugError('[X4LAN] NATIVE_GATE JOIN_SAVER_TIMES '..(tostring(gate.join_status()):match('save_us=%d+ capture_us=%d+ cap_ms=%S+ write_ms=%d+ cap_world=%S+') or '-'))
+    local s=tostring(gate.join_status())
+    DebugError('[X4LAN] NATIVE_GATE JOIN_SAVER_TIMES '..(s:match('save_us=%d+ capture_us=%d+ cap_ms=%S+ write_ms=%d+ cap_world=%S+') or '-')..
+     ' '..(s:match('pord_s=%S+') or 'pord_s=-'))
    end
    return r
   end,
@@ -670,6 +691,9 @@ if cfg.native_gate_join then
   -- Every client of the session, at the same record (lockstep_pilot_join.h): the cockpit bodies leave their rooms around
   -- the save at T, so X4's save holds one player (W1b). Without armed pilot modules there is nothing to take off.
   save_at=function(k,t,mask)
+   -- Every client of the session keeps mass traffic off around the save (lockstep_mass_traffic.h mt_quiet_at): no traffic members
+   -- in the save, every traffic object off on both sides; the joiner sets the same window at its admission.
+   if gate.traffic_quiet_at and gate.traffic_quiet_at(t)~=1 then DebugError('[X4LAN] NATIVE_GATE JOIN_TRAFFIC_QUIET refused T='..t) end
    -- native_gate_join_shape_refresh: every client of the session forgets its fixture shape holders after T+1 (lockstep_join.h)
    if cfg.native_gate_join_shape_refresh then assert(gate.join_shape_at and gate.join_shape_at(t)==t,'join shape refresh refused T='..t) end
    -- native_gate_nav_mesh 'async': every client of the session releases the nav helper build in flight at T and builds those
@@ -721,6 +745,14 @@ end
 -- Nav octrees 'agreed': this client's build report rides its blob (section 'octree', kind 0x4f, offered
 -- last so it waits a tick when the blob is full); every client agrees on the admitted reports and the gate
 -- shows an octree at the join of the tick every slot reported it built. The receipt joins the digest.
+-- Nav mesh 'agreed' release (native_gate_nav_mesh_release, lockstep_nav_mesh.h): while a build waits for agreement, a client
+-- that built it reports its take tick (section 'navmesh', kind 0x4e, 4 bytes); every client releases the build at the join of
+-- the admission at which every playing slot reported it, so no join waits for a late build. The receipt (NMA_1) joins the digest.
+if cfg.native_gate_nav_mesh=='async' and cfg.native_gate_nav_mesh_release=='agreed' then
+ input_section('navmesh','navmesh',{
+  apply=function(tick,inputs,n) return assert(gate.nav_mesh_agree(tick,n,table.concat(inputs,',')),'nav mesh agreement refused') end,
+  proposal=function() return gate.nav_mesh_report() end})
+end
 if cfg.native_gate_nav_octree=='agreed' then
  input_section('octree','octree',{
   apply=function(tick,inputs,n) return assert(gate.nav_octree_agree(tick,n,table.concat(inputs,',')),'nav octree agreement refused') end,
@@ -995,6 +1027,12 @@ function ticklog.loud_every(kind,text,notice,tick,every)
 end
 -- A refused arm or start: loud, the session does not start (the caller sets done).
 function ticklog.refuse(what,name) ticklog.loud('REFUSED',what,'the session could not start - refused '..what..(name and ' ('..name..')' or '')..' (see the log)') end
+-- Why an arming call of the gate did not answer 1: the gate has no such function (a gate DLL older than this probe:
+-- 28 Nov, a reused overlay with rk18's gate under the rk22 probe refused render_midstep) or what it answered.
+function ticklog.arm_why(gate,name,answer)
+ if type(gate[name])~='function' then return 'this gate has no '..name..', older than its probe' end
+ return 'the gate answered '..tostring(answer)
+end
 -- Best-effort rows of an abort or stop: a row that cannot be built says why instead of vanishing.
 function ticklog.try(fn,...)
  local ok,why=pcall(fn,...)
@@ -2678,7 +2716,12 @@ local function pilot_ship_rows(tick)
    local object=ffi.new('UniverseID',runtime)
    if ffi.C.IsComponentOperational(object) then
     local p=ffi.C.GetObjectPositionInSector(object)
-    if pilot_view.death_last then pilot_view.death_last[slot]={x=p.x,y=p.y,z=p.z,yaw=math.deg(p.yaw),pitch=math.deg(p.pitch),roll=math.deg(p.roll)} end
+    if pilot_view.death_last then
+     -- its sector with the pose (#111): a dead slot's suit is built where its ship last flew, not in the start's sector
+     local sector=GetComponentData(ConvertStringToLuaID(tostring(runtime)),'sectorid')
+     sector=sector and (tostring(ConvertIDTo64Bit(sector)):gsub('ULL$','')) or nil
+     pilot_view.death_last[slot]={x=p.x,y=p.y,z=p.z,yaw=math.deg(p.yaw),pitch=math.deg(p.pitch),roll=math.deg(p.roll),sector=sector}
+    end
     -- A slot in its own spacesuit (lockstep_pilot_death.h pvehk_*): how far its home ship is, for its way home. From the
     -- positions this row declares, in every client's frame of this tick; another sector or no ship: none (-1).
     local home=gate.pilot_death_home and gate.pilot_death_home(slot)
@@ -2931,12 +2974,14 @@ local function death_arm(delay,start,suit)
 end
 -- A slot's spacesuit, as X4's eject builds its own player's: up from where the ship died, its pose kept.
 local DEATH_SUIT_UP=100
--- ship: the living ship the slot leaves through its airlock (its sector is the suit's; a dead ship's is the noted one).
+-- ship: the living ship the slot leaves through its airlock (its sector is the suit's). A dead ship's: the sector of its
+-- last pose (#111, 28 Nov tide4: Tobi died in Avarice IV and his suit was built in Argon Prime, the sector noted at the
+-- start, at the coordinates of Avarice: alone, no view point near, his window black for the 10 s until the respawn).
 local function death_suit(slot,ship)
  local last=assert(pilot_view.death_last[slot],'pilot death: no last pose for slot '..slot)
  death.suits[slot]=(death.suits[slot] or 0)+1
  AddUITriggeredEvent('X4LAN_PilotRespawn','Suit',{slotname=tostring(slot),seed=8000+100*slot+death.suits[slot],
-  object=ship and ConvertStringToLuaID(tostring(ship)) or nil,
+  object=ship and ConvertStringToLuaID(tostring(ship)) or nil,sector=last.sector and ConvertStringToLuaID(last.sector) or nil,
   x=last.x,y=last.y+DEATH_SUIT_UP,z=last.z,yaw=last.yaw,pitch=last.pitch,roll=last.roll})
 end
 local function death_note(slot)
@@ -3012,15 +3057,18 @@ end
 pilot_view.death_arm,pilot_view.death_frame=death_arm,death_frame
 -- R6 (reports/LOCKSTEP-JOIN-IN-WINDOW-20261104.txt section 8): the death module's window state for a joiner whose T is inside
 -- the window: the start poses (noted at the window start, where a respawn builds), the respawn and suit counters (their MD
--- seeds), the last poses (where a suit is built). The saver's at T; the joiner's restore replaces its own (empty: it never
--- saw the window start). Exact numbers: %.17g.
-local function death_pose_text(p) return string.format('%.17g,%.17g,%.17g,%.17g,%.17g,%.17g',p.x,p.y,p.z,p.yaw,p.pitch,p.roll) end
+-- seeds), the last poses (where a suit is built, with their sector's ID when known). The saver's at T; the joiner's
+-- restore replaces its own (empty: it never saw the window start). Exact numbers: %.17g.
+local function death_pose_text(p)
+ return string.format('%.17g,%.17g,%.17g,%.17g,%.17g,%.17g',p.x,p.y,p.z,p.yaw,p.pitch,p.roll)..(p.sector and ','..p.sector or '')
+end
 local function death_pose_parse(text)
  if text=='-' then return nil end
  local v={}
- for n in text:gmatch('[^,]+') do v[#v+1]=assert(tonumber(n),'join: pilot_death pose '..text) end
- assert(#v==6,'join: pilot_death pose '..text)
- return {x=v[1],y=v[2],z=v[3],yaw=v[4],pitch=v[5],roll=v[6]}
+ for n in text:gmatch('[^,]+') do v[#v+1]=n end
+ assert(#v==6 or (#v==7 and v[7]:match('^%d+$')),'join: pilot_death pose '..text)
+ for i=1,6 do v[i]=assert(tonumber(v[i]),'join: pilot_death pose '..text) end
+ return {x=v[1],y=v[2],z=v[3],yaw=v[4],pitch=v[5],roll=v[6],sector=v[7]}
 end
 function pilot_view.death_state()
  local parts={'v1'}
@@ -5075,6 +5123,7 @@ local function pilot_frame(s,tick)
    for _,k in ipairs(join.absent) do pilot_view.join_money(k,1,'open') end
   end
   if join_money_at[tick] then local k=join_money_at[tick];join_money_at[tick]=nil;pilot_view.join_money(k,0,'handover') end
+  if X4LAN_JOIN_TRAFFIC_WATCH then X4LAN_JOIN_TRAFFIC_WATCH(tick) end   -- diagnostic: a joiner's traffic objects on after its restart
   if type(w)=='table' and tick==w[1]+8 then
    local open={}
    for _,k in ipairs(type(join)=='table' and type(join.absent)=='table' and join.absent or {}) do open[k]=true end
@@ -5815,7 +5864,8 @@ local function frame()
     (cfg.native_gate_region_pass==true or cfg.native_gate_region_pass=='sync') and (not cfg.native_gate_runtime_ids or cfg.native_gate_runtime_ids_local==true),
     'native_gate_render_fps needs native_gate_tick_hz below it, a snapshot boot, native_gate_lookahead, serial pathing, radar serial, '..
     'the render RNG split, mass traffic and region pass sync and, with runtime IDs, their local lists')
-   if not (gate.render_frames and gate.render_frames(fps)==1) then ticklog.refuse('render_fps='..tostring(fps));done=true;return end
+   local answer=gate.render_frames and gate.render_frames(fps)
+   if answer~=1 then ticklog.refuse('render_fps='..tostring(fps)..': '..ticklog.arm_why(gate,'render_frames',answer));done=true;return end
    log('RENDER_FRAMES_ARMED fps='..fps)
   end
   -- native_gate_render_midstep (lockstep_render_midstep.h, default off): one more frame per step, drawn by the MoveWorker
@@ -5823,7 +5873,8 @@ local function frame()
   -- step. Display only, with the render-only frames' guards (docs/PIPELINING.md).
   if cfg.native_gate_render_midstep~=nil and cfg.native_gate_render_midstep~=false then
    assert(cfg.native_gate_render_midstep==true and cfg.native_gate_render_fps,'native_gate_render_midstep must be true and needs native_gate_render_fps')
-   if not (gate.render_midstep and gate.render_midstep(1)==1) then ticklog.refuse('render_midstep=true');done=true;return end
+   local answer=gate.render_midstep and gate.render_midstep(1)
+   if answer~=1 then ticklog.refuse('render_midstep=true: '..ticklog.arm_why(gate,'render_midstep',answer));done=true;return end
    log('RENDER_MIDSTEP_ARMED')
   end
   -- native_gate_render_camera / native_gate_render_motion (lockstep_render_display.h, default off): display transforms in
@@ -5945,6 +5996,13 @@ local function frame()
    assert(type(ms)=='number' and ms>=1 and ms<=50 and ms==math.floor(ms) and gate.sample_profile and gate.sample_profile_status and
     gate.sample_profile_row and gate.sample_profile(ms)==1,'sample profile refused '..tostring(gate.sample_profile_status and gate.sample_profile_status()))
    log('SAMPLE_PROFILE_ARMED ms='..ms)
+   -- native_gate_sample_spike_ms = S: one SAMPLE_SPIKE row for every step of S ms or more (its marks and top functions).
+   local spike=cfg.native_gate_sample_spike_ms
+   if spike~=nil then
+    assert(type(spike)=='number' and spike>=1 and spike<=10000 and spike==math.floor(spike) and gate.sample_spike_ms and
+     gate.sample_spike_ms(spike)==1,'sample spike refused')
+    log('SAMPLE_SPIKE_ARMED ms='..spike)
+   end
   end
   -- The 26 transcendental CRT math entries and the 3 compiler sin/cos helpers to
   -- the portable library (src/native/portable_math): the same bits on every CPU,
@@ -6100,6 +6158,29 @@ local function frame()
     type(mask)=='number' and (mask==2 or mask==3) and gate.travel_determinism and gate.travel_determinism()==1
    assert(armed, 'travel determinism refused '..tostring(gate.travel_determinism_status and gate.travel_determinism_status()))
    log('TRAVEL_DETERMINISM_ARMED')
+  end
+  -- The same agents in parallel, the inline mode's simulation exactly (lockstep_path_parallel.h): recorded by the travel
+  -- module's hook and run from RunPass's barrier wait by the pathing thread and native_gate_path_parallel helper
+  -- JobThreads, a formation (and a batch's unkeyed agents) on one thread in the inline order, every agent's events in that
+  -- order. Default off; a client's own choice (the same world with it or without).
+  -- native_gate_path_parallel = H (0..31) or true (7). native_gate_path_parallel_order: 'size' (default, largest first),
+  -- 'forward', 'reverse'. Test only:
+  -- native_gate_path_parallel_test = {slot, H[, order]}: that client alone takes H helpers (and the order); H = -1: that
+  -- client runs the inline mode (the mixed test: one client with the key, one without).
+  local ppar_test=cfg.native_gate_path_parallel_test
+  if ppar_test~=nil then
+   assert(type(ppar_test)=='table' and (#ppar_test==2 or #ppar_test==3) and type(ppar_test[1])=='number' and type(ppar_test[2])=='number' and
+    (#ppar_test==2 or type(ppar_test[3])=='string'),'path parallel test refused')
+  end
+  local ppar_mine=ppar_test~=nil and tonumber(tostring(cfg.slot or ''):match('%d+'))==ppar_test[1]
+  if (cfg.native_gate_path_parallel~=nil and cfg.native_gate_path_parallel~=false or ppar_mine) and not (ppar_mine and ppar_test[2]<0) then
+   local h,order=cfg.native_gate_path_parallel,cfg.native_gate_path_parallel_order or 'size'
+   if h==true or h==nil or h==false then h=7 end   -- true: seven helpers, eight threads with the pathing thread
+   if ppar_mine then h=ppar_test[2];if #ppar_test==3 then order=ppar_test[3] end end
+   assert(snapshot and cfg.native_gate_travel_determinism==true and cfg.native_gate_path_budget and type(h)=='number' and h%1==0 and h>=0 and h<=31 and
+    (order=='size' or order=='forward' or order=='reverse') and gate.path_parallel and gate.path_parallel(h,order)==1,
+    'path parallel refused '..tostring(gate.path_parallel_status and gate.path_parallel_status()))
+   log('PATH_PARALLEL_ARMED helpers='..h..' order='..order)
   end
   -- Parallel alternative: wingmen read their leader's pass-start travel flag
   -- from a per-pass snapshot; batch jobs stay on JobThreads. Default off.
@@ -6641,13 +6722,13 @@ local function frame()
     log('VIEW_POINTS_SOURCE_ARMED source='..src)
    end
    -- Measurement knob (attention study C9): which pilot slots count as view
-   -- points, bit k-1 = slot k (0..15; default all). A masked slot's sector runs
+   -- points, bit k-1 = slot k (0..255; default all eight). A masked slot's sector runs
    -- at the attention it would have without that player, on every client alike,
    -- so an A/B run measures the price of that slot's high-attention bubble. Not a
    -- play mode: a masked player's ship flies the low-attention model. Default off.
    if cfg.native_gate_view_points_mask~=nil and cfg.native_gate_view_points_mask~=false then
     local mask=cfg.native_gate_view_points_mask
-    assert(cfg.native_gate_view_points~='observe' and type(mask)=='number' and mask>=0 and mask<=15 and math.floor(mask)==mask and
+    assert(cfg.native_gate_view_points~='observe' and type(mask)=='number' and mask>=0 and mask<=255 and math.floor(mask)==mask and
      gate.view_points_mask and gate.view_points_mask(mask)==1,'view points mask refused')
     log('VIEW_POINTS_MASK_ARMED mask='..mask)
    end
@@ -7380,6 +7461,22 @@ local function frame()
     gate.gravidar_wide and gate.gravidar_wide_status and gate.gravidar_wide(mode)==1,'Gravidar wide refused')
    log('GRAVIDAR_WIDE_ARMED mode='..mode)
   end
+  -- The gated Gravidar pass beside the pathing pass (lockstep_gravidar.h): published where the gated frame publishes it,
+  -- joined right after the pathing join. Default off. Test only: native_gate_gravidar_overlap_test = {slot, on}: that
+  -- client alone takes on (true/false) instead.
+  if cfg.native_gate_gravidar_overlap~=nil or cfg.native_gate_gravidar_overlap_test~=nil then
+   local on=cfg.native_gate_gravidar_overlap==true
+   local t=cfg.native_gate_gravidar_overlap_test
+   if t~=nil then
+    assert(type(t)=='table' and #t==2 and type(t[1])=='number' and type(t[2])=='boolean','Gravidar overlap test refused')
+    if tonumber(tostring(cfg.slot or ''):match('%d+'))==t[1] then on=t[2] end
+   end
+   if on then
+    assert(snapshot and cfg.native_gate_radar_serial and cfg.native_gate_serial_pathing and gate.gravidar_overlap and
+     gate.gravidar_overlap()==1,'Gravidar overlap refused')
+    log('GRAVIDAR_OVERLAP_ARMED')
+   end
+  end
   -- Speech lines complete on the game clock (lockstep_npc_deadline.h), stop reason 120.
   if cfg.native_gate_speech_game_time then
    assert(snapshot and gate.speech_time and gate.speech_time()==1,'speech game time refused')
@@ -7619,6 +7716,14 @@ local function frame()
    assert(snapshot and (mode=='observe' or mode=='sync') and gate.character_play and gate.character_play_status and gate.character_play_row and
     gate.character_play(mode)==1,'character play refused '..tostring(gate.character_play_status and gate.character_play_status()))
    log('CHARACTER_PLAY_ARMED mode='..mode)
+   -- native_gate_character_keep = true (a session default with 'sync'): every asset the sync loads made resident is asked for again
+   -- every 30 ticks so it does not expire and load again (the flight's 449 ms step was a motion loaded a second time).
+   -- native_gate_character_keep_slot = k (test only, the mixed proof): only slot k keeps.
+   local keep_slot=cfg.native_gate_character_keep_slot
+   if cfg.native_gate_character_keep~=nil and (keep_slot==nil or keep_slot==tonumber(cfg.slot:sub(2))) then
+    assert(cfg.native_gate_character_keep==true and mode=='sync' and gate.character_keep and gate.character_keep(1)==1,'character keep refused')
+    log('CHARACTER_KEEP_ARMED')
+   end
   end
   -- Object navigation octrees are built on their own thread and published
   -- whenever a build ends (docking approach, pathing); 'sync' builds every
@@ -7650,14 +7755,24 @@ local function frame()
   -- native_gate_nav_mesh_pose 'sim' (a session default with 'async'): a build's gather runs on the join's thread and reads
   -- simulation poses (the live parent chain and the parts sampled at the join's time), never a client's published view
   -- caches; 'stock' or nil: X4's. native_gate_nav_mesh_watch (diagnostic): NAV_MESH_REQ_ROW per rebuild request and
-  -- NAV_MESH_GEOM_ROW per gathered geometry.
+  -- NAV_MESH_GEOM_ROW per gathered geometry. native_gate_nav_mesh_release 'agreed' ('async', protocol 3 wire): a build is
+  -- released at the first admission at which every playing client reported it built (the 'navmesh' section), at the latest
+  -- at its take + max(K, 900) ticks; 'model' or nil: at T + K.
   if cfg.native_gate_nav_mesh then
-   local mode,model,pose=cfg.native_gate_nav_mesh,cfg.native_gate_nav_mesh_model,cfg.native_gate_nav_mesh_pose
+   local mode,model,pose,release=cfg.native_gate_nav_mesh,cfg.native_gate_nav_mesh_model,cfg.native_gate_nav_mesh_pose,cfg.native_gate_nav_mesh_release
    assert(snapshot and (mode=='observe' or mode=='sync' or mode=='async') and (model==nil or (mode=='async' and type(model)=='string')) and
     (pose==nil or ((pose=='sim' or pose=='stock') and (pose~='sim' or mode~='observe'))) and
+    (release==nil or release=='model' or (release=='agreed' and mode=='async' and wire3 and gate.nav_mesh_report and gate.nav_mesh_agree)) and
     gate.nav_mesh and gate.nav_mesh_status and gate.nav_mesh_row and gate.nav_mesh_frame and (mode~='async' or gate.nav_mesh_window) and
-    gate.nav_mesh(mode,model,pose)==1,'nav mesh refused '..tostring(gate.nav_mesh_status and gate.nav_mesh_status()))
-   log('NAV_MESH_ARMED mode='..mode..(model and ' model='..model or '')..(pose and ' pose='..pose or ''))
+    gate.nav_mesh(mode,model,pose,release)==1,'nav mesh refused '..tostring(gate.nav_mesh_status and gate.nav_mesh_status()))
+   log('NAV_MESH_ARMED mode='..mode..(model and ' model='..model or '')..(pose and ' pose='..pose or '')..(release and ' release='..release or ''))
+   -- Test only: native_gate_nav_mesh_slow_ms = N with native_gate_nav_mesh_slow_slot = k: slot k's background builds take N ms longer.
+   local slow,slow_slot=cfg.native_gate_nav_mesh_slow_ms,cfg.native_gate_nav_mesh_slow_slot
+   if slow~=nil then
+    assert(type(slow)=='number' and slow>=0 and slow<=600000 and slow==math.floor(slow) and type(slow_slot)=='number' and
+     mode=='async' and gate.nav_mesh_slow,'nav mesh refused (slow)')
+    if slow_slot==tonumber(cfg.slot:sub(2)) then assert(gate.nav_mesh_slow(slow)==1,'nav mesh refused (slow)');log('NAV_MESH_SLOW ms='..slow) end
+   end
    if cfg.native_gate_nav_mesh_watch then
     assert(cfg.native_gate_nav_mesh_watch==true and gate.nav_mesh_watch and gate.nav_mesh_req_row and gate.nav_mesh_geom_row and
      gate.nav_mesh_watch()==1,'nav mesh refused (watch) '..tostring(gate.nav_mesh_status and gate.nav_mesh_status()))
@@ -8647,6 +8762,7 @@ local function frame()
    end
   end
   if cfg.native_gate_travel_determinism then log('TRAVEL_DETERMINISM_STOP '..tostring(gate.travel_determinism_status())) end
+  if cfg.native_gate_path_parallel~=nil and cfg.native_gate_path_parallel~=false then log('PATH_PARALLEL_STOP '..tostring(gate.path_parallel_status())) end
   if cfg.native_gate_travel_snapshot then log('TRAVEL_SNAPSHOT_STOP '..tostring(gate.travel_snapshot_status())) end
   if cfg.native_gate_path_transforms then log('PATH_TRANSFORMS_STOP '..tostring(gate.path_transforms_status())) end
   if cfg.native_gate_body_pose then log('BODY_POSE_STOP '..tostring(gate.body_pose_status())) end
@@ -8985,6 +9101,11 @@ local function frame()
   local split=gate.render_split and gate.render_split()
   ticklog.write('FRAME_TIMING tick='..tick..' '..tostring(gate.frame_timing())..' probe_us='..string.format('%.0f',probe_last_us or -1)..(split and ' '..split or ''))
  end
+ -- native_gate_path_join_rows = N (measurement): a PATH_JOIN row with the last pathing join's parts whenever it took N ms or more.
+ if cfg.native_gate_path_join_rows and gate.path_join_row then
+  local row=gate.path_join_row(cfg.native_gate_path_join_rows*1000)
+  if row then ticklog.write('PATH_JOIN tick='..tick..' '..row) end
+ end
  local pilot_receipt=cfg.native_gate_pilot_inputs and pilot_frame(s,tick)
  if profile then profile.mark('pilot') end
  if cfg.native_gate_attention_all then
@@ -8992,6 +9113,9 @@ local function frame()
  end
  if cfg.native_gate_sample_profile then
   ticklog.status('SAMPLE_PROFILE',tick,gate.sample_profile_status,'sample profile status unavailable')
+  if cfg.native_gate_sample_spike_ms and gate.sample_spike then
+   for _=1,16 do local row=gate.sample_spike();if not row then break end;ticklog.write('SAMPLE_SPIKE '..row) end
+  end
  end
  -- After the pilot slots resolved: latch this frame's viewpoints for the next frames.
  if cfg.native_gate_view_points then
@@ -9279,6 +9403,9 @@ local function frame()
   end
  end
  if cfg.native_gate_gravidar_wide then ticklog.status('GRAVIDAR_WIDE',tick,gate.gravidar_wide_status,'Gravidar wide status unavailable') end
+ if cfg.native_gate_gravidar_overlap~=nil or cfg.native_gate_gravidar_overlap_test~=nil then
+  ticklog.status('GRAVIDAR_OVERLAP',tick,gate.gravidar_overlap_status,'Gravidar overlap status unavailable')
+ end
  if cfg.native_gate_thread_rng_census then
   -- Native log lines are cut near 8 KiB: header plus rows in chunks of 40 threads.
   local census=assert(gate.thread_rng(),'thread RNG census unavailable')
@@ -9313,6 +9440,7 @@ local function frame()
   end
  end
  if cfg.native_gate_travel_determinism then ticklog.status('TRAVEL_DETERMINISM',tick,gate.travel_determinism_status,'travel determinism status unavailable') end
+ if cfg.native_gate_path_parallel~=nil and cfg.native_gate_path_parallel~=false then ticklog.status('PATH_PARALLEL',tick,gate.path_parallel_status,'path parallel status unavailable') end
  if cfg.native_gate_travel_snapshot then ticklog.status('TRAVEL_SNAPSHOT',tick,gate.travel_snapshot_status,'travel snapshot status unavailable') end
  if cfg.native_gate_path_transforms then
   ticklog.status('PATH_TRANSFORMS',tick,gate.path_transforms_status,'path transforms status unavailable')

@@ -58,10 +58,31 @@ the package build on a worker) were wrong: those runs had such a T.
    U::TargetSpeedController (0xe25cd0), which keep the same start transform at +0x20 (each getter pinned). Not
    U::StopAndAlignController or U::TowingMovementController (their pose follows another object). fjf1 (old order,
    T=6186): 0 mismatches after the handover, no object apart at the 6600 census.
-2. T=6140..6147, WIR-567 (Boron M gunboat, 0x8ee88): OPEN. It has a NavigationController at T on both sides (fjf3
-   watch), so the linear fix does not touch it; a navigation state the load rebuilds differently, to find with the
-   watch's pblk/agent rows as for GCC-006.
-3. T ~6890, TZG-441 (Xenon M solid miner, 0xa07e8): not rerun since the fix.
+2. T=6140..6147, WIR-567 (Boron M gunboat, 0x8ee88): FIXED (e053ebb9, DLL build-fj4). A Path order queued at T. It has a
+   NavigationController at T on both sides (fjf3 watch), so the linear fix does not touch it. JOIN_WATCH T+1..T+460
+   (fjn1, fjn2; old order, T=6147): position, controller, agent and command blocks equal after the admission at T+1
+   except the Agent's byte +0xf33, set at T+1 on the session only (cleared at T+5, when the pathing banks part and the
+   session alone takes a new target, MOTION_TARGET fjn3). Script RNG rows T+1..T+5 are equal on both sides and no
+   script names the ship or its pilot (fjn2); no AI move action queues a point for it (MOTION_ORDER, fjn3); the off
+   obstacle probe's due differs but stays off and unread. Every writer of +0xf33 is reached from a U::Path::*Order's
+   slot 1 or a flight model's update. Those orders go through U::Path::PathingManager::AddOrder (0xeacd40) into the
+   manager's list (*0x6cf21c8 +0xb8, size +0xc0), which 0xeace40 swaps out and runs once a frame: an order queued after
+   that point in step T runs at T+1 and is not in the save (the joiner's load queues its own, which PORD drops). The
+   saver's count at T (pord_s=, now in JOIN_SAVER_TIMES): fjn4 T=6147 pord_s=1:2c513b8=1, one AbortPathOrder (slot 1
+   0xe98040 -> 0xe89f10, a +0xf33 writer; the ship left travel at 6142, MOTION_EVENT stop_travel); fjn5 T=6120 (equal)
+   pord_s=0. Fix: the save boundary declines the save as busy while the list holds orders (lockstep_join.h
+   join_orders_pending, before X4's save: nothing is written), and the relay places a new SAVE_AT instead of failing
+   (native_gate_join.py BUSY_RETRIES 20; each try 34 ticks later here, ~1.2 s, the session does not pause).
+3. T ~6890, TZG-441 (Xenon M solid miner, 0xa07e8): equal with build-fj4 (fjn8 T=6890, not busy).
+
+With build-fj4 (overlay fjs17, old order; equal = every digest mismatch before the first census capture after T, none
+after it, as in every equal join):
+  fjn6  asked 6147: busy at 6147 (pord 1), 6181 (2), 6215 (5 AbortPathOrders), saved at 6249 (0); 350 mismatches =
+        6250..6599, equal
+  fjn7  asked 6140: busy at 6140 (6), saved at 6174 (0); 425 mismatches = 6175..6599, equal
+  fjn8  asked 6890: saved at 6890 (0); 309 mismatches = 6891..7199, equal
+Tests: tests/test_native_gate_join.py (busy once then saved and joined; busy every time fails after the retries);
+test_join_orders_pending (synthetic pathing manager) in the gate's native suite with --native-image.
 
 RESULTS (one PC, the host's and the joiner's X4 with up to three other sessions' clients beside them)
 -----------------------------------------------------------------------------------------------
@@ -72,7 +93,7 @@ RESULTS (one PC, the host's and the joiner's X4 with up to three other sessions'
   fjm1  early, asked at the menu     6154   9.3 s     1,568 ticks (55 s)     57.4 s         132 s      equal
   fje5  early, asked at X4 start     6135   9.2 s     1,722 ticks (60 s)     58.8 s         138 s      equal
   fje6  as fje5, 40 s slower link    6123  10.3 s     3,392 ticks (122 s)   122.8 s         265 s      equal
-  also equal: fje3 6114, fje10 6120, fjx2 6173, fje8 6178; parted (the finding): 6140, 6147, >= 6183, ~6890
+  also equal: fje3 6114, fje10 6120, fjx2 6173, fje8 6178; parted before the fixes (the findings): 6140, 6147, >= 6183, ~6890
   (equal: relay digest 0 mismatches from H to the run's end, ~900 ticks; world/hash parts differ before the first
    census capture after T as in every join, the known dead-temp-zone rows.)
 fje5: files staged 22 s after X4 started (save 11 s, fetch 8 s with the .gz in 5-6 s, check and stage 3 s), before X4
@@ -88,6 +109,7 @@ NOT DONE / OPEN
   cap_world (the world side table's slowest parts, ms): objects 807, srcs 314, lstn 289, sorts 247, attk 225, livef 156,
   viewf 153, kids 145; the other ~48 sections share the remaining ~2.7 s. No single hot spot: the next cut is running the
   independent sections in parallel inside the frame (the world is still then).
-- Finding 2 (a navigation-controller ship at T=6140..6147), finding 3 rerun, then a join sweep over T.
+- A join sweep over T with build-fj4 (only 6095..6186, 6890 tried). Orders queued every tick (a large battle) would
+  keep the save busy: after 20 tries the join fails (busy) rather than parting.
 - Kit/server flow: the master server (netplay) stores and serves j<T>.x4join.gz; serve.py and the saver's upload in
   lobby.py still carry the raw package only.

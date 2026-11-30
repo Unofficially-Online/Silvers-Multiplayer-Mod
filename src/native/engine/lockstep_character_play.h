@@ -95,6 +95,34 @@ static uint32_t cplay_caller_ordinal(uint64_t caller) {
 }
 static cplay_row cplay_ring[CPLAY_RING];
 static const char *cplay_stage="idle";
+/* Keep-alive (native_gate_character_keep = true, a session default with 'sync': a residency is masked by the sync loads
+ * above, so a client that keeps an asset and one that loads it again play at the same tick; 29 Nov laptop, slot 1 keeping
+ * and slot 2 not: the rk9 flight without and with the nav mesh 'agreed' release and the battle plan, all in sync with
+ * every census equal; no working set or private bytes more than the run-to-run spread, about 0.3 GB). The laptop's rk9 flight (29 Nov,
+ * client 2) loaded motion 0000000700000013 six times (52-449 ms; tick 4785: 449 ms, the run's longest step), each time
+ * after it had expired from the AssetManager: GetAssetIntern [F, 9.00] sets an entry's expiry (+0x18) at every access from
+ * the asset's own keep time (its vfunc +0x48) unless the entry's flag +0x20 & 4 holds it, and an expired entry reads as
+ * absent. Here every key this module loaded (a play's character or motion, a lookup's character) is asked for again
+ * every CPLAY_KEEP_TICKS while it is resident, on the gate's main thread between steps (the MoveWorker joined), through
+ * GetAssetIntern(manager, key, 0, 1) as the engine's own lookups ask: its expiry moves on and it stays loaded. A key that
+ * went absent anyway is dropped (its next load keeps it again). At most CPLAY_KEEP keys, the oldest replaced. Keys are
+ * this process's asset handles and never leave it. Status keep=on:keys:touches:dropped. */
+#define CPLAY_KEEP 128u
+#define CPLAY_KEEP_TICKS 30u
+#define CPLAY_GET_ASSET 0x14bab90u
+typedef uint64_t (*cplay_get_fn)(void *,uint64_t,uint32_t,uint32_t);
+static int cplay_keep_on;
+static uint64_t cplay_keep_keys[CPLAY_KEEP];
+static unsigned cplay_keep_count,cplay_keep_next;
+static uint64_t cplay_keep_touches,cplay_keep_dropped,cplay_keep_last=UINT64_MAX;
+static cplay_get_fn cplay_keep_get;   /* X4's GetAssetIntern (a test's own) */
+/* MoveWorker (a load just made the key resident); the main thread reads the list only while the MoveWorker is joined. */
+static void cplay_keep_add(uint64_t key) {
+    if(!cplay_keep_on) return;
+    for(unsigned i=0;i<cplay_keep_count;i++) if(cplay_keep_keys[i]==key) return;
+    if(cplay_keep_count<CPLAY_KEEP) {cplay_keep_keys[cplay_keep_count++]=key;return;}
+    cplay_keep_keys[cplay_keep_next]=key;cplay_keep_next=(cplay_keep_next+1u)%CPLAY_KEEP;
+}
 static int cplay_fail(const char *why) {cplay_stage=why;InterlockedIncrement64(&cplay_failures);return 0;}
 /* Admitted frames on the MoveWorker only. */
 static int cplay_live(void) {
@@ -120,7 +148,7 @@ static int cplay_load(const sorder_loader *loader,uint64_t key,unsigned timeout_
     if(waited!=WAIT_OBJECT_0) return cplay_fail(waited==WAIT_TIMEOUT?"sync_timeout":"sync_queue")-1;
     int after=cplay_residency(loader,key);
     if(after<0) return cplay_fail("asset_entry")-1;
-    if(after==CPLAY_RESIDENT) {++cplay_loads;return 1;}
+    if(after==CPLAY_RESIDENT) {++cplay_loads;cplay_keep_add(key);return 1;}
     ++cplay_unloaded;return 0;
 }
 /* How many calls with this character and motion came before in this tick (the key's ordinal). */
@@ -208,9 +236,38 @@ static void *cplay_lookup(void *self,void **out,uint64_t key,uint64_t a4,uint64_
     if(cplay_residency(&loader,key)!=CPLAY_ABSENT) return result;
     uint32_t us=0;
     InterlockedIncrement64(&cplay_lookup_absent);
-    if(cplay_load(&loader,key,CPLAY_WAIT_MS,&us)>0) {InterlockedIncrement64(&cplay_lookup_loaded);return original(self,out,key,a4,a5,a6);}
+    const int got=cplay_load(&loader,key,CPLAY_WAIT_MS,&us);
+    {   /* a row for the lookup's load too (motion 0, result 2 loaded / 3 not), so every sync load and its time is on record */
+        cplay_row r;memset(&r,0,sizeof(r));r.tick=stats.issued;r.character=key;r.mode=(uint8_t)cplay_mode;r.load_us=us;
+        r.before[0]=CPLAY_ABSENT;r.before[1]=CPLAY_INVALID;r.loaded[0]=got>0?1:2;r.result=got>0?2:3;r.ordinal=UINT32_MAX;
+        LONG64 at=InterlockedIncrement64(&cplay_rows)-1;cplay_ring[(uint64_t)at%CPLAY_RING]=r;
+    }
+    if(got>0) {InterlockedIncrement64(&cplay_lookup_loaded);return original(self,out,key,a4,a5,a6);}
     cplay_lookup_missed_key=key;cplay_lookup_missed_tick=stats.issued;
     return result;
+}
+/* Main thread, every tick of an admitted session (the MoveWorker joined): every CPLAY_KEEP_TICKS the kept keys asked for. */
+static void cplay_keep_frame_with(const sorder_loader *loader,uint64_t tick) {
+    if(!cplay_keep_on || !cplay_installed || cplay_mode!=CPLAY_SYNC || boot_phase!=3 || !cplay_keep_count) return;
+    if(cplay_keep_last!=UINT64_MAX && tick<cplay_keep_last+CPLAY_KEEP_TICKS) return;
+    cplay_keep_last=tick;
+    if(!loader->manager || !cplay_keep_get) return;
+    for(unsigned i=0;i<cplay_keep_count;) {
+        const int state=cplay_residency(loader,cplay_keep_keys[i]);
+        if(state==CPLAY_RESIDENT) {cplay_keep_get(loader->manager,cplay_keep_keys[i],0,1);++cplay_keep_touches;++i;continue;}
+        ++cplay_keep_dropped;   /* gone (or a key the manager no longer knows): out of the list */
+        cplay_keep_keys[i]=cplay_keep_keys[--cplay_keep_count];if(cplay_keep_next>cplay_keep_count) cplay_keep_next=0;
+    }
+}
+static void cplay_keep_frame(uint64_t tick) {
+    if(!cplay_keep_on || !cplay_keep_count) return;
+    const sorder_loader loader=sorder_native_loader();cplay_keep_frame_with(&loader,tick);
+}
+/* native_gate_character_keep, before or after arming: 1 on. */
+static int cplay_keep(int on) {
+    cplay_keep_on=on!=0;if(!cplay_keep_get) cplay_keep_get=(cplay_get_fn)(void *)(image+CPLAY_GET_ASSET);
+    if(!on) {cplay_keep_count=cplay_keep_next=0;}
+    return 1;
 }
 static void cplay_lookup_install(int on) {
     DWORD old,ignored;
@@ -279,12 +336,13 @@ static int cplay_row_text(uint64_t index,char *out,size_t cap) {
 static int cplay_status(char *out,size_t cap) {
     int n=snprintf(out,cap,"mode=%s installed=%d frame=%llu calls=%llu frame_calls=%llu native=%llu foreign=%lld resident=%llu absent=%llu "
         "invalid=%llu loads=%llu unloaded=%llu load_us=%llu max_load_us=%llu keyed=%llu declined=%llu draws=%llu uncounted=%llu overflow=%llu "
-        "rows=%lld restored=%d stage=%s failures=%lld lookup=%d/%lld/%lld",cplay_mode_name(),cplay_installed,(unsigned long long)stats.issued,
+        "rows=%lld restored=%d stage=%s failures=%lld lookup=%d/%lld/%lld keep=%d:%u:%llu:%llu",cplay_mode_name(),cplay_installed,(unsigned long long)stats.issued,
         (unsigned long long)cplay_calls,(unsigned long long)(cplay_tick==stats.issued?cplay_frame_calls:0),(unsigned long long)cplay_native,
         (long long)cplay_foreign,(unsigned long long)cplay_resident,(unsigned long long)cplay_absent,(unsigned long long)cplay_invalid,
         (unsigned long long)cplay_loads,(unsigned long long)cplay_unloaded,(unsigned long long)cplay_load_us,(unsigned long long)cplay_load_max_us,
         (unsigned long long)cplay_keyed,(unsigned long long)cplay_declined,(unsigned long long)cplay_draws,(unsigned long long)cplay_uncounted,
         (unsigned long long)cplay_overflow,(long long)cplay_rows,cplay_restored,cplay_stage,(long long)cplay_failures,
-        cplay_lookup_installed,(long long)cplay_lookup_absent,(long long)cplay_lookup_loaded);
+        cplay_lookup_installed,(long long)cplay_lookup_absent,(long long)cplay_lookup_loaded,cplay_keep_on,cplay_keep_count,
+        (unsigned long long)cplay_keep_touches,(unsigned long long)cplay_keep_dropped);
     return n>0 && (size_t)n<cap?n:0;
 }

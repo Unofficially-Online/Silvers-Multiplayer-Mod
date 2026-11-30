@@ -7459,6 +7459,7 @@ static void join_capture_ldc(join_tables *t) {
     if(t->nldc>1) qsort(t->ldc,t->nldc,sizeof(*t->ldc),join_ldc_cmp);
 }
 static void join_capture_nmesh(join_tables *t);   /* NMESH (lockstep_join.h, at join_admit_rid) */
+static void join_capture_hwcf(join_tables *t);    /* HWCF (below, after join_runtime_of) */
 static uint64_t join_nav_runtime(const join_tables *mine,uint64_t portable,int *ok);   /* NAV's (below) */
 static void join_admit_pbnk(const join_tables *s,const join_tables *mine) {
     unsigned read=0,write=0;
@@ -7741,6 +7742,7 @@ static int join_capture_world(join_tables *t,double now) {
     join_capture_dkey(t); JCW_MARK(dkey);            /* version 13: the keys of the dock door maps that are not empty */
     join_capture_defr(t); JCW_MARK(defr);            /* version 13: the posts the frame's last workers left on the deferred list */
     join_capture_bclk(t); JCW_MARK(bclk);            /* version 13: the body clock's notes of the people's running animations */
+    join_capture_hwcf(t); JCW_MARK(hwcf);            /* version 13: every highway's access points */
     join_capture_dron(t); JCW_MARK(dron);            /* version 13: the pending and user drone modes */
     join_capture_refp(t); JCW_MARK(refp);            /* version 13: the price lists to the hundredth */
     join_capture_spwn(t); JCW_MARK(spwn);            /* version 13: where field-spawned objects came from */
@@ -7778,6 +7780,138 @@ static uint64_t join_runtime_of(const join_tables *mine,uint64_t portable) {
     uint32_t lo=0,hi=mine->nids;
     while(lo<hi) {uint32_t mid=(lo+hi)/2;uint64_t p=mine->ids[mid].portable;if(p==portable) return mine->ids[mid].runtime;if(p<portable) lo=mid+1;else hi=mid;}
     return 0;
+}
+
+/* HWCF (v13, section 99; native_gate_join_hwcf on the joiner, a join default). A highway's access points. U::Highway keeps a vector
+ * of U::Junction at +0x650 ({begin, end, cap}; 0x20 bytes each: +0 the vtable 0x2b181b0, +8 its UniverseID, +0x10 the fraction
+ * along the spline, +0x18 the highway, counted) that the builder 0x5f52b0 appends (0x5f5200: one per zone, station or gate of the
+ * sector whose projection falls inside the tube, then the highway's entry and exit connections) when the highway is set up (its
+ * slots 568 and 578), and never refreshes. The route planner takes the access point nearest a position (0x5fb040, called from
+ * 0x5c5bf0..0x5c7c40). So the session holds its boot's lists and the joiner the lists its load builds from the zones of T.
+ * jsn38 (26 Nov): highway 888 held five points on the session and six on the joiner; ship 97757's route, planned at 3746 on both
+ * sides, took the access point at 0.685 on the session and 0.710 on the joiner, and the ship parted at 4778 (the digest at 4816).
+ * The saver writes every highway's points (fraction bits) in list order, a highway with none as one record of count 0, and counts
+ * the highways whose list does not read as Junctions of that highway (not carried). The joiner makes each list the session's at
+ * the admission, before the runtime ID skip: a Junction takes a UniverseID, and until the skip the joiner's own allocations come
+ * from its load list (block 29, lockstep_join_ids.h), so no ID the session hands out later moves. The session's fractions go
+ * into the joiner's Junctions in order; extra Junctions are destroyed by their destructor (slot 0 with flag 0, as Highway slot 587
+ * clears the list: it releases the highway and the ID, frees nothing); missing ones are built by X4's constructor 0x5bfff0 at the
+ * end, or by its insert 0x678360 when the vector is full, as 0x5f5200 appends. Pins (SHA-256): the constructor, the insert, the
+ * appender, the reader, the destructor and the destructor's body; every Junction's vtable and highway are checked before a write.
+ * Status hwcf=on:highways:equal:rewritten:built:destroyed:missing:why hwcf_cap=records:unread. */
+#define JOIN_HIGHWAY_VTABLE 0x2b091e0u     /* U::Highway */
+#define JOIN_HWCF_LIST 0x650u              /* U::Highway: the Junction vector {begin, end, cap} */
+#define JOIN_HWCF_JUNCTION_VT 0x2b181b0u   /* U::Junction */
+#define JOIN_HWCF_STRIDE 0x20u
+#define JOIN_HWCF_CTOR 0x5bfff0u           /* Junction(this, float fraction, Highway *) */
+#define JOIN_HWCF_INSERT 0x678360u         /* vector<Junction>::emplace(vector, at, const float *, Highway *const *) */
+#define JOIN_HWCF_DTOR 0x5c0060u           /* Junction slot 0 (this, flags) */
+typedef void *(*join_hwcf_ctor_fn)(void *self,float fraction,void *highway);
+typedef void *(*join_hwcf_insert_fn)(void *vector,void *at,const float *fraction,void *const *highway);
+typedef void *(*join_hwcf_dtor_fn)(void *self,unsigned flags);
+static int join_hwcf_on;
+static uint64_t join_hwcf_highways,join_hwcf_equal,join_hwcf_rewritten,join_hwcf_built,join_hwcf_destroyed,join_hwcf_missing;
+static uint32_t join_hwcf_unread;
+static const char *join_hwcf_why="-";
+static struct {join_hwcf_ctor_fn ctor;join_hwcf_insert_fn insert;join_hwcf_dtor_fn dtor;int pinned;} join_hwcf_fn;   /* tests */
+static int join_hwcf_cmp(const void *a,const void *b) {
+    const join_hwcf_rec *x=a,*y=b;
+    return x->portable!=y->portable?(x->portable<y->portable?-1:1):x->index!=y->index?(x->index<y->index?-1:1):0;
+}
+/* By highway, each once: count records (count at most JOIN_HWCF_MAX), index 0.., the same count; a highway with none one record. */
+static int join_hwcf_shape(const join_hwcf_rec *r,uint32_t n) {
+    for(uint32_t i=0;i<n;) {
+        const uint32_t span=r[i].count?r[i].count:1u;
+        if(!r[i].portable || r[i].count>JOIN_HWCF_MAX || span>n-i || (i && r[i-1].portable>=r[i].portable)) return 0;
+        for(uint32_t k=0;k<span;k++)
+            if(r[i+k].portable!=r[i].portable || r[i+k].index!=k || r[i+k].count!=r[i].count || (!r[i].count && r[i+k].frac)) return 0;
+        i+=span;
+    }
+    return 1;
+}
+/* A highway's list: its points' fractions in order, each a Junction of the image's vtable that names this highway. 0: not so. */
+static int join_hwcf_read(const unsigned char *highway,uint32_t frac[JOIN_HWCF_MAX],unsigned *n) {
+    uintptr_t v[3]={0,0,0};*n=0;
+    if(!join_read(highway+JOIN_HWCF_LIST,v,sizeof(v)) || (v[0]==0)!=(v[2]==0) || v[1]<v[0] || v[2]<v[1] ||
+       (v[1]-v[0])%JOIN_HWCF_STRIDE || (v[1]-v[0])/JOIN_HWCF_STRIDE>JOIN_HWCF_MAX) return 0;
+    const unsigned m=(unsigned)((v[1]-v[0])/JOIN_HWCF_STRIDE);
+    for(unsigned i=0;i<m;i++) {
+        uintptr_t e[4]={0,0,0,0};
+        if(!join_read((const unsigned char *)v[0]+(size_t)i*JOIN_HWCF_STRIDE,e,sizeof(e)) ||
+           e[0]!=(uintptr_t)image+JOIN_HWCF_JUNCTION_VT || e[3]!=(uintptr_t)highway) return 0;
+        frac[i]=(uint32_t)e[2];   /* +0x10 the float; +0x14 is padding the constructor leaves */
+    }
+    *n=m;return 1;
+}
+static int join_hwcf_is_highway(const unsigned char *object) {
+    uintptr_t vt=0;return object && join_read(object,&vt,8) && vt==(uintptr_t)image+JOIN_HIGHWAY_VTABLE;
+}
+static void join_capture_hwcf(join_tables *t) {
+    uint32_t cap=0,frac[JOIN_HWCF_MAX];join_hwcf_unread=0;
+    for(uint32_t i=0;i<t->nids;i++) {
+        unsigned char *object=t->ids[i].portable?join_object(t->ids[i].runtime):NULL;unsigned n=0;
+        if(!join_hwcf_is_highway(object)) continue;
+        if(!join_hwcf_read(object,frac,&n)) {++join_hwcf_unread;continue;}
+        for(unsigned k=0;k<(n?n:1u);k++) {
+            join_hwcf_rec r;memset(&r,0,sizeof(r));r.portable=t->ids[i].portable;r.index=(uint16_t)k;r.count=(uint16_t)n;r.frac=n?frac[k]:0u;
+            if(!JOIN_PUSH(t->hwcf,t->nhwcf,cap,r)) return;
+        }
+    }
+    if(t->nhwcf>1) qsort(t->hwcf,t->nhwcf,sizeof(*t->hwcf),join_hwcf_cmp);
+}
+static int join_hwcf_pins(void) {
+    static int done,ok;
+    if(join_hwcf_fn.pinned) return 1;   /* a test's own functions */
+    if(!done) {
+        done=1;
+        ok=hash_ok(image+JOIN_HWCF_CTOR,0x68,"c297fdd4186b6f6da6571fac2d529f8d478f39b8bae6a44ca9cd6d01c3e9c77e") &&
+           hash_ok(image+JOIN_HWCF_INSERT,0x13c,"5ef0191792803925e8113b3c5380d90af2a93db0b6df77bf23eb5d80113c476e") &&
+           hash_ok(image+0x5f5200u,0xac,"dad430e0dc497a279c2e77bc122ff24e7844fdc6cc42989b123e2b8181767fb4") &&      /* the appender */
+           hash_ok(image+0x5fb040u,0x146,"f4e1fa8001be9d6d7e940997d41a5b48e77f38b251034c12adf678704370051a") &&     /* the reader */
+           hash_ok(image+JOIN_HWCF_DTOR,0x77,"ff95d4b9641a908659bdae36acaea544a11365df18d70ecf997ada715247d765") &&
+           hash_ok(image+0x5c00e0u,0x60,"32a8f4ddb75c83768a005f593934de1e5abe5783f4aefbe6765df5a0869b2b86");          /* its body */
+        if(ok) {
+            join_hwcf_fn.ctor=(join_hwcf_ctor_fn)(void *)(image+JOIN_HWCF_CTOR);
+            join_hwcf_fn.insert=(join_hwcf_insert_fn)(void *)(image+JOIN_HWCF_INSERT);
+            join_hwcf_fn.dtor=(join_hwcf_dtor_fn)(void *)(image+JOIN_HWCF_DTOR);
+        }
+    }
+    return ok;
+}
+/* One highway's list to the session's want fractions (the joiner's own n read as have). */
+static void join_hwcf_apply(unsigned char *highway,const join_hwcf_rec *want,unsigned count,unsigned n) {
+    uintptr_t *v=(uintptr_t *)(highway+JOIN_HWCF_LIST);   /* {begin, end, cap}: read and shaped by join_hwcf_read */
+    const unsigned keep=n<count?n:count;
+    for(unsigned k=0;k<keep;k++) memcpy((unsigned char *)v[0]+(size_t)k*JOIN_HWCF_STRIDE+0x10u,&want[k].frac,4);
+    for(unsigned k=count;k<n;k++) {join_hwcf_fn.dtor((unsigned char *)v[0]+(size_t)k*JOIN_HWCF_STRIDE,0);++join_hwcf_destroyed;}
+    if(n>count) v[1]=v[0]+(uintptr_t)count*JOIN_HWCF_STRIDE;
+    for(unsigned k=n;k<count;k++) {
+        float f;memcpy(&f,&want[k].frac,4);void *self=highway;
+        if(v[1]==v[2]) join_hwcf_fn.insert(v,(void *)v[1],&f,&self);   /* moves the list and sets the vector */
+        else {join_hwcf_fn.ctor((void *)v[1],f,highway);v[1]+=JOIN_HWCF_STRIDE;}
+        ++join_hwcf_built;
+    }
+}
+static void join_admit_hwcf(const join_tables *s) {
+    join_hwcf_highways=join_hwcf_equal=join_hwcf_rewritten=join_hwcf_built=join_hwcf_destroyed=join_hwcf_missing=0;join_hwcf_why="-";
+    if(!join_hwcf_on || s->version<13) {join_hwcf_why="off";return;}
+    if(!s->nhwcf) {join_hwcf_why="none";return;}
+    if(!join_hwcf_pins()) {join_hwcf_why="pins";return;}
+    join_tables mine;memset(&mine,0,sizeof(mine));
+    if(!join_world_ids(&mine)) {join_tables_free(&mine);join_hwcf_why="ids";return;}
+    if(mine.nids>1) qsort(mine.ids,mine.nids,sizeof(*mine.ids),join_id_portable_cmp);
+    uint32_t have[JOIN_HWCF_MAX];
+    for(uint32_t i=0;i<s->nhwcf;) {   /* the package's shape: by highway, count records each (one for none) */
+        const join_hwcf_rec *r=&s->hwcf[i];const unsigned count=r->count,span=count?count:1u;unsigned n=0;
+        unsigned char *highway=join_object(join_runtime_of(&mine,r->portable));
+        ++join_hwcf_highways;i+=span;
+        if(!join_hwcf_is_highway(highway) || !join_hwcf_read(highway,have,&n)) {++join_hwcf_missing;continue;}
+        int same=n==count;
+        for(unsigned k=0;same && k<count;k++) same=have[k]==r[k].frac;
+        if(same) {++join_hwcf_equal;continue;}
+        join_hwcf_apply(highway,r,count,n);++join_hwcf_rewritten;
+    }
+    join_tables_free(&mine);
 }
 static void join_world_row(unsigned *rows,const char *format,...) {
     if(*rows>=JOIN_WORLD_ROWS || join_rx.nrows>=JOIN_ROWS) return;

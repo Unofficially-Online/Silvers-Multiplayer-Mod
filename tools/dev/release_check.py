@@ -224,6 +224,10 @@ def shown_figures(profile):
     the time between shown frames at the measured tick rate (None where the rows are missing)."""
     rates, ticks, tps = profile.get('rates') or {}, profile.get('ticks'), profile.get('tps')
     shown = rates.get('RENDER_DISPLAY.render_frames')
+    if shown is None and 'RENDER_DISPLAY.render_frames' in (profile.get('timing') or {}):
+        # the counter never rose in the window (perf_profile then keeps it as a level): no frame besides the step's own
+        # (28 Nov, the laptop solo at 24 ticks/s: the midstep skipped as behind in every step, shown 1 frame per tick)
+        shown = 0.0
     profile['frames_per_tick'] = 1 + shown if shown is not None else None
     span = (ticks[1] - ticks[0]) if isinstance(ticks, (list, tuple)) and len(ticks) == 2 else 0
     profile['rframes_n'] = rates['RENDER_FRAMES.rframes'] * span if 'RENDER_FRAMES.rframes' in rates and span else None
@@ -395,15 +399,27 @@ def lock_profiles(locks):
     return {PROFILE_IDS[(LOCK_INDEX[l] + i) % 8] for l in locks for i in (0, 1)}
 
 
+USER_PRIORITY = 'PRIORITY (user)'              # PROFILES.txt: the user's priority (the coordinator's notes)
+PRIORITY_LIFTED = 'showcase PRIORITY lifted'   # ... and the one phrase that ends it
+QUOTED = re.compile(r'"[^"]*"|\u201c[^\u201d]*\u201d')
+
+
+def unquoted(line):
+    """A note without its quoted text ("..."): what it quotes is not what it says."""
+    return QUOTED.sub('', line)
+
+
 class Locks:
     """mkdir/owner.txt/rmdir of the slots this run needs; waits its turn. want: 'one', 'two' or 'three'.
     first_profile() is X4LS_FIRST_PROFILE of the clients of what it holds."""
 
-    def __init__(self, name, what, root=None, log=print, poll=3, slots=None, beside_user=False, pause=None, skip_queue=False):
+    def __init__(self, name, what, root=None, log=print, poll=3, slots=None, beside_user=False, pause=None, skip_queue=False,
+                 during_priority=False):
         self.name, self.what, self.root, self.log, self.poll = name, what, Path(root or LOCKS), log, poll
         self.pause = Path(pause) if pause else None      # the runner's: WORK/PAUSE
         self.skip_queue = skip_queue          # a short solo (a session capture) the coordinator let past the queued pairs
         self.beside_user = beside_user        # one --solo X4 beside the user's game (only when the user allows it)
+        self.during_priority = during_priority   # a run the showcase asked for: it may start under the user's PRIORITY
         self.held, self.queued, self.index = [], False, None
         self.slots = set(slots) if slots else set(LOCK_INDEX)        # the slots this run may take
         self.three = THREE                    # the slots of a three-client run and its first profile's index
@@ -412,15 +428,31 @@ class Locks:
         return (self.root / 'USER-PLAYING.txt').exists()
 
     def showcase_priority(self):
-        """The latest UPDATE note of PROFILES.txt about the showcase, when it says PRIORITY and not DONE (the
-        coordinator's rule: no X4 starts anywhere then), else None."""
+        """The note of PROFILES.txt that holds every start now, else None (the coordinator's rules, 29 Nov):
+        - a note with 'PRIORITY (user)' holds until a later one says "showcase PRIORITY lifted", that exact phrase
+          (a "NOT lifted", or another rule LIFTED, ends nothing: 01:40's delete rule); a run the showcase asked for
+          (--during-priority) may start under it;
+        - the latest UPDATE note about the showcase holds while it says PRIORITY and not DONE (its one-turn takes),
+          for every run.
+        Quoted text counts for neither: a PRIORITY note that quotes the DONE words or the lift phrase ends nothing."""
         try:
             text = (self.root / 'PROFILES.txt').read_text(encoding='utf-8', errors='replace')
         except OSError:
             return None
-        notes = [l.strip() for l in text.splitlines() if l.startswith('UPDATE') and 'showcase' in l.lower()]
+        lines = [l.strip() for l in text.splitlines() if l.strip()]
+        held = None
+        for line in lines:
+            plain = unquoted(line)
+            if PRIORITY_LIFTED in plain:
+                held = None
+            elif USER_PRIORITY in plain:
+                held = line
+        if held and not self.during_priority:
+            return held
+        notes = [l for l in lines if l.startswith('UPDATE') and 'showcase' in unquoted(l).lower() and USER_PRIORITY not in unquoted(l)]
         last = notes[-1] if notes else ''
-        return last if 'PRIORITY' in last and 'DONE' not in last else None
+        plain = unquoted(last)
+        return last if 'PRIORITY' in plain and 'DONE' not in plain and PRIORITY_LIFTED not in plain else None
 
     def queue(self):
         try:
@@ -810,9 +842,13 @@ def session_overlay(repo, session_dir, dll, out, players, minutes, sets=(), env=
     return out
 
 
+NORMAL_CLIENTS = False   # --clients-normal: a recorded showcase take's clients keep normal priority (that run only)
+
+
 def below_normal(pids):
-    """Windows: the test clients below normal priority (a person's work on this PC comes first)."""
-    if os.name != 'nt':
+    """Windows: the test clients below normal priority (a person's work on this PC comes first); not for a recorded
+    showcase take (--clients-normal: at below normal two X4 drew about 21 pictures a second in its takes)."""
+    if os.name != 'nt' or NORMAL_CLIENTS:
         return
     import ctypes
     kernel = ctypes.WinDLL('kernel32')
@@ -1233,7 +1269,10 @@ def world_hashes(log):
 
 # ---------------------------------------------------------------------------------------------------------------------
 # Plans (native_gate_ui_replay_script: one list per slot, ticks after the pilot window's start).
-YAW_AXIS, ACCELERATE, AUTOPILOT_KEY = 0xd, 13, 0xb3
+# YAW_AXIS: the stock yaw range (pilot_stock_inject 'range' 1; native_gate_ship_control.lua M.RANGE.yaw). It was 0xd until
+# 29 Nov, which turns nothing: the perf plan's yaw turn never turned a ship (found by release_check hud: a ship yawed by
+# 0xd kept its picture and its HUD). The perf runs re-baseline together: every build plays the same plan in one turn.
+YAW_AXIS, ACCELERATE, AUTOPILOT_KEY = 1, 13, 0xb3
 SCRIPT = re.compile(r'UI_REPLAY_SCRIPT tick=(\d+) op=(\w+) ok=(\w+) result=(.*?)(?: scope=([01]))?$')
 
 
@@ -1273,16 +1312,47 @@ def missions_plan(end, offer='Defenders', weapons=False):
             [1950, 'every', 300, end, [['rc_activate', offer]]]] +         ([[140, 'hud_weapons'], [1300, 'aim_fire', 1, 0, 0, 1000], [1330, 'hud_weapons'], [1360, 'aim_fire', 0]] if weapons else [])
 
 
-def satellite_plan(end, ship_every=None):
+def satellite_plan(end, ship_every=None, repair_not_before=None):
     """A player flying the cadet's first chapter by its own inputs (rc_drive every second), and its look every 10 s;
-    with ship_every, the ship it leaves for the spacesuit every that many ticks (rc_ship)."""
-    plan = [[200, 'rc_look'], [210, 'rc_offers'], [300, 'every', 30, end, [['rc_drive']]], [330, 'every', 300, end, [['rc_look']]]]
+    with ship_every, the ship it leaves for the spacesuit every that many ticks (rc_ship); with repair_not_before, its
+    get-up at the repair objective waits until that tick (a film's players repairing at once; the check never sets it)."""
+    drive = ['rc_drive', '', int(repair_not_before)] if repair_not_before else ['rc_drive']
+    plan = [[200, 'rc_look'], [210, 'rc_offers'], [300, 'every', 30, end, [drive]], [330, 'every', 300, end, [['rc_look']]]]
     if ship_every:
         plan.append([305, 'every', ship_every, end, [['rc_ship']]])
     return plan
 
 
 GET_UP_KEY = 0x115
+
+
+def film2p_plan(end, at, stagger=450, spot=(-45, 10, -12), look=(0, 0, -6)):
+    """The two-client film of 29 Nov (the user: one player looks at the other while the other keeps repairing): slot 1
+    repairs its satellite with its get-up at `at`; then its suit, held by X4's stop key, is put once beside slot 2's
+    satellite (`spot` metres from it, the zone's axes; default from the side, 45 m off) looking at `look` (default
+    halfway between that satellite and its repairing suit, 12 m before it), while slot 2 repairs with its get-up at
+    at+stagger. Slot 1's rc_drive ends at at+480 (its repair, cease-fire and chapter end done), a cease-fire follows."""
+    one = satellite_plan(at + 480, repair_not_before=at) + [
+        [at + 495, 'aim_fire', 0],
+        [at + 510, 'every', 30, at + 600, [['rc_watch', 2, 2, [spot[0] - look[0], spot[1] - look[1], spot[2] - look[2]], list(look)]]]]
+    return [one, satellite_plan(end, repair_not_before=at + stagger)]
+
+
+def film_plan(players, end, at, watcher=3, pair=(1, 2), offset=(0, 120, -280), watch_until=None):
+    """A film of the cadet's satellite repair (the showcase's 3-client take, 29 Nov): the `pair` slots fly the chapter
+    with their get-up at the repair objective held until tick `at` (both repairs at once); the `watcher` flies nothing:
+    from at-600 its ship is held by X4's stop key and, once both repair targets are known, put once at their midpoint
+    plus `offset`, looking at it (rc_watch; placed by `watch_until`, default at-360, at the latest, never again; 29 Nov:
+    the 3p capture's second repair objective came after at-360 for at=7500); other slots nothing."""
+    out = []
+    for k in range(1, players + 1):
+        if k in pair:
+            out.append(satellite_plan(end, repair_not_before=at))
+        elif k == watcher:
+            out.append([[at - 600, 'every', 30, watch_until or at - 360, [['rc_watch', pair[0], pair[1], list(offset)]]]])
+        else:
+            out.append([])
+    return out
 
 
 def suit_plan(at=600):
@@ -1853,7 +1923,8 @@ class Runner:
         self.lane = Lane(args.lanes, args.display, args.size)
         slots = [x if x.startswith('x4-') else 'x4-' + x for x in args.lock_slots.split(',') if x] if args.lock_slots else None
         self.locks = Locks(args.lock_name, args.lock_what, slots=slots, beside_user=args.beside_user,
-                           pause=WORK / 'PAUSE', skip_queue=getattr(args, 'capture_skips_queue', False) or getattr(args, 'skip_queue', False)) if args.locks else None
+                           pause=WORK / 'PAUSE', skip_queue=getattr(args, 'capture_skips_queue', False) or getattr(args, 'skip_queue', False),
+                           during_priority=getattr(args, 'during_priority', False)) if args.locks else None
         self.log = lambda text: print(time.strftime('%H:%M:%S ') + text, flush=True)
 
     def held(self, want, body):
@@ -1978,7 +2049,10 @@ def cmd_perf(args):
     players = json.loads(Path(args.session).read_text(encoding='utf-8')).get('players', 2) if args.session else 2
     slots = [args.solo] if args.solo else list(range(1, players + 1))
     end = int(args.minutes * 60 * 30)
-    plan = lua(plans_for(players, perf_plan(end), slots))
+    # --plan-lua FILE: every slot's op list as a Lua table instead of the perf flight (a busy scene: hostiles around the
+    # players, contrib/ferrite-parallel); the same plan for every build of the run.
+    plan = Path(args.plan_lua).read_text(encoding='utf-8').strip() if getattr(args, 'plan_lua', None) else \
+        lua(plans_for(players, perf_plan(end), slots))
     sets = list(PERF_SETS) + (['native_gate_sample_profile=%d' % args.sample_ms] if args.sample_ms else []) + \
         ['native_gate_ui_replay_script=' + plan] + list(args.set)
     variants = [(tag, dll, repo, ()) for tag, dll, repo in builds]
@@ -2198,6 +2272,17 @@ def cmd_satellite(args):
     slots = [args.solo] if args.solo else None
     if args.plan == 'suit':           # the spacesuit alone (any release's ops): slot --suit-slot gets out and floats
         plan = lua([suit_plan() if k == args.suit_slot else [] for k in range(1, args.players + 1)])
+    elif args.plan == 'film2p':       # a showcase take: slot 1 repairs, then looks at slot 2 repairing (no verdict)
+        if args.players != 2:
+            raise SystemExit('--plan film2p needs --players 2')
+        spot = tuple(float(v) for v in args.film_spot.split(',')) if args.film_spot else (-45, 10, -12)
+        if len(spot) != 3:
+            raise SystemExit('--film-spot X,Y,Z (metres from slot 2\'s satellite)')
+        plan = lua(film2p_plan(end, args.film_at, spot=spot))
+    elif args.plan == 'film':         # a showcase take: two repairs at once, slot 3 watching (no verdict)
+        if args.players != 3:
+            raise SystemExit('--plan film needs --players 3')
+        plan = lua(film_plan(args.players, end, args.film_at, watch_until=args.film_watch_until))
     else:
         plan = lua(plans_for(args.players, satellite_plan(end, 10 if args.census_every and has_op(repo, 'rc_ship') else None), slots))
     sets = ['native_gate_ui_replay_script=' + plan] + census_sets(args.census_every) + list(args.set)
@@ -2209,6 +2294,9 @@ def cmd_satellite(args):
                       until=milestones_done(slots, len(slots)) if args.plan == 'satellite' else None)
     if args.plan == 'suit':
         code = suit_report(run, args.solo)
+    elif args.plan in ('film', 'film2p'):
+        runner.log('film: run %s (a showcase take: no verdict)' % run)
+        code = 0
     else:
         code = satellite_report(run, args.players, args.solo)
     if not args.keep_logs:
@@ -2987,6 +3075,10 @@ def main(argv=None):
         p.add_argument('--min-free-gb', type=float, default=MIN_FREE_GB, help='no run starts below this free space (default 8)')
         p.add_argument('--keep-logs', action='store_true', help="keep a run's raw X4 logs and saves after its verdict")
         p.add_argument('--skip-queue', action='store_true', help='a one-slot run does not wait behind queued pairs (when the coordinator says so)')
+        p.add_argument('--during-priority', action='store_true',
+                       help="a run the showcase asked for: it may start under the user's PRIORITY (PROFILES.txt); a showcase one-turn PRIORITY still holds it")
+        p.add_argument('--clients-normal', action='store_true',
+                       help='the clients at normal priority: a recorded showcase take only (checks keep them below normal)')
 
     def continued(p, required=True):
         p.add_argument('--save', type=Path, required=required, help='the save to continue (a periodic, a person\'s or a milestone save)')
@@ -3005,6 +3097,7 @@ def main(argv=None):
         p.add_argument('--with', dest='with_keys', default='', help='opt-in session keys (without native_gate_) to turn on in extra '
                        'candidate runs (native_gate_KEY=true; every round of --repeat): the cost of that module, the other way round')
         p.add_argument('--sample-ms', type=int, default=0, help='native_gate_sample_profile period (0: off)')
+        p.add_argument('--plan-lua', help='a file with the ui replay script of every slot (a Lua table) instead of the perf flight plan')
         p.add_argument('--beside-other-x4', action='store_true', help='run and judge although other X4 run on the PC (reported '
                        'only; without it a run waits up to 10 min for them, then refuses, and a run they ran beside does not count: exit 2)')
         judging(p)
@@ -3023,8 +3116,13 @@ def main(argv=None):
     sat.add_argument('--players', type=int, default=2)
     sat.add_argument('--solo', type=int)
     sat.add_argument('--minutes', type=float, default=20)
-    sat.add_argument('--plan', choices=('satellite', 'suit'), default='satellite',
-                     help='satellite: every player flies the cadet chapter 1; suit: one player gets out in the spacesuit and floats beside its ship')
+    sat.add_argument('--plan', choices=('satellite', 'suit', 'film', 'film2p'), default='satellite',
+                     help='satellite: every player flies the cadet chapter 1; suit: one player gets out in the spacesuit and floats beside its ship; '
+                          'film: slots 1 and 2 repair at --film-at at once, slot 3 watches both (no verdict: a showcase take)')
+    sat.add_argument('--film-at', type=int, default=7500, help='film: the tick at which both players get up at the repair objective')
+    sat.add_argument('--film-watch-until', type=int, help='film: the last tick at which the watcher tries its placement (default film-at - 360)')
+    sat.add_argument('--film-spot', metavar='X,Y,Z', help='film2p: where slot 1\'s suit is put, metres from slot 2\'s satellite in the zone\'s axes '
+                     '(default -45,10,-12: 45 m from the side; it looks halfway between that satellite and its suit)')
     sat.add_argument('--suit-slot', type=int, default=1)
     sat.add_argument('--capture-skips-queue', action='store_true',
                      help='the session capture (one slot, a few minutes) does not wait behind queued pairs (when the coordinator allows it)')
@@ -3087,6 +3185,8 @@ def main(argv=None):
     rep.add_argument('--beside-other-x4', action='store_true', help='perf: judge runs other X4 ran beside (reported only)')
     judging(rep)
     args = parser.parse_args(argv)
+    global NORMAL_CLIENTS
+    NORMAL_CLIENTS = bool(getattr(args, 'clients_normal', False))
     if args.command == 'perf-logs':
         return perf_logs(args)
     if args.command == 'report':

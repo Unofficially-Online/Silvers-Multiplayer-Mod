@@ -5,7 +5,7 @@
  * into a differently loaded synthetic world (other addresses, list orders, tree order, vectors, heap, counter), the
  * refusal diagnostics, the identity mapping, the stand-in proposal rule, and the pins and layouts on the X4 9.00 image.
  * No engine code runs: the tree's insert and erase are a plain binary search tree with the engine's node layout. */
-#define TJ_GOLDEN "1de70b9300ba4ff32f70dd6139a0b21bfa5055032371088f3b5d9eb95f14122a"   /* version 13 (JOBE .. BCLK; 12: SPLM .. GRAVQ) */
+#define TJ_GOLDEN "8a131bb3434b9055a6d1cc244f1421994e66b69d71094cad6ffb2395e4c48715"   /* version 13 (JOBE .. HWCF; 12: SPLM .. GRAVQ) */
 static uint64_t tj_bits(double v) {uint64_t b;memcpy(&b,&v,8);return b;}
 static uint32_t tj_f32(float v) {uint32_t b;memcpy(&b,&v,4);return b;}
 /* ---- a synthetic AI director ---- */
@@ -516,6 +516,8 @@ static void test_join_golden(void) {
     static join_bclk_rec bclk[2]={{0x2001ull,0,0xee000001u,17u,0x4069800000000000ull,0x4011800000000000ull},
                                   {0x2005ull,6100u,0x07000002u,900u,0x4069700000000000ull,0xbff0000000000000ull}};
     t.bclk=bclk;t.nbclk=2;
+    static join_hwcf_rec hwcf[3]={{0x2001ull,0,2,0x3f2f68c8u},{0x2001ull,1,2,0x3f800000u},{0x2005ull,0,0,0u}};
+    t.hwcf=hwcf;t.nhwcf=3;
     join_buf b={0};assert(!join_package_build(&t,&b));free(b.data);memset(&b,0,sizeof(b));   /* a version 1 table: no package of this build */
     t.version=JOIN_PACKAGE_VERSION;assert(join_package_build(&t,&b));
     unsigned char sha[32];char hex[65];lockstep_sha256(b.data,b.size,sha);hex32(sha,hex);
@@ -571,7 +573,7 @@ static void test_join_golden(void) {
            r.nomgs==1 && !memcmp(r.omgs,omgs,sizeof(omgs)) &&
            r.nresv==1 && !memcmp(r.resv,resv,sizeof(resv)) &&
            r.npcsv==1 && !memcmp(r.pcsv,pcsv,sizeof(pcsv)) && r.nconn==1 && !memcmp(r.conn,conn,sizeof(conn)) && r.nwarp==1 && !memcmp(r.warp,warp,sizeof(warp)) && r.nares==1 && !memcmp(r.ares,ares,sizeof(ares)) && r.nlstn==1 && !memcmp(r.lstn,lstn,sizeof(lstn)) && r.nundk==1 && !memcmp(r.undk,undk,sizeof(undk)) && r.nsrcs==1 && !memcmp(r.srcs,srcs,sizeof(srcs)) && r.nfobj==1 && !memcmp(r.fobj,fobj,sizeof(fobj)) &&
-           r.ncuei==1 && !memcmp(r.cuei,cuei,sizeof(cuei)) && r.nanis==1 && !memcmp(r.anis,anis,sizeof(anis)) && r.nanil==1 && !memcmp(r.anil,anil,sizeof(anil)) && r.nzref==2 && !memcmp(r.zref,zref,sizeof(zref)) && r.nsref==2 && !memcmp(r.sref,sref,sizeof(sref)) && r.npmod==2 && !memcmp(r.pmod,pmod,sizeof(pmod)) && r.nneed==3 && !memcmp(r.need,need,sizeof(need)) && r.nacct==2 && !memcmp(r.acct,acct,sizeof(acct)) && r.nkids==2 && !memcmp(r.kids,kids,sizeof(kids)) && r.ndoor==2 && !memcmp(r.door,door,sizeof(door)) && r.ndron==2 && !memcmp(r.dron,dron,sizeof(dron)) && r.nrefp==2 && !memcmp(r.refp,refp,sizeof(refp)) && r.nspwn==1 && !memcmp(r.spwn,spwn,sizeof(spwn)) && r.ndkey==2 && !memcmp(r.dkey,dkey,sizeof(dkey)) && r.ndefr==2 && !memcmp(r.defr,defr,sizeof(defr)) && r.nbclk==2 && !memcmp(r.bclk,bclk,sizeof(bclk)));
+           r.ncuei==1 && !memcmp(r.cuei,cuei,sizeof(cuei)) && r.nanis==1 && !memcmp(r.anis,anis,sizeof(anis)) && r.nanil==1 && !memcmp(r.anil,anil,sizeof(anil)) && r.nzref==2 && !memcmp(r.zref,zref,sizeof(zref)) && r.nsref==2 && !memcmp(r.sref,sref,sizeof(sref)) && r.npmod==2 && !memcmp(r.pmod,pmod,sizeof(pmod)) && r.nneed==3 && !memcmp(r.need,need,sizeof(need)) && r.nacct==2 && !memcmp(r.acct,acct,sizeof(acct)) && r.nkids==2 && !memcmp(r.kids,kids,sizeof(kids)) && r.ndoor==2 && !memcmp(r.door,door,sizeof(door)) && r.ndron==2 && !memcmp(r.dron,dron,sizeof(dron)) && r.nrefp==2 && !memcmp(r.refp,refp,sizeof(refp)) && r.nspwn==1 && !memcmp(r.spwn,spwn,sizeof(spwn)) && r.ndkey==2 && !memcmp(r.dkey,dkey,sizeof(dkey)) && r.ndefr==2 && !memcmp(r.defr,defr,sizeof(defr)) && r.nbclk==2 && !memcmp(r.bclk,bclk,sizeof(bclk)) && r.nhwcf==3 && !memcmp(r.hwcf,hwcf,sizeof(hwcf)));
     assert(r.version==13 && r.nhealth==2 && r.npose==1 && !memcmp(r.health,health,sizeof(health)) && !memcmp(r.pose,pose,sizeof(pose)));
     assert(r.npath==9 && r.nregion==2 && !memcmp(r.path,path,sizeof(path)) && !memcmp(r.region,region,sizeof(region)));
     assert(r.nshield==2 && r.nnav==1 && r.nattn==2 && r.nkeys==2 && !memcmp(r.shield,shield,sizeof(shield)) && !memcmp(r.nav,nav,sizeof(nav)) &&
@@ -605,7 +607,7 @@ static void test_join_golden(void) {
     /* The world side table: a changed record (its section hash and the trailer resealed) changes the portable digest; records out of
      * portable order refuse; a version 1 header may not carry the world sections. */
     /* the HEALTH payload: before POSE (head + 1 record), SHIELD (2), NAV (1), ATTN (2), KEYS (2), PATH (9), REGION (2), the trailer */
-    const size_t v13_tail=48+sizeof(join_jobe_rec)+48+3*sizeof(join_evqt_rec)+48+2*sizeof(join_gravd_rec)+48+2*sizeof(join_viewk_rec)+48+2*sizeof(join_viewkc_rec)+48+2*sizeof(join_viewf_rec)+48+sizeof(join_viewp_rec)+48+sizeof(join_shoot_rec)+48+sizeof(join_attk_rec)+48+sizeof(join_livef_rec)+48+2*sizeof(join_spec_rec)+48+sizeof(join_navc_rec)+48+sizeof(join_jobs_rec)+48+2*sizeof(join_gone_rec)+48+sizeof(join_body_rec)+48+2*sizeof(join_bupd_rec)+48+sizeof(join_ldc_rec)+48+sizeof(join_navt_rec)+48+4*sizeof(join_nmesh_rec)+48+4*sizeof(join_noct_rec)+48+2*sizeof(join_agtt_rec)+48+sizeof(join_agcb_rec)+48+sizeof(join_pbnk_rec)+48+2*sizeof(join_pend_rec)+48+2*sizeof(join_gravb_rec)+48+2*sizeof(join_viewl_rec)+48+2*sizeof(join_ikv_rec)+48+sizeof(join_rcnt_rec)+48+sizeof(join_ecos_rec)+48+sizeof(join_shpw_rec)+48+sizeof(join_trdn_rec)+48+sizeof(join_npca_rec)+48+sizeof(join_jobg_rec)+48+sizeof(join_code_rec)+48+sizeof(join_engr_rec)+48+sizeof(join_shgr_rec)+48+sizeof(join_bnds_rec)+48+sizeof(join_omgs_rec)+48+sizeof(join_resv_rec)+48+sizeof(join_solver_rec)+48+sizeof(join_conn_rec)+48+sizeof(join_warp_rec)+48+sizeof(join_ares_rec)+48+sizeof(join_lstn_rec)+48+sizeof(join_undk_rec)+48+sizeof(join_srcs_rec)+48+sizeof(join_fobj_rec)+48+sizeof(join_cuei_rec)+48+sizeof(join_anis_rec)+48+sizeof(join_anil_rec)+48+2*sizeof(join_zref_rec)+48+2*sizeof(join_sref_rec)+48+2*sizeof(join_pmod_rec)+48+3*sizeof(join_need_rec)+48+2*sizeof(join_acct_rec)+48+2*sizeof(join_kids_rec)+48+2*sizeof(join_door_rec)+48+2*sizeof(join_dron_rec)+48+2*sizeof(join_refp_rec)+48+sizeof(join_spwn_rec)+48+2*sizeof(join_dkey_rec)+48+2*sizeof(join_defr_rec)+48+2*sizeof(join_bclk_rec),v12_tail=(48+sizeof(join_splm_rec))+(48+sizeof(join_splme_rec))+(48+4*sizeof(join_spline_rec))+(48+3*sizeof(join_gravn_rec))+(48+3*sizeof(join_gravp_rec))+(48+3*sizeof(join_gravq_rec))+v13_tail,
+    const size_t v13_tail=48+sizeof(join_jobe_rec)+48+3*sizeof(join_evqt_rec)+48+2*sizeof(join_gravd_rec)+48+2*sizeof(join_viewk_rec)+48+2*sizeof(join_viewkc_rec)+48+2*sizeof(join_viewf_rec)+48+sizeof(join_viewp_rec)+48+sizeof(join_shoot_rec)+48+sizeof(join_attk_rec)+48+sizeof(join_livef_rec)+48+2*sizeof(join_spec_rec)+48+sizeof(join_navc_rec)+48+sizeof(join_jobs_rec)+48+2*sizeof(join_gone_rec)+48+sizeof(join_body_rec)+48+2*sizeof(join_bupd_rec)+48+sizeof(join_ldc_rec)+48+sizeof(join_navt_rec)+48+4*sizeof(join_nmesh_rec)+48+4*sizeof(join_noct_rec)+48+2*sizeof(join_agtt_rec)+48+sizeof(join_agcb_rec)+48+sizeof(join_pbnk_rec)+48+2*sizeof(join_pend_rec)+48+2*sizeof(join_gravb_rec)+48+2*sizeof(join_viewl_rec)+48+2*sizeof(join_ikv_rec)+48+sizeof(join_rcnt_rec)+48+sizeof(join_ecos_rec)+48+sizeof(join_shpw_rec)+48+sizeof(join_trdn_rec)+48+sizeof(join_npca_rec)+48+sizeof(join_jobg_rec)+48+sizeof(join_code_rec)+48+sizeof(join_engr_rec)+48+sizeof(join_shgr_rec)+48+sizeof(join_bnds_rec)+48+sizeof(join_omgs_rec)+48+sizeof(join_resv_rec)+48+sizeof(join_solver_rec)+48+sizeof(join_conn_rec)+48+sizeof(join_warp_rec)+48+sizeof(join_ares_rec)+48+sizeof(join_lstn_rec)+48+sizeof(join_undk_rec)+48+sizeof(join_srcs_rec)+48+sizeof(join_fobj_rec)+48+sizeof(join_cuei_rec)+48+sizeof(join_anis_rec)+48+sizeof(join_anil_rec)+48+2*sizeof(join_zref_rec)+48+2*sizeof(join_sref_rec)+48+2*sizeof(join_pmod_rec)+48+3*sizeof(join_need_rec)+48+2*sizeof(join_acct_rec)+48+2*sizeof(join_kids_rec)+48+2*sizeof(join_door_rec)+48+2*sizeof(join_dron_rec)+48+2*sizeof(join_refp_rec)+48+sizeof(join_spwn_rec)+48+2*sizeof(join_dkey_rec)+48+2*sizeof(join_defr_rec)+48+2*sizeof(join_bclk_rec)+48+3*sizeof(join_hwcf_rec),v12_tail=(48+sizeof(join_splm_rec))+(48+sizeof(join_splme_rec))+(48+4*sizeof(join_spline_rec))+(48+3*sizeof(join_gravn_rec))+(48+3*sizeof(join_gravp_rec))+(48+3*sizeof(join_gravq_rec))+v13_tail,
                  v11_tail=(48+2*sizeof(join_grav_rec))+(48+3*sizeof(join_gravc_rec))+(48+4*sizeof(join_gravs_rec))+v12_tail,
                  v10_tail=(48+sizeof(join_solver_rec))+(48+2*sizeof(join_bullet_rec))+v11_tail,v9_tail=(48+832)+(48+232)+v10_tail,v8_tail=(48+2*1168)+(48+200)+v9_tail,v7_tail=48+3*232+v8_tail,v6_tail=48+2*104+v7_tail,v5_tail=(48+2*232)+(48+2*176)+v6_tail,v4_tail=(48+9*32)+(48+2*32);
     size_t health_payload=b.size-32-v5_tail-v4_tail-(48+64)-(48+2*40)-(48+280)-(48+2*24)-(48+2*16)-2*48;
@@ -1703,6 +1705,41 @@ static void test_join_path_region(void) {
          "captured; rebuilt on a joiner from its new-agent list in the session's layout (local, extra, missing, shape, strict without "
          "writes), its pathing thread woken once with the skip flag; damage field pass times written PASS");
 }
+/* The save boundary's PORD test (join_orders_pending) on a synthetic pathing manager with the engine's order list: +0xb8 the
+ * sentinel node, +0xc0 the size; a node {next, prev, +0x10 the key, +0x18 the order}. No manager and an empty list let the save
+ * go; one queued order (an OnCollisionOrder) holds it as busy with path_orders:1 and its class, and the list stays as it was. */
+static uint64_t test_tp_zone_key(void *zone) {return zone?0xabcu:0u;}
+static unsigned test_tp_offs,test_tp_readies;
+static void test_tp_network_off(void *network) {(void)network;++test_tp_offs;}
+static char test_tp_ready(void *network) {(void)network;++test_tp_readies;return 1;}
+static unsigned test_tp_switch_ons;static int test_tp_switch_fails;   /* builds that fail first; -1: every one */
+static void test_tp_switch_on(void *object) {
+    ++test_tp_switch_ons;
+    if(test_tp_switch_fails<0) return;
+    if(test_tp_switch_fails>0) {--test_tp_switch_fails;return;}
+    ((unsigned char *)object)[0x1d0]=1;
+}
+static void test_join_orders_pending(void) {
+    unsigned char *saved_manager;memcpy(&saved_manager,image+JOIN_PORD_MANAGER,8);
+    static __attribute__((aligned(16))) unsigned char m[0x100];static uintptr_t sentinel[4],node[4],order[2];
+    char why[48]="-";uint64_t size=0;const uintptr_t s=(uintptr_t)sentinel;
+    memset(m,0,sizeof(m));memset(sentinel,0,sizeof(sentinel));memset(node,0,sizeof(node));
+    *(unsigned char **)(image+JOIN_PORD_MANAGER)=NULL;
+    assert(!join_orders_pending(why,sizeof(why)) && !strcmp(why,"-"));
+    sentinel[0]=sentinel[1]=s;memcpy(m+JOIN_PORD_LIST,&s,8);memcpy(m+JOIN_PORD_LIST+8,&size,8);
+    *(unsigned char **)(image+JOIN_PORD_MANAGER)=m;
+    assert(!join_orders_pending(why,sizeof(why)) && !strcmp(why,"-"));
+    order[0]=(uintptr_t)image+0x2c51478u;order[1]=0;
+    node[0]=s;node[1]=s;node[2]=0x7001;node[3]=(uintptr_t)order;sentinel[0]=sentinel[1]=(uintptr_t)node;
+    size=1;memcpy(m+JOIN_PORD_LIST+8,&size,8);join_pord_saver=0;
+    assert(join_orders_pending(why,sizeof(why)) && !strcmp(why,"path_orders:1") && join_pord_saver==1);
+    assert(join_pord_svt[0]==0x2c51478u && join_pord_svtn[0]==1 && !join_pord_svt[1]);
+    uint64_t left=0;memcpy(&left,m+JOIN_PORD_LIST+8,8);
+    assert(sentinel[0]==(uintptr_t)node && sentinel[1]==(uintptr_t)node && node[0]==s && left==1 && order[0]==(uintptr_t)image+0x2c51478u);
+    memcpy(image+JOIN_PORD_MANAGER,&saved_manager,8);join_pord_saver=0;
+    puts("hot join save boundary: queued Path orders hold the save as busy (path_orders:N, the classes), counted only; no "
+         "manager or an empty list let it go PASS");
+}
 static unsigned char tj_flight_pool[4][0x400];static unsigned tj_flight_allocs;static int tj_flight_fail;
 static void *tj_flight_alloc(size_t bytes) {return tj_flight_fail || tj_flight_allocs>=4 || bytes>0x400?NULL:tj_flight_pool[tj_flight_allocs++];}
 static __attribute__((aligned(16))) unsigned char tj_big_pool[24][0x400];static unsigned tj_big_allocs;   /* versions 11, 12: more and larger lists */
@@ -1892,15 +1929,63 @@ static void test_join_world(void) {
             join_shape_update=update;join_shape_tls=tlsf;memset(join_shape_scene_test,0,sizeof(join_shape_scene_test));
         }
         /* ... and asks for the traffic restart in the next step: active traffic objects get X4's own rebuild byte, others not */
+        (void)0;
         assert(tp_rebuild_tick==701);
         static unsigned char net[0x380],on[0x300],off[0x300],second[0x300];unsigned char *list[2]={off,second};
         memset(net,0,sizeof(net));memset(on,0,sizeof(on));memset(off,0,sizeof(off));memset(second,0,sizeof(second));
         *(unsigned char **)(net+0x40)=on;*(uint64_t *)(net+0x368)=0;*(uint64_t *)(net+0x370)=2;*(unsigned char ***)(net+0x48)=list;
         on[0x1d0]=1;second[0x1d0]=1;
         const LONG64 was=tp_rebuilt,nets=tp_rebuild_networks;
-        tp_rebuild_mark(net);assert(on[0x28c]==1 && second[0x28c]==1 && !off[0x28c] && tp_rebuilt==was+2 && tp_rebuild_networks==nets+1);
+        tp_rebuild_mark(net,NULL);assert(on[0x28c]==1 && second[0x28c]==1 && !off[0x28c] && tp_rebuilt==was+2 && tp_rebuild_networks==nets+1);
         /* ... and every one's camera step starts over (the 0.2 s phase), switched on or not */
         {double t[3];memcpy(&t[0],on+TP_CAMERA_STEP,8);memcpy(&t[1],off+TP_CAMERA_STEP,8);memcpy(&t[2],second+TP_CAMERA_STEP,8);assert(t[0]==-1.0 && t[1]==-1.0 && t[2]==-1.0);}
+        /* The session's objects on, carried (jsn10, 25 Nov): every update notes its network's zone, count and the objects on;
+         * the saver's notes are its 'traffic' state; a joiner's restart also marks what the session had on, by place in the
+         * list where the counts agree (switched), counts an object on here only (extra) and a count that differs (mismatch). */
+        {   static unsigned char zone[0x20];char text[256];
+            const unsigned wait_ms=tp_switch_wait_ms;
+            tp_zone_key_test=test_tp_zone_key;tp_switch_on_native=test_tp_switch_on;test_tp_switch_ons=0;test_tp_switch_fails=2;tp_switch_wait_ms=1000;
+            memset(tp_active_notes,0,sizeof(tp_active_notes));tp_active_nnotes=0;tp_active_nrx=0;
+            assert(tp_active_state(text,sizeof(text)) && !strcmp(text,"v1|-"));
+            tp_active_note_network(net,zone);tp_active_note_network(net,zone);   /* one note per network, the last update's */
+            assert(tp_active_nnotes==1 && tp_active_state(text,sizeof(text)) && !strcmp(text,"v1|abc:3:5"));
+            assert(!tp_active_restore("v2|abc:3:5") && !tp_active_restore("v1|abc:3") && !tp_active_restore("v1|0:3:5") &&
+                   !tp_active_restore("v1|abc:41:5") && !tp_active_restore(NULL) && tp_active_restore("v1|-") && !tp_active_nrx);
+            on[0x28c]=off[0x28c]=second[0x28c]=0;
+            assert(tp_active_restore("v1|ab:1:1;abc:3:6") && tp_active_nrx==2);   /* the session: objects 1 and 2 on, 0 off */
+            const LONG64 sw=tp_active_switched,ex=tp_active_extra,mm=tp_active_mismatch,bu=tp_active_built,ub=tp_active_unbuilt;
+            tp_rebuild_mark(net,zone);   /* the object off here and on there: switched on by X4's switch-on, then marked */
+            assert(on[0x28c]==1 && off[0x28c]==1 && second[0x28c]==1 && tp_active_switched==sw+1 && tp_active_extra==ex+1 && tp_active_mismatch==mm);
+            /* two failed builds first (caches not there yet): retried until on */
+            assert(test_tp_switch_ons==3 && off[0x1d0]==1 && tp_active_built==bu+1 && tp_active_unbuilt==ub);
+            /* a build that keeps failing: off at the time cap (unbuilt); objects on here are never switched on again */
+            off[0x1d0]=0;off[0x28c]=0;test_tp_switch_fails=-1;tp_switch_wait_ms=30;tp_rebuild_mark(net,zone);
+            assert(test_tp_switch_ons>4 && !off[0x1d0] && tp_active_unbuilt==ub+1 && tp_active_built==bu+1);
+            test_tp_switch_fails=0;tp_switch_wait_ms=wait_ms;const unsigned ons=test_tp_switch_ons;
+            on[0x28c]=off[0x28c]=second[0x28c]=0;
+            assert(tp_active_restore("v1|abc:2:3"));tp_rebuild_mark(net,zone);   /* another count: only its own on objects */
+            assert(on[0x28c]==1 && !off[0x28c] && second[0x28c]==1 && tp_active_mismatch==mm+1 && tp_active_switched==sw+2 && test_tp_switch_ons==ons);
+            {char status[512];const int mode=tp_mode;tp_mode=TP_VIEW;tp_status(status,sizeof(status));tp_mode=mode;assert(strstr(status,",active:1/1/"));}
+            tp_zone_key_test=NULL;tp_switch_on_native=NULL;tp_watch_network=NULL;tp_watch_nobjects=0;tp_watch_nevents=0;mt_join_watch=NULL;tp_active_nrx=0;memset(tp_active_notes,0,sizeof(tp_active_notes));tp_active_nnotes=0;}
+        /* The join's quiet traffic (jsn18, 26 Nov): from T-6 to T+2 every client keeps traffic off. The window: late calls start at the
+         * next tick, a covered one is kept; inside it tq_check switches a network with an object on off with X4's switch-off and
+         * reports it not ready (no pass, no camera test); outside it the native check answers as before. */
+        {   const uint64_t qf=mt_quiet_from,qt=mt_quiet_to,issued=stats.issued;const LONG64 rebuild=tp_rebuild_tick;
+            mt_quiet_from=mt_quiet_to=0;tp_rebuild_tick=0;
+            assert(!mt_quiet_at(0,100) && !mt_quiet_at(99,100) && !mt_quiet(150));
+            assert(mt_quiet_at(200,100) && mt_quiet_from==194 && mt_quiet_to==202 && mt_quiet(194) && mt_quiet(202) && !mt_quiet(193) && !mt_quiet(203));
+            assert(mt_quiet_at(200,197) && mt_quiet_from==194 && mt_quiet_to==202);   /* covered already: kept */
+            mt_quiet_from=mt_quiet_to=0;assert(mt_quiet_at(200,197) && mt_quiet_from==198 && mt_quiet_to==202);   /* late */
+            mt_quiet_from=mt_quiet_to=0;assert(mt_quiet_at(2400,2400) && mt_quiet_from==2401 && mt_quiet_to==2402);   /* a joiner's */
+            test_tp_offs=0;tp_network_off_native=test_tp_network_off;tq_check_native=test_tp_ready;test_tp_readies=0;
+            on[0x1d0]=1;off[0x1d0]=0;second[0x1d0]=0;
+            const LONG64 qc=tp_quiet_checks,qo=tp_quiet_offs;
+            stats.issued=2401;assert(tq_check(net,NULL)==0 && test_tp_offs==1 && !test_tp_readies && tp_quiet_offs==qo+1);
+            on[0x1d0]=0;stats.issued=2402;assert(tq_check(net,NULL)==0 && test_tp_offs==1 && !test_tp_readies && tp_quiet_checks==qc+2);
+            second[0x1d0]=1;assert(tq_check(net,NULL)==0 && test_tp_offs==2);   /* any object on, not only the first */
+            second[0x1d0]=0;stats.issued=2403;assert(tq_check(net,NULL)==1 && test_tp_readies==1 && test_tp_offs==2);   /* after it */
+            {char status[1024];const int mode=tp_mode;tp_mode=TP_VIEW;tp_status(status,sizeof(status));tp_mode=mode;assert(strstr(status,",quiet:2401-2402/"));}
+            tp_network_off_native=NULL;tq_check_native=NULL;mt_quiet_from=qf;mt_quiet_to=qt;stats.issued=issued;tp_rebuild_tick=rebuild;}
         tp_rebuild_tick=0;
     }
     {   /* a fix across 7 is counted and listed (status attn_high=), one below is not; the list keeps the first JOIN_ATTN_HIGH_IDS */
@@ -3864,6 +3949,90 @@ static void test_join_dkey(void) {
 }
 /* BCLK: every note of the body clock captured with its slot, in slot order; the joiner's table replaced by them (its own notes
  * counted and dropped), so a note the session made answers the joiner's person; off: the table left. */
+/* HWCF: a highway's access points. Four highways on each side (and one object of another class): A the joiner one point more
+ * (written in place, the extra destroyed), B two points fewer (one built into the room left, one by the insert once full), C none
+ * on the session (the joiner's one destroyed), D equal (untouched). Then the shape: by highway, count records of index 0... */
+#define THW_N 5u
+static unsigned thw_ctor_calls,thw_insert_calls,thw_dtor_calls;
+static unsigned char thw_obj[2][THW_N][0x6b0];
+static uint64_t thw_runtime[2][THW_N];
+static const uint64_t thw_portable[THW_N]={0x5001u,0x5002u,0x5003u,0x5004u,0x5005u};
+static int thw_side;
+static void *thw_ctor(void *self,float fraction,void *highway) {
+    unsigned char *e=self;memset(e,0,0x20);*(uintptr_t *)e=(uintptr_t)image+JOIN_HWCF_JUNCTION_VT;*(uint64_t *)(e+8)=0x77u;
+    memcpy(e+0x10,&fraction,4);*(void **)(e+0x18)=highway;++thw_ctor_calls;return self;
+}
+static void *thw_insert(void *vector,void *at,const float *fraction,void *const *highway) {
+    uintptr_t *v=vector;const size_t n=(size_t)(v[1]-v[0])/0x20u;assert(at==(void *)v[1] && v[1]==v[2]);
+    unsigned char *grown=calloc(n+3u,0x20u);assert(grown);memcpy(grown,(void *)v[0],n*0x20u);
+    thw_ctor(grown+n*0x20u,*fraction,*highway);--thw_ctor_calls;
+    v[0]=(uintptr_t)grown;v[1]=(uintptr_t)(grown+(n+1u)*0x20u);v[2]=(uintptr_t)(grown+(n+3u)*0x20u);++thw_insert_calls;
+    return grown+n*0x20u;
+}
+static void *thw_dtor(void *self,unsigned flags) {assert(!flags);memset(self,0xdd,0x20);++thw_dtor_calls;return self;}
+static void *thw_find(void *map,uint64_t runtime,unsigned mode) {
+    (void)map;assert(mode==4);
+    for(unsigned i=0;i<THW_N;i++) if(thw_runtime[thw_side][i]==runtime) return thw_obj[thw_side][i];
+    return NULL;
+}
+static int thw_ids(join_tables *t) {
+    t->nids=THW_N;t->ids=calloc(THW_N,sizeof(*t->ids));if(!t->ids) return 0;
+    for(unsigned i=0;i<THW_N;i++) t->ids[i]=(join_id_rec){thw_runtime[thw_side][i],thw_portable[i],WORLD_KEY_SAVED,0};
+    return 1;
+}
+/* An object: a highway (or not) with n points of these fractions in a vector of room cap. */
+static unsigned char *thw_list(int side,unsigned i,int highway,const float *f,unsigned n,unsigned cap) {
+    unsigned char *o=thw_obj[side][i];memset(o,0,0x6b0);
+    *(uintptr_t *)o=(uintptr_t)image+(highway?JOIN_HIGHWAY_VTABLE:0x2b66080u);
+    thw_runtime[side][i]=0x9000u+16u*(unsigned)side+i;memcpy(o+8,&thw_runtime[side][i],8);
+    unsigned char *e=cap?calloc(cap,0x20u):NULL;assert(!cap || e);
+    for(unsigned k=0;k<n;k++) {thw_ctor(e+k*0x20u,f[k],o);--thw_ctor_calls;}
+    uintptr_t v[3]={(uintptr_t)e,(uintptr_t)(e+n*0x20u),(uintptr_t)(e+cap*0x20u)};memcpy(o+JOIN_HWCF_LIST,v,sizeof(v));
+    return o;
+}
+static void test_join_hwcf(void) {
+    const join_find_fn find=join_world_find;int (*ids)(join_tables *)=join_world_ids;void *map=join_world_map;
+    const int on=join_hwcf_on;
+    join_world_find=thw_find;join_world_ids=thw_ids;join_world_map=&thw_side;
+    join_hwcf_fn.ctor=thw_ctor;join_hwcf_fn.insert=thw_insert;join_hwcf_fn.dtor=thw_dtor;join_hwcf_fn.pinned=1;
+    static const float a_s[5]={0.1f,0.5f,0.685f,0.9f,1.0f},a_j[6]={0.1f,0.5f,0.685f,0.71f,0.9f,1.0f};
+    static const float b_s[3]={0.2f,0.4f,0.6f},b_j[1]={0.2f},c_j[1]={0.3f},d[2]={0.25f,0.75f};
+    thw_list(0,0,1,a_s,5,6);thw_list(0,1,1,b_s,3,4);thw_list(0,2,1,NULL,0,0);thw_list(0,3,1,d,2,2);thw_list(0,4,0,d,2,2);
+    thw_list(1,0,1,a_j,6,6);thw_list(1,1,1,b_j,1,2);thw_list(1,2,1,c_j,1,1);thw_list(1,3,1,d,2,2);thw_list(1,4,0,NULL,0,0);
+    /* The saver: every highway, in portable order; C as one record of count 0; the other class left out. */
+    join_tables t;memset(&t,0,sizeof(t));t.version=13;thw_side=0;assert(thw_ids(&t));
+    join_capture_hwcf(&t);
+    assert(t.nhwcf==5+3+1+2 && !join_hwcf_unread && join_hwcf_shape(t.hwcf,t.nhwcf));
+    assert(t.hwcf[0].portable==0x5001u && t.hwcf[0].count==5 && t.hwcf[4].index==4 && t.hwcf[8].portable==0x5003u && !t.hwcf[8].count);
+    /* The joiner: each list made the session's. */
+    thw_side=1;thw_ctor_calls=thw_insert_calls=thw_dtor_calls=0;join_hwcf_on=1;
+    join_admit_hwcf(&t);
+    assert(!strcmp(join_hwcf_why,"-") && join_hwcf_highways==4 && join_hwcf_equal==1 && join_hwcf_rewritten==3 && join_hwcf_missing==0);
+    assert(join_hwcf_built==2 && join_hwcf_destroyed==2 && thw_ctor_calls==1 && thw_insert_calls==1 && thw_dtor_calls==2);
+    const float *want[4]={a_s,b_s,NULL,d};const unsigned count[4]={5,3,0,2};
+    for(unsigned i=0;i<4;i++) {
+        uint32_t frac[JOIN_HWCF_MAX];unsigned n=99;
+        assert(join_hwcf_read(thw_obj[1][i],frac,&n) && n==count[i]);
+        for(unsigned k=0;k<n;k++) assert(!memcmp(&frac[k],&want[i][k],4));
+    }
+    /* Again: every list equal now, nothing written. */
+    join_admit_hwcf(&t);assert(join_hwcf_equal==4 && !join_hwcf_rewritten && !join_hwcf_built && !join_hwcf_destroyed);
+    /* Off: nothing read. A Junction that names another highway: that highway is missing, not written. */
+    join_hwcf_on=0;join_admit_hwcf(&t);assert(!strcmp(join_hwcf_why,"off") && !join_hwcf_highways);
+    join_hwcf_on=1;{uintptr_t v[3];memcpy(v,thw_obj[1][3]+JOIN_HWCF_LIST,sizeof(v));*(void **)((unsigned char *)v[0]+0x18)=thw_obj[1][0];}
+    join_admit_hwcf(&t);assert(join_hwcf_missing==1 && join_hwcf_equal==3);
+    /* The shape. */
+    const join_hwcf_rec ok[3]={{0x5001u,0,2,1u},{0x5001u,1,2,2u},{0x5005u,0,0,0u}};
+    assert(join_hwcf_shape(ok,3) && join_hwcf_shape(NULL,0));
+    const join_hwcf_rec fewer[1]={{0x5001u,0,2,1u}},index[1]={{0x5001u,1,1,1u}},twice[2]={{0x5001u,0,1,1u},{0x5001u,0,1,2u}},
+                        order[2]={{0x5005u,0,0,0u},{0x5001u,0,0,0u}},empty[1]={{0x5001u,0,0,5u}},none[1]={{0,0,0,0}},
+                        past[1]={{0x5001u,0,(uint16_t)(JOIN_HWCF_MAX+1u),0u}};
+    assert(!join_hwcf_shape(fewer,1) && !join_hwcf_shape(index,1) && !join_hwcf_shape(twice,2) && !join_hwcf_shape(order,2) &&
+           !join_hwcf_shape(empty,1) && !join_hwcf_shape(none,1) && !join_hwcf_shape(past,1));
+    join_tables_free(&t);
+    memset(&join_hwcf_fn,0,sizeof(join_hwcf_fn));join_hwcf_on=on;
+    join_world_find=find;join_world_ids=ids;join_world_map=map;
+}
 static double tbclk_now(void) {return 206.0;}
 static void test_join_bclk(void) {
     memset(bclk_entries,0,sizeof(bclk_entries));
@@ -4950,5 +5119,5 @@ static void test_join_warp(void) {
 }
 static void test_join(void) {
     test_join_precise();test_join_golden();test_join_capture_restore();test_join_refusals();test_join_static_keys();test_join_activation_rows();
-    test_join_keep_stamps();test_join_gravd_keep();test_join_sref();test_join_pmod();test_join_need();test_join_acct();test_join_kids();test_join_door();test_join_dron();test_join_refp();test_join_spwn();test_join_dkey();test_join_defr();test_join_bclk();test_join_rcnt_kept();test_join_config_refused();test_join_identities_and_wire();test_join_world();test_join_path_region();test_join_omgs_write();test_join_resv();test_join_zref();test_join_pcsv();test_join_code_hold();test_join_gravp_restore();test_join_gravp_settled();test_join_lstn();test_join_fobj();test_join_anis();test_join_conn();test_join_bnds_layout();test_join_warp();test_join_attn_set();test_join_ares();test_join_undk();test_join_srcs();test_join_bp_late();test_join_agcb_nav();test_join_rprt();
+    test_join_keep_stamps();test_join_gravd_keep();test_join_sref();test_join_pmod();test_join_need();test_join_acct();test_join_kids();test_join_door();test_join_dron();test_join_refp();test_join_spwn();test_join_dkey();test_join_defr();test_join_bclk();test_join_hwcf();test_join_rcnt_kept();test_join_config_refused();test_join_identities_and_wire();test_join_world();test_join_path_region();test_join_orders_pending();test_join_omgs_write();test_join_resv();test_join_zref();test_join_pcsv();test_join_code_hold();test_join_gravp_restore();test_join_gravp_settled();test_join_lstn();test_join_fobj();test_join_anis();test_join_conn();test_join_bnds_layout();test_join_warp();test_join_attn_set();test_join_ares();test_join_undk();test_join_srcs();test_join_bp_late();test_join_agcb_nav();test_join_rprt();
 }

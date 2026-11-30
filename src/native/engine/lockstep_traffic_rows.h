@@ -157,14 +157,36 @@ static void *tp_camera(void) {
     return camera;
 }
 /* The render pass's traffic update of one zone for every view point in its sector. */
+/* Diagnostic: the first network whose objects a joiner's restart switched, its objects, and from then on its checks,
+ * ready checks, passes and passes cut for no player point in its sector (status watch=checks/ready/passes/nopoint:bytes,
+ * bytes = +0x28c and +0x1d0 per switched object: '10' = marked and still off, '01' = on, '00' = rebuilt and off again). */
+#define TP_WATCH_OBJECTS 4u
+static void *volatile tp_watch_network;
+static unsigned char *tp_watch_objects[TP_WATCH_OBJECTS];
+static unsigned tp_watch_nobjects;
+static volatile LONG64 tp_watch_checks,tp_watch_ready,tp_watch_passes,tp_watch_nopoint;
+/* Its first object's bytes at points of the first ticks (status ev=tick.stage.on.marked.ready.thread): stage 1 after the
+ * joiner's switch-on, 2 before the ready check, 3 after it, 4 at a pass, 5 at the gate's mass traffic join (before it). */
+#define TP_WATCH_EVENTS 48u
+typedef struct {uint64_t tick;uint32_t thread;uint8_t stage,on,marked,ready;} tp_watch_event;
+static tp_watch_event tp_watch_events[TP_WATCH_EVENTS];static volatile LONG tp_watch_nevents;
+static void tp_watch_note(uint8_t stage,uint8_t ready) {
+    if(!tp_watch_nobjects) return;
+    const LONG at=InterlockedIncrement(&tp_watch_nevents)-1;if(at>=(LONG)TP_WATCH_EVENTS) return;
+    unsigned char on=9,marked=9;read_local(tp_watch_objects[0]+0x1d0,&on,1);read_local(tp_watch_objects[0]+0x28c,&marked,1);
+    tp_watch_events[at]=(tp_watch_event){stats.issued,GetCurrentThreadId(),stage,on,marked,ready};
+}
+static void tp_watch_join(uint64_t tick) {(void)tick;if(tp_watch_network) tp_watch_note(5,0);}
 static void tp_pass(void *network,void *zone) {
     if(tp_mode==TP_OFF || !network || !zone || tp_thread) return;
     void *const sector=rc_ancestor(zone,0x58);const LONG count=InterlockedCompareExchange(&rc_shape_count,0,0);
-    if(!sector || count<=0) return;
+    const int watched=tp_watch_network && network==tp_watch_network;
+    if(!sector || count<=0) {if(watched) InterlockedIncrement64(&tp_watch_nopoint);return;}
     int any=0;void *const camera=tp_camera();
     for(LONG i=0;i<count && i<(LONG)VIEW_MAX;i++) {
         void *const point=rc_shape_points[i];
         if(!point || rc_shape_sectors[i]!=sector) continue;
+        if(watched) {InterlockedIncrement64(&tp_watch_passes);tp_watch_note(4,0);}
         if(!any++) InterlockedIncrement64(&tp_zones);
         tp_view_t *const view=&tp_views[i];memset(view,0,sizeof(*view));memset(tp_eyes[i],0,sizeof(tp_eyes[i]));
         view->slot[0]=tp_eyes[i];view->slot[1]=point;view->slot[0x12]=camera;
@@ -176,6 +198,7 @@ static void tp_pass(void *network,void *zone) {
         tp_thread=tp_hook_thread=0;InterlockedIncrement64(&tp_calls);
         for(unsigned k=0;k<n;k++) memcpy(objects[k]+0xe8,&times[k],8);
     }
+    if(watched && !any) InterlockedIncrement64(&tp_watch_nopoint);
     if(any) tq_note(network,0x10eu,&tp_grown);
 }
 /* A join's traffic restart (lockstep_join.h join_shape_reset sets tp_rebuild_tick on every client at the boundary after T+1).
@@ -194,12 +217,133 @@ static volatile LONG64 tp_rebuild_tick,tp_rebuilt,tp_rebuild_networks;
  * ticks from 3250 on the session and from 3252 on the joiner; with this the steps fall on the same ticks. Active or not:
  * an object switched on later starts from -1.0 too. */
 #define TP_CAMERA_STEP 0x248u
-static void tp_rebuild_mark(unsigned char *network) {
+/* The session's active traffic objects for a joiner's restart (jsn10, 25 Nov: a fixture-free session, the host at its
+ * start near stations). The restart marks only the objects that are on (+0x1d0). A joiner's load has no traffic members and
+ * its objects switch on later by themselves, so at the restart tick the session rebuilt one object (rebuild:2402/1/1) and the
+ * joiner none (2402/0/0): the session's five XS police ships of that zone went at T+3 and its new members' pilots started
+ * their NPC state machines (+430 runtime IDs by T+8, the joiner's own ~100-200 ticks later); every part of the digest apart
+ * from there. X4's own switch-on 0x8aacb0 (called after 0x8aae20 for a marked object) builds an object that is off and sets
+ * +0x1d0, so marking an object that is off switches it on in that update. So every client notes, per network, its zone's
+ * portable key, the object count and which are on (tq_check, under X4's traffic lock: one note per network, the last
+ * update's); the saver's notes go into the join package (the probe's 'traffic' state, gate.traffic_active_state at its
+ * frame T); a joiner restores them (gate.traffic_active_restore) and its restart marks the objects the session had on as
+ * well, by their place in the network's list, where the counts agree (else mismatch). Status active=notes:rx:switched:
+ * extra:mismatch (extra: on here, off on the session; left on). */
+/* jsn12/jsn13 (25 Nov): marking is not enough for an object that is off. Zone::Move's ready check 0x831390 (tq_check's
+ * native call) is true only when the network's first object is on, so with it off the pass never runs and the mark stays;
+ * X4's own update task (0x82ed50, the first object off, in a time budget) did not switch it on in 800 ticks. So the joiner
+ * switches those objects on itself with X4's switch-on 0x8aacb0 (the pass calls it in this same Zone::Move under the
+ * traffic lock; it builds the lane network through 0x8ad220 and sets +0x1d0, or switches off again when the build fails),
+ * then marks them: the check is ready and the pass takes the session's path, off then on (0x831440's mark handling). */
+/* jsn14 (25 Nov): the joiner's switch-on ran and its build failed (unbuilt 1). 0x8ad220 needs every large object under the
+ * object's zone (0x8afaf0: ComponentFilterByHasCachedWaypoints) to have its cached waypoints: Positional::vfunc891 ->
+ * 0x1092300 looks them up in the cache at DAT_146cf19f8 (by macro, or by ID for some objects) and on a miss queues the
+ * object (0x1092870: a request set + the cache thread's semaphore) and gives nothing, so the build fails and 0x8aacb0
+ * switches the object off again (0x8aae20 with 1: for an object that is off it clears its own lists and the bytes, no IDs,
+ * no draws). The session filled those caches long ago; a joiner fresh from its load has not. Each failed build queues the
+ * first missing one, so the joiner retries the switch-on here until the object is on, a few ms apart, at most
+ * tp_switch_wait_ms: the cache thread fills them meanwhile (it is not this thread and takes no traffic lock). The
+ * catch-up waits for it, the world does not change. Status built:unbuilt:tries:wait_ms. */
+#define TP_NETWORK_OFF 0x82f110u   /* X4's switch-off of a whole network (Zone::Move 0x834cc7, MassTrafficUpdateTask) */
+typedef void (*tp_network_off_fn)(void *);
+static tp_network_off_fn tp_network_off_native;   /* tests only */
+static volatile LONG64 tp_quiet_checks,tp_quiet_offs;
+#define TP_SWITCH_ON 0x8aacb0u
+typedef void (*tp_switch_on_fn)(void *);
+static tp_switch_on_fn tp_switch_on_native;   /* tests only */
+static unsigned tp_switch_wait_ms=0u;   /* one try: the octrees are there at the restart (lockstep_nav_octree.h noct_join_native) */
+static volatile LONG64 tp_active_built,tp_active_unbuilt,tp_active_tries,tp_active_wait_ms;
+static int tp_switch_on_now(unsigned char *object) {
+    const tp_switch_on_fn on=tp_switch_on_native?tp_switch_on_native:(tp_switch_on_fn)(void *)(image+TP_SWITCH_ON);
+    const ULONGLONG start=GetTickCount64();unsigned char now=0;
+    for(;;) {
+        on(object);InterlockedIncrement64(&tp_active_tries);
+        if(read_local(object+0x1d0,&now,1) && now) break;
+        if(GetTickCount64()-start>=tp_switch_wait_ms) break;
+        Sleep(2);
+    }
+    InterlockedAdd64(&tp_active_wait_ms,(LONG64)(GetTickCount64()-start));
+    return now!=0;
+}
+#define TP_ACTIVE_SLOTS 2048u
+#define TP_ACTIVE_RX 1024u
+typedef struct {uintptr_t network;uint64_t zone,mask;uint32_t count,used;} tp_active_note;
+typedef struct {uint64_t zone,mask;uint32_t count;} tp_active_rec;
+static tp_active_note tp_active_notes[TP_ACTIVE_SLOTS];
+static tp_active_rec tp_active_rx[TP_ACTIVE_RX];
+static unsigned tp_active_nrx,tp_active_nnotes;
+static SRWLOCK tp_active_lock=SRWLOCK_INIT;
+static volatile LONG64 tp_active_switched,tp_active_extra,tp_active_mismatch,tp_active_full;
+static uint64_t (*tp_zone_key_test)(void *zone);   /* tests: a zone's portable key without world identities */
+static uint64_t tp_zone_key(void *zone) {
+    uint64_t runtime=0;unsigned klass=0;
+    if(tp_zone_key_test) return tp_zone_key_test(zone);
+    if(!zone || !read_local((unsigned char *)zone+8,&runtime,8) || !runtime) return 0;
+    return world_identity_key(runtime,&klass);
+}
+static void tp_active_note_network(unsigned char *network,void *zone) {
+    unsigned char *objects[128];const unsigned n=tq_objects(network,objects,128);uint64_t mask=0;
+    for(unsigned i=0;i<n && i<64;i++) {unsigned char on=0;if(read_local(objects[i]+0x1d0,&on,1) && on) mask|=1ull<<i;}
+    const uintptr_t key=(uintptr_t)network;unsigned slot=(unsigned)((key>>4)*0x9e3779b1u)%TP_ACTIVE_SLOTS;
+    AcquireSRWLockExclusive(&tp_active_lock);
+    for(unsigned probe=0;probe<TP_ACTIVE_SLOTS;probe++,slot=(slot+1)%TP_ACTIVE_SLOTS) {
+        tp_active_note *e=&tp_active_notes[slot];
+        if(e->used && e->network!=key) continue;
+        if(!e->used) {e->used=1;e->network=key;++tp_active_nnotes;}
+        e->zone=tp_zone_key(zone);e->count=n>64?UINT32_MAX:n;e->mask=mask;
+        ReleaseSRWLockExclusive(&tp_active_lock);return;
+    }
+    ReleaseSRWLockExclusive(&tp_active_lock);InterlockedIncrement64(&tp_active_full);
+}
+/* Status active=notes:rx:switched:extra:mismatch:built:unbuilt:tries:wait_ms (built: switched on here by 0x8aacb0;
+ * unbuilt: its build still failed at the time cap and the object is off). */
+/* gate.traffic_active_state(): "v1|zone:count:mask;..." (hex) for the networks with an object on and a portable zone, or "v1|-". */
+static int tp_active_state(char *out,size_t capacity) {
+    int n=snprintf(out,capacity,"v1|");unsigned rows=0;
+    AcquireSRWLockShared(&tp_active_lock);
+    for(unsigned i=0;n>0 && (size_t)n<capacity && i<TP_ACTIVE_SLOTS;i++) {
+        const tp_active_note *e=&tp_active_notes[i];
+        if(!e->used || !e->mask || !e->zone || e->count==UINT32_MAX) continue;
+        n+=snprintf(out+n,capacity-(size_t)n,"%s%llx:%x:%llx",rows?";":"",(unsigned long long)e->zone,e->count,(unsigned long long)e->mask);++rows;
+    }
+    ReleaseSRWLockShared(&tp_active_lock);
+    if(n>0 && (size_t)n<capacity && !rows) n+=snprintf(out+n,capacity-(size_t)n,"-");
+    return n>0 && (size_t)n<capacity?n:0;
+}
+static int tp_active_restore(const char *text) {
+    if(!text || strncmp(text,"v1|",3)) return 0;
+    const char *p=text+3;unsigned m=0;
+    if(!strcmp(p,"-")) {tp_active_nrx=0;return 1;}
+    while(*p) {
+        unsigned long long zone=0,mask=0;unsigned count=0;int used=0;
+        if(m>=TP_ACTIVE_RX || sscanf(p,"%llx:%x:%llx%n",&zone,&count,&mask,&used)!=3 || !zone || !mask || count>64) return 0;
+        tp_active_rx[m].zone=zone;tp_active_rx[m].count=count;tp_active_rx[m].mask=mask;++m;p+=used;
+        if(*p==';') ++p;else if(*p) return 0;
+    }
+    tp_active_nrx=m;return 1;
+}
+static void tp_rebuild_mark(unsigned char *network,void *zone) {
     unsigned char *objects[128];const unsigned n=tq_objects(network,objects,128);unsigned any=0;
+    const tp_active_rec *want=NULL;
+    if(tp_active_nrx) {
+        const uint64_t key=tp_zone_key(zone);
+        for(unsigned i=0;key && i<tp_active_nrx;i++) if(tp_active_rx[i].zone==key) {want=&tp_active_rx[i];break;}
+        if(want && want->count!=n) {InterlockedIncrement64(&tp_active_mismatch);want=NULL;}
+    }
     for(unsigned i=0;i<n;i++) {
         unsigned char on=0;const double first=-1.0;
         memcpy(objects[i]+TP_CAMERA_STEP,&first,8);
-        if(read_local(objects[i]+0x1d0,&on,1) && on) {*(volatile unsigned char *)(objects[i]+0x28c)=1;InterlockedIncrement64(&tp_rebuilt);any=1;}
+        const int here=read_local(objects[i]+0x1d0,&on,1) && on,there=want && i<64 && (want->mask>>i&1ull);
+        if(there && !here) {
+            InterlockedIncrement64(tp_switch_on_now(objects[i])?&tp_active_built:&tp_active_unbuilt);
+            if(!tp_watch_network || tp_watch_network==network) {
+                tp_watch_network=network;if(tp_watch_nobjects<TP_WATCH_OBJECTS) tp_watch_objects[tp_watch_nobjects++]=objects[i];
+                mt_join_watch=tp_watch_join;tp_watch_note(1,0);
+            }
+        }
+        if(here || there) {*(volatile unsigned char *)(objects[i]+0x28c)=1;InterlockedIncrement64(&tp_rebuilt);any=1;}
+        if(there && !here) InterlockedIncrement64(&tp_active_switched);
+        if(here && want && !there) InterlockedIncrement64(&tp_active_extra);
     }
     if(any) InterlockedIncrement64(&tp_rebuild_networks);
 }
@@ -207,9 +351,20 @@ static void tp_rebuild_mark(unsigned char *network) {
  * then the native check and, when it passes, the pass. */
 static char tq_check(void *network,void *zone) {
     InterlockedIncrement64(&rc_stub_calls[TQ_CHECK_CALL]);
-    {const LONG64 at=InterlockedCompareExchange64(&tp_rebuild_tick,0,0);if(at && stats.issued==(uint64_t)at) tp_rebuild_mark(network);}
+    {const LONG64 at=InterlockedCompareExchange64(&tp_rebuild_tick,0,0);if(at && stats.issued==(uint64_t)at) tp_rebuild_mark(network,zone);}
+    tp_active_note_network(network,zone);   /* this update's objects on, for a saver's package (tp_active_state) */
     tq_note(network,0x10du,&tq_outside_count);
+    const int watched=tp_watch_network && network==tp_watch_network;
+    if(watched) tp_watch_note(2,0);
+    if(mt_quiet(stats.issued)) {   /* a join's quiet window (lockstep_mass_traffic.h mt_quiet_at): off, and no pass */
+        InterlockedIncrement64(&tp_quiet_checks);
+        unsigned char *objects[128];const unsigned n=tq_objects(network,objects,128);int any=0;
+        for(unsigned i=0;i<n && !any;i++) {unsigned char on=0;any=read_local(objects[i]+0x1d0,&on,1) && on;}
+        if(any) {(tp_network_off_native?tp_network_off_native:(tp_network_off_fn)(void *)(image+TP_NETWORK_OFF))(network);InterlockedIncrement64(&tp_quiet_offs);}
+        return 0;
+    }
     const char ready=(tq_check_native?tq_check_native:(tq_check_fn)(void *)(image+rc_calls[TQ_CHECK_CALL].target))(network);
+    if(watched) {InterlockedIncrement64(&tp_watch_checks);if(ready) InterlockedIncrement64(&tp_watch_ready);tp_watch_note(3,(uint8_t)ready);}
     if(ready && (rc_installed_groups&(1u<<RC_TRAFFIC_PASS))) tp_pass(network,zone);
     return ready;
 }
@@ -338,4 +493,25 @@ static void tp_status(char *out,size_t capacity) {
         (unsigned long long)tp_filter[1],(unsigned long long)tp_filter[0],(unsigned long long)tp_filter_skipped,
         (unsigned long long)tp_draw_skipped,(unsigned long long)tp_relative,(unsigned long long)tp_grown,
         (long long)tp_rebuild_tick,(long long)tp_rebuilt,(long long)tp_rebuild_networks);
+    const size_t used=strlen(out);
+    {const size_t at=strlen(out);if(at<capacity) snprintf(out+at,capacity-at,",quiet:%llu-%llu/%lld/%lld/%llu",(unsigned long long)mt_quiet_from,
+        (unsigned long long)mt_quiet_to,(long long)tp_quiet_checks,(long long)tp_quiet_offs,(unsigned long long)mt_quiet_holds);}
+    if(used<capacity) snprintf(out+strlen(out),capacity-strlen(out),",active:%u/%u/%lld/%lld/%lld/%lld/%lld/%lld/%lld",tp_active_nnotes,tp_active_nrx,
+        (long long)tp_active_switched,(long long)tp_active_extra,(long long)tp_active_mismatch,(long long)tp_active_built,
+        (long long)tp_active_unbuilt,(long long)tp_active_tries,(long long)tp_active_wait_ms);
+    if(tp_watch_network) {
+        size_t at=strlen(out);
+        if(at<capacity) snprintf(out+at,capacity-at,",watch:%lld/%lld/%lld/%lld:",(long long)tp_watch_checks,(long long)tp_watch_ready,
+            (long long)tp_watch_passes,(long long)tp_watch_nopoint);
+        for(unsigned i=0;i<tp_watch_nobjects;i++) {
+            unsigned char marked=9,on=9;read_local(tp_watch_objects[i]+0x28c,&marked,1);read_local(tp_watch_objects[i]+0x1d0,&on,1);
+            at=strlen(out);if(at<capacity) snprintf(out+at,capacity-at,"%s%u%u",i?".":"",marked,on);
+        }
+        const LONG ne=InterlockedCompareExchange(&tp_watch_nevents,0,0);
+        for(LONG k=0;k<ne && k<(LONG)TP_WATCH_EVENTS;k++) {
+            const tp_watch_event *e=&tp_watch_events[k];at=strlen(out);
+            if(at<capacity) snprintf(out+at,capacity-at,"%s%llu.%u.%u.%u.%u.%u",k?";":",ev=",(unsigned long long)e->tick,e->stage,e->on,
+                                     e->marked,e->ready,(unsigned)(e->thread%1000u));
+        }
+    }
 }

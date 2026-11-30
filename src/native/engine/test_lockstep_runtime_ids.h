@@ -202,7 +202,7 @@ static void test_runtime_ids(void) {
         n=rid_frames_of(image+0xc0039,frames);assert(n==1);rid_note_caller(frames,n,RID_ROUTE_SHARED,CREATED_OTHER);
         n=rid_frames_of((void*)1,frames);assert(!n);rid_note_caller(frames,n,RID_ROUTE_SHARED,CREATED_MAIN); /* outside the image: no frames */
         assert(rid_caller_count==3);
-        char row[256];unsigned found=0;
+        char row[512];unsigned found=0;   /* the Lua binding's buffer */
         for(unsigned i=0;rid_caller_row(i,row,sizeof(row));i++) {
             if(strstr(row,"phase=load thread=moveworker route=shared count=2 frames=3d2431,0,0,0,0,0,0,0")) ++found;
             if(strstr(row,"phase=load thread=other route=shared count=1 frames=c0039,0,0,0,0,0,0,0")) ++found;
@@ -223,6 +223,23 @@ static void test_runtime_ids(void) {
             memcpy(bad_cue,inline_cue,sizeof(bad_cue));bad_cue[RID_CUE_NAME+1]=' ';rid_cue_of_static(bad_cue,name);assert(!name[0]);
             size=RID_CUE;memcpy(bad_cue+RID_CUE_NAME+0x10,&size,8);rid_cue_of_static(bad_cue,name);assert(!name[0]);
             rid_cue_of_static(NULL,name);assert(!name[0]);
+            /* A name past 47 bytes (issue 120: setup.xml's 50-byte achievement cue read as unnamed), one past RID_CUE (its
+             * first RID_CUE-1 bytes), one of RID_CUE_SANE (not a name), a long one with a space (not a name). */
+            {   static char wide_name[RID_CUE_SANE+8];void *w=wide_name;
+                strcpy(wide_name,"DestroyShips_ExternalViewAchievement_ShipDestroyed");size=50;capacity=63;
+                memcpy(heap_cue+RID_CUE_NAME,&w,8);memcpy(heap_cue+RID_CUE_NAME+0x10,&size,8);memcpy(heap_cue+RID_CUE_NAME+0x18,&capacity,8);
+                rid_cue_of_static(heap_cue,name);assert(!strcmp(name,"DestroyShips_ExternalViewAchievement_ShipDestroyed"));
+                memset(wide_name,'q',RID_CUE+20);wide_name[RID_CUE+20]=0;size=RID_CUE+20;capacity=RID_CUE+31;
+                memcpy(heap_cue+RID_CUE_NAME+0x10,&size,8);memcpy(heap_cue+RID_CUE_NAME+0x18,&capacity,8);
+                rid_cue_of_static(heap_cue,name);assert(strlen(name)==RID_CUE-1 && name[0]=='q' && name[RID_CUE-2]=='q');
+                memset(wide_name,'q',RID_CUE_SANE);wide_name[RID_CUE_SANE]=0;size=RID_CUE_SANE;capacity=RID_CUE_SANE+7;
+                memcpy(heap_cue+RID_CUE_NAME+0x10,&size,8);memcpy(heap_cue+RID_CUE_NAME+0x18,&capacity,8);
+                rid_cue_of_static(heap_cue,name);assert(!name[0]);
+                wide_name[3]=' ';size=RID_CUE+20;capacity=RID_CUE+31;
+                memcpy(heap_cue+RID_CUE_NAME+0x10,&size,8);memcpy(heap_cue+RID_CUE_NAME+0x18,&capacity,8);
+                rid_cue_of_static(heap_cue,name);assert(!name[0]);
+                p=long_name;memcpy(heap_cue+RID_CUE_NAME,&p,8);
+            }
             unsigned before=rid_caller_count;rid_sealed=1;
             rid_note_caller_cue(cue_frames,8,RID_ROUTE_SHARED,CREATED_MOVEWORKER,"PlayerShipHullDamaged");
             rid_note_caller_cue(cue_frames,8,RID_ROUTE_SHARED,CREATED_MOVEWORKER,"PlayerShipHullDamaged");
@@ -238,6 +255,21 @@ static void test_runtime_ids(void) {
             assert(named==3);
             /* From a stack that is not X4's cue path: no name, no fault. */
             rid_cue_name(name);assert(!name[0]);
+            /* An AI script context (issue 117): the script's name with "ai.", inline or behind the pointer; not from this stack. */
+            {   const uint32_t ai_frames[RID_FRAMES]={RID_CUE_HANDLER,RID_AI_CREATE,0x106f549,0x106ed25,0,0,0,0};
+                assert(rid_is_ai(ai_frames,8) && !rid_is_cue(ai_frames,8) && !rid_is_ai(cue_frames,8) && !rid_is_ai(ai_frames,1));
+                static __attribute__((aligned(16))) unsigned char script[0x80];static char script_name[40];void *sp=script_name;
+                memset(script,0,sizeof(script));memcpy(script+RID_AI_NAME,"move.die",8);size=8;capacity=15;
+                memcpy(script+RID_AI_NAME+0x10,&size,8);memcpy(script+RID_AI_NAME+0x18,&capacity,8);
+                rid_ai_of_script(script,name);assert(!strcmp(name,"ai.move.die"));
+                strcpy(script_name,"order.fight.attack.object");size=25;capacity=31;memcpy(script+RID_AI_NAME,&sp,8);
+                memcpy(script+RID_AI_NAME+0x10,&size,8);memcpy(script+RID_AI_NAME+0x18,&capacity,8);
+                rid_ai_of_script(script,name);assert(!strcmp(name,"ai.order.fight.attack.object"));
+                script_name[5]=' ';rid_ai_of_script(script,name);assert(!name[0]);
+                size=0;memcpy(script+RID_AI_NAME+0x10,&size,8);rid_ai_of_script(script,name);assert(!name[0]);
+                rid_ai_of_script(NULL,name);assert(!name[0]);
+                rid_ai_name(name);assert(!name[0]);
+            }
             memset(rid_callers,0,sizeof(rid_callers));rid_caller_count=0;rid_sealed=0;
             rid_note_caller(frames,1,RID_ROUTE_SHARED,CREATED_MOVEWORKER);rid_note_caller(frames,1,RID_ROUTE_SHARED,CREATED_MOVEWORKER);
             n=rid_frames_of(image+0xc0039,frames);rid_note_caller(frames,n,RID_ROUTE_SHARED,CREATED_OTHER);

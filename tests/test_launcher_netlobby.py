@@ -116,6 +116,42 @@ class Pumping(unittest.TestCase):
         self.assertIn("phase = 'browsing'", self.state(old))             # the old view is not written any more
 
 
+class PumpBeforeItsX4(unittest.TestCase):
+    def test_the_log_before_this_launchers_x4_starts_is_not_read(self):
+        # 29 Nov (#112): launch() sets the target before the profile is wiped and X4 starts; the log there then is
+        # another X4's, and its LEAVE reached the joiner's running join job
+        folder = fakes.Folder()
+        asked = []
+
+        class Flow:
+            state = netplay.State()
+
+            def request(self, text):
+                asked.append(text)
+        try:
+            game = FakeGame(folder.path / 'game')
+            game.generation = 0                      # launch() under way: the target set, no X4 of this launcher yet
+            with game.log_path.open('ab') as log:
+                log.write(('[=ERROR=] 4.2 [X4LAN] LOBBY REQUEST LEAVE' + NL).encode())
+            pump = netlobby.Pump(game, Flow(), None, log=lambda text: None).start()
+            try:
+                time.sleep(8 * netlobby.PUMP_S)
+                self.assertEqual(asked, [])
+                # this launcher's X4 started (LobbyGame.start): its view and fresh log first, then the generation
+                game.target = game.folder / 'started' / 'x4_lan_lab'
+                (game.target / 'lobby').mkdir(parents=True)
+                game.log_path = game.folder / 'started' / 'x4ls-c1.log'
+                game.log_path.write_bytes(b'')
+                game.generation = 1
+                with game.log_path.open('ab') as log:
+                    log.write(('[=ERROR=] 4.2 [X4LAN] LOBBY REQUEST BROWSE' + NL).encode())
+                self.assertTrue(fakes.wait_for(lambda: asked == ['BROWSE']), asked)
+            finally:
+                pump.stop()
+        finally:
+            folder.cleanup()
+
+
 class Backend(unittest.TestCase):
     def setUp(self):
         self.folder = fakes.Folder()

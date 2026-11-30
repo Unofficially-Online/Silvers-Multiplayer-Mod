@@ -97,10 +97,11 @@ static void test_path_determinism(void) {
     /* Time that does not advance fails too. */
     wp_build(listed,nav_vtable);wp_now=before;assert(!wp_frame(nav_vtable) && !strcmp(path_det_stage,"time"));
     memcpy(&t,WP_TLS+GATE_TLS_LINUX_TIME,8);assert(t==before);
-    /* Two ships with one saved ID: refused rather than ordered arbitrarily. */
+    /* Two ships with one saved ID: refused rather than ordered arbitrarily. The table is refilled after a seal, which the game
+     * never does, so the walk's remembered saved keys (path_det_saved: a saved key outlives a generation once sealed) go too. */
     wt_reset_identities();
     for(unsigned i=0;i<WP_SHIPS;i++) assert(world_identity_record(9000+i,i==1?10:10+i));
-    world_identity_sealed=1;
+    world_identity_sealed=1;memset(path_det_seq,0,sizeof(path_det_seq));path_det_seq_valid=0;
     wp_build(listed,nav_vtable);path_det_items_valid=0;wp_now=105.0;assert(!wp_frame(nav_vtable) && !strcmp(path_det_stage,"duplicate"));
     /* The budget: lifted once from the native value, kept, given back; anything else fails closed. */
     const uint64_t native=PATH_DET_BUDGET_NATIVE;

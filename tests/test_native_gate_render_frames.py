@@ -63,7 +63,14 @@ class RenderFramesProbeTests(unittest.TestCase):
         self.start('X4LAN_CONFIG.native_gate_render_fps=60;render_refused=true')
         self.assertEqual(self.lua.globals().loads, 0)
         self.assertNotIn('boot', list(self.lua.globals().order.values()))
-        self.assertTrue(any('REFUSED render_fps=60' in line for line in self.logs()))
+        self.assertTrue(any('REFUSED render_fps=60: the gate answered 0' in line for line in self.logs()))
+
+    def test_a_gate_without_render_frames_is_named_as_older_than_its_probe(self):
+        # 28 Nov: a reused overlay held an older gate DLL under the current probe; the row names that cause
+        self.start('X4LAN_CONFIG.native_gate_render_fps=60\ngate.render_frames=nil')
+        self.assertEqual(self.lua.globals().loads, 0)
+        self.assertTrue(any('REFUSED render_fps=60: this gate has no render_frames, older than its probe' in line
+                            for line in self.logs()))
 
     def test_missing_prerequisites_fail_before_the_gate_hears_of_it(self):
         for broken in ('X4LAN_CONFIG.native_gate_render_fps=30',                     # not above the tick rate

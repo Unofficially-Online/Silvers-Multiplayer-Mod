@@ -362,6 +362,7 @@ static int world_nav_live_prefixes(void) {
 #include "lockstep_path_determinism.h"
 #include "lockstep_travel_determinism.h"
 #include "lockstep_travel_snapshot.h"
+#include "lockstep_path_parallel.h"   /* pathing batches in parallel, deterministically (native_gate_path_parallel, default off) */
 #include "lockstep_command_order.h"
 #include "lockstep_event_rng.h"
 #include "lockstep_event_order.h"
@@ -583,7 +584,7 @@ static int cov_load(void) {
 static int pcol_overlaps(const void *source,size_t bytes);static void pcol_unpatch_copy(const void *source,void *copy,size_t bytes);   /* lockstep_player_colours.h */
 static int fp_patch_overlaps(const void *source,size_t bytes) {
     return xrcp_overlaps(source,bytes) || pcol_overlaps(source,bytes) || pmath_overlaps(source,bytes) || spo_overlaps(source,bytes) || nrw_overlaps(source,bytes) || wai_overlaps(source,bytes) || scw_overlaps(source,bytes) || navs_overlaps(source,bytes) || pdec_overlaps(source,bytes) || pbud_overlaps(source,bytes) || ptf_overlaps(source,bytes) || bpose_overlaps(source,bytes) ||
-        stc_overlaps(source,bytes) || fr_len_overlaps(source,bytes) || cov_overlaps(source,bytes) || sinit_overlaps(source,bytes);
+        stc_overlaps(source,bytes) || fr_len_overlaps(source,bytes) || cov_overlaps(source,bytes) || sinit_overlaps(source,bytes) || ppar_overlaps(source,bytes);
 }
 /* Every site the unpatchers below put back lies inside X4's image (image + an RVA of the pinned build, whose
  * SizeOfImage verify() checks), so a read wholly outside it (heap objects: nearly every read_local and sample_read,
@@ -594,7 +595,7 @@ static void fp_patch_view(const void *source,void *copy,size_t bytes) {
         cov_unpatch_copy(source,copy,bytes);return;
     }
     xrcp_unpatch_copy(source,copy,bytes);pcol_unpatch_copy(source,copy,bytes);pmath_unpatch_copy(source,copy,bytes);spo_unpatch_copy(source,copy,bytes);nrw_unpatch_copy(source,copy,bytes);wai_unpatch_copy(source,copy,bytes);scw_unpatch_copy(source,copy,bytes);navs_unpatch_copy(source,copy,bytes);pdec_unpatch_copy(source,copy,bytes);pbud_unpatch_copy(source,copy,bytes);ptf_unpatch_copy(source,copy,bytes);bpose_unpatch_copy(source,copy,bytes);
-    stc_unpatch_copy(source,copy,bytes);fr_len_unpatch_copy(source,copy,bytes);cov_unpatch_copy(source,copy,bytes);sinit_unpatch_copy(source,copy,bytes);
+    stc_unpatch_copy(source,copy,bytes);fr_len_unpatch_copy(source,copy,bytes);cov_unpatch_copy(source,copy,bytes);sinit_unpatch_copy(source,copy,bytes);ppar_unpatch_copy(source,copy,bytes);
 }
 static void close_connection(void) {
     peer_close();
@@ -602,7 +603,7 @@ static void close_connection(void) {
     if(owned!=INVALID_SOCKET) {closesocket(owned);WSACleanup();}
 }
 static int gate_sites_owned(void) {
-    return !(*(uint64_t*)(image+WORD_RVA)!=patched_word || (path_installed && *(unsigned __int128*)(image+0xef4610)!=path_patched) || !travel_owned() || !tsnap_owned() || !pilot_owned() ||
+    return !(*(uint64_t*)(image+WORD_RVA)!=patched_word || (path_installed && *(unsigned __int128*)(image+0xef4610)!=path_patched) || !travel_owned() || !ppar_owned() || !tsnap_owned() || !pilot_owned() ||
        (ship_installed && *(void**)(image+SHIP_ENTRY)!=(void*)ship_move) || !ship_ml_owned() ||
        !weapon_owned() || !bullet_owned() || !bullet_cadence_owned() || !speak_timer_owned() || !cr_owned() || !nav_cadence_owned() || !nav_player_owned() || !ss_owned() || !pt_owned() || !wr_owned() || !iorder_owned() || !corient_owned() || !trr_owned() || !tz_owned() || !gwide_owned() || !view_owned() || !mt_owned() || !rc_owned() || !wfire_owned() || !motion_order_owned() || !wreck_owned() || !ptrace_owned() || !border_owned() || !sorder_owned() || !cplay_owned() || !erng_owned() || !brng_owned() || !uic_owned() || !spr_owned() || !ul_owned() || !noct_owned() || !nmesh_owned() || !pmath_owned() || !spo_owned() || !nrw_owned() || !wai_owned() || !scw_owned() || !navs_owned() || !xrcp_owned() || !fpenv_owned() || !pdec_owned() || !pbud_owned() || !ptf_owned() || !bpose_owned() || !sw_owned() || !ll_owned() || !oc_owned() || !po_owned() || !ma_owned() || !br_owned() || !eco_owned() ||
        (attention_installed && *(uint64_t*)(image+ATTENTION_ENTRY)!=attention_patched_word) ||
@@ -647,6 +648,7 @@ static const char *gate_sites_unowned(void) {
     if(*(uint64_t*)(image+WORD_RVA)!=patched_word) return "*(uint64_t*)(image+WORD_RVA)!=patched_word";
     if((path_installed && *(unsigned __int128*)(image+0xef4610)!=path_patched)) return "(path_installed && *(unsigned __int128*)(image+0xef4610)!=path_patched)";
     if(!travel_owned()) return "!travel_owned()";
+    if(!ppar_owned()) return "!ppar_owned()";
     if(!tsnap_owned()) return "!tsnap_owned()";
     if(!pilot_owned()) return "!pilot_owned()";
     if((ship_installed && *(void**)(image+SHIP_ENTRY)!=(void*)ship_move)) return "(ship_installed && *(void**)(image+SHIP_ENTRY)!=(void*)ship_move)";
@@ -923,6 +925,7 @@ static void finish(unsigned reason) {
     if(path_installed) {path_restored=swap_path(path_patched,path_original);if(path_restored) path_installed=0;}
     if(installed) {stats.restored=swap_word(patched_word,original_word);if(stats.restored) installed=0;}
     path_det_restore();if(path_det_budget_applied) stats.restored=0;
+    ppar_restore();if(ppar_installed) stats.restored=0;
     travel_restore();if(travel_installed) stats.restored=0;
     tsnap_restore();if(tsnap_installed) stats.restored=0;
     ai_sched_restore();
@@ -1065,12 +1068,15 @@ static BOOL WINAPI path_release(HANDLE semaphore,LONG count,LPLONG previous) {
     QueryPerformanceCounter(&pre_at[2]);
     gravidar_publish_fn publish=(ai_sched_mask&AI_SCHED_ORDER)?ai_sched_publish:(gravidar_publish_fn)(image+GRAVIDAR_PUBLISH);
     if(gwide_mode==GWIDE_MODE_SORT) {gwide_inner=publish;publish=gwide_publish;} /* census-zone: zone groups in portable order for the pass */
-    if(valid && gravidar_installed && !gravidar_frame(publish,
-        *(void**)(image+0x6cf1650),1000)) {InterlockedIncrement64(&gravidar_failures);finish(62);}
+    /* native_gate_gravidar_overlap (lockstep_gravidar.h): the same publish here, the pass joined after the pathing join. */
+    if(valid && gravidar_pending && !gravidar_join(*(void**)(image+0x6cf1650),1000)) {InterlockedIncrement64(&gravidar_failures);finish(62);}
+    const int grav_overlap=valid && gravidar_installed && InterlockedCompareExchange(&gravidar_overlap,0,0);
+    if(valid && gravidar_installed && !(grav_overlap?gravidar_kick(publish,*(void**)(image+0x6cf1650),1000):gravidar_frame(publish,
+        *(void**)(image+0x6cf1650),1000))) {InterlockedIncrement64(&gravidar_failures);finish(62);}
     QueryPerformanceCounter(&pre_at[3]);
     /* The pass is joined: put the Gravidar zone groups, then the sector list, back into address order. */
-    if(valid && stats.active && gwide_permuted && !gwide_settle()) finish(GWIDE_STOP_REASON);
-    if(valid && stats.active && ai_sched_armed && !ai_sched_settle()) {InterlockedIncrement64(&ai_sched_failures);finish(84);}
+    if(!grav_overlap && valid && stats.active && gwide_permuted && !gwide_settle()) finish(GWIDE_STOP_REASON);
+    if(!grav_overlap && valid && stats.active && ai_sched_armed && !ai_sched_settle()) {InterlockedIncrement64(&ai_sched_failures);finish(84);}
     QueryPerformanceCounter(&pre_at[4]);
     if(valid && (path_det_mask&PATH_DET_BUDGET_BIT) && !path_det_budget_frame(manager)) {
         InterlockedIncrement64(&path_det_failures);finish(79);
@@ -1125,6 +1131,13 @@ static BOOL WINAPI path_release(HANDLE semaphore,LONG count,LPLONG previous) {
     LONG prior=-1;
     if(!ReleaseSemaphore(done,1,&prior)||prior!=0) {finish(24);return result;}
     ++path_joins;InterlockedExchange(&path_pass_open,0);
+    /* The overlapped Gravidar pass (lockstep_gravidar.h), before anything else of the frame: then its settles. */
+    if(gravidar_pending) {
+        if(!gravidar_join(*(void**)(image+0x6cf1650),1000)) {InterlockedIncrement64(&gravidar_failures);finish(62);}
+        if(stats.active && gwide_permuted && !gwide_settle()) finish(GWIDE_STOP_REASON);
+        if(stats.active && ai_sched_armed && !ai_sched_settle()) {InterlockedIncrement64(&ai_sched_failures);finish(84);}
+        QueryPerformanceCounter(&join_joined);
+    }
     LARGE_INTEGER post_at[TRAVEL_POST_PARTS+1];post_at[0]=join_joined;   /* travel_post_timing: where the post work goes */
     /* Before anything flushes events: wait for late batch command-list splices. */
     if(InterlockedCompareExchange(&tsnap_active,0,0) && stats.active && !tsnap_after_join(manager)) {
@@ -1253,6 +1266,7 @@ static void gate_tick(void *frame,unsigned char loading) {
     if(spline_installed && spline_failures) {finish(58);gate_original_once(original,frame,loading);return;}
     if(path_det_mask && path_det_failures) {finish(79);gate_original_once(original,frame,loading);return;}
     if(travel_installed && travel_failures) {finish(85);gate_original_once(original,frame,loading);return;}
+    if(ppar_installed && !ppar_check()) {finish(PPAR_STOP_REASON);gate_original_once(original,frame,loading);return;}
     if(tsnap_installed && tsnap_failures) {finish(89);gate_original_once(original,frame,loading);return;}
     if(pilot_armed && pilot_failures) {
         if(!pslot_stop_deferred()) finish(pilot_stop_reason());
@@ -1327,6 +1341,7 @@ static void gate_tick(void *frame,unsigned char loading) {
     if(border_installed && !border_check()) {finish(BORDER_STOP_REASON);gate_original_once(original,frame,loading);return;}
     if(sorder_installed && !sorder_check()) {finish(SORDER_STOP_REASON);gate_original_once(original,frame,loading);return;}
     if(cplay_installed && !cplay_check()) {finish(CPLAY_STOP_REASON);gate_original_once(original,frame,loading);return;}
+    if(cplay_installed) cplay_keep_frame(stats.issued);   /* native_gate_character_keep (default off): loaded assets kept resident */
     if(animld_installed && !animld_check()) {finish(ANIMLD_STOP_REASON);gate_original_once(original,frame,loading);return;}
     if(prng_installed && !prng_check()) {finish(PRNG_STOP_REASON);gate_original_once(original,frame,loading);return;}
     if(noct_installed && !noct_check()) {finish(NOCT_STOP_REASON);gate_original_once(original,frame,loading);return;}
@@ -2273,12 +2288,28 @@ static int lua_sample_profile_status(lua_State *L) {
     char out[768];int n=accept_ui()?sprof_status(out,sizeof(out)):0;
     if(n) p_lua_pushlstring(L,out,(size_t)n);else p_lua_pushnil(L);return 1;
 }
+/* gate.path_join_row(min_us): the last pathing join's parts when it took at least min_us, else nil (PATH_JOIN rows). */
+static int lua_path_join_row(lua_State *L) {
+    double us=p_lua_tonumber(L,1);char out[512];int n=0;
+    if(accept_ui() && isfinite(us) && us>=0) n=travel_join_row((uint64_t)us,out,sizeof(out));
+    if(n) p_lua_pushlstring(L,out,(size_t)n);else p_lua_pushnil(L);return 1;
+}
+/* gate.sample_spike_ms(S): spike rows from S ms (after gate.sample_profile); gate.sample_spike(): the next row or nil. */
+static int lua_sample_spike_ms(lua_State *L) {
+    double ms=p_lua_tonumber(L,1);int ok=sprof_armed && isfinite(ms) && ms>=1 && ms<=10000 && floor(ms)==ms;
+    if(ok) sprof_spike_us=(uint64_t)ms*1000u;
+    p_lua_pushnumber(L,ok);return 1;
+}
+static int lua_sample_spike(lua_State *L) {
+    char out[1024];int n=accept_ui()?sprof_spike_row(out,sizeof(out)):0;
+    if(n) p_lua_pushlstring(L,out,(size_t)n);else p_lua_pushnil(L);return 1;
+}
 static int lua_sample_profile_row(lua_State *L) {
     double index=p_lua_tonumber(L,1);char out[192];int n=0;
     if(accept_ui() && isfinite(index) && index>=0 && index<65536 && floor(index)==index) n=sprof_row((unsigned)index,out,sizeof(out));
     if(n) p_lua_pushlstring(L,out,(size_t)n);else p_lua_pushnil(L);return 1;
 }
-/* gate.view_points_mask(0..15): native_gate_view_points_mask, lockstep_view_points.h. */
+/* gate.view_points_mask(0..255): native_gate_view_points_mask, lockstep_view_points.h (bit k-1 = slot k). */
 static int lua_view_points_mask(lua_State *L) {p_lua_pushnumber(L,view_mask_arm(p_lua_tonumber(L,1)));return 1;}
 /* Phantom players (lockstep_view_points.h): gate.view_phantoms(hop, stagger), then gate.view_phantom_route("id,id,..") per player
  * (saved IDs, 1..16 hex digits each, at most VIEW_EXTRA_STOPS). 1 = taken. */
@@ -3237,6 +3268,8 @@ static int lua_character_play(lua_State *L) {
     int m=mode && length==7 && !memcmp(mode,"observe",7)?CPLAY_OBSERVE:mode && length==4 && !memcmp(mode,"sync",4)?CPLAY_SYNC:CPLAY_OFF;
     p_lua_pushnumber(L,m!=CPLAY_OFF && cplay_arm(m));return 1;
 }
+/* character_keep(on): native_gate_character_keep (lockstep_character_play.h, flagged): 1 set. */
+static int lua_character_keep(lua_State *L) {double on=p_lua_tonumber(L,1);p_lua_pushnumber(L,accept_ui() && cplay_keep(on!=0.0));return 1;}
 static int lua_character_play_status(lua_State *L) {
     char out[1024];int n=accept_ui()?cplay_status(out,sizeof(out)):0;
     if(n) p_lua_pushlstring(L,out,(size_t)n);else p_lua_pushnil(L);return 1;
@@ -3344,12 +3377,13 @@ static int lua_nav_octree_row(lua_State *L) {
     if(accept_ui() && isfinite(index) && index>=0 && index<9007199254740992.0 && floor(index)==index) n=noct_row_text((uint64_t)index,out,sizeof(out));
     if(n) p_lua_pushlstring(L,out,(size_t)n);else p_lua_pushnil(L);return 1;
 }
-/* nav_mesh(mode[, model[, pose]]): 'observe', 'sync' or 'async'; 'async' takes its release model
+/* nav_mesh(mode[, model[, pose[, release]]]): 'observe', 'sync' or 'async'; 'async' takes its release model
  * 'base:geom:tile:safety:kmin:kmax:sync:coalesce' (lockstep_nav_mesh.h; nil the built-in one); pose 'sim' (the gather reads
- * simulation poses on the join's thread) or 'stock'/nil (X4's published view caches). */
+ * simulation poses on the join's thread) or 'stock'/nil (X4's published view caches); release 'agreed' ('async' on the
+ * protocol 3 wire: a build is released when every client built it, nav_mesh_report/nav_mesh_agree) or 'model'/nil (T + K). */
 static int lua_nav_mesh(lua_State *L) {
-    size_t length=0,model_length=0,pose_length=0;const char *mode=p_lua_tolstring(L,1,&length);const char *model=p_lua_tolstring(L,2,&model_length);
-    const char *pose=p_lua_tolstring(L,3,&pose_length);
+    size_t length=0,model_length=0,pose_length=0,release_length=0;const char *mode=p_lua_tolstring(L,1,&length);const char *model=p_lua_tolstring(L,2,&model_length);
+    const char *pose=p_lua_tolstring(L,3,&pose_length);const char *release=p_lua_tolstring(L,4,&release_length);
     int m=mode && length==7 && !memcmp(mode,"observe",7)?NMESH_OBSERVE:mode && length==4 && !memcmp(mode,"sync",4)?NMESH_SYNC:
           mode && length==5 && !memcmp(mode,"async",5)?NMESH_ASYNC:NMESH_OFF;
     const int sim=pose && pose_length==3 && !memcmp(pose,"sim",3);
@@ -3357,7 +3391,31 @@ static int lua_nav_mesh(lua_State *L) {
     if(pose && m==NMESH_OBSERVE && sim) m=NMESH_OFF;
     if(model && (m!=NMESH_ASYNC || !nmesh_set_model(model,model_length))) m=NMESH_OFF;
     if(m!=NMESH_OFF && !nmesh_set_pose(sim)) m=NMESH_OFF;
+    const int agreed=release && release_length==6 && !memcmp(release,"agreed",6);
+    if(release && !agreed && !(release_length==5 && !memcmp(release,"model",5))) m=NMESH_OFF;
+    if(agreed && m!=NMESH_ASYNC) m=NMESH_OFF;
+    if(m!=NMESH_OFF && !nmesh_set_release(agreed)) m=NMESH_OFF;
     p_lua_pushnumber(L,m!=NMESH_OFF && nmesh_arm(m));return 1;
+}
+/* nav_mesh_slow(ms): test only, this client's background builds wait ms (0..600000) longer; 1 set. */
+static int lua_nav_mesh_slow(lua_State *L) {
+    double ms=p_lua_tonumber(L,1);int ok=accept_ui() && isfinite(ms) && ms>=0 && ms<=600000 && floor(ms)==ms;
+    if(ok) InterlockedExchange(&nmesh_slow_ms,(LONG)ms);
+    p_lua_pushnumber(L,ok?1.0:0.0);return 1;
+}
+/* nav_mesh_report(): this client's 'navmesh' input section (8 hex), nil while no build waits for agreement or its is not done. */
+static int lua_nav_mesh_report(lua_State *L) {
+    char out[2*NMESH_AGREE_BYTES+1];int n=accept_ui()?nmesh_report_text(out,sizeof(out)):0;
+    if(n) p_lua_pushlstring(L,out,(size_t)n);else p_lua_pushnil(L);return 1;
+}
+/* nav_mesh_agree(tick, clients, payloads): the admitted 'navmesh' sections of every slot, comma separated ('' for none);
+ * the receipt (NMA_1), nil when refused. A slot that does not play at those blobs' proposal tick is not waited for. */
+static int lua_nav_mesh_agree(lua_State *L) {
+    double tick=p_lua_tonumber(L,1),clients=p_lua_tonumber(L,2);const char *payloads=p_lua_tolstring(L,3,NULL);char out[32];int n=0;
+    if(accept_ui() && isfinite(tick) && tick>=0 && floor(tick)==tick && isfinite(clients) && floor(clients)==clients && clients>=1 &&
+       clients<=GATE_CLIENTS_MAX && clients==wire_clients)
+        n=nmesh_agree_text((uint64_t)tick,(unsigned)clients,payloads,noct_silent_slots((unsigned)clients,(uint64_t)tick),out,sizeof(out));
+    if(n) p_lua_pushlstring(L,out,(size_t)n);else p_lua_pushnil(L);return 1;
 }
 /* nav_mesh_watch(): NAV_MESH_REQ_ROW / NAV_MESH_GEOM_ROW (diagnostic), after nav_mesh, before the first admitted frame; 1 armed. */
 static int lua_nav_mesh_watch(lua_State *L) {p_lua_pushnumber(L,accept_ui() && nmesh_watch_arm());return 1;}
@@ -3498,6 +3556,25 @@ static int lua_camera_perturb_status(lua_State *L) {
 static int lua_travel_snapshot(lua_State *L) {p_lua_pushnumber(L,tsnap_arm());return 1;}
 static int lua_travel_snapshot_status(lua_State *L) {
     char out[640];int n=accept_ui()?tsnap_status(out,sizeof(out)):0;
+    if(n) p_lua_pushlstring(L,out,(size_t)n);else p_lua_pushnil(L);return 1;
+}
+/* gate.path_parallel(H, order): native_gate_path_parallel, lockstep_path_parallel.h; order 'size' (default), 'forward',
+ * 'reverse' (the order tests). */
+static int lua_path_parallel(lua_State *L) {
+    double h=p_lua_tonumber(L,1);size_t length=0;const char *o=p_lua_tolstring(L,2,&length);
+    int order=!o || (length==4 && !memcmp(o,"size",4))?PPAR_ORDER_SIZE:length==7 && !memcmp(o,"forward",7)?PPAR_ORDER_FORWARD:
+        length==7 && !memcmp(o,"reverse",7)?PPAR_ORDER_REVERSE:-1;
+    int ok=accept_ui() && isfinite(h) && h>=0 && h<=PPAR_MAX_HELPERS && floor(h)==h && order>=0;
+    p_lua_pushnumber(L,ok && ppar_arm((unsigned)h,order));return 1;
+}
+static int lua_path_parallel_status(lua_State *L) {
+    char out[1536];int n=accept_ui()?ppar_status(out,sizeof(out)):0;
+    if(n) p_lua_pushlstring(L,out,(size_t)n);else p_lua_pushnil(L);return 1;
+}
+/* gate.gravidar_overlap(): native_gate_gravidar_overlap, lockstep_gravidar.h; before the first admitted frame. */
+static int lua_gravidar_overlap(lua_State *L) {p_lua_pushnumber(L,accept_ui() && gravidar_overlap_arm());return 1;}
+static int lua_gravidar_overlap_status(lua_State *L) {
+    char out[320];int n=accept_ui()?gravidar_overlap_status(out,sizeof(out)):0;
     if(n) p_lua_pushlstring(L,out,(size_t)n);else p_lua_pushnil(L);return 1;
 }
 static int lua_travel_determinism_status(lua_State *L) {
@@ -5446,16 +5523,16 @@ __declspec(dllexport) int luaopen_x4lan_gate(lua_State *L) {
     p_lua_createtable(L,0,4);
 #define METHOD(name) p_lua_pushcclosure(L,lua_##name,0);p_lua_setfield(L,-2,#name)
     METHOD(sha256);
-    METHOD(start);METHOD(report);METHOD(poll);METHOD(ui_key);METHOD(ui_key_map);METHOD(stop);METHOD(actor);METHOD(boot);METHOD(load_requested);METHOD(frame_timing);METHOD(qpc_us);METHOD(timer_resolution);METHOD(timer_resolution_status);METHOD(full_speed);METHOD(boot_rng_anchor);METHOD(boot_rng_anchor_status);METHOD(path_determinism);METHOD(path_determinism_status);METHOD(travel_determinism);METHOD(travel_determinism_status);METHOD(ai_schedule);METHOD(ai_schedule_status);METHOD(ai_schedule_fallbacks);METHOD(thread_rng);METHOD(event_order);METHOD(event_order_status);METHOD(event_rows);METHOD(event_order_row);METHOD(script_rng);METHOD(script_rng_status);METHOD(script_rng_row);METHOD(md_timed_rng);METHOD(md_timed_rng_status);METHOD(boot_hold);METHOD(boot_hold_status);METHOD(md_resume_rng);METHOD(md_resume_rng_status);METHOD(md_resume_rng_row);METHOD(ai_wait_rng);METHOD(ai_wait_rng_status);METHOD(ai_wait_rng_row);METHOD(gravidar_key);METHOD(gravidar_time);METHOD(gravidar_key_status);METHOD(gravidar_watch);METHOD(gravidar_watch_row);METHOD(gravidar_watch_set);METHOD(gravidar_watch_status);METHOD(gravidar_posts);METHOD(gravidar_posts_probe);METHOD(gravidar_posts_status);METHOD(gravidar_post_row);METHOD(gravidar_wide);METHOD(gravidar_wide_status);METHOD(job_rng);METHOD(job_rng_status);METHOD(job_rng_row);METHOD(flight);METHOD(avoidance);METHOD(ai);METHOD(agent);METHOD(ship);METHOD(travel_snapshot);METHOD(travel_snapshot_status);METHOD(event_rng);METHOD(event_rng_status);METHOD(event_rng_row);
+    METHOD(start);METHOD(report);METHOD(poll);METHOD(ui_key);METHOD(ui_key_map);METHOD(stop);METHOD(actor);METHOD(boot);METHOD(load_requested);METHOD(frame_timing);METHOD(qpc_us);METHOD(timer_resolution);METHOD(timer_resolution_status);METHOD(full_speed);METHOD(boot_rng_anchor);METHOD(boot_rng_anchor_status);METHOD(path_determinism);METHOD(path_determinism_status);METHOD(travel_determinism);METHOD(travel_determinism_status);METHOD(path_parallel);METHOD(path_parallel_status);METHOD(gravidar_overlap);METHOD(gravidar_overlap_status);METHOD(ai_schedule);METHOD(ai_schedule_status);METHOD(ai_schedule_fallbacks);METHOD(thread_rng);METHOD(event_order);METHOD(event_order_status);METHOD(event_rows);METHOD(event_order_row);METHOD(script_rng);METHOD(script_rng_status);METHOD(script_rng_row);METHOD(md_timed_rng);METHOD(md_timed_rng_status);METHOD(boot_hold);METHOD(boot_hold_status);METHOD(md_resume_rng);METHOD(md_resume_rng_status);METHOD(md_resume_rng_row);METHOD(ai_wait_rng);METHOD(ai_wait_rng_status);METHOD(ai_wait_rng_row);METHOD(gravidar_key);METHOD(gravidar_time);METHOD(gravidar_key_status);METHOD(gravidar_watch);METHOD(gravidar_watch_row);METHOD(gravidar_watch_set);METHOD(gravidar_watch_status);METHOD(gravidar_posts);METHOD(gravidar_posts_probe);METHOD(gravidar_posts_status);METHOD(gravidar_post_row);METHOD(gravidar_wide);METHOD(gravidar_wide_status);METHOD(job_rng);METHOD(job_rng_status);METHOD(job_rng_row);METHOD(flight);METHOD(avoidance);METHOD(ai);METHOD(agent);METHOD(ship);METHOD(travel_snapshot);METHOD(travel_snapshot_status);METHOD(event_rng);METHOD(event_rng_status);METHOD(event_rng_row);
     METHOD(render_rng_split);METHOD(render_rng_split_status);METHOD(camera_perturb);METHOD(camera_perturb_status);
     METHOD(bullet_cadence);METHOD(bullet_cadence_status);METHOD(speak_timer);METHOD(speak_timer_status);METHOD(speech_local);METHOD(speech_local_frame);METHOD(speech_local_status);METHOD(speech_local_rows);METHOD(speech_clock);METHOD(speech_clock_status);METHOD(world_hash_shields);METHOD(world_hash_shields_status);METHOD(nav_cadence);METHOD(nav_cadence_status);METHOD(nav_cadence_row);METHOD(nav_cadence_watch);METHOD(nav_probe_init);METHOD(draw_watch_add);METHOD(draw_watch_frame);METHOD(draw_watch_frame_end);METHOD(draw_watch);METHOD(draw_watch_status);METHOD(draw_watch_row);METHOD(nav_params_init);METHOD(nav_player);METHOD(nav_player_status);METHOD(command_order);METHOD(command_order_status);METHOD(command_order_row);METHOD(attention_all);METHOD(attention_all_status);METHOD(command_order_rows);METHOD(ship_sound_rng);METHOD(ship_sound_rng_status);METHOD(draw_watch_stray);METHOD(player_timer);METHOD(player_timer_status);METHOD(hazard_check);METHOD(hazard_check_status);METHOD(warp_rng);METHOD(warp_rng_status);METHOD(warp_rng_row);METHOD(island_order);METHOD(island_order_status);METHOD(solver_init);METHOD(solver_init_status);METHOD(contact_orient);METHOD(contact_orient_status);METHOD(constraint_diag);METHOD(constraint);METHOD(constraint_clear);METHOD(constraint_status);METHOD(fit_rows);METHOD(fit_row);METHOD(fit_status);METHOD(bank_watch);METHOD(bank_watch_row);METHOD(bank_watch_status);METHOD(body_watch);METHOD(body_watch_row);METHOD(body_watch_status);METHOD(transition_rows);METHOD(transition_rows_status);METHOD(transition_row);METHOD(tempzone_order);METHOD(tempzone_order_status);METHOD(tempzone_order_row);METHOD(unwind_status);METHOD(unwind_row);METHOD(unwind_compare);METHOD(unwind_audit);METHOD(unwind_audit_row);
-    METHOD(view_points);METHOD(view_points_frame);METHOD(view_points_status);METHOD(view_points_rows);METHOD(view_points_row);METHOD(view_points_triggers);METHOD(view_cameras);METHOD(view_cameras_animated);METHOD(view_cameras_status);METHOD(scan_long);METHOD(scan_long_status);METHOD(scan_mode);METHOD(scan_mode_status);METHOD(scan_start);METHOD(scan_diag);METHOD(scan_trace);METHOD(view_points_ui);METHOD(view_points_source);METHOD(region_camera);METHOD(region_camera_frame);METHOD(region_camera_uncovered);METHOD(region_camera_standins);METHOD(view_points_max);METHOD(pilot_slots_registry);METHOD(missions_per_player);METHOD(mpp_claim);METHOD(mpp_scope);METHOD(mpp_unscope);METHOD(mpp_status);METHOD(mpp_sched);METHOD(mpp_owner);METHOD(mpp_generate);METHOD(mpp_story);METHOD(mpp_first);METHOD(md_presentation);METHOD(md_presentation_status);METHOD(md_media);METHOD(area_jobs);METHOD(area_jobs_status);METHOD(shared_listeners);METHOD(md_media_frame);METHOD(md_media_status);METHOD(md_media_answer);METHOD(md_media_question);METHOD(md_menu_state);METHOD(md_menu_state_status);METHOD(mpp_state);METHOD(mpp_restore);METHOD(mpp_active_set);METHOD(conversation_owner);METHOD(conversation_owner_frame);METHOD(conversation_owner_take);METHOD(conversation_owner_may);METHOD(conversation_owner_status);METHOD(conversation_owner_state);METHOD(conversation_owner_restore);METHOD(mpp_ai_frames);METHOD(mpp_notices);METHOD(mpp_notice_rows);METHOD(region_camera_status);METHOD(region_camera_effect_row);METHOD(region_camera_policy_rows);METHOD(region_camera_policy_row);METHOD(region_camera_highway_rows);METHOD(region_camera_highway_row);METHOD(weapon_fire_rng);METHOD(weapon_fire_rng_status);METHOD(motion_watch);METHOD(motion_watch_zone);METHOD(motion_watch_zone_xs);METHOD(motion_watch_digest);METHOD(motion_watch_doors);METHOD(motion_watch_door_row);METHOD(motion_watch_splines);METHOD(motion_watch_spline_every);METHOD(motion_watch_spline_row);METHOD(spline_join_all);METHOD(motion_watch_frame);METHOD(motion_watch_row);METHOD(motion_watch_status);METHOD(motion_watch_orders);METHOD(motion_watch_order_row);METHOD(motion_watch_target_row);METHOD(motion_watch_event_row);METHOD(motion_watch_refresh_row);METHOD(wreck_watch);METHOD(wreck_watch_frame);METHOD(wreck_watch_row);METHOD(wreck_watch_write_row);METHOD(wreck_watch_status);METHOD(engine_refresh_rng);METHOD(engine_refresh_rng_status);METHOD(build_rng);METHOD(highway_players);METHOD(highway_players_status);METHOD(pilot_travel);METHOD(pilot_travel_status);METHOD(turret_assist);METHOD(turret_assist_status);METHOD(build_rng_status);METHOD(ui_cargo);METHOD(ui_cargo_status);METHOD(ui_cargo_row);METHOD(supply_rows);METHOD(supply_rows_status);METHOD(supply_row);METHOD(ui_lazy);METHOD(ui_lazy_status);METHOD(ui_lazy_row);METHOD(portable_math);METHOD(portable_math_status);METHOD(safe_pos_order);METHOD(safe_pos_order_status);METHOD(safe_pos_dump);METHOD(nav_refresh_watch);METHOD(nav_refresh_watch_owner);METHOD(nav_refresh_watch_window);METHOD(impulse_diag);METHOD(impulse_status);METHOD(impulse);METHOD(ik_joints);METHOD(object_words);METHOD(weapon_check);METHOD(nav_refresh_watch_status);METHOD(spline_calc_watch);METHOD(spline_calc_watch_status);METHOD(spline_phase);METHOD(route_queue_watch);METHOD(nav_search);METHOD(nav_search_watch);METHOD(nav_search_status);METHOD(spline_calc_delay);METHOD(exact_reciprocal);METHOD(exact_reciprocal_status);METHOD(fp_env);METHOD(fp_env_status);METHOD(decimal);METHOD(decimal_status);METHOD(supply_wants);METHOD(supply_wants_status);METHOD(supply_wants_row);METHOD(macro_arena);METHOD(macro_arena_status);METHOD(macro_arena_row);METHOD(pick_order);METHOD(pick_order_status);METHOD(pick_order_row);METHOD(order_canon);METHOD(order_canon_status);METHOD(order_canon_row);METHOD(address_order);METHOD(address_order_status);METHOD(address_order_row);METHOD(loadout_order);METHOD(loadout_order_status);METHOD(loadout_order_row);METHOD(step_trace);METHOD(step_trace_arm);METHOD(step_trace_status);METHOD(step_trace_row);METHOD(step_chain);METHOD(fp_redirect);METHOD(fp_redirect_watch);METHOD(fp_redirect_status);METHOD(fp_redirect_row);METHOD(coverage);METHOD(coverage_frame);METHOD(coverage_status);METHOD(coverage_row);METHOD(runtime_ids);METHOD(runtime_ids_local);METHOD(runtime_ids_probe);METHOD(runtime_ids_status);METHOD(runtime_ids_word);METHOD(runtime_ids_map_row);METHOD(runtime_ids_caller_row);METHOD(runtime_ids_rows);METHOD(runtime_ids_row);METHOD(runtime_ids_removes);METHOD(runtime_ids_remove_row);METHOD(death_all);METHOD(death_all_status);METHOD(death_all_row);METHOD(wreck_clock);METHOD(wreck_clock_row);METHOD(view_slots);METHOD(guidance_local);METHOD(guidance_local_status);METHOD(view_points_mask);METHOD(view_phantoms);METHOD(view_phantom_route);METHOD(hybrid);METHOD(hybrid_frame);METHOD(hybrid_proposal);METHOD(hybrid_apply);METHOD(hybrid_census);METHOD(hybrid_private);METHOD(hybrid_inside);METHOD(hybrid_status);METHOD(sample_profile);METHOD(sample_profile_status);METHOD(sample_profile_row);METHOD(fp_redirect_solver);METHOD(fp_redirect_drones);METHOD(fp_attack);METHOD(fp_attack_watch);METHOD(fp_attack_status);METHOD(fp_attack_row);METHOD(runtime_ids_ui_elements);METHOD(runtime_ids_ui_elements_status);METHOD(nav_probes);METHOD(swarm_seed);METHOD(swarm_seed_status);METHOD(zone_pending);METHOD(zone_pending_status);METHOD(anim_listeners);METHOD(anim_listeners_status);METHOD(anim_listeners_row);METHOD(anim_watch);METHOD(anim_watch_row);METHOD(undock_screen);METHOD(undock_screen_status);METHOD(faction_present);METHOD(faction_present_status);METHOD(faction_present_open);METHOD(escort_present);METHOD(escort_present_set);METHOD(escort_present_status);METHOD(player_colours);METHOD(player_colours_set);METHOD(player_colours_status);METHOD(md_fullscreen);METHOD(md_fullscreen_status);METHOD(cover_slots);METHOD(cover_slots_status);METHOD(cover_slots_look);METHOD(hud_weapons);METHOD(hud_weapons_status);METHOD(anim_clock);METHOD(anim_clock_status);METHOD(anim_clock_hold_row);
+    METHOD(view_points);METHOD(view_points_frame);METHOD(view_points_status);METHOD(view_points_rows);METHOD(view_points_row);METHOD(view_points_triggers);METHOD(view_cameras);METHOD(view_cameras_animated);METHOD(view_cameras_status);METHOD(scan_long);METHOD(scan_long_status);METHOD(scan_mode);METHOD(scan_mode_status);METHOD(scan_start);METHOD(scan_diag);METHOD(scan_trace);METHOD(view_points_ui);METHOD(view_points_source);METHOD(region_camera);METHOD(region_camera_frame);METHOD(region_camera_uncovered);METHOD(region_camera_standins);METHOD(view_points_max);METHOD(pilot_slots_registry);METHOD(missions_per_player);METHOD(mpp_claim);METHOD(mpp_scope);METHOD(mpp_unscope);METHOD(mpp_status);METHOD(mpp_sched);METHOD(mpp_owner);METHOD(mpp_generate);METHOD(mpp_story);METHOD(mpp_first);METHOD(md_presentation);METHOD(md_presentation_status);METHOD(md_media);METHOD(area_jobs);METHOD(area_jobs_status);METHOD(shared_listeners);METHOD(md_media_frame);METHOD(md_media_status);METHOD(md_media_answer);METHOD(md_media_question);METHOD(md_menu_state);METHOD(md_menu_state_status);METHOD(mpp_state);METHOD(mpp_restore);METHOD(mpp_active_set);METHOD(conversation_owner);METHOD(conversation_owner_frame);METHOD(conversation_owner_take);METHOD(conversation_owner_may);METHOD(conversation_owner_status);METHOD(conversation_owner_state);METHOD(conversation_owner_restore);METHOD(mpp_ai_frames);METHOD(mpp_notices);METHOD(mpp_notice_rows);METHOD(region_camera_status);METHOD(region_camera_effect_row);METHOD(region_camera_policy_rows);METHOD(region_camera_policy_row);METHOD(region_camera_highway_rows);METHOD(region_camera_highway_row);METHOD(weapon_fire_rng);METHOD(weapon_fire_rng_status);METHOD(motion_watch);METHOD(motion_watch_zone);METHOD(motion_watch_zone_xs);METHOD(motion_watch_digest);METHOD(motion_watch_doors);METHOD(motion_watch_door_row);METHOD(motion_watch_splines);METHOD(motion_watch_spline_every);METHOD(motion_watch_spline_row);METHOD(spline_join_all);METHOD(motion_watch_frame);METHOD(motion_watch_row);METHOD(motion_watch_status);METHOD(motion_watch_orders);METHOD(motion_watch_order_row);METHOD(motion_watch_target_row);METHOD(motion_watch_event_row);METHOD(motion_watch_refresh_row);METHOD(wreck_watch);METHOD(wreck_watch_frame);METHOD(wreck_watch_row);METHOD(wreck_watch_write_row);METHOD(wreck_watch_status);METHOD(engine_refresh_rng);METHOD(engine_refresh_rng_status);METHOD(build_rng);METHOD(highway_players);METHOD(highway_players_status);METHOD(pilot_travel);METHOD(pilot_travel_status);METHOD(turret_assist);METHOD(turret_assist_status);METHOD(build_rng_status);METHOD(ui_cargo);METHOD(ui_cargo_status);METHOD(ui_cargo_row);METHOD(supply_rows);METHOD(supply_rows_status);METHOD(supply_row);METHOD(ui_lazy);METHOD(ui_lazy_status);METHOD(ui_lazy_row);METHOD(portable_math);METHOD(portable_math_status);METHOD(safe_pos_order);METHOD(safe_pos_order_status);METHOD(safe_pos_dump);METHOD(nav_refresh_watch);METHOD(nav_refresh_watch_owner);METHOD(nav_refresh_watch_window);METHOD(impulse_diag);METHOD(impulse_status);METHOD(impulse);METHOD(ik_joints);METHOD(object_words);METHOD(weapon_check);METHOD(nav_refresh_watch_status);METHOD(spline_calc_watch);METHOD(spline_calc_watch_status);METHOD(spline_phase);METHOD(route_queue_watch);METHOD(nav_search);METHOD(nav_search_watch);METHOD(nav_search_status);METHOD(spline_calc_delay);METHOD(exact_reciprocal);METHOD(exact_reciprocal_status);METHOD(fp_env);METHOD(fp_env_status);METHOD(decimal);METHOD(decimal_status);METHOD(supply_wants);METHOD(supply_wants_status);METHOD(supply_wants_row);METHOD(macro_arena);METHOD(macro_arena_status);METHOD(macro_arena_row);METHOD(pick_order);METHOD(pick_order_status);METHOD(pick_order_row);METHOD(order_canon);METHOD(order_canon_status);METHOD(order_canon_row);METHOD(address_order);METHOD(address_order_status);METHOD(address_order_row);METHOD(loadout_order);METHOD(loadout_order_status);METHOD(loadout_order_row);METHOD(step_trace);METHOD(step_trace_arm);METHOD(step_trace_status);METHOD(step_trace_row);METHOD(step_chain);METHOD(fp_redirect);METHOD(fp_redirect_watch);METHOD(fp_redirect_status);METHOD(fp_redirect_row);METHOD(coverage);METHOD(coverage_frame);METHOD(coverage_status);METHOD(coverage_row);METHOD(runtime_ids);METHOD(runtime_ids_local);METHOD(runtime_ids_probe);METHOD(runtime_ids_status);METHOD(runtime_ids_word);METHOD(runtime_ids_map_row);METHOD(runtime_ids_caller_row);METHOD(runtime_ids_rows);METHOD(runtime_ids_row);METHOD(runtime_ids_removes);METHOD(runtime_ids_remove_row);METHOD(death_all);METHOD(death_all_status);METHOD(death_all_row);METHOD(wreck_clock);METHOD(wreck_clock_row);METHOD(view_slots);METHOD(guidance_local);METHOD(guidance_local_status);METHOD(view_points_mask);METHOD(view_phantoms);METHOD(view_phantom_route);METHOD(hybrid);METHOD(hybrid_frame);METHOD(hybrid_proposal);METHOD(hybrid_apply);METHOD(hybrid_census);METHOD(hybrid_private);METHOD(hybrid_inside);METHOD(hybrid_status);METHOD(sample_profile);METHOD(sample_profile_status);METHOD(sample_profile_row);METHOD(sample_spike_ms);METHOD(sample_spike);METHOD(path_join_row);METHOD(fp_redirect_solver);METHOD(fp_redirect_drones);METHOD(fp_attack);METHOD(fp_attack_watch);METHOD(fp_attack_status);METHOD(fp_attack_row);METHOD(runtime_ids_ui_elements);METHOD(runtime_ids_ui_elements_status);METHOD(nav_probes);METHOD(swarm_seed);METHOD(swarm_seed_status);METHOD(zone_pending);METHOD(zone_pending_status);METHOD(anim_listeners);METHOD(anim_listeners_status);METHOD(anim_listeners_row);METHOD(anim_watch);METHOD(anim_watch_row);METHOD(undock_screen);METHOD(undock_screen_status);METHOD(faction_present);METHOD(faction_present_status);METHOD(faction_present_open);METHOD(escort_present);METHOD(escort_present_set);METHOD(escort_present_status);METHOD(player_colours);METHOD(player_colours_set);METHOD(player_colours_status);METHOD(md_fullscreen);METHOD(md_fullscreen_status);METHOD(cover_slots);METHOD(cover_slots_status);METHOD(cover_slots_look);METHOD(hud_weapons);METHOD(hud_weapons_status);METHOD(anim_clock);METHOD(anim_clock_status);METHOD(anim_clock_hold_row);
     METHOD(physics_trace);METHOD(physics_trace_status);METHOD(physics_trace_row);METHOD(body_order);METHOD(body_order_status);METHOD(body_order_row);METHOD(physics_trace_children);METHOD(physics_trace_saved);METHOD(physics_trace_from);
     METHOD(shape_order);METHOD(shape_order_status);METHOD(shape_order_row);
-    METHOD(character_play);METHOD(character_play_status);METHOD(character_play_row);
+    METHOD(character_play);METHOD(character_play_status);METHOD(character_play_row);METHOD(character_keep);
     METHOD(anim_load);METHOD(anim_load_status);METHOD(anim_load_row);
     METHOD(present_rng);METHOD(present_rng_status);METHOD(present_rng_row);METHOD(present_rng_trace);
-    METHOD(nav_octree);METHOD(nav_octree_status);METHOD(nav_octree_row);METHOD(nav_octree_report);METHOD(nav_octree_agree);METHOD(nav_octree_lookup_row);METHOD(nav_octree_sites);METHOD(nav_octree_sites_status);METHOD(nav_octree_site_row);METHOD(nav_mesh);METHOD(nav_mesh_window);METHOD(nav_mesh_status);METHOD(nav_mesh_frame);METHOD(nav_mesh_row);METHOD(nav_mesh_watch);METHOD(nav_mesh_req_row);METHOD(nav_mesh_geom_row);
+    METHOD(nav_octree);METHOD(nav_octree_status);METHOD(nav_octree_row);METHOD(nav_octree_report);METHOD(nav_octree_agree);METHOD(nav_octree_lookup_row);METHOD(nav_octree_sites);METHOD(nav_octree_sites_status);METHOD(nav_octree_site_row);METHOD(nav_mesh);METHOD(nav_mesh_window);METHOD(nav_mesh_report);METHOD(nav_mesh_agree);METHOD(nav_mesh_slow);METHOD(nav_mesh_status);METHOD(nav_mesh_frame);METHOD(nav_mesh_row);METHOD(nav_mesh_watch);METHOD(nav_mesh_req_row);METHOD(nav_mesh_geom_row);
     METHOD(camera_offset);METHOD(camera_offset_status);METHOD(camera_anchor);METHOD(camera_anchor_keys);METHOD(camera_anchor_status);
     METHOD(ui_holds);METHOD(ui_holds_status);METHOD(foot_figure_own);METHOD(foot_figure_status);METHOD(move_rng);METHOD(move_rng_status);METHOD(move_rng_rows);METHOD(move_rng_row);METHOD(body_clock);METHOD(body_clock_rows);METHOD(body_clock_row);
     METHOD(mass_traffic);METHOD(mass_traffic_status);METHOD(region_pass);METHOD(region_pass_status);METHOD(gravidar_digest);METHOD(gravidar_digest_frame);METHOD(gravidar_digest_row);
@@ -5547,7 +5624,7 @@ __declspec(dllexport) int luaopen_x4lan_gate(lua_State *L) {
     METHOD(shape_lifetime);METHOD(shape_lifetime_clear);
     METHOD(save_arm);METHOD(save_result);
     METHOD(research_per_faction);METHOD(research_status);METHOD(research_receipt);METHOD(research_list);
-    METHOD(join_t1_row);METHOD(join_arm);METHOD(join_result);METHOD(join_load);METHOD(join_handover);METHOD(join_base);METHOD(join_lua);METHOD(join_lua_state);METHOD(join_status);METHOD(join_evq_dump);METHOD(join_watch);METHOD(join_watch_span);METHOD(join_refwatch);METHOD(join_refwatch_from);METHOD(join_refwatch_peek);METHOD(join_refwatch_at);METHOD(join_shape_at);METHOD(join_hold_boot_events);METHOD(join_precise);METHOD(join_ids);METHOD(join_buildp);METHOD(join_view_skip);METHOD(join_viewf_write);METHOD(join_viewf_bits);METHOD(join_pend);METHOD(join_viewl);METHOD(join_rcnt);METHOD(join_ecos);METHOD(join_shpw);METHOD(join_shpw_words);METHOD(join_trdn);METHOD(join_npca);METHOD(join_jobg);METHOD(join_jobw);METHOD(join_code);METHOD(join_engr);METHOD(join_shgr);METHOD(join_resv);METHOD(join_zref);METHOD(join_sref);METHOD(join_pmod);METHOD(join_need);METHOD(join_acct);METHOD(join_kids);METHOD(join_door);METHOD(join_dron);METHOD(join_refp);METHOD(join_spwn);METHOD(join_defr);METHOD(join_bclk);METHOD(join_pcsv);METHOD(join_conn);METHOD(join_warp);METHOD(join_gravn_extra);METHOD(join_attn_set);METHOD(join_attn_states);METHOD(join_attn_leave);METHOD(join_attn_arrive);METHOD(join_shape_hold);METHOD(join_shoot_far);METHOD(join_bootev_session);METHOD(join_mute_load_npcs);METHOD(join_hold_fire);METHOD(join_hold_bullets);METHOD(join_keep_stamps);METHOD(join_grav_dead);METHOD(join_body_make);METHOD(join_anis);METHOD(join_anis_state);METHOD(join_cue_ids);METHOD(join_ares);METHOD(join_undk);METHOD(join_bp);METHOD(join_porders);METHOD(join_gravp_settled);METHOD(join_lstn);METHOD(join_fobj);METHOD(join_srcs);METHOD(join_agcb_nav);METHOD(join_rprt);METHOD(join_bnds);METHOD(join_omgs);METHOD(join_jobdump);METHOD(join_jobcnt_at);METHOD(join_unpaired);
+    METHOD(join_t1_row);METHOD(join_arm);METHOD(join_result);METHOD(join_load);METHOD(join_handover);METHOD(join_base);METHOD(join_lua);METHOD(traffic_active_state);METHOD(traffic_active_restore);METHOD(traffic_pass_status);METHOD(traffic_quiet_at);METHOD(join_lua_state);METHOD(join_status);METHOD(join_evq_dump);METHOD(join_watch);METHOD(join_watch_span);METHOD(join_refwatch);METHOD(join_refwatch_from);METHOD(join_refwatch_peek);METHOD(join_refwatch_at);METHOD(join_shape_at);METHOD(join_hold_boot_events);METHOD(join_precise);METHOD(join_ids);METHOD(join_buildp);METHOD(join_view_skip);METHOD(join_viewf_write);METHOD(join_viewf_bits);METHOD(join_pend);METHOD(join_viewl);METHOD(join_rcnt);METHOD(join_ecos);METHOD(join_shpw);METHOD(join_shpw_words);METHOD(join_trdn);METHOD(join_npca);METHOD(join_jobg);METHOD(join_jobw);METHOD(join_code);METHOD(join_engr);METHOD(join_shgr);METHOD(join_resv);METHOD(join_zref);METHOD(join_sref);METHOD(join_pmod);METHOD(join_need);METHOD(join_acct);METHOD(join_kids);METHOD(join_door);METHOD(join_dron);METHOD(join_refp);METHOD(join_spwn);METHOD(join_defr);METHOD(join_bclk);METHOD(join_hwcf);METHOD(join_pcsv);METHOD(join_conn);METHOD(join_warp);METHOD(join_gravn_extra);METHOD(join_attn_set);METHOD(join_attn_states);METHOD(join_attn_leave);METHOD(join_attn_arrive);METHOD(join_shape_hold);METHOD(join_shoot_far);METHOD(join_bootev_session);METHOD(join_mute_load_npcs);METHOD(join_hold_fire);METHOD(join_hold_bullets);METHOD(join_keep_stamps);METHOD(join_grav_dead);METHOD(join_body_make);METHOD(join_anis);METHOD(join_anis_state);METHOD(join_cue_ids);METHOD(join_ares);METHOD(join_undk);METHOD(join_bp);METHOD(join_porders);METHOD(join_gravp_settled);METHOD(join_lstn);METHOD(join_fobj);METHOD(join_srcs);METHOD(join_agcb_nav);METHOD(join_rprt);METHOD(join_bnds);METHOD(join_omgs);METHOD(join_jobdump);METHOD(join_jobcnt_at);METHOD(join_unpaired);
 #undef METHOD
     return 1;
 }

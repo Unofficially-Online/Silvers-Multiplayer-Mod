@@ -109,21 +109,64 @@ static uint64_t region_rng_ordinal(uint64_t tick,uint64_t saved) {
     }
     return 0;
 }
+/* The walk of a region's field vector, remembered per region (rows and status only: nothing the walk finds reaches the
+ * simulation). The laptop's rk9 flight (29 Nov, sampler gate callers) spent about 1.4 ms of every step here: 461 Region
+ * Moves a tick, each walk reading every field's vtable, one cache miss a field, for some 14 DamageFields a tick in all.
+ * A region's vector holds the same field objects tick after tick, so its DamageFields are found again by the vector's
+ * contents (place, length and a hash of its pointers, read in one copy) and each one's vtable is checked again; another
+ * vector (a field added, removed or replaced, another place) is walked again. Two ways a set, by the region's address: the
+ * laptop's flight with 1,024 direct-mapped entries walked 35% of its calls (A7, 29 Nov: regions sharing a slot pushed each
+ * other out every tick). */
+#define REGION_RNG_MEMO 4096u
+typedef struct {const unsigned char *self;uintptr_t begin;uint64_t hash;uint32_t n,found,overflow;uint16_t index[REGION_RNG_FIELD_CAP];} region_rng_memo_t;
+static region_rng_memo_t region_rng_memo[REGION_RNG_MEMO];
+static volatile LONG64 region_rng_walks,region_rng_memo_hits;
+static void region_rng_memo_flush(void) {memset(region_rng_memo,0,sizeof(region_rng_memo));}
 /* The DamageFields of a region's field vector (guarded reads; at most CAP
  * are followed, the rest counted). 0 when the vector itself is unreadable. */
 static int region_rng_fields(const unsigned char *self,region_rng_field_t *out,unsigned *count,int counted) {
     uintptr_t bounds[2];*count=0;
     if(!script_rng_read(self+REGION_RNG_FIELDS,bounds,sizeof(bounds)) || bounds[1]<bounds[0] || ((bounds[1]-bounds[0])&7) ||
        (bounds[1]-bounds[0])/8>REGION_RNG_FIELD_MAX || (bounds[1]>bounds[0] && !bounds[0])) return 0;
-    for(unsigned i=0;i<(unsigned)((bounds[1]-bounds[0])/8);i++) {
-        uintptr_t field=0,vtable=0;
-        if(!script_rng_read((const void*)(bounds[0]+8*(uintptr_t)i),&field,8) || !field || !script_rng_read((const void*)field,&vtable,8)) return 0;
+    const unsigned n=(unsigned)((bounds[1]-bounds[0])/8);
+    uintptr_t fields[REGION_RNG_FIELD_MAX];
+    if(n && !script_rng_read((const void*)bounds[0],fields,8u*(size_t)n)) return 0;
+    uint64_t hash=lockstep_mix(0x52474e4d454d4f31ull^n);   /* "RGNMEMO1" */
+    for(unsigned i=0;i<n;i++) hash=lockstep_mix(hash^(uint64_t)fields[i]);
+    region_rng_memo_t *const set=&region_rng_memo[lockstep_mix((uint64_t)(uintptr_t)self)&(REGION_RNG_MEMO-2u)];
+    region_rng_memo_t *m=set[1].self==self?&set[1]:&set[0];   /* this region's way, else the first */
+    if(m->self==self && m->begin==bounds[0] && m->n==n && m->hash==hash) {
+        int same=1;
+        for(unsigned j=0;j<m->found && same;j++) {
+            const unsigned i=m->index[j];uintptr_t vtable=0;uint64_t times[2];
+            if(!fields[i] || !script_rng_read((const void*)fields[i],&vtable,8)) return 0;
+            if(vtable!=(uintptr_t)(image+REGION_RNG_FIELD_VTABLE)) {same=0;break;}   /* another object: walk again */
+            if(!script_rng_read((const void*)(fields[i]+REGION_RNG_LAST),times,sizeof(times))) return 0;
+            region_rng_field_t *f=&out[j];f->field=fields[i];f->index=i;f->last=times[0];f->due=times[1];
+        }
+        if(same) {
+            *count=m->found;
+            if(counted && m->overflow) InterlockedAdd64(&region_rng_field_overflow,(LONG64)m->overflow);
+            InterlockedIncrement64(&region_rng_memo_hits);
+            return 1;
+        }
+    }
+    InterlockedIncrement64(&region_rng_walks);
+    uint32_t overflow=0;
+    for(unsigned i=0;i<n;i++) {
+        const uintptr_t field=fields[i];uintptr_t vtable=0;
+        if(!field || !script_rng_read((const void*)field,&vtable,8)) {*count=0;return 0;}
         if(vtable!=(uintptr_t)(image+REGION_RNG_FIELD_VTABLE)) continue;
-        if(*count==REGION_RNG_FIELD_CAP) {if(counted) InterlockedIncrement64(&region_rng_field_overflow);continue;}
+        if(*count==REGION_RNG_FIELD_CAP) {++overflow;if(counted) InterlockedIncrement64(&region_rng_field_overflow);continue;}
         region_rng_field_t *f=&out[*count];f->field=field;f->index=i;
-        if(!script_rng_read((const void*)(field+REGION_RNG_LAST),&f->last,8) || !script_rng_read((const void*)(field+REGION_RNG_DUE),&f->due,8)) return 0;
+        uint64_t times[2];
+        if(!script_rng_read((const void*)(field+REGION_RNG_LAST),times,sizeof(times))) {*count=0;return 0;}
+        f->last=times[0];f->due=times[1];
         ++*count;
     }
+    if(m->self!=self) m=!set[0].self?&set[0]:!set[1].self?&set[1]:&set[(lockstep_mix(hash)>>32)&1u];   /* a free way, else either */
+    m->self=self;m->begin=bounds[0];m->n=n;m->hash=hash;m->found=*count;m->overflow=overflow;
+    for(unsigned j=0;j<*count;j++) m->index[j]=(uint16_t)out[j].index;
     return 1;
 }
 static void region_rng_roll(uint64_t tick) {
@@ -206,6 +249,7 @@ static int region_rng_arm(int mode) {
     if(region_rng_armed) return stats.active && region_rng_installed && region_rng_mode==mode;
     if(!stats.active || !boot_mode || boot_phase || stats.issued || GetCurrentThreadId()!=ui_thread || !world_identity_installed ||
        !region_rng_pinned() || !script_rng_slot_swap(REGION_RNG_SLOT,image+REGION_RNG_MOVE,(void*)region_rng_move)) return 0;
+    region_rng_memo_flush();
     region_rng_installed=1;region_rng_mode=mode;region_rng_armed=1;InterlockedExchange(&region_rng_active,1);return 1;
 }
 /* Open scopes still restore their own words; this gives the slot back. */
@@ -223,7 +267,7 @@ static int region_rng_status(char *out,size_t cap) {
         " threads=%lld nested=%lld unmapped=%lld table_full=%lld fields=%lld field_overflow=%lld passes=%lld draws=%llu draws_unknown=%lld"
         " cur_tick=%llu cur_calls=%llu cur_keyed=%llu cur_passes=%llu cur_draws=%llu cur_keyset=%016llx cur_dueset=%016llx"
         " last_tick=%llu last_calls=%llu last_keyed=%llu last_passes=%llu last_draws=%llu last_keyset=%016llx last_dueset=%016llx"
-        " records=%lld dropped=%lld ring=%u failures=%lld",
+        " records=%lld dropped=%lld ring=%u walks=%lld memo_hits=%lld failures=%lld",
         region_rng_armed,region_rng_installed,region_rng_active,region_rng_mode,region_rng_restored,(long long)region_rng_calls,
         (long long)region_rng_scoped,(long long)region_rng_keyed,(long long)region_rng_passed,(long long)region_rng_threads,
         (long long)region_rng_nested,(long long)region_rng_unmapped,(long long)region_rng_table_full,(long long)region_rng_fields_seen,
@@ -232,7 +276,7 @@ static int region_rng_status(char *out,size_t cap) {
         (unsigned long long)t->draws,(unsigned long long)t->keyset,(unsigned long long)t->dueset,
         (unsigned long long)l->tick,(unsigned long long)l->calls,(unsigned long long)l->keyed,(unsigned long long)l->passes,
         (unsigned long long)l->draws,(unsigned long long)l->keyset,(unsigned long long)l->dueset,
-        (long long)cursor,(long long)dropped,REGION_RNG_RING,(long long)region_rng_failures);
+        (long long)cursor,(long long)dropped,REGION_RNG_RING,(long long)region_rng_walks,(long long)region_rng_memo_hits,(long long)region_rng_failures);
     return n>0 && (size_t)n<cap?n:0;
 }
 /* One census row per DamageField pass; evicted rows report evicted=1. Times

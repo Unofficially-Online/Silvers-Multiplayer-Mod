@@ -262,9 +262,23 @@ static void world_static_row(const world_hash_item *item,unsigned char *object) 
         (unsigned)(item->saved>>63),current,pose[0],pose[1],banks);
     if(n>0 && (size_t)n<world_static_capacity-world_static_used) {world_static_used+=(size_t)n;++world_static_rows;} else ++world_static_dropped;
 }
+/* A temp zone without a parent counts as gone (jsn19, 26 Nov): X4 has detached it and deletes it later (the session's four
+ * temp zones of ticks ~570 were detached by 2400 and gone by 3000). It is in no save, so a hot joiner has none (its row of
+ * that ID is a gone object's): the census at the join's T+1 parted on them alone until the next capture. Every client counts
+ * such a zone as gone, Windows and Linux alike. */
+#define WORLD_DEAD_ZONE_TYPE 0x2b66080u
+static uint64_t world_hash_dead_zones;
+/* Only a zone made at runtime (a created key, bit 63): X4 makes and drops temp zones as ships travel; a saved zone without a
+ * parent is the census fixtures' top level, not a dead one. */
+static int world_dead_zone(unsigned type,const void *parent,uint64_t saved) {return type==WORLD_DEAD_ZONE_TYPE && !parent && (saved>>63);}
 static int world_hash_record(world_hash_item *item,world_hash_data data[WORLD_HASH_DOMAINS],unsigned char *object) {
     world_hash_stage="topology";
     item->type=item->flags=0;item->parent=0;item->nav_raw_length=0;
+    if(object) {
+        uintptr_t vt=0;unsigned char *up=NULL;
+        if(world_hash_reader(object,&vt,8) && vt>=(uintptr_t)image && vt<(uintptr_t)(image+0x6fa9000) &&
+           world_hash_reader(object+0x70,&up,8) && world_dead_zone((unsigned)(vt-(uintptr_t)image),up,item->saved)) {++world_hash_dead_zones;object=NULL;}
+    }
     if(object) {
         uint64_t id;uintptr_t vtable;unsigned char *parent;unsigned classes,mode;
         if(!world_hash_reader(object,&vtable,8) || vtable<(uintptr_t)image || vtable>=(uintptr_t)(image+0x6fa9000) ||

@@ -154,6 +154,7 @@ class LobbyGame:
         self.target = None
         self.files = []
         self.generation = 0
+        self.started_at = None     # when the X4 of this generation was started (its log is read from then: lobby.Request)
         self.busy = False      # stopped or starting on purpose: its exit is not the player closing X4
         self.started_once = False
         self.start_files = set()   # the extension's files when X4 started (note_start)
@@ -311,6 +312,7 @@ class LobbyGame:
             try:
                 what = f'the session {Path(form.overlay).name}' if form.overlay else 'the Multiplayer page'
                 self.stop_process(f'it starts again with {what}')
+                self.started_at = time.time()
                 self.proc = self.launch(form)
                 self.record['pids'].append(self.proc.pid)
                 self.save_record()
@@ -716,9 +718,13 @@ class Pump:
         written = None
         while not self.stopped.wait(PUMP_S):
             target = self.game.target
-            if self.game.generation != generation and target is not None:
+            # The log of an X4 this launcher started (generation 1 on), from that start on. Not before: the target is
+            # set inside launch(), before the profile is wiped and X4 starts, and the log there then is another X4's
+            # (29 Nov, #112: its LEAVE made a joiner leave the new game). lobby.Request also skips a log whose first
+            # line names an earlier X4 start.
+            if self.game.generation != generation and target is not None and self.game.generation > 0:
                 generation = self.game.generation
-                reader = lobby.Request(self.game.log_path)   # a new X4: its own log from the start
+                reader = lobby.Request(self.game.log_path, started_after=getattr(self.game, 'started_at', None))
                 written = None
             text = reader.poll() if reader is not None else None
             if text:

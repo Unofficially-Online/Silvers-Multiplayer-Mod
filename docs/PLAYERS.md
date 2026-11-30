@@ -170,6 +170,23 @@ the UI write census saw only presentation calls.
 4. **Player-centric MD.** Missions, encounters and notoriety centre on `faction.player`
    and `player.entity`, i.e. slot 1.
 5. **About 1,041 engine functions read the player singleton** (virtual players report).
+6. **Client-local reads in MD conditions.** MD runs on every client, but a few `player.*` properties answer from
+   the PC it runs on; in the conditions of an instantiating cue that makes a runtime ID on some clients only, in a
+   completing cue a cue state apart. Audit of 30 Nov (stock and DLC md/, every cue's conditions; issue 120):
+   - fixed: md/setup.xml's two kill achievements, `player.camera.external` and `player.camera.zoom` (the
+     showcase's cap4 split at 1,005; `native_gate_player_groups.xml`: neither fires in a session, the
+     external-view stat is not counted, the zoomed achievement comes from an instance every client makes);
+     `player.isinfullscreenmenu`, which the gate answers false in every session (`lockstep_md_presentation.h`);
+   - not local: `player.isscreenshotmode` (35 conditions: call videos, stories) reads a static string of X4.exe
+     9.00 that only its destructor writes, false everywhere (it is not the HUD-off key); `player.isinconversation`,
+     `player.isinfullscreencutscene` and `player.conversationactor` read the simulation; `player.debug` is constant;
+   - open: `player.autosave.factor` and `event_game_saved` in md/notifications.xml's AutoSave tree (each PC's own
+     autosave option; a save on one client resets it there); `player.computer.isspeaking` in md/npc_usecases.xml;
+   - tutorial starts only (none is offered in a session): md/scenario_tutorials.xml and md/tutorial_*.xml read
+     `player.camera.yaw/pitch/zoom`, `player.holomap.*` (map open, targets, filters, editors), `player.input.*`
+     (controller, mouse steering, first person, joystick, shoot at cursor) and `player.isdockuiactive`;
+     md/scenario_combat.xml (the X4ep1 tutorial start) and the timelines' scenario_spacesuit_4 read
+     `player.input.flight.*`, the local stick and throttle.
 
 ## Plan
 

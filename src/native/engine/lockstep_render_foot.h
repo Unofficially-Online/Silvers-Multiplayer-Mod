@@ -50,10 +50,15 @@
  * the player's sound events only. So the figure gets X4's own jump: its player's height. Every slot's FPC runs on every
  * client at the same step (slot 1: X4's player's controller; slot k: pfslot_walking_fpc), so each client has each
  * player's jump at the same tick. At the step's sample (follow, the player in the figure's room): on the ground (+0x220 1)
- * and slower than RFOOT_FLOOR_SPEED vertically, the player's height above the figure (FPC pose y - the figure's own y)
- * is that slot's floor (the eye over the feet); in the air (+0x220 0) the lift is that height less the floor (0 below;
- * more than RFOOT_LIFT_MAX: not drawn, counted wild), its change from the step before (0 when there is no step before in
- * the same room). The frame draws the figure lift + s * change higher (0..RFOOT_LIFT_MAX), as the follow draws its x and
+ * and slower than RFOOT_FLOOR_SPEED vertically, the player's own height (FPC pose y, in its room) is that slot's floor;
+ * in the air (+0x220 0) the lift is the player's height over that floor (0 below; more than RFOOT_LIFT_MAX: not drawn,
+ * counted wild), its change from the step before (0 when there is no step before in the same room). Only the players'
+ * own controllers, simulation state: the same lift on every client. Until 28 Nov the floor was the player's height
+ * above its FIGURE (the eye over the feet) and the lift that height less it: the figure's own height there is this
+ * client's published render pose, and wherever it lagged or sat lower than the player for a step (a stair, a
+ * placement) the difference went into the lift (#107, the 4-client walk take of 2fa0a88f: on client 4 alone a figure
+ * drawn 1.4 m up for a few frames at the first jumps, its torso across Kessa's view; X4's jump is 0.5 m,
+ * libraries/parameters.xml <playerfirstperson>; the other clients' highest lift 0.55 m). The frame draws the figure lift + s * change higher (0..RFOOT_LIFT_MAX), as the follow draws its x and
  * z: the step's lift at the step, along its change between the steps; the landing step's lift is 0, its change from the
  * step in the air before, so an interpolated frame comes down to it. The legs stay X4's (the walk or the idle). This client's
  * own walking camera does not draw on past a landing (lockstep_render_display.h, "A landing"; rfoot_own_landing).
@@ -101,7 +106,7 @@
 #define RFOOT_FPC_GROUND 0x220u          /* the FPC's on the ground: its controller's ground state != 3 (0xd80c79) */
 #define RFOOT_FPC_VSPEED 0x94u           /* the FPC's vertical speed of its last update, m/s (0xd811c9) */
 #define RFOOT_FLOOR_SPEED 1.0            /* m/s: a player on the ground and slower than this vertically sets its floor */
-#define RFOOT_LIFT_MAX 3.0               /* m: a jump's lift higher than this is not drawn (counted wild) */
+#define RFOOT_LIFT_MAX 1.0               /* m: a jump's lift higher than this is not drawn (counted wild); X4's jump is 0.5 m */
 #define RFOOT_SNAP_M 2.0                 /* m per step */
 #define RFOOT_CYCLE_TICKS 150u          /* 'cycle': ticks of each mode in turn */
 #define RFOOT_BACK 0.5                   /* m: the figure stands this far behind its player (the script's $back) */
@@ -140,14 +145,14 @@ static rdisp_swap rfoot_swaps[PILOT_SLOTS+1];
 static unsigned rfoot_swap_count;
 static unsigned char rfoot_drawn[PILOT_SLOTS+1];      /* moved in the call in flight */
 static float rfoot_drawn_lift[PILOT_SLOTS+1];         /* ...and the jump's lift drawn (m) */
-static double rfoot_floor[PILOT_SLOTS+1];             /* each slot's floor: its player's height above its figure on the ground */
+static double rfoot_floor[PILOT_SLOTS+1];             /* each slot's floor: its player's own height on the ground (FPC pose y) */
 static unsigned char *rfoot_floor_room[PILOT_SLOTS+1];/* ...in this room (NULL: none yet) */
 static rfoot_row *rfoot_ring;
 static volatile LONG64 rfoot_row_seq;
 static int64_t rfoot_t0;
 static uint64_t rfoot_samples,rfoot_sampled,rfoot_dead,rfoot_not_npc,rfoot_no_block,rfoot_first,rfoot_moved,rfoot_still,rfoot_snaps,rfoot_reparented;
 static uint64_t rfoot_frames,rfoot_swapped,rfoot_restores,rfoot_stale,rfoot_foreign,rfoot_nested,rfoot_rows_n,rfoot_anim_reads,rfoot_anim_fail;
-static uint64_t rfoot_places,rfoot_place_other_room,rfoot_place_snaps,rfoot_followed;
+static uint64_t rfoot_places,rfoot_place_other_room,rfoot_place_snaps,rfoot_followed,rfoot_place_across;
 static uint64_t rfoot_floors,rfoot_airborne,rfoot_no_floor,rfoot_lift_wild,rfoot_lifted,rfoot_landings;
 static int rfoot_own_ground=-1;static uint64_t rfoot_own_ground_tick;   /* this client's own player at the last walking sample */
 static double rfoot_disp_max,rfoot_lift_max;
@@ -258,6 +263,16 @@ static int rfoot_in_zone(unsigned char *object,unsigned bank,unsigned char *zone
     *out=m;return 1;
 }
 static float rfoot_yaw(const float pose[16]) {return (float)atan2((double)pose[12],(double)pose[14]);}   /* the forward row (z) in x/z */
+/* A pose in room `from` as a pose in room `to`, both composed to this frame's zone from their published blocks (#107:
+ * slot 1's figure stood in another room than its player, 0x6aa84 against 0x6aa76 on the Argon wharf's pads, 1.75 m
+ * apart; the follow wanted the same room and never drew that figure's walk or jump on clients 2..4). 1 converted. */
+static int rfoot_across(unsigned char *from,unsigned char *to,unsigned bank,const float pose[16],float out[16]) {
+    rdisp_xf a,b,binv,p,q;
+    if(!from || !to || !rdisp_zone || !rfoot_in_zone(from,bank,rdisp_zone,&a) || !rfoot_in_zone(to,bank,rdisp_zone,&b) || !rdisp_inverse(&b,&binv)) return 0;
+    rdisp_xf_from(pose,&p);rdisp_compose(&p,&a,&q);rdisp_compose(&q,&binv,&p);
+    memcpy(out,pose,64);rdisp_xf_to(&p,out);
+    return rdisp_finite(out);
+}
 /* This client's own player landed at this step: its FPC in the air at the walking camera's sample of the step before, on
  * the ground now (lockstep_render_display.h, "A landing"). Called once per walking step sample; armed or not, it only reads. */
 static int rfoot_own_landing(void) {
@@ -294,17 +309,20 @@ static void rfoot_sample(void) {
         it->place_ok=it->place_motion=0;it->place_room=NULL;it->ground=-1;it->lift=it->lift_d=0;
         float place[16];
         if((rfoot_mode==RFOOT_FOLLOW || rfoot_mode==RFOOT_CYCLE) && rfoot_player_place(k,place)) {
-            unsigned char *room=rfoot_player_room(k);
-            if(room && room==it->parent) {
+            unsigned char *room=rfoot_player_room(k);float there[16];   /* the player's place in the figure's room */
+            const int same=room && room==it->parent,across=!same && room && rfoot_across(room,it->parent,bank,place,there);
+            if(same) memcpy(there,place,64);
+            if(same || across) {
                 const int consecutive=was.valid && was.place_ok && was.place_room==room && was.tick+1==stats.issued;
-                it->place_ok=1;it->place_room=room;it->place[0]=place[0];it->place[1]=place[2];it->place[2]=rfoot_yaw(place);++rfoot_places;
+                if(across) ++rfoot_place_across;
+                it->place_ok=1;it->place_room=room;it->place[0]=there[0];it->place[1]=there[2];it->place[2]=rfoot_yaw(there);++rfoot_places;
                 if(consecutive) {
                     it->place_d[0]=it->place[0]-was.place[0];it->place_d[1]=it->place[1]-was.place[1];it->place_d[2]=rfoot_wrap(it->place[2]-was.place[2]);
                     if(hypot(it->place_d[0],it->place_d[1])>RFOOT_SNAP_M || fabs(it->place_d[2])>RDISP_SNAP_ANGLE) ++rfoot_place_snaps;
                     else it->place_motion=1;
                 }
                 /* the jump (above): on the ground the floor, in the air the lift over it and its change since the step before */
-                float speed=0;const int ground=rfoot_player_ground(k,&speed);const double height=(double)place[1]-(double)it->pose[1];
+                float speed=0;const int ground=rfoot_player_ground(k,&speed);const double height=(double)place[1];   /* the player's own */
                 it->ground=(signed char)ground;
                 if(ground==1) {
                     if(fabs(speed)<RFOOT_FLOOR_SPEED) {rfoot_floor[k]=height;rfoot_floor_room[k]=room;++rfoot_floors;}
@@ -470,7 +488,7 @@ static int rfoot_status(char *out,size_t capacity) {
     int n=snprintf(out,capacity,
         "mode=%s armed=%d active=%ld stage=%s why=%s named=%u live=%u samples=%llu sampled=%llu dead=%llu not_npc=%llu no_block=%llu first=%llu "
         "moved=%llu still=%llu snaps=%llu reparented=%llu frames=%llu swapped=%llu restores=%llu stale=%llu disp_m=%.4g foreign=%llu nested=%llu "
-        "failures=%lld restored=%d rows=%llu/%lld anim=%llu/%llu walk=%d/%llu/%llu follow=%llu/%llu/%llu/%llu jump=%llu/%llu/%llu/%llu/%llu/%.0f/%llu",
+        "failures=%lld restored=%d rows=%llu/%lld anim=%llu/%llu walk=%d/%llu/%llu follow=%llu/%llu/%llu/%llu jump=%llu/%llu/%llu/%llu/%llu/%.0f/%llu across=%llu",
         rfoot_mode_name(rfoot_mode),rfoot_armed,rfoot_active,rfoot_stage,rfoot_why,named,live,(unsigned long long)rfoot_samples,
         (unsigned long long)rfoot_sampled,(unsigned long long)rfoot_dead,(unsigned long long)rfoot_not_npc,(unsigned long long)rfoot_no_block,
         (unsigned long long)rfoot_first,(unsigned long long)rfoot_moved,(unsigned long long)rfoot_still,(unsigned long long)rfoot_snaps,
@@ -480,7 +498,7 @@ static int rfoot_status(char *out,size_t capacity) {
         rdisp_walk_on,(unsigned long long)rdisp_walk_frames,(unsigned long long)rdisp_walk_steps,(unsigned long long)rfoot_places,
         (unsigned long long)rfoot_place_other_room,(unsigned long long)rfoot_place_snaps,(unsigned long long)rfoot_followed,
         (unsigned long long)rfoot_floors,(unsigned long long)rfoot_airborne,(unsigned long long)rfoot_no_floor,(unsigned long long)rfoot_lift_wild,
-        (unsigned long long)rfoot_lifted,rfoot_lift_max*1000.0,(unsigned long long)rfoot_landings);
+        (unsigned long long)rfoot_lifted,rfoot_lift_max*1000.0,(unsigned long long)rfoot_landings,(unsigned long long)rfoot_place_across);
     return n>0 && (size_t)n<capacity?n:0;
 }
 /* Row seq (or the oldest still kept) as text; *next = the cursor after it; 0 when there is none yet. Units: mm, mrad,

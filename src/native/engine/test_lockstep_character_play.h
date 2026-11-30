@@ -55,6 +55,10 @@ static int test_cp_call_throwing(const sorder_loader *loader,uint64_t *word) {
     __except(EXCEPTION_EXECUTE_HANDLER) {caught=1;}
     return caught;
 }
+static uint64_t *test_cp_keep_asked;static unsigned *test_cp_keep_n;
+static uint64_t test_cp_keep_get(void *manager,uint64_t key,uint32_t flag,uint32_t arg) {
+    assert(manager==test_cp_manager && !flag && arg==1);if(*test_cp_keep_n<8) test_cp_keep_asked[(*test_cp_keep_n)++]=key;return 0;
+}
 static void test_cp_resident(int character,int motion) {
     void *a=character?(void *)(uintptr_t)0x1000:NULL,*b=motion?(void *)(uintptr_t)0x2000:NULL;
     memcpy(test_cp_entries[0],&a,8);memcpy(test_cp_entries[1],&b,8);
@@ -159,6 +163,28 @@ static void test_character_play(void) {
     cplay_foreign=cplay_rows=cplay_failures=INT64_MAX;cplay_stage="asset_entry";
     int n=cplay_status(status,sizeof(status));assert(n>0 && n<(int)sizeof(status));
     test_cp_reset(CPLAY_SYNC);
+    /* Keep-alive (native_gate_character_keep): a sync load keeps its key; every CPLAY_KEEP_TICKS a resident key is asked for
+     * again (the engine's GetAssetIntern(manager, key, 0, 1)), an absent one dropped; at most CPLAY_KEEP keys, no doubles. */
+    {   static uint64_t asked[8];static unsigned nasked;
+        cplay_get_fn saved_get=cplay_keep_get;
+        assert(cplay_keep(1) && cplay_keep_on && !cplay_keep_count);
+        cplay_keep_get=test_cp_keep_get;test_cp_keep_asked=asked;test_cp_keep_n=&nasked;nasked=0;
+        test_cp_reset(CPLAY_SYNC);test_cp_resident(0,0);test_cp_delay=1;test_cp_fill=1;uint64_t w=frame;stats.issued=40;
+        test_cp_call(&loader,&w,TEST_CP_CHARACTER,TEST_CP_MOTION,1000);
+        assert(cplay_loads==2 && cplay_keep_count==2 && cplay_keep_keys[0]==TEST_CP_CHARACTER && cplay_keep_keys[1]==TEST_CP_MOTION);
+        cplay_keep_add(TEST_CP_MOTION);assert(cplay_keep_count==2);
+        cplay_keep_last=UINT64_MAX;cplay_keep_frame_with(&loader,41);
+        assert(nasked==2 && asked[0]==TEST_CP_CHARACTER && asked[1]==TEST_CP_MOTION && cplay_keep_touches==2);
+        cplay_keep_frame_with(&loader,41+CPLAY_KEEP_TICKS-1);assert(nasked==2);   /* not before 30 ticks */
+        test_cp_resident(1,0);cplay_keep_frame_with(&loader,41+CPLAY_KEEP_TICKS);   /* the motion expired: dropped */
+        assert(nasked==3 && asked[2]==TEST_CP_CHARACTER && cplay_keep_count==1 && cplay_keep_dropped==1);
+        for(uint64_t k=1;k<=CPLAY_KEEP+3;k++) cplay_keep_add(0x0000000700000000ULL+k);
+        assert(cplay_keep_count==CPLAY_KEEP);
+        assert(cplay_status(text,sizeof(text)) && strstr(text," keep=1:128:3:1"));
+        boot_phase=2;nasked=0;cplay_keep_last=UINT64_MAX;cplay_keep_frame_with(&loader,500);assert(!nasked);boot_phase=3;   /* boot frames: nothing */
+        assert(cplay_keep(0) && !cplay_keep_on && !cplay_keep_count);
+        cplay_keep_get=saved_get;cplay_keep_touches=cplay_keep_dropped=0;cplay_keep_last=UINT64_MAX;
+    }
     /* Rows evicted from the ring. */
     cplay_rows=CPLAY_RING+3;assert(cplay_row_text(1,text,sizeof(text)) && !strcmp(text,"index=1 evicted=1") && !cplay_row_text(CPLAY_RING+3,text,sizeof(text)));
     cplay_rows=0;
@@ -184,7 +210,7 @@ static void test_character_play(void) {
     memset(image+CPLAY_SLOT,0,8);memset(image+CPLAY_OBJECT,0,8);
     cplay_restored=0;cplay_failures=0;cplay_stage="idle";cplay_mode=CPLAY_OFF;
     stats.issued=saved_issued;ui_thread=saved_ui;stats.active=saved_active;boot_mode=saved_boot;boot_phase=saved_phase;
-    printf("character play: observe/sync race, loads, keys, pass-through, fail-closed and entry swap tests PASS\n");
+    printf("character play: observe/sync race, loads, keys, pass-through, fail-closed, entry swap and keep-alive tests PASS\n");
 }
 static void test_character_play_native_image(const char *path) {
     FILE *file=fopen(path,"rb");assert(file);IMAGE_DOS_HEADER dos;IMAGE_NT_HEADERS64 nt;

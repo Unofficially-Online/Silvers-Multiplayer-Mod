@@ -317,7 +317,28 @@ static int mt_unhold(mt_pass *p) {
     mt_ready_set(p,1);p->held=0;return 1;
 }
 /* Gate tick, main thread (MoveWorker joined, before FrameTick). 0 fails closed. */
+static void (*mt_join_watch)(uint64_t tick);   /* diagnostic (lockstep_traffic_rows.h): a watched traffic object after the join */
+/* A hot join's quiet traffic (jsn18, 26 Nov: a fixture-free session, the host beside a station). A zone's traffic members are in
+ * the join save as ships, but only the session's traffic object drives them (its member tree); on the joiner they load as ships
+ * of nothing: their motion differed from T+1 and the session's restart at T+2 removed them where the joiner kept them, so the
+ * world digest parted for good. So around the save every client keeps mass traffic off: from T-MT_QUIET_BEFORE to T+2 the
+ * traffic task's pass is held (its kicks at the frames' ends, as the stride holds them) and Zone::Move switches every network
+ * with an object on off with X4's own switch-off (lockstep_traffic_rows.h tq_check), which removes the members its own way.
+ * The save then holds no traffic members and every traffic object is off on both sides; after T+2 X4 switches traffic on again,
+ * from the same world on every client. Present clients set the window at the SAVE_AT (gate.traffic_quiet_at T, at least 30 ticks
+ * ahead), the joiner at its admission (its tick base). Traffic near the players goes for about 0.3 s at a join. */
+#define MT_QUIET_BEFORE 6u
+#define MT_QUIET_AFTER 2u
+static uint64_t mt_quiet_from,mt_quiet_to,mt_quiet_holds;
+static int mt_quiet(uint64_t tick) {return mt_quiet_to && tick>=mt_quiet_from && tick<=mt_quiet_to;}
+static int mt_quiet_at(uint64_t T,uint64_t now) {
+    if(!T || T<now) return 0;
+    uint64_t from=T>MT_QUIET_BEFORE?T-MT_QUIET_BEFORE:1u;if(from<=now) from=now+1;
+    if(mt_quiet_to && mt_quiet_to+1>=from && T+MT_QUIET_AFTER<=mt_quiet_to) return 1;   /* already covered */
+    mt_quiet_from=from;mt_quiet_to=T+MT_QUIET_AFTER;return 1;
+}
 static int mt_join(uint64_t tick,unsigned timeout_ms) {
+    if(mt_join_watch) mt_join_watch(tick);
     if(!InterlockedCompareExchange(&mt_active,0,0)) return 1;
     int need=(mt_traffic.mode==MT_SYNC && mt_task(&mt_traffic)) || (mt_region.mode==MT_SYNC && mt_task(&mt_region));
     ULONGLONG started=GetTickCount64();
@@ -332,6 +353,8 @@ static int mt_join(uint64_t tick,unsigned timeout_ms) {
     if(!mt_join_pass(&mt_traffic,tick,timeout_ms,parked) || !mt_join_pass(&mt_region,tick,mt_region.timeout_ms,parked)) return 0;
     /* The next frame ends at tick+1: hold its kicks unless that tick is on the stride. */
     if(mt_stride>1 && parked && (tick+1)%mt_stride) {mt_hold(&mt_traffic);mt_hold(&mt_region);}
+    /* ... and the traffic kick of a frame in a join's quiet window (mt_quiet_at). */
+    if(parked && mt_quiet(tick+1) && !mt_traffic.held) {mt_hold(&mt_traffic);++mt_quiet_holds;}
     return 1;
 }
 /* Before the first admitted frame, after the passes' modes. */

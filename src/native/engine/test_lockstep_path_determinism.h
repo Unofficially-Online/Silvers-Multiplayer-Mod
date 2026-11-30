@@ -25,7 +25,27 @@ static void test_pd_link(test_pd_ship *s,uint64_t id,unsigned char *sentinel_pre
     *(unsigned char**)(s->controller+0x30)=s->agent+0xad0;*(unsigned char**)(s->controller+0x40)=s->agent;
     double loaded=1.0;memcpy(s->controller+0xc0,&loaded,8);*(uint32_t*)(s->controller+0xc8)=0;
 }
+/* The radix sort against qsort with path_det_item_order: random keys of the three classes, shared high bytes (passes
+ * skipped), small and large counts. */
+static void test_path_det_sort(void) {
+    static path_det_item a[5000],b[5000];uint64_t x=0x9e3779b97f4a7c15ULL;
+    static const unsigned sizes[]={0,1,2,3,17,256,4999};
+    for(unsigned r=0;r<sizeof(sizes)/sizeof(*sizes);r++) for(unsigned shape=0;shape<3;shape++) {
+        unsigned n=sizes[r];
+        for(unsigned i=0;i<n;i++) {
+            x^=x<<13;x^=x>>7;x^=x<<17;
+            uint64_t id=shape==0?x:shape==1?(0x7000000000000000ULL|(x&0xffffffULL)):(x&0xffffULL)*977u+i;   /* unique per class */
+            if(shape==1) id+=(uint64_t)i<<24;
+            a[i].id=id;a[i].klass=(uint32_t)(x>>61)%3u;a[i].controller=(unsigned char*)(uintptr_t)(i+1);
+        }
+        memcpy(b,a,sizeof(a[0])*n);
+        path_det_sort_items(a,n);qsort(b,n,sizeof(b[0]),path_det_item_order);
+        for(unsigned i=0;i<n;i++) assert(a[i].id==b[i].id && a[i].klass==b[i].klass && a[i].controller==b[i].controller);
+    }
+    printf("path determinism radix order equals qsort's PASS\n");
+}
 static void test_path_determinism(void) {
+    test_path_det_sort();
     static test_pd_ship ships[TEST_PD_AGENTS];
     static unsigned char manager[0x220],batches[3][0x20],sentinels[3][0x18],tls[0x400];
     /* Batch 0 (vector +0x180): ids 50,10; batch 1 (+0x180): 40 and a

@@ -1,0 +1,326 @@
+/* Pathing agents in parallel (lockstep_path_parallel.h): the recording through the travel module's QueueJob hook, the pass
+ * run from RunPass's barrier wait by the pathing thread and helper threads (real threads), against the inline mode computed
+ * here one agent after another: an agent stand-in that reads its formation leader's flag and writes its own (an order
+ * dependence inside a formation), draws on the thread's word when it has no portable key, and appends an event. Every
+ * helper count and schedule must give the inline mode's flags, words, cheap flags, cursors and command queue. Also the
+ * actor keys off, the inline fallback, a batch changed during the pass, late helpers and tokens; the native image part
+ * checks the pins, the wait site and the patch view on X4.exe's bytes (read-only copy). No X4 code runs. */
+#define TEST_PPAR_BATCHES 6u
+#define TEST_PPAR_AGENTS 9u
+typedef struct {unsigned char sentinel[0x18],batch[0x20];test_pd_ship ships[TEST_PPAR_AGENTS];unsigned members;} test_ppar_batch;
+static test_ppar_batch *test_ppar_b;
+static unsigned char test_ppar_formations[3][0x80];
+static unsigned char *test_ppar_fmembers[3][8];
+static int test_ppar_unmapped[TEST_PPAR_BATCHES][TEST_PPAR_AGENTS];
+static volatile LONG test_ppar_concurrent,test_ppar_peak,test_ppar_calls;
+static _Thread_local unsigned char test_ppar_tls_block[0x400];
+static unsigned char *test_ppar_tls(void) {return test_ppar_tls_block;}
+static uint64_t test_ppar_entry_word[TEST_PPAR_BATCHES][TEST_PPAR_AGENTS];
+static unsigned char test_ppar_seen_cheap[TEST_PPAR_BATCHES][TEST_PPAR_AGENTS];
+static int test_ppar_plain;   /* the actor keys off: every agent carries the batch word */
+static uint64_t test_ppar_step(uint64_t w) {w=w*0x5851f42d4c957f2dULL+0x14057b7ef767814fULL;return (w>>30)|(w<<34);}
+static void test_ppar_where(const unsigned char *agent,unsigned *b,unsigned *i) {
+    for(unsigned x=0;x<TEST_PPAR_BATCHES;x++) for(unsigned y=0;y<test_ppar_b[x].members;y++)
+        if(test_ppar_b[x].ships[y].agent==agent) {*b=x;*i=y;return;}
+    assert(!"unknown agent");
+}
+static int test_ppar_carries(unsigned b,unsigned i) {return test_ppar_plain || test_ppar_unmapped[b][i];}
+static uint64_t test_ppar_identity(const unsigned char *agent) {
+    unsigned b,i;test_ppar_where(agent,&b,&i);return test_ppar_unmapped[b][i]?0:0x70000+b*16+i;
+}
+/* The agent stand-in. Its flag (+0xf7b) becomes a function of its own and its leader's flag (the leader's own update
+ * rewrites the leader's: the inline order decides what a wingman sees); an agent carrying the word draws twice on it. */
+static void test_ppar_update(unsigned char *agent,void *list_raw,unsigned char cheap,uint64_t *word) {
+    unsigned b,i;test_ppar_where(agent,&b,&i);
+    unsigned char *f=*(unsigned char**)(agent+PPAR_FORMATION),leader_flag=0;
+    if(f) {unsigned char **begin=*(unsigned char***)(f+PPAR_F_MEMBERS);if(begin[0]!=agent) leader_flag=begin[0][0xf7b];}
+    agent[0xf7b]=(unsigned char)(agent[0xf7b]*7u+leader_flag*3u+1u+cheap);
+    if(test_ppar_carries(b,i)) {*word=test_ppar_step(test_ppar_step(*word));agent[0xf7b]^=(unsigned char)*word;}
+    ppar_list *l=(ppar_list*)list_raw;ppar_node *n=calloc(1,sizeof(*n));assert(n);
+    uint64_t v=((uint64_t)(b+1)<<16)|i;memcpy(n->value,&v,8);
+    ppar_node *end=l->head;n->next=end;n->prev=end->prev;end->prev->next=n;end->prev=n;++l->size;
+}
+static void test_ppar_agent(void *agent,void *list,float dt,double time,unsigned char cheap) {
+    assert(dt==1.0f/30.0f && time==123.5);
+    LONG now=InterlockedIncrement(&test_ppar_concurrent);InterlockedIncrement(&test_ppar_calls);
+    for(LONG peak=test_ppar_peak;now>peak && InterlockedCompareExchange(&test_ppar_peak,now,peak)!=peak;peak=test_ppar_peak) {}
+    unsigned char *tls=test_ppar_tls_block;uint64_t time0,previous,word;uint32_t view;
+    memcpy(&time0,tls+0x300,8);memcpy(&previous,tls+0x328,8);memcpy(&view,tls+0x314,4);memcpy(&word,tls+0x318,8);
+    assert(!time0 && !previous && !view);
+    unsigned b,i;test_ppar_where(agent,&b,&i);test_ppar_entry_word[b][i]=word;test_ppar_seen_cheap[b][i]=cheap;
+    test_ppar_update(agent,list,cheap,&word);memcpy(tls+0x318,&word,8);
+    for(volatile unsigned spin=0;spin<3000u*(i%3+1);spin++) {}
+    if(!(i&3)) Sleep(0);
+    InterlockedDecrement(&test_ppar_concurrent);
+}
+/* An agent update that takes a member out of batch 4's count (a batch changed during the pass). */
+static void test_ppar_agent_changing(void *agent,void *list,float dt,double time,unsigned char cheap) {
+    test_ppar_agent(agent,list,dt,time,cheap);
+    if(agent==test_ppar_b[4].ships[2].agent) *(uint64_t*)(test_ppar_b[4].batch+8)=test_ppar_b[4].members-1;
+}
+/* The inline fallback's UpdateBatch stand-in: one event per batch, its tail's barrier count. */
+static void test_ppar_update_batch(void *m,void *list,void *inner,unsigned char kind) {
+    (void)kind;unsigned b=0;while(test_ppar_b[b].batch+8!=inner) ++b;
+    ppar_list *l=list;ppar_node *n=calloc(1,sizeof(*n));assert(n);uint64_t v=b;memcpy(n->value,&v,8);
+    ppar_node *end=l->head;n->next=end;n->prev=end->prev;end->prev->next=n;end->prev=n;++l->size;
+    LONG *jobs=(LONG*)((unsigned char*)m+PPAR_M_JOBS);
+    if(*jobs && !--*jobs) ReleaseSemaphore(*(HANDLE*)((unsigned char*)m+PPAR_M_BARRIER),1,NULL);
+}
+/* QueueJob's stand-in: copies the payload as X4 does and runs X4's thunk's part (fn(arg)) on a new thread, now or later. */
+typedef struct {unsigned char payload[PPAR_PAYLOAD];} test_ppar_job;
+static HANDLE test_ppar_threads[64];static unsigned test_ppar_thread_count;
+static test_ppar_job *test_ppar_held[64];static unsigned test_ppar_held_count;
+static int test_ppar_hold,test_ppar_refuse;
+static DWORD WINAPI test_ppar_thread(void *arg) {
+    test_ppar_job *j=arg;void *fn_arg=*(void**)j->payload;void (*fn)(void *)=*(void(**)(void *))(j->payload+8);
+    uint64_t cleanup;memcpy(&cleanup,j->payload+0x20,8);assert(!cleanup);
+    fn(fn_arg);free(j);return 0;
+}
+static int test_ppar_queue(void *mgr,void *cb,void *payload,unsigned cat,unsigned prio) {
+    (void)mgr;assert(cb==image+TRAVEL_JOB_THUNK && cat==1 && !prio);
+    if(test_ppar_refuse) return -1;
+    test_ppar_job *j=malloc(sizeof(*j));assert(j);memcpy(j->payload,payload,PPAR_PAYLOAD);
+    if(test_ppar_hold) {test_ppar_held[test_ppar_held_count++]=j;return 0;}
+    assert(test_ppar_thread_count<64);
+    HANDLE h=CreateThread(NULL,0,test_ppar_thread,j,0,NULL);assert(h);test_ppar_threads[test_ppar_thread_count++]=h;return 0;
+}
+static void test_ppar_join_threads(void) {
+    for(unsigned i=0;i<test_ppar_thread_count;i++) {assert(WaitForSingleObject(test_ppar_threads[i],10000)==WAIT_OBJECT_0);CloseHandle(test_ppar_threads[i]);}
+    test_ppar_thread_count=0;
+}
+static int test_ppar_noop_queue(void *mgr,void *cb,void *payload,unsigned cat,unsigned prio) {
+    (void)mgr;(void)cb;(void)payload;(void)cat;(void)prio;assert(!"forwarded");return 7;
+}
+/* The world as a pass leaves it: flags, cursors, the words and cheap flags the agents saw, the queue's values (freed). */
+typedef struct {unsigned char flags[TEST_PPAR_BATCHES][TEST_PPAR_AGENTS];unsigned char *cursor[TEST_PPAR_BATCHES];
+                uint64_t words[TEST_PPAR_BATCHES][TEST_PPAR_AGENTS];unsigned char cheap[TEST_PPAR_BATCHES][TEST_PPAR_AGENTS];
+                uint64_t queue[64];unsigned queued;} test_ppar_world;
+static void test_ppar_reset(void) {
+    for(unsigned b=0;b<TEST_PPAR_BATCHES;b++) {
+        for(unsigned i=0;i<test_ppar_b[b].members;i++) test_ppar_b[b].ships[i].agent[0xf7b]=(unsigned char)(b*5+i);
+        *(unsigned char**)(test_ppar_b[b].batch+0x18)=test_ppar_b[b].ships[1%test_ppar_b[b].members].node;   /* the cursor past the first */
+    }
+    memset(test_ppar_entry_word,0,sizeof(test_ppar_entry_word));memset(test_ppar_seen_cheap,0xff,sizeof(test_ppar_seen_cheap));
+}
+static void test_ppar_take(test_ppar_world *w) {
+    memset(w,0,sizeof(*w));
+    for(unsigned b=0;b<TEST_PPAR_BATCHES;b++) {
+        for(unsigned i=0;i<test_ppar_b[b].members;i++) w->flags[b][i]=test_ppar_b[b].ships[i].agent[0xf7b];
+        w->cursor[b]=*(unsigned char**)(test_ppar_b[b].batch+0x18);
+    }
+    memcpy(w->words,test_ppar_entry_word,sizeof(w->words));memcpy(w->cheap,test_ppar_seen_cheap,sizeof(w->cheap));
+    ppar_list *queue=(ppar_list*)(image+PPAR_CMDQ);
+    for(ppar_node *p=queue->head->next;p!=queue->head;) {
+        assert(p->next->prev==p);ppar_node *next=p->next;assert(w->queued<64);memcpy(&w->queue[w->queued++],p->value,8);free(p);p=next;
+    }
+    assert(w->queued==queue->size);queue->head->next=queue->head->prev=queue->head;queue->size=0;
+}
+static int test_ppar_same(const test_ppar_world *a,const test_ppar_world *b) {
+    if(memcmp(a->flags,b->flags,sizeof(a->flags)) || memcmp(a->cursor,b->cursor,sizeof(a->cursor)) || memcmp(a->cheap,b->cheap,sizeof(a->cheap)) ||
+       a->queued!=b->queued || memcmp(a->queue,b->queue,sizeof(uint64_t)*a->queued)) return 0;
+    for(unsigned x=0;x<TEST_PPAR_BATCHES;x++) for(unsigned y=0;y<test_ppar_b[x].members;y++)
+        if(test_ppar_carries(x,y) && a->words[x][y]!=b->words[x][y]) return 0;   /* the batch word, carried */
+    return 1;
+}
+/* The inline mode, here: batches in order, each from its cursor, the count rule, the batch word carried by unkeyed agents. */
+static void test_ppar_inline(uint64_t tick,unsigned n_full) {
+    ppar_list *queue=(ppar_list*)(image+PPAR_CMDQ);
+    for(unsigned b=0;b<TEST_PPAR_BATCHES;b++) {
+        test_ppar_batch *t=&test_ppar_b[b];unsigned char kind=t->batch[0],*sentinel=t->sentinel,*node=*(unsigned char**)(t->batch+0x18);
+        uint64_t word=lockstep_seed(TRAVEL_DOMAIN,tick,b+1,0,0,0);unsigned char cheap=0,*cursor=NULL;
+        static ppar_node head;head.next=head.prev=&head;ppar_list list={&head,0};
+        for(unsigned i=0;i<t->members;i++) {
+            if(node==sentinel) node=*(unsigned char**)(sentinel+8);
+            unsigned char *agent=*(unsigned char**)(node+0x10);unsigned x,y;test_ppar_where(agent,&x,&y);
+            test_ppar_entry_word[x][y]=word;test_ppar_seen_cheap[x][y]=cheap;
+            uint64_t scratch=word;test_ppar_update(agent,&list,cheap,test_ppar_carries(x,y)?&word:&scratch);
+            unsigned char *next=*(unsigned char**)(node+8);if(next==sentinel) next=*(unsigned char**)(sentinel+8);
+            if(!cheap && (kind==0 || i>PPAR_KIND1_KEPT) && i>=n_full-1u) {cheap=1;cursor=next;}
+            node=next;
+        }
+        if(cursor) *(unsigned char**)(t->batch+0x18)=cursor;
+        if(list.size) {ppar_node *f=head.next,*l=head.prev,*end=queue->head,*tail=end->prev;tail->next=f;f->prev=tail;l->next=end;end->prev=l;queue->size+=list.size;}
+    }
+}
+static void test_ppar_pass(uint64_t tick,unsigned helpers,int order) {
+    static unsigned char payload[0x98];
+    stats.issued=tick;ppar_helpers=helpers;ppar_order=order;
+    for(unsigned b=0;b<TEST_PPAR_BATCHES;b++) {
+        memset(payload,0,sizeof(payload));*(unsigned char**)payload=test_ppar_b[b].batch;*(void**)(payload+8)=image+TRAVEL_BATCH_JOB;
+        assert(travel_queue_impl(test_ppar_noop_queue,image+TRAVEL_JOB_THUNK,image+TRAVEL_BATCH_JOB,test_ppar_tls_block,NULL,
+                                 image+TRAVEL_JOB_THUNK,payload,1,0)==0);
+    }
+    assert(ppar_pass_open && ppar_count==TEST_PPAR_BATCHES && !test_ppar_calls);   /* recorded only: nothing ran */
+    unsigned char *manager=*(unsigned char**)(image+PPAR_MANAGER);
+    *(LONG*)(manager+PPAR_M_JOBS)=(LONG)TEST_PPAR_BATCHES;
+    HANDLE barrier=CreateSemaphoreW(NULL,0,1,NULL);assert(barrier);*(HANDLE*)(manager+PPAR_M_BARRIER)=barrier;
+    unsigned char *tls=test_ppar_tls_block;const uint64_t time=0x4010000000000000ULL,rng=0x55aa55aa12345678ULL;const uint32_t view=1;
+    memcpy(tls+0x300,&time,8);memcpy(tls+0x328,&time,8);memcpy(tls+0x314,&view,4);memcpy(tls+0x318,&rng,8);
+    assert(ppar_wait(barrier,1000)==WAIT_OBJECT_0);   /* released by the pass's tails */
+    CloseHandle(barrier);assert(!*(LONG*)(manager+PPAR_M_JOBS));
+    assert(!memcmp(tls+0x300,&time,8) && !memcmp(tls+0x328,&time,8) && !memcmp(tls+0x314,&view,4) && !memcmp(tls+0x318,&rng,8));
+    assert(!ppar_pass_open && !ppar_count && !*(LONG*)(image+PPAR_READERS));
+}
+static void test_path_parallel(void) {
+    static test_ppar_batch batches[TEST_PPAR_BATCHES];static ppar_node queue_sentinel;
+    test_ppar_b=batches;
+    /* Six batches of 3..9 agents (kind 1 from the fourth); three formations whose members sit in other batches than their
+     * leaders (the leader in a later batch for one of them); unkeyed agents in batches 0, 1 and 3, two of them formation
+     * members (so one formation and batch 1's unkeyed agents are one group). */
+    static const unsigned sizes[TEST_PPAR_BATCHES]={5,9,3,7,6,4};
+    for(unsigned b=0;b<TEST_PPAR_BATCHES;b++) {
+        test_ppar_batch *t=&batches[b];memset(t->sentinel,0,sizeof(t->sentinel));memset(t->batch,0,sizeof(t->batch));t->members=sizes[b];
+        for(unsigned i=0;i<t->members;i++) test_pd_link(&t->ships[i],0xa000+b*16+i,t->sentinel,i+1<t->members?t->ships[i+1].node:t->sentinel);
+        t->batch[0]=(unsigned char)(b>=3);*(uint64_t*)(t->batch+8)=t->members;*(unsigned char**)(t->batch+0x10)=t->sentinel;
+        *(unsigned char**)(t->sentinel+8)=t->ships[0].node;
+    }
+    static const struct {unsigned b,i;} f[3][4]={{{3,2},{0,1},{1,4},{5,0}},{{1,7},{2,0},{4,5},{0,3}},{{4,1},{4,3},{1,2},{3,6}}};
+    for(unsigned k=0;k<3;k++) {
+        memset(test_ppar_formations[k],0,0x80);
+        for(unsigned m=0;m<4;m++) {
+            unsigned char *agent=batches[f[k][m].b].ships[f[k][m].i].agent;test_ppar_fmembers[k][m]=agent;
+            *(unsigned char**)(agent+PPAR_FORMATION)=test_ppar_formations[k];
+        }
+        *(unsigned char***)(test_ppar_formations[k]+PPAR_F_MEMBERS)=&test_ppar_fmembers[k][0];
+        *(unsigned char***)(test_ppar_formations[k]+PPAR_F_MEMBERS+8)=&test_ppar_fmembers[k][4];
+    }
+    memset(test_ppar_unmapped,0,sizeof(test_ppar_unmapped));
+    test_ppar_unmapped[1][2]=test_ppar_unmapped[1][6]=test_ppar_unmapped[1][8]=test_ppar_unmapped[3][0]=test_ppar_unmapped[3][4]=1;
+    test_ppar_unmapped[0][1]=1;
+    /* The command queue, its lock, the manager (dt, time, the barrier's lock) and the view readers in the test image. */
+    queue_sentinel.next=queue_sentinel.prev=&queue_sentinel;
+    ppar_list *queue=(ppar_list*)(image+PPAR_CMDQ);queue->head=&queue_sentinel;queue->size=0;
+    InitializeCriticalSection((CRITICAL_SECTION*)(image+PPAR_CMDQ_LOCK));InitializeCriticalSection((CRITICAL_SECTION*)(image+PPAR_READERS_LOCK));
+    HANDLE readers_event=CreateEventW(NULL,FALSE,FALSE,NULL);assert(readers_event);*(HANDLE*)(image+PPAR_READERS_EVENT)=readers_event;
+    static unsigned char manager[0x400],jtm[0x600];memset(manager,0,sizeof(manager));
+    const float dt=1.0f/30.0f;const double game=123.5;memcpy(manager+PPAR_M_DT,&dt,4);memcpy(manager+PPAR_M_TIME,&game,8);
+    InitializeCriticalSection((CRITICAL_SECTION*)(manager+PPAR_M_LOCK));
+    void *p=manager;memcpy(image+PPAR_MANAGER,&p,8);p=jtm;memcpy(image+PPAR_JTM,&p,8);
+    int saved_active=stats.active,saved_phase=boot_phase;uint64_t saved_issued=stats.issued;unsigned saved_n=pbud_n;
+    stats.active=1;boot_phase=3;InterlockedExchange(&travel_active,1);pbud_n=4;
+    const LONG saved_all=actor_all_armed;InterlockedExchange(&actor_all_armed,1);
+    ppar_agent_override=test_ppar_agent;ppar_tls_override=test_ppar_tls;ppar_queue_override=test_ppar_queue;ppar_identity_override=test_ppar_identity;
+    assert(ppar_tables());ppar_installed=1;ppar_pass_open=0;ppar_count=0;ppar_failures=0;InterlockedExchange(&ppar_active,1);
+    /* The inline mode's world, twice over (a second pass from the first's flags and cursors). */
+    test_ppar_world reference[2];
+    test_ppar_reset();test_ppar_inline(40,4);test_ppar_take(&reference[0]);test_ppar_inline(41,4);test_ppar_take(&reference[1]);
+    /* The rule as it turned: a kind 0 batch cheap from its fifth visited agent (after index N-1 = 3), a kind 1 batch never
+     * below index 0x65 (all full here); the cursor at the first cheap agent. */
+    assert(!reference[0].cheap[1][(1+3)%9] && reference[0].cheap[1][(1+4)%9]==1 && !reference[0].cheap[3][(1+6)%7]);
+    assert(reference[0].cursor[1]==batches[1].ships[(1+4)%9].node && reference[0].cursor[3]==batches[3].ships[1].node);
+    /* Every helper count and schedule: the inline world exactly. */
+    static const struct {unsigned helpers;int order;} runs[]={{0,PPAR_ORDER_FORWARD},{0,PPAR_ORDER_REVERSE},{0,PPAR_ORDER_SIZE},
+        {3,PPAR_ORDER_SIZE},{8,PPAR_ORDER_REVERSE},{31,PPAR_ORDER_FORWARD}};
+    uint64_t first_hash=0;
+    for(unsigned r=0;r<sizeof(runs)/sizeof(*runs);r++) {
+        ppar_key_chunk=r&1?3u:PPAR_KEY_CHUNK;   /* the key stage in pieces of 3 tasks, shared with the helpers, every other run */
+        test_ppar_reset();
+        for(unsigned k=0;k<2;k++) {
+            test_ppar_calls=0;test_ppar_pass(40+k,runs[r].helpers,runs[r].order);test_ppar_join_threads();
+            test_ppar_world w;test_ppar_take(&w);
+            assert(!ppar_failures && !ppar_inline_passes && test_ppar_calls==34);
+            assert(test_ppar_same(&w,&reference[k]));
+        }
+        if(!r) first_hash=ppar_last_hash;else assert(ppar_last_hash==first_hash);
+        assert(ppar_ntasks==34 && ppar_last_members==12 && ppar_last_unmapped==6 && ppar_last_groups<34 && ppar_last_largest>=5);
+        assert(ppar_last_helpers==(runs[r].helpers<33u?runs[r].helpers:33u));   /* at most one per other task */
+    }
+    ppar_key_chunk=PPAR_KEY_CHUNK;
+    assert(test_ppar_peak>=2);   /* the helpers really ran groups at the same time */
+    /* The largest-first schedule (a counting sort): every group once, by size, then by index. */
+    {
+        ppar_make_schedule(PPAR_ORDER_SIZE);static unsigned char seen[PPAR_MAX_TASKS];memset(seen,0,ppar_ngroups);
+        for(uint32_t i=0;i<ppar_ngroups;i++) {
+            assert(ppar_schedule[i]<ppar_ngroups && !seen[ppar_schedule[i]]);seen[ppar_schedule[i]]=1;
+            if(i) {const ppar_group *a=&ppar_groups[ppar_schedule[i-1]],*b=&ppar_groups[ppar_schedule[i]];
+                   assert(a->count>b->count || (a->count==b->count && ppar_schedule[i-1]<ppar_schedule[i]));}
+        }
+        assert(ppar_groups[ppar_schedule[0]].count==ppar_last_largest);
+    }
+    /* Without the actor keys every agent carries its batch's word: every batch one group (some joined by formations). */
+    InterlockedExchange(&actor_all_armed,0);test_ppar_plain=1;
+    test_ppar_world plain;test_ppar_reset();test_ppar_inline(40,4);test_ppar_take(&plain);
+    test_ppar_reset();test_ppar_calls=0;test_ppar_pass(40,8,PPAR_ORDER_SIZE);test_ppar_join_threads();
+    {test_ppar_world w;test_ppar_take(&w);assert(test_ppar_same(&w,&plain) && ppar_last_unmapped==34 && ppar_last_groups<=TEST_PPAR_BATCHES);}
+    InterlockedExchange(&actor_all_armed,1);test_ppar_plain=0;
+    /* Late helpers: their jobs start after the pass; they find the token spent, run nothing and give it back. */
+    test_ppar_reset();test_ppar_hold=1;test_ppar_held_count=0;test_ppar_calls=0;
+    test_ppar_pass(40,4,PPAR_ORDER_SIZE);
+    {test_ppar_world w;test_ppar_take(&w);assert(test_ppar_same(&w,&reference[0]));}
+    assert(ppar_last_helpers==4 && !ppar_last_joined && test_ppar_held_count==4);
+    ppar_token *held=(ppar_token*)*(void**)test_ppar_held[0]->payload;assert(held->refs==4);
+    test_ppar_hold=0;test_ppar_calls=0;test_ppar_pass(41,2,PPAR_ORDER_SIZE);test_ppar_join_threads();   /* another token meanwhile */
+    {test_ppar_world w;test_ppar_take(&w);assert(test_ppar_same(&w,&reference[1]));}
+    LONG64 late=ppar_helper_late;
+    for(unsigned i=0;i<test_ppar_held_count;i++) {
+        HANDLE h=CreateThread(NULL,0,test_ppar_thread,test_ppar_held[i],0,NULL);assert(h);test_ppar_threads[test_ppar_thread_count++]=h;
+    }
+    test_ppar_join_threads();test_ppar_held_count=0;assert(ppar_helper_late==late+4 && !held->refs);
+    /* Every token held (helpers that never started): the pathing thread runs the pass alone on its own token. */
+    for(unsigned i=0;i<PPAR_TOKENS;i++) ppar_tokens[i].refs=1;
+    unsigned no_token=ppar_no_token;test_ppar_reset();test_ppar_calls=0;test_ppar_pass(40,5,PPAR_ORDER_SIZE);
+    {test_ppar_world w;test_ppar_take(&w);assert(test_ppar_same(&w,&reference[0]));}
+    assert(!ppar_last_helpers && ppar_no_token==no_token+1 && !ppar_tokens[PPAR_TOKENS].refs);
+    for(unsigned i=0;i<PPAR_TOKENS;i++) ppar_tokens[i].refs=0;
+    /* QueueJob refuses: counted, and the pathing thread still runs every group. */
+    test_ppar_refuse=1;LONG64 refused=ppar_queue_refused;test_ppar_reset();test_ppar_calls=0;test_ppar_pass(40,5,PPAR_ORDER_SIZE);
+    {test_ppar_world w;test_ppar_take(&w);assert(test_ppar_same(&w,&reference[0]));}
+    assert(ppar_queue_refused==refused+1 && !ppar_last_helpers);test_ppar_refuse=0;
+    /* A list the walk cannot read: the pass runs as the inline mode does (X4's UpdateBatch per batch, here a stand-in), in
+     * batch order, every list spliced, no stop. */
+    {
+        unsigned char *keep=*(unsigned char**)(batches[2].batch+0x10);*(unsigned char**)(batches[2].batch+0x10)=NULL;
+        uint64_t inline_passes=ppar_inline_passes;ppar_update_override=test_ppar_update_batch;
+        test_ppar_reset();test_ppar_calls=0;test_ppar_pass(40,5,PPAR_ORDER_SIZE);
+        assert(ppar_inline_passes==inline_passes+1 && !ppar_failures && !test_ppar_calls);
+        *(unsigned char**)(batches[2].batch+0x10)=keep;ppar_update_override=NULL;
+        test_ppar_world w;test_ppar_take(&w);assert(w.queued==TEST_PPAR_BATCHES);
+        for(unsigned b=0;b<TEST_PPAR_BATCHES;b++) assert(w.queue[b]==b);
+    }
+    /* A batch changed during the pass: refused at the walk check (stop 242 at the next tick). */
+    {
+        test_ppar_reset();ppar_agent_override=test_ppar_agent_changing;test_ppar_calls=0;test_ppar_pass(40,0,PPAR_ORDER_FORWARD);
+        ppar_agent_override=test_ppar_agent;
+        assert(ppar_failures==1 && !strcmp(ppar_stage,"batch_changed") && !ppar_check());
+        test_ppar_world w;test_ppar_take(&w);ppar_failures=0;*(uint64_t*)(batches[4].batch+8)=batches[4].members;
+    }
+    /* The status line. */
+    char status[1536];assert(ppar_status(status,sizeof(status)) && strstr(status," helpers=0 ") && strstr(status," groups=") &&
+                             strstr(status," sum_job_us=") && strstr(status," inline=1 "));
+    /* A batch over the table: refused, counted; the caller queues it natively (the gate stops at the next tick). */
+    unsigned char *over[1]={batches[0].batch};
+    ppar_pass_open=1;ppar_count=PPAR_MAX_BATCHES;assert(!ppar_record(over) && ppar_failures==1 && !strcmp(ppar_stage,"batches"));
+    ppar_pass_open=0;ppar_count=0;assert(!ppar_check());ppar_failures=0;
+    /* Off: the travel module runs its batches inline again (nothing recorded). */
+    InterlockedExchange(&ppar_active,0);assert(!ppar_on());
+    ppar_agent_override=NULL;ppar_tls_override=NULL;ppar_queue_override=NULL;ppar_identity_override=NULL;ppar_installed=0;
+    InterlockedExchange(&travel_active,0);InterlockedExchange(&actor_all_armed,saved_all);pbud_n=saved_n;
+    DeleteCriticalSection((CRITICAL_SECTION*)(image+PPAR_CMDQ_LOCK));memset(image+PPAR_CMDQ_LOCK,0,sizeof(CRITICAL_SECTION));
+    DeleteCriticalSection((CRITICAL_SECTION*)(image+PPAR_READERS_LOCK));memset(image+PPAR_READERS_LOCK,0,sizeof(CRITICAL_SECTION));
+    CloseHandle(readers_event);memset(image+PPAR_READERS_EVENT,0,8);DeleteCriticalSection((CRITICAL_SECTION*)(manager+PPAR_M_LOCK));
+    memset(image+PPAR_CMDQ,0,16);memset(image+PPAR_MANAGER,0,8);memset(image+PPAR_JTM,0,8);
+    for(unsigned b=0;b<TEST_PPAR_BATCHES;b++) for(unsigned i=0;i<batches[b].members;i++) *(unsigned char**)(batches[b].ships[i].agent+PPAR_FORMATION)=NULL;
+    stats.active=saved_active;boot_phase=saved_phase;stats.issued=saved_issued;
+    printf("path parallel groups/inline order/words/cheap/cursors/queue/helpers/tokens/fallback tests PASS\n");
+}
+/* X4.exe's bytes (a read-only copy mapped by test_pmath_map): the pins, the wait site and its patched word; installed on the
+ * copy, other modules' pins over RunPass still see the original bytes. */
+static void test_path_parallel_image(const char *path) {
+    unsigned char *prior=image;image=test_pmath_map(path);
+    assert(ppar_pins());
+    unsigned char *page=ppar_page_near();assert(page);
+    assert(ppar_prepare(page));
+    const unsigned char *w=(const unsigned char*)&ppar_wait_patched;int32_t d;memcpy(&d,w+2,4);
+    assert(w[0]==0xff && w[1]==0x15 && image+PPAR_WAIT_SITE+6+d==page && *(void**)page==(void*)ppar_wait);
+    ppar_page=page;ppar_installed=1;
+    assert(ppar_swap8(PPAR_WAIT_WORD,ppar_wait_original,ppar_wait_patched));ppar_wait_installed=1;
+    assert(memcmp(image+PPAR_WAIT_WORD,&ppar_wait_original,8) && ppar_owned());
+    assert(ppar_pins() && travel_pins());   /* RunPass's pins through the patch view */
+    unsigned char copy[8];assert(read_local(image+PPAR_WAIT_WORD,copy,8) && !memcmp(copy,&ppar_wait_original,8));
+    image[PPAR_WAIT_WORD+7]^=1;assert(!ppar_owned());image[PPAR_WAIT_WORD+7]^=1;assert(ppar_owned());
+    ppar_restore();
+    assert(!ppar_installed && ppar_restored && !memcmp(image+PPAR_WAIT_WORD,&ppar_wait_original,8));
+    ppar_page=NULL;ppar_restored=0;
+    VirtualFree(image,0,MEM_RELEASE);image=prior;
+    printf("path parallel native image tests PASS\n");
+}

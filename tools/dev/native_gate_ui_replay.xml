@@ -2031,6 +2031,33 @@
     </cue>
    </cues>
   </cue>
+  <!-- Test only (the release check's rc_watch, a film's watcher): the player's ship put at a spot near a reference
+       object, looking at another point near it. param2 the reference object, param3 {sx,sy,sz,lx,ly,lz}: the spot and
+       the look-at point in metres from the reference object, in its zone's axes. -->
+  <cue name="MtGotoLook" instantiate="true" namespace="this">
+   <conditions><event_object_signalled object="player.galaxy" param="'x4lan_goto_look'"/></conditions>
+   <actions>
+    <set_value name="$Ship" exact="player.ship"/>
+    <set_value name="$Ref" exact="event.param2"/>
+    <set_value name="$At" exact="event.param3"/>
+    <do_if value="@$Ship.exists and @$Ref.exists and typeof $At == datatype.list and $At.count == 6">
+     <create_position name="$RPos" space="$Ref.zone" object="$Ref"/>
+     <set_value name="$Spot" exact="position.[$RPos.x + $At.{1} * 1m, $RPos.y + $At.{2} * 1m, $RPos.z + $At.{3} * 1m]"/>
+     <set_value name="$Mid" exact="position.[$RPos.x + $At.{4} * 1m, $RPos.y + $At.{5} * 1m, $RPos.z + $At.{6} * 1m]"/>
+     <create_orientation name="$Look" orientation="look_at" refposition="$Mid">
+      <position value="$Spot"/>
+     </create_orientation>
+     <warp object="$Ship" zone="$Ref.zone">
+      <position value="$Spot"/>
+      <rotation value="$Look"/>
+     </warp>
+     <debug_text text="'[X4LAN] MT_GOTO_LOOK player=%s ship=%s ref=%s distance=%s time=%s'.[player.entity, $Ship, $Ref, $Ref.distanceto.{$Ship}, player.age]"/>
+    </do_if>
+    <do_else>
+     <debug_text text="'[X4LAN] MT_GOTO_LOOK refused ship=%s ref=%s at=%s time=%s'.[@$Ship, @$Ref, @$At, player.age]"/>
+    </do_else>
+   </actions>
+  </cue>
   <cue name="MtGoto" instantiate="true" namespace="this">
    <conditions><event_object_signalled object="player.galaxy" param="'x4lan_goto'"/></conditions>
    <actions>

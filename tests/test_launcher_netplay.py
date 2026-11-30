@@ -108,6 +108,16 @@ class StateTable(unittest.TestCase):
         self.assertEqual(lobby.lua_value(True), 'true')
 
 
+class PlayerRows(unittest.TestCase):
+    def test_the_hosts_own_row_is_ready(self):
+        # MULTIPLAYER-PAGE.md's waiting room: "Player 1  Host · You  Ready" (29 Nov, #112: it said "Getting ready"); the
+        # master's host ready (its Start) decides nothing on this side
+        rows = netplay.player_rows({'players': [{'slot': 2, 'ready': False}, {'slot': 1, 'host': True, 'ready': False}]})
+        self.assertEqual(rows, [{'slot': 1, 'ready': True, 'host': True}, {'slot': 2, 'ready': False, 'host': False}])
+        self.assertEqual(netplay.player_rows(None, [{'slot': 1, 'ready': True, 'host': True}]),
+                         [{'slot': 1, 'ready': True, 'host': True}])
+
+
 class Beats(unittest.TestCase):
     def test_the_heartbeat_runs_on_its_own_through_long_steps(self):
         master = fakes.FakeMaster()

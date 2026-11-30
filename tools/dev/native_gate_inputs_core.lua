@@ -7,7 +7,8 @@
 --   28 bytes starting 0x01   pilot record v1 alone (legacy form)
 --   starting 0x50 'P'        player orders v1 alone (legacy form)
 --   0x4d 'M', version 1, sections kind u8 | length u8 | payload, kinds strictly ascending:
---     0x01 pilot (28 bytes, version byte 1), 0x48 'H' hit claims, 0x4f 'O' nav octree report (20 bytes,
+--     0x01 pilot (28 bytes, version byte 1), 0x48 'H' hit claims, 0x4e 'N' nav mesh report (4 bytes,
+--     native_gate_nav_mesh_release 'agreed'), 0x4f 'O' nav octree report (20 bytes,
 --     native_gate_nav_octree 'agreed'), 0x4a 'J' hot join record (lockstep_join.h, native_gate_join_core.lua,
 --     version byte 1), 0x50 'P' orders (own v1 bytes), 0x53 'S' stock piloting
 --     record (lockstep_pilot_stock.h, version byte 3), 0x55 'U' UI replay events
@@ -24,13 +25,14 @@ K.MAX_HEX=2*K.MAX_BYTES
 K.PILOT_BYTES,K.PILOT_VERSION=28,1
 K.HIT_BYTES,K.HIT_VERSION,K.HITS_MAX,K.HIT_WINDOW=26,1,8,8
 K.INCOMING,K.OUTGOING=1,2
-K.KIND={pilot=0x01,chat=0x43,hits=0x48,join=0x4a,octree=0x4f,orders=0x50,stock=0x53,ui=0x55,ffi=0x58,hybrid=0x59}
-K.SECTIONS={'pilot','chat','hits','join','octree','orders','stock','ui','ffi','hybrid'}   -- wire order (ascending kind)
-K.PRIORITY={'join','stock','ui','ffi','pilot','orders','hits','chat','octree','hybrid'}   -- default packing order (hot join records
+K.KIND={pilot=0x01,chat=0x43,hits=0x48,join=0x4a,navmesh=0x4e,octree=0x4f,orders=0x50,stock=0x53,ui=0x55,ffi=0x58,hybrid=0x59}
+K.SECTIONS={'pilot','chat','hits','join','navmesh','octree','orders','stock','ui','ffi','hybrid'}   -- wire order (ascending kind)
+K.PRIORITY={'join','stock','ui','ffi','pilot','orders','hits','chat','navmesh','octree','hybrid'}   -- default packing order (hot join records
                                                               -- first: rare, small, a join waits for them; stock flies a slot;
                                                               -- relayed UI calls follow the UI events; a chat part (at most 52
                                                               -- bytes, only while a line is sent) after every input of the
-                                                              -- simulation; octree and the hybrid record, which shrinks to its
+                                                              -- simulation; the nav mesh report (6 bytes with its header, only
+                                                              -- while a build waits for agreement), octree and the hybrid record, which shrinks to its
                                                               -- budget, take the room left)
 -- Presentation-only sections: their payload never reaches the simulation and never the declared state. The multiplexer
 -- hands them to their adapter but leaves them out of its receipt (the digest data): a tick's receipt is byte for byte the
@@ -44,6 +46,7 @@ K.HYBRID_VERSION=1
 K.JOIN_VERSION=1
 K.CHAT_VERSION=1
 K.OCTREE_BYTES=20
+K.NAVMESH_BYTES=4
 K.ZERO=string.rep('0',16)
 
 local function hex_ok(h) return type(h)=='string' and #h%2==0 and not h:find('[^0-9a-f]') end
@@ -82,6 +85,9 @@ function K.decode(hex)
   elseif kind==K.KIND.join then
    if byte(hex,at)~=K.JOIN_VERSION then return nil,'join_version' end
    out.join=payload
+  elseif kind==K.KIND.navmesh then
+   if length~=K.NAVMESH_BYTES then return nil,'navmesh_length' end
+   out.navmesh=payload
   elseif kind==K.KIND.octree then
    if length~=K.OCTREE_BYTES then return nil,'octree_length' end
    out.octree=payload
@@ -106,7 +112,7 @@ function K.decode(hex)
   else return nil,'kind' end
   last=kind;count=count+1;at=at+length
  end
- if count==0 or (count==1 and not out.hits and not out.octree and not out.stock and not out.ui and not out.ffi and not out.hybrid and not out.join and not out.chat) then return nil,'noncanonical' end
+ if count==0 or (count==1 and not out.hits and not out.navmesh and not out.octree and not out.stock and not out.ui and not out.ffi and not out.hybrid and not out.join and not out.chat) then return nil,'noncanonical' end
  return out
 end
 -- Shape of one section payload as the decoder requires it.
@@ -115,6 +121,7 @@ function K.section_ok(name,hex)
  if name=='pilot' then return #hex==2*K.PILOT_BYTES and byte(hex,1)==K.PILOT_VERSION,'pilot_length' end
  if name=='orders' then return byte(hex,1)==K.KIND.orders,'orders_channel' end
  if name=='hits' then local ok,why=K.hits_decode(hex);return ok~=nil,why end
+ if name=='navmesh' then return #hex==2*K.NAVMESH_BYTES,'navmesh_length' end
  if name=='octree' then return #hex==2*K.OCTREE_BYTES,'octree_length' end
  if name=='stock' then return byte(hex,1)==K.STOCK_VERSION,'stock_version' end
  if name=='ui' then return byte(hex,1)==K.UI_VERSION,'ui_version' end
@@ -135,7 +142,7 @@ function K.encode(sections)
   count=count+1
  end
  if count==0 then return '' end
- if count==1 and not sections.hits and not sections.octree and not sections.stock and not sections.ui and not sections.ffi and not sections.hybrid and not sections.join and not sections.chat then
+ if count==1 and not sections.hits and not sections.navmesh and not sections.octree and not sections.stock and not sections.ui and not sections.ffi and not sections.hybrid and not sections.join and not sections.chat then
   local hex=sections.pilot or sections.orders
   if #hex>K.MAX_HEX then return nil,'too_long' end
   return hex
@@ -156,7 +163,7 @@ function K.size(sections)
  local count,bytes=0,0
  for _,hex in pairs(sections) do count=count+1;bytes=bytes+#hex/2 end
  if count==0 then return 0 end
- if count==1 and not sections.hits and not sections.octree and not sections.stock and not sections.ui and not sections.ffi and not sections.hybrid and not sections.join and not sections.chat then return bytes end
+ if count==1 and not sections.hits and not sections.navmesh and not sections.octree and not sections.stock and not sections.ui and not sections.ffi and not sections.hybrid and not sections.join and not sections.chat then return bytes end
  return 2+2*count+bytes
 end
 
@@ -239,17 +246,23 @@ function K.mux(log)
   M.sections[name]={owner=owner,adapter=adapter}
   log('INPUT_SECTION ARMED section='..name..' owner='..owner)
  end
- -- pilot, orders and hits once each; octree may be listed too, otherwise it is offered last; stock may
+ -- pilot, orders and hits once each; octree may be listed too, otherwise it is offered last (navmesh, unlisted, just
+ -- before it); stock may
  -- be listed too, otherwise it is offered first; ui may be listed too, otherwise it follows stock; ffi
  -- may be listed too, otherwise it follows ui; hybrid may be listed too, otherwise it comes after
  -- everything else.
  function M.set_priority(list)
-  assert(type(list)=='table' and #list>=#K.PRIORITY-7 and #list<=#K.PRIORITY,'input priority lists pilot, orders and hits once each')
+  assert(type(list)=='table' and #list>=#K.PRIORITY-8 and #list<=#K.PRIORITY,'input priority lists pilot, orders and hits once each')
   local seen,out={},{}
   for _,name in ipairs(list) do
    assert(K.KIND[name] and not seen[name],'input priority lists pilot, orders and hits once each');seen[name]=true;out[#out+1]=name
   end
   assert(seen.pilot and seen.orders and seen.hits,'input priority lists pilot, orders and hits once each')
+  if not seen.navmesh then
+   local placed=false
+   for i,name in ipairs(out) do if name=='octree' then table.insert(out,i,'navmesh');placed=true;break end end
+   if not placed then out[#out+1]='navmesh' end
+  end
   if not seen.octree then out[#out+1]='octree' end
   if not seen.hybrid then out[#out+1]='hybrid' end
   if not seen.stock then table.insert(out,1,'stock') end

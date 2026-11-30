@@ -446,6 +446,13 @@ Status in PILOT_DEATH_STATUS (every 600 ticks) and PILOT_INPUTS: death=stage dea
 suit= guard= game_overs= seats=released/retired d<slot>=state/deaths/respawns/last dead tick[/suit]. Rows:
 PILOT_DEATH tick= die:<slot>, suit:<slot>, insuit:<slot>, nosuit:<slot>, create:<slot>, live:<slot>;
 PILOT_RESPAWN_NOTE, PILOT_RESPAWN_CREATED, PILOT_RESPAWN_SUIT from MD.
+A slot k leaving its ship in a spacesuit (the transporter's "Use Spacesuit") leaves it as X4's eject lets player 1
+leave that way (0x70efd0's push way, 0x4e7e50): at the seat's tick its suit goes to the ship's exit pose with the
+ship's velocity plus 2 m/s out of the exit, a U::LinearVelocityController of both (X4's own functions, simulation
+state, every client). Before 28 Nov it started at rest (MD builds it at rest) while player 1's left at 2 m/s.
+Status launch=started/skipped/why/last velocity; for a second after each exit (slot 1's too) PILOT_DEATH carries
+the suit's velocity, suitv:<slot>@x/y/z (m/s in its zone), and its movement controller's class at the first row
+and at each change, suitc:<slot>@<vtable RVA>.
 Known: X4's own reactions to slot 1's eject run on every client, as they are simulation (Betty's
 line, the first-time help text, a client's camera going back to the cockpit).
 

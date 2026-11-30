@@ -295,7 +295,11 @@ smaller per-slot input budget for N >= 3 (the multiplexer's budget, not the wire
 ## The page and the launcher: requests and state
 
 Both backends (the launcher's X4: log rows `[X4LAN] LOBBY REQUEST <text>` and `lobby/state.lua`; the Steam-start
-X4: named pipes) carry the same requests and the same state table.
+X4: named pipes) carry the same requests and the same state table. The launcher reads the rows of the X4 it started
+only, from that start on: not while its own start is under way (the profile then still holds another X4's log), and
+not from a log whose first line (`Logfile started, time ...`) names an earlier start (29 Nov, #112: a LEAVE of an
+earlier session in such a log made a joiner leave its new game about 20 s after joining). An X4 that takes a game in
+place keeps its log and its reader: a request counts once.
 
 Requests (text, at most 200 bytes of UTF-8):
 `HOST|<public 0/1>|<players 2..8>[+<drop-in slots>]|<name>[|<start>]` (with drop-in slots: players 1..7, together at

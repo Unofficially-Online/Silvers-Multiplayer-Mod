@@ -436,6 +436,28 @@ static void test_created_native_image(const char *path) {
     assert(VirtualFree(image,0,MEM_RELEASE));image=prior;
     puts("created identity native pins: AssignNewID/lookup bodies, object+8 store, class names, verified class decode, tamper refusals, sealed-page install/restore and saved+created world capture verified");
 }
+/* A temp zone without a parent counts as gone (jsn19): the record of a parentless temp zone is a gone object's (type 0, no
+ * reads past its vtable and parent); the same zone with a parent, or another class without one, is not a dead zone. */
+static int test_dz_read(const void *at,void *out,size_t n) {memcpy(out,at,n);return 1;}
+static void test_world_dead_zone(void) {
+    const uint64_t made=0x80023a93d1f705c6ull;
+    assert(world_dead_zone(WORLD_DEAD_ZONE_TYPE,NULL,made) && !world_dead_zone(WORLD_DEAD_ZONE_TYPE,(void *)8,made) &&
+           !world_dead_zone(0x2b1ea48u,NULL,made) && !world_dead_zone(WORLD_DEAD_ZONE_TYPE,NULL,0x2001));   /* a saved zone: not dead */
+    unsigned char *prior=image;static unsigned char fake_image[16];image=fake_image;
+    int (*reader)(const void *,void *,size_t)=world_hash_reader;world_hash_reader=test_dz_read;
+    static unsigned char zone[0x100];memset(zone,0,sizeof(zone));
+    const uintptr_t vt=(uintptr_t)image+WORLD_DEAD_ZONE_TYPE;memcpy(zone,&vt,8);const uint64_t id=0x1234;memcpy(zone+8,&id,8);
+    world_hash_item item;memset(&item,0,sizeof(item));item.runtime=id;item.saved=0x80023a93d1f705c6ull;
+    world_hash_data data[WORLD_HASH_DOMAINS];memset(data,0,sizeof(data));
+    const uint64_t dead=world_hash_dead_zones;
+    assert(world_hash_record(&item,data,zone) && item.type==0 && item.flags==0 && world_hash_dead_zones==dead+1);
+    /* the same rows as a joiner's gone object (no object at all) */
+    world_hash_item gone;memset(&gone,0,sizeof(gone));gone.saved=item.saved;world_hash_data other[WORLD_HASH_DOMAINS];memset(other,0,sizeof(other));
+    assert(world_hash_record(&gone,other,NULL));
+    for(unsigned d=0;d<WORLD_HASH_DOMAINS;d++) assert(data[d].length==other[d].length && !memcmp(data[d].data,other[d].data,data[d].length));
+    world_hash_reader=reader;image=prior;
+    printf("world census: a temp zone without a parent counts as gone, as a joiner's gone object\n");
+}
 static void test_world_created(void) {
     test_created_arm_refusals();
     created_allocate(1);

@@ -21,6 +21,17 @@
      The container cue reads "the group's first member" as the container the player was in before. It reads that
      player's own previous container now ($X4LAN_Container on the player's entity): its condition, and a first action
      that puts that container first for the stock lines that follow.
+     md.Setup's two kill achievements read the camera of the client they run on (X4 loads one patch per stock file:
+     they are here too). Kills by a player's ship ("event_object_killed_object" on the second group) make an
+     instance of DestroyShips_ExternalViewAchievement_ShipDestroyed (it adds to stat.s_ships_destroyed_extview) where
+     player.camera.external holds, and complete ZoomedIn_EnemyDestroyedAchievement where player.camera.zoom is above
+     1: on the clients whose own camera is in X4's external or zoomed view only, a runtime ID and a cue state apart
+     (issue 120, the showcase's cap4 split at 1,005: players 2-4 in their destroyers' external views, player 1's scout
+     killed a Xenon fighter, clients 2-4 made the instance and client 1 did not). No client knows another's camera (the
+     view keys are each client's own, never replayed), so once the probe has named the players: the stat is not counted
+     (game state, in saves and hot-join snapshots: it must be the same everywhere), neither stock cue fires, and the
+     zoomed achievement (the platform's, nothing saved) comes from an instance that every client makes for every ship a
+     player's ship kills, unlocked where this client's camera is zoomed.
      Our own lines only; the stock script is patched in memory by X4's own diff loading, never on disk. -->
 <diff>
  <add sel="/mdscript/cues">
@@ -125,5 +136,23 @@
  </add>
  <add sel="/mdscript/cues/cue[@name='Start']/cues/cue[@name='GameStart']/cues/cue[@name='PlayerControlledChanged']/actions">
   <include_actions ref="X4LAN_PlayerGroups"/>
+ </add>
+ <replace sel="/mdscript/cues/cue[@name='Start']/cues/cue[@name='DestroyShips_ExternalViewAchievement_ShipDestroyed']/conditions/check_all/check_value[@value='player.camera.external']/@value">(not global.$X4LAN_Players?) and player.camera.external</replace>
+ <replace sel="/mdscript/cues/cue[@name='Start']/cues/cue[@name='ZoomedIn_EnemyDestroyedAchievement']/conditions/check_all/check_value[@value='player.camera.zoom gt 1.0']/@value">(not global.$X4LAN_Players?) and player.camera.zoom gt 1.0</replace>
+ <add sel="/mdscript/cues/cue[@name='Start']/cues">
+  <cue name="X4LAN_ZoomedIn_EnemyDestroyed" instantiate="true">
+   <conditions>
+    <check_all>
+     <event_object_killed_object group="global.$PlayerOccupiedShipGroup"/>
+     <check_value value="global.$X4LAN_Players?"/>
+     <check_value value="event.param.isclass.ship"/>
+    </check_all>
+   </conditions>
+   <actions>
+    <do_if value="player.camera.zoom gt 1.0">
+     <unlock_achievement name="SHOOT_ZOOMED"/>
+    </do_if>
+   </actions>
+  </cue>
  </add>
 </diff>

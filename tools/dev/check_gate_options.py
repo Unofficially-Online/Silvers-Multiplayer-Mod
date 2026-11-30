@@ -60,7 +60,7 @@ PROBE_OPTIONS = {
     'native_gate_view_rows': (('true',), (), None),
     'native_gate_view_triggers': (('block', 'observe'), (), None),
     'native_gate_view_points_source': (('player', 'ship'), (), None),
-    'native_gate_view_points_mask': (tuple(str(i) for i in range(16)), (), None),
+    'native_gate_view_points_mask': (tuple(str(i) for i in range(256)), (), None),   # bit k-1 = slot k, eight slots
     'native_gate_region_camera': (('view',), (), None),
     'native_gate_region_fields': (('view',), (), None),
     'native_gate_mass_traffic_camera': (('view',), (), None),
@@ -186,6 +186,7 @@ PROBE_REQUIRES_ALL = {
     'native_gate_nav_octree_snapshot': (('true',), ('native_gate_world_identities',)),
     'native_gate_nav_mesh': (('observe', 'sync', 'async'), ('native_gate_world_identities',)),   # lockstep_nav_mesh.h, stop reason 186
     'native_gate_nav_mesh_pose': (('sim', 'stock'), ('native_gate_nav_mesh',)),   # the gather's simulation poses (lockstep_nav_mesh.h)
+    'native_gate_nav_mesh_release': (('agreed', 'model'), ('native_gate_nav_mesh',)),   # 'async' builds released by agreement
     'native_gate_nav_mesh_watch': (('true',), ('native_gate_nav_mesh',)),   # NAV_MESH_REQ_ROW / NAV_MESH_GEOM_ROW (diagnostic)
     'native_gate_character_play': (('observe', 'sync'), ()),   # lockstep_character_play.h, stop reason 188
     'native_gate_body_order': (('sort', 'observe'),
@@ -908,6 +909,13 @@ def probe_rules(config_text, enabled):
     if re.search(r'X4LAN_CONFIG\.native_gate_nav_params_init\s*=\s*true\b', config_text) and \
        not re.search(r'X4LAN_CONFIG\.native_gate_nav_cadence\s*=\s*(?!false\b|nil\b)\S', config_text):
         failures.append(dict(rule='native_gate_nav_params_init needs native_gate_nav_cadence', bits=['native_gate_nav_cadence']))
+    if re.search(r'X4LAN_CONFIG\.native_gate_nav_mesh_release\s*=\s*[\'"]agreed[\'"]', config_text):
+        if not re.search(r'X4LAN_CONFIG\.native_gate_clients\s*=\s*(?:[2-8]\b|@X4LANE_CLIENTS@)', config_text):
+            failures.append(dict(rule="native_gate_nav_mesh_release = 'agreed' needs the protocol 3 input wire (native_gate_clients)",
+                                 bits=['native_gate_clients']))
+        if not re.search(r"X4LAN_CONFIG\.native_gate_nav_mesh\s*=\s*['\"]async['\"]", config_text):
+            failures.append(dict(rule="native_gate_nav_mesh_release = 'agreed' needs native_gate_nav_mesh = 'async'",
+                                 bits=['native_gate_nav_mesh']))
     if re.search(r'X4LAN_CONFIG\.native_gate_nav_octree\s*=\s*[\'"]agreed[\'"]', config_text) and \
        not re.search(r'X4LAN_CONFIG\.native_gate_clients\s*=\s*(?:[2-8]\b|@X4LANE_CLIENTS@)', config_text):
         failures.append(dict(rule="native_gate_nav_octree = 'agreed' needs the protocol 3 input wire (native_gate_clients)",
@@ -943,6 +951,25 @@ def probe_rules(config_text, enabled):
             failures.append(dict(rule='native_gate_tempzone_order order needs native_gate_travel_snapshot or native_gate_travel_determinism '
                                       '(complete pathing command-list splices)',
                                  bits=['native_gate_travel_snapshot', 'native_gate_travel_determinism']))
+    # Pathing agents in parallel (lockstep_path_parallel.h): a helper count 0..31; it takes over the travel module's
+    # recorded batches and replays the inline mode (with its count rule), so it needs both and refuses the travel snapshot.
+    for value in re.findall(r'X4LAN_CONFIG\.native_gate_path_parallel\s*=\s*([^\s;]+)', config_text):
+        value = value.strip('\'"')
+        if value in ('false', 'nil'): continue
+        if value != 'true' and (not re.fullmatch(r'\d+', value) or int(value) > 31):
+            failures.append(dict(rule='native_gate_path_parallel must be a helper count 0..31 or true', bits=[value]))
+        if 'native_gate_travel_determinism' not in enabled:
+            failures.append(dict(rule='native_gate_path_parallel needs native_gate_travel_determinism (its RunPass queue hook)',
+                                 bits=['native_gate_travel_determinism']))
+        if 'native_gate_travel_snapshot' in enabled:
+            failures.append(dict(rule='native_gate_path_parallel excludes native_gate_travel_snapshot (it replays the inline mode)',
+                                 bits=['native_gate_travel_snapshot']))
+        if not re.search(r'X4LAN_CONFIG\.native_gate_path_budget\s*=\s*\d', config_text):
+            failures.append(dict(rule='native_gate_path_parallel needs native_gate_path_budget (the count rule it replays)',
+                                 bits=['native_gate_path_budget']))
+    for value in re.findall(r'X4LAN_CONFIG\.native_gate_path_parallel_order\s*=\s*([^\s;]+)', config_text):
+        if value.strip('\'"') not in ('size', 'forward', 'reverse'):
+            failures.append(dict(rule='native_gate_path_parallel_order must be size, forward or reverse', bits=[value]))
     for value in re.findall(r'X4LAN_CONFIG\.native_gate_gravidar_wide\s*=\s*([^\s;]+)', config_text):
         missing = [name for name in ('native_gate_radar_serial', 'native_gate_world_identities') if name not in enabled]
         if value.strip('\'"') == 'sort' and missing:
@@ -1210,6 +1237,18 @@ def probe_rules(config_text, enabled):
     return failures
 
 
+# A value that is a bare Lua name (native_gate_fire_hold = observe) reads the global of that name: nil, the option off
+# without a word (29 Nov: an A/B run lost its setting so). Only true, false and nil are names a value may be.
+BARE_NAME = re.compile(r'^[ \t]*X4LAN_CONFIG\.(\w+)[ \t]*=[ \t]*([A-Za-z_][A-Za-z0-9_.]*)[ \t]*(?:--[^\n]*)?$', re.M)
+LUA_VALUE_NAMES = {'true', 'false', 'nil'}
+
+
+def bare_name_failures(config_text):
+    """A failure per config line whose value is a Lua name (not a string, number, boolean or table)."""
+    return [dict(rule="%s=%s is a Lua name, not a string: quote it (%s='%s')" % (key, value, key, value), bits=[key])
+            for key, value in BARE_NAME.findall(config_text) if value not in LUA_VALUE_NAMES]
+
+
 def check(config_text):
     """(boot option bits, failures) of a config; a session config with its defaults applied."""
     options, failures, _ = check_report(config_text)
@@ -1219,8 +1258,10 @@ def check(config_text):
 def check_report(config_text):
     """(boot option bits, failures, defaults report or None): the rules run on the effective config
     (native_gate_defaults.effective); a refused combination of the defaults is a failure too."""
+    bare = bare_name_failures(config_text)
     config_text, report = defaults.effective(config_text)
     options, failures = check_effective(config_text)
+    failures[:0] = bare
     for why in (report or {}).get('errors', []):
         failures.append(dict(rule='defaults: ' + why, bits=['native_gate_defaults']))
     return options, failures, report

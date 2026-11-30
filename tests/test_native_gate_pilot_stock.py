@@ -412,6 +412,8 @@ class StockProbeTests(unittest.TestCase):
         event = lua.eval('ui_events[3]')
         self.assertEqual((event.control, event.param.slotname, event.param.seed, event.param.x, event.param.y, event.param.z, event.param.yaw),
                          ('Suit', '2', 8201, 1, 102, 3, 180))
+        # #111: in the sector of that last pose (the fake answers sector 100 for every object), not the start's
+        self.assertEqual(event.param.sector, 'lua:100')
         # Rare rows are written at once, not held by the status stride.
         self.assertTrue(any(line.endswith(f'PILOT_DEATH tick={WINDOW[0]+1} die:2,suit:2') for line in client.values('logs')))
         lua.execute("registered['X4LAN_PilotRespawn.Suit2'](nil,777)")

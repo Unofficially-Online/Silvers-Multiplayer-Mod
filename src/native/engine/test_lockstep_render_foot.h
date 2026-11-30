@@ -121,7 +121,7 @@ static void test_rft_reset(int mode) {
     memset(rfoot_items,0,sizeof(rfoot_items));rfoot_window=0;rfoot_swap_count=0;rdisp_walk_on=mode==RFOOT_MOVE;
     rfoot_samples=rfoot_sampled=rfoot_dead=rfoot_not_npc=rfoot_no_block=rfoot_first=rfoot_moved=rfoot_still=rfoot_snaps=rfoot_reparented=0;
     rfoot_frames=rfoot_swapped=rfoot_restores=rfoot_stale=rfoot_foreign=rfoot_nested=rfoot_rows_n=rfoot_anim_reads=rfoot_anim_fail=0;rfoot_disp_max=0;
-    rfoot_places=rfoot_place_other_room=rfoot_place_snaps=rfoot_followed=0;
+    rfoot_places=rfoot_place_other_room=rfoot_place_snaps=rfoot_followed=rfoot_place_across=0;
     rdisp_walk_frames=rdisp_walk_resets=rdisp_walk_snaps=rdisp_walk_steps=0;rdisp_walk_m_max=0;
     for(unsigned k=0;k<=PILOT_SLOTS;k++) rfoot_ids[k]=0;
     for(unsigned i=0;i<TRFT_COUNT;i++) assert(rfoot_figure(test_rft_slot[i],test_rft_id(i)));
@@ -297,15 +297,48 @@ static void test_rft_follow(void) {
      assert(test_rd_near(test_rft_seen_pose[TRFT_A],&fig,1e-5));}
     test_rft_step(51,2);assert(test_rft_followed_at(2,0,1e-5) && test_rft_seen[TRFT_B]==test_rft_pose[TRFT_B]);
     test_rft_render(0.5);assert(test_rft_followed_at(2,0.5,1e-5) && test_rft_drawn_at(TRFT_B,2.5,1e-5) && test_rft_engine_blocks() && rfoot_check());
-    /* The player in another room than its figure: drawn as 'move'. */
+    /* The player in another room than its figure that does not compose to the zone (no published parent): drawn as 'move'. */
+    *(unsigned char**)test_rft_vc(test_rft_room2)=NULL;
     pslots[2].walk_room=test_rft_room2;test_rft_step(52,3);test_rft_render(0.5);
-    assert(rfoot_place_other_room==1 && test_rft_drawn_at(TRFT_A,3.5,1e-5));
+    assert(rfoot_place_other_room==1 && !rfoot_place_across && test_rft_drawn_at(TRFT_A,3.5,1e-5));
+    *(unsigned char**)test_rft_vc(test_rft_room2)=test_rd_objects[TRD_ZONE];
     test_rft_follow_on=0;memcpy(pslots,saved,sizeof(saved));
-    char text[1600];assert(rfoot_status(text,sizeof(text)) && strstr(text,"mode=follow ") && strstr(text," follow=2/1/0/3"));
+    char text[1600];assert(rfoot_status(text,sizeof(text)) && strstr(text,"mode=follow ") && strstr(text," follow=2/1/0/3") && strstr(text," across=0"));
+}
+/* #107: the player in another room than its figure (slot 1 on the Argon wharf's pads, 28 Nov: its figure in the dock's
+ * room, the player on the pad's), both rooms in the zone: its place is followed through the two rooms' published
+ * transforms, the same as in one room when they coincide. */
+static void test_rft_follow_across(void) {
+    test_rd_engine();test_rd_reset(RDISP_EXTRAPOLATE,RDISP_EXTRAPOLATE);test_rs_engine();test_rft_engine();test_rft_reset(RFOOT_FOLLOW);
+    static pslot_slot saved[PILOT_SLOTS+1];memcpy(saved,pslots,sizeof(saved));memset(pslots,0,sizeof(pslots));pslots[2].room=test_rft_room;test_rft_follow_on=1;
+    rfoot_place_across=0;
+    /* room2: the same zone, turned and moved against the figure's room */
+    static __declspec(align(16)) unsigned char room2_block[RDISP_BLOCK_BYTES];rdisp_xf room2_xf;float f[16];
+    test_rd_xf(&room2_xf,1,0.6+0.4,-40+3.0,5-1.5,120+2.0);test_rd_floats(&room2_xf,f);memcpy(room2_block,f,64);
+    *(unsigned char**)(test_rft_vc(test_rft_room2)+RDISP_VC_BLOCK)=room2_block;
+    pslots[2].walk_room=test_rft_room2;test_rft_step(60,1);
+    assert(rfoot_place_across==1 && rfoot_items[2].place_ok && rfoot_items[2].place_room==test_rft_room2 && !rfoot_place_other_room);
+    {   /* the place it followed: the player's pose composed into the zone by room2, out of it by the figure's room */
+        rdisp_xf p,z,inv,q;float place[16],there[16];memcpy(place,test_rft_fpc[2]+RFOOT_FPC_POSE,64);rdisp_xf_from(place,&p);
+        rdisp_compose(&p,&room2_xf,&z);assert(rdisp_inverse(&test_rft_room_xf,&inv));rdisp_compose(&z,&inv,&q);
+        memcpy(there,place,64);rdisp_xf_to(&q,there);
+        assert(fabs(rfoot_items[2].place[0]-there[0])<1e-4 && fabs(rfoot_items[2].place[1]-there[2])<1e-4 &&
+               fabs(rfoot_items[2].place[2]-atan2((double)there[12],(double)there[14]))<1e-4);
+        assert(fabs(rfoot_items[2].place[0]-place[0])+fabs(rfoot_items[2].place[1]-place[2])+
+               fabs(rfoot_items[2].place[2]-atan2((double)place[12],(double)place[14]))>0.3);}   /* not the place as it stands in its own room */
+    test_rft_step(61,2);assert(rfoot_place_across==2 && rfoot_items[2].place_motion);   /* consecutive: its motion followed */
+    /* the same transform in both rooms: the same place as one room */
+    *(unsigned char**)(test_rft_vc(test_rft_room2)+RDISP_VC_BLOCK)=test_rft_room_block;test_rft_step(62,3);
+    {float place[16];memcpy(place,test_rft_fpc[2]+RFOOT_FPC_POSE,64);assert(fabs(rfoot_items[2].place[0]-place[0])<1e-4 && fabs(rfoot_items[2].place[1]-place[2])<1e-4);}
+    test_rft_follow_on=0;memcpy(pslots,saved,sizeof(saved));
+    char text[1600];assert(rfoot_status(text,sizeof(text)) && strstr(text," across=3"));
+    printf("render foot follow across rooms: the player's place through both rooms' published transforms, its motion consecutive; tests PASS\n");
 }
 /* The jump ('follow'): slot 2's player in the air is drawn as high above its floor as that player is above its own. */
+static float test_rft_figure_drop;   /* the figure's published height this much lower at the next step (#107) */
 static void test_rft_jump_step(uint64_t tick,double n,double height,unsigned char ground,float speed) {
     stats.issued=tick;test_rd_world(n);test_rft_world(n);
+    if(test_rft_figure_drop!=0) {float *figure=(float*)test_rft_pose[TRFT_A];figure[1]-=test_rft_figure_drop;test_rft_figure_drop=0;}
     float *pose=(float*)(test_rft_fpc[2]+RFOOT_FPC_POSE);pose[1]=(float)(1.5+height);   /* the figure stands at 0, its player's eye at 1.5 */
     test_rft_fpc[2][RFOOT_FPC_GROUND]=ground;memcpy(test_rft_fpc[2]+RFOOT_FPC_VSPEED,&speed,4);
     test_rft_slot10(0);
@@ -351,14 +384,33 @@ static void test_rft_jump(int interpolate) {
     /* the ground unknown (not a flag): no lift, no ground in the row */
     test_rft_jump_step(68,9,0.4,7,1.0f);assert(test_rft_lifted_at(9,0,0) && !strstr(test_rft_last_row()," j2="));
     /* its player in another room: no follow, no lift (drawn as 'move') */
+    *(unsigned char**)test_rft_vc(test_rft_room2)=NULL;   /* a room that does not compose to the zone */
     pslots[2].walk_room=test_rft_room2;test_rft_jump_step(69,10,0.4,0,1.0f);assert(!rfoot_items[2].place_ok && !rfoot_items[2].lift);
     test_rft_render(0.5);assert(test_rft_drawn_at(TRFT_A,10.5,1e-5));
-    pslots[2].walk_room=NULL;
+    pslots[2].walk_room=NULL;*(unsigned char**)test_rft_vc(test_rft_room2)=test_rd_objects[TRD_ZONE];
     /* 'move' never lifts */
     test_rft_reset(RFOOT_MOVE);test_rft_jump_step(70,11,0,1,0);test_rft_jump_step(71,12,0.4,0,1.0f);test_rft_render(0.5);
     assert(test_rft_drawn_at(TRFT_A,12.5,1e-5) && !rfoot_items[2].lift);
     test_rft_follow_on=0;memcpy(pslots,saved,sizeof(saved));
     char text[1600];assert(rfoot_status(text,sizeof(text)) && strstr(text," jump=2/5/1/1/5/525"));
+}
+/* #107: the figure's own height plays no part in its lift. At a step in the air the figure's published pose 0.9 m lower
+ * (its render pose behind on a stair, a placement): the lift is still its player's height over its own floor; until
+ * 28 Nov it was 0.45 + 0.9 m (drawn: under the old 3 m limit). */
+static void test_rft_jump_low(void) {
+    test_rd_engine();test_rd_reset(RDISP_EXTRAPOLATE,RDISP_EXTRAPOLATE);test_rs_engine();test_rft_engine();test_rft_reset(RFOOT_FOLLOW);
+    static pslot_slot saved[PILOT_SLOTS+1];memcpy(saved,pslots,sizeof(saved));memset(pslots,0,sizeof(pslots));pslots[2].room=test_rft_room;test_rft_follow_on=1;
+    rfoot_floors=rfoot_airborne=rfoot_no_floor=rfoot_lift_wild=rfoot_lifted=0;rfoot_lift_max=0;memset(rfoot_floor_room,0,sizeof(rfoot_floor_room));
+    test_rft_jump_step(60,1,0,1,0);assert(rfoot_floors==1 && fabs(rfoot_floor[2]-1.5)<1e-6);
+    test_rft_jump_step(61,2,0.3,0,2.5f);assert(fabs(rfoot_items[2].lift-0.3)<1e-6);
+    test_rft_figure_drop=0.9f;test_rft_jump_step(62,3,0.45,0,0.5f);
+    assert(fabs(rfoot_items[2].lift-0.45)<1e-6 && fabs(rfoot_items[2].lift_d-0.15)<1e-6 && !rfoot_lift_wild);
+    test_rft_render(0.5);assert(fabs(rfoot_drawn_lift[2]-0.525)<1e-5);
+    /* on the ground on another level (a step up the stair, the figure where it was): the floor follows its player */
+    test_rft_jump_step(63,4,0.25,1,0);assert(rfoot_floors==2 && fabs(rfoot_floor[2]-1.75)<1e-6 && !rfoot_items[2].lift);
+    test_rft_jump_step(64,5,0.55,0,2.0f);assert(fabs(rfoot_items[2].lift-0.3)<1e-6);
+    test_rft_follow_on=0;memcpy(pslots,saved,sizeof(saved));
+    printf("render foot jump: the lift is the player's own height over its floor, the figure's published height plays no part; tests PASS\n");
 }
 /* 'cycle': observe, move, follow in turn by the tick (RFOOT_CYCLE_TICKS each), the walking camera on outside observe. */
 static void test_rft_cycle(void) {
@@ -397,7 +449,7 @@ static void test_render_foot(void) {
     unsigned saved_count=pilot_slot_count;pilot_slot saved_slots[PILOT_SLOTS];memcpy(saved_slots,pilot_slots,sizeof(saved_slots));
     gate_tick_hz=30;rf_fps=60;stats.active=1;render_rng_mode=RENDER_RNG_SPLIT;rf_ready_flag=1;rdisp_is_a_override=test_rd_is_a;pstk_capture_slot=1;
     test_rft_arm();
-    test_rft_observe();test_rft_move(0);test_rft_move(1);test_rft_follow();test_rft_jump(0);test_rft_jump(1);test_rft_cycle();test_rft_walk();
+    test_rft_observe();test_rft_move(0);test_rft_move(1);test_rft_follow();test_rft_follow_across();test_rft_jump(0);test_rft_jump(1);test_rft_jump_low();test_rft_cycle();test_rft_walk();
     /* Status. */
     char text[1600];
     assert(rfoot_status(text,sizeof(text)) && strstr(text,"mode=observe armed=1 active=1 ") && strstr(text," failures=0 restored=1 ") && strlen(text)<900);

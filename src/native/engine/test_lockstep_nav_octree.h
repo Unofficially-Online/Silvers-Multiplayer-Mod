@@ -423,6 +423,59 @@ static test_ns_builder test_ns_waiting;static volatile LONG test_ns_waiting_done
 static DWORD WINAPI test_ns_builder_thread(LPVOID unused) {
     (void)unused;noct_slot1_with(test_ns_slot1,test_ns_append,test_ns_waiting.b);InterlockedExchange(&test_ns_waiting_done,1+noct_tls_snapshot);return 0;
 }
+/* Hot join, the joiner's own load requests (jsn15, 25 Nov): records without an index, not held hidden by the session, show when
+ * built (one built shows at once); the first join waits until X4's cache holds the rest (test lookup: the key as the object). */
+static uint64_t test_njn_keys[2];static unsigned test_njn_present;static LONG test_njn_refs[2];
+static void **test_njn_get(void *cache,void **out,void *object,uint32_t flag,uint32_t ask) {
+    (void)cache;(void)flag;(void)ask;*out=NULL;
+    for(unsigned i=0;i<2;i++) if(test_njn_keys[i]==(uint64_t)(uintptr_t)object && (test_njn_present>>i&1u)) {test_njn_refs[i]++;*out=&test_njn_refs[i];}
+    return out;
+}
+static unsigned test_njn_requests;static uint64_t test_njn_request_id;
+static void test_njn_request(void *cache,uint64_t id,uint32_t flag) {(void)cache;(void)flag;++test_njn_requests;test_njn_request_id=id;}
+static void test_nav_octree_join_native(void) {
+    if(!noct_lock_ready) {InitializeCriticalSection(&noct_lock);noct_lock_ready=1;}
+    EnterCriticalSection(&noct_lock);noct_reset_counters();
+    static unsigned char built_octree[8];
+    const uint64_t wait_key=0xc01*2,built_key=0xc02*2+1,held_key=0xc03*2,index_key=0xc04*2,other_key=0xc05*2+1;
+    noct_record *r=noct_insert(wait_key);r->state=NOCT_R_REQUESTED;
+    r=noct_insert(built_key);r->state=NOCT_R_BUILT;r->octree=built_octree;noct_hide(built_octree,NOCT_NEVER,built_key);
+    r=noct_insert(held_key);r->state=NOCT_R_REQUESTED;
+    r=noct_insert(index_key);r->state=NOCT_R_REQUESTED;r->index=7;   /* the session's own index: the adoption's */
+    r=noct_insert(other_key);r->state=NOCT_R_REQUESTED;
+    noct_live=5;
+    const noct_join_hide held[1]={{0xc03,NOCT_NEVER,0}};
+    noct_join_native(held,1);
+    assert(noct_find(wait_key)->state==NOCT_R_VISIBLE && noct_find(built_key)->state==NOCT_R_VISIBLE && !noct_find(built_key)->octree);
+    assert(noct_hidden_find(built_octree)<0 && noct_find(held_key)->state==NOCT_R_REQUESTED && noct_find(index_key)->state==NOCT_R_REQUESTED);
+    assert(noct_join_native_records==3 && noct_live==2 && noct_join_nwaits==2 && noct_join_hold==1 && noct_join_wait_left==2);
+    LeaveCriticalSection(&noct_lock);
+    /* the wait: nothing in the cache -> the cap; then both there -> done, each shown and its reference given back */
+    test_njn_keys[0]=wait_key;test_njn_keys[1]=other_key;test_njn_present=0;test_njn_refs[0]=test_njn_refs[1]=0;
+    const unsigned cap=noct_join_hold_ms;noct_join_hold_ms=60;noct_join_get_test=test_njn_get;
+    noct_join_wait(NULL,40);
+    assert(noct_join_wait_left==2 && noct_join_waited_ms>=60);
+    noct_hide(&test_njn_refs[1],NOCT_NEVER,other_key);test_njn_present=3;
+    noct_join_wait(NULL,41);
+    assert(!noct_join_wait_left && noct_join_waited_ms<60 && !test_njn_refs[0] && !test_njn_refs[1] && noct_hidden_find(&test_njn_refs[1])<0);
+    {char status[4096];assert(noct_status(status,sizeof(status)) && strstr(status," join_native=3:"));}
+    /* The session's shown keys (jsn17): a key without a record here gets a shown record, a request and a wait; one with a
+     * record (shown here already, or the session's index) is left; a key without an object here is skipped. */
+    test_njn_requests=0;noct_join_request_test=test_njn_request;
+    const noct_join_hide shown[4]={{0xc06,0,0},{0xc01,0,0},{0xc04,0,0},{0xc07,0,1}};
+    void *const objects[4]={(void *)1,(void *)1,(void *)1,NULL};
+    EnterCriticalSection(&noct_lock);const uint64_t prior_records=noct_record_count;LeaveCriticalSection(&noct_lock);
+    noct_join_nwaits=0;
+    assert(noct_join_shown_with(NULL,shown,4,objects));
+    assert(test_njn_requests==1 && test_njn_request_id==0xc06 && noct_join_shown_added==1 && noct_join_nwaits==1 && noct_join_hold);
+    assert(noct_find(0xc06*2)->state==NOCT_R_VISIBLE && noct_find(0xc04*2)->state==NOCT_R_REQUESTED && !noct_find(0xc07*2+1));
+    assert(noct_record_count==prior_records+1);
+    {char status[4096];assert(noct_status(status,sizeof(status)) && strstr(status," join_native=3:") && strstr(status,":1"));}
+    noct_join_request_test=NULL;
+    noct_join_get_test=NULL;noct_join_hold_ms=cap;
+    EnterCriticalSection(&noct_lock);noct_reset_counters();LeaveCriticalSection(&noct_lock);
+    printf("nav octree hot join: the joiner's own load requests show when built, the first join waits for them\n");
+}
 static void test_nav_octree_snapshot(void) {
     uint64_t saved_issued=stats.issued;uint32_t saved_active=stats.active;int saved_phase=boot_phase;DWORD saved_ui=ui_thread,saved_main=main_thread;
     stats.active=1;boot_phase=3;ui_thread=main_thread=GetCurrentThreadId();

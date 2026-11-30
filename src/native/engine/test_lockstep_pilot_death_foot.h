@@ -50,6 +50,94 @@ static void test_pdf_component(unsigned char *c,void **vtable,uint64_t id,void *
 /* The slot's faction owns the claimed ship and the ship it left, not the NPC's (pvehk_owner_test). */
 static unsigned char *test_pdf_npc;
 static int test_pdf_owned(unsigned char *ship) {return ship!=test_pdf_npc;}
+/* The suit's start (pvehk_launch, X4's eject on the transporter's way: the exit pose and the push of 2 m/s from the ship
+ * left, in its zone; a LinearVelocityController of both; the suit's movement setter) for slots 2, 3 and 8, and the second
+ * of velocity and controller rows after an exit (pvehk_watch_*). Fakes stand for X4's functions; the zone is the
+ * class-0x6d parent of the ship. */
+static unsigned char test_plz_isa(void *self,int cls) {return cls==PVEHK_ZONE_CLASS && ((unsigned char *)self)[0x82]==1;}
+static void *test_plz_seen[8];static double test_plz_time[3];static unsigned char test_plz_flags[3];static unsigned test_plz_calls[5];
+static float test_plz_pose_in[16],test_plz_vel_in[8],test_plz_push;static int test_plz_start_ok;static size_t test_plz_size;static unsigned test_plz_align;
+static _Alignas(16) unsigned char test_plz_memory[PVEHK_LINEAR_SIZE];static int test_plz_no_memory;
+static void test_plz_place(void *ship,float *pose,float *velocity,float push,void *zone,double t) {
+    static const float start[16]={0,0,0,0,1,0,0,0,0,1,0,0,0,0,1,0};static const float still[8];
+    test_plz_start_ok=!memcmp(pose,start,sizeof(start)) && !memcmp(velocity,still,sizeof(still));   /* X4's zero pose, identity rows, at rest */
+    test_plz_seen[0]=ship;test_plz_seen[1]=zone;test_plz_time[0]=t;test_plz_push=push;++test_plz_calls[0];
+    pose[0]=1;pose[1]=2;pose[2]=3;velocity[0]=4;velocity[1]=-5;velocity[2]=6;velocity[4]=0.25f;velocity[7]=0.5f;
+}
+static void test_plz_velocity(void *c,float *out,double t,void *space,unsigned char a,unsigned char b,void *z) {
+    (void)c;(void)t;(void)space;(void)a;(void)b;(void)z;++test_plz_calls[1];
+    out[0]=7;out[1]=8;out[2]=9;out[4]=out[5]=out[6]=out[7]=-1;   /* all 8 floats, as 0x3dc040 writes them */
+}
+static void *test_plz_linear(void *memory,const float *pose,const float *velocity,double t,int flag) {
+    ++test_plz_calls[2];memcpy(test_plz_pose_in,pose,sizeof(test_plz_pose_in));memcpy(test_plz_vel_in,velocity,sizeof(test_plz_vel_in));
+    test_plz_time[2]=t;test_plz_flags[2]=(unsigned char)flag;return memory;
+}
+static void *test_plz_allocate(size_t size,uintptr_t a,uintptr_t b,uintptr_t c,unsigned alignment) {
+    (void)a;(void)b;(void)c;++test_plz_calls[3];test_plz_size=size;test_plz_align=alignment;return test_plz_no_memory?NULL:test_plz_memory;
+}
+static void test_plz_set(void *object,void *controller,unsigned char a,unsigned char b) {
+    ++test_plz_calls[4];test_plz_seen[4]=object;test_plz_seen[5]=controller;test_plz_flags[1]=(unsigned char)(a|b<<1);
+    memcpy((unsigned char *)object+PVEHK_MOVEMENT,&controller,8);   /* where X4's setter keeps it */
+}
+static int test_plz_now(double *now) {*now=123.5;return 1;}
+static void test_pvehk_launch_slots(void) {
+    static void *suit_vtable[PVEHK_SET_MOVEMENT+1],*zone_vtable[0x11e8/8+1];
+    static _Alignas(16) unsigned char zone[0x90],suit[PVEHK_MOVEMENT+0x10],ship[0x90],other_controller[0x10];
+    const pvehk_launch_fns lf_was=pvehk_lf;int (*const time_was)(double *)=pnat_fn.time;
+    const uint64_t launches=pvehk_launches,skips=pvehk_launch_skips;const size_t events_was=pdeath_event_length;
+    suit_vtable[0x11e8/8]=(void*)test_plz_isa;suit_vtable[PVEHK_SET_MOVEMENT]=(void*)test_plz_set;zone_vtable[0x11e8/8]=(void*)test_plz_isa;
+    memset(zone,0,sizeof(zone));{void *v=zone_vtable;memcpy(zone,&v,8);}zone[0x82]=1;
+    memset(ship,0,sizeof(ship));{uint64_t id=0x3001;void *z=zone;memcpy(ship+8,&id,8);memcpy(ship+0x70,&z,8);}   /* the ship in the zone */
+    pvehk_lf.place=test_plz_place;pvehk_lf.velocity=test_plz_velocity;pvehk_lf.linear=test_plz_linear;pvehk_lf.allocate=test_plz_allocate;
+    pnat_fn.time=test_plz_now;
+    const unsigned slots[3]={2,3,8};
+    for(unsigned i=0;i<3;i++) {
+        const unsigned k=slots[i];
+        memset(suit,0,sizeof(suit));{void *v=suit_vtable;uint64_t id=0x3100+k;memcpy(suit,&v,8);memcpy(suit+8,&id,8);}   /* MD's suit: no zone needed */
+        memset(test_plz_calls,0,sizeof(test_plz_calls));memset(test_plz_seen,0,sizeof(test_plz_seen));test_plz_start_ok=0;
+        /* X4's steps in its order: the ship's exit pose and push (2 m/s) in the ship's zone at the game time from X4's start
+         * values, the controller of both from 0xb0 bytes at 16, set on the suit with (1, 0) */
+        assert(pvehk_launch(k,suit,ship)==1 && pvehk_launches==launches+i+1 && !strcmp(pvehk_launch_why,"-"));
+        assert(test_plz_seen[0]==ship && test_plz_seen[1]==zone && test_plz_time[0]==123.5 && test_plz_push==2.0f && test_plz_start_ok &&
+               test_plz_calls[0]==1 && !test_plz_calls[1]);
+        assert(test_plz_calls[3]==1 && test_plz_size==PVEHK_LINEAR_SIZE && test_plz_align==0x10);
+        assert(test_plz_calls[2]==1 && test_plz_pose_in[0]==1 && test_plz_pose_in[2]==3 && test_plz_pose_in[4]==1 && test_plz_pose_in[9]==1 &&
+               test_plz_pose_in[14]==1 && test_plz_vel_in[0]==4 && test_plz_vel_in[1]==-5 && test_plz_vel_in[2]==6 &&
+               test_plz_vel_in[4]==0.25f && test_plz_vel_in[7]==0.5f && test_plz_time[2]==123.5 && test_plz_flags[2]==1);   /* all 32 bytes */
+        assert(test_plz_calls[4]==1 && test_plz_seen[4]==suit && test_plz_seen[5]==test_plz_memory && test_plz_flags[1]==1);   /* (1, 0) */
+        assert(pvehk_launch_velocity[0]==4 && pvehk_launch_velocity[1]==-5 && pvehk_launch_velocity[2]==6);
+        /* the second after the exit: one row a tick, the suit's own velocity (in its zone), then none; the controller's
+         * class at the first row and at a change only */
+        {void *z=zone;memcpy(suit+0x70,&z,8);}
+        pdeath_event_length=0;pvehk_watch_start(k,suit,100);
+        for(uint64_t t=101;t<=100+PVEHK_WATCH_TICKS;t++) {
+            if(t==110) {void *c=other_controller;memcpy(suit+PVEHK_MOVEMENT,&c,8);}   /* another controller from tick 110 */
+            if(t==120) {void *c=NULL;memcpy(suit+PVEHK_MOVEMENT,&c,8);}               /* ...and none from 120 */
+            pvehk_watch_row(k,t);
+        }
+        {char want[48];snprintf(want,sizeof(want),"suitv:%u@7.000/8.000/9.000",k);assert(strstr(pdeath_events,want));
+         unsigned rows=0;for(const char *at=pdeath_events;(at=strstr(at,"suitv:"));at++) ++rows;assert(rows==PVEHK_WATCH_TICKS);
+         rows=0;for(const char *at=pdeath_events;(at=strstr(at,"suitc:"));at++) ++rows;assert(rows==3);
+         snprintf(want,sizeof(want),"suitc:%u@0,suitv:%u@",k,k);assert(strstr(pdeath_events,want));
+         snprintf(want,sizeof(want),",suitc:%u@",k);assert(!strncmp(pdeath_events,want+1,strlen(want+1)));}   /* the first row's */
+        pdeath_event_length=0;pvehk_watch_row(k,101+PVEHK_WATCH_TICKS);assert(!pdeath_event_length && !pvehk_watch[k-1].suit);
+        pvehk_watch_start(k,suit,200);{uint64_t other=0x9999;memcpy(suit+8,&other,8);}pvehk_watch_row(k,201);   /* the suit gone (another ID) */
+        assert(!pdeath_event_length && !pvehk_watch[k-1].suit);
+    }
+    /* refused, nothing set: the same object, no zone, no memory, no functions */
+    {   const uint64_t given=pvehk_launches;
+        memset(test_plz_calls,0,sizeof(test_plz_calls));
+        assert(!pvehk_launch(2,ship,ship) && !strcmp(pvehk_launch_why,"objects"));
+        {void *none=NULL;memcpy(ship+0x70,&none,8);}assert(!pvehk_launch(3,suit,ship) && !strcmp(pvehk_launch_why,"zone") && !test_plz_calls[0]);
+        {void *z=zone;memcpy(ship+0x70,&z,8);}
+        test_plz_no_memory=1;assert(!pvehk_launch(8,suit,ship) && !strcmp(pvehk_launch_why,"allocate") && !test_plz_calls[4]);test_plz_no_memory=0;
+        pvehk_lf.linear=NULL;assert(!pvehk_launch(8,suit,ship) && !strcmp(pvehk_launch_why,"functions"));
+        assert(pvehk_launches==given && pvehk_launch_skips==skips+4);}
+    {char row[4096];assert(pdeath_status(row,sizeof(row)) && strstr(row," launch=") && strstr(row,"/functions/4.000,-5.000,6.000"));}
+    pvehk_lf=lf_was;pnat_fn.time=time_was;pvehk_launches=launches;pvehk_launch_skips=skips;pvehk_launch_why="-";
+    memset(pvehk_launch_velocity,0,sizeof(pvehk_launch_velocity));memset(pvehk_watch,0,sizeof(pvehk_watch));pdeath_event_length=events_was;
+    printf("pilot suit start (X4's eject on the transporter's way: the exit pose and 2 m/s push from the ship left, in its zone, a linear velocity controller on the suit) and its velocity and controller rows: slots 2, 3, 8 PASS\n");
+}
 static void test_pvehk_aboard_slots(void) {
     static void *vtable[0x11e8/8+1];static _Alignas(16) unsigned char claimed[0x90],deck[0x90],room[0x90],home[0x90],ship1[0x90],ship4[0x90],
         cabin1[0x90],suits[9][0x90],player1[0x90],loose[0x90];
@@ -501,6 +589,7 @@ static void test_pilot_death_foot_block(unsigned char *region,unsigned char *inp
          * claimed ship (ID 0x2009; the test's one ship object plays it, as it plays the suit and the ship left): the suit
          * killed, seated there, the slot's runtime its ID, event aboard, nobody home any more. */
         test_pvehk_aboard_slots();
+        test_pvehk_launch_slots();
         {   const unsigned kills2=test_pdeath_kills;const LONG64 aboards=pvehk_aboards,elsewhere=pvehk_enters_else;const uint64_t homes=pvehk_homes;
             unsigned char *(*const aboard_was)(unsigned,unsigned char *)=pvehk_aboard_test;char want[96];
             assert(pvehk_ask(2,166) && d2->out==1 && d2->suit_tick==166+PDEATH_SUIT_LAG && test_pdf_events("out:2"));   /* the spacesuit (the dock key is no airlock now) */

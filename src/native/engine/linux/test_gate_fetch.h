@@ -82,13 +82,15 @@ static void test_fetch(void) {
     gate_fetch_faults=gate_fetch_lost=0;
     printf("guarded read PASS\n");
 }
-/* One Region::Move scope around an empty Move: 5 fields, none a DamageField (12 reads). */
+/* One Region::Move scope around an empty Move: 5 fields, none a DamageField. The first call walks the vector (the region's
+ * identity, the bounds, the vector in one copy and the 5 vtables: 8 reads), every later one finds it remembered (3 reads). */
 static void fetch_empty_move(void *self) {(void)self;}
 static uint64_t fetch_region_ns(unsigned char *region,unsigned rounds) {
+    region_rng_memo_flush();
     uint64_t word=1,reads=gate_read_count,start=gate_now_ns();
     for(unsigned i=0;i<rounds;i++) region_rng_run(fetch_empty_move,&word,region);
     uint64_t took=gate_now_ns()-start;
-    assert(gate_read_count-reads==12ull*rounds && !region_rng_failures && word==1);
+    assert(gate_read_count-reads==8ull+3ull*(rounds-1u) && !region_rng_failures && word==1);
     return took/rounds;
 }
 static void test_fetch_region_cost(void) {
@@ -107,7 +109,7 @@ static void test_fetch_region_cost(void) {
     uint64_t fast=fetch_region_ns(region,200000);
     gate_fetch_remove();
     assert(region_rng_keyed==202000);
-    printf("FETCH_COST read_slow_ns=%llu read_fast_ns=%llu.%llu gettid_ns=%llu region_call_slow_ns=%llu region_call_fast_ns=%llu reads_per_call=12\n",
+    printf("FETCH_COST read_slow_ns=%llu read_fast_ns=%llu.%llu gettid_ns=%llu region_call_slow_ns=%llu region_call_fast_ns=%llu reads_per_call=3\n",
         (unsigned long long)gate_fetch_cost_slow_ns,(unsigned long long)(gate_fetch_cost_fast_dns/10),(unsigned long long)(gate_fetch_cost_fast_dns%10),
         (unsigned long long)gate_fetch_cost_tid_ns,
         (unsigned long long)slow,(unsigned long long)fast);

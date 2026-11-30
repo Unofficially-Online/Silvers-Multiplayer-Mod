@@ -86,12 +86,34 @@ static void test_sample_profile(void) {
     }
     /* Tally: a leaf in kernel32 under an X4 return address is a site; unknown and empty samples. */
     {   uint64_t before=sprof_leaf_other,site_count=0;const uint32_t site=(uint32_t)((uintptr_t)(void *)test_sprof_mid+5-self);
-        uintptr_t pcs[2]={k32,(uintptr_t)(void *)test_sprof_mid+5};sprof_tally(pcs,2,0,1);
-        assert(sprof_leaf_other==before+1 && sprof_step==1 && sprof_marks[0].count==0);
+        uintptr_t pcs[2]={k32,(uintptr_t)(void *)test_sprof_mid+5};uint64_t seen;uint32_t inner;sprof_tally(pcs,2,0,1,&seen,&inner);
+        assert(sprof_leaf_other==before+1 && sprof_step==1 && sprof_marks[0].count==0 && !seen);
         for(unsigned i=0;i<SPROF_INNER;i++) if(sprof_inner[i].key==(SPROF_SITE|site)) site_count=sprof_inner[i].count;
         assert(site_count==1);
-        uintptr_t lost[1]={0x1000};before=sprof_leaf_unknown;sprof_tally(lost,1,2,0);assert(sprof_leaf_unknown==before+1);
-        before=sprof_unwalked;sprof_tally(NULL,0,0,0);assert(sprof_unwalked==before+1);
+        uintptr_t lost[1]={0x1000};before=sprof_leaf_unknown;sprof_tally(lost,1,2,0,&seen,&inner);assert(sprof_leaf_unknown==before+1);
+        before=sprof_unwalked;sprof_tally(NULL,0,0,0,&seen,&inner);assert(sprof_unwalked==before+1 && !seen && !inner);
+    }
+    /* Spikes: a window of 3 samples over 10 ms gives one row (its marks, its top inner keys), a short one none. */
+    {   LARGE_INTEGER f;QueryPerformanceFrequency(&f);const uint64_t ms=(uint64_t)f.QuadPart/1000u;
+        sprof_spike_us=10000;sprof_period_ms=2;sprof_spike_head=sprof_spike_tail=0;sprof_win_start=0;
+        const uint64_t a=1000000;
+        sprof_spike_note(1,a,a,1ULL<<1,0x5000u);sprof_spike_note(1,a,a+5*ms,(1ULL<<1)|1u,0x5000u);
+        sprof_spike_note(1,a,a+12*ms,1u,SPROF_SITE|0x6000u);
+        sprof_spike_note(0,0,a+14*ms,0,0);                                   /* the window ends: 12 + 2 ms */
+        const uint64_t b=a+100*ms;sprof_spike_note(1,b,b,1u,0x7000u);sprof_spike_note(1,b+ms,b+ms,1u,0x7000u);   /* a new start closes b */
+        sprof_spike_note(0,0,b+3*ms,0,0);
+        char row[1024];int n=sprof_spike_row(row,sizeof(row));
+        assert(n>0 && strstr(row,"dur_us=14000 ") && strstr(row,"samples=3 ") && strstr(row," top=5000:2,6000s:1,"));
+        char want[64];snprintf(want,sizeof(want),"marks=%s:2,%s:2,",sprof_marks[0].label,sprof_marks[1].label);assert(strstr(row,want));
+        assert(sprof_spike_row(row,sizeof(row))==0);   /* the 2 ms windows: no row */
+        sprof_spike_us=0;sprof_win_start=0;sprof_win_n=0;
+    }
+    /* PATH_JOIN rows: the last join's parts from the threshold on. */
+    {   const uint64_t keep[3]={travel_rel_pre_us,travel_rel_wait_us,travel_rel_post_us};
+        travel_rel_pre_us=1000;travel_rel_wait_us=20000;travel_rel_post_us=5000;travel_last_post_part_us[5]=4000;
+        char row[512];assert(travel_join_row(26001,row,sizeof(row))==0);
+        assert(travel_join_row(26000,row,sizeof(row))>0 && strstr(row,"pre=1000 wait=20000 post=5000 ") && strstr(row," post_routes=4000"));
+        travel_rel_pre_us=keep[0];travel_rel_wait_us=keep[1];travel_rel_post_us=keep[2];travel_last_post_part_us[5]=0;
     }
     /* Rows: marks first, then the inner entries by count, ties by key; nothing past the end. */
     {   char row[192];memset(sprof_inner,0,sizeof(sprof_inner));

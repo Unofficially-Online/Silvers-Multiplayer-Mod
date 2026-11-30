@@ -144,8 +144,8 @@ static unsigned char *gravidar_find_slot(void) {
     }
     CloseHandle(snap);return matches==1?found:NULL;
 }
-static int gravidar_frame(gravidar_publish_fn original,void *worker,unsigned timeout) {
-    if(!gravidar_wait(worker,timeout)) return 0;
+/* The idle worker's thread: its RNG word keyed and its game time synced for the pass (gravidar_frame, gravidar_kick). */
+static int gravidar_thread_prepare(void) {
     if((gravidar_key_all || gravidar_time_sync) && !gravidar_thread_slot) {
         gravidar_thread_slot=gravidar_find_slot();
         if(!gravidar_thread_slot) {InterlockedIncrement64(&gravidar_time_failures);return 0;}
@@ -161,6 +161,10 @@ static int gravidar_frame(gravidar_publish_fn original,void *worker,unsigned tim
         if(before!=now) ++gravidar_time_stale;
         memcpy(gravidar_thread_slot+0x328,&before,8);memcpy(gravidar_thread_slot+0x300,&now,8);++gravidar_time_syncs;
     }
+    return 1;
+}
+static int gravidar_frame(gravidar_publish_fn original,void *worker,unsigned timeout) {
+    if(!gravidar_wait(worker,timeout) || !gravidar_thread_prepare()) return 0;
     LONG previous=InterlockedExchange(&gravidar_in_frame,1);
     int ok=0;
     __try {
@@ -173,6 +177,53 @@ static int gravidar_frame(gravidar_publish_fn original,void *worker,unsigned tim
         SetLastError(error);
     }
     return ok;
+}
+/* Gravidar beside the pathing pass, DEFAULT OFF: native_gate_gravidar_overlap (lockstep_gate.c path_release).
+ * gravidar_frame publishes the gated pass and waits for it before the pathing pass is released (31% of a laptop step's
+ * MoveWorker wait after the parallel pathing batches). Here path_release publishes at the same point of the frame
+ * (gravidar_kick: the same idle wait, keyed word, synced time and publish, so the previous pass's events reach the queue
+ * where they did), releases the pathing pass, and joins the Gravidar right after the pathing join (gravidar_join), before
+ * anything else of the frame runs: the tempzone grant, the navigation stamps, the midstep frame, slot 3. Stock X4 runs
+ * this pass beside its pathing pass (the publish before the MoveWorker's admission wait). What runs beside it here: the
+ * MoveWorker's pre-release modules (pilot table, fire triggers, cutscene readiness, the tempzone slot park, the route
+ * calculator's first phase) and the pathing pass. The pass writes the units' contact sets and its own private command
+ * list (spliced at the next publish), and reads the published view caches; the pathing pass writes agents and its batch
+ * lists. Whether any of them reads what another writes is what the mixed sessions test (one client overlapped, the other
+ * not: the same simulation if nothing is shared). Status GRAVIDAR_OVERLAP. */
+static volatile LONG gravidar_overlap;
+static int gravidar_pending;   /* a kicked pass not joined yet (MoveWorker) */
+static uint64_t gravidar_overlap_kicks,gravidar_overlap_joins,gravidar_overlap_wait_us,gravidar_overlap_sum_wait_us,gravidar_overlap_idle;
+static int gravidar_kick(gravidar_publish_fn original,void *worker,unsigned timeout) {
+    if(!gravidar_wait(worker,timeout) || !gravidar_thread_prepare()) return 0;
+    InterlockedExchange(&gravidar_in_frame,1);
+    int ok=0;
+    __try {original(worker,0);++gravidar_frames;++gravidar_overlap_kicks;gravidar_pending=1;ok=1;}
+    __finally {
+        if(AbnormalTermination()) {InterlockedIncrement64(&gravidar_failures);InterlockedExchange(&gravidar_in_frame,0);}
+    }
+    return ok;
+}
+/* After the pathing join: the kicked pass done (1), or nothing kicked (1); 0 on a timeout or a changed worker. */
+static int gravidar_join(void *worker,unsigned timeout) {
+    if(!gravidar_pending) return 1;
+    LARGE_INTEGER a,b,f;QueryPerformanceCounter(&a);
+    unsigned char ready=*(volatile unsigned char*)((unsigned char*)worker+0x6988);
+    int ok=gravidar_wait(worker,timeout);
+    QueryPerformanceCounter(&b);QueryPerformanceFrequency(&f);
+    gravidar_overlap_wait_us=f.QuadPart?(uint64_t)((b.QuadPart-a.QuadPart)*1000000/f.QuadPart):0;
+    gravidar_overlap_sum_wait_us+=gravidar_overlap_wait_us;gravidar_overlap_idle+=ready==1;
+    gravidar_pending=0;InterlockedExchange(&gravidar_in_frame,0);++gravidar_overlap_joins;
+    return ok;
+}
+static int gravidar_overlap_arm(void) {
+    if(!gravidar_installed || !stats.active || stats.issued) return 0;
+    InterlockedExchange(&gravidar_overlap,1);return 1;
+}
+static int gravidar_overlap_status(char *out,size_t capacity) {
+    int n=snprintf(out,capacity,"armed=%ld pending=%d kicks=%llu joins=%llu wait_us=%llu sum_wait_us=%llu idle=%llu",
+        gravidar_overlap,gravidar_pending,(unsigned long long)gravidar_overlap_kicks,(unsigned long long)gravidar_overlap_joins,
+        (unsigned long long)gravidar_overlap_wait_us,(unsigned long long)gravidar_overlap_sum_wait_us,(unsigned long long)gravidar_overlap_idle);
+    return n>0 && (size_t)n<capacity?n:0;
 }
 static uint64_t gravidar_boot_skipped,gravidar_boot_resets,gravidar_boot_drains;
 /* T06: a Gravidar pass already in flight when the gate admitted frame 1 still
