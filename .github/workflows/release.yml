@@ -1,14 +1,13 @@
 name: Release
 
-# The release kit and its installer (docs/NETPLAY.md, "Release kit and installer"). A run by hand
-# (workflow_dispatch) leaves both as an artifact; a tag v* also attaches them to a GitHub release.
-# No secrets: the build needs none, and the release is made with the run's own token. The lobby
+# The release kit and its installer (docs/NETPLAY.md, "Release kit and installer"), run by hand
+# (workflow_dispatch): both are left as an artifact. A GitHub release (tag vX.Y.Z) is made by hand
+# with the release-checked installer built on a PC with X4, which holds the ready-made sessions a
+# runner cannot make; so no tag starts this workflow. No secrets: the build needs none. The lobby
 # server's URL comes from the repository variable X4MP_MASTER (not set: the kit has no master.json).
 
 on:
   workflow_dispatch:
-  push:
-    tags: ['v*']
 
 permissions:
   contents: read
@@ -98,25 +97,3 @@ jobs:
           name: x4-online-${{ env.X4MP_RELEASE }}
           path: dist/
           if-no-files-found: error
-
-  publish:
-    name: GitHub release (tags v*)
-    needs: kit
-    if: startsWith(github.ref, 'refs/tags/v')
-    runs-on: ubuntu-24.04
-    timeout-minutes: 10
-    permissions:
-      contents: write
-    steps:
-      - uses: actions/download-artifact@v4
-        with:
-          path: dist
-          merge-multiple: true
-      - name: Create the release with the installer and the kit zip
-        env:
-          GH_TOKEN: ${{ github.token }}
-          TAG: ${{ github.ref_name }}
-        run: |
-          ls -l dist
-          gh release create "$TAG" dist/* --repo "$GITHUB_REPOSITORY" --verify-tag --title "X4 Online $TAG" \
-            --notes "The installer (.msi: for the current user, no administrator rights) and the same files as a zip. Players of one release can play together: KIT.txt names the release."

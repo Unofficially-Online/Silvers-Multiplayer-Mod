@@ -215,6 +215,21 @@ class Installer(unittest.TestCase):
             self.assertIn('x4lan_gate_64.dll', names)
             del db
 
+    def test_a_release_takes_its_version_number(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            tmp = Path(tmp)
+            manifest = fake_release_kit(tmp / 'kit')
+            made = msi.build(tmp / 'kit', tmp / 'x4-online.msi', version='v0.23.0')
+            self.assertEqual(made['version'], '0.23.0')
+            db = msilib.OpenDatabase(made['msi'], msilib.MSIDBOPEN_READONLY)
+            properties = dict(self.rows(db, 'SELECT `Property`, `Value` FROM `Property`'))
+            self.assertEqual((properties['ProductVersion'], properties['UpgradeCode']), ('0.23.0', msi.RELEASE_UPGRADE_CODE))
+            self.assertEqual(properties['ARPCOMMENTS'], 'X4 Online 0.23.0, release ' + manifest['release'])
+            # a numbered release still replaces every older X4 Online, also one with a build-time version (26.11.x)
+            self.assertEqual(self.rows(db, 'SELECT `UpgradeCode`, `VersionMin`, `VersionMax`, `Attributes` FROM `Upgrade`'),
+                             [(msi.RELEASE_UPGRADE_CODE, '0.0.0', '', '256')])
+            del db
+
     def test_a_release_kit_is_refused_unless_whole_unchanged_and_private_free(self):
         with tempfile.TemporaryDirectory() as tmp:
             tmp = Path(tmp)
@@ -264,6 +279,29 @@ class Installer(unittest.TestCase):
         with tempfile.TemporaryDirectory() as tmp:
             with self.assertRaises(SystemExit):
                 msi.build(tmp, Path(tmp) / 'x.msi')
+
+
+
+class ReleaseVersions(unittest.TestCase):
+    def test_version_numbers(self):
+        self.assertEqual(msi.release_version('0.23.0'), '0.23.0')
+        self.assertEqual(msi.release_version('v0.22.0'), '0.22.0')
+        self.assertEqual(msi.release_version('1.0.07'), '1.0.7')
+        self.assertEqual(msi.release_version('255.255.65535'), '255.255.65535')
+        for bad in ('0.23', 'rk23', '0.23.0-beta', '256.0.0', '0.256.0', '0.0.65536', '', 'v'):
+            with self.assertRaises(SystemExit, msg=bad):
+                msi.release_version(bad)
+
+    def test_the_command_line_passes_the_version(self):
+        seen = {}
+        real = msi.build
+        msi.build = lambda kit, out, name=None, version=None: seen.update(version=version) or {
+            'msi': out, 'files': 0, 'size': 0, 'version': version, 'product': '{X}'}
+        try:
+            msi.main(['--kit', 'k', '--out', 'o.msi', '--version', '0.23.0'])
+        finally:
+            msi.build = real
+        self.assertEqual(seen['version'], '0.23.0')
 
 
 if __name__ == '__main__':

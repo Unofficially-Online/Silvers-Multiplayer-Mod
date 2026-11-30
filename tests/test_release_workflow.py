@@ -1,5 +1,5 @@
 """.github/workflows/release.yml, read as text (no YAML library): pinned actions, the same Zig as ci.yml, a pinned
-embeddable Python, no secrets but the run's own token, write access only where a release is made, and no expression
+embeddable Python, no secrets, no write access (a GitHub release is made by hand), and no expression
 pasted into a script. Nothing runs on GitHub here."""
 import re
 import unittest
@@ -67,10 +67,11 @@ class ReleaseWorkflow(unittest.TestCase):
         cls.jobs = jobs(cls.text)
 
     def test_triggers_and_jobs(self):
-        self.assertRegex(self.text, r'(?m)^on:\n  workflow_dispatch:\n  push:\n    tags: \[\'v\*\'\]\n')
-        self.assertEqual(sorted(self.jobs), ['kit', 'publish'])
+        # by hand only: a GitHub release (tag vX.Y.Z) carries the release-checked installer built on a PC with X4
+        self.assertRegex(self.text, r'(?m)^on:\n  workflow_dispatch:\n\n')
+        self.assertNotIn('tags:', self.text)
+        self.assertEqual(sorted(self.jobs), ['kit'])
         self.assertIn('runs-on: windows-2022', self.jobs['kit'])
-        self.assertIn('needs: kit', self.jobs['publish'])
 
     def test_actions_are_official_major_tags_or_pinned_commits(self):
         uses = re.findall(r'^\s*(?:-\s+)?uses:\s*(\S+)', self.text, re.MULTILINE)
@@ -96,12 +97,10 @@ class ReleaseWorkflow(unittest.TestCase):
                       self.text)
         self.assertIn('if ($hash -ne $env:PYTHON_EMBED_SHA256) { throw', self.text)
 
-    def test_no_secrets_and_write_access_only_for_the_release(self):
+    def test_no_secrets_and_no_write_access(self):
         self.assertLessEqual(set(re.findall(r'secrets\.([A-Za-z_][A-Za-z0-9_]*)', self.text)), {'GITHUB_TOKEN'})
         self.assertRegex(self.text, r'(?m)^permissions:\n  contents: read\n')
-        self.assertEqual(self.text.count('contents: write'), 1)
-        self.assertIn('contents: write', self.jobs['publish'])
-        self.assertIn("if: startsWith(github.ref, 'refs/tags/v')", self.jobs['publish'])
+        self.assertNotIn('contents: write', self.text)
         self.assertNotIn('permissions:', self.jobs['kit'])
 
     def test_no_expression_is_pasted_into_a_script(self):
@@ -128,8 +127,7 @@ class ReleaseWorkflow(unittest.TestCase):
         self.assertIn('--python-embed', kit)
         self.assertIn('tools/make_playtest_msi.py --kit $env:X4MP_KIT', kit)
         self.assertIn('uses: actions/upload-artifact@v4', kit)
-        self.assertIn('gh release create "$TAG" dist/*', self.jobs['publish'])
-        self.assertIn('GH_TOKEN: ${{ github.token }}', self.jobs['publish'])
+        self.assertNotIn('gh release', self.text)
 
 
 if __name__ == '__main__':

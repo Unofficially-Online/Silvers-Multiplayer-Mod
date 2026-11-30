@@ -440,10 +440,21 @@ manifest lists the files and names the sessions (`sessions`); VERIFY checks them
 are still ignored); the installer installs exactly the manifest's files under `sessions/`. A GitHub Actions build has no
 X4: its kit ships no session; a release with sessions is built on a PC with X4 (see "Restarts").
 
-`.github/workflows/release.yml` (workflow_dispatch and tags `v*`): build the gate DLL (Windows, Zig 0.15.2, as
+`.github/workflows/release.yml` (workflow_dispatch only): build the gate DLL (Windows, Zig 0.15.2, as
 `ci.yml`), the release kit with the master address from the repository variable `X4MP_MASTER` (absent: no
-`master.json`, LAN and codes through `--master` only), the MSI (Python 3.12 on Windows: `msilib`), upload both as
-artifacts, and on a tag attach them to a GitHub release. No secrets are needed to build.
+`master.json`, LAN and codes through `--master` only), the MSI (Python 3.12 on Windows: `msilib`), and upload both as
+artifacts. No secrets are needed to build. A tag no longer starts it (30 Nov): a runner has no X4, so its kit ships no
+ready-made session, and a GitHub release carries the release-checked installer built on a PC with X4 instead.
+
+**Version numbers (30 Nov).** Releases are numbered `0.<release line>.<patch>`: the release line rk22 is 0.22.0, rk23
+0.23.0, a fix release of it 0.23.1. The installer takes the number (`make_playtest_msi.py --kit KIT --out
+X4-Online-0.23.0.msi --version 0.23.0`): it is the product version Windows shows in Apps, and the comment reads
+"X4 Online 0.23.0, release <commit>-<gate>". The GitHub release is made by hand with `gh release create v0.23.0
+X4-Online-0.23.0.msi --target <the full commit hash on main> --title "X4 Online 0.23.0"` and the release notes.
+Every X4 Online installer has the same upgrade code and an Upgrade row without an upper version, so a new one removes
+whatever X4 Online is installed first (also one with an older build-time version such as 26.11.x), for the current
+user and without administrator rights. A release's id (`release.json`: commit and gate DLL) still decides who can play
+together; the number is for people.
 
 ### Release notes (package 5, 23 Nov)
 

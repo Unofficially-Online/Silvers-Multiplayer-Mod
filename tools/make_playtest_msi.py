@@ -16,7 +16,8 @@ Two kinds of kit, two products (a newer installer replaces an older one of the s
   Python (make_playtest_kit.py --server ADDRESS --python-embed ZIP): the player installs, starts the shortcut and
   chooses Multiplayer, Join in X4's main menu. Nothing else is needed but X4.
 - A release kit (tools/make_release_kit.py, it has release.json), "X4 Online": always for "Play in Steam", so it needs
-  its bundled Python (--python-embed). Its version comes from release.json's build time. The kit must match its
+  its bundled Python (--python-embed). Its version is the release's number (--version 0.23.0, shown in Apps; the
+  GitHub tag is v0.23.0), else it comes from release.json's build time. The kit must match its
   manifest and hold nothing private (make_release_kit.verify and private_files), or no installer is made. Its
   ready-made host sessions (make_release_kit.py --sessions, --prebuild-sessions: the manifest's files under sessions/)
   are installed; sessions the kit folder made or downloaded while playing are not. Start menu: "X4 Online" (the
@@ -36,6 +37,7 @@ Two kinds of kit, two products (a newer installer replaces an older one of the s
 import argparse
 import json
 import os
+import re
 import sys
 import time
 import uuid
@@ -74,6 +76,15 @@ def version_now(now=None):
     """Installer versions are major.minor.build (255.255.65535): year, month, minute of the month. Later is higher."""
     now = now or time.gmtime()
     return f'{now.tm_year % 100}.{now.tm_mon}.{(now.tm_mday - 1) * 1440 + now.tm_hour * 60 + now.tm_min}'
+
+
+def release_version(text):
+    """A release's version number MAJOR.MINOR.PATCH ('0.23.0'; a leading 'v' is dropped), checked against the installer's
+    limits (255.255.65535). X4 Online counts 0.<release line>.<patch>: the release line rk23 is 0.23.0."""
+    m = re.fullmatch(r'v?(\d{1,3})\.(\d{1,3})\.(\d{1,5})', str(text).strip())
+    if not m or int(m[1]) > 255 or int(m[2]) > 255 or int(m[3]) > 65535:
+        raise SystemExit(f'{text!r} is no version number MAJOR.MINOR.PATCH (at most 255.255.65535), e.g. 0.23.0')
+    return '.'.join(str(int(part)) for part in m.groups())
 
 
 def version_of_release(built):
@@ -239,8 +250,12 @@ def build(kit, out, name=None, version=None):
     msilib, schema, sequence = load_msilib()
     kit = Path(kit).resolve()
     out = Path(out).resolve()
+    if version is not None:
+        version = release_version(version)
     if (kit / 'release.json').is_file():
         product, release = release_product(kit, name)
+        if version is not None:
+            product = product._replace(comments=f'{product.name} {version}, {product.comments}')
         version = version or version_of_release(release['built'])
     else:
         product, release = playtest_product(kit, name)
@@ -298,8 +313,11 @@ def main(argv=None):
                    help='a kit folder: make_playtest_kit.py (best with --server and --python-embed) or make_release_kit.py')
     p.add_argument('--out', required=True, metavar='FILE.msi')
     p.add_argument('--name', help=f'the folder and shortcut name (default "{NAME}", a release kit "{RELEASE_NAME}")')
+    p.add_argument('--version', metavar='X.Y.Z',
+                   help='the version number of a release, shown in Apps (X4 Online counts 0.<release line>.<patch>, '
+                        'the GitHub tag is v<version>); default: the build time of the kit')
     args = p.parse_args(argv)
-    made = build(args.kit, args.out, args.name)
+    made = build(args.kit, args.out, args.name, args.version)
     print(f'{made["msi"]}: {made["files"]} files, {made["size"] // (1024 * 1024)} MiB, version {made["version"]}, product {made["product"]}')
     return 0
 
