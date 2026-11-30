@@ -708,8 +708,15 @@ class MdScriptTests(unittest.TestCase):
         # its ship, else none; the player's computer): the stock parameter with one entry more, nothing else.
         notes = ET.fromstring((DEV / defaults.MD_PATCHES['md/notifications.xml']).read_text(encoding='utf-8'))
         notice = "/mdscript/cues/cue[@name='Init']/cues/cue[@name='%s']/actions/signal_cue_instantly/@param"
-        self.assertEqual([(e.tag, e.get('sel')) for e in notes[1:]],
+        self.assertEqual([(e.tag, e.get('sel')) for e in notes[1:4]],
                          [('replace', notice % cue) for cue in ('OnDockingGranted', 'OnDockingAborted', 'OnDocked')])
+        # ...and cancels the AutoSave tree once the players are named (each PC's own autosave option and a save on one
+        # client reset it apart; issue 120's audit): a root cue, nothing else.
+        self.assertEqual([(e.tag, e.get('sel')) for e in notes[4:]], [('add', '/mdscript/cues')])
+        off, = notes[4]
+        self.assertEqual((off.tag, off.get('name'), off.get('instantiate'), off.get('checkinterval')), ('cue', 'X4LAN_SessionAutoSaveOff', None, '1s'))
+        self.assertEqual([(e.tag, e.attrib) for e in off.find('conditions')], [('check_value', {'value': 'global.$X4LAN_Players?'})])
+        self.assertEqual([(e.tag, e.attrib) for e in off.find('actions')], [('cancel_cue', {'cue': 'AutoSave'})])
         actors = (' $actors = table[ $Captain = (if @player.occupiedship and (player.entity == @player.occupiedship.pilot or '
                   'player.controlled == player.occupiedship) then player.entity else null), $Betty = player.computer ],')
         stock = X4RE_NOTIFICATIONS.read_text(encoding='utf-8') if X4RE_NOTIFICATIONS.is_file() else None

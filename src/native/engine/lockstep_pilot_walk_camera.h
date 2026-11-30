@@ -63,15 +63,52 @@
  * written), so the UI stays at the seat where the eye is, as X4's HUD stays at a seat. A head link that is not the
  * first takes the whole chain off (GetOffset skips the chain of a seated player anyway); no head link: nothing to do;
  * another class on the chain (a zoom, a cutscene): left as it is (other=). The eye with X4's head movement (the D pose,
- * peye_own_seat 0) keeps X4's chain. Status: seat_cam=on/scopes/whole (whole: the head link was not the first). */
+ * peye_own_seat 0) keeps X4's chain. Status: seat_cam=on/scopes/whole/shake (whole: the head link was not the first).
+ *
+ * An effect's camera shake (#115, 29 Nov). An effect with a shake element (EffectObject's maker, 0xd651b9: 0xb0 bytes,
+ * U::ShakingCameraMovementController) puts a shaking link on X4's camera chain, and the effects of slot 1's shots and hits
+ * are made near view point 1, slot 1's ship, on every client (lockstep_region_camera.h, the effects' camera). On client k
+ * that link made the chain 'other': the scope left it whole, head link and shake, and both landed on the world-space UI
+ * while slot 1 fired on its targets. The release check's hud fight (three clients, rk22 and the release line): clients 2
+ * and 3, flying in another sector, saw their whole UI turn by about 9 degrees of yaw for as long as slot 1's trigger was
+ * held on a target (0.10-0.12 of the window; the cockpit and the world still), walk_cam other= rising exactly then with
+ * vtable 0x2bae680; nothing of it with fire=False, with the trigger held at nothing, or with slot 1 only shot at; the
+ * render-only frames, the shots' and the own ship's prediction, the gate's aim assist and the zoom pulse all off: still.
+ * Now a shaking link is one of the chain's known classes: the walking rule takes the chain off as before, and a seated
+ * slot's chain with a shake in it comes off whole in the scope (as with a head link that is not first: GetOffset skips a
+ * seated player's chain anyway), so client k's UI stays at its seat while slot 1's shots shake slot 1's camera; X4's own
+ * player 1 keeps its shake. Counted shake=. Every effect adds its own link: in a fight the chain held more than the walk's
+ * first bound of 8 links (the proof's first run, 30 Nov: other= rising with no class named, the UI still turning), and a
+ * big battle stacks more than any bound. So the walk goes up to PWCAM_LINKS (a guard against a loop, X4's own seated chain
+ * has two links) and a chain longer than that, every link seen of a known class, comes off whole in the scope as well
+ * (walking or seated), counted long=.
+ * The shakes' age (30 Nov). X4 ages a shake out of the chain at the camera's render (U::Camera slot 3, 0x983160): it asks
+ * every link's slot 54 whether it is over (the shake's 0x977bf0: its curve at the frame's time; the head's and the UI
+ * anchor's 0xb38c0: never) and takes a finished one off (0x675f50 with free=1, the link's next into the camera's +0x20 or
+ * into the link before it). That render runs in the scope, and with the chain off there client k's shakes never went: in
+ * the proof's second run every seated scope from slot 1's first hits to the end saw a shake and then more than 64 links.
+ * Keeping the chain on for the render and skipping it only in the UI's camera rotation (U::Camera::UICameraBridge,
+ * 0x978750) still let the UI turn (+0.12 of the window: the shakes sit in front of the head link, and the UI's rotation
+ * has another reader of the chain). So the scope keeps the chain off, and at its exit, with X4's chain back, does what the
+ * render would have done: every shaking link that its own slot 54 calls finished goes, through X4's 0x675f50, the same
+ * unlink as the render's, on the scope's thread in the same frame (the head and the anchor answer never, so only shakes are
+ * asked). A fault in it ends the ageing (counted). Counted aged=. Not yet (parity): the shake of client k's own shots and
+ * hits, which X4 makes for view point 1's camera only. Status seat_cam=on/scopes/whole/shake/long, cam_aged=aged/faults. */
 #define PWCAM_CHAIN 0x20u                 /* Camera: its movement controller chain */
 #define PWCAM_NEXT 0x80u                  /* a controller: the next link (9828a0) */
-#define PWCAM_LINKS 8u
+#define PWCAM_LINKS 64u                   /* the walk's bound: a loop guard (X4's seated chain: 2 links, plus a shake per effect) */
 #define PWCAM_UIANCHOR_VTABLE 0x2b34cb0u  /* U::UIAnchorCameraMovementController (class 0xc) */
 #define PWCAM_HEAD_VTABLE 0x2bae898u      /* U::CockpitHeadCameraMovementController (class 7) */
+#define PWCAM_SHAKE_VTABLE 0x2bae680u     /* U::ShakingCameraMovementController: an effect's shake (made at 0xd651b9) */
+#define PWCAM_SHAKE_ISA 0x977b20u         /* its IsOfClass */
 #define PWCAM_ISA_SLOT 3u                 /* vtable +0x18: IsOfClass */
 #define PWCAM_POSE_SLOT 6u                /* vtable +0x30: the pose (CameraMovementController 986a10) */
 #define PWCAM_POSE_FN 0x986a10u
+#define PWCAM_FINISHED_SLOT 54u           /* vtable +0x1b0: over at the frame's time (the render's test, 0x983186) */
+#define PWCAM_SHAKE_FINISHED 0x977bf0u    /* the shake's: its curve (+0x98) at TLS+0x300 */
+#define PWCAM_NEVER 0xb38c0u              /* the head's and the UI anchor's: xor al,al / ret */
+#define PWCAM_DETACH 0x675f50u            /* a link off (its owner told), freed with free=1; returns its next */
+#define PWCAM_AGE_LINKS 4096u             /* the ageing walk's bound: a loop guard */
 static const struct {unsigned rva,size;const char *sha;} pwcam_pin_table[]={
     {0x97a300u,0x1d0u,"917a4cccca3ee8fb79c3b118ecfa6c2741423b2c097b21402f420f56abe5729e"},   /* Camera::GetOffset: the chain's test */
     {0x97c140u,0x1f4u,"94efbaaf5b7548c876d7e17596cca2682403186e105f242bd7c4e2a7e8974089"},   /* the camera's zoom */
@@ -82,33 +119,51 @@ static const struct {unsigned rva,size;const char *sha;} pwcam_pin_table[]={
     {0x6f7d90u,0x1bu,"74b3c12ed261ee88a9028dd909f60194012cea9f2291e921e726f2e1758d662a"},    /* class 0xc's IsOfClass */
     {0x9778e0u,0x1bu,"df61489cf196cab0497d8707664da8785fd601151084783f7fdd187f75b444c1"},    /* class 7's IsOfClass */
     {0xd83220u,0xfdu,"53a8b16b72bb867d2eb6a54d59ea18a15bd1c623533de2237c6418a550c10582"},    /* a seated head: +0x590, then the chain */
-    {0x574ef0u,0x374u,"53298edf586526542c5be1645cf4d32b60fa9f25a6c08adc5f8726180f4612f2"}};  /* the HUD scene: the seat's anchor */
+    {0x574ef0u,0x374u,"53298edf586526542c5be1645cf4d32b60fa9f25a6c08adc5f8726180f4612f2"},   /* the HUD scene: the seat's anchor */
+    {PWCAM_SHAKE_ISA,0x1bu,"6aac676a9db96e40818779b388e21a2e868c7af92042ac5431ec42acdb0106a1"},   /* the shake's IsOfClass */
+    {0x983160u,0x90u,"836356ec10902976037a4402f802f874550010331b092157fc964c0b7223c9db"},        /* the render: finished links off */
+    {PWCAM_SHAKE_FINISHED,0x31u,"18eb296b3f5dd510b23acaea0d13fc7802954915caa388dd8cbd16b89a3bd950"},  /* the shake: over? */
+    {PWCAM_DETACH,0x40u,"2b59b63ab1e14d481156a4b77b64e4dfc3a5168e2a1fa91e553393fa31f2e39a"}};   /* a link off and freed */
 #define PWCAM_PIN_COUNT (sizeof(pwcam_pin_table)/sizeof(*pwcam_pin_table))
 static int pwcam_on,pwcam_asked;          /* armed on a client of slot 2..N; asked (gate.pilot_present_walk_camera) */
 static int pwcam_seat_on,pwcam_seat_asked;   /* the same for a seated slot (gate.pilot_present_seat_camera) */
-static const void *pwcam_vtables[2];      /* the image's two vtables, a test's */
+static const void *pwcam_vtables[3];      /* the image's vtables (UI anchor, head, shake), a test's */
 static unsigned char *pwcam_camera,*pwcam_saved,*pwcam_put;   /* the camera, X4's chain, what the scope put there */
 static int pwcam_open;
 static unsigned pwcam_other_vtable;
-static volatile LONG64 pwcam_scopes,pwcam_other,pwcam_lost,pwcam_seat_scopes,pwcam_seat_whole;
+static volatile LONG64 pwcam_scopes,pwcam_other,pwcam_lost,pwcam_seat_scopes,pwcam_seat_whole,pwcam_seat_shake,pwcam_long;
+typedef void *(*pwcam_detach_fn)(void *link,unsigned char free);
+typedef unsigned char (*pwcam_finished_fn)(void *link);
+static pwcam_detach_fn pwcam_detach;      /* X4's 0x675f50 (a test's); NULL: no ageing */
+static int pwcam_age_stopped;             /* after a fault in it */
+static volatile LONG64 pwcam_aged,pwcam_age_faults;
 /* The pins and the two vtables' slots as X4 has them; 1 = usable. */
 static int pwcam_pins(void) {
     for(unsigned i=0;i<PWCAM_PIN_COUNT;i++) if(!hash_ok(image+pwcam_pin_table[i].rva,pwcam_pin_table[i].size,pwcam_pin_table[i].sha)) {pin_failed_rva=pwcam_pin_table[i].rva;return 0;}
-    void *const *a=(void *const*)(image+PWCAM_UIANCHOR_VTABLE),*const *h=(void *const*)(image+PWCAM_HEAD_VTABLE);
-    if(a[PWCAM_ISA_SLOT]!=(void*)(image+0x6f7d90u) || h[PWCAM_ISA_SLOT]!=(void*)(image+0x9778e0u) ||
-       a[PWCAM_POSE_SLOT]!=(void*)(image+PWCAM_POSE_FN) || h[PWCAM_POSE_SLOT]!=(void*)(image+PWCAM_POSE_FN)) {pin_failed_rva=PWCAM_UIANCHOR_VTABLE;return 0;}
-    pwcam_vtables[0]=image+PWCAM_UIANCHOR_VTABLE;pwcam_vtables[1]=image+PWCAM_HEAD_VTABLE;
+    void *const *a=(void *const*)(image+PWCAM_UIANCHOR_VTABLE),*const *h=(void *const*)(image+PWCAM_HEAD_VTABLE),
+         *const *k=(void *const*)(image+PWCAM_SHAKE_VTABLE);
+    if(a[PWCAM_ISA_SLOT]!=(void*)(image+0x6f7d90u) || h[PWCAM_ISA_SLOT]!=(void*)(image+0x9778e0u) || k[PWCAM_ISA_SLOT]!=(void*)(image+PWCAM_SHAKE_ISA) ||
+       a[PWCAM_POSE_SLOT]!=(void*)(image+PWCAM_POSE_FN) || h[PWCAM_POSE_SLOT]!=(void*)(image+PWCAM_POSE_FN) ||
+       k[PWCAM_POSE_SLOT]!=(void*)(image+PWCAM_POSE_FN)) {pin_failed_rva=PWCAM_UIANCHOR_VTABLE;return 0;}
+    static const unsigned char never[]={0x32,0xc0,0xc3};
+    if(a[PWCAM_FINISHED_SLOT]!=(void*)(image+PWCAM_NEVER) || h[PWCAM_FINISHED_SLOT]!=(void*)(image+PWCAM_NEVER) ||
+       k[PWCAM_FINISHED_SLOT]!=(void*)(image+PWCAM_SHAKE_FINISHED) || memcmp(image+PWCAM_NEVER,never,sizeof(never))) {pin_failed_rva=PWCAM_SHAKE_VTABLE;return 0;}
+    pwcam_detach=(pwcam_detach_fn)(void*)(image+PWCAM_DETACH);
+    pwcam_vtables[0]=image+PWCAM_UIANCHOR_VTABLE;pwcam_vtables[1]=image+PWCAM_HEAD_VTABLE;pwcam_vtables[2]=image+PWCAM_SHAKE_VTABLE;
     return 1;
 }
-/* The chain holds only what X4's stand-up takes off (at most PWCAM_LINKS links); 0 with the first other vtable. */
-static int pwcam_seated_chain(unsigned char *head,const void **other) {
+/* The chain holds only what X4's stand-up takes off and effects' shakes; 0 with the first other vtable. *shake: a shaking
+ * link is on it; *longer: more than PWCAM_LINKS links (or a loop), every one seen of those classes. */
+static int pwcam_seated_chain(unsigned char *head,const void **other,int *shake,int *longer) {
     unsigned char *link=head;
+    *shake=0;*longer=0;
     for(unsigned n=0;link && n<PWCAM_LINKS;n++) {
         void *vt=NULL;
-        if(!read_local(link,&vt,8) || (vt!=pwcam_vtables[0] && vt!=pwcam_vtables[1])) {*other=vt;return 0;}
+        if(!read_local(link,&vt,8) || (vt!=pwcam_vtables[0] && vt!=pwcam_vtables[1] && (!pwcam_vtables[2] || vt!=pwcam_vtables[2]))) {*other=vt;return 0;}
+        if(pwcam_vtables[2] && vt==pwcam_vtables[2]) *shake=1;
         if(!read_local(link+PWCAM_NEXT,&link,8)) {*other=NULL;return 0;}
     }
-    if(link) {*other=NULL;return 0;}
+    if(link) *longer=1;   /* on client k a long chain comes off whole: its shakes would land on the UI */
     return 1;
 }
 /* The head link's place on a chain of the two classes: 0 the first, 1.. later, -1 none. */
@@ -128,30 +183,58 @@ static void pwcam_enter(unsigned char *camera,const pslot_slot *s) {
     pwcam_open=0;
     const int walk=pwcam_on && s->walking && peye_walk_fpc,seat=!walk && pwcam_seat_on && peye_seat_mode;
     if(!camera || !peye_published || !(walk || seat)) return;
-    unsigned char *head=*(unsigned char *volatile*)(camera+PWCAM_CHAIN),*put=NULL;const void *other=NULL;
+    unsigned char *head=*(unsigned char *volatile*)(camera+PWCAM_CHAIN),*put=NULL;const void *other=NULL;int shake=0,longer=0;
     if(!head) return;   /* nothing to take off */
-    if(!pwcam_seated_chain(head,&other)) {
+    if(!pwcam_seated_chain(head,&other,&shake,&longer)) {
         InterlockedIncrement64(&pwcam_other);
         pwcam_other_vtable=other && image && (const unsigned char*)other>=image?(unsigned)((const unsigned char*)other-image):0;
         return;
     }
-    const int at=seat?pwcam_head_at(head):0;
-    if(at<0) return;   /* seated without a head link: no head movement to keep off the UI */
-    if(seat && !at && !read_local(head+PWCAM_NEXT,&put,8)) return;   /* the head first: the chain from its next link */
+    const int whole=shake || longer;   /* a shake or a long chain on a seated chain: the whole chain off */
+    const int at=seat && !whole?pwcam_head_at(head):0;
+    if(at<0) return;   /* seated without a head link or a shake: no head movement to keep off the UI */
+    if(seat && !whole && !at && !read_local(head+PWCAM_NEXT,&put,8)) return;   /* the head first: the chain from its next link */
     if(InterlockedCompareExchangePointer((void *volatile*)(camera+PWCAM_CHAIN),put,head)!=head) return;
     pwcam_camera=camera;pwcam_saved=head;pwcam_put=put;pwcam_open=1;
-    InterlockedIncrement64(!seat?&pwcam_scopes:at?&pwcam_seat_whole:&pwcam_seat_scopes);
+    InterlockedIncrement64(longer?&pwcam_long:!seat?&pwcam_scopes:shake?&pwcam_seat_shake:at?&pwcam_seat_whole:&pwcam_seat_scopes);
 }
 /* In pres_leave: slot 1's chain back where X4 keeps it (a value X4 wrote in the scope stays X4's, counted lost). */
+/* With X4's chain back: what the camera's render does first (0x983160), for the shaking links: a finished one off. */
+static void pwcam_age(unsigned char *camera) {
+    if(!pwcam_detach || pwcam_age_stopped || !pwcam_vtables[2]) return;
+    __try {
+        unsigned char *link=*(unsigned char *volatile*)(camera+PWCAM_CHAIN);
+        for(unsigned n=0;link && n<PWCAM_AGE_LINKS;n++) {
+            void *const *vt=NULL;unsigned char *next=NULL;
+            if(!read_local(link,&vt,8) || !read_local(link+PWCAM_NEXT,&next,8)) return;
+            if((const void*)vt==pwcam_vtables[2] && ((pwcam_finished_fn)vt[PWCAM_FINISHED_SLOT])(link)) {
+                unsigned char *volatile *at=(unsigned char *volatile*)(camera+PWCAM_CHAIN);
+                for(unsigned m=0;*at && *at!=link && m<PWCAM_AGE_LINKS;m++) at=(unsigned char *volatile*)(*at+PWCAM_NEXT);
+                if(*at!=link) return;   /* not on the chain any more */
+                *at=(unsigned char*)pwcam_detach(link,1);   /* as the render: the next link where this one was */
+                InterlockedIncrement64(&pwcam_aged);
+                link=*at;continue;
+            }
+            link=next;
+        }
+    }
+    __except(GetExceptionCode()==EXCEPTION_ACCESS_VIOLATION?EXCEPTION_EXECUTE_HANDLER:EXCEPTION_CONTINUE_SEARCH) {
+        pwcam_age_stopped=1;InterlockedIncrement64(&pwcam_age_faults);
+    }
+}
 static void pwcam_leave(void) {
     if(!pwcam_open) return;
     pwcam_open=0;
-    if(InterlockedCompareExchangePointer((void *volatile*)(pwcam_camera+PWCAM_CHAIN),pwcam_saved,pwcam_put)!=pwcam_put) InterlockedIncrement64(&pwcam_lost);
+    if(InterlockedCompareExchangePointer((void *volatile*)(pwcam_camera+PWCAM_CHAIN),pwcam_saved,pwcam_put)!=pwcam_put) {InterlockedIncrement64(&pwcam_lost);return;}
+    pwcam_age(pwcam_camera);   /* the render ran without the chain: its shakes' age now */
 }
-static void pwcam_reset(void) {pwcam_open=0;pwcam_camera=pwcam_saved=pwcam_put=NULL;pwcam_scopes=pwcam_other=pwcam_lost=pwcam_seat_scopes=pwcam_seat_whole=0;pwcam_other_vtable=0;}
+static void pwcam_reset(void) {pwcam_open=0;pwcam_camera=pwcam_saved=pwcam_put=NULL;pwcam_scopes=pwcam_other=pwcam_lost=pwcam_seat_scopes=pwcam_seat_whole=pwcam_seat_shake=pwcam_long=0;pwcam_other_vtable=0;
+    pwcam_aged=pwcam_age_faults=0;pwcam_age_stopped=0;}
 static int pwcam_status(char *out,size_t capacity) {
     int n=snprintf(out,capacity," walk_cam=%d/%lld/%lld/%lld",pwcam_on,(long long)pwcam_scopes,(long long)pwcam_other,(long long)pwcam_lost);
     if(n>0 && (size_t)n<capacity && pwcam_other_vtable) n+=snprintf(out+n,capacity-(size_t)n,"/%x",pwcam_other_vtable);
-    if(n>0 && (size_t)n<capacity) n+=snprintf(out+n,capacity-(size_t)n," seat_cam=%d/%lld/%lld",pwcam_seat_on,(long long)pwcam_seat_scopes,(long long)pwcam_seat_whole);
+    if(n>0 && (size_t)n<capacity) n+=snprintf(out+n,capacity-(size_t)n," seat_cam=%d/%lld/%lld/%lld/%lld",pwcam_seat_on,(long long)pwcam_seat_scopes,(long long)pwcam_seat_whole,
+                                              (long long)pwcam_seat_shake,(long long)pwcam_long);
+    if(n>0 && (size_t)n<capacity) n+=snprintf(out+n,capacity-(size_t)n," cam_aged=%lld/%lld",(long long)pwcam_aged,(long long)pwcam_age_faults);
     return n>0 && (size_t)n<capacity?n:0;
 }

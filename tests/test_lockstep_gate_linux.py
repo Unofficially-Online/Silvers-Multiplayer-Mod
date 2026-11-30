@@ -330,6 +330,7 @@ class LiveRunner(unittest.TestCase):
             self.assertIn('/tmp/EGOSOFT_X4.lock', command)
             self.assertNotIn('/dev/shm', command)
 
+    @unittest.skipUnless(platform.system() == 'Linux', 'the namespace command needs Linux (its user from pwd)')
     def test_confined_steam_shared_memory_is_bound_over_dev_shm(self):
         """run --shm (snap Steam): the directory replaces /dev/shm after the /dev bind, before the case binds."""
         live = load_tool('linux_gate_live')

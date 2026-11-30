@@ -222,7 +222,7 @@ class Sessions(unittest.TestCase):
         with self.assertRaises(SystemExit):   # starts without player counts
             release_kit.main(['--gate-dll', str(self.gate), '--out', str(self.base / 'x'), '--prebuild-starts', 'terran1'])
 
-    @unittest.skipUnless(msilib, 'msilib: Windows, Python 3.12 or older')
+    @unittest.skipUnless(msilib, 'needs msilib (Windows, Python 3.12 or older)')
     def test_the_installer_installs_the_shipped_sessions_only(self):
         embed = self.base / 'embed.zip'
         with zipfile.ZipFile(embed, 'w') as archive:

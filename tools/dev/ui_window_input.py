@@ -24,22 +24,25 @@ import time
 from ctypes import wintypes
 from pathlib import Path
 
-ctypes.windll.shcore.SetProcessDpiAwareness(2)
-u = ctypes.windll.user32
-k = ctypes.windll.kernel32
-psapi = ctypes.windll.psapi
-u.PostMessageW.argtypes = [wintypes.HWND, wintypes.UINT, wintypes.WPARAM, wintypes.LPARAM]
-u.GetClientRect.argtypes = [wintypes.HWND, ctypes.POINTER(wintypes.RECT)]
-u.ClientToScreen.argtypes = [wintypes.HWND, ctypes.POINTER(wintypes.POINT)]
-u.MapVirtualKeyW.argtypes = [wintypes.UINT, wintypes.UINT]
-k.OpenProcess.restype = wintypes.HANDLE
-k.OpenProcess.argtypes = [wintypes.DWORD, wintypes.BOOL, wintypes.DWORD]
-k.VirtualAllocEx.restype = ctypes.c_void_p
-k.VirtualAllocEx.argtypes = [wintypes.HANDLE, ctypes.c_void_p, ctypes.c_size_t, wintypes.DWORD, wintypes.DWORD]
-k.VirtualProtectEx.argtypes = [wintypes.HANDLE, ctypes.c_void_p, ctypes.c_size_t, wintypes.DWORD, ctypes.POINTER(wintypes.DWORD)]
-k.WriteProcessMemory.argtypes = [wintypes.HANDLE, ctypes.c_void_p, ctypes.c_void_p, ctypes.c_size_t, ctypes.POINTER(ctypes.c_size_t)]
-k.ReadProcessMemory.argtypes = [wintypes.HANDLE, ctypes.c_void_p, ctypes.c_void_p, ctypes.c_size_t, ctypes.POINTER(ctypes.c_size_t)]
-psapi.EnumProcessModules.argtypes = [wintypes.HANDLE, ctypes.POINTER(ctypes.c_void_p), wintypes.DWORD, ctypes.POINTER(wintypes.DWORD)]
+if sys.platform == 'win32':
+    ctypes.windll.shcore.SetProcessDpiAwareness(2)
+    u = ctypes.windll.user32
+    k = ctypes.windll.kernel32
+    psapi = ctypes.windll.psapi
+    u.PostMessageW.argtypes = [wintypes.HWND, wintypes.UINT, wintypes.WPARAM, wintypes.LPARAM]
+    u.GetClientRect.argtypes = [wintypes.HWND, ctypes.POINTER(wintypes.RECT)]
+    u.ClientToScreen.argtypes = [wintypes.HWND, ctypes.POINTER(wintypes.POINT)]
+    u.MapVirtualKeyW.argtypes = [wintypes.UINT, wintypes.UINT]
+    k.OpenProcess.restype = wintypes.HANDLE
+    k.OpenProcess.argtypes = [wintypes.DWORD, wintypes.BOOL, wintypes.DWORD]
+    k.VirtualAllocEx.restype = ctypes.c_void_p
+    k.VirtualAllocEx.argtypes = [wintypes.HANDLE, ctypes.c_void_p, ctypes.c_size_t, wintypes.DWORD, wintypes.DWORD]
+    k.VirtualProtectEx.argtypes = [wintypes.HANDLE, ctypes.c_void_p, ctypes.c_size_t, wintypes.DWORD, ctypes.POINTER(wintypes.DWORD)]
+    k.WriteProcessMemory.argtypes = [wintypes.HANDLE, ctypes.c_void_p, ctypes.c_void_p, ctypes.c_size_t, ctypes.POINTER(ctypes.c_size_t)]
+    k.ReadProcessMemory.argtypes = [wintypes.HANDLE, ctypes.c_void_p, ctypes.c_void_p, ctypes.c_size_t, ctypes.POINTER(ctypes.c_size_t)]
+    psapi.EnumProcessModules.argtypes = [wintypes.HANDLE, ctypes.POINTER(ctypes.c_void_p), wintypes.DWORD, ctypes.POINTER(wintypes.DWORD)]
+else:   # imported elsewhere for its constants (the plan checks of station_build_test run on Linux too); its input needs Win32
+    u = k = psapi = None
 WM_MOUSEMOVE, WM_LDOWN, WM_LUP, WM_LDBL, WM_RDOWN, WM_RUP, WM_KEYDOWN, WM_KEYUP, WM_WHEEL = 0x200, 0x201, 0x202, 0x203, 0x204, 0x205, 0x100, 0x101, 0x20A
 IAT = {'GetCursorPos': 0x1bc1918, 'SetCursorPos': 0x1bc1920, 'GetForegroundWindow': 0x1bc1948}      # X4 9.00 import slots (RVA)
 STATE = Path(__file__).resolve().parents[2] / '.local' / 'ui-window-input'

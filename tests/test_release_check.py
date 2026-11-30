@@ -950,6 +950,77 @@ class StaleState(unittest.TestCase):
                     relay.kill()
 
 
+class Limits(unittest.TestCase):
+    """Every wait of the tool has a time limit (CI, 30 Nov: a lock wait hung the Linux job): at the limit it refuses."""
+
+    def test_another_run_of_the_tree_is_waited_for_up_to_the_limit(self):
+        import subprocess
+        with tempfile.TemporaryDirectory() as d:
+            tree = Path(d) / 'tree-y'
+            tree.mkdir()
+            old_work = rc.WORK
+            rc.WORK = Path(d) / 'work'
+            owner = subprocess.Popen([sys.executable, '-c', 'import time; time.sleep(60)'])
+            try:
+                path = rc.WORK / 'tree-locks' / 'tree-y'
+                path.mkdir(parents=True)
+                (path / 'pid').write_text(str(owner.pid), encoding='utf-8')
+                started = time.time()
+                with self.assertRaises(RuntimeError):
+                    with rc.TreeLock(tree, log=lambda s: None, poll=0.05, limit=0.3):
+                        pass
+                self.assertLess(time.time() - started, 30)
+                self.assertTrue(path.exists())                    # the other run's lock stays
+            finally:
+                owner.kill()
+                owner.wait()
+                rc.WORK = old_work
+
+    def test_a_pid_is_alive_or_gone_without_psutil(self):
+        import builtins
+        import subprocess
+        real = builtins.__import__
+
+        def no_psutil(name, *args, **kw):
+            if name == 'psutil':
+                raise ImportError(name)
+            return real(name, *args, **kw)
+        dead = subprocess.Popen([sys.executable, '-c', 'pass'])
+        dead.wait()
+        with mock.patch('builtins.__import__', no_psutil):
+            self.assertTrue(rc.pid_alive(os.getpid()))
+            self.assertFalse(rc.pid_alive(dead.pid))
+
+    def test_the_capture_profile_is_waited_for_up_to_the_limit(self):
+        with tempfile.TemporaryDirectory() as d:
+            gate = Path(d) / 'capture-45841'
+            with mock.patch.object(rc, 'captures_running', return_value=[1234]):
+                with self.assertRaises(RuntimeError):
+                    rc.take_capture_gate(gate, limit=0, poll=0)
+            self.assertFalse(gate.exists())
+            with mock.patch.object(rc, 'captures_running', return_value=[]):
+                rc.take_capture_gate(gate, limit=0, poll=0)
+            self.assertTrue(gate.is_dir())
+
+    def test_disk_and_memory_are_waited_for_up_to_the_limit(self):
+        with mock.patch.object(rc, 'disk_free_gb', return_value=1.0):
+            with self.assertRaises(RuntimeError):
+                rc.wait_for_disk(50, log=lambda s: None, poll=0, limit=0)
+        with mock.patch.object(rc, 'memory_free_gb', return_value=1.0):
+            with self.assertRaises(RuntimeError):
+                rc.wait_for_memory(24, log=lambda s: None, poll=0, limit=0)
+
+    def test_a_lock_wait_without_a_deadline_has_one(self):
+        with tempfile.TemporaryDirectory() as d:
+            for lock in ('x4-a', 'x4-b', 'x4-c', 'x4-d'):
+                (Path(d) / lock).mkdir()                      # every slot taken
+            run = rc.Locks('waiting', 'test', root=d, log=lambda s: None, poll=0)
+            with mock.patch.object(rc, 'LOCK_WAIT_LIMIT', 0):
+                with self.assertRaises(TimeoutError):
+                    run.acquire('two')
+            run.done()
+
+
 class LockSlots(unittest.TestCase):
     def test_a_run_limited_to_some_slots(self):
         with tempfile.TemporaryDirectory() as d:

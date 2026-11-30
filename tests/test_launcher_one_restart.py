@@ -246,17 +246,13 @@ class SteamHost(Case):
         kit = netkit.Kit(fakes.release_kit(self.root / 'kit'))
         helper = self.helper(kit)
         seen = []
+        state, set_phase = helper.flow.state, helper.flow.state.set
 
-        def watch():   # what the page shows while the session is made
-            while not seen or seen[-1][0] != 'restart':
-                _stamp, phase, lines, fields = helper.flow.state.view()
-                if not seen or seen[-1][:2] != (phase, lines):
-                    seen.append((phase, lines, fields))
-                time.sleep(0.01)
-        watcher = threading.Thread(target=watch, daemon=True)
-        watcher.start()
+        def record(phase, lines, **fields):   # what the page is given while the session is made, every phase as it is set
+            set_phase(phase, lines, **fields)
+            seen.append((phase, tuple(lines), fields))
+        state.set = record
         request = self.hand_over(helper, 'HOST|1|3|Friday')
-        watcher.join(5)
         self.assertEqual([(entry['players'], entry['beside'], entry['steam_x4_open']) for entry in self.made],
                          [(3, True, True)])                                  # beside the Steam-started X4, which was open
         preparing = [lines for phase, lines, _fields in seen if phase == 'preparing']
@@ -672,7 +668,8 @@ class Play(unittest.TestCase):
         self.assertEqual(len(self.seconds), 2)
 
     def test_steams_play_through_x4_online_and_single_player(self):
-        command = ['D:\\Steam\\steamapps\\common\\X4 Foundations\\X4.exe', '-skipintro']
+        game = Path('D:/Steam/steamapps/common/X4 Foundations')    # D:\\Steam\\... on Windows
+        command = [str(game / 'X4.exe'), '-skipintro']
 
         def second(kit, snapshot, extra=()):
             mark = Path(extra[extra.index('--single-player-mark') + 1])
@@ -686,9 +683,10 @@ class Play(unittest.TestCase):
         self.assertEqual(self.runs, [])                                     # the multiplayer page only
         self.single = True
         steamplay.steam_play(self.kit, command, owner=lambda: None, start_second=second, run=run)
-        self.assertEqual(self.runs, [(command, 'D:\\Steam\\steamapps\\common\\X4 Foundations')])   # Steam's own command
+        self.assertEqual(self.runs, [(command, str(game))])                  # Steam's own command, in X4's folder
         self.assertFalse((self.kit / 'repo' / '.local' / 'single-player.mark').exists())
 
+    @unittest.skipUnless(sys.platform == 'win32', 'NTFS junctions: Windows only')   # the views are junctions (game.create_view)
     def test_uninstall_takes_out_steam_and_the_views(self):
         from lockstep.launcher import game
         lanes = self.folder.path / 'x4ls-lanes'

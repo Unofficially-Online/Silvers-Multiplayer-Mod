@@ -3665,6 +3665,42 @@ Gains, the laptop alone, solo, the rk9 save with the perf flight, seven path hel
 - With two clients on the laptop (G3 against F3, both keys on against path_parallel alone): 27.7 -> 28.8 ticks/s.
 Not run yet: a hot join, the Linux gate (Windows-only), a session between two PCs.
 
+## Another player's fire turned the UI: an effect's camera shake on the chain (29-30 Nov; three clients on one PC)
+
+User report (#115, the showcase's spread4, rk22): "a movement bug where the UI moves based on another player's movement";
+later, live: "the HUD glitch is triggered when you fire guns at a locked target".
+
+- **What it looked like.** On a client k flying straight elsewhere, the whole world-space UI (speed arc, brackets, tutorial
+  box, radar, mission panel, call window, subtitles) turned by about 9 degrees of yaw with a slight roll, while the cockpit
+  and the world stayed still, for as long as player 1's trigger was held on a target. The release check's hud fight
+  (`release_check.py hud --fight on`, three clients, slot 1 fighting four Xenon fighters by the ship control, slots 2 and 3
+  on X4's docking autopilot in another sector): 0.10-0.12 of the window on clients 2 and 3, in every run on rk22.
+- **What it was not** (one fight each, all still sliding): the zoom pulse of a gun's shot (0x97ce80, muted), the gate's aim
+  assist, the midstep frame, the shots' and the own ship's prediction, every render-only frame. Not with fire=False, not
+  with the trigger held at nothing, not with slot 1 only shot at. The HUD's anchor scene, Universe's UI anchor and the
+  published poses (sampled every 0.33 s) stayed as at rest.
+- **Why.** X4's effects of player 1's shots and hits, made near view point 1 on every client, put a shaking link
+  (U::ShakingCameraMovementController, vtable 0x2bae680, made at 0xd651b9) in front of the camera's chain, one per effect.
+  The seated-camera rule (`native_gate_pilot_present_seat_camera`, lockstep_pilot_walk_camera.h) left a chain with an
+  unknown class whole, so on client k X4's head link and the shakes landed on the UI. `walk_cam` other= rose exactly in
+  player 1's firing stretches, with that vtable.
+- **The fix** (same setting, a default; branch contrib/ferrite-ui-bridge): a seated chain with a shake comes off whole in the
+  presentation scope, and at the scope's exit, with X4's chain back, the gate does what X4's camera render does first
+  (0x983160) and which ran without the chain: every shake that its own test (slot 54: its curve at the frame's time) calls
+  finished goes through X4's unlink (0x675f50). Client 1 keeps X4's own shake. Status `seat_cam=on/scopes/whole/shake/long`,
+  `cam_aged=aged/faults`.
+- **Three wrong turns on the way.** v1 gave up at chains of more than 8 links (every hit adds one). v2 took the chain off in
+  the scope but let the shakes pile up (X4 ages them out at the render, inside the scope): from player 1's first hits on,
+  every seated scope saw more than 64 links. v3 kept the chain on and hid it only from the UI's camera rotation
+  (UICameraBridge, 0x978750): the UI still turned (+0.12), so the UI's rotation reads the chain somewhere else too.
+- **Proof:** release check hud, three clients, contrib/ferrite-ui-bridge on the release line with the ship control (30 Nov).
+  Slot 1 fighting (fix4A): clients 2 and 3 -0.000/-0.006 and +0.001/-0.009 of the window (rk22 0.10-0.12; at most 0.020),
+  slot 1's own HUD 0.064 (X4's shake and turn), in sync. The camera chain read every 0.25 s on all three clients: two links at
+  rest, up to 11 in the fight, two again after it, no shake left at the end, client 1 and clients 2 and 3 alike
+  (cam_aged=360 on each of clients 2 and 3, no fault). Slot 2 fighting (fix4slot2): clients 1 and 3 -0.003/+0.001 and
+  -0.001/-0.008, slot 2's own HUD 0.042, in sync (slot 2's fire makes no shake: X4 makes them for view point 1's camera).
+- Not yet: the shake of client k's own shots and hits (X4 makes it for view point 1's camera only).
+
 ## Not yet
 
 - **Two PCs: built and run on one PC through the LAN address, not yet between two PCs.** See "Two PCs" above.

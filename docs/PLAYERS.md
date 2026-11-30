@@ -180,8 +180,10 @@ the UI write census saw only presentation calls.
    - not local: `player.isscreenshotmode` (35 conditions: call videos, stories) reads a static string of X4.exe
      9.00 that only its destructor writes, false everywhere (it is not the HUD-off key); `player.isinconversation`,
      `player.isinfullscreencutscene` and `player.conversationactor` read the simulation; `player.debug` is constant;
-   - open: `player.autosave.factor` and `event_game_saved` in md/notifications.xml's AutoSave tree (each PC's own
-     autosave option; a save on one client resets it there); `player.computer.isspeaking` in md/npc_usecases.xml;
+   - fixed: `player.autosave.factor`, `player.autosave.available` and `event_game_saved` in md/notifications.xml's
+     AutoSave tree (each PC's own autosave option; a save or a load on one client resets it there):
+     `native_gate_quiet_notifications.xml` cancels the tree in a session, which saves by its own periodic saves;
+   - open: `player.computer.isspeaking` in md/npc_usecases.xml;
    - tutorial starts only (none is offered in a session): md/scenario_tutorials.xml and md/tutorial_*.xml read
      `player.camera.yaw/pitch/zoom`, `player.holomap.*` (map open, targets, filters, editors), `player.input.*`
      (controller, mouse steering, first person, joystick, shoot at cursor) and `player.isdockuiactive`;

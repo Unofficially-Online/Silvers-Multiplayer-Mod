@@ -87,6 +87,15 @@ from pathlib import Path
 ROOT = Path(__file__).resolve().parents[2]
 DEV = ROOT / 'tools/dev'
 WORK = ROOT / '.local/release-check'
+# Every wait of this tool has a time limit (CI, 30 Nov: a wait for a lock whose owner it could not see hung the Linux job
+# for 33 minutes); a wait that runs out stops the run with its reason instead of hanging.
+LOCK_WAIT_LIMIT = 12 * 3600        # the PC's slots (C:/x4ls-locks) and another run of the same tree: the queue can be long
+CAPTURE_WAIT_LIMIT = 2 * 3600      # another session's capture X4 on the capture profile
+RESOURCE_WAIT_LIMIT = 6 * 3600     # free disk space and free memory
+RUN_LIMIT = 12 * 3600              # one x4ls play without a timeout of its own
+COMMAND_LIMIT = 2 * 3600           # one x4ls command without a timeout of its own (a session made, a clean)
+GIT_LIMIT = 600                    # git rev-parse / archive of this checkout
+KILL_LIMIT = 60                    # taskkill
 
 # ---------------------------------------------------------------------------------------------------------------------
 # Reading client logs. X4 stamps a line with the seconds since its start ("[=ERROR=] 815.93 [X4LAN] ..."); a batch of
@@ -559,13 +568,15 @@ class Locks:
             (self.root / 'want-both.txt').write_text(chr(10).join([self.name] + rest) + chr(10), encoding='utf-8')
 
     def acquire(self, want, deadline=None):
-        """The locks for `want`, waiting (polling) until they are free and it is this run's turn."""
+        """The locks for `want`, waiting (polling) until they are free and it is this run's turn (at most until `deadline`,
+        by default LOCK_WAIT_LIMIT from now: TimeoutError)."""
         said = None
+        deadline = deadline or time.time() + LOCK_WAIT_LIMIT
         while True:
             held, why = self.try_acquire(want)
             if held:
                 return held
-            if deadline and time.time() > deadline:
+            if time.time() > deadline:
                 raise TimeoutError('no slot in time: ' + why)
             if why != said:
                 self.log('locks: ' + why)
@@ -668,14 +679,16 @@ def checkout(commit, work=None, log=print):
     """The tree of a commit (ROOT for None), with this checkout's release check ops (graft_ops)."""
     if not commit:
         return ROOT
-    full = subprocess.run(['git', '-C', str(ROOT), 'rev-parse', commit], capture_output=True, text=True, check=True).stdout.strip()
+    full = subprocess.run(['git', '-C', str(ROOT), 'rev-parse', commit], capture_output=True, text=True, check=True,
+                          timeout=GIT_LIMIT).stdout.strip()
     out = Path(work or WORK) / 'repos' / full[:12]
     if (out / '.release-check-complete').exists():
         graft_ops(out, log)
         return out
     import io
     import tarfile
-    data = subprocess.run(['git', '-C', str(ROOT), 'archive', '--format=tar', full], capture_output=True, check=True).stdout
+    data = subprocess.run(['git', '-C', str(ROOT), 'archive', '--format=tar', full], capture_output=True, check=True,
+                          timeout=GIT_LIMIT).stdout
     shutil.rmtree(out, ignore_errors=True)
     out.mkdir(parents=True, exist_ok=True)
     with tarfile.open(fileobj=io.BytesIO(data)) as tar:
@@ -699,7 +712,8 @@ def launcher(repo, *args):
 
 
 def run_logged(cmd, cwd, log_path, env=None, timeout=None):
-    """A command with its output in log_path; its return code (124: over its time)."""
+    """A command with its output in log_path; its return code (124: over its time, by default COMMAND_LIMIT)."""
+    timeout = timeout or COMMAND_LIMIT
     Path(log_path).parent.mkdir(parents=True, exist_ok=True)
     with open(log_path, 'w', encoding='utf-8') as out:
         out.write('$ ' + ' '.join(map(str, cmd)) + '\n')
@@ -764,15 +778,7 @@ def fresh_session(repo, dll, players, out, minutes, display=None, lanes=None, en
     # X4LS_BESIDE: other sessions' X4 run on this PC (their own profiles); the capture has its own profile and view. The
     # capture profile is one per PC: wait for any other capture (an X4 started on it), and hold capture-45841 meanwhile.
     gate = LOCKS / ('capture-%d' % CAPTURE_PROFILE)
-    while True:
-        busy = captures_running()
-        if not busy:
-            try:
-                gate.mkdir()
-                break
-            except FileExistsError:
-                pass
-        time.sleep(10)
+    take_capture_gate(gate)
     try:
         (gate / 'owner.txt').write_text('%s (x4ls new-session capture) %s%s' % (ROOT.name, time.strftime('%Y-%m-%d %H:%M:%S'), chr(10)), encoding='utf-8')
         code = run_logged(cmd, repo, str(out) + '.log', env or dict(os.environ, X4LS_BESIDE='1'), timeout=1800)
@@ -806,6 +812,55 @@ def hosted_session(folder, players):
     if not (folder / 'session-save.xml.gz').is_file():
         raise SystemExit('--hosted %s: no session-save.xml.gz' % folder)
     return folder
+
+
+def take_capture_gate(gate, limit=None, poll=10):
+    """The capture profile's lock (the folder `gate`), once no other capture X4 runs; waits up to `limit` seconds
+    (CAPTURE_WAIT_LIMIT), then refuses (RuntimeError)."""
+    limit = CAPTURE_WAIT_LIMIT if limit is None else limit
+    started = time.time()
+    while True:
+        if not captures_running():
+            try:
+                Path(gate).mkdir()
+                return
+            except FileExistsError:
+                pass
+        if time.time() - started >= limit:
+            raise RuntimeError('refused: the capture profile stayed busy for %d s (%s)' % (limit, gate))
+        time.sleep(poll)
+
+
+def pid_alive(pid):
+    """Whether a process of that pid runs: psutil when it is installed, else the system's own test (a pid that exited
+    and was reaped is gone on every system)."""
+    try:
+        import psutil
+    except ImportError:
+        psutil = None
+    if psutil is not None:
+        return psutil.pid_exists(pid)
+    if os.name == 'nt':
+        import ctypes
+        kernel32 = ctypes.WinDLL('kernel32')                  # its own prototypes (a handle is pointer-sized)
+        kernel32.OpenProcess.restype = ctypes.c_void_p
+        kernel32.GetExitCodeProcess.argtypes = [ctypes.c_void_p, ctypes.POINTER(ctypes.c_ulong)]
+        kernel32.CloseHandle.argtypes = [ctypes.c_void_p]
+        handle = kernel32.OpenProcess(0x1000, False, pid)     # PROCESS_QUERY_LIMITED_INFORMATION
+        if not handle:
+            return False
+        code = ctypes.c_ulong()
+        try:
+            return bool(kernel32.GetExitCodeProcess(handle, ctypes.byref(code))) and code.value == 259   # STILL_ACTIVE
+        finally:
+            kernel32.CloseHandle(handle)
+    try:
+        os.kill(pid, 0)
+    except ProcessLookupError:
+        return False
+    except PermissionError:
+        return True
+    return True
 
 
 def captures_running():
@@ -876,23 +931,21 @@ class TreeLock:
     when a satellite run of the same tree started). A run of the tree waits for the other's end; a lock whose process is
     gone is taken over."""
 
-    def __init__(self, repo, log=print, poll=10):
+    def __init__(self, repo, log=print, poll=10, limit=None):
         self.path = WORK / 'tree-locks' / Path(repo).resolve().name
         self.log, self.poll, self.held = log, poll, False
+        self.limit = LOCK_WAIT_LIMIT if limit is None else limit
 
     def owner_alive(self):
         try:
             pid = int((self.path / 'pid').read_text(encoding='utf-8').strip())
         except (OSError, ValueError):
             return False
-        try:
-            import psutil
-            return psutil.pid_exists(pid) and pid != os.getpid()
-        except ImportError:
-            return True
+        return pid != os.getpid() and pid_alive(pid)
 
     def __enter__(self):
         said = False
+        started = time.time()
         self.path.parent.mkdir(parents=True, exist_ok=True)
         while True:
             try:
@@ -904,6 +957,8 @@ class TreeLock:
                 if not self.owner_alive():
                     shutil.rmtree(self.path, ignore_errors=True)
                     continue
+            if time.time() - started >= self.limit:
+                raise RuntimeError('refused: another run of the tree %s went on for %d s' % (self.path.name, self.limit))
             if not said:
                 self.log('%s: another run of this tree is going: this one waits for its end' % self.path.name)
                 said = True
@@ -969,7 +1024,8 @@ def clear_stale_state(repo, log=print):
             except (psutil.Error, OSError):
                 continue
             ours = [str(Path(repo))] + [str(Path(v)) for v in data.get('views') or []]
-            if not any(o.lower() in text.replace('/', chr(92)).lower() for o in ours):
+            same = lambda s: s.replace(chr(92), '/').lower()      # noqa: E731  (either separator, any case)
+            if not any(same(o) in same(text) for o in ours):
                 return False
             live.append(proc)
     for proc in live:
@@ -1050,6 +1106,7 @@ def play_once(repo, overlay, snapshot, lane, name, first_profile, clients=None, 
     """One x4ls play (see play). until(logs) -> True ends the run early (the check has its rows): its X4 are closed, and the
     launcher collects the logs as at the session's end; so does the timeout."""
     repo = Path(repo)
+    timeout = timeout or RUN_LIMIT        # a run never waits for ever (its X4 are closed at the limit)
     wait_for_suites(repo, log)            # a suite from this tree would stop the session (code 15)
     clear_stale_state(repo, log)
     runs = repo / '.local/runs'
@@ -1101,7 +1158,7 @@ def play_once(repo, overlay, snapshot, lane, name, first_profile, clients=None, 
                         log('%s: %s: closing its X4' % (name, why if isinstance(why, str) else 'done'))
                         closing = time.time()
                         for pid in lowered:
-                            subprocess.run(['taskkill', '/PID', str(pid), '/F'], capture_output=True)
+                            subprocess.run(['taskkill', '/PID', str(pid), '/F'], capture_output=True, timeout=KILL_LIMIT)
                 elif time.time() - closing > 240:
                     log('%s: the launcher did not end after its X4 were closed: stopping it' % name)
                     break
@@ -1110,7 +1167,7 @@ def play_once(repo, overlay, snapshot, lane, name, first_profile, clients=None, 
                 cpu.close()
             if host.poll() is None:          # its own clients first (their pids from its log), then the launcher
                 for pid in lowered:
-                    subprocess.run(['taskkill', '/PID', str(pid), '/T', '/F'], capture_output=True)
+                    subprocess.run(['taskkill', '/PID', str(pid), '/T', '/F'], capture_output=True, timeout=KILL_LIMIT)
                 host.kill()
                 host.wait(timeout=60)
                 # the views and the state file the launcher had recorded for this checkout (its clients only)
@@ -1841,14 +1898,18 @@ def disk_free_gb(path):
         return None
 
 
-def wait_for_disk(need_gb, log=print, path=None, poll=60):
-    """Wait until the drive of `path` (this checkout's) has need_gb free; a line every five minutes meanwhile."""
+def wait_for_disk(need_gb, log=print, path=None, poll=60, limit=None):
+    """Wait until the drive of `path` (this checkout's) has need_gb free; a line every five minutes meanwhile; up to
+    `limit` seconds (RESOURCE_WAIT_LIMIT), then a refusal (RuntimeError)."""
     path = path or ROOT
-    said = 0.0
+    limit = RESOURCE_WAIT_LIMIT if limit is None else limit
+    said, started = 0.0, time.time()
     while True:
         free = disk_free_gb(path)
         if free is None or free >= need_gb:
             return free
+        if time.time() - started >= limit:
+            raise RuntimeError('refused: %.1f GB free on %s for %d s, a run needs %d GB' % (free, Path(path).anchor, limit, need_gb))
         if time.time() - said >= 300:
             log('disk: %.1f GB free on %s, a run needs %d GB: waiting' % (free, Path(path).anchor, need_gb))
             said = time.time()
@@ -1867,13 +1928,17 @@ def memory_free_gb():
         return None
 
 
-def wait_for_memory(need_gb, log=print, poll=30):
-    """Wait until this PC has need_gb of physical memory free (the slots held meanwhile); a line every five minutes."""
-    said = 0.0
+def wait_for_memory(need_gb, log=print, poll=30, limit=None):
+    """Wait until this PC has need_gb of physical memory free (the slots held meanwhile); a line every five minutes; up
+    to `limit` seconds (RESOURCE_WAIT_LIMIT), then a refusal (RuntimeError)."""
+    limit = RESOURCE_WAIT_LIMIT if limit is None else limit
+    said, started = 0.0, time.time()
     while True:
         free = memory_free_gb()
         if free is None or free >= need_gb:
             return free
+        if time.time() - started >= limit:
+            raise RuntimeError('refused: %.1f GB of memory free for %d s, the run needs %d GB' % (free, limit, need_gb))
         if time.time() - said >= 300:
             log('memory: %.1f GB free, the run needs %d GB (12 per X4): waiting' % (free, need_gb))
             said = time.time()

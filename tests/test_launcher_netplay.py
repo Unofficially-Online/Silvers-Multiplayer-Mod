@@ -678,6 +678,7 @@ class HostStart(FlowCase):
         self.wait_phase(host, 'hosting')
         self.assertEqual(host.backend.hosted_starts, [('x4ep1_gamestart_discover', False)])
         self.assertEqual(next(iter(master.games.values()))['gamestart'], 'x4ep1_gamestart_discover')
+        self.port = fakes.free_port_pair()   # its own ports: the first host still listens (Linux never shares a port)
         _, bare = self.hosted_with('bare', f'HOST|0|2|x|{self.CADET}', starts=None)
         self.wait_phase(bare, 'hosting')
         self.assertEqual(bare.backend.hosted_starts, [(self.CADET, None)])   # the session tool decides (netkit.start_story)

@@ -62,7 +62,8 @@ UI_FILES = ('ui/native_gate_defaults.lua', 'ui/native_gate_inputs_core.lua', 'ui
 MD_FILES = ('md/native_gate_battle.xml', 'md/native_gate_player_identity.xml', 'md/native_gate_ui_replay.xml',
             'md/native_gate_pilot_respawn.xml')
 # Patches of stock MD scripts (X4's own diff loading: the overlay's file has the stock file's name; our lines only):
-# a start's standings arrive quietly (native_gate_player_identity.xml's relation steps); the new-game hint box leaves
+# a start's standings arrive quietly (native_gate_player_identity.xml's relation steps) and no autosave runs in a session
+# (native_gate_quiet_notifications.xml: each PC's own option, issue 120's audit); the new-game hint box leaves
 # after its 15 s instead of staying on the crosshair of every player in every session (a fresh profile each time);
 # the stock lists of "the player's" objects hold every player's (native_gate_player_groups.xml, native_gate_player_groups;
 # the same file: md.Setup's two kill achievements read no client's own camera once the players are named, issue 120);

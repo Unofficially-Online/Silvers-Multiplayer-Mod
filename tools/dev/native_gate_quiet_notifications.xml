@@ -15,7 +15,16 @@
      by its own upward link only; the use case logged "required actor $Captain is not present at location $Bridge"), so
      player 2 never heard them. The use case takes speakers its trigger names; here the notice names the same two the
      search finds in a stock game: the player when it pilots its ship (else none, and the search runs as before) and the
-     player's computer. -->
+     player's computer.
+
+     No autosave in a session (issue 120's audit, 30 Nov). The AutoSave tree under Init runs on each PC's own option:
+     its timers wait player.autosave.factor times 40 and 80 minutes (the interval option: 0.25 to 2), a timer that ran
+     arms AutoSave_Triggers (an instance at every dock or undock of a player's ship), an attempt saves where
+     player.autosave.available holds and resets the tree there, and a game saved or loaded on one client (a save for a
+     joiner, the joiner's load) resets the tree on that client alone: cue instances, runtime IDs and timers apart as
+     soon as two players' options differ, which real players' do. Once the probe has named the players
+     (global.$X4LAN_Players, the same ticks on every client, kept in the session's saves), X4LAN_SessionAutoSaveOff
+     cancels the tree on every client; the session saves by its own periodic saves. Without the gate it never fires. -->
 <diff>
  <add sel="/mdscript/cues/cue[@name='Init']/cues/cue[@name='PlayerDiscountCommission']/conditions">
   <check_value value="not @md.$X4LAN_QuietRelations"/>
@@ -23,4 +32,14 @@
  <replace sel="/mdscript/cues/cue[@name='Init']/cues/cue[@name='OnDockingGranted']/actions/signal_cue_instantly/@param">table[ $name = '$BridgeStartDocking_PlayerCaptain', $actors = table[ $Captain = (if @player.occupiedship and (player.entity == @player.occupiedship.pilot or player.controlled == player.occupiedship) then player.entity else null), $Betty = player.computer ], $locations = table[ $Bridge = player.room.slotcontext ] ]</replace>
  <replace sel="/mdscript/cues/cue[@name='Init']/cues/cue[@name='OnDockingAborted']/actions/signal_cue_instantly/@param">table[ $name = '$BridgeDockingAborted', $actors = table[ $Captain = (if @player.occupiedship and (player.entity == @player.occupiedship.pilot or player.controlled == player.occupiedship) then player.entity else null), $Betty = player.computer ], $locations = table[ $Bridge = player.room.slotcontext ] ]</replace>
  <replace sel="/mdscript/cues/cue[@name='Init']/cues/cue[@name='OnDocked']/actions/signal_cue_instantly/@param">table[ $name = '$BridgeDockingComplete', $actors = table[ $Captain = (if @player.occupiedship and (player.entity == @player.occupiedship.pilot or player.controlled == player.occupiedship) then player.entity else null), $Betty = player.computer ], $locations = table[ $Bridge = player.room.slotcontext ], $callbackcue = DockGreeting, $abortcallbackcue = DockGreeting ]</replace>
+ <add sel="/mdscript/cues">
+  <cue name="X4LAN_SessionAutoSaveOff" checkinterval="1s">
+   <conditions>
+    <check_value value="global.$X4LAN_Players?"/>
+   </conditions>
+   <actions>
+    <cancel_cue cue="AutoSave"/>
+   </actions>
+  </cue>
+ </add>
 </diff>

@@ -295,7 +295,7 @@ static void test_pilot_eye_flow(pslot_slot *s2,void (*ui_entry)(void*),uint64_t 
     test_peye_flow_seen=0;test_pres_ui_hook=test_peye_flow_ui;ui_entry(test_pres_self);test_pres_ui_hook=NULL;
     assert(test_peye_flow_seen==1 && !pres_open && peye_scopes==3 && !peye_lost && !peye_live && !peye_published);
     assert(!memcmp(before,p1,sizeof(before)) && !memcmp(fpc_before,test_peye_fpc,sizeof(fpc_before)) && pslot_hash()==canonical);
-    {char row[4096];assert(pres_status(row,sizeof(row)) && strstr(row," eye=on/3/1/0/0.006,-0.032,0.388 walk_cam=0/0/0/0 seat_cam=0/0/0 present_restored="));}
+    {char row[4096];assert(pres_status(row,sizeof(row)) && strstr(row," eye=on/3/1/0/0.006,-0.032,0.388 walk_cam=0/0/0/0 seat_cam=0/0/0/0/0 cam_aged=0/0 present_restored="));}
     /* Outside the scope X4's own pose. */
     {float out[16];test_peye_call6(out,1);assert(test_peye_close(out,test_peye_seat1,16,0));}
     memcpy(p1+PEYE_MOVEMENT,&kept_ctl,8);memcpy(view+PEYE_VIEW_BLOCK,&kept_block,8);pilot_slots[0]=kept_slot0;
