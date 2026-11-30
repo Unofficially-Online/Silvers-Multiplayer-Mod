@@ -95,7 +95,10 @@ class TableTests(unittest.TestCase):
                                   'ActivateObject': 0x175930, 'SelfDestructComponent': 0x1b6f70, 'DropCargo': 0x1df990,
                                   'StartScan': 0x735000,
                                   # the docked menu's cover and stance (lockstep_cover_slots.h)
-                                  'SetObjectCoverFaction': 0x1b88f0, 'SetPlayerLastCoverFaction': 0x1b8a60, 'SetShipStance': 0x1f0ea0})
+                                  'SetObjectCoverFaction': 0x1b88f0, 'SetPlayerLastCoverFaction': 0x1b8a60, 'SetShipStance': 0x1f0ea0,
+                                  # the cinematic camera's helpers (#121): no export of their own, called by X4's client
+                                  'CinematicActivate': 0x9fb6e0, 'CinematicLiveStream': 0x9fb870, 'CinematicTarget': 0x9fba60,
+                                  'CinematicLocation': 0x9fbbd0, 'CinematicDeactivate': 0x9fbd40})
         covered = {name for (kind, name), (_, _, cov) in inv.INVENTORY.items() if cov & inv.FLIGHT}
         self.assertEqual(covered, {'ToggleFlightAssist', 'CycleTurretMode', 'CycleTurretMissile', 'ToggleDrones', 'CycleNextDroneMode',
                                    'LaunchMine', 'LaunchNavBeacon', 'LaunchResourceProbe', 'LaunchSatellite', 'LaunchLaserTower',

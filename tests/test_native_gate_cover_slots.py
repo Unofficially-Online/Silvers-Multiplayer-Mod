@@ -98,7 +98,7 @@ class DefaultsAndWiringTests(unittest.TestCase):
             self.assertRegex(replay, r'\{"%s",%s,\d,UIREP_FAMILY_FLIGHT,' % (name, rva))
             self.assertIn('{%s,"%s",UIREP_RET_ONE}' % (hook, spec), replay)
         hooks = re.search(r'enum \{UIREP_H_UI=0,(.*?)UIREP_HOOKS\};', replay, re.S).group(1)
-        self.assertTrue(hooks.rstrip().endswith('UIREP_H_COVER_FACTION,UIREP_H_COVER_LAST,UIREP_H_STANCE,'))   # the table's order
+        self.assertIn('UIREP_H_COVER_FACTION,UIREP_H_COVER_LAST,UIREP_H_STANCE,', re.sub(r'\s+', '', hooks))   # the table's order
 
     def test_the_keys_ride_the_record_and_the_probe_arms_the_module_after_the_ui_replay(self):
         stock = (ENGINE / 'lockstep_pilot_stock.h').read_text(encoding='utf-8')

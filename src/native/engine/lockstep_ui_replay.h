@@ -147,7 +147,8 @@ enum {UIREP_H_UI=0,UIREP_H_START,UIREP_H_STOP,UIREP_H_CLEAR,UIREP_H_CLEAR2,UIREP
     UIREP_H_LAUNCH_LASERTOWER,UIREP_H_LAUNCH_MINE,UIREP_H_LAUNCH_NAVBEACON,UIREP_H_LAUNCH_PROBE,UIREP_H_LAUNCH_SATELLITE,
     UIREP_H_WEAPON_ARMED,UIREP_H_WEAPON_AMMO,UIREP_H_TGROUP_MODE,UIREP_H_TGROUP_ARMED,UIREP_H_TURRETS_MODE,UIREP_H_TURRETS_ARMED,UIREP_H_MTURRETS_MODE,UIREP_H_MTURRETS_ARMED,
     UIREP_H_NTURRETS_MODE,UIREP_H_NTURRETS_ARMED,UIREP_H_DRONE_SET_MODE,UIREP_H_DRONE_TYPE_ARMED,UIREP_H_DRONES_ARMED,UIREP_H_ACTIVATE,UIREP_H_SELF_DESTRUCT,UIREP_H_DROP_CARGO,
-    UIREP_H_CS_SINGLE,UIREP_H_CS_MULTI,UIREP_H_SCAN_START,UIREP_H_RESET_LOOP,UIREP_H_COVER_FACTION,UIREP_H_COVER_LAST,UIREP_H_STANCE,UIREP_HOOKS};
+    UIREP_H_CS_SINGLE,UIREP_H_CS_MULTI,UIREP_H_SCAN_START,UIREP_H_RESET_LOOP,UIREP_H_COVER_FACTION,UIREP_H_COVER_LAST,UIREP_H_STANCE,
+    UIREP_H_CINE_ACTIVATE,UIREP_H_CINE_LIVESTREAM,UIREP_H_CINE_TARGET,UIREP_H_CINE_LOCATION,UIREP_H_CINE_DEACTIVATE,UIREP_HOOKS};
 #define UIREP_ARGS 8u
 #define UIREP_STRING_MAX 48u
 #define UIREP_AUTOPILOT 0x2f4b7d8u        /* the input bank's autopilot target (SIM, per slot) */
@@ -242,6 +243,11 @@ UIREP_CALL(scan_start,UIREP_H_SCAN_START)
 UIREP_CALL(cover_faction,UIREP_H_COVER_FACTION)
 UIREP_CALL(cover_last,UIREP_H_COVER_LAST)
 UIREP_CALL(stance,UIREP_H_STANCE)
+UIREP_CALL(cine_activate,UIREP_H_CINE_ACTIVATE)
+UIREP_CALL(cine_livestream,UIREP_H_CINE_LIVESTREAM)
+UIREP_CALL(cine_target,UIREP_H_CINE_TARGET)
+UIREP_CALL(cine_location,UIREP_H_CINE_LOCATION)
+UIREP_CALL(cine_deactivate,UIREP_H_CINE_DEACTIVATE)
 static int uirep_local_phase(void);
 static void uirep_guard_refuse(unsigned slot);
 static uint64_t uirep_queue_call(unsigned hook,uint64_t a[UIREP_ARGS]);
@@ -281,6 +287,7 @@ UIREP_GUARD(reset_loop,UIREP_H_RESET_LOOP,0)           /* (controllable) */
 #define UIREP_NUM_ORDERS 0x1f7370u           /* GetNumOrders (the queue editor family) */
 #define UIREP_ENTRY5 {0x48,0x89,0x5c,0x24,0x08}   /* mov [rsp+8],rbx */
 #define UIREP_ENTRY7 {0x48,0x8b,0xc4,0x48,0x89,0x58,0x10}   /* mov rax,rsp; mov [rax+0x10],rbx */
+#define UIREP_ENTRY_RCX {0x48,0x89,0x4c,0x24,0x08}   /* mov [rsp+8],rcx */
 static const struct {const char *name;unsigned rva,prefix,family;unsigned char bytes[9];void *wrapper;unsigned pin;const char *sha;} uirep_hooks[UIREP_HOOKS]={
     {"UIMove",0xb3bad0u,5,0,{0x48,0x89,0x5c,0x24,0x10},(void*)uirep_ui_move,206,"87a23ed23ef4be0fdf493a983342282860054eb3eb14f2388e134abc88762261"},
     {"StartActivity",0x9fd120u,7,UIREP_FAMILY_TRAVEL,UIREP_ENTRY7,(void*)uirep_activity_start,521,"3a686a762638a9d022d99bd44ab484ea5b225701adddf72b6cf40bf0d938df76"},
@@ -351,6 +358,17 @@ static const struct {const char *name;unsigned rva,prefix,family;unsigned char b
     {"SetObjectCoverFaction",0x1b88f0u,5,UIREP_FAMILY_FLIGHT,UIREP_ENTRY5,(void*)uirep_call_cover_faction,0x16b,"2040d7dcc9da2b3c9400dea00a723c038323decffe3b0d9b51a0627135798eca"},
     {"SetPlayerLastCoverFaction",0x1b8a60u,6,UIREP_FAMILY_FLIGHT,{0x4c,0x8b,0xc9,0x48,0x85,0xc9},(void*)uirep_call_cover_last,0x1b,"549ed03ccc4c9d8d6a1af8877e0669e448545857c52e3e017fd415ac44e82562"},
     {"SetShipStance",0x1f0ea0u,5,UIREP_FAMILY_FLIGHT,UIREP_ENTRY5,(void*)uirep_call_stance,0x1d0,"2ae3c41897107f51b6db496552f1fab4540dde59b091a087a0aeacc3b9eb6ef9"},
+    /* The cinematic camera (#121): U::UniverseMapBehavior's five helpers signal the Universe's player (+0x230, P_k in slot k's
+     * scope) for md/cinematiccamera.xml, whose cues hold MD state (GalaxyObserver's groups, the manager's reset). Called from
+     * a client's own key (GameClient: activate), menu (SetPlayerCameraCinematicView: the live stream of a component), cutscene
+     * manager (change target / location: an int) and view switches (deactivate: a byte); captured in a local phase like a
+     * click, applied on every client at the same tick in the slot's scope. U::Galaxy::vfunc318's deactivate is the
+     * simulation's (no local phase): it passes. Each takes rcx without reading it (passed as 0). */
+    {"CinematicActivate",0x9fb6e0u,5,UIREP_FAMILY_FLIGHT,UIREP_ENTRY_RCX,(void*)uirep_call_cine_activate,398,"9f9104e004c5c1ee9594a78882e8ecb492bb698d8cd2a62cc63791922a101d26"},
+    {"CinematicLiveStream",0x9fb870u,5,UIREP_FAMILY_FLIGHT,UIREP_ENTRY_RCX,(void*)uirep_call_cine_livestream,486,"20acb07a69521d4a217ed9e602d2a1efed4c95bca474ff508eebcaab1c6b699c"},
+    {"CinematicTarget",0x9fba60u,5,UIREP_FAMILY_FLIGHT,UIREP_ENTRY_RCX,(void*)uirep_call_cine_target,368,"eddf65422064d5e782b58ec8806a1af5a7662c673fac86de50fd07c39c8f30a4"},
+    {"CinematicLocation",0x9fbbd0u,5,UIREP_FAMILY_FLIGHT,UIREP_ENTRY_RCX,(void*)uirep_call_cine_location,368,"6a6008931d5ca53958dd82333e646111364973007717dd89e84c9fbfbe5ae9da"},
+    {"CinematicDeactivate",0x9fbd40u,5,UIREP_FAMILY_FLIGHT,UIREP_ENTRY_RCX,(void*)uirep_call_cine_deactivate,420,"59f3459e916876907bd805fd542f9ac8b1fa2affe29df4156b5b35d783d846f7"},
 };
 /* The generic calls: argument spec (P the player, C a component pointer, I a UniverseID, b a byte, w a word, V a
  * pointer to 16 bytes, s a string, k the check-only flag: set, the call is a query and passes; - passed through as 0),
@@ -396,7 +414,12 @@ static const uirep_call_spec uirep_call_specs[]={
     {UIREP_H_SCAN_START,"PC--",UIREP_RET_ONE},        /* the player, the target; the action's data and the force flag go as 0 */
     {UIREP_H_COVER_FACTION,"Is",UIREP_RET_ONE},       /* the ship, the faction ("" none) (void) */
     {UIREP_H_COVER_LAST,"s",UIREP_RET_ONE},           /* the faction (void) */
-    {UIREP_H_STANCE,"Is",UIREP_RET_ONE}};             /* the ship, the stance (void) */
+    {UIREP_H_STANCE,"Is",UIREP_RET_ONE},
+    {UIREP_H_CINE_ACTIVATE,"-",UIREP_RET_ONE},        /* (rcx) (void) */
+    {UIREP_H_CINE_LIVESTREAM,"-C",UIREP_RET_ONE},     /* (rcx, the component to watch) (void) */
+    {UIREP_H_CINE_TARGET,"-w",UIREP_RET_ONE},         /* (rcx, an int) (void) */
+    {UIREP_H_CINE_LOCATION,"-w",UIREP_RET_ONE},
+    {UIREP_H_CINE_DEACTIVATE,"-b",UIREP_RET_ONE}};    /* (rcx, a flag) (void) */             /* the ship, the stance (void) */
 #define UIREP_CALL_SPECS (sizeof(uirep_call_specs)/sizeof(*uirep_call_specs))
 /* The queue editor (family queue), Lua-run events in call order, applied in the probe's frame: q is an order index
  * (as the capturing menu saw the queue), the create's answer is predicted (UIREP_RET_ORDER), void returns nothing. */
@@ -807,11 +830,24 @@ static unsigned char *uirep_component(uint64_t runtime);
 static uint64_t uirep_forward(unsigned hook,const uint64_t a[UIREP_ARGS]) {
     return uirep_fn.forward[hook](a[0],a[1],a[2],a[3],a[4],a[5],a[6],a[7]);
 }
+/* The cinematic camera's target and location: the cutscene manager may set them again and again while a camera runs; only
+ * a change is captured (per hook, this client's own: its slot is the local one). An activate or deactivate starts over. */
+static uint64_t uirep_cine_last[2];static int uirep_cine_have[2];
+static volatile LONG64 uirep_cine_calls[5],uirep_cine_repeats;
+static int uirep_cine_repeat(unsigned hook,const uint64_t a[UIREP_ARGS]) {
+    if(hook<UIREP_H_CINE_ACTIVATE || hook>UIREP_H_CINE_DEACTIVATE) return 0;
+    InterlockedIncrement64(&uirep_cine_calls[hook-UIREP_H_CINE_ACTIVATE]);
+    if(hook==UIREP_H_CINE_ACTIVATE || hook==UIREP_H_CINE_LIVESTREAM || hook==UIREP_H_CINE_DEACTIVATE) {uirep_cine_have[0]=uirep_cine_have[1]=0;return 0;}
+    const unsigned i=hook==UIREP_H_CINE_TARGET?0u:1u;const uint64_t value=a[1]&0xffffffffu;
+    if(uirep_cine_have[i] && uirep_cine_last[i]==value) {InterlockedIncrement64(&uirep_cine_repeats);return 1;}
+    uirep_cine_have[i]=1;uirep_cine_last[i]=value;return 0;
+}
 static uint64_t uirep_call(unsigned hook,uint64_t a[UIREP_ARGS]) {
     const uirep_call_spec *c=uirep_spec_of(hook);
     if(!c || !uirep_capture_now()) {InterlockedIncrement64(&uirep_passed);return uirep_forward(hook,a);}
     int k=uirep_spec_checkonly(c->spec);
     if(k>=0 && (a[k]&0xffu)) return uirep_forward(hook,a);   /* a query changes nothing */
+    if(uirep_cine_repeat(hook,a)) return 1;                    /* the cutscene manager's target / location again: sent once */
     unsigned char data[UIREP_EVENT_MAX];unsigned n=0;const char *why=NULL;
     data[n++]=(unsigned char)hook;
     for(unsigned i=0;c->spec[i] && !why;i++) {
@@ -1521,10 +1557,11 @@ static int uirep_refusals_text(char *out,size_t capacity) {
 }
 static int uirep_status(char *out,size_t capacity) {
     int n=snprintf(out,capacity,"ui_replay=%s why=%s families=%x installed=%d restored=%d captured=%lld refused=%lld guard=%lld taken=%lld waits=%lld queued=%u staged=%lld "
-        "native=%lld calls=%lld lua=%lld lua_errors=%lld stale=%lld passed=%lld target_passed=%lld scope=%lld/%lld/%lld nested=%lld unavailable=%lld travel_left=%lld",uirep_stage_name,uirep_why,uirep_families,uirep_installed,uirep_restored,
+        "native=%lld calls=%lld lua=%lld lua_errors=%lld stale=%lld passed=%lld target_passed=%lld scope=%lld/%lld/%lld nested=%lld unavailable=%lld travel_left=%lld cine=%lld/%lld/%lld/%lld/%lld/%lld",uirep_stage_name,uirep_why,uirep_families,uirep_installed,uirep_restored,
         (long long)uirep_captured,(long long)uirep_refused,(long long)uirep_guard_refused,(long long)uirep_taken,(long long)uirep_waits,uirep_queue_count,(long long)uirep_staged_count,
         (long long)uirep_applied_native,(long long)uirep_calls_applied,(long long)uirep_applied_lua,(long long)uirep_lua_errors,(long long)uirep_stale,(long long)uirep_passed,(long long)uirep_target_passed,
-        (long long)uirep_scope_start,(long long)uirep_scope_stop,(long long)uirep_scope_refused,(long long)uirep_scope_nested,(long long)uirep_unavailable,(long long)uirep_travel_left);
+        (long long)uirep_scope_start,(long long)uirep_scope_stop,(long long)uirep_scope_refused,(long long)uirep_scope_nested,(long long)uirep_unavailable,(long long)uirep_travel_left,
+        (long long)uirep_cine_calls[0],(long long)uirep_cine_calls[1],(long long)uirep_cine_calls[2],(long long)uirep_cine_calls[3],(long long)uirep_cine_calls[4],(long long)uirep_cine_repeats);
     if(n>0 && (size_t)n<capacity && (uirep_families&UIREP_FAMILY_QUEUE))
         n+=snprintf(out+n,capacity-(size_t)n," queue=%lld/%lld/%lld creates=%lld mapped=%lld moved=%lld",(long long)uirep_q_captured,(long long)uirep_q_calls,
             (long long)uirep_q_skipped,(long long)uirep_q_creates,(long long)uirep_q_mapped,(long long)uirep_q_moved);

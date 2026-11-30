@@ -133,6 +133,13 @@ static void test_ui_replay_section(void) {
     assert(!uirep_section_ok(2,s,UIREP_SECTION_MAX+1,&c,&why));
 }
 static void test_ui_replay(void) {
+    /* The cinematic camera's target / location: a repeat of the same value is not sent again; an activate starts over. */
+    {uint64_t a[UIREP_ARGS]={0};const LONG64 repeats=uirep_cine_repeats;uirep_cine_have[0]=uirep_cine_have[1]=0;
+     a[1]=7;assert(!uirep_cine_repeat(UIREP_H_CINE_TARGET,a) && uirep_cine_repeat(UIREP_H_CINE_TARGET,a) && !uirep_cine_repeat(UIREP_H_CINE_LOCATION,a));
+     a[1]=8;assert(!uirep_cine_repeat(UIREP_H_CINE_TARGET,a) && uirep_cine_repeat(UIREP_H_CINE_TARGET,a));
+     assert(!uirep_cine_repeat(UIREP_H_CINE_DEACTIVATE,a) && !uirep_cine_repeat(UIREP_H_CINE_TARGET,a) && !uirep_cine_repeat(UIREP_H_STANCE,a));
+     assert(uirep_cine_repeats==repeats+2);uirep_cine_have[0]=uirep_cine_have[1]=0;
+     assert(!strcmp(uirep_spec_of(UIREP_H_CINE_LIVESTREAM)->spec,"-C") && !strcmp(uirep_spec_of(UIREP_H_CINE_DEACTIVATE)->spec,"-b"));}
     unsigned char *saved_base=pnat_base;uirep_fns saved_fn=uirep_fn;DWORD saved_ui=ui_thread;uint64_t saved_issued=stats.issued;unsigned saved_slot=stats.slot;
     uint64_t saved_stop=pilot_stop,saved_start=pstk_capture_start;unsigned saved_delay=pilot_delay,saved_count=pilot_slot_count,saved_mask=pstk_slot_mask;
     int saved_capturing=pstk_capturing,saved_armed=pnat_armed,saved_mode=pnat_mode,saved_slots=pslot_armed,saved_present=pres_armed,saved_rid=rid_mode;
@@ -768,6 +775,15 @@ static void test_ui_replay_native_image(const char *path) {
     unsigned char *prior=image,*prior_base=pnat_base;uirep_fns saved_fn=uirep_fn;int saved_mode=pnat_mode;
     image=test_pmath_map(path);pnat_base=image;
     uirep_pins_checked=0;assert(uirep_pins());
+    /* The cinematic camera's five helpers and their callers (#121): the key's (GameClient), the live stream export's tail
+     * jump, the cutscene manager's (target, location), the four view switches' and U::Galaxy::vfunc318's deactivate. */
+    {static const struct {uint32_t at,target;unsigned char op;} calls[]={
+        {0x122d2bdu,0x9fb6e0u,0xe8},{0x1b9206u,0x9fb870u,0xe9},{0x10f241bu,0x9fba60u,0xe8},{0x10f242au,0x9fba60u,0xe8},
+        {0x10f2439u,0x9fbbd0u,0xe8},{0x10f2448u,0x9fbbd0u,0xe8},{0x9fa368u,0x9fbd40u,0xe8},{0x9fa8dfu,0x9fbd40u,0xe8},
+        {0x9fafc8u,0x9fbd40u,0xe8},{0x9fb63du,0x9fbd40u,0xe8},{0x5c36c3u,0x9fbd40u,0xe8}};
+     for(unsigned i=0;i<sizeof(calls)/sizeof(*calls);i++) {
+         int32_t rel=0;assert(image[calls[i].at]==calls[i].op);memcpy(&rel,image+calls[i].at+1,4);assert(calls[i].at+5u+(uint32_t)rel==calls[i].target);
+     }}
     /* Ship vtable slot 1008 is what CanStartTravelMode calls; slots 4 and 5 of the component's +0x48 interface. */
     {void **ship_vt=(void**)(image+0x2b7feb8u);assert(ship_vt[UIREP_SHIP_CAN_TRAVEL]==(void*)(image+0x7e1c80u));}
     {void **assoc=(void**)(image+0x2a93178u);assert(assoc[4]==(void*)(image+0x3e73f0u) && assoc[5]==(void*)(image+0x3e7560u));}

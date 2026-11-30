@@ -76,6 +76,10 @@ D.ON={
  -- inline. The pass took 7.5 ms instead of 6.3 ms there (two X4 on one PC).
  {'native_gate_travel_determinism',true,'native_gate_serial_pathing native_gate_path_determinism','pathing batch jobs inline in batch order'},
  {'native_gate_path_budget',100,'native_gate_serial_pathing','pathing round robin by count, not by clock'},
+ -- Pathing agents in parallel: the simulation of the inline mode exactly, the choice of each client (mixed runs in sync,
+ -- 28-29 Nov; a PC hot join with it in sync, 30 Nov pjn3, 10,502 ticks; 30 Nov: 3 PC clients of the 4-player battle
+ -- capture with it alone in sync, 8 of 8 censuses); the PC rk9 pathing wait 11.2 -> 4.0 ms a tick.
+ {'native_gate_path_parallel',7,'native_gate_travel_determinism native_gate_path_budget !native_gate_travel_snapshot','the pathing agents on the pathing thread and seven helper JobThreads, each formation on one thread in the inline order: the simulation of the inline mode exactly'},
  -- X4 makes its pathing batches from the PC's job thread count (a 32-thread PC: 10 + 20 batches, a 24-thread one 8 + 14) and
  -- deals the ships into them round-robin, so the path budget's full updates went to other ships on another PC. 30 is the
  -- layout every one-PC test ran with (lockstep_worker_layout.h).
@@ -697,8 +701,7 @@ D.EXCLUDED={
  {'native_gate_interrupt_rng','excluded by the keyed script RNG'},
  {'native_gate_boot_rng_anchor','boot RNG anchor experiment'},
  {'native_gate_travel_snapshot','parallel pathing jobs with a per-pass travel snapshot: the alternative to the default native_gate_travel_determinism (mutually exclusive)'},
- {'native_gate_gravidar_overlap','opt-in (contrib/ferrite-parallel, 28 Nov): the gated Gravidar pass runs beside the pathing pass, joined right after the pathing join (lockstep_gravidar.h); the same simulation with it or without (mixed laptop runs): the choice of each client'},
- {'native_gate_path_parallel','opt-in (contrib/ferrite-parallel, 28 Nov): the agents of native_gate_travel_determinism run on the pathing thread and N helper JobThreads, each formation (and the unkeyed agents of a batch) on one thread in the inline order, the events in that order: the simulation of the inline mode exactly (lockstep_path_parallel.h)'},
+ {'native_gate_gravidar_overlap','opt-in, NOT a default (30 Nov): the gated Gravidar pass beside the pathing pass (lockstep_gravidar.h) parts the shared runtime ID sequence: 3 PC clients of the 4-player battle capture split at tick 826 on the rid digest part alone (one client 3 allocations short by 860; MoveWorker callers 116922d, 3d2431 and caab18 asked other counts), and a 4-player cross-PC run with it split at 3600 (the motion of created ships). Mixed 2-client runs had been in sync.'},
  {'native_gate_nav_key','Linux gate only'},
  {'native_gate_warp_exit','Linux gate only: the gate exit sum in the Windows order (Windows is that order); a Linux default after a 0 W vs L census'},
  {'native_gate_flight_limits','Linux gate only: the engine parameters limit words with the hoisted reciprocal (Windows is that order)'},

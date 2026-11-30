@@ -134,7 +134,11 @@ MIXED_PLATFORM_WINDOWS_SETS = ('native_gate_actor_rng_ml=false',  # the Linux al
                                'native_gate_anim_load=false',     # no Linux twin of lockstep_anim_load.h
                                'native_gate_present_rng=false',   # no Linux twin of lockstep_present_rng.h
                                'native_gate_nav_search=false',    # no Linux twin of lockstep_nav_search.h
-                               'native_gate_hazard_check=false')  # no Linux twin of lockstep_hazard_check.h
+                               'native_gate_hazard_check=false',  # no Linux twin of lockstep_hazard_check.h
+                               # No Linux twin either; it only chooses the threads (the simulation of the inline mode
+                               # exactly), so it is off here because the Linux gate cannot arm it, not to keep the two sides
+                               # equal. A mixed run with it on the Windows side only: native_gate_path_parallel_test = {slot, ...}.
+                               'native_gate_path_parallel=false')
 NL = chr(10)
 
 
