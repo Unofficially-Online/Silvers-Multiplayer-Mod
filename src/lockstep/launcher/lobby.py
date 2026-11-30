@@ -59,6 +59,9 @@ class LobbyOptions:
     steam_fix: bool = False
     timeout: int = 0
     close_when_over: bool = False
+    # netplay, with close_when_over (the release's helper): an X4 whose session ended waits on its ended page for its
+    # player; Back to the Multiplayer page there starts X4 again on the page (netlobby.run)
+    player_closes: bool = False
     stall_drop: float = 15
     lobby_timeout: int = 0     # seconds to wait in the menu (0: until X4 is closed)
     auto: str = ''             # test: 'host' or an invite code, taken as the menu's first choice (no click)
@@ -835,6 +838,7 @@ def lobby_run(o: LobbyOptions, log=print):
             steam.fix(o.state / 'steam-fix.json')
         proc = subprocess.Popen(session.client_command(view, profile_id, o.lane, session.snapshot_seed(o.snapshot)), cwd=view,
                                 env=steam.client_environment())
+        session.full_speed(proc)
         record['pids'].append(proc.pid)
         state_file.write_text(json.dumps(record, indent=2) + '\n')
         log(f'lobby: X4 pid {proc.pid}, profile {profile_id}, view {view}; choose Multiplayer in its main menu')

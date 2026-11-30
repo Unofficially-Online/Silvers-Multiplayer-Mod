@@ -69,6 +69,14 @@ static void test_hit_mux(void) {
         with.ui=ui;with.ui_len=sizeof(ui);n=input_mux_encode(&with,built,sizeof(built));
         assert(built[2]==INPUT_KIND_UI && built[2+2+sizeof(ui)]==INPUT_KIND_FFI && input_mux_decode(built,n,&out,&why) && out.ffi_len==sizeof(ffi) && out.ui_len==sizeof(ui));
         built[2+2+sizeof(ui)+2]=2;assert(!input_mux_decode(built,n,&out,&why) && !strcmp(why,"ffi_version"));}
+    /* The chat (presentation only, tools/dev/native_gate_chat_core.lua): a container alone, first after pilot, its version checked. */
+    {   static const unsigned char chat[]={INPUT_CHAT_VERSION,1,1,1,1,3,'V','e','x','h','i'},ui[]={INPUT_UI_VERSION,1};unsigned char built[32];input_sections with;
+        memset(&with,0,sizeof(with));with.chat=chat;with.chat_len=sizeof(chat);
+        size_t n=input_mux_encode(&with,built,sizeof(built));
+        assert(n==2+2+sizeof(chat) && built[2]==INPUT_KIND_CHAT && input_mux_decode(built,n,&out,&why) && out.chat_len==sizeof(chat) && !memcmp(out.chat,chat,sizeof(chat)));
+        with.ui=ui;with.ui_len=sizeof(ui);n=input_mux_encode(&with,built,sizeof(built));
+        assert(built[2]==INPUT_KIND_CHAT && built[2+2+sizeof(chat)]==INPUT_KIND_UI && input_mux_decode(built,n,&out,&why) && out.chat_len==sizeof(chat) && out.ui_len==sizeof(ui));
+        built[4]=2;assert(!input_mux_decode(built,n,&out,&why) && !strcmp(why,"chat_version"));}
     assert(!input_mux_decode(pilot,PILOT_RECORD_BYTES-1,&out,&why) && !strcmp(why,"pilot_length"));
     assert(input_mux_decode(orders,sizeof(orders),&out,&why) && out.orders==orders && out.orders_len==sizeof(orders));
     /* Legacy forms are their own canonical encoding. */

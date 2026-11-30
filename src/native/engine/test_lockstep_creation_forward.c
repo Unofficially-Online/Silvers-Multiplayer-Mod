@@ -13,6 +13,8 @@ static unsigned char *image,*thunk;
 typedef struct {int active;uint64_t site;uint32_t chain[4];} spawn_rng_scope;
 static int spawn_rng_begin(uintptr_t state,spawn_rng_scope *s) {(void)state;s->active=0;return 0;}
 static void spawn_rng_end(spawn_rng_scope *s,int normal) {(void)normal;assert(!s->active);}
+/* the gate's walk (lockstep_unwind.h); spawn RNG stays off here, so the chain is never asked */
+static USHORT unwind_capture(ULONG skip,ULONG capacity,void **frames,PULONG hash) {return RtlCaptureStackBackTrace(skip+1,capacity,frames,hash);}
 #include "lockstep_creation_trace_contract.h"
 #include "lockstep_creation_trace_forward.h"
 static uint64_t expected[10],observed_result;

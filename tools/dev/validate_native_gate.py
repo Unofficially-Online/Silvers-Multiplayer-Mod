@@ -1029,6 +1029,10 @@ def radar_evidence(log, slot, last_tick, errors):
     return len(rows)
 
 
+# A sampled actor under X4's dock or undock movement controller (lockstep_dock.h; the probe's dockctl= part).
+DOCKCTL_ROW=re.compile(r':dockctl=(?:DOCKCTL_1:[0-9a-f]{16}:[0-9a-f]{8}:(?:00|01){2}:[0-9a-f]{336}|UNDOCKCTL_1:[0-9a-f]{16}:[0-9a-f]{8}:(?:00|01):[0-9a-f]{192}):attention=\d+/')
+
+
 def fleet_evidence(samples,states,slot,errors):
     histories={actor:[] for actor in range(1,13)}
     for tick,data in sorted(samples.items()):
@@ -1565,12 +1569,16 @@ def validate(run, scope):
                                   data.count('/body0:') != 12 or data.count('/body1:') != 12
                                   for data in by_tick.values()):
                 errors.append(f'player {slot} strict physics scope missing from actual state')
-            if prefix in ('BATTLE_SUBSET_4|', 'BATTLE_SUBSET_5|', 'BATTLE_SUBSET_6|') and any(any('/dead/' not in row and ':steering=' not in row for row in data.split('|')[1:]) for data in by_tick.values()):
+            # rows without navigation buffers: X4's dock or undock controller (dockctl=), a controller the gate has no
+            # reader for (raw:controller=other) or none (raw:controller=none); any ship of the fixture, in any session
+            def unnavigated(row):
+                return bool(DOCKCTL_ROW.search(row) or '/raw:controller=other/' in row or '/raw:controller=none/' in row)
+            if prefix in ('BATTLE_SUBSET_4|', 'BATTLE_SUBSET_5|', 'BATTLE_SUBSET_6|') and any(any('/dead/' not in row and ':steering=' not in row and not unnavigated(row) for row in data.split('|')[1:]) for data in by_tick.values()):
                 errors.append(f'player {slot} live steering state missing from canonical rows')
-            if spline_state and any(any('/dead/' not in row and not (docking_state and re.search(r':dockctl=(?:DOCKCTL_1:[0-9a-f]{16}:[0-9a-f]{8}:(?:00|01){2}:[0-9a-f]{336}|UNDOCKCTL_1:[0-9a-f]{16}:[0-9a-f]{8}:(?:00|01):[0-9a-f]{192}):attention=\d+/',row)) and not re.search(r':spline=(?:none|[0-9a-f]{32})/',row) for row in data.split('|')[1:]) for data in by_tick.values()):
+            if spline_state and any(any('/dead/' not in row and not unnavigated(row) and not re.search(r':spline=(?:none|[0-9a-f]{32})/',row) for row in data.split('|')[1:]) for data in by_tick.values()):
                 errors.append(f'player {slot} live spline state missing from canonical rows')
             if fleet_state:
-                if any(any('/dead/' not in row and not re.search(r'/fleet:FLEET_1;(?:[0-9]|1[0-2]);[\w.\-]+;(?:[0-9]|10)/',row) for row in data.split('|')[1:]) for data in by_tick.values()):
+                if any(any('/dead/' not in row and not re.search(r'/fleet:FLEET_1;(?:[0-9]|1[0-2]|x);[\w.\-]+;(?:[0-9]|10)/',row) for row in data.split('|')[1:]) for data in by_tick.values()):
                     errors.append(f'player {slot} live fleet state missing from canonical rows')
                 fleet_changes.append(fleet_evidence(by_tick,states,slot,errors))
                 if re.search(r'native_gate_command_plan\s*=\s*"fleet"',config) and not fleet_changes[-1]:

@@ -1,0 +1,10 @@
+/* gate.render_midstep(on), gate.render_midstep_status(), gate.render_present_status() (lockstep_render_midstep.h). */
+static int lua_render_midstep(lua_State *L) {p_lua_pushnumber(L,rmid_configure((int)p_lua_tonumber(L,1),used));return 1;}
+static int lua_render_midstep_status(lua_State *L) {
+    char out[2048];int n=accept_ui()?rmid_status(out,sizeof(out)):0;
+    if(n) p_lua_pushlstring(L,out,(size_t)n);else p_lua_pushnil(L);return 1;
+}
+static int lua_render_present_status(lua_State *L) {
+    char out[640];int n=accept_ui()?rmid_present_status(out,sizeof(out)):0;
+    if(n) p_lua_pushlstring(L,out,(size_t)n);else p_lua_pushnil(L);return 1;
+}

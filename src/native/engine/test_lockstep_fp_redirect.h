@@ -908,7 +908,7 @@ static void test_fp_redirect(void) {
     assert(fr_sz_state()==0 && !fp_patch_overlaps(image+FR_SZ_SITE,5) && fr_sz_clear());memset(image+FR_SZ_SITE,0,5);
     assert(fr_bl_state()==0);memset(image+FR_BL_SLOT,0,8);
     memset(image+FR_TAIL,0,20);
-    VirtualFree(fr_page,0,MEM_RELEASE);fr_page=saved_page;
+    unwind_page_free(fr_page,0x1000);VirtualFree(fr_page,0,MEM_RELEASE);fr_page=saved_page;
     fr_native_refresh=NULL;fr_native_g4=fr_native_g0=NULL;fr_native_m=NULL;fr_native_params=NULL;fr_native_writer=NULL;fr_id_count=0;fr_restored=0;fr_failures=0;fr_stage="idle";
     fr_records=0;fr_scan=fr_emitted=fr_scanned=fr_keyed=0;
     VirtualFree(world_identities,0,MEM_RELEASE);world_identities=prior;world_identity_count=prior_count;world_identity_sealed=prior_sealed;
@@ -1230,6 +1230,16 @@ static void test_fp_redirect_native_image(const char *path) {
         assert(fr_aff_state()==0 && fr_aff_clear() && fr_bl_state()==0);
         assert(fr_vel_state()==0 && fr_vel_clear() && fr_fac_state()==0 && fr_fac_clear() && fr_sz_state()==0 && fr_sz_clear());
         assert(fr_pins() && fr_arm(FR_REDIRECT,3) && fr_installed && !strcmp(fr_stage,"armed") && fr_check());
+        /* every stub that calls from the page unwinds as X4's frame at its site (lockstep_unwind.h) */
+        assert(test_unwind_stub_calls(fr_page+FR_TAIL_STUB,0x40,(void*)fr_tail_hook,FR_TAIL,0x20)==1);
+        assert(test_unwind_stub_calls(fr_page+FR_V_STUB,0x50,(void*)fr_v_hook,0,0x58)==1);
+        for(unsigned i=0;i<FR_LEN_SITES;i++) assert(test_unwind_stub_calls(fr_len_stub(i),FR_LEN_STUB_SIZE,(void*)fr_len_seen,fr_len_sites[i].site,TEST_UNWIND_RBP|8)==1);
+        for(unsigned i=0;i<FR_H_SITES;i++) assert(test_unwind_stub_calls(fr_h_stub(i),FR_LEN_STUB_SIZE,(void*)fr_handle_seen,fr_h_sites[i].site,TEST_UNWIND_RBP|8)==1);
+        assert(test_unwind_stub_calls(fr_pg_stub(),FR_LEN_STUB_SIZE,(void*)fr_pg_seen,FR_PG_SITE,TEST_UNWIND_RBP|8)==1);
+        assert(test_unwind_stub_calls(fr_aff_stub(),FR_LEN_STUB_SIZE,(void*)fr_aff_seen,FR_AFF_SITE,TEST_UNWIND_RBP|8)==1);
+        assert(test_unwind_stub_calls(fr_page+FR_VEL_STUB+0x20,FR_LEN_STUB_SIZE,(void*)fr_vel_seen,FR_VEL_SITE,TEST_UNWIND_RBP|8)==1);
+        assert(test_unwind_stub_calls(fr_page+FR_FAC_STUB+0x20,FR_LEN_STUB_SIZE,(void*)fr_fac_seen,FR_FAC_SITE,TEST_UNWIND_RBP|8)==1);
+        for(unsigned i=0;i<FDR_SITES;i++) assert(test_unwind_stub_calls(fr_page+FR_DR_STUB+FDR_STUB_SIZE*i,FDR_MINI,(void*)fdr_common_w,fdr_sites[i].site,0x88)==1);
         assert(fr_sz_state()==1 && !fr_sz_clear() && (fr_done&FR_SZ_DONE) && fr_sz_pins_ok()); /* FR26: the view keeps the block's pin */
         {   /* the redirected call as the evaluator makes it: the stub with a box whose cached radius is approximate */
             static __declspec(align(16)) unsigned char box[0x30];memset(box,0,sizeof(box));memcpy(box,tsz_boxes[0].h,12);memcpy(box+0x20,&tsz_boxes[0].cached,4);
@@ -1300,7 +1310,7 @@ static void test_fp_redirect_native_image(const char *path) {
         assert(fr_aff_state()==0 && fr_aff_clear() && fr_bl_state()==0 && *(void**)(image+FR_BL_SLOT)==(void*)(image+FR_BL_FN));
         assert(fr_vel_state()==0 && fr_vel_clear() && fr_fac_state()==0 && fr_fac_clear() && fr_sz_state()==0 && fr_sz_clear());
         for(unsigned i=0;i<FR_SITES;i++) assert(fr_site_state(i)==0);
-        VirtualFree(fr_page,0,MEM_RELEASE);fr_page=NULL;fr_restored=0;fr_stage="idle";fr_mode=FR_OFF;
+        unwind_page_free(fr_page,0x1000);VirtualFree(fr_page,0,MEM_RELEASE);fr_page=NULL;fr_restored=0;fr_stage="idle";fr_mode=FR_OFF;
         fr_native_refresh=NULL;fr_native_g4=fr_native_g0=NULL;fr_native_m=NULL;fr_native_params=NULL;fr_native_v=NULL;fr_native_writer=NULL;
         stats.active=sa;stats.issued=si;ui_thread=su;boot_mode=sb;fr_id_count=sids;
         xrcp_restore();assert(!xrcp_installed);VirtualFree(xrcp_region,0,MEM_RELEASE);xrcp_region=NULL;xrcp_restored=0;xrcp_stage="idle";xrcp_attempts=xrcp_busy=0;
@@ -1504,7 +1514,7 @@ static void test_fp_redirect_native_image(const char *path) {
     printf("fp redirect native image: handle sites 0x857d19/0x857df0/0x31c9a9/0x31ca80 on their own bytes (exact reciprocal installed): "
         "native = d*0.333333343f on 20000 (%u split from d/3); shadow keeps it (%u split), redirect stores d/3 (%u written) PASS\n",h_native,h_shadow,h_redirect);
     fr_restored=0;fr_mode=FR_OFF;stats.active=saved_active;fr_n[FR_LEN]=fr_diff[FR_LEN]=fr_max_ulp[FR_LEN]=0;fr_len_written=0;
-    VirtualFree(fr_page,0,MEM_RELEASE);
+    unwind_page_free(fr_page,0x1000);VirtualFree(fr_page,0,MEM_RELEASE);
     xrcp_restore();assert(!xrcp_installed);VirtualFree(xrcp_region,0,MEM_RELEASE);xrcp_region=NULL;xrcp_restored=0;xrcp_stage="idle";xrcp_attempts=xrcp_busy=0;
     assert(native_split>500 && shadow_split>500 && redirect_split>500 && zeros>=6*(10000/97));
     printf("fp redirect native image: Set inlined at 0x857960/0x31c640 on its own bytes (exact reciprocal installed): native = pairwise "

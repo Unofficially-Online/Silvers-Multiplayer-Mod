@@ -120,7 +120,7 @@ def parse(log):
     replayed calls, stops."""
     out = {'steps': {}, 'end': None, 'ops': {}, 'money': [], 'applied': [], 'built': [], 'stops': [], 'rows': [], 'refused': {}}
     for line in rig.read_lines(log):
-        if 'NATIVE_GATE STOP' in line or 'PILOT_STOP_WHY' in line:
+        if 'NATIVE_GATE STOP' in line or 'PILOT_STOP_WHY' in line or 'FOOT_FIGURE_REFUSED' in line:
             out['stops'].append(line.split('[X4LAN] ')[-1][:300])
         m = MONEY.search(line)
         if m:

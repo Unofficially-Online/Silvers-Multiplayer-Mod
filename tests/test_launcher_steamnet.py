@@ -60,7 +60,7 @@ class Identities(unittest.TestCase):
             with mock.patch.object(steamplay.subprocess, 'run', run):
                 self.assertEqual(steamplay.second(kit, None), 0)
             self.assertEqual(commands[0][1:], ['repo/tools/x4ls.py', 'doctor'])
-            self.assertEqual(commands[1][1:], ['repo/tools/x4ls.py', 'lobby', '--kit', str(kit), '--show', '--close-when-over'])
+            self.assertEqual(commands[1][1:], ['repo/tools/x4ls.py', 'lobby', '--kit', str(kit), '--show', '--close-when-over', '--player-closes'])
         finally:
             folder.cleanup()
 

@@ -40,7 +40,16 @@
  * rcx, kept in r14 for the whole function (mov r14,rcx at 0x10e2361, never written again), its target's ID at +0x20
  * (add rcx,0x20 -> 0x1102ae0, the camera shot's own lookup), its cutscene [[shot+0x50]+0x70] (0x10e2379, 0x10e2394).
  * So the site is noted as 0x10d831a is, the shot read from r14 by unwinding; its end is the shots' common end
- * (0x10d5f5b). Status animated=on/notes. */
+ * (0x10d5f5b). Status animated=on/notes.
+ *
+ * The anchor (26 Nov). A stand-in is anchored where X4's own camera is (the shot's camera +0x18, its +0x770), the
+ * target only when that has no ID or the latch does not find it. A still shot's camera is anchored at its target
+ * (ShotCamera::vfunc2 0x10d7f60: 0x985f50(camera, target)); an animated one's at the positional of its animation inside
+ * the target (class 0x4d, found by the name hash of its ObjectRef). The difference showed with the call key ShowPilot
+ * (libraries/parameters.xml npcdummy: a speaker without a place of their own, in the pilot seat of the anchor macro
+ * cutscenecore_talknpc_02 in a black zone; the Teladi start's Envoy calls): anchored at the target, the speaker's seat
+ * below it was never raised and the monitor filmed an empty chair, on every client. Status at=camera/target (first
+ * latch of each shot). */
 #define VCAM_MAX 8u
 #define VCAM_PAGE 0x2000u            /* the stand-ins on the view page, 0x1000 apart */
 #define VCAM_SIZE 0x940u             /* a camera object (the shot allocates 0x940) */
@@ -57,13 +66,14 @@
 #define VCAM_ANIMATED_SHA "62907da00550d0986a38f9b9e6413dc90483641dfa1727ad349b219f42aa9702"
 #define VCAM_LIST_MAX 256u
 typedef void *(*vcam_find_fn)(void *,uint64_t,int);
-typedef struct {unsigned char *shot,*cutscene;uint64_t id;int cutscene_id;unsigned char used,ended,shown;} vcam_t;
+typedef struct {unsigned char *shot,*cutscene;uint64_t id,target;int cutscene_id;unsigned char used,ended,shown;} vcam_t;
 static vcam_t vcams[VCAM_MAX];
 static int vcam_armed,vcam_pins_checked,vcam_animated;
 static uint64_t vcam_animated_notes;
 static unsigned vcam_shown;          /* stand-ins in the shadow's camera list */
 static uint64_t vcam_shown_ids[VCAM_MAX];
-static uint64_t vcam_adds,vcam_ends,vcam_dropped,vcam_local,vcam_other,vcam_full,vcam_no_shot,vcam_gone,vcam_chains,vcam_peak;
+static uint64_t vcam_adds,vcam_ends,vcam_dropped,vcam_local,vcam_other,vcam_full,vcam_no_shot,vcam_gone,vcam_chains,vcam_peak,
+                vcam_at_camera,vcam_at_target;
 static const char *vcam_why="-";
 static unsigned char *vcam_base;                                  /* the image, or a test region */
 static vcam_find_fn vcam_find;                                    /* tests replace it */
@@ -125,16 +135,26 @@ static void vcam_note(uint32_t site) {
         for(unsigned i=0;i<VCAM_MAX;i++) if(vcams[i].used && vcams[i].shot==shot && !vcams[i].ended) {vcams[i].ended=1;++vcam_ends;}
         return;
     }
-    unsigned char *owner=NULL,*cutscene=NULL;uint64_t id=0;int cutscene_id=0;
+    unsigned char *owner=NULL,*cutscene=NULL,*camera=NULL,*at=NULL;uint64_t id=0,at_id=0;int cutscene_id=0;
     if(!read_local(shot+0x50,&owner,8) || !owner || !read_local(owner+0x70,&cutscene,8) || !cutscene ||
        !read_local(cutscene+8,&cutscene_id,4) || !read_local(shot+0x20,&id,8) || !id) {++vcam_no_shot;return;}
+    /* Where X4's own camera is anchored (the shot's camera +0x18, its anchor +0x770): a still shot's is its target, an
+     * animated shot's the positional of the camera's animation inside its target (CameraAnimated::vfunc2 0x10e22f0 finds
+     * it by the name hash of its ObjectRef, class 0x4d, and anchors the camera there). That positional is what the ancestry
+     * test 0x3e50e0 raises from, so the stand-in is anchored there too; the target stays as the fallback (an anchor
+     * without an ID, or one the latch cannot find). Run big of 26 Nov: the comm call ShowPilot (parameters.xml npcdummy:
+     * the speaker in the pilot seat of the anchor macro cutscenecore_talknpc_02) filmed an empty seat with the stand-in
+     * at the target, on both clients. */
+    if(read_local(shot+0x18,&camera,8) && camera && read_local(camera+0x770,&at,8) && at && read_local(at+8,&at_id,8) && at_id && at_id!=id) {
+        const uint64_t target=id;id=at_id;at_id=target;
+    } else at_id=0;
     const int listed=vcam_listed(cutscene);
     if(listed!=1) {if(listed) ++vcam_local;else ++vcam_other;return;}
     vcam_t *e=NULL;
     for(unsigned i=0;i<VCAM_MAX;i++) if(vcams[i].used && vcams[i].shot==shot && vcams[i].cutscene==cutscene && vcams[i].cutscene_id==cutscene_id) return;
     for(unsigned i=0;i<VCAM_MAX && !e;i++) if(!vcams[i].used) e=&vcams[i];
     if(!e) {++vcam_full;return;}
-    memset(e,0,sizeof(*e));e->shot=shot;e->cutscene=cutscene;e->cutscene_id=cutscene_id;e->id=id;e->used=1;++vcam_adds;
+    memset(e,0,sizeof(*e));e->shot=shot;e->cutscene=cutscene;e->cutscene_id=cutscene_id;e->id=id;e->target=at_id;e->used=1;++vcam_adds;
 }
 static void *vcam_resolve(uint64_t id) {
     void *map=NULL;
@@ -157,6 +177,11 @@ static void vcam_latch(void) {
         vcam_t *e=&vcams[i];int cutscene_id=0;
         if(!e->used) continue;
         void *anchor=vcam_resolve(e->id);
+        if(!e->shown && e->target) {   /* first latch: the camera's anchor, else the shot's target */
+            if(anchor) ++vcam_at_camera;
+            else if((anchor=vcam_resolve(e->target))!=NULL) {e->id=e->target;++vcam_at_target;}
+            e->target=0;
+        } else if(!e->shown) ++vcam_at_target;
         const int alive=!e->ended && vcam_listed(e->cutscene)==1 && read_local(e->cutscene+8,&cutscene_id,4) && cutscene_id==e->cutscene_id;
         if(!alive || !anchor) {
             if(!e->ended) ++vcam_dropped;
@@ -184,6 +209,7 @@ static int vcam_arm(void) {
     if(!vcam_pins()) {vcam_why="pins";return 0;}
     memset(vcams,0,sizeof(vcams));vcam_shown=0;memset(vcam_shown_ids,0,sizeof(vcam_shown_ids));
     vcam_adds=vcam_ends=vcam_dropped=vcam_local=vcam_other=vcam_full=vcam_no_shot=vcam_gone=vcam_chains=vcam_peak=0;
+    vcam_at_camera=vcam_at_target=0;
     vcam_base=image;vcam_find=(vcam_find_fn)(image+VCAM_FIND);
     memset(view_page+VIEW_PAGE_SHADOW+0x2c0,0,0x108);
     vcam_armed=1;vcam_why="-";return 1;
@@ -206,9 +232,10 @@ static int vcam_status(char *out,size_t capacity) {
     for(unsigned i=0;i<VCAM_MAX;i++) noted+=vcams[i].used!=0;
     for(unsigned i=0;i<vcam_shown;i++) k+=snprintf(ids+k,sizeof(ids)-(size_t)k,"%s%llx",i?",":"",(unsigned long long)vcam_shown_ids[i]);
     int n=snprintf(out,capacity,"armed=%d shown=%u ids=%s noted=%u adds=%llu ends=%llu dropped=%llu gone=%llu local=%llu other=%llu "
-        "no_shot=%llu full=%llu chains=%llu peak=%llu animated=%d/%llu why=%s",vcam_armed,vcam_shown,ids,noted,(unsigned long long)vcam_adds,
+        "no_shot=%llu full=%llu chains=%llu peak=%llu animated=%d/%llu why=%s at=%llu/%llu",vcam_armed,vcam_shown,ids,noted,(unsigned long long)vcam_adds,
         (unsigned long long)vcam_ends,(unsigned long long)vcam_dropped,(unsigned long long)vcam_gone,(unsigned long long)vcam_local,
         (unsigned long long)vcam_other,(unsigned long long)vcam_no_shot,(unsigned long long)vcam_full,(unsigned long long)vcam_chains,
-        (unsigned long long)vcam_peak,vcam_animated,(unsigned long long)vcam_animated_notes,vcam_why);
+        (unsigned long long)vcam_peak,vcam_animated,(unsigned long long)vcam_animated_notes,vcam_why,
+        (unsigned long long)vcam_at_camera,(unsigned long long)vcam_at_target);
     return n>0 && (size_t)n<capacity?n:0;
 }

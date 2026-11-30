@@ -161,7 +161,7 @@ static void test_pilot_foot_slots_block(unsigned char *region,unsigned char *inp
     {int32_t rel=(int32_t)(PFSLOT_FPC_UPDATE-(PFSLOT_CALL_SITE+5u));region[PFSLOT_CALL_SITE]=0xe8;memcpy(region+PFSLOT_CALL_SITE+1,&rel,4);}
     /* Arming: after slot 1's foot and the stock slots, X4's functions there (with the death module too: its block below). */
     pfslot_fn=(pfslot_fns){test_pfslot_may_stand,test_pfslot_make_fpc,test_pfslot_update_fn,test_pfslot_pose,test_pfslot_place,test_pfslot_conn_type,
-        test_pfslot_ship_conn,test_pfslot_dock_conn,test_pfslot_place_tagged,test_pfslot_ship_record,test_pfslot_dock_record,test_pfslot_tag_has};
+        test_pfslot_ship_conn,test_pfslot_dock_conn,test_pfslot_place_tagged,test_pfslot_ship_record,test_pfslot_dock_record,test_pfslot_tag_has,NULL};
     *(int*)(region+PFSLOT_GETUP_TAG)=0x4242;
     pfoot_armed=0;assert(!pfslot_arm_using() && !strcmp(pstk_arm_why,"foot_slots_without_foot"));pfoot_armed=1;
     pfslot_fn.place=NULL;assert(!pfslot_arm_using() && !strcmp(pstk_arm_why,"foot_slots_functions"));pfslot_fn.place=test_pfslot_place;
@@ -506,7 +506,7 @@ static void test_pilot_chair_slots(unsigned char *region,unsigned char *p1) {
         pilot_slots[i+1].resolved=1;pilot_slots[i+1].object=test_pslot3_ship[i];pilot_slots[i+1].player=0;pilot_slots[i+1].dead=0;
     }
     pfslot_fn=(pfslot_fns){NULL,NULL,NULL,NULL,NULL,test_pchair_conn_type,test_pchair_ship_conn,test_pchair_dock_conn,NULL,test_pchair_ship_record,
-        test_pchair_dock_record,test_pchair_tag_has};
+        test_pchair_dock_record,test_pchair_tag_has,NULL};
     *(int*)(region+PFSLOT_GETUP_TAG)=0x4242;
     test_pchair_fixtures();pchair_fn=test_pchair_fns;pilot_slot_count=3;stats.slot=3;
     const uint64_t take=pilot_start-PILOT_SUPPRESS_LEAD;

@@ -79,6 +79,11 @@ static void (*pt_slot_leave)(unsigned k);
 static unsigned (*pt_slot_parked)(void *self,void **out,unsigned capacity);
 /* ...and pt_slot_drive runs, before such a player's Move, what X4's per-object driver (748120) runs before it. */
 static void (*pt_slot_drive)(void *self,double now);
+/* lockstep_hazard_check.h: before and after every call of a player's Move on the UI thread while the gate is active,
+ * the hazard check's and its warning click's deadlines on the tick grid (tick: the admitted tick, 0 outside one; index:
+ * the object's place in this module's table, 0 when it has none). */
+static void (*pt_hazard_before)(void *self,uint64_t tick,unsigned index);
+static void (*pt_hazard_after)(void *self,uint64_t tick,unsigned index);
 static void pt_run_one(pt_fn original,void *self,const unsigned char *tls);
 static void pt_run(pt_fn original,void *self,const unsigned char *tls) {
     pt_run_one(original,self,tls);
@@ -94,10 +99,24 @@ static void pt_run(pt_fn original,void *self,const unsigned char *tls) {
 }
 static void pt_run_one(pt_fn original,void *self,const unsigned char *tls) {
     InterlockedIncrement64(&pt_calls);
-    if(!stats.active || boot_phase!=3 || !stats.issued || GetCurrentThreadId()!=ui_thread) {original(self);return;}
+    void (*const hazard_before)(void *,uint64_t,unsigned)=pt_hazard_before;
+    void (*const hazard_after)(void *,uint64_t,unsigned)=pt_hazard_after;
+    const int hazard=hazard_before && hazard_after && stats.active && GetCurrentThreadId()==ui_thread;
+    if(!stats.active || boot_phase!=3 || !stats.issued || GetCurrentThreadId()!=ui_thread) {
+        if(hazard) hazard_before(self,0,0);
+        original(self);
+        if(hazard) hazard_after(self,0,0);
+        return;
+    }
     unsigned char ready=0;double now=0,due=0;
     if(!tls || !read_local(tls+0x10,&ready,1) || !ready || !read_local(tls+0x300,&now,8) || !isfinite(now) ||
-       !read_local((unsigned char*)self+PT_DUE,&due,8)) {++pt_unreadable;original(self);return;}
+       !read_local((unsigned char*)self+PT_DUE,&due,8)) {
+        ++pt_unreadable;
+        if(hazard) hazard_before(self,0,0);
+        original(self);
+        if(hazard) hazard_after(self,0,0);
+        return;
+    }
     ++pt_admitted;
     int first=pt_first_call(self);
     if(first<0) ++pt_full;
@@ -110,9 +129,11 @@ static void pt_run_one(pt_fn original,void *self,const unsigned char *tls) {
     {   const unsigned scoped=pt_slot_enter?pt_slot_enter(self):0;
         /* its draws and its body's animation clock as an NPC's (lockstep_move_rng.h); a slot's player has no
          * portable ID: its place in this module's table stands for it (the players' Moves come in slot order) */
-        uint64_t stand_in=0;
-        for(unsigned i=0;i<pt_object_count;i++) if(pt_objects[i]==self) {stand_in=0xf1a7e00000000000ULL|(i+1u);break;}
+        uint64_t stand_in=0;unsigned index=0;
+        for(unsigned i=0;i<pt_object_count;i++) if(pt_objects[i]==self) {stand_in=0xf1a7e00000000000ULL|(i+1u);index=i+1u;break;}
+        if(hazard) hazard_before(self,stats.issued,index);
         mrng_player(original,self,stand_in);
+        if(hazard) hazard_after(self,stats.issued,index);
         if(scoped) pt_slot_leave(scoped);}
     double after=0;
     if(read_local((unsigned char*)self+PT_DUE,&after,8) && memcmp(&after,&due,8)) {++pt_fires;pt_last_fire=stats.issued;memcpy(&pt_next,&after,8);}

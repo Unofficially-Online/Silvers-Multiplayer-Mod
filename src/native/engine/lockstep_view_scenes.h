@@ -71,6 +71,16 @@
  *    asks at its re-parent, a frame before the next latch. A is X4's own again when nobody is
  *    left in its sector or view point 1 is back in it (unpins=).
  *
+ * Scene A's anchor on the latch (native_gate_view_scenes_anchor = 'latch', a default; 'native' X4's own; 28 Nov). X4 moves an
+ * anchor in one place only: the player camera's zone change (0x97dff0, the call at 0x97e4f9; the image's only call of
+ * 0xbd410). A client's own camera leaves view point 1's ship when its player takes the target view or another camera mode:
+ * the camera goes to the targeted object's zone and A's anchor with it, on that client alone. Every body of A is then kept
+ * in other coordinates there, and from that step on their float results part in the last bits: the showcase's cap2 at 641
+ * (slot 1's target view of the carrier at 600; at 641 client 1 re-based A by (45572, -64000, 108138) m, every body of scene 0
+ * moved, the Jolt step digests apart from that step, a fixture actor's orientation 1-2 ulp off the ticks after), the
+ * observe battle on present_rng 'effect' at 2,086 (the target views at 2,045). With 'latch' X4's camera call for A is skipped
+ * (anchor_camera=) and the latch anchors A at view point 1's zone, as it anchors the table's scenes at theirs: the same zone
+ * at the same tick on every client, whatever each client's camera shows.
  * Not here: a sector that has A because view point 1 was alone in it, which another view point
  * then enters and view point 1 leaves in the same tick. Traffic and highway parameters still
  * answer for two sectors (uncovered= in the status). */
@@ -104,6 +114,8 @@ static uint64_t vsc_steps,vsc_moves,vsc_rebases,vsc_assigns,vsc_releases,vsc_ear
 /* Scene A while it is pinned to a sector view point 1 left (sector NULL: X4's own, with view point 1). */
 static vsc_entry_t vsc_a;
 static uint64_t vsc_pins,vsc_unpins,vsc_lazy,vsc_keeps,vsc_anchor_skips;
+static int vsc_anchor_latch=1;   /* native_gate_view_scenes_anchor: 1 'latch' (A on the latch), 0 'native' (X4's camera call) */
+static uint64_t vsc_anchor_camera,vsc_anchor_home;
 /* Which entry served each view point's sector at the last latch (-1 none), and whose view point that was. */
 static int vsc_view_entry[VIEW_MAX];
 static uint64_t vsc_view_id[VIEW_MAX];
@@ -215,9 +227,31 @@ static void vsc_anchor(vsc_entry_t *e) {
     if(!InterlockedDecrement(count)) rc_fail("scene_anchor_ref");
     ++vsc_moves;vsc_rebases+=rebase;
 }
-/* The anchors of every held scene, pinned A's too. */
+/* A is about to go to the zone `zone` (another sector than its anchor's): when another latched view point is still in
+ * the anchor's sector, whose bodies are in A (the table does not hold that sector), A is pinned to it instead (1). */
+static int vsc_a_pin(void *scene,void *zone) {
+    unsigned char *const now=*(unsigned char *volatile *)((unsigned char*)scene+0x40);
+    void *const was=now?rc_ancestor(now,0x58):NULL,*const next=zone?rc_ancestor(zone,0x58):NULL;
+    int tabled=0;
+    for(unsigned k=0;was && k<VSC_ENTRIES;k++) tabled|=vsc_entries[k].sector==was;
+    for(unsigned i=1;was && next && was!=next && !tabled && i<view_count && i<VIEW_MAX;i++) {
+        if(!vsc_read_ok(view_points[i],view_ids[i]) || rc_ancestor(view_points[i],0x58)!=was) continue;
+        vsc_a.point=view_points[i];vsc_a.view=i;vsc_a.released=0;MemoryBarrier();vsc_a.sector=was;++vsc_pins;
+        return 1;
+    }
+    return 0;
+}
+/* The anchors of every held scene, pinned A's too; with 'latch' A at view point 1's zone while it is not pinned (and
+ * pinned instead, by X4's camera call's rule, when view point 1 leaves a sector another view point stays in). */
 static void vsc_anchors(void) {
     for(unsigned k=0;k<VSC_ENTRIES;k++) if(vsc_entries[k].sector && vsc_entries[k].point) vsc_anchor(&vsc_entries[k]);
+    if(!vsc_a.sector && vsc_anchor_latch && vsc_a.scene && view_count && vsc_read_ok(view_points[0],view_ids[0])) {
+        unsigned char *const zone=rc_ancestor(view_points[0],0x6d);
+        if(zone && !vsc_a_pin(vsc_a.scene,zone)) {
+            vsc_entry_t home;memset(&home,0,sizeof(home));home.scene=vsc_a.scene;home.point=view_points[0];
+            const uint64_t moves=vsc_moves;vsc_anchor(&home);vsc_anchor_home+=vsc_moves-moves;
+        }
+    }
     if(vsc_a.sector && vsc_a.point) vsc_anchor(&vsc_a);
 }
 /* rc_frame, after view point 1 is latched. */
@@ -250,15 +284,8 @@ static void vsc_anchor_call(void *scene,void **zone,unsigned char rebase) {
     InterlockedIncrement64(&rc_stub_calls[RC_VIEW_ANCHOR_CALL]);
     if(InterlockedCompareExchange(&vsc_active,0,0) && vsc_a.scene && scene==vsc_a.scene && zone && *zone) {
         if(vsc_a.sector) {++vsc_anchor_skips;return;}
-        unsigned char *const now=*(unsigned char *volatile *)((unsigned char*)scene+0x40);
-        void *const was=now?rc_ancestor(now,0x58):NULL,*const next=rc_ancestor(*zone,0x58);
-        int tabled=0;
-        for(unsigned k=0;was && k<VSC_ENTRIES;k++) tabled|=vsc_entries[k].sector==was;
-        for(unsigned i=1;was && next && was!=next && !tabled && i<view_count && i<VIEW_MAX;i++) {
-            if(!vsc_read_ok(view_points[i],view_ids[i]) || rc_ancestor(view_points[i],0x58)!=was) continue;
-            vsc_a.point=view_points[i];vsc_a.view=i;vsc_a.released=0;MemoryBarrier();vsc_a.sector=was;++vsc_pins;++vsc_anchor_skips;
-            return;
-        }
+        if(vsc_anchor_latch) {++vsc_anchor_camera;return;}   /* A goes with view point 1 on the latch (head) */
+        if(vsc_a_pin(scene,*zone)) {++vsc_anchor_skips;return;}
     }
     native(scene,zone,rebase);
 }
@@ -331,10 +358,11 @@ static void vsc_status(char *out,size_t capacity) {
         void *zone=NULL;anchors[k]=0;
         if(vsc_entries[k].scene && read_local((unsigned char*)vsc_entries[k].scene+0x40,&zone,8) && zone) read_local((unsigned char*)zone+8,&anchors[k],8);
     }
-    snprintf(out,capacity,"%d,slots:%u/%u/%u,anchors:%llx/%llx/%llx,steps:%llu,moves:%llu,rebases:%llu,assigns:%llu,releases:%llu,early:%llu,blocked:%llu/%u,follows:%llu,pre:%llu,a:%u/%llu/%llu/%llu/%llu/%llu",(int)vsc_active,
+    snprintf(out,capacity,"%d,slots:%u/%u/%u,anchors:%llx/%llx/%llx,steps:%llu,moves:%llu,rebases:%llu,assigns:%llu,releases:%llu,early:%llu,blocked:%llu/%u,follows:%llu,pre:%llu,a:%u/%llu/%llu/%llu/%llu/%llu,anchor:%s/%llu/%llu",(int)vsc_active,
         vsc_entries[0].sector?vsc_entries[0].view+1u:0u,vsc_entries[1].sector?vsc_entries[1].view+1u:0u,vsc_entries[2].sector?vsc_entries[2].view+1u:0u,
         (unsigned long long)anchors[0],(unsigned long long)anchors[1],(unsigned long long)anchors[2],(unsigned long long)vsc_steps,(unsigned long long)vsc_moves,
         (unsigned long long)vsc_rebases,(unsigned long long)vsc_assigns,(unsigned long long)vsc_releases,(unsigned long long)vsc_early,(unsigned long long)vsc_blocked_ticks,vsc_blocked_now,
         (unsigned long long)vsc_follows,(unsigned long long)vsc_pre,vsc_a.sector?vsc_a.view+1u:0u,(unsigned long long)vsc_pins,(unsigned long long)vsc_unpins,
-        (unsigned long long)vsc_lazy,(unsigned long long)vsc_keeps,(unsigned long long)vsc_anchor_skips);
+        (unsigned long long)vsc_lazy,(unsigned long long)vsc_keeps,(unsigned long long)vsc_anchor_skips,vsc_anchor_latch?"latch":"native",
+        (unsigned long long)vsc_anchor_camera,(unsigned long long)vsc_anchor_home);
 }

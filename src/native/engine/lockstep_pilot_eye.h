@@ -132,6 +132,23 @@ static int peye_delta_from(const float s1[16],const float sk[16],float d[16]) {
     if(!moves) peye_identity(d);
     return moves;
 }
+/* The seat's own target, where the ship has no UI anchor of that control position (an L or XL ship: its seat lies in its
+ * bridge, a component of its own). X4 places its player's camera at the UI anchor of the seat's connection target: 716670's
+ * tail finds the connection (455f90 on the ship: the target is the ship; else 771430 on the room the player is in: the
+ * target is that room) and 7173f0 / 717a90 take 75d110(target, out, the player's room, its control position). The ship
+ * alone answered nothing for the Argon destroyer ship_arg_l_destroyer_02_a (bridge bridge_arg_l_01): crisis0, 27 Nov,
+ * eye=skip:no_seat every tick, client 2's camera at X4's own player's scout pose low in the bridge. So when the ship
+ * answers none, the seat is asked of X4's target (pfslot_seat_lookup, the same lookup as the chair and the stand-up),
+ * counted eye_target=. A seat the ship answers (scouts, fighters, corvettes: 455f90's target is the ship) is unchanged. */
+static unsigned char *pfslot_seat_lookup(pslot_slot *s,void *out[2]);   /* lockstep_pilot_foot_slots.h */
+static void *peye_seat_target(const pslot_slot *s) {
+    void *out[2]={NULL,NULL};
+    if(!pfslot_armed) return NULL;   /* its functions are X4's once the foot slots are armed */
+    (void)pfslot_seat_lookup((pslot_slot*)s,out);
+    return out[0] && out[1]?out[0]:NULL;
+}
+static void *(*peye_target_of)(const pslot_slot *s)=peye_seat_target;   /* tests: their own */
+static volatile LONG64 peye_target_seats;
 static int peye_set(const char *stage,int on) {peye_stage=stage;peye_on=on;if(!on) {peye_identity(peye_delta);peye_seat_mode=0;peye_walk_fpc=NULL;}return on;}
 /* Slot 1 on foot: slot k's seat alone (canonical state, simulation RNG word held, as below). */
 static int peye_update_seat(const pslot_slot *s,unsigned char *room1) {
@@ -140,7 +157,13 @@ static int peye_update_seat(const pslot_slot *s,unsigned char *room1) {
     memset(peye_key,0,sizeof(peye_key));
     uint64_t word=0,*rng=pres_rng_hold(&word);
     peye_identity(b);
-    __try {found=peye_seat(s->ship,b,s->room,&posk);}
+    __try {
+        found=peye_seat(s->ship,b,s->room,&posk);
+        if(!found && peye_target_of) {   /* the seat's own target (above) */
+            void *target=peye_target_of(s);
+            if(target && target!=(void*)s->ship) {peye_identity(b);found=peye_seat(target,b,s->room,&posk);if(found) InterlockedIncrement64(&peye_target_seats);}
+        }
+    }
     __except(GetExceptionCode()==EXCEPTION_ACCESS_VIOLATION?EXCEPTION_EXECUTE_HANDLER:EXCEPTION_CONTINUE_SEARCH) {fault=1;}
     pres_rng_back(rng,word);
     if(fault) return peye_set("skip:fault",0);
@@ -342,12 +365,15 @@ static void peye_leave(void) {
 static void peye_reset(void) {
     peye_on=0;peye_seat_mode=0;peye_walk_fpc=NULL;peye_live=peye_published=0;peye_main_published=0;peye_main_scopes=0;peye_stage="off";memset(peye_key,0,sizeof(peye_key));peye_ctl=NULL;
     peye_updates=peye_scopes=peye_poses=peye_lost=peye_other=0;peye_other_vtable=0;peye_identity(peye_delta);peye_walk_rooms=peye_walk_stale=0;
+    peye_target_seats=0;
 }
 static int peye_status(char *out,size_t capacity) {
     int n=snprintf(out,capacity," eye=%s/%lld/%lld/%lld/%.3f,%.3f,%.3f",peye_stage,(long long)peye_scopes,(long long)peye_poses,(long long)peye_lost,
         (double)peye_delta[0],(double)peye_delta[1],(double)peye_delta[2]);
     if(n>0 && (size_t)n<capacity && peye_main_scopes)   /* scopes that covered the frame thread's bank too */
         n+=snprintf(out+n,capacity-(size_t)n," eye_main=%lld",(long long)peye_main_scopes);
+    if(n>0 && (size_t)n<capacity && peye_target_seats)   /* seats taken from the seat's target (an L or XL ship's bridge) */
+        n+=snprintf(out+n,capacity-(size_t)n," eye_target=%lld",(long long)peye_target_seats);
     if(n>0 && (size_t)n<capacity && peye_anchor_scopes)   /* scopes with the HUD's anchor scene at rest */
         n+=snprintf(out+n,capacity-(size_t)n," eye_anchor=%lld",(long long)peye_anchor_scopes);
     if(n>0 && (size_t)n<capacity && (peye_walk_rooms || peye_walk_stale))   /* walking scopes after a room move; a stale walker */

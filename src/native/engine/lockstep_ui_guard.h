@@ -210,6 +210,13 @@ static unsigned uiguard_write_shared(unsigned char *p) {
     return n;
 }
 static unsigned char *uiguard_stride(unsigned i) {return uiguard_region+UIGUARD_SHARED+UIGUARD_STRIDE*i;}
+/* The shared routine's unwind entry (lockstep_unwind.h): every guarded function's first byte jumps to its stub and on to it, so
+ * the function's caller's return address is on top; rcx, rdx, r8, r9, r10 pushed, then sub rsp,0x60. */
+static int uiguard_unwind(unsigned shared) {
+    static const unwind_op_t ops[6]={UNWIND_PUSH(1,UW_RCX),UNWIND_PUSH(2,UW_RDX),UNWIND_PUSH(4,UW_R8),UNWIND_PUSH(6,UW_R9),UNWIND_PUSH(8,UW_R10),
+                                     UNWIND_ALLOC(12,0x60)};
+    return unwind_stub_add("ui_guard shared",uiguard_region,shared,0,ops,6)!=NULL;
+}
 /* The trampoline (the prefix, moved) and the stub of entry i. 0: a displacement does not reach from the copy. */
 static int uiguard_write_entry(unsigned i,unsigned char *p) {
     const uiguard_entry *e=&uiguard_tab[i];
@@ -277,6 +284,7 @@ static int uiguard_install(void) {
     for(unsigned i=0;ok && i<uiguard_count;i++) ok=uiguard_write_entry(i,uiguard_stride(i));
     if(!VirtualProtect(uiguard_region,uiguard_region_size,PAGE_EXECUTE_READ,&ignored) || !ok) return 0;
     FlushInstructionCache(GetCurrentProcess(),uiguard_region,uiguard_region_size);
+    if(!uiguard_unwind(shared)) {uiguard_stage="unwind";return 0;}
     for(unsigned i=0;i<uiguard_count;i++) {
         uiguard_tramp[i]=uiguard_stride(i);
         int32_t rel=(int32_t)((intptr_t)(uiguard_stride(i)+UIGUARD_STUB)-(intptr_t)(pnat_base+uiguard_tab[i].rva+5));

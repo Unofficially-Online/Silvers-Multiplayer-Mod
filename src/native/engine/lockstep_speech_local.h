@@ -500,7 +500,7 @@ static void spl_finish_row(void *data,unsigned char interrupted,uintptr_t caller
     spl_rows[at].first=caller>=base && caller<base+0x6fa9000u?caller-base:caller;spl_rows[at].result=interrupted;
     spl_rows[at].line[0]=index;spl_rows[at].chosen=clock;spl_rows[at].start=start;spl_rows[at].duration=duration;
     /* X4's callers above the direct one (RVAs; 0 where the walk ends): which interruption, which request, the ticker */
-    void *frames[SPL_CHAIN+2];const USHORT got=spl_finish_original?0:RtlCaptureStackBackTrace(1,SPL_CHAIN+2,frames,NULL);
+    void *frames[SPL_CHAIN+2];const USHORT got=spl_finish_original?0:unwind_capture(1,SPL_CHAIN+2,frames,NULL);
     for(unsigned i=0,k=0;i<got && k<SPL_CHAIN;i++) {
         const uintptr_t f=(uintptr_t)frames[i];
         if(f>=base && f<base+0x6fa9000u) spl_rows[at].chain[k++]=(uint32_t)(f-base);

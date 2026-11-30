@@ -78,6 +78,32 @@ static void gate_pace_nap(int64_t left_us) {
     }
     if(left_us>20000) Sleep(1);else SwitchToThread();
 }
+/* Between two looks at another thread's ready flag (the Gravidar worker, the traffic and region passes): for the first
+ * GATE_WAIT_YIELD_US the processor's pause and a yield, then naps of GATE_WAIT_NAP_US on a high-resolution timer (one per
+ * thread) up to GATE_WAIT_SPIN_US, then Sleep(1). Sleep(1) rounded every look up to a whole timer period (1 ms with
+ * native_gate_timer_resolution, else up to 15.6 ms), so a pass that ended just after a look held the step that much longer;
+ * naps keep the wait within about 0.1 ms of the pass's end without spinning a core for it. The looks, their locks and their
+ * order stay as they were: only wall-clock time changes. */
+#define GATE_WAIT_YIELD_US 200
+#define GATE_WAIT_NAP_US 100
+#define GATE_WAIT_SPIN_US 20000
+static __attribute__((unused)) _Thread_local HANDLE gate_wait_timer;
+static __attribute__((unused)) _Thread_local int gate_wait_timer_tried;
+static __attribute__((unused)) void gate_wait_pause(const LARGE_INTEGER *since) {
+    LARGE_INTEGER now,f;QueryPerformanceCounter(&now);QueryPerformanceFrequency(&f);
+    const int64_t us=f.QuadPart?(int64_t)((now.QuadPart-since->QuadPart)*1000000/f.QuadPart):GATE_WAIT_SPIN_US;
+    if(us<GATE_WAIT_YIELD_US) {for(unsigned i=0;i<64;i++) YieldProcessor();SwitchToThread();return;}
+    if(us<GATE_WAIT_SPIN_US) {
+        if(!gate_wait_timer_tried) {
+            gate_wait_timer_tried=1;
+            gate_wait_timer=CreateWaitableTimerExW(NULL,NULL,0x00000002u /* CREATE_WAITABLE_TIMER_HIGH_RESOLUTION */,0x1F0003u /* TIMER_ALL_ACCESS */);
+        }
+        LARGE_INTEGER due;due.QuadPart=-(LONGLONG)GATE_WAIT_NAP_US*10;
+        if(gate_wait_timer && SetWaitableTimer(gate_wait_timer,&due,0,NULL,NULL,FALSE)) {WaitForSingleObject(gate_wait_timer,10);return;}
+        SwitchToThread();return;
+    }
+    Sleep(1);
+}
 #else
 static void gate_pace_nap(int64_t left_us) {
     if(left_us<=GATE_PACE_SPIN_US) {__builtin_ia32_pause();return;}

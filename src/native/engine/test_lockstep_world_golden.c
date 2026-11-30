@@ -94,7 +94,11 @@ static void record_checks(unsigned schema,const wscen_layout *layout) {
     }
     static char back[1u<<20];unsigned none=0;
     TEST(world_record_text(back,strlen(head)+(size_t)rows*WORLD_RECORD_ROW-1,&none)==0 && !none);   /* does not fit: nothing */
-    TEST(world_record_write(5) && !strcmp(world_record_stage,"written") && world_record_last_rows==world_hash_changes);
+    /* The rows and the file are made on the writer thread: queued at once, written at the join (the next capture's open,
+     * the next record, the status, the gate's stop). */
+    TEST(world_record_write(5) && world_record_last_rows==world_hash_changes && world_record_last_bytes==length);
+    TEST(!strcmp(world_record_stage,"queued") || world_record_thread);
+    world_record_join();TEST(!strcmp(world_record_stage,"written") && !world_record_thread && !world_record_job.buffer);
     char path[MAX_PATH+8];snprintf(path,sizeof(path),"%s%u.txt",prefix,(unsigned)((world_hash_scans-2)%2));
     FILE *f=fopen(path,"rb");TEST(f);const size_t got=fread(back,1,sizeof(back),f);fclose(f);
     TEST(got==length && !memcmp(back,record,length));
@@ -120,6 +124,13 @@ static void spread_checks(unsigned schema,const wscen_layout *layout) {
         if(tick<5) TEST(world_capture_is_open && world_capture_next==(unsigned)(total*(tick-1)/4) && world_hash_tick==1);
     }
     TEST(!world_capture_is_open && world_hash_tick==5 && !strcmp(world_hash_state,full_state) && !strcmp(world_hash_summary,full_summary));
+    /* The nav index the parts built as they read is the list a walk of every item at close gives. */
+    if(schema==2) {
+        const unsigned n=world_nav_index_count;unsigned *built=malloc(sizeof(unsigned)*(n?n:1u));TEST(built && n>0);
+        memcpy(built,world_nav_index,sizeof(unsigned)*n);
+        TEST(world_nav_index_rebuild((unsigned)total) && world_nav_index_count==n && !memcmp(world_nav_index,built,sizeof(unsigned)*n));
+        free(built);
+    }
     lua_argument=0;TEST(lua_world_page(NULL)==1 && lua_result==full_pages);
     TEST(lua_world_banks(NULL)==1 && !strcmp(exported,banks));
     for(unsigned row=1;row<=2;row++) {lua_argument=row;TEST(lua_world_detail(NULL)==1 && !strcmp(exported,detail[row-1]));}

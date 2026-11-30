@@ -163,6 +163,12 @@ enum {PTF_OUT_OUTSIDE,PTF_OUT_TRIVIAL,PTF_OUT_NAV,PTF_OUT_NOT_ANCESTOR,PTF_OUT_S
 static const char *const ptf_outcomes[8]={"outside","trivial","nav","not_ancestor","spaces","failure","observe","diverted"};
 #define PTF_SITE_FORMATION 4u
 static uint64_t ptf_window_from,ptf_window_to; /* formation calls of these ticks are rows; 0/0 none */
+/* native_gate_path_transforms_rows_all (diagnostic, 28 Nov): in the row window also every call of any site that keeps the
+ * native composition from the published view caches (outcome outside, nav, not_ancestor or failure), with its outcome, a, b,
+ * the result matrix (sim=) and the X4 return addresses above the hook (chain=). The observe battle on present_rng 'effect'
+ * parted in a body's input at 2,086 with every Jolt step digest equal before it and the Kukri's published banks apart from
+ * 2,057: these rows name a simulation read of a client's bank, its caller and what it returned. */
+static int ptf_window_all;
 static ptf_row_t *ptf_ring;
 static int ptf_on(void) {return InterlockedCompareExchange(&ptf_active,0,0)!=0;}
 /* The portable key of a component or of its nearest keyed ancestor (+0x70), depth walked; 0 none. */
@@ -516,15 +522,18 @@ static void *ptf_call_using(unsigned site,void *a,float *out,void *b,uint64_t fl
     unsigned outcome=PTF_OUT_OUTSIDE;
     void *result=ptf_call_core(site,a,out,b,flag,cls,tls,native,gtr,manager,&outcome);
     if(site>=PTF_SITE_DOCK && ptf_dock_rows && out) ptf_dock_row(site,a,b,out,cls,outcome);
-    if((site==PTF_SITE_FORMATION || site>=PTF_SITE_DOCK) && ptf_window_to && stats.issued>=ptf_window_from && stats.issued<=ptf_window_to && out) {
+    const int fallback=outcome==PTF_OUT_OUTSIDE || outcome==PTF_OUT_NAV || outcome==PTF_OUT_NOT_ANCESTOR || outcome==PTF_OUT_FAILURE;
+    if((site==PTF_SITE_FORMATION || site>=PTF_SITE_DOCK || (ptf_window_all && fallback)) && ptf_window_to && stats.issued>=ptf_window_from &&
+       stats.issued<=ptf_window_to && out) {
         __declspec(align(16)) float m[16];memcpy(m,out,sizeof(m));
-        uint32_t chain[16];memset(chain,0xff,sizeof(chain));void *frames[24];USHORT n=RtlCaptureStackBackTrace(1,24,frames,NULL);unsigned k=0;
+        uint32_t chain[16];memset(chain,0xff,sizeof(chain));void *frames[24];USHORT n=unwind_capture(1,24,frames,NULL);unsigned k=0;
         for(USHORT j=0;j<n && k<8;j++) {const unsigned char *f=frames[j];if(f>=image && f<image+0x6fa9000) chain[k++]=(uint32_t)(f-image);}
         ptf_row(site,a,b,NULL,cls,ptf_last_time,m,(const float*)chain,0,outcome+1u);
     }
     return result;
 }
 /* The formation row window; an identical rerun is accepted. Before arming. */
+static int ptf_window_all_arm(void) {if(ptf_installed) return ptf_window_all;ptf_window_all=1;return 1;}
 static int ptf_window(uint64_t from,uint64_t to) {
     if(ptf_installed) return from==ptf_window_from && to==ptf_window_to;
     if(to && (from<1 || to<from || to-from>600)) return 0;

@@ -257,7 +257,15 @@ static void test_adaptive_socket(void) {
         count=recv(ad_relay,data,sizeof(data)-1,0);
         if(count<0) break;
         data[count]=0;
-        if(!strncmp(data,"NGPONG|",7)) {++pongs;assert(!strcmp(data,"NGPONG|5|" AD_TOKEN "|2|9|0"));}
+        if(!strncmp(data,"NGPONG|",7)) {
+            /* The ping sent 60 ms into the wait (ad_ping_later) is read by the blocking receive (held 0) or, when it comes
+             * between two receives (the drain, the take and the resend run there, and a busy PC can deschedule the thread),
+             * by the next drain with the time since the queue was last found empty: both are the protocol's answer. The
+             * test took held 0 for granted and failed under load (28 Nov, d9f637ad's build: 'NGPONG|...|9|0' assert). */
+            unsigned long long ping=0,ping_held=0;char rest[8];
+            ++pongs;
+            assert(sscanf(data,"NGPONG|5|" AD_TOKEN "|2|%llu|%llu%1s",&ping,&ping_held,rest)==2 && ping==9 && ping_held<1000000);
+        }
         else {++reports;assert(!strcmp(data,packet));}
     }
     assert(pongs==1 && reports>=2 && adapt_pings==2);

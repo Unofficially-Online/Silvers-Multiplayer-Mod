@@ -268,7 +268,9 @@ static int ptele_board(unsigned k) {
     if(read_local(suit,&vtable,8) && vtable) ((hitn_kill_fn)vtable[PDEATH_KILL_SLOT])(suit,PDEATH_KILL_REMOVED,NULL,now);
     /* Seated without a take in the ship it left, then on foot where X4 puts its own player: in its scope. */
     pslot_seat_untaken=1;
+    phelm_board=1;   /* on foot at once: the ship's NPC pilot keeps its seat (lockstep_pilot_helm.h) */
     const int seated=pvehk_seat_as(k,d->home,"board",1);
+    phelm_board=0;
     pslot_seat_untaken=0;
     if(!seated) return 0;
     if(!pslot_enter(k)) {pdeath_why="board_scope";return 0;}

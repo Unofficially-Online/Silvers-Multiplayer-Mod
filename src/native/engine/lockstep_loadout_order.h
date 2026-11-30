@@ -398,6 +398,14 @@ static void ll_write_code(void) {
     for(unsigned i=0;i<LL_CALLS;i++) ll_write_stub(ll_page+LL_STUB*i,i);
     for(unsigned j=0;j<LL_DETOURS;j++) ll_write_detour(ll_detour_stub(j),j,image+ll_detours[j].exit);
 }
+/* The detours' unwind entries (lockstep_unwind.h): each runs in its loop's frame (jumped to), sub rsp,0x20 after its moves. */
+static int ll_unwind(void) {
+    for(unsigned j=0;j<LL_DETOURS;j++) {
+        const unwind_op_t ops[1]={UNWIND_ALLOC((j==0?8u:10u)+10u,0x20)};
+        if(!unwind_stub_add("loadout_order",ll_detour_stub(j),LL_DETOUR_STUB,ll_detours[j].site,ops,1)) return 0;
+    }
+    return 1;
+}
 /* Before the snapshot load and the first admitted frame, on the MoveWorker; a rerun with the same mode is accepted. */
 static int ll_arm(int mode) {
     if(ll_installed) return stats.active && ll_mode==mode;
@@ -414,6 +422,7 @@ static int ll_arm(int mode) {
     ll_write_code();
     if(!VirtualProtect(ll_page,0x1000,PAGE_EXECUTE_READ,&ignored)) {ll_stage="page";return 0;}
     FlushInstructionCache(GetCurrentProcess(),ll_page,0x1000);
+    if(!ll_unwind()) {ll_stage="unwind";return 0;}
     memset(ll_count,0,sizeof(ll_count));ll_rests=ll_moved=ll_relinked=0;ll_rows=0;ll_failures=0;ll_restored=0;
     ll_mode=mode;ll_installed=1;
     for(unsigned i=0;i<LL_CALLS;i++) {

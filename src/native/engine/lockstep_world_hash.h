@@ -403,6 +403,26 @@ static uint64_t world_nav_hashes,world_nav_gone,world_nav_moved,world_nav_last_u
 static const char *world_nav_stage="idle";
 static BCRYPT_HASH_HANDLE world_sha_nav;
 static int world_nav_index_rebuild(unsigned total);
+/* The index a capture builds as it reads its items (in item order, the order world_nav_index_rebuild walks them at close: the same
+ * list), so the close does not walk all ~553,000 items once more (a cache line each, 1-3 ms at the publish tick). It becomes
+ * world_nav_index at close; without its buffer the close rebuilds as before. */
+static unsigned *world_nav_build,world_nav_build_count,world_nav_build_capacity;
+static int world_nav_build_ok;
+static void world_nav_build_open(unsigned total) {
+    world_nav_build_ok=0;world_nav_build_count=0;
+    if(total>world_nav_build_capacity) {
+        if(world_nav_build) VirtualFree(world_nav_build,0,MEM_RELEASE);
+        world_nav_build_capacity=total+WORLD_HASH_CREATED_MAX;
+        world_nav_build=VirtualAlloc(NULL,sizeof(*world_nav_build)*world_nav_build_capacity,MEM_COMMIT|MEM_RESERVE,PAGE_READWRITE);
+        if(!world_nav_build) {world_nav_build_capacity=0;return;}
+    }
+    world_nav_build_ok=world_nav_build!=NULL;
+}
+static void world_nav_build_publish(void) {
+    unsigned *index=world_nav_index,capacity=world_nav_index_capacity;
+    world_nav_index=world_nav_build;world_nav_index_capacity=world_nav_build_capacity;world_nav_index_count=world_nav_build_count;
+    world_nav_build=index;world_nav_build_capacity=index?capacity:0;world_nav_build_count=0;world_nav_build_ok=0;
+}
 static world_hash_item *world_hash_item_at(unsigned index) {
     return world_hash_created_count && index>=world_hash_count?&world_hash_created[index-world_hash_count]:&world_hash_items[index];
 }
@@ -416,9 +436,39 @@ static world_hash_item *world_hash_item_at(unsigned index) {
  * so when a client frees it does not matter. */
 static world_hash_find_fn world_hash_find_raw;
 static uint64_t world_hash_dead_skipped;
+/* X4's camera anchor belongs to each client's own view, so the census reads it, and what hangs under it, as absent.
+ * The anchor is Universe+0x428, the save's <cameraanchor>: a U::Scene of camera_anchor_scene_macro with the HUD's
+ * ui_screen_positions under it. The camera views connect it under what the player watches:
+ * SetPlayerCameraTargetView 0x1b9230 -> 0x9faad0 passes &Universe+0x428 on (lea r8 at 0x9facc0), and 0x9f9fe0,
+ * 0x9fa3f0 and 0x9fb120 do the same. So two clients that watch two ships hang it under two parents.
+ * Evidence, run b6 (26 Nov): the showcase's observe battle, each player watching another ship in X4's target view. The
+ * census was equal at 2,070 and parted at 2,100 in this one object: under the destroyer a3153 on client 1 (player 1
+ * watched player 2's ship), under a Katana on client 2. At 2,370, after the next watch, it was under the Xenon corvette
+ * and the Xenon destroyer.
+ * The anchor is read at every capture part. An object is left out when it, its parent or its grandparent is the anchor.
+ * Linux: the same rule at Universe+0x448 (gate_world.h). */
+#define WORLD_UNIVERSE 0x3d198f8u          /* g_Universe */
+#define WORLD_CAMERA_ANCHOR 0x428u         /* Universe: the camera anchor scene */
+#define WORLD_VIEW_DEPTH 3u                /* the anchor, its children and theirs */
+static unsigned char *world_view_anchor;   /* the capture part's camera anchor; NULL: none */
+static uint64_t world_view_left;
+static void world_view_anchor_read(void) {
+    unsigned char *universe=NULL,*anchor=NULL;
+    world_view_anchor=image && world_hash_reader(image+WORLD_UNIVERSE,&universe,8) && universe &&
+        world_hash_reader(universe+WORLD_CAMERA_ANCHOR,&anchor,8)?anchor:NULL;
+}
+static int world_view_local(unsigned char *object) {
+    unsigned char *at=object;
+    for(unsigned depth=0;at && depth<WORLD_VIEW_DEPTH;depth++) {
+        if(at==world_view_anchor) return 1;
+        if(depth+1<WORLD_VIEW_DEPTH && !world_hash_reader(at+0x70,&at,8)) return 0;
+    }
+    return 0;
+}
 static void *world_hash_find_live(void *map,uint64_t id,unsigned mode) {
     unsigned char *object=world_hash_find_raw?world_hash_find_raw(map,id,mode):NULL,life=0;
     if(object && world_hash_reader(object+0xd3,&life,1) && life==2) {++world_hash_dead_skipped;return NULL;}
+    if(object && world_view_anchor && world_view_local(object)) {++world_view_left;return NULL;}
     return object;
 }
 /* A capture runs in three phases: world_capture_open (the checks, the created rows taken up, the counters), world_capture_run
@@ -444,7 +494,9 @@ static void world_capture_discard(void) {
     for(unsigned d=0;d<WORLD_HASH_DOMAINS;d++) if(world_sha_roots[d]) BCryptFinishHash(world_sha_roots[d],scratch,32,0);
     world_capture_is_open=0;
 }
+static void world_record_join(void);   /* below: the census record's writer reads the published capture until it is done */
 static int world_capture_open(uint64_t tick,unsigned schema,world_hash_find_fn find,int spread) {
+    world_record_join();
     world_capture_discard();
     world_hash_find_raw=find;world_capture_find=world_hash_find_live;
     world_hash_stage="schema";
@@ -460,12 +512,14 @@ static int world_capture_open(uint64_t tick,unsigned schema,world_hash_find_fn f
     world_hash_stage="initialization";
     if(!world_hash_items && !world_hash_init()) return 0;
     void *map=*(void**)(image+0x6cf1500);if(!map || world_hash_failures || (world_hash_scans && tick<=world_hash_tick)) return 0;
+    world_view_anchor_read();
     if(world_hash_created) {
         world_hash_stage="created_rows";
         if(!created_capture_rows(world_capture_find,map,world_hash_created,&world_hash_created_count,WORLD_HASH_CREATED_MAX)) return 0;
     }
     world_capture_total=world_hash_count+world_hash_created_count;world_capture_next=world_capture_watch=0;world_capture_last=tick;
     world_hash_changes=world_hash_alive=world_hash_class_unknown=world_hash_motion_unknown=world_hash_parent_unknown=0;
+    if(schema==2) world_nav_build_open(world_capture_total);
     world_capture_is_open=1;
     return 1;
 }
@@ -480,6 +534,7 @@ static int world_capture_run(uint64_t tick,unsigned end) {
     }
     world_hash_stage="initialization";
     void *map=*(void**)(image+0x6cf1500);if(!map) return 0;
+    world_view_anchor_read();
     world_hash_stage="bank_phase_before";
     if(!world_banks_read(&world_banks_before)) return 0;
     /* Aggregate buffers contain only savedID + per-domain SHA, little endian. */
@@ -507,6 +562,7 @@ static int world_capture_run(uint64_t tick,unsigned end) {
             memcpy(aggregate[d]+used,&item->saved,8);memcpy(aggregate[d]+used+8,item->hash[d],32);
         }
         if(world_hash_after_item) world_hash_after_item(tick,item,object);
+        if(world_nav_build_ok && item->nav_raw_length==WORLD_NAV_RAW_BYTES) world_nav_build[world_nav_build_count++]=i;
         used+=40;
         if(!world_hash_scans || memcmp(previous,item->hash,sizeof(previous)) || previous_raw_length!=item->nav_raw_length ||
            memcmp(previous_raw,item->nav_raw,item->nav_raw_length)) world_hash_changed[world_hash_changes++]=i;
@@ -535,7 +591,10 @@ static int world_capture_close(uint64_t tick) {
     world_hash_tick=tick;++world_hash_scans;world_hash_failure_id=0;world_hash_stage="complete";
     if(world_static_now && world_static_sink && world_static_used) world_static_sink(world_static_buffer,(int)world_static_used);
     world_static_now=0;world_static_used=0;
-    if(schema==2 && !world_nav_index_rebuild(total)) return 0;
+    if(schema==2) {
+        if(world_nav_build_ok && world_capture_next==total) world_nav_build_publish();
+        else if(!world_nav_index_rebuild(total)) return 0;
+    }
     /* objects counts saved plus created rows; created= appears only when
      * created identities are enabled, so default captures are unchanged. */
     char created[32]="";if(world_hash_created) snprintf(created,sizeof(created)," created=%u",world_hash_created_count);
@@ -592,14 +651,16 @@ static int world_spread_step(uint64_t tick,uint64_t first,uint64_t publish,int f
     return 1;
 }
 /* WORLD_HASH_SPREAD: cycles published (early: at a join's save tick), parts read, the last part's and the longest part's time, the
- * last cycle's and the longest cycle's summed time (what one full capture costs this PC), the open cycle. */
+ * last cycle's and the longest cycle's summed time (what one full capture costs this PC), the open cycle, and the rows read absent
+ * as the camera anchor's (view_left, world_view_local). */
 static int world_spread_status(char *out,size_t capacity) {
     return snprintf(out,capacity,"cycles=%llu early=%llu cancels=%llu parts=%llu part_us=%llu max_part_us=%llu cycle_us=%llu max_cycle_us=%llu "
-        "open=%d first=%llu publish=%llu next=%u/%u",
+        "open=%d first=%llu publish=%llu next=%u/%u view_left=%llu",
         (unsigned long long)world_spread_cycles,(unsigned long long)world_spread_early,(unsigned long long)world_spread_cancels,
         (unsigned long long)world_spread_parts,(unsigned long long)world_spread_part_us,(unsigned long long)world_spread_part_max_us,
         (unsigned long long)world_spread_cycle_us,(unsigned long long)world_spread_cycle_max_us,world_capture_is_open,
-        (unsigned long long)world_spread_first,(unsigned long long)world_spread_publish,world_capture_next,world_capture_total);
+        (unsigned long long)world_spread_first,(unsigned long long)world_spread_publish,world_capture_next,world_capture_total,
+        (unsigned long long)world_view_left);
 }
 /* Census record, ON BY DEFAULT in sessions (native_gate_world_record = N files, 1..16, default 8; tools/dev/native_gate_defaults.lua; the
  * probe's world hash block). Live game rk8 (24 Nov 2026, two PCs, two players in two sectors): the census's motion root alone
@@ -614,7 +675,8 @@ static int world_spread_status(char *out,size_t capacity) {
  * print them. x4ls collects the files with the log; tools/dev/census_record_diff.py names, at the first capture two clients
  * disagree on, every object that differs and in which domains (one that changed on one client only differs as well: the
  * capture before agreed). Read-only: written from the hashes the capture holds, nothing of the world is read again, no draw;
- * about 2 MB and a few milliseconds once per stride (one write per 1800 ticks). A failure is counted and logged, never a stop. */
+ * about 2 MB once per stride (one write per 1800 ticks), made and written on a writer thread (world_record_write below). A failure
+ * is counted and logged, never a stop. */
 #define WORLD_RECORD_KEEP_MAX 16u
 #define WORLD_RECORD_ROW 120u          /* 16+1+8+1+8+1+16+4*(1+16)+1 */
 #define WORLD_RECORD_ROWS_MAX 131072u  /* a capture with more changed objects (tick 1: all of them) keeps the first rows */
@@ -639,7 +701,7 @@ static void world_record_row(const world_hash_item *item,char *out) {
     *p='\n';
 }
 /* The record of the last published capture into buffer: its length, 0 when it does not fit (rows: the rows written). */
-static size_t world_record_text(char *buffer,size_t capacity,unsigned *rows) {
+static __attribute__((unused)) size_t world_record_text(char *buffer,size_t capacity,unsigned *rows) {   /* the record as one text (tests; the writer makes the same bytes) */
     const unsigned total=world_hash_count+world_hash_created_count,n=world_hash_changes<WORLD_RECORD_ROWS_MAX?world_hash_changes:WORLD_RECORD_ROWS_MAX;
     int head=snprintf(buffer,capacity,"WORLD_RECORD_1 tick=%llu objects=%u changed=%u rows=%u state=%s\n",(unsigned long long)world_hash_tick,
         total,world_hash_changes,n,world_hash_state);
@@ -654,36 +716,68 @@ static int world_record_arm(const char *prefix,unsigned keep) {
     if(n<=1) {world_record_prefix[0]=0;return 0;}
     world_record_prefix_length=(unsigned)n-1;world_record_keep=keep;world_record_stage="armed";return 1;
 }
+/* The rows and the file are made on a writer thread, so the publish tick (the probe's part of the MoveWorker's step) only
+ * hands the record over: about 3 ms less in that step (rk18: 15,500 rows, 1.9 MB). The thread reads the published capture's
+ * items and changed list, which nothing changes before the next capture opens; world_capture_open (every capture opens there)
+ * first waits for an unfinished record (world_record_join), as do the next record, its status, and the gate's stop. The status
+ * counts a record when it is handed over (writes, rows, bytes; stage=queued, then written), a failed file at the join after
+ * it (failures, stage=file); us is the publish tick's part. */
+typedef struct {char *buffer;size_t head,length;unsigned rows;WCHAR path[MAX_PATH];volatile LONG ok;} world_record_job_t;
+static world_record_job_t world_record_job;
+static HANDLE world_record_thread;
+static DWORD WINAPI world_record_worker(LPVOID unused) {
+    (void)unused;world_record_job_t *j=&world_record_job;
+    for(unsigned i=0;i<j->rows;i++) world_record_row(world_hash_item_at(world_hash_changed[i]),j->buffer+j->head+(size_t)i*WORLD_RECORD_ROW);
+    int ok=0;
+    HANDLE file=CreateFileW(j->path,GENERIC_WRITE,FILE_SHARE_READ|FILE_SHARE_DELETE,NULL,CREATE_ALWAYS,FILE_ATTRIBUTE_NORMAL,NULL);
+    if(file!=INVALID_HANDLE_VALUE) {
+        DWORD done=0;ok=WriteFile(file,j->buffer,(DWORD)j->length,&done,NULL) && done==(DWORD)j->length;
+        CloseHandle(file);
+    }
+    InterlockedExchange(&j->ok,ok);
+    return 0;
+}
+/* The record handed over before is done: its file's result into the counters, its buffer freed. wait=0: only if it is done. */
+static void world_record_settle(int wait) {
+    HANDLE t=world_record_thread;
+    if(!t || WaitForSingleObject(t,wait?INFINITE:0)!=WAIT_OBJECT_0) return;
+    CloseHandle(t);world_record_thread=NULL;
+    if(InterlockedCompareExchange(&world_record_job.ok,0,0)) world_record_stage="written";else {++world_record_failures;world_record_stage="file";}
+    free(world_record_job.buffer);world_record_job.buffer=NULL;
+}
+static void world_record_join(void) {world_record_settle(1);}
 /* After the capture published at tick (not the first: its rows are every object): the file of this capture's slot. */
 static int world_record_write(uint64_t tick) {
     if(!world_record_keep || !world_record_prefix[0]) {world_record_stage="not_armed";return 0;}
     if(!world_hash_scans || world_hash_failures || world_capture_is_open || world_hash_tick!=tick || world_hash_scans<2) {world_record_stage="no_capture";return 0;}
+    world_record_join();
     LARGE_INTEGER start,stop,frequency;QueryPerformanceCounter(&start);
-    const unsigned n=world_hash_changes<WORLD_RECORD_ROWS_MAX?world_hash_changes:WORLD_RECORD_ROWS_MAX;
+    const unsigned total=world_hash_count+world_hash_created_count,n=world_hash_changes<WORLD_RECORD_ROWS_MAX?world_hash_changes:WORLD_RECORD_ROWS_MAX;
     const size_t capacity=1024+(size_t)n*WORLD_RECORD_ROW;
-    char *buffer=malloc(capacity);unsigned rows=0;
-    size_t length=buffer?world_record_text(buffer,capacity,&rows):0;
-    WCHAR path[MAX_PATH];const unsigned slot=(unsigned)((world_hash_scans-2)%world_record_keep);unsigned at=world_record_prefix_length;
-    memcpy(path,world_record_prefix,sizeof(WCHAR)*at);   /* arm keeps 8 characters free: two digits and ".txt" */
-    if(slot>=10) path[at++]=L'1';
-    path[at++]=(WCHAR)(L'0'+slot%10);path[at++]=L'.';path[at++]=L't';path[at++]=L'x';path[at++]=L't';path[at]=0;
-    int ok=0;
-    if(length) {
-        HANDLE file=CreateFileW(path,GENERIC_WRITE,FILE_SHARE_READ|FILE_SHARE_DELETE,NULL,CREATE_ALWAYS,FILE_ATTRIBUTE_NORMAL,NULL);
-        if(file!=INVALID_HANDLE_VALUE) {
-            DWORD done=0;ok=WriteFile(file,buffer,(DWORD)length,&done,NULL) && done==(DWORD)length;
-            CloseHandle(file);
-        }
-        world_record_stage=ok?"written":"file";
-    } else world_record_stage="memory";
-    free(buffer);
+    world_record_job_t *j=&world_record_job;
+    char *buffer=malloc(capacity);
+    const int head=buffer?snprintf(buffer,1024,"WORLD_RECORD_1 tick=%llu objects=%u changed=%u rows=%u state=%s\n",(unsigned long long)world_hash_tick,
+        total,world_hash_changes,n,world_hash_state):0;
+    if(!buffer || head<=0 || head>=1024) {free(buffer);world_record_stage="memory";++world_record_failures;return 0;}
+    const unsigned slot=(unsigned)((world_hash_scans-2)%world_record_keep);unsigned at=world_record_prefix_length;
+    memcpy(j->path,world_record_prefix,sizeof(WCHAR)*at);   /* arm keeps 8 characters free: two digits and ".txt" */
+    if(slot>=10) j->path[at++]=L'1';
+    j->path[at++]=(WCHAR)(L'0'+slot%10);j->path[at++]=L'.';j->path[at++]=L't';j->path[at++]=L'x';j->path[at++]=L't';j->path[at]=0;
+    j->buffer=buffer;j->head=(size_t)head;j->rows=n;j->length=(size_t)head+(size_t)n*WORLD_RECORD_ROW;j->ok=0;
+    world_record_thread=CreateThread(NULL,0,world_record_worker,NULL,0,NULL);
+    if(!world_record_thread) {world_record_worker(NULL);world_record_thread=NULL;}   /* no thread: here, as before */
+    ++world_record_writes;world_record_last_rows=n;world_record_last_bytes=j->length;world_record_stage="queued";
+    if(!world_record_thread) {
+        if(j->ok) world_record_stage="written";else {--world_record_writes;++world_record_failures;world_record_stage="file";}
+        free(j->buffer);j->buffer=NULL;
+    }
     QueryPerformanceCounter(&stop);QueryPerformanceFrequency(&frequency);
     world_record_last_us=frequency.QuadPart?(uint64_t)((stop.QuadPart-start.QuadPart)*1000000/frequency.QuadPart):0;
     if(world_record_last_us>world_record_max_us) world_record_max_us=world_record_last_us;
-    if(ok) {++world_record_writes;world_record_last_rows=rows;world_record_last_bytes=length;} else ++world_record_failures;
-    return ok;
+    return world_record_thread || world_record_stage[0]=='w';
 }
 static int world_record_status(char *out,size_t capacity) {
+    world_record_settle(0);
     return snprintf(out,capacity,"keep=%u writes=%llu failures=%llu rows=%llu bytes=%llu us=%llu max_us=%llu stage=%s",world_record_keep,
         (unsigned long long)world_record_writes,(unsigned long long)world_record_failures,(unsigned long long)world_record_last_rows,
         (unsigned long long)world_record_last_bytes,(unsigned long long)world_record_last_us,(unsigned long long)world_record_max_us,world_record_stage);

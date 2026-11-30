@@ -192,6 +192,9 @@ class CommandLine(unittest.TestCase):
         self.assertEqual((o.page_preview, o.shots, o.display, o.preview_pipe), (STATES, Path('shots'), 3, True))
         _, o = self.run_lobby([])
         self.assertEqual((o.page_preview, o.shots, o.display, o.preview_pipe), (None, None, None, False))
+        self.assertFalse(o.player_closes)
+        _, o = self.run_lobby(['--close-when-over', '--player-closes'])   # the release helper's lobby
+        self.assertTrue(o.close_when_over and o.player_closes)
 
     def test_shots_need_a_preview_and_the_preview_is_netplays(self):
         with self.assertRaisesRegex(SystemExit, '--shots needs --page-preview'):

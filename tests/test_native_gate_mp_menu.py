@@ -213,5 +213,126 @@ class MpMenu(unittest.TestCase):
         self.assertEqual(len(g.drawn), 5)
 
 
+
+# The session's end (docs/MULTIPLAYER-PAGE.md, "When the session ends"): X4's pause, its start menu flag, OpenMenu and the
+# defaults module's info line as the block reaches them.
+ENDED = r"""
+paused, pauses, menus_opened, startmenu, notices, relaying = false, 0, {}, false, {}, {}
+UI_LUA_RELAYING = false
+function Pause() pauses = pauses + 1; relaying[#relaying+1] = UI_LUA_RELAYING; paused = true end
+function OpenMenu(name, param) menus_opened[#menus_opened+1] = name..':'..tostring(param); options.shown = true; options.submenuHandler(param) end
+function QuitGame() quits = (quits or 0) + 1 end
+local fakeffi = {cdef = function() end, C = {IsGamePaused = function() return paused end, IsStartmenu = function() return startmenu end}}
+local real_require = require
+require = function(name) if name == 'ffi' then return fakeffi end return real_require(name) end
+X4LAN_NATIVE_GATE_DEFAULTS = {notice = function(text) notices[#notices+1] = text end}
+ticklog = {}
+"""
+
+
+class SessionEnd(unittest.TestCase):
+    def run_block(self, extra='', setup=SETUP):
+        lua = LuaRuntime()
+        lua.execute(setup + ENDED + extra)
+        install, state, end_tick = lua.execute(BLOCK + '\nreturn mp_menu.install, mp_menu, mp_menu.ended_tick')
+        return lua, install, state, end_tick
+
+    def logs(self, g):
+        return [g.logs[i] for i in range(1, len(g.logs) + 1)]
+
+    def test_a_stop_pauses_opens_the_ended_page_and_keeps_both(self):
+        # the HUD's top-level tab is open (as nearly always in flight): it does not hold the page back
+        lua, install, state, end_tick = self.run_block("; cfg.lobby = {files = {}, session = true}; "
+                                                       "Menus[#Menus+1] = {name = 'TopLevelMenu', shown = true}")
+        g = lua.globals()
+        install()
+        g.ticklog.session_ended('stop', 193)
+        g.ticklog.session_ended('error', 0)   # once: the first end stays
+        ended = [t for t in self.logs(g) if t.startswith('SESSION_ENDED ')]
+        self.assertEqual(ended, ['SESSION_ENDED slot=p2 cause=stop reason=193 tick=1830 text=Your game did not keep up with '
+                                 'the others, so the session went on without it.'])
+        self.assertEqual([g.requests[i] for i in range(1, len(g.requests) + 1)], ['[X4LAN] LOBBY REQUEST LEAVE'])
+        self.assertEqual(len(g.notices), 1)
+        self.assertIn('The game is paused', g.notices[1])
+        end_tick()
+        self.assertEqual((g.pauses, g.relaying[1]), (1, True))   # past the UI write guard
+        self.assertEqual(g.UI_LUA_RELAYING, False)
+        self.assertEqual([g.menus_opened[i] for i in range(1, len(g.menus_opened) + 1)], ['OptionsMenu:x4lan_mp'])
+        self.assertIn('SESSION_ENDED_MENUS shown=TopLevelMenu', self.logs(g))
+        rows = [g.drawn[i] for i in range(1, len(g.drawn) + 1)]
+        self.assertEqual([r.id for r in rows], ['header', 'header', 'header', 'line', 'x4lan_mp_page', 'x4lan_mp_quit'])
+        self.assertEqual([rows[0].name, rows[1].name], ['The multiplayer session has ended.',
+                                                        'Your game did not keep up with the others, so the session went on without it.'])
+        for _ in range(MP_CHECK):
+            end_tick()
+        self.assertIn('SESSION_PAUSED paused=true', self.logs(g))
+        self.assertIn('SESSION_ENDED_PAGE shown page=x4lan_mp menu=true', self.logs(g))
+        # a menu's Unpause (or no guard): paused again at the next frame
+        g.paused = False
+        end_tick()
+        self.assertEqual((g.pauses, g.paused), (2, True))
+        # the player's own menu (the map) holds the page back while it is open
+        g.menu.shown = None
+        lua.execute("Menus[#Menus+1] = {name = 'MapMenu', shown = true}")
+        for _ in range(400):
+            end_tick()
+        self.assertEqual(len(g.menus_opened), 1)
+        lua.execute('Menus[#Menus].shown = nil')
+        # the page closed: it opens again once no menu was open for a few seconds
+        for _ in range(299):
+            end_tick()
+        self.assertEqual(len(g.menus_opened), 1)
+        end_tick()
+        self.assertEqual(len(g.menus_opened), 2)
+        # the ways out
+        rows = [g.drawn[i] for i in range(1, len(g.drawn) + 1)]
+        rows[-1].callback()
+        self.assertEqual(g.quits, 1)
+        self.assertIn('SESSION_LEAVE slot=p2 to=quit', self.logs(g))
+        rows[-2].callback()
+        self.assertIn('SESSION_LEAVE slot=p2 to=page', self.logs(g))
+
+    def test_not_in_the_start_menu_and_without_the_page_the_info_line_again(self):
+        lua, install, state, end_tick = self.run_block()
+        g = lua.globals()
+        g.startmenu = True
+        install()
+        g.ticklog.session_ended('error', 0)
+        for _ in range(10):
+            end_tick()
+        self.assertEqual((g.pauses, len(g.menus_opened)), (0, 0))   # the start menu: nothing to pause
+        g.startmenu = False
+        end_tick()
+        rows = [g.drawn[i] for i in range(1, len(g.drawn) + 1)]
+        self.assertEqual([r.id for r in rows], ['header', 'header', 'header', 'line', 'x4lan_mp_quit'])   # no lobby: Quit only
+        self.assertEqual(rows[1].name, 'This game ran into something the multiplayer mod cannot handle yet, so it stopped taking part.')
+        # the options menu refused (no page): the pause, and the info line every few seconds
+        lua, install, state, end_tick = self.run_block(setup=SETUP.replace("Menus = {{name='MapMenu'}, options}", 'Menus = nil'))
+        g = lua.globals()
+        install()
+        g.ticklog.session_ended('stop', 1)
+        for _ in range(601):
+            end_tick()
+        self.assertEqual((g.pauses, len(g.menus_opened)), (1, 0))
+        self.assertEqual(len(g.notices), 3)   # at the end, and twice from the frame (frames 1 and 601)
+        self.assertIn('The session was ended for every player', g.notices[2])
+
+    def test_leave_ends_the_session_on_this_client(self):
+        lua, install, state, end_tick = self.run_block('; cfg.lobby = {files = {}, session = true}')
+        g = lua.globals()
+        install()
+        state.leave()
+        self.assertEqual(g.stops, 1)
+        self.assertTrue(g.ticklog.left_session)
+        self.assertTrue([t for t in self.logs(g) if t.startswith('SESSION_ENDED slot=p2 cause=left reason=1 ')])
+        self.assertEqual([g.requests[i] for i in range(1, len(g.requests) + 1)], ['[X4LAN] LOBBY REQUEST LEAVE'])   # once
+        end_tick()
+        self.assertEqual(g.pauses, 1)
+        self.assertEqual(g.drawn[1].name, 'You left the multiplayer session.')
+
+
+MP_CHECK = 30
+
+
 if __name__ == '__main__':
     unittest.main()

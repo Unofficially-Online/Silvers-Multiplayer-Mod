@@ -6,6 +6,9 @@ PASS/FAIL per check with the rows that decided it.
     python tools/dev/release_check.py missions --gate-dll DLL [--players 2|3] [--save ... | --fresh]
     python tools/dev/release_check.py satellite --gate-dll DLL --players 2|3
     python tools/dev/release_check.py quick --gate-dll DLL --players 2|3
+    python tools/dev/release_check.py chat --gate-dll DLL --players 2|3 [--keys]
+    python tools/dev/release_check.py colours --gate-dll DLL --players 2|3
+    python tools/dev/release_check.py death --gate-dll DLL [--players 2]
     python tools/dev/release_check.py all --candidate DLL --baseline DLL@COMMIT --save ... --players 2|3
     python tools/dev/release_check.py perf-logs BASE.log CAND.log [--base-run DIR --cand-run DIR]   (no X4: two logs)
     python tools/dev/release_check.py report KIND RUN [RUN ...]                                      (no X4: the verdicts again)
@@ -40,6 +43,28 @@ What each check is (docs/PLAYTEST.md "Release check"):
              at once); the HUD's set speed is steady at a constant simulated speed (OWN_THROTTLE rows); the lead marker
              and the aim dots hide beyond weapon range for players 2..N as for player 1 (PILOT_AIM_PRESENT); the weapon
              panel's state of player 2 equals player 1's (rc_weapons).
+  chat       the players' chat (native_gate_chat.lua) on the cadet session: every player says a line in flight, on
+             foot (after the get-up key) and in a menu (player 1 the mission manager, player 2 the Multiplayer session
+             page), player 1 types one in the open box, /me and /name; PASS when every client applied the same lines at
+             the same ticks (CHAT rows), every client drew the box (CHAT_SHOWN, no CHAT_FRAME_ERROR), the run's chat.log
+             holds every line once and the session stayed in sync (no DESYNC, every WORLD_HASH equal). --keys: the tool
+             also presses the real keys on client 1's window (it takes the focus for a moment, as a person at that
+             window): the chat key opens the box, letters with flight and map keys among them are typed, Enter sends;
+             PASS when the line reached every client and the stock capture recorded no input while the box was open.
+             Screenshots of every window at each stage go to .local/release-check/results/chat-<time>/.
+  colours    every other player in its own colour (native_gate_player_colours) on the cadet session: the players' ships
+             are put facing each other (script op slot_face), each targets another's, then each opens the map (the
+             mission manager's, zoomed to its ship); PASS when every client armed the module, the target system took its entries (injected, none
+             failed), the HUD's brackets and the radar's and the map's icons answered in the slot colours (rel=, map=),
+             each client's set names every other slot and never its own, and the session stayed in sync. Screenshots
+             of every window at each stage (flight, target, map) go to .local/release-check/results/colours-<time>/.
+  death      the chat's death lines (native_gate_chat.lua M.death_frame) from real deaths on the cadet session: player 2's
+             ship is put in Windfall IV with Xenon heavy fighters ahead of it and its hull lowered, then player 1's,
+             then player 2's (respawned) in Avarice I as Tides of Avarice's Tide comes (the test op tide at the start);
+             PASS when every client applied the same death lines at the same ticks (CHAT_EVENT kind=died) from the same
+             facts (CHAT_DEATH: X4's kill method and killer), the lines name the Xenon ships' owner twice and the Tide,
+             chat.log holds them, and the session stayed in sync. Screenshots of every window 1.5 s after each line go to
+             .local/release-check/results/death-<time>/.
 
 Every run: windowed clients with disposable profiles (x4ls play), --display/--never-focus/--close-when-over, the
 clients below normal priority, lanes and profiles of the caller's lock (--lanes, --first-profile; C:/x4ls-locks rules:
@@ -129,8 +154,16 @@ TOLERANCE = 0.10
 # The verdict's measures: (name, what it is, higher is slower).
 MEASURES = (('tick_us', 'per tick: the simulation thread\'s frame plus the gate\'s pre-step work (FRAME_TIMING sim_us + pre_us)', True),
             ('frame_us', 'per render-only frame: its whole period (FRAME_TIMING rframe_us, RENDER_FRAMES mean period)', True),
+            ('shown_us', 'per shown frame: the time between frames on screen, 1 / (ticks per second x frames drawn per tick: the '
+                         'step\'s own, the render-only and the midstep frames, RENDER_DISPLAY render_frames)', True),
             ('tps', 'ticks per second at the fixed relay pace (the released_at stamps of the relay)', False),
             ('cpu_us', 'processor time per tick, every thread of the X4 (independent of other programs on the PC)', True))
+# The per render-only frame figure decides only when both runs drew at least this many render-only frames in the measured
+# window and about as many (within RFRAMES_RATIO): a build that draws a midstep frame in every step (native_gate_render_midstep)
+# has few left (27 Nov: 15 to 50 on client 2 and 1,200 on client 1 in a run, against 2,100 and 4,600), and those are the
+# ones of the steps that leave room, another sample than the baseline's; the per shown frame figure measures what it shows.
+RFRAMES_MIN = 500
+RFRAMES_RATIO = 2.0
 
 
 def perf_profile(log, run_dir=None, skip=PERF_SKIP, end=None):
@@ -175,12 +208,41 @@ def perf_profile(log, run_dir=None, skip=PERF_SKIP, end=None):
     ticks = sorted(ticks_seen)
     out['ticks'] = (int(ticks[0]), int(ticks[-1])) if ticks else None
     out['tps'] = relay_tps(run_dir, skip, end) if run_dir else None
+    out['tick_hz'] = run_tick_hz(run_dir) if run_dir else None
     out['cpu_us'] = cpu_per_tick(run_dir, skip, end) if run_dir else None
+    out['other_x4'] = other_x4_seen(run_dir, skip, end) if run_dir else None
     out['tick_us'] = statistics.fmean(sim) + statistics.fmean(pre) if sim else None
     if sim:
         out['sim_p90_us'] = sorted(sim)[int(0.9 * (len(sim) - 1))]
     out['frame_us'] = statistics.fmean(rframe) if rframe else timing.get('RENDER_FRAMES.mean_period_us')
-    return out
+    return shown_figures(out)
+
+
+def shown_figures(profile):
+    """The frames a profile's build shows (also for a profile kept from before these figures): every frame drawn per tick
+    (the step's own and RENDER_DISPLAY's render-only and midstep frames), the render-only ones in the measured window, and
+    the time between shown frames at the measured tick rate (None where the rows are missing)."""
+    rates, ticks, tps = profile.get('rates') or {}, profile.get('ticks'), profile.get('tps')
+    shown = rates.get('RENDER_DISPLAY.render_frames')
+    profile['frames_per_tick'] = 1 + shown if shown is not None else None
+    span = (ticks[1] - ticks[0]) if isinstance(ticks, (list, tuple)) and len(ticks) == 2 else 0
+    profile['rframes_n'] = rates['RENDER_FRAMES.rframes'] * span if 'RENDER_FRAMES.rframes' in rates and span else None
+    profile['shown_us'] = 1e6 / (tps * profile['frames_per_tick']) if tps and profile['frames_per_tick'] else None
+    return profile
+
+
+def run_tick_hz(run_dir):
+    """A run's simulation steps per second: its overlay's native_gate_tick_hz with the session defaults applied (30), the
+    overlay named by the summary.json x4ls writes; None when unknown."""
+    try:
+        overlay = json.loads((Path(run_dir) / 'summary.json').read_text(encoding='utf-8')).get('overlay')
+        if not overlay:
+            return None
+        sys.path.insert(0, str(ROOT / 'src'))
+        from lockstep.launcher import session as launcher_session
+        return launcher_session.play_settings(overlay, 1)[1]
+    except (OSError, ValueError, KeyError, ImportError):
+        return None
 
 
 def relay_tps(run_dir, skip=PERF_SKIP, end=None):
@@ -238,14 +300,27 @@ def differences(base, cand, top=12, floor_us=20.0):
     return [e[1:] for e in times[:top]], [e[1:] for e in activity[:top]]
 
 
-def perf_verdict(name, base, cand, tolerance=TOLERANCE):
-    """Lines and failures of one candidate/baseline pair."""
+def perf_verdict(name, base, cand, tolerance=TOLERANCE, judged=None, held=None):
+    """Lines and failures of one candidate/baseline pair; judged: the measures this baseline decides (None: all; the others
+    are reported as info); held: {measure: why} of the ones a rule's pace condition does not let this baseline decide."""
     lines, failed = [], 0
     for key, what, higher in MEASURES:
         b, c = base.get(key), cand.get(key)
         d = slower(b, c, higher)
         if d is None:
             lines.append('  %-9s n/a   %s: baseline %s, candidate %s' % (key, what, fmt(b), fmt(c)))
+            continue
+        if held and key in held:
+            lines.append('  %-9s info  %s: baseline %s, candidate %s (%+.1f%% slower; %s)' % (key, what, fmt(b), fmt(c), 100 * d, held[key]))
+            continue
+        if judged is not None and key not in judged:
+            lines.append('  %-9s info  %s: baseline %s, candidate %s (%+.1f%% slower; judged against another baseline)' %
+                         (key, what, fmt(b), fmt(c), 100 * d))
+            continue
+        if key == 'frame_us' and not rframes_comparable(base.get('rframes_n'), cand.get('rframes_n')):
+            lines.append('  %-9s n/a   %s: baseline %s, candidate %s (%+.1f%%): not comparable, %s and %s render-only frames in the '
+                         'window (both at least %d and within %gx needed); the per shown frame figure decides' % (key, what, fmt(b),
+                         fmt(c), 100 * d, fmt(base.get('rframes_n')), fmt(cand.get('rframes_n')), RFRAMES_MIN, RFRAMES_RATIO))
             continue
         bad = d > tolerance
         failed += bad
@@ -258,6 +333,18 @@ def perf_verdict(name, base, cand, tolerance=TOLERANCE):
     for metric, unit, b, c in activity:
         lines.append('    %-52s %10.2f -> %10.2f' % (metric, b, c))
     return lines, failed
+
+
+def rframes_comparable(base_n, cand_n):
+    """Two runs' render-only frame figures measure the same thing: unknown counts (older profiles) count as comparable."""
+    if base_n is None or cand_n is None:
+        return True
+    low, high = min(base_n, cand_n), max(base_n, cand_n)
+    return low >= RFRAMES_MIN and high <= RFRAMES_RATIO * low
+
+
+def frames_fmt(v):
+    return '-' if v is None else '%.2f' % v
 
 
 def fmt(v):
@@ -319,9 +406,21 @@ class Locks:
         self.beside_user = beside_user        # one --solo X4 beside the user's game (only when the user allows it)
         self.held, self.queued, self.index = [], False, None
         self.slots = set(slots) if slots else set(LOCK_INDEX)        # the slots this run may take
+        self.three = THREE                    # the slots of a three-client run and its first profile's index
 
     def user_playing(self):
         return (self.root / 'USER-PLAYING.txt').exists()
+
+    def showcase_priority(self):
+        """The latest UPDATE note of PROFILES.txt about the showcase, when it says PRIORITY and not DONE (the
+        coordinator's rule: no X4 starts anywhere then), else None."""
+        try:
+            text = (self.root / 'PROFILES.txt').read_text(encoding='utf-8', errors='replace')
+        except OSError:
+            return None
+        notes = [l.strip() for l in text.splitlines() if l.startswith('UPDATE') and 'showcase' in l.lower()]
+        last = notes[-1] if notes else ''
+        return last if 'PRIORITY' in last and 'DONE' not in last else None
 
     def queue(self):
         try:
@@ -351,11 +450,21 @@ class Locks:
         """One attempt: (locks or None, why not). A PAUSE file in this checkout's .local/release-check holds every new
         run of it (the one in progress goes on): the coordinator gives the slots to another agent's runs for a while."""
         if self.pause and self.pause.exists():
-            self.unqueue()
+            self.keep_place(want)             # a waiting pair run keeps its line (27 Nov: unqueue lost its place)
+            self.step_aside(want)             # while paused it is not its turn: the next line goes first meanwhile
             return None, 'paused (%s exists): no new run until it is removed' % self.pause
+        self.back_to_the_head()               # the pause lifted: the place it had when the pause came
+        recording = sorted(self.root.glob('*-RECORDING.txt'))
+        if recording:                         # a video is being recorded: the PC must stay smooth, no X4 starts
+            self.keep_place(want)             # a waiting pair run keeps its place in the queue (it lost it before)
+            return None, 'recording (%s): no X4 starts until the file is gone' % recording[0].name
+        note = self.showcase_priority()
+        if note:                              # PROFILES.txt: the latest showcase note holds every start until it says DONE
+            self.keep_place(want)
+            return None, 'showcase priority (%s): no X4 starts until a DONE note' % note[:60]
         playing = self.user_playing()
         if playing and (not self.beside_user or want == 'three'):
-            self.unqueue()
+            self.keep_place(want)
             return None, 'the user is playing (USER-PLAYING.txt): no X4 starts until the file is gone'
         if want == 'one':
             queue = self.queue()
@@ -368,7 +477,7 @@ class Locks:
             return None, 'every slot is taken'
         # beside the user's game (--beside-user, when the coordinator opens them): x4-a + x4-b only; x4-c and x4-d sit
         # beside the user's profiles
-        options = [o for o in (PAIRS if want == 'two' else (THREE,)) if set(o[0]) <= self.slots and
+        options = [o for o in (PAIRS if want == 'two' else (self.three,)) if set(o[0]) <= self.slots and
                    not (playing and set(o[0]) & {'x4-c', 'x4-d'})]
         if not options:
             return None, 'no %s-client set within the allowed slots %s' % (want, ','.join(sorted(self.slots)))
@@ -384,6 +493,38 @@ class Locks:
                 f.write(self.name + chr(10))
             self.queued = True
         return None, 'waiting for %s (queue: %s)' % (' or '.join('+'.join(l) for l, _ in options), ', '.join(self.queue()[:3]))
+
+    def keep_place(self, want):
+        """While a recording or the user's game holds every start, a pair run that was already waiting keeps its line
+        in want-both.txt (its place in the order); a run that was not queued yet is not added (one-slot runs never
+        queue)."""
+        if want == 'one' or self.skip_queue:
+            return
+        if self.queued and self.name not in self.queue():
+            with open(self.root / 'want-both.txt', 'a', encoding='utf-8') as f:
+                f.write(self.name + chr(10))
+
+    def step_aside(self, want):
+        """A paused pair run whose line is first in want-both.txt moves it right behind the next line: the slots go to
+        the next run meanwhile (what PAUSE is for), and this run's line stays at the head of the rest, so it goes next
+        once the pause is lifted (27 Nov: removing the line put the run at the end of the queue)."""
+        if want == 'one' or self.skip_queue:
+            return
+        queue = self.queue()
+        if len(queue) > 1 and queue[0] == self.name:
+            rest = [l for l in queue[1:] if l != self.name]
+            (self.root / 'want-both.txt').write_text(chr(10).join(rest[:1] + [self.name] + rest[1:]) + chr(10), encoding='utf-8')
+            self.stepped_aside = True
+
+    def back_to_the_head(self):
+        """After a pause in which this run stepped aside: its line first again (the place it had when the pause came)."""
+        if not getattr(self, 'stepped_aside', False):
+            return
+        self.stepped_aside = False
+        queue = self.queue()
+        if self.name in queue and queue[0] != self.name:
+            rest = [l for l in queue if l != self.name]
+            (self.root / 'want-both.txt').write_text(chr(10).join([self.name] + rest) + chr(10), encoding='utf-8')
 
     def acquire(self, want, deadline=None):
         """The locks for `want`, waiting (polling) until they are free and it is this run's turn."""
@@ -543,6 +684,8 @@ def lua(value):
         return '{' + ','.join(lua(v) for v in value) + '}'
     if isinstance(value, bool):
         return 'true' if value else 'false'
+    if value is None:
+        return 'nil'
     if isinstance(value, str):
         return "'" + value.replace('\\', '\\\\').replace("'", "\\'") + "'"
     return repr(value)
@@ -691,10 +834,61 @@ class Lane:
 BUSY = 'X4 is running; close it first'   # x4ls play beside an X4 that is no launcher client (another session's capture)
 
 
+class TreeLock:
+    """One run at a time per checked-out tree: its launcher keeps one session state (.local/x4ls/session.json), and a
+    second x4ls play from the same tree stops the first run's session (26 Nov: a perf run's X4 exited with code 15
+    when a satellite run of the same tree started). A run of the tree waits for the other's end; a lock whose process is
+    gone is taken over."""
+
+    def __init__(self, repo, log=print, poll=10):
+        self.path = WORK / 'tree-locks' / Path(repo).resolve().name
+        self.log, self.poll, self.held = log, poll, False
+
+    def owner_alive(self):
+        try:
+            pid = int((self.path / 'pid').read_text(encoding='utf-8').strip())
+        except (OSError, ValueError):
+            return False
+        try:
+            import psutil
+            return psutil.pid_exists(pid) and pid != os.getpid()
+        except ImportError:
+            return True
+
+    def __enter__(self):
+        said = False
+        self.path.parent.mkdir(parents=True, exist_ok=True)
+        while True:
+            try:
+                self.path.mkdir()
+                (self.path / 'pid').write_text(str(os.getpid()), encoding='utf-8')
+                self.held = True
+                return self
+            except FileExistsError:
+                if not self.owner_alive():
+                    shutil.rmtree(self.path, ignore_errors=True)
+                    continue
+            if not said:
+                self.log('%s: another run of this tree is going: this one waits for its end' % self.path.name)
+                said = True
+            time.sleep(self.poll)
+
+    def __exit__(self, *exc):
+        if self.held:
+            shutil.rmtree(self.path, ignore_errors=True)
+            self.held = False
+        return False
+
+
 def play(repo, overlay, snapshot, lane, name, first_profile, clients=None, solo=None, log=print, timeout=None, allowed=None,
          busy_wait=1800, until=None):
     """x4ls play until the session is over (--close-when-over); the run folder (the checkout's .local/runs/<time>). While
     another X4 that is no launcher client runs (a capture), x4ls refuses to start: it is asked again for up to busy_wait s."""
+    with TreeLock(repo, log):
+        return play_busy(repo, overlay, snapshot, lane, name, first_profile, clients, solo, log, timeout, allowed, busy_wait, until)
+
+
+def play_busy(repo, overlay, snapshot, lane, name, first_profile, clients, solo, log, timeout, allowed, busy_wait, until):
     waited = 0
     while True:
         try:
@@ -832,7 +1026,8 @@ def play_once(repo, overlay, snapshot, lane, name, first_profile, clients=None, 
         cmd += ['--lanes', lane.lanes]
     host_log = WORK / 'logs' / (name + '.log')
     host_log.parent.mkdir(parents=True, exist_ok=True)
-    env = dict(os.environ, X4LS_FIRST_PROFILE=str(first_profile))
+    env = dict(os.environ, X4LS_FIRST_PROFILE=str(first_profile), X4LS_FOCUS_HOLD=str(FOCUS_HOLD))
+    FOCUS_HOLD.unlink(missing_ok=True)   # (a hold left by a stopped run)
     if allowed:                       # its slots are held (C:/x4ls-locks): other X4 on other slots are no reason to refuse
         env['X4LS_BESIDE'] = '1'
     used = [profile_of(first_profile, k) for k in ([solo] if solo else range(1, clients + 1))]
@@ -920,8 +1115,66 @@ def sample_cpu(out, run_dir, pids):
             times[str(pid)] = round(t.user + t.system, 3)
         except (psutil.Error, ValueError):
             pass
-    out.write(json.dumps({'t': round(time.time(), 2), 'tick': tick, 'cpu': times}) + chr(10))
+    own = {str(p) for p in pids}         # every other X4 on the PC: a perf measurement counts only without them
+    others = sorted(pid for pid, _ in other_x4_now() if str(pid) not in own)
+    out.write(json.dumps({'t': round(time.time(), 2), 'tick': tick, 'cpu': times, 'others': others}) + chr(10))
     out.flush()
+
+
+def other_x4_now():
+    """[(pid, command line)] of every X4.exe running on this PC."""
+    try:
+        import psutil
+    except ImportError:
+        return []
+    out = []
+    for proc in psutil.process_iter(['pid', 'name']):
+        if (proc.info.get('name') or '').lower() != 'x4.exe':
+            continue
+        try:
+            cmd = ' '.join(proc.cmdline())
+        except (psutil.Error, OSError):
+            cmd = ''
+        out.append((proc.info['pid'], cmd))
+    return out
+
+
+class NotAlone(RuntimeError):
+    """A perf run refused: another X4 runs on the PC."""
+
+
+def wait_alone(log=print, limit=600, poll=15):
+    """A perf run starts only with no other X4 on the PC (the coordinator, 28 Nov: a perf measurement counts only then):
+    waits up to `limit` seconds for them to end, then refuses (NotAlone)."""
+    started, said = time.time(), False
+    while True:
+        others = other_x4_now()
+        if not others:
+            return
+        if time.time() - started >= limit:
+            raise NotAlone('refused: %d other X4 on the PC (%s): a perf measurement counts only with none; hold every slot '
+                           'the other runs use (e.g. --lock-slots a,b,d) or wait for them' % (len(others), '; '.join(
+                               'pid %d %s' % (pid, cmd[:120]) for pid, cmd in others)))
+        if not said:
+            log('perf: %d other X4 on the PC (pid %s): the run waits for them (up to %d s)' % (
+                len(others), ','.join(str(pid) for pid, _ in others), limit))
+            said = True
+        time.sleep(poll)
+
+
+def other_x4_seen(run_dir, skip=PERF_SKIP, end=None):
+    """The most X4 processes besides the run's own in one sample of the measured window (release-check-cpu.jsonl
+    'others'); None without such samples (a run from before them)."""
+    most = None
+    for line in read_lines(Path(run_dir) / 'release-check-cpu.jsonl'):
+        try:
+            row = json.loads(line)
+        except ValueError:
+            continue
+        if 'others' not in row or row['tick'] < skip or (end is not None and row['tick'] > end):
+            continue
+        most = max(most or 0, len(row['others']))
+    return most
 
 
 def cpu_per_tick(run_dir, skip=PERF_SKIP, end=None):
@@ -1006,10 +1259,13 @@ def has_op(repo, name):
 
 
 def missions_plan(end, offer='Defenders', weapons=False):
-    """A player's mission checks on its own client: the state after the continue, Shift+A (the saved destination), the
-    mission manager opened and closed, a constant-speed travel (the HUD's speed number), then every 10 s the look and
-    the story offer accepted once it is there, and made active."""
-    return [[150, 'rc_look'], [160, 'rc_offers', offer], [200, 'input_local', 'action', AUTOPILOT_KEY, 0], [290, 'rc_look'], [330, 'ap_stop'],
+    """A player's mission checks on its own client: the state after the continue, Shift+A (the saved destination; the
+    autopilot's state every 3 ticks after the key, rc_state: X4's autopilot ends by itself at once when the objective is
+    within its arrival distance, 27 Nov: on, 0.5 s, off at 431 m), the mission manager opened and closed, a
+    constant-speed travel (the HUD's speed number), then every 10 s the look and the story offer accepted once it is
+    there, and made active."""
+    return [[150, 'rc_look'], [160, 'rc_offers', offer], [200, 'input_local', 'action', AUTOPILOT_KEY, 0],
+            [202, 'every', 3, 289, [['rc_state']]], [290, 'rc_look'], [330, 'ap_stop'],
             [400, 'rc_mm', 'open'], [460, 'rc_look'], [520, 'rc_mm', 'close'],
             [600, 'input', 'state', ACCELERATE, 1], [750, 'input', 'state', ACCELERATE, 0], [800, 'travel_key'], [1700, 'travel_key'],
             [1800, 'every', 300, end, [['rc_look'], ['rc_offers', offer]]],
@@ -1094,15 +1350,24 @@ def plans_for(players, own_plan, slots=None):
     return [(own_plan(k) if callable(own_plan) else own_plan) if (slots is None or k in slots) else [] for k in range(1, players + 1)]
 
 
+STOP_KEY = 0x7b      # X4's stop (throttle to zero, full stop): an input action of the player's own ship
+RANGE_STOP = 450     # ticks before the first placement: every player stops its ship (the ships at rest for the range)
+
+
 def range_plan(slot, players, at=2300, spacing=300):
     """The lead mark's range, one player after the other: its ship put 1 km, then 10 km from the next player's ship (the
-    test placement), that ship its target, and what its HUD reads (aim_look: the aim assist state, in weapon range)."""
+    test placement), that ship its target, and what its HUD reads (aim_look: the aim assist state, in weapon range; and
+    rc_state right after it: the distance X4 measures then). Every player first stops its ship (X4's stop key,
+    RANGE_STOP ticks before the first placement): the placement keeps a ship's speed, and a ship still slowing from
+    the travel drive was 2 to 3 km from its target 2 s after a 1 km placement (27 Nov, three players: out of the
+    cadet fighter's 3.2 km range for players 1 and 3, in it for player 2)."""
     if players < 2:
         return []
     other = slot % players + 1
     t = at + (slot - 1) * spacing
-    return [[t, 'goto_slot', other, 1000], [t + 30, 'target_slot', other], [t + 60, 'aim_look'],
-            [t + 90, 'goto_slot', other, 10000], [t + 150, 'aim_look'], [t + 180, 'target_none']]
+    return [[at - RANGE_STOP, 'input', 'action', STOP_KEY, 0],
+            [t, 'goto_slot', other, 1000], [t + 30, 'target_slot', other], [t + 60, 'aim_look'], [t + 61, 'rc_state'],
+            [t + 90, 'goto_slot', other, 10000], [t + 150, 'aim_look'], [t + 151, 'rc_state'], [t + 180, 'target_none']]
 
 
 def script_rows(log, ops=None):
@@ -1248,19 +1513,34 @@ def missions_verdict(report, logs, offer=None, fresh=False):
 
 
 def shift_a_verdict(report, logs):
-    """Shift+A after a continue: the look before and after the key (the plan's first two looks) of every player."""
+    """Shift+A after a continue: the look before and after the key (the plan's first two looks) of every player, and the
+    autopilot's state between them (rc_state every 3 ticks). X4's own autopilot (aiscripts/move.autopilot.xml) ends by
+    itself as soon as its flight's approach is reached: with the objective within that distance it is on for a moment and
+    off again (27 Nov, player 1 = X4's own player, the objective at 431 m: on at the key, off 15 ticks later, 6 m flown).
+    So the autopilot flew when it was on at any row from the key to the look after it."""
     for k, log in sorted(logs.items()):
-        looks = [parse_look(r) for t, op, ok, r in script_rows(log, {'rc_look'}) if ok]
-        before, after = (looks[0], looks[1]) if len(looks) > 1 else (None, None)
+        rows = [(t, r) for t, op, ok, r in script_rows(log, {'rc_look', 'rc_state'}) if ok]
+        looks = [(t, parse_look(r)) for t, r in rows if r.startswith('slot=')]
+        (t0, before), (t1, after) = (looks[0], looks[1]) if len(looks) > 1 else ((None, None), (None, None))
         if not before or not after:
             report.check('player %d: Shift+A after the continue' % k, None, 'no look before and after the key')
             continue
         if before['active'][0] in ('0', '?') or before['target'] in ('0', '?', None):
             report.check('player %d: Shift+A after the continue' % k, None, 'no saved destination (no active mission with a target)')
+            continue
+        states = [(t, dict(FIELD.findall(r))) for t, r in rows if t0 < t < t1 and r.startswith('ap=')]
+        on = [t for t, f in states if f.get('ap') == '1']
+        if after['ap'] == '1':
+            how = 'flies'
+        elif on:
+            off = [(t, f) for t, f in states if t > on[-1] and f.get('ap') == '0']
+            how = 'flew (on %d ticks, then X4 ended it%s: its arrival)' % (
+                on[-1] - on[0] + 3, ' at %s m' % off[0][1].get('td') if off else '')
         else:
-            report.check('player %d: Shift+A after the continue' % k, after['ap'] == '1',
-                         'active mission %s, objective target %s at %s m; after Shift+A the autopilot %s' %
-                         (before['active'][0], before['target'], fmt(before['distance']), 'flies' if after['ap'] == '1' else 'is off'))
+            how = 'is off' + (' (in %d rows after the key)' % len(states) if states else '')
+        report.check('player %d: Shift+A after the continue' % k, after['ap'] == '1' or bool(on),
+                     'active mission %s, objective target %s at %s m; after Shift+A the autopilot %s' %
+                     (before['active'][0], before['target'], fmt(before['distance']), how))
 
 
 WEAPON = re.compile(r'\b([ps])(\d+)=(\d)/(\d+)/')
@@ -1295,19 +1575,29 @@ AIM_LOOK = re.compile(r'assist=(-?\d+) mouse=(\w+) target=(\S+) in_range=(\w+)')
 
 def range_verdict(report, logs):
     """The lead mark's range for every player (aim_look at 1 km and 10 km from the target): in weapon range near, out of
-    it far, and the aim assist state as player 1's at the same distances."""
+    it far, and the aim assist state as player 1's at the same distances. The distance X4 measured at each look (the
+    rc_state row right after it, sd=) is said; a near look that was not near (the ship moved after its placement) is
+    named as such."""
     seen = {}
     for k, log in sorted(logs.items()):
-        looks = [AIM_LOOK.search(r) for t, op, ok, r in script_rows(log, {'aim_look'}) if ok]
-        looks = [m.groups() for m in looks if m]
+        rows = [(t, op, r) for t, op, ok, r in script_rows(log, {'aim_look', 'rc_state'}) if ok]
+        looks = []
+        for i, (t, op, r) in enumerate(rows):
+            m = AIM_LOOK.search(r) if op == 'aim_look' else None
+            if m:
+                after = [dict(FIELD.findall(r2)) for t2, op2, r2 in rows[i + 1:i + 2] if op2 == 'rc_state' and t2 - t <= 5]
+                looks.append(m.groups() + (number(after[0].get('sd')) if after else None,))
         if len(looks) >= 2:
             seen[k] = looks[-2:]
     for k, (near, far) in sorted(seen.items()):
         same = k == 1 or 1 not in seen or [near[0], far[0]] == [seen[1][0][0], seen[1][1][0]]
+        at = '' if near[4] is None else ' (measured %s m and %s m)' % (fmt(near[4]), fmt(far[4]))
+        moved = ('; the near look was %s m away: the ship moved after its placement' % fmt(near[4])
+                 if near[3] != 'true' and near[4] is not None and near[4] > 2000 else '')
         report.check('player %d: lead mark range' % k, near[3] == 'true' and far[3] == 'false' and same,
-                     'in weapon range at 1 km: %s, at 10 km: %s; aim assist %s/%s%s' %
-                     (near[3], far[3], near[0], far[0], '' if k == 1 or 1 not in seen else
-                      ' (player 1: %s/%s)' % (seen[1][0][0], seen[1][1][0])))
+                     'in weapon range at 1 km: %s, at 10 km: %s%s; aim assist %s/%s%s%s' %
+                     (near[3], far[3], at, near[0], far[0], '' if k == 1 or 1 not in seen else
+                      ' (player 1: %s/%s)' % (seen[1][0][0], seen[1][1][0]), moved))
 
 
 THROTTLE = re.compile(r'OWN_THROTTLE tick=(\d+) .*?key=(-?\d+).*? travel=(\d)/(\d).*? mps=([-\d.e+]+)/([-\d.e+]+)')
@@ -1471,7 +1761,7 @@ def default_keys(repo):
 
 MIN_FREE_GB = 8          # no run starts below this much free space on the drive (25 Nov: a full C: froze runs)
 KEEP_IN_RUN = ('summary.json', 'desyncs.log', 'desync-status.json', 'errors.log', 'release-check-report.txt',
-               'release-check-profile.json', 'release-check-cpu.jsonl')
+               'release-check-profile.json', 'release-check-cpu.jsonl', 'chat.log')
 
 
 def disk_free_gb(path):
@@ -1491,6 +1781,31 @@ def wait_for_disk(need_gb, log=print, path=None, poll=60):
             return free
         if time.time() - said >= 300:
             log('disk: %.1f GB free on %s, a run needs %d GB: waiting' % (free, Path(path).anchor, need_gb))
+            said = time.time()
+        time.sleep(poll)
+
+
+FOCUS_HOLD = WORK / 'focus.hold'   # while it exists the launcher's --never-focus leaves a client the focus (keys)
+MEMORY_PER_X4_GB = 12   # PROFILES.txt, 27 Nov 02:02: free physical memory of at least 12 GB per X4 a run starts
+
+
+def memory_free_gb():
+    try:
+        import psutil
+        return psutil.virtual_memory().available / 2 ** 30
+    except (ImportError, OSError):
+        return None
+
+
+def wait_for_memory(need_gb, log=print, poll=30):
+    """Wait until this PC has need_gb of physical memory free (the slots held meanwhile); a line every five minutes."""
+    said = 0.0
+    while True:
+        free = memory_free_gb()
+        if free is None or free >= need_gb:
+            return free
+        if time.time() - said >= 300:
+            log('memory: %.1f GB free, the run needs %d GB (12 per X4): waiting' % (free, need_gb))
             said = time.time()
         time.sleep(poll)
 
@@ -1542,21 +1857,25 @@ class Runner:
         self.log = lambda text: print(time.strftime('%H:%M:%S ') + text, flush=True)
 
     def held(self, want, body):
-        """body(first lock or None) under the locks `want` asks for (none without --locks)."""
+        """body(first lock or None) under the locks `want` asks for (none without --locks); a run or a capture starts
+        only with the free space the disk rule asks for."""
+        wait_for_disk(getattr(self.args, 'min_free_gb', MIN_FREE_GB), self.log, self.lane.lanes or ROOT)
         if not self.locks:
             return body(None)
         held = self.locks.acquire(want)
         self.log('locks: %s' % ','.join(held))
         try:
+            wait_for_memory(MEMORY_PER_X4_GB * {'one': 1, 'two': 2, 'three': 3}.get(want, 1), self.log)
             return body(held[0])
         finally:
             self.locks.done()
 
-    def play(self, repo, overlay, snapshot, name, clients=None, solo=None, timeout=None, until=None):
+    def play(self, repo, overlay, snapshot, name, clients=None, solo=None, timeout=None, until=None, alone=False):
         want = 'one' if solo else 'three' if clients >= 3 else 'two'
-        wait_for_disk(getattr(self.args, 'min_free_gb', MIN_FREE_GB), self.log, self.lane.lanes or ROOT)
 
         def body(lock):
+            if alone:                     # a perf run: no other X4 on the PC (its slots held first)
+                wait_alone(self.log)
             allowed = None
             if lock:
                 index = self.locks.index
@@ -1577,9 +1896,73 @@ def build_list(args):
     dll, commit = parse_dll(args.candidate)
     out.append(('candidate', dll, checkout(commit)))
     for i, spec in enumerate(args.baseline or []):
+        name, spec = baseline_name(spec)
         dll, commit = parse_dll(spec)
-        out.append(('baseline%d' % (i + 1) if len(args.baseline) > 1 else 'baseline', dll, checkout(commit)))
+        out.append((name or ('baseline%d' % (i + 1) if len(args.baseline) > 1 else 'baseline'), dll, checkout(commit)))
     return out
+
+
+def baseline_name(spec):
+    """'NAME=DLL@COMMIT' -> (NAME, 'DLL@COMMIT'); a spec without a name -> (None, spec)."""
+    m = re.match(r'^([A-Za-z][A-Za-z0-9_.-]{0,30})=(.+)$', str(spec))
+    return (m.group(1), m.group(2)) if m else (None, str(spec))
+
+
+# Which baseline judges which measure (--judge MEASURE,...=NAME, --rule): a measure named there decides only against those
+# baselines; against the others it is reported, not judged. A measure named nowhere is judged against every baseline.
+# rk22 (the coordinator, 28 Nov): the game's speed against rk20, the last release without the midstep frame; the frames on
+# screen against rk21, the first with it; each with the usual limit.
+RULES = {'rk22': {'tps': {'rk20'}, 'cpu_us': {'rk20'}, 'tick_us': {'rk20'}, 'shown_us': {'rk21'}}}
+# A rule's condition on its judging baseline's own pace ({rule: {measure: percent}}): the measure decides against that
+# baseline only where the baseline itself ran at or above that percent of the tick rate; below it, it is reported (info).
+# rk22 (the coordinator, 28 Nov): where rk21 is behind (below 95% of the tick rate, the midstep's own limit
+# RMID_BEHIND_PCT), its midstep gives its frames up by design, game speed before extra frames: there the speed against
+# rk20 decides alone (the rk9 save solo at 27.7 of 30 ticks/s, the Mars battle).
+RULE_PACE = {'rk22': {'shown_us': 95}}
+
+
+def pace_map(args):
+    """{measure: percent} of --rule's pace conditions (None: none)."""
+    return dict(RULE_PACE.get(getattr(args, 'rule', None) or '', {})) or None
+
+
+def paced_out(base, pace, name):
+    """{measure: why} of the pace conditions a baseline's profile does not meet (its ticks per second below the percent
+    of its tick rate); a baseline without both figures is judged as without the condition."""
+    out = {}
+    tps, hz = base.get('tps'), base.get('tick_hz')
+    for measure, pct in (pace or {}).items():
+        if tps and hz and tps * 100 < pct * hz:
+            out[measure] = ('not judged: %s ran at %.1f ticks/s, below %d%% of the tick rate %d: behind, its midstep '
+                            'yields; the speed decides' % (name, tps, pct, hz))
+    return out
+
+
+def judge_map(args):
+    """{measure: {baseline names}} of --rule and --judge (None: every measure against every baseline)."""
+    out = {}
+    rule = getattr(args, 'rule', None)
+    if rule:
+        out = {m: set(names) for m, names in RULES[rule].items()}
+    known = {m for m, _, _ in MEASURES}
+    for spec in getattr(args, 'judge', None) or []:
+        measures, sep, name = str(spec).rpartition('=')
+        if not sep or not name or not measures:
+            raise SystemExit('--judge MEASURE[,MEASURE...]=NAME, not %r' % spec)
+        for m in measures.split(','):
+            if m not in known:
+                raise SystemExit('--judge: %r is no measure (%s)' % (m, ', '.join(sorted(known))))
+            out.setdefault(m, set()).add(name)
+    return out or None
+
+
+def judging(p):
+    p.add_argument('--judge', action='append', default=[], metavar='MEASURE[,MEASURE...]=NAME',
+                   help='those measures (%s) decide only against the baseline NAME (--baseline NAME=...; report: NAME=RUN); '
+                        'against the others they are reported' % ', '.join(m for m, _, _ in MEASURES))
+    p.add_argument('--rule', choices=sorted(RULES), help='a release\'s judging: rk22 = %s; %s' % ('; '.join(
+        '%s against %s' % (m, ','.join(sorted(n))) for m, n in sorted(RULES['rk22'].items())), '; '.join(
+        '%s only where that baseline ran at %d%%%% of the tick rate or more' % kv for kv in sorted(RULE_PACE['rk22'].items()))))
 
 
 def save_result(name, data):
@@ -1608,6 +1991,8 @@ def cmd_perf(args):
         runner.log('ablate: not session keys of the candidate tree, left out: %s' % ','.join(skipped))
     for key in [k for k in ablate if not known or k in known]:
         variants.append(('without-%s' % key, builds[0][1], builds[0][2], ('native_gate_%s=false' % key,)))
+    for key in [k for k in (getattr(args, 'with_keys', '') or '').split(',') if k]:
+        variants.append(('with-%s' % key, builds[0][1], builds[0][2], ('native_gate_%s=true' % key,)))
     stamp = time.strftime('%Y%m%d-%H%M%S')
     sessions = {}
     for tag, dll, repo, extra in variants:
@@ -1621,8 +2006,12 @@ def cmd_perf(args):
             if tag.startswith('without-') and r >= args.ablate_repeat:
                 continue                  # a module's cost: its runs in the first --ablate-repeat rounds only
             overlay, snapshot = sessions[tag]
-            run = runner.play(repo, overlay, snapshot, 'perf-%s-%s-r%d' % (stamp, tag, r + 1), clients=None if args.solo else players,
-                              solo=args.solo, timeout=int(args.minutes * 60 * 3 + 900))
+            try:
+                run = runner.play(repo, overlay, snapshot, 'perf-%s-%s-r%d' % (stamp, tag, r + 1), clients=None if args.solo else players,
+                                  solo=args.solo, timeout=int(args.minutes * 60 * 3 + 900), alone=not args.beside_other_x4)
+            except NotAlone as error:
+                runner.log('%s: %s' % (tag, error))
+                return 2
             logs = client_logs(run)
             got = 0
             kept = {}
@@ -1639,9 +2028,9 @@ def cmd_perf(args):
                     prune_run(run, runner.log)
             if not got:
                 runner.log('%s: the run gave no timing rows (its X4 did not get to the session: %s); the series stops' % (tag, run))
-                return perf_summary(profiles, variants, slots, args.tolerance) or 2
+                return perf_summary(profiles, variants, slots, args.tolerance, judge_map(args), pace_map(args), args.beside_other_x4) or 2
             save_result('perf-%s-%s-r%d' % (stamp, tag, r + 1), {'run': str(run), 'dll': str(dll), 'repo': str(repo), 'extra': extra})
-    return perf_summary(profiles, variants, slots, args.tolerance)
+    return perf_summary(profiles, variants, slots, args.tolerance, judge_map(args), pace_map(args), args.beside_other_x4)
 
 
 def merge_profiles(items):
@@ -1649,9 +2038,11 @@ def merge_profiles(items):
     if len(items) == 1:
         return items[0]
     out = {'log': ' + '.join(p['log'] for p in items), 'samples': sum(p['samples'] for p in items), 'ticks': items[0]['ticks']}
-    for key in ('tps', 'tick_us', 'frame_us', 'sim_p90_us', 'cpu_us'):
+    for key in ('tps', 'tick_us', 'frame_us', 'sim_p90_us', 'cpu_us', 'shown_us', 'frames_per_tick', 'rframes_n', 'tick_hz'):
         values = [p.get(key) for p in items if p.get(key) is not None]
         out[key] = statistics.fmean(values) if values else None
+    seen = [p['other_x4'] for p in items if p.get('other_x4') is not None]
+    out['other_x4'] = max(seen) if seen else None
     for part in ('timing', 'rates'):
         names = set().union(*(p[part] for p in items))
         out[part] = {n: statistics.fmean(p[part][n] for p in items if n in p[part]) for n in names}
@@ -1681,8 +2072,24 @@ def noise_text(noise):
     return 'run-to-run spread of one build: %.0f us per tick, %.0f us per frame' % (noise[1], noise[2])
 
 
-def perf_summary(profiles, variants, slots, tolerance=TOLERANCE):
+def perf_summary(profiles, variants, slots, tolerance=TOLERANCE, judge=None, pace=None, beside=False):
+    """The verdicts (exit code 0/1); 2 when another X4 ran beside a measured window (a perf measurement counts only on a
+    PC without other X4; beside: reported only)."""
     report = Report('performance')
+    if judge:
+        missing = sorted({n for names in judge.values() for n in names} - {v[0] for v in variants})
+        if missing:
+            report.check('the judging baselines', False, 'no run of %s (name the baselines: --baseline NAME=DLL@COMMIT)' % ', '.join(missing))
+        report.note('judged: ' + '; '.join('%s against %s' % (m, ','.join(sorted(n))) for m, n in sorted(judge.items())) +
+                    '; every other measure against every baseline')
+    if pace:
+        report.note('paced: ' + '; '.join('%s only where its baseline ran at %d%% of the tick rate or more' % kv for kv in sorted(pace.items())))
+    crowded = sorted((tag, k, max(p.get('other_x4') or 0 for p in items)) for (tag, k), items in profiles.items()
+                     if any(p.get('other_x4') for p in items))
+    if crowded:
+        report.check('a PC without other X4', None if beside else False, 'other X4 ran beside the measured window (%s): %s' % (
+            ', '.join('%s client %d: up to %d' % c for c in crowded),
+            'reported only (--beside-other-x4)' if beside else 'the measurement does not count (exit 2)'))
     for k in slots:
         cand = profiles.get(('candidate', k))
         if not cand:
@@ -1690,14 +2097,18 @@ def perf_summary(profiles, variants, slots, tolerance=TOLERANCE):
             continue
         cand = merge_profiles(cand)
         for tag, dll, repo, extra in variants:
-            if tag == 'candidate' or tag.startswith('without-') or (tag, k) not in profiles:
+            if tag == 'candidate' or tag.startswith(('without-', 'with-')) or (tag, k) not in profiles:
                 continue
             base = merge_profiles(profiles[(tag, k)])
-            lines, failed = perf_verdict(tag, base, cand, tolerance)
+            judged = None if not judge else {m for m, _, _ in MEASURES if m not in judge or tag in judge[m]}
+            held = {m: why for m, why in paced_out(base, pace, tag).items() if judged is None or m in judged}
+            lines, failed = perf_verdict(tag, base, cand, tolerance, judged, held)
             report.check('client %d: candidate vs %s' % (k, tag), not failed,
-                         'per tick %s -> %s us, per frame %s -> %s us, %s -> %s ticks/s (%s)' %
+                         'per tick %s -> %s us, per frame %s -> %s us, per shown frame %s -> %s us (%s -> %s frames per tick), '
+                         '%s -> %s ticks/s (%s)' %
                          (fmt(base.get('tick_us')), fmt(cand.get('tick_us')), fmt(base.get('frame_us')), fmt(cand.get('frame_us')),
-                          fmt(base.get('tps')), fmt(cand.get('tps')), Path(str(dll)).parent.name or dll))
+                          fmt(base.get('shown_us')), fmt(cand.get('shown_us')), frames_fmt(base.get('frames_per_tick')),
+                          frames_fmt(cand.get('frames_per_tick')), fmt(base.get('tps')), fmt(cand.get('tps')), Path(str(dll)).parent.name or dll))
             report.lines += ['      ' + l for l in lines]
         costs = []
         for tag, dll, repo, extra in variants:
@@ -1705,6 +2116,12 @@ def perf_summary(profiles, variants, slots, tolerance=TOLERANCE):
                 off = merge_profiles(profiles[(tag, k)])
                 costs.append((tag[len('without-'):], (cand.get('tick_us') or 0) - (off.get('tick_us') or 0),
                               (cand.get('frame_us') or 0) - (off.get('frame_us') or 0)))
+        for tag, dll, repo, extra in variants:
+            if tag.startswith('with-') and (tag, k) in profiles:
+                on = merge_profiles(profiles[(tag, k)])
+                report.note('client %d: %s (candidate with it minus the candidate): per tick %+.0f us, per frame %+.0f us, %s -> %s ticks/s'
+                            % (k, tag[len('with-'):], (on.get('tick_us') or 0) - (cand.get('tick_us') or 0),
+                               (on.get('frame_us') or 0) - (cand.get('frame_us') or 0), fmt(cand.get('tps')), fmt(on.get('tps'))))
         if costs:
             noise = run_noise(profiles, k)
             report.note('client %d: each module\'s own cost (candidate minus the candidate without it; %s):' % (k, noise_text(noise)))
@@ -1712,6 +2129,8 @@ def perf_summary(profiles, variants, slots, tolerance=TOLERANCE):
                 inside = noise and abs(tick) <= noise[1] and abs(frame) <= noise[2]
                 report.note('  %-28s per tick %+7.0f us, per frame %+7.0f us%s' % (key, tick, frame, ' (within the noise)' if inside else ''))
     print(report.text())
+    if crowded and not beside:
+        return 2
     return 1 if report.failed else 0
 
 
@@ -1792,6 +2211,605 @@ def cmd_satellite(args):
         code = suit_report(run, args.solo)
     else:
         code = satellite_report(run, args.players, args.solo)
+    if not args.keep_logs:
+        prune_run(run, runner.log)
+    return code
+
+
+# ---------------------------------------------------------------------------------------------------------------------
+# The chat (native_gate_chat.lua): its plan, the real keys on one window, the screenshots, the verdict.
+CHAT_NAMES = ('Vex', 'Lior', 'Orin', 'Kael', 'Sura', 'Tamsin', 'Ivo', 'Neve')
+CHAT_KEYS_AT = 700          # plan tick from which client 1's chat_look rows come every 30 ticks: the real keys go then
+CHAT_TYPED = 'hi wasd m'    # typed with the box open: W A S D fly the ship and M opens the map when the box is closed
+CHAT_ROW = re.compile(r'NATIVE_GATE CHAT tick=(\d+) slot=(\d+) kind=(\w+) name=(\S*) text=(\S*)')
+CHAT_SHOWN = re.compile(r'NATIVE_GATE CHAT_SHOWN mode=(\w+)')
+CHAT_INPUT = re.compile(r'NATIVE_GATE CHAT_INPUT (open|close|send) (?:by=(\S+)|chars=(\d+) ok=(\w+))')
+
+
+def chat_hex(text):
+    return 'hex:' + text.encode('utf-8').hex()
+
+
+CHAT_MENU_AT = 1700          # plan tick at which player 1 opens the map and player 2 the Multiplayer session page
+
+
+def chat_stages(players):
+    """{plan tick of a screenshot: its name}: each after the lines of its stage and at least 8 s before the next stage
+    begins (the driver reads the logs every few seconds)."""
+    return {200 + 40 * players + 60: 'flight', 480: 'typing', 1300 + 40 * players + 60: 'foot',
+            CHAT_MENU_AT + 100 + 40 * players + 60: 'menu', 2340: 'names'}
+
+
+def chat_lines(players):
+    """[(slot, kind, text)] every client must apply (the 'name' line's text is the name before)."""
+    out = []
+    for k in range(1, players + 1):
+        name = CHAT_NAMES[k - 1]
+        out.append((k, 'say', '%s here, flying. Hello everyone!' % name))
+    out.append((1, 'say', 'Typing in the box: Enter sends, Esc closes.'))
+    out.append((2, 'say', 'Got it, the box works. ✓ äöü'))
+    for k in range(1, players + 1):
+        out.append((k, 'say', '%s on foot now.' % CHAT_NAMES[k - 1]))
+        out.append((k, 'say', '%s in a menu.' % CHAT_NAMES[k - 1]))
+    out.append((1, 'me', 'waves to everyone'))
+    out.append((2, 'name', CHAT_NAMES[1]))
+    if players >= 3:
+        out.append((3, 'say', 'Three of us, all in sync.'))
+    return out
+
+
+def chat_plan(slot, players):
+    """One player's chat by the script ops of native_gate_chat.lua (ticks after the pilot window's start)."""
+    name = CHAT_NAMES[slot - 1]
+    plan = [[150, 'chat_look'], [200 + 40 * (slot - 1), 'chat', chat_hex('%s here, flying. Hello everyone!' % name), name]]
+    if slot == 1:   # the edit box: opened, typed into, sent with Enter (the box's own path; the real keys come later)
+        plan += [[420, 'chat_open'], [445, 'chat_type', chat_hex('Typing in the box: Enter sends, Esc closes.')], [540, 'chat_send'],
+                 [CHAT_KEYS_AT, 'every', 30, CHAT_KEYS_AT + 330, [['chat_look']]]]
+    if slot == 2:
+        plan += [[600, 'chat', chat_hex('Got it, the box works. ✓ äöü')]]
+    plan += [[1050, 'input', 'action', GET_UP_KEY, 0], [1300 + 40 * (slot - 1), 'chat', chat_hex('%s on foot now.' % name)]]
+    if slot == 1:   # a menu: the mission manager (the map in its mission mode), closed again later
+        plan += [[CHAT_MENU_AT, 'rc_mm', 'open'], [2160, 'chat_me', chat_hex('waves to everyone')], [2420, 'rc_mm', 'close']]
+    if slot == 2:   # (its menu, the Multiplayer session page, opens by native_gate_mp_menu_test at the same tick)
+        plan += [[2200, 'chat_name', chat_hex('%s the Second' % name)]]
+    if slot == 3:
+        plan += [[2240, 'chat', chat_hex('Three of us, all in sync.')]]
+    plan += [[CHAT_MENU_AT + 100 + 40 * (slot - 1), 'chat', chat_hex('%s in a menu.' % name)]]
+    plan += [[t, 'chat_look'] for t in sorted(chat_stages(players)) if t != 480 or slot == 1]
+    return sorted(plan, key=lambda e: e[0])
+
+
+def host_pids(host_log):
+    """{client: pid} from the launcher's log ('client K: pid N')."""
+    try:
+        text = Path(host_log).read_text(encoding='utf-8', errors='replace')
+    except OSError:
+        return {}
+    return {int(k): int(p) for k, p in re.findall(r'client (\d+): pid (\d+)', text)}
+
+
+def chat_driver(players, shots, keys=False, log=print):
+    """until() of a chat run: the screenshots of every window when client 1's log reaches each stage's chat_look, the real
+    keys (keys=True) on client 1's window at the first chat_look of CHAT_KEYS_AT; the run ends after the last stage."""
+    stages = chat_stages(players)
+    state = {'seen': set(), 'keys': None, 'base': None, 'offset': 0, 'rest': b'', 'file': None, 'last': None}
+    look = re.compile(rb'UI_REPLAY_SCRIPT tick=(\d+) op=chat_look ok=')
+
+    def shoot(name, host_log):
+        sys.path.insert(0, str(DEV))
+        import station_walk_test
+        for k, pid in sorted(host_pids(host_log).items()):
+            path = Path(shots) / ('%s-client%d.png' % (name, k))
+            try:
+                if station_walk_test.window_shot(pid, path):
+                    log('chat: screenshot %s' % path)
+            except Exception as error:      # a picture is evidence, not part of the run
+                log('chat: no screenshot of client %d (%s)' % (k, error))
+
+    def press_keys(host_log):
+        sys.path.insert(0, str(DEV))
+        import ui_clicks
+        pid = host_pids(host_log).get(1)
+        if not pid:
+            return 'no pid of client 1'
+        before = ui_clicks.user32.GetForegroundWindow()
+        FOCUS_HOLD.parent.mkdir(parents=True, exist_ok=True)
+        FOCUS_HOLD.write_text('chat keys', encoding='utf-8')   # --never-focus gives the focus back 20 times a second
+        try:
+            done = [ui_clicks.key(pid, 0xbf)]                 # the chat key ('/' on a US keyboard: VK_OEM_2)
+            time.sleep(0.6)
+            for c in CHAT_TYPED:
+                vk = 0x20 if c == ' ' else ord(c.upper())
+                done.append(ui_clicks.key(pid, vk))
+            time.sleep(0.4)
+            done.append(ui_clicks.key(pid, 0x0d))             # Enter sends
+        finally:
+            FOCUS_HOLD.unlink(missing_ok=True)
+            if before:
+                ui_clicks.front(before)                       # the window that was in front before
+        return ', '.join(done)
+
+    def until(logs, host_log=None):
+        path = logs.get(1)
+        if not path:
+            return None
+        try:
+            st = os.stat(path)
+            if host_log and st.st_mtime < os.stat(host_log).st_ctime - 2:
+                return None                   # still the log of an earlier run on that profile
+            if state['file'] not in (None, st.st_ino) or st.st_size < state['offset']:
+                state.update(offset=0, rest=b'', base=None)   # X4 began the log anew
+            state['file'] = st.st_ino
+            with open(path, 'rb') as f:
+                f.seek(state['offset'])
+                data = state['rest'] + f.read(1 << 24)
+                state['offset'] = f.tell()
+        except OSError:
+            return None
+        *lines, state['rest'] = data.split(bytes([10]))
+        for line in lines:
+            m = look.search(line)
+            if not m:
+                continue
+            tick = int(m.group(1))
+            if state['base'] is None:
+                state['base'] = tick - 150    # the plan's first look is at its tick 150 (chat_plan)
+            plan = tick - state['base']
+            for at, name in stages.items():
+                if name not in state['seen'] and abs(plan - at) <= 3:
+                    state['seen'].add(name)
+                    shoot(name, host_log)
+            if keys and state['keys'] is None and plan >= CHAT_KEYS_AT:
+                shoot('keys-before', host_log)
+                state['keys'] = press_keys(host_log)
+                log('chat: real keys on client 1: %s' % state['keys'])
+                time.sleep(1.5)
+                shoot('keys-after', host_log)
+        if len(state['seen']) == len(stages):
+            state['last'] = state['last'] or time.time()
+            if time.time() - state['last'] > 20:
+                return 'every chat stage seen'
+        return None
+    return until
+
+
+def chat_rows(log):
+    """[(tick, slot, kind, name, text)] of the CHAT rows of a client's log."""
+    sys.path.insert(0, str(ROOT / 'src'))
+    from lockstep.launcher import chatlog
+    out = []
+    for line in read_lines(log):
+        m = CHAT_ROW.search(line)
+        if m:
+            out.append((int(m.group(1)), int(m.group(2)), m.group(3), chatlog.text(m.group(4)), chatlog.text(m.group(5))))
+    return out
+
+
+def chat_verdict(report, logs, players, run_dir, keys=False):
+    rows = {k: chat_rows(log) for k, log in logs.items()}
+    first = rows[min(rows)] if rows else []
+    differ = [k for k in rows if rows[k] != first]
+    report.check('the same lines everywhere', bool(first) and not differ,
+                 '%d CHAT row(s) on client %d; %s' % (len(first), min(rows) if rows else 0,
+                                                      'clients %s differ' % differ if differ else 'every client the same, tick by tick'),
+                 [('client %d' % k, rows[k][:2]) for k in differ[:2]])
+    said = {(slot, kind, text) for _, slot, kind, name, text in first}   # a name change's text is the name before
+    missing = [line for line in chat_lines(players) if line not in said]
+    report.check('every planned line arrived', not missing, '%d of %d' % (len(chat_lines(players)) - len(missing), len(chat_lines(players))),
+                 missing[:4])
+    names = {slot: name for _, slot, kind, name, _ in first if kind == 'say'}
+    want = {k: CHAT_NAMES[k - 1] for k in range(1, players + 1)}
+    report.check('each player under its name', all(names.get(k) == n for k, n in want.items()),
+                 ', '.join('player %d %s' % (k, names.get(k)) for k in sorted(want)))
+    for k, log in sorted(logs.items()):
+        text = list(read_lines(log))
+        shown = {m.group(1) for line in text for m in [CHAT_SHOWN.search(line)] if m}
+        errors = [line.split('NATIVE_GATE ', 1)[-1][:160] for line in text if 'CHAT_FRAME_ERROR' in line or 'CHAT_ERROR' in line]
+        need = {'hud', 'input'} if k == 1 else {'hud'}
+        report.check('client %d: the box drawn' % k, need <= shown and not errors,
+                     'frames shown: %s; %d error row(s)' % (','.join(sorted(shown)) or '-', len(errors)), errors[:3])
+        looks = [r for t, op, ok, r in script_rows(log, {'chat_look'}) if ok]
+        foot = any(' firstperson=true' in r for r in looks)
+        menus = sorted({m for r in looks for m in (re.search(r' menus=(\S+)', r).group(1).split(',') if re.search(r' menus=(\S+)', r) else [])
+                        if m not in ('-', 'TopLevelMenu')})
+        report.check('client %d: on foot and in a menu' % k, foot and (bool(menus) or k > 2),
+                     'first person seen: %s; menus open at a look: %s' % (foot, ','.join(menus) or '-'))
+    if keys and 1 in logs:
+        text = list(read_lines(logs[1]))
+        opened = [line for line in text if 'CHAT_INPUT open by=key' in line]
+        typed = [r for r in first if r[1] == 1 and r[4] == CHAT_TYPED]
+        report.check('player 1: the chat key and Enter', bool(opened) and bool(typed),
+                     '%d open by the key; the typed line %s every client' % (len(opened), 'reached' if typed else 'did not reach'),
+                     opened[:1] + [str(typed[:1])])
+        looks = [(t, r) for t, op, ok, r in script_rows(logs[1], {'chat_look'}) if ok and t]
+        base = looks[0][0] - 150 if looks else 0          # the plan's first look is at its tick 150
+        while_open = [int(m.group(1)) for t, r in looks if t >= base + CHAT_KEYS_AT and ' input=true' in r
+                      for m in [re.search(r' recorded=(\d+)', r)] if m]
+        report.check('player 1: typing flies nothing', len(while_open) >= 1 and len(set(while_open)) == 1,
+                     'the stock capture recorded %s while the box the key opened was open (%d look(s))' %
+                     (sorted(set(while_open)) or 'no row', len(while_open)))
+    chat_log = Path(run_dir) / 'chat.log'
+    lines = chat_log.read_text(encoding='utf-8').splitlines() if chat_log.exists() else []
+    report.check('chat.log in the run folder', len([l for l in lines if 'tick ' in l]) >= len(first) > 0,
+                 '%d line(s) in %s' % (len(lines), chat_log))
+    sync_verdict(report, logs, run_dir)
+
+
+def chat_report(run, players, keys=False, shots=None):
+    logs = client_logs(run)
+    report = Report('the players’ chat (%s)' % run)
+    common_checks(report, logs, run)
+    chat_verdict(report, logs, players, run, keys)
+    if shots:
+        report.note('screenshots: %s' % shots)
+    print(report.text())
+    save_report(run, report)
+    return 1 if report.failed else 0
+
+
+CHAT_THREE = (('x4-a', 'x4-b', 'x4-d'), 4)   # three X4 while x4-c is the user's: profiles 45855..45857 of a+b, x4-d's slot
+
+
+# ---------------------------------------------------------------------------------------------------------------------
+# Player colours (native_gate_player_colours, lockstep_player_colours.h): screenshots and rows.
+COLOUR_STAGES = {330: 'flight', 450: 'target', 820: 'map', 960: 'done'}   # plan tick of a colour_look: its screenshot
+COLOUR_STATUS = re.compile(r'armed=(\d+) set=(\d+) sets=(\d+) checks=(\d+) injected=(\d+) failed=(\d+) hud=(\d+) rel=(\d+) held=(\d+) map=(\d+) kept=(\d+) why=(\S+)')
+COLOUR_SET = re.compile(r'PLAYER_COLOURS_SET tick=(\d+) slot=(\d+) objects=(\d+) codes=(\S+) set=(\d+)')
+
+
+def colours_plan(slot, players):
+    """One player's colour run (ticks after the pilot window's start): the ships put facing each other (every plan holds
+    the fixture at the same tick), another player's ship as its target, the map open and zoomed to its ship."""
+    if players == 2:
+        face = [[200, 'slot_face', 2, 1, 300, 0]]
+    else:   # three: a triangle of 300 m sides, every ship looking at its middle (each sees the other two 30 degrees aside)
+        face = [[200, 'slot_face', 2, 1, 260, -150, 173, 0], [202, 'slot_face', 3, 1, 260, 150, 173, 0]]
+    plan = [[150, 'colour_look']] + face + [[360, 'target_slot', 2 if slot == 1 else 1]]
+    # the map as the mission manager opens it (rc_mm, the chat check's menu), its first-open question closed by map_zoom
+    plan += [[600, 'rc_mm', 'open'], [700, 'map_zoom', 1500], [880, 'rc_mm', 'close']]
+    plan += [[t, 'colour_look'] for t in sorted(COLOUR_STAGES)]
+    return sorted(plan, key=lambda e: e[0])
+
+
+def colours_driver(shots, log=print):
+    """until() of a colour run: the screenshots of every window when client 1's log reaches each stage's colour_look;
+    the run ends after the last stage."""
+    state = {'seen': set(), 'base': None, 'offset': 0, 'rest': b'', 'file': None, 'last': None}
+    look = re.compile(rb'UI_REPLAY_SCRIPT tick=(\d+) op=colour_look ok=')
+
+    def shoot(name, host_log):
+        sys.path.insert(0, str(DEV))
+        import station_walk_test
+        for k, pid in sorted(host_pids(host_log).items()):
+            path = Path(shots) / ('%s-client%d.png' % (name, k))
+            try:
+                if station_walk_test.window_shot(pid, path):
+                    log('colours: screenshot %s' % path)
+            except Exception as error:      # a picture is evidence, not part of the run
+                log('colours: no screenshot of client %d (%s)' % (k, error))
+
+    def until(logs, host_log=None):
+        path = logs.get(1)
+        if not path:
+            return None
+        try:
+            st = os.stat(path)
+            if host_log and st.st_mtime < os.stat(host_log).st_ctime - 2:
+                return None                   # still the log of an earlier run on that profile
+            if state['file'] not in (None, st.st_ino) or st.st_size < state['offset']:
+                state.update(offset=0, rest=b'', base=None)   # X4 began the log anew
+            state['file'] = st.st_ino
+            with open(path, 'rb') as f:
+                f.seek(state['offset'])
+                data = state['rest'] + f.read(1 << 24)
+                state['offset'] = f.tell()
+        except OSError:
+            return None
+        *lines, state['rest'] = data.split(bytes([10]))
+        for line in lines:
+            m = look.search(line)
+            if not m:
+                continue
+            tick = int(m.group(1))
+            if state['base'] is None:
+                state['base'] = tick - 150    # the plan's first look is at its tick 150 (colours_plan)
+            for at, name in COLOUR_STAGES.items():
+                if name not in state['seen'] and abs(tick - state['base'] - at) <= 3:
+                    state['seen'].add(name)
+                    if name != 'done':
+                        shoot(name, host_log)
+        if len(state['seen']) == len(COLOUR_STAGES):
+            state['last'] = state['last'] or time.time()
+            if time.time() - state['last'] > 10:
+                return 'every colour stage seen'
+        return None
+    return until
+
+
+def colours_verdict(report, logs, players, run_dir):
+    for k, log in sorted(logs.items()):
+        text = list(read_lines(log))
+        armed = [l.split('NATIVE_GATE ', 1)[-1][:200] for l in text if 'PLAYER_COLOURS_ARMED' in l or 'PLAYER_COLOURS_REFUSED' in l]
+        report.check('client %d: armed' % k, bool(armed) and 'PLAYER_COLOURS_ARMED' in armed[-1], armed[-1] if armed else 'no arming row')
+        looks = [(t, r) for t, op, ok, r in script_rows(log, {'colour_look'}) if ok]
+        last = COLOUR_STATUS.search(looks[-1][1]) if looks else None
+        if last:
+            f = dict(zip(('armed', 'set', 'sets', 'checks', 'injected', 'failed', 'hud', 'rel', 'held', 'map', 'kept'), map(int, last.groups()[:11])))
+            report.check('client %d: target system entries' % k, f['injected'] >= 1 and f['failed'] == 0,
+                         'injected=%d failed=%d (getElapsedTime checks %d)' % (f['injected'], f['failed'], f['checks']))
+            report.check('client %d: HUD, radar and map answers' % k, f['rel'] > 0 and f['map'] > 0,
+                         'relation answers %d (held %d), map/radar answers %d (kept %d), set of %d' % (f['rel'], f['held'], f['map'], f['kept'], f['set']))
+        else:
+            report.check('client %d: HUD, radar and map answers' % k, False, 'no colour_look row with the status')
+        sets = [m for l in text for m in [COLOUR_SET.search(l)] if m and m.group(5) == '1']
+        codes = set()
+        for m in sets:
+            codes |= {int(c.split('=')[0]) for c in m.group(4).split(',') if '=' in c}
+        others = set(range(1, players + 1)) - {k}
+        report.check('client %d: every other player, never its own' % k, bool(sets) and others <= codes and k not in codes and (8 + k) not in codes,
+                     'codes seen %s (want %s, never %d or %d)' % (sorted(codes) or '-', sorted(others), k, 8 + k))
+        maps = [r for t, r in looks if '/map=' in r]
+        if maps:
+            report.note('client %d map lists: %s' % (k, ' '.join(p for p in maps[-1].split() if p.startswith('slot'))))
+    sync_verdict(report, logs, run_dir)
+
+
+def colours_report(run, players, shots=None):
+    logs = client_logs(run)
+    report = Report('every player in its own colour (%s)' % run)
+    common_checks(report, logs, run)
+    colours_verdict(report, logs, players, run)
+    if shots:
+        report.note('screenshots: %s' % shots)
+    print(report.text())
+    save_report(run, report)
+    return 1 if report.failed else 0
+
+
+def cmd_colours(args):
+    """Every other player in its own colour on the cadet session, with screenshots. One queue line holds the slots for
+    both: the session's capture (one X4, made once per player count) and the run."""
+    runner = Runner(args)
+    if args.players >= 3 and args.three_with_d and runner.locks:
+        runner.locks.three = CHAT_THREE
+    dll, commit = parse_dll(args.gate_dll)
+    repo = checkout(commit)
+    session = WORK / 'sessions' / ('cadet-%dp-%s' % (args.players, (commit or 'here')[:8]))
+    name = 'colours-%dp-%s' % (args.players, time.strftime('%Y%m%d-%H%M%S'))
+    shots = WORK / 'results' / name
+    shots.mkdir(parents=True, exist_ok=True)
+
+    def body(lock):
+        if not (session / 'session.json').exists():
+            fresh_session(repo, dll, args.players, session, args.minutes, display=args.display, lanes=args.lanes)
+        plan = lua([colours_plan(k, args.players) for k in range(1, args.players + 1)])
+        sets = ['native_gate_ui_replay_script=' + plan] + census_sets(args.census_every) + list(args.set)
+        overlay = session_overlay(repo, session, dll, WORK / 'sessions' / ('%s-colours-%s-%dm%s' % (session.name, file_sha(dll)[:8], args.minutes,
+                                                                                                   args.tag)), args.players, args.minutes, sets)
+        if lock:
+            first, allowed = runner.locks.index, lock_profiles(runner.locks.held)
+        else:
+            first, allowed = args.first_profile, None
+        if first is None:
+            raise SystemExit('without --locks give --first-profile (the index of the profiles your slots own)')
+        return play(repo, overlay, session / 'session-save.xml.gz', runner.lane, name, first, clients=args.players, log=runner.log,
+                    timeout=int(args.minutes * 60 * 3 + 900), allowed=allowed, until=colours_driver(shots, log=runner.log))
+    run = runner.held('three' if args.players >= 3 else 'two', body)
+    code = colours_report(run, args.players, shots=shots)
+    if not args.keep_logs:
+        prune_run(run, runner.log)
+    return code
+
+
+def cmd_chat(args):
+    """The chat both ways in flight, in the open box, on foot and in a menu, on the cadet session; screenshots. One queue
+    line holds the slots for both: the session's capture (one X4, made once per player count) and the run."""
+    runner = Runner(args)
+    if args.players >= 3 and args.three_with_d and runner.locks:
+        runner.locks.three = CHAT_THREE
+    dll, commit = parse_dll(args.gate_dll)
+    repo = checkout(commit)
+    session = WORK / 'sessions' / ('cadet-%dp-%s' % (args.players, (commit or 'here')[:8]))
+    name = 'chat-%dp-%s' % (args.players, time.strftime('%Y%m%d-%H%M%S'))
+    shots = WORK / 'results' / name
+    shots.mkdir(parents=True, exist_ok=True)
+
+    def body(lock):
+        if not (session / 'session.json').exists():
+            fresh_session(repo, dll, args.players, session, args.minutes, display=args.display, lanes=args.lanes)
+        plan = lua([chat_plan(k, args.players) for k in range(1, args.players + 1)])
+        sets = (['native_gate_ui_replay_script=' + plan, "native_gate_mp_menu_test={slot='p2',tick=%d}" % (40 + CHAT_MENU_AT)] +
+                census_sets(args.census_every) + list(args.set))
+        overlay = session_overlay(repo, session, dll, WORK / 'sessions' / ('%s-chat-%s-%dm%s' % (session.name, file_sha(dll)[:8], args.minutes,
+                                                                                             args.tag)), args.players, args.minutes, sets)
+        if lock:
+            first, allowed = runner.locks.index, lock_profiles(runner.locks.held)
+        else:
+            first, allowed = args.first_profile, None
+        if first is None:
+            raise SystemExit('without --locks give --first-profile (the index of the profiles your slots own)')
+        return play(repo, overlay, session / 'session-save.xml.gz', runner.lane, name, first, clients=args.players, log=runner.log,
+                    timeout=int(args.minutes * 60 * 3 + 900), allowed=allowed, until=chat_driver(args.players, shots, keys=args.keys, log=runner.log))
+    run = runner.held('three' if args.players >= 3 else 'two', body)
+    code = chat_report(run, args.players, keys=args.keys, shots=shots)
+    if not args.keep_logs:
+        prune_run(run, runner.log)
+    return code
+
+# ---------------------------------------------------------------------------------------------------------------------
+# The chat's death lines (native_gate_chat.lua M.death_frame): real deaths by X4's own enemies and Tides of Avarice's Tide.
+DEATH_NAMES = ('Vex', 'Lior', 'Orin')
+DEATH_XENON = 'ship_xen_s_fighter_02_a_macro'     # X4's Xenon M (its own name, "M", owner Xenon)
+DEATH_HULL = 5                                     # the victim's hull percentage before the enemies or the Tide come
+# (slot, fixture tick, the sector its ship is first put in (the hostile op's WARP), Xenon heavy fighters) of each death:
+# Windfall IV (in Windfall I, 27 Nov, the Xenon chased the sector's own ships and never the player's), and last the
+# Tide's, Avarice I without enemies. The Tide is asked for at DEATH_TIDE: its warning comes after X4's 57 s transition
+# and the wave about 60 s later (27 Nov: op at 2870, wave at 6500), so player 2 is put there shortly before.
+DEATH_TIDE = 200
+DEATH_STAGES = ((2, 300, 'cluster_503_sector001_macro', 3), (1, 1500, 'cluster_503_sector001_macro', 3),
+                (2, 3000, 'cluster_500_sector001_macro', 0))
+DEATH_EXPECT = ((2, 'ship', 'Xenon'), (1, 'ship', 'Xenon'), (2, 'tide', None))   # (slot, cause, the killer's owner) in order
+DEATH_ROW = re.compile(r'NATIVE_GATE CHAT_EVENT tick=(\d+) kind=died slot=(\d+) name=(\S*) cause=(\w+) by=(\d+) lost=(\w+) text=(\S*)')
+DEATH_FACTS = re.compile(r'NATIVE_GATE CHAT_DEATH (.*)$')
+
+
+def death_fixtures():
+    """The rows every client's plan holds at the same tick (fixtures: each client's MD runs them at that step): each
+    victim's ship put in its stage's sector with Xenon heavy fighters ahead of it (X4's own names: NAME ''), its hull
+    lowered, and for the last stage the Tide."""
+    rows = [[DEATH_TIDE, 'tide']]
+    for slot, at, sector, count in DEATH_STAGES:
+        rows.append([at, 'hostile', slot, '', 'xenon', DEATH_XENON, 1500, count, None, sector])
+        rows.append([at + 120, 'hull_set', slot, DEATH_HULL])
+    return rows
+
+
+def death_plan(slot, players):
+    """One player's plan: its chat name, a look now and then; the shared fixtures."""
+    own = [[150, 'chat_look'], [160 + 10 * slot, 'chat_name', chat_hex(DEATH_NAMES[slot - 1] if slot <= len(DEATH_NAMES) else 'P%d' % slot)]]
+    own += [[t, 'chat_look'] for t in range(600, 5400, 600)]
+    return sorted(own + death_fixtures(), key=lambda e: e[0])
+
+
+def death_rows(log):
+    """[(tick, slot, cause, by, lost, text)] of the death lines a client applied."""
+    sys.path.insert(0, str(ROOT / 'src'))
+    from lockstep.launcher import chatlog
+    out = []
+    for line in read_lines(log):
+        m = DEATH_ROW.search(line)
+        if m:
+            out.append((int(m.group(1)), int(m.group(2)), m.group(4), int(m.group(5)), m.group(6) == 'true', chatlog.text(m.group(7))))
+    return out
+
+
+def death_facts(log):
+    """The CHAT_DEATH rows (the facts each line came from: X4's kill method and killer, the cause's tick, the sector)."""
+    return [m.group(1) for line in read_lines(log) for m in [DEATH_FACTS.search(line)] if m]
+
+
+def death_driver(shots, log=print, expect=len(DEATH_EXPECT)):
+    """until() of a death run: screenshots of every window 1.5 s after each death line in client 1's log; the run ends
+    20 s after the expected number of lines."""
+    state = {'seen': 0, 'offset': 0, 'rest': b'', 'file': None, 'last': None}
+    row = re.compile(rb'NATIVE_GATE CHAT_EVENT tick=(\d+) kind=died slot=(\d+)')
+
+    def shoot(name, host_log):
+        sys.path.insert(0, str(DEV))
+        import station_walk_test
+        for k, pid in sorted(host_pids(host_log).items()):
+            path = Path(shots) / ('%s-client%d.png' % (name, k))
+            try:
+                if station_walk_test.window_shot(pid, path):
+                    log('death: screenshot %s' % path)
+            except Exception as error:      # a picture is evidence, not part of the run
+                log('death: no screenshot of client %d (%s)' % (k, error))
+
+    def until(logs, host_log=None):
+        path = logs.get(1)
+        if not path:
+            return None
+        try:
+            st = os.stat(path)
+            if host_log and st.st_mtime < os.stat(host_log).st_ctime - 2:
+                return None
+            if state['file'] not in (None, st.st_ino) or st.st_size < state['offset']:
+                state.update(offset=0, rest=b'')
+            state['file'] = st.st_ino
+            with open(path, 'rb') as f:
+                f.seek(state['offset'])
+                data = state['rest'] + f.read(1 << 24)
+                state['offset'] = f.tell()
+        except OSError:
+            return None
+        *lines, state['rest'] = data.split(bytes([10]))
+        for line in lines:
+            m = row.search(line)
+            if m:
+                state['seen'] += 1
+                time.sleep(1.5)
+                shoot('death%d-tick%s-slot%s' % (state['seen'], m.group(1).decode(), m.group(2).decode()), host_log)
+        if state['seen'] >= expect:
+            state['last'] = state['last'] or time.time()
+            if time.time() - state['last'] > 20:
+                return 'every expected death line seen'
+        return None
+    return until
+
+
+def death_verdict(report, logs, run_dir):
+    rows = {k: death_rows(log) for k, log in logs.items()}
+    first = rows[min(rows)] if rows else []
+    differ = [k for k in rows if rows[k] != first]
+    report.check('the same death lines everywhere', bool(first) and not differ,
+                 '%d death line(s) on client %d; %s' % (len(first), min(rows) if rows else 0,
+                                                        'clients %s differ' % differ if differ else 'every client the same, tick by tick'),
+                 [('client %d' % k, rows[k][:3]) for k in differ[:2]])
+    for tick, slot, cause, by, lost, text in first:
+        report.note('tick %d, player %d: %s (cause %s)' % (tick, slot, text, cause))
+    facts = {k: death_facts(log) for k, log in logs.items()}
+    fdiffer = [k for k in facts if facts[k] != facts[min(facts)]] if facts else []
+    report.check('the same facts everywhere (kill method, killer, tick)', bool(facts) and not fdiffer,
+                 '%d CHAT_DEATH row(s) per client' % len(facts.get(min(facts), [])) if facts else 'no client',
+                 facts.get(min(facts), [])[:4] if facts else ())
+    at = 0
+    for slot, cause, owner in DEATH_EXPECT:
+        found = next(((i, r) for i, r in enumerate(first[at:], at) if r[1] == slot and r[2] == cause and
+                      (owner is None or owner in r[5])), None)
+        name = 'player %d: %s' % (slot, 'killed by the Tide' if cause == 'tide' else 'killed by an enemy ship (%s)' % owner)
+        report.check(name, found is not None, found[1][5] if found else 'no such line after the earlier ones (lines: %s)' %
+                     ['%d/%d/%s' % (r[0], r[1], r[2]) for r in first], [f for f in facts.get(min(facts), []) if ' slot=%d ' % slot in f][:3]
+                     if not found and facts else ())
+        if found:
+            at = found[0] + 1
+    chat_log = Path(run_dir) / 'chat.log'
+    lines = chat_log.read_text(encoding='utf-8').splitlines() if chat_log.exists() else []
+    report.check('chat.log has the death lines', bool(first) and all(any(r[5] in l for l in lines) for r in first),
+                 '%d line(s) in %s' % (len(lines), chat_log))
+    sync_verdict(report, logs, run_dir)
+
+
+def death_report(run, shots=None):
+    logs = client_logs(run)
+    report = Report('the chat’s death lines (%s)' % run)
+    common_checks(report, logs, run)
+    death_verdict(report, logs, run)
+    if shots:
+        report.note('screenshots: %s' % shots)
+    print(report.text())
+    save_report(run, report)
+    return 1 if report.failed else 0
+
+
+def cmd_death(args):
+    """Real deaths on the cadet session: player 2's ship by Xenon fighters, player 1's, then player 2's again by the
+    Tide in Avarice I; every client's death lines compared, screenshots at each. One queue line holds the slots for the
+    session's capture (made once per player count) and the run."""
+    runner = Runner(args)
+    dll, commit = parse_dll(args.gate_dll)
+    repo = checkout(commit)
+    session = WORK / 'sessions' / ('cadet-%dp-%s' % (args.players, (commit or 'here')[:8]))
+    name = 'death-%dp-%s' % (args.players, time.strftime('%Y%m%d-%H%M%S'))
+    shots = WORK / 'results' / name
+    shots.mkdir(parents=True, exist_ok=True)
+
+    def body(lock):
+        if not (session / 'session.json').exists():
+            fresh_session(repo, dll, args.players, session, args.minutes, display=args.display, lanes=args.lanes)
+        plan = lua([death_plan(k, args.players) for k in range(1, args.players + 1)])
+        sets = ['native_gate_ui_replay_script=' + plan] + census_sets(args.census_every) + list(args.set)
+        overlay = session_overlay(repo, session, dll, WORK / 'sessions' / ('%s-death-%s-%dm%s' % (session.name, file_sha(dll)[:8], args.minutes,
+                                                                                              args.tag)), args.players, args.minutes, sets)
+        if lock:
+            first, allowed = runner.locks.index, lock_profiles(runner.locks.held)
+        else:
+            first, allowed = args.first_profile, None
+        if first is None:
+            raise SystemExit('without --locks give --first-profile (the index of the profiles your slots own)')
+        return play(repo, overlay, session / 'session-save.xml.gz', runner.lane, name, first, clients=args.players, log=runner.log,
+                    timeout=int(args.minutes * 60 * 3 + 900), allowed=allowed, until=death_driver(shots, log=runner.log))
+    run = runner.held('two', body)
+    code = death_report(run, shots=shots)
     if not args.keep_logs:
         prune_run(run, runner.log)
     return code
@@ -1925,12 +2943,14 @@ def cmd_report(args):
             kept = Path(run) / 'release-check-profile.json'
             if not client_logs(run) and kept.exists():          # a pruned run: the profile its series kept
                 for k, profile in json.loads(kept.read_text(encoding='utf-8')).items():
-                    profiles.setdefault((name, int(k)), []).append(profile)
+                    if profile.get('tick_hz') is None:            # a profile kept from before the tick rate
+                        profile['tick_hz'] = run_tick_hz(run)
+                    profiles.setdefault((name, int(k)), []).append(shown_figures(profile))
                     slots = sorted(set(slots) | {int(k)})
                 continue
             for k, log in client_logs(run).items():
                 profiles.setdefault((name, k), []).append(perf_profile(log, run, args.skip))
-        return perf_summary(profiles, variants, slots, args.tolerance)
+        return perf_summary(profiles, variants, slots, args.tolerance, judge_map(args), pace_map(args), args.beside_other_x4)
     code = 0
     for run in args.runs:
         players = args.players or len(client_logs(run)) or 2
@@ -1976,13 +2996,18 @@ def main(argv=None):
     perf = sub.add_parser('perf', help='the candidate against baseline builds on the same session and play')
     for p in (perf,):
         p.add_argument('--candidate', required=True, help='the gate DLL (DLL@COMMIT: from that commit\'s tree; default this checkout)')
-        p.add_argument('--baseline', action='append', default=[], help='DLL@COMMIT of a baseline release (repeat for more)')
+        p.add_argument('--baseline', action='append', default=[], help='[NAME=]DLL@COMMIT of a baseline release (repeat for more)')
         p.add_argument('--solo', type=int, help='one X4 for this slot (default: every slot, one X4 each)')
         p.add_argument('--minutes', type=float, default=6)
         p.add_argument('--repeat', type=int, default=1, help='runs per build, interleaved (default 1)')
         p.add_argument('--ablate', default='', help="session keys (without native_gate_) to turn off in extra candidate runs; 'new': %s" % ','.join(NEW_MODULES))
         p.add_argument('--ablate-repeat', type=int, default=1, help='rounds of --repeat that include the --ablate runs (default 1)')
+        p.add_argument('--with', dest='with_keys', default='', help='opt-in session keys (without native_gate_) to turn on in extra '
+                       'candidate runs (native_gate_KEY=true; every round of --repeat): the cost of that module, the other way round')
         p.add_argument('--sample-ms', type=int, default=0, help='native_gate_sample_profile period (0: off)')
+        p.add_argument('--beside-other-x4', action='store_true', help='run and judge although other X4 run on the PC (reported '
+                       'only; without it a run waits up to 10 min for them, then refuses, and a run they ran beside does not count: exit 2)')
+        judging(p)
         continued(p)
         common(p)
     missions = sub.add_parser('missions', help='the mission manager per player on a continued save')
@@ -2007,6 +3032,29 @@ def main(argv=None):
     sat.add_argument('--hosted', metavar='DIR', help='a made session of the cadet start instead of one made here: e.g. a '
                      'hosted game\'s (<kit>/sessions/host-x4ep1_gamestart_terran1-<N>p-coop-<dll>-n)')
     common(sat)
+    chat = sub.add_parser('chat', help="the players' chat both ways, in flight, on foot and in a menu, with screenshots")
+    chat.add_argument('--gate-dll', required=True)
+    chat.add_argument('--players', type=int, default=2)
+    chat.add_argument('--minutes', type=float, default=3)
+    chat.add_argument('--keys', action='store_true', help="press the real keys on client 1's window (takes the focus for a moment)")
+    chat.add_argument('--census-every', type=int, default=600, help='a census every N ticks in one step (default 600)')
+    chat.add_argument('--three-with-d', action='store_true',
+                      help='three clients on x4-a, x4-b and x4-d (profiles 45855..45857) while x4-c is reserved for the user')
+    common(chat)
+    colours = sub.add_parser('colours', help='every other player in its own colour: HUD brackets, radar, map, with screenshots')
+    colours.add_argument('--gate-dll', required=True)
+    colours.add_argument('--players', type=int, default=2)
+    colours.add_argument('--minutes', type=float, default=3)
+    colours.add_argument('--census-every', type=int, default=300, help='a census every N ticks in one step (default 300)')
+    colours.add_argument('--three-with-d', action='store_true',
+                         help='three clients on x4-a, x4-b and x4-d (profiles 45855..45857) while x4-c is reserved for the user')
+    common(colours)
+    death = sub.add_parser('death', help="the chat's death lines: player 2 and player 1 killed by Xenon fighters, player 2 by the Tide")
+    death.add_argument('--gate-dll', required=True)
+    death.add_argument('--players', type=int, default=2)
+    death.add_argument('--minutes', type=float, default=5)
+    death.add_argument('--census-every', type=int, default=600, help='a census every N ticks in one step (default 600)')
+    common(death)
     every = sub.add_parser('all', help='perf, missions and satellite')
     every.add_argument('--candidate', required=True)
     every.add_argument('--baseline', action='append', default=[])
@@ -2036,6 +3084,8 @@ def main(argv=None):
     rep.add_argument('--offer', default='Defenders')
     rep.add_argument('--skip', type=int, default=PERF_SKIP)
     rep.add_argument('--tolerance', type=float, default=TOLERANCE)
+    rep.add_argument('--beside-other-x4', action='store_true', help='perf: judge runs other X4 ran beside (reported only)')
+    judging(rep)
     args = parser.parse_args(argv)
     if args.command == 'perf-logs':
         return perf_logs(args)
@@ -2059,7 +3109,7 @@ def main(argv=None):
                 print('%s: the run did not work: %s' % (name, error))
                 code = 2
         return code
-    return {'perf': cmd_perf, 'missions': cmd_missions, 'satellite': cmd_satellite}[args.command](args)
+    return {'perf': cmd_perf, 'missions': cmd_missions, 'satellite': cmd_satellite, 'chat': cmd_chat, 'colours': cmd_colours, 'death': cmd_death}[args.command](args)
 
 
 if __name__ == '__main__':

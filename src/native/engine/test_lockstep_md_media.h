@@ -13,10 +13,13 @@ static void *test_mdv_find(int id) {
     for(unsigned i=0;i<TMDV_NOTES;i++) {int at=0;memcpy(&at,test_mdv_note[i]+8,4);if(test_mdv_alive[i] && at==id) return test_mdv_note[i];}
     return NULL;
 }
+static int test_mdv_target_hidden;   /* the last start's render target: 1 the hidden texture, 0 the target monitor's */
 static void *test_mdv_target(uint64_t *out,const void *name,int zero) {
     const struct {const char *text;size_t length;} *n=name;
-    assert(!zero && n->length==strlen(mdv_target_name) && !memcmp(n->text,mdv_target_name,n->length));
-    *out=0x500001234ull;return out;
+    const int monitor=n->length==strlen(mdv_target_name) && !memcmp(n->text,mdv_target_name,n->length);
+    const int hidden=n->length==strlen(mdv_hidden_name) && !memcmp(n->text,mdv_hidden_name,n->length);
+    assert(!zero && (monitor || hidden));
+    test_mdv_target_hidden=hidden;*out=hidden?0x500005678ull:0x500001234ull;return out;
 }
 /* The manager's list +0x30 as the image has it: node[0] next, node[1] previous, node[2] the cutscene. */
 static void test_mdv_link(unsigned char *node,unsigned char *scene) {
@@ -92,7 +95,7 @@ static void test_mdv_lua_pushnumber(lua_State *L,double value) {(void)L;test_mdv
 TEST_MDV_LUA(0) TEST_MDV_LUA(1) TEST_MDV_LUA(2) TEST_MDV_LUA(3)
 static void test_md_media(void) {
     const uint64_t issued_was=stats.issued;const DWORD ui_was=ui_thread;const uint32_t active_was=stats.active,slot_was=stats.slot;
-    const unsigned scope_was=pstk_scope_slot,depth_was=mpp_depth,depth1_was=mpp_depth1;
+    const unsigned scope_was=pstk_scope_slot,depth_was=mpp_depth,depth1_was=mpp_depth1;const int cr_was=cr_armed;
     unsigned char manager_was[8],notes_was[8],slot_bytes_was[8];
     memcpy(manager_was,image+MDV_MANAGER,8);memcpy(notes_was,image+MDV_NOTES,8);memcpy(slot_bytes_was,image+MDV_ACTION_VTABLE+MDV_SLOT,8);
     {unsigned char *p=test_mdv_manager;memcpy(image+MDV_MANAGER,&p,8);p=test_mdv_notes;memcpy(image+MDV_NOTES,&p,8);
@@ -103,6 +106,7 @@ static void test_md_media(void) {
     memset(test_mdv_alive,0,sizeof(test_mdv_alive));test_mdv_next_scene=0;test_mdv_original_ran=test_mdv_starts=test_mdv_stops=test_mdv_removes=0;
     mdv_armed=0;mdv_pin=test_mdv_pin;test_mdv_pin_answer=1;mdv_slot_installed=mdv_site_installed=0;
     ui_thread=GetCurrentThreadId();stats.active=1;stats.issued=0;stats.slot=1;pstk_scope_slot=0;mpp_depth=0;mpp_depth1=0;
+    cr_armed=1;   /* the gate posts the ready events (a session default): another player's picture may go to the hidden texture */
     /* Arming: after the gate's start, before the first tick, on the frame thread, with the pins. */
     stats.active=0;assert(!mdv_arm() && !strcmp(mdv_why,"not_started"));stats.active=1;
     stats.issued=1;assert(!mdv_arm() && !strcmp(mdv_why,"late_or_thread"));stats.issued=0;
@@ -152,10 +156,14 @@ static void test_md_media(void) {
     }
     {const LONG64 starts=mdv_ui_starts,stops=mdv_ui_stops,releases=mdv_ui_releases;assert(starts==2 && stops==2 && releases==2);
      mdv_ui_starts=1;mdv_ui_stops=1;mdv_ui_releases=1;}   /* the counts as before this block */
-    /* A frame of slot 2's own cue: the manager's one notification cutscene ends with reason 3 and slot 2's starts;
-     * client 1's monitor is not told of it, client 2's is; the first one runs no more and starts nothing again. */
+    /* A frame of slot 2's own cue: everybody's picture shares every monitor, so it ends with reason 3, and slot 2's
+     * starts; client 1's monitor is not told of it, client 2's is; the first one runs no more and starts nothing again.
+     * On client 1 slot 2's picture renders to the hidden texture; it is the manager's +0xa8 on every client all the same
+     * (a request to speak reads it: its speaker skips the comm delay). */
+    test_mdv_target_hidden=0;
     pstk_scope_slot=2;mpp_depth=1;test_mdv_plant(1,0x42,0.0f,0);test_mdv_make_next=2;mdv_action(NULL,NULL,NULL);pstk_scope_slot=0;mpp_depth=0;
     assert(mdv_started==2 && mdv_replaced==1 && test_mdv_stops==1 && test_mdv_scene[0][0x200]==1 && test_mdv_int(test_mdv_scene[0]+0x204)==3);
+    assert(test_mdv_target_hidden && test_mdv_start_args.target==0x500005678ull && mdv_hidden_starts==1);
     {unsigned char *running=NULL;memcpy(&running,test_mdv_manager+0xa8,8);assert(running==test_mdv_scene[1] && test_mdv_int(test_mdv_desc[1]+0xa0)==0x701);}
     assert(mdv[1].used && mdv[1].owner==2 && mdv_ui_note(0x42,0)==3 && mdv_ui_hidden==1 && mdv_ui_note(0x41,0)==1);
     {   double (*const number_was)(lua_State *,int)=p_lua_tonumber;const unsigned asked=test_mdv_lua_originals[0];
@@ -166,17 +174,28 @@ static void test_md_media(void) {
     }
     stats.slot=2;assert(mdv_ui_note(0x42,0)==1 && mdv_ui_cutscene(test_mdv_desc[1])==0x701 && mdv_ui_hidden==1);stats.slot=1;
     assert(mdv_ui_cutscene(test_mdv_desc[0])==0 && mdv_ui_none==1 && test_mdv_starts==2);
-    /* A frame of slot 1's own cue: client 2's monitor is not told. */
+    /* A frame of slot 1's own cue: client 2's monitor is not told. Slot 2's picture goes on (another monitor's): each
+     * client's monitor shows its own player's call (two players' story calls at once, showcase probe take of 26 Nov:
+     * one ended the other, whose owner saw its caption over noise). Client 1's monitor: slot 1's, at the monitor's target. */
     mpp_depth1=1;test_mdv_plant(2,0x43,0.0f,0);test_mdv_make_next=3;mdv_action(NULL,NULL,NULL);mpp_depth1=0;
-    assert(mdv[2].used && mdv[2].owner==1 && mdv_replaced==2 && mdv_ui_note(0x43,0)==1);
-    stats.slot=2;assert(mdv_ui_note(0x43,0)==3);stats.slot=1;
+    assert(mdv[2].used && mdv[2].owner==1 && mdv_replaced==1 && mdv_ui_note(0x43,0)==1 && !test_mdv_target_hidden && mdv_hidden_starts==1);
+    assert(!test_mdv_scene[1][0x200] && mdv_ui_cutscene(test_mdv_desc[2])==0x702);
+    {unsigned char *running=NULL;memcpy(&running,test_mdv_manager+0xa8,8);assert(running==test_mdv_scene[2]);}
+    stats.slot=2;assert(mdv_ui_note(0x43,0)==3 && mdv_ui_note(0x42,0)==1 && mdv_ui_cutscene(test_mdv_desc[1])==0x701);stats.slot=1;
+    stats.slot=2;assert(mdv_shown_here(2) && mdv_shown_here(0) && !mdv_shown_here(1));stats.slot=1;   /* client 2's monitor */
+    /* every slot alike (1..8): a player's calls share its own monitor only; everybody's share every monitor */
+    for(unsigned a=1;a<=8;a++) {
+        assert(mdv_shares(a,a) && mdv_shares(a,0) && mdv_shares(0,a) && !mdv_shares(a,a%8u+1u));
+        stats.slot=a;assert(mdv_shown_here(a) && mdv_shown_here(0) && !mdv_shown_here(a%8u+1u));
+    }
+    stats.slot=1;
     /* The script's stop_cutscene removed a notification: its entry leaves the table and nothing is ours any more. */
     {int id=0x42;test_mdv_remove(test_mdv_notes,&id);}
     assert(mdv_frame()==2 && !mdv[1].used && mdv_gone==1 && !mdv_ui_note(0x42,0) && mdv_ui_cutscene(test_mdv_desc[1])==-1 && !mdv_ui_keep(0x701));
     /* A notification with an interaction (a fleet ship asks its player for orders) is the simulation's too: its picture
      * starts in the action on every client, in nobody's frame it is everybody's, and it ends with the script's stop. */
     test_mdv_plant(3,0x44,0.0f,1);test_mdv_make_next=4;mdv_action(NULL,NULL,NULL);
-    assert(mdv_interactive==1 && mdv_started==4 && mdv_replaced==3 && mdv_ui_note(0x44,0)==1 && mdv_ui_cutscene(test_mdv_desc[3])==0x703);
+    assert(mdv_interactive==1 && mdv_started==4 && mdv_replaced==2 && mdv_ui_note(0x44,0)==1 && mdv_ui_cutscene(test_mdv_desc[3])==0x703);
     stats.slot=2;assert(mdv_ui_note(0x44,0)==1);stats.slot=1;
     /* Its question: an interaction ID is this client's own, so the answer travels as the notification's place among the
      * started ones (the fourth here) and every client raises the event for its own ID of that question. */
@@ -212,7 +231,7 @@ static void test_md_media(void) {
      for(unsigned i=0;i<MDV_MAX;i++) {mdv[i]=kept[0];}   /* sixteen entries of a live notification */
      test_mdv_plant(5,0x47,0.0f,0);test_mdv_make_next=6;{const unsigned starts=test_mdv_starts;mdv_action(NULL,NULL,NULL);assert(mdv_full==1 && test_mdv_starts==starts);}
      memcpy(mdv,kept,sizeof(kept));test_mdv_make_next=0;}
-    {char status[400];assert(mdv_status(status,sizeof(status))>0 && strstr(status,"armed=1 installed=0/0/0 live=2/1 ") && strstr(status," started=5 replaced=3 failed=1 interactive=1 full=1 timeouts=1 "));}
+    {char status[400];assert(mdv_status(status,sizeof(status))>0 && strstr(status,"armed=1 installed=0/0/0 live=2/1 ") && strstr(status," started=5 replaced=2 failed=1 interactive=1 full=1 timeouts=1 "));}
     /* A conversation's picture (header, talk): X4's add, then the start; owned by the conversation's owner (hidden on the
      * other clients), without an owner by the frame's slot (here none: every client). */
     {const int armed_was=cvo_armed;const unsigned owner_was=cvo_owner;const LONG64 started=mdv_started;
@@ -226,12 +245,29 @@ static void test_md_media(void) {
      {int id=0x49;test_mdv_remove(test_mdv_notes,&id);}(void)mdv_frame();
      ui_thread=GetCurrentThreadId()+1;mdv_conv_add(test_mdv_note[5],NULL,NULL,0,0);assert(test_mdv_adds==3 && mdv_conv_adds==2);   /* not live: X4's add alone */
      ui_thread=GetCurrentThreadId();cvo_armed=armed_was;cvo_owner=owner_was;
-     {char status[400];assert(mdv_status(status,sizeof(status))>0 && strstr(status," conv=0/2"));}}
+     {char status[400];assert(mdv_status(status,sizeof(status))>0 && strstr(status," conv=0/2 hidden=2"));}}
+    /* Without the gate's ready events (cutscene_ready off) another player's picture renders to the monitor's target, as
+     * before 26 Nov: X4's own ready wait asks whether its render target is ready, and a hidden one never would be. Slot 1's
+     * picture on client 1's monitor goes on (slot 3's shares no monitor with it). */
+    mpp_depth1=1;test_mdv_plant(4,0x4b,0.0f,0);test_mdv_make_next=5;test_mdv_next_scene=4;mdv_action(NULL,NULL,NULL);mpp_depth1=0;
+    {const int cr_now=cr_armed;const LONG64 hidden=mdv_hidden_starts,replaced=mdv_replaced;cr_armed=0;
+     pstk_scope_slot=3;mpp_depth=1;test_mdv_plant(5,0x4a,0.0f,0);test_mdv_make_next=6;mdv_action(NULL,NULL,NULL);pstk_scope_slot=0;mpp_depth=0;
+     cr_armed=cr_now;
+     assert(!test_mdv_target_hidden && mdv_hidden_starts==hidden && mdv_replaced==replaced && mdv_ui_note(0x4a,0)==3 && !test_mdv_scene[4][0x200]);
+     {unsigned char *running=NULL;memcpy(&running,test_mdv_manager+0xa8,8);assert(running==test_mdv_scene[5]);}   /* the newest */
+     /* The newest picture ends while slot 1's still runs: at the next frame slot 1's is +0xa8 again (its caller on the line). */
+     {const LONG64 refills=mdv_refills;int id=0x4a;unsigned char *running=NULL;test_mdv_remove(test_mdv_notes,&id);
+      memcpy(&running,test_mdv_manager+0xa8,8);assert(!running);
+      assert(mdv_frame()==3 && mdv_refills==refills+1);memcpy(&running,test_mdv_manager+0xa8,8);assert(running==test_mdv_scene[4]);
+      assert(mdv_frame()==3 && mdv_refills==refills+1);   /* still running: nothing to do */
+      {char status[400];assert(mdv_status(status,sizeof(status))>0 && strstr(status," connected=1"));}
+      id=0x4b;test_mdv_remove(test_mdv_notes,&id);(void)mdv_frame();assert(mdv_refills==refills+1);
+      memcpy(&running,test_mdv_manager+0xa8,8);assert(!running);}}
     /* The end: the table is empty and nothing is answered. */
     mdv_restore();assert(!mdv_armed && !mdv[0].used && !mdv_ui_note(0x41,0) && !strcmp(mdv_why,"-"));
     mdv_pin=mdv_pins;mdv_why="-";memset(&mdv_fn,0,sizeof(mdv_fn));mdv_install_tried=0;memset(mdv_ui_original,0,sizeof(mdv_ui_original));
     memcpy(image+MDV_MANAGER,manager_was,8);memcpy(image+MDV_NOTES,notes_was,8);memcpy(image+MDV_ACTION_VTABLE+MDV_SLOT,slot_bytes_was,8);
-    pstk_scope_slot=scope_was;mpp_depth=depth_was;mpp_depth1=depth1_was;stats.issued=issued_was;ui_thread=ui_was;stats.active=active_was;stats.slot=slot_was;
+    pstk_scope_slot=scope_was;mpp_depth=depth_was;mpp_depth1=depth1_was;cr_armed=cr_was;stats.issued=issued_was;ui_thread=ui_was;stats.active=active_was;stats.slot=slot_was;
     printf("md media: a notification's cutscene started in the UI's place, owner, UI answers, timeout, upkeep, refusals, a conversation's picture PASS\n");
 }
 /* The real image: every pinned routine, the vtable slot, the constructor's call inside one 16-byte block. */

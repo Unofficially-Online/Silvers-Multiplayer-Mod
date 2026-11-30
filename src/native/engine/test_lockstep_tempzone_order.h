@@ -37,7 +37,7 @@ static void test_tz_reset(void) {
     tz_noted=tz_rows=tz_failures=tz_finds=tz_misses=tz_creates=tz_unblocked=tz_other_creates=tz_other_made=tz_other_in_pass=tz_outside=0;
     tz_passes=tz_blocks=tz_opens=tz_cleared=tz_granted=tz_stored=tz_found=tz_waits=tz_overflow=tz_requests=tz_max=tz_drew=tz_unmapped=tz_gone=0;
     memset(tz_candidates,0,sizeof(tz_candidates));tz_last_ret=0;tz_original_override=NULL;tz_release_override=NULL;tz_stage="idle";
-    memset(tz_pending,0,sizeof(tz_pending));tz_pending_lock=0;tz_other_same=0;
+    memset(tz_pending,0,sizeof(tz_pending));tz_pending_lock=0;tz_other_same=0;tz_pending_evicted=0;
 }
 static volatile LONG *test_tz_flag(void) {return (volatile LONG*)(image+TZ_FLAG);}
 static volatile int64_t *test_tz_slot(void) {return (volatile int64_t*)(image+TZ_ZONE);}
@@ -133,6 +133,31 @@ static void test_tempzone_order(void) {
         tz_mode=TZ_OBSERVE;test_tz_request(0xee7c7f,sector_c,positions[2],1);test_tz_request(0xee7c7f,sector_c,positions[2],1);
         assert(tz_other_same==1 && tz_other_made==5);tz_mode=TZ_ORDER;
         tz_other_same=0;tz_other_creates=3;tz_other_made=1;tz_rows=other_rows+1;test_tz_zone(&test_tz_made,0x99001,0);
+    }
+    /* A region pass of more cells than the old table held (take mine1: 55 cells at once, then a second generation of the
+     * first ones before they were active): every one of them is given again, none made twice, none dropped. */
+    {
+        static test_tz_zone_t cells[96];
+        const LONG64 creates=tz_other_creates,made=tz_other_made,rows=tz_rows,same=tz_other_same; const int64_t result_was=test_tz_result_create;
+        for(unsigned i=0;i<96;i++) {
+            const float at[4]={2000.0f*(float)(i+1),-1000.0f,500.0f,0.0f};
+            test_tz_zone(&cells[i],0x9a000u+i,0);test_tz_result_create=(int64_t)&cells[i];test_tz_request(0xee7c7f,sector_c,at,1);
+        }
+        assert(tz_other_made==made+96 && !tz_pending_evicted);
+        const unsigned calls=test_tz_calls;test_tz_result_create=0;
+        for(unsigned i=0;i<96;i++) {const float at[4]={2000.0f*(float)(i+1),-1000.0f,500.0f,0.0f};test_tz_request(0xee7c7f,sector_c,at,1);}
+        assert(test_tz_calls==calls && tz_other_same==same+96 && tz_other_made==made+96 && !tz_pending_evicted);
+        for(unsigned i=0;i<96;i++) assert(test_tz_count(&cells[i])==3);   /* the first caller's, the table's, the second caller's */
+        tz_pending_clear();for(unsigned i=0;i<96;i++) assert(test_tz_count(&cells[i])==2);
+        /* A full table still gives the oldest entry's place and says so. */
+        static test_tz_zone_t flood[TZ_PENDING+1];
+        for(unsigned i=0;i<=TZ_PENDING;i++) {
+            const float at[4]={-3000.0f*(float)(i+1),250.0f,0.0f,0.0f};
+            test_tz_zone(&flood[i],0x9c000u+i,0);test_tz_result_create=(int64_t)&flood[i];test_tz_request(0xee7c7f,sector_c,at,1);
+        }
+        assert(tz_pending_evicted==1 && test_tz_count(&flood[0])==1);
+        tz_pending_clear();tz_pending_evicted=0;test_tz_result_create=0;
+        tz_other_creates=creates;tz_other_made=made;tz_rows=rows;tz_other_same=same;test_tz_result_create=result_was;
     }
     /* In a pass apart: another cell, so that it is made. */
     path_pass_open=saved_pass;test_tz_request(0xee7c7f,sector_c,positions[1],1);assert(tz_other_made==2 && tz_other_in_pass==1 && tz_rows==other_rows+2);

@@ -135,6 +135,21 @@ static void test_world_reader_equivalence(void) {
     assert(strstr(guarded,"\ntick=4 id=0000000000000511 present=1 time=4029000000000000 hull=4058c00000000000 shield=4004000000000000"
         "000000000000000000000000000000000000000000000000""00000007""00000000""0000000000000002""0""3f8000003f8000003f800000\n"));
     world_hash_reader=sample_read;
+    /* The camera anchor (Universe+0x428) and what hangs under it read absent: wcr_static is the anchor, wcr_orphan its
+     * child. Re-parenting the anchor (another client's view) leaves every root as it was; without a universe both count. */
+    {   static unsigned char universe[0x500];memset(universe,0,sizeof(universe));
+        wcr_fixture();wcr_reset();*(void**)(wcr_orphan+0x70)=wcr_static;
+        *(void**)(universe+WORLD_CAMERA_ANCHOR)=wcr_static;*(void**)(image+WORLD_UNIVERSE)=universe;
+        const uint64_t left=world_view_left;char state[384];
+        assert(world_hash_capture_with(1,1,wcr_find) && strstr(world_hash_summary,"tick=1 objects=7 present=4 ") && world_view_left==left+2);
+        strcpy(state,strchr(world_hash_state+strlen("WORLD_IMPORTED_1:"),':'));
+        *(void**)(wcr_static+0x70)=wcr_ship;*(unsigned*)(wcr_static+0x1ec)=9;
+        assert(world_hash_capture_with(2,1,wcr_find) && strstr(world_hash_summary,"tick=2 objects=7 present=4 changed=0 ") && world_view_left==left+4);
+        assert(!strcmp(state,strchr(world_hash_state+strlen("WORLD_IMPORTED_1:"),':')));
+        *(void**)(image+WORLD_UNIVERSE)=NULL;
+        assert(world_hash_capture_with(3,1,wcr_find) && strstr(world_hash_summary,"tick=3 objects=7 present=6 changed=2 ") && world_view_left==left+4);
+        assert(!world_view_anchor);
+    }
     for(unsigned d=0;d<WORLD_HASH_DOMAINS;d++) BCryptDestroyHash(world_sha_roots[d]);
     BCryptDestroyHash(world_sha_row);BCryptCloseAlgorithmProvider(world_sha_algorithm,0);
     world_sha_row=NULL;world_sha_algorithm=NULL;memset(world_sha_roots,0,sizeof(world_sha_roots));

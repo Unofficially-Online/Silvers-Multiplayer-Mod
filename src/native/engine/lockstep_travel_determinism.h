@@ -57,10 +57,49 @@ static int travel_payload_ok(const void *payload,const void *body) {
     return payload && read_local(payload,&batch,8) && read_local((const unsigned char*)payload+8,&fn,8) &&
         read_local((const unsigned char*)payload+0x20,&cleanup,8) && batch && fn==body && !cleanup;
 }
+/* Where the pathing join's time goes (measurement only, QPC; path_release in lockstep_gate.c): the MoveWorker's work before
+ * the release (pre), the wait for the pass (wait) and the work after it (post: the stamping, the route drain); inside the
+ * wait, the pathing thread's time to its first batch (head), from the first batch to the end of the last (span: the order
+ * hashes and the batch jobs, pass_us of them the jobs alone) and after the last batch until the join returned (tail).
+ * Last pass's values and sums over every pass (sum_*: per tick as rates). */
+static uint64_t travel_first_qpc,travel_last_qpc;
+static uint64_t travel_rel_pre_us,travel_rel_wait_us,travel_rel_post_us,travel_head_us,travel_span_us,travel_tail_us;
+static uint64_t travel_sum_pre_us,travel_sum_wait_us,travel_sum_post_us,travel_sum_head_us,travel_sum_span_us,travel_sum_tail_us,travel_sum_pass_us;
+static uint64_t travel_qpc_us(uint64_t from,uint64_t to) {
+    static LARGE_INTEGER f;if(!f.QuadPart) QueryPerformanceFrequency(&f);
+    return f.QuadPart && to>=from?(to-from)*1000000ull/(uint64_t)f.QuadPart:0;
+}
+/* The join's stamps of one pass (path_release): before the release, after the wait, at the end of its post work. */
+static void travel_join_timing(uint64_t entered,uint64_t released,uint64_t joined,uint64_t left) {
+    travel_rel_pre_us=travel_qpc_us(entered,released);travel_rel_wait_us=travel_qpc_us(released,joined);travel_rel_post_us=travel_qpc_us(joined,left);
+    travel_sum_pre_us+=travel_rel_pre_us;travel_sum_wait_us+=travel_rel_wait_us;travel_sum_post_us+=travel_rel_post_us;
+    if(travel_tick==stats.issued && travel_first_qpc>=released && travel_last_qpc>=travel_first_qpc && joined>=travel_last_qpc) {
+        travel_head_us=travel_qpc_us(released,travel_first_qpc);travel_span_us=travel_qpc_us(travel_first_qpc,travel_last_qpc);
+        travel_tail_us=travel_qpc_us(travel_last_qpc,joined);
+        travel_sum_head_us+=travel_head_us;travel_sum_span_us+=travel_span_us;travel_sum_tail_us+=travel_tail_us;travel_sum_pass_us+=travel_last_us;
+    }
+}
+/* The pre-release work by part (sums, per tick as rates): the snapshot and trace boundaries, the AI schedule, the Gravidar
+ * publish, the zone/AI settles, the pilot/firing/cutscene/command-order modules, the tempzone slot, the route drain. */
+#define TRAVEL_PRE_PARTS 7u
+/* ...and the post work's parts (path_release after the wait): the travel snapshot's splices, the world trace, the tempzone
+ * grant, the path stamping, the command order's events, the spline routes (sum_post_*_us). */
+#define TRAVEL_POST_PARTS 6u
+static uint64_t travel_sum_post_part_us[TRAVEL_POST_PARTS];
+static void travel_post_timing(const LARGE_INTEGER at[TRAVEL_POST_PARTS+1]) {
+    for(unsigned i=0;i<TRAVEL_POST_PARTS;i++)
+        if(at[i].QuadPart && at[i+1].QuadPart) travel_sum_post_part_us[i]+=travel_qpc_us((uint64_t)at[i].QuadPart,(uint64_t)at[i+1].QuadPart);
+}
+static uint64_t travel_sum_pre_part_us[TRAVEL_PRE_PARTS];
+static void travel_pre_timing(const LARGE_INTEGER at[TRAVEL_PRE_PARTS+1]) {
+    for(unsigned i=0;i<TRAVEL_PRE_PARTS;i++)
+        if(at[i].QuadPart && at[i+1].QuadPart) travel_sum_pre_part_us[i]+=travel_qpc_us((uint64_t)at[i].QuadPart,(uint64_t)at[i+1].QuadPart);
+}
 static int travel_run_inline(travel_job_fn job,void *payload,unsigned char *tls) {
     if(!tls) {travel_stage="tls";return 0;}
     if(stats.issued!=travel_tick) {
         travel_tick=stats.issued;travel_ordinal=0;travel_pass_agents=0;travel_pass_hash=0xcbf29ce484222325ULL;++travel_passes;
+        LARGE_INTEGER now;QueryPerformanceCounter(&now);travel_first_qpc=(uint64_t)now.QuadPart;
     }
     uint64_t hash=travel_pass_hash,agents=0,unmapped=0;
     if(!travel_hash_batch(*(unsigned char**)payload,&hash,&agents,&unmapped)) {travel_stage="batch";return 0;}
@@ -80,6 +119,7 @@ static int travel_run_inline(travel_job_fn job,void *payload,unsigned char *tls)
     uint64_t us=frequency.QuadPart?(uint64_t)((end.QuadPart-start.QuadPart)*1000000/frequency.QuadPart):0;
     if(ordinal==1) travel_last_us=0;
     travel_last_us+=us;if(travel_last_us>travel_max_us) travel_max_us=travel_last_us;
+    travel_last_qpc=(uint64_t)end.QuadPart;
     travel_pass_hash=hash;travel_pass_agents+=agents;travel_unmapped+=unmapped;++travel_batches;travel_stage="done";
     return 1;
 }
@@ -148,5 +188,20 @@ static int travel_status(char *out,size_t capacity) {
         (unsigned long long)travel_pass_agents,(unsigned long long)travel_pass_hash,(unsigned long long)travel_last_us,
         (unsigned long long)travel_max_us,(unsigned long long)travel_batches,(unsigned long long)travel_unmapped,
         (long long)travel_forwarded,travel_restored,travel_stage,(long long)travel_failures);
+    uint64_t id_hits,id_misses;unsigned id_slabs;world_id_cache_counts(&id_hits,&id_misses,&id_slabs);
+    if(n>0 && (size_t)n<capacity) n+=snprintf(out+n,capacity-(size_t)n,
+        " id_hits=%llu id_misses=%llu id_slabs=%u join_pre_us=%llu join_wait_us=%llu join_post_us=%llu head_us=%llu span_us=%llu tail_us=%llu"
+        " sum_join_pre_us=%llu sum_join_wait_us=%llu sum_join_post_us=%llu sum_head_us=%llu sum_span_us=%llu sum_tail_us=%llu sum_pass_us=%llu",
+        (unsigned long long)id_hits,(unsigned long long)id_misses,id_slabs,(unsigned long long)travel_rel_pre_us,
+        (unsigned long long)travel_rel_wait_us,(unsigned long long)travel_rel_post_us,(unsigned long long)travel_head_us,
+        (unsigned long long)travel_span_us,(unsigned long long)travel_tail_us,(unsigned long long)travel_sum_pre_us,
+        (unsigned long long)travel_sum_wait_us,(unsigned long long)travel_sum_post_us,(unsigned long long)travel_sum_head_us,
+        (unsigned long long)travel_sum_span_us,(unsigned long long)travel_sum_tail_us,(unsigned long long)travel_sum_pass_us);
+    static const char *const parts[TRAVEL_PRE_PARTS]={"trace","ai_sched","gravidar","settle","modules","tempzone","routes"};
+    for(unsigned i=0;i<TRAVEL_PRE_PARTS && n>0 && (size_t)n<capacity;i++)
+        n+=snprintf(out+n,capacity-(size_t)n," sum_pre_%s_us=%llu",parts[i],(unsigned long long)travel_sum_pre_part_us[i]);
+    static const char *const post_parts[TRAVEL_POST_PARTS]={"tsnap","trace","tempzone","stamp","events","routes"};
+    for(unsigned i=0;i<TRAVEL_POST_PARTS && n>0 && (size_t)n<capacity;i++)
+        n+=snprintf(out+n,capacity-(size_t)n," sum_post_%s_us=%llu",post_parts[i],(unsigned long long)travel_sum_post_part_us[i]);
     return n>0 && (size_t)n<capacity?n:0;
 }

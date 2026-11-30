@@ -2560,7 +2560,7 @@ static unsigned join_audit(join_tables *t) {
         {"pilot",pilot_armed,"unaudited"},{"command_order",co_armed,"unaudited"},{"bullet_cadence",bullet_cadence_installed,"unaudited"},
         {"speak_timer",speak_timer_installed,"unaudited"},{"render_rng",render_rng_installed,"unaudited"},
         {"weapon_fire",wfire_installed,"unaudited"},{"engine_rng",erng_installed,"unaudited"},{"build_rng",brng_installed,"unaudited"},
-        {"ship_sound",ss_installed,"unaudited"},{"draw_watch",dw_armed||dw_frame_armed,"unaudited"},{"player_timer",pt_installed,"unaudited"},
+        {"ship_sound",ss_installed,"unaudited"},{"draw_watch",dw_armed||dw_frame_armed,"unaudited"},{"player_timer",pt_installed,"unaudited"},{"hazard_check",hzc_installed,"stateless"},
         {"warp_rng",wr_installed,"unaudited"},{"transition_rows",trr_installed,"unaudited"},{"tempzone_order",tz_installed,"unaudited"},
         {"gravidar_wide",gwide_active,"unaudited"},{"camera_offset",camoff_applied,"unaudited"},{"camera_anchor",camfol_applied,"unaudited"},
         {"ui_cargo",uic_installed,"unaudited"},{"supply_rows",spr_installed,"unaudited"},{"ui_lazy",ul_installed,"unaudited"},

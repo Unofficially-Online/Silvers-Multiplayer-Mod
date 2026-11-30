@@ -1,0 +1,947 @@
+"""Chat between the players (native_gate_chat): the text rules and the wire (Lua core vs the Python reference), the
+section through the real input multiplexer (presentation only: the receipt, so the declared digest, is byte for byte the
+one without chat), three synthetic clients running the real probe (the same lines at the same tick everywhere, the same
+digests with and without chat), the join package's history, the HUD box and its edit box against a stand-in for X4's
+widgets (tests/x4_widget_fake.py) and view helper, the test ops, and the launcher's chat.log.
+
+LuaJIT under lupa with mocked engines: this proves the code paths and the data, not X4's drawing or its keyboard."""
+import random
+import sys
+import tempfile
+import unittest
+from pathlib import Path
+
+from lupa.luajit21 import LuaRuntime
+
+ROOT = Path(__file__).resolve().parents[1]
+DEV = ROOT / 'tools/dev'
+sys.path.insert(0, str(DEV))
+sys.path.insert(0, str(ROOT / 'src'))
+sys.path.insert(0, str(Path(__file__).resolve().parent))
+import native_gate_chat as ref  # noqa: E402
+import native_gate_defaults as defaults  # noqa: E402
+import native_gate_inputs as mux_ref  # noqa: E402
+from lockstep.launcher import chatlog, extension  # noqa: E402
+from x4_widget_fake import WIDGETS  # noqa: E402
+
+CORE = (DEV / 'native_gate_chat_core.lua').read_text(encoding='utf-8')
+CHAT = (DEV / 'native_gate_chat.lua').read_text(encoding='utf-8')
+MUX = (DEV / 'native_gate_inputs_core.lua').read_text(encoding='utf-8')
+PROBE = (DEV / 'native_gate_probe.lua').read_text(encoding='utf-8')
+REPLAY = (DEV / 'native_gate_ui_replay_core.lua').read_text(encoding='utf-8')
+
+
+def items(t):
+    return [t[i] for i in range(1, len(t) + 1)] if t is not None else []
+
+
+def core(encoding='UTF-8'):
+    lua = LuaRuntime(unpack_returned_tuples=True, encoding=encoding)
+    lua.execute(CORE)
+    return lua, lua.globals().X4LAN_CHAT_CORE
+
+
+CORPUS = [
+    'hello', '  spaced   out  ', 'tab\there\nnew\r\nline', 'esc \x1b[icon]x\x1bX colour', 'bell\x07 del\x7f c1\u0085\u009b',
+    'zero​width‍ bidi‮evil‬ iso⁦x⁩ bom﻿', 'private  use', 'text {1001,2} ref { 12 , -3 } {a,1}',
+    'émoji 🚀 ok ✓ Ω', 'a' * 250, 'ä' * 250, '🚀' * 120, '', '   ', '\x1b\x1b', 'nonchar ﷐￿\U0001fffe end',
+    'line sep para', 'nbsp here', 'end space ',
+]
+NAMES = ['Vex', 'Bob: [admin] *x*', '<script>(x){y}', '  Lior  ', 'ä' * 30, '\x1b', 'A‮B', 'Player 1']
+
+
+class TextRulesTests(unittest.TestCase):
+    def test_lua_and_python_clean_alike(self):
+        lua, K = core()
+        for text in CORPUS:
+            with self.subTest(text=text[:20]):
+                self.assertEqual(K.clean(text), ref.clean(text))
+        for name in NAMES:
+            with self.subTest(name=name):
+                self.assertEqual(K.clean_name(name), ref.clean_name(name))
+
+    def test_lua_and_python_clean_random_bytes_alike(self):
+        lua, K = core(encoding=None)
+        rng = random.Random(7)
+        alphabet = [bytes([b]) for b in range(256)] + [c.encode('utf-8') for c in 'äé🚀‮​{},1 ']
+        for _ in range(400):
+            data = b''.join(rng.choice(alphabet) for _ in range(rng.randrange(0, 60)))
+            with self.subTest(data=data[:16]):
+                self.assertEqual(K.clean(data), ref.clean(data).encode('utf-8'))
+
+    def test_what_a_line_keeps_and_loses(self):
+        self.assertEqual(ref.clean('  hi\tthere\x1b[icon]\x07  {1001,2} ok​‮ end  '), 'hi there[icon] (1001,2) ok end')
+        self.assertEqual(len(ref.clean('a' * 250)), 200)
+        self.assertEqual(len(ref.clean('🚀' * 120).encode('utf-8')), 400)   # 100 rockets: the byte bound first
+        self.assertEqual(ref.clean('\x1b\x1b'), '')
+        self.assertEqual(ref.clean_name('Bob: [admin] *x*'), 'Bob admin x')
+        self.assertEqual(len(ref.clean_name('ä' * 30)), 24)
+        for text in CORPUS:
+            cleaned = ref.clean(text)
+            self.assertFalse(any(ord(c) < 32 or ord(c) == 0x7f or 0x80 <= ord(c) <= 0x9f for c in cleaned), text)
+            self.assertNotIn('\x1b', cleaned)
+            self.assertNotRegex(cleaned, r'\{ *-?[0-9]+ *, *-?[0-9]+ *\}')
+
+    def test_log_fields_have_no_space_and_read_back(self):
+        lua, K = core()
+        for text in CORPUS + NAMES:
+            field = K.pct(text)
+            self.assertEqual(field, ref.pct(text))
+            self.assertNotIn(' ', field)
+            self.assertEqual(chatlog.text(field), text)
+
+
+class WireTests(unittest.TestCase):
+    def test_messages_and_parts_alike_in_lua_and_python(self):
+        lua, K = core()
+        for kind, name, text in (('say', 'Vex', 'Hello there, ready?'), ('me', 'Lior', 'waves'), ('name', 'Kael', ''),
+                                 ('say', 'ä' * 24, '🚀' * 100), ('say', 'Bob', 'x' * 200)):
+            with self.subTest(kind=kind, text=text[:10]):
+                message = K.encode_message(kind, name, text)
+                self.assertEqual(message, ref.encode_message(kind, name, text))
+                parts = items(K.parts(9, message))
+                self.assertEqual(parts, ref.parts(9, message))
+                self.assertTrue(all(len(p) // 2 <= ref.PART_HEAD + ref.PART_DATA for p in parts))
+                self.assertEqual(ref.join_parts(parts), {'kind': kind, 'name': ref.clean_name(name), 'text': '' if kind == 'name' else ref.clean(text)})
+                for p in parts:
+                    self.assertEqual(dict(K.decode_part(p)), ref.decode_part(p))
+
+    def test_refusals_alike(self):
+        lua, K = core()
+        for part, why in (('02010101' + '00', 'chat_version'), ('01010201' + '00', 'part_field'), ('01000101' + '00', 'part_field'),
+                          ('0101010d' + '00', 'part_field'), ('01010101', 'part_length'), ('01010101' + '00' * 49, 'part_length'),
+                          ('0g', 'encoding')):
+            with self.subTest(part=part):
+                self.assertEqual(K.decode_part(part), (None, why))
+                with self.assertRaises(ref.Refused) as error:
+                    ref.decode_part(part)
+                self.assertEqual(str(error.exception), why)
+        for message, why in (('09', 'message_length'), ('0403' + '414243', 'message_kind'), ('0105' + '41', 'message_length'),
+                             ('0100' + '41', 'message_name'), ('0103' + '414243', 'message_empty'), ('0303' + '414243' + '42', 'message_text')):
+            with self.subTest(message=message):
+                self.assertEqual(K.decode_message(message), (None, why))
+                with self.assertRaises(ref.Refused) as error:
+                    ref.decode_message(message)
+                self.assertEqual(str(error.exception), why)
+        self.assertEqual(K.encode_message('say', 'Vex', '\x1b\x07'), (None, 'empty'))
+        self.assertEqual(K.encode_message('say', '***', 'hi'), (None, 'name'))
+
+    def test_a_receiver_cleans_whatever_a_changed_client_sent(self):
+        lua, K = core()
+        raw = '01' + '03' + b'V\x1bx'.hex() + 'hi\x1b[icon]\x07 there {1001,2}'.encode().hex()
+        m = K.decode_message(raw)
+        self.assertEqual((m.name, m.text), ('Vx', 'hi[icon] there (1001,2)'))
+
+
+class SectionTests(unittest.TestCase):
+    """Sections of three clients through the real multiplexer, each blob shared as the relay would."""
+
+    def setUp(self):
+        lua = self.lua = LuaRuntime(unpack_returned_tuples=True)
+        lua.execute(MUX)
+        lua.execute(CORE)
+        lua.execute('''
+          logs={{},{},{}};entries={{},{},{}};clock=0
+          C={};M={}
+          for k=1,3 do
+            C[k]=X4LAN_CHAT_CORE.section{slot=k,clients=3,tick_hz=30,log=function(t) table.insert(logs[k],t) end,
+              on_entry=function(e) table.insert(entries[k],e.tick..'/'..e.slot..'/'..e.kind..'/'..e.name..'/'..e.text) end,
+              now=function() return clock end}
+            M[k]=X4LAN_INPUT_MUX_CORE.mux(function(t) table.insert(logs[k],t) end)
+            -- a simulation section of every slot beside the chat: 60 bytes every tick (stock-sized)
+            M[k].register('stock','stock',{apply=function(tick,inputs) return 'STOCK|'..tick..'|'..table.concat(inputs,',') end,
+              proposal=function(tick) return '04'..string.rep('ab',59) end})
+            M[k].register('chat','chat',C[k])
+          end
+          blobs={}
+          function step(tick)
+            local b={}
+            for k=1,3 do b[k]=M[k].proposal(tick) end
+            blobs[tick]=b
+            local r={}
+            for k=1,3 do r[k]=M[k].apply(tick+2,b,3,k) end
+            return r[1],r[2],r[3]
+          end
+        ''')
+        self.g = lua.globals()
+
+    def run_ticks(self, first, last):
+        receipts = []
+        for t in range(first, last + 1):
+            r = self.lua.eval(f'{{step({t})}}')
+            receipts.append(items(r))
+        return receipts
+
+    def entries(self, k):
+        return items(self.g.entries[k])
+
+    def logs(self, k):
+        return items(self.g.logs[k])
+
+    def test_every_client_gets_every_line_at_the_same_tick_and_the_receipt_never_shows_it(self):
+        lua = self.lua
+        self.assertEqual(lua.eval("{C[2].say('say','Hello from two, '..string.rep('long ',30),'Vex')}")[1], True)
+        self.assertEqual(lua.eval("{C[3].say('me','waves','Lior')}")[1], True)
+        receipts = self.run_ticks(1, 12)
+        self.assertEqual(self.entries(1), self.entries(2))
+        self.assertEqual(self.entries(1), self.entries(3))
+        self.assertEqual(len(self.entries(1)), 2)
+        self.assertEqual(self.entries(1)[0], '3/3/me/Lior/waves')   # proposed at tick 1, applied at 3
+        self.assertIn('/2/say/Vex/Hello from two, long long', self.entries(1)[1])
+        # The receipt (the digest data): identical on every client and with no trace of the chat.
+        for r in receipts:
+            self.assertEqual(r[0], r[1])
+            self.assertEqual(r[0], r[2])
+            self.assertNotIn('chat', r[0])
+        self.assertRegex(receipts[0][0], r'^INPUTS_1\|3\|1:stock,2:stock,3:stock\|stock:3/180\|STOCK\|3\|')
+        # Every blob stays within the 240 bytes of a slot and always holds the simulation's section (packed first; the chat
+        # part goes in the room left), in wire order: chat (0x43) before stock (0x53).
+        for tick, b in self.g.blobs.items():
+            for blob in items(b):
+                self.assertLessEqual(len(blob) // 2, 240)
+                self.assertIn(list(mux_ref.decode(blob)), (['stock'], ['chat', 'stock']))
+        self.assertIn('chat', mux_ref.decode(self.g.blobs[1][2]))
+
+    def test_the_receipt_is_the_one_without_chat(self):
+        lua = self.lua
+        with_chat = []
+        lua.execute("C[1].say('say','one','A');C[2].say('say','two','B');C[3].say('say','three','C')")
+        with_chat = self.run_ticks(1, 6)
+        lua.execute('''
+          for k=1,3 do
+            M[k]=X4LAN_INPUT_MUX_CORE.mux(function() end)
+            M[k].register('stock','stock',{apply=function(tick,inputs) return 'STOCK|'..tick..'|'..table.concat(inputs,',') end,
+              proposal=function(tick) return '04'..string.rep('ab',59) end})
+          end''')
+        without = self.run_ticks(1, 6)
+        self.assertEqual(with_chat, without)
+
+    def test_a_client_without_the_chat_section_skips_it_and_keeps_the_rest_of_the_blob(self):
+        lua = self.lua
+        lua.execute('''
+          bare=X4LAN_INPUT_MUX_CORE.mux(function(t) table.insert(logs[1],'bare '..t) end)
+          bare.register('stock','stock',{apply=function(tick,inputs) return 'STOCK|'..tick..'|'..table.concat(inputs,',') end})
+          C[1].say('say','hello','A')
+          b=M[1].proposal(1)
+          r_bare=bare.apply(3,{b,'',''},3,2)
+          r_full=M[2].apply(3,{b,'',''},3,2)
+        ''')
+        self.assertIn('chat', mux_ref.decode(self.g.b))
+        self.assertEqual(self.g.r_bare, self.g.r_full)
+        self.assertFalse(any('REFUSED' in line for line in self.logs(1)))
+
+    def test_a_line_that_does_not_fit_waits_for_room(self):
+        lua = self.lua
+        lua.execute('''
+          for k=1,3 do
+            M[k]=X4LAN_INPUT_MUX_CORE.mux(function() end)
+            M[k].register('stock','stock',{apply=function() return nil end,proposal=function(tick) return tick<=3 and '04'..string.rep('ab',230) or '04ab' end})
+            M[k].register('chat','chat',C[k])
+          end
+          C[1].say('say','waiting','A')''')
+        self.run_ticks(1, 3)
+        self.assertEqual(self.entries(2), [])
+        self.run_ticks(4, 6)
+        self.assertEqual(self.entries(2), ['6/1/say/A/waiting'])
+
+    def test_rates_order_loss_and_refusals(self):
+        lua = self.lua
+        # This client: at most 5 lines in 10 seconds, 3 waiting.
+        oks = [lua.eval(f"{{C[1].say('say','line {i}','A')}}")[1] for i in range(4)]
+        self.assertEqual(oks, [True, True, True, False])
+        self.assertEqual(lua.eval("{C[1].say('say','x','A')}")[2], 'busy')
+        self.run_ticks(1, 8)
+        lua.execute('clock=1')
+        self.assertEqual([lua.eval(f"{{C[1].say('say','more {i}','A')}}")[1] for i in range(3)], [True, True, False])
+        self.assertEqual(lua.eval("{C[1].say('say','x','A')}")[2], 'rate')
+        lua.execute('clock=11')
+        self.assertTrue(lua.eval("{C[1].say('say','later','A')}")[1])
+        # Every receiver: a part out of order is refused, a message whose parts stop is dropped, nothing raises.
+        lua.execute('''
+          part=X4LAN_CHAT_CORE.parts(5,X4LAN_CHAT_CORE.encode_message('say','Z',string.rep('w ',60)))
+          C[2].apply(100,{'',part[2],''})
+          C[2].apply(101,{'',part[1],''})
+          C[2].apply(300,{'','',''})
+          C[2].apply(301,{'zz','01ff',''})
+        ''')
+        logs = self.logs(2)
+        self.assertTrue(any('CHAT_REFUSED tick=100 slot=2 reason=part_order' in line for line in logs))
+        self.assertTrue(any('CHAT_PART_LOST tick=300 slot=2 id=5 parts=1/3' in line for line in logs))
+        self.assertTrue(any('CHAT_REFUSED tick=301 slot=1 reason=encoding' in line for line in logs))
+        self.assertFalse(any('CHAT_ERROR' in line for line in logs))
+        # A changed client sending more than 8 lines in 10 s: the rest are refused alike everywhere.
+        lua.execute('''
+          for i=1,10 do
+            local p=X4LAN_CHAT_CORE.parts(i,X4LAN_CHAT_CORE.encode_message('say','Spam','x'..i))
+            C[3].apply(400+i,{'','',p[1]})
+          end''')
+        self.assertEqual(sum('CHAT_REFUSED tick=' in line and 'slot=3 reason=rate' in line for line in self.logs(3)), 2)
+
+    def test_the_join_package_history_is_the_same_on_every_saver_and_comes_back_on_a_joiner(self):
+        lua = self.lua
+        lua.execute("C[1].say('say','before the join','Vex');C[2].say('me','nods','Lior')")
+        self.run_ticks(1, 6)
+        lua.execute("for k=1,3 do C[k].event(20,'joined',3) end")
+        lua.execute("C[2].say('name',nil,'Kael')")
+        self.run_ticks(7, 10)
+        texts = [self.lua.eval(f'C[{k}].state_text()') for k in (1, 2, 3)]
+        self.assertEqual(len(set(texts)), 1)
+        history = [{'tick': int(e.split('/')[0]), 'slot': int(e.split('/')[1]), 'kind': e.split('/')[2], 'name': e.split('/')[3],
+                    'text': e.split('/')[4]} for e in self.entries(1)]
+        self.assertEqual(texts[0], ref.history_text(history, {1: 'Vex', 2: 'Kael'}, 3))
+        self.assertTrue(all(32 <= ord(c) <= 126 for c in texts[0]))   # lockstep_join.h join_lua_put: ASCII 32..126
+        lua.execute(f"J=X4LAN_CHAT_CORE.section{{slot=3,clients=3,log=function() end}};J.restore_text('{texts[0]}')")
+        self.assertEqual(lua.eval('#J.history'), 4)
+        self.assertEqual(lua.eval('J.name_of(2)'), 'Kael')
+        self.assertEqual(lua.eval('J.history[4].kind'), 'name')
+        self.assertEqual(lua.eval('J.history[4].text'), 'Lior')   # a name change keeps the name before
+        lua.execute("J.restore_text('zz')")
+        self.assertEqual(lua.eval('#J.history'), 4)   # a broken text leaves the joiner as it was
+
+    def test_a_refused_part_goes_again(self):
+        lua = self.lua
+        lua.execute('''
+          C[1].say('say','short','A')
+          p=C[1].proposal(5,400)
+          C[1].refused(5,'overflow')
+          q=C[1].proposal(6,400)
+        ''')
+        self.assertEqual(self.g.p, self.g.q)
+        self.assertIsNone(lua.eval('C[1].current'))
+
+
+S1, S2, S3 = '000000000000a001', '000000000000a002', '000000000000a003'
+
+
+def lua_value(value):
+    if isinstance(value, bool):
+        return 'true' if value else 'false'
+    if isinstance(value, (int, float)):
+        return repr(value)
+    if isinstance(value, str):
+        return repr(value)
+    if isinstance(value, list):
+        return '{' + ','.join(lua_value(v) for v in value) + '}'
+    return '{' + ','.join(f'[{lua_value(k)}]={lua_value(v)}' for k, v in value.items()) + '}'
+
+
+class ProbeClient:
+    """One synthetic client: the real probe with the input multiplexer and the chat, a mocked gate (protocol 3, three
+    clients, wire piloting), no X4 (the HUD box is not drawn: the frame tests below cover it)."""
+
+    def __init__(self, slot, chat=True):
+        lua = self.lua = LuaRuntime(unpack_returned_tuples=True)
+        cfg = {'native_gate_defaults': False, 'native_gate_test': True, 'test_profile': '45841', 'slot': f'p{slot}', 'native_gate_hash': 'clock',
+               'native_gate_snapshot_sha': 'a' * 64, 'port': 12345, 'token': 'c' * 32, 'native_gate_clients': 3,
+               'native_gate_serial_pathing': True, 'native_gate_world_identities': True, 'native_gate_pilot_inputs': True,
+               'native_gate_pilot_slots': [S1, S2, S3], 'native_gate_pilot_source': 'wire', 'native_gate_pilot_delay': 3,
+               'native_gate_pilot_suppress_local': True}
+        if chat:
+            cfg['native_gate_chat'] = True
+        lua.execute('X4LAN_CONFIG=' + lua_value(cfg))
+        lua.execute('''
+          hashes={};logs={};proposed={};staged={};is_menu=true
+          state={active=1,boot_phase=0,issued=0,report_tick=0,rng='0'}
+          X4LAN_SHA256={digest=function(data) hashes[#hashes+1]=data;return string.rep('b',64) end}
+          local ids={['000000000000a001']='11',['000000000000a002']='22',['000000000000a003']='33'}
+          local saved={};for s,r in pairs(ids) do saved[r]=s end
+          gate={boot=function() return 0 end,poll=function() return state end,
+            load_requested=function() state.boot_phase=1;return 1 end,
+            report=function(tick) state.report_tick=tick;return 1 end,stop=function() state.active=0;return 1 end,
+            wire=function(version,clients) return (version==3 and clients==3) and 1 or 0 end,
+            propose=function(tick,blob) assert(tick==state.issued);proposed[tick]=blob;return 1 end,
+            saved_identity=function(r) return saved[r] or string.rep('0',16) end,
+            pilot_inputs=function() return 1 end,pilot_inputs_status=function() return 'armed=1' end,
+            pilot_inputs_frame=function() return 'PILOT_1:'..state.issued end,
+            pilot_apply=function(slot,record) staged[#staged+1]=state.issued..'/'..slot..':'..record;return 1 end,
+            pilot_capture=function() return string.format('01%02x%04x',SLOT,state.issued)..string.rep('0',48) end}
+          package.loadlib=function(path) return function() return gate end end
+          local ffi={cdef=function() end,typeof=function() return true end,string=function(s) return s end,new=function() return {} end,
+            C={GetSaveFolderPath=function() return 'fake/45841/save' end,GetCurrentGameTime=function() return 7 end,
+              IsStartmenu=function() return is_menu end,ReloadSaveList=function() end,IsSaveListLoadingComplete=function() return true end,
+              GetNumAllFactions=function() return 1 end,GetAllFactions=function(buf) buf[0]='player';return 1 end,
+              GetNumAllFactionShips=function() return 3 end,GetAllFactionShips=function(buf) buf[0]=11;buf[1]=22;buf[2]=33;return 3 end,
+              GetNumAllFactionStations=function() return 0 end,GetAllFactionStations=function() return 0 end,
+              IsComponentClass=function() return true end}}
+          require=function(name) assert(name=='ffi');return ffi end
+          DebugError=function(s) logs[#logs+1]=s end
+          RegisterEvent=function() end
+          AddUITriggeredEvent=function() end
+          ConvertStringToLuaID=function(s) return 'L'..s end
+          ConvertIDTo64Bit=function(x) return tonumber((tostring(x):gsub('^L',''))) end
+          GetClusters=function() return {} end
+          SetScript=function(name,fn) update=fn end
+          GetSaveList=function() return {{filename='save_009'}} end
+          LoadGame=function() end
+        ''')
+        lua.globals().SLOT = slot
+        sources = (MUX, CORE, CHAT, PROBE) if chat else (MUX, PROBE)
+        for source in sources:
+            lua.execute(source)
+        lua.execute('update();update();update()')                       # arms before loading
+        lua.execute('state.boot_phase=3;is_menu=false;state.wire_version=3;state.clients=3')
+        for source in sources:                                           # the UI reloads with the game
+            lua.execute(source)
+        if chat:
+            lua.execute('X4LAN_CHAT.in_game_check=function() return false end')   # no X4 widgets here
+
+    def tick(self, tick, inputs):
+        self.lua.execute(f'state.issued={tick};state.inputs={lua_value(inputs)};update()')
+        return self.lua.globals().proposed[tick]
+
+    def values(self, name):
+        return list(self.lua.globals()[name].values())
+
+
+class ProbeTests(unittest.TestCase):
+    def play(self, chat, says=()):
+        clients = [ProbeClient(k, chat=chat) for k in (1, 2, 3)]
+        inputs, blobs = ['', '', ''], {}
+        for tick in range(1, 15):
+            for at, k, text in says:
+                if at == tick:
+                    clients[k - 1].lua.execute(f"assert(X4LAN_CHAT.say('say',{lua_value(text)}))")
+            blobs[tick] = [c.tick(tick, inputs) for c in clients]
+            inputs = blobs[tick]
+        return clients, blobs
+
+    def test_three_clients_chat_through_the_probe_with_the_digests_of_a_session_without_chat(self):
+        says = ((2, 1, 'Hello from one'), (3, 2, 'Two here, ' + 'x' * 150), (5, 3, 'émoji 🚀 three'))
+        chatting, blobs = self.play(True, says)
+        quiet, _ = self.play(False)
+        for c in chatting:
+            logs = c.values('logs')
+            self.assertFalse(any('ERROR' in line for line in logs), [line for line in logs if 'ERROR' in line][:3])
+            self.assertTrue(any('INPUT_SECTION ARMED section=chat owner=chat' in line for line in logs))
+            self.assertTrue(any('CHAT_ARMED slot=' in line for line in logs))
+        rows = [[line.split('NATIVE_GATE ', 1)[1] for line in c.values('logs') if 'NATIVE_GATE CHAT tick=' in line] for c in chatting]
+        self.assertEqual(rows[0], rows[1])
+        self.assertEqual(rows[0], rows[2])
+        self.assertEqual(len(rows[0]), 3)
+        self.assertIn('slot=1 kind=say name=Player%201 text=Hello%20from%20one', rows[0][0])
+        # The declared state's data, tick by tick: the same on every client, and the same as three clients without chat.
+        hashes = [[h for h in c.values('hashes') if h.startswith('CLOCK_ONLY_1')] for c in chatting + quiet]
+        self.assertGreater(len(hashes[0]), 10)
+        for h in hashes[1:]:
+            self.assertEqual(h, hashes[0])
+        self.assertTrue(any('chat' in mux_ref.decode(b) for tick in blobs for b in blobs[tick] if b))
+
+
+class FakeX4:
+    """X4's view helper and Helper's frame handles as far as the chat uses them (on top of tests/x4_widget_fake.py)."""
+
+    SETUP = WIDGETS + r'''
+for name in ('text_normal text_lowlight text_warning chat_background'):gmatch('%S+') do
+  rawset(Color, name, {r = 10, g = 20, b = 30, a = 100, name = name})
+end
+Helper.standardButtonHeight, Helper.standardTextOffsetx = 23, 5
+View = {menus = {}, currentFrames = 0, maxFrames = 5}
+registered, cleared, activated = {}, {}, {}
+function View.registerMenu(id, kind, callback, clear, descriptors, name, properties)
+  local n = 0 for _ in pairs(descriptors) do n = n + 1 end
+  for i, v in ipairs(View.menus) do if v.id == id then View.currentFrames = View.currentFrames - v.numframes table.remove(View.menus, i) break end end
+  if n + View.currentFrames > View.maxFrames then return end
+  View.menus[#View.menus + 1] = {id = id, type = kind, name = name, numframes = n, clearCallback = clear}
+  View.currentFrames = View.currentFrames + n
+  registered[#registered + 1] = id .. '/' .. tostring(kind) .. '/' .. tostring(name)
+end
+function View.unregisterMenu(id)
+  for i, v in ipairs(View.menus) do if v.id == id then View.currentFrames = View.currentFrames - v.numframes table.remove(View.menus, i) return end end
+end
+function Helper.registerMenu(menu) menu.frameData = {} menu.rowDataMap = {} menu.registered = true end
+function Helper.clearDataForRefresh(menu, layer) end
+function Helper.clearFrame(menu, layer) cleared[#cleared + 1] = layer View.unregisterMenu('Helper' .. layer) menu.frames[layer] = nil end
+function Helper.activateEditBox(t, row, col) activated[#activated + 1] = t .. ':' .. row .. ':' .. col end
+function Helper.setEditBoxScript() end
+function Helper.createFrameHandle(menu, properties)
+  local frame = new_frame(properties.width)
+  frame.props, frame.properties, frame.updates = properties, properties, 0   -- as Helper: the properties display reads
+  function frame:setBackground(kind, p) frame.background = kind end
+  function frame:update()
+    frame.updates = frame.updates + 1
+    for _, t in ipairs(frame.tables) do for _, row in ipairs(t.rows) do for i = 1, t.numcolumns do
+      local cell = row[i]
+      if type(cell.text) == 'function' then cell.shown = cell.text() end
+      local c = props_of(cell.properties).color
+      if type(c) == 'function' then cell.shown_color = c() end
+    end end end
+  end
+  function frame:display()
+    frame.shown = true
+    View.registerMenu('Helper' .. properties.layer, properties.viewHelperType, nil, function() menu.onCloseElement('close', nil, true) end,
+      {[properties.layer] = true}, menu.name, properties)
+    menu.frames[properties.layer] = 100 + #frames
+    frame:update()
+    local ids = {}
+    for i = 1, #frame.tables do ids[i] = 1000 * #frames + i end
+    menu.viewCreated(properties.layer, unpack(ids))
+  end
+  return frame
+end
+DebugError = function(s) logs[#logs + 1] = s end
+logs, keystate, clock = {}, {}, 0
+'''
+
+    def __init__(self, testcase, slot=2, cfg=None):
+        lua = self.lua = LuaRuntime(unpack_returned_tuples=True)
+        lua.execute(self.SETUP)
+        lua.execute(CORE)
+        lua.execute(CHAT)
+        lua.execute('''
+          gate={lookahead_status=function() return status_text or 'lookahead=1' end}
+          X4LAN_CHAT.clock=function() return clock end
+          X4LAN_CHAT.keys=function(vk) return keystate[vk] or 0 end
+          X4LAN_CHAT.measure=function(text) return 8*#text end
+          X4LAN_CHAT.in_game_check=function() return not in_menu end
+          files={}
+          function loadfile(path) if not files[path] then return nil,'cannot open '..path end return loadstring(files[path]) end
+        ''')
+        lua.execute('cfg=' + lua_value(cfg or {'native_gate_tick_hz': 30, 'native_gate_chat': {'hint': False}}))
+        lua.execute(f'section=X4LAN_CHAT.start{{cfg=cfg,gate=gate,slot={slot},clients=3}}')
+        self.g = lua.globals()
+        self.M = self.g.X4LAN_CHAT
+        self.t = testcase
+
+    def run(self, code):
+        return self.lua.execute(code)
+
+    def update(self, n=1):
+        for _ in range(n):
+            self.M.update()
+
+    def at(self, seconds):
+        self.g.clock = seconds
+
+    def apply(self, tick, inputs):
+        self.g.section.apply(tick, self.lua.table(*inputs))
+
+    def lines_from(self, slot, kind, name, text, tick=10, message_id=1):
+        parts = ref.parts(message_id, ref.encode_message(kind, name, text))
+        for i, part in enumerate(parts):
+            inputs = ['', '', '']
+            inputs[slot - 1] = part
+            self.apply(tick + i, inputs)
+
+    def frame(self):
+        frames = items(self.g.frames)
+        return frames[-1] if frames else None
+
+    def shown_texts(self):
+        f = self.frame()
+        out = []
+        for t in items(f.tables):
+            for row in items(t.rows):
+                for i in range(1, t.numcolumns + 1):
+                    cell = row[i]
+                    if cell.shown is not None:
+                        out.append(cell.shown)
+        return out
+
+    def plain(self):
+        import re
+        return [re.sub(r'\x1b#[0-9a-f]{8}#|\x1bX', '', s) for s in self.shown_texts() if s]
+
+    def logs(self):
+        return items(self.g.logs)
+
+
+class HudTests(unittest.TestCase):
+    def test_a_line_shows_on_the_hud_low_on_the_left_fades_and_goes(self):
+        x = FakeX4(self)
+        x.update()
+        self.assertIsNone(x.M.shown)   # nothing to show: no frame
+        x.lines_from(1, 'say', 'Vex', 'Hello there')
+        x.update()
+        self.assertEqual(x.M.shown, 'hud')
+        f = x.frame()
+        p = f.props
+        self.assertEqual((p.layer, p.viewHelperType, p.playerControls, p.useMiniWidgetSystem, p.keepHUDVisible, p.enableDefaultInteractions),
+                         (3, 'Chat', True, True, True, False))
+        self.assertLess(p.x, 0.05 * 1920)
+        self.assertGreater(p.y, 0.4 * 1080)
+        self.assertEqual(x.plain()[-1], 'Vex: Hello there')
+        self.assertEqual(items(x.g.widget_errors), [])
+        self.assertIn('Helper3/Chat/X4LAN_ChatMenu', items(x.g.registered))
+        # The name in its slot's colour (the players' palette: slot 1 lime 190,245,0), the text in text_normal.
+        self.assertIn('\x1b#ffbef500#Vex', x.shown_texts()[-1])
+        x.at(13.5)
+        x.update()
+        self.assertIn('\x1b#80bef500#Vex', x.shown_texts()[-1])   # half way through the fade
+        x.at(15.1)
+        x.update()
+        self.assertIsNone(x.M.shown)
+        self.assertEqual(items(x.g.cleared), [3])
+
+    def test_the_key_opens_the_box_enter_sends_esc_closes(self):
+        x = FakeX4(self, slot=2)
+        x.lines_from(1, 'say', 'Vex', 'Hello there')
+        x.update()
+        x.g.keystate[x.M.key] = -32768
+        x.update()                      # the first read primes the key
+        x.g.keystate[x.M.key] = 0
+        x.update()
+        x.g.keystate[x.M.key] = -32768
+        x.update()
+        self.assertTrue(x.M.input)
+        self.assertEqual(x.M.shown, 'input')
+        p = x.frame().props
+        self.assertEqual((p.playerControls, p.useMiniWidgetSystem, p.enableDefaultInteractions), (False, False, True))
+        box = [c for t in items(x.frame().tables) for r in items(t.rows) for c in [r[1]] if c.type == 'editbox'][0]
+        self.assertEqual(x.g.props_of(box.properties).maxChars, 200)
+        x.update()
+        self.assertEqual(items(x.g.activated)[-1], f'{1000 * len(items(x.g.frames)) + 2}:1:1')
+        # Enter: the line goes to the section (and so to every client), the box closes.
+        box.handlers.onTextChanged(None, 'Hi Vex')
+        box.handlers.onEditBoxDeactivated(None, 'Hi Vex', True, True, False)
+        self.assertFalse(x.M.input)
+        self.assertEqual(x.lua.eval('#section.pending'), 1)
+        x.update()
+        self.assertEqual(x.M.shown, 'hud')
+        # Esc: nothing sent, the draft goes; a click elsewhere keeps the draft.
+        x.M.open_input('test')
+        x.update()
+        box = [c for t in items(x.frame().tables) for r in items(t.rows) for c in [r[1]] if c.type == 'editbox'][0]
+        box.handlers.onEditBoxDeactivated(None, 'not this', True, False, False)
+        self.assertEqual((x.M.input, x.M.draft), (False, ''))
+        x.M.open_input('test')
+        x.update()
+        box = [c for t in items(x.frame().tables) for r in items(t.rows) for c in [r[1]] if c.type == 'editbox'][0]
+        box.handlers.onEditBoxDeactivated(None, 'half typed', True, True, True)
+        self.assertEqual((x.M.input, x.M.draft), (False, 'half typed'))
+        self.assertEqual(x.lua.eval('#section.pending'), 1)
+        rows = [line for line in x.logs() if 'CHAT_INPUT' in line]
+        self.assertEqual([r.split('CHAT_INPUT ')[1].split(' ')[0] + ' ' + r.split('by=')[1] if 'by=' in r else r.split('CHAT_INPUT ')[1]
+                          for r in rows][:3], ['open key', 'send chars=6 ok=true', 'close enter'])
+        self.assertEqual(items(x.g.widget_errors), [])
+
+    def test_the_key_opens_nothing_with_ctrl_or_alt_or_while_another_box_types(self):
+        x = FakeX4(self)
+        x.update()
+        x.g.keystate[0x11] = -32768
+        x.g.keystate[x.M.key] = -32768
+        x.update()
+        self.assertFalse(x.M.input)
+        x.g.keystate[x.M.key] = 0
+        x.g.keystate[0x11] = 0
+        x.update()
+        x.M.typing_elsewhere = True
+        x.run("Menus={{name='MapMenu',shown=true}}")
+        x.g.keystate[x.M.key] = -32768
+        x.update()
+        self.assertFalse(x.M.input)
+        x.g.keystate[x.M.key] = 0
+        x.update()
+        x.run("Menus={}")   # the map closed: no box can be typing
+        x.g.keystate[x.M.key] = 1   # a tap between two frames (the low bit)
+        x.update()
+        self.assertTrue(x.M.input)
+
+    def test_commands_and_notices(self):
+        x = FakeX4(self, slot=2)
+        x.run("X4LAN_CHAT.submit('/me waves')")
+        x.run("X4LAN_CHAT.submit('/name Kael')")
+        self.assertEqual(x.M.name, 'Kael')
+        self.assertEqual(x.g.X4LAN_CHAT_SAVED.name, 'Kael')
+        x.run("X4LAN_CHAT.submit('/help');X4LAN_CHAT.submit('/dance')")
+        kinds = x.lua.eval("(function() local o={} for _,p in ipairs(section.pending) do o[#o+1]=p.kind end return table.concat(o,',') end)()")
+        self.assertEqual(kinds, 'me,name')
+        x.update()
+        texts = x.plain()
+        self.assertIn('Unknown command /dance. Try /help.', texts[-1])
+        self.assertIn('Chat: Enter sends, Esc closes.', ' '.join(texts))
+        self.assertTrue(any('CHAT_LOCAL kind=notice' in line for line in x.logs()))
+
+    def test_system_lines_joined_left_dropped_and_the_end(self):
+        x = FakeX4(self, slot=1, cfg={'native_gate_tick_hz': 30, 'lobby': {'session': True}, 'native_gate_chat': {'hint': False}})
+        state = './extensions/x4_lan_lab/lobby/state.lua'
+        x.g.files[state] = "return {stamp=1, players={{slot=1},{slot=2},{slot=3}}}"
+        x.lines_from(2, 'say', 'Vex', 'hi')
+        x.run('X4LAN_CHAT.poll_lobby()')
+        x.g.files[state] = "return {stamp=2, players={{slot=1},{slot=3}}}"
+        x.run('X4LAN_CHAT.poll_lobby()')
+        x.g.status_text = 'lookahead=1 dropped=04'
+        x.run('X4LAN_CHAT.poll_drops()')
+        x.g.status_text = 'lookahead=1 dropped=06'
+        x.run('X4LAN_CHAT.poll_drops()')   # slot 2 left before its drop: one line for it
+        x.run("X4LAN_CHAT.joined(3,600)")
+        x.run("X4LAN_CHAT.session_ended('The multiplayer session has ended.','The connection to the other players was lost.')")
+        x.update()
+        texts = x.lua.eval('''(function() local o={} for _,l in ipairs(X4LAN_CHAT.lines) do
+          local s={} for _,p in ipairs(l.segments) do s[#s+1]=p[1] end o[#o+1]=table.concat(s) end return o end)()''')
+        self.assertEqual(items(texts)[-5:], ['Vex: hi', 'Vex left the game.', 'Player 3 dropped out of the game.', 'Player 3 joined the game.',
+                                             'The multiplayer session has ended. The connection to the other players was lost.'])
+        self.assertEqual(x.plain()[-2:], ['The multiplayer session has ended. The connection to the other players', '  was lost.'])
+        self.assertTrue(any('CHAT_EVENT tick=600 kind=joined slot=3' in line for line in x.logs()))
+        self.assertEqual(x.lua.eval("{X4LAN_CHAT.say('say','after')}")[1], False)   # after the end nobody receives it
+        self.assertEqual(x.plain()[-1] if False else x.lua.eval("X4LAN_CHAT.lines[#X4LAN_CHAT.lines].segments[1][1]"),
+                         'The session has ended: nobody receives this.')
+
+    def test_the_key_through_the_gate(self):
+        x = FakeX4(self)
+        x.run('''
+          gate.ui_key=function(vk) asked=vk return vk==0xbf and keydown or 0 end
+          gate.ui_key_map=function(code,map) if map==1 and code==0x35 then return 0xbf end if map==2 and code==0xbf then return 47 end return 0 end
+          X4LAN_CHAT.keys=nil
+          X4LAN_CHAT.started=false
+          section=X4LAN_CHAT.start{cfg=cfg,gate=gate,slot=2,clients=3}''')
+        self.assertEqual((x.M.key_api, x.M.key, x.M.key_name(x.M.key)), ('gate', 0xbf, '/'))
+        self.assertTrue(any('CHAT_KEY_API gate key=0xbf name=%2F' in line for line in x.logs()))
+        x.g.keydown = 0
+        x.update()
+        x.g.keydown = 0x8000
+        x.update()
+        self.assertTrue(x.M.input)
+        self.assertTrue(any('CHAT_INPUT open by=key' in line for line in x.logs()))
+
+    def test_the_hint_names_the_key_once_the_session_runs(self):
+        x = FakeX4(self, cfg={'native_gate_tick_hz': 30})
+        x.update()
+        self.assertEqual(len(items(x.g.X4LAN_CHAT.lines)), 0)
+        x.apply(1, ['', '', ''])
+        x.update(3)
+        texts = x.plain()
+        self.assertEqual(len(texts), 1)
+        self.assertRegex(texts[0], r'^Press (.|the chat key) to chat with the other players\.$')
+
+    def test_menus_that_need_the_whole_view_and_another_owner_of_the_layer(self):
+        x = FakeX4(self)
+        x.lines_from(1, 'say', 'Vex', 'hi')
+        x.update()
+        self.assertEqual(x.M.shown, 'hud')
+        # A four-frame menu beside another one-frame view: the chat makes room.
+        x.run("View.menus[#View.menus+1]={id='helptext',numframes=1};View.currentFrames=View.currentFrames+1")
+        x.run("View.registerMenu('Helper6','Helper',nil,function() end,{[6]=1,[5]=1,[4]=1,[2]=1},'StationConfigurationMenu',{})")
+        self.assertIsNone(x.M.shown)
+        self.assertIn('Helper6/Helper/StationConfigurationMenu', items(x.g.registered))
+        self.assertTrue(any('CHAT_YIELD view=Helper6 frames=4' in line for line in x.logs()))
+        x.update()
+        self.assertIsNone(x.M.shown)    # no room yet
+        x.run("View.unregisterMenu('Helper6')")
+        x.update()
+        self.assertEqual(x.M.shown, 'hud')
+        # Another menu's frame on layer 3 (X4's own chat window): the chat keeps out of its way.
+        x.run("View.registerMenu('Helper3','Chat',nil,function() end,{[3]=1},'ChatWindow',{})")
+        x.update()
+        self.assertIsNone(x.M.shown)
+        x.update()
+        self.assertEqual(sum('Helper3/Chat/X4LAN_ChatMenu' == r for r in items(x.g.registered)), 2)
+
+    def test_long_lines_wrap_and_the_open_box_shows_the_older_lines(self):
+        x = FakeX4(self)
+        for i in range(10):
+            x.lines_from(1, 'say', 'Vex', f'line {i} ' + 'word ' * 20, tick=100 + 10 * i, message_id=i + 1)
+        x.update()
+        texts = x.plain()
+        self.assertEqual(len([t for t in texts if t]), 7)
+        self.assertTrue(all(len(t) * 8 <= 614 - 2 * 5 - 8 for t in texts), texts)   # the box: 32 % of 1920 px
+        self.assertTrue(texts[-1].startswith('  '))   # a continuation row
+        x.at(100)
+        x.update()
+        self.assertIsNone(x.M.shown)
+        x.M.open_input('test')
+        x.update()
+        self.assertEqual(len([t for t in x.plain() if t]), 12)   # every recent row again, faded or not
+
+    def test_test_ops(self):
+        x = FakeX4(self, slot=3)
+        ops = {}
+        for row in ([5, 'chat', 'hex:' + 'Ready? ✓'.encode().hex(), 'Kael'], [6, 'chat_me', 'nods'], [7, 'chat_open'],
+                    [8, 'chat_type', 'typed text'], [9, 'chat_send'], [10, 'chat_key'], [11, 'chat_close'], [12, 'chat_look'],
+                    [13, 'chat_name', 'Orin'], [14, 'chat_notice', 'a note']):
+            ops[row[1]] = x.M.script_call(x.lua.table(*row), None)
+        self.assertEqual(ops['chat'](), 'true')
+        self.assertEqual(x.M.name, 'Kael')
+        self.assertEqual(ops['chat_me'](), 'true')
+        self.assertEqual(ops['chat_open'](), 'true')
+        x.update()
+        self.assertEqual(ops['chat_type'](), 'typed=10')
+        self.assertEqual(ops['chat_send'](), 'sent')   # the third line this client waits to send
+        self.assertEqual(ops['chat_key'](), 'true')
+        self.assertEqual(ops['chat_close'](), 'closed')
+        self.assertIn('input=false', ops['chat_look']())
+        self.assertEqual(ops['chat_notice'](), 'noticed')
+        self.assertEqual(x.lua.eval('#section.pending'), 3)
+        self.assertEqual(x.lua.eval("X4LAN_CHAT_CORE.decode_message(table.concat({X4LAN_CHAT_CORE.decode_part(section.pending[1].parts[1]).data})).text"),
+                         'Ready? ✓')
+        with self.assertRaises(Exception):
+            x.M.script_call(x.lua.table(1, 'chat_dance'), None)
+
+    def test_the_ui_replay_script_knows_the_chat_ops(self):
+        self.assertIn("X4LAN_CHAT and X4LAN_CHAT.SCRIPT_OPS[op] then call=X4LAN_CHAT.script_call(e,tools)", REPLAY)
+
+
+class LaunchTests(unittest.TestCase):
+    def test_chat_is_on_by_default_and_its_files_ship_before_the_probe(self):
+        self.assertIn('native_gate_chat', defaults.ON_KEYS)
+        on = {k: (v, needs) for k, v, needs, _ in defaults.TABLE['on']}
+        self.assertEqual(on['native_gate_chat'], ('true', ('@wire3',)))
+        self.assertIn('native_gate_chat_name', defaults.TUNING_KEYS)
+        files = list(defaults.UI_FILES)
+        self.assertLess(files.index('ui/native_gate_chat_core.lua'), files.index('ui/native_gate_chat.lua'))
+        self.assertLess(files.index('ui/native_gate_inputs_core.lua'), files.index('ui/native_gate_chat_core.lua'))
+        self.assertIn('<savedvariable name="X4LAN_CHAT_SAVED" storage="userdata" />', extension.ui_xml(['ui/native_gate_probe.lua']))
+
+    def test_a_scripted_test_holds_the_focus_against_never_focus(self):
+        from unittest import mock
+        from lockstep.launcher import session
+        with tempfile.TemporaryDirectory() as d:
+            hold = Path(d) / 'focus.hold'
+            with mock.patch.dict(session.os.environ, {session.FOCUS_HOLD_ENV: str(hold)}):
+                self.assertFalse(session.focus_held())
+                hold.write_text('keys', encoding='utf-8')
+                self.assertTrue(session.focus_held())
+                self.assertFalse(session.yield_focus({1}))       # leaves the focus alone (no window call at all)
+            with mock.patch.dict(session.os.environ, {}, clear=True):
+                self.assertFalse(session.focus_held())
+
+    def test_chat_log_takes_every_line_once_and_each_clients_own_lines(self):
+        with tempfile.TemporaryDirectory() as d:
+            log = chatlog.ChatLog(d, clock=lambda: '2026-11-27 10:00:00')
+            row = '[=ERROR=] [X4LAN] NATIVE_GATE CHAT tick=2490 slot=2 kind=say name=Vex text=Hello%20%F0%9F%9A%80'
+            self.assertIsNotNone(log.line(1, row))
+            self.assertIsNone(log.line(2, row))
+            log.line(1, '[X4LAN] NATIVE_GATE CHAT tick=2500 slot=3 kind=me name=Lior text=waves')
+            log.line(2, '[X4LAN] NATIVE_GATE CHAT tick=2510 slot=3 kind=name name=Kael text=Lior old=Lior')
+            log.line(1, '[X4LAN] NATIVE_GATE CHAT_EVENT tick=2600 kind=joined slot=4 name=Player%204')
+            log.line(2, '[X4LAN] NATIVE_GATE CHAT_LOCAL kind=left text=Vex%20left%20the%20game.')
+            log.line(2, '[X4LAN] NATIVE_GATE CHAT_SENT tick=5 slot=1 id=1 parts=1 kind=say')
+            log.line(2, '[X4LAN] NATIVE_GATE ERROR something')
+            lines = (Path(d) / 'chat.log').read_text(encoding='utf-8').splitlines()
+        self.assertEqual(lines, ['2026-11-27 10:00:00  tick 2490  Vex (player 2): Hello 🚀',
+                                 '2026-11-27 10:00:00  tick 2500  * Lior (player 3) waves',
+                                 '2026-11-27 10:00:00  tick 2510  Lior (player 3) is now called Kael.',
+                                 '2026-11-27 10:00:00  tick 2600  Player 4 (player 4) joined the game.',
+                                 '2026-11-27 10:00:00  [client 2, left] Vex left the game.'])
+
+    def test_a_play_session_writes_chat_log_while_it_runs(self):
+        from lockstep.launcher import profile, session
+
+        class Proc:
+            def __init__(self, pid):
+                self.pid, self.returncode, self.alive = pid, None, True
+
+            def poll(self):
+                return None if self.alive else self.returncode
+
+        with tempfile.TemporaryDirectory() as tmp:
+            run_dir, docs = Path(tmp) / 'run', Path(tmp) / 'docs'
+            run_dir.mkdir()
+            ids = profile.PROFILES[:2]
+            for i in ids:
+                (docs / str(i)).mkdir(parents=True)
+            clients = [(1, ids[0], Proc(11)), (2, ids[1], Proc(12))]
+            logs = {k: docs / str(i) / f'x4ls-c{k}.log' for k, i, _ in clients}
+            for path in logs.values():
+                path.write_text('')
+            (run_dir / 'relay.log').write_text('')
+            row = '[X4LAN] NATIVE_GATE CHAT tick=300 slot=2 kind=say name=Lior text=Hello%20there\n'
+            script = [
+                lambda: [path.write_text(row) for path in logs.values()],
+                lambda: logs[1].write_text(row + '[X4LAN] NATIVE_GATE CHAT_LOCAL kind=dropped text=Lior%20dropped%20out%20of%20the%20game.\n'),
+                lambda: [setattr(c[2], 'alive', False) or setattr(c[2], 'returncode', 0) for c in clients],
+            ]
+
+            def sleep(_):
+                self.assertTrue(script, 'monitor_play ran past the end')
+                script.pop(0)()
+            keep = session.time.sleep, profile.documents, session.tile
+            session.time.sleep, profile.documents, session.tile = sleep, (lambda: docs), (lambda *a: 2)
+            try:
+                o = session.Options(clients=2, overlay=Path(tmp), tick_hz=30, play=True)
+                result = session.monitor_play(o, run_dir, None, clients, lambda *_: None)
+            finally:
+                session.time.sleep, profile.documents, session.tile = keep
+            lines = (run_dir / 'chat.log').read_text(encoding='utf-8').splitlines()
+        self.assertEqual(result['chat_lines'], 2)
+        self.assertEqual([line.split('  ', 1)[1] for line in lines],
+                         ['tick 300  Lior (player 2): Hello there', '[client 1, dropped] Lior dropped out of the game.'])
+
+    def test_the_probe_arms_the_chat_after_the_join_block(self):
+        self.assertLess(PROBE.index("input_section('join','join',join_client)"), PROBE.index("input_section('chat','chat',X4LAN_CHAT.start{"))
+        self.assertIn("if X4LAN_CHAT and X4LAN_CHAT.started then pcall(X4LAN_CHAT.update) end", PROBE)
+        self.assertIn("pcall(X4LAN_CHAT.session_ended,title,text)", PROBE)
+
+
+
+class ReleaseCheckTests(unittest.TestCase):
+    """tools/dev/release_check.py chat: the plan compiles with the UI replay core, the verdict reads the rows."""
+
+    def setUp(self):
+        import release_check
+        self.rc = release_check
+
+    def test_the_plan_compiles_and_names_every_line(self):
+        rc = self.rc
+        lua = LuaRuntime(unpack_returned_tuples=True)
+        lua.execute(REPLAY)
+        lua.execute(CORE)
+        lua.execute(CHAT)
+        for players in (2, 3):
+            plans = rc.lua([rc.chat_plan(k, players) for k in range(1, players + 1)])
+            lua.execute('plans=' + plans)
+            for k in range(1, players + 1):
+                with self.subTest(players=players, slot=k):
+                    by = lua.eval(f'X4LAN_UI_REPLAY_CORE.script(plans[{k}],40,{{}})')
+                    ops = sorted({e.op for tick in by.values() for e in tick.values()})
+                    self.assertIn('chat', ops)
+                    self.assertIn('chat_look', ops)
+                    self.assertIn('input', ops)
+            said = [row for k in range(1, players + 1) for row in rc.chat_plan(k, players) if row[1] in ('chat', 'chat_me', 'chat_name', 'chat_type')]
+            self.assertEqual(len(said), len(rc.chat_lines(players)))
+        stages = rc.chat_stages(2)
+        self.assertEqual(sorted(stages.values()), ['flight', 'foot', 'menu', 'names', 'typing'])
+
+    def test_the_verdict_from_rows(self):
+        rc = self.rc
+        with tempfile.TemporaryDirectory() as d:
+            run = Path(d)
+            log_rows = []
+            tick = 300
+            for slot, kind, text in rc.chat_lines(2):
+                name = rc.CHAT_NAMES[slot - 1]
+                if kind == 'name':
+                    log_rows.append(f'[X4LAN] NATIVE_GATE CHAT tick={tick} slot={slot} kind=name name={ref.pct(name + " the Second")} '
+                                    f'text={ref.pct(text)} old={ref.pct(text)}')
+                else:
+                    log_rows.append(f'[X4LAN] NATIVE_GATE CHAT tick={tick} slot={slot} kind={kind} name={ref.pct(name)} text={ref.pct(text)}')
+                tick += 40
+            looks = ['[X4LAN] NATIVE_GATE UI_REPLAY_SCRIPT tick=900 op=chat_look ok=true result=lines=3 rows=3 shown=hud input=false '
+                     'name=Vex history=3 firstperson=false menus=- recorded=12 last=x',
+                     '[X4LAN] NATIVE_GATE UI_REPLAY_SCRIPT tick=1500 op=chat_look ok=true result=lines=3 rows=3 shown=hud input=false '
+                     'name=Vex history=3 firstperson=true menus=MapMenu recorded=12 last=x']
+            for k in (1, 2):
+                folder = run / f'client{k}'
+                folder.mkdir()
+                shown = ['[X4LAN] NATIVE_GATE CHAT_SHOWN mode=hud rows=7 lines=1 count=1'] + \
+                    (['[X4LAN] NATIVE_GATE CHAT_SHOWN mode=input rows=12 lines=2 count=2'] if k == 1 else [])
+                (folder / 'engine-output.log').write_text('\n'.join(log_rows + shown + looks) + '\n', encoding='utf-8')
+                (folder / 'engine-output.log').write_text((folder / 'engine-output.log').read_text(encoding='utf-8') +
+                                                           '[X4LAN] NATIVE_GATE WORLD_HASH tick=600 hash=abc\n', encoding='utf-8')
+            (run / 'desync-status.json').write_text('{"first_mismatch": null}', encoding='utf-8')
+            chat = chatlog.ChatLog(run)
+            for line in log_rows:
+                chat.line(1, line)
+            report = rc.Report('chat')
+            rc.chat_verdict(report, rc.client_logs(run), 2, run)
+            self.assertEqual(report.failed, 0, report.text())
+            self.assertIn('every planned line arrived', report.text())
+            # a client that applied one line less: the same lines everywhere fails
+            text = (run / 'client2/engine-output.log').read_text(encoding='utf-8').splitlines()
+            (run / 'client2/engine-output.log').write_text('\n'.join(text[1:]) + '\n', encoding='utf-8')
+            report = rc.Report('chat')
+            rc.chat_verdict(report, rc.client_logs(run), 2, run)
+            self.assertGreater(report.failed, 0)
+
+    def test_three_clients_beside_the_users_slot(self):
+        rc = self.rc
+        locks = rc.Locks('x', 'y', root=tempfile.mkdtemp())
+        locks.three = rc.CHAT_THREE
+        held, why = locks.try_acquire('three')
+        self.assertEqual(sorted(held), ['x4-a', 'x4-b', 'x4-d'])
+        self.assertEqual(locks.index, 4)
+        self.assertEqual(sorted(rc.profile_of(4, k) for k in (1, 2, 3)), [45855, 45856, 45857])
+        locks.done()
+
+
+if __name__ == '__main__':
+    unittest.main()

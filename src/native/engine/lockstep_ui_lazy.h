@@ -112,13 +112,21 @@ static const char *ul_stage="idle";
 static int (*ul_from_lua_fn)(uint32_t *chain); /* tests substitute */
 static uint32_t ul_rva(const void *p) {const unsigned char *q=p;return q>=image && q<image+0x6fa9000?(uint32_t)(q-image):0xffffffffu;}
 /* The Lua runtime somewhere above us; the image frames go to chain. */
+static int ul_lua_in(void *const *frames,USHORT n) {
+    for(USHORT j=0;j<n;j++) if((uintptr_t)frames[j]>=ul_lua_base && (uintptr_t)frames[j]<ul_lua_end) return 1;
+    return 0;
+}
 static int ul_stack_from_lua(uint32_t *chain) {
-    void *frames[48];USHORT n=RtlCaptureStackBackTrace(1,48,frames,NULL);int lua=0;unsigned k=0;
+    void *frames[48];USHORT n=unwind_capture(1,48,frames,NULL);int lua=0;unsigned k=0;
     for(unsigned i=0;i<UL_CHAIN;i++) chain[i]=0xffffffffu;
     for(USHORT j=0;j<n;j++) {
         uintptr_t a=(uintptr_t)frames[j];
         if(a>=ul_lua_base && a<ul_lua_end) {lua=1;break;}
         uint32_t rva=ul_rva(frames[j]);if(rva!=0xffffffffu && k<UL_CHAIN) chain[k++]=rva;
+    }
+    if(InterlockedCompareExchange(&unwind_compare_on,0,0)) {   /* native_gate_unwind_compare */
+        void *old[48];const USHORT m=RtlCaptureStackBackTrace(0,48,old,NULL);
+        unwind_compare_note(UNWIND_TEST_UI_LUA,n+1>m,(uint32_t)ul_lua_in(old,m),(uint32_t)lua,stats.issued);
     }
     return lua;
 }

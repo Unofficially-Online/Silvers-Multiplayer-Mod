@@ -458,6 +458,7 @@ static int mfs_leave_install(void) {
     memset(pslot_page+MFS_LEAVE_STUB,0xcc,PSND_STUB_ROOM);memcpy(pslot_page+MFS_LEAVE_STUB,stub,n);
     if(!VirtualProtect(pslot_page,PVIEW_PAGE,PAGE_EXECUTE_READ,&ignored)) return 0;
     FlushInstructionCache(GetCurrentProcess(),pslot_page,PVIEW_PAGE);
+    if(!psnd_unwind(MFS_LEAVE_SITE,pslot_page+MFS_LEAVE_STUB,n,0)) return 0;
     const int32_t rel=(int32_t)((intptr_t)(pslot_page+MFS_LEAVE_STUB)-(intptr_t)(pnat_base+MFS_LEAVE_SITE+5));
     mfs_leave_patched[0]=0xe9;memcpy(mfs_leave_patched+1,&rel,4);
     return pview_cas(MFS_LEAVE_SITE,mfs_leave_head,mfs_leave_patched,5);

@@ -69,7 +69,7 @@ static __attribute__((noinline)) void wai_hook(void *body,const void *impulse,co
             r=&trace->records[trace->count++];memset(r,0,sizeof(*r));
             r->seq=(uint64_t)InterlockedIncrement64(&wai_seq);r->which=which;
             const unsigned char *ret=__builtin_return_address(0);r->source=(uint64_t)(uintptr_t)(ret-image);
-            void *frames[6]={0};const USHORT got=RtlCaptureStackBackTrace(0,6,frames,NULL); /* the caller's caller, when the walk finds it */
+            void *frames[6]={0};const USHORT got=unwind_capture(0,6,frames,NULL); /* the caller's caller, when the walk finds it */
             for(USHORT k=0;k+1<got;k++) if(frames[k]==(void*)ret) {r->caller=(uint64_t)(uintptr_t)((unsigned char*)frames[k+1]-image);break;}
             if(!sample_read(impulse,r->impulse,16) || !sample_read(point,r->point,16) || !sample_read(body,r->pose,32) ||
                !sample_read(motion,r->motion,0x60)) InterlockedIncrement64(&wai_failures);

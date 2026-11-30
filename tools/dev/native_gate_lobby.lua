@@ -314,11 +314,36 @@ end
 -- clients, active() (the gate runs), left, minutes (the game time as text, a function), relay (its address, for the
 -- mouse-over), lobby (the state table), copy(), copied() (Copy pressed in the last 2 s), leave(), confirming (Leave was
 -- pressed once), confirm(bool).
+-- info.ended ({title, text, paused}, the session's end: docs/MULTIPLAYER-PAGE.md, "When the session ends"): the page
+-- says what happened and that the game is paused, with Back to the Multiplayer page (info.to_page, a lobby's session) and
+-- Quit X4 (info.quit) instead of the session's rows.
+UI.ENDED_VIEW = true
+local function ended_view(ftable, info, cols)
+  local ended = info.ended
+  local row = ftable:addRow(false, {fixed = true})
+  UI.text(row, 2, cols - 1, ended.title, 'title', {color = 'text_warning'})
+  row = ftable:addRow(false, {})
+  UI.text(row, 2, cols - 1, ended.text, 'body')
+  row = ftable:addRow(false, {})
+  UI.text(row, 2, cols - 1, ended.paused or 'The game is paused.', 'info')
+  UI.line(ftable, cols, 2)
+  if type(info.to_page) == 'function' then
+    row = ftable:addRow({id = 'x4lan_mp_page'}, {})
+    UI.button(row, 3, 3, 'Back to the Multiplayer page', function() info.to_page() end, true,
+      'X4 closes and opens again on the Multiplayer page, to host or join another game')
+  end
+  row = ftable:addRow({id = 'x4lan_mp_quit'}, {})
+  UI.button(row, 3, 3, 'Quit X4', function() info.quit() end, type(info.quit) == 'function', 'X4 closes')
+end
+
 function UI.session_page(ftable, info)
   local cols = 5
+  if type(info.ended) == 'table' then
+    return ended_view(ftable, info, cols)
+  end
   local status = function()
     if info.left then
-      return 'You left the session: this game runs on alone.'
+      return 'You left the session.'
     end
     if not info.active() then
       return 'The session has ended.'
@@ -372,14 +397,14 @@ function UI.session_page(ftable, info)
   local can_leave = not info.left and info.active()
   if info.confirming then
     row = ftable:addRow(false, {})
-    UI.text(row, 2, 4, 'Leave? The others play on without you; this game runs on alone.', 'warning')
+    UI.text(row, 2, 4, 'Leave? The others play on without you; this game pauses.', 'warning')
     row = ftable:addRow({id = 'x4lan_mp_leave_confirm'}, {})
     UI.button(row, 3, 1, 'Leave', function() info.leave() end, can_leave, 'Stop taking part now')
     UI.button(row, 4, 2, 'Stay', function() info.confirm(false) end, true)
   else
     row = ftable:addRow({id = 'x4lan_mp_leave'}, {})
     UI.button(row, 3, 3, 'Leave the game', function() info.confirm(true) end, can_leave,
-      'Stop taking part: the others play on without you, this game runs on alone')
+      'Stop taking part: the others play on without you, this game pauses')
   end
 end
 

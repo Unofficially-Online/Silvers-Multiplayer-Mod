@@ -32,8 +32,15 @@ static void test_weapon_fire(void) {
     /* Another weapon has its own ordinals; a new tick starts them again. */
     *(uint64_t*)(weapon+8)=0x7272;wfire_run(test_wf_original,&word,weapon,0,0,0,0,0,0,0,0,0,0,0);
     assert(test_wf_seen==lockstep_seed(WFIRE_DOMAIN,20,0x176c5e,0,1,WORLD_KEY_SAVED));
+    /* The status names the frame's shots in their order: the weapon's key and the shot index. */
+    {char shots[512];assert(wfire_status(shots,sizeof(shots))>0 &&
+        strstr(shots," shots=0000000000176c5f/0,0000000000176c5f/1,0000000000176c5f/1,0000000000176c5e/0") && !strstr(shots,",+"));}
     stats.issued=21;*(uint64_t*)(weapon+8)=0x7171;wfire_run(test_wf_original,&word,weapon,0,0,0,0,0,0,0,0,0,0,0);
     assert(test_wf_seen==lockstep_seed(WFIRE_DOMAIN,21,0x176c5f,0,1,WORLD_KEY_SAVED) && wfire_frame_keyed==1 && wfire_keyed==5);
+    {char shots[512];assert(wfire_status(shots,sizeof(shots))>0 && strstr(shots," shots=0000000000176c5f/0") && !strstr(shots,",0000"));
+     for(unsigned i=0;i<WFIRE_FRAME_SHOTS+3;i++) wfire_run(test_wf_original,&word,weapon,0,0,2,0,0,0,0,0,0,0,0);
+     assert(wfire_status(shots,sizeof(shots))>0 && strstr(shots,",+4") && wfire_keyed==5+WFIRE_FRAME_SHOTS+3);
+     wfire_keyed=5;}
     /* Unmapped weapon or no word: native, counted, the word untouched by us. */
     *(uint64_t*)(weapon+8)=0x9898;word=0x4444;wfire_run(test_wf_original,&word,weapon,0,0,0,0,0,0,0,0,0,0,0);
     assert(test_wf_seen==0x4444 && word==(0x4444^0x5555) && wfire_unmapped==1);

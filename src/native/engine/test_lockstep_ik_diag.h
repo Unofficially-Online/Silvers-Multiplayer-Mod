@@ -24,3 +24,43 @@ static void test_ik_diag(void) {
     assert(ikd_joints(object)==1 && ikd_used>0);
     printf("ik diag: the joints of a planted skeleton (group, index, value, time, rate, target), none, a foreign vbtable refused PASS\n");
 }
+/* native_gate_object_watch (lockstep_ik_diag.h owatch_words): a pointer to a component with a portable key reads as its key, a
+ * pointer elsewhere as "p", a value or an unreadable address in hex; through +via the pointed-to words; refusals. */
+static void test_object_watch(void) {
+    world_identity_entry *prior=world_identities;unsigned prior_count=world_identity_count;LONG prior_sealed=world_identity_sealed;
+    world_identities=VirtualAlloc(NULL,sizeof(*world_identities)*WORLD_IDENTITY_CAPACITY,MEM_COMMIT|MEM_RESERVE,PAGE_READWRITE);
+    assert(world_identities);world_identity_count=0;world_identity_sealed=0;
+    assert(world_identity_record(0x6161,0xa3153));
+    _Alignas(16) static unsigned char object[0x400],component[0x40],other[0x40],helper[0x40];
+    memset(object,0,sizeof(object));memset(component,0,sizeof(component));memset(other,0,sizeof(other));memset(helper,0,sizeof(helper));
+    *(uint64_t*)(component+8)=0x6161;*(uint64_t*)(other+8)=0x7777;   /* a component with a saved ID; one without */
+    unsigned char *noaccess=VirtualAlloc(NULL,4096,MEM_COMMIT|MEM_RESERVE,PAGE_NOACCESS);assert(noaccess);
+    *(void**)(object+0x300)=component;*(void**)(object+0x308)=other;*(uint64_t*)(object+0x310)=0x4040000000000000ull;
+    *(void**)(object+0x318)=helper;*(void**)(object+0x320)=noaccess;
+    *(void**)(helper+0x10)=component;*(uint64_t*)(helper+0x18)=11;
+    char out[OWATCH_TEXT];
+    assert(owatch_words(object,0x300,4,NULL,0,0,out,sizeof(out)) && !strcmp(out,"k00000000000a3153,p,4040000000000000,p"));
+    {char hex[32];snprintf(hex,sizeof(hex),"%llx",(unsigned long long)(uintptr_t)noaccess);
+     assert(owatch_words(object,0x320,1,NULL,0,0,out,sizeof(out)) && !strcmp(out,hex));}             /* unreadable: its value */
+    {unsigned via[OWATCH_VIA];assert(owatch_via("318",via)==1 && via[0]==0x318);
+     assert(owatch_words(object,0x10,2,via,1,0,out,sizeof(out)) && !strcmp(out,"k00000000000a3153,b"));
+     *(void**)(helper+0x20)=object;assert(owatch_via("318,20,318",via)==3 && owatch_words(object,0x10,1,via,3,0,out,sizeof(out)) && !strcmp(out,"k00000000000a3153"));
+     assert(owatch_via("",via)==0 && owatch_via(NULL,via)==0 && owatch_via("1,2,3,4,5",via)==-1 && owatch_via("x",via)==-1 &&
+            owatch_via("10001",via)==-1 && owatch_via("8,",via)==-1);
+     via[0]=0x328;assert(!owatch_words(object,0x10,2,via,1,0,out,sizeof(out)));}                       /* via a null word */
+    assert(!owatch_words(object,0,0,NULL,0,0,out,sizeof(out)) && !owatch_words(object,0,65,NULL,0,0,out,sizeof(out)) && !owatch_words(NULL,0,1,NULL,0,0,out,sizeof(out)));
+    assert(!owatch_words(object,0x300,40,NULL,0,0,out,64));
+    {char hex[64];snprintf(hex,sizeof(hex),"%llx,%llx",(unsigned long long)(uintptr_t)component,(unsigned long long)(uintptr_t)other);
+     assert(owatch_words(object,0x300,2,NULL,0,1,out,sizeof(out)) && !strcmp(out,hex));}                 /* raw: every word in hex */                                            /* the text full */
+    /* native_gate_weapon_check refusals (no X4 code here): an object that is no weapon or turret; a turret whose slots lie outside
+     * the image. */
+    {float frame[32];unsigned char arc=9;
+     *(uintptr_t*)object=(uintptr_t)(image+0x4000);assert(wchk_call(object,component,frame,&arc)==0 && arc==9);
+     *(uintptr_t*)object=(uintptr_t)(image+WCHK_TURRET_VT);
+     *(uintptr_t*)(image+WCHK_TURRET_VT+WCHK_FRAME_SLOT)=(uintptr_t)helper;*(uintptr_t*)(image+WCHK_TURRET_VT+WCHK_ARC_SLOT)=(uintptr_t)helper;
+     assert(wchk_call(object,component,frame,&arc)==0 && arc==9);
+     *(uintptr_t*)(image+WCHK_TURRET_VT+WCHK_FRAME_SLOT)=0;*(uintptr_t*)(image+WCHK_TURRET_VT+WCHK_ARC_SLOT)=0;*(uintptr_t*)object=0;}
+    VirtualFree(noaccess,0,MEM_RELEASE);
+    VirtualFree(world_identities,0,MEM_RELEASE);world_identities=prior;world_identity_count=prior_count;world_identity_sealed=prior_sealed;
+    printf("object watch: words as portable keys, addresses, values; through a pointer; refusals; weapon check refusals PASS\n");
+}

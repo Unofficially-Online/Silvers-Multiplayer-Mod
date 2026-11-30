@@ -102,6 +102,7 @@ typedef struct {
     void *(*ship_record)(void *,int);                     /* 455f20 */
     void *(*dock_record)(void *,int);                     /* 7713c0 */
     unsigned char (*tag_has)(void *,const int *);         /* cb170 */
+    unsigned char (*seat_pose)(void *,float *,void *,const int *);   /* 75d110, optional (pfslot_seed) */
 } pfslot_fns;
 typedef struct {
     unsigned char bank[PFOOT_BANK_SIZE];                  /* slot k's walking bank while no scope of it is open */
@@ -134,6 +135,8 @@ static const struct {unsigned rva,size;const char *sha;} pfslot_pin_table[]={
     {0xcb170u,0x7e,"15bdf418895812f828a0e1ccec525e68d5afa9bf0edda94ebf87978ae79062af"},     /* a tag in a record's tags */
     {0x7172dau,0xce,"226d36091a9a390a1a7160d252042b0320751337051b8ca18d174d4e12c644fc"},    /* 716e20's placement and control position none */
     {0xd7d2e0u,0x84,"bb97323466584f509d5a158283f79a6a71e421b05b9a6593f1ac88ea64d7c5be"},    /* in its seat: the camera, a control position */
+    {0xd83220u,0xfd,"53a8b16b72bb867d2eb6a54d59ea18a15bd1c623533de2237c6418a550c10582"},    /* the FPC's base pose: the camera's (pfslot_seed) */
+    {0x75d110u,0x142,"5dda1ded31999c6c7984952e2fef76d8d458d3571186e2e78740e8a3f3180c57"},   /* the seat's UI anchor */
     {0x706cc0u,0x39,"-"}};                                                                    /* GetUpEvent's handler (bytes checked below) */
 #define PFSLOT_PIN_COUNT (sizeof(pfslot_pin_table)/sizeof(*pfslot_pin_table))
 /* 706cc0: 716d80, the conversation manager idle, then 716e20(player, 1, 0). */
@@ -557,6 +560,8 @@ static int pfslot_reseat(unsigned k) {
     InterlockedIncrement64(&f->sat);InterlockedIncrement64(&pfslot_reseats);
     return 1;
 }
+static int phelm_sit(unsigned k);static void phelm_stand(unsigned k);static int phelm_status(char *out,size_t capacity);
+static int phelm_armed;   /* lockstep_pilot_helm.h (native_gate_pilot_helm); phelm_failed: lockstep_pilot_inputs.h */
 static int pfslot_sit_down(unsigned k) {
     pslot_slot *s=&pslots[k];pfslot_slot *f=&pfslots[k];
     {   unsigned char *here=pfslot_ship_here(k);uint64_t id=0;   /* another ship than its seat's (above) */
@@ -565,6 +570,9 @@ static int pfslot_sit_down(unsigned k) {
             f->reseat=here;f->reseat_id=id;return 1;   /* the seat changes in the pass (pfslot_reseat) */
         }
     }
+    /* X4's click on a seat its ship's NPC pilot holds: the NPC is told to leave and the player stays on foot until its
+     * next sit-down (lockstep_pilot_helm.h; refused: a critical order). */
+    if(!phelm_sit(k)) {if(phelm_failed) return 0;InterlockedIncrement64(&f->ignored);return 1;}
     pfbody_walk_home(k,1);   /* from another room: P_k under its seat's room again (the walk back is not replayed, W7) */
     if(pfslot_ship_docked(s->ship)) {   /* a docked ship's seat: no controller (header above) */
         int position=0;
@@ -599,6 +607,87 @@ static int pfslot_undocked(void) {
     }
     return 1;
 }
+/* The FPC's base pose at a stand-up, as X4's own player has it (27 Nov, the Argon destroyer's bridge).
+ * X4's FPC takes its base pose (+0x2a0: translation, rows at +0x2b0..+0x2d0, what d81ec0 composes from) in its first
+ * update: d7cdb0 -> d83220 copies the pose of the universe's camera (Universe+0x3d0: its movement controller's slot 6,
+ * else the camera's +0x590). For X4's seated player that camera is the UIAnchorCameraMovementController 7173f0 / 717a90
+ * made at its seat: 75d110(seat target, the player's room, its control position), the seat's UI anchor in the room. The
+ * stand-up placement then starts from it: 717c30 poses the FPC at the stand-up connection the position names, and where
+ * the target has none (bridge_arg_l_01: con_commander is a standing terminal) its own fallback steps back from the FPC's
+ * pose. For slot k the camera d83220 copied was the canonical one, slot 1's seat in slot 1's room: on a ship like slot
+ * 1's the same place, on an L bridge the floor near the room's origin. Live --solo 3 (27 Nov): slot 3 stood up from the
+ * destroyer's commander terminal looking up from the floor, and its second stand-up stood outside the hull (the FPC's own
+ * pose it kept: pfslot_settle below), where X4's own player (--solo 1, the same bridge, X4's seat action) stood one step
+ * behind the terminal.
+ * Here, in slot k's scope before X4's placement at every stand-up that places: the FPC's base pose is slot k's seat's UI
+ * anchor, 75d110 of X4's own seat target (pfslot_seat_lookup) in P_k's room for its control position: what X4's camera
+ * holds for its own seated player. Counted stand_seed=seeded/unseeded (no target, no anchor, no function: left as is).
+ * Simulation state only, the same on every client. */
+#define PFSLOT_SEAT_POSE 0x75d110u        /* (component, out PosRot, relative to, &control position) -> found */
+#define PFSLOT_FPC_BASE 0x2a0u            /* FPC: its base pose (d83220's copy, read by d81ec0) */
+static volatile LONG64 pfslot_seeded,pfslot_unseeded;
+/* native_gate_pfslot_seed (a default; absent or false: off, the FPC's base pose as X4's first update copied it from the
+ * canonical camera, as before 27 Nov): gate.pilot_foot_seed() after gate.pilot_foot_slots, before the first tick. Status:
+ * stand_seed's fifth field (1 on). Off: nothing is written or counted. */
+static int pfslot_seed_on;
+static int pfslot_seed_arm(void) {
+    if(pfslot_seed_on) return 1;                                        /* an identical re-arm (the UI's reload) */
+    if(stats.issued || GetCurrentThreadId()!=ui_thread) return pstk_arm_refuse("late_or_thread");
+    if(!pfslot_armed) return pstk_arm_refuse("foot_slots");
+    pfslot_seed_on=1;return 1;
+}
+static void pfslot_seed(pslot_slot *s,unsigned char *fpc) {
+    void *out[2]={NULL,NULL};int position=0;__attribute__((aligned(16))) float base[16];
+    if(!pfslot_seed_on) return;
+    if(!pfslot_fn.seat_pose || !fpc) {InterlockedIncrement64(&pfslot_unseeded);return;}
+    (void)pfslot_seat_lookup(s,out);
+    memcpy(&position,s->player+PFSLOT_POSITION,4);
+    memset(base,0,sizeof(base));base[4]=base[9]=base[14]=1.0f;
+    if(!out[0] || !out[1] || !pfslot_fn.seat_pose(out[0],base,pslot_at(s),&position)) {InterlockedIncrement64(&pfslot_unseeded);return;}
+    memcpy(fpc+PFSLOT_FPC_BASE,base,sizeof(base));InterlockedIncrement64(&pfslot_seeded);
+}
+/* The FPC's own pose at a stand-up, where X4's seated update leaves its own player's (27 Nov, the Argon destroyer's bridge).
+ * Live, --solo 3 with a placement trace: slot k's first stand-up stood where X4's own player stands, (-0.000, 49.026,
+ * -177.676) in the ship's frame; its second, after a sit-down (GET_UP or X4's seat action alike), started at (-0.012,
+ * 49.969, -173.278), 4.4 m ahead beyond the commander platform, fell some 50 m to the hull, and X4's out-of-bounds return
+ * put it back above the hull again and again (seen by the user at 17:13).
+ * X4 [F 9.00]: the bridge has no stand-up connection for the pilot position (88cc00 of 884260(position) on the target's
+ * macro finds none), so 7176f0 / 717c30 take their fallback: the FPC's pose (FirstPersonController vfunc6 d81ec0; with the
+ * seat flag +0x2e0 the base +0x2a0 composed with the FPC's own movement pose +0x20..+0x5f) plus 0.45 m up and 0.45 m back.
+ * X4's own player keeps one FPC through every seat (traced: the same object at both stand-ups). At its seat the own pose is
+ * rebased onto the seat ((0, -0.041, -0.450) at the bridge) and the seated per-frame update (d7f8d0 at 9fe604, seat flag 1)
+ * brings it to identity within about 45 ticks (ticks 844..900 and 3344..3390 of the trace); both of its stand-ups start from
+ * the base alone. Slot k's FPC has no frame update while it sits (K2-7 walks walking slots only), so its own pose stayed what
+ * the previous stand-up left there, (-0.012, 0.451, 4.398), through the whole seat, and the second placement started 4.4 m
+ * ahead of the seat's anchor.
+ * STOPGAP (named; not X4's own path): in slot k's scope at every stand-up that places, before the base pose seed, a seated
+ * FPC (seat flag set) gets the own pose X4's seated update ends with, identity (as d7c230 builds it; a new FPC has it
+ * already). Counted stand_seed's third field (settled). The board (no placement) leaves it. Why not X4's own update: d7f8d0's
+ * seated part glides the own pose to identity over one second from the seat's start (+0x60, a double) along the spline at
+ * +0x2f0, both prepared by X4's own seat together with the rebased own pose and the seat camera's base; none of the gate's
+ * seats of a slot (pslot_seat_ship, pfslot_sit_down, the reseat, the respawn, the docked seat) prepares them, and the same
+ * update also writes the player's transform from base and own pose every frame and skips the glide when IsExternalViewActive
+ * (0x9fc0e0, the camera's mode). Running it for seated slots needs that seat-time preparation at every gate seat plus a proof
+ * that the camera test answers the slot's own replayed view in its scope; until then this sets the glide's end state at the
+ * one moment it is read (the placement). */
+#define PFSLOT_FPC_OWN 0x20u              /* FPC: its MovementController pose (translation, then the three rows) */
+static volatile LONG64 pfslot_settled;
+/* native_gate_pfslot_settle (a default; absent or false: off, the placement as before 27 Nov, the second stand-up on a
+ * bridge falls again): gate.pilot_foot_settle() after gate.pilot_foot_slots, before the first tick. Status: stand_seed's
+ * fourth field (1 on). */
+static int pfslot_settle_on;
+static int pfslot_settle_arm(void) {
+    if(pfslot_settle_on) return 1;                                      /* an identical re-arm (the UI's reload) */
+    if(stats.issued || GetCurrentThreadId()!=ui_thread) return pstk_arm_refuse("late_or_thread");
+    if(!pfslot_armed) return pstk_arm_refuse("foot_slots");
+    pfslot_settle_on=1;return 1;
+}
+static void pfslot_settle(unsigned char *fpc) {
+    static const float identity[16]={0,0,0,0, 1,0,0,0, 0,1,0,0, 0,0,1,0};
+    if(!pfslot_settle_on || !fpc || !fpc[PFSLOT_FPC_SEAT]) return;
+    if(!memcmp(fpc+PFSLOT_FPC_OWN,identity,sizeof(identity))) return;
+    memcpy(fpc+PFSLOT_FPC_OWN,identity,sizeof(identity));InterlockedIncrement64(&pfslot_settled);
+}
 /* K2-4..K2-6 for slot k in its scope, its seat's controller gone (released, or a seat without one): the FPC, its first
  * update at the seat (as X4's own player's FPC had it long before it stands: the placement then poses an initialised FPC),
  * the placement when `place` (X4's stand-up placement; *placed as pfslot_place answers), all with this client's
@@ -612,7 +701,10 @@ static int pfslot_stand(unsigned k,double now,int place,int *placed) {
     *requested=1;*share=0;
     __try {
         pfslot_fn.make_fpc(s->player);fpc=pfslot_fpc_of(s->player);
-        if(fpc) {if(!fpc[PFSLOT_FPC_READY]) pfslot_fn.pose(fpc,pose,now,1);if(place) at=pfslot_place(s);}
+        if(fpc) {
+            if(!fpc[PFSLOT_FPC_READY]) pfslot_fn.pose(fpc,pose,now,1);
+            if(place) {pfslot_settle(fpc);pfslot_seed(s,fpc);at=pfslot_place(s);}   /* X4's seated FPC: own pose, base (above) */
+        }
     }
     __except(GetExceptionCode()==EXCEPTION_ACCESS_VIOLATION?EXCEPTION_EXECUTE_HANDLER:EXCEPTION_CONTINUE_SEARCH) {fault=1;}
     *requested=was_requested;*share=was_share;
@@ -656,6 +748,8 @@ static int pfslot_get_up(unsigned k,double now) {
         s->controller=NULL;
         if(fault) return pfslot_fail("slot_release_fault");
     }
+    phelm_stand(k);   /* 716e20's signal to the ship's NPC pilot: back to its chair (lockstep_pilot_helm.h) */
+    if(phelm_failed) return 0;
     int placed=0;
     if(!pfslot_stand(k,now,1,&placed)) return 0;
     if(from_dock) {s->docked=0;InterlockedIncrement64(&pfslot_dock_getups);}
@@ -839,6 +933,7 @@ static void pfslot_use_image(void) {
     pfslot_fn.place_tagged=(void(*)(void*,void*,void*,unsigned char))(image+PFSLOT_PLACE_TAGGED);
     pfslot_fn.ship_record=(void*(*)(void*,int))(image+PFSLOT_SHIP_RECORD);pfslot_fn.dock_record=(void*(*)(void*,int))(image+PFSLOT_DOCK_RECORD);
     pfslot_fn.tag_has=(unsigned char(*)(void*,const int*))(image+PFSLOT_TAG_HAS);
+    pfslot_fn.seat_pose=(unsigned char(*)(void*,float*,void*,const int*))(image+PFSLOT_SEAT_POSE);
 }
 /* After gate.pilot_foot (and the stock slots), before the first tick; identical rerun 1. */
 static int pfslot_arm_using(void) {
@@ -848,7 +943,7 @@ static int pfslot_arm_using(void) {
     if(!pfslot_fn.may_stand || !pfslot_fn.make_fpc || !pfslot_fn.update || !pfslot_fn.pose || !pfslot_fn.place || !pfslot_fn.conn_type ||
        !pfslot_fn.ship_conn || !pfslot_fn.dock_conn || !pfslot_fn.place_tagged || !pfslot_fn.ship_record || !pfslot_fn.dock_record ||
        !pfslot_fn.tag_has) return pstk_arm_refuse("foot_slots_functions");
-    memset(pfslots,0,sizeof(pfslots));pfslot_dying_skips=0;
+    memset(pfslots,0,sizeof(pfslots));pfslot_dying_skips=0;pfslot_seeded=pfslot_unseeded=pfslot_settled=0;
     pfslot_failed=0;pfslot_hook_installed=0;pfslot_update_tick=0;pfslot_stage="armed";pfslot_why="-";pfslot_armed=1;return 1;
 }
 static int pfslot_arm(void) {
@@ -920,8 +1015,9 @@ static int pchair_status(char *out,size_t capacity) {
     return n>0 && (size_t)n<capacity?n:0;
 }
 static int pfslot_status(char *out,size_t capacity) {
-    int n=snprintf(out,capacity," foot_slots=%s foot_slots_why=%s foot_slots_hook=%d/%lld/%lld claimed=%lld dying_skips=%lld",pfslot_stage,pfslot_why,
-        pfslot_hook_installed,(long long)pfslot_hook_calls,(long long)pfslot_late,(long long)pfslot_getups_claimed,(long long)pfslot_dying_skips);
+    int n=snprintf(out,capacity," foot_slots=%s foot_slots_why=%s foot_slots_hook=%d/%lld/%lld claimed=%lld dying_skips=%lld stand_seed=%lld/%lld/%lld/%d/%d",pfslot_stage,pfslot_why,
+        pfslot_hook_installed,(long long)pfslot_hook_calls,(long long)pfslot_late,(long long)pfslot_getups_claimed,(long long)pfslot_dying_skips,
+        (long long)pfslot_seeded,(long long)pfslot_unseeded,(long long)pfslot_settled,pfslot_settle_on,pfslot_seed_on);
     {   unsigned docked=0;   /* docked seats (mask) / takes after an undocking / sit-downs and get-ups in a docked ship */
         for(unsigned k=2;k<=PILOT_SLOTS;k++) if(pslots[k].seated && pslots[k].docked) docked|=1u<<(k-1);
         int more=n>0 && (size_t)n<capacity?snprintf(out+n,capacity-(size_t)n," docked=%x/%lld/%lld/%lld dock_inside=%lld reseat=%lld/%lld docked_seats=%lld",docked,(long long)pfslot_dock_takes,
@@ -956,5 +1052,6 @@ static int pfslot_status(char *out,size_t capacity) {
         }
     }
     if(pchair_armed && n>0 && (size_t)n<capacity) {int more=pchair_status(out+n,capacity-(size_t)n);if(!more) return 0;n+=more;}
+    if(phelm_armed && n>0 && (size_t)n<capacity) {int more=phelm_status(out+n,capacity-(size_t)n);if(!more) return 0;n+=more;}
     return n>0 && (size_t)n<capacity?n:0;
 }

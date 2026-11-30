@@ -379,7 +379,46 @@ Standard width, through `X4LAN_MP_UI` when the lobby made the session, as before
   connection row); "Not in the session" becomes the status line "The session has ended." in `text_warning`, and Leave
   goes inactive.
 - Leave the game asks first, as X4's confirmation options do (a second row with Leave / Stay); Leave sends `LEAVE` as
-  now.
+  now, and the game then pauses on the ended view ("When the session ends" below).
+
+### When the session ends (26 Nov)
+
+Before, a probe error or a gate stop left each X4 playing alone, ungated, as a single-player game of the shared world,
+with nothing on screen (the showcase take of 26 Nov 16:35: both clients stopped at the same moment and played on as two
+separate games). Now any end of the session on a client is one path (`native_gate_probe.lua`, mp_menu's session end;
+`ticklog.session_ended(cause, reason)` from the probe's error path and the frame's gate stop, and the page's Leave):
+
+- one `SESSION_ENDED slot=pK cause=error|stop|left reason=N tick=T text=...` row (the technical reason is in the rows
+  before it: the probe's `ERROR` row, `STOP ... reason=N`, `SESSION_STOPPED`), and `LEAVE` to the launcher, as the page's
+  Leave sends it (the launcher tells the server; the relay drops the client after its stall bound and the others play on);
+- the game pauses: X4's `Pause()` past the UI write guard (which refuses it to people while the session runs), and it
+  stays paused: a menu's `Unpause()` is refused by the guard, and without the guard the pause is made again every frame;
+- the in-session page opens (the options menu, as Escape would) in its ended view, and again a few seconds after it is
+  closed while no other menu is open:
+
+```
+  The multiplayer session has ended.                       (title, text_warning)
+  This game ran into something the multiplayer mod cannot handle yet, so it stopped taking part.
+  The game is paused: this world cannot go on without the other players.
+  ------------------------------------------------------------
+                                  [Back to the Multiplayer page]   (a session the lobby made)
+                                  [Quit X4]
+```
+
+  What happened, by cause: `left` "You left the multiplayer session." / "The other players play on without you.";
+  `error` as above; `stop` reason 1 "The session was ended for every player.", 193 (dropped) "Your game did not keep up
+  with the others, so the session went on without it.", 7, 8, 104, 106-108 "The connection to the other players was
+  lost.", any other "This game stopped taking part: one of the multiplayer checks failed." The info line says the same
+  once (no reason names, no file names: those are the log's).
+- Quit X4 is X4's own `QuitGame()`. Back to the Multiplayer page writes `SESSION_LEAVE slot=pK to=page` and quits too;
+  `x4ls lobby --player-closes` (the release's helper passes it with `--close-when-over`) then starts X4 again on the
+  Multiplayer page: an X4 that ran a session holds its gate DLL, so the next game needs a new X4 anyway. Without
+  `--player-closes`, `--close-when-over` closes an ended X4 at once, as before (the test tools); without either, the X4
+  waits on its page until it is closed.
+- The launcher (`session.monitor_play`) counts a `SESSION_ENDED` client as stopped (a probe error wrote no `STOP` row
+  before, so a session whose clients all stopped that way was never over) and reports `session_ended` and `to_page`.
+- Test switch: `native_gate_stop_test = {tick = T, kind = 'error'|'stop', slot = 'pK'}` (slot absent: every client)
+  ends the session at step T as a probe error (or `gate.stop()`) does.
 
 ## Plain language: what the page writes, and what it hides
 

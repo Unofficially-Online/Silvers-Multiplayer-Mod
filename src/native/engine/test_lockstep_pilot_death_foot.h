@@ -176,7 +176,7 @@ static void test_pdf_begin(unsigned char *region,unsigned char *input,unsigned c
     {int32_t rel=(int32_t)(PFSLOT_FPC_UPDATE-(PFSLOT_CALL_SITE+5u));region[PFSLOT_CALL_SITE]=0xe8;memcpy(region+PFSLOT_CALL_SITE+1,&rel,4);}
     memcpy(region+PFBODY_KILL_SITE,pfbody_kill_bytes,sizeof(pfbody_kill_bytes));
     pfslot_fn=(pfslot_fns){test_pfslot_may_stand,test_pfslot_make_fpc,test_pfslot_update_fn,test_pfslot_pose,test_pfslot_place,test_pfslot_conn_type,
-        test_pfslot_ship_conn,test_pfslot_dock_conn,test_pfslot_place_tagged,test_pfslot_ship_record,test_pfslot_dock_record,test_pfslot_tag_has};
+        test_pfslot_ship_conn,test_pfslot_dock_conn,test_pfslot_place_tagged,test_pfslot_ship_record,test_pfslot_dock_record,test_pfslot_tag_has,NULL};
     *(int*)(region+PFSLOT_GETUP_TAG)=0x4242;
     test_pfslot_may=1;test_pfslot_ship_found=0;memset(test_pfslot_fpc,0,sizeof(test_pfslot_fpc));
     test_pslot_ship_vt[PFBODY_KILL_SLOT]=(void*)test_pdf_spare;pvt[PFBODY_KILL_SLOT]=(void*)test_pdf_spare;test_pslot_ship_vt[PDEATH_KILL_SLOT]=(void*)test_pdeath_kill;
@@ -227,7 +227,10 @@ static void test_pdf_end(unsigned char *region,unsigned char *p2,test_pdf_saved 
 }
 
 static void test_pilot_death_foot_block(unsigned char *region,unsigned char *input,unsigned char *p1,unsigned char *p2) {
-    test_pdf_saved v;test_pdf_begin(region,input,p1,p2,&v);
+    test_pdf_saved v;
+    pdeath_causes[1].count=7;pdeath_cause_ships[1]=9;pdeath_causes_noted=3;   /* an earlier session's notes: the arm clears them */
+    test_pdf_begin(region,input,p1,p2,&v);
+    assert(!pdeath_causes[1].count && !pdeath_cause_ships[1] && !pdeath_causes_noted);
     void *agent=test_pslot_agent2,*room=test_pslot_room;unsigned char *controller=test_pnat_controller;
     pslot_slot *s=&pslots[2];pfslot_slot *f=&pfslots[2];pdeath_slot *d1=&pdeath_slots[0],*d2=&pdeath_slots[1];
     /* The kill guard as X4 reaches it: a thunk with X4's shape around the call (rax the vtable from [rcx], a 5-byte call to the
@@ -259,6 +262,7 @@ static void test_pilot_death_foot_block(unsigned char *region,unsigned char *inp
     assert(pdeath_pass(20,controller) && pdeath_dead==2 && pilot_slots[1].dead && !s->seated && pslot_is_retired(test_pslot_c2) && !*(void**)(p2+0x70) &&
            d2->deaths==1 && !d2->lost && !d2->losses && d2->suit_tick==25 && d2->create_tick==40 && d2->seat_tick==55);
     assert(test_pdf_events("die:2,suit:2") && pfbody_guard(20) && !pfbody_mask && pfbody_pass(20,1));
+    assert(pdeath_cause_ships[1]==pilot_slots[1].runtime);   /* the death lines: the ship it died with, for a KillEvent that comes later */
     /* 25: into its suit (MD's answer); no body for a dead slot, however long everyone sits. */
     test_pslot_ship2[PDEATH_LIFECYCLE]=0;*(double*)(test_pslot_ship2+PDEATH_HULL)=100.0;*(uint64_t*)(test_pslot_ship2+8)=0x2003;test_pdeath_ids[2]=0x2003;
     memcpy(test_pslot_ship2+0x200,&agent,8);memset(s->retired,0,sizeof(s->retired));
@@ -306,6 +310,7 @@ static void test_pilot_death_foot_block(unsigned char *region,unsigned char *inp
     f->bank[0x3d]=1;
     assert(pdeath_pass(95,controller) && test_pdf_events("lost:2") && d2->lost && d2->losses==1 && d2->deaths==1 && !d2->suit_tick && !d2->in_suit &&
            pilot_slots[1].dead && pdeath_dead==2 && d2->create_tick==115 && d2->seat_tick==130);
+    assert(pdeath_cause_ships[1]==0x2004);   /* lost: the ship it lost */
     assert(!f->walking && f->lost==1 && !s->walking && !s->seated && s->released && !*(void**)(p2+0x70) && test_pfslot_fpc[PFSLOT_FPC_SEAT]==1 &&
            !p2[PFOOT_PLAYER_FLAG] && !f->bank[0x3d] && !pfslot_own_walking() && pfoot_own_seated());
     assert(pfslot_pass(96) && !pfslot_failed && pfbody_guard(96) && pfbody_pass(96,1));
@@ -628,4 +633,38 @@ static void test_pilot_death_foot_stop(unsigned char *region,unsigned char *inpu
     printf("pilot death and foot at the stop: everything armed, stop+1 through the whole pass takes the body off held (no 'removed' kill, "
            "no game over, no camera of its own), the next pass clean; unheld it is d1s's 163 player_killed; slot 1 up with slot 2's body "
            "in its room (parked held), both walking at the stop PASS\n");
+}
+
+/* The death lines' cause (lockstep_pilot_death.h pdeath_cause_note, called first by every ship's KillEvent listener): a
+ * slot ship's kill is noted with X4's method and the killer's runtime ID, on the UI thread only; another ship's kill, a
+ * kill passed on from another source, an unarmed module and another thread note nothing. A KillEvent after the pass that
+ * saw the death (slot 1's ship by then its eject suit) still finds the dead ship. */
+static void test_pdeath_cause(void) {
+    int armed=pdeath_armed;unsigned count=pilot_slot_count;DWORD ui=ui_thread;uint64_t issued=stats.issued;
+    pilot_slot saved[2];memcpy(saved,pilot_slots,sizeof(saved));
+    unsigned char ship1[64]={0},ship2[64]={0},other[64]={0},killer[64]={0},suit1[64]={0};
+    *(uint64_t*)(ship1+8)=0x1001;*(uint64_t*)(ship2+8)=0x2001;*(uint64_t*)(other+8)=0x3001;*(uint64_t*)(killer+8)=0x4001;*(uint64_t*)(suit1+8)=0x1002;
+    memset(pdeath_causes,0,sizeof(pdeath_causes));memset(pdeath_cause_ships,0,sizeof(pdeath_cause_ships));pdeath_causes_noted=pdeath_causes_elsewhere=0;
+    pilot_slot_count=2;pilot_slots[0].runtime=0x1001;pilot_slots[1].runtime=0x2001;ui_thread=GetCurrentThreadId();
+    pdeath_cause_t c;uint64_t dead=0;
+    pdeath_armed=0;stats.issued=500;pdeath_cause_note(ship2,ship2,8,killer);assert(!pdeath_cause_of(2,&c,&dead));   /* not armed */
+    pdeath_armed=1;
+    pdeath_cause_note(other,other,8,killer);pdeath_cause_note(ship2,other,8,killer);pdeath_cause_note(NULL,NULL,8,killer);
+    assert(!pdeath_cause_of(1,&c,&dead) && !pdeath_cause_of(2,&c,&dead) && !pdeath_causes_noted);   /* nobody's / passed on */
+    pdeath_cause_note(ship2,ship2,8,killer);   /* slot 2 shot by 0x4001 */
+    assert(pdeath_cause_of(2,&c,&dead) && c.tick==500 && c.ship==0x2001 && c.method==8 && c.killer==0x4001 && c.count==1 && !dead);
+    assert(!pdeath_cause_of(1,&c,&dead) && !pdeath_cause_of(3,&c,&dead) && !pdeath_cause_of(0,&c,&dead) && pdeath_causes_noted==1);
+    /* Slot 1 died at 600 and sits in its eject suit; X4's KillEvent for the dead ship comes at 601, without a killer. */
+    pdeath_cause_ships[0]=0x1001;pilot_slots[0].runtime=0x1002;stats.issued=601;
+    pdeath_cause_note(ship1,ship1,6,NULL);
+    assert(pdeath_cause_of(1,&c,&dead) && c.tick==601 && c.ship==0x1001 && c.method==6 && !c.killer && dead==0x1001);
+    pdeath_cause_note(suit1,suit1,13,NULL);   /* its suit (the slot's ship now): noted as well */
+    assert(pdeath_cause_of(1,&c,&dead) && c.ship==0x1002 && c.method==13 && c.count==2);
+    /* Another thread: counted, the note stays. */
+    ui_thread=GetCurrentThreadId()+1;pdeath_cause_note(ship2,ship2,10,NULL);
+    assert(pdeath_causes_elsewhere==1 && pdeath_cause_of(2,&c,&dead) && c.method==8 && c.count==1);
+    memset(pdeath_causes,0,sizeof(pdeath_causes));memset(pdeath_cause_ships,0,sizeof(pdeath_cause_ships));pdeath_causes_noted=pdeath_causes_elsewhere=0;
+    pdeath_armed=armed;pilot_slot_count=count;ui_thread=ui;stats.issued=issued;memcpy(pilot_slots,saved,sizeof(saved));
+    printf("pilot death cause: a slot ship's KillEvent noted with X4's method and killer (UI thread, own kill, armed), the dead ship "
+           "found after the pass PASS\n");
 }

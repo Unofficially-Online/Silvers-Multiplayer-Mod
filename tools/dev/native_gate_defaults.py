@@ -58,7 +58,7 @@ def load(path=LUA):
 UI_FILES = ('ui/native_gate_defaults.lua', 'ui/native_gate_inputs_core.lua', 'ui/native_gate_player_identity_core.lua',
             'ui/native_gate_player_identity.lua', 'ui/native_gate_ui_replay_core.lua', 'ui/native_gate_ui_build_core.lua',
             'ui/native_gate_ui_inventory_core.lua',
-            'ui/native_gate_fleet.lua', 'ui/native_gate_orders.lua')
+            'ui/native_gate_fleet.lua', 'ui/native_gate_orders.lua', 'ui/native_gate_chat_core.lua', 'ui/native_gate_chat.lua')
 MD_FILES = ('md/native_gate_battle.xml', 'md/native_gate_player_identity.xml', 'md/native_gate_ui_replay.xml',
             'md/native_gate_pilot_respawn.xml')
 # Patches of stock MD scripts (X4's own diff loading: the overlay's file has the stock file's name; our lines only):

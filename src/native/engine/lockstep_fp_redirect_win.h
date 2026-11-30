@@ -446,6 +446,26 @@ static int32_t fr_rel_ours(unsigned i) {return fr_rel(fr_sites[i].site,fr_page+f
 static int32_t fr_rel_native(unsigned i) {return fr_rel(fr_sites[i].site,image+fr_sites[i].target);}
 #include "lockstep_fp_attack_win.h"
 #include "lockstep_fp_drones_win.h" /* FR30 */
+/* The page's unwind entries (lockstep_unwind.h), for every stub that calls from the page: the tail (jumped to from 0xea29bc:
+ * sub rsp,0x20 after its mov), the v stub (called: sub rsp,0x58), the length-stub frames (jumped to from their sites, the
+ * leading instruction first: push rbp; mov rbp,rsp, then rsp aligned and lowered, so rbp is the frame), and the drone
+ * factor stubs (jumped to: lea rsp,[rsp-0x80]; push i; their op is called by fdr_common_w, a leaf). */
+static int fr_unwind(unsigned char *p) {
+    static const unwind_op_t tail[]={UNWIND_ALLOC(7,0x20)},v[]={UNWIND_ALLOC(4,0x58)},first[]={UNWIND_PUSH(6,UW_RBP),UNWIND_FRAME(9,UW_RBP,0)},
+                             frame[]={UNWIND_PUSH(1,UW_RBP),UNWIND_FRAME(4,UW_RBP,0)},drone[]={UNWIND_ALLOC(5,0x80),UNWIND_ALLOC(7,8)};
+    if(!unwind_stub_add("fp_redirect tail",p+FR_TAIL_STUB,0x40,FR_TAIL,tail,1) || !unwind_stub_add("fp_redirect v",p+FR_V_STUB,0x50,0,v,1)) return 0;
+    for(unsigned i=0;i<FR_LEN_SITES;i++) if(!unwind_stub_add("fp_redirect length",p+FR_LEN_STUB+FR_LEN_STUB_SIZE*i,FR_LEN_STUB_SIZE,fr_len_sites[i].site,first,2)) return 0;
+    for(unsigned i=0;i<FR_H_SITES;i++) if(!unwind_stub_add("fp_redirect handle",p+FR_H_STUB+FR_LEN_STUB_SIZE*i,FR_LEN_STUB_SIZE,fr_h_sites[i].site,frame,2)) return 0;
+    if(!unwind_stub_add("fp_redirect point guard",p+FR_PG_STUB,FR_LEN_STUB_SIZE,FR_PG_SITE,frame,2) ||
+       !unwind_stub_add("fp_redirect affine",p+FR_AFF_STUB,FR_LEN_STUB_SIZE,FR_AFF_SITE,frame,2) ||
+       !unwind_stub_add("fp_redirect velocity",p+FR_VEL_STUB+0x20,FR_LEN_STUB_SIZE,FR_VEL_SITE,frame,2) ||
+       !unwind_stub_add("fp_redirect facing",p+FR_FAC_STUB+0x20,FR_LEN_STUB_SIZE,FR_FAC_SITE,frame,2)) return 0;
+    for(unsigned i=0;i<FDR_SITES;i++) {
+        unsigned char *stub=p+FR_DR_STUB+FDR_STUB_SIZE*i;
+        if(!unwind_stub_add("fp_drones",stub,FDR_MINI,fdr_sites[i].site,drone,2) || !unwind_stub_add("fp_drones op",stub+FDR_MINI,FDR_STUB_SIZE-FDR_MINI,0,NULL,0)) return 0;
+    }
+    return 1;
+}
 /* 0 original, 1 ours, -1 anything else. */
 static int fr_site_state(unsigned i) {
     unsigned char now[5];if(!read_local(image+fr_sites[i].site,now,5) || now[0]!=0xe8) return -1;
@@ -857,6 +877,7 @@ static int fr_arm(int mode,uint64_t ticks) {
     fr_write_code(fr_page);
     if(!VirtualProtect(fr_page,0x1000,PAGE_EXECUTE_READ,&ignored)) {fr_stage="page";return 0;}
     FlushInstructionCache(GetCurrentProcess(),fr_page,0x1000);
+    if(!fr_unwind(fr_page)) {fr_stage="unwind";return 0;}
     fr_native_refresh=(fr_refresh_fn)(void*)(image+FR_REFRESH);
     fr_native_g4=(fr_getter_fn)(void*)(image+0x5f91b0u);fr_native_g0=(fr_getter_fn)(void*)(image+0x5f9340u);
     fr_native_m=(fr_m_fn)(void*)(image+FR_M_RVA);fr_native_params=(fr_params_fn)(void*)(image+0x6dc610u);

@@ -58,11 +58,12 @@
  *            The add's call is ours: after X4's add the picture starts here as an action's does, owned by the
  *            conversation's owner (lockstep_conversation_owner.h), without one by the frame's slot as above. Move is
  *            pinned; on another build the conversation's picture stays the UI's (conv=0 in the status).
- * One notification cutscene at a time stays X4's rule: a second call ends the first one's picture (its lines go on,
- * on their owner's client). Not covered: the owner's monitor that takes the notification up after its ready event (it
- * shows the caption over noise), a joiner during a call (the join package does not carry notifications), the answer of
- * slots 2+ to a notification's question. A mission's full-screen cutscene: lockstep_md_fullscreen.h (its owner noted in
- * the action here). */
+ * One notification cutscene at a time stays X4's rule, per monitor (since 26 Nov): a call ends the pictures that share
+ * a monitor with it, its own player's and everybody's (their lines go on, on their owners' clients), not another
+ * player's; another player's picture renders to a texture no monitor shows (mdv_begin). Not covered: the owner's
+ * monitor that takes the notification up after its ready event (it shows the caption over noise), a joiner during a
+ * call (the join package does not carry notifications), the answer of slots 2+ to a notification's question. A
+ * mission's full-screen cutscene: lockstep_md_fullscreen.h (its owner noted in the action here). */
 #define MDV_ACTION_VTABLE 0x2c6d730u     /* Cutscenes::PlayCutsceneAction */
 #define MDV_ACTION 0x10d25e0u            /* ...its execute (vtable slot 3) */
 #define MDV_ACTION_SIZE 0xe7eu
@@ -146,39 +147,65 @@ static volatile LONG64 mdv_conv_adds;
 static unsigned cvo_owner_now(void);     /* lockstep_conversation_owner.h: the conversation's owner slot, 0 nobody */
 static unsigned char *mdv_made;          /* the notification the action that runs now has made */
 static volatile LONG64 mdv_actions,mdv_started,mdv_replaced,mdv_failed,mdv_interactive,mdv_full,mdv_timeouts,mdv_gone,
-                       mdv_ui_starts,mdv_ui_none,mdv_ui_stops,mdv_ui_releases,mdv_ui_hidden,mdv_ui_shown;
+                       mdv_ui_starts,mdv_ui_none,mdv_ui_stops,mdv_ui_releases,mdv_ui_hidden,mdv_ui_shown,mdv_hidden_starts,
+                       mdv_refills;
 static const char *mdv_why="-";
 /* The monitor script's own render target (ui/core/lua/monitors.lua config.smallRenderTarget). */
 static const char mdv_target_name[]="ui\\core\\presentations\\monitors\\monitors_recovered\\targetmonitor2-rendertarget";
+/* ...and where another player's picture goes on this client: a texture name of our own without the "-rendertarget" suffix,
+ * which the GFX system never renders (mdv_begin). */
+static const char mdv_hidden_name[]="x4lan\\md_media\\hidden-call";
 static unsigned mpp_show_slot(void);     /* lockstep_mission_owners.h */
 static int mdv_live(void) {return mdv_armed && stats.active && GetCurrentThreadId()==ui_thread;}
-/* The cutscene is one of the manager's (its list +0x30: node[0] next, node[2] the cutscene). */
-static int mdv_listed(unsigned char *manager,const unsigned char *cutscene) {
+/* The manager's cutscene that is this one (cutscene) or has this ID (id, when cutscene is NULL), from its list +0x30
+ * (node[0] next, node[2] the cutscene); NULL: not listed. */
+static unsigned char *mdv_find_listed(unsigned char *manager,const unsigned char *cutscene,int id) {
     unsigned char *sentinel=NULL,*node=NULL;
-    if(!cutscene || !read_local(manager+0x30,&sentinel,8) || !sentinel || !read_local(sentinel,&node,8)) return 0;
+    if((!cutscene && !id) || !read_local(manager+0x30,&sentinel,8) || !sentinel || !read_local(sentinel,&node,8)) return NULL;
     for(unsigned steps=0;node && node!=sentinel && steps<MDV_LIST_MAX;steps++) {
-        unsigned char *at=NULL;
-        if(!read_local(node+0x10,&at,8)) return 0;
-        if(at==cutscene) return 1;
-        if(!read_local(node,&node,8)) return 0;
+        unsigned char *at=NULL;int at_id=0;
+        if(!read_local(node+0x10,&at,8)) return NULL;
+        if(at && (cutscene?at==cutscene:read_local(at+8,&at_id,4) && at_id==id)) return at;
+        if(!read_local(node,&node,8)) return NULL;
     }
-    return 0;
+    return NULL;
 }
+static int mdv_listed(unsigned char *manager,const unsigned char *cutscene) {return cutscene && mdv_find_listed(manager,cutscene,0)!=NULL;}
+/* Two pictures share a monitor when one of them is everybody's or both are one player's. X4 keeps one notification
+ * cutscene at a time (the UI's StartCutscene ends the manager's current one, +0xa8, with reason 3): with a monitor per
+ * player that is one per monitor, so a call of player 2 no longer ends a call of player 1 that runs at the same time. It
+ * did until 26 Nov, on every client: two players on the Terran cadet story (showcase probe take), each with Haile's
+ * call, and the first player's monitor showed its caption over noise, its picture ended by the other player's call. */
+static int mdv_shares(unsigned a,unsigned b) {return !a || !b || a==b;}
+/* This client's monitor shows a picture of this owner (0: everybody's). */
+static int mdv_shown_here(unsigned owner) {return !owner || owner==stats.slot;}
 /* An entry whose notification is still the one it was made for; one that is gone leaves the table. */
 static mdv_t *mdv_valid(mdv_t *e) {
     if(!e->used) return NULL;
     if(mdv_fn.find(e->id)==(void*)e->note) return e;
     InterlockedIncrement64(&mdv_gone);memset(e,0,sizeof(*e));return NULL;
 }
-/* The cutscene an entry started, while it is still the manager's notification cutscene; else 0. */
+/* The cutscene an entry started, while it runs (in the manager's list); else 0. */
 static int mdv_running(const mdv_t *e) {
-    unsigned char *manager=NULL,*now=NULL;int id=0;
-    if(!read_local(mdv_base+MDV_MANAGER,&manager,8) || !manager || !read_local(manager+0xa8,&now,8) || !now || !mdv_listed(manager,now) ||
-       !read_local(now+8,&id,4)) return 0;
-    return id==e->cutscene?id:0;
+    unsigned char *manager=NULL;
+    if(!e->cutscene || !read_local(mdv_base+MDV_MANAGER,&manager,8) || !manager) return 0;
+    return mdv_find_listed(manager,NULL,e->cutscene)?e->cutscene:0;
+}
+/* A cutscene of the manager's ends as the next notification ends it (stop by ID, then reason 3). */
+static void mdv_end_replaced(unsigned char *manager,unsigned char *cutscene,int cid) {
+    mdv_fn.stop(manager,cid);
+    if(cutscene[0x200]) {const int reason=3;memcpy(cutscene+0x204,&reason,4);}   /* ended by the next notification */
+    InterlockedIncrement64(&mdv_replaced);
 }
 /* After the action (or a conversation's add): its notification's cutscene starts here, as the UI's StartCutscene
- * 0xb12e20 starts it; owner: the slot whose client shows it (0 every client). */
+ * 0xb12e20 starts it; owner: the slot whose client shows it (0 every client).
+ * Every client starts every picture, ends the same ones and makes the newest one the manager's +0xa8 (the table, the
+ * manager's list and +0xa8 are the simulation's: the gate posts the ready events, lockstep_cutscene_ready.h, the dialogue
+ * waits for them, and a request to speak reads +0xa8, mdv_connected). What differs per client is the render target only:
+ * a picture shown here renders to the target monitor's render target; one hidden here (another player's) to a texture
+ * of a name without the GFX system's "-rendertarget" suffix, which it never renders (monitors.lua config: "if not named
+ * like that, it would not be rendered at all"), so two players' calls at once never draw into one monitor. That needs
+ * the gate's ready events (cutscene_ready armed): X4's own wait for a rendered target would differ per client. */
 static void mdv_begin(unsigned char *note,unsigned owner) {
     unsigned char *desc=NULL,*interaction=NULL,*manager=NULL,*running=NULL,*cutscene=NULL;
     int id=0,mode=0,cid=0;float seconds=0;double now=0;uint64_t target=0;unsigned char on=0;mdv_t *e=NULL;
@@ -189,20 +216,30 @@ static void mdv_begin(unsigned char *note,unsigned owner) {
     for(unsigned i=0;i<MDV_MAX && !e;i++) if(!mdv[i].used) e=&mdv[i];
     if(!e) {InterlockedIncrement64(&mdv_full);return;}
     if(!read_local(mdv_base+MDV_MANAGER,&manager,8) || !manager || !read_local(manager+0xa0,&on,1) || !on) {InterlockedIncrement64(&mdv_failed);return;}
-    if(read_local(manager+0xa8,&running,8) && running) {
-        int rid=0;
-        if(mdv_listed(manager,running) && read_local(running+8,&rid,4) && rid) {
-            mdv_fn.stop(manager,rid);
-            if(running[0x200]) {const int reason=3;memcpy(running+0x204,&reason,4);}   /* ended by the next notification */
-            InterlockedIncrement64(&mdv_replaced);
-        }
-        running=NULL;memcpy(manager+0xa8,&running,8);
+    /* the pictures of ours that share a monitor with this one end (their notifications stay: their lines go on) */
+    for(unsigned i=0;i<MDV_MAX;i++) {
+        unsigned char *older=NULL;
+        if(!mdv[i].used || !mdv_shares(owner,mdv[i].owner) || !mdv[i].cutscene) continue;
+        if((older=mdv_find_listed(manager,NULL,mdv[i].cutscene))!=NULL) mdv_end_replaced(manager,older,mdv[i].cutscene);
     }
-    {struct {const char *text;size_t length;} name={mdv_target_name,sizeof(mdv_target_name)-1};(void)mdv_fn.target(&target,&name,0);}
+    /* a notification cutscene the UI started itself (none of ours): as before, the next one ends it */
+    if(read_local(manager+0xa8,&running,8) && running) {
+        int rid=0,ours=0;
+        if(mdv_listed(manager,running) && read_local(running+8,&rid,4) && rid) {
+            for(unsigned i=0;i<MDV_MAX && !ours;i++) ours=mdv[i].used && mdv[i].cutscene==rid;
+            if(!ours) mdv_end_replaced(manager,running,rid);
+        }
+    }
+    const int shown=mdv_shown_here(owner),hidden_target=!shown && cr_armed;
+    running=NULL;memcpy(manager+0xa8,&running,8);
+    {struct {const char *text;size_t length;} name={hidden_target?mdv_hidden_name:mdv_target_name,
+                                                     hidden_target?sizeof(mdv_hidden_name)-1:sizeof(mdv_target_name)-1};
+     (void)mdv_fn.target(&target,&name,0);}
     memcpy(&mode,manager+0xc0,4);
     cutscene=mdv_fn.start(manager,desc,2,id,desc+0x20,desc+0x60,0,(uintptr_t)(unsigned)mode,(uintptr_t)target,1,0,0,0);
-    memcpy(manager+0xa8,&cutscene,8);
+    memcpy(manager+0xa8,&cutscene,8);   /* every client: the simulation reads it (mdv_connected) */
     if(!cutscene) {InterlockedIncrement64(&mdv_failed);return;}   /* a key the manager does not know: X4 says so in its log */
+    if(hidden_target) InterlockedIncrement64(&mdv_hidden_starts);
     memcpy(&cid,cutscene+8,4);memcpy(desc+0xa0,&cid,4);
     memset(e,0,sizeof(*e));e->note=note;e->desc=desc;e->id=id;e->cutscene=cid;e->owner=owner;e->seq=++mdv_seq;
     if(seconds>0 && mdv_fn.now && mdv_fn.now(&now)) e->end=now+(double)seconds;
@@ -347,7 +384,7 @@ static int mdv_arm(void) {
     mdv_conv_pinned=hash_ok(image+MDV_CONV_MOVE,MDV_CONV_MOVE_SIZE,MDV_CONV_MOVE_SHA);mdv_conv_adds=0;
     memset(mdv,0,sizeof(mdv));mdv_made=NULL;mdv_install_tried=0;mdv_seq=0;mdv_answers=mdv_answers_gone=0;
     mdv_actions=mdv_started=mdv_replaced=mdv_failed=mdv_interactive=mdv_full=mdv_timeouts=mdv_gone=0;
-    mdv_ui_starts=mdv_ui_none=mdv_ui_stops=mdv_ui_releases=mdv_ui_hidden=mdv_ui_shown=0;
+    mdv_ui_starts=mdv_ui_none=mdv_ui_stops=mdv_ui_releases=mdv_ui_hidden=mdv_ui_shown=mdv_hidden_starts=mdv_refills=0;
     mdv_armed=1;mdv_why="-";return 1;
 }
 /* One of the UI's four entries: its first six bytes run from the trampoline, the entry jumps to the function here. */
@@ -388,6 +425,25 @@ static void mdv_install(void) {
     /* the conversation's picture (header, talk): with Move pinned; without it the UI's, as before */
     if(mdv_conv_pinned && pres_site_install(MDV_CONV_SITE,MDV_ADD,MDV_CONV_STUB,(void*)mdv_conv_add,mdv_conv_patched)) mdv_conv_installed=1;
 }
+/* The manager's +0xa8 is simulation input: X4's request to speak (0x561a10: its walk over the set at [+0xa8]+0x100, the
+ * cutscene's referenced components) skips the comm delay (state 2, the line starts after the settings' +0x60f8 seconds)
+ * for a speaker that is in the notification cutscene +0xa8 points at: the caller whose call is on the line. Until 26 Nov the per-monitor start
+ * made +0xa8 each client's own picture: client 2 put player 1's Envoy line into the comm delay (SPEECH_START 22 ticks
+ * after client 1's) and the session split 75 ticks later; the cadet's satellite check split at tick 429 the same way. So
+ * +0xa8 is the newest picture on every client, and when it ends while an older picture of ours still runs (another
+ * player's call), the newest running one takes its place, at one tick everywhere (mdv_frame): its speaker stays on the
+ * line, as each player's call is in a game of its own. Status connected=<refills>. */
+static void mdv_connected(void) {
+    unsigned char *manager=NULL,*now=NULL,*best=NULL;unsigned seq=0;
+    if(!read_local(mdv_base+MDV_MANAGER,&manager,8) || !manager || !read_local(manager+0xa8,&now,8)) return;
+    if(now && mdv_listed(manager,now)) return;
+    for(unsigned i=0;i<MDV_MAX;i++) {
+        unsigned char *at=NULL;
+        if(!mdv[i].used || mdv[i].seq<=seq || !mdv[i].cutscene || (at=mdv_find_listed(manager,NULL,mdv[i].cutscene))==NULL) continue;
+        best=at;seq=mdv[i].seq;
+    }
+    if(best) {memcpy(manager+0xa8,&best,8);InterlockedIncrement64(&mdv_refills);}
+}
 /* gate.md_media_frame(): once per step, in the probe's frame, on every client. The notifications that are gone leave
  * the table, a timeout that is over removes its notification (its destructor stops the cutscene), and the UI's
  * displayed ID is not one of ours. Answers how many pictures the table holds. */
@@ -406,6 +462,7 @@ static int mdv_frame(void) {
         }
         ++live;
     }
+    if(live) mdv_connected();
     if(have_notes && read_local(notes+0x50,&shown,4) && shown)
         for(unsigned i=0;i<MDV_MAX;i++) if(mdv[i].used && mdv[i].id==shown) {shown=0;memcpy(notes+0x50,&shown,4);InterlockedIncrement64(&mdv_ui_shown);break;}
     return (int)live;
@@ -421,9 +478,10 @@ static int mdv_status(char *out,size_t capacity) {
     for(unsigned i=0;i<MDV_MAX;i++) if(mdv[i].used) {++live;owned+=mdv[i].owner!=0;}
     for(unsigned i=0;i<MDV_UI;i++) hooks+=mdv_ui_installed[i]!=0;
     int n=snprintf(out,capacity,"armed=%d installed=%d/%d/%u live=%u/%u actions=%lld started=%lld replaced=%lld failed=%lld interactive=%lld full=%lld "
-        "timeouts=%lld gone=%lld ui=%lld/%lld/%lld/%lld/%lld/%lld why=%s conv=%d/%lld",mdv_armed,mdv_site_installed,mdv_slot_installed,hooks,live,owned,
+        "timeouts=%lld gone=%lld ui=%lld/%lld/%lld/%lld/%lld/%lld why=%s conv=%d/%lld hidden=%lld connected=%lld",mdv_armed,mdv_site_installed,mdv_slot_installed,hooks,live,owned,
         (long long)mdv_actions,(long long)mdv_started,(long long)mdv_replaced,(long long)mdv_failed,(long long)mdv_interactive,(long long)mdv_full,
         (long long)mdv_timeouts,(long long)mdv_gone,(long long)mdv_ui_starts,(long long)mdv_ui_none,(long long)mdv_ui_stops,
-        (long long)mdv_ui_releases,(long long)mdv_ui_hidden,(long long)mdv_ui_shown,mdv_why,mdv_conv_installed,(long long)mdv_conv_adds);
+        (long long)mdv_ui_releases,(long long)mdv_ui_hidden,(long long)mdv_ui_shown,mdv_why,mdv_conv_installed,(long long)mdv_conv_adds,
+        (long long)mdv_hidden_starts,(long long)mdv_refills);
     return n>0 && (size_t)n<capacity?n:0;
 }

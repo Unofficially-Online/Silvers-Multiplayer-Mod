@@ -1918,6 +1918,23 @@ static int rc_write_stubs(void) {
     DWORD ignored;int ok=VirtualProtect(rc_stubs,RC_STUB_SIZE,PAGE_EXECUTE_READ,&ignored)!=0;
     FlushInstructionCache(GetCurrentProcess(),rc_stubs,RC_STUB_SIZE);return ok;
 }
+/* The unwind entries of the stubs that call (lockstep_unwind.h): the policy thunks (called by the site: rax..r11 and the
+ * flags pushed, 0x88 below), the jump thunks (in their function's frame: sub rsp,0x20 or 0x30 first; the traffic rows'
+ * early one moves nothing; the traffic pass hook only jumps). */
+static int rc_unwind(void) {
+    static const unwind_op_t policy_ops[9]={UNWIND_PUSH(1,UW_RAX),UNWIND_PUSH(2,UW_RCX),UNWIND_PUSH(3,UW_RDX),UNWIND_PUSH(5,UW_R8),UNWIND_PUSH(7,UW_R9),
+                                       UNWIND_PUSH(9,UW_R10),UNWIND_PUSH(11,UW_R11),UNWIND_ALLOC(12,8),UNWIND_ALLOC(19,0x88)};
+    static const unwind_op_t low20[1]={UNWIND_ALLOC(4,0x20)},low30[1]={UNWIND_ALLOC(4,0x30)};
+    for(unsigned i=0;i<RC_SITES;i++) if(rc_sites[i].object && !unwind_stub_add("region_camera thunk",rc_thunk(i),RC_THUNK_SIZE,0,policy_ops,9)) return 0;
+    for(unsigned i=0;i<RC_JUMPS;i++) {
+        const unsigned rva=rc_jumps[i].rva;
+        if(rva==TP_HOOK_SITE) continue;
+        const int highway=rva==0xeb0a2cu || rva==0xeb0f19u || rva==0xeb1092u;
+        if(!unwind_stub_add(rva==TQ_EARLY_SITE?"traffic_rows early":"region_camera jump",rc_jump_stub(i),0x80,rva,rva==TQ_EARLY_SITE?NULL:highway?low30:low20,
+                            rva==TQ_EARLY_SITE?0u:1u)) return 0;
+    }
+    return 1;
+}
 static int rc_stubs_owned(void) {
     for(unsigned i=0;i<RC_CALLS;i++) {
         unsigned at=rc_stub_move(i);void *t=NULL;
@@ -1959,6 +1976,7 @@ static int rc_arm(int group) {
         void *manager=rc_page+RC_MANAGER,*shadow=rc_page+RC_SHADOW,*manager2=rc_page+RC_MANAGER2;rc_policy=0;
         memcpy(rc_page,&manager,8);memcpy(rc_page+8,&shadow,8);memcpy(rc_page+16,&manager2,8);
         if(!rc_write_stubs()) {rc_stage="stubs";return 0;}
+        if(!rc_unwind()) {rc_stage="unwind";return 0;}
         rc_next=0;rc_updates=rc_native_frames=rc_viewpoint_id=rc_viewpoint_key=rc_install_tick=rc_install_waits=0;rc_tick=UINT64_MAX;rc_failures=0;rc_restored=0;
         rc_view_zone=rc_view_sector=NULL;for(unsigned i=0;i<RC_CALLS;i++) rc_stub_calls[i]=0;rc_installed_groups=0;rc_effect_rows=0;
         rc_next2=0;rc_vp2_zone=rc_vp2_sector=NULL;rc_vp2_id=rc_vp2_key=rc_vp2_updates=0;rc_context_skipped=0;

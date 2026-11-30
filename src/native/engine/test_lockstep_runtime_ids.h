@@ -351,6 +351,9 @@ static void test_runtime_ids_local(void) {
         TEST_RID_ROUTE(RID_ROUTE_VIEW,0x3d2431,0x7429dc,0x8e1b44,0x95bb77,0xd72456);               /* EffectObject */
         TEST_RID_ROUTE(RID_ROUTE_VIEW,0xd7313c,0xd74acb,0x818cb9,0x818193,0x81345c);               /* EffectObjectCreator, from the simulation */
         TEST_RID_ROUTE(RID_ROUTE_UI,0xd7313c,0xd74acb,0x89a7d0,0x121c225);                         /* the same in the render walk: the camera's */
+        TEST_RID_ROUTE(RID_ROUTE_VIEW,0xc0039,0xb839a,0x706261,0x99c5b0,0x99c3d6,0x9fdf8b);        /* the camera's sphere: external view (cap0) */
+        TEST_RID_ROUTE(RID_ROUTE_VIEW,0xc0039,0xb839a,0x70608e,0x99c5b0);                          /* ... and a cutscene camera */
+        TEST_RID_ROUTE(RID_ROUTE_SHARED,0xc0039,0xb839a,0x51ba5b,0x841060);                        /* a body's own sphere stays shared */
         /* Body ends are exact. */
         TEST_RID_ROUTE(RID_ROUTE_SHARED,0x121c1ef);TEST_RID_ROUTE(RID_ROUTE_UI,0x121c1f0);TEST_RID_ROUTE(RID_ROUTE_UI,0x121c259);TEST_RID_ROUTE(RID_ROUTE_SHARED,0x121c25a);
         TEST_RID_ROUTE(RID_ROUTE_SHARED,0x80d42d);TEST_RID_ROUTE(RID_ROUTE_SHARED,0x80d42f);

@@ -55,6 +55,11 @@ python tools/x4ls.py play --overlay .local/overlays/play-1 --snapshot <the same 
 - station construction
 - faction and player settings
 - walking on foot
+- a ship with an NPC pilot (28 Nov): when player 2 or later takes its seat the pilot leaves it, and when that
+  player gets up the pilot goes back to the seat and carries on with the ship's default order, as for player 1 in
+  X4. A pilot with a default order that flies (patrol, recon) undocks the ship, so a player who gets out at a dock
+  sees the ship leave the pad. The ships the sessions give players have no pilot; a test fixture's saved ship
+  that keeps its pilot holds the Wait order.
 - your own inventory (11 Nov): every player has one; crafting and dropping items ran with two clients. Built the
   same way but not run in the real game yet: research, terraforming, equipment mods for players 2 and up, the
   inventory your start brings (docs/PLAYERS.md has the table and the runs)
@@ -98,7 +103,11 @@ python tools/x4ls.py play --overlay .local/overlays/play-1 --snapshot <the same 
 **The Multiplayer session page:** Escape, then "Multiplayer session" (above Settings).
 
 - It shows which player you are, the step and game time, whether you are still in the session, and the relay.
-- Leave takes you out cleanly: the others play on after 15 s, and your game runs on alone.
+- Leave takes you out cleanly: the others play on after 15 s, and your game pauses with Back to the Multiplayer page
+  and Quit X4.
+- When the session ends on its own (a check of the mod stopped it, the connection was lost, the session ended for
+  everyone), the game pauses and this page opens by itself and says so in plain words, with the same two ways out; the
+  technical reason is in the log (docs/MULTIPLAYER-PAGE.md, "When the session ends").
 - Live check 8 Nov (smoke play-sF): the page opened and drew in X4, with no Lua errors and the session in sync.
 
 **Other players' ships** are drawn between the last two steps, about 33 ms behind (`render_motion`
@@ -109,6 +118,52 @@ forth.
 default, display only): a bullet is drawn where its last two steps put it at the frame's time, your own shots leave
 the guns of your drawn ship, and the radar turns with the heading you see. `RENDER_SHOTS` and `RENDER_RADAR` in the
 client log say what ran.
+
+**On foot** (27 Nov, the showcase's walk on a dock looked stuttery) another player's figure is drawn at that player's
+own place, half a metre behind its eye, moving with the picture in every frame (`render_foot` 'follow', on by default,
+display only), and while you walk your camera goes on along your walk in the frames between two steps (your HUD and the
+walking menus stay on your view). The figure is an X4 person that walks after its player; it now starts a new walk
+about once a second instead of every 8 steps (each new walk started its walk animation from the first frame and left it
+standing for a step and two steps' way at the next), so its legs keep their stride. Measured with the three forms in
+turn (`'cycle'`, both clients, the PC loaded with other sessions), with the midstep frame (`render_midstep`, a default:
+about two frames a step, 36 to 41 fps here) the other player's figure stood still in 306 / 309 of the frames between two
+steps and its judder was 1.84 / 1.67 without this, 10 / 8 and 0.51 / 0.62 with 'follow'; the walking camera 191 / 280
+and 1.18 / 1.21 without, 12 / 7 and 0.40 / 0.46 with (clients 1 / 2; without the midstep, at 1.1 to 1.2 frames a step:
+the figure 1.27-1.31 without, 0.50-0.59 with, the camera 0.49-0.62 and 0.33-0.41). What stays: the limbs move once a
+step (X4 animates bodies in the step only and, as in the stock game, less often for a body far away: every 1/30 s up to
+20 m, down to 10 times a second at 100 m), and the frame rate the PC gives.
+`RENDER_FOOT` in the client log says what ran; `native_gate_render_foot_rows = true` writes a row per drawn frame (the
+camera, each figure's drawn place and its player's place, its animation, the frame's presentation time), and
+`tools/dev/walk_trace.py CLIENT1.log CLIENT2.log [--mode follow]` reads them: frames per step, frames that stood still
+while the walk went on, the judder of the camera and the figures, a figure's steps back and how far behind its player
+it walks, and how often the script asked the figure for a new walk.
+
+**Jumping on foot** (27 Nov: a player that jumped went up in its own view only; its figure stayed on the floor for
+everyone else). X4 9.00's jump (the jump key, input state FP_JUMP) moves only the player's character controller: about
+0.55 m up and 20 steps (0.67 s) in the air, with a jump and a landing sound; X4 has no jump, fall or landing animation for
+any body (none in its character data, the players' own included). So another player's figure now goes up and down with
+that player's own height, in every frame between the steps (`render_foot` 'follow', on by default, display only): while
+the player is in the air the figure is drawn as high above its floor as the player is above its own; its legs stay
+X4's (standing or walking). Your own view while you walk is drawn on along your walk between the steps; at the step you
+land it now goes on along the floor only, not on down (before, the eye went up to 6.5 cm below where X4 puts it for a frame
+at each landing, more after a longer fall). Station test `tools/dev/station_walk_test.py run --scenario jump` (two clients meet on a
+dock, player 2 jumps four times, then player 1): on each client every jump of the other player was drawn 0.553 m high,
+as high as that player rose, starting at the tick the jumper's own camera rose, in 163 and 194 frames of the jumps
+(clients 1 / 2), in sync at all 4,428 ticks. `walk_trace.py` lists each jump (`jumps`: steps in the air, the player's
+rise, the figure's lift); `RENDER_FOOT ... jump=` counts floors, samples in the air, frames drawn lifted and the highest
+lift (mm).
+
+**Your own figure is not in your crosshair** (27 Nov: in the rooms test player 2's click at the transporter opened no
+menu: its crosshair had named its own stand-in figure, "Talk" with the figure's panel, standing in front of it after the
+guide walk; it happened in some runs and not in others). Your client did not draw your own figure, but X4's pick still met
+it. Now your client's pick (what the crosshair names and what a click takes) passes through your own figure as through
+nothing, as in single player where the player has no figure at all; every other player still sees yours and can talk to
+it. The client log says it at the figure's arming: `FOOT_FIGURE_STATUS` (`figure=...`: the picks that passed it), or
+`FOOT_FIGURE_REFUSED ... why=reason@address` when the gate could not install it (then nothing of it is installed, your
+figure is drawn and pickable as before, and the station and action tests count it as a stop). Proofs, 28 Nov: the station
+test's 'jump' scenario turns each player to its held figure and looks down at it: 'crosshair none' 4 of 4 for players 1
+and 2 (the build without it: "Talk" on the own figure); the rooms action test 23 of 23 steps for both players, the
+transporter menu opened and travelled, in sync.
 
 **Your shots at other ships** (24 Nov, every player): a bullet that meets a ship is X4's own hit on every client, so a
 friendly or neutral ship takes the damage too, and the attack counts as yours the way X4 counts its player's
@@ -128,6 +183,143 @@ controls (player 1 lands on foot inside and walks to the seat). `PILOT_FIRE_STAT
 **Avoid:**
 
 - SETA (time acceleration): untested under the gate. (The Pause key is refused since 11 Nov, see above.)
+
+### Chat (built 27 Nov)
+
+Press **/** to talk to the other players: an edit box opens low on the left of the screen, **Enter** sends the line,
+**Esc** closes the box. It is the key left of the right Shift on a US keyboard, the same key on any other layout (X4 9.00
+binds nothing to it; Enter is X4's own interaction key). Every player sees each line a moment later with the sender's
+name in the colour of its slot (the players' colours, below); lines fade after 12 seconds and all come back while the
+box is open. While the box is open the ship flies on as it was and X4's keys do nothing (typing goes into the box).
+`/me waves` writes an action, `/name Vex` changes your name (the profile keeps it; until then you are "Player K"),
+`/help` lists both. A line has at most 200 characters, and at most 5 lines go out in 10 seconds. The same box says when a
+drop-in player joined, a player left or was dropped, and when the session ended for you. The chat works in flight, on
+foot, over the map and over Escape's Multiplayer session page (X4 shows at most five frames at once: a menu that needs
+all five, such as the map with a question dialog while a tutorial hint box shows, hides the chat until it closes). Every
+run folder keeps the session's chat in `chat.log`.
+Tests drive it with the UI replay script ops `chat`, `chat_me`, `chat_name`, `chat_open`, `chat_type`, `chat_send`,
+`chat_close`, `chat_look` (tools/dev/native_gate_chat.lua); `release_check.py chat` is its live check (`--keys` also
+presses the real keys in client 1's window: while it types, the file `X4LS_FOCUS_HOLD` names keeps `--never-focus` from
+taking the focus back).
+
+### Every player in its own colour (built 27 Nov)
+
+On your screen every other player's ship is drawn in that player's colour, the same as its name in the chat: player 1
+lime, player 2 violet, player 3 rose, player 4 mint, player 5 lavender, player 6 teal, player 7 indigo, player 8
+raspberry (colours X4 does not use on its HUD, radar or map, see the table). That is its HUD target bracket, its icons, its distance and speed
+text and, when obstructed, the darker variant; its icon on the HUD radar and on the map; and its row in the map's
+lists and the map's info header. A player on foot has its stand-in figure coloured the same way. The ships a player's
+ship commands (its fleet: wingmen, subordinates) take a lighter tint of that player's colour (30 % of the way to white).
+Your own ship, and your own fleet, stay as X4 draws the player's own (green). The slot colour wins over the HUD's
+faction-colour option; with the map's faction-colour filter on, the map shows faction colours for every ship (players
+included), as X4 does.
+
+The players' colours (user, 27 Nov: colours the game does not use; `K.PLAYER_PALETTE` in
+`tools/dev/native_gate_ui_replay_core.lua`, the chat takes the same list). X4 9.00 colours its HUD, radar, map and map
+lists from 490 colour mappings (`libraries/colors.xml`: relations, factions, missions, guidance, highlights, the holomap,
+the target monitor, the chat authors) in eight hue families at many lightnesses: green, yellow, amber, orange, red,
+magenta, azure and cyan, besides white and greys. Each player colour sits in a hue X4 leaves empty: its OKLab hue is at
+least 14 degrees from every hue of those mappings (the gap below) and it is at least 0.08 (OKLab distance, about 8
+just-noticeable steps) from every one of their colours; the eight are 0.117 or more apart from each other.
+
+| Slot | Colour | RGB | Its hue lies | Nearest X4 colour (distance, hue gap) | Fleet tint |
+|---|---|---|---|---|---|
+| 1 | lime | 190,245,0 | between X4's yellow and green | green_bright 77,255,77 (0.088, 14.7 to yellow_dark) | 210,248,77 |
+| 2 | violet | 165,85,235 | between azure and magenta | magenta_dark 179,0,179 (0.124, 20.9) | 192,136,241 |
+| 3 | rose | 255,60,135 | between magenta and red | red_bright 255,77,77 (0.087, 15.1) | 255,119,171 |
+| 4 | mint | 90,235,170 | between green and cyan | green_very_bright 153,255,153 (0.083, 15.8) | 140,241,196 |
+| 5 | lavender | 195,170,255 | between azure and magenta, light | magenta_very_bright 255,153,255 (0.097, 29.2) | 213,196,255 |
+| 6 | teal | 0,160,120 | between green and cyan, darker | cyan_dark 0,175,179 (0.087, 22.4 to green) | 77,189,161 |
+| 7 | indigo | 95,100,255 | between azure and violet | azure 0,149,255 (0.120, 25.5) | 143,147,255 |
+| 8 | raspberry | 200,40,110 | between magenta and red, darker | red_dark 179,0,0 (0.125, 18.0) | 217,105,154 |
+
+On dark space every one has a contrast of 4:1 or more against black (lime 16:1, raspberry 4:1; X4's red 5.3:1). On a
+bright planet (Mars, about 200,110,60) the light ones stand out by lightness (lime 2.8:1, mint 2.4:1) and the darker
+ones by hue only (violet, rose, indigo, raspberry 1.1 to 1.4:1), as X4's own red and azure do there (1.1:1, 1.2:1). Colour-blind vision (protan and deutan simulated): the first five slots stay apart (the closest
+pair, lime and mint, 0.124); with six players rose and teal come close for deutan vision, with seven or eight violet and
+indigo for both. The slots are ordered so that the usual sessions of two to five players get the colours that stay
+apart. Under protan or deutan vision lime looks like X4's own green and yellow, and violet, indigo and lavender like its
+azure, as X4's own relation colours look alike to them.
+
+How (`native_gate_player_colours`, a session default, Windows gate, `lockstep_player_colours.h`; presentation only,
+nothing reaches the simulation):
+- X4 9.00 picks the HUD bracket colour in `ui/core/lua/targetsystem.lua`, in the HUD's own Anark Lua state, from
+  `config.relationColor[status + 1]` with the status from `GetRelationStatus4` (its only caller; 5 = the player's own
+  property, green, which every player's ship is in coop). The gate puts 16 more entries into that state's
+  `config.relationColor` (statuses 7..22: the 8 players' colours and their 8 tints, each a copy of X4's own-property entry in
+  the slot's colour) by running the probe's chunk there itself at the target system's first `getElapsedTime` call
+  (the Anark scripts' C function, hooked at its entry; marker `X4LAN_PCOLOUR`), and answers `GetRelationStatus4` with
+  6 + code for the objects of this client's set, only while the calling target system has the entries.
+- The map's and the radar's icons take their colour in 0xdb6770 (`U::UniverseMapBehavior`, the radar is built on it):
+  for the set's objects, an answer that is one of the palette's relation colours becomes the code's colour with X4's
+  alpha and glow (the faction-colour answers stay X4's).
+- The map's lists and info header: the probe wraps `menu_map`'s `getContainerNameAndColors` and `getObjectColor`.
+- The set: every half second each client's probe names every other slot's ship (`gate.pilot_ship`), the ship its player
+  is in, its player entity and its stand-in figure (code = slot), and the ships those ships command (`GetSubordinates`,
+  code 8 + slot); this client's own player's objects never. Rows: `PLAYER_COLOURS_ARMED colours=...`,
+  `PLAYER_COLOURS_SET slot= objects= codes= ids=`, the status `PLAYER_COLOURS armed= set= sets= checks= injected=
+  failed= hud= rel= held= map= kept= why=` (`injected` the target systems that took the entries, `rel` the HUD's new
+  answers, `held` answers left X4's while the caller had no entries, `map` the map's and radar's answers). On another
+  build the hooks refuse (`PLAYER_COLOURS_REFUSED`) and X4's colours stay.
+- Test ops: `slot_face` (MD `SlotFace`, a fixture in every plan: slot K's ship ahead of another's, looking at it),
+  `colour_look` (the status and, with the map open, the map's colour of each slot's ship), `map_zoom` (the open map's
+  camera at a distance from the own ship). `release_check.py colours --players 2|3` is the live check, with
+  screenshots of every window in flight, with a target and on the map.
+- Live (27 Nov, gate 457fb0dd, with the first colours, the chat's: green, azure, magenta, ...): `colours --players 3`
+  (run 20261127-202335) and `--players 2` (20261127-202655) PASS
+  and in sync: on every client the target system took its entries once (`injected=1 failed=0`), the HUD answered
+  1,259 to 2,280 relation statuses in the slot colours and the map and radar 2,613 to 5,016 icon colours (`held=0
+  kept=0`); each client's set held the other players' ship, entity and figure, never its own. Screenshots: player 2's
+  bracket, distance text and radar icon azure on clients 1 and 3, player 3's magenta on clients 1 and 2, player 1's
+  green on clients 2 and 3; on the map each client's own ship at the centre as X4 draws it, the others azure, magenta
+  and green; the map's list colour of player 2's ship 0,149,255, of player 3's 255,153,255. Not shown in a run yet: a
+  figure on foot (its ID is in the set) and a fleet's tint (the cadet start has no subordinates).
+- Live with the players' colours (28 Nov, gate a4331acb): `colours --players 3` (run 20261128-021534), `--players 2`
+  (20261128-022038) and `chat --players 2` (20261128-022327) PASS and in sync. Every client: the target system's entries
+  once (`injected=1 failed=0`), up to 2,520 HUD answers and 5,370 map and radar answers in the players' colours
+  (`held=0 kept=0`). Screenshots: on client 1 player 2's bracket, distance text and icons violet and player 3's rose; on
+  client 2 player 3 rose and player 1 lime; on client 3 player 1 lime and player 2 violet; on the maps the other players'
+  icons violet, rose and lime, each client's own ship as X4 draws it; the map's list colour of player 1's ship 190,245,0,
+  of player 2's 165,85,235, of player 3's 255,60,135; in the chat Vex's name lime and Lior's violet.
+
+**Death lines (built 27 Nov, on with the chat).** When a player's ship is destroyed, everyone sees one line in the chat
+box, at the same moment, as in Minecraft: "Lior was killed by Xenon M", "Vex was killed by Kessa", "Tobi was killed
+by the Tide", "Kessa died". The names are the players' chat names in their slot colours and X4's own names of the killer
+ship and its owner (in each player's own language; X4's "XEN M" reads "Xenon M", a ship without that prefix "Nova of
+Argon Federation"), of the sector for a hazard, and of the Tide (X4's text). The other
+lines: "... crashed into ..." (a collision with a ship or station), "... died in a collision", "... was killed by a hazard
+in <sector>" (a region's damage outside the Tide's systems), "... ran out of air", "... was destroyed with their ship"
+(self-destruct), "... was killed" (the killer is gone already), and "Kessa's ship was destroyed [by ...]" when the ship
+went while its player walked. How it works: the gate's death pass sees the death at the same tick on every client
+(`die:k` / `lost:k`), and X4's own KillEvent for that ship gives the kill method and the killer
+(`lockstep_pilot_death.h` `pdeath_cause_note`, read only, `gate.pilot_death_cause`); every client builds the line from those
+facts in its probe frame at that tick (`native_gate_chat.lua` `M.death_frame`; the cause and the wording are
+`native_gate_chat_core.lua` `K.death_cause` / `K.death_line`), so no client sends anything and nothing reaches the
+simulation. A kill event that X4 delivers after the pass is waited for up to 10 ticks (then the line says "died"). The
+Tide is X4's kill method 6 (area damage) with the sector as X4's killer (a region's damage field names the sector it
+lies in: live 27 Nov, Avarice I and IV; or no killer, method 6 or 0) in Avarice I, IV or V (`cluster_500`: the DLC's only
+damage field there is the Tide's region `wave_active`, which deals damage only during the wave); the same kill in
+another sector is "a hazard in <that sector>" (the base game's radiation field: "in The Void"). One line per death: a
+slot stays dead until its respawn, and its spacesuit's end makes no line (slot 1's eject suit killed with X4's player in
+it is still the game-over guard's stop 163). A death on foot still ends the session (stop 163,
+no line). `native_gate_chat = {deaths = false}` turns the lines off. Rows: `CHAT_EVENT ... kind=died cause=<code>`
+(the line, the same on every client) and `CHAT_DEATH` (its facts); `chat.log` keeps the lines. Test fixtures: `hostile`
+without a name keeps X4's own ship names, `tide` brings Tides of Avarice's Tide (the celestial body's warning, X4's
+60 s transition, then the wave); `release_check.py death` is the live check.
+Live (27 Nov, gate 84282651, two clients on the cadet session, `release_check.py death`): run 1 (plan with Windfall I,
+4 min): "Vex was killed by XEN M of Xenon" at tick 2,627 and "Lior was killed by the Tide" at 6,588 on both clients,
+the same facts on both (X4's kill method 8 and the Xenon's runtime ID; for the Tide method 6 with the sector Avarice I
+as X4's killer), in sync, census equal at all 13 captures; in Windfall I the Xenon chased that sector's own ships and
+never player 2's. Run 2 (Windfall IV for both, the Tide asked for at the start, "XEN M" read as "Xenon M"): "Lior was
+killed by Xenon M" at 2,146, "Vex was killed by Xenon M" at 2,308, "Lior was killed by the Tide" at 4,055, the same
+lines and facts on both clients, chat.log with all three; the census of 2,400 differed in the timing domain of three
+ShipSmall objects of the battle (the Xenon fighters' nav keys), equal again from 3,000 to the end. The death lines'
+only effect on X4 there: one UI query of a lazy update at 2,308, skipped by `native_gate_ui_lazy` 'key' on both clients
+(`UI_LAZY lua=0/1/0` on both). The control (28 Nov, the same plan with `native_gate_chat={deaths=false}`: the same
+deaths at the same ticks, no line) split at the same census, 2,400, in the same three objects, equal again from 3,000 to
+9,000: the split is the plan's battle (player 2's saved ship, dead at 2,146, and two of the second group's Xenon), not
+the death lines. Release check satellite with two clients on the same build (28 Nov): PASS 15/15, in sync, census equal
+at 7 captures. Screenshots: `.local/release-check/results/death-2p-*` of the branch's tree.
 
 ## When something goes wrong
 
@@ -1753,6 +1945,8 @@ python tools/dev/release_check.py satellite --gate-dll <dll> --players 3 --locks
 # the same on the session a hosted game of the cadet start made (the Host form's Start, x4ls host --base-start)
 python tools/dev/release_check.py satellite --gate-dll <dll> --players 2 --locks \
     --hosted <kit>/sessions/host-x4ep1_gamestart_terran1-2p-coop-<dll8>-n
+# the chat's death lines: player 2 and player 1 killed by Xenon fighters, player 2 by the Tide in Avarice I
+python tools/dev/release_check.py death --gate-dll <dll> --players 2 --locks
 # all three; and the verdicts again from finished runs (no X4)
 python tools/dev/release_check.py all --candidate <dll> --baseline <dll>@<commit> --save ... --session ... --recipe ... --locks
 python tools/dev/release_check.py report perf|missions|satellite RUN [RUN ...]
@@ -1767,13 +1961,20 @@ python tools/dev/release_check.py perf-logs BASE_CLIENT.log CAND_CLIENT.log [--b
   leaves the queue once it holds its slots. `--lock-slots a,b` limits a run to some slots. While `USER-PLAYING.txt`
   exists no X4 starts at all; with `--beside-user` (only when the coordinator has opened them) x4-a and x4-b may be
   taken, one `--solo` X4 or the pair, while x4-c and x4-d stay closed and no three-client run starts. A capture (`x4ls new-session`) waits for any other X4 on the capture profile 45841 and
-  holds `C:/x4ls-locks/capture-45841` meanwhile. Without `--locks` give `--first-profile`. A file `.local/release-check/PAUSE` in this checkout holds every
+  holds `C:/x4ls-locks/capture-45841` meanwhile. Without `--locks` give `--first-profile`. While a `*-RECORDING.txt` file is in `C:/x4ls-locks` (a video being
+  recorded) no run starts, nor while the latest `UPDATE` note about the showcase in `PROFILES.txt` says PRIORITY and not
+  DONE. A file `.local/release-check/PAUSE` in this checkout holds every
   new run of it (the one in progress goes on) until it is removed: the slots go to another agent's runs meanwhile.
+  A paused pair run keeps its line in `want-both.txt`: at the head it stands right behind the next line (that run goes
+  first), and once the pause is lifted it is at the head again (27 Nov: the pause took the line out, and the run came
+  back at the end of the queue).
 - **Disk.** No run starts with less than 8 GB free on the drive (`--min-free-gb`; it waits before taking its
   slots). After its verdict a run keeps `release-check-report.txt` (the verdict), the census records
   (`x4lan-census-*.txt`), the crash notes and the relay's summaries; its raw X4 logs, saves and relay journals are
   removed (`--keep-logs` keeps them, for a diagnosis). A perf run keeps its profile (`release-check-profile.json`),
   which `report perf` reads when the logs are gone.
+- **One run per tree.** A checked-out tree has one launcher session state: a second `x4ls play` from it stops the
+  first run's session (its X4 exit with code 15). Runs of one tree wait for each other (`.local/release-check/tree-locks`).
 - **Never run the Python suite in a tree whose session is live.** The launcher tests stop the session recorded in
   that tree's `.local/x4ls/session.json`, and every X4 of it exits with code 15 at the same moment, without a crash
   note (25 Nov). A run does not start while a `unittest`/`pytest` process runs from its tree (it waits, and after 30
@@ -1788,9 +1989,29 @@ python tools/dev/release_check.py perf-logs BASE_CLIENT.log CAND_CLIENT.log [--b
 - **perf.** The same save is continued by each build's own `x4ls continue` with `native_gate_probe_profile=true` and
   `native_gate_frame_timing=true`, and every build plays the same plan (each minute: throttle up, the travel drive on
   for 15 s, a yaw turn, the guns fired ahead). Measured from tick 600: per tick, the simulation thread's frame and
-  the gate's pre-step work (`FRAME_TIMING sim_us + pre_us`); per render-only frame, its period (`rframe_us`); ticks
+  the gate's pre-step work (`FRAME_TIMING sim_us + pre_us`); per render-only frame, its period (`rframe_us`); per
+  shown frame, the time between frames on screen (`shown_us` = 1 / (ticks per second x frames drawn per tick), the
+  frames being the step's own plus RENDER_DISPLAY's `render_frames`: render-only and midstep frames); ticks
   per second from the relay's `released_at` stamps (X4's own log stamps are game time, paced, and useless for this).
-  and the processor time per tick of all of X4's threads (sampled every 5 s against the relay's tick: the measure
+  The per render-only frame figure decides only when both builds drew about as many render-only frames (at least 500
+  each in the window and within a factor of 2): a build with a midstep frame in every step has few left, those of the
+  steps that leave room, another sample than the baseline's (27 Nov, rk21: 4,600 and 2,100 against 1,200 and 50, a
+  "+96%" from 50 frames while the build showed 37% more frames); then the per shown frame figure decides.
+  Baselines can be named (`--baseline rk20=DLL@COMMIT`), and a measure can be judged against one of them only
+  (`--judge MEASURE[,MEASURE...]=NAME`; against the other baselines it is reported as `info`). `--rule rk22` is the
+  rk22 release's judging (the coordinator, 28 Nov): ticks per second, processor time per tick and the per tick time
+  against rk20, the last release without the midstep frame; the per shown frame time against rk21, the first with it;
+  each with the usual 10%. `report perf` takes the same (`candidate=RUN rk21=RUN rk20=RUN --rule rk22`).
+  The shown frames decide against rk21 only where rk21 itself ran at 95% of the tick rate or more (the coordinator,
+  28 Nov): below that the game is behind, rk21's midstep gives its frames up by design (game speed before extra
+  frames), the row says `info` with rk21's pace, and the speed against rk20 decides alone (the rk9 save solo: rk21 at
+  27.7 of 30 ticks/s). The tick rate is the run overlay's `native_gate_tick_hz` with the session defaults.
+  A perf measurement counts only with no other X4 on the PC: a run waits up to 10 min for other X4.exe to end and then
+  refuses, the processor samples name every other X4 every 5 s, and a run another X4 ran beside in its measured window
+  does not count (a `FAIL a PC without other X4` row, exit 2; `--beside-other-x4` reports it only). Hold every slot
+  other runs may use: a solo perf takes x4-a, x4-b and x4-d together (28 Nov: rk22's first solo series ran beside a
+  pair and a third X4 of another tree and was void).
+  Also measured: the processor time per tick of all of X4's threads (sampled every 5 s against the relay's tick: the measure
   the other programs on the PC disturb least). FAIL when the candidate is more than 10% slower than a baseline in any
   of these. A run without timing rows (its X4 never reached the session) stops the series. Then the largest differences:
   every timing field of every status row (the means of the levels, the per-tick rates of the cumulative ones such as
@@ -1813,8 +2034,10 @@ python tools/dev/release_check.py perf-logs BASE_CLIENT.log CAND_CLIENT.log [--b
   (`--offer`, default "Defenders", the Terran story's first mission from `Story_Yaki_P<k>`) appears for that player and
   is accepted (`rc_accept` takes an offer of this player's or nobody's only: the lists show every player's offers),
   then listed as its mission. Offers of other players in a client's list are named as a note. Also in this run, the
-  quick checks: Shift+A right after the continue (the look before and after the key: with an active mission that has
-  an objective target, the autopilot must fly) and the HUD's speed number around a travel drive
+  quick checks: Shift+A right after the continue (the look before and after the key, and `rc_state` every 3 ticks
+  between them: with an active mission that has an objective target, the autopilot must fly; X4's own autopilot ends
+  by itself at once within its approach distance, so it passes when it was on at any row: 27 Nov, player 1, the
+  objective at 431 m, on 15 ticks and off with 6 m flown, in stock X4's own `move.autopilot`) and the HUD's speed number around a travel drive
   (`native_gate_own_throttle_rows=1`, no key held: within 2% of the simulated speed while that stays within 2% over
   ±10 ticks, within 10% while it changes by less than 1% a tick; three such rows in a row, or off rows in more than a
   tenth of the steady ones, FAIL).
@@ -1847,7 +2070,10 @@ python tools/dev/release_check.py perf-logs BASE_CLIENT.log CAND_CLIENT.log [--b
   shows the weapons of its active group as active (`GetWeaponDetails3`'s flag, what the panel colours by), next to
   player 1's; and one player after the other is put 1 km and then 10 km from the next player's ship with that ship as
   its target: in weapon range near, out of it far (`IsTargetInPlayerWeaponRange`), the aim assist state as player
-  1's. X4's own lead mark stays on screen out of range (an X instead of the circle, measured 25 Nov), so the range
+  1's. Every player first stops its ship (X4's stop key, 450 ticks before the first placement): the placement keeps a
+  ship's speed, and a ship still slowing from the travel drive was 2 to 3 km from its target 2 s after a 1 km placement
+  (27 Nov, three players: out of the cadet fighter's 3.2 km for players 1 and 3, in it for player 2, by chance). The
+  distance X4 measured at each look (`rc_state` right after it) is in the row. X4's own lead mark stays on screen out of range (an X instead of the circle, measured 25 Nov), so the range
   answer, not the mark's visibility, is what is compared.
 - **Not covered (yet).** A scripted run is not a person: what a person sees is covered only where a row says it (the
   panel's drawn colours, the mark's shape, the mouse steering under the autopilot).
@@ -1975,6 +2201,73 @@ Run on rk18 (p2all 2dd91b85: rk17 with the speech line kept at its text length o
 - Milestone saves: player 1's M1 save was refused by X4 three times (`MILESTONE_SAVE_FAILED`/`_RETRY`,
   `why=is_saving_possible`, player 1 out in the spacesuit after the repair) and made on the fourth try, 900 ticks
   late, at the same tick on every client; the other players' saves went at once.
+
+Run on rk19 (p2all 92789912: rk18 with the in-place take, the host start picker and the Multiplayer page redesign;
+no native change, the gate DLL is rk18's c7c7ece3; no perf run for that reason; 26 Nov):
+
+- **missions, rk9's save continued, two clients: PASS** (21 of 21), as on rk18: each player's own missions only,
+  the story offer accepted for player 2, Shift+A after the continue, both players' HUD speed within 2%, the weapon
+  panel and the lead mark's range as player 1's, in sync to the end.
+- **satellite on a hosted session, two clients: PASS** (15 of 15): `satellite --hosted` on the release kit's own
+  session of a game hosted at the Terran cadet start (`<kit>/sessions/host-x4ep1_gamestart_terran1-2p-coop-c7c7ece3-n`):
+  M1 for both players on both clients, each player's lines on its own client only, every census equal. Player 1's M1
+  save waits for X4 to allow saving, as on rk18.
+- Known issues, found while recording the showcase video and present in rk18 and rk19 alike (fixed separately; the
+  satellite plan does not reach them): stop 223 (the sound scope) while two players walk on a station, and the probe
+  stop "native dock controller requires docking state capture" when player-owned ships dock where players dock.
+
+Run on rk20 (p2all f370035a: rk19 with the stop-223 fix, a player walking onto a dock no longer stops the client, and
+the defaults banner fix; gate DLL 7a973194; 26 Nov; rk19's last two satellite runs were dropped for it):
+
+- **satellite, two clients: PASS** (15 of 15) and **three clients: PASS** (22 of 22; x4-c lent): M1 for every
+  player on every client, each player's lines on its own client only, every census equal (37 and 43 captures),
+  missions and objectives each player's own.
+- **missions, rk9's save continued, two clients: PASS** (21 of 21), as on rk18 and rk19.
+- **satellite on a hosted session, two clients: PASS** (15 of 15), on the rk19 kit's session of a game hosted at the
+  Terran cadet start (no rk20 kit yet): M1 for both players on both clients, speech owner-only, every census equal.
+- **perf, rk18 against rk20** (one round, `--solo 1`, other agents' X4 beside): PASS. Per tick 34.8 to 35.3 ms
+  (+1.4%), per render-only frame 1.59 to 1.62 ms, 28.4 to 28.2 ticks/s, processor time per tick 42.3 to 42.1 ms.
+
+Run on rk21 (p2all e52c1ee2, gate ede5aa01; 27 Nov), the first missions check with three players (a periodic save of the
+three-player satellite run, c3-t7200, continued): 22 passed, 7 failed. Three of the failures were looked at with one X4
+each (`--solo`, x4-d) and a read-only op of the release check, `rc_state` (the autopilot, the active mission and its
+objective's distance, the soft target's distance as X4 measures it and `IsTargetInPlayerWeaponRange`), every 3 to 6
+ticks; rk20 (gate 7a973194, tree f370035a) answers the same on the same save in all three, so none is an rk21 regression:
+
+- **Players 2..N had no active mission after the continue** (the save named theirs: active=4:plot and 5:plot).
+  `CONTINUE_ACTIVE name=c3-t7200 missions=0 slots=2:saved_gone:-:-,3:saved_gone:-:- restored=0`: the probe gave them
+  back before the first tick, and X4's mission list is still empty there (from tick 1 on it is there, in save order:
+  index 4 is player 2's Essential Work, 5 player 3's). The two-player check on rk9's save passed only because its story
+  offer is made active later (`rc_activate`). Fixed: at the continue's claim tick 32, right after the saved claims, on
+  every client, by a new gate call (`gate.mpp_active_set`; docs/LAUNCHER.md). With the fix, one X4 as player 2:
+  `CONTINUE_ACTIVE name=c3-t7200 tick=32 missions=5 slots=2:saved:710691:plot,3:saved:711222:plot restored=2`, player
+  2's own Essential Work active from the first look, its objective 2,358 m out, Shift+A flies there.
+- **Shift+A, player 1, objective at 431 m: "the autopilot is off"** is X4's own autopilot: on at the key, ended by
+  `move.autopilot` 15 ticks later (its move_to at its approach at once; 6 m flown), so the look 90 ticks after the key
+  saw it off. rk20's passing case had its objective 4 km out. The check now passes when the autopilot was on at any row
+  from the key to the next look.
+- **Lead mark range false at 1 km for players 1 and 3**: the placement keeps the ship's speed, still about 2 km/s after
+  the travel drive, and the ship flew through its target: X4's own distance at the "1 km" look was 2,989 m, at the
+  "10 km" look 5,702 m (both builds); the cadet fighter is in range to about 3.2 km (true at 3,129 m, false at 3,262 m).
+  Player 2's pass was chance. Every player now stops its ship (X4's stop key) 450 ticks before the first placement;
+  with it, one X4 as player 2: 1,000 m and 10,000 m at the looks, in range near, out of it far.
+- The two story-offer rows (players 2 and 3, "never offered") are not for a cadet save: `story_yaki.xml` begins for the
+  cadet start only after GS_Terran1's chapter 2 and ten minutes, for player 1 too.
+- **The fix, proved** (contrib/ferrite-mis3 fb5f8507: the two fixes merged with p2all 40efb724, nav mesh 'async' and
+  render_midstep defaults; gate DLL a715fae0; x4-a + x4-b + x4-c lent; 27 Nov):
+  - missions, three clients, the same save: 31 passed, 2 failed, the two story-offer rows above. `CONTINUE_ACTIVE
+    ... tick=32 missions=5 slots=2:saved:710691:plot,3:saved:711222:plot restored=2` on all three clients; each
+    player's own active mission at every look and its objective marked; Shift+A: player 1 "flew (on 15 ticks, then X4
+    ended it at 425 m: its arrival)", players 2 and 3 fly (objectives 2,358 m and 12,161 m out); the lead mark in range
+    at 1 km and out of it at 10 km for all three (measured 1,000 m and 10,000 m); HUD speed, weapon panel, own missions
+    and world counts as before; in sync, census equal at 15 ticks. Player 3's HUD speed had 2 rows off at the stop key
+    (tick 1,892: simulated 157 m/s, shown 139: the HUD's stop shown a tick before the simulation's), within the rule.
+  - missions, two clients, rk9's save: PASS 21 of 21 (`CONTINUE_ACTIVE ... missions=3 slots=2:none:-:-`: player 2 has
+    no mission of its own in that save; Defenders of Sol offered and accepted at 11,290; Shift+A for player 1 at
+    4,003 m; the lead mark measured 1,000 m and 10,000 m).
+  - Gate C tests (`build_native_gate.py --test --native-image`) pass; Python suite 2,943 tests, 1 error (the Linux-only
+    shm test, os.geteuid), 105 skipped on Windows. Not run: the satellite checks (new sessions: no continue, and the
+    satellite plan has none of the changed ops), the Linux gate, two PCs, a hot join into a continued session.
 
 ## Mission types, tested without a person (built 16 Nov; two clients on one PC)
 
@@ -2792,6 +3085,434 @@ python tools/dev/action_tests.py plan trade
     fixture's state sampling has no docking state in a play session). The dock order is tested on other ships.
   - Not tried: three or more players, factions mode, a hot join during any of this, the Linux gate, two PCs.
 
+
+## Story calls: on their own player's monitor only, with the caller in the picture (26 Nov; one and two clients on one PC)
+
+The showcase takes of 26 Nov showed two faults of the comm monitor ("Incoming call"):
+
+- **Another player's call on your monitor.** On the Teladi start (`x4ep1_gamestart_dlc_mini_02`, its story "The
+  Envoy"; player 2 in a Teladi destroyer of its own, no story copy for player 2) the calls of Brend Sobert and Franca
+  d'Aldrino, with their subtitles, were on both clients. Player 1's story was nobody's in that session form: a session
+  named the stock story scripts for player 1 (`native_gate_plot_first`) only when another slot played a copy of them.
+  Now every session names the base start's own story for player 1 (the spec's and the session's `base_story`: the
+  scripts with a cue `module="<base start>"`, GS_DLC_Mini_02 and Story_Unbihexium here, GS_Terran1 for the cadet,
+  and the plots after that story, Story_Yaki; a session made before 26 Nov gets the same from its base start), unless
+  a slot claims the stock script itself. Its frames, and the use cases its frames begin (the call itself runs in
+  `md.NPC_UseCases`), are player 1's: the call, its lines and its subtitles on client 1 only, its mission in player 1's
+  lists only, and its listeners hear player 1 only, as for a copy session's.
+- **Noise instead of your own caller.** Both players on the Terran cadet story (the probe and missions takes): each
+  player's monitor showed its own Haile Shinamon, but now and then "Incoming call: Haile Shinamon" over noise. Part of
+  it is X4's own: every call opens with noise for about two seconds before the face (the stock reference below does
+  the same). The other part was the gate's: X4 keeps one notification cutscene at a time, and the gate starts every
+  call's picture on every client (`lockstep_md_media.h`), so one player's call ended the other player's running
+  picture on every client, and that owner's monitor was left with the caption over noise to the end of its call.
+  Now one picture per monitor: a call ends the pictures of its own player and the
+  everybody's ones, not another player's; another player's picture is still started on every client (the dialogue
+  waits for its ready event) but renders to a texture name without the GFX system's `-rendertarget` suffix, which X4
+  never renders. The cutscene manager's current notification cutscene (+0xa8) stays the same on every client, the
+  newest picture: X4's request to speak skips the comm delay (about 0.7 s before a line starts) for a speaker who is in
+  that cutscene, so it is simulation input. A first form set it to each client's own picture, and player 1's Envoy
+  line started 22 ticks later on client 2 than on client 1 (the session split 75 ticks later; the cadet's satellite
+  check split at tick 429 the same way). When the newest picture ends while another player's still runs, that one
+  becomes the current one again at the next frame, on every client. Status `MD_MEDIA ... hidden=<starts>
+  connected=<refills>`.
+- **An empty chair instead of the caller.** The Envoy calls use the cutscene key `ShowPilot`
+  (`libraries/parameters.xml` npcdummy: a speaker without a place of their own, put into the pilot seat of the anchor
+  macro `cutscenecore_talknpc_02` in a black zone; `cutscenes/show pilot.xml`, an animated camera). The gate's
+  stand-in for the call's camera (`lockstep_view_cameras.h`: under view points the call's camera raises what it films
+  as X4's does) was anchored at the shot's target, the anchor macro; X4 anchors that camera at the positional of its
+  animation inside it, and the seat with the speaker is raised from there. Anchored at the target, the monitor filmed
+  the empty seat on every client. Now the stand-in takes X4's camera's own anchor (the target only as a fallback).
+  Status `VIEW_CAMERAS ... at=<camera>/<target>`. A still call (ShowNPCFace, Haile in her cockpit) is anchored at its
+  target as before.
+
+Measured (26 Nov, the showcase's Envoy session and its scripted flight, whose step at tick 700 brings Sobert's call
+at about 753 and d'Aldrino's at 1,224; PrintWindow shots of the monitor every 60 to 100 ticks):
+
+- **What stock X4 shows** (one X4, `x4ls play --solo 1` with view points, md_media, cutscene_ready, character_play
+  and shape_order off: X4's own attention, its UI starting the call, its own ready wait): the caller sits in the
+  seat and speaks, Franca d'Aldrino and then Brend Sobert, and a Teladi face call between them.
+- **Before** (one X4, the session defaults, with the base story and the per-monitor change, the camera anchor not
+  yet): both calls on the monitor with their captions, an empty seat throughout (`VIEW_CAMERAS ids=` one anchor for
+  both calls).
+- **After** (one X4, the session defaults, all three commits): Sobert and then d'Aldrino in the seat, speaking, on
+  every shot of their calls; `VIEW_CAMERAS ... at=2/1` (the two ShowPilot shots at X4's camera anchor, the Teladi
+  still shot at its target); `PLOT_FIRST_ARMED scripts=GS_DLC_Mini_02,Story_Unbihexium`; `MD_MEDIA actions=3
+  started=3 ... ui=2/0/0/0/1/2 hidden=1` (the Teladi face call was made in a frame of player 2's, whom the relay
+  stands in for: not told to player 1's monitor, its picture on the hidden texture); 1,840 ticks, no error row.
+- **Two clients, the Envoy session** (gate f5e9d5fe, the three commits): client 1 shows Sobert and then d'Aldrino in
+  the seat, speaking, with their subtitles; client 2 shows its own target monitor and no subtitle throughout (`MD_MEDIA
+  ui=2/0/0/0/0/2` on client 1, `ui=0/0/0/0/2/0 hidden=2` on client 2); every speech row of the two calls at the same
+  tick on both clients (requests 753, 827 and 1,224, ends 827, 1,161 and 1,560), `VIEW_CAMERAS at=2/0` on both.
+  With the showcase's scripted battle (its hostile spawns at tick 750) the session split at 1,594, after both calls
+  had ended (the showcase's own takes of that flight with release rk18 split at 1,735 and 1,865); the same flight
+  without the battle: both calls as above and 1,840 ticks in sync, no error row.
+- **Two clients, both players on the Terran cadet story** (the showcase's cadet session, same gate): each client shows
+  only its own player's Haile Shinamon (calls at 302 and at 551 and 1,082: client 1 shows the first, client 2 the
+  other two; `hidden=2` and `hidden=1`), 2,200 ticks in sync. Each call opens with X4's noise before the face, as the
+  stock reference does.
+- **Release check, satellite with two clients** (`release_check.py satellite --players 2 --locks`, the commits'
+  tree): PASS 15 of 15, M1 for both players on both clients, each player's lines on its own client only, no desync,
+  census equal at 7 ticks. Its first form (the per-client +0xa8) failed there: split at tick 429.
+- Not covered: two players' calls running at the same moment live (the rule is in the C test; neither cadet run had
+  one), a joiner during a call, the Linux gate (no md_media or view cameras there), three or more players live.
+
+## Big battles: a projectile's key the same on every client (26 Nov; two clients on one PC)
+
+Both showcase battles lost sync once the fight was big: the Envoy session's 22 Teladi against 22 Xenon ships around
+the two players (`tools/dev/showcase/plans.py` big_battle; split at ticks 1,594 and 1,650 here, 1,735 and 1,865 in the
+showcase's takes) and the Terran cadet session's Terran against Xenon force at Mars (terran_battle; split at 2,887).
+One cause in both. The hit claims (`lockstep_hit_native.h`, a session default) give every projectile a key at its
+first ray cast; a keyed projectile's hit on a player's ship is blanked in X4's own flight and decided by the claims,
+an unkeyed one's (a beam, a piercing shot, one without a key) is X4's own. The keys lived in a table of 8,192 entries
+addressed by the projectile's memory address, each client's own heap, and an entry stayed 30 s. In a big battle the
+table filled, and which projectiles found an entry, and so got a key, was each client's: one projectile hit player
+1's ship on one client and was blanked on the other. Census every 150 ticks of the Envoy battle: equal to 1,500, at
+1,650 only the health of player 1's bomber and its two weapons apart, at 1,800 player 2's destroyer, its weapons and
+shield generators; `HIT_CLAIMS_STATUS` at 1,800 `full=5680` against `6190`, `keyed=7591` against `7558`, claims
+refused for a missing projectile 6 against 13. The Terran battle: no claim at all, `full=185` against `387` at 3,000.
+Now the table is addressed by the projectile's runtime ID (the same on every client), an entry makes room only by its
+age, and it holds 32,768 entries (about 13,000 projectiles in the Envoy battle's 30 s window): every client keys the
+same projectiles in the same entries, also when a window is full.
+
+## Big battles: the camera anchor out of the census, animated parts on one clock (26/27 Nov; two clients on one PC)
+
+The showcase's third battle (`observe`: player 2 on a Terran destroyer's bridge, player 1's fighter beside it, a Xenon
+force with its destroyer, each player in X4's target view of another ship) split at 2,265 with no full projectile
+table. Two causes, neither of them the battle itself.
+
+- **The census counted each client's own view.** X4's camera anchor (`Universe+0x428`, the save's
+  `<cameraanchor>`, a `camera_anchor_scene_macro` with the HUD's screen positions under it) hangs under what the
+  player watches: the target view connects it to the target. Two players watching two ships hang it under two
+  parents, and the census parted at 2,100 in this one object. The census now reads the anchor and what hangs under it
+  as absent, on both gates (Linux `Universe+0x448`, found from `SetPlayerCameraTargetView` in both binaries).
+- **A turret's deploy ran on two timelines.** The first real difference was one shot more on client 1 at 2,264, from
+  turret `0xa317a` of player 2's destroyer (`WEAPON_FIRE_RNG shots=`). Its target pick at 2,256 checks the arc against
+  the turret's launch frame, read through its skeleton, and that frame was not the same on the two clients with every
+  joint at rest: `(-2.28, 5.34, 7.27)` on client 1, `(-2.28, 2.37, 3.75)` on client 2 at 2,200, moving to client 1's
+  over the next fifty ticks (`WEAPON_CHECK`). The set-state watch (`ANIM_SET_ROW`) named why: X4 moves a finished
+  animation sequence on when somebody next samples it, and starts the next stage at that sampler's own time. Client 1
+  draws the destroyer's exterior from the start and its render pass moved the turret's sequence on at once; client 2,
+  on the bridge, never drew it, and the simulation moved it on at 2,256, inside the arc check itself. Every animated
+  part the simulation reads (turrets, bay doors, fences in the nav mesh) can do this.
+  `native_gate_anim_clock` (a default, stop 249): the sequence goes on at the time its last stage ended, on every
+  client and for every sampler, and a sampler ahead of the game time (the render's display time) does not move it on
+  early. With it the 2,264 shot is gone.
+
+Proof (27 Nov, two clients on one PC, census every 150 ticks, the last 16 captures kept):
+- The Envoy battle (22 against 22), build bs8: in sync to the end, 5,440 ticks, every kept capture (3,150 to 5,400)
+  equal; `HIT_CLAIMS` full=0 and 947 claims applied on both clients. It split at 1,594..1,650 before.
+- The Terran battle at Mars, build bs8: in sync to the end, 5,440 ticks, every kept capture equal. It split at 2,887
+  before.
+- The observe battle, builds bs8 and bs9: the turret shot at 2,264 is gone and the census is equal through 2,100;
+  both runs split later, at 2,373, the same way. At 2,372 a turret of a Katana made at 1,920 shoots on client 1
+  alone. Not solved yet; the lead is the first access of an animated part's animation data, which loads its file
+  lazily (queued, NULL until the loader thread is done) and starts its sequences when the first sampler arrives.
+- The wharf take (`wlapse`), build bs8: the two one-tick mismatches at 4,257 and 4,260 stay (an NPC's character
+  animation starts a tick apart): the character animation system, not these sequences. Open.
+- The release check's satellite run (2 clients, cadet chapter 1 for both players), build bs9 at 1bb13c3b: PASS 15 of
+  15, in sync, census equal at all 7 common captures.
+- The stub at first called its handler from its own page, and a stack walk from inside an advance stopped there
+  (every stack-searched scope blind; an unwind entry for the page did not help `RtlCaptureStackBackTrace`). It now
+  pushes X4's own return address and jumps (bs10, a7f2dd63): full stacks through the sample function in run P8; the
+  satellite run PASS 15 of 15 again, in sync, census equal.
+
+## Big battles: medium and large ships keyed, a body animation started outside a Move (27 Nov; two clients on one PC)
+
+After the animation clock the observe battle still split at 2,373 (bs8, bs9 and bs10 alike), and the wharf take kept its
+two one-tick mismatches at 4,257 and 4,260. Two causes; the suspected one (an animated part's lazily loaded animation
+file) was not either of them.
+
+- **Medium and large ships drew from the frame's word.** The all-ship RNG scope (`native_gate_actor_rng_all`) opens in
+  the ship module's Move entries, U::ShipSmall's and U::ShipExtraLarge's (the battle fixture's classes). U::ShipMedium
+  and U::ShipLarge hold the same Move in their own vtable slots and kept the frame's word: their draws and those of
+  their child walk (weapons, turrets, navigation upkeep) took the word as the frame had left it. The frame's word parts
+  between clients on many ticks by a draw or a few (one client draws once more somewhere earlier in the frame; the next
+  frame's seed hides it), here at 2,284, 2,303, 2,309, 2,311, 2,312 and 2,315. The turret 800807ecdbbd3fae of the Katana
+  8008071765d75af6 (a corvette, a ShipMedium, made at 2,056) rescheduled its weapon-mode update at 2,312 (next = now +
+  1 s + a draw of 0..0.5 s): 0.45 on client 1, 0.03 on client 2. Its next target pick came at another time, and at 2,372
+  it shot on client 1 alone. A read-only watch of the turret every tick from its making (`OBJECT_WATCH`: its words, its
+  two animation timelines and their set, its shoot controller, its skeleton, the Katana's turret list and the round-robin
+  cursor) found nothing apart before 2,312 but fields nobody writes (stale heap contents); the Katana never opened a ship
+  scope (the ship-scope draw watch saw none). `native_gate_actor_rng_ml` (a default): both entries take one wrapper; a
+  fixture actor's Move runs as before, every other medium or large ship's Move runs in the all-ship ship scope (tick,
+  portable ID, Move ordinal; a ship inside another ship's walk continues its stream). Cost in the observe battle: 40,136
+  more keyed Moves, about 300 ns of the gate's own work each, about 3.4 microseconds per tick.
+- **A body animation started outside its NPC's Move ended on each client's own clock.** BODY_CLOCK_ROW with the answers'
+  bits: a station person's motion 0x28 started at 4,210 from outside the person's Move (the Move had asked about the
+  motion before it in the same tick), so the body clock (`native_gate_body_clock`) never noted it and X4's own control
+  decided its end. That control is stepped by what a client draws (from 4,217 client 2's elapsed stood still for a tick):
+  over at 4,256 on client 1 and at 4,257 on client 2, the next play with it, and the runtime IDs of what the person's
+  scripts did then. Now the asks inside a Move record which body a character belongs to, and a play in the simulation's
+  own scope outside any Move is noted for that body.
+- **Not the cause: an animated part's animation file loaded lazily** (`native_gate_anim_load`, an opt-in, stop 250).
+  During play X4 makes a part's animation set without its file when the file is not resident (it only queues it) and
+  loads it at a later read, when the loader thread is done and whoever reads first (a drawing client's render, the other
+  client's simulation). With 'sync' the making, the reader and an instance's init load the file through the engine's own
+  bounded synchronous load first, on the simulation's thread. The observe battle's turret had its set loaded on both
+  clients from its first tick; no run here needed it, and the loads cost frame hitches when ships are made (the observe
+  battle 186..191 loads, the longest 247 ms; the wharf take 169, 265 ms). 'observe' writes ANIM_LOAD_ROW only.
+- A mixed (Windows and Linux) session turns `native_gate_actor_rng_ml`, `native_gate_anim_clock` and
+  `native_gate_anim_load` off on Windows: the Linux all-ship scope keys ShipSmall and ShipExtraLarge only, and neither
+  animation module has a Linux twin yet.
+
+Proof (27 Nov, build ld8 at 7a3bbe5c, two clients on one PC, census every 300 ticks in the observe battle and every 150
+in the others, the last 16 captures kept):
+- The observe battle to its end, 3,550 ticks, three times (O1 and O2 still with `native_gate_anim_load` 'sync', O3
+  without): in sync, every common census capture equal (12 of 12 each). It split at 2,373 before.
+- The Envoy battle (22 against 22) and the Terran battle at Mars, 5,440 ticks each: in sync, 37 of 37 captures equal.
+- The release check's satellite run (2 clients, cadet chapter 1 for both players) at 36d65456: PASS 15 of 15, in sync,
+  census equal at all 7 common captures.
+- The wharf take on these defaults (build ld9, 25aecf76): in sync to 5,080; the body clock noted 63 plays made outside a
+  Move (`outside=63/1`).
+
+### An effect and the combat check off the simulation's word; scene A where view point 1 is (28 Nov)
+
+- **One client's effects and combat check drew inside a keyed ship scope.** The draw totals of one keyed scope stood 17..20
+  apart in the observe battle (6 in the Mars battle) with equal scope counts: a destroyer's hull-hit effect drew more
+  elements on the client that drew it (SpawnEffect 0xd73e00 from Defensible::vfunc150, 0x4cf07d), and the combat check
+  of an attacked player (0x70d280, its music track pick) ran on that player's client alone. `native_gate_present_rng` (a
+  default, stop 251): an effect runs on its call's own word, lockstep_seed(tick, the call's return address, its owner's
+  portable key, the call's ordinal among that site's and owner's calls in the tick), the same on every client that makes
+  the call; one made in a client's own scope (render, view, UI) keeps the word it found. The combat check runs on a
+  private word (its outputs, the universe player's +0x8a4d8 and +0x8a4f8, feed only the check itself, Player::Move's
+  music branch and MusicAction). An effect's objects take local view IDs; the shared ones (16 in the observe battle,
+  the kill effect's) come alike on both clients. 'effect', 'combat' and 'hooks' (entries hooked, no swap) are A/B modes.
+- **Scene A followed one client's camera.** X4 moves a physics scene's anchor in one place only, the player camera's zone
+  change (0x97dff0's call of 0xbd410 at 0x97e4f9, the image's only one). A client's camera leaves view point 1's ship
+  when its player takes the target view, and scene A went with it on that client alone: every body of A in other
+  coordinates there, and from that step on results apart in the last bits. The showcase's cap2: slot 1's target view of
+  the carrier at 600, client 1 re-anchored A at 641 by (45572, -64000, 108138) m, every Jolt step digest equal through
+  640 and apart from 641, a fixture actor 1-2 ulp off in orientation after it. The observe battle with the effect words:
+  target views at 2,045, a fighter's view-cache bank apart from 2,057 (the render's copy), the first physics input apart
+  at 2,086, a gun's first shot a tick apart at 2,094. `native_gate_view_scenes_anchor` (a default, 'latch'): X4's camera
+  call for A is skipped and the latch anchors A at view point 1's zone, the same zone at the same tick on every client;
+  when view point 1 leaves a sector another view point stays in, A is pinned there by the camera call's own rule.
+  'native' is X4's. Status VIEW_SCENES `anchor:latch/<camera calls skipped>/<latch moves>`. With it, cap2's only
+  remaining difference was one shared ID of the camera's collision sphere (U::Player::vfunc217), which the release line's
+  df860d03 makes local.
+- Ruled out on the way, with their diagnostics: the display layers (render_midstep off, no render-only frames at all,
+  own-ship prediction off: the same split), a body on one client only (the Jolt step trace: equal body counts and digests
+  to the first moved step), the path_transforms fallbacks (`native_gate_path_transforms_rows_all`, a diagnostic: every
+  native fallback of its sites in a row window, 473 and 1,126 rows identical on both clients), the animation set-states
+  and the effect calls (PRESENT_RNG_ROW kind=1 in a trace window: every call with its scope, found word and draws).
+- A mixed (Windows and Linux) session turns `native_gate_present_rng` off on Windows (no Linux twin).
+
+Proof (28 Nov, build ld17 = a40a9a9c, this branch merged with the release line p2all b6241891, two clients on one PC):
+- The showcase take cap2 whole, 6,520 ticks: in sync, every common census capture equal (4 of 4). It split at 641
+  before (641 with 'native', 642 on the latch without df860d03).
+- The observe battle with both present_rng entries, 3,550 ticks: in sync, 12 of 12 captures equal, the ACTOR_RNG_ALL draw
+  totals equal at every row (they stood 17..31 apart before), every effect call alike on both clients.
+- The release check's satellite run (2 clients): PASS 15 of 15, in sync, census equal at all 7 common captures.
+- Not this class: the showcase take mine0 still parts at 348 (24 objects given bodies on one client when they connect
+  into a zone after player 1's cross-sector warp; a shared ID each).
+
+## Interior nav meshes: no rebuild on one client alone, the gather from simulation poses (27 Nov; two clients on one PC)
+
+The showcase's take crisis1 (snapshot 005, player 2 in the Argon frigate `0xa214c`, at rest in its cockpit during X4's
+Xenon crisis) split at 8,641 in the digest's navmesh part, everything else equal (ship and agent RNG, runtime IDs,
+census at 9,000). Client 1 alone rebuilt the frigate's interior nav mesh (taken at 8,631), and the rebuild taken at
+8,447 on both had gathered the same 36 parts with another content on each client. Run 20261127-151948 (DLL beb12991 of
+commit c6988c99 with the old rules, `native_gate_anim_clock='ends'` and `native_gate_nav_mesh_pose='stock'`, and the new
+`native_gate_nav_mesh_watch`) split the same way at 8,641, tick for tick, and named all three:
+
+- **The request.** `NAV_MESH_REQ_ROW` on client 1 only: tick 8,630, the frigate, box centre (0, 3.9) half extents (20,
+  22.5), site `0x116e7e6` (the request of `DockingBayFenceStateListener` slot 569 `0x116e660`), listener class
+  `0x2c7a628`, its component `0xa2152` (the frigate's docking bay), delivered by the event dispatch (`0x116ec1c <-
+  0x9a1627 <- 0x99c5b0`). The post that served it (`ANIM_SERVED_ROW`, client 1 only, 8,629) came from the fence's
+  physics shape sampling its animation (`XPhys::Body_UpdateShape 0xbff80 -> 0xc6580 -> GetNodeTransform 0x74c2d0 ->
+  0x1165440 -> SampleCached 0x1165ee0 -> SequenceControlUnit slot 6 -> set-state`). On client 2 the same sequence had
+  gone on at 8,617 inside a cache build (`ANIM_LISTENERS held` 7th count 2, `last=8617:7:f41e19606ad467c9`): X4 moves a
+  finished sequence on in whichever call samples it first, and the listener rule held only the post, so client 2's
+  listener kept waiting for a state client 2 had already reached and the simulation's sample at 8,629 found nothing to
+  move on there. (On client 2, player 2's own presentation scope set the bay's animation states 664 times in that run,
+  its cache builds 52 times; client 1 none.)
+- **36 against 31.** Geometries 16 to 20 of the 36 are the frigate's own fighter (a created ShipSmall and its three
+  weapons) on its pad. It launched at 8,616 (`RetrieveShipStateListener`), so the rebuild taken at 8,631 gathered 31.
+- **The content.** Of the 36 geometries of 8,447 one differed: the docked fighter's first weapon (geometry 18), its pose
+  from each client's published bank (`0x74ccb0`). The gather reads the published view caches: each component's link to
+  the object (`0x3dde10`), an animated component's parts (`0x74ccb0`: the client's bank, else the part's own pose) and the
+  cached children (`0x48fe70`), which each client's cache build and display layers write (docs/PIPELINING.md).
+
+The fixes (commit c6988c99):
+
+- `lockstep_anim_clock.h` (the clock's own stub at `0x1165f91`, no second hook): a SequenceControlUnit with listeners
+  waiting does not go on in what a client draws (the render's and the camera's scopes and cache builds, 2fd6f959;
+  92bedb40 restores this rule, `native_gate_anim_clock=true`, 'any'); the sample keeps the last stage and the
+  simulation's next sample moves it on at the stages' end, on every client in the same tick, and serves its listeners
+  there (`ANIM_CLOCK local=`, `ANIM_CLOCK_HOLD_ROW` names each held unit). A unit nobody waits on goes on as before (a dish
+  only a client draws keeps turning; its pose is the clock's); SampleCached goes over every finished stage in one call,
+  so the simulation's sample reaches the served state in the same call on every client. A held sample leaves no answer
+  in the sequence's cache (`+0x68 = +inf` until the next set-state), so a simulation sample at the same game time later
+  in the tick goes on.
+- Not narrower: a481cf32 held only a unit with a listener waiting for its next state (`[unit+0x30]` against each
+  listener's slot `0x11b0`, the serve's own compare), for the rooms case below; kept as `native_gate_anim_clock='next'`
+  for comparisons. It let chained states through: set-state `0x116a1f0` serves and then `0x116a060` walks the new state's
+  transitions, and one without conditions goes on at once (`0x1169dd0` -> slot 6) in the same call, so the listener of
+  the state after it was served in a client's cache build. Takes cap0 and cap2 on that build (28 Nov): `local=0` on both
+  clients, `ANIM_LISTENERS` held such posts on one client (seventh count 4, and 10 against 1); cap0 parted at 1,567 as
+  before. A transition also posts the state's events (`0x999120`) and may draw a weighted target (`0x4759e0` ->
+  `0x14ddf70`). On 92bedb40 cap0's fence posts at 1,552 come on both clients in the same tick (the old split is gone).
+- Rooms (player 2's TransporterMenu at the travel step, 19 of 23): it failed on 2fd6f959 (runs 20261127-192840,
+  -210449) and passed with `'ends'` once (20261127-213558), but it fails the same way on the release line c3ff6cea, which
+  has no hold at all (with `native_gate_pilot_helm=false`, run navreq-rl 20261128-051736), so it is not the hold's: in all
+  of them player 2's aim step saw 'Talk' on its own stand-in figure (comp = slot 2's body) first, the jump agent's
+  own-figure pick (the click's own cast 0x718d50 meets the figure; its fix lockstep_foot_figure.h, e3ed5270). On
+  c3ff6cea and 92bedb40 player 2 also fails one step earlier, the walk (13 of 23): the helm group's stand-up seed
+  (da1aa83c) leaves slot 2's foot controller at y = 65.000 and the guided walk never goes down the bay's ramp; with
+  `native_gate_pilot_helm=false` it walks (the helm agent's).
+- `lockstep_nav_mesh.h`, `native_gate_nav_mesh_pose='sim'` (a default with 'async'): a build's gather runs on the join's
+  thread, the links from the live parent chain at the join's game time (`0x3db8a0`) and an animated component's parts
+  from GetNodeTransform at that time (the call the part's physics shape makes), in the published layout. The pose bit
+  joins the release model's hash.
+- Measured in the proof run: with the same build at 2,146 gathered the stock way (run A) and the simulation's way (run
+  B), 30 of the frigate's 31 geometries are bit for bit the same (their xyz; the animated dock and hull parts at rest
+  included) and every link is the same; only the heavy turret differs (its published aim against its simulated one).
+  `pose_diff=` of the rows is 1 for every part: GetNodeTransform leaves the translation's w at 0, the published pose has
+  1, and the gather never reads it. The cached children (what the gather walks) were equal on both clients for every
+  owner; the live child containers (`+0xa0/+0xa8`) were not (99 of 909 rows, one child more on one client for the
+  frigate and the Xenon ships: a client's own objects), so the gather keeps the cached list.
+
+Proofs (two clients on one PC, DLL 7edf8adc = f199875c):
+- crisis1 (run 20261127-154049): in sync to the end, 9,940 ticks; census equal at 1,800, 3,600, 5,400, 7,200 and
+  9,000; 99 nav mesh builds with the same ticks, keys, parts and snap= on both, receipt `99/d50b3708e2eab424` on both;
+  13 rebuild requests equal; 909 gathered geometries with the same hashes; 70 listener posts equal (`ANIM_LISTENERS`
+  held 0 on both); `ANIM_CLOCK local=` 3,561 and 4,161 (each client's own samples held); 85 gathers on the join's
+  thread, none on the cache's.
+- The Terran battle at Mars (showcase take terran, run 20261127-175037): in sync to the end, 3,460 ticks, census equal at
+  1,800; 137 nav mesh builds, receipt `131/8b22a7df737146e9`, 75 requests and 1,331 gathered geometries (hashes) equal;
+  108 listener posts equal; `local=` 2 and 0.
+
+Proofs of the narrowed contexts (DLL 7f0c7f95 = 2fd6f959, the render's and the camera's scopes and cache builds):
+- crisis1 (run 20261127-211200): in sync to 9,940, census equal at all five captures; 112 nav mesh builds, receipt
+  `112/c692c431b3084b6e` on both; 35 requests, 1,101 gathered geometries (hash, owner, children, name, source) and 182
+  listener posts equal.
+- The busy wharf (showcase take wlapse, run 20261127-211959): in sync to 11,560, census equal at all six captures; 284
+  nav mesh builds, receipt `283/c6371ede01a751a8` on both; 516 requests, 22,630 gathered geometries and 974 listener
+  posts equal; `local=` 31,045 and 30,976.
+- Mars (run 20261127-213144): in sync to 3,460, census equal; receipt `131/8b22a7df737146e9`, 75 requests, 1,331
+  geometries and 108 posts equal.
+
+Proofs on 92bedb40 (DLL b826654f, rule 'any', with the view-attention branch 446364c8 merged; showcase takes, 28 Nov):
+- cap0: the fence posts at 1,552 come on both clients in the same tick (1,567 no longer parts). It parts later at
+  1,612 (part rid, one client alone pushes an AI order script and an NPC's 'npc_state_reinit', the client whose player
+  is aboard: the npc-md agent's).
+- mine1 (in sync to 6,160, census equal at three captures, receipt `39/e6b1a2d245755be4`) and hv2 (helm's p4dock, in sync
+  to 1,480).
+- Not this group's: cap2 and cap1 part at 641 (physics scene A re-anchored by one client's camera after a target view,
+  the lazy-load agent's `native_gate_view_scenes_anchor`); mine0 at 348 (24 bodies made on one client at ConnectTo).
+
+Proofs on 75dae143 (DLL d7c534b1: the above with the release line 3cc27c35, 28 Nov):
+- The rooms action test: both players all 23 steps (player 2 walks to the pad, opens the TransporterMenu, travels to the
+  Security Office), in sync to 7,441; 87 nav mesh builds (receipt `87/f5ffb2e2a37d34ea`), 91 requests, 2,993 geometries
+  and 245 listener posts equal; the clock's holds the same on both clients (10 rows, `local=` 14). Run
+  20261128-095413.
+- The release check satellite with two players: PASS 15 of 15, in sync, census at 7 common ticks, 0 differ (run
+  20261128-100255).
+- Mars: in sync to 3,460, census equal; 127 nav mesh builds (receipt `125/ca86fa782f8c40c2`), 65 requests, 1,356
+  geometries and 96 posts equal (run 20261128-101145).
+
+## Hazard regions: the Tide of Avarice, radiation, every player (27 Nov; two clients on one PC)
+
+The showcase take tide0 (both players in Avarice IV, the Tide of Avarice called by its own cues, player 1 with a hull
+floor) split from tick 4,460 in bursts of 20 mismatching ticks out of every 31 while the Tide's damage ran. The damage
+was not the cause: hull and shield agreed on both clients (the census at 5,400, a mismatch tick, equal). The cause was
+the player's hazard check.
+
+- **What split.** The shared runtime ID word: client 1 was one ID ahead during each burst. The extra ID was the instance
+  of `md.Notifications` BettyNotifications ("Danger! Hazardous region detected.", with a 60 s cooldown kept in the cue):
+  client 1 made it at 4,459 + 31k, client 2 at 4,479 + 31k.
+- **Why.** U::Player's Move (0x7113e0, run for every player object each frame) checks once a second whether the player
+  is in or near a hazardous region (any damage field within 1,000 m: the Tide, radiation, electrostatic and scrap
+  fields alike). On a hit it posts the engine signal `entering_hazardous_region` to the player's computer, sets the
+  interval of the warning click, and re-arms for one second later. That second is measured on X4's real time, not on
+  game time. Under the gate, real time advances by the fixed step, but from each process's own boot time, and the first
+  check runs in the loading frames. So every client checks at its own phase: 31 ticks apart each time, about 20 ticks
+  apart from client to client.
+- **The click also drew.** The warning click draws its next interval from the word the player's scope keys. A click on
+  one client moves every later draw of that Move on that client (the player scope drew 382 against 392 times by the
+  end of the Tide).
+- **The fix: `native_gate_hazard_check`** (a default; it needs `native_gate_player_timer`; stop 253;
+  `lockstep_hazard_check.h`). The player timer's wrapper of that Move sets the check's deadline and the click's on the
+  tick grid:
+  - due on ticks where tick % tick_hz == 0 (once a game second), once per player object and tick;
+  - blocked on every other call, and before the session ticks.
+  - The rule reads nothing but the session tick, so a hot joiner checks and clicks on the same ticks as everybody.
+  - The click now comes right after a check: once a second while a player is within warning distance (X4 clicks every
+    0.25 to 2 s).
+  - A music hold within 1e-6 of the real time on a check tick counts as held.
+- **Left on real time** (they post nothing, take no shared ID and draw nothing in the simulation): the region music
+  holds X4's music system sets and the fade of an on-foot teleport. Also left alone:
+  - SETA's ramp (0x72dac0), which reads real time and posts its start and stop events, because SETA is not supported
+    under the gate (the step is fixed);
+  - the statistic `time_seta_saved`.
+- **Windows only.** A mixed session turns it off: the Linux Player::Move has the same check (its signal string is
+  referenced at 0x1392496), and there is no Linux twin yet.
+- **Players 2..N.** A slot player's check posts to that slot's own computer, which no MD cue hears, so player 2 gets no
+  "hazardous region" line from Betty. That is a gap of its own, not fixed here. Its check and its clicks now run on the
+  grid like player 1's.
+- **What a hazard kill says** (for a death message). X4's `event_player_owned_destroyed` for a ship (and for the
+  spacesuit the death module gives, which dies in the field too) names:
+  - the killer: the sector (class sector; Avarice IV, `cluster_500_sector003_macro`, owner Riptide Rakers; The Void,
+    `cluster_27_sector001_macro`, owner Antigone Republic);
+  - the kill method: `killmethod.hitbyareadamage`.
+  No region or field object is named. "Killed by the Tide" has to come from the sector being in cluster_500 while
+  `md.Setup_DLC_Pirate`'s celestial body is in its 'wave' phase.
+
+Proof (27 Nov, build hz2 at d7c1b198, DLL sha256 96a04e81..., two clients on one PC, the digest's parts logged every
+tick, census every 1,800 ticks):
+
+| run | case | hazard check | first desync | mismatching ticks | Betty's hazard notices (client 1 / 2) | player scope draws (1 / 2) | death, suit, respawn |
+|---|---|---|---|---|---|---|---|
+| 181904 | tide0 | off | 4,459 (part `rid`) | 1,218 | 58 at 4,458+31k / 58 at 4,479+31k | 387 / 393 | 4,781 / 4,786 / 5,081 |
+| 182559 | tide0 | on | none (to 8,140) | 0 | 60 / 60, at 4,470+30k on both | 79 / 79 | 4,781 / 4,786 / 5,081 |
+| 183254 | tide0 | on | none (to 8,140) | 0 | 60 / 60, the same ticks | 79 / 79 | 4,781 / 4,786 / 5,081 |
+| 183938 | radiation (The Void) | on | none (to 6,340) | 0 | 200 / 200, every tick % 30 == 0 | 227 / 227 | 995 / 1,000 / 1,295 |
+| 184543 | radiation (The Void) | off | 365 (part `rid`) | 1,482 | 193 / 194 | 633 / 630 | 995 / 1,000 / 1,295 |
+
+In every "on" run:
+- every census capture was equal (4 of 4 in tide0, 3 of 3 in radiation);
+- every HAZARD_CHECK row was equal, the check set included (the same `9bf32cb7225fcf3a` at 8,120 in both tide0 runs);
+- the digest parts were equal at every tick.
+Player 2's player object checked 269 times in tide0 and 209 times in radiation, and clicked 11 and 21 times, the same
+on both clients. Player 2 had no hull floor and died in both cases.
+The release check's satellite run (2 clients, cadet chapter 1 for both players, run 20261127-203152) on the same DLL:
+PASS 15 of 15, in sync, census equal at all 7 common captures.
+
+The radiation case is the base game's field `region2_cluster_27_sector_001` in The Void: player 1 is warped to its
+spline's fourth point by a local MD step, player 2 is 3 km beside it, and X4 reports `isinhazardousregion` true there.
+
+## A fighter launched from a carrier: every motion solver from zero bytes (28 Nov; two clients on one PC)
+
+The showcase take cap0 (player 1 docked at the players' carrier, player 2 in its own ship) split with a third X4
+running beside the pair: on the build-8 line at 1,612/1,621 (12 of 17 runs), on the release line 7b4bb617 at 1,407
+(2 of 2 with the fix off).
+
+- **What split.** Fighter 0x74cef was docked in the carrier until tick 1,404 and launched at 1,405, with a new Agent
+  and Steering model. At 1,408 its Steering step computed a different wanted velocity, and every input the gate could
+  read was equal on both clients: the model, the slot, the Agent, the published parents, the avoidance contacts and
+  the view-cache transforms. The step's output came out as one of three exact values, and the runs stayed in sync
+  only when both clients drew the same one. The fighter then parted by a millimetre and touched the dock area
+  differently at 1,409. On the build-8 line its docking and an order push then ran on one client only, which split the
+  runtime IDs.
+- **Why.** The part that differed was the GenericSteeringBehaviour's arrival helper (0xeca240), whose inputs were all
+  equal. It reads a per-axis vector from the Agent's motion solver (Agent +0xf80: a JPM::Omega at solver +0x6a08).
+  X4 makes that solver at the Agent's first steering step: 0x14b7140 allocates 0x18f60 bytes and the constructor
+  0xd47ac0 builds them. The constructors write only 78,114 of the 102,240 bytes; the gate's test runs X4's own
+  constructor and counts 24,126 left unset. The rest keeps what the heap held, which differs per process, and a new
+  solver's first steps read some of it. A third X4 changes the heap history, which is why it brings the split back.
+  Not the cause: stack contents (32 KB of zeros right before the step left it unchanged), the Steering model's own
+  unset bytes (zero-filled, still split), the pathing bank parity, the view-cache reads.
+- **The fix: `native_gate_solver_init`** (a default; stop 254; `lockstep_solver_init.h`). The constructor's four calls
+  go through a stub that fills the solver's 0x18f60 bytes with zeros first. The four calls are the Agent's
+  (0xe9603c) and the three in-place PlayerController solvers at controller +0x3b0 (0xd837a5, 0xd83d22, 0xd84026).
+  Every client's new solver then starts from the same bytes. Status `SOLVER_INIT ... agents= controllers=` (cap0: 44
+  Agent solvers and 2 controller solvers per client).
+- **Proof** (release line 7b4bb617 plus the fix, cap0 with a third X4 beside the pair): with
+  `native_gate_solver_init=false` 2 of 2 runs split at 1,407; with the default 4 of 4 stayed in sync to 1,840 (three
+  with the third X4 running through the whole run). The release check's satellite, 2 players: PASS 15 of 15, in sync,
+  7 census ticks equal.
+- The Linux gate has no twin yet: a mixed session needs one on the Linux side. A Proton client is the Windows gate.
 
 ## Not yet
 

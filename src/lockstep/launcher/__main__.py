@@ -246,6 +246,9 @@ def main(argv=None):
     lb.add_argument('--size', default='1280x720')
     lb.add_argument('--timeout', type=int, default=0)
     lb.add_argument('--close-when-over', action='store_true')
+    lb.add_argument('--player-closes', action='store_true',
+                    help='with --close-when-over: an X4 whose session ended stays paused on its ended page until its '
+                         'player quits it or goes back to the Multiplayer page (X4 then starts again on the page)')
     lb.add_argument('--game', type=Path)
     lb.add_argument('--lanes', type=Path)
     lb.add_argument('--steam-fix', action='store_true')
@@ -449,6 +452,7 @@ def main(argv=None):
                                               lane=args.lane, load_wait=args.load_wait, width=width, height=height,
                                               game=args.game, lanes=args.lanes, steam_fix=args.steam_fix, timeout=args.timeout,
                                               close_when_over=args.close_when_over, stall_drop=args.stall_drop,
+                                              player_closes=args.player_closes,
                                               lobby_timeout=args.lobby_timeout, auto=args.auto, show=args.show,
                                               server_file=args.server_file, kit=args.kit, master=args.master,
                                               no_master=args.no_master, request=args.request, state_mirror=args.state_mirror,

@@ -496,10 +496,14 @@ pilots). Switches: `--window`, `--play-mode`, `--no-pace`, `--long`, `--world-sc
     until the player chose the mission again). The save holds the mission manager's active mission, which is slot 1's;
     slot k's (2..N) is the gate's (lockstep_mission_owners.h 'active': client k's HUD course and Shift+A's target). Each
     save's `SAVE_SLOT` row names it by its place in the mission list and its type (`active=<index>:<type>`; a mission's
-    ID is new after a load), the sidecar and the `continue` block keep it, and before the first tick every client
-    gives it back (`gate.mpp_restore`, as for a joiner): the saved one when the list still has it there and it is
-    slot k's or nobody's (a course), else the slot's one plot mission, else its one mission. Row `CONTINUE_ACTIVE
-    name=... missions=N slots=2:saved:<id>:<type>,... restored=N` (`own_plot` for a save from before this).
+    ID is new after a load), the sidecar and the `continue` block keep it, and at the continue's claim tick (32, right
+    after the saved claims) every client gives it back (`gate.mpp_active_set`): the saved one when the list still has
+    it there and it is slot k's or nobody's (a course), else the slot's one plot mission, else its one mission. Row
+    `CONTINUE_ACTIVE name=... tick=32 missions=N slots=2:saved:<id>:<type>,... restored=N` (`own_plot` for a save from
+    before this; `ERROR CONTINUE_ACTIVE_FAILED` when the gate refuses one, or the list is empty). Its first form gave
+    them back before the first tick (`gate.mpp_restore`, as for a joiner), where X4's mission list is still empty: in
+    rk21's three-player continue (27 Nov) the row said `missions=0 slots=2:saved_gone:-:-,3:saved_gone:-:-` and players
+    2 and 3 had no active mission, no course and no Shift+A target all game.
   - **A person's save** (25 Nov, on in every session overlay). The menu's Save game (`SaveGame`, held by the Lua guard) and
     the quick save key (refused by the gate's input layer) become a save of the session by every client: the asking
     client raises the UI event `X4LAN_Saves`/`Request` {slot, file, name} as a click (the UI replay's events family runs

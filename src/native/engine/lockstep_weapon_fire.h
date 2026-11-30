@@ -44,6 +44,10 @@ static uint64_t wfire_keyed,wfire_native,wfire_unmapped,wfire_tick=UINT64_MAX,wf
 static volatile LONG64 wfire_failures;
 static const char *wfire_stage="idle";
 static struct {uint64_t key,tick,count;} wfire_ordinals[WFIRE_ORDINALS];
+/* The frame's first keyed shots in the order they ran (the weapon's portable key, the shot index), for the status: two
+ * clients' rows of a tick name the weapon that shot on one of them only. */
+#define WFIRE_FRAME_SHOTS 16u
+static struct {uint64_t key,shot;} wfire_frame_shot[WFIRE_FRAME_SHOTS];
 /* wfire_hold (native_gate_join_hold_fire, lockstep_join.h): while set, a shot is not made. A joiner's loading frames run
  * the weapons before the admission; a gun that was firing at the join save's step is ready at once there (the load's
  * AmmoChangedEvent reset, slot 490) and shot: a bullet the session never had and a round off the gun's clip (+0x350), so
@@ -69,6 +73,10 @@ static uint64_t wfire_ordinal(uint64_t key) {
     }
     ++wfire_table_full;return 0;
 }
+static void wfire_frame_note(uint64_t key,uint64_t shot) {
+    ++wfire_keyed;++wfire_frame_keyed;
+    if(wfire_frame_keyed<=WFIRE_FRAME_SHOTS) {wfire_frame_shot[wfire_frame_keyed-1].key=key;wfire_frame_shot[wfire_frame_keyed-1].shot=shot;}
+}
 #ifndef WFIRE_OWN_PLATFORM
 /* One shot: the keyed scope around the original (testable with any original and word). */
 static double wfire_run(wfire_fn original,uint64_t *rng,void *weapon,void *a2,void *a3,uint64_t shot,uint64_t a5,uint64_t a6,uint64_t a7,
@@ -78,7 +86,7 @@ static double wfire_run(wfire_fn original,uint64_t *rng,void *weapon,void *a2,vo
     if(read_local((unsigned char*)weapon+8,&runtime,8) && runtime) key=world_identity_key(runtime,&klass);
     if(!key || !rng) {++wfire_unmapped;return original(weapon,a2,a3,shot,a5,a6,a7,a8,a9,a10,a11,a12);}
     uint64_t ordinal=wfire_ordinal(key),saved=*rng;double result=0;
-    ++wfire_keyed;++wfire_frame_keyed;
+    wfire_frame_note(key,shot);
     __try {
         *rng=lockstep_seed(WFIRE_DOMAIN,stats.issued,key,shot,ordinal,klass);
         result=original(weapon,a2,a3,shot,a5,a6,a7,a8,a9,a10,a11,a12);
@@ -150,5 +158,13 @@ static int wfire_status(char *out,size_t capacity) {
         wfire_installed,(unsigned long long)stats.issued,(unsigned long long)(wfire_tick==stats.issued?wfire_frame_keyed:0),
         (unsigned long long)wfire_keyed,(unsigned long long)wfire_native,(unsigned long long)wfire_unmapped,
         (unsigned long long)wfire_table_full,wfire_restored,wfire_stage,(long long)wfire_failures);
-    return n>0 && (size_t)n<capacity?n:0;
+    if(n<=0 || (size_t)n>=capacity) return 0;
+    const uint64_t frame=wfire_tick==stats.issued?wfire_frame_keyed:0,listed=frame<WFIRE_FRAME_SHOTS?frame:WFIRE_FRAME_SHOTS;
+    int m=snprintf(out+n,capacity-(size_t)n," shots=%s",listed?"":"-");
+    for(uint64_t i=0;m>0 && (size_t)(n+m)<capacity && i<listed;i++) {
+        n+=m;m=snprintf(out+n,capacity-(size_t)n,"%s%016llx/%llu",i?",":"",(unsigned long long)wfire_frame_shot[i].key,(unsigned long long)wfire_frame_shot[i].shot);
+    }
+    if(m>0 && (size_t)(n+m)<capacity) {n+=m;m=frame>listed?snprintf(out+n,capacity-(size_t)n,",+%llu",(unsigned long long)(frame-listed)):0;}
+    if(m<0 || (size_t)(n+m)>=capacity) return 0;
+    return n+m;
 }

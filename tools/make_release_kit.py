@@ -690,6 +690,8 @@ def main(argv=None):
     parser.add_argument('--out', metavar='DIR', help='a new or empty folder')
     parser.add_argument('--master', metavar='URL',
                         help='the lobby server: a URL (http or https) or HOST[:PORT] (http, port 47100); written to master.json')
+    parser.add_argument('--no-master', action='store_true',
+                        help='a kit without a lobby on purpose (LAN games and join by address only)')
     parser.add_argument('--python-embed', metavar='ZIP',
                         help="python.org's Windows embeddable package (64-bit): the kit then needs no Python on the PC")
     parser.add_argument('--crypto-dll', metavar='DLL',
@@ -719,6 +721,14 @@ def main(argv=None):
         return 1 if problems else 0
     if not (args.gate_dll and args.out):
         parser.error('--gate-dll and --out (or --verify KIT)')
+    # A kit without a lobby has no join codes, no public games and no relay. rk20 was built that way by accident (its
+    # build script read --master from a file that had been deleted, giving an empty value), so say it on purpose.
+    if args.master is not None and not args.master.strip():
+        parser.error('--master is empty: give the lobby URL, or --no-master for a kit without a lobby')
+    if not args.master and not args.no_master:
+        parser.error('no --master: give the lobby URL, or --no-master for a kit without a lobby (LAN and address only)')
+    if args.master and args.no_master:
+        parser.error('--master and --no-master exclude each other')
     prebuild = player_counts(args.prebuild_sessions) if args.prebuild_sessions else ()
     if args.prebuild_starts and not prebuild:
         parser.error('--prebuild-starts goes with --prebuild-sessions')

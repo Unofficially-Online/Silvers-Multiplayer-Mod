@@ -45,6 +45,27 @@ static void test_travel_determinism(void) {
     /* The visit order starts at the cursor; a rotated cursor is a different order. */
     stats.issued=7;*(unsigned char**)(batch+0x18)=ships[1].node;assert(TR_CALL(test_tr_job)==0 && travel_pass_hash!=first);
     *(unsigned char**)(batch+0x18)=ships[0].node;
+    /* Sealed (world_identity_seal): the saved IDs come from this thread's identity cache (lockstep_world_identity.h) with
+     * the same order hash and counts; a miss (an unmapped member) is cached as one; a write turns the cache off. */
+    {
+        const LONG sealed=world_identity_sealed;world_identity_sealed=0;world_identity_seal();
+        stats.issued=8;assert(TR_CALL(test_tr_job)==0 && travel_pass_hash==first && travel_pass_agents==3 && travel_unmapped==0);
+        world_id_cache_slab *slab=world_id_cache_here();assert(slab);
+        const uint64_t hits=slab->hits,misses=slab->misses;
+        stats.issued=9;assert(TR_CALL(test_tr_job)==0 && travel_pass_hash==first && slab->hits==hits+3 && slab->misses==misses);
+        *(uint64_t*)(ships[2].object+8)=0x9999;   /* a runtime ID without a saved one */
+        stats.issued=10;assert(TR_CALL(test_tr_job)==0 && travel_pass_hash!=first && travel_unmapped==1 && slab->misses==misses+1);
+        stats.issued=11;assert(TR_CALL(test_tr_job)==0 && travel_unmapped==2 && slab->hits+slab->misses==hits+misses+3+3+3);
+        *(uint64_t*)(ships[2].object+8)=0x9002;
+        stats.issued=12;assert(TR_CALL(test_tr_job)==0 && travel_pass_hash==first);
+        uint64_t all_hits,all_misses;unsigned slabs;world_id_cache_counts(&all_hits,&all_misses,&slabs);assert(slabs>=1 && all_hits>=slab->hits);
+        if(owned_identities) {   /* a write (here, before a new seal) turns every cache off: the table is asked again */
+            world_identity_sealed=0;assert(world_identity_record(0x9abc,0x7abc) && !world_id_epoch);world_identity_sealed=1;
+            const uint64_t before=slab->hits+slab->misses;
+            stats.issued=13;assert(TR_CALL(test_tr_job)==0 && travel_pass_hash==first && !world_id_cache_here() && slab->hits+slab->misses==before);
+        }
+        world_identity_sealed=sealed;InterlockedExchange64(&world_id_epoch,0);travel_unmapped=0;
+    }
     /* Everything else is forwarded unchanged to the native queue. */
     unsigned jobs=test_tr_jobs;
     assert(TR_CALL(test_tr_queue)==7 && test_tr_queued==1);
@@ -67,7 +88,8 @@ static void test_travel_determinism(void) {
     *(uint64_t*)(image+TRAVEL_SITE_B)=0x4444;travel_restore();
     assert(!travel_installed && travel_restored && *(uint64_t*)(image+TRAVEL_SITE_B)==0x2222 && travel_owned());
     assert(!travel_arm()); /* No active boot gate in this harness. */
-    char status[512];assert(travel_status(status,sizeof(status)) && strstr(status,"failures=2"));
+    char status[2048];assert(travel_status(status,sizeof(status)) && strstr(status,"failures=2") && strstr(status," sum_pass_us=") &&
+                             strstr(status," sum_post_tsnap_us=") && strstr(status," sum_post_routes_us="));
     travel_failures=travel_forwarded=0;travel_restored=0;
     stats.active=saved_active;boot_phase=saved_phase;stats.issued=saved_issued;
     if(owned_identities) {VirtualFree(world_identities,0,MEM_RELEASE);world_identities=NULL;world_identity_count=0;}

@@ -127,6 +127,35 @@ class Helper(unittest.TestCase):
         self.assertFalse(self.thread.is_alive())
         self.assertIsNone(steamplay.ask(self.prefix, 'state', timeout=0.3))   # nobody answers any more
 
+    def test_a_stop_that_never_answers_ends_the_kits_helpers_by_pid(self):
+        hung, ended = threading.Event(), []
+        started = time.time()
+        self.assertTrue(steamplay.stop_bounded(self.prefix, Path('C:/kit'), wait=0.2,
+                                               ask_stop=lambda prefix, wait: hung.wait(30),   # the pipe read never ends
+                                               pids=lambda kit: [101, 102], end=ended.append))
+        self.assertLess(time.time() - started, 10)                 # the deadline holds: no install waits for ever
+        self.assertEqual(ended, [101, 102])
+        hung.set()
+
+    def test_a_stop_that_works_ends_nothing_by_pid(self):
+        ended = []
+        self.assertTrue(steamplay.stop_bounded(self.prefix, Path('C:/kit'), wait=1, ask_stop=lambda prefix, wait: True,
+                                               pids=lambda kit: [101], end=ended.append))
+        self.assertEqual(ended, [])
+
+    def test_only_this_kits_helper_counts(self):
+        import subprocess
+        lines = '\n'.join([r'11|"C:\K\python\pythonw.exe" "C:\K\helper.pyw" --quiet',
+                           r'12|"C:\Other\pythonw.exe" "C:\Other\helper.pyw"',
+                           str(os.getpid()) + r'|"C:\K\python\pythonw.exe" "C:\K\helper.pyw" --remove',
+                           r'13|"C:\K\python\pythonw.exe" "C:\K\helper.pyw" --play --first'])
+        original = subprocess.run
+        subprocess.run = lambda *a, **k: type('R', (), {'stdout': lines})()
+        try:
+            self.assertEqual(steamplay.helper_pids(Path('C:/K')), [11, 13])
+        finally:
+            subprocess.run = original
+
     @unittest.skipUnless(LuaRuntime, 'needs lupa (LuaJIT)')
     def test_the_page_in_a_steam_started_x4(self):
         """native_gate_lobby.lua with lobby.pipe, as the menu extension runs it: no io, no package (protected UI mode)."""

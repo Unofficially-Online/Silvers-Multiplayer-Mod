@@ -169,6 +169,17 @@ static size_t corient_write_stub(unsigned char *stub,unsigned char *at,const cor
     {int32_t r=(int32_t)d;*p++=0xe9;memcpy(p,&r,4);p+=4;}                          /* jmp resume */
     return (size_t)(p-stub)<=CORIENT_STUB?(size_t)(p-stub):0;
 }
+/* The stubs' unwind entries (lockstep_unwind.h): each runs in its place's function frame (jumped to from the place) with the
+ * replayed instructions first, then sub rsp,0xc0 below it to its call. */
+static int corient_unwind(unsigned char *page) {
+    for(unsigned i=0;i<CORIENT_SITES;i++) {
+        unsigned char want[CORIENT_STUB];const corient_site *s=&corient_sites[i];
+        const size_t size=corient_write_stub(want,page+CORIENT_STUB*i,s,i,image,(void *)corient_cf);
+        const unwind_op_t ops[1]={UNWIND_ALLOC(s->pre_n+7u,0xc0)};
+        if(!size || !unwind_stub_add("contact_orient",page+CORIENT_STUB*i,(unsigned)size,s->rva,ops,1)) return 0;
+    }
+    return 1;
+}
 static int32_t corient_rel(unsigned i) {
     return (int32_t)((intptr_t)(corient_page+CORIENT_STUB*i)-(intptr_t)(image+corient_sites[i].rva+5));
 }
@@ -231,6 +242,7 @@ static int corient_arm(int mode) {
         }
     if(!VirtualProtect(corient_page,CORIENT_PAGE,PAGE_EXECUTE_READ,&ignored)) {corient_stage="page";return 0;}
     FlushInstructionCache(GetCurrentProcess(),corient_page,CORIENT_PAGE);
+    if(!corient_unwind(corient_page)) {corient_stage="unwind";return 0;}
     for(unsigned i=0;i<CORIENT_SITES;i++) {corient_calls[i]=corient_flips[i]=0;}
     corient_unkeyed=corient_bodyid=corient_agree=corient_failures=corient_last_owner=corient_last_vtable=0;corient_restored=0;
     corient_mode=mode;corient_installed=1;

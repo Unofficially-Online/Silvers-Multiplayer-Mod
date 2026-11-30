@@ -75,7 +75,7 @@ jobs:
           $kit = "$env:RUNNER_TEMP\release\X4-Online"
           $kitArguments = @('--gate-dll', '.local\native-lockstep\build\x4lan_gate_64.dll', '--out', $kit,
                             '--python-embed', $env:X4MP_PYTHON_EMBED)
-          if ($env:X4MP_MASTER) { $kitArguments += @('--master', $env:X4MP_MASTER) }
+          if ($env:X4MP_MASTER) { $kitArguments += @('--master', $env:X4MP_MASTER) } else { $kitArguments += '--no-master' }
           python -B tools/make_release_kit.py @kitArguments
           if ($LASTEXITCODE) { exit $LASTEXITCODE }
           python -B tools/make_release_kit.py --verify $kit

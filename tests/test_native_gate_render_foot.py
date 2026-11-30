@@ -1,0 +1,398 @@
+"""native_gate_render_foot / native_gate_render_foot_rows (lockstep_render_foot.h): probe arming after the other render
+stages, refusals, the status at the stride and the walk trace's rows every tick, the option checker, the session default,
+the trace reader (tools/dev/walk_trace.py) on rows as the gate writes them (the jumps too), and the station test's 'stroll'
+and 'jump' plans and its jump check. The
+module itself is tested in C (test_lockstep_render_foot.h); nothing here runs X4."""
+from pathlib import Path
+import math
+import re
+import sys
+import tempfile
+import unittest
+
+sys.path.insert(0, str(Path(__file__).resolve().parent))
+import test_native_gate_probe as probe
+import test_native_gate_render_frames as frames
+import test_native_gate_render_display as display
+
+ROOT = Path(__file__).resolve().parents[1]
+sys.path.insert(0, str(ROOT/'tools/dev'))
+import walk_trace  # noqa: E402
+import station_walk_test  # noqa: E402
+options = frames.options
+
+FOOT_MOCKS = display.SMOOTH_MOCKS + """
+  gate.render_foot=function(mode) order[#order+1]='foot:'..mode;return foot_refused and 0 or 1 end
+  gate.render_foot_rows=function() order[#order+1]='foot_rows';return 1 end
+  gate.render_foot_figure=function(slot,id) order[#order+1]='figure:'..slot..':'..id;return 1 end
+  gate.render_foot_status=function() return 'mode=move armed=1 active=1 stage=live why=- named=1 live=1 failures=0 restored=1' end
+  foot_rows={}
+  gate.render_foot_row=function(cursor)
+    if cursor<#foot_rows then return foot_rows[cursor+1],cursor+1 end
+    return nil
+  end
+"""
+STAGES = ("X4LAN_CONFIG.native_gate_render_fps=60;X4LAN_CONFIG.native_gate_render_camera=true;"
+          "X4LAN_CONFIG.native_gate_render_motion='interpolate';")
+
+
+class RenderFootProbeTests(unittest.TestCase):
+    setUp = probe.SnapshotProbeTests.setUp
+    logs = display.RenderDisplayProbeTests.logs
+    order = display.RenderDisplayProbeTests.order
+
+    def start(self, extra):
+        self.lua.execute(frames.PREREQUISITES+frames.MOCKS+FOOT_MOCKS+extra)
+        self.lua.execute(probe.SOURCE);self.lua.execute('update();update();update()')
+
+    def test_armed_after_the_render_stages_before_the_boot(self):
+        self.start(STAGES+'X4LAN_CONFIG.native_gate_render_foot=true;X4LAN_CONFIG.native_gate_render_foot_rows=true')
+        self.assertEqual(self.lua.globals().loads, 1)
+        self.assertEqual(self.order()[:6], ['rate:30', 'render:60', 'camera:extrapolate', 'motion:interpolate', 'foot:move', 'foot_rows'])
+        self.assertIn('boot', self.order())
+        self.assertTrue(any(line.endswith('RENDER_FOOT_ARMED mode=move') for line in self.logs()))
+
+    def test_follow(self):
+        self.start(STAGES+"X4LAN_CONFIG.native_gate_render_foot='follow'")
+        self.assertEqual(self.order()[4], 'foot:follow')
+        self.assertTrue(any(line.endswith('RENDER_FOOT_ARMED mode=follow') for line in self.logs()))
+
+    def test_observe_needs_only_the_render_split(self):
+        self.start("X4LAN_CONFIG.native_gate_render_foot='observe';X4LAN_CONFIG.native_gate_render_foot_rows=true")
+        self.assertEqual(self.lua.globals().loads, 1)
+        self.assertEqual(self.order()[:3], ['rate:30', 'foot:observe', 'foot_rows'])
+
+    def test_a_refused_arm_never_starts_the_gate(self):
+        self.start(STAGES+'X4LAN_CONFIG.native_gate_render_foot=true;foot_refused=true')
+        self.assertEqual(self.lua.globals().loads, 0)
+        self.assertNotIn('boot', self.order())
+        self.assertTrue(any('REFUSED render_foot=move' in line for line in self.logs()))
+
+    def test_bad_values_and_missing_prerequisites_fail_before_the_gate_hears_of_it(self):
+        for broken in (STAGES+"X4LAN_CONFIG.native_gate_render_foot='sideways'",
+                       "X4LAN_CONFIG.native_gate_render_fps=60;X4LAN_CONFIG.native_gate_render_motion='interpolate';X4LAN_CONFIG.native_gate_render_foot=true",
+                       "X4LAN_CONFIG.native_gate_render_fps=60;X4LAN_CONFIG.native_gate_render_camera=true;X4LAN_CONFIG.native_gate_render_foot=true",
+                       "X4LAN_CONFIG.native_gate_render_rng_split=false;X4LAN_CONFIG.native_gate_render_foot='observe'",
+                       STAGES+'X4LAN_CONFIG.native_gate_render_foot_rows=true'):
+            self.setUp()
+            self.start(broken)
+            self.assertEqual(self.lua.globals().boots, 0, broken)
+            self.assertFalse(any(step.startswith(('foot:', 'foot_rows')) for step in self.order()), broken)
+            self.assertTrue(any('ERROR' in line and 'native_gate_render_foot' in line for line in self.logs()), broken)
+
+    def test_without_the_key_the_gate_never_hears_of_it(self):
+        self.start(STAGES+"gate.render_foot=function() error('not configured') end")
+        self.assertEqual(self.lua.globals().loads, 1)
+        self.assertFalse(any('RENDER_FOOT' in line for line in self.logs()))
+
+
+class RenderFootRowTests(unittest.TestCase):
+    """RENDER_FOOT follows the status stride; RENDER_FOOT_ROW lines drain the gate's ring every tick, held ticks included."""
+    setUp = probe.StatusStrideTests.setUp
+    run_ticks = probe.StatusStrideTests.run_ticks
+    lines = probe.StatusStrideTests.lines
+    ticks = staticmethod(probe.StatusStrideTests.ticks)
+    MODULES = probe.StatusStrideTests.MODULES
+
+    def test_status_and_rows(self):
+        self.run_ticks(1, FOOT_MOCKS.replace("local gate=package.loadlib('gate')()", "local gate=package.loadlib('gate')();order={}"))
+        self.lua.execute("X4LAN_CONFIG.native_gate_render_foot=true;X4LAN_CONFIG.native_gate_render_foot_rows=true;"
+                         "foot_rows={'seq=0 tick=2 kind=step','seq=1 tick=2 kind=render','seq=2 tick=3 kind=step'}")
+        self.lua.execute('for tick=2,4 do state.issued=tick;update() end')
+        lines = self.lines()
+        self.assertEqual(self.ticks(lines, 'RENDER_FOOT'), [2, 3, 4])
+        rows = [line.split('RENDER_FOOT_ROW ')[1] for line in lines if 'RENDER_FOOT_ROW ' in line]
+        self.assertEqual(rows, ['seq=0 tick=2 kind=step', 'seq=1 tick=2 kind=render', 'seq=2 tick=3 kind=step'])   # each row once
+        self.assertTrue(any(' named=1 live=1' in line for line in lines if 'RENDER_FOOT tick=' in line))
+
+    def test_rows_only_with_their_key(self):
+        self.run_ticks(1, FOOT_MOCKS.replace("local gate=package.loadlib('gate')()", "local gate=package.loadlib('gate')();order={}"))
+        self.lua.execute("X4LAN_CONFIG.native_gate_render_foot=true;foot_rows={'seq=0 tick=2 kind=step'}")
+        self.lua.execute('for tick=2,3 do state.issued=tick;update() end')
+        self.assertFalse(any('RENDER_FOOT_ROW' in line for line in self.lines()))
+
+
+class RenderFootOptionTests(unittest.TestCase):
+    BASE = display.RenderDisplayOptionTests.BASE
+
+    def failures(self, text):
+        return [f for f in options.check(text)[1] if 'render_foot' in f['rule']]
+
+    def test_values_and_prerequisites(self):
+        stages = self.BASE+"X4LAN_CONFIG.native_gate_render_motion = 'interpolate'\nX4LAN_CONFIG.native_gate_render_camera = true\n"
+        for value in ('true', "'move'", "'follow'", "'cycle'", "'observe'", 'false'):
+            self.assertEqual(self.failures(stages+f'X4LAN_CONFIG.native_gate_render_foot = {value}\n'), [], value)
+        for value in ("'sideways'", '1'):
+            self.assertEqual(len(self.failures(stages+f'X4LAN_CONFIG.native_gate_render_foot = {value}\n')), 1, value)
+        found = self.failures(self.BASE+"X4LAN_CONFIG.native_gate_render_motion = 'interpolate'\nX4LAN_CONFIG.native_gate_render_foot = true\n")
+        self.assertEqual([f['bits'] for f in found], [['native_gate_render_camera']])
+        self.assertEqual(self.failures(self.BASE+"X4LAN_CONFIG.native_gate_render_foot = 'observe'\n"), [])
+        self.assertEqual(len(self.failures(stages+'X4LAN_CONFIG.native_gate_render_foot_rows = true\n')), 1)
+        self.assertEqual(self.failures(stages+'X4LAN_CONFIG.native_gate_render_foot = true\nX4LAN_CONFIG.native_gate_render_foot_rows = true\n'), [])
+
+    def test_the_rules_read_the_gate_and_probe_values(self):
+        foot = (ROOT/'src/native/engine/lockstep_render_foot.h').read_text()
+        self.assertIn('#define RFOOT_STOP_REASON 234u', foot)
+        for word in ('"move"', '"follow"', '"cycle"', '"observe"'):
+            self.assertIn(word, foot)
+        lua = (ROOT/'src/native/engine/lockstep_render_display_lua.h').read_text()
+        gate = (ROOT/'src/native/engine/lockstep_gate.c').read_text()
+        for name in ('render_foot', 'render_foot_rows', 'render_foot_figure', 'render_foot_status', 'render_foot_row'):
+            self.assertIn('lua_'+name+'(lua_State', lua)
+            self.assertIn('METHOD('+name+')', gate)
+        self.assertIn('rfoot_check()) {finish(RFOOT_STOP_REASON)', gate)
+        self.assertIn("((mode=='move' or mode=='follow' or mode=='cycle') and cfg.native_gate_render_motion and cfg.native_gate_render_camera)", probe.SOURCE)
+        self.assertIn("gate.render_foot_figure(k,figure)", probe.SOURCE)
+        registry = (ROOT/'docs/LOCKSTEP-REGISTRY.txt').read_text(encoding='utf-8')
+        self.assertIn('234 RFOOT_STOP_REASON', registry)
+        defaults = (ROOT/'tools/dev/native_gate_defaults.lua').read_text(encoding='utf-8')
+        self.assertIn("{'native_gate_render_foot','follow','native_gate_render_motion native_gate_render_camera'", defaults)
+        self.assertIn("[234]='render foot'", defaults)
+
+
+def row(seq, tick, render, us, cam, figure=None, walk=1):
+    text = 'seq=%d tick=%d kind=%s us=%d s=%.4f sc=%.4f walk=%d cam=%.0f,%.0f,%.0f,0,0,1000' % (
+        seq, tick, 'render' if render else 'step', us, -0.5 if render else -1.0, 0.5 if render else 0.0, walk, cam[0] * 1000, cam[1] * 1000, cam[2] * 1000)
+    if figure:
+        place, elapsed, drawn = figure
+        text += ' p2=000abc:%d:%.0f,%.0f,%.0f:100:%.0f,%.0f,%.0f:-:-:00a1/%.0f,00b2/%.0f*0' % (
+            drawn, place[0] * 1000, place[1] * 1000, place[2] * 1000, place[0] * 1000, place[1] * 1000, place[2] * 1000, elapsed * 10000, 5000)
+    return '[=ERROR=] 1.0 [X4LAN] NATIVE_GATE RENDER_FOOT_ROW ' + text
+
+
+class WalkTraceTests(unittest.TestCase):
+    """walk_trace.py on rows as the gate writes them: a walk at 1.2 m/s, a render-only frame in every other gap."""
+
+    def write(self, lines):
+        handle = tempfile.NamedTemporaryFile('w', suffix='.log', delete=False, encoding='utf-8')
+        handle.write('\n'.join(lines) + '\n');handle.close()
+        self.addCleanup(lambda: Path(handle.name).unlink())
+        return handle.name
+
+    def trace(self, held, figure_held=False, freeze=False, back_every=0):
+        lines, seq, us = [], 0, 0
+        for tick in range(100, 160):
+            x = 0.04 * (tick - 100)
+            elapsed = 0.0 if freeze else ((tick - 100) * (1 / 30.0)) % 1.0
+            fx = x - (0.06 if back_every and tick % back_every == 0 else 0.0)
+            lines.append(row(seq, tick, False, us, (x, 1.5, 0), ((fx, 0, 2), elapsed, 0)));seq += 1
+            if tick % 2:
+                us += 16000
+                cam = (x, 1.5, 0) if held else (x + 0.02, 1.5, 0)
+                fig = (fx, 0, 2) if figure_held else (fx + 0.02, 0, 2)
+                lines.append(row(seq, tick, True, us, cam, (fig, elapsed, 0 if figure_held else 1)));seq += 1
+                us += 17000
+            else:
+                us += 33000
+        return self.write(lines)
+
+    def test_held_frames_and_judder(self):
+        held = walk_trace.report(self.trace(held=True, figure_held=True))
+        smooth = walk_trace.report(self.trace(held=False))
+        self.assertEqual(held['frames']['steps'], 60)
+        self.assertAlmostEqual(held['frames']['frames_per_step'], 1.5, places=2)
+        self.assertEqual(held['camera']['held_render'], 30)
+        self.assertEqual(smooth['camera']['held'], 0)
+        self.assertGreater(held['camera']['judder_rms'], 0.5)
+        self.assertLess(smooth['camera']['judder_rms'], 0.1)
+        self.assertEqual(held['figures'][2]['motion']['held_render'], 30)
+        self.assertEqual(smooth['figures'][2]['motion']['held'], 0)
+        self.assertEqual(smooth['figures'][2]['drawn_frames'], 30)
+        self.assertAlmostEqual(smooth['figures'][2]['step_speed_mps']['median'], 1.2, places=3)
+
+    def test_steps_back_and_their_period(self):
+        r = walk_trace.report(self.trace(held=False, back_every=8))
+        self.assertGreaterEqual(r['figures'][2]['steps_back'], 5)
+        self.assertEqual(r['figures'][2]['slow_period_steps'], 8)
+
+    def test_animation_advance(self):
+        a = walk_trace.report(self.trace(held=False))['figures'][2]['animation']
+        self.assertGreater(a['step'], 50)
+        self.assertEqual(a['frozen'], 0)
+        self.assertLessEqual(a['restarted'], 2)
+        self.assertAlmostEqual(a['increment_ms']['median'], 1000 / 30.0, places=0)
+        f = walk_trace.report(self.trace(held=False, freeze=True))['figures'][2]['animation']
+        self.assertEqual(f['step'], 0)
+        self.assertEqual(f['frozen'], 59)
+
+    def test_the_scripts_walks(self):
+        lines = Path(self.trace(held=False)).read_text(encoding='utf-8').splitlines()
+        avatar = '[Scripts] 1.0 *** Context:md.X4LAN_UiReplay.AvatarStep<inst:1>: [X4LAN] FOOT_AVATAR_AT slot=2 room=0x1 at=position.[0m, 0m, 0m] yaw=0 body_room=0x1 steps=%d time=1 body_at=position.[0m, 0m, 0m] body_yaw=0 apart=1.5 placed=%d walked=%d'
+        lines += [avatar % (30, 1, 3), avatar % (60, 1, 7), avatar % (90, 2, 11)]
+        r = walk_trace.report(self.write(lines))
+        self.assertEqual(r['figures'][2]['asks'], {'walks': 8, 'placements': 1, 'steps': 60, 'per_s': 4.0})
+
+    def test_parse_line(self):
+        r = walk_trace.parse_line(row(7, 11, True, 123, (1, 2, 3), ((0.5, 0, -1), 0.25, 1)))
+        self.assertEqual((r['seq'], r['tick'], r['render'], r['us']), (7, 11, True, 123))
+        self.assertEqual(r['cam'], (1.0, 2.0, 3.0))
+        p = r['people'][2]
+        self.assertTrue(p['drawn'])
+        self.assertEqual(p['local'], (0.5, 0.0, -1.0))
+        self.assertIsNone(p['player'])
+        self.assertEqual(p['current'], ('00a1', 0.25))
+        self.assertTrue(math.isclose(p['yaw'], 0.1))
+
+    def test_midstep_frames_and_cut_rows(self):
+        line = row(7, 11, True, 123, (1, 2, 3), ((0.5, 0, -1), 0.25, 1)).replace('kind=render', 'kind=mid')
+        r = walk_trace.parse_line(line)
+        self.assertTrue(r['render'] and r['mid'])
+        self.assertFalse(walk_trace.parse_line(row(7, 11, True, 123, (1, 2, 3), None))['mid'])
+        self.assertIsNone(walk_trace.parse_line(line[:line.index(' s=')]))     # X4's log cut the row
+        lines = Path(self.trace(held=False)).read_text(encoding='utf-8').splitlines()
+        lines = [l.replace('kind=render', 'kind=mid') for l in lines]
+        f = walk_trace.report(self.write(lines))['frames']
+        self.assertEqual(f['mid_frames'], f['render_frames'])
+        self.assertGreater(f['mid_frames'], 0)
+
+
+def jump_row(seq, tick, render, cam_y, slot, figure_y, player_y, lift, ground):
+    """A row of one other player's figure (slot) with its player's place and the j<slot> field, the camera at height cam_y."""
+    text = 'seq=%d tick=%d kind=%s us=%d s=%.4f sc=0 walk=1 cam=0,%.0f,0,0,0,1000' % (seq, tick, 'render' if render else 'step', seq * 16000,
+                                                                                      0.5 if render else 0.0, cam_y * 1000)
+    text += ' p%d=000abc:2:0,%.0f,1000:100:0,%.0f,1000:0,%.0f,1500:100:00a1/0*0' % (slot, (figure_y + lift) * 1000, (figure_y + lift) * 1000, player_y * 1000)
+    if ground is not None:
+        text += ' j%d=%.0f:%d' % (slot, lift * 1000, ground)
+    return '[=ERROR=] 1.0 [X4LAN] NATIVE_GATE RENDER_FOOT_ROW ' + text
+
+
+def jump_lines(slot, first_air, jumps=2, every=40, cam=None):
+    """A player standing at eye height 1.6 m who jumps `jumps` times (X4's 0.5 m: 3.13 m/s up, 9.81 m/s2) from tick
+    first_air - 1 on, every `every` ticks; its figure on the floor at 0.1 m, lifted as the gate draws it; a render-only
+    frame after every step. cam: this client's own camera rises with that player (its own client's rows)."""
+    lines, seq = [], 0
+    for tick in range(first_air - 10, first_air + every * jumps + 10):
+        phase = (tick - first_air + 1) % every if tick >= first_air - 1 else every
+        t = phase / 30.0
+        rise = 3.13 * t - 0.5 * 9.81 * t * t if 0 < phase and 3.13 * t - 0.5 * 9.81 * t * t > 0 and tick < first_air - 1 + every * jumps else 0.0
+        ground = 0 if rise > 0 else 1
+        if cam is not None:
+            lines.append(jump_row(seq, tick, False, 1.6 + rise, 3 - slot, 0.1, 1.6, 0.0, 1))
+        else:
+            lines.append(jump_row(seq, tick, False, 1.6, slot, 0.1, 1.6 + rise, rise, ground))
+        seq += 1
+        if cam is None:
+            lines.append(jump_row(seq, tick, True, 1.6, slot, 0.1, 1.6 + rise, rise * 1.02 if rise else 0.0, ground))
+            seq += 1
+    return lines
+
+
+class JumpTraceTests(unittest.TestCase):
+    write = WalkTraceTests.write
+
+    def test_parse_the_jump_field(self):
+        r = walk_trace.parse_line(jump_row(3, 40, False, 1.6, 2, 0.1, 2.0, 0.4, 0))
+        self.assertEqual((r['people'][2]['lift'], r['people'][2]['ground']), (0.4, 0))
+        self.assertTrue(r['people'][2]['followed'])
+        self.assertNotIn('lift', walk_trace.parse_line(jump_row(3, 40, False, 1.6, 2, 0.1, 2.0, 0.4, None))['people'][2])
+
+    def test_jumps_counted_with_their_rise_and_lift(self):
+        j = walk_trace.report(self.write(jump_lines(2, 100)))['figures'][2]['jump']
+        self.assertEqual(j['jumps'], 2)
+        for each in j['each']:
+            self.assertGreaterEqual(each['air_steps'], 18)
+            self.assertAlmostEqual(each['rise_m'], 0.499, delta=0.01)
+            self.assertAlmostEqual(each['lift_m'], 0.499 * 1.02, delta=0.01)
+            self.assertGreater(each['lifted_frames'], 30)
+        self.assertEqual(j['each'][0]['tick'], 100)
+        self.assertEqual(walk_trace.report(self.write(jump_lines(2, 100, jumps=0)))['figures'][2]['jump']['jumps'], 0)
+
+    def test_the_station_jump_check(self):
+        viewer, own = self.write(jump_lines(2, 100)), self.write(jump_lines(2, 100, cam=True))
+        seen = []
+        station_walk_test.jump_check(lambda name, ok, detail: seen.append((name, ok, detail)), [viewer, own], 2, 2)
+        self.assertEqual(seen[0][:2], ('jumped', True), seen)
+        self.assertIn('own camera rose 0.50 m', seen[0][2])
+        # the figure not lifted on the other client (the gate drew it on its floor): fails
+        flat = [re.sub(r'j2=\d+:', 'j2=0:', l) for l in jump_lines(2, 100)]
+        seen = []
+        station_walk_test.jump_check(lambda name, ok, detail: seen.append((name, ok, detail)), [self.write(flat), own], 2, 2)
+        self.assertFalse(seen[0][1])
+        # fewer jumps than pressed: fails
+        seen = []
+        station_walk_test.jump_check(lambda name, ok, detail: seen.append((name, ok, detail)), [viewer, own], 2, 3)
+        self.assertFalse(seen[0][1])
+
+
+class OwnPickCheckTests(unittest.TestCase):
+    """The station test's 'own pick' check: a crosshair read that names the reader's own figure fails it."""
+    def failures(self, texts):
+        s = station_walk_test.SCENARIOS['jump']
+        clients = {k: {'after': {at: [('crosshair_look', True, text)] for at, text in zip(s['own_pick'][k], texts)}} for k in (1, 2)}
+        seen = []
+        station_walk_test.own_pick_check(lambda name, ok, detail: seen.append((name, ok, detail)), clients, s)
+        self.assertEqual([x[0] for x in seen], ['own pick', 'own pick'])
+        return sum(1 for x in seen if not x[1])
+
+    def test_own_figure_in_the_crosshair_fails(self):
+        self.assertEqual(self.failures(['crosshair none', 'crosshair name=Talk comp=7 conn=connectionui whose=figure1', 'crosshair none', 'crosshair none']), 0)
+        self.assertEqual(self.failures(['crosshair none', 'crosshair name=Talk comp=1452043 conn=connectionui whose=own2', 'crosshair none', 'crosshair none']), 2)
+        self.assertEqual(self.failures(['crosshair none']), 2)                            # reads missing
+
+
+class FigureRefusedTests(unittest.TestCase):
+    """A refused figure install (lockstep_foot_figure.h: FOOT_FIGURE_REFUSED with the reason and the site) is a stop for the
+    station test, as a gate stop is: never silent."""
+    write = WalkTraceTests.write
+
+    def test_a_refused_figure_install_is_a_stop(self):
+        log = self.write(['[=ERROR=] 9.0 [X4LAN] NATIVE_GATE FOOT_FIGURE_OWN slot=2 id=1452043 hidden=0',
+                          '[=ERROR=] 9.0 [X4LAN] NATIVE_GATE FOOT_FIGURE_REFUSED slot=2 figure=0/0/0/0/0/0/0 why=pick_cas@7190a2'])
+        stops = station_walk_test.parse(log)['stops']
+        self.assertEqual(len(stops), 1)
+        self.assertIn('why=pick_cas@7190a2', stops[0])
+        armed = self.write(['[=ERROR=] 9.0 [X4LAN] NATIVE_GATE FOOT_FIGURE_STATUS slot=2 figure=2/16280b/0/0/0/0/1 why=-@0'])
+        self.assertEqual(station_walk_test.parse(armed)['stops'], [])
+
+    def test_the_probe_logs_the_install_either_way(self):
+        source = (ROOT/'tools/dev/native_gate_probe.lua').read_text(encoding='utf-8')
+        self.assertIn("log('FOOT_FIGURE_REFUSED slot='..k..' '..tostring(status))", source)
+        self.assertIn("log('FOOT_FIGURE_STATUS slot='..k..' '..tostring(status))", source)
+        self.assertIn("'FOOT_FIGURE_REFUSED' in line", (ROOT/'tools/dev/action_tests.py').read_text(encoding='utf-8'))
+
+
+class StrollPlanTests(unittest.TestCase):
+    def test_the_jump_plan(self):
+        s = station_walk_test.SCENARIOS['jump']
+        text = station_walk_test.plan('jump')
+        self.assertIn("'input','state',36,1", text)
+        self.assertIn('native_gate_render_foot_rows=true', s['sets'])
+        for k in (1, 2):
+            first, count = s['jumps'][k]
+            presses = [x[0] for x in s[k] if x[1:4] == ('input', 'state', station_walk_test.JUMP) and x[4] == 1]
+            releases = [x[0] for x in s[k] if x[1:4] == ('input', 'state', station_walk_test.JUMP) and x[4] == 0]
+            self.assertEqual(len(presses), count)
+            self.assertEqual(presses[0], first)
+            self.assertTrue(all(r - p == 3 for p, r in zip(presses, releases)))
+            self.assertTrue(all(b - a >= 40 for a, b in zip(presses, presses[1:])))     # X4's jump: about 19 ticks in the air
+            self.assertEqual(max(x[0] for x in s[k]), s['last'][k])
+            self.assertGreater(presses[0], max(x[0] for x in s[k] if x[1] == 'foot_meet'))
+            # then the own figure held, a half turn, the crosshair read with the figure ahead, the turn back, the hold off
+            reads = s['own_pick'][k]
+            self.assertTrue(all((at, 'crosshair_look') in s[k] for at in reads))
+            holds = [x for x in s[k] if x[1] == 'avatar_hold']
+            self.assertEqual([h[2] for h in holds], [True, False])
+            turn = [x[0] for x in s[k] if x[1:4] == ('input', 'state', station_walk_test.TURN_RIGHT)]
+            self.assertEqual(turn[1] - turn[0], 14)                                         # 14 x 0.2333 rad: about half a turn
+            self.assertTrue(holds[0][0] < turn[0] and turn[1] < min(reads) and max(reads) < holds[1][0])
+            down = [x[0] for x in s[k] if x[1:4] == ('input', 'state', station_walk_test.LOOK_DOWN)]
+            up = [x for x in s[k] if x[1:4] == ('input', 'state', station_walk_test.LOOK_UP)]
+            self.assertEqual(len(down), 6)
+            self.assertEqual(sum(b - a for a, b in zip(down[0::2], down[1::2])), up[1][0] - up[0][0])   # looked up as far as down
+            self.assertTrue(all(a < r < b for a, r, b in zip(down[1::2], reads[1:], down[2::2] + [up[0][0]])))
+            self.assertGreater(min(reads), max(presses) + 20)
+        self.assertIn("'crosshair_look'", text)
+        self.assertIn("'avatar_hold',true", text)
+
+    def test_the_stroll_plan(self):
+        text = station_walk_test.plan('stroll')
+        self.assertIn("'foot_meet',1,6,720", text)
+        self.assertIn("'foot_meet',2,34,700", text)
+        s = station_walk_test.SCENARIOS['stroll']
+        for k in (1, 2):
+            self.assertEqual(max(x[0] for x in s[k]), s['last'][k])
+            self.assertIn(s['up'][k][1], [x[0] for x in s[k] if x[1] == 'foot_where'])
+
+
+if __name__ == '__main__':
+    unittest.main()

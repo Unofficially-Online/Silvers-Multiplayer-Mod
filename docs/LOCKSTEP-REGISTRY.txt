@@ -308,7 +308,8 @@ function's entry, must agree with its owner first)
   0xa4deb0 / 0x9829f0 (a camera's activity entry and its recompute; lockstep_md_fullscreen.h, another slot's scene's cameras),
   0x10f1310 / 0x10f1630 (the cutscene manager's start and its stop by ID), 0x317ae0 (a render target's ID from its name),
   0x151dc0 / 0x157860 (a notification by its ID; its removal): lockstep_md_media.h, the start of a mission's picture on
-  the target monitor in the UI's place and the end of its timeout,
+  the target monitor in the UI's place and the end of its timeout (since 26 Nov one picture per monitor: another
+  player's renders to a texture name of ours without the "-rendertarget" suffix, which the GFX system never renders),
   0xad8dc0 (UI::ICom::AdjacentZoneScanner's slot 570: the HUD's zone scanners rescanned in a client of slot 2..N's own
   presentation scope, so its target elements come from that slot's zone; lockstep_pilot_hud_zone.h),
   0x3ca1b0 / 0x55b150 / 0x7cf7c0 / 0x9fc0e0 (the cockpit gate effect, the player's controlled ship, a ship's cockpit, the
@@ -456,7 +457,9 @@ Modules (define, owner):
                                 slot_hook_install, slot_hook_lost, slot_hook_restore; a docked seat taking its
                                 controls back after the undocking: slot_undock_scope, slot_undock_leave; a sit-down
                                 in another ship of its faction, its seat changed in the pass: slot_reseat_body,
-                                slot_reseat_release, slot_reseat_seat)
+                                slot_reseat_release, slot_reseat_seat; native_gate_pfslot_seed, a default: a stand-up's
+                                base pose from the slot's own seat; native_gate_pfslot_settle, a default, its
+                                STOPGAP: a seated slot's FPC own pose is identity at a placing stand-up, no stop)
   186 NMESH_STOP_REASON         lockstep_nav_mesh.h (native_gate_nav_mesh: interior nav helper builds at the gate's join)
   187 HYB_STOP_REASON          lockstep_hybrid.h (native_gate_hybrid, hybrid sectors slice H1; whys: no_slots, owner_slot,
                                 owner_lost, owner_sector, shared_sector, sector_key, sector_lost, owner_left, other_entered,
@@ -557,6 +560,11 @@ Modules (define, owner):
                                 were not laid out before the first admitted step, or Jolt's concurrency slot is no
                                 longer ours; stages occupied, unreadable, layout, not_laid_out, slot_changed); on the
                                 Linux gate 224 LXWL_STOP_REASON (linux/gate_worker_layout.h, the same stages)
+  225 PHELM_STOP_REASON         lockstep_pilot_helm.h (native_gate_pilot_helm, a default: the ship's NPC pilot at the seats of
+                                slots 2..N, X4's leave and return signals; a decision outside the slot's scope, a flush
+                                inside one, no game time, no configuration or parameter, an allocation that failed or a
+                                fault; whys helm_scope, helm_flush_scope, helm_time, helm_config, helm_parameter,
+                                helm_allocate, helm_fault, helm_queue. The pins refuse the arming: pins_helm:<rva>)
   226 PCHAIR_STOP_REASON        lockstep_pilot_foot_slots.h (native_gate_pilot_chair, a default: the pilot chair of slots
                                 2..N, X4's trigger events at their seats and sit-downs; a post outside the slot's scope,
                                 without the game time, a fault or an allocation that failed in it; whys chair_scope,
@@ -566,6 +574,12 @@ Modules (define, owner):
                                 into X4's radar bank is counted, not a stop)
   231 RSHOT_STOP_REASON         lockstep_render_shots.h (native_gate_render_shots, a default: bullets drawn moving
                                 between the steps inside slot 10; whys pins, bullet_move, block_foreign, nested)
+  234 RFOOT_STOP_REASON         lockstep_render_foot.h (native_gate_render_foot, a default ('follow'): the other players'
+                                figures drawn at their players' places in the frames between the steps (render-only
+                                and midstep frames) inside slot 10, at their height when they jump (the FPC's ground
+                                flag +0x220 and its height over the floor), the own walking camera with stage 2; whys pins,
+                                block_foreign, nested; 'observe'/'move'/'cycle' and native_gate_render_foot_rows: the
+                                walk trace, tools/dev/walk_trace.py)
   236 PTRAN_STOP_REASON         lockstep_pilot_transit.h (native_gate_pilot_present_transit, a default: the gate pass's
                                 player test call 0x5cefd4 no longer ours; why gate_site_lost. The pins refuse the arming;
                                 a fault in X4's cockpit effect ends the module on that client, why gate_fault, no stop)
@@ -582,6 +596,10 @@ Modules (define, owner):
                                 posted on slot k's player as X4 posts the player's; the decision's jump at 0x520172, the post
                                 call at 0x5201ba or their page no longer ours; whys site_changed, page_changed; status
                                 attacks= in PILOT_FIRE_STATUS)
+  241 RMID_STOP_REASON          lockstep_render_midstep.h (native_gate_render_midstep, default off: a frame drawn after the
+                                step's pathing join; a pin of the main loop's wait, FrameTick's step path, the MoveWorker's
+                                post-kick code or the camera pre-pass at the install (pin_*), the wait site no longer ours
+                                (site_changed), no flip from the main thread within 2 s (flip_timeout); status RENDER_MIDSTEP)
   246 PCOV_STOP_REASON          lockstep_cover_slots.h (native_gate_cover_slots, a default: every player's cover and ship
                                 stance; one of the four reader entries (GetObjectCoverAbilityFaction, IsPlayerCoverable,
                                 CanPlayerActivateCoverAbility, GetPlayerCoverFaction) no longer jumps to its page; why
@@ -591,7 +609,41 @@ Modules (define, owner):
                                 weapons by X4's group rule; one of its eight call sites in the five weapon readers no
                                 longer ours; why site_lost. The pins refuse the arming: pins; a page or CAS failure: page,
                                 site; status HUD_WEAPONS)
-  free: 109, 114-119, 122-129, 147-149, 225, 227-229, 232-235, 241-245, 247, 249-255.
+  249 ANIMC_STOP_REASON         lockstep_anim_clock.h (native_gate_anim_clock, a default: an animation sequence goes on
+                                at the time its stages ended, the same on every client; the five bytes before the
+                                control unit's call in the sequence's sample (0x1165f91) no longer jump to its stub; why
+                                site_lost. The pins refuse the arming: pins; a page or CAS failure: page, site; status
+                                ANIM_CLOCK)
+  250 ANIMLD_STOP_REASON        lockstep_anim_load.h (native_gate_anim_load, an opt-in 'sync': an animated part's
+                                animation file loaded before the simulation reads it, the same on every client; the
+                                reader's entry (0x1165340), the instance init's call (0x755145) or the making's call
+                                (0x11620a7) no longer ours: entry_lost, init_site_lost, site_lost; a synchronous load
+                                that does not end within ANIMLD_WAIT_MS: sync_timeout; an unreadable asset entry:
+                                asset_entry; the loader's lock or semaphore missing: loader. The pins refuse the
+                                arming: pins; a page or CAS failure: page, entry, init_site, site; status ANIM_LOAD)
+  251 PRNG_STOP_REASON          lockstep_present_rng.h (native_gate_present_rng, a default: an effect (SpawnEffect
+                                0xd73e00) draws from its call's word (tick, site, owner, ordinal; the same on every
+                                client that makes the call), the player's combat check (0x70d280) from a private word,
+                                never the simulation's; an entry's jump no longer ours: entry_lost; an exception
+                                through a wrapped call: exception. The pins refuse the arming: pins; a page or CAS
+                                failure: page, entry; status PRESENT_RNG)
+  252 NAVS_STOP_REASON          lockstep_nav_search.h (native_gate_nav_search: X4's nav graph search stops after a count
+                                of its steps, not of its wall-clock time; one of its two counter reads in the A* loop
+                                0x108f2a0 (or, with native_gate_nav_search_watch, the search's entry 0x108cc00) no longer
+                                ours, or our page changed, at a gate tick; why site_changed. The pins refuse the arming:
+                                pins; a page or CAS failure: page, busy; status NAV_SEARCH)
+  253 HZC_STOP_REASON           lockstep_hazard_check.h (native_gate_hazard_check, a default: the hazard check of every
+                                player object (U::Player's Move, the 'entering_hazardous_region' signal) and its warning
+                                click on the tick grid instead of X4's real time; the pinned block 0x711cbc..0x712101,
+                                the constructor's stores or the clock 0xe9f90 changed: block_changed; the player timer's
+                                Move wrapper or its hooks gone: timer_lost. The arming refuses without the timer: timer;
+                                the pins: pins; status HAZARD_CHECK)
+  254 SINIT_STOP_REASON         lockstep_solver_init.h (native_gate_solver_init, a default: every motion solver, an
+                                Agent's (0xe9603c) and a PlayerController's (0xd837a5, 0xd83d22, 0xd84026), is filled
+                                with zeros before its constructor 0xd47ac0 runs; a call site no longer ours or our page
+                                changed: site_changed; the constructor or a site's window changed: block_changed. The
+                                arming refuses: site, pins, memory, page, cas; status SOLVER_INIT)
+  free: 109, 114-119, 122-129, 147-149, 227-229, 232, 233, 235, 242-245, 247, 255.
 Not stop reasons although named *_STOP*: PSLOT_STOP_WAIT (a wait count),
 PFIRE_STOP, PNAT_STOP_IN_MENU, PNAT_FULL_STOP (flags, 0).
 Renumbered on 1 November 2026 (integration): region camera 130 -> 165, speak
@@ -604,6 +656,10 @@ tick). Mirrors: tools/dev/native_gate_inputs_core.lua K.KIND, tools/dev/native_g
 
   kind  section   owner (source)                                   payload
   0x01  pilot     lockstep_pilot_inputs.h                          pilot record v1 (28 bytes; alone: legacy form)
+  0x43  chat      native_gate_chat_core.lua (native_gate_chat)     chat part v1 (version byte 1): message id, part index and
+                                                                   count, up to 48 bytes of one line; PRESENTATION ONLY:
+                                                                   the Lua multiplexer leaves it out of its receipt (the
+                                                                   declared state), a client without it skips it
   0x48  hits      lockstep_hit_claims.h / lockstep_hit_native.h    hit claims v1
   0x4a  join      lockstep_join.h / native_gate_join.py           hot join record v1 (version byte 1, op byte): SAVE_AT and
                   (native_gate_join_core.lua)                      HANDOVER/ABORT in an absent slot's relay stand-in blob,

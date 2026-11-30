@@ -126,6 +126,13 @@ static void test_exact_reciprocal(void) {
     for(unsigned k=0;k<w->length;k++) assert(copy[1+k]==0x10+k);
     assert(read_local(image+w->rva+2,copy,3) && copy[0]==0x12 && copy[2]==0x14);
     assert(sample_read(image+w->rva,copy,1) && copy[0]==0x10);
+    /* A read outside the image (fp_patch_view's fast path) is the memory as it is, also with the same bytes as a patched window;
+     * the last byte of the image still reads through the views. */
+    {   unsigned char heap[64],outside[64];memcpy(heap,image+w->rva-1,w->length+2);
+        assert(read_local(heap,outside,w->length+2) && !memcmp(outside,heap,w->length+2) && outside[1]==0xcc);
+        assert(sample_read(heap,outside,w->length+2) && !memcmp(outside,heap,w->length+2));
+        assert(read_local(image+FP_VIEW_IMAGE_SPAN-1,outside,1));
+    }
     /* hash_ok hashes the view: the digest of the original bytes passes over the patched ones. */
     unsigned char want[64];memcpy(want,image+w->rva-1,w->length+2);for(unsigned k=0;k<w->length;k++) want[1+k]=(unsigned char)(0x10+k);
     char hex[65];assert(digest_hex(want,w->length+2,hex) && hash_ok(image+w->rva-1,w->length+2,hex));

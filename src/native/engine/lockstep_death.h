@@ -32,8 +32,10 @@ static void death_execute(death_fn original,death_event *e,uint64_t *rng,
         SetLastError(error);
     }
 }
+static void pdeath_cause_note(void *self,void *source,unsigned method,void *killer);   /* lockstep_pilot_death.h: the death lines */
 static void death_listener(void *self,void *source,double time,unsigned reason,void *killer) {
     registry_observe_object(self,REGISTRY_DEATH);
+    pdeath_cause_note(self,source,reason,killer);   /* a slot ship's kill: method and killer, read only */
     death_fn original=(death_fn)(image+DEATH_LISTENER);unsigned actor=0;
     if(stats.active && boot_phase==3 && source==self && GetCurrentThreadId()==ui_thread) {
         for(unsigned i=0;i<ACTOR_CAPACITY;i++) {
@@ -133,7 +135,7 @@ static int death_all_status(char *out,size_t capacity) {
 typedef uint64_t (*wreck_pose_fn)(void *,void *,double,uint64_t);
 static int wreck_clock_installed;
 static uint64_t wreck_clock_pose(void *self,void *out,double time,uint64_t flag) {
-    uint32_t chain[4]={0,0,0,0};void *frames[8];const USHORT got=RtlCaptureStackBackTrace(1,8,frames,NULL);unsigned k=0;
+    uint32_t chain[4]={0,0,0,0};void *frames[8];const USHORT got=unwind_capture(1,8,frames,NULL);unsigned k=0;
     for(USHORT i=0;i<got && k<4;i++) if((unsigned char*)frames[i]>=image && (unsigned char*)frames[i]<image+0x6fa9000u) chain[k++]=(uint32_t)((unsigned char*)frames[i]-image);
     void **slots=*(void***)((unsigned char*)NtCurrentTeb()+0x58);uint64_t cur=0,prev=0;
     if(slots && slots[0]) {memcpy(&cur,(unsigned char*)slots[0]+0x300,8);memcpy(&prev,(unsigned char*)slots[0]+0x328,8);}

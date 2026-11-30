@@ -247,6 +247,7 @@ static unsigned rf_render(tick_fn original,void *frame,unsigned char loading,int
     if(!rf_gap_frames) rf_gap_first=rf_frame_start; /* the step's picture is presented by this FrameTick */
     InterlockedExchange(&rf_frame_open,1);
     gate_original_once(original,frame,loading);
+    rmid_present_mark(RMID_PRESENT_RENDER);
     int64_t done=rf_qpc();rf_main_us=rf_us(done-rf_frame_start);rf_main_sum_us+=rf_main_us;
     if(!rf_dt_back()) return RF_STOP_REASON;
     ++rf_frames;++rf_gap_frames;

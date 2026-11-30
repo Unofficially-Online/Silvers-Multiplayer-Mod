@@ -208,7 +208,7 @@ class Installer(unittest.TestCase):
             sequence = dict((action, condition) for action, condition in
                             self.rows(db, 'SELECT `Action`, `Condition` FROM `InstallExecuteSequence`'))
             self.assertEqual((sequence['StopHelper'], sequence['UninstallHelper'], sequence['StartPlay']),
-                             ('REMOVE="ALL" AND UPGRADINGPRODUCTCODE', 'REMOVE="ALL" AND NOT UPGRADINGPRODUCTCODE', 'NOT REMOVE'))
+                             ('REMOVE="ALL" AND UPGRADINGPRODUCTCODE', 'REMOVE="ALL" AND NOT UPGRADINGPRODUCTCODE', 'NOT REMOVE AND UILevel > 3'))   # no X4 from a silent install
             names = sorted(name.split('|')[-1] for (name,) in self.rows(db, 'SELECT `FileName` FROM `File`'))
             self.assertIn('release.json', names)
             self.assertIn('master.json', names)

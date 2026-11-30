@@ -287,11 +287,16 @@ static int mt_join_pass(mt_pass *p,uint64_t tick,unsigned timeout_ms,int parked)
     LARGE_INTEGER t0,t1,frequency;QueryPerformanceCounter(&t0);QueryPerformanceFrequency(&frequency);
     ULONGLONG started=GetTickCount64();int busy=0,sampled=0;
     if(timeout_ms>p->timeout_ms) timeout_ms=p->timeout_ms;
+    /* Between two reads of the ready byte under its lock, a look without the lock (it goes from 0 to 1 when the pass ends)
+     * and a brief pause (gate_wait_pause): the join follows the pass's end within microseconds; it slept Sleep(1) per look
+     * from the first GetTickCount64 step on (MASS_TRAFFIC max_wait_us 30 ms). */
     while(!mt_ready(p,task)) {
-        ULONGLONG elapsed=GetTickCount64()-started;busy=1;
-        if(elapsed>=timeout_ms) {mt_sample(p,elapsed);return mt_fail(p==&mt_region?"region_pass":"pass");}
-        if(!sampled && elapsed>=MT_STALL_MS) {mt_sample(p,elapsed);sampled=1;}
-        if(elapsed>=2) Sleep(1);else SwitchToThread();
+        do {
+            ULONGLONG elapsed=GetTickCount64()-started;busy=1;
+            if(elapsed>=timeout_ms) {mt_sample(p,elapsed);return mt_fail(p==&mt_region?"region_pass":"pass");}
+            if(!sampled && elapsed>=MT_STALL_MS) {mt_sample(p,elapsed);sampled=1;}
+            gate_wait_pause(&t0);
+        } while(!*(volatile unsigned char*)(task+p->ready));
     }
     QueryPerformanceCounter(&t1);
     p->wait_us=frequency.QuadPart?(uint64_t)((t1.QuadPart-t0.QuadPart)*1000000/frequency.QuadPart):0;

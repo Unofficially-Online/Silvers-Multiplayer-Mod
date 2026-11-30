@@ -102,6 +102,37 @@ static uint64_t view_calls,view_evaluations,view_differ,view_first_differ,view_r
 static unsigned view_depth;
 static volatile LONG64 view_foreign,view_failures;
 static view_set_attention_fn view_set_attention_override; /* tests only; NULL calls the native SetAttention */
+/* A view point's chain connected to a new parent (28 Nov, the helm agent's p2transit and crisis5): X4's own rule for its
+ * player, widened to every view point. U::Component::ConnectTo 0x3d6e50 re-parents the object (slot 624), then, when
+ * the object is in the live player object's +0x70 chain (the ship carrying the player, a carrier carrying that ship),
+ * recomputes the NEW PARENT first (SetAttention(parent, 1) at 0x3d6fa8..0x3d6fb0) and only then the object itself
+ * (SetAttention(object, 1), the call at 0x3d6fbd). The object's level decides whether it stays active
+ * (IsActiveAtAttention 0x3e6a10: level 7 or more and the parent active), and Positional slot 701 0x753480 -> 0x754770
+ * releases an inactive object's part animations and bodies (Component +0x208) and builds them anew when it is active
+ * again. X4's own player's ship never goes inactive at a re-parent: its new zone is raised before it. A slot ship is not
+ * in the live player's chain, so its new zone kept the level it had (6 for a zone nobody is near) until the next latch:
+ * take p2transit (28 Nov, run 20261128-035119): slot 2's heavy fighter jumped through Argon Prime's gate 731 into The
+ * Reach at tick 729, went inactive at its ConnectTo and was rebuilt in the same tick by the latch's chain refresh
+ * (27 new animation listeners, functionregained, its chair back in the default pose: client 2 saw its cockpit from
+ * behind the pilot's chair until the end). The same in crisis5's far warp and at a highway entry.
+ * Here the call at 0x3d6fbd goes through view_connect_attention: when the object is in the +0x70 chain of a latched
+ * view point (every slot's ship, slot 1's too, and the phantom players' ships), the new parent's chain is recomputed
+ * first, top-down (each ancestor with its own attention, +0xd1, as the latch's refresh does), then X4 recomputes the
+ * object as before. The latched list is the same on every client, so is every raise. 'players' mode only. Counted:
+ * connect=installed/raises/calls. */
+#define VIEW_CONNECT 0x3d6e50u             /* U::Component::ConnectTo */
+#define VIEW_CONNECT_SIZE 0x1beu
+#define VIEW_CONNECT_SHA "af2ef64cf720c9b5d9f2220fb3d34052c78e8fa76c5f174cdb51a7fa9d5253f1"
+#define VIEW_CONNECT_CALL 0x3d6fbdu        /* mov edx,1; mov rcx,rdi; here: call SetAttention */
+#define VIEW_STUB_SIZE 0x1000u
+static int view_connect_on=1;              /* 0: X4's rule for its own player only, as before 28 Nov (tests) */
+static int view_connect_done;
+static unsigned char *view_stub_page;      /* near the image, executable: the jump to view_connect_attention */
+static volatile LONG64 view_connect_calls,view_connect_raises;
+static int view_connect_pinned(void);
+static void view_connect_bytes(int patched,unsigned char out[5]);
+static int view_connect_state(void);
+static unsigned char *view_stub_near(void);
 static const char *view_stage="idle";
 static int32_t view_disp_to(unsigned rva,unsigned length,const unsigned char *target) {
     return (int32_t)((intptr_t)target-(intptr_t)(image+rva+length));
@@ -181,7 +212,7 @@ static int view_pins(void) {
         }
         if(!hash_ok(copy,size,view_funcs[f].sha)) return 0;
     }
-    return 1;
+    return !view_connect_on || view_connect_pinned();
 }
 /* lockstep_pilot_room_attention.h: X4's bytes of [rva, rva+size) at base into copy, with each of this module's sites in
  * the range read as its original (the original, or exactly this module's patch); 0 when a site holds anything else. The
@@ -205,6 +236,15 @@ static int view_as_original(const unsigned char *base,unsigned rva,unsigned size
         view_call_bytes(1,mine);
         if(memcmp(copy+(VIEW_CALL-rva),mine,6)) return 0;
         memcpy(copy+(VIEW_CALL-rva),view_call_original,6);
+    }
+    if(VIEW_CONNECT_CALL>=rva && VIEW_CONNECT_CALL+5<=rva+size) {
+        unsigned char orig[5],mine[5];view_connect_bytes(0,orig);
+        if(memcmp(copy+(VIEW_CONNECT_CALL-rva),orig,5)) {
+            if(!view_stub_page) return 0;
+            view_connect_bytes(1,mine);
+            if(memcmp(copy+(VIEW_CONNECT_CALL-rva),mine,5)) return 0;
+            memcpy(copy+(VIEW_CONNECT_CALL-rva),orig,5);
+        }
     }
     return 1;
 }
@@ -241,7 +281,19 @@ static void hyb_view_index_set(int index);
 /* One object's attention from the viewpoint set; the native implementation runs
  * with the shadow universe, once per viewpoint (none: once without a viewer).
  * With hybrid sectors a client's own owned point counts only inside its sector;
- * no counting point at all is the evaluation without a viewer. */
+ * no counting point at all is the evaluation without a viewer.
+ * A view point itself evaluates at least VIEW_POINT_FLOOR (9), as X4's own player's ship does: Ship::ComputeAttention
+ * 0x7d5110 returns 9 for the ship the player object's +0x70 chain passes through, at any time. With the view point as the
+ * shadow player that chain starts at the ship's parent, so the ship came out by distance (Object 0x6d20b0: 9 at distance
+ * 0), and that rule returns the level of an ancestor (Positional 0x753350) while the ship's zone is not active
+ * (IsActiveAtAttention 0x3e6a10 below 7): the moment a slot ship is connected into a zone nobody has raised yet. Seen on
+ * every client alike (in sync, a visible fault): take hv2 (27 Nov, the helm agent's p4dock in two slots), slot 2's heavy
+ * fighter a7949 under X4's docking autopilot entered a temporary zone at tick 1080, its ConnectTo (0x3d6fc2) evaluated
+ * it to 5, so it went inactive (Positional slot 701: its part animations, 27 listeners, and its bodies released), and the
+ * latch's refresh of its chain raised it to 9 in the same tick (180 animation units and 10 bodies made again; the chair
+ * came back swivelled, the walk mesh was generated again). Player 1's own ship never dropped. Counted: point_floor=. */
+#define VIEW_POINT_FLOOR 9
+static uint64_t view_point_floors;
 static int view_evaluate(view_attention_fn native,void *object) {
     volatile uint64_t *slot=(volatile uint64_t *)(view_page+VIEW_PAGE_UNIVERSE);
     void **player=(void**)(view_page+VIEW_PAGE_SHADOW+0x230);
@@ -259,6 +311,7 @@ static int view_evaluate(view_attention_fn native,void *object) {
         if(!hyb_point_counts(i,object)) continue;
         *player=points[i];*slot=(uint64_t)(uintptr_t)(view_page+VIEW_PAGE_SHADOW);
         int r=native(object);++view_evaluations;++view_frame_evaluations;++counted;
+        if(points[i]==object && r<VIEW_POINT_FLOOR) {r=VIEW_POINT_FLOOR;++view_point_floors;}
         if(r>best) best=r;
     }
     for(unsigned i=0;view_latched && i<view_extra_count;i++) { /* the phantom players' ships, each a viewer like a player's */
@@ -266,6 +319,7 @@ static int view_evaluate(view_attention_fn native,void *object) {
         if(!read_local((unsigned char*)view_extra_points[i]+8,&id,8) || id!=view_extra_ids[i]) continue; /* gone since the latch */
         *player=view_extra_points[i];*slot=(uint64_t)(uintptr_t)(view_page+VIEW_PAGE_SHADOW);
         int r=native(object);++view_evaluations;++view_frame_evaluations;++counted;
+        if(view_extra_points[i]==object && r<VIEW_POINT_FLOOR) {r=VIEW_POINT_FLOOR;++view_point_floors;}
         if(r>best) best=r;
     }
     if(!counted) {*player=NULL;*slot=(uint64_t)(uintptr_t)(view_page+VIEW_PAGE_SHADOW);best=native(object);++view_evaluations;++view_frame_evaluations;}
@@ -284,9 +338,15 @@ static int view_evaluate(view_attention_fn native,void *object) {
  * handler, a container's Move, the parent propagation 0x3d5880, ...).
  * cam-B4: client 2's fixtures drop from 9 to 8 at ticks 47..63 while client
  * 1's stay at 9, so evaluations or their triggers still differ per client. */
+/* A diagnostic build may keep more rows and deeper chains (-DVIEW_ROW_RING=65536u -DVIEW_ROW_CHAIN=12u). */
+#ifndef VIEW_ROW_RING
 #define VIEW_ROW_RING 8192u
+#endif
+#ifndef VIEW_ROW_CHAIN
+#define VIEW_ROW_CHAIN 4u
+#endif
 #define VIEW_ROW_SEEN 262144u
-typedef struct {uint64_t tick,key;uint32_t vtable,trigger,chain[4];int level,camera;unsigned char klass;} view_row_t;
+typedef struct {uint64_t tick,key;uint32_t vtable,trigger,chain[VIEW_ROW_CHAIN];int level,camera;unsigned char klass;} view_row_t;
 static view_row_t view_row_ring[VIEW_ROW_RING];
 static struct {const void *object;int level,camera;} view_row_seen[VIEW_ROW_SEEN];
 static volatile LONG64 view_rows;
@@ -296,17 +356,18 @@ static uint64_t view_row_full;
 /* The first image return address above SetAttention and, when chain is given,
  * the next four image return addresses above it (who asked the caller: e.g. the
  * creator of a component whose ConnectTo evaluated it); 0xffffffff when absent. */
-static uint32_t view_row_trigger_chain(uint32_t *chain) {
-    void *frames[24];USHORT n=RtlCaptureStackBackTrace(1,24,frames,NULL);uint32_t trigger=0xffffffffu;unsigned k=0;
-    if(chain) for(unsigned i=0;i<4;i++) chain[i]=0xffffffffu;
+static uint32_t view_row_trigger_depth(uint32_t *chain,unsigned depth) {
+    void *frames[24+VIEW_ROW_CHAIN];USHORT n=unwind_capture(1,24+VIEW_ROW_CHAIN,frames,NULL);uint32_t trigger=0xffffffffu;unsigned k=0;
+    if(chain) for(unsigned i=0;i<depth;i++) chain[i]=0xffffffffu;
     for(USHORT i=0;i<n;i++) {
         unsigned char *p=frames[i];if(p<image || p>=image+0x6fa9000) continue;
         uint32_t rva=(uint32_t)(p-image);if(rva>=0x3d5660u && rva<0x3d5880u) continue;
         if(trigger==0xffffffffu) {trigger=rva;if(!chain) break;continue;}
-        if(k<4) chain[k++]=rva;else break;
+        if(k<depth) chain[k++]=rva;else break;
     }
     return trigger;
 }
+static uint32_t view_row_trigger_chain(uint32_t *chain) {return view_row_trigger_depth(chain,4);}
 static uint32_t view_row_trigger(void) {return view_row_trigger_chain(NULL);}
 /* Camera-triggered evaluations, DEFAULT OFF (native_gate_view_triggers =
  * 'block' | 'observe'). Camera::0x97dff0 posts CameraEnteredEvent/CameraLeftEvent
@@ -447,15 +508,31 @@ static unsigned view_refreshing; /* the gate's own SetAttention calls (view_refr
 static uint64_t view_ui_counts[VIEW_UI_SCOPES],view_ui_blocked,view_ui_local;
 /* Tests only: the image return addresses of the evaluation's stack, innermost first. */
 static unsigned (*view_ui_stack_override)(uint32_t *frames,unsigned capacity);
-static unsigned view_ui_stack(uint32_t *frames,unsigned capacity) {
-    if(view_ui_stack_override) return view_ui_stack_override(frames,capacity);
-    void *raw[VIEW_UI_STACK];unsigned n=0;
-    USHORT got=RtlCaptureStackBackTrace(1,capacity<VIEW_UI_STACK?capacity:VIEW_UI_STACK,raw,NULL);
+static unsigned view_ui_rvas(void *const *raw,USHORT got,uint32_t *frames) {
+    unsigned n=0;
     for(USHORT i=0;i<got;i++) {
         unsigned char *p=raw[i];if(p<image || p>=image+0x6fa9000) continue;
         frames[n++]=(uint32_t)(p-image);
     }
     return n;
+}
+/* Through the gate's stub pages (lockstep_unwind.h): RtlCaptureStackBackTrace stopped at the first one. */
+static unsigned view_ui_stack(uint32_t *frames,unsigned capacity) {
+    if(view_ui_stack_override) return view_ui_stack_override(frames,capacity);
+    void *raw[VIEW_UI_STACK];
+    const USHORT got=unwind_capture(1,capacity<VIEW_UI_STACK?capacity:VIEW_UI_STACK,raw,NULL);
+    return view_ui_rvas(raw,got,frames);
+}
+/* The stack's part of the scope. */
+static unsigned view_ui_scope_of(const uint32_t *frames,unsigned n) {
+    for(unsigned i=0;i<n;i++) if(frames[i]>=VIEW_CAMERA_LO && frames[i]<VIEW_CAMERA_HI) return VIEW_UI_CAMERA; /* a camera event */
+    if(InterlockedCompareExchange(&rid_probe_frame,0,0)) return VIEW_UI_NONE; /* the probe's frame: canonical gate work */
+    if(InterlockedCompareExchange(&uirep_ui_depth,0,0)>0) return VIEW_UI_SLOT6;
+    for(unsigned i=0;i<n;i++) {
+        if(frames[i]>=VIEW_UI_MOVE_LO && frames[i]<VIEW_UI_MOVE_HI) return VIEW_UI_SLOT6;
+        if(frames[i]>=VIEW_RENDER_LO && frames[i]<VIEW_RENDER_HI) return VIEW_UI_RENDER;
+    }
+    return VIEW_UI_NONE;
 }
 /* Which client-local scope the frame thread is in (VIEW_UI_NONE: the simulation's own). */
 static unsigned view_ui_scope(void) {
@@ -465,14 +542,13 @@ static unsigned view_ui_scope(void) {
     if(InterlockedCompareExchange(&uirep_dispatch_depth,0,0)>0) return VIEW_UI_DISPATCH;
     if(InterlockedCompareExchange(&render_rng_in_slot,0,0)) return VIEW_UI_RENDER;
     uint32_t frames[VIEW_UI_STACK];const unsigned n=view_ui_stack(frames,VIEW_UI_STACK);
-    for(unsigned i=0;i<n;i++) if(frames[i]>=VIEW_CAMERA_LO && frames[i]<VIEW_CAMERA_HI) return VIEW_UI_CAMERA; /* a camera event */
-    if(InterlockedCompareExchange(&rid_probe_frame,0,0)) return VIEW_UI_NONE; /* the probe's frame: canonical gate work */
-    if(InterlockedCompareExchange(&uirep_ui_depth,0,0)>0) return VIEW_UI_SLOT6;
-    for(unsigned i=0;i<n;i++) {
-        if(frames[i]>=VIEW_UI_MOVE_LO && frames[i]<VIEW_UI_MOVE_HI) return VIEW_UI_SLOT6;
-        if(frames[i]>=VIEW_RENDER_LO && frames[i]<VIEW_RENDER_HI) return VIEW_UI_RENDER;
+    const unsigned scope=view_ui_scope_of(frames,n);
+    if(InterlockedCompareExchange(&unwind_compare_on,0,0) && !view_ui_stack_override) {   /* native_gate_unwind_compare */
+        void *raw[VIEW_UI_STACK];uint32_t old[VIEW_UI_STACK];
+        const unsigned m=view_ui_rvas(raw,RtlCaptureStackBackTrace(0,VIEW_UI_STACK,raw,NULL),old);
+        unwind_compare_note(UNWIND_TEST_VIEW_UI,n>m,view_ui_scope_of(old,m),scope,stats.issued);
     }
-    return VIEW_UI_NONE;
+    return scope;
 }
 /* 1 when the evaluation is replaced by the object's current level (*result). */
 static int view_ui_apply(void *object,int *result) {
@@ -509,7 +585,7 @@ static void view_row_note(void *object,int level,int camera) {
     if(n==VIEW_ROW_SEEN) {++view_row_full;return;}
     if(view_row_seen[h].object==object && view_row_seen[h].level==level && view_row_seen[h].camera==camera) return;
     view_row_seen[h].object=object;view_row_seen[h].level=level;view_row_seen[h].camera=camera;
-    view_row_t r;memset(&r,0,sizeof(r));r.tick=stats.issued;r.level=level;r.camera=camera;r.vtable=0xffffffffu;r.trigger=view_row_trigger_chain(r.chain);
+    view_row_t r;memset(&r,0,sizeof(r));r.tick=stats.issued;r.level=level;r.camera=camera;r.vtable=0xffffffffu;r.trigger=view_row_trigger_depth(r.chain,VIEW_ROW_CHAIN);
     void *vt=NULL;uint64_t runtime=0;unsigned klass=WORLD_KEY_NONE;
     if(read_local(object,&vt,8) && (unsigned char*)vt>=image && (unsigned char*)vt<image+0x6fa9000) r.vtable=(uint32_t)((unsigned char*)vt-image);
     if(read_local((unsigned char*)object+8,&runtime,8) && runtime) r.key=world_identity_key(runtime,&klass);
@@ -525,6 +601,7 @@ static int view_row(uint64_t index,char *out,size_t cap) {
     n=snprintf(out,cap,"index=%llu tick=%llu key=%016llx klass=%u vtable=%08x level=%d camera=%d trigger=%08x chain=%08x,%08x,%08x,%08x",
         (unsigned long long)index,(unsigned long long)r->tick,(unsigned long long)r->key,(unsigned)r->klass,r->vtable,r->level,r->camera,r->trigger,
         r->chain[0],r->chain[1],r->chain[2],r->chain[3]);
+    for(unsigned i=4;i<VIEW_ROW_CHAIN && n>0 && (size_t)n<cap;i++) n+=snprintf(out+n,cap-(size_t)n,",%08x",r->chain[i]);
     return n>0 && (size_t)n<cap?n:0;
 }
 /* Evaluation callers (diagnostic, with native_gate_view_rows): every admitted
@@ -616,11 +693,25 @@ static int view_install_patches(void) {
     }
     view_call_bytes(0,orig);view_call_bytes(1,mine);
     if(!view_cas_bytes(VIEW_CALL,orig,mine,6)) return 0;
-    view_call_done=1;return 1;
+    view_call_done=1;
+    if(view_mode==VIEW_PLAYERS && view_connect_on) {   /* ConnectTo's SetAttention of the object (players only) */
+        if(!view_stub_page) view_stub_page=view_stub_near();
+        if(!view_stub_page) return 0;
+        view_connect_bytes(0,orig);view_connect_bytes(1,mine);
+        if(!view_cas_bytes(VIEW_CONNECT_CALL,orig,mine,5)) return 0;
+        view_connect_done=1;
+    }
+    return 1;
 }
 /* Restore every site still holding our bytes; returns 1 when none is left patched. */
 static int view_remove_patches(void) {
     unsigned char orig[6],mine[6];int all=1;
+    if(view_connect_done) {
+        view_connect_bytes(0,orig);view_connect_bytes(1,mine);
+        if(view_connect_state()==1 && view_cas_bytes(VIEW_CONNECT_CALL,mine,orig,5)) view_connect_done=0;
+        else if(view_connect_state()==0) view_connect_done=0;
+        else all=0;
+    }
     if(view_call_done) {
         view_call_bytes(0,orig);view_call_bytes(1,mine);
         if(view_call_state()==1 && view_cas_bytes(VIEW_CALL,mine,orig,6)) view_call_done=0;
@@ -642,6 +733,7 @@ static int view_arm(int mode) {
     if(GetModuleHandleW(L"x4lan_fixedtick_64.dll")) {view_stage="foreign_module";return 0;}
     if(!view_pins()) {view_stage="pins";return 0;}
     if(view_call_state()!=0) {view_stage="site";return 0;}
+    if(mode==VIEW_PLAYERS && view_connect_on && view_connect_state()!=0) {view_stage="site";return 0;}
     for(unsigned i=0;i<VIEW_SITES;i++) if(view_site_state(i)!=0) {view_stage="site";return 0;}
     if(!view_lock_ready) {InitializeCriticalSection(&view_lock);view_lock_ready=1;}
     if(!view_page) view_page=view_page_near();
@@ -653,7 +745,8 @@ static int view_arm(int mode) {
     view_tick=UINT64_MAX;view_calls=view_evaluations=view_differ=view_first_differ=view_refreshes=view_latches=view_unreadable=0;
     view_latched=view_count=view_previous_count=view_source=0;view_restored=0;view_foreign=0;view_depth=0;
     memset(view_points,0,sizeof(view_points));memset(view_previous,0,sizeof(view_previous));memset(view_previous_zone,0,sizeof(view_previous_zone));
-    memset(view_previous_zone_id,0,sizeof(view_previous_zone_id));view_sector_moves=0;
+    memset(view_previous_zone_id,0,sizeof(view_previous_zone_id));view_sector_moves=0;view_point_floors=0;
+    view_connect_calls=view_connect_raises=0;
     view_mode=mode;InterlockedExchange(&view_active,1);
     if(!view_install_patches()) {InterlockedExchange(&view_active,0);view_remove_patches();view_stage="cas";return 0;}
     view_patched=1;view_installed=1;view_stage="armed";return 1;
@@ -661,6 +754,7 @@ static int view_arm(int mode) {
 static int view_owned(void) {
     if(!view_patched) return 1;
     if(view_call_state()!=1) return 0;
+    if(view_connect_done && view_connect_state()!=1) return 0;
     for(unsigned i=0;i<VIEW_SITES;i++) if(view_site_state(i)!=1) return 0;
     void *entry=NULL;memcpy(&entry,view_page+VIEW_PAGE_CALL,8);return entry==(void*)view_attention;
 }
@@ -708,6 +802,83 @@ static void view_refresh_chain(void *object) {
         }
         if(!read_local(p+0x70,&p,8)) return;
     }
+}
+/* 1 when object is a latched view point or one of its ancestors (its +0x70 chain), as X4 asks of its player. */
+static int view_point_chain_has(const void *object) {
+    void *points[VIEW_MAX+VIEW_EXTRA_MAX];unsigned n=0;
+    EnterCriticalSection(&view_lock);
+    if(view_latched) {
+        for(unsigned i=0;i<view_count && i<VIEW_MAX;i++) points[n++]=view_points[i];
+        for(unsigned i=0;i<view_extra_count && i<VIEW_EXTRA_MAX;i++) {
+            uint64_t id=0;if(read_local((unsigned char*)view_extra_points[i]+8,&id,8) && id==view_extra_ids[i]) points[n++]=view_extra_points[i];
+        }
+    }
+    LeaveCriticalSection(&view_lock);
+    for(unsigned i=0;i<n;i++) {
+        unsigned char *p=points[i];
+        for(unsigned depth=0;p && depth<17;depth++) {
+            if(p==object) return 1;
+            if(!read_local(p+0x70,&p,8)) break;
+        }
+    }
+    return 0;
+}
+/* The new parent's chain, top-down: each ancestor with its own attention recomputed before the ones below it. */
+static void view_raise_chain(unsigned char *parent) {
+    unsigned char *chain[17];unsigned n=0;
+    for(unsigned char *p=parent;p && n<17;) {chain[n++]=p;if(!read_local(p+0x70,&p,8)) break;}
+    view_set_attention_fn set=view_set_attention_override?view_set_attention_override:(view_set_attention_fn)(image+VIEW_SET_ATTENTION);
+    while(n) {
+        unsigned char *p=chain[--n],own=0;
+        if(!read_local(p+0xd1,&own,1) || !own) continue;
+        ++view_refreshing;set(p,1);--view_refreshing;
+    }
+}
+/* The rewritten call at 0x3d6fbd: SetAttention(object, level) inside ConnectTo, after the re-parent. */
+static void view_connect_attention(void *object,int level) {
+    InterlockedIncrement64(&view_connect_calls);
+    if(level==1 && view_connect_on && view_mode==VIEW_PLAYERS && InterlockedCompareExchange(&view_active,0,0) && object &&
+       view_point_chain_has(object)) {
+        unsigned char *parent=NULL;
+        if(read_local((unsigned char*)object+0x70,&parent,8) && parent) {view_raise_chain(parent);InterlockedIncrement64(&view_connect_raises);}
+    }
+    (view_set_attention_override?view_set_attention_override:(view_set_attention_fn)(image+VIEW_SET_ATTENTION))(object,level);
+}
+/* The site's bytes: call SetAttention (0) or call the stub (1); its state 0 original, 1 ours, -1 other. */
+static void view_connect_bytes(int patched,unsigned char out[5]) {
+    const unsigned char *target=patched?view_stub_page:image+VIEW_SET_ATTENTION;
+    int32_t d=view_disp_to(VIEW_CONNECT_CALL,5,target);out[0]=0xe8;memcpy(out+1,&d,4);
+}
+static int view_connect_state(void) {
+    unsigned char now[5],mine[5];if(!read_local(image+VIEW_CONNECT_CALL,now,5)) return -1;
+    view_connect_bytes(0,mine);if(!memcmp(now,mine,5)) return 0;
+    if(view_stub_page) {view_connect_bytes(1,mine);if(!memcmp(now,mine,5)) return 1;}
+    return -1;
+}
+/* ConnectTo as X4 shipped it, the site read as the original. */
+static int view_connect_pinned(void) {
+    static const unsigned char before[8]={0xba,1,0,0,0,0x48,0x8b,0xcf};   /* mov edx,1; mov rcx,rdi */
+    static unsigned char copy[VIEW_CONNECT_SIZE];
+    if(view_connect_state()<0 || !read_local(image+VIEW_CONNECT,copy,VIEW_CONNECT_SIZE)) return 0;
+    view_connect_bytes(0,copy+(VIEW_CONNECT_CALL-VIEW_CONNECT));
+    return !memcmp(copy+(VIEW_CONNECT_CALL-VIEW_CONNECT)-8,before,8) && hash_ok(copy,VIEW_CONNECT_SIZE,VIEW_CONNECT_SHA);
+}
+/* The stub page: within reach of the site, executable, holding jmp [rip+0] and the hook's address. */
+static unsigned char *view_stub_near(void) {
+    uintptr_t at=(uintptr_t)(image+VIEW_CONNECT_CALL)&~(uintptr_t)65535;
+    for(uintptr_t distance=65536;distance<0x70000000;distance+=65536)
+        for(int sign=-1;sign<=1;sign+=2) {
+            uintptr_t candidate=sign<0?at-distance:at+distance;
+            unsigned char *p=VirtualAlloc((void*)candidate,VIEW_STUB_SIZE,MEM_RESERVE|MEM_COMMIT,PAGE_READWRITE);
+            if(!p) continue;
+            if(view_disp_fits(VIEW_CONNECT_CALL,5,p)) {
+                const unsigned char jump[6]={0xff,0x25,0,0,0,0};void *target=(void*)view_connect_attention;DWORD old;
+                memcpy(p,jump,6);memcpy(p+6,&target,8);
+                if(VirtualProtect(p,VIEW_STUB_SIZE,PAGE_EXECUTE_READ,&old)) {FlushInstructionCache(GetCurrentProcess(),p,VIEW_STUB_SIZE);return p;}
+            }
+            VirtualFree(p,0,MEM_RELEASE);
+        }
+    return NULL;
 }
 /* Viewpoint source without pilot slots, DEFAULT 'player'
  * (native_gate_view_points_source): 'ship' latches the container the local
@@ -933,7 +1104,7 @@ static int view_status(char *out,size_t capacity) {
     int n=snprintf(out,capacity,"mode=%s armed=%ld installed=%d frame=%llu source=%s viewpoints=%u ids=%s calls=%llu evaluations=%llu "
         "levels=%s differ=%llu total_calls=%llu total_evaluations=%llu total_differ=%llu first_differ=%llu refreshes=%llu latches=%llu "
         "unreadable=%llu foreign=%lld restored=%d stage=%s failures=%lld triggers=%s:%llu/%llu/%llu/%llu/%llu blocked=%llu "
-        "source_mode=%s ship_misses=%llu cutscene=%llu/%llu/%llu/%llu callers=%s callers_other=%llu ui=%s:%llu/%llu/%llu/%llu/%llu/%llu ui_blocked=%llu ui_local=%llu mask=%x masked=%llu sector_moves=%llu phantoms=%u/%u moves=%llu gone=%llu",
+        "source_mode=%s ship_misses=%llu cutscene=%llu/%llu/%llu/%llu callers=%s callers_other=%llu ui=%s:%llu/%llu/%llu/%llu/%llu/%llu ui_blocked=%llu ui_local=%llu mask=%x masked=%llu sector_moves=%llu phantoms=%u/%u moves=%llu gone=%llu point_floor=%llu connect=%d/%lld/%lld",
         view_mode==VIEW_PLAYERS?"players":view_mode==VIEW_OBSERVE?"observe":"off",view_active,view_installed,
         (unsigned long long)(view_tick==UINT64_MAX?0:view_tick),view_source==1?"slots":view_source==2?"player":view_source==3?"ship":"none",view_count,
         view_count?ids:"-",(unsigned long long)(fresh?view_frame_calls:0),(unsigned long long)(fresh?view_frame_evaluations:0),levels,
@@ -950,6 +1121,7 @@ static int view_status(char *out,size_t capacity) {
         (unsigned long long)view_ui_counts[VIEW_UI_PRESENT],(unsigned long long)view_ui_counts[VIEW_UI_VIEW],(unsigned long long)view_ui_counts[VIEW_UI_DISPATCH],
         (unsigned long long)view_ui_counts[VIEW_UI_RENDER],(unsigned long long)view_ui_counts[VIEW_UI_SLOT6],(unsigned long long)view_ui_counts[VIEW_UI_CAMERA],
         (unsigned long long)view_ui_blocked,(unsigned long long)view_ui_local,view_slot_mask,(unsigned long long)view_masked,(unsigned long long)view_sector_moves,
-        view_extra_count,view_extra_players,(unsigned long long)view_extra_moves,(unsigned long long)view_extra_gone);
+        view_extra_count,view_extra_players,(unsigned long long)view_extra_moves,(unsigned long long)view_extra_gone,(unsigned long long)view_point_floors,
+        view_connect_done,(long long)view_connect_raises,(long long)view_connect_calls);
     return n>0 && (size_t)n<capacity?n:0;
 }

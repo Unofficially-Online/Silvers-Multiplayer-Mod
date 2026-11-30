@@ -25,6 +25,18 @@ off unless a `native_gate_*` config key enables it. Its jobs:
 - **Floating point:** approximate reciprocals and spline lengths redirected to
   exact code, so Windows and Linux can agree.
 
+Several modules decide by the caller's stack (the view points' UI and camera
+scopes, the runtime IDs' site table, the animation listeners' cache build, the
+UI lazy calls' Lua frame). The hooks' stubs live on pages the gate allocates near
+the image, and RtlCaptureStackBackTrace stops at the first such page on the
+stack, with or without an unwind entry. So the gate walks with `unwind_capture`
+(RtlVirtualUnwind), and every stub that calls out from its page has an
+RtlAddFunctionTable entry for its frame (`lockstep_unwind.h`,
+`unwind_stub_add`). A stub that only jumps to the gate needs none. The C tests
+check each entry against the stub's bytes and against X4's own unwind at the
+site; `tools/dev/check_stub_unwind.py` lists any call left without one in a
+live session (`native_gate_unwind_audit`).
+
 **Probe** (`tools/dev/native_gate_probe.lua` plus `native_gate_*.lua` modules, in
 X4's UI Lua). It samples inputs, encodes them into the client's input blob,
 applies everyone's inputs at *t + d*, computes the per-tick state digest, and
@@ -55,6 +67,10 @@ of `src/lockstep/base`.
   queue) are re-executed on every client from replayed events.
 - **Player orders:** move, attack, dock, buy, sell and more travel as the `P`
   section and run as MD orders, checked against the owner of each ship.
+- **Chat:** the players' text chat rides the same input blobs as a presentation-only section (`native_gate_chat.lua`,
+  `native_gate_chat_core.lua`): every client shows each line at the same tick, and nothing of it enters the declared
+  state or the simulation. Its death lines are written by every client from the same simulation facts (the gate's
+  death pass and X4's KillEvent of the player's ship, read only), with no sender.
 - **Generic FFI relay:** the UI write guard (`lockstep_ui_exports.h`) redirects
   X4.exe's export table; a game write the UI makes outside the relay is counted,
   refused or captured and sent in the `X` section, and every client runs it at the

@@ -509,7 +509,7 @@ static void test_pilot_foot(void) {
     pilot_start=pilot_stop=0;pilot_stage="off";memset(pilot_slots,0,sizeof(pilot_slots));stats.issued=saved_issued;stats.slot=saved_slot;
     memcpy(pstk_handler_ptrs,saved_ptrs,sizeof(saved_ptrs));pstk_fn=saved_pstk;ui_thread=saved_ui_thread;
     pstk_aim_tick=0;pstk_aim_valid_replay=0;pstk_aim_installed=0;InterlockedExchange(&pstk_aim_on,0);
-    pview_fn=saved_view;if(pview_page) {VirtualFree(pview_page,0,MEM_RELEASE);pview_page=NULL;}pview_installed=0;
+    pview_fn=saved_view;if(pview_page) {unwind_page_free(pview_page,PVIEW_PAGE);VirtualFree(pview_page,0,MEM_RELEASE);pview_page=NULL;}pview_installed=0;
     for(unsigned i=0;i<PILOT_SLOTS;i++) InterlockedExchange64(&pview_state[i],0);
     memset(test_pnat_universe+0x3d0,0,8);
     pnat_base=saved_image_base;pnat_fn=saved_fns;VirtualFree(region,0,MEM_RELEASE);

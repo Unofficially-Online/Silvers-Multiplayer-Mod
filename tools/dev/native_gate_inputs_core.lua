@@ -13,7 +13,8 @@
 --     record (lockstep_pilot_stock.h, version byte 3), 0x55 'U' UI replay events
 --     (lockstep_ui_replay.h, version byte 1), 0x58 'X' relayed UI FFI calls (lockstep_ui_exports.h,
 --     version byte 1, then records: length u8, export index u16, encoded arguments), 0x59 'Y' hybrid
---     sector record (lockstep_hybrid.h, native_gate_hybrid, version byte 1)
+--     sector record (lockstep_hybrid.h, native_gate_hybrid, version byte 1), 0x43 'C' chat between the players
+--     (native_gate_chat_core.lua, version byte 1: presentation only, see K.PRESENTATION)
 -- A container holding only a channel that has a legacy form is refused: one encoding per content.
 X4LAN_INPUT_MUX_CORE={}
 local K=X4LAN_INPUT_MUX_CORE
@@ -23,17 +24,25 @@ K.MAX_HEX=2*K.MAX_BYTES
 K.PILOT_BYTES,K.PILOT_VERSION=28,1
 K.HIT_BYTES,K.HIT_VERSION,K.HITS_MAX,K.HIT_WINDOW=26,1,8,8
 K.INCOMING,K.OUTGOING=1,2
-K.KIND={pilot=0x01,hits=0x48,join=0x4a,octree=0x4f,orders=0x50,stock=0x53,ui=0x55,ffi=0x58,hybrid=0x59}
-K.SECTIONS={'pilot','hits','join','octree','orders','stock','ui','ffi','hybrid'}   -- wire order (ascending kind)
-K.PRIORITY={'join','stock','ui','ffi','pilot','orders','hits','octree','hybrid'}   -- default packing order (hot join records first:
-                                                              -- rare, small, a join waits for them; stock flies a slot; relayed UI
-                                                              -- calls follow the UI events; octree and the hybrid record, which
-                                                              -- shrinks to its budget, take the room left)
+K.KIND={pilot=0x01,chat=0x43,hits=0x48,join=0x4a,octree=0x4f,orders=0x50,stock=0x53,ui=0x55,ffi=0x58,hybrid=0x59}
+K.SECTIONS={'pilot','chat','hits','join','octree','orders','stock','ui','ffi','hybrid'}   -- wire order (ascending kind)
+K.PRIORITY={'join','stock','ui','ffi','pilot','orders','hits','chat','octree','hybrid'}   -- default packing order (hot join records
+                                                              -- first: rare, small, a join waits for them; stock flies a slot;
+                                                              -- relayed UI calls follow the UI events; a chat part (at most 52
+                                                              -- bytes, only while a line is sent) after every input of the
+                                                              -- simulation; octree and the hybrid record, which shrinks to its
+                                                              -- budget, take the room left)
+-- Presentation-only sections: their payload never reaches the simulation and never the declared state. The multiplexer
+-- hands them to their adapter but leaves them out of its receipt (the digest data): a tick's receipt is byte for byte the
+-- same with or without them. A client that has not registered such a section skips it (the rest of that slot's blob is
+-- applied as usual); every other unregistered section refuses the whole blob.
+K.PRESENTATION={chat=true}
 K.FFI_VERSION=1
 K.STOCK_VERSION=4
 K.UI_VERSION=1
 K.HYBRID_VERSION=1
 K.JOIN_VERSION=1
+K.CHAT_VERSION=1
 K.OCTREE_BYTES=20
 K.ZERO=string.rep('0',16)
 
@@ -91,10 +100,13 @@ function K.decode(hex)
   elseif kind==K.KIND.hybrid then
    if byte(hex,at)~=K.HYBRID_VERSION then return nil,'hybrid_version' end
    out.hybrid=payload
+  elseif kind==K.KIND.chat then
+   if byte(hex,at)~=K.CHAT_VERSION then return nil,'chat_version' end
+   out.chat=payload
   else return nil,'kind' end
   last=kind;count=count+1;at=at+length
  end
- if count==0 or (count==1 and not out.hits and not out.octree and not out.stock and not out.ui and not out.ffi and not out.hybrid and not out.join) then return nil,'noncanonical' end
+ if count==0 or (count==1 and not out.hits and not out.octree and not out.stock and not out.ui and not out.ffi and not out.hybrid and not out.join and not out.chat) then return nil,'noncanonical' end
  return out
 end
 -- Shape of one section payload as the decoder requires it.
@@ -109,6 +121,7 @@ function K.section_ok(name,hex)
  if name=='ffi' then return byte(hex,1)==K.FFI_VERSION,'ffi_version' end
  if name=='hybrid' then return byte(hex,1)==K.HYBRID_VERSION,'hybrid_version' end
  if name=='join' then return byte(hex,1)==K.JOIN_VERSION,'join_version' end
+ if name=='chat' then return byte(hex,1)==K.CHAT_VERSION,'chat_version' end
  return false,'kind'
 end
 -- Sections -> canonical blob ('' when empty) or nil,reason. encode(decode(x)) == x for every valid x.
@@ -122,7 +135,7 @@ function K.encode(sections)
   count=count+1
  end
  if count==0 then return '' end
- if count==1 and not sections.hits and not sections.octree and not sections.stock and not sections.ui and not sections.ffi and not sections.hybrid and not sections.join then
+ if count==1 and not sections.hits and not sections.octree and not sections.stock and not sections.ui and not sections.ffi and not sections.hybrid and not sections.join and not sections.chat then
   local hex=sections.pilot or sections.orders
   if #hex>K.MAX_HEX then return nil,'too_long' end
   return hex
@@ -143,7 +156,7 @@ function K.size(sections)
  local count,bytes=0,0
  for _,hex in pairs(sections) do count=count+1;bytes=bytes+#hex/2 end
  if count==0 then return 0 end
- if count==1 and not sections.hits and not sections.octree and not sections.stock and not sections.ui and not sections.ffi and not sections.hybrid and not sections.join then return bytes end
+ if count==1 and not sections.hits and not sections.octree and not sections.stock and not sections.ui and not sections.ffi and not sections.hybrid and not sections.join and not sections.chat then return bytes end
  return 2+2*count+bytes
 end
 
@@ -231,7 +244,7 @@ function K.mux(log)
  -- may be listed too, otherwise it follows ui; hybrid may be listed too, otherwise it comes after
  -- everything else.
  function M.set_priority(list)
-  assert(type(list)=='table' and #list>=#K.PRIORITY-6 and #list<=#K.PRIORITY,'input priority lists pilot, orders and hits once each')
+  assert(type(list)=='table' and #list>=#K.PRIORITY-7 and #list<=#K.PRIORITY,'input priority lists pilot, orders and hits once each')
   local seen,out={},{}
   for _,name in ipairs(list) do
    assert(K.KIND[name] and not seen[name],'input priority lists pilot, orders and hits once each');seen[name]=true;out[#out+1]=name
@@ -248,6 +261,10 @@ function K.mux(log)
   end
   -- Hot join records may be listed too; unlisted they are offered first (rare and small; a join waits for them).
   if not seen.join then table.insert(out,1,'join') end
+  -- Chat may be listed too; unlisted it follows the hit claims (after every input of the simulation).
+  if not seen.chat then
+   for i,name in ipairs(out) do if name=='hits' then table.insert(out,i+1,'chat');break end end
+  end
   M.priority=out
  end
  function M.names()
@@ -267,7 +284,7 @@ function K.mux(log)
    local s,why=K.decode(inputs[k])
    if s then
     for _,name in ipairs(K.SECTIONS) do
-     if s[name] and not M.sections[name] then s,why=nil,'unregistered_'..name;break end
+     if s[name] and not M.sections[name] and not K.PRESENTATION[name] then s,why=nil,'unregistered_'..name;break end
     end
    end
    if not s then
@@ -277,7 +294,7 @@ function K.mux(log)
     s={}
    else
     local kinds={}
-    for _,name in ipairs(K.SECTIONS) do if s[name] then kinds[#kinds+1]=name end end
+    for _,name in ipairs(K.SECTIONS) do if s[name] and not K.PRESENTATION[name] then kinds[#kinds+1]=name end end
     rows[k]=k..':'..(#kinds>0 and table.concat(kinds,'+') or '-')
    end
    for name,list in pairs(lists) do list[k]=s[name] or '' end
@@ -285,7 +302,10 @@ function K.mux(log)
   local parts={'INPUTS_1',tostring(tick),table.concat(rows,',')}
   for _,name in ipairs(K.SECTIONS) do
    local section=M.sections[name]
-   if section then
+   if section and K.PRESENTATION[name] then
+    -- Presentation only: the adapter sees every slot's payload, the receipt (the digest data) nothing of it.
+    if section.adapter.apply then section.adapter.apply(tick,lists[name],clients,slot) end
+   elseif section then
     local present,bytes=0,0
     for k=1,#inputs do local hex=lists[name][k];if hex~='' then present=present+1;bytes=bytes+#hex/2 end end
     local receipt

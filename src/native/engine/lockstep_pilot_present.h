@@ -679,6 +679,13 @@ static unsigned psnd_stub(unsigned char *p,unsigned room,const unsigned char *lo
     n+=pview_abs_jump(p+n,resume);
     return n;
 }
+/* A stub's unwind entry (lockstep_unwind.h): in the site's frame (at a function's entry: its caller's return address on top),
+ * rax..r11 and the flags pushed, then the frame below them. */
+static int psnd_unwind(unsigned site,const unsigned char *stub,unsigned n,int at_entry) {
+    const unwind_op_t ops[9]={UNWIND_PUSH(1,UW_RAX),UNWIND_PUSH(2,UW_RCX),UNWIND_PUSH(3,UW_RDX),UNWIND_PUSH(5,UW_R8),UNWIND_PUSH(7,UW_R9),
+                              UNWIND_PUSH(9,UW_R10),UNWIND_PUSH(11,UW_R11),UNWIND_ALLOC(12,8),UNWIND_ALLOC(19,at_entry?0x88u:0x80u)};
+    return unwind_stub_add_in(pnat_base,"slots page sound stub",stub,n,site,ops,9)!=NULL;
+}
 /* A site of `size` (5..8) bytes in one 16-byte block becomes a jump to the stub at `offset` on the slots' near page and
  * nops: the stub written first (the page writable for the write only), then the site by CAS. 1 done. */
 static int psnd_site_install(unsigned site,const unsigned char *original,unsigned size,unsigned offset,const unsigned char *load,unsigned load_size,
@@ -690,6 +697,7 @@ static int psnd_site_install(unsigned site,const unsigned char *original,unsigne
     memset(pslot_page+offset,0xcc,PSND_STUB_ROOM);memcpy(pslot_page+offset,stub,n);
     if(!VirtualProtect(pslot_page,PVIEW_PAGE,PAGE_EXECUTE_READ,&ignored)) return 0;
     FlushInstructionCache(GetCurrentProcess(),pslot_page,PVIEW_PAGE);
+    if(!psnd_unwind(site,pslot_page+offset,n,at_entry)) return 0;
     const int32_t rel=(int32_t)((intptr_t)(pslot_page+offset)-(intptr_t)(pnat_base+site+5));
     patched[0]=0xe9;memcpy(patched+1,&rel,4);memset(patched+5,0x90,size-5);
     return pview_cas(site,original,patched,size);
@@ -867,6 +875,7 @@ static int pres_play_install(void) {
     memset(pslot_page+PRES_PLAY_STUB,0xcc,PSND_STUB_ROOM);memcpy(pslot_page+PRES_PLAY_STUB,stub,n);
     if(!VirtualProtect(pslot_page,PVIEW_PAGE,PAGE_EXECUTE_READ,&ignored)) return 0;
     FlushInstructionCache(GetCurrentProcess(),pslot_page,PVIEW_PAGE);
+    if(!psnd_unwind(PRES_PLAY_SITE,pslot_page+PRES_PLAY_STUB,n,0)) return 0;
     const int32_t rel=(int32_t)((intptr_t)(pslot_page+PRES_PLAY_STUB)-(intptr_t)(pnat_base+PRES_PLAY_SITE+5));
     pres_play_patched[0]=0xe9;memcpy(pres_play_patched+1,&rel,4);pres_play_patched[5]=pres_play_patched[6]=0x90;
     if(!pview_cas(PRES_PLAY_SITE,pres_play_head,pres_play_patched,PRES_PLAY_SIZE)) return 0;
@@ -1030,7 +1039,9 @@ static void pres_click_take(void *player) {
     InterlockedIncrement64(&pres_clicks);
     pres_fn.click(player);
 }
+static void ffig_pick_refresh(void);   /* lockstep_foot_figure.h: the own figure the picks pass, right before they run */
 static void pres_pick_call(void *player) {
+    ffig_pick_refresh();
     if(!pres_enter()) {pres_fn.pick(player);return;}
     InterlockedIncrement64(&pres_picks);
     __try {pres_fn.pick(player);pres_click_take(player);pres_leave();}

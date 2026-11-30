@@ -425,6 +425,45 @@ def stop(prefix=PIPE, wait=15):
     return False
 
 
+def helper_pids(kit):
+    """The pythonw/python processes running this kit's helper.pyw, this process left out. Only processes whose command
+    line names this kit's own helper.pyw count: another kit's helper or any other Python stays."""
+    script = str(Path(kit) / 'helper.pyw').lower()
+    query = ("Get-CimInstance Win32_Process -Filter \"Name='pythonw.exe' OR Name='python.exe'\" | "
+             "ForEach-Object { [string]$_.ProcessId + '|' + $_.CommandLine }")
+    try:
+        out = subprocess.run(['powershell', '-NoProfile', '-Command', query], capture_output=True, text=True,
+                             timeout=30, creationflags=HIDDEN).stdout
+    except (OSError, subprocess.SubprocessError):
+        return []
+    pids = []
+    for line in out.splitlines():
+        pid, _, command = line.partition('|')
+        if pid.strip().isdigit() and int(pid) != os.getpid() and script in command.lower():
+            pids.append(int(pid))
+    return pids
+
+
+def stop_bounded(prefix, kit, wait=15, ask_stop=None, pids=None, end=None):
+    """stop() with a deadline, then the remaining helpers of this kit ended by their pid. An installer's StopHelper runs
+    this: an update started from another Windows session (msiexec over ssh, a deployment tool) reached the running
+    helper's pipe but never got its answer, and the install waited for ever (26 Nov, on the Linux test machine's
+    Windows side: 10 minutes until the old helper was ended by hand). ask_stop, pids, end: a test's stand-ins."""
+    result = []
+    worker = threading.Thread(target=lambda: result.append((ask_stop or stop)(prefix, wait)), daemon=True)
+    worker.start()
+    worker.join(wait + 5)
+    if result and result[0]:
+        return True
+    left = (pids or helper_pids)(kit)
+    for pid in left:
+        try:
+            (end or (lambda number: os.kill(number, 9)))(pid)
+        except OSError:
+            pass
+    return True
+
+
 def kit_python(kit):
     own = Path(kit) / 'python' / 'python.exe'
     return own if own.is_file() else Path(sys.executable).with_name('python.exe')
@@ -445,7 +484,9 @@ def second(kit, snapshot=None, extra=()):
     out = kit / 'repo' / '.local' / f'second-{os.getpid()}.log'
     out.parent.mkdir(parents=True, exist_ok=True)
     if snapshot is None:
-        command = [*base, 'lobby', '--kit', str(kit), '--show', '--close-when-over', *extra]
+        # --player-closes: a session's end leaves X4 paused on its ended page for the player (Quit X4, or Back to the
+        # Multiplayer page, which starts X4 again on the page)
+        command = [*base, 'lobby', '--kit', str(kit), '--show', '--close-when-over', '--player-closes', *extra]
     else:
         command = [*base, 'lobby', '--overlay', 'overlay', '--snapshot', snapshot, '--server-file', 'server.json',
                    '--show', '--close-when-over']
@@ -629,7 +670,7 @@ def main(kit, snapshot=None, argv=None):
     if '--play' in argv:
         return play(kit, snapshot, first='--first' in argv)
     if '--stop' in argv or '--remove' in argv:
-        stop(identity.pipe)
+        stop_bounded(identity.pipe, kit)
         if '--remove' in argv:
             try:
                 remove_menu(game.find_install(), identity)
@@ -1042,7 +1083,7 @@ class NetHelper:
             return check.returncode, (check.stdout + check.stderr).strip()
         out = self.local / 'helper-lobby.log'
         out.parent.mkdir(parents=True, exist_ok=True)
-        command = [*base, 'lobby', '--kit', str(self.kit_dir), '--request', request, '--show', '--close-when-over',
+        command = [*base, 'lobby', '--kit', str(self.kit_dir), '--request', request, '--show', '--close-when-over', '--player-closes',
                    '--state-mirror', str(self.mirror)]
         with out.open('w', encoding='utf-8', errors='replace') as f:
             code = subprocess.run(command, cwd=self.kit_dir, stdout=f, stderr=subprocess.STDOUT, creationflags=HIDDEN).returncode

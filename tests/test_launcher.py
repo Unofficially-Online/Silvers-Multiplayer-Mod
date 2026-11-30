@@ -238,6 +238,29 @@ class Session(unittest.TestCase):
         self.assertIn(f'-seed:{session.SESSION_SEED}', args)
         self.assertTrue(re.fullmatch(r'x4ls-c2\.log', args[-1]))
 
+    def test_full_speed_opts_a_client_out_of_power_throttling(self):
+        import subprocess
+        self.assertFalse(session.full_speed(None))
+        child = subprocess.Popen([sys.executable, '-c', 'import time; time.sleep(5)'])
+        try:
+            if os.name == 'nt':
+                self.assertTrue(session.full_speed(child))
+                import ctypes
+                from ctypes import wintypes
+
+                class State(ctypes.Structure):
+                    _fields_ = [('Version', wintypes.ULONG), ('ControlMask', wintypes.ULONG), ('StateMask', wintypes.ULONG)]
+                got = State(1, 0, 0)
+                getter = ctypes.WinDLL('kernel32').GetProcessInformation
+                getter.argtypes = [wintypes.HANDLE, ctypes.c_int, ctypes.c_void_p, wintypes.DWORD]
+                if getter(wintypes.HANDLE(int(child._handle)), 4, ctypes.byref(got), ctypes.sizeof(got)):
+                    self.assertTrue(got.ControlMask & 1)        # execution speed controlled ...
+                    self.assertFalse(got.StateMask & 1)         # ... and never throttled
+            else:
+                self.assertFalse(session.full_speed(child))
+        finally:
+            child.kill()
+            child.wait()
 
 
 class Play(unittest.TestCase):
@@ -348,6 +371,74 @@ class Play(unittest.TestCase):
             self.assertEqual(len([s for s in said if 'ERROR frame:' in s]), 1)
             self.assertTrue(any('its gate stopped (reason 91)' in s for s in said))
             self.assertTrue(any('the session is over' in s for s in said))
+
+
+class SessionEndTests(unittest.TestCase):
+    """The probe's session end (SESSION_ENDED): a client stopped by a probe error counts as stopped; with ended_waits
+    (x4ls lobby --player-closes, the release's helper) --close-when-over waits for each player's choice on the page."""
+    class Proc:
+        def __init__(self, pid):
+            self.pid, self.alive, self.returncode = pid, True, None
+
+        def poll(self):
+            return None if self.alive else self.returncode
+
+    def run_monitor(self, ended_waits):
+        with tempfile.TemporaryDirectory() as tmp:
+            run_dir, docs = Path(tmp) / 'run', Path(tmp) / 'docs'
+            run_dir.mkdir()
+            ids = profile.PROFILES[:2]
+            for i in ids:
+                (docs / str(i)).mkdir(parents=True)
+            clients = [(1, ids[0], self.Proc(11)), (2, ids[1], self.Proc(12))]
+            logs = {k: docs / str(i) / f'x4ls-c{k}.log' for k, i, _ in clients}
+            for path in logs.values():
+                path.write_text('')
+            (run_dir / 'relay.log').write_text('')
+            error = ('[X4LAN] NATIVE_GATE ERROR [string "extensions/x4_lan_lab/ui/native_gate_probe.lua"]:5199: native dock '
+                     'controller requires docking state capture\n')
+            ended = '[X4LAN] NATIVE_GATE SESSION_ENDED slot=p{} cause=error reason=0 tick=2602 text=This game ran into ...\n'
+
+            def add(k, text):
+                return lambda: logs[k].write_text(logs[k].read_text() + text)
+
+            def quit_(k):
+                return lambda: setattr(clients[k - 1][2], 'alive', False) or setattr(clients[k - 1][2], 'returncode', 0)
+            script = [add(1, '[X4LAN] NATIVE_GATE ARMED slot=p1\n'), add(2, '[X4LAN] NATIVE_GATE ARMED slot=p2\n'),
+                      add(1, error + ended.format(1)), add(2, error + ended.format(2)),
+                      lambda: None, lambda: None,   # both paused on their pages: nothing closes them
+                      add(1, '[X4LAN] NATIVE_GATE SESSION_LEAVE slot=p1 to=quit\n'), quit_(1),
+                      add(2, '[X4LAN] NATIVE_GATE SESSION_LEAVE slot=p2 to=page\n'), quit_(2)]
+            said, steps = [], []
+
+            def sleep(_):
+                self.assertTrue(script, 'monitor_play ran past the end')
+                steps.append(1)
+                script.pop(0)()
+            keep = session.time.sleep, profile.documents, session.tile
+            session.time.sleep, profile.documents, session.tile = sleep, (lambda: docs), (lambda *a: 2)
+            try:
+                o = session.Options(clients=2, overlay=Path(tmp), tick_hz=30, play=True, close_when_over=True,
+                                    ended_waits=ended_waits)
+                result = session.monitor_play(o, run_dir, None, clients, said.append)
+            finally:
+                session.time.sleep, profile.documents, session.tile = keep
+            return result, said, len(steps)
+
+    def test_a_probe_error_is_a_stop_and_close_when_over_closes_at_once(self):
+        result, said, steps = self.run_monitor(ended_waits=False)
+        self.assertEqual((result['ended'], steps), ('session over', 4))
+        self.assertEqual(result['stopped'], {'client1': 'error', 'client2': 'error'})
+        self.assertEqual(result['session_ended'], {'client1': 'error', 'client2': 'error'})
+        self.assertTrue(any('client 1: the session ended for it (error)' in s for s in said), said)
+
+    def test_with_ended_waits_each_player_closes_the_ended_page(self):
+        result, said, steps = self.run_monitor(ended_waits=True)
+        self.assertEqual((result['ended'], steps), ('session over', 10))
+        self.assertEqual(result['exited'], {'client1': 0, 'client2': 0})
+        self.assertTrue(result['to_page'])   # player 2 asked for the Multiplayer page: the lobby starts X4 again there
+        self.assertTrue(any('each X4 waits on its ended page' in s for s in said), said)
+        self.assertTrue(any('client 2: its player chose Back to the Multiplayer page' in s for s in said), said)
 
 
 class ProbeRefusedTests(unittest.TestCase):

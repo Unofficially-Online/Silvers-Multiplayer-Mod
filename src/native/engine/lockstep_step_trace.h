@@ -146,7 +146,7 @@
  * 0xf29970), called by the PathingManager at 0xeac498. Its rel32 is hooked: for a watched agent in ticks 1..N the
  * first ST_PS_ENTRIES calls since the previous step record are kept, ST_PS_WORDS words each: [0] ST_PS_TAG, [1] tick,
  * [2] thread (0 ui), [3] the result's low word, [4..5] the ship's saved ID, [6] the entry's ordinal since the previous
- * record, [7] frames captured, [8..39] the call stack (RtlCaptureStackBackTrace from the hook: return addresses less
+ * record, [7] frames captured, [8..39] the call stack (unwind_capture from the hook: return addresses less
  * the image base, 0xfffffffe outside the image, 0xffffffff none), [40..167] the description's first 0x200 bytes,
  * [168..199] the agent's first path point before, [200..231] after (0xff when none), [232] 1 when the point's address
  * changed, [233] the ordinal in the tick, [255] calls since the previous record. ST_PS_CHUNKS more rows, part=pathset

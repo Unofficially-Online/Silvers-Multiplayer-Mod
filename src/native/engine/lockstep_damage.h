@@ -29,7 +29,7 @@ static double damage_absorb(void *group,void *victim,double amount,int priority,
     }
     damage_event *e=&damage_events[damage_event_count++];memset(e,0,sizeof(*e));
     e->actor=actor;e->tick=stats.issued;e->ordinal=++damage_calls;
-    void *frames[20];unsigned n=CaptureStackBackTrace(0,20,frames,NULL),j=0;
+    void *frames[20];unsigned n=unwind_capture(0,20,frames,NULL),j=0;
     for(unsigned i=0;i<n && j<8;i++) {
         unsigned char *frame=frames[i];if(frame>=image && frame<image+0x6fa9000) e->stack[j++]=(uint32_t)(frame-image);
     }

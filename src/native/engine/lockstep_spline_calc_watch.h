@@ -102,6 +102,115 @@ static volatile LONG64 scw_phase_drains,scw_phase_jobs,scw_phase_held,scw_phase_
 static volatile LONG64 scw_steer_calls,scw_steer_held;
 /* Set at the install (tests: their own): the route queue's lock and count, the steering queue's lock and count. */
 static CRITICAL_SECTION *scw_queue_lock,*scw_steer_lock;static const uint64_t *scw_queue_at,*scw_steer_at;
+/* ROUTE_QUEUE (diagnostic, native_gate_route_queue_watch = {from,to}; with the phase): what each phase point drains. Both queues
+ * are MSVC std::deque<T*> (block size 2): map, map size, offset, size, the size being the count above (0x3d74980 and 0x3d74a08 at
+ * +0x18). 0x1099650 reads its job at map[(off>>1)&(mapsize-1)][off&1], under the queue's lock, and pops it only after the job
+ * (0x10997b3, 0x109986b); 0xeb6760 (routes, through 0xe4d2c0) and 0xecc400 (steering jobs) push at the back under the same
+ * locks. So at a phase point the deque in order is what is left to run, its front the job the calculator holds if it waits in
+ * a hook. A row per phase point in the window that finds work: the point (0 before the release, 1 after the join), the two
+ * deques' lengths and order hashes (a route by the portable key of its +0x28 runtime ID and its +0x70 index, a steering job by
+ * its inputs: x, y and z of the two vectors at +0x10 and +0x20, the radius +0x50 and the flag +0x54), which queue the calculator holds a job
+ * of (parked: 0 none, 1 route, 2 steering), then what the drain ran: jobs of each kind, their order hash (xh), what was left, the
+ * microseconds of each kind, the longest job of each kind and the drain's own time, and the first 24 keys of each deque (rk, sk: their low 32
+ * bits). In the window a ROUTE_JOB row per job as well:
+ * the tick, the phase point it ran at (9: outside one, a hold past its bound), its kind (0 route, 1 steering), key and
+ * microseconds, and for a steering job the distance between its two points and its radius (a cost model's inputs). Rows go to the
+ * crash notes (the sink). The jobs' times are summed in the status (us=routes:steering, max=routes:steering) with the window or
+ * without. */
+#define SCW_ROUTE_DEQUE 0x3d74968u
+#define SCW_STEER_DEQUE 0x3d749f0u
+#define SCW_DEQUE_CAP 4096u
+static const uint64_t *scw_route_deque,*scw_steer_deque;   /* the four words; set at the install (tests: their own) */
+static uint64_t rqw_from,rqw_to;
+static volatile LONG64 rqw_rows;
+static volatile LONG scw_parked;   /* the calculator waits in a hook: 1 a route, 2 a steering job */
+static volatile LONG scw_point=9;  /* the phase point being drained (0, 1), 9 none */
+/* The drain in progress (the calculator writes them while the main thread waits in the drain; read after it). */
+static volatile LONG64 scw_d_route_n,scw_d_steer_n,scw_d_route_us,scw_d_steer_us,scw_d_route_max,scw_d_steer_max;
+static uint64_t scw_d_xh;
+static volatile LONG64 scw_route_us_sum,scw_steer_us_sum,scw_route_us_max,scw_steer_us_max;
+static uint64_t scw_fnv(uint64_t hash,const void *data,size_t size) {
+    const unsigned char *p=(const unsigned char*)data;
+    for(size_t i=0;i<size;i++) {hash^=p[i];hash*=0x100000001b3ULL;}
+    return hash;
+}
+#define SCW_FNV_BASIS 0xcbf29ce484222325ULL
+/* A route request's key: its +0x28 runtime ID as a portable key and its +0x70 index; a steering job's: its inputs. 0 unreadable. */
+static uint64_t scw_route_key(const void *request) {
+    uint64_t runtime=0;uint32_t index=0;
+    if(!request || !read_local((const unsigned char*)request+SCW_RUNTIME,&runtime,8) || !read_local((const unsigned char*)request+SCW_INDEX,&index,4)) return 0;
+    const uint64_t portable=runtime?world_identity_portable(runtime):0;
+    return scw_fnv(scw_fnv(SCW_FNV_BASIS,&portable,8),&index,4);
+}
+static uint64_t scw_steer_key(const void *job) {
+    unsigned char in[0x20],r[5];
+    if(!job || !read_local((const unsigned char*)job+0x10,in,0x20) || !read_local((const unsigned char*)job+0x50,r,5)) return 0;
+    return scw_fnv(scw_fnv(scw_fnv(SCW_FNV_BASIS,in,12),in+0x10,12),r,5);   /* x, y, z of each (the w lanes are copies, not inputs) */
+}
+/* One deque in order, under its lock: its length and the hash of its items' keys (and the first SCW_LIST_KEYS keys' low 32
+ * bits as hex in list, when given). 0: unreadable. */
+#define SCW_LIST_KEYS 24u
+static int scw_deque_snap_list(CRITICAL_SECTION *lock,const uint64_t *deque,int steer,uint64_t *count,uint64_t *hash,char *list);
+static int scw_deque_snap(CRITICAL_SECTION *lock,const uint64_t *deque,int steer,uint64_t *count,uint64_t *hash) {
+    return scw_deque_snap_list(lock,deque,steer,count,hash,NULL);
+}
+static int scw_deque_snap_list(CRITICAL_SECTION *lock,const uint64_t *deque,int steer,uint64_t *count,uint64_t *hash,char *list) {
+    static void *items[SCW_DEQUE_CAP];
+    *count=0;*hash=SCW_FNV_BASIS;
+    if(!lock || !deque) return 0;
+    uint64_t w[4]={0};int ok;uint64_t n=0;
+    EnterCriticalSection(lock);
+    ok=read_local(deque,w,32) && (!w[3] || (w[0] && w[1] && !(w[1]&(w[1]-1))));   /* an empty deque may have no map yet */
+    for(uint64_t i=0;ok && i<w[3] && i<SCW_DEQUE_CAP;i++) {
+        const uint64_t at=w[2]+i;void *block=NULL;
+        ok=read_local((const unsigned char*)(uintptr_t)w[0]+8*((at>>1)&(w[1]-1)),&block,8) && block &&
+           read_local((const unsigned char*)block+8*(at&1),&items[n],8);
+        if(ok) n++;
+    }
+    LeaveCriticalSection(lock);
+    if(!ok) return 0;
+    if(list) {list[0]='-';list[1]=0;}
+    for(uint64_t i=0;i<n;i++) {
+        const uint64_t k=steer?scw_steer_key(items[i]):scw_route_key(items[i]);*hash=scw_fnv(*hash,&k,8);
+        if(list && i<SCW_LIST_KEYS) snprintf(list+(i?9*i-1:0),10,"%s%08x",i?",":"",(unsigned)(k&0xffffffffu));
+    }
+    *count=w[3];return 1;
+}
+static int rqw_row(char *out,size_t capacity,uint64_t tick,unsigned point,uint64_t routes,uint64_t steer,long parked,uint64_t rh,uint64_t sh,
+                   long long ran_r,long long ran_s,uint64_t xh,uint64_t left_r,uint64_t left_s,long long us_r,long long us_s,long long max_r,
+                   long long max_s,long long drain_us,const char *rk,const char *sk) {
+    const int n=snprintf(out,capacity,"[X4LAN] NATIVE_GATE ROUTE_QUEUE tick=%llu point=%u routes=%llu steer=%llu parked=%ld rh=%016llx sh=%016llx"
+        " ran=%lld:%lld xh=%016llx left=%llu:%llu us=%lld:%lld max=%lld:%lld drain_us=%lld rk=%s sk=%s\r\n",
+        (unsigned long long)tick,point,(unsigned long long)routes,(unsigned long long)steer,parked,(unsigned long long)rh,(unsigned long long)sh,
+        ran_r,ran_s,(unsigned long long)xh,(unsigned long long)left_r,(unsigned long long)left_s,us_r,us_s,max_r,max_s,drain_us,rk?rk:"-",sk?sk:"-");
+    return n>0 && (size_t)n<capacity?n:0;
+}
+static void scw_append(const char *row,int n);   /* below */
+static int rqw_job_row(char *out,size_t capacity,uint64_t tick,long point,int steer,uint64_t key,long long us,double distance,double radius) {
+    const int n=steer?snprintf(out,capacity,"[X4LAN] NATIVE_GATE ROUTE_JOB tick=%llu point=%ld kind=1 key=%016llx us=%lld distance=%.6g radius=%.6g\r\n",
+                               (unsigned long long)tick,point,(unsigned long long)key,us,distance,radius)
+                     :snprintf(out,capacity,"[X4LAN] NATIVE_GATE ROUTE_JOB tick=%llu point=%ld kind=0 key=%016llx us=%lld\r\n",
+                               (unsigned long long)tick,point,(unsigned long long)key,us);
+    return n>0 && (size_t)n<capacity?n:0;
+}
+/* A steering job's two points' distance and its radius (the row's model inputs); 0 unreadable. */
+static int scw_steer_shape(const void *job,double *distance,double *radius) {
+    float a[3],b[3],r;
+    if(!job || !read_local((const unsigned char*)job+0x10,a,12) || !read_local((const unsigned char*)job+0x20,b,12) ||
+       !read_local((const unsigned char*)job+0x50,&r,4)) return 0;
+    const double dx=(double)b[0]-a[0],dy=(double)b[1]-a[1],dz=(double)b[2]-a[2];
+    *distance=sqrt(dx*dx+dy*dy+dz*dz);*radius=r;return 1;
+}
+/* A job's time and key, in the hook after the original (the calculator thread). */
+static void scw_job_done(int steer,uint64_t key,LONG64 us) {
+    if(us<0) us=0;
+    InterlockedAdd64(steer?&scw_d_steer_n:&scw_d_route_n,1);InterlockedAdd64(steer?&scw_d_steer_us:&scw_d_route_us,us);
+    volatile LONG64 *dm=steer?&scw_d_steer_max:&scw_d_route_max,*tm=steer?&scw_steer_us_max:&scw_route_us_max;
+    if(us>*dm) *dm=us;
+    if(us>*tm) *tm=us;
+    InterlockedAdd64(steer?&scw_steer_us_sum:&scw_route_us_sum,us);
+    const unsigned char kind=(unsigned char)steer;scw_d_xh=scw_fnv(scw_fnv(scw_d_xh,&kind,1),&key,8);
+}
 static int scw_queue_count(uint64_t *count) {
     if(!scw_queue_lock || !scw_queue_at || !scw_steer_lock || !scw_steer_at) return 0;
     uint64_t routes=0,jobs=0;
@@ -114,15 +223,25 @@ static int scw_queue_count(uint64_t *count) {
     *count=routes+jobs;
     return ok;
 }
-/* The main thread at a phase point: let the calculator run until its queue is empty. 0: unreadable or timed out (stop). */
-static int scw_phase_drain(void) {
+/* The main thread at a phase point (0 before the pass's release, 1 after its join): let the calculator run until its queue is
+ * empty. 0: unreadable or timed out (stop). */
+static int scw_phase_drain(unsigned point) {
     if(!scw_phase_on || !scw_phase_event) return 1;
     uint64_t count=0;
     if(!scw_queue_count(&count)) {scw_stage="phase_queue";InterlockedIncrement64(&scw_failures);return 0;}
     if(!count) return 1;
     LARGE_INTEGER t0,t1;QueryPerformanceCounter(&t0);
+    const uint64_t tick=stats.issued;const int watch=rqw_to && tick>=rqw_from && tick<=rqw_to;
+    uint64_t routes=0,steer=0,rh=0,sh=0;long parked=0;char rk[9*SCW_LIST_KEYS+2],sk[9*SCW_LIST_KEYS+2];rk[0]=sk[0]=0;
+    if(watch) {
+        parked=InterlockedCompareExchange(&scw_parked,0,0);
+        if(!scw_deque_snap_list(scw_queue_lock,scw_route_deque,0,&routes,&rh,rk) || !scw_deque_snap_list(scw_steer_lock,scw_steer_deque,1,&steer,&sh,sk)) {
+            scw_stage="queue_snap";InterlockedIncrement64(&scw_failures);return 0;
+        }
+    }
+    scw_d_route_n=scw_d_steer_n=scw_d_route_us=scw_d_steer_us=scw_d_route_max=scw_d_steer_max=0;scw_d_xh=SCW_FNV_BASIS;
     const LONG64 before=InterlockedCompareExchange64(&scw_calls,0,0)+InterlockedCompareExchange64(&scw_steer_calls,0,0);
-    InterlockedIncrement64(&scw_phase_drains);SetEvent(scw_phase_event);
+    InterlockedIncrement64(&scw_phase_drains);InterlockedExchange(&scw_point,(LONG)point);SetEvent(scw_phase_event);
     const DWORD start=GetTickCount();
     for(;;) {
         if(!scw_queue_count(&count)) {ResetEvent(scw_phase_event);scw_stage="phase_queue";InterlockedIncrement64(&scw_failures);return 0;}
@@ -130,20 +249,30 @@ static int scw_phase_drain(void) {
         if(GetTickCount()-start>scw_drain_ms) {ResetEvent(scw_phase_event);scw_stage="phase_drain_timeout";InterlockedIncrement64(&scw_failures);return 0;}
         SwitchToThread();
     }
-    ResetEvent(scw_phase_event);
+    ResetEvent(scw_phase_event);InterlockedExchange(&scw_point,9);
     QueryPerformanceCounter(&t1);
     InterlockedAdd64(&scw_phase_jobs,InterlockedCompareExchange64(&scw_calls,0,0)+InterlockedCompareExchange64(&scw_steer_calls,0,0)-before);
     const LONG64 us=scw_qpc_hz?(t1.QuadPart-t0.QuadPart)*1000000/scw_qpc_hz:0;
     if(us>scw_phase_max_us) scw_phase_max_us=us;
+    if(watch) {
+        uint64_t left_r=0,left_s=0,ignored=0;
+        scw_deque_snap(scw_queue_lock,scw_route_deque,0,&left_r,&ignored);scw_deque_snap(scw_steer_lock,scw_steer_deque,1,&left_s,&ignored);
+        char row[1000];
+        const int n=rqw_row(row,sizeof(row),tick,point,routes,steer,parked,rh,sh,(long long)scw_d_route_n,(long long)scw_d_steer_n,scw_d_xh,left_r,left_s,
+                            (long long)scw_d_route_us,(long long)scw_d_steer_us,(long long)scw_d_route_max,(long long)scw_d_steer_max,(long long)us,rk,sk);
+        if(n) {scw_append(row,n);InterlockedIncrement64(&rqw_rows);} else InterlockedIncrement64(&scw_dropped);
+    }
     return 1;
 }
-/* The calculator's entry while the phase is on: wait for it to open (bounded). */
-static void scw_phase_hold(void) {
+/* The calculator's entry while the phase is on: wait for it to open (bounded). kind: 1 a route, 2 a steering job (parked). */
+static void scw_phase_hold(long kind) {
     if(!scw_phase_on || !scw_phase_event || WaitForSingleObject(scw_phase_event,0)==WAIT_OBJECT_0) return;
     InterlockedIncrement64(&scw_phase_held);
+    InterlockedExchange(&scw_parked,kind);
     if(WaitForSingleObject(scw_phase_event,scw_hold_ms)!=WAIT_OBJECT_0) {
         InterlockedIncrement64(&scw_phase_timeouts);   /* no frame for that long: it runs, counted */
     }
+    InterlockedExchange(&scw_parked,0);
 }
 /* SPLINE_CALC_DELAY (test only, native_gate_spline_calc_delay = {slot, ms}; the client of that slot alone): the calculator's
  * worker sleeps ms at the entry of every job, before the phase's hold, as a worker does that a busy PC keeps from its
@@ -237,7 +366,7 @@ SCW_XFORM_HOOK(0) SCW_XFORM_HOOK(1)
 static const void *scw_xform_hook(unsigned i) {return i?(const void*)scw_xform_hook1:(const void*)scw_xform_hook0;}
 static __attribute__((noinline)) uint64_t scw_hook(void *request,void *a2,void *a3,void *a4) {
     scw_delay_wait();   /* SPLINE_CALC_DELAY (test only): a starved worker */
-    scw_phase_hold();   /* SPLINE_PHASE: only inside a phase */
+    scw_phase_hold(1);   /* SPLINE_PHASE: only inside a phase */
     InterlockedIncrement64(&scw_calls);
     const uint64_t tick_in=stats.issued;const int open_in=InterlockedCompareExchange(&scw_frame_open,0,0)!=0;
     const long long us_in=scw_us_since_frame();
@@ -245,7 +374,16 @@ static __attribute__((noinline)) uint64_t scw_hook(void *request,void *a2,void *
     uint32_t index=0;uint64_t runtime=0;
     if(request) {memcpy(&index,(const unsigned char*)request+SCW_INDEX,4);memcpy(&runtime,(const unsigned char*)request+SCW_RUNTIME,8);}   /* the original reads them next */
     if(scw_xform_on && scw_to && tick_in>=scw_from && tick_in<=scw_to) {scw_cur_key=runtime?world_identity_portable(runtime):0;scw_cur_index=index;}
+    const uint64_t key=rqw_to?scw_route_key(request):0;
+    LARGE_INTEGER j0,j1;QueryPerformanceCounter(&j0);
     const uint64_t result=((scw_fn)(void*)(scw_page+SCW_TRAMP))(request,a2,a3,a4);
+    QueryPerformanceCounter(&j1);
+    const LONG64 job_us=scw_qpc_hz?(LONG64)((j1.QuadPart-j0.QuadPart)*1000000/scw_qpc_hz):0;
+    scw_job_done(0,key,job_us);
+    if(rqw_to && tick_in>=rqw_from && tick_in<=rqw_to) {
+        char jr[200];const int jn=rqw_job_row(jr,sizeof(jr),tick_in,InterlockedCompareExchange(&scw_point,0,0),0,key,(long long)job_us,0,0);
+        if(jn) scw_append(jr,jn);else InterlockedIncrement64(&scw_dropped);
+    }
     const uint64_t tick_out=stats.issued;const int open_out=InterlockedCompareExchange(&scw_frame_open,0,0)!=0;
     const long long us_out=scw_us_since_frame();
     if(scw_to && tick_in>=scw_from && tick_in<=scw_to) {
@@ -259,9 +397,20 @@ static __attribute__((noinline)) uint64_t scw_hook(void *request,void *a2,void *
 static __attribute__((noinline)) void scw_steer_hook(void *job) {
     scw_delay_wait();   /* SPLINE_CALC_DELAY (test only): a starved worker */
     if(scw_phase_on && scw_phase_event && WaitForSingleObject(scw_phase_event,0)!=WAIT_OBJECT_0) InterlockedIncrement64(&scw_steer_held);
-    scw_phase_hold();
+    scw_phase_hold(2);
     InterlockedIncrement64(&scw_steer_calls);
+    const uint64_t key=rqw_to?scw_steer_key(job):0;   /* its inputs, before the job writes its result */
+    double distance=0,radius=0;const uint64_t tick=stats.issued;const int watch=rqw_to && tick>=rqw_from && tick<=rqw_to;
+    if(watch && !scw_steer_shape(job,&distance,&radius)) distance=radius=-1;
+    LARGE_INTEGER j0,j1;QueryPerformanceCounter(&j0);
     ((scw_steer_fn)(void*)(scw_page+SCW_STEER_TRAMP))(job);
+    QueryPerformanceCounter(&j1);
+    const LONG64 job_us=scw_qpc_hz?(LONG64)((j1.QuadPart-j0.QuadPart)*1000000/scw_qpc_hz):0;
+    scw_job_done(1,key,job_us);
+    if(watch) {
+        char jr[200];const int jn=rqw_job_row(jr,sizeof(jr),tick,InterlockedCompareExchange(&scw_point,0,0),1,key,(long long)job_us,distance,radius);
+        if(jn) scw_append(jr,jn);else InterlockedIncrement64(&scw_dropped);
+    }
 }
 /* ---- the page and the entries (lockstep_safe_pos_order.h's scheme) ---- */
 static void scw_code(unsigned char out[SCW_CODE]) {
@@ -444,6 +593,7 @@ static int scw_install(void) {
     {LARGE_INTEGER hz;QueryPerformanceFrequency(&hz);scw_qpc_hz=hz.QuadPart;}
     scw_queue_lock=(CRITICAL_SECTION*)(image+SCW_QUEUE_LOCK);scw_queue_at=(const uint64_t*)(image+SCW_QUEUE_COUNT);
     scw_steer_lock=(CRITICAL_SECTION*)(image+SCW_STEER_LOCK);scw_steer_at=(const uint64_t*)(image+SCW_STEER_COUNT);
+    scw_route_deque=(const uint64_t*)(image+SCW_ROUTE_DEQUE);scw_steer_deque=(const uint64_t*)(image+SCW_STEER_DEQUE);
     if(!scw_page) scw_page=scw_alloc_page();
     if(!scw_page || !scw_write_page() || !scw_page_ok()) {scw_stage="page";return 0;}
     scw_calls=scw_in_frame_calls=scw_rows=scw_dropped=scw_failures=0;scw_restored=0;
@@ -477,6 +627,14 @@ static int scw_owned(void) {
     for(unsigned i=0;scw_xform_on && i<SCW_XFORM_SITES;i++) if(scw_xform_state(i)!=1) return 0;
     return 1;
 }
+/* gate.route_queue_watch(from,to): ROUTE_QUEUE rows in [from,to] (diagnostic; with the phase, armed before it; the setup's repeat
+ * accepts the same window again). */
+static int rqw_arm(double from,double to) {
+    if(!isfinite(from) || !isfinite(to) || floor(from)!=from || floor(to)!=to || from<1 || to<from || to>1e9) {scw_stage="rqw_window";return 0;}
+    if(rqw_to) return (uint64_t)from==rqw_from && (uint64_t)to==rqw_to && scw_owned();
+    if(!scw_phase_on || !scw_installed) {scw_stage="rqw_phase";return 0;}
+    rqw_rows=0;rqw_from=(uint64_t)from;rqw_to=(uint64_t)to;return 1;
+}
 /* gate.spline_calc_delay(ms): test only; 1..SCW_DELAY_MAX_MS, repeatable with the same value (the setup's repeat). */
 static int scw_delay_arm(double ms) {
     if(!isfinite(ms) || floor(ms)!=ms || ms<1 || ms>SCW_DELAY_MAX_MS) {scw_stage="delay";return 0;}
@@ -506,10 +664,12 @@ static void scw_restore(void) {
 }
 static int scw_status(char *out,size_t capacity) {
     const int n=snprintf(out,capacity,"installed=%d restored=%d stage=%s window=%llu:%llu calls=%lld in_frame=%lld rows=%lld dropped=%lld failures=%lld"
-        " phase=%d:%lld:%lld:%lld:%lld:%lld xform=%d:%lld delay=%ld:%lld steer=%lld:%lld",
+        " phase=%d:%lld:%lld:%lld:%lld:%lld xform=%d:%lld delay=%ld:%lld steer=%lld:%lld us=%lld:%lld max=%lld:%lld rqw=%llu:%llu:%lld",
         scw_installed,scw_restored,scw_stage,(unsigned long long)scw_from,(unsigned long long)scw_to,(long long)scw_calls,(long long)scw_in_frame_calls,
         (long long)scw_rows,(long long)scw_dropped,(long long)scw_failures,scw_phase_on,(long long)scw_phase_drains,(long long)scw_phase_jobs,
         (long long)scw_phase_held,(long long)scw_phase_timeouts,(long long)scw_phase_max_us,scw_xform_on,(long long)scw_xform_rows,
-        (long)scw_delay_ms,(long long)scw_delayed,(long long)scw_steer_calls,(long long)scw_steer_held);
+        (long)scw_delay_ms,(long long)scw_delayed,(long long)scw_steer_calls,(long long)scw_steer_held,(long long)scw_route_us_sum,
+        (long long)scw_steer_us_sum,(long long)scw_route_us_max,(long long)scw_steer_us_max,(unsigned long long)rqw_from,(unsigned long long)rqw_to,
+        (long long)rqw_rows);
     return n>0 && (size_t)n<capacity?n:0;
 }

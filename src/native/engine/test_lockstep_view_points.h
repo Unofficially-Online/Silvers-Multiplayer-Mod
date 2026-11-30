@@ -172,14 +172,95 @@ static void test_view_points(void) {
     for(unsigned i=0;i<VIEW_LEVELS;i++) view_frame_levels[i]=UINT64_MAX;
     view_calls=view_evaluations=view_differ=view_first_differ=view_refreshes=view_latches=view_unreadable=UINT64_MAX;
     view_foreign=view_failures=INT64_MAX;view_stage="frame_guard";view_ship_misses=UINT64_MAX;view_masked=UINT64_MAX;
+    view_connect_calls=view_connect_raises=INT64_MAX;view_connect_done=1;
     n=view_status(status,sizeof(status));assert(n>0 && n+strlen("[X4LAN] NATIVE_GATE VIEW_POINTS tick=18446744073709551615 \n")<2048);
-    view_masked=0;
+    view_masked=0;view_connect_calls=view_connect_raises=0;view_connect_done=0;
     for(unsigned i=0;i<VIEW_SITES;i++) memset(image+view_sites[i].rva,0,7);
     memset(image+VIEW_CALL,0,6);*(void**)(image+VIEW_UNIVERSE)=NULL;test_vp_reset();
     VirtualFree(view_page,0,MEM_RELEASE);view_page=NULL;
     stats.issued=saved_issued;ui_thread=saved_ui;stats.active=saved_active;stats.reason=saved_reason;stats.restored=0;
     boot_mode=saved_boot;boot_phase=saved_phase;
     printf("view points evaluation/observe/nesting/foreign/latch/refresh/CAS/check/finish/status tests PASS\n");
+}
+/* ConnectTo's SetAttention of the object (lockstep_view_points.h view_connect_attention, 28 Nov): for a latched view point
+ * or an ancestor of one, the new parent's chain first, top-down (own attention only), then the object; anything else as
+ * X4 calls it. Slots 2, 3 (its ship docked in a carrier that moves) and 8; the phantom players; the site's bytes. */
+static test_vp_object test_vcn_cluster,test_vcn_sector,test_vcn_zone,test_vcn_zone_plain,test_vcn_carrier,test_vcn_other;
+static test_vp_object test_vcn_ships[VIEW_MAX],test_vcn_phantom;
+static void *test_vcn_log[24];static int test_vcn_levels[24];static unsigned test_vcn_logged;
+static void test_vcn_set(void *object,int level) {if(test_vcn_logged<24) {test_vcn_log[test_vcn_logged]=object;test_vcn_levels[test_vcn_logged]=level;}++test_vcn_logged;}
+static int test_vcn_is(unsigned at,const void *object,int level) {return at<test_vcn_logged && test_vcn_log[at]==object && test_vcn_levels[at]==level;}
+static void test_view_connect(void) {
+    const uint64_t saved_issued=stats.issued;const DWORD saved_ui=ui_thread;const uint32_t saved_active=stats.active;
+    if(!view_lock_ready) {InitializeCriticalSection(&view_lock);view_lock_ready=1;}
+    test_vp_object *all[]={&test_vcn_cluster,&test_vcn_sector,&test_vcn_zone,&test_vcn_zone_plain,&test_vcn_carrier,&test_vcn_other,&test_vcn_phantom};
+    for(unsigned i=0;i<sizeof(all)/sizeof(*all);i++) {memset(all[i],0,sizeof(test_vp_object));all[i]->vtable=test_vp_vtable;all[i]->id=0x500+i;}
+    for(unsigned i=0;i<VIEW_MAX;i++) {memset(&test_vcn_ships[i],0,sizeof(test_vp_object));test_vcn_ships[i].vtable=test_vp_vtable;test_vcn_ships[i].id=0x600+i;
+        test_vcn_ships[i].parent=&test_vcn_zone;((unsigned char*)&test_vcn_ships[i])[0xd1]=1;}
+    test_vcn_sector.parent=&test_vcn_cluster;test_vcn_zone.parent=&test_vcn_sector;test_vcn_zone_plain.parent=&test_vcn_sector;
+    test_vcn_carrier.parent=&test_vcn_zone;test_vcn_other.parent=&test_vcn_zone;test_vcn_phantom.parent=&test_vcn_zone;
+    test_vcn_ships[2].parent=&test_vcn_carrier;      /* slot 3's ship docked in a carrier (no own attention) */
+    test_vcn_ships[7].parent=&test_vcn_zone_plain;   /* slot 8's ship in a zone that follows its sector */
+    test_vp_object *own[]={&test_vcn_cluster,&test_vcn_sector,&test_vcn_zone,&test_vcn_other,&test_vcn_phantom};
+    for(unsigned i=0;i<sizeof(own)/sizeof(*own);i++) ((unsigned char*)own[i])[0xd1]=1;
+    test_vp_reset();view_set_attention_override=test_vcn_set;view_connect_on=1;
+    view_mode=VIEW_PLAYERS;view_active=1;view_latched=1;view_count=VIEW_MAX;
+    for(unsigned i=0;i<VIEW_MAX;i++) view_points[i]=&test_vcn_ships[i];
+    const LONG64 raises=view_connect_raises,calls=view_connect_calls;
+    /* Slot 2's ship into the zone: cluster, sector, zone, then the ship (X4's player order). */
+    test_vcn_logged=0;view_connect_attention(&test_vcn_ships[1],1);
+    assert(test_vcn_logged==4 && test_vcn_is(0,&test_vcn_cluster,1) && test_vcn_is(1,&test_vcn_sector,1) && test_vcn_is(2,&test_vcn_zone,1) &&
+           test_vcn_is(3,&test_vcn_ships[1],1) && view_connect_raises==raises+1 && view_connect_calls==calls+1 && !view_refreshing);
+    /* Slot 3: its carrier moves (an ancestor of the view point), then the ship itself into the carrier (no own attention:
+     * skipped in the chain). */
+    test_vcn_logged=0;view_connect_attention(&test_vcn_carrier,1);
+    assert(test_vcn_logged==4 && test_vcn_is(2,&test_vcn_zone,1) && test_vcn_is(3,&test_vcn_carrier,1) && view_connect_raises==raises+2);
+    test_vcn_logged=0;view_connect_attention(&test_vcn_ships[2],1);
+    assert(test_vcn_logged==4 && test_vcn_is(0,&test_vcn_cluster,1) && test_vcn_is(2,&test_vcn_zone,1) && test_vcn_is(3,&test_vcn_ships[2],1));
+    /* Slot 8 in a zone without its own attention: the sector and the cluster, then the ship. */
+    test_vcn_logged=0;view_connect_attention(&test_vcn_ships[7],1);
+    assert(test_vcn_logged==3 && test_vcn_is(0,&test_vcn_cluster,1) && test_vcn_is(1,&test_vcn_sector,1) && test_vcn_is(2,&test_vcn_ships[7],1) &&
+           view_connect_raises==raises+4);
+    /* Slot 1 the same (X4 raised the parent already when its player sits in it; once more changes nothing). */
+    test_vcn_logged=0;view_connect_attention(&test_vcn_ships[0],1);assert(test_vcn_logged==4 && test_vcn_is(3,&test_vcn_ships[0],1));
+    /* Anything else, another level, no latch, not active, observe, switched off: the object alone, as X4 calls it. */
+    const LONG64 kept=view_connect_raises;
+    test_vcn_logged=0;view_connect_attention(&test_vcn_other,1);assert(test_vcn_logged==1 && test_vcn_is(0,&test_vcn_other,1));
+    test_vcn_logged=0;view_connect_attention(&test_vcn_zone,1);assert(test_vcn_logged==3);   /* the zone holds view points */
+    test_vcn_logged=0;view_connect_attention(&test_vcn_ships[1],6);assert(test_vcn_logged==1 && test_vcn_is(0,&test_vcn_ships[1],6));
+    view_latched=0;test_vcn_logged=0;view_connect_attention(&test_vcn_ships[1],1);assert(test_vcn_logged==1);view_latched=1;
+    view_active=0;test_vcn_logged=0;view_connect_attention(&test_vcn_ships[1],1);assert(test_vcn_logged==1);view_active=1;
+    view_mode=VIEW_OBSERVE;test_vcn_logged=0;view_connect_attention(&test_vcn_ships[1],1);assert(test_vcn_logged==1);view_mode=VIEW_PLAYERS;
+    view_connect_on=0;test_vcn_logged=0;view_connect_attention(&test_vcn_ships[1],1);assert(test_vcn_logged==1);view_connect_on=1;
+    view_count=1;test_vcn_logged=0;view_connect_attention(&test_vcn_ships[1],1);assert(test_vcn_logged==1);   /* slot 2 not latched */
+    assert(view_connect_raises==kept+1);
+    /* A phantom player's ship, while it is the one latched (its ID). */
+    view_extra_count=1;view_extra_points[0]=&test_vcn_phantom;view_extra_ids[0]=test_vcn_phantom.id;
+    test_vcn_logged=0;view_connect_attention(&test_vcn_phantom,1);assert(test_vcn_logged==4 && test_vcn_is(3,&test_vcn_phantom,1));
+    view_extra_ids[0]=0x999;test_vcn_logged=0;view_connect_attention(&test_vcn_phantom,1);assert(test_vcn_logged==1);
+    view_extra_count=0;view_extra_points[0]=NULL;view_extra_ids[0]=0;
+    /* The site on a synthetic image: X4's call, ours through the stub (jmp [rip+0] -> view_connect_attention), owned and
+     * checked with the others, put back by the restore; a foreign value refuses. */
+    test_vp_objects();test_vp_reset();test_vp_write_original_sites();view_set_attention_override=NULL;
+    {unsigned char call[5];view_connect_bytes(0,call);memcpy(image+VIEW_CONNECT_CALL,call,5);}
+    if(!view_page) view_page=view_page_near();assert(view_page);
+    view_mode=VIEW_PLAYERS;assert(view_connect_state()==0 && view_install_patches() && view_connect_done && view_connect_state()==1);
+    {int32_t d;memcpy(&d,image+VIEW_CONNECT_CALL+1,4);assert(image[VIEW_CONNECT_CALL]==0xe8 && image+VIEW_CONNECT_CALL+5+d==view_stub_page);
+     void *target=NULL;memcpy(&target,view_stub_page+6,8);assert(view_stub_page[0]==0xff && view_stub_page[1]==0x25 && target==(void*)view_connect_attention);}
+    {void *entry=(void*)view_attention;memcpy(view_page+VIEW_PAGE_CALL,&entry,8);}view_patched=view_installed=1;assert(view_owned());
+    image[VIEW_CONNECT_CALL+2]^=0x10;assert(!view_owned() && view_connect_state()<0);
+    view_restore();assert(view_installed && view_connect_done);   /* the foreign value stays, nothing restored */
+    image[VIEW_CONNECT_CALL+2]^=0x10;view_restore();assert(!view_installed && !view_connect_done && view_connect_state()==0);
+    {unsigned char copy[0x200];assert(view_as_original(image,VIEW_CONNECT,VIEW_CONNECT_SIZE,copy));}
+    view_mode=VIEW_OBSERVE;test_vp_reset();view_mode=VIEW_OBSERVE;assert(view_install_patches() && !view_connect_done && view_connect_state()==0);   /* observe: not ours */
+    view_remove_patches();
+    for(unsigned i=0;i<VIEW_SITES;i++) memset(image+view_sites[i].rva,0,7);
+    memset(image+VIEW_CALL,0,6);memset(image+VIEW_CONNECT_CALL,0,5);*(void**)(image+VIEW_UNIVERSE)=NULL;test_vp_reset();
+    VirtualFree(view_page,0,MEM_RELEASE);view_page=NULL;VirtualFree(view_stub_page,0,MEM_RELEASE);view_stub_page=NULL;
+    {char status[2048];view_connect_done=1;view_connect_raises=7;view_connect_calls=9;assert(view_status(status,sizeof(status))>0 && strstr(status," connect=1/7/9"));}
+    view_connect_done=0;view_connect_raises=view_connect_calls=0;view_set_attention_override=NULL;
+    stats.issued=saved_issued;ui_thread=saved_ui;stats.active=saved_active;
+    printf("view points re-parent raise (slots 1, 2, 3 in a moving carrier, 8, phantoms; site CAS/owned/restore) tests PASS\n");
 }
 static void test_view_points_native_image(const char *path) {
     FILE *file=fopen(path,"rb");assert(file);IMAGE_DOS_HEADER dos;IMAGE_NT_HEADERS64 nt;
@@ -199,6 +280,12 @@ static void test_view_points_native_image(const char *path) {
     unsigned char *saved_page=view_page;view_page=NULL;
     assert(view_pins() && view_call_state()==0);
     for(unsigned i=0;i<VIEW_SITES;i++) assert(view_site_state(i)==0); /* every load is mov r64,[g_Universe] */
+    /* ConnectTo: X4's player rule (the live player's +0x70 chain -> SetAttention(new parent, 1) from rbx), then the call
+     * this module re-points: SetAttention(object, 1) from rdi. */
+    assert(view_connect_pinned() && view_connect_state()==0);
+    assert(!memcmp(image+0x3d6f80,"\x48\x8d\x05",3) && !memcmp(image+0x3d6f8f,"\x48\x8b\x40\x70",4) && !memcmp(image+0x3d6f98,"\x48\x3b\xf8",3));
+    assert(!memcmp(image+0x3d6fa8,"\xba\x01\x00\x00\x00\x48\x8b\xcb\xe8",9) && !memcmp(image+0x3d6fb5,"\xba\x01\x00\x00\x00\x48\x8b\xcf\xe8",9));
+    image[VIEW_CONNECT+0x40]^=1;assert(!view_pins() && !view_connect_pinned());image[VIEW_CONNECT+0x40]^=1;
     /* SetAttention calls slot 703 through the object's vtable at the one site. */
     assert(!memcmp(image+VIEW_CALL-3,"\x48\x8b\x01\xff\x90\xf8\x15\x00\x00",9) && 0x15f8==703*8);
     /* The loads feed the player object (+0x230) and the camera list (+0x2c0, count +0x3c0, player camera +0x3d0). */
@@ -224,14 +311,17 @@ static void test_view_points_native_image(const char *path) {
     void *entry;memcpy(&entry,view_page+VIEW_PAGE_CALL,8);assert(entry==(void*)view_attention);
     memcpy(&d,image+view_sites[0].rva+3,4);assert(image+view_sites[0].rva+7+d==view_page+VIEW_PAGE_UNIVERSE);
     assert(view_pins() && view_owned() && view_check());
+    assert(view_connect_done && view_connect_state()==1 && view_connect_pinned());
+    {int32_t c;memcpy(&c,image+VIEW_CONNECT_CALL+1,4);assert(image+VIEW_CONNECT_CALL+5+c==view_stub_page);}
     assert(view_arm(VIEW_PLAYERS) && !view_arm(VIEW_OBSERVE)); /* identical rerun only */
     image[view_funcs[5].rva+0x40]^=1;assert(!view_check() && !strcmp(view_stage,"block_changed"));image[view_funcs[5].rva+0x40]^=1;
     view_failures=0;assert(view_check());
-    view_restore();assert(view_restored && !view_installed && view_call_state()==0 && view_pins());
+    view_restore();assert(view_restored && !view_installed && view_call_state()==0 && view_pins() && view_connect_state()==0 && !view_connect_done);
     for(unsigned i=0;i<VIEW_SITES;i++) assert(view_site_state(i)==0);
     test_vp_reset();image[VIEW_CALL+1]=0x15;assert(!view_arm(VIEW_PLAYERS) && !strcmp(view_stage,"pins"));image[VIEW_CALL+1]=0x90;
     stats.issued=saved_issued;ui_thread=saved_ui;stats.active=saved_active;boot_mode=saved_boot;boot_phase=saved_phase;
     VirtualFree(view_page,0,MEM_RELEASE);view_page=saved_page;test_vp_reset();
+    if(view_stub_page) {VirtualFree(view_stub_page,0,MEM_RELEASE);view_stub_page=NULL;}   /* it was near this image */
     assert(view_trigger_sites_ok()); /* nine calls to SetAttention: five camera enter/leave handlers, four cutscene shot sites */
     /* native_gate_view_ui's camera scope: 0x97dff0's .pdata entry is exactly 0x97dff0..0x97ee40, its body holds every
      * reference to the CameraLeftEvent (0x2bafca8) and CameraEnteredEvent (0x2bafce0) vtables in .text and its calls of

@@ -161,6 +161,11 @@ static void patk_write_stub(unsigned char *p) {
     memcpy(p,code,sizeof(code));memcpy(p+PATK_STUB_HANDLER,data,sizeof(data));
     for(unsigned i=0;i<PATK_CALLS;i++) {memcpy(p+patk_calls[i].stub,jump,6);memcpy(p+patk_calls[i].stub+6,&targets[i],8);}
 }
+/* The decision stub's unwind entry (lockstep_unwind.h): in 0x51ff10's frame (jumped to from 0x520172), sub rsp,0x20. */
+static int patk_unwind(void) {
+    static const unwind_op_t ops[1]={UNWIND_ALLOC(4,0x20)};
+    return unwind_stub_add("pilot_attack",patk_page,0x2b,PATK_SITE,ops,1)!=NULL;
+}
 static int patk_stub_intact(void) {
     unsigned char want[PATK_STUB_SIZE];
     if(!patk_page) return 0;
@@ -242,6 +247,7 @@ static int patk_arm(void) {
     patk_write_stub(patk_page);
     if(!VirtualProtect(patk_page,0x1000,PAGE_EXECUTE_READ,&ignored)) {patk_stage="page";return 0;}
     FlushInstructionCache(GetCurrentProcess(),patk_page,0x1000);
+    if(!patk_unwind()) {patk_stage="unwind";return 0;}
     patk_own=patk_group=patk_told=patk_unscoped=patk_owner_posts=patk_failures=0;memset((void*)patk_slot,0,sizeof(patk_slot));
     patk_restored=0;
     if(!patk_swap(1)) {patk_stage="cas";return 0;}

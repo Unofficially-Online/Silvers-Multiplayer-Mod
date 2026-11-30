@@ -171,7 +171,8 @@ static uint64_t cplay_execute(cplay_fn original,const sorder_loader *loader,uint
         SetLastError(error);
     }
     r.result=(uint8_t)(result&0xffu);if(!r.result) ++cplay_declined;
-    bclk_played(self,character,motion,r.result!=0);   /* lockstep_move_rng.h: the station people's animation clock */
+    /* lockstep_move_rng.h: the station people's animation clock; a play outside a body's Move counts when it is the simulation's own */
+    bclk_played(self,character,motion,r.result!=0,bclk_inside || view_ui_scope()==VIEW_UI_NONE);
     r.draws=script_rng_steps(keyed?r.seed:r.caller,r.exit);
     if(r.draws==UINT32_MAX) ++cplay_uncounted;else cplay_draws+=r.draws;
     LONG64 at=InterlockedIncrement64(&cplay_rows)-1;cplay_ring[(uint64_t)at%CPLAY_RING]=r;

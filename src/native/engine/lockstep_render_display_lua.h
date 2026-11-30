@@ -45,3 +45,26 @@ static int lua_render_clock(lua_State *L) {
     size_t length=0;const char *mode=p_lua_tolstring(L,1,&length);
     p_lua_pushnumber(L,rdisp_clock_arm(rdisp_clock_of(mode,length),used));return 1;
 }
+/* gate.render_foot(mode) 'move' | 'observe', gate.render_foot_rows(), gate.render_foot_figure(slot, id),
+ * gate.render_foot_status(), gate.render_foot_row(cursor) (lockstep_render_foot.h). */
+static int lua_render_foot(lua_State *L) {
+    size_t length=0;const char *mode=p_lua_tolstring(L,1,&length);
+    p_lua_pushnumber(L,rfoot_arm(rfoot_mode_of(mode,length),used));return 1;
+}
+static int lua_render_foot_rows(lua_State *L) {p_lua_pushnumber(L,rfoot_rows_arm(used));return 1;}
+static int lua_render_foot_figure(lua_State *L) {
+    double slot=p_lua_tonumber(L,1),id=p_lua_tonumber(L,2);
+    p_lua_pushnumber(L,accept_ui() && isfinite(slot) && floor(slot)==slot && slot>=1 && slot<=PILOT_SLOTS && isfinite(id) && id>=0 &&
+                       id<9007199254740992.0 && floor(id)==id && rfoot_figure((unsigned)slot,(uint64_t)id));
+    return 1;
+}
+static int lua_render_foot_status(lua_State *L) {
+    char out[1600];int n=accept_ui()?rfoot_status(out,sizeof(out)):0;
+    if(n) p_lua_pushlstring(L,out,(size_t)n);else p_lua_pushnil(L);return 1;
+}
+static int lua_render_foot_row(lua_State *L) {
+    char out[768];double cursor=p_lua_tonumber(L,1);uint64_t next=0;
+    int n=accept_ui() && isfinite(cursor) && cursor>=0 && floor(cursor)==cursor?rfoot_row_text((uint64_t)cursor,out,sizeof(out),&next):0;
+    if(!n) {p_lua_pushnil(L);return 1;}
+    p_lua_pushlstring(L,out,(size_t)n);p_lua_pushnumber(L,(double)next);return 2;
+}

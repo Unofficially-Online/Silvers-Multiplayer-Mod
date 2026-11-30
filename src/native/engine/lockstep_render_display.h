@@ -294,8 +294,41 @@ static unsigned char *rdisp_entry_key(const unsigned char *bytes,unsigned i) {
     unsigned char *key;memcpy(&key,bytes+i*RDISP_ENTRY,8);return key;
 }
 static void rdisp_entry_pose(const unsigned char *bytes,unsigned i,float out[16]) {memcpy(out,bytes+i*RDISP_ENTRY+RDISP_ENTRY_POSE,64);}
+/* ---- the walking camera (stage 2 on foot; armed by native_gate_render_foot, lockstep_render_foot.h) ----
+ * Found 26 Nov (the showcase's walk on a dock, user: walking looks stuttery). A walking player has no camera chain: the
+ * camera is the player's own pose (lockstep_pilot_walk_camera.h), so entry 1 (the camera in its anchor's frame, the player)
+ * stays the same from step to step and stage 2's motion C is nil: the walk itself is the anchor's motion in its room, which
+ * only slot 3's refill puts into the entries above it. In a render-only frame the camera stood still and moved a whole step
+ * at the next step frame, like everything else on foot (bodies are not the zone's children).
+ * Here, while this client's own player walks (slot 1: lockstep_pilot_foot.h's state WALKING; slot k: its walk in
+ * lockstep_pilot_foot_slots.h): the step's sample also takes entry 2, the camera in the anchor's parent (its room: on
+ * client k the refill runs in the presentation scope, so the room P_k walks in) and its motion N-1 -> N, the same anchor and
+ * the same key at 2, else none (walk_resets=); more than RDISP_WALK_SNAP_M or RDISP_SNAP_ANGLE in a step is drawn as
+ * simulated (walk_snaps=). In a frame that draws the camera at s (stage 2's offset): M_2' = M_2 advanced by s along it, and
+ * every entry from 2 up and the root becomes G M_X, G = M_2' M_2^-1; entry 1 keeps stage 2's own D (the camera on the
+ * player): what X4 draws relative to the anchor (the HUD's anchor scene, the walking UI in front of the eye) stays on the
+ * camera, the world moves by the walk. A displaced chain member above it (a moving ship the player walks in) follows as
+ * stage 2 does, with G in place of D. Put back after slot 10 with the rest of the bank. RENDER_DISPLAY walk=on/frames/
+ * resets/snaps/m_max.
+ * A landing (27 Nov, the jump): the step at which this client's own player lands (its FPC in the air at the step before, on
+ * the ground at this one: rfoot_own_landing, lockstep_render_foot.h) keeps the walk's way along the floor but not its fall:
+ * the vertical part of the step's motion (the room's y) is not drawn on, so the frames after the landing step do not take
+ * the eye on down past where X4 put it (measured before: up to 6.5 cm below the standing eye for a frame at each landing of
+ * X4's 0.5 m jump, more after a longer fall). RENDER_FOOT jump=.../landings. */
+#define RDISP_WALK_SNAP_M 2.0              /* m per step: a placement, not a walk */
+static int rdisp_walk_on,rdisp_walk_motion,rdisp_walk_last_valid;
+static rdisp_xf rdisp_walk_last;static unsigned char *rdisp_walk_last_key,*rdisp_walk_last_anchor;
+static double rdisp_walk_dp[3],rdisp_walk_w[3],rdisp_walk_m_max;
+static uint64_t rdisp_walk_frames,rdisp_walk_resets,rdisp_walk_snaps,rdisp_walk_steps;
+static int rfoot_own_landing(void);   /* lockstep_render_foot.h: this client's own player landed at this step */
+/* This client's own player walks (outside every scope: the gate's own state of the slot). */
+static int rdisp_walk_own(void) {
+    const unsigned own=pstk_capture_slot?pstk_capture_slot:1u;
+    if(own>=2) return own<=PILOT_SLOTS && pfslot_armed && pfslots[own].walking;
+    return pfoot_armed && pfoot_state==PFOOT_WALKING;
+}
 /* ---- the step's sample (step frame, slot 10 entry) ---- */
-static void rdisp_cam_reset(void) {rdisp_cam.valid=0;rdisp_cam_last_valid=0;rdisp_cam_motion=0;rdisp_cam_last_motion=0;}
+static void rdisp_cam_reset(void) {rdisp_cam.valid=0;rdisp_cam_last_valid=0;rdisp_cam_motion=0;rdisp_cam_last_motion=0;rdisp_walk_motion=0;rdisp_walk_last_valid=0;}
 static void rdisp_items_reset(void) {rdisp_items_valid=0;rdisp_item_count[0]=rdisp_item_count[1]=0;}
 static int rdisp_sample_camera(unsigned bank) {
     rdisp_cam.valid=0;
@@ -320,6 +353,19 @@ static int rdisp_sample_camera(unsigned bank) {
         else rdisp_cam_motion=1;
     } else if(rdisp_cam_last_valid) ++rdisp_cam_resets;
     rdisp_cam_last=rdisp_cam.anchor_pose;rdisp_cam_last_anchor=anchor;rdisp_cam_last_valid=1;
+    /* On foot: the camera's motion in the anchor's parent (entry 2, the room it walks in). */
+    rdisp_walk_motion=0;
+    if(rdisp_walk_on && count>=3 && rdisp_walk_own()) {
+        unsigned char *key=rdisp_entry_key(rdisp_cam.bytes,2);rdisp_xf m2;
+        rdisp_entry_pose(rdisp_cam.bytes,2,c);rdisp_xf_from(c,&m2);
+        if(rdisp_walk_last_valid && rdisp_walk_last_anchor==anchor && rdisp_walk_last_key==key && key) {
+            rdisp_motion_of(&rdisp_walk_last,&m2,rdisp_walk_dp,rdisp_walk_w);++rdisp_walk_steps;
+            if(rdisp_norm3(rdisp_walk_dp)>RDISP_WALK_SNAP_M || rdisp_norm3(rdisp_walk_w)>RDISP_SNAP_ANGLE) ++rdisp_walk_snaps;
+            else rdisp_walk_motion=1;
+        } else if(rdisp_walk_last_valid) ++rdisp_walk_resets;
+        if(rfoot_own_landing()) rdisp_walk_dp[1]=0;   /* a landing (above): along the floor only */
+        rdisp_walk_last=m2;rdisp_walk_last_key=key;rdisp_walk_last_anchor=anchor;rdisp_walk_last_valid=1;
+    } else rdisp_walk_last_valid=0;
     rdisp_cam.valid=1;return 1;
 }
 static uint32_t rdisp_slot_of(const void *p) {
@@ -413,6 +459,7 @@ static uint64_t rdisp_clock_n,rdisp_clock_resets,rdisp_judder_last_n,rdisp_judde
 static double rdisp_judder_last_d,rdisp_judder_sum2,rdisp_judder_max;
 /* This frame's presentation (performance counter). */
 static int64_t rdisp_present_at(void) {
+    if(InterlockedCompareExchange(&rmid_open,0,0)) return rmid_present;   /* a midstep frame: its draw's due time */
     const int64_t ahead=rf_interval>rf_estimate?rf_interval:rf_estimate;
     if(rdisp_render_frame) return rf_frame_start+ahead;
     const int64_t now=rf_qpc(),next=rf_last_start+rf_interval;   /* a step's picture: the next frame's start */
@@ -463,7 +510,7 @@ static void rdisp_sample(void) {
     {
         const int64_t present=rdisp_present_at(),step=gate_tick_hz?rf_freq()/(int64_t)gate_tick_hz:0;
         if(rdisp_clock_mode==RDISP_CLOCK_STEADY) rdisp_s_time=rdisp_steady(present,stats.issued,step);
-        else if(rdisp_render_frame) rdisp_s_time=rdisp_time_offset();
+        else if(rdisp_render_frame) rdisp_s_time=InterlockedCompareExchange(&rmid_open,0,0)?rmid_s:rdisp_time_offset();
         rdisp_judder_note(present,stats.issued,rdisp_s_time,step);
     }
     rdisp_s_world=rdisp_motion_mode==RDISP_INTERPOLATE?rdisp_s_time-1.0:rdisp_s_time;
@@ -550,8 +597,19 @@ static int rdisp_cam_apply(double s,int camera_moves,double *cam_rad,double *cam
         if(*cam_rad>rdisp_cam_rad_max) rdisp_cam_rad_max=*cam_rad;
         if(*cam_m>rdisp_cam_m_max) rdisp_cam_m_max=*cam_m;
     }
+    /* On foot (above): entries from 2 up take the walk's G, entry 1 keeps D. */
+    rdisp_xf d2=d;int walk=0;
+    if(camera_moves && rdisp_walk_motion && s!=0 && count>=3) {
+        rdisp_xf m2,m2s,m2_inv;float f[16];
+        rdisp_entry_pose(rdisp_cam.bytes,2,f);rdisp_xf_from(f,&m2);
+        if(!rdisp_inverse(&m2,&m2_inv)) {++rdisp_cam_stale;return 0;}
+        rdisp_advance(&m2,rdisp_walk_dp,rdisp_walk_w,s,&m2s);rdisp_compose(&m2s,&m2_inv,&d2);walk=1;
+        const double m=fabs(s)*rdisp_norm3(rdisp_walk_dp);if(m>rdisp_walk_m_max) rdisp_walk_m_max=m;
+        if(*cam_m<m) *cam_m=m;
+        if(*cam_rad<fabs(s)*rdisp_norm3(rdisp_walk_w)) *cam_rad=fabs(s)*rdisp_norm3(rdisp_walk_w);
+    }
     /* The first chain member drawn displaced (stage 3, an override, a predictor's swap): the entries above follow it. */
-    rdisp_xf g=d;unsigned k=0;
+    rdisp_xf g=d2;unsigned k=0;
     for(unsigned i=1;i+1<count && !k;i++) {
         if(!rdisp_cam.chain_ok[i]) continue;
         unsigned char *key=rdisp_entry_key(rdisp_cam.bytes,i),*block=NULL;float pose[16];
@@ -562,17 +620,20 @@ static int rdisp_cam_apply(double s,int camera_moves,double *cam_rad,double *cam
         rdisp_entry_pose(rdisp_cam.bytes,i,f);rdisp_xf_from(f,&mk);rdisp_entry_pose(rdisp_cam.bytes,i+1,f);rdisp_xf_from(f,&mp);
         rdisp_xf_from(pose,&shown);
         if(!rdisp_inverse(&mp,&mp_inv)) {++rdisp_chain_parent;continue;}
-        rdisp_compose(&d,&mk,&mp_new);rdisp_compose(&mp_new,&shown,&mp_new);rdisp_compose(&mp_new,&mp_inv,&g);
+        rdisp_compose(i>=2?&d2:&d,&mk,&mp_new);rdisp_compose(&mp_new,&shown,&mp_new);rdisp_compose(&mp_new,&mp_inv,&g);
         k=i;++rdisp_chain;
     }
-    if(!k && rdisp_is_identity(&d)) {++rdisp_cam_identity;return 0;}
+    if(!k && rdisp_is_identity(&d) && rdisp_is_identity(&d2)) {++rdisp_cam_identity;return 0;}
+    if(walk) ++rdisp_walk_frames;
     /* The step frame of interpolate mode: X4 may have built view blocks from the bank before slot 10. */
     if(!rdisp_render_frame) {uint64_t blocks=0;if(sample_read(camera+RDISP_CAMERA_BLOCKS,&blocks,8) && blocks) ++rdisp_cam_cached;}
     rdisp_cam_open_count=0;rdisp_eye_open=0;
     if(rdisp_render_frame && sample_read(camera+RDISP_EYE,rdisp_eye_saved,RDISP_EYE_BYTES)) rdisp_eye_open=1;
     for(unsigned i=0;i<count;i++) {
         rdisp_xf m,shown;float f[16];rdisp_entry_pose(rdisp_cam.bytes,i,f);rdisp_xf_from(f,&m);
-        rdisp_compose(i>=1 && i<=k?&d:&g,&m,&shown);
+        /* entry 1 the camera's own D (in the anchor's frame); up to the displaced member D2 (the walk's G, else D); the rest G */
+        const rdisp_xf *x=i==1 && (k>=1 || walk)?&d:i>=2 && i<=k?&d2:&g;
+        rdisp_compose(x,&m,&shown);
         memcpy(rdisp_cam_saved[i],f,64);rdisp_xf_to(&shown,f);memcpy(rdisp_cam_written[i],f,64);
     }
     for(unsigned i=0;i<count;i++) memcpy(entries+i*RDISP_ENTRY+RDISP_ENTRY_POSE,rdisp_cam_written[i],64);
@@ -884,7 +945,7 @@ static int rdisp_status(char *out,size_t capacity) {
         "cam_written=%llu cam_restored=%llu eye_restored=%llu cam_identity=%llu cam_stale=%llu cam_snaps=%llu cam_resets=%llu cam_cached=%llu "
         "chain=%llu chain_parent=%llu cam_rad=%.4g cam_m=%.4g cam_err_m=%.4g/%.4g cam_err_rad=%.4g/%.4g cam_err_n=%llu "
         "foreign=%llu nested=%llu failures=%lld restored=%d others=%llu/%llu/%llu/%llu/%llu/%llu/%llu/%llu "
-        "clock=%s clock_resets=%llu judder_x1000=%.0f/%.0f judder_n=%llu stalls=%llu skips=%llu",
+        "clock=%s clock_resets=%llu judder_x1000=%.0f/%.0f judder_n=%llu stalls=%llu skips=%llu walk=%d/%llu/%llu/%llu/%llu/%.3g",
         rdisp_mode_name(rdisp_camera_mode),rdisp_mode_name(rdisp_motion_mode),rdisp_armed,rdisp_active,rdisp_stage,rdisp_why,
         (unsigned long long)rdisp_last_tick,rdisp_s_last,rdisp_s_max,(unsigned long long)rdisp_samples,(unsigned long long)rdisp_sample_fail,
         (unsigned long long)rdisp_sample_us,(unsigned long long)(rdisp_samples?rdisp_sample_us_sum/rdisp_samples:0),(unsigned long long)rdisp_sample_us_max,
@@ -908,7 +969,9 @@ static int rdisp_status(char *out,size_t capacity) {
         (unsigned long long)rdisp_oth_parent,(unsigned long long)rdisp_oth_full,
         rdisp_clock_mode==RDISP_CLOCK_STEADY?"steady":"gap",(unsigned long long)rdisp_clock_resets,
         rdisp_judder_n?1000.0*sqrt(rdisp_judder_sum2/(double)rdisp_judder_n):0.0,1000.0*rdisp_judder_max,(unsigned long long)rdisp_judder_n,
-        (unsigned long long)rdisp_judder_stalls,(unsigned long long)rdisp_judder_skips);
+        (unsigned long long)rdisp_judder_stalls,(unsigned long long)rdisp_judder_skips,
+        rdisp_walk_on,(unsigned long long)rdisp_walk_steps,(unsigned long long)rdisp_walk_frames,(unsigned long long)rdisp_walk_resets,
+        (unsigned long long)rdisp_walk_snaps,rdisp_walk_m_max);
     return n>0 && (size_t)n<capacity?n:0;
 }
 /* Row seq (or the oldest still kept); *next = the cursor after it; 0 when there is none yet. */

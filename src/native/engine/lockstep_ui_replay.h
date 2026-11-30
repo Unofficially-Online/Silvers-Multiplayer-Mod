@@ -1373,6 +1373,11 @@ static unsigned uirep_write_site(unsigned i,unsigned char *p) {
     n+=pview_abs_jump(p+n,pnat_base+uirep_sites[i].resume);
     return n;
 }
+/* The site blocks' unwind entries (lockstep_unwind.h): each runs in 0xaecb60's frame (jumped to), moves no stack to its call. */
+static int uirep_unwind(void) {
+    for(unsigned i=0;i<UIREP_SITES;i++) if(!unwind_stub_add_in(pnat_base,"ui_replay target",uirep_site_stride(i),UIREP_STRIDE,uirep_sites[i].rva,NULL,0)) return 0;
+    return 1;
+}
 static void uirep_write_hook(unsigned i,unsigned char *p) {
     memset(p,0xcc,UIREP_STRIDE);
     memcpy(p,uirep_hooks[i].bytes,uirep_hooks[i].prefix);
@@ -1406,6 +1411,7 @@ static int uirep_install(void) {
     for(unsigned i=0;i<UIREP_SITES;i++) uirep_write_site(i,uirep_site_stride(i));
     if(!VirtualProtect(uirep_page,UIREP_PAGE,PAGE_EXECUTE_READ,&ignored)) return 0;
     FlushInstructionCache(GetCurrentProcess(),uirep_page,UIREP_PAGE);
+    if(!uirep_unwind()) return 0;
     if(!uirep_fn.ui_move) uirep_fn.ui_move=(void(*)(void*))uirep_stride(UIREP_H_UI);
     if(!uirep_fn.start) uirep_fn.start=(uirep_activity_fn)uirep_stride(UIREP_H_START);
     if(!uirep_fn.stop) uirep_fn.stop=(uirep_activity_fn)uirep_stride(UIREP_H_STOP);

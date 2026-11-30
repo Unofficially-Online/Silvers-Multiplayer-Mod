@@ -51,10 +51,17 @@ def verify_overlay(overlay):
     return manifest
 
 
+# X4 keeps a savedvariable of storage userdata in the profile's uidata.xml across its starts: the chat name a player chose
+# with /name (tools/dev/native_gate_chat.lua, X4LAN_CHAT_SAVED). The launcher's test profiles are disposable; a release
+# keeps its multiplayer profile.
+SAVED_VARIABLES = ('X4LAN_CHAT_SAVED',)
+
+
 def ui_xml(files):
     rows = ''.join(f'    <file name="{name}" />\n' for name in ['ui/config.lua', *files])
+    saved = ''.join(f'    <savedvariable name="{name}" storage="userdata" />\n' for name in SAVED_VARIABLES)
     return ('<?xml version="1.0" encoding="utf-8"?>\n<addon name="x4_lan_lab">\n  <environment type="menus">\n'
-            f'    <dependency name="ego_detailmonitor" />\n{rows}  </environment>\n</addon>\n')
+            f'    <dependency name="ego_detailmonitor" />\n{rows}{saved}  </environment>\n</addon>\n')
 
 
 def config_text(overlay, slot, port, token, clients, profile_id=None, config_tail=''):

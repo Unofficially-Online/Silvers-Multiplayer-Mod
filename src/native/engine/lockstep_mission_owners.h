@@ -461,6 +461,9 @@ static void mpp_sched_branch_stub(unsigned char *at) {
     at[31]=0x83;at[32]=0xe9;at[33]=0x01;
     pview_abs_jump(at+34,image+MPP_SCHED_BRANCH_BACK);
 }
+/* Kind 2's stub calls in the scheduler's frame (jumped to from the branch, no stack moved): its unwind entry; the other two
+ * stubs only jump (lockstep_unwind.h). */
+static int mpp_sched_unwind(void) {return unwind_stub_add("mission_owners schedule",mpp_page+MPP_SCHED_STUBS,64,MPP_SCHED_BRANCH,NULL,0)!=NULL;}
 /* gate.mpp_sched(): after the MD modules armed. All three or none; the number that is in. */
 static int mpp_sched_arm(void) {
     DWORD old,ignored;
@@ -472,6 +475,7 @@ static int mpp_sched_arm(void) {
     pview_abs_jump(mpp_page+MPP_SCHED_STUBS+64,(void*)mpp_sched_state);pview_abs_jump(mpp_page+MPP_SCHED_STUBS+96,(void*)mpp_sched_force);
     if(!VirtualProtect(mpp_page,PVIEW_PAGE,PAGE_EXECUTE_READ,&ignored)) return 0;
     FlushInstructionCache(GetCurrentProcess(),mpp_page,PVIEW_PAGE);
+    if(!mpp_sched_unwind()) return 0;
     for(unsigned i=0;i<MPP_SCHED_SITES;i++) {
         const unsigned char *stub=mpp_page+MPP_SCHED_STUBS+(i?32u+32u*i:0u);
         const int32_t rel=(int32_t)((intptr_t)stub-(intptr_t)(image+mpp_sched_site[i].site+5));
@@ -869,6 +873,21 @@ static int mpp_restore(const char *text,size_t length) {
     if(actives<0 || at!=length) return 0;
     memcpy(mpp_owners,rows,(size_t)count*sizeof(*rows));mpp_count=(unsigned)count;mpp_once_recount();
     for(int i=0;i<actives;i++) mpp_active[active[i].slot]=active[i].cue;
+    return 1;
+}
+/* A continued game (x4ls continue): slot k (2..N) has its saved active mission again. A save holds the manager's active
+ * mission only (slot 1's), and before the first tick, where a joiner's table is restored, X4's mission list is still
+ * empty (rk21's three-player continue, 27 Nov: CONTINUE_ACTIVE missions=0, players 2 and 3 had no active mission, no
+ * course on the HUD and no Shift+A target). So the probe sets it at one fixed tick on every client, after the saved
+ * claims are back (tools/dev/native_gate_probe.lua continue_active). 1 set, 0 refused: not armed, k outside 2..N, an ID
+ * that is no mission of the manager's vector now (0, none, is always taken). A scope of slot k that is open now (client
+ * k's presentation) holds the new one too, so its leave keeps it; another slot's scope is not touched. */
+static int mpp_active_set(unsigned k,uint64_t id) {
+    unsigned char *m=NULL;
+    if(!mpp_armed || k<2 || k>PILOT_SLOTS) return 0;
+    if(id && (!(m=uimis_manager(UIMIS_MISSION_MANAGER)) || !mpp_mission_present(m,id))) return 0;
+    mpp_active[k]=id;
+    if(mpp_active_open==k && (m || (m=uimis_manager(UIMIS_MISSION_MANAGER)))) mpp_active_put(m,id);
     return 1;
 }
 static int mpp_arm(void) {

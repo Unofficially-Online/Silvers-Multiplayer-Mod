@@ -1,6 +1,7 @@
 """tools/dev/release_check.py and its script ops (rc_look, rc_accept, rc_activate, rc_drive in
 native_gate_ui_replay_core.lua): the plans, the row readers, the performance comparison, the verdicts and the lock
 rules, on synthetic logs and a mocked game (no X4). The checks themselves need X4 (X4LAN_GAMEDATA, a gate DLL)."""
+import argparse
 import importlib.util
 import io
 import json
@@ -10,6 +11,7 @@ import tempfile
 import time
 import unittest
 from contextlib import redirect_stdout
+from unittest import mock
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[1]
@@ -79,6 +81,10 @@ class Plans(unittest.TestCase):
         key = [e[0] for e in plan if e[1] == 'input_local' and e[3] == rc.AUTOPILOT_KEY]
         self.assertTrue(looks[0] < key[0] < looks[1])
         self.assertIn([400, 'rc_mm', 'open'], plan)
+        # the autopilot's state every 3 ticks from the key to the look after it (X4 may end it at once: its arrival)
+        every = [e for e in plan if e[1] == 'every' and e[4] == [['rc_state']]]
+        self.assertEqual(len(every), 1)
+        self.assertTrue(key[0] < every[0][0] and every[0][2] == 3 and every[0][3] < looks[1])
 
     def test_a_solo_client_takes_its_locks_first_profile(self):
         firsts = {'x4-a': 45855, 'x4-b': 45857, 'x4-c': 45850, 'x4-d': 45853}
@@ -149,6 +155,158 @@ class Perf(unittest.TestCase):
         self.assertIn('run-to-run spread of one build: 2000 us per tick, 60 us per frame', out.getvalue())
         self.assertIn('own_throttle', out.getvalue())
         self.assertIn('(within the noise)', out.getvalue())
+
+    def test_shown_frames_from_the_display_rows(self):
+        # the step's own frame plus RENDER_DISPLAY's render-only and midstep frames, at the relay's tick rate
+        with tempfile.TemporaryDirectory() as d:
+            lines = [timing_log(20000, 3000, 10)]
+            for t in range(600, 1300, 60):
+                lines.append('[X4LAN] NATIVE_GATE RENDER_DISPLAY tick=%d render_frames=%d swapped=%d\n' % (t, t, t * 20))
+                lines.append('[X4LAN] NATIVE_GATE RENDER_FRAMES tick=%d rframes=%d steps=%d\n' % (t, t // 4, t))
+            log = write(d, 'client1/x4ls-c1.log', ''.join(lines))
+            write(d, 'native-inputs.jsonl', ''.join('{"tick":%d,"released_at":%.3f,"rows":{}}\n' % (t, 1000 + t / 25.0) for t in range(0, 1300, 10)))
+            p = rc.perf_profile(log, d)
+            self.assertAlmostEqual(p['frames_per_tick'], 2.0)                 # one midstep or render-only frame a tick
+            self.assertAlmostEqual(p['shown_us'], 1e6 / (25.0 * 2.0), places=1)
+            self.assertAlmostEqual(p['rframes_n'], 0.25 * (1260 - 600), places=3)
+            kept = {'rates': p['rates'], 'ticks': list(p['ticks']), 'tps': p['tps']}   # a profile kept from before these figures
+            self.assertAlmostEqual(rc.shown_figures(kept)['shown_us'], p['shown_us'])
+            self.assertIsNone(rc.shown_figures({'rates': {}, 'ticks': None, 'tps': None})['shown_us'])
+
+    def test_render_only_frames_decide_only_when_comparable(self):
+        def p(frame, n, shown, tick=30000, tps=29.0):
+            return {'tick_us': tick, 'frame_us': frame, 'rframes_n': n, 'shown_us': shown, 'tps': tps, 'timing': {}, 'rates': {}}
+        base = p(1600, 2500, 28000)
+        # a midstep build: few render-only frames left, a slow mean of them, more frames shown: no failure
+        lines, failed = rc.perf_verdict('x', base, p(3100, 50, 17500))
+        self.assertEqual(failed, 0, lines)
+        self.assertIn('not comparable', next(l for l in lines if l.strip().startswith('frame_us')))
+        lines, failed = rc.perf_verdict('x', base, p(1900, 1200, 17000))   # 1,200 against 2,500: another sample, not compared
+        self.assertEqual(failed, 0, lines)
+        # about as many render-only frames: the per-frame figure decides as before
+        lines, failed = rc.perf_verdict('x', base, p(1800, 2000, 28500))
+        self.assertEqual(failed, 1, lines)
+        self.assertIn('FAIL', next(l for l in lines if l.strip().startswith('frame_us')))
+        # fewer frames shown (longer between them by more than 10%): a failure whatever the render-only frames say
+        lines, failed = rc.perf_verdict('x', base, p(1600, 2500, 31500))
+        self.assertEqual(failed, 1, lines)
+        self.assertIn('FAIL', next(l for l in lines if l.strip().startswith('shown_us')))
+        self.assertTrue(rc.rframes_comparable(None, 40))                  # an older profile without the count: as before
+
+    def test_each_measure_against_its_judging_baseline(self):
+        # rk22: the game's speed against rk20 (no midstep), the frames on screen against rk21 (the first with it)
+        self.assertEqual(rc.baseline_name('rk20=C:/x/build-rel20/x4lan_gate_64.dll@f370035a'),
+                         ('rk20', 'C:/x/build-rel20/x4lan_gate_64.dll@f370035a'))
+        self.assertEqual(rc.baseline_name('C:/x/x4lan_gate_64.dll@f370035a'), (None, 'C:/x/x4lan_gate_64.dll@f370035a'))
+        args = argparse.Namespace(rule='rk22', judge=['frame_us=rk21'])
+        judge = rc.judge_map(args)
+        self.assertEqual(judge['tps'], {'rk20'})
+        self.assertEqual(judge['shown_us'], {'rk21'})
+        self.assertEqual(judge['frame_us'], {'rk21'})
+        self.assertIsNone(rc.judge_map(argparse.Namespace(rule=None, judge=[])))
+        with self.assertRaises(SystemExit):
+            rc.judge_map(argparse.Namespace(rule=None, judge=['fps=rk21']))
+
+        def p(tick, tps, cpu, shown):
+            return {'tick_us': tick, 'frame_us': None, 'tps': tps, 'cpu_us': cpu, 'shown_us': shown, 'timing': {}, 'rates': {},
+                    'log': 'x', 'samples': 1, 'ticks': 1}
+        cand = p(31500, 29.8, 40500, 19600)
+        rk21, rk20 = p(32000, 29.3, 42500, 16200), p(31450, 29.7, 40250, 23700)
+        # against rk21 the frames on screen decide (21% longer between frames: a failure), its speed only reported
+        lines, failed = rc.perf_verdict('rk21', rk21, cand, judged={'frame_us', 'shown_us'})
+        self.assertEqual(failed, 1, lines)
+        self.assertIn('info', next(l for l in lines if l.strip().startswith('tps')))
+        # against rk20 the speed decides, the frames are only reported
+        lines, failed = rc.perf_verdict('rk20', rk20, cand, judged={'tick_us', 'frame_us', 'tps', 'cpu_us'})
+        self.assertEqual(failed, 0, lines)
+        self.assertIn('info', next(l for l in lines if l.strip().startswith('shown_us')))
+        out = io.StringIO()
+        with redirect_stdout(out):
+            code = rc.perf_summary({('candidate', 1): [cand], ('rk21', 1): [rk21], ('rk20', 1): [rk20]},
+                                   [('candidate', '', '', ()), ('rk21', '', '', ()), ('rk20', '', '', ())], [1], judge=judge)
+        self.assertEqual(code, 1, out.getvalue())
+        self.assertIn('FAIL  client 1: candidate vs rk21', out.getvalue())
+        self.assertIn('PASS  client 1: candidate vs rk20', out.getvalue())
+        with redirect_stdout(io.StringIO()):            # a judging baseline that did not run: no verdict without it
+            code = rc.perf_summary({('candidate', 1): [cand], ('rk20', 1): [rk20]}, [('candidate', '', '', ()), ('rk20', '', '', ())],
+                                   [1], judge=judge)
+        self.assertEqual(code, 1)
+
+    def test_shown_frames_against_a_baseline_only_where_it_kept_the_pace(self):
+        # rk22 (the coordinator, 28 Nov): where rk21 ran below 95% of the tick rate its midstep gave its frames up by design
+        # (game speed before extra frames): there the shown frames are reported and the speed against rk20 decides alone
+        args = argparse.Namespace(rule='rk22', judge=[])
+        judge, pace = rc.judge_map(args), rc.pace_map(args)
+        self.assertEqual(pace, {'shown_us': 95})
+        self.assertIsNone(rc.pace_map(argparse.Namespace(rule=None, judge=[])))
+
+        def p(tps, shown, hz=30):
+            return {'tick_us': 34000, 'frame_us': None, 'tps': tps, 'cpu_us': 42000, 'shown_us': shown, 'tick_hz': hz,
+                    'timing': {}, 'rates': {}, 'log': 'x', 'samples': 1, 'ticks': 1}
+        cand, rk20 = p(28.4, 23200), p(28.2, 30200)
+        variants = [('candidate', '', '', ()), ('rk21', '', '', ()), ('rk20', '', '', ())]
+        for rk21_tps, hz, code, verdict in ((27.7, 30, 0, 'not judged: rk21 ran at 27.7 ticks/s, below 95% of the tick rate 30'),
+                                            (28.5, 30, 1, 'FAIL'),            # at 95% exactly: the frames decide
+                                            (27.7, None, 1, 'FAIL')):         # the tick rate unknown: judged as before
+            out = io.StringIO()
+            with redirect_stdout(out):
+                got = rc.perf_summary({('candidate', 1): [cand], ('rk21', 1): [p(rk21_tps, 18100, hz)], ('rk20', 1): [rk20]},
+                                      variants, [1], judge=judge, pace=pace)
+            self.assertEqual(got, code, out.getvalue())
+            row = next(l for l in out.getvalue().splitlines() if l.strip().startswith('shown_us') and '18100' in l)
+            self.assertIn(verdict, row)
+        # the pace condition only holds back what that baseline judges: against rk20 the shown frames stay information
+        self.assertEqual(rc.paced_out(p(20.0, 1), pace, 'rk20'), {'shown_us': mock.ANY})
+        lines, failed = rc.perf_verdict('rk20', rk20, cand, judged={'tick_us', 'tps', 'cpu_us'}, held={})
+        self.assertIn('judged against another baseline', next(l for l in lines if l.strip().startswith('shown_us')))
+
+    def test_the_tick_rate_of_a_run_from_its_overlay(self):
+        with tempfile.TemporaryDirectory() as d:
+            session = ('X4LAN_CONFIG.native_gate_test = true\nX4LAN_CONFIG.slot = "@X4LANE_SLOT@"\n'
+                       'X4LAN_CONFIG.port = @X4LANE_PORT@\nX4LAN_CONFIG.token = "@X4LANE_TOKEN@"\n')      # a session overlay's lines
+            for config, hz in (('X4LAN_CONFIG.native_gate_tick_hz = 20\n', 20), ('', 30)):       # '': the session default
+                write(d, 'overlay/ui/config.lua.append', session + config)
+                write(d, 'run/summary.json', json.dumps({'overlay': str(Path(d) / 'overlay')}))
+                self.assertEqual(rc.run_tick_hz(Path(d) / 'run'), hz)
+            self.assertIsNone(rc.run_tick_hz(Path(d) / 'nothing'))
+            # a profile kept from before the field takes it in report perf; a kept profile's tick rate counts in the merge
+            self.assertEqual(rc.merge_profiles([{'log': 'a', 'samples': 1, 'ticks': 1, 'tick_hz': 30, 'timing': {}, 'rates': {}},
+                                                {'log': 'b', 'samples': 1, 'ticks': 1, 'tick_hz': 30, 'timing': {}, 'rates': {}}])['tick_hz'], 30)
+
+    def test_a_perf_measurement_counts_only_without_other_x4(self):
+        # the coordinator, 28 Nov: the rk22 solo runs had a pair and a third X4 of another tree beside them
+        with tempfile.TemporaryDirectory() as d:
+            rows = [{'t': 1, 'tick': 300, 'cpu': {'7': 1.0}, 'others': [11, 12, 13]},     # before the window: not counted
+                    {'t': 2, 'tick': 700, 'cpu': {'7': 2.0}, 'others': []},
+                    {'t': 3, 'tick': 900, 'cpu': {'7': 3.0}, 'others': [11]}]
+            write(d, 'release-check-cpu.jsonl', ''.join(json.dumps(r) + '\n' for r in rows))
+            self.assertEqual(rc.other_x4_seen(d, skip=600), 1)
+            write(d, 'old/release-check-cpu.jsonl', json.dumps({'t': 1, 'tick': 700, 'cpu': {'7': 1.0}}) + '\n')
+            self.assertIsNone(rc.other_x4_seen(Path(d) / 'old', skip=600))       # samples from before the field
+
+        def p(others):
+            return {'tick_us': 34000, 'frame_us': None, 'tps': 29.0, 'cpu_us': 42000, 'shown_us': 20000, 'other_x4': others,
+                    'timing': {}, 'rates': {}, 'log': 'x', 'samples': 1, 'ticks': 1}
+        variants = [('candidate', '', '', ()), ('baseline', '', '', ())]
+        out = io.StringIO()
+        with redirect_stdout(out):
+            code = rc.perf_summary({('candidate', 1): [p(0)], ('baseline', 1): [p(2)]}, variants, [1])
+        self.assertEqual(code, 2, out.getvalue())                 # does not count: a run that did not work
+        self.assertIn('baseline client 1: up to 2', out.getvalue())
+        with redirect_stdout(io.StringIO()):
+            self.assertEqual(rc.perf_summary({('candidate', 1): [p(0)], ('baseline', 1): [p(2)]}, variants, [1], beside=True), 0)
+            self.assertEqual(rc.perf_summary({('candidate', 1): [p(None)], ('baseline', 1): [p(0)]}, variants, [1]), 0)
+        # before a run: it waits for other X4 to end, then refuses
+        with mock.patch.object(rc, 'other_x4_now', return_value=[]):
+            rc.wait_alone(log=lambda text: None, limit=0)
+        with mock.patch.object(rc, 'other_x4_now', return_value=[(4242, 'X4.exe -profile x')]):
+            with self.assertRaises(rc.NotAlone) as caught:
+                rc.wait_alone(log=lambda text: None, limit=0)
+        self.assertIn('pid 4242', str(caught.exception))
+        seen = []
+        with mock.patch.object(rc, 'other_x4_now', side_effect=[[(4242, 'X4.exe')], []]), mock.patch.object(rc.time, 'sleep'):
+            rc.wait_alone(log=seen.append, limit=600)
+        self.assertIn('waits for them', seen[0])
 
     def test_missing_measures_are_not_failures(self):
         lines, failed = rc.perf_verdict('x', {'timing': {}, 'rates': {}}, {'timing': {}, 'rates': {}})
@@ -223,6 +381,21 @@ class MissionVerdicts(unittest.TestCase):
         self.assertIn('FAIL  player 2: Shift+A after the continue', text)
         self.assertIn('the autopilot is off', text)
 
+    def test_an_autopilot_x4_ends_at_once_flew(self):
+        # X4's own autopilot ends by itself within its approach (27 Nov: player 1, objective at 431 m, on for 15 ticks):
+        # on at any rc_state row between the key and the look after it passes; never on fails.
+        def p1(states):
+            return script_log([(190, 'rc_look', look(1, ('7', '1', 'C'), [('7', '1', 'C')], target='55'))] +
+                              [(241 + 3 * i, 'rc_state', 'ap=%d active=7 target=55 td=%d soft=0 sd=- in_range=false pos=1,2,3 group=1/1 primary=3' % (a, 431 - i))
+                               for i, a in enumerate(states)] +
+                              [(330, 'rc_look', look(1, ('7', '1', 'C'), [('7', '1', 'C')], target='55', ap=0))])
+        text = self.run_verdict({1: p1([0, 1, 1, 1, 1, 1, 0, 0, 0])}).text()
+        self.assertIn('PASS  player 1: Shift+A after the continue', text)
+        self.assertIn('flew (on 15 ticks, then X4 ended it at 425 m: its arrival)', text)
+        text = self.run_verdict({1: p1([0] * 9)}).text()
+        self.assertIn('FAIL  player 1: Shift+A after the continue', text)
+        self.assertIn('is off (in 9 rows after the key)', text)
+
     def test_no_guidance_mission_is_no_failure(self):
         p1 = script_log([(190, 'rc_look', look(1, ('7', '1', 'C'), [('7', '1', 'C')], guidance='none', target='55')),
                          (330, 'rc_look', look(1, ('7', '1', 'C'), [('7', '1', 'C')], guidance='none', target='55', ap=1))])
@@ -253,21 +426,33 @@ class WeaponPanel(unittest.TestCase):
 
 class LeadMarkRange(unittest.TestCase):
     def test_in_range_near_out_far_as_player_one(self):
-        def rows_(near, far, assist=('2', '2')):
-            return ''.join('[X4LAN] UI_REPLAY_SCRIPT tick=%d op=aim_look ok=true result=assist=%s mouse=false target=77 in_range=%s scope=1%s'
+        def rows_(near, far, assist=('2', '2'), distances=None):
+            text = ''.join('[X4LAN] UI_REPLAY_SCRIPT tick=%d op=aim_look ok=true result=assist=%s mouse=false target=77 in_range=%s scope=1%s'
                            % (t, a, r, chr(10)) for t, a, r in ((2360, assist[0], near), (2450, assist[1], far)))
+            if distances:
+                lines = text.splitlines(True)
+                text = ''.join(line + '[X4LAN] UI_REPLAY_SCRIPT tick=%d op=rc_state ok=true result=ap=0 active=0 target=0 td=- soft=77 sd=%d '
+                               'in_range=%s pos=1,2,3 group=1/1 primary=3 scope=1%s' % (t + 1, m, r, chr(10))
+                               for line, t, m, r in zip(lines, (2360, 2450), distances, (near, far)))
+            return text
         with tempfile.TemporaryDirectory() as d:
-            logs = {1: write(d, 'c1.log', rows_('true', 'false')), 2: write(d, 'c2.log', rows_('true', 'true')),
-                    3: write(d, 'c3.log', rows_('true', 'false', ('2', '0')))}
+            logs = {1: write(d, 'c1.log', rows_('true', 'false', distances=(1003, 9998))), 2: write(d, 'c2.log', rows_('true', 'true')),
+                    3: write(d, 'c3.log', rows_('true', 'false', ('2', '0'))), 4: write(d, 'c4.log', rows_('false', 'false', distances=(3488, 9901)))}
             report = rc.Report('t')
             rc.range_verdict(report, logs)
             text = report.text()
             self.assertIn('PASS  player 1: lead mark range', text)
+            self.assertIn('(measured 1003 m and 9998 m)', text)
             self.assertIn('FAIL  player 2: lead mark range', text)       # in range at 10 km
             self.assertIn('FAIL  player 3: lead mark range', text)       # another assist state than player 1
+            self.assertIn('FAIL  player 4: lead mark range', text)       # out of range "near": it was 3.5 km away
+            self.assertIn('the near look was 3488 m away: the ship moved after its placement', text)
         plan = rc.range_plan(2, 3)
-        self.assertEqual(plan[0], [2600, 'goto_slot', 3, 1000])
-        self.assertEqual(rc.range_plan(3, 3)[0][2], 1)
+        self.assertEqual(plan[0], [2300 - rc.RANGE_STOP, 'input', 'action', rc.STOP_KEY, 0])   # every player at rest first
+        self.assertEqual(rc.range_plan(3, 3)[0], plan[0])
+        self.assertEqual(plan[1], [2600, 'goto_slot', 3, 1000])
+        self.assertEqual(rc.range_plan(3, 3)[1][2], 1)
+        self.assertIn([2661, 'rc_state'], plan)                        # the distance right after each look
         self.assertEqual(rc.range_plan(1, 1), [])
 
 
@@ -462,6 +647,53 @@ class Pause(unittest.TestCase):
             self.assertEqual(held, ['x4-b'])
             locks.done()
 
+    def test_a_paused_pair_run_keeps_its_line_and_lets_the_next_one_go(self):
+        # 27 Nov: the pause took the waiting run's line out of want-both.txt, so it came back at the end of the queue
+        with tempfile.TemporaryDirectory() as d:
+            root = Path(d) / 'locks'
+            root.mkdir()
+            for lock in ('x4-a', 'x4-b', 'x4-c', 'x4-d'):
+                (root / lock).mkdir()                          # every slot taken: the pair runs queue
+            pause = Path(d) / 'PAUSE'
+            first = rc.Locks('first', 'test', root=root, log=lambda s: None, pause=pause)
+            second = rc.Locks('second', 'test', root=root, log=lambda s: None)
+            third = rc.Locks('third', 'test', root=root, log=lambda s: None)
+            for run in (first, second, third):
+                self.assertIsNone(run.try_acquire('two')[0])
+            self.assertEqual(first.queue(), ['first', 'second', 'third'])
+            pause.write_text('the showcase goes first', encoding='utf-8')
+            held, why = first.try_acquire('two')
+            self.assertIsNone(held)
+            self.assertIn('paused', why)
+            self.assertEqual(first.queue(), ['second', 'first', 'third'])   # kept, right behind the next run
+            self.assertIsNone(first.try_acquire('two')[0])
+            self.assertEqual(first.queue(), ['second', 'first', 'third'])   # not first: its place does not move
+            for lock in ('x4-a', 'x4-b'):
+                (root / lock).rmdir()
+            self.assertIsNone(first.try_acquire('two')[0])                 # still paused: the free pair is not its
+            self.assertEqual(sorted(second.try_acquire('two')[0]), ['x4-a', 'x4-b'])
+            self.assertEqual(first.queue(), ['first', 'third'])
+            self.assertIsNone(first.try_acquire('two')[0])                 # still paused: behind the next one again
+            self.assertEqual(first.queue(), ['third', 'first'])
+            pause.unlink()
+            second.done()
+            self.assertEqual(sorted(first.try_acquire('two')[0]), ['x4-a', 'x4-b'])   # the pause lifted: back at the head, its turn
+            self.assertEqual(first.queue(), ['third'])
+            first.done()
+            third.done()
+
+    def test_a_pause_does_not_add_a_line_a_run_never_queued(self):
+        with tempfile.TemporaryDirectory() as d:
+            root = Path(d) / 'locks'
+            root.mkdir()
+            pause = Path(d) / 'PAUSE'
+            pause.write_text('hold', encoding='utf-8')
+            run = rc.Locks('run', 'test', root=root, log=lambda s: None, pause=pause)
+            self.assertIsNone(run.try_acquire('two')[0])
+            self.assertEqual(run.queue(), [])
+            self.assertIsNone(run.try_acquire('one')[0])
+            self.assertEqual(run.queue(), [])
+
 
 class Suites(unittest.TestCase):
     def test_a_suite_running_from_the_tree_holds_the_run(self):
@@ -482,6 +714,58 @@ class Suites(unittest.TestCase):
                 suite.wait()
             self.assertEqual(rc.suites_in(d), [])
             self.assertEqual(rc.suites_in(ROOT), [])            # this test's own suite does not count
+
+
+class Recording(unittest.TestCase):
+    def test_no_x4_starts_while_a_video_is_recorded(self):
+        with tempfile.TemporaryDirectory() as d:
+            locks = rc.Locks('t', 'test', root=d, log=lambda s: None)
+            (Path(d) / 'SHOWCASE-RECORDING.txt').write_text('recording', encoding='utf-8')
+            held, why = locks.try_acquire('one')
+            self.assertIsNone(held)
+            self.assertIn('recording', why)
+            (Path(d) / 'SHOWCASE-RECORDING.txt').unlink()
+            self.assertEqual(locks.try_acquire('one')[0], ['x4-b'])
+            locks.done()
+
+
+    def test_a_waiting_pair_run_keeps_its_place_while_a_video_is_recorded(self):
+        with tempfile.TemporaryDirectory() as d:
+            for lock in ('x4-a', 'x4-b', 'x4-c', 'x4-d'):
+                (Path(d) / lock).mkdir()                       # every slot taken: the pair run queues
+            first = rc.Locks('first', 'test', root=d, log=lambda s: None)
+            second = rc.Locks('second', 'test', root=d, log=lambda s: None)
+            self.assertIsNone(first.try_acquire('two')[0])
+            self.assertIsNone(second.try_acquire('two')[0])
+            self.assertEqual(first.queue(), ['first', 'second'])
+            (Path(d) / 'SHOWCASE-RECORDING.txt').write_text('recording', encoding='utf-8')
+            self.assertIn('recording', first.try_acquire('two')[1])
+            self.assertIn('recording', second.try_acquire('two')[1])
+            self.assertEqual(first.queue(), ['first', 'second'])   # the order holds through the recording
+            (Path(d) / 'SHOWCASE-RECORDING.txt').unlink()
+
+
+class TreeLocks(unittest.TestCase):
+    def test_one_run_per_tree_and_a_dead_owner_is_taken_over(self):
+        import subprocess
+        with tempfile.TemporaryDirectory() as d:
+            tree = Path(d) / 'tree-x'
+            tree.mkdir()
+            old_work = rc.WORK
+            rc.WORK = Path(d) / 'work'
+            try:
+                with rc.TreeLock(tree, log=lambda s: None) as lock:
+                    self.assertTrue(lock.path.exists())
+                self.assertFalse(lock.path.exists())
+                dead = subprocess.Popen([sys.executable, '-c', 'pass'])
+                dead.wait()
+                path = rc.WORK / 'tree-locks' / 'tree-x'
+                path.mkdir(parents=True)
+                (path / 'pid').write_text(str(dead.pid), encoding='utf-8')
+                with rc.TreeLock(tree, log=lambda s: None, poll=0) as lock:     # the owner is gone: taken over
+                    self.assertEqual((lock.path / 'pid').read_text(encoding='utf-8'), str(os.getpid()))
+            finally:
+                rc.WORK = old_work
 
 
 class Disk(unittest.TestCase):
@@ -506,6 +790,17 @@ class Disk(unittest.TestCase):
     def test_a_run_waits_for_free_space(self):
         self.assertIsNotNone(rc.disk_free_gb(ROOT))
         self.assertIsNotNone(rc.wait_for_disk(0, log=lambda s: None))
+
+    def test_a_run_waits_for_free_memory(self):
+        seen, said = iter([5.0, 30.0]), []
+        keep = rc.memory_free_gb, rc.time.sleep
+        rc.memory_free_gb, rc.time.sleep = (lambda: next(seen)), (lambda s: None)
+        try:
+            self.assertEqual(rc.wait_for_memory(24, log=said.append), 30.0)
+        finally:
+            rc.memory_free_gb, rc.time.sleep = keep
+        self.assertEqual(len(said), 1)
+        self.assertIn('needs 24 GB', said[0])
 
 
 class GraftOps(unittest.TestCase):
@@ -725,3 +1020,49 @@ class ScriptOps(unittest.TestCase):
 
 if __name__ == '__main__':
     unittest.main()
+
+
+class Colours(unittest.TestCase):
+    """release_check.py colours (native_gate_player_colours): the plans and the verdict on synthetic logs (no X4)."""
+
+    def test_the_plans(self):
+        core = (ROOT / 'tools/dev/native_gate_ui_replay_core.lua').read_text(encoding='utf-8')
+        for players in (2, 3):
+            plans = [rc.colours_plan(k, players) for k in range(1, players + 1)]
+            for k, plan in enumerate(plans, 1):
+                self.assertEqual([e[0] for e in plan], sorted(e[0] for e in plan))
+                for e in plan:   # every op is one the core (or its release-check scripts) runs
+                    self.assertTrue(("op=='%s'" % e[1]) in core or ("'%s'" % e[1]) in core, e)
+                looks = {e[0] for e in plan if e[1] == 'colour_look'}
+                self.assertTrue(set(rc.COLOUR_STAGES) <= looks, k)
+                self.assertEqual([e[2] for e in plan if e[1] == 'target_slot'], [2 if k == 1 else 1])
+            # the fixture in every plan at the same ticks (canonical by its UI event), never moving slot 1
+            faces = [[e for e in plan if e[1] == 'slot_face'] for plan in plans]
+            self.assertTrue(all(f == faces[0] for f in faces))
+            self.assertEqual(sorted(e[2] for e in faces[0]), list(range(2, players + 1)))
+            self.assertTrue(all(e[3] == 1 for e in faces[0]))
+
+    def test_the_verdict(self):
+        status = ('armed=1 set=3 sets=2 checks=12728 injected=1 failed=0 hud=1 rel=739 held=0 map=1505 kept=0 why=-')
+        with tempfile.TemporaryDirectory() as run:
+            for k, other in ((1, 2), (2, 1)):
+                write(run, 'client%d/x4log.txt' % k, '\n'.join([
+                    '[=ERROR=] 1.00 [X4LAN] NATIVE_GATE PLAYER_COLOURS_ARMED colours=4dff4d armed=1 set=0',
+                    '[X4LAN] NATIVE_GATE PLAYER_COLOURS_SET tick=405 slot=%d objects=3 codes=%d=3 set=1 ids=1:%d' % (k, other, other),
+                    '[X4LAN] NATIVE_GATE UI_REPLAY_SCRIPT tick=1000 op=colour_look ok=true result=status=[%s] slot1=5/map=77,255,77 slot2=6/map=0,149,255' % status,
+                    '[X4LAN] NATIVE_GATE WORLD_HASH tick=900 hash=abc']) + '\n')
+            logs = {1: Path(run) / 'client1/x4log.txt', 2: Path(run) / 'client2/x4log.txt'}
+            report = rc.Report('colours')
+            rc.colours_verdict(report, logs, 2, run)
+            text = report.text()
+            for k in (1, 2):
+                self.assertIn('PASS  client %d: target system entries' % k, text)
+                self.assertIn('PASS  client %d: HUD, radar and map answers' % k, text)
+                self.assertIn('PASS  client %d: every other player, never its own' % k, text)
+            self.assertIn('client 1 map lists: slot1=5/map=77,255,77 slot2=6/map=0,149,255', text)
+            # a client that also coloured its own slot fails
+            p = logs[2]
+            p.write_text(p.read_text() + '[X4LAN] NATIVE_GATE PLAYER_COLOURS_SET tick=420 slot=2 objects=1 codes=2=1 set=1 ids=1:2\n')
+            report = rc.Report('colours')
+            rc.colours_verdict(report, logs, 2, run)
+            self.assertIn('FAIL  client 2: every other player, never its own', report.text())

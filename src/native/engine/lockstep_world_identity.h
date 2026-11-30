@@ -39,11 +39,45 @@ static unsigned world_identity_bucket(uint64_t runtime) {
     runtime^=runtime>>33;runtime*=0xff51afd7ed558ccdULL;runtime^=runtime>>33;
     return (unsigned)runtime&(WORLD_IDENTITY_CAPACITY-1);
 }
+/* Per-thread caches of the sealed table. Once world_identity_seal has run the table never changes (a write is refused), so
+ * runtime -> saved (or none) is a fixed function, and the busiest askers (on the pathing thread the order hash and the agent
+ * RNG key of each of ~10,000 agents every tick, on the MoveWorker the walks) read a few hundred KB of their own instead of a
+ * random line of the 64 MB table each time. A slab is read and written by its own thread only: a thread takes one at its
+ * first lookup after the seal, threads after the last slab ask the table. A slab holds for one seal of one table of one
+ * size; a write (tests: a table reset and filled again) turns the caches off until the next seal. */
+#define WORLD_ID_CACHE_SLABS 16u
+#define WORLD_ID_CACHE_ENTRIES 65536u /* power of two (1 MB a slab: about one ID in eight of a 10,000-agent pass shares a line) */
+typedef struct {uint64_t runtime,saved;} world_id_cache_entry;
+typedef struct {world_id_cache_entry *entries;LONG64 epoch,count;const void *table;uint64_t hits,misses;} world_id_cache_slab;
+static world_id_cache_slab world_id_slabs[WORLD_ID_CACHE_SLABS];
+static volatile LONG world_id_slab_next;
+static volatile LONG64 world_id_epoch;        /* 0: off; a new value at each seal */
+static LONG64 world_id_epochs;                /* seals so far */
+static _Thread_local int world_id_slab=-1;    /* this thread's slab; -2: none left */
+static world_id_cache_slab *world_id_cache_here(void) {
+    int s=world_id_slab;
+    if(s==-1) {
+        const LONG next=InterlockedIncrement(&world_id_slab_next)-1;
+        s=world_id_slab=next<(LONG)WORLD_ID_CACHE_SLABS?(int)next:-2;
+    }
+    if(s<0) return NULL;
+    world_id_cache_slab *slab=&world_id_slabs[s];
+    const LONG64 epoch=*(volatile LONG64*)&world_id_epoch,count=*(volatile LONG64*)&world_identity_count;
+    if(!epoch) return NULL;
+    if(slab->epoch!=epoch || slab->table!=(const void*)world_identities || slab->count!=count) {
+        if(!slab->entries) slab->entries=VirtualAlloc(NULL,sizeof(*slab->entries)*WORLD_ID_CACHE_ENTRIES,MEM_COMMIT|MEM_RESERVE,PAGE_READWRITE);
+        if(!slab->entries) return NULL;
+        memset(slab->entries,0,sizeof(*slab->entries)*WORLD_ID_CACHE_ENTRIES);
+        slab->epoch=epoch;slab->table=world_identities;slab->count=count;
+    }
+    return slab;
+}
 static int world_identity_record(uint64_t runtime,uint64_t saved) {
     if(!world_identities || !runtime || !saved) return 0;
     int ok=0;unsigned bucket=world_identity_bucket(runtime);
     AcquireSRWLockExclusive(&world_identity_lock);
     if(world_identity_sealed) {++world_identity_sealed_writes;ReleaseSRWLockExclusive(&world_identity_lock);return 0;}
+    InterlockedExchange64(&world_id_epoch,0);   /* the table changes: no cache until it is sealed again */
     for(unsigned i=0;i<WORLD_IDENTITY_PROBES;i++) {
         world_identity_entry *e=&world_identities[(bucket+i)&(WORLD_IDENTITY_CAPACITY-1)];
         if(e->runtime==runtime) {ok=e->saved==saved;break;}
@@ -67,9 +101,23 @@ static uint64_t world_identity_lookup(uint64_t runtime) {
     if(!world_identities || !runtime) return 0;
     /* Acquire read of the seal; it was published under the exclusive lock
      * after every earlier writer released it. */
-    if(*(volatile LONG*)&world_identity_sealed) return world_identity_probe(runtime);
+    if(*(volatile LONG*)&world_identity_sealed) {
+        world_id_cache_slab *slab=world_id_cache_here();
+        if(!slab) return world_identity_probe(runtime);
+        world_id_cache_entry *e=&slab->entries[world_identity_bucket(runtime)&(WORLD_ID_CACHE_ENTRIES-1u)];
+        if(e->runtime==runtime) {++slab->hits;return e->saved;}
+        const uint64_t saved=world_identity_probe(runtime);
+        e->runtime=runtime;e->saved=saved;++slab->misses;return saved;
+    }
     AcquireSRWLockShared(&world_identity_lock);uint64_t saved=world_identity_probe(runtime);
     ReleaseSRWLockShared(&world_identity_lock);return saved;
+}
+/* Cache hits and misses over every slab (status rows; each slab's counters are its thread's, read without a lock). */
+static void world_id_cache_counts(uint64_t *hits,uint64_t *misses,unsigned *slabs) {
+    *hits=*misses=0;*slabs=0;
+    for(unsigned i=0;i<WORLD_ID_CACHE_SLABS;i++) if(world_id_slabs[i].entries) {
+        *hits+=*(volatile uint64_t*)&world_id_slabs[i].hits;*misses+=*(volatile uint64_t*)&world_id_slabs[i].misses;++*slabs;
+    }
 }
 /* Portable keys of created objects for ordering and keying modules, DEFAULT OFF:
  * native_gate_portable_created (needs native_gate_created_identities).
@@ -112,10 +160,100 @@ static uint64_t world_identity_key(uint64_t runtime,unsigned *klass) {
 static uint64_t world_identity_generation(void) {
     return world_key_portable()?(uint64_t)InterlockedCompareExchange64(&world_created_generation,0,0):0;
 }
-/* Waits for any in-flight import write, then closes writes for good. */
+/* Saved ID -> runtime ID. The table is keyed by the runtime ID, so before the seal this is a walk of all 4,194,304 entries
+ * (64 MB) per call; the UI replay's fleet receipt asked it for every fleet ship every tick (the showcase take wlapse: 20
+ * ships, 84 ms of every tick inside the probe, 66% of the MoveWorker's samples). After the seal the table never changes, so
+ * a sorted copy of its entries (saved, runtime) answers in a binary search: the same answer (the one runtime ID with that
+ * saved ID, 0 when none or more than one), built once per sealed table (count entries, 16 bytes each). Counters in the
+ * gate's stats table (world_identity_rev_builds/_hits/_walks/_build_us). */
+typedef struct {uint64_t saved,runtime;} world_identity_rev_entry;
+static world_identity_rev_entry *world_identity_rev;static uint32_t world_identity_rev_n;
+static const world_identity_entry *world_identity_rev_table;static LONG64 world_identity_rev_count=-1;
+static SRWLOCK world_identity_rev_lock=SRWLOCK_INIT;
+static volatile LONG64 world_identity_rev_builds,world_identity_rev_hits,world_identity_rev_walks,world_identity_rev_build_us;
+static int world_identity_rev_cmp(const void *a,const void *b) {
+    const world_identity_rev_entry *x=a,*y=b;
+    return x->saved<y->saved?-1:x->saved>y->saved?1:x->runtime<y->runtime?-1:x->runtime>y->runtime?1:0;
+}
+/* Under the exclusive lock: the sorted copy of the sealed table (1 ready). */
+static int world_identity_rev_build_locked(void) {
+    LARGE_INTEGER t0,t1,f;QueryPerformanceCounter(&t0);
+    const LONG64 count=InterlockedCompareExchange64(&world_identity_count,0,0);
+    world_identity_rev_entry *rev=count>0?malloc((size_t)count*sizeof(*rev)):NULL;
+    if(count>0 && !rev) return 0;
+    uint32_t n=0;
+    for(unsigned i=0;i<WORLD_IDENTITY_CAPACITY && n<(uint64_t)count;i++)
+        if(world_identities[i].runtime) {rev[n].saved=world_identities[i].saved;rev[n].runtime=world_identities[i].runtime;++n;}
+    if(n) qsort(rev,n,sizeof(*rev),world_identity_rev_cmp);
+    free(world_identity_rev);world_identity_rev=rev;world_identity_rev_n=n;world_identity_rev_table=world_identities;world_identity_rev_count=count;
+    QueryPerformanceCounter(&t1);QueryPerformanceFrequency(&f);
+    InterlockedIncrement64(&world_identity_rev_builds);
+    InterlockedExchange64(&world_identity_rev_build_us,f.QuadPart?(LONG64)((t1.QuadPart-t0.QuadPart)*1000000/f.QuadPart):0);
+    return 1;
+}
+static int world_identity_rev_valid(void) {
+    return world_identity_rev_table==world_identities && world_identity_rev_count==InterlockedCompareExchange64(&world_identity_count,0,0);
+}
+static uint64_t world_identity_rev_find(uint64_t saved) {
+    uint32_t lo=0,hi=world_identity_rev_n;
+    while(lo<hi) {uint32_t mid=lo+(hi-lo)/2u;if(world_identity_rev[mid].saved<saved) lo=mid+1u;else hi=mid;}
+    if(lo>=world_identity_rev_n || world_identity_rev[lo].saved!=saved) return 0;
+    if(lo+1u<world_identity_rev_n && world_identity_rev[lo+1u].saved==saved) return 0;   /* more than one: as the walk */
+    return world_identity_rev[lo].runtime;
+}
+static uint64_t world_identity_reverse(uint64_t saved) {
+    if(!world_identities || !saved) return 0;
+    if(*(volatile LONG*)&world_identity_sealed) {
+        uint64_t runtime=0;int done=0;
+        AcquireSRWLockShared(&world_identity_rev_lock);
+        if(world_identity_rev_valid()) {runtime=world_identity_rev_find(saved);done=1;}
+        ReleaseSRWLockShared(&world_identity_rev_lock);
+        if(!done) {
+            AcquireSRWLockExclusive(&world_identity_rev_lock);
+            if(world_identity_rev_valid() || world_identity_rev_build_locked()) {runtime=world_identity_rev_find(saved);done=1;}
+            ReleaseSRWLockExclusive(&world_identity_rev_lock);
+        }
+        if(done) {InterlockedIncrement64(&world_identity_rev_hits);return runtime;}
+    }
+    uint64_t runtime=0;unsigned matches=0;
+    InterlockedIncrement64(&world_identity_rev_walks);
+    AcquireSRWLockShared(&world_identity_lock);
+    for(unsigned i=0;i<WORLD_IDENTITY_CAPACITY;i++)
+        if(world_identities[i].runtime && world_identities[i].saved==saved) {runtime=world_identities[i].runtime;++matches;}
+    ReleaseSRWLockShared(&world_identity_lock);
+    return matches==1?runtime:0;
+}
+/* gate.runtime_of's form: the first entry in table order with that saved ID (a walk), from the index when the ID is unique
+ * there or absent. */
+static uint64_t world_identity_runtime_of(uint64_t saved) {
+    if(!world_identities || !saved) return 0;
+    if(*(volatile LONG*)&world_identity_sealed) {
+        uint64_t runtime=0;int state=0;   /* 1 answered, 2 several: walk */
+        AcquireSRWLockExclusive(&world_identity_rev_lock);
+        if(world_identity_rev_valid() || world_identity_rev_build_locked()) {
+            uint32_t lo=0,hi=world_identity_rev_n;
+            while(lo<hi) {uint32_t mid=lo+(hi-lo)/2u;if(world_identity_rev[mid].saved<saved) lo=mid+1u;else hi=mid;}
+            if(lo>=world_identity_rev_n || world_identity_rev[lo].saved!=saved) state=1;
+            else if(lo+1u<world_identity_rev_n && world_identity_rev[lo+1u].saved==saved) state=2;
+            else {runtime=world_identity_rev[lo].runtime;state=1;}
+        }
+        ReleaseSRWLockExclusive(&world_identity_rev_lock);
+        if(state==1) {InterlockedIncrement64(&world_identity_rev_hits);return runtime;}
+    }
+    InterlockedIncrement64(&world_identity_rev_walks);
+    for(unsigned i=0;i<WORLD_IDENTITY_CAPACITY;i++) if(world_identities[i].saved==saved) return world_identities[i].runtime;
+    return 0;
+}
+/* Waits for any in-flight import write, then closes writes for good; the reverse index is made for the sealed table at once
+ * (the boot's first live frame), not in a later tick. */
 static void world_identity_seal(void) {
     if(!world_identities || world_identity_sealed) return;
-    AcquireSRWLockExclusive(&world_identity_lock);InterlockedExchange(&world_identity_sealed,1);ReleaseSRWLockExclusive(&world_identity_lock);
+    AcquireSRWLockExclusive(&world_identity_lock);InterlockedExchange(&world_identity_sealed,1);
+    InterlockedExchange64(&world_id_epoch,++world_id_epochs);   /* the per-thread caches hold from here on */
+    ReleaseSRWLockExclusive(&world_identity_lock);
+    AcquireSRWLockExclusive(&world_identity_rev_lock);
+    if(!world_identity_rev_valid()) world_identity_rev_build_locked();
+    ReleaseSRWLockExclusive(&world_identity_rev_lock);
 }
 static unsigned char world_identity_observe(world_identity_fn original,void *object,void *source,int loading) {
     if(!loading) {InterlockedIncrement64(&world_identity_late);return original(object,source);}

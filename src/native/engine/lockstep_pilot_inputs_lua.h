@@ -177,6 +177,7 @@ static int pilot_why_text(char *out,size_t capacity) {
         n+=snprintf(out+n,capacity-(size_t)n," teleport=%s teleport_why=%s teleport_slot=%u",ptele_stage,ptele_why,ptele_failed_slot);
     if(n>0 && (size_t)n<capacity && pslot_armed) n+=snprintf(out+n,capacity-(size_t)n," slots=%s slots_why=%s leave=%s",pslot_stage,pslot_why,
         pslot_leave_last?pslot_leave_last:"-");
+    if(n>0 && (size_t)n<capacity && pslot_armed) {int more=pslot_refusal_text(out+n,capacity-(size_t)n);if(more<0) return 0;n+=more;}
     if(n>0 && (size_t)n<capacity && pdeath_armed) n+=snprintf(out+n,capacity-(size_t)n," death=%s death_why=%s",pdeath_stage,pdeath_why);
     if(n>0 && (size_t)n<capacity && pres_armed) n+=snprintf(out+n,capacity-(size_t)n," present=%s present_why=%s",pres_stage,pres_why);
     if(n>0 && (size_t)n<capacity && psctx_armed_any()) n+=snprintf(out+n,capacity-(size_t)n," sound_context=%s",psctx_check_why);   /* stop 223's why */
@@ -480,6 +481,34 @@ static int lua_pilot_chair(lua_State *L) {
     if(ok) return 1;
     p_lua_pushlstring(L,pstk_arm_why,strlen(pstk_arm_why));return 2;
 }
+/* gate.pilot_foot_seed(): a slot's FPC base pose at a placing stand-up is its seat's UI anchor, what X4's camera holds for
+ * its own seated player (lockstep_pilot_foot_slots.h pfslot_seed). After gate.pilot_foot_slots, before the first tick. 1, or
+ * 0 and the reason. */
+static int lua_pilot_foot_seed(lua_State *L) {
+    pstk_arm_refuse("thread");
+    int ok=accept_ui() && pfslot_seed_arm();
+    p_lua_pushnumber(L,ok);
+    if(ok) return 1;
+    p_lua_pushlstring(L,pstk_arm_why,strlen(pstk_arm_why));return 2;
+}
+/* gate.pilot_foot_settle(): the STOPGAP of a second stand-up (lockstep_pilot_foot_slots.h pfslot_settle): a seated slot's FPC
+ * own pose is identity at a placing stand-up. After gate.pilot_foot_slots, before the first tick. 1, or 0 and the reason. */
+static int lua_pilot_foot_settle(lua_State *L) {
+    pstk_arm_refuse("thread");
+    int ok=accept_ui() && pfslot_settle_arm();
+    p_lua_pushnumber(L,ok);
+    if(ok) return 1;
+    p_lua_pushlstring(L,pstk_arm_why,strlen(pstk_arm_why));return 2;
+}
+/* gate.pilot_helm(): the ship's NPC pilot leaves the seat a slot 2..N takes and comes back at its stand-up, X4's own signals
+ * (lockstep_pilot_helm.h, stop reason 225). After gate.pilot_foot_slots, before the first tick. 1, or 0 and the reason. */
+static int lua_pilot_helm(lua_State *L) {
+    pstk_arm_refuse("thread");
+    int ok=accept_ui() && phelm_arm();
+    p_lua_pushnumber(L,ok);
+    if(ok) return 1;
+    p_lua_pushlstring(L,pstk_arm_why,strlen(pstk_arm_why));return 2;
+}
 /* gate.pilot_teleport(): X4's move of a slot 2..N player on foot to its ship's bridge runs in that slot's scope as for X4's own
  * player, and a P_k that X4 connected stops the session safely (lockstep_pilot_teleport.h, stop reason 222). After
  * gate.pilot_foot_slots and gate.pilot_foot_bodies, before the first tick. 1, or 0 and the reason. */
@@ -499,6 +528,23 @@ static int lua_pilot_teleport_frame(lua_State *L) {
 static int lua_pilot_death_frame(lua_State *L) {
     const char *text=accept_ui()?pdeath_take_events():NULL;
     if(text) p_lua_pushlstring(L,text,strlen(text));else p_lua_pushnil(L);return 1;
+}
+/* gate.pilot_death_cause(slot): how slot k's ship died, as X4's KillEvent for it said (lockstep_pilot_death.h
+ * pdeath_cause_note; the chat's death lines, presentation only): tick, kill method, killer runtime ID (0: none or gone),
+ * the ship's runtime ID, kills noted for the slot, and the ship it had at its last death or loss; nil before any.
+ * gate.pilot_death_cause(0): kills noted, deliveries off the UI thread (not kept). Runtime IDs past 2^53 read as 0. */
+static double lua_pilot_death_id(uint64_t id) {return id<(1ULL<<53)?(double)id:0.0;}
+static int lua_pilot_death_cause(lua_State *L) {
+    double slot=p_lua_tonumber(L,1);pdeath_cause_t c;uint64_t dead=0;
+    if(!accept_ui() || !isfinite(slot) || floor(slot)!=slot || slot<0 || slot>PILOT_SLOTS) {p_lua_pushnil(L);return 1;}
+    if(slot==0) {
+        if(!pdeath_armed) {p_lua_pushnil(L);return 1;}
+        p_lua_pushnumber(L,(double)pdeath_causes_noted);p_lua_pushnumber(L,(double)pdeath_causes_elsewhere);return 2;
+    }
+    if(!pdeath_cause_of((unsigned)slot,&c,&dead)) {p_lua_pushnil(L);return 1;}
+    p_lua_pushnumber(L,(double)c.tick);p_lua_pushnumber(L,(double)c.method);p_lua_pushnumber(L,lua_pilot_death_id(c.killer));
+    p_lua_pushnumber(L,lua_pilot_death_id(c.ship));p_lua_pushnumber(L,(double)c.count);p_lua_pushnumber(L,lua_pilot_death_id(dead));
+    return 6;
 }
 /* A slot number and a runtime ID as a decimal string, from an MD answer. */
 static int lua_pilot_death_answer(lua_State *L,unsigned *slot_out,uint64_t *runtime_out) {

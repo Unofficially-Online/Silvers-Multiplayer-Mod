@@ -483,6 +483,32 @@ class StoryTests(unittest.TestCase):
             self.assertEqual(gamestarts.template(c, 'station_start', world=True)['story'], story)
             self.assertIsNone(gamestarts.template(c, 'alpha_start')['story'])   # class c: its script is rebuilt, not run
 
+    def test_the_base_starts_own_story_is_named_for_player_1(self):
+        """The scripts with a cue module="<start>" (and the plots after that start's story) are the base start's own story
+        (session_start.base_story): player 1's in every session form, also without a copy of them in another slot (26 Nov:
+        the Teladi start's Envoy calls were nobody's and showed on every client)."""
+        with tempfile.TemporaryDirectory() as d:
+            c = story_catalog(d)
+            self.assertEqual(c.story_scripts('station_start'), ['GS_Station'])
+            self.assertEqual(c.story_scripts('alpha_start'), ['GS_Alpha'])
+            self.assertEqual(c.story_scripts('war_start'), [])     # only a player.module test of another script (Other)
+            self.assertEqual(c.story_scripts('beta_start'), [])
+            self.assertEqual(session_start.base_story(c, 'station_start'), ['GS_Station'])
+            # the Terran cadet's story goes on in Story_Yaki (plot_copies.PLOTS 'yaki' follows that start)
+            self.assertEqual(session_start.base_story(c, 'x4ep1_gamestart_terran1'), ['Story_Yaki'])
+            spec = session_start.build_spec(c, 'war_start', 2, 'coop', {2: 'station_start'}, {2: 'world'}, story=[2])
+            self.assertEqual(spec['base_story'], [])
+        # a session registered before the field: the 9.00 catalog's answer for its base start
+        self.assertEqual(session_start.session_base_story({'base_start': 'x4ep1_gamestart_dlc_mini_02'}),
+                         ['GS_DLC_Mini_02', 'Story_Unbihexium'])
+        self.assertEqual(session_start.session_base_story({'base_start': 'x4ep1_gamestart_terran1'}), ['GS_Terran1', 'Story_Yaki'])
+        self.assertEqual(session_start.session_base_story({'base_start': 'war_start'}), [])
+        self.assertEqual(session_start.session_base_story({'base_start': 'x4ep1_gamestart_terran1', 'base_story': []}), [])
+        self.assertEqual(session_start.session_base_story({'base_story': ['GS_Station']}), ['GS_Station'])
+        self.assertEqual(session_start.session_base_story(None), [])
+        with self.assertRaisesRegex(session_start.SessionError, 'no MD script name'):
+            session_start.session_base_story({'base_story': ['GS_Station; os']})
+
     def test_the_spec_gives_the_story_to_one_slot_and_omit_leaves_it_out(self):
         with tempfile.TemporaryDirectory() as d:
             c = story_catalog(d, 'ego_dlc_split')
@@ -772,6 +798,7 @@ class RegisterTests(unittest.TestCase):
         self.assertEqual(s['hulls'], {'2': '000000000000b000'})
         self.assertEqual(s['snapshot']['sha256'], hashlib.sha256(Path(s['snapshot']['path']).read_bytes()).hexdigest())
         self.assertEqual(s['slots']['2']['kit']['gamestart'], 'alpha_start')
+        self.assertEqual((s['base_story'], old['base_story']), ([], []))   # war_start has no story script of its own
         cases = [(dict(start='beta_start'), 'not the session base start war_start'),
                  (dict(hulls=()), 'session hulls, the spec 1'),
                  (dict(hulls=(('ship_other_macro', 'zone001_cluster_90_sector001_macro', 'cluster_90_sector001_macro'),)), "'macro'"),

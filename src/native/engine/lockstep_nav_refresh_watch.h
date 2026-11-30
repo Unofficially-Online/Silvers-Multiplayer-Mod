@@ -16,7 +16,7 @@
  * calling thread's time (hex bits; '-' before its TLS block is set up), and won (+0xc8 equals the selector after the
  * original: 0 when another thread stored after it). Rows go to the sink (the crash notes) at each gate tick.
  * native_gate_nav_refresh_watch_owner = runtime ID (hj23, 9 Nov): rows only for that object's controller, each with the
- * stack in the image (frames=, RtlCaptureStackBackTrace as the runtime IDs' callers): who reads a slot ship's transform
+ * stack in the image (frames=, unwind_capture as the runtime IDs' callers): who reads a slot ship's transform
  * on a joiner from H-1 (its PlayerController refreshed every tick there, its stamp still on the session).
  * Pins: the function's 537 bytes (the join's and the world hash's pin) through the view; the entry raw. Installed and
  * restored with every other thread suspended (portable math's freeze) and none in the 5-byte window; armed on the UI
@@ -74,7 +74,7 @@ static int nrw_row(char *out,size_t capacity,uint64_t tick,int ui,uintptr_t call
 }
 /* The calling stack's frames in the image, as image offsets (the owner filter's rows). */
 static void nrw_frames(char *out,size_t capacity) {
-    void *stack[NRW_FRAMES+4];const USHORT got=RtlCaptureStackBackTrace(1,NRW_FRAMES+4,stack,NULL);
+    void *stack[NRW_FRAMES+4];const USHORT got=unwind_capture(1,NRW_FRAMES+4,stack,NULL);
     const uintptr_t low=(uintptr_t)image,high=low+0x6fa9000u;size_t at=0;unsigned n=0;out[0]=0;
     for(USHORT i=0;i<got && n<NRW_FRAMES && at+12<capacity;i++)
         if((uintptr_t)stack[i]>=low && (uintptr_t)stack[i]<high)

@@ -1182,6 +1182,38 @@ class SnapshotProbeTests(unittest.TestCase):
             self.assertEqual(self.lua.globals().loads,0)
             self.assertTrue(any('player timer refused' in line for line in self.lua.globals().logs.values()))
 
+    def test_hazard_check_arms_after_the_player_timer_and_logs_every_admitted_tick(self):
+        self.lua.execute('''
+          X4LAN_CONFIG.native_gate_player_timer=true;X4LAN_CONFIG.native_gate_hazard_check=true
+          local gate=package.loadlib('gate')();order={}
+          gate.player_timer=function() order[#order+1]='timer';return 1 end
+          gate.player_timer_status=function() return 'installed=1' end
+          gate.hazard_check=function(...) assert(select('#',...)==0);order[#order+1]='hazard';return 1 end
+          gate.hazard_check_status=function() return 'installed=1 calls=2 admitted=1 blocked=1 checks=1' end
+        ''')
+        self.lua.execute(SOURCE);self.lua.execute('update();update();update()')
+        self.assertEqual(list(self.lua.globals().order.values()), ['timer', 'hazard']);self.assertEqual(self.lua.globals().loads,1)
+        self.lua.execute('state.boot_phase=3;state.issued=1;is_menu=false;update()')
+        lines=list(self.lua.globals().logs.values())
+        self.assertTrue(any('HAZARD_CHECK_ARMED installed=1' in line for line in lines))
+        self.assertTrue(any('HAZARD_CHECK tick=1 installed=1 calls=2 admitted=1 blocked=1 checks=1' in line for line in lines))
+        self.lua.execute('state.active=0;state.reason=1;update()')
+        self.assertTrue(any('HAZARD_CHECK_STOP installed=1' in line for line in self.lua.globals().logs.values()))
+        # refused: without the player timer, another value, or the gate's refusal
+        for config in ("X4LAN_CONFIG.native_gate_hazard_check=true", "X4LAN_CONFIG.native_gate_player_timer=true;X4LAN_CONFIG.native_gate_hazard_check='grid'",
+                       "X4LAN_CONFIG.native_gate_player_timer=true;X4LAN_CONFIG.native_gate_hazard_check=true;native=0"):
+            self.setUp()
+            self.lua.execute(config+'''
+              local gate=package.loadlib('gate')()
+              gate.player_timer=function() return 1 end
+              gate.player_timer_status=function() return 'installed=1' end
+              gate.hazard_check=function() return native or 1 end
+              gate.hazard_check_status=function() return 'stage=pins' end
+            ''')
+            self.lua.execute(SOURCE);self.lua.execute('update();update();update()')
+            self.assertEqual(self.lua.globals().loads,0)
+            self.assertTrue(any('hazard check refused' in line for line in self.lua.globals().logs.values()))
+
     def test_warp_exit_arms_on_the_linux_gate_only(self):
         self.lua.execute('''
           X4LAN_CONFIG.native_gate_warp_exit=true
@@ -2403,8 +2435,8 @@ class SnapshotProbeTests(unittest.TestCase):
         self.assertIn('native_gate_runtime_ids_caller_stride',str(caught.exception))
         # On a tick the status stride holds, log() would drop the row: it goes to the log directly.
         text=SOURCE.replace(chr(13),'')
-        self.assertIn("if every then ticklog.write('RUNTIME_IDS_CALLER tick='..tick..' '..row) else log('RUNTIME_IDS_CALLER tick='..tick..' '..row) end",text)
-        self.assertIn('if tick%(every or 300)==0',text)
+        self.assertIn("if every then ticklog.write('RUNTIME_IDS_CALLER tick='..tick..' '..row) else ticklog.slow_log('RUNTIME_IDS_CALLER tick='..tick..' '..row) end",text)
+        self.assertIn('if (every and tick%every==0 or not every and ticklog.slow_due(tick))',text)
 
     def test_runtime_ids_rows_arm_with_the_set_before_the_load_and_are_written_at_once(self):
         rows="gate.runtime_ids_rows=function() order[#order+1]='runtime_ids_rows';return 1 end;gate.runtime_ids_row=function() end;"
@@ -2430,7 +2462,8 @@ class SnapshotProbeTests(unittest.TestCase):
         block=SOURCE[start:SOURCE.index(" if paused==1 then gate.pilot_present_resume() end",start)]
         self.assertLess(block.index('probe_mark(1)'),block.index('pcall(frame)'))
         self.assertLess(block.index('pcall(frame)'),block.index('probe_mark(0)'))
-        self.assertIn('for i=0,2047 do\n    local row=gate.runtime_ids_caller_row(i)',SOURCE.replace(chr(13),''))
+        # the loop reaches a diagnostic gate's larger table too (RID_CALLERS 16384) and ends at the last row
+        self.assertRegex(SOURCE.replace(chr(13),''),r'for i=0,16383 do[^\n]*\n    local row=gate\.runtime_ids_caller_row\(i\)\n    if not row then break end')
 
     def _runtime_ids_probe(self,config):
         # The arming block of frame(), extracted: the snapshot boot's start-menu path it sits in needs the whole game.
@@ -5784,9 +5817,69 @@ class SnapshotProbeTests(unittest.TestCase):
         self.assertNotEqual(before,self.lua.globals().hashed)
         self.lua.execute('undocking=true;state.issued=6;update()')
         self.assertEqual(self.lua.globals().hashed.count(':dockctl=UNDOCKCTL_1:'),12)
-        self.lua.execute('X4LAN_CONFIG.native_gate_docking_state=false;state.issued=7;update()')
-        self.assertEqual(self.lua.globals().state.active,0)
-        self.assertTrue(any('requires docking state capture' in line for line in self.lua.globals().logs.values()))
+        # A play session (no docking fixture): the players' fleet ships dock where they dock (the showcase take of
+        # 26 Nov 16:35, fixture actors 1..4 among them). The same exact dock state is sampled, nothing stops.
+        self.lua.execute('X4LAN_CONFIG.native_gate_docking_state=false;undocking=false;state.issued=7;update()')
+        self.assertEqual(self.lua.globals().state.active,1)
+        hashed=self.lua.globals().hashed
+        self.assertFalse(hashed.startswith('BATTLE_SUBSET_8|'))
+        self.assertEqual(hashed.count(':dockctl=DOCKCTL_1:'),12)
+        self.assertNotIn('/dock:',hashed)
+        self.lua.execute('undocking=true;state.issued=8;update()')
+        self.assertEqual((self.lua.globals().state.active,self.lua.globals().hashed.count(':dockctl=UNDOCKCTL_1:')),(1,12))
+        self.assertFalse(any('ERROR' in line for line in self.lua.globals().logs.values()))
+
+    def test_a_controller_without_a_reader_or_an_unknown_flight_model_is_a_value_never_a_stop(self):
+        self._run_weapon_fixture()
+        self.lua.execute('''
+          X4LAN_CONFIG.native_gate_strict_state=true
+          X4LAN_CONFIG.native_gate_strict_physics=true
+          X4LAN_CONFIG.native_gate_steering_schema=2
+          X4LAN_CONFIG.native_gate_spline_state=true
+          form='other'
+          package.loadlib('gate')().actor=function(id,actor)
+            if actor==3 and form=='other' then return nil,'stage=controller_type detail_rva=2c4e100' end
+            if actor==4 and form=='other' then return nil,'stage=controller_read detail_rva=0' end
+            local vectors=string.rep('3f800000400000004040000000000000',6)
+            local steering=(actor==5 and form=='model') and 'unsupported:2c4f700' or 'spline:0'
+            return 'attention=9;current='..vectors..';previous='..vectors..
+              ';hull_bits=4004000000000000;shield=none;steering='..steering..';spline_state=none'
+          end
+          -- actor 6: a docked live ship without a physics body (one X4 keeps in a dock's storage)
+          package.loadlib('gate')().body=function(actor) if actor==6 then return nil end return 'none' end
+          local data=GetComponentData
+          GetComponentData=function(id,key,...) if key=='isdocked' then return id==6 end return data(id,key,...) end
+          X4LAN_SHA256.digest=function(data) hashed=data;return string.rep('b',64) end
+          state.issued=4;update();state.issued=5;update()
+        ''')
+        g=self.lua.globals()
+        self.assertEqual(g.state.active,1)
+        self.assertIn('/body0:absent/body1:absent',g.hashed)
+        self.assertEqual(sum('ACTOR_BODY_ABSENT tick=4 id=6 ' in line for line in g.logs.values()),2)   # which=0 and 1, once
+        self.assertIn('3/0/0/0/0/0/0/100/100/raw:controller=other/',g.hashed)
+        self.assertIn('4/0/0/0/0/0/0/100/100/raw:controller=none/',g.hashed)
+        rows=[line for line in g.logs.values() if 'ACTOR_CONTROLLER_OTHER' in line]
+        self.assertEqual(len(rows),1)   # once per actor
+        self.assertIn('id=3 stage=controller_type detail_rva=2c4e100',rows[0])
+        self.assertEqual(sum('ACTOR_CONTROLLER_NONE tick=4 id=4 ' in line for line in g.logs.values()),1)
+        self.lua.execute("form='model';state.issued=6;update()")
+        self.assertEqual(g.state.active,1)
+        self.assertIn(':steering=unsupported:2c4f700:',g.hashed)
+        self.assertFalse(any('ERROR' in line for line in g.logs.values()))
+
+    def test_the_stop_test_ends_the_session_on_its_client_as_a_probe_error_does(self):
+        for slot, ends in (("'p2'", False), ('nil', True)):   # this client is p1 (the harness's slot)
+            with self.subTest(slot=slot):
+                self.setUp()
+                self.lua.execute('X4LAN_CONFIG.native_gate_stop_test={tick=5,slot=' + slot + '}')
+                self._run_weapon_fixture()
+                self.lua.execute('for tick=4,6 do state.issued=tick;update() end')
+                g = self.lua.globals()
+                logs = list(g.logs.values())
+                self.assertEqual(any('STOP_TEST tick=5 kind=error' in line for line in logs), ends)
+                self.assertEqual(any('ERROR stop test at tick 5 (native_gate_stop_test)' in line for line in logs), ends)
+                self.assertEqual(any('SESSION_ENDED slot=' in line and ' cause=error reason=0 ' in line for line in logs), ends, logs[-6:])
+                self.assertEqual(g.reports, 3 if ends else 5)   # ticks 2 and 3, then 4 (and 5, 6 when it goes on)
 
     def test_order_queue_state_enters_canonical_hash(self):
         self._run_weapon_fixture()
@@ -5907,7 +6000,7 @@ class SnapshotProbeTests(unittest.TestCase):
         self.assertEqual(self.lua.globals().reports, 3)
         self.assertEqual(self.lua.globals().state.active, 0)
 
-    def test_steering_lifetimes_are_hashed_and_unknown_model_is_refused(self):
+    def test_steering_lifetimes_are_hashed_an_unknown_model_by_class_and_a_missing_one_is_refused(self):
         self._run_weapon_fixture()
         self.lua.execute('''
           X4LAN_CONFIG.native_gate_strict_state=true
@@ -5928,11 +6021,15 @@ class SnapshotProbeTests(unittest.TestCase):
           steering='unsupported:123';state.issued=8;update()
         ''')
         hashes=list(self.lua.globals().hashed.values())
-        self.assertEqual(len(hashes), 4)
+        self.assertEqual(len(hashes), 5)
         self.assertIn(':steering=slot:0:2c4f610',hashes[3])
+        # a flight control model the gate has no reader for (an order may give a fixture ship any of X4's): its class
+        self.assertIn(':steering=unsupported:123',hashes[4])
         self.assertTrue(hashes[0].startswith('BATTLE_SUBSET_4|'))
         self.assertIn(':steering=spline:0',hashes[0])
         self.assertNotEqual(hashes[1], hashes[2])
+        self.assertEqual(self.lua.globals().state.active, 1)
+        self.lua.execute("steering='';state.issued=9;update()")   # no steering lifetime at all: refused
         self.assertEqual(self.lua.globals().state.active, 0)
 
 
@@ -6082,6 +6179,37 @@ class StatusStrideTests(unittest.TestCase):
             self.assertEqual(kinds,['WORLD_BANKS','WORLD_OBJECT','WORLD_HASH'])
         self.assertEqual(sum('|WORLD_IMPORTED_1:' in data for data in self.lua.globals().hashes.values()),9)
 
+    def test_status_phase_puts_the_statuses_and_the_tables_off_the_census_ticks(self):
+        # Stride 6, a census every 12 ticks: the statuses at 2 past (the first six ticks, then 8, 14, 20, 26), the
+        # 300-tick tables at 5 past 300, the census ticks 12 and 24 written for their rows without any status.
+        lines=self.run_ticks(26,'''
+          X4LAN_CONFIG.native_gate_status_stride=6;X4LAN_CONFIG.native_gate_world_hash_stride=12
+          X4LAN_CONFIG.native_gate_status_phase=true
+          local gate=package.loadlib('gate')()
+          gate.world_capture=function(tick) return 'tick='..tick..' state=WORLD_IMPORTED_1:'..tick end
+          gate.world_banks=function() return 'tick='..state.issued end
+          gate.world_page=function(n) if n==0 then return 1 end return '[X4LAN] NATIVE_GATE WORLD_OBJECT tick='..state.issued..' id=1'..string.char(10) end
+          gate.world_detail=function(n) assert(n==0);return 0 end
+        ''')
+        self.assertEqual(self.ticks(lines,'PATH_DETERMINISM'),[1,2,3,4,5,6,8,14,20,26])
+        self.assertEqual(self.lua.globals().status_calls,10)
+        self.assertEqual(self.ticks(lines,'RNG'),[1,2,3,4,5,6,8,12,14,20,24,26])
+        self.assertEqual([line.split('WORLD_HASH ')[1] for line in lines if 'WORLD_HASH ' in line],
+                         ['tick=%d state=WORLD_IMPORTED_1:%d' % (t,t) for t in (1,12,24)])
+        self.assertEqual(self.ticks(lines,'FRAME_TIMING'),list(range(1,27)))  # always written
+        self.assertEqual(self.lua.globals().reports,26)
+        text=SOURCE.replace(chr(13),'')
+        self.assertIn("ticklog.phase=ticklog.phased and math.floor(ticklog.stride/3) or 0",text)
+        self.assertIn("ticklog.slow=ticklog.phased and ticklog.stride<300 and (ticklog.phase+math.floor(ticklog.stride/2))%300 or 0",text)
+        # the 300-tick tables go out at once: their tick emits no held lines
+        self.assertIn("local current={tick=tick,status=status,write=status or (world~=nil and tick%world==0)}",text)
+        self.assertIn("if every then ticklog.write(marker) else ticklog.slow_log(marker) end",text)
+
+    def test_status_phase_is_a_boolean(self):
+        self.lua.execute("X4LAN_CONFIG.native_gate_status_stride=60;X4LAN_CONFIG.native_gate_status_phase='yes'")
+        with self.assertRaises(Exception) as caught: self.lua.execute(SOURCE)
+        self.assertIn('native_gate_status_phase must be true or false',str(caught.exception))
+
     def test_probe_profile_reports_sections_every_60_ticks(self):
         lines=self.run_ticks(125,'''
           X4LAN_CONFIG.native_gate_status_stride=60;X4LAN_CONFIG.native_gate_probe_profile=true
@@ -6092,12 +6220,26 @@ class StatusStrideTests(unittest.TestCase):
         fields=dict(item.split('=') for item in rows[1].split()[1:])
         self.assertEqual(list(fields),['ticks']+[f'{name}_us' for name in ('drains','inputs','pilot','modules','sample','capture',
                          'digest','log','actor','health','orders','fleet','bodies',
-                         'world_scan','world_output','total')]+['max_total_us'])
+                         'world_scan','world_output','record','callers','total')]+['max_total_us'])
         self.assertEqual(fields['ticks'],'60')
         self.assertTrue(all(value.isdigit() for value in fields.values()))
         self.assertGreater(int(fields['total_us']),0)
+        self.assertFalse(any('PROBE_SLOW ' in line for line in lines))   # every tick well under 4 ms
         self.setUp()
         self.assertFalse(any('PROBE_PROFILE' in line for line in self.run_ticks(61)))
+
+    def test_probe_profile_writes_a_row_for_a_slow_tick(self):
+        lines=self.run_ticks(65,'''
+          X4LAN_CONFIG.native_gate_status_stride=60;X4LAN_CONFIG.native_gate_probe_profile=true
+          local clock=0;local gate=package.loadlib('gate')()
+          gate.qpc_us=function() clock=clock+((state.issued==50) and 2000 or 1);return clock end
+        ''')
+        rows=[line.split('PROBE_SLOW ')[1] for line in lines if 'PROBE_SLOW ' in line]
+        self.assertEqual([row.split()[0] for row in rows],['tick=50'])
+        fields=dict(item.split('=') for item in rows[0].split()[1:])
+        self.assertGreater(int(fields['total_us']),4000)
+        self.assertIn('drains_us',fields)
+        self.assertTrue(all(value.isdigit() for value in fields.values()))
         for value in ('1',"'on'"):
             self.setUp();self.lua.execute('X4LAN_CONFIG.native_gate_probe_profile='+value)
             with self.assertRaises(LuaError):self.lua.execute(SOURCE)

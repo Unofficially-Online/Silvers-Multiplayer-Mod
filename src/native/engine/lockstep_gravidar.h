@@ -91,18 +91,24 @@ static int gravidar_register_with(unsigned actor,int keep) {
     LeaveCriticalSection(bucket);return ok;
 }
 static int gravidar_register(unsigned actor) {return gravidar_register_with(actor,0);}
+/* The worker's ready byte is read under its lock, as the worker writes it; between two such reads the wait looks at the byte
+ * without the lock (it only goes from 0 to set when the pass ends) and pauses briefly (gate_wait_pause), instead of Sleep(1)
+ * per look, which held the step up to a timer period past the pass's end. */
 static int gravidar_wait(void *worker,unsigned timeout) {
     unsigned char *w=worker;void *vtable;uint32_t running,enabled;ULONGLONG started=GetTickCount64();int waited=0;
-    for(;;) {
+    LARGE_INTEGER since;QueryPerformanceCounter(&since);
+    for(int first=1;;first=0) {
         if(!read_local(w,&vtable,8) || vtable!=image+0x2c68860 ||
            !read_local(w+0x40,&running,4) || running!=2 || !read_local(w+0x44,&enabled,4) || enabled!=1) return 0;
-        EnterCriticalSection((CRITICAL_SECTION*)(w+0x6960));
-        unsigned char ready=*(unsigned char*)(w+0x6988);
-        LeaveCriticalSection((CRITICAL_SECTION*)(w+0x6960));
-        if(ready==1) return 1;if(ready!=0) return 0;
+        if(first || *(volatile unsigned char*)(w+0x6988)) {
+            EnterCriticalSection((CRITICAL_SECTION*)(w+0x6960));
+            unsigned char ready=*(unsigned char*)(w+0x6988);
+            LeaveCriticalSection((CRITICAL_SECTION*)(w+0x6960));
+            if(ready==1) return 1;if(ready!=0) return 0;
+        }
         if(!waited) {++gravidar_waits;waited=1;}
         if(GetTickCount64()-started>=timeout) {++gravidar_timeouts;return 0;}
-        Sleep(1);
+        gate_wait_pause(&since);
     }
 }
 static volatile LONG gravidar_key_all,gravidar_time_sync;

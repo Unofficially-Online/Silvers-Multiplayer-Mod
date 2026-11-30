@@ -19,11 +19,18 @@ static int test_peye_close(const float *a,const float *b,unsigned n,float eps) {
     for(unsigned i=0;i<n;i++) if(!(fabsf(a[i]-b[i])<=eps)) return 0;
     return 1;
 }
-/* X4's 0x75d110: the seat of the ship in the room its player is parented to. */
+/* X4's 0x75d110: the seat of the ship in the room its player is parented to. A bridge's seat target (an L ship) answers
+ * where its ship does not (test_peye_bridge_only). */
+static __attribute__((aligned(16))) unsigned char test_peye_target[0x100];
+static __attribute__((aligned(16))) float test_peye_seat_bridge[16];
+static int test_peye_bridge_only;
+static void *test_peye_target_of(const pslot_slot *s) {(void)s;return test_peye_target;}
 static unsigned char test_peye_seat(void *ship,float *out,void *room,const int *position) {
     ++test_peye_seats;++test_peye_rng;
     assert(*position==0x77);
     if(test_peye_seat_fault) {volatile int *nothing=NULL;*nothing=1;}
+    if(ship==test_peye_target) {assert(room==test_peye_room2_expected);memcpy(out,test_peye_seat_bridge,64);return 1;}
+    if(test_peye_bridge_only && ship==test_peye_ship2) return 0;
     if(ship==test_peye_ship1) {assert(room==test_peye_room1);memcpy(out,test_peye_seat1,64);}
     else {assert(ship==test_peye_ship2 && room==test_peye_room2_expected);memcpy(out,test_peye_seat2,64);}
     return (unsigned char)test_peye_seat_found;
@@ -79,6 +86,7 @@ static void test_pilot_eye(void) {
     pslot_slot s;memset(&s,0,sizeof(s));s.seated=1;s.ship=test_peye_ship2;s.room=test_peye_room2;s.player=test_peye_p2;
     vps_rng_word=test_peye_rng_word;test_peye_rng=0x55;pres_rng_moved=0;test_peye_seats=test_peye_poses=test_peye_slot5=0;
     peye_seat=NULL;peye_fpc_pose=NULL;peye_fpc_stock=NULL;peye_vt_ready=0;peye_reset();
+    void *(*const saved_target_of)(const pslot_slot*)=peye_target_of;peye_target_of=NULL;   /* X4's seat target: its own case below */
     peye_own_seat=0;   /* the default is the own seat (below, and asserted before the first test); first the pose with D */
     /* Without X4's functions: off, nothing taken. */
     assert(!peye_update(&s) && !strcmp(peye_stage,"off:functions") && !test_peye_seats);
@@ -214,6 +222,20 @@ static void test_pilot_eye(void) {
             test_peye_call6(out,1);assert(test_peye_close(out,want,16,1e-6f));}
         InterlockedExchange(&pres_open,0);peye_leave();
         s.seated=0;assert(!peye_update(&s) && !strcmp(peye_stage,"skip:parent"));s.seated=1;
+        /* An L ship (crisis0's Argon destroyer): the ship has no UI anchor of the pilot position, its bridge's seat target
+         * has: the seat is the target's, counted; no target (no foot slots, or X4 finds none): skip:no_seat as before. */
+        void *(*const saved_target)(const pslot_slot*)=peye_target_of;
+        test_peye_bridge_only=1;test_peye_pose_set(test_peye_seat_bridge,0.01f,1.42f,2.31f,0);test_peye_seats=0;test_peye_rng=0x55;
+        peye_target_of=test_peye_target_of;
+        assert(peye_update(&s) && !strcmp(peye_stage,"seat") && peye_seat_mode && test_peye_seats==2 && peye_target_seats==1 && test_peye_rng==0x55 &&
+               test_peye_close(peye_seat_pose,test_peye_seat_bridge,16,0));
+        {char row[512];assert(peye_status(row,sizeof(row)) && strstr(row," eye_target=1"));}
+        peye_target_of=NULL;assert(!peye_update(&s) && !strcmp(peye_stage,"skip:no_seat") && peye_target_seats==1);
+        peye_target_of=saved_target;
+        {const int saved_foot=pfslot_armed;pfslot_armed=0;peye_target_of=peye_seat_target;   /* X4's lookup needs the foot slots */
+         assert(!peye_update(&s) && !strcmp(peye_stage,"skip:no_seat"));pfslot_armed=saved_foot;peye_target_of=saved_target;}
+        test_peye_bridge_only=0;peye_target_seats=0;
+        assert(peye_update(&s) && !strcmp(peye_stage,"seat") && test_peye_close(peye_seat_pose,test_peye_seat2,16,0));
     }
     /* Walking (stage 'walk', K2-9): the eye stays through a room move inside the tick (the rk9 flashing: X4 moved slot 2
      * from its fighter's cockpit onto the pad after its get-up, and the rest of that tick's scopes had no eye); a walker
@@ -234,7 +256,7 @@ static void test_pilot_eye(void) {
     }
     peye_own_seat=0;
     peye_reset();peye_seat=saved_seat;peye_fpc_pose=saved_pose;peye_fpc_stock=saved_stock;peye_vt_ready=saved_ready;
-    pslot_p1=saved_p1;pilot_slots[0]=saved_slot0;vps_rng_word=saved_rng;pres_rng_moved=saved_moved;
+    pslot_p1=saved_p1;pilot_slots[0]=saved_slot0;vps_rng_word=saved_rng;pres_rng_moved=saved_moved;peye_target_of=saved_target_of;
     printf("pilot eye: slot k's seat from X4's own seat transform, live and published in the scope, every byte back; a walk keeps its eye through a room move\n");
 }
 /* In the slots flow (test_lockstep_pilot_slots.h, after its first UI frame): the eye through pres_enter and

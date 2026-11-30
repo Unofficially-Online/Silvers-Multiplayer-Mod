@@ -646,6 +646,16 @@ class StoryCopyTests(unittest.TestCase):
         self.assertEqual(lines, ["X4LAN_CONFIG.native_gate_story = {[2]={false,'GS_Terran1_P2.Start','Story_Yaki_P2.Start'},"
                                  "[3]='GS_Terran1.Start'}", "X4LAN_CONFIG.native_gate_plot_first = {'Story_Yaki'}"])
         self.assertEqual(players.story_config(None), ([], {}, {}, []))
+        # The base start's own story is player 1's in every session form (26 Nov, showcase take: player 1's Envoy calls on
+        # both clients when player 2 had a ship of its own and no copy): with copies it joins them, without any it is
+        # named alone, and a stock script a slot claims stays that slot's.
+        lines, _, _, _ = players.story_config({'slots': spec['slots'], 'base_start': T1})
+        self.assertEqual(lines[-1], "X4LAN_CONFIG.native_gate_plot_first = {'GS_Terran1','Story_Yaki'}")
+        envoy = {'base_start': 'x4ep1_gamestart_dlc_mini_02', 'slots': {'2': {'story': None, 'plots': []}}}   # a session before 26 Nov
+        self.assertEqual(players.story_config(envoy)[0], ["X4LAN_CONFIG.native_gate_plot_first = {'GS_DLC_Mini_02','Story_Unbihexium'}"])
+        lines, _, _, _ = players.story_config(dict(alone, base_story=['GS_Terran1', 'GS_War']))
+        self.assertEqual(lines[-1], "X4LAN_CONFIG.native_gate_plot_first = {'GS_War','Story_Yaki'}")
+        self.assertEqual(players.story_config({'base_story': [], 'slots': {}}), ([], {}, {}, []))
 
     def test_a_follow_on_plot_is_not_asked_for_by_plot_and_hq_comes_after_the_story(self):
         spec = self.spec('war_start', 3, {2: T1, 3: T1}, [2, 3], mode='factions')

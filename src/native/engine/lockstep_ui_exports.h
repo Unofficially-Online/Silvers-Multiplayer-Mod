@@ -180,6 +180,12 @@ static void ux_write_code(unsigned char *page,unsigned count) {
         int32_t rel=(int32_t)((intptr_t)page-(intptr_t)(s+10));s[5]=0xe9;memcpy(s+6,&rel,4); /* jmp common */
     }
 }
+/* The common handler's unwind entry (lockstep_unwind.h): reached from an export's call (through its stub's jmp), so its
+ * caller's return address on top; rcx, rdx, r8, r9 pushed, then sub rsp,0x68. The stubs only jump. */
+static int ux_unwind(unsigned char *page) {
+    static const unwind_op_t ops[5]={UNWIND_PUSH(1,UW_RCX),UNWIND_PUSH(2,UW_RDX),UNWIND_PUSH(4,UW_R8),UNWIND_PUSH(6,UW_R9),UNWIND_ALLOC(10,0x68)};
+    return unwind_stub_add("ui_exports common",page,sizeof(ux_common_code),0,ops,5)!=NULL;
+}
 static unsigned char *ux_alloc_page(unsigned char *base,size_t size) {
     uintptr_t start=((uintptr_t)base+size+0xffffu)&~(uintptr_t)0xffff;
     for(uintptr_t at=start;at+UX_PAGE_BYTES-(uintptr_t)base<0xffff0000u;at+=0x10000u) {
@@ -268,6 +274,7 @@ static int ux_arm_using(unsigned char *base,size_t size) {
     ux_write_code(ux_page,n);
     if(!VirtualProtect(ux_page,UX_PAGE_BYTES,PAGE_EXECUTE_READ,&old)) {ux_stage="page";return 0;}
     FlushInstructionCache(GetCurrentProcess(),ux_page,UX_PAGE_BYTES);
+    if(!ux_unwind(ux_page)) {ux_stage="unwind";return 0;}
     ux_functions=functions;ux_count=n;
     for(unsigned i=0;i<n;i++) {
         uint32_t stub=(uint32_t)(ux_page+0x1000u+i*UX_STUB-base);

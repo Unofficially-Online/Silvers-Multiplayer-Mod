@@ -61,7 +61,8 @@ static sprof_mark sprof_marks[]={
     {0x97dff0u,"camera_context",0,0},      /* camera enter/leave events */
     {0xb3bad0u,"ui_move",0,0},             /* VBI slot 6: UI::CUIController::Move */
     {0x122bfc0u,"render_cameras",0,0},     /* VBI slot 10: GameClient render bank, every camera */
-    {0xf0b870u,"job_engine",0,0}};         /* VBI slot 11: U::JobEngine */
+    {0xf0b870u,"job_engine",0,0},          /* VBI slot 11: U::JobEngine */
+    {0x10b12c0u,"gravidar_publish",0,0}};  /* the Gravidar publish the gate runs before the pathing release (lockstep_gravidar.h) */
 #define SPROF_MARKS (sizeof(sprof_marks)/sizeof(*sprof_marks))
 static sprof_module sprof_modules[SPROF_MODULES];
 static unsigned sprof_module_count,sprof_x4=UINT_MAX,sprof_self=UINT_MAX;
@@ -175,13 +176,22 @@ static unsigned sprof_walk(CONTEXT *c,uintptr_t lo,uintptr_t hi,uintptr_t *pcs,u
     }
     return n;
 }
-static void sprof_inner_add(uint32_t key,int step) {
-    for(unsigned n=0,h=(unsigned)(lockstep_mix(key)&(SPROF_INNER-1));n<SPROF_INNER;n++,h=(h+1)&(SPROF_INNER-1)) {
-        if(sprof_inner[h].count && sprof_inner[h].key!=key) continue;
-        sprof_inner[h].key=key;++sprof_inner[h].count;if(step) ++sprof_inner[h].step;return;
+static void sprof_count_add(sprof_count *table,unsigned size,uint32_t key,int step) {
+    for(unsigned n=0,h=(unsigned)(lockstep_mix(key)&(size-1));n<size;n++,h=(h+1)&(size-1)) {
+        if(table[h].count && table[h].key!=key) continue;
+        table[h].key=key;++table[h].count;if(step) ++table[h].step;return;
     }
     ++sprof_dropped;
 }
+static void sprof_inner_add(uint32_t key,int step) {sprof_count_add(sprof_inner,SPROF_INNER,key,step);}
+/* gate  the innermost frame in this DLL below the first X4 frame of the sample: the start of its function (the gate's
+ *       own unwind table), flagged calls=1 when it is not the leaf (it waits, makes a system call or runs the CRT): the
+ *       gate's own time per function, which the inner rows show only as the X4 call site of its hook (rows kind=gate;
+ *       names from an object file of the same sources). */
+#define SPROF_GATE 4096u /* power of two */
+#define SPROF_GATE_CALLS 0x80000000u
+static sprof_count sprof_gate[SPROF_GATE],sprof_gate_top[SPROF_TOP];
+static unsigned sprof_gate_top_count;
 /* After the thread runs again: classify and count one sample. */
 static void sprof_tally(const uintptr_t *pcs,unsigned n,int why,int step) {
     ++sprof_samples;if(step) ++sprof_step;
@@ -191,6 +201,17 @@ static void sprof_tally(const uintptr_t *pcs,unsigned n,int why,int step) {
     if(leaf==UINT_MAX) ++sprof_leaf_unknown;else if(leaf==sprof_x4) ++sprof_leaf_x4;else if(leaf==sprof_self) ++sprof_leaf_gate;else ++sprof_leaf_other;
     if(sprof_x4==UINT_MAX) return;
     const sprof_module *x4=&sprof_modules[sprof_x4];
+    if(sprof_self!=UINT_MAX) {
+        const sprof_module *g=&sprof_modules[sprof_self];
+        for(unsigned i=0;i<n;i++) {
+            if(pcs[i]>=x4->base && pcs[i]<x4->end) break;
+            if(pcs[i]<g->base || pcs[i]>=g->end) continue;
+            const RUNTIME_FUNCTION *f=sprof_entry(g,i?pcs[i]-1:pcs[i]);
+            const uint32_t owner=f?sprof_owner(g,f):(uint32_t)(pcs[i]-g->base);
+            sprof_count_add(sprof_gate,SPROF_GATE,(owner&~SPROF_GATE_CALLS)|(i?SPROF_GATE_CALLS:0u),step);
+            break;
+        }
+    }
     uint64_t seen=0;int inner=0;
     for(unsigned i=0;i<n;i++) {
         if(pcs[i]<x4->base || pcs[i]>=x4->end) continue;
@@ -244,7 +265,7 @@ static int sprof_arm_on(unsigned period,const unsigned char *x4_base) {
     if(period<1 || period>50 || !stats.active || GetCurrentThreadId()!=ui_thread) return 0;
     if(!sprof_tables(x4_base)) {sprof_stage="tables";return 0;}
     for(unsigned k=0;k<SPROF_MARKS;k++) sprof_marks[k].count=sprof_marks[k].step=0;
-    memset(sprof_inner,0,sizeof(sprof_inner));sprof_top_count=0;
+    memset(sprof_inner,0,sizeof(sprof_inner));sprof_top_count=0;memset(sprof_gate,0,sizeof(sprof_gate));sprof_gate_top_count=0;
     sprof_samples=sprof_step=sprof_walked=sprof_leaf_x4=sprof_leaf_gate=sprof_leaf_other=sprof_leaf_unknown=0;
     sprof_truncated=sprof_unwalked=sprof_faults=sprof_failed=sprof_dropped=sprof_frames=sprof_pause_us=sprof_pause_max_us=0;
     sprof_teb=(unsigned char *)NtCurrentTeb();sprof_target_id=GetCurrentThreadId();sprof_retargets=0;
@@ -287,7 +308,19 @@ static int sprof_top_order(const void *a,const void *b) {
     if(x->count!=y->count) return x->count>y->count?-1:1;
     return x->key<y->key?-1:x->key>y->key;
 }
-/* Rows: 0..SPROF_MARKS-1 the marks, then the largest inner entries (the list is taken
+/* The SPROF_TOP largest entries of a table, largest first. */
+static unsigned sprof_top_of(const sprof_count *table,unsigned size,sprof_count *top) {
+    unsigned count=0;
+    for(unsigned i=0;i<size;i++) {
+        if(!table[i].count) continue;
+        if(count<SPROF_TOP) {top[count++]=table[i];continue;}
+        unsigned low=0;for(unsigned j=1;j<SPROF_TOP;j++) if(sprof_top_order(&top[j],&top[low])>0) low=j;
+        if(sprof_top_order(&table[i],&top[low])<0) top[low]=table[i];
+    }
+    qsort(top,count,sizeof(*top),sprof_top_order);
+    return count;
+}
+/* Rows: 0..SPROF_MARKS-1 the marks, then the largest inner entries, then the largest gate functions (the lists are taken
  * when row SPROF_MARKS is asked for). NULL past the end. */
 static int sprof_row(unsigned index,char *out,size_t capacity) {
     int n=0;
@@ -298,16 +331,16 @@ static int sprof_row(unsigned index,char *out,size_t capacity) {
     } else {
         unsigned k=index-(unsigned)SPROF_MARKS;
         if(!k) {
-            sprof_top_count=0;
-            for(unsigned i=0;i<SPROF_INNER;i++) {
-                if(!sprof_inner[i].count) continue;
-                if(sprof_top_count<SPROF_TOP) {sprof_top[sprof_top_count++]=sprof_inner[i];continue;}
-                unsigned low=0;for(unsigned j=1;j<SPROF_TOP;j++) if(sprof_top_order(&sprof_top[j],&sprof_top[low])>0) low=j;
-                if(sprof_top_order(&sprof_inner[i],&sprof_top[low])<0) sprof_top[low]=sprof_inner[i];
-            }
-            qsort(sprof_top,sprof_top_count,sizeof(*sprof_top),sprof_top_order);
+            sprof_top_count=sprof_top_of(sprof_inner,SPROF_INNER,sprof_top);
+            sprof_gate_top_count=sprof_top_of(sprof_gate,SPROF_GATE,sprof_gate_top);
         }
-        if(k>=sprof_top_count) return 0;
+        if(k>=sprof_top_count) {   /* then the gate's functions */
+            k-=sprof_top_count;
+            if(k>=sprof_gate_top_count) return 0;
+            n=snprintf(out,capacity,"index=%u kind=gate rva=%x calls=%d count=%llu step=%llu",index,sprof_gate_top[k].key&~SPROF_GATE_CALLS,
+                       (sprof_gate_top[k].key&SPROF_GATE_CALLS)!=0,(unsigned long long)sprof_gate_top[k].count,(unsigned long long)sprof_gate_top[k].step);
+            return n>0 && (size_t)n<capacity?n:0;
+        }
         n=snprintf(out,capacity,"index=%u kind=inner rva=%x site=%d count=%llu step=%llu",index,sprof_top[k].key&~SPROF_SITE,
                    (sprof_top[k].key&SPROF_SITE)!=0,(unsigned long long)sprof_top[k].count,(unsigned long long)sprof_top[k].step);
     }

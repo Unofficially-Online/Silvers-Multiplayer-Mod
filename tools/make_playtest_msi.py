@@ -157,10 +157,12 @@ def add_sequences(msilib, sequence, db, helper, release_kit=False):
                     for action, condition, number in rows]
             if helper and release_kit:
                 # an upgrade's removal only stops the old helper; a real uninstall also takes X4 Online out of Steam and
-                # removes the game views. The last step of an install opens X4 on the Multiplayer page.
+                # removes the game views. The last step of an install opens X4 on the Multiplayer page, but only when
+                # someone watches the install (full or reduced UI): a silent or scripted install (msiexec /qn, /qb)
+                # must not start X4 on its own.
                 rows += [('StopHelper', 'REMOVE="ALL" AND UPGRADINGPRODUCTCODE', 1600),
                          ('UninstallHelper', 'REMOVE="ALL" AND NOT UPGRADINGPRODUCTCODE', 1601),
-                         ('StartHelper', 'NOT REMOVE', 6650), ('StartPlay', 'NOT REMOVE', 6660)]
+                         ('StartHelper', 'NOT REMOVE', 6650), ('StartPlay', 'NOT REMOVE AND UILevel > 3', 6660)]
             elif helper:
                 rows += [('StopHelper', 'REMOVE="ALL"', 1600), ('StartHelper', 'NOT REMOVE', 6650)]
         msilib.add_data(db, table, rows)

@@ -723,7 +723,7 @@ static int32_t motion_order_rel(unsigned site,const void *target) {return (int32
 /* The first `want` image return addresses from `skip` frames up (our own frames are not in the image). */
 static void motion_chain(unsigned skip,uint32_t *chain,unsigned want) {
     for(unsigned k=0;k<want;k++) chain[k]=0xffffffffu;
-    void *frames[16];USHORT n=RtlCaptureStackBackTrace(skip,16,frames,NULL);unsigned k=0;
+    void *frames[16];USHORT n=unwind_capture(skip,16,frames,NULL);unsigned k=0;
     for(USHORT j=0;j<n && k<want;j++) {uint32_t rva=motion_watch_rva(frames[j]);if(rva!=0xffffffffu) chain[k++]=rva;}
 }
 static void motion_order_note(unsigned site,uint64_t runtime,const unsigned char *point) {

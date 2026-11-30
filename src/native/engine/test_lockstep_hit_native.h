@@ -324,3 +324,38 @@ static void test_hit_native(void) {
     printf("hit claims native: call-site stub with R14, keys, suppression, owner evaluation (incoming/predicted/outgoing), "
            "proposal/admission/resolution, keyed injection, unwind, stop check and restore tests PASS\n");
 }
+/* The projectile table's layout follows the runtime IDs, never the addresses (each client's heap): two clients with
+ * the same projectiles at other addresses give them the same entries, refuse the same ones when a window is full and
+ * replace the same one by age; an address that comes back with another runtime ID replaces nothing (26 Nov: the
+ * showcase's 22-against-22 battle keyed other projectiles on each client once the table filled, and split). */
+static void test_hit_native_layout(void) {
+    enum {N=HITN_PROBES+6};
+    static unsigned char objects[2][N][32];
+    static uint64_t runtimes[N];
+    unsigned home=UINT32_MAX,found=0;
+    for(uint64_t r=1;found<N;r++) {   /* runtime IDs that share one home */
+        const unsigned h=(unsigned)lockstep_mix(r)&(HITN_TABLE-1);
+        if(home==UINT32_MAX) home=h;
+        if(h==home) runtimes[found++]=r;
+    }
+    long where[2][N];
+    for(unsigned c=0;c<2;c++) {
+        memset(hitn_table,0,sizeof(hitn_table));
+        for(unsigned i=0;i<N;i++) {
+            unsigned char *object=objects[c][c?N-1-i:i];   /* the other client: other addresses, in another order */
+            hitn_projectile *e=hitn_lookup(object,runtimes[i],1,100);
+            where[c][i]=e?(long)(e-hitn_table):-1;
+            assert(i<HITN_PROBES?e!=NULL && where[c][i]==(long)((home+i)&(HITN_TABLE-1)):e==NULL);   /* a full window: none */
+            if(e) assert(hitn_lookup(object,runtimes[i],0,100)==e);
+        }
+        /* the first entry's address back with another runtime ID: no entry is replaced for it */
+        {const uint64_t again=runtimes[N-1];
+         assert(!hitn_lookup(objects[c][c?N-1:0],again,1,101) && hitn_table[home].runtime==runtimes[0]);}
+        /* by age: the first entry of the window makes room, on every client alike */
+        {hitn_projectile *e=hitn_lookup(objects[c][c?0:N-1],runtimes[N-1],1,100+HITN_EVICT_TICKS+1);
+         assert(e && e-hitn_table==(long)home && e->runtime==runtimes[N-1]);}
+    }
+    assert(!memcmp(where[0],where[1],sizeof(where[0])));
+    memset(hitn_table,0,sizeof(hitn_table));
+    printf("hit claims native: the projectile table by runtime ID (same entries, refusals and replacements at any address) PASS\n");
+}

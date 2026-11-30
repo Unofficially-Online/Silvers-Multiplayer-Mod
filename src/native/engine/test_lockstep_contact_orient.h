@@ -103,14 +103,16 @@ static void test_contact_orient_native_image(const char *path) {
     assert(corient_arm(CORIENT_ON) && corient_installed && corient_mode==CORIENT_ON && corient_arm(CORIENT_ON) && !corient_arm(CORIENT_OBSERVE));
     for(unsigned i=0;i<CORIENT_SITES;i++) assert(corient_state_of(i)==1 && image[corient_sites[i].rva]==0xe9);
     assert(corient_owned() && corient_pins() && corient_check());
+    /* each stub's call unwinds as X4's own frame at its place, 0xc0 below it (lockstep_unwind.h) */
+    for(unsigned i=0;i<CORIENT_SITES;i++) assert(test_unwind_stub_calls(corient_page+CORIENT_STUB*i,CORIENT_STUB,(void*)corient_cf,corient_sites[i].rva,0xc0)==1);
     image[corient_sites[3].pin+2]^=1;assert(!corient_check() && !strcmp(corient_stage,"block_changed"));image[corient_sites[3].pin+2]^=1;
     corient_failures=0;assert(corient_check());
     corient_restore();
     assert(!corient_installed && corient_restored);
     for(unsigned i=0;i<CORIENT_SITES;i++) assert(corient_state_of(i)==0);
     assert(corient_pins());
-    VirtualFree(corient_page,0,MEM_RELEASE);VirtualFree(image,0,MEM_RELEASE);
+    unwind_page_free(corient_page,CORIENT_PAGE);VirtualFree(corient_page,0,MEM_RELEASE);VirtualFree(image,0,MEM_RELEASE);
     corient_page=prior_page;image=prior;corient_mode=CORIENT_OFF;corient_restored=0;corient_done=0;corient_stage="idle";
     stats.active=prior_active;boot_mode=prior_boot;boot_phase=prior_phase;stats.issued=prior_issued;ui_thread=prior_ui;world_identity_installed=prior_world;
-    puts("contact orient native image: five pinned places, stubs near the image, the jumps in and the bytes back PASS");
+    puts("contact orient native image: five pinned places, stubs near the image with unwind entries, the jumps in and the bytes back PASS");
 }

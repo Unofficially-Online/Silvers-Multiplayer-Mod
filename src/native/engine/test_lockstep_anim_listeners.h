@@ -10,6 +10,12 @@ static USHORT test_animl_capture(void **frames,unsigned capacity) {
 static void *test_animl_seen_controller,*test_animl_seen_state;
 static void test_animl_original(void *controller,void *state) {++test_animl_served;test_animl_seen_controller=controller;test_animl_seen_state=state;}
 static unsigned test_animl_scope_of(void) {return test_animl_scope;}
+static unsigned char *test_animw_objects[3];
+static void *test_animw_find(void *map,uint64_t runtime,unsigned mode) {
+    (void)map;(void)mode;
+    for(unsigned i=0;i<3;i++) if(test_animw_objects[i] && *(uint64_t*)(test_animw_objects[i]+8)==runtime) return test_animw_objects[i];
+    return NULL;
+}
 static void test_anim_listeners(void) {
     static unsigned char controller[0x60];static void *listeners[2];uint64_t state[2]={0x245a3f0c292fea37ULL,0};
     const uint64_t saved_issued=stats.issued;
@@ -72,7 +78,29 @@ static void test_anim_listeners(void) {
     /* The entry's five bytes lie in one 16-byte block (the atomic patch writes no more), the stubs in their slots. */
     assert(ANIML_SITE>ANIML_PIN && ANIML_SITE+5<=ANIML_PIN+ANIML_PIN_SIZE && ((ANIML_TARGET+4)&~15u)==(ANIML_TARGET&~15u));
     assert(ANIML_TRAMPOLINE==ANIML_STUB+0x20 && ANIML_TRAMPOLINE+sizeof(animl_head)+14<=0x900 && sizeof(animl_head)==5);
+    /* The set-state watch (native_gate_anim_watch): an animation of a watched object or of one under it is a row with the
+     * scope (7 under a cache build); others are not; nothing is held for it. */
+    {   static unsigned char ship[0x100],turret[0x100],other[0x100],set[0x80];
+        const join_find_fn saved_find=join_world_find;void *saved_map=join_world_map;unsigned char *saved_base=pnat_base;
+        unsigned char *fake=(unsigned char*)(uintptr_t)0x140000000ull;pnat_base=fake;
+        memset(ship,0,sizeof(ship));memset(turret,0,sizeof(turret));memset(other,0,sizeof(other));
+        *(uint64_t*)(ship+8)=0x5001;*(uint64_t*)(turret+8)=0x5002;*(void**)(turret+0x70)=ship;*(uint64_t*)(other+8)=0x5003;
+        join_world_find=test_animw_find;join_world_map=ship;test_animw_objects[0]=ship;test_animw_objects[1]=turret;test_animw_objects[2]=other;
+        void *setp=set;memcpy(controller+8,&setp,8);void *none=NULL;memcpy(controller+ANIML_WAIT_BEGIN,&none,8);memcpy(controller+ANIML_WAIT_END,&none,8);
+        animw_rows=0;animw_watch[0]=0x5001;animw_count=1;animl_capture_test=test_animl_capture;
+        test_animl_frames[0]=fake+0x116a2d3;test_animl_frames[1]=fake+0x121c200;test_animl_frame_count=2;
+        test_animl_scope=VIEW_UI_RENDER;*(uint64_t*)(set+0x58)=0x5002;                       /* the turret, under the ship */
+        assert(animl_serve_impl(test_animl_original,controller,state)==1 && animw_rows==1);
+        *(uint64_t*)(set+0x58)=0x5003;assert(animl_serve_impl(test_animl_original,controller,state)==1 && animw_rows==1);   /* not watched */
+        *(uint64_t*)(set+0x58)=0x5001;test_animl_scope=VIEW_UI_NONE;test_animl_frames[1]=fake+0x3d4d0f;
+        assert(animl_serve_impl(test_animl_original,controller,state)==1 && animw_rows==2);  /* the ship itself, under a cache build */
+        char row[256];
+        assert(animw_row_text(0,row,sizeof(row))>0 && strstr(row,"state=245a3f0c292fea37 scope=4 frames=116a2d3,121c200,0,"));
+        assert(animw_row_text(1,row,sizeof(row))>0 && strstr(row," scope=7 frames=116a2d3,3d4d0f,"));
+        assert(!animw_row_text(2,row,sizeof(row)));
+        animw_count=0;animw_rows=0;animl_capture_test=NULL;join_world_find=saved_find;join_world_map=saved_map;pnat_base=saved_base;
+    }
     animl_original_test=NULL;animl_scope_test=NULL;stats.issued=saved_issued;
     animl_calls=animl_waiting=0;memset((void*)animl_held,0,sizeof(animl_held));animl_last_tick=animl_last_state=0;animl_last_scope=0;
-    printf("animation listeners: served by the simulation, held in a client's own parts of the frame; tests PASS\n");
+    printf("animation listeners: served by the simulation, held in a client's own parts of the frame; the set-state watch; tests PASS\n");
 }

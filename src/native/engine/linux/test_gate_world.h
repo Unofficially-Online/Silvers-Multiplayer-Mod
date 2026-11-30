@@ -326,6 +326,26 @@ static void test_world_golden(const char *golden) {
     assert(!lxw_class_of((uintptr_t)LX(0x3d21750)) && !lxw_class_of(0));
     wt_emit("# WORLD_IMPORTED_2\n");wt_run(2,linux_layout);
     wt_emit("# WORLD_IMPORTED_1\n");wt_run(1,linux_layout);
+    /* The camera anchor (Universe+0x448; lockstep_world_hash.h world_view_local on Windows) and what hangs under it read
+     * absent: the scenario's zone 83 (object 6) as the anchor and its turret 78. Re-parenting the anchor (another client's
+     * view) leaves every root as it was; without a universe both count again. */
+    {   static unsigned char universe[0x500];memset(universe,0,sizeof(universe));
+        unsigned char kept_universe[8];memcpy(kept_universe,LX(LX_UNIVERSE_VA),8);memset(LX(LX_UNIVERSE_VA),0,8);
+        unsigned all=0,some=0;char state[400];
+        wscen_build(linux_layout);world_hash_failures=0;world_hash_scans=0;world_hash_tick=0;
+        assert(world_hash_capture(1,2) && sscanf(strstr(world_hash_summary,"present="),"present=%u",&all)==1 && all>=2);
+        void *anchor=wscen_object[6],*u=universe;memcpy(universe+LXW_CAMERA_ANCHOR,&anchor,8);memcpy(LX(LX_UNIVERSE_VA),&u,8);
+        const uint64_t left=lxw_view_left;
+        assert(world_hash_capture(2,2) && sscanf(strstr(world_hash_summary,"present="),"present=%u",&some)==1 && some==all-2 && lxw_view_left==left+2);
+        snprintf(state,sizeof(state),"%s",strchr(world_hash_state+strlen("WORLD_IMPORTED_2:"),':'));
+        WSCEN_PUT(wscen_object[6]+LXW_OBJ_PARENT,void*,wscen_object[0]);WSCEN_PUT(wscen_object[6]+LXW_OBJ_ATTENTION,unsigned,9);
+        assert(world_hash_capture(3,2) && strstr(world_hash_summary," changed=0 ") && lxw_view_left==left+4);
+        assert(!strcmp(state,strchr(world_hash_state+strlen("WORLD_IMPORTED_2:"),':')));
+        memset(LX(LX_UNIVERSE_VA),0,8);
+        assert(world_hash_capture(4,2) && sscanf(strstr(world_hash_summary,"present="),"present=%u",&some)==1 && some==all && !lxw_view_anchor);
+        memcpy(LX(LX_UNIVERSE_VA),kept_universe,8);
+        printf("world census: the camera anchor and its children read absent PASS\n");
+    }
     if(!golden) {printf("world golden SKIPPED (GATE_WORLD_GOLDEN unset)\n");return;}
     FILE *f=fopen(golden,"rb");assert(f);
     static char expected[262144];size_t n=fread(expected,1,sizeof(expected)-1,f);fclose(f);

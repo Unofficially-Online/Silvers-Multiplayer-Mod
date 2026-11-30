@@ -791,7 +791,11 @@ def story_config(session):
     # the scripts nobody owns hear every player, and without this player 2's steps would also advance player 1's plot.
     # So is the stock script of a start's story another slot plays as its copy (the base start's runs for slot 1), unless
     # a slot claims the stock script itself (its claim makes it that slot's).
-    first = sorted({e['script'] for entries in plots.values() for e in entries} - {s['script'] for s in stories.values()})
+    # And so is the base start's own story in every session (session_start.base_story: the scripts with a cue
+    # module="<base start>" and the plots that continue it), also when no slot plays a copy of it: nobody's, its
+    # calls, lines and hints were every player's (showcase take of 26 Nov: player 1's Envoy calls on both clients).
+    base = set(session_start.session_base_story(session)) if session else set()
+    first = sorted(({e['script'] for entries in plots.values() for e in entries} | base) - {s['script'] for s in stories.values()})
     if len(first) > 8:   # lockstep_mission_owners.h MPP_FIRST: the probe would stop the session at its start
         raise ValueError(f'{len(first)} stock scripts run as copies ({", ".join(first)}); the gate keeps 8')
     if first:

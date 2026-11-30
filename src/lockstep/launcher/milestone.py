@@ -19,8 +19,9 @@ that save into a session that goes on from there, so a playthrough is not played
      a 'continue' block: the slots' saved inventory and, with factions, their research and blueprints;
   3. the play overlay from the first session's recipe (tools/build_play_overlay.py --session): its stories' files and
      copies as before, but no story begins again; the probe gives the missions back (native_gate_continue: the MD's
-     saved owner table and the session's story roots, claimed for their slots at tick 32) and the slots' inventory at
-     the window's tick 8.
+     saved owner table and the session's story roots, claimed for their slots at tick 32; right after the claims each
+     slot 2..N's active mission, named by the save's SAVE_SLOT row: CONTINUE_ACTIVE) and the slots' inventory at the
+     window's tick 8.
 Then x4ls play as for any session (or x4ls host --milestone for netplay). No X4 runs here: the save is used as it is.
 
 What cannot be kept (the gate's own state, not in an X4 save; rebuilt as said):
@@ -30,7 +31,9 @@ What cannot be kept (the gate's own state, not in an X4 save; rebuilt as said):
     them do not (the Terran stories keep none: they read player.entity each time);
   - the mission owner table: rebuilt from the MD lists the probe filled before the save and from the session's story
     roots; the frames of an owned cue before tick 32 run as nobody's (as any story before its begin);
-  - the active mission each player 2..N had chosen (the player chooses it again); slot 1's is X4's, kept;
+  - the active mission of each player 2..N as an ID (the gate's own: a save holds the manager's, slot 1's): the save's
+    SAVE_SLOT row names it by its place in the mission list and its type, and the probe makes the mission there slot k's
+    active one again at tick 32 (else the slot's one plot mission); slot 1's is X4's, kept;
   - in factions mode the relation steps between the slots' factions are set again from the recipe (neutral unless named);
   - the gate's per-tick state (clocks, RNG words, caches): a new session from tick 0, as every session from a save.
 """

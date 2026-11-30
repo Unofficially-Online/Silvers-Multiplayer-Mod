@@ -292,7 +292,7 @@ static void test_player_settings(void) {
     pss_restore();assert(!pss_installed);
     uiguard_uninstall();uiguard_unclaim(NULL);uiguard_armed=0;uiguard_live=0;uifac_armed=0;pss_armed=0;pres_settings_hook=NULL;
     if(uiguard_region) {VirtualFree(uiguard_region,0,MEM_RELEASE);uiguard_region=NULL;}
-    if(pss_page) {VirtualFree(pss_page,0,MEM_RELEASE);pss_page=NULL;}
+    if(pss_page) {unwind_page_free(pss_page,PSS_PAGE);VirtualFree(pss_page,0,MEM_RELEASE);pss_page=NULL;}
     pss_pin_tab=pss_pin_table;pss_pin_count=PSS_PIN_COUNT;pss_pins_checked=0;
     uitrade_owner_fn=NULL;uiguard_tab=saved_tab;uiguard_count=saved_tab_count;memcpy(pilot_slots,saved_pilot,sizeof(saved_pilot));
     test_uirep_reset();VirtualFree(region,0,MEM_RELEASE);

@@ -1406,3 +1406,38 @@ The Codex-era NATIVE-GETUP-* reports studied a one-shot GetUp() diagnostic on th
   ticks): all five clean, census 0 at every capture; the cockpit figures' split did not come back in these four. Since the
   sweep fix: 10 of 10 long wharf runs clean.
 
+
+16. THE SECOND STAND-UP ON A BRIDGE: THE FPC'S OWN POSE (27 Nov; branch contrib/ferrite-helm on contrib/ferrite-p2-all
+    80b3adde; --solo runs on the snapshot 005 destroyer EDR-066 (bridge_arg_l_01) with a local placement trace, an FPC watch
+    of player 1 and the slots, and an animation trigger trace; none of the traces committed)
+16a Result
+  Slots 2..N: a second stand-up on the Argon destroyer's bridge started 4.4 m ahead of the commander platform, (-0.012,
+  49.969, -173.278) in the ship's frame, fell some 50 m to the hull, and X4's out-of-bounds return lifted it back again and
+  again (the user saw it on 27 Nov at 17:13). The first stand-up, and both of X4's own player's, stand at (-0.000, 49.026,
+  -177.676). Fixed by a named STOPGAP (16c); live: slot 3's second stand-up at (-0.000, 49.025, -177.676) (16d).
+16b What X4 does [F 9.00; trace]
+  The bridge has no stand-up connection for the pilot position (88cc00 of 884260(position) on the target's macro: none), so
+  the placement (7176f0 / 717c30) takes its fallback: the FPC's pose (FirstPersonController vfunc6 d81ec0; seated, the base
+  +0x2a0 composed with the FPC's own movement pose +0x20..+0x5f) plus 0.45 m up and 0.45 m back.
+  X4's own player keeps one FPC through every seat (the same object at both stand-ups). At X4's seat the own pose is rebased
+  onto the seat ((0, -0.041, -0.450) at the bridge); the seated part of the per-frame update d7f8d0 then glides it to
+  identity within a second (+0x60 the seat's start time, the spline at +0x2f0; traced ticks 844..900 and 3344..3390), so
+  every stand-up of X4's player starts from the base alone.
+  Slot k: its FPC has no frame update while it sits (K2-7 walks walking slots only); its own pose stayed what the previous
+  stand-up left, (-0.012, 0.451, 4.398), through the whole seat (ticks 1245, 2545, 3044 of the slot-3 watch), and the second
+  placement composed it with the seat's anchor: 4.4 m ahead. Two earlier tries did not change it (both still fell at
+  -173.43): the FPC's first update run again (it does not touch +0x20), and X4's setter 745e00 called with none before
+  70eee0 to get a new FPC (why it had no effect was not traced).
+16c The change (lockstep_pilot_foot_slots.h pfslot_settle), a named STOPGAP
+  In slot k's scope at every stand-up that places, before the base pose seed: a seated FPC (seat flag set) gets the own
+  pose X4's seated update ends with, identity (as d7c230 builds it). Status stand_seed=seeded/unseeded/settled.
+  Why not X4's own update for seated slots (the faithful path, checked 27 Nov): d7f8d0's glide starts from X4's own seat's
+  preparation (+0x60, +0x2f0, the rebased own pose, the seat camera's base), which none of the gate's seats of a slot do
+  (pslot_seat_ship, pfslot_sit_down, the reseat, the respawn, the docked seat); the same update writes the player's
+  transform from base and own pose every frame and skips the glide while IsExternalViewActive (0x9fc0e0, the camera's mode)
+  answers yes. Doing it needs that seat-time preparation at every gate seat and a proof that the camera test answers the
+  slot's own replayed view in its scope. Until then the stopgap sets the glide's end state at the one moment it is read.
+16d Live (build helm14 = this change)
+  --solo 3, two stand-ups (the second after a sit-down by GET_UP): both at (-0.000, 49.026 / 49.025, -177.676), stand_seed
+  2/0/1. Before (helm6..helm13 builds): the second at (-0.012..-0.017, 49.97 then falling, -173.28..-173.43), in every run,
+  with GET_UP or X4's seat action as the sit-down.

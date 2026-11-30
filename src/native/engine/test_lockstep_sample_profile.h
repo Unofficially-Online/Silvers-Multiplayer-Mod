@@ -103,6 +103,14 @@ static void test_sample_profile(void) {
         assert(sprof_row((unsigned)SPROF_MARKS+4,row,sizeof(row))>0 && strstr(row,"rva=1000 site=0 count=1 step=0"));
         assert(sprof_row((unsigned)SPROF_MARKS+5,row,sizeof(row))>0 && strstr(row,"rva=2000 site=1 count=1 step=0"));
         assert(!sprof_row((unsigned)SPROF_MARKS+6,row,sizeof(row)));
+        /* Then the gate's own functions (kind=gate), after the inner rows. */
+        sprof_count_add(sprof_gate,SPROF_GATE,SPROF_GATE_CALLS|0x3000u,1);sprof_count_add(sprof_gate,SPROF_GATE,0x3100u,0);
+        sprof_count_add(sprof_gate,SPROF_GATE,0x3100u,0);
+        assert(sprof_row((unsigned)SPROF_MARKS,row,sizeof(row))>0 && sprof_gate_top_count==2);
+        assert(sprof_row((unsigned)SPROF_MARKS+6,row,sizeof(row))>0 && strstr(row,"kind=gate rva=3100 calls=0 count=2 step=0"));
+        assert(sprof_row((unsigned)SPROF_MARKS+7,row,sizeof(row))>0 && strstr(row,"kind=gate rva=3000 calls=1 count=1 step=1"));
+        assert(!sprof_row((unsigned)SPROF_MARKS+8,row,sizeof(row)));
+        memset(sprof_gate,0,sizeof(sprof_gate));sprof_gate_top_count=0;
         /* Overflow: a full table counts what it cannot hold. */
         memset(sprof_inner,0,sizeof(sprof_inner));sprof_dropped=0;
         for(uint32_t key=1;key<=SPROF_INNER+3;key++) sprof_inner_add(key,0);

@@ -111,6 +111,14 @@
        </do_if>
        <do_else>
         <set_owner object="$ship" faction="$f" overridenpc="true"/>
+        <!-- A saved ship handed to a slot keeps its NPC pilot, and that pilot its own default order (the fixture's
+             7a8fe: Recon). X4's pilot resumes its default order when its player gets up from the seat (MD's
+             return_to_post, as for player 1 in stock): at a dock it undocks, the pad lifting the ship under the
+             player who just got out (rooms, 28 Nov). A slot's ship holds the Wait order instead, as the session's
+             piloted hulls do (native_gate_session_start.py, piloted): getting out at a dock never sends it off. -->
+        <do_if value="@$ship.pilot">
+         <create_order object="$ship" id="'Wait'" default="true"/>
+        </do_if>
        </do_else>
        <set_value name="$result" exact="if $ship.owner == $f then 'applied' else 'refused_owner_readback'"/>
       </do_else>

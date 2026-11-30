@@ -18,6 +18,10 @@ STATION about 118 km away):
   undock  both dock, stay in their seats, undock one after the other and fly off by hand.
   transport  both get up in their ships and take the ship's transporter ("Travel to" its first target).
   early   player 1 docks and stands up while player 2 is still on its approach; runs past the census of tick 7200.
+  jump    'meet', then player 2 jumps four times while player 1 looks at it, then player 1 four times while player 2
+          looks (X4's jump key, FP_JUMP, held three ticks; the walk trace on: native_gate_render_foot_rows); after its
+          jumps each player holds its figure (avatar_hold), turns round to face it and reads its crosshair level and
+          looking further down three times.
 
 What it checks, from each client's own log and the relay's:
   docked    each player's ship reports docked (the script op dock_station on that player's client)
@@ -33,6 +37,11 @@ What it checks, from each client's own log and the relay's:
   carried   (transport) the gate took every player 2..N's travel (its counters, the same on both clients)
   alike     (transport) a player 2..N ends as X4's own player does: both moved by the transporter, or both stayed
   met       (meet) each player stopped as near the other as asked, with the other ahead of it
+  jumped    (jump) on the other client each jump of a player is drawn: its figure lifted (native_gate_render_foot
+            'follow', the walk trace's j<slot> rows) about as high as its player rose (X4's jump, 0.5 m), in that
+            player's own view at the same tick (its camera rose)
+  own pick  (jump) a player that turned round to face its own stand-in figure (held where it stood) never has it in its
+            crosshair: X4 has no figure for its own player (lockstep_foot_figure.h passes it in the pick's casts)
   undocked  a ship that undocked is no longer docked and moved after its thrust key
   in sync   the world, the players' records and their inputs agree at every tick (the clients' digest parts);
             the runtime ID word alone is reported as a note (see report())
@@ -59,6 +68,29 @@ STATION = '00000000000434b1'      # the Argon factory of the two-player snapshot
 GET_UP = 0x115                     # INPUT_ACTION_GET_UP: up from the seat, and down again for a player 2..N on foot
 # input states: FP_MOVE_FORWARD 0x1a, BACKWARD, TURN_LEFT, TURN_RIGHT, LOOK_UP, LOOK_DOWN, STRAFE_LEFT, STRAFE_RIGHT (seen live, 16 Nov)
 WALK, BACK, TURN_LEFT, TURN_RIGHT, LOOK_UP, LOOK_DOWN, STRAFE_LEFT, STRAFE_RIGHT, ACCELERATE = 26, 27, 28, 29, 30, 31, 32, 33, 13
+JUMP = 36                          # INPUT_STATE_FP_JUMP (0x24): X4 jumps while it is held and the player stands
+
+
+def jumps(first, count, every=45, hold=3):
+    """The jump key pressed `count` times from `first` on (X4's jump takes about 19 ticks in the air)."""
+    return [x for i in range(count) for x in ((first + every * i, 'input', 'state', JUMP, 1), (first + every * i + hold, 'input', 'state', JUMP, 0))]
+
+
+def face_own(first):
+    """From `first` on: the crosshair facing ahead, the figure held, a half turn (14 ticks of FP_TURN_RIGHT at 0.2333 rad),
+    the crosshair read level and then three times looking further down (2 ticks of FP_LOOK_DOWN each: the figure stands
+    half a metre ahead, its feet 1.7 m below the eye; a level ray passed over it, run jump3), looking up again, the turn
+    back, the figure following again. Returns (steps, the reads after the turn)."""
+    reads = [first + 16, first + 22, first + 28, first + 34]
+    steps = [(first - 10, 'crosshair_look'), (first - 5, 'avatar_hold', True), (first, 'input', 'state', TURN_RIGHT, 1),
+             (first + 14, 'input', 'state', TURN_RIGHT, 0), (first + 16, 'crosshair_look')]
+    for k in range(3):
+        steps += [(first + 18 + 6 * k, 'input', 'state', LOOK_DOWN, 1), (first + 20 + 6 * k, 'input', 'state', LOOK_DOWN, 0),
+                  (first + 22 + 6 * k, 'crosshair_look')]
+    steps += [(first + 36, 'input', 'state', LOOK_UP, 1), (first + 42, 'input', 'state', LOOK_UP, 0),
+              (first + 44, 'input', 'state', TURN_LEFT, 1), (first + 58, 'input', 'state', TURN_LEFT, 0), (first + 61, 'avatar_hold', False)]
+    return steps, reads
+
 
 # Ticks after a ship's own docking: what its player does then.
 SCENARIOS = {
@@ -80,6 +112,34 @@ SCENARIOS = {
         2: [(60, 'foot_where'), (150, 'input', 'action', GET_UP, 0), (300, 'input', 'state', BACK, 1), (500, 'input', 'state', BACK, 0),
             (520, 'foot_where'), (540, 'foot_meet', 1, 3, 720), (1000, 'foot_where'), (1270, 'foot_where')],
         'up': {1: (1090, 1810), 2: (520, 1270)}, 'undocks': {}, 'last': {1: 1810, 2: 1270}, 'meets': {1: 34, 2: 3},
+    },
+    # 'meet', then straight walks while the other watches (the walk trace, native_gate_render_foot_rows: tools/dev/walk_trace.py):
+    # player 2 walks back from player 1 and forward again, player 1 steps aside to the left and back to the right.
+    'stroll': {
+        1: [(60, 'foot_where'), (700, 'input', 'action', GET_UP, 0), (860, 'input', 'state', BACK, 1), (1060, 'input', 'state', BACK, 0),
+            (1090, 'foot_where'), (1100, 'foot_meet', 2, 34, 700), (1500, 'foot_where'), (1810, 'foot_where'),
+            (1900, 'input', 'state', STRAFE_LEFT, 1), (2020, 'input', 'state', STRAFE_LEFT, 0),
+            (2060, 'input', 'state', STRAFE_RIGHT, 1), (2180, 'input', 'state', STRAFE_RIGHT, 0), (2220, 'foot_where')],
+        2: [(60, 'foot_where'), (150, 'input', 'action', GET_UP, 0), (300, 'input', 'state', BACK, 1), (500, 'input', 'state', BACK, 0),
+            (520, 'foot_where'), (540, 'foot_meet', 1, 6, 720), (1000, 'foot_where'), (1270, 'foot_where'),
+            (1300, 'input', 'state', BACK, 1), (1420, 'input', 'state', BACK, 0),
+            (1460, 'input', 'state', WALK, 1), (1560, 'input', 'state', WALK, 0), (1600, 'foot_where')],
+        'up': {1: (1090, 2220), 2: (520, 1600)}, 'undocks': {}, 'last': {1: 2220, 2: 1600},
+    },
+    # 'meet', then each jumps in turn while the other looks at it (player 1 docks about 540 ticks before player 2: player
+    # 2's jumps come first). The pictures and a recording show the figure in the air; the walk trace measures it.
+    # Then each turns round to its own figure (held) and reads its crosshair (player 2's part ends about 130 ticks before
+    # player 1's jumps).
+    'jump': {
+        1: [(60, 'foot_where'), (700, 'input', 'action', GET_UP, 0), (860, 'input', 'state', BACK, 1), (1060, 'input', 'state', BACK, 0),
+            (1090, 'foot_where'), (1100, 'foot_meet', 2, 34, 700), (1500, 'foot_where'), (1810, 'foot_where')] + jumps(2200, 4) +
+           [(2360, 'foot_where')] + face_own(2380)[0] + [(2450, 'foot_where')],
+        2: [(60, 'foot_where'), (150, 'input', 'action', GET_UP, 0), (300, 'input', 'state', BACK, 1), (500, 'input', 'state', BACK, 0),
+            (520, 'foot_where'), (540, 'foot_meet', 1, 3, 720), (1000, 'foot_where'), (1270, 'foot_where')] + jumps(1300, 4) +
+           [(1460, 'foot_where')] + face_own(1480)[0] + [(1550, 'foot_where')],
+        'up': {1: (1090, 2450), 2: (520, 1550)}, 'undocks': {}, 'last': {1: 2450, 2: 1550}, 'meets': {1: 34, 2: 3},
+        'jumps': {1: (2200, 4), 2: (1300, 4)}, 'sets': ['native_gate_render_foot_rows=true'],
+        'own_pick': {1: face_own(2380)[1], 2: face_own(1480)[1]},
     },
     # Both get up inside their ships and take the transporter (the keypad at the back of a small ship's cockpit, the
     # stock menu's "Travel to" on the first target it offers): a room change with a place, not by walking.
@@ -140,7 +200,7 @@ def parse(log):
     """One client's log: when its ship docked, what its player's later steps answered, the figures' rows, stops."""
     out = {'docked': None, 'after': {}, 'figures': {}, 'stops': [], 'limit': None}
     for line in read_lines(log):
-        if 'NATIVE_GATE STOP' in line or 'PILOT_STOP_WHY' in line:
+        if 'NATIVE_GATE STOP' in line or 'PILOT_STOP_WHY' in line or 'FOOT_FIGURE_REFUSED' in line:
             out['stops'].append(line.split('[X4LAN] ')[-1][:300])
         m = FIGURE.search(line)
         if m:
@@ -292,6 +352,9 @@ def report(logs, run_dir, scenario):
         # a ship that only undocked hangs 30 m above its pad: flying off by its player's thrust key is more than that
         check('undocked', gone and flown > 60, 'player %d: docked %s -> %s, the ship %.0f m from its pad after the thrust key (%s -> %s)' %
               (k, field(before or '', 'docked'), field(after or '', 'docked'), flown, field(before or '', 'ship_at'), field(after or '', 'ship_at')))
+    for k, (first, count) in sorted(s.get('jumps', {}).items()):
+        jump_check(check, logs, k, count)
+    own_pick_check(check, clients, s)
     # Which part of the digest differed (the clients' DIGEST_PARTS rows, when the run logged them). The world, the
     # players' records and inputs must agree at every tick. The runtime ID word alone is reported, not failed: at a
     # station the people's scripts run a tick apart now and then (their animations end at each client's own time),
@@ -311,6 +374,35 @@ def report(logs, run_dir, scenario):
     else:
         check('in sync', mismatch is None, 'no digest mismatch' if mismatch is None else 'first mismatch at tick %d, %d mismatching ticks' % mismatch)
     return failed
+
+
+def own_pick_check(check, clients, s):
+    """Each player's crosshair reads while it faces its own (held) figure: none may name that figure."""
+    for k, reads in sorted(s.get('own_pick', {}).items()):
+        seen = [text for at in reads for op, ok, text in clients[k]['after'].get(at, []) if op == 'crosshair_look']
+        own = [x for x in seen if 'whose=own' in x]
+        check('own pick', len(seen) == len(reads) and not own, 'player %d facing its own figure: %s' % (k, '; '.join(seen) or 'no reads'))
+
+
+def jump_check(check, logs, k, count, lo=0.3, hi=0.8):
+    """Player k's jumps as the other client drew them (the walk trace) and as its own client saw them (its camera)."""
+    import walk_trace
+    other = 3 - k
+    seen = walk_trace.jump_report(walk_trace.read_rows(logs[other - 1]), k)
+    own = [r for r in walk_trace.read_rows(logs[k - 1]) if not r['render'] and r.get('cam')]
+    cam = {r['tick']: r['cam'][1] for r in own}
+    each, good = [], 0
+    for j in seen['each']:
+        rose = None
+        if j['tick'] - 1 in cam:
+            ahead = [cam[t] for t in range(j['tick'], j['tick'] + j['air_steps']) if t in cam]
+            rose = max(ahead) - cam[j['tick'] - 1] if ahead else None
+        ok = lo <= j['lift_m'] <= hi and j['lifted_frames'] > 0 and abs(j['lift_m'] - j['rise_m']) < 0.15 and rose is not None and rose > 0.6 * j['rise_m']
+        good += ok
+        each.append('tick %d: %d steps in the air, rose %.2f m, figure lifted %.2f m in %d of %d frames, own camera rose %s' %
+                    (j['tick'], j['air_steps'], j['rise_m'], j['lift_m'], j['lifted_frames'], j['frames'], '%.2f m' % rose if rose is not None else '?'))
+    check('jumped', seen['jumps'] >= count and good >= count,
+          "player %d's %d jumps on client %d: %d seen, %d drawn as high as it rose; %s" % (k, count, other, seen['jumps'], good, '; '.join(each) or 'none'))
 
 
 # ---- pictures of a client's own window ----
@@ -412,7 +504,7 @@ def run(args):
                            '--out', str(overlay), '--players', '2', '--mode', 'coop', '--minutes', str(minutes), '--save-every', '0',
                            '--set', 'native_gate_ui_replay_script=' + plan(args.scenario, args.station),
                            '--set', 'native_gate_digest_parts={1,90000}'] +
-                          [x for extra in args.set for x in ('--set', extra)], cwd=ROOT, env=env, capture_output=True, text=True)
+                          [x for extra in s.get('sets', []) + args.set for x in ('--set', extra)], cwd=ROOT, env=env, capture_output=True, text=True)
     (work / 'overlay.log').write_text(made.stdout + made.stderr, encoding='utf-8')
     if made.returncode:
         print('the overlay was not built (%s):\n%s' % (work / 'overlay.log', (made.stdout + made.stderr)[-600:]))

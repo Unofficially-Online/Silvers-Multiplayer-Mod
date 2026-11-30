@@ -31,7 +31,9 @@ PROBE_FOOT = missions.PROBE_MISSIONS + r'''
   gate.pilot_foot_bodies=function() calls[#calls+1]='bodies';if BODIES_REFUSAL then return 0,BODIES_REFUSAL end;return 1 end
   gate.pilot_foot_slots=function() calls[#calls+1]='foot_slots';if SLOTS_REFUSAL then return 0,SLOTS_REFUSAL end;return 1 end
   gate.pilot_chair=function() calls[#calls+1]='chair';if CHAIR_REFUSAL then return 0,CHAIR_REFUSAL end;return 1 end
+  gate.pilot_helm=function() calls[#calls+1]='helm';if HELM_REFUSAL then return 0,HELM_REFUSAL end;return 1 end
 '''
+HELM_H = (ENGINE/'lockstep_pilot_helm.h').read_text(encoding='utf-8')
 BODY_H = (ENGINE/'lockstep_pilot_foot_body.h').read_text(encoding='utf-8')
 SLOTS_H = (ENGINE/'lockstep_pilot_foot_slots.h').read_text(encoding='utf-8')
 PROBE = (ROOT/'tools/dev/native_gate_probe.lua').read_text(encoding='utf-8')
@@ -140,6 +142,111 @@ class ProbeTests(unittest.TestCase):
             with self.subTest(why):
                 errors = foot_client(1, prelude=prelude, **extra).errors()
                 self.assertTrue(any(why in line for line in errors), errors[-2:])
+
+    def test_the_helm_arms_after_the_foot_slots_on_every_client(self):
+        # The ship's NPC pilot at the seats of slots 2..N (lockstep_pilot_helm.h, stop reason 225): armed after the foot
+        # slots and the chair, on every client; never without the foot slots.
+        clients = [foot_client(k, native_gate_pilot_foot_slots=True, native_gate_pilot_chair=True, native_gate_pilot_helm=True) for k in (1, 2)]
+        stock.run(clients, 12)
+        for c in clients:
+            self.assertEqual(c.errors(), [], c.values('logs')[-3:])
+            calls = c.values('calls')
+            self.assertLess(calls.index('foot_slots'), calls.index('chair'))
+            self.assertLess(calls.index('chair'), calls.index('helm'))
+            self.assertTrue(any(f'PILOT_HELM_ARMED slot={c.slot}' in line for line in c.values('logs')))
+        self.assertNotIn('helm', foot_client(1, native_gate_pilot_foot_slots=True).values('calls'))
+
+    def test_helm_refusals_name_themselves(self):
+        for extra, prelude, why in (
+                (dict(native_gate_pilot_helm='yes', native_gate_pilot_foot_slots=True), PROBE_FOOT,
+                 'pilot helm refused: native_gate_pilot_helm must be true'),
+                (dict(native_gate_pilot_helm=True), PROBE_FOOT, 'pilot helm refused: needs native_gate_pilot_foot_slots'),
+                (dict(native_gate_pilot_helm=True, native_gate_pilot_foot_slots=True), PROBE_FOOT + "HELM_REFUSAL='pins_helm:456160'",
+                 'pilot helm refused: pins_helm:456160'),
+                (dict(native_gate_pilot_helm=True, native_gate_pilot_foot_slots=True), PROBE_FOOT + 'gate.pilot_helm=nil',
+                 'pilot helm refused: gate without pilot_helm')):
+            with self.subTest(why):
+                errors = foot_client(1, prelude=prelude, **extra).errors()
+                self.assertTrue(any(why in line for line in errors), errors[-2:])
+
+    def test_the_npc_pilot_is_signalled_where_x4_signals_it(self):
+        # phelm_seat in the seat's scope after the take (and the chair), its flush right after the scope; phelm_sit before
+        # the sit-down's walk home (a seat an NPC holds keeps the slot on foot); phelm_stand after the release, before the
+        # placement; every replay's signals flushed after the slot's scope; a joiner's rebuild and the board post nothing.
+        slots = (ENGINE/'lockstep_pilot_slots.h').read_text(encoding='utf-8')
+        seat = slots.split('static int pslot_seat_ship(unsigned k,unsigned char *ship) {', 1)[1].split('\n}', 1)[0]
+        self.assertLess(seat.index('pfslot_chair_seat(k);'), seat.index('if(ok) phelm_seat(k);'))
+        self.assertLess(seat.index('if(ok) phelm_seat(k);'), seat.index('int left=pslot_leave(k);'))
+        self.assertLess(seat.index('int left=pslot_leave(k);'), seat.index('phelm_flush(k)'))
+        replay = slots.split('static int pslot_replay(uint64_t tick) {', 1)[1].split('\n}', 1)[0]
+        self.assertLess(replay.index('left=pslot_leave(k);'), replay.index('if(!phelm_flush(k)) return 0;'))
+        sit = SLOTS_H.split('static int pfslot_sit_down(unsigned k) {', 1)[1].split('\n}', 1)[0]
+        self.assertLess(sit.index('pfslot_ship_here(k)'), sit.index('if(!phelm_sit(k))'))
+        self.assertLess(sit.index('if(!phelm_sit(k))'), sit.index('pfbody_walk_home(k,1);'))
+        up = SLOTS_H.split('static int pfslot_get_up(unsigned k,double now) {', 1)[1].split('\n}', 1)[0]
+        self.assertLess(up.index('s->controller=NULL;'), up.index('phelm_stand(k);'))
+        self.assertLess(up.index('phelm_stand(k);'), up.index('pfslot_stand(k,now,1,&placed)'))
+        join = (ENGINE/'lockstep_pilot_join.h').read_text(encoding='utf-8')
+        rebuild = join.split('static int pjoin_rebuild_slot(unsigned k) {', 1)[1].split('\n}', 1)[0]
+        self.assertRegex(rebuild, r'phelm_hold=1;[^\n]*\n\s*const int built=pslot_construct\(k\) && pslot_seat\(k\);\n\s*pslot_adopt=0;pchair_hold=0;phelm_hold=0;')
+        tele = (ENGINE/'lockstep_pilot_teleport.h').read_text(encoding='utf-8')
+        self.assertRegex(tele, r'phelm_board=1;[^\n]*\n\s*const int seated=pvehk_seat_as\(k,d->home,"board",1\);\n\s*phelm_board=0;')
+        # X4's names, its signal's parts, the stop reason and its whys registered, a default after the chair
+        self.assertIn('{0x2ac2468u,"signal_leavechair"},{0x2b4a778u,"signal_pilotreturntochair"}', HELM_H)
+        self.assertIn('#define PHELM_STOP_REASON 225u', HELM_H)
+        self.assertRegex(REGISTRY, r'\n  225 PHELM_STOP_REASON +lockstep_pilot_helm\.h \(native_gate_pilot_helm')
+        section = REGISTRY.split('225 PHELM_STOP_REASON', 1)[1].split('226 PCHAIR_STOP_REASON', 1)[0]
+        whys = set(re.findall(r'phelm_fail\("(helm_\w+)"\)', HELM_H))
+        self.assertEqual(whys, {'helm_scope', 'helm_flush_scope', 'helm_time', 'helm_config', 'helm_parameter', 'helm_allocate',
+                                'helm_fault', 'helm_queue'})
+        self.assertEqual(sorted(w for w in whys if w not in section), [])
+        inputs = (ENGINE/'lockstep_pilot_inputs.h').read_text(encoding='utf-8')
+        self.assertIn('pchair_failed?226u:phelm_failed?225u:', inputs)
+        defaults = (ROOT/'tools/dev/native_gate_defaults.lua').read_text(encoding='utf-8')
+        self.assertIn("{'native_gate_pilot_helm',true,'native_gate_pilot_foot_slots',", defaults)
+        self.assertIn("[225]='pilot helm'", defaults)
+        self.assertLess(defaults.index("{'native_gate_pilot_chair',"), defaults.index("{'native_gate_pilot_helm',"))
+        # the stand-up STOPGAP has its own switch (a default, after the foot slots it needs)
+        self.assertIn("{'native_gate_pfslot_settle',true,'native_gate_pilot_foot_slots',", defaults)
+        self.assertLess(defaults.index("{'native_gate_pilot_foot_slots',"), defaults.index("{'native_gate_pfslot_settle',"))
+        self.assertIn("if cfg.native_gate_pfslot_settle~=nil then", PROBE)
+        self.assertIn("gate.pilot_foot_settle()", PROBE)
+        self.assertIn("{'native_gate_pfslot_seed',true,'native_gate_pilot_foot_slots',", defaults)
+        self.assertLess(defaults.index("{'native_gate_pfslot_seed',"), defaults.index("{'native_gate_pfslot_settle',"))
+        self.assertIn("if cfg.native_gate_pfslot_seed~=nil then", PROBE)
+        self.assertIn("gate.pilot_foot_seed()", PROBE)
+        self.assertLess(PROBE.index("PILOT_CHAIR_ARMED"), PROBE.index("PILOT_HELM_ARMED"))
+
+    def test_the_stand_up_starts_from_the_seat_x4s_camera_holds(self):
+        NL = chr(10)
+        # pfslot_seed: at every placing stand-up, after the FPC's first update and before X4's placement, the FPC's base pose
+        # is the seat's UI anchor of X4's seat target (75d110 in P_k's room), what d83220 copies from X4's camera for its own
+        # seated player; both functions pinned; a board's stand-up (no placement) seeds nothing.
+        stand = SLOTS_H.split('static int pfslot_stand(unsigned k,double now,int place,int *placed) {', 1)[1].split(NL + '}', 1)[0]
+        self.assertLess(stand.index('pfslot_fn.pose(fpc,pose,now,1)'), stand.index('pfslot_seed(s,fpc)'))
+        self.assertLess(stand.index('pfslot_seed(s,fpc)'), stand.index('at=pfslot_place(s)'))
+        self.assertIn('if(place) {pfslot_settle(fpc);pfslot_seed(s,fpc);at=pfslot_place(s);}', stand)
+        seed = SLOTS_H.split('static void pfslot_seed(pslot_slot *s,unsigned char *fpc) {', 1)[1].split(NL + '}', 1)[0]
+        self.assertIn('pfslot_seat_lookup(s,out)', seed)
+        self.assertIn('pfslot_fn.seat_pose(out[0],base,pslot_at(s),&position)', seed)
+        self.assertIn('memcpy(fpc+PFSLOT_FPC_BASE,base,sizeof(base))', seed)
+        self.assertIn('#define PFSLOT_FPC_BASE 0x2a0u', SLOTS_H)
+        for rva in ('0xd83220u', '0x75d110u'):
+            self.assertRegex(SLOTS_H, r'\{%s,0x[0-9a-f]+,"[0-9a-f]{64}"\}' % rva)
+
+    def test_a_seated_slots_fpc_starts_its_stand_up_from_its_seat(self):
+        NL = chr(10)
+        # pfslot_settle, a named STOPGAP: at a placing stand-up, before the seed and X4's placement, a seated FPC's own pose
+        # (+0x20..+0x5f) is identity, the end state of X4's seated per-frame update (its one-second glide); the reason it is
+        # not X4's update itself is written beside it.
+        stand = SLOTS_H.split('static int pfslot_stand(unsigned k,double now,int place,int *placed) {', 1)[1].split(NL + '}', 1)[0]
+        self.assertLess(stand.index('pfslot_settle(fpc)'), stand.index('pfslot_seed(s,fpc)'))
+        settle = SLOTS_H.split('static void pfslot_settle(unsigned char *fpc) {', 1)[1].split(NL + '}', 1)[0]
+        self.assertIn('if(!pfslot_settle_on || !fpc || !fpc[PFSLOT_FPC_SEAT]) return;', settle)   # off: as before 27 Nov
+        self.assertIn('memcpy(fpc+PFSLOT_FPC_OWN,identity,sizeof(identity))', settle)
+        self.assertIn('#define PFSLOT_FPC_OWN 0x20u', SLOTS_H)
+        self.assertIn("STOPGAP (named; not X4's own path)", SLOTS_H)
+        self.assertIn('stand_seed=%lld/%lld/%lld', SLOTS_H)
 
     def test_bodies_and_foot_slots_arm_with_death(self):
         # Everything on together (reports/LOCKSTEP-ON-FOOT-20261101.txt section 13): death arms first, then slot 1 on foot,

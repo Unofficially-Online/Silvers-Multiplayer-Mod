@@ -172,6 +172,13 @@ static void pview_write_tramp(unsigned site,unsigned char *p) {
     }
     (void)n;
 }
+/* The jump sites' trampolines call their stub in the function's own frame (rsp as at the site): their unwind entries
+ * (lockstep_unwind.h). The call sites' trampolines only jump. */
+static int pview_unwind(void) {
+    for(unsigned i=0;i<PVIEW_SITES;i++)
+        if(pview_sites[i].kind==PVIEW_JUMP && !unwind_stub_add_in(pnat_base,"pilot_stock_view",pview_tramp(i),0x40,pview_sites[i].rva,NULL,0)) return 0;
+    return 1;
+}
 /* The bytes a site holds while patched. */
 static void pview_patched_bytes(unsigned site,unsigned char *out) {
     const pview_site *s=&pview_sites[site];int32_t rel=pview_rel(s->rva,pview_tramp(site));
@@ -227,6 +234,7 @@ static int pview_install(void) {
     for(unsigned i=0;i<PVIEW_SITES;i++) pview_write_tramp(i,pview_tramp(i));
     if(!VirtualProtect(pview_page,PVIEW_PAGE,PAGE_EXECUTE_READ,&ignored)) return 0;
     FlushInstructionCache(GetCurrentProcess(),pview_page,PVIEW_PAGE);
+    if(!pview_unwind()) return 0;
     for(unsigned i=0;i<PILOT_SLOTS;i++) InterlockedExchange64(&pview_state[i],0);
     pview_installed=1;
     for(unsigned i=0;i<PVIEW_SITES;i++) {

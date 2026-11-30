@@ -45,8 +45,13 @@ def log(text):
     print(time.strftime('%H:%M:%S ') + text, flush=True)
 
 
+def chat_text(text):
+    """A chat line for a plan's 'chat' op (tools/dev/native_gate_chat.lua): any characters, as 'hex:<UTF-8 in hex>'."""
+    return 'hex:' + text.encode('utf-8').hex()
+
+
 def lua(value):
-    """A plan value as Lua source."""
+    """A plan value as Lua source (strings: words, spaces, dots and dashes, or a chat_text)."""
     if value is None:
         return 'nil'
     if isinstance(value, bool):
@@ -54,7 +59,7 @@ def lua(value):
     if isinstance(value, (int, float)):
         return repr(value)
     if isinstance(value, str):
-        assert re.fullmatch(r"[\w .\-]*", value), value
+        assert re.fullmatch(r"[\w .\-]*|hex:[0-9a-f]*", value), value
         return "'" + value + "'"
     return '{' + ','.join(lua(v) for v in value) + '}'
 

@@ -30,6 +30,7 @@ A pump thread carries the page's requests (rows of the game's log) to the flow a
 lobby/state.lua (and to --state-mirror, which the Steam helper answers its pipe with)."""
 from dataclasses import dataclass
 import filecmp
+import dataclasses
 import json
 import re
 import sys
@@ -359,6 +360,7 @@ class LobbyGame:
         proc = subprocess.Popen(session.client_command(self.view, self.profile_id, self.lane, form.seed()),
                                 cwd=self.view, env=steam.client_environment(),
                                 startupinfo=session.no_activate_startup() if preview else None)
+        session.full_speed(proc)
         if getattr(self.o, 'display', None) or preview:
             place_window(proc, self.o, keep_focus_away=preview)
         return proc
@@ -763,7 +765,19 @@ def master_url(o, kit):
 
 
 def run(o, log=print):
-    """x4ls lobby for every kit without a server: see the module text."""
+    """x4ls lobby for every kit without a server: see the module text. With --player-closes, a session whose player
+    chose Back to the Multiplayer page on its ended page (the result's to_page) starts X4 again on the page: a new
+    lobby run without the first request (an X4 that ran a session holds its gate DLL, so a new game needs a new X4)."""
+    while True:
+        result = run_once(o, log)
+        if not (getattr(o, 'player_closes', False) and isinstance(result, dict) and result.get('to_page')):
+            return result
+        log('lobby: back to the Multiplayer page: X4 starts again on the page')
+        o = dataclasses.replace(o, request='', auto='', page_first=False)
+
+
+def run_once(o, log=print):
+    """One lobby: the page, a game, its session (run's loop starts the next one)."""
     if getattr(o, 'shots', None) and not getattr(o, 'page_preview', None):
         raise SystemExit('--shots needs --page-preview')
     if getattr(o, 'preview_pipe', False) and not getattr(o, 'page_preview', None):
@@ -906,7 +920,7 @@ def play_options(o, start):
     return session.Options(clients=start.clients, overlay=start.overlay, snapshot=start.snapshot,
                            ticks=last + session.PLAY_TAIL_TICKS, tick_hz=tick_hz, lookahead=lookahead, timeout=o.timeout,
                            width=o.width, height=o.height, play=True, stall_drop_ms=1000 * o.stall_drop,
-                           close_when_over=o.close_when_over, port=start.port)
+                           close_when_over=o.close_when_over, ended_waits=getattr(o, 'player_closes', False), port=start.port)
 
 
 def play_session(o, flow, lobby_game, start, relay, run_dir, log):
@@ -972,6 +986,7 @@ def late_join(o, flow, lobby_game, start, log):
                                       height=o.height, game=o.game, lanes=o.lanes, runs=o.runs,
                                       state=session.ROOT / '.local/x4ls-join' if same_pc else o.state,
                                       steam_fix=o.steam_fix, timeout=o.timeout, close_when_over=o.close_when_over,
+                                      player_closes=getattr(o, 'player_closes', False),
                                       same_pc=same_pc, running=running if in_place else None)
     try:
         if running is not None:

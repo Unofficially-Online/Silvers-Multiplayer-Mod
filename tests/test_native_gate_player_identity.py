@@ -510,6 +510,13 @@ class MdScriptTests(unittest.TestCase):
         owners = list(root.iter('set_owner'))
         self.assertEqual([o.get('overridenpc') for o in owners], [None, 'true'])
         self.assertIn('$ship == player.occupiedship', text)
+        # A saved ship handed to a slot with its NPC pilot holds the Wait order (as the session's piloted hulls), not the
+        # pilot's own default (the fixture's Recon undocked the ship under its player at the stand-up, rooms 28 Nov).
+        handed = [c for c in root.iter('do_else') if any(o.get('overridenpc') == 'true' for o in c.findall('set_owner'))]
+        self.assertEqual(len(handed), 1)
+        waits = [o for o in handed[0].iter('create_order') if o.get('id') == "'Wait'" and o.get('default') == 'true']
+        self.assertEqual(len(waits), 1)
+        self.assertIn('<do_if value="@$ship.pilot">', text)
         # Faction ids only through lookup.faction: no static reference to a pool faction.
         self.assertNotIn('faction.x4lan', text)
         results = set(re.findall(r"'(refused_[a-z_]+|applied|unchanged)'", text))

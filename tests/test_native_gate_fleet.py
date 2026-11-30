@@ -37,8 +37,13 @@ class NativeFleetTests(unittest.TestCase):
         self.lua.execute('commander=nil')
         self.assertEqual(self.sample(),'FLEET_1;0;none;0')
 
-    def test_unknown_self_or_malformed_native_relationship_fails_closed(self):
-        for change in ('commander=999','commander=103','group=11',"assignment='bad;field'",'assignment=nil'):
+    def test_a_commander_outside_the_fixture_is_x_never_a_stop(self):
+        # a player's own ship (or a station, any ship) as the commander of a fleet ship that is a fixture actor
+        self.lua.execute('commander=999')
+        self.assertEqual(self.sample(),'FLEET_1;x;defence;1')
+
+    def test_self_or_malformed_native_relationship_fails_closed(self):
+        for change in ('commander=103','group=11',"assignment='bad;field'",'assignment=nil'):
             with self.subTest(change=change):
                 self.setUp();self.lua.execute(change)
                 with self.assertRaises(Exception):self.sample()

@@ -1,0 +1,900 @@
+-- Chat between the players in game (native_gate_chat, ON BY DEFAULT): the HUD box, the chat key, the edit box, the
+-- system lines and the test ops. The text rules, the wire and the section are native_gate_chat_core.lua; the probe
+-- registers the section (X4LAN_CHAT.start) and calls X4LAN_CHAT.update every UI frame.
+--
+-- What a player sees: the last lines of the session in a small box low on the left of the screen, each sender's name in
+-- the colour of its slot (the players' colours, X4LAN_UI_REPLAY_CORE.PLAYER_PALETTE: the same on the HUD, the radar
+-- and the map, colours X4 does not use), every line fading after 12 seconds. The chat key
+-- (by default '/', the key left of the right Shift on a US keyboard; X4 9.00 binds no action to it in any default
+-- profile, while Enter is X4's interaction key) opens an edit box under the lines with every recent line shown again;
+-- Enter sends, Esc closes. While the box is open X4's player controls are off (the box's frame has playerControls false,
+-- as X4's own chat window while typing), so typing neither flies the ship nor triggers X4's keys. It works in flight, on
+-- foot, over X4's menus and the Multiplayer session page (layer 3, X4's chat window layer, drawn over the menus' layers 4
+-- to 6, and of view type 'Chat', which a menu that opens does not clear). /me <action> and /name <your name> are commands.
+-- The key is read through the gate (gate.ui_key, lockstep_ui_keys.h: X4's UI Lua reaches no user32), in the window that
+-- has the focus only. X4's view holds 5 frames: a menu that needs the fifth (live: the map with its question dialog while
+-- X4's tutorial hint box shows) takes it from the chat, which comes back when the menu closes (row CHAT_YIELD).
+-- System lines in the same box: a drop-in player's handover ("joined", the same tick on every client), a player that left
+-- (the lobby's list of a netplay session) or was dropped (the relay's drop mask), the session's end on this client.
+-- Death lines ("Tobi was killed by the Tide", "Mara was killed by K of Xenon", "Vex was killed by Kessa", "Kessa died"):
+-- when a player's ship dies, every client writes the same line at the same tick (M.death_frame, from the probe's death
+-- frame: the gate's die:k / lost:k and X4's KillEvent for that ship, gate.pilot_death_cause). The cause and the line are
+-- native_gate_chat_core.lua's K.death_cause / K.death_line; the names are X4's on this client (the killer's ship and its
+-- owner, a player's chat name, the sector, the Tide's own text {30251,1}). Off with native_gate_chat = {deaths = false}.
+--
+-- Nothing here reaches the simulation: the frame and its widgets are UI only (no OpenMenu, so no UI-triggered MD event;
+-- no cell has a uiTriggerID), and the lines travel as the presentation-only 'chat' input section.
+-- Rows (NATIVE_GATE): CHAT_ARMED, CHAT/CHAT_EVENT (the section's), CHAT_LOCAL (a system line of this client only),
+-- CHAT_INPUT (open/send/close), CHAT_SHOWN (the frame displayed), CHAT_FRAME_ERROR, CHAT_DEATH (a death's facts: the
+-- tick the gate saw it, X4's kill method and killer, the cause's tick, the ship, where).
+X4LAN_CHAT_SAVED=X4LAN_CHAT_SAVED or {}   -- ui.xml's savedvariable (storage userdata): the name a player chose with /name
+X4LAN_CHAT={SCRIPT_OPS={chat=true,chat_me=true,chat_name=true,chat_open=true,chat_type=true,chat_send=true,chat_close=true,
+ chat_look=true,chat_key=true,chat_notice=true}}
+local M=X4LAN_CHAT
+M.LAYER=3                    -- X4's chat window layer (ego_chatwindow): over the menus (4..6), under context menus (2)
+M.VIEW_TYPE='Chat'           -- a menu that opens clears the views of type 'Helper' only
+M.MENU_NAME='X4LAN_ChatMenu'
+M.LINES,M.LINES_OPEN=7,12    -- lines on the HUD; lines while the edit box is open
+M.SHOW_S,M.FADE_S=12,3       -- a line shows this long, then fades out over this long
+M.BACKLOG=60                 -- lines kept for the open box
+M.FONT,M.FONTSIZE='Zekton outlined',10
+M.ROW_HEIGHT=18
+M.X,M.BOTTOM,M.WIDTH=0.015,0.74,0.32   -- fractions of the view: the box's left, its bottom, its width
+M.DROP_FRAMES,M.LOBBY_FRAMES,M.PIPE_FRAMES=60,300,600
+-- The players' colours by slot ({r,g,b}): the palette of native_gate_ui_replay_core.lua (loaded before this file in a
+-- session overlay), the same eight here for a chat alone (a test asserts they are equal).
+M.SLOT_COLORS=(type(X4LAN_UI_REPLAY_CORE)=='table' and X4LAN_UI_REPLAY_CORE.PLAYER_PALETTE) or {
+ {name='lime',r=190,g=245,b=0},{name='violet',r=165,g=85,b=235},{name='rose',r=255,g=60,b=135},{name='mint',r=90,g=235,b=170},
+ {name='lavender',r=195,g=170,b=255},{name='teal',r=0,g=160,b=120},{name='indigo',r=95,g=100,b=255},{name='raspberry',r=200,g=40,b=110}}
+M.KEY_SCAN=0x35              -- the scan code of '/' (X4's INPUT_KEYCODE_SLASH, unbound): the same physical key on any layout
+M.VK_OEM_2,M.VK_CONTROL,M.VK_MENU=0xbf,0x11,0x12
+
+local K
+local function log(text) pcall(DebugError,'[X4LAN] NATIVE_GATE '..text) end
+M.log=log
+function M.now()
+ if M.clock then return M.clock() end
+ if type(GetCurRealTime)=='function' then return GetCurRealTime() end
+ if type(getElapsedTime)=='function' then return getElapsedTime() end
+ return 0
+end
+local function ffi_lib()
+ if M.ffi==nil then
+  local ok,f=pcall(require,'ffi')
+  M.ffi=ok and f or false
+  if M.ffi then
+   for _,line in ipairs({'bool IsStartmenu(void);','float GetTextWidth(const char*const text, const char*const fontname, const float fontsize);',
+     'void* GetForegroundWindow(void);','unsigned long GetWindowThreadProcessId(void* hwnd, unsigned long* pid);',
+     'unsigned long GetCurrentProcessId(void);','short GetAsyncKeyState(int vk);','unsigned int MapVirtualKeyW(unsigned int code, unsigned int map);',
+     'void SetEditBoxText(const int editboxid, const char* text);','short VkKeyScanW(unsigned short ch);',
+     'typedef uint64_t UniverseID;','UniverseID GetContextByClass(UniverseID componentid, const char* classname, bool includeself);',
+     'bool IsComponentClass(UniverseID componentid, const char* classname);'}) do
+    pcall(M.ffi.cdef,line)
+   end
+  end
+ end
+ return M.ffi or nil
+end
+local function C_call(name,...)
+ local f=ffi_lib()
+ if not f then return false end
+ local args={...}
+ return pcall(function() return f.C[name](unpack(args)) end)
+end
+
+-- The menu table X4's Helper draws the frame for: registered with Helper (rows, scripts) but kept out of Menus, so no
+-- loop over the open menus counts it (the probe's ended page, the UI replay's menu checks).
+local function menu()
+ if M.menu then return M.menu end
+ local m={name=M.MENU_NAME,frames={}}
+ if type(Helper)=='table' and type(Helper.registerMenu)=='function' then Helper.registerMenu(m) end
+ m.frames=m.frames or {}
+ function m.viewCreated(layer,...)
+  if layer==M.LAYER then M.tables={...} end
+ end
+ -- X4 closes the frame: Esc on the open box (its default interactions), or the view of another menu cleared it.
+ function m.onCloseElement(why,layer)
+  if layer~=nil and layer~=M.LAYER then return end
+  M.shown,M.frame,M.tables=nil,nil,nil
+  if M.input then M.close_input('closed') end
+ end
+ function m.cleanup() end
+ M.menu=m
+ return m
+end
+
+-- ---------------------------------------------------------------------------------------------------------------------
+-- Lines
+
+-- A line: {segments = {{text, color id or {r,g,b}}, ...}, color (the text's colour id), at (real seconds), kind}.
+local function slot_color(k) return M.SLOT_COLORS[((tonumber(k) or 1)-1)%#M.SLOT_COLORS+1] end
+local function line_of(e)
+ local name={e.name,slot_color(e.slot)}
+ if e.kind=='say' then return {segments={name,{': '..e.text,'text_normal'}},color='text_normal'} end
+ if e.kind=='me' then return {segments={{'* ','text_normal'},name,{' '..e.text,'text_normal'}},color='text_normal'} end
+ if e.kind=='name' then
+  return {segments={{e.text,slot_color(e.slot)},{' is now called ','text_lowlight'},name,{'.','text_lowlight'}},color='text_lowlight'}
+ end
+ if e.kind=='joined' then return {segments={name,{' joined the game.','text_lowlight'}},color='text_lowlight'} end
+ if e.kind=='died' and e.death then
+  local d,segments=e.death,{}
+  for _,p in ipairs(K.death_line(d,e.name,d.by and M.section and M.section.name_of(d.by))) do
+   local c=p[2]=='victim' and slot_color(e.slot) or p[2]=='player' and slot_color(d.by) or p[2]=='name' and 'text_normal' or 'text_lowlight'
+   segments[#segments+1]={p[1],c}
+  end
+  return {segments=segments,color='text_lowlight',kind='died'}
+ end
+ return {segments={{tostring(e.text),'text_lowlight'}},color='text_lowlight'}
+end
+local function width_of(text)
+ if M.measure then return M.measure(text) end
+ local f=ffi_lib()
+ local size=type(Helper)=='table' and Helper.scaleFont and Helper.scaleFont(M.FONT,M.FONTSIZE) or M.FONTSIZE
+ if f then
+  local ok,w=pcall(function() return f.C.GetTextWidth(text,M.FONT,size) end)
+  if ok and type(w)=='number' then return w end
+ end
+ return 0.6*size*#text
+end
+-- The line's rows within the box's width: words kept whole where they fit, a word wider than a row cut; each row a list
+-- of {text, colour} pieces. Continuation rows start with two spaces.
+local function wrap(line,width)
+ local rows,row,used={},{},0
+ local function trim(r) if #r>0 then r[#r][1]=r[#r][1]:gsub(' +$','') end end
+ local function flush() trim(row);rows[#rows+1]=row;row={{'  ','text_normal'}};used=width_of('  ') end
+ local function put(piece,color)
+  local w=width_of(piece)
+  if used+w>width and used>width_of('  ')+1 and #row>0 then
+   flush()
+   piece=piece:gsub('^ +','')
+   w=width_of(piece)
+  end
+  while w>width-used and #piece>1 do   -- a word wider than a row: cut at a character
+   local cut=#piece
+   while cut>1 and width_of(piece:sub(1,cut))>width-used do cut=cut-1 end
+   while cut>1 and piece:byte(cut+1) and piece:byte(cut+1)>=0x80 and piece:byte(cut+1)<0xc0 do cut=cut-1 end
+   row[#row+1]={piece:sub(1,cut),color};flush()
+   piece=piece:sub(cut+1);w=width_of(piece)
+  end
+  row[#row+1]={piece,color};used=used+w
+ end
+ for _,s in ipairs(line.segments) do
+  for word in tostring(s[1]):gmatch('%s*[^%s]+%s*') do put(word,s[2]) end
+  if not tostring(s[1]):find('[^%s]') and s[1]~='' then put(s[1],s[2]) end
+ end
+ if #row>0 then trim(row);rows[#rows+1]=row end
+ return rows
+end
+local function add(line)
+ line.at=M.now()
+ M.lines[#M.lines+1]=line
+ while #M.lines>M.BACKLOG do table.remove(M.lines,1) end
+ M.changed=true
+end
+-- Every applied line and tick event (the section's on_entry: inside the step's apply, so only tables here).
+function M.on_entry(e)
+ add(line_of(e))
+end
+-- A system line of this client only (not in the history: it is not the same on every client).
+function M.notice(text,color,kind)
+ if not M.started then return end
+ log('CHAT_LOCAL kind='..(kind or 'notice')..' text='..K.pct(text))
+ add({segments={{text,color or 'text_lowlight'}},color=color or 'text_lowlight',kind=kind or 'notice'})
+end
+local function name_of(k) return M.section and M.section.name_of(k) or K.default_name(k) end
+
+-- ---------------------------------------------------------------------------------------------------------------------
+-- Sending
+
+-- This client's line: kind 'say' or 'me', the text, an optional name (a test op's). Returns true or false and why.
+function M.say(kind,text,name)
+ if not M.started then return false,'not_started' end
+ if M.ended then M.notice('The session has ended: nobody receives this.');return false,'ended' end
+ if name and K.clean_name(name)~='' then M.name=K.clean_name(name) end
+ local ok,why=M.section.say(kind,text,M.name)
+ if not ok then
+  if why=='rate' or why=='busy' then M.notice('Slow down: at most '..K.SEND_MAX..' lines in '..K.SEND_WINDOW_S..' seconds.') end
+  return false,why
+ end
+ if why=='cut' then M.notice('Your line was cut to '..K.TEXT_CHARS..' characters.') end
+ return true,why
+end
+-- /name: this client's name from now on, told to the others (and kept in this profile for the next session).
+function M.set_name(name)
+ name=K.clean_name(name)
+ if name=='' then M.notice('A name needs letters or digits.');return false,'name' end
+ if name==M.name then return true end
+ local ok,why=M.section.say('name',nil,name)
+ if not ok then return false,why end
+ M.name=name
+ X4LAN_CHAT_SAVED.name=name
+ return true
+end
+-- What the edit box sends: a line, or a command.
+function M.submit(text)
+ text=K.clean(text)
+ if text=='' then return false,'empty' end
+ local command,rest=text:match('^/(%S*)%s*(.*)$')
+ if not command then return M.say('say',text) end
+ command=command:lower()
+ if command=='me' then return M.say('me',rest) end
+ if command=='name' or command=='nick' then return M.set_name(rest) end
+ if command=='help' or command=='?' or command=='' then
+  M.notice('Chat: Enter sends, Esc closes. /me <action>, /name <your name>.')
+  return true,'help'
+ end
+ M.notice('Unknown command /'..command..'. Try /help.')
+ return false,'command'
+end
+
+-- ---------------------------------------------------------------------------------------------------------------------
+-- The frame
+
+local function color(id,alpha)
+ local c=type(id)=='table' and id or type(Color)=='table' and Color[id] or nil   -- a slot's colour is its own {r,g,b}
+ if type(c)~='table' then c={r=255,g=255,b=255,a=100} end
+ return {r=c.r,g=c.g,b=c.b,a=(c.a or 100)*alpha,glow=c.glow}
+end
+local function color_text(id,alpha)
+ local c=color(id,alpha)
+ return string.format('\027#%02x%02x%02x%02x#',math.floor(c.a*255/100+0.5),c.r,c.g,c.b)
+end
+local function alpha_of(line,t)
+ if M.input then return 1 end
+ local age=t-(line.at or t)
+ if age<=M.SHOW_S then return 1 end
+ return math.max(0,1-(age-M.SHOW_S)/M.FADE_S)
+end
+local function box_width()
+ local w=(Helper and Helper.viewWidth or 1920)*M.WIDTH
+ return math.floor(math.max(320,math.min(w,(Helper and Helper.scaleX and Helper.scaleX(640)) or 640)))
+end
+local function text_width()
+ return box_width()-2*((Helper and Helper.standardTextOffsetx) or 5)-8
+end
+-- The rows to show now, bottom-aligned in `count` slots: {text (with X4's inline colours), alpha}.
+local function view_rows(t,count)
+ local rows={}
+ local width=text_width()
+ for i=#M.lines,1,-1 do
+  local line=M.lines[i]
+  local a=alpha_of(line,t)
+  if a<=0 then break end   -- older lines are older still
+  if line.width~=width then line.rows=wrap(line,width);line.width=width end
+  for j=#line.rows,1,-1 do
+   table.insert(rows,1,{pieces=line.rows[j],alpha=a,color=line.color})
+   if #rows>=count then break end
+  end
+  if #rows>=count then break end
+ end
+ local out={}
+ for i=1,count-#rows do out[i]=false end
+ for _,r in ipairs(rows) do out[#out+1]=r end
+ return out
+end
+function M.row_text(i)
+ local r=M.rows and M.rows[i]
+ if not r then return '' end
+ local parts={}
+ for _,p in ipairs(r.pieces) do parts[#parts+1]=color_text(p[2],r.alpha)..p[1] end
+ return table.concat(parts)..'\027X'
+end
+function M.row_color(i)
+ local r=M.rows and M.rows[i]
+ return color(r and r.color or 'text_normal',r and r.alpha or 0)
+end
+local function any_visible(t)
+ local last=M.lines[#M.lines]
+ return last~=nil and alpha_of(last,t)>0
+end
+-- Our view entry, as X4's view helper keeps it: 'ours', another menu's on our layer ('other': we keep out of its way),
+-- 'none', or 'unknown' (no view helper to ask).
+local function layer_owner()
+ if type(View)~='table' or type(View.menus)~='table' then return 'unknown' end
+ for _,v in ipairs(View.menus) do
+  if v.id=='Helper'..M.LAYER then return v.name==M.MENU_NAME and 'ours' or 'other' end
+ end
+ return 'none'
+end
+local function room()
+ if type(View)~='table' or not View.currentFrames or not View.maxFrames then return true end
+ return layer_owner()=='ours' or View.currentFrames+1<=View.maxFrames
+end
+local function build(mode)
+ local m=menu()
+ local open=mode=='input'
+ local count=open and M.LINES_OPEN or M.LINES
+ local width=box_width()
+ local x=math.floor((Helper.viewWidth or 1920)*M.X)
+ local bottom=math.floor((Helper.viewHeight or 1080)*M.BOTTOM)
+ if m.frames and m.frames[M.LAYER] then Helper.clearDataForRefresh(m,M.LAYER) end
+ local frame=Helper.createFrameHandle(m,{layer=M.LAYER,x=x,y=0,width=width,height=bottom,standardButtons={},
+  startAnimation=false,blurBackground=false,playerControls=not open,useMiniWidgetSystem=not open,keepHUDVisible=true,
+  keepCrosshairVisible=not open,enableDefaultInteractions=open,closeOnUnhandledClick=false,viewHelperType=M.VIEW_TYPE})
+ if open then frame:setBackground('solid',{color=Color and Color.chat_background or nil}) end
+ local lines=frame:addTable(1,{tabOrder=0,x=0,y=0,width=width,highlightMode='off',reserveScrollBar=false,borderEnabled=false})
+ for i=1,count do
+  local row=lines:addRow(false,{})
+  row[1]:createText(function() return M.row_text(i) end,{font=M.FONT,fontsize=M.FONTSIZE,minRowHeight=M.ROW_HEIGHT,
+   color=function() return M.row_color(i) end})
+ end
+ local box
+ if open then
+  box=frame:addTable(1,{tabOrder=1,x=0,y=lines:getVisibleHeight()+(Helper.borderSize or 3),width=width,highlightMode='off',
+   reserveScrollBar=false})
+  local row=box:addRow(true,{fixed=true})
+  row[1]:createEditBox({height=Helper.standardButtonHeight or 23,description='Chat',
+   defaultText='Say something to the other players',maxChars=K.TEXT_CHARS,selectTextOnActivation=false}):setText(M.draft or '',{})
+  row[1].handlers.onTextChanged=function(_,text) if type(text)=='string' then M.draft=text end end
+  row[1].handlers.onEditBoxDeactivated=function(_,text,_,confirmed,by_click) M.deactivated(text,confirmed,by_click) end
+  local hint=box:addRow(false,{})
+  hint[1]:createText('Enter: send    Esc: close    /me, /name, /help',{font=M.FONT,fontsize=M.FONTSIZE-1,color=Color and Color.text_lowlight or nil})
+ end
+ -- The frame as high as its tables (X4 knows a table's height before it is shown), its bottom where the box sits.
+ local height=lines:getVisibleHeight()
+ if box then height=height+(Helper.borderSize or 3)+box:getVisibleHeight() end
+ height=math.min(bottom,height+(Helper.borderSize or 3))
+ frame.properties.height=height
+ frame.properties.y=math.max(0,bottom-height)
+ M.tables=nil
+ -- frame:display() closes a minimized menu (Helper.closeMinimizedMenus): a chat line must not do that.
+ local minimized=Helper.minimizedMenu
+ Helper.minimizedMenu=nil
+ local ok,why=pcall(frame.display,frame)
+ Helper.minimizedMenu=minimized
+ if not ok then error(why,0) end
+ M.frame=frame
+ return count
+end
+function M.display(mode)
+ if layer_owner()=='other' or not room() then return false end   -- another menu's frame on our layer, or a full view
+ if (M.failures or 0)>=3 and (M.frames or 0)<(M.retry_at or 0) then return false end
+ local ok,count=pcall(build,mode)
+ if ok and layer_owner()=='none' then ok,count=false,'the view helper did not take the frame' end   -- Helper refused it (its row)
+ if not ok then
+  M.failures=(M.failures or 0)+1
+  if M.failures>=3 then M.retry_at=(M.frames or 0)+600 end   -- a frame X4 refuses again and again: tried every 10 s
+  log('CHAT_FRAME_ERROR mode='..mode..' '..tostring(count))
+  M.shown,M.frame=nil,nil
+  return false
+ end
+ M.failures=0
+ M.shown=mode
+ if mode=='input' then M.activate=(M.frames or 0)+1 end   -- the box is activated in the next frame (as X4's chat window)
+ M.shows=(M.shows or 0)+1
+ if M.shows<=20 or M.shows%100==0 then log('CHAT_SHOWN mode='..mode..' rows='..count..' lines='..#M.lines..' count='..M.shows) end
+ return true
+end
+function M.hide()
+ if M.shown and M.menu and layer_owner()=='ours' then pcall(Helper.clearFrame,M.menu,M.LAYER) end
+ M.shown,M.frame,M.tables=nil,nil,nil
+end
+
+-- ---------------------------------------------------------------------------------------------------------------------
+-- The edit box
+
+function M.open_input(by)
+ if not M.started or M.input then return false end
+ M.input=true
+ M.opened_by=by
+ log('CHAT_INPUT open by='..tostring(by))
+ M.changed=true
+ return true
+end
+function M.close_input(why)
+ if not M.input then return end
+ M.input=false
+ log('CHAT_INPUT close by='..tostring(why))
+ if why~='click' then M.draft='' end
+ M.changed=true
+end
+-- X4 ends the box: Enter (confirmed), Esc (not confirmed), a click elsewhere (confirmed by the click).
+function M.deactivated(text,confirmed,by_click)
+ if type(text)=='string' then M.draft=text end
+ if confirmed and not by_click then
+  local typed=M.draft or ''
+  M.draft=''
+  if K.clean(typed)~='' then
+   local ok,why=M.submit(typed)
+   log('CHAT_INPUT send chars='..#K.codepoints(K.clean(typed))..' ok='..tostring(ok)..(why and ' why='..tostring(why) or ''))
+  end
+  M.close_input('enter')
+ elseif confirmed then
+  M.close_input('click')
+ else
+  M.close_input('esc')
+ end
+end
+
+-- ---------------------------------------------------------------------------------------------------------------------
+-- The chat key
+
+-- The keyboard: the gate's gate.ui_key / gate.ui_key_map (lockstep_ui_keys.h: X4's UI Lua reaches only X4.exe's exports
+-- through ffi.C, never user32), else user32 through ffi.C where a Lua has it (tests), else none (no chat key: the box
+-- opens by the test ops only, said once in the log).
+local function key_map(code,map)
+ local g=M.gate
+ if g and type(g.ui_key_map)=='function' then
+  local ok,v=pcall(g.ui_key_map,code,map)
+  if ok and type(v)=='number' then return v end
+ end
+ local ok,v=C_call('MapVirtualKeyW',code,map)
+ if ok and type(v)=='number' then return v end
+ return nil
+end
+-- The virtual key: native_gate_chat.key (a virtual key code, or one character), else the '/' key by its scan code.
+function M.key_code(spec)
+ if type(spec)=='number' and spec>=1 and spec<=254 and spec%1==0 then return spec end
+ if type(spec)=='string' and #spec==1 then
+  local ok,vk=C_call('VkKeyScanW',spec:byte())
+  if ok and type(vk)=='number' and vk>=0 then return vk%256 end
+  return spec:upper():byte()
+ end
+ local vk=key_map(M.KEY_SCAN,1)   -- MAPVK_VSC_TO_VK
+ if vk and vk>0 then return vk end
+ return M.VK_OEM_2
+end
+function M.key_name(vk)
+ local c=key_map(vk,2)   -- MAPVK_VK_TO_CHAR (a dead key has its top bit set)
+ if c and c>32 and c<127 then return string.char(c) end
+ return 'the chat key'
+end
+local function focused()
+ local f=ffi_lib()
+ if not f then return false end
+ local ok,mine=pcall(function()
+  local window=f.C.GetForegroundWindow()
+  if window==nil then return false end
+  M.pid=M.pid or f.new('unsigned long[1]')
+  f.C.GetWindowThreadProcessId(window,M.pid)
+  return M.pid[0]==f.C.GetCurrentProcessId()
+ end)
+ return ok and mine==true
+end
+local function key_state(vk)
+ if M.keys then return M.keys(vk) end
+ if M.key_api=='gate' then
+  local ok,s=pcall(M.gate.ui_key,vk)
+  return ok and type(s)=='number' and s or 0
+ end
+ if M.key_api=='ffi' then
+  local ok,s=C_call('GetAsyncKeyState',vk)
+  if ok and type(s)=='number' then return s end
+ end
+ return 0
+end
+-- Which way the keyboard is read (row CHAT_KEY_API once): the gate's export, user32 through ffi.C, or none.
+local function key_api()
+ if M.gate and type(M.gate.ui_key)=='function' and pcall(M.gate.ui_key,M.VK_CONTROL) then return 'gate' end
+ local ok,s=C_call('GetAsyncKeyState',M.VK_CONTROL)
+ if ok and type(s)=='number' then return 'ffi' end
+ return 'none'
+end
+-- An X4 edit box of another menu is active (the map's search, a ship's name, the Multiplayer page's code box): the key
+-- types there and opens nothing. Helper's edit box scripts tell, wrapped once; with no menu open no box can be active.
+local function watch_edit_boxes()
+ if M.watching or type(Helper)~='table' or type(Helper.setEditBoxScript)~='function' then return end
+ M.watching=true
+ local stock=Helper.setEditBoxScript
+ Helper.setEditBoxScript=function(m,id,tableobj,row,col,script,textchanged,activated,cursor)
+  if m~=M.menu and type(m)=='table' then
+   local s,a=script or m.editboxUpdateText,activated or m.editBoxActivated
+   script=function(...) M.typing_elsewhere=nil;if s then return s(...) end end
+   activated=function(...) M.typing_elsewhere=true;if a then return a(...) end end
+  end
+  return stock(m,id,tableobj,row,col,script,textchanged,activated,cursor)
+ end
+end
+-- X4's view holds at most View.maxFrames (5) frames. A menu that needs them all (a 4-frame menu beside the hint box) must
+-- not fail because of the chat: its registration hides our frame first (it comes back once there is room).
+local function watch_view()
+ if M.view_watched or type(View)~='table' or type(View.registerMenu)~='function' then return end
+ M.view_watched=true
+ local stock=View.registerMenu
+ View.registerMenu=function(id,kind,callback,clear,descriptors,name,properties)
+  if id~='Helper'..M.LAYER and M.shown and View.currentFrames and View.maxFrames and layer_owner()=='ours' then
+   local n,replaced=0,0
+   for _ in pairs(descriptors or {}) do n=n+1 end
+   for _,v in ipairs(View.menus or {}) do if v.id==id then replaced=v.numframes or 0 end end
+   if n+View.currentFrames-replaced>View.maxFrames then
+    log('CHAT_YIELD view='..tostring(id)..' frames='..n)
+    M.hide()
+   end
+  end
+  return stock(id,kind,callback,clear,descriptors,name,properties)
+ end
+end
+local HUD_MENUS={TopLevelMenu=true,DockedMenu=true}
+local function a_menu_open()
+ for _,m in ipairs(type(Menus)=='table' and Menus or {}) do
+  if type(m)=='table' and m.shown and not HUD_MENUS[m.name] then return true end
+ end
+ return false
+end
+-- Every frame: the key's press (down now and not at the last frame, or tapped between two frames: the low bit) opens the
+-- box, in the window that has the focus, without Ctrl or Alt, when no other edit box takes the keys.
+function M.poll_key()
+ local s=key_state(M.key)
+ local down=s<0 or (s%65536)>=32768
+ local tapped=s%2==1
+ local was=M.key_down
+ M.key_down=down
+ if was==nil then return false end   -- the first read only primes the state (an old press's low bit opens nothing)
+ if M.input or not ((down and not was) or (tapped and not down and not was)) then return false end
+ if not (M.keys or M.key_api=='gate' or focused()) then return false end   -- the gate's read is the foreground's only
+ local function held(vk) local v=key_state(vk);return v<0 or (v%65536)>=32768 end
+ if held(M.VK_CONTROL) or held(M.VK_MENU) then return false end
+ if M.typing_elsewhere then
+  if a_menu_open() then return false end
+  M.typing_elsewhere=nil
+ end
+ return M.open_input('key')
+end
+
+-- ---------------------------------------------------------------------------------------------------------------------
+-- System lines from the session
+
+-- The relay's drop mask (protocol 4: lockstep_lookahead.h's status ' dropped=<hex>'; protocol 5: gate.poll's dropped).
+function M.poll_drops()
+ local g=M.gate
+ if not g then return end
+ local mask
+ if type(g.lookahead_status)=='function' then
+  local ok,text=pcall(g.lookahead_status)
+  local hex=ok and type(text)=='string' and text:match('dropped=(%x+)')
+  mask=hex and tonumber(hex,16) or nil
+ end
+ if not mask and type(g.poll)=='function' then
+  local ok,s=pcall(g.poll)
+  mask=ok and type(s)=='table' and tonumber(s.dropped) or nil
+ end
+ mask=mask or 0
+ for k=1,M.clients do
+  local bit=2^(k-1)
+  if math.floor(mask/bit)%2==1 and not M.dropped[k] then
+   M.dropped[k]=true
+   if not M.left[k] and k~=M.slot then M.notice(name_of(k)..' dropped out of the game.','text_lowlight','dropped') end
+  end
+ end
+end
+-- A netplay session's lobby state (docs/NETPLAY.md: lobby/state.lua or the Steam helper's <pipe>-state): a player who
+-- was in its list and is no more has left.
+local function lobby_source()
+ local lobby=M.cfg and M.cfg.lobby
+ if type(lobby)~='table' then return nil end
+ if type(lobby.pipe)=='string' then return '\\\\.\\pipe\\'..lobby.pipe..'-state',true end
+ return './extensions/x4_lan_lab/lobby/state.lua',false
+end
+function M.poll_lobby()
+ local source=lobby_source()
+ if not source then return end
+ local ok,chunk=pcall(loadfile,source)
+ if not ok or type(chunk)~='function' then return end
+ local ran,state=pcall(chunk)
+ if not ran or type(state)~='table' or type(state.players)~='table' then return end
+ local now={}
+ for _,p in ipairs(state.players) do
+  local k=type(p)=='table' and tonumber(p.slot)
+  if k then now[k]=true end
+ end
+ if M.lobby_slots then
+  for k in pairs(M.lobby_slots) do
+   if not now[k] and k~=M.slot and not M.left[k] then
+    M.left[k]=true
+    if not M.dropped[k] then M.notice(name_of(k)..' left the game.','text_lowlight','left') end
+   end
+  end
+ end
+ for k in pairs(now) do M.left[k]=nil end
+ M.lobby_slots=now
+end
+-- The session's end on this client (the probe's mp_menu block: its title and text).
+function M.session_ended(title,text)
+ if not M.started or M.ended then return end
+ M.ended=true
+ M.notice(tostring(title or 'The multiplayer session has ended.')..(text and ' '..tostring(text) or ''),'text_warning','ended')
+end
+-- A drop-in player's handover (the probe's join client, every client at the same record): a line of the history.
+function M.joined(k,tick)
+ if M.started and M.section then
+  M.left[k],M.dropped[k]=nil,nil
+  M.section.event(tonumber(tick) or M.section.applied,'joined',k)
+ end
+end
+function M.join_aborted(k,reason)
+ if M.started and reason=='dropped' and not M.dropped[k] and k~=M.slot then
+  M.dropped[k]=true
+  M.notice(name_of(k)..' dropped out of the game.','text_lowlight','dropped')
+ end
+end
+
+-- ---------------------------------------------------------------------------------------------------------------------
+-- Death lines: every client, from the probe's death frame of each tick (the same events at the same tick everywhere)
+
+M.DEATH_WAIT=10      -- ticks a death waits for X4's KillEvent of its ship (X4 may deliver it after the pass that saw the death)
+M.DEATH_BEFORE=90    -- a kill noted at most this many ticks before the death is that death's
+M.SECTOR_EVERY=30    -- each player's sector is noted every second (where a ship died, for the Tide and a hazard)
+-- Parts of space that are no killer of their own: X4 names the sector as the killer of a region's damage field (live,
+-- 27 Nov: the Tide's kills in Avarice I and IV, method 6, killer the sector).
+M.SPACE_CLASSES={'region','zone','sector','cluster','galaxy','celestialbody','highway'}
+local function lua_id(n) return ConvertStringToLuaID(string.format('%.0f',n)) end
+local function component(n)
+ if type(n)~='number' or n<=0 then return nil end
+ local ok,id=pcall(lua_id,n)
+ if not ok then return nil end
+ if type(IsValidComponent)=='function' then
+  local valid,yes=pcall(IsValidComponent,id)
+  if not valid or not yes then return nil end
+ end
+ return id
+end
+local function data(n,key)
+ local id=component(n)
+ if not id or type(GetComponentData)~='function' then return nil end
+ local ok,v=pcall(GetComponentData,id,key)
+ return ok and v or nil
+end
+local function context(n,class)
+ local f=ffi_lib()
+ if not f then return nil end
+ local ok,v=pcall(function() return f.C.GetContextByClass(f.new('UniverseID',n),class,true) end)
+ v=ok and tonumber(v) or nil
+ return v and v>0 and v or nil
+end
+local function is_class(n,class)
+ local f=ffi_lib()
+ if not f then return false end
+ local ok,v=pcall(function() return f.C.IsComponentClass(f.new('UniverseID',n),class) end)
+ return ok and v==true
+end
+local function ship_of(k)
+ local g=M.gate
+ if not (g and type(g.pilot_ship)=='function') then return nil end
+ local ok,v=pcall(g.pilot_ship,k)
+ return ok and tonumber(v) or nil
+end
+-- Each player's sector (macro and name), noted every M.SECTOR_EVERY ticks on every client.
+function M.note_sectors()
+ if type(GetComponentData)~='function' then return end
+ for k=1,M.clients do
+  local ship=component(ship_of(k) or 0)
+  local ok,sector=false,nil
+  if ship then ok,sector=pcall(GetComponentData,ship,'sectorid') end
+  if ok and sector then
+   local found,macro,name=pcall(GetComponentData,sector,'macro','name')
+   if found and macro then M.sectors[k]={macro=tostring(macro),name=tostring(name or '')} end
+  end
+ end
+end
+-- The cause of slot k's last kill: {tick, method, killer, ship, count, dead} or nil (gate.pilot_death_cause).
+function M.cause_of(k)
+ local g=M.gate
+ if not (g and type(g.pilot_death_cause)=='function') then return nil end
+ local ok,tick,method,killer,ship,count,dead=pcall(g.pilot_death_cause,k)
+ if not ok or type(tick)~='number' then return nil end
+ return {tick=tick,method=method,killer=killer,ship=ship,count=count,dead=dead}
+end
+-- The facts of a death (K.death_cause) as X4 has them now. p: {slot, tick, lost}; cause: M.cause_of's, or nil.
+function M.death_facts(p,cause)
+ local f={lost=p.lost,method=cause and cause.method}
+ local killer=cause and cause.killer or 0
+ if killer>0 then
+  if not component(killer) then f.killer='gone'
+  else
+   local own=context(killer,'defensible') or killer   -- a turret's or a weapon's ship or station
+   local dead=cause.dead and cause.dead>0 and cause.dead or cause.ship
+   if own==dead or own==cause.ship then f.self=true end
+   for j=1,M.clients do
+    if not f.self and own==ship_of(j) then f.by=j end
+   end
+   if f.by==p.slot then f.by,f.self=nil,true end
+   local space=false
+   for _,c in ipairs(M.SPACE_CLASSES) do if is_class(killer,c) then space=true end end
+   if space and own==killer then
+    f.killer='env'
+    -- X4 names the sector a region's damage field lies in as the killer (the Tide: Avarice IV, owner Riptide Rakers;
+    -- the base game's radiation: The Void): where it happened, before the noted sector
+    if is_class(killer,'sector') then f.where={macro=tostring(data(killer,'macro') or ''),name=tostring(data(killer,'name') or '')} end
+   else
+    f.killer='known'
+    f.who=tostring(data(own,'name') or '')
+    f.of=tostring(data(own,'ownername') or '')
+    local owner=data(own,'owner')
+    if owner and type(GetFactionData)=='function' then
+     local ok,short=pcall(GetFactionData,owner,'shortname')
+     f.short=ok and short and tostring(short) or nil
+    end
+   end
+  end
+ end
+ if not M.sectors[p.slot] then M.note_sectors() end   -- a joiner's first second (its ship is the wreck now, if anything)
+ local s=f.where and f.where.macro~='' and f.where or M.sectors[p.slot]
+ f.where=nil
+ f.place=s and s.macro or nil   -- the row's at=
+ if s then
+  f.tide=s.macro:lower():sub(1,#K.TIDE_CLUSTER)==K.TIDE_CLUSTER
+  f.at=s.name
+ end
+ if f.tide and type(ReadText)=='function' then
+  local ok,text=pcall(ReadText,K.TIDE_TEXT[1],K.TIDE_TEXT[2])
+  f.tide_name=ok and text or nil
+ end
+ return f
+end
+local function death_line(p,cause,tick)
+ local f=M.death_facts(p,cause)
+ local d=K.death_cause(f)
+ log(string.format('CHAT_DEATH tick=%d slot=%d died=%d lost=%s method=%s killer=%.0f cause_tick=%s ship=%.0f kind=%s by=%s self=%s at=%s tide=%s code=%s',
+  tick,p.slot,p.tick,tostring(p.lost),tostring(cause and cause.method or '-'),cause and cause.killer or 0,tostring(cause and cause.tick or '-'),
+  cause and cause.ship or 0,tostring(f.killer or '-'),tostring(f.by or '-'),tostring(f.self or false),K.pct(f.place or '-'),
+  tostring(f.tide or false),d.code))
+ M.section.event(tick,'died',p.slot,d)
+end
+-- The probe's death frame (native_gate_probe.lua death_frame), every tick on every client: events is the gate's
+-- pilot_death_frame text of this tick ("die:2,suit:2"), or nil.
+function M.death_frame(tick,events)
+ if not (M.started and M.section and M.deaths) or type(tick)~='number' then return end
+ if tick%M.SECTOR_EVERY==0 then M.note_sectors() end
+ if type(events)=='string' then
+  for kind,k in events:gmatch('(%a+):(%d+)') do
+   if kind=='die' or kind=='lost' then
+    M.pending_deaths[#M.pending_deaths+1]={slot=tonumber(k),tick=tick,lost=kind=='lost'}
+   end
+  end
+ end
+ local i=1
+ while i<=#M.pending_deaths do
+  local p=M.pending_deaths[i]
+  local cause=M.cause_of(p.slot)
+  local dead=cause and cause.dead and cause.dead>0 and cause.dead or nil
+  local ours=cause and cause.tick>=p.tick-M.DEATH_BEFORE and (not dead or cause.ship==dead)
+  if ours or tick>=p.tick+M.DEATH_WAIT then
+   table.remove(M.pending_deaths,i)
+   death_line(p,ours and cause or nil,tick)
+  else i=i+1 end
+ end
+end
+
+-- ---------------------------------------------------------------------------------------------------------------------
+-- The frame's loop
+
+local function in_game()
+ if M.in_game_check then return M.in_game_check() end
+ local f=ffi_lib()
+ if not f then return true end
+ local ok,menu_up=pcall(function() return f.C.IsStartmenu() end)
+ return ok and menu_up==false
+end
+function M.update()
+ if not M.started then return end
+ M.frames=M.frames+1
+ if not in_game() then
+  if M.shown then M.hide() end
+  return
+ end
+ if not M.hinted and M.section.applied>0 then
+  M.hinted=true
+  if M.hint then M.notice('Press '..M.key_name(M.key)..' to chat with the other players.') end
+ end
+ M.poll_key()
+ if M.frames%M.DROP_FRAMES==0 then M.poll_drops() end
+ local _,pipe=lobby_source()
+ if M.frames%(pipe and M.PIPE_FRAMES or M.LOBBY_FRAMES)==0 then M.poll_lobby() end
+ local t=M.now()
+ local want=M.input and 'input' or (any_visible(t) and 'hud' or nil)
+ local owner=layer_owner()
+ if M.shown and (owner=='none' or owner=='other') then M.shown,M.frame,M.tables=nil,nil,nil end   -- cleared by X4 or taken
+ M.rows=view_rows(t,want=='input' and M.LINES_OPEN or M.LINES)
+ local sig={}
+ for i,r in ipairs(M.rows) do sig[i]=r and (tostring(r.pieces)..'@'..r.alpha) or '-' end
+ sig=table.concat(sig,'|')
+ if want~=M.shown then
+  if want then M.display(want) else M.hide() end
+  M.sig=sig
+ elseif M.shown and M.frame and sig~=M.sig then   -- new rows or a fade: the function cells read them again
+  M.sig=sig
+  local ok,why=pcall(M.frame.update,M.frame)
+  if not ok then log('CHAT_FRAME_ERROR update '..tostring(why));M.hide() end
+ end
+ M.changed=false
+ if M.activate and M.frames>=M.activate and M.tables and M.tables[2] then
+  M.activate=nil
+  local ok,why=pcall(Helper.activateEditBox,M.tables[2],1,1)
+  if not ok then log('CHAT_FRAME_ERROR activate '..tostring(why)) end
+ end
+end
+
+-- ---------------------------------------------------------------------------------------------------------------------
+-- Start (the probe, once the input multiplexer exists): the section adapter for input_section('chat', ...)
+
+-- o: cfg (X4LAN_CONFIG with the defaults applied), gate, slot, clients.
+function M.start(o)
+ K=assert(X4LAN_CHAT_CORE,'chat core missing (ui/native_gate_chat_core.lua)')
+ local cfg=o.cfg or {}
+ local spec=type(cfg.native_gate_chat)=='table' and cfg.native_gate_chat or {}
+ M.cfg,M.gate,M.slot,M.clients=cfg,o.gate,o.slot,o.clients
+ M.lines,M.dropped,M.left,M.frames,M.draft,M.input=M.lines or {},{},{},0,'',false
+ M.hint=spec.hint~=false
+ M.deaths=spec.deaths~=false          -- death lines (M.death_frame)
+ M.pending_deaths,M.sectors={},{}
+ local name=K.clean_name(cfg.native_gate_chat_name or '')
+ if name=='' then name=K.clean_name(X4LAN_CHAT_SAVED.name or '') end
+ if name=='' then name=K.default_name(o.slot) end
+ M.name=name
+ M.section=K.section{slot=o.slot,clients=o.clients,tick_hz=cfg.native_gate_tick_hz,log=log,on_entry=M.on_entry,now=M.now}
+ -- A drop-in player gets the last lines with its join package (every saver writes the same text).
+ if cfg.native_gate_join and type(X4LAN_JOIN_CORE)=='table' and type(X4LAN_JOIN_CORE.provide)=='function' then
+  X4LAN_JOIN_CORE.provide('chat',M.section.state_text,function(text)
+   M.section.restore_text(text)
+   for _,e in ipairs(M.section.restored or {}) do M.on_entry(e) end
+  end)
+ end
+ M.key_api=key_api()
+ M.key=M.key_code(spec.key)
+ log('CHAT_KEY_API '..M.key_api..' key=0x'..string.format('%02x',M.key)..' name='..K.pct(M.key_name(M.key)))
+ watch_edit_boxes()
+ watch_view()
+ M.started=true
+ log('CHAT_ARMED slot='..o.slot..' clients='..o.clients..' name='..K.pct(M.name)..' key=0x'..string.format('%02x',M.key)..
+  ' join='..tostring(cfg.native_gate_join and true or false)..' deaths='..tostring(M.deaths)..
+  ' causes='..tostring(M.gate~=nil and type(M.gate.pilot_death_cause)=='function'))
+ return M.section
+end
+
+-- ---------------------------------------------------------------------------------------------------------------------
+-- Test ops (native_gate_ui_replay_script, tools/dev/native_gate_ui_replay_core.lua K.script): a person's chat, scripted.
+--   {T,'chat',TEXT[,NAME]}   this client's player says TEXT (as NAME: the name of its lines from now on)
+--   {T,'chat_me',TEXT}       /me TEXT                   {T,'chat_name',NAME}   /name NAME
+--   {T,'chat_key'}           the chat key's press (the key's own path, without the keyboard)
+--   {T,'chat_open'}          the box opens              {T,'chat_type',TEXT}   TEXT in the open box (as typed)
+--   {T,'chat_send'}          Enter in the box           {T,'chat_close'}       Esc in the box
+--   {T,'chat_notice',TEXT}   a system line on this client only
+--   {T,'chat_look'}          read only: what the box holds and shows
+-- TEXT and NAME may be 'hex:<UTF-8 bytes in hex>' (any characters through plans that allow few).
+function M.script_call(e,tools)
+ local op=e[2]
+ local function text(i) return K and K.plan_text(e[i]) or e[i] end
+ if op=='chat' then return function() return tostring(M.say('say',text(3),e[4] and text(4))) end end
+ if op=='chat_me' then return function() return tostring(M.say('me',text(3))) end end
+ if op=='chat_name' then return function() return tostring(M.set_name(text(3))) end end
+ if op=='chat_key' then return function() return tostring(M.open_input('key')) end end
+ if op=='chat_open' then return function() return tostring(M.open_input('op')) end end
+ if op=='chat_type' then return function()
+   M.draft=text(3) or ''
+   local box=M.tables and M.tables[2]
+   if box and type(GetCellContent)=='function' then
+    local ok,cell=pcall(GetCellContent,box,1,1)
+    if ok and cell then C_call('SetEditBoxText',cell,M.draft) end
+   end
+   return 'typed='..#M.draft end end
+ if op=='chat_send' then return function()
+   if not M.input then return 'closed' end
+   M.deactivated(M.draft,true,false)
+   return 'sent' end end
+ if op=='chat_close' then return function()
+   if not M.input then return 'closed' end
+   M.deactivated(M.draft,false,false)
+   return 'closed' end end
+ if op=='chat_notice' then return function() M.notice(text(3) or '');return 'noticed' end end
+ if op=='chat_look' then return function()
+   local t=M.now()
+   local visible=0
+   for _,r in ipairs(view_rows(t,M.input and M.LINES_OPEN or M.LINES)) do if r then visible=visible+1 end end
+   local last=M.lines[#M.lines]
+   local said={}
+   if last then for _,p in ipairs(last.segments) do said[#said+1]=p[1] end end
+   -- where the player is (on foot: X4's first person view) and which menus are open, and the stock capture's count of
+   -- recorded inputs (lockstep_pilot_stock.h recorded=): typing in the open box must not add to it
+   local shown={}
+   for _,m in ipairs(type(Menus)=='table' and Menus or {}) do if type(m)=='table' and m.shown then shown[#shown+1]=tostring(m.name) end end
+   local fp=type(IsFirstPerson)=='function' and select(2,pcall(IsFirstPerson)) or nil
+   local recorded
+   if M.gate and type(M.gate.pilot_inputs_status)=='function' then
+    local ok,text=pcall(M.gate.pilot_inputs_status)
+    recorded=ok and type(text)=='string' and text:match(' recorded=(%-?%d+)') or nil
+   end
+   return 'lines='..#M.lines..' rows='..visible..' shown='..tostring(M.shown)..' input='..tostring(M.input)..' name='..K.pct(M.name)..
+    ' history='..#M.section.history..' firstperson='..tostring(fp)..' menus='..(#shown>0 and table.concat(shown,',') or '-')..
+    ' recorded='..tostring(recorded or '-')..' last='..K.pct(table.concat(said)) end end
+ error('unknown chat op '..tostring(op))
+end

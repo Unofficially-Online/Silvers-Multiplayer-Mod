@@ -88,6 +88,7 @@ static unsigned pilot_stock_slots; /* bit s-1: slot s is flown by stock piloting
 static int pslot_failed;          /* a slots 2..N invariant failed (lockstep_pilot_slots.h, stop reason 161) */
 static int pres_failed;           /* a presentation invariant failed (lockstep_pilot_present.h, stop reason 162) */
 static int pchair_failed;          /* the pilot chair of slots 2..N (lockstep_pilot_foot_slots.h, stop reason 226) */
+static int phelm_failed;           /* the NPC pilot at the seats of slots 2..N (lockstep_pilot_helm.h, stop reason 225) */
 static int ptele_failed;           /* X4's move of a slot's player on foot, the fail-safe (lockstep_pilot_teleport.h, stop reason 222) */
 static volatile LONG pres_open;   /* its scope is open: a slot scope refuses (lockstep_pilot_slots.h) */
 /* Ship death (lockstep_pilot_death.h, stop reason 163): armed, failed, bit s-1 = slot s has no ship, this pass's lookup. */
@@ -363,6 +364,7 @@ static int pilot_config_valid(unsigned count,unsigned source,unsigned delay,uint
 static int pilot_delay_covers(unsigned source,unsigned delay,unsigned lookahead) {
     return source!=PILOT_SOURCE_WIRE || delay>=PILOT_DELAY_MIN+lookahead;
 }
+static volatile LONG64 pilot_highway_ticks;static uint64_t pilot_highway_first;static unsigned pilot_highway_slot;   /* resolves as highway traffic */
 static int pilot_arm(const char *manifest,unsigned source,unsigned delay,uint64_t start,uint64_t stop,unsigned suppress) {
     uint64_t saved[PILOT_SLOTS];unsigned count=0;
     if(!pilot_parse_manifest(manifest,saved,&count) || !pilot_config_valid(count,source,delay,start,stop,suppress) ||
@@ -377,21 +379,15 @@ static int pilot_arm(const char *manifest,unsigned source,unsigned delay,uint64_
        !path_installed || !(path_options&1) || !world_identity_installed || (boot_options&REQUEST_OPTION) || request_installed ||
        InterlockedCompareExchange(&pilot_entry_owner,0,0)) return 0;
     memset(pilot_slots,0,sizeof(pilot_slots));memset(pilot_ring,0,sizeof(pilot_ring));memset(pilot_locals,0,sizeof(pilot_locals));
-    pilot_dropped=0;memset(pilot_drop_from,0,sizeof(pilot_drop_from));pilot_drop_skips=0;
+    pilot_dropped=0;memset(pilot_drop_from,0,sizeof(pilot_drop_from));pilot_drop_skips=0;pilot_highway_ticks=0;pilot_highway_first=0;pilot_highway_slot=0;
     for(unsigned i=0;i<count;i++) pilot_slots[i].saved=saved[i];
     pilot_slot_count=count;pilot_source=source;pilot_delay=delay;pilot_start=start;pilot_stop=stop;pilot_suppress=suppress;
     pilot_armed=1;pilot_stage="armed";return 1;
 }
-/* Saved IDs map one way only; resolve the single runtime ID once. */
-static uint64_t pilot_reverse(uint64_t saved) {
-    uint64_t runtime=0;unsigned matches=0;
-    if(!world_identities || !saved) return 0;
-    AcquireSRWLockShared(&world_identity_lock);
-    for(unsigned i=0;i<WORLD_IDENTITY_CAPACITY;i++)
-        if(world_identities[i].runtime && world_identities[i].saved==saved) {runtime=world_identities[i].runtime;++matches;}
-    ReleaseSRWLockShared(&world_identity_lock);
-    return matches==1?runtime:0;
-}
+/* Saved IDs map one way only: the single runtime ID with that saved ID (0 none or several); after the seal from the sorted
+ * index, before it a walk of the table (lockstep_world_identity.h world_identity_reverse). */
+static uint64_t pilot_reverse(uint64_t saved) {return world_identity_reverse(saved);}
+#define HIGHWAY_SHIP_CONTROLLER_VTABLE 0x2c3f090u   /* U::HighwayShipController (its kept controller at +0x80) */
 static volatile LONG64 pilot_bare;   /* stock slots resolved without a controller (hulls without an NPC pilot) */
 /* Where a slot's resolve stopped, for the status (slots status: resolve=slot:why). */
 static int pilot_resolve_stop(pilot_slot *s,const char *why) {s->why=why;return 0;}
@@ -436,6 +432,14 @@ static int pilot_resolve(pilot_slot *s,pilot_find_fn find,void *map,const void *
         void *vtable=NULL;
         if(read_local(controller,&vtable,8) && (vtable==(void*)(image+DOCK_CONTROLLER_VTABLE) || vtable==(void*)(image+UNDOCK_CONTROLLER_VTABLE))) {
             s->object=object;s->resolved=1;s->seen=1;s->player=player_object && object==player_object;s->why="docking";return 1;
+        }
+        /* ...and one that rides a highway as traffic (27 Nov, stop 161): X4 sets a HighwayShipController over the ship's own
+         * controller (0x5f0320) and keeps that one at +0x80 until the ship leaves (lockstep_pilot_slots.h pslot_call_begin). */
+        if(vtable==(void*)(image+HIGHWAY_SHIP_CONTROLLER_VTABLE)) {
+            s->object=object;s->resolved=1;s->seen=1;s->player=player_object && object==player_object;s->why="highway";
+            InterlockedIncrement64(&pilot_highway_ticks);   /* the stop row's slot_highway=first tick/slot/resolves */
+            if(!pilot_highway_first) {pilot_highway_first=stats.issued?stats.issued:1;pilot_highway_slot=(unsigned)(s-pilot_slots)+1u;}
+            return 1;
         }
     }
     if(why) return pilot_resolve_stop(s,why);
@@ -772,7 +776,7 @@ static int pilot_capture_native_controls(uint64_t tick,pilot_record *r,const cha
 /* 113 when a native-controls invariant failed, 155 a stock-piloting one, 161 one of the stock
  * slots 2..N, 162 their presentation, 164 the UI replay, 226 their pilot chair, 91 for every other pilot stop. */
 static unsigned pilot_stop_reason(void) {
-    return pnat_failed?(pnat_mode==PNAT_MODE_STOCK?(uirep_failed?164u:pchair_failed?226u:ptele_failed?222u:pfoot_failed?PFOOT_STOP_REASON:pres_failed?162u:pslot_failed?161u:pdeath_failed?163u:PSTK_STOP_REASON):PNAT_STOP_REASON):91u;
+    return pnat_failed?(pnat_mode==PNAT_MODE_STOCK?(uirep_failed?164u:pchair_failed?226u:phelm_failed?225u:ptele_failed?222u:pfoot_failed?PFOOT_STOP_REASON:pres_failed?162u:pslot_failed?161u:pdeath_failed?163u:PSTK_STOP_REASON):PNAT_STOP_REASON):91u;
 }
 /* The local ring keeps this client's proposed, not yet applied records with
  * their capture and apply ticks (presentation prediction input, later). */

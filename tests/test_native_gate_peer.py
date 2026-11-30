@@ -459,7 +459,11 @@ class RelayProcessPeerTests(unittest.TestCase):
                 deadline = time.time()+5
                 while time.time() < deadline:
                     if report_path.exists():
-                        result = json.loads(report_path.read_text())
+                        try:                                               # the relay may be writing it right now
+                            result = json.loads(report_path.read_text())  # (Windows: sharing violation; or half written)
+                        except (PermissionError, ValueError):
+                            time.sleep(.05)
+                            continue
                         if result['failure']:
                             break
                     time.sleep(.05)

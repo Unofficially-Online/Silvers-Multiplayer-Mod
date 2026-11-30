@@ -11,6 +11,9 @@
 
 Then: python tools/x4ls.py play --overlay DIR --snapshot SAVE (docs/PLAYTEST.md).
 
+The plans (--set native_gate_ui_replay_script=...): every canonical op (a fixture, K.CANONICAL) must be in every client's
+plan at the same tick with the same arguments, or nothing is built (tools/dev/native_gate_ui_replay_plans.py).
+
 Periodic saves (--save-every MINUTES, default 10; 0: none): every client saves the world at the same tick boundaries and
 plays on (native_gate_save_every, lockstep_periodic_save.h); x4ls play collects the files in RUN/saves, so a desync an hour
 in can be approached from a save minutes before it. The Windows gate only: off with --mixed-platform (a Linux client would
@@ -124,8 +127,14 @@ MIXED_PLATFORM_SETS = ("native_gate_fp_redirect='redirect'", 'native_gate_fp_red
                                                           # (linux/gate_bullet_cadence.h; W88 against lx117a, 22 Nov: two fighters'
                                                           # targets 4 cm apart at 609, the camera-paced tests on Linux)
 # The Windows host's own part of --mixed-platform (not a Linux bundle option): Windows defaults whose Linux twin is not there
-# yet, off so that both sides run the same code. Empty since contact_orient's twin (linux/gate_contact_orient.h) landed.
-MIXED_PLATFORM_WINDOWS_SETS = ()
+# yet, off so that both sides run the same code. Empty from contact_orient's twin (linux/gate_contact_orient.h) to 27 Nov.
+MIXED_PLATFORM_WINDOWS_SETS = ('native_gate_actor_rng_ml=false',  # the Linux all-ship scope keys ShipSmall and ShipExtraLarge only
+                                                                   # (linux/gate_actor_all.h): medium and large ships' draws would part
+                               'native_gate_anim_clock=false',    # no Linux twin of lockstep_anim_clock.h
+                               'native_gate_anim_load=false',     # no Linux twin of lockstep_anim_load.h
+                               'native_gate_present_rng=false',   # no Linux twin of lockstep_present_rng.h
+                               'native_gate_nav_search=false',    # no Linux twin of lockstep_nav_search.h
+                               'native_gate_hazard_check=false')  # no Linux twin of lockstep_hazard_check.h
 NL = chr(10)
 
 
@@ -302,6 +311,10 @@ def main(argv=None):
     p.add_argument('--out', type=Path, required=True, help='new overlay directory (its base goes to OUT.base)')
     p.add_argument('--players', type=int, default=2, help='2..8')
     p.add_argument('--mode', choices=('coop', 'factions'), default='coop')
+    p.add_argument('--ships', metavar='ID[,ID...]',
+                   help="the slots' ships as saved IDs, slot 1 first (tools/dev/native_gate_players.py --ships: slot 1 keeps "
+                        "the save's player ship; default: the player scout and the fixture's ships). Test sessions that "
+                        'want players in other saved ships, e.g. bigger hulls; not with --open or --session')
     p.add_argument('--minutes', type=float, default=40, help='length of the pilot window (default 40)')
     p.add_argument('--coverage', type=int, metavar='TICKS', help='diagnostic: the listed functions that run in ticks 1..TICKS')
     p.add_argument('--coverage-list', type=Path, help='with --coverage: X4.exe image RVAs, one per line')
@@ -360,6 +373,14 @@ def main(argv=None):
     if args.coverage and args.coverage_from:
         coverage += ['--coverage-from', str(args.coverage_from)]
     join_base, sets = [], list(args.set)
+    # every client's plan holds every canonical op (a fixture) at the same tick with the same arguments, or nothing is
+    # built (tools/dev/native_gate_ui_replay_plans.py)
+    sys.path.insert(0, str(DEV))
+    import native_gate_ui_replay_plans as replay_plans
+    try:
+        replay_plans.check_sets(sets)
+    except replay_plans.PlanError as e:
+        raise SystemExit(str(e))
     if args.mixed_platform:
         named = {t.replace(' ', '').split('=', 1)[0] for t in sets}
         sets += [t for t in MIXED_PLATFORM_SETS + MIXED_PLATFORM_WINDOWS_SETS if t.split('=', 1)[0] not in named]
@@ -400,6 +421,11 @@ def main(argv=None):
     cmd = [DEV / 'native_gate_players.py', 'overlay', '--base', base, '--out', out, '--gate-dll', args.gate_dll.resolve(),
            '--probe', DEV / 'native_gate_probe.lua', '--players', str(args.players), '--mode', args.mode, '--source', 'stock',
            '--defaults-only', '--set', f'native_gate_pilot_window={{{WINDOW_START},{end}}}']   # --defaults-only takes no --window
+    if args.ships:
+        if args.open or args.session:
+            raise SystemExit('--ships: not with --open (a joiner rebuilds the overlay from the recipe) or --session (its '
+                             "slots' ships are the session's)")
+        cmd += ['--ships', args.ships]
     if not args.full_logs:
         cmd += ['--set', 'native_gate_play_mode=true']
     # Other players' ships drawn between the last two steps (smoke play-sE: 0 desyncs). The defaults' 'extrapolate'
@@ -430,6 +456,8 @@ def main(argv=None):
               'window': [WINDOW_START, end], 'gate_dll_sha': sha256(out / 'native/x4lan_gate_64.dll'),
               'snapshot_sha': sha256(args.snapshot), 'session': session_data, 'mixed_platform': args.mixed_platform,
               'save_every': save_ticks / (60 * TICK_HZ)}
+    if args.ships:
+        recipe['ships'] = args.ships
     (out / RECIPE).write_text(json.dumps(recipe, indent=1, sort_keys=True) + NL, encoding='utf-8')
     sys.path.insert(0, str(DEV))
     import native_gate_scenarios

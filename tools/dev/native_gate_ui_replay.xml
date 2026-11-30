@@ -218,7 +218,7 @@
   </cue>
   <!-- Test only (script op hostile; enemy AI per player, 25 Nov): COUNT armed ships of FACTION with their own pilots and
        X4's Patrol order (ORDER 'recon': its Recon order) for the sector of slot SLOT's ship, METRES ahead of it, called
-       NAME 1..COUNT, so a scripted run shows which ships the stock enemy AI picks and when. PURPOSE 1: they look for trade
+       NAME 1..COUNT (no NAME: X4's own names), so a scripted run shows which ships the stock enemy AI picks and when. PURPOSE 1: they look for trade
        ships only (the order's target purposes, as a pirate's Plunder looks for trade and mining ships; X4 lets the ship
        the player flies pass that test whatever it is). WARP (a sector macro): the slot's ship is first put at 100 km, 0, -56 km in that sector, so every
        slot meets the same enemies in the same place, and the ships that protect it (a start's wingmate) get X4's Wait
@@ -285,7 +285,9 @@
          </loadout>
          <position value="$At"/>
         </create_ship>
-        <set_object_name object="$h" name="$p.$a + ' ' + $i"/>
+        <do_if value="$p.$a?">
+         <set_object_name object="$h" name="$p.$a + ' ' + $i"/>
+        </do_if>
         <do_if value="$p.$o? and $p.$o == 'recon'">
          <create_order id="'Recon'" object="$h" default="true">
           <param name="targetspace" value="$near.sector"/>
@@ -307,7 +309,7 @@
        <set_value name="$acted" exact="table[]"/>
        <set_value name="$slotlast" exact="''"/>
        <set_value name="$hits" exact="0"/>
-       <debug_text text="'[X4LAN] HOSTILE_SETUP name=%s order=%s count=%s faction=%s purposes=%s near=%s near_macro=%s near_purpose=%s sector=%s distance=%s relation=%s pilot=%s occupied=%s pilots=%s near_player=%s time=%s'.[$p.$a, @$ships.{1}.order.id, $ships.count, $faction.id, $purposes, $near.idcode, $near.macro.id, @$near.primarypurpose, $near.sector.macro.id, (@$ships.{1}.distanceto.{$near})i, $faction.relationto.{faction.player}, @$ships.{1}.pilot.exists, @player.occupiedship.idcode, @player.entity.$X4LAN_Pilots.keys.count, @player.entity.$X4LAN_Pilots.{$near}.knownname, player.age]"/>
+       <debug_text text="'[X4LAN] HOSTILE_SETUP name=%s order=%s count=%s faction=%s purposes=%s near=%s near_macro=%s near_purpose=%s sector=%s distance=%s relation=%s pilot=%s occupied=%s pilots=%s near_player=%s time=%s'.[@$p.$a, @$ships.{1}.order.id, $ships.count, $faction.id, $purposes, $near.idcode, $near.macro.id, @$near.primarypurpose, $near.sector.macro.id, (@$ships.{1}.distanceto.{$near})i, $faction.relationto.{faction.player}, @$ships.{1}.pilot.exists, @player.occupiedship.idcode, @player.entity.$X4LAN_Pilots.keys.count, @player.entity.$X4LAN_Pilots.{$near}.knownname, player.age]"/>
       </do_if>
       <do_else>
        <debug_text text="'[X4LAN] HOSTILE_REFUSED time=%s'.[player.age]"/>
@@ -324,21 +326,21 @@
          <set_value name="$line" exact="'order=%s command=%s target=%s target_class=%s target_slot=%s action=%s action_target=%s action_slot=%s alive=%s'.[@$h.order.id, @$h.pilot.command.value, @$tgt.idcode, @$tgt.class, @$tgt == $near, @$h.pilot.commandaction.value, @$act.idcode, @$act == $near, @$h.isoperational]"/>
          <do_if value="$line != @$last.{$i}">
           <set_value name="$last.{$i}" exact="$line"/>
-          <debug_text text="'[X4LAN] HOSTILE_WATCH name=%s i=%s time=%s distance=%s %s'.[$p.$a, $i, player.age, (@$h.distanceto.{$near})i, $line]"/>
+          <debug_text text="'[X4LAN] HOSTILE_WATCH name=%s i=%s time=%s distance=%s %s'.[@$p.$a, $i, player.age, (@$h.distanceto.{$near})i, $line]"/>
          </do_if>
          <do_if value="@$tgt == $near and not $engaged.{$i}?">
           <set_value name="$engaged.{$i}" exact="player.age"/>
-          <debug_text text="'[X4LAN] HOSTILE_ENGAGE name=%s i=%s after=%s distance=%s time=%s'.[$p.$a, $i, player.age - $t0, (@$h.distanceto.{$near})i, player.age]"/>
+          <debug_text text="'[X4LAN] HOSTILE_ENGAGE name=%s i=%s after=%s distance=%s time=%s'.[@$p.$a, $i, player.age - $t0, (@$h.distanceto.{$near})i, player.age]"/>
          </do_if>
          <do_if value="@$act == $near and not $acted.{$i}?">
           <set_value name="$acted.{$i}" exact="player.age"/>
-          <debug_text text="'[X4LAN] HOSTILE_ACTS name=%s i=%s after=%s action=%s distance=%s time=%s'.[$p.$a, $i, player.age - $t0, @$h.pilot.commandaction.value, (@$h.distanceto.{$near})i, player.age]"/>
+          <debug_text text="'[X4LAN] HOSTILE_ACTS name=%s i=%s after=%s action=%s distance=%s time=%s'.[@$p.$a, $i, player.age - $t0, @$h.pilot.commandaction.value, (@$h.distanceto.{$near})i, player.age]"/>
          </do_if>
         </do_all>
         <set_value name="$line" exact="'hull=%s shield=%s'.[(@$near.hullpercentage)i, (@$near.shieldpercentage)i]"/>
         <do_if value="$line != $slotlast">
          <set_value name="$slotlast" exact="$line"/>
-         <debug_text text="'[X4LAN] HOSTILE_SLOT name=%s time=%s hits=%s %s'.[$p.$a, player.age, $hits, $line]"/>
+         <debug_text text="'[X4LAN] HOSTILE_SLOT name=%s time=%s hits=%s %s'.[@$p.$a, player.age, $hits, $line]"/>
         </do_if>
        </actions>
       </cue>
@@ -350,11 +352,53 @@
        <actions>
         <set_value name="$hits" operation="add"/>
         <do_if value="$hits le 3 or ($hits / 25) * 25 == $hits">
-         <debug_text text="'[X4LAN] HOSTILE_HIT name=%s n=%s attacker=%s after=%s time=%s'.[$p.$a, $hits, $ships.indexof.{event.param}, player.age - $t0, player.age]"/>
+         <debug_text text="'[X4LAN] HOSTILE_HIT name=%s n=%s attacker=%s after=%s time=%s'.[@$p.$a, $hits, $ships.indexof.{event.param}, player.age - $t0, player.age]"/>
         </do_if>
        </actions>
       </cue>
      </cues>
+    </cue>
+   </cues>
+  </cue>
+  <!-- Test fixture (script op tide; the chat's death lines, 27 Nov): Tides of Avarice's Tide, now. The celestial body
+       of its systems (cluster_500_macro) has the phases calm, warning and wave (the DLC's region wave_active deals the
+       damage in the wave's first 60 s, to what is out in the open). From calm: start_phase 'warning' (X4's 60 s
+       transition), then 'wave' once the warning is on, as the DLC's RequestPhase_Wave does. Rows TIDE_START, TIDE_PHASE
+       (the phase when it changed, checked every second for 300 s); TIDE_REFUSED without the DLC's systems. -->
+  <cue name="Tide" instantiate="true" namespace="this">
+   <conditions><event_ui_triggered screen="'X4LAN_UiReplay'" control="'Tide'"/></conditions>
+   <actions>
+    <find_cluster name="$cluster" macro="macro.cluster_500_macro"/>
+    <do_if value="@$cluster.exists">
+     <find_object_component name="$body" object="$cluster" class="class.celestialbody"/>
+    </do_if>
+    <do_if value="@$body.exists">
+     <set_value name="$until" exact="player.age + 300s"/>
+     <set_value name="$last" exact="''"/>
+     <set_value name="$waved" exact="false"/>
+     <do_if value="$body.phase.current.id == 'calm'">
+      <start_phase object="$body" phase="'warning'"/>
+     </do_if>
+     <debug_text text="'[X4LAN] TIDE_START phase=%s scheduled=%s time=%s'.[$body.phase.current.id, @$body.phase.scheduled.id, player.age]"/>
+    </do_if>
+    <do_else>
+     <debug_text text="'[X4LAN] TIDE_REFUSED cluster=%s time=%s'.[@$cluster.exists, player.age]"/>
+    </do_else>
+   </actions>
+   <cues>
+    <cue name="TideWatch" instantiate="true" checkinterval="1s">
+     <conditions><check_value value="@$body.exists and player.age lt $until"/></conditions>
+     <actions>
+      <set_value name="$line" exact="'phase=%s scheduled=%s'.[$body.phase.current.id, @$body.phase.scheduled.id]"/>
+      <do_if value="$line != $last">
+       <set_value name="$last" exact="$line"/>
+       <debug_text text="'[X4LAN] TIDE_PHASE %s time=%s'.[$line, player.age]"/>
+      </do_if>
+      <do_if value="not $waved and $body.phase.current.id == 'warning'">
+       <set_value name="$waved" exact="true"/>
+       <start_phase object="$body" phase="'wave'"/>
+      </do_if>
+     </actions>
     </cue>
    </cues>
   </cue>
@@ -432,6 +476,35 @@
     </do_if>
     <do_else>
      <debug_text text="'[X4LAN] SLOT_NEAR_REFUSED time=%s'.[player.age]"/>
+    </do_else>
+   </actions>
+  </cue>
+  <!-- Test only (script op slot_face; player colours, 27 Nov): slot SLOT's ship is put AHEAD metres in front of slot
+       OTHER's ship and RIGHT metres to its right, in its zone, looking at the point LOOK_AHEAD / LOOK_RIGHT of OTHER's
+       frame (0/0: OTHER's ship itself), so the players see each other's ships on their screens. Row SLOT_FACE. -->
+  <cue name="SlotFace" instantiate="true" namespace="this">
+   <conditions><event_ui_triggered screen="'X4LAN_UiReplay'" control="'SlotFace'"/></conditions>
+   <actions>
+    <set_value name="$ship" exact="event.param3.$s"/>
+    <set_value name="$other" exact="event.param3.$o"/>
+    <do_if value="@$ship.isoperational and @$other.isoperational and $ship != $other">
+     <transform_position name="$At" refposition="$other.position" refrotation="$other.rotation">
+      <position x="event.param3.$r * 1m" y="0m" z="event.param3.$a * 1m"/>
+     </transform_position>
+     <transform_position name="$Look" refposition="$other.position" refrotation="$other.rotation">
+      <position x="event.param3.$lr * 1m" y="0m" z="event.param3.$la * 1m"/>
+     </transform_position>
+     <create_orientation name="$Facing" orientation="look_at" refposition="$Look">
+      <position value="$At"/>
+     </create_orientation>
+     <warp object="$ship" zone="$other.zone">
+      <position value="$At"/>
+      <rotation value="$Facing"/>
+     </warp>
+     <debug_text text="'[X4LAN] SLOT_FACE ship=%s other=%s zone=%s ahead=%s right=%s distance=%s time=%s'.[$ship.idcode, $other.idcode, $other.zone.macro.id, event.param3.$a, event.param3.$r, $ship.distanceto.{$other}, player.age]"/>
+    </do_if>
+    <do_else>
+     <debug_text text="'[X4LAN] SLOT_FACE_REFUSED time=%s'.[player.age]"/>
     </do_else>
    </actions>
   </cue>
@@ -2171,6 +2244,14 @@
     <set_value name="$y" exact="0m"/>
     <set_value name="$z" exact="0m"/>
     <set_value name="$yaw" exact="0"/>
+    <set_value name="$px" exact="0.0"/>
+    <set_value name="$pz" exact="0.0"/>
+    <set_value name="$vx" exact="0.0"/>
+    <set_value name="$vz" exact="0.0"/>
+    <set_value name="$gx" exact="0.0"/>
+    <set_value name="$gz" exact="0.0"/>
+    <set_value name="$settled" exact="false"/>
+    <set_value name="$askyaw" exact="0"/>
     <!-- the player's place is its head's (the figures stood in the air with their boots at eye level, 16 Nov):
          the figure's feet go this far below it -->
     <set_value name="$drop" exact="1.5m"/>
@@ -2340,20 +2421,75 @@
         <set_value name="parent.$yaw" exact="$yaw"/>
         <set_value name="parent.$since" exact="0"/>
         <set_value name="parent.$placed" operation="add"/>
+        <set_value name="parent.$vx" exact="0.0"/>
+        <set_value name="parent.$vz" exact="0.0"/>
+        <set_value name="parent.$gx" exact="($at.x)f"/>
+        <set_value name="parent.$gz" exact="($at.z)f"/>
+        <set_value name="parent.$settled" exact="false"/>
        </do_if>
        <do_else>
         <!-- The figure WALKS to where its player is: the game's own NPC walk (start_actor_walk: its path on the floor,
-             its steps, its turn), asked again a few times a second while the player moves on. Until 17 Nov the figure
-             was placed anew at every step with a walking sequence on top: every placement started that sequence again,
-             so it slid along in a standing pose (seen in a frame sequence of another player walking up), and its
-             player saw it in front of itself. Faster the further it has fallen behind. -->
-        <set_value name="$moved" exact="($at.x != parent.$x) or ($at.y != parent.$y) or ($at.z != parent.$z) or ($yaw != parent.$yaw)"/>
-        <do_if value="$moved and (parent.$since ge 8)">
-         <set_value name="$pace" exact="if $apart gt 5m then 4 else (if $apart gt 3m then 3 else 2)"/>
-         <start_actor_walk actor="parent.$body" target="player.room" speed="parent.$body.walkspeed * $pace" triggeranimation="false">
-          <position x="$at.x - parent.$back * sin($yaw)" y="$at.y - parent.$drop" z="$at.z - parent.$back * cos($yaw)"/>
+             its steps, its turn). Until 17 Nov the figure was placed anew at every step with a walking sequence on top:
+             every placement started that sequence again, so it slid along in a standing pose (seen in a frame sequence of
+             another player walking up), and its player saw it in front of itself.
+             27 Nov (the showcase's walk on a dock: the figures' walk looked stuttery): it was asked again every 8 steps (and
+             at a turn alone), at two to four times its walking speed, for where its player stood then. Every ask is a new
+             X4 walk: the walk's animation starts again from its first frame (elapsed 0.033 s at every 8th step, the walk
+             cycle never completed), and the figure's place stands still for a step and moves two at the next (the walk
+             trace of run base1: slow steps with a period of 8 steps on both clients, 95 restarts in 1,600 steps). Now the
+             walk aims ahead of the player, where its own motion takes it in a second and a half, at the player's own
+             speed and a little more while it is behind (up to four times its walking speed, as before), and is asked again
+             only when it is about to arrive, when its way turned more than 20 degrees, or for a new speed every 45 steps;
+             a player that stopped gets one last walk to its place, a player that only turns one turn after it settled. -->
+        <!-- (the cue's $names are the Avatar instance's: namespace="this"; step values have names of their own) -->
+        <set_value name="$dvx" exact="($at.x)f - parent.$px"/>
+        <set_value name="$dvz" exact="($at.z)f - parent.$pz"/>
+        <set_value name="parent.$vx" exact="parent.$vx * 0.75 + $dvx * 0.25"/>
+        <set_value name="parent.$vz" exact="parent.$vz * 0.75 + $dvz * 0.25"/>
+        <!-- the player's speed in m/s (30 steps a second) -->
+        <set_value name="$speed" exact="sqrt(parent.$vx * parent.$vx + parent.$vz * parent.$vz) * 30"/>
+        <set_value name="$walking" exact="$speed gt 0.25"/>
+        <!-- the place it walks for: behind the player, ahead along its motion while it walks -->
+        <set_value name="$lead" exact="if $walking then 45 else 0"/>
+        <set_value name="$aimx" exact="($at.x)f - (parent.$back)f * sin($yaw) + parent.$vx * $lead"/>
+        <set_value name="$aimz" exact="($at.z)f - (parent.$back)f * cos($yaw) + parent.$vz * $lead"/>
+        <set_value name="$shift" exact="sqrt(($aimx - parent.$gx) * ($aimx - parent.$gx) + ($aimz - parent.$gz) * ($aimz - parent.$gz))"/>
+        <set_value name="$behind" exact="(parent.$body.distanceto.{player.entity})f"/>
+        <!-- from the figure (its place in the same room): the way to its walk's aim and to the new aim -->
+        <set_value name="$fx" exact="(parent.$body.position.x)f"/>
+        <set_value name="$fz" exact="(parent.$body.position.z)f"/>
+        <set_value name="$ox" exact="parent.$gx - $fx"/>
+        <set_value name="$oz" exact="parent.$gz - $fz"/>
+        <set_value name="$nx" exact="$aimx - $fx"/>
+        <set_value name="$nz" exact="$aimz - $fz"/>
+        <set_value name="$left" exact="sqrt($ox * $ox + $oz * $oz)"/>
+        <set_value name="$far" exact="sqrt($nx * $nx + $nz * $nz)"/>
+        <!-- the cosine of the turn from the old way to the new one -->
+        <set_value name="$cos" exact="if $left gt 0.01 and $far gt 0.01 then ($ox * $nx + $oz * $nz) / ($left * $far) else 1.0"/>
+        <set_value name="$ask" exact="false"/>
+        <do_if value="$walking">
+         <!-- about to arrive, the way turned more than 20 degrees, or a new speed every second and a half -->
+         <set_value name="$ask" exact="(parent.$since ge 6 and ($left lt 1.0 or $cos lt 0.94)) or (parent.$since ge 45 and $shift gt 0.4)"/>
+         <set_value name="parent.$settled" exact="false"/>
+        </do_if>
+        <do_elseif value="not parent.$settled and parent.$since ge 2">
+         <set_value name="$ask" exact="true"/>
+         <set_value name="parent.$settled" exact="true"/>
+        </do_elseif>
+        <do_elseif value="parent.$settled and parent.$since ge 15 and abs($yaw - parent.$askyaw) gt 0.6">
+         <set_value name="$ask" exact="true"/>
+        </do_elseif>
+        <do_if value="$ask">
+         <!-- its player's speed, more while it is further behind than standing (1.6 m from the player's eye) -->
+         <set_value name="$walk" exact="[(parent.$body.walkspeed)f, 0.1].max"/>
+         <set_value name="$pace" exact="if $walking then [[$speed + ($behind - 1.6) * 0.8, $walk * 0.6].max, $walk * 4].min else $walk"/>
+         <start_actor_walk actor="parent.$body" target="player.room" speed="parent.$body.walkspeed * ($pace / $walk)" triggeranimation="false">
+          <position x="($aimx)m" y="$at.y - parent.$drop" z="($aimz)m"/>
           <rotation yaw="$yaw"/>
          </start_actor_walk>
+         <set_value name="parent.$gx" exact="$aimx"/>
+         <set_value name="parent.$gz" exact="$aimz"/>
+         <set_value name="parent.$askyaw" exact="$yaw"/>
          <set_value name="parent.$x" exact="$at.x"/>
          <set_value name="parent.$y" exact="$at.y"/>
          <set_value name="parent.$z" exact="$at.z"/>
@@ -2362,9 +2498,11 @@
          <set_value name="parent.$walked" operation="add"/>
         </do_if>
        </do_else>
+       <set_value name="parent.$px" exact="($at.x)f"/>
+       <set_value name="parent.$pz" exact="($at.z)f"/>
        <set_value name="parent.$steps" operation="add"/>
        <do_if value="(not parent.$shown) or (parent.$steps % 30 == 0)">
-        <debug_text text="'[X4LAN] FOOT_AVATAR_AT slot=%s room=%s at=%s yaw=%s body_room=%s steps=%s time=%s body_at=%s body_yaw=%s apart=%s placed=%s walked=%s'.[parent.$slot, player.room, player.entity.position, $yaw, parent.$body.room, parent.$steps, player.age, parent.$body.position, parent.$body.rotation.yaw, $apart, parent.$placed, parent.$walked]"/>
+        <debug_text text="'[X4LAN] FOOT_AVATAR_AT slot=%s room=%s at=%s yaw=%s body_room=%s steps=%s time=%s body_at=%s body_yaw=%s apart=%s placed=%s walked=%s speed=%s shift=%s left=%s cos=%s walk=%s run=%s'.[parent.$slot, player.room, player.entity.position, $yaw, parent.$body.room, parent.$steps, player.age, parent.$body.position, parent.$body.rotation.yaw, $apart, parent.$placed, parent.$walked, @$speed, @$shift, @$left, @$cos, @parent.$body.walkspeed, @parent.$body.runspeed]"/>
        </do_if>
        <set_value name="parent.$shown" exact="true"/>
       </do_elseif>

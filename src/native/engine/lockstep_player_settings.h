@@ -331,6 +331,19 @@ static void pss_write_stub(unsigned char *p,unsigned h) {
         a[0]=(void*)pss_faction_arg;a[1]=pnat_base+pss_args[i].rva+pss_args[i].prologue;memcpy(p+0x70,a,16);
     }
 }
+/* The stubs' unwind entries (lockstep_unwind.h): each is jumped to from its function's first byte (the caller's return address
+ * on top) and calls the gate from the page: paint and illegal push r9..r11 and sub rsp,0x80; clothing and the faction ID
+ * arguments push rcx, rdx, r8, r9 and sub rsp,0x28 / 0x68. The 27 Nov live audit (tools/dev/check_stub_unwind.py) found them. */
+static int pss_unwind(void) {
+    static const unwind_op_t whole[4]={UNWIND_PUSH(2,UW_R9),UNWIND_PUSH(4,UW_R10),UNWIND_PUSH(6,UW_R11),UNWIND_ALLOC(13,0x80)},
+                             choice[5]={UNWIND_PUSH(1,UW_RCX),UNWIND_PUSH(2,UW_RDX),UNWIND_PUSH(4,UW_R8),UNWIND_PUSH(6,UW_R9),UNWIND_ALLOC(10,0x28)},
+                             argument[5]={UNWIND_PUSH(1,UW_RCX),UNWIND_PUSH(2,UW_RDX),UNWIND_PUSH(4,UW_R8),UNWIND_PUSH(6,UW_R9),UNWIND_ALLOC(10,0x68)};
+    for(unsigned h=0;h<PSS_HOOKS;h++) {
+        const unwind_op_t *ops=h==PSS_H_PAINT || h==PSS_H_ILLEGAL?whole:h==PSS_H_CLOTHING?choice:argument;
+        if(!unwind_stub_add_in(pnat_base,"player_settings",pss_page+PSS_STUB*h,PSS_STUB,pss_hook_rva(h),ops,ops==whole?4u:5u)) return 0;
+    }
+    return 1;
+}
 static int32_t pss_rel(unsigned h) {return (int32_t)((intptr_t)(pss_page+PSS_STUB*h)-(intptr_t)(pnat_base+pss_hook_rva(h)+5));}
 /* 0 X4's bytes, 1 ours, -1 anything else. */
 static int pss_state_of(unsigned h) {
@@ -371,6 +384,7 @@ static int pss_install(void) {
     }
     if(!VirtualProtect(pss_page,PSS_PAGE,PAGE_EXECUTE_READ,&ignored)) return 0;
     FlushInstructionCache(GetCurrentProcess(),pss_page,PSS_PAGE);
+    if(!pss_unwind()) return 0;
     pss_restored=0;pss_installed=1;
     for(unsigned h=0;h<PSS_HOOKS;h++) {
         if(!pview_cas(pss_hook_rva(h),pss_hook_orig(h),pss_patched[h],5)) {pss_uninstall();return 0;}

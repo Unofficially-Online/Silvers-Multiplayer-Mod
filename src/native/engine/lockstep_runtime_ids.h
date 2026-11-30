@@ -130,8 +130,13 @@
 #define RID_BASE_MAX 0x80000u
 #define RID_BLOCK_LAST 0x100000u /* the last slot of block 0 */
 #define RID_FREE_MIN 0x19000u    /* EnsureFreeSlots appends a block below this */
+/* A diagnostic build may take deeper stacks and a larger table (-DRID_FRAMES=16u -DRID_CALLERS=8192u). */
+#ifndef RID_CALLERS
 #define RID_CALLERS 2048u
+#endif
+#ifndef RID_FRAMES
 #define RID_FRAMES 8u
+#endif
 #define RID_STACK 62u
 #define RID_BUCKETS 48u
 #define RID_BLOCK_BYTES 0xaaaac0u  /* EnsureFreeSlots' block */
@@ -255,7 +260,15 @@ static const rid_site_t rid_sites[]={
      * time its scan deadline +0x8a4d0 comes due, 10 s after the client's start or load, and kept): the local player's own, one per
      * client. Shared, they moved every later ID on a hot joiner, whose load leaves them null: j1-230, the session at tick 300, the
      * joiner at 934 (T+300), the first mismatch there (the digest part rid). */
-    RID_CALL(0x711ab6u,0xb82d0u,RID_ROUTE_VIEW),RID_CALL(0x711bf9u,0xb82d0u,RID_ROUTE_VIEW)};
+    RID_CALL(0x711ab6u,0xb82d0u,RID_ROUTE_VIEW),RID_CALL(0x711bf9u,0xb82d0u,RID_ROUTE_VIEW),
+    /* The player camera's collision sphere (U::Player +0x6bd8, a JPH::SphereShape in an IDBase wrapper from 0xb82d0): made when
+     * this client's own camera leaves the cockpit and deleted when it comes back. U::Player::vfunc217 0x706120, the handler of
+     * U::PlayerCameraModeChangedEvent (its dispatch 0x86f850), makes it for the camera modes 2..5 (X4's external and target
+     * views; Camera +0x868); vfunc212 0x706040, the handler of U::CutsceneStartedEvent (0x9a1690), when the active camera is not
+     * the player's. Both events come from this client's own camera, delivered on the MoveWorker. Shared, its ID moved every later
+     * one on that client alone: take cap0 (27 Nov), player 2's external view aboard her destroyer at tick 360, client 2 one ID
+     * more from there (stack c0039,b839a,706261,99c5b0,99c3d6,9fdf8b), the clients apart from 362 for good. */
+    RID_CALL(0x706261u,0xb82d0u,RID_ROUTE_VIEW),RID_CALL(0x70608eu,0xb82d0u,RID_ROUTE_VIEW)};
 #define RID_SITES (sizeof(rid_sites)/sizeof(*rid_sites))
 static const struct {unsigned rva,size;const char *sha;} rid_local_bodies[]={
     {0xaf0ec0u,0x1e0u,"ae79899a9a827afd1c6fe4f3e073e52cb9afb281834e1f6fdebbfb8b79d33678"},
@@ -624,19 +637,32 @@ static int rid_ui_elements_arm(void) {
     if(!rid_ui_element_pins()) {rid_stage="ui_elements_pins";return 0;}
     rid_ui_elements_on=1;return 1;
 }
-static unsigned rid_route_of(const uint32_t *frames,unsigned count) {
-    if(!InterlockedCompareExchange(&rid_local_on,0,0) || !rid_sealed) return RID_ROUTE_SHARED;
-    if(InterlockedCompareExchange(&pres_open,0,0) && GetCurrentThreadId()==ui_thread) return RID_ROUTE_UI;
-    /* A presentation id this client dispatched (camera, menus, map): its own, presenting or not. */
-    if(InterlockedCompareExchange(&uirep_dispatch_depth,0,0)>0 && GetCurrentThreadId()==ui_thread) return RID_ROUTE_UI;
-    if(rid_scope_thread && rid_scope_thread==GetCurrentThreadId()) return RID_ROUTE_UI;
-    const int probe=InterlockedCompareExchange(&rid_probe_frame,0,0)!=0;unsigned route=RID_ROUTE_SHARED;
+/* The site table's route of a stack (UI over any other; the last other found). */
+static unsigned rid_site_route(const uint32_t *frames,unsigned count,int probe) {
+    unsigned route=RID_ROUTE_SHARED;
     for(unsigned i=0;i<count;i++) for(unsigned s=0;s<RID_SITES;s++) {
         const rid_site_t *site=&rid_sites[s];
         if(frames[i]<site->lo || frames[i]>site->hi || (site->ui_move && probe)) continue;
         if(site->route==RID_ROUTE_UI) return RID_ROUTE_UI;
         route=site->route;
     }
+    return route;
+}
+/* native_gate_unwind_compare: the site table's route on RtlCaptureStackBackTrace's walk beside unwind_capture's. */
+static void rid_compare_route(const uint32_t *frames,unsigned count) {
+    void *stack[RID_STACK];const USHORT got=RtlCaptureStackBackTrace(0,RID_STACK,stack,NULL);uint32_t old[RID_STACK];unsigned m=0;
+    for(USHORT i=0;i<got;i++) if((unsigned char*)stack[i]>=image && (unsigned char*)stack[i]<image+0x6fa9000u) old[m++]=(uint32_t)((unsigned char*)stack[i]-image);
+    const int probe=InterlockedCompareExchange(&rid_probe_frame,0,0)!=0;
+    unwind_compare_note(UNWIND_TEST_RID,count>m,rid_site_route(old,m,probe),rid_site_route(frames,count,probe),stats.issued);
+}
+static unsigned rid_route_of(const uint32_t *frames,unsigned count) {
+    if(!InterlockedCompareExchange(&rid_local_on,0,0) || !rid_sealed) return RID_ROUTE_SHARED;
+    if(InterlockedCompareExchange(&pres_open,0,0) && GetCurrentThreadId()==ui_thread) return RID_ROUTE_UI;
+    /* A presentation id this client dispatched (camera, menus, map): its own, presenting or not. */
+    if(InterlockedCompareExchange(&uirep_dispatch_depth,0,0)>0 && GetCurrentThreadId()==ui_thread) return RID_ROUTE_UI;
+    if(rid_scope_thread && rid_scope_thread==GetCurrentThreadId()) return RID_ROUTE_UI;
+    const int probe=InterlockedCompareExchange(&rid_probe_frame,0,0)!=0;unsigned route=rid_site_route(frames,count,probe);
+    if(route==RID_ROUTE_UI) return RID_ROUTE_UI;
     /* What the table calls shared but this client's guidance alone asked for (lockstep_guidance_local.h). */
     if(route==RID_ROUTE_SHARED && glocal_route_of(frames,count)) return RID_ROUTE_UI;
     if(route==RID_ROUTE_SHARED) {const int own=rid_ui_element_route(frames,count);if(own) return (unsigned)own;}   /* native_gate_runtime_ids_ui_elements */
@@ -731,7 +757,7 @@ static void rid_cue_name(char out[RID_CUE]) {
 static unsigned rid_frames_of(void *caller,uint32_t *frames) {
     const uintptr_t low=(uintptr_t)image,high=low+0x6fa9000u;unsigned n=0;
     if(rid_sealed) {
-        void *stack[RID_STACK];const USHORT got=RtlCaptureStackBackTrace(0,RID_STACK,stack,NULL);
+        void *stack[RID_STACK];const USHORT got=unwind_capture(0,RID_STACK,stack,NULL);
         for(USHORT i=0;i<got;i++) if((uintptr_t)stack[i]>=low && (uintptr_t)stack[i]<high) frames[n++]=(uint32_t)((uintptr_t)stack[i]-low);
     } else if((uintptr_t)caller>=low && (uintptr_t)caller<high) frames[n++]=(uint32_t)((uintptr_t)caller-low);
     return n;
@@ -822,16 +848,34 @@ static uint64_t rid_note_caller_cue(const uint32_t *frames,unsigned count,unsign
     return rid_caller_hash(row,rid_sealed?1u:0u,thread,route,cue);
 }
 __attribute__((unused)) static void rid_note_caller(const uint32_t *frames,unsigned count,unsigned route,unsigned thread) {(void)rid_note_caller_cue(frames,count,route,thread,NULL);}
+#ifdef RID_SETATT_CUE
+/* A diagnostic build (-DRID_SETATT_CUE): an allocation under SetAttention's handler is counted apart by the class (vtable RVA)
+ * and the new level of the object whose attention changed (cue=att_<vtable>_<level>). */
+static void rid_setatt_cue(const uint32_t *frames,unsigned count,char *cue) {
+    unsigned i=0;while(i<count && frames[i]!=RID_SETATT_HANDLER_RET) ++i;
+    if(i==count) return;
+    unsigned char *object=(unsigned char*)rid_setatt_object();uintptr_t vt=0;int level=-1;
+    if(!object || !read_local(object,&vt,8)) return;
+    if(!read_local(object+0x1ec,&level,4)) level=-1;
+    snprintf(cue,RID_CUE,"att_%x_%d",(unsigned)(vt-(uintptr_t)image),level);
+}
+#endif
 /* A stack that creates an MD cue instance (the first two frames). */
 static int rid_is_cue(const uint32_t *frames,unsigned count) {return count>=2 && frames[0]==RID_CUE_HANDLER && frames[1]==RID_CUE_CREATE;}
 #ifndef RID_OWN_PLATFORM
 /* The created identities hook with this module on: the stack, the route, the original once, the note. */
+/* An observer of every assignment's route and ID (lockstep_present_rng.h: the IDs an effect's call takes). */
+static void (*rid_assign_observer)(unsigned route,uint64_t id);
 static uint64_t rid_assign(void *object,void *caller) {
     const DWORD error=GetLastError();
     uint32_t frames[RID_STACK];
     const unsigned count=rid_frames_of(caller,frames),thread=created_thread_class(),route=rid_route_of(frames,count);
+    if(rid_sealed && InterlockedCompareExchange(&unwind_compare_on,0,0)) rid_compare_route(frames,count);
     char cue[RID_CUE];cue[0]=0;
     if(rid_sealed && rid_is_cue(frames,count)) rid_cue_name(cue);
+#ifdef RID_SETATT_CUE
+    if(rid_sealed && !cue[0]) rid_setatt_cue(frames,count,cue);
+#endif
     SetLastError(error);
     created_assign_fn assign=route==RID_ROUTE_UI?rid_assign_ui:route==RID_ROUTE_VIEW?rid_assign_view:rid_assign_original();
     if(route==RID_ROUTE_SHARED) assign=join_ids_route(assign,count?frames[0]:0u);   /* a hot joiner's load (lockstep_join_ids.h) */
@@ -839,6 +883,7 @@ static uint64_t rid_assign(void *object,void *caller) {
     const DWORD after=GetLastError();
     const uint64_t key=rid_note_caller_cue(frames,count,route,thread,cue[0]?cue:NULL);
     rid_row_note(key,thread,route,result);
+    if(rid_assign_observer) rid_assign_observer(route,result);
     SetLastError(after);
     return result;
 }
@@ -920,11 +965,30 @@ static int rid_map_row(char *out,size_t capacity) {
     return n>0 && (size_t)n<capacity?n:0;
 }
 /* The index-th used entry, in table order; 0 past the last. */
+/* The table as the probe lists it, row 0, 1, 2, ... in one pass (every 300 ticks, ~1,000 rows): row 0 copies the used
+ * entries in table order under one shared lock, and the following rows of that pass come from the copy, instead of a scan
+ * of the table from its start under the lock for every row (n^2/2 entry reads, the allocating threads held off each time).
+ * Any other order of calls reads the live table as before. */
+static rid_caller_t rid_caller_snap[RID_CALLERS];
+static unsigned rid_caller_snap_count,rid_caller_snap_next=UINT32_MAX;
 static int rid_caller_row(unsigned index,char *out,size_t capacity) {
-    AcquireSRWLockShared(&rid_callers_lock);
-    const rid_caller_t *found=NULL;unsigned seen=0;rid_caller_t copy;
-    for(unsigned i=0;i<RID_CALLERS;i++) if(rid_callers[i].count && seen++==index) {copy=rid_callers[i];found=&copy;break;}
-    ReleaseSRWLockShared(&rid_callers_lock);
+    const rid_caller_t *found=NULL;rid_caller_t copy;
+    if(index==0) {
+        AcquireSRWLockShared(&rid_callers_lock);
+        unsigned n=0;
+        for(unsigned i=0;i<RID_CALLERS;i++) if(rid_callers[i].count) rid_caller_snap[n++]=rid_callers[i];
+        ReleaseSRWLockShared(&rid_callers_lock);
+        rid_caller_snap_count=n;rid_caller_snap_next=0;
+    }
+    if(index==rid_caller_snap_next) {
+        if(index<rid_caller_snap_count) {copy=rid_caller_snap[index];found=&copy;rid_caller_snap_next=index+1;}
+        else rid_caller_snap_next=UINT32_MAX;
+    } else {
+        rid_caller_snap_next=UINT32_MAX;unsigned seen=0;
+        AcquireSRWLockShared(&rid_callers_lock);
+        for(unsigned i=0;i<RID_CALLERS;i++) if(rid_callers[i].count && seen++==index) {copy=rid_callers[i];found=&copy;break;}
+        ReleaseSRWLockShared(&rid_callers_lock);
+    }
     if(!found) return 0;
     static const char *const threads[3]={"moveworker","main","other"},*const phases[2]={"load","play"},*const routes[RID_ROUTES]={"shared","ui","view"};
     int n=snprintf(out,capacity,"phase=%s thread=%s route=%s count=%llu frames=",phases[found->phase&1u],found->thread<3u?threads[found->thread]:"?",found->route<RID_ROUTES?routes[found->route]:"?",(unsigned long long)found->count);

@@ -3,7 +3,8 @@
 Independent implementation of input_mux_decode/encode and hit_payload_decode/encode in
 src/native/engine/lockstep_hit_claims.h; tests cross-check it against the Lua mirror
 (tools/dev/native_gate_inputs_core.lua) and, opt-in, against the C functions themselves.
-Report: reports/LOCKSTEP-INPUT-MUX-20261029.txt.
+Report: reports/LOCKSTEP-INPUT-MUX-20261029.txt. The chat section (kind 0x43, native_gate_chat_core.lua) is presentation
+only (PRESENTATION): never in the multiplexer's receipt.
 
     python tools/dev/native_gate_inputs.py decode 4d0101...
     python tools/dev/native_gate_inputs.py encode --pilot 01... --orders 50...
@@ -18,17 +19,22 @@ MAX_BYTES = 240
 PILOT_BYTES, PILOT_VERSION = 28, 1
 HIT_BYTES, HIT_VERSION, HITS_MAX, HIT_WINDOW = 26, 1, 8, 8
 INCOMING, OUTGOING = 1, 2
-KIND = {'pilot': 0x01, 'hits': 0x48, 'join': 0x4a, 'octree': 0x4f, 'orders': 0x50, 'stock': 0x53, 'ui': 0x55, 'ffi': 0x58,
-        'hybrid': 0x59}
-SECTIONS = ('pilot', 'hits', 'join', 'octree', 'orders', 'stock', 'ui', 'ffi', 'hybrid')     # wire order
+KIND = {'pilot': 0x01, 'chat': 0x43, 'hits': 0x48, 'join': 0x4a, 'octree': 0x4f, 'orders': 0x50, 'stock': 0x53, 'ui': 0x55,
+        'ffi': 0x58, 'hybrid': 0x59}
+SECTIONS = ('pilot', 'chat', 'hits', 'join', 'octree', 'orders', 'stock', 'ui', 'ffi', 'hybrid')     # wire order
 # Default local packing order: hot join records first (rare, small, and a join waits for them), then stock, the UI events
-# and the relayed UI calls; octree and hybrid wait.
-PRIORITY = ('join', 'stock', 'ui', 'ffi', 'pilot', 'orders', 'hits', 'octree', 'hybrid')
+# and the relayed UI calls; a chat part after every input of the simulation; octree and hybrid wait.
+PRIORITY = ('join', 'stock', 'ui', 'ffi', 'pilot', 'orders', 'hits', 'chat', 'octree', 'hybrid')
+# Presentation-only sections: never in the multiplexer's receipt (the digest data); skipped by a client that has not
+# registered them (every other unregistered section refuses the slot's blob).
+PRESENTATION = frozenset(('chat',))
+NO_LEGACY = frozenset(('hits', 'octree', 'stock', 'ui', 'ffi', 'hybrid', 'join', 'chat'))   # sections without a legacy form
 FFI_VERSION = 1                                               # lockstep_ui_exports.h relayed FFI calls
 STOCK_VERSION = 4                                             # lockstep_pilot_stock.h record version byte
 UI_VERSION = 1                                                # lockstep_ui_replay.h section version byte
 HYBRID_VERSION = 1                                            # lockstep_hybrid.h record version byte
 JOIN_VERSION = 1                                              # hot join record version byte (native_gate_join.py)
+CHAT_VERSION = 1                                              # chat part version byte (native_gate_chat_core.lua)
 OCTREE_BYTES = 20                                     # lockstep_nav_octree.h 'agreed' report
 HEX = re.compile(r'(?:[0-9a-f]{2})*')
 ZERO = '0' * 16
@@ -107,11 +113,15 @@ def decode(text):
             if payload[0] != HYBRID_VERSION:
                 raise Refused('hybrid_version')
             out['hybrid'] = payload.hex()
+        elif kind == KIND['chat']:
+            if payload[0] != CHAT_VERSION:
+                raise Refused('chat_version')
+            out['chat'] = payload.hex()
         else:
             raise Refused('kind')
         last = kind
         at += length
-    if not out or (len(out) == 1 and not set(out) & {'hits', 'octree', 'stock', 'ui', 'ffi', 'hybrid', 'join'}):
+    if not out or (len(out) == 1 and not set(out) & NO_LEGACY):
         raise Refused('noncanonical')
     return out
 
@@ -138,6 +148,8 @@ def check_section(name, text):
         raise Refused('hybrid_version')
     if name == 'join' and b[0] != JOIN_VERSION:
         raise Refused('join_version')
+    if name == 'chat' and b[0] != CHAT_VERSION:
+        raise Refused('chat_version')
     if name not in KIND:
         raise Refused('kind')
 
@@ -150,7 +162,7 @@ def encode(sections):
         check_section(name, text)
     if not sections:
         return ''
-    if len(sections) == 1 and not set(sections) & {'hits', 'octree', 'stock', 'ui', 'ffi', 'hybrid', 'join'}:
+    if len(sections) == 1 and not set(sections) & NO_LEGACY:
         text = sections.get('pilot') or sections['orders']
         if len(text) > 2 * MAX_BYTES:
             raise Refused('too_long')

@@ -214,6 +214,13 @@ static void po_write_stub(unsigned char *p,unsigned target) {
     memcpy(p+n,load,sizeof(load));n+=sizeof(load);
     memcpy(p+0x78,&entry,8);
 }
+/* The stubs' unwind entries (lockstep_unwind.h): entered at their function's first byte (its caller's return address on
+ * top), push r9, r10, r11; sub rsp,0x80. */
+static int po_unwind(void) {
+    static const unwind_op_t ops[4]={UNWIND_PUSH(2,UW_R9),UNWIND_PUSH(4,UW_R10),UNWIND_PUSH(6,UW_R11),UNWIND_ALLOC(13,0x80)};
+    for(unsigned i=0;i<PO_TARGETS;i++) if(!unwind_stub_add("pick_order",po_page+PO_STUB*i,PO_STUB,po_targets[i].rva,ops,4)) return 0;
+    return 1;
+}
 static int32_t po_rel(unsigned i) {return (int32_t)((intptr_t)(po_page+PO_STUB*i)-(intptr_t)(image+po_targets[i].rva+5));}
 /* 0 original, 1 ours, -1 anything else. */
 static int po_state_of(unsigned i) {
@@ -273,6 +280,7 @@ static int po_arm(int mode) {
     for(unsigned i=0;i<PO_TARGETS;i++) po_write_stub(po_page+PO_STUB*i,i);
     if(!VirtualProtect(po_page,0x1000,PAGE_EXECUTE_READ,&ignored)) {po_stage="page";return 0;}
     FlushInstructionCache(GetCurrentProcess(),po_page,0x1000);
+    if(!po_unwind()) {po_stage="unwind";return 0;}
     po_picks=po_moved=po_small=0;po_rows=0;po_failures=0;po_restored=0;
     po_mode=mode;po_installed=1;
     for(unsigned i=0;i<PO_TARGETS;i++) {

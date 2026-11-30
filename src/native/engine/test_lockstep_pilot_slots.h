@@ -410,6 +410,61 @@ static void test_pilot_chair_slots(unsigned char *region,unsigned char *p1);   /
 static void test_pilot_teleport_slots(unsigned char *region,unsigned char *p1);   /* test_lockstep_pilot_teleport.h */
 static void test_pilot_death_foot_block(unsigned char *region,unsigned char *input,unsigned char *p1,unsigned char *p2);   /* test_lockstep_pilot_death_foot.h */
 static void test_pilot_death_foot_stop(unsigned char *region,unsigned char *input,unsigned char *p1,unsigned char *p2);
+/* pslot_call_begin's scope switch for any two slots (here 3 and 8): the exits and entries it makes, in order. */
+static unsigned test_pswitch_log[8],test_pswitch_n;static int test_pswitch_refuse_enter;
+static int test_pswitch_enter(unsigned k) {
+    assert(test_pswitch_n<8);test_pswitch_log[test_pswitch_n++]=0x10u|k;
+    if(test_pswitch_refuse_enter==(int)k) return 0;
+    assert(!pstk_scope_slot);pstk_scope_slot=k;return 1;
+}
+static int test_pswitch_leave(unsigned k) {assert(test_pswitch_n<8 && pstk_scope_slot==k);test_pswitch_log[test_pswitch_n++]=0x20u|k;pstk_scope_slot=0;return 1;}
+static USHORT test_pswitch_capture(ULONG skip,ULONG capacity,void **frames,PULONG hash) {
+    (void)skip;(void)hash;assert(capacity>=3);frames[0]=image+0x5f0400;frames[1]=(void*)1;frames[2]=image+0x5ff998;return 3;
+}
+static DWORD WINAPI test_pswitch_thread(LPVOID unused) {
+    (void)unused;unsigned outer=9;assert(!pslot_call_begin(8,&pslots[8],"owner_scope",&outer) && !outer);return 0;
+}
+static void test_pilot_slot_switch(void) {
+    int (*const enter_was)(unsigned)=pslot_switch_enter,(*const leave_was)(unsigned)=pslot_switch_leave;
+    const unsigned scope_was=pstk_scope_slot;unsigned outer=0;char text[512];
+    pslot_switch_enter=test_pswitch_enter;pslot_switch_leave=test_pswitch_leave;pslot_capture_test=test_pswitch_capture;
+    memset(&pslot_refusal,0,sizeof(pslot_refusal));pslot_refusals=pslot_switches=pslot_switch_back_fails=0;pslots[8].refused=0;
+    /* Slot 8's controller called inside slot 3's scope (both riding one highway): 3 left, 8 entered, then 8 left, 3 again. */
+    pstk_scope_slot=3;test_pswitch_n=0;
+    assert(pslot_call_begin(8,&pslots[8],"owner_scope",&outer) && outer==3 && pstk_scope_slot==8 && pslot_switches==1);
+    pslot_call_end(8,outer,"owner_leave");
+    assert(pstk_scope_slot==3 && test_pswitch_n==4 && test_pswitch_log[0]==0x23 && test_pswitch_log[1]==0x18 && test_pswitch_log[2]==0x28 &&
+           test_pswitch_log[3]==0x13 && !pslot_failed && !pslot_refusal.why);
+    /* ...and slot 3's inside slot 8's, the same rule. */
+    pstk_scope_slot=8;test_pswitch_n=0;
+    assert(pslot_call_begin(3,&pslots[3],"upkeep_scope",&outer) && outer==8 && pstk_scope_slot==3);
+    pslot_call_end(3,outer,"upkeep_leave");assert(pstk_scope_slot==8 && test_pswitch_n==4 && pslot_switches==2);
+    /* Outside every scope: only slot 8's own entry and exit. */
+    pstk_scope_slot=0;test_pswitch_n=0;
+    assert(pslot_call_begin(8,&pslots[8],"owner_scope",&outer) && !outer && test_pswitch_n==1 && test_pswitch_log[0]==0x18);
+    pslot_call_end(8,outer,"owner_leave");assert(!pstk_scope_slot && test_pswitch_n==2);
+    /* Slot 8's entry refused inside slot 3's scope: slot 3 entered again, the session stops (161) with the row. */
+    pstk_scope_slot=3;test_pswitch_n=0;test_pswitch_refuse_enter=8;stats.issued=1067;
+    assert(!pslot_call_begin(8,&pslots[8],"owner_scope",&outer) && !outer && pstk_scope_slot==3 && test_pswitch_n==3 &&
+           test_pswitch_log[2]==0x13 && pslots[8].refused==1 && pslot_failed && !strcmp(pslot_why,"owner_scope"));
+    assert(pslot_refusal.why && pslot_refusal.slot==8 && pslot_refusal.scope==3 && pslot_refusal.tick==1067 && pslot_refusal.frames==2 &&
+           pslot_refusal.rva[0]==0x5f0400 && pslot_refusal.rva[1]==0x5ff998);
+    assert(pslot_refusal_text(text,sizeof(text))>0 && strstr(text," slot_switches=3/0 slot_refusals=1 slot_highway=0/0/0 slot_refusal=1067/8/3/1/") &&
+           strstr(text,"/owner_scope/5f0400,5ff998"));
+    test_pswitch_refuse_enter=0;pslot_failed=0;pnat_failed=0;pnat_fail_stage=NULL;pslot_why="-";pilot_failures=0;
+    /* With the switch off (the repro build of stop 161): refused inside another scope, nothing left or entered. */
+    pslot_switch_on=0;pstk_scope_slot=3;test_pswitch_n=0;
+    assert(!pslot_call_begin(8,&pslots[8],"owner_scope",&outer) && !test_pswitch_n && pstk_scope_slot==3 && pslot_failed && pslot_refusals==2);
+    pslot_switch_on=1;pslot_failed=0;pnat_failed=0;pnat_fail_stage=NULL;pslot_why="-";pilot_failures=0;
+    /* Off the frame thread: refused, no exit or entry. */
+    pstk_scope_slot=3;test_pswitch_n=0;
+    {HANDLE t=CreateThread(NULL,0,test_pswitch_thread,NULL,0,NULL);assert(t);WaitForSingleObject(t,INFINITE);CloseHandle(t);}
+    assert(!test_pswitch_n && pstk_scope_slot==3 && pslot_failed && pslot_refusals==3);
+    pslot_failed=0;pnat_failed=0;pnat_fail_stage=NULL;pslot_why="-";pilot_failures=0;
+    pslot_switch_enter=enter_was;pslot_switch_leave=leave_was;pslot_capture_test=NULL;pstk_scope_slot=scope_was;stats.issued=0;
+    memset(&pslot_refusal,0,sizeof(pslot_refusal));pslot_refusals=pslot_switches=pslot_switch_back_fails=0;pslots[8].refused=pslots[3].refused=0;
+    printf("pilot slot switch (a slot's controller called inside another slot's scope runs in its own: slots 3 and 8; refused off the frame thread or on a refused entry, with the row) PASS\n");
+}
 /* One stock record of capture tick c for slot k, staged as the wire does at c (lockstep_pilot_stock.h pstk_stage). */
 static int test_absent_stage(unsigned k,uint64_t c) {
     pstk_record r;unsigned char b[PSTK_BYTES_MAX];
@@ -465,6 +520,16 @@ static void test_pilot_slots_absent(unsigned char *region,unsigned char *input,u
     assert(pslot_enroll_late(9,take) && !pslots[3].player && test_pslot3_made==1);
     assert(pslot_enroll_late(10,take) && pslots[3].player==test_pslot3_p[1] && test_pslot3_made==2 && !pslots[3].seated);
     assert(pslot_enroll_late(11,take) && pslots[3].seated && pslots[3].controller==test_pslot3_c[1] && test_pslot_singleton()==p1);
+    /* X4's call for slot 3's controller inside slot 2's scope (a highway's traffic hand-over, stop 161 of 27 Nov): it runs in
+     * slot 3's scope, slot 2's scope is back after it, nothing refused. */
+    {   void (*const owner_was)(void*,void*,void*,void*)=pslot_fn.owner;pslot_fn.owner=test_pslot_owner;
+        void **vt3=*(void***)pslots[3].controller;const LONG64 switches=pslot_switches;
+        assert(pslot_enter(2) && test_pslot_singleton()==pslots[2].player);
+        test_pslot_call_count=0;((void(*)(void*,void*,void*,void*))vt3[35])(pslots[3].controller,(void*)1,(void*)2,(void*)3);
+        assert(test_pslot_call_count==1 && test_pslot_calls[0].what=='O' && test_pslot_calls[0].singleton==pslots[3].player);
+        assert(pstk_scope_slot==2 && test_pslot_singleton()==pslots[2].player && pslot_switches==switches+1 && !pslot_failed && pslots[3].owner==1);
+        assert(pslot_leave(2) && test_pslot_singleton()==p1 && !pstk_scope_slot);
+        pslot_fn.owner=owner_was;}
     assert(pslot_enroll_late(12,take) && test_pslot3_made==2);
     /* 12..14: seated, still silent (its first record is captured at 12): the scope replays slot 2 only. */
     for(uint64_t t=12;t<=14;t++) {
@@ -1423,6 +1488,17 @@ static void test_pilot_slots(void) {
                 {void *ship=test_pslot_ship2;memcpy(other+0x28,&ship,8);memset(b,0,sizeof(*b));b->reversed=1;b->runtime=0x2002;b->saved=was.saved;}
                 assert(pilot_resolve(b,(pilot_find_fn)test_pdeath_find,test_pdeath_ids,NULL) && b->bare && !strcmp(b->bare_why,"no_agent") && pilot_bare==bare+3);
                 memcpy(test_pslot_ship2+0x200,&none,8);*b=was;pilot_bare=bare+1;}
+            /* riding a highway as traffic (stop 161, 27 Nov): X4's HighwayShipController in front of the slot's own controller;
+             * a stock slot's ship resolves by its identity (why highway), counted for the stop row */
+            {   static __attribute__((aligned(16))) unsigned char hsc[0x100];void *h=hsc,*vt=image+HIGHWAY_SHIP_CONTROLLER_VTABLE;pilot_slot was=*b;
+                memset(hsc,0,sizeof(hsc));memcpy(hsc,&vt,8);memcpy(hsc+0x80,&held,8);{void *ship=test_pslot_ship2;memcpy(hsc+0x28,&ship,8);}
+                memset(b,0,sizeof(*b));b->reversed=1;b->runtime=0x2002;b->saved=was.saved;b->seen=1;memcpy(test_pslot_ship2+0x200,&h,8);
+                const LONG64 ticks=pilot_highway_ticks;const uint64_t issued=stats.issued;stats.issued=1066;pilot_highway_first=0;pilot_highway_slot=0;
+                assert(pilot_resolve(b,(pilot_find_fn)test_pdeath_find,test_pdeath_ids,NULL) && b->resolved && b->object==test_pslot_ship2 && !b->agent &&
+                       !strcmp(b->why,"highway") && !b->bare && pilot_highway_ticks==ticks+1 && pilot_highway_first==1066 && pilot_highway_slot==2);
+                {pilot_slot probe;memset(&probe,0,sizeof(probe));probe.reversed=1;probe.runtime=0x2002;probe.saved=was.saved;probe.seen=1;   /* not a slot of the table */
+                 assert(!pilot_resolve(&probe,(pilot_find_fn)test_pdeath_find,test_pdeath_ids,NULL) && pilot_highway_ticks==ticks+1);}
+                memcpy(test_pslot_ship2+0x200,&none,8);*b=was;stats.issued=issued;pilot_highway_ticks=ticks;pilot_highway_first=0;pilot_highway_slot=0;}
             memcpy(test_pslot_ship2+0x200,&held,8);                                                                 /* the seat's controller arrives: still so */
             assert(pilot_resolve(b,(pilot_find_fn)test_pdeath_find,test_pdeath_ids,NULL) && b->object==test_pslot_ship2 && !b->agent && pilot_bare==bare+1);
             {pilot_slot probe;memset(&probe,0,sizeof(probe));probe.reversed=1;probe.runtime=0x2002;probe.saved=b->saved;memcpy(test_pslot_ship2+0x200,&none,8);
@@ -1552,7 +1628,7 @@ static void test_pilot_slots(void) {
         vps_create=test_pslot_factory;pnat_fn.controller=test_pslot_controller_of;}
     test_pilot_chair_slots(region,p1);   /* the pilot chair of slots 2 and 3 (test_lockstep_pilot_foot_slots.h) */
     test_pilot_teleport_slots(region,p1);   /* X4's move of slots 2 and 3 to a carrier's bridge (test_lockstep_pilot_teleport.h) */
-    test_pilot_slots_absent(region,input,p1);
+    test_pilot_slots_absent(region,input,p1);test_pilot_slot_switch();
     printf("pilot stock slots 2..N arming/construct/seat/vtable copy/routes/authority/update hook/capture/staging/replay/release/fail-closed tests PASS\n");
     test_pslot_reset();
     pnat_armed=0;pnat_mode=0;pstk_capturing=0;pstk_slot=0;pilot_stock_slots=0;pstk_slot_mask=0;pstk_capture_slot=0;pnat_stage="off";
@@ -1561,7 +1637,7 @@ static void test_pilot_slots(void) {
     memcpy(pstk_handler_ptrs,saved_ptrs,sizeof(saved_ptrs));pstk_fn=saved_pstk;pslot_fn=saved_slots;ui_thread=saved_ui_thread;
     vps_create=saved_create;vps_rng_word=saved_rng;
     pstk_aim_tick=0;pstk_aim_valid_replay=0;pstk_aim_installed=0;InterlockedExchange(&pstk_aim_on,0);
-    pview_fn=saved_view;if(pview_page) {VirtualFree(pview_page,0,MEM_RELEASE);pview_page=NULL;}pview_installed=0;
+    pview_fn=saved_view;if(pview_page) {unwind_page_free(pview_page,PVIEW_PAGE);VirtualFree(pview_page,0,MEM_RELEASE);pview_page=NULL;}pview_installed=0;
     for(unsigned i=0;i<PILOT_SLOTS;i++) InterlockedExchange64(&pview_state[i],0);
     /* the HUD's flight control events: on a client of slot 2..N a UI listener is noted, slot 1's event does not reach it,
      * anything else passes; the own slot's replayed edge calls the noted listeners of that class; a listener noted later

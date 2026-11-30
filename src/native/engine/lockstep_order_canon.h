@@ -236,6 +236,11 @@ static int oc_window(uint64_t from,uint64_t to) {
     oc_from=from;oc_to=to;return 1;
 }
 static void oc_write_code(void) {oc_write_pick_stub(oc_page+OC_STUB_PICK);oc_write_less_stub(oc_page+OC_STUB_LESS,image+OC_LESS_BACK);}
+/* The less stub's unwind entry (lockstep_unwind.h): in the sort's frame (jumped to from 0xcca8bf), sub rsp,0x20 after its moves. */
+static int oc_unwind(void) {
+    static const unwind_op_t ops[1]={UNWIND_ALLOC(10,0x20)};
+    return unwind_stub_add("order_canon",oc_page+OC_STUB_LESS,0x40,OC_LESS_SITE,ops,1)!=NULL;
+}
 /* Before the snapshot load and the first admitted frame, on the MoveWorker; a rerun with the same mode is accepted. */
 static int oc_arm(int mode) {
     if(oc_installed) return stats.active && oc_mode==mode;
@@ -250,6 +255,7 @@ static int oc_arm(int mode) {
     oc_write_code();
     if(!VirtualProtect(oc_page,0x1000,PAGE_EXECUTE_READ,&ignored)) {oc_stage="page";return 0;}
     FlushInstructionCache(GetCurrentProcess(),oc_page,0x1000);
+    if(!oc_unwind()) {oc_stage="unwind";return 0;}
     oc_picks_seen=oc_moved=oc_less_ware=oc_less_macro=oc_inverted_ware=oc_inverted_macro=0;oc_rows=0;oc_failures=0;oc_restored=0;
     oc_mode=mode;oc_installed=1;
     for(unsigned i=0;i<OC_PICKS;i++) {

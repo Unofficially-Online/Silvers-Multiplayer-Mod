@@ -286,7 +286,7 @@ static void created_load_stack_note(uint64_t runtime) {
     LONG i=InterlockedIncrement(&created_load_stack_n)-1;
     if(created_load_stack_min==1u) i=(LONG)((unsigned long)i%CREATED_LOAD_STACKS);   /* 1: a ring of the last notes (a load assigns new IDs) */
     if(i<0 || i>=(LONG)CREATED_LOAD_STACKS) return;
-    void *f[CREATED_LOAD_FRAMES];USHORT n=RtlCaptureStackBackTrace(2,CREATED_LOAD_FRAMES,f,NULL);
+    void *f[CREATED_LOAD_FRAMES];USHORT n=unwind_capture(2,CREATED_LOAD_FRAMES,f,NULL);
     created_load_stack_t *s=&created_load_stack[i];s->thread=(uint32_t)GetCurrentThreadId();s->n=n;
     for(USHORT k=0;k<n;k++) s->frame[k]=(uint64_t)(uintptr_t)f[k];
     MemoryBarrier();s->runtime=runtime;
@@ -566,7 +566,14 @@ static int created_capture_rows(world_hash_find_fn find,void *map,world_hash_ite
     }
     ReleaseSRWLockExclusive(&created_lock);
     if(!ok) return created_fail("capture_rows_full");
-    if(*count>before) qsort(items,*count,sizeof(*items),world_hash_compare);
+    if(*count>before) {
+        /* The rows taken up before are sorted, and new ones come in creation order, whose created IDs only grow: a list
+         * that is strictly ascending already is what qsort gives (the order of distinct keys is unique), so it is left
+         * as it is; anything else (an equal key, an older ID among the new ones) is sorted from this order as before. */
+        int sorted=1;
+        for(unsigned i=1;i<*count && sorted;i++) if(!(items[i-1].saved<items[i].saved)) sorted=0;
+        if(!sorted) qsort(items,*count,sizeof(*items),world_hash_compare);
+    }
     return 1;
 }
 

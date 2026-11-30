@@ -59,6 +59,13 @@ static int npc_ready_restore(void) {
     npc_ready_restored=npc_ready_swap(npc_ready_patched,npc_ready_original);
     if(npc_ready_restored) npc_ready_installed=0;return npc_ready_restored;
 }
+/* The stub's unwind entry (lockstep_unwind.h): in 0x563d30's frame (jumped to from 0x563fb7), the flags and rax..r11 pushed,
+ * then 0x80 below them. */
+static int npc_ready_unwind(const unsigned char *stub) {
+    static const unwind_op_t ops[9]={UNWIND_ALLOC(1,8),UNWIND_PUSH(2,UW_RAX),UNWIND_PUSH(3,UW_RCX),UNWIND_PUSH(4,UW_RDX),UNWIND_PUSH(6,UW_R8),
+                                     UNWIND_PUSH(8,UW_R9),UNWIND_PUSH(10,UW_R10),UNWIND_PUSH(12,UW_R11),UNWIND_ALLOC(19,0x80)};
+    return unwind_stub_add("npc_ready",stub,320,NPC_READY_WORD+7u,ops,9)!=NULL;
+}
 static int npc_ready_install(void) {
     const unsigned char expected[16]={0xc8,0x0f,0x86,0x5d,3,0,0,0xf2,0x0f,0x11,0x4f,0x18,0x83,0x7f,0x10,0};
     if(!npc_finish_installed || !IsProcessorFeaturePresent(PF_COMPARE_EXCHANGE128) ||
@@ -67,6 +74,7 @@ static int npc_ready_install(void) {
     intptr_t distance=(intptr_t)(thunk+1664)-(intptr_t)(image+0x563fbc);
     if(distance<INT32_MIN || distance>INT32_MAX) return 0;
     if(!thunk_slot_ready(1664)) return 0;
+    if(!npc_ready_unwind(thunk+1664)) return 0;
     memcpy(&npc_ready_original,image+NPC_READY_WORD,16);npc_ready_patched=npc_ready_original;
     unsigned char *patch=(unsigned char*)&npc_ready_patched;patch[7]=0xe9;int32_t rel=(int32_t)distance;memcpy(patch+8,&rel,4);
     if(!npc_ready_swap(npc_ready_original,npc_ready_patched)) return 0;npc_ready_installed=1;return 1;

@@ -37,7 +37,7 @@ static void ttz_reset(void) {
     tz_noted=tz_rows=tz_failures=tz_finds=tz_misses=tz_creates=tz_unblocked=tz_other_creates=tz_other_made=tz_other_in_pass=tz_outside=0;
     tz_passes=tz_blocks=tz_opens=tz_cleared=tz_granted=tz_stored=tz_found=tz_waits=tz_overflow=tz_requests=tz_max=tz_drew=tz_unmapped=tz_gone=0;
     memset(tz_candidates,0,sizeof(tz_candidates));tz_last_ret=0;tz_original_override=NULL;tz_release_override=NULL;tz_stage="idle";
-    memset(tz_pending,0,sizeof(tz_pending));tz_pending_lock=0;tz_other_same=0;
+    memset(tz_pending,0,sizeof(tz_pending));tz_pending_lock=0;tz_other_same=0;tz_pending_evicted=0;
 }
 static volatile LONG *ttz_flag(void) {return (volatile LONG*)LX(LX_TZ_FLAG_VA);}
 static volatile int64_t *ttz_slot(void) {return (volatile int64_t*)LX(LX_TZ_ZONE_VA);}

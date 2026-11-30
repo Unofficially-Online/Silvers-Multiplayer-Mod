@@ -15,7 +15,7 @@ import subprocess
 import sys
 import time
 
-from . import extension, game, instance, profile, steam
+from . import chatlog, extension, game, instance, profile, steam
 from . import saves as periodic
 
 ROOT = Path(__file__).resolve().parents[3]
@@ -38,6 +38,10 @@ PROBE_REFUSED = re.compile(r'NATIVE_GATE ERROR \[string "[^"]*native_gate_probe\
 # desync for a game that had been in sync for its whole played window (9 Nov: window 40..3640, equal through 3641).
 PLAY_TAIL_TICKS = 1
 PLAY_NOTICE = re.compile(r'NATIVE_GATE (DESYNC|RESYNC|CLOCK_SPLIT|STALL|DROP) ')
+# The probe's session end (native_gate_probe.lua, mp_menu: docs/MULTIPLAYER-PAGE.md, "When the session ends"): that X4 is
+# paused on the ended page until its player chooses Quit X4 or Back to the Multiplayer page (SESSION_LEAVE to=page).
+SESSION_ENDED = re.compile(r'NATIVE_GATE SESSION_ENDED slot=\S+ cause=(\w+) reason=(\d+)')
+SESSION_LEAVE = re.compile(r'NATIVE_GATE SESSION_LEAVE slot=\S+ to=(page|quit)')
 PLAY_STALL_DROP_S = 15.0  # a client the others waited for this long is dropped (its gate stopped, it froze or it exited)
 
 
@@ -73,6 +77,9 @@ class Options:
     play: bool = False  # x4ls play: silent desyncs, errors logged, a stopped or exited client dropped, no teardown on errors
     stall_drop_ms: float = 0  # relay --stall-drop-ms (protocol 4: needs a lookahead)
     close_when_over: bool = False  # play: end (close the windows, collect) once every client stopped or exited
+    # play with close_when_over: a client whose session ended on its page (SESSION_ENDED) closes when its player chooses
+    # (Quit X4, or Back to the Multiplayer page: result 'to_page'), not at once (x4ls lobby --player-closes, the release's)
+    ended_waits: bool = False
     # Two or more PCs (x4ls play --remote-slots): these slots run on other PCs (x4ls join); the relay binds `bind` on
     # `port` and takes reports from `allow_from` only; the arm time leaves the joiners `join_wait` seconds more.
     remote_slots: tuple = ()
@@ -111,6 +118,7 @@ class JoinOptions:
     steam_fix: bool = False
     timeout: int = 0
     close_when_over: bool = False
+    player_closes: bool = False   # with close_when_over: an ended session's X4 closes by its player's choice (Options.ended_waits)
     tick_hz: int | None = None
     run_dir: Path | None = None  # default: .local/runs/<time>-join<slot> (a hot join brings its own, with the join files)
     seed: int | None = None      # the world seed when there is no snapshot yet (an early hot joiner: the session's)
@@ -388,10 +396,53 @@ def no_activate_startup():
     return info
 
 
+def full_speed(proc):
+    """Windows 11: the client process opts out of power throttling (EcoQoS: lower clocks and efficient cores for a process
+    whose window is in the background, occluded or minimized; ignored timer resolution requests then), so a host whose X4
+    window is covered keeps its pace. Process-local: no system setting changes, it ends with the process. Simulated
+    values are untouched (lockstep fixes every tick's result; only how fast a tick runs depends on this). True when set."""
+    if os.name != 'nt' or proc is None:
+        return False
+    import ctypes
+    from ctypes import wintypes
+
+    class State(ctypes.Structure):
+        _fields_ = [('Version', wintypes.ULONG), ('ControlMask', wintypes.ULONG), ('StateMask', wintypes.ULONG)]
+    execution_speed, ignore_timer_resolution = 0x1, 0x4            # PROCESS_POWER_THROTTLING_* (1: current version)
+    state = State(1, execution_speed | ignore_timer_resolution, 0)  # controlled, state off: never throttled
+    try:
+        kernel = ctypes.WinDLL('kernel32', use_last_error=True)
+        setter = kernel.SetProcessInformation
+    except (OSError, AttributeError):
+        return False
+    setter.argtypes = [wintypes.HANDLE, ctypes.c_int, ctypes.c_void_p, wintypes.DWORD]
+    setter.restype = wintypes.BOOL
+    handle = getattr(proc, '_handle', None)
+    if handle is None:
+        return False
+    if setter(wintypes.HANDLE(int(handle)), 4, ctypes.byref(state), ctypes.sizeof(state)):   # 4: ProcessPowerThrottling
+        return True
+    state = State(1, execution_speed, 0)   # before Windows 11 the timer flag is unknown: the execution speed alone
+    return bool(setter(wintypes.HANDLE(int(handle)), 4, ctypes.byref(state), ctypes.sizeof(state)))
+
+
+FOCUS_HOLD_ENV = 'X4LS_FOCUS_HOLD'   # a file's path: while it exists the clients keep a focus a test gave them
+
+
+def focus_held():
+    """A scripted test types into a client (tools/dev/release_check.py chat --keys): while the file that
+    X4LS_FOCUS_HOLD names exists, yield_focus leaves the focus where the test put it."""
+    hold = os.environ.get(FOCUS_HOLD_ENV)
+    return bool(hold) and os.path.exists(hold)
+
+
 def yield_focus(pids):
     """A client window that took the keyboard focus gives it to the window below it that is not a client's (the one the
     person was working in), and the cursor goes back to where it was before X4 took it (X4 centres and keeps the
-    cursor of a window that has the focus). True when the focus moved."""
+    cursor of a window that has the focus). True when the focus moved. Nothing while a test holds the focus
+    (focus_held)."""
+    if focus_held():
+        return False
     import ctypes
     from ctypes import wintypes
     user32, kernel32 = ctypes.windll.user32, ctypes.windll.kernel32
@@ -644,6 +695,7 @@ def run(o: Options, log=print):
             release_beside(set(state['pids']), log)
             proc = subprocess.Popen(client_command(view, profile_id, k, seed), cwd=view, env=steam.client_environment(),
                                     startupinfo=None if o.focus else no_activate_startup())
+            full_speed(proc)
             clients.append((k, profile_id, proc))
             state['pids'].append(proc.pid)
             save_state(o, state)
@@ -743,6 +795,7 @@ def join(o: JoinOptions, log=print):
     view, profile_id, proc, result = lanes / f'c{o.slot}', profile.PROFILES[o.slot - 1], None, {'outcome': 'failed'}
     play = Options(clients=o.clients, overlay=o.overlay, snapshot=o.snapshot, tick_hz=o.tick_hz, width=o.width,
                    height=o.height, timeout=o.timeout, play=True, close_when_over=o.close_when_over,
+                   ended_waits=o.player_closes,
                    display=o.display, focus=o.focus, never_focus=o.never_focus and not o.focus, tile_skip=o.tile_skip)
     import threading
     placed, started = threading.Event(), []
@@ -768,6 +821,7 @@ def join(o: JoinOptions, log=print):
             release_beside(set(), log)
         seed = o.seed if o.seed is not None else snapshot_seed(o.snapshot)
         proc = subprocess.Popen(client_command(view, profile_id, o.slot, seed), cwd=view, env=steam.client_environment())
+        full_speed(proc)
         state['pids'].append(proc.pid)
         started.append((o.slot, profile_id, proc))
         save_state(o, state)
@@ -819,7 +873,8 @@ def join_running(o: JoinOptions, log=print):
     run_dir = o.run_dir or o.runs / (time.strftime('%Y%m%d-%H%M%S') + f'-join{o.slot}')
     run_dir.mkdir(parents=True, exist_ok=True)
     play = Options(clients=o.clients, overlay=o.overlay, snapshot=o.snapshot, tick_hz=o.tick_hz, width=o.width,
-                   height=o.height, timeout=o.timeout, play=True, close_when_over=o.close_when_over)
+                   height=o.height, timeout=o.timeout, play=True, close_when_over=o.close_when_over,
+                   ended_waits=o.player_closes)
     log(f'client {o.slot}: the running X4 pid {running.proc.pid} (profile {running.profile_id}) plays it, relay '
         f'{host}:{port}; it waits in its start menu for the join files')
     running.started()
@@ -965,15 +1020,20 @@ def monitor_play(o, run_dir, relay, clients, log):
     console shows the first of each kind per client), the relay's DESYNC/RESYNC/CLOCK_SPLIT/STALL/DROP notices go to
     desyncs.log and the console only (the clients never see them). A client whose gate stops or whose X4 exits is logged;
     the relay drops it after --stall-drop-ms and the others play on. The session is over when every client stopped or
-    exited; the launcher then waits until the X4 windows are closed (or Ctrl+C, or --timeout seconds when given)."""
+    exited; the launcher then waits until the X4 windows are closed (or Ctrl+C, or --timeout seconds when given).
+    A client whose session ended (SESSION_ENDED: a probe error, any gate stop, the page's Leave) is paused on its ended
+    page; with o.ended_waits --close-when-over leaves it open until its player chooses there (Quit X4, or Back to the
+    Multiplayer page: the result's to_page)."""
     started, tiled, reported = time.time(), False, time.time()
     tick_hz, armed_at = o.tick_hz or overlay_tick_hz(o.overlay), None
     tails = {k: LogTail(profile.profile_dir(profile_id) / f'x4ls-c{k}.log') for k, profile_id, _ in clients}
     relay_tail = LogTail(run_dir / 'relay.log')
     counts, seen, stopped, exited, over, armed = {}, set(), {}, {}, False, set()
+    ended, to_page = {}, set()   # the probe's session end per client (its cause), and who asked for the Multiplayer page
     # Periodic saves (the overlay's native_gate_save_every): each client's saves go from its profile to RUN/saves.
     save_folders = {k: profile.profile_dir(profile_id) / 'save' for k, profile_id, _ in clients}
     keeper = periodic.Collector(run_dir / 'saves', o.keep_saves, tick_hz or 30, log, context=periodic.overlay_context(o.overlay))
+    chat = chatlog.ChatLog(run_dir)   # RUN/chat.log: the players' chat as the clients applied it
 
     def first_desync():
         try:
@@ -984,19 +1044,40 @@ def monitor_play(o, run_dir, relay, clients, log):
     def count(kind):
         counts[kind] = counts.get(kind, 0) + 1
 
-    def result(ended):
+    def scan(k, line):
+        """The probe's session end and its page's choice in a client's line."""
+        end = SESSION_ENDED.search(line)
+        if end and k not in ended:
+            ended[k] = end.group(1)
+            if k not in stopped:
+                stopped[k] = int(end.group(2)) if end.group(1) == 'stop' else end.group(1)
+            log(f'client {k}: the session ended for it ({end.group(1)}' + (f', reason {end.group(2)}' if end.group(1) == 'stop' else '')
+                + '): its game is paused on the ended page')
+        leave = SESSION_LEAVE.search(line)
+        if leave:
+            if leave.group(1) == 'page':
+                to_page.add(k)
+            log(f'client {k}: its player chose ' + ('Back to the Multiplayer page' if leave.group(1) == 'page' else 'Quit X4'))
+
+    def result(ended_text):
         try:
             status = json.loads((run_dir / 'desync-status.json').read_text())
         except (OSError, ValueError):
             status = {}
         keeper.poll(status.get('first_mismatch'))
-        return {'outcome': 'played', 'ended': ended, 'seconds': round(time.time() - started), 'tick': status.get('tick'),
+        for k, _, _ in clients:   # rows written just before an exit (the page's choice, then X4 quits)
+            for line in tails[k].lines():
+                scan(k, line)
+                chat.line(k, line)
+        return {'outcome': 'played', 'ended': ended_text, 'seconds': round(time.time() - started), 'tick': status.get('tick'),
+                'session_ended': {f'client{k}': cause for k, cause in sorted(ended.items())}, 'to_page': bool(to_page),
                 'saves': keeper.summary(),
                 'first_desync': status.get('first_mismatch'), 'desync_ticks': status.get('mismatches'),
                 'clock_splits': status.get('clock_splits'), 'errors': counts.get('error', 0), 'drops': counts.get('drop', 0),
                 'stopped': {f'client{k}': reason for k, reason in sorted(stopped.items())},
                 'exited': {f'client{k}': code for k, code in sorted(exited.items())},
-                'errors_log': str(run_dir / 'errors.log'), 'desyncs_log': str(run_dir / 'desyncs.log')}
+                'errors_log': str(run_dir / 'errors.log'), 'desyncs_log': str(run_dir / 'desyncs.log'),
+                'chat_lines': chat.lines, 'chat_log': str(chat.path)}
 
     with (run_dir / 'errors.log').open('a', encoding='utf-8') as errors, \
             (run_dir / 'desyncs.log').open('a', encoding='utf-8') as desyncs:
@@ -1031,6 +1112,7 @@ def monitor_play(o, run_dir, relay, clients, log):
                 for k, _, proc in clients:
                     for line in tails[k].lines():
                         keeper.line(k, line, save_folders[k])
+                        chat.line(k, line)
                         if FAIL.search(line):
                             errors.write(f'{stamp} client{k} {line}\n')
                             errors.flush()
@@ -1051,8 +1133,9 @@ def monitor_play(o, run_dir, relay, clients, log):
                         if stop and k not in stopped:
                             stopped[k] = int(stop.group(1))
                             if stopped[k] != 1:
-                                log(f'client {k}: its gate stopped (reason {stopped[k]}): it plays on alone, the relay drops it '
-                                    f'and the others play on')
+                                log(f'client {k}: its gate stopped (reason {stopped[k]}): the relay drops it after its stall '
+                                    f'bound and the others play on')
+                        scan(k, line)
                     if proc.poll() is not None and k not in exited:
                         exited[k] = proc.returncode
                         errors.write(f'{stamp} client{k} X4 exited with {proc.returncode}\n')
@@ -1060,13 +1143,19 @@ def monitor_play(o, run_dir, relay, clients, log):
                         log(f'client {k}: X4 exited ({proc.returncode})' + ('' if over else '; the others play on'))
                 if keeper.pending or keeper.milestone_pending or (counts.get('desync') and keeper.frozen_before is None and keeper.kept):
                     keeper.poll(first_desync())
+                # a client paused on its ended page stays open for its player's choice (o.ended_waits)
+                waiting = [k for k, _, _ in clients if k in ended and k not in exited] if o.ended_waits and o.close_when_over else []
                 if len(exited) == len(clients):
-                    return result('every X4 window closed')
+                    return result('session over' if over and o.close_when_over else 'every X4 window closed')
                 if not over and all(k in stopped or k in exited for k, _, _ in clients):
                     over = True
-                    if o.close_when_over:
-                        return result('session over')
-                    log('the session is over: close the X4 windows (or Ctrl+C) to collect the logs')
+                    if waiting:
+                        log('the session is over: each X4 waits on its ended page for its player (Quit X4, or Back to the '
+                            'Multiplayer page)')
+                    elif not o.close_when_over:
+                        log('the session is over: close the X4 windows (or Ctrl+C) to collect the logs')
+                if over and o.close_when_over and not waiting:
+                    return result('session over')
                 if o.timeout and time.time() - started > o.timeout:
                     return result(f'timeout {o.timeout} s')
         except KeyboardInterrupt:

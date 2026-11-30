@@ -88,7 +88,11 @@ static void test_view_cameras(void) {
     assert(vcam_chains==1 && test_vc_logged==2 && test_vc_log[0]==&test_vc_anchor && test_vc_log[1]==&test_vc_ship);
     assert(view_attention(&test_vc_anchor)==11 && view_attention(&test_vc_room)==11 && view_attention(&test_vc_ship)==11 && view_attention(&test_vc_far)==3);
     /* With a view point: every evaluation sees the camera as well; the highest level wins. */
-    view_count=1;view_points[0]=&test_vc_far;assert(view_attention(&test_vc_ship)==11 && view_attention(&test_vc_far)==3);view_count=0;
+    view_count=1;view_points[0]=&test_vc_far;assert(view_attention(&test_vc_ship)==11);
+    /* The view point itself never below 9 (VIEW_POINT_FLOOR), as X4's own player's ship (its native level here 3). */
+    {const uint64_t floors=view_point_floors;assert(view_attention(&test_vc_far)==9 && view_point_floors==floors+1);
+     assert(view_attention(&test_vc_ship)==11 && view_point_floors==floors+1);}   /* another object: as before */
+    view_count=0;
     /* The anchor gone between two latches: the stand-in shows nothing; back, it shows again. */
     test_vc_found=NULL;assert(view_attention(&test_vc_ship)==3 && !vcam_record(0)[0x870]);
     test_vc_found=&test_vc_anchor;assert(view_attention(&test_vc_ship)==11);
@@ -107,6 +111,25 @@ static void test_view_cameras(void) {
     {int cid=1631;memcpy(test_vc_cutscene+8,&cid,4);vcam_latch();assert(!vcam_shown && vcam_dropped==2);}
     vcam_note(VCAM_SITE_SHOT);vcam_latch();assert(vcam_shown==1);
     test_vc_found=NULL;vcam_latch();assert(!vcam_shown && vcam_dropped==3 && vcam_gone==1);test_vc_found=&test_vc_anchor;
+    /* X4's camera anchored below the shot's target (an animated shot: the positional of its animation inside the target):
+     * the stand-in is anchored where X4's camera is; an anchor the latch cannot find falls back to the target. */
+    {static unsigned char camera[0x780];void *p=camera;const uint64_t room=0x7002,anchor_id=0x7001;
+     const uint64_t at_camera=vcam_at_camera,at_target=vcam_at_target;
+     memset(camera,0,sizeof(camera));memcpy(test_vc_shot+0x18,&p,8);p=&test_vc_anchor;memcpy(camera+0x770,&p,8);
+     memcpy(test_vc_shot+0x20,&room,8);
+     vcam_note(VCAM_SITE_SHOT);assert(vcams[0].used && vcams[0].id==0x7001 && vcams[0].target==0x7002);
+     vcam_latch();assert(vcam_shown==1 && vcam_shown_ids[0]==0x7001 && vcam_at_camera==at_camera+1 && vcam_at_target==at_target);
+     assert(view_attention(&test_vc_anchor)==11);
+     vcam_note(VCAM_SITE_END);vcam_latch();assert(!vcam_shown);
+     p=&test_vc_far;memcpy(camera+0x770,&p,8);memcpy(test_vc_shot+0x20,&anchor_id,8);   /* 0x7004: not found by the latch */
+     vcam_note(VCAM_SITE_SHOT);assert(vcams[0].used && vcams[0].id==0x7004 && vcams[0].target==0x7001);
+     vcam_latch();assert(vcam_shown==1 && vcam_shown_ids[0]==0x7001 && vcam_at_camera==at_camera+1 && vcam_at_target==at_target+1);
+     vcam_note(VCAM_SITE_END);vcam_latch();assert(!vcam_shown);
+     p=&test_vc_anchor;memcpy(camera+0x770,&p,8);   /* anchored at the target itself: the target alone */
+     vcam_note(VCAM_SITE_SHOT);assert(vcams[0].used && vcams[0].id==0x7001 && !vcams[0].target);
+     vcam_latch();assert(vcam_shown==1 && vcam_at_target==at_target+2);vcam_note(VCAM_SITE_END);vcam_latch();assert(!vcam_shown);
+     p=NULL;memcpy(test_vc_shot+0x18,&p,8);
+     {char status[512];assert(vcam_status(status,sizeof(status))>0 && strstr(status," at="));}}
     /* No frame of the site on the stack, a shot without an owner or a target: counted. More shots than places: counted. */
     test_vc_frame_shot=NULL;vcam_note(VCAM_SITE_SHOT);assert(vcam_no_shot==1);test_vc_frame_shot=test_vc_shot;
     {uint64_t none=0,id=0x7001;memcpy(test_vc_shot+0x20,&none,8);vcam_note(VCAM_SITE_SHOT);assert(vcam_no_shot==2);memcpy(test_vc_shot+0x20,&id,8);}

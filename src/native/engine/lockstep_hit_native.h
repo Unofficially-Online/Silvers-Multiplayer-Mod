@@ -73,7 +73,8 @@
 #define HITN_PLAYER_VTABLE 0x2c39488u
 #define HITN_KILL_SLOT 0x1548u
 #define HITN_STOP_REASON 111u
-#define HITN_TABLE 8192u          /* projectile identities, open addressing by pointer */
+#define HITN_TABLE 32768u         /* projectile identities, open addressing by runtime ID (hitn_lookup) */
+#define HITN_PROBES 64u           /* slots a lookup looks at from its home */
 #define HITN_ORDINALS 1024u       /* per-tick shooter ordinals */
 #define HITN_EVICT_TICKS 1800u    /* identities older than 30 s may be reused */
 #define HITN_PAGE 0x2000u         /* page 0 code (RX), page 1 data (RW) */
@@ -208,15 +209,25 @@ static double hitn_now(void) {
     return now;
 }
 
-/* ---- projectile identities ---- */
+/* ---- projectile identities ----
+ * Where a projectile's entry lies, whether it gets one and which entry a new one replaces must be the same on every
+ * client: an entry is its key, and a keyed projectile's hit on a slot ship is the claims' (blanked natively), an unkeyed
+ * one's X4's own. Until 26 Nov the table was addressed by the bullet's address (each client's heap) and an entry whose
+ * address came back with another runtime ID was replaced: in a big battle the 8,192 entries filled (an entry lives 30 s),
+ * and which projectiles found a place, and so got a key, was each client's. The showcase's 22-against-22 battle on the
+ * Envoy session: full=5680 against 6190, claims refused for a projectile one client had and the other had not
+ * (projectile=6 against 13), the players' ships' hull and weapons apart from tick 1,650 (census), the session split.
+ * Now the home is the runtime ID (the same on every client: runtime_ids), an entry is replaced only by age (its tick),
+ * and the table holds a 30 s window of a big battle (about 13,000 projectiles in that run). The address is only checked
+ * against the entry, as the claims' validation does (hitn_find(runtime) == object). */
 static hitn_projectile *hitn_lookup(unsigned char *object,uint64_t runtime,int insert,uint64_t tick) {
-    unsigned home=(unsigned)lockstep_mix((uintptr_t)object)&(HITN_TABLE-1),victim=UINT32_MAX;
-    for(unsigned n=0;n<64;n++) {
+    unsigned home=(unsigned)lockstep_mix(runtime)&(HITN_TABLE-1),victim=UINT32_MAX;
+    for(unsigned n=0;n<HITN_PROBES;n++) {
         hitn_projectile *e=&hitn_table[(home+n)&(HITN_TABLE-1)];
         if(e->object==object && e->runtime==runtime) return e;
         if(!insert) {if(!e->object) return NULL;continue;}
         if(!e->object) {victim=(home+n)&(HITN_TABLE-1);break;}
-        if(victim==UINT32_MAX && (e->tick+HITN_EVICT_TICKS<tick || (e->object==object && e->runtime!=runtime))) victim=(home+n)&(HITN_TABLE-1);
+        if(victim==UINT32_MAX && e->tick+HITN_EVICT_TICKS<tick) victim=(home+n)&(HITN_TABLE-1);
     }
     if(!insert || victim==UINT32_MAX) return NULL;
     hitn_projectile *e=&hitn_table[victim];memset(e,0,sizeof(*e));e->object=object;e->runtime=runtime;e->tick=tick;return e;

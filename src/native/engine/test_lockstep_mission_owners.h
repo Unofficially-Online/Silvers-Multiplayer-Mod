@@ -211,6 +211,29 @@ static void test_mission_owners(void) {
         {uintptr_t range[2]={(uintptr_t)list,(uintptr_t)list+UIMIS_MISSION_SIZE};memcpy(manager+UIMIS_MISSIONS,range,16);}
         mpp_active_enter(2);assert(TMO_ACTIVE(0,0) && mpp_active_gone==1);
         mpp_active_leave(2,1);assert(!mpp_active[2] && TMO_ACTIVE(0x52,0));
+        /* A continue (mpp_active_set, the probe's claim tick): slot k's saved active mission again, for slots 2, 3 and 8; a
+         * mission the vector does not hold, slot 1 and slots out of range are refused, none is always taken. An open scope of
+         * that slot holds the new one at once and keeps it at its leave; another slot's open scope is not touched. */
+        {   const uint64_t h=mpp_owners_hash();
+            assert(!mpp_active_set(2,0x53) && !mpp_active[2]);                         /* 0x53 is no mission of the vector now */
+            assert(!mpp_active_set(1,0x52) && !mpp_active_set(0,0x52) && !mpp_active_set(PILOT_SLOTS+1,0x52));
+            for(unsigned k=2;k<=PILOT_SLOTS;k+=k==3?PILOT_SLOTS-3:1) {
+                assert(mpp_active_set(k,0x52) && mpp_active[k]==0x52 && TMO_ACTIVE(0x52,0) && mpp_owners_hash()!=h);
+                mpp_active_enter(k);assert(mpp_active_open==k && TMO_ACTIVE(0x52,0));   /* its scope runs on it */
+                mpp_active_leave(k,1);assert(mpp_active[k]==0x52 && TMO_ACTIVE(0x52,0));
+                assert(mpp_active_set(k,0) && !mpp_active[k]);
+            }
+            assert(mpp_owners_hash()==h);
+            /* client 3's presentation open: it shows the new one at once, and its leave keeps it */
+            mpp_active_enter(3);assert(TMO_ACTIVE(0,0));
+            assert(mpp_active_set(3,0x52) && mpp_active[3]==0x52 && TMO_ACTIVE(0x52,0));
+            assert(mpp_active_set(2,0) && !mpp_active[2] && TMO_ACTIVE(0x52,0));    /* slot 2: slot 3's scope as it was */
+            mpp_active_leave(3,0);assert(mpp_active[3]==0x52 && TMO_ACTIVE(0x52,0) && !mpp_active_open);
+            /* slot 3's simulation scope open: set to none there, and its leave keeps none */
+            mpp_active_enter(3);assert(TMO_ACTIVE(0x52,0));
+            assert(mpp_active_set(3,0) && TMO_ACTIVE(0,0));
+            mpp_active_leave(3,1);assert(!mpp_active[3] && TMO_ACTIVE(0x52,0) && mpp_owners_hash()==h);
+            mpp_armed=0;assert(!mpp_active_set(2,0x52) && !mpp_active[2]);mpp_armed=1;}
         /* Not armed: nothing moves. */
         mpp_armed=0;mpp_active[2]=0x52;mpp_active_enter(2);assert(!mpp_active_open && TMO_ACTIVE(0x52,0));mpp_active[2]=0;
 #undef TMO_ACTIVE

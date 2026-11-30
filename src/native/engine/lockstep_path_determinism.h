@@ -133,9 +133,13 @@ static void path_det_id_epoch(const void **table,LONG64 *count,uint64_t *created
         *table=world_identities;*count=now;*created=made;if(!++*gen) *gen=1;
     }
 }
+/* A saved key outlives a generation change: the saved table is immutable once sealed (lockstep_world_identity.h),
+ * so a runtime ID that had a saved ID keeps it. Created keys and misses (a miss may turn created) are reused only
+ * within their generation. */
 static uint64_t path_det_saved(const path_det_member *e,unsigned gen,const unsigned char *agent,const unsigned char *object,uint64_t runtime,
                                unsigned *klass,uint64_t *lookups,uint64_t *hits) {
-    if(e->gen==gen && e->agent==agent && e->object==object && e->runtime==runtime) {++*hits;*klass=e->klass;return e->saved;}
+    if(e->agent==agent && e->object==object && e->runtime==runtime &&
+       (e->gen==gen || (e->klass==WORLD_KEY_SAVED && e->saved && world_identity_sealed))) {++*hits;*klass=e->klass;return e->saved;}
     ++*lookups;return world_identity_key(runtime,klass);
 }
 /* Pinned layout (RunPass 0xeae3c0, UpdateBatch, AssignAgentToBatch 0xeaf2b0):
@@ -173,13 +177,15 @@ static int path_det_walk(unsigned char *manager,const unsigned char *nav_vtable,
                        *(unsigned char**)(controller+PATH_DET_NAV_AGENT)==agent && *(unsigned char**)(controller+PATH_DET_NAV_SLOTS)==agent+PATH_DET_AGENT_SLOTS &&
                        (id=*(uint64_t*)(object+8))) admitted=1;
                     path_det_member *e=&path_det_seq[k];
-                    if(unchanged && (k>=previous || e->node!=node || e->agent!=agent || e->object!=object || e->controller!=controller ||
-                       e->runtime!=id || e->admitted!=admitted || e->gen!=path_det_gen)) unchanged=0;
                     uint64_t saved=0;unsigned klass=WORLD_KEY_NONE;
                     if(admitted) {
                         saved=path_det_saved(e,path_det_gen,agent,object,id,&klass,&path_det_lookups,&path_det_id_hits);
                         if(!saved) ++missing;else if(klass==WORLD_KEY_CREATED) ++made;
                     } else ++skip;
+                    /* The same member with the same key as in the previous walk (a generation change alone keeps the
+                     * sorted list: the items are built from exactly these fields). */
+                    if(unchanged && (k>=previous || e->node!=node || e->agent!=agent || e->object!=object || e->controller!=controller ||
+                       e->runtime!=id || e->admitted!=admitted || e->saved!=saved || e->klass!=klass)) unchanged=0;
                     e->node=node;e->agent=agent;e->object=object;e->controller=controller;e->runtime=id;e->saved=saved;
                     e->admitted=(uint16_t)admitted;e->klass=(uint16_t)klass;e->gen=path_det_gen;
                     walk=(walk^saved^(uint64_t)(node==cursor))*0x9e3779b97f4a7c15ULL;walk^=walk>>29;

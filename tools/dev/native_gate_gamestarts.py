@@ -649,6 +649,16 @@ class Catalog:
         extension, _, name = own[0]['source'].split('/')
         return {'extension': extension, 'file': name, 'script': own[0]['script'], 'cue': STORY_CUE}
 
+    def story_scripts(self, sid):
+        """The MD scripts that are the start's own story, in name order: every script with a cue module="<id>" (X4 runs
+        that cue only in a game begun with this start). On 9.00: the start script itself (GS_Terran1, GS_DLC_Mini_02, ...)
+        and, for the Teladi start x4ep1_gamestart_dlc_mini_02, Story_Unbihexium ("The Envoy": its GS_Case begins the story
+        for that start; its calls come from there). A script that only tests player.module is not one (the stories of
+        other starts that leave something out for this one: Story_Boron, Story_Thefan for the Terran cadet)."""
+        return sorted({c['script'] for c in self.md.get(sid, ()) if c['how'] == 'module' and c.get('script')
+                       and re.fullmatch(r'[a-z0-9_]+/md/[a-z0-9_.]+\.xml', c['source'])
+                       and re.fullmatch(r'[A-Za-z][A-Za-z0-9_]*', c['script'])})
+
     def rows(self):
         out = []
         for sid, rec in sorted(self.records.items()):

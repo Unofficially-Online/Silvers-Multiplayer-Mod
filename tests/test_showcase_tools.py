@@ -15,6 +15,9 @@ import take     # noqa: E402
 
 CORE = (ROOT / 'tools/dev/native_gate_ui_replay_core.lua').read_text(encoding='utf-8')
 OPS = set(re.findall(r"op ?== ?'([a-z0-9_]+)'", CORE))
+# the chat's ops (tools/dev/native_gate_chat.lua X4LAN_CHAT.SCRIPT_OPS, dispatched by the core)
+OPS |= set(re.findall(r"([a-z_]+)=true", re.search(r'SCRIPT_OPS=\{(.*?)\}',
+           (ROOT / 'tools/dev/native_gate_chat.lua').read_text(encoding='utf-8'), re.S).group(1)))
 FIXTURES = {'slot_near', 'hostile'}      # canonical by their UI event: the same row in every client's plan
 
 
@@ -24,6 +27,10 @@ class Plans(unittest.TestCase):
                          "{{150,'slot_near',2,1,80},{5,'hostile',1,'A b',nil,0.5,true}}")
         with self.assertRaises(AssertionError):
             take.lua("it's")
+        # a chat line: any characters through the hex form
+        self.assertEqual(take.lua([300, 'chat', take.chat_text("Ready? Let's go."), 'Vex']),
+                         "{300,'chat','hex:" + "Ready? Let's go.".encode().hex() + "','Vex'}")
+        self.assertIn('chat', OPS)
 
     def test_every_take(self):
         for name, make in plans.TAKES.items():

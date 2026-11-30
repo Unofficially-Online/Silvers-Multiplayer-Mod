@@ -52,6 +52,25 @@ static void test_move_rng(void) {
         bclk_inside=1;bclk_clock_on=0;assert(!bclk_clock(0x0000000700000021ULL,&elapsed,&whole));   /* off */
         bclk_inside=0;bclk_npc=0;bclk_now_override=NULL;memset(bclk_entries,0,sizeof(bclk_entries));bclk_answers=0;
     }
+    /* A play outside its body's Move: the asks inside a Move name the character's body (key: its 24-bit index and type byte);
+     * a play in the simulation's own scope elsewhere is that body's, one in a client's own scope (sim 0) is nobody's; a
+     * character two bodies asked about is nobody's either. */
+    {   int outside=0;memset(bclk_chars,0,sizeof(bclk_chars));bclk_ambiguous=0;
+        bclk_clock_on=1;ui_thread=GetCurrentThreadId();
+        bclk_inside=1;bclk_npc=0x77;bclk_asked(0x000000043e007b59ULL);
+        assert(bclk_play_npc(0x000000043e007b59ULL,1,&outside)==0x77 && !outside);            /* inside: the Move's own */
+        bclk_inside=0;bclk_npc=0;
+        assert(bclk_play_npc(0x00000004be007b59ULL,1,&outside)==0x77 && outside);              /* outside: the asker's (other junk bits) */
+        assert(bclk_play_npc(0x000000043e007b59ULL,0,&outside)==0 && !outside);               /* a client's own scope */
+        assert(bclk_play_npc(0x000000043e007b5aULL,1,&outside)==0 && !outside);               /* a character no Move asked about */
+        assert(bclk_play_npc(0x000000053e007b59ULL,1,&outside)==0);                           /* another type */
+        bclk_inside=1;bclk_npc=0x78;bclk_asked(0x000000043e007b59ULL);bclk_inside=0;bclk_npc=0;
+        assert(bclk_ambiguous==1 && bclk_play_npc(0x000000043e007b59ULL,1,&outside)==0);       /* two bodies: nobody's */
+        bclk_inside=1;bclk_npc=0x79;bclk_clock_on=0;bclk_asked(0x0000000400001234ULL);bclk_inside=0;bclk_npc=0;bclk_clock_on=1;
+        assert(bclk_play_npc(0x0000000400001234ULL,1,&outside)==0);                           /* the clock off: nothing recorded */
+        {char status[512];assert(mrng_status(status,sizeof(status))>0 && strstr(status," outside=0/1"));}
+        bclk_clock_on=0;memset(bclk_chars,0,sizeof(bclk_chars));bclk_ambiguous=0;
+    }
     /* Arming: a zero image (no pins) refuses and installs nothing. */
     stats.issued=0;boot_phase=0;assert(!mrng_arm() && !mrng_installed);
     mrng_active=0;memset((void*)mrng_calls,0,sizeof(mrng_calls));memset((void*)mrng_drew,0,sizeof(mrng_drew));memset((void*)mrng_draws,0,sizeof(mrng_draws));

@@ -602,13 +602,15 @@ class SessionTests(unittest.TestCase):
                                 'UI_REPLAY_SCRIPT tick=42 op=target_none ok=true result=nil scope=1',
                                 'UI_REPLAY_SCRIPT tick=43 op=target_slot ok=true result=false scope=0',
                                 'UI_REPLAY_SCRIPT tick=50 op=target_slot ok=true result=false scope=0'])
-        self.assertEqual(dict(g.X4LAN_UI_REPLAY_CORE.SCOPED), {'ap_toggle': True, 'hud_weapons': True, 'target_slot': True, 'target_none': True, 'target_home': True, 'dock_home': True, 'suit_home': True, 'suit_to': True, 'dock_named': True, 'guidance_slot': True, 'guidance_end': True, 'guidance_set': True, 'guidance_look': True, 'inv_read': True, 'inv_drop': True,
+        self.assertEqual(dict(g.X4LAN_UI_REPLAY_CORE.SCOPED), {'ap_toggle': True, 'seat_take': True, 'hud_weapons': True, 'target_slot': True, 'target_none': True, 'target_home': True, 'dock_home': True, 'suit_home': True, 'suit_to': True, 'dock_named': True, 'guidance_slot': True, 'guidance_end': True, 'guidance_set': True, 'guidance_look': True, 'inv_read': True, 'inv_drop': True,
                                                                   'foot_where': True, 'transport_list': True, 'transport_to': True, 'transport_named': True, 'inv_research_seen': True, 'inv_research_hqs': True,
                                                                   # the shops' and the control panels' clicks (reps, itemtrader, hack)
                                                                   'trader_pick': True, 'trader_look': True, 'itemtrader_buy': True, 'inv_total': True,
                                                                   'panel_find': True, 'hack_yes': True,
                                                                   # the aim HUD as this client shows it (aim_look: the assist icon, the weapon range)
                                                                   'aim_look': True,
+                                                                  # what this client's crosshair names (crosshair_look: the own figure never)
+                                                                  'crosshair_look': True,
                                                                   # the HUD's top level bar and Back (the Ship Interactions scenario)
                                                                   'toplevel_tab': True, 'menu_back': True,
                                                                   # the wingmate's test: this client's own HUD colours (escort_colour)
@@ -1190,6 +1192,182 @@ class EscortPresentTests(unittest.TestCase):
         lua.execute("gate.escort_present_set=function(text) calls[#calls+1]='refused:'..text;return 0 end S.escort(100) S.escort(115)")
         self.assertEqual([c for c in values(g.calls) if c.startswith('refused:')], ['refused:5005,5006'] * 2)
         self.assertEqual(lua.eval("MAP.getObjectColor('5005').r"), 255)   # nothing taken: X4's colour
+
+
+class PlayerColoursTests(unittest.TestCase):
+    """Every other player in its own colour on this client (S.player_colours and K.player_colour_*; native_gate_player_colours,
+    lockstep_player_colours.h): the players' palette (colours X4 does not use) and its fleet tints, the chunk the gate
+    runs in the target system's own Lua (run here under LuaJIT on a stand-in of its config), the set of every other slot's
+    objects and fleets, the map's two colour functions. Mocked gate and exports: the calls and the rows, not the game."""
+
+    COLOR = ''
+    PALETTE = [(190, 245, 0), (165, 85, 235), (255, 60, 135), (90, 235, 170), (195, 170, 255), (0, 160, 120), (95, 100, 255), (200, 40, 110)]
+    # X4 9.00's own colours on the HUD, radar and map (libraries/colors.xml): own property and the player green, friend
+    # and neutral azure, cyan, hostile and enemy red, mission amber, orange, guidance yellow, the factions' magentas, white
+    X4 = [(0, 255, 0), (77, 255, 77), (153, 255, 153), (204, 255, 204), (77, 181, 255), (0, 149, 255), (153, 213, 255), (0, 249, 255),
+          (0, 175, 179), (255, 0, 0), (255, 77, 77), (255, 153, 153), (255, 191, 0), (255, 229, 153), (255, 139, 0), (255, 185, 102),
+          (255, 255, 0), (179, 179, 0), (255, 255, 153), (255, 0, 255), (255, 77, 255), (255, 153, 255), (179, 0, 179), (255, 255, 255)]
+
+    def rgb(self, lua, expression):
+        return tuple(lua.eval(f'{expression}.{x}') for x in 'rgb')
+
+    @staticmethod
+    def oklab(rgb):
+        def lin(c):
+            c /= 255
+            return c / 12.92 if c <= 0.04045 else ((c + 0.055) / 1.055) ** 2.4
+        r, g, b = (lin(c) for c in rgb)
+        l = (0.4122214708 * r + 0.5363325363 * g + 0.0514459929 * b) ** (1 / 3)
+        m = (0.2119034982 * r + 0.6806995451 * g + 0.1073969566 * b) ** (1 / 3)
+        s = (0.0883024619 * r + 0.2817188376 * g + 0.6299787005 * b) ** (1 / 3)
+        return (0.2104542553 * l + 0.7936177850 * m - 0.0040720468 * s, 1.9779984951 * l - 2.4285922050 * m + 0.4505937099 * s,
+                0.0259040371 * l + 0.7827717662 * m - 0.8086757660 * s)
+
+    def test_the_palette_and_its_tints(self):
+        lua, g = client()
+        lua.execute('LIST=X4LAN_UI_REPLAY_CORE.player_colour_list()')
+        self.assertEqual([self.rgb(lua, f'LIST[{c}]') for c in range(1, 9)], self.PALETTE)
+        # a fleet: 30 % of the way to white
+        self.assertEqual(self.rgb(lua, 'LIST[9]'), (210, 248, 77))
+        self.assertEqual(self.rgb(lua, 'LIST[10]'), (192, 136, 241))
+        hexes = lua.eval('X4LAN_UI_REPLAY_CORE.player_colour_hex(LIST)').split(',')
+        self.assertEqual((hexes[:3], len(hexes)), (['bef500', 'a555eb', 'ff3c87'], 16))
+        # another palette may be given; a missing colour refuses
+        lua.execute("L2=X4LAN_UI_REPLAY_CORE.player_colour_list({{r=1,g=2,b=3},{r=4,g=5,b=6},{r=7,g=8,b=9},{r=1,g=1,b=1},"
+                    "{r=2,g=2,b=2},{r=3,g=3,b=3},{r=4,g=4,b=4},{r=5,g=5,b=5}})")
+        self.assertEqual((lua.eval('L2[1].b'), lua.eval('L2[2].r'), lua.eval('L2[9].r')), (3, 4, 77))
+        self.assertEqual(lua.eval("X4LAN_UI_REPLAY_CORE.player_colour_list({{r=1,g=2,b=3}})"), (None, 'no colour for slot 2'))
+
+    def test_the_palette_is_none_of_x4s_colours_and_its_colours_are_apart(self):
+        import itertools
+        import math
+
+        def hue(p):
+            return math.degrees(math.atan2(p[2], p[1])) % 360
+        for c in self.PALETTE:
+            p = self.oklab(c)
+            for x in self.X4:
+                q = self.oklab(x)
+                self.assertGreaterEqual(math.dist(p, q), 0.08, (c, x))
+                if math.hypot(q[1], q[2]) >= 0.05:
+                    gap = abs(hue(p) - hue(q))
+                    self.assertGreaterEqual(min(gap, 360 - gap), 14, (c, x))
+            self.assertGreaterEqual(p[0], 0.55, c)   # light enough on dark space
+        for a, b in itertools.combinations(self.PALETTE, 2):
+            self.assertGreaterEqual(math.dist(self.oklab(a), self.oklab(b)), 0.115, (a, b))
+
+    def test_the_chat_names_take_the_same_palette(self):
+        core = (DEV / 'native_gate_ui_replay_core.lua').read_text(encoding='utf-8')
+        chat = (DEV / 'native_gate_chat.lua').read_text(encoding='utf-8')
+        entry = re.compile(r"\{name='(\w+)',r=(\d+),g=(\d+),b=(\d+)\}")
+        ours = [(n, (int(r), int(g), int(b))) for n, r, g, b in entry.findall(core.split('K.PLAYER_PALETTE={', 1)[1].split('}}', 1)[0] + '}')]
+        theirs = [(n, (int(r), int(g), int(b))) for n, r, g, b in entry.findall(chat.split('M.SLOT_COLORS=', 1)[1].split('}}', 1)[0] + '}')]
+        self.assertEqual([c for _, c in ours], self.PALETTE)
+        self.assertEqual(theirs, ours)
+        self.assertIn('X4LAN_UI_REPLAY_CORE.PLAYER_PALETTE', chat.split('M.SLOT_COLORS=', 1)[1].splitlines()[0])
+
+    def test_the_chunk_gives_the_target_system_an_entry_per_code(self):
+        lua, g = client()
+        lua.execute(self.COLOR + """
+          LIST=X4LAN_UI_REPLAY_CORE.player_colour_list()
+          CHUNK=X4LAN_UI_REPLAY_CORE.player_colour_chunk(LIST)
+          -- the target system's environment: its config.relationColor as targetsystem.lua builds it (index = status + 1)
+          local function c(r,g,b,glow) return {r=r,g=g,b=b,a=100,glow=glow} end
+          local green,dark=c(0,255,0,0.5),c(0,64,0,0.5)
+          TS={config={relationColor={}},pairs=pairs,math=math}
+          for i=1,7 do TS.config.relationColor[i]={element={normal=c(77,181,255,0.5),obstructed=c(0,60,85,0.5)},text={normal=c(77,181,255,0.5),obstructed=c(77,181,255,0.5)}} end
+          TS.config.relationColor[6]={element={normal=green,obstructed=dark},text={normal=green,obstructed=green}}
+          local f=assert(loadstring(CHUNK,'=x4lan_player_colours'))
+          setfenv(f,TS)
+          f()
+        """)
+        rc = 'TS.config.relationColor'
+        self.assertEqual(lua.eval('TS.X4LAN_PCOLOUR'), 16)   # the gate's marker
+        self.assertEqual(lua.eval(f'#{rc}'), 23)             # statuses 0..6 stock, 7..22 the codes
+        # code 2 (status 8): player 2's violet; X4's alpha and glow; obstructed as much darker as X4's own (64/255)
+        self.assertEqual(tuple(lua.eval(f'{rc}[9].element.normal.{x}') for x in ('r', 'g', 'b', 'a', 'glow')), (165, 85, 235, 100, 0.5))
+        self.assertEqual(self.rgb(lua, f'{rc}[9].element.obstructed'), (41, 21, 59))
+        self.assertEqual(self.rgb(lua, f'{rc}[9].text.normal'), (165, 85, 235))
+        self.assertEqual(self.rgb(lua, f'{rc}[9].text.obstructed'), (165, 85, 235))
+        # code 1 is status 7 (index 8); a fleet of slot 3 is code 11, status 17 (index 18)
+        self.assertEqual(self.rgb(lua, f'{rc}[8].element.normal'), (190, 245, 0))
+        self.assertEqual(self.rgb(lua, f'{rc}[18].element.normal'), self.rgb(lua, 'LIST[11]'))
+        # X4's own entries are untouched, and the copies are copies (the player's own green stays)
+        self.assertEqual(self.rgb(lua, f'{rc}[6].element.normal'), (0, 255, 0))
+        self.assertEqual(lua.eval(f'{rc}[3].element.normal.r'), 77)
+
+    def session(self, slot=2, slots=3):
+        lua, g = client()
+        lua.execute(self.COLOR + f"""
+          calls={{}}
+          OBJECTS={{[1]={{'1001','1101'}},[2]={{'2001'}},[3]={{'3001','3101'}}}}
+          FLEET={{[1]={{'1201','3001'}},[2]={{'2201'}},[3]={{}}}}
+          gate.player_colours_set=function(text) calls[#calls+1]='set:'..text;return SET_ANSWER or 1 end
+          env.ConvertStringTo64Bit=function(s) return s end
+          local green,azure={{r=77,g=255,b=77,a=90,glow=0.05}},{{r=0,g=149,b=255}}
+          MAP={{name='MapMenu',holomapcolor={{playercolor=green}},
+            getContainerNameAndColors=function(c) return 'name '..tostring(c),green,azure,'font' end,
+            getObjectColor=function(c) return green end}}
+          env.Menus={{MAP}}
+          S=X4LAN_UI_REPLAY_CORE.session({{gate=gate,C=C,env=env,log=log,mask=7,slot_ships=function() return {{}} end,own_slot={slot},slots={slots},
+            colours={{first=100,every=15,list=X4LAN_UI_REPLAY_CORE.player_colour_list(),
+              objects=function(k) calls[#calls+1]='objects:'..k;return OBJECTS[k] end,
+              fleet=function(k) calls[#calls+1]='fleet:'..k;return FLEET[k] end}}}})
+        """)
+        return lua, g
+
+    def sets(self, g):
+        return [c for c in values(g.calls) if c.startswith('set:')]
+
+    def test_every_other_slots_objects_and_fleet_go_to_the_gate(self):
+        lua, g = self.session()
+        lua.execute('S.player_colours(99) S.player_colours(101)')   # before the first tick and between two: nothing asked
+        self.assertEqual(values(g.calls), [])
+        lua.execute('S.player_colours(100)')
+        # slot 2's client: slots 1 and 3 with their codes, then their fleets (8 + slot); its own slot never; a fleet ship
+        # that is another player's own ship keeps that player's colour
+        self.assertEqual(values(g.calls), ['objects:2', 'objects:1', 'objects:3', 'fleet:1', 'fleet:3', 'set:1001:1,1101:1,3001:3,3101:3,1201:9'])
+        self.assertEqual(values(g.logs)[-1], 'PLAYER_COLOURS_SET tick=100 slot=2 objects=5 codes=1=2,3=2,9=1 set=1 ids=1001:1,1101:1,3001:3,3101:3,1201:9')
+        # the map: its list row and info colour in the code's colour (X4's alpha and glow of its player colour), X4's for anything else
+        name, colour, background, font = lua.eval("MAP.getContainerNameAndColors('3001')")
+        self.assertEqual((name, colour.r, colour.g, colour.b, colour.a, colour.glow, background.b, font), ('name 3001', 255, 60, 135, 90, 0.05, 255, 'font'))
+        self.assertEqual(lua.eval("MAP.getContainerNameAndColors('2001')")[1].r, 77)   # this client's own: X4's
+        self.assertEqual(self.rgb(lua, "MAP.getObjectColor('1201')"), (210, 248, 77))   # slot 1's fleet: lime's tint
+        self.assertEqual(self.rgb(lua, "MAP.getObjectColor('1001')"), (190, 245, 0))
+        self.assertEqual(lua.eval("MAP.getObjectColor('7007').r"), 77)
+        # the same set: no new call to the gate; a changed one replaces it; an empty one clears it
+        lua.execute('S.player_colours(115)')
+        self.assertEqual(self.sets(g), ['set:1001:1,1101:1,3001:3,3101:3,1201:9'])
+        lua.execute("OBJECTS[3]={} FLEET[1]={} S.player_colours(130)")
+        self.assertEqual(self.sets(g)[-1], 'set:1001:1,1101:1')
+        self.assertEqual(lua.eval("MAP.getObjectColor('3001').r"), 77)
+        lua.execute("OBJECTS[1]={} S.player_colours(145)")
+        self.assertEqual(self.sets(g)[-1], 'set:')
+        self.assertEqual(values(g.logs)[-1], 'PLAYER_COLOURS_SET tick=145 slot=2 objects=0 codes=- set=1 ids=-')
+        lua.execute('S.player_colours(160)')   # wrapped once
+        self.assertEqual(lua.eval('MAP.x4lan_colours_wrapped'), True)
+
+    def test_slot_1_and_slot_3_leave_out_their_own(self):
+        lua, g = self.session(1)
+        lua.execute('S.player_colours(100)')
+        self.assertEqual(self.sets(g), ['set:2001:2,3001:3,3101:3,2201:10'])
+        lua, g = self.session(3)
+        lua.execute('S.player_colours(100)')
+        self.assertEqual(self.sets(g), ['set:1001:1,1101:1,2001:2,1201:9,2201:10'])   # its own ship in player 1's fleet: X4's
+
+    def test_a_refused_set_is_asked_again_and_bad_ids_are_left_out(self):
+        lua, g = self.session()
+        lua.execute("SET_ANSWER=0 S.player_colours(100) S.player_colours(115)")
+        self.assertEqual(self.sets(g), ['set:1001:1,1101:1,3001:3,3101:3,1201:9'] * 2)
+        self.assertEqual(lua.eval("MAP.getObjectColor('3001').r"), 77)   # nothing taken: X4's colour
+        self.assertEqual(len([l for l in values(g.logs) if l.startswith('PLAYER_COLOURS_SET')]), 1)   # a refusal once
+        lua.execute("SET_ANSWER=1 OBJECTS[1]={'0','x','1001'} FLEET[1]=nil FLEET[3]=nil OBJECTS[3]=nil S.player_colours(130)")
+        self.assertEqual(self.sets(g)[-1], 'set:1001:1')
+
+    def test_at_most_64_objects(self):
+        lua, g = self.session()
+        lua.execute("OBJECTS[1]={} for i=1,70 do OBJECTS[1][i]=tostring(5000+i) end S.player_colours(100)")
+        self.assertEqual(len(self.sets(g)[-1][4:].split(',')), 64)
 
 
 class UndockWatchTests(unittest.TestCase):

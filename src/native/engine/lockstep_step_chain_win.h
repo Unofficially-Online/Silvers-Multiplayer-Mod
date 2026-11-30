@@ -203,7 +203,7 @@ static void *stc_pt_w3(void *out,void *point,void *frame,void *agent) {return st
 static void stc_pt_obj(void *object,void *mat,void *frame,void *agent) {st_pt_object_call(13,4,object,mat,frame,agent);}
 /* FR20/FR21: the call stack from the hook into e[8..39] (return addresses less the image base). */
 static void stc_stack(uint32_t *e) {
-    void *frames[ST_PS_FRAMES];const unsigned n=RtlCaptureStackBackTrace(0,ST_PS_FRAMES,frames,NULL);e[7]=n;
+    void *frames[ST_PS_FRAMES];const unsigned n=unwind_capture(0,ST_PS_FRAMES,frames,NULL);e[7]=n;
     for(unsigned i=0;i<ST_PS_FRAMES;i++) {
         const uintptr_t f=i<n?(uintptr_t)frames[i]:0;
         e[8+i]=i>=n?0xffffffffu:f>=(uintptr_t)image && f-(uintptr_t)image<0x6fa9000u?(uint32_t)(f-(uintptr_t)image):0xfffffffeu;

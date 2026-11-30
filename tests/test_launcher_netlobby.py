@@ -2,6 +2,7 @@
 and the state file, sessions installed by starting the lane's X4 again, the relay on this PC, the session's config
 written before the page hears 'session') and the x4ls host / join / games command lines. X4, the relay and new-session
 are fakes here."""
+import time
 import io
 import json
 import sys
@@ -94,7 +95,12 @@ class Pumping(unittest.TestCase):
 
     def state(self, target=None):
         path = (target or self.game.target) / 'lobby' / 'state.lua'
-        return path.read_text() if path.is_file() else ''
+        for _ in range(50):                    # the lobby may be writing it right now (Windows: sharing violation)
+            try:
+                return path.read_text() if path.is_file() else ''
+            except PermissionError:
+                time.sleep(.02)
+        return path.read_text()
 
     def test_rows_become_requests_and_the_state_follows_x4_restarts(self):
         self.assertTrue(fakes.wait_for(lambda: "phase = 'idle'" in self.state()))
@@ -375,3 +381,33 @@ class CommandLines(unittest.TestCase):
 
 if __name__ == '__main__':
     unittest.main()
+
+
+class BackToThePage(unittest.TestCase):
+    """--player-closes: Back to the Multiplayer page on a session's ended page (the result's to_page) starts the lobby
+    again, without the first request; otherwise one lobby, as before."""
+
+    def test_the_lobby_runs_again_on_the_page_only_when_asked(self):
+        seen = []
+
+        def run_once(o, log):
+            seen.append((o.request, o.auto, o.page_first))
+            return {'outcome': 'played', 'to_page': len(seen) == 1}
+        o = lobby.LobbyOptions(kit=Path('kit'), request='HOST|0|2|game', auto='host', page_first=True, close_when_over=True,
+                               player_closes=True)
+        lines = []
+        with mock.patch.object(netlobby, 'run_once', run_once):
+            result = netlobby.run(o, lines.append)
+        self.assertEqual(seen, [('HOST|0|2|game', 'host', True), ('', '', False)])
+        self.assertEqual(result, {'outcome': 'played', 'to_page': False})
+        self.assertTrue(any('back to the Multiplayer page' in line for line in lines))
+        seen.clear()
+        with mock.patch.object(netlobby, 'run_once', run_once):
+            netlobby.run(lobby.LobbyOptions(kit=Path('kit'), close_when_over=True), lines.append)
+        self.assertEqual(len(seen), 1)   # without --player-closes: no second lobby
+
+    def test_the_option_reaches_the_play_monitor(self):
+        start = mock.Mock(overlay=Path('o'), snapshot=Path('s'), clients=2, port=47000)
+        with mock.patch.object(netlobby.session, 'play_settings', return_value=(1, 30, 6000)):
+            play = netlobby.play_options(lobby.LobbyOptions(close_when_over=True, player_closes=True), start)
+        self.assertTrue(play.close_when_over and play.ended_waits)

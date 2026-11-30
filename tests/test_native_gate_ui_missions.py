@@ -562,33 +562,60 @@ class MissionsPerPlayerProbeTests(ProbeTests):
         self.assertFalse(any(call.startswith('presentation') for call in c.values('mpp_calls')))
 
     def test_a_continued_session_gives_each_slot_its_active_mission_back(self):
-        # x4ls continue: a save holds the manager's active mission only (slot 1's); slot 2's comes back before the first
-        # tick (live rk15, 25 Nov: no course and no Shift+A target until the player chose one again). Missions 11 (slot
-        # 1's), 12 (slot 2's plot), 13 (nobody's), 14 (slot 2's other one), each with its main type (GetMissionDetails' 6th).
+        # x4ls continue: a save holds the manager's active mission only (slot 1's); slot k's comes back at the continue's
+        # claim tick, right after the saved claims (live rk15, 25 Nov: no course and no Shift+A target until the player
+        # chose one again). Not before the first tick: X4's mission list is empty there (live rk21, 27 Nov: missions=0, players
+        # 2 and 3 had no active mission). Missions 11 (slot 1's), 12 (slot 2's plot), 13 (nobody's), 14 (slot 2's other
+        # one), 15 (slot 3's plot), 16 (slot 8's plot), each with its main type (GetMissionDetails' 6th); the list only from
+        # tick 1 on.
         active = PROBE_MPP + r'''
           gate.mpp_first=function(name,k) if name==nil then return 'first=2/0 owned=2' end mpp_calls[#mpp_calls+1]='first:'..name..':'..tostring(k);return 1 end
-          gate.mpp_owner=function(text) return ({['11']=1,['12']=2,['14']=2})[text] or 0 end
-          GetNumMissions=function() return 4 end
-          GetMissionDetails=function(i) local t=({'plot','plot','guidance','upkeep'})[i];if t then return 10+i,'mission '..(10+i),'',0,'',t end end
+          gate.mpp_owner=function(text) return ({['11']=1,['12']=2,['14']=2,['15']=3,['16']=8})[text] or 0 end
+          gate.mpp_claim=function(k,id) mpp_calls[#mpp_calls+1]='claim:'..k..':'..id;return 1 end
+          gate.ui_replay_bypass=function() end
+          gate.mpp_active_set=function(k,id) mpp_calls[#mpp_calls+1]='active:'..k..':'..id..'@'..state.issued;return ACTIVE_REFUSE and 0 or 1 end
+          GetNumMissions=function() return state.issued>0 and 6 or 0 end
+          GetMissionDetails=function(i) local t=({'plot','plot','guidance','upkeep','plot','plot'})[i];if t then return 10+i,'mission '..(10+i),'',0,'',t end end
         '''
         cont = dict(native_gate_missions_per_player=True, native_gate_script_rng='key', native_gate_plot_owned=[['Story_Yaki_P2', 2]])
-        # the saved one: the 4th of the list, an upkeep mission
-        c = self.client(2, prelude=active, native_gate_continue={'name': 'c1-t3600', 'slots': {2: {'active': [4, 'upkeep']}}}, **cont)
-        self.assertEqual(c.errors(), [], c.values('logs')[-3:])
-        calls = c.values('mpp_calls')
-        self.assertLess(calls.index('first:Story_Yaki_P2:2'), calls.index('restore:v2||2:e'))   # after the names, 14 = 0xe
-        self.assertTrue(any('CONTINUE_ACTIVE name=c1-t3600 missions=4 slots=2:saved:14:upkeep restored=1' in line for line in c.values('logs')))
+
+        def go(slots, prelude=active, clients=2, **extra):
+            c = self.client(2, prelude=prelude, native_gate_continue={'name': 'c1-t3600', 'slots': slots}, **dict(cont, **extra))
+            self.assertFalse(any(call.startswith(('active', 'restore')) for call in c.values('mpp_calls')))   # nothing before the first tick
+            c.lua.execute("registered['X4LAN_Milestones.Owner2'](nil,'101');registered['X4LAN_Milestones.OwnersEnd'](nil,1)")
+            # the slots the continue walks (the harness's wire has two clients; the walk reads the session's count)
+            c.lua.execute('X4LAN_CONFIG.native_gate_clients=%d' % clients)
+            for tick in range(1, 40):
+                c.tick(tick, ['', ''])
+            return c, c.values('mpp_calls'), c.values('logs')
+
+        # the saved one: the 4th of the list, an upkeep mission; after the saved claims, at the same tick
+        c, calls, logs = go({2: {'active': [4, 'upkeep']}})
+        self.assertEqual(c.errors(), [], logs[-3:])
+        self.assertIn('active:2:14@32', calls)
+        self.assertLess(calls.index('claim:2:101'), calls.index('active:2:14@32'))
+        self.assertTrue(any('CONTINUE_ACTIVE name=c1-t3600 tick=32 missions=6 slots=2:saved:14:upkeep restored=1' in line for line in logs), logs[-3:])
         # a save without the row (or the list changed): the slot's one plot mission
         for slots in ({}, {2: {'active': [3, 'upkeep']}}):
-            c = self.client(2, prelude=active, native_gate_continue={'name': 'c1-t3600', 'slots': slots}, **cont)
-            self.assertIn('restore:v2||2:c', c.values('mpp_calls'))
+            c, calls, logs = go(slots)
+            self.assertIn('active:2:12@32', calls)
             self.assertTrue(any(('slots=2:own_plot:12:plot' if not slots else 'slots=2:saved_gone>own_plot:12:plot') in line
-                                for line in c.values('logs')), c.values('logs')[-3:])
-        # another slot's mission is never taken; nothing of its own: none, nothing restored
-        c = self.client(2, prelude=active + "gate.mpp_owner=function(text) return text=='11' and 1 or 0 end",
-                        native_gate_continue={'name': 'c1-t3600', 'slots': {2: {'active': [1, 'plot']}}}, **cont)
-        self.assertFalse(any(call.startswith('restore') for call in c.values('mpp_calls')))
-        self.assertTrue(any('slots=2:saved_gone:-:- restored=0' in line for line in c.values('logs')), c.values('logs')[-3:])
+                                for line in logs), logs[-3:])
+        # every slot 2..N: slots 3 and 8 of an eight-player game, each its own (slot 3's saved one, slot 8's one plot)
+        c, calls, logs = go({2: {'active': [2, 'plot']}, 3: {'active': [5, 'plot']}}, clients=8)
+        self.assertEqual(c.errors(), [], logs[-3:])
+        self.assertTrue({'active:2:12@32', 'active:3:15@32', 'active:8:16@32'} <= set(calls), calls)
+        self.assertTrue(any('slots=2:saved:12:plot,3:saved:15:plot,4:none:-:-,5:none:-:-,6:none:-:-,7:none:-:-,8:own_plot:16:plot restored=3'
+                            in line for line in logs), logs[-3:])
+        # another slot's mission is never taken; nothing of its own: none, nothing set
+        c, calls, logs = go({2: {'active': [1, 'plot']}}, prelude=active + "gate.mpp_owner=function(text) return text=='11' and 1 or 0 end")
+        self.assertFalse(any(call.startswith('active') for call in calls))
+        self.assertTrue(any('slots=2:saved_gone:-:- restored=0' in line for line in logs), logs[-3:])
+        # a pick the gate refuses (or a gate without the call), and saved ones with no list: loud
+        for prelude, why in ((active + 'ACTIVE_REFUSE=true', 'refused=2'), (active + 'gate.mpp_active_set=nil', 'refused=2:no_gate'),
+                             (active + 'GetNumMissions=function() return 0 end', 'missions=0')):
+            c, calls, logs = go({2: {'active': [4, 'upkeep']}}, prelude=prelude)
+            self.assertTrue(any('CONTINUE_ACTIVE_FAILED' in line and why in line for line in c.errors()), logs[-3:])
 
     def test_a_client_lists_its_own_missions(self):
         # Missions 11 (slot 1's), 12 (slot 2's), 13 (nobody's: e.g. a client's own guidance) in X4's list; the menus' two

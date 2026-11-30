@@ -52,6 +52,8 @@ PROBE_OPTIONS = {
                                 ('native_gate_nav_rng', 'native_gate_nav_diag', 'native_gate_nav_initial_refresh'), 'nav'),
     'native_gate_view_points': (('true', 'players', 'observe'), (), None),
     'native_gate_contact_orient': (('true', 'observe', 'reverse'), (), None),
+    'native_gate_unwind_compare': (('true',), (), None),
+    'native_gate_unwind_audit': (('true',), (), None),
     'native_gate_mass_traffic': (('true', 'sync', 'observe'), (), None),
     'native_gate_spawn_rng': (('key', 'observe'), (), None),
     'native_gate_region_pass': (('true', 'sync', 'observe'), (), None),
@@ -75,9 +77,13 @@ PROBE_OPTIONS = {
     'native_gate_pilot_travel': (('true',), (), None),
     'native_gate_turret_assist': (('true',), (), None),
     'native_gate_hud_weapons': (('true',), (), None),
+    'native_gate_anim_clock': (('true', 'ends', 'next'), (), None),
+    'native_gate_anim_load': (('observe', 'sync'), (), None),   # lockstep_anim_load.h, stop reason 250
+    'native_gate_present_rng': (('true', 'effect', 'combat', 'hooks'), (), None),   # lockstep_present_rng.h, stop reason 251
     'native_gate_cover_slots': (('true',), (), None),
     'native_gate_sound_rng': (('split',), (), None),
     'native_gate_view_scenes': (('true',), (), None),
+    'native_gate_view_scenes_anchor': (('latch', 'native'), ('native_gate_view_scenes',), None),
     'native_gate_field_fill': (('view', 'block'), (), None),
     'native_gate_traffic_views': (('block', 'observe', 'view'), (), None),
     'native_gate_traffic_rows': (('true',), (), None),
@@ -91,6 +97,9 @@ PROBE_OPTIONS = {
     'native_gate_anim_listeners': (('true', 'scopes'), (), None),
     'native_gate_undock_screen': (('true',), (), None),
     'native_gate_pilot_chair': (('true',), (), None),
+    'native_gate_pilot_helm': (('true',), (), None),
+    'native_gate_pfslot_seed': (('true',), (), None),
+    'native_gate_pfslot_settle': (('true',), (), None),
     'native_gate_pilot_teleport': (('true',), (), None),
     'native_gate_pilot_present_sound': (('true',), (), None),
     'native_gate_pilot_present_walk_camera': (('true',), (), None),
@@ -104,8 +113,10 @@ PROBE_OPTIONS = {
     'native_gate_md_fullscreen': (('true',), (), None),
     'native_gate_computer_forward': (('true',), (), None),
     'native_gate_spline_phase': (('true',), (), None),
+    'native_gate_nav_search': (('steps', 'observe'), (), None),
     'native_gate_faction_present': (('true',), (), None),
     'native_gate_escort_present': (('true',), (), None),
+    'native_gate_player_colours': (('true',), (), None),
     'native_gate_motion_watch_orders': (('true',), (), None),
     'native_gate_motion_watch_digest': (('true',), (), None),
     'native_gate_rng_rows': (('true',), (), None),
@@ -127,6 +138,9 @@ PROBE_OPTIONS = {
 PROBE_REQUIRES_ALL = {
     'native_gate_cutscene_ready': (('true',), ('native_gate_serial_pathing',)),
     'native_gate_actor_rng_all': (('true',), ('native_gate_world_identities', 'native_gate_agent_rng', 'native_gate_ship_rng')),
+    'native_gate_actor_rng_ml': (('true',), ('native_gate_actor_rng_all',)),   # lockstep_ship.h ship_ml_*
+    'native_gate_hazard_check': (('true',), ('native_gate_player_timer',)),   # lockstep_hazard_check.h: the timer's Move wrapper
+    'native_gate_solver_init': (('true',), ()),   # lockstep_solver_init.h: the motion solver's four constructor calls
     'native_gate_created_load': (('true',), ('native_gate_world_identities', 'native_gate_created_identities')),
     'native_gate_gravidar_deadlines': (('true',), ('native_gate_world_identities', 'native_gate_gravidar_time_sync')),
     'native_gate_weapon_fire_rng': (('true',), ('native_gate_world_identities',)),
@@ -135,6 +149,7 @@ PROBE_REQUIRES_ALL = {
     'native_gate_tempzone_order': (('true', 'order', 'observe'), ('native_gate_world_identities', 'native_gate_serial_pathing')),
     'native_gate_path_transforms': (('sim', 'observe', 'all'), ('native_gate_serial_pathing',)),
     'native_gate_path_transforms_dock_rows': (('true',), ('native_gate_path_transforms',)),
+    'native_gate_path_transforms_rows_all': (('true',), ('native_gate_path_transforms', 'native_gate_path_transforms_rows')),
     'native_gate_body_pose': (('sim', 'observe'), ()),
     'native_gate_gravidar_posts': (('true',), ('native_gate_gravidar_key_all',)),
     'native_gate_gravidar_wide': (('true', 'wide', 'sort'), ()),
@@ -169,7 +184,9 @@ PROBE_REQUIRES_ALL = {
     'native_gate_macro_arena': (('true',), ()),
     'native_gate_nav_octree': (('observe', 'sync', 'deadline', 'agreed'), ('native_gate_world_identities',)),
     'native_gate_nav_octree_snapshot': (('true',), ('native_gate_world_identities',)),
-    'native_gate_nav_mesh': (('observe', 'sync'), ('native_gate_world_identities',)),   # lockstep_nav_mesh.h, stop reason 186
+    'native_gate_nav_mesh': (('observe', 'sync', 'async'), ('native_gate_world_identities',)),   # lockstep_nav_mesh.h, stop reason 186
+    'native_gate_nav_mesh_pose': (('sim', 'stock'), ('native_gate_nav_mesh',)),   # the gather's simulation poses (lockstep_nav_mesh.h)
+    'native_gate_nav_mesh_watch': (('true',), ('native_gate_nav_mesh',)),   # NAV_MESH_REQ_ROW / NAV_MESH_GEOM_ROW (diagnostic)
     'native_gate_character_play': (('observe', 'sync'), ()),   # lockstep_character_play.h, stop reason 188
     'native_gate_body_order': (('sort', 'observe'),
                                ('native_gate_world_identities', 'native_gate_created_identities', 'native_gate_portable_created')),
@@ -730,6 +747,31 @@ def render_display_rules(config_text, enabled):
             missing.append('native_gate_bullet_rng')
         if missing:
             failures.append(dict(rule='native_gate_render_shots needs native_gate_render_motion and native_gate_bullet_rng', bits=missing))
+    # native_gate_render_foot (lockstep_render_foot.h): true, 'move' or 'follow' on top of stages 2 and 3; 'observe' on the render RNG split.
+    foot = lua_value(config_text, 'native_gate_render_foot')
+    if foot is not None and foot not in ('false', 'nil'):
+        if foot not in ('true', "'move'", '"move"', "'follow'", '"follow"', "'cycle'", '"cycle"', "'observe'", '"observe"'):
+            failures.append(dict(rule="native_gate_render_foot must be true, 'move', 'follow', 'cycle' or 'observe'", bits=[foot]))
+        elif foot in ("'observe'", '"observe"'):
+            if 'native_gate_render_rng_split' not in enabled:
+                failures.append(dict(rule='native_gate_render_foot observe needs native_gate_render_rng_split', bits=['native_gate_render_rng_split']))
+        else:
+            missing = [k for k in ('native_gate_render_motion', 'native_gate_render_camera') if k not in armed]
+            if missing:
+                failures.append(dict(rule='native_gate_render_foot needs native_gate_render_motion and native_gate_render_camera', bits=missing))
+    foot_rows = lua_value(config_text, 'native_gate_render_foot_rows')
+    if foot_rows is not None and foot_rows not in ('false', 'nil'):
+        if foot_rows != 'true':
+            failures.append(dict(rule='native_gate_render_foot_rows must be true', bits=[foot_rows]))
+        if foot is None or foot in ('false', 'nil'):
+            failures.append(dict(rule='native_gate_render_foot_rows needs native_gate_render_foot', bits=['native_gate_render_foot']))
+    # native_gate_render_midstep (lockstep_render_midstep.h): true, on top of native_gate_render_fps (its requirements and guards).
+    midstep = lua_value(config_text, 'native_gate_render_midstep')
+    if midstep is not None and midstep not in ('false', 'nil'):
+        if midstep != 'true':
+            failures.append(dict(rule='native_gate_render_midstep must be true', bits=[midstep]))
+        if fps is None or fps in ('false', 'nil'):
+            failures.append(dict(rule='native_gate_render_midstep needs native_gate_render_fps', bits=['native_gate_render_fps']))
     return failures
 
 
@@ -1148,6 +1190,17 @@ def probe_rules(config_text, enabled):
     for value in re.findall(r'X4LAN_CONFIG\.native_gate_probe_profile\s*=\s*([^\s;]+)', config_text):
         if value not in ('true', 'false', 'nil'):
             failures.append(dict(rule='native_gate_probe_profile accepts only true', bits=[value]))
+    # lockstep_nav_mesh.h 'async': the release model, eight decimal fields (every client the same; its hash is in the receipt).
+    for value in re.findall(r'X4LAN_CONFIG\.native_gate_nav_mesh_model\s*=\s*([^\n;]+)', config_text):
+        value = value.split('--')[0].strip()
+        if value == 'nil': continue
+        m = re.fullmatch(r"(['\"])([0-9]{1,9}(?::[0-9]{1,9}){7,8})\1", value)
+        f = [int(x) for x in m[2].split(':')] if m else []
+        if not m or not 100 <= f[3] <= 1000 or f[4] > f[5] or f[5] > 100000 or f[7] > 1:
+            failures.append(dict(rule="native_gate_nav_mesh_model must be 'base:geom:tile:safety:kmin:kmax:sync:coalesce[:pair]' "
+                                      '(safety 100..1000, kmin <= kmax <= 100000, coalesce 0/1)', bits=[value]))
+        if not re.search(r"X4LAN_CONFIG\.native_gate_nav_mesh\s*=\s*['\"]async['\"]", config_text):
+            failures.append(dict(rule="native_gate_nav_mesh_model needs native_gate_nav_mesh = 'async'", bits=['native_gate_nav_mesh']))
     for value in re.findall(r'X4LAN_CONFIG\.native_gate_gravidar_digest_rows\s*=\s*([^\s;]+)', config_text):
         if value == 'nil': continue
         if not re.fullmatch(r'[1-9][0-9]{0,6}', value) or int(value) > 1000000:

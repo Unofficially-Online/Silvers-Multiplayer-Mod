@@ -29,7 +29,7 @@ static double wfire_run(wfire_fn original,uint64_t *rng,void *weapon,void *a2,vo
     if(read_local((unsigned char*)weapon+8,&runtime,8) && runtime) key=world_identity_key(runtime,&klass);
     if(!key || !rng) {++wfire_unmapped;return original(weapon,a2,a3,shot,a5,a6,base,a8,s1,s2,s3,s4);}
     uint64_t ordinal=wfire_ordinal(key),saved=*rng;
-    ++wfire_keyed;++wfire_frame_keyed;
+    wfire_frame_note(key,shot);
     *rng=lockstep_seed(WFIRE_DOMAIN,stats.issued,key,shot,ordinal,klass);
     double result=original(weapon,a2,a3,shot,a5,a6,base,a8,s1,s2,s3,s4);
     *rng=saved;

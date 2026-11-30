@@ -467,7 +467,7 @@ class SessionPage(unittest.TestCase):
         self.assertIn('Copied', drawn.buttons())
         drawn.press('Leave the game')                         # asks first
         drawn = fake.Drawn(lua, g)
-        self.assertIn('Leave? The others play on without you; this game runs on alone.', drawn.texts())
+        self.assertIn('Leave? The others play on without you; this game pauses.', drawn.texts())
         drawn.press('Stay')
         drawn = fake.Drawn(lua, g)
         self.assertEqual(g.stops, 0)
@@ -477,9 +477,44 @@ class SessionPage(unittest.TestCase):
         requests = fake.lua_list(g.requests)
         self.assertEqual([r for r in requests if r.startswith('[X4LAN] LOBBY REQUEST')],
                          ['[X4LAN] LOBBY REQUEST COPY', '[X4LAN] LOBBY REQUEST LEAVE'])
+        # the session's end: the ended view, in plain words, with the ways out
         drawn = fake.Drawn(lua, g)
-        self.assertIn('You left the session: this game runs on alone.', drawn.texts())
-        self.assertFalse(drawn.active('Leave the game'))
+        self.assertEqual(fake.lua_list(g.widget_errors), [])
+        texts = drawn.texts()
+        for text in ('You left the multiplayer session.', 'The other players play on without you.',
+                     'The game is paused: this world cannot go on without the other players.'):
+            self.assertIn(text, texts)
+        self.assertNotIn('Leave the game', drawn.buttons())
+        self.assertEqual([b for b in drawn.buttons() if b in ('Back to the Multiplayer page', 'Quit X4')],
+                         ['Back to the Multiplayer page', 'Quit X4'])
+        self.assertTrue([r for r in fake.lua_list(g.logs) if r.startswith('SESSION_ENDED slot=p2 cause=left reason=1 ')])
+        lua.execute('quits = 0; function QuitGame() quits = quits + 1 end')
+        drawn.press('Back to the Multiplayer page')
+        self.assertEqual(g.quits, 1)
+        self.assertIn('SESSION_LEAVE slot=p2 to=page', fake.lua_list(g.logs))
+
+    def test_the_ended_view_of_a_probe_error(self):
+        lua = LuaRuntime()
+        lua.execute(SESSION + fake.WIDGETS + fake.MENU + '\nmenu.isStartmenu = false\n')
+        lua.execute("X4LAN_CONFIG = {lobby = {files = {}, session = true}}")
+        lua.execute(LOBBY)
+        g = lua.globals()
+        lua.execute("cfg = {slot = 'p1', native_gate_tick_hz = 30, host = '127.0.0.1', port = 47000, lobby = {files = {}, session = true}}")
+        install, end_session = lua.execute(MP_BLOCK + '\nreturn mp_menu.install, mp_menu.end_session')
+        install()
+        end_session('error', 0)
+        g.menu.submenuHandler('x4lan_mp')
+        drawn = fake.Drawn(lua, g)
+        self.assertEqual(fake.lua_list(g.widget_errors), [])
+        texts = drawn.texts()
+        self.assertIn('The multiplayer session has ended.', texts)
+        self.assertIn('This game ran into something the multiplayer mod cannot handle yet, so it stopped taking part.', texts)
+        self.assertFalse([t for t in texts if 'native_gate' in t or '.lua' in t])   # the technical reason is in the log only
+        lua.execute('quits = 0; function QuitGame() quits = quits + 1 end')
+        drawn.press('Quit X4')
+        self.assertEqual(g.quits, 1)
+        self.assertIn('SESSION_LEAVE slot=p1 to=quit', fake.lua_list(g.logs))
+        self.assertIn('[X4LAN] LOBBY REQUEST LEAVE', fake.lua_list(g.requests))   # the launcher and the server hear it
 
 
 if __name__ == '__main__':

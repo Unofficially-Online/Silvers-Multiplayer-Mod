@@ -131,6 +131,40 @@ static void pdeath_event(const char *kind,unsigned k) {
     int n=snprintf(pdeath_events+pdeath_event_length,sizeof(pdeath_events)-pdeath_event_length,"%s%s:%u",pdeath_event_length?",":"",kind,k);
     if(n>0 && pdeath_event_length+(size_t)n<sizeof(pdeath_events)) pdeath_event_length+=(size_t)n;
 }
+/* ---- How a slot's ship died, for the chat's death lines (tools/dev/native_gate_chat.lua; presentation only) ----
+ * Nothing here enters the declared state or changes what X4 does: the note only reads. X4's own KillEvent for a ship
+ * names how it died and by whom: Kill 3e51b0 builds it with X4's kill method at +0x18 and the killer's runtime ID at
+ * +0x20 (0 without a killer) and posts it deferred; its dispatch 9a26a0 resolves that ID through the component registry
+ * (0xced70, NULL when the killer is gone by then) and calls the ship's listener, slot 8 of every ship class
+ * (lockstep_death.h death_listener, which calls this first). Kept per slot: the last kill of the slot's ship, or of the
+ * ship it had at its last death or loss (X4 may deliver the event after the pass that saw the death; slot 1's eject
+ * suit is its ship by then): the tick, the ship's runtime ID, the kill method (the index in X4.exe's killmethod name
+ * table: 0 unknown, 2 collided, 6 hit by area damage, 8 bullet, 10 missile, 13 removed, 14 self-destructed, 15
+ * suffocated, ...) and the killer's runtime ID (0: none, or gone at the delivery). X4 delivers its deferred events on the
+ * UI thread in the step's order, the same on every client; a delivery on another thread is counted, not kept.
+ * gate.pilot_death_cause(k); gate.pilot_death_cause(0): the counts. */
+typedef struct {uint64_t tick,ship,killer;unsigned method,count;} pdeath_cause_t;
+static pdeath_cause_t pdeath_causes[PILOT_SLOTS];
+static uint64_t pdeath_cause_ships[PILOT_SLOTS];
+static volatile LONG64 pdeath_causes_noted,pdeath_causes_elsewhere;
+static void pdeath_cause_note(void *self,void *source,unsigned method,void *killer) {
+    uint64_t id=0,by=0;
+    if(!pdeath_armed || !self || self!=source || !read_local((unsigned char*)self+8,&id,8) || !id) return;
+    for(unsigned k=1;k<=pilot_slot_count && k<=PILOT_SLOTS;k++) {
+        if(pilot_slots[k-1].runtime!=id && pdeath_cause_ships[k-1]!=id) continue;
+        if(GetCurrentThreadId()!=ui_thread) {InterlockedIncrement64(&pdeath_causes_elsewhere);return;}
+        if(!killer || !read_local((unsigned char*)killer+8,&by,8)) by=0;
+        pdeath_cause_t *c=&pdeath_causes[k-1];
+        c->tick=stats.issued;c->ship=id;c->killer=by;c->method=method;++c->count;
+        InterlockedIncrement64(&pdeath_causes_noted);
+        return;
+    }
+}
+/* The slot's last kill (nonzero count) and the ship it had at its last death or loss. */
+static int pdeath_cause_of(unsigned k,pdeath_cause_t *out,uint64_t *dead_ship) {
+    if(!pdeath_armed || k<1 || k>pilot_slot_count || k>PILOT_SLOTS || !pdeath_causes[k-1].count) return 0;
+    *out=pdeath_causes[k-1];*dead_ship=pdeath_cause_ships[k-1];return 1;
+}
 /* The game over call in U::Player::vfunc9: the player was killed some other way than with a ship. */
 static void pdeath_game_over(void) {
     InterlockedIncrement64(&pdeath_game_overs);
@@ -1406,6 +1440,7 @@ static int pdeath_dying(const pilot_slot *s) {
 }
 static int pdeath_die(unsigned k,uint64_t tick) {
     pilot_slot *s=&pilot_slots[k-1];pdeath_slot *d=&pdeath_slots[k-1];
+    pdeath_cause_ships[k-1]=s->runtime;   /* its KillEvent may come after this pass (the death lines) */
     if(k==1) {
         /* X4's own controller went with the ship: the stock callback's half of leaving flight control,
          * on every client, because its local half (pstk_space) only records. */
@@ -1446,6 +1481,7 @@ static int pdeath_off_seat(unsigned k,const unsigned char *controller) {
 /* Its ship went while the slot was off its seat: the loss of an asset, not a death (header). */
 static int pdeath_lose(unsigned k,uint64_t tick) {
     pilot_slot *s=&pilot_slots[k-1];pdeath_slot *d=&pdeath_slots[k-1];
+    pdeath_cause_ships[k-1]=s->runtime;
     if(pfire_armed) {(void)pfire_end(s,&pfire_slots[k-1],k);memset(&pfire_slots[k-1],0,sizeof(pfire_slots[k-1]));}
     d->lost=1;++d->losses;d->ship=0;
     pdeath_event("lost",k);
@@ -1953,6 +1989,8 @@ static int pdeath_arm_using(unsigned delay,int suit) {
     if(!read_local(pnat_base+PNAT_OPTIONS,&options,8) || !options) return pstk_arm_refuse("death_options");
     if(!pnat_fn.option(options+0x118,"emergencyeject",1)) return pstk_arm_refuse("death_eject_off");
     memset(pdeath_slots,0,sizeof(pdeath_slots));memset(pdeath_held,0,sizeof(pdeath_held));
+    memset(pdeath_causes,0,sizeof(pdeath_causes));memset(pdeath_cause_ships,0,sizeof(pdeath_cause_ships));
+    pdeath_causes_noted=pdeath_causes_elsewhere=0;
     pdeath_delay=delay;pdeath_suit=suit;pdeath_dead=0;pdeath_failed=0;pdeath_stage="armed";pdeath_why="-";pdeath_event_length=0;pdeath_events[0]=0;
     pdeath_guard_installed=0;pdeath_game_overs=0;pdeath_released=pdeath_retired=0;pvehk_outs=pvehk_homes=pvehk_far=0;pvehk_taken_in=0;pvehk_weapons=0;pvehk_equip_faults=0;
     pdeath_armed=1;return 1;

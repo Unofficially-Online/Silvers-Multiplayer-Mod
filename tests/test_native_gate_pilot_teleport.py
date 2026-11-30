@@ -76,7 +76,7 @@ class MirrorTests(unittest.TestCase):
                                 'undock_leave', 'undock_fault'})
         self.assertEqual(sorted(w for w in whys if w not in section), [])
         inputs = (ENGINE/'lockstep_pilot_inputs.h').read_text(encoding='utf-8')
-        self.assertIn('pchair_failed?226u:ptele_failed?222u:pfoot_failed?', inputs)   # named before the walking checks' 185
+        self.assertIn('pchair_failed?226u:phelm_failed?225u:ptele_failed?222u:pfoot_failed?', inputs)   # named before the walking checks' 185
 
     def test_the_pass_and_the_restore_sit_where_the_seats_need_them(self):
         native = (ENGINE/'lockstep_pilot_native.h').read_text(encoding='utf-8')

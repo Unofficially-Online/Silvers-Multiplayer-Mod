@@ -198,6 +198,7 @@ class HotJoinOptions:
     steam_fix: bool = False
     timeout: int = 0
     close_when_over: bool = False
+    player_closes: bool = False   # with close_when_over: an ended session's X4 closes by its player's choice (JoinOptions)
     same_pc: bool = False  # test: the host runs on this PC too (session.JoinOptions.same_pc)
     display: int | None = None   # the joiner's window: as session.JoinOptions
     focus: bool = True
@@ -464,7 +465,7 @@ def early_join(o, slot, recipe, log=print):
                                             width=o.width, height=o.height,
                                             game=o.game, lanes=o.lanes, runs=o.runs, state=o.state, startup=o.startup,
                                             steam_fix=o.steam_fix, timeout=o.timeout, close_when_over=o.close_when_over,
-                                            tick_hz=None, run_dir=folder, same_pc=o.same_pc, display=o.display, focus=o.focus,
+                                            player_closes=o.player_closes, tick_hz=None, run_dir=folder, same_pc=o.same_pc, display=o.display, focus=o.focus,
                                             never_focus=o.never_focus, tile_skip=o.tile_skip), log)
 
 
@@ -525,5 +526,5 @@ def hot_join(o, log=print):
                                             arm_at=None, overlay=overlay, snapshot=save, width=o.width, height=o.height,
                                             game=o.game, lanes=o.lanes, runs=o.runs, state=o.state, startup=o.startup,
                                             steam_fix=o.steam_fix, timeout=o.timeout, close_when_over=o.close_when_over,
-                                            tick_hz=None, run_dir=folder, same_pc=o.same_pc, display=o.display, focus=o.focus,
+                                            player_closes=o.player_closes, tick_hz=None, run_dir=folder, same_pc=o.same_pc, display=o.display, focus=o.focus,
                                             never_focus=o.never_focus, tile_skip=o.tile_skip), log)

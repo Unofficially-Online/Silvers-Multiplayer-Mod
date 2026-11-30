@@ -64,6 +64,70 @@ static uint64_t test_nmesh_fake_generate(void *cache,uint64_t id) {
 static uint64_t test_nmesh_fake_regenerate(void *cache,uint64_t id,void *params) {
     assert(cache==test_nmesh_cache && params==(void *)test_nmesh_cache);test_nmesh_busy_wait(cache,id);Sleep(1);test_nmesh_record(id|0x8000);return 1;
 }
+/* 'async' fakes with X4's build shape: the busy wait, the lookup and the GATHER (through the module's hook, site 3/4), the
+ * background work, then the generate's publish (site 5) or the rebuild's tiles (site 7) and its event (site 8). The gather
+ * reports test_nma_geoms[id] parts; the test model makes that many ticks the build's K. */
+static volatile LONG test_nmesh_async_fakes;
+static unsigned test_nma_geoms[0x1000];static volatile LONG test_nma_work_ms;
+static __attribute__((aligned(16))) unsigned char test_nma_parts[16*0x90];
+static struct {uint64_t id,join_tick;double tls_time,record_time;int in_join;} test_nma_pub[64];static volatile LONG test_nma_npub;
+static struct {uint64_t id,join_tick;double time;int in_join;} test_nma_posts[64];static volatile LONG test_nma_nposts;
+static struct {int op,x,z;uint64_t join_tick;} test_nma_ops[256];static volatile LONG test_nma_nops;
+static volatile LONG test_nma_frees,test_nma_deletes,test_nma_made;
+static unsigned char test_nma_flags;
+static __attribute__((aligned(16))) unsigned char test_nma_record[0x80],test_nma_node[0x40];
+static char test_nma_navmesh;
+static volatile DWORD test_nma_gather_thread;
+static void test_nma_gather(void *object,void *list,void *bounds,void *obstacles,void *config) {
+    test_nma_gather_thread=GetCurrentThreadId();
+    const uint64_t id=*(uint64_t *)object;unsigned g=test_nma_geoms[id&0xfff];if(g>16) g=16;
+    uint64_t begin=(uint64_t)(uintptr_t)test_nma_parts,end=begin+(uint64_t)g*0x90u;
+    memcpy(list,&begin,8);memcpy((unsigned char *)list+8,&end,8);memset(bounds,0,0x30);memset(obstacles,0,0x18);memset(config,0,0x40);
+}
+static uint64_t test_nma_publish(void *cache,uint64_t id,void *record) {
+    assert(cache==test_nmesh_cache);LONG at=InterlockedIncrement(&test_nma_npub)-1;
+    test_nma_pub[at%64].id=id;memcpy(&test_nma_pub[at%64].tls_time,test_nmesh_tls_block+NMESH_TLS_TIME,8);
+    memcpy(&test_nma_pub[at%64].record_time,(unsigned char *)record+NMESH_RECORD_TIME,8);
+    test_nma_pub[at%64].join_tick=nmesh_join_tick;test_nma_pub[at%64].in_join=nmesh_joining;
+    test_nmesh_record(id);free(record);return 1;
+}
+static void *test_nma_tile(int x,int z,void *a3,int *size,void *parts,void *rc,void *a7,void *a8,void *a9) {
+    (void)z;(void)a3;(void)parts;(void)rc;(void)a7;(void)a8;(void)a9;*size=16+x;InterlockedIncrement(&test_nma_made);return malloc(16);
+}
+static uint64_t test_nma_post(void *object,void *event,double time) {
+    (void)event;LONG at=InterlockedIncrement(&test_nma_nposts)-1;
+    test_nma_posts[at%64].id=*(uint64_t *)object;test_nma_posts[at%64].time=time;test_nma_posts[at%64].join_tick=nmesh_join_tick;
+    test_nma_posts[at%64].in_join=nmesh_joining;test_nmesh_record(*(uint64_t *)object|0x8000);return 1;
+}
+static void test_nma_op(int op,int x,int z) {LONG at=InterlockedIncrement(&test_nma_nops)-1;test_nma_ops[at%256].op=op;test_nma_ops[at%256].x=x;test_nma_ops[at%256].z=z;test_nma_ops[at%256].join_tick=nmesh_join_tick;}
+static uint32_t test_nma_ref(void *navmesh,int x,int z) {assert(navmesh==&test_nma_navmesh);test_nma_op(1,x,z);return (uint32_t)(0x100*x+z);}
+static uint32_t test_nma_remove(void *navmesh,uint32_t ref) {assert(navmesh==&test_nma_navmesh);test_nma_op(2,(int)(ref>>8),(int)(ref&0xff));return 0;}
+static uint32_t test_nma_add(void *navmesh,void *data,int size) {
+    assert(navmesh==&test_nma_navmesh);test_nma_op(3,size-16,0);
+    if(size-16==2) return 0x80000000u;   /* refused: the caller frees it */
+    free(data);return 0x40000000u;
+}
+static void test_nma_free(void *data) {InterlockedIncrement(&test_nma_frees);free(data);}
+static void test_nma_delete(void *node,size_t size) {assert(size==0x50);InterlockedIncrement(&test_nma_deletes);free(node);}
+static uint64_t test_nma_generate(void *cache,uint64_t id) {
+    test_nmesh_busy_wait(cache,id);
+    uint64_t handle=id,list[3]={0},obstacles[3]={0};unsigned char bounds[0x30],config[0x40];
+    nmesh_gather(&handle,list,bounds,obstacles,config);
+    Sleep((DWORD)InterlockedCompareExchange(&test_nma_work_ms,0,0));
+    unsigned char *record=calloc(1,0x60);assert(record);memcpy(record+NMESH_RECORD_TIME,test_nmesh_tls_block+NMESH_TLS_TIME,8);
+    nmesh_publish(cache,id,record);return 1;
+}
+static uint64_t test_nma_regenerate(void *cache,uint64_t id,void *params) {
+    (void)params;test_nmesh_busy_wait(cache,id);
+    uint64_t handle=id,list[3]={0},obstacles[3]={0};unsigned char bounds[0x30],config[0x40];
+    nmesh_gather(&handle,list,bounds,obstacles,config);
+    Sleep((DWORD)InterlockedCompareExchange(&test_nma_work_ms,0,0));
+    for(int x=0;x<3;x++) {
+        int size=0;__attribute__((aligned(16))) unsigned char rc[0x40]={0};void *data=nmesh_tile_rebuild(x,7,NULL,&size,NULL,rc,NULL,NULL,NULL);
+        if(data) {test_nma_op(9,x,7);free(data);}   /* swapped at once: what X4's rebuild does when the hook hands it the tile */
+    }
+    double time;memcpy(&time,test_nmesh_tls_block+NMESH_TLS_TIME,8);nmesh_post(&handle,NULL,time);return 1;
+}
 static DWORD WINAPI test_nmesh_builder(LPVOID unused) {
     (void)unused;
     while(!InterlockedCompareExchange(&test_nmesh_stop,0,0)) {
@@ -76,8 +140,10 @@ static DWORD WINAPI test_nmesh_builder(LPVOID unused) {
             unsigned kind=any?test_nmesh_queue[test_nmesh_head%64].kind:0;
             LeaveCriticalSection(&test_nmesh_queue_lock);
             if(!any || InterlockedCompareExchange(&test_nmesh_stop,0,0)) break;
-            if(kind) nmesh_run(NMESH_K_REGENERATE,test_nmesh_cache,id,test_nmesh_cache,(void *)test_nmesh_fake_regenerate,test_nmesh_fake_busy);
-            else nmesh_run(NMESH_K_GENERATE,test_nmesh_cache,id,NULL,(void *)test_nmesh_fake_generate,test_nmesh_fake_busy);
+            const int async_fakes=InterlockedCompareExchange(&test_nmesh_async_fakes,0,0)!=0;
+            if(kind) nmesh_run(NMESH_K_REGENERATE,test_nmesh_cache,id,test_nmesh_cache,
+                               async_fakes?(void *)test_nma_regenerate:(void *)test_nmesh_fake_regenerate,test_nmesh_fake_busy);
+            else nmesh_run(NMESH_K_GENERATE,test_nmesh_cache,id,NULL,async_fakes?(void *)test_nma_generate:(void *)test_nmesh_fake_generate,test_nmesh_fake_busy);
             EnterCriticalSection(&test_nmesh_queue_lock);++test_nmesh_head;test_nmesh_counts();LeaveCriticalSection(&test_nmesh_queue_lock);
         }
     }
@@ -273,7 +339,7 @@ static void test_nav_mesh(void) {
     /* Arming refusals on the zero image: no call at the sites, then calls but the blocks do not match. */
     nmesh_installed=0;nmesh_mode=NMESH_OFF;nmesh_tls=nmesh_tls_native;test_nmesh_reset();nmesh_stage="idle";
     boot_mode=1;boot_phase=0;stats.issued=0;
-    assert(!nmesh_arm(NMESH_SYNC) && !strcmp(nmesh_stage,"site") && !nmesh_installed && !nmesh_arm(NMESH_OFF) && !nmesh_arm(NMESH_SYNC+1));
+    assert(!nmesh_arm(NMESH_SYNC) && !strcmp(nmesh_stage,"site") && !nmesh_installed && !nmesh_arm(NMESH_OFF) && !nmesh_arm(NMESH_ASYNC+1));
     for(unsigned i=0;i<NMESH_SITES;i++) {nmesh_site_original(i,image+nmesh_sites[i].rva);assert(nmesh_site_state(i)==0);}
     image[nmesh_sites[1].rva]=0xe9;assert(nmesh_site_state(1)<0);image[nmesh_sites[1].rva]=0xe8;   /* a call stays a call */
     image[nmesh_sites[NMESH_WAIT_SITE].rva+1]=0x25;assert(nmesh_site_state(NMESH_WAIT_SITE)<0);   /* an import call stays a call */
@@ -282,6 +348,282 @@ static void test_nav_mesh(void) {
     for(unsigned i=0;i<NMESH_SITES;i++) memset(image+nmesh_sites[i].rva,0,nmesh_sites[i].len);
     stats.issued=saved_issued;stats.active=saved_active;boot_mode=saved_boot;boot_phase=saved_phase;ui_thread=saved_ui;nmesh_stage="idle";
     printf("nav mesh observe/sync join/TLS time/order-free receipt/busy deferral/timeout/open/boot drain/forced gate/build_busy/shutdown/arming tests PASS\n");
+}
+/* 'async': the same harness with X4's build shape (test_nma_*). The model makes K the build's part count (one tick of 60 Hz
+ * a part); join t's game time is t/2. */
+static void test_nma_join(uint64_t tick) {assert(nmesh_join_with(test_nmesh_cache,tick,0.5*(double)tick,5000));}
+static void test_nma_restart(void) {
+    test_nmesh_reset();nmesh_mode=NMESH_ASYNC;test_nmesh_built_count=0;
+    test_nma_npub=test_nma_nposts=test_nma_nops=test_nma_frees=test_nma_deletes=test_nma_made=0;
+}
+/* 'sim' poses, the gather's sites 9 and 10 on fakes: X4's composition and part pose answer (stock), GetNodeTransform's rows
+ * (translation first) and the live composition at the join's time (sim). */
+static double test_nmp_time;static int test_nmp_calls[4];
+static void *test_nmp_hier(void *c,float *m,void *s,uint64_t f) {(void)c;(void)s;(void)f;++test_nmp_calls[0];for(int i=0;i<16;i++) m[i]=100.0f+(float)i;return m;}
+static void test_nmp_gtr(void *c,float *m,double t,void *s,unsigned char f) {(void)c;(void)s;assert(!f);test_nmp_time=t;++test_nmp_calls[1];for(int i=0;i<16;i++) m[i]=200.0f+(float)i;}
+static __attribute__((aligned(16))) float test_nmp_bank[16];
+static float *test_nmp_part_pose(void *c,void *p) {(void)c;(void)p;++test_nmp_calls[2];return test_nmp_bank;}
+static float *test_nmp_node(void *c,float *out,void *p,double t,unsigned char post,unsigned char animated,void *x) {
+    (void)c;(void)p;assert(post==1 && animated==1 && !x);test_nmp_time=t;++test_nmp_calls[3];
+    for(int i=0;i<16;i++) out[i]=(float)i;   /* rows: 0..3 translation, 4..15 the axes */
+    return out;
+}
+static void test_nav_mesh_pose_units(void) {
+    nmesh_hier_fn h=nmesh_hier_call;nmesh_gtr_fn g=nmesh_gtr_call;nmesh_part_pose_fn pp=nmesh_part_pose_call;nmesh_node_fn nd=nmesh_node_call;
+    nmesh_hier_call=test_nmp_hier;nmesh_gtr_call=test_nmp_gtr;nmesh_part_pose_call=test_nmp_part_pose;nmesh_node_call=test_nmp_node;
+    __attribute__((aligned(16))) float m[16];__attribute__((aligned(16))) unsigned char part[0x200];memset(part,0,sizeof(part));
+    const int saved_sim=nmesh_pose_sim;const double saved_time=nmesh_time;
+    /* Outside a handed-over gather (another thread, or 'stock'): X4's own answers. */
+    nmesh_pose_sim=1;nmesh_gq_thread=0;memset(test_nmp_calls,0,sizeof(test_nmp_calls));
+    assert(nmesh_hier((void*)1,m,(void*)2,0)==m && m[0]==100.0f && test_nmp_calls[0]==1 && !test_nmp_calls[1]);
+    assert(nmesh_part_pose((void*)1,part)==test_nmp_bank && test_nmp_calls[2]==1 && !test_nmp_calls[3]);
+    nmesh_pose_sim=0;nmesh_gq_thread=GetCurrentThreadId();
+    assert(nmesh_hier((void*)1,m,(void*)2,0)==m && m[0]==100.0f && test_nmp_calls[0]==2);
+    /* Inside: the live composition and the sampled part at the join's time; the part's rows in the published layout. */
+    nmesh_pose_sim=1;nmesh_time=33.25;
+    assert(nmesh_hier((void*)1,m,(void*)2,0)==m && m[0]==200.0f && m[15]==215.0f && test_nmp_time==33.25 && test_nmp_calls[1]==1 && test_nmp_calls[0]==2);
+    assert(nmesh_hier((void*)1,m,(void*)2,1)==m && test_nmp_calls[0]==3);   /* a flag: X4's own */
+    test_nmp_time=0;float *r=nmesh_part_pose((void*)1,part);
+    assert(r==nmesh_pose_out && test_nmp_time==33.25 && test_nmp_calls[3]==1 && test_nmp_calls[2]==1);
+    for(int i=0;i<12;i++) assert(r[i]==(float)(i+4));
+    for(int i=0;i<4;i++) assert(r[12+i]==(float)i);
+    nmesh_gq_thread=0;nmesh_pose_sim=saved_sim;nmesh_time=saved_time;
+    nmesh_hier_call=h;nmesh_gtr_call=g;nmesh_part_pose_call=pp;nmesh_node_call=nd;
+    /* The watch's request rows and geometry rows read nothing before they are armed. */
+    {char t[64];assert(!nmesh_req_row_text(0,t,sizeof(t)) && !nmesh_geom_row_text(0,t,sizeof(t)));}
+    printf("nav mesh sim poses: stock outside a handed-over gather, the live composition and the sampled part at the join's time inside, published layout PASS\n");
+}
+static void test_nav_mesh_async_units(void) {
+    test_nav_mesh_pose_units();
+    /* The model string: eight or nine decimal fields, safety 100..1000 %, kmin <= kmax <= 100000, coalesce 0/1. */
+    nmesh_model_t m;
+    assert(nmesh_model_parse("5000:100:20000:200:2:1800:0:1",29,&m) && m.base_us==5000 && m.tile_us==20000 && m.kmax==1800 && m.coalesce==1 &&
+           !m.pair_us);
+    assert(nmesh_model_parse("150000:0:1000:150:2:1800:0:1:70",31,&m) && m.base_us==150000 && m.tile_us==1000 && m.safety_pct==150 &&
+           m.coalesce==1 && m.pair_us==70);
+    assert(!nmesh_model_parse("150000:0:1000:150:2:1800:0:1:70:1",33,&m) && !nmesh_model_parse("150000:0:1000:150:2:1800:0:1:70:",32,&m));
+    assert(!memcmp(&nmesh_model_default,&(nmesh_model_t){150000u,0u,1000u,150u,2u,1800u,0u,1u,70u},sizeof(nmesh_model_t)));
+    /* The estimate: base + geom x parts + tile x tiles + pair x tiles x parts, saturated. A 20 m half extent in cells of
+     * 0.25 m (160 a side) in tiles of 5 cells: 32 x 32 tiles; 92 parts. */
+    {
+        const nmesh_model_t keep=nmesh_model;nmesh_build keepb=nmesh_b;
+        unsigned char list[16]={0},bounds[16]={0},config[16]={0};const float half[4]={20.0f,1.0f,20.0f,0.0f};const int ts=5;const float cs=0.25f;
+        memcpy(bounds,half,16);memcpy(config+4,&ts,4);memcpy(config+0xc,&cs,4);
+        const uint64_t begin=0x10000u,end=begin+92u*0x90u;memcpy(list,&begin,8);memcpy(list+8,&end,8);
+        memset(&nmesh_b,0,sizeof(nmesh_b));nmesh_b.kind=NMESH_K_GENERATE;nmesh_model=nmesh_model_default;
+        nmesh_estimate(list,bounds,config);
+        assert(nmesh_b.geoms==92 && nmesh_b.tiles_est==32u*32u && nmesh_b.est_us==150000u+1000u*1024u+70u*1024u*92u);
+        const unsigned hz=gate_tick_hz;gate_tick_hz=30;
+        nmesh_b.take=100;assert(nmesh_k_locked()==(nmesh_b.est_us*150u/100u+33332u)/33333u);   /* 7.8 s x 150% at 30 Hz: 350 ticks */
+        nmesh_model.pair_us=0xffffffffu;
+        const uint64_t huge=0x10000u+0x90u*(1ull<<40);memcpy(list+8,&huge,8);nmesh_estimate(list,bounds,config);
+        assert(nmesh_b.est_us==UINT64_MAX && nmesh_k_locked()==nmesh_model.kmax);
+        gate_tick_hz=hz;
+        nmesh_model=keep;nmesh_b=keepb;
+    }
+    assert(!nmesh_model_parse("5000:100:20000:200:2:1800:0",27,&m) && !nmesh_model_parse("5000:100:20000:99:2:1800:0:1",28,&m) &&
+           !nmesh_model_parse("5000:100:20000:200:9:2:0:1",27,&m) && !nmesh_model_parse("5000:100:20000:200:2:1800:0:2",29,&m) &&
+           !nmesh_model_parse("5000:100:20000:200:2:1800:0:1:",30,&m) && !nmesh_model_parse("5000:-100:20000:200:2:1800:0:1",30,&m) &&
+           !nmesh_model_parse(NULL,0,&m));
+    /* The snapshot hash: what the gather copied, process addresses left out. */
+    __attribute__((aligned(16))) unsigned char parts[2*0x90]={0},bounds[0x30]={0},obstacles_mem[0x70]={0};
+    uint64_t list[3]={(uint64_t)(uintptr_t)parts,(uint64_t)(uintptr_t)parts+2*0x90,0},ob[3]={(uint64_t)(uintptr_t)obstacles_mem,(uint64_t)(uintptr_t)obstacles_mem+0x70,0};
+    const uint64_t h0=nmesh_snap_hash((unsigned char *)list,bounds,(unsigned char *)ob);
+    parts[0]=0x55;parts[0x90+5]=0x66;assert(nmesh_snap_hash((unsigned char *)list,bounds,(unsigned char *)ob)==h0);   /* the geometry pointers */
+    parts[0x90+0x1c]=0x77;parts[0x90+0x6c]=0x78;bounds[0x0c]=0x79;assert(nmesh_snap_hash((unsigned char *)list,bounds,(unsigned char *)ob)==h0);   /* the w of a vector */
+    /* The lanes that are no floats: a part's +0x84..+0x8c, the bounds' +0x24..+0x2c, an obstacle's +0x64..+0x6c. */
+    parts[0x90+0x84]=0x21;parts[0x90+0x88]=0x22;bounds[0x24]=0x23;bounds[0x28]=0x24;
+    {unsigned char *o0=(unsigned char *)(uintptr_t)ob[0];o0[0x64]=0x25;o0[0x68]=0x26;}
+    assert(nmesh_snap_hash((unsigned char *)list,bounds,(unsigned char *)ob)==h0);
+    parts[0x90+0x80]=0x27;assert(nmesh_snap_hash((unsigned char *)list,bounds,(unsigned char *)ob)!=h0);parts[0x90+0x80]=0;
+    parts[0x90+0x20]=1;const uint64_t h1=nmesh_snap_hash((unsigned char *)list,bounds,(unsigned char *)ob);assert(h1!=h0);   /* a transform */
+    obstacles_mem[3]=1;assert(nmesh_snap_hash((unsigned char *)list,bounds,(unsigned char *)ob)!=h1);
+    bounds[0x2f]=1;assert(nmesh_snap_hash((unsigned char *)list,bounds,NULL)!=nmesh_snap_hash((unsigned char *)list,bounds,(unsigned char *)ob));
+    /* The merge: the later entries of the front's ID leave the list (sized delete), the box is their union, and inside it
+     * only tiles near one of the boxes are built. */
+    nmesh_delete_call=test_nma_delete;test_nma_deletes=0;
+    static __attribute__((aligned(16))) unsigned char head[0x50],cache[0x400];memset(head,0,sizeof(head));memset(cache,0,sizeof(cache));
+    InitializeCriticalSection((CRITICAL_SECTION *)(void *)(cache+NMESH_LIST_LOCK));
+    unsigned char *node[4];const uint64_t ids[4]={0xa1,0xb2,0xa1,0xa1};
+    const float boxes[4][8]={{1,0,1,0,10,0,10,0},{1,0,1,0,30,0,10,0},{1,0,1,0,50,0,10,0},{2,0,2,0,10,0,12,0}};
+    for(unsigned i=0;i<4;i++) {node[i]=calloc(1,0x50);assert(node[i]);memcpy(node[i]+0x10,&ids[i],8);memcpy(node[i]+0x20,boxes[i],32);}
+    for(unsigned i=0;i<4;i++) {
+        unsigned char *next=i<3?node[i+1]:head,*prev=i?node[i-1]:head;memcpy(node[i],&next,8);memcpy(node[i]+8,&prev,8);
+    }
+    {unsigned char *first=node[0],*last=node[3];memcpy(head,&first,8);memcpy(head+8,&last,8);}
+    unsigned char *hp=head;memcpy(cache+NMESH_LIST,&hp,8);uint64_t size=4;memcpy(cache+NMESH_LIST_SIZE,&size,8);
+    __attribute__((aligned(16))) unsigned char params[0x30]={0};memcpy(params,boxes[0],32);
+    memset(&nmesh_b,0,sizeof(nmesh_b));nmesh_b.async=1;nmesh_model.coalesce=1;
+    const uint64_t merged_before=nmesh_merged;
+    nmesh_coalesce(cache,0xa1,params);
+    assert(nmesh_b.merged==2 && nmesh_b.members==3 && test_nma_deletes==2 && nmesh_merged==merged_before+2);
+    memcpy(&size,cache+NMESH_LIST_SIZE,8);assert(size==2);
+    unsigned char *walk;memcpy(&walk,head,8);assert(walk==node[0]);memcpy(&walk,node[0],8);assert(walk==node[1]);
+    memcpy(&walk,node[1],8);assert(walk==head);memcpy(&walk,head+8,8);assert(walk==node[1]);memcpy(&walk,node[1]+8,8);assert(walk==node[0]);
+    float e[4],c[4];memcpy(e,params,16);memcpy(c,params+16,16);
+    assert(c[0]==29.5f && c[2]==11.5f && e[0]>21.5f && e[0]<21.6f && e[2]>2.5f && e[2]<2.6f && e[1]==0.0f && c[1]==0.0f);
+    __attribute__((aligned(16))) unsigned char rc[0x40]={0};const int ts=1;const float cs=1.0f;memcpy(rc+8,&ts,4);memcpy(rc+0x10,&cs,4);
+    const float far_min[3]={30,0,10},far_max[3]={31,0,11},near_min[3]={48.5f,0,10},near_max[3]={49.5f,0,11},edge_min[3]={12.5f,0,13},edge_max[3]={13,0,13.5f};
+    memcpy(rc+0x18,far_min,12);memcpy(rc+0x24,far_max,12);assert(!nmesh_tile_wanted(rc));   /* between the boxes, the gap the union spans */
+    memcpy(rc+0x18,near_min,12);memcpy(rc+0x24,near_max,12);assert(nmesh_tile_wanted(rc));
+    memcpy(rc+0x18,edge_min,12);memcpy(rc+0x24,edge_max,12);assert(nmesh_tile_wanted(rc));   /* a tile's width around a box */
+    /* Without the merge (coalesce 0) or another front ID nothing moves. */
+    memcpy(params,boxes[1],32);memset(&nmesh_b,0,sizeof(nmesh_b));nmesh_b.async=1;nmesh_coalesce(cache,0xb2,params);
+    assert(!nmesh_b.merged && nmesh_b.members==1 && test_nma_deletes==2);
+    memcpy(params,boxes[0],32);memset(&nmesh_b,0,sizeof(nmesh_b));nmesh_model.coalesce=0;nmesh_coalesce(cache,0xa1,params);
+    assert(!nmesh_b.merged && nmesh_b.members==1);nmesh_model.coalesce=1;
+    free(node[0]);free(node[1]);DeleteCriticalSection((CRITICAL_SECTION *)(void *)(cache+NMESH_LIST_LOCK));
+    memset(&nmesh_b,0,sizeof(nmesh_b));
+}
+static void test_nav_mesh_async(void) {
+    uint64_t saved_issued=stats.issued;uint32_t saved_active=stats.active;int saved_boot=boot_mode,saved_phase=boot_phase;DWORD saved_ui=ui_thread;
+    unsigned saved_hz=gate_tick_hz;const nmesh_model_t saved_model=nmesh_model;
+    stats.active=1;boot_phase=3;stats.issued=100;ui_thread=GetCurrentThreadId();gate_tick_hz=60;
+    test_nav_mesh_async_units();
+    InitializeCriticalSection(&test_nmesh_queue_lock);InitializeCriticalSection(&test_nmesh_mark_lock);
+    test_nmesh_wake=CreateSemaphoreW(NULL,0,1024,NULL);assert(test_nmesh_wake);
+    memset(test_nmesh_cache,0,sizeof(test_nmesh_cache));test_nmesh_cache[NMESH_RUN_FLAG]=1;test_nmesh_head=test_nmesh_tail=0;test_nmesh_counts();
+    InitializeCriticalSection((CRITICAL_SECTION *)(void *)(test_nmesh_cache+NMESH_MAP_LOCK));
+    InitializeCriticalSection((CRITICAL_SECTION *)(void *)(test_nmesh_cache+NMESH_LIST_LOCK));
+    /* The published map holds one record (ID 0x921) with its navmesh and lock. */
+    memset(test_nma_record,0,sizeof(test_nma_record));memset(test_nma_node,0,sizeof(test_nma_node));
+    {void *nav=&test_nma_navmesh,*rec=test_nma_record,*root=test_nma_node;const uint64_t key=0x921;
+     memcpy(test_nma_record,&nav,8);InitializeCriticalSection((CRITICAL_SECTION *)(void *)(test_nma_record+NMESH_RECORD_LOCK));
+     memcpy(test_nma_node+0x20,&key,8);memcpy(test_nma_node+0x28,&rec,8);memcpy(test_nmesh_cache+NMESH_MAP+8,&root,8);}
+    nmesh_installed=1;nmesh_tls=test_nmesh_tls;
+    nmesh_gather_call=test_nma_gather;nmesh_publish_call=test_nma_publish;nmesh_tile_call=test_nma_tile;nmesh_post_call=test_nma_post;
+    nmesh_tile_ref_call=test_nma_ref;nmesh_tile_remove_call=test_nma_remove;nmesh_tile_add_call=test_nma_add;nmesh_free_call=test_nma_free;
+    nmesh_delete_call=test_nma_delete;nmesh_app_flags=&test_nma_flags;test_nma_flags=0;
+    nmesh_model=(nmesh_model_t){0,16666,0,100,0,100,0,1,0};
+    /* The probe arms again after a UI reload: the same model is accepted while installed, another is refused. */
+    {nmesh_model_t keep=nmesh_model;assert(nmesh_set_model("0:16666:0:100:0:100:0:1",23) && !memcmp(&keep,&nmesh_model,sizeof(keep)));
+     assert(!nmesh_set_model("0:16666:0:150:0:100:0:1",23) && !memcmp(&keep,&nmesh_model,sizeof(keep)));}
+    double native_time=-7.5;memcpy(test_nmesh_tls_block+NMESH_TLS_TIME,&native_time,8);
+    InterlockedExchange(&test_nmesh_async_fakes,1);InterlockedExchange(&test_nma_work_ms,0);
+    InterlockedExchange(&test_nmesh_stop,0);InterlockedExchange(&test_nmesh_busy_id,0);InterlockedExchange(&test_nmesh_debounce,0);
+    InterlockedExchange(&test_nmesh_slow,0);InterlockedExchange(&test_nmesh_unpatched,0);test_nmesh_mark_count=0;
+    test_nma_restart();
+    HANDLE builder=CreateThread(NULL,0,test_nmesh_builder,NULL,0,NULL);assert(builder);
+    char text[512];
+    /* The first join closes the builds (nothing asked for). */
+    test_nma_join(100);assert(nmesh_closed && nmesh_joins==1);
+    /* K = 3, 150 ms of work: join 101 takes it and returns while it builds (snapshot inside 101), joins 102 and 103 see a
+     * build not due, join 104 waits for the rest (a stall) and publishes it there, at 104's time; the loop's erase and its
+     * next wait are inside 104 as well. */
+    test_nma_geoms[0x901]=3;InterlockedExchange(&test_nma_work_ms,150);
+    stats.issued=101;test_nmesh_request(0x901,0);Sleep(20);assert(!test_nma_npub && !test_nmesh_built_count && nmesh_gated>=1);
+    LARGE_INTEGER t0;QueryPerformanceCounter(&t0);test_nma_join(101);assert(test_nmesh_ms_since(t0)<100);
+    EnterCriticalSection(&nmesh_lock);
+    assert(nmesh_b.active && nmesh_b.id==0x901 && nmesh_b.take==101 && nmesh_b.k==3 && nmesh_b.release==104 && nmesh_b.snapped && nmesh_b.geoms==3 &&
+           nmesh_tstate==NS_BACKGROUND && nmesh_b.est_us==3u*16666u && nmesh_closed);
+    LeaveCriticalSection(&nmesh_lock);
+    test_nma_join(102);test_nma_join(103);assert(!test_nma_npub && nmesh_joins==4);
+    test_nma_join(104);
+    assert(test_nma_npub==1 && test_nma_pub[0].id==0x901 && test_nma_pub[0].join_tick==104 && test_nma_pub[0].in_join &&
+           test_nma_pub[0].tls_time==52.0 && test_nma_pub[0].record_time==52.0);
+    assert(nmesh_stalls==1 && nmesh_stall_us>0 && test_nmesh_head==test_nmesh_tail && !nmesh_held && !nmesh_busy_now && nmesh_receipt_builds==1 &&
+           nmesh_join_builds==1 && !nmesh_free_builds && nmesh_async_builds==1);
+    assert(nmesh_row_text(0,text,sizeof(text)));printf("nav mesh async row: %s\n",text);
+    assert(nmesh_row_text(0,text,sizeof(text)) && strstr(text,"tick=104 kind=generate ") && strstr(text," joined=1 time=404a000000000000 ") &&
+           strstr(text," take=101 async=1 ") && strstr(text," k=3 ") && strstr(text," geoms=3 ") && !strstr(text," stall_us=0 "));
+    {double back;memcpy(&back,test_nmesh_tls_block+NMESH_TLS_TIME,8);assert(back==native_time);}
+    char receipt[64];assert(nmesh_frame_text(receipt,sizeof(receipt)) && !strncmp(receipt,"NMESH_A1:",9) && strstr(receipt,":1:"));
+    /* K = 5 with no work: ready at once, it waits for 110 (no stall). */
+    test_nma_geoms[0x902]=5;InterlockedExchange(&test_nma_work_ms,0);test_nmesh_request(0x902,0);
+    test_nma_join(105);for(uint64_t t=106;t<110;t++) test_nma_join(t);
+    Sleep(20);assert(test_nma_npub==1 && nmesh_tstate==NS_RELEASE_WAIT);
+    test_nma_join(110);assert(test_nma_npub==2 && test_nma_pub[1].join_tick==110 && test_nma_pub[1].tls_time==55.0 && nmesh_stalls==1);
+    assert(nmesh_row_text(1,text,sizeof(text)) && strstr(text,"tick=110 ") && strstr(text," take=105 ") && strstr(text," stall_us=0 ") && !strstr(text," wait_us=0 "));
+    /* Two at once: the second is taken at the first's release (one build at a time: X4's build lock), K from there. */
+    test_nma_geoms[0x911]=2;test_nma_geoms[0x912]=1;test_nmesh_request(0x911,0);test_nmesh_request(0x912,0);
+    test_nma_join(111);assert(nmesh_b.id==0x911 && nmesh_b.release==113);
+    test_nma_join(112);assert(test_nma_npub==2);
+    test_nma_join(113);assert(test_nma_npub==3 && test_nma_pub[2].id==0x911 && test_nma_pub[2].join_tick==113);
+    assert(nmesh_b.active && nmesh_b.id==0x912 && nmesh_b.take==113 && nmesh_b.release==114);
+    test_nma_join(114);assert(test_nma_npub==4 && test_nma_pub[3].id==0x912 && test_nma_pub[3].join_tick==114 && test_nmesh_head==test_nmesh_tail);
+    /* A rebuild: its tiles are made in the background and held (the rebuild swaps nothing), then at its release swapped into the
+     * record the map holds, in X4's order (ref, remove, add; a refused tile freed), and its event posted at the release's time. */
+    test_nma_geoms[0x921]=2;test_nmesh_request(0x921,1);
+    test_nma_join(115);Sleep(30);assert(test_nma_made==3 && !test_nma_nops && !test_nma_nposts && nmesh_b.kept==3);
+    test_nma_join(116);assert(!test_nma_nops && !test_nma_nposts);
+    test_nma_join(117);
+    assert(test_nma_nops==9 && test_nma_nposts==1 && test_nma_posts[0].id==0x921 && test_nma_posts[0].time==58.5 && test_nma_posts[0].join_tick==117 &&
+           test_nma_posts[0].in_join && test_nma_frees==1 && nmesh_tiles_swapped==2 && nmesh_tiles_failed==1);
+    for(int i=0;i<9;i++) assert(test_nma_ops[i].op==1+i%3 && test_nma_ops[i].join_tick==117 && (test_nma_ops[i].op==3 || test_nma_ops[i].x==i/3));
+    assert(nmesh_row_text(4,text,sizeof(text)) && strstr(text,"tick=117 kind=regenerate ") && strstr(text," take=115 ") && strstr(text," tiles=3 kept=3 "));
+    /* K = 0 (no parts): built inside its join, as in 'sync'. */
+    test_nma_geoms[0x931]=0;test_nmesh_request(0x931,0);test_nma_join(118);
+    assert(test_nma_npub==5 && test_nma_pub[4].join_tick==118 && nmesh_async_inline==1 && test_nmesh_head==test_nmesh_tail);
+    /* A hot join's window from 122: what is in flight then is released at 122 (flushed), what is taken from 122 to 132 is
+     * built inside its join. */
+    test_nma_geoms[0x941]=5;test_nmesh_request(0x941,0);test_nma_join(120);assert(nmesh_b.release==125);
+    assert(nmesh_window_at(122) && nmesh_win_on && nmesh_win_from==122 && nmesh_win_until==132);
+    test_nma_join(121);assert(test_nma_npub==5);
+    test_nma_join(122);assert(test_nma_npub==6 && test_nma_pub[5].id==0x941 && test_nma_pub[5].join_tick==122 && nmesh_flushed==1);
+    test_nma_geoms[0x942]=4;test_nmesh_request(0x942,0);test_nma_join(123);
+    assert(test_nma_npub==7 && test_nma_pub[6].join_tick==123 && nmesh_async_inline==2);
+    test_nma_geoms[0x943]=4;test_nmesh_request(0x943,0);nmesh_win_on=0;test_nma_join(133);assert(nmesh_b.release==137);
+    for(uint64_t t=134;t<=137;t++) test_nma_join(t);
+    assert(test_nma_npub==8 && test_nma_pub[7].join_tick==137);
+    /* A deferral as in 'sync': a busy ID is held at its join, built at the next one it is not busy at. */
+    InterlockedExchange(&test_nmesh_busy_id,0x971);test_nma_geoms[0x971]=0;test_nmesh_request(0x971,0);Sleep(10);
+    test_nma_join(138);assert(nmesh_held && nmesh_held_id==0x971 && nmesh_held_deferred>=1 && test_nma_npub==8);
+    InterlockedExchange(&test_nmesh_busy_id,0);test_nma_join(139);assert(test_nma_npub==9 && test_nma_pub[8].join_tick==139);
+    /* The receipt names the model: another model (or 'sync') is another receipt from the first tick. */
+    char a[64],b[64];assert(nmesh_frame_text(a,sizeof(a)));nmesh_model.safety_pct=150;assert(nmesh_frame_text(b,sizeof(b)) && strcmp(a,b));
+    nmesh_model.safety_pct=100;nmesh_mode=NMESH_SYNC;assert(nmesh_frame_text(b,sizeof(b)) && !strncmp(b,"NMESH_1:",8));nmesh_mode=NMESH_ASYNC;
+    {char status[2048];assert(nmesh_status(status,sizeof(status)) && strstr(status,"mode=async ") && strstr(status," thread=parked ") &&
+                              strstr(status," flushed=1 ") && strstr(status," failures=0"));}
+    /* Escapes. Open for good (a stop) while a build waits for its release: it publishes at once, outside a join. */
+    test_nma_geoms[0x951]=16;test_nmesh_request(0x951,0);test_nma_join(140);assert(nmesh_b.release==156);
+    Sleep(20);nmesh_open_builds();test_nmesh_settle();
+    assert(test_nma_npub==10 && test_nma_pub[9].id==0x951 && !test_nma_pub[9].in_join && !nmesh_held && !nmesh_failures);
+    /* The world torn down (appStateFlags & 8) while a build waits: let go (X4's cache clear takes the build lock it holds). */
+    test_nma_restart();test_nma_join(149);
+    test_nma_geoms[0x961]=16;test_nmesh_request(0x961,0);test_nma_join(150);assert(nmesh_b.release==166);
+    Sleep(20);test_nma_flags=8;test_nmesh_settle();
+    assert(test_nma_npub==1 && !test_nma_pub[0].in_join && !strcmp(nmesh_stage,"reset") && nmesh_failures==1 && nmesh_resets==1 && !nmesh_closed);
+    assert(!nmesh_join_with(test_nmesh_cache,151,75.5,1000));   /* failed: no further joins */
+    test_nma_flags=0;nmesh_failures=0;nmesh_stage="armed";
+    /* The cache's shutdown while a build waits: let go, the module fails (shutdown). */
+    test_nma_restart();test_nma_join(160);
+    test_nma_geoms[0x962]=16;test_nmesh_request(0x962,0);test_nma_join(161);Sleep(20);
+    test_nmesh_cache[NMESH_RUN_FLAG]=0;test_nmesh_settle();
+    assert(test_nma_npub==1 && !strcmp(nmesh_stage,"shutdown") && nmesh_released==1 && nmesh_failures==1);
+    test_nmesh_cache[NMESH_RUN_FLAG]=1;nmesh_failures=0;nmesh_stage="armed";
+    /* A joiner: adopting the session's receipt opens its window from 0 to T + 10 (its catch-up inside its joins). */
+    test_nma_restart();
+    {const uint64_t terms[1]={0x1234};assert(nmesh_join_adopt(0xabcdef,7,terms,1,710) && nmesh_win_on && nmesh_win_from==0 && nmesh_win_until==710);}
+    test_nma_join(700);test_nma_geoms[0x981]=9;test_nmesh_request(0x981,0);test_nma_join(701);
+    assert(test_nma_npub==1 && test_nma_pub[0].join_tick==701 && nmesh_receipt_builds==8);
+    /* 'sim' poses: the gather of a build taken inside a join runs on the join's thread (this one), handed over by the cache's
+     * thread; the build goes on as before (K from its snapshot, published at T + K). The pose bit joins the model's hash. */
+    {   char before[64],after[64];assert(nmesh_frame_text(before,sizeof(before)));
+        if(!nmesh_gq_wake) nmesh_gq_wake=CreateEventW(NULL,FALSE,FALSE,NULL);
+        if(!nmesh_gq_done) nmesh_gq_done=CreateEventW(NULL,FALSE,FALSE,NULL);
+        assert(nmesh_gq_wake && nmesh_gq_done);
+        nmesh_pose_sim=1;assert(nmesh_frame_text(after,sizeof(after)) && strncmp(before,after,17));
+        nmesh_win_on=0;const uint64_t g0=nmesh_gathers,pub0=(uint64_t)test_nma_npub;test_nma_gather_thread=0;
+        test_nma_geoms[0x991]=3;test_nmesh_request(0x991,0);test_nma_join(720);
+        assert(nmesh_gathers==g0+1 && test_nma_gather_thread==GetCurrentThreadId() && nmesh_b.release==723 && nmesh_b.geoms==3);
+        test_nma_join(721);test_nma_join(722);assert((uint64_t)test_nma_npub==pub0);
+        test_nma_join(723);assert((uint64_t)test_nma_npub==pub0+1 && test_nma_pub[pub0].join_tick==723 && nmesh_gq.state==NMESH_GQ_NONE);
+        /* Open for good (a stop): a build outside a join gathers on the cache's thread. */
+        nmesh_open_builds();test_nma_gather_thread=0;test_nma_geoms[0x992]=0;test_nmesh_request(0x992,0);test_nmesh_settle();
+        assert(test_nma_gather_thread && test_nma_gather_thread!=GetCurrentThreadId() && nmesh_gathers==g0+1 && nmesh_gathers_native>=1);
+        nmesh_pose_sim=0;
+    }
+    nmesh_open_builds();InterlockedExchange(&test_nmesh_stop,1);WaitForSingleObject(builder,2000);CloseHandle(builder);InterlockedExchange(&test_nmesh_stop,0);
+    CloseHandle(test_nmesh_wake);DeleteCriticalSection(&test_nmesh_queue_lock);DeleteCriticalSection(&test_nmesh_mark_lock);
+    DeleteCriticalSection((CRITICAL_SECTION *)(void *)(test_nmesh_cache+NMESH_MAP_LOCK));
+    DeleteCriticalSection((CRITICAL_SECTION *)(void *)(test_nmesh_cache+NMESH_LIST_LOCK));
+    DeleteCriticalSection((CRITICAL_SECTION *)(void *)(test_nma_record+NMESH_RECORD_LOCK));
+    InterlockedExchange(&test_nmesh_async_fakes,0);
+    nmesh_installed=0;nmesh_mode=NMESH_OFF;nmesh_tls=nmesh_tls_native;nmesh_app_flags=NULL;nmesh_model=saved_model;test_nmesh_reset();nmesh_stage="idle";
+    stats.issued=saved_issued;stats.active=saved_active;boot_mode=saved_boot;boot_phase=saved_phase;ui_thread=saved_ui;gate_tick_hz=saved_hz;
+    printf("nav mesh async: snapshot in its join, background, release at T+K (publish, held tiles swapped, event, record/TLS time), stall, "
+           "one build at a time, inline K=0, hot join window and flush, deferral, model receipt, stop/reset/shutdown escapes, joiner window, "
+           "merge/tile filter, model parse, snapshot hash PASS\n");
 }
 /* The facts on the pinned image: the cache thread's loop and its three calls, the sizes it tests, the singleton, the
  * request and its debounce, the frame update and where it runs, the build's time and post, the events' dispatch, the
@@ -303,6 +645,24 @@ static void test_nav_mesh_native_image(const char *path) {
     for(unsigned i=0;i<NMESH_SITES;i++) assert(nmesh_site_state(i)==0);
     assert(nmesh_pins_ok());
     #define TNM_RIP(at,len) ((unsigned)((at)+(len)+*(int32_t*)(image+(at)+(len)-4)))
+    /* 'sim' poses. The gather's link (site 9): rcx the component [r15], r8 the object [r14], r9 0, rdx its matrix; skipped for
+     * the object itself. Its animated part (site 10): 0x74ccb0(component [r15], part) and the answer read as three
+     * axis rows and the translation at +0x30. 0x74ccb0 answers the published bank (+0x110 + 0x80 i, i by TLS+0x314) or +0xf0. */
+    assert(!memcmp(image+0x1088c4a,"\x4d\x8b\x06\x49\x8b\x0f\x4c\x3b\xc1\x74\x10\x45\x33\xc9\x48\x8d\x54\x24\x60\xe8",20) && TNM_RIP(0x1088c5d,5)==NMESH_HIER);
+    assert(image[0x1088ff2]==0xe8 && TNM_RIP(0x1088ff2,5)==NMESH_PART_POSE);
+    assert(!memcmp(image+0x74ccb0,"\xf6\x82\xe8\x00\x00\x00\x30",7) && !memcmp(image+0x74cd1b,"\x48\x8d\x82\xf0\x00\x00\x00",7));
+    /* The part's physics shape samples its node as site 10 does: GetNodeTransform(component, out, part, TLS time in xmm3, 1, 1, 0). */
+    assert(!memcmp(image+0xc65e9,"\x48\xc7\x44\x24\x30\x00\x00\x00\x00\x48\x8b\xcb\xc6\x44\x24\x28\x01\xc6\x44\x24\x20\x01\xf2\x0f\x10\x1c\x30\xe8",28) &&
+           TNM_RIP(0xc6604,5)==NMESH_NODE && !memcmp(image+0xc65df,"\xb8\x00\x03\x00\x00",5));
+    /* The watch: the bounds call (rcx the component [r15], once per component at the loop's head) and the request's entry. */
+    assert(!memcmp(image+0x1088bf0,"\x49\x8b\x0f\x48\x8b\x01",6) && !memcmp(image+NMESH_BOUNDS_SITE,nmesh_bounds_original,6));
+    assert(((NMESH_BOUNDS_SITE+4u)&~15u)==(NMESH_BOUNDS_SITE&~15u) && ((NMESH_REQUEST+4u)&~15u)==(NMESH_REQUEST&~15u));
+    assert(!memcmp(image+NMESH_REQUEST,nmesh_req_head,7) && image[NMESH_REQUEST+7]==0x55 && hash_ok(image+NMESH_REQUEST,NMESH_REQ_PIN_SIZE,NMESH_REQ_PIN_SHA));
+    for(unsigned i=0;i<sizeof(nmesh_req_sites)/sizeof(*nmesh_req_sites);i++) {
+        const unsigned call=nmesh_req_sites[i].back-5u;assert(image[call]==0xe8 && TNM_RIP(call,5)==NMESH_REQUEST);
+    }
+    /* The fence listener keeps itself in rsi (mov rsi,rcx at 0x116e669), the cockpit's and the activation's in r15 (mov r15,rcx). */
+    assert(!memcmp(image+0x116e669,"\x48\x8b\xf1",3) && !memcmp(image+0x116e239,"\x4c\x8b\xf9",3) && !memcmp(image+0x116dc10,"\x4c\x8b\xf9",3));
     /* The loop (r13 = cache+8): waits on the semaphore cache+0x58 through WaitForSingleObject's import (the site), tests a
      * set's size at +0x18 of its block, builds with rcx = cache. */
     assert(!memcmp(image+0x10878d0,"\xba\xff\xff\xff\xff\x49\x8b\x4d\x50\xff\x15",11) && TNM_RIP(0x10878d9,6)==NMESH_WAIT_IAT);
@@ -345,7 +705,31 @@ static void test_nav_mesh_native_image(const char *path) {
     assert(TNM_RIP(0x6b85c0,7)==0x2ba6bf0u);
     /* The singleton's thread is the cache's secondary vtable slot 1. */
     assert(*(uint64_t*)(image+0x2c68ff8+8)==0x140000000ull+0x1087810u);
+    /* 'async'. The six build sites are calls to the gather, the publish, the tile and PostEventDeferred (site states 0 above).
+     * Both builds test appStateFlags & 8 first; the world reset sets it (0x9ec215) before its cache clear 0x1088360 takes the
+     * build lock +0x30 (EnterCriticalSection's import 0x1bc1408), which the rebuild takes at its start too. */
+    #define TNM_RIP_IMM(at) ((unsigned)((at)+7+*(int32_t*)(image+(at)+2)))
+    assert(!memcmp(image+0x108adfe,"\xf6\x05",2) && image[0x108ae04]==8 && TNM_RIP_IMM(0x108adfe)==NMESH_APP_FLAGS);
+    assert(!memcmp(image+0x108bbd5,"\xf6\x05",2) && image[0x108bbdb]==8 && TNM_RIP_IMM(0x108bbd5)==NMESH_APP_FLAGS);
+    assert(!memcmp(image+0x9ec215,"\x89\x15",2) && TNM_RIP(0x9ec215,6)==NMESH_APP_FLAGS);
+    assert(!memcmp(image+0x1088377,"\x48\x8d\x79\x30",4) && TNM_RIP(0x1088383,6)==0x1bc1408u);
+    assert(!memcmp(image+0x108ae0b,"\x48\x8d\x59\x30",4) && TNM_RIP(0x108ae16,6)==0x1bc1408u);
+    /* The rebuild finds the published record: the map's head cache+0xd0, root at +8, key +0x20, left +8, right +0x10, record +0x28. */
+    assert(!memcmp(image+0x108af0a,"\x48\x8d\x96\xd0\x00\x00\x00",7) && !memcmp(image+0x108af14,"\x48\x8b\x42\x08",4) &&
+           !memcmp(image+0x108af21,"\x48\x39\x78\x20",4) && !memcmp(image+0x108af2a,"\x48\x8b\x40\x08",4) &&
+           !memcmp(image+0x108af30,"\x48\x8b\x40\x10",4) && !memcmp(image+0x108af4c,"\x48\x8b\x71\x28",4));
+    /* Its tiles: a tile of none skips the swap; the swap is ref(navmesh, x, z), remove(navmesh, ref), add(navmesh, data, size) under
+     * the record's lock +0x20; then the event with the TLS time in xmm2. */
+    assert(!memcmp(image+0x108b567,"\x48\x8b\xf0\x48\x85\xc0\x74",7) && !memcmp(image+0x108b46a,"\x48\x8d\x5e\x20",4));
+    assert(!memcmp(image+0x108b585,"\x45\x8b\xc6\x8b\xd7\x49\x8b\xcf\xe8",9) && TNM_RIP(0x108b58d,5)==NMESH_TILE_REF);
+    assert(!memcmp(image+0x108b592,"\x8b\xd0\x49\x8b\xcf\xe8",6) && TNM_RIP(0x108b597,5)==NMESH_TILE_REMOVE);
+    assert(!memcmp(image+0x108b59c,"\x44\x8b\x85\xf8\x02\x00\x00\x48\x8b\xd6\x49\x8b\xcf\xe8",14) && TNM_RIP(0x108b5a9,5)==NMESH_TILE_ADD);
+    assert(!memcmp(image+0x108b64d,"\xb9\x00\x03\x00\x00\xf2\x0f\x10\x14\x19",10));
+    /* The loop's rebuild list: head cache+0x320 (r13 = cache+8), size +0x328, a node's ID +0x10, freed with the sized delete (0x50). */
+    assert(!memcmp(image+0x1087a84,"\x4d\x8b\x85\x20\x03\x00\x00",7) && !memcmp(image+0x1087a90,"\x49\x8b\x85\x18\x03\x00\x00",7) &&
+           !memcmp(image+0x1087a9a,"\x48\x39\x59\x10",4) && !memcmp(image+0x1087abd,"\xba\x50\x00\x00\x00\xe8",6) && TNM_RIP(0x1087ac2,5)==NMESH_DELETE);
+    #undef TNM_RIP_IMM
     #undef TNM_RIP
     VirtualFree(image,0,MEM_RELEASE);image=prior;
-    printf("nav mesh image: sites, pins, loop, wait, run flag, shutdown, singleton, request, debounce, frame update, busy wait, record time, posts, dispatch, NPC slots event PASS\n");
+    printf("nav mesh image: sites, pins, loop, wait, run flag, shutdown, singleton, request, debounce, frame update, busy wait, record time, posts, dispatch, NPC slots event; async: the reset flag, the build lock, the map, the tile swap, the rebuild list PASS\n");
 }

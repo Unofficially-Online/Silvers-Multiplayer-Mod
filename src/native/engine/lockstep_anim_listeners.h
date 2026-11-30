@@ -45,7 +45,7 @@
  * per-tick status rows part at the first one-sided post (a diagnostic; nothing is changed by it). Every served post is
  * also an ANIM_SERVED_ROW (gate.anim_listeners_row(i), ring of 4096): its tick, state, the owner component
  * ([[controller+8]+0x58] is its runtime ID, the handle 0xcd480 resolves) as a portable key, scope, the listeners' count
- * and first four classes, and the first eight X4 return addresses of the call (RtlCaptureStackBackTrace, as RVAs). */
+ * and first four classes, and the first eight X4 return addresses of the call (unwind_capture, as RVAs). */
 #define ANIML_SITE 0x116a2ceu            /* set-state 0x116a1f0: call 0x1169a90 (controller, state), the only caller */
 #define ANIML_TARGET 0x1169a90u
 #define ANIML_TARGET_SIZE 0x223u
@@ -72,7 +72,11 @@ static int animl_cache_rule=1;           /* 1: posts under a cache build are hel
 static uint64_t animl_last_tick,animl_last_state;static unsigned animl_last_scope;
 static volatile LONG64 animl_served;static uint64_t animl_served_digest=0xcbf29ce484222325ULL;
 #define ANIML_RING 4096u
-typedef struct {uint64_t tick,state,owner;uint32_t scope,count,classes[4],frames[8];} animl_row;
+/* A diagnostic build may keep more of a served post's stack (-DANIML_ROW_FRAMES=20u). */
+#ifndef ANIML_ROW_FRAMES
+#define ANIML_ROW_FRAMES 8u
+#endif
+typedef struct {uint64_t tick,state,owner;uint32_t scope,count,classes[4],frames[ANIML_ROW_FRAMES];} animl_row;
 static animl_row animl_ring[ANIML_RING];
 /* The owner component's runtime ID: [[controller+8]+0x58] (0 when unreadable). */
 static uint64_t animl_owner(unsigned char *controller) {
@@ -98,7 +102,7 @@ static void animl_note_served(unsigned char *controller,void **begin,void **end,
     row.tick=tick;row.state=s;row.owner=animl_owner(controller);row.scope=scope;row.count=(uint32_t)n;
     {   /* The call's X4 return addresses, outermost last; the gate's own frames skipped. */
         unsigned k=0;
-        for(USHORT i=0;frames && i<got && k<8;i++) {
+        for(USHORT i=0;frames && i<got && k<ANIML_ROW_FRAMES;i++) {
             uintptr_t f=(uintptr_t)frames[i];
             if(pnat_base && f>=(uintptr_t)pnat_base && f<(uintptr_t)pnat_base+0x6fa9000u) row.frames[k++]=(uint32_t)(f-(uintptr_t)pnat_base);
         }
@@ -115,6 +119,7 @@ static int animl_row_text(uint64_t index,char *out,size_t cap) {
     n=snprintf(out,cap,"index=%llu tick=%llu state=%016llx key=%016llx klass=%u scope=%u n=%u classes=%x,%x,%x,%x frames=%x,%x,%x,%x,%x,%x,%x,%x",
                (unsigned long long)index,(unsigned long long)r.tick,(unsigned long long)r.state,(unsigned long long)key,klass,r.scope,r.count,
                r.classes[0],r.classes[1],r.classes[2],r.classes[3],r.frames[0],r.frames[1],r.frames[2],r.frames[3],r.frames[4],r.frames[5],r.frames[6],r.frames[7]);
+    for(unsigned i=8;i<ANIML_ROW_FRAMES && n>0 && (size_t)n<cap;i++) n+=snprintf(out+n,cap-(size_t)n,",%x",r.frames[i]);
     return n>0 && (size_t)n<cap?n:0;
 }
 static animl_fn animl_original_test;     /* tests: X4's function */
@@ -128,10 +133,69 @@ static int animl_under_cache(void *const *frames,USHORT got) {
     return 0;
 }
 static USHORT (*animl_capture_test)(void **frames,unsigned capacity);   /* tests: the stack */
+/* Diagnostic, default off (native_gate_anim_watch, gate.anim_watch(runtime...), gate.anim_watch_row(i)): every set-state of an
+ * animation whose owner is one of the watched objects or lies under one (up to six parents): ANIM_SET_ROW with the tick, the
+ * owner's portable key, the state's key, the scope (lockstep_view_points.h view_ui_scope; 7 under a cache build, 0 the
+ * simulation's own) and the first eight X4 return addresses. Two clients' rows name the animation a client set alone and
+ * from where (the observe battle of 26 Nov: a destroyer turret's launch frame apart at rest, its target picked on one client
+ * only). Nothing is changed by it. */
+static unsigned char *join_object(uint64_t runtime);   /* lockstep_join_world.h */
+#define ANIMW_MAX 8u
+#define ANIMW_RING 8192u
+typedef struct {uint64_t tick,owner,state;uint32_t scope,frames[8];} animw_row;
+static uint64_t animw_watch[ANIMW_MAX];static unsigned animw_count;
+static animw_row animw_ring[ANIMW_RING];static volatile LONG64 animw_rows;
+static void animw_note(unsigned char *controller,void *state) {
+    const uint64_t owner=animl_owner(controller);
+    if(!owner) return;
+    unsigned char *at=join_object(owner);int hit=0;
+    for(unsigned depth=0;at && depth<7 && !hit;depth++) {
+        uint64_t id=0;if(!read_local(at+8,&id,8)) break;
+        for(unsigned i=0;i<animw_count;i++) if(animw_watch[i]==id) hit=1;
+        if(!read_local(at+0x70,&at,8)) break;
+    }
+    if(!hit) return;
+    animw_row r;memset(&r,0,sizeof(r));r.tick=stats.issued;r.owner=owner;
+    if(state) read_local(state,&r.state,8);
+    void *frames[ANIML_FRAMES];
+    USHORT got=animl_capture_test?animl_capture_test(frames,ANIML_FRAMES):RtlCaptureStackBackTrace(0,ANIML_FRAMES,frames,NULL);
+    const unsigned scope=animl_scope_test?animl_scope_test():view_ui_scope();
+    r.scope=scope!=VIEW_UI_NONE?scope:animl_under_cache(frames,got)?7u:0u;
+    for(USHORT i=0,k=0;i<got && k<8;i++) {
+        uintptr_t f=(uintptr_t)frames[i];
+        if(pnat_base && f>=(uintptr_t)pnat_base && f<(uintptr_t)pnat_base+0x6fa9000u) r.frames[k++]=(uint32_t)(f-(uintptr_t)pnat_base);
+    }
+    LONG64 n=InterlockedIncrement64(&animw_rows)-1;animw_ring[(uint64_t)n%ANIMW_RING]=r;
+}
+static int animw_row_text(uint64_t index,char *out,size_t cap) {
+    LONG64 count=InterlockedCompareExchange64(&animw_rows,0,0);int n;
+    if((LONG64)index>=count) return 0;
+    if(count>(LONG64)ANIMW_RING && index<(uint64_t)(count-(LONG64)ANIMW_RING)) return (n=snprintf(out,cap,"index=%llu evicted=1",(unsigned long long)index))>0 && (size_t)n<cap?n:0;
+    animw_row r=animw_ring[index%ANIMW_RING];unsigned klass=WORLD_KEY_NONE;const uint64_t key=world_identity_key(r.owner,&klass);
+    n=snprintf(out,cap,"index=%llu tick=%llu key=%016llx state=%016llx scope=%u frames=%x,%x,%x,%x,%x,%x,%x,%x",(unsigned long long)index,
+               (unsigned long long)r.tick,(unsigned long long)key,(unsigned long long)r.state,r.scope,r.frames[0],r.frames[1],r.frames[2],
+               r.frames[3],r.frames[4],r.frames[5],r.frames[6],r.frames[7]);
+    return n>0 && (size_t)n<cap?n:0;
+}
+/* lockstep_anim_clock.h: whether a sequence with waiting listeners is sampled by what a client draws: the render pass, a
+ * camera event, a cache build on the stack (its cameras' publication). 0 otherwise (the simulation's, or the rule is not
+ * armed). A player's own code is not held there: a presentation scope runs player k's view and interactions as player 1's
+ * run unscoped on client 1 (rooms, 27 Nov: player 2's transporter click in its presentation scope opened no menu while the
+ * clock held that scope), and the UI's Move, a view call and the dispatch of a presentation ID carry a player's actions. */
+static unsigned animl_local_context(void) {
+    if(!animl_installed) return 0;
+    const unsigned scope=animl_scope_test?animl_scope_test():view_ui_scope();
+    if(scope==VIEW_UI_RENDER || scope==VIEW_UI_CAMERA) return scope;
+    if(scope!=VIEW_UI_NONE || !animl_cache_rule) return 0;
+    void *frames[ANIML_FRAMES];
+    const USHORT got=animl_capture_test?animl_capture_test(frames,ANIML_FRAMES):unwind_capture(0,ANIML_FRAMES,frames,NULL);
+    return animl_under_cache(frames,got)?VIEW_UI_SCOPES:0;
+}
 /* 1: served by X4's function; 0: held (the listeners keep waiting). */
 static int animl_serve_impl(animl_fn original,unsigned char *controller,void *state) {
     void *begin=NULL,*end=NULL;
     InterlockedIncrement64(&animl_calls);
+    if(animw_count) animw_note(controller,state);
     if(controller && read_local(controller+ANIML_WAIT_BEGIN,&begin,8) && read_local(controller+ANIML_WAIT_END,&end,8) && begin!=end) {
         InterlockedIncrement64(&animl_waiting);
         const unsigned scope=animl_scope_test?animl_scope_test():view_ui_scope();
@@ -142,7 +206,11 @@ static int animl_serve_impl(animl_fn original,unsigned char *controller,void *st
             return 0;
         }
         void *frames[ANIML_FRAMES];
-        USHORT got=animl_capture_test?animl_capture_test(frames,ANIML_FRAMES):RtlCaptureStackBackTrace(0,ANIML_FRAMES,frames,NULL);
+        USHORT got=animl_capture_test?animl_capture_test(frames,ANIML_FRAMES):unwind_capture(0,ANIML_FRAMES,frames,NULL);
+        if(animl_cache_rule && !animl_capture_test && InterlockedCompareExchange(&unwind_compare_on,0,0)) {   /* native_gate_unwind_compare */
+            void *old[ANIML_FRAMES];const USHORT m=RtlCaptureStackBackTrace(0,ANIML_FRAMES,old,NULL);
+            unwind_compare_note(UNWIND_TEST_ANIML,got>m,(uint32_t)animl_under_cache(old,m),(uint32_t)animl_under_cache(frames,got),stats.issued);
+        }
         if(animl_cache_rule && animl_under_cache(frames,got)) {
             InterlockedIncrement64(&animl_held_cache);
             animl_last_tick=stats.issued;animl_last_scope=VIEW_UI_SCOPES;animl_last_state=0;

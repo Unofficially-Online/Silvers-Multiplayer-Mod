@@ -134,6 +134,13 @@ static int npc_deadline_restore(void) {
 /* observers=1: the NPC experiment, which needs its readiness/finish observers.
  * observers=0: native_gate_speech_game_time; the readiness patch, when present,
  * is still reconstructed for the whole-function pin. */
+/* The stub's unwind entry (lockstep_unwind.h): in 0x563d30's frame (jumped to from 0x563e85), after the cmp and its jne the
+ * flags and rax..r11 pushed, then 0x80 below them. */
+static int npc_deadline_unwind(const unsigned char *stub) {
+    static const unwind_op_t ops[9]={UNWIND_ALLOC(15,8),UNWIND_PUSH(16,UW_RAX),UNWIND_PUSH(17,UW_RCX),UNWIND_PUSH(18,UW_RDX),UNWIND_PUSH(20,UW_R8),
+                                     UNWIND_PUSH(22,UW_R9),UNWIND_PUSH(24,UW_R10),UNWIND_PUSH(26,UW_R11),UNWIND_ALLOC(33,0x80)};
+    return unwind_stub_add("npc_deadline",stub,320,NPC_DEADLINE_WORD+5u,ops,9)!=NULL;
+}
 static int npc_deadline_patch(int observers) {
     const unsigned char expected[16]={0x84,0xcb,0,0,0,0x41,0x83,0xba,0x28,1,0,0,0x0b,0x0f,0x84,0xde};
     unsigned char original[1555];memcpy(original,image+0x563d30,sizeof(original));
@@ -147,6 +154,7 @@ static int npc_deadline_patch(int observers) {
     intptr_t distance=(intptr_t)(thunk+1344)-(intptr_t)(image+0x563e8a);
     if(distance<INT32_MIN || distance>INT32_MAX) return 0;
     if(!thunk_slot_ready(1344)) return 0;
+    if(!npc_deadline_unwind(thunk+1344)) return 0;
     memcpy(&npc_deadline_original,image+NPC_DEADLINE_WORD,16);npc_deadline_patched=npc_deadline_original;
     unsigned char *patch=(unsigned char*)&npc_deadline_patched;patch[5]=0xe9;int32_t rel=(int32_t)distance;memcpy(patch+6,&rel,4);memset(patch+10,0x90,3);
     if(!npc_deadline_swap(npc_deadline_original,npc_deadline_patched)) return 0;

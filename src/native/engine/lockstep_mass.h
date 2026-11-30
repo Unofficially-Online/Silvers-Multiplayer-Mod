@@ -36,7 +36,7 @@ static void mass_notify(void *interface,const uint32_t *idptr,const float *cente
     unsigned char *caller=__builtin_return_address(0);
     e->source=caller>=image && caller<image+0x6fa9000?(uint64_t)(caller-image):0;
     if(update_mass) {
-        void *frames[16];unsigned n=CaptureStackBackTrace(0,16,frames,NULL),j=0;
+        void *frames[16];unsigned n=unwind_capture(0,16,frames,NULL),j=0;
         for(unsigned i=0;i<n && j<8;i++) {
             unsigned char *frame=frames[i];if(frame>=image && frame<image+0x6fa9000) e->stack[j++]=(uint32_t)(frame-image);
         }

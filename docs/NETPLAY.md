@@ -340,7 +340,9 @@ The page draws rows from this table only; it never talks to the network itself (
 
 In the session, the probe's "Multiplayer session" page reads the same state (the launcher keeps writing it; in the
 Steam path the helper answers the pipe) every few seconds for the players, the code and the network line, and sends
-`COPY` and `LEAVE`.
+`COPY` and `LEAVE`. When the session ends on a client (a probe error, a gate stop, the page's Leave) the game pauses and the
+page says so, with Back to the Multiplayer page and Quit X4; the client sends `LEAVE`, and the helper's lobby
+(`--player-closes`) keeps that X4 open until its player chooses (docs/MULTIPLAYER-PAGE.md, "When the session ends").
 
 ### Page notes (package 4)
 
@@ -905,6 +907,33 @@ Not yet run live (26 Nov: the user's test of rk17 held every X4 slot): the Steam
 on a real Steam (DRM, the overlay, cloud saves: X4 runs with Steam's app id in its multiplayer profile, which Steam Cloud
 does not sync, and the player's own profile is not touched), the installer's last step, the uninstall, and a drop-in
 join played in place. Unit tests cover them on copies of Steam's files and with fakes for X4 and the relay.
+
+## Chat between the players (27 Nov)
+
+The in-game chat (`tools/dev/native_gate_chat.lua`, `native_gate_chat_core.lua`; docs/PLAYTEST.md "Chat") travels the
+lockstep input path, not a side channel: a line is cut into parts of at most 48 bytes, one part per tick in its sender's
+input blob (section 0x43 of the input container, docs/LOCKSTEP-REGISTRY.txt section 5), and every client applies the
+parts of a tick together. Why that path:
+- **Every path carries it already.** The relay forwards blobs opaquely, so the host's relay (direct, a mapped port,
+  LAN, Tailscale) and the master's relay carry chat without a change to the relay, the master, the wire or the relay
+  datagrams; wire crypto seals it with the inputs. A side channel would have needed a new datagram in the relay, in
+  both gates and in the master's deployed relay, and a reply path for the lines.
+- **The same lines in the same order on every client,** at the same tick; so the join package carries the last 8 lines
+  (the `chat` provider of the join core: every saver writes the same text) and a drop-in player sees them, then every
+  line after its save tick as it replays.
+- **Never in the simulation.** The section is presentation only: the multiplexer hands it to the chat and leaves it out
+  of its receipt, so the declared digest of a tick is byte for byte the one without chat (tests/test_native_gate_chat.py
+  runs three probes with and without chat and compares the digest data), nothing reaches MD, the runtime IDs or the
+  simulation's RNG, and a client without the section skips it.
+- **Costs:** a part goes only in the room the simulation's sections leave (after every one of them), at most 52 bytes
+  of a slot's 240, and only while a line is sent: a 200-character line takes 5 ticks (170 ms at 30 Hz) after the usual
+  input delay. Lines wait while the session is paused for a join's handover.
+System lines: a drop-in player's handover (the join record, the same tick everywhere), a player that left (gone from the
+in-session lobby state's `players`, the launcher's own list), dropped (the relay's drop mask in the permits), and the
+session's end on this client. Death lines ("Lior was killed by Xenon M", "Tobi was killed by the Tide"; docs/PLAYTEST.md
+"Chat") need no sender at all: every client writes them from the same simulation facts at the same tick (the gate's
+death pass and X4's KillEvent of the ship), so they cost no input bytes and ride every path alike. Names are each player's own (`native_gate_chat_name`, `/name`, else "Player K"); no name
+leaves the session (the master and the lobby never see them).
 
 ## Live runs
 

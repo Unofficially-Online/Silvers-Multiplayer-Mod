@@ -66,6 +66,12 @@ static void rradar_leave(int entered);
 /* This client's own guns at its latest aim, not the replayed one (lockstep_pilot_aim_present.h): last in, first out. */
 static int paimp_enter(void);
 static void paimp_leave(int entered);
+/* People on foot drawn moving between the steps and the per-frame walk trace (lockstep_render_foot.h): the step's sample after
+ * rshot_sample, the swaps after rshot_enter (last in, first out), the frame's row after the original. */
+static void rfoot_sample(void);
+static int rfoot_enter(void);
+static void rfoot_leave(int entered);
+static void rfoot_frame(void);
 /* Slot 10 inside the presentation scope (lockstep_pilot_present.h); the original alone when off. */
 static void pres_render_call(render_rng_fn original,void *self);
 static volatile LONG render_rng_active;
@@ -94,22 +100,26 @@ static void render_rng_execute(render_rng_fn original,void *self,volatile uint64
     LARGE_INTEGER slot_begin,slot_end;QueryPerformanceCounter(&slot_begin); /* slot 10's time (gate.render_split) */
     rdisp_sample();
     rshot_sample();
+    rfoot_sample();
     const int presented=predict_present_enter();
     const int displayed=rdisp_enter();
     const int followed=rdisp_follow_enter(displayed);
     const int others=rdisp_others_enter();
     const int shots=rshot_enter();
+    const int foot=rfoot_enter();
     const int radar=rradar_enter();
     const int aimed=paimp_enter();
     __try {
         if(split) *word=start;
         InterlockedExchange(&render_rng_in_slot,1);
         pres_render_call(original,self);
+        rfoot_frame();
     } __finally {
         DWORD error=GetLastError();
         InterlockedExchange(&render_rng_in_slot,0);
         paimp_leave(aimed);
         rradar_leave(radar);
+        rfoot_leave(foot);
         rshot_leave(shots);
         rdisp_others_leave(others);
         rdisp_follow_leave(followed);

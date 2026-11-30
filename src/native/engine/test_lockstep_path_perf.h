@@ -205,6 +205,30 @@ static void test_path_perf_equivalence(void) {
     }
     /* Unchanged frames reused the sorted list; membership/link/identity changes rebuilt it. */
     assert(path_det_reuses>=2 && path_det_rebuilds>=6 && path_det_id_hits>0 && tsnap_id_hits>0);
+    /* Sealed table, then a created-table generation change with the same members: the saved keys are reused without a
+     * lookup (only the unmapped member is asked again) and the sorted list is kept; the calls, order and stamps still equal
+     * the reference. */
+    {
+        const LONG sealed=world_identity_sealed;const LONG portable=world_portable_created;const LONG64 generation=world_created_generation;
+        const LONG armed=created_armed;
+        world_identity_sealed=1;world_portable_created=1;created_armed=0;   /* the generation moves; no created keys (the reference has none) */
+        for(unsigned round=0;round<2;round++) {
+            if(round) InterlockedIncrement64(&world_created_generation);
+            const uint64_t reuses=path_det_reuses,rebuilds=path_det_rebuilds,lookups=path_det_lookups;
+            tpp_now+=1.0/60.0;tpp_bank^=1u;int result[2];
+            for(unsigned w=0;w<2;w++) {
+                tpp_current=&tpp_worlds[w];tpp_current->ncalls=0;memcpy(tpp_current->tls+0x300,&before,8);
+                result[w]=w?path_det_refresh_frame(tpp_refresh,tpp_sync,tpp_current->manager,tpp_current->tls,image+PATH_DET_NAV_VTABLE,&tpp_bank):
+                            ref_refresh_frame(tpp_refresh,tpp_sync,tpp_current->manager,tpp_current->tls,image+PATH_DET_NAV_VTABLE,&tpp_bank);
+            }
+            assert(result[0]==result[1] && result[0]);
+            assert(tpp_worlds[0].ncalls==tpp_worlds[1].ncalls && !memcmp(tpp_worlds[0].calls,tpp_worlds[1].calls,tpp_worlds[0].ncalls*sizeof(unsigned)));
+            assert(ref_order_hash==path_det_order_hash && ref_stamp_hash==path_det_stamp_hash && ref_last_count==path_det_last_count);
+            if(round) assert(path_det_reuses==reuses+1 && path_det_rebuilds==rebuilds && path_det_lookups-lookups<TPP_SHIPS/2);
+            before=tpp_now;
+        }
+        world_identity_sealed=sealed;world_portable_created=portable;world_created_generation=generation;created_armed=armed;
+    }
     if(owned_identities) {VirtualFree(world_identities,0,MEM_RELEASE);world_identities=NULL;world_identity_count=0;}
     path_det_seq_valid=path_det_items_valid=0;tsnap_seq_count=0;
     printf("path determinism/travel snapshot caches equal the reference over 12 membership/link/identity steps PASS (reuses=%llu rebuilds=%llu)\n",

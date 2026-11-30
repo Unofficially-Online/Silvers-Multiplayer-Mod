@@ -639,6 +639,27 @@ static int world_hash_init(void) {
     }
     return 1;
 }
+/* X4's camera anchor and what hangs under it read absent, as on Windows (lockstep_world_hash.h, world_view_local): the
+ * anchor is each client's own view (the camera views connect it under what the player watches). It sits at
+ * Universe+0x448 here and at +0x428 on Windows. SetPlayerCameraTargetView 0xc03b30 -> 0x1d7dc10 passes &Universe+0x448
+ * on (lea rdx at 0x1d7dd34); Windows passes &Universe+0x428 (lea r8 at 0x9facc0). The UI anchor is +0x490 here and
+ * +0x470 there. Read at every scan; an object, its parent or its grandparent that is the anchor is left out. */
+#define LXW_CAMERA_ANCHOR 0x448u
+#define LXW_VIEW_DEPTH 3u
+static unsigned char *lxw_view_anchor;
+static uint64_t lxw_view_left;
+static void lxw_view_anchor_read(void) {
+    unsigned char *universe=NULL,*anchor=NULL;
+    lxw_view_anchor=image && WREAD(LX(LX_UNIVERSE_VA),&universe,8) && universe && WREAD(universe+LXW_CAMERA_ANCHOR,&anchor,8)?anchor:NULL;
+}
+static int lxw_view_local(unsigned char *object) {
+    unsigned char *at=object;
+    for(unsigned depth=0;at && depth<LXW_VIEW_DEPTH;depth++) {
+        if(at==lxw_view_anchor) return 1;
+        if(depth+1<LXW_VIEW_DEPTH && !WREAD(at+LXW_OBJ_PARENT,&at,8)) return 0;
+    }
+    return 0;
+}
 /* Shared bounded scan. A failed item or bank check never publishes roots. */
 static int world_hash_range(unsigned begin, unsigned end, unsigned total, int rolling,
                             char hexroots[WORLD_HASH_DOMAINS][65]) {
@@ -648,6 +669,7 @@ static int world_hash_range(unsigned begin, unsigned end, unsigned total, int ro
         world_hash_stage = "range";
         return 0;
     }
+    lxw_view_anchor_read();
     world_hash_stage = "bank_phase_before";
     if (!world_banks_read(&world_banks_before)) return 0;
     world_hash_changes = 0;
@@ -676,6 +698,10 @@ static int world_hash_range(unsigned begin, unsigned end, unsigned total, int ro
         world_hash_failure_id = item->saved;
         world_hash_data data[WORLD_HASH_DOMAINS] = {0};
         unsigned char *object = find(map, item->runtime, 4, 0);
+        if (object && lxw_view_anchor && lxw_view_local(object)) {
+            object = NULL;
+            ++lxw_view_left;
+        }
         lxw_capture_vtable = 0;
         if (!world_hash_record(item, data, object)) {
             lxw_capture_problem_note(item->saved);

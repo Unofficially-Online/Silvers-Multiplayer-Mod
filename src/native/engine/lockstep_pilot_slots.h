@@ -559,10 +559,80 @@ static int pslot_leave(unsigned k) {
 }
 
 /* ---- the wrapped vfuncs of C_k (vtable copy) ---- */
+/* A refused entry into a slot's scope, the first of a session for the stop's row (slot_refusal=): tick, slot, the scope that
+ * was open, frame thread or not, the thread, the why and the first callers in the image (RVAs, '-' none). */
+static struct {uint64_t tick;unsigned slot,scope,frame;unsigned long thread;const char *why;unsigned frames;uint32_t rva[6];} pslot_refusal;
+static volatile LONG64 pslot_refusals,pslot_switches,pslot_switch_back_fails;
+static USHORT (*pslot_capture_test)(ULONG,ULONG,void **,PULONG);   /* tests: the stack walk */
+static void pslot_note_refusal(unsigned k,const char *why) {
+    InterlockedIncrement64(&pslot_refusals);
+    if(pslot_refusal.why) return;
+    void *frames[16];USHORT got=0;
+    __try {got=pslot_capture_test?pslot_capture_test(1,16,frames,NULL):unwind_capture(1,16,frames,NULL);}
+    __except(GetExceptionCode()==EXCEPTION_ACCESS_VIOLATION?EXCEPTION_EXECUTE_HANDLER:EXCEPTION_CONTINUE_SEARCH) {got=0;}
+    pslot_refusal.tick=stats.issued;pslot_refusal.slot=k;pslot_refusal.scope=pstk_scope_slot;pslot_refusal.frame=(unsigned)pslot_frame_thread();
+    pslot_refusal.thread=GetCurrentThreadId();pslot_refusal.frames=0;
+    for(USHORT i=0;i<got && pslot_refusal.frames<6;i++) {
+        const uintptr_t at=(uintptr_t)frames[i],base=(uintptr_t)image;
+        if(base && at>base && at-base<0x8000000u) pslot_refusal.rva[pslot_refusal.frames++]=(uint32_t)(at-base);
+    }
+    pslot_refusal.why=why;
+}
 static int pslot_scope_begin(unsigned k,pslot_slot *s,const char *why) {
-    if(pstk_scope_slot || !pslot_frame_thread()) {InterlockedIncrement64(&s->refused);pslot_async(why);return 0;}
-    if(!pslot_enter(k)) {pslot_async(why);return 0;}
+    if(pstk_scope_slot || !pslot_frame_thread()) {InterlockedIncrement64(&s->refused);pslot_note_refusal(k,why);pslot_async(why);return 0;}
+    if(!pslot_enter(k)) {pslot_note_refusal(k,why);pslot_async(why);return 0;}
     return 1;
+}
+/* X4's calls into slot k's controller from inside another slot's scope: a guard, as found while reading stop 161 (27 Nov,
+ * tick 1067 of a 4-client approach, all clients alike: fail=owner_scope, slots_why=ship_lost). X4 [F 9.00]: when a ship
+ * enters a highway as traffic (0x5f0320, from Highway slots 129 / 701), a HighwayShipController (vtable 0x2c3f090, the old
+ * controller kept at +0x80) is set over the ship's controller (Positional::vfunc829 745e00, no delete); the setter calls
+ * the new controller's slot 35, which hands it on to the kept one (da1870), and its slots 33/34 forward the upkeep and the
+ * environment to it. Stop 161 itself was the slot ship's resolve: with the highway's controller in front of its own the
+ * flight chain no longer matched (ship_lost, lockstep_pilot_inputs.h pilot_resolve 'highway' resolves it by its identity
+ * now); owner_scope came after it in the same tick, a call the failed session no longer let into a scope. Live with the
+ * fix (28 Nov, the 4-client dockwalk approach): slot 4's ship rode the highway as traffic from tick ~1066 to the end of
+ * the run (resolve 4:highway), its controller's slot 35 was called once outside every scope, nothing was switched or
+ * refused, the session ran in sync to its end.
+ * The guard: on the frame thread, inside slot j's scope (j != k), slot j's scope is left, slot k's entered, the call made,
+ * slot k's left and slot j's entered again (counted slot_switches=); slot j's state goes to its store and comes back
+ * unchanged, as at any exit and entry. Off the frame thread, or where an exit or entry is refused (a presentation scope, a
+ * view call still open): refused as before, with the row above. Every client alike: the scopes open are the simulation's. */
+static int pslot_switch_on=1;   /* 0: refused as before 27 Nov (tests; the repro build of stop 161) */
+static int (*pslot_switch_enter)(unsigned)=pslot_enter;   /* tests */
+static int (*pslot_switch_leave)(unsigned)=pslot_leave;
+static int pslot_call_begin(unsigned k,pslot_slot *s,const char *why,unsigned *outer) {
+    *outer=0;
+    const unsigned j=pstk_scope_slot;
+    if(!pslot_frame_thread() || (j && (!pslot_switch_on || j<2 || j>PILOT_SLOTS || j==k))) {InterlockedIncrement64(&s->refused);pslot_note_refusal(k,why);pslot_async(why);return 0;}
+    if(j) {
+        if(!pslot_switch_leave(j)) {InterlockedIncrement64(&s->refused);pslot_note_refusal(k,why);pslot_async(why);return 0;}
+        *outer=j;InterlockedIncrement64(&pslot_switches);
+    }
+    if(!pslot_switch_enter(k)) {
+        InterlockedIncrement64(&s->refused);
+        if(*outer && !pslot_switch_enter(*outer)) InterlockedIncrement64(&pslot_switch_back_fails);
+        *outer=0;pslot_note_refusal(k,why);   /* the row names the scope the call came from */
+        pslot_async(why);return 0;
+    }
+    return 1;
+}
+static void pslot_call_end(unsigned k,unsigned outer,const char *why) {
+    if(!pslot_switch_leave(k)) pslot_async(why);
+    if(outer && !pslot_switch_enter(outer)) {InterlockedIncrement64(&pslot_switch_back_fails);pslot_async("switch_back");}
+}
+/* The stop row's part (pilot_why_text): switches and the first refusal. */
+static int pslot_refusal_text(char *out,size_t capacity) {
+    int n=snprintf(out,capacity," slot_switches=%lld/%lld slot_refusals=%lld slot_highway=%llu/%u/%lld",(long long)pslot_switches,
+        (long long)pslot_switch_back_fails,(long long)pslot_refusals,(unsigned long long)pilot_highway_first,pilot_highway_slot,(long long)pilot_highway_ticks);
+    if(n<0 || (size_t)n>=capacity || !pslot_refusal.why) return n<0?0:n;
+    int more=snprintf(out+n,capacity-(size_t)n," slot_refusal=%llu/%u/%u/%u/%lx/%s/",(unsigned long long)pslot_refusal.tick,pslot_refusal.slot,
+        pslot_refusal.scope,pslot_refusal.frame,pslot_refusal.thread,pslot_refusal.why);
+    if(more<0) return 0;
+    n+=more;
+    for(unsigned i=0;i<pslot_refusal.frames && (size_t)n<capacity;i++) {more=snprintf(out+n,capacity-(size_t)n,"%s%x",i?",":"",pslot_refusal.rva[i]);if(more<0) return 0;n+=more;}
+    if(!pslot_refusal.frames && (size_t)n<capacity) {more=snprintf(out+n,capacity-(size_t)n,"-");if(more<0) return 0;n+=more;}
+    return n;
 }
 /* Slots 49, 50, 14, 23: pure reads of slot state (the player's assist fields, flight control,
  * autopilot, highway, the smoothed throttle). Scripts reach 49 (EvaluateComponentProperty ->
@@ -605,8 +675,9 @@ static void pslot_vf33(void *controller,double now) {
     if(!k) {pslot_async("upkeep_unknown");return;}
     pslot_slot *s=&pslots[k];InterlockedIncrement64(&s->upkeep);
     if(pstk_scope_slot==k && pslot_frame_thread()) {pslot_fn.upkeep(controller,now);return;}
-    if(!pslot_scope_begin(k,s,"upkeep_scope")) return;
-    __try {pslot_fn.upkeep(controller,now);} __finally {if(!pslot_leave(k)) pslot_async("upkeep_leave");}
+    unsigned outer=0;
+    if(!pslot_call_begin(k,s,"upkeep_scope",&outer)) return;
+    __try {pslot_fn.upkeep(controller,now);} __finally {pslot_call_end(k,outer,"upkeep_leave");}
 }
 static void pslot_vf34(void *controller,void *a,void *b) {
     unsigned k=pslot_of(controller);
@@ -614,8 +685,9 @@ static void pslot_vf34(void *controller,void *a,void *b) {
     if(!k) {pslot_async("environment_unknown");return;}
     pslot_slot *s=&pslots[k];InterlockedIncrement64(&s->environment);
     if(pstk_scope_slot==k && pslot_frame_thread()) {pslot_fn.environment(controller,a,b);return;}
-    if(!pslot_scope_begin(k,s,"environment_scope")) return;
-    __try {pslot_fn.environment(controller,a,b);} __finally {if(!pslot_leave(k)) pslot_async("environment_leave");}
+    unsigned outer=0;
+    if(!pslot_call_begin(k,s,"environment_scope",&outer)) return;
+    __try {pslot_fn.environment(controller,a,b);} __finally {pslot_call_end(k,outer,"environment_leave");}
 }
 static void pslot_vf35(void *controller,void *a,void *b,void *c) {
     unsigned k=pslot_of(controller);
@@ -623,8 +695,9 @@ static void pslot_vf35(void *controller,void *a,void *b,void *c) {
     if(!k) {pslot_async("owner_unknown");return;}
     pslot_slot *s=&pslots[k];InterlockedIncrement64(&s->owner);
     if(pstk_scope_slot==k && pslot_frame_thread()) {pslot_fn.owner(controller,a,b,c);return;}
-    if(!pslot_scope_begin(k,s,"owner_scope")) return;
-    __try {pslot_fn.owner(controller,a,b,c);} __finally {if(!pslot_leave(k)) pslot_async("owner_leave");}
+    unsigned outer=0;
+    if(!pslot_call_begin(k,s,"owner_scope",&outer)) return;
+    __try {pslot_fn.owner(controller,a,b,c);} __finally {pslot_call_end(k,outer,"owner_leave");}
 }
 static void pslot_vf36(void *controller,void *a,void *b,char c) {
     unsigned k=pslot_of(controller);
@@ -632,8 +705,9 @@ static void pslot_vf36(void *controller,void *a,void *b,char c) {
     if(!k) {pslot_async("change_unknown");return;}
     pslot_slot *s=&pslots[k];InterlockedIncrement64(&s->environment);
     if(pstk_scope_slot==k && pslot_frame_thread()) {pslot_fn.change(controller,a,b,c);return;}
-    if(!pslot_scope_begin(k,s,"change_scope")) return;
-    __try {pslot_fn.change(controller,a,b,c);} __finally {if(!pslot_leave(k)) pslot_async("change_leave");}
+    unsigned outer=0;
+    if(!pslot_call_begin(k,s,"change_scope",&outer)) return;
+    __try {pslot_fn.change(controller,a,b,c);} __finally {pslot_call_end(k,outer,"change_leave");}
 }
 /* Slots 51, 52, 53: what a docking asks of the ship's controller. X4's docking code (0x7d0de0 and the dock's own
  * steps, in the simulation, outside every scope) calls them on the docking ship's movement controller:
@@ -816,6 +890,7 @@ static void pslot_seat_player(pslot_slot *s) {
 }
 static void (*pslot_unplace)(unsigned char *player);   /* lockstep_pilot_foot_body.h: a parked body's mark off with its seat */
 static void pfslot_chair_seat(unsigned k);   /* lockstep_pilot_foot_slots.h: the chair X4's seat activates (native_gate_pilot_chair) */
+static void phelm_seat(unsigned k);static int phelm_flush(unsigned k);   /* lockstep_pilot_helm.h: the ship's NPC pilot (native_gate_pilot_helm) */
 /* X4 holds this component in its parent's child table (+0xa8: {_, buckets begin +8, end +0x10}, buckets of 0x20 bytes
  * {begin, end, ..} of child pointers, filled by the parent change 3d7010 -> 9979f0 and walked by KillRecursive): it is in
  * the world tree, not seated by an upward pointer of ours. Bounded reads; 0 also when nothing can be read. */
@@ -914,7 +989,9 @@ static int pslot_seat_ship(unsigned k,unsigned char *ship) {
     if(ok && adopt) pjoin_adopted|=1u<<(k-1);
     if(ok && k==stats.slot) pview_slot_player=s->player;
     if(ok && !untaken) pfslot_chair_seat(k);   /* 716670's tail: the seat's chair activated in this scope (native_gate_pilot_chair) */
+    if(ok) phelm_seat(k);   /* the NPC in the seat leaves, as beside X4's own seated player (native_gate_pilot_helm) */
     int left=pslot_leave(k);
+    if(ok && left && !phelm_flush(k)) return pslot_fail("seat_helm");   /* its signal, outside the scope */
     if(!ok) pslot_unseat_player(s);
     if(!left) return pslot_fail("seat_leave");
     if(fault) return pslot_fail("take_fault");
@@ -1386,6 +1463,7 @@ static int pslot_replay(uint64_t tick) {
             if(replayed) uirep_target_sweep(s->player);
         } __finally {left=pslot_leave(k);}
         if(!left) return pslot_fail("replay_leave");
+        if(!phelm_flush(k)) return 0;   /* the NPC pilot's signals of this replay, outside the scope (stop 225) */
         if(!replayed) return pslot_fail("replay_refused");
         InterlockedIncrement64(&s->replays);
     }
@@ -1401,7 +1479,7 @@ static int pslot_arm_using(unsigned mask) {
     if(!vps_create || !vps_rng_word) return pstk_arm_refuse("slots_factory");
     if(!pslot_fn.update) return pstk_arm_refuse("slots_fns");
     memset(pslots,0,sizeof(pslots));memset(pslot_getter_orig,0,sizeof(pslot_getter_orig));
-    pslot_mask=mask&~1u;pslot_failed=0;pslot_stage="armed";pslot_why="-";pslot_p1=NULL;pslot_update_tick=0;pslot_hook_installed=0;
+    pslot_mask=mask&~1u;pslot_failed=0;pslot_stage="armed";pslot_why="-";pslot_p1=NULL;pslot_update_tick=0;pslot_hook_installed=0;memset(&pslot_refusal,0,sizeof(pslot_refusal));pslot_refusals=pslot_switches=pslot_switch_back_fails=0;
     pslot_callers=0;pslot_caller_tail=(unsigned)pslot_caller_head;pslot_caller_dropped=0;pslot_stop_waits=0;pslot_canonical_gone=0;
     pslot_leave_last=NULL;pslot_leave_fails=0;pslot_leave_slot=0;pslot_leave_parent_id=pslot_leave_at_id=0;pslot_unseat_kept=0;
     prat_reset();

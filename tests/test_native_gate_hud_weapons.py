@@ -78,7 +78,11 @@ class WiringTests(unittest.TestCase):
         for rva in SITES:
             self.assertIn('0x%x' % rva, registry)
         free = re.search(r'\n  free: (1\d\d[^\n]+)', registry).group(1)   # the module stop reasons' free list
-        self.assertTrue(free.endswith(' 247, 249-255.'), free)
+        unused = set()
+        for part in free.rstrip('.').split(','):
+            low, _, high = part.strip().partition('-')
+            unused.update(range(int(low), int(high or low) + 1))
+        self.assertNotIn(248, unused, free)   # its own reason is not free (the list moves on as later modules take theirs)
 
     def test_the_look_op_runs_in_the_presentation_scope(self):
         core = (DEV / 'native_gate_ui_replay_core.lua').read_text(encoding='utf-8')

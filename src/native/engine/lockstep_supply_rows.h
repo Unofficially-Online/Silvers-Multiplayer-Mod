@@ -48,7 +48,7 @@ static uint32_t spr_rva(const void *p) {
 }
 static void spr_chain(uint32_t *chain) {
     for(unsigned k=0;k<SPR_CHAIN;k++) chain[k]=0xffffffffu;
-    void *frames[24];USHORT n=RtlCaptureStackBackTrace(0,24,frames,NULL);unsigned k=0;
+    void *frames[24];USHORT n=unwind_capture(0,24,frames,NULL);unsigned k=0;
     for(USHORT j=0;j<n && k<SPR_CHAIN;j++) {uint32_t rva=spr_rva(frames[j]);if(rva!=0xffffffffu) chain[k++]=rva;}
 }
 static __attribute__((noinline)) void spr_post_at(unsigned site,void *station,void *event,double due,uint64_t flag) {

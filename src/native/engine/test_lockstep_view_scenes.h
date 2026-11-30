@@ -51,6 +51,7 @@ static void test_vsc_step(void *scene,double time) {test_vsc_steps[test_vsc_step
 static void *test_vsc_native_answer;static unsigned test_vsc_native_calls;
 static void *test_vsc_native(void *zone) {(void)zone;++test_vsc_native_calls;return test_vsc_native_answer;}
 static void test_view_scenes(void) {
+    const int saved_latch=vsc_anchor_latch;vsc_anchor_latch=0;   /* X4's camera call for A first ('native'); 'latch' at the end */
     void *saved_points[VIEW_MAX];uint64_t saved_ids[VIEW_MAX];unsigned saved_count=view_count;void *saved_home=rc_view_sector58;void *saved_b;
     memcpy(saved_points,view_points,sizeof(saved_points));memcpy(saved_ids,view_ids,sizeof(saved_ids));memcpy(&saved_b,image+VSC_SCENE_B,8);
     test_vsc_world();memset(test_vsc_scene_store,0,sizeof(test_vsc_scene_store));
@@ -312,6 +313,25 @@ static void test_view_scenes(void) {
         assert(vsc_blocked_now==1 && vsc_assigns==3 && vsc_entries[2].sector==test_vsc_sectors[3] && !vsc_entries[3].sector);
         pilot_slot_count=saved_slots;
     }
+    /* 'latch': X4's camera call for A is skipped whatever zone it names (a client's camera in the target view of a ship
+     * elsewhere); the latch anchors A at view point 1's zone, the same on every client; and when view point 1 leaves a
+     * sector another view point stays in, A is pinned to that sector by the camera call's rule instead. */
+    {   static __declspec(align(16)) unsigned char latch_a[0x80];memset(latch_a,0,sizeof(latch_a));
+        memset(&vsc_a,0,sizeof(vsc_a));vsc_a.scene=latch_a;memset(vsc_entries,0,sizeof(vsc_entries));
+        test_vsc_world();test_vsc_views(0,1,2,3);view_count=4;vsc_anchor_latch=1;InterlockedExchange(&vsc_active,1);
+        {void *anchor=test_vsc_zones[0];memcpy(latch_a+0x40,&anchor,8);}
+        const unsigned calls=test_vsc_anchor_calls;const uint64_t camera=vsc_anchor_camera,home=vsc_anchor_home,pins=vsc_pins;
+        void *z=test_vsc_zones[3];vsc_anchor_call(latch_a,&z,0);                              /* the camera looks into zone 3 */
+        assert(test_vsc_anchor_calls==calls && vsc_anchor_camera==camera+1 && *(void**)(latch_a+0x40)==test_vsc_zones[0]);
+        vsc_anchors();assert(test_vsc_anchor_calls==calls && vsc_anchor_home==home);            /* view point 1 still in zone 0 */
+        test_vsc_place(0,2);vsc_anchors();                                                     /* it moves on: A goes along */
+        assert(test_vsc_anchor_calls==calls+1 && *(void**)(latch_a+0x40)==test_vsc_zones[2] && vsc_anchor_home==home+1 && !vsc_a.sector);
+        test_vsc_place(0,4);vsc_anchors();                                                     /* ship 2 stays in sector 2: pinned */
+        assert(vsc_a.sector==test_vsc_sectors[2] && vsc_a.point==test_vsc_ships[2] && vsc_pins==pins+1 && *(void**)(latch_a+0x40)==test_vsc_zones[2]);
+        char text[512];vsc_status(text,sizeof(text));assert(strstr(text,",anchor:latch/"));
+        InterlockedExchange(&vsc_active,0);
+    }
+    vsc_anchor_latch=saved_latch;vsc_anchor_camera=vsc_anchor_home=0;
     vsc_ctor_native=NULL;vsc_anchor_native=NULL;vsc_step_native=NULL;vsc_zone_native=NULL;vsc_highway_native=NULL;rid_allocate_native=NULL;
     memset(vsc_entries,0,sizeof(vsc_entries));memset((void *)vsc_extra,0,sizeof(vsc_extra));vsc_created=vsc_armed=vsc_installed=0;vsc_active=0;rc_failures=0;
     vsc_steps=vsc_moves=vsc_rebases=vsc_assigns=vsc_releases=vsc_early=vsc_blocked_ticks=vsc_follows=vsc_pre=0;vsc_blocked_now=0;vsc_view_forget();

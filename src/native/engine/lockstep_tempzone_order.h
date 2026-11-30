@@ -80,6 +80,13 @@
  * they are not active (with a reference, at most TZ_PENDING, for TZ_PENDING_TICKS ticks): a create=1 request of other
  * code for the same sector and position gets that zone, with a reference of its own, and makes none. Counted
  * (other_same); a request for a cell whose zone is active is X4's lookup as before.
+ * The table holds TZ_PENDING zones (32 until 27 Nov). Take mine1 (the showcase, 27 Nov): player 1's ship alone was put
+ * beside a miner in an asteroid field of The Reach at tick 343; at 346 the region pass made the 55 cell zones around it
+ * (identical rows and IDs on both clients), more than the table held, so its first 23 had left it again. Client 2's region
+ * thread asked those cells a second time in the same tick, before the zones were active, and made 24 of them again (shared
+ * IDs 0x16a901.. of the next ones, TEMPZONE_ORDER other_made 79 against 55, other_same 33 against 1); client 1's did not.
+ * The rid part apart from 347, the cells' content (Sector::OnAddTempZoneEvent, 791 objects twice) at 350. Now 1024 zones;
+ * an entry that goes while its zone is still pending is counted (pending_evicted=, D.WATCH: a full table is loud).
  * Pins: FUN_140785db0 (tail after the relocated prologue), the
  * lookup, the creator, the active check, the reference release, both request
  * blocks and RunPass's clear. Every gate tick re-checks the entry and the pins;
@@ -144,12 +151,12 @@ static uint64_t tz_saved_zone;
 #endif
 static LONG tz_saved_flag;
 static volatile LONG64 tz_noted,tz_rows,tz_failures,tz_finds,tz_misses,tz_creates,tz_unblocked,tz_other_creates,tz_other_made,tz_other_in_pass,tz_outside;
-#define TZ_PENDING 32u
+#define TZ_PENDING 1024u
 #define TZ_PENDING_TICKS 600u
 typedef struct {uint64_t sector,tick;uint32_t position[3];int64_t zone;} tz_pending_t;
 static tz_pending_t tz_pending[TZ_PENDING];
 static volatile LONG tz_pending_lock;
-static volatile LONG64 tz_other_same;
+static volatile LONG64 tz_other_same,tz_pending_evicted;
 static uint64_t tz_passes,tz_blocks,tz_opens,tz_cleared,tz_granted,tz_stored,tz_found,tz_waits,tz_overflow,tz_requests,tz_max,tz_drew,tz_unmapped,tz_gone;
 static tz_candidate_t tz_candidates[TZ_CANDIDATES];
 static tz_row_t tz_ring[TZ_RING];
@@ -240,7 +247,7 @@ static void tz_pending_add(void *sector,const void *position,int64_t zone) {
         else if(p->tick<oldest->tick || !oldest->zone) oldest=p;
     }
     if(!known) {
-        if(!slot) {slot=oldest;gone=slot->zone;}   /* full: the oldest one goes */
+        if(!slot) {slot=oldest;gone=slot->zone;InterlockedIncrement64(&tz_pending_evicted);}   /* full: the oldest one goes (counted) */
         tz_addref((unsigned char*)zone);slot->zone=zone;slot->sector=runtime;slot->tick=stats.issued;memcpy(slot->position,at,12);
     }
     tz_pending_leave();
@@ -463,12 +470,12 @@ static int tz_row(uint64_t index,char *out,size_t cap) {
 static int tz_status(char *out,size_t capacity) {
     int n=snprintf(out,capacity,"mode=%s installed=%d passes=%llu blocks=%llu open=%llu cleared=%llu granted=%llu stored=%llu found=%llu "
         "waits=%llu overflow=%llu gone=%llu requests=%llu max=%llu finds=%lld misses=%lld creates=%lld unblocked=%lld other_creates=%lld "
-        "other_made=%lld other_in_pass=%lld outside=%lld drew=%llu unmapped=%llu rows=%lld restored=%d stage=%s failures=%lld other_same=%lld",
+        "other_made=%lld other_in_pass=%lld outside=%lld drew=%llu unmapped=%llu rows=%lld restored=%d stage=%s failures=%lld other_same=%lld pending_evicted=%lld",
         tz_mode==TZ_ORDER?"order":tz_mode==TZ_OBSERVE?"observe":"off",tz_installed,(unsigned long long)tz_passes,(unsigned long long)tz_blocks,
         (unsigned long long)tz_opens,(unsigned long long)tz_cleared,(unsigned long long)tz_granted,(unsigned long long)tz_stored,
         (unsigned long long)tz_found,(unsigned long long)tz_waits,(unsigned long long)tz_overflow,(unsigned long long)tz_gone,
         (unsigned long long)tz_requests,(unsigned long long)tz_max,(long long)tz_finds,(long long)tz_misses,(long long)tz_creates,
         (long long)tz_unblocked,(long long)tz_other_creates,(long long)tz_other_made,(long long)tz_other_in_pass,(long long)tz_outside,(unsigned long long)tz_drew,(unsigned long long)tz_unmapped,
-        (long long)tz_rows,tz_restored,tz_stage,(long long)tz_failures,(long long)tz_other_same);
+        (long long)tz_rows,tz_restored,tz_stage,(long long)tz_failures,(long long)tz_other_same,(long long)tz_pending_evicted);
     return n>0 && (size_t)n<capacity?n:0;
 }

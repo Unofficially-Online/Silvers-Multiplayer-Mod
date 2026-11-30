@@ -195,6 +195,18 @@ class PlayerTimerOptionTests(unittest.TestCase):
         self.assertEqual(self.failures(BASE+'X4LAN_CONFIG.native_gate_player_timer = false\n'), [])
 
 
+class HazardCheckOptionTests(unittest.TestCase):
+    def failures(self, text):
+        return [f['rule'] for f in module.check(text)[1] if 'hazard_check' in f['rule']]
+
+    def test_true_only_and_the_player_timer(self):
+        timer = BASE + 'X4LAN_CONFIG.native_gate_player_timer = true\n'
+        self.assertEqual(self.failures(timer + 'X4LAN_CONFIG.native_gate_hazard_check = true\n'), [])
+        self.assertEqual(len(self.failures(timer + "X4LAN_CONFIG.native_gate_hazard_check = 'grid'\n")), 1)
+        self.assertEqual(len(self.failures(BASE + 'X4LAN_CONFIG.native_gate_hazard_check = true\n')), 1)
+        self.assertEqual(self.failures(BASE + 'X4LAN_CONFIG.native_gate_hazard_check = false\n'), [])
+
+
 class WarpExitOptionTests(unittest.TestCase):
     def failures(self, text):
         return [f['rule'] for f in module.check(text)[1] if 'warp_exit' in f['rule']]

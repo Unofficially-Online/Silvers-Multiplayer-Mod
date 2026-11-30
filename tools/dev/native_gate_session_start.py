@@ -61,6 +61,40 @@ LANE_BASE = '.local/lockstep-live/frozen-v3/src/extension/x4_lan_lab'
 CAPTURE_SEED = 276944566    # capture 005's seed
 EXTENSION = Path(__file__).resolve().parents[2] / 'src/lockstep/base'   # what x4ls installs under every client's x4_lan_lab
 POOL_LIBRARY = 'libraries/factions.xml'   # the pool factions with their own accounts (<account amount="0" />)
+# The base start's own story scripts (base_story below) of the session base starts on 9.00, as the catalog reads them
+# from the stock data: what a session registered before 26 Nov 2026 (no 'base_story' in its session.json) gets.
+BASE_STORY_9_00 = {'x4ep1_gamestart_discover': ('GS_Discover',),
+                   'x4ep1_gamestart_dlc_mini_02': ('GS_DLC_Mini_02', 'Story_Unbihexium'),
+                   'x4ep1_gamestart_fight': ('GS_Fight',),
+                   'x4ep1_gamestart_hyperion': ('GS_Hyperion',),
+                   'x4ep1_gamestart_split2': ('GS_Split2',),
+                   'x4ep1_gamestart_terran1': ('GS_Terran1', 'Story_Yaki')}
+
+
+def base_story(catalog, base_start):
+    """Player 1's own story in a session on this base start: the start's story scripts (Catalog.story_scripts: every
+    script with a cue module="<start>") and the stock plots that continue that start's story (plot_copies.follow_on:
+    Story_Yaki after the Terran cadet's), in name order. They are player 1's as a claimed story is a slot's
+    (native_gate_players.py story_config: native_gate_plot_first), in every session form: before 26 Nov only a session
+    in which another slot played a copy of them named them, and in any other (the Teladi start's "The Envoy" with player 2
+    in a ship of its own, showcase take of 26 Nov) the calls of player 1's story were nobody's and showed on every
+    client."""
+    names = set(catalog.story_scripts(base_start))
+    names.update(plot_copies.PLOTS[pid]['script'] for pid in plot_copies.follow_on(base_start))
+    return sorted(names)
+
+
+def session_base_story(session):
+    """The base story of a session.json (base_story above); a session registered before the field: BASE_STORY_9_00."""
+    session = session or {}
+    if 'base_story' in session:
+        names = list(session['base_story'] or [])
+    else:
+        names = list(BASE_STORY_9_00.get(session.get('base_start'), ()))
+    for name in names:
+        if not isinstance(name, str) or not NAME.fullmatch(name):
+            raise SessionError(f'base_story: {name!r} is no MD script name')
+    return names
 
 
 class SessionError(ValueError):
@@ -205,7 +239,8 @@ def build_spec(catalog, base_start, players, mode, starts, omit=None, story=(), 
     # fixture 'none': the capture makes no fixture ships and the session names none (native_gate_scenarios.capture_battle_md);
     # a spec without the field (made before 24 Nov) has the battle fixture.
     return {'format': SPEC_FORMAT, 'base_start': base_start, 'base_class': base_class, 'base_parts': base_parts,
-            'players': players, 'mode': mode, 'slots': slots, 'catalog': catalog.sources, 'fixture': 'none'}
+            'players': players, 'mode': mode, 'slots': slots, 'catalog': catalog.sources, 'fixture': 'none',
+            'base_story': base_story(catalog, base_start)}
 
 
 def _check_story(story, slot):
@@ -636,6 +671,7 @@ def register(spec, snapshot):
                                           'story': v.get('story'), 'plots': v.get('plots') or [], 'kit': v['kit']}
                                       for k, v in spec['slots'].items()},
             'first_plots': plot_copies.first_plots(spec),
+            'base_story': session_base_story(spec),
             'spec_sha256': hashlib.sha256(json.dumps(spec, sort_keys=True).encode()).hexdigest()}
 
 
