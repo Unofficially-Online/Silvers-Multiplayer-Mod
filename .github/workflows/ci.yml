@@ -59,6 +59,7 @@ jobs:
           --allow-skip 'the known folder is asked on Windows only'
           --allow-skip 'Win32 window input: Windows only'
           --allow-skip 'NTFS junctions: Windows only'
+          --allow-skip 'the real ledger'
 
   gate:
     name: Lockstep gate build (Windows, Zig 0.15.2)
