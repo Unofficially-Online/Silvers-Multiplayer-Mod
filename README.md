@@ -28,10 +28,6 @@ software with a noncommercial restriction, not an OSI open-source project.
   starts ([hot join](reports/LOCKSTEP-HOTJOIN-20261101.txt)), and 25 s after a join
   inside the pilot window, which still needs the opt-in `native_gate_join_in_window`
   ([in window](reports/LOCKSTEP-JOIN-IN-WINDOW-20261104.txt)). Not yet tested across PCs.
-- **Not yet done:** a session between two PCs (especially Intel vs AMD, whose
-  approximate `rcpss`/`rsqrtss` results differ), desync recovery, and a packaged
-  release. Windows vs Linux still differs in 35 objects
-  at tick 600, so v1 is Windows-only.
 - **Pinned build:** X4 9.00 Windows (Steam build 23660954). The gate verifies the
   exact `X4.exe` and refuses anything else. It patches only process memory at
   runtime, never files on disk ([engine instrumentation](docs/ENGINE-INSTRUMENTATION.txt)).
