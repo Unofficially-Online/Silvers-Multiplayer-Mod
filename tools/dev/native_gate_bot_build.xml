@@ -1,0 +1,54 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- The mission bot's station building (tools/dev/native_gate_bot_build_station.lua, rule build_station): its cheat,
+     raised by the bot as a person's UI event (ctx.cheat: captured by the UI replay and applied on every client at the
+     same tick, in the scope of the player whose bot raised it). Wares only, as the user allows: the building material a
+     station's construction still misses goes into its build storage, so a planned module is built once its
+     construction vessel is there instead of after hours of deliveries. -->
+<mdscript name="X4LAN_BotBuild" xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance" xsi:noNamespaceSchemaLocation="md.xsd">
+ <cues>
+  <!-- The station's build module names what its whole construction sequence still misses (as the stock debug cue
+       gDebug_station_buildresources of md/mainmenu.xml reads it); without a build module yet, each build task of the
+       build storage does (neededbuildresources). Only what is missing is added: the cheat can be raised again and
+       again without piling the storage up. -->
+  <cue name="BuildWares" instantiate="true">
+   <conditions><event_ui_triggered screen="'X4LAN_UiReplay'" control="'BotBuildWares'"/></conditions>
+   <actions>
+    <set_value name="$Station" exact="event.param3.$station"/>
+    <set_value name="$Storage" exact="@$Station.buildstorage"/>
+    <set_value name="$Module" exact="@$Storage.buildmodule"/>
+    <set_value name="$Kinds" exact="0"/>
+    <set_value name="$Added" exact="0"/>
+    <do_if value="@$Module.exists">
+     <set_value name="$Needed" exact="$Module.neededsequenceresources"/>
+     <set_value name="$Wares" exact="$Needed.list"/>
+     <do_all exact="$Wares.count" counter="$i">
+      <set_value name="$Amount" exact="$Needed.{$Wares.{$i}}.count"/>
+      <do_if value="$Amount gt 0">
+       <add_cargo object="$Storage" ware="$Wares.{$i}" exact="$Amount"/>
+       <set_value name="$Kinds" operation="add"/>
+       <set_value name="$Added" exact="$Amount" operation="add"/>
+      </do_if>
+     </do_all>
+    </do_if>
+    <do_elseif value="@$Storage.exists">
+     <create_list name="$Builds"/>
+     <append_list_elements name="$Builds" other="$Storage.builds.inprogress"/>
+     <append_list_elements name="$Builds" other="$Storage.builds.queued"/>
+     <do_all exact="$Builds.count" counter="$b">
+      <set_value name="$Needed" exact="$Storage.neededbuildresources.{$Builds.{$b}}"/>
+      <set_value name="$Wares" exact="$Needed.list"/>
+      <do_all exact="$Wares.count" counter="$i">
+       <set_value name="$Amount" exact="$Needed.{$Wares.{$i}}.count"/>
+       <do_if value="$Amount gt 0">
+        <add_cargo object="$Storage" ware="$Wares.{$i}" exact="$Amount"/>
+        <set_value name="$Kinds" operation="add"/>
+        <set_value name="$Added" exact="$Amount" operation="add"/>
+       </do_if>
+      </do_all>
+     </do_all>
+    </do_elseif>
+    <debug_text text="'[X4LAN] MT_BOT_BUILD_WARES station=%s owner=%s storage=%s module=%s wares=%s added=%s time=%s'.[@$Station.idcode, @$Station.owner.id, @$Storage.exists, @$Module.exists, $Kinds, $Added, player.age]"/>
+   </actions>
+  </cue>
+ </cues>
+</mdscript>

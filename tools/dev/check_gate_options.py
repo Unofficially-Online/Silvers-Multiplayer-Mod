@@ -148,6 +148,7 @@ PROBE_REQUIRES_ALL = {
     'native_gate_warp_rng': (('true', 'split', 'observe'), ('native_gate_world_identities',)),
     'native_gate_transition_rows': (('true',), ('native_gate_world_identities',)),
     'native_gate_tempzone_order': (('true', 'order', 'observe'), ('native_gate_world_identities', 'native_gate_serial_pathing')),
+    'native_gate_tempzone_live': (('true',), ('native_gate_tempzone_order',)),
     'native_gate_path_transforms': (('sim', 'observe', 'all'), ('native_gate_serial_pathing',)),
     'native_gate_path_transforms_dock_rows': (('true',), ('native_gate_path_transforms',)),
     'native_gate_path_transforms_rows_all': (('true',), ('native_gate_path_transforms', 'native_gate_path_transforms_rows')),
@@ -971,6 +972,12 @@ def probe_rules(config_text, enabled):
     for value in re.findall(r'X4LAN_CONFIG\.native_gate_path_parallel_order\s*=\s*([^\s;]+)', config_text):
         if value.strip('\'"') not in ('size', 'forward', 'reverse'):
             failures.append(dict(rule='native_gate_path_parallel_order must be size, forward or reverse', bits=[value]))
+    # native_gate_tempzone_live changes how 'order' grants; 'observe' grants nothing (the probe refuses it there too).
+    tempzone_modes = [value.strip('\'"') for value in re.findall(r'X4LAN_CONFIG\.native_gate_tempzone_order\s*=\s*([^\s;]+)', config_text)]
+    for value in re.findall(r'X4LAN_CONFIG\.native_gate_tempzone_live\s*=\s*([^\s;]+)', config_text):
+        if value.strip('\'"') == 'true' and not any(mode in ('true', 'order') for mode in tempzone_modes):
+            failures.append(dict(rule="native_gate_tempzone_live needs native_gate_tempzone_order 'order'",
+                                 bits=['native_gate_tempzone_order']))
     for value in re.findall(r'X4LAN_CONFIG\.native_gate_gravidar_wide\s*=\s*([^\s;]+)', config_text):
         missing = [name for name in ('native_gate_radar_serial', 'native_gate_world_identities') if name not in enabled]
         if value.strip('\'"') == 'sort' and missing:

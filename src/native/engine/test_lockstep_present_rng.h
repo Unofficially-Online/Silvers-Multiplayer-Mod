@@ -20,6 +20,7 @@ static int test_prng_throwing(void) {
 }
 /* Every test call of the effect from one site (one return address), as X4's calls from one place. */
 static __attribute__((noinline)) uint64_t test_prng_effect_at_site(void *a1,uint64_t a5) {volatile uint64_t r=prng_effect(a1,NULL,NULL,NULL,a5,0,0,0,0,0);return r;}
+static int test_prng_unpicked_yes(void *player) {return player!=NULL;}
 static DWORD WINAPI test_prng_foreign(LPVOID unused) {(void)unused;prng_combat(NULL);return 0;}
 static void test_present_rng(void) {
     const uint64_t saved_issued=stats.issued;const DWORD saved_ui=ui_thread;const uint32_t saved_active=stats.active;const int saved_phase=boot_phase;
@@ -61,6 +62,12 @@ static void test_present_rng(void) {
     {HANDLE t=CreateThread(NULL,0,test_prng_foreign,NULL,0,NULL);assert(t);WaitForSingleObject(t,2000);CloseHandle(t);}
     assert(prng_foreign==1 && prng_calls[1]==1);
     {char out[384];assert(prng_status(out,sizeof(out))>0 && strstr(out,"effect=9/9/18 combat=1/1/1 foreign=1"));}
+    /* a player with no music pick in mode 4 or 5: the check is left out, nothing is called and no word is swapped */
+    {const unsigned calls=test_prng_calls;const uint64_t combats=prng_calls[1],word=test_prng_word;
+     prng_unpicked_test=test_prng_unpicked_yes;prng_combat((void*)(uintptr_t)0x1000);
+     assert(test_prng_calls==calls && prng_calls[1]==combats && test_prng_word==word && prng_unpicked==1);
+     prng_unpicked_test=NULL;
+     char out[384];assert(prng_status(out,sizeof(out))>0 && strstr(out," unpicked=1"));}
     /* Arming refuses after the first tick. */
     prng_installed=0;stats.issued=7;boot_phase=0;assert(!prng_arm() && !strcmp(prng_why,"late"));prng_why="-";
     prng_word_test=NULL;prng_effect_original_test=NULL;prng_combat_original_test=NULL;prng_scope_test=NULL;prng_installed=saved_installed;

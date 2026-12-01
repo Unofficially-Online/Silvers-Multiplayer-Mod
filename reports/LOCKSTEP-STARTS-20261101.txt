@@ -447,3 +447,86 @@ Rerun (coordinator): rebuild the L2 players overlay with this branch (section 9'
   [ ] coop: shared money = base money + 5000; discover's blueprints in the build menu; its 8 sectors on the map
   [ ] both see the other's ship move where it is, no flicker; no PLAYER_IDENTITY refusal, no STOP other than 1
   [ ] try a class b start for client 2 at setup (trade): refused before anything starts, parts named
+
+11. UPDATE 23 NOV 2026: DOCKED AND ON-FOOT BASE STARTS, SHIP PARTS, SECTOR-ONLY STARTS (offline; untested in X4)
+Work for the mission sweep (every start as player 1 and as player 2). Offline code and tests only: synthetic stock
+data, a synthetic capture UI, the game's md.xsd, and this PC's stock data through the opt-in catalogue test.
+Player 1 (the session base start), native_gate_gamestarts.base_form:
+  space   as before: the player's ship is warped to the fixture's place (pirate1 now too: its script keeps the player
+          in the start ship, a delivery; its cutscene plays later near a trader, so it left CUTSCENE_STARTS)
+  docked  the player sits in its start ship in a station's dock (intro, tutorial): the capture copy of the battle MD
+          does not warp it; the 12-ship fixture is spawned beside that station (get_safe_pos 1..3 km outside it), the
+          Spawn.$ships list as before (native_gate_scenarios.capture_battle_md form 'docked'). SUPERSEDED by the two
+          live runs below: seated, undocked, then the fixture beside the ship.
+  seat    the player stands on a station beside a ship its start docks there (trade: the start scout at its factory;
+          scientist: the fighter gs_scientist docks at the HQ; terran2: the scout gs_terran2 docks at the station;
+          gamestarts.SEATED_STARTS): the capture seats the player in it with X4's teleport_player (generated MD
+          X4LAN_SessionSeat, asked from second 5 every 2 s for up to 60 s of asking, row NATIVE_SNAPSHOT SEATED), then
+          as docked. The session starts with player 1 in that seat, docked, not standing beside it.
+  register refuses a docked/seat save whose player sits in another ship than the start's (spec base_ship).
+Player 2 (a per-player start, ship-only + story): the start ship's library loadout (loadout ref), crew (people) and
+  equipment mods (modification/equipment) go onto the slot's hull (create_ship loadout ref / people ref,
+  add_equipment_mods); a paint mod is presentation. This makes hyperion, dlc_mini_02 and pirate1 per-player starts. A
+  start that names only a sector (custom_creative, custom_budgeted) gives a hull at a safe position near its centre.
+Still refused, and why: boso, boron2 (on foot, the start gives the player no ship to seat it in), pirate2 (an escape on
+  foot from a prison cell is the start), boron1 (its script hands the start ship to nobody and puts the player on foot
+  on an NPC destroyer's bridge; the player's own fighter comes chapters later), split1 (a spacesuit start: the capture
+  and the slot stack need a ship); as player 2 also scientist and terran2 (on foot; their start ship and story need
+  their HQ or station, a world part only the base start makes).
+Tests: test_native_gate_session_start.py StartFormTests, SeatCaptureTests, the stock data test (forms, the seat table
+  against the stock scripts, no unknown ship parts left) and the md.xsd test of the seat MD, the parts hull MD and the
+  docked fixture copy (X4LAN_MD_SCHEMA=1): pass. Live proof owed: one capture per form and per new player-2 start.
+Live, the same evening (coordinator, gate build-ms1): pirate1 as player 1 PASSED (captured, its chain begun). The intro
+  start as player 1 FAILED: the capture waited 900 s after "NATIVE_SNAPSHOT GAMESTART" with no further row. Cause
+  (read offline): the docked copy's guard asked for player.ship.dock and a station container; the intro location names
+  a docking bay room and a station but not docked="true" (the gamestart attribute "Whether player ship should be
+  docked", which the stock tutorial starts set and intro/tutorial do not), and its <player> has a position inside
+  that room (y 1.7 m, a standing eye height). So at second 5 the ship is not docked, or the player stands beside it;
+  the guard was false and the Spawn cue, which is not instantiated and had no else, ended without a word. Fix: the
+  docked form is seated too (X4LAN_SessionSeat with the start ship's macro: an answer at once when the player sits in
+  a ship already, else X4's teleport_player into that ship, docked or not); the docked copy's guard asks for the start
+  and a player ship only; the fixture goes to the free space nearest to the player's ship (get_safe_pos around it,
+  1.5 km free radius, else 500 m); a refused Spawn answers why (row NATIVE_GATE FIXTURE refused, Lua event Refused).
+  The capture script now writes WAIT stage=<player|cutscene|start|seat|seat_settle|fixture|fixture_settle|attention|
+  hulls|savelist|save_possible|saved> when a stage begins and every 30 game seconds while it lasts, stops after 60 s
+  without an answer to the Spawn, on a refused Spawn and on a fixture other than 12 ships; the launcher's capture also
+  stops on an MD error of the fixture script. Tests: SeatCaptureTests, CaptureStageTests, the docked copy test, md.xsd.
+Live, the second time (12f73c20): seat and fixture worked everywhere (the intro player stood on foot in the dock and
+  was seated in its Nova Vanguard, docked). Two findings:
+  - intro, tutorial, scientist, terran2: all 12 fixture ships at 'inzone', none 'nearby' (6.3-6.8 km from the docked
+    ship: the nearest 1.5 km free space lies outside a big station; trade's lay 2.5-2.9 km off and was 'nearby').
+  - trade captured and saved, but its session stopped at tick 37: reason 155, pilot=authority_lost on both clients.
+    The gate's first pass after the load (take+1, before its own predicate hook is installed) needs X4's authority test
+    0xd8dd50 true: the autopilot, or flight control off with flight assist on (the singleton's +0x6aac/+0x6aad and a
+    ship capability bit) and no highway. The player sat in a docked ship (seated by teleport_player in the scout the
+    trade start docks at its factory, with its stock Teladi AI pilot); a docked ship is not flying. gs_trade and
+    setup_gamestarts neither move the player nor start a talk or cutscene. Mid-session docking (station walk) never
+    meets this check: the hook answers 'Agent' from take+1 on.
+Decision: the docked and seat forms undock the player's ship at capture with X4's own undock (UndockPlayerShip, the
+  docked menu's Undock button; asked every 5 s until 'granted'), wait until MD says the ship is out (no dock, parent a
+  zone; asked every 2 s, at most 90 s of asking), let X4's undock flight end (10 s), switch flight assist on with X4's
+  own toggle if it is off (once), and only then spawn the fixture in the free space nearest to the ship. The session
+  starts in open space just outside the start's station, the state every space start begins in. Rows UNDOCK_ASK,
+  SESSION_FREE, UNDOCKED, ASSIST_TOGGLE; WAIT stages undock, undock_settle, assist.
+  Trade-off: the start's opening inside the station is changed (docked, or on foot for trade/scientist/terran2): the
+  player begins just outside and docks again to walk in (docking and walking work for player 1). The alternatives:
+  accepting the docked player's 'inzone' fixture (high attention, so full flight model and bodies; only the level-9
+  extras missing: detailed shapes, props, the Ship::Move detail part) would have fixed the capture but not the
+  session, which still cannot begin docked; a docked session start needs a gate change at take+1 (a docked
+  controller passing the authority test, then the hook) plus checks of the slot code for a docked first tick, a DLL
+  build and live runs: the later, faithful form, not this one. Still to watch in a live run: the trade scout keeps
+  its stock AI pilot on board (the seat appears taken when the player gets up, as noted for hulls on 11 Nov).
+Live, the third time (laptop, 2c743595): intro, scientist, terran2, tutorial SEATED, UNDOCK_ASK granted, UNDOCKED
+  (parent Empty Space after about 6 s), but every fixture ship at 'inzone' 6.3-7.1 km off: the safe position search
+  keeps clear of the whole station's volume and the ship had only just left the dock. Trade: SESSION_FREE free=0 with
+  the scout in its S docking bay over and over, then "not out of the station (undock nil, free 0)": the capture never
+  asked for the undock, because the UI had no occupied ship (GetPlayerOccupiedShipID 0, the docked menu's own test):
+  setup_gamestarts gives the trade scout a Teladi AI pilot (create_control_entity, post aipilot), and teleport_player
+  put the player aboard but not at the helm; the seat step took "aboard" (player.ship) for seated. That same missing
+  helm is the likelier cause of the second run's authority_lost (the player was not piloting), with the docked state.
+Fixes: the seat counts only the helm (the ship the player occupies has the player as its pilot, the test X4's own
+  autopilot script makes) and dismisses an NPC pilot of the ship first (dismiss_pilot, the stock way to free a pilot
+  seat; row SESSION_SEAT_DISMISS); after the undock, the ship is warped to the nearest free 2 km (as the space form
+  warps it to the fixture's place) and the fixture waits beside it in the space form's geometry (400 m to each side,
+  500 m to 1 km ahead), the distances the space starts show at 'nearby'. The nearby assert stays the proof. The player
+  begins a few km from the start's station, in the same zone.

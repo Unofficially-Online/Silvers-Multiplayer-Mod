@@ -15,6 +15,7 @@ import io
 import json
 import os
 from pathlib import Path
+import re
 import sys
 import tempfile
 import unittest
@@ -39,6 +40,7 @@ def load(name, path):
 
 gamestarts = load('native_gate_gamestarts_t', DEV / 'native_gate_gamestarts.py')
 session_start = load('native_gate_session_start_t', DEV / 'native_gate_session_start.py')
+scenarios = session_start.scenarios
 identity = load('player_identity_reference_starts', DEV / 'native_gate_player_identity.py')
 players = load('native_gate_players_builder_starts', DEV / 'native_gate_players.py')
 identity_tests = load('identity_tests_for_starts', ROOT / 'tests/test_native_gate_player_identity.py')
@@ -193,7 +195,7 @@ class CatalogTests(unittest.TestCase):
             self.assertIn('spacesuit', gamestarts.per_player_refusal(c.record('suit_start')))
             self.assertIn('is class -', gamestarts.per_player_refusal(c.record('lesson_start')))
             self.assertIsNone(gamestarts.session_base_refusal(c.record('war_start')))    # class b: the session's own start
-            self.assertIn('ship in open space (on_foot)', gamestarts.session_base_refusal(c.record('station_start')))
+            self.assertIn('or a ship of its start to seat it in (on_foot)', gamestarts.session_base_refusal(c.record('station_start')))
             self.assertIn('spacesuit', gamestarts.session_base_refusal(c.record('suit_start')))
             self.assertIn('refused', gamestarts.session_base_refusal(c.record('lesson_start')))
             with self.assertRaises(gamestarts.CatalogError):
@@ -267,6 +269,32 @@ class CatalogTests(unittest.TestCase):
         self.assertEqual(classes['x4ep1_gamestart_trade'], 'b')
         self.assertEqual(classes['custom_creative'], 'b')
         self.assertIsNone(gamestarts.session_base_refusal(c.record('custom_creative')))
+        # how the capture takes the docked and on-foot starts (fork B of the mission sweep, 23 Nov 2026)
+        forms = {sid: gamestarts.base_form(c.record(sid)) for sid in (
+            'x4ep1_gamestart_intro', 'x4ep1_gamestart_tutorial', 'x4ep1_gamestart_trade', 'x4ep1_gamestart_scientist',
+            'x4ep1_gamestart_terran2', 'x4ep1_gamestart_pirate1', 'x4ep1_gamestart_boso', 'x4ep1_gamestart_boron2',
+            'x4ep1_gamestart_pirate2')}
+        self.assertEqual(forms, {'x4ep1_gamestart_intro': 'docked', 'x4ep1_gamestart_tutorial': 'docked',
+                                 'x4ep1_gamestart_trade': 'seat', 'x4ep1_gamestart_scientist': 'seat',
+                                 'x4ep1_gamestart_terran2': 'seat', 'x4ep1_gamestart_pirate1': 'space',
+                                 'x4ep1_gamestart_boso': None, 'x4ep1_gamestart_boron2': None, 'x4ep1_gamestart_pirate2': None})
+        # the seat table names the ship each stock start docks beside the player: its own ship, or the one its script makes
+        scripts = Path(os.environ['X4LAN_GAME_SCRIPTS'])
+        for sid, (macro, _) in gamestarts.SEATED_STARTS.items():
+            with self.subTest(start=sid):
+                if c.record(sid)['player'].get('ship'):
+                    self.assertEqual(c.record(sid)['player']['ship']['macro'], macro)
+                    continue
+                texts = [p.read_text(encoding='utf-8') for p in scripts.glob('*/md/gs_*.xml')]
+                own = [text for text in texts if f'module="{sid}"' in text]
+                self.assertEqual(len(own), 1)
+                docked = [tag for tag in re.findall(r'<create_ship\b[^>]*>', own[0]) if ' dock=' in tag and macro in tag]
+                self.assertTrue(docked, f'{sid}: no docked create_ship of {macro}')
+        # the ship parts beside the loadout are known now: the Hyperion, the second mini DLC and the Pirate start 1
+        for sid in ('x4ep1_gamestart_hyperion', 'x4ep1_gamestart_dlc_mini_02', 'x4ep1_gamestart_pirate1'):
+            with self.subTest(start=sid):
+                self.assertEqual(c.record(sid)['unknown'], [])
+                self.assertIsNone(gamestarts.per_player_refusal(c.record(sid), world=True))
 
 
 # ---------------------------------------------------------------- session spec, capture, register
@@ -1238,6 +1266,407 @@ class KitMdTests(unittest.TestCase):
         self.assertEqual([a.get('ware') for a in root.iter('add_research')], ['$w'])
         self.assertEqual(text.count('<debug_text '), 1)   # still one APPLIED line per step
         self.assertNotIn('add_inventory', text)            # P_k is not reachable from MD: inventory is never applied here
+
+
+# More synthetic starts (own text): a start docked in its ship at a station, one standing on a station beside a ship its
+# script docks there, a custom-editor-like start that names a sector only, one whose ship has a library loadout, paint,
+# equipment mods and a crew, and one with a ship part this reader does not know.
+MORE_STARTS = """
+ <gamestart id="dock_start" group="1">
+  <location galaxy="xu_ep2_universe_macro" zone="zone001_cluster_98_sector001_macro" station="station_tst_macro" room="dockingbay_tst_macro"><player/></location>
+  <player macro="character_tst_macro" money="10"><ship macro="ship_tst_s_fighter_02_a_macro"/></player>
+ </gamestart>
+ <gamestart id="walk_start" group="1">
+  <location galaxy="xu_ep2_universe_macro" sector="cluster_98_sector001_macro" station="station_tst_hq_macro"><player disembarked="true"/>
+   <interior module="m_tst_macro" room="room_tst_macro"/></location>
+  <player macro="character_tst_macro" money="20"/>
+ </gamestart>
+ <gamestart id="sector_start" group="1">
+  <location galaxy="xu_ep2_universe_macro" sector="cluster_99_sector001_macro"/>
+  <player macro="character_tst_macro" money="30"><ship macro="ship_tst_s_scout_01_a_macro"><loadout/></ship></player>
+ </gamestart>
+ <gamestart id="parts_start" group="1">
+  <location galaxy="xu_ep2_universe_macro" zone="zone001_cluster_97_sector001_macro"><position x="1" y="2" z="3"/></location>
+  <player macro="character_tst_macro" money="40">
+   <ship macro="ship_tst_m_bomber_01_a_macro">
+    <loadout ref="tst_library_loadout"/>
+    <modification paint="paintmod_tst"/>
+    <modification><equipment><engine ware="mod_engine_tst"/><shield ware="mod_shield_tst"/><shield ware="mod_shield_tst"/></equipment></modification>
+    <people people="tst_veteran_crew"/>
+   </ship>
+  </player>
+ </gamestart>
+ <gamestart id="odd_start" group="1">
+  <location galaxy="xu_ep2_universe_macro" zone="zone001_cluster_97_sector001_macro"/>
+  <player macro="character_tst_macro" money="1"><ship macro="ship_tst_s_scout_01_a_macro"><modification><weird/></modification></ship></player>
+ </gamestart>
+"""
+SEATED_TEST = {'walk_start': ('ship_tst_s_seat_01_a_macro', 'the ship the test start docks beside the player')}
+
+
+def more_catalog(directory):
+    libraries, scripts = stock_tree(directory)
+    path = libraries / 'base/libraries/gamestarts.xml'
+    path.write_text(path.read_text(encoding='utf-8').replace('</gamestarts>', MORE_STARTS + '</gamestarts>'), encoding='utf-8')
+    return gamestarts.Catalog(libraries, scripts)
+
+
+class StartFormTests(unittest.TestCase):
+    """The starts that put the player docked or on foot, a sector without a place, the ship parts beside the loadout
+    (fork B of the mission sweep, 23 Nov 2026). Synthetic data and a synthetic capture UI: the code paths, not the game."""
+
+    # the test's copy of the catalogue module and the one the session tool imports
+    TABLES = (gamestarts.SEATED_STARTS, session_start.gamestarts.SEATED_STARTS)
+
+    def setUp(self):
+        self.dir = tempfile.TemporaryDirectory()
+        self.root = Path(self.dir.name)
+        self.seated = [dict(table) for table in self.TABLES]
+        for table in self.TABLES:
+            table.update(SEATED_TEST)
+        self.catalog = more_catalog(self.root / 'stock')
+
+    def tearDown(self):
+        for table, before in zip(self.TABLES, self.seated):
+            table.clear()
+            table.update(before)
+        self.dir.cleanup()
+
+    def test_a_docked_start_and_a_seated_start_can_be_the_session_base(self):
+        dock, walk = self.catalog.record('dock_start'), self.catalog.record('walk_start')
+        self.assertEqual(gamestarts.base_form(dock), 'docked')
+        self.assertIsNone(gamestarts.session_base_refusal(dock))
+        self.assertEqual(gamestarts.base_form(walk), 'seat')
+        self.assertIsNone(gamestarts.session_base_refusal(walk))
+        for table in self.TABLES:
+            table.pop('walk_start')
+        self.assertIsNone(gamestarts.base_form(walk))       # on foot without a ship of its start: still refused
+        self.assertIn('ship of its start to seat it in (on_foot)', gamestarts.session_base_refusal(walk))
+        self.assertEqual(gamestarts.base_form(self.catalog.record('war_start')), 'space')
+
+    def test_the_spec_names_the_base_form_and_the_seat(self):
+        # a docked start is seated too: its location may put the player beside the ship in the docking bay (intro)
+        spec = session_start.build_spec(self.catalog, 'dock_start', 2, 'coop', {})
+        self.assertEqual((spec['base_form'], spec['base_ship']), ('docked', 'ship_tst_s_fighter_02_a_macro'))
+        self.assertEqual(spec['base_seat']['macro'], 'ship_tst_s_fighter_02_a_macro')
+        spec = session_start.build_spec(self.catalog, 'walk_start', 2, 'coop', {})
+        self.assertEqual((spec['base_form'], spec['base_ship']), ('seat', 'ship_tst_s_seat_01_a_macro'))
+        self.assertEqual(spec['base_seat']['macro'], 'ship_tst_s_seat_01_a_macro')
+        spec = session_start.build_spec(self.catalog, 'war_start', 2, 'coop', {})
+        self.assertEqual(spec['base_form'], 'space')
+
+    def test_the_docked_capture_moves_ship_and_fixture_to_the_free_space_nearest_the_undocked_ship(self):
+        """23 Nov 2026, live: the intro start's capture (form docked) waited 900 s after GAMESTART: its location names a
+        docking bay room without docked="true", and the guard asked for player.ship.dock. The guard now asks for the
+        start and a player ship only (the capture seats the player and undocks it first). Third run: a fixture placed in
+        the free space nearest to the just undocked ship lay 6.3-7.1 km off ('inzone'): the safe position search keeps
+        clear of the whole station. Now the ship is warped there too and the fixture waits beside it in the space form's
+        geometry (400 m to each side, 500 m to 1 km ahead), which the space starts show at 'nearby'."""
+        for start, macro in (('dock_start', 'ship_tst_s_fighter_02_a_macro'), ('walk_start', 'ship_tst_s_seat_01_a_macro')):
+            spec = session_start.build_spec(self.catalog, start, 2, 'coop', {})
+            out = session_start.build_capture(spec, None, self.root / f'cap-{start}')
+            md = (out / 'md/native_gate_battle.xml').read_text(encoding='utf-8')
+            self.assertNotIn('y="100km"', md.split('<cue name="Respawn"')[0])   # no warp to the space form's fixture place
+            self.assertIn('<warp object="player.ship" sector="player.sector">\n      <position x="$at.x" y="$at.y" z="$at.z"/>', md)
+            self.assertIn(f'<do_if value="player.module == \'{start}\' and player.ship">', md)
+            self.assertNotIn('player.ship.dock and', md)      # no dock asked for: a ship in a docking bay need not be docked
+            self.assertIn('<get_safe_pos result="$at" sector="player.sector" object="player.ship" radius="2km"/>', md)
+            spawn_text = md.split('<cue name="Spawn"')[1].split('<cue name="Engage"')[0]
+            self.assertLess(spawn_text.index('<get_safe_pos'), spawn_text.index('<warp'))
+            self.assertLess(spawn_text.index('<warp'), spawn_text.index('<create_ship'))   # the ship first, then the fixture
+            self.assertIn('x="$at.x + (if $i le 6 then -400m else 400m)" y="$at.y"', md)
+            self.assertIn("NATIVE_GATE FIXTURE beside ship=", md)
+            self.assertIn("<raise_lua_event name=\"'X4LAN_NativeGate.Refused'\"", md)
+            self.assertEqual(md.count('<create_ship name="$ship"'), 2)   # Spawn and Respawn, the twelve ships each
+            root = ET.fromstring(md.split('\n', 3)[3])
+            spawn = next(c for c in root.iter('cue') if c.get('name') == 'Spawn')
+            self.assertEqual([c.tag for c in spawn.find('actions')], ['do_if', 'do_else'])
+            config = (out / 'ui/config.lua.append').read_text(encoding='utf-8')
+            self.assertIn(f'native_gate_snapshot_seat = "{macro}"', config)
+            seat = ET.fromstring((out / 'md/x4lan_session_seat.xml').read_text(encoding='utf-8').split('\n', 2)[2])
+            find = next(seat.iter('find_ship'))
+            self.assertEqual((find.get('macro'), find.get('docked'), find.get('recursive'), find.get('trueowner')),
+                             (f'macro.{macro}', None, 'true', 'faction.player'))   # docked or in a bay: any of the player's
+            self.assertEqual(next(seat.iter('teleport_player')).attrib,
+                             {'object': '$ships.{1}', 'instant': 'true', 'force': 'true', 'control': 'true'})
+            # seated = at the helm (third run: the trade scout's stock AI pilot kept the seat, the player stood aboard)
+            pilot = '(@player.occupiedship.pilot == player.entity)'
+            first = next(seat.iter('do_if'))
+            self.assertEqual(first.get('value'), f'not {pilot} and $ships.count gt 0')
+            npc = first.find('do_if')
+            self.assertEqual(npc.get('value'), '@$ships.{1}.pilot and $ships.{1}.pilot != player.entity')
+            self.assertEqual(npc.find('dismiss_pilot').attrib, {'object': '$ships.{1}'})
+            self.assertEqual([c.tag for c in first], ['do_if', 'teleport_player', 'debug_text'])   # the NPC pilot leaves first
+            self.assertEqual(next(seat.iter('raise_lua_event')).get('param'), f'if {pilot} then 1 else 0')
+            # the undock after the seat: the config, and MD's answer whether the ship is out of the station
+            self.assertIn('native_gate_snapshot_undock = true', config)
+            free = next(c for c in seat.iter('cue') if c.get('name') == 'Free')
+            self.assertEqual(free.find('conditions/event_ui_triggered').get('control'), "'Free'")
+            self.assertEqual(free.find('actions/set_value').get('exact'),
+                             'if player.ship and not player.ship.dock and @player.ship.parent.isclass.zone then 1 else 0')
+            self.assertEqual(free.find('actions/raise_lua_event').attrib, {'name': "'X4LAN_SessionSeat.Free'", 'param': '$free'})
+            command = session_start.capture_command(spec, out, self.root / 'collect')
+            self.assertIn('--expect "NATIVE_SNAPSHOT SEATED"', command)
+            self.assertIn('--expect "NATIVE_SNAPSHOT UNDOCKED"', command)
+            self.assertIn('Error in MD cue md.X4LAN_SessionSeat', command)
+        # a space start has neither seat nor undock
+        spec = session_start.build_spec(self.catalog, 'war_start', 2, 'coop', {})
+        config = (session_start.build_capture(spec, None, self.root / 'cap-war-config') / 'ui/config.lua.append').read_text(encoding='utf-8')
+        self.assertNotIn('native_gate_snapshot_undock', config)
+        self.assertNotIn('native_gate_snapshot_seat', config)
+        # the space form with the battle fixture is the battle MD with only its guard changed, as before; a session's
+        # spec names fixture 'none' (no ships, no warp), the docked forms keep their place beside the station
+        spec = session_start.build_spec(self.catalog, 'war_start', 2, 'coop', {})
+        self.assertEqual(spec['fixture'], 'none')
+        md = (session_start.build_capture(spec, None, self.root / 'cap-war') / 'md/native_gate_battle.xml').read_text(encoding='utf-8')
+        original = (DEV / 'native_gate_battle.xml').read_text(encoding='utf-8')
+        battle = scenarios.capture_battle_md('war_start', {'war_start'}, fixture='battle')
+        self.assertEqual(battle, original.replace("player.module == 'custom_creative'", "player.module == 'war_start'"))
+        self.assertEqual(md, scenarios.capture_battle_md('war_start', {'war_start'}, fixture='none'))
+        self.assertNotIn('<warp', md.partition('<cue name="Engage">')[0])
+        docked = scenarios.capture_battle_md('war_start', {'war_start'}, 'docked', fixture='none')
+        self.assertIn('<do_all exact="0" counter="$i">', docked)
+        self.assertIn('<get_safe_pos result="$at"', docked)
+
+    def test_the_ship_parts_beside_the_loadout_are_named_and_go_onto_the_hull(self):
+        rec = self.catalog.record('parts_start')
+        self.assertEqual(rec['unknown'], [])
+        self.assertIn('ship paint', rec['presentation'])
+        ship = rec['player']['ship']
+        self.assertEqual((ship['loadout_ref'], ship['mods'], ship['people'], ship['paint']),
+                         ('tst_library_loadout', ['mod_engine_tst', 'mod_shield_tst', 'mod_shield_tst'], 'tst_veteran_crew', 'paintmod_tst'))
+        self.assertIn('ship modification', self.catalog.record('odd_start')['unknown'])    # a shape this reader does not know
+        spec = session_start.build_spec(self.catalog, 'war_start', 3, 'coop', {2: 'parts_start', 3: 'beta_start'})
+        hull = spec['slots']['2']['hull']
+        self.assertEqual((hull['loadout_ref'], hull['people']), ('tst_library_loadout', 'tst_veteran_crew'))
+        root = ET.fromstring(session_start.hulls_md(spec).split('\n', 2)[2])
+        ships = list(root.iter('create_ship'))
+        self.assertEqual(ships[0].find('loadout').attrib, {'ref': "'tst_library_loadout'"})
+        self.assertEqual(ships[0].find('people').attrib, {'ref': "'tst_veteran_crew'"})
+        self.assertEqual(ships[1].find('loadout').attrib, {'loadout': '$loadout'})   # the other slot keeps its own entries
+        self.assertEqual(len(list(root.iter('create_loadout'))), 1)
+        mods = list(root.iter('add_equipment_mods'))
+        self.assertEqual(len(mods), 1)
+        self.assertEqual(mods[0].find('mods').get('list'), '[ware.mod_engine_tst, ware.mod_shield_tst, ware.mod_shield_tst]')
+        bad = dict(hull, people='bad name')
+        with self.assertRaises(session_start.SessionError):
+            session_start._check_hull(bad, 2)
+
+    def test_a_start_that_names_only_a_sector_gives_a_hull_near_its_centre(self):
+        rec = self.catalog.record('sector_start')
+        self.assertIn('location without a zone', gamestarts.per_player_refusal(rec))
+        self.assertIsNone(gamestarts.per_player_refusal(rec, world=True))
+        spec = session_start.build_spec(self.catalog, 'war_start', 2, 'coop', {2: 'sector_start'}, {2: 'world'})
+        hull = spec['slots']['2']['hull']
+        self.assertEqual((hull['zone'], hull['sector'], hull['x'], hull['y'], hull['z'], hull.get('near')),
+                         (None, 'cluster_99_sector001_macro', 0, 0, 0, True))
+        root = ET.fromstring(session_start.hulls_md(spec).split('\n', 2)[2])
+        self.assertEqual(next(root.iter('find_sector')).get('macro'), 'macro.cluster_99_sector001_macro')
+        self.assertEqual(next(root.iter('safepos')).get('value'), 'position.[0m, 0m, 0m]')
+
+    @unittest.skipUnless(os.environ.get('X4LAN_MD_SCHEMA') == '1' and etree is not None and MD_XSD.is_file(),
+                         'set X4LAN_MD_SCHEMA=1 with lxml and the read-only x4-re md.xsd')
+    def test_the_seat_md_the_hull_parts_and_the_docked_fixture_validate_against_game_schema(self):
+        schema = etree.XMLSchema(etree.parse(str(MD_XSD)))
+        spec = session_start.build_spec(self.catalog, 'walk_start', 3, 'coop', {2: 'parts_start', 3: 'sector_start'}, {3: 'world'})
+        out = session_start.build_capture(spec, None, self.root / 'cap-schema')
+        for name in ('native_gate_battle.xml', 'x4lan_session_seat.xml', 'x4lan_session_hulls.xml'):
+            with self.subTest(md=name):
+                self.assertTrue(schema.validate(etree.parse(str(out / 'md' / name))), schema.error_log)
+
+    def test_register_refuses_a_docked_save_with_the_player_in_another_ship(self):
+        spec = session_start.build_spec(self.catalog, 'dock_start', 2, 'coop', {})
+        with self.assertRaises(session_start.SessionError) as caught:
+            session_start.register(spec, session_save(self.root, start='dock_start', hulls=()))
+        self.assertIn('sits in ship_tst_s_scout_01_a_macro, the base start (docked) gives ship_tst_s_fighter_02_a_macro', str(caught.exception))
+        spec['base_ship'] = 'ship_tst_s_scout_01_a_macro'
+        self.assertEqual(session_start.register(spec, session_save(self.root, start='dock_start', hulls=()))['player_ship'], '00000000000ae79c')
+
+
+class SeatCaptureTests(unittest.TestCase):
+    """The capture script's seat step (synthetic UI): asked from second 5 every two seconds, the fixture two seconds
+    after the answer, a stop after 60 s without a ship."""
+
+    def start(self):
+        lua = LuaRuntime(unpack_returned_tuples=True)
+        lua.execute(CAPTURE_HARNESS)
+        lua.execute("X4LAN_CONFIG.native_gate_snapshot_seat='ship_tst_s_seat_01_a_macro';now=3")
+        lua.execute(CAPTURE)
+        return lua, lua.globals()
+
+    def test_the_player_is_seated_before_the_fixture(self):
+        lua, g = self.start()
+        lua.execute('update();now=5;update()')
+        self.assertEqual(list(g.raised.values()), ['X4LAN_SessionSeat/Seat'])
+        lua.execute("now=6;update();callbacks['X4LAN_SessionSeat.Seated'](nil,0);now=7;update()")
+        self.assertEqual(list(g.raised.values()), ['X4LAN_SessionSeat/Seat', 'X4LAN_SessionSeat/Seat'])
+        lua.execute("callbacks['X4LAN_SessionSeat.Seated'](nil,1);now=7.5;update();now=8;update()")
+        self.assertNotIn('X4LAN_NativeGate/Spawn', list(g.raised.values()))   # two seconds for the seat to take
+        lua.execute('now=9.6;update()')
+        self.assertEqual(list(g.raised.values())[-1], 'X4LAN_NativeGate/Spawn')
+        logs = '\n'.join(g.logs.values())
+        self.assertIn('NATIVE_SNAPSHOT SEATED macro=ship_tst_s_seat_01_a_macro', logs)
+        self.assertLess(logs.index('SEATED'), logs.index('GAMESTART id=war_start'))
+
+    def test_a_cutscene_between_two_asks_does_not_count(self):
+        """The scientist start opens with a cutscene X4 does not let end early: frames are skipped while it runs."""
+        lua, g = self.start()
+        lua.execute("now=5;update();require('ffi').C.IsFullscreenCutsceneActive=function() return true end;now=150;update()")
+        lua.execute("require('ffi').C.IsFullscreenCutsceneActive=function() return false end;now=151;update()")
+        self.assertFalse(any('ERROR' in line for line in g.logs.values()))
+        lua.execute("callbacks['X4LAN_SessionSeat.Seated'](nil,1);now=152;update()")
+        self.assertTrue(any('NATIVE_SNAPSHOT SEATED' in line for line in g.logs.values()))
+
+    def test_no_ship_to_seat_the_player_in_stops_the_capture(self):
+        lua, g = self.start()
+        lua.execute('for t=5,70 do now=t;update() end')
+        self.assertTrue(any('NATIVE_SNAPSHOT ERROR' in line and 'no ship ship_tst_s_seat_01_a_macro of the player' in line for line in g.logs.values()))
+        self.assertNotIn('X4LAN_NativeGate/Spawn', list(g.raised.values()))
+        with self.assertRaises(LuaError):
+            lua = LuaRuntime(unpack_returned_tuples=True)
+            lua.execute(CAPTURE_HARNESS)
+            lua.execute("X4LAN_CONFIG.native_gate_snapshot_seat='Bad Macro'")
+            lua.execute(CAPTURE)
+
+
+class UndockCaptureTests(unittest.TestCase):
+    """23 Nov 2026, live: a session that began docked stopped at its first tick (trade: reason 155 authority_lost, the gate's
+    first pass needs X4's player controller in flight), and a docked player's fixture lay 6 km off at 'inzone'. The docked
+    and seat forms now undock the player's ship with X4's own undock after the seat: the session starts in open space
+    just outside the start's station. Synthetic UI and MD answers: the order of the steps and their rows, not the game."""
+
+    UI = '''
+      SHIP_DOCKED=true;ASSIST=true;UNDOCK_ANSWER='granted';undock_calls=0;toggles=0
+      require('ffi').C.GetPlayerOccupiedShipID=function() return 777 end
+      require('ffi').C.UndockPlayerShip=function(check) undock_calls=undock_calls+1;return UNDOCK_ANSWER end
+      require('ffi').C.IsFlightAssistActive=function() return ASSIST end
+      require('ffi').C.ToggleFlightAssist=function() toggles=toggles+1 end
+      ConvertStringToLuaID=function(s) return 'lua:'..s end
+      GetComponentData=function(id,what) assert(id=='lua:777' and what=='isdocked');return SHIP_DOCKED end
+      X4LAN_CONFIG.native_gate_snapshot_seat='ship_tst_s_seat_01_a_macro';X4LAN_CONFIG.native_gate_snapshot_undock=true;now=3
+    '''
+
+    def start(self, before=''):
+        lua = LuaRuntime(unpack_returned_tuples=True)
+        lua.execute(CAPTURE_HARNESS)
+        lua.execute(self.UI + before)
+        lua.execute(CAPTURE)
+        lua.execute("now=5;update();callbacks['X4LAN_SessionSeat.Seated'](nil,1);now=6;update();now=8.5;update()")   # seated, settled
+        return lua, lua.globals()
+
+    def test_the_ship_undocks_and_clears_the_station_before_the_fixture(self):
+        lua, g = self.start()
+        self.assertEqual(g.undock_calls, 1)                                  # the docked menu's Undock, once it answers granted
+        self.assertEqual(list(g.raised.values())[-1], 'X4LAN_SessionSeat/Free')
+        lua.execute("callbacks['X4LAN_SessionSeat.Free'](nil,0);SHIP_DOCKED=false;now=11;update()")
+        self.assertEqual(g.undock_calls, 1)
+        self.assertNotIn('X4LAN_NativeGate/Spawn', list(g.raised.values()))
+        lua.execute("callbacks['X4LAN_SessionSeat.Free'](nil,1);now=12;update();now=21;update()")
+        self.assertNotIn('X4LAN_NativeGate/Spawn', list(g.raised.values()))  # ten seconds for the undock flight
+        lua.execute('now=22.5;update()')
+        self.assertEqual(list(g.raised.values())[-1], 'X4LAN_NativeGate/Spawn')
+        logs = '\n'.join(g.logs.values())
+        for row in ('UNDOCK_ASK answer=granted', 'UNDOCKED time=12 answer=granted', 'GAMESTART id=war_start'):
+            self.assertIn(row, logs)
+        self.assertLess(logs.index('SEATED'), logs.index('UNDOCK_ASK'))
+        self.assertLess(logs.index('UNDOCKED'), logs.index('GAMESTART'))
+        self.assertEqual(g.toggles, 0)
+        self.assertFalse(any('ERROR' in line for line in g.logs.values()))
+
+    def test_an_undock_not_granted_is_asked_again_and_a_ship_that_stays_in_stops_the_capture(self):
+        lua, g = self.start("UNDOCK_ANSWER='tradecomputerbusy'")
+        lua.execute('for t=9,12 do now=t;update() end')
+        self.assertEqual(g.undock_calls, 1)                                  # asked at 8.5, again only 5 s later
+        lua.execute('now=13.5;update()')
+        self.assertEqual(g.undock_calls, 2)
+        lua.execute('for t=14,120 do now=t;update() end')
+        self.assertTrue(any('NATIVE_SNAPSHOT ERROR' in line and 'not out of the station (undock tradecomputerbusy' in line
+                            for line in g.logs.values()))
+        self.assertNotIn('X4LAN_NativeGate/Spawn', list(g.raised.values()))
+
+    def test_flight_assist_off_after_the_undock_is_switched_on_once(self):
+        lua, g = self.start()
+        g.ASSIST = False
+        lua.execute("callbacks['X4LAN_SessionSeat.Free'](nil,1);now=9;update();now=19.5;update()")
+        self.assertEqual(g.toggles, 1)                                       # X4's flight assist key, once
+        lua.execute('now=20;update()')
+        self.assertNotIn('X4LAN_NativeGate/Spawn', list(g.raised.values()))
+        g.ASSIST = True
+        lua.execute('now=21;update()')
+        self.assertEqual(list(g.raised.values())[-1], 'X4LAN_NativeGate/Spawn')
+        # ...and an assist that stays off stops the capture
+        lua, g = self.start()
+        g.ASSIST = False
+        lua.execute("callbacks['X4LAN_SessionSeat.Free'](nil,1);now=9;update();now=19.5;update();now=23;update()")
+        self.assertEqual(g.toggles, 1)
+        self.assertTrue(any('NATIVE_SNAPSHOT ERROR' in line and 'flight assist stays off after the undock' in line for line in g.logs.values()))
+
+    def test_without_the_undock_config_the_seat_goes_straight_to_the_fixture(self):
+        lua = LuaRuntime(unpack_returned_tuples=True)
+        lua.execute(CAPTURE_HARNESS)
+        lua.execute(self.UI.replace('X4LAN_CONFIG.native_gate_snapshot_undock=true;', ''))
+        lua.execute(CAPTURE)
+        lua.execute("now=5;update();callbacks['X4LAN_SessionSeat.Seated'](nil,1);now=6;update();now=8.5;update()")
+        self.assertEqual(list(lua.globals().raised.values())[-1], 'X4LAN_NativeGate/Spawn')
+        self.assertEqual(lua.globals().undock_calls, 0)
+
+
+class CaptureStageTests(unittest.TestCase):
+    """Every stage the capture waits on has a row (WAIT stage=...), when it begins and every 30 game seconds while it
+    lasts; a Spawn without an answer, a refused Spawn and an incomplete fixture stop the capture with a named ERROR row
+    (23 Nov 2026: the intro start's capture waited 900 s after GAMESTART without a word). Synthetic UI."""
+
+    def start(self, config=''):
+        lua = LuaRuntime(unpack_returned_tuples=True)
+        lua.execute(CAPTURE_HARNESS)
+        lua.execute('now=3;' + config)
+        lua.execute(CAPTURE)
+        return lua, lua.globals()
+
+    def stages(self, g):
+        return [line.split('stage=')[1].split(' ')[0] for line in g.logs.values() if 'NATIVE_SNAPSHOT WAIT stage=' in line]
+
+    def test_each_stage_has_a_row_once_and_again_every_30_seconds(self):
+        lua, g = self.start('X4LAN_CONFIG.native_gate_snapshot_hulls=1')
+        lua.execute('update();update()')                                     # second 3: before the Spawn
+        lua.execute('now=5;update();now=6;update()')                         # the Spawn, no Ready yet
+        lua.execute('now=37;update()')                                       # 31 s later: the row again
+        lua.execute("callbacks['X4LAN_NativeGate.Ready'](nil,12);now=38;update()")
+        lua.execute("now=40.5;update();update();now=41;update()")              # attention asked, no answer
+        lua.execute("callbacks['X4LAN_NativeGate.Attention'](nil,12);update();update()")
+        lua.execute("callbacks['X4LAN_SessionHulls.Ready'](nil,1);update();update()")
+        self.assertEqual(g.saved, 'save_009')
+        self.assertEqual(self.stages(g), ['start', 'fixture', 'fixture', 'fixture_settle', 'attention', 'hulls'])
+        logs = '\n'.join(g.logs.values())
+        self.assertIn('WAIT stage=fixture time=6 Spawn asked at 5, no Ready yet', logs)
+        self.assertIn('ACTORS_READY count=12', logs)
+        self.assertNotIn('ERROR', logs)
+        lua.execute('update()')
+        self.assertEqual(self.stages(g)[-1], 'saved')                         # the save asked for, no gameSaved yet
+
+    def test_a_spawn_without_an_answer_stops_the_capture_after_60_seconds(self):
+        lua, g = self.start()
+        lua.execute('now=5;update();now=40;update();now=64;update()')
+        self.assertFalse(any('ERROR' in line for line in g.logs.values()))
+        lua.execute('now=65.5;update()')
+        self.assertTrue(any('NATIVE_SNAPSHOT ERROR' in line and 'gave no answer to the Spawn in 60 s' in line for line in g.logs.values()))
+        self.assertIsNone(g.saved)
+
+    def test_a_refused_spawn_and_an_incomplete_fixture_stop_the_capture_with_their_reason(self):
+        lua, g = self.start()
+        lua.execute("now=5;update();callbacks['X4LAN_NativeGate.Refused'](nil,'module=war_start ship=null container=Bay');now=6;update()")
+        self.assertTrue(any('NATIVE_SNAPSHOT ERROR' in line and 'refused the Spawn: module=war_start ship=null container=Bay' in line
+                            for line in g.logs.values()))
+        lua, g = self.start()
+        lua.execute("now=5;update();callbacks['X4LAN_NativeGate.Ready'](nil,7);now=6;update()")
+        self.assertTrue(any('NATIVE_SNAPSHOT ERROR' in line and 'snapshot fixture incomplete: 7 of 12' in line for line in g.logs.values()))
+
+    def test_the_player_and_cutscene_stages(self):
+        lua, g = self.start()
+        lua.execute("require('ffi').C.IsPlayerValid=function() return false end;update()")
+        lua.execute("require('ffi').C.IsPlayerValid=function() return true end;cutscene_on=true")
+        lua.execute("require('ffi').C.IsFullscreenCutsceneActive=function() return true end;now=4;update()")
+        self.assertEqual(self.stages(g), ['player', 'cutscene'])
 
 
 if __name__ == '__main__':

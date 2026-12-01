@@ -267,6 +267,28 @@ static void test_mission_owners(void) {
         /* an instance already linked under an owned tree needs no claim of its own */
         {const unsigned count=mpp_count;code=mpp_frame_enter(roots[0]);mpp_created_root(child);
          assert(mpp_count==count && !mpp_owner_of(0x77710) && mpp_slot_of(child)==2);mpp_frame_leave(code);}
+        /* Player 1's offers (#57): a frame of the generic missions manager outside every scope and every slot's
+         * generation is slot 1's; what it makes is claimed for slot 1. Another script's frame, a frame inside a slot's
+         * scope or during slot k's generation is not; the depth never goes below zero. */
+        {   script_rng_frame frame,*const current_was=script_rng_current;memset(&frame,0,sizeof(frame));
+            static _Alignas(16) unsigned char made[3][0x200];
+            for(unsigned i=0;i<3;i++) tmo_cue(made[i],vt,0x77720u+i,NULL);
+            const int notices_was=mpp_notices_on;mpp_notices_on=0;
+            snprintf(frame.id.name,sizeof(frame.id.name),"%s","GenericMissions.Manager.EvaluateSectorMissions");
+            script_rng_current=&frame;pstk_scope_slot=0;mpp_generating=0;mpp_gen1_frames=mpp_gen1_claims=0;
+            unsigned c=mpp_frame_enter(roots[3]);
+            assert(c==(MPP_FRAME_OWNED1|MPP_FRAME_GEN1) && mpp_gen1_depth==1 && mpp_depth1==1 && mpp_gen1_frames==1);
+            mpp_created_root(made[0]);assert(mpp_owner_of(0x77720)==1 && mpp_gen1_claims==1);
+            mpp_frame_leave(c);assert(!mpp_gen1_depth && !mpp_depth1);
+            mpp_created_root(made[1]);assert(!mpp_owner_of(0x77721));                      /* its frame is over */
+            pstk_scope_slot=2;assert(!mpp_frame_enter(roots[3]) && !mpp_gen1_depth);        /* slot 2's scope: SlotOffers */
+            pstk_scope_slot=0;mpp_generating=2;assert(!mpp_frame_enter(roots[3]) && !mpp_gen1_depth);mpp_generating=0;
+            snprintf(frame.id.name,sizeof(frame.id.name),"%s","GM_Scan.Start");
+            assert(!mpp_frame_enter(roots[3]) && mpp_gen1_frames==1);                      /* another script */
+            mpp_created_root(made[2]);assert(!mpp_owner_of(0x77722));
+            mpp_frame_leave(MPP_FRAME_GEN1);assert(!mpp_gen1_depth);
+            {char text[1024];assert(mpp_status(text,sizeof(text))>0 && strstr(text," offers1=1/1"));}
+            script_rng_current=current_was;mpp_notices_on=notices_was;}
         /* A start's story: gate.mpp_story(k, path) inside slot k's scope; the next frame of the cue with that path (the script
          * RNG's cue identity of the frame) claims it for slot k, once; another cue's frame, another scope and an owned cue
          * do not answer; the call's end drops an ask nobody answered. */

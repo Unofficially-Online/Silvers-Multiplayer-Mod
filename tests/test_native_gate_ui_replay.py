@@ -618,7 +618,9 @@ class SessionTests(unittest.TestCase):
                                                                   # the transit tests' reading of this client's own ship (place)
                                                                   'place': True,
                                                                   # the cover's reading and clicks of this client's own docked menu
-                                                                  'cover_ui': True, 'cover_button': True, 'stance_set': True})
+                                                                  'cover_ui': True, 'cover_button': True, 'stance_set': True,
+                                                                  # the mission sweep's look at this client's own player
+                                                                  'own_look': True})
 
     def test_the_autopilot_toggle_runs_where_the_huds_click_runs(self):
         """rk15 (25 Nov): client 2's ap_toggle ran in the probe's canonical frame, where ToggleAutoPilot reads slot 1's
@@ -645,6 +647,57 @@ class SessionTests(unittest.TestCase):
         self.assertEqual(rows, ['UI_REPLAY_SCRIPT tick=40 op=ap_toggle ok=true result=true scope=1',
                                 'UI_REPLAY_SCRIPT tick=41 op=ap_toggle ok=true result=true scope=1',
                                 'UI_REPLAY_SCRIPT tick=42 op=ap_toggle ok=true result=false scope=0'])
+
+    def test_own_look_reads_this_clients_player_in_its_presentation_scope(self):
+        """Live, 23 Nov: every start as player 2 was judged by own_look rows that ran in the probe's canonical frame, where
+        X4's player is slot 1's on every client: client 2 read player 1's fighter and sector while its own slot sat in its
+        scout. The look now runs in the scope, says whether the ship is this client's own slot ship (own=) and the
+        mission types (types=), and the row says where it ran (scope=)."""
+        lua, g = client()
+        lua.execute('''
+          OPEN=false
+          present=function(on)
+            if on then
+              OPEN=CAN_OPEN
+              return OPEN
+            end
+            OPEN=false
+            return true
+          end
+          -- X4's player: slot 2's scout inside client 2's presentation scope, slot 1's fighter outside it
+          C.GetPlayerOccupiedShipID=function()
+            if OPEN then
+              return 2002ULL
+            end
+            return 1001ULL
+          end
+          gate.pilot_ship=function(slot)
+            if slot==2 then
+              return 2002,'00000000001720ad'
+            end
+            return 1001,'00000000000ada19'
+          end
+          env.GetComponentData=function(id,...)
+            local what=ids[id]
+            if what=='2002' then return 'ship_arg_s_scout_01_a_macro','Sacred Relic',make_id('23') end
+            if what=='1001' then return 'ship_par_s_fighter_01_a_macro','Trinity Sanctum VII',make_id('47') end
+            return 'cluster_'..what..'_sector001_macro'
+          end
+          env.GetPlayerMoney=function() return 5000 end
+          env.GetNumMissions=function() return 1 end
+          env.GetMissionDetails=function(i) return 9,'Acquire Captain',nil,nil,nil,'upkeep','upkeep_hirenpc' end
+          tools={gate=gate,C=C,env=env,own_slot=2,missions=X4LAN_UI_REPLAY_CORE.mission_tools(C,env)}
+          CAN_OPEN=true
+          S=new_session({script=X4LAN_UI_REPLAY_CORE.script({{0,'own_look'},{1,'own_look'}},40,tools),present=present})
+          S.frame(40)
+          CAN_OPEN=false   -- no presentation (slot 1's client, or presenting off): the look runs where it is
+          S.frame(41)
+        ''')
+        rows = [line for line in values(g.logs) if 'UI_REPLAY_SCRIPT' in line]
+        self.assertEqual(rows, ['UI_REPLAY_SCRIPT tick=40 op=own_look ok=true result=ship=ship_arg_s_scout_01_a_macro sector=Sacred_Relic '
+                                'money=5000 missions=1 Acquire_Captain sectormacro=cluster_23_sector001_macro types=upkeep own=1 scope=1',
+                                'UI_REPLAY_SCRIPT tick=41 op=own_look ok=true result=ship=ship_par_s_fighter_01_a_macro sector=Trinity_Sanctum_VII '
+                                'money=5000 missions=1 Acquire_Captain sectormacro=cluster_47_sector001_macro types=upkeep own=0 scope=0'])
 
     def test_the_guidance_ops_set_and_end_it_where_the_maps_click_runs(self):
         """play39p-long: client 2's map set guidance on slot 1's ship (SetGuidance) inside its presentation scope; the ops do

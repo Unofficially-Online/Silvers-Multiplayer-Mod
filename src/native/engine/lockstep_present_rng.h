@@ -167,8 +167,26 @@ static uint64_t prng_effect_with(uintptr_t back,void *a1,void *a2,void *a3,void 
 static __attribute__((noinline)) uint64_t prng_effect(void *a1,void *a2,void *a3,void *a4,uint64_t a5,uint64_t a6,uint64_t a7,uint64_t a8,uint64_t a9,uint64_t a10) {
     return prng_effect_with((uintptr_t)__builtin_return_address(0),a1,a2,a3,a4,a5,a6,a7,a8,a9,a10);
 }
+/* The combat check's music step 0x70d0e0 picks the player's next track (0x7a1300 into Player+0x6998) unless the music mode
+ * (*(*(image+0x6cf2218))) is 4 or 5; in those two it keeps the last pick and reads it without a check (0x70d18a/0x70d194).
+ * X4's own player has a pick from its start; a player 2..N the gate made has none until its first pick, and a check in
+ * mode 4 or 5 before that read address 0 (live 1 Dec 2026, mission sweep run 20261201-010123: client 2 at 6,827, player 2
+ * fighting in GM_Destroy_Objects:2, access violation at 0x70d194 with rdx 0, chain mrng_player > 0x7130e7 > prng_combat).
+ * Such a check is left out (counted: unpicked=): it is music, this client's own, and the next check in another mode picks. */
+#define PRNG_MUSIC_STATE 0x6cf2218u   /* the music system's state: 0x70d146/0x70d173 read the pointer, its first dword the mode */
+#define PRNG_MUSIC_PICK 0x6998u       /* Player: the combat music's last pick (0x70d17a writes it, 0x70d18a reads it) */
+static volatile LONG64 prng_unpicked;
+static int (*prng_unpicked_test)(void *);
+static int prng_combat_unpicked(void *player) {
+    if(prng_unpicked_test) return prng_unpicked_test(player);
+    uint64_t state=0,pick=1;int32_t mode=0;
+    if(!player || !read_local(image+PRNG_MUSIC_STATE,&state,8) || !state || !read_local((const void*)(uintptr_t)state,&mode,4)) return 0;
+    if((uint32_t)(mode-4)>1u) return 0;
+    return read_local((const unsigned char*)player+PRNG_MUSIC_PICK,&pick,8) && !pick;
+}
 static void prng_combat(void *player) {
     const prng_combat_fn original=prng_combat_original_test?prng_combat_original_test:(prng_combat_fn)(void*)(prng_page+0x80);
+    if(prng_combat_unpicked(player)) {InterlockedIncrement64(&prng_unpicked);return;}
     uint64_t saved=0,seed=0;uint64_t *word=(prng_swap&2u)?prng_enter(1,&saved,&seed):NULL;
     if(!word) {original(player);return;}
     __try {original(player);}
@@ -234,7 +252,7 @@ static int prng_arm_mode(unsigned swap) {
     if(!VirtualProtect(prng_page,PRNG_PAGE,PAGE_EXECUTE_READ,&ignored)) {prng_why="page";return 0;}
     FlushInstructionCache(GetCurrentProcess(),prng_page,PRNG_PAGE);
     memset(prng_calls,0,sizeof(prng_calls));memset(prng_drew,0,sizeof(prng_drew));memset(prng_draws,0,sizeof(prng_draws));
-    prng_failures=prng_foreign=0;prng_check_why="-";prng_swap=swap&3u;
+    prng_failures=prng_foreign=prng_unpicked=0;prng_check_why="-";prng_swap=swap&3u;
     prng_installed=1;   /* before the entries: a call that reaches a stub already takes its word */
     rid_assign_observer=prng_assign_seen;prng_rows=0;prng_ids_shared=prng_ids_local=0;memset(&prng_effect_ids,0,sizeof(prng_effect_ids));
     for(unsigned i=0;i<PRNG_ENTRIES;i++) {
@@ -266,10 +284,11 @@ static int prng_row_text(uint64_t index,char *out,size_t cap) {
     return n>0 && (size_t)n<cap?n:0;
 }
 static int prng_status(char *out,size_t capacity) {
-    const int n=snprintf(out,capacity,"installed=%d on=%u swap=%u effect=%llu/%llu/%llu combat=%llu/%llu/%llu foreign=%lld failures=%lld why=%s check=%s overflow=%llu ids=%llu/%llu rows=%lld",
+    const int n=snprintf(out,capacity,"installed=%d on=%u swap=%u effect=%llu/%llu/%llu combat=%llu/%llu/%llu foreign=%lld failures=%lld why=%s check=%s overflow=%llu ids=%llu/%llu rows=%lld unpicked=%lld",
                          prng_installed,prng_on,prng_swap,(unsigned long long)prng_calls[0],(unsigned long long)prng_drew[0],(unsigned long long)prng_draws[0],
                          (unsigned long long)prng_calls[1],(unsigned long long)prng_drew[1],(unsigned long long)prng_draws[1],
                          (long long)prng_foreign,(long long)prng_failures,prng_why,prng_check_why,(unsigned long long)prng_effect_overflow,
-                         (unsigned long long)prng_ids_shared,(unsigned long long)prng_ids_local,(long long)prng_rows);
+                         (unsigned long long)prng_ids_shared,(unsigned long long)prng_ids_local,(long long)prng_rows,
+                         (long long)prng_unpicked);
     return n>0 && (size_t)n<capacity?n:0;
 }

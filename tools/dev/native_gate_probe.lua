@@ -4405,6 +4405,7 @@ function pilot_view.arm_ui_replay(slot,window)
   notify=function(text) ffi.C.ShowInfoLine(text,4) end,   -- every refusal of the families shows its info line (also without the guard)
   active_mission=missions_on and function() return (tostring(ffi.C.GetActiveMissionID()):gsub('ULL$','')) end or nil,
   menus=function() return type(Menus)=='table' and Menus or {} end}
+ tools.session=S   -- the script ops that signal inside a slot's scope (core S.slot_signal: gm_force)
  -- Personal missions per player (lockstep_mission_owners.h; native_gate_missions_per_player, on by default): slots 2+
  -- capture the events and missions families, every client applies slot k's calls in slot k's scope, an accept claims the
  -- offer's cue tree for slot k and the tree's MD frames run in that scope (coop first; the report's model (c), C1 + C5).
@@ -6575,6 +6576,16 @@ local function frame()
     (mode=='observe' or cfg.native_gate_travel_snapshot or cfg.native_gate_travel_determinism) and gate.tempzone_order and gate.tempzone_order_status and gate.tempzone_order_row and
     gate.tempzone_order(mode)==1,'tempzone order refused')
    log('TEMPZONE_ORDER_ARMED mode='..mode)
+  end
+  -- The tempzone grant by the simulation's zones (lockstep_tempzone_order.h, Windows only): the slot's clear, the
+  -- grant's store and the choice among a pass's requests read the sector's live zones, not this client's published
+  -- view (a client that draws late notes requests inside zones the other already sees, and granted one zone more in
+  -- the mission sweep of 23 Nov). Needs 'order'. The Linux gate has no gate.tempzone_live: refused there. Default off.
+  if cfg.native_gate_tempzone_live then
+   local order=cfg.native_gate_tempzone_order==true or cfg.native_gate_tempzone_order=='order'
+   assert(cfg.native_gate_tempzone_live==true and order and gate.tempzone_live and gate.tempzone_live()==1,
+    'tempzone live refused')
+   log('TEMPZONE_LIVE_ARMED')
   end
   -- The gate exit sum (linux/gate_warp_exit.h): the gate poster adds the exit's z from four extents; MSVC and GCC
   -- associate that sum apart (1 ulp). The Linux gate runs the poster's own instructions in the Windows order; Windows

@@ -1,0 +1,92 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- The mission sweep's relation fixture (plan op 'relation', tools/dev/native_gate_bot_op_relation.lua; canonical:
+     every client signals the galaxy at the same tick, inside the scope of the player under test with the generation
+     open, so `faction.player` here is that player's faction: x4lan_playerk in factions mode, `player` in coop).
+     The standing of the named faction with the player's faction becomes the asked value, in both directions, so that
+     missions which need a standing are offered and can be taken. Test only: runs that used it are marked.
+     event.param2: the slot under test; event.param3: [faction id, value (a number or a range name), mode, slot ship].
+     Refused (nothing changes) for an unknown faction, the player's own faction, a slot without a ship, and a ship
+     whose owner is not faction.player here (a scope that did not give the slot its faction).
+     Rows: MT_RELATION result=set|kept|refused why= faction= own= want= before= after= (forward/back) ui= locked=. -->
+<mdscript name="X4LAN_BotRelation" xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance" xsi:noNamespaceSchemaLocation="md.xsd">
+ <cues>
+  <cue name="Relation" instantiate="true">
+   <conditions>
+    <event_object_signalled object="player.galaxy" param="'x4lan_relation'"/>
+   </conditions>
+   <actions>
+    <set_value name="$Slot" exact="event.param2"/>
+    <set_value name="$FactionId" exact="@event.param3.{1}"/>
+    <set_value name="$Asked" exact="@event.param3.{2}"/>
+    <set_value name="$Mode" exact="@event.param3.{3}"/>
+    <set_value name="$Ship" exact="@event.param3.{4}"/>
+    <set_value name="$Own" exact="faction.player"/>
+    <set_value name="$Result" exact="'refused'"/>
+    <set_value name="$Why" exact="'-'"/>
+    <set_value name="$Want" exact="null"/>
+    <set_value name="$Faction" exact="null"/>
+    <do_all exact="lookup.faction.count" counter="$i">
+     <do_if value="lookup.faction.{$i}.id == $FactionId">
+      <set_value name="$Faction" exact="lookup.faction.{$i}"/>
+     </do_if>
+    </do_all>
+    <do_if value="not $Faction">
+     <set_value name="$Why" exact="'unknown_faction'"/>
+    </do_if>
+    <do_elseif value="$Faction == $Own">
+     <set_value name="$Why" exact="'own_faction'"/>
+    </do_elseif>
+    <do_elseif value="not @$Ship.exists">
+     <set_value name="$Why" exact="'no_ship'"/>
+    </do_elseif>
+    <do_elseif value="$Ship.owner != $Own">
+     <!-- factions mode: this frame's player faction is not the slot's own (no scope): change nobody's standing -->
+     <set_value name="$Why" exact="'scope_faction'"/>
+    </do_elseif>
+    <!-- a range name: that range's lower edge and the stock scripts' 0.001 to be inside its UI value range -->
+    <do_elseif value="$Asked == 'neutral'">
+     <set_value name="$Want" exact="$Faction.relation.neutral.min + 0.001"/>
+    </do_elseif>
+    <do_elseif value="$Asked == 'dock'">
+     <set_value name="$Want" exact="$Faction.relation.dock.min + 0.001"/>
+    </do_elseif>
+    <do_elseif value="$Asked == 'friend'">
+     <set_value name="$Want" exact="$Faction.relation.friend.min + 0.001"/>
+    </do_elseif>
+    <do_elseif value="$Asked == 'member'">
+     <set_value name="$Want" exact="$Faction.relation.member.min + 0.001"/>
+    </do_elseif>
+    <do_elseif value="$Asked == 'ally'">
+     <set_value name="$Want" exact="$Faction.relation.ally.min + 0.001"/>
+    </do_elseif>
+    <do_elseif value="typeof $Asked == datatype.float or typeof $Asked == datatype.integer">
+     <set_value name="$Want" exact="$Asked"/>
+    </do_elseif>
+    <do_else>
+     <set_value name="$Why" exact="'value_unknown'"/>
+    </do_else>
+    <set_value name="$Before" exact="null"/>
+    <set_value name="$Back" exact="null"/>
+    <do_if value="$Want != null">
+     <!-- before: the faction's standing towards the player's, and the player's towards it -->
+     <set_value name="$Before" exact="$Faction.relationto.{$Own}"/>
+     <set_value name="$Back" exact="$Own.relationto.{$Faction}"/>
+     <set_value name="$Result" exact="'kept'"/>
+     <!-- atleast (the default) never lowers a standing a player earned; exact sets it whatever it was -->
+     <do_if value="$Mode == 'exact' or $Before lt $Want">
+      <set_faction_relation faction="$Faction" otherfaction="$Own" value="$Want"/>
+      <set_value name="$Result" exact="'set'"/>
+     </do_if>
+     <do_if value="$Mode == 'exact' or $Back lt $Want">
+      <set_faction_relation faction="$Own" otherfaction="$Faction" value="$Want"/>
+      <set_value name="$Result" exact="'set'"/>
+     </do_if>
+     <debug_text text="'[X4LAN] MT_RELATION result=%s faction=%s own=%s slot=%s mode=%s asked=%s want=%s before=%s/%s after=%s/%s ui=%s->%s locked=%s/%s player=%s time=%s'.[$Result, $Faction.id, $Own.id, $Slot, $Mode, $Asked, $Want, $Before, $Back, $Faction.relationto.{$Own}, $Own.relationto.{$Faction}, $Own.relation.{$Before}.uivalue, $Own.relation.{$Faction.relationto.{$Own}}.uivalue, $Faction.isrelationlocked, $Own.isrelationlocked, player.entity, player.age]"/>
+    </do_if>
+    <do_else>
+     <debug_text text="'[X4LAN] MT_RELATION result=refused why=%s faction=%s own=%s slot=%s asked=%s ship=%s owner=%s player=%s time=%s'.[$Why, $FactionId, @$Own.id, $Slot, $Asked, @$Ship.idcode, @$Ship.owner.id, player.entity, player.age]"/>
+    </do_else>
+   </actions>
+  </cue>
+ </cues>
+</mdscript>

@@ -886,7 +886,20 @@ def join_running(o: JoinOptions, log=print):
     return result
 
 
-CAPTURE_FAIL = ('NATIVE_SNAPSHOT ERROR', 'SESSION_HULL_FAILED', 'Error in MD cue md.X4LAN_SessionHulls')
+# Rows that end a capture at once: the capture script's own errors, a hull or seat that failed, an MD error of the
+# capture's fixture, hull or seat scripts (the lane tool's --fail-on of native_gate_session_start.capture_command).
+CAPTURE_FAIL = ('NATIVE_SNAPSHOT ERROR', 'SESSION_HULL_FAILED', 'Error in MD cue md.X4LAN_SessionHulls',
+                'Error in MD cue md.X4LAN_SessionSeat', 'Error in MD cue md.X4LAN_NativeGate')
+# MD errors of those scripts that leave the capture whole: a start ship's equipment mod X4 cannot place (more mods of a
+# kind than the hull has groups: x4ep1_gamestart_dlc_mini_02's bomber lists three shield mods; live 23 Nov its player-2
+# capture failed on that line although SESSION_HULLS created the hull). The hull is made, that mod is left out.
+CAPTURE_NOT_FAIL = ('Evaluated EquipmentModsDefinition ware',)
+
+
+def capture_failed(text):
+    """True when the capture log `text` has a line that ends the capture (CAPTURE_FAIL, not CAPTURE_NOT_FAIL)."""
+    return any(any(mark in line for mark in CAPTURE_FAIL) and not any(ok in line for ok in CAPTURE_NOT_FAIL)
+               for line in text.splitlines())
 
 
 def capture_snapshot(out, gamestart='custom_creative', game_dir=None, lanes=None, timeout=900,
@@ -961,7 +974,7 @@ def capture_snapshot(out, gamestart='custom_creative', game_dir=None, lanes=None
                 time.sleep(5)  # let X4 finish writing the file
                 outcome = 'saved'
                 break
-            if any(mark in text for mark in CAPTURE_FAIL) or proc.poll() is not None:
+            if capture_failed(text) or proc.poll() is not None:
                 outcome = 'failed'
                 break
         if outcome == 'saved':

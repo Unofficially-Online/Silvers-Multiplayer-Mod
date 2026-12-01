@@ -51,9 +51,23 @@ CLASSES = ('a', 'b', 'c', '-')
 # Tags of starts that are not a game in the shared universe (gamestart tags="...").
 REFUSED_TAGS = {'tutorial': 'tutorial', 'nosave': 'no saving (tutorial/hub/designer)', 'timelineshub': 'Timelines hub',
                 'stationdesigner': 'station designer'}
-# Observed, not in the libraries: starts that open with a fullscreen plot cutscene the snapshot capture cannot pass
-# (docs/LOCKSTEP-SCENARIOS.txt "OTHER PLAYER STARTS").
-CUTSCENE_STARTS = {'x4ep1_gamestart_boron1', 'x4ep1_gamestart_pirate1'}
+# Observed, not in the libraries: a start whose own script takes the player out of the start ship for a fullscreen plot
+# cutscene (docs/LOCKSTEP-SCENARIOS.txt "OTHER PLAYER STARTS"). gs_boron1 hands the start scout to nobody and puts the
+# player on foot on the bridge of an NPC destroyer; the player's own fighter comes chapters later (story_boron). The
+# Pirate start 1 was listed here too: its script keeps the player in the start ship (a delivery) and its only cutscene
+# plays later, near a trader; the gamestart's intro is the one every start has, which the capture waits out.
+CUTSCENE_STARTS = {'x4ep1_gamestart_boron1'}
+CUTSCENE_REASON = 'fullscreen plot cutscene at start with the player taken out of the start ship (observed)'
+# On-foot starts whose own scripts give the player a ship docked at the station the player stands on. The session
+# capture seats the player in it with X4's own teleport_player (the action the stock start scripts use for that) before
+# the fixture is spawned: the session begins with player 1 in that ship's seat, docked, instead of standing beside it.
+# start -> (the ship's macro, where it comes from). The other on-foot starts have no ship of the player's at all (boso,
+# boron2) or begin with an escape on foot (pirate2): they stay refused as a session base.
+SEATED_STARTS = {
+    'x4ep1_gamestart_trade': ('ship_tel_s_scout_01_a_macro', "the start ship, docked at the player's factory"),
+    'x4ep1_gamestart_scientist': ('ship_gen_s_fighter_01_a_macro', 'the fighter gs_scientist SetupPlayerShip docks at the HQ'),
+    'x4ep1_gamestart_terran2': ('ship_ter_s_scout_01_a_macro', 'the scout gs_terran2 Setup_Start_Station docks at the station'),
+}
 STORY_CUE = 'Start'   # every stock start script's root cue (md/gs_*.xml)
 # Starts whose story has been played by a slot 2..N in a live session: their story is on by default for the slot that takes
 # the start. Any other start's story is asked for by name (x4ls new-session --story K) until a run has shown it.
@@ -421,12 +435,56 @@ def _num(text, what):
     return value
 
 
+def _equipment_mods(modification):
+    """The equipment mod wares of a <modification><equipment><engine ware=".."/>...</equipment></modification>, in
+    order, or None for any other shape (the stock form of a start ship's mods)."""
+    children = [c for c in modification if isinstance(c.tag, str)]
+    if modification.attrib or len(children) != 1 or children[0].tag != 'equipment' or children[0].attrib:
+        return None
+    wares = []
+    for mod in children[0]:
+        if not isinstance(mod.tag, str):
+            continue
+        if set(mod.attrib) != {'ware'} or any(isinstance(c.tag, str) for c in mod):
+            return None
+        wares.append(mod.get('ware'))
+    return wares
+
+
+def _ship_parts(ship):
+    """The start ship's parts beside its loadout: (paint, equipment mods, crew, what this reader does not know). The
+    paint is presentation; the mods and the crew go onto a slot's hull (X4's add_equipment_mods and create_ship's
+    people ref, as the stock start scripts use them)."""
+    paint = None
+    mods = []
+    people = None
+    extra = []
+    for child in ship:
+        if not isinstance(child.tag, str) or child.tag == 'loadout':
+            continue
+        own = [c for c in child if isinstance(c.tag, str)]
+        if child.tag == 'modification' and set(child.attrib) == {'paint'} and not own and paint is None:
+            paint = child.get('paint')
+        elif child.tag == 'modification' and _equipment_mods(child) is not None:
+            mods += _equipment_mods(child)
+        elif child.tag == 'people' and len(child.attrib) == 1 and set(child.attrib) <= {'people', 'ref'} and not own \
+                and people is None:
+            people = child.get('people') or child.get('ref')
+        else:
+            extra.append(f'ship {child.tag}')
+    return paint, mods, people, extra
+
+
 def _ship(ship):
     loadout = ship.find('loadout')
     equipment, ammunition, software, thrusters, extra = [], {}, [], [], []
+    loadout_ref = None
     if loadout is not None:
         if loadout.get('ref'):
-            extra.append(f"loadout ref {loadout.get('ref')}")
+            # a library loadout (libraries/loadouts.xml of the start's extension): X4's create_ship takes it by name
+            loadout_ref = loadout.get('ref')
+            if set(loadout.attrib) != {'ref'} or any(isinstance(c.tag, str) for c in loadout):
+                extra.append(f'loadout ref {loadout_ref} with entries of its own')
         for child in loadout:
             if not isinstance(child.tag, str):
                 continue
@@ -446,9 +504,10 @@ def _ship(ship):
                 thrusters += [t.get('macro') for t in child if isinstance(t.tag, str)]
             else:
                 extra.append(f'loadout {child.tag}')
-    unknown = [c.tag for c in ship if isinstance(c.tag, str) and c.tag != 'loadout']
+    paint, mods, people, unknown = _ship_parts(ship)
     return {'macro': ship.get('macro'), 'equipment': equipment, 'ammunition': ammunition, 'software': software,
-            'thrusters': thrusters, 'unsupported': extra + [f'ship {t}' for t in unknown]}
+            'thrusters': thrusters, 'loadout_ref': loadout_ref, 'mods': mods, 'people': people, 'paint': paint,
+            'unsupported': extra + unknown}
 
 
 def describe(start, god=(), md=()):
@@ -464,7 +523,7 @@ def describe(start, god=(), md=()):
     if sid.startswith(('test_', 'scenario_')) or sid in ('default', 'thevoid', 'testbed1'):
         rec['refused'].append('test or Timelines scenario start')
     if sid in CUTSCENE_STARTS:
-        rec['refused'].append('fullscreen plot cutscene at start (observed)')
+        rec['refused'].append(CUTSCENE_REASON)
     player = rec['player']
     for child in start:
         if not isinstance(child.tag, str):
@@ -505,6 +564,8 @@ def describe(start, god=(), md=()):
                 if part.tag == 'ship':
                     player['ship'] = _ship(part)
                     rec['unknown'] += player['ship'].pop('unsupported')
+                    if player['ship']['paint']:
+                        rec['presentation'].append('ship paint')
                 elif part.tag == 'inventory':
                     inv = {}
                     for w in part:
@@ -592,14 +653,40 @@ def per_player_refusal(rec, klass=None, world=False):
         return f"start {rec['id']}: parts this reader does not know: " + '; '.join(rec['unknown'])
     loc = rec['player'].get('location', {})
     near = world and loc.get('kind') in NEAR_KINDS and bool(loc.get('zone'))   # its ship in space near the start's zone
+    centre = world and sector_centre(loc)                                     # a sector alone: near its centre
     if loc.get('kind') != 'space' and not near:
         return f"start {rec['id']}: player starts {loc.get('kind', 'without a location')} (slot ships start in space)"
     if 'ship' not in rec['player']:
         return f"start {rec['id']}: no player ship"
     if SPACESUIT.search(rec['player']['ship']['macro'] or ''):
         return f"start {rec['id']}: the player starts in a spacesuit (slot ships are ships)"
-    if not loc.get('zone') and not (world and loc.get('sector') and loc.get('position')):
+    if not loc.get('zone') and not (world and loc.get('sector') and loc.get('position')) and not centre:
         return f"start {rec['id']}: location without a zone" + (' or a sector position' if world else '')
+    return None
+
+
+def sector_centre(loc):
+    """A start in space whose location names a sector and nothing else (the custom game starts: the editor picks the
+    sector, X4 the spot): a slot's hull goes to a safe position near that sector's centre."""
+    return loc.get('kind') == 'space' and bool(loc.get('sector')) and not loc.get('zone') and not loc.get('position')
+
+
+def base_form(rec):
+    """How the session capture takes this start as the session's own start: 'space' (the player's ship is warped to
+    the fixture's place); 'docked' (the start puts the player inside a station with its start ship: in its seat, or
+    standing beside it in a docking bay, as the intro start's location places the player in the bay room); 'seat'
+    (the player stands on a station and its start script makes it a ship docked there, SEATED_STARTS). For both the
+    capture seats the player in that ship when it is not in it yet and undocks it with X4's own undock: the session
+    starts in open space just outside the start's station, the fixture beside it (a session cannot begin docked: the
+    gate's first pass needs X4's player controller in flight). None for any other start."""
+    loc = rec['player'].get('location', {})
+    ship = rec['player'].get('ship')
+    if loc.get('kind') == 'space' and ship:
+        return 'space'
+    if loc.get('kind') == 'docked' and ship:
+        return 'docked'
+    if loc.get('kind') == 'on_foot' and rec['id'] in SEATED_STARTS:
+        return 'seat'
     return None
 
 
@@ -610,9 +697,10 @@ def session_base_refusal(rec):
     if klass == '-':
         return f"start {rec['id']} is refused: " + '; '.join(reasons)
     loc = rec['player'].get('location', {})
-    if loc.get('kind') != 'space' or 'ship' not in rec['player']:
-        return f"start {rec['id']}: the snapshot capture needs the player in a ship in open space ({loc.get('kind', 'no location')})"
-    if SPACESUIT.search(rec['player']['ship']['macro'] or ''):
+    if base_form(rec) is None:
+        return (f"start {rec['id']}: the snapshot capture needs the player in a ship (in space or docked) or a ship of its "
+                f"start to seat it in ({loc.get('kind', 'no location')})")
+    if 'ship' in rec['player'] and SPACESUIT.search(rec['player']['ship']['macro'] or ''):
         return f"start {rec['id']}: the player starts in a spacesuit (the capture's fixture needs a ship)"
     return None
 
@@ -699,10 +787,13 @@ def template(catalog, sid, world=False):
     return {'gamestart': sid, 'class': classify(rec)[0],
             'ship': {'macro': ship['macro'], 'equipment': [dict(e) for e in ship['equipment']],
                      'ammunition': dict(sorted(ship['ammunition'].items())), 'software': sorted(ship['software']),
-                     'thrusters': list(ship['thrusters'])},
+                     'thrusters': list(ship['thrusters']),
+                     **({'loadout_ref': ship['loadout_ref']} if ship.get('loadout_ref') else {}),
+                     **({'mods': list(ship['mods'])} if ship.get('mods') else {}),
+                     **({'people': ship['people']} if ship.get('people') else {})},
             'place': {'zone': loc.get('zone') or None, 'sector': zone_sector(loc['zone']) if loc.get('zone') else loc['sector'],
                       'x': x, 'y': y, 'z': z, 'yaw': yaw - 360 if yaw > 180 else yaw,
-                      **({'near': True} if loc.get('kind') in NEAR_KINDS else {})},
+                      **({'near': True} if loc.get('kind') in NEAR_KINDS or (world and sector_centre(loc)) else {})},
             'world_omitted': list(rec['world']) if classify(rec)[0] == 'b' else [],
             'story': catalog.story(sid) if classify(rec)[0] == 'b' else None,
             'money': p.get('money', 0), 'inventory': dict(sorted(p.get('inventory', {}).items())),

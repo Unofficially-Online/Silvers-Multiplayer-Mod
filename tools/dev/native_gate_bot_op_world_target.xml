@@ -1,0 +1,173 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Test fixtures of the mission sweep (plan op world_target, tools/dev/native_gate_bot_op_world_target.lua): targets in
+     the condition a mission needs before it can be offered or finished. The op is canonical: it is in every client's
+     plan at the same tick, so each cue runs at the same time on every client and changes the same objects. They change
+     the world, not the player, and are outside the allowed cheats: a run that uses them is marked assisted. -->
+<mdscript name="X4LAN_BotWorldTarget" xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance" xsi:noNamespaceSchemaLocation="md.xsd">
+ <cues>
+  <!-- A damaged satellite for GM_RepairObject (and the guilds' Maintain_Satellites): the stock setup keeps satellites of
+       the offering station's owner in that station's cluster below 80 % hull. The stations are the ones GmForce asks,
+       found the same way (by gate distance to the slot's ship, the same filters), so the first one it asks has one. -->
+  <cue name="Satellite" instantiate="true">
+   <conditions><event_ui_triggered screen="'X4LAN_BotWorldTarget'" control="'Satellite'"/></conditions>
+   <actions>
+    <set_value name="$Ship" exact="event.param3.$ship"/>
+    <set_value name="$Percent" exact="event.param3.$percent"/>
+    <set_value name="$StationCount" exact="event.param3.$stations"/>
+    <create_list name="$Stations"/>
+    <do_if value="@$Ship.isoperational">
+     <find_station name="$Stations" space="player.galaxy" multiple="true" sortbygatedistanceto="$Ship" sortlimit="$StationCount"
+                   excluded="md.GenericMissions.Manager.$ExcludedOfferObjects">
+      <match owner="md.GenericMissions.Manager.$DefaultExcludedOfferFactions" negate="true"/>
+      <match_relation_to object="$Ship" comparison="not" relation="killmilitary"/>
+     </find_station>
+    </do_if>
+    <do_if value="$Stations.count == 0">
+     <debug_text text="'[X4LAN] WORLD_TARGET_SATELLITE_REFUSED ship=%s why=no_station time=%s'.[@$Ship.idcode, player.age]"/>
+    </do_if>
+    <do_for_each name="$Station" in="$Stations">
+     <set_value name="$Satellite" exact="null"/>
+     <create_object name="$Satellite" macro="macro.eq_arg_satellite_01_macro" owner="$Station.owner" sector="$Station.sector">
+      <safepos object="$Station" min="2km" max="4km"/>
+     </create_object>
+     <do_if value="@$Satellite.isoperational">
+      <set_object_hull object="$Satellite" exact="$Percent"/>
+      <debug_text text="'[X4LAN] WORLD_TARGET_SATELLITE satellite=%s owner=%s station=%s sector=%s cluster=%s distance=%s hull=%s time=%s'.[$Satellite.idcode, $Satellite.owner.id, $Station.idcode, $Satellite.sector.knownname, $Satellite.cluster.knownname, $Satellite.distanceto.{$Station}, $Satellite.hullpercentage, player.age]"/>
+     </do_if>
+     <do_else>
+      <debug_text text="'[X4LAN] WORLD_TARGET_SATELLITE_REFUSED station=%s why=not_created time=%s'.[$Station.idcode, player.age]"/>
+     </do_else>
+    </do_for_each>
+   </actions>
+  </cue>
+  <!-- Data leaks for GM_RepairSignalLeaks: its setup looks for a station with data leaks in the player's zone, then in
+       the player's sector, and counts a station's real leaks only when the stock leak manager tracks the station. The
+       leaks go on the station's own leak slots (the stock library md.Signal_Leaks.GetLeakSlots), on the surface there
+       when the module's physics is ready, else at the slot itself; then the manager tracks the station and the leaks
+       as its own (so its later cleanup removes them as it removes its own). -->
+  <cue name="Leaks" instantiate="true">
+   <conditions><event_ui_triggered screen="'X4LAN_BotWorldTarget'" control="'Leaks'"/></conditions>
+   <actions>
+    <set_value name="$Ship" exact="event.param3.$ship"/>
+    <set_value name="$Count" exact="event.param3.$count"/>
+    <set_value name="$Station" exact="null"/>
+    <do_if value="@$Ship.isoperational and @$Ship.sector">
+     <find_station name="$Station" space="$Ship.sector" sortbydistanceto="$Ship" excluded="md.Signal_Leaks.Manager.$ExcludedObjects">
+      <match owner="[faction.player, faction.xenon, faction.khaak, faction.ownerless]" negate="true"/>
+     </find_station>
+    </do_if>
+    <do_if value="not @$Station.isoperational">
+     <debug_text text="'[X4LAN] WORLD_TARGET_LEAKS_REFUSED ship=%s why=no_station time=%s'.[@$Ship.idcode, player.age]"/>
+    </do_if>
+    <do_else>
+     <set_value name="$DebugChance" exact="0"/>
+     <set_value name="$LeakObject" exact="$Station"/>
+     <include_actions ref="md.Signal_Leaks.GetLeakSlots"/>
+     <set_value name="$LeakMacro" exact="macro.dataleak_s_standard_01_macro"/>
+     <set_value name="$OnSurface" exact="0"/>
+     <set_value name="$OnSlot" exact="0"/>
+     <create_group groupname="$Made"/>
+     <do_for_each name="$Location" in="$LeakLocations">
+      <do_if value="$Made.count ge $Count">
+       <break/>
+      </do_if>
+      <set_value name="$Component" exact="$Location.component"/>
+      <set_value name="$SurfacePos" exact="null"/>
+      <set_value name="$SurfaceRot" exact="null"/>
+      <set_value name="$Ready" exact="($Component.isclass.object and $Component.isphysicsready) or (not $Component.isclass.object and @$Component.object.isphysicsready)"/>
+      <do_if value="$Ready">
+       <!-- the leak's floor is at (center.y - max.y) of its bounding box; rotated to lie along the surface -->
+       <find_object_surface posname="$SurfacePos" rotname="$SurfaceRot" object="$Component" height="$LeakMacro.boundingbox.max.y - $LeakMacro.boundingbox.center.y" tolerateneighbour="false">
+        <position value="$Location.offset"/>
+        <offsetrotation pitch="-90deg"/>
+       </find_object_surface>
+      </do_if>
+      <set_value name="$Leak" exact="null"/>
+      <do_if value="@$SurfacePos">
+       <create_signal_leak name="$Leak" groupname="$Made" macro="$LeakMacro" type="signalleaktype.data" object="$Component">
+        <position value="$SurfacePos"/>
+        <rotation value="$SurfaceRot"/>
+       </create_signal_leak>
+       <do_if value="$Leak">
+        <set_value name="$OnSurface" operation="add"/>
+       </do_if>
+      </do_if>
+      <do_else>
+       <create_signal_leak name="$Leak" groupname="$Made" macro="$LeakMacro" type="signalleaktype.data" object="$Component">
+        <position value="$Location.offset"/>
+       </create_signal_leak>
+       <do_if value="$Leak">
+        <set_value name="$OnSlot" operation="add"/>
+       </do_if>
+      </do_else>
+     </do_for_each>
+     <do_if value="$Made.count gt 0">
+      <add_to_group groupname="md.Signal_Leaks.Manager.$ObjectsWithLeaks" object="$Station"/>
+      <do_all exact="$Made.count" counter="$i">
+       <add_to_group groupname="md.Signal_Leaks.Manager.$Leaks" object="$Made.{$i}"/>
+      </do_all>
+     </do_if>
+     <find_object_component name="$AllData" object="$Station" signalleaktype="signalleaktype.data" multiple="true"/>
+     <debug_text text="'[X4LAN] WORLD_TARGET_LEAKS station=%s owner=%s sector=%s slots=%s asked=%s made=%s surface=%s slot=%s data_leaks=%s distance=%s time=%s'.[$Station.idcode, $Station.owner.id, $Station.sector.knownname, $LeakLocations.count, $Count, $Made.count, $OnSurface, $OnSlot, $AllData.count, $Station.distanceto.{$Ship}, player.age]"/>
+    </do_else>
+   </actions>
+  </cue>
+  <!-- Damaged station modules: the first modules of the station nearest the slot's ship in its sector. -->
+  <cue name="Module" instantiate="true">
+   <conditions><event_ui_triggered screen="'X4LAN_BotWorldTarget'" control="'Module'"/></conditions>
+   <actions>
+    <set_value name="$Ship" exact="event.param3.$ship"/>
+    <set_value name="$Percent" exact="event.param3.$percent"/>
+    <set_value name="$Count" exact="event.param3.$count"/>
+    <set_value name="$Station" exact="null"/>
+    <do_if value="@$Ship.isoperational and @$Ship.sector">
+     <find_station name="$Station" space="$Ship.sector" sortbydistanceto="$Ship">
+      <match owner="[faction.player, faction.ownerless]" negate="true"/>
+     </find_station>
+    </do_if>
+    <do_if value="not @$Station.isoperational">
+     <debug_text text="'[X4LAN] WORLD_TARGET_MODULE_REFUSED ship=%s why=no_station time=%s'.[@$Ship.idcode, player.age]"/>
+    </do_if>
+    <do_else>
+     <set_value name="$Modules" exact="$Station.modules.all.list"/>
+     <set_value name="$Damaged" exact="0"/>
+     <do_for_each name="$Module" in="$Modules">
+      <do_if value="$Damaged ge $Count">
+       <break/>
+      </do_if>
+      <do_if value="$Module.isoperational">
+       <set_object_hull object="$Module" exact="$Percent"/>
+       <set_value name="$Damaged" operation="add"/>
+       <debug_text text="'[X4LAN] WORLD_TARGET_MODULE module=%s macro=%s hull=%s station=%s time=%s'.[$Module.idcode, $Module.macro.id, $Module.hullpercentage, $Station.idcode, player.age]"/>
+      </do_if>
+     </do_for_each>
+     <debug_text text="'[X4LAN] WORLD_TARGET_MODULES station=%s owner=%s sector=%s modules=%s damaged=%s percent=%s time=%s'.[$Station.idcode, $Station.owner.id, $Station.sector.knownname, $Modules.count, $Damaged, $Percent, player.age]"/>
+    </do_else>
+   </actions>
+  </cue>
+  <!-- Any object's hull (a satellite, a mine, a laser tower, a ship, a module); a station's on every module. -->
+  <cue name="Hull" instantiate="true">
+   <conditions><event_ui_triggered screen="'X4LAN_BotWorldTarget'" control="'Hull'"/></conditions>
+   <actions>
+    <set_value name="$Target" exact="event.param3.$target"/>
+    <set_value name="$Percent" exact="event.param3.$percent"/>
+    <do_if value="@$Target.isclass.station and $Target.isoperational">
+     <set_value name="$Modules" exact="$Target.modules.all.list"/>
+     <do_for_each name="$Module" in="$Modules">
+      <do_if value="$Module.isoperational">
+       <set_object_hull object="$Module" exact="$Percent"/>
+      </do_if>
+     </do_for_each>
+     <debug_text text="'[X4LAN] WORLD_TARGET_HULL target=%s class=station modules=%s percent=%s hull=%s time=%s'.[$Target.idcode, $Modules.count, $Percent, @$Target.hullpercentage, player.age]"/>
+    </do_if>
+    <do_elseif value="@$Target.isoperational">
+     <set_object_hull object="$Target" exact="$Percent"/>
+     <debug_text text="'[X4LAN] WORLD_TARGET_HULL target=%s macro=%s owner=%s percent=%s hull=%s time=%s'.[$Target.idcode, $Target.macro.id, $Target.owner.id, $Percent, $Target.hullpercentage, player.age]"/>
+    </do_elseif>
+    <do_else>
+     <debug_text text="'[X4LAN] WORLD_TARGET_HULL_REFUSED why=not_operational percent=%s time=%s'.[$Percent, player.age]"/>
+    </do_else>
+   </actions>
+  </cue>
+ </cues>
+</mdscript>

@@ -74,6 +74,8 @@ static volatile LONG64 mpp_claims,mpp_claim_gone,mpp_full,mpp_frames,mpp_entered
 static unsigned mpp_depth;        /* frames of the open scope's slot's own cues on the MD stack now */
 static unsigned mpp_depth1;       /* frames of cues slot 1 owns on the MD stack now, outside every scope */
 static unsigned mpp_generating;   /* the slot whose generic offers are being generated now (inside its scope), else 0 */
+static unsigned mpp_gen1_depth;   /* frames of the generic missions manager's own generation on the MD stack (MPP_FRAME_GEN1) */
+static volatile LONG64 mpp_gen1_frames,mpp_gen1_claims;
 static unsigned mpp_story_slot;   /* the slot whose start story is being begun now (inside its scope), else 0 */
 static uint64_t mpp_story_key;    /* ...and the path key of the static cue that begins it */
 static int mpp_story_missed;      /* the last ask claimed nothing (yet) */
@@ -373,13 +375,14 @@ static void mpp_created_root(const unsigned char *made) {
     const unsigned scope=pstk_scope_slot;uint64_t id=0;
     if(!mpp_armed || !made || GetCurrentThreadId()!=ui_thread) return;
     /* slot 1's own work: a frame of a cue slot 1 owns (a notice of its ship among them), outside every scope */
-    const unsigned k=scope?scope:mpp_notices_on && mpp_depth1?1u:0u;
+    const unsigned k=scope?scope:(mpp_notices_on || mpp_gen1_depth) && mpp_depth1?1u:0u;
     if(k<1 || k>PILOT_SLOTS || (k>=2 && !(mpp_generating==k || mpp_depth))) return;
     InterlockedIncrement64(&mpp_created);
     if(mpp_slot_of(made)==k) return;   /* already slot k's through its parents (an instantiating sub-cue of an owned tree) */
     if(read_local(made+MPP_CUE_ID,&id,8) && id && !mpp_owner_of(id) && mpp_claim_id(k,id)) {
         InterlockedIncrement64(&mpp_generated);
         if(mpp_notice_depth && mpp_notice_open==k) InterlockedIncrement64(&mpp_notice_claims);
+        if(k==1 && mpp_gen1_depth) InterlockedIncrement64(&mpp_gen1_claims);
     }
 }
 static __attribute__((noinline)) void *mpp_create_hook(void *self,void *model,void *parent) {
@@ -549,7 +552,7 @@ static int mpp_hook_install(void) {
 static void mpp_restore_hook(void) {
     if(!mpp_armed) return;
     mpp_sched_uninstall();
-    mpp_hook_restored=mpp_hook_uninstall();mpp_generating=0;mpp_depth=0;mpp_depth1=0;
+    mpp_hook_restored=mpp_hook_uninstall();mpp_generating=0;mpp_depth=0;mpp_depth1=0;mpp_gen1_depth=0;
 }
 /* gate.mpp_generate(k): slot k's generic offers are generated until gate.mpp_generate(0); only inside slot k's call scope. */
 static int mpp_generate(unsigned k) {
@@ -589,6 +592,19 @@ static void mpp_faction_leave(unsigned k) {
 #define MPP_FRAME_FACTION 0x200u   /* this frame opened its slot's faction (a mission frame inside a piloting scope does too) */
 #define MPP_FRAME_OWNED1 0x400u    /* a frame of a cue slot 1 owns (no scope: the canonical player is slot 1's) */
 #define MPP_FRAME_NOTICE 0x800u    /* ...that is a notice about this slot's ship (the notices above) */
+#define MPP_FRAME_GEN1 0x1000u     /* ...that is the generic missions manager's own generation (player 1's offers, below) */
+/* Player 1's offers are player 1's (#57). X4's generic missions manager makes the session's offers around "the player"
+ * at the game's start, on its sector change and every ten minutes, outside every slot scope: around player 1. A frame
+ * of its cues (the static path GenericMissions.Manager.*: EvaluateSectorMissions, SelectMission and its children) outside
+ * every scope and outside a slot's generation (mpp_generating) is slot 1's, so the root instances it makes (the offered
+ * generic missions) are claimed for slot 1 at their construction, as slot k's are in its own generation: each client's
+ * offer lists then hold its own player's offers (tools/dev/native_gate_ui_replay_core.lua K.session). Inside slot k's
+ * scope (SlotOffers, a replayed accept) the manager's frames stay slot k's. Counted: offers1=frames/claims. */
+#define MPP_GEN1_PREFIX "GenericMissions.Manager."
+static int mpp_gen1_frame(unsigned scope) {
+    const script_rng_frame *const f=script_rng_current;
+    return !scope && !mpp_generating && f && !strncmp(f->id.name,MPP_GEN1_PREFIX,sizeof(MPP_GEN1_PREFIX)-1);
+}
 /* The player whose own cue's frame runs now, 0 none: what that frame shows and says is that player's alone
  * (lockstep_md_presentation.h, lockstep_md_media.h, lockstep_speech_local.h). Slot 1's missions too: its frames need no
  * scope, but its hints, music and calls are not the other players'. */
@@ -627,12 +643,14 @@ static unsigned mpp_frame_enter(void *cue) {
     unsigned k=mpp_count || mpp_first_count?mpp_slot_of(cue):0u,notice=0;
     if(!k && mpp_notices_on && (k=mpp_notice_slot(cue))!=0) {notice=MPP_FRAME_NOTICE;mpp_notice_row(cue,k);}   /* a notice about a player's ship */
     if(!k && mpp_place_slot && cue==mpp_place_cue && scope==mpp_place_slot) {k=scope;InterlockedIncrement64(&mpp_place_frames);}   /* slot k's place event */
+    unsigned gen1=0;
+    if(!k && mpp_gen1_frame(scope)) {k=1;gen1=MPP_FRAME_GEN1;++mpp_gen1_depth;InterlockedIncrement64(&mpp_gen1_frames);}   /* player 1's offers */
     if(!k) return 0;   /* nobody's */
     if(k==1) {         /* slot 1's: the canonical player as it is; what the frame shows and says is slot 1's */
         if(scope) return 0;
         ++mpp_depth1;spl_owner_enter(1);
         if(notice) mpp_notice_enter(1);
-        return MPP_FRAME_OWNED1|notice;
+        return MPP_FRAME_OWNED1|notice|gen1;
     }
     InterlockedIncrement64(&mpp_frames);
     /* The lines an owned frame starts are its owner's (lockstep_speech_local.h): client k hears them, the others do not. */
@@ -649,6 +667,7 @@ static unsigned mpp_frame_enter(void *cue) {
 }
 static void mpp_frame_leave(unsigned code) {
     if(code&MPP_FRAME_NOTICE) mpp_notice_leave();
+    if(code&MPP_FRAME_GEN1) {if(mpp_gen1_depth) --mpp_gen1_depth;}
     if(code&MPP_FRAME_OWNED1) {spl_owner_leave();if(mpp_depth1) --mpp_depth1;return;}
     if(code&MPP_FRAME_OWNED) spl_owner_leave();
     if((code&MPP_FRAME_OWNED) && mpp_depth) --mpp_depth;
@@ -894,7 +913,8 @@ static int mpp_arm(void) {
     if(mpp_armed) return 1;
     if(stats.issued) return 0;   /* before the first tick, as every module the probe arms */
     if(!mpp_hook_install()) return 0;
-    mpp_count=0;memset(mpp_active,0,sizeof(mpp_active));mpp_active_open=0;mpp_depth=0;mpp_depth1=0;mpp_generating=0;
+    mpp_count=0;memset(mpp_active,0,sizeof(mpp_active));mpp_active_open=0;mpp_depth=0;mpp_depth1=0;mpp_generating=0;mpp_gen1_depth=0;
+    mpp_gen1_frames=mpp_gen1_claims=0;
     mpp_story_slot=0;mpp_story_key=0;mpp_story_missed=0;mpp_first_count=0;
     memset(mpp_first_scripts,0,sizeof(mpp_first_scripts));memset(mpp_first_not,0,sizeof(mpp_first_not));
     mpp_notice_open=mpp_notice_depth=0;mpp_notice_frames=mpp_notice_claims=mpp_notice_forwarded=0;
@@ -908,7 +928,7 @@ static int mpp_status(char *out,size_t cap) {
     return snprintf(out,cap,"armed=%d owners=%u hash=%016llx claims=%lld gone=%lld full=%lld frames=%lld entered=%lld inside=%lld "
         "conflicts=%lld refused=%lld calls=%lld call_refused=%lld leave_failed=%lld active=%llx/%llx/%llx swaps=%lld active_gone=%lld "
         "shown=%lld/%lld/%llx generations=%lld generated=%lld/%lld pruned=%lld depth=%u hook=%d/%s faction=%lld/%lld/%lld story=%lld/%lld "
-        "ai=%d/%lld/%lld/%lld/%lld/%lld/%lld sched=%d/%lld/%lld/%lld guidance=%lld/%lld notices=%d/%lld/%lld/%lld place=%lld/%lld/%lld/%lld",mpp_armed,mpp_count,(unsigned long long)mpp_owners_hash(),
+        "ai=%d/%lld/%lld/%lld/%lld/%lld/%lld sched=%d/%lld/%lld/%lld guidance=%lld/%lld notices=%d/%lld/%lld/%lld place=%lld/%lld/%lld/%lld offers1=%lld/%lld",mpp_armed,mpp_count,(unsigned long long)mpp_owners_hash(),
         (long long)mpp_claims,(long long)mpp_claim_gone,(long long)mpp_full,(long long)mpp_frames,(long long)mpp_entered,(long long)mpp_inside,
         (long long)mpp_conflicts,(long long)mpp_refused,(long long)mpp_calls,(long long)mpp_call_refused,(long long)mpp_leave_failed,
         (unsigned long long)mpp_active[2],(unsigned long long)mpp_active[3],(unsigned long long)mpp_active[4],(long long)mpp_active_swaps,
@@ -918,5 +938,6 @@ static int mpp_status(char *out,size_t cap) {
         mpp_ai_on,(long long)mpp_ai_frames,(long long)mpp_ai_entered,(long long)mpp_ai_inside,(long long)mpp_ai_conflicts,(long long)mpp_ai_refused,(long long)mpp_ai_aboard,
         mpp_sched_installed[0]+mpp_sched_installed[1]+mpp_sched_installed[2],(long long)mpp_sched_calls[0],(long long)mpp_sched_calls[1],(long long)mpp_sched_calls[2],
         (long long)mpp_active_guidance,(long long)mpp_active_guidance_refused,mpp_notices_on,(long long)mpp_notice_frames,(long long)mpp_notice_claims,(long long)mpp_notice_forwarded,
-        (long long)mpp_place_frames,(long long)mpp_place_claims,(long long)mpp_place_released,(long long)mpp_place_denials);
+        (long long)mpp_place_frames,(long long)mpp_place_claims,(long long)mpp_place_released,(long long)mpp_place_denials,
+        (long long)mpp_gen1_frames,(long long)mpp_gen1_claims);
 }

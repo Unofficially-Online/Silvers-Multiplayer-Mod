@@ -569,6 +569,39 @@
     </do_else>
    </actions>
   </cue>
+  <!-- Test cheat (script op god, canonical): a slot's ship keeps its whole hull (X4's own minimum hull), so a mission bot
+       can fight without dying. -->
+  <!-- Test cheat of the mission bot (K.mission_bot, a person's UI event: applied on every client in the scope of the
+       player whose bot raised it): the wares a mission wants, items for the player (inventory) or cargo for the ship. -->
+  <cue name="BotGive" instantiate="true">
+   <conditions><event_ui_triggered screen="'X4LAN_UiReplay'" control="'BotGive'"/></conditions>
+   <actions>
+    <set_value name="$ship" exact="event.param3.$ship"/>
+    <set_value name="$ware" exact="ware.{event.param3.$ware}"/>
+    <set_value name="$amount" exact="event.param3.$amount"/>
+    <do_if value="event.param3.$inventory">
+     <add_inventory entity="player.entity" ware="$ware" exact="$amount"/>
+     <debug_text text="'[X4LAN] MT_BOT_GIVE item=%s amount=%s player=%s has=%s time=%s'.[event.param3.$ware, $amount, player.entity, player.entity.inventory.{$ware}.count, player.age]"/>
+    </do_if>
+    <do_elseif value="@$ship.isoperational">
+     <add_cargo object="$ship" ware="$ware" exact="$amount"/>
+     <debug_text text="'[X4LAN] MT_BOT_GIVE cargo=%s amount=%s ship=%s has=%s time=%s'.[event.param3.$ware, $amount, $ship.idcode, $ship.cargo.{$ware}.count, player.age]"/>
+    </do_elseif>
+    <do_else>
+     <debug_text text="'[X4LAN] MT_BOT_GIVE_REFUSED ware=%s time=%s'.[event.param3.$ware, player.age]"/>
+    </do_else>
+   </actions>
+  </cue>
+  <cue name="God" instantiate="true">
+   <conditions><event_ui_triggered screen="'X4LAN_UiReplay'" control="'God'"/></conditions>
+   <actions>
+    <set_value name="$ship" exact="event.param3.$ship"/>
+    <do_if value="@$ship.isoperational">
+     <set_object_min_hull object="$ship" exact="100"/>
+     <debug_text text="'[X4LAN] UI_REPLAY_GOD ship=%s hull=%s time=%s'.[$ship.idcode, $ship.hullpercentage, player.age]"/>
+    </do_if>
+   </actions>
+  </cue>
   <cue name="Hull" instantiate="true">
    <conditions><event_ui_triggered screen="'X4LAN_UiReplay'" control="'Hull'"/></conditions>
    <actions>
@@ -2183,6 +2216,160 @@
        <destroy_object object="$Decoy" explosion="false"/>
       </do_if>
       <cancel_cue cue="parent"/>
+     </actions>
+    </cue>
+   </cues>
+  </cue>
+  <!-- Every stock generic mission on demand (tools/dev/mission_sweep.py; script op gm_force, canonical, signalled inside
+       the scope of the player under test with the generation open: this instance, the generator's and the offer are that
+       player's, and `player` here is that player). X4's own generator md.<GM>.GenerateGenericMission is asked for one
+       variant ($MissionVariant, as the stock debug forces ask) at the stations nearest that player's ship by gate
+       distance, the way md.GenericMissions.SelectMission asks it, until it says it made the offer or no station is left.
+       Its reports come back to GmForce_Report as to the stock manager's: the offer made (its name), a variant it could
+       not make there, at the end the mission's feedback value. While the sweep runs the stock offers stay off (the
+       manager's own $Disabled) and each ask removes the offers before it, so the new offer is the one asked for.
+       Rows: MT_GM_ASK, MT_GM result=generated|no_variant|unknown_generator, MT_GM_END value=. -->
+  <!-- The stock offers are off while any force runs ($live of them) and come back as they were before the first one when
+       the last one ends: X4LAN_GmForceTake where a force turns them off, X4LAN_GmForceRelease on every way it ends (also
+       included by the bot's op scripts, e.g. md_signal's coverage: so both name the state cue in full). Left off, as
+       before 23 Nov, they also stopped the signal leaks (signal_leaks.xml), the NPC location missions
+       (npc_instantiation.xml) and the sweep's SlotOffers for the rest of the session and in every save made after a force. -->
+  <cue name="GmForceState">
+   <actions>
+    <set_value name="$live" exact="0"/>
+    <set_value name="$was" exact="false"/>
+   </actions>
+  </cue>
+  <library name="X4LAN_GmForceTake" purpose="include_actions">
+   <actions>
+    <do_if value="@md.X4LAN_UiReplay.GmForceState.$live le 0">
+     <set_value name="md.X4LAN_UiReplay.GmForceState.$was" exact="if @md.GenericMissions.Manager.$Disabled then true else false"/>
+     <set_value name="md.X4LAN_UiReplay.GmForceState.$live" exact="0"/>
+    </do_if>
+    <set_value name="md.X4LAN_UiReplay.GmForceState.$live" operation="add"/>
+    <set_value name="$Held" exact="true"/>
+    <set_value name="md.GenericMissions.Manager.$Disabled" exact="true"/>
+   </actions>
+  </library>
+  <library name="X4LAN_GmForceRelease" purpose="include_actions">
+   <actions>
+    <do_if value="@$Held">
+     <set_value name="$Held" exact="false"/>
+     <set_value name="md.X4LAN_UiReplay.GmForceState.$live" operation="subtract"/>
+     <do_if value="md.X4LAN_UiReplay.GmForceState.$live le 0">
+      <set_value name="md.X4LAN_UiReplay.GmForceState.$live" exact="0"/>
+      <set_value name="md.GenericMissions.Manager.$Disabled" exact="md.X4LAN_UiReplay.GmForceState.$was"/>
+      <debug_text text="'[X4LAN] MT_GM_OFFERS gen=%s variant=%s slot=%s disabled=%s time=%s'.[@$Gen, @$Variant, @$Slot, md.X4LAN_UiReplay.GmForceState.$was, player.age]"/>
+     </do_if>
+    </do_if>
+   </actions>
+  </library>
+  <cue name="GmForce" instantiate="true" namespace="this">
+   <conditions><event_object_signalled object="player.galaxy" param="'x4lan_gm_force'"/></conditions>
+   <actions>
+    <set_value name="$Slot" exact="event.param2"/>
+    <set_value name="$Gen" exact="event.param3.{1}"/>
+    <set_value name="$Variant" exact="event.param3.{2}"/>
+    <set_value name="$Ship" exact="event.param3.{3}"/>
+    <!-- MD tables take no string keys (live, 23 Nov: "Invalid table key"): the generators are a list of [name, cue] -->
+    <set_value name="$Generators"
+               exact="[['GM_AchieveCoverage', md.GM_AchieveCoverage.GenerateGenericMission],
+                 ['GM_Assassinate', md.GM_Assassinate.GenerateGenericMission],
+                 ['GM_BarterWares', md.GM_BarterWares.GenerateGenericMission],
+                 ['GM_BoardShip', md.GM_BoardShip.GenerateGenericMission],
+                 ['GM_BringItems', md.GM_BringItems.GenerateGenericMission],
+                 ['GM_BuildStation', md.GM_BuildStation.GenerateGenericMission],
+                 ['GM_DeployInPlace', md.GM_DeployInPlace.GenerateGenericMission],
+                 ['GM_Destroy_Objects', md.GM_Destroy_Objects.GenerateGenericMission],
+                 ['GM_Destroy_RarelyOnSight', md.GM_Destroy_RarelyOnSight.GenerateGenericMission],
+                 ['GM_Escort', md.GM_Escort.GenerateGenericMission],
+                 ['GM_FindObject', md.GM_FindObject.GenerateGenericMission],
+                 ['GM_Find_Resources', md.GM_Find_Resources.GenerateGenericMission],
+                 ['GM_GetExactCrew', md.GM_GetExactCrew.GenerateGenericMission],
+                 ['GM_KillMasstraffic', md.GM_KillMasstraffic.GenerateGenericMission],
+                 ['GM_LargeSupply', md.GM_LargeSupply.GenerateGenericMission],
+                 ['GM_Patrol', md.GM_Patrol.GenerateGenericMission],
+                 ['GM_RepairObject', md.GM_RepairObject.GenerateGenericMission],
+                 ['GM_RepairSignalLeaks', md.GM_RepairSignalLeaks.GenerateGenericMission],
+                 ['GM_Rescue_Ship', md.GM_Rescue_Ship.GenerateGenericMission],
+                 ['GM_RetrieveItem', md.GM_RetrieveItem.GenerateGenericMission],
+                 ['GM_Scan', md.GM_Scan.GenerateGenericMission],
+                 ['GM_SupplyFactory', md.GM_SupplyFactory.GenerateGenericMission],
+                 ['GM_TrackShip', md.GM_TrackShip.GenerateGenericMission],
+                 ['GM_Transport_Passengers', md.GM_Transport_Passengers.GenerateGenericMission],
+                 ['GMC_Assisted_Task', md.GMC_Assisted_Task.GenerateGenericMission],
+                 ['GMC_Improve_Station_Defences', md.GMC_Improve_Station_Defences.GenerateGenericMission],
+                 ['GMC_Retrieve_Dead_Drop', md.GMC_Retrieve_Dead_Drop.GenerateGenericMission],
+                 ['GMC_Supervised_Mining', md.GMC_Supervised_Mining.GenerateGenericMission]]"/>
+    <set_value name="$Cue" exact="null"/>
+    <do_for_each name="$Pair" in="$Generators">
+     <do_if value="$Pair.{1} == $Gen">
+      <set_value name="$Cue" exact="$Pair.{2}"/>
+     </do_if>
+    </do_for_each>
+    <set_value name="$Tried" exact="0"/>
+    <create_list name="$Stations"/>
+    <do_if value="@$Ship.exists">
+     <find_station name="$Stations" space="player.galaxy" multiple="true" sortbygatedistanceto="$Ship" sortlimit="8"
+                   excluded="md.GenericMissions.Manager.$ExcludedOfferObjects">
+      <match owner="md.GenericMissions.Manager.$DefaultExcludedOfferFactions" negate="true"/>
+      <match_relation_to object="$Ship" comparison="not" relation="killmilitary"/>
+     </find_station>
+    </do_if>
+    <include_actions ref="X4LAN_GmForceTake"/>
+    <signal_cue cue="md.GenericMissions.RemoveAllOffers" check="false"/>
+    <debug_text text="'[X4LAN] MT_GM_ASK gen=%s variant=%s slot=%s player=%s ship=%s sector=%s stations=%s time=%s'.[$Gen, $Variant, $Slot, player.entity, @$Ship, @$Ship.sector.knownname, $Stations.count, player.age]"/>
+   </actions>
+   <cues>
+    <cue name="GmForce_Begin">
+     <delay exact="1s"/>
+     <actions><signal_cue cue="GmForce_Next"/></actions>
+    </cue>
+    <cue name="GmForce_Next" instantiate="true">
+     <conditions><event_cue_signalled/></conditions>
+     <actions>
+      <do_if value="not $Cue">
+       <debug_text text="'[X4LAN] MT_GM result=unknown_generator gen=%s variant=%s slot=%s player=%s time=%s'.[$Gen, $Variant, $Slot, player.entity, player.age]"/>
+       <include_actions ref="X4LAN_GmForceRelease"/>
+       <cancel_cue cue="GmForce"/>
+      </do_if>
+      <do_elseif value="$Tried ge $Stations.count">
+       <debug_text text="'[X4LAN] MT_GM result=no_variant gen=%s variant=%s slot=%s player=%s tried=%s time=%s'.[$Gen, $Variant, $Slot, player.entity, $Tried, player.age]"/>
+       <include_actions ref="X4LAN_GmForceRelease"/>
+       <cancel_cue cue="GmForce"/>
+      </do_elseif>
+      <do_else>
+       <set_value name="$Tried" operation="add"/>
+       <set_value name="$Station" exact="$Stations.{$Tried}"/>
+       <signal_cue_instantly cue="$Cue" param="table[$Sector = $Station.sector, $OfferObject = $Station, $MissionVariant = $Variant, $ReportSignalCue = GmForce_Report, $RemoveOnSectorChange = false, $DebugChance = 0]"/>
+      </do_else>
+     </actions>
+    </cue>
+    <cue name="GmForce_Report" instantiate="true">
+     <conditions><event_cue_signalled/></conditions>
+     <actions>
+      <do_if value="@static.$EndFeedbackValue">
+       <debug_text text="'[X4LAN] MT_GM_END gen=%s variant=%s slot=%s player=%s value=%s money=%s time=%s'.[$Gen, $Variant, $Slot, player.entity, static.$EndFeedbackValue, player.money, player.age]"/>
+       <include_actions ref="X4LAN_GmForceRelease"/>
+       <cancel_cue cue="GmForce"/>
+      </do_if>
+      <do_elseif value="@static.$FeedbackValue.$ID == '$MISSION_GENERATED'">
+       <debug_text text="'[X4LAN] MT_GM result=generated gen=%s variant=%s slot=%s player=%s station=%s owner=%s sector=%s tried=%s reward=%s name=%s time=%s'.[$Gen, $Variant, $Slot, player.entity, $Station, @$Station.owner, @$Station.sector.knownname, $Tried, @event.param.$Reward, @event.param.$Name, player.age]"/>
+      </do_elseif>
+      <do_elseif value="@static.$FeedbackValue.$ID == '$MISSION_NO_VARIANT'">
+       <signal_cue cue="GmForce_Next"/>
+      </do_elseif>
+      <do_else>
+       <debug_text text="'[X4LAN] MT_GM_FEEDBACK gen=%s variant=%s slot=%s id=%s time=%s'.[$Gen, $Variant, $Slot, @static.$FeedbackValue.$ID, player.age]"/>
+      </do_else>
+     </actions>
+    </cue>
+    <cue name="GmForce_Limit">
+     <!-- long enough for the longest drive window (tools/dev/mission_sweep.py DRIVE_MAX) and the mission's end -->
+     <delay exact="120min"/>
+     <actions>
+      <include_actions ref="X4LAN_GmForceRelease"/>
+      <cancel_cue cue="GmForce"/>
      </actions>
     </cue>
    </cues>

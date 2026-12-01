@@ -1,0 +1,25 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- The scan rules' cheat (tools/dev/native_gate_bot_scan.lua, rule scan_ship and scan_any): a person's UI event raised
+     by the mission bot (ctx.cheat, captured as the bot's other cheats are and applied on every client in the scope of
+     the player whose bot raised it). The ship's deep scan reveals a ship up to the level of the scanner software that
+     was installed when the scan started; GM_Scan's "high security" warship needs 97-99 %, which object scanner mk2
+     gives (RML_Scan's own debug cue installs it on player.ship only, player 1's: this one takes the slot's own ship). -->
+<mdscript name="X4LAN_BotScan" xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance" xsi:noNamespaceSchemaLocation="md.xsd">
+ <cues>
+  <cue name="ScanKit" instantiate="true">
+   <conditions>
+    <event_ui_triggered screen="'X4LAN_UiReplay'" control="'BotScanKit'"/>
+   </conditions>
+   <actions>
+    <set_value name="$ship" exact="event.param3.$ship"/>
+    <do_if value="@$ship.isoperational and $ship.isclass.ship">
+     <install_software object="$ship" software="ware.software_scannerobjectmk2"/>
+     <debug_text text="'[X4LAN] MT_BOT_SCAN_KIT ship=%s software=software_scannerobjectmk2 time=%s'.[$ship.idcode, player.age]"/>
+    </do_if>
+    <do_else>
+     <debug_text text="'[X4LAN] MT_BOT_SCAN_KIT_REFUSED time=%s'.[player.age]"/>
+    </do_else>
+   </actions>
+  </cue>
+ </cues>
+</mdscript>

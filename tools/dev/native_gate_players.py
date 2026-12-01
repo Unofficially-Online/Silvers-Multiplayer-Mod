@@ -95,7 +95,9 @@ RESPAWN_MD = 'md/native_gate_pilot_respawn.xml'   # native_gate_pilot_respawn: X
 POOL_LIBRARY = session_start.POOL_LIBRARY
 ORDERS_FILES = ('ui/native_gate_player_orders_core.lua', 'ui/native_gate_player_orders.lua')
 MUX_FILES = ('ui/native_gate_inputs_core.lua',)   # protocol 3 input multiplexer (pilot, orders, hit claims)
-UI_REPLAY_FILES = ('ui/native_gate_ui_replay_core.lua', 'ui/native_gate_ui_build_core.lua', 'ui/native_gate_ui_inventory_core.lua')
+# The UI replay's cores, with the mission bot's module and rule files after the replay core (native_gate_defaults.BOT_FILES).
+UI_REPLAY_FILES = (('ui/native_gate_ui_replay_core.lua',) + session_defaults.BOT_FILES +
+                   ('ui/native_gate_ui_build_core.lua', 'ui/native_gate_ui_inventory_core.lua'))
 UI_REPLAY_FAMILIES = ('travel', 'target', 'orders', 'autopilot', 'dock', 'weapons', 'missiles', 'queue', 'events', 'flight', 'trade', 'missions', 'build',
                       'assets', 'conversation', 'faction', 'inventory')
 UI_GUARD_GROUPS = ('flight', 'orders', 'fleet', 'trade', 'faction', 'assets', 'build', 'conflict', 'missions', 'events', 'conversation',
@@ -887,6 +889,8 @@ def build_overlay(args):
         if args.ui_replay_fleet or args.ui_replay_min_hull is not None or args.ui_guard or \
                 {'events', 'missions', 'conversation'} & set(args.ui_replay.split(',')):
             shutil.copy2(ROOT/'tools/dev/native_gate_ui_replay.xml', out/'md/native_gate_ui_replay.xml')   # fleet, MinHull, the guard's and missions' MD rows
+        for name in session_defaults.BOT_MD_FILES:   # the bot rules' own MD (tools/dev/native_gate_bot_<name>.xml)
+            shutil.copy2(ROOT/'tools/dev'/Path(name).name, out/name)
     if orders is not None:
         added += ORDERS_FILES
         shutil.copy2(ROOT/'tools/dev/native_gate_player_orders.xml', out/'md/native_gate_player_orders.xml')

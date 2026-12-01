@@ -51,6 +51,45 @@ STARTS = {
 }
 RECOMMENDED = ('x4ep1_gamestart_fight', 'x4ep1_gamestart_terran1', 'x4ep1_gamestart_split2')
 MODULE_GUARD = "player.module == 'custom_creative'"
+# The capture copy for a start that puts the player inside a station with its start ship (base form 'docked' or
+# 'seat', native_gate_gamestarts.base_form). Before the Spawn the capture script has seated the player in that ship
+# (X4LAN_SessionSeat) and undocked it with X4's own undock, so the ship is in open space just outside the station.
+# The guard asks for the start and a player ship only (23 Nov 2026: a guard that asked for a dock waited 900 s, the
+# intro start's location names a docking bay room without docking the ship). The ship has just left the dock, and
+# X4's safe position search keeps clear of the whole station: the nearest free 2 km lies some km out (live, the third
+# run: a fixture placed there without the ship lay 6.3-7.1 km off, at 'inzone' attention, not 'nearby'). So the ship
+# is warped there, as the space form warps it to the fixture's place, and the fixture waits beside it in the space
+# form's own geometry (400 m to each side, 500 m to 1 km ahead): the same twelve ships, seeds, orders and
+# Spawn.$ships list. A Spawn the guard refuses says so (row FIXTURE refused, Lua event Refused) and the capture stops.
+FIXTURE_WARP = """     <warp object="player.ship" sector="player.sector">
+      <position x="0m" y="100km" z="0m"/><rotation yaw="0deg" pitch="0deg" roll="0deg"/>
+     </warp>
+"""
+FIXTURE_BESIDE = """     <!-- capture copy, a start inside a station: the capture seated the player and undocked its ship, which has just
+          left the dock; ship and fixture go to the free space nearest to it (2 km free: the ship and the formation) -->
+     <get_safe_pos result="$at" sector="player.sector" object="player.ship" radius="2km"/>
+     <do_if value="not @$at">
+      <get_safe_pos result="$at" sector="player.sector" object="player.ship" radius="1200m"/>
+     </do_if>
+     <debug_text text="'[X4LAN] NATIVE_GATE FIXTURE beside ship=%s in=%s dock=%s at=%s'.[player.ship.knownname, @player.ship.container.knownname, @player.ship.dock, @$at]"/>
+     <warp object="player.ship" sector="player.sector">
+      <position x="$at.x" y="$at.y" z="$at.z"/><rotation yaw="0deg" pitch="0deg" roll="0deg"/>
+     </warp>
+"""
+FIXTURE_END = """     <debug_text text="'[X4LAN] NATIVE_GATE FIXTURE spawned=%s'.[$ships.count]"/>
+    </do_if>
+"""
+FIXTURE_REFUSED = """     <debug_text text="'[X4LAN] NATIVE_GATE FIXTURE spawned=%s'.[$ships.count]"/>
+    </do_if>
+    <do_else>
+     <!-- capture copy: the guard refused the Spawn; the capture script stops with this reason -->
+     <debug_text text="'[X4LAN] NATIVE_GATE FIXTURE refused module=%s ship=%s container=%s zone=%s'.[player.module, player.ship, @player.container.knownname, @player.zone.knownname]"/>
+     <raise_lua_event name="'X4LAN_NativeGate.Refused'" param="'module=%s ship=%s container=%s'.[player.module, player.ship, @player.container.knownname]"/>
+    </do_else>
+"""
+FIXTURE_PLACE = '<position x="if $i le 6 then -400m else 400m" y="100km" z="500m + (($i - 1) % 6) * 100m"/>'
+FIXTURE_PLACE_BESIDE = ('<position x="$at.x + (if $i le 6 then -400m else 400m)" y="$at.y" '
+                        'z="$at.z + 500m + (($i - 1) % 6) * 100m"/>')
 
 
 def parse_config(text):
@@ -230,32 +269,52 @@ NONE_SHIPS = ('<do_all exact="12" counter="$i">', '<do_all exact="0" counter="$i
 FIXTURES = ('battle', 'none')
 
 
-def capture_battle_md(gamestart, allowed=None, fixture='battle'):
-    """The battle fixture MD with its gamestart guard changed (capture overlays only). allowed: the starts a caller
-    has checked itself (native_gate_session_start.py classifies every stock start); default STARTS. fixture 'none': the
-    Spawn cue makes no ships and moves nothing (NONE_WARP); the cues after it stay the file's own."""
+def capture_battle_md(gamestart, allowed=None, form='space', fixture='battle'):
+    """The battle fixture MD with its gamestart guard changed (capture overlays only). allowed: the starts a caller has
+    checked itself (native_gate_session_start.py classifies every stock start); default STARTS. form 'docked' (also
+    for 'seat': the player is seated before the Spawn): no warp, the fixture is placed in the free space nearest to the
+    player's ship (FIXTURE_BESIDE), and a refused Spawn answers why (FIXTURE_REFUSED). fixture 'none': the Spawn cue
+    makes no ships; the space form moves nothing (NONE_WARP), a docked or seated start's ship still goes beside the
+    station it left; the cues after it stay the file's own."""
     if gamestart not in (STARTS if allowed is None else allowed) or not re.fullmatch(r'[a-z][a-z0-9_]*', gamestart or ''):
         raise ValueError(f'unsupported gamestart {gamestart!r}; see the starts command')
+    if form not in ('space', 'docked', 'seat'):
+        raise ValueError(f'capture form {form!r}')
     if fixture not in FIXTURES:
         raise ValueError(f'fixture {fixture!r}')
     text = (DEV / 'native_gate_battle.xml').read_text(encoding='utf-8')
     if text.count(MODULE_GUARD) != 1:
         raise ValueError('battle fixture gamestart guard not found exactly once')
-    text = text.replace(MODULE_GUARD, f"player.module == '{gamestart}'")
+    guard = f"player.module == '{gamestart}'"
+    if form == 'space':
+        text = text.replace(MODULE_GUARD, guard)
+    else:
+        spawn_guard = MODULE_GUARD + ' and player.ship"'
+        for part in (spawn_guard, FIXTURE_WARP, FIXTURE_PLACE, FIXTURE_END):
+            if text.count(part) != 1:
+                raise ValueError('battle fixture Spawn cue not of the known shape (guard, warp, fixture place, end)')
+        text = text.replace(MODULE_GUARD, guard)
+        text = text.replace(FIXTURE_WARP, FIXTURE_BESIDE)
+        text = text.replace(FIXTURE_PLACE, FIXTURE_PLACE_BESIDE)
+        text = text.replace(FIXTURE_END, FIXTURE_REFUSED)
     if fixture == 'battle':
         return text
+    # fixture 'none': no fixture ships; the space form's warp 100 km up goes too (a docked or seated start's ship still
+    # goes to the free space beside the station it just left)
     head, sep, rest = text.partition('<cue name="Engage">')
-    if not sep or len(NONE_WARP.findall(head)) != 1 or head.count(NONE_SHIPS[0]) != 1:
+    warps = len(NONE_WARP.findall(head))
+    if not sep or warps != (1 if form == 'space' else 0) or head.count(NONE_SHIPS[0]) != 1:
         raise ValueError("battle fixture: the Spawn cue's warp or ship loop not found exactly once")
     return NONE_WARP.sub('', head).replace(*NONE_SHIPS) + sep + rest
 
 
-def build_capture_overlay(gamestart, fixedtick_dll, out, allowed=None, extra_md=None, extra_config=(), fixture='battle'):
+def build_capture_overlay(gamestart, fixedtick_dll, out, allowed=None, extra_md=None, extra_config=(), form='space',
+                          fixture='battle'):
     """Overlay for tools/dev/native_gate_lane.py --capture-snapshot with another gamestart. extra_md: {name: text} of
     further MD files (the session tool's hulls); extra_config: further config lines. Without a fixed-tick DLL
-    the capture runs at the normal frame rate (native_gate_snapshot_fixed = false). fixture 'none': no fixture ships
-    (capture_battle_md; the capture expects none: native_gate_snapshot_no_fixture)."""
-    md = capture_battle_md(gamestart, allowed, fixture=fixture)
+    the capture runs at the normal frame rate (native_gate_snapshot_fixed = false). form, fixture: capture_battle_md
+    (fixture 'none': the capture expects no fixture ships: native_gate_snapshot_no_fixture)."""
+    md = capture_battle_md(gamestart, allowed, form, fixture=fixture)
     fixedtick_dll = Path(fixedtick_dll) if fixedtick_dll else None
     if fixedtick_dll and not fixedtick_dll.is_file():
         raise ValueError(f'fixed-tick DLL {fixedtick_dll} missing')

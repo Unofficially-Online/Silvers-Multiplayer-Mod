@@ -245,9 +245,62 @@ def below_normal(pids):
             kernel.CloseHandle(ctypes.c_void_p(handle))
 
 
-def session(args, plan, end, done, report, what):
+def add_overlay_file(overlay, relative, text):
+    """A file made for one run only (tools/dev/mission_chains.py's watch MD) goes into the built overlay and into its
+    manifest of SHA-256 sums, which the launcher checks before it composes a client's extension."""
+    import hashlib
+    import json
+    path = Path(overlay) / relative
+    path.parent.mkdir(parents=True, exist_ok=True)
+    path.write_text(text, encoding='utf-8')
+    manifest_path = Path(overlay) / 'x4lane-manifest.json'
+    manifest = json.loads(manifest_path.read_text())
+    manifest[relative] = hashlib.sha256(path.read_bytes()).hexdigest()
+    manifest_path.write_text(json.dumps(manifest, indent=2) + '\n')
+
+
+# The client logs live in the disposable profiles, and the next session on this PC that takes a profile starts its log
+# over (live, 23 Nov: another session's X4 took profile 45855 a minute after a sweep ended, and the sweep's rows were
+# gone). So the run keeps a copy in its own folder before the clients stop: the rows these tools read, or the whole
+# log when the clients split (the per-tick digest parts and runtime ID rows name the split).
+KEPT_ROWS = re.compile(r'X4LAN|UI_REPLAY|MT_|Error in MD|Error in AI|NATIVE_GATE')
+BULKY_ROWS = ('DIGEST_PARTS', 'RUNTIME_IDS')
+
+
+WINDOW_START = 40   # the session tick of a plan's tick 0 (the overlay's window start)
+RELAY_TICK = re.compile(rb'NATIVE_GATE tick=(\d+)')
+
+
+def relay_tick(run_dir):
+    """The relay's latest tick (the end of its log), or None."""
+    try:
+        with open(Path(run_dir) / 'relay.log', 'rb') as log:
+            log.seek(0, 2)
+            log.seek(max(0, log.tell() - 4096))
+            ticks = RELAY_TICK.findall(log.read())
+        return int(ticks[-1]) if ticks else None
+    except (OSError, TypeError):
+        return None
+
+
+def keep_logs(logs, run_dir):
+    if not run_dir:
+        return
+    split = any('DESYNC' in l for l in read_lines(Path(run_dir) / 'desyncs.log'))
+    for k, path in enumerate(logs, 1):
+        if not Path(path).exists():
+            continue
+        target = Path(run_dir) / ('client%d' % k) / ('x4ls-c%d%s.log' % (k, '' if split else '.rows'))
+        target.parent.mkdir(parents=True, exist_ok=True)
+        with open(path, encoding='latin-1') as source, open(target, 'w', encoding='latin-1') as out:
+            for line in source:
+                if split or (KEPT_ROWS.search(line) and not any(b in line for b in BULKY_ROWS)):
+                    out.write(line)
+
+
+def session(args, plan, end, done, report, what, extra_files=None):
     """Overlay, clients, wait until done(logs), report(logs, run) -> failures, stop. Only the clients this call started
-    are stopped (the launcher's own state file)."""
+    are stopped (the launcher's own state file). extra_files: {overlay-relative path: text} added to the built overlay."""
     env = dict(os.environ)
     if args.first_profile is not None:
         env['X4LS_FIRST_PROFILE'] = str(args.first_profile)
@@ -275,6 +328,8 @@ def session(args, plan, end, done, report, what):
     if made.returncode:
         print('the overlay was not built (%s):\n%s' % (work / 'overlay.log', (made.stdout + made.stderr)[-600:]))
         return 2
+    for relative, text in (extra_files or {}).items():
+        add_overlay_file(overlay, relative, text)
     before = set((ROOT / '.local/runs').glob('2*')) if (ROOT / '.local/runs').exists() else set()
     command = [sys.executable, str(ROOT / 'tools/x4ls.py'), 'play', '--clients', str(args.players), '--overlay', str(overlay),
                '--snapshot', str(args.snapshot), '--size', args.size, '--no-focus']
@@ -289,8 +344,11 @@ def session(args, plan, end, done, report, what):
     logs = [profile.profile_dir(profile.PROFILES[k]) / ('x4ls-c%d.log' % (k + 1)) for k in range(args.players)]
     outcome, run_dir = 2, None
     try:
+        # Waiting goes by the game, not the clock (live, 23 Nov: on a PC that steps at 0.45x real time the wall-clock
+        # bound of end/30 s gave up at tick 26000 of a 49000-tick plan): the bound moves on while the relay steps, and
+        # the session ends when the plan's last tick has passed in the game or the relay has stood still for 3 minutes.
         deadline = time.time() + 420 + minutes * 60
-        started = None
+        started, last_tick, last_move = None, -1, time.time()
         while time.time() < deadline:
             time.sleep(3)
             if run_dir is None:
@@ -305,15 +363,21 @@ def session(args, plan, end, done, report, what):
                 print('the clients step (run %s); %s, about %d s' % (run_dir.name, what, end // 30))
                 if args.low_priority:
                     below_normal(re.findall(r'client \d+: pid (\d+)', (work / 'host.log').read_text(encoding='utf-8', errors='replace')))
+            if started:
+                tick = relay_tick(run_dir)
+                if tick is not None and tick > last_tick:
+                    last_tick, last_move = tick, time.time()
+                    deadline = max(deadline, last_move + 300)
             if started and done(logs):
                 outcome = 0
                 break
-            if started and time.time() - started > end / 30 + 180:
-                print('not every row arrived in time')
+            if started and (last_tick > end + WINDOW_START + 600 or time.time() - last_move > 180):
+                print('not every row arrived in time (relay at tick %d, the plan ends at %d)' % (last_tick, end + WINDOW_START))
                 outcome = 0      # the table names what is missing
                 break
         if outcome == 0:
             time.sleep(2)
+            keep_logs(logs, run_dir)
             outcome = 1 if report(logs, run_dir) else 0
     finally:
         if not args.keep:

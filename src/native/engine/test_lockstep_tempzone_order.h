@@ -6,8 +6,9 @@
  * job order, the set digest, TLS game time 0 and a keyed word during the call
  * and both restored, the slot store with its reference), a pending zone and an
  * overflowing or vanished request deferring the grant, a grant finding an
- * active zone, 'observe' rows, arming refusals, ownership, restore, finish,
- * status and row bounds, the thunk ABI, and the native pins and structure. */
+ * active zone, 'observe' rows, 'live' (test_tz_live: two clients' views apart,
+ * one grant), arming refusals, ownership, restore, finish, status and row
+ * bounds, the thunk ABI, and the native pins and structure. */
 typedef struct {unsigned char bytes[0x300];} test_tz_zone_t;
 static test_tz_zone_t test_tz_made,test_tz_existing;
 static int64_t test_tz_result_create,test_tz_result_find;
@@ -38,6 +39,8 @@ static void test_tz_reset(void) {
     tz_passes=tz_blocks=tz_opens=tz_cleared=tz_granted=tz_stored=tz_found=tz_waits=tz_overflow=tz_requests=tz_max=tz_drew=tz_unmapped=tz_gone=0;
     memset(tz_candidates,0,sizeof(tz_candidates));tz_last_ret=0;tz_original_override=NULL;tz_release_override=NULL;tz_stage="idle";
     memset(tz_pending,0,sizeof(tz_pending));tz_pending_lock=0;tz_other_same=0;tz_pending_evicted=0;
+    tz_live_reset();
+    tz_zone_at_override=NULL;
 }
 static volatile LONG *test_tz_flag(void) {return (volatile LONG*)(image+TZ_FLAG);}
 static volatile int64_t *test_tz_slot(void) {return (volatile int64_t*)(image+TZ_ZONE);}
@@ -48,6 +51,68 @@ static void test_tz_request(uint32_t site,void *sector,const float position[4],u
 static void test_tz_pass(unsigned char *sectors[3],const float positions[3][4],const unsigned order[3]) {
     assert(tz_before_release());
     for(unsigned i=0;i<3;i++) test_tz_request(order[i]&1?TZ_SWITCH_FIND:TZ_PATH_FIND,sectors[order[i]],positions[order[i]],0);
+}
+/* native_gate_tempzone_live: a stand-in IsClass (vtable slot 0x11e8) for the test objects and a stand-in FindZoneAt. */
+#define TEST_TZ_IS_SECTOR 1u
+#define TEST_TZ_IS_ZONE 2u
+#define TEST_TZ_IS_SKIPPED 4u     /* the kind the stock lookup skips (0x33) */
+#define TEST_TZ_CLASSED 8u
+static void *test_tz_vtable[TZ_CLASS_SLOT/sizeof(void*)+1];
+static const void *test_tz_class_objects[TEST_TZ_CLASSED];
+static unsigned test_tz_class_sets[TEST_TZ_CLASSED];
+static unsigned char test_tz_is_class(void *component,unsigned klass) {
+    for(unsigned i=0;i<TEST_TZ_CLASSED;i++) {
+        if(test_tz_class_objects[i]!=component) {
+            continue;
+        }
+        unsigned set=test_tz_class_sets[i];
+        if(klass==TZ_CLASS_SECTOR) {
+            return (set&TEST_TZ_IS_SECTOR)!=0;
+        }
+        if(klass==TZ_CLASS_ZONE) {
+            return (set&TEST_TZ_IS_ZONE)!=0;
+        }
+        if(klass==TZ_CLASS_SKIPPED) {
+            return (set&TEST_TZ_IS_SKIPPED)!=0;
+        }
+        return 0;
+    }
+    return 0;
+}
+/* Gives a test object the stand-in vtable and its classes (slot: its entry in the table). */
+static void test_tz_classed(void *object,unsigned slot,unsigned set) {
+    test_tz_vtable[TZ_CLASS_SLOT/sizeof(void*)]=(void*)test_tz_is_class;
+    *(void**)object=test_tz_vtable;
+    test_tz_class_objects[slot]=object;
+    test_tz_class_sets[slot]=set;
+}
+static const float *test_tz_covered_at;   /* the stand-in FindZoneAt finds test_tz_cover at this position only */
+static int64_t test_tz_cover;
+static unsigned test_tz_zone_at_calls;
+static unsigned test_tz_zone_at_timed;   /* calls that saw a TLS game time other than 0 */
+static int64_t *test_tz_zone_at(void *sector,int64_t *out,const void *position) {
+    (void)sector;
+    ++test_tz_zone_at_calls;
+    assert(((uintptr_t)position&15u)==0);   /* an aligned vector, as the native callers pass */
+    if(test_tz_tls) {
+        uint64_t time=0;
+        memcpy(&time,test_tz_tls+0x300,8);
+        if(time) {
+            ++test_tz_zone_at_timed;
+        }
+    }
+    *out=0;   /* FindZoneAt clears the slot first and adds no reference */
+    if(test_tz_covered_at && !memcmp(position,test_tz_covered_at,16)) {
+        *out=test_tz_cover;
+    }
+    return out;
+}
+/* The last row from "tick=" on (rows of two clients compare without their index). */
+static const char *test_tz_last_row(char *row,size_t capacity) {
+    assert(tz_rows>0 && tz_row((uint64_t)(tz_rows-1),row,capacity)>0);
+    const char *from=strstr(row,"tick=");
+    assert(from);
+    return from;
 }
 /* Through an emitted 3024 slot: a native-like FUN_140785db0 entered by a stub whose call returns to code+521. */
 static int64_t *test_tz_abi_target(void *sector,int64_t *out,const void *position,unsigned char create) {
@@ -69,6 +134,242 @@ static void test_tz_abi(void) {
     assert(((stub_fn)(code+512))(NULL,&out,position,1)==&out && out==0x1234 && tz_last_ret==(uintptr_t)(code+521));
     assert(((stub_fn)(code+512))(NULL,&out,position,0)==&out && out==0x5678);
     tz_original_override=NULL;tz_active=0;VirtualFree(code,0,MEM_RELEASE);
+}
+/* native_gate_tempzone_live, two clients in one: client 2's view lags, so its pass notes one request more (inside a
+ * zone that is in its sector already); both grant the same zone and write the same row. Then: a pass with only such
+ * requests (client 2's own covered row, nothing granted), the slot cleared and a grant's zone judged by the live parent
+ * (a sector), destroyed zones and other parents, the kind the stock lookup skips kept, a zone of another sector kept, an
+ * overflowing pass not asked, the TLS game time 0 during FindZoneAt and restored, no reference taken or dropped,
+ * 'live' off not asking at all, the status fields and the arming refusals. */
+static void test_tz_live(unsigned char *sectors[3],const float positions[3][4],unsigned char *tls) {
+    test_tz_reset();
+    tz_release_override=test_tz_release;
+    tz_original_override=test_tz_original;
+    tz_zone_at_override=test_tz_zone_at;
+    tz_mode=TZ_ORDER;
+    tz_installed=1;
+    tz_active=1;
+    *test_tz_flag()=0;
+    *test_tz_slot()=0;
+    *(uint32_t*)(image+TZ_VIEW)=1;
+    ui_thread=GetCurrentThreadId()+1;   /* the requests come from pass jobs */
+    main_thread=GetCurrentThreadId()+2;
+    path_pass_open=1;
+    test_tz_tls=tls;
+    test_tz_draws=0;
+    test_tz_result_find=0;
+    test_tz_zone_at_calls=0;
+    test_tz_zone_at_timed=0;
+    const double now=2500.25;
+    memcpy(tls+0x300,&now,8);
+    for(unsigned i=0;i<3;i++) {
+        test_tz_classed(sectors[i],i,TEST_TZ_IS_SECTOR);
+    }
+    /* The zone client 1's view shows already: in sector c (key 0x10, the smallest) at positions[2], not in this view. */
+    static test_tz_zone_t live_zone;
+    test_tz_zone(&live_zone,0x66001,0);
+    test_tz_classed(live_zone.bytes,3,TEST_TZ_IS_ZONE);
+    memcpy(live_zone.bytes+TZ_PARENT,&sectors[2],8);
+    test_tz_cover=(int64_t)&live_zone;
+    test_tz_covered_at=positions[2];
+    const LONG live_count=test_tz_count(&live_zone);
+    /* 'live' off: FindZoneAt is not asked, and the smallest request (sector c) gets a zone as before. */
+    test_tz_zone(&test_tz_made,0x88101,0);
+    test_tz_classed(test_tz_made.bytes,4,TEST_TZ_IS_ZONE);
+    test_tz_result_create=(int64_t)&test_tz_made;
+    const unsigned job_order[3]={2,0,1};
+    stats.issued=2500;
+    test_tz_pass(sectors,positions,job_order);
+    assert(tz_after_join_with(tls) && test_tz_sector_seen==sectors[2] && !test_tz_zone_at_calls && tz_granted==1);
+    *test_tz_slot()=0;
+    *test_tz_flag()=0;
+    /* Client 2 ('live', its view behind): three requests; the one inside the live zone is left out, sector b granted. */
+    tz_live=1;
+    test_tz_zone(&test_tz_made,0x88102,0);
+    test_tz_classed(test_tz_made.bytes,4,TEST_TZ_IS_ZONE);
+    stats.issued=2501;
+    test_tz_pass(sectors,positions,job_order);
+    assert(tz_noted==3);
+    unsigned calls=test_tz_calls;
+    assert(tz_after_join_with(tls));
+    assert(test_tz_calls==calls+1 && test_tz_create_seen==1 && test_tz_sector_seen==sectors[1]);
+    assert(!memcmp(test_tz_position_seen,positions[1],16));
+    assert(test_tz_zone_at_calls==3 && !test_tz_zone_at_timed && tz_live_checks==3 && tz_live_covered==1 && !tz_live_kinds);
+    {
+        double after=0;
+        memcpy(&after,tls+0x300,8);
+        assert(after==now);   /* the MoveWorker's game time back */
+    }
+    assert(test_tz_count(&live_zone)==live_count);   /* FindZoneAt adds no reference: none taken or dropped */
+    assert(tz_granted==2 && tz_stored==2 && *test_tz_slot()==(int64_t)&test_tz_made && *test_tz_flag()==1);
+    char client2[384];
+    const char *client2_row=test_tz_last_row(client2,sizeof(client2));
+    uint64_t set=0;
+    for(unsigned i=0;i<2;i++) {
+        uint32_t bits[3];
+        memcpy(bits,positions[i],12);
+        uint64_t key=0x30-0x10*i;
+        uint32_t site=i&1?TZ_SWITCH_FIND:TZ_PATH_FIND;
+        set+=lockstep_mix(lockstep_seed(TZ_DOMAIN,key,((uint64_t)bits[0]<<32)|bits[1],bits[2],site,0));
+    }
+    {
+        char expect[256];
+        snprintf(expect,sizeof(expect),"tick=2501 kind=grant site=e89136 thread=moveworker sector=s:0000000000000020 "
+            "pos=c0a00000,40e00000,3f800000 zone=0000000000088102 active=0 n=2 set=%016llx draws=0",(unsigned long long)set);
+        assert(!strcmp(client2_row,expect));
+    }
+    /* Client 1, the same pass: its view showed the zone, so that job found it; two requests, in another order. */
+    *test_tz_slot()=0;
+    *test_tz_flag()=0;
+    test_tz_zone(&test_tz_made,0x88102,0);
+    test_tz_classed(test_tz_made.bytes,4,TEST_TZ_IS_ZONE);
+    assert(tz_before_release());
+    test_tz_request(TZ_SWITCH_FIND,sectors[1],positions[1],0);
+    test_tz_request(TZ_PATH_FIND,sectors[0],positions[0],0);
+    assert(tz_after_join_with(tls) && test_tz_sector_seen==sectors[1] && tz_live_covered==1 && test_tz_zone_at_calls==5);
+    char client1[384];
+    assert(!strcmp(test_tz_last_row(client1,sizeof(client1)),client2_row));
+    /* A pass whose only request lies inside the live zone: client 2's own covered row, nothing granted, the slot kept. */
+    *test_tz_slot()=0;
+    *test_tz_flag()=0;
+    const uint64_t granted=tz_granted;
+    const uint64_t waits=tz_waits;
+    stats.issued=2502;
+    assert(tz_before_release());
+    test_tz_request(TZ_PATH_FIND,sectors[2],positions[2],0);
+    calls=test_tz_calls;
+    assert(tz_after_join_with(tls) && test_tz_calls==calls && tz_granted==granted && tz_waits==waits);
+    assert(!*test_tz_slot() && !*test_tz_flag() && tz_live_covered==2);
+    {
+        char row[384];
+        assert(!strcmp(test_tz_last_row(row,sizeof(row)),"tick=2502 kind=covered site=0 thread=moveworker sector=-:0000000000000000 "
+            "pos=00000000,00000000,00000000 zone=0000000000000000 active=0 n=1 set=0000000000000000 draws=0"));
+    }
+    /* The slot's zone counts once it is in its sector (its live parent a sector), whatever this client's view shows. */
+    test_tz_zone(&test_tz_made,0x88103,0);
+    test_tz_classed(test_tz_made.bytes,4,TEST_TZ_IS_ZONE);
+    tz_addref(test_tz_made.bytes);   /* the slot's reference */
+    *test_tz_slot()=(int64_t)&test_tz_made;
+    *test_tz_flag()=1;
+    const uint64_t cleared=tz_cleared;
+    assert(tz_before_release() && !tz_open && tz_cleared==cleared);   /* its event has not run: no parent */
+    assert(tz_after_join_with(tls) && *test_tz_slot()==(int64_t)&test_tz_made && *test_tz_flag()==1);
+    memcpy(test_tz_made.bytes+TZ_PARENT,&sectors[1],8);   /* AddZone connected it */
+    const unsigned releases=test_tz_releases;
+    assert(tz_before_release() && tz_open && tz_cleared==cleared+1 && tz_live_early==1);
+    assert(test_tz_releases==releases+1 && !test_tz_count(&test_tz_made));
+    assert(tz_after_join_with(tls) && !*test_tz_slot() && !*test_tz_flag());
+    assert(tz_attached(test_tz_made.bytes));
+    *(uint32_t*)(test_tz_made.bytes+TZ_COMPONENT_FLAGS)=TZ_DESTROYED;
+    assert(!tz_attached(test_tz_made.bytes));   /* destroyed */
+    *(uint32_t*)(test_tz_made.bytes+TZ_COMPONENT_FLAGS)=0;
+    unsigned char *zone_parent=live_zone.bytes;
+    memcpy(test_tz_made.bytes+TZ_PARENT,&zone_parent,8);
+    assert(!tz_attached(test_tz_made.bytes));   /* a parent that is no sector */
+    memset(test_tz_made.bytes+TZ_PARENT,0,8);
+    assert(!tz_attached(test_tz_made.bytes) && !tz_attached(NULL));
+    /* A grant that finds a zone in its sector but not in this view yet: found, nothing stored. */
+    test_tz_zone(&test_tz_existing,0x77101,0);
+    test_tz_classed(test_tz_existing.bytes,5,TEST_TZ_IS_ZONE);
+    memcpy(test_tz_existing.bytes+TZ_PARENT,&sectors[0],8);
+    test_tz_result_create=(int64_t)&test_tz_existing;
+    const uint64_t found=tz_found;
+    const uint64_t stored=tz_stored;
+    stats.issued=2503;
+    assert(tz_before_release());
+    test_tz_request(TZ_PATH_FIND,sectors[0],positions[0],0);
+    assert(tz_after_join_with(tls) && tz_found==found+1 && tz_stored==stored && !*test_tz_slot() && !*test_tz_flag());
+    assert(!test_tz_count(&test_tz_existing));
+    {
+        char row[384];
+        assert(strstr(test_tz_last_row(row,sizeof(row))," zone=0000000000077101 active=1 n=1 "));
+    }
+    /* FindZoneAt's zone of the kind the stock lookup skips, or a zone of another sector: the request stays. */
+    test_tz_result_create=(int64_t)&test_tz_made;
+    test_tz_zone(&test_tz_made,0x88104,0);
+    test_tz_classed(test_tz_made.bytes,4,TEST_TZ_IS_ZONE);
+    test_tz_classed(live_zone.bytes,3,TEST_TZ_IS_ZONE|TEST_TZ_IS_SKIPPED);
+    const uint64_t covered=tz_live_covered;
+    stats.issued=2504;
+    assert(tz_before_release());
+    test_tz_request(TZ_PATH_FIND,sectors[2],positions[2],0);
+    calls=test_tz_calls;
+    assert(tz_after_join_with(tls) && test_tz_calls==calls+1 && test_tz_create_seen==1);
+    assert(tz_live_kinds==1 && tz_live_covered==covered);
+    *test_tz_slot()=0;
+    *test_tz_flag()=0;
+    test_tz_classed(live_zone.bytes,3,TEST_TZ_IS_ZONE);
+    memcpy(live_zone.bytes+TZ_PARENT,&sectors[0],8);
+    test_tz_zone(&test_tz_made,0x88105,0);
+    test_tz_classed(test_tz_made.bytes,4,TEST_TZ_IS_ZONE);
+    assert(tz_before_release());
+    test_tz_request(TZ_PATH_FIND,sectors[2],positions[2],0);
+    calls=test_tz_calls;
+    assert(tz_after_join_with(tls) && test_tz_calls==calls+1 && tz_live_kinds==1 && tz_live_covered==covered);
+    *test_tz_slot()=0;
+    *test_tz_flag()=0;
+    memcpy(live_zone.bytes+TZ_PARENT,&sectors[2],8);
+    /* An overflowing pass waits without asking FindZoneAt. */
+    const unsigned asked=test_tz_zone_at_calls;
+    const uint64_t overflow=tz_overflow;
+    stats.issued=2505;
+    assert(tz_before_release());
+    for(unsigned i=0;i<TZ_CANDIDATES+1;i++) {
+        test_tz_request(TZ_PATH_FIND,sectors[2],positions[2],0);
+    }
+    assert(tz_after_join_with(tls) && test_tz_zone_at_calls==asked && tz_overflow==overflow+1);
+    {
+        char row[384];
+        const char *text=test_tz_last_row(row,sizeof(row));
+        assert(strstr(text," kind=wait ") && strstr(text," n=257 "));
+    }
+    /* Without a TLS block (nothing to switch): asked all the same. */
+    test_tz_tls=NULL;
+    stats.issued=2506;
+    assert(tz_before_release());
+    test_tz_request(TZ_PATH_FIND,sectors[2],positions[2],0);
+    assert(tz_after_join_with(NULL) && tz_live_covered==covered+1 && !test_tz_zone_at_timed);
+    test_tz_tls=tls;
+    /* Status: the live fields. */
+    {
+        char status[1152];
+        char expect[160];
+        assert(tz_status(status,sizeof(status))>0);
+        snprintf(expect,sizeof(expect)," live=1 live_checks=%llu live_covered=%llu live_kinds=1 live_early=1",
+            (unsigned long long)tz_live_checks,(unsigned long long)tz_live_covered);
+        assert(strstr(status,expect));
+    }
+    /* Arming: 'order' installed, before the first admitted frame, on the arming thread, FindZoneAt pinned (this test
+     * image has none); an identical rerun keeps it. */
+    tz_live_reset();
+    stats.active=1;
+    stats.issued=0;
+    ui_thread=GetCurrentThreadId();
+    tz_installed=0;
+    assert(!tz_live_arm() && !strcmp(tz_stage,"live_needs_order"));
+    tz_installed=1;
+    tz_mode=TZ_OBSERVE;
+    assert(!tz_live_arm() && !strcmp(tz_stage,"live_needs_order"));
+    tz_mode=TZ_ORDER;
+    assert(!tz_live_arm() && !strcmp(tz_stage,"live_pins") && !tz_live);
+    stats.issued=1;
+    assert(!tz_live_arm() && !strcmp(tz_stage,"live_late"));
+    stats.issued=0;
+    ui_thread=GetCurrentThreadId()+1;
+    assert(!tz_live_arm() && !strcmp(tz_stage,"live_late"));
+    ui_thread=GetCurrentThreadId();
+    tz_live=1;
+    assert(tz_live_arm() && tz_live);
+    /* Back to the plain harness. */
+    test_tz_reset();
+    for(unsigned i=0;i<3;i++) {
+        *(void**)sectors[i]=NULL;
+    }
+    memset(test_tz_class_objects,0,sizeof(test_tz_class_objects));
+    test_tz_covered_at=NULL;
+    test_tz_cover=0;
+    *test_tz_flag()=0;
+    *test_tz_slot()=0;
 }
 static void test_tempzone_order(void) {
     uint64_t saved_issued=stats.issued;DWORD saved_ui=ui_thread,saved_main=main_thread;uint32_t saved_active=stats.active;
@@ -238,15 +539,27 @@ static void test_tempzone_order(void) {
         "pos=c0a00000,40e00000,3f800000 zone=0000000000088003 active=0 n=0 set=0000000000000000 draws=0"));
     assert(tz_after_join_with(tls));
     /* Status and rows at the widest values; eviction. */
-    char status[896];int n=tz_status(status,sizeof(status));assert(n>0 && strstr(status,"mode=observe installed=1 "));
+    char status[1152];
+    int n=tz_status(status,sizeof(status));
+    assert(n>0 && strstr(status,"mode=observe installed=1 "));
     assert(strstr(status," other_creates=1 other_made=0 other_in_pass=0 outside=2 "));
     tz_mode=TZ_ORDER;tz_noted=tz_rows=tz_failures=tz_finds=tz_misses=tz_creates=tz_unblocked=tz_other_creates=tz_other_made=tz_other_in_pass=tz_outside=INT64_MAX;
     tz_passes=tz_blocks=tz_opens=tz_cleared=tz_granted=tz_stored=tz_found=tz_waits=tz_overflow=tz_requests=tz_max=tz_drew=tz_unmapped=tz_gone=UINT64_MAX;
-    tz_restored=1;tz_stage="grant_exception";n=tz_status(status,sizeof(status));assert(n>0 && n+strlen("[X4LAN] NATIVE_GATE TEMPZONE_ORDER_STOP \n")<896);
+    tz_live=1;
+    tz_live_checks=UINT64_MAX;
+    tz_live_covered=UINT64_MAX;
+    tz_live_kinds=UINT64_MAX;
+    tz_live_early=UINT64_MAX;
+    tz_restored=1;
+    tz_stage="grant_exception";
+    n=tz_status(status,sizeof(status));
+    assert(n>0 && n+strlen("[X4LAN] NATIVE_GATE TEMPZONE_ORDER_STOP \n")<sizeof(status));
+    tz_live_reset();
     tz_rows=1;tz_ring[0]=(tz_row_t){UINT64_MAX,UINT64_MAX,UINT64_MAX,UINT64_MAX,{UINT32_MAX,UINT32_MAX,UINT32_MAX},UINT32_MAX,UINT32_MAX,UINT32_MAX,
         TZ_ROW_CREATE,PATH_THREAD_MOVEWORKER,WORLD_KEY_CREATED,255};
     n=tz_row(0,row,sizeof(row));assert(n>0 && n+strlen("[X4LAN] NATIVE_GATE TEMPZONE_ROW \n")<384);
     tz_rows=TZ_RING+2;assert(tz_row(1,row,sizeof(row))>0 && !strcmp(row,"index=1 evicted=1") && !tz_row(TZ_RING+2,row,sizeof(row)));
+    test_tz_live(sectors,positions,tls);
     /* Arming: a mode, before the first admitted frame, on the MoveWorker, the pathing join, the identities; pins (zero image refuses). */
     test_tz_reset();stats.active=1;boot_mode=1;boot_phase=0;stats.issued=0;ui_thread=GetCurrentThreadId();world_identity_installed=1;
     assert(!tz_arm(TZ_OFF,1) && !tz_arm(9,1) && !tz_arm(TZ_ORDER,2));stats.issued=1;assert(!tz_arm(TZ_ORDER,1));stats.issued=0;
@@ -272,7 +585,7 @@ static void test_tempzone_order(void) {
     world_identity_installed=saved_installed;path_pass_open=saved_open;
     stats.issued=saved_issued;ui_thread=saved_ui;main_thread=saved_main;stats.active=saved_active;boot_mode=saved_boot;boot_phase=saved_phase;
     stats.reason=saved_reason;stats.restored=0;
-    printf("tempzone order wrapper/park/grant/order-independence/pending/clear/overflow/observe/arming/ownership/finish/status/ABI tests PASS\n");
+    printf("tempzone order wrapper/park/grant/order-independence/pending/clear/overflow/observe/live/arming/ownership/finish/status/ABI tests PASS\n");
 }
 /* With the X4 9.00 executable: the request blocks and their four calls, the slot
  * globals, RunPass's clear, the published view index, the creator's post time,
@@ -313,6 +626,30 @@ static void test_tempzone_order_native_image(const char *path) {
     /* The one other caller: the region cell 0xee7290 (create=1 at 0xee7c7a), from 0xeea8a0, from RegionManager::Run. */
     assert(!memcmp(image+0xee7c66,"\x41\xb1\x01",3) && image[0xee7c7a]==0xe8 && 0xee7c7f+*(int32_t*)(image+0xee7c7b)==TZ_FIND);
     assert(image[0xeeb350]==0xe8 && 0xeeb355+*(int32_t*)(image+0xeeb351)==0xee7290 && image[0xef325e]==0xe8 && 0xef3263+*(int32_t*)(image+0xef325f)==0xeea8a0);
+    /* 'live' (native_gate_tempzone_live): FindZoneAt pinned; it reads the sector's live index (+0xa8), tests containment
+     * with the live 0x83b710 (Agent_UpdatePathing's own) and stamps the zone's use with 0x8439d0. A zone joins its
+     * sector at its AddTempZoneEvent: Sector vfunc21 -> AddZone -> ConnectTo, which compares the live parent (+0x70) and
+     * the connection (+0x78) before it reconnects; the creator only allocates (0x95f480), posts and stamps, and never
+     * connects. The stock lookup asks IsClass (vtable 0x11e8) for 0x6d, then 0x33. */
+    assert(tz_live_pins());
+    assert(!memcmp(image+0x785900,"\x48\x8b\x91\xa8\x00\x00\x00",7));
+    {
+        const unsigned live_calls[][2]={{0x785923,0x7c0080},{0x7859c1,0x83b710},{0x785aba,0x8439d0},{0x784ff5,0x786ac0},
+            {0x786b3c,0x3d6e50},{0x787812,0x95f480},{0x787889,0x8439d0}};
+        for(unsigned i=0;i<sizeof(live_calls)/sizeof(*live_calls);i++) {
+            unsigned at=live_calls[i][0];
+            assert(image[at]==0xe8 && at+5+*(int32_t*)(image+at+1)==live_calls[i][1]);
+        }
+        for(unsigned at=TZ_CREATE;at<TZ_CREATE+TZ_CREATE_SIZE-4;at++) {
+            assert(image[at]!=0xe8 || at+5+*(int32_t*)(image+at+1)!=0x3d6e50);   /* no ConnectTo in the creator */
+        }
+        assert(!memcmp(image+0x3d6ee0,"\x48\x3b\x5f\x70",4) && !memcmp(image+0x3d6ee6,"\x4c\x39\x7f\x78",4));
+        assert(!memcmp(image+0x785c1f,"\xba\x6d\x00\x00\x00\xff\x90\xe8\x11\x00\x00",11));
+        assert(!memcmp(image+0x785c3d,"\xba\x33\x00\x00\x00\xff\x90\xe8\x11\x00\x00",11));
+        image[TZ_ZONE_AT+0x40]^=1;
+        assert(!tz_live_pins());
+        image[TZ_ZONE_AT+0x40]^=1;
+    }
     image[TZ_FIND+0x40]^=1;assert(!tz_pins(0));image[TZ_FIND+0x40]^=1;
     image[TZ_PATH_BLOCK+0x80]^=1;assert(!tz_pins(0));image[TZ_PATH_BLOCK+0x80]^=1;
     image[TZ_CLEAR_BLOCK+0x10]^=1;assert(!tz_pins(0));image[TZ_CLEAR_BLOCK+0x10]^=1;
@@ -321,7 +658,15 @@ static void test_tempzone_order_native_image(const char *path) {
     test_tz_reset();stats.active=1;boot_mode=1;boot_phase=0;stats.issued=0;ui_thread=GetCurrentThreadId();world_identity_installed=1;
     thunk=NULL;assert(!tz_arm(TZ_ORDER,1) && !strcmp(tz_stage,"thunk"));
     thunk=make_thunk();assert(thunk && thunk_slot_ready(TZ_THUNK));unsigned char native[8];memcpy(native,image+TZ_FIND,8);
+    tz_live=1;   /* left from an earlier install */
     assert(!tz_arm(TZ_ORDER,0) && tz_arm(TZ_ORDER,1) && tz_installed && tz_owned() && tz_check() && tz_arm(TZ_ORDER,1) && !tz_arm(TZ_OBSERVE,1));
+    /* A new install starts without 'live'; armed after it, the tick check also watches FindZoneAt. */
+    assert(!tz_live);
+    assert(tz_live_arm() && tz_live && tz_check() && tz_live_arm());
+    image[TZ_ZONE_AT+0x40]^=1;
+    assert(!tz_check() && !strcmp(tz_stage,"live_changed"));
+    image[TZ_ZONE_AT+0x40]^=1;
+    tz_failures=0;
     {int32_t jump;memcpy(&jump,image+TZ_FIND+1,4);assert(image[TZ_FIND]==0xe9 && image+TZ_FIND+5+jump==thunk+TZ_THUNK+32 && !memcmp(image+TZ_FIND+5,native+5,3));
      void *continuation,*dispatch;memcpy(&continuation,thunk+TZ_THUNK+5+6,8);memcpy(&dispatch,thunk+TZ_THUNK+32+6,8);
      assert(!memcmp(thunk+TZ_THUNK,native,5) && continuation==image+TZ_FIND+5 && dispatch==(void*)tz_find);}
@@ -334,5 +679,5 @@ static void test_tempzone_order_native_image(const char *path) {
     stats.issued=saved_issued;ui_thread=saved_ui;stats.active=saved_active;boot_mode=saved_boot;boot_phase=saved_phase;
     assert(VirtualFree(image,0,MEM_RELEASE));image=prior;
     puts("tempzone order native request calls, slot globals, RunPass clear, published view index, creator post time, pins, "
-         "tamper refusals and sealed-page arm/restore verified");
+         "live lookup and connect path, tamper refusals and sealed-page arm/restore verified");
 }

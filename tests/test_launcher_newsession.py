@@ -150,5 +150,30 @@ class OwnStartTests(unittest.TestCase):
             self.assertIn('<do_all exact="0" counter="$i">', spawn)   # no fixture ships
 
 
+class CaptureFailTests(unittest.TestCase):
+    """The capture ends on its scripts' errors, but not on a start ship's equipment mod X4 cannot place (live 23 Nov:
+    x4ep1_gamestart_dlc_mini_02 as player 2, its bomber's third shield mod; the hull was made)."""
+
+    def test_a_mod_that_cannot_be_placed_does_not_end_the_capture(self):
+        from lockstep.launcher import session
+        mod = ("[=ERROR=] 7.09 Error in MD cue md.X4LAN_SessionHulls.Create: Evaluated EquipmentModsDefinition ware "
+               "'mod_shield_capacity_01_mk1' cannot be applied to any shield group")
+        made = "[X4LAN] SESSION_HULLS created=1 failed="
+        self.assertFalse(session.capture_failed(mod + chr(10) + made))
+        other = "[=ERROR=] 7.09 Error in MD cue md.X4LAN_SessionHulls.Create: Property lookup failed: $ship.sector"
+        self.assertTrue(session.capture_failed(mod + chr(10) + other))
+        self.assertTrue(session.capture_failed("[X4LAN] SESSION_HULL_FAILED slot=2 place=zone001 found=0"))
+        self.assertFalse(session.capture_failed("[X4LAN] NATIVE_SNAPSHOT SAVE_REQUEST time=7.1"))
+
+    def test_the_lane_tools_fail_pattern_agrees(self):
+        import re
+        import native_gate_session_start as start
+        spec = {'base_start': 'x4ep1_gamestart_discover', 'slots': {'2': {}}}
+        command = start.capture_command(spec, 'OVERLAY', 'COLLECT')
+        fail = re.search(r'--fail-on "([^"]+)"', command).group(1)
+        self.assertIsNone(re.search(fail, "Error in MD cue md.X4LAN_SessionHulls.Create: Evaluated EquipmentModsDefinition ware 'x'"))
+        self.assertIsNotNone(re.search(fail, "Error in MD cue md.X4LAN_SessionHulls.Create: Property lookup failed"))
+
+
 if __name__ == '__main__':
     unittest.main()

@@ -743,6 +743,7 @@ D.EXCLUDED={
  {'native_gate_shape_lifetimes','shape lifetime rows (diagnostic)'},
  {'native_gate_player_orders_capture','orders UI capture: excluded by the order block of piloting (one owner of the order menus)'},
  {'native_gate_safe_pos_order','experiment: the GetSafePos solver boxes sorted at its entry (hot join long soak A/B pending)'},
+ {'native_gate_tempzone_live','candidate default (Windows; with tempzone_order order): tempzone grants by the live zones, not the drawn view (mission sweep 23 Nov rid split); live run pending, no Linux twin'},
 }
 -- Settings of a feature with the probe's own value when absent (no session default needed). {'key','why'}.
 D.TUNING={

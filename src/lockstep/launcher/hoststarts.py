@@ -39,6 +39,29 @@ def name_ref(text):
     return (int(m.group(1)), int(m.group(2))) if m else None
 
 
+# Starts the mission sweep's session tools can capture (native_gate_gamestarts: the docked and seated forms, a sector's
+# centre, library loadouts, equipment mods and crew, the Pirate start without its cutscene refusal) that no hosted game
+# has shown yet: the Host form offers them once a live hosted run has (until then x4ls new-session takes them).
+HOST_UNPROVEN_STARTS = {'x4ep1_gamestart_pirate1': 'fullscreen plot cutscene at start (observed); not offered for hosted games yet'}
+
+
+def unproven(gamestarts, rec):
+    """Why a start the session tools take is not offered for hosting yet (HOST_UNPROVEN_STARTS), or None."""
+    if rec['id'] in HOST_UNPROVEN_STARTS:
+        return HOST_UNPROVEN_STARTS[rec['id']]
+    form = gamestarts.base_form(rec) if hasattr(gamestarts, 'base_form') else 'space'
+    loc = rec['player'].get('location', {})
+    ship = rec['player'].get('ship', {})
+    if form != 'space':
+        kind = loc.get('kind', form)
+        return f"player starts {kind} (the capture's {form} form is not offered for hosted games yet)"
+    if hasattr(gamestarts, 'sector_centre') and gamestarts.sector_centre(loc):
+        return 'location without a zone (a sector centre: not offered for hosted games yet)'
+    if ship.get('loadout_ref') or ship.get('mods') or ship.get('people'):
+        return "its ship's library loadout, mods or crew (parts the hosted games' reader does not know yet)"
+    return None
+
+
 def table(cat, names=None, mode='coop', log=print):
     """(rows, refused) of a start catalog (native_gate_gamestarts.Catalog): rows are the starts a hosted game can give
     every player, DEFAULT first and then in the game's own order, each {id, page, line, label, story}; refused is
@@ -55,7 +78,7 @@ def table(cat, names=None, mode='coop', log=print):
         klass, reasons = gamestarts.classify(rec)
         if klass == '-':
             continue
-        why = gamestarts.session_base_refusal(rec) or gamestarts.per_player_refusal(rec, world=True)
+        why = gamestarts.session_base_refusal(rec) or gamestarts.per_player_refusal(rec, world=True) or unproven(gamestarts, rec)
         tpl = None
         if not why:
             try:

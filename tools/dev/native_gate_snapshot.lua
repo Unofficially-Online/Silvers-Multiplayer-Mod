@@ -5,6 +5,12 @@ local ffi=require('ffi');local C=ffi.C
 ffi.cdef[[bool IsPlayerValid(void);bool IsGamePaused(void);double GetCurrentGameTime(void);
 bool IsSaveListLoadingComplete(void);void ReloadSaveList(void);const char* GetSaveFolderPath(void);
 bool IsFullscreenCutsceneActive(void);const char* GetGameStartName(void);]]
+-- The undock step's calls (the docked menu's Undock button, the flight assist key), each declared on its own: X4's UI
+-- may have declared them already.
+for _,line in ipairs({'typedef uint64_t UniverseID;','UniverseID GetPlayerOccupiedShipID(void);',
+  'const char* UndockPlayerShip(bool checkonly);','bool IsFlightAssistActive(void);','void ToggleFlightAssist();'}) do
+ pcall(ffi.cdef,line)
+end
 local path=ffi.string(C.GetSaveFolderPath()):gsub('\\','/'):gsub('/+$','')
 assert(cfg.test_profile=='45841' and path:sub(-#'/45841/save')=='/45841/save','snapshot outside disposable profile')
 assert(cfg.enabled==false,'snapshot requires disabled multiplayer gameplay')
@@ -27,12 +33,150 @@ assert(hulls==nil or (type(hulls)=='number' and hulls%1==0 and hulls>=1 and hull
 local fixed=cfg.native_gate_snapshot_fixed~=false and assert(package.loadlib('./extensions/x4_lan_lab/native/x4lan_fixedtick_64.dll','luaopen_x4lan_fixedtick'))() or nil
 local owner,spawned,ready,refreshed,saving,done,inspecting,nearby
 local hulls_raised,hulls_count,save_wait
+-- Optional: a start whose player stands on a station beside a ship its start docks there (native_gate_session_start.py
+-- base form 'seat'): the overlay's generated MD X4LAN_SessionSeat seats the player in that ship (X4's teleport_player)
+-- before the fixture is spawned beside the station. The value is that ship's macro.
+local seat=cfg.native_gate_snapshot_seat
+assert(seat==nil or (type(seat)=='string' and seat:match('^[a-z0-9_]+$')),'invalid snapshot seat macro')
+local SEAT_FROM=5        -- game seconds: the start scripts make the ship in their first seconds
+local SEAT_LIMIT=60      -- game seconds of asking: no such ship by then stops the capture
+local SEAT_EVERY=2       -- game seconds between two asks
+local SEAT_SETTLE=2      -- game seconds after the seat before the fixture
+local seat_waited=0      -- game seconds spent asking; a fullscreen cutscene in between (frame() skips it) does not count
+local seat_last
+local seat_asked
+local seat_answer
+local seated
+-- Optional (base forms 'docked' and 'seat', with the seat): the player's ship then leaves the station by X4's own undock,
+-- the docked menu's Undock button (UndockPlayerShip), and the session starts in open space just outside the start's
+-- station. 23 Nov 2026, live: a session that began docked stopped at its first tick (the trade start, reason 155
+-- authority_lost: the gate's first pass needs X4's flight authority test 0xd8dd50, the Agent flying the ship or flight
+-- control off with flight assist on, and a docked ship is not flying), and the fixture of a docked player lay 6 km off
+-- at 'inzone' attention (intro, tutorial, scientist, terran2). Out of the station, the fixture waits 2-3 km away at
+-- 'nearby' as in every space start, and the gate begins from the state it begins from in those.
+local undock=cfg.native_gate_snapshot_undock==true
+local UNDOCK_EVERY=5       -- game seconds between two undock asks while the ship is still docked
+local UNDOCK_LIMIT=90      -- game seconds of asking: a ship still in the station by then stops the capture
+local UNDOCK_SETTLE=10     -- game seconds after the ship is out (X4 flies it clear of the dock) before the fixture
+local ASSIST_SETTLE=3      -- game seconds after the flight assist key for the assist to be on
+local undock_waited=0
+local undock_last
+local undock_asked
+local undock_answer        -- UndockPlayerShip's last answer ('granted' once the undock goes)
+local free_asked
+local free_answer          -- MD X4LAN_SessionSeat Free: 1 = the ship is not docked and its parent is a zone
+local undocked             -- game time the ship was out
+local assist_toggled       -- game time the flight assist key was pressed (once)
+-- Every stage the capture waits on has a row (WAIT stage=NAME), when the stage begins and every WAIT_EVERY game seconds
+-- while it lasts, so a capture that hangs names its stage (23 Nov 2026: the intro start's capture waited 900 s after
+-- GAMESTART without a word). The fixture MD has FIXTURE_LIMIT game seconds to answer the Spawn.
+local WAIT_EVERY=30
+local FIXTURE_LIMIT=60
+local wait_stage
+local wait_logged
+local spawn_asked
+local ready_count
+local refused
 local function log(s) DebugError('[X4LAN] NATIVE_SNAPSHOT '..s) end
+local function waiting(stage,detail)
+ local time=C.GetCurrentGameTime()
+ if stage==wait_stage and time<wait_logged+WAIT_EVERY then
+  return
+ end
+ wait_stage=stage
+ wait_logged=time
+ log('WAIT stage='..stage..' time='..string.format('%.17g',time)..(detail and ' '..detail or ''))
+end
 RegisterEvent('X4LAN_SessionHulls.Ready',function(_,count) hulls_count=tonumber(count) or -1 end)
+RegisterEvent('X4LAN_SessionSeat.Seated',function(_,answer) seat_answer=tonumber(answer) or 0 end)
+RegisterEvent('X4LAN_SessionSeat.Free',function(_,answer) free_answer=tonumber(answer) or 0 end)
+-- The seat step of frame(): true while the player is not seated (and settled) yet.
+local function seating(time)
+ if not seat or (seated and time>=seated+SEAT_SETTLE) then
+  return false
+ end
+ if seated or time<SEAT_FROM then
+  waiting(seated and 'seat_settle' or 'start')
+  return true
+ end
+ if seat_last then
+  seat_waited=seat_waited+math.min(time-seat_last,SEAT_EVERY)
+ end
+ seat_last=time
+ if seat_answer==1 then
+  seated=time
+  log('SEATED macro='..seat..' time='..string.format('%.17g',time))
+  return true
+ end
+ assert(seat_waited<SEAT_LIMIT,'no ship '..seat..' of the player to seat it in')
+ waiting('seat','ship='..seat..' answer='..tostring(seat_answer))
+ if not seat_asked or time>=seat_asked+SEAT_EVERY then
+  seat_asked=time
+  seat_answer=nil
+  AddUITriggeredEvent('X4LAN_SessionSeat','Seat',{macro=seat})
+ end
+ return true
+end
+-- The undock step of frame(), after the seat: true while the player's ship is not out of the station and settled.
+local function undocking(time)
+ if not undock then
+  return false
+ end
+ if undocked then
+  if time<undocked+UNDOCK_SETTLE then
+   waiting('undock_settle')
+   return true
+  end
+  if C.IsFlightAssistActive() then
+   return false
+  end
+  -- out and clear, flight assist off: X4's own flight assist toggle once (the key a person presses), then the check again
+  if not assist_toggled then
+   assist_toggled=time
+   log('ASSIST_TOGGLE time='..string.format('%.17g',time))
+   C.ToggleFlightAssist()
+   return true
+  end
+  assert(time<assist_toggled+ASSIST_SETTLE,'flight assist stays off after the undock')
+  waiting('assist','the flight assist key was pressed; the assist is not on yet')
+  return true
+ end
+ if undock_last then
+  undock_waited=undock_waited+math.min(time-undock_last,UNDOCK_EVERY)
+ end
+ undock_last=time
+ if free_answer==1 then
+  undocked=time
+  log('UNDOCKED time='..string.format('%.17g',time)..' answer='..tostring(undock_answer))
+  waiting('undock_settle')
+  return true
+ end
+ assert(undock_waited<UNDOCK_LIMIT,'the player ship is not out of the station (undock '..tostring(undock_answer)..
+  ', free '..tostring(free_answer)..')')
+ local ship=C.GetPlayerOccupiedShipID()
+ local docked=tonumber(ship)~=0 and GetComponentData(ConvertStringToLuaID((tostring(ship):gsub('ULL$',''))),'isdocked')
+ if docked and undock_answer~='granted' and (not undock_asked or time>=undock_asked+UNDOCK_EVERY) then
+  undock_asked=time
+  undock_answer=ffi.string(C.UndockPlayerShip(false))
+  log('UNDOCK_ASK answer='..undock_answer..' time='..string.format('%.17g',time))
+ end
+ if not free_asked or time>=free_asked+SEAT_EVERY then
+  free_asked=time
+  free_answer=nil
+  AddUITriggeredEvent('X4LAN_SessionSeat','Free',{})
+ end
+ waiting('undock','docked='..tostring(docked)..' undock='..tostring(undock_answer)..' free='..tostring(free_answer))
+ return true
+end
 RegisterEvent('X4LAN_NativeGate.Ready',function(_,count)
  -- a player session's capture has no fixture (native_gate_snapshot_no_fixture: native_gate_scenarios.capture_battle_md)
- assert(tonumber(count)==12 or (cfg.native_gate_snapshot_no_fixture==true and tonumber(count)==0),'snapshot fixture incomplete');ready=C.GetCurrentGameTime()
- log('ACTORS_READY time='..string.format('%.17g',ready))
+ ready_count=tonumber(count)
+ ready=C.GetCurrentGameTime()
+ log('ACTORS_READY count='..tostring(ready_count)..' time='..string.format('%.17g',ready))
+end)
+-- The capture copy of the fixture MD answers a Spawn its guard refuses (native_gate_scenarios.FIXTURE_REFUSED).
+RegisterEvent('X4LAN_NativeGate.Refused',function(_,why)
+ refused=tostring(why)
 end)
 RegisterEvent('gameSaved',function(_,success)
  if saving and not done then
@@ -44,9 +188,15 @@ RegisterEvent('X4LAN_NativeGate.Attention',function(_,count) nearby=tonumber(cou
 local function frame()
  if done then return end
  if fixed and not owner then owner=assert(fixed.start('fixed60'));log('FIXED60 armed') end
- if not C.IsPlayerValid() then return end
+ if not C.IsPlayerValid() then
+  waiting('player','X4 has no valid player yet')
+  return
+ end
  -- Story starts may open with a fullscreen intro; spawn and inspect only outside it.
- if C.IsFullscreenCutsceneActive() then return end
+ if C.IsFullscreenCutsceneActive() then
+  waiting('cutscene','a fullscreen cutscene runs')
+  return
+ end
  local time=C.GetCurrentGameTime()
  first=first or time
  if from_save then
@@ -63,34 +213,68 @@ local function frame()
   end
   assert(ready or time<spawned+30,'the loaded save gave no fixture (no player ship, or no X4LAN_NativeGate Spawn state)')
  end
+ if not spawned and seating(time) then return end
+ if not spawned and undocking(time) then return end
  if not spawned and time>=5 then
   local started=ffi.string(C.GetGameStartName())
   assert(gamestart==nil or started==gamestart,'snapshot gamestart mismatch '..started)
   log('GAMESTART id='..started..' time='..string.format('%.17g',time))
-  spawned=true;AddUITriggeredEvent('X4LAN_NativeGate','Spawn',{});return
+  spawned=true
+  spawn_asked=time
+  AddUITriggeredEvent('X4LAN_NativeGate','Spawn',{})
+  return
  end
- if not ready or time<ready+2 or saving then return end
+ if not spawned then
+  waiting('start','the fixture is asked for at game second 5')
+  return
+ end
+ assert(not refused,'the fixture MD refused the Spawn: '..tostring(refused))
+ if not ready then
+  waiting('fixture','Spawn asked'..(spawn_asked and ' at '..string.format('%.17g',spawn_asked) or '')..', no Ready yet')
+  assert(not spawn_asked or time<spawn_asked+FIXTURE_LIMIT,'the fixture MD gave no answer to the Spawn in '..FIXTURE_LIMIT..
+   ' s (its guard: the start module and a player ship)')
+  return
+ end
+ assert(ready_count==12 or (cfg.native_gate_snapshot_no_fixture==true and ready_count==0),'snapshot fixture incomplete: '..tostring(ready_count)..' of 12')
+ if time<ready+2 then
+  waiting('fixture_settle')
+  return
+ end
+ if saving then
+  waiting('saved','the save was asked for; no gameSaved yet')
+  return
+ end
  if not inspecting then inspecting=true;AddUITriggeredEvent('X4LAN_NativeGate','InspectAttention',{});return end
- if nearby==nil then return end
- assert(nearby==12 or (cfg.native_gate_snapshot_no_fixture==true and nearby==0),'snapshot requires all 12 actors at nearby attention')
+ if nearby==nil then
+  waiting('attention','InspectAttention asked; no answer yet')
+  return
+ end
+ assert(nearby==12 or (cfg.native_gate_snapshot_no_fixture==true and nearby==0),'snapshot requires all 12 actors at nearby attention (nearby='..tostring(nearby)..')')
  if hulls then
   assert(hulls_raised or hulls_count==nil,'session hulls answered before the request')
   if not hulls_raised then
    hulls_raised=true;log('HULLS_REQUEST count='..hulls)
    AddUITriggeredEvent('X4LAN_SessionHulls','Create',{count=hulls});return
   end
-  if hulls_count==nil then return end
+  if hulls_count==nil then
+   waiting('hulls','Create asked for '..hulls..'; no Ready yet')
+   return
+  end
   assert(hulls_count==hulls,'session hulls incomplete: '..tostring(hulls_count)..' of '..hulls)
   if not refreshed then log('HULLS_READY count='..hulls) end
  end
  if not refreshed then C.ReloadSaveList();refreshed=true;return end
- if not C.IsSaveListLoadingComplete() then return end
+ if not C.IsSaveListLoadingComplete() then
+  waiting('savelist','the save list is loading')
+  return
+ end
  for _,entry in pairs(GetSaveList({[slot]=true}) or {}) do assert(entry.filename~=slot,'snapshot slot occupied') end
  -- A story start can open with talk during which X4 refuses a save (the Terran cadet's wingmate speaks from second 6):
  -- wait for it to end, at most 180 s of game time.
  if not IsSavingPossible(false) then
   if not save_wait then save_wait=time;log('SAVE_WAIT time='..string.format('%.17g',time)) end
   assert(time<save_wait+180,'native saving unavailable')
+  waiting('save_possible','X4 allows no save yet')
   return
  end
  if not C.IsGamePaused() then Pause() end

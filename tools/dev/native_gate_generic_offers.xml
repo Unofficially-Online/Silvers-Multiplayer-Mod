@@ -1,0 +1,28 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Every player's own generic offers (#57; native_gate_missions_per_player_offers, a session default: this patch ships
+     with md/setup.xml's player groups, tools/dev/native_gate_player_groups.xml, whose global.$X4LAN_Players it reads).
+
+     X4's generic missions manager (md/genericmissions.xml) offers at most $SectorLimit (7) generic missions per sector,
+     counted over every offer and mission it tracks ($MissionCues). In a session each player's own selection runs for
+     that player (player 1's outside every slot scope, player k's inside slot k's scope: MD SlotOffers,
+     tools/dev/native_gate_ui_replay.xml), and the gate gives what it makes to that player (lockstep_mission_owners.h).
+     The limit stayed the sector's: two players in one sector shared its seven, and a session's first sector, full from
+     the save, gave player 2 none (live 1 Dec 2026, mission_sweep.py offers: 18 offers of the save, gms=8 limit=7, no
+     new offer for either player). Here each tracked mission notes whose selection made it ($X4LAN_Owner: the player
+     entity of the selection's frame) and a selection counts its own player's only; an untagged one (made before the
+     session, around the start's player) is player 1's. So each player has the stock seven in a sector, as player 1 has
+     in a stock game. Without the gate the player list never exists and every line is the stock behaviour.
+     Our own lines only; the stock script is patched in memory by X4's own diff loading, never on disk. -->
+<diff>
+ <add sel="/mdscript/cues/cue[@name='Manager']/cues/cue[@name='SelectMission']/actions">
+  <do_if value="global.$X4LAN_Players?">
+   <set_value name="$X4LAN_Owner" exact="player.entity"/>
+  </do_if>
+ </add>
+ <add sel="/mdscript/cues/cue[@name='Manager']/cues/cue[@name='SelectMission']/cues/cue[@name='SelectMission_GM_Signal_Cue']/actions/do_elseif/do_if/append_to_list" pos="after">
+  <do_if value="global.$X4LAN_Players? and @$X4LAN_Owner">
+   <set_value name="$MissionCue.$X4LAN_Owner" exact="$X4LAN_Owner"/>
+  </do_if>
+ </add>
+ <replace sel="/mdscript/cues/cue[@name='Manager']/cues/cue[@name='EvaluateSectorMissions']/actions/do_all/do_if/do_if/@value">@$MissionCues.{$i}.$OfferObject.hascontext.{$Sector} and (not global.$X4LAN_Players? or (@$MissionCues.{$i}.$X4LAN_Owner or @global.$X4LAN_Players.{1}) == player.entity)</replace>
+</diff>

@@ -1,0 +1,207 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Plan op tutorial_take (tools/dev/native_gate_bot_op_tutorial_take.lua; canonical, a test fixture): the player under
+     test takes one of X4's in-game tutorials. The Lua op signals the galaxy inside that player's slot scope with the
+     generation open (S.slot_signal), so this instance is that player's and `player` here is that player on every
+     client.
+
+     Each in-game tutorial (base/md/tutorial_*.xml) is a static tree: its cue Trigger offers it from player.computer,
+     and its cue Tutorial begins it when it is signalled (what the stock briefing's accept does) or when player.entity
+     is signalled 'start' with the tutorial's cue Start. Neither has a stock UI path in 9.00 that the sweep can use, so
+     this cue does the one or the other ($Via 'accept' or 'start'), after it has looked at what the tutorial's own start
+     checks and its first steps need (the needs in the row). With $Give, the consumables those checks ask for are put
+     into the player's ship or suit first. Nothing later in the tutorial is skipped: its own Tutorial cue runs as a
+     person's accept runs it, and starting it aborts any other tutorial (md.Tutorials.NewTutorialTriggered), so this
+     cue refuses while another one runs.
+
+     The tutorial's tree is not this instance's: it is the stock static tree. This cue's frame is slot k's, so the cue
+     Tutorial's actions (signalled at once, nested in this frame) run as slot k, create_mission among them. Its later
+     frames are slot k's because the Lua op claims the mission the take made (its cue Start, the tree's root) for slot k
+     right after the signal returns (gate.mpp_claim, as a replayed accept claims its offer); the op's own row names the
+     claim and the owner. The stock cue Tutorial also runs cancel_conversation actor=$Guide, and $Guide is the
+     player.computer the cue Trigger saw (slot 1's in a session): a take ends a conversation slot 1 has open with its
+     ship computer.
+
+     Rows: MT_TUTORIAL_TAKE result=taken|unknown|active|busy|no_offer, the needs; 3 s after a take MT_TUTORIAL_BEGUN
+     result=begun|not_begun (not_begun: a start check of the tutorial removed the mission, or the signal was not heard).
+     begun says only that the mission exists; which player owns it is the op's row (claim=1 owner=K). -->
+<mdscript name="X4LAN_BotTutorialTake" xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance" xsi:noNamespaceSchemaLocation="md.xsd">
+ <cues>
+  <cue name="TutorialTake" instantiate="true" namespace="this">
+   <conditions>
+    <event_object_signalled object="player.galaxy" param="'x4lan_tutorial_take'"/>
+   </conditions>
+   <actions>
+    <set_value name="$Slot" exact="event.param2"/>
+    <set_value name="$Name" exact="event.param3.{1}"/>
+    <set_value name="$Give" exact="event.param3.{2} == 1"/>
+    <set_value name="$Via" exact="event.param3.{3}"/>
+    <set_value name="$SlotShip" exact="event.param3.{4}"/>
+    <!-- what GIVE puts in, of each consumable -->
+    <set_value name="$GiveAmount" exact="2"/>
+    <!-- Tutorial_stations_shipyard refuses to begin with less money than this -->
+    <set_value name="$ShipyardFunds" exact="500000000Cr"/>
+    <!-- Tutorial_modes wants a friendly station this near the player -->
+    <set_value name="$ModesStationRange" exact="40km"/>
+    <!-- Tutorial_captureship looks this far for an ownerless ship -->
+    <set_value name="$CaptureRange" exact="25km"/>
+    <!-- MD tables take no string keys: the tutorials are a list of [script name, cue Start, cue Tutorial] -->
+    <set_value name="$Tutorials"
+               exact="[['Tutorial_boarding', md.Tutorial_boarding.Start, md.Tutorial_boarding.Tutorial],
+                 ['Tutorial_captureship', md.Tutorial_captureship.Start, md.Tutorial_captureship.Tutorial],
+                 ['Tutorial_crew', md.Tutorial_crew.Start, md.Tutorial_crew.Tutorial],
+                 ['Tutorial_deploy', md.Tutorial_deploy.Start, md.Tutorial_deploy.Tutorial],
+                 ['Tutorial_flight', md.Tutorial_flight.Start, md.Tutorial_flight.Tutorial],
+                 ['Tutorial_inputdev', md.Tutorial_inputdev.Start, md.Tutorial_inputdev.Tutorial],
+                 ['Tutorial_map', md.Tutorial_map.Start, md.Tutorial_map.Tutorial],
+                 ['Tutorial_map_advanced', md.Tutorial_map_advanced.Start, md.Tutorial_map_advanced.Tutorial],
+                 ['Tutorial_map_missions', md.Tutorial_map_missions.Start, md.Tutorial_map_missions.Tutorial],
+                 ['Tutorial_map_trading', md.Tutorial_map_trading.Start, md.Tutorial_map_trading.Tutorial],
+                 ['Tutorial_mining', md.Tutorial_mining.Start, md.Tutorial_mining.Tutorial],
+                 ['Tutorial_modes', md.Tutorial_modes.Start, md.Tutorial_modes.Tutorial],
+                 ['Tutorial_platform', md.Tutorial_platform.Start, md.Tutorial_platform.Tutorial],
+                 ['Tutorial_resupply', md.Tutorial_resupply.Start, md.Tutorial_resupply.Tutorial],
+                 ['Tutorial_spacesuit', md.Tutorial_spacesuit.Start, md.Tutorial_spacesuit.Tutorial],
+                 ['Tutorial_stations_building', md.Tutorial_stations_building.Start, md.Tutorial_stations_building.Tutorial],
+                 ['Tutorial_stations_operations', md.Tutorial_stations_operations.Start, md.Tutorial_stations_operations.Tutorial],
+                 ['Tutorial_stations_shipyard', md.Tutorial_stations_shipyard.Start, md.Tutorial_stations_shipyard.Tutorial]]"/>
+    <set_value name="$StartCue" exact="null"/>
+    <set_value name="$TutorialCue" exact="null"/>
+    <set_value name="$Running" exact="null"/>
+    <do_for_each name="$Entry" in="$Tutorials">
+     <do_if value="$Entry.{1} == $Name">
+      <set_value name="$StartCue" exact="$Entry.{2}"/>
+      <set_value name="$TutorialCue" exact="$Entry.{3}"/>
+     </do_if>
+     <do_elseif value="@$Entry.{2}.hasmission">
+      <set_value name="$Running" exact="$Entry.{1}"/>
+     </do_elseif>
+    </do_for_each>
+
+    <!-- whether the take can be made: the tutorial known, not running already, no other running, its offer there and
+         its cue Tutorial waiting for the accept -->
+    <set_value name="$Result" exact="'taken'"/>
+    <do_if value="not $StartCue">
+     <set_value name="$Result" exact="'unknown'"/>
+    </do_if>
+    <do_elseif value="$StartCue.hasmission">
+     <set_value name="$Result" exact="'active'"/>
+    </do_elseif>
+    <do_elseif value="$Running">
+     <set_value name="$Result" exact="'busy'"/>
+    </do_elseif>
+    <do_elseif value="(not $StartCue.hasmissionoffer) or ($TutorialCue.state != cuestate.waiting)">
+     <set_value name="$Result" exact="'no_offer'"/>
+    </do_elseif>
+
+    <set_value name="$Ship" exact="player.ship"/>
+    <set_value name="$Given" exact="''"/>
+    <!-- the consumables the tutorial's start checks ask for, before the take -->
+    <do_if value="$Result == 'taken' and $Give">
+     <do_if value="$Name == 'Tutorial_deploy' and @$Ship.isoperational and not $Ship.ammostorage.{deployablecategory.satellite}.count">
+      <add_ammo object="$Ship" macro="macro.eq_arg_satellite_01_macro" amount="$GiveAmount"/>
+      <set_value name="$Given" exact="$Given + ' satellites'"/>
+     </do_if>
+     <do_if value="$Name == 'Tutorial_mining' and @$Ship.isoperational and not $Ship.ammostorage.{deployablecategory.resourceprobe}.count">
+      <add_ammo object="$Ship" macro="macro.eq_arg_resourceprobe_01_macro" amount="$GiveAmount"/>
+      <set_value name="$Given" exact="$Given + ' probes'"/>
+     </do_if>
+     <do_if value="$Name == 'Tutorial_captureship' and not player.entity.inventory.{ware.software_scannerobjectmk3}.count">
+      <add_inventory entity="player.entity" ware="ware.software_scannerobjectmk3" exact="1"/>
+      <set_value name="$Given" exact="$Given + ' scanner'"/>
+     </do_if>
+    </do_if>
+
+    <!-- the needs: what every tutorial's first steps want (seated in an undocked ship of the player's, no suit), then
+         what this tutorial's own start checks look at -->
+    <set_value name="$Needs" exact="'ship=%s suit=%s seated=%s docked=%s owned=%s'.[@$Ship.idcode, @$Ship.isclass.spacesuit, @player.occupiedship.idcode, @$Ship.dock != null, @$Ship.isplayerowned]"/>
+    <do_if value="$Name == 'Tutorial_deploy'">
+     <set_value name="$Needs" exact="$Needs + ' satellites=' + @$Ship.ammostorage.{deployablecategory.satellite}.count"/>
+    </do_if>
+    <do_elseif value="$Name == 'Tutorial_mining'">
+     <set_value name="$MiningWeaponCount" exact="0"/>
+     <do_if value="@$Ship.isoperational">
+      <find_object_component groupname="$MiningWeapons" object="$Ship" weapontype="mining"/>
+      <set_value name="$MiningWeaponCount" exact="$MiningWeapons.count"/>
+     </do_if>
+     <set_value name="$Needs" exact="$Needs + ' probes=' + @$Ship.ammostorage.{deployablecategory.resourceprobe}.count + ' mining_weapons=' + $MiningWeaponCount"/>
+    </do_elseif>
+    <do_elseif value="$Name == 'Tutorial_modes' or $Name == 'Tutorial_platform'">
+     <set_value name="$NearestStation" exact="null"/>
+     <create_list name="$FriendlyStations"/>
+     <do_if value="player.sector">
+      <find_station name="$FriendlyStations" space="player.sector" multiple="true">
+       <match owner="[faction.player, faction.xenon, faction.ownerless]" negate="true"/>
+       <match_relation_to faction="faction.player" comparison="ge" relation="neutral"/>
+      </find_station>
+     </do_if>
+     <do_for_each name="$Station" in="$FriendlyStations">
+      <do_if value="not $NearestStation or player.entity.distanceto.{$Station} lt player.entity.distanceto.{$NearestStation}">
+       <set_value name="$NearestStation" exact="$Station"/>
+      </do_if>
+     </do_for_each>
+     <set_value name="$NearestDistance" exact="-1"/>
+     <do_if value="$NearestStation">
+      <set_value name="$NearestDistance" exact="player.entity.distanceto.{$NearestStation}"/>
+     </do_if>
+     <set_value name="$Needs" exact="$Needs + ' friendly_stations=' + $FriendlyStations.count + ' nearest_m=' + $NearestDistance + ' within_modes_range=' + ($NearestStation != null and $NearestDistance le $ModesStationRange)"/>
+    </do_elseif>
+    <do_elseif value="$Name == 'Tutorial_map_advanced' or $Name == 'Tutorial_map_trading'">
+     <find_ship_by_true_owner name="$PilotedShips" faction="faction.player" hascontrolentity="controlpost.aipilot" space="player.galaxy" multiple="true"/>
+     <set_value name="$Needs" exact="$Needs + ' ai_piloted_ships=' + $PilotedShips.count"/>
+    </do_elseif>
+    <do_elseif value="$Name == 'Tutorial_resupply'">
+     <find_ship_by_true_owner name="$OwnShips" faction="faction.player" space="player.galaxy" multiple="true"/>
+     <set_value name="$FleetResuppliers" exact="0"/>
+     <do_for_each name="$OwnShip" in="$OwnShips">
+      <do_if value="$OwnShip.type == shiptype.resupplier and ($OwnShip.commander or $OwnShip.subordinates.count)">
+       <set_value name="$FleetResuppliers" operation="add"/>
+      </do_if>
+     </do_for_each>
+     <set_value name="$Needs" exact="$Needs + ' fleet_resuppliers=' + $FleetResuppliers"/>
+    </do_elseif>
+    <do_elseif value="$Name == 'Tutorial_spacesuit'">
+     <set_value name="$Needs" exact="$Needs + ' in_open_zone=' + (@$Ship.parent.isclass.zone and not @$Ship.parent.isclass.highway)"/>
+    </do_elseif>
+    <do_elseif value="$Name == 'Tutorial_stations_shipyard'">
+     <find_station name="$OwnStations" space="player.galaxy" multiple="true" owner="faction.player"/>
+     <set_value name="$Needs" exact="$Needs + ' funds_ok=' + (player.money ge $ShipyardFunds) + ' player_stations=' + $OwnStations.count"/>
+    </do_elseif>
+    <do_elseif value="$Name == 'Tutorial_captureship'">
+     <set_value name="$Ownerless" exact="null"/>
+     <do_if value="player.sector">
+      <find_ship_by_true_owner name="$Ownerless" faction="faction.ownerless" owner="faction.ownerless" space="player.sector" multiple="false">
+       <match_distance object="player.entity" max="$CaptureRange"/>
+      </find_ship_by_true_owner>
+     </do_if>
+     <set_value name="$Needs" exact="$Needs + ' ownerless_ship=' + ($Ownerless != null) + ' scanner=' + player.entity.inventory.{ware.software_scannerobjectmk3}.count + ' marines=' + @player.occupiedship.people.{entityrole.marine}.count"/>
+    </do_elseif>
+
+    <!-- the take: as the stock briefing's accept does it (the cue Tutorial signalled at once, so its start checks run
+         in this frame, as this player), or by the script's own start signal -->
+    <do_if value="$Result == 'taken'">
+     <do_if value="$Via == 'start'">
+      <signal_objects object="player.entity" param="'start'" param2="$StartCue"/>
+     </do_if>
+     <do_else>
+      <signal_cue_instantly cue="$TutorialCue"/>
+     </do_else>
+    </do_if>
+    <debug_text text="'[X4LAN] MT_TUTORIAL_TAKE tutorial=%s result=%s via=%s slot=%s running=%s given=%s %s player=%s same_ship=%s time=%s'.[$Name, $Result, $Via, $Slot, $Running, $Given, $Needs, player.entity, $SlotShip == $Ship, player.age]"/>
+   </actions>
+   <cues>
+    <cue name="TutorialTake_Begun">
+     <delay exact="3s"/>
+     <actions>
+      <do_if value="$Result == 'taken'">
+       <set_value name="$Begun" exact="'not_begun'"/>
+       <do_if value="$StartCue.hasmission">
+        <set_value name="$Begun" exact="'begun'"/>
+       </do_if>
+       <debug_text text="'[X4LAN] MT_TUTORIAL_BEGUN tutorial=%s result=%s tutorial_cue=%s offer=%s slot=%s player=%s time=%s'.[$Name, $Begun, $TutorialCue.state, $StartCue.hasmissionoffer, $Slot, player.entity, player.age]"/>
+      </do_if>
+     </actions>
+    </cue>
+   </cues>
+  </cue>
+ </cues>
+</mdscript>

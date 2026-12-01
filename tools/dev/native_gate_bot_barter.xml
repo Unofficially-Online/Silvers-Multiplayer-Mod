@@ -1,0 +1,58 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Test cheats of the mission bot's barter rule (tools/dev/native_gate_bot_barter.lua; raised with ctx.cheat, a
+     person's UI event: applied on every client in the scope of the player whose bot raised it). They act on the ship
+     the event names, never on player.ship, so that player 2's bot fills player 2's hold.
+     BotBarterGive    the wares a barter station asks for into the ship's hold, at most what its storage of the ware's
+                      type still takes (as md.RML_BarterWares' own Debug_AddToPlayerShipRequiredWares clamps).
+     BotBarterUnload  a ware out of the ship's hold (the reward collected so far, or leftovers that fill the storage the
+                      next reward needs), as a person empties the hold elsewhere between trips. -->
+<mdscript name="X4LAN_BotBarter" xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance" xsi:noNamespaceSchemaLocation="md.xsd">
+ <cues>
+  <cue name="BotBarterGive" instantiate="true">
+   <conditions>
+    <event_ui_triggered screen="'X4LAN_UiReplay'" control="'BotBarterGive'"/>
+   </conditions>
+   <actions>
+    <set_value name="$ship" exact="event.param3.$ship"/>
+    <set_value name="$ware" exact="ware.{event.param3.$ware}"/>
+    <do_if value="@$ship.isoperational and $ship.isclass.ship and $ware">
+     <set_value name="$amount" exact="event.param3.$amount"/>
+     <!-- no more than the ship's storage of this ware's type takes -->
+     <do_if value="$amount gt $ship.cargo.{$ware}.free">
+      <set_value name="$amount" exact="$ship.cargo.{$ware}.free"/>
+     </do_if>
+     <do_if value="$amount gt 0">
+      <add_cargo object="$ship" ware="$ware" exact="$amount"/>
+     </do_if>
+     <debug_text text="'[X4LAN] MT_BOT_BARTER give=%s asked=%s amount=%s ship=%s has=%s free=%s time=%s'.[event.param3.$ware, event.param3.$amount, $amount, $ship.idcode, $ship.cargo.{$ware}.count, $ship.cargo.{$ware}.free, player.age]"/>
+    </do_if>
+    <do_else>
+     <debug_text text="'[X4LAN] MT_BOT_BARTER_REFUSED give=%s time=%s'.[event.param3.$ware, player.age]"/>
+    </do_else>
+   </actions>
+  </cue>
+  <cue name="BotBarterUnload" instantiate="true">
+   <conditions>
+    <event_ui_triggered screen="'X4LAN_UiReplay'" control="'BotBarterUnload'"/>
+   </conditions>
+   <actions>
+    <set_value name="$ship" exact="event.param3.$ship"/>
+    <set_value name="$ware" exact="ware.{event.param3.$ware}"/>
+    <do_if value="@$ship.isoperational and $ship.isclass.ship and $ware">
+     <set_value name="$amount" exact="event.param3.$amount"/>
+     <!-- no more than the hold has of it -->
+     <do_if value="$amount gt $ship.cargo.{$ware}.count">
+      <set_value name="$amount" exact="$ship.cargo.{$ware}.count"/>
+     </do_if>
+     <do_if value="$amount gt 0">
+      <remove_cargo object="$ship" ware="$ware" exact="$amount"/>
+     </do_if>
+     <debug_text text="'[X4LAN] MT_BOT_BARTER unload=%s asked=%s amount=%s ship=%s has=%s time=%s'.[event.param3.$ware, event.param3.$amount, $amount, $ship.idcode, $ship.cargo.{$ware}.count, player.age]"/>
+    </do_if>
+    <do_else>
+     <debug_text text="'[X4LAN] MT_BOT_BARTER_REFUSED unload=%s time=%s'.[event.param3.$ware, player.age]"/>
+    </do_else>
+   </actions>
+  </cue>
+ </cues>
+</mdscript>

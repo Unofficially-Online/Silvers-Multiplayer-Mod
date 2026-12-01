@@ -55,12 +55,34 @@ def load(path=LUA):
 
 # What a session overlay ships for the default stack (the overlay builders copy these from tools/dev): the defaults module
 # first in ui.xml.files (the adapters read X4LAN_CONFIG while loading), the adapters and cores before the probe, the MD.
+# The mission bot (tools/dev/mission_sweep.py): its module after the UI replay core, then each behaviour's own file
+# (tools/dev/native_gate_bot_<name>.lua, every one there is, in name order): a new behaviour is a new file, no list to edit.
+BOT_MODULE = 'ui/native_gate_mission_bot.lua'
+
+
+def bot_files(folder):
+    """The mission bot's overlay files from a tools/dev folder: the module, then every native_gate_bot_<name>.lua in
+    name order."""
+    rules = sorted(Path(folder).glob('native_gate_bot_*.lua'))
+    return (BOT_MODULE,) + tuple('ui/' + path.name for path in rules)
+
+
+BOT_FILES = bot_files(LUA.parent)
+
+
+def bot_md_files(folder):
+    """The MD scripts of the bot's rules from a tools/dev folder: every native_gate_bot_<name>.xml in name order (a rule's
+    own cues, e.g. a cheat it raises with ctx.cheat, so that rules written at the same time touch no shared MD file)."""
+    return tuple('md/' + path.name for path in sorted(Path(folder).glob('native_gate_bot_*.xml')))
+
+
+BOT_MD_FILES = bot_md_files(LUA.parent)
 UI_FILES = ('ui/native_gate_defaults.lua', 'ui/native_gate_inputs_core.lua', 'ui/native_gate_player_identity_core.lua',
-            'ui/native_gate_player_identity.lua', 'ui/native_gate_ui_replay_core.lua', 'ui/native_gate_ui_build_core.lua',
-            'ui/native_gate_ui_inventory_core.lua',
+            'ui/native_gate_player_identity.lua', 'ui/native_gate_ui_replay_core.lua') + BOT_FILES + (
+            'ui/native_gate_ui_build_core.lua', 'ui/native_gate_ui_inventory_core.lua',
             'ui/native_gate_fleet.lua', 'ui/native_gate_orders.lua', 'ui/native_gate_chat_core.lua', 'ui/native_gate_chat.lua')
 MD_FILES = ('md/native_gate_battle.xml', 'md/native_gate_player_identity.xml', 'md/native_gate_ui_replay.xml',
-            'md/native_gate_pilot_respawn.xml')
+            'md/native_gate_pilot_respawn.xml') + BOT_MD_FILES
 # Patches of stock MD scripts (X4's own diff loading: the overlay's file has the stock file's name; our lines only):
 # a start's standings arrive quietly (native_gate_player_identity.xml's relation steps) and no autosave runs in a session
 # (native_gate_quiet_notifications.xml: each PC's own option, issue 120's audit); the new-game hint box leaves
@@ -79,7 +101,8 @@ MD_FILES = ('md/native_gate_battle.xml', 'md/native_gate_player_identity.xml', '
 # prefers it and police traffic and watchdogs search that player's own inventory (native_gate_player_watchdog.xml,
 # native_gate_player_police.xml). And md/cover.xml's cover ability manager blows and ends the cover of the player whose ship it
 # is, its voice lines in that player's scope (native_gate_player_cover_manager.xml, with the player groups and
-# native_gate_cover_slots).
+# native_gate_cover_slots). And the generic missions manager counts its sector limit per player, each player's own
+# selection its own player's offers (native_gate_generic_offers.xml, with the player groups; #57).
 MD_PATCHES = {'md/playerreputation.xml': 'native_gate_quiet_playerreputation.xml',
               'md/notifications.xml': 'native_gate_quiet_notifications.xml',
               'md/tutorial_global.xml': 'native_gate_hint_timeout.xml',
@@ -93,7 +116,8 @@ MD_PATCHES = {'md/playerreputation.xml': 'native_gate_quiet_playerreputation.xml
               'aiscripts/masstraffic.generic.xml': 'native_gate_player_masstraffic.xml',
               'aiscripts/masstraffic.watchdog.xml': 'native_gate_player_watchdog.xml',
               'aiscripts/masstraffic.police.xml': 'native_gate_player_police.xml',
-              'md/cover.xml': 'native_gate_player_cover_manager.xml'}
+              'md/cover.xml': 'native_gate_player_cover_manager.xml',
+              'md/genericmissions.xml': 'native_gate_generic_offers.xml'}
 
 # Per-slot MD scripts of the cover (lockstep_cover_slots.h, native_gate_cover_slots): X4LAN_CoverP<k> for slots 2..8, each
 # slot k's own by its name (the probe names it with gate.mpp_first(name, k) before the first tick), so its frames run in

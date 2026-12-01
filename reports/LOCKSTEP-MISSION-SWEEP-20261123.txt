@@ -1,0 +1,116 @@
+LOCKSTEP MISSION SWEEP, 23 November 2026
+=======================================
+
+Request (the user, 23 Nov): every mission and every start tested, eventually played through as player 1 and as
+player 2, by a script or bot that uses a player's inputs and reads the game's feedback (cheats for health and
+credits allowed); Timelines scenarios out, the Timelines DLC's main-game content in; some missions universal (the
+Boron storyline), others individual (the starts' storylines); single player first, then multiplayer.
+
+1. What there is to play (tools/dev/mission_catalog.py, from this PC's game data)
+-------------------------------------------------------------------------------
+19 starts a person can pick in the main game (debug, test, Timelines scenario and station-designer starts left out;
+29 tutorial starts are their own worlds X4 cannot save and are listed apart). 184 missions:
+  generic   49  every variant of X4's 28 generic mission generators (forced by $MissionVariant)
+  guild     58  the guild subscriptions' missions (<GUILD>_<Mission>_Register) and the mentor chain
+  plot      29  story scripts, terraforming, the crisis; with their chapters
+  start     19  each start (and its own chain, when it has one)
+  emergent  10  signal leaks, distress calls, boarding, diplomacy, agents, reputation, upkeep, management, guidance,
+                showcases
+  tutorial  19  the tutorial missions X4 offers inside the main game
+Scope of each: individual (the player who took it), faction (the player faction: shared in coop, each player's own
+in factions mode) or universal (the shared world: runs once per session, every player sees its result). Universal:
+the Boron plot (with prelude and epilogue), Paranid, Split families, Yaki, Terran covert operations, terraforming, the
+crisis. Faction: research plots, HQ discovery, diplomacy intro, The Fan, the Timelines epilogue, abandoned ships.
+Individual: the starts' own storylines (pirate, Hyperion, Unbihexium, cadet), generic missions, guilds, tutorials.
+
+2. How they are played (tools/dev/mission_sweep.py, tools/dev/mission_chains.py)
+-------------------------------------------------------------------------------
+Generic: X4's own generator is asked for the variant at the stations nearest the player under test, inside that
+player's scope (op gm_force; MD GmForce; core S.slot_signal), the player accepts the offer as the offer menu does,
+every client lists its own player's missions (an individual mission is in its own player's list only), the mission
+bot (op bot, K.mission_bot) plays it with a person's calls, the rest is aborted. The bot reads the objective every two
+seconds: active mission, autopilot to the target or the guidance, close-in by throttle taps and the aim assist in a
+fight, scan mode and scan start, deployables launched kind by kind, wares and items handed in (docking computer,
+trade computer, talk), passengers, escort. Cheats: god (X4's minimum hull, 100 %), wallet (+50 M credits), stock
+(deployables), BotGive (wares and items). Levels: no_variant (X4 makes no such offer there), generated, accepted,
+started, objective, progress, completed. Single player first: --solo (player 1 alone; the second client watches,
+the session stack needs two). Plots, guilds, emergent, tutorials: begun the game's way (their offers taken, op
+chain_take) and watched by their chapter cues (an MD file generated per run). Starts: a session per start and player
+(x4ls new-session), the player's ship and chain checked, the bot on the chain.
+
+3. Live runs (single player, the up3 session: discover start, player 1 near Sacred Relic)
+--------------------------------------------------------------------------------------
+161656  every gm_force answered unknown_generator: MD tables take no string keys ("Invalid table key"); fixed (a
+        list of [name, cue]). god and wallet worked.
+163050  Destroy_Objects 1 ("Clear the Way!", mines), Scan 1, DeployInPlace 1: generated, accepted, started for
+        player 1; the bot flew 146 km to the mines and destroyed one, then fired from 1169 m (X4's autopilot stops
+        there) without a hit; the deploy rule never ran: mission ids are 'ID: n' (fixed: the digits).
+164410  the three reach 'objective' (close-in by throttle taps works), none completed in 4 minutes.
+170615  baseline batch 1 (10 variants): AchieveCoverage 1, Assassinate 1, BoardShip 1, BuildStation 2: no_variant in
+        this world; BarterWares 1/2/3, BoardShip 2, BringItems 1, BuildStation 1: generated, accepted, started,
+        objective. The bot still read no mission type (GetMissionDetails takes the list index; fixed in ea0e943a).
+        THE CLIENTS SPLIT, see 4.
+
+4. A split found by the sweep (run 20261123-170615, solo: client 2 only watched)
+------------------------------------------------------------------------------
+First mismatch at session tick 29918, in the runtime IDs only (digest part rid); 18,768 mismatching ticks after it.
+At tick 29917 client 2 took runtime IDs under six caller keys that client 1 did not (01420c0b, 33cf3d67, 747fb52d,
+9751d1a4, ae27724a, d6afbb62); their frames (x4-re symbols) are a temporary zone made and added: AddTempZoneEvent
+vfunc2 (0x9a9a60) -> Sector vfunc21 (0x784fe0) -> Zone vfunc939/942 (0x83bf60, 0x5f5090) -> Component vfunc626,
+plus MassTrafficEventListener (0x82d0b0), all on the MoveWorker. TEMPZONE_ORDER status rows: equal at 29880; at 29940
+client 2 has one request, one grant and one store more (requests 6244 / 6243, cleared 5577 / 5576).
+What player 1 did then: the bot had accepted GM_BoardShip variant 2 ("Ship Seizure", target an L ship in an unknown
+sector) at 29470 and flew the autopilot towards it from 29620 (Sacred Relic, no fire).
+Hypothesis (not shown by a count yet): a pathing agent's zone lookup (0x785b90) reads the component view the client
+published (lockstep_tempzone_order.h, "Differences left: the creator's lookup reads the MoveWorker's view"); player
+1's flight passed a zone active in client 1's view (its camera follows that ship) but not in client 2's, so only
+client 2's lookup missed and asked for a temporary zone. Next: a rerun of that variant alone with
+native_gate_tempzone_order='observe' rows from tick ~29000 on both clients, and the census pages at the first
+mismatch, to name the agent and the zone.
+Replays: the boarding variant alone (laptop, run 20261123-180904) and the whole first session again (same save, plan
+and code, harness fixes only; this PC, run 20261123-194541, every row of 29700..30000 written) did not split. The second
+was not tick-exact: its temp-zone counters were ~60 requests off the first run's at the same ticks (the bot's captured
+calls reach the relay at apply ticks the run's timing decides). So the event is timing-dependent: a race between when a
+zone becomes active in a client's published view and that client's pathing pass is the reading; a static study and a
+fix (default off) are under way.
+Also in that run: CRASH_FIRST_CHANCE_GATE on client 1 at tick 9660 (x4lan_gate_64.dll+2c244e, read of 4f88100000)
+during an idle stretch (Assassinate 1 had no variant), then 1 s stalls at 9714..9717; the session went on. The gate's
+own guarded reads raise first-chance notes; not known yet whether this is one.
+
+4b. A one-tick mismatch that healed (run 20261123-181035, solo)
+-------------------------------------------------------------
+At tick 40107 the runtime IDs differed and at 40108 they were equal again: five allocations that client 1 made at 40106
+client 2 made at 40107, all on the MoveWorker in MD frames of NPC path cues (PerformPath_Pod_Arrival,
+PerformPath__Force_Next, PerformPath_Animation_Failed, PerformPath_Walk_Timeout; scheduler 0x1121f80 dispatch). Player 1's
+ship was docked at a station for GM_GetExactCrew ('Acquire: Marines'), where people walk; client 2's view was elsewhere.
+Reading (not shown by a count): an NPC's walk step ends on an animation or a walk timeout, and its timing follows what the
+client sees (the docked player's client draws the room). The same family as 4: simulation that reads per-client view
+state. The sweep now keeps results when a mismatch heals (a note on each) and voids them only for a split that never
+heals.
+
+4c. Starts as player 2 judged by player 1's look (two clients on one laptop, 23 Nov night)
+---------------------------------------------------------------------------------------
+Every start as player 2 that ran (custom_budgeted, custom_creative, discover, fight, hyperion) failed with player 1's
+ship and sector: discover as player 2 on a fight base (run 20261123-232957) read the Paranid fighter in Trinity
+Sanctum VII on both clients. The sessions were right. Slot 2's hull is in the save with the start's ship and place
+(session.json hulls; PILOT_RESPAWN_NOTE slot=2 macro=ship_arg_s_scout_01_a_macro sector=cluster_23_sector001_macro),
+slot 2 is seated in it from the window's start (pilot slots status s2=1/..), and client 2 presents it
+(present=presenting; the scope's self-test, X4's own GetPlayerOccupiedShipID, answered slot 2's ship: asks=68ab5/..,
+else stop 162). The look was wrong: the script op own_look was no scoped op, so it ran in the probe's own frame, where
+the presentation is paused and X4's player is slot 1's on every client. The bot, a scoped op, read player 2's own
+ship in the same run (its pos=-113.8,0.5,110.2 km is slot 2's ship in PILOT_SHIPS; slot 1's is at 0,100,0), as in
+the two-player mission runs on the up3 session. Fix (branch starts/p2-own-ship): own_look runs in
+the presentation scope (K.SCOPED), and its row says whether the ship is the client's own slot ship (own=) and each
+listed mission's main type (types=); the start judge takes no player 2..N look that ran outside its client's scope
+(scope=1 needed), fails a player in no ship or in a ship that is not its own, and an upkeep mission (Acquire_Captain:
+nobody's, every client lists it; it had counted as hyperion's chain) is no start's chain. Tests: mocked (LuaJIT, made-up
+rows); the live check is owed. dlc_mini_02 as player 2: its capture ended 'failed'; the batch log has no reason, and the
+capture's own log (sessions/<start>-p2.capture.log, the snapshot run's x4ls-capture.log) was not among the logs read.
+It is the only player-2 start whose hull takes equipment mods (add_equipment_mods): the first thing to look for there.
+
+5. Open
+-------
+The full baseline of the 49 generic variants (run in batches; the ledger .local/mission-sweep/ledger.json);
+a playbook for each of the 184 missions and 19 starts (one agent each, checked by a second agent) and the backlog of
+missing bot behaviours from them; capture proofs for the starts fork B made possible (14 of 19 as player 1, 12 of 19
+as player 2 on paper); the split above; then multiplayer runs (player 2 held to player 1).

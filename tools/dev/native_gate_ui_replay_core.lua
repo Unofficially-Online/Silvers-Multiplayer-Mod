@@ -497,6 +497,7 @@ function K.session(p)
  -- guidance, a mission no accept made), by index among those. Presentation only: nothing here reaches the simulation.
  if p.mpp and env.GetNumMissions and env.GetMissionDetails and gate.mpp_owner then
   if not stock.GetNumMissions then stock.GetNumMissions,stock.GetMissionDetails=env.GetNumMissions,env.GetMissionDetails end
+  if not stock.GetMissionObjective then stock.GetMissionObjective=env.GetMissionObjective end
   local map={}
   local function own(id)
    local ok,text=pcall(decimal,id)
@@ -514,7 +515,65 @@ function K.session(p)
    if not map[i] then refresh() end
    if map[i] then return stock.GetMissionDetails(map[i]) end
   end
+  -- The map's mission manager reads each listed mission's objective, timeout and progress by the same index
+  -- (menu_map.lua getMissionInfoHelper: GetMissionObjective(i)): it is the own list's index too (live 1 Dec, mission
+  -- sweep: player 2's "Pilots Wanted" showed no objective and its upkeep mission showed player 1's).
+  if type(stock.GetMissionObjective)=='function' then
+   env.GetMissionObjective=function(i)
+    if type(i)~='number' then return stock.GetMissionObjective(i) end
+    if not map[i] then refresh() end
+    if map[i] then return stock.GetMissionObjective(map[i]) end
+   end
+  end
   S.own_missions=refresh
+ end
+ -- Offers per player (#57): this client's offer lists hold its own slot's offers and nobody's (an offer the session's own
+ -- generation made around slot 1's player, an NPC's), never another slot's (lockstep_mission_owners.h 'offers': slot k's
+ -- generation claims what it makes for slot k). The map's Mission Offers read the list with
+ -- Helper.ffiVLA(list,'uint64_t',C.GetNumCurrentMissionOffers,C.GetCurrentMissionOffers,...); the target monitor and the
+ -- interact menu name a station's offer with GetMissionOfferAtConnection (its eleventh answer, the offer). Presentation
+ -- only, the same rule as the mission lists: nothing here reaches the simulation.
+ if p.mpp and gate.mpp_owner then
+  local function own_offer(id)
+   local ok,text=pcall(decimal,id)
+   if not ok then return true end
+   local owner=gate.mpp_owner(text)
+   return owner==0 or owner==p.own_slot
+  end
+  S.own_offer=own_offer
+  local H=env.Helper
+  if type(H)=='table' and type(H.ffiVLA)=='function' and not stock.ffiVLA then
+   stock.ffiVLA=H.ffiVLA
+   local function same(a,b)
+    local ok,yes=pcall(function() return a==b or tostring(a)==tostring(b) end)
+    return ok and yes
+   end
+   local offers_fn=C and select(2,pcall(function() return C.GetCurrentMissionOffers end))
+   H.ffiVLA=function(result,kind,size_fn,fn,...)
+    if not (offers_fn and type(result)=='table' and same(fn,offers_fn)) then return stock.ffiVLA(result,kind,size_fn,fn,...) end
+    local before=#result
+    local answer=(function(...) return {n=select('#',...),...} end)(stock.ffiVLA(result,kind,size_fn,fn,...))
+    local kept,hidden=before,0
+    for i=before+1,#result do
+     local id=result[i]
+     result[i]=nil
+     if own_offer(id) then kept=kept+1;result[kept]=id else hidden=hidden+1 end
+    end
+    S.offers_hidden=(S.offers_hidden or 0)+hidden
+    return unpack(answer,1,answer.n)
+   end
+  end
+  if type(env.GetMissionOfferAtConnection)=='function' and not stock.GetMissionOfferAtConnection then
+   stock.GetMissionOfferAtConnection=env.GetMissionOfferAtConnection
+   env.GetMissionOfferAtConnection=function(...)
+    local answer=(function(...) return {n=select('#',...),...} end)(stock.GetMissionOfferAtConnection(...))
+    if answer[11]~=nil and not own_offer(answer[11]) then
+     S.offers_hidden=(S.offers_hidden or 0)+1
+     return
+    end
+    return unpack(answer,1,answer.n)
+   end
+  end
  end
  local function is_slot_ship(id)
   local ok,text=pcall(decimal,id)
@@ -845,6 +904,26 @@ function K.session(p)
      tostring(gate.ui_missions_state and gate.ui_missions_state() or '-')..'] '..tostring(gate.mpp_status()))
    end
   end
+ end
+ -- A test fixture's signal on the galaxy as slot k's own (tools/dev/mission_sweep.py gm_force): every client at the same
+ -- tick, the probe's own call (no capture), inside slot k's scope with the generation open as S.slot_offers does, so what
+ -- the MD makes of it belongs to slot k and `player` there is slot k's player. Slot 1 (X4's own player) needs no scope.
+ -- Returns 'signalled' or why not.
+ function S.slot_signal(k,name,value,extra)
+  local galaxy=p.galaxy or (p.offers and p.offers.galaxy)
+  if not galaxy then return 'no_galaxy' end
+  local scoped=k~=1
+  if scoped and not (p.mpp and gate.mpp_generate) then return 'no_missions_per_player' end
+  if scoped and gate.mpp_scope(k)~=1 then return 'no_scope' end
+  S.replaying=true;gate.ui_replay_bypass(1)
+  local ok,why=pcall(function()
+   if scoped then assert(gate.mpp_generate(k)==1,'generate refused') end
+   stock.SignalObject(galaxy(),name,value,extra)
+  end)
+  if scoped then gate.mpp_generate(0) end
+  gate.ui_replay_bypass(0);S.replaying=false
+  if scoped and gate.mpp_unscope(k)~=1 then gate.ui_replay_fail('mpp_leave') end
+  return ok and 'signalled' or 'error:'..tostring(why)
  end
  -- Players see each other on foot (native_gate_foot_avatars, on by default; MD native_gate_ui_replay.xml Avatar): every
  -- client, at the same ticks, signals the galaxy once per slot: slot 1 in the probe's own frame, slot k inside slot k's
@@ -1336,6 +1415,10 @@ end
 K.SCOPED={company_look=true,fleet_look=true,build_look=true,account=true,ap_toggle=true,seat_take=true,hud_weapons=true,cover_ui=true,cover_button=true,stance_set=true,place=true,suit_to=true,dock_named=true,panel_find=true,hack_yes=true,inv_total=true,trader_pick=true,trader_look=true,itemtrader_buy=true,foot_where=true,transport_list=true,transport_to=true,transport_named=true,target_slot=true,target_none=true,target_home=true,dock_home=true,suit_home=true,guidance_slot=true,guidance_end=true,guidance_set=true,guidance_look=true,inv_read=true,inv_drop=true,inv_research_seen=true,inv_research_hqs=true,toplevel_tab=true,menu_back=true,escort_colour=true,escort_select=true,escort_map=true,aim_look=true,crosshair_look=true}
 -- The factions company_look reads its relations to (an own company's relations come from its own start).
 K.COMPANY_FACTIONS={'argon','antigone','hatikvah','teladi','ministry','paranid','holyorder','alliance','split','freesplit','terran','pioneers','boron','scaleplate','xenon','khaak'}
+-- own_look reads this client's player as its own screens show it: in the probe's canonical frame X4's player is slot
+-- 1's on every client (live, 23 Nov: every start as player 2 looked at player 1's ship and sector).
+-- the mission sweep's and the mission bot's ops (tools/dev/mission_sweep.py, native_gate_mission_bot.lua)
+for _,name in ipairs({'own_look'}) do K.SCOPED[name]=true end
 -- The stock calls of the station overview and the station menu's trade settings, by what their names hold.
 function K.station_call(what)
  local name=tostring(what):match('^[%w_]+') or ''
@@ -1347,10 +1430,80 @@ end
 -- A canonical op is the probe's own call, not a person's click: a test fixture that every client's plan holds at the same
 -- tick (MD runs it on every client alike, nothing is captured).
 K.CANONICAL={cover_look=true,cover_blow=true,cover_trigger=true,panel_look=true,refit_why=true,dock_approach=true,dock_warp=true,station_blueprints=true,mis_fixture=true,mt_offer=true,gm_limit=true,slot_kill=true,slot_airlock=true,launch_stock=true,hold_stock=true,hull_set=true,marines_stock=true,abandon=true,dock_kit=true,wallet=true,probe_far=true,groups_look=true,escort_look=true,escort_front=true,inv_seed=true,inv_look=true,inv_join_state=true,inv_join_give=true,transporter_find=true,tide=true}
+-- the mission sweep's and the mission bot's ops (tools/dev/mission_sweep.py, native_gate_mission_bot.lua)
+for _,name in ipairs({'gm_force','god','offers_gen'}) do K.CANONICAL[name]=true end
 -- Refused entries the stock HUD calls by itself, not on a person's action: logged, no info line. AddKnownItem: the
 -- encyclopedia entry the HUD adds for whatever comes into view (45 refusals and their info lines in a playtest of 9 Nov).
 K.GUARD_QUIET={AddKnownItem=true}
 K.FIXTURE_OFFER,K.FIXTURE_MISSION,K.FIXTURE_TEXTURE='X4LAN test offer','X4LAN test mission','x4lan_rt'   -- native_gate_ui_replay.xml
+-- The mission bot lives in its own module: tools/dev/native_gate_mission_bot.lua (X4LAN_MISSION_BOT), with each
+-- behaviour a rule (its built-in rules there, more in tools/dev/native_gate_bot_<name>.lua). The script op 'bot'
+-- makes one through K.mission_bot; its settings keep their K.BOT_* names as aliases (set by the module).
+function K.mission_bot(tools,every)
+ local bot=X4LAN_MISSION_BOT
+ if not (bot and bot.make) then
+  error('ui replay script: the mission bot module is not loaded (ui/native_gate_mission_bot.lua)')
+ end
+ return bot.make(tools,every)
+end
+-- The words of a mission's types, as a set (the module's own function).
+function K.bot_type_words(maintype,subtype)
+ return X4LAN_MISSION_BOT.type_words(maintype,subtype)
+end
+-- GetMissionDetails(i), the stock menus' list reader: its sixth answer is the mission's main type.
+K.MISSION_MAIN_TYPE=6
+-- The script op own_look (read only, K.SCOPED): this client's player as its own screens show it, for
+-- tools/dev/mission_sweep.py starts (did the player get its start's ship and chain). The row:
+--   ship=        the macro of the ship the player sits in (GetPlayerOccupiedShipID; 'none': no ship)
+--   sector=      that ship's sector by name (sectormacro= near the end: by macro)
+--   money=       the account
+--   missions=N   the missions the client's menus list, by name; types= their main types in the same order ('-': none)
+--   own=         1: that ship is this client's own slot ship (gate.pilot_ship), 0: another ship or none, '-': no slot
+--                ship known to the gate
+-- The op runner adds scope=1 when the look ran inside this client's presentation scope, scope=0 when not: on a client of
+-- slot 2..N only the scope shows its own player; outside it X4's player is slot 1's on every client.
+function K.own_look(tools)
+ pcall(ffi.cdef,'UniverseID GetPlayerOccupiedShipID(void);')
+ local function word(value)
+  local text=(tostring(value):gsub('%s+','_'))
+  if text=='' then
+   return '-'
+  end
+  return text
+ end
+ local ship=(tostring(tools.C.GetPlayerOccupiedShipID()):gsub('ULL$',''))
+ local macro='none'
+ local sector='none'
+ local sectorid=nil
+ if ship~='0' then
+  macro,sector,sectorid=tools.env.GetComponentData(tools.env.ConvertStringToLuaID(ship),'macro','sector','sectorid')
+ end
+ local sectormacro='none'
+ if sectorid then
+  sectormacro=tostring(tools.env.GetComponentData(sectorid,'macro'))
+ end
+ local names={}
+ local types={}
+ for _,mission in ipairs(tools.missions.missions_now()) do
+  names[#names+1]=word(mission.name)
+  types[#types+1]=word(mission.maintype)
+ end
+ local own='-'
+ local slot_ship=tools.gate.pilot_ship and tools.gate.pilot_ship(tools.own_slot)
+ if slot_ship then
+  own=string.format('%.0f',slot_ship)==ship and '1' or '0'
+ end
+ local listed=''
+ if #names>0 then
+  listed=' '..table.concat(names,' ')
+ end
+ local kinds='-'
+ if #types>0 then
+  kinds=table.concat(types,',')
+ end
+ return 'ship='..tostring(macro)..' sector='..word(sector)..' money='..tostring(tools.env.GetPlayerMoney())..
+  ' missions='..#names..listed..' sectormacro='..sectormacro..' types='..kinds..' own='..own
+end
 -- What the scripted mission ops need of the stock UI's queries (C: ffi.C with the probe's declarations; env: the globals):
 -- an offer by its name (the briefing's and the map's lists), with its client, and a mission by its name.
 function K.mission_tools(C,env)
@@ -1387,12 +1540,12 @@ function K.mission_tools(C,env)
   end
   return out
  end
- -- Every mission this client's menus list: {id, name}.
+ -- Every mission this client's menus list: {id, name, maintype} (the main type: 'plot', 'upkeep', 'tutorial', ...).
  function T.missions_now()
   local out={}
   for i=1,tonumber(env.GetNumMissions()) or 0 do
-   local id,name=env.GetMissionDetails(i)
-   out[#out+1]={id=tostring(id),name=tostring(name)}
+   local details={env.GetMissionDetails(i)}
+   out[#out+1]={id=tostring(details[1]),name=tostring(details[2]),maintype=tostring(details[K.MISSION_MAIN_TYPE])}
   end
   return out
  end
@@ -2437,6 +2590,14 @@ function K.script(plan,start,tools)
      for _,entry in ipairs(entries) do by[tick][#by[tick]+1]=entry end
     end
     call=function() return 'readings='..#expanded end
+  -- {tick,'bot',TICKS[,EVERY]}: K.mission_bot plays this client's player's newest mission for TICKS ticks.
+  elseif op=='bot' then
+    local bot=K.mission_bot(tools,e[4])
+    call=function() return 'bot ticks='..tostring(e[3]) end
+    for i=1,e[3] do
+     by[at+i]=by[at+i] or {};by[at+i][#by[at+i]+1]={op='bot',quiet=true,scoped=true,call=function() return bot.step(i) end}
+    end
+    by[at+e[3]+1]=by[at+e[3]+1] or {};by[at+e[3]+1][#by[at+e[3]+1]+1]={op='bot',scoped=true,call=function() bot.stop();return 'MT_BOT stop' end}
   -- {tick,'chain',LIMIT,{STEP,...}}: K.chain, one step action a tick for at most LIMIT ticks.
   elseif op=='chain' then
     local chain=K.chain(tools,e[4],e[3])
@@ -3057,6 +3218,9 @@ function K.script(plan,start,tools)
   -- it there (within the docking computer's reach; X4's own check then lands it).
   elseif op=='dock_warp' then call=function()
     tools.env.AddUITriggeredEvent('X4LAN_UiReplay','DockWarp',{ship=tools.slot_lua(e[3]),slot=e[3],up=e[4] or 30,ahead=e[5] or 0});return 'lua' end
+  -- Test cheat (MD God, canonical): {tick,'god',SLOT}: that slot's ship cannot lose its hull (X4's own minimum hull, 100 %).
+  elseif op=='god' then call=function()
+    tools.env.AddUITriggeredEvent('X4LAN_UiReplay','God',{ship=tools.slot_lua(e[3])});return 'lua' end
   elseif op=='hull_set' then call=function()
     local lua=type(e[3])=='number' and tools.slot_lua(e[3]) or tools.saved_lua(e[3])
     tools.env.AddUITriggeredEvent('X4LAN_UiReplay','Hull',{ship=lua,percent=e[4]});return 'lua' end
@@ -3525,10 +3689,88 @@ function K.script(plan,start,tools)
   elseif op=='mt_accept' then call=function()
     local offer,actor=tools.missions.find_offer('X4LAN mt '..tostring(e[3])..' '..tostring(e[4] or 1))
     tools.env.SignalObject(actor,'accept',tools.env.ConvertStringToLuaID(offer));return offer end
+  -- Every stock generic mission on demand (tools/dev/mission_sweep.py; MD GmForce), canonical:
+  --  {tick,'gm_force',GENERATOR,VARIANT,SLOT}: X4's own generator md.<GENERATOR>.GenerateGenericMission is asked for
+  --    that variant at the stations nearest slot SLOT's ship, in that slot's scope (S.slot_signal), so the offer is
+  --    that player's as X4's per-slot offers are; rows MT_GM (made, or why not) and MT_GM_END (the mission's end).
+  --  {tick,'offers_mark'} (this client): the offers its menus list now; {tick,'offer_accept_new'}: accepts the first
+  --    offer (no tutorial, with a client to signal) that was not there at the mark, as the menus accept an offer.
+  -- Test fixture (canonical): {tick,'offers_gen',SLOT}: X4's own generic offer selection for that slot's player now
+  -- (MD SlotOffers -> md.GenericMissions.EvaluateSectorMissions): slot k inside its scope with the generation open, as the
+  -- session's periodic slot offers; slot 1 outside every scope, as X4's own manager generates (#57: its offers are slot 1's).
+  elseif op=='offers_gen' then call=function()
+    local k=tonumber(e[3]) or 1
+    return tools.session.slot_signal(k,'x4lan_slot_offers',k)..' slot='..k end
+  elseif op=='gm_force' then call=function()
+    local k=tonumber(e[5]) or 1
+    return tools.session.slot_signal(k,'x4lan_gm_force',k,{tostring(e[3]),tonumber(e[4]) or 1,tools.slot_lua(k)})..
+     ' '..tostring(e[3])..':'..tostring(e[4])..' slot='..k end
+  elseif op=='offers_mark' then call=function()
+    tools.missions.marked={}
+    local offers=tools.missions.offers()
+    for _,o in ipairs(offers) do tools.missions.marked[o.id]=true end
+    tools.missions.before={}
+    for _,m in ipairs(tools.missions.missions_now()) do tools.missions.before[m.id]=true end
+    return 'n='..#offers end
+  elseif op=='offer_accept_new' then call=function()
+    for _,o in ipairs(tools.missions.offers()) do
+     if not (tools.missions.marked or {})[o.id] and not o.kind:find('^tutorial') then
+      local name=o.name:gsub('%s+','_')
+      if not o.actor then return 'talk '..o.kind..' '..name end
+      tools.env.SignalObject(o.actor,'accept',tools.env.ConvertStringToLuaID(o.id))
+      return 'accepted '..o.kind..' '..o.faction..' '..name
+     end
+    end
+    return 'none' end
+  -- {tick,'chain_take',TYPE[,TYPE...]} (this client; tools/dev/mission_sweep.py chains): every offer that was not
+  --   there at the last offers_mark and whose main type (GetMissionOfferDetails: 'plot', 'tutorial', 'think', ...) is
+  --   one of TYPEs is accepted as the offer menus accept it (its actor's 'accept' signal); a taken offer joins the
+  --   mark, so it is taken once. An offer without an actor is taken in a talk: it is named, not taken.
+  elseif op=='chain_take' then call=function()
+    local wanted={}
+    for index=3,#e do
+     wanted[tostring(e[index])]=true
+    end
+    tools.missions.marked=tools.missions.marked or {}
+    local taken={}
+    for _,offer in ipairs(tools.missions.offers()) do
+     local maintype=offer.kind:match('^([^/]*)')
+     local new=not tools.missions.marked[offer.id]
+     if new and wanted[maintype] then
+      tools.missions.marked[offer.id]=true
+      local name=offer.name:gsub('%s+','_')
+      if offer.actor then
+       tools.env.SignalObject(offer.actor,'accept',tools.env.ConvertStringToLuaID(offer.id))
+       taken[#taken+1]=offer.kind..':'..name
+      else
+       taken[#taken+1]='talk:'..offer.kind..':'..name
+      end
+     end
+    end
+    if #taken==0 then
+     return 'none'
+    end
+    return 'taken='..#taken..' '..table.concat(taken,' ')
+  end
   -- The stock offers as this client's menus list them (tools/dev/mission_matrix.py offers): offers_list names them
   -- (type, faction; the row is the result), offer_accept_n accepts the e[3]-th as the menus accept an offer (an offer
   -- that is taken through a talk has no actor to signal: refused here), mis_list names the missions, mis_abort_new
   -- aborts those that were not there at the last offers_list (a start's own story stays).
+  -- Read only, this client's own: {tick,'offers_shown'}: the offers the map's Mission Offers list shows here, read as the map
+  -- reads them (Helper.ffiVLA over the stock list; #57: its own slot's and nobody's), counted by owner (gate.mpp_owner).
+  elseif op=='offers_shown' then call=function()
+    local list,owners,keys={},{},{}
+    tools.env.Helper.ffiVLA(list,'uint64_t',tools.C.GetNumCurrentMissionOffers,tools.C.GetCurrentMissionOffers,true)
+    for _,id in ipairs(list) do
+     local owner=tools.gate.mpp_owner and tools.gate.mpp_owner((tostring(id):gsub('ULL$',''))) or -1
+     if not owners[owner] then owners[owner]=0;keys[#keys+1]=owner end
+     owners[owner]=owners[owner]+1
+    end
+    table.sort(keys)
+    local parts={}
+    for _,k in ipairs(keys) do parts[#parts+1]=k..':'..owners[k] end
+    local all=tonumber(tools.C.GetNumCurrentMissionOffers(true)) or 0
+    return 'n='..#list..' all='..all..' owners='..(#parts>0 and table.concat(parts,',') or '-') end
   elseif op=='offers_list' then call=function()
     local offers,parts=tools.missions.offers(),{}
     tools.missions.before={}
@@ -3660,6 +3902,10 @@ function K.script(plan,start,tools)
      end
     end
     return 'look='..#parts..' '..table.concat(parts,' ; ') end
+  -- {tick,'own_look'} (read only, scoped): this client's player as its own screens show it (K.own_look).
+  elseif op=='own_look' then call=function()
+    return K.own_look(tools)
+  end
   elseif op=='mis_list' then call=function()
     local parts={}
     for _,m in ipairs(tools.missions.missions_now()) do parts[#parts+1]=(m.name:gsub('%s+','_')) end
@@ -3972,9 +4218,20 @@ function K.script(plan,start,tools)
   elseif X4LAN_UI_FACTION and X4LAN_UI_FACTION.SCRIPT_OPS[op] then call=X4LAN_UI_FACTION.script_call(e,tools)   -- the faction family's ops
   elseif X4LAN_UI_INVENTORY_CORE and X4LAN_UI_INVENTORY_CORE.SCRIPT_OPS[op] then call=X4LAN_UI_INVENTORY_CORE.script_call(e,tools)   -- the inventory family's
   elseif X4LAN_CHAT and X4LAN_CHAT.SCRIPT_OPS[op] then call=X4LAN_CHAT.script_call(e,tools)   -- the chat's ops (native_gate_chat.lua)
+  -- ops of files of their own (the mission bot's op registry, X4LAN_MISSION_BOT.op in native_gate_mission_bot.lua:
+  -- fixtures such as a relation or an MD signal, without an edit of this list)
+  elseif X4LAN_MISSION_BOT and X4LAN_MISSION_BOT.ops and X4LAN_MISSION_BOT.ops[op] then
+    local spec=X4LAN_MISSION_BOT.ops[op]
+    call=function() return spec.call(e,tools) end
   elseif X4LAN_RELEASE_CHECK and X4LAN_RELEASE_CHECK.SCRIPT_OPS[op] then call=X4LAN_RELEASE_CHECK.script_call(e,tools)   -- tools/dev/release_check.py's ops
   else error('unknown ui replay script op '..tostring(op)) end
   by[at]=by[at] or {};by[at][#by[at]+1]={op=op,call=call,scoped=K.SCOPED[op] or (X4LAN_RELEASE_CHECK and X4LAN_RELEASE_CHECK.SCOPED[op]) or nil,canonical=K.CANONICAL[op] or nil}
+  local own=X4LAN_MISSION_BOT and X4LAN_MISSION_BOT.ops and X4LAN_MISSION_BOT.ops[op]   -- the bot's ops say their own frame
+  if own then
+   local entry=by[at][#by[at]]
+   entry.scoped=entry.scoped or own.scoped or nil
+   entry.canonical=entry.canonical or own.canonical or nil
+  end
  end
  return by
 end
@@ -4781,7 +5038,9 @@ function RC.objective(tools,active)
   if m.id==active then
    local objectives,current=m.details[12],m.details[13]
    local steps=type(objectives)=='table' and #objectives or '?'
-   local ok,o=pcall(function() return {env.GetMissionObjective(m.index)} end)
+   local stock=env.X4LAN_UI_REPLAY_STOCK or {}
+   local objective=stock.GetMissionObjective or env.GetMissionObjective   -- the unwrapped index's reader (K.session wraps it)
+   local ok,o=pcall(function() return {objective(m.index)} end)
    local text=ok and o and o[1] and word(o[1]) or '?'
    if text=='?' and type(objectives)=='table' then
     for _,ob in ipairs(objectives) do if ob.step==current then text=word(ob.text) end end

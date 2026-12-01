@@ -46,6 +46,9 @@ import native_gate_scenarios as scenarios     # noqa: E402
 SPEC_FORMAT = 'X4LAN_SESSION_START_SPEC_1'
 SESSION_FORMAT = 'X4LAN_SESSION_1'
 HULLS_MD = 'x4lan_session_hulls.xml'
+SEAT_MD = 'x4lan_session_seat.xml'
+SEAT_SCRIPT = 'X4LAN_SessionSeat'
+SEAT_PILOT = '(@player.occupiedship.pilot == player.entity)'   # the player at the helm of the ship it occupies
 HULLS_SCRIPT, HULLS_CUE = 'X4LAN_SessionHulls', 'Create'
 NEAR_MIN, NEAR_MAX = '3km', '8km'   # a 'near' hull's safe position around its zone's origin
 HULL_SEED = 5100            # + slot: fixed create_ship seeds (one capture; the save is the truth afterwards)
@@ -124,9 +127,14 @@ def _check_hull(hull, slot):
         if e['kind'] not in ('engine', 'weapon', 'shield', 'turret') or not NAME.fullmatch(e['macro'] or '') or \
                 (e.get('path') is not None and not PATH.fullmatch(e['path'])):
             raise SessionError(f'slot {slot}: unsafe loadout entry {e}')
-    for name in list(hull['ammunition']) + list(hull['software']) + list(hull['thrusters']):
+    for name in list(hull['ammunition']) + list(hull['software']) + list(hull['thrusters']) + list(hull.get('mods', ())):
         if not NAME.fullmatch(name or ''):
             raise SessionError(f'slot {slot}: unsafe loadout name {name!r}')
+    for key in ('loadout_ref', 'people'):
+        if key in hull and not NAME.fullmatch(hull[key] or ''):
+            raise SessionError(f'slot {slot}: unsafe {key} {hull[key]!r}')
+    if hull.get('loadout_ref') and hull['equipment']:
+        raise SessionError(f'slot {slot}: a hull takes a library loadout or its own entries, not both')
     for axis in 'xyz':
         if not isinstance(hull[axis], int) or abs(hull[axis]) > identity.COORD_LIMIT:
             raise SessionError(f'slot {slot}: hull {axis} {hull[axis]!r} out of range')
@@ -162,6 +170,15 @@ def build_spec(catalog, base_start, players, mode, starts, omit=None, story=(), 
     if why:
         raise SessionError('session base refused: ' + why)
     base_class, base_parts = gamestarts.classify(rec)
+    base_form = gamestarts.base_form(rec)
+    base_ship = (rec['player'].get('ship') or {}).get('macro')
+    base_seat = None    # the ship the capture seats player 1 in, when the start does not seat it there itself
+    if base_form == 'seat':
+        macro, where = gamestarts.SEATED_STARTS[base_start]
+        base_seat = {'macro': macro, 'from': where}
+        base_ship = macro
+    elif base_form == 'docked':
+        base_seat = {'macro': base_ship, 'from': "the start ship, inside the station the start puts the player in"}
     for k in starts:
         if not 2 <= k <= players:
             raise SessionError(f'--start {k}: per-player starts are for slots 2..{players}; slot 1 plays the session base '
@@ -239,6 +256,7 @@ def build_spec(catalog, base_start, players, mode, starts, omit=None, story=(), 
     # fixture 'none': the capture makes no fixture ships and the session names none (native_gate_scenarios.capture_battle_md);
     # a spec without the field (made before 24 Nov) has the battle fixture.
     return {'format': SPEC_FORMAT, 'base_start': base_start, 'base_class': base_class, 'base_parts': base_parts,
+            'base_form': base_form, 'base_ship': base_ship, **({'base_seat': base_seat} if base_seat else {}),
             'players': players, 'mode': mode, 'slots': slots, 'catalog': catalog.sources, 'fixture': 'none',
             'base_story': base_story(catalog, base_start)}
 
@@ -483,22 +501,8 @@ def hulls_md(spec):
         slot = spec['slots'][key]
         hull = slot['hull']
         _check_hull(hull, key)
-        loadout = ET.SubElement(actions, 'create_loadout', {'result': '$loadout'})
-        macros = ET.SubElement(loadout, 'macros')
-        for e in hull['equipment']:
-            ET.SubElement(macros, e['kind'], {'macro': e['macro'], **({'path': e['path']} if e.get('path') else {})})
-        if hull['ammunition']:
-            ammo = ET.SubElement(loadout, 'ammunition')
-            for macro, amount in sorted(hull['ammunition'].items()):
-                ET.SubElement(ammo, 'ammunition', {'macro': macro, 'exact': str(int(amount))})
-        if hull['software']:
-            soft = ET.SubElement(loadout, 'software')
-            for ware in hull['software']:
-                ET.SubElement(soft, 'software', {'ware': ware})
-        if hull['thrusters']:
-            virtual = ET.SubElement(loadout, 'virtualmacros')
-            for macro in hull['thrusters']:
-                ET.SubElement(virtual, 'thruster', {'macro': macro})
+        if not hull.get('loadout_ref'):   # a library loadout needs no create_loadout: create_ship takes it by name
+            _hull_loadout(actions, hull)
         ET.SubElement(actions, 'set_value', {'name': '$ship', 'exact': 'null'})
         if hull['zone']:
             ET.SubElement(actions, 'find_zone', {'name': '$zone', 'macro': f"macro.{hull['zone']}"})
@@ -511,7 +515,12 @@ def hulls_md(spec):
             ship = ET.SubElement(found, 'create_ship', {'name': '$ship', 'macro': f"macro.{hull['macro']}", 'sector': '$zone',
                                                         'seed': str(int(hull['seed']))})
         ET.SubElement(ship, 'owner', {'exact': 'faction.player', 'overridenpc': 'true'})
-        ET.SubElement(ship, 'loadout', {'loadout': '$loadout'})
+        if hull.get('loadout_ref'):
+            ET.SubElement(ship, 'loadout', {'ref': f"'{hull['loadout_ref']}'"})
+        else:
+            ET.SubElement(ship, 'loadout', {'loadout': '$loadout'})
+        if hull.get('people'):   # the start's crew (gamestarts <people people=...>), as create_ship takes a people ref
+            ET.SubElement(ship, 'people', {'ref': f"'{hull['people']}'"})
         if hull.get('pilot', True):   # an NPC pilot holds the Wait order; an unpiloted hull just lies there, as a parked ship does
             ET.SubElement(ET.SubElement(ship, 'pilot'), 'select', {'faction': 'faction.argon', 'tags': 'tag.aipilot'})
         if hull.get('near'):   # in open space near the start's station (the capture's one search; the save keeps the place)
@@ -522,6 +531,9 @@ def hulls_md(spec):
         made = ET.SubElement(actions, 'do_if', {'value': '@$ship.isoperational'})
         if hull.get('pilot', True):
             ET.SubElement(made, 'create_order', {'object': '$ship', 'id': "'Wait'", 'default': 'true'})
+        if hull.get('mods'):   # the start ship's equipment mods (gamestarts <modification><equipment>)
+            mods = ET.SubElement(made, 'add_equipment_mods', {'object': '$ship'})
+            ET.SubElement(mods, 'mods', {'list': '[' + ', '.join(f'ware.{w}' for w in hull['mods']) + ']'})
         ET.SubElement(made, 'append_to_list', {'name': '$ships', 'exact': '$ship'})
         ET.SubElement(made, 'debug_text', {'text': f"'[X4LAN] SESSION_HULL slot={key} gamestart={slot['gamestart']} "
                                                    "macro=%s zone=%s sector=%s owner=%s'.[$ship.macro.id, $ship.zone.macro.id, "
@@ -537,12 +549,85 @@ def hulls_md(spec):
             + ET.tostring(root, encoding='unicode') + '\n')
 
 
+def _hull_loadout(actions, hull):
+    """create_loadout $loadout with the start's own loadout entries (engines, weapons, shields, turrets with their
+    connection paths, ammunition, software, thrusters)."""
+    loadout = ET.SubElement(actions, 'create_loadout', {'result': '$loadout'})
+    macros = ET.SubElement(loadout, 'macros')
+    for e in hull['equipment']:
+        ET.SubElement(macros, e['kind'], {'macro': e['macro'], **({'path': e['path']} if e.get('path') else {})})
+    if hull['ammunition']:
+        ammo = ET.SubElement(loadout, 'ammunition')
+        for macro, amount in sorted(hull['ammunition'].items()):
+            ET.SubElement(ammo, 'ammunition', {'macro': macro, 'exact': str(int(amount))})
+    if hull['software']:
+        soft = ET.SubElement(loadout, 'software')
+        for ware in hull['software']:
+            ET.SubElement(soft, 'software', {'ware': ware})
+    if hull['thrusters']:
+        virtual = ET.SubElement(loadout, 'virtualmacros')
+        for macro in hull['thrusters']:
+            ET.SubElement(virtual, 'thruster', {'macro': macro})
+
+
+def seat_md(macro):
+    """The generated MD of a capture whose base start puts the player inside a station with a ship of its own (base
+    form 'docked' or 'seat', native_gate_gamestarts.base_form): asked by the capture script, it answers 1 at once when
+    the player pilots a ship already (the ship it occupies has the player as its pilot: the test X4's autopilot script
+    makes); else it finds the player's ship of that macro nearest the player (docked or standing in a docking bay:
+    recursive, inside the station), dismisses an NPC pilot of that ship (the stock way to free a pilot seat: the trade
+    start gives its scout a Teladi AI pilot, and teleport_player then put the player aboard but not at the helm, so the
+    UI had no occupied ship to undock; 23 Nov 2026, third run) and seats the player in it with X4's own
+    teleport_player; it answers whether the player now pilots it (1) or not yet (0); the script asks again until it
+    does. Asked 'Free' after the script's undock (UndockPlayerShip), it answers whether the player's ship is out of
+    the station: not docked and its parent a zone (1), or not yet (0)."""
+    if not NAME.fullmatch(macro or ''):
+        raise SessionError(f'unsafe seat macro {macro!r}')
+    root = ET.Element('mdscript', {'name': SEAT_SCRIPT, 'xmlns:xsi': 'http://www.w3.org/2001/XMLSchema-instance',
+                                   'xsi:noNamespaceSchemaLocation': 'md.xsd'})
+    cue = ET.SubElement(ET.SubElement(root, 'cues'), 'cue', {'name': 'Seat', 'instantiate': 'true'})
+    ET.SubElement(ET.SubElement(cue, 'conditions'), 'event_ui_triggered', {'screen': f"'{SEAT_SCRIPT}'", 'control': "'Seat'"})
+    actions = ET.SubElement(cue, 'actions')
+    ET.SubElement(actions, 'find_ship', {'name': '$ships', 'trueowner': 'faction.player', 'macro': f'macro.{macro}',
+                                         'space': 'player.sector', 'recursive': 'true', 'multiple': 'true',
+                                         'sortbydistanceto': 'player.entity'})
+    found = ET.SubElement(actions, 'do_if', {'value': f'not {SEAT_PILOT} and $ships.count gt 0'})
+    npc = ET.SubElement(found, 'do_if', {'value': '@$ships.{1}.pilot and $ships.{1}.pilot != player.entity'})
+    ET.SubElement(npc, 'debug_text', {'text': "'[X4LAN] SESSION_SEAT_DISMISS ship=%s pilot=%s'.[$ships.{1}, $ships.{1}.pilot.knownname]"})
+    ET.SubElement(npc, 'dismiss_pilot', {'object': '$ships.{1}'})
+    ET.SubElement(found, 'teleport_player', {'object': '$ships.{1}', 'instant': 'true', 'force': 'true', 'control': 'true'})
+    ET.SubElement(found, 'debug_text', {'text': "'[X4LAN] SESSION_SEAT ship=%s macro=%s station=%s dock=%s'.[$ships.{1}, "
+                                                "$ships.{1}.macro.id, @$ships.{1}.container.macro.id, @$ships.{1}.dock]"})
+    ET.SubElement(actions, 'debug_text', {'text': "'[X4LAN] SESSION_SEAT_ASK found=%s ship=%s occupied=%s pilot=%s container=%s'.["
+                                                  "$ships.count, player.ship, player.occupiedship, @player.occupiedship.pilot.knownname, "
+                                                  "@player.container.knownname]"})
+    ET.SubElement(actions, 'raise_lua_event', {'name': f"'{SEAT_SCRIPT}.Seated'", 'param': f'if {SEAT_PILOT} then 1 else 0'})
+    free = ET.SubElement(root.find('cues'), 'cue', {'name': 'Free', 'instantiate': 'true'})
+    ET.SubElement(ET.SubElement(free, 'conditions'), 'event_ui_triggered', {'screen': f"'{SEAT_SCRIPT}'", 'control': "'Free'"})
+    asked = ET.SubElement(free, 'actions')
+    ET.SubElement(asked, 'set_value', {'name': '$free', 'exact': 'if player.ship and not player.ship.dock and '
+                                                                  '@player.ship.parent.isclass.zone then 1 else 0'})
+    ET.SubElement(asked, 'debug_text', {'text': "'[X4LAN] SESSION_FREE free=%s ship=%s dock=%s parent=%s'.[$free, "
+                                                "player.ship, @player.ship.dock, @player.ship.parent.knownname]"})
+    ET.SubElement(asked, 'raise_lua_event', {'name': f"'{SEAT_SCRIPT}.Free'", 'param': '$free'})
+    ET.indent(root, ' ')
+    return ('<?xml version="1.0" encoding="utf-8"?>\n'
+            '<!-- Generated by tools/dev/native_gate_session_start.py for one session save capture (overlay only, never in git). -->\n'
+            + ET.tostring(root, encoding='unicode') + '\n')
+
+
 def build_capture(spec, fixedtick_dll, out):
     hulls = len(spec['slots'])
+    form = spec.get('base_form') or 'space'
     extra_md = {HULLS_MD: hulls_md(spec)} if hulls else {}
     extra = [f'X4LAN_CONFIG.native_gate_snapshot_hulls = {hulls}'] if hulls else []
+    if spec.get('base_seat'):   # docked and seat forms: the player sits in the start's ship and undocks before the fixture
+        extra_md[SEAT_MD] = seat_md(spec['base_seat']['macro'])
+        extra.append(f"X4LAN_CONFIG.native_gate_snapshot_seat = \"{spec['base_seat']['macro']}\"")
+        extra.append('X4LAN_CONFIG.native_gate_snapshot_undock = true')
     out = scenarios.build_capture_overlay(spec['base_start'], fixedtick_dll, out, allowed={spec['base_start']},
-                                          extra_md=extra_md, extra_config=extra, fixture=spec.get('fixture', 'battle'))
+                                          extra_md=extra_md, extra_config=extra, form=form,
+                                          fixture=spec.get('fixture', 'battle'))
     if write_story_files(out, story_slots(spec['slots']), plot_copies.slot_plots(spec['slots']),
                          plot_copies.first_plots(spec)):   # the save is made with the patched start scripts
         scenarios.write_manifest(out)
@@ -559,8 +644,11 @@ def capture_command(spec, overlay, collect, lane_tool=LANE_TOOL, base=LANE_BASE,
     S = spec['base_start']
     hulls = len(spec['slots'])
     expect = ['NATIVE_SNAPSHOT SAVE_REQUEST', f'NATIVE_SNAPSHOT GAMESTART id={S}'] + ([f'NATIVE_SNAPSHOT HULLS_READY count={hulls}'] if hulls else [])
+    if spec.get('base_seat'):
+        expect += ['NATIVE_SNAPSHOT SEATED', 'NATIVE_SNAPSHOT UNDOCKED']
     fail = ('NATIVE_SNAPSHOT ERROR|Error while executing.*native_gate_snapshot|Error in MD cue md.X4LAN_NativeGate'
-            '|Error in MD cue md.X4LAN_SessionHulls|SESSION_HULL_FAILED')
+            '|Error in MD cue md.X4LAN_SessionHulls(?!.*Evaluated EquipmentModsDefinition ware)|SESSION_HULL_FAILED'
+            '|Error in MD cue md.X4LAN_SessionSeat')   # a mod X4 cannot place leaves the hull whole (session.CAPTURE_NOT_FAIL)
     parts = ['python tools/dev/native_gate_lane.py', f'--lane-tool {lane_tool}', '--capture-snapshot --', 'run --agent native-lockstep',
              f'--label {label}', '--timeout 420 --wait 180 --settle 2', f'--base {base}', f'--overlay {overlay}', f'--gamestart {S}',
              f'--seed {CAPTURE_SEED}', '--until "NATIVE_SNAPSHOT SAVED"'] + [f'--expect "{e}"' for e in expect] + \
@@ -639,6 +727,9 @@ def register(spec, snapshot):
     header = scenarios.snapshot_header(snapshot)
     if header['start'] != spec['base_start']:
         raise SessionError(f"save start {header['start']} is not the session base start {spec['base_start']}")
+    if spec.get('base_form') in ('docked', 'seat') and spec.get('base_ship') and header['player']['macro'] != spec['base_ship']:
+        raise SessionError(f"save player sits in {header['player']['macro']}, the base start ({spec['base_form']}) gives "
+                           f"{spec['base_ship']}")
     import build_native_gate_overlay as builder
     fixture = [] if spec.get('fixture') == 'none' else builder.snapshot_fixture(snapshot)
     hulls = {}

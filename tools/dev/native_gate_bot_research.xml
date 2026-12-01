@@ -1,0 +1,35 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- The research rule's wares cheat (tools/dev/native_gate_bot_research.lua; the user allows wares): a person's UI event
+     of the mission bot (ctx.cheat, AddUITriggeredEvent: captured, applied on every client in the scope of the player
+     whose bot raised it). The headquarters the bot named gets what it lacks of the research's resources
+     (ware.research.resources, as the stock HQ plot reads them), up to the amount the research needs, so a second raise
+     piles nothing up. The row names what the station holds afterwards and its container capacity: the stock
+     headquarters plans have no storage module, and a station without room keeps less than was added. -->
+<mdscript name="X4LAN_BotResearch" xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance" xsi:noNamespaceSchemaLocation="md.xsd">
+ <cues>
+  <cue name="BotResearchWares" instantiate="true">
+   <conditions><event_ui_triggered screen="'X4LAN_UiReplay'" control="'BotResearchWares'"/></conditions>
+   <actions>
+    <set_value name="$HQ" exact="event.param3.$hq"/>
+    <set_value name="$Research" exact="ware.{event.param3.$research}"/>
+    <do_if value="@$HQ.isoperational and @$HQ.isheadquarters and @$Research.isresearchable">
+     <set_value name="$Resources" exact="$Research.research.resources.table"/>
+     <set_value name="$Added" exact="0"/>
+     <set_value name="$Holds" exact="''"/>
+     <do_for_each name="$Ware" valuename="$Amount" in="$Resources">
+      <set_value name="$Have" exact="$HQ.cargo.{$Ware}.count"/>
+      <do_if value="$Have lt $Amount">
+       <add_cargo object="$HQ" ware="$Ware" exact="$Amount - $Have"/>
+       <set_value name="$Added" operation="add"/>
+      </do_if>
+      <set_value name="$Holds" exact="$Holds + ' ' + $Ware.id + '=' + $HQ.cargo.{$Ware}.count + '/' + $Amount"/>
+     </do_for_each>
+     <debug_text text="'[X4LAN] MT_BOT_RESEARCH_WARES hq=%s research=%s added=%s holds=%s capacity=%s time=%s'.[$HQ.idcode, event.param3.$research, $Added, $Holds, $HQ.cargo.capacity.container, player.age]"/>
+    </do_if>
+    <do_else>
+     <debug_text text="'[X4LAN] MT_BOT_RESEARCH_WARES_REFUSED research=%s time=%s'.[event.param3.$research, player.age]"/>
+    </do_else>
+   </actions>
+  </cue>
+ </cues>
+</mdscript>

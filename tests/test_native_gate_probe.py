@@ -1527,6 +1527,43 @@ class SnapshotProbeTests(unittest.TestCase):
             self.assertEqual(self.lua.globals().loads,0)
             self.assertTrue(any('tempzone order refused' in line for line in self.lua.globals().logs.values()),config)
 
+    def test_tempzone_live_arms_after_tempzone_order_and_refuses_without_order_or_binding(self):
+        config = '''
+          X4LAN_CONFIG.native_gate_world_identities=true
+          X4LAN_CONFIG.native_gate_serial_pathing=true
+          X4LAN_CONFIG.native_gate_path_determinism=3
+          X4LAN_CONFIG.native_gate_travel_snapshot=true
+          X4LAN_CONFIG.native_gate_tempzone_order=%s
+          X4LAN_CONFIG.native_gate_tempzone_live=true
+          local gate=package.loadlib('gate')()
+          calls={}
+          gate.path_determinism=function() return 1 end
+          gate.path_determinism_status=function() return 'armed=1 mask=3' end
+          gate.travel_snapshot=function() return 1 end
+          gate.travel_snapshot_status=function() return 'armed=1 installed=1 read=1 tick=1 failures=0' end
+          gate.tempzone_order=function(mode) calls[#calls+1]='order:'..mode;return 1 end
+          gate.tempzone_order_status=function() return 'mode=order installed=1 live=1' end
+          gate.tempzone_order_row=function() return nil end
+          %s
+        '''
+        # The Windows gate's binding takes no argument; the Linux gate has none.
+        binding = "gate.tempzone_live=function(...) assert(select('#',...)==0);calls[#calls+1]='live';return %s end"
+        self.setUp()
+        self.lua.execute(config % ("'order'", binding % '1'))
+        self.lua.execute(SOURCE)
+        self.lua.execute('update();update();update()')
+        self.assertEqual(list(self.lua.globals().calls.values()), ['order:order', 'live'])
+        self.assertEqual(self.lua.globals().loads, 1)
+        self.assertTrue(any('TEMPZONE_LIVE_ARMED' in line for line in self.lua.globals().logs.values()))
+        for mode, gate_binding in (("'observe'", binding % '1'), ("'order'", ''), ("'order'", binding % '0')):
+            with self.subTest(mode=mode, binding=gate_binding):
+                self.setUp()
+                self.lua.execute(config % (mode, gate_binding))
+                self.lua.execute(SOURCE)
+                self.lua.execute('update();update();update()')
+                self.assertEqual(self.lua.globals().loads, 0)
+                self.assertTrue(any('tempzone live refused' in line for line in self.lua.globals().logs.values()))
+
     def test_path_transforms_arm_before_loading_and_log_status_and_rows_every_admitted_tick(self):
         for mode in ('sim','observe'):
             self.setUp()

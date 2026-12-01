@@ -192,11 +192,11 @@ static void test_tempzone_order_linux(void) {
     LONG64 failures=tz_failures;assert(!lxtz_before_release() && tz_failures==failures+1);
     tz_restore();assert(!tz_blocked && !*ttz_flag() && !*ttz_slot() && !tz_active);
     /* Status and rows at the widest values; eviction. */
-    char status[896];
+    char status[1152];
     tz_mode=TZ_ORDER;tz_noted=tz_rows=tz_failures=tz_finds=tz_misses=tz_creates=tz_unblocked=tz_other_creates=tz_other_made=tz_other_in_pass=tz_outside=INT64_MAX;
     tz_passes=tz_blocks=tz_opens=tz_cleared=tz_granted=tz_stored=tz_found=tz_waits=tz_overflow=tz_requests=tz_max=tz_drew=tz_unmapped=tz_gone=UINT64_MAX;
     tz_restored=1;tz_stage="grant_exception";int n=tz_status(status,sizeof(status));
-    assert(n>0 && n+strlen("[X4LAN] NATIVE_GATE TEMPZONE_ORDER_STOP \n")<896 && strstr(status,"mode=order "));
+    assert(n>0 && n+strlen("[X4LAN] NATIVE_GATE TEMPZONE_ORDER_STOP \n")<1152 && strstr(status,"mode=order "));
     tz_rows=1;tz_ring[0]=(tz_row_t){UINT64_MAX,UINT64_MAX,UINT64_MAX,UINT64_MAX,{UINT32_MAX,UINT32_MAX,UINT32_MAX},UINT32_MAX,UINT32_MAX,UINT32_MAX,
         TZ_ROW_CREATE,PATH_THREAD_MOVEWORKER,WORLD_KEY_CREATED,255};
     n=tz_row(0,row,sizeof(row));assert(n>0 && n+strlen("[X4LAN] NATIVE_GATE TEMPZONE_ROW \n")<384);

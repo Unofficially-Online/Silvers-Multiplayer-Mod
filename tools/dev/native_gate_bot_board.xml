@@ -1,0 +1,56 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- The board rule's stopgap (tools/dev/native_gate_bot_board.lua, M.BOARD_MD_START: OFF, the rule does not raise it
+     until the coordinator turns it on). The boarding context's Start (menu_map buttonUpdateBoardingOperation:
+     CreateBoardingOperation, AddAttackerToBoardingOperation, StartBoardingOperation) is a set of FFI calls the UI replay
+     does not capture yet, so this cue makes the same operation with X4's own MD actions: create_boarding_operation with
+     the two thresholds the rule chose, add_boarding_attacker with the own ship and every marine aboard by tier (the
+     lists' order is X4's marine tiers), start_boarding_operation; md.Boarding plays it from there as for a person's.
+     It is raised as a UI event of the mission bot (ctx.cheat, AddUITriggeredEvent: captured, applied on every client in
+     the scope of the player whose bot raised it). The boarder faction is the ship's owner: the player faction in coop,
+     the slot's own in factions mode. No person's call and none of the cheats the rules allow: a stopgap, named so. -->
+<mdscript name="X4LAN_BotBoard" xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance" xsi:noNamespaceSchemaLocation="md.xsd">
+ <cues>
+  <cue name="BotBoardStart" instantiate="true">
+   <conditions><event_ui_triggered screen="'X4LAN_UiReplay'" control="'BotBoardStart'"/></conditions>
+   <actions>
+    <set_value name="$Ship" exact="event.param3.$ship"/>
+    <set_value name="$Target" exact="event.param3.$target"/>
+    <set_value name="$Why" exact="''"/>
+    <do_if value="not @$Ship.isoperational or not @$Target.isoperational">
+     <set_value name="$Why" exact="'gone'"/>
+    </do_if>
+    <do_elseif value="not $Target.iscapturable">
+     <set_value name="$Why" exact="'not_capturable'"/>
+    </do_elseif>
+    <do_elseif value="$Target.isplayerowned">
+     <set_value name="$Why" exact="'player_owned'"/>
+    </do_elseif>
+    <do_elseif value="$Ship.people.marines.count == 0">
+     <set_value name="$Why" exact="'no_marines'"/>
+    </do_elseif>
+    <do_if value="$Why == ''">
+     <set_value name="$Tiers" exact="entityrole.marine.tiers"/>
+     <set_value name="$Amounts" exact="[]"/>
+     <do_all exact="$Tiers.count" counter="$I">
+      <append_to_list name="$Amounts" exact="$Ship.people.marines.{$Tiers.{$I}}.count"/>
+     </do_all>
+     <create_boarding_operation target="$Target" faction="$Ship.owner" result="$Operation"
+                                approach="event.param3.$approach" insertion="event.param3.$insertion"/>
+     <do_if value="$Operation">
+      <add_boarding_attacker attacker="$Ship" operation="$Operation" behavior="boardingbehaviour.maintaindistance">
+       <marines amounts="$Amounts" skills="$Tiers"/>
+      </add_boarding_attacker>
+      <start_boarding_operation operation="$Operation"/>
+     </do_if>
+     <debug_text text="'[X4LAN] MT_BOT_BOARD_START ship=%s target=%s faction=%s approach=%s insertion=%s marines=%s operation=%s time=%s'.[
+                       $Ship.idcode, $Target.idcode, $Ship.owner.id, event.param3.$approach, event.param3.$insertion,
+                       $Amounts, $Operation, player.age]"/>
+    </do_if>
+    <do_else>
+     <debug_text text="'[X4LAN] MT_BOT_BOARD_START_REFUSED why=%s ship=%s target=%s time=%s'.[
+                       $Why, @$Ship.idcode, @$Target.idcode, player.age]"/>
+    </do_else>
+   </actions>
+  </cue>
+ </cues>
+</mdscript>

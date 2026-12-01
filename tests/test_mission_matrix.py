@@ -221,3 +221,15 @@ class Splits(unittest.TestCase):
 
 if __name__ == '__main__':
     unittest.main()
+
+
+class RelayTickTests(unittest.TestCase):
+    """mission_matrix.session waits by the game: the relay's latest tick from the end of its log."""
+
+    def test_the_latest_tick_from_the_end_of_the_relay_log(self):
+        import tempfile
+        with tempfile.TemporaryDirectory() as d:
+            Path(d, 'relay.log').write_text('start\n' + ''.join('NATIVE_GATE tick=%d failure=none done=False\n' % t for t in range(1, 5000)))
+            self.assertEqual(matrix.relay_tick(d), 4999)
+            self.assertIsNone(matrix.relay_tick(Path(d) / 'none'))
+        self.assertIsNone(matrix.relay_tick(None))

@@ -1,0 +1,25 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- The deploy rule's eyes on its launches (tools/dev/native_gate_bot_deploy.lua): every deployable launched anywhere,
+     with its owner, macro, category, sector and position, the way md.RML_DeployInPlace's CheckMissionStatus_add hears
+     them (event_<kind>_launched, event.param2 the launched object). Live 24 Nov gm:GM_DeployInPlace:2 counted none of
+     four Friend/Foe mines the bot launched and the library's own debug text is off; these rows tell whether the launch
+     event came, whose the mine was and where it was. Read only. Row: MT_DEPLOYED. -->
+<mdscript name="X4LAN_BotDeploy" xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance" xsi:noNamespaceSchemaLocation="md.xsd">
+ <cues>
+  <cue name="Launched" instantiate="true">
+   <conditions>
+    <check_any>
+     <event_lasertower_launched space="player.galaxy"/>
+     <event_mine_launched space="player.galaxy"/>
+     <event_navbeacon_launched space="player.galaxy"/>
+     <event_resourceprobe_launched space="player.galaxy"/>
+     <event_satellite_launched space="player.galaxy"/>
+    </check_any>
+   </conditions>
+   <actions>
+    <set_value name="$Object" exact="event.param2"/>
+    <debug_text text="'[X4LAN] MT_DEPLOYED event=%s object=%s macro=%s category=%s owner=%s playerowned=%s sector=%s pos=%s by=%s time=%s'.[event.name, $Object, @$Object.macro.id, @$Object.deployablecategory, @$Object.owner.id, @$Object.isplayerowned, @$Object.sector.macro.id, @$Object.position, event.object, player.age]"/>
+   </actions>
+  </cue>
+ </cues>
+</mdscript>

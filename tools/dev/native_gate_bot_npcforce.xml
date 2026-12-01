@@ -1,0 +1,296 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- The NPC location missions on demand (tools/dev/mission_sweep.py ids gmnpc:<GM>:<N>; the plan op npc_force of
+     tools/dev/native_gate_bot_npcforce.lua, canonical, signalled inside the scope of the player under test with the
+     generation open: this instance, the generator's, the client and the offer are that player's, and `player` here is
+     that player).
+     Stock: when a station's NPC slots are validated near the player (md.NPC_Instantiation tracks the objects at visible
+     attention), it signals md.NPC_Missions.EvaluateLocationMissions (only while md.GenericMissions.Manager.$Disabled is
+     false), and its SelectMission asks one md.GM_<X>.GenerateNPCMission at random with table[$Location,
+     $ReportSignalCue, $RemoveOnDespawn = false]. The variant's scene (md.NPC_Missions.Scene__*) makes the client, a cue
+     actor of the station's owner, puts it in a generic NPC slot of the station (md.NPC_Instantiation's
+     NPC_Placement_Manager; no free slot: the scene fails, $MISSION_NO_NPC_SCENE), sets its $MissionOfferState 'offering'
+     and starts the mission's Start library as a conversation offer hidden from the offer lists. A person docks there,
+     talks to the client, takes "Ask for: Job offer" (md.Conversations, only while the client offers and the player is
+     on its station) and accepts in the briefing that opens.
+     Here the generator is asked for one variant ($MissionVariant) the way SelectMission asks it, at the stations
+     nearest that player's ship that SelectMission's caller would take (not the player's, owner not one of
+     md.NPC_Missions.Manager.$ExcludedFactions, not one of md.GenericMissions.Manager.$ExcludedOfferObjects) and the
+     player can dock at (the talk is in person): those at visible attention first, the ship's sector by distance, then
+     the galaxy by gate distance, until the generator says it made the offer or no station is left. A station where the
+     variant can be made but no client could be placed (its slots not validated: the player is not near) is where the
+     force then waits, as X4 waits for the player to come: the station goes to the player's UI, and the generator is
+     asked there again when it is at visible attention, then once more when the player is on it.
+     $Disabled: GenerateNPCMission never reads it (only the slot validation's call does), so a force runs whatever it
+     is; while one runs the stock offers stay off (no other job givers at the client's station when the player docks):
+     GmForce's own hold (md.X4LAN_UiReplay X4LAN_GmForceTake and, on every way the force ends, X4LAN_GmForceRelease, on
+     one count with GmForce's), so they come back as they were when the last force of either kind ends.
+     Lua events to every client's UI, where the bot of the player under test takes the offer as a person does:
+     X4LAN_NpcForce.Wait<k> (the station to come to), .Client<k> and .Station<k> (the offer made: its client and
+     station), .Gone<k> (the offer or its mission is over).
+     Rows: MT_NPC_ASK, MT_NPC_WAIT, MT_NPC result=generated|no_variant|no_scene|no_station|offer_removed|
+     unknown_generator, MT_NPC_ACCEPTED, MT_NPC_END value=, MT_NPC_LIMIT (and the release's MT_GM_OFFERS). -->
+<mdscript name="X4LAN_BotNpcForce" xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance" xsi:noNamespaceSchemaLocation="md.xsd">
+ <cues>
+  <!-- A station of the search ($Candidate) joins $Stations when SelectMission's caller would offer there; the first pass
+       ($Pass 1) takes those at visible attention (their NPC slots validated), the second the rest. -->
+  <library name="X4LAN_NpcForceConsider" purpose="include_actions">
+   <actions>
+    <do_if value="$Stations.count lt $Most and $Stations.indexof.{$Candidate} == 0">
+     <do_if value="($Pass == 2) or ($Candidate.attention ge attention.visible)">
+      <do_if value="not $Candidate.isplayerowned and md.NPC_Missions.Manager.$ExcludedFactions.indexof.{$Candidate.trueowner} == 0">
+       <append_to_list name="$Stations" exact="$Candidate"/>
+      </do_if>
+     </do_if>
+    </do_if>
+   </actions>
+  </library>
+  <!-- The generator asked at $Station. -->
+  <library name="X4LAN_NpcForceAsk" purpose="include_actions">
+   <actions>
+    <signal_cue_instantly cue="$Cue" param="table[$Location = $Station, $ReportSignalCue = $Report, $MissionVariant = $Variant, $RemoveOnDespawn = false, $DebugChance = 0]"/>
+   </actions>
+  </library>
+  <!-- No offer: why ($Why), the hold given back, the force's end. -->
+  <library name="X4LAN_NpcForceNone" purpose="include_actions">
+   <actions>
+    <debug_text text="'[X4LAN] MT_NPC result=%s gen=%s variant=%s slot=%s player=%s tried=%s scenes=%s asks=%s time=%s'.[$Why, $Gen, $Variant, $Slot, player.entity, $Tried, $Scenic.count, $Asks, player.age]"/>
+    <do_if value="$Phase == 'wait'">
+     <raise_lua_event name="'X4LAN_NpcForce.Gone%s'.[$Slot]" param="$Why"/>
+    </do_if>
+   </actions>
+  </library>
+  <cue name="NpcForce" instantiate="true" namespace="this">
+   <conditions><event_object_signalled object="player.galaxy" param="'x4lan_npc_force'"/></conditions>
+   <actions>
+    <set_value name="$Slot" exact="event.param2"/>
+    <set_value name="$Gen" exact="event.param3.{1}"/>
+    <set_value name="$Variant" exact="event.param3.{2}"/>
+    <set_value name="$Ship" exact="event.param3.{3}"/>
+    <!-- the generators md.NPC_Missions.SelectMission asks in 9.00 (its GM_Transport_Passengers line is commented out),
+         a list of [name, cue]: MD tables take no string keys -->
+    <set_value name="$Generators"
+               exact="[['GM_Assassinate', md.GM_Assassinate.GenerateNPCMission],
+                 ['GM_DeployInPlace', md.GM_DeployInPlace.GenerateNPCMission],
+                 ['GM_Destroy_Objects', md.GM_Destroy_Objects.GenerateNPCMission],
+                 ['GM_Patrol', md.GM_Patrol.GenerateNPCMission],
+                 ['GM_RepairObject', md.GM_RepairObject.GenerateNPCMission],
+                 ['GM_RepairSignalLeaks', md.GM_RepairSignalLeaks.GenerateNPCMission],
+                 ['GM_RetrieveItem', md.GM_RetrieveItem.GenerateNPCMission],
+                 ['GM_Scan', md.GM_Scan.GenerateNPCMission]]"/>
+    <set_value name="$Cue" exact="null"/>
+    <do_for_each name="$Pair" in="$Generators">
+     <do_if value="$Pair.{1} == $Gen">
+      <set_value name="$Cue" exact="$Pair.{2}"/>
+     </do_if>
+    </do_for_each>
+    <set_value name="$Report" exact="null"/>
+    <set_value name="$Phase" exact="'search'"/>
+    <set_value name="$Tried" exact="0"/>
+    <set_value name="$Asks" exact="0"/>
+    <set_value name="$OnlyDocked" exact="false"/>
+    <set_value name="$Station" exact="null"/>
+    <set_value name="$Client" exact="null"/>
+    <set_value name="$Generated" exact="false"/>
+    <set_value name="$Accepted" exact="false"/>
+    <set_value name="$Most" exact="8"/>
+    <create_list name="$Stations"/>
+    <create_list name="$Scenic"/>
+    <do_if value="@$Ship.exists">
+     <find_station name="$Near" space="$Ship.sector" multiple="true" sortbydistanceto="$Ship" sortlimit="$Most * 2"
+                   excluded="md.GenericMissions.Manager.$ExcludedOfferObjects">
+      <match_relation_to object="$Ship" comparison="ge" relation="dock"/>
+     </find_station>
+     <find_station name="$Far" space="player.galaxy" multiple="true" sortbygatedistanceto="$Ship" sortlimit="$Most * 2"
+                   excluded="md.GenericMissions.Manager.$ExcludedOfferObjects">
+      <match_relation_to object="$Ship" comparison="ge" relation="dock"/>
+     </find_station>
+     <do_all exact="2" counter="$Pass">
+      <do_for_each name="$Candidate" in="$Near">
+       <include_actions ref="X4LAN_NpcForceConsider"/>
+      </do_for_each>
+      <do_for_each name="$Candidate" in="$Far">
+       <include_actions ref="X4LAN_NpcForceConsider"/>
+      </do_for_each>
+     </do_all>
+    </do_if>
+    <!-- the stock offers off while the force runs: GmForce's hold (md.X4LAN_UiReplay.GmForceState, its count), given
+         back on every way this instance ends (X4LAN_GmForceRelease) -->
+    <include_actions ref="md.X4LAN_UiReplay.X4LAN_GmForceTake"/>
+    <debug_text text="'[X4LAN] MT_NPC_ASK gen=%s variant=%s slot=%s player=%s ship=%s sector=%s stations=%s time=%s'.[$Gen, $Variant, $Slot, player.entity, @$Ship, @$Ship.sector.knownname, $Stations.count, player.age]"/>
+   </actions>
+   <cues>
+    <cue name="NpcForce_Begin">
+     <delay exact="1s"/>
+     <actions>
+      <!-- the report cue of this instance, named from a cue beside it (as GmForce_Next names GmForce_Report) -->
+      <set_value name="$Report" exact="NpcForce_Report"/>
+      <signal_cue cue="NpcForce_Next"/>
+     </actions>
+    </cue>
+    <!-- The search: the generator at the next station; none left, the wait at the nearest station that lacked only a
+         client's place, or no offer. -->
+    <cue name="NpcForce_Next" instantiate="true">
+     <conditions><event_cue_signalled/></conditions>
+     <actions>
+      <do_if value="not $Cue">
+       <set_value name="$Why" exact="'unknown_generator'"/>
+       <include_actions ref="X4LAN_NpcForceNone"/>
+       <include_actions ref="md.X4LAN_UiReplay.X4LAN_GmForceRelease"/>
+       <cancel_cue cue="NpcForce"/>
+      </do_if>
+      <do_elseif value="$Tried lt $Stations.count">
+       <set_value name="$Tried" operation="add"/>
+       <set_value name="$Station" exact="$Stations.{$Tried}"/>
+       <include_actions ref="X4LAN_NpcForceAsk"/>
+      </do_elseif>
+      <do_elseif value="$Scenic.count gt 0">
+       <signal_cue cue="NpcForce_Wait"/>
+      </do_elseif>
+      <do_else>
+       <set_value name="$Why" exact="if $Stations.count == 0 then 'no_station' else 'no_variant'"/>
+       <include_actions ref="X4LAN_NpcForceNone"/>
+       <include_actions ref="md.X4LAN_UiReplay.X4LAN_GmForceRelease"/>
+       <cancel_cue cue="NpcForce"/>
+      </do_else>
+     </actions>
+    </cue>
+    <!-- The wait at the station the player is to come to: asked again when it is at visible attention, then (no client
+         placed yet) when the player is on it; a variant that comes out otherwise there (its own dice) is asked for again,
+         three asks in all. -->
+    <cue name="NpcForce_Wait">
+     <conditions><event_cue_signalled/></conditions>
+     <actions>
+      <set_value name="$Phase" exact="'wait'"/>
+      <set_value name="$Station" exact="$Scenic.{1}"/>
+      <debug_text text="'[X4LAN] MT_NPC_WAIT gen=%s variant=%s slot=%s player=%s station=%s owner=%s sector=%s tried=%s time=%s'.[$Gen, $Variant, $Slot, player.entity, $Station, @$Station.owner, @$Station.sector.knownname, $Tried, player.age]"/>
+      <raise_lua_event name="'X4LAN_NpcForce.Wait%s'.[$Slot]" param="$Station"/>
+     </actions>
+     <cues>
+      <cue name="NpcForce_Wait_Near" checkinterval="3s">
+       <conditions>
+        <check_value value="not $Generated and @$Station.exists"/>
+        <check_value value="player.station == $Station or (not $OnlyDocked and $Station.attention ge attention.visible)"/>
+       </conditions>
+       <actions>
+        <set_value name="$Asks" operation="add"/>
+        <include_actions ref="X4LAN_NpcForceAsk"/>
+       </actions>
+      </cue>
+      <cue name="NpcForce_Wait_Limit">
+       <delay exact="15min"/>
+       <actions>
+        <do_if value="not $Generated">
+         <set_value name="$Why" exact="'no_scene'"/>
+         <include_actions ref="X4LAN_NpcForceNone"/>
+         <include_actions ref="md.X4LAN_UiReplay.X4LAN_GmForceRelease"/>
+         <cancel_cue cue="NpcForce"/>
+        </do_if>
+       </actions>
+      </cue>
+     </cues>
+    </cue>
+    <!-- The generator's reports, as SelectMission_GM_Signal_Cue reads them; the generator instance is cancelled on every
+         way it ends, as the stock manager does ($GM_Wrapper: the generator sets it on this cue). -->
+    <cue name="NpcForce_Report" instantiate="true">
+     <conditions><event_cue_signalled/></conditions>
+     <actions>
+      <do_if value="@static.$EndFeedbackValue">
+       <debug_text text="'[X4LAN] MT_NPC_END gen=%s variant=%s slot=%s player=%s value=%s money=%s time=%s'.[$Gen, $Variant, $Slot, player.entity, static.$EndFeedbackValue, player.money, player.age]"/>
+       <raise_lua_event name="'X4LAN_NpcForce.Gone%s'.[$Slot]" param="'ended'"/>
+       <do_if value="@static.$GM_Wrapper.exists">
+        <cancel_cue cue="static.$GM_Wrapper"/>
+       </do_if>
+       <include_actions ref="md.X4LAN_UiReplay.X4LAN_GmForceRelease"/>
+       <cancel_cue cue="NpcForce"/>
+      </do_if>
+      <do_elseif value="@static.$FeedbackValue.$ID == '$MISSION_GENERATED'">
+       <!-- event.param: table[$Name, $Cue (the mission), $Reward, $RewardText]; the mission's $Client is the NPC -->
+       <set_value name="$Generated" exact="true"/>
+       <set_value name="$Client" exact="@event.param.$Cue.$Client"/>
+       <debug_text text="'[X4LAN] MT_NPC result=generated gen=%s variant=%s slot=%s player=%s station=%s owner=%s sector=%s tried=%s asks=%s client=%s reward=%s name=%s time=%s'.[$Gen, $Variant, $Slot, player.entity, $Station, @$Station.owner, @$Station.sector.knownname, $Tried, $Asks, @$Client, @event.param.$Reward, @event.param.$Name, player.age]"/>
+       <do_if value="@$Client.isclass.entity">
+        <raise_lua_event name="'X4LAN_NpcForce.Client%s'.[$Slot]" param="$Client"/>
+        <raise_lua_event name="'X4LAN_NpcForce.Station%s'.[$Slot]" param="$Station"/>
+       </do_if>
+      </do_elseif>
+      <do_elseif value="@static.$FeedbackValue.$ID == '$MISSION_NO_VARIANT'">
+       <do_if value="$Phase == 'search'">
+        <signal_cue cue="NpcForce_Next"/>
+       </do_if>
+       <do_elseif value="$Asks lt 3">
+        <reset_cue cue="NpcForce_Wait_Near"/>
+       </do_elseif>
+       <do_else>
+        <set_value name="$Why" exact="'no_variant'"/>
+        <include_actions ref="X4LAN_NpcForceNone"/>
+        <include_actions ref="md.X4LAN_UiReplay.X4LAN_GmForceRelease"/>
+        <cancel_cue cue="NpcForce"/>
+       </do_else>
+      </do_elseif>
+      <do_elseif value="@static.$FeedbackValue.$ID == '$MISSION_NO_NPC_SCENE'">
+       <!-- the variant can be made here, but no client was placed: a station for the wait -->
+       <do_if value="@static.$GM_Wrapper.exists">
+        <cancel_cue cue="static.$GM_Wrapper"/>
+       </do_if>
+       <do_if value="$Phase == 'search'">
+        <append_to_list name="$Scenic" exact="$Station"/>
+        <signal_cue cue="NpcForce_Next"/>
+       </do_if>
+       <do_elseif value="player.station != $Station">
+        <set_value name="$OnlyDocked" exact="true"/>
+        <reset_cue cue="NpcForce_Wait_Near"/>
+       </do_elseif>
+       <do_else>
+        <set_value name="$Why" exact="'no_scene'"/>
+        <include_actions ref="X4LAN_NpcForceNone"/>
+        <include_actions ref="md.X4LAN_UiReplay.X4LAN_GmForceRelease"/>
+        <cancel_cue cue="NpcForce"/>
+       </do_else>
+      </do_elseif>
+      <do_elseif value="@static.$FeedbackValue.$ID == '$MISSION_ACCEPTED'">
+       <set_value name="$Accepted" exact="true"/>
+       <debug_text text="'[X4LAN] MT_NPC_ACCEPTED gen=%s variant=%s slot=%s player=%s client=%s time=%s'.[$Gen, $Variant, $Slot, player.entity, @$Client, player.age]"/>
+      </do_elseif>
+      <do_elseif value="@static.$FeedbackValue.$ID == '$OFFER_REMOVED'">
+       <!-- the client's scene ended before the accept (the client gone, its station out of reach) -->
+       <debug_text text="'[X4LAN] MT_NPC result=offer_removed gen=%s variant=%s slot=%s player=%s client=%s time=%s'.[$Gen, $Variant, $Slot, player.entity, @$Client, player.age]"/>
+       <raise_lua_event name="'X4LAN_NpcForce.Gone%s'.[$Slot]" param="'removed'"/>
+       <do_if value="@static.$GM_Wrapper.exists">
+        <cancel_cue cue="static.$GM_Wrapper"/>
+       </do_if>
+       <include_actions ref="md.X4LAN_UiReplay.X4LAN_GmForceRelease"/>
+       <cancel_cue cue="NpcForce"/>
+      </do_elseif>
+      <do_else>
+       <debug_text text="'[X4LAN] MT_NPC_FEEDBACK gen=%s variant=%s slot=%s id=%s time=%s'.[$Gen, $Variant, $Slot, @static.$FeedbackValue.$ID, player.age]"/>
+      </do_else>
+     </actions>
+    </cue>
+    <!-- An offer nobody took in 30 minutes is withdrawn (a conversation offer has no timeout of its own): the next test
+         finds no stale client, and the hold ends with it. -->
+    <cue name="NpcForce_TakeLimit">
+     <delay exact="30min"/>
+     <actions>
+      <do_if value="not $Accepted">
+       <debug_text text="'[X4LAN] MT_NPC_LIMIT gen=%s variant=%s slot=%s player=%s generated=%s client=%s time=%s'.[$Gen, $Variant, $Slot, player.entity, $Generated, @$Client, player.age]"/>
+       <raise_lua_event name="'X4LAN_NpcForce.Gone%s'.[$Slot]" param="'withdrawn'"/>
+       <do_if value="@NpcForce_Report.$GM_Wrapper.exists">
+        <cancel_cue cue="NpcForce_Report.$GM_Wrapper"/>
+       </do_if>
+       <include_actions ref="md.X4LAN_UiReplay.X4LAN_GmForceRelease"/>
+       <cancel_cue cue="NpcForce"/>
+      </do_if>
+     </actions>
+    </cue>
+    <cue name="NpcForce_Limit">
+     <!-- long enough for the longest drive window (tools/dev/mission_sweep.py DRIVE_MAX and NPC_TAKE) and the end -->
+     <delay exact="120min"/>
+     <actions>
+      <include_actions ref="md.X4LAN_UiReplay.X4LAN_GmForceRelease"/>
+      <cancel_cue cue="NpcForce"/>
+     </actions>
+    </cue>
+   </cues>
+  </cue>
+ </cues>
+</mdscript>

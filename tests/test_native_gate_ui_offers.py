@@ -1,0 +1,166 @@
+"""Offers per player (#57, tools/dev/native_gate_ui_replay_core.lua K.session): with missions per player a client's offer
+lists hold its own slot's offers and nobody's, never another slot's. Mocked: the session runs under LuaJIT with stand-ins
+for the map's list reader (Helper.ffiVLA over C.GetNumCurrentMissionOffers/C.GetCurrentMissionOffers) and the target
+monitor's GetMissionOfferAtConnection (tests/mission_bot_harness.py); not evidence of the game's own lists."""
+import sys
+import unittest
+
+from mission_bot_harness import ROOT, base
+
+sys.path.insert(0, str(ROOT / 'tools/dev'))
+import mission_sweep  # noqa: E402
+
+# X4's offers: OFFERS (decimal IDs) as the map's list gives them; the gate's owner table is OWNERS (0: nobody's).
+WORLD = r'''
+  OFFERS={101,102,103,104};OWNERS={['102']=2,['103']=1,['104']=3}
+  C.GetNumCurrentMissionOffers=function(bbs) return #OFFERS end
+  C.GetCurrentMissionOffers=function(buf,n,bbs) return n end
+  C.GetNumOther=function() return 2 end
+  C.GetOther=function() return 2 end
+  env.Helper={ffiVLA=function(result,kind,size_fn,fn,...)
+    local n=size_fn(...)
+    if fn==C.GetCurrentMissionOffers then for i=1,n do result[#result+1]=OFFERS[i] end
+    else for i=1,n do result[#result+1]=900+i end end
+    return 'answered'
+  end}
+  env.GetMissionOfferAtConnection=function(component,connection)
+    return 'name','desc','faction','type',1,500,'reward','opp','licence',nil,OFFERS[connection]
+  end
+  gate.mpp_owner=function(id) return OWNERS[id] or 0 end
+'''
+
+
+def session(own_slot, mpp=True):
+    lua, g = base.lua_client()
+    lua.execute(WORLD)
+    lua.execute('''
+      S=X4LAN_UI_REPLAY_CORE.session({gate=gate,C=C,env=env,log=log,mask=7,slot_ships=function() return {} end,
+        mpp=%s,own_slot=%d,galaxy=function() return 'galaxy' end})
+    ''' % ('true' if mpp else 'false', own_slot))
+    return lua
+
+
+def listed(lua, before='{}'):
+    lua.execute('L=%s;A=env.Helper.ffiVLA(L,"uint64_t",C.GetNumCurrentMissionOffers,C.GetCurrentMissionOffers,true)' % before)
+    return [int(v) for v in base.values(lua.eval('L'))], lua.eval('A')
+
+
+class OfferListTests(unittest.TestCase):
+    def test_each_client_lists_its_own_slots_offers_and_nobodys(self):
+        self.assertEqual(listed(session(1)), ([101, 103], 'answered'))
+        self.assertEqual(listed(session(2)), ([101, 102], 'answered'))
+        self.assertEqual(listed(session(3)), ([101, 104], 'answered'))
+
+    def test_what_the_list_held_before_stays_and_other_lists_pass_unchanged(self):
+        lua = session(1)
+        self.assertEqual(listed(lua, '{7}'), ([7, 101, 103], 'answered'))
+        lua.execute('O={};env.Helper.ffiVLA(O,"uint64_t",C.GetNumOther,C.GetOther)')
+        self.assertEqual([int(v) for v in base.values(lua.eval('O'))], [901, 902])
+        self.assertEqual(lua.eval('S.offers_hidden'), 2)
+
+    def test_a_stations_offer_of_another_slot_is_not_shown(self):
+        lua = session(2)
+        self.assertEqual(lua.eval('select(11,env.GetMissionOfferAtConnection(0,2))'), 102)   # its own
+        self.assertEqual(lua.eval('select(11,env.GetMissionOfferAtConnection(0,1))'), 101)   # nobody's
+        self.assertEqual(lua.eval('select("#",env.GetMissionOfferAtConnection(0,3))'), 0)   # slot 1's: hidden
+        self.assertEqual(lua.eval('select(1,env.GetMissionOfferAtConnection(0,4))'), None)  # slot 3's: hidden
+
+    def test_without_missions_per_player_every_offer_is_listed(self):
+        self.assertEqual(listed(session(2, mpp=False)), ([101, 102, 103, 104], 'answered'))
+
+    def test_the_offers_shown_op_reads_the_list_as_the_map_does(self):
+        lua = session(2)
+        lua.execute('''
+          tools={gate=gate,C=C,env=env,session=S}
+          by=X4LAN_UI_REPLAY_CORE.script({{0,'offers_shown'}},0,tools)
+        ''')
+        self.assertEqual(lua.eval('by[0][1].call()'), 'n=2 all=4 owners=0:1,2:1')
+
+    def test_a_second_session_in_the_same_state_wraps_once(self):
+        lua = session(2)
+        lua.execute('''
+          S2=X4LAN_UI_REPLAY_CORE.session({gate=gate,C=C,env=env,log=log,mask=7,slot_ships=function() return {} end,
+            mpp=true,own_slot=2,galaxy=function() return 'galaxy' end})
+        ''')
+        self.assertEqual(listed(lua), ([101, 102], 'answered'))
+
+
+class SweepJudgeTests(unittest.TestCase):
+    """tools/dev/mission_sweep.py: every client looks at its offer list OFFERS_SHOWN ticks after each ask; a slot's
+    offer listed on another client fails that slot's mission (#57)."""
+
+    def client(self, tick, owners):
+        return {'ops': [(tick, 'offers_shown', 'true', 'n=3 all=5 owners=' + owners)]}
+
+    def test_the_rows_give_the_owners(self):
+        self.assertEqual(mission_sweep.shown_owners(self.client(300, '0:2,2:1'), 300), {0: 2, 2: 1})
+        self.assertEqual(mission_sweep.shown_owners(self.client(300, '-'), 300), {})
+        self.assertIsNone(mission_sweep.shown_owners(self.client(300, '0:2'), 301))
+
+    def test_the_verdict_names_an_offer_listed_to_other_players(self):
+        results = {('gm:X:1', 1): {'level': 'started', 'errors': 0, 'own_only': True},
+                   ('gm:X:1', 2): {'level': 'started', 'errors': 0, 'own_only': True, 'offers_own': False}}
+        self.assertEqual(mission_sweep.verdicts(results, 2)[('gm:X:1', 2)], 'FAIL: its offer listed to other players (#57)')
+        results[('gm:X:1', 2)]['offers_own'] = True
+        self.assertEqual(mission_sweep.verdicts(results, 2)[('gm:X:1', 2)], 'pass')
+
+
+class MissionListTests(unittest.TestCase):
+    """The mission manager reads each listed mission's objective by its list index (menu_map.lua getMissionInfoHelper:
+    GetMissionObjective(i)): with the list wrapped to this client's own missions, the objective is the same mission's
+    (live 1 Dec 2026: player 2's mission showed no objective and its upkeep mission showed player 1's)."""
+
+    def test_the_objective_follows_the_wrapped_index(self):
+        lua, g = base.lua_client()
+        lua.execute(WORLD)
+        lua.execute('''
+          MIS={{id=11,o='p1 upkeep'},{id=12,o='p1 pilots'},{id=21,o='p2 upkeep'},{id=22,o='p2 pilots'}}
+          OWNERS={['11']=1,['12']=1,['21']=2,['22']=2}
+          env.GetNumMissions=function() return #MIS end
+          env.GetMissionDetails=function(i) return MIS[i].id,'name' end
+          env.GetMissionObjective=function(i) return MIS[i].o,-1 end
+          S=X4LAN_UI_REPLAY_CORE.session({gate=gate,C=C,env=env,log=log,mask=7,slot_ships=function() return {} end,
+            mpp=true,own_slot=2,galaxy=function() return 'galaxy' end})
+        ''')
+        self.assertEqual(lua.eval('env.GetNumMissions()'), 2)
+        self.assertEqual([lua.eval('(env.GetMissionObjective(%d))' % i) for i in (1, 2)], ['p2 upkeep', 'p2 pilots'])
+        self.assertEqual(lua.eval('select(2,env.GetMissionObjective(2))'), -1)
+        self.assertIsNone(lua.eval('env.GetMissionObjective(3)'))
+        self.assertEqual(lua.eval('(env.X4LAN_UI_REPLAY_STOCK.GetMissionObjective(1))'), 'p1 upkeep')   # the unwrapped reader
+
+class OffersCheckTests(unittest.TestCase):
+    """mission_sweep.py offers: X4's own selection for every player, and every client's look at its offer list."""
+
+    def test_the_plans_generate_for_every_slot_in_every_plan_and_look_four_times(self):
+        plans = mission_sweep.offers_plans(3)
+        for plan in plans:
+            self.assertEqual([e for e in plan if e[1] == 'offers_gen'],
+                             [(600, 'offers_gen', 1), (800, 'offers_gen', 2), (1000, 'offers_gen', 3)])
+            self.assertEqual([e[0] for e in plan if e[1] == 'offers_shown'], list(mission_sweep.OFFERS_LOOKS))
+
+    def test_the_judge_fails_another_slots_offer_and_a_slot_without_its_own(self):
+        def client(rows):
+            return {'ops': [(t, 'offers_shown', 'true', 'n=1 all=9 owners=' + o) for t, o in rows]}
+        good = [client([(300, '0:5'), (1200, '0:5,%d:3' % k), (2400, '0:5,%d:3' % k), (3600, '%d:2' % k)]) for k in (1, 2)]
+        self.assertEqual(mission_sweep.offers_judge(good)[1], [])
+        bad = [client([(300, '0:5'), (1200, '0:5,1:3,2:1'), (2400, '1:3'), (3600, '1:3')]), good[1]]
+        failures = mission_sweep.offers_judge(bad)[1]
+        self.assertEqual(failures, ['client 1 at 1200 lists offers of slot 2'])
+        none = [good[0], client([(300, '0:5'), (1200, '0:5'), (2400, '0:5'), (3600, '0:5')])]
+        self.assertEqual(len(mission_sweep.offers_judge(none)[1]), 3)   # slot 2 has none of its own after its generation
+
+    def test_the_offers_gen_op_signals_the_slot_offers_cue_for_its_slot(self):
+        lua, g = base.lua_client()
+        lua.execute('''
+          session={slot_signal=function(k,name,value) note('signal:'..k..':'..name..':'..tostring(value));return 'signalled' end}
+          tools={gate=gate,C=C,env=env,session=session}
+          by=X4LAN_UI_REPLAY_CORE.script({{0,'offers_gen',1},{1,'offers_gen',3}},0,tools)
+        ''')
+        self.assertTrue(lua.eval('by[0][1].canonical'))
+        self.assertEqual(lua.eval('by[0][1].call()'), 'signalled slot=1')
+        self.assertEqual(lua.eval('by[1][1].call()'), 'signalled slot=3')
+        self.assertEqual(base.values(g.calls), ['signal:1:x4lan_slot_offers:1', 'signal:3:x4lan_slot_offers:3'])
+
+
+if __name__ == '__main__':
+    unittest.main()

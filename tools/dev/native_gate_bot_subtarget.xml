@@ -1,0 +1,36 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- The lock list of a lockbox for the mission bot's rule subtarget_lockbox (tools/dev/native_gate_bot_subtarget.lua).
+     X4's Lua has no call that lists a lockbox's locks (the rule tries GetComponentData(box, 'locks') first; whether it
+     answers is unverified live). MD reads them as the stock scripts do ($box.locks.operational.list: scenario_tutorials,
+     skill_gain, story_paranid) and hands each one to Lua by raise_lua_event, as the gate's other MD hands objects over.
+
+     The rule raises this cue with ctx.cheat (AddUITriggeredEvent, captured by the UI replay): it runs at the same tick
+     on every client in the player's scope. It only READS: no world state, no blackboard, nothing saved. Its events reach
+     every client's Lua, where they only fill the rule's table (X4LAN_MISSION_BOT.subtarget_lock_answers), which only the
+     asking player's bot reads.
+
+     Events: X4LAN_BotSubtarget.LocksBegin (the box), X4LAN_BotSubtarget.Lock (each working lock), then
+     X4LAN_BotSubtarget.LocksEnd (the count; -1 when the box is gone or no lockbox). Row: MT_BOT_SUBTARGET_LOCKS. -->
+<mdscript name="X4LAN_BotSubtarget" xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance" xsi:noNamespaceSchemaLocation="md.xsd">
+ <cues>
+  <cue name="SubtargetLocks" instantiate="true">
+   <conditions><event_ui_triggered screen="'X4LAN_UiReplay'" control="'SubtargetLocks'"/></conditions>
+   <actions>
+    <set_value name="$Box" exact="event.param3.$box"/>
+    <raise_lua_event name="'X4LAN_BotSubtarget.LocksBegin'" param="$Box"/>
+    <do_if value="@$Box.isoperational and $Box.isclass.lockbox">
+     <set_value name="$Locks" exact="$Box.locks.operational.list"/>
+     <do_all exact="$Locks.count" counter="$i">
+      <raise_lua_event name="'X4LAN_BotSubtarget.Lock'" param="$Locks.{$i}"/>
+     </do_all>
+     <raise_lua_event name="'X4LAN_BotSubtarget.LocksEnd'" param="$Locks.count"/>
+     <debug_text text="'[X4LAN] MT_BOT_SUBTARGET_LOCKS box=%s locks=%s time=%s'.[$Box.idcode, $Locks.count, player.age]"/>
+    </do_if>
+    <do_else>
+     <raise_lua_event name="'X4LAN_BotSubtarget.LocksEnd'" param="-1"/>
+     <debug_text text="'[X4LAN] MT_BOT_SUBTARGET_LOCKS_REFUSED why=no_lockbox time=%s'.[player.age]"/>
+    </do_else>
+   </actions>
+  </cue>
+ </cues>
+</mdscript>

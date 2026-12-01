@@ -546,9 +546,13 @@ PROBE_HARNESS = '''
 SESSION_LUA = ("{native_gate_test=true,test_profile='45841',slot='p1',port=12345,token=string.rep('c',32),native_gate_clients=2,"
                "native_gate_player_identity_plan={mode='coop',occupied='player',reputation='mirror',slots={{faction='player',ship='00000000000ae79c'},"
                "{faction='player',ship='000000000007a8fe'}},tick=20,version=1}%s}")
-UI_FILES = ('native_gate_defaults.lua', 'native_gate_inputs_core.lua', 'native_gate_player_identity_core.lua', 'native_gate_player_identity.lua',
-            'native_gate_ui_replay_core.lua', 'native_gate_ui_build_core.lua', 'native_gate_ui_inventory_core.lua', 'native_gate_chat_core.lua',
-            'native_gate_chat.lua')
+# The default stack's UI files as the overlays load them (native_gate_defaults.UI_FILES): the mission bot's module and
+# rule files after the UI replay core.
+UI_FILES = (('native_gate_defaults.lua', 'native_gate_inputs_core.lua', 'native_gate_player_identity_core.lua', 'native_gate_player_identity.lua',
+             'native_gate_ui_replay_core.lua', 'native_gate_mission_bot.lua') +
+            tuple(path.name for path in sorted(DEV.glob('native_gate_bot_*.lua'))) +
+            ('native_gate_ui_build_core.lua', 'native_gate_ui_inventory_core.lua', 'native_gate_chat_core.lua',
+              'native_gate_chat.lua'))
 
 
 class ProbeTests(unittest.TestCase):

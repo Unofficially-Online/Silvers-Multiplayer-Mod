@@ -1,0 +1,311 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- The mission sweep's md_signal fixture (tools/dev/native_gate_bot_op_md_signal.lua; test only, driven by the plans of
+     tools/dev/mission_sweep.py / mission_chains.py): a WHITELISTED stock MD cue is signalled, so that a plot, a guild
+     thread, an emergent mission or a tutorial whose only way in the playbooks show is a cue can be begun as the game
+     begins it. The op is canonical: every client signals player.galaxy with 'x4lan_md_signal' at the same tick inside the
+     scope of the player under test with the generation open (core S.slot_signal, as gm_force raises GmForce), so this
+     instance is a root instance claimed for that player's slot (src/native/engine/lockstep_mission_owners.h): its frames,
+     its children (the coverage and distress refs) and `player` in them are that player's. What it signals is that
+     slot's only as far as the claims reach. An INSTANTIATING stock cue (subscribe, showcase16, leaks) makes its instance
+     in this frame with the generation open, so the instance is claimed for the slot and all its later frames and
+     children run as the slot's. A STATIC stock cue (tutorial, embassy, sod_gate) runs as the slot's in its own first
+     actions only (they run inside this frame): its later frames (a delay before a second actions block), its child cues
+     and the static cues it signals belong to no slot and run as slot 1's unless their tree is claimed (an accept of the
+     offer, gate.mpp_story). Hence tutorial is slot 1 only, embassy slot 1 or coop only, and sod_gate's effect is
+     global. Ways in only: no entry signals a later chapter, a
+     chapter force cue or a cue that skips a plot's own steps (mission_chains.py: nothing jumps a plot forward); runs begun
+     this way are marked in the ledger. MD names cues statically, so each entry below is one branch, each with why.
+
+     event.param2 = the slot; event.param3 = [NAME, the slot's ship, ARG1, ARG2, ARG3].
+     Rows: MT_SIGNAL name= arg= slot= player= result=signalled|asked|unknown_name|unknown_arg|no_cue|no_ship|no_sector|
+     no_station|slot1_only|coop_only state=<the stock cue's state before the signal> time=; for coverage the gm_force rows MT_GM / MT_GM_END
+     (gen=GM_AchieveCoverage variant=1), so the sweep judges it as a forced generic mission; for distress MT_SIGNAL_END. -->
+<mdscript name="X4LAN_BotMdSignal" xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance" xsi:noNamespaceSchemaLocation="md.xsd">
+ <cues>
+  <cue name="MdSignal" instantiate="true" namespace="this">
+   <conditions><event_object_signalled object="player.galaxy" param="'x4lan_md_signal'"/></conditions>
+   <actions>
+    <set_value name="$Slot" exact="event.param2"/>
+    <set_value name="$Name" exact="@event.param3.{1}"/>
+    <set_value name="$Ship" exact="@event.param3.{2}"/>
+    <set_value name="$Arg1" exact="@event.param3.{3}"/>
+    <set_value name="$Arg2" exact="@event.param3.{4}"/>
+    <set_value name="$Arg3" exact="@event.param3.{5}"/>
+    <set_value name="$Cue" exact="null"/>
+    <set_value name="$Known" exact="false"/>
+    <set_value name="$State" exact="'-'"/>
+    <set_value name="$Result" exact="'unknown_name'"/>
+
+    <!-- subscribe GROUP (INSTANTIATING: the new instance is the slot's): the guild group's own <GROUP>_Debug_Subscribe, which sets the subscription status 'subscribed'
+         and so signals the manager's CalculateThreads, the step after the contact's subscription talk and fee. Why: the
+         guild threads (trade, pirate, war) begin only for a subscribed group and the sweep has no talk driver for the
+         subscription yet (playbooks guild_*: "signal <GROUP>_Debug_Subscribe"); the thread offer itself is still taken
+         the game's way. MP: the subscription is the one guild state of the world (every player's). DLC groups are null
+         without their DLC (result no_cue). -->
+    <do_if value="$Name == 'subscribe'">
+     <set_value name="$Groups"
+                exact="[['ANTIGONE_GUILD', md.X4Ep1_Trade_Subscriptions.ANTIGONE_GUILD_Debug_Subscribe],
+                  ['TELADI_GUILD', md.X4Ep1_Trade_Subscriptions.TELADI_GUILD_Debug_Subscribe],
+                  ['SCALEPLATE_PIRATES', md.X4Ep1_Pirates_Subscriptions.SCALEPLATE_PIRATES_Debug_Subscribe],
+                  ['ARG_VS_XENON', md.X4Ep1_War_Subscriptions.ARG_VS_XENON_Debug_Subscribe],
+                  ['ARG_VS_HOL', md.X4Ep1_War_Subscriptions.ARG_VS_HOL_Debug_Subscribe],
+                  ['PAR_VS_HOL', md.X4Ep1_War_Subscriptions.PAR_VS_HOL_Debug_Subscribe],
+                  ['HOL_VS_ARG', md.X4Ep1_War_Subscriptions.HOL_VS_ARG_Debug_Subscribe],
+                  ['HOL_VS_PAR', md.X4Ep1_War_Subscriptions.HOL_VS_PAR_Debug_Subscribe],
+                  ['SPLIT_VS_ARG', @md.X4Ep1_War_Split.SPLIT_VS_ARG_Debug_Subscribe],
+                  ['TER_VS_XENON', @md.X4Ep1_War_Terran.TER_VS_XENON_Debug_Subscribe],
+                  ['PIONEERS_GUILD', @md.X4Ep1_Trade_Terran.PIONEERS_GUILD_Debug_Subscribe]]"/>
+     <do_for_each name="$Pair" in="$Groups">
+      <do_if value="$Pair.{1} == $Arg1">
+       <set_value name="$Known" exact="true"/>
+       <set_value name="$Cue" exact="$Pair.{2}"/>
+      </do_if>
+     </do_for_each>
+    </do_if>
+    <!-- tutorial NAME: md.Tutorial_<NAME>.Tutorial, the cue the tutorial's own offer signals on 'c_mission_accept' (its
+         MissionBriefingMenu accept) and on the computer's 'accept'. Why: the in-game tutorial offers come from
+         player.computer, the 9.00 menus hide them and their accept listens only inside a 'mission' conversation the
+         mod's ConversationStart whitelist refuses (BACKLOG tutorial_take). It begins nothing the offer would not: the
+         cue waits only while the offer stands (state). stations_operations is left out (its Trigger is disabled in 9.00).
+         STATIC: Tutorial sits in the static tree Start > Trigger > Offer that slot 1's player.computer offered. Signalled
+         here only its own first actions would run as slot k's; its step cues, its aborts (player.ship, player.entity,
+         player.sector, check intervals), its delayed start work and its create_mission run in later frames nobody owns,
+         as slot 1's. So slot 1 only (result slot1_only, nothing signalled): a slot k > 1 needs the tutorial's offer
+         claimed for it first (a replayed accept of md.Tutorial_<NAME>.Start's offer), which no call does yet.
+         MP: one static tree per tutorial; any tutorial aborts the others (NewTutorialTriggered). -->
+    <do_elseif value="$Name == 'tutorial' and $Slot != 1">
+     <set_value name="$Known" exact="true"/>
+     <set_value name="$Result" exact="'slot1_only'"/>
+    </do_elseif>
+    <do_elseif value="$Name == 'tutorial'">
+     <set_value name="$Tutorials"
+                exact="[['boarding', md.Tutorial_boarding.Tutorial],
+                  ['captureship', md.Tutorial_captureship.Tutorial],
+                  ['crew', md.Tutorial_crew.Tutorial],
+                  ['deploy', md.Tutorial_deploy.Tutorial],
+                  ['flight', md.Tutorial_flight.Tutorial],
+                  ['inputdev', md.Tutorial_inputdev.Tutorial],
+                  ['map', md.Tutorial_map.Tutorial],
+                  ['map_advanced', md.Tutorial_map_advanced.Tutorial],
+                  ['map_missions', md.Tutorial_map_missions.Tutorial],
+                  ['map_trading', md.Tutorial_map_trading.Tutorial],
+                  ['mining', md.Tutorial_mining.Tutorial],
+                  ['modes', md.Tutorial_modes.Tutorial],
+                  ['platform', md.Tutorial_platform.Tutorial],
+                  ['resupply', md.Tutorial_resupply.Tutorial],
+                  ['spacesuit', md.Tutorial_spacesuit.Tutorial],
+                  ['stations_building', md.Tutorial_stations_building.Tutorial],
+                  ['stations_shipyard', md.Tutorial_stations_shipyard.Tutorial]]"/>
+     <do_for_each name="$Pair" in="$Tutorials">
+      <do_if value="$Pair.{1} == $Arg1">
+       <set_value name="$Known" exact="true"/>
+       <set_value name="$Cue" exact="$Pair.{2}"/>
+      </do_if>
+     </do_for_each>
+    </do_elseif>
+    <!-- showcase16 (INSTANTIATING: the new instance is the slot's): md.Showcases.SC16_InteriorMission. Why: emergent:showcases has no stock signaller (the developer
+         force menu only); SC16 is the one showcase that makes a mission (a talkto in a new 'Test Room' of the player's
+         station or the first station of player.sector; it warps player.ship 1 km off it). MP: player.* must be the
+         slot's, hence the slot's scope. -->
+    <do_elseif value="$Name == 'showcase16'">
+     <set_value name="$Known" exact="true"/>
+     <set_value name="$Cue" exact="md.Showcases.SC16_InteriorMission"/>
+    </do_elseif>
+    <!-- embassy: md.Diplomacy.Debug_UnlockEmbassy. Why: emergent:diplomacy and emergent:npc_agent begin only after the
+         mentor plot's HQ and the diplomacy research; this cue makes the HQ with its mentors when there is none (else it
+         completes Story_Diplomacy_Intro.Pt11_End), signals NPC_Agent.AgentsActivated and opens the embassy room. Never
+         Debug_FillEmbassy / Debug_UnlockAndFillEmbassy (they set $SkipTutorials and hire agents). A one-shot cue.
+         STATIC: only its first actions block runs as slot k's; the block after its 2 s delay (Manage_EmbassyOffice_Room)
+         and the static Debug_Create_HQ_With_Mentors / Story_Diplomacy_Intro frames it reaches run as slot 1's. Coop has
+         the one shared HQ, so that does no harm there; in factions mode the HQ, the agents and the embassy room would be
+         split between slot k's faction and player 1's. So slot 1, or a slot whose ship is the `player` faction's (coop;
+         by the owner's ID, not faction.player, which a slot's mission scope maps to its own faction); else coop_only. -->
+    <do_elseif value="$Name == 'embassy' and $Slot != 1 and @$Ship.owner.id != 'player'">
+     <set_value name="$Known" exact="true"/>
+     <set_value name="$Result" exact="'coop_only'"/>
+    </do_elseif>
+    <do_elseif value="$Name == 'embassy'">
+     <set_value name="$Known" exact="true"/>
+     <set_value name="$Cue" exact="md.Diplomacy.Debug_UnlockEmbassy"/>
+    </do_elseif>
+    <!-- sod_gate (STATIC; its effect is global, one gate for every player): md.Story_Boron.SoDGate (Boron DLC). Why: story_boron_epilogue begins when the Kingdom End gate opens;
+         SoDGate is what the custom starts' Handle_Custom_Gamestart_Skip_Activate reaches (via BoronGates) and only opens
+         that gate (Setup_DLC_Boron.Boron_Gates_Open_KingdomEnd); it plays no Boron chapter. A one-shot cue. -->
+    <do_elseif value="$Name == 'sod_gate'">
+     <set_value name="$Known" exact="true"/>
+     <set_value name="$Cue" exact="@md.Story_Boron.SoDGate"/>
+    </do_elseif>
+    <!-- leaks (INSTANTIATING: the new instance is the slot's): md.Signal_Leaks.TriggerPopulation. Why: emergent:signal_leaks populates player.sector's stations on a
+         sector change of the player; this is the stock repopulation the mentor plot itself signals, so the leaks appear
+         without a flight out and back. MP: player.sector is the slot's in its scope. -->
+    <do_elseif value="$Name == 'leaks'">
+     <set_value name="$Known" exact="true"/>
+     <set_value name="$Cue" exact="md.Signal_Leaks.TriggerPopulation"/>
+    </do_elseif>
+    <!-- coverage [FACTION=teladi|antigone] [SIZE=1|2|4|5] [KM=20]: the library md.GM_AchieveCoverage.Start (MdSignal_Coverage
+         below), with the parameters of the guilds' own Achieve_Coverage__Standard: Page 30204 (Teladi) or 30205
+         (Antigone), TextOffset 103000, level.veryeasy, CoveragePercent 95, the radius of GM_AchieveCoverage.
+         ConfigureDifficulty's SIZE (1: 0.8 x the mk1 satellite's radar range, 4: 1.2 x mk1, 2: 0.8 x mk2, 5: 1.07 x mk2,
+         MissionLevel = SIZE). Why: gm:GM_AchieveCoverage:1 has no variant (gm_force answers no_variant) and only the guild
+         threads ref the library. The circle lies in the ship's sector KM km off the ship on the ecliptic; the offer is
+         made at the station of FACTION nearest the ship (the nearest station of any owner when FACTION has none: the
+         offer then hangs there while relations and reward stay FACTION's, as the row's station_owner= shows),
+         RemoveOnSectorChange false. As GmForce: the manager's stock offers are switched off ($Disabled) and every
+         standing offer is removed before the ref (1 s later, after RemoveAllOffers ran), so the one new offer is this one
+         and the sweep's offer_accept_new takes it as it takes gm_force offers. LIBRARY: the ref is this instance's child,
+         the slot's. -->
+    <do_elseif value="$Name == 'coverage'">
+     <set_value name="$Known" exact="true"/>
+     <set_value name="$Faction" exact="if $Arg1 == 'antigone' then faction.antigone else faction.teladi"/>
+     <set_value name="$Page" exact="if $Arg1 == 'antigone' then 30205 else 30204"/>
+     <set_value name="$Size" exact="if [1, 2, 4, 5].indexof.{$Arg2} then $Arg2 else 1"/>
+     <set_value name="$Km" exact="if (typeof $Arg3 == datatype.integer or typeof $Arg3 == datatype.float) and $Arg3 ge 5 and $Arg3 le 60 then $Arg3 else 20"/>
+     <do_if value="$Size == 1">
+      <set_value name="$Radius" exact="macro.eq_arg_satellite_01_macro.maxradarrange * 0.80"/>
+     </do_if>
+     <do_elseif value="$Size == 4">
+      <set_value name="$Radius" exact="macro.eq_arg_satellite_01_macro.maxradarrange * 1.20"/>
+     </do_elseif>
+     <do_elseif value="$Size == 2">
+      <set_value name="$Radius" exact="macro.eq_arg_satellite_02_macro.maxradarrange * 0.80"/>
+     </do_elseif>
+     <do_else>
+      <set_value name="$Radius" exact="macro.eq_arg_satellite_02_macro.maxradarrange * 1.07"/>
+     </do_else>
+     <do_if value="not @$Ship.exists">
+      <set_value name="$Result" exact="'no_ship'"/>
+     </do_if>
+     <do_else>
+      <set_value name="$Sector" exact="$Ship.sector"/>
+      <create_position name="$ShipPos" space="$Sector" object="$Ship"/>
+      <create_position name="$Offset" x="$ShipPos.x + ($Km * 1km)" y="0" z="$ShipPos.z"/>
+      <create_list name="$Stations"/>
+      <find_station name="$Stations" space="player.galaxy" multiple="true" sortbygatedistanceto="$Ship" sortlimit="1"
+                    excluded="md.GenericMissions.Manager.$ExcludedOfferObjects">
+       <match owner="$Faction"/>
+       <match_relation_to object="$Ship" comparison="not" relation="killmilitary"/>
+      </find_station>
+      <do_if value="not $Stations.count">
+       <find_station name="$Stations" space="player.galaxy" multiple="true" sortbygatedistanceto="$Ship" sortlimit="1"
+                     excluded="md.GenericMissions.Manager.$ExcludedOfferObjects">
+        <match owner="md.GenericMissions.Manager.$DefaultExcludedOfferFactions" negate="true"/>
+        <match_relation_to object="$Ship" comparison="not" relation="killmilitary"/>
+       </find_station>
+      </do_if>
+      <do_if value="not $Stations.count">
+       <set_value name="$Result" exact="'no_station'"/>
+      </do_if>
+      <do_else>
+       <set_value name="$Station" exact="$Stations.{1}"/>
+       <set_value name="$Result" exact="'asked'"/>
+       <!-- as GmForce: no stock offer is made in between and none stands, so the new offer is the one asked for; the
+            hold is GmForce's (md.X4LAN_UiReplay.GmForceState): given back on every way this instance ends -->
+       <include_actions ref="md.X4LAN_UiReplay.X4LAN_GmForceTake"/>
+       <signal_cue cue="md.GenericMissions.RemoveAllOffers" check="false"/>
+       <debug_text text="'[X4LAN] MT_GM_ASK gen=GM_AchieveCoverage variant=1 slot=%s player=%s ship=%s sector=%s stations=1 client=%s station_owner=%s time=%s'.[$Slot, player.entity, $Ship, @$Sector.knownname, $Faction, @$Station.owner, player.age]"/>
+      </do_else>
+     </do_else>
+    </do_elseif>
+    <!-- distress [DIFFICULTY=1|2|3] (LIBRARY: the ref is this instance's child, the slot's): the library md.WE_Distress_Call.Start (MdSignal_Distress below) with Difficulty
+         easy/medium/hard (1/2/3 attackers) and no DistressShip, so the library makes its own container ship in
+         player.zone. Why: emergent:we_distress_call is never begun by the stock game (no MD, library or DLC names it);
+         StartGeneric refs the same library with random difficulty. The player must fly a ship in open space. -->
+    <do_elseif value="$Name == 'distress'">
+     <set_value name="$Known" exact="true"/>
+     <set_value name="$Difficulty" exact="if $Arg1 == 3 then level.hard else (if $Arg1 == 2 then level.medium else level.easy)"/>
+     <do_if value="not player.sector">
+      <set_value name="$Result" exact="'no_sector'"/>
+     </do_if>
+     <do_else>
+      <set_value name="$Result" exact="'asked'"/>
+     </do_else>
+    </do_elseif>
+
+    <!-- coverage and distress: their library cues are this instance's children (below); the rest signal a cue now,
+         unless a branch above refused it already (slot1_only, coop_only: $Result is no longer unknown_name) -->
+    <do_if value="$Name != 'coverage' and $Name != 'distress' and $Result == 'unknown_name'">
+     <do_if value="not $Known">
+      <set_value name="$Result" exact="if $Name == 'subscribe' or $Name == 'tutorial' then 'unknown_arg' else 'unknown_name'"/>
+     </do_if>
+     <do_elseif value="not $Cue">
+      <set_value name="$Result" exact="'no_cue'"/>
+     </do_elseif>
+     <do_else>
+      <set_value name="$State" exact="$Cue.state"/>
+      <signal_cue_instantly cue="$Cue" check="false"/>
+      <set_value name="$Result" exact="'signalled'"/>
+     </do_else>
+    </do_if>
+    <debug_text text="'[X4LAN] MT_SIGNAL name=%s arg=%s slot=%s player=%s result=%s state=%s time=%s'.[$Name, $Arg1, $Slot, player.entity, $Result, $State, player.age]"/>
+    <do_if value="$Result != 'asked'">
+     <cancel_cue cue="this"/>
+    </do_if>
+   </actions>
+   <cues>
+    <cue name="MdSignal_Coverage" onfail="cancel">
+     <conditions><check_value value="$Name == 'coverage'"/></conditions>
+     <!-- as GmForce_Begin: after RemoveAllOffers, so that it does not remove this offer -->
+     <delay exact="1s"/>
+     <cues>
+      <cue name="MdSignal_Coverage_Ref" ref="md.GM_AchieveCoverage.Start">
+       <param name="OfferObject" value="$Station"/>
+       <param name="ClientOwner" value="$Faction"/>
+       <param name="ReportSignalCue" value="MdSignal_Report"/>
+       <param name="RemoveOnSectorChange" value="false"/>
+       <param name="Page" value="$Page"/>
+       <param name="TextOffset" value="103000"/>
+       <param name="MissionLevel" value="$Size"/>
+       <param name="Difficulty" value="level.veryeasy"/>
+       <param name="Faction" value="$Faction"/>
+       <param name="CoverageSector" value="$Sector"/>
+       <param name="CoverageOffset" value="$Offset"/>
+       <param name="CoverageRadius" value="$Radius"/>
+       <param name="CoveragePercent" value="95"/>
+       <param name="DebugChance" value="0"/>
+      </cue>
+     </cues>
+    </cue>
+    <cue name="MdSignal_Distress" onfail="cancel">
+     <conditions><check_value value="$Name == 'distress'"/></conditions>
+     <cues>
+      <cue name="MdSignal_Distress_Ref" ref="md.WE_Distress_Call.Start">
+       <param name="Difficulty" value="$Difficulty"/>
+       <param name="ReportSignalCue" value="MdSignal_Report"/>
+      </cue>
+     </cues>
+    </cue>
+    <!-- The libraries' reports (as GmForce_Report): coverage in the gm_force rows, distress its end value (1 success,
+         -1 failed, -100 undefined). -->
+    <cue name="MdSignal_Report" instantiate="true">
+     <conditions><event_cue_signalled/></conditions>
+     <actions>
+      <do_if value="$Name == 'distress'">
+       <debug_text text="'[X4LAN] MT_SIGNAL_END name=distress slot=%s player=%s value=%s money=%s time=%s'.[$Slot, player.entity, @static.$EndFeedbackValue, player.money, player.age]"/>
+       <include_actions ref="md.X4LAN_UiReplay.X4LAN_GmForceRelease"/>
+       <cancel_cue cue="MdSignal"/>
+      </do_if>
+      <do_elseif value="@static.$EndFeedbackValue">
+       <debug_text text="'[X4LAN] MT_GM_END gen=GM_AchieveCoverage variant=1 slot=%s player=%s value=%s money=%s time=%s'.[$Slot, player.entity, static.$EndFeedbackValue, player.money, player.age]"/>
+       <include_actions ref="md.X4LAN_UiReplay.X4LAN_GmForceRelease"/>
+       <cancel_cue cue="MdSignal"/>
+      </do_elseif>
+      <do_elseif value="@static.$FeedbackValue.$ID == '$MISSION_GENERATED'">
+       <debug_text text="'[X4LAN] MT_GM result=generated gen=GM_AchieveCoverage variant=1 slot=%s player=%s station=%s owner=%s sector=%s tried=1 reward=%s name=%s time=%s'.[$Slot, player.entity, $Station, @$Station.owner, @$Sector.knownname, @event.param.$Reward, @event.param.$Name, player.age]"/>
+      </do_elseif>
+      <do_else>
+       <debug_text text="'[X4LAN] MT_GM_FEEDBACK gen=GM_AchieveCoverage variant=1 slot=%s id=%s time=%s'.[$Slot, @static.$FeedbackValue.$ID, player.age]"/>
+      </do_else>
+     </actions>
+    </cue>
+    <cue name="MdSignal_Limit">
+     <!-- as GmForce_Limit: the longest drive window and the mission's end -->
+     <delay exact="120min"/>
+     <actions>
+      <include_actions ref="md.X4LAN_UiReplay.X4LAN_GmForceRelease"/>
+      <cancel_cue cue="MdSignal"/>
+     </actions>
+    </cue>
+   </cues>
+  </cue>
+ </cues>
+</mdscript>

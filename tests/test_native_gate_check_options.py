@@ -789,6 +789,29 @@ class TempzoneOrderOptionTests(unittest.TestCase):
         self.assertEqual(self.failures(BASE+'X4LAN_CONFIG.native_gate_tempzone_order = false\n'), [])
 
 
+class TempzoneLiveOptionTests(unittest.TestCase):
+    ORDER_NEEDS = ('X4LAN_CONFIG.native_gate_world_identities = true\n'
+                   'X4LAN_CONFIG.native_gate_serial_pathing = true\n'
+                   'X4LAN_CONFIG.native_gate_travel_determinism = true\n')
+    LIVE = 'X4LAN_CONFIG.native_gate_tempzone_live = true\n'
+
+    def failures(self, text):
+        return [f['rule'] for f in module.check(text)[1] if 'tempzone_live' in f['rule']]
+
+    def test_needs_tempzone_order_in_order_mode(self):
+        for value in ('true', "'order'"):
+            with self.subTest(value=value):
+                order = 'X4LAN_CONFIG.native_gate_tempzone_order = %s\n' % value
+                self.assertEqual(self.failures(BASE + self.ORDER_NEEDS + order + self.LIVE), [])
+        observe = "X4LAN_CONFIG.native_gate_tempzone_order = 'observe'\n"
+        self.assertEqual(len(self.failures(BASE + self.ORDER_NEEDS + observe + self.LIVE)), 1)
+        # Without tempzone_order: it needs the option, and the option in 'order'.
+        self.assertEqual(len(self.failures(BASE + self.ORDER_NEEDS + self.LIVE)), 2)
+        order = "X4LAN_CONFIG.native_gate_tempzone_order = 'order'\n"
+        self.assertEqual(len(self.failures(BASE + self.ORDER_NEEDS + order + "X4LAN_CONFIG.native_gate_tempzone_live = 'sort'\n")), 1)
+        self.assertEqual(self.failures(BASE + 'X4LAN_CONFIG.native_gate_tempzone_live = false\n'), [])
+
+
 class WeaponFireRngOptionTests(unittest.TestCase):
     def failures(self, text):
         return [f['rule'] for f in module.check(text)[1] if 'weapon_fire_rng' in f['rule']]
