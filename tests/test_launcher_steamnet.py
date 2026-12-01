@@ -80,15 +80,17 @@ class SpelledText(unittest.TestCase):
         self.assertIsNone(text.open('tend'))                                  # an end without a begin
         self.assertEqual(len(logs), 1)
         text.open('t4')                                                     # digits without a begin are dropped
-        text.open('tbegin')
+        text.open('tbegin')                                                 # (and counted at the next begin)
         text.open('t4')
         self.assertIsNone(text.open('tend'))                                  # an odd number of digits: not hex
         self.assertIsNone(spell('JOINCODE|' + 'x' * 300))                   # over 400 digits
-        self.assertEqual(len(logs), 3)
+        self.assertEqual(len(logs), 4)
+        self.assertIn('1 spelled digit(s) came without a begin', logs[1])
+        self.assertIn("begins 'JOINCODE'", logs[3])                          # the kind, never the typed fields
 
 
-@unittest.skipUnless(os.name == 'nt', 'named pipes: Windows')
-class NetHelperPipes(unittest.TestCase):
+class PipeHelperCase(unittest.TestCase):
+    """A NetHelper behind real named pipes, with a fake kit, network and start."""
     def setUp(self):
         self.folder = fakes.Folder()
         self.kit = fakes.release_kit(self.folder.path / 'kit')
@@ -145,6 +147,9 @@ class NetHelperPipes(unittest.TestCase):
             self.ask('t' + digit)
         return self.ask('tend')
 
+
+@unittest.skipUnless(os.name == 'nt', 'named pipes: Windows')
+class NetHelperPipes(PipeHelperCase):
     def test_host_spelled_restarts_into_the_lobby_with_the_request(self):
         self.assertIn("phase = 'idle'", self.ask('state'))
         self.assertIn('No master server for this release', self.ask('state'))
@@ -190,6 +195,130 @@ class NetHelperPipes(unittest.TestCase):
         self.assertEqual(self.started[1], 'JOINCODE|K7QX-3FNA')
         self.assertEqual(self.fetched[1], 'K7QX-3FNA')
 
+
+
+class SpelledTextCutOff(unittest.TestCase):
+    """#130: a spelled request the page could not finish is a row of the log (it used to wait in the buffer, silent)."""
+    def test_a_request_without_its_end_is_dropped_and_logged(self):
+        logs, now = [], [100.0]
+        text = steamplay.TextRequests(logs.append, clock=lambda: now[0])
+        text.open('tbegin')
+        for digit in netplay.request_hex('HOST|1|4|Jürgen')[:30]:
+            text.open('t' + digit)
+        now[0] += 2
+        self.assertIsNone(text.stale())                  # the page may still be spelling it
+        now[0] += 4
+        self.assertEqual(len(text.stale()), 30)
+        self.assertEqual(len(logs), 1)
+        self.assertIn("stopped after 30 digits (begins 'HOST') and never ended", logs[0])
+        self.assertNotIn('Jürgen', logs[0])              # the typed fields stay out of it
+        self.assertIsNone(text.stale())
+        text.open('tbegin')
+        text.open('t4')
+        text.open('tbegin')                              # begun again before its end: the one before was cut off
+        self.assertIn('was cut off after 1 digits', logs[-1])
+
+
+class MutexList(unittest.TestCase):
+    def test_a_list_of_x4s_that_does_not_come_is_logged_not_waited_for(self):
+        logs = []
+
+        def hanging():
+            raise steamplay.subprocess.TimeoutExpired('powershell', steamplay.OTHER_CLIENTS_S)
+        self.assertEqual(steamplay.release_player_mutex(logs.append, clients=hanging), ([], 0))
+        self.assertIn('did not come within 60 s', logs[0])
+
+
+@unittest.skipUnless(os.name == 'nt', 'named pipes: Windows')
+class HelperAnswers(PipeHelperCase):
+    """#130 behind real pipes: every request is a row of helper.log, a failure in an answer neither ends the pipe nor
+    goes unlogged, and the page can open the log's folder."""
+
+    def test_every_request_is_logged_and_a_failing_answer_keeps_the_pipe(self):
+        self.x4_open[0] = False
+        self.release_start.set()
+        self.assertIn('log = ', self.ask('state'))           # the page names helper.log where something failed
+        self.assertTrue(any("X4's Multiplayer page reached the helper (first open: state)" in row for row in self.logs))
+        real = self.helper.flow.request
+        failures = []
+
+        def failing(text):
+            if text.startswith('HOST') and len(failures) < 3:
+                failures.append(text)
+                raise RuntimeError('a failure in the request')
+            return real(text)
+        self.helper.flow.request = failing
+        for _ in range(3):   # more failures than the threads of a name: each used to end one, silently
+            self.assertEqual(self.spell('HOST|0|2|Spiel'), '')   # no state: the page says the helper did not take it
+        self.assertEqual(sum('the answer to tend failed: RuntimeError: a failure in the request' in row
+                             for row in self.logs), 3)
+        self.assertIn("phase = 'preparing'", self.spell('HOST|0|2|Spiel'))   # tend is still served
+        self.assertTrue(any("netplay: request HOST players=2 drop-in=0 public=0 start=(default) company=(default) "
+                            "name='Spiel'" in row for row in self.logs), self.logs[-5:])
+        self.assertTrue(fakes.wait_for(lambda: self.started))
+        opened = []
+        self.helper.open_log_folder = lambda: opened.append(True)
+        self.ask('openlog')
+        self.assertEqual(opened, [True])
+
+
+try:
+    from lupa.luajit21 import LuaRuntime
+except ImportError:   # pragma: no cover
+    LuaRuntime = None
+
+
+@unittest.skipUnless(os.name == 'nt' and LuaRuntime, 'named pipes (Windows) and lupa (LuaJIT)')
+class PageOverRealPipes(PipeHelperCase):
+    """The page's own request code (tools/dev/native_gate_lobby.lua, LuaJIT's real loadfile) against the helper's
+    real pipes: what a Steam-started X4 does, without X4. Names outside ASCII and of the longest length arrive whole;
+    a request the helper cannot take leaves the page in its error view with the helper's log named, not waiting."""
+
+    def page(self):
+        import ctypes
+        import test_native_gate_lobby_page as pagetest
+        wait = ctypes.windll.kernel32.WaitNamedPipeW
+        for name in (*steamplay.LEGACY_NAMES, *steamplay.TEXT_NAMES):   # every name served (the helper just started)
+            self.assertTrue(fakes.wait_for(lambda: wait(steamplay.PREFIX + self.prefix + '-' + name, 1)), name)
+        lua = LuaRuntime()
+        lua.execute('real_loadfile = loadfile\n' + pagetest.STOCK + '\nloadfile = real_loadfile\n'
+                    + "X4LAN_CONFIG = {enabled = false, lobby = {pipe = '" + self.prefix + "', netplay = true}}\n")
+        lua.execute(pagetest.LOBBY)
+        g = lua.globals()
+        for _ in range(60):
+            g.scripts.onUpdate()
+        return g
+
+    def test_host_with_any_name_arrives_whole(self):
+        g = self.page()
+        got = []
+        real = self.helper.handle
+        self.helper.handle = lambda text: (got.append(text), real(text))
+        self.x4_open[0] = False
+        self.release_start.set()
+        names = ['Jürgens Spiel für alle ÄÖÜß', 'Ça va? ½ € 漢字 🚀', 'D' * 40, 'ü' * 20]
+        for name in names:
+            text = f'HOST|1|4|{name}|x4ep1_gamestart_discover|company=own'
+            g.X4LAN_LOBBY.request(text)
+            self.assertEqual(got[-1], text)
+            self.assertEqual(g.X4LAN_LOBBY.answer.phase, 'preparing')
+            self.assertTrue(fakes.wait_for(lambda: len(self.started) == len(got)))
+            self.assertTrue(fakes.wait_for(lambda: "phase = 'idle'" in self.ask('state')))
+        self.assertEqual([text.split('|')[3] for text in self.started], names)
+
+    def test_a_request_the_helper_cannot_take_is_said_on_the_page(self):
+        g = self.page()
+
+        def failing(text):
+            raise RuntimeError('a failure in the request')
+        self.helper.flow.request = failing
+        g.X4LAN_LOBBY.request('HOST|0|2|Spiel')
+        state = g.X4LAN_LOBBY.state
+        self.assertEqual(state.phase, 'error')
+        self.assertEqual(state.lines[1], "X4 Online's helper did not get the request (HOST):")
+        self.assertEqual(state.lines[2], 'the helper did not confirm it')
+        self.assertEqual(state.lines[4], str(self.helper.log_file))
+        self.assertTrue(any('the answer to tend failed' in row for row in self.logs))
 
 if __name__ == '__main__':
     unittest.main()

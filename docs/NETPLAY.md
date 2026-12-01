@@ -325,6 +325,12 @@ the next frame). The marks are `-tbegin` and `-tend`, not `-tb` and `-te`: those
 "cannot open": no helper, or every instance of that pipe busy) is tried again at once, up to 100 times; a helper should
 keep a listening instance of each digit pipe ready, since one digit can repeat many times in a row.
 
+A request that does not get through (an open that fails 100 times or with another error, an overlong request, or an
+end answered without a state table) is never left waiting (#130): the page writes `REQUEST_UNSENT <kind>: <why>` to
+X4's log and shows its error view at once, with what to try and the helper's log (`log`, a field of every helper
+state), until the helper's next new state replaces it. "Open log folder" (`OPENLOG`, the fixed pipe name
+`<prefix>-openlog`, so it works when spelled requests do not) shows helper.log in Explorer.
+
 State (a Lua table; every field optional except `stamp` and `phase`):
 
 ```lua
@@ -629,6 +635,19 @@ answered with the state. Begin and end are `tbegin`/`tend`, not `tb`/`te` (the d
 case apart). At most 400 hex digits (200 bytes); a `tend` without `tbegin`, an odd or non-UTF-8 buffer and an overlong one
 are ignored with one log line each. Every name has two serving threads, and each creates its next instance before it
 answers, so a run of one digit always finds a listening instance. `join` and `join<k>` keep their names.
+
+What helper.log shows (#130, after a player's HOST on 0.22.0 left the Steam-started page waiting with nothing logged):
+the page's first open (`X4's Multiplayer page reached the helper`), every request as it was parsed (`netplay: request
+HOST players=.. drop-in=.. public=.. start=.. company=.. name=..`: only what the page sent), every step of HostHandOver
+and JoinHandOver (`netplay: HostHandOver: looking for a ready-made session ...`) and the step a failure happened at; a
+request whose next digit or end does not come within 5 s (`stopped after N digits (begins 'HOST')`, the typed fields
+left out), digits without a begin, and a begin that cuts off the request before it. A failure inside an answer is
+logged with its traceback and answered with an empty chunk (the page then says the helper did not confirm it); it used
+to end the thread serving that name without a row anywhere, and two such opens took the name away for good. A
+hand-over step without progress (a step, a new state or a progress fraction) for 5 minutes (`netplay.STALL_S`) ends the
+job: the page shows `X4 Online stopped waiting: <step> made no progress for 5 minutes.`, what to try and the log, and
+is the player's again (Try again starts anew). FIREWALL (Windows' elevation prompt) runs beside the pipe that asked,
+so the page's frame no longer waits behind that prompt. The list of running X4s for the instance mutex has 60 s.
 
 Phases the launcher writes: `idle`, `browsing`, `preparing` (the host's session made or found, the joiner's download and
 overlay build, X4 starting again with the session), `hosting`, `joining`, `waiting` (the joiner is ready), `loading`

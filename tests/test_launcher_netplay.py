@@ -734,6 +734,117 @@ class HandOver(FlowCase):
         self.assertEqual(helper.take_handover(), 'JOINGAME|g7')
 
 
+
+class StandingStill(FlowCase):
+    """#130: a host or join that stops making progress ends with a plain message on the page and a row of the log,
+    every request is a row of the log, and the page can open the log's folder. (A player's HOST on 0.22.0 left the
+    Steam-started page waiting with nothing in helper.log.)"""
+
+    class Hanging(netplay.Job):
+        stall_limit = 0.4
+        release = None
+
+        def run(self):
+            self.step('looking for a ready-made session')
+            type(self).release.wait(10)   # a call that never comes back (PowerShell, a pipe, a download)
+
+    class Backend(fakes.FakeBackend):
+        log_file = Path('C:/Users/player/AppData/Local/X4 Online/repo/.local/helper.log')
+        opened = 0
+
+        def restart_for(self, request):
+            return request.kind == 'HOST' or request.joins
+
+        def handover_job(self, request):
+            return StandingStill.Hanging
+
+        def log_path(self):
+            return self.log_file
+
+        def open_log(self):
+            type(self).opened += 1
+
+    def setUp(self):
+        super().setUp()
+        StandingStill.Hanging.release = __import__('threading').Event()
+        self.addCleanup(StandingStill.Hanging.release.set)
+
+    def helper(self):
+        flow = self.flow('helper', fakes.network(None), master_url='')
+        flow.backend.__class__ = self.Backend
+        return flow
+
+    def test_a_step_without_progress_ends_with_what_to_try_and_the_log(self):
+        flow = self.helper()
+        flow.request('HOST|0|3|Spiel für alle')
+        self.assertEqual(flow.state.phase, 'preparing')
+        self.wait_phase(flow, 'error', 5)
+        lines = flow.state.view()[2]
+        self.assertIn('looking for a ready-made session made no progress', lines[0])
+        self.assertIn('shortcut', lines[1])
+        self.assertEqual(lines[2], str(self.Backend.log_file))
+        rows = chr(10).join(flow.logs)
+        self.assertIn("netplay: request HOST players=3 drop-in=0 public=0 start=(default) company=(default) name='Spiel für alle'", rows)
+        self.assertIn('netplay: Hanging: looking for a ready-made session', rows)
+        self.assertIn("made no progress for 0 s at 'looking for a ready-made session': stopped", rows)
+        self.assertIsNone(flow.job)                      # the page is the player's again: Try again starts anew
+        flow.request('HOST|0|3|Spiel für alle')
+        self.assertEqual(flow.state.phase, 'preparing')
+        self.assertIsNotNone(flow.job)
+
+    def test_steps_that_move_on_are_not_stopped(self):
+        flow = self.helper()
+
+        class Moving(netplay.Job):
+            stall_limit = 0.4
+
+            def run(self):
+                for index in range(8):
+                    self.progress('session', index / 8)   # progress keeps it going past the limit
+                    time.sleep(0.1)
+                self.flow.state.set('restart', ('done',))
+        flow.backend.handover_job = lambda request: Moving
+        flow.request('HOST|0|2|x')
+        self.wait_phase(flow, 'restart', 5)
+        self.assertFalse(any('made no progress' in row for row in flow.logs))
+
+    def test_a_failure_says_at_which_step(self):
+        flow = self.helper()
+
+        class Failing(netplay.Job):
+            def run(self):
+                self.step('asking the master server')
+                raise ValueError('boom')
+        flow.backend.handover_job = lambda request: Failing
+        flow.request('JOINCODE|K7QX-3FNA')
+        self.wait_phase(flow, 'error', 5)
+        rows = chr(10).join(flow.logs)
+        self.assertIn("netplay: request JOINCODE text='K7QX-3FNA'", rows)
+        self.assertIn("Failing failed at 'asking the master server': ValueError: boom", rows)
+        self.assertIn('Traceback', rows)
+
+    def test_open_log_and_firewall_do_not_hold_the_answer(self):
+        flow = self.helper()
+        flow.request('OPENLOG')
+        self.assertEqual(self.Backend.opened, 1)
+        plain = self.flow('plain', fakes.network(None), master_url='')
+        plain.request('OPENLOG')                        # a backend without a log folder says so
+        self.assertIn('cannot open the log folder', plain.state.view()[2][-1])
+        self.assertEqual(flow.log_path(), self.Backend.log_file)
+        release = __import__('threading').Event()
+        with mock.patch.object(netplay.Flow, 'allow_firewall', lambda self: release.wait(10)):
+            started = time.time()
+            flow.request('FIREWALL')                    # Windows' prompt waits for the player, the page does not
+            self.assertLess(time.time() - started, 1)
+            release.set()
+
+    def test_describe_names_every_field_the_page_sent(self):
+        self.assertEqual(netplay.describe(netplay.parse_request('HOST|1|2+3|Zoë|x4ep1_gamestart_terran1|company=own')),
+                         "HOST players=2 drop-in=3 public=1 start=x4ep1_gamestart_terran1 company=factions name='Zoë'")
+        self.assertEqual(netplay.describe(netplay.parse_request('JOINLAN|2')), 'JOINLAN row=2')
+        self.assertEqual(netplay.describe(netplay.parse_request('JOIN4')), 'JOINSLOT slot=4')
+        self.assertEqual(netplay.describe(netplay.parse_request('BROWSE')), 'BROWSE')
+
 class LanLobby(unittest.TestCase):
     """netlan.GameHost directly: admissions, an older launcher, ready and the start."""
 

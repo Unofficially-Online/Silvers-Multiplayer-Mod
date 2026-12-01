@@ -185,6 +185,9 @@ def instance_mutex_exists():
     return True
 
 
+OTHER_CLIENTS_S = 60   # Get-CimInstance (WMI) can hang on a PC whose WMI is broken
+
+
 def release_player_mutex(log=print, clients=None, release=None):
     """The X4 the player started from Steam holds X4's instance mutex, and a second X4 (a session's capture) would be
     refused while it does: its handle is closed from outside, as the launcher does for every client it starts
@@ -192,7 +195,15 @@ def release_player_mutex(log=print, clients=None, release=None):
     only when the player chose Host on its Multiplayer page: nothing else of that X4 is touched. (pids found, handles
     freed)."""
     from . import instance, session
-    listed = (clients or session.other_clients)()
+    if clients is None:
+        def clients():
+            return session.other_clients(timeout=OTHER_CLIENTS_S)
+    try:
+        listed = clients()
+    except subprocess.TimeoutExpired:
+        log(f'netplay: the list of running X4s did not come within {OTHER_CLIENTS_S} s (PowerShell/WMI): '
+            'the instance mutex is left as it is')
+        return [], 0
     found = [pid for pid, client in listed if not client]
     freed = 0
     for pid in found:
@@ -713,7 +724,9 @@ TEXT_END = 'tend'
 TEXT_DIGITS = tuple(f't{digit}' for digit in '0123456789abcdef')
 TEXT_NAMES = (TEXT_BEGIN, TEXT_END, *TEXT_DIGITS)
 TEXT_HEX_MAX = 400   # hex digits: a request of 200 bytes (the page's longest is a 100-byte code)
-LEGACY_NAMES = ('state', 'stop', 'join', *(f'join{slot}' for slot in range(2, 9)))
+# openlog: the page's "Open log folder", a fixed name of its own so that it works when a spelled request does not
+LEGACY_NAMES = ('state', 'stop', 'join', 'openlog', *(f'join{slot}' for slot in range(2, 9)))
+TEXT_STALE_S = 5.0   # a spelled request whose next digit or end has not come for this long was cut off (logged)
 STAMP = re.compile(r'^return \{stamp = \d+')
 
 
@@ -721,27 +734,42 @@ class TextRequests:
     """The spelled requests of the page (the helper's one client): one buffer, filled by the opens in their order (an
     open is answered before the page makes the next, so the digits cannot pass each other)."""
 
-    def __init__(self, log):
+    def __init__(self, log, clock=time.time):
         self.log = log
+        self.clock = clock
         self.lock = threading.Lock()
         self.digits = None      # None: no tbegin since the last tend
         self.too_long = False
+        self.last_at = 0.0      # the last open of a begin or a digit
+        self.loose = 0          # digits that came without a begin (counted, logged once at the next begin)
 
     def open(self, name):
         """One open of a text pipe; the request's text at tend, else None."""
+        cut = None
         with self.lock:
+            self.last_at = self.clock()
             if name == TEXT_BEGIN:
+                if self.digits:   # the page began again before the end of the one before: that one was cut off
+                    cut = self.digits
+                loose, self.loose = self.loose, 0
                 self.digits = ''
                 self.too_long = False
-                return None
-            if name != TEXT_END:
+            elif name != TEXT_END:
                 if self.digits is None:
-                    return None
-                if len(self.digits) >= TEXT_HEX_MAX:
+                    self.loose += 1
+                elif len(self.digits) >= TEXT_HEX_MAX:
                     self.too_long = True
                 else:
                     self.digits += name[1:]
                 return None
+        if name == TEXT_BEGIN:
+            if cut is not None:
+                self.log(f'netplay: a spelled request was cut off after {len(cut)} digits ({cut_kind(cut)}): '
+                         'the page began the next one')
+            if loose:
+                self.log(f'netplay: {loose} spelled digit(s) came without a begin (ignored)')
+            return None
+        with self.lock:
             digits = self.digits
             too_long = self.too_long
             self.digits = None
@@ -750,9 +778,28 @@ class TextRequests:
             return None
         text = netplay.request_from_hex(digits)
         if too_long or text is None:
-            self.log(f'netplay: a spelled request is {"too long" if too_long else "not hex of UTF-8 text"} (ignored)')
+            self.log(f'netplay: a spelled request is {"too long" if too_long else "not hex of UTF-8 text"} '
+                     f'({len(digits)} digits, {cut_kind(digits)}; ignored)')
             return None
         return text
+
+    def stale(self, limit=TEXT_STALE_S):
+        """A request begun and not ended for `limit` seconds is dropped, with a row of the log: the page stopped in
+        the middle (an open it could not make, a failure in its frame). The helper's loop asks every few tenths."""
+        with self.lock:
+            if self.digits is None or self.clock() - self.last_at < limit:
+                return None
+            digits, self.digits = self.digits, None
+        self.log(f'netplay: a spelled request stopped after {len(digits)} digits ({cut_kind(digits)}) and never ended: '
+                 "the page could not send the rest (its X4 log has REQUEST_UNSENT); it is dropped")
+        return digits
+
+
+def cut_kind(digits):
+    """The kind of a request's first digits (its text up to the first '|'), for the log: never the typed fields."""
+    text = bytes.fromhex(digits[:len(digits) // 2 * 2][:40]).decode('utf-8', 'replace')
+    kind = text.split('|', 1)[0]
+    return f'begins {kind!r}' if kind.isalpha() and kind.isupper() else 'no kind'
 
 
 class TextPipes:
@@ -761,9 +808,11 @@ class TextPipes:
     threads per name, and each makes its next instance before it answers the open it has."""
     THREADS_PER_NAME = 2
 
-    def __init__(self, prefix, answer, names):
+    def __init__(self, prefix, answer, names, log=None):
         self.prefix = prefix
         self.answer = answer
+        self.log = log
+        self.failures = 0
         self.names = tuple(names)
         self.closing = False
         self.threads = [threading.Thread(target=self.serve, args=(name,), daemon=True)
@@ -803,13 +852,27 @@ class TextPipes:
             except OSError:
                 following = None
             try:
-                _winapi.WriteFile(handle, self.answer(name).encode('utf-8'))
+                _winapi.WriteFile(handle, self.answered(name).encode('utf-8'))
                 ctypes.windll.kernel32.FlushFileBuffers(ctypes.c_void_p(int(handle)))
             except OSError:
                 pass
             finally:
                 _winapi.CloseHandle(handle)
             handle = following
+
+    def answered(self, name):
+        """answer(name), whatever it raises: a failure is logged and answered with an empty chunk (the page tells it
+        from a state), and the pipe stays served. (A failure used to end the thread that served the name, without a
+        row anywhere: two such opens, and the page could not reach that name any more.)"""
+        try:
+            return self.answer(name)
+        except Exception as error:   # noqa: BLE001 - one open's failure must not take the name away
+            self.failures += 1
+            if self.log is not None and self.failures <= 20:
+                import traceback
+                self.log(f'netplay: the answer to {name} failed: {type(error).__name__}: {error}\n'
+                         + traceback.format_exc()[-1500:])
+            return ''
 
     def close(self):
         """End the threads: each waits for an open, so each name is opened until no instance answers."""
@@ -877,6 +940,12 @@ class HelperBackend(netplay.Backend):
     def work_folder(self):
         return self.helper.local
 
+    def log_path(self):
+        return self.helper.log_file
+
+    def open_log(self):
+        self.helper.open_log_folder()
+
 
 READY_LINES = ('X4 closes now and starts again once, in its multiplayer profile, straight into the game.',)
 # Said once per helper run, in the first restart notice (the one restart a Steam-started X4 needs).
@@ -906,10 +975,12 @@ class HostHandOver(netplay.Job):
     When this PC has too little memory free for a second X4 (or the capture beside failed), the page says so with the
     time it takes, X4 closes after a few seconds, a small window stands in for it while the session is made, and X4
     starts again by itself."""
+    stall_limit = netplay.STALL_S
 
     def run(self):
         helper = self.flow.backend.helper
         request = self.request
+        self.step('reading the starts this PC can host')
         if request.players:
             total = request.players + request.open
             opened = netplay.drop_in_slots(request.players, request.open)
@@ -921,6 +992,7 @@ class HostHandOver(netplay.Job):
         if start != netkit.HOST_SESSION_START:
             what += f' at the start {self.flow.start_label(start)}'
         if opened:   # drop-in games play on the master's relay: said here, before X4 closes
+            self.step('asking the master server (drop-in slots)')
             master, note = self.flow.master()
             if master is None:
                 raise netplay.JobFailed('Drop-in slots need the master server (it relays the game and keeps the join files).',
@@ -930,6 +1002,7 @@ class HostHandOver(netplay.Job):
         mode = request.mode or netkit.HOST_SESSION_MODE   # the page's Company: shared (coop) or own (factions)
         if mode != netkit.HOST_SESSION_MODE:
             what += ', every player with its own company'
+        self.step(f'looking for a ready-made session for {what} (start {start}, story {story}, mode {mode})')
         files = netkit.cached_session(kit, total, mode, start, opened, story)
         if files is not None:
             self.flow.log(f'netplay: HOST: the session for {what} is ready ({Path(files.overlay).parent.name})')
@@ -937,8 +1010,10 @@ class HostHandOver(netplay.Job):
             return
         if kit.gate_dll is None:
             raise netplay.JobFailed('This kit has no gate DLL (native/x4lan_gate_64.dll): it cannot make a session.')
+        self.step('checking the memory for a second X4')
         why = helper.beside_refusal()
         if why is None:
+            self.step('preparing a new session beside X4')
             self.show('preparing', f'Preparing a new game for {what}: {netkit.SESSION_TIME_TEXT}.',
                       'X4 stays here meanwhile, and then starts again once, straight into the game.',
                       'Cancel stops it.', progress={'what': 'session', 'done': 0.0})
@@ -968,19 +1043,25 @@ class JoinHandOver(netjoin.JoinJob):
     closes once, and x4ls lobby --request (the resolved join) joins again and finds everything in place (no download, no
     build): its X4 starts with the session. A join that cannot work (a bad code, another release, other DLCs) is said
     on this page, and X4 does not close."""
+    stall_limit = netplay.STALL_S
 
     def run(self):
+        self.step('reading what the join names')
         plan = self.flow.join_plan(self.request)
         kind, value, entry = plan
         if kind == 'invalid':
             raise netplay.JobFailed(value)
         text = netplay.plan_text(plan)
         if kind == 'game':
+            self.step('joining the game at the master server')
             self.join_master(game_id=value, listed=entry)
         elif value.kind == 'code':
+            self.step('joining the game of the code at the master server')
             self.join_master(code=value.code, hint=value.addresses)
         else:
+            self.step('joining the game on the local network')
             self.join_lan(value)
+        self.step('ready: X4 starts again in its multiplayer profile')
         self.flow.hand_over_ready(self, text, ready_lines(self.flow.backend.helper))
 
     def join_master(self, code=None, game_id=None, listed=None, hint=()):
@@ -1030,8 +1111,16 @@ class NetHelper:
             master_url = netlobby.master_url(lobby.LobbyOptions(), self.kit)
         self.flow_config = netplay.FlowConfig(kit=self.kit, release=self.kit.release, master_url=master_url)
         self.flow = netplay.Flow(self.flow_config, HelperBackend(self), net=net, log=self.log)
+        self.flow.state.stick(log=str(self.log_file))   # the page names it where something failed
+        self.page_seen = False
 
     write_log = Helper.write_log
+
+    def open_log_folder(self):
+        """Explorer at the helper's log (the page's Open log folder)."""
+        self.log(f'netplay: OPENLOG: {self.log_file.parent}')   # (the row makes the file, so Explorer can select it)
+        if os.name == 'nt':
+            subprocess.Popen(['explorer', f'/select,{self.log_file}'], creationflags=HIDDEN)
 
     @property
     def phase(self):
@@ -1062,12 +1151,17 @@ class NetHelper:
     def answer(self, name):
         """A pipe was opened: its name is the request (a spelled one at tend). Never waits: X4's menu reads this in its
         frame."""
+        if not self.page_seen:
+            self.page_seen = True
+            self.log(f"netplay: X4's Multiplayer page reached the helper (first open: {name})")
         if name == 'stop':
             self.stopping = True
         elif name in TEXT_NAMES:
             text = self.text.open(name)
             if text is not None:
                 self.handle(text)
+        elif name == 'openlog':
+            self.handle('OPENLOG')
         elif name.startswith('join'):   # the older pipe names: join (the code on the clipboard), join<k>
             self.handle(name.upper())
         return self.state_text()
@@ -1205,7 +1299,7 @@ class NetHelper:
         self.flow.cancel()
 
     def run(self):
-        pipes = TextPipes(self.prefix, self.answer, (*LEGACY_NAMES, *TEXT_NAMES))
+        pipes = TextPipes(self.prefix, self.answer, (*LEGACY_NAMES, *TEXT_NAMES), log=self.log)
         self.log(f'helper ready (pid {os.getpid()}, kit {self.kit_dir}, release {self.kit.release})')
         steam_at = 0.0
         try:
@@ -1216,6 +1310,7 @@ class NetHelper:
                 if time.time() - steam_at > STEAM_STEP_S:
                     steam_at = time.time()
                     self.steam_step()
+                self.text.stale()
                 time.sleep(0.2)
         finally:
             self.flow.cancel()

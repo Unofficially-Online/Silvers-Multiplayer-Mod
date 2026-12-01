@@ -163,11 +163,13 @@ def x4_running():
     return '"X4.exe"' in out
 
 
-def other_clients():
-    """Running X4 processes as (pid, is a launcher client): one whose command line names a disposable profile."""
+def other_clients(timeout=None):
+    """Running X4 processes as (pid, is a launcher client): one whose command line names a disposable profile.
+    timeout: seconds for PowerShell's answer (subprocess.TimeoutExpired after them); None waits as long as it takes."""
     out = subprocess.run(['powershell', '-NoProfile', '-Command',
                           "Get-CimInstance Win32_Process -Filter \"Name='X4.exe'\" | ForEach-Object { '{0}|{1}' -f $_.ProcessId, $_.CommandLine }"],
-                         capture_output=True, text=True).stdout
+                         capture_output=True, text=True, timeout=timeout,
+                         creationflags=getattr(subprocess, 'CREATE_NO_WINDOW', 0)).stdout
     found = []
     for line in out.splitlines():
         pid, _, command = line.partition('|')

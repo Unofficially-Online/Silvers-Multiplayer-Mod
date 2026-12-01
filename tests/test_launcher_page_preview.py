@@ -263,7 +263,7 @@ class StateForTheViews(unittest.TestCase):
         self.assertEqual(phase, 'error')
         self.assertEqual(lines[:2], ('Something went wrong in X4 Online.', "The launcher's log has the details."))
         self.assertFalse([line for line in lines if 'KeyError' in line])
-        self.assertTrue([row for row in logs if "Broken failed: KeyError: 'slot'" in row], logs)
+        self.assertTrue([row for row in logs if "Broken failed at 'starting': KeyError: 'slot'" in row], logs)
 
 
 @unittest.skipUnless(LuaRuntime, 'needs lupa (LuaJIT)')

@@ -636,7 +636,10 @@ class Page(unittest.TestCase):
         count = len(g.pipes)
         lobby.request('JOINCODE|' + 'x' * 192)
         self.assertEqual(len(g.pipes), count)
-        self.assertTrue(any(t.startswith('[X4LAN] LOBBY REQUEST_UNSENT longer than 200 bytes') for t in self.logs(g)))
+        self.assertTrue(any(t.startswith('[X4LAN] LOBBY REQUEST_UNSENT JOINCODE: it is longer than 200 bytes') for t in self.logs(g)))
+        self.assertEqual(g.X4LAN_LOBBY.state.phase, 'error')   # the page says so (#130), and names the helper's log
+        self.assertIn('helper.log', g.X4LAN_LOBBY.state.lines[4])
+        self.frames(g, 1)
         # the end's answer is the state now: the page shows it at the next frame
         refreshes = g.menu.refreshes
         g.te_state = "return {stamp = 9, phase = 'hosting', lines = {'Hosting'}, code = 'K7QX-3FNA', host = true}"
@@ -649,7 +652,7 @@ class Page(unittest.TestCase):
         count = len(g.pipes)
         lobby.request('START')
         self.assertEqual(self.pipes(g, count), ['tbegin'] * 100)
-        self.assertTrue(any(t == '[X4LAN] LOBBY REQUEST_UNSENT no helper answers' for t in self.logs(g)))
+        self.assertTrue(any(t.startswith('[X4LAN] LOBBY REQUEST_UNSENT START: no helper answers: cannot open') for t in self.logs(g)))
         self.frames(g, 40 * 3)
         self.assertEqual(self.rows(g)[0].name(), 'The multiplayer helper is not running.')
         self.assertEqual(self.rows(g)[1].name(), 'Start the multiplayer helper from the Windows Start menu, then open this page again.')

@@ -22,7 +22,7 @@ sys.path.insert(0, str(ROOT / 'src'))
 from lockstep.launcher import lobby as launcher_lobby  # noqa: E402
 
 BASE = r"""
-logs, scripts, pipes, helper_requests = {}, {}, {}, {}
+logs, scripts, pipes, helper_requests, dead = {}, {}, {}, {}, {}
 io, os = nil, nil
 function DebugError(text) logs[#logs + 1] = text end
 function SetScript(name, fn) scripts[name] = fn end
@@ -37,6 +37,7 @@ do local real_loadfile = loadfile
    pipes[#pipes + 1] = path
    local name = path:sub(#PREFIX + 1)
    if helper_state == nil then return nil, 'cannot open ' .. path end
+   if dead[name] then return nil, 'cannot open ' .. path .. ': No such file or directory' end
    if name == 'tbegin' then buffer = ''
    elseif name:match('^t[0-9a-f]$') and buffer then buffer = buffer .. name:sub(2)
    elseif name == 'tend' and buffer then
@@ -353,6 +354,33 @@ function ReadText(page, line) if page == 1021 and line == 7 then return 'Der Kam
         drawn.press('Try again')
         self.assertEqual(g.X4LAN_LOBBY.state.phase, 'starting')
         for _ in range(80):
+            g.scripts.onUpdate()
+        self.assertEqual(g.X4LAN_LOBBY.state.phase, 'idle')
+
+    def test_a_request_that_did_not_get_through_is_said_with_the_log(self):
+        # #130: a HOST lost between the page and the helper left a Steam-started page waiting, with nothing logged
+        lua, g = self.start("{netplay = true, pipe = 'x4mp-page'}")
+        g.helper_state = launcher_lobby.state_text(5, 'idle', ['Host a game.'], log=r'C:\Users\p\X4 Online\helper.log')
+        for _ in range(45):
+            g.scripts.onUpdate()
+        lua.execute("dead.t4 = true")                                # no instance of t4 answers ('H' is 48)
+        g.X4LAN_LOBBY.request('HOST|0|2|Spiel')
+        g.scripts.onUpdate()
+        g.menu.submenuHandler('x4lan_lobby')
+        drawn = fake.Drawn(lua, g)
+        self.clean(g)
+        texts = drawn.texts()
+        self.assertIn("X4 Online's helper did not get the request (HOST)", texts)
+        self.assertTrue(any(str(t).startswith('the helper stopped answering at 1 of 28: cannot open') for t in texts), texts)
+        self.assertIn(r'C:\Users\p\X4 Online\helper.log', texts)
+        self.assertTrue(any('REQUEST_UNSENT HOST: the helper stopped answering at 1 of 28' in t for t in self.logs(g)))
+        self.assertIn('Try again', drawn.buttons())
+        opens = len(g.pipes)
+        drawn.press('Open log folder')                               # its own pipe name: no spelled request needed
+        self.assertEqual(g.pipes[opens + 1], '\\\\.\\pipe\\x4mp-page-openlog')
+        lua.execute("dead.t4 = nil")
+        g.helper_state = launcher_lobby.state_text(6, 'idle', ['Host a game.'])
+        for _ in range(45):                                          # the helper's next state replaces the notice
             g.scripts.onUpdate()
         self.assertEqual(g.X4LAN_LOBBY.state.phase, 'idle')
 

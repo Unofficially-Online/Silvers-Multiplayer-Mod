@@ -462,62 +462,94 @@ local function hex_byte(character)
   return string.format('%02x', character:byte())
 end
 
--- A request spelled through the fixed pipes (docs/NETPLAY.md): every netplay request but Join (clipboard) and the start
--- picker's JOIN<k>, which keep the pipe names the helper knew before (as every request of the server and LAN pages).
+-- A request spelled through the fixed pipes (docs/NETPLAY.md): every netplay request but Join (clipboard), the start
+-- picker's JOIN<k> (the pipe names the helper knew before, as every request of the server and LAN pages) and OPENLOG
+-- (a fixed name of its own: the log folder opens when a spelled request cannot get through).
 local function spelled(text)
   if not lobby_config.netplay then
     return false
   end
-  return text ~= 'JOIN' and not text:match('^JOIN%d+$')
+  return text ~= 'JOIN' and text ~= 'OPENLOG' and not text:match('^JOIN%d+$')
 end
 
--- One open of <pipe>-<name>: the helper's answer as a chunk, or nil. An open that did not reach the helper (loadfile
--- says "cannot open": no helper, or every instance of that pipe busy) is tried again; any other failure is an open the
--- helper saw, so it is not repeated.
+-- One open of <pipe>-<name>: the helper's answer as a chunk, or nil and why. An open that did not reach the helper
+-- (loadfile says "cannot open": no helper, or every instance of that pipe busy) is tried again; any other failure is
+-- an open the helper saw, so it is not repeated.
 local function open_pipe(name)
+  local message = 'no answer'
   for _ = 1, OPEN_TRIES do
     local ok, chunk, why = pcall(loadfile, PIPE .. name)
     if ok and chunk then
       return chunk
     end
-    local message = tostring(ok and why or chunk)
+    message = tostring(ok and why or chunk)
     if not message:find('cannot open', 1, true) then
-      return nil
+      return nil, message
     end
   end
-  return nil
+  return nil, message .. ' (' .. OPEN_TRIES .. ' tries)'
 end
 
--- The helper's answer to the end of a spelled request: the state as it is now, applied at the next frame.
-local function keep_answer(chunk)
-  local ok, state = pcall(chunk)
-  if ok and type(state) == 'table' then
-    lobby.answer = state
+-- Where the helper's log is (state.log, from the helper), for the page's lines.
+local function log_place()
+  local where = lobby.state.log
+  if type(where) == 'string' and where ~= '' then
+    return where
   end
+  return 'helper.log in the X4 Online folder (%LOCALAPPDATA%\\X4 Online\\repo\\.local)'
 end
+lobby.log_place = log_place
+
+-- A request that did not get through (task #130): a row of X4's log, and the page says so in its error view (the
+-- helper's next new state replaces it), with what to try and where the helper's log is. Nothing is left waiting.
+local function unsent(text, why)
+  local kind = text:match('^[A-Z]+') or 'request'
+  note('REQUEST_UNSENT ' .. kind .. ': ' .. tostring(why))
+  local state = lobby.state
+  lobby.state = {stamp = state.stamp, phase = 'error', log = state.log, host_starts = state.host_starts,
+    steam_play = state.steam_play, lines = {
+      "X4 Online's helper did not get the request (" .. kind .. '):',
+      tostring(why):sub(1, 150),
+      'Try again. If it happens again, close X4, start "X4 Online" from its shortcut, and send us the log:',
+      log_place()}}
+  lobby.redraw_next = true
+end
+lobby.unsent = unsent
 
 -- <pipe>-tbegin (the helper clears its buffer), one open of <pipe>-t0 .. -tf per digit of the request's UTF-8 bytes in
 -- lowercase hex, <pipe>-tend (the helper runs the request). The opens run in order (loadfile waits for each answer);
--- only the end's answer is used.
+-- the end's answer is the state now (applied at the next frame). An end answered without a state is a request the
+-- helper could not take (its log says why).
 local function send_spelled(text)
   if #text > MAX_REQUEST_BYTES then
-    note('REQUEST_UNSENT longer than ' .. MAX_REQUEST_BYTES .. ' bytes')
+    unsent(text, 'it is longer than ' .. MAX_REQUEST_BYTES .. ' bytes')
     return
   end
-  if not open_pipe(SPELL_BEGIN) then
-    note('REQUEST_UNSENT no helper answers')
+  local chunk, why = open_pipe(SPELL_BEGIN)
+  if not chunk then
+    unsent(text, 'no helper answers: ' .. why)
     return
   end
   local hex = text:gsub('.', hex_byte)
+  local index = 0
   for digit in hex:gmatch('.') do
-    if not open_pipe('t' .. digit) then
-      note('REQUEST_UNSENT the helper stopped answering')
+    index = index + 1
+    chunk, why = open_pipe('t' .. digit)
+    if not chunk then
+      unsent(text, 'the helper stopped answering at ' .. index .. ' of ' .. #hex .. ': ' .. why)
       return
     end
   end
-  local answer = open_pipe(SPELL_END)
-  if answer then
-    keep_answer(answer)
+  chunk, why = open_pipe(SPELL_END)
+  if not chunk then
+    unsent(text, 'the helper did not answer its end: ' .. why)
+    return
+  end
+  local ok, state = pcall(chunk)
+  if ok and type(state) == 'table' then
+    lobby.answer = state
+  else
+    unsent(text, 'the helper did not confirm it' .. (ok and '' or (': ' .. tostring(state))))
   end
 end
 
@@ -538,7 +570,10 @@ local function request(text)
   if spelled(text) then
     send_spelled(text)
   else
-    open_pipe(text:lower())   -- the helper sees which pipe was opened
+    local chunk, why = open_pipe(text:lower())   -- the helper sees which pipe was opened
+    if not chunk then
+      unsent(text, why)
+    end
   end
 end
 lobby.request = request
@@ -1415,6 +1450,13 @@ local function netplay_rows(rows)
     choice_rows(rows)
   elseif current ~= 'session' and current ~= 'restart' then
     game_rows(rows)
+  end
+  if current == 'error' and PIPE then
+    rows[#rows + 1] = {id = 'x4lan_lobby_openlog', name = 'Open log folder', value = 'Open', valuetype = 'button',
+      callback = function()
+        request('OPENLOG')
+      end,
+      mouseOverText = 'Show the X4 Online helper\'s log in Explorer: ' .. log_place()}
   end
   if cancellable() then
     rows[#rows + 1] = cancel_row(cancellable)
@@ -2295,6 +2337,13 @@ function native.error_view(options, frame, head)
   if lobby.last_request then
     UI.button(row, 4, 2, 'Try again', try_again, true, 'Send the same host or join request once more',
       action_error('x4lan_lobby_retry'))
+  end
+  if lobby_config.netplay and PIPE then   -- the Steam helper's log, in Explorer
+    row = head_row(head, {id = 'x4lan_lobby_openlog'}, {})
+    UI.button(row, 4, 2, 'Open log folder', function()
+      request('OPENLOG')
+    end, true, 'Show the X4 Online helper\'s log in Explorer (send it to us when something goes wrong): ' .. log_place(),
+      action_error('x4lan_lobby_openlog'))
   end
 end
 

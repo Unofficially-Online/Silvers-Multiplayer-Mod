@@ -40,7 +40,8 @@ HEX32 = re.compile(r'[0-9a-f]{32}')
 # Requests without fields. JOIN takes the code from the clipboard; HOST alone is the older page's Host (the kit's own
 # session, an invite code); JOIN<k> is a kit server's start picker (lobby.py, steamplay.py).
 SIMPLE_REQUESTS = ('BROWSE', 'START', 'READY', 'CANCEL', 'COPY', 'LEAVE', 'JOIN', 'HOST', 'FIREWALL', 'SINGLEPLAYER',
-                   'STEAMRESTART')
+                   'STEAMRESTART', 'OPENLOG')
+# OPENLOG: the page's "Open log folder" (the folder of the launcher's log opens in Explorer: the backend's open_log).
 # Requests about how this PC's Steam starts X4 (steamlib.py): STEAMPLAY|1 / STEAMPLAY|0 (the page's switch "Steam's Play
 # starts X4 Online"), STEAMRESTART (Steam closes and starts again, so the switch takes effect now), SINGLEPLAYER (X4
 # started by Steam's Play through X4 Online starts again in the player's own profile, for single-player).
@@ -186,6 +187,25 @@ def request_text(request):
         return f'JOIN{request.slot}'
     if request.kind == 'STEAMPLAY':
         return f'STEAMPLAY|{1 if request.on else 0}'
+    return request.kind
+
+
+def describe(request):
+    """A request for the launcher's log: its kind and fields, nothing but what the page sent (the host's game name and
+    a typed code are what the player typed)."""
+    if request.kind == 'HOST' and request.players:
+        return (f'HOST players={request.players} drop-in={request.open} public={int(request.public)} '
+                f'start={request.start or "(default)"} company={request.mode or "(default)"} name={request.name!r}')
+    if request.kind == 'JOINCODE':
+        return f'JOINCODE text={request.text[:80]!r}'
+    if request.kind == 'JOINGAME':
+        return f'JOINGAME game={request.game_id}'
+    if request.kind == 'JOINLAN':
+        return f'JOINLAN row={request.index}'
+    if request.kind == 'JOINSLOT':
+        return f'JOINSLOT slot={request.slot}'
+    if request.kind == 'STEAMPLAY':
+        return f'STEAMPLAY on={int(request.on)}'
     return request.kind
 
 
@@ -420,10 +440,17 @@ RESTART_NOTICE_S = 4   # the page shows why X4 closes this long before it quits 
 
 
 # ---- jobs ----
+STALL_S = 300        # a hand-over step (HostHandOver, JoinHandOver) without progress this long ends the job (#130)
+STALL_POLL_S = 1.0
+
+
 class Job:
     """One thing the flow does at a time, in its own thread: host a game, join one, or list games. Requests that
     belong to it (START, READY, LEAVE) reach it through commands."""
     replaceable = False   # a browse may give way to another request; a host or a join is cancelled first
+    # Seconds a step may go without progress (step, show, update, progress) before the flow gives up on the job and
+    # says so on the page; None: no limit (a hosted game waits for its players as long as the host likes).
+    stall_limit = None
 
     def __init__(self, flow, request):
         self.flow = flow
@@ -432,6 +459,9 @@ class Job:
         self.commands = queue.Queue()
         self.thread = None
         self.cleanups = []   # what to undo when the job ends, latest first
+        self.step_text = 'starting'   # what the job does now (step): the log's rows and a stall's message
+        self.step_at = time.time()    # when it last moved on (step, show, update, progress)
+        self.stalled = False
 
     @property
     def net(self):
@@ -478,12 +508,24 @@ class Job:
                 return None
             self.cancelled.wait(min(COMMAND_POLL_S, left))
 
+    def step(self, text):
+        """The job moves on to `text` (a short phrase the page may show): one row of the launcher's log, and the stall
+        limit's clock starts again."""
+        self.step_text = text
+        self.step_at = time.time()
+        self.flow.log(f'netplay: {type(self).__name__}: {text}')
+
+    def moved(self):
+        self.step_at = time.time()
+
     def show(self, phase, *lines, **fields):
         """The page's state, while this job is the flow's."""
+        self.moved()
         if self.current():
             self.flow.state.set(phase, lines, **fields)
 
     def update(self, **fields):
+        self.moved()
         if self.current():
             self.flow.state.update(**fields)
 
@@ -504,17 +546,33 @@ class Job:
             self.show('loading', f'The game loads in {seconds} s: you are player {start.slot} of {start.clients}.', **fields)
             self.sleep(LOADING_POLL_S)
 
+    def watch(self):
+        """The stall limit: a step without progress for stall_limit seconds hands the page back to the player with
+        what failed (Flow.stalled); the job is cancelled and its thread left to end by itself."""
+        while self.thread is not None and self.thread.is_alive() and not self.cancelled.is_set():
+            if time.time() - self.step_at > self.stall_limit:
+                self.stalled = True
+                self.flow.stalled(self)
+                return
+            self.cancelled.wait(STALL_POLL_S)
+
     def main(self):
+        if self.stall_limit:
+            threading.Thread(target=self.watch, name=f'netplay-watch-{type(self).__name__}', daemon=True).start()
         try:
             self.run()
         except Cancelled:
             pass
         except JobFailed as failure:
+            self.flow.log(f'netplay: {type(self).__name__} failed at {self.step_text!r}: {" ".join(failure.lines)[:300]}')
             self.flow.failed(self, failure.lines)
         except SystemExit as error:   # the launcher's own refusals (netkit, session) carry the reason as text
+            self.flow.log(f'netplay: {type(self).__name__} failed at {self.step_text!r}: {error}')
             self.flow.failed(self, (str(error),))
         except Exception as error:   # a bug must not leave the page waiting forever
-            self.flow.log(f'netplay: {type(self).__name__} failed: {type(error).__name__}: {error}')
+            import traceback
+            self.flow.log(f'netplay: {type(self).__name__} failed at {self.step_text!r}: {type(error).__name__}: {error}\n'
+                          + traceback.format_exc()[-2000:])
             self.flow.failed(self, ('Something went wrong in X4 Online.', "The launcher's log has the details."))
         finally:
             for action in reversed(self.cleanups):
@@ -846,6 +904,7 @@ class Flow:
         if request is None:
             self.log(f'netplay: not a request: {str(text)[:80]!r}')
             return None
+        self.log(f'netplay: request {describe(request)} (phase {self.state.phase})')
         with self.lock:
             self.dispatch(request)
         return request
@@ -856,7 +915,12 @@ class Flow:
             self.copy()
             return
         if request.kind == 'FIREWALL':
-            self.allow_firewall()
+            # Windows' elevation prompt waits for the player: not in the thread that answers the page (a Steam-started
+            # X4 waits for that answer in its frame, so its page stood still behind the prompt)
+            threading.Thread(target=self.allow_firewall, name='netplay-firewall', daemon=True).start()
+            return
+        if request.kind == 'OPENLOG':
+            self.open_log()
             return
         if request.kind in ('STEAMPLAY', 'STEAMRESTART', 'SINGLEPLAYER'):
             self.steam_request(request, job)
@@ -1041,7 +1105,52 @@ class Flow:
         self.copy_text = ''
         self.idle()
 
+    def log_path(self):
+        """The launcher's log file that the page names (backend.log_path), or None."""
+        path = getattr(self.backend, 'log_path', None)
+        try:
+            return path() if callable(path) else None
+        except Exception:   # noqa: BLE001 - the page goes on without the path
+            return None
+
+    def open_log(self):
+        """OPENLOG: the backend shows the folder of its log (Explorer); a backend without one says so."""
+        action = getattr(self.backend, 'open_log', None)
+        if not callable(action):
+            self.note('This X4 cannot open the log folder here.')
+            return
+        try:
+            action()
+        except Exception as error:   # noqa: BLE001 - a line for the page, never a failed request
+            self.log(f'netplay: the log folder did not open: {error}')
+            where = self.log_path()
+            self.note(f'The log folder did not open. The log: {where}' if where else 'The log folder did not open.')
+
+    def help_lines(self):
+        """What to try after a host or join that stood still, and where the log is."""
+        where = self.log_path()
+        return ('Try again. If it happens again, start "X4 Online" from its shortcut, and send us the log:',
+                str(where) if where else "the launcher's log (helper.log in the X4 Online folder).")
+
     # what the jobs report
+    def stalled(self, job):
+        """A job's step made no progress for job.stall_limit seconds: the job is cancelled and let go (its thread may
+        hang in a call nothing can interrupt; what it does later is not the flow's any more), and the page says what
+        stood still and what to try."""
+        with self.lock:
+            if self.job is not job or job.cancelled.is_set():
+                return
+            minutes = max(1, round(job.stall_limit / 60))
+            self.log(f'netplay: {type(job).__name__} made no progress for {job.stall_limit:.0f} s at {job.step_text!r}: '
+                     'stopped (#130)')
+            job.cancel()
+            self.job = None
+            self.handover = None
+            self.handover_before = None
+            plural = 's' if minutes != 1 else ''
+            self.state.set('error', (f'X4 Online stopped waiting: {job.step_text} made no progress for {minutes} minute{plural}.',
+                                     *self.help_lines(), 'Cancel to go back.'))
+
     def failed(self, job, lines):
         with self.lock:
             if self.job is job:
