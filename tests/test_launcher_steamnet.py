@@ -268,7 +268,7 @@ except ImportError:   # pragma: no cover
     LuaRuntime = None
 
 
-@unittest.skipUnless(os.name == 'nt' and LuaRuntime, 'named pipes (Windows) and lupa (LuaJIT)')
+@unittest.skipUnless(os.name == 'nt' and LuaRuntime, 'named pipes: Windows, with lupa (LuaJIT)')
 class PageOverRealPipes(PipeHelperCase):
     """The page's own request code (tools/dev/native_gate_lobby.lua, LuaJIT's real loadfile) against the helper's
     real pipes: what a Steam-started X4 does, without X4. Names outside ASCII and of the longest length arrive whole;
