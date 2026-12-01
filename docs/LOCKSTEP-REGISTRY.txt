@@ -655,7 +655,11 @@ Modules (define, owner):
                                 site); a call no longer ours or our page changed: site_changed; a site's pinned window changed:
                                 block_changed. The arming refuses: mode, site, pins, memory, page, unwind, cas; status
                                 SOLVER_INIT, rows SOLVER_INIT_ROW and SOLVER_INIT_SITE)
-  free: 109, 114-119, 122-129, 147-149, 227-229, 232, 233, 235, 243-245, 247, 255.
+  255 MSPEC_STOP_REASON         lockstep_map_specs.h (native_gate_map_specs, a default: a kind 8 view-cache
+                                specification (AddCacheSpecification 0x3d5180) a client's map or radar asks for in a
+                                client-local scope is not added; the hooked entry lost. The arming refuses: mode, late,
+                                no_image, pins, page, protect, entry; status MAP_SPECS)
+  free: 109, 114-119, 122-129, 147-149, 227-229, 232, 233, 235, 243-245, 247.
 Not stop reasons although named *_STOP*: PSLOT_STOP_WAIT (a wait count),
 PFIRE_STOP, PNAT_STOP_IN_MENU, PNAT_FULL_STOP (flags, 0).
 Renumbered on 1 November 2026 (integration): region camera 130 -> 165, speak

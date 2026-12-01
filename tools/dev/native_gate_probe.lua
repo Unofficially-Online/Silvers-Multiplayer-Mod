@@ -8432,6 +8432,14 @@ local function frame()
      'view events refused '..tostring(gate.view_events_status and gate.view_events_status()))
     log('VIEW_EVENTS_ARMED '..tostring(gate.view_events_status()))
    end
+   -- A client's map and radar ask the simulation for no view-cache publication of their own (lockstep_map_specs.h):
+   -- a map's look at a far place republished poses there on that client alone, which the Gravidar read (#117).
+   if cfg.native_gate_map_specs then
+    assert((cfg.native_gate_map_specs==true or cfg.native_gate_map_specs=='observe') and gate.map_specs and gate.map_specs_status and
+      gate.map_specs(cfg.native_gate_map_specs=='observe' and 2 or 1)==1,
+     'map specs refused '..tostring(gate.map_specs_status and gate.map_specs_status()))
+    log('MAP_SPECS_ARMED '..tostring(gate.map_specs_status()))
+   end
    if cfg.native_gate_ui_holds then
     assert(cfg.native_gate_ui_holds==true and gate.ui_holds and gate.ui_holds_status and gate.ui_holds(1)==1,
      'ui holds refused '..tostring(gate.ui_holds_status and gate.ui_holds_status()))
@@ -9323,6 +9331,9 @@ local function frame()
  end
  if cfg.native_gate_view_events then
   ticklog.status('VIEW_EVENTS',tick,gate.view_events_status,'view events status unavailable')
+ end
+ if cfg.native_gate_map_specs then
+  ticklog.status('MAP_SPECS',tick,gate.map_specs_status,'map specs status unavailable')
  end
  if cfg.native_gate_ui_holds then
   ticklog.status('UI_HOLDS',tick,gate.ui_holds_status,'ui holds status unavailable')

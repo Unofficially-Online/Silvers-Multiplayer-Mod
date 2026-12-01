@@ -3859,6 +3859,40 @@ Issue #109: the 2-client cut of the showcase take crisis6t split at 3,416, mine8
   are held in cache builds from tick 3, so the nav mesh digest differs from the release line's from tick 14; both clients
   agree throughout.
 
+## A client's map refreshed the poses its radar read (#117, 30 Nov; two clients on one PC)
+
+Take npc2_h4 (contrib/ferrite-117-four: player 2 sits in Kessa's RVS-616 in Morning Star IV, its map looks at KMZ-561 in
+Black Hole Sun V from 250 km at tick 6,015) split at 6,026 on slot 2 in every run without the fix (eight: three on
+sig121h4/h6, five on the diagnostic watch builds). On client 2 alone the Gravidar scan of Windfall III at 6,024 put 41
+Vigor ships in the player's live view; ObjectEnteredLiveView at 6,025 made them known to the player (X4's known-to
+setter, slot 758, from the event handler 0x6d1020), the Vigor fighters saw the player-owned Erlking and attacked it on
+that client. Earlier watches had looked at 5,940..6,010 and 5,975..5,995 (plan ticks are the gate's issued ticks less
+40), before the look; at the right ticks they see all of it.
+
+Why (diagnostic rows MLW on the npc-md agent's sig121 tree, never merged): both clients scanned the same sectors with
+the same units, ranges, factors and visibilities, but from other poses. The scan takes each unit's pose from the
+published view caches, and U::Component::BuildCache 0x3d4a80 publishes a component when one of its cache specifications
+is due. The map's behaviours (RadarBehavior and UniverseMapBehavior slots 144 and 11) add kind 8 specifications
+(AddCacheSpecification 0x3d5180, flags 9 on the zone of an object they show, 2 on its sector) from GameRender::Move, two
+or three a tick, on what each client's map shows. Client 2's map asked for the Erlking's zone at 6,017; on client 2 the
+Erlking and the Vigor ships stood at their current poses (0x51919 15 km from the Erlking), on client 1 at the poses
+published long before (0x51919 47 km away, outside the 40 km radar bound).
+
+`native_gate_map_specs` (a session default; `lockstep_map_specs.h`; stop reason 255 when the hook is lost) hooks
+AddCacheSpecification's entry: a kind 8 call on the frame thread in a client-local scope (presentation, view, dispatch,
+render, UI, camera: view_ui_scope) is not added; every other call is X4's ('observe' counts only). Status `MAP_SPECS
+installed= on= mode= calls= views= local= refused= scopes=present/view/dispatch/render/ui/camera last= why=`. What it
+costs: a far object on a player's map shows the pose the simulation last published for it (a sector's own specifications
+republish it while it has attention), not one refreshed for that map alone. Not checked by eye yet.
+
+Tested: the gate build's synthetic test and its native-image pin; npc2_h4 in sync through all 7,601 ticks in 4 of 4 runs
+(an earlier build that also held client-local kind 7 calls, then three on the branch's own DLL; MAP_SPECS refused about
+13,000 to 15,000 kind 8 calls a client a run, every one of them in render scope on client 1 and in player 2's
+presentation scope on client 2: the simulation itself made none), no reveal on either client (3 Vigor ships known, as
+without the look), relations unchanged; npc2_h4n (the map open, never moved; before: 71 objects apart at 6,300 across 37
+sectors) in sync through 7,601 too, so that split was the same writer: an open map's own requests. Runs on one PC
+through the proof tree (this branch with contrib/ferrite-117-four merged, for the plans), the PC's queue and slot locks.
+
 ## Not yet
 
 - **Two PCs: built and run on one PC through the LAN address, not yet between two PCs.** See "Two PCs" above.
