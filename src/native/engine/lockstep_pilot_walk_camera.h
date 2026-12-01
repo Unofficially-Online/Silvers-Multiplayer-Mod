@@ -138,8 +138,9 @@ static pwcam_detach_fn pwcam_detach;      /* X4's 0x675f50 (a test's); NULL: no 
 static int pwcam_age_stopped;             /* after a fault in it */
 static volatile LONG64 pwcam_aged,pwcam_age_faults;
 /* The pins and the two vtables' slots as X4 has them; 1 = usable. */
+static int fpcb_pin_hash(const unsigned char *base,unsigned rva,unsigned size,const char *sha);   /* lockstep_fpc_base.h: 0xd83220 seen as X4 has it */
 static int pwcam_pins(void) {
-    for(unsigned i=0;i<PWCAM_PIN_COUNT;i++) if(!hash_ok(image+pwcam_pin_table[i].rva,pwcam_pin_table[i].size,pwcam_pin_table[i].sha)) {pin_failed_rva=pwcam_pin_table[i].rva;return 0;}
+    for(unsigned i=0;i<PWCAM_PIN_COUNT;i++) if(!fpcb_pin_hash(image,pwcam_pin_table[i].rva,pwcam_pin_table[i].size,pwcam_pin_table[i].sha)) {pin_failed_rva=pwcam_pin_table[i].rva;return 0;}
     void *const *a=(void *const*)(image+PWCAM_UIANCHOR_VTABLE),*const *h=(void *const*)(image+PWCAM_HEAD_VTABLE),
          *const *k=(void *const*)(image+PWCAM_SHAKE_VTABLE);
     if(a[PWCAM_ISA_SLOT]!=(void*)(image+0x6f7d90u) || h[PWCAM_ISA_SLOT]!=(void*)(image+0x9778e0u) || k[PWCAM_ISA_SLOT]!=(void*)(image+PWCAM_SHAKE_ISA) ||

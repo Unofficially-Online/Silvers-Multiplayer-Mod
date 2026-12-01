@@ -8504,6 +8504,15 @@ local function frame()
     assert(armed==1,'pfslot seed refused: '..tostring(why))
     log('PFSLOT_SEED_ARMED slot='..slot)
    end
+   -- The canonical player's eye base is its seat on every client (lockstep_fpc_base.h): X4 copied each client's own camera
+   -- into it, and the simulation's distances to the player read it through the published caches (#131, #121). Armed after
+   -- the foot slots and the walk and seat cameras: their pins hold 0xd83220's stock bytes, and the hook changes its entry.
+   if cfg.native_gate_fpc_base then
+    assert((cfg.native_gate_fpc_base==true or cfg.native_gate_fpc_base=='observe') and gate.fpc_base and gate.fpc_base_status and
+      gate.fpc_base(cfg.native_gate_fpc_base=='observe' and 2 or 1)==1,
+     'fpc base refused '..tostring(gate.fpc_base_status and gate.fpc_base_status()))
+    log('FPC_BASE_ARMED '..tostring(gate.fpc_base_status()))
+   end
    -- The STOPGAP of a second stand-up of slots 2..N (lockstep_pilot_foot_slots.h pfslot_settle, a default): a seated slot's
    -- first-person controller gets the own pose X4's seated update ends with (identity) at a placing stand-up, so a second
    -- stand-up on a bridge starts at the seat and does not fall to the hull. false: as before 27 Nov.
@@ -9348,6 +9357,9 @@ local function frame()
  end
  if cfg.native_gate_map_specs then
   ticklog.status('MAP_SPECS',tick,gate.map_specs_status,'map specs status unavailable')
+ end
+ if cfg.native_gate_fpc_base then
+  ticklog.status('FPC_BASE',tick,gate.fpc_base_status,'fpc base status unavailable')
  end
  if cfg.native_gate_ui_holds then
   ticklog.status('UI_HOLDS',tick,gate.ui_holds_status,'ui holds status unavailable')

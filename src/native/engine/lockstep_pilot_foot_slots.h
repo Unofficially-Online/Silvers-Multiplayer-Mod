@@ -910,12 +910,13 @@ static void pfslot_restore(void) {
 }
 
 /* ---- pins, arming, status ---- */
+static int fpcb_pin_hash(const unsigned char *base,unsigned rva,unsigned size,const char *sha);   /* lockstep_fpc_base.h: 0xd83220 seen as X4 has it */
 static int pfslot_pins(void) {
     if(!pfslot_pins_checked) {
         int ok=1;
         for(unsigned i=0;ok && i<PFSLOT_PIN_COUNT;i++) {
             if(pfslot_pin_table[i].sha[0]=='-') ok=!memcmp(image+pfslot_pin_table[i].rva,pfslot_handler_bytes,sizeof(pfslot_handler_bytes));
-            else ok=hash_ok(image+pfslot_pin_table[i].rva,pfslot_pin_table[i].size,pfslot_pin_table[i].sha);
+            else ok=fpcb_pin_hash(image,pfslot_pin_table[i].rva,pfslot_pin_table[i].size,pfslot_pin_table[i].sha);
             if(!ok) pin_failed_rva=pfslot_pin_table[i].rva;
         }
         /* The call the stub replaces: call d7f8d0 at 9fe604. */
