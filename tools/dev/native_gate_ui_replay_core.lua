@@ -1333,7 +1333,9 @@ end
 -- read; per slot), so in the canonical frame client k's toggle read slot 1's autopilot (off), took the start branch for
 -- slot 1's player and answered false before any capture: player k's autopilot stayed on. The docked menu's button and
 -- the map's Shift+A (C.ToggleAutoPilot(false)) run in client k's presentation scope and stop slot k's (live, rk16).
-K.SCOPED={ap_toggle=true,seat_take=true,hud_weapons=true,cover_ui=true,cover_button=true,stance_set=true,place=true,suit_to=true,dock_named=true,panel_find=true,hack_yes=true,inv_total=true,trader_pick=true,trader_look=true,itemtrader_buy=true,foot_where=true,transport_list=true,transport_to=true,transport_named=true,target_slot=true,target_none=true,target_home=true,dock_home=true,suit_home=true,guidance_slot=true,guidance_end=true,guidance_set=true,guidance_look=true,inv_read=true,inv_drop=true,inv_research_seen=true,inv_research_hqs=true,toplevel_tab=true,menu_back=true,escort_colour=true,escort_select=true,escort_map=true,aim_look=true,crosshair_look=true}
+K.SCOPED={company_look=true,fleet_look=true,build_look=true,account=true,ap_toggle=true,seat_take=true,hud_weapons=true,cover_ui=true,cover_button=true,stance_set=true,place=true,suit_to=true,dock_named=true,panel_find=true,hack_yes=true,inv_total=true,trader_pick=true,trader_look=true,itemtrader_buy=true,foot_where=true,transport_list=true,transport_to=true,transport_named=true,target_slot=true,target_none=true,target_home=true,dock_home=true,suit_home=true,guidance_slot=true,guidance_end=true,guidance_set=true,guidance_look=true,inv_read=true,inv_drop=true,inv_research_seen=true,inv_research_hqs=true,toplevel_tab=true,menu_back=true,escort_colour=true,escort_select=true,escort_map=true,aim_look=true,crosshair_look=true}
+-- The factions company_look reads its relations to (an own company's relations come from its own start).
+K.COMPANY_FACTIONS={'argon','antigone','hatikvah','teladi','ministry','paranid','holyorder','alliance','split','freesplit','terran','pioneers','boron','scaleplate','xenon','khaak'}
 -- The stock calls of the station overview and the station menu's trade settings, by what their names hold.
 function K.station_call(what)
  local name=tostring(what):match('^[%w_]+') or ''
@@ -3887,6 +3889,53 @@ function K.script(plan,start,tools)
     offer.pick()
     menu.buttonConfirm()
     return 'bought '..tostring(menu.mode)..'='..offer.name..' price='..offer.price..' offers='..#offers..' money='..tostring(money) end
+  -- {tick,'company_look'}: read only, scoped (K.SCOPED): what this client's menus see of its own company and of the
+  -- other players' (own companies, factions mode): its money, the player faction's ships and stations as the property
+  -- list asks for them, headquarters, research count, known factions, its relations to a fixed list of factions, and
+  -- for every other slot's ship the owner, owner name, isplayerowned and relation as the HUD and the map read them.
+  elseif op=='company_look' then call=function()
+    local env,C,ffi=tools.env,tools.C,tools.ffi
+    for _,line in ipairs({'uint32_t GetNumAllFactionShips(const char* factionid);','uint32_t GetNumHQs(const char* factionid);'}) do pcall(ffi.cdef,line) end
+    local parts={'money='..string.format('%.0f',tonumber(env.GetPlayerMoney()) or -1)}
+    local function try(name,f) local ok,v=pcall(f);parts[#parts+1]=name..'='..(ok and tostring(v) or 'err') end
+    try('ships',function() return tonumber(C.GetNumAllFactionShips('player')) end)
+    try('stations',function() return #(env.GetContainedStationsByOwner('player',nil,true) or {}) end)
+    try('hqs',function() return tonumber(C.GetNumHQs('player')) end)
+    try('known',function() return #(env.GetLibrary('factions') or {}) end)
+    -- research as this client's menus read it (HasResearched in the presentation scope) for the wares any slot holds
+    try('research',function()
+      pcall(ffi.cdef,'bool HasResearched(const char* wareid);')
+      local wares,seen={},{}
+      for k=1,tools.slots or 1 do
+        local list=tools.gate.research_list and tools.gate.research_list(k)
+        for ware in tostring(list or ''):gmatch('[%w_]+') do if not seen[ware] and ware~='nil' then seen[ware]=true;wares[#wares+1]=ware end end
+      end
+      table.sort(wares)
+      local held={}
+      for _,ware in ipairs(wares) do if C.HasResearched(ware) then held[#held+1]=ware end end
+      return #held..'/'..#wares..(#held>0 and ':'..table.concat(held,'+') or '') end)
+    local rel={}
+    for _,f in ipairs(K.COMPANY_FACTIONS) do
+      local ok,v=pcall(env.GetUIRelation,f)
+      rel[#rel+1]=f..':'..(ok and tostring(v) or 'err')
+    end
+    parts[#parts+1]='rel='..table.concat(rel,',')
+    local own=tonumber(tostring(tools.own_slot):match('%d+'))
+    for k=1,tools.slots or 1 do
+      local ok,row=pcall(function()
+        local ship=tools.slot_lua(k)
+        local owner,name,mine,hostile=env.GetComponentData(ship,'owner','ownername','isplayerowned','ishostile')
+        local okr,r=pcall(env.GetUIRelation,owner)
+        return 'owner='..tostring(owner)..'|name='..(tostring(name):gsub('%s','_'))..'|mine='..tostring(mine and true or false)..
+          '|hostile='..tostring(hostile and true or false)..'|rel='..(okr and tostring(r) or 'err')
+      end)
+      parts[#parts+1]='slot'..k..(k==own and '(me)' or '')..'='..(ok and row or 'err:'..tostring(row):sub(1,60))
+    end
+    for k=1,tools.slots or 1 do
+      local cents=tools.gate.ui_trade_money and tools.gate.ui_trade_money(k)
+      parts[#parts+1]='acct'..k..'='..(cents and string.format('%.0f',cents/100) or '-')
+    end
+    return table.concat(parts,' ') end
   elseif op=='library_look' then call=function()
     local env,C=tools.env,tools.C
     pcall(tools.ffi.cdef,'uint32_t GetNumBlueprints(const char* set, const char* category, const char* macroname);')

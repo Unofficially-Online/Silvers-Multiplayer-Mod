@@ -109,9 +109,11 @@ static const uibuild_claim uibuild_claims[]={
 #define UIBUILD_PLAN_CLAIM "SetConstructionSequenceFromConstructionMap"
 /* Factions mode, slots 2+: the station construction claims run in the slot's faction scope (the trade family's: X4's
  * player faction = the owner of slot k's ship for the length of the call), so the station, the plot and the money are
- * that faction's. Every other claim stays slot 1's in factions mode. */
+ * that faction's. So do a ship's purchase, upgrade, repair (the ship configuration's build task and its money) and a
+ * ship's sale (own companies, 30 Nov: player 2's company could not buy or sell a ship): X4 builds the ship for the
+ * slot's faction from its account, and sells only a ship that faction owns. Every other claim stays slot 1's there. */
 static const char *const uibuild_scoped_names[]={UIBUILD_PLAN_CLAIM,"CancelConstruction","SetStationModuleLoadoutLevel","ReserveBuildPlot",
-    "ExtendBuildPlot","PayBuildPlotSize","RemoveBuildPlot2","RemoveBuildStorage"};
+    "ExtendBuildPlot","PayBuildPlotSize","RemoveBuildPlot2","RemoveBuildStorage","AddBuildTask6","SetBuildTaskTransferredMoney","SellPlayerShip"};
 static int uibuild_claim_scoped(const uibuild_claim *c) {
     for(unsigned i=0;i<sizeof(uibuild_scoped_names)/sizeof(*uibuild_scoped_names);i++) if(!strcmp(c->name,uibuild_scoped_names[i])) return 1;
     return 0;

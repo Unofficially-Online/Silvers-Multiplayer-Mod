@@ -787,6 +787,26 @@ class ExportTests(unittest.TestCase):
         self.assertTrue(any('why=needs_trade_family' in row for row in values(g.logs)))
         self.assertIn('research:skipped:factions', apply(lua, g, 2, events, factions=True, research_own=True))
 
+    def test_an_own_company_buys_blueprints_and_licences_for_itself(self):
+        """Own companies (factions mode, a library per faction): slot 2's blueprint and licence trader's Confirm runs in its
+        faction scope (its library, its account) and the licences go to its own faction, not to the player faction."""
+        own = dict(factions=True, trade=True, research_own=True)
+        lua, g = client(factions=True)
+        events = click(lua, g, 2, "BUY={price=300,blueprints={'ship_a'}};menu('BlueprintOrLicenceTraderMenu').buttonConfirm()", **own)
+        self.assertEqual(len(events), 1)
+        self.assertIn('purchase:skipped:money', apply(lua, g, 2, events, **own))   # its own account holds 50, not 300
+        lua.execute("MONEY.x4lan_player2=1000")
+        self.assertIn('purchase:ran:blueprints=1 money=300', apply(lua, g, 2, events, **own))
+        self.assertEqual(values(g.learned), ['ship_a'])
+        self.assertEqual((dict(g.MONEY)['player'], dict(g.MONEY)['x4lan_player2']), (1000, 700))   # paid from its own account
+        events = click(lua, g, 2, "BUY={price=50,licences={{'police','argon'}}};menu('BlueprintOrLicenceTraderMenu').buttonConfirm()", **own)
+        self.assertIn('purchase:ran:licences=1 money=50', apply(lua, g, 2, events, **own))
+        self.assertEqual(values(g.licences), ['x4lan_player2:police:argon@x4lan_player2'])
+        # without a library per faction the trader stays slot 1's in factions mode
+        lua, g = client(factions=True)
+        self.assertEqual(click(lua, g, 2, "BUY={price=300,blueprints={'ship_a'}};menu('BlueprintOrLicenceTraderMenu').buttonConfirm()",
+                               factions=True, trade=True), [])
+
     def test_the_research_lists_join_the_receipt_once_the_gate_has_a_part(self):
         lua, g = client(factions=True)
         lua.execute("inv_session(1,{factions=true,trade=true,research_own=true});RECEIPT=S.frame(50)")

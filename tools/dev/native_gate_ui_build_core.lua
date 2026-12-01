@@ -23,10 +23,11 @@ K.SCOPES={
  MapMenu={'buttonBuyPlot','buttonSellShips','selectCV'},                              -- the plot, selling ships, hiring a builder
  InteractMenu={'buttonDeployToStation'},                                              -- hiring a builder (or sending the own one)
 }
--- Station construction (reports/LOCKSTEP-UI-CONSTRUCT-20261101.txt): these scopes are open to every slot in factions mode
--- too (the native half runs their records in the slot's faction scope, the trade family's; without it they are refused);
--- every other scope stays slot 1's there and refuses the click for slots 2+ before anything runs.
-K.CONSTRUCTION={['StationConfigurationMenu.buttonConfirmMoney']=true,['StationConfigurationMenu.buttonSetMoneyToEstimate']=true,
+-- Station construction (reports/LOCKSTEP-UI-CONSTRUCT-20261101.txt) and, for own companies, a ship's purchase, upgrade,
+-- repair and sale: these scopes are open to every slot in factions mode too (the native half runs their records in the
+-- slot's faction scope, the trade family's; without it they are refused); every other scope stays slot 1's there and
+-- refuses the click for slots 2+ before anything runs.
+K.CONSTRUCTION={['ShipConfigurationMenu.buttonConfirm']=true,['MapMenu.buttonSellShips']=true,['script.buy']=true,['script.sell']=true,['script.repair']=true,['StationConfigurationMenu.buttonConfirmMoney']=true,['StationConfigurationMenu.buttonSetMoneyToEstimate']=true,
  ['StationConfigurationMenu.buttonBuyPlot']=true,['StationConfigurationMenu.buttonConfirm']=true,['MapMenu.buttonBuyPlot']=true,
  ['MapMenu.selectCV']=true,['InteractMenu.buttonDeployToStation']=true,
  ['script.plan']=true,['script.budget']=true,['script.hire']=true,['script.cancel']=true}

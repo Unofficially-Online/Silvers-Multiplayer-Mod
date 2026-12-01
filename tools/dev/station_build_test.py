@@ -84,17 +84,48 @@ BUILDER_X, BUILDER_Y, SELECT_X, SELECT_Y = 0.11, 225 / 720.0, 0.17, 236 / 720.0
 PLACE = {1: (0.55, 0.62), 2: (0.45, 0.72)}       # where each player puts its plot in the sector
 
 
-def plan(minutes, mode='coop'):
+# --companies (own companies, factions mode): after the station, each player trades (action_tests trade: buys a ware at
+# one station, sells it at another) and buys a ship at the wharf (action_tests shipbuy), all on its own company's
+# account, while the session runs on to its end (the 30-minute proof of own companies).
+COMPANY_AT = 18000
+COMPANY_LIMIT = 30000
+
+
+def company_args():
+    """The trade and ship purchase scenarios' defaults (action_tests), as their chains and reports read them."""
+    import types
+    return types.SimpleNamespace(buy_station=at.Trade.BUY, sell_station=at.Trade.SELL, ware=at.Trade.WARE, amount=at.Trade.AMOUNT,
+                                 credits=50000000, by='menu',   # the station test's own fixture money (wallet, trade fund)
+                                 station=at.ShipBuy.WHARF, macro=at.ShipBuy.MACRO,
+                                 price=at.ShipBuy.PRICE, mode='factions')
+
+
+def company_rows(k):
+    """Player k's own chain of the companies proof (in client k's plan only), and the dock kits (every plan)."""
+    a = company_args()
+    return [(30, 'dock_kit', 1), (30, 'dock_kit', 2)], [(COMPANY_AT + 300 * (k - 1), 'chain', COMPANY_LIMIT, at.Trade.chain(k, a) + at.ShipBuy.chain(k, a))]
+
+
+def plan(minutes, mode='coop', companies=False):
     """Every client's plan: the fixtures and the readings, at the same ticks in both. Factions mode: a construction
     vessel for each player's faction (replayed ops: client 1's plan alone), player 2's blueprints in its own
-    faction's library (a canonical op: both plans)."""
+    faction's library (a canonical op: both plans). companies: each player's trade and ship purchase after it."""
+    plans = plan_stations(minutes, mode)
+    if companies:
+        for k in PLAYERS:
+            kits, chain = company_rows(k)
+            plans[k - 1] = sorted(list(plans[k - 1]) + kits + chain, key=lambda row: row[0])
+    return plans
+
+
+def plan_stations(minutes, mode='coop'):
     last = int(minutes * 60 * 30) - 150
     rows = [(30, 'station_kit', 1, True), (40, 'wallet', 50000000)]
     rows += [(t, 'station_wares', 3000) for t in range(900, last, WARES_EVERY)]
     rows += [(t, 'builder_warp') for t in range(1200, last, WARP_EVERY)]
     rows += [(t, 'station_look') for t in range(LOOK_EVERY, last, LOOK_EVERY)]
     if mode != 'factions':
-        return [rows, rows]
+        return [list(rows), list(rows)]
     both = [(40, 'wallet', 50000000), (60, 'station_blueprints', 2)] + [(t, 'station_look') for t in range(LOOK_EVERY, last, LOOK_EVERY)]
     one = [(30, 'station_kit', 1, True), (32, 'station_kit', 2, True)]
     one += [(t, 'station_wares', 3000) for t in range(900, last, WARES_EVERY)]
@@ -238,7 +269,7 @@ def build_station(r, k, plots_before, builder_row, leave):
     return True
 
 
-def report(logs, run_dir, steps=None):
+def report(logs, run_dir, steps=None, companies=False):
     clients = {k: at.parse(path) for k, path in zip(PLAYERS, logs)}
     check = at.Checks()
     stops = [x for c in clients.values() for x in c['stops']]
@@ -281,6 +312,14 @@ def report(logs, run_dir, steps=None):
     check('readings', bool(a) and not differ, 'the %d station readings both clients took to tick %d are the same' % (len(a), upto) if a and not differ else
           'no reading' if not a else '%d readings differ, the first at tick %d:\n            client 1 %s\n            client 2 %s' % (
               len(differ), differ[0][0], differ[0][1][:300], dict(b).get(differ[0][0], '')[:300]))
+    if companies:
+        a = company_args()
+        for k in PLAYERS:
+            end = clients[k]['end']
+            check('chain', bool(end) and end['ok'], 'player %d: its trade and ship purchase %s' % (k, 'ran to all %d steps (tick %d)' % (end['of'], end['tick'])
+                  if end and end['ok'] else 'stopped: %s' % (end,)))
+        at.Trade.report(check, clients, a)
+        at.ShipBuy.report(check, clients, a)
     at.sync_check(check, logs, run_dir)
     return check.failed
 
@@ -307,7 +346,7 @@ def run(args):
     console = str(work / 'console' / 'c%d.lua').replace('\\', '/')
     made = subprocess.run([sys.executable, str(ROOT / 'tools/build_play_overlay.py'), '--snapshot', str(args.snapshot), '--gate-dll', str(args.gate_dll),
                            '--out', str(overlay), '--players', '2', '--mode', args.mode, '--minutes', str(args.minutes), '--save-every', '0',
-                           '--set', 'native_gate_ui_replay_script=' + rig.lua(plan(args.minutes, args.mode)),
+                           '--set', 'native_gate_ui_replay_script=' + rig.lua(plan(args.minutes, args.mode, args.companies)),
                            '--set', "native_gate_ui_replay_console='%s'" % console,
                            '--set', 'native_gate_digest_parts={1,%d}' % (args.minutes * 1800)] +
                           ([] if args.no_pages else ['--set', 'native_gate_world_pages_window={1800,%d}' % (args.minutes * 1800), '--set', 'native_gate_created_rows=true']) +
@@ -364,12 +403,14 @@ def run(args):
                 last = [looks(path) for path in logs]
                 done = [all(v['built'] >= 1 for v in stations(x[-1][1]).values()) and len(stations(x[-1][1])) == len(PLAYERS) for x in last if x]
                 tick = re.search(r'^NATIVE_GATE tick=(\d+)', '\n'.join(rig.read_lines(run_dir / 'relay.log')[-2:]), re.M)
+                if args.companies:   # the proof runs the session to its end
+                    done = [False]
                 if (len(done) == 2 and all(done)) or (tick and int(tick.group(1)) > args.minutes * 1800 - 600) or not all(s['ok'] for s in r.steps):
                     break
             time.sleep(LOOK_EVERY / 30.0 + 4)        # one more reading of both, and the rows of both logs
             for k in PLAYERS:
                 r.shot(k, 'end')
-            outcome = 1 if report(logs, run_dir, r.steps) else 0
+            outcome = 1 if report(logs, run_dir, r.steps, args.companies) else 0
             print('run %s; pictures in %s' % (run_dir, run_dir / 'shots'))
     finally:
         if not args.keep:
@@ -403,9 +444,11 @@ def main(argv=None):
     s.add_argument('--input', choices=('window', 'mouse'), default='window',
                    help="how the clicks reach X4: 'window' (messages to its window; the PC stays usable) or 'mouse' (the real pointer)")
     s.add_argument('--no-pages', action='store_true', help='no per-object rows of the world captures (smaller logs)')
+    s.add_argument('--companies', action='store_true', help="factions mode: after the station each player trades and buys a ship on its own account, to the session's end")
     s = sub.add_parser('report')
     s.add_argument('logs', nargs=2, type=Path)
     s.add_argument('--run', type=Path, help='the run directory (relay.log, errors.log, clicks.json)')
+    s.add_argument('--companies', action='store_true')
     s = sub.add_parser('plan')
     s.add_argument('--minutes', type=int, default=25)
     args = p.parse_args(argv)
@@ -413,7 +456,7 @@ def main(argv=None):
         print(rig.lua(plan(args.minutes)))
         return 0
     if args.command == 'report':
-        return 1 if report(args.logs, args.run) else 0
+        return 1 if report(args.logs, args.run, companies=args.companies) else 0
     return run(args)
 
 

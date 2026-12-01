@@ -207,7 +207,10 @@ right.
   what it means (ship, place, money, story or not) when `GetRegisteredModules()` knows the start, Visibility (a
   dropdown Private / Public, each with its mouse-over: "Only players with the code can join" / "Listed here for
   everyone"), Players and Drop-in slots on one row, kept valid together as now (`fit_counts`), and one plain summary
-  line under them. Host the game sends `HOST|<public>|<players>[+<drop-in>]|<name>[|<start>]` exactly as today.
+  line under them. Company (30 Nov): a dropdown Shared company / Own companies (mouse-over: one company the players
+  share, or a company of each player's own with its own money, ships, stations, research and relations: x4ls's coop
+  and factions modes). Host the game sends `HOST|<public>|<players>[+<drop-in>]|<name>[|<start>][|company=own]`
+  (no field: the launcher's default, shared).
   Without a master server (`master = 'none'` or `'down'`, below) Public and Drop-in slots are inactive with the reason
   as mouse-over.
 - **Steam** (zero-restart, `state.steam_play`, the config's `lobby.single`): a STEAM section at the bottom of the right

@@ -765,6 +765,30 @@
   </cue>
   <!-- Test only (script op wallet, in every client's plan at the same tick): money for the player's account, so a
        scripted run can buy (a trade, a ship, a crew member's fee). -->
+  <!-- Own companies (factions mode): a player's own company is named by that player's chosen name (the chat's /name),
+       as any faction has a name. Raised by native_gate_chat.lua company_frame on every client at the same tick (the
+       names are the chat section's, applied alike everywhere), so every client renames at the same moment. The
+       company of slot 1 is X4's player faction: its name is the player faction's own. -->
+  <cue name="CompanyName" instantiate="true">
+   <conditions><event_ui_triggered screen="'X4LAN_Company'" control="'Name'"/></conditions>
+   <actions>
+    <set_value name="$a" exact="event.param3"/>
+    <set_value name="$f" exact="null"/>
+    <do_all exact="lookup.faction.count" counter="$i">
+     <do_if value="lookup.faction.{$i}.id == $a.$faction">
+      <set_value name="$f" exact="lookup.faction.{$i}"/>
+     </do_if>
+    </do_all>
+    <do_if value="typeof $f == datatype.faction">
+     <set_faction_identity faction="$f" name="$a.$name" description="$a.$name" shortname="$a.$short" prefixname="$a.$name"
+                           spacename="$a.$name" homespacename="$a.$name" icon="$a.$icon"/>
+     <debug_text text="'[X4LAN] COMPANY_NAME slot=%s faction=%s name=%s short=%s now=%s time=%s'.[$a.$slot, $a.$faction, $a.$name, $a.$short, $f.name, player.age]"/>
+    </do_if>
+    <do_else>
+     <debug_text text="'[X4LAN] COMPANY_NAME slot=%s faction=%s refused=no_faction'.[$a.$slot, $a.$faction]"/>
+    </do_else>
+   </actions>
+  </cue>
   <cue name="Wallet" instantiate="true">
    <conditions><event_ui_triggered screen="'X4LAN_UiReplay'" control="'Wallet'"/></conditions>
    <actions>

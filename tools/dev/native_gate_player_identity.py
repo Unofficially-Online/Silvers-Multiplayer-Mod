@@ -280,8 +280,6 @@ def _kits(plan, P, n):
         known = r.get('known')
         if known is not None:
             _keys(known, KIT_KNOWN_KEYS, 'kit_known')
-            if factions:
-                raise Refused('kit_known_mode')   # one map knowledge: the player faction's
             sectors = known.get('sectors')
             if (not isinstance(sectors, list) or not 1 <= len(sectors) <= KIT_ITEMS or len(set(sectors)) != len(sectors)
                     or not all(isinstance(s, str) and len(s) <= 64 and MACRO.fullmatch(s) for s in sectors)

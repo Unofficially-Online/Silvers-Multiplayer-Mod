@@ -230,7 +230,7 @@ apply tick every client checks the click against the world of that tick and then
 | Confirm of an NPC trader or a lockbox | the price, then the wares each way; trader's stock, player's stock and money checked first | wares in the slot's scope, money in the slot's faction scope |
 | Drop (inventory page) | X4's `DropInventory` for the slot's player, amounts checked first | the slot's scope |
 | Install / dismantle an equipment mod | the build family's record, now also for slots 2..N | the slot's scope |
-| Confirm of the blueprint or licence trader | everything bought and the price, after the money check | player faction (coop: every slot; factions: slot 1) |
+| Confirm of the blueprint or licence trader | everything bought and the price, after the money check | player faction (coop: every slot); factions: the slot's own company (its faction scope, its library, licences to x4lan_player<k>) |
 | Research: start, cancel | `StartResearch` / `ClearProductionItems` on a module of the player's | as above |
 | Terraforming: start, abort | X4's own `Can...` check, then the call | as above |
 | Cancel on a station's ware reservation | the reservation both clients see (ship, ware, amount, direction) is found again and cancelled | as above |
@@ -247,16 +247,16 @@ gives it to its own new entities before any inventory event runs.
 
 Refused with an info line, nothing happens anywhere: the PAUSE, QUICKSAVE and QUICKLOAD keys and the save and
 load menu keys while a session is live; a trader click in factions mode without the trade family; the
-blueprint, licence, research and terraforming buttons for slots 2..N in factions mode (X4 keeps those for the
-player faction alone); a trade of more than 60 different wares in one click (a trade of up to 60 goes out in
+terraforming buttons for slots 2..N in factions mode (X4 keeps those for the player faction alone; blueprints,
+licences and research are each company's own with the library per faction); a trade of more than 60 different wares in one click (a trade of up to 60 goes out in
 parts that change nothing by themselves and runs whole with its last event).
 
 No stock menu of X4 9.00 calls `ClearTradeQueue`, `MakeRepairPriority`, `ToggleFactionTradeRestriction`,
 `SetNPCSkill` or `AddUnits` (the UI Lua has no caller), so there is nothing to share there; the guard keeps
 refusing them. Still open:
 `CreateNPCFromPerson` (a crew member made pilot of a
-ship without one: it needs `SetEntityToPost` of the fleet entries in the same click), ship building and crew for
-slots 2..N in factions mode, and the paint mod list of the ship configuration on clients 2..N (the native reader
+ship without one: it needs `SetEntityToPost` of the fleet entries in the same click), crew for slots 2..N in factions
+mode (a ship's purchase, upgrade, repair and sale run in the slot's faction scope since 30 Nov), and the paint mod list of the ship configuration on clients 2..N (the native reader
 `GetInventoryPaintMods` answers slot 1's there; the equipment mods use the Lua reader and are per slot).
 
 Evidence. Run inv1 (11 Nov, two X4 on one PC, slots 1 and 2 of the ns8 session, scripted clicks through the

@@ -173,7 +173,9 @@ class Views(unittest.TestCase):
         drawn = self.show(lua, g, state_of(preview('idle-host-starts')))
         self.clean(g)
         dropdowns = drawn.of_type('dropdown')
-        start, visibility, players, drop_in = dropdowns
+        start, company, visibility, players, drop_in = dropdowns
+        self.assertEqual([o.text for o in fake.lua_list(company.options)], ['Shared company', 'Own companies'])
+        self.assertEqual(g.props_of(company.properties).startOption, 'shared')
         self.assertEqual([o.text for o in fake.lua_list(start.options)], ['Fight', 'Trade', 'Discover'])
         self.assertEqual(g.props_of(start.properties).startOption, 'x4ep1_gamestart_fight')   # the launcher's default
         drawn.press('Host the game')
@@ -186,6 +188,9 @@ class Views(unittest.TestCase):
         name.handlers.onTextChanged(None, 'Friday|night')
         drawn.press('Host the game')
         self.assertEqual(self.requests(g)[-1], 'HOST|1|5+3|Friday night|x4ep1_gamestart_trade')
+        company.handlers.onDropDownConfirmed(None, 'own')           # every player its own company: factions mode
+        drawn.press('Host the game')
+        self.assertEqual(self.requests(g)[-1], 'HOST|1|5+3|Friday night|x4ep1_gamestart_trade|company=own')
         self.assertTrue(g.X4LAN_LOBBY.redraw_next)                   # the counts are drawn again at the next frame
         summary = [t for t in drawn.texts() if t.startswith('Up to')]
         self.assertEqual(summary, ['Up to 8 players: 5 load together, 3 more join while the game runs.'])

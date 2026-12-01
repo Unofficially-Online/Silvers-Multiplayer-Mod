@@ -203,7 +203,6 @@ function K.kits(plan,P,n)
   local known=nil
   if r.known~=nil then
    keys(r.known,KIT_KNOWN_KEYS,'kit_known')
-   if factions then refuse('kit_known_mode') end   -- one map knowledge: the player faction's
    local s=r.known.sectors
    local okk,ns=pcall(list,s,'kit_known')
    if not okk or ns<1 or ns>K.KIT_ITEMS or type(r.known.shipyards)~='boolean' then refuse('kit_known') end

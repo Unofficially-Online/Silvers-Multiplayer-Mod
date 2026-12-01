@@ -77,11 +77,14 @@ class ClaimTests(unittest.TestCase):
         scoped = re.search(r'uibuild_scoped_names\[\]=\{(.*?)\};', BUILD_H, re.S).group(1)
         scoped = re.findall(r'"(\w+)"|(UIBUILD_PLAN_CLAIM)', scoped)
         scoped = {'SetConstructionSequenceFromConstructionMap' if b else a for a, b in scoped}
-        self.assertEqual(scoped, {'SetConstructionSequenceFromConstructionMap', 'CancelConstruction', 'SetStationModuleLoadoutLevel',
-                                  'ReserveBuildPlot', 'ExtendBuildPlot', 'PayBuildPlotSize', 'RemoveBuildPlot2', 'RemoveBuildStorage'})
+        construction = {'SetConstructionSequenceFromConstructionMap', 'CancelConstruction', 'SetStationModuleLoadoutLevel',
+                        'ReserveBuildPlot', 'ExtendBuildPlot', 'PayBuildPlotSize', 'RemoveBuildPlot2', 'RemoveBuildStorage'}
+        ships = {'AddBuildTask6', 'SetBuildTaskTransferredMoney', 'SellPlayerShip'}   # own companies: buy, upgrade, repair, sell
+        self.assertEqual(scoped, construction | ships)
         claims = {c['name']: c for c in uib.claims()}
         self.assertTrue(scoped <= set(claims))
-        self.assertTrue(all(claims[n]['family'] == 'build' and claims[n]['slots'] == 'ANY' for n in scoped))
+        self.assertTrue(all(claims[n]['family'] == 'build' and claims[n]['slots'] == 'ANY' for n in construction))
+        self.assertTrue(all(claims[n]['slots'] == 'ANY' for n in ships))
 
     def test_the_pins_cover_every_function_the_commit_calls_or_mirrors(self):
         pins = set(int(m, 16) for m in re.findall(r'\{(?:0x([0-9a-f]+)u|UICONS_\w+),0x[0-9a-f]+,"[0-9a-f]{64}"\}', CONSTRUCT_H) if m)
@@ -157,7 +160,7 @@ class CoreTests(unittest.TestCase):
           B.frame(40)
           station.buttonConfirmMoney();r=station.buttonConfirm();ship.buttonConfirm()
         ''')
-        self.assertEqual(added(g), ['1:1', '1:0'])            # the budget is scoped, the ship purchase is not
+        self.assertEqual(added(g), ['1:1', '1:1'])            # the budget is scoped, and so is the ship purchase (own companies)
         self.assertEqual(g.r, 'confirmed')
         self.assertTrue(any('UI_BUILD_SCOPES menu=StationConfigurationMenu functions=2' in line for line in uirep.values(g.logs)))
 
@@ -169,17 +172,19 @@ class CoreTests(unittest.TestCase):
             local ran={}
             B.with_scope('StationConfigurationMenu.buttonConfirmMoney',function() ran[#ran+1]='budget';env.TransferPlayerMoneyTo(5,storage) end)
             B.with_scope('ShipConfigurationMenu.buttonConfirm',function() ran[#ran+1]='ship' end)
+            B.with_scope('ShipConfigurationMenu.buttonInstallMod',function() ran[#ran+1]='mod' end)
             return table.concat(ran,',')
           end
           B=new_cons({factions=true,slot=2});without=scopes(B)
           B=new_cons({factions=true,slot=2,mask=4096+8192+4+128+1024});with=scopes(B)
           B=new_cons({factions=true,slot=1});slot1=scopes(B)
         ''')
-        self.assertEqual((g.without, g['with'], g.slot1), ('', 'budget', 'budget,ship'))
+        # own companies: a ship's purchase is slot 2's own too (its faction scope); a mod install stays slot 1's
+        self.assertEqual((g.without, g['with'], g.slot1), ('', 'budget,ship', 'budget,ship,mod'))
         logs = uirep.values(g.logs)
         self.assertTrue(any('op=StationConfigurationMenu.buttonConfirmMoney why=needs_trade' in line for line in logs))
-        self.assertTrue(any('op=ShipConfigurationMenu.buttonConfirm why=factions' in line for line in logs))
-        self.assertTrue(any('ShipConfigurationMenu.buttonConfirm is not shared for your slot yet' in t for t in uirep.values(g.notices)))
+        self.assertTrue(any('op=ShipConfigurationMenu.buttonInstallMod why=factions' in line for line in logs))
+        self.assertTrue(any('ShipConfigurationMenu.buttonInstallMod is not shared for your slot yet' in t for t in uirep.values(g.notices)))
         self.assertEqual(added(g), ['1:1', '1:1'])
 
     def test_a_hire_needs_the_order_families_and_opens_the_deploy_entries(self):

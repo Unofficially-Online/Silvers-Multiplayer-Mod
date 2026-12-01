@@ -432,7 +432,15 @@ local MAX_STARTS_SHOWN = 20               -- the Start dropdown's options at mos
 
 -- form: what the player chose or typed on the page; it outlives redraws (X4 draws the page anew for every state).
 -- form.start: the start chosen in the Start dropdown (a gamestart id of state.host_starts); nil: the state's default.
-local form = {public = false, players = MIN_PLAYERS, open = 0, name = '', code = '', start = nil}
+local form = {public = false, players = MIN_PLAYERS, open = 0, name = '', code = '', start = nil, company = 'shared'}
+-- The form's Company: one company the players share (coop) or a company of each player's own (factions mode); HOST's
+-- last field company=shared|own (netplay.parse_host).
+local COMPANY_CHOICES = {
+  {id = 'shared', text = 'Shared company', icon = '', displayremoveoption = false},
+  {id = 'own', text = 'Own companies', icon = '', displayremoveoption = false},
+}
+local COMPANY_TIP = 'Shared company: the players share one company, its money, ships and stations. '
+  .. 'Own companies: every player has a company of its own, with its own money, ships, stations, research and relations.'
 local lobby = {
   state = {phase = 'starting', lines = {'Starting...'}},
   installed = false,
@@ -919,7 +927,8 @@ local function host()
     players = players .. '+' .. form.open   -- HOST|<public>|<players>+<drop-in slots>|<name>
   end
   local start = chosen_start()   -- HOST|...|<name>|<start> once the launcher listed the starts; without: its default
-  request('HOST|' .. public .. '|' .. players .. '|' .. name .. (start and ('|' .. start.id) or ''))
+  local company = form.company == 'own' and '|company=own' or ''   -- shared: no field (the launcher's default, coop)
+  request('HOST|' .. public .. '|' .. players .. '|' .. name .. (start and ('|' .. start.id) or '') .. company)
 end
 
 local function join_typed()
@@ -1034,6 +1043,16 @@ local function host_rows(rows)
     callback = choose_drop_in, selectable = free,
     mouseOverText = 'More players who join while the game runs (it plays on the master server\'s relay)'}
   start_row(rows)
+  local function company_value()
+    return COMPANY_CHOICES, form.company
+  end
+  local function choose_company(_, choice)
+    if choice == 'shared' or choice == 'own' then
+      form.company = choice
+    end
+  end
+  rows[#rows + 1] = {id = 'x4lan_lobby_company', name = 'Company', valuetype = 'dropdown', value = company_value,
+    callback = choose_company, selectable = free, mouseOverText = COMPANY_TIP}
   rows[#rows + 1] = {
     id = 'x4lan_lobby_name',
     name = 'Game name',
@@ -1861,6 +1880,13 @@ local function forms_table(form_table, width)
       end, 'info')
     end
   end
+  row = form_table:addRow({id = 'x4lan_lobby_company'}, {})
+  UI.text(row, 1, 1, 'Company', free() and 'label' or 'inactive', nil, COMPANY_TIP)
+  UI.dropdown(row, 2, 3, COMPANY_CHOICES, form.company, function(id)
+    if id == 'shared' or id == 'own' then
+      form.company = id
+    end
+  end, free(), COMPANY_TIP)
   row = form_table:addRow({id = 'x4lan_lobby_public'}, {})
   UI.text(row, 1, 1, 'Visibility', free() and 'label' or 'inactive', nil, VISIBILITY_TIP)
   UI.dropdown(row, 2, 3, VISIBILITY_CHOICES, form.public and 'public' or 'private', function(id)

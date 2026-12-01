@@ -371,6 +371,15 @@ static void test_ui_build(void) {
     tub_capture_phase(0);assert(uibuild_flush("test"));tub_take_queue();
     memset(uibuild_rx_slot,0,sizeof(uibuild_rx_slot));tub_reset_counts();assert(tub_apply(2,509,NULL,NULL)==1 && strstr(tub_rows,"RemoveBuildStorage skipped=factions"));
     uibuild_factions=0;
+    /* own companies: a ship's purchase, upgrade, repair and sale run in the slot's faction scope, as station construction
+     * does; crew, storage and the claim of a ship stay slot 1's in factions mode */
+    {static const char *const scoped[]={"AddBuildTask6","SetBuildTaskTransferredMoney","SellPlayerShip",UIBUILD_PLAN_CLAIM,"RemoveBuildStorage"};
+     static const char *const not_scoped[]={"ClaimShip","PerformCrewExchange2","PutShipIntoStorage","InstallShipMod"};
+     for(unsigned i=0;i<sizeof(scoped)/sizeof(*scoped);i++) {int found=0;
+        for(unsigned c=0;c<UIBUILD_CLAIMS;c++) if(!strcmp(uibuild_claims[c].name,scoped[i])) {found=1;assert(uibuild_claim_scoped(&uibuild_claims[c]));}
+        assert(found);}
+     for(unsigned i=0;i<sizeof(not_scoped)/sizeof(*not_scoped);i++)
+        for(unsigned c=0;c<UIBUILD_CLAIMS;c++) if(!strcmp(uibuild_claims[c].name,not_scoped[i])) assert(!uibuild_claim_scoped(&uibuild_claims[c]));}
     /* ---- refusals: unmapped components, a batch too long, a full queue ---- */
     tub_capture_phase(1);
     ((tub_dismantle_fn)tub_entry("RemoveBuildStorage"))(0x9999);assert(!uibuild_open_records);

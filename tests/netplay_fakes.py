@@ -458,6 +458,7 @@ class FakeBackend(netplay.Backend):
         self.installed = []
         self.hosted = []
         self.hosted_starts = []   # (base_start, story) of each host_session
+        self.hosted_modes = []    # the mode of each host_session ('' the launcher's default)
 
     def clipboard_get(self):
         return self.clipboard
@@ -469,9 +470,10 @@ class FakeBackend(netplay.Backend):
     def host_starts(self, mode):
         return self.starts
 
-    def host_session(self, players, progress, cancelled, open_slots=(), base_start='', story=None):
+    def host_session(self, players, progress, cancelled, open_slots=(), base_start='', story=None, mode=''):
         self.hosted.append((players, tuple(open_slots)) if open_slots else players)
         self.hosted_starts.append((base_start, story))
+        self.hosted_modes.append(mode)
         progress(0.5)
         progress(1.0)
         return self.host_files

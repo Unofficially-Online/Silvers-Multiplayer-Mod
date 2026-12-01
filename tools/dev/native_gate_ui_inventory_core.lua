@@ -85,8 +85,11 @@ K.HELPER_SCOPES={buttonCancelTrade='cancel_deal'}
 -- These change what X4 keeps for the player faction alone (the blueprint library, licences, research, terraforming): in
 -- factions mode slots 2+ are refused before the click runs.
 K.PLAYER_FACTION={purchase=true,research=true,research_cancel=true,terraform=true,terraform_abort=true,cancel_deal=true}
--- ...except these when research belongs to a faction (p.research_own): each player faction has its own.
-K.RESEARCH={research=true,research_cancel=true}
+-- ...except these when research belongs to a faction (p.research_own): each player faction has its own library (its
+-- research and blueprints: lockstep_research_owner.h) and its own account, and holds its own licences. So in factions mode
+-- a slot buys blueprints and licences for its own company (the purchase runs in its faction scope, the licences are
+-- added to its own faction), starts and cancels its own research.
+K.RESEARCH={research=true,research_cancel=true,purchase=true}
 -- The FFI exports the native half records inside a scope, with their arguments (lockstep_ui_inventory.h uiinv_calls: I a
 -- UniverseID, s a string, q an int64, Q a 64-bit ID that is no component (kept as its decimal text), b a bool).
 K.FFI={AddPlayerMoney='q',LearnBlueprint='s',StartResearch='sI',ClearProductionItems='I',StartTerraformingProject='Is',
@@ -615,15 +618,17 @@ function K.session(p)
   local money,container,mode=args[1],args[2],args[3]
   if n<4 or type(money)~='number' or money<0 or (mode~='licence' and mode~='blueprint') or (mode=='licence' and (n-3)%2~=0) then return false,'arguments' end
   for i=4,n do if type(args[i])~='string' then return false,'arguments' end end
+  -- the licences' holder: the player faction (coop, slot 1), else the slot's own faction (its company, factions mode)
+  local holder=p.factions and slot~=1 and 'x4lan_player'..slot or 'player'
   return player_faction(slot,function()
    if (tonumber(env.GetPlayerMoney()) or 0)<money then return false,'money' end
-   if mode=='licence' then for i=4,n,2 do stock.AddLicence('player',args[i],args[i+1]) end
+   if mode=='licence' then for i=4,n,2 do stock.AddLicence(holder,args[i],args[i+1]) end
    else for i=4,n do C.LearnBlueprint(args[i]) end end
    if money>0 then
     if container==nil then C.AddPlayerMoney(-money*100) else stock.TransferPlayerMoneyTo(money,container) end
    end
    return true,mode..'s='..(mode=='licence' and (n-3)/2 or n-3)..' money='..tostring(money)
-  end)
+  end,p.research_own)
  end
  local function run_research(slot,args,n)
   if n~=2 or type(args[1])~='string' or args[2]==nil then return false,'arguments' end

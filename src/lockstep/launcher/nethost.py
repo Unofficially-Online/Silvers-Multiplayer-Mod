@@ -74,10 +74,13 @@ class HostJob(netplay.Job):
         total = self.request.players + self.request.open
         opened = netplay.drop_in_slots(self.request.players, self.request.open)
         own_start = session_start_of(own) if own is not None else ''
-        if own is not None and own.players == total and drop_in(own) == opened and self.request.start in ('', own_start):
+        own_mode = (own.recipe.get('mode') or 'coop') if own is not None else ''
+        if (own is not None and own.players == total and drop_in(own) == opened and self.request.start in ('', own_start)
+                and self.request.mode in ('', own_mode)):
             return own
         if own is not None:
-            what = counts_text(own.players, drop_in(own)) + (f' at the start {own_start}' if own_start else '')
+            what = (counts_text(own.players, drop_in(own)) + (f' at the start {own_start}' if own_start else '')
+                    + (', every player with its own company' if own_mode == 'factions' else ''))
             raise netplay.JobFailed(f'This kit\'s session is made for {what}, not {counts_text(total, opened)}'
                                     + (f' at the start {self.request.start}' if self.request.start else '') + '.',
                                     f'Host a game for {what}.')
@@ -85,7 +88,7 @@ class HostJob(netplay.Job):
         self.flow.log(f'netplay: HOST: the start {start}' + {True: ' (every player has its own story)', False: '',
                                                                None: ' (no table of starts on this PC)'}[story])
         return self.flow.backend.host_session(total, self.session_progress, self.cancelled, open_slots=opened,
-                                              base_start=start, story=story)
+                                              base_start=start, story=story, mode=self.request.mode)
 
     def session_progress(self, done):
         self.progress('session', done)

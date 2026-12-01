@@ -214,12 +214,19 @@ def watch_rows(ops, minutes):
     return [(WATCH_FROM, 'every', WATCH_EVERY, last - 1, [tuple(op) for op in ops])] if ops else []
 
 
-def watch_check(check, clients, ops):
-    # What both clients read at the same tick must be the same text: each reads the same game.
-    names = sorted({op[0] for op in ops})
+VIEW_READS = ('fleet_look', 'build_look', 'account')   # native_gate_ui_replay_core.lua K.SCOPED: each client's own view
+
+
+def watch_check(check, clients, ops, mode='coop'):
+    # What both clients read at the same tick must be the same text: each reads the same game. Own companies (factions
+    # mode): each client's menus read its own company's money, so a reading's money= is its own (the account receipt
+    # holds every company's balance and is checked by the digests).
+    # The reads of a client's own view (fleet_look, build_look, account: the scoped ops) are its own company's there.
+    names = sorted({op[0] for op in ops if not (mode == 'factions' and op[0] in VIEW_READS)})
     if not names:
         return
-    rows = [[(tick, name, result) for name in names for tick, ok, result in clients[k]['ops'].get(name, [])] for k in PLAYERS]
+    own = (lambda text: re.sub(r'(?<![\w])money=\S+', 'money=own', text)) if mode == 'factions' else (lambda text: text)
+    rows = [[(tick, name, own(result)) for name in names for tick, ok, result in clients[k]['ops'].get(name, [])] for k in PLAYERS]
     upto = min((max(r[0] for r in rows[k]) if rows[k] else 0) for k in range(2))
     a, b = (sorted(r for r in rows[k] if r[0] <= upto) for k in range(2))
     differ = [x for x in a if x not in b] + [x for x in b if x not in a]
@@ -438,18 +445,23 @@ class Trade:
         same = bool(rows[0]) and [r for r in rows[0] if r[0] <= upto] == [r for r in rows[1] if r[0] <= upto]
         check('account', same, 'the account moved %d times, at the same ticks to the same balances on both clients' % (len(rows[0]) - 1) if same else
               'the account rows differ: client 1 %s, client 2 %s' % (rows[0][-4:], rows[1][-4:]))
-        values = []
-        for tick, text in rows[0]:
-            first = text.split(',')[0]
-            if first.isdigit() and (not values or values[-1][1] != int(first)):
-                values.append((tick, int(first)))
-        moves = [(values[i][0], values[i][1] - values[i - 1][1]) for i in range(1, len(values))]
-        gift = next((i for i, (_, d) in enumerate(moves) if d == a.credits * 100), None)
-        trades = moves[gift + 1:] if gift is not None else moves
-        paid, earned = -sum(d for _, d in trades if d < 0), sum(d for _, d in trades if d > 0)
-        check('money', gift is not None and paid > 0 and earned > 0, 'the fixture paid %s; then %s' % (
-            ('%d Cr at tick %d' % (a.credits, moves[gift][0])) if gift is not None else 'NOTHING',
-            ', '.join('%+.2f Cr at tick %d' % (d / 100, t) for t, d in trades) or 'no move'))
+        # coop: the one wallet (the receipt's first balance); own companies: each slot's own account, which only that
+        # player's own buy and sale move (the receipt's k-th balance)
+        for k in (PLAYERS if getattr(a, 'mode', 'coop') == 'factions' else (1,)):
+            values = []
+            for tick, text in rows[0]:
+                fields = text.split(',')
+                value = fields[k - 1] if len(fields) >= k else ''
+                if value.isdigit() and (not values or values[-1][1] != int(value)):
+                    values.append((tick, int(value)))
+            moves = [(values[i][0], values[i][1] - values[i - 1][1]) for i in range(1, len(values))]
+            gift = next((i for i, (_, d) in enumerate(moves) if d == a.credits * 100), None)
+            trades = moves[gift + 1:] if gift is not None else moves
+            paid, earned = -sum(d for _, d in trades if d < 0), sum(d for _, d in trades if d > 0)
+            whose = "player %d's own account" % k if getattr(a, 'mode', 'coop') == 'factions' else 'the account'
+            check('money', gift is not None and paid > 0 and earned > 0, '%s: the fixture paid %s; then %s' % (whose,
+                ('%d Cr at tick %d' % (a.credits, moves[gift][0])) if gift is not None else 'NOTHING',
+                ', '.join('%+.2f Cr at tick %d' % (d / 100, t) for t, d in trades) or 'no move'))
         last = min((max(x[0] for x in clients[k]['applied']) if clients[k]['applied'] else 0) for k in PLAYERS)
         calls = [[x for x in clients[k]['applied'] if x[2] == 'AddTradeToShipQueue' and x[0] <= last] for k in PLAYERS]
         check('replayed', calls[0] == calls[1] and len(calls[0]) == 2 * len(PLAYERS),
@@ -3481,7 +3493,7 @@ def report(scenario, logs, run_dir, args):
         md_note(check, logs, 'UI_DOCKED_MENU', 'dock_menu')
     if scenario in (Reps, ItemTrader, Crew):   # the conversation's picture on its owner's monitor only (lockstep_md_media.h talk)
         media_note(check, logs)
-    watch_check(check, clients, scenario.watch(args))
+    watch_check(check, clients, scenario.watch(args), getattr(args, 'mode', 'coop'))
     sync_check(check, logs, run_dir, need_capture=True)
     return check.failed
 
@@ -3513,8 +3525,10 @@ def run(scenario, args):
     for more in (list(scenario.sets) + list(getattr(scenario, 'more_sets', lambda a: [])(args)), args.set):   # the scenario's keys replace ours, the caller's replace both
         given = {x.split('=', 1)[0].strip() for x in more}
         sets = [x for x in sets if x.split('=', 1)[0].strip() not in given] + more
+    if args.mode == 'factions' and getattr(args, 'credits', None) and not any(x.startswith('native_gate_ui_trade_fund=') for x in sets):
+        sets.append('native_gate_ui_trade_fund=%d' % args.credits)   # own companies: the fixture's money for every pool faction too
     made = subprocess.run([sys.executable, str(ROOT / 'tools/build_play_overlay.py'), '--snapshot', str(args.snapshot), '--gate-dll', str(args.gate_dll),
-                           '--out', str(overlay), '--players', '2', '--mode', 'coop', '--minutes', str(minutes), '--save-every', '0'] +
+                           '--out', str(overlay), '--players', '2', '--mode', args.mode, '--minutes', str(minutes), '--save-every', '0'] +
                           [x for extra in sets for x in ('--set', extra)], cwd=ROOT, env=env, capture_output=True, text=True)
     (work / 'overlay.log').write_text(made.stdout + made.stderr, encoding='utf-8')
     if made.returncode:
@@ -3606,6 +3620,8 @@ def main(argv=None):
                                   "X4's dock_player_ship_at; the autopilot flies only to a dock's approach point)")
             one.add_argument('--delay', action='append', type=delay_value, default=[], metavar='K:TICKS',
                              help="player K's chain starts TICKS later (who comes second at a shared station, menu or person)")
+            one.add_argument('--mode', choices=('coop', 'factions'), default='coop',
+                             help="the session's mode: one shared company (coop) or every player's own (factions: own money, ships, stations)")
             one.add_argument('--swap', action='store_true',
                              help="player 1 gets player 2's ships, stations and targets and player 2 player 1's, and player 2's "
                                   "chain starts first (beside a plain run: is a difference between the players the session's or the world's)")

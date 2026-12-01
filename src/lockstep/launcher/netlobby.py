@@ -610,14 +610,14 @@ class LobbyBackend(netplay.Backend):
         """The starts a game hosted here may have, from this PC's game data (the X4 this lobby runs)."""
         return hoststarts.load(self.game.install, mode=mode, log=self.log)
 
-    def host_session(self, players, progress, cancelled, open_slots=(), base_start='', story=None):
+    def host_session(self, players, progress, cancelled, open_slots=(), base_start='', story=None, mode=''):
         if getattr(self.o, 'milestone', None):   # x4ls host --milestone: the game goes on from that save (no X4 needed for it)
             self.log(f'lobby: the game continues from {self.o.milestone}')
             return netkit.milestone_session(self.kit, self.o.milestone, players, open_slots, progress, self.log,
                                             session=getattr(self.o, 'milestone_session', None),
                                             overlay=getattr(self.o, 'milestone_overlay', None),
                                             keep_flight=bool(getattr(self.o, 'milestone_keep_flight', False)))
-        mode = self.o.mode or netkit.HOST_SESSION_MODE
+        mode = mode or self.o.mode or netkit.HOST_SESSION_MODE
         base_start = base_start or self.o.base_start or netkit.HOST_SESSION_START
         cached = netkit.cached_session(self.kit, players, mode, base_start, open_slots, story)
         if cached is not None:

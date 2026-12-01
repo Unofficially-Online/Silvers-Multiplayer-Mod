@@ -3068,6 +3068,11 @@ local function death_frame(tick)
   local ok,why=pcall(X4LAN_CHAT.death_frame,tick,events)
   if not ok then log('CHAT_ERROR death_frame tick='..tick..' '..tostring(why)) end
  end
+ -- Own companies' names (native_gate_chat.lua M.company_frame): every client, this tick, from the section's names.
+ if X4LAN_CHAT and X4LAN_CHAT.started and X4LAN_CHAT.company_frame then
+  local ok,why=pcall(X4LAN_CHAT.company_frame,tick)
+  if not ok then log('CHAT_ERROR company_frame tick='..tick..' '..tostring(why)) end
+ end
 end
 pilot_view.death_arm,pilot_view.death_frame=death_arm,death_frame
 -- R6 (reports/LOCKSTEP-JOIN-IN-WINDOW-20261104.txt section 8): the death module's window state for a joiner whose T is inside
@@ -8364,6 +8369,14 @@ local function frame()
       'faction present refused '..tostring(gate.faction_present_status and gate.faction_present_status()))
      log('FACTION_PRESENT_ARMED '..tostring(gate.faction_present_status()))
     end
+    -- A player's own company keeps its money as player 1's does (lockstep_company_accounts.h; a session default, Windows
+    -- gate; it acts for the companies of factions mode only): X4 drops a ship's NPC account and pays what it earns to its
+    -- owner only when that owner is X4's player faction, so player 2's sales stayed in its ship (30 Nov).
+    if cfg.native_gate_company_accounts and gate.company_accounts then
+     assert(cfg.native_gate_company_accounts==true and gate.company_accounts(1)==1,
+      'company accounts refused '..tostring(gate.company_accounts_status and gate.company_accounts_status()))
+     log('COMPANY_ACCOUNTS_ARMED '..tostring(gate.company_accounts_status()))
+    end
     -- A ship that protects a player's own ship (a story wingman: the Terran cadet's) is drawn in the player's own colour
     -- on that player's own client (lockstep_escort_present.h; a session default, Windows gate; presentation only): X4
     -- colours green only what the player faction owns, and the wingmate is a Terran ship (user, 25 Nov: it should show
@@ -9174,6 +9187,7 @@ local function frame()
   if cfg.native_gate_anim_listeners and gate.anim_listeners_status then ticklog.status('ANIM_LISTENERS',tick,gate.anim_listeners_status,'anim listeners status unavailable') end
   if cfg.native_gate_undock_screen and gate.undock_screen_status then ticklog.status('UNDOCK_SCREEN',tick,gate.undock_screen_status,'undock screen status unavailable') end
   if cfg.native_gate_faction_present and gate.faction_present_status then ticklog.status('FACTION_PRESENT',tick,gate.faction_present_status,'faction present status unavailable') end
+  if cfg.native_gate_company_accounts and gate.company_accounts_status then ticklog.status('COMPANY_ACCOUNTS',tick,gate.company_accounts_status,'company accounts status unavailable') end
   if cfg.native_gate_escort_present and gate.escort_present_status then ticklog.status('ESCORT_PRESENT',tick,gate.escort_present_status,'escort present status unavailable') end
   if cfg.native_gate_player_colours and gate.player_colours_status then ticklog.status('PLAYER_COLOURS',tick,gate.player_colours_status,'player colours status unavailable') end
   if cfg.native_gate_view_cameras and gate.view_cameras_status then ticklog.status('VIEW_CAMERAS',tick,gate.view_cameras_status,'view cameras status unavailable') end

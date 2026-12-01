@@ -1,0 +1,93 @@
+Own companies (factions mode): where shared ownership still leaks, 30 Nov 2026
+================================================================================
+
+Base: contrib/ferrite-p2-all d4850b1f (gate DLL of that commit). Branch contrib/ferrite-own-companies.
+Live runs (two X4 on this PC, slots x4-a + x4-b):
+  A  release_check.py companies (new): a fresh 2-player factions session of the hosted games' start (Discover),
+     company_look (scoped: what each client's menus read) at 150/900/1800/3600/5400/7200; 7,240 ticks, in sync.
+  B  action_tests.py run trade --mode factions (new option) on the capture-005 snapshot: both players buy food
+     rations at one station and sell them at another through the stock trade menu; 11,025 ticks, in sync.
+Static reading: the UI families' factions refusals (native_gate_ui_inventory_core.lua, native_gate_ui_build_core.lua),
+the start kit rules (native_gate_gamestarts.py), the host flow (netplay/nethost/netlobby/steamplay), X4 9.00 code.
+
+Works (live)
+------------
+- Own account per player: each client's GetPlayerMoney is its own slot's account (A: 5000/5000 from each start).
+- Property: each client lists one ship of its own; the other player's ship is not "mine" (isplayerowned false).
+- Identity on the other client: client 1 sees player 2's ship as owner x4lan_player2; client 2 sees its own ship as
+  `player` and player 1's as another faction (the faction_present swap).
+- Relations: a start's reputation is applied to the slot's own faction (PLAYER_IDENTITY_APPLIED step=reputation).
+  Player companies are neutral to each other (UI relation 0).
+- Buying wares: player 2's buy is charged to player 2's own account only (B: -395 Cr on slot 2, slot 1 untouched).
+- Research/blueprints per faction (library per faction, a default): slot 2 got its start's 18 blueprints + 3 research.
+- Station building by player 2 (19 Nov station_build_test --mode factions, not rerun today).
+
+Leaks / gaps, in priority order
+-------------------------------
+ 1  MONEY (cause found 1 Dec by a breakpoint trace, see the end): a sale by player 2's ship never reaches player 2's account (B: player 1's sale paid +373 Cr ~210 ticks
+    after delivery; player 2's sale at tick 9186 paid nothing to x4lan_player2 by tick 11021). Cause (X4 9.00 code):
+    a container with its own account (+0x700 handle, +0x708 own flag) is paid into that account (0x400540 ->
+    0x173c80), else its owner faction's (0x9dc550). X4 removes a container's own account and hands its money to the
+    player faction only when the owner is g_PlayerFaction (0x3f6464..0x3f64aa: 0x3f88e0 / 0x3f8a00; also 0x412461).
+    So a ship that becomes a pool faction's keeps an NPC-style ship account: its trade income piles up in the ship.
+    Fix: make slot factions' containers use their faction account as X4 does for player 1's (the owner==player tests
+    at those sites answer "a player company"), plus a check that no money is stranded.
+ 2  PROPERTY / SHIPS: in factions mode slots 2..N are refused (why=factions) at the ship configuration's Confirm
+    (buy a ship, upgrade, refit, repair at a wharf/shipyard), its equipment-mod install, and the map's Sell ships
+    (native_gate_ui_build_core.lua scope_refusal: only station construction scopes are open). A player 2 company
+    cannot buy or sell ships at all.
+ 3  BLUEPRINTS / LICENCES: the faction representative's blueprint and licence shop is refused for slots 2..N in
+    factions mode (K.PLAYER_FACTION purchase); the licences would also have gone to `player`. (Fixed on the branch,
+    Lua + test, not live yet: runs in the slot's faction scope, licences to x4lan_player<k>.)
+    Terraforming start/abort and a station's ware-reservation Cancel are still slot 1's only.
+ 4  HOSTING: a factions session of the default hosted start could not be made at all: "parts known cannot be applied
+    for slot 2 in factions mode" (the start's map uncover). The host page had no way to choose factions mode either
+    (HOST had no mode; steamplay always made coop). (Fixed on the branch: known goes to the one shared map as in coop;
+    the page's Company choice, see 9.)
+ 5  RELATIONS (#7): with the same start for everyone the relations are equal by construction (mirror + the start's
+    values). Not yet run with different starts per player (--start 2=<other>): to prove a slot's own start's relations
+    and that player 1's later reputation changes (missions, kills) move only player 1's faction. Known factions
+    (encyclopedia, 6 in A) and the map are one shared knowledge (X4 keeps them for the player faction only).
+ 6  LABELS (#101): the other company's name is a placeholder: client 1 shows player 2's ships as "Player 2"; client 2
+    shows player 1's as "Player" (the swapped player faction's name). Not the players' chosen names (chat /name),
+    not "Player: Mara". In coop the other player's ships read as the own company's ("Owned").
+ 7  STATIONS: X4's station manager returns a station's surplus only to X4's player faction (19 Nov finding, likely
+    the same account rule as 1); a pool faction's shipyard/wharf/equipment dock is treated as an NPC's for what it can
+    build (0x4354e0 family, 17 Nov). Manager menu / budget as player 2 not clicked live.
+ 8  HQ / RESEARCH: hosted sessions never run the HQ plot copy (`--plot K=hq`); in factions mode the stock HQ story
+    is slot 1's alone. Research per faction works (default); research menu of player 2 not clicked live today.
+ 9  HOST PAGE: no Company choice before this branch (fixed: Shared company / Own companies, HOST|...|company=own).
+10  MISSION REWARDS: mission scopes run with the slot's faction as the player faction (missions per player), so
+    money and reputation rewards should go to the slot's company; not checked live in factions mode today.
+
+Fixed on the branch so far (commits after d4850b1f): 4, 9, 3 (Lua), the test tools (company_look, release_check
+companies, action_tests --mode factions). Not yet: 1, 2, 5, 6, 7, 8, 10.
+
+Update 1 Dec 2026 (item 1)
+--------------------------
+- Live read (console, trade run): player 2's ship holds no NPC account before or after the sale (+0x708 = 0), so the
+  ownership hand-over (0x3f6464 / 0x412461) is not the cause. It stays in as a safeguard for claimed ships.
+- Breakpoint trace (client 1, money functions 0x9dc550 / 0x173c80 / 0x400540 / 0x3f8320, run of the trade test): each
+  sale of 373 Cr is paid into the seller ship's own account (0x173c80 from 0x40ed80). For player 1, 3 s later X4's
+  surplus hand-over (0x4123c9.., return 0x412441) moves it to the player faction (0x3f8320, reason 0x16). For player 2
+  that step never runs: it moves a container's surplus only when its owner is g_PlayerFaction (cmp at 0x4123dc). The
+  same test returns a station's surplus (item 7). Fix: lockstep_company_accounts.h site C (0x4123cf, 0x4123d5).
+
+Live results on the branch (gate oc3 = a767fb4a's sources, 1 Dec 2026, two X4 on this PC)
+------------------------------------------------------------------------------------
+- trade --mode factions: player 2's sale +373 Cr to its own account at tick 9398 (was nothing); 11,108 ticks in sync;
+  COMPANY_ACCOUNTS armed=1 company=3 on both clients; COMPANY_NAME rows at tick 30 on both.
+- shipbuy --mode factions: player 2 bought and got a scout on its own account (1,000,000 -> 850,000); 5,620 ticks in sync.
+- release_check companies --start 2=x4ep1_gamestart_fight: player 2's relations are its own start's (holyorder -15 vs
+  player 1's 0); the other company is named by its player's name on each client; 7,240 ticks in sync; hook armed.
+- station_build_test --mode factions --companies --minutes 32: each player built a station by clicks, traded (buy,
+  sale income to its own account) and bought a ship at the wharf; 55,972 ticks (31.1 min) in sync, 31 world captures
+  equal, every check passed.
+Still open: terraforming and ware-reservation Cancel for players 2..N; mod installs, crew and ship storage for players
+2..N in factions mode; the HQ plot copies are not part of hosted own-companies sessions yet; known factions and the
+map stay one shared knowledge.
+- release_check companies --players 3 --three-with-d --start 3=x4ep1_gamestart_fight (slots a, b, d): each client's
+  money is its own account, every other player's ship is another company's and named by that player's name (player 3
+  on clients 1 and 2, players 1 and 2 on client 3), player 3's relations are its own start's (holyorder -15), the hook
+  armed on all three; 7,240 ticks in sync. Trade and ship purchase for slot 3 are not driven live (the action tests
+  drive two players); the fixes key on any player company, not on slot 2.

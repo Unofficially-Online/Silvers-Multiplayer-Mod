@@ -927,7 +927,10 @@ class HostHandOver(netplay.Job):
                                         note or 'Host without drop-in slots for a game on the local network.')
         kit = self.config.kit
         self.show('preparing', f'Getting the session for {what} ready...', progress={'what': 'session', 'done': 0.0})
-        files = netkit.cached_session(kit, total, netkit.HOST_SESSION_MODE, start, opened, story)
+        mode = request.mode or netkit.HOST_SESSION_MODE   # the page's Company: shared (coop) or own (factions)
+        if mode != netkit.HOST_SESSION_MODE:
+            what += ', every player with its own company'
+        files = netkit.cached_session(kit, total, mode, start, opened, story)
         if files is not None:
             self.flow.log(f'netplay: HOST: the session for {what} is ready ({Path(files.overlay).parent.name})')
             self.flow.hand_over_ready(self, text, ready_lines(helper))
@@ -940,7 +943,7 @@ class HostHandOver(netplay.Job):
                       'X4 stays here meanwhile, and then starts again once, straight into the game.',
                       'Cancel stops it.', progress={'what': 'session', 'done': 0.0})
             try:
-                helper.make_session_beside(total, opened, self.session_progress, self.cancelled, start, story)
+                helper.make_session_beside(total, opened, self.session_progress, self.cancelled, start, story, mode)
             except netkit.KitError as error:
                 self.check()   # cancelled: nothing more to do
                 self.flow.log(f'netplay: the session could not be made beside this X4: {error}')
@@ -953,7 +956,7 @@ class HostHandOver(netplay.Job):
                  'X4 closes in a few seconds. A small window says that the game is being prepared,',
                  'and X4 starts again by itself, straight into the game.')
         self.flow.hand_over_ready(self, text, lines, quit_after=CLOSE_NOTICE_S,
-                                  before_start=lambda: helper.make_session_alone(total, opened, what, start, story))
+                                  before_start=lambda: helper.make_session_alone(total, opened, what, start, story, mode))
 
     def session_progress(self, done):
         self.progress('session', done)
@@ -1144,7 +1147,8 @@ class NetHelper:
             return self.load_starts(mode)
         return hoststarts.load(game.find_install(), mode=mode, log=self.log)
 
-    def make_session_beside(self, players, opened, progress, cancelled, start=netkit.HOST_SESSION_START, story=None):
+    def make_session_beside(self, players, opened, progress, cancelled, start=netkit.HOST_SESSION_START, story=None,
+                            mode=netkit.HOST_SESSION_MODE):
         """The session made while the Steam-started X4 stays on its page: its instance mutex is freed first (X4 lets one
         process have it; the capture is a second X4 in its own profile and view), then x4ls new-session runs beside it,
         its window never taking the focus. KitError when it could not be made. start, story: the game's start and
@@ -1152,17 +1156,17 @@ class NetHelper:
         found, freed = self.release_mutex(self.log)
         if found and not freed and instance_mutex_exists():   # (none freed and none there: freed by an earlier Host)
             raise netkit.KitError('the X4 that Steam started holds its instance mutex, and it could not be freed')
-        return self.make(self.kit, players, netkit.HOST_SESSION_MODE, start, progress, self.log,
+        return self.make(self.kit, players, mode, start, progress, self.log,
                          cancelled, open_slots=opened, beside=True, story=story)
 
-    def make_session_alone(self, players, opened, what, start=netkit.HOST_SESSION_START, story=None):
+    def make_session_alone(self, players, opened, what, start=netkit.HOST_SESSION_START, story=None, mode=netkit.HOST_SESSION_MODE):
         """The session made after the Steam-started X4 closed (it had no room beside it): a small window says so
         meanwhile, as no X4 is open."""
         notice = self.notice(RELEASE.title, f'X4 Online is preparing a new game for {what} ({netkit.SESSION_TIME_TEXT}).\n\n'
                                        'X4 starts again by itself when it is ready, straight into the game.')
         notice.show()
         try:
-            return self.make(self.kit, players, netkit.HOST_SESSION_MODE, start, None, self.log,
+            return self.make(self.kit, players, mode, start, None, self.log,
                              None, open_slots=opened, story=story)
         finally:
             notice.close()

@@ -614,6 +614,35 @@ end
 M.DEATH_WAIT=10      -- ticks a death waits for X4's KillEvent of its ship (X4 may deliver it after the pass that saw the death)
 M.DEATH_BEFORE=90    -- a kill noted at most this many ticks before the death is that death's
 M.SECTOR_EVERY=30    -- each player's sector is noted every second (where a ship died, for the Tide and a hazard)
+-- Own companies (factions mode): every player's company is named by that player's chosen name, as any faction has one.
+-- In the probe's frame, every client at the same tick (the section's names change at the same tick everywhere): a name
+-- that differs from the one the company has is given to it. Slot 1's company is X4's player faction (its own name, the
+-- stock SetPlayerFactionName, in the probe's frame where that is the simulation's); slot k's is x4lan_player<k>
+-- (native_gate_ui_replay.xml CompanyName). Coop: one company, whose name is the players' own business.
+M.COMPANY_EVERY=30
+function M.company_short(name)
+ local letters=tostring(name):gsub('[^%w]',''):upper()
+ return letters~='' and letters:sub(1,3) or 'PLR'
+end
+function M.company_frame(tick)
+ if not (M.started and M.section and M.companies) or type(tick)~='number' or tick%M.COMPANY_EVERY~=0 then return end
+ M.company_named=M.company_named or {}
+ for k=1,M.clients or 0 do
+  local name=name_of(k)
+  if name and name~=M.company_named[k] then
+   M.company_named[k]=name
+   if k==1 then
+    local f=ffi_lib()
+    if f then pcall(f.cdef,'void SetPlayerFactionName(const char* name);') end
+    local ok,why=C_call('SetPlayerFactionName',name)
+    log('COMPANY_NAME tick='..tick..' slot=1 faction=player name='..K.pct(name)..' ok='..tostring(ok)..(ok and '' or ' why='..K.pct(why)))
+   else
+    AddUITriggeredEvent('X4LAN_Company','Name',{slot=k,faction='x4lan_player'..k,name=name,short=M.company_short(name),icon='x4lan_player'..k})
+    log('COMPANY_NAME tick='..tick..' slot='..k..' faction=x4lan_player'..k..' name='..K.pct(name))
+   end
+  end
+ end
+end
 -- Parts of space that are no killer of their own: X4 names the sector as the killer of a region's damage field (live,
 -- 27 Nov: the Tide's kills in Avarice I and IV, method 6, killer the sector).
 M.SPACE_CLASSES={'region','zone','sector','cluster','galaxy','celestialbody','highway'}
@@ -821,6 +850,8 @@ function M.start(o)
  if name=='' then name=K.clean_name(X4LAN_CHAT_SAVED.name or '') end
  if name=='' then name=K.default_name(o.slot) end
  M.name=name
+ local plan=cfg.native_gate_player_identity_plan
+ M.companies=type(plan)=='table' and plan.mode=='factions' and cfg.native_gate_company_names~=false   -- own companies
  M.section=K.section{slot=o.slot,clients=o.clients,tick_hz=cfg.native_gate_tick_hz,log=log,on_entry=M.on_entry,now=M.now}
  -- A drop-in player gets the last lines with its join package (every saver writes the same text).
  if cfg.native_gate_join and type(X4LAN_JOIN_CORE)=='table' and type(X4LAN_JOIN_CORE.provide)=='function' then

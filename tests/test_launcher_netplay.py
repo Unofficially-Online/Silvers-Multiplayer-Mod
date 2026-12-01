@@ -22,6 +22,11 @@ class Requests(unittest.TestCase):
         self.assertEqual(parse('HOST|1|4|Friday night'), netplay.Request('HOST', public=True, players=4, name='Friday night'))
         self.assertEqual(parse('HOST|0|2|'), netplay.Request('HOST', public=False, players=2, name=''))
         self.assertEqual(parse('HOST'), netplay.Request('HOST'))                     # the older page: the kit's session
+        # the Company: every player its own (factions mode) or one shared (coop); without the field the launcher's default
+        self.assertEqual(parse('HOST|0|2|Rivals|x4ep1_gamestart_fight|company=own'),
+                         netplay.Request('HOST', players=2, name='Rivals', start='x4ep1_gamestart_fight', mode='factions'))
+        self.assertEqual(parse('HOST|0|3|Team|company=shared'), netplay.Request('HOST', players=3, name='Team', mode='coop'))
+        self.assertEqual(parse('HOST|0|2|Team|company=other').mode, '')               # not a Company field: the name's text
         self.assertEqual(parse('JOINCODE| k7qx3fna '), netplay.Request('JOINCODE', text='k7qx3fna'))
         self.assertEqual(parse('JOINGAME|g1'), netplay.Request('JOINGAME', game_id='g1'))
         self.assertEqual(parse('JOINLAN|2'), netplay.Request('JOINLAN', index=2))
@@ -40,7 +45,8 @@ class Requests(unittest.TestCase):
         self.assertTrue(request.name.startswith('Zoës game'))
 
     def test_request_text_is_the_inverse(self):
-        for text in ('HOST|1|4|Friday night', 'HOST|0|2|', 'JOINCODE|K7QX-3FNA', 'JOINGAME|g1', 'JOINLAN|3', 'JOIN5',
+        for text in ('HOST|1|4|Friday night', 'HOST|0|2|', 'HOST|0|2|Rivals|x4ep1_gamestart_fight|company=own',
+                     'HOST|1|2+1|Team|company=shared', 'JOINCODE|K7QX-3FNA', 'JOINGAME|g1', 'JOINLAN|3', 'JOIN5',
                      'BROWSE', 'JOIN', 'HOST'):
             self.assertEqual(netplay.request_text(netplay.parse_request(text)), text)
 
@@ -677,11 +683,17 @@ class HostStart(FlowCase):
         master, host = self.hosted_with('host', 'HOST|0|2|x')
         self.wait_phase(host, 'hosting')
         self.assertEqual(host.backend.hosted_starts, [('x4ep1_gamestart_discover', False)])
+        self.assertEqual(host.backend.hosted_modes, [''])                   # no Company field: the launcher's default
         self.assertEqual(next(iter(master.games.values()))['gamestart'], 'x4ep1_gamestart_discover')
         self.port = fakes.free_port_pair()   # its own ports: the first host still listens (Linux never shares a port)
         _, bare = self.hosted_with('bare', f'HOST|0|2|x|{self.CADET}', starts=None)
         self.wait_phase(bare, 'hosting')
         self.assertEqual(bare.backend.hosted_starts, [(self.CADET, None)])   # the session tool decides (netkit.start_story)
+
+    def test_own_companies_reach_the_backend(self):
+        _, host = self.hosted_with('own', 'HOST|0|2|Rivals|company=own')
+        self.wait_phase(host, 'hosting')
+        self.assertEqual(host.backend.hosted_modes, ['factions'])           # every player its own company
 
     def test_a_start_that_cannot_be_hosted_is_said_on_the_page(self):
         _, host = self.hosted_with('host', 'HOST|0|2|x|x4ep1_gamestart_trade')

@@ -545,6 +545,53 @@ logs, keystate, clock = {}, {}, 0
         return items(self.g.logs)
 
 
+class CompanyNameTests(unittest.TestCase):
+    """Own companies (factions mode): every player's company is named by that player's chosen name, every client at the
+    same tick (M.company_frame in the probe's frame): slot 1's by the stock SetPlayerFactionName, slot k's by the MD cue
+    CompanyName (native_gate_ui_replay.xml) for x4lan_player<k>. Coop: nothing is renamed."""
+
+    def client(self, mode):
+        cfg = {'native_gate_tick_hz': 30, 'native_gate_chat': {'hint': False}, 'native_gate_player_identity_plan': {'mode': mode}}
+        x = FakeX4(self, slot=2, cfg=cfg)
+        x.run("events={};renamed={};function AddUITriggeredEvent(screen,control,t) events[#events+1]=screen..'/'..control..'/'..t.slot..'/'..t.faction..'/'..t.name..'/'..t.short..'/'..t.icon end")
+        x.run("X4LAN_CHAT.ffi=false")   # no FFI here: slot 1's rename is a C call the fake cannot make
+        return x
+
+    def test_every_company_takes_its_players_name_once_and_again_after_a_rename(self):
+        x = self.client('factions')
+        x.M.company_frame(29)                     # not a naming tick
+        self.assertEqual(len(x.g.events), 0)
+        x.M.company_frame(30)
+        self.assertEqual(list(items(x.g.events)), ['X4LAN_Company/Name/2/x4lan_player2/Player 2/PLA/x4lan_player2',
+                                                   'X4LAN_Company/Name/3/x4lan_player3/Player 3/PLA/x4lan_player3'])
+        self.assertTrue(any('COMPANY_NAME tick=30 slot=1 faction=player name=Player%201' in l for l in x.logs()))
+        x.M.company_frame(60)                     # nothing changed: nothing again
+        self.assertEqual(len(x.g.events), 2)
+        x.lines_from(3, 'name', 'Mara', 'Player 3', tick=70)   # player 3 is now Mara (the section's name, every client alike)
+        x.M.company_frame(90)
+        self.assertEqual(list(items(x.g.events))[-1], 'X4LAN_Company/Name/3/x4lan_player3/Mara/MAR/x4lan_player3')
+
+    def test_coop_renames_nothing(self):
+        x = self.client('coop')
+        x.M.company_frame(30)
+        self.assertEqual(len(x.g.events), 0)
+        self.assertFalse(any('COMPANY_NAME' in l for l in x.logs()))
+
+    def test_the_md_cue_renames_the_named_pool_faction(self):
+        import xml.etree.ElementTree as ET
+        root = ET.parse(Path(__file__).resolve().parents[1] / 'tools/dev/native_gate_ui_replay.xml').getroot()
+        cue = next(c for c in root.iter('cue') if c.get('name') == 'CompanyName')
+        cond = cue.find('conditions/event_ui_triggered')
+        self.assertEqual((cond.get('screen'), cond.get('control')), ("'X4LAN_Company'", "'Name'"))
+        identity = cue.find('.//set_faction_identity')
+        self.assertEqual((identity.get('faction'), identity.get('name'), identity.get('shortname'), identity.get('icon')),
+                         ('$f', '$a.$name', '$a.$short', '$a.$icon'))
+
+    def test_a_short_name_is_three_letters(self):
+        x = self.client('factions')
+        self.assertEqual([x.M.company_short(n) for n in ('Mara', 'a-b', '..', 'Zoë K')], ['MAR', 'AB', 'PLR', 'ZOK'])
+
+
 class HudTests(unittest.TestCase):
     def test_a_line_shows_on_the_hud_low_on_the_left_fades_and_goes(self):
         x = FakeX4(self)

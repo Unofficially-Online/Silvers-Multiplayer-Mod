@@ -214,12 +214,14 @@ class CatalogTests(unittest.TestCase):
             self.assertEqual(t['known'], {'part': 'map uncover', 'source': 'MD base/md/gs_alpha.xml Start', 'station_faction': 'argon',
                                           'shipyards': True, 'sectors': ['cluster_90_sector001_macro', 'cluster_97_sector001_macro']})
             self.assertEqual(t['presentation'], ['cutscene', 'info', 'player encyclopedia', 'player theme'])
-            with self.assertRaises(gamestarts.CatalogError) as caught:
-                gamestarts.slot_kit(t, 'factions', 2)
-            # Factions: blueprints and research are the slot's faction's own (a library per faction); the one map is not.
-            self.assertIn('parts known cannot be applied for slot 2 in factions mode', str(caught.exception))
-            kit = gamestarts.slot_kit(t, 'factions', 2, ['known'])
+            # Factions: blueprints and research are the slot's faction's own (a library per faction); the start's map
+            # uncover goes to the one shared map, as in coop.
+            kit = gamestarts.slot_kit(t, 'factions', 2)
             self.assertEqual((kit['blueprints'], kit['research']), (['module_tst_a', 'module_tst_b'], ['research_tst']))
+            self.assertEqual(kit['known'], {'sectors': ['cluster_90_sector001_macro', 'cluster_97_sector001_macro'], 'shipyards': True,
+                                            'faction': 'argon'})
+            kit = gamestarts.slot_kit(t, 'factions', 2, ['known'])
+            self.assertNotIn('known', kit)
             # Coop takes a start's reputation too (the shared faction only gains: reputation_raise in the identity plan).
             self.assertEqual(gamestarts.slot_kit(t, 'coop', 3)['reputation'], [{'faction': 'argon', 'value': 3200}, {'faction': 'split', 'value': -32000}])
             # The start's inventory goes to the slot's own player in both modes, unless it is left out by name.
@@ -1090,7 +1092,6 @@ class KitPlanTests(unittest.TestCase):
                (kit(f, reputation=[{'faction': 'argon', 'value': 1, 'x': 2}]), 'key_unknown'),
                (kit(f, blueprints=['b', 'a'], omitted=['inventory']), 'kit_order'), (kit(c, blueprints=['b', 'a']), 'kit_order'),
                (kit(c, research=['A']), 'kit_ware'), (kit(c, blueprints=['w'] * 65), 'kit_wares'),
-               (kit(f, known={'sectors': ['cluster_01_sector001_macro'], 'shipyards': True}, omitted=['inventory']), 'kit_known_mode'),
                (kit(c, known={'sectors': [], 'shipyards': True}), 'kit_known'), (kit(c, known={'sectors': ['x'], 'shipyards': True}), 'kit_known'),
                (kit(c, known={'sectors': ['cluster_01_sector001_macro'] * 2, 'shipyards': True}), 'kit_known'),
                (kit(c, known={'sectors': ['cluster_01_sector001_macro'], 'shipyards': 1}), 'kit_known'),

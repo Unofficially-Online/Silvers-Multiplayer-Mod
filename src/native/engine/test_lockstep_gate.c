@@ -1174,6 +1174,7 @@ static void test_dynamic_registry(void) {
 #include "test_lockstep_undock_screen.h"
 #include "test_lockstep_zone_pending.h"
 #include "test_lockstep_faction_present.h"
+#include "test_lockstep_company_accounts.h"
 #include "test_lockstep_escort_present.h"
 #include "test_lockstep_player_colours.h"
 #include "test_lockstep_conversation_owner.h"
@@ -1386,6 +1387,7 @@ int main(int argc,char **argv) {
     test_near_page();
     test_unwind();
     test_faction_present();
+    test_company_accounts();
     test_escort_present();
     test_player_colours();
     test_conversation_owner();

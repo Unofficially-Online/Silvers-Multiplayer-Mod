@@ -410,6 +410,7 @@ static void zpend_restore(void);   /* lockstep_zone_pending.h */
 static void animl_restore(void);   /* lockstep_anim_listeners.h */
 static void udscr_restore(void);   /* lockstep_undock_screen.h */
 static void fpres_restore(void);   /* lockstep_faction_present.h */
+static void cacc_restore(void);   /* lockstep_company_accounts.h */
 static void esc_restore(void);     /* lockstep_escort_present.h */
 static void pcol_restore(void);    /* lockstep_player_colours.h */
 static const char *pdeath_why;
@@ -985,6 +986,7 @@ static void pnat_restore(void) {
     animl_restore();   /* lockstep_anim_listeners.h: its call site sits on the same near page */
     udscr_restore();   /* lockstep_undock_screen.h: the UI event raise's entry, the same page */
     fpres_restore();   /* lockstep_faction_present.h: the "known to" tail jumps, the same page */
+    cacc_restore();    /* lockstep_company_accounts.h: its four call sites (a page of its own) */
     esc_restore();     /* lockstep_escort_present.h: the colour test's entry and the map colour's two calls */
     pcol_restore();    /* lockstep_player_colours.h: the relation answer's, getElapsedTime's and the map colour's entries */
     if(pnat_installed || pstk_aim_installed || pview_installed || pfoot_installed || uirh_patched) pnat_uninstall();

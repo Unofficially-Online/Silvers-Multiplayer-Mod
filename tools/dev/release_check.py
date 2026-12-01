@@ -757,20 +757,28 @@ def continue_session(repo, dll, save, out, minutes, sets=(), session=None, recip
     return out / 'overlay', out / 'session-save.xml.gz'
 
 
-def fresh_session(repo, dll, players, out, minutes, display=None, lanes=None, env=None):
+def fresh_session(repo, dll, players, out, minutes, display=None, lanes=None, env=None, base_start=None, mode='coop', omit=(), starts=()):
     """x4ls new-session (one capture X4 on the capture profile): every player on the Terran cadet start with its own
-    story copy (players 2..N: --start K=terran1 --omit K=world --story K). Made once per checkout and player count."""
+    story copy (players 2..N: --start K=terran1 --omit K=world --story K). Made once per checkout and player count.
+    base_start: another session start instead, every slot in its own ship beside slot 1 and no story (as a hosted game's
+    session); mode: 'factions' for own companies."""
     out = Path(out)
     if (out / 'session.json').exists():
         return out
     if out.exists():
         shutil.rmtree(out)
-    cmd = launcher(repo, 'new-session', '--base-start', CADET, '--players', players, '--mode', 'coop', '--gate-dll', dll, '--out', out,
-                   '--minutes', minutes, '--no-focus')
-    for k in range(2, players + 1):
-        cmd += ['--start', '%d=%s' % (k, CADET), '--omit', '%d=world' % k]
-    if players > 1:
-        cmd += ['--story', ','.join(str(k) for k in range(2, players + 1))]
+    cmd = launcher(repo, 'new-session', '--base-start', base_start or CADET, '--players', players, '--mode', mode, '--gate-dll', dll,
+                   '--out', out, '--minutes', minutes, '--no-focus')
+    if base_start and mode == 'factions':
+        for k in range(2, players + 1):
+            cmd += ['--omit', '%d=%s' % (k, ','.join(omit or ()))] if omit else []
+    for start in starts or ():             # K=GAMESTART: slot K's own start (x4ls starts: player-start=yes)
+        cmd += ['--start', start]
+    if not base_start:
+        for k in range(2, players + 1):
+            cmd += ['--start', '%d=%s' % (k, CADET), '--omit', '%d=world' % k]
+        if players > 1:
+            cmd += ['--story', ','.join(str(k) for k in range(2, players + 1))]
     if display:
         cmd += ['--display', display]
     if lanes:
@@ -879,7 +887,7 @@ def captures_running():
     return out
 
 
-def session_overlay(repo, session_dir, dll, out, players, minutes, sets=(), env=None):
+def session_overlay(repo, session_dir, dll, out, players, minutes, sets=(), env=None, mode='coop'):
     """A play overlay of a made session with more settings (build_play_overlay.py --session; no X4). Made again each
     time (the builder freezes an overlay with its .base beside it)."""
     out = Path(out)
@@ -887,7 +895,7 @@ def session_overlay(repo, session_dir, dll, out, players, minutes, sets=(), env=
         if old.exists():
             shutil.rmtree(old)
     cmd = [sys.executable, Path(repo) / 'tools/build_play_overlay.py', '--snapshot', Path(session_dir) / 'session-save.xml.gz',
-           '--gate-dll', dll, '--out', out, '--players', players, '--mode', 'coop', '--minutes', minutes, '--save-every', 0,
+           '--gate-dll', dll, '--out', out, '--players', players, '--mode', mode, '--minutes', minutes, '--save-every', 0,
            '--session', Path(session_dir) / 'session.json']
     for item in sets:
         cmd += ['--set', item]
@@ -2754,6 +2762,91 @@ def cmd_colours(args):
     return code
 
 
+COMPANY_LOOKS = (150, 900, 1800)   # ticks of the companies check's reads (company_look on every client)
+
+
+def companies_plan(slot, players, end=None):
+    """One player's own-companies run: what its menus see of its own company and of the other players' (company_look,
+    scoped), at fixed ticks and every 1,800 ticks to the end."""
+    ticks = sorted(set(COMPANY_LOOKS) | set(range(3600, int(end or 0), 1800)))
+    return [[t, 'company_look'] for t in ticks]
+
+
+def company_rows(log):
+    """{tick: {field: value}} of a client's company_look rows."""
+    out = {}
+    for tick, _, ok, result in script_rows(log, {'company_look'}):
+        out[tick] = dict(x.split('=', 1) for x in result.split() if '=' in x) if ok else {'error': result}
+    return out
+
+
+def companies_verdict(report, logs, players):
+    """Own companies: each client's money is its own slot's account, its ships and stations are its own, every other
+    player's ship is not 'mine' and names that player's company."""
+    for k, log in sorted(logs.items()):
+        looks = company_rows(log)
+        if not looks:
+            report.check('company %d' % k, False, 'no company_look row in client %d' % k)
+            continue
+        tick = max(looks)
+        row = looks[tick]
+        report.note('client %d at %d: %s' % (k, tick, ' '.join('%s=%s' % kv for kv in sorted(row.items()))))
+        own = row.get('acct%d' % k)
+        if own not in (None, '-'):
+            report.check('money %d' % k, row.get('money') == own, "client %d's money %s, its account %s" % (k, row.get('money'), own))
+        others = [(j, row.get('slot%d' % j, '')) for j in range(1, players + 1) if j != k]
+        report.check('others not owned %d' % k, not any('|mine=true' in o for _, o in others),
+                     "client %d: %s" % (k, '; '.join('player %d %s' % (j, o) for j, o in others)))
+
+
+def companies_report(run, players):
+    logs = client_logs(run)
+    report = Report('own companies (%s)' % run)
+    common_checks(report, logs, run)
+    companies_verdict(report, logs, players)
+    sync_verdict(report, logs, run)
+    print(report.text())
+    save_report(run, report)
+    return 1 if report.failed else 0
+
+
+def cmd_companies(args):
+    """Own companies (factions mode) on a session of the hosted games' start: every player's own money, property and
+    the other players' as another company's, read by each client's menus. One queue line holds the slots for both: the
+    session's capture (one X4, made once per player count) and the run."""
+    runner = Runner(args)
+    if args.players >= 3 and args.three_with_d and runner.locks:
+        runner.locks.three = CHAT_THREE
+    dll, commit = parse_dll(args.gate_dll)
+    repo = checkout(commit)
+    starts = ''.join('-%s' % x.replace('x4ep1_gamestart_', '').replace('=', '') for x in args.start)
+    session = WORK / 'sessions' / ('companies-%s-%dp%s-%s' % (args.mode, args.players, starts, (commit or 'here')[:8]))
+    name = 'companies-%dp-%s' % (args.players, time.strftime('%Y%m%d-%H%M%S'))
+    end = int(args.minutes * 60 * 30)
+
+    def body(lock):
+        if not (session / 'session.json').exists():
+            fresh_session(repo, dll, args.players, session, args.minutes, display=args.display, lanes=args.lanes,
+                          base_start=args.base_start, mode=args.mode, omit=[x for x in args.omit.split(',') if x], starts=args.start)
+        plan = lua([companies_plan(k, args.players, end) for k in range(1, args.players + 1)])
+        sets = ['native_gate_ui_replay_script=' + plan] + census_sets(args.census_every) + list(args.set)
+        overlay = session_overlay(repo, session, dll, WORK / 'sessions' / ('%s-run-%s-%dm%s' % (session.name, file_sha(dll)[:8], args.minutes,
+                                                                                           args.tag)), args.players, args.minutes, sets, mode=args.mode)
+        if lock:
+            first, allowed = runner.locks.index, lock_profiles(runner.locks.held)
+        else:
+            first, allowed = args.first_profile, None
+        if first is None:
+            raise SystemExit('without --locks give --first-profile (the index of the profiles your slots own)')
+        return play(repo, overlay, session / 'session-save.xml.gz', runner.lane, name, first, clients=args.players, log=runner.log,
+                    timeout=int(args.minutes * 60 * 3 + 900), allowed=allowed)
+    run = runner.held('three' if args.players >= 3 else 'two', body)
+    code = companies_report(run, args.players)
+    if not args.keep_logs:
+        prune_run(run, runner.log)
+    return code
+
+
 def cmd_chat(args):
     """The chat both ways in flight, in the open box, on foot and in a menu, on the cadet session; screenshots. One queue
     line holds the slots for both: the session's capture (one X4, made once per player count) and the run."""
@@ -3212,6 +3305,17 @@ def main(argv=None):
     colours.add_argument('--three-with-d', action='store_true',
                          help='three clients on x4-a, x4-b and x4-d (profiles 45855..45857) while x4-c is reserved for the user')
     common(colours)
+    comp = sub.add_parser('companies', help="own companies: every player's money, property and the others' as another company's")
+    comp.add_argument('--gate-dll', required=True)
+    comp.add_argument('--players', type=int, default=2)
+    comp.add_argument('--minutes', type=float, default=5)
+    comp.add_argument('--mode', choices=('factions', 'coop'), default='factions')
+    comp.add_argument('--base-start', default='x4ep1_gamestart_discover', help="the session start (a hosted game's default)")
+    comp.add_argument('--three-with-d', action='store_true', help='three clients on x4-a, x4-b and x4-d (x4-c is the user reserved slot)')
+    comp.add_argument('--start', action='append', default=[], metavar='K=GAMESTART', help="slot K's own start (its money, relations, ship)")
+    comp.add_argument('--omit', default='', help="parts slots 2..N's start leaves out (x4ls new-session --omit), e.g. known")
+    comp.add_argument('--census-every', type=int, default=1800, help='a census every N ticks in one step (default 1800)')
+    common(comp)
     death = sub.add_parser('death', help="the chat's death lines: player 2 and player 1 killed by Xenon fighters, player 2 by the Tide")
     death.add_argument('--gate-dll', required=True)
     death.add_argument('--players', type=int, default=2)
@@ -3274,7 +3378,7 @@ def main(argv=None):
                 print('%s: the run did not work: %s' % (name, error))
                 code = 2
         return code
-    return {'perf': cmd_perf, 'missions': cmd_missions, 'satellite': cmd_satellite, 'chat': cmd_chat, 'colours': cmd_colours, 'death': cmd_death}[args.command](args)
+    return {'perf': cmd_perf, 'missions': cmd_missions, 'satellite': cmd_satellite, 'chat': cmd_chat, 'colours': cmd_colours, 'companies': cmd_companies, 'death': cmd_death}[args.command](args)
 
 
 if __name__ == '__main__':

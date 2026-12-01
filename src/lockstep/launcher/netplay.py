@@ -65,6 +65,7 @@ class Request:
     open: int = 0           # HOST|...: drop-in slots, joined while the game runs (players + open <= 8)
     name: str = ''          # HOST|...: the game's name as the host typed it
     start: str = ''         # HOST|...: the game's start (a gamestart id), every player's; '' the launcher's default
+    mode: str = ''          # HOST|...: 'coop' (one shared company), 'factions' (every player's own); '' the launcher's default
     text: str = ''          # JOINCODE: what was typed or pasted (a join code, an invite code, addresses)
     game_id: str = ''       # JOINGAME
     index: int = 0          # JOINLAN: the row of the state's lan list, from 1
@@ -84,8 +85,14 @@ def clean_name(text):
     return data.decode('utf-8', 'ignore').strip()
 
 
+COMPANY_FIELDS = {'company=shared': 'coop', 'company=own': 'factions'}   # HOST's last field: the session's mode
+COMPANY_FIELD = {mode: text for text, mode in COMPANY_FIELDS.items()}
+
+
 def parse_host(fields):
-    """HOST|<public 0/1>|<players>[+<drop-in slots>]|<name>[|<start>] without its kind; None when a field is wrong.
+    """HOST|<public 0/1>|<players>[+<drop-in slots>]|<name>[|<start>][|company=shared|own] without its kind; None when a
+    field is wrong. company: one shared company for the players (coop) or a company of each player's own (factions
+    mode: own money, ships, stations, research and relations); without it the launcher's default (coop).
     Without drop-in slots players is 2..8; with them (1..7 more slots, joined while the game runs) the game may start
     with the host alone, and players + slots is at most 8. start: the gamestart every player starts in (hoststarts.py);
     a request without it (an older page's) hosts the launcher's default start. The page's names have no '|' (typed
@@ -94,6 +101,10 @@ def parse_host(fields):
     parts = fields.split('|', 2)
     if len(parts) != 3:
         return None
+    mode = ''
+    head, bar, last = parts[2].rpartition('|')
+    if bar and last.strip() in COMPANY_FIELDS:
+        mode, parts[2] = COMPANY_FIELDS[last.strip()], head
     named, bar, last = parts[2].rpartition('|')
     start = last.strip() if bar and START_ID.fullmatch(last.strip()) else ''
     name = named if start else parts[2]
@@ -105,7 +116,7 @@ def parse_host(fields):
     extra = int(open_text) if plus else 0
     if not host_counts_valid(players, extra):
         return None
-    return Request('HOST', public=public_text == '1', players=players, open=extra, name=clean_name(name), start=start)
+    return Request('HOST', public=public_text == '1', players=players, open=extra, name=clean_name(name), start=start, mode=mode)
 
 
 def host_counts_valid(players, extra):
@@ -163,7 +174,8 @@ def request_text(request):
         public = '1' if request.public else '0'
         extra = f'+{request.open}' if request.open else ''
         start = f'|{request.start}' if request.start else ''
-        return f'HOST|{public}|{request.players}{extra}|{clean_name(request.name)}{start}'
+        company = f'|{COMPANY_FIELD[request.mode]}' if request.mode in COMPANY_FIELD else ''
+        return f'HOST|{public}|{request.players}{extra}|{clean_name(request.name)}{start}{company}'
     if request.kind == 'JOINCODE':
         return f'JOINCODE|{request.text}'
     if request.kind == 'JOINGAME':
@@ -1164,10 +1176,11 @@ class Backend:
     def clipboard_set(self, text):
         return lobby.clipboard_set(text)
 
-    def host_session(self, players, progress, cancelled, open_slots=(), base_start='', story=None):
+    def host_session(self, players, progress, cancelled, open_slots=(), base_start='', story=None, mode=''):
         """The session to host for this many players (netkit.SessionFiles), open_slots joined while it runs; may close
         X4 to make one. base_start: every player's start ('' the launcher's default); story: its slots 2..N play the
-        start's story as their own copies (None: as this PC's game data says, Flow.host_start)."""
+        start's story as their own copies (None: as this PC's game data says, Flow.host_start); mode: 'coop' or
+        'factions' ('' the launcher's default: its --mode, else coop)."""
         raise NotImplementedError
 
     def host_starts(self, mode):
