@@ -3827,6 +3827,38 @@ Tested: the gate build's synthetic test (off passes every event; on releases eac
 whatever the open slot: 2, 3 and 8; any other event, a null one passes; arming refused after the first tick). Not yet
 run live.
 
+## Big battles: a capital's turrets stepped in what one client drew (30 Nov; two clients on one PC)
+
+Issue #109: the 2-client cut of the showcase take crisis6t split at 3,416, mine8's cut at 4,757, cap4vf (four clients) at
+2,895 on an extra volley of a player destroyer's guns on client 1.
+
+- **Why.** The eight flak turrets of destroyer 6f1e7 (6f1fe..6f207) stood alike on both clients in a timed state
+  without an event transition. When its stage ended, client 2, which watches the destroyer, moved their animation units on
+  in what it draws (its cache build at 2,029, the render pass inside its presentation scope at 2,030); client 1 drew six
+  of them not at all. The state they reached takes the ship's stance event, so at 3,385 the event reached every turret on
+  client 2 and one on client 1, and the turrets got ready at 3,415 on one client and 3,522 on the other. The anim clock's
+  rule 'any' did not hold the step: nobody waited on those units.
+- **The fix** (`native_gate_anim_clock='events'` and `native_gate_anim_clock_present=true`, both defaults now;
+  lockstep_anim_clock.h): a unit whose state machine takes events and whose owner is a weapon (U::Weapon, U::Turret,
+  U::MissileTurret, U::MissileLauncher, U::BombLauncher) does not go on in what a client draws; the simulation's next
+  sample takes the step on every client. The render pass inside client k's presentation scope counts as drawn. Doors,
+  bays, rooms and production modules go on as before: held that way too (the first version), they moved the station's
+  steps to the simulation and player 2's walk in rooms took 64 turns instead of 39. The event types cannot tell them apart
+  (every event-driven definition lists the same two, 2 and the stance event 0x86); the owner can.
+  `ANIM_CLOCK events= passed= defs= weapons=`, `ANIM_CLOCK_DEF_ROW` (each definition: its first state, types, last owner's
+  class, holds, passes). A mixed (Windows and Linux) session turns both off (no Linux twin).
+- **Proof** (30 Nov, gate ev3, two clients on one PC; runs in X4-Multiplayer-animev/.local/runs):
+
+| run | what | result | 'events' holds a tick a client |
+|---|---|---|---|
+| cr21 | crisis cut (defaults: split 3,416) | in sync to the end, 7,780 | 46 / 101 (turrets in the battle) |
+| m8g | mine8 cut (defaults: split 4,757) | in sync to the end, 5,080 | 77 / 84 (unnarrowed: 188 / 201) |
+| rmo | action_tests rooms | in sync to 18,041, every step passes both players; player 2 at the pad at 5,162 after 31 turns (release line 5,202 / 39; unnarrowed 6,065 / 64); 701 s (release line 685, unnarrowed 758) | 37 / 27 (unnarrowed: 124 / 118) |
+
+  The rooms run is not the release line's run tick for tick: the turrets of a container ship docked there (715df, 715e6)
+  are held in cache builds from tick 3, so the nav mesh digest differs from the release line's from tick 14; both clients
+  agree throughout.
+
 ## Not yet
 
 - **Two PCs: built and run on one PC through the LAN address, not yet between two PCs.** See "Two PCs" above.

@@ -250,7 +250,14 @@ D.ON={
  {'native_gate_hud_weapons',true,'native_gate_pilot_fire','the HUD weapon panel of every player shows the weapons of its active groups as selected, in the stock colours'},
  -- An animation sequence goes on at the time its stages ended, not at the time somebody first looked again (26 Nov, the showcase's
  -- observe battle: a destroyer turret's deploy ran on two timelines, drawn on one client only; its target pick split the clients).
- {'native_gate_anim_clock',true,'','animated parts (turrets, doors, fences) on one clock: a sequence goes on when its stages ended, drawn or not'},
+ -- 'events' (30 Nov, issue 109, the crisis cut of crisis6t: split 3,416): a unit whose state machine takes events and whose
+ -- owner is a weapon (a turret, a gun, a launcher) does not go on in what a client draws either, even when nobody waits on it:
+ -- a client that drew a capital's turrets put them in a state that takes the stance event, the other did not, and they got
+ -- ready 107 ticks apart. Doors, bays and production modules go on as before (rooms: 27-37 holds a tick, not ~120).
+ {'native_gate_anim_clock','events','','animated parts (turrets, doors, fences) on one clock: a sequence goes on when its stages ended, drawn or not; a weapon unit steps only in the simulation'},
+ -- The render pass inside a client's presentation scope (GameRender::Move of slot k) is what that client draws too (crisis cut:
+ -- the guns' step at 2,030 ran there).
+ {'native_gate_anim_clock_present',true,'native_gate_anim_clock','the anim clock counts the render pass inside a presentation scope as drawn'},
  -- Every player's cover (disguise) and ship stance: the cover and stance keys and the docked menu's cover and stance for
  -- every slot, client k's menus and HUD read its own player's cover (25 Nov: nobody could put a cover on in a session).
  {'native_gate_cover_slots',true,'native_gate_pilot_slots native_gate_pilot_present native_gate_ui_replay','every player puts on and takes off a cover (disguise) and switches a ship stance as player 1 does: keys, docked menu, notices and HUD'},

@@ -151,7 +151,7 @@ class OverlayTests(unittest.TestCase):
         self.assertFalse(any(s.startswith('native_gate_save_') for s in sets))
         self.assertEqual(recipe['save_every'], 0)
         # Windows defaults without a Linux twin are off for a mixed session (tools/build_play_overlay.py MIXED_PLATFORM_WINDOWS_SETS).
-        for off in ('native_gate_actor_rng_ml=false', 'native_gate_anim_clock=false', 'native_gate_anim_load=false',
+        for off in ('native_gate_actor_rng_ml=false', 'native_gate_anim_clock=false', 'native_gate_anim_clock_present=false', 'native_gate_anim_load=false',
                     'native_gate_present_rng=false', 'native_gate_nav_search=false',
                     'native_gate_hazard_check=false', 'native_gate_path_parallel=false'):
             self.assertIn(off, sets)

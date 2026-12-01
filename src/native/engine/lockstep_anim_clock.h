@@ -59,6 +59,45 @@
  * and not go on there while a peer that sampled nothing goes on. Both holds set +0x68 to +infinity: no hit and no store
  * (the sample stores only a time above +0x68) until the next set-state, whose stage queue 0x1165930 puts -1 there.
  * 0x1165ee0 is the only reader of +0x68 (the queue the only other writer). The stub hands the sequence (rdi there) too.
+ * A unit that hears events (30 Nov, issue 109, the 2-client cut of the showcase take crisis6t, runs cr17/cr17b): a capital's
+ * guns fired at 3,415 on client 1 and 3,522 on client 2 (the split at 3,416). Their units (vtable 0x2c80090, made on both
+ * clients in the simulation at 1,905) took the stance events alike at 1,937 and 1,945 and stood in a timed state (7ce2...)
+ * with no transition an event takes. When its stage ended client 2, which watches the capital, moved them on in what it
+ * draws: its cache build at 2,029 (scope 7), the render pass inside its presentation scope at 2,030, while nobody waited
+ * on them, so 'any' let it through. The step reached the state c54d... (through ab03..., a transition without conditions),
+ * and the set-state's Attach (0x116a060) registered the unit's listener face (+0x10) on the owner for that state's trigger
+ * types: 0x86, the stance event 0x80ca10 posts, and 0x1fc (UNIT_ROW sub rows). Client 1 drew six of the eight guns not at
+ * all: their units stayed in 7ce2... and registered nothing. At 3,385 the next stance event reached every gun on client 2
+ * (e61a..., 7ce2..., ready at 3,522) and one on client 1; client 1's simulation moved 6f203's unit on at 3,398 in the arc
+ * check (ready at 3,415). So a step that nobody waits on still changes what the simulation hears: the state a unit is in
+ * decides which events it takes. Rule 'events' (local_rule 3) also holds, in what a client draws, the step of a unit whose
+ * state machine takes events: a state of its definition ([unit+0x38], {begin, end} of state pointers) has a transition
+ * (state +0x30 {begin, end}, 0x90 bytes each) with triggers (+0x58 {begin, end}; none: taken at once) and event types
+ * (+0x70 {begin, end}, four bytes each), as Attach registers them (0x116a0b6..0x116a132). The verdict is the definition's
+ * and kept per definition. A unit whose machine takes no event (a dish's loop, a jet) goes on as before. What it costs: a
+ * part that takes events and that only a client draws stays at the end of its stage there until the simulation samples
+ * it (a turret's stance at rest: the end of its last stage).
+ * Narrowed to weapons (30 Nov, rooms rmf): held that way, every event-driven part a client draws waited (~120 holds a tick a
+ * client): the owners held most were a build module's room, builder ships and production modules near the docked players
+ * (saved IDs 1b5db, 89eb7, 69246, 66a0f..), which both clients drew alike, so the holds fixed nothing there, but they moved
+ * those parts' steps to the simulation's next sample: the nav mesh gathered other poses from tick 14 and player 2's walk
+ * took 64 turns instead of 39. The event types do not tell a gun from a door: every event-driven definition of the mine8
+ * cut (m8f, 271 of them, 512 read) lists the same two, 2 and the stance event 0x86. The owner does: the crisis cut's guns
+ * (6f1fe..6f207) are turrets. So 'events' holds a unit nobody waits on only when its definition takes events (the verdict
+ * above, kept per definition) and its owner ([[unit+8]+0x58], the registry's object of that ID, as Find 0xced70 reads it)
+ * is a weapon: U::Weapon, U::Turret, U::MissileTurret, U::MissileLauncher or U::BombLauncher by its primary vtable
+ * (ANIMC_WEAPON_VT, RTTI-checked in the native test). Both halves are the same on every client: the definition is asset
+ * data, the owner is the same component everywhere. ANIM_CLOCK_DEF_ROW (gate.anim_clock_def_row(i), written at the stop)
+ * shows each kept definition: its states, its first state's key, whether it takes events, its first event types, the last
+ * owner's class, and the holds (drawn samples of a weapon's unit) and passes (samples of a unit not owned by a weapon).
+ * The kept definitions are a hash of 4,096 by address; a hit is checked against the definition's {begin, end} (a freed
+ * definition's memory taken by another is read again).
+ * The render pass inside a presentation scope (native_gate_anim_clock_present, its own switch): client k's GameRender::Move
+ * runs in its slot's presentation scope (lockstep_pilot_present.h, render_rng_in_slot set around it), where view_ui_scope
+ * answers PRESENT and animl_local_context answers 0 (a player's own code: rooms, 27 Nov). Its samples are what client k
+ * draws all the same: cr17b's step of 30 Nov at 2,030 (1165f99 < 1165481 < 116d588 < 116d741 < 74f5e6 < 74dc1d < the
+ * node update 0x74ff70 the render rows show) ran there. With the switch the holds count it as drawn (context 1); the
+ * scope's UI Move and dispatch, where a player's clicks move units on, are not.
  * Not here: the Linux gate (no twin yet: a mixed session leaves this off).
  * Pins (refuse the arming): the sample function with its original site bytes, the control unit's slot 6, the set-state
  * and the stage queue, the four places that take the time. Installed before the snapshot load (CAS of the five bytes);
@@ -89,13 +128,33 @@ typedef unsigned char (*animc_unit_fn)(void *unit,unsigned char next,void *unuse
 #define ANIMC_SEQ_CACHED_TIME 0x68u      /* the sequence's cached sample: its time */
 #define ANIMC_UNIT_NEXT 0x30u            /* a SequenceControlUnit's next state (slot 6 sets it and clears this) */
 #define ANIMC_LISTENER_STATE_SLOT 0x11b0u /* an animation state listener's state (0x1169a90 reads it) */
+#define ANIMC_UNIT_DEFINITION 0x38u      /* a SequenceControlUnit's state machine: {begin, end} of state pointers (constructor, 4th argument) */
+#define ANIMC_STATE_TRANSITIONS 0x30u    /* a state's transitions {begin, end} (Attach 0x116a089) */
+#define ANIMC_TRANSITION 0x90u           /* one transition's size */
+#define ANIMC_TRANSITION_TRIGGERS 0x58u  /* its triggers {begin, end}: none, it is taken at once (Attach 0x116a0ba) */
+#define ANIMC_TRANSITION_EVENTS 0x70u    /* the event types it registers the unit's face for, four bytes each (Attach 0x116a0cf) */
+#define ANIMC_DEFINITIONS 4096u          /* definitions whose verdict is kept (a hash by address) */
+#define ANIMC_DEF_TYPES 8u               /* event types a definition's row keeps */
+#define ANIMC_SEQ_OWNER 0x58u            /* [unit+8] the sequence, [sequence+0x58] the owner's runtime ID */
+#define ANIMC_WEAPONS 5u
+/* U::Weapon, U::Turret, U::MissileTurret, U::MissileLauncher, U::BombLauncher: primary vtables (lockstep_join_world.h's SHOOT set) */
+static const uint32_t animc_weapon_vt[ANIMC_WEAPONS]={0x2b68278u,0x2b6e910u,0x2b00620u,0x2b02988u,0x2b5fce8u};
 static unsigned animl_local_context(void);   /* lockstep_anim_listeners.h: what a client draws samples it (render, camera, cache build) */
 static int animc_armed,animc_installed;
 static const char *animc_why="-",*animc_check_why="-";
 static unsigned char *animc_page;
 static unsigned char animc_patched[5];
-static volatile LONG64 animc_calls,animc_earlier,animc_later,animc_same,animc_native,animc_held,animc_local;
+static volatile LONG64 animc_calls,animc_earlier,animc_later,animc_same,animc_native,animc_held,animc_local,animc_local_events,animc_events_passed;
 static unsigned (*animc_local_test)(void);   /* tests: the context */
+static int animc_present_render;             /* native_gate_anim_clock_present: the render pass inside a presentation scope is drawn too */
+/* What a client draws, for the holds: animl_local_context's (render, camera, cache build), and with the switch the render pass
+ * inside a presentation scope (VIEW_UI_PRESENT). 0: the simulation's or a player's own code. */
+static unsigned animc_context(void) {
+    if(animc_local_test) return animc_local_test();
+    const unsigned c=animl_local_context();
+    if(c || !animc_present_render || GetCurrentThreadId()!=ui_thread) return c;
+    return InterlockedCompareExchange(&pres_open,0,0) && InterlockedCompareExchange(&render_rng_in_slot,0,0)?VIEW_UI_PRESENT:0;
+}
 /* ANIM_CLOCK_HOLD_ROW (rows only, nothing changed by them): a held sample of a sequence with listeners waiting, the first of
  * each (unit, end) pair: tick, kind (l: what a client draws, a: ahead of the game time), the context, the owner's runtime ID
  * ([[unit+8]+0x58]), the listeners' count and first four classes, eight X4 frames. 4,096 rows a session at most. */
@@ -106,7 +165,8 @@ static animc_hold_row *animc_hold_ring;static volatile LONG64 animc_hold_rows;
 static struct {void *unit;uint64_t end_bits;} animc_hold_recent[ANIMC_HOLD_RECENT];static unsigned animc_hold_next;
 static CRITICAL_SECTION animc_hold_lock;static volatile LONG animc_hold_lock_ready;
 static int animc_local_rule=1;               /* 1 ('any', the default): a client's own sample of a unit with waiting listeners is held;
-                                                 2 ('next', a comparison): only when one waits for the unit's next state; 0 ('ends'): the clock alone */
+                                                 2 ('next', a comparison): only when one waits for the unit's next state; 0 ('ends'): the clock alone;
+                                                 3 ('events'): as 'any', and a unit whose state machine takes events is held too */
 /* The thread's game time (TLS+0x300), NULL before X4 set the thread up (its +0x10). Tests replace it. */
 static double *animc_now_native(void) {
     void **tls=*(void***)((unsigned char*)NtCurrentTeb()+0x58);
@@ -140,27 +200,138 @@ static int animc_waits_for_next(void *unit) {
     }
     return 0;
 }
+/* A definition the rule 'events' has read: whether its state machine takes events (a transition of one of its states has triggers
+ * and event types: the verdict), its first event types, the class of the last owner asked, and the drawn samples held and
+ * the samples passed. The definition does not change while it lives; {begin, end} tell a definition from a later one at
+ * the same address. */
+typedef struct {const unsigned char *definition;const void *begin,*end;uint64_t first_key;uint32_t states,type_count,types[ANIMC_DEF_TYPES],owner_vt;
+                int takes;volatile LONG64 holds,passed;} animc_definition_t;
+static animc_definition_t animc_definitions[ANIMC_DEFINITIONS];
+static uint16_t animc_definition_order[ANIMC_DEFINITIONS];   /* the slots in the order they were filled (the rows) */
+static unsigned animc_definition_count;static SRWLOCK animc_definitions_lock=SRWLOCK_INIT;
+static unsigned char *(*animc_owner_test)(uint64_t id);      /* tests: in place of the registry */
+static unsigned char *rshot_live(uint64_t id);               /* lockstep_render_shots.h: the registry's object of a live runtime ID */
+/* Reads a definition into d (d->definition set). 0 unreadable. */
+static int animc_definition_read(const unsigned char *definition,animc_definition_t *d) {
+    const unsigned char *const *begin=NULL,*const *end=NULL;
+    memset(d,0,sizeof(*d));d->definition=definition;
+    if(!definition || !read_local(definition,&begin,8) || !read_local(definition+8,&end,8) || end<begin || end-begin>4096) return 0;
+    d->begin=begin;d->end=end;
+    for(const unsigned char *const *at=begin;at<end;at++) {
+        const unsigned char *state=NULL,*first=NULL,*last=NULL;
+        if(!read_local(at,&state,8) || !state || !read_local(state+ANIMC_STATE_TRANSITIONS,&first,8) || !read_local(state+ANIMC_STATE_TRANSITIONS+8,&last,8) ||
+           last<first || (size_t)(last-first)%ANIMC_TRANSITION || (size_t)(last-first)/ANIMC_TRANSITION>4096) return 0;
+        if(at==begin && !read_local(state,&d->first_key,8)) return 0;
+        d->states++;
+        for(const unsigned char *t=first;t<last;t+=ANIMC_TRANSITION) {
+            uintptr_t words[4];
+            if(!read_local(t+ANIMC_TRANSITION_TRIGGERS,words,16) || !read_local(t+ANIMC_TRANSITION_EVENTS,words+2,16)) return 0;
+            if(words[2]==words[3]) continue;
+            if(words[3]<words[2] || (words[3]-words[2])%4 || (words[3]-words[2])/4>256) return 0;
+            if(words[0]!=words[1]) d->takes=1;
+            for(uintptr_t y=words[2];y<words[3];y+=4) {
+                uint32_t type=0;
+                if(!read_local((const void*)y,&type,4)) return 0;
+                unsigned i=0;while(i<d->type_count && i<ANIMC_DEF_TYPES && d->types[i]!=type) i++;
+                if(i==d->type_count) {if(d->type_count<ANIMC_DEF_TYPES) d->types[d->type_count]=type;d->type_count++;}
+            }
+        }
+    }
+    return 1;
+}
+static unsigned animc_definition_slot(const unsigned char *definition) {
+    return (unsigned)((((uint64_t)(uintptr_t)definition>>4)*0x9e3779b97f4a7c15ULL)>>52)&(ANIMC_DEFINITIONS-1u);
+}
+/* The kept entry of a unit's definition (read and kept on the first ask, read again when {begin, end} moved), NULL unreadable
+ * or the table full (then *spare holds the reading). */
+static animc_definition_t *animc_definition_entry(const void *unit,animc_definition_t *spare) {
+    const unsigned char *definition=NULL;const void *now[2];
+    if(!unit || !read_local((const unsigned char*)unit+ANIMC_UNIT_DEFINITION,&definition,8) || !definition || !read_local(definition,now,16)) return NULL;
+    const unsigned home=animc_definition_slot(definition);
+    AcquireSRWLockShared(&animc_definitions_lock);
+    for(unsigned n=0,i=home;n<ANIMC_DEFINITIONS;n++,i=(i+1u)&(ANIMC_DEFINITIONS-1u)) {
+        animc_definition_t *d=&animc_definitions[i];
+        if(!d->definition) break;
+        if(d->definition==definition) {
+            const int same=d->begin==now[0] && d->end==now[1];
+            ReleaseSRWLockShared(&animc_definitions_lock);
+            if(same) return d;
+            animc_definition_t read;   /* another definition at a freed one's address: read again, its counts from zero */
+            if(!animc_definition_read(definition,&read)) return NULL;
+            AcquireSRWLockExclusive(&animc_definitions_lock);
+            if(d->definition==definition) *d=read;
+            ReleaseSRWLockExclusive(&animc_definitions_lock);
+            return d;
+        }
+    }
+    ReleaseSRWLockShared(&animc_definitions_lock);
+    if(!animc_definition_read(definition,spare)) return NULL;
+    animc_definition_t *kept=NULL;
+    AcquireSRWLockExclusive(&animc_definitions_lock);
+    for(unsigned n=0,i=home;n<ANIMC_DEFINITIONS;n++,i=(i+1u)&(ANIMC_DEFINITIONS-1u)) {
+        animc_definition_t *d=&animc_definitions[i];
+        if(d->definition==definition) {kept=d;break;}   /* another thread kept it meanwhile */
+        if(!d->definition) {
+            if(animc_definition_count<ANIMC_DEFINITIONS-ANIMC_DEFINITIONS/8u) {*d=*spare;animc_definition_order[animc_definition_count++]=(uint16_t)i;kept=d;}
+            break;
+        }
+    }
+    ReleaseSRWLockExclusive(&animc_definitions_lock);
+    return kept?kept:spare;
+}
+/* The primary vtable (an RVA) of a unit's owner, 0 none or not readable. */
+static uint32_t animc_owner_vt(const void *unit) {
+    unsigned char *sequence=NULL,*object=NULL;uint64_t id=0;uintptr_t vt=0;
+    if(!unit || !read_local((const unsigned char*)unit+8,&sequence,8) || !sequence || !read_local(sequence+ANIMC_SEQ_OWNER,&id,8) || !id) return 0;
+    object=animc_owner_test?animc_owner_test(id):rshot_live(id);
+    if(!object || !read_local(object,&vt,8) || vt<(uintptr_t)image || vt-(uintptr_t)image>=0x6fa9000u) return 0;
+    return (uint32_t)(vt-(uintptr_t)image);
+}
+static int animc_weapon_class(uint32_t vt) {
+    for(unsigned i=0;i<ANIMC_WEAPONS;i++) if(vt==animc_weapon_vt[i]) return 1;
+    return 0;
+}
+/* Whether 'events' holds a unit nobody waits on: its definition takes events and its owner is a weapon. *entry: the kept
+ * definition (for its hold count), NULL when not kept. A unit of an event-driven definition whose owner is not a weapon
+ * counts as passed. */
+static int animc_event_driven(const void *unit,animc_definition_t **entry) {
+    animc_definition_t spare,*d=animc_definition_entry(unit,&spare);
+    if(entry) *entry=d && d!=&spare?d:NULL;
+    if(!d || !d->takes) return 0;
+    const uint32_t vt=animc_owner_vt(unit);
+    if(d!=&spare) d->owner_vt=vt;
+    if(animc_weapon_class(vt)) return 1;
+    if(d!=&spare) InterlockedIncrement64(&d->passed);
+    InterlockedIncrement64(&animc_events_passed);
+    return 0;
+}
 /* A SequenceControlUnit with listeners waiting, sampled by what a client draws: it does not go on there (rule 'any').
  * Rule 'next' (a comparison only) holds it only when a listener waits for the unit's next state: not enough, a state
  * with an unconditional transition goes on at once in the same set-state (0x116a060 -> 0x1169dd0 -> slot 6), so the
  * listener of the state after it is served in what the client draws (takes cap0 and cap2, 28 Nov, ANIM_LISTENERS held
  * 7th count 4 and 10 on one client, local=0); a transition also posts the state's events (0x999120) and may draw a
  * weighted target (0x4759e0 -> 0x14ddf70). */
-static int animc_local_hold(void *unit,uint64_t fn) {
+static int animc_local_hold(void *unit,uint64_t fn,animc_definition_t **held) {
+    if(held) *held=NULL;
     if(!animc_local_rule || !unit || fn!=(uint64_t)(uintptr_t)(image+ANIMC_SEQ_SLOT6)) return 0;
+    int why=1;
     if(animc_local_rule==2) {if(!animc_waits_for_next(unit)) return 0;}
     else {
         void *begin=NULL,*end=NULL;
         if(!read_local((unsigned char*)unit+ANIMC_UNIT_WAIT_BEGIN,&begin,8) || !read_local((unsigned char*)unit+ANIMC_UNIT_WAIT_END,&end,8) ||
-           begin==end) return 0;
+           begin==end) {
+            if(animc_local_rule!=3 || !animc_event_driven(unit,held)) return 0;
+            why=2;   /* 'events': nobody waits, but the state it goes on to decides which events it takes */
+        }
     }
-    return (animc_local_test?animc_local_test():animl_local_context())!=0;
+    return animc_context()!=0?why:0;
 }
 /* A held sample's row (see ANIM_CLOCK_HOLD_ROW). Listeners are read only when they wait. */
 static void animc_hold_note(void *unit,uint64_t fn,uint64_t end_bits,unsigned kind,unsigned context) {
     if(!animc_hold_ring || !unit || fn!=(uint64_t)(uintptr_t)(image+ANIMC_SEQ_SLOT6)) return;
     void **begin=NULL,**end=NULL;
-    if(!read_local((unsigned char*)unit+ANIMC_UNIT_WAIT_BEGIN,&begin,8) || !read_local((unsigned char*)unit+ANIMC_UNIT_WAIT_END,&end,8) || begin==end) return;
+    if(!read_local((unsigned char*)unit+ANIMC_UNIT_WAIT_BEGIN,&begin,8) || !read_local((unsigned char*)unit+ANIMC_UNIT_WAIT_END,&end,8) ||
+       (begin==end && kind!='e') || end<begin) return;   /* 'e': an event-driven unit nobody waits on (rule 'events') */
     if(InterlockedCompareExchange64(&animc_hold_rows,0,0)>=(LONG64)ANIMC_HOLD_RING || !InterlockedCompareExchange(&animc_hold_lock_ready,0,0)) return;
     EnterCriticalSection(&animc_hold_lock);
     for(unsigned i=0;i<ANIMC_HOLD_RECENT;i++) if(animc_hold_recent[i].unit==unit && animc_hold_recent[i].end_bits==end_bits) {LeaveCriticalSection(&animc_hold_lock);return;}
@@ -193,10 +364,15 @@ static uint64_t animc_advance(void *unit,unsigned char *sequence,uint64_t fn,uin
      * reached the end goes on, at the end. */
     const double game=animc_game();
     if(isfinite(game) && end>game) {InterlockedIncrement64(&animc_held);animc_uncache(sequence);animc_hold_note(unit,fn,end_bits,'a',0);return 0;}
-    /* Listeners wait on it and this is a client's own sample: the simulation's sample goes on, on every client. */
-    if(animc_local_hold(unit,fn)) {
-        InterlockedIncrement64(&animc_local);animc_uncache(sequence);
-        if(animc_hold_ring) animc_hold_note(unit,fn,end_bits,'l',animc_local_test?animc_local_test():animl_local_context());
+    /* Listeners wait on it, or (rule 'events') its state machine takes events, and this is a client's own sample: the
+     * simulation's sample goes on, on every client. */
+    animc_definition_t *d=NULL;
+    const int local=animc_local_hold(unit,fn,&d);
+    if(local) {
+        InterlockedIncrement64(&animc_local);
+        if(local==2) {InterlockedIncrement64(&animc_local_events);if(d) InterlockedIncrement64(&d->holds);}
+        animc_uncache(sequence);
+        if(animc_hold_ring) animc_hold_note(unit,fn,end_bits,local==2?'e':'l',animc_context());
         return 0;
     }
     const double saved=*now;
@@ -272,9 +448,10 @@ static int animc_check(void) {
 }
 /* gate.anim_clock([rule]): before the snapshot load and the first admitted frame, on the UI thread; 1 armed. local_rule 1 (the
  * default, 'any') holds a client's own sample of a unit with waiting listeners, 2 ('next') only of one with a listener
- * waiting for its next state, 0 ('ends', for a comparison) the clock alone. */
+ * waiting for its next state, 3 ('events') as 1 and of a unit whose state machine takes events, 0 ('ends', for a
+ * comparison) the clock alone. */
 static int animc_arm(int local_rule) {
-    if(local_rule<0 || local_rule>2) {animc_why="rule";return 0;}
+    if(local_rule<0 || local_rule>3) {animc_why="rule";return 0;}
     if(animc_installed) return stats.active!=0 && animc_local_rule==local_rule;
     animc_local_rule=local_rule;
     if(!stats.active || !boot_mode || boot_phase || stats.issued || GetCurrentThreadId()!=ui_thread) {animc_why="late";return 0;}
@@ -295,9 +472,27 @@ static int animc_hold_row_text(uint64_t index,char *out,size_t cap) {
                          r.frames[6],r.frames[7]);
     return n>0 && (size_t)n<cap?n:0;
 }
+/* ANIM_CLOCK_DEF_ROW: kept definition i (see the rule 'events' above); 0 past the last. The first state's key is the asset's. */
+static int animc_definition_row_text(unsigned index,char *out,size_t cap) {
+    AcquireSRWLockShared(&animc_definitions_lock);
+    const unsigned count=animc_definition_count;animc_definition_t d;memset(&d,0,sizeof(d));if(index<count) d=animc_definitions[animc_definition_order[index]];
+    ReleaseSRWLockShared(&animc_definitions_lock);
+    if(index>=count) return 0;
+    char types[ANIMC_DEF_TYPES*9+1];size_t at=0;types[0]=0;
+    for(unsigned i=0;i<d.type_count && i<ANIMC_DEF_TYPES;i++) at+=(size_t)snprintf(types+at,sizeof(types)-at,i?",%x":"%x",d.types[i]);
+    const int n=snprintf(out,cap,"index=%u states=%u first=%016llx takes=%d types=%u:%s owner=%x weapon=%d holds=%lld passed=%lld",index,d.states,
+                         (unsigned long long)d.first_key,d.takes,d.type_count,at?types:"-",d.owner_vt,animc_weapon_class(d.owner_vt),(long long)d.holds,
+                         (long long)d.passed);
+    return n>0 && (size_t)n<cap?n:0;
+}
 static int animc_status(char *out,size_t capacity) {
-    const int n=snprintf(out,capacity,"installed=%d calls=%lld earlier=%lld later=%lld same=%lld native=%lld held=%lld local=%lld rule=%s why=%s check=%s",
+    unsigned defs,weapons=0;
+    AcquireSRWLockShared(&animc_definitions_lock);
+    defs=animc_definition_count;for(unsigned i=0;i<defs;i++) weapons+=animc_weapon_class(animc_definitions[animc_definition_order[i]].owner_vt);
+    ReleaseSRWLockShared(&animc_definitions_lock);
+    const int n=snprintf(out,capacity,"installed=%d calls=%lld earlier=%lld later=%lld same=%lld native=%lld held=%lld local=%lld events=%lld passed=%lld rule=%s present=%d defs=%u weapons=%u why=%s check=%s",
                          animc_installed,(long long)animc_calls,(long long)animc_earlier,(long long)animc_later,(long long)animc_same,
-                         (long long)animc_native,(long long)animc_held,(long long)animc_local,animc_local_rule==2?"next":animc_local_rule?"any":"ends",animc_why,animc_check_why);
+                         (long long)animc_native,(long long)animc_held,(long long)animc_local,(long long)animc_local_events,(long long)animc_events_passed,
+                         animc_local_rule==3?"events":animc_local_rule==2?"next":animc_local_rule?"any":"ends",animc_present_render,defs,weapons,animc_why,animc_check_why);
     return n>0 && (size_t)n<capacity?n:0;
 }

@@ -131,6 +131,7 @@ MIXED_PLATFORM_SETS = ("native_gate_fp_redirect='redirect'", 'native_gate_fp_red
 MIXED_PLATFORM_WINDOWS_SETS = ('native_gate_actor_rng_ml=false',  # the Linux all-ship scope keys ShipSmall and ShipExtraLarge only
                                                                    # (linux/gate_actor_all.h): medium and large ships' draws would part
                                'native_gate_anim_clock=false',    # no Linux twin of lockstep_anim_clock.h
+                               'native_gate_anim_clock_present=false',  # its switch (a default that needs the clock)
                                'native_gate_anim_load=false',     # no Linux twin of lockstep_anim_load.h
                                'native_gate_present_rng=false',   # no Linux twin of lockstep_present_rng.h
                                'native_gate_nav_search=false',    # no Linux twin of lockstep_nav_search.h

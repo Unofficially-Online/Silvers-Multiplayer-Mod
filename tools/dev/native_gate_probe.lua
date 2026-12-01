@@ -7205,12 +7205,18 @@ local function frame()
   -- (a turret's deploy, a bay door, a fence) the same on every client, drawn or not (lockstep_anim_clock.h). Before the load.
   if cfg.native_gate_anim_clock then
    -- 'ends' (a comparison): the clock alone, without holding a client's own sample of a sequence whose listeners wait;
-   -- 'next' (a comparison): held only when a listener waits for the unit's next state.
+   -- 'next' (a comparison): held only when a listener waits for the unit's next state; 'events': also a unit whose state
+   -- machine takes events (the state it goes on to decides which events it hears: issue 109).
    local rule=cfg.native_gate_anim_clock
-   assert((rule==true or rule=='ends' or rule=='next') and gate.anim_clock and gate.anim_clock_status and
+   assert((rule==true or rule=='ends' or rule=='next' or rule=='events') and gate.anim_clock and gate.anim_clock_status and
     gate.anim_clock(rule~=true and rule or nil)==1,
     'anim clock refused '..tostring(gate.anim_clock_status and gate.anim_clock_status()))
    log('ANIM_CLOCK_ARMED')
+   -- The render pass inside a presentation scope (client k's own GameRender::Move) is drawn too: its own switch.
+   if cfg.native_gate_anim_clock_present then
+    assert(gate.anim_clock_present and gate.anim_clock_present(1)==1,'anim clock present refused')
+    log('ANIM_CLOCK_PRESENT_ARMED')
+   end
   end
   -- An animated part's animation file is loaded before the simulation reads it, on every client: a set made in play is made
   -- with its file, a set read in play is loaded before the read (lockstep_anim_load.h; 'observe': rows only). Before the load.
@@ -8914,6 +8920,9 @@ local function frame()
   if cfg.native_gate_turret_assist and gate.turret_assist_status then log('TURRET_ASSIST_STOP '..tostring(gate.turret_assist_status())) end
   if cfg.native_gate_hud_weapons and gate.hud_weapons_status then log('HUD_WEAPONS_STOP '..tostring(gate.hud_weapons_status())) end
   if cfg.native_gate_anim_clock and gate.anim_clock_status then log('ANIM_CLOCK_STOP '..tostring(gate.anim_clock_status())) end
+  if cfg.native_gate_anim_clock and gate.anim_clock_def_row then -- rule 'events': the definitions it read (ANIM_CLOCK_DEF_ROW, 512 at most)
+   for i=0,511 do local row=gate.anim_clock_def_row(i);if not row then break end;log('ANIM_CLOCK_DEF_ROW '..row) end
+  end
   if cfg.native_gate_anim_load and gate.anim_load_status then log('ANIM_LOAD_STOP '..tostring(gate.anim_load_status())) end
   if cfg.native_gate_present_rng and gate.present_rng_status then log('PRESENT_RNG_STOP '..tostring(gate.present_rng_status())) end
   if cfg.native_gate_ui_cargo then log('UI_CARGO_STOP '..tostring(gate.ui_cargo_status())) end
@@ -10629,6 +10638,9 @@ SetScript('onUpdate',function()
    if cfg.native_gate_turret_assist and gate.turret_assist_status then ticklog.try(function() log('TURRET_ASSIST_STOP '..tostring(gate.turret_assist_status())) end) end
    if cfg.native_gate_hud_weapons and gate.hud_weapons_status then ticklog.try(function() log('HUD_WEAPONS_STOP '..tostring(gate.hud_weapons_status())) end) end
    if cfg.native_gate_anim_clock and gate.anim_clock_status then ticklog.try(function() log('ANIM_CLOCK_STOP '..tostring(gate.anim_clock_status())) end) end
+   if cfg.native_gate_anim_clock and gate.anim_clock_def_row then ticklog.try(function()
+    for i=0,511 do local row=gate.anim_clock_def_row(i);if not row then break end;log('ANIM_CLOCK_DEF_ROW '..row) end
+   end) end
    if cfg.native_gate_anim_load and gate.anim_load_status then ticklog.try(function() log('ANIM_LOAD_STOP '..tostring(gate.anim_load_status())) end) end
    if cfg.native_gate_present_rng and gate.present_rng_status then ticklog.try(function() log('PRESENT_RNG_STOP '..tostring(gate.present_rng_status())) end) end
    if cfg.native_gate_economy_load_rng then ticklog.try(function() log('ECONOMY_LOAD_RNG_STOP '..tostring(gate.economy_load_rng_status())) end) end
