@@ -2,6 +2,7 @@
 back. Nothing is installed here; a real install was run by hand (docs/PLAYTEST.md)."""
 import importlib.util
 import json
+import os
 import shutil
 import subprocess
 import sys
@@ -85,12 +86,12 @@ class KeepSessions(unittest.TestCase):
             for name in ('host-a-2p-coop-0123abcd-n', 'host-b-3p-coop-0123abcd-n.kept', 'joined-0123456789abcdef-0123456789ab'):
                 (install / 'sessions' / name / 'overlay').mkdir(parents=True)
             (install / 'sessions' / 'host-file').write_text('not a folder')
-            code = msi.KEEP_SESSIONS_CODE.replace('[INSTALLDIR]', str(install) + '\\')
+            code = msi.KEEP_SESSIONS_CODE.replace('[INSTALLDIR]', str(install) + os.sep)   # INSTALLDIR ends with the separator
             subprocess.run([sys.executable, '-c', code], check=True)
             self.assertEqual(sorted(p.name for p in (install / 'sessions').iterdir()),
                              ['host-a-2p-coop-0123abcd-n.kept', 'host-b-3p-coop-0123abcd-n.kept', 'host-file',
                               'joined-0123456789abcdef-0123456789ab'])
-            subprocess.run([sys.executable, '-c', msi.KEEP_SESSIONS_CODE.replace('[INSTALLDIR]', str(Path(tmp) / 'none') + '\\')],
+            subprocess.run([sys.executable, '-c', msi.KEEP_SESSIONS_CODE.replace('[INSTALLDIR]', str(Path(tmp) / 'none') + os.sep)],
                            check=True)   # no install there: nothing happens
 
 
