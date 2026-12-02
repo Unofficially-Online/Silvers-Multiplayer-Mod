@@ -27,6 +27,9 @@ def add_netplay_options(parser, with_port=True):
                              'x4ls host puts it into its HOST request as the Start of the page does; a story start gives '
                              'each player its own copy of the story)')
     parser.add_argument('--mode', choices=('coop', 'factions'), default='', help='hosting: the new session\'s mode (default coop)')
+    parser.add_argument('--chat-name', default=None, metavar='NAME',
+                        help="this player's name in the chat (default: the one kept in the multiplayer profile); a continued "
+                             'game gives each returning player the slot of its name')
     if with_port:
         parser.add_argument('--port', type=int, default=netplay.RELAY_UDP_PORT,
                             help="the relay's UDP port when hosting; the lobby listens on TCP port + 1")
@@ -62,12 +65,18 @@ def add_parsers(sub):
                            'beside it): x4ls continue makes the session to host, joiners download it as any hosted session')
     host.add_argument('--keep-flight', action='store_true', dest='milestone_keep_flight',
                       help="with --milestone: the players' ships fly on as saved (travel drive, speed, autopilot); default: at rest")
+    host.add_argument('--continue', dest='continue_save', metavar='SAVE_ID',
+                      help="the game continues from this PC's saved game (x4ls saved-games lists them; the page's Continue a "
+                           'game): every player as saved, each back in the slot of its chat name')
     host.add_argument('--drop-in', type=int, default=0, metavar='M',
                       help="M more slots, joined while the game runs (on the master server's relay; players + M <= 8)")
     host.add_argument('--name', default='', help='the game\'s name in the public list (at most 40 bytes)')
     host.add_argument('--public', action='store_true', help='list the game publicly and announce it on the LAN')
     add_netplay_options(host)
     add_lobby_options(host)
+    saved = sub.add_parser('saved-games', help="this PC's saved multiplayer games (the page's Continue a game); no X4")
+    saved.add_argument('--runs', type=Path, help='the runs folder (default: the kit\'s .local/runs)')
+    saved.add_argument('--json', action='store_true')
     games = sub.add_parser('games', help='list the public games of the master server (and the LAN\'s with --lan); no X4')
     games.add_argument('--kit', type=Path)
     games.add_argument('--master', default='', metavar='URL')
@@ -103,6 +112,12 @@ def join_request(args):
 
 
 def host_request(args):
+    if getattr(args, 'continue_save', None):
+        if getattr(args, 'milestone', None) or getattr(args, 'base_start', ''):
+            raise SystemExit('--continue: the saved game keeps its start (no --milestone or --base-start)')
+        if not netplay.SAVE_ID.fullmatch(args.continue_save):
+            raise SystemExit('--continue: a saved game\'s id (16 hex digits; x4ls saved-games lists them)')
+        return f"CONTINUE|{'1' if args.public else '0'}|{args.continue_save}|{netplay.clean_name(args.name)}"
     extra = getattr(args, 'drop_in', 0) or 0
     if getattr(args, 'players', None) is None:
         args.players = (netkit.milestone_players(args.milestone, getattr(args, 'milestone_session', None))
@@ -133,7 +148,8 @@ def lobby_options(args, width, height, request):
                               lanes=args.lanes, steam_fix=args.steam_fix, request=request, milestone=getattr(args, 'milestone', None),
                               milestone_session=getattr(args, 'milestone_session', None),
                               milestone_overlay=getattr(args, 'milestone_overlay', None),
-                              milestone_keep_flight=getattr(args, 'milestone_keep_flight', False))
+                              milestone_keep_flight=getattr(args, 'milestone_keep_flight', False),
+                              chat_name=getattr(args, 'chat_name', None), auto_start=True)
 
 
 def run_lobby(options):
@@ -168,6 +184,22 @@ def list_games(kit, master_url, lan=False, net=None, log=print):
                        tcp_port=entry.get('tcp_port'))
             rows.append(row)
     return rows
+
+
+def run_saved_games(args):
+    """x4ls saved-games: one line per saved game (its newest save first), as the page lists them."""
+    from . import savedgames, session
+    runs = args.runs or session.ROOT / '.local/runs'
+    rows = savedgames.page_rows(runs, limit=200)
+    if args.json:
+        print(json.dumps(rows, indent=1))
+        return 0
+    for row in rows:
+        print(f"{row['id']}  {row['date']}  {row['name']}: {row['save']}, {row['players']} players ({row['names']}), "
+              f"{row['mode']}, {row['start']}, played {row['played']}, {row['saves']} save(s)")
+    if not rows:
+        print(f'no saved games in {runs}')
+    return 0
 
 
 def run_games(args, net=None):

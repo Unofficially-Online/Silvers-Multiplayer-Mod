@@ -16,6 +16,8 @@ It never runs what another player sent: a joiner gets the session's data and bui
 release (netkit.py)."""
 from dataclasses import dataclass
 import importlib
+import json
+import os
 from pathlib import Path
 import queue
 import re
@@ -36,11 +38,19 @@ LAN_SHOWN_MAX = 10
 RELAY_UDP_PORT = 47000        # the host's relay; its TCP lobby listens on the next port (NETPLAY.md, "Ports")
 LOBBY_TCP_PORT = RELAY_UDP_PORT + 1
 GAME_ID = re.compile(r'[A-Za-z0-9_-]{1,64}')
+SAVE_ID = re.compile(r'[0-9a-f]{16}')   # CONTINUE: a saved game's save (savedgames.SAVE_ID)
 HEX32 = re.compile(r'[0-9a-f]{32}')
 # Requests without fields. JOIN takes the code from the clipboard; HOST alone is the older page's Host (the kit's own
 # session, an invite code); JOIN<k> is a kit server's start picker (lobby.py, steamplay.py).
 SIMPLE_REQUESTS = ('BROWSE', 'START', 'READY', 'CANCEL', 'COPY', 'LEAVE', 'JOIN', 'HOST', 'FIREWALL', 'SINGLEPLAYER',
-                   'STEAMRESTART', 'OPENLOG')
+                   'STEAMRESTART', 'OPENLOG', 'COPYREPORT', 'REPORTNOTICE')
+# REPORT|<names 0/1>|<why>|<note>: the page's Send report (report.py; docs/NETPLAY.md "Problem reports"): names 1 keeps
+# the players' chat names in it, why is what prompted it (REPORT_KINDS), note the player's few words. COPYREPORT puts
+# the report's code on the clipboard. AUTOREPORT|<0/1>: the page's "Send logs automatically" (after every game, on by
+# default); REPORTNOTICE: the player has read the page's line about it.
+REPORT_KINDS = ('manual', 'error', 'ended', 'desync', 'session')
+REPORT_NOTE_MAX_BYTES = 150
+AUTO_REPORTS_VARIABLE = 'X4MP_AUTO_REPORTS'   # 0: no automatic reports in this launcher (test rigs), whatever the page says
 # OPENLOG: the page's "Open log folder" (the folder of the launcher's log opens in Explorer: the backend's open_log).
 # Requests about how this PC's Steam starts X4 (steamlib.py): STEAMPLAY|1 / STEAMPLAY|0 (the page's switch "Steam's Play
 # starts X4 Online"), STEAMRESTART (Steam closes and starts again, so the switch takes effect now), SINGLEPLAYER (X4
@@ -71,7 +81,9 @@ class Request:
     game_id: str = ''       # JOINGAME
     index: int = 0          # JOINLAN: the row of the state's lan list, from 1
     slot: int = 0           # JOINSLOT (the page sends JOIN<k>): a start of a kit server's running game
-    on: bool = False        # STEAMPLAY: the switch's new value
+    on: bool = False        # STEAMPLAY: the switch's new value; REPORT: the chat names go in
+    about: str = ''         # REPORT: what prompted it (REPORT_KINDS)
+    save: str = ''          # CONTINUE: the saved game's save (savedgames.py: 16 hex of its SHA-256)
 
     @property
     def joins(self):
@@ -120,6 +132,15 @@ def parse_host(fields):
     return Request('HOST', public=public_text == '1', players=players, open=extra, name=clean_name(name), start=start, mode=mode)
 
 
+def parse_continue(fields):
+    """CONTINUE|<public 0/1>|<save id>|<name> without its kind (the page's "Continue a game": the game goes on from this
+    PC's save, savedgames.py); None when a field is wrong. The players and the start are the save's."""
+    parts = fields.split('|', 2)
+    if len(parts) < 2 or parts[0] not in ('0', '1') or not SAVE_ID.fullmatch(parts[1].strip()):
+        return None
+    return Request('CONTINUE', public=parts[0] == '1', save=parts[1].strip(), name=clean_name(parts[2] if len(parts) > 2 else ''))
+
+
 def host_counts_valid(players, extra):
     """players at the start and drop-in slots of a hosted game (parse_host's rule)."""
     if extra == 0:
@@ -147,6 +168,8 @@ def parse_request(text):
     kind, _, fields = text.partition('|')
     if kind == 'HOST':
         return parse_host(fields)
+    if kind == 'CONTINUE':
+        return parse_continue(fields)
     if kind == 'JOINCODE':
         code = fields.strip()
         if not code or len(code) > JOIN_TEXT_MAX:
@@ -161,12 +184,32 @@ def parse_request(text):
         if fields.strip() not in ('0', '1'):
             return None
         return Request('STEAMPLAY', on=fields.strip() == '1')
+    if kind == 'REPORT':
+        names, _, rest = fields.partition('|')
+        about, _, note = rest.partition('|')
+        if names.strip() not in ('0', '1') or about.strip() not in REPORT_KINDS:
+            return None
+        if len(note.encode('utf-8')) > 3 * REPORT_NOTE_MAX_BYTES:
+            return None
+        return Request('REPORT', on=names.strip() == '1', about=about.strip(), text=note.strip())
+    if kind == 'AUTOREPORT':
+        if fields.strip() not in ('0', '1'):
+            return None
+        return Request('AUTOREPORT', on=fields.strip() == '1')
     if kind == 'JOINLAN':
         index_text = fields.strip()
         if not index_text.isdigit() or not 1 <= int(index_text) <= LAN_SHOWN_MAX:
             return None
         return Request('JOINLAN', index=int(index_text))
     return None
+
+
+def restart_fields(kind, game, seconds):
+    """The state fields of a restart notice with Restart now and Cancel (the page's restart view)."""
+    if kind not in RESTART_KINDS:
+        raise ValueError(f'not a restart kind: {kind!r}')
+    return {'quit_after': seconds, 'restart_for': kind, 'restart_game': str(game or '')[:LINE_MAX_CHARS] or None,
+            'restart_cancel': True}
 
 
 def request_text(request):
@@ -177,6 +220,8 @@ def request_text(request):
         start = f'|{request.start}' if request.start else ''
         company = f'|{COMPANY_FIELD[request.mode]}' if request.mode in COMPANY_FIELD else ''
         return f'HOST|{public}|{request.players}{extra}|{clean_name(request.name)}{start}{company}'
+    if request.kind == 'CONTINUE':
+        return f'CONTINUE|{1 if request.public else 0}|{request.save}|{clean_name(request.name)}'
     if request.kind == 'JOINCODE':
         return f'JOINCODE|{request.text}'
     if request.kind == 'JOINGAME':
@@ -187,6 +232,10 @@ def request_text(request):
         return f'JOIN{request.slot}'
     if request.kind == 'STEAMPLAY':
         return f'STEAMPLAY|{1 if request.on else 0}'
+    if request.kind == 'REPORT':
+        return f'REPORT|{1 if request.on else 0}|{request.about}|{request.text}'
+    if request.kind == 'AUTOREPORT':
+        return f'AUTOREPORT|{1 if request.on else 0}'
     return request.kind
 
 
@@ -196,6 +245,8 @@ def describe(request):
     if request.kind == 'HOST' and request.players:
         return (f'HOST players={request.players} drop-in={request.open} public={int(request.public)} '
                 f'start={request.start or "(default)"} company={request.mode or "(default)"} name={request.name!r}')
+    if request.kind == 'CONTINUE':
+        return f'CONTINUE save={request.save} public={int(request.public)} name={request.name!r}'
     if request.kind == 'JOINCODE':
         return f'JOINCODE text={request.text[:80]!r}'
     if request.kind == 'JOINGAME':
@@ -206,6 +257,8 @@ def describe(request):
         return f'JOINSLOT slot={request.slot}'
     if request.kind == 'STEAMPLAY':
         return f'STEAMPLAY on={int(request.on)}'
+    if request.kind == 'REPORT':
+        return f'REPORT why={request.about} names={int(request.on)} note={len(request.text)} chars'
     return request.kind
 
 
@@ -414,6 +467,9 @@ class SessionStart:
     mode: str             # 'direct', 'relay' or 'lan'
     relay: RelayPlan | None = None
     late: bool = False    # a drop-in slot: this PC joins the running game (hotjoin.hot_join; arm_at is past or unused)
+    adaptive: bool = False  # the relay plans the input delay from measured round trips (start_adaptive)
+    window: int | None = None  # a drop-in game's measured fixed window k (the master's start: relay.lookahead)
+    stand_in: tuple = ()  # a continued game started without these saved players: this PC's relay stands in for them
 
 
 @dataclass
@@ -428,6 +484,8 @@ class FlowConfig:
     lan_discovery: bool = True
     mode: str = 'coop'            # a new session's mode and start (netkit.HOST_SESSION_START)
     base_start: str = ''
+    # A full game waits for the host's Start (1 Dec); a test rig's host (x4ls lobby --auto, x4ls host) starts it itself.
+    auto_start: bool = False
 
 
 class Cancelled(Exception):
@@ -437,6 +495,11 @@ class Cancelled(Exception):
 COMMAND_POLL_S = 0.1   # how often a job waiting for a request looks at its queue and its cancel
 LOADING_POLL_S = 0.2
 RESTART_NOTICE_S = 4   # the page shows why X4 closes this long before it quits (state field quit_after)
+# The Steam-started X4's notice before it restarts for a host, a join or a continue (docs/NETPLAY.md "Second X4 and
+# restart notices"): the page counts down this long with Restart now and Cancel (state fields quit_after, restart_for,
+# restart_game, restart_cancel); Cancel keeps X4 (no restart), and the helper starts nothing.
+RESTART_COUNTDOWN_S = 5
+RESTART_KINDS = ('host', 'join', 'continue', 'alone')
 
 
 # ---- jobs ----
@@ -565,6 +628,7 @@ class Job:
             pass
         except JobFailed as failure:
             self.flow.log(f'netplay: {type(self).__name__} failed at {self.step_text!r}: {" ".join(failure.lines)[:300]}')
+            self.failing(failure.lines)
             self.flow.failed(self, failure.lines)
         except SystemExit as error:   # the launcher's own refusals (netkit, session) carry the reason as text
             self.flow.log(f'netplay: {type(self).__name__} failed at {self.step_text!r}: {error}')
@@ -584,6 +648,9 @@ class Job:
 
     def run(self):
         raise NotImplementedError
+
+    def failing(self, lines):
+        """A JobFailed is on its way to the page, before the cleanups run (a joiner tells the host why)."""
 
 
 class JobFailed(Exception):
@@ -788,8 +855,125 @@ def player_rows(answer, fallback=()):
         if not isinstance(player, dict) or not isinstance(player.get('slot'), int):
             continue
         host = bool(player.get('host'))
-        rows.append({'slot': player['slot'], 'ready': bool(player.get('ready')) or host, 'host': host})
+        row = {'slot': player['slot'], 'ready': bool(player.get('ready')) or host, 'host': host}
+        step = clean_step(player.get('step'))
+        if step is not None and not host:
+            row['step'] = step
+        rows.append(row)
     return sorted(rows, key=lambda row: row['slot']) or list(fallback)
+
+
+# A joiner's step on the host's page (docs/NETPLAY.md "Joiner steps and the host's Start"): what the joiner's launcher
+# does now, told to the master (POST .../step) or to a LAN host (a {'step': ...} line). The master's lobby answer
+# carries it in each player row, with its age (age_s) for the stall hint, and the players who left for X4's restart or
+# with an error in 'away' for a few minutes.
+STEPS = ('lookup', 'download', 'overlay', 'restart', 'x4', 'load', 'ready', 'error')
+STEP_EVERY_S = 1.5        # a step moving on is told at most this often (a new kind of step at once)
+STEP_WHY_MAX = 80
+
+
+def clean_step(value):
+    """A step as the page may show it ({what, done, bytes, why, age_s}), or None when it is not one."""
+    if not isinstance(value, dict) or value.get('what') not in STEPS:
+        return None
+    step = {'what': value['what']}
+    done = value.get('done')
+    if isinstance(done, (int, float)) and not isinstance(done, bool) and 0 <= done <= 1:
+        step['done'] = round(float(done), 3)
+    amounts = value.get('bytes')
+    if (isinstance(amounts, (list, tuple)) and len(amounts) == 2
+            and all(isinstance(n, int) and not isinstance(n, bool) and n >= 0 for n in amounts) and amounts[0] <= amounts[1]):
+        step['bytes'] = [amounts[0], amounts[1]]
+    why = value.get('why')
+    if isinstance(why, str) and why.strip():
+        step['why'] = ''.join(ch for ch in why if ch.isprintable())[:STEP_WHY_MAX].strip()
+    age = value.get('age_s')
+    if isinstance(age, int) and not isinstance(age, bool) and age >= 0:
+        step['age_s'] = age
+    return step
+
+
+def away_rows(answer):
+    """The lobby answer's players who left for X4's restart or with an error: [{slot, step}] (state field away)."""
+    rows = []
+    for entry in (answer or {}).get('away') or []:
+        if isinstance(entry, dict) and isinstance(entry.get('slot'), int) and not isinstance(entry.get('slot'), bool):
+            step = clean_step(entry.get('step'))
+            if step is not None:
+                rows.append({'slot': entry['slot'], 'step': step})
+    return rows
+
+
+class StepSender:
+    """A joiner's steps, told to the host's page by send(step): the latest one, a new kind at once and the same kind
+    moving on at most every STEP_EVERY_S. In its own thread (a master call must not hold a download), or inline (a LAN
+    host's line). A master of an older release (no such path) turns it off; nothing else is ever raised."""
+
+    def __init__(self, send, errors=(OSError,), log=print, inline=False, every=STEP_EVERY_S, clock=time.monotonic):
+        self.send = send
+        self.errors = tuple(errors) or (OSError,)
+        self.log = log
+        self.inline = inline
+        self.every = every
+        self.clock = clock
+        self.lock = threading.Lock()
+        self.wanted = None
+        self.sent = None
+        self.sent_at = None
+        self.off = False
+        self.wake = threading.Event()
+        self.stopped = threading.Event()
+        self.thread = None
+        if not inline:
+            self.thread = threading.Thread(target=self.run, name='netplay-steps', daemon=True)
+            self.thread.start()
+
+    def put(self, what, done=None, amounts=None, why=None):
+        step = clean_step({'what': what, 'done': done, 'bytes': list(amounts) if amounts else None, 'why': why})
+        if step is None or self.off:
+            return
+        with self.lock:
+            self.wanted = step
+        if self.inline:
+            self.flush()
+        else:
+            self.wake.set()
+
+    def flush(self):
+        with self.lock:
+            step, sent = self.wanted, self.sent
+        if step is None or step == sent or self.off:
+            return
+        now = self.clock()
+        if sent is not None and sent['what'] == step['what'] and self.sent_at is not None and now - self.sent_at < self.every:
+            return
+        try:
+            self.send(step)
+        except self.errors as error:
+            code = getattr(error, 'code', '')
+            if code in ('not_found', 'bad_method') or getattr(error, 'status', 0) == 404:
+                self.off = True   # an older master: the host's page shows "Getting ready" as before
+                self.log('netplay: this master takes no joiner steps (an older release): the host sees "Getting ready"')
+            else:
+                self.log(f'netplay: the step was not told: {error_why(error)}')
+            return
+        with self.lock:
+            self.sent, self.sent_at = step, now
+
+    def run(self):
+        while not self.stopped.is_set():
+            self.wake.wait(self.every)
+            self.wake.clear()
+            self.flush()
+
+    def stop(self):
+        """The last step goes out first (a new kind of step is never held back)."""
+        if not self.inline:
+            self.stopped.set()
+            self.wake.set()
+            if self.thread is not None:
+                self.thread.join(2)
+        self.flush()
 
 
 def resolve_ipv4(host):
@@ -824,7 +1008,19 @@ def checked_start(start):
         raise JobFailed('The master server sent a start this launcher cannot use (relay token or port).')
     if not isinstance(load_at, (int, float)) or mode not in ('direct', 'relay'):
         raise JobFailed('The master server sent a start this launcher cannot use (load time or mode).')
-    return {'mode': mode, 'host': str(relay.get('host') or ''), 'port': port, 'token': token, 'load_at': int(load_at)}
+    window = relay.get('lookahead')
+    return {'mode': mode, 'host': str(relay.get('host') or ''), 'port': port, 'token': token, 'load_at': int(load_at),
+            'adaptive': relay.get('adaptive') is True,
+            'window': window if type(window) is int and 1 <= window <= session.ADAPTIVE_KMAX else None}
+
+
+def start_adaptive(start, overlay):
+    """Whether a master game's session runs the adaptive window: in direct mode the host's relay decides it from the
+    overlay as every player does (one release per game: the master refuses another); in relay mode only when the master's
+    relay says it runs it (a master before 1 Dec runs the fixed window and says nothing)."""
+    if not session.adaptive_window(overlay):
+        return False
+    return start['mode'] == 'direct' or start.get('adaptive') is True
 
 
 # ---- the flow ----
@@ -848,18 +1044,86 @@ class Flow:
         self.starts = queue.Queue()
         self.handover = None              # the Steam helper: the request X4 is started again for (backend.restart_for)
         self.handover_before = None       # ... and what runs once that X4 has closed (hand_over_ready's before_start)
+        self.handover_game = ''           # ... and the game's name for the restarted X4's line (x4ls lobby --restarted)
+        self.restarting = False           # a restart notice runs: the helper starts X4 again only while this stays True
         self.listing = {'games': [], 'lan': []}   # the last browse: what JOINGAME and JOINLAN name
         self.copy_text = ''               # what COPY puts on the clipboard (a join code or an invite code)
         self.session_over = threading.Event()
         self.session_started = threading.Event()   # the backend wrote the session's config: the page may run it
         self.session_info = {}            # the backend's view of the running session (run folder, tick)
+        self.background_view = ((), None)  # what runs in the background (netprep: the first game): idle lines, progress
+        # Send report (docs/NETPLAY.md "Problem reports"): the game a report belongs to (its id and this PC's slot,
+        # kept in .local across X4's restarts), the report being made, what the other players of the game sent.
+        self.report_busy = False
+        self.report_code = ''
+        self.game_now = None
+        self.others_reported = {}         # slot -> why, of the game_now
+        self.desync_tick = None
+        self.local_desync_at = 0.0
+        self.report_watching = None       # the game id the master is asked about now (report_watch)
+        self.load_recent_game()
+        self.start_auto_reports()
         self.refresh_steam()
         # The starts a game hosted here may have (the Host form's Start), read from this PC's game data in a thread.
         self.host_starts = hoststarts.Starts(self.read_host_starts, log).start(self.show_host_starts)
         self.idle()
+        threading.Thread(target=self.show_saved_games, name='netplay-saved-games', daemon=True).start()
+
+    # saved games (savedgames.py): the page's "Continue a game", and the name a continued game matches its slots by
+    def chat_name(self):
+        """This player's chat name (the backend's: --chat-name, else the name kept in its multiplayer profile), or ''."""
+        read = getattr(self.backend, 'chat_name', None)
+        try:
+            return str(read() or '') if callable(read) else ''
+        except (OSError, ValueError):
+            return ''
+
+    def name_key(self):
+        from . import savedgames
+        return savedgames.name_key(self.chat_name())
+
+    def saved_games_folder(self):
+        read = getattr(self.backend, 'saved_games_folder', None)
+        return read() if callable(read) else None
+
+    def show_saved_games(self):
+        """The state's saved_games (sticky): this PC's saved games, newest first; also after every session."""
+        from . import savedgames
+        folder = self.saved_games_folder()
+        if folder is None:
+            return
+        try:
+            savedgames.tidy(folder, log=self.log)
+            rows = savedgames.page_rows(folder, self.chat_name())
+        except OSError as error:
+            self.log(f'netplay: the saved games could not be listed: {error}')
+            return
+        self.state.stick(saved_games=rows)
+
+    def saved_game(self, save_id):
+        """The save a CONTINUE names (savedgames.entry), or None."""
+        from . import savedgames
+        folder = self.saved_games_folder()
+        return savedgames.find(folder, save_id) if folder is not None else None
 
     def idle(self, *lines):
-        self.state.set('idle', [*self.idle_lines(), *lines])
+        extra, progress = self.background_view
+        fields = {'progress': progress} if progress else {}
+        if extra:   # the page draws these as a notice of their own (the second X4 of the background preparation)
+            fields['background'] = list(extra)
+        self.state.set('idle', [*self.idle_lines(), *lines, *extra], **fields)
+
+    def background(self, lines=(), progress=None):
+        """What runs in the background (netprep.page_view: the first game being prepared): lines under the idle page's
+        and its progress (state field progress); () and None when nothing does. The idle page is drawn again with it."""
+        view = (tuple(str(line) for line in lines), dict(progress) if progress else None)
+        if view == self.background_view:
+            return
+        self.background_view = view
+        with self.lock:
+            job = self.job if self.job is not None and self.job.alive() else None
+            if self.state.phase == 'idle' and job is None:
+                self.idle()
 
     def idle_lines(self):
         lines = getattr(self.backend, 'idle_lines', None)
@@ -922,6 +1186,20 @@ class Flow:
         if request.kind == 'OPENLOG':
             self.open_log()
             return
+        if request.kind == 'REPORT':
+            self.send_report(request)
+            return
+        if request.kind == 'COPYREPORT':
+            code = self.report_code or ((self.report_settings.get('last') or {}).get('code') or '')
+            if code:
+                self.backend.clipboard_set(code)
+            return
+        if request.kind == 'AUTOREPORT':
+            self.set_auto_reports(request.on)
+            return
+        if request.kind == 'REPORTNOTICE':
+            self.seen_report_notice()
+            return
         if request.kind in ('STEAMPLAY', 'STEAMRESTART', 'SINGLEPLAYER'):
             self.steam_request(request, job)
             return
@@ -944,6 +1222,7 @@ class Flow:
         self.begin(request)
 
     def begin(self, request):
+        self.restarting = False   # a new request: a restart notice before it is over
         if request.kind == 'JOINSLOT':
             self.state.set('error', ('Choosing a start of a running game needs a kit with a server.',))
             return
@@ -966,7 +1245,7 @@ class Flow:
         if request.kind == 'BROWSE':
             self.state.set('browsing', ('Looking for games...',))
             job = BrowseJob(self, request)
-        elif request.kind == 'HOST':
+        elif request.kind in ('HOST', 'CONTINUE'):
             from . import nethost
             self.state.set('preparing', ('Getting the session ready...',))
             job = nethost.HostJob(self, request)
@@ -980,9 +1259,10 @@ class Flow:
     def hand_over(self, request):
         """The Steam helper: the request is carried out by X4 started again in the disposable profile (x4ls lobby
         --request). A join is resolved here first (the clipboard, the LAN row), so that nothing it needs is lost."""
-        if request.kind == 'HOST':
+        if request.kind in ('HOST', 'CONTINUE'):
             text = request_text(request)
             what = 'It hosts the game there.'
+            kind = 'host' if request.kind == 'HOST' else 'continue'
         else:
             plan = self.join_plan(request)
             if plan[0] == 'invalid':
@@ -990,21 +1270,36 @@ class Flow:
                 return
             text = plan_text(plan)
             what = 'It joins the game there.'
+            kind = 'join'
         self.handover = text
+        self.handover_game = ''
+        self.restarting = True
         self.state.set('restart', ('X4 closes now and comes back in a moment, in its multiplayer profile.', what),
-                       quit_after=RESTART_NOTICE_S)
+                       **restart_fields(kind, '', RESTART_COUNTDOWN_S))
 
-    def hand_over_ready(self, job, text, lines, quit_after=None, before_start=None):
+    def hand_over_ready(self, job, text, lines, quit_after=None, before_start=None, kind=None, game=''):
         """A hand-over job is done: X4 quits (after quit_after seconds of the lines) and starts again with text as its
-        request; before_start runs once that X4 has closed (a session made without it). Nothing happens when the job is
-        not the flow's any more (cancelled)."""
+        request; before_start runs once that X4 has closed (a session made without it). kind (RESTART_KINDS): the page's
+        notice offers Restart now and Cancel, and game names the game there and in the restarted X4's line. Nothing
+        happens when the job is not the flow's any more (cancelled)."""
         with self.lock:
             if self.job is not job or job.cancelled.is_set():
                 return False
             self.handover = text
             self.handover_before = before_start
-            self.state.set('restart', lines, quit_after=quit_after or RESTART_NOTICE_S)
+            self.handover_game = str(game or '')
+            self.restarting = True
+            if kind:
+                fields = restart_fields(kind, game, quit_after or RESTART_COUNTDOWN_S)
+            else:
+                fields = {'quit_after': quit_after or RESTART_NOTICE_S}
+            self.state.set('restart', lines, **fields)
             return True
+
+    def restart_pending(self):
+        """True while the restart notice runs and nobody cancelled it (the helper waits for X4 to close only then)."""
+        with self.lock:
+            return self.restarting and self.state.phase == 'restart'
 
     def take_handover(self):
         return self.take_handover_with()[0]
@@ -1016,6 +1311,11 @@ class Flow:
             self.handover = None
             self.handover_before = None
             return text, (before if text else None)
+
+    def take_handover_game(self):
+        """The game's name of the hand-over just taken ('' when none was given)."""
+        with self.lock:
+            return getattr(self, 'handover_game', '')
 
     def join_plan(self, request):
         """What a join request names: ('game', game id, listed game or None), ('target', JoinTarget, LAN entry or None),
@@ -1098,8 +1398,11 @@ class Flow:
         """CANCEL: the job unwinds in its thread (it leaves or deletes its game there); the page is idle at once."""
         job = self.job
         self.job = None
+        if self.restarting and self.state.phase == 'restart':
+            self.log('netplay: the restart was cancelled: X4 stays')
         self.handover = None
         self.handover_before = None
+        self.restarting = False
         if job is not None:
             job.cancel()
         self.copy_text = ''
@@ -1132,6 +1435,319 @@ class Flow:
         return ('Try again. If it happens again, start "X4 Online" from its shortcut, and send us the log:',
                 str(where) if where else "the launcher's log (helper.log in the X4 Online folder).")
 
+    # problem reports (report.py; docs/NETPLAY.md "Problem reports")
+    REPORT_POLL_S = 60             # the master is asked this often which players of the game sent a report ...
+    REPORT_WATCH_S = 2 * 3600      # ... for this long after the game was seen
+
+    def report_sources(self):
+        """Where this launcher's logs are (report.Sources), or None for a backend that cannot make a report."""
+        sources = getattr(self.backend, 'report_sources', None)
+        try:
+            return sources() if callable(sources) else None
+        except Exception as error:   # noqa: BLE001 - no report then, said on the page
+            self.log(f'netplay: the report sources are not known: {error}')
+            return None
+
+    def report_folder(self):
+        sources = self.report_sources()
+        return Path(sources.local) if sources is not None else None
+
+    def load_recent_game(self):
+        """A game played in the last hours (X4 started again since): reports made now still link to it."""
+        from . import report
+        recent = report.recent_game(self.report_folder())
+        if recent is not None:
+            self.game_now = recent
+            self.watch_reports()
+
+    def game_seen(self, game_id, slot, players=0, mode=''):
+        """A host or join job has its game at the master: the id and this PC's slot for reports, kept on disk; a new
+        game forgets what the other players of the one before reported."""
+        from . import report
+        if not game_id:
+            return
+        if (self.game_now or {}).get('game_id') != game_id:
+            self.others_reported = {}
+            self.desync_tick = None
+            self.state.stick(reports_others=None, trouble=None)
+        self.game_now = {'game_id': game_id, 'slot': int(slot or 0), 'players': players, 'mode': mode, 'at': time.time()}
+        self.log(f'netplay: game_id={game_id} slot={slot} (reports link to it)')
+        report.remember_game(self.report_folder(), game_id, slot, players, mode)
+        self.watch_reports()
+
+    def lobby_news(self, answer):
+        """What a lobby answer of the master says about problems: the relay's first desync, the reports of others."""
+        if not isinstance(answer, dict):
+            return
+        desync = answer.get('desync')
+        if isinstance(desync, dict) and isinstance(desync.get('tick'), int):
+            self.trouble_desync(desync['tick'])
+        if isinstance(answer.get('reports'), list):
+            self.others_seen(answer['reports'])
+
+    def check_local_desync(self, every=10.0):
+        """The relay of this PC (a direct or LAN game's host): its desync-status.json, every `every` seconds."""
+        run_dir = self.session_info.get('run_dir')
+        if not run_dir or time.time() - self.local_desync_at < every:
+            return
+        self.local_desync_at = time.time()
+        try:
+            status = json.loads((Path(run_dir) / 'desync-status.json').read_text())
+        except (OSError, ValueError):
+            return
+        first = status.get('first_mismatch') if isinstance(status, dict) else None
+        if isinstance(first, int):
+            self.trouble_desync(first)
+
+    def trouble_desync(self, tick):
+        """The game went out of step at `tick`: the page and the chat offer Send report (state field trouble)."""
+        if self.desync_tick is not None:
+            return
+        self.desync_tick = tick
+        self.log(f'netplay: the relay saw a desync at step {tick}: the page offers Send report')
+        self.state.stick(trouble={'kind': 'desync', 'tick': tick})
+
+    def others_seen(self, rows):
+        """The master's list of a game's reports: the other players' (not this PC's slot) as state field
+        reports_others, and a line for each new one."""
+        own = int((self.game_now or {}).get('slot') or 0)
+        found = {}
+        for row in rows or ():
+            if isinstance(row, dict) and isinstance(row.get('slot'), int) and row['slot'] != own:
+                found[row['slot']] = str(row.get('kind') or 'manual')
+        new = sorted(set(found) - set(self.others_reported))
+        if not new:
+            return
+        self.others_reported.update(found)
+        self.state.stick(reports_others=[{'slot': slot, 'kind': kind} for slot, kind in sorted(self.others_reported.items())])
+        who = ', '.join(f'Player {slot}' + (' (host)' if slot == 1 else '') for slot in new)
+        self.log(f'netplay: the master has reports of this game from slot(s) {", ".join(map(str, new))}')
+        if not self.report_code:
+            self.note(f'{who} sent a problem report for this game. Send yours too: Send report.')
+
+    def watch_reports(self):
+        """While the game is recent: the master is asked every minute which players of it sent a report."""
+        game_id = (self.game_now or {}).get('game_id')
+        if not game_id or not self.config.master_url or self.report_watching == game_id:
+            return
+        module = self.net.get('masterclient')
+        if module is None:
+            return
+        self.report_watching = game_id
+        threading.Thread(target=self.report_watch, args=(module, game_id), name='netplay-report-watch',
+                         daemon=True).start()
+
+    def report_watch(self, module, game_id):
+        try:
+            client = module.MasterClient(self.config.master_url)
+        except (ValueError, TypeError):
+            return
+        started = time.time()
+        try:
+            while (self.game_now or {}).get('game_id') == game_id and time.time() - started < self.REPORT_WATCH_S:
+                asked = getattr(client, 'game_reports', None)
+                if not callable(asked):
+                    return
+                try:
+                    self.others_seen(asked(game_id))
+                except master_error_types(self.net) as error:
+                    self.log(f'netplay: the reports of the game were not asked: {error_why(error)}')
+                except Exception as error:   # noqa: BLE001 - a watcher's failure is a row, never a lost page
+                    self.log(f'netplay: report watch: {type(error).__name__}: {error}')
+                time.sleep(self.REPORT_POLL_S)
+        finally:
+            if self.report_watching == game_id:
+                self.report_watching = None
+
+    def send_report(self, request):
+        """REPORT: the report is made and sent in a thread of its own (it takes seconds); the page shows the state
+        field report: sending, then sent (its code), saved (the Desktop, no server) or failed."""
+        with self.lock:
+            if self.report_busy:
+                self.log('netplay: REPORT while a report is being made (ignored)')
+                return
+            self.report_busy = True
+        self.state.stick(report={'state': 'sending'})
+        threading.Thread(target=self.report_main, args=(request,), name='netplay-report', daemon=True).start()
+
+    def report_main(self, request):
+        from . import report
+        try:
+            sources = self.report_sources()
+            if sources is None:
+                result = {'state': 'failed', 'why': 'This X4 cannot make a report here: open the log folder instead.'}
+            else:
+                game = self.game_now or {}
+                meta = {'release': self.config.release, 'game': game.get('game_id') or '', 'slot': game.get('slot') or 0,
+                        'kind': request.about or 'manual', 'note': report.clean_note(request.text),
+                        'phase': self.state.phase, 'desync_tick': self.desync_tick,
+                        'others_reported': sorted(self.others_reported)}
+                master, _note = self.master()
+                outcome = report.make_and_send(sources, meta, names=request.on, master=master,
+                                               master_url=self.config.master_url or '', log=self.log,
+                                               errors=master_error_types(self.net))
+                result = self.report_result(outcome)
+        except Exception as error:   # noqa: BLE001 - the page must hear of it
+            import traceback
+            self.log(f'netplay: the report failed: {type(error).__name__}: {error}\n' + traceback.format_exc()[-1500:])
+            result = {'state': 'failed', 'why': f'The report could not be made ({type(error).__name__}).'}
+        finally:
+            with self.lock:
+                self.report_busy = False
+        self.state.stick(report=result)
+
+    def report_result(self, outcome):
+        """The page's state field report for a report.Outcome."""
+        what = outcome.manifest.summary() if outcome.manifest else ''
+        if outcome.state == 'sent':
+            self.report_code = outcome.code
+            try:
+                self.backend.clipboard_set(outcome.code)
+            except Exception:   # noqa: BLE001 - Copy on the page does it again
+                pass
+            if outcome.others:
+                self.others_seen(outcome.others)
+            return {'state': 'sent', 'code': outcome.code, 'what': what,
+                    'linked': bool((self.game_now or {}).get('game_id'))}
+        return {'state': 'saved', 'path': outcome.path, 'name': Path(outcome.path).name, 'what': what,
+                'why': outcome.why}
+
+    # automatic reports (report.queue_report / send_queue): after every game, on by default, never during play
+    AUTO_SEND_POLL_S = 300         # the queue is looked at this often (and at once after a game)
+    AUTO_ERROR_GAP_S = 600         # at most one automatic report of a failed host or join in this long
+    AUTO_NOTICE = ('X4 Online sends its game logs (no saves, no personal data) to the developers after each game, '
+                   'to fix bugs. Settings: Send logs automatically.')
+
+    def start_auto_reports(self):
+        """The player's setting (on unless turned off), the page's notice once per release, the last auto report's
+        code, and the sender of the queue."""
+        from . import report
+        folder = self.report_folder()
+        self.report_settings = report.load_settings(folder)
+        if os.environ.get(AUTO_REPORTS_VARIABLE, '').strip() == '0':   # a developer's test rig: by hand only
+            self.report_settings['auto'] = False
+        self.auto_error_at = 0.0
+        self.auto_wake = threading.Event()
+        self.auto_sending = False
+        if folder is None:   # a launcher without logs to send: no setting, no notice
+            return
+        self.publish_report_auto()
+        if folder is not None:
+            threading.Thread(target=self.auto_sender, name='netplay-auto-report', daemon=True).start()
+
+    def publish_report_auto(self):
+        settings = self.report_settings
+        notice = settings['notice_release'] != str(self.config.release)
+        self.state.stick(report_auto={'on': settings['auto'], 'notice': notice,
+                                      'text': self.AUTO_NOTICE if notice else None})
+        last = settings.get('last')
+        if isinstance(last, dict) and last.get('code'):
+            self.state.stick(report_last={'code': str(last['code']), 'kind': str(last.get('kind') or ''), 'auto': True})
+
+    def set_auto_reports(self, on):
+        """AUTOREPORT|0/1: the page's "Send logs automatically" (and the notice counts as seen)."""
+        from . import report
+        self.report_settings['auto'] = bool(on)
+        self.report_settings['notice_release'] = str(self.config.release)
+        report.save_settings(self.report_folder(), self.report_settings)
+        self.log(f'netplay: automatic reports {"on" if on else "off"}')
+        self.publish_report_auto()
+        self.auto_wake.set()
+
+    def seen_report_notice(self):
+        from . import report
+        self.report_settings['notice_release'] = str(self.config.release)
+        report.save_settings(self.report_folder(), self.report_settings)
+        self.publish_report_auto()
+
+    def playing(self):
+        """A game runs on this PC now (this flow's session, or the backend's: the Steam helper's mirrored lobby)."""
+        if self.session_started.is_set() and not self.session_over.is_set():
+            return True
+        busy = getattr(self.backend, 'playing', None)
+        try:
+            return bool(busy()) if callable(busy) else False
+        except Exception:   # noqa: BLE001 - unknown: not now
+            return True
+
+    def auto_report(self, kind, wait=False):
+        """An automatic report of what just happened (a game's end, a failed host or join): collected now (the game
+        folder is fresh) into the queue, sent when nobody plays. Nothing when the player turned it off."""
+        from . import report
+        settings = getattr(self, 'report_settings', None)
+        sources = self.report_sources()
+        if not settings or not settings['auto'] or sources is None:
+            return None
+        if kind == 'error':
+            if time.time() - self.auto_error_at < self.AUTO_ERROR_GAP_S:
+                return None
+            self.auto_error_at = time.time()
+        game = self.game_now or {}
+        meta = {'release': self.config.release, 'game': game.get('game_id') or '', 'slot': game.get('slot') or 0,
+                'kind': kind, 'note': '', 'phase': self.state.phase, 'desync_tick': self.desync_tick,
+                'others_reported': sorted(self.others_reported)}
+
+        def make():
+            report.low_priority()
+            try:
+                report.queue_report(sources, meta, self.config.master_url or '', log=self.log)
+            except Exception as error:   # noqa: BLE001 - an automatic report never disturbs the game
+                self.log(f'netplay: the automatic report was not made: {type(error).__name__}: {error}')
+            self.auto_wake.set()
+        if wait:
+            make()
+        else:
+            threading.Thread(target=make, name='netplay-auto-make', daemon=True).start()
+        return True
+
+    def game_over(self, result, run_dir=None):
+        """The backend: a session ended and its folder is complete (summary.json, the X4 logs)."""
+        from . import report
+        kind = report.game_end_kind(result, run_dir)
+        queued = self.auto_report(kind, wait=True)
+        self.log(f'netplay: the game ended ({kind}): automatic report ' + ('queued' if queued else 'off'))
+        if queued:   # sent now: this launcher may end in a moment (a queued one goes with the next start)
+            try:
+                self.send_auto_queue()
+            except Exception as error:   # noqa: BLE001 - the queue keeps it
+                self.log(f'netplay: automatic reports: {type(error).__name__}: {error}')
+
+    def auto_sender(self):
+        report_module = __import__(f'{__package__}.report', fromlist=['report'])
+        report_module.low_priority()
+        while True:
+            self.auto_wake.wait(self.AUTO_SEND_POLL_S)
+            self.auto_wake.clear()
+            try:
+                self.send_auto_queue()
+            except Exception as error:   # noqa: BLE001 - the sender lives on
+                self.log(f'netplay: automatic reports: {type(error).__name__}: {error}')
+
+    def send_auto_queue(self):
+        """The queue to the master once nobody plays (also queued reports of an earlier start; a player who turned
+        it off sends nothing, the queue waits and is dropped after a week)."""
+        from . import report
+        folder = self.report_folder()
+        if folder is None or not report.queued(folder) or self.playing() or self.auto_sending:
+            return []
+        if not self.report_settings['auto']:
+            report.send_queue(folder, None, log=self.log)   # only the drop of old ones
+            return []
+        self.auto_sending = True
+        try:
+            master, _note = self.master()
+            sent = report.send_queue(folder, master, log=self.log, errors=master_error_types(self.net),
+                                     may_send=lambda: not self.playing() and self.report_settings['auto'])
+        finally:
+            self.auto_sending = False
+        if sent:
+            code, entry = sent[-1]
+            self.report_settings['last'] = {'code': code, 'kind': (entry.get('meta') or {}).get('kind', ''),
+                                            'game': (entry.get('meta') or {}).get('game', ''), 'at': time.time()}
+            report.save_settings(folder, self.report_settings)
+            self.publish_report_auto()
+        return sent
+
     # what the jobs report
     def stalled(self, job):
         """A job's step made no progress for job.stall_limit seconds: the job is cancelled and let go (its thread may
@@ -1147,14 +1763,18 @@ class Flow:
             self.job = None
             self.handover = None
             self.handover_before = None
+            self.restarting = False
             plural = 's' if minutes != 1 else ''
             self.state.set('error', (f'X4 Online stopped waiting: {job.step_text} made no progress for {minutes} minute{plural}.',
                                      *self.help_lines(), 'Cancel to go back.'))
+        self.auto_report('error')
 
     def failed(self, job, lines):
         with self.lock:
             if self.job is job:
                 self.state.set('error', [*lines, 'Cancel to go back.'])
+        if not job.cancelled.is_set():
+            self.auto_report('error')
 
     def ended(self, job):
         with self.lock:
@@ -1182,6 +1802,7 @@ class Flow:
         """The backend: the session is over (its X4 closed); the job ends its game."""
         self.session_info['result'] = result
         self.session_over.set()
+        threading.Thread(target=self.show_saved_games, name='netplay-saved-games', daemon=True).start()
         job = self.job
         if job is not None:
             job.cancel()
@@ -1223,6 +1844,36 @@ class Flow:
         if not seen:
             return False, None
         return True, int(round(float(seen[2])))
+
+
+def site_pings(client, net, log=print):
+    """{region: round trip ms} to the master's relay sites (its health's relay_sites, each with a UDP echo), for the
+    master to run a relay-mode game where its slowest player is nearest (master/sites.py). {} when the master lists
+    none (a master before 1 Dec) or nothing answers; a site that does not answer is left out."""
+    nat = net.get('nat')
+    if nat is None or not callable(getattr(client, 'health', None)):
+        return {}
+    errors = (ValueError, TypeError, OSError) + master_error_types(net)
+    try:
+        listed = (client.health() or {}).get('relay_sites') or []
+        base = client.echo_address() if callable(getattr(client, 'echo_address', None)) else None
+    except errors:
+        return {}
+    out = {}
+    for site in listed[:8]:
+        if not isinstance(site, dict):
+            continue
+        region, host, port = site.get('region'), site.get('host') or (base[0] if base else ''), site.get('echo_port')
+        if not isinstance(region, str) or not host or not isinstance(port, int):
+            continue
+        try:
+            seen = nat.public_endpoint(host, echo_port=port)
+        except errors as error:
+            log(f'netplay: no echo from relay site {region}: {error}')
+            continue
+        if seen:
+            out[region] = int(round(float(seen[2])))
+    return out
 
 
 def lan_target(entry, net):
@@ -1317,6 +1968,10 @@ class Backend:
     def work_folder(self):
         """A folder of this run for a job's own files (the relay's allow list, the copies a host uploads)."""
         raise NotImplementedError
+
+    def report_sources(self):
+        """Where Send report takes its files from (report.Sources); None: this launcher cannot make one."""
+        return None
 
 
 def wait_until(predicate, timeout, step=0.05):

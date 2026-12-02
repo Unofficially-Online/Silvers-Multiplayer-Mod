@@ -48,7 +48,8 @@ class RecipeTests(unittest.TestCase):
     def test_recipes_the_relay_cannot_serve(self):
         bad = [(b'not json', 2, ()), (b'[]', 2, ()), (recipe(players=3), 2, ()), (recipe(open_slots=[2]), 2, ()),
                (recipe(window=(40, 1 << 24)), 2, ()), (recipe(window=(50, 50)), 2, ()),
-               (recipe(sets=['native_gate_tick_hz=45']), 2, ()), (recipe(sets=['native_gate_lookahead=adaptive']), 2, ()),
+               (recipe(sets=['native_gate_tick_hz=45']), 2, ()),
+               (recipe(open_slots=[2], sets=['native_gate_lookahead=adaptive']), 2, (2,)),
                (recipe(sets=['native_gate_lookahead=0']), 2, ()), (recipe(sets=['native_gate_wire_crypto=true']), 2, ()),
                (recipe(sets=['native_gate_peer_window=2']), 2, ()), (recipe(sets=[7]), 2, ()),
                (recipe().replace(b'x4ls-play-recipe', b'something-else'), 2, ())]
@@ -72,9 +73,50 @@ class RecipeTests(unittest.TestCase):
         self.assertIn('--tick-hz 30', text)   # relay_command names every rate but 60
 
 
+class AdaptiveRecipeTests(unittest.TestCase):
+    """The adaptive window on the master's relay (1 Dec): run when the host asks and the game can have it."""
+    def test_a_host_that_asks_gets_the_adaptive_relay(self):
+        settings = relays.recipe_settings(recipe(), 2, (), adaptive=True)
+        self.assertEqual((settings.adaptive, settings.lookahead, settings.tick_hz), (True, session.ADAPTIVE_KMAX, 30))
+        with tempfile.TemporaryDirectory() as folder:
+            run = Path(folder)
+            text = ' '.join(relays.relay_command(settings, 47210, 'a' * 32, run, '0.0.0.0', ['203.0.113.10'], run / 'allow.txt'))
+        for part in (f'--lookahead {session.ADAPTIVE_KMAX} --adaptive --adaptive-changes', '--adaptive-slack 1',
+                     '--adaptive-pilot-max 10', '--stall-drop-ms 15000', '--keep-going', '--observe'):
+            self.assertIn(part, text)
+        self.assertNotIn('--lookahead 1 ', text + ' ')
+
+    def test_without_the_ask_or_with_drop_in_slots_the_window_stays_fixed(self):
+        for data, players, opened, asked in ((recipe(), 2, (), False), (recipe(players=3, open_slots=[3]), 3, (3,), True),
+                                            (recipe(sets=['native_gate_lookahead=2']), 2, (), True)):
+            settings = relays.recipe_settings(data, players, opened, adaptive=asked)
+            self.assertFalse(settings.adaptive)
+        mixed = recipe().replace(b'"mixed_platform": false', b'"mixed_platform": true')
+        self.assertFalse(relays.recipe_settings(mixed, 2, (), adaptive=True).adaptive)
+        # a recipe built adaptive runs it whether asked or not
+        self.assertTrue(relays.recipe_settings(recipe(sets=["native_gate_lookahead='adaptive'"]), 2, ()).adaptive)
+
+
+class SiteTests(unittest.TestCase):
+    def test_the_site_nearest_to_the_slowest_player(self):
+        from lockstep.master import sites
+        self.assertEqual(sites.choose(['eu', 'us'], [{'eu': 30, 'us': 120}, {'eu': 160, 'us': 90}]), 'us')
+        self.assertEqual(sites.choose(['eu', 'us'], [{'eu': 30, 'us': 30}]), 'eu')          # a tie: the first listed
+        self.assertEqual(sites.choose(['eu', 'us'], [{'eu': 30}, {}]), 'eu')               # unmeasured players do not count
+        self.assertIsNone(sites.choose(['eu'], [{}, {}]))
+        self.assertIsNone(sites.choose(['eu', 'us'], [{'eu': 30}, {'us': 40}]))           # nobody reaches both
+        self.assertEqual(sites.parse_site('EU-west=203.0.113.9'), ('eu-west', '203.0.113.9'))
+        for bad in ('eu', 'eu=host.example', '=1.2.3.4', 'eu=1.2.3.400'):
+            with self.assertRaises(ValueError):
+                sites.parse_site(bad)
+        for bad in ([], {'eu': 'x'}, {'eu': True}, {'EU!': 3}, {'eu': 99999}, {f'r{i}': 1 for i in range(9)}):
+            with self.assertRaises(ValueError):
+                sites.parse_pings(bad)
+
+
 class RelayGameTests(MasterCase):
-    def start_game(self, players=2, open_slots=(), present_ips=(PLAYER_IP,)):
-        game = self.host_game(players_max=players, open_slots=list(open_slots))
+    def start_game(self, players=2, open_slots=(), present_ips=(PLAYER_IP,), **fields):
+        game = self.host_game(players_max=players, open_slots=list(open_slots), **fields)
         self.assertEqual(self.upload(game, 'play-recipe.json', recipe(players=players, open_slots=open_slots)).status, 200)
         tickets = {}
         for ip in present_ips:
@@ -91,6 +133,7 @@ class RelayGameTests(MasterCase):
         self.assertEqual(start['mode'], 'relay')
         relay = start['relay']
         self.assertEqual(relay['host'], '127.0.0.1')
+        self.assertNotIn('adaptive', relay)   # a host that did not ask (an older release) gets the fixed window
         self.assertTrue(self.relay_ports[0] <= relay['port'] <= self.relay_ports[1])
         self.assertEqual(self.call('GET', '/api/v1/health').json['relays'], 1)
         running = self.master.games[game['game_id']].relay
@@ -109,6 +152,36 @@ class RelayGameTests(MasterCase):
         finally:
             for client in clients:
                 client.close()
+
+    def test_an_adaptive_game_says_so_in_its_start_and_runs_protocol_5(self):
+        game, tickets, start = self.start_game(adaptive=True)
+        self.assertIs(start['relay'].get('adaptive'), True)
+        running = self.master.games[game['game_id']].relay
+        self.assertTrue(running.settings.adaptive)
+        self.assertIn('--adaptive', relays.relay_command(running.settings, 1, 'a' * 32, running.run_dir, '127.0.0.1', [], 'x'))
+
+    def test_a_drop_in_game_of_a_host_that_asks_takes_a_measured_window(self):
+        game, tickets, start = self.start_game(players=2, open_slots=(2,), present_ips=(), adaptive=True, pings={'local': 150})
+        relay = start['relay']
+        self.assertNotIn('adaptive', relay)                       # protocol 4: the hot join path
+        self.assertEqual(relay['lookahead'], session.window_for_rtt(150))
+        running = self.master.games[game['game_id']].relay
+        text = ' '.join(relays.relay_command(running.settings, 1, 'a' * 32, running.run_dir, '127.0.0.1', [], 'x'))
+        self.assertIn(f'--lookahead {session.window_for_rtt(150)}', text)
+        self.assertIn('--join', text)
+
+    def test_the_relay_site_is_listed_measured_and_named_in_the_start(self):
+        health = self.call('GET', '/api/v1/health').json
+        self.assertEqual([site['region'] for site in health['relay_sites']], ['local'])
+        game = self.host_game(players_max=2, pings={'local': 41})
+        self.assertEqual(self.master.games[game['game_id']].players[1].pings, {'local': 41.0})
+        joined = self.join(game).json
+        bad = self.call('POST', f'/api/v1/games/{game["game_id"]}/ready', {'ticket': joined['ticket'], 'pings': {'local': -1}},
+                        ip=PLAYER_IP)
+        self.assertEqual(bad.status, 400)
+        self.assertEqual(self.call('POST', f'/api/v1/games/{game["game_id"]}/ready',
+                                   {'ticket': joined['ticket'], 'pings': {'local': 120, 'far-away': 30}}, ip=PLAYER_IP).status, 200)
+        self.assertEqual(self.master.choose_site(self.master.games[game['game_id']]), ('local', None))
 
     def test_a_new_address_of_a_player_is_added_to_the_allow_file(self):
         game, tickets, start = self.start_game()

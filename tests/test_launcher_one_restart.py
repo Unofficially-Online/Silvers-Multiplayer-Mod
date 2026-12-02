@@ -166,7 +166,7 @@ class Case(unittest.TestCase):
     def run_lobby(self, kit, request, net=None, master_url=None, timeout=3, game=None, page_first=False):
         """x4ls lobby --request: its flow and wait_for_start with a QuietLobbyGame; (game, logs, start or None)."""
         logs = []
-        o = lobby.LobbyOptions(lane=1, page_first=page_first)
+        o = lobby.LobbyOptions(lane=1, page_first=page_first, runs=self.root / 'local' / 'runs')   # reports: here
         o.request = request
         o.lobby_timeout = timeout
         o.master_url = master_url
@@ -256,8 +256,12 @@ class SteamHost(Case):
         self.assertEqual([(entry['players'], entry['beside'], entry['steam_x4_open']) for entry in self.made],
                          [(3, True, True)])                                  # beside the Steam-started X4, which was open
         preparing = [lines for phase, lines, _fields in seen if phase == 'preparing']
-        self.assertTrue(any('about 2 minutes' in ' '.join(lines) and 'X4 stays here' in ' '.join(lines)
-                            for lines in preparing), seen)
+        self.assertTrue(any(lines[0] == netkit.second_x4_text('a new game for 3 players') and 'X4 stays here' in lines[1]
+                            for lines in preparing), seen)   # said before the second X4 starts
+        restart = [(lines, fields) for phase, lines, fields in seen if phase == 'restart'][-1]
+        self.assertEqual(restart[0][:2], (netkit.GAME_READY_TEXT,
+                                          'X4 will restart into the multiplayer profile to host the game "Friday".'))
+        self.assertEqual(restart[1]['quit_after'], netplay.RESTART_COUNTDOWN_S)
         self.assertEqual(self.notices, [])                                   # no notice: X4 itself shows the progress
         game, logs, _start, _flow = self.run_lobby(kit, request)
         self.assertEqual(len(game.launched), 1)                              # the lobby found the session: one X4
@@ -271,7 +275,11 @@ class SteamHost(Case):
         self.assertTrue(fakes.wait_for(lambda: helper.flow.state.phase == 'restart'))
         _stamp, _phase, lines, fields = helper.flow.state.view()
         self.assertEqual(fields['quit_after'], steamplay.CLOSE_NOTICE_S)    # read before X4 closes
-        self.assertIn('about 2 minutes, with X4 closed', lines[0])
+        self.assertEqual(lines[0], 'X4 will restart into the multiplayer profile to host the game "Friday".')
+        self.assertEqual(lines[1:3], ('X4 closes first: this PC has less than 6 GB of memory free for a second X4.',
+                                      'Then a second X4 prepares and saves a new game for 4 players (about 2 minutes); a '
+                                      'small window says so.'))
+        self.assertEqual((fields['restart_for'], fields['restart_cancel']), ('alone', True))   # Cancel: X4 stays
         self.assertEqual(self.made, [])                                      # nothing while the Steam X4 runs
         request, before = helper.flow.take_handover_with()
         self.x4_open[0] = False
@@ -279,7 +287,7 @@ class SteamHost(Case):
         self.assertEqual([(entry['players'], entry['beside'], entry['steam_x4_open']) for entry in self.made],
                          [(4, False, False)])
         self.assertEqual([(notice.shown, notice.closed) for notice in self.notices], [(True, True)])
-        self.assertIn('preparing a new game for 4 players', self.notices[0].text)
+        self.assertIn('a second X4 to prepare and save a new game for 4 players', self.notices[0].text)
         self.assertEqual(self.started_requests, ['HOST|0|4|Friday'])
         # the player's X4 closed once, and an X4 of the capture came and went meanwhile, announced
         self.assertEqual(self.restarts(self.helper_logs), 2)
@@ -293,7 +301,7 @@ class SteamHost(Case):
         helper = self.helper(kit, make=fails)
         helper.flow.request('HOST|0|2|Friday')
         self.assertTrue(fakes.wait_for(lambda: helper.flow.state.phase == 'restart'))
-        self.assertIn('preparing it beside X4 did not work', helper.flow.state.lines[0])
+        self.assertIn('preparing it beside X4 did not work', ' '.join(helper.flow.state.lines))
         request, before = helper.flow.take_handover_with()
         self.assertIsNotNone(before)
         self.x4_open[0] = False
@@ -335,7 +343,7 @@ class SteamJoin(Case):
         kit = netkit.Kit(fakes.release_kit(self.root / 'host' / 'kit'))
         backend = fakes.FakeBackend(self.root / 'host' / 'work', host_files=files)
         config = netplay.FlowConfig(kit=kit, release=kit.release, master_url=MASTER_URL, port=fakes.free_port_pair(),
-                                    load_wait=20)
+                                    load_wait=20, auto_start=True)   # a rig's host: the full game starts
         host = netplay.Flow(config, backend, net=fakes.network(master, fakes.FakeNat(reachable=False)), log=lambda text: None)
         self.flows.append(host)
         host.request(f'HOST|1|{players}|Friday')
@@ -350,6 +358,9 @@ class SteamJoin(Case):
         self.assertEqual(request, 'JOINCODE|K7QX-3FNA')
         downloads = len(master.called('download'))
         self.assertEqual((downloads, len(self.builds)), (3, 1))             # fetched and built while the Steam X4 ran
+        game_row = next(iter(master.games.values()))
+        self.assertTrue(fakes.wait_for(lambda: game_row['away']))           # the host's page: 'X4 restarting' meanwhile
+        self.assertEqual([(row['slot'], row['step']['what']) for row in game_row['away']], [(2, 'restart')])
         self.assertEqual(len(master.called('leave')), 1)                   # its slot given back before X4 closed
         game, logs, start, _flow = self.run_lobby(kit, request, net=fakes.network(master), master_url=MASTER_URL,
                                                   timeout=20)
@@ -380,7 +391,7 @@ class MultiplayerProfile(Case):
 
     def page(self, kit):
         logs = []
-        o = lobby.LobbyOptions(lane=1)
+        o = lobby.LobbyOptions(lane=1, runs=self.root / 'local' / 'runs')
         game = QuietLobbyGame(self.root / 'page', logs.append, o)
         backend = netlobby.LobbyBackend(o, kit, game, self.root / 'run', logs.append)
         backend.installed_dlcs = lambda: None
@@ -716,8 +727,13 @@ class Play(unittest.TestCase):
 
             def read(self):
                 return {'play': {'x': {}}}
-        steamplay.uninstall(self.kit, setup=Setup(), lanes=lanes, shutdown=lambda log: calls.append('shutdown'))
-        self.assertEqual(calls, ['undo', 'shutdown', 'undo'])               # Steam closed so its old options stay out
+
+            def leftovers(self):
+                return [] if self.tries > 1 else [('x', 'play')]
+        steamplay.uninstall(self.kit, setup=Setup(), lanes=lanes, shutdown=lambda log: calls.append('shutdown') or True,
+                            restart=lambda log: calls.append('restart'))
+        # Steam closed so its old options stay out, and started again
+        self.assertEqual(calls, ['undo', 'shutdown', 'undo', 'restart'])
 
 
 class SteamSwitch(Case):
@@ -728,7 +744,7 @@ class SteamSwitch(Case):
         (kit.root / 'kit-manifest.json').write_text('{}')
         (kit.root / 'helper.pyw').write_text('')
         logs = []
-        o = lobby.LobbyOptions(lane=1)
+        o = lobby.LobbyOptions(lane=1, runs=self.root / 'local' / 'runs')
         game = QuietLobbyGame(self.root / 'page', logs.append, o)
         backend = netlobby.LobbyBackend(o, kit, game, self.root / 'run', logs.append)
         with mock.patch.object(netlobby.netkit, 'beside_fits', lambda: True), \

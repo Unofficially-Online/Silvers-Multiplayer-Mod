@@ -737,6 +737,15 @@ if cfg.native_gate_chat and wire3 then
   DebugError('[X4LAN] NATIVE_GATE ERROR CHAT_MISSING native_gate_chat without ui/native_gate_chat.lua: no chat in this session')
  end
 end
+-- The sync view (native_gate_sync_view, ON BY DEFAULT; the overlay file X4LAN_SYNCVIEW, docs/NETPLAY.md "Sync view"):
+-- PRESENTATION ONLY. The Multiplayer session page's "Sync & network" section and the Ctrl+Shift+S overlay read the gate's
+-- counters and the relay's NGSYNC (gate.sync_view); nothing of the simulation reads them. native_gate_sync_view =
+-- {overlay = true} shows the overlay from the start (showcase, streaming).
+if cfg.native_gate_sync_view~=false and X4LAN_SYNCVIEW and X4LAN_SYNCVIEW.start then
+ local version=type(cfg.release_version)=='string' and cfg.release_version or nil   -- a release's config.lua (absent: the name only)
+ pcall(X4LAN_SYNCVIEW.start,{cfg=cfg,gate=gate,slot=tonumber(cfg.slot:sub(2)),clients=clients,
+  release=version and ('X4 Online '..version) or 'X4 Online'})
+end
 if cfg.native_gate_hit_claims=='carry' then
  local core=assert(X4LAN_INPUT_MUX_CORE,'input multiplexer core missing (ui/native_gate_inputs_core.lua)')
  input_section('hits','hits',core.hit_carrier({slot=tonumber(cfg.slot:sub(2)),script=cfg.native_gate_hit_claims_script,
@@ -1055,7 +1064,7 @@ end
 ticklog.watcher=X4LAN_NATIVE_GATE_DEFAULTS and X4LAN_NATIVE_GATE_DEFAULTS.watcher()
 -- Modules whose status the frame does not poll (written at the stop only): read for the watcher every 600 ticks, no row.
 ticklog.watched={{'native_gate_engine_refresh_rng','engine_refresh_rng_status','ENGINE_REFRESH_RNG'},
- {'native_gate_build_rng','build_rng_status','BUILD_RNG'},{'native_gate_highway_players','highway_players_status','HIGHWAY_PLAYERS'},{'native_gate_pilot_travel','pilot_travel_status','PILOT_TRAVEL'},{'native_gate_turret_assist','turret_assist_status','TURRET_ASSIST'},{'native_gate_cover_slots','cover_slots_status','COVER_SLOTS'},{'native_gate_portable_math','portable_math_status','PORTABLE_MATH'},
+ {'native_gate_build_rng','build_rng_status','BUILD_RNG'},{'native_gate_highway_players','highway_players_status','HIGHWAY_PLAYERS'},{'native_gate_pilot_travel','pilot_travel_status','PILOT_TRAVEL'},{'native_gate_ship_bodies','ship_bodies_status','SHIP_BODIES'},{'native_gate_turret_assist','turret_assist_status','TURRET_ASSIST'},{'native_gate_cover_slots','cover_slots_status','COVER_SLOTS'},{'native_gate_portable_math','portable_math_status','PORTABLE_MATH'},
  {'native_gate_safe_pos_order','safe_pos_order_status','SAFE_POS_ORDER'},
  {'native_gate_exact_reciprocal','exact_reciprocal_status','EXACT_RECIPROCAL'},{'native_gate_fp_env','fp_env_status','FP_ENV'},
  {'native_gate_decimal','decimal_status','DECIMAL'},{'native_gate_macro_arena','macro_arena_status','MACRO_ARENA'},
@@ -1250,6 +1259,15 @@ do
  local armed,said,again,tries,made,skipped,prepared=nil,nil,nil,0,{},nil,nil
  -- The milestone saves below (native_gate_milestones) take the same gate save: one is armed at a time.
  function ticklog.periodic_busy() return armed~=nil end
+ -- The autosave interval in ticks (nil: off). A player's choice on the Multiplayer session page changes it on every
+ -- client at one agreed tick (ticklog.set_save_every, from the person's save request path below); one armed finishes.
+ function ticklog.save_every_now() return every end
+ function ticklog.periodic_on() return every~=nil or armed~=nil end
+ function ticklog.set_save_every(ticks,tick)
+  assert(ticks==nil or (type(ticks)=='number' and ticks%1==0 and ticks>=300),'autosave: whole ticks >= 300 or nil')
+  every=ticks;again,tries=nil,0
+  ticklog.write('PERIODIC_SAVE every='..tostring(every or 'off')..' at='..tostring(tick))
+ end
  function ticklog.periodic_save(tick)
   if not (gate.save_arm and gate.save_result) then
    if not said then said=true;ticklog.write('PERIODIC_SAVE unavailable at='..tick..' (this gate has no periodic save)') end
@@ -1269,7 +1287,7 @@ do
    end
    armed=nil
   end
-  if armed then return end
+  if armed or not every then return end
   local T=(math.floor((tick+1)/every)+1)*every   -- the next multiple of N past tick+1
   if again and again<=tick+1 then again=nil;tries=0 end
   if again and again<T then T=again end
@@ -1349,13 +1367,18 @@ end
 -- K is at most the stride (below 2: full captures). Tick 1 stays a full capture. A hot join's save tick T (every client of the
 -- session applied its SAVE_AT) finishes the open cycle at T, so the state the join package takes is complete; the joiner,
 -- whose first frame comes after the cycle's first tick, opens no cycle until the next one, like the session.
+-- With native_gate_world_hash_join (every play session with an open drop-in slot) the join's own capture at T+1 stays a full
+-- capture of one tick on the session and the joiner (census_compare.py --tick T+1, and the joiner's census table takes the
+-- session's created rows there): a cycle is never open at T+1 (the session finished it at T, the joiner opened none), and when
+-- T+1 is a cycle's first tick neither side opens that cycle (its stride tick publishes nothing; the T+1 state stands until the
+-- next cycle). So the periodic census reads in parts in hosted games too; only the join pays one full read.
 -- ticklog.spread: the effective K; ticklog.spread_open: a cycle is being read (frame() is at LuaJIT's upvalue limit).
 do
  local k=cfg.native_gate_world_hash_spread
  if k~=nil and k~=false then
   assert(type(k)=='number' and k%1==0 and k>=2 and k<=18000 and cfg.native_gate_world_hash_stride,
    'native_gate_world_hash_spread must be a tick count 2..18000, with native_gate_world_hash_stride')
-  for _,key in ipairs({'native_gate_world_rolling_slices','native_gate_world_hash_join','native_gate_world_nav_stride','native_gate_world_pages_window',
+  for _,key in ipairs({'native_gate_world_rolling_slices','native_gate_world_nav_stride','native_gate_world_pages_window',
    'native_gate_world_trace_ticks','native_gate_motion_watch_zones','native_gate_hybrid','native_gate_world_static'}) do
    assert(cfg[key]==nil or cfg[key]==false,'native_gate_world_hash_spread does not combine with '..key..' (it needs captures of one tick)')
   end
@@ -1365,10 +1388,11 @@ do
  end
 end
 -- The plan of tick (pure; the spread tests in tests/): first, publish and finish (true at a join's save tick) of the
--- part this client reads at tick, or nil: none before a cycle's first tick, and none in a cycle this client did not open (a
--- joiner's first frame after the first tick) or already published (a save tick finished it).
-function X4LAN_WORLD_SPREAD_PLAN(tick,stride,k,open,save)
- if not k or tick<2 then return nil end
+-- part this client reads at tick, or nil: none before a cycle's first tick, none in a cycle this client did not open (a
+-- joiner's first frame after the first tick) or already published (a save tick finished it), and none at a full capture's
+-- tick (full: the join capture at T+1, native_gate_world_hash_join).
+function X4LAN_WORLD_SPREAD_PLAN(tick,stride,k,open,save,full)
+ if not k or tick<2 or full then return nil end
  local publish=tick+(stride-tick%stride)%stride
  local first=math.max(2,publish-k+1)
  if tick<first or not (tick==first or open) then return nil end
@@ -1376,8 +1400,10 @@ function X4LAN_WORLD_SPREAD_PLAN(tick,stride,k,open,save)
 end
 -- The part of tick: the summary when this tick publishes the cycle, else nil.
 function ticklog.world_spread(tick)
+ local full=join_client~=nil and join_client.capture_at~=nil and join_client.capture_at(tick)
  local first,publish,finish=X4LAN_WORLD_SPREAD_PLAN(tick,cfg.native_gate_world_hash_stride,ticklog.spread,ticklog.spread_open,
-  join_client~=nil and join_client.save_ticks~=nil and join_client.save_ticks[tick])
+  join_client~=nil and join_client.save_ticks~=nil and join_client.save_ticks[tick],full)
+ if full then ticklog.spread_open=false end   -- the full capture of this tick drops an open cycle (none in a session)
  if not first then return nil end
  local started=profile and gate.qpc_us()
  local result,why=gate.world_capture_spread(tick,first,publish,finish and 1 or 0,world_hash_schema=='WORLD_IMPORTED_2' and 2 or 1)
@@ -4573,7 +4599,7 @@ function pilot_view.arm_ui_replay(slot,window)
     ticklog.loud('UI_BUILD_LOADOUT_EMPTY','macro='..tostring(macro)..' why='..tostring(ok and 'no loadout' or l),false)   -- the scripted plan gets an empty loadout
     return ffi.new('UILoadout2')
    end}
-  local B=bcore.session{gate=gate,C=ffi.C,env=_G,log=ticklog.write,mask=mask,replay=S,own_slot=slot,factions=not coop,notify=function(text) ffi.C.ShowInfoLine(text,4) end,present=present,
+  local B=bcore.session{gate=gate,C=ffi.C,env=_G,log=ticklog.write,mask=mask,replay=S,own_slot=slot,slot_ships=slot_ships,factions=not coop,notify=function(text) ffi.C.ShowInfoLine(text,4) end,present=present,
    local_mark=gate.runtime_ids_probe,script=bcore.script(bplan,window[1],btools),fund=fund and {tick=window[1]-4,amount=fund} or nil,
    menus=function() return type(Menus)=='table' and Menus or {} end}
   pilot_view.ui_build=B
@@ -4693,8 +4719,9 @@ end
 -- One local for the whole block (M) and one for its numbers (K): the main chunk is near LuaJIT's 200 locals.
 do
  local M={spec=cfg.native_gate_milestones,cont=cfg.native_gate_continue,hz=tonumber(cfg.native_gate_tick_hz) or 60,
-  watch={},queue={},made={},heard={},owners={},requests={},own=tonumber(tostring(cfg.slot or ''):match('^p(%d)$')) or 1}
- local K={DELAY=5,DELAY_PLAYER=2,LEAD=60,GAP=90,AGAIN=300,TRIES=90,WALK_TRIES=20,PREPARE=25,ASK_GAP=300}
+  watch={},queue={},made={},heard={},owners={},requests={},settings={},own=tonumber(tostring(cfg.slot or ''):match('^p(%d)$')) or 1}
+ local K={DELAY=5,DELAY_PLAYER=2,LEAD=60,GAP=90,AGAIN=300,TRIES=90,WALK_TRIES=20,PREPARE=25,ASK_GAP=300,
+  AUTOSAVE_MINUTES={[5]=true,[10]=true,[15]=true,[20]=true,[30]=true,[60]=true}}
  M.K=K
  function M.word(text) return type(text)=='string' and text:match('^[A-Za-z0-9_]+$')~=nil end
  if M.spec~=nil then
@@ -4782,7 +4809,10 @@ do
   if not q.failed then q.failed=true;ticklog.loud(kind..'_FAILED',row,false)
   elseif again then ticklog.write('WARN '..kind..'_RETRY '..row)
   else ticklog.loud(kind..'_GAVE_UP',row,false) end
-  if q.kind=='player' and q.slot==M.own and not again then ticklog.notice('the game could not be saved ('..tostring(why)..')') end
+  if q.kind=='player' and q.slot==M.own and not again then
+   ticklog.notice('the game could not be saved ('..tostring(why)..')')
+   if M.mine and M.mine.label==q.label then M.mine.state='failed' end
+  end
  end
  -- Every mission of the world in the mission manager's order: {id=<decimal>, type=<its main type or '-'>}. The stock
  -- readers (the UI replay keeps them in X4LAN_UI_REPLAY_STOCK; the globals are wrapped to a client's own list): the same
@@ -4810,6 +4840,17 @@ do
   local tail=type(state)=='string' and state:match('^v2|[^|]*|(.*)$') or ''
   for k,hex in tail:gmatch('(%d+):(%x+)') do out[tonumber(k)]=string.format('%.0f',tonumber(hex,16)) end
   return out
+ end
+ -- Slot k's chat name (the name its player chose: native_gate_chat_name or /name; the chat section's, which every client
+ -- has once that player told it), percent-encoded; '-' for none or the default "Player k". A continued game gives each
+ -- returning player its own slot by it (src/lockstep/launcher/savedgames.py).
+ function M.chat_name(k)
+  local chat,core=X4LAN_CHAT,X4LAN_CHAT_CORE
+  if type(chat)~='table' or type(core)~='table' or type(chat.section)~='table' then return '-' end
+  local name=type(chat.section.names)=='table' and chat.section.names[k] or nil
+  if name==nil and k==M.own then name=chat.name end
+  if type(name)~='string' or name=='' or name==core.default_name(k) then return '-' end
+  return core.pct(name)
  end
  function M.slot_rows(name,T,tick)
   local actives,missions=M.actives(),nil
@@ -4839,7 +4880,7 @@ do
    end
    ticklog.write('SAVE_SLOT name='..name..' tick='..T..' slot='..k..' player='..tostring(player or '-')..' ship='..
     (type(runtime)=='number' and string.format('%.0f',runtime) or '-')..' walking='..(walks and 1 or 0)..' inventory='..inventory..
-    ' research='..research..' active='..active..' at='..tick)
+    ' research='..research..' active='..active..' chat='..M.chat_name(k)..' at='..tick)
   end
  end
  function M.snapshot(name,T,tick)
@@ -4872,6 +4913,15 @@ do
    if not M.said_off then M.said_off=true;ticklog.notice('saving is off in this game (a Linux PC or open slots)') end
    return true
   end
+  if file=='autosave' then   -- not a save: the autosave interval of every player (name 'off' or 'm<minutes>')
+   local label=tostring(name or '')
+   local minutes=tonumber(label:match('^m(%d+)$'))
+   if label~='off' and not (minutes and K.AUTOSAVE_MINUTES[minutes]) then return false end
+   local ok,why=M.raise({slot=tostring(M.own),file='autosave',name=label},from)
+   ticklog.write('AUTOSAVE asked from='..tostring(from)..' every='..label..' slot='..M.own..' ok='..tostring(ok)..(ok and '' or ' why='..tostring(why))..' at='..tick)
+   if not ok then ticklog.notice('the autosave could not be changed now ('..tostring(why)..')') end
+   return true
+  end
   if M.asked and tick-M.asked<K.ASK_GAP then
    ticklog.write('PLAYER_SAVE refused why=asked from='..tostring(from)..' at='..tick);ticklog.notice('a save is already on its way');return true
   end
@@ -4879,18 +4929,53 @@ do
   if not file:match('^[%w_]+$') or #file>32 then file='save' end
   local label=tostring(name or file):gsub('[^%w_%-]','_'):gsub('^_+',''):sub(1,40)
   if label=='' then label=file end
-  local params={slot=tostring(M.own),file=file,name=label}
-  local ok,why
-  local S=pilot_view.ui_replay
-  if from=='menu' and gate.ui_replay_local and gate.ui_replay_local()==1 then   -- a menu's call: the UI replay takes it as this client's click
-   ok,why=pcall(AddUITriggeredEvent,'X4LAN_Saves','Request',params)
-  elseif S and S.click then
-   ok,why=S.click(function() return AddUITriggeredEvent('X4LAN_Saves','Request',params) end)
-  else ok,why=false,'no_ui_replay' end
+  local ok,why=M.raise({slot=tostring(M.own),file=file,name=label},from)
   ticklog.write('PLAYER_SAVE asked from='..tostring(from)..' file='..file..' name='..label..' slot='..M.own..' ok='..tostring(ok)..
    (ok and '' or ' why='..tostring(why))..' at='..tick)
-  if ok then M.asked=tick;ticklog.notice('saving the game for every player...') else ticklog.notice('the game could not be saved now ('..tostring(why)..')') end
+  if ok then
+   M.asked=tick;M.mine={label=label,asked=tick,state='saving'}
+   ticklog.notice('saving the game for every player...')
+  else ticklog.notice('the game could not be saved now ('..tostring(why)..')') end
   return true
+ end
+ -- The request as this client's click (the UI replay's events family runs it on every client at its apply tick).
+ function M.raise(params,from)
+  local S=pilot_view.ui_replay
+  if (from=='menu' or from=='page') and gate.ui_replay_local and gate.ui_replay_local()==1 then   -- a menu's call: the UI replay takes it as this client's click
+   return pcall(AddUITriggeredEvent,'X4LAN_Saves','Request',params)
+  elseif S and S.click then
+   return S.click(function() return AddUITriggeredEvent('X4LAN_Saves','Request',params) end)
+  end
+  return false,'no_ui_replay'
+ end
+ -- What the Multiplayer session page shows: this client's last save request ({label, state='saving'|'saved'|'failed'}),
+ -- the autosave interval in minutes (nil: off) and whether saving works in this game.
+ function ticklog.save_status()
+  local every=ticklog.save_every_now and ticklog.save_every_now()
+  return {mine=M.mine,autosave=every and every/(60*M.hz) or nil,can=M.spec~=nil and M.spec.save==true}
+ end
+ -- An autosave change heard by every client at the same tick: applied at T (the person's save's rule for its tick).
+ function M.autosave_heard(h,tick)
+  local minutes=tonumber(h.label:match('^m(%d+)$'))
+  if h.label~='off' and not (minutes and K.AUTOSAVE_MINUTES[minutes]) then
+   ticklog.loud('AUTOSAVE_FAILED','why=value every='..h.label..' at='..tick,false);return
+  end
+  local c=M.ref.tick+math.max(0,math.ceil((h.age+K.DELAY_PLAYER-M.ref.time)*M.hz))
+  local T=math.max(c+K.LEAD,tick+1)
+  M.settings[#M.settings+1]={T=T,ticks=minutes and math.floor(minutes*60*M.hz+0.5) or nil,label=h.label,slot=h.slot}
+  ticklog.write('AUTOSAVE reached every='..h.label..' slot='..h.slot..' due='..T..' at='..tick)
+ end
+ function M.autosave_frame(tick)
+  while M.settings[1] and tick>=M.settings[1].T do
+   local s=table.remove(M.settings,1)
+   if not M.spec.save or not ticklog.set_save_every then
+    ticklog.write('AUTOSAVE refused why=off every='..s.label..' at='..tick)
+   else
+    ticklog.set_save_every(s.ticks,tick)
+    local who=X4LAN_CHAT and X4LAN_CHAT.section and X4LAN_CHAT.section.name_of and X4LAN_CHAT.section.name_of(s.slot) or ('Player '..s.slot)
+    ticklog.notice('Autosave '..(s.ticks and ('every '..s.label:sub(2)..' minutes') or 'off')..' ('..tostring(who)..')')
+   end
+  end
  end
  function M.hear(tick)
   local spec,queue,made=M.spec,M.queue,M.made
@@ -4898,6 +4983,7 @@ do
    local r=table.remove(M.requests,1)
    local slot,file,label=r.text:match('^(%d)|([%w_]+)|([%w_%-]+)$')
    if not slot or type(r.age)~='number' then ticklog.loud('PLAYER_SAVE_FAILED','why=request text='..r.text:sub(1,80)..' at='..tick,false)
+   elseif file=='autosave' then M.autosave_heard({slot=tonumber(slot),label=label,age=r.age},tick)
    else M.heard[#M.heard+1]={kind='player',slot=tonumber(slot),file=file,label=label,age=r.age} end
   end
   while #M.heard>0 do
@@ -4921,6 +5007,7 @@ do
     elseif not spec.save then
     elseif h.kind=='player' and busy then   -- one person's save at a time: the one on its way serves
      ticklog.write('PLAYER_SAVE dropped name='..name..' slot='..h.slot..' why=one_on_its_way at='..tick)
+    if h.slot==M.own and M.mine and M.mine.label==h.label and M.mine.state=='saving' then M.mine.state='joined' end
     elseif T-K.PREPARE<tick then
      ticklog.loud('MILESTONE_LATE','name='..name..' due='..c..' tick='..T..' at='..tick,'a save was heard too late to make it on every client (see the log)')
     else
@@ -4935,7 +5022,11 @@ do
   if q.kind=='player' then
    ticklog.write('PLAYER_SAVE saved name='..M.name_of(q)..' tick='..t..' file=mpsave/s'..t..'.xml.gz bytes='..bytes..' sha256='..sha..' ms='..ms..
     ' slot='..q.slot..' save='..q.file..' at='..tick)
-   if q.slot==M.own then ticklog.notice('game saved ('..q.label..')') end
+   if M.mine and M.mine.state=='joined' then M.mine.state='saved';M.mine.label=q.label;M.mine.tick=tonumber(t) end   -- another's save served
+   if q.slot==M.own then
+    ticklog.notice('game saved ('..q.label..')')
+    if M.mine and M.mine.label==q.label then M.mine.state='saved';M.mine.tick=tonumber(t) end
+   end
   else
    ticklog.write('MILESTONE_SAVE saved name='..q.name..' tick='..t..' file=mpsave/s'..t..'.xml.gz bytes='..bytes..' sha256='..sha..' ms='..ms..' at='..tick)
    ticklog.notice('milestone '..q.name..' saved')
@@ -4947,6 +5038,7 @@ do
    ticklog.write('MILESTONE_CLOCK first='..tick..' time='..string.format('%.17g',M.ref.time)..' hz='..M.hz..' save='..tostring(M.spec.save))
   end
   M.hear(tick)
+  M.autosave_frame(tick)
   local q=M.queue[1]
   if not q or tick<q.T-K.PREPARE then return end
   if q.armed then
@@ -5244,6 +5336,23 @@ local function pilot_frame(s,tick)
   pilot_view.stock_proposal=record
   if cfg.native_gate_pilot_capture and record then log('PILOT_STOCK_CAPTURE tick='..tick..' record='..record) end
  end
+ -- Test only (native_gate_flight_pose = N ticks): every slot ship's heading, attitude and speed, for checks that a
+ -- player's own controls turn that player's ship (docs/LAUNCHER.md "Own settings"). Read only.
+ if cfg.native_gate_flight_pose and gate.pilot_ship and tick%cfg.native_gate_flight_pose==0 then
+  local parts={}
+  for k=1,#cfg.native_gate_pilot_slots do
+   local runtime=gate.pilot_ship(k)
+   local object=runtime and ffi.new('UniverseID',runtime)
+   if object and ffi.C.IsComponentOperational(object) then
+    local p=ffi.C.GetObjectPositionInSector(object)
+    local speed=GetComponentData(ConvertStringToLuaID(string.format('%.0f',runtime)),'speed')
+    parts[#parts+1]=string.format('s%d=%.4f/%.4f/%.4f/%.1f/%.1f/%.1f/%.1f',k,p.yaw,p.pitch,p.roll,tonumber(speed) or -1,p.x,p.y,p.z)
+   else
+    parts[#parts+1]=string.format('s%d=-',k)
+   end
+  end
+  ticklog.write('FLIGHT_POSE tick='..tick..' '..table.concat(parts,' '))
+ end
  -- Scripted local input (native_gate_pilot_local_script): this client's own presentation ids.
  for _,e in ipairs(pilot_view.local_script and pilot_view.local_script[tick] or {}) do
   ticklog.write('PILOT_LOCAL_PRESS tick='..tick..' kind='..e[1]..' id='..string.format('0x%x',e[2])..' queued='..tostring(gate.pilot_stock_local(e[1],e[2],e[3])))
@@ -5282,8 +5391,11 @@ local function pilot_frame(s,tick)
     ticklog.loud('PILOT_NATIVE_REFUSED',row,not ticklog.said_load and 'loading a saved game is off during a session (x4ls continue starts one from a save)' or false)
     ticklog.said_load=true
    else
+    -- SETA: refused for every player, player 1 too (the session's game step is fixed; one player's SETA would set
+    -- everybody's game speed: lockstep_pilot_stock.h).
     ticklog.loud_every('PILOT_NATIVE_REFUSED',row,
      session_key and 'Multiplayer: no pause, save or load in a session - nothing happened' or
+     name=='TOGGLE_SETA_MODE' and 'Multiplayer: no SETA in a session, the game runs at one speed for every player - nothing happened' or
      'flight input '..tostring(name)..' is not shared yet - nothing happened',tonumber(at),90)
    end
   end
@@ -7203,6 +7315,13 @@ local function frame()
     'pilot travel refused '..tostring(gate.pilot_travel_status and gate.pilot_travel_status()))
    log('PILOT_TRAVEL_ARMED')
   end
+  -- Ships have physics bodies near every player as X4 gives them near its own: Ship slot 876's two "too far" answers
+  -- ask whether a player 2..N's ship is within 250 km, on every client alike (lockstep_ship_bodies.h). Before the load.
+  if cfg.native_gate_ship_bodies then
+   assert(cfg.native_gate_ship_bodies==true and gate.ship_bodies and gate.ship_bodies_status and gate.ship_bodies()==1,
+    'ship bodies refused '..tostring(gate.ship_bodies_status and gate.ship_bodies_status()))
+   log('SHIP_BODIES_ARMED')
+  end
   -- The turrets of a players 2..N's ship in "attack my current target" take that player's target, on every client alike
   -- (lockstep_turret_assist.h). Armed before the load.
   if cfg.native_gate_turret_assist then
@@ -8380,6 +8499,12 @@ local function frame()
       'faction present refused '..tostring(gate.faction_present_status and gate.faction_present_status()))
      log('FACTION_PRESENT_ARMED '..tostring(gate.faction_present_status()))
     end
+    -- Own companies: a player's own faction discovers the zone, sector and cluster its ship enters, as X4's player faction
+    -- does (lockstep_faction_present.h, fpres_discover; the same on every client).
+    if cfg.native_gate_faction_discover and gate.faction_discover then
+     assert(cfg.native_gate_faction_discover==true and gate.faction_discover(1)==1,'faction discover refused (needs faction_present)')
+     log('FACTION_DISCOVER_ARMED')
+    end
     -- A player's own company keeps its money as player 1's does (lockstep_company_accounts.h; a session default, Windows
     -- gate; it acts for the companies of factions mode only): X4 drops a ship's NPC account and pays what it earns to its
     -- owner only when that owner is X4's player faction, so player 2's sales stayed in its ship (30 Nov).
@@ -8411,6 +8536,15 @@ local function frame()
      if pilot_view.colours then pilot_view.colours.list=pilot_view.colour_list end
      log((armed and 'PLAYER_COLOURS_ARMED ' or 'PLAYER_COLOURS_REFUSED ')..(list and 'colours='..core.player_colour_hex(list) or 'why='..tostring(why))..' '..
       tostring(gate.player_colours_status and gate.player_colours_status()))
+    end
+    -- The HUD's boxes in every drawn frame (lockstep_hud_boxes.h; a session default with the colours, whose getElapsedTime
+    -- hook finds the target system's Lua; presentation only): the target system places its boxes once a step, the gate
+    -- moves them to each drawn frame's projections (user, 1 Dec: 'the square boxes around them' at 30 fps). Refused without
+    -- the colours: the boxes stay X4's, once a step.
+    if cfg.native_gate_hud_boxes and gate.hud_boxes then
+     assert(cfg.native_gate_hud_boxes==true,'hud boxes refused: native_gate_hud_boxes must be true')
+     local ok,why=gate.hud_boxes(1,X4LAN_UI_REPLAY_CORE.hud_boxes_chunk())
+     log((ok==1 and 'HUD_BOXES_ARMED ' or 'HUD_BOXES_REFUSED why='..tostring(why)..' ')..tostring(gate.hud_boxes_status and gate.hud_boxes_status()))
     end
     if cfg.native_gate_swarm_seed and gate.swarm_seed then
      assert(cfg.native_gate_swarm_seed==true and gate.swarm_seed(1)==1,
@@ -8958,6 +9092,7 @@ local function frame()
   if cfg.native_gate_build_rng then log('BUILD_RNG_STOP '..tostring(gate.build_rng_status())) end
   if cfg.native_gate_highway_players and gate.highway_players_status then log('HIGHWAY_PLAYERS_STOP '..tostring(gate.highway_players_status())) end
   if cfg.native_gate_pilot_travel and gate.pilot_travel_status then log('PILOT_TRAVEL_STOP '..tostring(gate.pilot_travel_status())) end
+  if cfg.native_gate_ship_bodies and gate.ship_bodies_status then log('SHIP_BODIES_STOP '..tostring(gate.ship_bodies_status())) end
   if cfg.native_gate_turret_assist and gate.turret_assist_status then log('TURRET_ASSIST_STOP '..tostring(gate.turret_assist_status())) end
   if cfg.native_gate_hud_weapons and gate.hud_weapons_status then log('HUD_WEAPONS_STOP '..tostring(gate.hud_weapons_status())) end
   if cfg.native_gate_anim_clock and gate.anim_clock_status then log('ANIM_CLOCK_STOP '..tostring(gate.anim_clock_status())) end
@@ -9210,6 +9345,7 @@ local function frame()
   if cfg.native_gate_company_accounts and gate.company_accounts_status then ticklog.status('COMPANY_ACCOUNTS',tick,gate.company_accounts_status,'company accounts status unavailable') end
   if cfg.native_gate_escort_present and gate.escort_present_status then ticklog.status('ESCORT_PRESENT',tick,gate.escort_present_status,'escort present status unavailable') end
   if cfg.native_gate_player_colours and gate.player_colours_status then ticklog.status('PLAYER_COLOURS',tick,gate.player_colours_status,'player colours status unavailable') end
+  if cfg.native_gate_hud_boxes and gate.hud_boxes_status then ticklog.status('HUD_BOXES',tick,gate.hud_boxes_status,'hud boxes status unavailable') end
   if cfg.native_gate_view_cameras and gate.view_cameras_status then ticklog.status('VIEW_CAMERAS',tick,gate.view_cameras_status,'view cameras status unavailable') end
   if (cfg.native_gate_pilot_present_sound or cfg.native_gate_sound_source or cfg.native_gate_computer_forward or cfg.native_gate_sound_play_scope or
       cfg.native_gate_ship_sound_context) and gate.player_sound_status then
@@ -9648,7 +9784,7 @@ local function frame()
  end
  if cfg.native_gate_gravidar_key_all or cfg.native_gate_gravidar_time_sync then ticklog.status('GRAVIDAR_KEY',tick,gate.gravidar_key_status) end
  if cfg.native_gate_fork_save then ticklog.fork_save(tick) end
- if cfg.native_gate_save_every then ticklog.periodic_save(tick) end
+ if ticklog.periodic_on and ticklog.periodic_on() then ticklog.periodic_save(tick) end
  if cfg.native_gate_milestones or cfg.native_gate_continue then ticklog.milestones(tick) end
  drain_gravidar_watch()
  if cfg.native_gate_ai_schedule then
@@ -10062,6 +10198,28 @@ end
 --     Quit X4. Closed, it opens again once no menu has been open for a few seconds.
 -- cause: 'error' (the probe stopped the gate after an error), 'stop' (the gate stopped; reason = its stop reason),
 -- 'left' (the page's Leave).
+-- Send report (docs/NETPLAY.md, "Problem reports"): REPORT|<names 0/1>|<why>|<note> as every request of this page;
+-- the launcher's state then carries report (sending, sent with its code, saved on the Desktop, failed), and the page
+-- reads that state while it waits, also on the ended view.
+mp_menu.report={names=false,note=''}
+local MP_REPORT_WAIT_FRAMES=150*40   -- the ended view reads the state this long after a Send report
+local function mp_menu_report_text(why)
+ local ui=X4LAN_MP_UI
+ local r=mp_menu.report
+ if type(ui)=='table' and type(ui.report_request)=='function' then
+  return ui.report_request(r.names,why,r.note)
+ end
+ local note=tostring(r.note or ''):gsub('[%c|]',' '):sub(1,150)
+ return 'REPORT|'..(r.names and '1' or '0')..'|'..why..'|'..note
+end
+local function mp_menu_send_report(text)
+ if text~='COPYREPORT' then
+  mp_menu.report.asked=mp_menu.report.asked or 0
+  mp_menu.report.wait=MP_REPORT_WAIT_FRAMES
+  log('MP_MENU_REPORT '..text:sub(1,16))
+ end
+ mp_menu_request(text)
+end
 local MP_END_REOPEN_FRAMES=300   -- frames without any menu before the ended page opens again
 local MP_END_CHECK_FRAMES=30     -- frames after the first pause and the first open: the read back of both (log rows)
 local MP_END_NOTICE_FRAMES=600   -- without the page (no options menu): the info line again every this many frames
@@ -10296,12 +10454,55 @@ local function mp_menu_lobby_rows(rows)
   end
  end
 end
+-- The report's rows (a lobby's session): the notices, Send report, and the report's state with Copy.
+local function mp_menu_report_rows(rows,why)
+ if type(cfg.lobby)~='table' then
+  return
+ end
+ local ui=X4LAN_MP_UI
+ local state=type(mp_menu.lobby)=='table' and mp_menu.lobby or {}
+ rows[#rows+1]={id='header',name='Problem report'}
+ if type(ui)=='table' and type(ui.report_notices)=='function' then
+  for index,notice in ipairs(ui.report_notices(state)) do
+   rows[#rows+1]={id='x4lan_mp_report_notice'..index,name=notice[1],interactive=false}
+  end
+ end
+ if why=='session' and type(state.trouble)=='table' and state.trouble.kind=='desync' then
+  why='desync'
+ end
+ local report=type(state.report)=='table' and state.report or nil
+ local busy=report and report.state=='sending'
+ rows[#rows+1]={id='x4lan_mp_report_names',name='Chat names in the report',value=mp_menu.report.names and 'Included' or 'Left out',
+  valuetype='button',mouseOverText='Whether the players\' chat (their names and lines) goes into the report',
+  callback=function()
+   mp_menu.report.names=not mp_menu.report.names
+   mp_menu_refresh_open()
+  end}
+ rows[#rows+1]={id='x4lan_mp_report',name='Send a problem report',value=busy and 'Sending...' or 'Send',valuetype='button',
+  mouseOverText=type(ui)=='table' and ui.REPORT_TIP or 'Sends the X4 Online logs to the developers',
+  callback=function()
+   if not busy then
+    mp_menu_send_report(mp_menu_report_text(why))
+   end
+  end}
+ if type(ui)=='table' and type(ui.report_words)=='function' then
+  local title,text,_,code=ui.report_words(report)
+  if code then
+   rows[#rows+1]={id='x4lan_mp_report_copy',name=title,value='Copy',valuetype='button',mouseOverText=text,
+    callback=function()
+     mp_menu_send_report('COPYREPORT')
+    end}
+  elseif title then
+   rows[#rows+1]={id='header',name=title..' '..text}
+  end
+ end
+end
 -- The ended page's rows: what happened, the pause, the ways out (back to the Multiplayer page only in a lobby's session).
 local function mp_menu_end_rows(e)
  local rows={{id='header',name=e.title},{id='header',name=e.text},{id='header',name=MP_END_PAUSED},{id='line'}}
  if type(cfg.lobby)=='table' then
   rows[#rows+1]={id='x4lan_mp_page',name='Back to the Multiplayer page',value='Go',valuetype='button',
-   mouseOverText='X4 closes and opens again on the Multiplayer page, to host or join another game',
+   mouseOverText='X4 restarts: it closes and opens again in its multiplayer profile, on the Multiplayer page, to host or join another game (not your single-player profile: for that, Quit X4 and start X4 from Steam)',
    callback=function()
     mp_menu_end_leave(true)
    end}
@@ -10311,8 +10512,31 @@ local function mp_menu_end_rows(e)
   callback=function()
    mp_menu_end_leave(false)
   end}
+ mp_menu_report_rows(rows,'ended')
  return rows
 end
+-- Save game and the autosave from the page: a request through the person's save path (every client saves at one tick).
+local function mp_menu_save(name)
+ name=tostring(name or ''):gsub('^%s+',''):gsub('%s+$','')
+ if name=='' then name='save' end
+ local ok,taken=pcall(ticklog.save_request,'save',name,'page')
+ log('MP_MENU_SAVE name='..name:gsub('[^%w_%-]','_')..' ok='..tostring(ok and taken))
+ mp_menu_refresh_open()
+end
+local function mp_menu_autosave(label)
+ local ok,taken=pcall(ticklog.save_request,'autosave',label,'page')
+ log('MP_MENU_AUTOSAVE every='..tostring(label)..' ok='..tostring(ok and taken))
+end
+local MP_MENU_AUTOSAVE_NEXT={off='m10',m5='m10',m10='m15',m15='m30',m30='m60',m60='off'}
+-- The page's Save game and Autosave for the UI replay's test ops (mp_save, mp_autosave, mp_save_look).
+X4LAN_MP_SAVES={
+ mp_save=function(e) mp_menu_save(e[3]);return 'asked name='..tostring(e[3]) end,
+ mp_autosave=function(e) mp_menu_autosave(tostring(e[3]));return 'asked every='..tostring(e[3]) end,
+ mp_save_look=function()
+  local s=ticklog.save_status()
+  return 'can='..tostring(s.can)..' autosave='..tostring(s.autosave or 'off')..' mine='..(s.mine and (s.mine.label..':'..s.mine.state) or '-')
+ end,
+}
 -- The page's rows, made again for every draw.
 local function mp_menu_rows()
  if mp_menu.ended then
@@ -10326,6 +10550,23 @@ local function mp_menu_rows()
   rows[#rows+1]={id='header',name=text}
  end
  mp_menu_lobby_rows(rows)
+ if type(ticklog)=='table' and type(ticklog.save_status)=='function' and ticklog.save_status().can then
+  rows[#rows+1]={id='line'}
+  rows[#rows+1]={id='x4lan_mp_save',name=function()
+    local status=ticklog.save_status()
+    local mine=status.mine
+    return mine and (mine.state=='saved' and 'Saved ('..mine.label..')' or mine.state=='failed' and 'Not saved: try again' or 'Saving...') or 'Save the game for every player'
+   end,value='Save',valuetype='button',mouseOverText="Every player's PC saves the game at the same moment",
+   callback=function() mp_menu_save('save') end}
+  rows[#rows+1]={id='x4lan_mp_autosave',name=function()
+    local minutes=ticklog.save_status().autosave
+    return 'Autosave: '..(minutes and ('every '..math.floor(minutes+0.5)..' minutes') or 'off')
+   end,value='Change',valuetype='button',mouseOverText='Off, 10, 15, 30, 60 minutes: for every player',
+   callback=function()
+    local minutes=ticklog.save_status().autosave
+    mp_menu_autosave(MP_MENU_AUTOSAVE_NEXT[minutes and ('m'..math.floor(minutes+0.5)) or 'off'] or 'm10')
+   end}
+ end
  rows[#rows+1]={id='line'}
  rows[#rows+1]={id='x4lan_mp_leave',name='Leave the session',value='Leave',valuetype='button',
   mouseOverText='Stop taking part: the others play on without you, this game pauses',
@@ -10335,6 +10576,7 @@ local function mp_menu_rows()
   selectable=function()
    return not mp_menu.left and mp_menu_active(mp_menu_state())
   end}
+ mp_menu_report_rows(rows,'session')
  return rows
 end
 local function mp_menu_refresh()
@@ -10354,11 +10596,19 @@ local function mp_menu_draw_native(ftable)
   return false
  end
  local hz=tonumber(cfg.native_gate_tick_hz) or 60
+ local sv=X4LAN_SYNCVIEW
+ if type(sv)=='table' and sv.started then   -- the lobby's network for the sync view; its lines for the page's section
+  sv.network=function() return type(mp_menu.lobby)=='table' and mp_menu.lobby.network or nil end
+ end
  local info={slot=mp_menu_slot(),clients=clients or '?',left=mp_menu.left,lobby=mp_menu.lobby,
   confirming=mp_menu.confirming,
   relay='Relay '..tostring(cfg.native_gate_relay_host or cfg.host or '127.0.0.1')..':'..tostring(cfg.port or '?')}
  info.active=function()
   return mp_menu_active(mp_menu_state())
+ end
+ if type(sv)=='table' and sv.started then
+  info.sync={lines=function() return sv.lines(sv.read()) end,overlay=function() return sv.on==true end,
+   toggle=function() sv.toggle('page');mp_menu_refresh() end}
  end
  info.minutes=function()
   local seconds=math.floor((tonumber(mp_menu_state().issued) or 0)/hz)
@@ -10390,6 +10640,22 @@ local function mp_menu_draw_native(ftable)
  info.quit=function()
   mp_menu_end_leave(false)
  end
+ if type(ticklog)=='table' and type(ticklog.save_status)=='function' then   -- the Save section (a session overlay's saves)
+  info.save_status=ticklog.save_status
+  info.save=mp_menu_save
+  info.autosave=mp_menu_autosave
+  info.save_name=function() return mp_menu.save_name or '' end
+  info.set_save_name=function(text) mp_menu.save_name=tostring(text or '') end
+ end
+ info.report={send=mp_menu_send_report,
+  names=function() return mp_menu.report.names end,
+  set_names=function(on)
+   mp_menu.report.names=on and true or false
+   mp_menu_refresh()
+  end,
+  note=function() return mp_menu.report.note end,
+  set_note=function(text) mp_menu.report.note=tostring(text or '') end,
+  typing=function(on) mp_menu.report.typing=on and true or nil end}
  local ok,why=pcall(ui.session_page,ftable,info)
  if not ok then
   mp_menu.native_off=true
@@ -10513,8 +10779,12 @@ local function mp_menu_tick()
  if cfg.native_gate_mp_menu_test then
   mp_menu_test_step()
  end
- if mp_menu.ended then   -- the ended view reads no lobby state (the session is over); end_tick keeps it open
-  return
+ local waiting=(mp_menu.report.wait or 0)>0
+ if waiting then
+  mp_menu.report.wait=mp_menu.report.wait-1
+ end
+ if mp_menu.ended and not waiting then   -- the ended view reads no lobby state (the session is over), but a report's
+  return                                 -- answer; end_tick keeps it open
  end
  local options=mp_menu.options
  if not (options and options.currentOption==MP_MENU_PAGE) or type(cfg.lobby)~='table' then
@@ -10526,7 +10796,7 @@ local function mp_menu_tick()
  end
  mp_menu.frames=0
  local state=mp_menu_read_lobby()
- if not state or (mp_menu.lobby and state.stamp==mp_menu.lobby.stamp) then
+ if not state or (mp_menu.lobby and state.stamp==mp_menu.lobby.stamp) or mp_menu.report.typing then
   return
  end
  mp_menu.lobby=state
@@ -10554,6 +10824,8 @@ end)()
 SetScript('onUpdate',function()
  -- The chat's HUD box and key (presentation only), every frame, also after the session ended.
  if X4LAN_CHAT and X4LAN_CHAT.started then pcall(X4LAN_CHAT.update) end
+ -- The sync view's overlay and its key (presentation only), every frame.
+ if X4LAN_SYNCVIEW and X4LAN_SYNCVIEW.started then pcall(X4LAN_SYNCVIEW.update) end
  -- the menu block's local; absent where the handler runs on its own (tests lift it out with stubs)
  if not mp_menu then
  elseif not mp_menu.installed then

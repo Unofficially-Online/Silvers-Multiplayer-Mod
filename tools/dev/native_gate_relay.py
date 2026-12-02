@@ -36,6 +36,17 @@ HEX = frozenset('0123456789abcdef')
 DESYNC_REPEAT = 600
 
 
+# --sync-status (docs/NETPLAY.md "Sync view"): once a second every client gets the relay's verdict, presentation only
+# (the gate keeps it for the in-session page and the overlay; nothing of the simulation reads it):
+#   NGSYNC|1|<token>|<slot>|<compared>|<mismatches>|<first>|<diverged>|<digests>|<rtt>|<k>|<pilot>
+# compared: the last tick whose reports the relay compared ('-' none yet); first: the first differing tick ('-');
+# diverged: 1 while the digests differ now; digests: 'slot:first 8 hex' of every compared client at that tick; rtt:
+# 'slot:ms' (protocol 5's round trips, '' otherwise); k, pilot: protocol 5's window and pilot delay ('-' otherwise).
+# Old gates ignore a datagram they do not know (protocols 4 and 5), and the relay sends it only with --sync-status.
+SYNC_VERSION = 1
+SYNC_EVERY_S = 1.0
+
+
 def blob_valid(value):
     return len(value) <= BLOB_HEX_MAX and len(value) % 2 == 0 and all(c in HEX for c in value)
 
@@ -343,6 +354,7 @@ class Barrier:
                     if not self.keep_going:
                         self.failed = f'native_dt_mismatch_player_{s}_tick_{tick}'
         differing = [s for s in self.slots if rows[s]['digest'] != rows[1]['digest']]
+        self.note_compared(tick, rows, self.slots)
         if self.compare and differing:
             self.mismatch_slots[tick] = differing
             if self.observe:
@@ -401,6 +413,36 @@ class Barrier:
                     'first_clock_split': self.clock_splits[0][0] if self.clock_splits else None} if self.keep_going else {}),
                 **({'lookahead': self.lookahead, 'permitted': self.permitted()} if self.lookahead else {}),
                 **self.peer_summary()}
+
+    # ---- --sync-status ----
+    def note_compared(self, tick, rows, slots):
+        """check() compared these slots' digests at tick: the sync view's newest comparison."""
+        self.compared = tick
+        self.compared_digests = {s: str(rows[s]['digest'])[:8] for s in slots}
+
+    def sync_extra(self):
+        """(rtt {slot: ms}, k, pilot delay) for the sync view; protocol 5 has them."""
+        return {}, None, None
+
+    def sync_text(self, slot):
+        compared = getattr(self, 'compared', None)
+        digests = getattr(self, 'compared_digests', {})
+        rtt, k, pilot = self.sync_extra()
+        first = self.mismatches[0] if self.mismatches else None
+        fields = ['NGSYNC', str(SYNC_VERSION), self.token, str(slot), '-' if compared is None else str(compared),
+                  str(len(self.mismatches)), '-' if first is None else str(first), '1' if self.diverged else '0',
+                  ','.join(f'{s}:{d}' for s, d in sorted(digests.items())),
+                  ','.join(f'{s}:{int(round(ms))}' for s, ms in sorted(rtt.items()) if ms is not None),
+                  '-' if k is None else str(k), '-' if pilot is None else str(pilot)]
+        return '|'.join(fields).encode('ascii')
+
+    def sync_packets(self, now, every=SYNC_EVERY_S):
+        """The NGSYNC datagrams due now (one per client with an address, once every `every` seconds), or []."""
+        if getattr(self, 'compared', None) is None or now - getattr(self, 'sync_at', float('-inf')) < every:
+            return []
+        self.sync_at = now
+        gone = getattr(self, 'dropped', {}) or {}
+        return [(self.peers[s], self.sync_text(s)) for s in self.slots if s in self.peers and s not in gone]
 
     def take_notices(self):
         notices, self.notices = self.notices, []
@@ -577,13 +619,21 @@ class LinkDelay:
     the spike's extra round trip while a spike lasts (every period seconds from the start, for its
     duration). With jitter datagrams may overtake each other, as on the internet.
     """
-    def __init__(self, round_trip_ms=0.0, jitter_ms=0.0, spike=None, seed=None, start=0.0):
+    def __init__(self, round_trip_ms=0.0, jitter_ms=0.0, spike=None, seed=None, start=0.0, loss=0.0):
         self.half, self.jitter = round_trip_ms/2000.0, jitter_ms/2000.0
         self.spike, self.start = spike, start
+        self.loss = loss                  # --latency-loss: each datagram and direction is lost with this probability
         self.random = random.Random(seed)
+        self.lost = 0
 
     def __bool__(self):
-        return bool(self.half or self.jitter or self.spike)
+        return bool(self.half or self.jitter or self.spike or self.loss)
+
+    def dropped(self):
+        if self.loss and self.random.random() < self.loss:
+            self.lost += 1
+            return True
+        return False
 
     def __call__(self, now):
         delay = self.half+(self.random.uniform(0, self.jitter) if self.jitter else 0.0)
@@ -592,6 +642,11 @@ class LinkDelay:
             if (now-self.start) % period < duration/1000.0:
                 delay += extra/2000.0
         return delay
+
+
+def is_permit(packet):
+    """A permit datagram (NGGO, plain or sealed by --wire-crypto: then it is not copied, its nonce is single-use)."""
+    return isinstance(packet, (bytes, bytearray)) and packet.startswith(b'NGGO|')
 
 
 def parse_spike(text):
@@ -649,6 +704,9 @@ def main():
     p.add_argument('--relative-real', action='store_true')
     p.add_argument('--live-inputs', action='store_true', help='accept local per-client tactical input queues')
     p.add_argument('--observe', action='store_true', help='census: record state mismatches and keep running to --ticks')
+    p.add_argument('--sync-status', action='store_true',
+                   help='once a second every client gets NGSYNC|1 (the last compared tick, the mismatches, the digests, the '
+                        'round trips): the in-session sync view, presentation only (not with --wire-crypto)')
     p.add_argument('--keep-going', action='store_true',
                    help='play sessions (x4ls play): --observe, and a timestep or clock split is a CLOCK_SPLIT notice and a '
                         'clock_splits row instead of the end of the session')
@@ -673,6 +731,11 @@ def main():
     p.add_argument('--latency-jitter-ms', type=float, default=0, metavar='MS',
                    help='test only, with or without --latency-ms: every datagram waits a further uniform 0..MS/2 in each '
                         'direction (datagrams may then overtake each other)')
+    p.add_argument('--latency-loss', type=float, default=0, metavar='PCT',
+                   help='test only: every datagram is lost with this probability in percent, each direction (0..50)')
+    p.add_argument('--permit-copies', type=int, default=1, metavar='N',
+                   help='every permit is sent N times (1..4; default 1): a lost permit costs nothing while one copy arrives '
+                   '(the clients drop the duplicates)')
     p.add_argument('--latency-spike', type=str, default='', metavar='PERIOD_S,DURATION_MS,EXTRA_MS',
                    help='test only: every PERIOD_S seconds from the start, for DURATION_MS, the round trip grows by EXTRA_MS')
     p.add_argument('--latency-seed', type=int, default=None, help='test only: seed of the jitter draws')
@@ -690,6 +753,13 @@ def main():
                           help='longest wait for the samples after the last tick 0 report; fewer than 2 then stop (default 5)')
     adaptive.add_argument('--adaptive-headroom', type=int, default=0, metavar='H',
                           help='pilot delay = k+2+H: lets session changes raise k by up to H with pilot records (default 0)')
+    adaptive.add_argument('--adaptive-slack', type=int, default=0, metavar='S',
+                          help='pilot delay ticks added to the plan when it needs more than --adaptive-min (an internet '
+                          'link): room for --adaptive-changes to raise k (default 0)')
+    adaptive.add_argument('--adaptive-pilot-max', type=int, default=30, metavar='P',
+                          help='the plan\'s pilot delay at most P (never below k+2; default 30)')
+    adaptive.add_argument('--adaptive-raise-settle', type=int, default=1, metavar='N',
+                          help='with --adaptive-changes: raise k only after N policy intervals in a row wanted it (default 1)')
     adaptive.add_argument('--adaptive-changes', action='store_true',
                           help='also change the window during the session (raise it when round trips grow)')
     adaptive.add_argument('--adaptive-decrease', action='store_true',
@@ -785,6 +855,8 @@ def main():
     if args.rendezvous_port and (not 1024 <= args.rendezvous_port <= 65534 or args.port in (args.rendezvous_port, args.rendezvous_port+1)):
         p.error('--rendezvous-port P needs 1024..65534 and P, P+1 apart from --port')
     if not 0 <= args.latency_jitter_ms <= 2000: p.error('--latency-jitter-ms must be 0..2000')
+    if not 0 <= args.latency_loss <= 50: p.error('--latency-loss must be 0..50 (percent)')
+    if not 1 <= args.permit_copies <= 4: p.error('--permit-copies must be 1..4')
     try: spike = parse_spike(args.latency_spike) if args.latency_spike else None
     except ValueError as error: p.error(f'--latency-spike: {error}')
     if args.wire_crypto and args.live_inputs: p.error('--wire-crypto covers protocols 3 and 4; --live-inputs carries protocol 2 commands')
@@ -837,7 +909,8 @@ def main():
                                       measure_seconds=args.adaptive_measure_seconds, changes=args.adaptive_changes,
                                       decrease=args.adaptive_decrease, headroom=args.adaptive_headroom,
                                       interval_seconds=args.adaptive_interval, stall_report_ms=args.stall_report_ms,
-                                      stall_drop_ms=args.stall_drop_ms)
+                                      stall_drop_ms=args.stall_drop_ms, slack=args.adaptive_slack,
+                                      pilot_max=args.adaptive_pilot_max, raise_settle=args.adaptive_raise_settle)
         except ValueError as error: p.error(f'--adaptive: {error}')
     elif args.join:
         sys.path.insert(0, str(Path(__file__).resolve().parent))
@@ -910,17 +983,22 @@ def main():
     journaled = -1
     checkpoint = 60 if journal else 1
     # --latency-ms (and jitter, spikes): datagrams wait in each direction, ordered by their due time.
-    delay = LinkDelay(args.latency_ms, args.latency_jitter_ms, spike, args.latency_seed, time.perf_counter())
+    delay = LinkDelay(args.latency_ms, args.latency_jitter_ms, spike, args.latency_seed, time.perf_counter(),
+                      loss=args.latency_loss/100.0)
     inbound, outbound, order = [], [], 0
     if args.latency_ms: print(f'NATIVE_GATE RELAY LATENCY round_trip_ms={args.latency_ms:g}', flush=True)
     if args.latency_jitter_ms or spike:
         print(f'NATIVE_GATE RELAY JITTER jitter_ms={args.latency_jitter_ms:g} spike={args.latency_spike or "none"}', flush=True)
+    if args.latency_loss: print(f'NATIVE_GATE RELAY LOSS percent={args.latency_loss:g}', flush=True)
+    if args.permit_copies > 1: print(f'NATIVE_GATE RELAY PERMIT_COPIES copies={args.permit_copies}', flush=True)
 
     def deliver(packet, dest):
         nonlocal order
         if not delay:
             try: s.sendto(packet, dest)
             except ConnectionResetError: pass
+            return
+        if delay.dropped():
             return
         order += 1
         heapq.heappush(outbound, (time.perf_counter()+delay(time.perf_counter()), order, packet, dest))
@@ -954,7 +1032,7 @@ def main():
                 if address[0] not in allowed: data = None
             replies = poll(time.perf_counter()) if poll else []
             if delay:
-                if data is not None:
+                if data is not None and not delay.dropped():
                     order += 1
                     heapq.heappush(inbound, (time.perf_counter()+delay(time.perf_counter()), order, data, address))
                 data = None
@@ -992,6 +1070,8 @@ def main():
             elif command_release and not journal:
                 if atomic_write(args.report, report_text()):
                     last_report = time.perf_counter()
+            if args.sync_status and not wire:   # the sync view (presentation only): once a second
+                replies += barrier.sync_packets(time.perf_counter())
             if wire:
                 # Sealed per destination; permits carry every record signature and the relay's own.
                 replies = [(dest, sealed) for dest, sealed in ((dest, wire.outbound(dest, packet)) for dest, packet in replies)
@@ -1000,7 +1080,9 @@ def main():
             for dest, packet in replies:
                 # A departed peer must not prevent the other peer's STOP or retry (deliver
                 # ignores its reset). Missing reports still cannot advance the gate.
-                deliver(packet, dest)
+                # --permit-copies: a permit goes out N times (the gate counts and drops duplicates).
+                for _ in range(args.permit_copies if is_permit(packet) else 1):
+                    deliver(packet, dest)
             status = (barrier.released, barrier.failed, barrier.done)
             if status != last:
                 last = status

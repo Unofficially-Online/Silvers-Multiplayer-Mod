@@ -202,8 +202,9 @@ static int pcol_hud_check(lua_State *L) {
     pcol_lua.settop(L,top);
     return ok && !pcol_hud_refused;
 }
+static void hbox_note(lua_State *L);   /* lockstep_hud_boxes.h: the target system's Lua for the boxes of every frame */
 static __attribute__((noinline)) int pcol_elapsed_hook(lua_State *L) {
-    if(pcol_armed && GetCurrentThreadId()==ui_thread) InterlockedExchange(&pcol_hud_ok,pcol_hud_check(L));
+    if(pcol_armed && GetCurrentThreadId()==ui_thread) {InterlockedExchange(&pcol_hud_ok,pcol_hud_check(L));hbox_note(L);}
     return (pcol_elapsed_original?pcol_elapsed_original:(pcol_cfn)(void*)(pcol_page+PCOL_ELAPSED_TRAMPOLINE))(L);
 }
 /* ---- the map's and the radar's icon colour ---- */
@@ -272,7 +273,9 @@ static void pcol_jump(unsigned char out[5],unsigned rva,unsigned stub) {
     int32_t rel=(int32_t)((intptr_t)(pcol_page+stub)-(intptr_t)(pnat_base+rva+5));
     out[0]=0xe9;memcpy(out+1,&rel,4);
 }
+static void hbox_restore(void);   /* lockstep_hud_boxes.h */
 static void pcol_restore(void) {
+    hbox_restore();
     if(pcol_elapsed_installed && pview_cas(PCOL_ELAPSED,pcol_elapsed_patched,pcol_elapsed_head,5)) pcol_elapsed_installed=0;
     if(pcol_rel4_installed && pview_cas(PCOL_REL4,pcol_rel4_patched,pcol_rel4_head,5)) pcol_rel4_installed=0;
     if(pcol_map_installed && pview_cas(PCOL_MAP,pcol_map_patched,pcol_map_head,5)) pcol_map_installed=0;

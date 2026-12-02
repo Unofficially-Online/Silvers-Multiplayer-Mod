@@ -1,0 +1,333 @@
+"""Send report (src/lockstep/launcher/report.py, docs/NETPLAY.md "Problem reports"): what the collector takes, what it
+takes out, the caps, the automatic queue (retry, drop, opt-out). Offline: made-up logs in a temporary folder."""
+import json
+import sys
+import tempfile
+import time
+import unittest
+import zipfile
+from pathlib import Path
+
+ROOT = Path(__file__).resolve().parents[1]
+sys.path.insert(0, str(ROOT / 'src'))
+from lockstep.launcher import report  # noqa: E402
+
+PUBLIC = '203.0.113.77'      # documentation addresses are not global: the tests use made-up global ones too
+PLAYER_IP = '81.2.69.142'
+OTHER_IP = '81.2.69.160'
+MASTER_IP = '93.184.216.34'
+
+
+def write(path, text, binary=False):
+    path = Path(path)
+    path.parent.mkdir(parents=True, exist_ok=True)
+    if binary:
+        path.write_bytes(text)
+    else:
+        path.write_text(text, encoding='utf-8')
+    return path
+
+
+def make_local(root, runs=3):
+    """A .local as a release has it: helper logs, game folders, a snapshot folder, saves and session files."""
+    local = Path(root) / '.local'
+    write(local / 'helper.log', 'helper ready (kit C:\\Users\\Mara\\AppData\\Local\\X4 Online)\nnetplay: request HOST\n')
+    write(local / 'helper-lobby.log', 'lobby: started\n')
+    for number in range(runs):
+        run = local / 'runs' / f'2026120{number + 1}-120000-lobby1'
+        write(run / 'launcher.log', f'run {number}: relay {MASTER_IP}:47200 player {PLAYER_IP}\n')
+        write(run / 'summary.json', json.dumps({'outcome': 'played', 'first_desync': 229, 'slot': 2}))
+        write(run / 'desync-status.json', json.dumps({'tick': 300, 'first_mismatch': 229}))
+        write(run / 'errors.log', 'ERROR one\n')
+        write(run / 'chat.log', 'tick 5  Mara (player 2): hello\n')
+        write(run / 'client1' / 'engine-output.log',
+              'X4 log\n[=ERROR=] NATIVE_GATE CHAT tick=5 slot=2 name=Mara text=hello%20there\n')
+        write(run / 'client1' / 'x4lan-crash.txt', 'CRASH at 0x1234\n')
+        write(run / 'client1' / 'save_009.xml.gz', b'\x1f\x8bSAVE', binary=True)
+        write(run / 'client1' / 'installed' / 'x4_lan_lab-config.lua', 'token = "' + 'a' * 32 + '"')
+        write(run / 'netplay' / 'upload' / 'session.json', '{"session": 1}')
+        write(run / 'saves' / 'save_001.json', '{"save": 1}')
+    write(local / 'runs' / 'snapshot-20261125-175607' / 'client1' / 'engine-output.log', 'snapshot\n')
+    return local
+
+
+def names(zip_path):
+    with zipfile.ZipFile(zip_path) as z:
+        return set(z.namelist())
+
+
+def read(zip_path, name):
+    with zipfile.ZipFile(zip_path) as z:
+        return z.read(name).decode('utf-8')
+
+
+class Collector(unittest.TestCase):
+    def setUp(self):
+        self.tmp = tempfile.TemporaryDirectory()
+        self.root = Path(self.tmp.name)
+        self.local = make_local(self.root)
+        self.sources = report.Sources(local=self.local, runs=self.local / 'runs')
+
+    def tearDown(self):
+        self.tmp.cleanup()
+
+    def scrubber(self, names_ok=False):
+        return report.Scrubber(user_names=['Mara'], pc_names=['MARA-PC'], home='C:\\Users\\Mara',
+                               keep_ips={MASTER_IP}, names=names_ok)
+
+    def test_what_goes_in_and_what_stays_out(self):
+        out = self.root / 'r.zip'
+        manifest = report.collect(self.sources, out, {'release': 'r1', 'game': 'g1', 'slot': 2, 'kind': 'desync',
+                                                      'note': 'it broke'}, self.scrubber())
+        inside = names(out)
+        self.assertIn('helper.log', inside)
+        self.assertIn('helper-lobby.log', inside)
+        newest = 'runs/20261203-120000-lobby1/'
+        for name in ('launcher.log', 'summary.json', 'desync-status.json', 'errors.log', 'client1/engine-output.log',
+                     'client1/x4lan-crash.txt'):
+            self.assertIn(newest + name, inside)
+        self.assertIn('runs/20261202-120000-lobby1/launcher.log', inside)       # the two newest game folders
+        self.assertFalse(any(name.startswith('runs/20261201-') for name in inside))
+        self.assertFalse(any('snapshot' in name for name in inside))
+        self.assertFalse(any(name.endswith(('.xml.gz', '.lua')) for name in inside))          # no saves, no config
+        self.assertFalse(any('/netplay/' in name or '/saves/' in name or '/installed/' in name for name in inside))
+        self.assertNotIn(newest + 'chat.log', inside)                                         # the chat: not agreed
+        meta = json.loads(read(out, 'report.json'))
+        self.assertEqual((meta['release'], meta['game'], meta['slot'], meta['kind'], meta['note']),
+                         ('r1', 'g1', 2, 'desync', 'it broke'))
+        self.assertFalse(meta['names_included'])
+        self.assertEqual(meta['runs'], ['20261203-120000-lobby1', '20261202-120000-lobby1'])
+        self.assertIn({'name': newest + 'chat.log', 'why': 'the chat (names left out)'}, meta['left_out'])
+        self.assertIn('2 game folders', manifest.summary())
+
+    def test_personal_data_is_taken_out(self):
+        out = self.root / 'r.zip'
+        report.collect(self.sources, out, {}, self.scrubber())
+        helper = read(out, 'helper.log')
+        self.assertNotIn('Mara', helper)
+        self.assertIn('%USERPROFILE%\\AppData\\Local\\X4 Online', helper)
+        launcher = read(out, 'runs/20261203-120000-lobby1/launcher.log')
+        self.assertIn(MASTER_IP, launcher)            # the master: what the session needs
+        self.assertNotIn(PLAYER_IP, launcher)
+        self.assertIn('player ip-1', launcher)
+        x4 = read(out, 'runs/20261203-120000-lobby1/client1/engine-output.log')
+        self.assertIn('NATIVE_GATE CHAT tick=5 slot=2 name=- text=-', x4)
+        self.assertNotIn('hello', x4)
+
+    def test_with_the_players_agreement_the_chat_goes_in(self):
+        out = self.root / 'r.zip'
+        report.collect(self.sources, out, {}, self.scrubber(names_ok=True))
+        self.assertIn('runs/20261203-120000-lobby1/chat.log', names(out))
+        x4 = read(out, 'runs/20261203-120000-lobby1/client1/engine-output.log')
+        self.assertIn('text=hello%20there', x4)
+
+    def test_the_scrubber(self):
+        s = report.Scrubber(user_names=['mara'], pc_names=['DESKTOP-7Q2'], home='C:\\Users\\mara', keep_ips={MASTER_IP})
+        text = s.apply('C:\\Users\\Mara\\x and C:/Users/mara/y and "C:\\\\Users\\\\mara\\\\z" and D:\\Users\\Bob\\w '
+                       'mara on DESKTOP-7Q2; marathon stays')
+        self.assertNotIn('mara', text.replace('marathon', '').lower())
+        self.assertNotIn('Bob', text)
+        self.assertIn('<pc>', text)
+        self.assertIn('marathon', text)
+        ips = s.apply(f'{PLAYER_IP} {OTHER_IP} {PLAYER_IP}:47000 192.168.1.5 10.0.0.2 127.0.0.1 {MASTER_IP} 1.2.3')
+        self.assertEqual(ips, f'ip-1 ip-2 ip-1:47000 192.168.1.5 10.0.0.2 127.0.0.1 {MASTER_IP} 1.2.3')
+        self.assertEqual(s.apply('from 2a00:1450:4001:82a::200e and fe80::1 at 12:34:56'),
+                         'from ip6-1 and fe80::1 at 12:34:56')
+        self.assertEqual(s.apply('steam 76561198012345678 mail a.b@example.org token=' + 'f' * 32),
+                         'steam <steamid> mail <email> token=<token>')
+        self.assertGreaterEqual(s.counts['user'], 4)
+        self.assertEqual(s.counts['ip'], 4)
+
+    def test_a_long_log_keeps_its_start_and_end(self):
+        big = 'A' * (report.FILE_MAX + 3 * report.MIB) + 'THE END'
+        write(self.local / 'runs' / '20261203-120000-lobby1' / 'client1' / 'engine-output.log', 'START' + big)
+        out = self.root / 'r.zip'
+        manifest = report.collect(self.sources, out, {}, self.scrubber())
+        text = read(out, 'runs/20261203-120000-lobby1/client1/engine-output.log')
+        self.assertTrue(text.startswith('START'))
+        self.assertTrue(text.endswith('THE END'))
+        self.assertIn('bytes of the middle are left out', text)
+        self.assertLessEqual(len(text), report.FILE_MAX + 200)
+        entry = next(e for e in manifest.files if e['name'].endswith('client1/engine-output.log')
+                     and '20261203' in e['name'])
+        self.assertTrue(entry['cut'])
+
+    def test_the_cap(self):
+        import os
+        for index in range(6):   # hardly compressible logs: 6 x 2 MB do not fit a 5 MB report
+            write(self.local / 'runs' / '20261203-120000-lobby1' / f'extra{index}.log', os.urandom(report.MIB).hex())
+        out = self.root / 'r.zip'
+        manifest = report.collect(self.sources, out, {}, self.scrubber(), cap=5 * report.MIB)
+        self.assertLessEqual(out.stat().st_size, 5 * report.MIB)
+        self.assertTrue(any('the report is full' in e['why'] for e in manifest.left_out))
+        self.assertIn('runs/20261203-120000-lobby1/summary.json', names(out))   # the first ones are in
+
+    def test_a_large_barrier_keeps_the_rows_around_the_first_desync(self):
+        states = {str(tick): {'1': {'digest': tick, 'blob': 'x' * 500}, '2': {'digest': tick + (tick == 229)}}
+                  for tick in range(6000)}
+        write(self.local / 'runs' / '20261203-120000-lobby1' / 'native-barrier.json',
+              json.dumps({'first_digest_mismatch': 229, 'verdict': 'diverged', 'states': states,
+                          'released_at': {str(t): t for t in range(6000)}}))
+        out = self.root / 'r.zip'
+        report.collect(self.sources, out, {}, self.scrubber())
+        data = json.loads(read(out, 'runs/20261203-120000-lobby1/native-barrier.json'))
+        self.assertEqual(data['first_digest_mismatch'], 229)
+        self.assertEqual(sorted(map(int, data['states'])), [226, 227, 228, 229, 230, 231, 232, 5997, 5998, 5999])
+        self.assertIn('left out', data['released_at'])
+
+    def test_the_current_game_folder_and_live_logs(self):
+        current = self.local / 'runs' / '20261130-235959-hotjoin2'
+        write(current / 'launcher.log', 'hot join\n')
+        live = write(self.root / 'profile' / 'x4ls-c1.log', 'live X4 log\n')
+        sources = report.Sources(local=self.local, runs=self.local / 'runs', current=current,
+                                 live=(('client1/engine-output.log', live),))
+        out = self.root / 'r.zip'
+        manifest = report.collect(sources, out, {}, self.scrubber())
+        self.assertEqual(manifest.runs, ['20261130-235959-hotjoin2', '20261203-120000-lobby1'])
+        self.assertIn('live/client1/engine-output.log', names(out))
+        self.assertIn("this game's X4 log", manifest.summary())
+
+    def test_the_note(self):
+        self.assertEqual(report.clean_note('two\nlines\x00 and\ttabs'), 'two lines and tabs')
+        self.assertEqual(len(report.clean_note('ä' * 200).encode('utf-8')), 150)
+
+
+class FakeClient:
+    """send_report of a MasterClient: answers codes, or fails as told."""
+    def __init__(self, fail=None):
+        self.fail = fail
+        self.sent = []
+
+    def send_report(self, path, game_id, release, slot, kind, note='', names=False, auto=False):
+        if self.fail:
+            raise self.fail
+        self.sent.append({'path': Path(path).name, 'game': game_id, 'kind': kind, 'auto': auto, 'names': names,
+                          'bytes': Path(path).read_bytes()[:2]})
+        return {'code': f'R-AB{len(self.sent):02d}', 'size': Path(path).stat().st_size, 'others': [{'slot': 1}]}
+
+
+class MasterError(Exception):
+    def __init__(self, code, why=''):
+        super().__init__(why)
+        self.code = code
+        self.why = why
+
+
+class Sending(unittest.TestCase):
+    def setUp(self):
+        self.tmp = tempfile.TemporaryDirectory()
+        self.root = Path(self.tmp.name)
+        self.local = make_local(self.root, runs=1)
+        self.sources = report.Sources(local=self.local, runs=self.local / 'runs')
+        self.shown = []
+
+    def tearDown(self):
+        self.tmp.cleanup()
+
+    def test_sent_to_the_master(self):
+        client = FakeClient()
+        outcome = report.make_and_send(self.sources, {'release': 'r1', 'game': 'g1', 'slot': 2, 'kind': 'manual'},
+                                       master=client, log=lambda _t: None, desktop=lambda: self.root,
+                                       show=self.shown.append)
+        self.assertEqual((outcome.state, outcome.code), ('sent', 'R-AB01'))
+        self.assertEqual(client.sent[0]['bytes'], b'PK')
+        self.assertEqual(list((self.local / 'reports').glob('*.zip')), [])   # sent: not kept
+
+    def test_without_the_master_the_zip_goes_to_the_desktop(self):
+        desktop = self.root / 'Desktop'
+        desktop.mkdir()
+        for client in (None, FakeClient(fail=MasterError('unreachable', 'no answer'))):
+            outcome = report.make_and_send(self.sources, {'kind': 'error'}, master=client, log=lambda _t: None,
+                                           desktop=lambda: desktop, show=self.shown.append,
+                                           errors=(MasterError, OSError))
+            self.assertEqual(outcome.state, 'saved')
+            self.assertTrue(Path(outcome.path).is_file())
+            self.assertEqual(Path(outcome.path).parent, desktop)
+            self.assertEqual(self.shown[-1], Path(outcome.path))   # Explorer shows it
+            time.sleep(1.1)   # the next zip gets another name
+        self.assertEqual(outcome.why, 'no answer')
+
+
+class Queue(unittest.TestCase):
+    def setUp(self):
+        self.tmp = tempfile.TemporaryDirectory()
+        self.local = make_local(Path(self.tmp.name), runs=1)
+        self.sources = report.Sources(local=self.local, runs=self.local / 'runs')
+        self.logs = []
+
+    def tearDown(self):
+        self.tmp.cleanup()
+
+    def queue(self, kind='ended'):
+        return report.queue_report(self.sources, {'release': 'r1', 'game': 'g1', 'slot': 1, 'kind': kind},
+                                   log=self.logs.append)
+
+    def test_queued_then_sent_and_gone(self):
+        path = self.queue('desync')
+        self.assertTrue(path.name.endswith('-desync.zip'))
+        meta = json.loads(read(path, 'report.json'))
+        self.assertTrue(meta['auto'])
+        self.assertFalse(meta['names_included'])   # an auto report never takes the chat
+        client = FakeClient()
+        sent = report.send_queue(self.local, client, log=self.logs.append)
+        self.assertEqual([code for code, _ in sent], ['R-AB01'])
+        self.assertEqual((client.sent[0]['kind'], client.sent[0]['auto'], client.sent[0]['names']), ('desync', True, False))
+        self.assertEqual(report.queued(self.local), [])
+
+    def test_offline_it_waits_and_is_tried_again(self):
+        self.queue()
+        down = FakeClient(fail=MasterError('unreachable', 'down'))
+        now = time.time()
+        self.assertEqual(report.send_queue(self.local, down, now=now, errors=(MasterError,), log=self.logs.append), [])
+        (_, entry), = report.queued(self.local)
+        self.assertEqual(entry['tries'], 1)
+        self.assertAlmostEqual(entry['next_at'], now + report.RETRY_S[0], delta=1)
+        up = FakeClient()
+        self.assertEqual(report.send_queue(self.local, up, now=now + 10), [])            # not due yet
+        self.assertEqual(len(report.send_queue(self.local, up, now=now + report.RETRY_S[0] + 1, log=self.logs.append)), 1)
+        self.assertEqual(report.queued(self.local), [])
+
+    def test_not_while_a_game_runs(self):
+        self.queue()
+        self.assertEqual(report.send_queue(self.local, FakeClient(), may_send=lambda: False), [])
+        self.assertEqual(len(report.queued(self.local)), 1)
+
+    def test_dropped_after_a_week_or_when_refused_for_good(self):
+        self.queue()
+        report.send_queue(self.local, None, now=time.time() + report.QUEUE_KEEP_S + 5, log=self.logs.append)
+        self.assertEqual(report.queued(self.local), [])
+        self.assertTrue(any('older than 7 days' in line for line in self.logs))
+        self.queue()
+        report.send_queue(self.local, FakeClient(fail=MasterError('too_large', 'big')), errors=(MasterError,),
+                          log=self.logs.append)
+        self.assertEqual(report.queued(self.local), [])
+
+    def test_another_process_sending_it_holds_it(self):
+        path = self.queue()
+        claim = path.with_suffix('.sending')
+        path.rename(claim)
+        self.assertEqual(report.queued(self.local), [])
+        self.assertEqual(len(report.queued(self.local, now=time.time() + report.CLAIM_STALE_S + 5)), 1)   # it died
+
+    def test_settings_default_on(self):
+        self.assertEqual(report.load_settings(self.local), {'auto': True, 'notice_release': '', 'last': None})
+        report.save_settings(self.local, {'auto': False, 'notice_release': 'r1', 'last': None})
+        self.assertFalse(report.load_settings(self.local)['auto'])
+
+    def test_what_a_game_end_was(self):
+        run = self.local / 'runs' / '20261201-120000-lobby1'
+        self.assertEqual(report.game_end_kind({'outcome': 'played'}, run), 'crash')   # its client wrote a crash note
+        (run / 'client1' / 'x4lan-crash.txt').unlink()
+        self.assertEqual(report.game_end_kind({'outcome': 'played', 'first_desync': 12}, run), 'desync')
+        self.assertEqual(report.game_end_kind({'outcome': 'played', 'stopped': {'client1': 104}}, run), 'stop')
+        self.assertEqual(report.game_end_kind({'outcome': 'played', 'stopped': {'client1': 'left'}}, run), 'ended')
+        self.assertEqual(report.game_end_kind({'outcome': 'failed'}, run), 'error')
+
+    def test_the_game_of_a_report_is_remembered(self):
+        report.remember_game(self.local, 'abcdef0123456789', 2, 3, 'join')
+        self.assertEqual(report.recent_game(self.local)['slot'], 2)
+        self.assertIsNone(report.recent_game(self.local, now=time.time() + report.LAST_GAME_S + 5))
+
+
+if __name__ == '__main__':
+    unittest.main()

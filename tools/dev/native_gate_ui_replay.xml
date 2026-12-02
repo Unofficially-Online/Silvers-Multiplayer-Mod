@@ -2857,6 +2857,11 @@
     <do_if value="not $Actor or not @$Actor.isclass.entity">
      <debug_text text="'[X4LAN] UI_CONVERSATION_MD_REFUSED why=actor name=%s actor=%s player=%s time=%s'.[event.param, @event.param2, player.entity, player.age]"/>
     </do_if>
+    <do_elseif value="event.param == 'x4lan_conversation:default' and @event.param3.isoperational">
+     <!-- Comm on a ship (the interact menu's Comm: the ship whose pilot answers) -->
+     <start_conversation actor="$Actor" conversation="default" convparam="event.param3"/>
+     <debug_text text="'[X4LAN] UI_CONVERSATION_MD_START name=default actor=%s param=%s player=%s time=%s'.[$Actor, event.param3, player.entity, player.age]"/>
+    </do_elseif>
     <do_elseif value="event.param == 'x4lan_conversation:default'">
      <start_conversation actor="$Actor" conversation="default"/>
      <debug_text text="'[X4LAN] UI_CONVERSATION_MD_START name=default actor=%s player=%s time=%s'.[$Actor, player.entity, player.age]"/>

@@ -395,7 +395,45 @@ static int fpres_info_install(void) {
     fpres_info_installed=1;
     return 1;
 }
+/* A player's own faction discovers where its player goes (1 Dec, 0.24 manual test, own companies: player 2 through the
+ * Asteroid Belt's jump gate into Getsu Fune, an unseen sector; its HUD and map said "Unknown Sector", the map had no
+ * own-ship icon there and the autopilot did not take that sector as its start). X4 [F 9.00]: a zone a player-owned
+ * object enters is made known to the player faction (Zone slot 129 0x83a4b0; Sector slot 129 0x785040 the same for a
+ * sector; 0x6df090 the object, its zone, sector and cluster at an owner or player ship change), each asking 0x6defa0
+ * "owned by g_PlayerFaction" and calling Object slot 758 SetKnown(g_PlayerFaction). In coop every player's ship is the
+ * player faction's and that is enough (measured: player 2 and 3 by hand into Getsu Fune, known at once, Zone and
+ * Sector slot 129 each set it). In a factions session player k's ship is x4lan_player<k>'s: nothing became known to
+ * anybody, and the "known to either" rule above had nothing to find. Here, after X4's recompute of a view point's ship
+ * at each re-parent (lockstep_view_points.h, the same on every client), a ship owned by a player's own faction other
+ * than X4's player faction has its zone, sector and cluster made known to that faction, by X4's own SetKnown (the
+ * object's slot 758, as 0x6df090 does), so that faction knows what X4's player faction would. discovered= counts the
+ * spaces. Not here: a pool faction's NPC ships (their scripts' set_known names the player faction), the gates X4
+ * reveals near X4's own player only (Gate slot 703). */
+#define FPRES_SET_KNOWN_SLOT 758u
+#define FPRES_IS_CLASS_SLOT 573u
+static volatile LONG64 fpres_discovered;
+static int fpres_discover_on;   /* native_gate_faction_discover (gate.faction_discover) */
+static void (*fpres_set_known_test)(void *space,void *faction);
+static void fpres_discover(void *object) {
+    if(!fpres_armed || !fpres_discover_on || !object) return;
+    unsigned char *owner=(unsigned char*)(fpres_owner_test?fpres_owner_test(object):uitrade_owner(object));
+    void *player=fpres_true_player();
+    if(!owner || owner==(unsigned char*)player || !fpres_pool_faction(owner)) return;
+    static const int classes[3]={0x6d,0x58,0x0f};   /* zone, sector, cluster */
+    unsigned char *a=NULL;
+    if(!read_local((unsigned char*)object+0x70,&a,8)) return;
+    for(unsigned depth=0,found=0;a && depth<16 && found<3;depth++) {
+        void **vtable=*(void***)a;
+        for(unsigned c=0;c<3;c++) if(((unsigned char(*)(void*,int))vtable[FPRES_IS_CLASS_SLOT])(a,classes[c])) {
+            if(fpres_set_known_test) fpres_set_known_test(a,owner);
+            else ((void(*)(void*,void*,unsigned char))vtable[FPRES_SET_KNOWN_SLOT])(a,owner,1);
+            InterlockedIncrement64(&fpres_discovered);found++;break;
+        }
+        if(!read_local(a+0x70,&a,8)) break;
+    }
+}
 static void fpres_restore(void) {
+    if(view_after_connect==fpres_discover) view_after_connect=NULL;
     if(fpres_cast_installed && pview_cas(FPRES_CAST,fpres_cast_patched,fpres_cast_head,5)) fpres_cast_installed=0;
     if(fpres_info_installed && pview_cas(FPRES_INFO,fpres_info_patched,fpres_info_head,5)) fpres_info_installed=0;
     if(fpres_known_installed && pview_cas(FPRES_KNOWN,fpres_known_patched,fpres_known_head,5)) fpres_known_installed=0;
@@ -405,12 +443,12 @@ static int fpres_arm(void) {
     if(!fpres_pins()) {fpres_why="pins";return 0;}
     fpres_swaps=fpres_refused=fpres_changed=fpres_broken=fpres_known_shared=fpres_info_own=fpres_sim_scopes=fpres_cast_player=0;fpres_why="-";fpres_slot_last=0;
     if(!fpres_known_install() || !fpres_info_install() || !fpres_cast_install()) {fpres_restore();return 0;}
-    fpres_armed=1;
+    fpres_armed=1;fpres_discovered=0;view_after_connect=fpres_discover;
     return 1;
 }
 static int fpres_status(char *out,size_t capacity) {
-    int n=snprintf(out,capacity,"armed=%d open=%d slot=%u swaps=%lld refused=%lld changed=%lld broken=%lld known=%lld info=%lld sim=%lld cast=%lld why=%s",fpres_armed,fpres_open,fpres_slot_last,
+    int n=snprintf(out,capacity,"armed=%d open=%d slot=%u swaps=%lld refused=%lld changed=%lld broken=%lld known=%lld info=%lld sim=%lld cast=%lld discovered=%lld why=%s",fpres_armed,fpres_open,fpres_slot_last,
         (long long)fpres_swaps,(long long)fpres_refused,(long long)fpres_changed,(long long)fpres_broken,(long long)fpres_known_shared,(long long)fpres_info_own,
-        (long long)fpres_sim_scopes,(long long)fpres_cast_player,fpres_why);
+        (long long)fpres_sim_scopes,(long long)fpres_cast_player,(long long)fpres_discovered,fpres_why);
     return n>0 && (size_t)n<capacity?n:0;
 }

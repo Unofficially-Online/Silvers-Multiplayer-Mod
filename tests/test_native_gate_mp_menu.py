@@ -77,7 +77,8 @@ class MpMenu(unittest.TestCase):
         g.menu.submenuHandler('x4lan_mp')
         rows = self.rows(g)
         self.assertEqual([r.id for r in rows], ['header'] * 5 + ['x4lan_mp_network', 'x4lan_mp_copy', 'header',
-                                                                 'x4lan_mp_player1', 'x4lan_mp_player2', 'line', 'x4lan_mp_leave'])
+                                                                 'x4lan_mp_player1', 'x4lan_mp_player2', 'line', 'x4lan_mp_leave',
+                                                                 'header', 'x4lan_mp_report_names', 'x4lan_mp_report'])
         self.assertEqual(rows[0].name(), 'You are player 2 of 2')     # the lines of before stay
         self.assertEqual([r.name for r in rows[5:10]], ['Connection: direct (UPnP), ping 38 ms', 'Join code: K7QX-3FNA',
                                                         'Players', 'Player 1 (host)', 'Player 2 (you)'])
@@ -260,7 +261,8 @@ class SessionEnd(unittest.TestCase):
         self.assertEqual([g.menus_opened[i] for i in range(1, len(g.menus_opened) + 1)], ['OptionsMenu:x4lan_mp'])
         self.assertIn('SESSION_ENDED_MENUS shown=TopLevelMenu', self.logs(g))
         rows = [g.drawn[i] for i in range(1, len(g.drawn) + 1)]
-        self.assertEqual([r.id for r in rows], ['header', 'header', 'header', 'line', 'x4lan_mp_page', 'x4lan_mp_quit'])
+        self.assertEqual([r.id for r in rows], ['header', 'header', 'header', 'line', 'x4lan_mp_page', 'x4lan_mp_quit',
+                                                'header', 'x4lan_mp_report_names', 'x4lan_mp_report'])
         self.assertEqual([rows[0].name, rows[1].name], ['The multiplayer session has ended.',
                                                         'Your game did not keep up with the others, so the session went on without it.'])
         for _ in range(MP_CHECK):
@@ -285,11 +287,13 @@ class SessionEnd(unittest.TestCase):
         end_tick()
         self.assertEqual(len(g.menus_opened), 2)
         # the ways out
-        rows = [g.drawn[i] for i in range(1, len(g.drawn) + 1)]
-        rows[-1].callback()
+        rows = {g.drawn[i].id: g.drawn[i] for i in range(1, len(g.drawn) + 1)}
+        rows['x4lan_mp_report'].callback()                  # Send report on the ended page
+        self.assertEqual(g.requests[len(g.requests)], '[X4LAN] LOBBY REQUEST REPORT|0|ended|')
+        rows['x4lan_mp_quit'].callback()
         self.assertEqual(g.quits, 1)
         self.assertIn('SESSION_LEAVE slot=p2 to=quit', self.logs(g))
-        rows[-2].callback()
+        rows['x4lan_mp_page'].callback()
         self.assertIn('SESSION_LEAVE slot=p2 to=page', self.logs(g))
 
     def test_not_in_the_start_menu_and_without_the_page_the_info_line_again(self):

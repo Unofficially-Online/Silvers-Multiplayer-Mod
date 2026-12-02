@@ -117,6 +117,21 @@ class Views(unittest.TestCase):
             'nohelper': ['The multiplayer helper is not running.'],
             'choosing': ['Starts', 'With the host (the session start)', 'Fight (Paranid S fighter)'],
             'restart': ['X4 restarts into the game', 'It joins the game there.'],
+            'restart-host': ['X4 restarts to host the game', 'X4 will restart into the multiplayer profile to host the game '
+                             '"Friday coop".', 'Restart now', 'Cancel'],
+            'restart-join': ['X4 restarts to join the game', 'X4 will restart into the multiplayer profile to join the game '
+                             'K7QX-3FNA.', 'Restart now', 'Cancel'],
+            'restart-continue': ['X4 restarts to continue the game', 'Restart now', 'Cancel'],
+            'restart-alone': ['X4 restarts to host the game', 'X4 closes first: this PC has less than 6 GB of memory free '
+                              'for a second X4.', 'Restart now', 'Cancel'],
+            'idle-second-x4': ['X4 Online is starting a second X4 in the background to prepare and save your first game '
+                               '(about 2 minutes, 6-8 GB of memory).', 'You can keep playing; it closes itself.'],
+            'idle-game-ready': ['The game is ready. Hosting 2 players with one shared company starts at once.'],
+            'preparing-second-x4': ['X4 Online is starting a second X4 in the background to prepare and save a new game '
+                                    'for 3 players (about 2 minutes, 6-8 GB of memory).'],
+            'hosting-restarted': ['Restarted into the multiplayer profile for the game "Friday coop"'],
+            'hosting-steps': ['Downloading the game 45% (12 of 25 MB)', 'Building the game files (no progress for 2 minutes)',
+                              'X4 restarting', 'Join failed: Other DLCs than the host'],
         }
         for row in STATES:
             lua, g = self.start()
@@ -171,6 +186,7 @@ class Views(unittest.TestCase):
 
     def test_the_host_form(self):
         lua, g = self.start(extra=MODULES)
+        g.X4LAN_LOBBY.drop_in = True                           # drop-in joins switched on, as a re-enable would (off in 0.24.1)
         drawn = self.show(lua, g, state_of(preview('idle-host-starts')))
         self.clean(g)
         dropdowns = drawn.of_type('dropdown')
@@ -200,6 +216,46 @@ class Views(unittest.TestCase):
         self.assertEqual(icons[0].icon(), 'gamestart_default')       # The Young Trader has no image of its own
         start.handlers.onDropDownConfirmed(None, 'x4ep1_gamestart_fight')
         self.assertEqual(icons[0].icon(), 'gamestart_fight')
+
+    def test_the_host_form_without_drop_in_joins(self):
+        """0.24.1: drop-in joins off. The Drop-in slots dropdown is inactive at 0 with its note, the label greyed, the
+        players 2..8, the counts line says so, and HOST carries no slots."""
+        lua, g = self.start(extra=MODULES)
+        drawn = self.show(lua, g, state_of(preview('idle-host-starts')))
+        self.clean(g)
+        start, company, visibility, players, drop_in = drawn.of_type('dropdown')
+        props = g.props_of(drop_in.properties)
+        self.assertEqual((bool(props.active), props.startOption, props.mouseOverText), (False, '0', 'Drop-in joins are turned off in this version while we fix them'))
+        self.assertEqual([o.id for o in fake.lua_list(players.options)], [str(k) for k in range(2, 9)])
+        self.assertTrue(bool(g.props_of(players.properties).active))
+        self.assertIn('Drop-in joins are turned off in this version while we fix them', drawn.tips())                     # the greyed label's tip too
+        drop_in.handlers.onDropDownConfirmed(None, '3')             # inactive in X4; a choice anyway changes nothing
+        players.handlers.onDropDownConfirmed(None, '7')
+        drawn.press('Host the game')
+        self.assertEqual(self.requests(g)[-1], 'HOST|0|7|X4 game|x4ep1_gamestart_fight')
+        self.assertIn('7 players load the game together. Drop-in joins are turned off in this version while we fix them.', drawn.texts())
+
+    def test_continue_a_game_lists_the_saved_games_and_hosts_one(self):
+        lua, g = self.start(extra=MODULES)
+        saved = [{'id': '0123456789abcdef', 'name': 'Friday coop', 'save': 'Before the gate', 'kind': 'player',
+                  'start': 'x4ep1_gamestart_fight', 'mode': 'factions', 'players': 2, 'names': 'Ana, Tobi', 'date': '2026-12-01 21:40',
+                  'played': '3:05', 'saves': 4, 'note': 'You were player 2 in this game.'},
+                 {'id': 'bad id', 'name': 'not drawn'}]
+        state = '(function() ' + launcher_lobby.state_text(1, 'idle', ['Ready.'], saved_games=saved) + ' end)()'
+        drawn = self.show(lua, g, state)
+        self.clean(g)
+        texts = drawn.texts()
+        self.assertIn('Continue a game', texts)
+        self.assertIn('Friday coop', texts)
+        self.assertIn('The Dedicated Warrior · Own companies · Ana, Tobi · played 3:05 · saved 2026-12-01 21:40 (Before the gate)', texts)
+        self.assertIn('You were player 2 in this game.', texts)
+        self.assertNotIn('not drawn', texts)
+        drawn.press('Continue')
+        self.assertEqual(self.requests(g)[-1], 'CONTINUE|0|0123456789abcdef|Friday coop')
+        drawn.of_type('dropdown')[1].handlers.onDropDownConfirmed(None, 'public')   # the Host form's Visibility (no Start here)
+        drawn.of_type('editbox')[1].handlers.onTextChanged(None, 'Saturday')
+        drawn.press('Continue')
+        self.assertEqual(self.requests(g)[-1], 'CONTINUE|1|0123456789abcdef|Saturday')
 
     def test_steam_and_single_player(self):
         lua, g = self.start("{netplay = true, single = true}")
@@ -257,7 +313,7 @@ class Views(unittest.TestCase):
         self.assertNotIn('Start the game', drawn.buttons())
         drawn.press('Leave the game')
         self.assertEqual(self.requests(g)[-1], 'CANCEL')
-        self.assertIn('Joined Friday coop as player 2. The game loads when every player is ready.', drawn.texts())
+        self.assertIn('Joined Friday coop as player 2. Waiting for the host to start.', drawn.texts())
 
     def test_a_start_is_named_as_this_pcs_x4_names_it(self):
         read_text = r"""
@@ -397,6 +453,57 @@ function ReadText(page, line) if page == 1021 and line == 7 then return 'Der Kam
         g.clock = 102
         self.assertAlmostEqual(current(), 0.5)
 
+    def test_the_restart_notice_counts_down_with_restart_now_and_cancel(self):
+        lua, g = self.start("{netplay = true, pipe = 'x4mp-page'}", extra='\nquits = 0\nfunction QuitGame() quits = quits + 1 end\n')
+        row = dict(preview('restart-join'))
+        fields = {k: v for k, v in row.items() if k not in ('name', 'phase', 'lines')}
+        g.helper_state = launcher_lobby.state_text(5, 'restart', row['lines'], **fields)
+        for _ in range(45):
+            g.scripts.onUpdate()
+        g.menu.submenuHandler('x4lan_lobby')
+        drawn = fake.Drawn(lua, g)
+        self.clean(g)
+        texts = drawn.texts()
+        self.assertIn('X4 restarts to join the game', texts)
+        self.assertIn(g.X4LAN_LOBBY.native.RESTART_PROFILE, texts)
+        self.assertEqual(str(g.X4LAN_LOBBY.native.countdown_text()), 'X4 restarts in 5 s.')
+        g.clock = 102.2
+        self.assertEqual(str(g.X4LAN_LOBBY.native.countdown_text()), 'X4 restarts in 3 s.')
+        drawn.press('Cancel')                                         # no restart: back to the page
+        self.assertEqual(self.requests(g), ['CANCEL'])
+        g.clock = 200
+        for _ in range(10):
+            g.scripts.onUpdate()
+        self.assertEqual(g.quits, 0)
+        self.assertIn('[X4LAN] LOBBY RESTART cancelled (the player): X4 stays', self.logs(g))
+        # the next notice: Restart now quits at the next frame, before the countdown ends
+        g.helper_state = launcher_lobby.state_text(7, 'restart', row['lines'], **fields)
+        for _ in range(45):
+            g.scripts.onUpdate()
+        g.menu.submenuHandler('x4lan_lobby')
+        drawn = fake.Drawn(lua, g)
+        drawn.press('Restart now')
+        g.scripts.onUpdate()
+        self.assertEqual(g.quits, 1)
+        self.assertIn('[X4LAN] LOBBY RESTART now (the player)', self.logs(g))
+
+    def test_the_rows_of_a_restart_notice_have_restart_now_and_cancel(self):
+        lua, g = self.start("{netplay = true, pipe = 'x4mp-page'}", extra='\nquits = 0\nfunction QuitGame() quits = quits + 1 end\n')
+        row = dict(preview('restart-host'))
+        fields = {k: v for k, v in row.items() if k not in ('name', 'phase', 'lines')}
+        g.helper_state = launcher_lobby.state_text(5, 'restart', row['lines'], **fields)
+        for _ in range(45):
+            g.scripts.onUpdate()
+        lua.execute('X4LAN_LOBBY.native_off = true')                    # the rows X4's options menu can always draw
+        g.menu.submenuHandler('x4lan_lobby')
+        ids = [r.id for r in fake.lua_list(g.drawn)]
+        self.assertIn('x4lan_lobby_restartnow', ids)
+        self.assertIn('x4lan_lobby_cancel', ids)
+
+    def test_the_ended_page_says_back_to_the_page_restarts_x4(self):
+        lua, g = self.start()
+        self.assertIn('restarts X4 in its multiplayer profile', str(lua.eval('X4LAN_MP_UI').END_RESTART))
+
     def test_the_start_choice_of_a_drop_in_join(self):
         lua, g = self.start(extra=MODULES)
         state = dict(preview('choosing'))
@@ -526,6 +633,69 @@ class SessionPage(unittest.TestCase):
         self.assertEqual(g.quits, 1)
         self.assertIn('SESSION_LEAVE slot=p2 to=page', fake.lua_list(g.logs))
 
+    def test_the_session_page_saves_the_game_and_sets_the_autosave(self):
+        """The Save section (the probe's ticklog.save_status/save_request): Save game with the typed name, what became of
+        the last save, and the autosave interval for every player."""
+        lua = LuaRuntime()
+        lua.execute(SESSION + fake.WIDGETS + fake.MENU + '\nmenu.isStartmenu = false\n')
+        lua.execute("X4LAN_CONFIG = {lobby = {files = {}, session = true}}")
+        lua.execute(LOBBY)
+        g = lua.globals()
+        g.files['./extensions/x4_lan_lab/lobby/state.lua'] = launcher_lobby.state_text(3, 'session', [], code='K7QX-3FNA')
+        lua.execute("""cfg = {slot = 'p2', native_gate_tick_hz = 30, host = '127.0.0.1', port = 47000, lobby = {files = {}, session = true}}
+          asked = {}; status = {can = true, autosave = 10}
+          ticklog = {save_status = function() return status end,
+                     save_request = function(file, name, from) asked[#asked + 1] = file .. '/' .. name .. '/' .. from return true end}""")
+        install = lua.execute(MP_BLOCK + '\nreturn mp_menu.install')
+        install()
+        g.menu.submenuHandler('x4lan_mp')
+        drawn = fake.Drawn(lua, g)
+        self.assertEqual(fake.lua_list(g.widget_errors), [])
+        self.assertIn('Save', drawn.texts())
+        self.assertIn('Autosave', drawn.texts())
+        box = drawn.of_type('editbox')[0]
+        box.handlers.onTextChanged(None, 'Before the gate')
+        drawn.press('Save game')
+        autosave = drawn.of_type('dropdown')[0]
+        self.assertEqual(g.props_of(autosave.properties).startOption, 'm10')
+        self.assertEqual([o.text for o in fake.lua_list(autosave.options)][:3], ['Off', 'Every 5 minutes', 'Every 10 minutes'])
+        autosave.handlers.onDropDownConfirmed(None, 'm30')
+        self.assertEqual(fake.lua_list(g.asked), ['save/Before the gate/page', 'autosave/m30/page'])
+        ui = g.X4LAN_MP_UI
+        self.assertEqual(ui.save_state_text(lua.eval("{mine = {label = 'x', state = 'saving'}}")), "Saving the game on every player's PC...")
+        self.assertEqual(ui.save_state_text(lua.eval("{mine = {label = 'Before_the_gate', state = 'saved'}}")), 'Saved (Before_the_gate).')
+        self.assertEqual(ui.save_state_text(lua.eval("{}")), '')
+        lua.execute("status = {can = false}")
+        g.menu.submenuHandler('x4lan_mp')
+        drawn = fake.Drawn(lua, g)
+        self.assertIn('Saving is off in this game (a Linux PC or drop-in slots).', drawn.texts())
+        self.assertNotIn('Save game', drawn.buttons())
+
+    def test_the_session_page_has_the_sync_and_network_section(self):
+        """The sync view's lines (ui/native_gate_syncview.lua) in Escape -> Multiplayer session, and its overlay switch."""
+        lua = LuaRuntime()
+        lua.execute(SESSION + fake.WIDGETS + fake.MENU + '\nmenu.isStartmenu = false\n')
+        lua.execute("X4LAN_CONFIG = {lobby = {files = {}, session = true}}")
+        lua.execute(LOBBY)
+        lua.execute((ROOT / 'tools/dev/native_gate_syncview.lua').read_text(encoding='utf-8'))
+        g = lua.globals()
+        g.files['./extensions/x4_lan_lab/lobby/state.lua'] = launcher_lobby.state_text(3, 'session', [], code='K7QX-3FNA')
+        lua.execute("""cfg = {slot = 'p2', native_gate_tick_hz = 30, host = '127.0.0.1', port = 47000, lobby = {files = {}, session = true}}
+          gate.sync_view = function() return 'age_ms=300 count=4 refused=0 view=600|0|-|0|1:3fa9c1d2,2:3fa9c1d2|1:38,2:41|2|4' end
+          X4LAN_SYNCVIEW.start{cfg = cfg, gate = gate, slot = 2, clients = 2, release = 'X4 Online 0.24.0'}""")
+        install = lua.execute(MP_BLOCK + '\nreturn mp_menu.install')
+        install()
+        g.menu.submenuHandler('x4lan_mp')
+        drawn = fake.Drawn(lua, g)
+        self.assertEqual(fake.lua_list(g.widget_errors), [])
+        texts = drawn.texts()
+        self.assertIn('Sync & network', texts)
+        self.assertTrue(any(t.startswith('IN SYNC') for t in texts), texts)
+        self.assertIn('1:3fa9c1d2  2:3fa9c1d2', texts)
+        self.assertIn('Show (Ctrl+Shift+S)', drawn.buttons())
+        drawn.press('Show (Ctrl+Shift+S)')
+        self.assertTrue(g.X4LAN_SYNCVIEW.on)
+
     def test_the_ended_view_of_a_probe_error(self):
         lua = LuaRuntime()
         lua.execute(SESSION + fake.WIDGETS + fake.MENU + '\nmenu.isStartmenu = false\n')
@@ -549,6 +719,95 @@ class SessionPage(unittest.TestCase):
         self.assertIn('SESSION_LEAVE slot=p1 to=quit', fake.lua_list(g.logs))
         self.assertIn('[X4LAN] LOBBY REQUEST LEAVE', fake.lua_list(g.requests))   # the launcher and the server hear it
 
+
+@unittest.skipUnless(LuaRuntime, 'needs lupa (LuaJIT)')
+class ReportViews(unittest.TestCase):
+    """Send report (docs/NETPLAY.md, "Problem reports") on the start, error and in-session views."""
+    start, show, logs, requests, clean = Views.start, Views.show, Views.logs, Views.requests, Views.clean
+
+    def test_send_report_and_the_automatic_setting_on_the_start_view(self):
+        lua, g = self.start()
+        state = ("{stamp = 1, phase = 'idle', lines = {}, report_auto = {on = true, notice = true, "
+                 "text = 'X4 Online sends its game logs (no saves, no personal data) to the developers after each game.'}}")
+        drawn = self.show(lua, g, state)
+        self.clean(g)
+        self.assertIn('X4 Online sends its game logs (no saves, no personal data) to the developers after each game.',
+                      drawn.texts())
+        self.assertIn('Problem report', drawn.texts())
+        self.assertIn('Send logs automatically', drawn.texts())
+        drawn.press('OK')
+        drawn.press('Turn off')
+        drawn.press('On')                       # the setting's button: On now, so it turns it off
+        note = next(box for box in drawn.of_type('editbox')
+                    if g.props_of(box.properties).defaultText == 'What happened? (optional)')
+        note.handlers.onEditBoxActivated()
+        note.handlers.onTextChanged(None, 'it froze | at the gate')
+        note.handlers.onEditBoxDeactivated(None, 'it froze | at the gate', None, True, False)
+        drawn.press('Chat names: left out')
+        drawn = self.show(lua, g, state)
+        drawn.press('Send report')
+        self.assertEqual(self.requests(g), ['REPORTNOTICE', 'AUTOREPORT|0', 'AUTOREPORT|0',
+                                            'REPORT|1|manual|it froze   at the gate'])
+
+    def test_the_report_states_and_copy(self):
+        lua, g = self.start()
+        drawn = self.show(lua, g, "{stamp = 1, phase = 'idle', lines = {}, report = {state = 'sending'}}")
+        self.assertIn('Sending the report...', drawn.texts())
+        self.assertFalse(drawn.active('Sending...'))
+        drawn = self.show(lua, g, "{stamp = 2, phase = 'idle', lines = {}, report = {state = 'sent', code = 'R-7KQ2', "
+                                  "what = 'the helper log, 2 game folders: 14 files, 1.3 MB', linked = true}, "
+                                  "reports_others = {{slot = 1, kind = 'desync'}}}")
+        self.clean(g)
+        texts = drawn.texts()
+        self.assertIn('Report R-7KQ2 sent.', texts)
+        self.assertTrue([t for t in texts if 'Sent: the helper log, 2 game folders' in t and 'linked' in t])
+        self.assertIn('Player 1 (host) sent a problem report for this game: send yours too, so we can compare.', texts)
+        drawn.press('Copy')
+        drawn = self.show(lua, g, "{stamp = 3, phase = 'idle', lines = {}, report = {state = 'saved', "
+                                  "name = 'X4-Online-report-20261201-120000.zip'}}")
+        self.assertTrue([t for t in drawn.texts() if 'on your Desktop as X4-Online-report-20261201-120000.zip' in t])
+        drawn = self.show(lua, g, "{stamp = 4, phase = 'idle', lines = {}, report_last = {code = 'R-9XYZ', auto = true}}")
+        self.assertIn("Last game's logs: R-9XYZ", drawn.texts())
+        drawn.press('Copy')
+        self.assertEqual(self.requests(g), ['COPYREPORT', 'COPYREPORT'])
+
+    def test_a_failed_host_or_join_offers_send_report(self):
+        lua, g = self.start()
+        drawn = self.show(lua, g, state_of(preview('error')))
+        self.clean(g)
+        drawn.press('Send report')
+        self.assertEqual(self.requests(g), ['REPORT|0|error|'])
+
+    def test_the_session_page_and_its_ended_view_send_a_report(self):
+        lua = LuaRuntime()
+        lua.execute(SESSION + fake.WIDGETS + fake.MENU + '\nmenu.isStartmenu = false\n')
+        lua.execute("X4LAN_CONFIG = {lobby = {files = {}, session = true}}")
+        lua.execute(LOBBY)
+        g = lua.globals()
+        g.files['./extensions/x4_lan_lab/lobby/state.lua'] = launcher_lobby.state_text(
+            7, 'session', ['You are player 2 of 2.'], players=[{'slot': 1, 'host': True}, {'slot': 2}],
+            trouble={'kind': 'desync', 'tick': 229})
+        lua.execute("cfg = {slot = 'p2', native_gate_tick_hz = 30, host = '127.0.0.1', port = 47000, lobby = {files = {}, session = true}}")
+        install, end_session = lua.execute(MP_BLOCK + '\nreturn mp_menu.install, mp_menu.end_session')
+        install()
+        g.menu.submenuHandler('x4lan_mp')
+        drawn = fake.Drawn(lua, g)
+        self.assertEqual(fake.lua_list(g.widget_errors), [])
+        self.assertIn('The game went out of step at step 229 (a desync). A report helps us fix it.', drawn.texts())
+        drawn.press('Send report')
+        end_session('stop', 104)
+        g.menu.submenuHandler('x4lan_mp')
+        drawn = fake.Drawn(lua, g)
+        self.assertEqual(fake.lua_list(g.widget_errors), [])
+        self.assertIn('Problem report', drawn.texts())
+        drawn.press('Send report')
+        requests = [r for r in fake.lua_list(g.requests) if r.startswith('[X4LAN] LOBBY REQUEST REPORT')]
+        self.assertEqual(requests, ['[X4LAN] LOBBY REQUEST REPORT|0|desync|', '[X4LAN] LOBBY REQUEST REPORT|0|ended|'])
+
+    def test_the_note_is_cut_at_whole_characters(self):
+        lua, g = self.start()
+        text = lua.execute("return X4LAN_MP_UI.report_request(false, 'manual', string.rep('ä', 100))")
+        self.assertEqual(text, 'REPORT|0|manual|' + 'ä' * 75)
 
 if __name__ == '__main__':
     unittest.main()

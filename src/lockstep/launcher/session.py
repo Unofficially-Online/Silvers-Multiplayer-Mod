@@ -5,6 +5,7 @@ owned processes and remove views even after the launcher itself died.
 """
 from dataclasses import dataclass, field
 import json
+import math
 import os
 from pathlib import Path
 import re
@@ -67,6 +68,7 @@ class Options:
     focus: bool = True  # False: while the clients start (two minutes) a client window that takes the keyboard focus gives it back
     tile_skip: int = 0  # the first client's cell on the tiling grid (another local session's windows hold the cells before it)
     keep_saves: int = 3  # x4ls play: how many periodic saves (ticks) stay in RUN/saves while the session is in sync (saves.py)
+    saved_game: dict | None = None   # the hosted or joined game's {name} for its saves' sidecars (savedgames.py lists them)
     never_focus: bool = False  # with focus False: for the whole session, not only while the clients start (scripted clients)
     display: int | None = None  # tile the client windows on this monitor only (Windows' number, \.\DISPLAY<n>)
     startup: int = 70  # seconds budgeted per client to reach the start menu; snapshot clients then arm together
@@ -76,6 +78,9 @@ class Options:
     relay_args: list = field(default_factory=list)
     play: bool = False  # x4ls play: silent desyncs, errors logged, a stopped or exited client dropped, no teardown on errors
     stall_drop_ms: float = 0  # relay --stall-drop-ms (protocol 4: needs a lookahead)
+    adaptive: bool = False  # the adaptive window (protocol 5: relay --adaptive, clients native_gate_lookahead = 'adaptive')
+    net_delay_ms: float | None = None  # test rigs: the relay's emulated round trip (net_delay_ms; None: the default)
+    window: int | None = None  # a drop-in game's measured fixed window k (window_for_rtt), every client's and the relay's
     close_when_over: bool = False  # play: end (close the windows, collect) once every client stopped or exited
     # play with close_when_over: a client whose session ended on its page (SESSION_ENDED) closes when its player chooses
     # (Quit X4, or Back to the Multiplayer page: result 'to_page'), not at once (x4ls lobby --player-closes, the release's)
@@ -96,6 +101,9 @@ class Options:
     # One X4 for one player (x4ls play --solo K): only client K starts; the relay stands in for every other slot from tick 0
     # (relay --stand-in, the protocol 4 drop mask), so their players sit idle and neutral in every world (solo_check).
     solo: int | None = None
+    # A continued netplay game started without some saved players (nethost.HostJob): the host's relay stands in for these
+    # slots from tick 0 as for --solo (relay --stand-in), so their players sit idle in their parked ships.
+    stand_in: tuple = ()
 
 
 @dataclass
@@ -126,6 +134,8 @@ class JoinOptions:
                                  # (hotjoin.EarlyJoin: the request, the files, the stage, the ready file); snapshot None
                                  # (hotjoin.EarlyJoin: the request, the files, the stage, the ready file); snapshot None
     same_pc: bool = False  # test: the host's X4 runs on this PC too (no "X4 is running" refusal; own state file)
+    adaptive: bool = False       # the host's relay runs the adaptive window (adaptive_window of the same overlay)
+    window: int | None = None    # a drop-in game's measured fixed window (the host's join line / the master's start)
     display: int | None = None   # the client window on this monitor only (as Options.display)
     focus: bool = True           # False: the window gives the keyboard focus back while the client starts
     never_focus: bool = False    # with focus False: for the whole session (a scripted client beside a person at work)
@@ -231,6 +241,133 @@ def play_settings(overlay, clients=2):
     return number('native_gate_lookahead', 0), number('native_gate_tick_hz', 60), int(window.group(1)) if window else None
 
 
+# Adaptive input delay (protocol 5, tools/dev/native_gate_adaptive.py; reports/LOCKSTEP-ADAPTIVE-DELAY-20261101.txt):
+# the relay measures every client's round trip while it holds tick 0 and plans the window k from the slowest one, so a
+# LAN game keeps k=1 (pilot delay 3, as the fixed default) and an internet game runs at full speed instead of one tick
+# per round trip (1 Dec: two players about 170 ms apart played at 0.3x with the fixed k=1). Every play session without
+# drop-in slots, a solo client or a setting that needs a fixed window gets it (adaptive_window); the relay and every
+# client decide it from the same overlay (the master's relay from the start it announces: relays.recipe_settings).
+ADAPTIVE_KMAX = 8            # the relay's --lookahead: k=8 covers about a 250 ms round trip at 30 Hz
+ADAPTIVE_SLACK = 1           # pilot delay ticks above k+2 for an internet link (plan k > 1): room to raise k mid-session
+ADAPTIVE_PILOT_MAX = 10      # the own-ship prediction's horizon cap (probe: native_gate_own_predict_horizon 10)
+# Overlay settings that need a fixed window (the probe refuses them with native_gate_lookahead = 'adaptive', or they are
+# protocol 3/4 only: hot join, wire crypto, peer links), and a mixed Windows/Linux session (no protocol 5 in the Linux gate).
+FIXED_WINDOW_KEYS = ('native_gate_lookahead', 'native_gate_lookahead_max', 'native_gate_pilot_delay',
+                     'native_gate_pilot_predict', 'native_gate_player_orders', 'native_gate_wire_crypto',
+                     'native_gate_peer_window', 'native_gate_join')
+
+
+def adaptive_window(overlay, open_slots=(), solo=None):
+    """Whether a play session of this overlay runs the adaptive window (relay --adaptive, clients
+    native_gate_lookahead = 'adaptive'). X4LS_FIXED_WINDOW=1 keeps the fixed window (a comparison run)."""
+    if open_slots or solo is not None or os.environ.get('X4LS_FIXED_WINDOW'):
+        return False
+    overlay = Path(overlay)
+    try:
+        recipe_path = overlay / 'play-recipe.json'
+        recipe = json.loads(recipe_path.read_text(encoding='utf-8')) if recipe_path.is_file() else {}
+        text = (overlay / 'ui/config.lua.append').read_text()
+    except (OSError, ValueError):
+        return False
+    if not isinstance(recipe, dict) or recipe.get('open') or recipe.get('mixed_platform'):
+        return False
+    return fixed_window_reason(text) is None
+
+
+def fixed_window_reason(text, allowed=()):
+    """The first setting of an overlay's config text that needs a fixed window, or None (keys in `allowed` pass)."""
+    sys.path.insert(0, str(ROOT / 'tools/dev'))
+    import native_gate_defaults
+    for placeholder, value in zip(extension.PLACEHOLDERS, ('5000', '0' * 32, 'p1', '2')):
+        text = text.replace(placeholder, value)
+    raw = native_gate_defaults.parse(text)
+    # an overlay built adaptive (its own native_gate_lookahead = 'adaptive' and maximum) is one: the tail repeats it
+    own = ('native_gate_lookahead', 'native_gate_lookahead_max') if raw.get('native_gate_lookahead') in ("'adaptive'", '"adaptive"') else ()
+    for key in FIXED_WINDOW_KEYS:
+        if key in allowed:
+            continue
+        if key not in own and key in raw and str(raw[key]).strip() not in ('nil', 'false'):
+            return key
+    values, _ = native_gate_defaults.apply(native_gate_defaults.parse(text + adaptive_tail()))
+    for key in FIXED_WINDOW_KEYS[3:]:
+        if key not in allowed and str(values.get(key, 'nil')).strip() not in ('nil', 'false'):
+            return key
+    return None
+
+
+# Drop-in games (hot join) stay on protocol 4, whose join path carries the window k in every join package and checks it
+# against the joiner's (lockstep_join.h): so their window is fixed for the game, but measured, not 1: picked at the start
+# from the round trip (the master: its players' pings to the relay; a test rig: its emulated delay), with a margin for
+# jitter since it cannot be raised later, and every joiner adopts it from the start it is given. A joiner whose link is
+# worse than the game's slows the game, as before.
+JOIN_WINDOW_MARGIN_MS = 30
+
+
+def window_for_rtt(rtt_ms, tick_hz=30):
+    """The fixed window k for a round trip (ms): k frames cover it plus the margin (k=1 on a LAN, 6 at 150 ms)."""
+    frame = 1000.0 / (tick_hz or 30)
+    return max(1, min(ADAPTIVE_KMAX, math.ceil((float(rtt_ms) + JOIN_WINDOW_MARGIN_MS) / frame - 1e-9)))
+
+
+def window_tail(k):
+    """The client config lines of a measured fixed window k (pilot delay k+2, the probe's least)."""
+    return f'X4LAN_CONFIG.native_gate_lookahead = {int(k)}\nX4LAN_CONFIG.native_gate_pilot_delay = {int(k) + 2}\n'
+
+
+def measured_window_ok(overlay):
+    """A drop-in overlay whose config sets no window of its own: its game may take a measured fixed window."""
+    overlay = Path(overlay)
+    try:
+        recipe = json.loads((overlay / 'play-recipe.json').read_text(encoding='utf-8'))
+        text = (overlay / 'ui/config.lua.append').read_text()
+    except (OSError, ValueError):
+        return False
+    if not isinstance(recipe, dict) or recipe.get('mixed_platform'):
+        return False
+    return fixed_window_reason(text, allowed=('native_gate_join',)) is None
+
+
+def adaptive_tail():
+    """The client config lines of an adaptive session (after the overlay's own, so they win)."""
+    return (f"X4LAN_CONFIG.native_gate_lookahead = 'adaptive'\n"
+            f'X4LAN_CONFIG.native_gate_lookahead_max = {ADAPTIVE_KMAX}\n')
+
+
+def adaptive_relay_args():
+    """The relay's protocol 5 options of an adaptive session: the plan at tick 0, raises during the session (pilot records
+    refuse lowering), and the slack only where the link needs more than the LAN window."""
+    return ['--lookahead', str(ADAPTIVE_KMAX), '--adaptive', '--adaptive-changes', '--adaptive-raise-settle', '2',
+            '--adaptive-slack', str(ADAPTIVE_SLACK), '--adaptive-pilot-max', str(ADAPTIVE_PILOT_MAX)]
+
+
+# Test rigs (user, 1 Dec): every live multi-client test on one PC plays as over the internet, at a 150 ms round trip
+# emulated by the relay (--latency-ms: half before a datagram is read, half before the answer leaves). x4ls play and
+# x4ls session take --net-delay MS, or X4LS_NET_DELAY_MS=MS; 0 only when asked. A solo client and a session with players
+# on other PCs (a real network) get none unless asked. The netplay paths (host, join, lobby, serve, the master) never.
+NET_DELAY_DEFAULT_MS = 150
+
+
+def net_delay_ms(o):
+    """The emulated round trip (ms) of a test session x4ls starts on this PC: --net-delay, else X4LS_NET_DELAY_MS, else
+    NET_DELAY_DEFAULT_MS when every played client is on this PC."""
+    if o.net_delay_ms is not None:
+        value = float(o.net_delay_ms)
+    else:
+        text = os.environ.get('X4LS_NET_DELAY_MS', '').strip()
+        if text:
+            try:
+                value = float(text)
+            except ValueError:
+                raise SystemExit(f'X4LS_NET_DELAY_MS must be a number of milliseconds, not {text!r}') from None
+        elif o.remote_slots or o.solo is not None or o.bind != '127.0.0.1':
+            value = 0.0
+        else:
+            value = float(NET_DELAY_DEFAULT_MS)
+    if not 0 <= value <= 2000:
+        raise SystemExit(f'the emulated round trip must be 0..2000 ms, not {value:g}')
+    return value
+
+
 def relay_command(o, port, token, run):
     cmd = [sys.executable, str(RELAY), '--port', str(port), '--token', token, '--clients', str(o.clients),
            '--ticks', str(o.ticks), '--report', str(run / 'native-barrier.json'),
@@ -244,10 +381,18 @@ def relay_command(o, port, token, run):
         cmd += ['--observe', '--status-file', str(run / 'desync-status.json')]
     if o.play:
         cmd.append('--keep-going')  # a clock split is a notice too
-    if o.lookahead:
+    if o.adaptive:
+        cmd += adaptive_relay_args()
+    elif o.lookahead:
         cmd += ['--lookahead', str(o.lookahead)]
+    if o.adaptive or o.lookahead:
+        # The sync view (docs/NETPLAY.md "Sync view"): NGSYNC once a second, presentation only. Gates of protocols 4 and 5
+        # ignore a datagram they do not know, so this is safe for every release that a master relay serves.
+        cmd.append('--sync-status')
     if o.stall_drop_ms:
         cmd += ['--stall-drop-ms', f'{o.stall_drop_ms:g}']
+    if o.net_delay_ms:
+        cmd += ['--latency-ms', f'{o.net_delay_ms:g}']   # a test rig's emulated round trip (net_delay_ms)
     if o.remote_slots or (o.open_slots and o.bind != '127.0.0.1'):
         # the host's own clients send to the bound address, so it is one of the allowed sources too
         cmd += ['--bind', o.bind, '--allow-from', ','.join(dict.fromkeys((*o.allow_from, o.bind)))]
@@ -257,6 +402,8 @@ def relay_command(o, port, token, run):
         cmd += hotjoin.relay_join_args(sorted(o.open_slots), savers, given=o.relay_args, observe=o.play)
     if o.solo is not None:
         cmd += ['--stand-in', ','.join(map(str, solo_stand_ins(o)))]
+    elif o.stand_in:
+        cmd += ['--stand-in', ','.join(map(str, sorted(o.stand_in)))]
     return cmd + list(o.relay_args)
 
 
@@ -304,8 +451,8 @@ def solo_check(o):
 IPV4 = re.compile(r'(25[0-5]|2[0-4]\d|1\d\d|[1-9]?\d)(\.(25[0-5]|2[0-4]\d|1\d\d|[1-9]?\d)){3}')
 
 
-def client_tail(arm_at=None, checkpoint_at=None, relay_host=None):
-    """The config lines x4ls adds to every client: arm timing, a checkpoint, a relay on another PC."""
+def client_tail(arm_at=None, checkpoint_at=None, relay_host=None, adaptive=False, window=None):
+    """The config lines x4ls adds to every client: arm timing, a checkpoint, a relay on another PC, the adaptive window."""
     # slack for different load times, and longer than a hot join's longest pause (hotjoin.JOIN_TIMING: 180 s)
     tail = 'X4LAN_CONFIG.native_gate_arm_timeout_ms = 240000\n'
     if arm_at:
@@ -316,15 +463,20 @@ def client_tail(arm_at=None, checkpoint_at=None, relay_host=None):
         if not IPV4.fullmatch(relay_host):
             raise SystemExit(f'relay host must be a dotted IPv4 address, not {relay_host!r}')
         tail += f"X4LAN_CONFIG.native_gate_relay_host = '{relay_host}'\n"
+    if adaptive:
+        tail += adaptive_tail()
+    elif window:
+        tail += window_tail(window)
     return tail
 
 
-def remote_config(host, port, token, slot, clients, arm_at):
+def remote_config(host, port, token, slot, clients, arm_at, adaptive=False, window=None):
     '''The session a client on another PC joins, for a launcher without x4ls join (the native Linux runner):
     {"config": the lines to append to the same play overlay's config, plus the same values as fields}.'''
     lines = (f'X4LAN_CONFIG.port = {port}\nX4LAN_CONFIG.token = "{token}"\nX4LAN_CONFIG.slot = "p{slot}"\n'
-             f'X4LAN_CONFIG.native_gate_clients = {clients}\n' + client_tail(arm_at, relay_host=host))
+             f'X4LAN_CONFIG.native_gate_clients = {clients}\n' + client_tail(arm_at, relay_host=host, adaptive=adaptive, window=window))
     return {'relay_host': host, 'port': port, 'token': token, 'slot': f'p{slot}', 'clients': clients, 'arm_at': arm_at,
+            'adaptive': adaptive, 'window': window,
             'config': lines}
 
 
@@ -332,7 +484,7 @@ def join_command(o, host, port, token, slot, arm_at):
     """The x4ls join line the host prints for a remote slot (arm_at None: an open slot's hot join)."""
     if arm_at is None:
         return (f'python tools/x4ls.py join --relay {host}:{port} --token {token} --slot {slot} '
-                f'--overlay <a copy of this overlay folder>')
+                + (f'--window {o.window} ' if o.window else '') + '--overlay <a copy of this overlay folder>')
     return (f'python tools/x4ls.py join --relay {host}:{port} --token {token} --slot {slot} --clients {o.clients} '
             f'--arm-at {arm_at} --overlay <this overlay> --snapshot <this snapshot>')
 
@@ -474,6 +626,27 @@ def yield_focus(pids):
     if CURSOR['at']:
         user32.SetCursorPos(*CURSOR['at'])
     return moved
+
+
+def sink_windows(pids):
+    """The visible top-level windows of these processes go to the bottom of the z-order without being activated (a
+    session made in the background: its capture window covers no other window). Returns how many were moved."""
+    import ctypes
+    from ctypes import wintypes
+    user32 = ctypes.windll.user32
+    found = []
+
+    @ctypes.WINFUNCTYPE(wintypes.BOOL, wintypes.HWND, wintypes.LPARAM)
+    def each(window, _):
+        owner = wintypes.DWORD()
+        user32.GetWindowThreadProcessId(window, ctypes.byref(owner))
+        if owner.value in pids and user32.IsWindowVisible(window):
+            found.append(window)
+        return True
+    user32.EnumWindows(each, 0)
+    for window in found:   # HWND_BOTTOM; SWP_NOSIZE | SWP_NOMOVE | SWP_NOACTIVATE
+        user32.SetWindowPos(window, wintypes.HWND(1), 0, 0, 0, 0, 0x0001 | 0x0002 | 0x0010)
+    return len(found)
 
 
 def tile(pids, width, height, columns=2, display=None, skip=0):
@@ -647,6 +820,15 @@ def run(o: Options, log=print):
     log(f'session seed {seed}')
     try:
         relay_log = (run_dir / 'relay.log').open('w')
+        o.net_delay_ms = net_delay_ms(o)
+        if o.play and o.open_slots and not o.adaptive and o.window is None and measured_window_ok(o.overlay):
+            o.window = window_for_rtt(o.net_delay_ms, o.tick_hz or overlay_tick_hz(o.overlay))
+        if o.window:
+            o.lookahead = o.window
+            log(f'relay: drop-in game, measured fixed window k={o.window} (pilot delay {o.window + 2}) for a '
+                f'{o.net_delay_ms:g} ms round trip')
+        log(f'relay: emulated round trip {o.net_delay_ms:g} ms' + (' (--net-delay 0 or X4LS_NET_DELAY_MS=0: none)'
+                                                                   if o.net_delay_ms else ''))
         relay = subprocess.Popen(relay_command(o, port, token, run_dir), cwd=ROOT, stdout=relay_log,
                                  stderr=subprocess.STDOUT)
         state['relay_pid'] = relay.pid
@@ -659,7 +841,7 @@ def run(o: Options, log=print):
                 + join_command(o, o.public_host or o.bind, port, token, k, arm_at))
             # The same session for a launcher without x4ls join (the native Linux runner): run/join-slotK.json.
             join_file = run_dir / f'join-slot{k}.json'
-            join_file.write_text(json.dumps(remote_config(o.public_host or o.bind, port, token, k, o.clients, arm_at), indent=2)
+            join_file.write_text(json.dumps(remote_config(o.public_host or o.bind, port, token, k, o.clients, arm_at, o.adaptive, o.window), indent=2)
                                  + '\n')
             log(f'  the same for another launcher: {join_file}')
         if opened:
@@ -681,7 +863,7 @@ def run(o: Options, log=print):
             state['views'].append(str(view))
             save_state(o, state)
             profile_id = profile.PROFILES[k - 1]
-            tail = client_tail(arm_at, o.checkpoint_at, o.bind if remote else None)
+            tail = client_tail(arm_at, o.checkpoint_at, o.bind if remote else None, o.adaptive, o.window)
             target = extension.compose(o.overlay, view / 'extensions', k, port, token, o.clients, profile_id=profile_id,
                                        config_tail=tail)
             installed = run_dir / f'client{k}' / 'installed'  # the census tools read the installed config here
@@ -690,8 +872,11 @@ def run(o: Options, log=print):
             settings = profile.client_settings(os.environ.get('X4LS_CLIENT_CONFIG'), k)
             if settings:
                 log(f'client {k}: own X4 settings (X4LS_CLIENT_CONFIG, test) ' + ' '.join(f'{a}={b}' for a, b in settings))
+            own = profile.test_own_profile(os.environ.get('X4LS_TEST_OWN_PROFILE'), k)
             profile.prepare(profile_id, [*game.dlc_ids(view), extension.EXTENSION_ID], o.width, o.height, o.snapshot, fast=o.fast,
-                            borderless=o.borderless, settings=settings)
+                            borderless=o.borderless, settings=settings, own=own)
+            if own:
+                log(f'client {k}: {profile.last_note} (X4LS_TEST_OWN_PROFILE, test)')
             if o.steam_fix:
                 steam.fix(o.state / 'steam-fix.json')  # Steam can reset it once a client connects
             release_beside(set(state['pids']), log)
@@ -808,11 +993,14 @@ def join(o: JoinOptions, log=print):
         state['views'].append(str(view))
         save_state(o, state)
         target = extension.compose(o.overlay, view / 'extensions', o.slot, int(port), o.token, o.clients, profile_id=profile_id,
-                                   config_tail=client_tail(o.arm_at, relay_host=host))
+                                   config_tail=client_tail(o.arm_at, relay_host=host, adaptive=o.adaptive, window=o.window))
         installed = run_dir / f'client{o.slot}' / 'installed'
         installed.mkdir(parents=True, exist_ok=True)
         shutil.copyfile(target / 'ui/config.lua', installed / 'x4_lan_lab-config.lua')
-        profile.prepare(profile_id, [*game.dlc_ids(view), extension.EXTENSION_ID], o.width, o.height, o.snapshot)
+        own = profile.test_own_profile(os.environ.get('X4LS_TEST_OWN_PROFILE'), o.slot)
+        profile.prepare(profile_id, [*game.dlc_ids(view), extension.EXTENSION_ID], o.width, o.height, o.snapshot, own=own)
+        if own:
+            log(f'client {o.slot}: {profile.last_note} (X4LS_TEST_OWN_PROFILE, test)')
         if o.steam_fix:
             steam.fix(o.state / 'steam-fix.json')
         if o.same_pc:
@@ -870,7 +1058,7 @@ def join_running(o: JoinOptions, log=print):
         raise NotInPlace("an X4 that runs already takes an early join of a slot 2..clients with the session's seed only")
     running = o.running
     extension.verify_overlay(o.overlay)
-    if not running.take(o.overlay, o.slot, int(port), o.token, o.clients, host, o.seed):
+    if not running.take(o.overlay, o.slot, int(port), o.token, o.clients, host, o.seed, window=o.window):
         raise NotInPlace('the running X4 cannot take this overlay in place')
     run_dir = o.run_dir or o.runs / (time.strftime('%Y%m%d-%H%M%S') + f'-join{o.slot}')
     run_dir.mkdir(parents=True, exist_ok=True)
@@ -960,6 +1148,7 @@ def capture_snapshot(out, gamestart='custom_creative', game_dir=None, lanes=None
         log(f'capture client pid {proc.pid}: ' + (f'loading {Path(from_save).name}' if from_save else f'starting {gamestart}') +
             ', waiting for the fixture save')
         started, outcome = time.time(), 'timeout'
+        background, mutex_freed = bool(os.environ.get('X4LS_BACKGROUND')), False
         while time.time() - started < timeout:
             for _ in range(20):   # 2 s; the window kept on its monitor and without the focus meanwhile
                 time.sleep(0.1)
@@ -968,7 +1157,14 @@ def capture_snapshot(out, gamestart='custom_creative', game_dir=None, lanes=None
                         tile([proc.pid], o.width, o.height, 2, display)
                     if not focus:
                         yield_focus({proc.pid})
+                    if background:   # netprep: behind every window, so that it covers nothing the player looks at
+                        sink_windows({proc.pid})
                 except Exception:   # the window went away between two calls
+                    pass
+            if background and not mutex_freed:   # the player may start an X4 meanwhile (X4 lets one hold the mutex)
+                try:
+                    mutex_freed = instance.release_instance_mutex(proc.pid) > 0
+                except OSError:
                     pass
             path = profile.profile_dir(profile.CAPTURE_PROFILE) / log_name
             text = path.read_text(errors='replace') if path.is_file() else ''
@@ -1047,7 +1243,8 @@ def monitor_play(o, run_dir, relay, clients, log):
     ended, to_page = {}, set()   # the probe's session end per client (its cause), and who asked for the Multiplayer page
     # Periodic saves (the overlay's native_gate_save_every): each client's saves go from its profile to RUN/saves.
     save_folders = {k: profile.profile_dir(profile_id) / 'save' for k, profile_id, _ in clients}
-    keeper = periodic.Collector(run_dir / 'saves', o.keep_saves, tick_hz or 30, log, context=periodic.overlay_context(o.overlay))
+    keeper = periodic.Collector(run_dir / 'saves', o.keep_saves, tick_hz or 30, log, context=periodic.overlay_context(o.overlay),
+                                saved_game=getattr(o, 'saved_game', None))
     chat = chatlog.ChatLog(run_dir)   # RUN/chat.log: the players' chat as the clients applied it
 
     def first_desync():

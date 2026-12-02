@@ -25,8 +25,16 @@ Two kinds of kit, two products (a newer installer replaces an older one of the s
   "X4 Online (second window)"; on the desktop "X4 Online" (as "(play)"). When the install ends, X4 opens on the
   Multiplayer page in its multiplayer profile (through Explorer and the installed shortcut "X4 Online (first start)",
   helper.pyw --play --first: nothing opens when an X4 runs already). An uninstall (not an upgrade) also takes out what
-  X4 Online put into Steam (its library entry, X4's launch options put back) and the game views (helper.pyw --remove
-  --uninstall).
+  X4 Online put into Steam (its library entry, X4's launch options put back; Steam is closed and started again for it)
+  and the game views (helper.pyw --remove --uninstall). Start menu: "Remove X4 Online" and "X4 Online (repair Steam
+  Play)" (helper.pyw --fix-steam). An upgrade first sets the kept host sessions of the installed release aside
+  (KeepSessions: sessions\\host-* renamed host-*.kept, so that the old release's removal does not delete the ready-made
+  ones it installed); the new helper takes back those of its own gate DLL (netkit.restore_kept_sessions) and removes
+  the rest.
+
+- Every install, upgrade and uninstall first ends the kit's running programs (StopRunning, before Windows looks for
+  files in use; no Restart Manager), removes an older kit inside its own transaction (a failed install puts it back)
+  and empties the kit's folders before writing (docs/NETPLAY.md "Install, upgrade and uninstall without questions").
 
 - Windows shows the installer's progress bar only (no pages to click through).
   Removing it (Settings, Apps) leaves the run folders the games made in repo\\.local.
@@ -35,6 +43,7 @@ Two kinds of kit, two products (a newer installer replaces an older one of the s
 - The kit's files are installed as they are: nothing of X4 is in a kit, and a playtest kit's server.json (the
   server's address and key) is part of the installer, so it goes to the players only."""
 import argparse
+import base64
 import json
 import os
 import re
@@ -70,6 +79,7 @@ class Product(NamedTuple):
     not_installed: tuple    # folder names whose files are left out
     listed: frozenset = frozenset()   # a release's ready-made sessions: the manifest's files under sessions/, installed
     play_short_name: str = 'X4ONPLAY'  # ... of a release's "(play)" entry
+    remove_short_name: str = 'X4ONREM'  # ... of the "Remove <name>" entry
 
 
 def version_now(now=None):
@@ -123,7 +133,7 @@ def playtest_product(kit, name):
     product = Product(name=name or NAME, upgrade_code=UPGRADE_CODE, manufacturer='X4 lockstep playtest',
                       feature_title='The playtest kit', short_name='X4MPPLAY', second_short_name='X4MPSEC',
                       run_value='X4MultiplayerPlaytest', comments=f'kit {manifest["commit"][:12]}',
-                      not_installed=NOT_INSTALLED)
+                      not_installed=NOT_INSTALLED, remove_short_name='X4MPREM')
     return product, None
 
 
@@ -158,15 +168,48 @@ def release_product(kit, name):
     return product, release
 
 
+def stop_command(name):
+    """A Windows PowerShell command line (no file of any kit needed) that ends every process of the installed kit
+    %LOCALAPPDATA%\\<name>: first politely (the installed helper's own --stop, when there is one), then whatever still
+    runs a program of that folder or its helper.pyw. It runs before InstallValidate in an install, an upgrade and an
+    uninstall, so Windows finds no file of the kit in use: no "files in use" question, no Restart Manager closing
+    Python. The script travels base64-encoded: MSI's formatted text would read its brackets and braces. Its working
+    folder is LocalAppDataFolder (the installer's), which holds the kit folder."""
+    script = (
+        "$ErrorActionPreference='SilentlyContinue';"
+        f"$kit=Join-Path (Get-Location).Path '{name}';"
+        "$py=Join-Path $kit 'python\\pythonw.exe';$h=Join-Path $kit 'helper.pyw';"
+        "if((Test-Path -LiteralPath $py) -and (Test-Path -LiteralPath $h)){"
+        "$p=Start-Process -FilePath $py -ArgumentList @(('\"'+$h+'\"'),'--stop') -WorkingDirectory $kit -PassThru -WindowStyle Hidden;"
+        "if($p){$p|Wait-Process -Timeout 45}};"
+        "$k=$kit.ToLower()+'\\';"
+        "Get-CimInstance Win32_Process|Where-Object{($_.ProcessId -ne $PID) -and "
+        "(($_.ExecutablePath -and $_.ExecutablePath.ToLower().StartsWith($k)) -or "
+        "($_.CommandLine -and $_.CommandLine.ToLower().Contains($k+'helper.pyw')))}|"
+        "ForEach-Object{Stop-Process -Id $_.ProcessId -Force};"
+        "Start-Sleep -Milliseconds 500;exit 0")
+    encoded = base64.b64encode(script.encode('utf-16-le')).decode('ascii')
+    return ('"[SystemFolder]WindowsPowerShell' + BS + 'v1.0' + BS + 'powershell.exe" -NoProfile -NonInteractive '
+            '-ExecutionPolicy Bypass -WindowStyle Hidden -EncodedCommand ' + encoded)
+
+
 def add_sequences(msilib, sequence, db, helper, release_kit=False):
     """The standard actions, without the dialogs msilib names but does not define."""
     for table in sequence.tables:
         rows = [row for row in getattr(sequence, table) if row[0] not in MISSING_DIALOGS]
         if table == 'InstallExecuteSequence':
-            # an older kit goes before the new one comes (its removal stops its helper and takes its menu extension out)
-            rows = [(action, condition, 1450 if action == 'RemoveExistingProducts' else number)
+            # An older kit is removed inside the new install's transaction (after InstallInitialize): its removal stops
+            # its helper and takes its menu extension out, and when the new install fails, Windows puts the old kit
+            # back. (Before 0.23.1 it was removed first and on its own: a failed install then left no X4 Online at all,
+            # and X4's Steam Play pointing into a folder that was gone.)
+            rows = [(action, condition, 1510 if action == 'RemoveExistingProducts' else number)
                     for action, condition, number in rows]
+            if helper:   # nothing of the kit in use when Windows looks (InstallValidate, 1400)
+                rows += [('StopRunning', None, 1390)]
             if helper and release_kit:
+                # before the older release goes: its kept host sessions set aside (its removal would delete the
+                # ready-made ones it installed; the new helper takes back those of its gate DLL)
+                rows += [('KeepSessions', 'OLDPRODUCTS AND NOT REMOVE', KEEP_SESSIONS_SEQUENCE)]
                 # an upgrade's removal only stops the old helper; a real uninstall also takes X4 Online out of Steam and
                 # removes the game views. The last step of an install opens X4 on the Multiplayer page, but only when
                 # someone watches the install (full or reduced UI): a silent or scripted install (msiexec /qn, /qb)
@@ -180,10 +223,17 @@ def add_sequences(msilib, sequence, db, helper, release_kit=False):
 
 
 FIRST_START = 'X4 Online (first start)'   # the installed shortcut the last step of an install opens (helper.pyw --play --first)
+KEEP_SESSIONS_SEQUENCE = 1440   # before RemoveExistingProducts (1510, inside the transaction): the older release's files are still there
+# KeepSessions' Python, run by the installed (older) release's own pythonw.exe: every sessions\host-* folder renamed
+# host-*.kept (netkit.KEPT_SUFFIX). An MSI formatted string: no [ ] { } but the property. A missing Python, folder or
+# session changes nothing (the action's result is ignored).
+KEEP_SESSIONS_CODE = ("import pathlib as p;r=p.Path(r'[INSTALLDIR]sessions');"
+                      "list(d.rename(str(d)+'.kept') for d in sorted(r.glob('host-*')) if d.is_dir() and not d.name.endswith('.kept'))")
 
 
 def add_helper_actions(msilib, db, product, run_helper, release_kit=False):
     msilib.add_data(db, 'CustomAction', [
+        ('StopRunning', 34 | 0x40, 'LocalAppDataFolder', stop_command(product.name)),   # waits; result does not matter
         ('StopHelper', 34 | 0x40, 'INSTALLDIR', run_helper + ' --remove'),    # waits for it; its result does not matter
         # Started and left running, through Explorer and the Start menu entry: what the installer starts itself
         # inherits its redirection guard and cannot follow the folder links of a game view (Win32 error 448 in X4).
@@ -192,7 +242,10 @@ def add_helper_actions(msilib, db, product, run_helper, release_kit=False):
     ])
     if release_kit:
         msilib.add_data(db, 'CustomAction', [
-            ('UninstallHelper', 34 | 0x40, 'INSTALLDIR', run_helper + ' --remove --uninstall'),
+            ('KeepSessions', 34 | 0x40, 'INSTALLDIR',
+             '"[INSTALLDIR]python' + BS + 'pythonw.exe" -c "' + KEEP_SESSIONS_CODE + '"'),
+            # --ui: a silent removal (msiexec /qn) shows no message box when Steam cannot be closed
+            ('UninstallHelper', 34 | 0x40, 'INSTALLDIR', run_helper + ' --remove --uninstall --ui [UILevel]'),
             # X4 on the Multiplayer page, as the installer's last step: through Explorer and an installed shortcut, so
             # that neither X4 nor its launcher is a child of the installer (the redirection guard, as StartHelper)
             ('StartPlay', 34 | 0xC0, 'INSTALLDIR', '"[WindowsFolder]explorer.exe" "[INSTALLDIR]' + FIRST_START + '.lnk"'),
@@ -204,6 +257,9 @@ def add_properties(msilib, db, product):
         ('UpgradeCode', product.upgrade_code), ('ALLUSERS', '2'), ('MSIINSTALLPERUSER', '1'),   # for this user, no elevation
         ('LIMITUI', '1'),                                                                       # the progress bar, no pages
         ('ARPNOMODIFY', '1'), ('ARPNOREPAIR', '1'), ('SecureCustomProperties', 'OLDPRODUCTS'),
+        # no Restart Manager: it asked to close "Python" (the helper) twice, once for this installer and once for the
+        # old one's removal; StopRunning ends the kit's programs before Windows looks for files in use
+        ('MSIRESTARTMANAGERCONTROL', 'Disable'),
         ('ARPCOMMENTS', product.comments),
     ])
     # any other installer of this product goes
@@ -218,6 +274,15 @@ def add_shortcuts(msilib, db, kit, product, install, helper, run_helper, release
     msilib.add_data(db, 'Directory', [('DesktopFolder', 'TARGETDIR', 'Desktop'), ('ProgramMenuFolder', 'TARGETDIR', 'Programs')])
     short = product.short_name + '|' + product.name
     pythonw = '[INSTALLDIR]python' + BS + 'pythonw.exe'
+    # "Remove X4 Online": the same removal as Settings, Apps (msiexec /x of this product)
+    msilib.add_data(db, 'Shortcut', [
+        ('RemoveMenu', 'ProgramMenuFolder', product.remove_short_name + '|Remove ' + product.name, install.component,
+         '[SystemFolder]msiexec.exe', '/x [ProductCode]', 'Uninstall ' + product.name, None, None, None, 1, None)])
+    if helper and release_kit:   # X4's own Play in Steam again, without uninstalling (a leftover of an older install)
+        msilib.add_data(db, 'Shortcut', [
+            ('FixSteamMenu', 'ProgramMenuFolder', 'X4ONFIX|' + product.name + ' (repair Steam Play)', install.component,
+             pythonw, '"[INSTALLDIR]helper.pyw" --fix-steam',
+             "X4's Play in Steam starts X4 again; X4 Online leaves the Steam library", None, None, None, 1, 'INSTALLDIR')])
     if helper:   # the player presses Play in Steam; the helper starts with Windows, and from the Start menu when it was ended
         msilib.add_data(db, 'Registry', [('HelperRun', 1, RUN_KEY, product.run_value, run_helper + ' --quiet',
                                           install.component)])
@@ -244,6 +309,30 @@ def add_shortcuts(msilib, db, kit, product, install, helper, run_helper, release
             (key, folder, short, install.component, '[INSTALLDIR]PLAY.cmd', None, "Start X4 with the Multiplayer entry in its main menu",
              None, None, None, 1, 'INSTALLDIR')
             for key, folder in (('PlayDesktop', 'DesktopFolder'), ('PlayMenu', 'ProgramMenuFolder'))])
+
+
+REMOVE_ON_INSTALL_AND_REMOVE = 3   # RemoveFile.InstallMode: when the component is installed, and when it is removed
+
+
+def add_cleanup(msilib, db, install, folders):
+    """RemoveFile rows: in every folder of the kit (the ready-made sessions and repo\\.local left out, which hold what
+    the games made) all files go before the installer writes its own and when the kit is removed, and so does the
+    __pycache__ Python writes beside a folder's .py files. So an install never overwrites a file it did not put there
+    (Windows then copies that file's owner and permissions onto the new one, and fails with "Error writing to file"
+    when the file was made by an elevated program: 1 Dec, master.json), and an uninstall leaves no folder behind
+    for compiled Python files."""
+    rows, dirs = [], []
+    for index, (directory, relative, python) in enumerate(folders):
+        if relative.startswith('sessions/') or relative.startswith('repo/.local/'):
+            continue
+        rows.append((f'RF{index}', install.component, '*', directory.logical, REMOVE_ON_INSTALL_AND_REMOVE))
+        if python:
+            cache = f'PC{index}'
+            dirs.append((cache, directory.logical, 'PYCACHE|__pycache__'))
+            rows += [(f'RF{index}c', install.component, '*', cache, REMOVE_ON_INSTALL_AND_REMOVE),
+                     (f'RF{index}d', install.component, None, cache, REMOVE_ON_INSTALL_AND_REMOVE)]
+    msilib.add_data(db, 'Directory', dirs)
+    msilib.add_data(db, 'RemoveFile', rows)
 
 
 def build(kit, out, name=None, version=None):
@@ -280,17 +369,21 @@ def build(kit, out, name=None, version=None):
     local = msilib.Directory(db, cab, root, '', 'LocalAppDataFolder', 'LocalAppDataFolder')
     install = msilib.Directory(db, cab, local, '', 'INSTALLDIR', f'{product.short_name}|{product.name}')
     files = 0
+    folders = []   # (directory, relative path, holds .py files)
 
     shipped_dirs = {'/'.join(path.split('/')[:depth]) for path in product.listed for depth in range(1, path.count('/') + 1)}
 
     def add(directory, folder, relative=''):
         nonlocal files
         entries = sorted(os.scandir(folder), key=lambda e: e.name.lower())
+        python = False
         for entry in entries:
             path = relative + entry.name
             if entry.is_file() and (not path.startswith('sessions/') or path in product.listed):
                 directory.add_file(entry.name)
                 files += 1
+                python = python or entry.name.endswith('.py')
+        folders.append((directory, relative, python))
         for entry in entries:
             path = relative + entry.name
             shipped = path in shipped_dirs   # a release's ready-made sessions (only the manifest's files)
@@ -299,6 +392,8 @@ def build(kit, out, name=None, version=None):
                 add(child, entry.path, path + '/')
 
     add(install, kit)
+    add_cleanup(msilib, db, install, folders)
+    folders.clear()   # its folders hold the database open
     add_shortcuts(msilib, db, kit, product, install, helper, run_helper, release_kit=release is not None)
     cab.commit(db)
     db.Commit()

@@ -44,8 +44,9 @@ MOCK = r'''
   gate.ui_missions_status=function() return 'ui_missions=armed' end
   gate.ui_missions_frame=function() return 'UIMIS_1:o1/c1.0' end
   mission_runs={};notices={}
-  env.SignalObject=function(object,param,value) stock_calls[#stock_calls+1]='SignalObject:'..tostring(ids[object])..'/'..tostring(param)..'/'..
-    (value~=nil and (type(value)=='userdata' and 'id:'..tostring(ids[value]) or tostring(value)) or 'nil') end
+  env.SignalObject=function(object,param,value,value3) stock_calls[#stock_calls+1]='SignalObject:'..tostring(ids[object])..'/'..tostring(param)..'/'..
+    (value~=nil and (type(value)=='userdata' and 'id:'..tostring(ids[value]) or tostring(value)) or 'nil')..
+    (value3~=nil and '/'..(type(value3)=='userdata' and 'id:'..tostring(ids[value3]) or tostring(value3)) or '') end
   env.AddUITriggeredEvent=function(screen,control,value)
     local extra=''   -- the replayed conversation start (ConversationStart): its name, actor and parameter
     if type(value)=='table' and value.conversation then
@@ -278,6 +279,45 @@ class ConversationTests(unittest.TestCase):
             self.assertEqual(uirep.values(g.stock_calls), [])
             self.assertEqual(uirep.values(g.results)[-1], '70:0')
             self.assertIsNone(g.FAILED)
+
+    def test_slot_k_comm_on_a_ship_passes_the_ship_as_the_parameter(self):
+        # The interact menu's Comm (buttonComm): 'default' with the pilot and the ship; slot k's start signals both (MD
+        # ConversationStartSlot: start_conversation with convparam). Any other parameter, or one for another conversation,
+        # is refused the same on every client.
+        for client in (1, 2):
+            lua, g = self.owner_session(client)
+            start = '01' + self.start_hex(lua, "'default',make_id('100'),make_id('200')")
+            lua.execute(f"DUE={{[50]='2:73:{start}'}};S.apply(50)")
+            self.assertEqual(uirep.values(g.stock_calls), ['scope:2', 'generate:2',
+                                                           'SignalObject:777/x4lan_conversation:default/id:100/id:200',
+                                                           'generate:0', 'unscope:2'])
+            self.assertEqual(uirep.values(g.results), ['50:1'])
+            start = '01' + self.start_hex(lua, "'X4LAN_Talk',make_id('100'),make_id('200')")
+            lua.execute(f"stock_calls={{}};DUE={{[60]='2:73:{start}'}};S.apply(60)")
+            self.assertEqual(uirep.values(g.stock_calls), [])
+            self.assertEqual(uirep.values(g.results)[-1], '60:0')
+            self.assertIsNone(g.FAILED)
+
+    def test_comm_in_flight_takes_the_menus_own_comm_button(self):
+        # In flight the interact menu lists Comm as a player action (PerformCompSlotPlayerAction: the engine's comm, refused
+        # by the guard for every slot). The family sends that one click to the menu's buttonComm (StartConversationFromMenu);
+        # every other player action, and the replay itself, stay X4's.
+        lua, g = self.owner_session(2)
+        lua.execute(r"""
+          CLICKS={}
+          MENU={name='InteractMenu',
+            buttonPerformPlayerAction=function(id,t) CLICKS[#CLICKS+1]='perform:'..tostring(id)..':'..tostring(t) end,
+            buttonComm=function() CLICKS[#CLICKS+1]='comm' end}
+          S=nil
+          missions_session(2,%d,{mpp=true,conv_slots=true,galaxy=function() return make_id('777') end,menus=function() return {MENU} end})
+          S.wrap_hire_menus();S.wrap_hire_menus()
+          LOCAL=1;MENU.buttonPerformPlayerAction(4,'comm');MENU.buttonPerformPlayerAction(5,'lua;guidance')
+          LOCAL=0;MENU.buttonPerformPlayerAction(6,'comm')
+        """ % MASK)
+        self.assertEqual(uirep.values(g.CLICKS), ['comm', 'perform:5:lua;guidance', 'perform:6:comm'])
+        logs = uirep.values(g.logs)
+        self.assertEqual(sum('UI_MISSIONS_COMM_SCOPE menu=InteractMenu' in l for l in logs), 1)
+        self.assertTrue(any('UI_MISSIONS_COMM tick=' in l and 'via=buttonComm' in l for l in logs))
 
     def test_with_owners_any_slot_answers_a_ships_question_and_takes_the_conversation(self):
         # The answer starts the conversation the ship's script holds next: it takes the conversation for its slot first,

@@ -405,6 +405,29 @@ class OpenRecipeTests(unittest.TestCase):
             self.assertEqual((recipe['open'], recipe['players'], recipe['set']), ([3], 3, ['native_gate_render_motion=false']))
             manifest = json.loads((Path(d) / 'ov/x4lane-manifest.json').read_text())
             self.assertIn(build_play_overlay.RECIPE, manifest)   # x4ls verifies every overlay file (hj1's first refusal)
+            # every play overlay logs its first 90 ticks' digest parts; not a recipe item (each PC's build adds it)
+            self.assertEqual(sets.count(build_play_overlay.DIGEST_PARTS_SET), 1)
+            self.assertEqual(build_play_overlay.DIGEST_PARTS_SET, 'native_gate_digest_parts={1,90}')
+
+    def test_a_given_digest_parts_window_is_kept(self):
+        calls = []
+        def fake_step(name, cmd):
+            calls.append((name, [str(c) for c in cmd]))
+            if name == 'players':
+                out = Path(cmd[cmd.index('--out') + 1])
+                (out / 'native').mkdir(parents=True)
+                (out / 'native/x4lan_gate_64.dll').write_bytes(b'gate')
+                (out / 'ui').mkdir()
+                (out / 'ui/config.lua.append').write_text('X4LAN_CONFIG.enabled = true\n')
+            return 'ok'
+        with tempfile.TemporaryDirectory() as d, mock.patch.object(build_play_overlay, 'step', fake_step):
+            snap = Path(d) / 'save_009.xml.gz'
+            snap.write_bytes(b'save')
+            build_play_overlay.main(['--snapshot', str(snap), '--gate-dll', str(snap), '--out', str(Path(d) / 'ov'), '--players', '2',
+                                     '--set', 'native_gate_digest_parts={1,400000}'])
+            players = dict(calls)['players']
+            sets = [players[i + 1] for i, a in enumerate(players) if a == '--set']
+            self.assertEqual([s for s in sets if s.startswith('native_gate_digest_parts=')], ['native_gate_digest_parts={1,400000}'])
 
 
 class MixedPlatformTests(unittest.TestCase):

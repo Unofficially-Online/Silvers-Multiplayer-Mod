@@ -213,6 +213,11 @@ right.
   (no field: the launcher's default, shared).
   Without a master server (`master = 'none'` or `'down'`, below) Public and Drop-in slots are inactive with the reason
   as mouse-over.
+  **Drop-in joins are off in 0.24.1** (`X4LAN_LOBBY.drop_in = false`): a drop-in session made by the release diverged
+  for the joiner from T+1 (k=6 and k=1). Drop-in slots stays at 0, inactive, with the mouse-over "Drop-in joins are
+  turned off in this version while we fix them" (also at the end of the summary line); Players offers 2..8; HOST
+  and CONTINUE carry no drop-in slots. Joining a game before it starts is unchanged. `drop_in = true` turns it all
+  back on (x4ls host --drop-in, the test rigs' path, never went through the page).
 - **Steam** (zero-restart, `state.steam_play`, the config's `lobby.single`): a STEAM section at the bottom of the right
   column. "Steam's Play starts X4 Online" as an On/Off button with a centred, coloured label, as X4's own On/Off
   options (`STEAMPLAY|1` / `STEAMPLAY|0`); with `pending` a line "Takes effect once Steam is closed." and, in a
@@ -284,6 +289,10 @@ Standard width, one column.
   Getting ready (`order_wait`, `text_inprogress`), Joins later (drop-in slots, `text_inactive`), Open (`text_inactive`,
   a free slot of the common load). The player's own row in `text_player_current` with "You"; the host marked "Host".
   With `game.players_max` and `game.open` the empty slots are drawn too; without them only `players`.
+  Since 1 Dec a joiner's `players[].step` replaces Getting ready with its step ("Downloading the game 45% (12 of
+  25 MB)", "Building the game files", "Starting X4", "Ready"; "(no progress for N minutes)" in `text_warning` after
+  2 minutes), and `away` fills an empty slot with "X4 restarting" or "Join failed: <why>" (`text_error`) for a few
+  minutes (NETPLAY.md "Joiner steps and the host's Start"). Start the game is enabled once everyone is ready.
 - **Connection** (`network`), one plain line, the details as mouse-over:
   - direct: "Direct connection" (mouse-over: "Your router opened the ports by itself (UPnP)", NAT-PMP, PCP, or "a
     forwarded port");
@@ -324,7 +333,10 @@ Standard width. The start form is not drawn under an error: the notice says what
 Standard width; a notice in X4's notification style (`frame_background_notification`), since X4 is about to close:
 "X4 restarts into the game", one line on what happens ("X4 closes and comes back in its multiplayer profile, straight
 into the game. Your own profile and saves are not touched."), and a bar that runs down over `quit_after` seconds
-(`getElapsedTime`, as the quit timer). No buttons.
+(`getElapsedTime`, as the quit timer). No buttons. Since 1 Dec a notice with `restart_cancel` (the Steam X4's host,
+join, continue and 'alone' notices, NETPLAY.md "Second X4 and restart notices") has the title by `restart_for` ("X4
+restarts to host the game"), the helper's lines, "Your single-player game is not affected...", "X4 restarts in N s.",
+the bar, and Restart now and Cancel (the rows: `x4lan_lobby_restartnow`, `x4lan_lobby_cancel`).
 
 ### Start choice of a drop-in join: choosing
 
@@ -540,3 +552,16 @@ two behaviours of its own: Try again (the last HOST or join request sent again) 
    be reached without a second PC: `x4ls lobby --page-preview tools/dev/page_preview_states.json --shots DIR
    --display 3 --lanes C:/x4ls-lanes-mpui` (the launcher writes one state after the other into `lobby/state.lua`, no
    flow, no network; every phase but `session`, which the launcher's page runs instead of drawing).
+
+## Saved games (1 Dec)
+
+- **Continue a game** (the start view, under the Host form; rows only with `saved_games` in the state): per saved game
+  its name in bold with **Continue**, then one info line "start · Shared company/Own companies · Ana, Tobi · played
+  3:05 · saved 2026-12-01 21:40 (Before the gate)", and the row's `note` in the warning colour when the host's own
+  name is another slot's. Continue sends `CONTINUE|<Visibility>|<id>|<Game name, else the saved name>`. The rows of a
+  menu without X4's frame: one button row per game and the note as a text row.
+- **Save** (the in-session page, between Players and Connection, when the probe has `ticklog.save_status`): a name box
+  and **Save game**, the status line under it ("Saving the game on every player's PC...", "Saved (name).", "The game
+  could not be saved; try again in a moment."), and **Autosave** as a dropdown (Off, every 5/10/15/30/60 minutes) that
+  changes it for every player. A game that cannot save says "Saving is off in this game (a Linux PC or drop-in
+  slots)." instead. Without X4's frame: two button rows (Save; Autosave: Change, cycling 10, 15, 30, 60, off).

@@ -216,6 +216,7 @@ static unsigned adapt_datagram(char *reply,int count,uint64_t held_us) {
     uint64_t value=0;
     reply[count]=0;
     if((size_t)count!=strlen(reply)) return 0;
+    if(sync_view_receive(reply,(size_t)count)) return 0;   /* the relay's sync view: presentation only */
     if(adapt_matches(reply,(size_t)count,"NGSTOP",&value)) return value<=stats.completed?1u:0u;
     if(adapt_matches(reply,(size_t)count,"NGDROP",&value)) {adapt_why="dropped";return ADAPT_STOP_DROPPED;}
     if(adapt_matches(reply,(size_t)count,"NGPING",&value)) {
@@ -289,7 +290,7 @@ static unsigned adapt_frame(const char *packet,size_t length,char *reply,size_t 
     unsigned quiet=adapt_quiet_check();
     if(quiet) return quiet;
     if(!lookahead_seal(stats.completed,packet,length,blob_proposal)) return 56;
-    lookahead_send(&lookahead_reports[stats.completed%LOOKAHEAD_RING],GetTickCount64());
+    lookahead_send_new(stats.completed,GetTickCount64());
     return adapt_wait(reply,capacity);
 }
 /* Protocol 5 (0 keeps protocols 2-4): after x4gate_wire(3,N), before start/boot; once started only the same maximum. */

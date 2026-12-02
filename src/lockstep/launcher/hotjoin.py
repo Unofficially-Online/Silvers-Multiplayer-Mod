@@ -209,6 +209,7 @@ class HotJoinOptions:
     ask_first: bool = False   # an early joiner asks for the save as X4 starts (the joiner is in sooner, the others wait a
                               # few seconds longer at the handover); default: once X4 waits in its start menu
     fetch_delay: float = 0.0  # DIAGNOSTIC: seconds added after the download (a slow link: the early joiner's restart)
+    window: int | None = None  # the game's measured fixed window (its host's join line, the master's start); None: the overlay's
     running: object = None    # an X4 that already runs plays the slot (session.join_running; netlobby.InPlaceJoin): an
                               # early join only, and session.NotInPlace before anything changed when it cannot take it
 
@@ -466,7 +467,7 @@ def early_join(o, slot, recipe, log=print):
                                             game=o.game, lanes=o.lanes, runs=o.runs, state=o.state, startup=o.startup,
                                             steam_fix=o.steam_fix, timeout=o.timeout, close_when_over=o.close_when_over,
                                             player_closes=o.player_closes, tick_hz=None, run_dir=folder, same_pc=o.same_pc, display=o.display, focus=o.focus,
-                                            never_focus=o.never_focus, tile_skip=o.tile_skip), log)
+                                            never_focus=o.never_focus, tile_skip=o.tile_skip, window=o.window), log)
 
 
 def hot_join(o, log=print):
@@ -527,4 +528,4 @@ def hot_join(o, log=print):
                                             game=o.game, lanes=o.lanes, runs=o.runs, state=o.state, startup=o.startup,
                                             steam_fix=o.steam_fix, timeout=o.timeout, close_when_over=o.close_when_over,
                                             player_closes=o.player_closes, tick_hz=None, run_dir=folder, same_pc=o.same_pc, display=o.display, focus=o.focus,
-                                            never_focus=o.never_focus, tile_skip=o.tile_skip), log)
+                                            never_focus=o.never_focus, tile_skip=o.tile_skip, window=o.window), log)

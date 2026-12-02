@@ -157,8 +157,12 @@ class Backend(unittest.TestCase):
         self.folder = fakes.Folder()
         self.game = FakeGame(self.folder.path / 'game')
         self.kit = netkit.Kit(fakes.release_kit(self.folder.path / 'kit'))
-        self.options = lobby.LobbyOptions()
+        self.options = lobby.LobbyOptions(runs=self.folder.path / 'local' / 'runs')   # reports stay in the test's folder
         self.backend = netlobby.LobbyBackend(self.options, self.kit, self.game, self.folder.path / 'run', log=lambda text: None)
+        self.notices = []
+        self.backend.notice = lambda title, text: self.notices.append(text) or types.SimpleNamespace(
+            show=lambda: None, close=lambda: self.notices.append('closed'))
+        self.backend.close_notice_s = 0
 
     def tearDown(self):
         self.folder.cleanup()
@@ -196,7 +200,7 @@ class Backend(unittest.TestCase):
         self.assertEqual(asked, [(2, 'coop', cadet, (), True), (3, 'coop', netkit.HOST_SESSION_START, (3,), None)])
         self.assertEqual(made, [(2, cadet, True), (3, netkit.HOST_SESSION_START, None)])
         self.options.base_start = cadet   # x4ls lobby --base-start: the default when the request names none
-        with mock.patch.object(netlobby.netkit, 'cached_session', lambda *args: args[3]):
+        with mock.patch.object(netlobby.netkit, 'cached_session', lambda *args: args[3]),                 mock.patch.object(netlobby.netkit, 'current_session', lambda kit, files, log=print: files):
             self.assertEqual(self.backend.host_session(2, None, None), cadet)
         # the Host form's starts: this lobby's X4's own game data
         self.game.install = self.folder.path / 'X4'
@@ -213,7 +217,7 @@ class Backend(unittest.TestCase):
             if beside and beside_fails:
                 raise netkit.KitError('The session could not be made: X4 is running; close it first')
             return 'made'
-        with mock.patch.object(netlobby.netkit, 'cached_session', lambda *args: 'cached'):
+        with mock.patch.object(netlobby.netkit, 'cached_session', lambda *args: 'cached'),                 mock.patch.object(netlobby.netkit, 'current_session', lambda kit, files, log=print: files):
             self.assertEqual(self.backend.host_session(3, None, None), 'cached')
         self.assertEqual(self.game.held, 0)
         start = netkit.HOST_SESSION_START
@@ -250,6 +254,30 @@ class Backend(unittest.TestCase):
                 self.backend.host_session(2, None, None)
         self.assertEqual(self.game.started[-1], netlobby.Form())              # back to the page, which says why
 
+    def test_without_memory_for_a_second_x4_the_page_says_why_before_x4_closes(self):
+        shown = []
+        job = types.SimpleNamespace(show=lambda phase, *lines, **fields: shown.append((phase, lines, self.game.held)))
+        self.backend.flow = types.SimpleNamespace(job=job)
+        self.game.x4_open = True
+
+        def make(kit, players, mode, base_start, progress, log, cancelled, **options):
+            self.assertEqual((self.game.held, self.notices[-1:]), (1, [self.notices[0]]))   # X4 closed, the notice open
+            return 'made'
+        with mock.patch.object(netlobby.netkit, 'cached_session', lambda *args: None), \
+                mock.patch.object(netlobby.netkit, 'make_session', make), \
+                mock.patch.object(netlobby.netkit, 'beside_fits', lambda: False):
+            self.assertEqual(self.backend.host_session(2, None, None), 'made')
+        phase, lines, held = shown[0]
+        self.assertEqual((phase, held), ('preparing', 0))                                  # said while X4 is still open
+        self.assertEqual(lines[0], 'X4 will restart into the multiplayer profile to host a new game for 2 players.')
+        self.assertEqual(lines[1], 'X4 closes first: this PC has less than 6 GB of memory free for a second X4.')
+        self.assertIn('Then a second X4 prepares and saves a new game for 2 players (about 2 minutes); a small window says so.',
+                      lines)
+        self.assertIn('X4 comes back by itself, straight into the game. The game is kept: hosting it again starts at once.', lines)
+        self.assertIn('X4 Online has started a second X4 to prepare and save a new game for 2 players (about 2 minutes, '
+                      '6-8 GB of memory). It closes itself.', self.notices[0])
+        self.assertEqual(self.notices[-1], 'closed')                                       # gone once the session is made
+
     def test_the_page_alone(self):
         target, files = netlobby.install_page_only(self.folder.path / 'extensions', show=True)
         self.assertEqual(files, [])
@@ -269,7 +297,7 @@ class SessionStart(unittest.TestCase):
         fake_overlay(self.overlay, config='X4LAN_CONFIG.native_gate_pilot_window = {40,640}\nX4LAN_CONFIG.native_gate_lookahead = 2\n')
         self.snapshot = self.folder.path / 'save.xml.gz'
         self.snapshot.write_bytes(b'SAVE')
-        self.options = lobby.LobbyOptions(lane=1)
+        self.options = lobby.LobbyOptions(lane=1, runs=self.folder.path / 'local' / 'runs')
         self.run_dir = self.folder.path / 'run'
         self.run_dir.mkdir()
 

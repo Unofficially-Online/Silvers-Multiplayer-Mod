@@ -241,14 +241,26 @@ class MasterClient:
         return self._echo
 
     def create_game(self, name, public, release, players_max, session_sha256, open_slots=(), want='auto',
-                    direct=None, lan=None, gamestart=''):
+                    direct=None, lan=None, gamestart='', adaptive=False, pings=None, slot_keys=None, host_starts=True):
         """{game_id, code, secret, host_ticket, slot}. gamestart: the session's start, for the public list (a master
-        before 26 Nov leaves it out)."""
+        before 26 Nov leaves it out). adaptive: the session can run the adaptive window, so the master's relay may run it
+        (a master before 1 Dec ignores it and runs the fixed window; its start then does not say adaptive).
+        slot_keys: a continued game's {slot: key of its player's chat name} (savedgames.name_key; a master before 1 Dec
+        leaves it out and gives the slots in join order). host_starts: a full game waits for the host's Start (a master
+        before 1 Dec starts a full game by itself, as it did)."""
         body = {'name': name, 'public': bool(public), 'release': release, 'players_max': players_max,
                 'session_sha256': session_sha256, 'open_slots': list(open_slots), 'want': want, 'direct': direct,
                 'lan': lan}
         if gamestart:
             body['gamestart'] = gamestart
+        if adaptive:
+            body['adaptive'] = True
+        if pings:
+            body['pings'] = dict(pings)   # {region: ms} to the relay sites (master/sites.py)
+        if slot_keys:
+            body['slot_keys'] = dict(slot_keys)
+        if host_starts:
+            body['host_starts'] = True
         return self._call('POST', '/games', body=body)
 
     def upload(self, game_id, secret, name, path):
@@ -272,6 +284,34 @@ class MasterClient:
             raise MasterError('upload_mismatch', 'the server stored other bytes than were sent', response.status)
         return answer
 
+    def send_report(self, path, game_id, release, slot, kind, note='', names=False, auto=False, timeout=120):
+        """A problem report (lockstep.launcher.report's zip) to POST /reports: {code, size, others}. The game id links
+        the reports of one game's players; others: the slots of that game that sent one already."""
+        path = Path(path)
+        size = path.stat().st_size
+        digest = _file_sha256(path)
+        query = {'game': game_id or '', 'release': release, 'slot': int(slot or 0), 'kind': kind,
+                 'names': '1' if names else '0', 'note': note or '', 'auto': '1' if auto else '0'}
+        headers = {'Content-Type': 'application/zip', 'Content-Length': str(size), SHA256_HEADER: digest}
+        with path.open('rb') as handle:
+            request = self._request('POST', '/reports', query=query, headers=headers, data=handle)
+            response = self._open(request, timeout)
+            try:
+                with response:
+                    raw = response.read(ANSWER_MAX + 1)
+            except (OSError, http.client.HTTPException) as error:
+                raise MasterError('unreachable', str(error), 0) from error
+        answer = self._answer(response.status, raw)
+        if not isinstance(answer.get('code'), str) or answer.get('size') != size:
+            raise MasterError('bad_answer', 'the server did not confirm the report', response.status)
+        return answer
+
+    def game_reports(self, game_id):
+        """[{slot, kind, age_s}]: the reports the players of a game sent in the last day (no codes)."""
+        answer = self._call('GET', f'/reports/game/{_segment(game_id)}')
+        rows = answer.get('reports')
+        return rows if isinstance(rows, list) else []
+
     def games(self, release):
         """The public games, newest first: [{game_id, name, release, compatible, players, players_max, ...}]."""
         answer = self._call('GET', '/games', query={'release': release})
@@ -287,11 +327,14 @@ class MasterClient:
             raise MasterError('bad_code', 'That is not a join code (8 letters and digits, like K7QX-3FNA).', 0)
         return self._call('GET', f'/codes/{_segment(normalized)}')
 
-    def join(self, game_id, release, code=None):
-        """{ticket, slot, files: {name: {size, sha256}}}; 409 incompatible / full / started."""
+    def join(self, game_id, release, code=None, name_key=None):
+        """{ticket, slot, files: {name: {size, sha256}}}; 409 incompatible / full / started. name_key: the key of this
+        player's chat name (savedgames.name_key): a continued game gives it the slot it had, when that one is free."""
         body = {'release': release}
         if code is not None:
             body['code'] = normalize_code(code) or code
+        if name_key:
+            body['name_key'] = name_key
         return self._call('POST', f'/games/{_segment(game_id)}/join', body=body)
 
     def lobby(self, game_id, ticket, since=0, wait=25):
@@ -301,12 +344,18 @@ class MasterClient:
         return self._call('GET', f'/games/{_segment(game_id)}/lobby', auth=ticket, query=query,
                           timeout=wait + self.timeout)
 
-    def ready(self, game_id, ticket):
-        return self._call('POST', f'/games/{_segment(game_id)}/ready', body={'ticket': ticket, 'ready': True},
-                          auth=ticket)
+    def ready(self, game_id, ticket, pings=None):
+        body = {'ticket': ticket, 'ready': True}
+        if pings:
+            body['pings'] = dict(pings)   # {region: ms} to the relay sites (master/sites.py)
+        return self._call('POST', f'/games/{_segment(game_id)}/ready', body=body, auth=ticket)
 
-    def start(self, game_id, secret):
-        return self._call('POST', f'/games/{_segment(game_id)}/start', body={'secret': secret}, auth=secret)
+    def start(self, game_id, secret, stand_in=()):
+        """stand_in: a continued game's slots nobody joined (the host's relay stands in for them; a direct game only)."""
+        body = {'secret': secret}
+        if stand_in:
+            body['stand_in'] = sorted(int(slot) for slot in stand_in)
+        return self._call('POST', f'/games/{_segment(game_id)}/start', body=body, auth=secret)
 
     def heartbeat(self, game_id, auth, tick=0, state='lobby'):
         """auth is the host's secret or a player's ticket; it travels in X-X4MP-Auth only (the body would have to
@@ -314,8 +363,17 @@ class MasterClient:
         return self._call('POST', f'/games/{_segment(game_id)}/heartbeat', body={'tick': tick, 'state': state},
                           auth=auth)
 
-    def leave(self, game_id, ticket):
-        return self._call('POST', f'/games/{_segment(game_id)}/leave', body={'ticket': ticket}, auth=ticket)
+    def step(self, game_id, ticket, step):
+        """A joiner's step for the host's page ({what, done, bytes, why}; a master before 1 Dec answers not_found)."""
+        return self._call('POST', f'/games/{_segment(game_id)}/step', body={'ticket': ticket, 'step': dict(step)}, auth=ticket)
+
+    def leave(self, game_id, ticket, step=None):
+        """step: why a joiner leaves before the start (restart: X4 starts again for the game; error: the join failed),
+        shown on the host's page for a few minutes (a master before 1 Dec ignores it)."""
+        body = {'ticket': ticket}
+        if step:
+            body['step'] = dict(step)
+        return self._call('POST', f'/games/{_segment(game_id)}/leave', body=body, auth=ticket)
 
     def delete(self, game_id, secret):
         return self._call('DELETE', f'/games/{_segment(game_id)}', body={'secret': secret}, auth=secret)

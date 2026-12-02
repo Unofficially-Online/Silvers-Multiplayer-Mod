@@ -683,6 +683,20 @@ class HudTests(unittest.TestCase):
         x.update()
         self.assertTrue(x.M.input)
 
+    def test_a_chosen_name_is_told_at_the_start_and_the_default_is_not(self):
+        """Every client knows every chosen name from the start (death lines, and a save's slots: a continued game gives
+        a returning player its own slot by it); the others see who is which player."""
+        x = FakeX4(self, slot=2, cfg={'native_gate_tick_hz': 30, 'native_gate_chat': {'hint': False}, 'native_gate_chat_name': 'Ana'})
+        kinds = x.lua.eval("(function() local o={} for _,p in ipairs(section.pending) do o[#o+1]=p.kind end return table.concat(o,',') end)()")
+        self.assertEqual(kinds, 'name')
+        self.assertTrue(any('CHAT_NAME_TOLD slot=2 name=Ana ok=true' in line for line in x.logs()))
+        x.lines_from(2, 'name', 'Ana', '')
+        x.update()
+        self.assertIn('Ana is player 2.', x.plain())
+        self.assertEqual(x.g.section.name_of(2), 'Ana')
+        quiet = FakeX4(self, slot=3)
+        self.assertEqual(quiet.lua.eval('#section.pending'), 0)
+
     def test_commands_and_notices(self):
         x = FakeX4(self, slot=2)
         x.run("X4LAN_CHAT.submit('/me waves')")
@@ -697,6 +711,20 @@ class HudTests(unittest.TestCase):
         self.assertIn('Unknown command /dance. Try /help.', texts[-1])
         self.assertIn('Chat: Enter sends, Esc closes.', ' '.join(texts))
         self.assertTrue(any('CHAT_LOCAL kind=notice' in line for line in x.logs()))
+
+    def test_a_desync_and_the_others_reports_are_said_once(self):
+        x = FakeX4(self, slot=1, cfg={'native_gate_tick_hz': 30, 'lobby': {'session': True}, 'native_gate_chat': {'hint': False}})
+        state = './extensions/x4_lan_lab/lobby/state.lua'
+        x.lines_from(2, 'say', 'Vex', 'hi')
+        x.g.files[state] = ("return {stamp=1, players={{slot=1},{slot=2}}, trouble={kind='desync', tick=229}, "
+                            "reports_others={{slot=2, kind='desync'}}}")
+        x.run('X4LAN_CHAT.poll_lobby()')
+        x.run('X4LAN_CHAT.poll_lobby()')
+        texts = x.lua.eval('''(function() local o={} for _,l in ipairs(X4LAN_CHAT.lines) do
+          local s={} for _,p in ipairs(l.segments) do s[#s+1]=p[1] end o[#o+1]=table.concat(s) end return o end)()''')
+        self.assertEqual(items(texts)[-2:], [
+            'The game went out of step at step 229. Please send a report: Escape, Multiplayer session, Send report.',
+            'Vex sent a problem report. Send yours too? Escape, Multiplayer session, Send report.'])
 
     def test_system_lines_joined_left_dropped_and_the_end(self):
         x = FakeX4(self, slot=1, cfg={'native_gate_tick_hz': 30, 'lobby': {'session': True}, 'native_gate_chat': {'hint': False}})

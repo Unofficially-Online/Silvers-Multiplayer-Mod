@@ -63,6 +63,20 @@ class Flows(Fixture):
         game = self.client.create_game('Cadets', True, RELEASE, 2, SESSION_SHA, gamestart='x4ep1_gamestart_terran1')
         self.assertRegex(game['game_id'], r'.')   # a master that does not know the field takes the game all the same
 
+    def test_host_starts_steps_and_a_leave_with_its_reason(self):
+        sent = []
+        client = MasterClient(self.master.base_url, timeout=5)
+        client._call = lambda method, path, body=None, **kwargs: sent.append((method, path, body)) or {}
+        client.create_game('Plain', True, RELEASE, 2, SESSION_SHA)
+        self.assertTrue(sent[0][2]['host_starts'])                     # a full game waits for this host's Start
+        client.step('g1', 't' * 32, {'what': 'download', 'done': 0.5})
+        self.assertEqual(sent[1][:2], ('POST', '/games/g1/step'))
+        self.assertEqual(sent[1][2], {'ticket': 't' * 32, 'step': {'what': 'download', 'done': 0.5}})
+        client.leave('g1', 't' * 32, step={'what': 'restart'})
+        client.leave('g1', 't' * 32)
+        self.assertEqual(sent[2][2], {'ticket': 't' * 32, 'step': {'what': 'restart'}})
+        self.assertEqual(sent[3][2], {'ticket': 't' * 32})
+
     def test_health_and_the_echo_address(self):
         answer = self.client.health()
         self.assertTrue(answer['ok'])

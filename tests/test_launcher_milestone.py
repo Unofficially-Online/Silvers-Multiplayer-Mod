@@ -78,7 +78,7 @@ class CollectorTests(unittest.TestCase):
         self.assertTrue(all(c['verified'] for c in data['clients'].values()))
         self.assertEqual(data['slots']['2'], {'player': f'{502:016x}', 'ship': f'{1002:016x}', 'walking': False, 'research': [],
                                               'inventory': [{'ware': 'software_scannerobjectmk3', 'amount': 1}, {'ware': 'weapon_x', 'amount': 3}],
-                                              'active': [3, 'plot']})   # its active mission: the 3rd of the list, a plot
+                                              'active': [3, 'plot'], 'chat': None})   # its active mission: the 3rd of the list, a plot
         self.assertIsNone(data['slots']['1']['inventory'])   # slot 1: X4's own player, kept in the save itself
         self.assertIsNone(data['slots']['1']['active'])      # ...and its active mission (the manager's own)
         self.assertEqual(data['session'], self.context['session'])

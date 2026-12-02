@@ -1,0 +1,278 @@
+"""The player's own X4 settings in the multiplayer profile.
+
+A multiplayer game runs X4 in a launcher profile (profile.py), never in the player's own one, so without this the player
+gets X4's default window, graphics, sound and controls. Each start of a player path (x4ls lobby, the netplay flow that
+the Steam helper runs) copies them in from the player's own profile:
+
+- config.xml: every element but SESSION_CONFIG (resolution, window mode, display, vsync, frame limit, graphics, UI
+  scale, FOV, gamma, volumes, subtitles, mouse steering style, ...). Then FORCED on top.
+- inputmap*.xml (key, mouse and joystick bindings, inverted axes, sensitivities, dead zone): copied
+  byte for byte but the SESSION_PARAMS lines.
+
+The own profile is only read: its files are opened for reading and copied out, nothing there is written, moved or
+locked. Test clients (x4ls play/join lanes) never import (X4LS_TEST_OWN_PROFILE gives one test folder as the source).
+
+Which own profile: the logged-on Steam user's folder (Steam's ActiveUser is X4's personal folder id) when it has
+settings, else the numeric folder under Documents\\Egosoft\\X4 (the shell's Documents, %USERPROFILE%\\Documents and
+%USERPROFILE%\\OneDrive\\Documents) with the newest settings file that is not one of ours. X4LS_OWN_PROFILE=DIR names it;
+X4LS_OWN_SETTINGS=0 turns the import off.
+
+Changes made in the multiplayer profile: the profile is wiped at each start. The own profile's values always come over
+(per setting of config.xml, per file of inputmap*.xml); what the previous multiplayer profile holds is kept only where
+the own profile has nothing: a config.xml setting the own file lacks, an inputmap file the own profile lacks (STAMP
+ties that profile to the same own profile). Until 1 Dec the newer file won as a whole, and X4 rewrites config.xml at
+every start, so after the first game the whole own config stopped coming over (a player 2's volumes, 1 Dec).
+SESSION_CONFIG and FORCED hold whatever the source.
+"""
+import hashlib
+import json
+import os
+import re
+import time
+from pathlib import Path
+from xml.etree import ElementTree
+
+STAMP = 'x4ls-own-settings.json'
+CONFIG = 'config.xml'
+INPUTMAP = re.compile(r'(?i)inputmap[\w\-]*\.xml')
+MAX_BYTES = 4 << 20        # an own settings file larger than this is not a settings file
+
+# config.xml elements that stay the session's: never taken from a player's profile (X4's default then holds on every PC,
+# as before this import, or FORCED sets them).
+# lodfactor (read from X4 9.00, 1 Dec): Lua::SetLODOption 0x2a3a80 stores it at [0x6cf1910]+0x18 and derives
+# +0x1c = x^2 - 2.5x + 2 (x clamped 0..2: 0.25 -> 1.44, 0.5 -> 1.0, 1.0 -> 0.5); its readers are the draw only: the
+# render queue's level-of-detail pick 0x74ff70 (from Positional::vfunc693 0x751770, the draw entry: an object's
+# projected size / (+0x1c x its distance to the view's own camera) against the LOD table) and
+# VideoBase::RenderTarget_Render. +0x18 is read only by X4::SetMovieCaptureMode. Higher lodfactor = more detail.
+SESSION_CONFIG = frozenset({
+    # the session's own settings
+    'autosave', 'autosaveintervalfactor', 'uisafemode',
+    # what the simulation does. effectdistance: an EffectObject (muzzle flash, impact, short explosion) is a component of
+    # the simulation, and its creation 0xd717a0 skips one farther from the camera than its visible distance, which
+    # SpawnEffect's placement 0xd71340 makes from (100 + 4900 * effectdistance) x the effect's own (X4 9.00 0xd715fe):
+    # a different value creates other objects (IDs, RNG draws) on one client (lockstep_region_camera.h 'effects').
+    # Population: chardensity, trafficdensity (mass traffic is the session's, native_gate_mass_traffic 'sync').
+    # lodfactor is NOT here: it only scales the drawn level of detail (below), so a player's own value comes over.
+    'effectdistance', 'chardensity', 'trafficdensity', 'gamespeed',
+    # nosound changes what X4 runs (speech timing; the speech checks count lines): test clients are muted in the mixer
+    'nosound', 'speaktargetname',
+    # flight and combat options X4 reads in the replayed player control path (lockstep_pilot_stock.h pstk_settings_using
+    # fingerprints them into the per-tick receipt: differing values are a desync at the first tick) or in the death path
+    'autoroll', 'stopshipinmenu', 'aimassist', 'collisionassist', 'toggleboost2', 'forceshootatcursor',
+    'emergencyeject', 'togglemouselook', 'gamepadmode', 'improvedcontrollermode', 'fpusecameraforward', 'orderqueue',
+    # this file's version: X4 writes its own
+    'configversion',
+})
+FORCED = {'autosave': 'false', 'uisafemode': 'false', 'stopshipinmenu': 'false'}   # profile.config_xml: a menu keeps the ship flying
+
+# inputmap.xml <config><param name=...> entries that stay the session's (taken out: X4's default then). These enter the
+# stock control path's settings fingerprint (probes of 1 Dec, docs/LAUNCHER.md "Own settings"): adaptive steering, yaw
+# into roll and the three roll inversions shape how a replayed stick or mouse input turns the ship on every client.
+# The other inverted axes (yaw, pitch, throttle, strafe, on foot), the sensitivities and the dead zone do not.
+SESSION_PARAMS = frozenset({'stick_steering_adaptive', 'mouse_steering_adaptive', 'yaw_into_roll',
+                            'invert_steering_roll', 'invert_mouse_roll', 'invert_direct_mouse_steering_roll'})
+
+
+def enabled():
+    return (os.environ.get('X4LS_OWN_SETTINGS') or '1').strip().lower() not in ('0', 'false', 'no', 'off')
+
+
+def ours(name):
+    """A launcher's profile id (profile.py ALL_PROFILES, the capture profile and the tools' 4584x/4585x ids)."""
+    return name.isdigit() and 45800 <= int(name) <= 45899
+
+
+def roots():
+    """Every Egosoft\\X4 folder X4 may keep profiles in (the shell's Documents first)."""
+    from . import profile
+    seen, out = set(), []
+    home = Path(os.environ.get('USERPROFILE') or Path.home())
+    for documents in (profile.known_documents(), home / 'Documents', home / 'OneDrive' / 'Documents'):
+        if documents is None:
+            continue
+        folder = Path(documents) / 'Egosoft' / 'X4'
+        key = os.path.normcase(str(folder))
+        if key not in seen and folder.is_dir():
+            seen.add(key)
+            out.append(folder)
+    return out
+
+
+def steam_user():
+    """The logged-on Steam account id (HKCU\\Software\\Valve\\Steam\\ActiveProcess ActiveUser; 0 when nobody is logged
+    on), as text, or None."""
+    if os.name != 'nt':
+        return None
+    try:
+        import winreg
+        with winreg.OpenKey(winreg.HKEY_CURRENT_USER, r'Software\Valve\Steam\ActiveProcess') as key:
+            value, _ = winreg.QueryValueEx(key, 'ActiveUser')
+        return str(int(value)) if int(value) else None
+    except (OSError, ValueError, TypeError):
+        return None
+
+
+def settings_files(folder):
+    """{name: path} of the settings files a profile folder holds (config.xml, inputmap*.xml)."""
+    found = {}
+    try:
+        for entry in Path(folder).iterdir():
+            if entry.is_file() and (entry.name.lower() == CONFIG or INPUTMAP.fullmatch(entry.name)):
+                found[entry.name.lower()] = entry
+    except OSError:
+        pass
+    return found
+
+
+def newest(folder):
+    times = [p.stat().st_mtime for p in settings_files(folder).values()]
+    return max(times) if times else None
+
+
+def own_profile(search=None, user=None):
+    """The player's own X4 profile folder or None: X4LS_OWN_PROFILE, else the Steam user's folder, else the newest
+    numeric folder that is not ours (search: the roots, for tests; user: the Steam account id, for tests)."""
+    named = os.environ.get('X4LS_OWN_PROFILE')
+    if named:
+        return Path(named) if Path(named).is_dir() else None
+    search = roots() if search is None else [Path(p) for p in search]
+    user = steam_user() if user is None else (user or None)
+    candidates = []
+    for root in search:
+        try:
+            entries = list(root.iterdir())
+        except OSError:
+            continue
+        for entry in entries:
+            if not entry.is_dir() or not entry.name.isdigit() or ours(entry.name):
+                continue
+            stamp = newest(entry)
+            if stamp is not None:
+                candidates.append((entry.name == user, stamp, entry))
+    if not candidates:
+        return None
+    return max(candidates, key=lambda c: (c[0], c[1]))[2]
+
+
+def read_limited(path):
+    if path.stat().st_size > MAX_BYTES:
+        raise ValueError(f'{path.name} is larger than {MAX_BYTES} bytes')
+    with open(path, 'rb') as f:       # read only: the own profile is never opened for writing
+        return f.read()
+
+
+def source_key(own):
+    """Which own profile an import came from, as the stamp keeps it: a digest of its resolved path (no path or id in the
+    multiplayer profile)."""
+    return hashlib.sha256(os.path.normcase(str(Path(own).resolve())).encode('utf-8')).hexdigest()[:16]
+
+
+def remember(folder, own):
+    """Before the multiplayer profile is wiped: {name: bytes} of its settings files, when the last import there came from
+    the same own profile (STAMP). Nothing for a profile a test lane, another player or another source made."""
+    folder = Path(folder)
+    try:
+        stamp = json.loads((folder / STAMP).read_text(encoding='utf-8'))
+    except (OSError, ValueError):
+        return {}
+    if not isinstance(stamp, dict) or stamp.get('own') != source_key(own):
+        return {}
+    kept = {}
+    for name, path in settings_files(folder).items():
+        try:
+            kept[name] = read_limited(path)
+        except (OSError, ValueError):
+            pass
+    return kept
+
+
+def config_elements(data):
+    """[(tag, element)] of a config.xml's root children; ValueError when it is not one."""
+    try:
+        root = ElementTree.fromstring(data)
+    except ElementTree.ParseError as error:
+        raise ValueError(f'config.xml does not parse: {error}') from None
+    if root.tag != 'root':
+        raise ValueError(f'config.xml root is <{root.tag}>, not <root>')
+    return [(child.tag, child) for child in root if isinstance(child.tag, str)]
+
+
+def merge_config(base_text, own_data, kept_data=None):
+    """config.xml text: the launcher's base (profile.config_xml), then the previous multiplayer config's elements that the
+    own profile does not have (kept_data: a setting made only in multiplayer stays), then every own element (the own
+    profile's value always wins), all but SESSION_CONFIG; FORCED last. Returns (text, [own tags], [kept tags])."""
+    base = config_elements(base_text.encode('utf-8'))
+    own = [(tag, el) for tag, el in config_elements(own_data) if tag not in SESSION_CONFIG]
+    mine = {tag for tag, _ in own}
+    kept = []
+    if kept_data:
+        try:
+            kept = [(tag, el) for tag, el in config_elements(kept_data) if tag not in SESSION_CONFIG and tag not in mine]
+        except ValueError:
+            kept = []
+    order, values = [], {}
+    for tag, el in base + kept + own:
+        if tag not in values:
+            order.append(tag)
+        values[tag] = el
+    for tag, value in FORCED.items():
+        el = ElementTree.Element(tag)
+        el.text = value
+        if tag not in values:
+            order.append(tag)
+        values[tag] = el
+    body = []
+    for tag in order:
+        el = values[tag]
+        el.tail = None
+        body.append(ElementTree.tostring(el, encoding='unicode'))
+    return '<?xml version="1.0"?><root>' + ''.join(body) + '</root>\n', [tag for tag, _ in own], [tag for tag, _ in kept]
+
+
+def merge_inputmap(data):
+    """An inputmap file's bytes with SESSION_PARAMS taken out (X4's default then); ValueError when it is not one."""
+    try:
+        root = ElementTree.fromstring(data)
+    except ElementTree.ParseError as error:
+        raise ValueError(f'inputmap does not parse: {error}') from None
+    if root.tag != 'inputmap':
+        raise ValueError(f'inputmap root is <{root.tag}>, not <inputmap>')
+    # the file stays byte for byte X4's own but for those lines (comments, layout and order kept)
+    for name in sorted(SESSION_PARAMS):
+        data = re.sub(rb'[ \t]*<param\s+name="' + re.escape(name.encode()) + rb'"[^>]*/>[ \t]*(\r?\n)?', b'', data)
+    return data
+
+
+def apply(folder, own, kept=None, extra=()):
+    """Write the merged settings into the freshly made multiplayer profile `folder` (its config.xml already holds the
+    launcher's base) from the own profile `own` and the files remember() kept: config.xml merged per setting (the own
+    profile's values always; a setting only the multiplayer config has stays), an inputmap file the own profile's if it
+    has one, else the multiplayer one. extra: (key, value) pairs over the merged config (profile.client_settings).
+    Returns a short note for the launcher log: file names and their source, never a path or a profile id (the lobby log
+    reaches the server)."""
+    from . import profile
+    folder, own, kept = Path(folder), Path(own), kept or {}
+    sources = settings_files(own)
+    notes, record = [], {'written': None, 'own': source_key(own), 'files': {}}
+    for name in sorted(set(sources) | set(kept)):
+        try:
+            if name == CONFIG:
+                if name in sources:
+                    text, tags, carried = merge_config((folder / CONFIG).read_text(encoding='utf-8'), read_limited(sources[name]),
+                                                       kept.get(name))
+                    source = 'own profile' + (f', {len(carried)} more from the multiplayer profile' if carried else '')
+                else:
+                    text, tags, carried = merge_config((folder / CONFIG).read_text(encoding='utf-8'), kept[name])
+                    source = 'multiplayer profile'
+                (folder / CONFIG).write_text(profile.with_settings(text, extra), encoding='utf-8')
+                notes.append(f'{CONFIG} ({len(tags)} settings, {source})')
+            else:
+                data, source = (read_limited(sources[name]), 'own profile') if name in sources else (kept[name], 'multiplayer profile')
+                (folder / sources[name].name if name in sources else folder / name).write_bytes(merge_inputmap(data))
+                notes.append(f'{name} ({source})')
+            record['files'][name] = source
+        except (OSError, ValueError) as error:
+            notes.append(f'{name} skipped: {error}')
+    record['written'] = time.time()
+    (folder / STAMP).write_text(json.dumps(record, indent=1) + '\n', encoding='utf-8')
+    return 'own settings: ' + (', '.join(notes) if notes else 'none found')

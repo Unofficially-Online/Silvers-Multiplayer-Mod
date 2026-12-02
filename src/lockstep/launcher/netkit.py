@@ -16,6 +16,7 @@ import re
 import shutil
 import subprocess
 import sys
+import threading
 import time
 
 from . import lobby, session
@@ -45,11 +46,27 @@ SESSION_TIME_TEXT = 'about 2 minutes'   # what the page says a new session takes
 # The capture of a new session runs beside an X4 the player looks at (the Multiplayer page) when this PC has this much
 # memory free: two X4s, one in its start menu and one making a new game.
 BESIDE_FREE_GIB = 6
+# What the pages say before X4 Online starts a second X4 (the capture: beside the page, with X4 closed, or the first game
+# prepared in the background) and when it is done (docs/NETPLAY.md "Second X4 and restart notices", 1 Dec).
+SECOND_X4_MEMORY_TEXT = '6-8 GB of memory'
+SECOND_X4_KEEP_PLAYING = 'You can keep playing; it closes itself.'
+GAME_READY_TEXT = 'The game is ready.'
+
+
+def second_x4_text(what='this game'):
+    """'X4 Online is starting a second X4 in the background to prepare and save <what> (about 2 minutes, ...).'"""
+    return (f'X4 Online is starting a second X4 in the background to prepare and save {what} '
+            f'({SESSION_TIME_TEXT}, {SECOND_X4_MEMORY_TEXT}).')
 # The log rows that count restarts (count_restarts): the player's X4 closed so that another could start, and a session
 # made while no X4 of the player's was open (its capture X4 came and went in the gap).
 RESTART_MARK = 'X4 RESTART'
 SESSION_ALONE_MARK = 'X4 SESSION MADE alone'
 SESSION_BESIDE_MARK = 'X4 SESSION MADE beside'
+# A session made in the background (netprep.py: the first game, prepared while nobody hosts, joins or plays): no X4 of
+# the player's closed for it, so it counts no restart.
+SESSION_BACKGROUND_MARK = 'X4 SESSION MADE background'
+BELOW_NORMAL_PRIORITY = 0x00004000   # BELOW_NORMAL_PRIORITY_CLASS: new-session and its capture X4 (inherited)
+NO_WINDOW = 0x08000000               # CREATE_NO_WINDOW
 # A session kept in a release kit (make_release_kit.py --sessions, --prebuild-sessions): these files and the overlay
 # folder, nothing of the PC that made it (no capture overlay, no base overlay, no logs, no paths).
 SHIPPED_FILES = (SESSION_JSON, SESSION_SAVE, 'spec.json')
@@ -181,6 +198,14 @@ class Kit:
             return self.root / 'sessions'
         return session.ROOT / '.local' / 'netplay' / 'sessions'
 
+    @property
+    def local(self):
+        """The launcher's own files of this kit (logs, the background preparation's state): a release kit's repo/.local,
+        else this checkout's .local."""
+        if self.kind == 'release':
+            return self.root / 'repo' / '.local'
+        return session.ROOT / '.local'
+
     def own_session(self):
         """The kit's own session (a playtest kit's overlay and snapshot), or None."""
         if not self.overlay or not self.snapshot:
@@ -277,7 +302,8 @@ def new_session_command(kit, players, mode, base_start, out, steam_fix=False, op
     be). focus False: the capture's window never takes the keyboard focus (it runs beside an X4 the player looks at);
     display: its monitor. gate_dll: another file than the kit's own (make_release_kit.py, before the kit is written)."""
     command = [sys.executable, str(session.ROOT / 'tools' / 'x4ls.py'), 'new-session', '--base-start', base_start,
-               '--players', str(players), '--mode', mode, '--gate-dll', str(gate_dll or kit.gate_dll), '--out', str(out)]
+               '--players', str(players), '--mode', mode, '--gate-dll', str(Path(gate_dll or kit.gate_dll).resolve()),
+               '--out', str(Path(out).resolve())]   # absolute: new-session runs in this checkout, not where the kit was named
     if open_slots:
         command += ['--open', ','.join(map(str, sorted(open_slots)))]
     if story and players > 1:
@@ -395,19 +421,25 @@ def milestone_session(kit, milestone, players, open_slots=(), progress=None, log
 
 def make_session(kit, players, mode=HOST_SESSION_MODE, base_start=HOST_SESSION_START, progress=None, log=print,
                  cancelled=None, popen=None, steam_fix=False, open_slots=(), game=None, lanes=None, beside=False,
-                 display=None, story=None):
+                 display=None, story=None, background=False, clean=None):
     """Make the session to host (x4ls new-session: a capture client on the capture profile) and keep it in the kit's
     sessions/. progress(fraction) follows new-session's lines. Returns SessionFiles.
     beside: an X4 the player looks at stays open meanwhile (the Multiplayer page, which shows the progress): the capture
     is told so (X4LS_BESIDE=1) and its window never takes the keyboard focus. The caller frees that X4's instance mutex
     first (a launcher client's is free once it reached its start menu; a Steam-started X4's: steamplay). Without beside,
     no X4 of the player's runs: the capture then is the only X4 (SESSION_ALONE_MARK, a restart in count_restarts).
+    background (netprep.py: the first game, prepared while nobody hosts, joins or plays): as beside, and new-session and
+    its capture X4 run below normal priority, the capture window stays behind every other window and keeps no instance
+    mutex (X4LS_BACKGROUND=1: the player may start an X4 meanwhile); SESSION_BACKGROUND_MARK, no restart.
     story: every slot 2..N plays the start's story as its own copy (new_session_command); None: as this PC's game data
-    says for this start (start_story; the default start, Discover, has none)."""
+    says for this start (start_story; the default start, Discover, has none).
+    cancelled (an Event) ends new-session with its capture X4 at once (the process tree), and the capture's record and
+    game view go (clean: a test's stand-in for clean_capture)."""
     if kit.gate_dll is None:
         raise KitError('this kit has no gate DLL (native/x4lan_gate_64.dll): it cannot make a session')
     if story is None:
         story = False if base_start == HOST_SESSION_START else start_story(base_start, game, log=log)
+    beside = beside or background
     key = host_session_key(kit, players, mode, base_start, open_slots)
     final = kit.sessions / key
     work = kit.sessions / f'{key}.new-{int(time.time())}'
@@ -415,34 +447,45 @@ def make_session(kit, players, mode=HOST_SESSION_MODE, base_start=HOST_SESSION_S
     command = new_session_command(kit, players, mode, base_start, work, steam_fix, open_slots, game, lanes,
                                   focus=not beside and display is None, display=display, story=story)
     env = dict(os.environ, X4LS_BESIDE='1') if beside else None
-    log(f'{SESSION_BESIDE_MARK if beside else SESSION_ALONE_MARK}: {players} players'
+    if background:
+        env['X4LS_BACKGROUND'] = '1'
+    mark = SESSION_BACKGROUND_MARK if background else SESSION_BESIDE_MARK if beside else SESSION_ALONE_MARK
+    log(f'{mark}: {players} players'
         + (f', drop-in slots {",".join(map(str, sorted(open_slots)))}' if open_slots else '')
         + (f', start {base_start}' if base_start != HOST_SESSION_START else '') + (', a story per player' if story else '')
-        + (' (the X4 the player looks at stays open)' if beside else ' (no X4 of the player is open meanwhile)'))
+        + (' (in the background, below normal priority)' if background else
+           ' (the X4 the player looks at stays open)' if beside else ' (no X4 of the player is open meanwhile)'))
     log('netplay: making the session: ' + ' '.join(command[1:]))
     started = time.time()
     reached = 0.05
     tail = []
     popen = popen or subprocess.Popen   # looked up now, so that a test's patch of subprocess applies
     options = {'env': env} if env is not None else {}
+    if background and sys.platform == 'win32':
+        options['creationflags'] = BELOW_NORMAL_PRIORITY | NO_WINDOW
     proc = popen(command, cwd=session.ROOT, stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True,
                  encoding='utf-8', errors='replace', **options)
+    ended = threading.Event()
+    if cancelled is not None:   # new-session prints rarely while X4 loads: a cancel must not wait for its next line
+        threading.Thread(target=end_on_cancel, args=(proc, cancelled, ended), name='session-cancel', daemon=True).start()
     try:
         for line in proc.stdout:
             tail = (tail + [line.rstrip()])[-20:]
-            for mark, fraction in SESSION_MARKS:
-                if mark in line:
+            for mark_text, fraction in SESSION_MARKS:
+                if mark_text in line:
                     reached = max(reached, fraction)
             if progress:
                 progress(session_progress(reached, time.time() - started))
             if cancelled is not None and cancelled.is_set():
-                proc.kill()
+                kill_tree(proc)
                 break
         code = proc.wait()
     finally:
+        ended.set()
         if proc.poll() is None:
-            proc.kill()
+            kill_tree(proc)
     if cancelled is not None and cancelled.is_set():
+        (clean or clean_capture)(log)
         shutil.rmtree(work, ignore_errors=True)
         raise KitError('cancelled')
     if code:
@@ -452,9 +495,204 @@ def make_session(kit, players, mode=HOST_SESSION_MODE, base_start=HOST_SESSION_S
         shutil.rmtree(final)
     work.rename(final)
     portable_session(final)   # its files named the work folder, which is gone now
+    mark_built(kit, final)
     if progress:
         progress(1.0)
     return session_of_overlay(final / 'overlay', final / SESSION_SAVE)
+
+
+def kill_tree(proc):
+    """new-session ended with its children (its capture X4): taskkill /T on Windows, else the process alone."""
+    if proc.poll() is not None:
+        return
+    if sys.platform == 'win32' and isinstance(getattr(proc, 'pid', None), int):
+        subprocess.run(['taskkill', '/PID', str(proc.pid), '/T', '/F'], capture_output=True, creationflags=NO_WINDOW)
+    if proc.poll() is None:
+        try:
+            proc.kill()
+        except OSError:
+            pass
+
+
+def end_on_cancel(proc, cancelled, ended):
+    while not ended.is_set() and proc.poll() is None:
+        if cancelled.wait(0.5):
+            if not ended.is_set():
+                kill_tree(proc)
+            return
+
+
+CAPTURE_STATE = 'x4ls'   # .local/x4ls/session.json: what a capture records (its X4 and its game view) while it runs
+
+
+def clean_capture(log=print, state_dir=None):
+    """After a cancelled capture: its record (a capture's run folder is snapshot-...) and what it names, gone, so that
+    the next capture is not refused ('a previous session is still recorded'). Another kind of record stays."""
+    state_dir = Path(state_dir) if state_dir else session.ROOT / '.local' / CAPTURE_STATE
+    path = state_dir / 'session.json'
+    try:
+        data = json.loads(path.read_text(encoding='utf-8'))
+    except (OSError, ValueError):
+        return False
+    if not isinstance(data, dict) or not Path(str(data.get('run') or '')).name.startswith('snapshot-'):
+        return False
+    try:
+        log(f'netplay: {session.clean(state_dir)} (the cancelled capture)')
+    except (OSError, SystemExit, ValueError) as error:
+        log(f'netplay: the cancelled capture could not be cleaned up: {error}')
+        return False
+    return True
+
+
+# ---- a kept session made by another release of the same gate DLL (an older kit's ready-made one) ----
+BUILT_FILE = 'built-with.json'   # beside a kept session's overlay: the release whose code built it, and its manifest
+KEPT_SUFFIX = '.kept'            # a host session the installer set aside during an upgrade (make_playtest_msi KeepSessions)
+
+
+def mark_built(kit, folder):
+    folder = Path(folder)
+    manifest = folder / SHIPPED_FOLDER / OVERLAY_MANIFEST
+    data = {'release': kit.release, 'manifest': sha256_file(manifest) if manifest.is_file() else None}
+    (folder / BUILT_FILE).write_text(json.dumps(data, indent=1, sort_keys=True) + '\n', encoding='utf-8')
+    return data
+
+
+def built_by_this_kit(kit, folder):
+    """True when this kit's code built the kept session's overlay as it is now (BUILT_FILE)."""
+    folder = Path(folder)
+    try:
+        data = json.loads((folder / BUILT_FILE).read_text(encoding='utf-8'))
+    except (OSError, ValueError):
+        return False
+    manifest = folder / SHIPPED_FOLDER / OVERLAY_MANIFEST
+    return (isinstance(data, dict) and data.get('release') == kit.release
+            and data.get('manifest') == (sha256_file(manifest) if manifest.is_file() else None))
+
+
+def current_session(kit, files, log=print, run=None):
+    """A kept host session as this kit hosts it: the save and its recipe as they are (the capture, the expensive part,
+    is the gate DLL's: cached_session checked it), its overlay built by this kit's own code. An older release of the same
+    gate DLL (a kit that shipped ready-made sessions, a session made before an update) built it with its own Lua and
+    scripts, which this kit's joiners would not run: it is built again from its recipe (as a joiner builds it) and
+    replaces the old one when it differs. Only a release kit's sessions (BUILT_FILE names the release). Returns
+    SessionFiles (files itself when nothing changed)."""
+    if kit.kind != 'release':
+        return files
+    folder = Path(files.overlay).parent
+    if built_by_this_kit(kit, folder):
+        return files
+    with FolderLock(folder / 'overlay.lock'):   # the helper's tidy and a Host may come at once (two processes)
+        if built_by_this_kit(kit, folder):
+            return session_of_overlay(folder / SHIPPED_FOLDER, folder / SESSION_SAVE)
+        return rebuild_session(kit, folder, log, run)
+
+
+class FolderLock:
+    """A lock file between processes (O_EXCL); one left by an ended process is taken over after stale seconds."""
+
+    def __init__(self, path, stale=300, wait=600):
+        self.path, self.stale, self.wait = Path(path), stale, wait
+
+    def __enter__(self):
+        end = time.time() + self.wait
+        while True:
+            try:
+                os.close(os.open(self.path, os.O_CREAT | os.O_EXCL | os.O_WRONLY))
+                return self
+            except FileExistsError:
+                try:
+                    if time.time() - self.path.stat().st_mtime > self.stale:
+                        self.path.unlink()
+                        continue
+                except OSError:
+                    continue
+                if time.time() > end:
+                    raise KitError(f'{self.path.parent.name} is being built by another process for too long') from None
+                time.sleep(0.5)
+
+    def __exit__(self, *exc):
+        try:
+            self.path.unlink()
+        except OSError:
+            pass
+        return False
+
+
+def rebuild_session(kit, folder, log=print, run=None):
+    recipe = validate_recipe(read_json(folder / SHIPPED_FOLDER / RECIPE))
+    fresh = folder / 'overlay.new'
+    for leftover in (fresh, folder / 'overlay.new.base', folder / 'overlay.old'):
+        shutil.rmtree(leftover, ignore_errors=True)
+    log(f'netplay: the kept session {folder.name} was built by another release: its overlay is built again with this one')
+    build_overlay(recipe, folder / SESSION_SAVE, kit.gate_dll, fresh, log=log, run=run)
+    shutil.rmtree(folder / 'overlay.new.base', ignore_errors=True)
+    (folder / 'build-session.json').unlink(missing_ok=True)
+    old_manifest = folder / SHIPPED_FOLDER / OVERLAY_MANIFEST
+    same = (old_manifest.is_file() and (fresh / OVERLAY_MANIFEST).is_file()
+            and json.loads(old_manifest.read_text(encoding='utf-8')) == json.loads((fresh / OVERLAY_MANIFEST).read_text(encoding='utf-8')))
+    if same:
+        shutil.rmtree(fresh)
+    else:
+        (folder / SHIPPED_FOLDER).rename(folder / 'overlay.old')
+        fresh.rename(folder / SHIPPED_FOLDER)
+        shutil.rmtree(folder / 'overlay.old', ignore_errors=True)
+        log(f'netplay: the kept session {folder.name} has this release\'s overlay now')
+    mark_built(kit, folder)
+    return session_of_overlay(folder / SHIPPED_FOLDER, folder / SESSION_SAVE)
+
+
+def restore_kept_sessions(kit, log=print):
+    """The host sessions an upgrade's installer set aside (host-*.kept: an older X4 Online's ready-made sessions, which
+    its removal would delete) back under their names, when they are of this kit's gate DLL (cached_session takes them
+    then); those of another gate DLL could never be hosted here and go. Returns the names restored."""
+    root = kit.sessions
+    if not root.is_dir():
+        return []
+    dll = kit.gate_dll
+    dll_part = sha256_file(dll)[:8] if dll else None
+    restored = []
+    for folder in sorted(root.glob('host-*' + KEPT_SUFFIX)):
+        name = folder.name
+        while name.endswith(KEPT_SUFFIX):
+            name = name[:-len(KEPT_SUFFIX)]
+        match = HOST_KEY.fullmatch(name)
+        try:
+            if not folder.is_dir():
+                continue
+            if match is None or match.group('dll') != dll_part or (root / name).exists():
+                shutil.rmtree(folder)
+                log(f'netplay: the set-aside session {folder.name} is not this release\'s (or is here twice): removed')
+                continue
+            folder.rename(root / name)
+        except OSError as error:
+            log(f'netplay: the set-aside session {folder.name} stays for now: {error}')
+            continue
+        restored.append(name)
+        log(f'netplay: the kept session {name} of the release before is this one\'s too (the same gate DLL)')
+    return restored
+
+
+def local_save(kit, sha):
+    """A session save this PC keeps already whose SHA-256 is sha (a host session made or shipped here, a game joined
+    before), or None: a joiner then needs no download of it. Every kept session's recipe names its save's hash; the
+    file found is hashed again before it is trusted."""
+    if not isinstance(sha, str) or not HEX64.fullmatch(sha) or not kit.sessions.is_dir():
+        return None
+    for folder in sorted(kit.sessions.iterdir()):
+        save = folder / SESSION_SAVE
+        if not folder.is_dir() or not save.is_file() or folder.name.endswith(KEPT_SUFFIX):
+            continue
+        named = None
+        for recipe_path in (folder / SHIPPED_FOLDER / RECIPE, folder / RECIPE):
+            try:
+                named = json.loads(recipe_path.read_text(encoding='utf-8')).get('snapshot_sha')
+            except (OSError, ValueError, AttributeError):
+                continue
+            if named:
+                break
+        if named == sha and sha256_file(save) == sha:
+            return save
+    return None
 
 
 # ---- a session as a release kit ships it ----

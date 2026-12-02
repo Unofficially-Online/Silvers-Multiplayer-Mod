@@ -13,7 +13,7 @@ from unittest import mock
 ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT / 'src'))
 sys.path.insert(0, str(Path(__file__).resolve().parent))
-from lockstep.launcher import lobby, netplay, steamplay  # noqa: E402
+from lockstep.launcher import lobby, netkit, netplay, steamplay  # noqa: E402
 import netplay_fakes as fakes  # noqa: E402
 
 NUMBER = itertools.count()
@@ -150,6 +150,17 @@ class PipeHelperCase(unittest.TestCase):
 
 @unittest.skipUnless(os.name == 'nt', 'named pipes: Windows')
 class NetHelperPipes(PipeHelperCase):
+    def test_cancel_on_the_restart_notice_keeps_x4_and_starts_nothing(self):
+        self.spell('HOST|1|3|Friday')
+        self.assertTrue(fakes.wait_for(lambda: "phase = 'restart'" in self.ask('state')))
+        self.assertIn("phase = 'idle'", self.spell('CANCEL'))   # the page's Cancel: back to the page at once
+        self.assertTrue(fakes.wait_for(lambda: any('cancelled the restart' in row or 'restart was cancelled' in row
+                                                   for row in self.logs)))
+        self.x4_open[0] = False                                  # X4 closing later is not a restart
+        time.sleep(1.5)
+        self.assertEqual(self.started, [])
+        self.assertFalse(any(netkit.RESTART_MARK in row for row in self.logs))
+
     def test_host_spelled_restarts_into_the_lobby_with_the_request(self):
         self.assertIn("phase = 'idle'", self.ask('state'))
         self.assertIn('No master server for this release', self.ask('state'))
@@ -157,12 +168,17 @@ class NetHelperPipes(PipeHelperCase):
         self.assertIn("phase = 'preparing'", answer)        # the session is made first, beside this X4
         self.assertTrue(fakes.wait_for(lambda: "phase = 'restart'" in self.ask('state')))
         self.assertEqual(self.made, [(3, True)])
-        self.assertIn('quit_after = 4', self.ask('state'))   # the page shows why for a few seconds
+        state = self.ask('state')
+        self.assertIn('quit_after = 5', state)             # the page counts down, with Restart now and Cancel
+        self.assertIn("restart_for = 'host'", state)
+        self.assertIn('restart_cancel = true', state)
+        self.assertIn('X4 will restart into the multiplayer profile to host the game "Zoë 000 game".', state)
         time.sleep(0.5)
         self.assertEqual(self.started, [])                 # not while the Steam-started X4 is open
         self.x4_open[0] = False
         self.assertTrue(fakes.wait_for(lambda: self.started))
         self.assertEqual(self.started, ['HOST|1|3|Zoë 000 game'])
+        self.assertEqual(self.helper.restarted_game, 'the game "Zoë 000 game"')   # x4ls lobby --restarted
         self.assertTrue(fakes.wait_for(lambda: "phase = 'hosting'" in self.ask('state')))   # the lobby's state, mirrored
         state = self.ask('state')
         self.assertIn("code = 'K7QX-3FNA'", state)

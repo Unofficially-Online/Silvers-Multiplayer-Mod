@@ -460,8 +460,20 @@ def continue_session(sidecar, first, save, header, removed, components):
     out.update({'snapshot': {'path': str(Path(save).resolve()), 'sha256': sha256(save), 'bytes': Path(save).stat().st_size},
                 'seed': header.get('seed'), 'build': header.get('build'), 'player_ship': header['player']['ship'],
                 'player_macro': header['player']['macro'], 'player_sector': header['player']['sector'], 'fixture': [],
-                'fixture_form': 'none', 'hulls': hulls, 'continue': block})
+                'fixture_form': 'none', 'hulls': hulls, 'continue': block, 'saved_game': saved_game_of(sidecar)})
     return out, slots_state
+
+
+def saved_game_of(sidecar):
+    """session.json's 'saved_game' of a session continued from this save: the game it goes on (its id, so that its own
+    saves are listed with this one: savedgames.py), its name and the ticks played until the save (saves.game_of reads
+    it back). A save of an older build names no game: one of its own, from the save's hash. No player names: session.json
+    goes to every joiner (and through the master)."""
+    game = sidecar.get('game') if isinstance(sidecar.get('game'), dict) else {}
+    game_id = game.get('id') if isinstance(game.get('id'), str) and re.fullmatch(r'[0-9a-f]{16}', game['id']) else sidecar['sha256'][:16]
+    played = game.get('played_ticks') if type(game.get('played_ticks')) is int else int(sidecar.get('tick') or 0)
+    name = ''.join(ch for ch in str(game.get('name') or '') if ch.isprintable())[:40]
+    return {'id': game_id, 'name': name, 'played_ticks': max(0, played)}
 
 
 def prepare(o, log=print):

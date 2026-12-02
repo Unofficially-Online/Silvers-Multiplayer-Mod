@@ -242,7 +242,8 @@ def run(o: ServeOptions, log=print):
             play = session.Options(clients=clients, overlay=o.overlay, snapshot=Path('snapshot'),   # a snapshot session
                                    ticks=last + session.PLAY_TAIL_TICKS, tick_hz=tick_hz, lookahead=lookahead, play=True,
                                    stall_drop_ms=1000 * o.stall_drop, port=port,
-                                   remote_slots=tuple(range(1, clients + 1)), bind=o.bind, allow_from=addresses)
+                                   remote_slots=tuple(range(1, clients + 1)), bind=o.bind, allow_from=addresses,
+                                   adaptive=session.adaptive_window(o.overlay, open_slots))
             command = session.relay_command(play, port, token, run_dir)
             joins = None
             if open_slots:

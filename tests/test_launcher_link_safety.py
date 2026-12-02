@@ -151,6 +151,29 @@ class DlcSets(unittest.TestCase):
         self.assertEqual(game.installed_dlcs(self.root / 'game'), {'ego_dlc_boron': '', 'ego_dlc_split': '900'})
         self.assertEqual(game.installed_dlcs(self.root / 'no-game'), {})
 
+    def test_ventures_is_in_no_view_no_dlc_set_and_off_in_every_profile(self):
+        """ego_dlc_ventures (X4's online seasons): only some PCs have it and a save names it in its history only, so no
+        client runs it (live 1 Dec 2026: a session made on a PC with it was apart from step 1 against PCs without it)."""
+        extensions = self.root / 'game/extensions'
+        for name in ('ego_dlc_split', 'ego_dlc_ventures'):
+            (extensions / name).mkdir(parents=True)
+            (extensions / name / 'content.xml').write_text(f'<content id="{name}" version="900">', encoding='utf-8')
+        self.assertEqual(game.installed_dlcs(self.root / 'game'), {'ego_dlc_split': '900'})
+        (self.root / 'game/X4.exe').write_text('exe')
+        links = []
+        view = game.create_view(self.root / 'game', self.root / 'lanes/c1', junction=lambda target, link: (links.append(link.name), link.mkdir()))
+        self.assertNotIn('ego_dlc_ventures', links)
+        self.assertEqual(game.dlc_ids(view), ['ego_dlc_split'])
+        save = self.root / 'ventures.xml'
+        save.write_text(save_text('<patch extension="ego_dlc_split" version="900" name="Split Vendetta"/>\n'
+                                  '<patch extension="ego_dlc_ventures" version="127" name="Multiverse Team Seasons"/>\n'), encoding='utf-8')
+        self.assertEqual(game.save_dlcs(save), {'ego_dlc_split': '900'})
+        content = profile.content_xml(['ego_dlc_split', 'ego_dlc_ventures', 'x4_lan_lab'])
+        self.assertIn('<extension id="ego_dlc_split" enabled="true" />', content)
+        self.assertIn('<extension id="x4_lan_lab" enabled="true" />', content)
+        self.assertIn('<extension id="ego_dlc_ventures" enabled="false" />', content)
+        self.assertNotIn('<extension id="ego_dlc_ventures" enabled="true" />', content)
+
     def test_mismatch_names_missing_extra_and_other_versions(self):
         used = {'ego_dlc_split': '900', 'ego_dlc_boron': '900', 'ego_dlc_terran': '900'}
         self.assertEqual(game.dlc_mismatch(used, dict(used)), ([], [], []))

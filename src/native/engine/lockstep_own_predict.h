@@ -36,6 +36,19 @@
  *   A channel or axis uses its model after 30 samples and only while its one-step error stays below
  *   0.9x the error of holding the last value (command) or the velocity (axis); otherwise it holds:
  *   the prediction is never knowingly worse than dead reckoning.
+ *   rate      (1 Dec, opred_rate; the adaptive window draws the own ship 9 ticks ahead at a 150 ms round trip) per axis,
+ *             fitted beside the response model: X4 steers each rate to target = G [u, 1] (flight assist: input times the
+ *             axis's maximum rate, measured 0.87 rad/s yaw, 1.06 pitch, 1.25 roll, 123 m/s forward on the terran1 fighter)
+ *             and reaches it at an acceleration limit with a soft start and end (about 0.05 rad/s per tick, 10-15 ticks
+ *             from rest to a full turn). G is fitted on steady ticks (controls held three ticks, the rate still), then
+ *             dv = w0 dv_prev + w1 (target - v_prev) on the steps inside the envelope, a step clamped to the envelope. The
+ *             response model's first-order form with the 0.8x envelope refusal fitted only the ends of a turn, so its
+ *             prediction of a turn's start and stop was a fraction of the turn and roll none at all (d1s, 9-tick delay:
+ *             h-step error per axis 2x the rate model's, roll no better than constant velocity). Each prediction is also
+ *             run with the axis models alone, the rate models alone and constant velocity; when its tick arrives the
+ *             three are scored per axis (mean square h-step displacement, opred_rate_score) and an axis is drawn by its
+ *             rate model only while that scores below the axis model and below 0.9x constant velocity (opred_rate_use).
+ *             Status: rate=drawn/ready axis masks, rerr= per axis RMS h-step error (axis model/rate model/constant velocity).
  * Prediction, every tick from the newest authoritative S(T) (a model error never accumulates beyond
  * one horizon): pending records -> u(T+1..T+h) -> v -> pose. A missing record (another player's, not
  * yet arrived) holds the previous one. Flight control off: constant velocity.
@@ -108,7 +121,9 @@
 #define OPRED_BAND_POSITION 0.05    /* m, plus 10 % of a step's motion: a smaller jump is shown at once, not smoothed */
 #define OPRED_BAND_ANGLE 2e-3       /* rad, plus 10 % of a step's rotation */
 #define OPRED_BAND_FRACTION 0.1
-#define OPRED_TELEPORT 50.0         /* m off the previous step's velocity */
+#define OPRED_TELEPORT 50.0         /* m off the previous step's velocity ... */
+#define OPRED_TELEPORT_STEPS 1.5    /* ... plus this many steps of the ship's own motion (a highway at 10 km/s: 360 m a step) */
+#define OPRED_STALE_MOTION 1.0      /* m per step: a sample that holds the previous one while the ship moved this much is stale */
 #define OPRED_SPEED_SUSPEND 1200.0  /* m/s */
 #define OPRED_SPEED_RESUME 800.0
 #define OPRED_LEAD_POSITION 300.0   /* m */
@@ -139,11 +154,21 @@ typedef struct {
     double err_model,err_hold,err_fast,envelope[2],refusing; /* envelope: largest rise [0] and fall [1] per step */
     uint64_t samples,refused,saturated;
 } opred_axis;
+/* The rate model of one axis (1 Dec, measured at a 9-tick delay: lockstep_own_predict.h "Rate model"): the rate X4 steers
+ * the axis to, target = G [u, 1] (fitted on steady ticks: controls held for three ticks, the rate still), and the step
+ * towards it, dv = w0 dv_prev + w1 (target - v_prev) (fitted on steps inside the envelope), clamped to the envelope. */
+typedef struct {
+    double G[OPRED_CHANNELS+1],PG[(OPRED_CHANNELS+1)*(OPRED_CHANNELS+1)],w[2],Pw[4],envelope[2];
+    double err[3];                  /* mean square h-step displacement error of the axis: [0] the axis model, [1] this, [2] constant velocity */
+    uint64_t steady,fitted,checks,used;
+} opred_rate;
+enum {OPRED_PATH_DEAD,OPRED_PATH_CHOSEN,OPRED_PATH_AXIS,OPRED_PATH_RATE};
 typedef struct {
     uint64_t tick,made;
-    unsigned valid,rates_valid,u_valid,flight,predicted,display_valid;
+    unsigned valid,rates_valid,u_valid,flight,predicted,display_valid,disp_valid,synthetic;   /* synthetic: sim is the last step continued (a stale sample) */
     predict_pose sim;double rates[OPRED_AXES],u[OPRED_CHANNELS];
     predict_pose made_pose[PREDICT_KINDS];
+    double disp[3][OPRED_AXES];     /* the h-step displacement per axis predicted for this tick: axis model, rate model, constant velocity */
 } opred_entry;
 typedef struct {uint64_t n;double sum,sq,max;uint64_t bucket[OPRED_BUCKETS];} opred_stat;
 typedef struct {
@@ -157,6 +182,17 @@ typedef struct {
     opred_stat pos[PREDICT_KINDS],ang[PREDICT_KINDS],lead_pos,lead_ang;
     double last_pos,last_ang,lead_now_pos,lead_now_ang;
     uint64_t samples,predictions,checked,resets[OPRED_RESETS],snaps,bounded,suspends,missing,missing_now,actions,edges,nonfinite;
+    uint64_t stale;                 /* samples that held the previous step's pose while the ship moved (continued instead) */
+    /* The own ship's drawn step per presented frame (slot 10, not the HUD's): frames, frames that stood still while the ship
+     * was faster than 800 m/s (travel, a highway: hw1 1 Dec counted 2-4% of the frames of ordinary flight at 30 m/s and
+     * more, two slot 10 calls of one moment), the steps' sum and largest (m); the previous frame's drawn position. */
+    uint64_t frame_n,frame_still;double frame_sum,frame_max,frame_last[3];unsigned char *frame_parent;
+    /* ... and its turn per frame: the change of the turn between two frames while it turns (a view that stutters as the own
+     * ship turns): count, sum of squares, largest (rad); the previous frame's rotation and turn. */
+    uint64_t frame_jerk_n;double frame_jerk_sq,frame_jerk_max,frame_rot[9],frame_turn;unsigned frame_rot_valid;
+    /* The row's raw part (own slot, native_gate_own_predict_rows): this tick's channels, body rates and the shown lead. */
+    unsigned raw_valid,raw_flight;double raw_u[OPRED_CHANNELS],raw_v[OPRED_AXES],raw_lead[OPRED_AXES];
+    opred_rate rate[OPRED_AXES];double end_dv[OPRED_AXES];unsigned rate_mask;   /* rate_mask: the axes drawn by their rate model */
 } opred_slot;
 static const double opred_pos_edges[OPRED_BUCKETS-1]={0.01,0.03,0.1,0.3,1.0,3.0,10.0};
 static opred_slot opred_slots[PILOT_SLOTS];
@@ -347,8 +383,9 @@ static void opred_axis_learn(opred_axis *a,unsigned axis,double v_prev,const dou
     ++a->samples;
 }
 /* One step of every axis: the model where ready (a in [0,1], the change within the envelope), else
- * constant velocity; model = 0 forces constant velocity (flight control off). */
-static void opred_axes_step(const opred_axis *axes,int model,double v[OPRED_AXES],const double u[OPRED_CHANNELS],uint64_t *nonfinite) {
+ * constant velocity; model = 0 forces constant velocity (flight control off). The tests step the axis models alone with it
+ * (the paths take opred_path_step). */
+static __attribute__((unused)) void opred_axes_step(const opred_axis *axes,int model,double v[OPRED_AXES],const double u[OPRED_CHANNELS],uint64_t *nonfinite) {
     for(unsigned i=0;i<OPRED_AXES;i++) {
         if(!model || !opred_axis_ready(&axes[i])) continue;
         double next=opred_axis_predict(&axes[i],v[i],u);
@@ -356,19 +393,108 @@ static void opred_axes_step(const opred_axis *axes,int model,double v[OPRED_AXES
         v[i]=next;
     }
 }
-/* steps (>= 0, fractional) from (pose, v): step k applies u[k] (the last one repeats); a partial
- * step moves a fraction of the velocity change and of dt. */
-static void opred_run(const opred_slot *p,int model,const predict_pose *base,const double v0[OPRED_AXES],const double (*u)[OPRED_CHANNELS],
-                      unsigned count,double steps,predict_pose *out,double v_out[OPRED_AXES],uint64_t *nonfinite) {
-    double v[OPRED_AXES];*out=*base;memcpy(v,v0,sizeof(v));
+/* ---- rate model (opred_rate) ---- */
+#define OPRED_RATE_STEADY 3u        /* ticks the controls are held for a steady sample */
+#define OPRED_RATE_STILL 0.01       /* ... and the rate moves less than this fraction (or twice the noise) in each of the last two ticks */
+#define OPRED_RATE_SCORE 0.01       /* the h-step error means: about 100 predictions */
+#define OPRED_RATE_P0 100.0
+static void opred_rate_reset(opred_rate *r) {
+    memset(r,0,sizeof(*r));opred_rls_init(r->PG,OPRED_CHANNELS+1);opred_rls_init(r->Pw,2);
+    for(unsigned i=0;i<(OPRED_CHANNELS+1)*(OPRED_CHANNELS+1);i++) r->PG[i]*=OPRED_RATE_P0/OPRED_P0;
+    for(unsigned i=0;i<4;i++) r->Pw[i]*=10.0/OPRED_P0;
+    r->w[0]=0.5;r->w[1]=0.3;
+}
+static double opred_rate_target(const opred_rate *r,const double u[OPRED_CHANNELS]) {
+    double t=r->G[OPRED_CHANNELS];
+    for(unsigned c=0;c<OPRED_CHANNELS;c++) t+=r->G[c]*u[c];
+    return t;
+}
+static int opred_rate_ready(const opred_rate *r) {return r->steady>=OPRED_READY && r->fitted>=OPRED_READY;}
+/* Drawn by the rate model: ready, scored on enough predictions, and better over the horizon than the axis model and than
+ * constant velocity (never knowingly worse than what was drawn before). */
+static int opred_rate_use(const opred_rate *r) {
+    return opred_rate_ready(r) && r->checks>=OPRED_READY && r->err[1]<r->err[0] && r->err[1]<OPRED_BETTER*r->err[2];
+}
+/* One step: the next rate from (v, dv) under u; *dv becomes this step's change. */
+static double opred_rate_step(const opred_rate *r,double v,double *dv,const double u[OPRED_CHANNELS]) {
+    double d=r->w[0]**dv+r->w[1]*(opred_rate_target(r,u)-v);
+    const double up=r->envelope[0]>0?r->envelope[0]:r->envelope[1],down=r->envelope[1]>0?r->envelope[1]:r->envelope[0];
+    if(up>0 && d>up) d=up;
+    if(down>0 && d<-down) d=-down;
+    *dv=d;return v+d;
+}
+/* One authoritative tick: the rates v2 = v(t-2), v1, v0 = v(t) and the channels u2 = u(t-2), u1, u0 = u(t). */
+static void opred_rate_learn(opred_rate *r,unsigned axis,double v2,double v1,double v0,const double u2[OPRED_CHANNELS],
+                             const double u1[OPRED_CHANNELS],const double u0[OPRED_CHANNELS]) {
+    const double noise=opred_noise(axis),dv=v0-v1,dvp=v1-v2;
+    if(!isfinite(dv) || !isfinite(dvp)) return;
+    double *side=&r->envelope[dv<0];
+    r->envelope[0]*=OPRED_ENVELOPE_DECAY;r->envelope[1]*=OPRED_ENVELOPE_DECAY;
+    if(fabs(dv)>*side) *side=r->fitted<OPRED_READY?fabs(dv):fabs(dv)<OPRED_ENVELOPE_GROWTH**side?fabs(dv):OPRED_ENVELOPE_GROWTH**side;
+    int held=1;
+    for(unsigned c=0;c<OPRED_CHANNELS;c++) if(fabs(u0[c]-u1[c])>1e-6 || fabs(u1[c]-u2[c])>1e-6) held=0;
+    const double still=fmax(2.0*noise,OPRED_RATE_STILL*fabs(v0));
+    double x[OPRED_CHANNELS+1],k[OPRED_CHANNELS+1];
+    if(held && fabs(dv)<still && fabs(dvp)<still) {
+        memcpy(x,u0,OPRED_CHANNELS*sizeof(double));x[OPRED_CHANNELS]=1.0;
+        const double e=v0-opred_rate_target(r,u0);
+        if(isfinite(e) && opred_rls_gain(r->PG,OPRED_CHANNELS+1,x,k)) {for(unsigned i=0;i<=OPRED_CHANNELS;i++) r->G[i]+=k[i]*e;++r->steady;}
+    }
+    if(r->steady<OPRED_READY) return;
+    const double e=opred_rate_target(r,u0)-v1;
+    const int saturated=*side>noise && fabs(dv)>=OPRED_SATURATED**side;
+    if(saturated || !(fabs(e)>noise || fabs(dvp)>noise)) return;
+    x[0]=dvp;x[1]=e;
+    const double residual=dv-r->w[0]*dvp-r->w[1]*e;
+    if(isfinite(residual) && opred_rls_gain(r->Pw,2,x,k)) {r->w[0]+=k[0]*residual;r->w[1]+=k[1]*residual;++r->fitted;}
+}
+/* One step of every axis on a path: constant velocity, the axis models (where ready), the rate models (where ready), or
+ * the chosen one per axis (the rate model where opred_rate_use, else the axis model where ready). dv carries each axis's
+ * last change (the rate model's state). */
+static void opred_path_step(const opred_slot *p,int path,double v[OPRED_AXES],double dv[OPRED_AXES],const double u[OPRED_CHANNELS],uint64_t *nonfinite) {
+    if(path==OPRED_PATH_DEAD) return;
+    for(unsigned i=0;i<OPRED_AXES;i++) {
+        const int rate=path==OPRED_PATH_RATE?opred_rate_ready(&p->rate[i]):path==OPRED_PATH_CHOSEN?opred_rate_use(&p->rate[i]):0;
+        double next=v[i],d=dv[i];
+        if(rate) next=opred_rate_step(&p->rate[i],v[i],&d,u);
+        else if(opred_axis_ready(&p->axis[i])) {next=opred_axis_predict(&p->axis[i],v[i],u);d=next-v[i];}
+        if(!isfinite(next) || !isfinite(d)) {if(nonfinite) ++*nonfinite;continue;}
+        v[i]=next;dv[i]=d;
+    }
+}
+/* steps (>= 0, fractional) from (pose, v, dv): step k applies u[k] (the last one repeats); a partial step moves a fraction
+ * of the velocity change and of dt. disp (optional): the displacement per axis (the rates times the time). */
+static void opred_run(const opred_slot *p,int path,const predict_pose *base,const double v0[OPRED_AXES],const double dv0[OPRED_AXES],
+                      const double (*u)[OPRED_CHANNELS],unsigned count,double steps,predict_pose *out,double v_out[OPRED_AXES],
+                      double dv_out[OPRED_AXES],double disp[OPRED_AXES],uint64_t *nonfinite) {
+    double v[OPRED_AXES],dv[OPRED_AXES];*out=*base;memcpy(v,v0,sizeof(v));
+    if(dv0) memcpy(dv,dv0,sizeof(dv));else memset(dv,0,sizeof(dv));
+    if(disp) memset(disp,0,OPRED_AXES*sizeof(double));
     for(unsigned k=0;steps>1e-9 && k<OPRED_HORIZON_MAX+2;k++) {
-        double f=steps>=1.0?1.0:steps,next[OPRED_AXES];memcpy(next,v,sizeof(next));
-        if(count) opred_axes_step(p->axis,model,next,u[k<count?k:count-1],nonfinite);
-        for(unsigned i=0;i<OPRED_AXES;i++) v[i]+=f*(next[i]-v[i]);
+        double f=steps>=1.0?1.0:steps,next[OPRED_AXES],d[OPRED_AXES];memcpy(next,v,sizeof(next));memcpy(d,dv,sizeof(d));
+        if(count) opred_path_step(p,path,next,d,u[k<count?k:count-1],nonfinite);
+        for(unsigned i=0;i<OPRED_AXES;i++) {v[i]+=f*(next[i]-v[i]);dv[i]=d[i];if(disp) disp[i]+=v[i]*f*PREDICT_DT;}
         predict_advance(out,v,f*PREDICT_DT);
         steps-=f;
     }
     if(v_out) memcpy(v_out,v,sizeof(v));
+    if(dv_out) memcpy(dv_out,dv,sizeof(dv));
+}
+/* The h-step scores: when the tick a prediction was made for arrives, each candidate's displacement per axis against the
+ * simulated one (the rates of the h ticks since, all authoritative). */
+static void opred_rate_score(opred_slot *p,const opred_entry *now) {
+    if(!now->disp_valid || !now->predicted || now->made+opred_horizon!=now->tick) return;
+    double actual[OPRED_AXES]={0};
+    for(uint64_t t=now->made+1;t<=now->tick;t++) {
+        const opred_entry *e=&p->ring[t%OPRED_RING];
+        if(e->tick!=t || !e->rates_valid) return;
+        for(unsigned i=0;i<OPRED_AXES;i++) actual[i]+=e->rates[i]*PREDICT_DT;
+    }
+    for(unsigned i=0;i<OPRED_AXES;i++) {
+        opred_rate *r=&p->rate[i];
+        for(unsigned k=0;k<3;k++) {const double d=now->disp[k][i]-actual[i];if(isfinite(d)) r->err[k]+=OPRED_RATE_SCORE*(d*d-r->err[k]);}
+        ++r->checks;
+    }
 }
 /* The commands of the next h steps (u[k] applies at tick+1+k) and how many records were missing. */
 static unsigned opred_future(opred_slot *p,unsigned slot,uint64_t tick,unsigned h,const double u_now[OPRED_CHANNELS],double (*u)[OPRED_CHANNELS]) {
@@ -486,10 +612,10 @@ static void opred_check(opred_slot *p,const opred_entry *now) {
 }
 static void opred_slot_frame(unsigned index,uint64_t tick) {
     opred_slot *p=&opred_slots[index];const pilot_slot *s=&pilot_slots[index];const unsigned slot=index+1;
-    p->ready=0;p->checked_now=0;p->missing_now=0;
+    p->ready=0;p->checked_now=0;p->missing_now=0;p->raw_valid=0;
     opred_fold_applied(p,slot,tick);
     opred_entry *before=&p->ring[(tick-1)%OPRED_RING];
-    predict_pose pose;unsigned char *parent=NULL,*block=NULL;float raw[16];int cause=-1,sampled=0;
+    predict_pose pose;unsigned char *parent=NULL,*block=NULL;float raw[16];int cause=-1,sampled=0,stale=0;
     if(s->dead || !s->resolved || !s->object) cause=OPRED_RESET_DEAD;
     else if(p->object && p->object!=s->object) cause=OPRED_RESET_SHIP;
     if(cause!=OPRED_RESET_DEAD) {
@@ -497,8 +623,18 @@ static void opred_slot_frame(unsigned index,uint64_t tick) {
         if(!sampled) cause=OPRED_RESET_READ;
         else if(cause<0 && p->parent && parent!=p->parent) cause=OPRED_RESET_PARENT;
         else if(cause<0 && before->tick==tick-1 && before->rates_valid) {
+            /* A superhighway (1 Dec, the user's 0.24 test as player 2: 'riding the highway looks choppy'): at a steady
+             * 10 km/s (PILOT_SHIPS: 21.4 km every 60 ticks) the old 50 m test reset the predictor on every tick it could
+             * check (resets jump:1128, 300 per 600 ticks), so every other step was drawn without motion and the camera,
+             * which follows the drawn ship, stood still for that step's frames. Every check failing at a steady mean
+             * speed means uneven samples [I: the published pose block holding the previous step's pose on alternate
+             * steps, the rates reading 0 and 2 steps in turn; not yet seen in rows]. A sample that holds the previous
+             * one while the ship moved is continued from the previous step (once; never learnt from, never scored,
+             * counted as stale=), and the test allows one and a half steps of the ship's own motion besides the 50 m. */
             predict_pose expected=before->sim;predict_advance(&expected,before->rates,PREDICT_DT);
-            if(predict_distance(&expected,&pose)>OPRED_TELEPORT) cause=OPRED_RESET_JUMP;
+            const double step=sqrt(predict_dot3(before->rates,before->rates))*PREDICT_DT;
+            if(!before->synthetic && step>OPRED_STALE_MOTION && opred_same(raw,p->sim_floats)) {stale=1;pose=expected;++p->stale;}
+            else if(predict_distance(&expected,&pose)>OPRED_TELEPORT+OPRED_TELEPORT_STEPS*step) cause=OPRED_RESET_JUMP;
         }
     }
     if(cause>=0 && (cause!=OPRED_RESET_DEAD || p->object)) opred_reset(p,(unsigned)cause);
@@ -508,18 +644,24 @@ static void opred_slot_frame(unsigned index,uint64_t tick) {
     opred_entry *now=&p->ring[tick%OPRED_RING];
     int have_before=before->tick==tick-1 && before->valid;
     if(now->tick!=tick) {memset(now,0,sizeof(*now));now->tick=tick;} /* else: the prediction made for this tick stays */
-    now->valid=1;now->sim=pose;now->rates_valid=0;++p->samples;
+    now->valid=1;now->sim=pose;now->rates_valid=0;now->synthetic=(unsigned)stale;++p->samples;
     now->u_valid=opred_controls(slot,now->u,&now->flight);
     if(have_before) {predict_rates(&before->sim,&pose,PREDICT_DT,now->rates);now->rates_valid=1;}
     /* Learn from this authoritative tick (flight control on at both ends). */
-    int driven=have_before && before->u_valid && now->u_valid && before->flight && now->flight;
+    int driven=have_before && before->u_valid && now->u_valid && before->flight && now->flight && !now->synthetic && !before->synthetic;
     if(driven) opred_command_learn(&p->cmd,before->u,p->phi,now->u);
     if(driven && before->rates_valid && now->rates_valid)
         for(unsigned i=0;i<OPRED_AXES;i++) opred_axis_learn(&p->axis[i],i,before->rates[i],before->u,now->u,now->rates[i]);
-    opred_check(p,now);
+    const opred_entry *before2=&p->ring[(tick-2)%OPRED_RING];
+    if(driven && tick>=2 && before2->tick==tick-2 && before2->valid && before2->u_valid && before2->flight && before2->rates_valid &&
+       !before2->synthetic && before->rates_valid && now->rates_valid)
+        for(unsigned i=0;i<OPRED_AXES;i++) opred_rate_learn(&p->rate[i],i,before2->rates[i],before->rates[i],now->rates[i],before2->u,before->u,now->u);
+    if(!now->synthetic) {opred_check(p,now);opred_rate_score(p,now);}
+    /* sim_floats: the block as sampled (slot 10 finds it there); p->sim: the pose predicted from (continued when stale). */
     p->sim=pose;opred_floats(&pose,p->sim_floats);
+    if(stale) for(unsigned i=0;i<3;i++) {p->sim_floats[i]=raw[i];for(unsigned j=0;j<3;j++) p->sim_floats[3*(i+1)+j]=raw[4*(i+1)+j];}
     if(!now->rates_valid) { /* no velocity yet: shown as simulated */
-        p->display=pose;memcpy(p->shown,p->sim_floats,sizeof(p->shown));memset(p->end_rates,0,sizeof(p->end_rates));
+        p->display=pose;opred_floats(&pose,p->shown);memset(p->end_rates,0,sizeof(p->end_rates));
         p->end=pose;p->have_end=0;p->h_eff=0;memset(&p->correction,0,sizeof(p->correction)); /* the next tick starts its path afresh */
         p->display_tick=tick;p->ready=1;p->lead_now_pos=p->lead_now_ang=0;
         return;
@@ -530,8 +672,20 @@ static void opred_slot_frame(unsigned index,uint64_t tick) {
     if(now->u_valid) memcpy(u_now,now->u,sizeof(u_now));else memset(u_now,0,sizeof(u_now));
     p->missing_now=opred_future(p,slot,tick,h,u_now,u);p->missing+=p->missing_now;
     predict_pose full,dead,shown,cont;double rates_end[OPRED_AXES],speed=sqrt(predict_dot3(now->rates,now->rates));
-    opred_run(p,model,&pose,now->rates,(const double (*)[OPRED_CHANNELS])u,h,(double)h,&full,NULL,&p->nonfinite);
-    opred_run(p,0,&pose,now->rates,NULL,0,(double)h,&dead,NULL,NULL);
+    /* The rate models' state: this tick's change of every rate (none after a reset). */
+    double dv_now[OPRED_AXES]={0},disp[3][OPRED_AXES];
+    if(have_before && before->rates_valid) for(unsigned i=0;i<OPRED_AXES;i++) dv_now[i]=now->rates[i]-before->rates[i];
+    const int path=model?OPRED_PATH_CHOSEN:OPRED_PATH_DEAD;
+    const double (*uu)[OPRED_CHANNELS]=(const double (*)[OPRED_CHANNELS])u;
+    opred_run(p,path,&pose,now->rates,dv_now,uu,h,(double)h,&full,NULL,NULL,NULL,&p->nonfinite);
+    opred_run(p,OPRED_PATH_DEAD,&pose,now->rates,NULL,NULL,0,(double)h,&dead,NULL,NULL,disp[2],NULL);
+    {   /* the candidates of the per-axis choice, scored when tick+h arrives (opred_rate_score) */
+        predict_pose scratch;
+        opred_run(p,model?OPRED_PATH_AXIS:OPRED_PATH_DEAD,&pose,now->rates,dv_now,uu,h,(double)h,&scratch,NULL,NULL,disp[0],NULL);
+        opred_run(p,model?OPRED_PATH_RATE:OPRED_PATH_DEAD,&pose,now->rates,dv_now,uu,h,(double)h,&scratch,NULL,NULL,disp[1],NULL);
+    }
+    p->rate_mask=0;
+    for(unsigned i=0;model && i<OPRED_AXES;i++) if(opred_rate_use(&p->rate[i])) {p->rate_mask|=1u<<i;++p->rate[i].used;}
     ++p->predictions;
     /* The lead's target: none at travel speeds (hysteresis) or beyond the lead bounds. */
     if(!p->suspended && speed>OPRED_SPEED_SUSPEND) {p->suspended=1;++p->suspends;}
@@ -541,27 +695,31 @@ static void opred_slot_frame(unsigned index,uint64_t tick) {
     double target=p->suspended || bounded?0.0:(double)h,previous=p->h_eff,h_eff=previous;
     if(h_eff<target) {h_eff+=OPRED_RAMP;if(h_eff>target) h_eff=target;}
     else if(h_eff>target) {h_eff-=OPRED_RAMP;if(h_eff<target) h_eff=target;}
-    opred_run(p,model,&pose,now->rates,(const double (*)[OPRED_CHANNELS])u,h,h_eff,&shown,rates_end,&p->nonfinite);
+    double dv_end[OPRED_AXES];
+    opred_run(p,path,&pose,now->rates,dv_now,uu,h,h_eff,&shown,rates_end,dv_end,NULL,&p->nonfinite);
     /* The previous display path continued to this tick's end time, on the newest command. */
     if(p->have_end) {
         double steps=1.0+h_eff-previous;if(steps<0) steps=0;
         const double (*last)[OPRED_CHANNELS]=h_eff>0?(const double (*)[OPRED_CHANNELS])&u[(unsigned)ceil(h_eff)-1]:(const double (*)[OPRED_CHANNELS])&u_now;
-        opred_run(p,model,&p->end,p->end_rates,last,1,steps,&cont,NULL,&p->nonfinite);
+        opred_run(p,path,&p->end,p->end_rates,p->end_dv,last,1,steps,&cont,NULL,NULL,NULL,&p->nonfinite);
         double lambda=opred_tau_ms?exp(-1000.0*PREDICT_DT/(double)opred_tau_ms):0.0;
         double spin=sqrt(predict_dot3(now->rates+3,now->rates+3));
         if(opred_smooth(&p->correction,&cont,&shown,lambda,OPRED_SNAP_POSITION+speed*PREDICT_DT,
                         OPRED_BAND_POSITION+OPRED_BAND_FRACTION*speed*PREDICT_DT,OPRED_BAND_ANGLE+OPRED_BAND_FRACTION*spin*PREDICT_DT)) ++p->snaps;
     } else memset(&p->correction,0,sizeof(p->correction));
     predict_pose display;predict_offset_apply(&shown,&p->correction,&display);
-    p->end=shown;memcpy(p->end_rates,rates_end,sizeof(rates_end));p->h_eff=h_eff;p->have_end=1;
+    p->end=shown;memcpy(p->end_rates,rates_end,sizeof(rates_end));memcpy(p->end_dv,dv_end,sizeof(dv_end));p->h_eff=h_eff;p->have_end=1;
     p->display=display;opred_floats(&display,p->shown);p->display_tick=tick;p->ready=1;
     p->lead_now_pos=predict_distance(&display,&pose);p->lead_now_ang=predict_angle(display.r,pose.r);
+    p->raw_valid=1;p->raw_flight=now->u_valid?now->flight:2u;memcpy(p->raw_u,u_now,sizeof(p->raw_u));memcpy(p->raw_v,now->rates,sizeof(p->raw_v));
+    predict_rates(&pose,&display,1.0,p->raw_lead);
     opred_stat_add(&p->lead_pos,p->lead_now_pos,NULL);opred_stat_add(&p->lead_ang,p->lead_now_ang,NULL);
     /* Store the predictions for tick+h. */
     opred_entry *target_entry=&p->ring[(tick+h)%OPRED_RING];
     memset(target_entry,0,sizeof(*target_entry));target_entry->tick=tick+h;target_entry->predicted=1;target_entry->made=tick;
     target_entry->made_pose[PREDICT_MODEL]=full;target_entry->made_pose[PREDICT_DEAD]=dead;target_entry->made_pose[PREDICT_NONE]=pose;
     target_entry->made_pose[PREDICT_DISPLAY]=display;target_entry->display_valid=fabs(h_eff-(double)h)<1e-9;
+    memcpy(target_entry->disp,disp,sizeof(disp));target_entry->disp_valid=model;
 }
 /* The displayed pose of a predicted slot at a display offset (steps from this tick, -1..1): the
  * shown pose moved at its last rates, the correction decayed by the offset. 0 without one. */
@@ -640,6 +798,29 @@ static int opred_present_enter_as(int hud) {
             ++*(hud?&opred_hud_stale:&opred_present_stale);continue;
         }
         for(unsigned r=0;r<4;r++) memcpy(mine+4*r,shown+3*r,3*sizeof(float)); /* w lanes stay the engine's */
+        if(!hud && p->own) {   /* the drawn step since the previous frame (a choppy view: frames standing still at speed) */
+            const double step=sqrt(predict_dot3(p->end_rates,p->end_rates))*PREDICT_DT;
+            if(p->frame_parent==p->parent) {
+                double d[3];for(unsigned c=0;c<3;c++) d[c]=(double)shown[c]-p->frame_last[c];
+                const double moved=sqrt(predict_dot3(d,d));
+                if(isfinite(moved)) {
+                    ++p->frame_n;p->frame_sum+=moved;if(moved>p->frame_max) p->frame_max=moved;
+                    if(step>OPRED_SPEED_RESUME*PREDICT_DT && moved<0.05*step) ++p->frame_still;   /* at travel and highway speeds */
+                }
+            }
+            double rot[9];for(unsigned c=0;c<9;c++) rot[c]=(double)shown[3+c];
+            if(p->frame_parent==p->parent && p->frame_rot_valid) {
+                const double turn=predict_angle(p->frame_rot,rot);
+                if(isfinite(turn) && p->frame_rot_valid>1 && turn>1e-3 && p->frame_turn>1e-3) {
+                    const double jerk=fabs(turn-p->frame_turn);
+                    ++p->frame_jerk_n;p->frame_jerk_sq+=jerk*jerk;if(jerk>p->frame_jerk_max) p->frame_jerk_max=jerk;
+                }
+                p->frame_turn=isfinite(turn)?turn:0.0;p->frame_rot_valid=2;
+            } else p->frame_rot_valid=1;
+            memcpy(p->frame_rot,rot,sizeof(rot));
+            for(unsigned c=0;c<3;c++) p->frame_last[c]=shown[c];
+            p->frame_parent=p->parent;
+        }
         int swapped=0;
         __try {swapped=InterlockedCompareExchangePointer((void*volatile*)at,(void*)mine,(void*)block)==(void*)block;}
         __except(GetExceptionCode()==EXCEPTION_ACCESS_VIOLATION?EXCEPTION_EXECUTE_HANDLER:EXCEPTION_CONTINUE_SEARCH) {swapped=0;}
@@ -695,7 +876,7 @@ static int opred_arm(int mode,int others,unsigned tau_ms,unsigned cap,const char
         p->own=i+1==stats.slot;
         p->enabled=(pstk_slot_mask>>i&1u) && (p->own || others);
         opred_command_reset(&p->cmd);
-        for(unsigned a=0;a<OPRED_AXES;a++) opred_axis_reset(&p->axis[a]);
+        for(unsigned a=0;a<OPRED_AXES;a++) {opred_axis_reset(&p->axis[a]);opred_rate_reset(&p->rate[a]);}
     }
     opred_mode=mode;opred_others=others;opred_tau_ms=tau_ms;opred_cap=cap;
     opred_horizon=pilot_delay<cap?pilot_delay:cap;
@@ -755,6 +936,28 @@ static int opred_row(char *out,size_t capacity) {
         if(more<0) return 0;
         n+=more;
     }
+    /* raw=u (7 processed channels);v (body rates: linear x y z m/s, angular x y z rad/s);lead (the shown pose against the
+     * simulated one, the same units per second of one: m, rad);flight;held ranges;held states (hex mask);cursor: the own slot. */
+    for(unsigned i=0;n>0 && (size_t)n<capacity && i<pilot_slot_count && i<PILOT_SLOTS;i++) {
+        const opred_slot *p=&opred_slots[i];
+        if(!p->enabled || !p->own || !p->raw_valid) continue;
+        int more=snprintf(out+n,capacity-(size_t)n," raw=");
+        for(unsigned c=0;more>0 && c<OPRED_CHANNELS+2*OPRED_AXES;c++) {
+            const double v=c<OPRED_CHANNELS?p->raw_u[c]:c<OPRED_CHANNELS+OPRED_AXES?p->raw_v[c-OPRED_CHANNELS]:p->raw_lead[c-OPRED_CHANNELS-OPRED_AXES];
+            const int k=n+more<(int)capacity?snprintf(out+n+more,capacity-(size_t)(n+more),"%s%.5g",c==0?"":c==OPRED_CHANNELS||c==OPRED_CHANNELS+OPRED_AXES?";":",",v):-1;
+            more=k<0?-1:more+k;
+        }
+        if(more>0 && n+more<(int)capacity) {
+            uint32_t states=0;
+            for(unsigned b=0;b<OPRED_STATES && b<32;b++) if(p->held.state[b]) states|=1u<<b;
+            const int k=snprintf(out+n+more,capacity-(size_t)(n+more),";%u;%.3g,%.3g,%.3g,%.3g,%.3g,%.3g,%.3g;%x;%.3g,%.3g,%.3g",p->raw_flight,
+                p->held.range[0],p->held.range[1],p->held.range[2],p->held.range[3],p->held.range[4],p->held.range[5],p->held.range[6],states,
+                p->held.cursor[0],p->held.cursor[1],p->held.cursor[2]);
+            more=k<0?-1:more+k;
+        }
+        if(more<0) return 0;
+        n+=more;break;   /* one own slot */
+    }
     return n>0 && (size_t)n<capacity?n:0;
 }
 static int opred_status(char *out,size_t capacity) {
@@ -775,11 +978,19 @@ static int opred_status(char *out,size_t capacity) {
         const opred_slot *p=&opred_slots[i];int more;
         if(!p->enabled) continue;
         more=snprintf(out+n,capacity-(size_t)n," s%u: own=%u samples=%llu predictions=%llu checked=%llu h_eff=%.2g snaps=%llu bounded=%llu suspends=%llu "
-            "missing=%llu actions=%llu edges=%llu nonfinite=%llu resets=",i+1,p->own,(unsigned long long)p->samples,(unsigned long long)p->predictions,
+            "missing=%llu actions=%llu edges=%llu nonfinite=%llu stale=%llu ",i+1,p->own,(unsigned long long)p->samples,(unsigned long long)p->predictions,
             (unsigned long long)p->checked,p->h_eff,(unsigned long long)p->snaps,(unsigned long long)p->bounded,(unsigned long long)p->suspends,
-            (unsigned long long)p->missing,(unsigned long long)p->actions,(unsigned long long)p->edges,(unsigned long long)p->nonfinite);
+            (unsigned long long)p->missing,(unsigned long long)p->actions,(unsigned long long)p->edges,(unsigned long long)p->nonfinite,(unsigned long long)p->stale);
         if(more<0) return 0;
         n+=more;
+        if(p->own && n>0 && (size_t)n<capacity) {
+            more=snprintf(out+n,capacity-(size_t)n,"frame_steps=%llu/%llu/%.4g/%.4g frame_turn_jerk=%llu/%.3g/%.3g ",(unsigned long long)p->frame_n,
+                (unsigned long long)p->frame_still,p->frame_n?p->frame_sum/(double)p->frame_n:0.0,p->frame_max,(unsigned long long)p->frame_jerk_n,
+                p->frame_jerk_n?1000.0*sqrt(p->frame_jerk_sq/(double)p->frame_jerk_n):0.0,1000.0*p->frame_jerk_max);
+            if(more<0) return 0;
+            n+=more;
+        }
+        if(n>0 && (size_t)n<capacity) {more=snprintf(out+n,capacity-(size_t)n,"resets=");if(more<0) return 0;n+=more;}
         for(unsigned r=0;n>0 && (size_t)n<capacity && r<OPRED_RESETS;r++) {
             more=snprintf(out+n,capacity-(size_t)n,"%s%s:%llu",r?",":"",opred_reset_names[r],(unsigned long long)p->resets[r]);
             if(more<0) return 0;
@@ -792,6 +1003,18 @@ static int opred_status(char *out,size_t capacity) {
                 (unsigned long long)p->axis[5].samples,(unsigned long long)p->axis[0].refused,(unsigned long long)p->axis[1].refused,
                 (unsigned long long)p->axis[2].refused,(unsigned long long)p->axis[3].refused,(unsigned long long)p->axis[4].refused,
                 (unsigned long long)p->axis[5].refused);
+            if(more<0) return 0;
+            n+=more;
+        }
+        if(n>0 && (size_t)n<capacity) {   /* rate=drawn/ready masks, rerr=per axis RMS h-step error: axis model/rate model/constant velocity */
+            unsigned ready=0;
+            for(unsigned a=0;a<OPRED_AXES;a++) if(opred_rate_ready(&p->rate[a])) ready|=1u<<a;
+            more=snprintf(out+n,capacity-(size_t)n," rate=%02x/%02x rerr=",p->rate_mask,ready);
+            for(unsigned a=0;more>0 && a<OPRED_AXES && n+more<(int)capacity;a++) {
+                const opred_rate *r=&p->rate[a];
+                const int k=snprintf(out+n+more,capacity-(size_t)(n+more),"%s%.3g/%.3g/%.3g",a?",":"",sqrt(fmax(r->err[0],0)),sqrt(fmax(r->err[1],0)),sqrt(fmax(r->err[2],0)));
+                more=k<0?-1:more+k;
+            }
             if(more<0) return 0;
             n+=more;
         }

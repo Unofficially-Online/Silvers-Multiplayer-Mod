@@ -497,7 +497,7 @@ static void pslot_post_leave(unsigned k,pslot_slot *s) {
     if(pslot_post_cell_of(s)!=cell || !read_local((const void*)cell,&now,8) || now!=s->player) {InterlockedIncrement64(&pslot_post_lost);return;}
     *cell=pslot_post_saved[k];
 }
-static void mpp_active_enter(unsigned k);static void mpp_active_leave(unsigned k,int keep);   /* lockstep_mission_owners.h */
+static void mpp_active_enter(unsigned k,int presentation);static void mpp_active_leave(unsigned k,int keep);   /* lockstep_mission_owners.h */
 static void rsch_slot_enter(unsigned k);static void rsch_slot_leave(unsigned k);   /* lockstep_research_owner.h */
 static int pslot_enter(unsigned k) {
     pslot_slot *s=k>=2 && k<=PILOT_SLOTS?&pslots[k]:NULL;unsigned char *universe=NULL,*now=NULL;
@@ -521,7 +521,7 @@ static int pslot_enter(unsigned k) {
     *(unsigned char *volatile*)(universe+VPS_SINGLETON)=s->player;
     pstk_scope_slot=k;InterlockedExchange(&pslot_in_scope,1);
     pslot_post_enter(k,s); /* ship k's pilot post answers P_k inside the scope */
-    mpp_active_enter(k);   /* slot k's active mission (lockstep_mission_owners.h) */
+    mpp_active_enter(k,0);   /* slot k's active mission (lockstep_mission_owners.h) */
     rsch_slot_enter(k);    /* a slot of X4's player faction reads and adds to the one shared research list */
     if(s->controller) pslot_set_routes(s,1);
     InterlockedIncrement64(&s->scopes);

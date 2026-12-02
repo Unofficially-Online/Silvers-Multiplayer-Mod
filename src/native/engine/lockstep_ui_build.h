@@ -412,6 +412,14 @@ static int uibuild_slot_refusal(const uibuild_claim *c,unsigned slot,uint64_t ar
     if(slot>=2 && uibuild_inventory_claim(c,arg) && !mpp_armed) {*why="inventory";return 1;}   /* no scope of its own for the slot */
     return 0;
 }
+/* A component argument (I, i) that is another player's ship (lockstep_ui_replay.h uirep_other_slot_ship, slot `slot`'s view):
+ * such a claim is refused at capture and skipped at the apply by every client. Another player's ship is never this player's
+ * to rename, crew, sell, store, upgrade or mod (manual test of 0.24.0: its menus offered it as the player's own; they grey it
+ * out now, native_gate_ui_replay_core.lua K.other_ship_menus). */
+static int uibuild_other_ship(const uibuild_claim *c,const uint64_t *a,unsigned slot) {
+    for(unsigned i=0;c->spec[i] && i<UIBUILD_ARGS;i++) if((c->spec[i]=='I' || c->spec[i]=='i') && a[i] && uirep_other_slot_ship(a[i],slot)) return 1;
+    return 0;
+}
 /* Appends a whole record to the open batch, flushing it first when the record does not fit: 0 = refused. */
 static int uibuild_flush(const char *reason);
 static int uibuild_append(unsigned kind,unsigned id,unsigned flags,const unsigned char *payload,unsigned length,uibuild_writer *strings) {
@@ -447,6 +455,8 @@ static int uibuild_claim_decide(unsigned index,const uint64_t *frame,uint64_t *r
     }
     unsigned slot=pstk_capture_slot;
     if(uibuild_slot_refusal(c,slot,c->slots==UIBUILD_SLOTS_INVENTORY_ARG?uiguard_arg(frame,c->arg):0,&why)) {uibuild_note(c->name,why);*ret=neutral;return 1;}
+    {uint64_t args[UIBUILD_ARGS];for(unsigned i=0;i<UIBUILD_ARGS;i++) args[i]=uiguard_arg(frame,i);
+     if(uibuild_other_ship(c,args,slot)) {uibuild_note(c->name,"other_slot_ship");*ret=neutral;return 1;}}
     /* A plan only for a station of the slot's own faction (coop: the player faction; checked again at the apply). */
     int plan=!strcmp(c->name,UIBUILD_PLAN_CLAIM);
     if(plan) {
@@ -827,6 +837,7 @@ static int uibuild_step(unsigned slot,uint64_t tick,char *what,size_t capacity,u
     if(uibuild_slot_refusal(c,slot,c->slots==UIBUILD_SLOTS_INVENTORY_ARG?a[c->arg]:0,&skip)) {}
     else if(gone==1) skip="gone";
     else if(gone==2) skip="depends";
+    else if(uibuild_other_ship(c,a,slot)) skip="other_slot_ship";
     else if((flags&UIBUILD_FLAG_AFTER) && (!record || x->ran[record-1]!=1 || !x->results[record-1])) skip="condition";
     else if(!strcmp(c->name,"ReserveBuildPlot")) {   /* the plot's faction: "player", in factions mode slot k's own */
         const char *want=scoped?uibuild_faction_id[slot-1]:"player",*given=(const char*)(uintptr_t)a[1];

@@ -284,3 +284,31 @@ without the step boundary.
    `rframe_us`, `slot10_us`; release check perf `frame_us`), against the same build with the key off; the step time
    (sim+pre) must not grow by more than slot 10's cost.
 4. An A/B of the pathing wait with the key on (`join_wait_us`, `span_us`): slot 10 must not slow the pathing pass.
+
+## The UI between the steps (1 Dec, after the user's 0.24 test; the boxes built, the UI pass planned)
+
+What the user saw at about 60 fps with the midstep frame: the HUD's square boxes, the map's icons and camera, and the
+map's drag and zoom moved at the step rate (about 29 Hz, uneven when steps are busy). The extra frames run slot 10 only
+("Unchanged limits" above): slot 4 (input) and slot 6 (UI::CUIController::Move, every Lua onUpdate) run once a step.
+
+Built: `lockstep_hud_boxes.h` (native_gate_hud_boxes, a default). In every slot 10 call the target system's boxes go to
+that frame's projections (its own script's placement, re-run for the positions only, in its own Lua; HUD_BOXES status).
+It covers the flight HUD's boxes and icons, not the menus or the map.
+
+Plan for the map and the fullscreen menus (not built):
+- While a fullscreen menu or the map is open (the menu state the gate already reads), run slot 6 in the extra frames
+  too, through the same entry the step uses (pres_ui_move with the presentation scope on clients 2..N, ophud's swaps),
+  after the frame's view state is in place and before slot 10. The UI's real-time clocks (getElapsedTime) already run
+  on wall time, so animations need nothing more.
+- Input: run the part of slot 4 that serves the UI (the mouse and keys of the menu contexts: map pan, drag, zoom,
+  scroll, clicks), not the flight contexts. Every input that reaches the simulation already goes through the stock
+  capture (lockstep_pilot_stock.h) or the UI replay (ui_replay: captured calls applied at their tick on every client),
+  both of which fill the record being built for the next step; an action captured in an extra frame lands in that
+  record, as one captured in the step's own frame does.
+- What must hold (the census decides): the UI guard (native_gate_ui_guard) refuses or captures every UI call that writes
+  shared state, in an extra frame as in a step's; ui_lazy, ui_holds and the runtime IDs of UI elements count per tick,
+  not per call, and need reading for a second UI pass per tick; a menu's onUpdate that polls the simulation (the map's
+  object lists) reads the step's state twice, which is what X4 does at a higher frame rate anyway.
+- Proofs: two clients at 150 ms with the map open on one, dragged and zoomed for 10 minutes, census and digests equal,
+  UI_GUARD and UI_REPLAY counters against a run without it; the map's camera and icon motion per frame (from window
+  captures) against vanilla.

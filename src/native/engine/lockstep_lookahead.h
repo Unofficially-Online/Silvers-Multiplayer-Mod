@@ -59,10 +59,11 @@ static size_t lookahead_decimal(const char *s,size_t n,uint64_t *out) {
 #ifndef JOIN_UNSEALED_OK
 #define JOIN_UNSEALED_OK(source) 0
 #endif
+#include "lockstep_sync_view.h"   /* NGSYNC: the relay's sync view, presentation only */
 static void lookahead_reset(void) {
     memset(lookahead_reports,0,sizeof(lookahead_reports));memset(lookahead_permits,0,sizeof(lookahead_permits));
     lookahead_ready=lookahead_ahead_max=lookahead_idle=lookahead_resends=lookahead_stale=lookahead_duplicates=0;
-    lookahead_dropped=0;peer_reset();
+    lookahead_dropped=0;peer_reset();sync_view_reset();
 }
 /* Keep the report of tick: its datagram and the sealed local proposal. The
  * ring holds k+1 consecutive ticks, so their slots never collide. */
@@ -75,6 +76,20 @@ static int lookahead_seal(uint64_t tick,const char *packet,size_t length,const c
 }
 static void lookahead_send(lookahead_report *r,ULONGLONG now) {
     gate_wire_send(r->packet,r->length);r->sent=now;++stats.waits;
+}
+/* Redundancy (1 Dec, internet links with loss): a new report goes out together with the LOOKAHEAD_REDUNDANT reports
+ * before it, so one lost datagram costs no resend wait (100 ms). A copy of a report the relay has released already is
+ * a retransmission there, which it answers with the permits that report released: a lost permit comes again one frame
+ * later too. The copies leave the resend timer alone; the relay keeps the first copy and checks the others equal. */
+#define LOOKAHEAD_REDUNDANT 1u
+static unsigned lookahead_redundant=LOOKAHEAD_REDUNDANT;   /* the tests of exact datagram counts set 0 */
+static uint64_t lookahead_copies;
+static void lookahead_send_new(uint64_t tick,ULONGLONG now) {
+    lookahead_send(&lookahead_reports[tick%LOOKAHEAD_RING],now);
+    for(unsigned i=1;i<=lookahead_redundant && i<LOOKAHEAD_RING && i<=tick;i++) {
+        const lookahead_report *r=&lookahead_reports[(tick-i)%LOOKAHEAD_RING];
+        if(r->used && r->tick==tick-i) {gate_wire_send(r->packet,r->length);++lookahead_copies;}
+    }
 }
 /* While waiting: every report of the window not sent for 100 ms. The report
  * of tick completed-k is the one the awaited permit needs. */
@@ -171,6 +186,7 @@ static int lookahead_dropped_notice(const char *reply,size_t length) {
 static unsigned lookahead_datagram(char *reply,int count) {
     reply[count]=0;
     if((size_t)count!=strlen(reply)) return 0;
+    if(sync_view_receive(reply,(size_t)count)) return 0;
     if(lookahead_stop(reply,(size_t)count,stats.completed)) return 1;
     if(lookahead_dropped_notice(reply,(size_t)count)) return LOOKAHEAD_STOP_DROPPED;
     int accepted=lookahead_permit_receive(reply,(size_t)count,stats.completed);
@@ -230,7 +246,7 @@ static unsigned lookahead_wait(char *reply,size_t capacity) {
  * the permit of the next tick (often already held). */
 static unsigned lookahead_frame(const char *packet,size_t length,char *reply,size_t capacity) {
     if(!lookahead_seal(stats.completed,packet,length,blob_proposal)) return 56;
-    lookahead_send(&lookahead_reports[stats.completed%LOOKAHEAD_RING],GetTickCount64());
+    lookahead_send_new(stats.completed,GetTickCount64());
     unsigned reason=peer_sealed(stats.completed,lookahead_reports[stats.completed%LOOKAHEAD_RING].blob);
     return reason?reason:lookahead_wait(reply,capacity);
 }

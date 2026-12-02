@@ -20,21 +20,26 @@ def plan_function():
     lua.execute(match.group(0))
     fn = lua.globals().X4LAN_WORLD_SPREAD_PLAN
 
-    def plan(tick, stride, k, opened, save=False):
-        result = fn(tick, stride, k, opened, save)
+    def plan(tick, stride, k, opened, save=False, full=False):
+        result = fn(tick, stride, k, opened, save, full)
         return None if result is None or result == (None, None, None) else tuple(result)
     return plan
 
 
 class Client:
     """One client's spread cycles as the probe and world_spread_step run them: (tick, first, publish, first item, end item) per part."""
-    def __init__(self, plan, stride, k, total, start=1, saves=()):
+    def __init__(self, plan, stride, k, total, start=1, saves=(), fulls=()):
         self.plan, self.stride, self.k, self.total, self.tick, self.saves = plan, stride, k, total, start - 1, set(saves)
-        self.opened, self.parts, self.published, self.next = False, [], [], 0
+        self.fulls = set(fulls)   # the join capture ticks (native_gate_world_hash_join): a full capture of one tick
+        self.opened, self.parts, self.published, self.next, self.full = False, [], [], 0, []
 
     def step(self):
         self.tick += 1
-        planned = self.plan(self.tick, self.stride, self.k, self.opened, self.tick in self.saves)
+        full = self.tick in self.fulls
+        planned = self.plan(self.tick, self.stride, self.k, self.opened, self.tick in self.saves, full)
+        if full:
+            self.opened = False
+            self.full.append(self.tick)
         if planned is None:
             return
         first, publish, finish = planned
@@ -79,6 +84,8 @@ class PlanTests(unittest.TestCase):
         self.assertIsNone(self.plan(8, 10, 4, False))       # inside a cycle this client did not open
         self.assertEqual(self.plan(8, 10, 4, True), (7, 10, False))
         self.assertEqual(self.plan(8, 10, 4, True, True), (7, 10, True))
+        self.assertIsNone(self.plan(7, 10, 4, False, False, True))   # a join capture tick reads no part, not even a first one
+        self.assertIsNone(self.plan(8, 10, 4, True, False, True))
 
     def test_a_hot_join_session_and_joiner_make_the_same_parts_from_the_joiners_first_frame(self):
         stride, k, total = 30, 12, 100
@@ -100,6 +107,39 @@ class PlanTests(unittest.TestCase):
                 after = lambda parts: [p for p in parts if p[0] > save]
                 self.assertEqual(after(session.parts), joiner.parts)
                 self.assertEqual([t for t in session.published if t > save], joiner.published)
+
+    def test_with_the_join_census_the_session_and_joiner_read_the_same_parts_and_capture_t1_in_full(self):
+        # native_gate_world_hash_join (every play session with an open slot): the session captures in full at T+1 of its save
+        # tick T, the joiner at its first frame T+1; from T+1 on both make the same parts and publications, and none of a
+        # cycle is ever open at T+1 (the full capture would drop it on one side only).
+        stride, k, total = 30, 12, 100
+        for save in range(2, 95):
+            with self.subTest(save=save):
+                session = Client(self.plan, stride, k, total, saves=(save,), fulls=(save + 1,))
+                for _ in range(save):
+                    session.step()
+                self.assertFalse(session.opened)
+                joiner = Client(self.plan, stride, k, total, start=save + 1, fulls=(save + 1,))
+                for _ in range(120):
+                    session.step()
+                    joiner.step()
+                after = lambda parts: [p for p in parts if p[0] > save]
+                self.assertEqual(after(session.parts), joiner.parts)
+                self.assertEqual([t for t in session.published if t > save], joiner.published)
+                self.assertEqual(session.full, [save + 1])
+                self.assertEqual(joiner.full, [save + 1])
+                self.assertFalse(any(p[0] == save + 1 for p in session.parts + joiner.parts))
+                # every cycle after the join is read whole (contiguous from item 0 to the end), on both
+                for client in (session, joiner):
+                    for publish in {p[2] for p in after(client.parts) if p[2] <= client.tick}:
+                        parts = [p for p in after(client.parts) if p[2] == publish]
+                        self.assertEqual(parts[0][3], 0)
+                        self.assertEqual(parts[-1][4], total)
+                # a cycle is lost only when T+1 is its first tick; later cycles are published at their stride tick
+                publish = (save + 1) + (stride - (save + 1) % stride) % stride
+                lost = save + 1 == max(2, publish - k + 1)
+                later = [t for t in session.published if t > save + 1]
+                self.assertEqual(later[0], publish + stride if lost or save >= max(2, publish - k + 1) else publish)
 
 
 def run_probe(ticks, config, spread_result=None):
@@ -164,7 +204,7 @@ class ProbeTests(unittest.TestCase):
         self.assertEqual(list(lua.globals().spread_calls.values()), [])
 
     def test_refused_beside_a_census_of_one_tick_or_without_a_stride(self):
-        for extra in ('X4LAN_CONFIG.native_gate_world_pages_window={10,20}', 'X4LAN_CONFIG.native_gate_world_hash_join=true',
+        for extra in ('X4LAN_CONFIG.native_gate_world_pages_window={10,20}',
                       'X4LAN_CONFIG.native_gate_world_nav_stride=5', 'X4LAN_CONFIG.native_gate_world_hash_stride=nil',
                       'X4LAN_CONFIG.native_gate_world_hash_spread=1', "X4LAN_CONFIG.native_gate_world_hash_spread='900'"):
             with self.subTest(extra=extra), self.assertRaises(probe_fixture.LuaError):

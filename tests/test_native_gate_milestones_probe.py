@@ -87,9 +87,9 @@ class MilestoneProbeTests(unittest.TestCase):
         slot2 = self.rows('SAVE_SLOT name=terran_cadet-M1-slot2 tick=541 slot=2')
         self.assertEqual(len(slot2), 1)
         self.assertIn('player=502 ship=1002 walking=0 inventory=software_scannerobjectmk3:1,weapon_gen_spacesuit_repairlaser_01_mk1:1', slot2[0])
-        self.assertIn(' active=2:plot at=516', slot2[0])
+        self.assertIn(' active=2:plot chat=- at=516', slot2[0])   # chat: no chat in this probe (no name to keep)
         self.assertTrue(self.rows('SAVE_SLOT name=terran_cadet-M1-slot2 tick=541 slot=1 player=501 ship=1001 walking=0 inventory=- '))
-        self.assertTrue(self.rows('SAVE_SLOT name=terran_cadet-M1-slot2 tick=541 slot=1')[0].endswith('active=- at=516'))
+        self.assertTrue(self.rows('SAVE_SLOT name=terran_cadet-M1-slot2 tick=541 slot=1')[0].endswith('active=- chat=- at=516'))
         self.assertTrue(self.rows('SAVE_OWNERS name=terran_cadet-M1-slot2 tick=541 kept=unavailable'))   # no UI replay here
         self.assertTrue(self.rows('MILESTONE_SAVE armed name=terran_cadet-M1-slot2 tick=541 at=516'))
         self.to(541)
@@ -246,6 +246,68 @@ class MilestoneProbeTests(unittest.TestCase):
         self.assertEqual((g.native_saves, len(g.raised)), (0, 0))
         self.assertTrue(self.rows('PLAYER_SAVE refused why=off from=menu at=100'))
         self.assertIn('saving is off in this game (a Linux PC or open slots)', list(g.notices.values()))
+
+    def test_the_session_pages_save_game_is_a_save_of_the_session_and_says_saved(self):
+        """Save game on the Multiplayer session page (X4LAN_MP_SAVES.mp_save, the button's own call): the person's save
+        path, and the page's status line follows it (saving, then saved with its name)."""
+        self.player_session()
+        self.to(100)
+        g = self.lua.globals()
+        self.assertEqual(self.lua.eval("X4LAN_MP_SAVES.mp_save_look()"), 'can=true autosave=off mine=-')
+        self.lua.execute("X4LAN_MP_SAVES.mp_save({100,'mp_save','Before the gate'})")
+        self.assertEqual(list(g.raised.values()), ['X4LAN_Saves/Request/2/save/Before_the_gate'])
+        self.assertTrue(self.rows('PLAYER_SAVE asked from=page file=save name=Before_the_gate slot=2 ok=true at=100'))
+        self.assertEqual(self.lua.eval("X4LAN_MP_SAVES.mp_save_look()"), 'can=true autosave=off mine=Before_the_gate:saving')
+        self.lua.execute("events['X4LAN_Saves.Request'](nil,'2|save|Before_the_gate');events['X4LAN_Saves.RequestTime'](nil,10)")
+        self.to(361)
+        self.lua.execute("save_text='done|361" + DONE + "'")
+        self.to(362)
+        self.assertTrue(self.rows('PLAYER_SAVE saved name=Before_the_gate-t361 tick=361'))
+        self.assertEqual(self.lua.eval("X4LAN_MP_SAVES.mp_save_look()"), 'can=true autosave=off mine=Before_the_gate:saved')
+        self.assertTrue(self.rows('MP_MENU_SAVE name=Before_the_gate ok=true'))
+
+    def test_the_autosave_interval_changes_for_every_client_at_one_tick(self):
+        """Autosave on the page: the request goes the person's save path (file 'autosave'); every client hears it in the
+        same frame and changes the interval at one tick from its game time; no save is made for it; Off stops them."""
+        self.lua.execute("X4LAN_CONFIG.native_gate_save_every=300")
+        self.player_session()
+        self.to(100)
+        g = self.lua.globals()
+        self.assertEqual(self.lua.eval("X4LAN_MP_SAVES.mp_save_look()"), 'can=true autosave=0.083333333333333 mine=-')
+        self.lua.execute("X4LAN_MP_SAVES.mp_autosave({100,'mp_autosave','m10'})")
+        self.assertEqual(list(g.raised.values()), ['X4LAN_Saves/Request/2/autosave/m10'])
+        self.assertTrue(self.rows('AUTOSAVE asked from=page every=m10 slot=2 ok=true at=100'))
+        self.lua.execute("X4LAN_MP_SAVES.mp_autosave({100,'mp_autosave','m7'})")   # not a choice of the page
+        self.assertEqual(len(g.raised), 1)
+        self.lua.execute("events['X4LAN_Saves.Request'](nil,'2|autosave|m10');events['X4LAN_Saves.RequestTime'](nil,10)")
+        self.to(101)
+        self.assertTrue(self.rows('AUTOSAVE reached every=m10 slot=2 due=361 at=101'), self.rows('AUTOSAVE'))
+        self.to(360)
+        self.assertEqual(len(self.rows('PERIODIC_SAVE every=')), 0)
+        self.to(361)
+        self.assertTrue(self.rows('PERIODIC_SAVE every=36000 at=361'))
+        self.assertIn('Autosave every 10 minutes (Player 2)', list(g.notices.values()))
+        self.assertEqual(self.lua.eval("X4LAN_MP_SAVES.mp_save_look()"), 'can=true autosave=10 mine=-')
+        self.assertFalse(self.rows('PLAYER_SAVE reached'))   # a setting, not a save
+        arms = len(g.calls)
+        self.lua.execute("events['X4LAN_Saves.Request'](nil,'1|autosave|off');events['X4LAN_Saves.RequestTime'](nil,15)")
+        self.to(800)
+        self.assertTrue(self.rows('PERIODIC_SAVE every=off'))
+        self.to(36030)
+        self.assertEqual(len(g.calls), arms)   # off: no save armed any more
+        self.assertFalse(self.rows('AUTOSAVE_FAILED'))
+
+    def test_a_saves_slot_rows_name_each_players_chat_name(self):
+        """SAVE_SLOT chat=: the chat section's name of each slot (percent-encoded), '-' for none or the default name."""
+        self.lua.execute("X4LAN_CONFIG.native_gate_milestones={save=true,watch={}};X4LAN_CONFIG.native_gate_save_every=300")
+        self.lua.execute("X4LAN_CHAT={name='Ana',section={names={[1]='Ana',[2]='Tobi Kurz',[3]='Player 3'}}};"
+                         "X4LAN_CHAT_CORE={default_name=function(k) return 'Player '..k end,"
+                         "pct=function(s) return (s:gsub('[^%w%._~%-]',function(c) return string.format('%%%02X',c:byte()) end)) end}")
+        self.start()
+        self.to(270)
+        rows = self.rows('SAVE_SLOT name=periodic-t300 tick=300')
+        self.assertTrue(any(' slot=1 ' in r and ' chat=Ana at=' in r for r in rows), rows)
+        self.assertTrue(any(' slot=2 ' in r and ' chat=Tobi%20Kurz at=' in r for r in rows), rows)
 
     def test_bad_config_is_refused_at_load(self):
         for value in ("{save=true}", "{save=1,watch={{'a',1,2}}}", "{save=true,watch={{'a b',1,2}}}", "{save=true,watch={{'a',1,9}}}"):

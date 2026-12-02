@@ -52,6 +52,11 @@ class Player:
     local: str             # this PC's address the joiner reached (the relay host for that joiner)
     ready: bool
     legacy: bool           # an older launcher: no ready message, the start in the fields it knows
+    step: dict | None = None   # the joiner's step ({'step': ...} lines, netplay.clean_step), for the host's page
+    step_at: float = 0.0       # monotonic time it last changed
+
+
+AWAY_S = 180   # a joiner who left for X4's restart or with an error is shown this long on the host's page
 
 
 class GameHost:
@@ -74,7 +79,9 @@ class GameHost:
         self.files = {}            # the session files a LAN joiner downloads: name -> {size, sha256}
         self.file_port = 0
         self.players = {}          # slot -> Player
+        self.slot_keys = {}        # a continued game: slot -> key of its saved player's chat name (savedgames.name_key)
         self.pending = []          # (Lines, ip, local, since)
+        self.away = {}             # slot -> (step, monotonic time): left for X4's restart or with an error
         self.told = None
         self.server = socket.socket(socket.AF_INET, socket.SOCK_STREAM)
         self.server.setsockopt(socket.SOL_SOCKET, socket.SO_REUSEADDR, 1)
@@ -108,9 +115,20 @@ class GameHost:
     def rows(self):
         """The players as the state's players list: the host first."""
         rows = [{'slot': 1, 'ready': True, 'host': True}]
+        now = time.monotonic()
         for slot in sorted(self.players):
-            rows.append({'slot': slot, 'ready': self.players[slot].ready, 'host': False})
+            player = self.players[slot]
+            row = {'slot': slot, 'ready': player.ready, 'host': False}
+            if player.step is not None:
+                row['step'] = dict(player.step, age_s=max(0, int(now - player.step_at)))
+            rows.append(row)
         return rows
+
+    def away_rows(self):
+        """The joiners who left for X4's restart or with an error lately: [{slot, step}] (the state's away)."""
+        now = time.monotonic()
+        return [{'slot': slot, 'step': dict(step, age_s=max(0, int(now - at)))} for slot, (step, at) in sorted(self.away.items())
+                if slot not in self.players and now - at < AWAY_S]
 
     def poll(self):
         """Accept, answer and follow the players; call it often (it never blocks)."""
@@ -121,7 +139,15 @@ class GameHost:
             for message in player.lines.poll():
                 if isinstance(message, dict) and message.get('ready'):
                     player.ready = True
+                if isinstance(message, dict) and 'step' in message:
+                    from . import netplay
+                    step = netplay.clean_step(message['step'])
+                    if step is not None and step != player.step:
+                        step.pop('age_s', None)
+                        player.step, player.step_at = step, time.monotonic()
             if player.lines.closed:
+                if player.step is not None and player.step['what'] in ('restart', 'error'):
+                    self.away[slot] = (player.step, time.monotonic())
                 del self.players[slot]
                 player.lines.sock.close()
                 self.log(f'netplay: player {slot} ({player.ip}) left')
@@ -186,8 +212,19 @@ class GameHost:
             return 'the game is full'
         return None
 
+    def slot_for(self, hello):
+        """A joiner's slot: in a continued game the one its chat name had (the hello's name_key), when free; else the
+        first free one."""
+        free = self.free_slots()
+        key = hello.get('name_key') if isinstance(hello, dict) else None
+        if isinstance(key, str) and key:
+            for slot in free:
+                if self.slot_keys.get(slot) == key:
+                    return slot
+        return free[0]
+
     def admit(self, lines, ip, local, hello):
-        slot = self.free_slots()[0]
+        slot = self.slot_for(hello)
         legacy = 'release' not in hello
         answer = {'ok': True, 'slot': slot, 'clients': self.clients, 'token': self.token, 'kit': self.kit}
         if self.files and not legacy:

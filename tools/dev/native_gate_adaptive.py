@@ -149,13 +149,16 @@ class AdaptiveBarrier(Barrier):
     def __init__(self, token, ticks=120, hold_tick=10, hold_seconds=3, compare=True, relative_real=False, observe=False,
                  clients=2, remote=False, kmax=4, kmin=1, tick_hz=60, target_hz=None, samples=8, margin_ms=10.0,
                  measure_seconds=5.0, measure_ping_ms=20.0, session_ping_ms=200.0, changes=False, decrease=False,
-                 headroom=0, interval_seconds=2.0, settle=3, stall_report_ms=1000.0, stall_drop_ms=0.0):
+                 headroom=0, interval_seconds=2.0, settle=3, stall_report_ms=1000.0, stall_drop_ms=0.0, slack=0,
+                 pilot_max=PILOT_DELAY_MAX, raise_settle=1):
         if type(kmax) is not int or not 1 <= kmax <= LOOKAHEAD_MAX:
             raise ValueError('adaptive window maximum must be 1..8')
         if type(kmin) is not int or not 1 <= kmin <= kmax:
             raise ValueError('adaptive window minimum must be 1..maximum')
         if type(headroom) is not int or headroom < 0 or kmax+2+headroom > PILOT_DELAY_MAX:
             raise ValueError('adaptive headroom must keep the pilot delay within 30')
+        if type(slack) is not int or slack < 0 or type(pilot_max) is not int or not 3 <= pilot_max <= PILOT_DELAY_MAX:
+            raise ValueError('adaptive slack must be >= 0 and the pilot maximum 3..30')
         if type(samples) is not int or not 2 <= samples <= 256:
             raise ValueError('adaptive samples must be 2..256')
         if decrease and not changes:
@@ -178,6 +181,12 @@ class AdaptiveBarrier(Barrier):
         self.samples_needed, self.margin_ms, self.measure_seconds = samples, float(margin_ms), float(measure_seconds)
         self.measure_ping, self.session_ping = measure_ping_ms/1000.0, session_ping_ms/1000.0
         self.changes, self.decrease, self.headroom = changes, decrease, headroom
+        self.slack, self.pilot_max = slack, pilot_max
+        # Hysteresis for raises: k goes up only after raise_settle policy intervals in a row wanted it (one ping
+        # wobble is no reason; lowering already waits `settle` intervals and is off with pilot records).
+        if type(raise_settle) is not int or not 1 <= raise_settle <= 30:
+            raise ValueError('adaptive raise settle must be 1..30 intervals')
+        self.raise_settle, self.raise_runs = raise_settle, 0
         self.interval, self.settle = float(interval_seconds), settle
         self.stall_report, self.stall_drop = stall_report_ms/1000.0, stall_drop_ms/1000.0
         self.schedule = Schedule()
@@ -362,6 +371,7 @@ class AdaptiveBarrier(Barrier):
                 if abs(delta-1/self.tick_hz) > 1e-8:
                     self.failed = f'native_dt_mismatch_player_{s}_tick_{tick}'
         differing = [s for s in slots if rows[s]['digest'] != rows[first]['digest']]
+        self.note_compared(tick, rows, slots)
         if self.compare and differing:
             self.mismatch_slots[tick] = differing
             if self.observe:
@@ -411,7 +421,7 @@ class AdaptiveBarrier(Barrier):
     def plan(self, now):
         rtt = self.round_trip()
         k = self.wanted_k(rtt)
-        pilot = k+2+self.headroom
+        pilot = self.plan_pilot(k)
         self.schedule.add(0, k+1, pilot, self.kmax)
         self.plan_at = now
         self.next_policy = now+self.interval
@@ -420,6 +430,13 @@ class AdaptiveBarrier(Barrier):
         rows = ' '.join(f's{s}={self.rtt.summary(s)["p90"]}' for s in self.active())
         self.notices.append(f'NATIVE_GATE PLAN epoch=1 k={k} lag={k+1} pilot_delay={pilot} rtt_p90_ms={rtt:.3f} {rows} '
                             f'measure_ms={1000*(now-self.measure_from):.0f}')
+
+    def plan_pilot(self, k):
+        """The plan's pilot delay for window k: k+2+headroom, plus the slack when the link needs more than the smallest
+        window (an internet game: room to raise k later without a lower pilot delay), within the pilot maximum (never
+        below k+2). A LAN plan (k = kmin) has no slack: it keeps the fixed window's delay."""
+        pilot = k+2+self.headroom+(self.slack if k > self.kmin else 0)
+        return max(k+2, min(pilot, self.pilot_max))
 
     def policy(self, now):
         """Opt-in changes during the session: one entry in flight, acknowledged by every client first."""
@@ -439,15 +456,18 @@ class AdaptiveBarrier(Barrier):
         if min(self.wanted_k(low), pilot-2) > current:
             k, rtt = min(self.wanted_k(low), pilot-2), low
             self.lower_runs = 0
+            self.raise_runs += 1
+            if self.raise_runs < self.raise_settle:
+                return
         elif min(self.wanted_k(high), pilot-2) < current and self.decrease:
             k, rtt = min(self.wanted_k(high), pilot-2), high
             self.lower_runs += 1
             if self.lower_runs < self.settle:
                 return
         else:
-            self.lower_runs = 0
+            self.lower_runs = self.raise_runs = 0
             return
-        self.lower_runs = 0
+        self.lower_runs = self.raise_runs = 0
         # Ahead of every tick it changes: no client has sealed a tick after the highest permit issued.
         first = self.next_permit
         new_start = first+max(0, current-k)
@@ -527,12 +547,18 @@ class AdaptiveBarrier(Barrier):
     # ---- reports ----------------------------------------------------------------------------------
     def adaptive_summary(self):
         return {'protocol': VERSION, 'kmin': self.kmin, 'kmax': self.kmax, 'target_hz': self.target_hz, 'margin_ms': self.margin_ms,
-                'headroom': self.headroom, 'changes': self.changes, 'decrease': self.decrease,
+                'headroom': self.headroom, 'slack': self.slack, 'pilot_max': self.pilot_max, 'changes': self.changes,
+            'decrease': self.decrease,
                 'schedule': [{'start': s, 'lag': l, 'k': l-1, 'pilot': p} for s, l, p in self.schedule.entries],
                 'announced': self.announced, 'rtt_ms': {s: self.rtt.summary(s) for s in self.slots},
                 'acknowledged': dict(self.epochs), 'stalls': self.stalls, 'dropped': dict(self.dropped),
                 'pongs': self.pongs, 'late_pongs': self.late_pongs,
                 'gap_permits': sum(1 for source, _, _ in self.meta.values() if source is None)}
+
+    def sync_extra(self):
+        entry = self.schedule.entries[-1] if self.schedule.entries else None
+        rtt = {s: self.rtt.summary(s).get('p90') for s in self.active()}
+        return rtt, (entry[1]-1 if entry else None), (entry[2] if entry else None)
 
     def status(self, now):
         status = super().status(now)

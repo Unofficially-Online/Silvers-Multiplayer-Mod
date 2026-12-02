@@ -17,6 +17,12 @@ static int lua_lookahead(lua_State *L) {
     p_lua_pushnumber(L,isfinite(k) && floor(k)==k && k>=0 && k<=GATE_LOOKAHEAD_MAX && p_lua_rawseti && x4gate_lookahead((unsigned)k));
     return 1;
 }
+/* gate.sync_view(): the relay's last NGSYNC (lockstep_sync_view.h) as text, nil before the first. Presentation only. */
+static int lua_sync_view(lua_State *L) {
+    char out[SYNC_VIEW_TEXT_MAX+96];int n=sync_view_status(out,sizeof(out));
+    if(n) p_lua_pushlstring(L,out,(size_t)n);else p_lua_pushnil(L);
+    return 1;
+}
 static int lua_lookahead_status(lua_State *L) {
     char out[192];int n=lookahead_status(out,sizeof(out));
     if(n) p_lua_pushlstring(L,out,(size_t)n);else p_lua_pushnil(L);

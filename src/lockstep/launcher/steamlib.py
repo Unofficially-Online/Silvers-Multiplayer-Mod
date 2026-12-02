@@ -280,6 +280,27 @@ def launch_options(entries):
     return next((value for key, value in app if key.lower() == 'launchoptions' and isinstance(value, str)), ABSENT)
 
 
+# X4 Online's own launch options: "<some>\pythonw.exe" "<some>\helper.pyw" --steam-play, then Steam's %command% (and
+# whatever the player put after it). Any kit folder counts: an older or removed install's options start nothing.
+OUR_PLAY = re.compile(r'^\s*"[^"]*pythonw\.exe"\s+"[^"]*helper\.pyw"\s+--steam-play\b\s*', re.I)
+
+
+def ours_options(value):
+    """True for launch options that start an X4 Online helper (helper.pyw --steam-play)."""
+    return isinstance(value, str) and bool(OUR_PLAY.match(value))
+
+
+def without_ours(value):
+    """Launch options with X4 Online's part taken out: what the player had after %command% stays (as plain options),
+    nothing else becomes no options at all (ABSENT). Options that are not ours come back unchanged."""
+    if not ours_options(value):
+        return value
+    rest = OUR_PLAY.sub('', value, count=1).strip()
+    if rest.startswith('%command%'):   # Steam appends plain options to its command: "%command% -x" is "-x"
+        rest = rest[len('%command%'):].strip()
+    return rest or ABSENT
+
+
 def with_launch_options(entries, value):
     """entries with X4's launch options set to value (ABSENT: the key taken out)."""
     entries = copy.deepcopy(entries)
@@ -366,6 +387,41 @@ def remove_shortcut(config, name, exe):
         return False
     root, tail = read_binary_tail(path.read_bytes())
     root, changed = without_shortcut(root, name, exe)
+    if changed:
+        write_atomic(path, write_binary(root, tail))
+    return changed
+
+
+def under(path, folder):
+    """True when path (quotes stripped, either slash) lies inside folder."""
+    path = str(path).strip().strip('"').replace('/', '\\').lower()
+    folder = str(folder).replace('/', '\\').lower().rstrip('\\') + '\\'
+    return path.startswith(folder)
+
+
+def kit_shortcuts(config, name, kit):
+    """The shortcuts in config/shortcuts.vdf named name whose program lies in the kit folder (any of its programs)."""
+    path = Path(config) / 'shortcuts.vdf'
+    if not path.is_file():
+        return []
+    root, _ = read_binary_tail(path.read_bytes())
+    return [entry[1]['Exe'][1] for entry in root.get('shortcuts', (MAP, {}))[1].values()
+            if entry[0] == MAP and entry[1].get('AppName', (None, ''))[1] == name
+            and under(entry[1].get('Exe', (None, ''))[1], kit)]
+
+
+def remove_kit_shortcuts(config, name, kit):
+    """Every shortcut named name whose program lies in the kit folder taken out; True when the file changed."""
+    path = Path(config) / 'shortcuts.vdf'
+    if not path.is_file():
+        return False
+    root, tail = read_binary_tail(path.read_bytes())
+    shortcuts = root.get('shortcuts', (MAP, {}))[1]
+    kept = [entry for entry in shortcuts.values()
+            if not (entry[0] == MAP and entry[1].get('AppName', (None, ''))[1] == name
+                    and under(entry[1].get('Exe', (None, ''))[1], kit))]
+    changed = len(kept) != len(shortcuts)
+    root = dict(root, shortcuts=(MAP, {str(index): entry for index, entry in enumerate(kept)}))
     if changed:
         write_atomic(path, write_binary(root, tail))
     return changed
@@ -475,35 +531,70 @@ class SteamSetup:
         self.write(data)
         return True
 
-    def restore_play(self, config, record):
-        """X4's launch options back to what they were, unless the player changed them since (then they stay theirs)."""
+    def restore_play(self, config, record=None):
+        """X4's launch options without X4 Online: options that start an X4 Online helper (this kit's or any other's,
+        recorded or not) go back to what they were before (record), or to what the player put after %command%, or to
+        none. Options that do not start X4 Online are the player's and stay. True when the file changed."""
         path = Path(config) / 'localconfig.vdf'
         if not path.is_file():
-            return
+            return False
         now = launch_options(read_text(path.read_text(encoding='utf-8')))
-        if now != record.get('ours'):
-            self.log(f'steam: X4\'s launch options of Steam user {Path(config).parent.name} were changed since; left as they are')
-            return
-        set_launch_options(config, record.get('before'))
+        if not ours_options(now):
+            if record and now != record.get('ours'):
+                self.log(f'steam: X4\'s launch options of Steam user {Path(config).parent.name} were changed since; left as they are')
+            return False
+        value = without_ours(now)
+        before = (record or {}).get('before')
+        if value is ABSENT and before is not ABSENT and not ours_options(before):
+            value = before
+        _, changed = set_launch_options(config, value)
         self.log(f'steam: X4\'s Play is Steam\'s own again for Steam user {Path(config).parent.name}')
+        return changed
+
+    def leftovers(self):
+        """What of X4 Online is still in Steam: [(config, 'play' or 'shortcut')] for every Steam user: launch options
+        that start an X4 Online helper, library entries "X4 Online" whose program lies in this kit folder."""
+        found = []
+        data = self.read()
+        configs = {str(config) for config in self.configs()} | set(data.get('shortcut') or {}) | set(data.get('play') or {})
+        for key in sorted(configs):
+            try:
+                path = Path(key) / 'localconfig.vdf'
+                if path.is_file() and ours_options(launch_options(read_text(path.read_text(encoding='utf-8')))):
+                    found.append((key, 'play'))
+                if kit_shortcuts(key, SHORTCUT_NAME, self.kit):
+                    found.append((key, 'shortcut'))
+            except (OSError, VdfError, UnicodeDecodeError) as error:
+                self.log(f'steam: {key} not read: {error}')
+        return found
 
     def undo(self):
-        """Everything X4 Online put into Steam taken out (uninstall). False while Steam runs (nothing written)."""
-        if not self.installed():
+        """Everything X4 Online put into Steam taken out (uninstall, helper.pyw --fix-steam): every Steam user's library
+        entry of this kit and X4's launch options that start X4 Online, recorded or not. A kit folder whose files are
+        gone (a broken install) is cleaned as well. False while Steam runs and something is left to take out (nothing
+        written then: Steam would write its own copy back)."""
+        left = self.leftovers()
+        if not left:
+            if self.state_file.parent.is_dir():
+                data = self.read()
+                if data.get('shortcut') or data.get('play') or data.get('play_wanted'):
+                    data.update(shortcut={}, play={}, play_wanted=False)
+                    self.write(data)
             return True
         if self.running():
             return False
         data = self.read()
-        for key, exe in (data.get('shortcut') or {}).items():
+        records = data.get('play') or {}
+        for key, what in left:
             try:
-                remove_shortcut(key, SHORTCUT_NAME, exe)
-            except (OSError, VdfError) as error:
-                self.log(f'steam: {key}: the shortcut was not taken out: {error}')
-        for key, record in (data.get('play') or {}).items():
-            try:
-                self.restore_play(key, record)
-            except (OSError, VdfError) as error:
-                self.log(f'steam: {key}: X4\'s launch options were not put back: {error}')
-        data.update(shortcut={}, play={}, play_wanted=False)
-        self.write(data)
-        return True
+                if what == 'shortcut':
+                    if remove_kit_shortcuts(key, SHORTCUT_NAME, self.kit):
+                        self.log(f'steam: "{SHORTCUT_NAME}" left the library of Steam user {Path(key).parent.name}')
+                else:
+                    self.restore_play(key, records.get(key))
+            except (OSError, VdfError, UnicodeDecodeError) as error:
+                self.log(f'steam: {key}: not cleaned: {error}')
+        if self.state_file.parent.is_dir():
+            data.update(shortcut={}, play={}, play_wanted=False)
+            self.write(data)
+        return not self.leftovers()

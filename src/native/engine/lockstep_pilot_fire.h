@@ -375,6 +375,7 @@ static int pfire_before_release(void) {
 }
 /* Slot 6: the guns' native firing state after this tick's walk. */
 static int hyb_slot_private(unsigned slot); /* lockstep_hybrid.h */
+static uint64_t paim_receipt_take(void);    /* lockstep_pilot_aim.h: the aims since the last receipt */
 /* With hybrid sectors (native_gate_hybrid) an owning slot's guns are reloaded as before but stay out of the
  * fold and the firing count: they are its sector's state. */
 static int pfire_frame_text(char *out,size_t capacity) {
@@ -396,6 +397,7 @@ static int pfire_frame_text(char *out,size_t capacity) {
     for(unsigned i=0;(uirep_families&UIREP_FAMILY_MISSILES) && i<pilot_slot_count;i++)
         if(!hyb_slot_private(i+1)) fold+=lockstep_seed(PFIRE_DOMAIN^0x4dULL,stats.issued,pilot_slots[i].saved,pfire_missiles[i].shooting,
             pfire_missiles[i].shooting?pfire_missiles[i].target:0,pfire_missiles[i].count);
+    fold+=paim_receipt_take();   /* every leased gun's aims since the last receipt (game 2 of 1 Dec: the gimbals parted first) */
     pfire_receipt_tick=stats.issued;pfire_receipt=fold;pfire_frame_firing=firing;
     int n=snprintf(out,capacity,"PFIRE_1:%llu:%u:%016llx",(unsigned long long)stats.issued,firing,(unsigned long long)fold);
     /* Missiles: per slot shooting.launchers after the fold, the target in the fold (runtime IDs agree on every client). */

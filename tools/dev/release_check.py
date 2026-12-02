@@ -58,6 +58,10 @@ What each check is (docs/PLAYTEST.md "Release check"):
              failed), the HUD's brackets and the radar's and the map's icons answered in the slot colours (rel=, map=),
              each client's set names every other slot and never its own, and the session stayed in sync. Screenshots
              of every window at each stage (flight, target, map) go to .local/release-check/results/colours-<time>/.
+  explore    player 1 explores and then player 2 explores the same route on the cadet session (action_tests.py explore:
+             by hand through the Asteroid Belt's jump gate into Getsu Fune, then on the autopilot); FAIL on any difference
+             between what player 1 got and what player 2 got (explore_diff.py: sector, zone and cluster known, the HUD's
+             name, stations known, the legs). Results in .local/release-check/results/explore-<time>/.
   death      the chat's death lines (native_gate_chat.lua M.death_frame) from real deaths on the cadet session: player 2's
              ship is put in Windfall IV with Xenon heavy fighters ahead of it and its hull lowered, then player 1's,
              then player 2's (respawned) in Avarice I as Tides of Avarice's Tide comes (the test op tide at the start);
@@ -2378,6 +2382,218 @@ def cmd_satellite(args):
 
 
 # ---------------------------------------------------------------------------------------------------------------------
+# The Terran story as a person plays it (the user, 1 Dec, after 0.24: "an automated test that gets as far as I did for
+# the Terran story line"): one player of a cadet session plays the cadet mission to its end, flies to a Terran sector,
+# takes the Terran story's first offer and plays its first chapter; the other players sit in their ships and look.
+# Stock X4 (ego_dlc_terran story_yaki.xml): the cadet mission's end activates Story_Yaki; its offer "Defenders of Sol"
+# comes when the player enters a Terran sector it may enter, or ten minutes later if it is in one already.
+STORY_OFFER = 'Defenders'                      # {30225,1001} "Defenders of Sol"
+STORY_SECTOR = 'cluster_102_sector001_macro'   # a Terran sector beside Mars (outercore_access): the flight there
+STORY_STEPS = ('cadet M1', 'cadet M2', 'travel', 'sector known', 'offer shown', 'offer for its player only', 'accepted',
+               'comm', 'objective', 'Terran story M3', 'in sync')
+COMM_START = re.compile(r'UI_CONVERSATION_MD_START name=default actor=(\S+) param=(\S+) player=(\S+)')
+STORY_LEDGER = WORK / 'story-ledger.json'
+
+
+def story_chain(to_sector=STORY_SECTOR, ch1=24000, ch2=18000, travel=18000, offer=21000, accept=9000, story=36000):
+    """The chain of the player under test (core K.chain: each step begun when the one before it ended): the cadet's
+    first chapter by its own inputs (rc_drive), the rest of the cadet mission by the mission bot (its fight), the flight
+    to a Terran sector (op 'go': the map's course and the autopilot, travel mode), the story's offer awaited in its own
+    lists and accepted as the menus accept one, Comm on the escorted transport (the interact menu's Comm: its pilot
+    answers; the 0.24 report 'the comms menu on other ships appears broken') and closed after 10 s, then the bot on the
+    story's first chapter."""
+    return [['cadet_ch1', 'poll', 'did=chapter_done', 30, ch1, 'rc_drive'],
+            ['cadet_ch2', 'until', 'MT_BOT ended', 'bot', ch2],
+            ['travel', 'poll', '^arrived', 60, travel, 'go', 'sector:' + to_sector, 0, 0, 'travel'],
+            ['offer', 'poll', STORY_OFFER, 150, offer, 'rc_offers', STORY_OFFER],
+            ['accept', 'poll', '^accepted', 150, accept, 'rc_accept', STORY_OFFER],
+            ['comm', 'try', '^comm ', 150, 3000, 'rc_comm'], ['comm_wait', 'wait', 300], ['comm_end', 'op', 'rc_comm_end'],
+            ['story_ch1', 'op', 'bot', story]]
+
+
+STORY_AFTER_CADET = 2   # the chain's steps from the flight on: a continue of a save after the cadet mission (M2)
+
+
+def story_plans(players, slot, end, to_sector=STORY_SECTOR, after_cadet=False):
+    """Every client's plan: god for every slot (the cheat leaves the story as it is: the player only survives the
+    cadet's fight), every 10 s its own offers, missions and place; the player under test's chain (after_cadet: from
+    the flight on, for a continued save of the cadet mission's end, e.g. a terran_cadet-M2-slotK milestone save)."""
+    plans = []
+    for k in range(1, players + 1):
+        plan = [[30 + j, 'god', j] for j in range(1, players + 1)]
+        plan.append([200, 'every', 300, end, [['rc_offers', STORY_OFFER], ['rc_look'], ['rc_where']]])
+        if k == slot:
+            plan.append([300, 'chain', end - 330, story_chain(to_sector)[STORY_AFTER_CADET if after_cadet else 0:]])
+        plans.append(plan)
+    return plans
+
+
+CHAIN_STEP = re.compile(r'step=(\w+) n=\d+ at=\d+ ok=(true|false) (.*?)(?= step=\w+ n=| chain_end |$)')
+WHERE = re.compile(r'sector=(\S+) known=(\S+) owner=(\S+)')
+
+
+def chain_rows(log):
+    """[(tick, step, ok, answer)] of a client's chain rows, and the chain's end ('chain_end ...'), or None."""
+    out, end = [], None
+    for t, op, ok, result in script_rows(log, {'chain'}):
+        for m in CHAIN_STEP.finditer(result):
+            out.append((t, m.group(1), m.group(2) == 'true', m.group(3)))
+        if 'chain_end' in result:
+            end = result[result.index('chain_end'):][:160]
+    return out, end
+
+
+def story_verdict(report, logs, players, slot, run_dir, to_sector=STORY_SECTOR, solo=None, after_cadet=False):
+    """The ledger's steps (STORY_STEPS) of player `slot` from every client's rows: {step: (ok, detail)}; after_cadet:
+    a continued save of the cadet mission's end (its M1 and M2 are the save's past: n/a)."""
+    steps = {}
+
+    def check(name, ok, detail, evidence=()):
+        steps[name] = (ok, detail)
+        report.check('player %d: %s' % (slot, name), ok, detail, evidence)
+
+    own = logs.get(slot)
+    reached = {k: {m.group(1) for line in read_lines(log) for m in [MILESTONE.search(line)] if m} for k, log in logs.items()}
+    chain, end = chain_rows(own) if own else ([], None)
+    last = {}
+    for t, name, ok, answer in chain:
+        last[name] = (t, ok, answer[:120])
+    for n, title, step in ((1, 'cadet M1', 'cadet_ch1'), (2, 'cadet M2', 'cadet_ch2'), (3, 'Terran story M3', 'story_ch1')):
+        name = 'terran_cadet-M%d-slot%d' % (n, slot)
+        if after_cadet and n < 3:
+            check(title, None, '%s: before the continued save' % name)
+            continue
+        on = [k for k in sorted(logs) if name in reached[k]]
+        check(title, bool(logs) and len(on) == len(logs), '%s on client(s) %s of %s' % (name, on or '-', sorted(logs)),
+              ['last %s row: %s' % (step, last[step])] if step in last and len(on) < len(logs) else [])
+    arrived = [(t, a) for t, name, ok, a in chain if name == 'travel' and ok and a.startswith('arrived')]
+    check('travel', bool(arrived), 'arrived at tick %d: %s' % (arrived[0][0], arrived[0][1][:100]) if arrived else
+          'no arrival in %s (%s)' % (to_sector, last.get('travel', end or 'the chain did not get there')))
+    wheres = [(t, WHERE.search(r)) for t, op, ok, r in script_rows(own, {'rc_where'}) if ok] if own else []
+    there = [(t, m.group(2)) for t, m in wheres if m and m.group(1).lower() == to_sector.lower() and (not arrived or t >= arrived[0][0])]
+    check('sector known', bool(there) and all(k == '1' for _, k in there),
+          '%d look(s) in %s, known=%s' % (len(there), to_sector, ','.join(sorted({k for _, k in there})) or '-'))
+    shown = {k: [(t, o) for t, o in ((t, parse_offers(r)) for t, op, ok, r in script_rows(log, {'rc_offers'}) if ok)
+                 if any(STORY_OFFER in name for _, name in o['story'])] for k, log in logs.items()}
+    mine = [(t, o) for t, o in shown.get(slot, []) if any(STORY_OFFER in name and owner in own_owner(slot) for owner, name in o['story'])]
+    check('offer shown', bool(mine), 'first at tick %d: %s' % (mine[0][0], mine[0][1]['story']) if mine else
+          "never in player %d's offer list (%s)" % (slot, last.get('offer', '-')))
+    leaked = [(k, t, o['story']) for k, rows in shown.items() if k != slot for t, o in rows]
+    check('offer for its player only', (bool(mine) and not leaked) if len(logs) > 1 else None,
+          '%d look(s) of another client listed it' % len(leaked) if len(logs) > 1 else 'one client',
+          ['client %d tick %d: %s' % row for row in leaked[:3]])
+    took = [(t, a) for t, name, ok, a in chain if name == 'accept' and ok and a.startswith('accepted')]
+    looks = {k: [(t, parse_look(r)) for t, op, ok, r in script_rows(log, {'rc_look'}) if ok] for k, log in logs.items()}
+    listed = [(t, l) for t, l in looks.get(slot, []) if any(STORY_OFFER in n for n in l['own'])]
+    others = [(k, t) for k, rows in looks.items() if k != slot for t, l in rows if any(STORY_OFFER in n for n in l['own'])]
+    check('accepted', bool(took) and bool(listed) and not others,
+          "%s; in player %d's own missions from tick %s; listed as own on another client %d time(s)"
+          % (took[0][1][:80] if took else 'not accepted (%s)' % (last.get('accept', '-'),), slot,
+             listed[0][0] if listed else '-', len(others)))
+    asked = [(t, a) for t, name, ok, a in chain if name == 'comm' and ok and a.startswith('comm ')]
+    started = {k: [m.groups() for line in read_lines(log) for m in [COMM_START.search(line)] if m] for k, log in logs.items()}
+    refused = {k: sum('UI_CONVERSATION_MD_REFUSED' in line or 'op=PerformCompSlotPlayerAction' in line for line in read_lines(log))
+               for k, log in logs.items()}
+    check('comm', bool(asked) and all(started[k] for k in logs) and not any(refused.values()),
+          '%s; the pilot answered on client(s) %s of %s; %d refusal row(s)'
+          % (asked[0][1][:80] if asked else 'no comm (%s)' % (last.get('comm', '-'),), [k for k in sorted(logs) if started[k]] or '-',
+             sorted(logs), sum(refused.values())))
+    seen = []
+    for t, l in listed:
+        if not seen or seen[-1][1:] != (l['step'], l['objective']):
+            seen.append((t, l['step'], l['objective']))
+    check('objective', len(seen) >= 2, '%d objective(s) shown on client %d' % (len(seen), slot),
+          ['tick %d step %s: %s' % row for row in seen[:6]])
+    if solo:
+        check('in sync', None, 'one X4 (--solo %d)' % solo)
+    else:
+        ok, first = sync_state(run_dir)
+        hashes = {k: world_hashes(log) for k, log in logs.items()}
+        common = sorted(set.intersection(*(set(h) for h in hashes.values()))) if hashes else []
+        split = [t for t in common if len({hashes[k][t] for k in hashes}) > 1]
+        check('in sync', ok and not split and bool(common),
+              '%s; census at %d common tick(s), %d differ' % ('no desync' if ok else first[:160], len(common), len(split)),
+              ['tick %d differs' % t for t in split[:3]])
+    if end:
+        report.note('player %d chain: %s' % (slot, end))
+    return steps
+
+
+def story_ledger(steps, run, players, slot, mode, commit, path=None):
+    """The ledger (STORY_LEDGER): per players, slot and mode the last run's step results, and every run's line."""
+    path = Path(path or STORY_LEDGER)
+    try:
+        ledger = json.loads(path.read_text(encoding='utf-8'))
+    except (OSError, ValueError):
+        ledger = {}
+    key = '%dp-slot%d-%s' % (players, slot, mode)
+    words = {name: ('n/a' if ok is None else 'pass' if ok else 'FAIL', detail) for name, (ok, detail) in steps.items()}
+    entry = ledger.setdefault(key, {'runs': []})
+    entry['last'] = {'run': str(run), 'commit': commit, 'steps': {n: list(words.get(n, ('-', 'not judged'))) for n in STORY_STEPS}}
+    entry['runs'].append({'run': str(run), 'commit': commit, 'at': time.strftime('%Y-%m-%d %H:%M:%S'),
+                          'passed': [n for n in STORY_STEPS if words.get(n, ('-',))[0] == 'pass']})
+    path.parent.mkdir(parents=True, exist_ok=True)
+    path.write_text(json.dumps(ledger, indent=1, sort_keys=True), encoding='utf-8')
+    return ledger
+
+
+def story_report(run, players, slot, to_sector=STORY_SECTOR, mode='factions', commit=None, solo=None, after_cadet=False):
+    logs = client_logs(run)
+    report = Report('Terran story as player %d (%s)' % (slot, run))
+    common_checks(report, logs, run)
+    steps = story_verdict(report, logs, players, slot, run, to_sector, solo, after_cadet)
+    story_ledger(steps, Path(run).name, players, slot, mode + ('-continued' if after_cadet else ''), commit)
+    print(report.text())
+    save_report(run, report)
+    return 1 if report.failed else 0
+
+
+def cmd_story(args):
+    """The Terran story for each player of --slots in turn (one session run each, the others sitting in their ships), at
+    the session's 150 ms input delay (X4LS_NET_DELAY_MS, the emulated round trip)."""
+    runner = Runner(args)
+    dll, commit = parse_dll(args.gate_dll)
+    repo = checkout(commit)
+    end = int(args.minutes * 60 * 30)
+    os.environ['X4LS_NET_DELAY_MS'] = str(args.net_delay)
+    if getattr(args, 'save', None):     # a continued save of the cadet mission's end (a terran_cadet-M2-slotK milestone)
+        sidecar = json.loads(Path(str(args.save).replace('.xml.gz', '.json')).read_text(encoding='utf-8'))
+        players = int(sidecar.get('players') or args.players)
+        code = 0
+        for slot in [int(k) for k in str(args.slots).split(',') if k.strip()]:
+            plan = lua(story_plans(players, slot, end, args.to_sector, after_cadet=True))
+            sets = ['native_gate_ui_replay_script=' + plan] + census_sets(args.census_every) + list(args.set)
+            overlay, snapshot = continue_session(repo, dll, args.save, WORK / 'sessions' / ('story-%s-%s-s%d-%dm%s' % (
+                file_sha(dll)[:8], Path(args.save).stem.split('.')[0], slot, args.minutes, args.tag)), args.minutes, sets)
+            run = runner.play(repo, overlay, snapshot, 'story-cont-s%d-%s' % (slot, time.strftime('%Y%m%d-%H%M%S')),
+                              clients=players, timeout=int(args.minutes * 60 * 3 + 900))
+            code = max(code, story_report(run, players, slot, args.to_sector, args.mode, commit, after_cadet=True))
+            if not args.keep_logs:
+                prune_run(run, runner.log)
+        return code
+    if getattr(args, 'hosted', None):
+        session = hosted_session(args.hosted, args.players)
+    else:
+        session = WORK / 'sessions' / ('cadet-%dp-%s-%s' % (args.players, args.mode, (commit or 'here')[:8]))
+    if not (session / 'session.json').exists():
+        runner.held('one', lambda lock: fresh_session(repo, dll, args.players, session, args.minutes, display=args.display,
+                                                       lanes=args.lanes, mode=args.mode))
+    code = 0
+    for slot in [int(k) for k in str(args.slots).split(',') if k.strip()]:
+        if not 1 <= slot <= args.players:
+            raise SystemExit('--slots %s: slots of 1..%d' % (args.slots, args.players))
+        plan = lua(story_plans(args.players, slot, end, args.to_sector))
+        sets = ['native_gate_ui_replay_script=' + plan] + census_sets(args.census_every) + list(args.set)
+        overlay = session_overlay(repo, session, dll, WORK / 'sessions' / ('%s-story-s%d-%s-%dm%s' % (
+            session.name, slot, file_sha(dll)[:8], args.minutes, args.tag)), args.players, args.minutes, sets, mode=args.mode)
+        run = runner.play(repo, overlay, session / 'session-save.xml.gz', 'story-%dp-s%d-%s' % (args.players, slot, time.strftime('%Y%m%d-%H%M%S')),
+                          clients=args.players, timeout=int(args.minutes * 60 * 3 + 900))
+        code = max(code, story_report(run, args.players, slot, args.to_sector, args.mode, commit))
+        if not args.keep_logs:
+            prune_run(run, runner.log)
+    return code
+
+# ---------------------------------------------------------------------------------------------------------------------
 # The chat (native_gate_chat.lua): its plan, the real keys on one window, the screenshots, the verdict.
 CHAT_NAMES = ('Vex', 'Lior', 'Orin', 'Kael', 'Sura', 'Tamsin', 'Ivo', 'Neve')
 CHAT_KEYS_AT = 700          # plan tick from which client 1's chat_look rows come every 30 ticks: the real keys go then
@@ -2725,6 +2941,41 @@ def colours_report(run, players, shots=None):
     print(report.text())
     save_report(run, report)
     return 1 if report.failed else 0
+
+
+def cmd_explore(args):
+    """Player 1 explores, then player 2 explores the same route on the same cadet session (action_tests.py 'explore':
+    by hand through the Asteroid Belt's jump gate into Getsu Fune, then on the autopilot); every difference between what
+    player 1 got and what player 2 got is a row (explore_diff.py). FAIL on any difference or a failed run."""
+    runner = Runner(args)
+    dll, commit = parse_dll(args.gate_dll)
+    repo = checkout(commit)
+    session = WORK / 'sessions' / ('cadet-2p-%s' % (commit or 'here')[:8])
+    name = 'explore-%s' % time.strftime('%Y%m%d-%H%M%S')
+    out = WORK / 'results' / name
+    out.mkdir(parents=True, exist_ok=True)
+
+    def body(lock):
+        if not (session / 'session.json').exists():
+            fresh_session(repo, dll, 2, session, args.minutes, display=args.display, lanes=args.lanes)
+        first = runner.locks.index if lock else args.first_profile
+        if first is None:
+            raise SystemExit('without --locks give --first-profile (the index of the profiles your slots own)')
+        for k in (1, 2):
+            cmd = [sys.executable, str(repo / 'tools/dev/action_tests.py'), 'run', 'explore', '--explorer', str(k), '--snapshot',
+                   str(session / 'session-save.xml.gz'), '--session', str(session / 'session.json'), '--gate-dll', str(dll),
+                   '--first-profile', str(first), '--lanes', str(runner.lane), '--display', str(args.display or 3)] +                   [x for s in args.set for x in ('--set', s)]
+            done = subprocess.run(cmd, cwd=repo, capture_output=True, text=True)
+            (out / ('explorer%d.txt' % k)).write_text(done.stdout + done.stderr, encoding='utf-8')
+            runner.log('explore: player %d explored, exit %d' % (k, done.returncode))
+        return out
+    runner.held('two', body)
+    diff = subprocess.run([sys.executable, str(repo / 'tools/dev/explore_diff.py'), str(out / 'explorer1.txt'), str(out / 'explorer2.txt')],
+                          cwd=repo, capture_output=True, text=True)
+    (out / 'diff.txt').write_text(diff.stdout + diff.stderr, encoding='utf-8')
+    print(diff.stdout)
+    print('explore: %s (%s)' % ('PASS' if diff.returncode == 0 else 'FAIL', out))
+    return diff.returncode
 
 
 def cmd_colours(args):
@@ -3207,6 +3458,8 @@ def cmd_report(args):
             pass
         if args.kind == 'missions':
             code = max(code, missions_report(run, args.offer, players, solo))
+        elif args.kind == 'story':
+            code = max(code, story_report(run, players, args.slot, args.to_sector, solo=solo, after_cadet=args.after_cadet))
         else:
             code = max(code, satellite_report(run, players, solo))
     return code
@@ -3288,6 +3541,20 @@ def main(argv=None):
     sat.add_argument('--hosted', metavar='DIR', help='a made session of the cadet start instead of one made here: e.g. a '
                      'hosted game\'s (<kit>/sessions/host-x4ep1_gamestart_terran1-<N>p-coop-<dll>-n)')
     common(sat)
+    story = sub.add_parser('story', help="one player at a time plays the Terran story as a person does: the cadet mission, the "
+                           "flight to a Terran sector, the story's first offer taken and its first chapter (a ledger of each step)")
+    story.add_argument('--gate-dll', required=True)
+    story.add_argument('--players', type=int, default=2)
+    story.add_argument('--slots', default='2,1', help='the players who play it, one run each (default 2,1)')
+    story.add_argument('--mode', choices=('coop', 'factions'), default='factions', help="the session's companies (a hosted game's 'own': factions)")
+    story.add_argument('--minutes', type=float, default=60)
+    story.add_argument('--net-delay', type=int, default=150, help='emulated round trip in ms (X4LS_NET_DELAY_MS)')
+    story.add_argument('--to-sector', default=STORY_SECTOR, help='the Terran sector the player flies to after the cadet mission')
+    story.add_argument('--census-every', type=int, default=600)
+    story.add_argument('--hosted', metavar='DIR', help='a made session of the cadet start instead of one made here')
+    story.add_argument('--save', type=Path, help="a continued save after the cadet mission (a terran_cadet-M2-slotK milestone "
+                       "save with its .json): the chain from the flight on")
+    common(story)
     chat = sub.add_parser('chat', help="the players' chat both ways, in flight, on foot and in a menu, with screenshots")
     chat.add_argument('--gate-dll', required=True)
     chat.add_argument('--players', type=int, default=2)
@@ -3316,13 +3583,17 @@ def main(argv=None):
     comp.add_argument('--omit', default='', help="parts slots 2..N's start leaves out (x4ls new-session --omit), e.g. known")
     comp.add_argument('--census-every', type=int, default=1800, help='a census every N ticks in one step (default 1800)')
     common(comp)
+    explore = sub.add_parser('explore', help='player 1 explores, then player 2 the same route: every difference between them is a row')
+    explore.add_argument('--gate-dll', required=True)
+    explore.add_argument('--minutes', type=float, default=6)
+    common(explore)
     death = sub.add_parser('death', help="the chat's death lines: player 2 and player 1 killed by Xenon fighters, player 2 by the Tide")
     death.add_argument('--gate-dll', required=True)
     death.add_argument('--players', type=int, default=2)
     death.add_argument('--minutes', type=float, default=5)
     death.add_argument('--census-every', type=int, default=600, help='a census every N ticks in one step (default 600)')
     common(death)
-    every = sub.add_parser('all', help='perf, missions and satellite')
+    every = sub.add_parser('all', help='perf, missions, satellite and story')
     every.add_argument('--candidate', required=True)
     every.add_argument('--baseline', action='append', default=[])
     every.add_argument('--players', type=int, default=2)
@@ -3333,7 +3604,7 @@ def main(argv=None):
     every.add_argument('--ablate-repeat', type=int, default=1)
     every.add_argument('--sample-ms', type=int, default=0)
     every.add_argument('--offer', default='Defenders')
-    every.add_argument('--skip-checks', default='', help='comma separated: perf, missions, satellite')
+    every.add_argument('--skip-checks', default='', help='comma separated: perf, missions, satellite, story')
     continued(every)
     common(every)
     logs = sub.add_parser('perf-logs', help='two client logs compared (no X4)')
@@ -3345,7 +3616,10 @@ def main(argv=None):
     logs.add_argument('--end', type=int)
     logs.add_argument('--tolerance', type=float, default=TOLERANCE)
     rep = sub.add_parser('report', help='the verdicts of finished runs again (no X4)')
-    rep.add_argument('kind', choices=('perf', 'missions', 'satellite'))
+    rep.add_argument('kind', choices=('perf', 'missions', 'satellite', 'story'))
+    rep.add_argument('--slot', type=int, default=2, help='story: the player who played it')
+    rep.add_argument('--to-sector', default=STORY_SECTOR)
+    rep.add_argument('--after-cadet', action='store_true', help='story: a run continued from a save after the cadet mission')
     rep.add_argument('runs', nargs='+', help='run folders; perf: NAME=RUN (candidate=..., rk9=..., without-KEY=...; a name twice: repeats)')
     rep.add_argument('--players', type=int)
     rep.add_argument('--offer', default='Defenders')
@@ -3366,11 +3640,15 @@ def main(argv=None):
         sat_minutes = 20
         perf_minutes = args.minutes
         code = 0
-        for name in ('perf', 'missions', 'satellite'):
+        for name in ('perf', 'missions', 'satellite', 'story'):
             if name in args.skip_checks:
                 continue
-            args.minutes = perf_minutes if name == 'perf' else 14 if name == 'missions' else sat_minutes
-            fn = {'perf': cmd_perf, 'missions': cmd_missions, 'satellite': cmd_satellite}[name]
+            args.minutes = perf_minutes if name == 'perf' else 14 if name == 'missions' else 60 if name == 'story' else sat_minutes
+            if name == 'story':   # the Terran story as players 2 and 1 (the user, 1 Dec): its own defaults
+                for key, value in (('slots', '2,1'), ('mode', 'factions'), ('net_delay', 150), ('to_sector', STORY_SECTOR), ('census_every', 600)):
+                    if getattr(args, key, None) is None:
+                        setattr(args, key, value)
+            fn = {'perf': cmd_perf, 'missions': cmd_missions, 'satellite': cmd_satellite, 'story': cmd_story}[name]
             print('\n######## %s' % name, flush=True)
             try:
                 code = max(code, fn(args))
@@ -3378,7 +3656,7 @@ def main(argv=None):
                 print('%s: the run did not work: %s' % (name, error))
                 code = 2
         return code
-    return {'perf': cmd_perf, 'missions': cmd_missions, 'satellite': cmd_satellite, 'chat': cmd_chat, 'colours': cmd_colours, 'companies': cmd_companies, 'death': cmd_death}[args.command](args)
+    return {'perf': cmd_perf, 'missions': cmd_missions, 'satellite': cmd_satellite, 'story': cmd_story, 'chat': cmd_chat, 'colours': cmd_colours, 'companies': cmd_companies, 'death': cmd_death, 'explore': cmd_explore}[args.command](args)
 
 
 if __name__ == '__main__':

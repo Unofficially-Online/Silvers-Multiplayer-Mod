@@ -126,14 +126,20 @@ static void test_pstk_codec(void) {
         assert(!strcmp(pnat_name(PNAT_ACTION,(unsigned)keys[i]),names[i]) && pnat_blocked(PNAT_ACTION,keys[i]));
         assert(pstk_verdict(PSTK_STATE,keys[i])!=PSTK_REFUSE || keys[i]==0x5b);   /* the action ids only */
      }}
+    /* SETA: refused for every slot, player 1 too (one game speed for everybody). */
+    assert(pstk_verdict(PSTK_ACTION,0xe1)==PSTK_REFUSE && pstk_verdict_slot(PSTK_ACTION,0xe1,1)==PSTK_REFUSE && pstk_verdict_slot(PSTK_ACTION,0xe1,2)==PSTK_REFUSE &&
+           pstk_verdict_slot(PSTK_ACTION,0xe1,3)==PSTK_REFUSE && pstk_verdict_slot(PSTK_ACTION,0xe1,8)==PSTK_REFUSE &&
+           !strcmp(pnat_name(PNAT_ACTION,0xe1),"TOGGLE_SETA_MODE"));
     /* Every pnat refused id stays out of the replay set. */
     for(unsigned i=0;i<PNAT_BLOCKED_COUNT;i++) {
         const pnat_id *b2=&pnat_blocked_ids[i];
-        int allowed=(b2->kind==PNAT_ACTION && (b2->id==0x12f || b2->id==0xe1 || b2->id==0x131 || b2->id==0xdd)) ||
+        int allowed=(b2->kind==PNAT_ACTION && (b2->id==0x12f || b2->id==0x131 || b2->id==0xdd)) ||
             (b2->kind==PNAT_STATE && (b2->id==0x11 || b2->id==0x50 || b2->id==0x85)) || (b2->kind==PNAT_ACTION && b2->id==0x148);
         assert(allowed?pstk_verdict(b2->kind,b2->id)==PSTK_REPLAY:pstk_verdict(b2->kind,b2->id)==PSTK_REFUSE);
     }
 }
+static int test_pstk_travel;   /* uirep_menu_hold_travel's answer in the menu tests */
+static int test_pstk_menu_travel(unsigned k) {(void)k;return test_pstk_travel;}
 static void test_pilot_stock(void) {
     pstk_focus_forced=1;
     test_pstk_codec();
@@ -408,6 +414,41 @@ static void test_pilot_stock(void) {
            test_pnat_vector[1]==region+PNAT_SPACE_RVA && !pstk_aim_installed && !pstk_aim_on &&
            *(void**)(region+PSTK_SHOOT_VTABLE+8*PSTK_AIM_SLOT)==(void*)test_pstk_aim_original && !pview_installed);
     for(unsigned i=0;i<PVIEW_SITES;i++) assert(!memcmp(region+pview_sites[i].rva,pview_sites[i].original,pview_sites[i].length));
+    /* A player 2..N's menu over its flight in travel (0.24 report: player 2's map took the travel drive): the off edge
+     * leaves its flight control on and runs no release, the on edge no handoff; slots 3 and 8 alike. Player 1, a slot
+     * out of travel, under the autopilot or with 'stop ship in menus' get X4's release as before. */
+    {   uirep_menu_hold_test=test_pstk_menu_travel;unsigned char keep_flight=*flight,keep_stop=region[PNAT_STOP_IN_MENU];
+        uint64_t keep_ap=*(uint64_t*)(region+PNAT_AUTOPILOT);static pstk_slot_frame keep_frames[PILOT_SLOTS];
+        memcpy(keep_frames,pstk_slot_frames,sizeof(keep_frames));LONG64 holds=pstk_menu_holds,ends=pstk_menu_hold_ends;
+        *(uint64_t*)(region+PNAT_AUTOPILOT)=0;region[PNAT_STOP_IN_MENU]=0;
+        static const unsigned slots[]={2,3,8};
+        for(unsigned i=0;i<3;i++) {
+            const unsigned k=slots[i];test_pstk_travel=1;*flight=1;test_pstk_call_count=0;
+            pstk_space_replay_slot(k,0,1.0);
+            assert(*flight==1 && !test_pstk_count('L') && !test_pstk_count('-') && pstk_slot_frames[k-1].flight==1 && pstk_slot_frames[k-1].flight_known);
+            pstk_space_replay_slot(k,1,2.0);
+            assert(*flight==1 && !test_pstk_count('H') && !test_pstk_count('+') && pstk_slot_frames[k-1].flight==1);
+        }
+        assert(pstk_menu_holds==holds+3 && pstk_menu_hold_ends==ends+3);
+        /* player 1: X4's release (flight control off, the release and the stopped event), then its handoff */
+        *flight=1;test_pstk_call_count=0;pstk_space_replay_slot(1,0,1.0);
+        assert(!*flight && test_pstk_count('L')==1 && test_pstk_count('-')==1);
+        pstk_space_replay_slot(1,1,2.0);assert(*flight==1 && test_pstk_count('H')==1 && test_pstk_count('+')==1);
+        /* slot 2 out of travel, with 'stop ship in menus', under the autopilot: as before */
+        test_pstk_travel=0;*flight=1;test_pstk_call_count=0;pstk_space_replay_slot(2,0,1.0);
+        assert(!*flight && test_pstk_count('L')==1 && test_pstk_count('-')==1);
+        pstk_space_replay_slot(2,1,2.0);assert(*flight==1 && test_pstk_count('H')==1);
+        test_pstk_travel=1;region[PNAT_STOP_IN_MENU]=1;test_pstk_call_count=0;pstk_space_replay_slot(2,0,1.0);
+        assert(!*flight && test_pstk_count('L')==1);region[PNAT_STOP_IN_MENU]=0;
+        *flight=1;*(uint64_t*)(region+PNAT_AUTOPILOT)=0x77;test_pstk_call_count=0;pstk_space_replay_slot(2,0,1.0);
+        assert(!*flight && !test_pstk_count('L') && test_pstk_count('-')==1);   /* the autopilot keeps the ship: no release */
+        *(uint64_t*)(region+PNAT_AUTOPILOT)=0;
+        /* switched off: X4's release for slot 2 in travel too */
+        pstk_menu_hold_on=0;*flight=1;test_pstk_call_count=0;pstk_space_replay_slot(2,0,1.0);assert(!*flight && test_pstk_count('L')==1);
+        pstk_menu_hold_on=1;assert(pstk_menu_holds==holds+3);
+        char st[2048];assert(pstk_status(st,sizeof(st))>0 && strstr(st," menu_hold=1/"));
+        uirep_menu_hold_test=NULL;*flight=keep_flight;region[PNAT_STOP_IN_MENU]=keep_stop;*(uint64_t*)(region+PNAT_AUTOPILOT)=keep_ap;
+        memcpy(pstk_slot_frames,keep_frames,sizeof(keep_frames));test_pstk_call_count=0;}
     for(unsigned i=0;i<PNAT_PATCH_COUNT;i++) assert(!memcmp(region+pnat_patches[i].rva,pnat_patches[i].expected,16));
     assert(pnat_pass(42,controller,test_pnat_refresh,counter,contexts,flight,pnat_authority_stock) && !pilot_controls_owned);
     assert(pnat_status(text,sizeof(text)) && strstr(text," mode=stock ") && strstr(text," stock=replay slot=1 "));

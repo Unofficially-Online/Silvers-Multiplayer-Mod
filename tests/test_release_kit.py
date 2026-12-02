@@ -281,8 +281,13 @@ class RealKit(unittest.TestCase):
         self.assertIn("pipe = 'x4online'", config)
         self.assertIn('netplay = true', config)
         self.assertNotIn('server = true', config)
-        tracked =sorted(name for name in git('ls-tree', '-r', '-z', '--name-only', 'HEAD').split('\0') if name)
-        self.assertEqual(files_under(self.kit / 'repo'), tracked)    # exactly HEAD's tracked files, nothing untracked
+        tracked = sorted(name for name in git('ls-tree', '-r', '-z', '--name-only', 'HEAD').split('\0') if name)
+        left_out = tuple(name + '/' for name in release_kit.REPO_LEFT_OUT)
+        self.assertEqual(release_kit.REPO_LEFT_OUT, ('tests', 'reports'))
+        # exactly HEAD's tracked files but the test suite and the reports (nothing a player's PC runs reads them), nothing
+        # untracked
+        self.assertEqual(files_under(self.kit / 'repo'), [name for name in tracked if not name.startswith(left_out)])
+        self.assertTrue(any(name.startswith('tests/') for name in tracked) and (self.kit / 'repo' / 'tools' / 'dev').is_dir())
         lines = (self.kit / 'python' / 'python312._pth').read_text().split()
         self.assertEqual(lines, ['python312.zip', '.', '..\\repo\\src', '..\\repo\\tools', '..\\repo\\tools\\dev'])
         for name, call in (('helper.pyw', 'steamplay.main(KIT, None)'), ('second.pyw', 'steamplay.second(KIT, None)')):

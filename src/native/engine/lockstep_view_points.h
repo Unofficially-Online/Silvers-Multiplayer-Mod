@@ -837,6 +837,10 @@ static void view_raise_chain(unsigned char *parent) {
     }
 }
 /* The rewritten call at 0x3d6fbd: SetAttention(object, level) inside ConnectTo, after the re-parent. */
+/* After X4's recompute of a view point's ship at its re-parent (lockstep_faction_present.h sets it in a factions
+ * session: what X4 makes known to the player faction when a ship of its enters a zone, made known to the ship's own
+ * player faction). NULL: nothing. */
+static void (*view_after_connect)(void *object);
 static void view_connect_attention(void *object,int level) {
     InterlockedIncrement64(&view_connect_calls);
     if(level==1 && view_connect_on && view_mode==VIEW_PLAYERS && InterlockedCompareExchange(&view_active,0,0) && object &&
@@ -845,6 +849,8 @@ static void view_connect_attention(void *object,int level) {
         if(read_local((unsigned char*)object+0x70,&parent,8) && parent) {view_raise_chain(parent);InterlockedIncrement64(&view_connect_raises);}
     }
     (view_set_attention_override?view_set_attention_override:(view_set_attention_fn)(image+VIEW_SET_ATTENTION))(object,level);
+    if(level==1 && view_after_connect && view_connect_on && view_mode==VIEW_PLAYERS && InterlockedCompareExchange(&view_active,0,0) && object &&
+       view_point_chain_has(object)) view_after_connect(object);
 }
 /* The site's bytes: call SetAttention (0) or call the stub (1); its state 0 original, 1 ours, -1 other. */
 static void view_connect_bytes(int patched,unsigned char out[5]) {

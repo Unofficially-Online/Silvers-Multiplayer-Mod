@@ -9,6 +9,7 @@ static unsigned char *tmo_cue(unsigned char *at,uintptr_t vt,uint64_t id,const v
 }
 static uint64_t tmo_active_own_id;static unsigned tmo_active_own_slot=2;   /* the one mission (and slot) the active mission test lets keep it from its guidance */
 static int tmo_active_own(unsigned k,uint64_t id) {return k==tmo_active_own_slot && id==tmo_active_own_id;}
+static unsigned tmo_local_slot=1;static unsigned tmo_local(void) {return tmo_local_slot;}   /* the client the slot 1 frame test plays */
 static unsigned char *test_mpp_live;static uint64_t test_mpp_live_id;
 static void *test_mpp_find(void *map,uint64_t id,unsigned flags) {(void)map;(void)flags;return id==test_mpp_live_id?test_mpp_live:NULL;}
 /* The mission's faction (C3): slot k's faction while its outermost mission scope is open, X4's own again behind it. */
@@ -145,9 +146,9 @@ static void test_mission_owners(void) {
         v=0x52;memcpy(manager+MPP_MGR_ACTIVE,&v,8);v=1;memcpy(manager+MPP_MGR_ACTIVE_INDEX,&v,8);
 #define TMO_ACTIVE(id,index) (!memcmp(manager+MPP_MGR_ACTIVE,&(uint64_t){id},8) && !memcmp(manager+MPP_MGR_ACTIVE_INDEX,&(uint64_t){index},8))
         mpp_armed=1;memset(mpp_active,0,sizeof(mpp_active));mpp_active_open=0;mpp_active_gone=mpp_active_shown=mpp_active_shown_changed=0;
-        mpp_active_enter(1);assert(!mpp_active_open && TMO_ACTIVE(0x52,1));               /* slot 1: the canonical one itself */
-        mpp_active_enter(2);assert(mpp_active_open==2 && TMO_ACTIVE(0,0));                 /* slot 2 has none yet */
-        mpp_active_enter(3);assert(mpp_active_open==2);                                    /* one scope at a time */
+        mpp_active_enter(1,0);assert(!mpp_active_open && TMO_ACTIVE(0x52,1));               /* slot 1: the canonical one itself */
+        mpp_active_enter(2,0);assert(mpp_active_open==2 && TMO_ACTIVE(0,0));                 /* slot 2 has none yet */
+        mpp_active_enter(3,0);assert(mpp_active_open==2);                                    /* one scope at a time */
         v=0x53;memcpy(manager+MPP_MGR_ACTIVE,&v,8);v=2;memcpy(manager+MPP_MGR_ACTIVE_INDEX,&v,8);   /* slot 2's SetActiveMission */
         mpp_active_leave(3,1);assert(mpp_active_open==2);
         mpp_active_leave(2,1);assert(!mpp_active_open && mpp_active[2]==0x53 && TMO_ACTIVE(0x52,1));
@@ -155,61 +156,139 @@ static void test_mission_owners(void) {
         memmove(list,list+UIMIS_MISSION_SIZE,2*UIMIS_MISSION_SIZE);
         {uintptr_t range[2]={(uintptr_t)list,(uintptr_t)list+2*UIMIS_MISSION_SIZE};memcpy(manager+UIMIS_MISSIONS,range,16);}
         v=0;memcpy(manager+MPP_MGR_ACTIVE_INDEX,&v,8);                                     /* X4's own fix-up of the canonical index */
-        mpp_active_enter(2);assert(TMO_ACTIVE(0x53,1));
+        mpp_active_enter(2,0);assert(TMO_ACTIVE(0x53,1));
         mpp_active_leave(2,1);assert(TMO_ACTIVE(0x52,0) && mpp_active[2]==0x53);
         /* Client 2's presentation: its own active mission shown, nothing kept; a change there is counted. */
-        mpp_active_enter(2);assert(TMO_ACTIVE(0x53,1));
+        mpp_active_enter(2,1);assert(TMO_ACTIVE(0x53,1));
         mpp_active_leave(2,0);assert(TMO_ACTIVE(0x52,0) && mpp_active[2]==0x53 && mpp_active_shown==1 && !mpp_active_shown_changed);
-        mpp_active_enter(2);v=0x52;memcpy(manager+MPP_MGR_ACTIVE,&v,8);
+        mpp_active_enter(2,1);v=0x52;memcpy(manager+MPP_MGR_ACTIVE,&v,8);
         mpp_active_leave(2,0);assert(mpp_active[2]==0x53 && mpp_active_shown_changed==1 && TMO_ACTIVE(0x52,0));
         /* ...but a change made while X4's Guidance script ran in the scope (client 2's own Plot course) is kept on this
-         * client: slot 2's own guidance, as slot 1's is the canonical one on client 1 alone. */
+         * client as its course: shown by its presentation, never run by the simulation (manual game of 1 Dec, desync at
+         * 5891: slot 2's scheduled generic offers read player.hasactivemission from client 2's course). */
+#define TMO_SET(id,index) do {uint64_t tmo_v=(id);memcpy(manager+MPP_MGR_ACTIVE,&tmo_v,8);tmo_v=(index);memcpy(manager+MPP_MGR_ACTIVE_INDEX,&tmo_v,8);} while(0)
         {   const LONG64 md_was=script_rng_guidance_frames;mpp_active_guidance=mpp_active_guidance_refused=0;
+            memset(mpp_course,0,sizeof(mpp_course));memset(mpp_course_base,0,sizeof(mpp_course_base));
             tmo_active_own_id=0x52;mpp_active_own_test=tmo_active_own;   /* 0x52 stands for client 2's own course here */
-            mpp_active_enter(2);v=0x52;memcpy(manager+MPP_MGR_ACTIVE,&v,8);script_rng_guidance_frames++;
-            mpp_active_leave(2,0);assert(mpp_active[2]==0x52 && mpp_active_guidance==1 && TMO_ACTIVE(0x52,0));
-            mpp_active_enter(2);assert(TMO_ACTIVE(0x52,0));mpp_active_leave(2,0);assert(mpp_active[2]==0x52 && mpp_active_guidance==1);
-            /* ...but not what X4's manager made the active one when that course ended (the two-PC game of 24 Nov: player 1's
-             * story): slot 2 has none, and the canonical one stays as it was. */
-            {   const uintptr_t range[2]={(uintptr_t)list,(uintptr_t)list+UIMIS_MISSION_SIZE};uintptr_t was[2];   /* 0x52 gone */
+            mpp_active_enter(2,1);assert(TMO_ACTIVE(0x53,1));v=0x52;memcpy(manager+MPP_MGR_ACTIVE,&v,8);script_rng_guidance_frames++;
+            mpp_active_leave(2,0);assert(mpp_active[2]==0x53 && mpp_course[2]==0x52 && mpp_course_base[2]==0x53 && mpp_active_guidance==1 &&
+                                         TMO_ACTIVE(0x52,0));
+            mpp_active_enter(2,1);assert(TMO_ACTIVE(0x52,0));mpp_active_leave(2,0);assert(mpp_course[2]==0x52 && mpp_active_guidance==1);
+            /* The simulation's scope of slot 2 runs on slot 2's own active mission, the same on every client, and keeps it. */
+            {   const uint64_t h=mpp_owners_hash();char a[64],b[64];const int n=mpp_state(a,sizeof(a));
+                mpp_active_enter(2,0);assert(mpp_active_open==2 && !mpp_active_pres && TMO_ACTIVE(0x53,1));
+                mpp_active_leave(2,1);assert(mpp_active[2]==0x53 && mpp_course[2]==0x52 && TMO_ACTIVE(0x52,0));
+                /* the hash and the join line are the simulation's alone: the course is this client's */
+                mpp_course[2]=0;assert(mpp_owners_hash()==h && n>0 && mpp_state(b,sizeof(b))==n && !memcmp(a,b,(size_t)n));mpp_course[2]=0x52;}
+            {char text[1200];assert(mpp_status(text,sizeof(text))>0 && strstr(text," course=0/52/0/0"));}
+            /* ...nor what X4's manager made the active one when that course ended (the two-PC game of 24 Nov: player 1's
+             * story): the course is gone, slot 2's simulation mission stays as it was, and so does the canonical one. */
+            {   const uintptr_t range[2]={(uintptr_t)list+UIMIS_MISSION_SIZE,(uintptr_t)list+2*UIMIS_MISSION_SIZE};uintptr_t was[2];   /* 0x52 gone */
                 memcpy(was,manager+UIMIS_MISSIONS,16);memcpy(manager+UIMIS_MISSIONS,range,16);
-                memcpy(list,&(uint64_t){0x53},8);
-                /* the scope is open on slot 2's course 0x52; X4 ended it and made 0x53, the canonical one, the active one */
-                mpp_active[2]=0x52;mpp_active_open=2;mpp_active_saved=0x53;mpp_active_guidance_at=script_rng_guidance_frames;
-                {uint64_t one=0x53;memcpy(manager+MPP_MGR_ACTIVE,&one,8);one=0;memcpy(manager+MPP_MGR_ACTIVE_INDEX,&one,8);}
-                script_rng_guidance_frames++;
-                mpp_active_leave(2,0);assert(!mpp_active[2] && mpp_active_guidance==1 && mpp_active_guidance_refused==1 && TMO_ACTIVE(0x53,0));
-                /* While slot 2's own mission is still there, it stays slot 2's. */
-                memcpy(manager+UIMIS_MISSIONS,was,16);memcpy(list,&(uint64_t){0x52},8);tmo_active_own_id=0x99;
-                mpp_active[2]=0x53;mpp_active_enter(2);assert(TMO_ACTIVE(0x53,1));
-                v=0x52;memcpy(manager+MPP_MGR_ACTIVE,&v,8);script_rng_guidance_frames++;
-                mpp_active_leave(2,0);assert(mpp_active[2]==0x53 && mpp_active_guidance_refused==2 && TMO_ACTIVE(0x53,1));
-                /* None is always slot 2's own (its course removed, no other mission made active). */
-                mpp_active_enter(2);v=0;memcpy(manager+MPP_MGR_ACTIVE,&v,8);script_rng_guidance_frames++;
-                mpp_active_leave(2,0);assert(!mpp_active[2] && mpp_active_guidance==2 && mpp_active_guidance_refused==2);
-                {char text[1024];assert(mpp_status(text,sizeof(text))>0 && strstr(text," guidance=2/2 "));}
-                /* The same for slots 3 and 8 (every player 2..N): its own course kept, another player's mission refused
-                 * when the course ends. */
-                assert(TMO_ACTIVE(0x53,1));
+                mpp_active[2]=0;mpp_course_base[2]=0;
+                /* the scope is open on slot 2's course 0x52; X4 ended it and made 0x53, another player's, the active one */
+                mpp_active_open=2;mpp_active_pres=1;mpp_active_presented=0x52;mpp_active_saved=0x53;mpp_active_guidance_at=script_rng_guidance_frames;
+                TMO_SET(0x53,0);script_rng_guidance_frames++;
+                mpp_active_leave(2,0);assert(!mpp_course[2] && !mpp_active[2] && mpp_active_guidance==1 && mpp_active_guidance_refused==1 &&
+                                             TMO_ACTIVE(0x53,0) && !mpp_active_pres);
+                memcpy(manager+UIMIS_MISSIONS,was,16);TMO_SET(0x52,0);
+                /* While the course is still there, it stays this client's. */
+                tmo_active_own_id=0x99;mpp_active[2]=0x53;mpp_course[2]=0x52;mpp_course_base[2]=0x53;
+                mpp_active_enter(2,1);assert(TMO_ACTIVE(0x52,0));
+                TMO_SET(0x53,1);script_rng_guidance_frames++;
+                mpp_active_leave(2,0);assert(mpp_course[2]==0x52 && mpp_active[2]==0x53 && mpp_active_guidance_refused==2 && TMO_ACTIVE(0x52,0));
+                /* None is always slot 2's own (its course removed, no other mission made active): the presentation shows the
+                 * simulation's one again. */
+                mpp_active_enter(2,1);assert(TMO_ACTIVE(0x52,0));TMO_SET(0,0);script_rng_guidance_frames++;
+                mpp_active_leave(2,0);assert(!mpp_course[2] && mpp_active[2]==0x53 && mpp_active_guidance==2 && mpp_active_guidance_refused==2);
+                mpp_active_enter(2,1);assert(TMO_ACTIVE(0x53,1));mpp_active_leave(2,0);assert(TMO_ACTIVE(0x52,0));
+                {char text[1200];assert(mpp_status(text,sizeof(text))>0 && strstr(text," guidance=2/2 ") && strstr(text," course=0/0/0/0"));}
+                /* The simulation moved slot 2 on (an accept, a mission's end): the course is not shown any more. */
+                mpp_course[2]=0x52;mpp_course_base[2]=0x53;mpp_active[2]=0;
+                mpp_active_enter(2,1);assert(TMO_ACTIVE(0,0) && !mpp_course[2]);mpp_active_leave(2,0);assert(TMO_ACTIVE(0x52,0));
+                /* A continue's mpp_active_set replaces a course too. */
+                mpp_active[2]=0x53;mpp_course[2]=0x52;mpp_course_base[2]=0x53;
+                assert(mpp_active_set(2,0x53) && !mpp_course[2]);
+                /* The same for slots 3 and 8 (every player 2..N): its own course kept for its presentation, its simulation
+                 * scope on its own active mission (none here). */
                 for(unsigned k=3;k<=PILOT_SLOTS;k+=PILOT_SLOTS-3) {
-                    const LONG64 kept_was=mpp_active_guidance,refused_was=mpp_active_guidance_refused;
+                    const LONG64 kept_was=mpp_active_guidance;
                     tmo_active_own_slot=k;tmo_active_own_id=0x52;mpp_active[k]=0;
-                    mpp_active_enter(k);assert(mpp_active_open==k && TMO_ACTIVE(0,0));
-                    v=0x52;memcpy(manager+MPP_MGR_ACTIVE,&v,8);script_rng_guidance_frames++;
-                    mpp_active_leave(k,0);assert(mpp_active[k]==0x52 && mpp_active_guidance==kept_was+1 && TMO_ACTIVE(0x53,1));
-                    {const uintptr_t only[2]={(uintptr_t)list+UIMIS_MISSION_SIZE,(uintptr_t)list+2*UIMIS_MISSION_SIZE};memcpy(manager+UIMIS_MISSIONS,only,16);}
-                    mpp_active_open=k;mpp_active_saved=0x53;mpp_active_guidance_at=script_rng_guidance_frames;
-                    v=0x53;memcpy(manager+MPP_MGR_ACTIVE,&v,8);v=0;memcpy(manager+MPP_MGR_ACTIVE_INDEX,&v,8);script_rng_guidance_frames++;
-                    mpp_active_leave(k,0);assert(!mpp_active[k] && mpp_active_guidance_refused==refused_was+1 && TMO_ACTIVE(0x53,0));
-                    memcpy(manager+UIMIS_MISSIONS,was,16);v=1;memcpy(manager+MPP_MGR_ACTIVE_INDEX,&v,8);   /* 0x53's index again */
+                    mpp_active_enter(k,1);assert(mpp_active_open==k && TMO_ACTIVE(0,0));
+                    TMO_SET(0x52,0);script_rng_guidance_frames++;
+                    mpp_active_leave(k,0);assert(!mpp_active[k] && mpp_course[k]==0x52 && mpp_active_guidance==kept_was+1 && TMO_ACTIVE(0x52,0));
+                    mpp_active_enter(k,1);assert(TMO_ACTIVE(0x52,0));mpp_active_leave(k,0);
+                    mpp_active_enter(k,0);assert(TMO_ACTIVE(0,0));mpp_active_leave(k,1);assert(!mpp_active[k] && mpp_course[k]==0x52 && TMO_ACTIVE(0x52,0));
+                    mpp_course[k]=0;
                 }
-                tmo_active_own_slot=2;
-                v=0x52;memcpy(manager+MPP_MGR_ACTIVE,&v,8);v=0;memcpy(manager+MPP_MGR_ACTIVE_INDEX,&v,8);}
+                tmo_active_own_slot=2;TMO_SET(0x52,0);}
             mpp_active_own_test=NULL;mpp_active_guidance=mpp_active_guidance_refused=0;
+            memset(mpp_course,0,sizeof(mpp_course));memset(mpp_course_base,0,sizeof(mpp_course_base));
             mpp_active[2]=0x53;script_rng_guidance_frames=md_was;}
+        /* Slot 1's active mission in the simulation (header 'active', player 1): every outermost MD or AI frame outside
+         * every scope runs on mpp_active[1], X4's value between the frames is client 1's display; a Guidance frame there is
+         * the local player's own course. Client 1 plays first, then clients 2, 3 and 8. The vector holds 0x52, 0x53 and
+         * 0x54 (a course). */
+        {   const uintptr_t three[2]={(uintptr_t)list,(uintptr_t)list+3*UIMIS_MISSION_SIZE};uintptr_t was[2];
+            const DWORD ui_was=ui_thread;script_rng_frame *const current_was=script_rng_current;
+            static script_rng_frame guidance;memset(&guidance,0,sizeof(guidance));
+            guidance.id.kind=SCRIPT_RNG_MD;strcpy(guidance.id.name,"Guidance.NewTarget");
+            memcpy(was,manager+UIMIS_MISSIONS,16);memcpy(manager+UIMIS_MISSIONS,three,16);memcpy(list+2*UIMIS_MISSION_SIZE,&(uint64_t){0x54},8);
+            ui_thread=GetCurrentThreadId();script_rng_current=NULL;mpp_local_slot_test=tmo_local;mpp_active_own_test=tmo_active_own;
+            mpp_a1_open=mpp_a1_known=0;mpp_a1_left=0;memset(mpp_course,0,sizeof(mpp_course));memset(mpp_course_base,0,sizeof(mpp_course_base));
+            mpp_active_guidance=mpp_active_guidance_refused=0;mpp_a1_swaps=mpp_a1_outside=mpp_a1_moved=0;
+            /* client 1: player 1 has no active mission yet */
+            tmo_local_slot=1;tmo_active_own_slot=1;tmo_active_own_id=0x54;TMO_SET(0,0);
+            unsigned c=mpp_a1_enter(1);assert(c==MPP_FRAME_A1 && mpp_a1_known && !mpp_active[1] && mpp_a1_open);
+            assert(!mpp_a1_enter(1) && !mpp_a1_enter(0));   /* nested frames: the outer one decides */
+            mpp_a1_leave();assert(!mpp_a1_open && TMO_ACTIVE(0,0));
+            /* player 1's Plot course: the Guidance frame on client 1 makes 0x54 X4's active mission there */
+            script_rng_current=&guidance;c=mpp_a1_enter(1);assert(c && mpp_a1_guidance && TMO_ACTIVE(0,0));
+            TMO_SET(0x54,2);mpp_a1_leave();
+            assert(mpp_course[1]==0x54 && !mpp_course_base[1] && !mpp_active[1] && mpp_active_guidance==1 && TMO_ACTIVE(0x54,2));   /* the display */
+            /* the manager's offers for player 1 (sector change, ten minutes): the simulation's value, none, as on client 2 */
+            script_rng_current=NULL;c=mpp_a1_enter(1);assert(c && !mpp_a1_guidance && TMO_ACTIVE(0,0) && mpp_a1_swaps==1);
+            mpp_a1_leave();assert(TMO_ACTIVE(0x54,2) && mpp_course[1]==0x54);
+            c=mpp_a1_enter(0);assert(c && TMO_ACTIVE(0,0));mpp_a1_leave();assert(TMO_ACTIVE(0x54,2));   /* an AI frame alike */
+            /* inside a slot scope, off the frame thread or while client k's presentation is open: nothing */
+            pstk_scope_slot=2;assert(!mpp_a1_enter(1));pstk_scope_slot=0;
+            pres_open=1;assert(!mpp_a1_enter(1));pres_open=0;
+            ui_thread=ui_was==GetCurrentThreadId()?ui_was+1:ui_was;assert(!mpp_a1_enter(1));ui_thread=GetCurrentThreadId();
+            /* a frame of the simulation makes 0x53 slot 1's active mission (an accept): every client's, the course gives way */
+            c=mpp_a1_enter(1);TMO_SET(0x53,1);mpp_a1_leave();
+            assert(mpp_active[1]==0x53 && !mpp_course[1] && mpp_a1_moved==1 && TMO_ACTIVE(0x53,1));
+            /* between the frames a replayed SetActiveMission(0x52): the simulation's too */
+            TMO_SET(0x52,0);c=mpp_a1_enter(1);assert(mpp_active[1]==0x52 && mpp_a1_outside==1 && TMO_ACTIVE(0x52,0));mpp_a1_leave();
+            assert(TMO_ACTIVE(0x52,0));
+            {char text[1200];assert(mpp_status(text,sizeof(text))>0 && strstr(text," a1=52/"));}
+            /* clients 2, 3 and 8: X4's value is slot 1's simulation value; the local player's Guidance frame (its own course,
+             * outside every scope) runs on that player's display and leaves slot 1's value as it was. */
+            for(unsigned k=2;k<=PILOT_SLOTS;k+=k==3?PILOT_SLOTS-3:1) {
+                const LONG64 kept_was=mpp_active_guidance,refused_was=mpp_active_guidance_refused;
+                tmo_local_slot=k;tmo_active_own_slot=k;tmo_active_own_id=0x54;mpp_active[k]=0x53;mpp_course[k]=0;
+                memcpy(manager+UIMIS_MISSIONS,three,16);
+                script_rng_current=&guidance;c=mpp_a1_enter(1);assert(c && TMO_ACTIVE(0x53,1));   /* slot k's own */
+                TMO_SET(0x54,2);mpp_a1_leave();
+                assert(mpp_course[k]==0x54 && mpp_course_base[k]==0x53 && mpp_active[k]==0x53 && mpp_active[1]==0x52 &&
+                       mpp_active_guidance==kept_was+1 && TMO_ACTIVE(0x52,0));
+                script_rng_current=NULL;c=mpp_a1_enter(1);assert(c && TMO_ACTIVE(0x52,0));mpp_a1_leave();   /* as on client 1 */
+                mpp_active_enter(k,1);assert(TMO_ACTIVE(0x54,2));mpp_active_leave(k,0);assert(TMO_ACTIVE(0x52,0));   /* its HUD */
+                mpp_active_enter(k,0);assert(TMO_ACTIVE(0x53,1));mpp_active_leave(k,1);assert(mpp_active[k]==0x53 && TMO_ACTIVE(0x52,0));
+                /* EndGuidance, unscoped: the course mission removed and X4 makes 0x53 the active one; slot 1's value stays */
+                script_rng_current=&guidance;c=mpp_a1_enter(1);assert(TMO_ACTIVE(0x54,2));
+                memcpy(manager+UIMIS_MISSIONS,was,16);TMO_SET(0x53,1);mpp_a1_leave();
+                assert(!mpp_course[k] && mpp_active[k]==0x53 && mpp_active[1]==0x52 && mpp_active_guidance_refused==refused_was+1 && TMO_ACTIVE(0x52,0));
+                mpp_course[k]=0;mpp_active[k]=0;
+            }
+            script_rng_current=current_was;ui_thread=ui_was;mpp_local_slot_test=NULL;mpp_active_own_test=NULL;tmo_active_own_slot=2;
+            mpp_a1_open=mpp_a1_known=0;mpp_a1_left=0;mpp_active[1]=0;mpp_active[2]=0x53;
+            memset(mpp_course,0,sizeof(mpp_course));memset(mpp_course_base,0,sizeof(mpp_course_base));
+            mpp_active_guidance=mpp_active_guidance_refused=0;
+            memcpy(manager+UIMIS_MISSIONS,was,16);memcpy(list+2*UIMIS_MISSION_SIZE,&(uint64_t){0x53},8);TMO_SET(0x52,0);}
+#undef TMO_SET
         /* Slot 2's active mission ended outside its scope: none at its next scope, counted. */
         {uintptr_t range[2]={(uintptr_t)list,(uintptr_t)list+UIMIS_MISSION_SIZE};memcpy(manager+UIMIS_MISSIONS,range,16);}
-        mpp_active_enter(2);assert(TMO_ACTIVE(0,0) && mpp_active_gone==1);
+        mpp_active_enter(2,0);assert(TMO_ACTIVE(0,0) && mpp_active_gone==1);
         mpp_active_leave(2,1);assert(!mpp_active[2] && TMO_ACTIVE(0x52,0));
         /* A continue (mpp_active_set, the probe's claim tick): slot k's saved active mission again, for slots 2, 3 and 8; a
          * mission the vector does not hold, slot 1 and slots out of range are refused, none is always taken. An open scope of
@@ -219,23 +298,23 @@ static void test_mission_owners(void) {
             assert(!mpp_active_set(1,0x52) && !mpp_active_set(0,0x52) && !mpp_active_set(PILOT_SLOTS+1,0x52));
             for(unsigned k=2;k<=PILOT_SLOTS;k+=k==3?PILOT_SLOTS-3:1) {
                 assert(mpp_active_set(k,0x52) && mpp_active[k]==0x52 && TMO_ACTIVE(0x52,0) && mpp_owners_hash()!=h);
-                mpp_active_enter(k);assert(mpp_active_open==k && TMO_ACTIVE(0x52,0));   /* its scope runs on it */
+                mpp_active_enter(k,0);assert(mpp_active_open==k && TMO_ACTIVE(0x52,0));   /* its scope runs on it */
                 mpp_active_leave(k,1);assert(mpp_active[k]==0x52 && TMO_ACTIVE(0x52,0));
                 assert(mpp_active_set(k,0) && !mpp_active[k]);
             }
             assert(mpp_owners_hash()==h);
             /* client 3's presentation open: it shows the new one at once, and its leave keeps it */
-            mpp_active_enter(3);assert(TMO_ACTIVE(0,0));
+            mpp_active_enter(3,1);assert(TMO_ACTIVE(0,0));
             assert(mpp_active_set(3,0x52) && mpp_active[3]==0x52 && TMO_ACTIVE(0x52,0));
             assert(mpp_active_set(2,0) && !mpp_active[2] && TMO_ACTIVE(0x52,0));    /* slot 2: slot 3's scope as it was */
             mpp_active_leave(3,0);assert(mpp_active[3]==0x52 && TMO_ACTIVE(0x52,0) && !mpp_active_open);
             /* slot 3's simulation scope open: set to none there, and its leave keeps none */
-            mpp_active_enter(3);assert(TMO_ACTIVE(0x52,0));
+            mpp_active_enter(3,0);assert(TMO_ACTIVE(0x52,0));
             assert(mpp_active_set(3,0) && TMO_ACTIVE(0,0));
             mpp_active_leave(3,1);assert(!mpp_active[3] && TMO_ACTIVE(0x52,0) && mpp_owners_hash()==h);
             mpp_armed=0;assert(!mpp_active_set(2,0x52) && !mpp_active[2]);mpp_armed=1;}
         /* Not armed: nothing moves. */
-        mpp_armed=0;mpp_active[2]=0x52;mpp_active_enter(2);assert(!mpp_active_open && TMO_ACTIVE(0x52,0));mpp_active[2]=0;
+        mpp_armed=0;mpp_active[2]=0x52;mpp_active_enter(2,0);assert(!mpp_active_open && TMO_ACTIVE(0x52,0));mpp_active[2]=0;
 #undef TMO_ACTIVE
         memcpy(image+UIMIS_MISSION_MANAGER,&kept,8);pnat_base=base;}
     /* Offers per slot, and helpers: a root instance made while slot 2's offers are generated, or under a frame of a cue
@@ -443,6 +522,18 @@ static void test_mission_owners(void) {
         assert(!mpp_frame_enter(cue) && !mpp_notice_frames);                               /* switched off: nobody's */
         mpp_notices_on=1;
         assert(mpp_notice_script(cue) && !mpp_notice_script(foreign) && mpp_notice_scripts[0]==(uintptr_t)notes);
+        /* md/modes.xml's cues are notices too: player 1's mode (its event object player.entity, player 1) is slot 1's frame,
+         * so its cockpit tint and mode sounds show on client 1 only (0.23.0 report, 1 Dec) */
+        {static _Alignas(16) unsigned char modes[0x80],mcue[0x200];
+         size=strlen("Modes");memcpy(modes+CUE_PATH_SCRIPT_NAME,"Modes",size);
+         memcpy(modes+CUE_PATH_SCRIPT_NAME+0x10,&size,8);memcpy(modes+CUE_PATH_SCRIPT_NAME+0x18,&capacity,8);
+         tmo_cue(mcue,cue_vt,0x5550009,NULL);at=(uintptr_t)mcue;memcpy(mcue+CUE_PATH_DEF,&at,8);at=(uintptr_t)modes;memcpy(mcue+CUE_PATH_SCRIPT,&at,8);
+         TMO_EVENT(mcue,0x7011);
+         assert(mpp_notice_script(mcue) && mpp_notice_scripts[2]==(uintptr_t)modes);
+         const unsigned c=mpp_frame_enter(mcue);
+         assert(c==(MPP_FRAME_OWNED1|MPP_FRAME_NOTICE) && mpp_show_slot()==1 && !pstk_scope_slot);
+         mpp_frame_leave(c);assert(!mpp_depth1 && !mpp_show_slot());
+         mpp_notice_frames=0;}
         assert(!mpp_frame_enter(foreign) && !mpp_notice_frames);                           /* another script */
         frame.source=SR_TIMED;assert(!mpp_frame_enter(cue));frame.source=SR_CUE;           /* not an event frame */
         script_rng_current=NULL;assert(!mpp_frame_enter(cue));script_rng_current=&frame;

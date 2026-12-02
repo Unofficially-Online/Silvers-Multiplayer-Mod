@@ -406,6 +406,18 @@ static void test_ui_build(void) {
     {unsigned char saved[0x100];memcpy(saved,tub_components[1],0x100);   /* the container is gone: skipped, the same everywhere */
      uirep_fn.find=NULL;memset(uibuild_rx_slot,0,sizeof(uibuild_rx_slot));tub_reset_counts();
      assert(tub_apply(1,511,NULL,NULL)==1 && !tub_calls[0] && strstr(tub_rows,"AddBuildTask6 skipped=gone"));uirep_fn.find=tub_find;memcpy(tub_components[1],saved,0x100);}
+    /* Another player's ship (0x7003 is slot 2's; manual test of 0.24.0): a claim that names it as a component is refused at
+     * capture on slot 1's client (nothing runs, nothing queued) and skipped at the apply (uibuild_step: the same test); on
+     * slot 2's client it is the own ship. A container that is no slot's ship passes. */
+    {pilot_slot saved_slots[2];memcpy(saved_slots,pilot_slots,sizeof(saved_slots));unsigned saved_count=pilot_slot_count;
+     pilot_slot_count=2;pilot_slots[0].object=NULL;pilot_slots[1].object=tub_components[3];
+     const uibuild_claim *sell=&uibuild_claims[tub_claim("SellPlayerShip")];uint64_t a[UIBUILD_ARGS]={0x7001,0x7003};
+     assert(uibuild_other_ship(sell,a,1) && !uibuild_other_ship(sell,a,2));
+     a[1]=0x7002;assert(!uibuild_other_ship(sell,a,1));
+     unsigned records=uibuild_open_records;tub_reset_counts();tub_capture_phase(1);pstk_capture_slot=1;
+     assert(((tub_mod_fn)tub_entry("InstallShipMod"))(0x7003,"modx")==0 && !tub_calls[tub_claim("InstallShipMod")] && uibuild_open_records==records);
+     {char rows[256];assert(uibuild_refusals_text(rows,sizeof(rows)) && strstr(rows,":InstallShipMod:other_slot_ship"));}
+     tub_capture_phase(0);memcpy(pilot_slots,saved_slots,sizeof(saved_slots));pilot_slot_count=saved_count;}
     /* A float the menu passes in a register position is read from the saved xmm (frame - 0x40 + 16*i). */
     {uint64_t frame_block[24]={0};float v=3.5f;memcpy((unsigned char*)&frame_block[8]-0x40+16,&v,4);uint32_t bits=uibuild_xmm(&frame_block[8],1),want=0;memcpy(&want,&v,4);assert(bits==want);}
     /* ---- after the window everything is X4's again ---- */

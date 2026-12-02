@@ -83,7 +83,7 @@ class FakeMaster:
         return ('master.example.org', 47101)
 
     def api_create_game(self, name, public, release, players_max, session_sha256, open_slots=(), want='auto', direct=None, lan=None,
-                        gamestart=''):
+                        gamestart='', adaptive=False, pings=None, slot_keys=None, host_starts=False):
         game_id = 'g' + secrets.token_hex(3)
         code = 'K7QX-3FNA' if not self.games else 'M8RT-5HJK'
         self.games[game_id] = {'game_id': game_id, 'name': name, 'public': public, 'release': release,
@@ -91,7 +91,8 @@ class FakeMaster:
                                'direct': direct, 'lan': lan, 'code': code, 'secret': secrets.token_hex(16),
                                'host_ticket': secrets.token_hex(16), 'files': {}, 'state': 'lobby', 'stamp': 1,
                                'players': [{'slot': 1, 'ready': True, 'host': True}], 'tickets': {}, 'start': None,
-                               'open_slots': tuple(open_slots), 'send_join': [], 'gamestart': gamestart}
+                               'open_slots': tuple(open_slots), 'send_join': [], 'gamestart': gamestart,
+                               'adaptive': adaptive, 'host_starts': host_starts, 'away': []}
         game = self.games[game_id]
         return {'game_id': game_id, 'code': code, 'secret': game['secret'], 'host_ticket': game['host_ticket'], 'slot': 1}
 
@@ -171,12 +172,16 @@ class FakeMaster:
         if game is None:
             raise MasterError('unknown', 'no such game', 404)
         answer = {'stamp': game['stamp'], 'state': game['state'], 'players': [dict(row) for row in game['players']],
-                  'start': game['start']}
+                  'start': game['start'], 'host_starts': game.get('host_starts', False)}
+        taken = {row['slot'] for row in game['players']}
+        away = [dict(entry) for entry in game.get('away') or [] if entry['slot'] not in taken]
+        if away:
+            answer['away'] = away
         if ticket == game['host_ticket'] and game.get('send_join'):   # the host is the saver of these joins
             answer['send_join'] = list(game['send_join'])
         return answer
 
-    def api_ready(self, game_id, ticket):
+    def api_ready(self, game_id, ticket, pings=None):
         game = self.games[game_id]
         slot = game['tickets'][ticket]
         for row in game['players']:
@@ -193,6 +198,8 @@ class FakeMaster:
             mode = 'direct'
         else:
             relay = {'host': RELAY_HOST, 'port': 47200, 'token': secrets.token_hex(16)}
+            if game['adaptive'] and not game['open_slots']:
+                relay['adaptive'] = True   # the master's relay runs the adaptive window (relays.recipe_settings)
             mode = 'relay'
         game['start'] = {'load_at': int(time.time()) + 30, 'relay': relay, 'mode': mode}
         game['state'] = 'starting'
@@ -202,11 +209,23 @@ class FakeMaster:
     def api_heartbeat(self, game_id, auth, tick=0, state='lobby'):
         return {}
 
-    def api_leave(self, game_id, ticket):
+    def api_step(self, game_id, ticket, step):
+        game = self.games[game_id]
+        slot = game['tickets'][ticket]
+        for row in game['players']:
+            if row['slot'] == slot:
+                row['step'] = dict(step, age_s=0)
+        game['stamp'] += 1
+        return {}
+
+    def api_leave(self, game_id, ticket, step=None):
         game = self.games.get(game_id)
         if game and ticket in game['tickets']:
             slot = game['tickets'].pop(ticket)
             game['players'] = [row for row in game['players'] if row['slot'] != slot]
+            if step and step.get('what') in ('restart', 'error'):
+                game['away'].append({'slot': slot, 'step': dict(step, age_s=0)})
+            game['stamp'] += 1
         return {}
 
     def api_delete(self, game_id, secret):
@@ -369,13 +388,14 @@ def overlay_manifest(overlay):
 
 
 def host_session(kit_root, players=2, open_slots=(), seed=276944566, md=b'<mdscript name="Setup"/>\n',
-                 work_path=None, extra=None, base_start=None, story=False):
+                 work_path=None, extra=None, base_start=None, story=False, built=True):
     """A host session as x4ls new-session leaves it in a kit's sessions/ (netkit.cached_session takes it): session.json
     (no fixture), the save, spec.json, the overlay (an md file, the probe, the config, the gate DLL of the kit, the
     recipe, the manifest; extra: more overlay files, {relative path: bytes}), and the capture's and the base overlay's
     folders beside. work_path: the path session.json names (the work folder new-session wrote it in). base_start: its
     start (default the default start); story: every slot 2..N with its own copy of the start's story (new-session
-    --story 2..N)."""
+    --story 2..N). built: marked as built by this kit's code (netkit.mark_built, as make_session does); False: as an
+    older release's ready-made session (netkit.current_session builds its overlay again)."""
     kit = netkit.Kit(kit_root)
     base_start = base_start or netkit.HOST_SESSION_START
     key = netkit.host_session_key(kit, players, netkit.HOST_SESSION_MODE, base_start, open_slots)
@@ -407,6 +427,8 @@ def host_session(kit_root, players=2, open_slots=(), seed=276944566, md=b'<mdscr
         (overlay / name).parent.mkdir(parents=True, exist_ok=True)
         (overlay / name).write_bytes(data)
     overlay_manifest(overlay)
+    if built:
+        netkit.mark_built(kit, folder)
     for left in ('capture-overlay', 'overlay.base'):   # what new-session leaves beside, not part of a shipped session
         (folder / left / 'ui').mkdir(parents=True)
         (folder / left / 'ui' / 'config.lua.append').write_text('X4LAN_CONFIG.test_profile = "45841"\n')
@@ -518,5 +540,14 @@ class Folder:
         self.path = Path(self.tmp.name)
 
     def cleanup(self):
-        shutil.rmtree(self.path, ignore_errors=True)
-        self.tmp.cleanup()
+        # A problem report a flow's thread still writes (Flow.auto_report after an error) holds its zip open a moment:
+        # tried again for a few seconds, then left to the system's temp folder.
+        for _ in range(20):
+            shutil.rmtree(self.path, ignore_errors=True)
+            if not self.path.exists():
+                break
+            time.sleep(0.25)
+        try:
+            self.tmp.cleanup()
+        except OSError:
+            pass

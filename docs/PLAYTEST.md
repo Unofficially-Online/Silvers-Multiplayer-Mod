@@ -182,7 +182,16 @@ controls (player 1 lands on foot inside and walks to the seat). `PILOT_FIRE_STAT
 
 **Avoid:**
 
-- SETA (time acceleration): untested under the gate. (The Pause key is refused since 11 Nov, see above.)
+- SETA (time acceleration) is off in a session, for every player alike (since 1 Dec; before, the host's SETA key ran
+  for both players and everyone else's was refused). The session's game runs one fixed step per tick for everybody,
+  and one player's SETA would set the game speed of all. The key, and the map's SETA hotkey, do nothing but an info
+  line ("no SETA in a session"). (The Pause key is refused since 11 Nov, see above.)
+
+**Flight modes are each player's own** (fixed 1 Dec, 0.23.0 report): the travel drive, scan mode and long-range scan
+of player 1 tinted player 2's cockpit and HUD and played player 1's mode sounds on player 2's PC (md/modes.xml runs on
+every PC for player 1). Now player 1's mode tint and sounds show on player 1's PC only. Each player's own HUD shows its
+own modes and autopilot; `tools/dev/action_tests.py run modes` checks it for both players (keys, own HUD reading,
+the other client's tint and sounds left out).
 
 ### Chat (built 27 Nov)
 
@@ -452,8 +461,9 @@ only. The starts that begin on foot, docked or in a spacesuit are not offered: a
 ship in open space. Other players see the start in the public list's row of the game.
 
 - The first game of a start and a player count makes its session first (about 2 minutes, as for the default start);
-  the next game of that start and count finds it. A release kit can ship them ready-made:
-  `tools/make_release_kit.py ... --prebuild-sessions 2,3,4 --prebuild-starts discover,terran1,split2,fight`.
+  the next game of that start and count finds it. A release ships none since 0.24 (the 2-player Discover game is
+  prepared in the background after the first start, NETPLAY.md "Sessions made on the host's PC"); a special build can
+  ship them ready-made: `tools/make_release_kit.py ... --prebuild-sessions 2,3,4 --prebuild-starts discover,terran1,split2,fight`.
 - From the command line: `python tools/x4ls.py host --players 2 --base-start x4ep1_gamestart_terran1`.
 - Where to look: the launcher's log names the table (`host starts: discover, terran1 (story), split2 (story), fight;
   not hostable: ...`) and the start of the game (`netplay: HOST: the start x4ep1_gamestart_terran1 (every player has
@@ -1194,6 +1204,38 @@ the script, for any players 2 to 8:
   code is 203. Code 101 is the stock script's, player 1's (201 with a headquarters copy in the session). The offer
   then comes at player K's next Terran sector. The same code plus 1000 (1202, 1203; 1101 for player 1's stock
   script) runs the story's own wingmate setup: the wingmate is made or brought to that player's ship and protects it.
+- **The Terran story's offer for players 2..N in a factions game** (fixed 1 Dec on contrib/ferrite-p2-story-next;
+  rk24 manual test: player 2 finished the cadet mission, M2 kept, and no next mission came). What stock X4 does for
+  player 1: the cadet mission's clean-up activates `Story_Yaki`; `Offer_Management` checks once whether the player
+  is in a Terran sector with the Terran dock relation and the sector's Terran access licence (Mars needs
+  `outercore_access`) and then makes the offer ten minutes later; otherwise the offer comes when the player enters
+  such a sector. The offer is in the map's MISSION OFFERS tab, then the wingmate speaks and the help says "A new
+  story mission is now available". In factions mode `Story_Yaki_P<K>` reads player K's faction `x4lan_player<K>`,
+  and that faction had none of its start's Terran licences (the identity step `reputation` set the relations only):
+  the check failed at once (`Mission_Offer_Terran_Cadet_Shortcut` cancelled) and Mars, the Asteroid Belt, Earth and
+  the Moon never counted. The step now gives the slot's faction the free licences its standing holds (price 0,
+  `canholdlicence`), as the stock start's player faction has them; its row says `licences=N`. In coop the players
+  share the player faction, which had them already. Scenario for when X4 may run (no person needed; slot 3 as well):
+
+  ```
+  python tools/x4ls.py new-session --base-start x4ep1_gamestart_terran1 --players 3 --mode factions --story 2,3 \
+      --gate-dll <dll> --out .local/sessions/yaki-offer
+  python tools/build_play_overlay.py --snapshot .local/sessions/yaki-offer/session-save.xml.gz --gate-dll <dll> \
+      --out .local/sessions/yaki-offer-run --players 3 --mode factions --minutes 13 --save-every 11 \
+      --session .local/sessions/yaki-offer/session.json --set "native_gate_plot_debug={{900,202},{900,203}}"
+  python tools/x4ls.py play --clients 3 --overlay .local/sessions/yaki-offer-run --snapshot .local/sessions/yaki-offer/session-save.xml.gz
+  python tools/dev/story_offer_check.py .local/runs/<time>/saves/c1-t19800.xml.gz --want 2=offered --want 3=offered
+  ```
+
+  Codes 202 and 203 activate players 2's and 3's copies at tick 900, as the cadet mission's end does, while they sit in
+  Mars; the offer is due ten minutes later (tick ~18,950). Rows: `PLAYER_IDENTITY_APPLIED ... step=reputation
+  slot=2 faction=x4lan_player2 other=terran ... licences=N` with N > 0 (and slot 3); a save before tick 18,900 shows
+  `pending`, the minute-11 save `offered`, and client K's MISSION OFFERS tab lists the offer for player K alone.
+  `--solo 2` (one X4) checks player 2 the same way. The full path: `continue --milestone` of a
+  `terran_cadet-M1-slot2` save, player 2 plays the distress call (M2), the check 10 minutes after M2. Before the fix
+  the check reads `slot 2: stalled terran_licences=-` (rk24's run, minute 10). A game made before the fix: player 2
+  gets the offer by flying into a Terran sector that needs no licence (not Mars, the Asteroid Belt, Earth, the Moon
+  or Cluster_106_Sector001), as long as its faction lacks them.
 - **The cadet's wingmate for players 2..N** (fixed 24 Nov, `tools/dev/native_gate_player_escort.xml`). The
   wingmate protects its player's ship with X4's ProtectShip order (`aiscripts/order.fight.protect.ship.xml`), and
   the copy gives it the right ship (player K's). But the order reads the protected ship's pilot: with a pilot the
@@ -1656,6 +1698,18 @@ with both players in one game.
   player 1 in the game: player 2 enters at the tick player 1 did, rides the tube and comes out at the far gate at the
   same tick as player 1 (1765 to 1870). Two players in one highway: the scene is the first one's (player 1 whenever
   it is there), the other rides as its traffic, as X4 treats every other ship near its player.
+- **Riding a superhighway looked choppy** (the user's 0.24 test, 1 Dec, as player 2). The own view is the own ship as
+  the own-ship prediction draws it, and the camera follows that drawn ship. At highway speed (about 10 km/s, 360 m a
+  step) its teleport test (a step 50 m off the last step's velocity) reset the prediction on every tick it could check
+  (the client log: resets jump:1128, one every second tick during the ride), and each reset drew that step without
+  motion, so the camera stood still in the step's frames: half the steps moved, half stood. **Now**
+  (`lockstep_own_predict.h`, display only) the test allows one and a half steps of the ship's own motion besides the
+  50 m, and a sample that still holds the previous step's pose while the ship moves is continued from the previous step
+  (counted as `stale=` in OWN_PREDICT_STATUS). OWN_PREDICT_STATUS also counts the drawn own ship's step per frame
+  (`frame_steps=frames/still/mean/max`, still = a frame that did not move while the ship was faster than 800 m/s).
+  Live 1 Dec (`action_tests.py run highway`, Terran Cadet session, two clients at 150 ms, both players through
+  cluster_104's superhighway by hand, about 150 ticks inside): player 2 rode it with no reset (the 0.24 log: one every
+  second tick), player 1 with 12 (at the entry and the exit), no stale sample seen, in sync at every tick.
 - **"Entering <sector>".** The ship computer says and shows "Entering <sector>" ("Entering system" between systems)
   two seconds after each sector change; player 2 never had it. X4's script waits those two seconds in a copy that the
   player's next sector change cancels, and for player 2 the gate handed the change to the shared scripts before X4's
@@ -1682,6 +1736,27 @@ with both players in one game.
   the census equal at 1800, 3600, 5400 and 7200, the module's counts the same on both PCs.
 - **Open:** a pending "Entering" line of player 1 can still be cancelled by another player's sector change within its
   two seconds.
+
+### Accelerators by hand far from player 1 (built 1 Dec, after 0.23.0)
+
+Player report on 0.23.0: "people can't travel through an accelerator". Measured on the release's own Terran Cadet
+session (`host-x4ep1_gamestart_terran1-2p-coop`, `x4ls play --solo 1` / `--solo 2`, the same script for both: the ship
+put 5 km in front of Mars' accelerator to the Moon, throttle up, nothing else):
+
+- **X4's own player** passes the ring and is in the Moon at tick 1427. **Player 2** flew through the ring at the same
+  place and speed and stayed in Mars; nothing on its screen. The autopilot through the same accelerator worked for both
+  (its own path posts the jump), and so did player 2 in travel mode through Mars' other accelerator, 205 km from player 1.
+- Player 2's ship had **no physics body** (no collisions at all): X4 gives a ship its bodies only within 250 km of its
+  physics scene's anchor or of X4's own player (Ship slot 876). Both Terran Cadet players start in Mars, the scene is
+  anchored at player 1's zone, and that accelerator is 271 km away. A player 2..N far from player 1 in one sector had no
+  accelerator or gate trigger by hand, no collisions, and the ships around it none either.
+- **Now** (`native_gate_ship_bodies`, on by default, `lockstep_ship_bodies.h`) a ship within 250 km of any player has
+  its bodies, as near player 1, the same on every client. Live, solo runs on the release session: player 2 through the
+  accelerator by hand at tick 1435, the cockpit's jump flash and the Moon on its screen; player 3 (the 3-player session)
+  the same at 1435; player 1 as before (the rule never asked). Action test `accelerator` (`--session`: a Terran Cadet
+  session): player 2 by hand while player 1 waits 363 km away in Mars, then player 1, then both on the autopilot.
+- Not changed: X4's own player in travel mode at 1.6 km/s through Mars' second accelerator flew through without a jump
+  (with and without this module; player 2 jumps there).
 
 ### Enemies and police treat players 2..N as player 1 (built 25 Nov, after rk9)
 
@@ -1946,14 +2021,35 @@ python tools/dev/release_check.py satellite --gate-dll <dll> --players 3 --locks
 # the same on the session a hosted game of the cadet start made (the Host form's Start, x4ls host --base-start)
 python tools/dev/release_check.py satellite --gate-dll <dll> --players 2 --locks \
     --hosted <kit>/sessions/host-x4ep1_gamestart_terran1-2p-coop-<dll8>-n
+# the Terran story as a person plays it, player 2 and then player 1 (one run each, factions, 150 ms): the cadet
+# mission, the flight to a Terran sector, the story's offer taken, its first chapter; a ledger of each step
+python tools/dev/release_check.py story --gate-dll <dll> --players 2 --slots 2,1 --locks
+python tools/dev/release_check.py story --gate-dll <dll> --players 3 --slots 3 --locks
 # the chat's death lines: player 2 and player 1 killed by Xenon fighters, player 2 by the Tide in Avarice I
 python tools/dev/release_check.py death --gate-dll <dll> --players 2 --locks
 # all three; and the verdicts again from finished runs (no X4)
 python tools/dev/release_check.py all --candidate <dll> --baseline <dll>@<commit> --save ... --session ... --recipe ... --locks
-python tools/dev/release_check.py report perf|missions|satellite RUN [RUN ...]
+python tools/dev/release_check.py report perf|missions|satellite|story RUN [RUN ...] [--slot K]
 python tools/dev/release_check.py perf-logs BASE_CLIENT.log CAND_CLIENT.log [--base-run RUN --cand-run RUN]
 ```
 
+- **The Terran story** (`story`, 1 Dec, the user after 0.24: "an automated test that gets as far as I did"). The
+  player under test plays, by its own inputs and X4's autopilot: the cadet's first chapter (`rc_drive`), the rest of
+  the cadet mission (the mission bot: the distress call's fight; `god` keeps every player alive, nothing else is
+  cheated), the flight to a Terran sector (op `go`, `--to-sector`, default the Asteroid Belt beside Mars: the stock
+  offer comes at the entry into a Terran sector the player may enter), the offer "Defenders of Sol" awaited in its
+  own lists and accepted (`rc_accept`), Comm on the escorted transport as the interact menu's Comm button does it
+  (`rc_comm`: its pilot answers; closed after 10 s), then the story's first chapter (the bot). One chain (core `chain`), each
+  step begun when the one before it ended. Every client looks every 10 s (`rc_offers`, `rc_look`, `rc_where`: the
+  sector, whether its map knows it). Steps judged: cadet M1, cadet M2, travel, sector known, offer shown, offer for its
+  player only (no other client lists it), accepted (its own mission on its client only), comm (the pilot's
+  conversation started by MD on every client, no refusal row), objective (the mission's
+  objective moves on its client), Terran story M3 (Ch1 escort done), in sync (census). Each run's steps go into
+  `.local/release-check/story-ledger.json` (per players, slot and mode: the last run's steps and every run's line).
+  `all` runs it after satellite (`--skip-checks story` leaves it out). `--save <run>/saves/milestones/terran_cadet-M2-slotK.xml.gz`
+  continues a save of the cadet mission's end (a person's game) and plays the chain from the flight on (M1, M2 n/a).
+  The identity step `faction` gives a slot faction the free licences its standings hold in every factions session,
+  a continued one too: a game saved before the fix gets its Terran licences at the continue.
 - **Where it runs.** Windowed clients with disposable profiles (`x4ls play --close-when-over --never-focus`), on
   `--display 3` (default), lanes `C:/x4ls-lanes-relcheck` (default), below normal priority. `--locks` follows
   `C:/x4ls-locks/PROFILES.txt`: one `--solo` X4 takes a free slot (x4-b, x4-a, then x4-d, x4-c; client K on that
@@ -3892,6 +3988,45 @@ presentation scope on client 2: the simulation itself made none), no reveal on e
 without the look), relations unchanged; npc2_h4n (the map open, never moved; before: 71 objects apart at 6,300 across 37
 sectors) in sync through 7,601 too, so that split was the same writer: an open map's own requests. Runs on one PC
 through the proof tree (this branch with contrib/ferrite-117-four merged, for the plans), the PC's queue and slot locks.
+
+## Another player's ship in the menus: greyed out (1 Dec; two clients on one PC)
+
+Manual test of 0.24.0: "shouldn't be able to add another player's ship to a squad - can see the option, it should be
+greyed out". In coop every slot shares the player faction, so another player's slot ship is a "player-owned" ship to
+X4's menus. What they offered for it (stock menu_interactmenu.lua, menu_map.lua 9.00):
+
+- interact menu (flight target, the map's right click): "Assign" as a subordinate of the own ship (`assign`,
+  main_assignments_*: the report), the own selected ships as its subordinates (selected_assignments_*), its orders and
+  queue rows (main_orders, order, override, sync points), rename, fleet name/logo, paint, crew transfer, trade with it,
+  "Transfer to" (teleport), dock at the player, recall, arm turrets, deploy from it, comm, tow; with it among the map's
+  selected ships every order of the selection.
+- map: its Information (name box, drop cargo, weapon settings), Crew (sliders, hire), Loadout (weapon and turret
+  settings), Order queue and Standing orders tabs, editable as for an own ship.
+
+What a click did until now: orders and queue edits were refused by the replay (`slot_ship`), the trade and faction
+families' authority refused it; but the flight family's calls (self-destruct, drop cargo, weapons, turrets, drones) and
+the build/assets claims (crew, rename, sell, store, upgrade, mods) ran on another player's ship.
+
+Now (`K.other_ship_menus` in native_gate_ui_replay_core.lua, on whenever the UI replay is): the interact menu's entries
+go in inactive with "This is another player's ship." while its target or a selected ship is another slot's ship,
+except Info, guidance, encyclopedia, target/view, behaviour inspection, live stream, scan and match speed, the own
+squad's broadcast orders, and (target only) the own ships' follow / dock at / fly to it. The map's five tabs draw it
+with isplayerowned false (read-only, as X4 draws a ship that is not the player's). Safety net: the flight family's
+calls naming another slot's ship (all but a dock request's container) and the build/assets claims and Lua
+SetComponentName records naming one are refused at capture (`other_slot_ship`) and skipped at the apply by every
+client (status `other_ship=refused/skipped`). Own ships and NPC-crewed fleet ships stay as they were. Not covered: the
+comm key (INPUT_ACTION_COMM_ACTION) on another player's ship outside the menu, the map's right-click order on space
+(refused by the queue family, not greyed).
+
+Tested: gate build's synthetic tests (test_lockstep_ui_replay.h: capture refusal per call, dock request passes, skip at
+the apply for slot 1's section, slot 2's own ship runs; test_lockstep_ui_build.h), LuaJIT tests on mocked menus
+(tests/test_native_gate_ui_replay.py OtherShipMenuTests, read against the stock scripts in x4-re; test_native_gate_ui_build.py).
+Live: `tools/dev/action_tests.py other_ship_menus` (two clients on one PC at 150 ms, save_009: the interact menu on the
+other player's ship, with it selected, on the own fleet ship; the greyed "Assign" run by its handler). Run 20261201-205038
+found the target case open (X4's menu.componentSlot is an ffi struct, the check took a Lua table only; fixed). Run
+20261201-215351 passed every check for both players: 67 and 69 of 74/76 entries greyed on the other player's ship (Info,
+guidance, target, view, live stream open), 81 of 88 with it selected, 0 on the own fleet ship, the other ship without a
+commander after the greyed Assign ran anyway, in sync at all 2,020 ticks. The map's read-only tabs were not checked live.
 
 ## Not yet
 

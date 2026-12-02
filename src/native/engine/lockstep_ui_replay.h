@@ -96,6 +96,7 @@ _Static_assert(UIREP_EVENT_FIT<=UIREP_EVENT_MAX && 2u+(2u+43u)+2u+UIREP_HEAD+2u+
 #define UIREP_DOMAIN 0x5549524550315631ULL /* "UIREP1V1" */
 #define UIREP_ACTIVITY_TRAVEL 1
 #define UIREP_ACTIVITY_MAX 4
+#define UIREP_ACTIVITY_SETA 4
 #define UIREP_PLAYER_ACTIVITY 0x6ab4u
 #define UIREP_PLAYER_LAST_SHIP 0x6a30u    /* last controlled ship's runtime ID: 0x710ed0 stops travel on it */
 #define UIREP_LAST_TARGET 0x38f0a88u      /* cycling hint of the target actions, UI only; 0x3e73f0 writes it too */
@@ -585,6 +586,8 @@ static uint64_t uirep_get_ref(const unsigned char *in,uint32_t *check) {
 /* ---- travel: the two functions every activity start and stop ends in ---- */
 static int uirep_activity_valid(unsigned slot,int activity,int stop) {
     if(activity==UIREP_ACTIVITY_TRAVEL) return 1;
+    /* SETA starts for nobody: one game speed for every player (lockstep_pilot_stock.h, TOGGLE_SETA_MODE refused) */
+    if(activity==UIREP_ACTIVITY_SETA && !stop) return 0;
     /* slots 2+: the adapter below has travel, the long-range scan with lockstep_scan_long.h, the scan mode with lockstep_scan_mode.h */
     if(slot>=2) return (activity==2 && scl_armed) || (activity==3 && scm_armed);
     return activity>=(stop?0:1) && activity<=UIREP_ACTIVITY_MAX;
@@ -598,6 +601,17 @@ static int uirep_drive_active(void *ship) {
     void *drive=NULL;unsigned char active=0;
     uirep_fn.drive(ship,&drive);
     return drive && read_local((unsigned char*)drive+UIREP_DRIVE_ACTIVE,&active,1) && active;
+}
+/* lockstep_pilot_stock.h's menu hold: slot k sits at its controls (seated, not on foot, its ship and player there)
+ * with the travel activity or its ship's travel drive running. Read inside slot k's scope (its SPACE edge's replay). */
+static int (*uirep_menu_hold_test)(unsigned k);
+static int uirep_menu_hold_travel(unsigned k) {
+    if(uirep_menu_hold_test) return uirep_menu_hold_test(k);
+    if(k<2 || k>PILOT_SLOTS) return 0;
+    const pslot_slot *s=&pslots[k];int activity=0;
+    if(!s->seated || s->walking || !s->ship || !s->player || pilot_slots[k-1].dead) return 0;
+    if(!read_local(s->player+UIREP_PLAYER_ACTIVITY,&activity,4)) return 0;
+    return activity==UIREP_ACTIVITY_TRAVEL || (uirep_fn.drive && uirep_drive_active(s->ship));
 }
 /* The setter tearing a slot's travel down: 0x6d9190 posts TravelModeChargeAborted / Stopped on the singleton at once,
  * U::Player's slots 262 and 264 (0x706000) answer with 0x9fd330 while the activity still reads travel (0x710ed0 writes it
@@ -827,6 +841,19 @@ static uint64_t uirep_orders_clear2(uint64_t id,uint64_t a,uint64_t b,uint64_t c
 }
 /* ---- generic calls ---- */
 static unsigned char *uirep_component(uint64_t runtime);
+/* Another player's ship (below): a slot ship that is not slot `slot`'s own. */
+static int uirep_other_slot_ship(uint64_t runtime,unsigned slot);
+static volatile LONG64 uirep_other_ship_refused,uirep_other_ship_skipped;
+/* The generic calls whose component arguments (I, i) are the calling player's own objects: all but a dock request's
+ * container (another player's carrier may take this player's ship). Such a call that names another player's ship is
+ * refused at capture and skipped at the apply, the same on every client (the menus grey it out: native_gate_ui_replay_core.lua
+ * K.other_ship_menus; manual test of 0.24.0, another player's ship was offered as the player's own). */
+static int uirep_call_own_objects(unsigned hook) {return hook!=UIREP_H_DOCKAT && hook!=UIREP_H_DOCKREASON;}
+static int uirep_call_other_ship(const char *spec,unsigned hook,const uint64_t a[UIREP_ARGS],unsigned slot) {
+    if(!uirep_call_own_objects(hook)) return 0;
+    for(unsigned i=0;spec[i] && i<UIREP_ARGS;i++) if((spec[i]=='I' || spec[i]=='i') && a[i] && uirep_other_slot_ship(a[i],slot)) return 1;
+    return 0;
+}
 static uint64_t uirep_forward(unsigned hook,const uint64_t a[UIREP_ARGS]) {
     return uirep_fn.forward[hook](a[0],a[1],a[2],a[3],a[4],a[5],a[6],a[7]);
 }
@@ -875,6 +902,7 @@ static uint64_t uirep_call(unsigned hook,uint64_t a[UIREP_ARGS]) {
         default:break;   /* k, - */
         }
     }
+    if(!why && uirep_call_other_ship(c->spec,hook,a,pstk_capture_slot)) {why="other_slot_ship";InterlockedIncrement64(&uirep_other_ship_refused);}
     if(why) {uirep_note_refusal(uirep_hooks[hook].name,why);return 0;}
     if(!uirep_push(UIREP_OP_CALL,data,n)) return 0;
     if(c->returns==UIREP_RET_PREDICT && k>=0) {a[k]=1;return uirep_forward(hook,a);}
@@ -1072,6 +1100,8 @@ static int uirep_run_native(unsigned slot,unsigned op,const unsigned char *data,
             default:a[i]=0;break;
             }
         }
+        /* Another player's ship as one of this player's own objects: refused at capture, skipped here by every client. */
+        if(uirep_call_other_ship(c->spec,data[0],a,slot)) {InterlockedIncrement64(&uirep_other_ship_skipped);break;}
         /* A walking slot's dock request is its way out through the airlock (lockstep_pilot_death.h pvehk_*); a slot in its
          * own spacesuit gets X4's handler, as in the plain game (0 from pvehk_home_key, the tick noted). */
         if(slot>=2 && (data[0]==UIREP_H_QUICKDOCK || data[0]==UIREP_H_DOCKAT || data[0]==UIREP_H_DOCKREASON) && pvehk_home_key(slot,0xafu)) {
@@ -1133,6 +1163,13 @@ static int uirep_slot_ship(uint64_t runtime) {
     for(unsigned i=0;object && i<pilot_slot_count && i<PILOT_SLOTS;i++) if(pilot_slots[i].object==object) return 1;
     return 0;
 }
+/* The slot (1..N) whose ship the component is, 0 none. */
+static unsigned uirep_ship_slot(uint64_t runtime) {
+    unsigned char *object=runtime?uirep_component(runtime):NULL;
+    for(unsigned i=0;object && i<pilot_slot_count && i<PILOT_SLOTS;i++) if(pilot_slots[i].object==object) return i+1u;
+    return 0;
+}
+static int uirep_other_slot_ship(uint64_t runtime,unsigned slot) {unsigned s=uirep_ship_slot(runtime);return s && s!=slot;}
 static uint32_t uirep_num_orders(uint64_t ctl) {
     return uirep_num_orders_override?uirep_num_orders_override(ctl):((uint32_t(*)(uint64_t))(void*)(pnat_base+UIREP_NUM_ORDERS))(ctl);
 }
@@ -1557,11 +1594,12 @@ static int uirep_refusals_text(char *out,size_t capacity) {
 }
 static int uirep_status(char *out,size_t capacity) {
     int n=snprintf(out,capacity,"ui_replay=%s why=%s families=%x installed=%d restored=%d captured=%lld refused=%lld guard=%lld taken=%lld waits=%lld queued=%u staged=%lld "
-        "native=%lld calls=%lld lua=%lld lua_errors=%lld stale=%lld passed=%lld target_passed=%lld scope=%lld/%lld/%lld nested=%lld unavailable=%lld travel_left=%lld cine=%lld/%lld/%lld/%lld/%lld/%lld",uirep_stage_name,uirep_why,uirep_families,uirep_installed,uirep_restored,
+        "native=%lld calls=%lld lua=%lld lua_errors=%lld stale=%lld passed=%lld target_passed=%lld scope=%lld/%lld/%lld nested=%lld unavailable=%lld travel_left=%lld cine=%lld/%lld/%lld/%lld/%lld/%lld other_ship=%lld/%lld",uirep_stage_name,uirep_why,uirep_families,uirep_installed,uirep_restored,
         (long long)uirep_captured,(long long)uirep_refused,(long long)uirep_guard_refused,(long long)uirep_taken,(long long)uirep_waits,uirep_queue_count,(long long)uirep_staged_count,
         (long long)uirep_applied_native,(long long)uirep_calls_applied,(long long)uirep_applied_lua,(long long)uirep_lua_errors,(long long)uirep_stale,(long long)uirep_passed,(long long)uirep_target_passed,
         (long long)uirep_scope_start,(long long)uirep_scope_stop,(long long)uirep_scope_refused,(long long)uirep_scope_nested,(long long)uirep_unavailable,(long long)uirep_travel_left,
-        (long long)uirep_cine_calls[0],(long long)uirep_cine_calls[1],(long long)uirep_cine_calls[2],(long long)uirep_cine_calls[3],(long long)uirep_cine_calls[4],(long long)uirep_cine_repeats);
+        (long long)uirep_cine_calls[0],(long long)uirep_cine_calls[1],(long long)uirep_cine_calls[2],(long long)uirep_cine_calls[3],(long long)uirep_cine_calls[4],(long long)uirep_cine_repeats,
+        (long long)uirep_other_ship_refused,(long long)uirep_other_ship_skipped);
     if(n>0 && (size_t)n<capacity && (uirep_families&UIREP_FAMILY_QUEUE))
         n+=snprintf(out+n,capacity-(size_t)n," queue=%lld/%lld/%lld creates=%lld mapped=%lld moved=%lld",(long long)uirep_q_captured,(long long)uirep_q_calls,
             (long long)uirep_q_skipped,(long long)uirep_q_creates,(long long)uirep_q_mapped,(long long)uirep_q_moved);

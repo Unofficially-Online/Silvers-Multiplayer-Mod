@@ -533,7 +533,22 @@ static void test_region_camera(void) {
                 assert(pos[0]==7 && rc_effect_policy_standin==2);
                 VirtualFree(code,0,MEM_RELEASE);}
             {void *zone=test_rcp_zone_a;memcpy(test_rcp_part_a+0x70,&zone,8);}
-            assert(rc_stub_calls[RC_EFFECT_CAMERA_CALL]==calls_before+11);
+            /* view point 1's sector (sector_a) shared with a seated player 2..N (ship_a there; slots 2, 3 and 8): another
+             * object's effect there answers its own position; that player in another sector (ship_b): X4's */
+            {   const LONG64 shared=rc_effect_policy_shared,native=test_rcp_effect_calls;
+                for(unsigned k=2;k<=PILOT_SLOTS;k++) pslots[k].seated=0;
+                for(unsigned i=0;i<3;i++) {
+                    const unsigned k=own_slots[i];pslots[k].seated=1;pslots[k].ship=test_rcp_ship_a;
+                    memset(pos,0,sizeof(pos));assert(rc_effect_camera(NULL,pos,frame,test_rcp_part_a)==pos && pos[0]==100 && pos[3]==103);
+                    pslots[k].seated=0;
+                }
+                assert(rc_effect_policy_shared==shared+3 && test_rcp_effect_calls==native);
+                pslots[2].seated=1;pslots[2].ship=test_rcp_ship_b;memset(pos,0,sizeof(pos));
+                assert(rc_effect_camera(NULL,pos,frame,test_rcp_part_a)==pos && pos[0]==-1 && test_rcp_effect_calls==native+1);
+                pslots[2].ship=test_rcp_ship_a;
+                assert(rc_effect_camera(NULL,pos,NULL,test_rcp_part_a)==pos && test_rcp_effect_calls==native+2);   /* no frame */
+                pslots[2].seated=0;assert(rc_effect_policy_shared==shared+3);}
+            assert(rc_stub_calls[RC_EFFECT_CAMERA_CALL]==calls_before+16);
             memcpy(pslots,kept,sizeof(kept));rc_get_offset_native=NULL;rc_effect_native=NULL;rc_effect_policy_own=rc_effect_policy_standin=0;
         }
         /* UniverseFrameUpdate's controllable: view point 2 on odd ticks. */

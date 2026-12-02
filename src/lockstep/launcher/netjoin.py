@@ -10,11 +10,14 @@ others, then the host's public address; the address that took the check-in is th
 
 A LAN game (a long invite code, an address, a LAN game without a code): the host's lobby admits this PC, names the
 session files its file service offers (netfiles.py), and sends the start on the same connection. A joiner with the
-host's own playtest kit needs no download."""
+host's own playtest kit needs no download, and neither does a joiner that keeps the host's session save already (the same
+SHA-256: JoinJob.have_already)."""
+import os
 from pathlib import Path
+import shutil
 
 from . import game as x4game   # "game" is the joined game in this module
-from . import lobby, netdropin, netfiles, netkit, netlan, netplay
+from . import lobby, netdropin, netfiles, netkit, netlan, netplay, netprep, session
 
 ANSWER_WAIT_S = 10            # the host's lobby answers a hello within this
 ONE_ADDRESS_TIMEOUT_S = 8     # a typed address or an invite code may be across the internet or a VPN
@@ -26,7 +29,27 @@ LOOP_S = 0.2
 class JoinJob(netplay.Job):
     """One joined game, from the code or address to the end of its session."""
 
+    # the page's progress as the joiner's step on the host's page (netplay.StepSender)
+    STEP_OF = {'download': 'download', 'overlay': 'overlay', 'session': 'x4'}
+
+    def tell_step(self, what, done=None, amounts=None, why=None):
+        sender = getattr(self, 'step_sender', None)
+        if sender is not None:
+            sender.put(what, done, amounts, why)
+
+    def progress(self, what, done):
+        super().progress(what, done)
+        if what in self.STEP_OF:
+            self.tell_step(self.STEP_OF[what], done, getattr(self, 'step_bytes', None) if what == 'download' else None)
+
+    def failing(self, lines):
+        """The host's page says why this join failed (the step left with: netplay.away_rows)."""
+        why = ' '.join(str(line) for line in lines if line)[:netplay.STEP_WHY_MAX]
+        self.leave_step = {'what': 'error', 'why': why or 'the join failed'}
+        self.tell_step('error', why=why or 'the join failed')
+
     def run(self):
+        netprep.stop(self.config.kit, 'a game is joined', log=self.flow.log, check=self.check)   # no capture beside a game
         kind, value, entry = self.flow.join_plan(self.request)
         if kind == 'invalid':
             raise netplay.JobFailed(value)
@@ -62,6 +85,10 @@ class JoinJob(netplay.Job):
                 'players_max': int(info.get('players_max') or 0), 'beat': 'lobby',
                 'network': {'mode': str(info.get('mode') or '') or None}}
         self.on_end(lambda: self.leave(game))
+        self.step_sender = netplay.StepSender(lambda step: master.step(game['game_id'], game['ticket'], step),
+                                              netplay.master_error_types(self.net), self.flow.log)
+        self.tell_step('lookup')
+        self.flow.game_seen(game['game_id'], game['slot'], game['players_max'], 'join')
         game['heartbeat'] = netplay.Heartbeat(master, game['game_id'], game['ticket'], netplay.master_error_types(self.net),
                                               self.flow.log, state=lambda: (game['beat'], 0))
         self.flow.copy_text = code or ''
@@ -108,7 +135,9 @@ class JoinJob(netplay.Job):
         for attempt in range(JOIN_FILE_TRIES):
             self.check()
             try:
-                joined = master.join(game_id, self.config.release, code=code)
+                key = self.flow.name_key()
+                joined = (master.join(game_id, self.config.release, code=code, name_key=key) if key
+                          else master.join(game_id, self.config.release, code=code))
             except errors as error:
                 raise netplay.JobFailed('The game cannot be joined:', netplay.error_why(error)) from None
             ticket = str((joined or {}).get('ticket') or '')
@@ -133,7 +162,7 @@ class JoinJob(netplay.Job):
             spec = files[name]
             size = int(spec.get('size') or 0)
             dest = folder / name
-            if not (dest.is_file() and netkit.sha256_file(dest) == spec.get('sha256')):
+            if not (dest.is_file() and netkit.sha256_file(dest) == spec.get('sha256')) and not self.have_already(name, spec, dest):
                 self.show('preparing', f'Downloading the session from the master server ({total >> 20} MB)...',
                           progress={'what': 'download', 'done': before / total})
                 try:
@@ -143,6 +172,27 @@ class JoinJob(netplay.Job):
                     raise netplay.JobFailed(f'The download of {name} failed:', netplay.error_why(error)) from None
             before += size
         return self.checked_session(folder, files)
+
+    def have_already(self, name, spec, dest):
+        """The host's session save is one this PC keeps already (the same SHA-256: a ready-made session both kits
+        shipped or kept, a session this PC made or joined before): it is linked or copied from there, no download. True
+        when dest is that file now."""
+        if name != netkit.SESSION_SAVE:
+            return False
+        found = netkit.local_save(self.config.kit, spec.get('sha256'))
+        if found is None or found.resolve() == dest.resolve():
+            return False
+        dest.unlink(missing_ok=True)
+        try:
+            os.link(found, dest)
+        except OSError:
+            shutil.copyfile(found, dest)
+        if netkit.sha256_file(dest) != spec.get('sha256'):
+            dest.unlink(missing_ok=True)
+            return False
+        self.flow.log(f'netplay: the host\'s session save is this PC\'s already ({found.parent.name}): no download')
+        self.show('preparing', 'This PC has the host\'s session already: no download.', progress={'what': 'download', 'done': 1.0})
+        return True
 
     def checked_session(self, folder, expected):
         recipe = netkit.check_session_files(folder, netkit.sha256_file(self.config.kit.gate_dll), expected)
@@ -159,7 +209,11 @@ class JoinJob(netplay.Job):
         installed = self.flow.backend.installed_dlcs()
         used = x4game.save_dlcs(save) if installed is not None else None
         if used is None:
+            self.flow.log('netplay: DLC check skipped: %s' % ('this PC\'s X4 installation not found' if installed is None
+                                                              else 'the session save names no DLCs'))
             return
+        self.flow.log('netplay: DLC check: the host\'s game %s, this PC %s' % (
+            ','.join(sorted(used)) or '-', ','.join(sorted(installed)) or '-'))
         missing, extra, other = x4game.dlc_mismatch(used, installed)
         if missing:
             raise netplay.JobFailed(f'The host\'s game uses DLC this PC does not have: {x4game.dlc_names(missing)}.',
@@ -179,9 +233,11 @@ class JoinJob(netplay.Job):
 
     def ready(self, game):
         try:
-            game['master'].ready(game['game_id'], game['ticket'])
+            game['master'].ready(game['game_id'], game['ticket'],
+                                 pings=netplay.site_pings(game['master'], self.net, self.flow.log))
         except netplay.master_error_types(self.net) as error:
             raise netplay.JobFailed('The master server did not take this player as ready:', netplay.error_why(error)) from None
+        self.tell_step('ready')
 
     def wait_for_master_start(self, game, files, hint):
         errors = netplay.master_error_types(self.net)
@@ -208,7 +264,7 @@ class JoinJob(netplay.Job):
             players = netplay.player_rows(answer)
             ready = sum(1 for row in players if row['ready'])
             last = ('You join the game once it runs (a drop-in slot).' if game.get('late')
-                    else 'The game loads when every player is ready.')
+                    else waiting_line(players, files.players - len(game.get('open') or ())))
             self.show('waiting', f'Joined {game["name"]} as player {game["slot"]} of {files.players}.',
                       f'{len(players)} of {files.players} players here, {ready} ready.',
                       last, code=game['code'] or None, host=False,
@@ -225,7 +281,9 @@ class JoinJob(netplay.Job):
                       f'{start["port"]}, ' + ('a drop-in join' if game.get('late') else f'load at {start["load_at"]}'))
         return netplay.SessionStart(slot=game['slot'], clients=files.players, relay_host=relay_host, port=start['port'],
                                     token=start['token'], arm_at=start['load_at'], overlay=files.overlay,
-                                    snapshot=files.snapshot, mode=start['mode'], late=bool(game.get('late')))
+                                    snapshot=files.snapshot, mode=start['mode'], late=bool(game.get('late')),
+                                    adaptive=not game.get('late') and netplay.start_adaptive(start, files.overlay),
+                                    window=start.get('window'))
 
     def relay_address(self, start, game, hint):
         """Relay mode: the master's relay. Direct mode: the host's address that takes this PC's check-in."""
@@ -251,8 +309,15 @@ class JoinJob(netplay.Job):
         game['left'] = True
         if game.get('heartbeat') is not None:
             game['heartbeat'].stop()
+        sender = getattr(self, 'step_sender', None)
+        if sender is not None:
+            sender.stop()
+        step = getattr(self, 'leave_step', None)
         try:
-            game['master'].leave(game['game_id'], game['ticket'])
+            if step:
+                game['master'].leave(game['game_id'], game['ticket'], step=step)
+            else:
+                game['master'].leave(game['game_id'], game['ticket'])
         except netplay.master_error_types(self.net) as error:
             self.flow.log(f'netplay: leaving the game at the master failed: {netplay.error_why(error)}')
 
@@ -271,7 +336,9 @@ class JoinJob(netplay.Job):
                 self.leave(game)
             game['beat'] = 'session'   # what the heartbeat tells the master from now on
             watch = game.get('watch')
-            players = netplay.player_rows(watch.latest() if watch else None, game.get('players') or [])
+            latest = watch.latest() if watch else None
+            self.flow.lobby_news(latest)
+            players = netplay.player_rows(latest, game.get('players') or [])
             first = ('You left the session; it goes on for the others.' if game.get('left')
                      else f'You are player {start.slot} of {start.clients}' + (', joined while it runs.' if start.late else '.'))
             self.show('session', first, session_line(start), code=game.get('code') or None, host=False,
@@ -295,6 +362,7 @@ class JoinJob(netplay.Job):
         sock, lines, game, files = joined
         self.install(files)
         lobby.send(sock, {'ready': True})
+        self.tell_step('ready')
         start = self.wait_for_lan_start(lines, game, files)
         sock.close()
         self.flow.begin_session(start)
@@ -312,7 +380,11 @@ class JoinJob(netplay.Job):
         except OSError as error:
             raise netplay.JobFailed(f'Could not reach the host at {first[0]}:{first[1]}.', str(error)[:netplay.LINE_MAX_CHARS]) from None
         self.on_end(sock.close)
+        self.on_end(lambda: self.lan_leaving(sock))
         hello = {'join': 1, 'release': self.config.release, 'kit': self.config.kit.kit_id, 'token': target.token or None}
+        key = self.flow.name_key()
+        if key:   # a continued game's host gives this player its saved slot (netlan.GameHost.admit)
+            hello['name_key'] = key
         try:
             lines, answer = netlan.ask(sock, hello, ANSWER_WAIT_S)
         except OSError as error:
@@ -323,10 +395,21 @@ class JoinJob(netplay.Job):
             self.refused(answer, sock, address, tcp_port)
             return None
         game = self.admitted(answer, address)
+        self.step_sender = netplay.StepSender(lambda step: lobby.send(sock, {'step': step}), (OSError,), self.flow.log,
+                                              inline=True)
         files = self.lan_session(answer, game, address)
         if not 2 <= game['slot'] <= files.players:
             raise netplay.JobFailed(f'The host gave slot {game["slot"]}, which this session does not have.')
         return sock, lines, game, files
+
+    def lan_leaving(self, sock):
+        """Before the LAN host's connection closes: why (X4's restart, an error), for the host's page."""
+        step = getattr(self, 'leave_step', None)
+        if step and getattr(self, 'step_sender', None) is not None:
+            try:
+                lobby.send(sock, {'step': step})
+            except OSError:
+                pass
 
     def refused(self, answer, sock, address, tcp_port):
         """A refusal; one that names a code is a master game: joined by its code, this host's address first."""
@@ -366,7 +449,7 @@ class JoinJob(netplay.Job):
             spec = files[name]
             size = int(spec.get('size') or 0)
             dest = folder / name
-            if not (dest.is_file() and netkit.sha256_file(dest) == spec.get('sha256')):
+            if not (dest.is_file() and netkit.sha256_file(dest) == spec.get('sha256')) and not self.have_already(name, spec, dest):
                 self.show('preparing', f'Downloading the session from the host ({total >> 20} MB)...',
                           progress={'what': 'download', 'done': before / total})
                 try:
@@ -396,7 +479,7 @@ class JoinJob(netplay.Job):
                 raise netplay.Cancelled()
             here = len(players) or '?'
             self.show('waiting', f'Joined {game["address"]} as player {game["slot"]} of {files.players}.',
-                      f'{here} of {files.players} players are here.', 'The game loads when every player is ready.',
+                      f'{here} of {files.players} players are here.', waiting_line(players, files.players),
                       host=False, network=game['network'], players=players, slot=game['slot'])
             self.sleep(LOOP_S)
 
@@ -410,7 +493,8 @@ class JoinJob(netplay.Job):
             raise netplay.JobFailed('The host\'s start is not one this launcher can use.')
         # the address this PC reached the host's lobby at is the one its relay answers on (the host binds every one)
         return netplay.SessionStart(slot=slot, clients=files.players, relay_host=game['address'], port=port, token=token,
-                                    arm_at=arm_at, overlay=files.overlay, snapshot=files.snapshot, mode='lan')
+                                    arm_at=arm_at, overlay=files.overlay, snapshot=files.snapshot, mode='lan',
+                                    adaptive=session.adaptive_window(files.overlay))
 
 
 def byte_progress(job, what, before, total, size):
@@ -424,9 +508,17 @@ def byte_progress(job, what, before, total, size):
             done = numbers[0] * size
         else:
             done = numbers[0] if numbers else 0
+        job.step_bytes = (int(min(before + done, total)), int(total))   # the joiner's step: "12 of 25 MB"
         job.progress(what, (before + done) / total)
         job.check()
     return report
+
+
+def waiting_line(players, present):
+    """A joiner's last line while it waits: the host starts the game (1 Dec: a full game waits for the host's Start)."""
+    if players and len(players) >= present and all(row['ready'] for row in players):
+        return 'Waiting for the host to start.'
+    return 'The game loads once every player is ready and the host starts it.'
 
 
 def session_line(start):

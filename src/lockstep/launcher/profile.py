@@ -64,7 +64,8 @@ def profile_dir(profile, root=None):
 
 
 # Render-only settings turned down for unattended soaks (--fast): more frames per second means more
-# admitted ticks per second. Detail distances (lodfactor, effectdistance) stay at 1.0 because they can
+# admitted ticks per second. Detail distances (lodfactor, effectdistance) stay at 1.0: effectdistance decides which effect
+# objects the simulation creates (ownsettings.SESSION_CONFIG), lodfactor only the drawn detail; both
 # change what the simulation does; every client gets identical settings either way.
 FAST = {'gfxquality': 0, 'shaderquality': 0, 'shadows': 0, 'softshadows': 'false', 'ssao': 0, 'glow': 0, 'uiglow': 0,
         'distortion': 'false', 'ssr': 'false', 'texturequality': 'low', 'chromaticaberration': 'false', 'volumetric': 0,
@@ -75,7 +76,10 @@ def config_xml(width, height, fast=False, borderless=False):
     """borderless: X4's borderless window (it fills the screen and cannot be resized: a resize reloads X4's UI).
     X4's own option "confine mouse" is off: a test client that has the focus does not keep the cursor inside its window."""
     extra = ''.join(f'<{k}>{v}</{k}>' for k, v in FAST.items()) if fast else ''
-    return ('<?xml version="1.0"?><root><autosave>false</autosave><uisafemode>false</uisafemode>'
+    # stopshipinmenu: the session's (it enters the replayed control path's settings fingerprint, so every client holds
+    # one value) is off, X4's own default being on: a menu does not stop a player's ship or end its travel mode (0.24
+    # report, 1 Dec: a player who plays with it off saw the map end its travel drive). ownsettings.FORCED the same.
+    return ('<?xml version="1.0"?><root><autosave>false</autosave><uisafemode>false</uisafemode><stopshipinmenu>false</stopshipinmenu>'
             f'<fullscreen>false</fullscreen><borderless>{"true" if borderless else "false"}</borderless><res_width>{width}</res_width>'
             f'<res_height>{height}</res_height><antialiasing>0</antialiasing><vsync>false</vsync><confinemouse>false</confinemouse>{extra}</root>\n')
 
@@ -95,6 +99,19 @@ def client_settings(spec, client):
     return items
 
 
+def test_own_profile(spec, client):
+    """X4LS_TEST_OWN_PROFILE (test only): a folder every test client imports its settings from as a player's start does
+    (ownsettings.py), or 'K=DIR;K2=DIR2' per client. None for a client without one: test clients import nothing."""
+    for part in (spec or '').split(';'):
+        head, sep, body = part.partition('=')
+        if sep and head.strip().isdigit():
+            if int(head) == client:
+                return body.strip() or None
+        elif part.strip():
+            return part.strip()
+    return None
+
+
 def with_settings(text, items):
     """config.xml text with each (key, value): an element replaced where it is, else added before </root>."""
     for key, value in items:
@@ -106,7 +123,11 @@ def with_settings(text, items):
 
 
 def content_xml(extension_ids):
-    rows = ''.join(f'<extension id="{name}" enabled="true" />' for name in extension_ids)
+    """The profile's extensions: the given ones on, and the official ones no client runs off (game.NOT_IN_VIEWS: X4
+    turns on an extension its content.xml does not name, wherever X4 finds it)."""
+    from .game import NOT_IN_VIEWS
+    rows = ''.join(f'<extension id="{name}" enabled="true" />' for name in extension_ids if name not in NOT_IN_VIEWS)
+    rows += ''.join(f'<extension id="{name}" enabled="false" />' for name in sorted(NOT_IN_VIEWS))
     return f'<?xml version="1.0"?><content>{rows}</content>\n'
 
 
@@ -171,15 +192,42 @@ def remove_tree(path):
         shutil.rmtree(path, onerror=_writable_again)
 
 
-def prepare(profile, extension_ids, width=1280, height=720, snapshot=None, root=None, fast=False, borderless=False, settings=()):
-    """Fresh profile: windowed config, autosave and protected UI off, optional snapshot; settings: client_settings()."""
+FIND_OWN = 'find'   # prepare(own=FIND_OWN): the player's own profile (ownsettings.own_profile), for the real profiles only
+last_note = ''      # what the last prepare() imported (ownsettings.apply's note), for the caller's log
+
+
+def own_source(own, root=None):
+    """The folder prepare(own=...) imports from: a path as given; FIND_OWN the player's own profile, only for the real
+    profiles (root None) and while X4LS_OWN_SETTINGS allows it; None for no import."""
+    from . import ownsettings
+    if own is None or not ownsettings.enabled():
+        return None
+    if own == FIND_OWN:
+        return ownsettings.own_profile() if root is None else None
+    return Path(own) if Path(own).is_dir() else None
+
+
+def prepare(profile, extension_ids, width=1280, height=720, snapshot=None, root=None, fast=False, borderless=False, settings=(),
+            own=None):
+    """Fresh profile: windowed config, autosave and protected UI off, optional snapshot; settings: client_settings().
+    own: a player path's own X4 profile (FIND_OWN: found, or a folder) whose window, graphics, sound and control settings
+    are copied in (ownsettings.py); last_note says what came over."""
+    global last_note
+    from . import ownsettings
     path = profile_dir(profile, root)
     if root is None:
         refuse_in_use(profile)   # the real profiles only: a test's own folder has no X4 on it
+    source = own_source(own, root)
+    kept = ownsettings.remember(path, source) if source and path.is_dir() else {}
     if path.exists():
         remove_tree(path)
     (path / 'save').mkdir(parents=True)
     (path / 'config.xml').write_text(with_settings(config_xml(width, height, fast, borderless), settings))
+    last_note = ''
+    if source:
+        last_note = ownsettings.apply(path, source, kept, settings)
+    elif own is not None:
+        last_note = 'own settings: none (no own X4 profile found, or X4LS_OWN_SETTINGS=0)'
     (path / 'content.xml').write_text(content_xml(extension_ids))
     if snapshot:
         shutil.copyfile(snapshot, path / 'save' / SNAPSHOT_SLOT)

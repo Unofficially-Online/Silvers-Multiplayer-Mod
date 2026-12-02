@@ -31,9 +31,12 @@ TICK_RATES = (60, 40, 30, 20)        # the relay's --tick-hz choices
 LOOKAHEAD_MAX = 8                    # the relay's --lookahead bound
 SETS_MAX = 1024
 SET_TEXT_MAX = 512
-# Settings a master relay cannot serve: an adaptive window is protocol 5 (relay --adaptive), wire crypto needs a key
-# file and peer links an extension; the relay command has none of these, so the clients and the relay would disagree.
+# Settings a master relay cannot serve: wire crypto needs a key file and peer links an extension; the relay command has
+# neither, so the clients and the relay would disagree. The adaptive window (protocol 5, relay --adaptive) it runs when
+# the host asks for it (create_game adaptive: true, a release of 1 Dec or later) for a game without drop-in slots, and
+# says so in the start (relay.adaptive), which is what the players' configs follow (netplay.start_adaptive).
 UNSERVED = ('native_gate_wire_crypto', 'native_gate_peer_window')
+DROP_IN_DEFAULT_RTT_MS = 150         # a drop-in game's window when nobody measured the site (session.window_for_rtt)
 DONE_GRACE_S = 10                    # after the session's last tick the clients get their last permits, then the relay ends
 FALLBACK_DEFAULTS = {'native_gate_tick_hz': 30, 'native_gate_lookahead': 1}
 
@@ -53,6 +56,8 @@ class RelaySettings:
     ticks: int          # the relay's --ticks: the pilot window's end + session.PLAY_TAIL_TICKS, as x4ls play and serve
     tick_hz: int
     lookahead: int
+    adaptive: bool = False   # relay --adaptive (session.adaptive_relay_args); the start says so
+    measured: bool = False   # a drop-in game whose host asked: the server sets lookahead from the pings (start.lookahead)
 
     @property
     def present(self):
@@ -98,9 +103,10 @@ def int_setting(sets, key, allowed):
     return int(text)
 
 
-def recipe_settings(data, players_max, open_slots):
+def recipe_settings(data, players_max, open_slots, adaptive=False):
     """The relay settings of an uploaded play-recipe.json (bytes), for a game registered with `players_max` slots and
-    `open_slots`. RecipeError says why a recipe cannot run on the master's relay."""
+    `open_slots`; adaptive: the host asked for the adaptive window. RecipeError says why a recipe cannot run on the
+    master's relay."""
     try:
         recipe = json.loads(data.decode('utf-8'))
     except (UnicodeDecodeError, ValueError, RecursionError):
@@ -128,12 +134,21 @@ def recipe_settings(data, players_max, open_slots):
     for key in UNSERVED:
         if set_value(sets, key) not in (None, 'false', 'nil'):
             raise RecipeError(f'{key} needs a relay option the master does not run')
-    if set_value(sets, 'native_gate_lookahead') == 'adaptive':
-        raise RecipeError('an adaptive window (protocol 5) cannot use the master\'s relay')
     tick_hz = int_setting(sets, 'native_gate_tick_hz', TICK_RATES)
+    # A drop-in game is protocol 4 (hot join), a mixed Windows/Linux one has no protocol 5 in the Linux gate, and a fixed
+    # window the recipe sets is what its clients run: the host's request is then not taken (its players' configs follow
+    # the start, which does not say adaptive).
+    recipe_window = set_value(sets, 'native_gate_lookahead')
+    fixed_only = bool(opened) or bool(recipe.get('mixed_platform'))
+    if recipe_window == 'adaptive' and fixed_only:
+        raise RecipeError('an adaptive window needs a game without drop-in slots on one platform')
+    if recipe_window == 'adaptive' or (adaptive and recipe_window is None and not fixed_only):
+        return RelaySettings(players=players, open_slots=(), ticks=window[1] + session.PLAY_TAIL_TICKS, tick_hz=tick_hz,
+                             lookahead=session.ADAPTIVE_KMAX, adaptive=True)
     lookahead = int_setting(sets, 'native_gate_lookahead', range(1, LOOKAHEAD_MAX + 1))
     return RelaySettings(players=players, open_slots=tuple(sorted(set(opened))),
-                         ticks=window[1] + session.PLAY_TAIL_TICKS, tick_hz=tick_hz, lookahead=lookahead)
+                         ticks=window[1] + session.PLAY_TAIL_TICKS, tick_hz=tick_hz, lookahead=lookahead,
+                         measured=bool(adaptive and opened and recipe_window is None and not recipe.get('mixed_platform')))
 
 
 def relay_command(settings, port, token, run_dir, bind, addresses, allow_file, stall_drop_s=session.PLAY_STALL_DROP_S,
@@ -142,6 +157,7 @@ def relay_command(settings, port, token, run_dir, bind, addresses, allow_file, s
     drop), then --allow-file, and for open slots serve's drop-in arguments."""
     play = session.Options(clients=settings.players, overlay=Path('play-recipe.json'), snapshot=Path('snapshot'),
                            ticks=settings.ticks, tick_hz=settings.tick_hz, lookahead=settings.lookahead, play=True,
+                           adaptive=settings.adaptive,
                            stall_drop_ms=1000 * stall_drop_s, port=port,
                            remote_slots=tuple(range(1, settings.players + 1)), bind=bind, allow_from=tuple(addresses))
     command = session.relay_command(play, port, token, Path(run_dir))

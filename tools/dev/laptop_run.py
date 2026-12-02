@@ -1804,6 +1804,8 @@ def main(argv=None):
     common(p)
     job_options(p)
     p.add_argument('--clients', type=int, default=1, help='the X4 it starts there (for the memory check; default 1)')
+    p.add_argument('--env', action='append', default=[], metavar='KEY=VALUE',
+                   help='an X4LS_* variable for the command there (repeatable), e.g. X4LS_OWN_PROFILE=C:/x4mp/own')
     p.add_argument('extra', nargs='+', help='the x4ls command and its arguments (after --)')
     p = sub.add_parser('vanilla', help='plain X4 there for comparison: no extension of ours, no gate (see vanilla_main)')
     common(p)
@@ -1857,8 +1859,13 @@ def main(argv=None):
     if args.command in ('perf', 'play') and args.lanes == LANES:
         args.lanes = laptop.free_lanes(args.lanes)   # the default only: lanes named by the caller are used as given
     if args.command == 'x4ls':
-        return laptop.job('x4ls', list(args.extra), args.clients, 'x4ls-%s' % args.extra[0],
-                          env={'X4LS_FIRST_PROFILE': str(first_profile_for(args.profiles))})
+        env = {'X4LS_FIRST_PROFILE': str(first_profile_for(args.profiles))}
+        for item in args.env:
+            key, sep, value = item.partition('=')
+            if not sep or not key.startswith('X4LS_'):
+                raise SystemExit('--env takes X4LS_NAME=VALUE, not %r' % item)
+            env[key] = value
+        return laptop.job('x4ls', list(args.extra), args.clients, 'x4ls-%s' % args.extra[0], env=env)
     if args.command == 'vanilla':
         view = args.view or 'C:\\x4ls-lanes-vanilla-%s\\c1' % time.strftime('%Y%m%d-%H%M%S')
         extra = {'snapshot': args.snapshot, 'profile': args.profile, 'view': view, 'minutes': args.minutes, 'settle_s': args.settle_s,

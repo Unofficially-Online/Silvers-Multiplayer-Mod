@@ -203,5 +203,60 @@ class Helper(unittest.TestCase):
         self.assertFalse(rows[7].selectable())
 
 
+class FixSteam(unittest.TestCase):
+    """steamplay.fix_steam (the removal, helper.pyw --fix-steam) with a stand-in Steam setup: Steam is closed when
+    something is left, started again afterwards, and the player is told what to clear when it cannot be closed."""
+
+    class Setup:
+        def __init__(self, left, running):
+            self.left, self.running = left, running
+
+        def undo(self):
+            if self.left and self.running[0]:
+                return False
+            self.left = []
+            return True
+
+        def leftovers(self):
+            return list(self.left)
+
+    def test_nothing_left_needs_no_steam_shutdown(self):
+        calls = []
+        done = steamplay.fix_steam('K', setup=self.Setup([], [True]), shutdown=lambda log: calls.append('shut'),
+                                   restart=lambda log: calls.append('start'), tell=calls.append)
+        self.assertEqual((done, calls), (True, []))
+
+    def test_steam_is_closed_cleaned_and_started_again(self):
+        running, calls = [True], []
+
+        def shutdown(log):
+            calls.append('shut')
+            running[0] = False
+            return True
+        done = steamplay.fix_steam('K', setup=self.Setup([('c', 'play')], running), shutdown=shutdown,
+                                   restart=lambda log: calls.append('start'), tell=calls.append)
+        self.assertEqual((done, calls), (True, ['shut', 'start']))
+
+    def test_a_steam_that_does_not_close_is_tried_twice_then_the_player_is_told(self):
+        calls, told = [], []
+        done = steamplay.fix_steam(Path('K'), setup=self.Setup([('c', 'play')], [True]),
+                                   shutdown=lambda log: calls.append('shut') or False,
+                                   restart=lambda log: calls.append('start'), tell=told.append)
+        self.assertEqual((done, calls), (False, ['shut', 'shut']))
+        self.assertEqual(len(told), 1)
+        self.assertIn('Launch options', told[0])
+        self.assertIn(str(Path('K') / 'python' / 'pythonw.exe'), told[0])
+        # a silent removal (msiexec /qn): no message box
+        self.assertFalse(steamplay.fix_steam('K', setup=self.Setup([('c', 'play')], [True]), shutdown=lambda log: False,
+                                             restart=lambda log: None, tell=None))
+
+    def test_the_removal_log_never_fails(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            log = steamplay.removal_log(Path(tmp) / 'removal.log')
+            log('steam: closed')
+            self.assertIn('steam: closed', (Path(tmp) / 'removal.log').read_text(encoding='utf-8'))
+            steamplay.removal_log(Path(tmp) / 'missing' / 'x.log')('nothing happens')
+
+
 if __name__ == '__main__':
     unittest.main()

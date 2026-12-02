@@ -66,7 +66,7 @@ def lua_client():
         R=new_session({mask=(extra and extra.mask) or 4096+8192+4})
         return X4LAN_UI_BUILD_CORE.session{gate=gate,C=C,env=env,log=log,mask=(extra and extra.mask) or 4096+8192+4,replay=R,own_slot=1,
           notify=function(text) notices[#notices+1]=text end,local_mark=extra and extra.local_mark,script=extra and extra.script,fund=extra and extra.fund,
-          menus=function() return MENUS end}
+          slot_ships=extra and extra.slot_ships,menus=function() return MENUS end}
       end
     ''')
     return lua, lua.globals()
@@ -186,6 +186,32 @@ class CoreTests(unittest.TestCase):
         lua.execute("BUILD_ADD=0;BUILD_WHY='factions';env.SetComponentName(make_id('100'),'Two');BUILD_ADD=nil")
         self.assertTrue(any('UI_BUILD_REFUSED tick=- op=SetComponentName why=factions' in line for line in uirep.values(g.logs)))
         self.assertEqual(len(uirep.values(g.notices)), 1)
+
+    def test_another_players_ship_is_never_renamed(self):
+        """Slot 2's ship (300) on slot 1's client: the rename is refused at capture (a row and the info line, nothing in the
+        batch); a record that names it in slot 1's batch anyway is skipped at the apply, slot 2's own rename of it runs.
+        lockstep_ui_build.h uibuild_other_ship does the same for the claimed calls (test_lockstep_ui_build.h)."""
+        lua, g = lua_client()
+        lua.execute("B=new_build{slot_ships=function() return {['200']=1,['300']=2} end}")
+        lua.execute("env.SetComponentName(make_id('300'),'Mine now');env.SetComponentName(make_id('100'),'Fleet')")
+        self.assertEqual(len(uirep.values(g.build_added)), 1)   # the fleet ship's only
+        self.assertFalse(lua.eval("X4LAN_UI_BUILD_CORE.other_ship({env=env,slot_ships=function() return {['5001']=1} end},make_id('5001'),1)"))   # the own one
+        self.assertTrue(any('op=SetComponentName why=other_slot_ship' in line for line in uirep.values(g.logs)))
+        self.assertEqual(len(uirep.values(g.notices)), 1)
+        lua.execute(r'''
+          hex=assert(X4LAN_UI_REPLAY_CORE.encode_call({make_id('300'),'Renamed'},2,R.ctx))
+          PARTS={aa=1}
+          STEPS={{'lua',3,hex},{'done','batch seq=0 records=1'}}
+          DUE={[60]='1:80:aa'}
+          R.apply(60)
+          STEPS={{'lua',3,hex},{'done','batch seq=1 records=1'}}
+          DUE={[61]='2:80:aa'}
+          R.apply(61)
+        ''')
+        self.assertEqual(uirep.values(g.lua_done), ['1:0', '2:1'])
+        self.assertEqual(uirep.values(g.stock_calls), ['SetComponentName:300/Renamed'])
+        self.assertTrue(any('skipped=other_slot_ship' in line for line in uirep.values(g.logs)))
+        self.assertFalse(lua.eval("X4LAN_UI_BUILD_CORE.other_ship({},make_id('300'),1)"))   # without the slots: no ship
 
     def test_a_commit_scope_wraps_the_stock_menus_and_restores_the_globals(self):
         lua, g = lua_client()

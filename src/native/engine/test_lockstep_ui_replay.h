@@ -124,7 +124,8 @@ static void test_ui_replay_section(void) {
     s[3]=0;assert(!uirep_section_ok(2,s,8,&c,&why));s[3]=1;
     s[4]=9;assert(!uirep_section_ok(2,s,8,&c,&why) && !strcmp(why,"ui_op"));s[4]=UIREP_OP_ACTIVITY_START;
     s[6]=4;assert(!uirep_section_ok(2,s,8,&c,&why) && !strcmp(why,"ui_activity"));      /* SETA on slot 2 */
-    assert(uirep_section_ok(1,s,8,&c,&why));                                            /* slot 1: MD decides as ever */
+    assert(!uirep_section_ok(1,s,8,&c,&why) && !strcmp(why,"ui_activity"));          /* slot 1 too: no SETA in a session */
+    s[4]=UIREP_OP_ACTIVITY_STOP;assert(uirep_section_ok(1,s,8,&c,&why));s[4]=UIREP_OP_ACTIVITY_START;   /* its stop passes */
     s[6]=1;s[7]=2;assert(!uirep_section_ok(2,s,8,&c,&why) && !strcmp(why,"ui_activity"));s[7]=0;
     {unsigned f=uirep_families;uirep_families=UIREP_FAMILY_ORDERS;assert(!uirep_section_ok(2,s,8,&c,&why));uirep_families=f;}
     unsigned char t[UIREP_HEAD+2+UIREP_REF]={UIREP_VERSION,1,0,1,UIREP_OP_TARGET_CLEAR,UIREP_REF};
@@ -250,13 +251,14 @@ static void test_ui_replay(void) {
      test_uirep_events_back=0;uirep_activity_start(NULL,1,0);uirep_activity_stop(NULL,1,1);assert(test_uirep_count('A')==4);
      pstk_scope_slot=0;}
     /* Slot 1 goes through X4's own functions, canonical: MD on every client. */
-    test_uirep_call_count=0;stats.slot=1;uirep_ui_depth=1;uirep_activity_start(NULL,4,0);uirep_activity_stop(NULL,1,1);uirep_ui_depth=0;stats.slot=2;
-    assert(!test_uirep_call_count && uirep_queue_count==3);   /* slot 1 captures any activity; the left-over event of client 2 goes first */
+    test_uirep_call_count=0;stats.slot=1;uirep_ui_depth=1;uirep_activity_start(NULL,3,0);uirep_activity_stop(NULL,1,1);
+    uirep_activity_start(NULL,4,0);uirep_ui_depth=0;stats.slot=2;   /* SETA: no capture, for slot 1 neither */
+    assert(!test_uirep_call_count && uirep_queue_count==3);   /* slot 1 captures any other activity; the left-over event of client 2 goes first */
     uirep_queue_head=uirep_queue_count=0;memset(uirep_ring,0,sizeof(uirep_ring));uirep_staged_count=0;
-    {unsigned char one[]={UIREP_VERSION,110,0,2,UIREP_OP_ACTIVITY_START,2,4,0,UIREP_OP_ACTIVITY_STOP,2,1,1};
+    {unsigned char one[]={UIREP_VERSION,110,0,2,UIREP_OP_ACTIVITY_START,2,3,0,UIREP_OP_ACTIVITY_STOP,2,1,1};
      assert(uirep_stage(1,one,sizeof(one),111,&why));
      test_uirep_call_count=0;assert(uirep_frame(113,&why) && test_uirep_call_count==2);
-     assert(test_uirep_calls[0].what=='S' && test_uirep_calls[0].b==4 && test_uirep_calls[0].scope==0 && test_uirep_calls[1].what=='E' && test_uirep_calls[1].b==1 && test_uirep_calls[1].c==1);}
+     assert(test_uirep_calls[0].what=='S' && test_uirep_calls[0].b==3 && test_uirep_calls[0].scope==0 && test_uirep_calls[1].what=='E' && test_uirep_calls[1].b==1 && test_uirep_calls[1].c==1);}
     /* A fault in a replayed call stops, the scope closed. */
     {unsigned char one[]={UIREP_VERSION,120,0,1,UIREP_OP_ACTIVITY_START,2,1,0};
      memset(test_uirep_player+UIREP_PLAYER_ACTIVITY,0,4);assert(uirep_stage(2,one,sizeof(one),121,&why));
@@ -575,6 +577,33 @@ static void test_ui_replay(void) {
                 uirep_ui_depth=1;assert(uirep_call_tgroup_armed(0x7001,0,(uint64_t)(uintptr_t)"p",(uint64_t)(uintptr_t)"g",1,0,0,0)==1);uirep_ui_depth=0;
                 length=uirep_take(380,UIREP_SECTION_MAX,section);assert(uirep_stage(2,section,length,381,&why));test_uirep_call_count=0;
                 assert(uirep_frame(383,&why) && test_uirep_count('K')==1 && test_uirep_call_args[0]==0x7001 && !test_uirep_call_args[1] && test_uirep_call_args[4]==1);
+            }
+            /* Another player's ship as the player's own object (manual test of 0.24.0): 0x7001 is slot 2's ship. On slot 1's
+             * client its self-destruct, drop and turret calls on it are refused at capture (nothing runs, nothing queued); a
+             * dock request at it passes (a container to dock at). On slot 2's client it is the own ship: captured. On the wire
+             * a call on it in slot 1's section (a client that sent one anyway) is skipped by every client; slot 2's runs. */
+            {   pilot_slot saved_slots[2];memcpy(saved_slots,pilot_slots,sizeof(saved_slots));unsigned saved_capture=pstk_capture_slot;
+                pilot_slots[0].object=NULL;pilot_slots[1].object=test_uirep_target;
+                uirep_families=UIREP_FAMILY_FLIGHT|UIREP_FAMILY_DOCK;uirep_queue_head=uirep_queue_count=0;test_uirep_call_count=0;uirep_ui_depth=1;
+                pstk_capture_slot=1;LONG64 refused=uirep_refused,other=uirep_other_ship_refused;
+                assert(!uirep_call_self_destruct(0x7001,0,0,0,0,0,0,0) && !uirep_call_drop_cargo(0x7001,(uint64_t)(uintptr_t)"energycells",1,0,0,0,0,0) &&
+                       !uirep_call_turrets_armed(0x7001,1,0,0,0,0,0,0));
+                assert(uirep_refused==refused+3 && uirep_other_ship_refused==other+3 && !uirep_queue_count && !test_uirep_count('K'));
+                {char text[512];assert(uirep_refusals_text(text,sizeof(text)) && strstr(text,"SelfDestructComponent:other_slot_ship") &&
+                                       strstr(text,"DropCargo:other_slot_ship") && strstr(text,"SetAllTurretsArmed:other_slot_ship"));}
+                uirep_call_dockat(0x7001,0,0,0,0,0,0,0);assert(uirep_queue_count==1 && uirep_other_ship_refused==other+3);
+                uirep_queue_head=uirep_queue_count=0;
+                pstk_capture_slot=2;
+                assert(uirep_call_self_destruct(0x7001,0,0,0,0,0,0,0)==1 && uirep_queue_count==1);
+                uirep_ui_depth=0;
+                length=uirep_take(390,UIREP_SECTION_MAX,section);assert(length && uirep_stage(1,section,length,391,&why));test_uirep_call_count=0;
+                {LONG64 skipped=uirep_other_ship_skipped,applied=uirep_calls_applied;
+                 assert(uirep_frame(393,&why) && !test_uirep_count('K') && uirep_other_ship_skipped==skipped+1 && uirep_calls_applied==applied);}
+                uirep_ui_depth=1;assert(uirep_call_self_destruct(0x7001,0,0,0,0,0,0,0)==1);uirep_ui_depth=0;   /* slot 2's own, again */
+                length=uirep_take(400,UIREP_SECTION_MAX,section);assert(length && uirep_stage(2,section,length,401,&why));test_uirep_call_count=0;
+                assert(uirep_frame(403,&why) && test_uirep_count('K')==1 && test_uirep_call_args[0]==0x7001);
+                {char text[1024];assert(uirep_status(text,sizeof(text))>0 && strstr(text," other_ship="));}
+                memcpy(pilot_slots,saved_slots,sizeof(saved_slots));pstk_capture_slot=saved_capture;
             }
             uirep_families=UIREP_FAMILIES&~UIREP_FAMILY_FLIGHT;test_uirep_call_count=0;
         }

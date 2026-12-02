@@ -546,7 +546,22 @@ class MdScriptTests(unittest.TestCase):
         text = ET.tostring(raise_step, encoding='unicode')
         self.assertIn('not faction.player.haslicence.{$lic} and faction.player.canholdlicence.{$lic} and $lic.price == 0', text)
         self.assertIn("$result == 'applied'", text)
-        self.assertIsNone(steps["$a.$step == 'reputation'"].find('.//add_licence'))   # a pool faction: no player licences
+        # A pool faction (factions mode) gets its own start's free licences, never the player faction's: the Terran
+        # cadet's slot needs Terran outercore_access (Mars) for the Terran story's offer after the cadet mission (rk24).
+        pool_step = steps["$a.$step == 'reputation'"]
+        grants = pool_step.findall('.//add_licence')
+        self.assertEqual([(g.get('faction'), g.get('licence')) for g in grants], [('$f', '$lic')])
+        text = ET.tostring(pool_step, encoding='unicode')
+        self.assertIn('not $f.haslicence.{$lic} and $f.canholdlicence.{$lic} and $lic.price == 0', text)
+        self.assertNotIn('faction.player.haslicence', text)
+        self.assertIn('$same and $licences == 0', text)
+        # the faction step too, toward every NPC faction (a continued session has no kits: a game saved before)
+        faction_step = next(b for b in root.iter('do_elseif') if b.get('value') == "$a.$step == 'faction'")
+        grants = faction_step.findall('.//add_licence')
+        self.assertEqual([(g.get('faction'), g.get('licence')) for g in grants], [('$f', '$lic')])
+        text = ET.tostring(faction_step, encoding='unicode')
+        self.assertIn("not @State.$isPool.{'$' + $o.id}", text)
+        self.assertIn('not $f.haslicence.{$lic} and $f.canholdlicence.{$lic} and $lic.price == 0', text)
         # The two patches: one condition each on a stock cue, nothing else, and every overlay gets them under the stock names.
         import native_gate_defaults as defaults
         self.assertEqual(sorted(defaults.MD_PATCHES), ['aiscripts/build.shiptrader.xml', 'aiscripts/interrupt.disengage.xml',

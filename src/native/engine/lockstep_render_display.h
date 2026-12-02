@@ -581,6 +581,39 @@ static void rdisp_apply_overrides(unsigned *swapped) {
     }
 }
 /* ---- slot 10: the camera's view bank ---- */
+/* The camera's chain above its first displaced member k (1 Dec, the user's 0.24 test: 'inside a capital ship's sphere of
+ * influence, when I turn my ship, the ship appears to stutter'). X4 carries a small ship in a capital's local space there:
+ * the own ship's cached parent is the capital, which stage 3 draws displaced too (interpolated at the world's offset).
+ * Every follower took only the first displaced member: G = M'_(k+1) M_(k+1)^-1 for every entry above it, the capital's
+ * entry as simulated, while its mesh was drawn at its displaced pose; the camera rode the simulated capital by the
+ * capital's display offset (a whole step of its motion in a step frame of interpolate mode, about half in a frame
+ * between), so the capital, and the world with it, jumped against the view at the step rate. Here every member above k
+ * that is drawn displaced in this call (rdisp_drawn_pose: stage 3's swaps, an override, the predictor's), under its
+ * cached parent, carries the chain on: M'_(i+1) = M'_i D_i with D_i its drawn pose; a member drawn as simulated keeps
+ * its place relative to the one below: M'_(i+1) = (M'_i M_i^-1) M_(i+1). out[i] for i > k, and out[0] (the root) =
+ * G_top M_0 with G_top the last member's M'_i M_i^-1. Returns the members above k it carried on displaced (0: as before),
+ * or -1 when a matrix does not invert. */
+static int rdisp_drawn_pose(unsigned char *object,unsigned bank,float out[16]);
+static uint64_t rdisp_chain_carried;
+static int rdisp_chain_above(const unsigned char *bytes,unsigned count,unsigned k,const rdisp_xf *next,unsigned bank,rdisp_xf out[RDISP_CHAIN_MAX]) {
+    int carried=0;rdisp_xf cur=*next;float f[16];
+    for(unsigned i=k+1;i<count;i++) {
+        out[i]=cur;
+        if(i+1>=count) break;
+        rdisp_xf mi,mi_inv,g,mn;rdisp_entry_pose(bytes,i,f);rdisp_xf_from(f,&mi);
+        unsigned char *key=rdisp_entry_key(bytes,i),*parent=NULL;float drawn[16];
+        if(key && rdisp_drawn_pose(key,bank,drawn) && sample_read(rdisp_vc(key,bank),&parent,8) && parent==rdisp_entry_key(bytes,i+1)) {
+            rdisp_xf d;rdisp_xf_from(drawn,&d);rdisp_compose(&cur,&d,&cur);++carried;continue;
+        }
+        if(!rdisp_inverse(&mi,&mi_inv)) return -1;
+        rdisp_compose(&cur,&mi_inv,&g);rdisp_entry_pose(bytes,i+1,f);rdisp_xf_from(f,&mn);rdisp_compose(&g,&mn,&cur);
+    }
+    rdisp_xf top,top_inv,g,m0;rdisp_entry_pose(bytes,count-1,f);rdisp_xf_from(f,&top);
+    if(!rdisp_inverse(&top,&top_inv)) return -1;
+    rdisp_compose(&out[count-1],&top_inv,&g);rdisp_entry_pose(bytes,0,f);rdisp_xf_from(f,&m0);rdisp_compose(&g,&m0,&out[0]);
+    if(carried) ++rdisp_chain_carried;
+    return carried;
+}
 static int rdisp_cam_apply(double s,int camera_moves,double *cam_rad,double *cam_m) {
     if(!rdisp_cam.valid) return 0;
     unsigned char *camera,*table,*entries,*anchor;uint64_t count;unsigned char now[RDISP_CHAIN_MAX*RDISP_ENTRY];
@@ -629,11 +662,18 @@ static int rdisp_cam_apply(double s,int camera_moves,double *cam_rad,double *cam
     if(!rdisp_render_frame) {uint64_t blocks=0;if(sample_read(camera+RDISP_CAMERA_BLOCKS,&blocks,8) && blocks) ++rdisp_cam_cached;}
     rdisp_cam_open_count=0;rdisp_eye_open=0;
     if(rdisp_render_frame && sample_read(camera+RDISP_EYE,rdisp_eye_saved,RDISP_EYE_BYTES)) rdisp_eye_open=1;
+    rdisp_xf above[RDISP_CHAIN_MAX];int carried=0;
+    if(k) {   /* the members above k that are drawn displaced too (a capital the own ship rides in) */
+        rdisp_xf mk1;float f[16];rdisp_entry_pose(rdisp_cam.bytes,k+1,f);rdisp_xf_from(f,&mk1);rdisp_compose(&g,&mk1,&above[k+1]);
+        carried=rdisp_chain_above(rdisp_cam.bytes,(unsigned)count,k,&above[k+1],rdisp_bank,above);
+        if(carried<0) {++rdisp_chain_parent;carried=0;}
+    }
     for(unsigned i=0;i<count;i++) {
         rdisp_xf m,shown;float f[16];rdisp_entry_pose(rdisp_cam.bytes,i,f);rdisp_xf_from(f,&m);
         /* entry 1 the camera's own D (in the anchor's frame); up to the displaced member D2 (the walk's G, else D); the rest G */
         const rdisp_xf *x=i==1 && (k>=1 || walk)?&d:i>=2 && i<=k?&d2:&g;
-        rdisp_compose(x,&m,&shown);
+        if(carried && (i==0 || i>k)) shown=above[i];
+        else rdisp_compose(x,&m,&shown);
         memcpy(rdisp_cam_saved[i],f,64);rdisp_xf_to(&shown,f);memcpy(rdisp_cam_written[i],f,64);
     }
     for(unsigned i=0;i<count;i++) memcpy(entries+i*RDISP_ENTRY+RDISP_ENTRY_POSE,rdisp_cam_written[i],64);
@@ -754,9 +794,12 @@ static int rdisp_follow_enter(int displayed) {
     int render=InterlockedCompareExchange(&rf_frame_open,0,0)!=0;
     if(!render) {uint64_t blocks=0;if(sample_read(camera+RDISP_CAMERA_BLOCKS,&blocks,8) && blocks) ++opred_follow_cached;}
     rfol_first=k;rfol_count=(unsigned)count;
+    rdisp_xf above[RDISP_CHAIN_MAX];int carried=rdisp_chain_above(bytes,(unsigned)count,k,&mp_new,bank,above);
+    if(carried<0) {++opred_follow_parent;return 0;}
     for(unsigned i=0;i<rfol_count;i++) {
         if(!rfol_written_entry(i)) continue;
-        rdisp_xf m,out;rdisp_entry_pose(bytes,i,f);rdisp_xf_from(f,&m);rdisp_compose(&g,&m,&out);
+        rdisp_xf m,out;rdisp_entry_pose(bytes,i,f);rdisp_xf_from(f,&m);
+        if(carried) out=above[i];else rdisp_compose(&g,&m,&out);
         memcpy(rfol_saved[i],f,64);rdisp_xf_to(&out,f);memcpy(rfol_written[i],f,64);
     }
     rfol_eye_open=render && sample_read(camera+RDISP_EYE,rfol_eye,RDISP_EYE_BYTES);
@@ -866,11 +909,14 @@ static int rdisp_others_enter(void) {
         rdisp_xf_from(shown_f,&shown);rdisp_entry_pose(bytes,k,f);rdisp_xf_from(f,&mk);rdisp_entry_pose(bytes,k+1,f);rdisp_xf_from(f,&mp);
         if(!finite || !rdisp_inverse(&mp,&mp_inv)) {++rdisp_oth_table;continue;}
         rdisp_compose(&mk,&shown,&mp_new);rdisp_compose(&mp_new,&mp_inv,&g);
+        rdisp_xf above[RDISP_CHAIN_MAX];int carried=rdisp_chain_above(bytes,(unsigned)count,k,&mp_new,bank,above);
+        if(carried<0) {++rdisp_oth_table;continue;}
         rdisp_other *o=&rdisp_others[rdisp_other_open];
         o->camera=camera;o->entries=entries;o->first=k;o->count=(unsigned)count;
         for(unsigned i=0;i<o->count;i++) {
             if(i && i<=k) continue;
-            rdisp_xf m,out;rdisp_entry_pose(bytes,i,f);rdisp_xf_from(f,&m);rdisp_compose(&g,&m,&out);
+            rdisp_xf m,out;rdisp_entry_pose(bytes,i,f);rdisp_xf_from(f,&m);
+            if(carried) out=above[i];else rdisp_compose(&g,&m,&out);
             memcpy(o->saved[i],f,64);rdisp_xf_to(&out,f);memcpy(o->written[i],f,64);
         }
         o->eye=render && sample_read(camera+RDISP_EYE,o->eye_bytes,RDISP_EYE_BYTES);
@@ -945,7 +991,7 @@ static int rdisp_status(char *out,size_t capacity) {
         "cam_written=%llu cam_restored=%llu eye_restored=%llu cam_identity=%llu cam_stale=%llu cam_snaps=%llu cam_resets=%llu cam_cached=%llu "
         "chain=%llu chain_parent=%llu cam_rad=%.4g cam_m=%.4g cam_err_m=%.4g/%.4g cam_err_rad=%.4g/%.4g cam_err_n=%llu "
         "foreign=%llu nested=%llu failures=%lld restored=%d others=%llu/%llu/%llu/%llu/%llu/%llu/%llu/%llu "
-        "clock=%s clock_resets=%llu judder_x1000=%.0f/%.0f judder_n=%llu stalls=%llu skips=%llu walk=%d/%llu/%llu/%llu/%llu/%.3g",
+        "clock=%s clock_resets=%llu judder_x1000=%.0f/%.0f judder_n=%llu stalls=%llu skips=%llu walk=%d/%llu/%llu/%llu/%llu/%.3g chain_carried=%llu",
         rdisp_mode_name(rdisp_camera_mode),rdisp_mode_name(rdisp_motion_mode),rdisp_armed,rdisp_active,rdisp_stage,rdisp_why,
         (unsigned long long)rdisp_last_tick,rdisp_s_last,rdisp_s_max,(unsigned long long)rdisp_samples,(unsigned long long)rdisp_sample_fail,
         (unsigned long long)rdisp_sample_us,(unsigned long long)(rdisp_samples?rdisp_sample_us_sum/rdisp_samples:0),(unsigned long long)rdisp_sample_us_max,
@@ -971,7 +1017,7 @@ static int rdisp_status(char *out,size_t capacity) {
         rdisp_judder_n?1000.0*sqrt(rdisp_judder_sum2/(double)rdisp_judder_n):0.0,1000.0*rdisp_judder_max,(unsigned long long)rdisp_judder_n,
         (unsigned long long)rdisp_judder_stalls,(unsigned long long)rdisp_judder_skips,
         rdisp_walk_on,(unsigned long long)rdisp_walk_steps,(unsigned long long)rdisp_walk_frames,(unsigned long long)rdisp_walk_resets,
-        (unsigned long long)rdisp_walk_snaps,rdisp_walk_m_max);
+        (unsigned long long)rdisp_walk_snaps,rdisp_walk_m_max,(unsigned long long)rdisp_chain_carried);
     return n>0 && (size_t)n<capacity?n:0;
 }
 /* Row seq (or the oldest still kept); *next = the cursor after it; 0 when there is none yet. */

@@ -15,7 +15,7 @@ import threading
 import time
 from pathlib import Path
 
-from . import lobby, netdropin, netfiles, netkit, netlan, netplay
+from . import lobby, netdropin, netfiles, netkit, netlan, netplay, netprep, session
 
 MAPPING_LEASE_S = 3600
 START_ANSWER_WAIT_S = 60       # after START, the master's start reaches the lobby answer within this
@@ -28,7 +28,8 @@ class HostJob(netplay.Job):
     """One hosted game, from the session to the end of its session."""
 
     def run(self):
-        legacy = self.request.players == 0
+        legacy = self.request.kind == 'HOST' and self.request.players == 0
+        self.saved = None   # CONTINUE: the save the game goes on from (savedgames.entry)
         if self.request.open:   # drop-in games play on the master's relay (it keeps the join files for the joiners)
             master, note = self.flow.master()
             if master is None:
@@ -38,7 +39,9 @@ class HostJob(netplay.Job):
         players = files.players
         opened = drop_in(files)
         start_players = players - len(opened)
-        name = self.request.name or (f'{start_players}+{len(opened)}-player game' if opened else f'{players}-player game')
+        name = (self.request.name or (self.saved and self.saved['game_name'])
+                or (f'{start_players}+{len(opened)}-player game' if opened else f'{players}-player game'))
+        self.flow.session_info['game_name'] = name   # the saves of this game carry it (savedgames.py lists them by it)
         public = self.request.public and not legacy
         self.show('preparing', 'Starting X4 with the session...')
         self.flow.backend.install_session(files, self.session_progress)
@@ -64,6 +67,8 @@ class HostJob(netplay.Job):
         """The session to host: the kit's own (a playtest kit), else one made here for the players and the start asked
         for (every player starts in that start's own ship; a story start gives each its own copy of the story)."""
         self.show('preparing', 'Getting the session ready...', progress={'what': 'session', 'done': 0.0})
+        if self.request.kind == 'CONTINUE':
+            return self.prepare_continue()
         own = self.flow.backend.kit_session()
         if legacy:
             if own is None:
@@ -87,8 +92,31 @@ class HostJob(netplay.Job):
         start, story = self.flow.host_start(self.request.start)
         self.flow.log(f'netplay: HOST: the start {start}' + {True: ' (every player has its own story)', False: '',
                                                                None: ' (no table of starts on this PC)'}[story])
+        # the first game being prepared in the background (netprep): this game is waited for, another one stopped
+        netprep.before_host(self, self.config.kit, total, self.request.mode or self.config.mode, start, opened)
         return self.flow.backend.host_session(total, self.session_progress, self.cancelled, open_slots=opened,
                                               base_start=start, story=story, mode=self.request.mode)
+
+    def prepare_continue(self):
+        """CONTINUE: the session of a game that goes on from a save of this PC (x4ls continue: every player as saved;
+        no X4 runs for it). The players come back to their own slots by their chat names (slot_keys)."""
+        saved = self.flow.saved_game(self.request.save)
+        if saved is None:
+            raise netplay.JobFailed('This saved game is not on this PC any more.', 'Look at the list of saved games again.')
+        self.saved = saved
+        what = getattr(self.flow.backend, 'continue_session', None)
+        if not callable(what):
+            raise netplay.JobFailed('This launcher cannot continue a saved game.')
+        self.flow.log(f"netplay: CONTINUE: {saved['label']} of {saved['game_name'] or 'a game'} ({saved['players']} players, "
+                      f"{saved['mode']}, start {saved['start']}, saved {saved['save'].name})")
+        try:
+            return what(saved, self.session_progress, self.cancelled)
+        except netkit.KitError as error:
+            raise netplay.JobFailed('The saved game cannot be continued:', str(error)[:netplay.LINE_MAX_CHARS]) from None
+
+    def slot_keys(self):
+        from . import savedgames
+        return savedgames.slot_keys(self.saved) if getattr(self, 'saved', None) else {}
 
     def session_progress(self, done):
         self.progress('session', done)
@@ -103,6 +131,7 @@ class HostJob(netplay.Job):
         except OSError as error:
             raise netplay.JobFailed(f'Cannot host: TCP port {port + 1} is taken ({error}).',
                                     'Close the other program or the other launcher that uses it.') from None
+        lobby_host.slot_keys = {int(k): v for k, v in self.slot_keys().items()}
         self.on_end(lobby_host.close)
         return lobby_host
 
@@ -135,7 +164,11 @@ class HostJob(netplay.Job):
             created = master.create_game(name, public, self.config.release, files.players, files.sha256,
                                          open_slots=opened, want='relay' if opened else 'auto',
                                          direct={'udp_port': port, 'tcp_port': tcp_port} if direct else None, lan=lan,
-                                         **game_start_field(files))
+                                         # drop-in games keep k=1 (0.23): the measured window (k=6 at 150 ms) diverged a
+                                         # joiner from T+1 in its first live run (1 Dec), so the host does not ask for it
+                                         adaptive=session.adaptive_window(files.overlay),
+                                         pings=netplay.site_pings(master, self.net, self.flow.log), **game_start_field(files),
+                                         **({'slot_keys': self.slot_keys()} if self.slot_keys() else {}))
         except errors as error:
             raise netplay.JobFailed('The master server did not take the game:', netplay.error_why(error)) from None
         game = checked_created(created)
@@ -147,6 +180,7 @@ class HostJob(netplay.Job):
         self.on_end(beat.stop)
         self.upload(master, game, files)
         lobby_host.game_id = game['game_id']
+        self.flow.game_seen(game['game_id'], 1, files.players, 'host')
         lobby_host.code = game['code']
         self.flow.copy_text = game['code']
         self.flow.backend.clipboard_set(game['code'])
@@ -154,7 +188,7 @@ class HostJob(netplay.Job):
         watch = netplay.LobbyWatch(master, game['game_id'], game['host_ticket'], errors, self.flow.log)
         self.on_end(watch.stop)
         game.update(master=master, watch=watch, network=network, mapping=mapping, players_max=files.players,
-                    public=public, open=opened)
+                    public=public, open=opened, continued=getattr(self, 'saved', None) is not None)
         start = self.wait_for_master_start(game, lobby_host, files)
         return start, game
 
@@ -230,7 +264,8 @@ class HostJob(netplay.Job):
         return announcer
 
     def wait_for_master_start(self, game, lobby_host, files):
-        """hosting: the players come (the master's lobby), START or a full game starts it; the master's start."""
+        """hosting: the players come (the master's lobby); the host's START starts it once every player is ready (1 Dec:
+        a full game no longer starts by itself; a test rig's config.auto_start does); the master's start."""
         master = game['master']
         watch = game['watch']
         asked_start = 0.0
@@ -246,6 +281,12 @@ class HostJob(netplay.Job):
             # the common load's slots (all but the drop-in ones) must be ready; the drop-in players join later
             ready = [row for row in players if not row['host'] and row['ready'] and row['slot'] not in game['open']]
             full = len(ready) == game['players_max'] - len(game['open']) - 1
+            # A continued game may start without a saved player (the host's START once every player here is ready): the
+            # relay stands in for that slot from tick 0, its ship stays parked (direct mode: the relay is this PC's).
+            short = bool(game.get('continued') and not full and game.get('start_asked')
+                         and all(row['ready'] for row in players if not row['host']))
+            if short:
+                game['stand_in'] = missing_slots(players, game['players_max'])
             start = (answer or {}).get('start')
             if start:
                 return self.master_start(netplay.checked_start(start), game, lobby_host, files)
@@ -254,18 +295,24 @@ class HostJob(netplay.Job):
                 raise netplay.Cancelled()
             if command is not None and command.kind == 'START':
                 game['start_asked'] = True
-            # A session of N players needs N clients at the common load: the game starts once every slot is ready
-            # (START before that only says so). The master's start then reaches the lobby answer.
-            if full and time.time() - asked_start > START_ANSWER_WAIT_S:
+            # A session of N players needs N clients at the common load: the host's START starts it once every slot is
+            # ready (START before that only says so). The master's start then reaches the lobby answer.
+            go = game.get('start_asked') or (full and getattr(self.config, 'auto_start', False))
+            if (full or short) and go and time.time() - asked_start > START_ANSWER_WAIT_S:
                 asked_start = time.time()
                 self.ask_start(master, game)
+            can = full or bool(game.get('continued') and all(row['ready'] for row in players if not row['host']))
             self.show('hosting', *hosting_lines(game, players, full), code=game['code'], public=game['public'],
-                      host=True, can_start=full, network=game['network'], players=players, game=game.get('summary'))
+                      host=True, can_start=can, network=game['network'], players=players, game=game.get('summary'),
+                      away=netplay.away_rows(answer) or None)
             self.sleep(LOOP_S)
 
     def ask_start(self, master, game):
         try:
-            master.start(game['game_id'], game['secret'])
+            if game.get('stand_in'):   # a continued game without some saved players: their ships stay parked
+                master.start(game['game_id'], game['secret'], stand_in=game['stand_in'])
+            else:
+                master.start(game['game_id'], game['secret'])
         except netplay.master_error_types(self.net) as error:
             self.flow.log(f'netplay: the master did not start the game: {netplay.error_why(error)}')
 
@@ -274,6 +321,12 @@ class HostJob(netplay.Job):
             raise netplay.JobFailed('The master server started this drop-in game without its relay.',
                                     'Drop-in joins need the master\'s relay: host it again.')
         game['network'] = dict(game['network'], mode=start['mode'])
+        stand_in = tuple(game.get('stand_in') or ())
+        if stand_in and start['mode'] != 'direct':
+            raise netplay.JobFailed("A saved player is missing, and this game plays on the server's relay, which cannot stand in.",
+                                    'Wait for every player, or host from a PC the others reach directly.')
+        if stand_in:
+            self.flow.log(f'netplay: the game starts without slot(s) {", ".join(map(str, stand_in))}: their ships stay parked')
         if start['mode'] == 'direct':
             plan = netplay.RelayPlan(port=start['port'], token=start['token'], allow_file=lobby_host.allow.path,
                                      allow_from=tuple(sorted(lobby_host.allow.addresses)))
@@ -285,7 +338,9 @@ class HostJob(netplay.Job):
                       f'load at {start["load_at"]}')
         return netplay.SessionStart(slot=1, clients=files.players, relay_host=relay_host, port=start['port'],
                                     token=start['token'], arm_at=start['load_at'], overlay=files.overlay,
-                                    snapshot=files.snapshot, mode=start['mode'], relay=plan)
+                                    snapshot=files.snapshot, mode=start['mode'], relay=plan,
+                                    adaptive=netplay.start_adaptive(start, files.overlay), window=start.get('window'),
+                                    stand_in=stand_in)
 
     def update_announcer(self, players):
         announcer = getattr(self, 'announcer', None)
@@ -322,10 +377,18 @@ class HostJob(netplay.Job):
             if command is not None and command.kind == 'LEAVE':
                 raise netplay.Cancelled()
             full = lobby_host.all_ready()
-            if full:
+            if command is not None and command.kind == 'START':
+                game['start_asked'] = True
+            if full and (game.get('start_asked') or getattr(self.config, 'auto_start', False)):
+                break   # the host's Start (1 Dec: a full game waits for it)
+            if (command is not None and command.kind == 'START' and getattr(self, 'saved', None) is not None
+                    and lobby_host.players and all(player.ready for player in lobby_host.players.values())):
+                game['stand_in'] = tuple(lobby_host.free_slots())   # a continued game without a saved player
+                self.flow.log(f'netplay: the game starts without slot(s) {", ".join(map(str, game["stand_in"]))}: their ships stay parked')
                 break
-            self.show('hosting', *lan_lines(game, lobby_host), code=invite, invite=invite, public=public, host=True,
-                      can_start=False, network=game['network'], players=lobby_host.rows(), game=game['summary'])
+            self.show('hosting', *lan_lines(game, lobby_host, full), code=invite, invite=invite, public=public, host=True,
+                      can_start=full, network=game['network'], players=lobby_host.rows(), game=game['summary'],
+                      away=lobby_host.away_rows() or None)
             self.sleep(LOOP_S)
         arm_at = int(time.time()) + self.config.load_wait
         addresses = lobby_host.start(arm_at, token)
@@ -333,7 +396,9 @@ class HostJob(netplay.Job):
         plan = netplay.RelayPlan(port=port, token=token, allow_file=lobby_host.allow.path,
                                  allow_from=tuple(dict.fromkeys(('127.0.0.1', *addresses))))
         start = netplay.SessionStart(slot=1, clients=files.players, relay_host='127.0.0.1', port=port, token=token,
-                                     arm_at=arm_at, overlay=files.overlay, snapshot=files.snapshot, mode='lan', relay=plan)
+                                     arm_at=arm_at, overlay=files.overlay, snapshot=files.snapshot, mode='lan', relay=plan,
+                                     adaptive=session.adaptive_window(files.overlay),
+                                     stand_in=tuple(game.get('stand_in') or ()))
         game['players'] = lobby_host.rows()
         return start, game
 
@@ -369,10 +434,12 @@ class HostJob(netplay.Job):
                 answer = game['watch'].latest()
                 players = netplay.player_rows(answer, game.get('players') or [])
                 lobby_host.checkin_slots = {row['slot'] for row in players if not row['host']}
+                self.flow.lobby_news(answer)
                 game['beat'] = 'session'   # what the heartbeat tells the master from now on
             else:
                 players = game.get('players') or lobby_host.rows()
             lobby_host.poll()
+            self.flow.check_local_desync()
             command = self.command()
             if command is not None and command.kind == 'LEAVE':
                 left = True
@@ -409,6 +476,12 @@ class HostJob(netplay.Job):
             return max(0, int(reader())) if callable(reader) else 0   # the relay says -1 before its first step
         except (OSError, ValueError, TypeError):
             return 0
+
+
+def missing_slots(players, players_max):
+    """The slots 2..N nobody has joined (the lobby's player rows)."""
+    here = {row['slot'] for row in players}
+    return tuple(k for k in range(2, players_max + 1) if k not in here)
 
 
 def session_start_of(files):
@@ -501,7 +574,10 @@ def hosting_lines(game, players, full):
              f'{"Public" if game["public"] else "Private"} game, {joined} of {game["players_max"]} players here, {ready} ready.',
              network_line(game['network'])]
     if full:
-        lines.append('Every player is ready: the game loads in a moment.')
+        lines.append('Every player is ready: Start the game when you are.')
+    elif game.get('continued'):
+        lines.append('A saved game: every player comes back to their own ship. Start goes on without the missing ones '
+                     '(their ships stay parked).')
     elif game.get('start_asked'):
         lines.append(f'Start waits for every player: this session is made for {game["players_max"]}.')
     else:
@@ -520,7 +596,7 @@ def drop_in_lines(game, players, full):
              f'{len(opened)} drop-in slot{"" if len(opened) == 1 else "s"} for players who come later.',
              network_line(game['network'])]
     if full:
-        lines.append('The game loads in a moment; drop-in players join it while it runs.')
+        lines.append('Every player is ready: Start the game when you are; drop-in players join it while it runs.')
     else:
         lines.append(f'The game loads when all {start} players are ready.')
     return lines
@@ -533,12 +609,13 @@ def drop_in_session_line(game, players):
     return f'Drop-in: {taken} of {len(opened)} slot{"" if len(opened) == 1 else "s"} taken; the code still works for them.'
 
 
-def lan_lines(game, lobby_host):
+def lan_lines(game, lobby_host, full=False):
     names = ', '.join(f'player {slot}' for slot in sorted(lobby_host.players)) or 'nobody yet'
     lines = [f'Hosting on {game["address"]} (UDP {lobby_host.port}, TCP {lobby_host.port + 1}).',
              f'Invite code (on the clipboard): {game["invite"]}',
              f'Joined: {names} ({len(lobby_host.players) + 1} of {lobby_host.clients}).',
-             'The game loads when every player has joined and is ready.']
+             'Every player is ready: Start the game when you are.' if full else
+             'Start the game once every player has joined and is ready.']
     if game.get('note'):
         lines.append(game['note'])
     return lines

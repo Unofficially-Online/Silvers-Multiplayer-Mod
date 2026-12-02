@@ -225,6 +225,40 @@ static void test_pilot_aim(void) {
         assert(paim_locked_get(c2a)==1 && paim_locked_get(c4a)==1 && paim_locked_get(c4b)==1 && !paim_locked_get(c3a) && !paim_locked_get(c1));
         stats.issued=51;assert(paim_locked_get(c2a)==1);stats.issued=52;assert(!paim_locked_get(c2a));stats.issued=50;
         paim_armed=0;assert(!paim_locked_get(c2a));paim_armed=1;}
+    /* The aim receipt: every aim of a leased gun folds its slot, gun, path, answer, point and cosine; the fire receipt takes
+     * the fold each tick. The same aims give the same fold in any order; another point, cosine, tick or slot another one. */
+    {   (void)paim_receipt_take();
+        assert(TEST_PAIM_GUN(c3a,gun3)==1 && TEST_PAIM_GUN(c2a,gun2)==1 && TEST_PAIM_GUN(c4a,gun4a)==1);   /* miss, hit, hit */
+        const LONG64 total=paim_fold_total;const uint64_t a=paim_receipt_take();
+        assert(a && !paim_fold && !paim_fold_count && paim_receipt_take()==0);
+        assert(TEST_PAIM_GUN(c4a,gun4a)==1 && TEST_PAIM_GUN(c2a,gun2)==1 && TEST_PAIM_GUN(c3a,gun3)==1);
+        assert(paim_receipt_take()==a && paim_fold_total==total+3);
+        assert(TEST_PAIM_GUN(c3a,gun3)==1);const uint64_t miss=paim_receipt_take();
+        f3->r.aim[0]=2501.0f;assert(TEST_PAIM_GUN(c3a,gun3)==1 && paim_receipt_take()!=miss);f3->r.aim[0]=2500.0f;   /* the point */
+        stats.issued=f3->tick=51;assert(TEST_PAIM_GUN(c3a,gun3)==1 && paim_receipt_take()!=miss);stats.issued=f3->tick=50;               /* the tick */
+        assert(TEST_PAIM_GUN(c3a,gun3)==1 && paim_receipt_take()==miss);
+        /* slots 1 and 8 alike (the fold has no slot of its own); the same note of another slot or gun folds apart */
+        const float pt[3]={1.0f,2.0f,3.0f};
+        paim_fold_note(1,0,PAIM_PATH_POINT,1,pt,0.5f);const uint64_t s1=paim_receipt_take();
+        paim_fold_note(8,0,PAIM_PATH_POINT,1,pt,0.5f);const uint64_t s8=paim_receipt_take();
+        paim_fold_note(8,1,PAIM_PATH_POINT,1,pt,0.5f);const uint64_t s8b=paim_receipt_take();
+        paim_fold_note(8,0,PAIM_PATH_CONE_MISS,1,pt,0.5f);const uint64_t s8m=paim_receipt_take();
+        paim_fold_note(8,0,PAIM_PATH_POINT,1,pt,0.25f);const uint64_t s8c=paim_receipt_take();
+        assert(s1 && s8 && s1!=s8 && s8!=s8b && s8!=s8m && s8!=s8c);
+        paim_fold_note(0,0,PAIM_PATH_POINT,1,pt,0.5f);paim_fold_note(PILOT_SLOTS+1,0,PAIM_PATH_POINT,1,pt,0.5f);assert(!paim_receipt_take());
+        /* a hybrid slot's private aims stay out of the receipt */
+        {const int active=hyb_active;const unsigned owned=hyb_owned;hyb_active=1;hyb_owned=1u<<1;
+         assert(TEST_PAIM_GUN(c2a,gun2)==1 && !paim_receipt_take());paim_fold_note(1,0,PAIM_PATH_POINT,1,pt,0.5f);assert(paim_receipt_take()==s1);
+         hyb_active=active;hyb_owned=owned;}
+        /* the edges: a cone test near the cone keeps its inputs for the status row, one far from it does not */
+        {const unsigned count=paim_edge_count;
+         paim_edge_note(2,0,0.9900f,0.9848f);assert(paim_edge_count==count);
+         paim_edge_note(3,0,0.9860f,0.9848f);assert(paim_edge_count==count+1);
+         const paim_edge_row *e=&paim_edges[count%PAIM_EDGES];
+         assert(e->tick==50 && e->slot==3 && e->off>0.0011f && e->off<0.0013f && !memcmp(e->origin,paim_last_origin,12) && !memcmp(e->at,paim_last_at,12));
+         char text[2048];assert(paim_status(text,sizeof(text))>0 && strstr(text," edges=") && strstr(text,"50:3.0:0.0012") && strstr(text," fold="));
+         paim_edge_count=count;}
+        (void)paim_receipt_take();}
     /* A player without X4's aim assist (its option off, or mode 2 with mouse steering): the record has no assist bit and
      * the point stays the point, inside the cone too; the other slots keep theirs. */
     {   const LONG64 hits=paim_cone_hits;const unsigned calls=test_paim_original_calls;

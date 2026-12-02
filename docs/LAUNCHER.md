@@ -30,9 +30,35 @@ disposable profile.
 | `continue --save SAVE --gate-dll DLL --out NEW [--overlay FIRST] [--minutes M]` | A new session from any save of a session, every player as saved (see "Milestones" below): a periodic save `RUN/saves/c<K>-t<T>.xml.gz`, a person's save `RUN/saves/player/<name>-t<T>.xml.gz` or a milestone save `RUN/saves/milestones/<story>-M<n>-slot<k>.xml.gz` (`--milestone` is the same), with its `.json` beside it; no X4 runs, the save is used as it is; then `play --overlay NEW/overlay --snapshot NEW/session-save.xml.gz`. `resume --continue --save FILE` is the same |
 | `continue --save SAVE --session SESSION.json --overlay FIRST ...` | The same for a save without a sidecar (a periodic save of a build before 25 Nov): the session.json and a folder with the play recipe stand in for it; slots 2..N from their saved player objects, the stories claimed again by their scripts' names |
 | `host --milestone SAVE [--name NAME] [--public]` | Netplay: host the game continued from that save (any kind with its sidecar; `continue` makes the session once, kept in the kit's `sessions/continue-r-<save>-<gate>`); joiners download it as any hosted session. A save without a sidecar: `--session SESSION.json --overlay-recipe DIR` as for `continue`. Every player's ship starts at rest; `--keep-flight` keeps the saved travel, speed and autopilot (also for `continue`) |
+| `host --continue SAVE_ID [--name NAME] [--public]` | Netplay: host a saved game of this PC (the page's **Continue a game**, request `CONTINUE\|<public>\|<save id>\|<name>`; "Saved games" below): every player as saved, each returning player in the slot of its chat name |
+| `saved-games [--runs DIR] [--json]` | This PC's saved multiplayer games, one line per game (its newest save): the id `host --continue` takes, date, name, save, players and their names, mode, start, time played |
+| `lobby/host/join ... --chat-name NAME` | This player's chat name for the session (`native_gate_chat_name`; default: the name the multiplayer profile kept from `/name`); a continued game gives a returning player the slot of its name |
 | `triage RUN [--steam-fix]` | Reruns a diverged session with diagnostic windows over the 300 ticks before its first mismatch and writes `RUN-triage.txt`; `--report-only RERUN` only reports |
 | `clean` | Stops processes and removes views left behind by a crashed session |
 | `steam-fix [--restore]` | See "Steam" below |
+
+## Emulated internet delay in test runs (`--net-delay`, `X4LS_NET_DELAY_MS`)
+
+Every multi-client test session `x4ls play` and `x4ls session` start on one PC plays as over the internet: the relay
+holds every datagram for half of an emulated round trip in each direction (relay `--latency-ms`). The default is
+**150 ms** (`session.NET_DELAY_DEFAULT_MS`, user decision 1 Dec 2026).
+
+- `x4ls play ... --net-delay MS` (or `x4ls session ... --net-delay MS`) sets it for one run; `--net-delay 0` turns it off.
+- `X4LS_NET_DELAY_MS=MS` in the environment sets it for every run that does not pass `--net-delay` (tools that start
+  `x4ls play` for you, such as `tools/dev/release_check.py`, `tools/dev/action_tests.py` and `tools/dev/mission_matrix.py`,
+  pass the environment on): `X4LS_NET_DELAY_MS=0` for a run without delay.
+- Without either: 150 ms when every played client is on this PC; 0 for `--solo` and for sessions with players on
+  other PCs (`--remote-slots`, a bind address other than 127.0.0.1: they have a real network).
+- The launcher log says `relay: emulated round trip 150 ms`; the relay log `NATIVE_GATE RELAY LATENCY round_trip_ms=150`.
+- The netplay paths (`x4ls host`, `x4ls join`, `x4ls lobby`, `x4ls serve`, the master's relays) never add delay.
+- Jitter and loss on top (relay arguments after `--`): `-- --latency-jitter-ms 80 --latency-loss 2` (round trip
+  150..230 ms, every datagram lost with 2% in each direction).
+
+With the adaptive window (the default for play sessions without drop-in slots, docs/NETPLAY.md "Input delay") a
+150 ms session runs at full speed (k=5, pilot delay 8 ticks); a session that needs a fixed window (drop-in slots,
+`--solo`, an overlay with its own `native_gate_lookahead`) runs at about 0.36x at 150 ms with k=1. Measured 1 Dec on
+this PC, 2 clients, 30 Hz: fixed k=1 0.98x / 0.81x / 0.50x / 0.36x / 0.24x at 0 / 50 / 100 / 150 / 250 ms; adaptive
+1.00x / 0.99x / 1.00x / 0.99x / 1.00x (k=1/2/4/5/8). `X4LS_FIXED_WINDOW=1` keeps the fixed window for a comparison.
 
 ## Lobby
 
@@ -132,9 +158,83 @@ overlay and snapshot are the session's own (`x4ls new-session` or `tools/build_p
   and 45841 for snapshot capture only. The profile is wiped before each run,
   then gets a windowed `config.xml` (autosave off, protected UI off) and the
   snapshot in `save_009`. Any other profile id, including your own, is refused.
+  A player's start (x4ls lobby, the netplay page the Steam helper runs) then
+  copies in the player's own settings ("Own settings" below); test clients never.
 - **Extension:** `src/lockstep/base` plus the overlay, with
   `@X4LANE_PORT@ / TOKEN / SLOT / CLIENTS@` filled in per client. The overlay's
   manifest is checked first.
+
+## Own settings (1 Dec)
+
+A player's X4 runs in a launcher profile, so it used to start with X4's default window, graphics, sound and key
+bindings. `ownsettings.py` copies the player's own ones in at every start of a player path: `x4ls lobby` and the netplay
+page (`netlobby.py`, what the Steam helper and the "X4 Online" shortcuts run). Not for test windows (`--display`,
+`--page-preview`, unless `X4LS_OWN_PROFILE` names the source), not for `x4ls play`/`join` lanes and not for the
+capture X4.
+
+- **Which profile.** `X4LS_OWN_PROFILE=DIR` if set; else the logged-on Steam user's folder (Steam's `ActiveUser` is
+  X4's personal folder id); else the numeric folder under `Egosoft\X4` with the newest `config.xml`/`inputmap*.xml`,
+  searched in the shell's Documents, `%USERPROFILE%\Documents` and `%USERPROFILE%\OneDrive\Documents`. Folders
+  45800..45899 are ours and never taken. `X4LS_OWN_SETTINGS=0` turns the import off.
+- **Read only.** The own profile's files are opened for reading and copied; nothing there is written, moved or locked
+  (test `test_own_profile_is_only_read`). The launcher log names the files and their source, never a path or id (the
+  lobby log reaches the server).
+- **What comes over.** `config.xml`: every element except `ownsettings.SESSION_CONFIG`: resolution, window mode
+  (fullscreen/borderless), vsync, present mode, frame limit, graphics quality and every graphics option, upscalers,
+  gamma, FOV, HUD (UI) scale, cockpit camera scale, volumes, subtitles, mouse steering style, confine mouse, radar and
+  HUD display options, rumble, Tobii. `inputmap*.xml` (byte for byte but SESSION_PARAMS): key, mouse and
+  joystick bindings, inverted yaw/pitch/throttle/strafe/on-foot axes, sensitivities, dead zone. Language follows Steam's (X4 takes it from Steam).
+  Not copied: `userdata.xml` (unlocks and progress), `uidata.xml` (menu state), saves, construction plans, loadouts.
+- **What stays the session's** (dropped from the import, so X4's default holds on every PC as before; `autosave` and
+  `uisafemode` are then forced false): autosave and its interval, protected UI mode; `effectdistance`,
+  `chardensity`, `trafficdensity`, `gamespeed` (what the simulation does); `nosound`, `speaktargetname` (speech
+  timing); the flight and combat options the replayed control path or the death path reads: `autoroll`,
+  `stopshipinmenu`, `aimassist`, `collisionassist`, `toggleboost2`, `forceshootatcursor`, `emergencyeject`,
+  `togglemouselook`, `gamepadmode`, `improvedcontrollermode`, `fpusecameraforward`, `orderqueue`; `configversion`.
+  In `inputmap*.xml` (`ownsettings.SESSION_PARAMS`, their lines taken out): `stick_steering_adaptive`,
+  `mouse_steering_adaptive`, `yaw_into_roll`, `invert_steering_roll`, `invert_mouse_roll`,
+  `invert_direct_mouse_steering_roll` (the probes below).
+- **Detail settings (read from X4 9.00, 1 Dec; a player 2 saw less detail than in single player).** `lodfactor` comes
+  over since 1 Dec: higher is more detail. `Lua::SetLODOption` stores it at `[0x6cf1910]+0x18` and derives
+  `+0x1c = x^2 - 2.5x + 2` (0.25: 1.44, X4's 0.5: 1.0, 1.0: 0.5), and the only readers of either are the draw: the
+  render queue's level-of-detail pick `0x74ff70` (called from `Positional::vfunc693`, the draw entry; an object's
+  projected size divided by `+0x1c` and by its distance to the camera of the view being drawn, so each client's own
+  camera) and `VideoBase::RenderTarget_Render` (`+0x18` alone: only `X4::SetMovieCaptureMode`). `effectdistance` stays
+  the session's: `SpawnEffect`'s placement `0xd71340` makes an effect's visible distance from it
+  (`(100 + 4900 * effectdistance)` times the effect's own), and EffectObject creation `0xd717a0` skips an effect
+  farther from the camera than that: effect objects are the simulation's (component IDs, RNG draws;
+  `lockstep_region_camera.h` 'effects'), so a different value is a desync. A player whose own `lodfactor` is below
+  0.5 saw more detail in multiplayer until 1 Dec, not less; what thins out on player 2..N's screen far from player 1
+  in one sector is the simulation's camera-centred content, which the session anchors at a view point
+  (`lockstep_region_camera.h`): asteroid and debris fields around view point 1 only (one region holder), short-lived
+  effects near player 2 but not from player 2's own ship culled for view point 1, mass traffic and highways answered
+  for view point 1 when both players share a sector.
+- **Changes made in multiplayer.** The profile is wiped at each start. The own profile's values always come over: per
+  setting of `config.xml`, per file of `inputmap*.xml`. What the previous multiplayer profile holds is kept only where
+  the own profile has nothing: a `config.xml` setting the own file lacks, an inputmap file the own profile lacks
+  (`x4ls-own-settings.json` ties it to the same own profile; a profile a test client used has none and is never
+  carried). So settings are made in single player. Until 1 Dec the newer file won as a whole; X4 rewrites `config.xml`
+  at every start, so after a player's first game the multiplayer file was always the newer one and nothing of the own
+  config came over again (the user's player 2 of 1 Dec: volume 0.24 against the own 0.13, ambient 0.07 against 0.00,
+  3840x2160 against 2560x1440).
+- **Test hook.** `X4LS_TEST_OWN_PROFILE=DIR` (or `K=DIR;K2=DIR2`) gives `x4ls play` test clients an own profile, to
+  check that imported settings keep a session in sync.
+- **Probe (1 Dec).** The stock control path fingerprints the user options it reads into the per-tick receipt
+  (`pstk_settings_using`; differing values are a desync). A solo client with an own profile whose every imported
+  control and display option was off X4's default (all inputmap params inverted, sensitivities, dead zone; FOV, HUD
+  scale, radar mode, mouse steering style ...) had fingerprint 35d801a2... instead of X4's default 8b30ae0d...
+  (`PILOT_INPUTS ... settings=`). Halving: the config.xml part, the 11 yaw/pitch/throttle/strafe/on-foot inversions
+  (turned on) and the sensitivities with the dead zone each left it at the default; the two adaptive steering switches
+  with yaw into roll changed it, and so did the three roll inversions turned off (X4's default is on; probe B, every
+  switch off). With those six taken out, the same own profiles (A every switch on, B every switch off) give the default
+  fingerprint (solo runs on the 0.23.0 kit's discover session, `X4LS_TEST_OWN_PROFILE`). The fingerprint only covers
+  what the stock control path reads; a two-PC flight with one player's axes inverted has not been run.
+- **Live check (1 Dec).** `x4ls lobby` (the netplay page) on lane 1 with `X4LS_OWN_PROFILE` naming a synthetic own
+  profile (1600x900 windowed, gamma 1.3, HUD scale 1.2, music 0.25, subtitles on, toggle mouse steering rebound to F9,
+  pitch inverted; autoroll off, lodfactor 0.2, autosave on): `lobby: own settings: config.xml (8 settings, own
+  profile), inputmap.xml (own profile)`; X4 reached its start menu, rewrote config.xml with 1600x900, gamma, HUD scale,
+  volume and subtitles kept, autosave and protected UI false, lodfactor X4's 0.50, no autoroll; inputmap.xml held F9
+  and the inverted pitch; the own profile's files were unchanged (same SHA-256 and times).
 
 ## Steam
 
@@ -522,6 +622,42 @@ pilots). Switches: `--window`, `--play-mode`, `--no-pace`, `--long`, `--world-sc
     before tick 32 (they run as no one's), factions' relations between the players' factions (set again), and every
     per-tick gate state (a new session from tick 0). Refused: a save whose player 1 walks or flies the suit, a ship of
     another faction, two players in one ship, a sidecar whose hash is not the save's, sessions with open slots.
+- **Saved games (0.24, 1 Dec): save together, continue later** (`src/lockstep/launcher/savedgames.py`).
+  - **Saving.** The Multiplayer session page (Escape) has a Save section: a name box and **Save game** (any player; the
+    person's save above: every PC saves at one tick through the input stream; the row under it says "Saving the game on
+    every player's PC...", then "Saved (name)."), and **Autosave** (Off, every 5, 10, 15, 30 or 60 minutes; a session
+    starts with its overlay's `native_gate_save_every`, 10 minutes in a hosted game). Any player may change it: the
+    request goes the same way (file `autosave`, name `off` or `m<minutes>`), every client hears it in the same frame and
+    changes the interval at one tick from its game time (`AUTOSAVE asked / reached`, `PERIODIC_SAVE every=<ticks>|off`),
+    and every player reads "Autosave every N minutes (who)". Milestone saves stay as above. Test ops `mp_save NAME`,
+    `mp_autosave off|m<N>`, `mp_save_look`. Saving stays off with a Linux PC or drop-in slots (the section says so).
+  - **Names.** A chosen chat name (`native_gate_chat_name`, `--chat-name`, `/name`) is told to the others at the session's
+    start (`CHAT_NAME_TOLD`; the others read "Ana is player 2."), so every client knows it; every save's `SAVE_SLOT` rows
+    carry each slot's name (`chat=<percent-encoded>`, `-` for none or "Player K") and its sidecar `names` and `game`
+    (`{id, name, played_ticks, tick_hz}`: a new id per new game; a continued session's session.json has `saved_game`
+    `{id, name, played_ticks}` from its save, so its saves stay that game's; no player names in session.json, which every
+    joiner and the master get).
+  - **The list.** `savedgames.games(runs)` reads every sidecar under the runs folder (`*/saves/c*-t*.json`, `player/`,
+    `milestones/`), one game per `game.id` (older saves: one per run), newest first; a save whose file is gone or whose
+    session had open slots is left out. The page's state `saved_games` (sticky; read at the start and after every
+    session) has per game its newest save: `{id (16 hex of the save's SHA-256), name, save, kind, start, mode, players,
+    names, date, played, saves, note}`; the page shows "Continue a game" under the Host form: the name, then "start ·
+    Shared company/Own companies · Ana, Tobi · played 3:05 · saved <date> (<save>)" and **Continue** (the Host form's
+    Visibility and Game name; an empty name keeps the saved one). Each game keeps its newest 3 autosaves across its runs
+    (`tidy`); named saves and milestones stay.
+  - **Hosting it.** `CONTINUE|<public>|<id>|<name>`: `nethost.HostJob.prepare_continue` -> the backend's
+    `continue_session` -> `netkit.milestone_session` (x4ls continue, kept in the kit's sessions); the Steam helper makes it
+    the same way beside the page (`ContinueHandOver`), then X4 restarts once into `x4ls lobby --request CONTINUE|...`.
+  - **Players back in their slots.** The host registers a key per named slot 2..N (`slot_keys`: the first 32 hex of
+    SHA-256 of `x4online-slot-name|<name, case folded>`; never the name) at the master (`POST /games`) and in its LAN
+    lobby; a joiner sends its own name's key (`name_key` in `POST /games/{id}/join` and in the LAN hello) and gets that
+    slot when it is free, else the first free one (a newcomer takes the slot of a player who did not come). The host is
+    always slot 1; when its own name is another slot's the page's row says so. A save without names, and a master
+    before this, give the slots in join order.
+  - **A player who does not come.** A continued game may start without some saved players once everyone who joined is
+    ready (the host's Start): the master is told (`POST /games/{id}/start` with `stand_in: [slots]`; direct games only,
+    else `409 stand_in`), and the host's relay stands in for those slots from tick 0 (`--stand-in`, as `play --solo`):
+    their players sit idle in their parked ships. On the LAN the same without a master.
 - **Checkpoints.** `--checkpoint-at T` makes every client save after tick T; 150 ticks before,
   the MD cue `Respawn` creates a fresh 12-ship fixture beside the player (the battle leaves
   wrecks, and a snapshot needs twelve live ships). X4 pauses while saving, so the gate stops

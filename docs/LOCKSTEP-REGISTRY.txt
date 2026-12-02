@@ -569,6 +569,9 @@ Modules (define, owner):
                                 2..N, X4's trigger events at their seats and sit-downs; a post outside the slot's scope,
                                 without the game time, a fault or an allocation that failed in it; whys chair_scope,
                                 chair_time, chair_fault, chair_allocate. The pins refuse the arming: pins_chair:<rva>)
+  228 SBODY_STOP_REASON         lockstep_ship_bodies.h (native_gate_ship_bodies, a default: Ship slot 876's two "too far"
+                                exits ask whether a player 2..N is within 250 km of the ship; one of its two sites no longer
+                                ours: site_lost. The arming refuses: late, pins, page, site; status SHIP_BODIES)
   230 RRADAR_STOP_REASON         lockstep_render_radar.h (native_gate_render_radar, a default: the HUD radar's camera
                                 turned with the drawn own ship inside slot 10; whys pins, nested; a foreign write
                                 into X4's radar bank is counted, not a stop)
@@ -663,7 +666,7 @@ Modules (define, owner):
                                 specification (AddCacheSpecification 0x3d5180) a client's map or radar asks for in a
                                 client-local scope is not added; the hooked entry lost. The arming refuses: mode, late,
                                 no_image, pins, page, protect, entry; status MAP_SPECS)
-  free: 109, 114-119, 122-129, 147-149, 227-229, 232, 233, 235, 243-245.
+  free: 109, 114-119, 122-129, 147-149, 227, 229, 232, 233, 235, 243-245.
 Not stop reasons although named *_STOP*: PSLOT_STOP_WAIT (a wait count),
 PFIRE_STOP, PNAT_STOP_IN_MENU, PNAT_FULL_STOP (flags, 0).
 Renumbered on 1 November 2026 (integration): region camera 130 -> 165, speak

@@ -1036,6 +1036,100 @@ class LockSlots(unittest.TestCase):
             a.done()
 
 
+
+class StoryScenario(unittest.TestCase):
+    """release_check.py story: the Terran story as one player plays it (plans and verdict; synthetic logs only)."""
+
+    def test_the_plan_chains_the_cadet_flight_travel_offer_and_story(self):
+        plans = rc.story_plans(3, 2, 108000)
+        self.assertEqual(len(plans), 3)
+        for k, plan in enumerate(plans, 1):
+            self.assertEqual([e for e in plan if e[1] == 'god'], [[31, 'god', 1], [32, 'god', 2], [33, 'god', 3]])
+            self.assertIn([200, 'every', 300, 108000, [['rc_offers', 'Defenders'], ['rc_look'], ['rc_where']]], plan)
+            self.assertEqual(any(e[1] == 'chain' for e in plan), k == 2)
+        chain = [e for e in plans[1] if e[1] == 'chain'][0]
+        self.assertEqual(chain[2], 108000 - 330)
+        self.assertEqual([s[0] for s in chain[3]], ['cadet_ch1', 'cadet_ch2', 'travel', 'offer', 'accept', 'comm', 'comm_wait',
+                                                    'comm_end', 'story_ch1'])
+        self.assertIn(['travel', 'poll', '^arrived', 60, 18000, 'go', 'sector:cluster_102_sector001_macro', 0, 0, 'travel'], chain[3])
+        self.assertIn("{'cadet_ch1','poll','did=chapter_done',30,24000,'rc_drive'}", rc.lua(plans[1]))
+
+    def logs(self, d, slot=2, offer_elsewhere=False, accepted=True, split=False, comm_refused=False):
+        def look(t, own, step='1/3', objective='Escort_the_transport'):
+            return ('[X4LAN] NATIVE_GATE UI_REPLAY_SCRIPT tick=%d op=rc_look ok=true result=slot=%d active=1/%d ap=0 guidance=5 '
+                    'target=5 distance=10 step=%s listed=1[1/%d] all=1[1/%d] own=[%s] objective=%s menus=-\n'
+                    % (t, slot, slot, step, slot, slot, own, objective))
+        own = ''.join([
+            '[X4LAN] NATIVE_GATE MILESTONE reached name=terran_cadet-M1-slot%d due=3 save=7500\n' % slot,
+            '[X4LAN] NATIVE_GATE MILESTONE reached name=terran_cadet-M2-slot%d due=3 save=11300\n' % slot,
+            '[X4LAN] NATIVE_GATE UI_REPLAY_SCRIPT tick=12000 op=chain ok=true result=step=travel n=3 at=11700 ok=true arrived '
+            'sector distance=- guidance=none asked=2\n',
+            '[X4LAN] NATIVE_GATE UI_REPLAY_SCRIPT tick=12100 op=rc_where ok=true result=sector=cluster_102_sector001_macro known=1 owner=terran ship=1\n',
+            '[X4LAN] NATIVE_GATE UI_REPLAY_SCRIPT tick=12150 op=rc_offers ok=true result=n=20 story=1[%d/Defenders_of_Sol] other=0\n' % slot,
+            ('[X4LAN] NATIVE_GATE UI_REPLAY_SCRIPT tick=12300 op=chain ok=true result=step=accept n=5 at=12000 ok=true accepted '
+             '90 plot terran Defenders_of_Sol\n') if accepted else '',
+            '[X4LAN] NATIVE_GATE UI_REPLAY_SCRIPT tick=12330 op=chain ok=true result=step=comm n=6 at=12030 ok=true comm ship=77 pilot=78\n',
+            '[Scripts] 411.00 *** Context:md.X4LAN_UiReplay.ConversationStartSlot: [X4LAN] UI_CONVERSATION_MD_START name=default actor=78 param=77 player=P2 time=411\n',
+            look(12400, 'Defenders_of_Sol' if accepted else ''), look(13000, 'Defenders_of_Sol' if accepted else '', '2/3', 'Deploy_mines'),
+            '[X4LAN] NATIVE_GATE MILESTONE reached name=terran_cadet-M3-slot%d due=3 save=20000\n' % slot,
+            '[X4LAN] NATIVE_GATE WORLD_HASH tick=18000 objects=5 state=W:18000:5:aa\n'])
+        other = ''.join([
+            '[X4LAN] NATIVE_GATE MILESTONE reached name=terran_cadet-M1-slot%d due=3 save=7500\n' % slot,
+            '[X4LAN] NATIVE_GATE MILESTONE reached name=terran_cadet-M2-slot%d due=3 save=11300\n' % slot,
+            '[X4LAN] NATIVE_GATE UI_REPLAY_SCRIPT tick=12150 op=rc_offers ok=true result=n=20 story=%s other=%d\n'
+            % (('1[%d/Defenders_of_Sol]' % slot, 1) if offer_elsewhere else ('0[]', 0)),
+            '' if comm_refused else
+            '[Scripts] 411.00 *** Context:md.X4LAN_UiReplay.ConversationStartSlot: [X4LAN] UI_CONVERSATION_MD_START name=default actor=78 param=77 player=P2 time=411\n',
+            '[=ERROR=] 412.00 [X4LAN] NATIVE_GATE UI_GUARD_REFUSED tick=12340 op=PerformCompSlotPlayerAction group=flight\n' if comm_refused else '',
+            '[X4LAN] NATIVE_GATE MILESTONE reached name=terran_cadet-M3-slot%d due=3 save=20000\n' % slot,
+            '[X4LAN] NATIVE_GATE WORLD_HASH tick=18000 objects=5 state=W:18000:5:%s\n' % ('bb' if split else 'aa')])
+        other_slot = 1 if slot != 1 else 2
+        logs = {slot: write(d, 'client%d/x4ls-c%d.log' % (slot, slot), own),
+                other_slot: write(d, 'client%d/x4ls-c%d.log' % (other_slot, other_slot), other)}
+        write(d, 'desyncs.log', '')
+        return logs
+
+    def test_every_step_passes_on_a_good_run(self):
+        with tempfile.TemporaryDirectory() as d:
+            report = rc.Report('t')
+            steps = rc.story_verdict(report, self.logs(d), 2, 2, d)
+            self.assertEqual(report.failed, 0, report.text())
+            self.assertEqual(sorted(steps), sorted(rc.STORY_STEPS))
+            self.assertIn('arrived at tick 12000', steps['travel'][1])
+            self.assertEqual(steps['objective'][1], '2 objective(s) shown on client 2')
+
+    def test_a_leaked_offer_no_accept_and_a_split_fail_their_steps(self):
+        with tempfile.TemporaryDirectory() as d:
+            report = rc.Report('t')
+            steps = rc.story_verdict(report, self.logs(d, offer_elsewhere=True, accepted=False, split=True, comm_refused=True), 2, 2, d)
+            failed = sorted(n for n, (ok, _) in steps.items() if ok is False)
+            self.assertEqual(failed, ['accepted', 'comm', 'in sync', 'objective', 'offer for its player only'], report.text())
+            self.assertIn('the pilot answered on client(s) [2] of [1, 2]; 1 refusal row(s)', steps['comm'][1])
+            self.assertIn('1 look(s) of another client listed it', steps['offer for its player only'][1])
+
+    def test_a_continued_save_after_the_cadet_mission_starts_at_the_flight(self):
+        chain = [e for e in rc.story_plans(2, 2, 30000, after_cadet=True)[1] if e[1] == 'chain'][0]
+        self.assertEqual([s[0] for s in chain[3]], ['travel', 'offer', 'accept', 'comm', 'comm_wait', 'comm_end', 'story_ch1'])
+        with tempfile.TemporaryDirectory() as d:
+            report = rc.Report('t')
+            steps = rc.story_verdict(report, self.logs(d), 2, 2, d, after_cadet=True)
+            self.assertEqual((steps['cadet M1'][0], steps['cadet M2'][0]), (None, None))
+            self.assertEqual(report.failed, 0, report.text())
+
+    def test_the_ledger_keeps_the_last_steps_and_every_run(self):
+        with tempfile.TemporaryDirectory() as d:
+            report = rc.Report('t')
+            steps = rc.story_verdict(report, self.logs(d, slot=1), 2, 1, d)
+            path = Path(d) / 'ledger.json'
+            rc.story_ledger(steps, 'run-a', 2, 1, 'factions', 'abc', path)
+            ledger = rc.story_ledger(dict(steps, travel=(False, 'no arrival')), 'run-b', 2, 1, 'factions', 'abc', path)
+            entry = ledger['2p-slot1-factions']
+            self.assertEqual([r['run'] for r in entry['runs']], ['run-a', 'run-b'])
+            self.assertEqual(entry['last']['steps']['travel'], ['FAIL', 'no arrival'])
+            self.assertEqual(entry['last']['steps']['cadet M1'][0], 'pass')
+            self.assertNotIn('travel', entry['runs'][1]['passed'])
+
+
 class ScriptOps(unittest.TestCase):
     """The ops under LuaJIT with a mocked game: what rc_look reports, which offer rc_accept takes, rc_drive's steps."""
 
@@ -1083,6 +1177,33 @@ class ScriptOps(unittest.TestCase):
             menu=function() return nil end,slot_id=function(s) return 'ship'..s end,suit_target=function() return {} end}
           RC=X4LAN_RELEASE_CHECK
         ''')
+
+    def test_where_names_the_sector_and_whether_the_map_knows_it(self):
+        self.L.execute("env.GetComponentData=function(id,a,b) if a=='sectorid' then return 'S7' end return 'cluster_102_sector001_macro','terran' end;"
+                       "C.IsKnownToPlayer=function(id) calls[#calls+1]='known:'..tostring(id);return true end")
+        self.assertEqual(self.L.eval('RC.where(tools)'), 'sector=cluster_102_sector001_macro known=1 owner=terran ship=1')
+        self.L.execute("C.IsKnownToPlayer=function() return false end")
+        self.assertIn('known=0', self.L.eval('RC.where(tools)'))
+        self.L.execute("C.GetPlayerOccupiedShipID=function() return '0ULL' end")
+        self.assertEqual(self.L.eval('RC.where(tools)'), 'sector=none known=- owner=- ship=0')
+
+    def test_a_chain_step_gets_the_frame_state(self):
+        # rc_drive times its steps by the frame's tick: inside a chain step it gets the frame's S as a plan entry does
+        self.L.execute("TICKS={};X4LAN_RELEASE_CHECK.drive=function(tools,text,tick) TICKS[#TICKS+1]=tick;return 'did=fly' end")
+        self.L.execute("K=X4LAN_UI_REPLAY_CORE;CH=K.chain(tools,{{'a','poll','did=chapter_done',30,90,'rc_drive'}},200)")
+        self.L.execute("for i=1,31 do CH.step(i,{tick=1000+i}) end")   # a poll every 30 calls
+        self.assertEqual(list(self.L.eval('TICKS').values()), [1000 + 1, 1000 + 31])
+
+    def test_comm_talks_to_the_objective_ships_pilot_as_the_menus_comm_button(self):
+        self.L.execute("env.GetComponentData=function(id,key) if key=='pilot' then return 'ID: 78' end return nil end;"
+                       "env.StartConversationFromMenu=function(name,actor,param) calls[#calls+1]='conv:'..name..':'..tostring(actor)..':'..tostring(param) end;"
+                       "env.CancelConversation=function() calls[#calls+1]='cancel' end")
+        self.assertEqual(self.L.eval('RC.comm(tools)'), 'comm ship=55 pilot=78')
+        self.assertIn('conv:default:ID: 78:L55', list(self.L.eval('calls').values()))
+        self.L.execute("env.GetComponentData=function() return nil end")
+        self.assertEqual(self.L.eval('RC.comm(tools)'), 'no_pilot ship=55')
+        self.L.execute("state.target='0'")
+        self.assertEqual(self.L.eval('RC.comm(tools)'), 'no_target')
 
     def test_look_lists_own_and_all_with_owners(self):
         text = self.L.eval('RC.look(tools)')

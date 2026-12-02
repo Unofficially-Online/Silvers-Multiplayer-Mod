@@ -25,7 +25,9 @@ import hashlib
 import json
 from pathlib import Path
 import re
+import secrets
 import time
+from urllib.parse import unquote
 
 SAVED = re.compile(r'NATIVE_GATE PERIODIC_SAVE saved tick=(\d+) file=(\S+) bytes=(\d+) sha256=([0-9a-f]{64}) ms=(\d+)')
 FAILED = re.compile(r'NATIVE_GATE ERROR PERIODIC_SAVE_FAILED tick=(\d+) state=(\S+) why=(\S+)')
@@ -36,7 +38,7 @@ MILESTONE_SAVED = re.compile(r'NATIVE_GATE MILESTONE_SAVE saved name=([a-z][a-z0
 PLAYER_SAVED = re.compile(r'NATIVE_GATE PLAYER_SAVE saved name=([A-Za-z0-9_-]{1,40}-t\d+) tick=(\d+) file=(\S+) '
                           r'bytes=(\d+) sha256=([0-9a-f]{64}) ms=(\d+) slot=([1-8]) save=([A-Za-z0-9_]{1,32})')
 SAVE_SLOT = re.compile(r'NATIVE_GATE SAVE_SLOT name=(\S+) tick=(\d+) slot=([1-8]) player=(\S+) ship=(\S+) walking=([01]) '
-                       r'inventory=(\S+) research=(\S+)(?: active=(\S+))?')
+                       r'inventory=(\S+) research=(\S+)(?: active=(\S+))?(?: chat=(\S+))?')
 ACTIVE = re.compile(r'([1-9]\d{0,4}):([A-Za-z0-9_]{1,40}|-)')   # slot k's active mission: its place in the list and its type
 MILESTONE_REACHED = re.compile(r'NATIVE_GATE MILESTONE reached name=(\S+) age=(\S+) due=(\d+) save=(\S+)')
 MILESTONE_NAME = re.compile(r'([a-z][a-z0-9_]{0,31})-M(\d{1,3})-slot([1-8])')
@@ -65,6 +67,29 @@ def wares(text, amounts=True):
         else:
             out.append(ware)
     return out
+
+
+NAME_BYTES = 40   # a chat name (native_gate_chat_core.lua K.NAME_BYTES is less)
+
+
+def chat_name(text):
+    """A SAVE_SLOT row's chat field (percent-encoded by the probe; '-' none) as the player's name, or None."""
+    if not text or text == '-':
+        return None
+    name = ''.join(ch for ch in unquote(text, errors='replace') if ch.isprintable()).strip()
+    return name.encode('utf-8')[:NAME_BYTES].decode('utf-8', 'ignore').strip() or None
+
+
+def game_of(context, saved_game=None):
+    """The game a session's saves belong to (savedgames.py groups them by it): {id, name, played_ticks}. A continued
+    session's session.json names its game and the ticks played before it ('saved_game', milestone.continue_session);
+    any other session is a new game of its own (a new id per play session). saved_game: the launcher's {name} (a hosted
+    or joined game's name)."""
+    before = ((context or {}).get('session') or {}).get('saved_game') or {}
+    game_id = before.get('id') if isinstance(before.get('id'), str) and re.fullmatch(r'[0-9a-f]{16}', before.get('id')) else None
+    played = before.get('played_ticks') if type(before.get('played_ticks')) is int and before.get('played_ticks') >= 0 else 0
+    name = (saved_game or {}).get('name') or before.get('name') or ''
+    return {'id': game_id or secrets.token_hex(8), 'name': str(name)[:NAME_BYTES], 'played_ticks': played}
 
 
 def overlay_context(overlay):
@@ -122,11 +147,12 @@ def keep_ticks(ticks, keep, first_desync=None):
 class Collector:
     """The saves of one run. line() takes a client's save rows; poll() moves what is ready and prunes."""
 
-    def __init__(self, folder, keep=DEFAULT_KEEP, tick_hz=30, log=print, context=None):
+    def __init__(self, folder, keep=DEFAULT_KEEP, tick_hz=30, log=print, context=None, saved_game=None):
         self.folder, self.keep, self.tick_hz, self.log = Path(folder), max(1, int(keep)), tick_hz, log
         self.pending, self.kept, self.failed, self.frozen_before = [], {}, 0, None   # kept: tick -> {client: path}
         self.made, self.refused, self.uneven = {}, {}, set()                         # tick -> clients; ticks already named
         self.context = context or {}
+        self.game = game_of(self.context, saved_game)
         self.milestones, self.milestone_pending = {}, []   # name -> what its sidecar says; saves to collect (both kinds)
         self.players = {}                                  # a person's saves: name -> what its sidecar says
         self.slot_rows, self.reached = {}, {}              # (client, name, tick) -> {slot: row}; name -> reached row
@@ -135,12 +161,12 @@ class Collector:
         """A milestone or person's save row of a client's log, or a save's slot row (see the module text); True when it was one."""
         match = SAVE_SLOT.search(line)
         if match:
-            name, tick, slot, player, ship, walking, inventory, research, active = match.groups()
+            name, tick, slot, player, ship, walking, inventory, research, active, chat = match.groups()
             place = ACTIVE.fullmatch(active or '')
             self.slot_rows.setdefault((client, name, int(tick)), {})[int(slot)] = {
                 'player': hex_id(player), 'ship': hex_id(ship), 'walking': walking == '1',
                 'inventory': None if inventory == '-' else wares(inventory), 'research': wares(research, amounts=False),
-                'active': [int(place.group(1)), place.group(2)] if place else None}
+                'active': [int(place.group(1)), place.group(2)] if place else None, 'chat': chat_name(chat)}
             return True
         match = MILESTONE_REACHED.search(line)
         if match:
@@ -212,7 +238,9 @@ class Collector:
     def sidecar(self, kind, name, rows, client, tick, file, sha, size, verified, clients=None):
         """What a save's sidecar says (any kind): the rows of the client whose file it is, the session's files."""
         slots = self.slot_rows.get((client, rows, tick)) or {}
-        return {'format': SIDECAR_FORMAT, 'kind': kind, 'name': name, 'story': None, 'milestone': None, 'slot': None, 'title': None,
+        names = {str(k): v['chat'] for k, v in sorted(slots.items()) if v.get('chat')}
+        game = dict(self.game, played_ticks=self.game['played_ticks'] + tick, tick_hz=self.tick_hz)
+        return {'format': SIDECAR_FORMAT, 'game': game, 'names': names, 'kind': kind, 'name': name, 'story': None, 'milestone': None, 'slot': None, 'title': None,
                 'tick': tick, 'file': file, 'client': client, 'sha256': sha, 'bytes': size, 'verified': verified,
                 'clients': clients or {str(client): {'sha256': sha, 'bytes': size, 'verified': verified, 'tick': tick}},
                 'slots': {str(k): v for k, v in sorted(slots.items())}, 'prepared': bool(slots),

@@ -182,6 +182,90 @@ class JoinTests(MasterCase):
         self.assertError(self.join({'game_id': 'not-an-id'}), 404, 'not_found')
 
 
+class ContinuedGameTests(MasterCase):
+    """A continued game (savedgames.py): slots by the key of each saved player's chat name, and a start without some."""
+
+    def test_a_returning_player_joins_its_own_slot(self):
+        lior = 'b' * 32
+        game = self.host_game(players_max=3, slot_keys={'2': 'a' * 32, '3': lior})
+        body = {'release': RELEASE, 'name_key': lior}
+        answer = self.call('POST', f'/api/v1/games/{game["game_id"]}/join', body, ip=PLAYER_IP)
+        self.assertEqual(answer.json['slot'], 3, answer.body)
+        self.assertEqual(self.join(game, ip=OTHER_IP).json['slot'], 2)   # a newcomer: the free one
+        bad = self.call('POST', '/api/v1/games', {'name': 'x', 'public': True, 'release': RELEASE, 'players_max': 2,
+                                                  'session_sha256': 'a' * 64, 'slot_keys': {'2': 'Tobi'}}, ip=HOST_IP)
+        self.assertError(bad, 400, 'bad_request')
+
+    def test_a_start_without_a_saved_player_needs_a_direct_game(self):
+        game = self.host_game(players_max=3)
+        second = self.join(game).json
+        self.call('POST', f'/api/v1/games/{game["game_id"]}/ready', {'ticket': second['ticket']}, ip=PLAYER_IP)
+        start = f'/api/v1/games/{game["game_id"]}/start'
+        self.assertError(self.call('POST', start, {'secret': game['secret']}, ip=HOST_IP), 409, 'not_ready')
+        self.assertError(self.call('POST', start, {'secret': game['secret'], 'stand_in': [2]}, ip=HOST_IP), 400, 'bad_request')
+        self.assertError(self.call('POST', start, {'secret': game['secret'], 'stand_in': [3]}, ip=HOST_IP), 409, 'stand_in')
+
+
+class HostStartsAndSteps(MasterCase):
+    """1 Dec: a host that says host_starts starts a full game itself; a joiner's step for the host's page."""
+
+    def ready(self, game, ticket, ip=PLAYER_IP):
+        return self.call('POST', f'/api/v1/games/{game["game_id"]}/ready', {'ticket': ticket}, ip=ip)
+
+    def test_a_full_game_of_a_host_that_starts_it_waits_for_its_start(self):
+        game = self.host_game(host_starts=True)
+        from master_support import recipe
+        self.upload(game, 'play-recipe.json', recipe())
+        second = self.join(game).json
+        self.ready(game, game['host_ticket'], ip=HOST_IP)
+        self.ready(game, second['ticket'])
+        time.sleep(0.5)
+        self.assertEqual(self.lobby(game, game['host_ticket']).json['state'], 'lobby')   # full and ready: no start
+        self.assertTrue(self.lobby(game, game['host_ticket']).json['host_starts'])
+        answer = self.call('POST', f'/api/v1/games/{game["game_id"]}/start', {'secret': game['secret']}, ip=HOST_IP)
+        self.assertEqual(answer.status, 200, answer.body)                               # the host's Start
+        self.assertEqual(self.lobby(game, game['host_ticket']).json['state'], 'started')
+
+    def test_an_older_host_still_gets_the_automatic_start(self):
+        game = self.host_game()                                                         # no host_starts: as before
+        from master_support import recipe
+        self.upload(game, 'play-recipe.json', recipe())
+        second = self.join(game).json
+        self.ready(game, game['host_ticket'], ip=HOST_IP)                               # a host that said ready too
+        self.ready(game, second['ticket'])
+        end = time.time() + 10
+        while time.time() < end and self.lobby(game, game['host_ticket']).json['state'] == 'lobby':
+            time.sleep(0.1)
+        self.assertEqual(self.lobby(game, game['host_ticket']).json['state'], 'started')
+        self.assertFalse(self.lobby(game, game['host_ticket']).json['host_starts'])
+
+    def test_a_joiners_step_reaches_the_hosts_lobby(self):
+        game = self.host_game(players_max=3, host_starts=True)
+        second = self.join(game).json
+        step = f'/api/v1/games/{game["game_id"]}/step'
+        body = {'ticket': second['ticket'], 'step': {'what': 'download', 'done': 0.45, 'bytes': [12 << 20, 25 << 20]}}
+        self.assertEqual(self.call('POST', step, body, ip=PLAYER_IP).status, 200)
+        rows = {row['slot']: row for row in self.lobby(game, game['host_ticket']).json['players']}
+        self.assertEqual(rows[2]['step'], {'what': 'download', 'done': 0.45, 'bytes': [12 << 20, 25 << 20], 'age_s': 0})
+        self.assertNotIn('step', rows[1])
+        for bad in ({'what': 'dance'}, {'what': 'download', 'done': 2}, {'what': 'download', 'bytes': [5, 1]}, 'x'):
+            self.assertError(self.call('POST', step, {'ticket': second['ticket'], 'step': bad}, ip=PLAYER_IP), 400, 'bad_request')
+        self.assertError(self.call('POST', step, {'ticket': game['host_ticket'], 'step': {'what': 'ready'}}, ip=HOST_IP),
+                         403, 'forbidden')
+        # a joiner that leaves for X4's restart, and one whose join failed: shown in 'away' until the slot is taken
+        third = self.join(game, ip=OTHER_IP).json
+        leave = f'/api/v1/games/{game["game_id"]}/leave'
+        self.call('POST', leave, {'ticket': second['ticket'], 'step': {'what': 'restart'}}, ip=PLAYER_IP)
+        self.call('POST', leave, {'ticket': third['ticket'], 'step': {'what': 'error', 'why': 'Other DLCs' + chr(10) + 'than the host'}},
+                  ip=OTHER_IP)
+        away = self.lobby(game, game['host_ticket']).json['away']
+        self.assertEqual([(row['slot'], row['step']['what']) for row in away], [(2, 'restart'), (3, 'error')])
+        self.assertEqual(away[1]['step']['why'], 'Other DLCsthan the host')             # printable text only
+        self.join(game)                                                                 # back after the restart: slot 2
+        away = self.lobby(game, game['host_ticket']).json['away']
+        self.assertEqual([row['slot'] for row in away], [3])
+
+
 class LobbyTests(MasterCase):
     def test_the_lobby_answer_and_wrong_tickets(self):
         game = self.host_game()
@@ -252,7 +336,7 @@ class ReadyStartTests(MasterCase):
         payload = self.lobby(game, third['ticket'], ip=OTHER_IP).json
         self.assertEqual(payload['state'], 'started')
         self.assertEqual(payload['start']['mode'], 'relay')
-        self.assertEqual(set(payload['start']['relay']), {'host', 'port', 'token'})
+        self.assertEqual(set(payload['start']['relay']), {'host', 'port', 'token', 'region'})   # region: master/sites.py
         self.assertRegex(payload['start']['relay']['token'], r'^[0-9a-f]{32}$')
         self.assertGreaterEqual(payload['start']['load_at'], time.time() + 25)   # 30 s after the last ready player
         self.assertNotIn('ip', str(payload['players']))

@@ -66,7 +66,7 @@ D.ON={
  {'native_gate_world_hash_stride',1800,'','census: the world digest joins the report every 1800 ticks (a split stops at the relay)'},
  {'native_gate_world_hash_schema','WORLD_IMPORTED_2','native_gate_world_hash_stride','census with the enriched navigation fields'},
  {'native_gate_world_hash_shields','canonical','native_gate_world_hash_stride','census shields in canonical form'},
- {'native_gate_world_hash_spread',900,'native_gate_world_hash_stride !native_gate_world_hash_join !native_gate_world_rolling_slices !native_gate_world_nav_stride !native_gate_world_pages_window !native_gate_world_trace_ticks !native_gate_motion_watch_zones !native_gate_hybrid !native_gate_world_static','census read in parts over the 900 ticks before each stride tick (about 1 ms a tick) instead of in one step (0.75-0.9 s every 1800 ticks); the same objects and roots, each object read at its part tick on every client (lockstep_world_hash.h)'},
+ {'native_gate_world_hash_spread',900,'native_gate_world_hash_stride !native_gate_world_rolling_slices !native_gate_world_nav_stride !native_gate_world_pages_window !native_gate_world_trace_ticks !native_gate_motion_watch_zones !native_gate_hybrid !native_gate_world_static','census read in parts over the 900 ticks before each stride tick (about 1 ms a tick) instead of in one step (0.75-0.9 s every 1800 ticks); the same objects and roots, each object read at its part tick on every client (lockstep_world_hash.h); also in games with open drop-in slots (native_gate_world_hash_join): the capture at a join T+1 stays one full read, at the join only'},
  {'native_gate_world_record',8,'native_gate_world_hash_stride !native_gate_world_rolling_slices','the objects each of the last eight census captures changed, beside the log (x4lan-census-<k>.txt, about 2 MB per capture, made and written on a writer thread): a census split of a live game names its objects (tools/dev/census_record_diff.py, lockstep_world_hash.h)'},
  {'native_gate_path_determinism',3,'native_gate_serial_pathing','navigation stamps and pathing budget fixed'},
  -- Pathing batch jobs inline on the pathing thread, in batch order (lockstep_travel_determinism.h), since 11 Nov. The parallel
@@ -242,6 +242,7 @@ D.ON={
  -- A slot 2+ ship's travel drive tells its player as X4's own does (its start, stop and disrupt run in the slot's scope):
  -- 25 Nov, player 2's activity read none while its autopilot travelled and it left a superhighway at 2.2 km/s.
  {'native_gate_pilot_travel',true,'native_gate_pilot_slots native_gate_ui_replay','the travel drive of every player tells that player: the travel mode, its notices, its end at a superhighway or a hit'},
+ {'native_gate_ship_bodies',true,'native_gate_view_points','a ship within 250 km of any player has its physics bodies, as near player 1: a player far from player 1 in one sector collides and passes accelerators and gates by hand'},
  -- The turrets of a slot 2+ ship in "attack my current target" take that slot's target (X4's turret update asks X4's own
  -- player's): 25 Nov, player 2's turrets fired at player 1's target in that mode.
  {'native_gate_turret_assist',true,'native_gate_pilot_slots native_gate_ui_replay','the turrets of every player ship in attack my current target fire at that player target'},
@@ -317,8 +318,10 @@ D.ON={
  {'native_gate_anim_listeners',true,'native_gate_pilot_stock_slots native_gate_view_points','an animation event its listeners wait for is posted by the simulation only: a client that draws a station no longer rebuilds its walk mesh alone'},
  {'native_gate_undock_screen',true,'native_gate_pilot_stock_slots','an undock closes the dock menu and brings the HUD top menu back on the undocking player screen only (one player undock closed the other player dock menu; player 2 got no top menu after its own)'},
  {'native_gate_faction_present',true,'native_gate_pilot_stock_slots native_gate_pilot_present','factions mode: a player with a faction of its own sees that faction as the player faction in its own menus and HUD (its own stations and ships under Property Owned, not those of player 1)'},
+ {'native_gate_faction_discover',true,'native_gate_faction_present','own companies: the faction of a player 2+ discovers the sector its ship enters, as that of player 1 does (the sector name on the HUD and the map, the known path of the autopilot)'},
  {'native_gate_company_accounts',true,'native_gate_faction_present','own companies: a ship that becomes a player 2+ company drops its NPC account and its income goes to that company, as for player 1 (a sale paid player 2 nothing, 30 Nov)'},
  {'native_gate_player_colours',true,'native_gate_player_groups native_gate_ui_replay','every other player in its own colour (the players colours, the chat names too: colours the game does not use) on every player screen: the HUD target brackets, the radar and map icons and the map lists of its ship and its figure on foot, its fleet in a lighter tint; each player own ship as the game draws it (presentation only)'},
+ {'native_gate_hud_boxes',true,'native_gate_player_colours','the HUD boxes around ships placed again in every drawn frame (between the steps too), on the drawn ships (presentation only)'},
  {'native_gate_escort_present',true,'native_gate_player_groups native_gate_ui_replay','a ship that protects a player own ship (a story wingman: the Terran cadet wingmate) shows in the player colour, as an ally, on that player screen only: HUD target, target monitor, map icon and list, radar (presentation only; its owner and relations stay the game ones)'},
  {'native_gate_swarm_seed',true,'native_gate_pilot_stock_slots','swarm missiles keep the same formation on every client (X4 seeds the offsets of a swarm with a memory address, so each client flew its missiles elsewhere)'},
  {'native_gate_shared_listeners',true,'native_gate_pilot_stock_slots','a script no player owns (world plots, story activators, statistics) hears the events of every player, each inside that player scope'},
@@ -351,6 +354,7 @@ D.ON={
  {'native_gate_hud_ship_refresh',true,'native_gate_pilot_present native_gate_ui_replay','each client radar, crosshair and weapon panel on its own player ship'},
  {'native_gate_own_predict_rows',0,'native_gate_own_predict','no per-step OWN_PREDICT row (diagnostic); OWN_PREDICT_STATUS every 600 ticks stays'},
  {'native_gate_chat',true,'@wire3','text chat between the players: the / key opens a box, every client shows each line at the same tick, low on the left of the HUD, and a line for every death of a player (killed by whom); presentation only, never in the declared state (native_gate_chat.lua)'},
+ {'native_gate_sync_view',true,'@wire3','the sync view: the session page shows the relay verdict (in sync, out of sync since step N), the digests, the speed, the network and the players, and Ctrl+Shift+S a small box at the top right of the HUD with the same; presentation only (native_gate_syncview.lua)'},
 }
 -- Why a '!' conflict won (added to the skip reason).
 D.CONFLICTS={
@@ -634,6 +638,7 @@ D.DIAGNOSTIC={
  {'native_gate_creation_trace_schema','creation trace'},
  {'native_gate_job_rng','job RNG rows (observe)'},
  {'native_gate_pilot_capture','PILOT_STOCK_CAPTURE row per captured record (the record is captured without it)'},
+ {'native_gate_flight_pose','FLIGHT_POSE row every N ticks: each slot ship heading, attitude, speed (own-controls checks)'},
  {'native_gate_pilot_observe_native','native channel observation rows'},
  {'native_gate_player_observer','player controller observer'},
  {'native_gate_player_request_observer','player request observer'},

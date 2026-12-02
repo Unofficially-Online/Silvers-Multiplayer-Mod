@@ -74,6 +74,19 @@ K.GUARDS={
  end},
 }
 K.NOTICE_TICKS=90
+-- Another player's ship (a slot ship of a slot other than `slot`; p.slot_ships() -> {decimal=slot}): the native half's
+-- uibuild_other_ship for the Lua records. A value that is no component is no ship.
+function K.other_ship(p,id,slot)
+ if not p.slot_ships or id==nil then return false end
+ local ok,text=pcall(function()
+  local kind=type(id)
+  if kind=='number' then return string.format('%.0f',id) end
+  if kind~='cdata' then id=p.env.ConvertIDTo64Bit(id) end
+  return (tostring(id):gsub('ULL$',''))
+ end)
+ local other=ok and p.slot_ships()[text]
+ return other~=nil and other~=false and other~=slot
+end
 -- What a stock menu does right after its commit call assumes the call has happened. Here it happens a few ticks later,
 -- at the apply, on every client. So the menu's own follow-up is held back at the click (K.AFTER) and made at the apply
 -- on the clicking player's client (K.applied below): without this the station menu reloaded the plan 0.1 s after
@@ -291,6 +304,7 @@ function K.session(p)
  if assets and stock.SetComponentName then
   env.SetComponentName=function(...)
    if S.applying or gate.ui_replay_local()~=1 then return stock.SetComponentName(...) end
+   if K.other_ship(p,(...),own_slot) then return refuse('SetComponentName','other_slot_ship',S.tick) end
    add(3,...)
   end
  end
@@ -375,7 +389,7 @@ function K.session(p)
   end
  end
  -- A Lua record at its apply: the stock function with the decoded arguments (canonical, every client).
- local function run_lua(id,hex)
+ local function run_lua(id,hex,slot)
   local name=K.LUA[id]
   local args,n=core.decode_call(hex,R.ctx)
   if not args then
@@ -383,6 +397,8 @@ function K.session(p)
    return false,name..' '..tostring(n)
   end
   if not stock[name] then return false,name..' missing' end
+  -- another player's ship is never this slot's to rename: refused at capture, skipped here on every client
+  if name=='SetComponentName' and K.other_ship(p,args[1],slot) then return false,name..' skipped=other_slot_ship' end
   local ok,result=pcall(stock[name],unpack(args,1,n))
   return ok,ok and name..'('..tostring(args[1])..','..tostring(args[2])..')' or name..' '..tostring(result)
  end
@@ -404,7 +420,7 @@ function K.session(p)
     -- factions mode, a construction record of slot 2+: its stock call runs in the slot's faction scope (the trade family's)
     local done,what,opened=false,K.LUA[a]..' scope',nil
     if scope==1 then opened=gate.ui_trade_scope and gate.ui_trade_scope(slot) or -1 end
-    if not opened or opened>=0 then done,what=run_lua(a,b) end
+    if not opened or opened>=0 then done,what=run_lua(a,b,slot) end
     if opened and opened>=0 and gate.ui_trade_scope_end then gate.ui_trade_scope_end() end
     gate.ui_build_lua_done(slot,done and 1 or 0)
     log('UI_BUILD_APPLIED tick='..tick..' slot='..slot..' what='..tostring(what)..(opened==1 and ' scope' or '')..(done and '' or ' result=error'))

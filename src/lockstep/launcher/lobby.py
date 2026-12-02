@@ -73,6 +73,8 @@ class LobbyOptions:
     no_master: bool = False    # LAN games only
     master_url: str | None = None   # what the launcher found (set by netlobby.run)
     request: str = ''          # the page's first request, as if it had sent it (the Steam helper's hand-over, x4ls host/join)
+    restarted: str = ''        # the Steam helper's hand-over: the game this X4 restarted for (its page says so)
+    auto_start: bool = False   # x4ls host (a rig): a full game starts without the host's Start (also with --auto)
     page_first: bool = False   # test: X4 opens on the page before a first host or join (taken in place: no restart)
     single_player_mark: Path | None = None   # helper.pyw --steam-play: the page's Single-player writes this file and the
                                              # lobby ends (X4 then starts with Steam's own command line)
@@ -83,6 +85,7 @@ class LobbyOptions:
     milestone_session: Path | None = None   # ...a save without a sidecar: its session's session.json (host --session)
     milestone_overlay: Path | None = None   # ...and a folder with its play recipe (host --overlay-recipe)
     milestone_keep_flight: bool = False     # ...its ships flying as saved (host --keep-flight; default: at rest)
+    chat_name: str | None = None            # this player's chat name (--chat-name): its slot in a continued game
     display: int | None = None      # netplay: the X4 window goes to this monitor when it opens (as x4ls play --display)
     page_preview: Path | None = None   # test: the page alone shows these states in turn, no flow, no network (netlobby)
     shots: Path | None = None          # ... and a picture of the window per state goes into this folder
@@ -136,11 +139,19 @@ def lobby_config(files, show=False, server=False, netplay=False, single=False, p
             + (f", pipe = '{pipe}', preview = true" if pipe else '') + '}\n')
 
 
-def session_config(overlay, files, slot, port, token, clients, profile_id, arm_at, relay_host):
-    """config.lua of the session: what x4ls play/join install for this client, and the lobby's mark that it is on."""
+def session_config(overlay, files, slot, port, token, clients, profile_id, arm_at, relay_host, adaptive=None, window=None,
+                   chat_name=None):
+    """config.lua of the session: what x4ls play/join install for this client, and the lobby's mark that it is on.
+    adaptive: the relay's window is planned from measured round trips (None: session.adaptive_window of the overlay, as
+    a relay on a player's PC decides it; the master's relay says so in its start).
+    chat_name: this player's name in the chat (x4ls lobby --chat-name; without it the name the profile kept)."""
+    if adaptive is None:
+        adaptive = session.adaptive_window(overlay)
+    name = f'X4LAN_CONFIG.native_gate_chat_name = {lua_string(chat_name)}\n' if chat_name else ''
     return (extension.config_text(overlay, slot, port, token, clients, profile_id=profile_id,
-                                  config_tail=session.client_tail(arm_at, relay_host=relay_host))
-            + f'X4LAN_CONFIG.lobby = {{files = {lua_list(files)}, session = true}}\n')
+                                  config_tail=session.client_tail(arm_at, relay_host=relay_host, adaptive=adaptive,
+                                                                  window=window))
+            + f'X4LAN_CONFIG.lobby = {{files = {lua_list(files)}, session = true}}\n' + name)
 
 
 def lua_string(text):
@@ -799,6 +810,15 @@ def run(o: LobbyOptions, log=print):
                         same_pc=same_pc, **({'state': session.ROOT / '.local/x4ls-join'} if same_pc else {}))
 
 
+def own_settings(o):
+    """prepare()'s own= for a lobby X4: the player's own profile's settings (ownsettings.py), except for a test window
+    (--display or --page-preview place and size it at --width x --height: test lanes keep the launcher's fixed settings),
+    unless X4LS_OWN_PROFILE names the source (a test of the import itself)."""
+    if (getattr(o, 'display', None) or getattr(o, 'page_preview', None)) and not os.environ.get('X4LS_OWN_PROFILE'):
+        return None
+    return profile.FIND_OWN
+
+
 def lobby_run(o: LobbyOptions, log=print):
     recipe = json.loads((Path(o.overlay) / 'play-recipe.json').read_text(encoding='utf-8'))
     clients = int(recipe['players'])
@@ -837,7 +857,8 @@ def lobby_run(o: LobbyOptions, log=print):
     server = read_server_file(o.server_file) if o.server_file else None   # (address, port, key)
     play = session.Options(clients=clients, overlay=o.overlay, snapshot=o.snapshot, ticks=last + session.PLAY_TAIL_TICKS, tick_hz=tick_hz,
                            lookahead=lookahead, timeout=o.timeout, width=o.width, height=o.height, play=True,
-                           stall_drop_ms=1000 * o.stall_drop, close_when_over=o.close_when_over, port=o.port)
+                           stall_drop_ms=1000 * o.stall_drop, close_when_over=o.close_when_over, port=o.port,
+                           adaptive=session.adaptive_window(o.overlay))
     o.state.mkdir(parents=True, exist_ok=True)
     record = {'run': str(run_dir), 'views': [str(view)], 'pids': [], 'relay_pid': None, 'launcher': os.getpid()}
     state_file.write_text(json.dumps(record, indent=2) + '\n')
@@ -858,7 +879,10 @@ def lobby_run(o: LobbyOptions, log=print):
                 write_atomic(box / 'state.lua', state_text(shown[0], phase, lines, **fields))
 
         show('starting', 'Starting...')
-        profile.prepare(profile_id, [*game.dlc_ids(view), extension.EXTENSION_ID], o.width, o.height, o.snapshot)
+        profile.prepare(profile_id, [*game.dlc_ids(view), extension.EXTENSION_ID], o.width, o.height, o.snapshot,
+                        own=own_settings(o))   # a person's start: their own window, graphics, sound and controls
+        if profile.last_note:
+            log(f'lobby: {profile.last_note}')
         if o.steam_fix:
             steam.fix(o.state / 'steam-fix.json')
         proc = subprocess.Popen(session.client_command(view, profile_id, o.lane, session.snapshot_seed(o.snapshot)), cwd=view,

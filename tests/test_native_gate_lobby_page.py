@@ -143,6 +143,7 @@ START_ROWS = ['header', 'x4lan_lobby_public', 'x4lan_lobby_players', 'x4lan_lobb
               'x4lan_lobby_host', 'header', 'x4lan_lobby_code', 'x4lan_lobby_joincode', 'x4lan_lobby_join',
               'header', 'x4lan_lobby_browse', 'x4lan_lobby_game_none', 'header', 'x4lan_lobby_lan_none']
 LINES = ['header'] * 6 + ['line']
+REPORT_ROWS = ['header', 'x4lan_report_note', 'x4lan_report_names', 'x4lan_report_send']   # Send report
 HOSTING = ("{stamp = 5, phase = 'hosting', lines = {'Hosting'}, code = 'K7QX-3FNA', public = true, host = true, "
            "can_start = false, network = {mode = 'direct', mapping = 'upnp', public_ip_known = true, ping_ms = 38.4}, "
            "players = {{slot = 1, ready = true, host = true}, {slot = 2, ready = false}}}")
@@ -188,9 +189,10 @@ class Page(unittest.TestCase):
     def test_each_phase_draws_its_rows(self):
         lua, g = self.start()
         phases = {
-            "{stamp = 1, phase = 'idle', lines = {'2 players'}}": LINES + START_ROWS,
-            "{stamp = 1, phase = 'browsing', lines = {}}": LINES + START_ROWS,
-            "{stamp = 1, phase = 'error', lines = {'The server is not reachable.'}}": LINES + START_ROWS + ['x4lan_lobby_cancel'],
+            "{stamp = 1, phase = 'idle', lines = {'2 players'}}": LINES + START_ROWS + REPORT_ROWS,
+            "{stamp = 1, phase = 'browsing', lines = {}}": LINES + START_ROWS + REPORT_ROWS,
+            "{stamp = 1, phase = 'error', lines = {'The server is not reachable.'}}":
+                LINES + START_ROWS + REPORT_ROWS + ['x4lan_lobby_cancel'],
             "{stamp = 1, phase = 'nohelper', lines = {}}": LINES + START_ROWS,
             "{stamp = 1, phase = 'preparing', lines = {}, progress = {what = 'session', done = 0.25}}":
                 LINES + ['x4lan_lobby_progress', 'x4lan_lobby_cancel'],
@@ -232,6 +234,12 @@ class Page(unittest.TestCase):
         self.assertEqual(self.open(g)[7].name, 'Downloading the session: 40%')
         self.state(lua, "{stamp = 1, phase = 'preparing', lines = {}, progress = {what = 'overlay'}}")
         self.assertEqual(self.open(g)[7].name, 'Preparing the game files...')
+        # the first game prepared in the background (netprep): on the idle page, above Host and Join, which still work
+        self.state(lua, "{stamp = 1, phase = 'idle', lines = {'Preparing your first game in the background (about 2 minutes).'}, "
+                        "progress = {what = 'prepare', done = '0.25'}}")
+        self.open(g)
+        self.assertEqual(self.row(g, 'x4lan_lobby_progress').name, 'Preparing your first game: 25%')
+        self.assertTrue(self.row(g, 'x4lan_lobby_host').selectable())
         self.state(lua, "{stamp = 1, phase = 'loading', lines = {}, network = {mode = 'lan', mapping = 'none'}}")
         self.assertEqual(self.open(g)[7].name, 'Connection: local network')
         # before the launcher's first state, and without a helper, nothing can be chosen
@@ -297,7 +305,7 @@ class Page(unittest.TestCase):
         self.frames(g, 40)
         self.open(g)
         ids = self.ids(g)
-        self.assertEqual(ids[-2:], ['header', 'x4lan_lobby_steamplay'])
+        self.assertEqual(ids[-6:-4], ['header', 'x4lan_lobby_steamplay'])   # then Send report (REPORT_ROWS)
         switch = self.row(g, 'x4lan_lobby_steamplay')
         self.assertEqual((switch.name, switch.value), ("Steam's Play starts X4 Online", 'Off'))
         switch.callback()
@@ -357,9 +365,9 @@ class Page(unittest.TestCase):
         forms = {
             '{}': LINES + ['x4lan_lobby_host', 'x4lan_lobby_join', 'x4lan_lobby_copy', 'x4lan_lobby_cancel'],   # the LAN lobby
             '{server = true}': LINES + ['x4lan_lobby_join', 'x4lan_lobby_cancel'],                              # a kit's server
-            '{netplay = true}': LINES + START_ROWS,
-            "{pipe = 'x4online', netplay = true}": LINES + START_ROWS,                                         # a release
-            '{netplay = true, server = true}': LINES + START_ROWS,
+            '{netplay = true}': LINES + START_ROWS + REPORT_ROWS,
+            "{pipe = 'x4online', netplay = true}": LINES + START_ROWS + REPORT_ROWS,                                         # a release
+            '{netplay = true, server = true}': LINES + START_ROWS + REPORT_ROWS,
         }
         for config, expected in forms.items():
             with self.subTest(lobby=config):
@@ -381,6 +389,7 @@ class Page(unittest.TestCase):
 
     def test_edit_boxes_send_the_code_and_the_host_choices(self):
         lua, g = self.start("{pipe = 'x4mp-page', netplay = true}")
+        g.X4LAN_LOBBY.drop_in = True                           # drop-in joins switched on, as a re-enable would (off in 0.24.1)
         self.frames(g, 40)                                     # the helper's idle state
         self.open(g)
         code = self.row(g, 'x4lan_lobby_code')
@@ -461,6 +470,47 @@ class Page(unittest.TestCase):
         self.assertEqual(len(self.requests(g)), before)
         self.assertFalse(any('ERROR' in t for t in self.logs(g)), self.logs(g))
 
+    def test_drop_in_joins_are_off_in_this_version(self):
+        """0.24.1: a drop-in session made by the release diverged for the joiner from T+1 (k=6 and k=1). The Host form's
+        drop-in choice stays at 0, greyed out with its note; HOST and CONTINUE never carry drop-in slots; one switch
+        (X4LAN_LOBBY.drop_in) turns them on again."""
+        lua, g = self.start()
+        self.state(lua, "{stamp = 1, phase = 'idle', lines = {}}")
+        self.open(g)
+        self.assertIs(g.X4LAN_LOBBY.drop_in, False)
+        players = self.row(g, 'x4lan_lobby_players')
+        choices, current = players.value()
+        self.assertEqual(([choices[i].id for i in range(1, len(choices) + 1)], current), ([str(k) for k in range(2, 9)], '2'))
+        drop_in = self.row(g, 'x4lan_lobby_dropin')
+        self.assertEqual(drop_in.value()[1], '0')
+        self.assertFalse(drop_in.selectable())                     # greyed out
+        self.assertEqual(drop_in.mouseOverText, 'Drop-in joins are turned off in this version while we fix them')
+        drop_in.callback('x4lan_lobby_dropin', '3')                 # a choice anyway: still none
+        players.callback('x4lan_lobby_players', '1')                # no game of 1 player without drop-in slots
+        self.assertEqual((players.value()[1], drop_in.value()[1]), ('2', '0'))
+        players.callback('x4lan_lobby_players', '5')
+        g.X4LAN_LOBBY.form.open = 2                                 # a form left with slots (an earlier choice)
+        self.row(g, 'x4lan_lobby_host').callback()
+        self.assertEqual(self.requests(g)[-1], 'HOST|0|5|X4 game')  # no '+<slots>'
+        self.assertEqual(g.X4LAN_LOBBY.form.open, 0)
+        g.X4LAN_LOBBY.form.players, g.X4LAN_LOBBY.form.open = 1, 1  # 1 player + 1 slot left over: a 2-player game
+        self.row(g, 'x4lan_lobby_host').callback()
+        self.assertEqual(self.requests(g)[-1], 'HOST|0|2|X4 game')
+        g.X4LAN_LOBBY.form.open = 3
+        g.X4LAN_LOBBY.continue_game(lua.eval("{id = '0123456789abcdef', name = 'Friday coop'}"))
+        self.assertEqual(self.requests(g)[-1], 'CONTINUE|0|0123456789abcdef|Friday coop')   # the save's players, no slots
+        # the one-line re-enable: the choice and HOST's slots as before
+        g.X4LAN_LOBBY.drop_in = True
+        self.open(g)
+        drop_in = self.row(g, 'x4lan_lobby_dropin')
+        self.assertTrue(drop_in.selectable())
+        self.assertNotEqual(drop_in.mouseOverText, 'Drop-in joins are turned off in this version while we fix them')
+        self.assertEqual(len(self.row(g, 'x4lan_lobby_players').value()[0]), 8)
+        drop_in.callback('x4lan_lobby_dropin', '2')
+        self.row(g, 'x4lan_lobby_host').callback()
+        self.assertEqual(self.requests(g)[-1], 'HOST|0|2+2|X4 game')
+        self.assertFalse(any('ERROR' in t for t in self.logs(g)), self.logs(g))
+
     STARTS = ("host_starts = {{id = 'x4ep1_gamestart_discover', page = 1021, line = 400, label = 'The Untested Explorer', "
               "story = false, default = true}, {id = 'x4ep1_gamestart_terran1', page = 1021, line = 900, label = 'Terran Cadet', "
               "story = true}, {id = 'bad id!', label = 'not a start id'}}")
@@ -494,9 +544,9 @@ class Page(unittest.TestCase):
         self.open(g)
         self.assertIn('plays its story', self.row(g, 'x4lan_lobby_start').mouseOverText)
         self.row(g, 'x4lan_lobby_players').callback('x4lan_lobby_players', '3')
-        self.row(g, 'x4lan_lobby_dropin').callback('x4lan_lobby_dropin', '1')
+        self.row(g, 'x4lan_lobby_dropin').callback('x4lan_lobby_dropin', '1')   # drop-in joins off (0.24.1): stays 0
         self.row(g, 'x4lan_lobby_host').callback()
-        self.assertEqual(self.requests(g)[-1], 'HOST|0|3+1|X4 game|x4ep1_gamestart_terran1')
+        self.assertEqual(self.requests(g)[-1], 'HOST|0|3|X4 game|x4ep1_gamestart_terran1')
         # the chosen start stays while the list has it; a new list without it: the list's default again
         self.state(lua, "{stamp = 2, phase = 'browsing', lines = {}, host_starts = {{id = 'x4ep1_gamestart_fight', "
                         "label = 'The Dedicated Warrior', story = false}}}")
@@ -510,7 +560,7 @@ class Page(unittest.TestCase):
         self.open(g)
         self.assertNotIn('x4lan_lobby_start', self.ids(g))
         self.row(g, 'x4lan_lobby_host').callback()
-        self.assertEqual(self.requests(g)[-1], 'HOST|0|3+1|X4 game')
+        self.assertEqual(self.requests(g)[-1], 'HOST|0|3|X4 game')
         self.assertFalse(any('ERROR' in text for text in self.logs(g)), self.logs(g))
 
     def test_a_listed_game_names_its_start(self):
@@ -536,6 +586,7 @@ class Page(unittest.TestCase):
     def test_the_start_goes_through_the_helpers_pipes(self):
         lua, g = self.start("{pipe = 'x4mp-page', netplay = true}", extra='\npackage = nil\n' + self.READ_TEXT)
         g.helper_state = "return {stamp = 1, phase = 'idle', lines = {'Helper here.'}, " + self.STARTS + "}"
+        g.X4LAN_LOBBY.drop_in = True                           # drop-in joins switched on, as a re-enable would (off in 0.24.1)
         self.frames(g, 40)
         self.open(g)
         self.row(g, 'x4lan_lobby_start').callback('x4lan_lobby_start', 'x4ep1_gamestart_terran1')
@@ -557,7 +608,7 @@ class Page(unittest.TestCase):
                         "lan = {{index = 1, name = 'Den', players = 1, max = 2, compatible = true}}}")
         self.open(g)
         ids = self.ids(g)
-        games = ids[ids.index('x4lan_lobby_browse') + 1:]
+        games = ids[ids.index('x4lan_lobby_browse') + 1:-len(REPORT_ROWS)]
         self.assertEqual(games, ['x4lan_lobby_game_g1', 'x4lan_lobby_game_g2', 'x4lan_lobby_game_g3', 'header', 'x4lan_lobby_lan_1'])
         alpha, beta, gamma = (self.row(g, 'x4lan_lobby_game_' + k) for k in ('g1', 'g2', 'g3'))
         den = self.row(g, 'x4lan_lobby_lan_1')
@@ -675,11 +726,11 @@ class Page(unittest.TestCase):
         self.assertEqual(self.ids(g), ['continue', 'multiplayer', 'line', 'x4lan_lobby', 'settings', 'quit'])
         self.state(lua, "{stamp = 1, phase = 'idle', lines = {'ready'}}")
         self.open(g)
-        self.assertEqual(self.ids(g), LINES + START_ROWS)          # the other mod's row is not on this page
+        self.assertEqual(self.ids(g), LINES + START_ROWS + REPORT_ROWS)   # the other mod's row is not on this page
         self.row(g, 'x4lan_lobby_code').edit.handlers.onEditBoxDeactivated(None, 'K7QX3FNA', True, True)
         self.assertEqual(self.requests(g)[-1], 'JOINCODE|K7QX3FNA')
         g.menu.refresh()
-        self.assertEqual(self.ids(g), LINES + START_ROWS)
+        self.assertEqual(self.ids(g), LINES + START_ROWS + REPORT_ROWS)
         g.menu.submenuHandler('multiplayer')                       # the stock page and the other mod's row are left alone
         self.assertEqual(self.ids(g), ['multiplayer_server', 'lobby', 'other_mod_row'])
         self.assertIn('multiplayer', list(g.pre_pages.values()))
@@ -704,7 +755,8 @@ end
 """)
         self.state(lua, "{stamp = 1, phase = 'idle', lines = {}}")
         self.open(g)
-        self.assertEqual(self.ids(g), LINES + [i for i in START_ROWS if i not in ('x4lan_lobby_players', 'x4lan_lobby_dropin', 'x4lan_lobby_company')])
+        self.assertEqual(self.ids(g), LINES + [i for i in START_ROWS if i not in ('x4lan_lobby_players', 'x4lan_lobby_dropin', 'x4lan_lobby_company')]
+                         + REPORT_ROWS)
         self.assertTrue(any('DRAW_ERROR x4lan_lobby_players' in t for t in self.logs(g)))
         self.assertTrue(any('DRAW_ERROR x4lan_lobby_dropin' in t for t in self.logs(g)))
         self.assertTrue(any('DRAW_ERROR x4lan_lobby_company' in t for t in self.logs(g)))
@@ -718,7 +770,7 @@ end
         self.state(lua, "{stamp = 1, phase = 'idle', lines = {}}")
         self.open(g)
         self.open(g)
-        self.assertEqual(self.ids(g), LINES + START_ROWS)
+        self.assertEqual(self.ids(g), LINES + START_ROWS + REPORT_ROWS)
         self.assertEqual(self.row(g, 'x4lan_lobby_code').name, 'Typing is not available here: copy the code, then use the clipboard row')
         self.assertEqual(sum('EDIT_UNAVAILABLE' in t for t in self.logs(g)), 1)
         # a button whose action fails does not raise into X4's menu

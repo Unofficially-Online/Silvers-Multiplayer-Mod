@@ -35,6 +35,10 @@ software with a noncommercial restriction, not an OSI open-source project.
 The earlier "replica" design (host-authoritative NPC copies, packages 7.0 to 7.5)
 was retired in November 2026. It is preserved at the Git tag `legacy/replica-7.5`.
 
+**Logs:** a release sends each game's logs to the developers after the game, to fix bugs (text logs only, no
+saves, personal data taken out; on by default, "Send logs automatically" on the Multiplayer page turns it off), and
+"Send report" sends them at once with a code to quote ([problem reports](docs/NETPLAY.md#problem-reports-1-dec)).
+
 ## Quick start (developers, Windows)
 
 ```

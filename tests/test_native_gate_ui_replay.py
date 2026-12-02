@@ -99,7 +99,7 @@ HARNESS = r'''
     local p={gate=gate,C=C,env=env,log=log,mask=(extra and extra.mask) or 7,slot_ships=function() return SLOT_SHIPS end,script=extra and extra.script,
       fleet=extra and extra.fleet,fleet_tick=extra and extra.fleet_tick,saved_lua=extra and extra.saved_lua,queue_of=extra and extra.queue_of,
       local_mark=extra and extra.local_mark,present=extra and extra.present,min_hull=extra and extra.min_hull,slots=extra and extra.slots,
-      slot_lua=extra and extra.slot_lua}
+      slot_lua=extra and extra.slot_lua,own_slot=extra and extra.own_slot}
     return X4LAN_UI_REPLAY_CORE.session(p)
   end
 '''
@@ -602,7 +602,7 @@ class SessionTests(unittest.TestCase):
                                 'UI_REPLAY_SCRIPT tick=42 op=target_none ok=true result=nil scope=1',
                                 'UI_REPLAY_SCRIPT tick=43 op=target_slot ok=true result=false scope=0',
                                 'UI_REPLAY_SCRIPT tick=50 op=target_slot ok=true result=false scope=0'])
-        self.assertEqual(dict(g.X4LAN_UI_REPLAY_CORE.SCOPED), {'company_look': True, 'fleet_look': True, 'build_look': True, 'account': True, 'ap_toggle': True, 'seat_take': True, 'hud_weapons': True, 'target_slot': True, 'target_none': True, 'target_home': True, 'dock_home': True, 'suit_home': True, 'suit_to': True, 'dock_named': True, 'guidance_slot': True, 'guidance_end': True, 'guidance_set': True, 'guidance_look': True, 'inv_read': True, 'inv_drop': True,
+        self.assertEqual(dict(g.X4LAN_UI_REPLAY_CORE.SCOPED), {'interact_on': True, 'interact_rows': True, 'interact_click': True, 'company_look': True, 'fleet_look': True, 'build_look': True, 'account': True, 'ap_toggle': True, 'seat_take': True, 'hud_weapons': True, 'target_slot': True, 'target_obj': True, 'target_none': True, 'target_home': True, 'dock_home': True, 'suit_home': True, 'suit_to': True, 'dock_named': True, 'guidance_slot': True, 'guidance_end': True, 'guidance_set': True, 'guidance_look': True, 'inv_read': True, 'inv_drop': True,
                                                                   'foot_where': True, 'transport_list': True, 'transport_to': True, 'transport_named': True, 'inv_research_seen': True, 'inv_research_hqs': True,
                                                                   # the shops' and the control panels' clicks (reps, itemtrader, hack)
                                                                   'trader_pick': True, 'trader_look': True, 'itemtrader_buy': True, 'inv_total': True,
@@ -620,7 +620,7 @@ class SessionTests(unittest.TestCase):
                                                                   # the cover's reading and clicks of this client's own docked menu
                                                                   'cover_ui': True, 'cover_button': True, 'stance_set': True,
                                                                   # the mission sweep's look at this client's own player
-                                                                  'own_look': True})
+                                                                  'own_look': True, 'mode_look': True})
 
     def test_the_autopilot_toggle_runs_where_the_huds_click_runs(self):
         """rk15 (25 Nov): client 2's ap_toggle ran in the probe's canonical frame, where ToggleAutoPilot reads slot 1's
@@ -761,6 +761,32 @@ class SessionTests(unittest.TestCase):
         rows = [line for line in values(g.logs) if 'UI_REPLAY_SLOTS' in line]
         self.assertEqual(rows, ['UI_REPLAY_SLOTS tick=1 0/0,0/0', 'UI_REPLAY_SLOTS tick=3 0/0,1/0', 'UI_REPLAY_SLOTS tick=5 0/0,1/7a8fe'])
         self.assertEqual(g.r, 'PUIREP_1:x|0/0,1/7a8fe')
+
+    def test_a_player_2_hears_its_own_mode_sounds_and_nobody_elses(self):
+        """0.23.0 report: player 2's modes (the UI replay's adapter, no md/modes.xml) were silent on its own PC."""
+        lua, g = client()
+        lua.execute('''
+          sounds={}
+          env.PlaySound=function(name) sounds[#sounds+1]=name end
+          column='0/0,0/0'
+          gate.ui_replay_frame=function() return 'PUIREP_1:x|'..column end
+          S=new_session({own_slot=2})
+          S.frame(1);column='1/0,0/0';S.frame(2);column='1/0,1/0';S.frame(3);column='0/0,3/0';S.frame(4);column='0/0,0/0';S.frame(5)
+          one=new_session({own_slot=1})
+          column='0/0,0/0';one.frame(1);column='1/0,1/0';one.frame(2)
+          -- slot 3: its own column only (players 1 and 2 switch, then player 3 the long-range scan)
+          before=#sounds
+          three=new_session({own_slot=3})
+          column='0/0,0/0,0/0';three.frame(1);column='1/0,3/0,0/0';three.frame(2);column='1/0,3/0,2/0';three.frame(3)
+          third={};for i=before+1,#sounds do third[#third+1]=sounds[i] end
+        ''')
+        self.assertEqual(values(g.third), ['ui_modes_scan_long_on'])
+        lua.execute("for i=#sounds,1,-1 do if i>4 then table.remove(sounds,i) end end")
+        # player 1's travel (the first slot) is not player 2's; player 2's travel on, then scan (travel off first), then off
+        self.assertEqual(values(g.sounds), ['ui_modes_travel_on', 'ui_modes_travel_off', 'ui_modes_scan_on', 'ui_modes_scan_off'])
+        rows = [line for line in values(g.logs) if 'UI_MODE_SOUND' in line]
+        self.assertEqual(rows[0], 'UI_MODE_SOUND tick=3 slot=2 activity=0>1 sound=ui_modes_travel_on played=true')
+        self.assertEqual(len(rows), 5)          # client 1 plays none: md/modes.xml plays player 1's; slot 3 one
 
     def test_the_fleet_is_owned_once_and_its_queue_joins_the_receipt(self):
         lua, g = client()
@@ -1319,6 +1345,62 @@ class PlayerColoursTests(unittest.TestCase):
         self.assertEqual(theirs, ours)
         self.assertIn('X4LAN_UI_REPLAY_CORE.PLAYER_PALETTE', chat.split('M.SLOT_COLORS=', 1)[1].splitlines()[0])
 
+    def test_the_boxes_chunk_moves_each_box_to_this_frames_projection(self):
+        lua, g = client()
+        lua.execute("""
+          CHUNK=X4LAN_UI_REPLAY_CORE.hud_boxes_chunk()
+          ATTR={}SETS=0
+          local function el(name) local e={name=name} ATTR[e]={} return e end
+          local box,icon,gone,off=el('box'),el('icon'),el('gone'),el('off')
+          local rect,corners=el('rect'),{}
+          -- the step put them here (screen units); this frame's projections are elsewhere
+          ATTR[box]['position.x']=100 ATTR[box]['position.y']=50
+          ATTR[icon]['position.x']=-10 ATTR[icon]['position.y']=0
+          ATTR[gone]['position.x']=1 ATTR[off]['position.x']=2
+          PROJ={[1]={130,46,true,40,30},[2]={nil,nil,false},[3]={0,0,true,10,10},[4]={0,0,false}}
+          ICON={[2]={-4,0,true},[4]={0,0,false}}
+          TS={ipairs=ipairs,type=type,
+            config={maxRectangleScreenSize=500,rectangleSizeCorrection=2,
+              targetBracketElements={{element='ul',positionid='upperleft',xDir=-1,yDir=1},{element='lr',positionid='lowerright',xDir=1,yDir=-1}}},
+            GetUIElementRectangleScreenPosition=function(pos,min,max) local p=PROJ[pos] return p[1],p[2],0.5,p[3],p[4],p[5] end,
+            GetUIElementScreenPosition=function(pos,a,b) local p=ICON[pos] return p[1],p[2],0.5,p[3] end,
+            getAttribute=function(e,k) return ATTR[e][k] end,
+            setAttribute=function(e,k,v) ATTR[e][k]=v SETS=SETS+1 end,
+            getElement=function(name,parent) assert(parent==rect) corners[name]=corners[name] or el(name) return corners[name] end,
+            X4LAN_BOX_PRIVATE={reservationSize=16,useWorldSpacePositions=false,targetElements={
+              {connected=true,posID=1,onScreen=true,targetSystem=box,rectangleNormalElement=rect,minRectangleSize=20,connectionName='x'},
+              {connected=true,posID=2,onScreen=true,targetSystem=icon},                       -- an icon: GetUIElementScreenPosition
+              {connected=false,posID=3,onScreen=true,targetSystem=gone,rectangleNormalElement=rect},   -- not connected: left alone
+              {connected=true,posID=4,onScreen=true,targetSystem=off,rectangleNormalElement=rect,minRectangleSize=20,connectionName=''}}}}  -- went off screen: the step's
+          local f=assert(loadstring(CHUNK,'=x4lan_hud_boxes'))
+          setfenv(f,TS) f()
+          N,SUM,MAX=TS.X4LAN_BOXES()
+          BOX={ATTR[box]['position.x'],ATTR[box]['position.y']}
+          ICONP={ATTR[icon]['position.x'],ATTR[icon]['position.y']}
+          UL={ATTR[corners.ul]['position.x'],ATTR[corners.ul]['position.y']}
+          LR={ATTR[corners.lr]['position.x'],ATTR[corners.lr]['position.y']}
+          KEPT={ATTR[gone]['position.x'],ATTR[off]['position.x']}
+        """)
+        self.assertEqual(lua.eval('TS.X4LAN_HBOX'), 1)                       # the gate's marker
+        self.assertEqual(lua.eval('N'), 2)
+        self.assertEqual(tuple(lua.eval('BOX')[i] for i in (1, 2)), (130, 46))   # the box on this frame's projection
+        self.assertEqual(tuple(lua.eval('ICONP')[i] for i in (1, 2)), (-4, 0))
+        self.assertEqual(tuple(lua.eval('UL')[i] for i in (1, 2)), (-21, 16))   # corners: this frame's size (40+2, 30+2)/2
+        self.assertEqual(tuple(lua.eval('LR')[i] for i in (1, 2)), (21, -16))
+        self.assertEqual(tuple(lua.eval('KEPT')[i] for i in (1, 2)), (1, 2))
+        self.assertAlmostEqual(lua.eval("SUM"), (30 * 30 + 4 * 4) ** 0.5 + 6.0)
+        self.assertAlmostEqual(lua.eval('MAX'), (30 * 30 + 4 * 4) ** 0.5)
+        # the biggest box's screen jitter: its per-frame motion 10 then 20 (the frame before set the start)
+        lua.execute("""
+          PROJ[1]={140,46,true,40,30} local a={TS.X4LAN_BOXES()} J1={a[4],a[5],a[6]}
+          PROJ[1]={160,46,true,40,30} local b={TS.X4LAN_BOXES()} J2={b[4],b[5],b[6]}
+        """)
+        self.assertEqual(tuple(lua.eval('J1')[i] for i in (1, 2, 3)), (0, 0, 0))     # one motion seen: no change yet
+        self.assertEqual(tuple(lua.eval('J2')[i] for i in (1, 2, 3)), (1, 100, 10))  # 20 after 10: a jitter of 10
+        # the worldspace (VR) mode: nothing
+        lua.execute("TS.X4LAN_BOX_PRIVATE.useWorldSpacePositions=true SETS=0 N2=TS.X4LAN_BOXES()")
+        self.assertEqual((lua.eval('N2'), lua.eval('SETS')), (0, 0))
+
     def test_the_chunk_gives_the_target_system_an_entry_per_code(self):
         lua, g = client()
         lua.execute(self.COLOR + """
@@ -1606,6 +1688,187 @@ class DockedMenuTests(unittest.TestCase):
         autos = re.findall(r'\n([^\n]*)\n[^\n]*\n\s*OpenMenu\("DockedMenu"', text)
         self.assertEqual(len(re.findall(r'OpenMenu\("DockedMenu"', text)), 1)
         self.assertTrue(all('pilotcontrol' in line for line in autos), autos)
+
+
+OTHER_SHIP = r"""
+  OWN=1;SHIPS={[5001]=1,[5002]=2,[5003]=3}   -- slot ships by runtime ID; 6001 is an NPC-crewed fleet ship
+  hint_calls=0
+  menv={Helper={getInputMouseOverText=function(name) hint_calls=hint_calls+1
+          if name=='INPUT_STATE_MATCH_SPEED' then return '(M)' elseif name=='INPUT_ACTION_INFO_ACTION' then return '(I)' end return '' end},
+        GetComponentData=function(id,...) local out={};for i=1,select('#',...) do local key=select(i,...)
+          if key=='isplayerowned' or key=='isreallyplayerowned' then out[i]=true else out[i]=key..':'..tostring(id) end end
+          return unpack(out,1,select('#',...)) end}
+  STOCK_GCD=menv.GetComponentData
+  IM={name='InteractMenu',componentSlot={component=0},selectedplayerships={},rows={}}
+  function IM.insertInteractionContent(section,entry) IM.rows[#IM.rows+1]={section=section,entry=entry} end
+  function IM.buttonInfo() end
+  function IM.prepareActions(list) IM.rows={};if list.boom then error('boom') end;for _,e in ipairs(list) do IM.insertInteractionContent(e[1],e[2]) end return 'done',nil end
+  MM={name='MapMenu'}
+  function MM.setupInfoSubmenuRows(mode,t,obj) SEEN={menv.GetComponentData(obj,'name','isplayerowned','classid','isreallyplayerowned')};MM.createOrderQueue(obj) end
+  function MM.createOrderQueue(obj) INNER={menv.GetComponentData(obj,'isplayerowned')} end
+  function MM.setupCrewInfoSubmenuRows() error('crew broke') end
+  MENUS={}
+  O=X4LAN_UI_REPLAY_CORE.other_ship_menus{env=menv,menus=function() return MENUS end,log=log,
+    other=function(id) local s=SHIPS[tonumber(id)];if s and s~=OWN then return s end end}
+  function fill(target,selected,list)
+    IM.componentSlot.component=target;IM.selectedplayerships=selected
+    return IM.prepareActions(list)
+  end
+  function verdicts() local out={};for i,r in ipairs(IM.rows) do out[i]=(r.entry.active==false and r.entry.mouseOverText==X4LAN_UI_REPLAY_CORE.OTHER_SHIP_TEXT) and 'grey' or 'open' end return table.concat(out,',') end
+  function entries() return {
+    {'main_assignments_defence',{type='assign',text='1',active=true}},        -- 1 the reported entry: assign it to the own squad
+    {'selected_assignments_attack',{type='assign',text='1'}},                 -- 2 the own ships as its subordinates
+    {'main_orders',{type='removeallorders'}},                                -- 3 its queue
+    {'interaction',{type='rename'}},                                         -- 4 rename
+    {'interaction',{type='teleport',active=true}},                           -- 5 transfer to it
+    {'trade',{text='trade',script=function() end}},                          -- 6 X4's container trade (no type)
+    {'main',{type='info'}},                                                  -- 7 looking: info
+    {'main',{text='Info',script=IM.buttonInfo}},                             -- 8 X4's Info action by its handler
+    {'main',{text='Match speed',mouseOverText='(M)',script=function() end}}, -- 9 match speed by its key hint
+    {'guidance',{type='guidance'}},                                          -- 10 guidance section
+    {'selected_orders',{type='follow',orderid='Follow'}},                    -- 11 the own ships follow it
+    {'selected_orders',{type='dockat'}},                                     -- 12 the own ships dock at it
+    {'playersquad_orders',{type='stopandholdfire'}},                         -- 13 the own squad's broadcast
+    {'interaction',{type='crewtransfer'}},                                   -- 14 its crew
+    {'main',{text='Comm',script=function() end,mouseOverText=''}},           -- 15 comm (no type, empty hint)
+    {'selected_orders_all',{type='armturrets'}},                             -- 16 arms its turrets too
+  } end
+"""
+
+
+class OtherShipMenuTests(unittest.TestCase):
+    """Another player's ship in the stock menus (K.other_ship_menus; manual test of 0.24.0: "shouldn't be able to add another
+    player's ship to a squad"). Mocked menus with the stock functions' names and the stock entries' types and sections: the
+    verdicts, the wrapping and the map's read-only view, not the game (the scenario other_ship_menus runs it live)."""
+
+    def arm(self):
+        lua, g = client()
+        lua.execute(OTHER_SHIP)
+        lua.execute('MENUS={IM,MM};O.wrap()')
+        return lua, g
+
+    def test_another_players_ship_as_target_greys_out_what_would_change_it(self):
+        lua, g = self.arm()
+        self.assertEqual(lua.eval('fill(5002,{},entries())'), ('done', None))   # the stock answers as they were, their count too
+        self.assertEqual(lua.eval('verdicts()'), ','.join(['grey'] * 6 + ['open'] * 7 + ['grey'] * 3))
+        self.assertEqual(lua.eval('IM.rows[1].entry.active'), False)
+        self.assertEqual(lua.eval('O.greyed'), 9)
+        self.assertTrue(any('OTHER_SHIP_MENU menu=InteractMenu case=target slot=2 greyed=9' in row for row in values(g.logs)))
+        self.assertEqual(lua.eval('hint_calls'), 3)   # the key hints once per menu, not per entry
+
+    def test_another_players_ship_among_the_selected_greys_out_its_orders_too(self):
+        lua, g = self.arm()
+        lua.execute('fill(6001,{5001,5003},entries())')   # a fleet ship as target, slot 3's ship selected with the own one
+        self.assertEqual(lua.eval('verdicts()'), ','.join(['grey'] * 6 + ['open'] * 4 + ['grey'] * 2 + ['open'] + ['grey'] * 3))
+        self.assertTrue(any('case=selected slot=3' in row for row in values(g.logs)))
+
+    def test_own_ships_npc_fleet_ships_and_the_own_slot_ship_stay_as_they_are(self):
+        lua, g = self.arm()
+        for target, selected in (('6001', '{}'), ('5001', '{}'), ('6001', '{5001,6002}'), ('0', '{}')):
+            lua.execute('fill(%s,%s,entries())' % (target, selected))
+            self.assertEqual(lua.eval('verdicts()'), ','.join(['open'] * 16), (target, selected))
+        self.assertEqual(lua.eval('O.greyed'), 0)
+        # slot 2's client: slot 2's ship is its own, slot 1's is the other one
+        lua.execute('OWN=2;fill(5002,{},entries())')
+        self.assertEqual(lua.eval('O.greyed'), 0)
+        lua.execute('fill(5001,{},entries())')
+        self.assertEqual(lua.eval('O.greyed'), 9)
+
+    def test_the_target_as_x4s_component_slot_struct(self):
+        """X4's menu.componentSlot is an ffi UIComponentSlot (cdata), its component a 64-bit UniverseID: live run
+        20261201-205038 found the target case open (the mock's table had passed)."""
+        lua, g = self.arm()
+        lua.execute('''local ffi=require('ffi')
+          pcall(ffi.cdef,'typedef struct { uint64_t component; const char* connection; } X4LAN_TestSlot;')
+          SHIPS[5002]=nil;OTHER64=5002ULL
+          O2=X4LAN_UI_REPLAY_CORE.other_ship_menus{env=menv,menus=function() return {} end,
+            other=function(id) if type(id)=='cdata' and id==OTHER64 then return 2 end end}
+          SLOT=ffi.new('X4LAN_TestSlot');SLOT.component=5002ULL
+          CASE,WHO=O2.case({componentSlot=SLOT,selectedplayerships={}})
+          SLOT.component=6001ULL;CASE2=O2.case({componentSlot=SLOT,selectedplayerships={}})
+          CASE3=O2.case({selectedplayerships={}})''')
+        self.assertEqual((g.CASE, g.WHO), ('target', 2))
+        self.assertIsNone(g.CASE2)
+        self.assertIsNone(g.CASE3)
+
+    def test_an_insert_outside_the_fill_and_an_error_inside_it(self):
+        lua, g = self.arm()
+        lua.execute("IM.componentSlot.component=5003;IM.selectedplayerships={};IM.rows={};IM.insertInteractionContent('main',{type='rename'})")
+        self.assertEqual(lua.eval('verdicts()'), 'grey')
+        lua.execute("ok,err=pcall(fill,5003,{},{boom=true})")   # the stock function's own error goes through
+        self.assertEqual(lua.eval('ok'), False)
+        self.assertIn('boom', lua.eval('err'))
+        lua.execute("IM.componentSlot.component=6001;IM.rows={};IM.insertInteractionContent('main',{type='rename'})")
+        self.assertEqual(lua.eval('verdicts()'), 'open')   # nothing of the failed fill is left behind
+
+    def test_the_map_draws_another_players_ship_read_only(self):
+        lua, g = self.arm()
+        lua.execute("MM.setupInfoSubmenuRows('ship',{},5002)")
+        self.assertEqual(list(lua.eval('SEEN').values()), ['name:5002', False, 'classid:5002', False])
+        self.assertEqual(list(lua.eval('INNER').values()), [False])   # nested: still in the scope
+        self.assertTrue(lua.eval('menv.GetComponentData==STOCK_GCD'))  # the stock function is back after the call
+        for ship in ('5001', '6001'):
+            lua.execute("MM.setupInfoSubmenuRows('ship',{},%s)" % ship)
+            self.assertEqual(lua.eval('SEEN[2]'), True, ship)
+        lua.execute("ok,err=pcall(MM.setupCrewInfoSubmenuRows)")
+        self.assertEqual(lua.eval('ok'), False)
+        self.assertIn('crew broke', lua.eval('err'))
+        self.assertTrue(lua.eval('menv.GetComponentData==STOCK_GCD'))
+        self.assertEqual(lua.eval('O.map_calls'), 7)   # three tabs with their nested queue, the crew tab
+        lua.execute('MM.createOrderQueue(5003)')
+        self.assertEqual(list(lua.eval('INNER').values()), [False])
+        lua.execute('menv.GetComponentData(5003,"isplayerowned")')   # outside the tabs: the stock answer
+        self.assertEqual(lua.eval('menv.GetComponentData(5003,"isplayerowned")'), True)
+
+    def test_wrapped_once_and_without_the_menus_nothing(self):
+        lua, g = client()
+        lua.execute(OTHER_SHIP)
+        lua.execute('O.wrap()')
+        self.assertIsNone(lua.eval('O.wrapped.InteractMenu'))
+        lua.execute('MENUS={IM,MM};O.wrap();FIRST=IM.insertInteractionContent;O.wrap()')
+        self.assertTrue(lua.eval('FIRST==IM.insertInteractionContent'))
+        self.assertEqual(sum('OTHER_SHIP_MENUS_WRAPPED' in row for row in values(g.logs)), 2)
+
+    def test_the_session_arms_it_with_the_menus(self):
+        lua, g = client()
+        lua.execute("""IM={name='InteractMenu',insertInteractionContent=function() end,prepareActions=function() end}
+          S=X4LAN_UI_REPLAY_CORE.session({gate=gate,C=C,env=env,log=log,mask=7,slot_ships=function() return {['5002']=2,['5001']=1} end,own_slot=1,
+            menus=function() return {IM} end})""")
+        lua.execute("S.other_ship.wrap()")
+        self.assertTrue(lua.eval('S.other_ship.wrapped.InteractMenu'))
+        lua.execute("IM.componentSlot={component=5002ULL};IM.selectedplayerships={};CASE,SLOT=S.other_ship.case(IM)")
+        self.assertEqual((g.CASE, g.SLOT), ('target', 2))
+        lua.execute("IM.componentSlot={component=5001ULL};CASE,SLOT=S.other_ship.case(IM)")
+        self.assertIsNone(g.CASE)
+        lua.execute("S2=X4LAN_UI_REPLAY_CORE.session({gate=gate,C=C,env=env,log=log,mask=7,slot_ships=function() return {} end})")
+        self.assertIsNone(lua.eval('S2.other_ship'))
+
+    @unittest.skipUnless((ROOT.parent/'x4-re/gamelua/08/ui/addons/ego_interactmenu/menu_interactmenu.lua').is_file(), 'x4-re stock UI scripts not at hand')
+    def test_read_against_the_stock_menus(self):
+        """Every entry of the interact menu goes in through menu.insertInteractionContent (looked up at each call), the
+        allowed types and sections are stock ones, and the map's tabs read isplayerowned through GetComponentData."""
+        stock = ROOT.parent/'x4-re/gamelua/08/ui/addons'
+        text = (stock/'ego_interactmenu/menu_interactmenu.lua').read_text(encoding='utf-8', errors='replace')
+        self.assertEqual(text.count('table.insert(menu.actions['), 1)
+        self.assertIn('function menu.insertInteractionContent(section, entry)', text)
+        self.assertIn('function menu.prepareActions()', text)
+        self.assertNotIn('local insertInteractionContent', text)
+        lua, g = client()
+        types = set(re.findall(r'actiontype == "(\w+)"', text)) | {'stopbehaviourinspection'}
+        for name in ('OTHER_SHIP_ANY', 'OTHER_SHIP_ON_TARGET'):
+            listed = set(lua.eval('X4LAN_UI_REPLAY_CORE.%s' % name).keys())
+            self.assertLessEqual(listed, types, name)
+        sections = set(re.findall(r'\{ id = "(\w+)"', text))
+        self.assertLessEqual(set(lua.eval('X4LAN_UI_REPLAY_CORE.OTHER_SHIP_SECTIONS').keys()), sections)
+        # the reported entry: "assign" inserts main_assignments_* for a player-owned target without commander
+        self.assertRegex(text, r'actiontype == "assign" then\s+if \(menu\.showPlayerInteractions')
+        self.assertIn('menu.insertAssignSubActions("main_assignments_defence", "defence", menu.buttonAssignCommander', text)
+        mapt = (stock/'ego_detailmonitor/menu_map.lua').read_text(encoding='utf-8', errors='replace')
+        for name in lua.eval('X4LAN_UI_REPLAY_CORE.OTHER_SHIP_MAP').values():
+            body = re.search(r'\nfunction menu\.%s\(.*?\n(.*?)\nend\n' % name, mapt, re.S)
+            self.assertIsNotNone(body, name)
+            self.assertRegex(body.group(1), r'GetComponentData\([^)]*"isplayerowned"', name)
+        self.assertNotIn('local GetComponentData', mapt)
 
 
 class OptionTests(unittest.TestCase):

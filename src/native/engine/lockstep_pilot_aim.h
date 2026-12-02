@@ -245,6 +245,43 @@ static volatile LONG64 paim_calls,paim_aimed,paim_rest,paim_other,paim_foreign,p
     paim_via_calls,paim_via_answers,paim_lock_calls,paim_lock_answers,paim_tracked,paim_track_far,paim_track_fresh;
 /* Per slot (frame thread): manual points given, cone hits, X4's aims on the target that answered true. */
 static uint64_t paim_slot_points[PILOT_SLOTS],paim_slot_cones[PILOT_SLOTS],paim_slot_locks[PILOT_SLOTS];
+/* The aim receipt (manual 0.24.0 game 2 of 1 Dec, Terran Cadet): player 2's guns chose the point on one client and the lock
+ * on the other for 138 aims between ticks 10820 and 11420 (cone 10341/4212 against 10203/4350), while the digest stayed
+ * equal up to 11986: a gun's aim moves only its gimbal, which no receipt held, so the split showed when the shots hit.
+ * Every aim of a leased gun (slot 21, frame thread) now folds its slot, gun, path (rest, lock, cone hit, cone miss,
+ * point), answer, output point and cosine into paim_fold; the fire receipt (pfire_frame_text) takes it each tick, so
+ * an aim that differs between the clients parts the digest at its own tick. A hybrid slot's private aims stay out.
+ * The edges: the last PAIM_EDGES cone tests within PAIM_EDGE of the cone (where a small difference of an input flips the
+ * answer) with their inputs, the origin P_k and the target's aim point in the asked frame, in the status row
+ * (edges=tick:slot.gun:cos-cone:origin:point;...): two clients' rows name the input that differs first. */
+#define PAIM_FOLD_DOMAIN 0x5041494d5f524350ULL   /* "PAIM_RCP" */
+#define PAIM_EDGE 0.003f
+#define PAIM_EDGES 6u
+enum {PAIM_PATH_REST=0,PAIM_PATH_LOCK=1,PAIM_PATH_CONE_HIT=2,PAIM_PATH_CONE_MISS=3,PAIM_PATH_POINT=4};
+typedef struct {uint64_t tick;unsigned slot,gun;float off,origin[3],at[3];} paim_edge_row;
+static paim_edge_row paim_edges[PAIM_EDGES];
+static unsigned paim_edge_count;
+static uint64_t paim_fold;
+static unsigned paim_fold_count;
+static LONG64 paim_fold_total;
+static float paim_last_origin[3],paim_last_at[3];   /* the last cone test's inputs (paim_cone) */
+static int hyb_slot_private(unsigned slot);          /* lockstep_hybrid.h */
+static uint64_t paim_float_bits(float f) {uint32_t b;memcpy(&b,&f,4);return b;}
+static void paim_fold_note(unsigned slot,unsigned gun,unsigned path,unsigned answer,const float *out,float cosine) {
+    if(slot<1 || slot>PILOT_SLOTS || hyb_slot_private(slot)) return;
+    const uint64_t point=out?(paim_float_bits(out[0])<<32|paim_float_bits(out[1])):0;
+    const uint64_t rest=(out?paim_float_bits(out[2]):0)<<32|paim_float_bits(cosine);
+    paim_fold+=lockstep_seed(PAIM_FOLD_DOMAIN,stats.issued,(uint64_t)slot<<8|gun,(uint64_t)path<<1|(answer!=0),point,rest);
+    ++paim_fold_count;++paim_fold_total;
+}
+static void paim_edge_note(unsigned slot,unsigned gun,float cosine,float cone) {
+    const float off=cosine-cone;
+    if(!(off<PAIM_EDGE && off>-PAIM_EDGE)) return;
+    paim_edge_row *e=&paim_edges[paim_edge_count++%PAIM_EDGES];
+    e->tick=stats.issued;e->slot=slot;e->gun=gun;e->off=off;memcpy(e->origin,paim_last_origin,12);memcpy(e->at,paim_last_at,12);
+}
+/* The fire receipt's part (lockstep_pilot_fire.h): the aims since the last receipt, then a new fold. */
+static uint64_t paim_receipt_take(void) {const uint64_t fold=paim_fold;paim_fold=0;paim_fold_count=0;return fold;}
 static const char *paim_why="-";
 static int paim_script_on;
 static float paim_script_point[3];
@@ -359,6 +396,7 @@ static int paim_cone(unsigned slot,const float q[3],unsigned char *target,void *
     pstk_identity(t);pstk_fn.transform(target,t,space,0);pstk_apply(t,point,at);
     pstk_identity(o);pstk_fn.transform((void*)player,o,space,0);
     for(unsigned i=0;i<3;i++) {a[i]=q[i]-o[i];b[i]=at[i]-o[i];}
+    if(!paim_quiet) {memcpy(paim_last_origin,o,12);memcpy(paim_last_at,at,12);}
     const float na=1.0f/sqrtf(paim_dot(a,a)+PAIM_EPSILON),nb=1.0f/sqrtf(paim_dot(b,b)+PAIM_EPSILON);
     for(unsigned i=0;i<3;i++) {a[i]*=na;b[i]*=nb;}
     float c=paim_dot(a,b);
@@ -559,30 +597,41 @@ static unsigned char paim_aim(void *controller,float *first,float *second,void *
     void *const asked=weapon?weapon:gun;
     unsigned char *ship=pilot_slots[slot-1].object;
     if(!first || !second || !space || !ship || !paim_record(slot,p,&steer) || !(steer&(PAIM_STEER_MANUAL|PAIM_STEER_ASSIST))) {
-        InterlockedIncrement64(&paim_rest);return paim_original(controller,first,second,space,weapon,transform,a7,a8,a9,a10,a11,a12,a13);
+        InterlockedIncrement64(&paim_rest);paim_fold_note(slot,index,PAIM_PATH_REST,0,NULL,0.0f);
+        return paim_original(controller,first,second,space,weapon,transform,a7,a8,a9,a10,a11,a12,a13);
     }
     if(!(steer&PAIM_STEER_MANUAL)) {   /* the aim assist without manual aim: the lock on a target in the gun's range */
         unsigned char *target=paim_assist_target(slot,gun,1);
         if(!target) {
-            InterlockedIncrement64(&paim_rest);return paim_original(controller,first,second,space,weapon,transform,a7,a8,a9,a10,a11,a12,a13);
+            InterlockedIncrement64(&paim_rest);paim_fold_note(slot,index,PAIM_PATH_REST,1,NULL,0.0f);
+            return paim_original(controller,first,second,space,weapon,transform,a7,a8,a9,a10,a11,a12,a13);
         }
-        return paim_turn(slot,controller,paim_lock(lock,slot,controller,target,asked,first,second,space,weapon,transform,a7,a8,a9,a10,a11,a12,a13));
+        const unsigned char locked=paim_lock(lock,slot,controller,target,asked,first,second,space,weapon,transform,a7,a8,a9,a10,a11,a12,a13);
+        paim_fold_note(slot,index,PAIM_PATH_LOCK,locked,locked?first:NULL,0.0f);
+        return paim_turn(slot,controller,locked);
     }
     pstk_identity(t);pstk_fn.transform(ship,t,space,0);pstk_apply(t,p,q);
     if(!isfinite(q[0]) || !isfinite(q[1]) || !isfinite(q[2])) {
-        InterlockedIncrement64(&paim_rest);return paim_original(controller,first,second,space,weapon,transform,a7,a8,a9,a10,a11,a12,a13);
+        InterlockedIncrement64(&paim_rest);paim_fold_note(slot,index,PAIM_PATH_REST,2,NULL,0.0f);
+        return paim_original(controller,first,second,space,weapon,transform,a7,a8,a9,a10,a11,a12,a13);
     }
+    float cosine=0.0f;
     if(steer&PAIM_STEER_ASSIST) {   /* manual aim with the aim assist: the lock while the point is in the cone */
-        unsigned char *target=paim_assist_target(slot,gun,0);float cone=0.0f,min_distance=0.0f,cosine=0.0f;
+        unsigned char *target=paim_assist_target(slot,gun,0);float cone=0.0f,min_distance=0.0f;
         if(target && paim_config(&cone,&min_distance)) {
-            if(paim_cone(slot,q,target,asked,space,cone,&cosine)) {
+            const int inside=paim_cone(slot,q,target,asked,space,cone,&cosine);
+            paim_edge_note(slot,index,cosine,cone);
+            if(inside) {
                 InterlockedIncrement64(&paim_cone_hits);++paim_slot_cones[slot-1];
-                return paim_turn(slot,controller,paim_lock(lock,slot,controller,target,asked,first,second,space,weapon,transform,a7,a8,a9,a10,a11,a12,a13));
+                const unsigned char locked=paim_lock(lock,slot,controller,target,asked,first,second,space,weapon,transform,a7,a8,a9,a10,a11,a12,a13);
+                paim_fold_note(slot,index,PAIM_PATH_CONE_HIT,locked,locked?first:NULL,cosine);
+                return paim_turn(slot,controller,locked);
             }
             InterlockedIncrement64(&paim_cone_misses);
         }
     }
     memcpy(first,q,16);memcpy(second,q,16);InterlockedIncrement64(&paim_aimed);++paim_slot_points[slot-1];
+    paim_fold_note(slot,index,(steer&PAIM_STEER_ASSIST)?PAIM_PATH_CONE_MISS:PAIM_PATH_POINT,1,q,cosine);
     return paim_turn(slot,controller,1);
 }
 /* The track (capturing client, manual aim, not scripted): the record's point is applied pilot_delay ticks later, on the
@@ -727,6 +776,16 @@ static int paim_status(char *out,size_t cap) {
         (long long)paim_via_calls,(long long)paim_tracked,(long long)paim_track_far,(long long)paim_track_fresh,(long long)paim_config_unread,
         (long long)paim_dot_asks,(long long)paim_dot_shown,(long long)paim_dot_distances,(long long)paim_dot_elsewhere,(long long)paim_hud_leads,
         paim_own_slot());
+    n+=snprintf(out+n,cap-(size_t)n," fold=%lld",(long long)paim_fold_total);
+    if(n>0 && (size_t)n<cap && paim_edge_count) {
+        n+=snprintf(out+n,cap-(size_t)n," edges=");
+        const unsigned first=paim_edge_count>PAIM_EDGES?paim_edge_count-PAIM_EDGES:0;
+        for(unsigned i=first;n>0 && (size_t)n<cap && i<paim_edge_count;i++) {
+            const paim_edge_row *e=&paim_edges[i%PAIM_EDGES];
+            n+=snprintf(out+n,cap-(size_t)n,"%s%llu:%u.%u:%.6f:%.3f,%.3f,%.3f:%.3f,%.3f,%.3f",i>first?";":"",(unsigned long long)e->tick,e->slot,e->gun,
+                        (double)e->off,(double)e->origin[0],(double)e->origin[1],(double)e->origin[2],(double)e->at[0],(double)e->at[1],(double)e->at[2]);
+        }
+    }
     /* per slot with any aim: s<k>=manual points/cone hits/X4's aims on the target */
     for(unsigned s=0;n>0 && (size_t)n<cap && s<PILOT_SLOTS;s++)
         if(paim_slot_points[s] || paim_slot_cones[s] || paim_slot_locks[s])

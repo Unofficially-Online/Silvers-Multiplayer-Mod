@@ -397,3 +397,46 @@ G people (two persons, Play42P + native_gate_own_predict = 'present', LATENCY_MS
   1.1-1.3 ms as before). [F] Not this change: the hot join runs of another branch without it show the same on their client 2
   in j1-53, j1-56..58 (159-171 frames, est_us 7788-14668) and not in j1-55, j1-59..61 (509-838): a machine-side slowdown of
   one lane window that comes and goes. Render-only coverage with the fix: client 1 2,604 frames, client 2 351, all clean.
+
+14. THE ADAPTIVE WINDOW: 8-9 TICKS AHEAD, AND THE RATE MODEL (1 December 2026, contrib/ferrite-instant)
+  At a 150 ms round trip the adaptive window (protocol 5, x4ls play's default test delay) plans k=5..6 and a pilot delay of
+  8..9 ticks (270-300 ms): the own ship is drawn 8-9 ticks ahead. Measured with raw OWN_PREDICT rows (native_gate_own_predict_rows,
+  new raw= part: channels, body rates, the drawn lead, the held inputs) and a scripted plan of steps (ranges 1..6 yaw, pitch,
+  roll, strafe, held 20-90 ticks; accelerate/decelerate, roll and strafe keys), terran1 fighter.
+  [F] The processed channels are an exact static map of the held inputs (lag 0, residual 1e-16). X4 steers each body rate
+  to input x the axis maximum (0.87 rad/s yaw, 1.06 pitch, 1.25 roll, 49/77 m/s strafe, 123 m/s forward) at an acceleration
+  limit of about 0.05 rad/s per tick with a soft start and end: 10-15 ticks from rest to a full turn.
+  [F] The response model (first order, steps at 0.8x the envelope not fitted) fitted only the ends of a turn: after its
+  warm-up the drawn ship began a yaw or pitch turn a tick after the key, but showed a fraction of it; roll was not predicted
+  at all (constant velocity), and in the first minute nothing was.
+  Change: opred_rate per axis (target = G [u, 1] on steady ticks, dv = w0 dv_prev + w1 (target - v_prev) inside the
+  envelope), scored per axis against the axis model and constant velocity on every prediction's h-step displacement, drawn
+  only where it scores below both. Display only: the same authoritative samples, the same slot-10 swap.
+  Before: d1s (one X4 on x4-d, pilot delay 9 fixed, the old DLL). After: p1 (two clients on this PC at 150 ms, adaptive plan
+  k=5 pilot 8, DLL b29dd2d7, the plan repeated for 13 minutes).
+                                   before (d1s)              after (p1, client 1 / client 2)
+    h-step angle error, mean rad   model 0.0113 dead 0.0142  model 0.0042 / 0.0044, dead 0.0116
+    h-step position error, mean m  model 1.17 dead 1.36      model 0.34 / 0.35, dead 1.10
+    drawn pose vs the later sim    0.0164 rad, 1.49 m        0.0060 / 0.0068 rad, 0.44 / 0.45 m
+    drawn vs where the simulation will be, mean over the 30 ticks after a key (rad):
+      yaw press / release          0.036 / 0.042             0.012 / 0.013
+      pitch                        0.040 / 0.046             0.018 / 0.019
+      roll                         0.054 / 0.084             0.023 / 0.024
+    ticks from a key to the first visible change (1 mrad, 1 m/s; a tick is 33 ms, about two frames with the midstep frame):
+      without prediction (sim)     yaw 7-10, pitch 9-11, roll 5-10, forward-throttle axis 14
+      drawn, before                yaw 1, pitch 1, roll 2 (release) / 5.5 (press), throttle axis 12 (release)
+      drawn, after                 yaw 1, pitch 1, roll 2.5-3, throttle axis 0-1, strafe 0-3
+  The rate model draws 5 of 6 axes (rate=3b/3f; forward speed stays with the axis model and own_throttle's setpoint path).
+  p1: 23,500 ticks at 0.97x real time, relay pass, 0 digest mismatches, census captures 0..7 equal on both clients, own
+  predict failures 0, snaps 0, present_lost 0.
+  Not run (the user's manual 0.24 test held the PC): the slot-3 solo run (.local overlay built: 3-player terran1, --solo 3,
+  pilot delay 9) and the after-solo twin of d1s. Not covered: mouse steering through the cursor (the channels are the same
+  layer, so the rate model sees it, but no scripted cursor plan was run); flight assist off; boost.
+  Stacked on 0.24's line (contrib/ferrite-highway-smooth, DLL c26d3615, 1 Dec 22:21): two clients at 150 ms (k=5, pilot 8),
+  the steering plan on both for 20,600 ticks (11.4 minutes): relay pass, 0 digest mismatches, census captures 0..7 equal
+  on both clients; model 0.0042 rad / 0.34 m against constant velocity 0.0114 rad / 1.08 m, failures 0, snaps 0.
+  Slot 3 (one X4 as player 3, pilot delay 9, 21:13): present, the rate model on all six axes, no failure, no reset.
+  LAN (k=1, pilot 3, the wheel, accelerate/decelerate, stop, travel): the drawn forward speed follows the simulation 3
+  ticks on (what X4 alone would show) on client 2, RMS 1.1 m/s from it against 4.1 m/s without prediction (client 1:
+  4.7 against 5.8); 0.24's predictor drew the forward speed as simulated (the user's log: 0.227 m against 0.231 m
+  for constant velocity), so the 'play' there was the 3-tick delay itself.

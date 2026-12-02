@@ -74,7 +74,18 @@ a save that lacks it. The joiner checks this after the session download and befo
   installs them and hosts a new game");
 - another version of a DLC.
 
-Nothing is checked when the save has no `<patches>` header or the backend cannot name its installation. The idea
+Nothing is checked when the save has no `<patches>` header or the backend cannot name its installation (the joiner's
+log says `netplay: DLC check skipped: ...`; otherwise `netplay: DLC check: the host's game ..., this PC ...`).
+
+Ventures (`ego_dlc_ventures`, X4's online seasons) is in no client's game: views leave it out, each profile's
+content.xml turns it off and neither DLC set counts it (`game.NOT_IN_VIEWS`). X4 names it in a save's `<history>`
+only, never in `<patches>`, so no check could see that a host ran it, and only some PCs have it. 1 Dec 2026: two
+0.23.0 games between a PC whose session save names Ventures in its history and PCs without it were apart from the
+first step on (either PC hosting); this PC and the laptop, neither with Ventures, agree on that session's first step.
+
+Every play overlay logs the parts of its per-tick digest for the first 90 ticks (`DIGEST_PARTS` rows,
+`build_play_overlay.DIGEST_PARTS_SET`): the relay keeps only whole digests, so a game apart from its first step is
+placed by comparing two players' logs. The idea
 comes from the authoritative-server fork's content comparison (`src/authority/content_compatibility.py` in
 Lith7ium/X4-Online-Aut-Server); the check here is our own.
 
@@ -101,15 +112,15 @@ JSON body or in the header `X-X4MP-Auth`.
 | Method, path | Body | Answer |
 |---|---|---|
 | `GET /api/v1/health` | | `{version, games, relays, uptime_s, echo_port}` (the echo's host is the base URL's hostname) |
-| `POST /api/v1/games` | `{name, public, release, players_max (2..8), session_sha256, open_slots: [k...], want: "auto"\|"direct"\|"relay", direct: {udp_port, tcp_port} \| null, lan: {candidates: [ip...], udp_port, tcp_port} \| null, gamestart?}` (`gamestart`, 26 Nov: the session's start, a gamestart id `[a-z0-9_]{1,64}`, for the list; a master before it ignores the field) | `{game_id, code, secret, host_ticket, slot: 1}` |
+| `POST /api/v1/games` | `{name, public, release, players_max (2..8), session_sha256, open_slots: [k...], want: "auto"\|"direct"\|"relay", direct: {udp_port, tcp_port} \| null, lan: {candidates: [ip...], udp_port, tcp_port} \| null, gamestart?}` (`gamestart`, 26 Nov: the session's start, a gamestart id `[a-z0-9_]{1,64}`, for the list; a master before it ignores the field); `slot_keys?` (1 Dec: a continued game's `{"2": "<32 hex>", ...}`, the key of each saved slot's chat name, never the name) | `{game_id, code, secret, host_ticket, slot: 1}` |
 | `PUT /api/v1/games/{id}/files/{name}` | raw bytes; headers `X-X4MP-Auth: <secret>`, `X-X4MP-Sha256` | `{name, size, sha256}`; names and caps: `session-save.xml.gz` 64 MiB, `session.json` 1 MiB, `play-recipe.json` 1 MiB |
 | `GET /api/v1/games?release=R` | | `{games: [{game_id, name, release, compatible, players, players_max, state, mode, open_slots_free, age_s, gamestart?}]}`: public games only, newest first, at most 100 (`gamestart` only for a game registered with one) |
 | `GET /api/v1/codes/{CODE}` | | the same fields for one game (public or private), plus `lan` (candidates and ports) only when the asker's public IP is the host's |
-| `POST /api/v1/games/{id}/join` | `{release, code?}` | `{ticket, slot, files: {name: {size, sha256}}}`; 409 `incompatible`/`full`/`started` |
+| `POST /api/v1/games/{id}/join` | `{release, code?, name_key?}` | `{ticket, slot, files: {name: {size, sha256}}}`; 409 `incompatible`/`full`/`started`. `name_key` (1 Dec, 32 hex): the key of the joiner's chat name; a continued game registered with `slot_keys` gives the slot of that key when it is free, else the first free one (LAUNCHER.md "Saved games") |
 | `GET /api/v1/games/{id}/files/{name}` | header `X-X4MP-Auth: <ticket>` | raw bytes (Range supported) |
 | `GET /api/v1/games/{id}/lobby?ticket=T&since=N` | | long poll (at most 25 s): `{stamp, state, players: [{slot, ready, host}], start: {load_at, relay: {host, port, token}, mode} \| null}` |
 | `POST /api/v1/games/{id}/ready` | `{ticket, ready: true}` | `{}`: the player has the session files and its overlay is built |
-| `POST /api/v1/games/{id}/start` | `{secret}` | `{}`: the host starts now with the ready players (the open slots stay joinable if the session has them) |
+| `POST /api/v1/games/{id}/start` | `{secret, stand_in?}` | `{}`: the host starts now with the ready players (the open slots stay joinable if the session has them). `stand_in` (1 Dec): slots of the common load nobody joined, which the host's relay stands in for (a continued game without some saved players; direct mode only, else 409 `stand_in`); they are not given out afterwards |
 | `POST /api/v1/games/{id}/heartbeat` | `{secret or ticket, tick, state}` | `{}`; a game without a heartbeat for 90 s is gone |
 | `POST /api/v1/games/{id}/leave` | `{ticket}` | `{}` |
 | `DELETE /api/v1/games/{id}` | `{secret}` | `{}` |
@@ -162,7 +173,9 @@ and the round trip time.
   `state` is `lobby`, `started` or `ended` (an ended game answers its players' polls for 60 s).
 - **Slots and start:** joins before the start take the slots of the common load first, then open slots; after the start
   only open slots nobody had. Start needs a ready player in every slot that is not open (409 `not_ready`); the host's
-  Start counts as its ready. The game starts by itself once every slot is taken and every common-load player is ready.
+  Start counts as its ready. The game starts by itself once every slot is taken and every common-load player is ready,
+  only for a host that did not register `host_starts: true` (releases before 1 Dec); since then the host's Start starts
+  it ("Joiner steps and the host's Start").
 - **Liveness:** every authenticated request counts as a heartbeat. Before the start a player without a request for 90 s
   leaves, and a host without one for 90 s (or a host's leave) ends the game.
 - **direct or relay:** the master uses its own TCP probe result for the host's IP and the registered `direct` ports, for
@@ -171,8 +184,38 @@ and the round trip time.
 - **The relay from the recipe:** `session.relay_command` needs no overlay once it has the tick rate, the lookahead and the
   tick count; serve gets those from the overlay (`session.play_settings`). The master computes them from the recipe as
   data (`relays.recipe_settings`): `window[1] + PLAY_TAIL_TICKS`, and the recipe's `--set` lines for
-  `native_gate_tick_hz` and `native_gate_lookahead`, else the defaults table. A recipe with an adaptive window, wire
-  crypto or peer links is refused (409 `bad_recipe`): the master's relay runs none of them.
+  `native_gate_tick_hz` and `native_gate_lookahead`, else the defaults table. A recipe with wire crypto or peer links is
+  refused (409 `bad_recipe`): the master's relay runs neither.
+- **Input delay (adaptive window, 1 Dec):** every play session without drop-in slots runs protocol 5 by default
+  (`session.adaptive_window`): the relay measures each player's round trip while it holds tick 0, plans the window k
+  (k=1 on a LAN, pilot delay 3 as the fixed default; about k=5 at 150 ms, k=8 at 250 ms) and announces it in its
+  permits; raises during the session are on (`--adaptive-changes`), and an internet plan (k > 1) gets one tick of
+  pilot slack for them (`--adaptive-slack 1`, at most `--adaptive-pilot-max 10`, the own-ship prediction's horizon).
+  With the fixed k=1 every tick waited for a full round trip: 1 Dec, two players about 170 ms apart played at 0.3x.
+  Direct and LAN games: the host's relay and every player decide it from the same session (one release per game).
+  Relay mode: the host asks with `adaptive: true` in `POST /games`; the master's relay runs it for a game without
+  drop-in slots and says so in the start (`relay.adaptive: true`), which is what the players' configs follow
+  (`netplay.start_adaptive`). A master or a host of an older release leaves it out: the fixed window, as before. Drop-in
+  games stay on protocol 4 (hot join). The chat shows the delay once (and after a raise): `Network: input delay 267 ms,
+  planned for a ping up to 156 ms.` `X4LS_FIXED_WINDOW=1` keeps the fixed window for a comparison run.
+  Drop-in games stay on protocol 4 (the hot join path, whose join package carries the window and checks it against
+  the joiner's), with a window measured at the start instead of 1 (`session.window_for_rtt`: k frames cover the round
+  trip plus 30 ms, k=6 at 150 ms, pilot delay k+2): the master takes the present players' pings to the chosen site
+  (a host that asks; nobody measured: 150 ms) and puts it in the start (`relay.lookahead`), which the present players
+  and every later joiner follow. It is fixed for the game: a joiner with a worse link slows it, as before.
+  Raises wait for two policy intervals in a row (`--adaptive-raise-settle 2`): one ping wobble moves nothing; lowering
+  is off with pilot records, so a session's window changes at most once, by the slack.
+- **Lost datagrams (1 Dec):** every new report goes out with the report before it (gate `lookahead_send_new`,
+  protocols 4 and 5): a lost report costs no 100 ms resend wait, and the copy of a report the relay has released already
+  is a retransmission it answers with that report's permits, so a lost permit comes again one frame later. The relay can
+  also send every permit N times (`--permit-copies N`, default 1). Test shim: `--latency-loss PCT` beside
+  `--latency-ms` and `--latency-jitter-ms`.
+- **Relay sites (1 Dec):** `x4ls master --relay-site REGION=IPv4` (repeatable) lists where relays may run; health
+  answers `relay_sites` [{region, host, echo_port}] (without the option: one site `local`). Players measure each site's
+  UDP echo before they are ready and send `pings: {region: ms}` with `POST /games` (the host) and `.../ready`; a
+  relay-mode game takes the site nearest its slowest player (`master/sites.py choose`) and its start names it
+  (`relay.region`). This master starts relays on its own machine only: a better site elsewhere is logged and the best
+  site of this machine is used (relays on other servers need a relay agent there: not built).
 - **Echo and probe:** the echo's reply is padded with a trailing `|....` field of dots to the request's size (no
   padding field when fewer than 2 bytes are left; a request too short for the reply gets none). The probe takes `nonce` of 16 to 64 hex digits and ports 1024..65535, refuses a body naming a target (`ip`,
   `host`, `address`, `target`), probes IPv4 only, and sends its datagram from a fresh socket (not the echo's).
@@ -302,6 +345,8 @@ earlier session in such a log made a joiner leave its new game about 20 s after 
 place keeps its log and its reader: a request counts once.
 
 Requests (text, at most 200 bytes of UTF-8):
+`CONTINUE|<public 0/1>|<save id>|<name>` (1 Dec: a saved game of this PC, the state's `saved_games` rows; LAUNCHER.md
+"Saved games") ·
 `HOST|<public 0/1>|<players 2..8>[+<drop-in slots>]|<name>[|<start>]` (with drop-in slots: players 1..7, together at
 most 8; "Drop-in games"; `<start>`: the gamestart id every player starts in, "The start of a hosted game"; without it the
 launcher's default start) · `JOINCODE|<code>` · `JOIN` (code from the clipboard: a join code or a
@@ -418,18 +463,21 @@ What the page sends, exactly:
 
 `tools/make_release_kit.py --gate-dll DLL --out DIR [--master URL] [--python-embed ZIP] [--crypto-dll DLL]
 [--sessions DIR | --prebuild-sessions 2,3,4 [--prebuild-starts discover,terran1,...] [--game DIR] [--lanes DIR]]`
-makes a kit: `repo/` (git archive),
-`native/x4lan_gate_64.dll`, `python/` (embedded), `steam-menu/`, `helper.pyw`, `second.pyw`, `release.json`,
+makes a kit: `repo/` (git archive of HEAD without `tests/` and `reports/`, `make_release_kit.REPO_LEFT_OUT`: nothing a
+player's PC runs reads them), `native/x4lan_gate_64.dll`, `python/` (embedded), `steam-menu/`, `helper.pyw`, `second.pyw`, `release.json`,
 `master.json` (only with `--master`), `KIT.txt`, `VERIFY.cmd`, `kit-manifest.json`, and with `--sessions` or
 `--prebuild-sessions` ready-made host sessions in `sessions/` (below). `--master` takes a URL
 (`https://master.example.org/x4mp`, `http://203.0.113.10:47100`) or a bare `HOST[:PORT]`, which becomes
 `http://HOST:PORT` (port 47100); `master.json` is `{"url": "<that URL>"}`, and the repository variable `X4MP_MASTER`
-holds such a URL. A session the kit does not ship is made on the host's PC (`x4ls new-session`, kept in the kit's
-`sessions/`); a joiner downloads the host's. `tools/make_playtest_msi.py --kit DIR` makes the installer from it as
+holds such a URL. A release ships no session (0.24, "Sessions made on the host's PC"): the host's PC makes the session
+of a game (`x4ls new-session`, kept in the kit's `sessions/`), the helper prepares the most common one in the
+background, and a joiner downloads the host's. `tools/make_playtest_msi.py --kit DIR` makes the installer from it as
 from a playtest kit: product "X4 Online".
 
-**Ready-made host sessions (25 Nov).** A release that ships the sessions of its common games (2, 3 and 4 players, coop,
-the default start) lets its host go straight into the game: no capture, X4 restarts once. A shipped session is the
+**Ready-made host sessions (25 Nov; since 0.24 for special builds only).** A kit that ships the sessions of its common
+games (2, 3 and 4 players, coop, the default start) lets its host go straight into the game: no capture, X4 restarts
+once. The 0.23.0 installer shipped twelve (2, 3 and 4 players at four starts) and was 332 MiB, 85% of it sessions; a
+release kit is built without them now. A shipped session is the
 folder `sessions/host-<start>-<N>p-<mode>-<8 hex of the gate DLL>-<form>/` with `session.json`,
 `session-save.xml.gz`, `spec.json` and `overlay/` only (about 30 MB; new-session's `capture-overlay/` and
 `overlay.base/` stay behind), in the form `netkit.portable_session` gives it: session.json, the overlay's session.json
@@ -833,20 +881,162 @@ showed the progress) does not count.
 | Steam X4, Host, no session yet | 2: X4 vanished for about 2 minutes without a word, then the session's X4 | 1: the page shows "Preparing a new game for N players: about 2 minutes", the capture runs beside it, then X4 restarts once |
 | ... without 6 GB free for a second X4 | 2 (silent) | 2, announced: the page says why and how long, X4 closes after 8 s, a Windows message box stands in while the session is made, X4 starts by itself |
 | Steam X4, Join | 2: the page X4 in the multiplayer profile first, then X4 again with the session | 1: downloaded and built while the Steam X4 shows the progress, then one restart; a join that cannot work is said there, no restart |
-| X4 in the multiplayer profile (x4ls lobby, "X4 Online (play)", "(second window)"), Host with the session, or Join | 1 (the page X4 always started again with the session) | 0 when it waits with a kept session (a release with ready-made sessions, or one made here before), else 1 |
+| X4 in the multiplayer profile (x4ls lobby, "X4 Online (play)", "(second window)"), Host with the session, or Join | 1 (the page X4 always started again with the session) | 0 when it waits with a kept session (made here before, or prepared in the background, 0.24), else 1 |
 | ... Host, no session yet | 2 (the page X4 closed while the session was made, then started again) | as the row above: the session is made beside the page, which shows the progress |
 
-Build a release kit with ready-made sessions on a PC with X4 and Steam (one capture X4, below normal priority; take a
-slot of `C:/x4ls-locks` first):
+Build a release kit (0.24: no session in it; any PC, X4 not needed):
 
 ```
 py -3.12 tools/make_release_kit.py --gate-dll <x4lan_gate_64.dll> --out <kit> --master <URL> \
-    --python-embed python-3.12.10-embed-amd64.zip --prebuild-sessions 2,3,4 \
-    --prebuild-starts discover,terran1,split2,fight --lanes <own lanes folder>
-py -3.12 tools/make_playtest_msi.py --kit <kit> --out <X4-Online.msi>
+    --python-embed python-3.12.10-embed-amd64.zip
+py -3.12 tools/make_playtest_msi.py --kit <kit> --out <X4-Online.msi> --version 0.24.0
 ```
 
-or, with the sessions an earlier build of the same gate DLL and code made: `--sessions <earlier kit>/sessions`.
+A special build with ready-made sessions adds `--prebuild-sessions 2,3,4 --prebuild-starts discover,terran1,split2,fight
+--lanes <own lanes folder>` (a PC with X4 and Steam, one capture X4 below normal priority; take a slot of
+`C:/x4ls-locks` first), or `--sessions <earlier kit>/sessions` for the sessions an earlier build of the same gate DLL
+and code made.
+
+## Sessions made on the host's PC (1 Dec, 0.24)
+
+A release ships no session. What a player's PC does instead (`src/lockstep/launcher/netprep.py`, `netkit.py`):
+
+- **The first game, prepared in the background.** The helper (`steamplay.NetHelper`, which runs while Windows runs)
+  makes the most common session beforehand: 2 players, Discover, one shared company (`netprep.PLAYERS`, `START`,
+  `MODE`). After X4 Online's first start, and after an update with another gate DLL (kept sessions are the gate DLL's),
+  it starts when the kit keeps no such session; the helper has run 45 s; nobody hosts, joins or plays (the helper's
+  page is idle, and no launcher of the kit holds a busy mark: `x4ls lobby` marks every phase but idle, browsing and
+  error in `repo/.local/netplay/busy/<pid>.json`, refreshed each minute); no capture runs; an X4 the player started
+  from Steam is open only on its Multiplayer page (the helper heard it in the last 15 s; never while that X4 may be in a
+  single-player game); and the PC has 8 GB of memory free. The capture is `netkit.make_session(background=True)`:
+  `x4ls new-session` and its X4 below normal priority (inherited), the window shown without activation, kept behind
+  every other window (`session.sink_windows`) and never with the focus, its instance mutex freed once it started (the
+  player can start an X4 meanwhile), the log row `X4 SESSION MADE background` (no restart in `count_restarts`). Its
+  state is `repo/.local/netplay/prepare.json` (`running`, `done`, `failed`, `stopped`, the progress, the helper's pid,
+  written every 10 s). A failed try waits 15 minutes, two failures with one gate DLL leave the session to the first
+  Host; a stopped one starts again a minute after the game.
+- **What the player sees.** While it runs, the idle page of either X4 (the Steam-started one through the helper, the
+  multiplayer profile's through `x4ls lobby`, both read the state file) shows "Preparing your first game in the
+  background (about 2 minutes)." and the line "Preparing your first game: 40%". Host and Join stay usable.
+- **Host meanwhile.** A Host of that game (2 players, Discover, shared company) waits for the preparation (`netprep.before_host`:
+  "Your first game is being prepared in the background: hosting goes on as soon as it is ready." with its progress)
+  and then takes the kept session; Cancel leaves the preparation running. A Host of any other game stops it first (one
+  capture at a time: the file `prepare.stop`, the capture X4 ended with its process tree, its view and record cleaned
+  by `netkit.clean_capture`) and makes its own. A join stops it too, and so does a game that starts anyway (a busy mark
+  in a game phase, the helper's page in one).
+- **On demand.** A Host with no kept session for its setup makes it as before (about 2 minutes, with progress), and it
+  is kept. Beside the page when 6 GB are free; else ("alone") the page says "Preparing a new game for 3 players takes
+  about 2 minutes, with X4 closed (this PC has less than 6 GB of memory free for a second X4).", that X4 closes after
+  8 s, a small window of Windows' own stands in, and X4 starts again by itself straight into the game. That holds for
+  the Steam-started X4 (`HostHandOver`) and, since 0.24, for the multiplayer profile's (`LobbyBackend.say_alone`; it
+  closed without a word before).
+- **Joiners** download the host's session as before, unless they keep the identical save already
+  (`netkit.local_save`: a kept or joined session whose recipe names the save's SHA-256, hashed again): it is linked (or
+  copied) from there, "This PC has the host's session already: no download.". The small session.json and recipe come
+  from the host as always, and the joiner's overlay is built from the host's recipe as always.
+- **Upgrades.** The kept sessions of an older release are reused when their gate DLL is this one's. The installer of
+  a release renames the installed release's `sessions\host-*` to `host-*.kept` right before that release's removal
+  (`KeepSessions`, `make_playtest_msi.py`, sequence 1440, `OLDPRODUCTS AND NOT REMOVE`, run by the installed release's
+  own `pythonw.exe`), since the removal would delete the ready-made ones it installed. The new helper and lobby take
+  back those of their gate DLL (`netkit.restore_kept_sessions`) and delete the rest. An older release built its
+  sessions' overlays with its own Lua and scripts: a kept session not marked as built by this release
+  (`built-with.json` beside it) has its overlay built again from its recipe and save, as a joiner builds it
+  (`netkit.current_session`, about 5 s; the helper does it at its start, a Host before it hosts), so host and joiners run
+  the same code. A 0.23.0 session rebuilt with that release's own code gave the identical overlay (its manifest).
+
+## Sync view (1 Dec)
+
+A player (and a video of the game) can see that every PC runs the same world: Escape -> Multiplayer session has a
+"Sync & network" section, and **Ctrl+Shift+S** toggles a small box at the top right of the HUD with the same lines in
+X4's fixed-width font (off by default; `native_gate_sync_view = {overlay = true}` shows it from the start, for showcase
+takes and streams; `native_gate_sync_view = false` turns the view off). **Presentation only**: nothing of the
+simulation, the wire or the declared state reads it.
+
+- **The verdict is the relay's.** The relay compares every client's declared digest of every step anyway; with
+  `--sync-status` (set by `session.relay_command` for protocols 4 and 5, so for every play session and every master
+  relay) it sends every client once a second
+  `NGSYNC|1|<token>|<slot>|<compared>|<mismatches>|<first>|<diverged>|<digests>|<rtt>|<k>|<pilot>`: the last compared
+  step, the mismatch count, the first differing step, whether they differ now, every client's first 8 hex digits of
+  that step's digest, the protocol 5 round trips (p90, ms) and the window k and pilot delay. Not with `--wire-crypto`
+  (the view then says "sync unknown"). Older gates ignore the datagram (protocols 4 and 5 drop what they do not know).
+- **The gate** keeps the last one as text (`lockstep_sync_view.h`, taken in `lookahead_datagram` and `adapt_datagram`
+  before any permit parsing: a malformed one is counted and dropped) and `gate.sync_view()` returns
+  `age_ms=.. count=.. refused=.. view=<fields>` (nil before the first). Windows and Linux gates alike.
+- **The lines** (`tools/dev/native_gate_syncview.lua`, `ui/native_gate_syncview.lua` in every session overlay):
+  IN SYNC / OUT OF SYNC since step N (mismatches M) / IN SYNC again / no word from the relay for N s / SYNC UNKNOWN
+  (an older relay); the current step, the compared step and the game time; the digests of every client side by side and
+  this PC's; steps per second against the target and frames per second (measured over a second); the window, the input
+  delay and the connection (relay, direct, LAN, region from the lobby's state); every player with its slot, its chat
+  name in its slot's colour and its round trip; the session's uptime and the release.
+- The overlay is its own frame on layer 2 (over the menus and the chat, under nothing; a context menu takes the layer
+  while it is open and the box comes back after), with the player's controls and the HUD kept, never the focus. It
+  scales with X4's UI scale (`Helper.scaleX`, `Helper.scaleFont`). The session page section is in the lobby's sessions
+  (`UI.sync_rows`); a test rig's session (no lobby) has the overlay only.
+- **Deploy (master):** the master's relays get `--sync-status` from `session.relay_command` once the master runs this
+  commit; nothing else changes for older releases.
+
+## Joiner steps and the host's Start (1 Dec)
+
+**The host starts the game.** A full game no longer starts by itself: the host's page enables Start the game once every
+player of the common load is ready ("Every player is ready: Start the game when you are."), and only START starts it,
+for master games (direct, relay, drop-in: `nethost.wait_for_master_start`) and LAN games (`host_lan`) alike. Joiners
+see "Waiting for the host to start." once everybody is ready. The release registers `host_starts: true`
+(`MasterClient.create_game`); the master's automatic start (`Master.auto_start_due`) is kept only for games without it,
+so hosts of an older release behave as before. Test rigs keep the old behaviour on purpose: `FlowConfig.auto_start`,
+set by `x4ls lobby --auto ...` and by `x4ls host` / `x4ls join` (`netcli`, `LobbyOptions.auto_start`).
+
+**Joiner steps on the host's page.** A joiner's launcher says what it does (`netplay.StepSender`: a new kind of step at
+once, the same step moving on at most every 1.5 s, in its own thread for the master, inline for a LAN host):
+`lookup`, `download` (`done`, `bytes` [done, total]), `overlay`, `x4`, `ready`, `restart` (the Steam X4 hands over and
+starts again), `error` (`why`, at most 80 characters; `Job.failing`). The master takes them at
+`POST /api/v1/games/<id>/step` (`{ticket, step}`, a joiner's ticket only, checked by `games.parse_step`) and puts each
+in the player's lobby row with `age_s` (seconds since it last moved). A joiner that leaves before the start for its
+restart or with an error says so in its leave (`{ticket, step}`), and the lobby answer lists it in `away`
+(`[{slot, step}]`) for `AWAY_S` (3 minutes) while nobody holds that slot. A LAN joiner sends `{"step": ...}` lines;
+`netlan.GameHost` keeps them the same way (`rows`, `away_rows`). The host's page (`native.step_text`) shows
+"Downloading the game 45% (12 of 25 MB)", "Building the game files", "X4 restarting", "Starting X4",
+"Loading the world", "Ready", "Join failed: <why>", and "(no progress for N minutes)" after 2 minutes on one step.
+A joiner of an older release sends no step (an older master answers `not_found`: the sender turns itself off), and its
+row says "Getting ready" as before.
+
+**Deploy (master):** the master needs this commit for `host_starts`, `/step`, `away` and the leave's step. An older
+master still works with this release: it ignores `host_starts` (the host asks for the start only after its Start, so
+nothing starts early unless the host had said ready), answers `/step` with `not_found` and drops the leave's step.
+
+## Second X4 and restart notices (1 Dec)
+
+The player is told plainly, on the page and before it happens, whenever X4 Online closes the player's X4 or starts a
+second one (contrib/ferrite-restart-notice).
+
+- **Restart notice** (Steam-started X4: Host, Join, Continue; `steamplay.HostHandOver`, `JoinHandOver`,
+  `ContinueHandOver` through `Flow.hand_over_ready(kind=, game=)`): the `restart` phase with `restart_for`
+  (`host`, `join`, `continue`, `alone`), `restart_game` and `restart_cancel`. The page's restart view: "X4 restarts to
+  host the game", "X4 will restart into the multiplayer profile to host the game "Friday".", "Your single-player game is
+  not affected: your own profile, saves and settings stay as they are.", "X4 restarts in 5 s." with the bar
+  (`netplay.RESTART_COUNTDOWN_S`; the 'alone' notice 8 s, `CLOSE_NOTICE_S`), **Restart now** (X4 quits at the next
+  frame) and **Cancel** (CANCEL: no restart, back to the page). The helper waits for X4 to close only while
+  `Flow.restart_pending()`: a Cancel ends that wait, nothing starts and no `X4 RESTART` row is written. The page is
+  only in X4's start menu, so no single-player game is open when it restarts.
+- **After the restart** the helper starts `x4ls lobby --request ... --restarted "<game>"`; that lobby's state carries the
+  sticky field `restarted` ("Restarted into the multiplayer profile for the game "Friday""), one green line under the
+  status of the start, progress and game views while it prepares and hosts or joins.
+- **At the end of a game** X4 never goes back to the player's own profile by itself. The ended page's "Back to the
+  Multiplayer page" restarts X4 in its multiplayer profile; the page says so in a line under it and in the mouse-over
+  (Quit X4 only closes it; single-player is Steam's X4).
+- **A second X4** (the capture, `netkit.make_session`): beside the page (Host with no kept session, in the Steam X4 and in
+  the lobby's X4) the progress view says first `netkit.second_x4_text(...)`: "X4 Online is starting a second X4 in the
+  background to prepare and save a new game for 3 players (about 2 minutes, 6-8 GB of memory)." and that it closes
+  itself, with the bar; the restart notice after it starts with "The game is ready.". With X4 closed ('alone') the notice
+  says why X4 closes first, and the small window says "X4 Online has started a second X4 ... It closes itself."
+- **The first game in the background** (`netprep.Preparer`): its state is `running` with `stage: announced` for
+  `ANNOUNCE_S` (10 s) before the capture X4 starts (a stop then starts nothing), then `stage: capture`. The pages show
+  `netprep.LINES` as a notice of their own (state field `background`, under the status line of the start view, with the
+  bar) and, for `READY_SHOW_S` (10 minutes) after it ended well, "The game is ready. Hosting 2 players with one shared
+  company starts at once." When no X4 page is open (no X4 runs, the page not heard for `PAGE_SEEN_S`) a small window of
+  Windows' own says it while the capture runs (`NetHelper.prepare_notice`, `netprep.NOTICE_TEXT`) and closes at its end.
+- Preview: `tools/dev/page_preview_states.json` has `restart-host`, `-join`, `-continue`, `-alone`, `idle-second-x4`,
+  `idle-game-ready`, `preparing-second-x4` and `hosting-restarted` (a `--preview-pipe` preview quits X4 at the first
+  restart state, as at the last one).
 
 ## Zero restarts (26 Nov)
 
@@ -931,6 +1121,43 @@ them back at its exit), and removes the game views in `<game drive>\x4ls-lanes` 
 `game.remove_view` (links unlinked, never entered; a view an X4 runs from stays). The desktop and Start menu shortcuts
 go with the installer's files. An upgrade only stops the old helper, so the switch and the library entry stay.
 
+**Install, upgrade and uninstall without questions (1 Dec, contrib/ferrite-msi-uninstall).** A player's upgrade from a
+26 Nov build to 0.23.0 stopped twice at "Files in use: Python ... close applications" (Restart Manager, once for the new
+installer and once for the old one's removal, because the helper held the kit's files), then failed with "Error 1310/1304
+writing to file ...\master.json / release.json"; since the old kit was removed first and on its own (RemoveExistingProducts
+before InstallInitialize), Cancel left no X4 Online at all and X4's Steam Play pointing into a folder that was gone
+("the system cannot find the path specified (0x3)"). The write error: master.json was there but not the old product's
+file (the 26 Nov kit did not ship it), and Windows Installer, overwriting a file it does not own, copies that file's owner
+onto the new one; that owner (Administrators, from an elevated program) cannot be set by the user's installer (seen in
+the rollback: system error 1307, ERROR_INVALID_OWNER), after which the cabinet stream was broken for the next file too.
+Since then (`tools/make_playtest_msi.py`):
+- `StopRunning` (before InstallValidate, in install, upgrade and uninstall): Windows PowerShell, the script
+  base64-encoded in the command line (no file of any kit needed), runs the installed helper's own `--stop` when there
+  is one, then ends whatever still runs a program of `%LOCALAPPDATA%\X4 Online` or its helper.pyw. Windows then finds
+  nothing in use; `MSIRESTARTMANAGERCONTROL=Disable` as well.
+- The old kit is removed inside the new install's transaction (RemoveExistingProducts after InstallInitialize): a failed
+  install puts the old kit back.
+- RemoveFile rows: every installed folder (ready-made sessions and repo\.local apart) is emptied before the install writes
+  and at the removal, and the `__pycache__` beside .py files goes too: no install overwrites a file it did not put there,
+  and an uninstall leaves only repo\.local (logs, steam.json) and the sessions the games made.
+- The removal (`helper.pyw --remove --uninstall --ui [UILevel]`, `steamplay.fix_steam`) takes out every X4 launch
+  option that starts an X4 Online helper (`helper.pyw --steam-play`, any path, recorded or not; what the player put after
+  `%command%` stays) and every "X4 Online" library entry whose program lies in the kit folder, for every Steam user. While
+  something is left and Steam runs, Steam is closed (twice at most), the files written, and Steam started again (Explorer,
+  `steam://open/main`); when it does not close, a message box says what to clear (not for msiexec /qn). Log:
+  `%TEMP%\x4online-removal.log`.
+- Start menu: "Remove X4 Online" (`msiexec /x [ProductCode]`) and "X4 Online (repair Steam Play)" (`helper.pyw
+  --fix-steam`: the same Steam cleanup without uninstalling).
+- `tools/X4-Online-repair.cmd` (a release asset, double-click; cmd and PowerShell in one file, no Python): for a broken
+  install or removal. It ends the helper, removes a registered X4 Online with its own uninstaller, closes Steam, removes
+  the launch options that start `helper.pyw --steam-play` and the "X4 Online" library entries (a copy of each changed
+  file as `*.x4online-repair`), starts Steam again, and, when no X4 Online is installed, removes its leftover shortcuts,
+  its start-with-Windows entry, the menu extension in X4 and repo\.local\steam.json.
+Proven on the Windows laptop (1 Dec, Steam running, the switch on, the helper running): upgrades from the 26 Nov build
+(/qb), 0.22 (/qn) and 0.23.0 (/qb) without a dialog; uninstalls by msiexec /x (full UI), the "Remove X4 Online" entry
+and /qn: X4's launch options and library entries gone, Steam restarted, no shortcut, menu extension or lanes left; the
+repair script on a registered 0.23.0 whose python\ and helper.pyw were deleted.
+
 **Release notes text:** Install the MSI: X4 opens on the Multiplayer page when the installer finishes. Later, start it
 from the "X4 Online" icon (desktop, Start menu) or the "X4 Online" entry in your Steam library: hosting and joining
 there need no restart. X4's own Play in Steam starts your single-player game as always; its Multiplayer page still
@@ -968,6 +1195,73 @@ session's end on this client. Death lines ("Lior was killed by Xenon M", "Tobi w
 "Chat") need no sender at all: every client writes them from the same simulation facts at the same tick (the gate's
 death pass and X4's KillEvent of the ship), so they cost no input bytes and ride every path alike. Names are each player's own (`native_gate_chat_name`, `/name`, else "Player K"); no name
 leaves the session (the master and the lobby never see them).
+
+## Problem reports (1 Dec)
+
+Players send everything the developers need after a desync, a stop, a crash or a failed host or join, without finding
+folders: by hand with **Send report**, and automatically after every game (on by default).
+
+**What a report holds** (`src/lockstep/launcher/report.py`, `collect`): `.local/helper.log`, `helper-lobby.log`, the
+newest two game folders of `.local/runs` (the session running now first: `launcher.log`, `summary.json`,
+`desync-status.json`, `desyncs.log`, `errors.log`, `relay.log`, `native-barrier.json`, each client's X4 log and
+`x4lan-crash.txt`), and while a session runs the X4 log as it is now. Only `.log`, `.txt` and `.json`; never a save
+(`.xml.gz`), never `netplay/` (the session's files), `saves/`, `installed/` (the session's config with its relay token),
+never anything of the player's own X4 profile. A text file over 6 MB keeps its first 1 MB and its end; a
+`native-barrier.json` over 2 MB keeps the rows around the first desync; the zip stops at 20 MB (the least useful files
+are last). `report.json` in the zip names the release, the game id and slot, what prompted it, the note, every file
+with its size and what was cut or left out, and what was taken out.
+
+**What is taken out first** (`Scrubber`): the Windows user name (the profile path, any `Users\<name>` path, the name
+alone), the PC's name, Steam ids, e-mail addresses, relay tokens, and every public IP address but the master's (each
+becomes `ip-1`, `ip-2`, ... so that one address stays one name; LAN and loopback addresses stay). The players' chat
+(`chat.log`, and the names and lines of the chat rows in the X4 logs) goes in only when the player sets "Chat names:
+included"; an automatic report never has it.
+
+**The page.** Requests: `REPORT|<names 0/1>|<why>|<note>` (why: `manual`, `error`, `ended`, `desync`, `session`; the
+note at most 150 bytes), `COPYREPORT`, `AUTOREPORT|<0/1>`, `REPORTNOTICE`. The Problem report section (a note box,
+Chat names, Send report) is on the Multiplayer page's start view, on its error view (a failed host or join offers it at
+once), on the in-session page (Escape, Multiplayer session) and on its ended view (a stop, a probe error, Leave). State
+fields (sticky, so they survive the phase): `report = {state = 'sending'|'sent'|'saved'|'failed', code, what, linked,
+name, why}`, `reports_others = {{slot, kind}}` (other players of this game who sent one), `trouble = {kind = 'desync',
+tick}` (the relay's first digest mismatch), `report_auto = {on, notice, text}`, `report_last = {code, kind, auto}`.
+A sent report shows its code (R-7KQ2, also put on the clipboard) and what was sent; without an answer of the master the
+zip is saved on the Desktop (Windows' known Desktop folder) and Explorer shows it.
+
+**One game's reports link together.** A host or join job names its game (`Flow.game_seen`: the master's game id, this
+PC's slot; kept in `.local/netplay-last-game.json` for 6 hours, so a report after X4 started again still links). Every
+report carries it. The others learn of it: the master's lobby answer carries `reports` (slots and why, no codes) and
+`desync` (its relay's first mismatch), and after the game the flow asks `GET /api/v1/reports/game/<id>` every minute
+for two hours. The page then says "Player 1 (host) sent a problem report for this game: send yours too", and the chat
+writes one line for it (and one for a desync) pointing at Escape, Multiplayer session, Send report. A host whose own
+relay runs (direct, LAN) reads its `desync-status.json` for the desync line.
+
+**Automatic reports.** After every game (`netlobby.run_once`, once `finish` has written the folder: `Flow.game_over`,
+kind `crash`, `desync`, `stop`, `error` or `ended` from the result) and after a failed host or join (at most one in 10
+minutes), the same bundle without the chat is made into `.local/reports/queue/` at the lowest thread priority. A
+sender sends the queue when nobody plays on this PC (this flow's session, or the Steam helper's mirrored lobby), every
+5 minutes and at once after a game; a report the master does not take waits 5 min, 15 min, 1 h, then 4 h between
+tries, and one older than 7 days is dropped. A file being sent is renamed `.sending`, so the helper and a lobby on the
+same PC never send one twice. The setting "Send logs automatically" (on by default; `.local/report-settings.json`)
+is on the Multiplayer page; off, nothing is made or sent but by Send report. A developer's test rig sets the
+environment variable `X4MP_AUTO_REPORTS=0` (that launcher sends nothing by itself, whatever the setting). The first start of every release shows
+the line "X4 Online sends its game logs (no saves, no personal data) to the developers after each game, to fix bugs"
+with OK and Turn off. The last automatic report's code stays on the page ("Last game's logs: R-...").
+
+**The master** (`src/lockstep/master/reports.py`): `POST /api/v1/reports?release=&game=&slot=&kind=&names=&auto=&note=`
+with the zip as the body (its SHA-256 in `X-X4MP-Sha256`, at most 20 MiB, a zip's first bytes), 12 an hour per address
+(a burst of 4) and 240 an hour for everyone; answers `{code, size, others}`. Stored as
+`<data>/reports/<date>/<code>/report.zip` and `meta.json` (no sender address), one row in `<data>/reports/index.jsonl`;
+the master's own relay files of that game go beside it (`relay/`). Every relay-mode game's relay files
+(`relay.log`, `native-barrier.json`, `desync-status.json`, capped) are also kept after the game as `G-<game id>`,
+whether or not anybody sent a report (the games folder is deleted with the game). Automatic reports and relay files
+are pruned after 30 days or when they take more than 2 GiB together, oldest first; reports sent by hand are kept; all
+reports together stop at 4 GiB. Nothing lists reports over HTTP; `GET /api/v1/reports/game/<id>` names only slots and
+kinds of the last day.
+
+**Reading them:** `py -3.12 tools/dev/fetch_reports.py --ssh root@<master> list [--date D] [--release R] [--desyncs]
+[--auto|--manual] [--game ID]`, `get R-7KQ2`, `game <game id>` (every report of that game and its relay files), `show
+<folder>`: unpacked into `.local/reports/<code>/` with a summary (release, game, slot, why, note, the runs' outcomes and
+stops, the first desync tick and the digest parts that differ there, `errors.log`'s first lines, crash notes).
 
 ## Live runs
 

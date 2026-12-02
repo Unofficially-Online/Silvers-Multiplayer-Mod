@@ -170,6 +170,21 @@ class ChainTests(unittest.TestCase):
         self.assertEqual(values(g.rows), ['0 ai_dock true signalled'])
         self.assertEqual(values(g.calls), ['signal:galaxy:x4lan_ai_dock:luaaa'])
 
+    def test_the_course_offers_plan_makes_both_players_offers_while_the_courses_are_on_and_after(self):
+        s = action_tests.CourseOffers
+        plans = s.plan(None)
+        self.assertEqual(len(plans), 2)
+        offers = [[e for e in plan if e[1] == 'offers_gen'] for plan in plans]
+        self.assertEqual(offers[0], offers[1])                      # canonical: every client at the same ticks
+        self.assertEqual(sorted(slot for _, _, slot in offers[0]), [1, 1, 1, 2, 2, 2])
+        for k, plan in enumerate(plans, 1):
+            start, _, _, steps = next(e for e in plan if e[1] == 'chain')
+            hold = next(st[2] for st in steps if st[0] == 'hold')
+            plotted_by = start + 300                                   # the plot's poll at its longest (300 ticks)
+            self.assertLess(plotted_by, min(t for t, _, _ in offers[0]))   # the first offers see both courses
+            self.assertLess(start + 300 + hold + 300, max(t for t, _, _ in offers[0]) - 100)   # removed before the last
+            self.assertEqual([st[0] for st in steps], ['before', 'plot', 'plotted', 'hold', 'held', 'remove', 'removed'])
+
     def test_the_guidance_ops_plot_remove_and_read_this_clients_course(self):
         lua, g = self.client()
         lua.execute('''TARGET=nil;AP=false
@@ -922,6 +937,134 @@ class ReportTests(unittest.TestCase):
         self.assertIn("own       FAIL player 1's client kept its dock menu closed while the other player used its own (shown=true", text)
         self.assertIn("own       ok   player 2's client kept its dock menu closed while the other player used its own (watched 1200 ticks)", text)
 
+    def test_the_modes_report_reads_each_players_own_hud_and_the_others_screen(self):
+        import contextlib
+        import io
+        look = 'activity=%s autopilot=%s assist=true tint_skipped=%d sound_skipped=%d'
+
+        def chain(k):
+            base = 100 if k == 1 else 3400
+            rows, t = [], base
+            for mode, word in (('travel', 'travel'), ('scan', 'scan'), ('lrs', 'scan_longrange')):
+                rows += [(mode, t, '1'), (mode + '_on', t + 10, look % (word, 'false', 0, 0)),
+                         (mode + '_key2', t + 160, '1'), (mode + '_off', t + 170, look % ('none', 'false', 0, 0))]
+                t += 300
+            rows += [('seta', t, '0'), ('seta_after', t + 90, look % ('none', 'false', 0, 0)),
+                     ('plotted', t + 100, 'guidance=NLN-075/stidaa distance=9000 autopilot=false'), ('ap', t + 110, '1'),
+                     ('ap_on', t + 120, look % ('none', 'true', 0, 0)), ('ap_key2', t + 270, '1'), ('ap_off', t + 280, look % ('none', 'false', 0, 0))]
+            return rows
+
+        def run(other_look):
+            with tempfile.TemporaryDirectory() as tmp:
+                paths = []
+                for k in (1, 2):
+                    lines = ['[X4LAN] NATIVE_GATE UI_REPLAY_SCRIPT tick=%d op=chain ok=true result=step=%s n=%d at=%d ok=true %s scope=1' %
+                             (t, name, n, t, text) for n, (name, t, text) in enumerate(chain(k), 1)]
+                    lines.append('[X4LAN] NATIVE_GATE UI_REPLAY_SCRIPT tick=%d op=chain ok=true result=chain_end ok=true steps=9/9 scope=1' % (3300 * k))
+                    lines += ['[X4LAN] NATIVE_GATE UI_REPLAY_SCRIPT tick=%d op=mode_look ok=true result=%s scope=1' % (t, other_look(k, t))
+                              for t in range(100, 6800, 10)]
+                    lines += ['[X4LAN] NATIVE_GATE UI_REPLAY_SCRIPT tick=%d op=ship_look ok=true result=ship=%d at=1/2/3' % (t, s) for t in (340, 640) for s in (1, 2)]
+                    lines += ['[X4LAN] NATIVE_GATE DIGEST_PARTS tick=%d hash=%d world=aa records=bb inputs=cc rid=dd' % (t, t) for t in (1, 2, 1799, 1800)]
+                    path = Path(tmp)/('c%d.log' % k)
+                    path.write_text('\n'.join(lines), encoding='utf-8')
+                    paths.append(path)
+                out = io.StringIO()
+                with contextlib.redirect_stdout(out):
+                    n = action_tests.report(action_tests.Modes, paths, None, SimpleNamespace(hold=150))
+                return n, out.getvalue()
+
+        # fixed: client 2 leaves out player 1's tints (one more after each of player 1's modes), nobody reads the other's modes
+        n, text = run(lambda k, t: look % ('none', 'false', sum(t >= end for end in (270, 570, 870)) if k == 2 else 0, 0))
+        self.assertEqual(n, 0, text)
+        self.assertIn("crosstalk ok   player 1's travel (ticks 100..270): player 2's own HUD reading stayed off", text)
+        self.assertIn("tint      ok   player 1's scan: client 2 left out 1 cockpit tints", text)
+        self.assertIn('seta      ok   player 2: the SETA key is no shared input (0)', text)
+        # 0.23.0: player 1's tint ran on client 2, and client 2's HUD read travel while player 1 had it on
+        n, text = run(lambda k, t: look % ('travel' if k == 2 and 110 <= t <= 260 else 'none', 'false', 0, 0))
+        self.assertIn("crosstalk FAIL player 1's travel (ticks 100..270): player 2's client read activity=travel", text)
+        self.assertIn("tint      FAIL player 1's travel: client 2 left out 0 cockpit tints", text)
+        self.assertEqual(n, 4, text)
+
+    def test_the_highway_report_reads_each_players_own_view(self):
+        import contextlib
+        import io
+
+        def run(still, jumps):
+            with tempfile.TemporaryDirectory() as tmp:
+                paths = []
+                for k in (1, 2):
+                    steps = [('before', 100, 'sector=cluster_104_sector00%d zone=z highway=nil pos=0,0,0 speed=0' % k),
+                             ('inside', 400, 'sector=cluster_104_sector00%d zone=z highway=superhighway01_cluster104_macro speed=9000' % k),
+                             ('riding', 560, 'highway=superhighway01_cluster104_macro'), ('out', 900, 'sector=cluster_104_sector00%d highway=nil' % k)]
+                    lines = ['[X4LAN] NATIVE_GATE UI_REPLAY_SCRIPT tick=%d op=chain ok=true result=step=%s n=%d at=%d ok=true %s scope=1' %
+                             (t, name, n, t, text) for n, (name, t, text) in enumerate(steps, 1)]
+                    lines.append('[X4LAN] NATIVE_GATE UI_REPLAY_SCRIPT tick=1000 op=chain ok=true result=chain_end ok=true steps=10/10 scope=1')
+                    lines += ['[X4LAN] NATIVE_GATE UI_REPLAY_SCRIPT tick=%d op=ship_look ok=true result=ship=%d at=1/2/3' % (t, s) for t in (340, 640) for s in (1, 2)]
+                    lines += ['[X4LAN] NATIVE_GATE DIGEST_PARTS tick=%d hash=%d world=aa records=bb inputs=cc rid=dd' % (t, t) for t in (1, 2, 1799, 1800)]
+                    other = 2 if k == 1 else 1
+                    lines.append('[X4LAN] NATIVE_GATE OWN_PREDICT_STATUS tick=1200 mode=present s%d: own=1 samples=1200 stale=40 frame_steps=2400/%d/180/400 '
+                                 'resets=read:0,parent:2,jump:%d,ship:0,dead:0 ready=0000 s%d: own=0 samples=1200 stale=0 resets=read:0,parent:0,jump:600,ship:0,dead:0'
+                                 % (k, still, jumps, other))
+                    path = Path(tmp)/('c%d.log' % k)
+                    path.write_text('\n'.join(lines), encoding='utf-8')
+                    paths.append(path)
+                out = io.StringIO()
+                with contextlib.redirect_stdout(out):
+                    n = action_tests.report(action_tests.Highway, paths, None, SimpleNamespace())
+                return n, out.getvalue()
+
+        n, text = run(still=10, jumps=1)          # fixed: the own slot's rows, not the other slot's (jump:600 there)
+        self.assertEqual(n, 0, text)
+        self.assertIn('own_view  note client 2: own slot jump resets 1, stale samples 40, frame steps n/still/mean/max 2400/10/180/400', text)
+        self.assertIn('inside    ok   player 2: in the highway: at tick 400', text)
+        n, text = run(still=1100, jumps=560)       # 0.24: a reset every second tick, half the frames standing still
+        self.assertIn('smooth    FAIL client 1: frames whose drawn own ship stood still at speed: 1100 of 2400', text)
+        self.assertIn('no_reset  FAIL client 2: own-ship jump resets 560', text)
+        self.assertEqual(n, 4, text)
+
+    def test_the_map_travel_report_wants_travel_and_speed_kept_through_the_map(self):
+        import contextlib
+        import io
+        look = 'activity=%s autopilot=false assist=true tint_skipped=0 sound_skipped=0'
+        place = 'sector=x zone=y highway=nil pos=0,0,%d speed=-1 activity=%s ai=nil/nil'
+
+        def chain(map_speed, map_activity):
+            rows, t = [('travel_on', 10, look % 'travel')], 500
+            for name, v, act in (('fast', 2400, 'travel'), ('in_map', map_speed, map_activity), ('in_map2', map_speed, map_activity),
+                                 ('after', 2400, 'travel')):
+                rows += [(name, t, place % (t * 100, act)), (name + '_b', t + 30, place % (t * 100 + v, act)),
+                         (name + '_mode', t + 31, look % act)]
+                t += 200
+            return rows + [('travel_off', t, look % 'none')]
+
+        def run(p2_speed, p2_activity):
+            with tempfile.TemporaryDirectory() as tmp:
+                paths = []
+                for k in (1, 2):
+                    steps = chain(2400, 'travel') if k == 1 else chain(p2_speed, p2_activity)
+                    lines = ['[X4LAN] NATIVE_GATE UI_REPLAY_SCRIPT tick=%d op=chain ok=true result=step=%s n=%d at=%d ok=true %s scope=1' %
+                             (t + 3000 * (k - 1), name, n, t, text) for n, (name, t, text) in enumerate(steps, 1)]
+                    lines.append('[X4LAN] NATIVE_GATE UI_REPLAY_SCRIPT tick=%d op=chain ok=true result=chain_end ok=true steps=9/9 scope=1' % (3000 * k))
+                    lines += ['[X4LAN] NATIVE_GATE DIGEST_PARTS tick=%d hash=%d world=aa records=bb inputs=cc rid=dd' % (t, t) for t in (1, 2, 1799, 1800)]
+                    lines += ['[X4LAN] NATIVE_GATE UI_REPLAY_SCRIPT tick=%d op=ship_look ok=true result=ship=%d at=1/2/3' % (t, s) for t in (340, 640) for s in (1, 2)]
+                    path = Path(tmp)/('c%d.log' % k)
+                    path.write_text('\n'.join(lines), encoding='utf-8')
+                    paths.append(path)
+                out = io.StringIO()
+                with contextlib.redirect_stdout(out):
+                    n = action_tests.report(action_tests.MapTravel, paths, None, SimpleNamespace(open_ticks=450, menu='MapMenu'))
+                return n, out.getvalue()
+        n, text = run(2400, 'travel')
+        self.assertEqual(n, 0, text)
+        self.assertIn('fast      ok   player 2: 2400 m/s in travel before the map', text)
+        # 0.24: player 2's travel went off with the map, or the ship was held at its normal top speed
+        n, text = run(0, 'none')
+        self.assertEqual(n, 4, text)
+        self.assertIn('activity  FAIL player 2: travel just after the map opened (activity=none', text)
+        n, text = run(157, 'travel')
+        self.assertEqual(n, 2, text)
+        self.assertIn('speed     FAIL player 2: 157 m/s with the map open (2400 before the map', text)
+
     def test_what_went_wrong_is_named(self):
         def unsold(k, lines):
             return [x for x in lines if 'step=sold ' not in x] if k == 2 else lines
@@ -1007,3 +1150,32 @@ class ReportTests(unittest.TestCase):
 
 if __name__ == '__main__':
     unittest.main()
+
+
+class OtherShipMenusReportTests(unittest.TestCase):
+    """action_tests.py other_ship_menus: the verdict on synthetic step rows (no X4; the live run is owed)."""
+
+    @staticmethod
+    def client(other_rows, own_rows='rows=4 greyed=0 main/info:open,selected_orders/follow:open', commander='gave_up'):
+        def step(text, ok=True):
+            return {'tick': 100, 'n': 1, 'at': 1, 'ok': ok, 'text': text}
+        return {'steps': {'rows_other': [step(other_rows)], 'rows_selected': [step(other_rows)], 'rows_own': [step(own_rows)],
+                          'commander': [step('state=ok commander=0 '), step(commander)], 'click_assign': [step('clicked active=false')],
+                          'look_end': [step('state=ok commander=0')]}}
+
+    def verdict(self, clients):
+        results = []
+        action_tests.OtherShipMenus.report(lambda mark, ok, text: results.append((mark, ok)), clients, None)
+        return results
+
+    def test_greyed_entries_pass_and_an_open_assign_fails(self):
+        good = 'rows=5 greyed=3 guidance/guidance:open,main/info:open,main_assignments_defence/assign:grey,interaction/rename:grey,main_orders/removeallorders:grey'
+        self.assertTrue(all(ok for _, ok in self.verdict({1: self.client(good), 2: self.client(good)})))
+        self.assertEqual(action_tests.OtherShipMenus.verdicts(good)[2], ('main_assignments_defence/assign', 'grey'))
+        bad = good.replace('main_assignments_defence/assign:grey', 'main_assignments_defence/assign:open').replace('greyed=3', 'greyed=2')
+        failed = [mark for mark, ok in self.verdict({1: self.client(bad), 2: self.client(good)}) if not ok]
+        self.assertEqual(failed, ['greyed', 'selected'])
+        failed = [mark for mark, ok in self.verdict({1: self.client(good, commander='state=ok commander=5'), 2: self.client(good,
+                  own_rows='rows=2 greyed=1 main/info:grey')}) if not ok]
+        self.assertEqual(failed, ['unchanged', 'own'])
+        self.assertIn(action_tests.OtherShipMenus, action_tests.SCENARIOS.values())

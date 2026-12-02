@@ -84,6 +84,38 @@ def measured_barrier(clients=2, rtt=0.0, polls=10, **kw):
     return b, out, now
 
 
+class SyncStatusTests(unittest.TestCase):
+    """--sync-status: NGSYNC|1 once a second to every client (presentation only; docs/NETPLAY.md "Sync view")."""
+
+    def test_the_verdict_the_digests_and_the_round_trips_go_to_every_client(self):
+        self.assertEqual(adaptive.AdaptiveBarrier(TOKEN, clients=2).sync_packets(0.0), [])   # nothing compared yet
+        b, out, now = measured_barrier(rtt=0.04)
+        compared = b.compared
+        self.assertIsNotNone(compared)
+        now += 5
+        packets = b.sync_packets(now)
+        self.assertEqual(sorted(a[1]-10000 for a, _ in packets), [1, 2])
+        f = packets[0][1].decode().split('|')
+        self.assertEqual(f[:4], ['NGSYNC', '1', TOKEN, str(packets[0][0][1]-10000)])
+        self.assertEqual((f[4], f[5], f[6], f[7]), (str(compared), '0', '-', '0'))  # in sync
+        self.assertEqual(f[8], '1:bbbbbbbb,2:bbbbbbbb')                       # the same short digest on both
+        self.assertRegex(f[9], r'^1:\d+,2:\d+$')                            # round trips per slot
+        self.assertTrue(f[10].isdigit() and f[11].isdigit())                  # the window k and the pilot delay
+        self.assertEqual(b.sync_packets(now+0.5), [])                         # once a second
+        self.assertEqual(len(b.sync_packets(now+1.0)), 2)
+
+    def test_a_split_says_since_when_and_how_often(self):
+        b = relay.Barrier(TOKEN, ticks=20, hold_tick=99, observe=True, tick_hz=30)
+        b.keep_going = True
+        for tick in range(3):
+            b.receive(state(1, tick, version=3), address(1), 0.0)
+            b.receive(state(2, tick, version=3, digest=('c' if tick >= 1 else 'b')*64), address(2), 0.0)
+        f = b.sync_text(1).decode().split('|')
+        self.assertEqual((f[4], f[5], f[6], f[7]), ('2', '2', '1', '1'))      # compared 2, 2 mismatches since 1, diverged
+        self.assertEqual(f[8], '1:bbbbbbbb,2:cccccccc')
+        self.assertEqual((f[9], f[10], f[11]), ('', '-', '-'))                # protocol 3: no round trips or window
+
+
 class ScheduleTests(unittest.TestCase):
     def test_apply_ticks_rise_by_one_except_gaps_and_quiet_ticks_carry_nothing(self):
         s = adaptive.Schedule([(0, 2, 5), (20, 4, 5), (40, 1, 5), (60, 3, 5)])

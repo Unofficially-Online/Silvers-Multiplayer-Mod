@@ -5,7 +5,8 @@
                                     [--game X4] [--lanes DIR] [--display N]]
   python tools/make_release_kit.py --verify DIR
 
-  repo/          this checkout's tracked files (git archive HEAD): the launcher, the Lua pages, the tools
+  repo/          this checkout's tracked files (git archive HEAD) but tests/ and reports/ (nothing a player's PC runs
+                 reads them; REPO_LEFT_OUT): the launcher, the Lua pages, the tools
   native/        x4lan_gate_64.dll (and x4mp_wire_crypto.dll with --crypto-dll)
   python/        python.org's Windows embeddable package (--python-embed), told where repo/src is
   steam-menu/    the menu extension the helper puts into X4 (lockstep.launcher.steamplay.write_menu)
@@ -16,12 +17,15 @@
   KIT.txt        what this is and how to play
   VERIFY.cmd     compares every file with kit-manifest.json
 
-  sessions/      (only with --sessions or --prebuild-sessions) ready-made host sessions, one folder each
-                 (host-<start>-<N>p-<mode>-<dll8>-<form>: session.json, session-save.xml.gz, spec.json, overlay/), so
-                 that hosting a game of that many players needs no new session: X4 restarts once, into the game
+  sessions/      (only with --sessions or --prebuild-sessions, for a special build) ready-made host sessions, one
+                 folder each (host-<start>-<N>p-<mode>-<dll8>-<form>: session.json, session-save.xml.gz, spec.json,
+                 overlay/), so that hosting a game of that many players needs no new session
 
-A joiner always downloads the host's session. A host's PC makes a session the kit does not ship (x4ls new-session) and
-keeps it in sessions/. Ready-made sessions are made with the kit's own gate DLL and code: --prebuild-sessions runs x4ls
+A release ships no session (0.24): about 30 MB each, twelve of them were 85% of the 0.23 installer. The host's PC makes
+the session of a game when it is first hosted (x4ls new-session, about 2 minutes) and keeps it in sessions/; the helper
+prepares the most common one (2 players, Discover, one shared company) in the background after the first start
+(lockstep.launcher.netprep). A joiner downloads the host's session, unless it keeps the same files already.
+Ready-made sessions are made with the kit's own gate DLL and code: --prebuild-sessions runs x4ls
 new-session for each player count (X4 and Steam on this PC, about 2 minutes each, a clean checkout), for each start of
 --prebuild-starts (default: discover; the Host form's starts, src/lockstep/launcher/hoststarts.py: a story start gives
 every player its own copy of the story, as a hosted game of it does); --sessions takes
@@ -56,6 +60,10 @@ RELEASE_PATTERN = re.compile(r'[0-9a-f]{12}-[0-9a-f]{12}')
 # A host name label (RFC 1123); an IPv4 address is a host name of four numeric labels.
 HOST_LABEL = r'[A-Za-z0-9](?:[A-Za-z0-9-]{0,61}[A-Za-z0-9])?'
 HOST_NAME = re.compile(rf'{HOST_LABEL}(?:\.{HOST_LABEL})*')
+# Tracked folders a release kit leaves out of repo/: the test suite and the research reports. Nothing a player's PC runs
+# reads them (only a checkout's developer tools do: tools/dev/check.py, build_native_gate.py --test, the Linux preload
+# builder), and the kit's VERIFY and manifest list what it holds.
+REPO_LEFT_OUT = ('tests', 'reports')
 URL_PATH = re.compile(r'(?:/[A-Za-z0-9._~-]*)*')
 
 # What a release never holds (docs/NETPLAY.md, "Trust and safety rules"). Names are compared in lower case.
@@ -547,9 +555,10 @@ def kit_text(release, master, python, crypto, sessions=()):
            '  joiner downloads the host\'s. Each PC builds its game files from its own release; no player ever runs',
            '  code from another player or from the server.'] if sessions else
           ['- This folder is a release: the launcher, the gate DLL and the Multiplayer menu. It holds no session and no',
-           '  save. A session (the save every player loads) is made on the host\'s PC when a game is hosted, or',
-           '  downloaded from the game\'s host when you join. Each PC builds its game files from its own release; no',
-           '  player ever runs code from another player or from the server.']),
+           '  save. A session (the save every player loads) is made on the host\'s PC when a game is first hosted',
+           '  (about 2 minutes) and kept for the next time; the game for 2 players is prepared in the background after',
+           '  the first start. A joiner downloads the host\'s session. Each PC builds its game files from its own',
+           '  release; no player ever runs code from another player or from the server.']),
         '- Players can play together when their release lines (above) are equal. Games of another release are shown',
         '  as incompatible.',
         '',
@@ -583,7 +592,11 @@ def kit_text(release, master, python, crypto, sessions=()):
         '  NAT-PMP or PCP) and removes the mapping afterwards; when the others cannot reach the host, the lobby',
         '  server relays the game.',
         '',
-        'Problems: repo' + chr(92) + '.local' + chr(92) + 'helper.log (it stays on your PC).',
+        'Logs: after each game X4 Online sends the game logs to the developers to fix bugs (text logs only: no saves,',
+        '  no personal data; never while you play). Turn it off on the Multiplayer page: Send logs automatically.',
+        'Problems: Send report on the Multiplayer page (or Escape, Multiplayer session) sends the logs and shows a code',
+        '  such as R-7KQ2 to give us; without the server it saves a zip on your Desktop.',
+        '  The logs themselves: repo' + chr(92) + '.local' + chr(92) + 'helper.log and repo' + chr(92) + '.local' + chr(92) + 'runs.',
         'docs: repo/docs/NETPLAY.md',
     ]
     return CRLF.join(lines) + CRLF
@@ -594,6 +607,8 @@ def kit_text(release, master, python, crypto, sessions=()):
 def assemble(gate_dll, out, master, python_embed, crypto_dll, root, built):
     """Every file but the manifest; returns (release.json's data, python embed sha256 or None)."""
     commit = playtest_kit.export_repo(out / 'repo', root)
+    for name in REPO_LEFT_OUT:
+        shutil.rmtree(out / 'repo' / name, ignore_errors=True)
     gate_sha = copy_dll(gate_dll, out / 'native' / GATE_DLL)
     if crypto_dll:
         copy_dll(crypto_dll, out / 'native' / CRYPTO_DLL)

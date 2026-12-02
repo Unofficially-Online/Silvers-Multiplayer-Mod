@@ -37,12 +37,18 @@ def run_master(args):
     first, dash, last = args.relay_ports.partition('-')
     if not dash or not first.isdigit() or not last.isdigit():
         raise SystemExit('--relay-ports must be FIRST-LAST, e.g. 47200-47263')
+    from lockstep.master import sites
+    try:
+        relay_sites = [sites.parse_site(text) for text in args.relay_site]
+    except ValueError as error:
+        raise SystemExit(f'--relay-site: {error}') from None
     limits = MasterLimits(games_max=args.games_max, relays_max=args.relays_max, games_per_ip=args.games_per_ip,
                           data_bytes_max=int(args.data_max_gib * (1 << 30)))
     options = server.MasterOptions(bind=args.bind, http_bind=args.http_bind, http_port=args.http_port,
                                    echo_port=args.echo_port, relay_ports=(int(first), int(last)), data=args.data,
                                    limits=limits, public_host=args.public_host, public_prefix=args.public_prefix,
-                                   trust_proxy=args.trust_proxy, relay_releases=tuple(args.relay_release))
+                                   trust_proxy=args.trust_proxy, relay_releases=tuple(args.relay_release),
+                                   relay_sites=tuple(relay_sites))
     return server.run(options)
 
 
@@ -62,6 +68,8 @@ def main(argv=None):
     s.add_argument('--tick-hz', type=int, choices=(60, 40, 30, 20), help="default: the overlay's native_gate_tick_hz")
     s.add_argument('--observe', action='store_true', help='keep running through desyncs and record them')
     s.add_argument('--lookahead', type=int, default=0)
+    s.add_argument('--net-delay', type=float, default=None, metavar='MS',
+                   help=f'emulated round trip at the relay (default X4LS_NET_DELAY_MS, else {session.NET_DELAY_DEFAULT_MS}; 0: none)')
     s.add_argument('--timeout', type=int, default=900, help='seconds')
     s.add_argument('--size', default='960x540', help='client window size, WIDTHxHEIGHT')
     s.add_argument('--game', type=Path)
@@ -85,6 +93,9 @@ def main(argv=None):
     pl.add_argument('--overlay', type=Path, required=True, help='built play overlay (tools/build_play_overlay.py)')
     pl.add_argument('--snapshot', type=Path, required=True, help='native .xml.gz save the overlay was built for')
     pl.add_argument('--ticks', type=int, help="relay ticks (default: the overlay's pilot window end + 1, the tick the controls go back)")
+    pl.add_argument('--net-delay', type=float, default=None, metavar='MS',
+                    help=f'emulated round trip at the relay (default X4LS_NET_DELAY_MS, else {session.NET_DELAY_DEFAULT_MS} '
+                    'with every client on this PC; 0: none)')
     pl.add_argument('--stall-drop', type=float, default=session.PLAY_STALL_DROP_S, metavar='SECONDS',
                     help='drop a client the others waited for this long (its gate stopped, it froze or it exited)')
     pl.add_argument('--timeout', type=int, default=0, help='seconds (default 0: none; the session ends with its window)')
@@ -132,6 +143,8 @@ def main(argv=None):
                    help="hot join the game on a kit's server (x4ls serve) instead of --relay and --token")
     j.add_argument('--token')
     j.add_argument('--slot', type=int)
+    j.add_argument('--window', type=int, default=None, metavar='K',
+                   help="a drop-in game's measured fixed window (the host's join line prints it); default: the overlay's")
     j.add_argument('--start', metavar='GAMESTART',
                    help='hot join: take an open slot that plays this start instead of naming a slot (see --starts)')
     j.add_argument('--starts', action='store_true', help='list the open slots of --overlay with the start each one plays, and stop')
@@ -204,6 +217,10 @@ def main(argv=None):
     ms.add_argument('--trust-proxy', action='store_true',
                     help='the HTTP side is behind a reverse proxy on this machine: for connections from 127.0.0.1/::1 the '
                          'client IP is the last address of X-Forwarded-For')
+    ms.add_argument('--relay-site', action='append', default=[], metavar='REGION=IPV4',
+                    help='a place relays may run, with a UDP echo on --echo-port (repeatable; players measure each and the '
+                    'game takes the one nearest its slowest player; this master starts relays on its own --public-host '
+                    'only). Default: this machine alone')
     ms.add_argument('--relay-release', action='append', default=[], metavar='RELEASE',
                     help='a release the relay pool serves (repeatable; default: any). Other releases can still play direct')
     ms.add_argument('--games-max', type=int, default=200)
@@ -218,6 +235,8 @@ def main(argv=None):
     netcli.add_netplay_options(lb)
     lb.add_argument('--request', default='', metavar='TEXT',
                     help="the page's first request, as if it had been chosen there (HOST|1|4|name, JOINCODE|K7QX-3FNA, ...)")
+    lb.add_argument('--restarted', default='', metavar='GAME',
+                    help="the Steam helper's hand-over: the page says 'Restarted into the multiplayer profile for GAME'")
     lb.add_argument('--lane', type=int, default=0,
                     help='the local view and profile (default: the first free one, so a second start on one PC just works)')
     lb.add_argument('--load-wait', type=int, default=30, metavar='SECONDS',
@@ -439,6 +458,8 @@ def main(argv=None):
         return run_master(args)
     if args.command == 'games':
         return netcli.run_games(args)
+    if args.command == 'saved-games':
+        return netcli.run_saved_games(args)
     width, height = (int(v) for v in args.size.lower().split('x'))
     if args.command == 'host':
         return netcli.run_lobby(netcli.lobby_options(args, width, height, netcli.host_request(args)))
@@ -455,11 +476,11 @@ def main(argv=None):
                                               player_closes=args.player_closes,
                                               lobby_timeout=args.lobby_timeout, auto=args.auto, show=args.show,
                                               server_file=args.server_file, kit=args.kit, master=args.master,
-                                              no_master=args.no_master, request=args.request, state_mirror=args.state_mirror,
+                                              no_master=args.no_master, request=args.request, restarted=args.restarted, state_mirror=args.state_mirror,
                                               base_start=args.base_start, mode=args.mode, page_first=args.page_first,
                                               single_player_mark=args.single_player_mark, display=args.display,
                                               page_preview=args.page_preview, shots=args.shots,
-                                              preview_pipe=args.preview_pipe))
+                                              preview_pipe=args.preview_pipe, chat_name=args.chat_name))
         print(json.dumps(result, indent=2, default=str))
         return 0 if result['outcome'] in ('played', 'closed', 'preview') else 1
     if args.command == 'join' and args.starts:
@@ -489,6 +510,7 @@ def main(argv=None):
         if args.snapshot or args.clients:
             raise SystemExit('a hot join (no --arm-at) takes no --snapshot or --clients: the join save and the slots come from the session')
         result = hotjoin.hot_join(hotjoin.HotJoinOptions(relay=args.relay, token=args.token, slot=args.slot, start=args.start,
+                                                         window=args.window,
                                                          overlay=args.overlay,
                                                          wait=args.wait, nonce=args.nonce, width=width, height=height, game=args.game,
                                                          lanes=args.lanes, startup=args.startup, steam_fix=args.steam_fix,
@@ -505,6 +527,7 @@ def main(argv=None):
             raise SystemExit('x4ls join --arm-at needs --clients and --snapshot')
         _, tick_hz, _ = session.play_settings(args.overlay, args.clients)
         result = session.join(session.JoinOptions(relay=args.relay, token=args.token, slot=args.slot, clients=args.clients,
+                                                  adaptive=session.adaptive_window(args.overlay), window=args.window,
                                                   arm_at=args.arm_at, overlay=args.overlay, snapshot=args.snapshot, width=width,
                                                   height=height, game=args.game, lanes=args.lanes, startup=args.startup,
                                                   steam_fix=args.steam_fix, timeout=args.timeout,
@@ -530,8 +553,10 @@ def main(argv=None):
                                   bind=args.bind, allow_from=tuple(a for a in args.allow_from.split(',') if a.strip()),
                                   port=args.port, join_wait=args.join_wait, public_host=args.public_host,
                                   open_slots=tuple(int(v) for v in args.open.split(',') if v.strip()), solo=args.solo)
+        options.adaptive = session.adaptive_window(args.overlay, options.open_slots, args.solo)
+        options.net_delay_ms = args.net_delay
         print(f'play: {args.clients} clients, relay ticks {ticks} ({ticks / tick_hz / 60:.0f} min at {tick_hz} Hz), lookahead '
-              f'{lookahead}, stall drop ' + (f'{args.stall_drop:g} s' if lookahead else 'off') +
+              + (f'adaptive 1..{session.ADAPTIVE_KMAX}' if options.adaptive else f'{lookahead}') + ', stall drop ' + (f'{args.stall_drop:g} s' if lookahead else 'off') +
               (f', solo: only client {args.solo} starts' if args.solo is not None else ''))
         result = session.run(options)
         print(json.dumps(result, indent=2))
@@ -541,7 +566,7 @@ def main(argv=None):
                               timeout=args.timeout, width=width, height=height, game=args.game, lanes=args.lanes,
                               keep_views=args.keep_views, fast=args.fast, startup=args.startup, steam_fix=args.steam_fix,
                               checkpoint_at=args.checkpoint_at,
-                              stop_after_desync=args.stop_after_desync, relay_args=args.relay_args)
+                              stop_after_desync=args.stop_after_desync, relay_args=args.relay_args, net_delay_ms=args.net_delay)
     result = session.run(options)
     return 0 if result['outcome'] in ('passed', 'checkpointed') else 1
 

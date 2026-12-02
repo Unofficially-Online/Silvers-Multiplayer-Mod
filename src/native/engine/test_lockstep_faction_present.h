@@ -67,6 +67,20 @@ static void tfp_build(const unsigned order[TFP_NODES]) {
     for(unsigned i=0;i<TFP_NODES;i++) tfp_insert(order[i]);
     fpres_put(anchor+FPRES_BEGIN,tfp_leftmost());
 }
+/* fpres_discover's chain: a ship in a zone in a sector in a cluster (classes by component), SetKnown noted. */
+static unsigned char tfd_parts[5][0x80];   /* ship, tempzone-less zone, sector, cluster, galaxy */
+static void *tfd_vt[FPRES_SET_KNOWN_SLOT+1];
+static unsigned tfd_known_n;static void *tfd_known_space[8],*tfd_known_faction[8];
+static unsigned char tfd_is_class(void *component,int cls) {
+    static const int classes[5]={0x49,0x6d,0x58,0x0f,0x02};
+    for(unsigned i=0;i<5;i++) if(component==tfd_parts[i]) return classes[i]==cls;
+    return 0;
+}
+static void tfd_set_known(void *space,void *faction) {if(tfd_known_n<8) {tfd_known_space[tfd_known_n]=space;tfd_known_faction[tfd_known_n]=faction;}tfd_known_n++;}
+static void tfd_build(void) {
+    tfd_vt[FPRES_IS_CLASS_SLOT]=(void*)tfd_is_class;
+    for(unsigned i=0;i<5;i++) {void **vt=tfd_vt;unsigned char *parent=i<4?tfd_parts[i+1]:NULL;memset(tfd_parts[i],0,0x80);memcpy(tfd_parts[i],&vt,8);memcpy(tfd_parts[i]+0x70,&parent,8);}
+}
 static void test_faction_present(void) {
     static unsigned char before[sizeof(tfp_arena)];
     unsigned char *anchor=tfp_anchor();
@@ -196,7 +210,23 @@ static void test_faction_present(void) {
     tfp_cell=tfp_faction(2);assert(!fpres_enter(2) && fpres_refused==2 && !strcmp(fpres_why,"player_name"));tfp_cell=tfp_faction(0);
     tfp_faction(1)[FPRES_F_HASH]^=1;assert(!fpres_enter(2) && fpres_refused==3 && !strcmp(fpres_why,"not_listed"));tfp_faction(1)[FPRES_F_HASH]^=1;
     assert(!fpres_open && !memcmp(before,tfp_arena,sizeof(before)));
-    {char status[240];assert(fpres_status(status,sizeof(status))>0 && !strcmp(status,"armed=1 open=0 slot=2 swaps=4 refused=3 changed=1 broken=0 known=0 info=0 sim=0 cast=0 why=not_listed"));}
+    {char status[240];assert(fpres_status(status,sizeof(status))>0 && !strcmp(status,"armed=1 open=0 slot=2 swaps=4 refused=3 changed=1 broken=0 known=0 info=0 sim=0 cast=0 discovered=0 why=not_listed"));}
+    /* A player's own faction discovers where its ship goes: a ship of x4lan_player2 (and of x4lan_player3) has its
+     * zone, sector and cluster made known to that faction, in that order, nothing else; a ship of the player faction (X4
+     * knows those itself), of an NPC faction, or with the switch off: nothing. */
+    {   tfd_build();fpres_set_known_test=tfd_set_known;fpres_owner_test=tfp_owner_of;fpres_discover_on=1;
+        const unsigned owners[2]={1,6};
+        for(unsigned j=0;j<2;j++) {
+            tfp_owner=tfp_faction(owners[j]);tfd_known_n=0;const LONG64 before_n=fpres_discovered;fpres_discover(tfd_parts[0]);
+            assert(tfd_known_n==3 && fpres_discovered==before_n+3);
+            for(unsigned i=0;i<3;i++) assert(tfd_known_space[i]==tfd_parts[i+1] && tfd_known_faction[i]==tfp_faction(owners[j]));
+        }
+        tfd_known_n=0;tfp_owner=tfp_faction(0);fpres_discover(tfd_parts[0]);assert(!tfd_known_n);   /* the player faction's */
+        tfp_owner=tfp_faction(2);fpres_discover(tfd_parts[0]);assert(!tfd_known_n);                  /* argon's */
+        tfp_owner=tfp_faction(1);fpres_discover_on=0;fpres_discover(tfd_parts[0]);assert(!tfd_known_n);fpres_discover_on=1;
+        fpres_discover(NULL);assert(!tfd_known_n);
+        fpres_set_known_test=NULL;fpres_owner_test=NULL;fpres_discover_on=0;fpres_discovered=0;
+    }
     fpres_anchor_test=NULL;fpres_cell_test=NULL;fpres_slot_faction_test=NULL;
     fpres_armed=0;fpres_swaps=fpres_refused=fpres_changed=fpres_broken=0;fpres_why="-";fpres_slot_last=0;
     printf("faction present: two factions change places in the tree and back, in every relative position; scope and refusals; tests PASS\n");

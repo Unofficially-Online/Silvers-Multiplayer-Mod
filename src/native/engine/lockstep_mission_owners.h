@@ -27,8 +27,25 @@
  *          again by ID at every exchange (the vector moves when a mission ends); an ID that is gone is no active mission.
  *          One exception, client k's own guidance: a presentation scope in which X4's Guidance script ran (the map's
  *          Plot course or Remove course, which stay local; lockstep_script_rng.h counts its frames) keeps what it
- *          left as slot k's active mission on this client, as slot 1's own guidance is the canonical one on client 1
- *          alone (a player 2..N's Plot course made a guidance that nobody saw and Shift+A had no target, 19 Nov).
+ *          left as slot k's active mission in this client's presentation (a player 2..N's Plot course made a guidance
+ *          that nobody saw and Shift+A had no target, 19 Nov). Its presentation only (mpp_course): the course exists
+ *          on client k alone, so slot k's simulation scopes run on the simulation's own active mission of slot k, the
+ *          same on every client. Manual game of 1 Dec (0.24.0, desync at 5891): player 2's course was kept as slot 2's
+ *          active mission itself on client 2; the scheduled generic offers of slot 2 at 5890 ran EvaluateSectorMissions
+ *          in slot 2's scope, player.hasactivemission was true on client 2 and false on client 1, and the two clients
+ *          made a different number of offers. The course stays shown while the simulation keeps slot k's active
+ *          mission as it was when the course was kept (an accept or a mission's end there replaces it).
+ *          Player 1 the same way (mpp_a1_enter): X4's own manager value is slot 1's, and on client 1 a course of player
+ *          1 is X4's active mission there alone. So every outermost MD and AI frame outside every slot scope runs on
+ *          the simulation's slot 1 active mission (mpp_active[1], learnt from the manager at the first frame and moved
+ *          only by what the simulation does: a frame's change, a replayed call between frames), and X4's own value
+ *          between the frames is client 1's display: its course while that is valid, else the simulation's. A frame of
+ *          the Guidance script outside every scope is this client's own course: it runs on the local player's display
+ *          value and what it leaves becomes that player's course (client k's EndGuidance, unscoped, moved X4's slot 1
+ *          value on client k alone before). Readers that saw a course: GenericMissions (player 1's offers on its sector
+ *          change and every ten minutes: player.hasactivemission), the Discover mentor (x4ep1_mentor_subscription),
+ *          the crisis script, conversations' "Way to". Not covered: the join and periodic saves hold the saver's own
+ *          course (its Guidance MD state is in that save too).
  *          The manager's guidance timer (+0x30 on g_Ticker, flag +0x8c) stays the manager's one: slot k's guidance is
  *          refreshed where its scope runs it, not by the timer [I].
  *  lists   a client's mission menus list its own slot's missions (the probe wraps the Lua list readers by mpp_owner_of;
@@ -174,12 +191,19 @@ static int mpp_script_is_first(const unsigned char *cue) {
  * instantiating notice: OnDocked's instance, whose delayed actions start the bridge's use case, and its DockGreeting)
  * is claimed for that slot, so its later frames are the slot's too; with the rule on, a frame slot 1 owns claims the root
  * instances it makes for slot 1 as a frame of slot k's does for slot k (the use case the notice signals). Everything
- * else as before; the claims ride the join state with the table. Status notices=on/frames/claims/forwarded. */
+ * else as before; the claims ride the join state with the table. Status notices=on/frames/claims/forwarded.
+ * md/modes.xml (Modes) too (0.23.0 player report, 1 Dec: the host's travel drive, scan mode and long-range scan tinted
+ * player 2's cockpit and HUD and played their mode sounds there, and player 2's own modes showed nothing of the kind):
+ * its cues hear 'startactivity', 'stopactivity', 'activitycharged' and the room change on player.entity, which is player
+ * 1's object, and only player 1's modes reach them (slot k's mode keys run X4's StartActivity in slot k's scope, which the
+ * UI replay's adapter answers without MD). So a Modes frame is slot 1's: its set_cockpit_tint, play_sound and the
+ * instance's later frames (Modes.Start's Start_Wait, ModeCharged, Cleanup) show on client 1 only
+ * (lockstep_md_presentation.h); set_player_activity and every other action run everywhere as before. */
 #define MPP_EVENT_OBJECT_KIND 0x20u   /* the cue's event record (script RNG: SR_CUE reads it at +0x18): event.object's kind */
 #define MPP_EVENT_OBJECT 0x28u        /* ...and its value: a component's ID */
 #define MPP_VALUE_COMPONENT 10u
-#define MPP_NOTICE_SCRIPTS 2u
-static const char *const mpp_notice_names[MPP_NOTICE_SCRIPTS]={"Notifications","NPC_UseCases"};
+#define MPP_NOTICE_SCRIPTS 3u
+static const char *const mpp_notice_names[MPP_NOTICE_SCRIPTS]={"Notifications","NPC_UseCases","Modes"};
 static int mpp_notices_on;
 static unsigned mpp_notice_open,mpp_notice_depth;   /* the slot of the notice frames on the MD stack now, and how many */
 static uintptr_t mpp_notice_scripts[MPP_NOTICE_SCRIPTS],mpp_notice_not[64];
@@ -635,7 +659,12 @@ static void mpp_story_frame(void *cue,unsigned scope) {
     if(!mpp_owner_of(id) && mpp_claim_id(mpp_story_slot,id)) {mpp_story_missed=0;InterlockedIncrement64(&mpp_story_claimed);}
     mpp_story_slot=0;mpp_story_key=0;
 }
-static unsigned mpp_frame_enter(void *cue) {
+#define MPP_FRAME_A1 0x2000u      /* an outermost frame outside every scope runs on slot 1's simulation active mission */
+static unsigned mpp_a1_enter(int md);static void mpp_a1_leave(void);
+static unsigned mpp_frame_enter_owner(void *cue);static void mpp_frame_leave_owner(unsigned code);
+static unsigned mpp_frame_enter(void *cue) {const unsigned a1=mpp_a1_enter(1);return mpp_frame_enter_owner(cue)|a1;}
+static void mpp_frame_leave(unsigned code) {mpp_frame_leave_owner(code&~MPP_FRAME_A1);if(code&MPP_FRAME_A1) mpp_a1_leave();}
+static unsigned mpp_frame_enter_owner(void *cue) {
     if(!mpp_armed) return 0;
     const unsigned scope=pstk_scope_slot;
     if(mpp_once_count) mpp_once_check(cue);   /* a first player's static cue that waits again is nobody's again */
@@ -665,7 +694,7 @@ static unsigned mpp_frame_enter(void *cue) {
     if(notice) mpp_notice_enter(k);
     return k|MPP_FRAME_OWNED|notice|(mpp_faction_enter(k)?MPP_FRAME_FACTION:0u);
 }
-static void mpp_frame_leave(unsigned code) {
+static void mpp_frame_leave_owner(unsigned code) {
     if(code&MPP_FRAME_NOTICE) mpp_notice_leave();
     if(code&MPP_FRAME_GEN1) {if(mpp_gen1_depth) --mpp_gen1_depth;}
     if(code&MPP_FRAME_OWNED1) {spl_owner_leave();if(mpp_depth1) --mpp_depth1;return;}
@@ -733,7 +762,9 @@ static unsigned mpp_ai_slot_of(uintptr_t context) {
     return 0;
 }
 /* The script RNG's AI scope (lockstep_script_rng.h script_rng_enter); the answer goes back to mpp_frame_leave. */
-static unsigned mpp_ai_frame_enter(uintptr_t context) {
+static unsigned mpp_ai_frame_enter_slot(uintptr_t context);
+static unsigned mpp_ai_frame_enter(uintptr_t context) {const unsigned a1=mpp_a1_enter(0);return mpp_ai_frame_enter_slot(context)|a1;}
+static unsigned mpp_ai_frame_enter_slot(uintptr_t context) {
     if(!mpp_armed || !mpp_ai_on) return 0;
     const unsigned k=mpp_ai_slot_of(context);
     if(k<2) return 0;
@@ -770,6 +801,10 @@ static unsigned mpp_active_open;             /* the slot whose active mission th
 static volatile LONG64 mpp_active_swaps,mpp_active_gone,mpp_active_shown,mpp_active_shown_changed,mpp_active_guidance,
                        mpp_active_guidance_refused;
 static uint64_t mpp_active_shown_id;       /* what this client's last presentation scope showed as its active mission */
+static uint64_t mpp_course[PILOT_SLOTS+1];      /* client k's own course as slot k's active mission: its presentation only */
+static uint64_t mpp_course_base[PILOT_SLOTS+1]; /* slot k's simulation active mission when that course was kept */
+static uint64_t mpp_active_presented;           /* what the open presentation scope put in the manager */
+static int mpp_active_pres;                     /* the open scope is client k's presentation (pres_enter) */
 static LONG64 mpp_active_guidance_at;      /* the Guidance script's frames counted when the open scope began */
 /* The manager's active mission becomes this ID with its index of now; an ID not in the vector is none. */
 static void mpp_active_put(unsigned char *m,uint64_t id) {
@@ -814,30 +849,93 @@ static int mpp_active_own(unsigned k,uint64_t id) {
     const unsigned owner=mpp_slot_of(cue);
     return owner==k || (!owner && mpp_cue_of_module(cue,"Guidance"));
 }
-/* A scope of slot k opens (the simulation's: pslot_enter; client k's presentation: pres_enter). */
-static void mpp_active_enter(unsigned k) {
-    unsigned char *m;uint64_t now=0;
+/* What slot s's player sees as its active mission on this client: its course while that is valid (the simulation's
+ * slot s mission is the one it was kept over, and it is still a mission), else the simulation's. */
+static uint64_t mpp_display(unsigned char *m,unsigned s) {
+    if(mpp_course[s] && mpp_course_base[s]==mpp_active[s] && mpp_mission_present(m,mpp_course[s])) return mpp_course[s];
+    mpp_course[s]=0;   /* the simulation moved slot s on, or the course is gone */
+    return mpp_active[s];
+}
+/* What slot s's frame or scope left (now) instead of what it was given (put), while the Guidance script ran: kept as that
+ * player's course when it is the player's own (mpp_active_own), else refused (the course stays while it is there). */
+static void mpp_course_keep(unsigned char *m,unsigned s,uint64_t now) {
+    if(mpp_active_own(s,now)) {mpp_course[s]=now==mpp_active[s]?0:now;mpp_course_base[s]=mpp_active[s];InterlockedIncrement64(&mpp_active_guidance);}
+    else {if(!mpp_mission_present(m,mpp_course[s])) mpp_course[s]=0;InterlockedIncrement64(&mpp_active_guidance_refused);}
+}
+/* A scope of slot k opens (the simulation's: pslot_enter, presentation 0; client k's presentation: pres_enter, 1). The
+ * simulation runs on mpp_active[k] alone; the presentation shows this client's own course instead while that is valid. */
+static void mpp_active_enter(unsigned k,int presentation) {
+    unsigned char *m;uint64_t now=0,id;
     if(!mpp_armed || k<2 || k>PILOT_SLOTS || mpp_active_open || !(m=uimis_manager(UIMIS_MISSION_MANAGER)) || !sample_read(m+MPP_MGR_ACTIVE,&now,8)) return;
-    mpp_active_saved=now;mpp_active_put(m,mpp_active[k]);mpp_active_open=k;InterlockedIncrement64(&mpp_active_swaps);
+    id=presentation?mpp_display(m,k):mpp_active[k];
+    mpp_active_saved=now;mpp_active_put(m,id);mpp_active_open=k;mpp_active_pres=presentation!=0;InterlockedIncrement64(&mpp_active_swaps);
+    mpp_active_presented=0;(void)sample_read(m+MPP_MGR_ACTIVE,&mpp_active_presented,8);
     mpp_active_guidance_at=script_rng_guidance_frames;
 }
 /* ...and closes: keep = the simulation's scope (what it left is slot k's active mission from now on); a presentation scope
  * keeps nothing (a change there is counted: the UI's SetActiveMission is captured and replayed, never run here), but
- * for this client's own guidance: a change made while the Guidance script ran in the scope is kept (header 'active'),
- * when it is slot k's (mpp_active_own). Another player's mission is not: slot k keeps the mission it had while that is
- * still there, else none (guidance=kept/refused). */
+ * for this client's own guidance: a change made while the Guidance script ran in the scope is kept as this client's
+ * course (header 'active'), when it is slot k's (mpp_active_own); never as mpp_active[k], which the simulation reads.
+ * Another player's mission is not: the course stays while it is still there, else none (guidance=kept/refused). */
 static void mpp_active_leave(unsigned k,int keep) {
     unsigned char *m;uint64_t now=0;
     if(!k || mpp_active_open!=k) return;
-    mpp_active_open=0;
+    mpp_active_open=0;mpp_active_pres=0;
     if(!(m=uimis_manager(UIMIS_MISSION_MANAGER)) || !sample_read(m+MPP_MGR_ACTIVE,&now,8)) return;
+    const uint64_t shown=mpp_active_presented;
     if(keep) mpp_active[k]=now;
-    else if(now!=mpp_active[k] && script_rng_guidance_frames!=mpp_active_guidance_at) {
-        if(mpp_active_own(k,now)) {mpp_active[k]=now;InterlockedIncrement64(&mpp_active_guidance);}
-        else {if(!mpp_mission_present(m,mpp_active[k])) mpp_active[k]=0;InterlockedIncrement64(&mpp_active_guidance_refused);}
-    }
-    else {mpp_active_shown_id=mpp_active[k];InterlockedIncrement64(&mpp_active_shown);if(now!=mpp_active[k] && !(mpp_active[k] && !now)) InterlockedIncrement64(&mpp_active_shown_changed);}
+    else if(now!=shown && script_rng_guidance_frames!=mpp_active_guidance_at) mpp_course_keep(m,k,now);
+    else {mpp_active_shown_id=shown;InterlockedIncrement64(&mpp_active_shown);if(now!=shown && !(shown && !now)) InterlockedIncrement64(&mpp_active_shown_changed);}
     mpp_active_put(m,mpp_active_saved);
+}
+/* ---- slot 1's active mission in the simulation (header 'active', player 1) ---- */
+static int mpp_a1_open;               /* an outermost frame holds what mpp_a1_enter put */
+static int mpp_a1_known;              /* mpp_active[1] was learnt (the first frame after the arm) */
+static int mpp_a1_guidance;           /* ...and that frame is the Guidance script's */
+static uint64_t mpp_a1_put;           /* what that frame was given */
+static uint64_t mpp_a1_left;          /* what X4's value was when the last such frame left (the display between frames) */
+static volatile LONG64 mpp_a1_frames,mpp_a1_swaps,mpp_a1_outside,mpp_a1_moved;
+static unsigned (*mpp_local_slot_test)(void);
+/* This client's own player: slot k on client k, slot 1 on client 1 (and without a slot). */
+static unsigned mpp_local_slot(void) {
+    if(mpp_local_slot_test) return mpp_local_slot_test();
+    return stats.slot>=2 && stats.slot<=PILOT_SLOTS?stats.slot:1u;
+}
+static int mpp_frame_is_guidance(void) {
+    const script_rng_frame *const f=script_rng_current;
+    return f && f->id.kind==SCRIPT_RNG_MD && !strncmp(f->id.name,"Guidance.",9);
+}
+/* An MD (md 1) or AI frame begins: outside every scope and every other such frame, on the frame thread, it runs on slot
+ * 1's simulation value; a Guidance frame on the local player's display value. MPP_FRAME_A1 when mpp_a1_leave is owed. */
+static unsigned mpp_a1_enter(int md) {
+    unsigned char *m;uint64_t now=0;
+    if(!mpp_armed || mpp_a1_open || pstk_scope_slot || mpp_active_open || pres_open || !pslot_frame_thread() ||
+       !(m=uimis_manager(UIMIS_MISSION_MANAGER)) || !sample_read(m+MPP_MGR_ACTIVE,&now,8)) return 0;
+    if(!mpp_a1_known) {mpp_active[1]=mpp_a1_left=now;mpp_a1_known=1;}
+    else if(now!=mpp_a1_left) {mpp_active[1]=now;InterlockedIncrement64(&mpp_a1_outside);}   /* between the frames: a replayed call */
+    const unsigned local=mpp_local_slot();
+    mpp_a1_guidance=md && mpp_frame_is_guidance();
+    const uint64_t want=mpp_a1_guidance?mpp_display(m,local):mpp_active[1];
+    if(want!=now) {mpp_active_put(m,want);InterlockedIncrement64(&mpp_a1_swaps);}
+    mpp_a1_put=want;(void)sample_read(m+MPP_MGR_ACTIVE,&mpp_a1_put,8);
+    mpp_a1_open=1;InterlockedIncrement64(&mpp_a1_frames);
+    return MPP_FRAME_A1;
+}
+/* ...and ends: what the frame changed is the simulation's (slot 1's, on every client alike), or for a Guidance frame
+ * the local player's course; X4's value is client 1's display again (another client: slot 1's simulation value). */
+static void mpp_a1_leave(void) {
+    unsigned char *m;uint64_t now=0;
+    if(!mpp_a1_open) return;
+    mpp_a1_open=0;
+    if(!(m=uimis_manager(UIMIS_MISSION_MANAGER)) || !sample_read(m+MPP_MGR_ACTIVE,&now,8)) return;
+    const unsigned local=mpp_local_slot();
+    if(now!=mpp_a1_put) {
+        if(mpp_a1_guidance) mpp_course_keep(m,local,now);
+        else {mpp_active[1]=now;InterlockedIncrement64(&mpp_a1_moved);}
+    }
+    const uint64_t out=local==1?mpp_display(m,1):mpp_active[1];
+    if(out!=now) mpp_active_put(m,out);
+    mpp_a1_left=out;(void)sample_read(m+MPP_MGR_ACTIVE,&mpp_a1_left,8);
 }
 /* The claims as the rows compare them: a hash of (cue, slot) in table order. */
 static uint64_t mpp_owners_hash(void) {
@@ -905,15 +1003,17 @@ static int mpp_active_set(unsigned k,uint64_t id) {
     unsigned char *m=NULL;
     if(!mpp_armed || k<2 || k>PILOT_SLOTS) return 0;
     if(id && (!(m=uimis_manager(UIMIS_MISSION_MANAGER)) || !mpp_mission_present(m,id))) return 0;
-    mpp_active[k]=id;
-    if(mpp_active_open==k && (m || (m=uimis_manager(UIMIS_MISSION_MANAGER)))) mpp_active_put(m,id);
+    mpp_active[k]=id;mpp_course[k]=0;
+    if(mpp_active_open==k && (m || (m=uimis_manager(UIMIS_MISSION_MANAGER)))) {mpp_active_put(m,id);if(mpp_active_pres) mpp_active_presented=id;}
     return 1;
 }
 static int mpp_arm(void) {
     if(mpp_armed) return 1;
     if(stats.issued) return 0;   /* before the first tick, as every module the probe arms */
     if(!mpp_hook_install()) return 0;
-    mpp_count=0;memset(mpp_active,0,sizeof(mpp_active));mpp_active_open=0;mpp_depth=0;mpp_depth1=0;mpp_generating=0;mpp_gen1_depth=0;
+    mpp_count=0;memset(mpp_active,0,sizeof(mpp_active));memset(mpp_course,0,sizeof(mpp_course));memset(mpp_course_base,0,sizeof(mpp_course_base));
+    mpp_active_open=0;mpp_active_pres=0;mpp_active_presented=0;
+    mpp_a1_open=mpp_a1_known=mpp_a1_guidance=0;mpp_a1_put=mpp_a1_left=0;mpp_a1_frames=mpp_a1_swaps=mpp_a1_outside=mpp_a1_moved=0;mpp_depth=0;mpp_depth1=0;mpp_generating=0;mpp_gen1_depth=0;
     mpp_gen1_frames=mpp_gen1_claims=0;
     mpp_story_slot=0;mpp_story_key=0;mpp_story_missed=0;mpp_first_count=0;
     memset(mpp_first_scripts,0,sizeof(mpp_first_scripts));memset(mpp_first_not,0,sizeof(mpp_first_not));
@@ -928,7 +1028,7 @@ static int mpp_status(char *out,size_t cap) {
     return snprintf(out,cap,"armed=%d owners=%u hash=%016llx claims=%lld gone=%lld full=%lld frames=%lld entered=%lld inside=%lld "
         "conflicts=%lld refused=%lld calls=%lld call_refused=%lld leave_failed=%lld active=%llx/%llx/%llx swaps=%lld active_gone=%lld "
         "shown=%lld/%lld/%llx generations=%lld generated=%lld/%lld pruned=%lld depth=%u hook=%d/%s faction=%lld/%lld/%lld story=%lld/%lld "
-        "ai=%d/%lld/%lld/%lld/%lld/%lld/%lld sched=%d/%lld/%lld/%lld guidance=%lld/%lld notices=%d/%lld/%lld/%lld place=%lld/%lld/%lld/%lld offers1=%lld/%lld",mpp_armed,mpp_count,(unsigned long long)mpp_owners_hash(),
+        "ai=%d/%lld/%lld/%lld/%lld/%lld/%lld sched=%d/%lld/%lld/%lld guidance=%lld/%lld notices=%d/%lld/%lld/%lld place=%lld/%lld/%lld/%lld offers1=%lld/%lld course=%llx/%llx/%llx/%llx a1=%llx/%lld/%lld/%lld/%lld",mpp_armed,mpp_count,(unsigned long long)mpp_owners_hash(),
         (long long)mpp_claims,(long long)mpp_claim_gone,(long long)mpp_full,(long long)mpp_frames,(long long)mpp_entered,(long long)mpp_inside,
         (long long)mpp_conflicts,(long long)mpp_refused,(long long)mpp_calls,(long long)mpp_call_refused,(long long)mpp_leave_failed,
         (unsigned long long)mpp_active[2],(unsigned long long)mpp_active[3],(unsigned long long)mpp_active[4],(long long)mpp_active_swaps,
@@ -939,5 +1039,7 @@ static int mpp_status(char *out,size_t cap) {
         mpp_sched_installed[0]+mpp_sched_installed[1]+mpp_sched_installed[2],(long long)mpp_sched_calls[0],(long long)mpp_sched_calls[1],(long long)mpp_sched_calls[2],
         (long long)mpp_active_guidance,(long long)mpp_active_guidance_refused,mpp_notices_on,(long long)mpp_notice_frames,(long long)mpp_notice_claims,(long long)mpp_notice_forwarded,
         (long long)mpp_place_frames,(long long)mpp_place_claims,(long long)mpp_place_released,(long long)mpp_place_denials,
-        (long long)mpp_gen1_frames,(long long)mpp_gen1_claims);
+        (long long)mpp_gen1_frames,(long long)mpp_gen1_claims,
+        (unsigned long long)mpp_course[1],(unsigned long long)mpp_course[2],(unsigned long long)mpp_course[3],(unsigned long long)mpp_course[4],
+        (unsigned long long)mpp_active[1],(long long)mpp_a1_frames,(long long)mpp_a1_swaps,(long long)mpp_a1_outside,(long long)mpp_a1_moved);
 }

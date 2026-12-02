@@ -68,6 +68,7 @@ def step(name, cmd):
 
 
 RECIPE, RECIPE_KIND, RECIPE_VERSION = 'play-recipe.json', 'x4ls-play-recipe', 1
+DIGEST_PARTS_SET = 'native_gate_digest_parts={1,90}'   # every play overlay's first 90 ticks name their digest parts
 # A session with Windows and Linux PCs (--mixed-platform, on every PC's overlay or bundle): Option B's strict float
 # recomputes, so both platforms write the flight parameters, the solver's and the drones' words in one order
 # (W36g against lx38a, 8 Nov: Windows with these = Linux with these at tick 14; without them Windows keeps MSVC's
@@ -136,6 +137,8 @@ MIXED_PLATFORM_WINDOWS_SETS = ('native_gate_actor_rng_ml=false',  # the Linux al
                                'native_gate_present_rng=false',   # no Linux twin of lockstep_present_rng.h
                                'native_gate_nav_search=false',    # no Linux twin of lockstep_nav_search.h
                                'native_gate_hazard_check=false',  # no Linux twin of lockstep_hazard_check.h
+                               'native_gate_ship_bodies=false',   # no Linux twin of lockstep_ship_bodies.h
+                               'native_gate_faction_discover=false',  # no Linux twin (lockstep_faction_present.h fpres_discover)
                                # No Linux twin either; it only chooses the threads (the simulation of the inline mode
                                # exactly), so it is off here because the Linux gate cannot arm it, not to keep the two sides
                                # equal. A mixed run with it on the Windows side only: native_gate_path_parallel_test = {slot, ...}.
@@ -437,6 +440,11 @@ def main(argv=None):
     # draws them ahead, and the map then shows their icons flicking between the guessed and the true place (user, 8 Nov).
     if not any(item.startswith('native_gate_render_motion=') for item in args.set):
         cmd += ['--set', "native_gate_render_motion='interpolate'"]
+    # Each client logs which part of its per-tick digest is what over the first three seconds (DIGEST_PARTS rows, about
+    # 200 bytes a tick): two players' logs then name the part of a split at the first step. The relay keeps only the whole
+    # digests, so a game apart from tick 1 (live 1 Dec 2026, two PCs) could not be placed from one side.
+    if not any(item.replace(' ', '').startswith('native_gate_digest_parts=') for item in sets):
+        cmd += ['--set', DIGEST_PARTS_SET]
     block = [name for name in args.lua_block.split(',') if name.strip()]
     if block:
         cmd += ['--set', "native_gate_ui_lua='block'",

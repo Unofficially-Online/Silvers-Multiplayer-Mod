@@ -239,6 +239,52 @@ class JoinProbeState(unittest.TestCase):
         with self.assertRaisesRegex(LuaError, 'native_gate_world_hash_join must be true'):
             self.runtime('p1', "{save='report',absent={3}}", 100, extra="X4LAN_CONFIG.native_gate_world_hash_join='yes'")
 
+    # The spread census beside the join census (a play session with an open slot): full and spread calls are recorded.
+    SPREAD = """
+local g=package.loadlib('gate')()
+full_calls={};spread_calls={}
+local capture=g.world_capture
+g.world_capture=function(tick) full_calls[#full_calls+1]=tick;return capture(tick) end
+g.world_capture_spread=function(tick,first,publish,finish,schema)
+ spread_calls[#spread_calls+1]=table.concat({tick,first,publish,finish},',')
+ if finish==1 or tick==publish then return capture(tick) end
+ return 0
+end
+g.world_spread_status=function() return 'cycles=1' end
+X4LAN_CONFIG.native_gate_world_hash_spread=%d
+"""
+
+    def test_the_spread_census_runs_beside_the_join_census_and_t_plus_1_stays_one_full_capture(self):
+        # Stride 5, save tick T=12. K=4: the cycle 12..15 is open at T and published there (early), T+1 a full capture on
+        # both, nothing more until the cycle 17..20. K=3: T+1=13 is the first tick of the cycle 13..15, which neither side
+        # opens (the full capture of 13 stands until 20). K=2: T is before the cycle 14..15, which both read in parts.
+        save_at = {4: (3, join.record_blob(join.encode_record(op=join.OP_SAVE_AT, slot=3, tick=T, mask=3, nonce=7)))}
+        for k, session_parts, joiner_parts in (
+                (4, ['7,7,10,0', '8,7,10,0', '9,7,10,0', '10,7,10,0', '12,12,15,1', '17,17,20,0', '18,17,20,0', '19,17,20,0', '20,17,20,0'],
+                 ['17,17,20,0', '18,17,20,0', '19,17,20,0', '20,17,20,0']),
+                (3, ['8,8,10,0', '9,8,10,0', '10,8,10,0', '18,18,20,0', '19,18,20,0', '20,18,20,0'],
+                 ['18,18,20,0', '19,18,20,0', '20,18,20,0']),
+                (2, ['9,9,10,0', '10,9,10,0', '14,14,15,0', '15,14,15,0', '19,19,20,0', '20,19,20,0'],
+                 ['14,14,15,0', '15,14,15,0', '19,19,20,0', '20,19,20,0'])):
+            with self.subTest(k=k):
+                extra = self.CENSUS + self.SPREAD % k
+                session, text = self.session(extra=extra, inputs=save_at)
+                joiner = self.joiner(text, extra=extra)
+                for tick in range(T+2, 21):
+                    joiner.execute(f'world.tick={tick};state.issued={tick};update()')
+                    session.execute(f'world.tick={tick};state.issued={tick};update()')
+                for tick in range(T+1, 21):
+                    self.assertEqual(joiner.eval(f'hashed[{tick}]'), session.eval(f'hashed[{tick}]'), tick)
+                self.assertIn(f'WORLD_IMPORTED_1:{T+1}:12:', session.eval(f'hashed[{T+1}]'))
+                self.assertIn('WORLD_IMPORTED_1:20:12:', session.eval('hashed[20]'))
+                first = max(2, 5 - k + 1)   # the first cycle, 2..5 at most
+                self.assertEqual(list(session.globals().spread_calls.values()), [f'{t},{first},5,0' for t in range(first, 6)] + session_parts)
+                self.assertEqual(list(joiner.globals().spread_calls.values()), joiner_parts)
+                self.assertEqual(list(session.globals().full_calls.values()), [1, T+1])
+                self.assertEqual(list(joiner.globals().full_calls.values()), [T+1])
+                for lua in (session, joiner):
+                    self.assertFalse([l for l in self.lines(lua) if 'ERROR' in l])
+
     def test_a_wreck_without_its_guns_is_logged_and_a_live_actor_without_one_refused(self):
         _, text = self.session()
         joiner = self.joiner(text, before='world.wreck_guns=false')

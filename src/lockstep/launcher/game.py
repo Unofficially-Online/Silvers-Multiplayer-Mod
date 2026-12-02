@@ -79,13 +79,22 @@ def create_view(game, view, junction=_junction):
     extensions = view / 'extensions'
     extensions.mkdir()
     for dlc in sorted((game / 'extensions').glob('ego_dlc_*')) if (game / 'extensions').is_dir() else []:
-        if dlc.is_dir():
+        if dlc.is_dir() and dlc.name not in NOT_IN_VIEWS:
             junction(dlc, extensions / dlc.name)
     return view
 
 
 def dlc_ids(view):
-    return sorted(p.name for p in (Path(view) / 'extensions').glob('ego_dlc_*'))
+    return sorted(p.name for p in (Path(view) / 'extensions').glob('ego_dlc_*') if p.name not in NOT_IN_VIEWS)
+
+
+# Official extensions no client runs, whatever the PC has installed (each view leaves them out and each profile turns them
+# off, profile.content_xml): Ventures (ego_dlc_ventures, X4's online "Multiverse" seasons) is no part of a session's world
+# (X4 writes it into a save's <history>, never its <patches>, so neither the DLC check nor the joiner can see that the host
+# ran it), it is installed on some PCs only, and what it loads is that PC's alone. Live 1 Dec 2026: two 0.23.0 games
+# between a PC that ran Ventures (the session save it made names ego_dlc_ventures 127 in its history) and one without it
+# were apart from the first step on, with either PC hosting; two PCs without it agree on that session's first step.
+NOT_IN_VIEWS = frozenset({'ego_dlc_ventures'})
 
 
 # The official DLCs a session's world was made with, and the ones this PC would run. A client's view links every
@@ -109,6 +118,8 @@ def installed_dlcs(game):
     extensions = Path(game) / 'extensions'
     found = {}
     for folder in sorted(extensions.glob(DLC_PREFIX + '*')) if extensions.is_dir() else []:
+        if folder.name in NOT_IN_VIEWS:   # never run by a client (create_view), so no difference to the host's
+            continue
         try:
             with open(folder / 'content.xml', 'rb') as content:
                 head = content.read(_CONTENT_HEAD_BYTES).decode('utf-8', 'replace')
@@ -140,7 +151,7 @@ def save_dlcs(save):
     for tag in re.findall(r'<patch\b[^>]*>', head[start:end]):
         values = _attributes(tag)
         name = values.get('extension', '')
-        if name.startswith(DLC_PREFIX):
+        if name.startswith(DLC_PREFIX) and name not in NOT_IN_VIEWS:
             rows[name] = values.get('version', '')
     return rows
 

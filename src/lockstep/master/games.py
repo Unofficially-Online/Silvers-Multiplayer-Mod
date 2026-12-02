@@ -8,6 +8,7 @@ from dataclasses import dataclass, field
 import ipaddress
 import re
 import threading
+import time
 import unicodedata
 
 NAME_MAX = 40                     # characters of a game name (the LAN announcement's 40 bytes, url-encoded there)
@@ -24,6 +25,12 @@ LAN_CANDIDATES_MAX = 16
 CLIENT_STATE = re.compile(r'[a-z_]{0,24}')
 GAMESTART = re.compile(r'[a-z0-9_]{1,64}')   # a game's start, as X4's gamestarts.xml names it
 TICK_LIMIT = 1 << 31
+# A joiner's step (POST .../step, docs/NETPLAY.md "Joiner steps and the host's Start"): what it does now, shown on the
+# host's page instead of "Getting ready". Shown, never trusted for anything.
+STEPS = ('lookup', 'download', 'overlay', 'restart', 'x4', 'load', 'ready', 'error')
+STEP_WHY_MAX = 80                 # characters of an error's reason
+STEP_BYTES_MAX = 1 << 40
+AWAY_S = 180                      # a player who left for X4's restart or with an error is shown this long
 
 
 class BadRequest(ValueError):
@@ -41,7 +48,10 @@ class Player:
     ready: bool = False
     ready_at: float = 0.0    # wall time of the readiness (the load second is 30 s after the last one)
     tick: int = 0            # the last heartbeat's tick and state (shown, never trusted for anything)
+    pings: dict = field(default_factory=dict)   # {region: ms} this player measured to the relay sites (sites.py)
     state: str = ''
+    step: dict | None = None # the joiner's step (parse_step), or None (a joiner of an older release says none)
+    step_at: float = 0.0     # monotonic time the step last changed (what, or done/bytes moving on)
 
 
 @dataclass
@@ -84,6 +94,10 @@ class Game:
     end_reason: str = ''
     gone_slots: set = field(default_factory=set)     # slots whose player left after the start (not given out again)
     gamestart: str = ''      # the session's start (a gamestart id) as the host named it, for the list; '' unknown
+    adaptive: bool = False   # the host's session can run the adaptive window (relay mode: the master's relay runs it)
+    slot_keys: dict = field(default_factory=dict)    # a continued game: slot -> key of its saved player's chat name
+    host_starts: bool = False  # the host's release starts the game itself (its Start): no automatic start when full
+    away: dict = field(default_factory=dict)         # slot -> (step, monotonic time): left for a restart or an error
 
     @property
     def present_slots(self):
@@ -95,10 +109,16 @@ class Game:
         self.stamp += 1
         self.changed.notify_all()
 
-    def free_slot(self):
+    def free_slot(self, name_key=None):
         """The slot a new player gets now, or None: before the start the slots of the common load first, then the open
-        ones (their players join the running game); after the start only open slots nobody has had."""
+        ones (their players join the running game); after the start only open slots nobody has had. A continued game
+        (slot_keys) gives a player whose name key is a slot's that slot when it is free (the player's own ship back);
+        anyone else gets the first free one, as before."""
         taken = set(self.players) | self.gone_slots
+        if self.state == 'lobby' and name_key and self.slot_keys:
+            for slot in self.present_slots:
+                if slot not in taken and self.slot_keys.get(slot) == name_key:
+                    return slot
         if self.state == 'lobby':
             for slot in self.present_slots + list(self.open_slots):
                 if slot not in taken:
@@ -198,7 +218,22 @@ def parse_new_game(body):
             'gamestart: a gamestart id (a-z, 0-9, _; at most 64)')
     return {'name': name, 'public': public, 'release': release, 'players_max': players_max, 'session_sha256': session_sha,
             'open_slots': tuple(sorted(open_slots)), 'want': want, 'direct': direct, 'lan': parse_lan(body.get('lan')),
-            'gamestart': gamestart}
+            'gamestart': gamestart, 'adaptive': body.get('adaptive') is True, 'host_starts': body.get('host_starts') is True,
+            'slot_keys': parse_slot_keys(body.get('slot_keys'), players_max)}
+
+
+def parse_slot_keys(value, players_max):
+    """A continued game's slot_keys ({"2": "<32 hex>", ...}: the key of each slot's saved player's chat name, a hash,
+    never the name): {slot: key}; none without it."""
+    if value is None:
+        return {}
+    require(isinstance(value, dict) and len(value) <= PLAYERS_MAX, 'slot_keys: {slot: key}')
+    keys = {}
+    for slot, key in value.items():
+        require(isinstance(slot, str) and slot.isdigit() and 2 <= int(slot) <= players_max, f'slot_keys: slots 2..{players_max}')
+        require(isinstance(key, str) and SECRET.fullmatch(key), 'slot_keys: a key is 32 lowercase hex digits')
+        keys[int(slot)] = key
+    return keys
 
 
 def parse_heartbeat(body):
@@ -207,6 +242,36 @@ def parse_heartbeat(body):
     state = body.get('state', '')
     require(isinstance(state, str) and CLIENT_STATE.fullmatch(state), 'state: up to 24 letters a-z or _')
     return tick, state
+
+
+def parse_step(value):
+    """A joiner's step ({"what": ..., "done": 0..1, "bytes": [done, total], "why": text}), checked: the dict kept, or
+    BadRequest."""
+    require(isinstance(value, dict), 'step: an object')
+    what = value.get('what')
+    require(what in STEPS, 'step.what: ' + ', '.join(STEPS))
+    step = {'what': what}
+    done = value.get('done')
+    if done is not None:
+        require(isinstance(done, (int, float)) and not isinstance(done, bool) and 0 <= done <= 1, 'step.done: 0..1')
+        step['done'] = round(float(done), 3)
+    amounts = value.get('bytes')
+    if amounts is not None:
+        require(isinstance(amounts, list) and len(amounts) == 2 and all(is_int(n) and 0 <= n <= STEP_BYTES_MAX for n in amounts)
+                and amounts[0] <= amounts[1], 'step.bytes: [done, total]')
+        step['bytes'] = list(amounts)
+    why = value.get('why')
+    if why is not None:
+        require(isinstance(why, str), 'step.why: text')
+        kept = ''.join(ch for ch in why if ch.isprintable())[:STEP_WHY_MAX].strip()
+        if kept:
+            step['why'] = kept
+    return step
+
+
+def step_row(step, since, now):
+    """A step as a lobby answer shows it: the step and its age in whole seconds (the host's stall hint)."""
+    return dict(step, age_s=max(0, int(now - since)))
 
 
 def summary(game, release, now):
@@ -218,19 +283,27 @@ def summary(game, release, now):
             **({'gamestart': game.gamestart} if game.gamestart else {})}
 
 
-def lobby_answer(game, player, pending_joins=None):
+def lobby_answer(game, player, pending_joins=None, now=None):
     """GET .../lobby for `player`: the players, the state, the start. Additions to the contract's fields: `slot` (the
     asker's own); for the host of a direct game each player's `ip` (its relay's --allow-file, learned by the master);
-    `send_join` for a saver of a relay-mode drop-in game (the join files it is to upload)."""
+    `send_join` for a saver of a relay-mode drop-in game (the join files it is to upload); a joiner's `step` (1 Dec)
+    with its age, `away` (who left for X4's restart or with an error lately) and `host_starts`."""
+    now = time.monotonic() if now is None else now
     rows = []
     for slot in sorted(game.players):
         member = game.players[slot]
         row = {'slot': slot, 'ready': member.ready, 'host': member.host}
         if player.host and game.mode == 'direct':
             row['ip'] = member.ip
+        if member.step is not None and not member.host:
+            row['step'] = step_row(member.step, member.step_at, now)
         rows.append(row)
     answer = {'ok': True, 'stamp': game.stamp, 'state': game.state, 'slot': player.slot, 'players': rows,
-              'start': game.start}
+              'start': game.start, 'host_starts': game.host_starts}
+    away = [{'slot': slot, 'step': step_row(step, at, now)} for slot, (step, at) in sorted(game.away.items())
+            if slot not in game.players and now - at < AWAY_S]
+    if away:
+        answer['away'] = away
     if pending_joins:
         wanted = [{'tick': tick, 'slot': slot} for tick, (slot, saver, _sha) in sorted(pending_joins.items())
                   if saver == player.slot]

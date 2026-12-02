@@ -112,6 +112,9 @@ local function line_of(e)
  local name={e.name,slot_color(e.slot)}
  if e.kind=='say' then return {segments={name,{': '..e.text,'text_normal'}},color='text_normal'} end
  if e.kind=='me' then return {segments={{'* ','text_normal'},name,{' '..e.text,'text_normal'}},color='text_normal'} end
+ if e.kind=='name' and K and e.text==K.default_name(e.slot) then   -- a player's name told at the start (M.start)
+  return {segments={name,{' is player '..tostring(e.slot)..'.','text_lowlight'}},color='text_lowlight'}
+ end
  if e.kind=='name' then
   return {segments={{e.text,slot_color(e.slot)},{' is now called ','text_lowlight'},name,{'.','text_lowlight'}},color='text_lowlight'}
  end
@@ -557,6 +560,42 @@ function M.poll_drops()
   end
  end
 end
+-- The session's input delay, a line of this client once it is known and again when the relay raises it (protocol 5:
+-- the relay plans the window k from the round trips it measured, tools/dev/native_gate_adaptive.py; the pilot delay is
+-- how long a player's controls take to reach every world; the own ship answers at once, native_gate_own_predict).
+-- Text, or nil while there is nothing to say. k frames of 1/tick_hz cover a round trip up to k*frame - 10 ms.
+function M.delay_text(status,tick_hz,fixed_k,fixed_pilot)
+ local hz=tonumber(tick_hz) or 30
+ local frame=1000/hz
+ local k,pilot,epoch
+ if type(status)=='string' then
+  k,pilot,epoch=tonumber(status:match(' k=(%d+)')),tonumber(status:match(' pilot=(%d+)')),tonumber(status:match(' epoch=(%d+)'))
+  if not (k and pilot and epoch and epoch>=1) then return nil end
+ else
+  k,pilot=tonumber(fixed_k),tonumber(fixed_pilot)
+  if not (k and pilot and k>=1) then return nil end
+ end
+ local ms=math.floor(pilot*frame+0.5)
+ if not status then return string.format('Network: input delay %d ms (fixed).',ms),0 end
+ return string.format('Network: input delay %d ms, planned for a ping up to %d ms.',ms,math.max(0,math.floor(k*frame-10))),epoch
+end
+function M.poll_delay()
+ local g,cfg=M.gate,M.cfg or {}
+ if not g then return end
+ local text,epoch
+ if cfg.native_gate_lookahead=='adaptive' then
+  if type(g.adaptive_status)~='function' then return end
+  local ok,s=pcall(g.adaptive_status)
+  if not ok then return end
+  text,epoch=M.delay_text(s,cfg.native_gate_tick_hz)
+ else
+  text,epoch=M.delay_text(nil,cfg.native_gate_tick_hz,cfg.native_gate_lookahead,cfg.native_gate_pilot_delay or 3)
+ end
+ if text and epoch~=M.delay_epoch then
+  M.delay_epoch=epoch
+  M.notice(text,'text_lowlight','delay')
+ end
+end
 -- A netplay session's lobby state (docs/NETPLAY.md: lobby/state.lua or the Steam helper's <pipe>-state): a player who
 -- was in its list and is no more has left.
 local function lobby_source()
@@ -587,6 +626,26 @@ function M.poll_lobby()
  end
  for k in pairs(now) do M.left[k]=nil end
  M.lobby_slots=now
+ M.report_news(state)
+end
+-- Problem reports (docs/NETPLAY.md): the launcher's state says the game went out of step, or another player sent a
+-- report: one line each in this client's chat, pointing at the in-session page's Send report.
+M.reported={}
+function M.report_news(state)
+ local trouble=state.trouble
+ if type(trouble)=='table' and trouble.kind=='desync' and not M.desync_told then
+  M.desync_told=true
+  M.notice('The game went out of step at step '..tostring(trouble.tick)..'. Please send a report: Escape, Multiplayer session, Send report.','text_warning','report')
+ end
+ if type(state.reports_others)=='table' then
+  for _,row in ipairs(state.reports_others) do
+   local k=type(row)=='table' and tonumber(row.slot)
+   if k and k~=M.slot and not M.reported[k] then
+    M.reported[k]=true
+    M.notice(name_of(k)..' sent a problem report. Send yours too? Escape, Multiplayer session, Send report.','text_warning','report')
+   end
+  end
+ end
 end
 -- The session's end on this client (the probe's mp_menu block: its title and text).
 function M.session_ended(title,text)
@@ -806,7 +865,10 @@ function M.update()
   if M.hint then M.notice('Press '..M.key_name(M.key)..' to chat with the other players.') end
  end
  M.poll_key()
- if M.frames%M.DROP_FRAMES==0 then M.poll_drops() end
+ if M.frames%M.DROP_FRAMES==0 then
+  M.poll_drops()
+  if M.delay_line and M.section.applied>0 then M.poll_delay() end
+ end
  local _,pipe=lobby_source()
  if M.frames%(pipe and M.PIPE_FRAMES or M.LOBBY_FRAMES)==0 then M.poll_lobby() end
  local t=M.now()
@@ -845,6 +907,7 @@ function M.start(o)
  M.lines,M.dropped,M.left,M.frames,M.draft,M.input=M.lines or {},{},{},0,'',false
  M.hint=spec.hint~=false
  M.deaths=spec.deaths~=false          -- death lines (M.death_frame)
+ M.delay_line=spec.delay~=false       -- the input delay line (M.poll_delay)
  M.pending_deaths,M.sectors={},{}
  local name=K.clean_name(cfg.native_gate_chat_name or '')
  if name=='' then name=K.clean_name(X4LAN_CHAT_SAVED.name or '') end
@@ -859,6 +922,12 @@ function M.start(o)
    M.section.restore_text(text)
    for _,e in ipairs(M.section.restored or {}) do M.on_entry(e) end
   end)
+ end
+ -- A chosen name is told to the others at the start, so that every client knows it (death lines, and the session's saves:
+ -- a continued game gives each returning player its own slot by this name). The default "Player K" is not sent.
+ if M.name~=K.default_name(o.slot) and spec.announce~=false then
+  local told,why=M.section.say('name',nil,M.name)
+  log('CHAT_NAME_TOLD slot='..o.slot..' name='..K.pct(M.name)..' ok='..tostring(told)..(told and '' or ' why='..tostring(why)))
  end
  M.key_api=key_api()
  M.key=M.key_code(spec.key)

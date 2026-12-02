@@ -451,7 +451,7 @@ static int pres_enter(void) {
     pwcam_enter(pres_camera,s);          /* a walking slot: the camera on its eye, as after X4's own stand-up */
     pres_foot_enter(p1,s,pres_slot);   /* a walking slot: its interactables and its floor (the terminal, header above) */
     InterlockedExchange(&pres_open,1);InterlockedIncrement64(&pres_scopes);
-    mpp_active_enter(pres_slot);   /* this client's own active mission on its HUD and in its menus */
+    mpp_active_enter(pres_slot,1);   /* this client's own active mission on its HUD and in its menus */
     rsch_view_enter(pres_slot);    /* and its own faction's research, when it has its own faction */
     if(pres_settings_hook) pres_settings_hook(1);
     fpres_enter(pres_slot);        /* last in, first out: and its own faction as the player faction */
@@ -1014,10 +1014,11 @@ static int psctx_check(void) {
     if(!strcmp(psctx_check_why,"-")) psctx_check_why=why;
     return 0;
 }
+static void hbox_frame(void);   /* lockstep_hud_boxes.h: the HUD's boxes to this frame's projections */
 static void pres_render_call(render_rng_fn original,void *self) {
-    if(!pres_enter()) {original(self);return;}
+    if(!pres_enter()) {hbox_frame();original(self);return;}
     InterlockedIncrement64(&pres_render);
-    __try {original(self);pres_leave();}
+    __try {hbox_frame();original(self);pres_leave();}
     __except(pres_fault_filter(GetExceptionInformation(),"render")) {pres_fault_stop();}
 }
 static int pres_local_enter(void) {

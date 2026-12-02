@@ -169,12 +169,16 @@ static uint64_t scm_starts,scm_stops,scm_unavailable,scm_left,scm_ship[PILOT_SLO
 static int scm_frame_slot(unsigned k,double now);
 static int scm_scan_step(unsigned char *player,double now);
 static void uirep_target_sweep(const unsigned char *player);   /* lockstep_ui_replay.h: a soft target that left the world */
-static const uint16_t pstk_replay_actions[]={0x7b,0x12f,0x131,0xe1,0xdd,0x105,0x148};
+/* 0xe1 TOGGLE_SETA_MODE is refused for every slot (below), player 1 too: the gate's game step is fixed (one tick, one
+ * step), SETA's ramp 0x72dac0 reads real time, and one player's SETA would set the speed of everybody's game. Before
+ * 1 Dec it was replayed for slot 1 alone (md/modes.xml Mode_SETA on every client) and refused for 2..N: the host's SETA
+ * ran for both players (0.23.0 report). */
+static const uint16_t pstk_replay_actions[]={0x7b,0x12f,0x131,0xdd,0x105,0x148};
 static const uint16_t pstk_replay_states[]={2,3,4,5,6,7,8,9,0xd,0xe,0xf,0x10,0x11,0x12,0x13,0x5a,0x70,0x71,0x72,0x73,0x74,0x75,0x76,0x77,0x50,0x85};
 static const uint16_t pstk_replay_ranges[]={1,2,3,4,5,6,0xa};
 /* 0x75 PAUSE, 0x82 QUICKSAVE, 0x83 QUICKLOAD, 0xa0 SAVEGAMEMENU, 0xa1 LOADGAMEMENU: refused while the session is live (X4's
  * own pause stops the pressing client's gate, live inv1; a save or a load of one client is no part of a session). */
-static const uint16_t pstk_refuse_actions[]={0x75,0x82,0x83,0xa0,0xa1,0x130,0xb3,0x13f,0xaf,0xd3,0x115,0x133,0x149,0x157,0x158,0x159,0x15a,0x15b,0x15c,0x15d,0x15e,
+static const uint16_t pstk_refuse_actions[]={0x75,0x82,0x83,0xa0,0xa1,0xe1,0x130,0xb3,0x13f,0xaf,0xd3,0x115,0x133,0x149,0x157,0x158,0x159,0x15a,0x15b,0x15c,0x15d,0x15e,
     0x15f,0x160,0x179,0x17d,0x122,0x123,0x8,0x9,0xa,0xb,0x8b,0x8c,0x8d,0x8e,0x8f,0x90,0x91,0x92,0x93,0x94,0x95,0x96,0x97,0x98,0x99,
     0x9a,0x9b,0x9c,0x9d,0x9e,0x141,0x14a,0x14b,0x176,0x147,0x81,0x16c,0x16d,0xd0,0x142,0x143,0x107};
 static const uint16_t pstk_refuse_states[]={0x5b,0x18,0x19,0x30,0x31};
@@ -667,9 +671,46 @@ static void pstk_space(unsigned char active) {
     if(pstk_capturing && !pfoot_space_foreign(active)) pstk_record_event(PSTK_SPACE,8,active?1u:0u);
     pnat_fn.refresh(pfoot_refresh_answer((char)(pnat_fn.controller(pnat_base+PNAT_CONTROLLER_KEY)!=NULL)));
 }
+/* A menu over a player 2..N's flight in travel (0.24 report, 1 Dec: player 2 opened the map in travel mode, and at the
+ * next tick the travel drive went off and the ship came down from 571 m/s to rest in about 4 s; another time the
+ * travel stayed on but the ship was held at its normal top speed, about 157 m/s, until the map closed). X4 keeps its
+ * own player's travel drive and speed setting through a menu ('stop ship in menus' off): the menu's SPACE off edge
+ * takes the flight control and X4's release 0xd9c250 hands the ship to its agent in mode 6 (the ship's travel drive
+ * runs: 0xea1bb0 at 0xd8dd3b) or 5, through the pathing manager's order (0xeac900 -> PathingManager::AddOrder
+ * 0xeacd40). For slot k the same release in slot k's scope left the ship without its travel (live, cause not seen:
+ * the order is the pathing manager's, run outside slot k's scope, where X4's player is player 1).
+ * Here, for a slot 2..N that sits at its controls, flies by hand (no autopilot) with travel on or its travel drive
+ * running, and 'stop ship in menus' off: the menu's off edge keeps the flight control on, so the ship's own
+ * controller keeps the drive and the speed setting as X4's player's ship keeps them (client k sends no flight input
+ * while its menu is open: nothing else changes). The on edge that closes the menu finds the flight control on and
+ * leaves it so (X4's own off edge always clears it, so an on edge that finds it on, in travel, is a held menu's). Only the HUD's own edge (phud_edge, client k's screen) runs both times. The rule reads the
+ * simulation only (the slot's store in its scope: flight control, autopilot, the option, the activity, the drive),
+ * the same on every client, a hot joiner too (the flight byte rides the store). Player 1, a walking or standing slot,
+ * the autopilot, any other activity, and 'stop ship in menus' on: X4's release as before. Counted: menu_hold=
+ * holds/ends in PILOT_STOCK_STATUS. */
+static volatile LONG64 pstk_menu_holds,pstk_menu_hold_ends;
+static int pstk_menu_hold_on=1;                 /* always on in a session; tests switch it off */
+static int uirep_menu_hold_travel(unsigned k);   /* lockstep_ui_replay.h: slot k at its controls, in travel or its drive running */
+static int pstk_menu_hold_wanted(unsigned slot,unsigned char flight,uint64_t autopilot,unsigned char stopship,int travel) {
+    return pstk_menu_hold_on && slot>=2 && slot<=PILOT_SLOTS && flight && !autopilot && !stopship && travel;
+}
 /* The simulation half of d88710 on every client, in its order; the input object's
  * 9062/9064 written by d9c590/d9c250 are put back (they follow this client's UI). */
 static void pstk_space_replay_slot(unsigned slot,unsigned char active,double now) {
+    if(slot>=2 && slot<=PILOT_SLOTS && pstk_menu_hold_on) {
+        const unsigned char flight=*PNAT_U8(PNAT_FLIGHT);
+        /* the on edge of a held menu finds the flight control on (X4's own off edge always clears it) and the same
+         * conditions: state, no flag (a take at a sit-down sets the byte too, but no ship sat down into runs travel) */
+        const int hold=pstk_menu_hold_wanted(slot,flight,*(volatile uint64_t*)(pnat_base+PNAT_AUTOPILOT),*PNAT_U8(PNAT_STOP_IN_MENU),
+                                             uirep_menu_hold_travel(slot));
+        if(hold) {
+            InterlockedIncrement64(active?&pstk_menu_hold_ends:&pstk_menu_holds);
+            pstk_slot_frames[slot-1].flight=1u;pstk_slot_frames[slot-1].flight_known=1;
+            phud_edge(slot,active,now);
+            InterlockedIncrement64(&pstk_space_replayed);
+            return;
+        }
+    }
     unsigned char *controller=(unsigned char*)pnat_fn.controller(pnat_base+PNAT_CONTROLLER_KEY),*player=pnat_player();
     volatile unsigned char *input=pnat_input;unsigned char keep62=input?input[0x9062]:0,keep64=input?input[0x9064]:0;
     if(!active) {
@@ -959,7 +1000,7 @@ static int pstk_status(char *out,size_t capacity) {
     int n=snprintf(out,capacity," stock=%s slot=%u slots=%x flight=%u/%u capture_start=%llu first_apply=%llu recorded=%lld dropped=%lld "
         "replayed=%lld records=%lld staged=%lld space=%lld/%lld cursor=%lld injected=%lld unfocused=%lld overflows=%lld max_events=%lld settings=%016llx "
         "aim=%d/%lld/%lld/%lld/%lld/%lld/%lld local_keys=%s local_ranges=%lld local_pressed=%lld releases=%lld/%lld "
-        "unfocused_drops=%lld/%lld/%lld",
+        "unfocused_drops=%lld/%lld/%lld menu_hold=%d/%lld/%lld",
         pstk_capturing?"capture":"replay",pstk_capturing?pstk_capture_slot:pstk_slot,pstk_slot_mask,pstk_flight,pstk_flight_known,
         (unsigned long long)pstk_capture_start,
         (unsigned long long)pstk_first_apply,(long long)pstk_recorded,(long long)pstk_dropped,(long long)pstk_replayed,(long long)pstk_records,
@@ -968,7 +1009,7 @@ static int pstk_status(char *out,size_t capacity) {
         pstk_aim_installed,(long long)pstk_aim_calls,(long long)pstk_aim_replaced,(long long)pstk_aim_neutral,(long long)pstk_aim_samples,
         (long long)pstk_aim_sample_failures,(long long)pstk_aim_foreign,keys,(long long)pstk_local_ranges,(long long)pstk_local_pressed,
         (long long)pstk_releases,(long long)pstk_released_events,(long long)pstk_cursor_unfocused,(long long)pstk_aim_unfocused,
-        (long long)pstk_local_unfocused);
+        (long long)pstk_local_unfocused,pstk_menu_hold_on,(long long)pstk_menu_holds,(long long)pstk_menu_hold_ends);
     if(n<=0 || (size_t)n>=capacity) return 0;
     int more=pview_status(out+n,capacity-(size_t)n);
     if(!more) return 0;

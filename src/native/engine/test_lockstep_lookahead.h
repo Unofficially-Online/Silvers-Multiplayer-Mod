@@ -267,15 +267,42 @@ static void test_lookahead_wait(void) {
     assert(!lookahead_wait(la_reply,sizeof(la_reply)) && GetTickCount64()-start>=90 && GetTickCount64()-start<1000);
     assert(WaitForSingleObject(thread,3000)==WAIT_OBJECT_0);DWORD code=1;GetExitCodeThread(thread,&code);CloseHandle(thread);assert(!code);
     for(unsigned s=1;s<=3;s++) {la_blob(s,4,expected);assert(!strcmp(blob_inputs[s-1],expected));}
+    /* Redundancy (lookahead_send_new): a new report goes out with the one before it; the first has none. */
+    {unsigned saved_redundant=lookahead_redundant;lookahead_redundant=1;la_drain(counts);uint64_t copies=lookahead_copies;
+     for(uint64_t t=10;t<=12;t++) {
+         la_blob(2,t,blob_proposal);la_state(packet,sizeof(packet),t,blob_proposal);
+         assert(lookahead_seal(t,packet,strlen(packet),blob_proposal));lookahead_send_new(t,GetTickCount64());
+     }
+     assert(la_drain(counts)==5 && counts[10]==2 && counts[11]==2 && counts[12]==1 && !counts[9] && lookahead_copies==copies+2);
+     lookahead_redundant=saved_redundant;}
     closesocket(connection);closesocket(la_relay);la_relay=INVALID_SOCKET;connection=saved_connection;timeout_ms=saved_timeout;
     WSACleanup();*(double*)(image+GAME_RVA)=saved_game;
 }
+/* NGSYNC (lockstep_sync_view.h): taken for this slot and token only, kept as text, never a stop or a permit. */
+static void test_sync_view(void) {
+    char out[SYNC_VIEW_TEXT_MAX+96],big[SYNC_VIEW_TEXT_MAX+64];
+    strcpy(secret,LA_TOKEN);stats.slot=2;sync_view_reset();
+    assert(!sync_view_status(out,sizeof(out)));
+    const char *good="NGSYNC|1|" LA_TOKEN "|2|1200|0|-|0|1:abcd1234,2:abcd1234|1:41,2:38|2|4";
+    assert(sync_view_receive(good,strlen(good))==1 && sync_view_count==1);
+    assert(sync_view_status(out,sizeof(out)) && strstr(out,"count=1 refused=0 view=1200|0|-|0|1:abcd1234,2:abcd1234|1:41,2:38|2|4"));
+    const char *other[]={"NGSYNC|1|" LA_TOKEN "|1|5|0|-|0|||-|-","NGSYNC|1|bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb|2|5|0|-|0|||-|-",
+                         "NGSYNC|2|" LA_TOKEN "|2|5|0|-|0|||-|-","NGGO|4|" LA_TOKEN "|2|2|2|||",""};
+    for(unsigned i=0;i<sizeof(other)/sizeof(*other);i++) assert(sync_view_receive(other[i],strlen(other[i]))==0);
+    const char *bad="NGSYNC|1|" LA_TOKEN "|2|5|0|-|0|1:ABCD|||";   /* ours, but upper case: refused, the view kept */
+    assert(sync_view_receive(bad,strlen(bad))==1 && sync_view_refused==1 && sync_view_count==1 && strstr(sync_view_text,"1200|"));
+    int n=snprintf(big,sizeof(big),"NGSYNC|1|%s|2|",LA_TOKEN);memset(big+n,'1',SYNC_VIEW_TEXT_MAX);big[n+SYNC_VIEW_TEXT_MAX]=0;
+    assert(sync_view_receive(big,strlen(big))==1 && sync_view_refused==2);
+    char copy[256];strcpy(copy,good);
+    assert(lookahead_datagram(copy,(int)strlen(copy))==0 && sync_view_count==2);   /* in the wait loop: no stop, no permit */
+    sync_view_reset();
+}
 static void test_lookahead(void) {
     gate_stats saved=stats;char saved_secret[sizeof(secret)];memcpy(saved_secret,secret,sizeof(secret));
-    test_lookahead_parse();test_lookahead_config();test_lookahead_wait();
+    test_lookahead_parse();test_lookahead_config();test_lookahead_wait();test_sync_view();
     stats=saved;memcpy(secret,saved_secret,sizeof(secret));lookahead_reset();
     wire_version=2;wire_clients=2;wire_lookahead=0;blob_proposal[0]=0;
     for(unsigned i=0;i<GATE_CLIENTS_MAX;i++) blob_inputs[i][0]=0;
     puts("protocol 4 lookahead window: canonical permits, window/conflict/own-proposal refusals, ring over k=1..8, "
-         "resend recovery, stop, timeout and Lua surface PASS");
+         "resend recovery, stop, timeout, Lua surface and the NGSYNC sync view PASS");
 }

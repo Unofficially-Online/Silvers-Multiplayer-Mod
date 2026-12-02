@@ -222,6 +222,8 @@ static void test_view_points(void) {
 static test_vp_object test_vcn_cluster,test_vcn_sector,test_vcn_zone,test_vcn_zone_plain,test_vcn_carrier,test_vcn_other;
 static test_vp_object test_vcn_ships[VIEW_MAX],test_vcn_phantom;
 static void *test_vcn_log[24];static int test_vcn_levels[24];static unsigned test_vcn_logged;
+static unsigned test_vcn_after_n;static void *test_vcn_after_on;
+static void test_vcn_after(void *object) {test_vcn_after_n++;test_vcn_after_on=object;}
 static void test_vcn_set(void *object,int level) {if(test_vcn_logged<24) {test_vcn_log[test_vcn_logged]=object;test_vcn_levels[test_vcn_logged]=level;}++test_vcn_logged;}
 static int test_vcn_is(unsigned at,const void *object,int level) {return at<test_vcn_logged && test_vcn_log[at]==object && test_vcn_levels[at]==level;}
 static void test_view_connect(void) {
@@ -273,6 +275,12 @@ static void test_view_connect(void) {
     test_vcn_logged=0;view_connect_attention(&test_vcn_phantom,1);assert(test_vcn_logged==4 && test_vcn_is(3,&test_vcn_phantom,1));
     view_extra_ids[0]=0x999;test_vcn_logged=0;view_connect_attention(&test_vcn_phantom,1);assert(test_vcn_logged==1);
     view_extra_count=0;view_extra_points[0]=NULL;view_extra_ids[0]=0;
+    /* After X4's recompute, the hook (a factions session's discovery) sees a latched view point's ship, nothing else. */
+    {const unsigned saved_count=view_count;view_count=VIEW_MAX;
+    view_after_connect=test_vcn_after;test_vcn_after_n=0;test_vcn_after_on=NULL;
+    view_connect_attention(&test_vcn_ships[1],1);assert(test_vcn_after_n==1 && test_vcn_after_on==&test_vcn_ships[1]);
+    view_connect_attention(&test_vcn_other,1);view_connect_attention(&test_vcn_ships[1],6);assert(test_vcn_after_n==1);
+    view_after_connect=NULL;view_count=saved_count;}
     /* The site on a synthetic image: X4's call, ours through the stub (jmp [rip+0] -> view_connect_attention), owned and
      * checked with the others, put back by the restore; a foreign value refuses. */
     test_vp_objects();test_vp_reset();test_vp_write_original_sites();view_set_attention_override=NULL;

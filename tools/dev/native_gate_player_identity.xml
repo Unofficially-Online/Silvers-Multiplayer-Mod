@@ -83,7 +83,26 @@
         </do_if>
        </do_all>
       </do_if>
-      <set_value name="$detail" exact="'known=%s active=%s mirrored=%s xenon=%s argon=%s'.[$f.knowntoplayer, $f.isactive, $changed, $f.relationto.{faction.xenon}, $f.relationto.{faction.argon}]"/>
+      <!-- The free licences the slot faction's standings hold now (price 0, canholdlicence; a second pass for a
+           precursor the first gave), toward every NPC faction: a continued session has no kits, and a game saved
+           before the start licences (rk24: the Terran cadet's slot without outercore_access, no Terran story offer)
+           gets them here; a new session's start standings come after this step and give theirs in 'reputation'. -->
+      <set_value name="$licences" exact="0"/>
+      <do_all exact="2">
+       <do_all exact="lookup.faction.count" counter="$i">
+        <set_value name="$o" exact="lookup.faction.{$i}"/>
+        <do_if value="$o != faction.player and $o != $f and not @State.$isPool.{'$' + $o.id}">
+         <do_all exact="$o.licences.count" counter="$li">
+          <set_value name="$lic" exact="$o.licences.{$li}"/>
+          <do_if value="not $f.haslicence.{$lic} and $f.canholdlicence.{$lic} and $lic.price == 0">
+           <add_licence faction="$f" licence="$lic"/>
+           <set_value name="$licences" operation="add"/>
+          </do_if>
+         </do_all>
+        </do_if>
+       </do_all>
+      </do_all>
+      <set_value name="$detail" exact="'known=%s active=%s mirrored=%s licences=%s xenon=%s argon=%s'.[$f.knowntoplayer, $f.isactive, $changed, $licences, $f.relationto.{faction.xenon}, $f.relationto.{faction.argon}]"/>
       <set_value name="$result" exact="if $f.knowntoplayer and $f.isactive then 'applied' else 'refused_faction_state'"/>
      </do_else>
     </do_elseif>
@@ -358,15 +377,30 @@
       <set_value name="md.Notifications.IllegalActivity.$updatingrelation" exact="true"/>
       <set_faction_relation faction="$f" otherfaction="$o" value="$a.$value"/>
       <set_faction_relation faction="$o" otherfaction="$f" value="$a.$value"/>
+      <!-- the licences this standing holds for free, given to the slot's faction as a stock start's player faction has
+           them (the reputation script's rule: price 0 and canholdlicence, which reads minrelation and the precursor;
+           a second pass for a licence whose precursor the first pass gave). Without them a slot's faction had none of
+           its start's: the Terran cadet's slot had no outercore_access for Mars, so the Terran story's offer after the
+           cadet mission (Story_Yaki copy, Offer_Management: the sector's access licence) never came (rk24, 1 Dec). -->
+      <set_value name="$licences" exact="0"/>
+      <do_all exact="2">
+       <do_all exact="$o.licences.count" counter="$li">
+        <set_value name="$lic" exact="$o.licences.{$li}"/>
+        <do_if value="not $f.haslicence.{$lic} and $f.canholdlicence.{$lic} and $lic.price == 0">
+         <add_licence faction="$f" licence="$lic"/>
+         <set_value name="$licences" operation="add"/>
+        </do_if>
+       </do_all>
+      </do_all>
       <set_value name="md.Notifications.IllegalActivity.$updatingrelation" exact="false"/>
       <set_value name="md.$X4LAN_QuietRelations" exact="false"/>
       <set_value name="$ab" exact="$f.relationto.{$o}"/>
       <set_value name="$ba" exact="$o.relationto.{$f}"/>
-      <set_value name="$detail" exact="'ab=%s ba=%s'.[$ab, $ba]"/>
+      <set_value name="$detail" exact="'ab=%s ba=%s licences=%s'.[$ab, $ba, $licences]"/>
       <do_if value="$ab - $a.$value gt 0.000001 or $ab - $a.$value lt -0.000001 or $ba - $a.$value gt 0.000001 or $ba - $a.$value lt -0.000001">
        <set_value name="$result" exact="'refused_relation_readback'"/>
       </do_if>
-      <do_elseif value="$same">
+      <do_elseif value="$same and $licences == 0">
        <set_value name="$result" exact="'unchanged'"/>
       </do_elseif>
       <do_else>

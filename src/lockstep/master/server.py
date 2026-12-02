@@ -35,7 +35,7 @@ import threading
 import time
 from urllib.parse import parse_qs, urlsplit
 
-from . import codes, files, games, page, relays, udp
+from . import codes, files, games, page, relays, reports, sites, udp
 from .limits import MasterLimits, RateLimiter, per_minute
 from ..launcher import session
 
@@ -67,7 +67,16 @@ class MasterOptions:
     public_prefix: str = ''        # the HTML view's link prefix behind a proxy ('/x4mp')
     trust_proxy: bool = False      # take the client IP from X-Forwarded-For of connections from 127.0.0.1/::1
     relay_releases: tuple = ()     # the releases the relay pool serves (empty: any release)
+    relay_sites: tuple = ()        # ((region, IPv4), ...): where relays may run (sites.py); empty: this machine, 'local'
     client_ip: object = None       # test hook: handler -> the client's public IP
+
+
+def pings_of(value):
+    """A request's measured round trips to the relay sites (sites.parse_pings); 400 when they are not that."""
+    try:
+        return sites.parse_pings(value)
+    except ValueError as error:
+        raise ApiError(400, 'bad_request', str(error)) from None
 
 
 class ApiError(Exception):
@@ -130,6 +139,10 @@ class Master:
         self.joins = per_minute(limits.joins_per_minute)
         self.lookups = per_minute(limits.codes_per_minute)
         self.probe_rates = per_minute(limits.probes_per_minute, global_count=limits.global_probes_per_minute)
+        self.report_rates = RateLimiter(limits.reports_per_hour / 3600.0, limits.reports_burst,
+                                        limits.global_reports_per_hour / 3600.0, max(limits.reports_burst,
+                                                                                     limits.global_reports_per_hour / 10))
+        self.reports = None        # reports.ReportStore, made at start (data/reports survives restarts)
         first, last = options.relay_ports
         self.pool = relays.RelayPool(first, last, options.bind, limits.relays_max)
         self.started_at = time.monotonic()
@@ -154,6 +167,8 @@ class Master:
     def start(self):
         shutil.rmtree(self.games_dir, ignore_errors=True)   # games do not survive a restart, nor do their files
         self.games_dir.mkdir(parents=True, exist_ok=True)
+        self.reports = reports.ReportStore(Path(self.options.data) / 'reports', self.limits.reports_bytes_max,
+                                           log=self.log)
         self.echo = udp.EchoServer(self.options.bind, self.options.echo_port, self.limits, self.log).start()
         http_bind = self.options.http_bind or self.options.bind
         try:
@@ -261,7 +276,31 @@ class Master:
         with self.lock:
             live = sum(1 for game in self.games.values() if game.state != 'ended')
         return {'version': API_VERSION, 'games': live, 'relays': self.pool.running(),
-                'uptime_s': int(time.monotonic() - self.started_at), 'echo_port': self.echo_port}
+                'uptime_s': int(time.monotonic() - self.started_at), 'echo_port': self.echo_port,
+                'relay_sites': [{'region': region, 'host': host, 'echo_port': self.echo_port}
+                                for region, host, _ in self.relay_sites()]}
+
+    def relay_sites(self):
+        """[(region, host, local)]: the --relay-site list (local: this machine's --public-host), else this machine
+        alone ('local', its --public-host or '' = the address the API was reached at)."""
+        if not self.options.relay_sites:
+            return [('local', self.options.public_host, True)]
+        return [(region, host, host == self.options.public_host) for region, host in self.options.relay_sites]
+
+    def choose_site(self, game):
+        """(region, host or None) of a relay-mode game: the site nearest to its slowest player (sites.choose), of the sites
+        this machine serves; a better site elsewhere is only logged (relays run on this machine)."""
+        listed = self.relay_sites()
+        with self.lock:
+            pings = [player.pings for player in game.players.values()]
+        best = sites.choose([region for region, _, _ in listed], pings)
+        here = [(region, host) for region, host, local in listed if local]
+        if not here:
+            return 'local', None
+        mine = sites.choose([region for region, _ in here], pings) or here[0][0]
+        if best is not None and best != mine:
+            self.log(f'master: game {game.game_id}: the nearest relay site is {best}; relays run on this machine: {mine}')
+        return mine, dict(here)[mine] or None
 
     def release_query(self, query):
         values = query.get('release')
@@ -285,7 +324,9 @@ class Master:
         ip = handler.ip
         if not self.creates.allow(ip):
             raise ApiError(429, 'rate_limited', 'too many new games from your address; wait a minute')
-        fields = self.parse(games.parse_new_game, handler.read_json())
+        body = handler.read_json()
+        fields = self.parse(games.parse_new_game, body)
+        host_pings = pings_of(body.get('pings') if isinstance(body, dict) else None)
         now = time.monotonic()
         with self.lock:
             live = [game for game in self.games.values() if game.state != 'ended']
@@ -299,7 +340,8 @@ class Master:
             code = codes.new_code(self.codes)
             game = games.Game(game_id=game_id, code=code, secret=secrets.token_hex(16), host_ip=ip, created=time.time(),
                               heartbeat=now, changed=threading.Condition(self.lock), **fields)
-            host = games.Player(slot=1, ticket=secrets.token_hex(16), host=True, ip=ip, joined=time.time(), seen=now)
+            host = games.Player(slot=1, ticket=secrets.token_hex(16), host=True, ip=ip, joined=time.time(), seen=now,
+                                pings=host_pings)
             game.players[1] = host
             self.games[game_id] = game
             self.codes[code] = game_id
@@ -345,7 +387,9 @@ class Master:
                     raise ApiError(403, 'forbidden', 'a private game is joined with its code')
             if release != game.release:
                 raise ApiError(409, 'incompatible', f'the game runs release {game.release}, you have {release}')
-            slot = game.free_slot()
+            name_key = body.get('name_key')
+            name_key = name_key if isinstance(name_key, str) and games.SECRET.fullmatch(name_key) else None
+            slot = game.free_slot(name_key)
             if slot is None:
                 if game.state == 'started' and not game.open_slots:
                     raise ApiError(409, 'started', 'the game has started and takes no more players')
@@ -357,7 +401,8 @@ class Master:
             self.saw(game, player, ip)
             listed = {name: {'size': stored.size, 'sha256': stored.sha256} for name, stored in game.files.items()}
             state = game.state
-        self.log(f'master: game {game.game_id}: {ip} joined slot {slot} ({state})')
+        matched = ' (its saved slot)' if name_key and game.slot_keys.get(slot) == name_key else ''
+        self.log(f'master: game {game.game_id}: {ip} joined slot {slot}{matched} ({state})')
         return {'ticket': player.ticket, 'slot': slot, 'files': listed}
 
     def api_upload(self, handler, route, query):
@@ -549,7 +594,16 @@ class Master:
                 raise ApiError(403, 'forbidden', 'you are no longer in this game')
             relay = game.relay
             pending = relay.dropin.pending() if relay and relay.dropin else None
-            return games.lobby_answer(game, player, pending)
+            answer = games.lobby_answer(game, player, pending)
+        # Problem reports (docs/NETPLAY.md): which players of this game sent one, and the relay's first desync (a
+        # relay-mode game: only the master's relay sees the digests), so that every player's page can offer Send report.
+        sent = self.reports.recent(game.game_id) if self.reports else []
+        if sent:
+            answer['reports'] = sent
+        desync = relay_desync(relay)
+        if desync:
+            answer['desync'] = desync
+        return answer
 
     @staticmethod
     def int_query(query, key, default):
@@ -571,6 +625,8 @@ class Master:
             if player is None:
                 raise ApiError(403, 'forbidden', 'ready is said with a ticket of the game')
             self.saw(game, player, handler.ip)
+            if 'pings' in body:
+                player.pings = pings_of(body.get('pings'))
             player.ready = ready
             player.ready_at = time.time()
             game.touch()
@@ -581,8 +637,9 @@ class Master:
         return {}
 
     def auto_start_due(self, game):
-        """Every slot is taken and every player of the common load is ready: the game starts without the host's click."""
-        if game.state != 'lobby' or game.starting:
+        """Every slot is taken and every player of the common load is ready: the game starts without the host's click.
+        Only for a host of an older release: one that says host_starts (1 Dec) starts it with its Start."""
+        if game.state != 'lobby' or game.starting or game.host_starts:
             return False
         if len(game.players) < game.players_max:
             return False
@@ -620,11 +677,22 @@ class Master:
             if not host.ready:
                 host.ready = True   # the host's click says it is ready
                 host.ready_at = time.time()
-            missing = [slot for slot in game.present_slots if not (slot in game.players and game.players[slot].ready)]
+            # A continued game may start without some saved players (stand_in: slots nobody joined): the host's own relay
+            # stands in for them from tick 0, so only a direct game can; those slots are given out no more.
+            stand_in = body.get('stand_in') or []
+            if not (isinstance(stand_in, list) and all(type(s) is int and s in game.present_slots and s != 1 and s not in game.players
+                                                       for s in stand_in)):
+                raise ApiError(400, 'bad_request', 'stand_in: slots of the common load that nobody has joined')
+            missing = [slot for slot in game.present_slots
+                       if slot not in stand_in and not (slot in game.players and game.players[slot].ready)]
             if missing:
                 raise ApiError(409, 'not_ready', 'every slot of the common load needs a ready player; not ready: slot '
                                                  + ', '.join(map(str, missing)))
             mode = self.decide(game, handler.ip)
+            if stand_in and mode != 'direct':
+                raise ApiError(409, 'stand_in', "a game without some of its players needs a direct start (the server's relay "
+                                                'cannot stand in for them)')
+            game.gone_slots |= set(stand_in)
             game.starting = True
         start = self.begin(game, mode, self.relay_host(handler))
         return {'mode': start['mode'], 'load_at': start['load_at']}
@@ -661,10 +729,16 @@ class Master:
         relay = None
         try:
             if mode == 'relay':
+                region, site_host = self.choose_site(game)
+                relay_host = site_host or relay_host
                 if not udp.is_ipv4(relay_host):
                     raise ApiError(503, 'no_public_host', 'the server does not know its IPv4 address (--public-host)')
-                relay = self.start_relay(game, token)
-                relay_info = {'host': relay_host, 'port': relay.port, 'token': token}
+                relay = self.start_relay(game, token, region)
+                relay_info = {'host': relay_host, 'port': relay.port, 'token': token, 'region': region}
+                if relay.settings.adaptive:
+                    relay_info['adaptive'] = True   # the players' configs take the adaptive window (netplay.start_adaptive)
+                elif relay.settings.measured:
+                    relay_info['lookahead'] = relay.settings.lookahead   # a drop-in game's fixed window (start.window)
             else:
                 with self.lock:
                     host = game.players.get(1)
@@ -698,7 +772,7 @@ class Master:
                  + (f', relay port {relay.port}' if relay else ''))
         return game.start
 
-    def start_relay(self, game, token):
+    def start_relay(self, game, token, region='local'):
         with self.lock:
             stored = game.files.get('play-recipe.json')
             addresses = sorted({player.ip for player in game.players.values() if udp.is_ipv4(player.ip)})
@@ -706,7 +780,16 @@ class Master:
             raise ApiError(409, 'no_recipe', 'relay mode needs the session\'s play-recipe.json uploaded')
         try:
             data = Path(stored.path).read_bytes()
-            settings = relays.recipe_settings(data, game.players_max, game.open_slots)
+            settings = relays.recipe_settings(data, game.players_max, game.open_slots, adaptive=game.adaptive)
+            if settings.measured:
+                # A drop-in game (protocol 4, hot join) of a host that asks: the window measured from the present
+                # players' round trips to this site, fixed for the game (session.window_for_rtt); every joiner adopts it.
+                with self.lock:
+                    rtts = [player.pings[region] for player in game.players.values() if region in player.pings]
+                rtt = max(rtts) if rtts else relays.DROP_IN_DEFAULT_RTT_MS
+                settings.lookahead = session.window_for_rtt(rtt, settings.tick_hz)
+                self.log(f'master: game {game.game_id}: drop-in window k={settings.lookahead} for a {rtt:g} ms round trip'
+                         + ('' if rtts else ' (nobody measured: the default)'))
         except OSError:
             raise ApiError(409, 'no_recipe', 'the uploaded play-recipe.json cannot be read') from None
         except relays.RecipeError as error:
@@ -740,6 +823,32 @@ class Master:
             status = {}
         self.log(f'master: game {game_id}: relay port {relay.port} stopped at step {step}, desync {status.get("desync")}, '
                  f'mismatches {status.get("mismatches")}')
+        # the relay's files outlive the game (its folder is deleted with it): kept with the game's reports
+        if self.reports is not None:
+            with self.lock:
+                game = self.games.get(game_id)
+                release = game.release if game is not None else ''
+                players = len(game.players) if game is not None else 0
+            try:
+                self.reports.keep_relay(game_id, release, relay.run_dir, players, step, status)
+            except OSError as error:
+                self.log(f'master: game {game_id}: relay files not kept ({error.__class__.__name__})')
+
+    def api_step(self, handler, route, query):
+        """POST .../step: a joiner's step (games.parse_step), shown on the host's page (the lobby answer's step)."""
+        body = handler.read_json()
+        step = self.parse(games.parse_step, body.get('step'))
+        with self.lock:
+            game = self.game_or_404(route['game'])
+            player = self.find_player(game, self.credentials(handler, body))
+            if player is None or player.host:
+                raise ApiError(403, 'forbidden', 'a step is said with a joiner\'s ticket of the game')
+            self.saw(game, player, handler.ip)
+            if step != player.step:   # a step that moves on (or another one): its age starts again
+                player.step_at = time.monotonic()
+                player.step = step
+                game.touch()
+        return {}
 
     def api_heartbeat(self, handler, route, query):
         body = handler.read_json()
@@ -765,6 +874,14 @@ class Master:
             if player is None:
                 raise ApiError(403, 'forbidden', 'leave carries a ticket of the game')
             host_left_lobby = player.host and game.state == 'lobby'
+            leaving = body.get('step')   # a joiner that leaves for X4's restart, or because its join failed
+            if leaving is not None and not player.host and game.state == 'lobby':
+                try:   # a leave is never refused for its step
+                    step = games.parse_step(leaving)
+                except games.BadRequest:
+                    step = None
+                if step is not None and step['what'] in ('restart', 'error'):
+                    game.away[player.slot] = (step, time.monotonic())
             if not host_left_lobby:
                 del game.players[player.slot]
                 if game.state == 'started' and not self.unplayed(game, player.slot):
@@ -809,6 +926,51 @@ class Master:
         self.log(f'master: probe of {ip} udp {ports[0]} tcp {ports[1]}: tcp {"reached" if reached else "not reached"}')
         return {'tcp': reached, 'ip': ip}
 
+    def api_report(self, handler, route, query):
+        """POST /api/v1/reports?game=&release=&slot=&kind=&names=&note=: a player's problem report (a zip, at most 20
+        MiB, its SHA-256 in X-X4MP-Sha256). Answers its code; the other players of that game learn that one came
+        (api_game_reports), never the code."""
+        length = handler.body_length(required=True)
+        try:
+            game_id, release, slot, kind, note, names, auto = reports.parse_query(query)
+        except reports.ReportError as error:
+            raise ApiError(error.status, error.code, error.why) from None
+        expect_sha = handler.headers.get(SHA_HEADER, '').strip().lower()
+        if not files.SHA256.fullmatch(expect_sha):
+            raise ApiError(400, 'bad_sha256', f'the header {SHA_HEADER} must carry the SHA-256 of the bytes')
+        if not self.report_rates.allow(handler.ip):
+            raise ApiError(429, 'rate_limited', 'too many reports from your address; try again in an hour')
+        store = self.reports
+        try:
+            store.reserve(length)
+        except reports.ReportError as error:
+            raise ApiError(error.status, error.code, error.why) from None
+        relay_dir = None
+        with self.lock:
+            game = self.games.get(game_id) if game_id else None
+            if game is not None and game.relay is not None:
+                relay_dir = game.relay.run_dir
+        try:
+            meta = store.store(handler.rfile, length, expect_sha, game_id, release, slot, kind, note, names, relay_dir,
+                               auto=auto)
+        except reports.ReportError as error:
+            raise ApiError(error.status, error.code, error.why) from None
+        finally:
+            handler.body_left = 0
+            store.release(length)
+        if game is not None:
+            with self.lock:
+                game.touch()   # the players' lobby polls hear of it at once
+        return {'code': meta.code, 'size': meta.size, 'others': [row for row in store.recent(game_id)
+                                                                 if row['slot'] != slot] if game_id else []}
+
+    def api_game_reports(self, handler, route, query):
+        """GET /api/v1/reports/game/<id>: which slots of that game sent a report in the last day (no codes)."""
+        game_id = route['game']
+        if not reports.GAME_ID.fullmatch(game_id or ''):
+            raise ApiError(400, 'bad_request', 'a game id')
+        return {'game_id': game_id, 'reports': self.reports.recent(game_id)}
+
     def api_page(self, handler, route, query):
         health = self.api_health(handler, route, query)
         text = page.render(self.public_games(None), health, self.options.public_prefix)
@@ -824,7 +986,15 @@ class Master:
 
     # ---- housekeeping ----
     def housekeeping(self):
+        pruned_at = None
         while not self.stopping.wait(1.0):
+            if self.reports is not None and (pruned_at is None or time.monotonic() - pruned_at > 3600):
+                pruned_at = time.monotonic()
+                try:
+                    self.reports.prune_auto()
+                    self.reports.prune()
+                except Exception as error:   # noqa: BLE001 - the sweeps go on
+                    self.log(f'master: report pruning failed: {error.__class__.__name__}: {error}')
             try:
                 self.sweep()
             except Exception as error:   # one bad game must not stop the sweeps of all the others
@@ -960,11 +1130,29 @@ ROUTES = (
     ('POST', re.compile(r'/api/v1/games/(?P<game>[^/]+)/ready'), 'ready'),
     ('POST', re.compile(r'/api/v1/games/(?P<game>[^/]+)/start'), 'start'),
     ('POST', re.compile(r'/api/v1/games/(?P<game>[^/]+)/heartbeat'), 'heartbeat'),
+    ('POST', re.compile(r'/api/v1/games/(?P<game>[^/]+)/step'), 'step'),
     ('POST', re.compile(r'/api/v1/games/(?P<game>[^/]+)/leave'), 'leave'),
     ('DELETE', re.compile(r'/api/v1/games/(?P<game>[^/]+)'), 'delete'),
     ('POST', re.compile(r'/api/v1/probe'), 'probe'),
+    ('POST', re.compile(r'/api/v1/reports'), 'report'),
+    ('GET', re.compile(r'/api/v1/reports/game/(?P<game>[^/]+)'), 'game_reports'),
     ('GET', re.compile(r'/'), 'page'),
 )
+
+
+def relay_desync(relay):
+    """{tick, mismatches} of a relay's first digest mismatch (its desync-status.json), or None."""
+    if relay is None:
+        return None
+    try:
+        status = json.loads(Path(relay.status_file).read_text())
+    except (OSError, ValueError, AttributeError):
+        return None
+    first = status.get('first_mismatch') if isinstance(status, dict) else None
+    if not isinstance(first, int):
+        return None
+    mismatches = status.get('mismatches')
+    return {'tick': first, 'mismatches': mismatches if isinstance(mismatches, int) else 1}
 
 
 def route_for(method, path):

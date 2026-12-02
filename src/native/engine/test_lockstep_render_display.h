@@ -382,6 +382,24 @@ static void test_rd_follow(void) {
     rdisp_xf simulated=test_rd_s;test_rd_follow_swap(&simulated);test_rd_slot10(0);
     for(unsigned i=0;i<4;i++) {rdisp_xf m;float f[16];memcpy(f,before[i],64);rdisp_xf_from(f,&m);assert(test_rd_near(test_rd_seen_entries[i],&m,1e-6));}
     assert(opred_follow_written==2 && opred_follow_restored==2);
+    /* The ship's parent drawn displaced too (a capital ship the own ship rides in, interpolated by stage 3; here the zone
+     * as the predictor's second ship): the entries above it follow the drawn parent, not its simulated entry (1 Dec). */
+    {   rdisp_xf zd;test_rd_xf(&zd,1,-0.02,40,-7,12);float zf[16];test_rd_floats(&zd,zf);
+        unsigned char *zone_parent=NULL;memcpy(&zone_parent,test_rd_vc(TRD_ZONE),8);
+        *(unsigned char**)test_rd_vc(TRD_ZONE)=test_rd_objects[TRD_SECTOR];
+        test_rd_follow_swap(&predicted);memcpy(opred_blocks[1],zf,64);
+        opred_open_at[1]=(unsigned char *volatile *)(test_rd_vc(TRD_ZONE)+RDISP_VC_BLOCK);opred_open_object[1]=test_rd_objects[TRD_ZONE];
+        const uint64_t carried=rdisp_chain_carried;
+        assert(rdisp_follow_enter(0));
+        rdisp_xf n2,n3,n0;rdisp_compose(&test_rd_c,&predicted,&n2);rdisp_compose(&n2,&zd,&n3);rdisp_compose(&n3,&test_rd_q,&n0);
+        assert(test_rd_near((const float*)test_rd_entry(2),&n2,1e-6) && test_rd_near((const float*)test_rd_entry(3),&n3,1e-6) &&
+               test_rd_near((const float*)test_rd_entry(0),&n0,1e-6));
+        assert(!memcmp(test_rd_entry(1),before[1],64) && rdisp_chain_carried==carried+1);
+        rdisp_follow_leave(1);
+        for(unsigned i=0;i<4;i++) assert(!memcmp(test_rd_entry(i),before[i],64));
+        opred_open_at[1]=NULL;opred_open_object[1]=NULL;memcpy(test_rd_vc(TRD_ZONE),&zone_parent,8);
+        test_rd_follow_counters();opred_follow_written=2;opred_follow_restored=2;
+    }
     /* A render-only frame: the eye slot 10 recomputed goes back as well. */
     test_rd_follow_swap(&predicted);memset(test_rd_camera+RDISP_EYE,0x33,RDISP_EYE_BYTES);memset(eye,0x33,sizeof(eye));
     test_rd_timing(0.5);test_rd_slot10(1);

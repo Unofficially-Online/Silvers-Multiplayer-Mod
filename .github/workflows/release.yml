@@ -91,6 +91,8 @@ jobs:
           # the zip holds one folder, X4-Online, with the kit in it
           python -B -c "import shutil, sys; shutil.make_archive(sys.argv[1], 'zip', sys.argv[2], 'X4-Online')" "dist\X4-Online-$env:X4MP_RELEASE-kit" "$env:RUNNER_TEMP\release"
           if ($LASTEXITCODE) { exit $LASTEXITCODE }
+          # for a player whose install or removal broke: X4's own Steam Play back, no X4 Online leftovers
+          Copy-Item tools\X4-Online-repair.cmd dist\X4-Online-repair.cmd
           Get-ChildItem dist | Format-Table Name, Length
       - uses: actions/upload-artifact@v4
         with:

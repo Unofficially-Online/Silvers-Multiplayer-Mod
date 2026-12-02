@@ -138,8 +138,12 @@ static void test_pilot_fire(void) {
     pilot_slots[0].record.mode=PILOT_MODE_ASSIST;pilot_slots[1].driving=1;
     /* The receipt reads the guns' native firing state. */
     gun1[PFIRE_FIRING]=1;double last=99.5;memcpy(gun1+PFIRE_LAST_SHOT,&last,8);uint32_t magazine=7;memcpy(gun1+PFIRE_MAGAZINE,&magazine,4);
+    (void)paim_receipt_take();
     char text[1024];assert(pfire_frame_text(text,sizeof(text)) && !strncmp(text,"PFIRE_1:12:1:",13));
     uint64_t fold=pfire_receipt;assert(pfire_frame_text(text,sizeof(text)) && pfire_receipt==fold);
+    /* the aims since the last receipt join it once (lockstep_pilot_aim.h, the aim receipt) */
+    paim_fold=0x1234;assert(pfire_frame_text(text,sizeof(text)) && pfire_receipt==fold+0x1234 && !paim_fold);
+    assert(pfire_frame_text(text,sizeof(text)) && pfire_receipt==fold);
     magazine=6;memcpy(gun1+PFIRE_MAGAZINE,&magazine,4);assert(pfire_frame_text(text,sizeof(text)) && pfire_receipt!=fold);
     /* A HUD that already asked for this gun changes nothing: the receipt asks at the same game time on every client (live fire-S). */
     {   unsigned reloads=test_pfire_reloads;double now=200.0,polled_last=0;uint32_t polled_magazine=0;test_pfire_clock=now;

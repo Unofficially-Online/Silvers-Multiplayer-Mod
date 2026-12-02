@@ -43,7 +43,7 @@ import sys
 import threading
 import time
 
-from . import extension, game, hoststarts, instance, lobby, netkit, netplay, profile, session, steam
+from . import extension, game, hoststarts, instance, lobby, netkit, netplay, netprep, profile, session, steam
 
 PUMP_S = 0.2
 START_MENU_WAIT_S = 240
@@ -278,7 +278,7 @@ class LobbyGame:
         except x4mem.Refused as error:
             raise SystemExit(f'its seed cannot be told ({error})') from None
 
-    def take_join(self, overlay, slot, port, token, clients, relay_host, seed):
+    def take_join(self, overlay, slot, port, token, clients, relay_host, seed, window=None):
         """A drop-in join played by this X4 without a restart (session.join_running): the early joiner's overlay (its
         save comes later, staged by hotjoin.EarlyJoin) as take() takes a session, the session's config (slot, relay, no arm
         time). The page runs them when the flow says 'session'. False, with nothing changed, when it cannot."""
@@ -295,7 +295,9 @@ class LobbyGame:
                 return False
             try:
                 files = self.install_in_place(overlay, seed)
-                config = lobby.session_config(overlay, files, slot, port, token, clients, self.profile_id, None, relay_host)
+                config = lobby.session_config(overlay, files, slot, port, token, clients, self.profile_id, None, relay_host,
+                                              adaptive=False, window=window,   # a drop-in join: protocol 4 (hot join)
+                                              chat_name=getattr(self.o, 'chat_name', None))
                 lobby.write_atomic(self.target / 'ui' / 'config.lua', config)
             except (OSError, SystemExit) as error:
                 self.log(f'lobby: the drop-in join starts X4 again: {error}')
@@ -357,7 +359,9 @@ class LobbyGame:
             self.target, self.files = install_page_only(extensions, self.o.show, single=self.single(),
                                                         pipe=PREVIEW_PIPE if getattr(self.o, 'preview_pipe', False) else None)
         profile.prepare(self.profile_id, [*game.dlc_ids(self.view), extension.EXTENSION_ID], self.o.width,
-                        self.o.height, form.snapshot)
+                        self.o.height, form.snapshot, own=lobby.own_settings(self.o))   # the player's own settings (ownsettings.py)
+        if profile.last_note:
+            self.log(f'lobby: {profile.last_note}')
         preview = bool(getattr(self.o, 'page_preview', None))
         proc = subprocess.Popen(session.client_command(self.view, self.profile_id, self.lane, form.seed()),
                                 cwd=self.view, env=steam.client_environment(),
@@ -552,11 +556,30 @@ class LobbyBackend(netplay.Backend):
         self.run_dir = run_dir
         self.log = log
         self.own = None
+        self.flow = None              # the flow this backend serves (run_once): the page's lines for a session made alone
+        self.notice = None            # a test's stand-in for steamplay.Notice
+        self.close_notice_s = None    # how long the page says why X4 closes (steamplay.CLOSE_NOTICE_S)
 
     def kit_session(self):
         if self.own is None:
             self.own = self.kit.own_session()
         return self.own
+
+    # saved games (savedgames.py): the page's "Continue a game"
+    def saved_games_folder(self):
+        return Path(self.o.runs)
+
+    def chat_name(self):
+        """This player's chat name: --chat-name, else the one its multiplayer profile kept (/name in a game)."""
+        from . import savedgames
+        given = savedgames.clean(getattr(self.o, 'chat_name', None) or '')
+        return given or savedgames.profile_chat_name(profile.profile_dir(self.game.profile_id))
+
+    def continue_session(self, saved, progress, cancelled):
+        """The session of a game continued from a save of this PC (netkit.milestone_session: x4ls continue, kept in the
+        kit's sessions folder; no X4 runs for it)."""
+        self.log(f"lobby: the game continues from {saved['save']}")
+        return netkit.milestone_session(self.kit, saved['save'], saved['players'], (), progress, self.log)
 
     def installed_dlcs(self):
         return game.installed_dlcs(self.game.install)
@@ -595,6 +618,20 @@ class LobbyBackend(netplay.Backend):
         folder.mkdir(parents=True, exist_ok=True)
         return folder
 
+    def report_sources(self):
+        """Send report: the checkout's .local (the helper's logs), the runs, this lobby's game folder first, and while
+        X4 runs its log and crash note as they are now (profile.collect copies them only at the end)."""
+        from . import report
+        live = []
+        game_ = self.game
+        if game_.proc is not None and game_.proc.poll() is None:
+            folder = profile.profile_dir(game_.profile_id)
+            live = [(f'client{game_.lane}/engine-output.log', game_.log_path),
+                    (f'client{game_.lane}/x4lan-crash.txt', folder / 'x4lan-crash.txt')]
+        # .local is the runs folder's parent (repo/.local/runs in a release, where helper.log is; a test's own folder)
+        runs = Path(self.o.runs)
+        return report.Sources(local=runs.parent, runs=runs, current=self.run_dir, live=tuple(live))
+
     def idle_lines(self):
         own = self.kit_session()
         lines = []
@@ -621,7 +658,7 @@ class LobbyBackend(netplay.Backend):
         base_start = base_start or self.o.base_start or netkit.HOST_SESSION_START
         cached = netkit.cached_session(self.kit, players, mode, base_start, open_slots, story)
         if cached is not None:
-            return cached
+            return netkit.current_session(self.kit, cached, self.log)   # an older release's: built by this one
         opened = f' (drop-in slots {", ".join(map(str, open_slots))})' if open_slots else ''
         if base_start != netkit.HOST_SESSION_START:
             opened += f' at the start {base_start}'
@@ -630,18 +667,29 @@ class LobbyBackend(netplay.Backend):
             return netkit.make_session(self.kit, players, mode, base_start, progress, self.log, cancelled,
                                        steam_fix=self.o.steam_fix, open_slots=open_slots, game=self.o.game,
                                        lanes=self.o.lanes, beside=beside, story=story)
+        notice = None
         if self.game.open():
             if netkit.beside_fits():   # the page stays and shows the progress; the capture is a second X4 beside it
                 self.log(f'lobby: no session for {players} players{opened} yet: x4ls new-session makes one beside this X4')
+                job = self.flow.job if self.flow is not None else None
+                if job is not None:   # said before the second X4 starts (docs/NETPLAY.md "Second X4 and restart notices")
+                    from . import nethost
+                    what = nethost.counts_text(players, tuple(sorted(open_slots)))
+                    job.show('preparing', netkit.second_x4_text(f'a new game for {what}'),
+                             'It closes itself when the game is saved; this X4 stays here and hosts it then.',
+                             'Cancel stops it.', progress={'what': 'session', 'done': 0.0})
                 try:
                     return make(beside=True)
                 except netkit.KitError as error:
                     if cancelled is not None and cancelled.is_set():
                         raise
                     self.log(f'lobby: the session could not be made beside this X4 ({error}): once more with X4 closed')
+                    why = 'preparing it beside X4 did not work'
             else:
                 self.log(f'lobby: less than {netkit.BESIDE_FREE_GIB} GB of memory free for a second X4')
+                why = f'this PC has less than {netkit.BESIDE_FREE_GIB} GB of memory free for a second X4'
             self.log(f'lobby: no session for {players} players{opened} yet: X4 closes while x4ls new-session makes one')
+            notice = self.say_alone(players, open_slots, why, cancelled)
             self.game.hold()
         else:   # no X4 runs yet (x4ls host, or the Steam helper's hand-over when it could not make the session)
             self.log(f'lobby: no session for {players} players{opened} yet: x4ls new-session makes one before X4 starts')
@@ -650,6 +698,26 @@ class LobbyBackend(netplay.Backend):
         except BaseException:
             self.game.start(self.default_form())   # back to the page, which says why
             raise
+        finally:
+            if notice is not None:
+                notice.close()
+
+    def say_alone(self, players, open_slots, why, cancelled=None):
+        """Before X4 closes for a session made without it (too little memory for a second X4): the page says why, how
+        long, and that X4 comes back by itself (steamplay.CLOSE_NOTICE_S), then a small window of Windows' own stands in
+        while no X4 is open (steamplay.Notice). Returns the notice (closed by the caller)."""
+        from . import nethost, steamplay
+        what = nethost.counts_text(players, tuple(sorted(open_slots)))
+        job = self.flow.job if self.flow is not None else None
+        if job is not None:
+            job.show('preparing', f'X4 will restart into the multiplayer profile to host a new game for {what}.',
+                     *steamplay.alone_lines(what, why), progress={'what': 'session', 'done': 0.0})
+            wait = steamplay.CLOSE_NOTICE_S if self.close_notice_s is None else self.close_notice_s
+            if cancelled is not None and cancelled.wait(wait):
+                raise netkit.KitError('cancelled')
+        notice = (self.notice or steamplay.Notice)(steamplay.RELEASE.title, steamplay.alone_notice_text(what))
+        notice.show()
+        return notice
 
     def save_folder(self):
         return profile.profile_dir(self.game.profile_id) / 'save'
@@ -696,11 +764,15 @@ class LobbyBackend(netplay.Backend):
 class Pump:
     """The page and the flow, every 0.2 s: requests from the game's log to the flow, the state to lobby/state.lua."""
 
-    def __init__(self, lobby_game, flow, mirror, log):
+    def __init__(self, lobby_game, flow, mirror, log, kit=None):
         self.game = lobby_game
         self.flow = flow
         self.mirror = Path(mirror) if mirror else None
         self.log = log
+        # a release kit's launcher: its phase is marked for the background preparation (netprep: never while a game is
+        # hosted, joined or played), and the idle page shows that preparation while it runs
+        self.kit = kit if kit is not None and kit.kind == 'release' else None
+        self.busy = netprep.BusyMark(self.kit) if self.kit is not None else None
         self.stopped = threading.Event()
         self.thread = threading.Thread(target=self.run, name='netplay-pump', daemon=True)
 
@@ -711,12 +783,28 @@ class Pump:
     def stop(self):
         self.stopped.set()
         self.thread.join(5)
+        if self.busy is not None:
+            self.busy.clear()
+
+    def background(self):
+        """The busy mark of this launcher's phase, and the background preparation's lines on the idle page."""
+        if self.busy is None:
+            return
+        try:
+            self.busy.update(self.flow.state.phase)
+            self.flow.background(*netprep.page_view(self.kit))
+        except Exception as error:   # noqa: BLE001 - the page goes on without them
+            self.log(f'lobby: background preparation view: {type(error).__name__}: {error}')
 
     def run(self):
         reader = None
         generation = None
         written = None
+        rounds = 0
         while not self.stopped.wait(PUMP_S):
+            rounds += 1
+            if rounds % 5 == 1:   # once a second
+                self.background()
             target = self.game.target
             # The log of an X4 this launcher started (generation 1 on), from that start on. Not before: the target is
             # set inside launch(), before the profile is wiped and X4 starts, and the log there then is another X4's
@@ -779,7 +867,7 @@ def run(o, log=print):
         if not (getattr(o, 'player_closes', False) and isinstance(result, dict) and result.get('to_page')):
             return result
         log('lobby: back to the Multiplayer page: X4 starts again on the page')
-        o = dataclasses.replace(o, request='', auto='', page_first=False)
+        o = dataclasses.replace(o, request='', auto='', page_first=False, restarted='')
 
 
 def run_once(o, log=print):
@@ -827,17 +915,25 @@ def run_once(o, log=print):
         finally:
             finish(o, lobby_game, run_dir, state_file, result, log)
         return result
+    if kit.kind == 'release':   # an upgrade's installer set the sessions of the release before aside (host-*.kept)
+        netkit.restore_kept_sessions(kit, log)
     backend = LobbyBackend(o, kit, lobby_game, run_dir, log)
     config = netplay.FlowConfig(kit=kit, release=kit.release, master_url=o.master_url, port=o.port, advertise=o.bind,
                                 load_wait=o.load_wait, mode=o.mode or netkit.HOST_SESSION_MODE,
-                                base_start=o.base_start or netkit.HOST_SESSION_START)
+                                base_start=o.base_start or netkit.HOST_SESSION_START,
+                                auto_start=bool(getattr(o, 'auto', '') or getattr(o, 'auto_start', False)))
     flow = netplay.Flow(config, backend, log=log)
+    backend.flow = flow
+    restarted = str(getattr(o, 'restarted', '') or '').strip()
+    if restarted:   # the Steam helper started this X4 for a game: its page says so in every phase
+        flow.state.stick(restarted=f'Restarted into the multiplayer profile for {restarted}'[:netplay.LINE_MAX_CHARS])
     log(f'lobby: kit {kit.kind} {kit.root or session.ROOT}, release {kit.release}, master '
         f'{"none (LAN only)" if not o.master_url else "configured"}')
-    pump = Pump(lobby_game, flow, o.state_mirror, log)
+    pump = Pump(lobby_game, flow, o.state_mirror, log, kit=kit)
     relay = None
     relay_log = None
     result = {'outcome': 'failed'}
+    start = None
     if o.steam_fix:
         steam.fix(o.state / 'steam-fix.json')
     try:
@@ -856,6 +952,8 @@ def run_once(o, log=print):
         if relay_log is not None:
             relay_log.close()
         finish(o, lobby_game, run_dir, state_file, result, log)
+        if start is not None:   # a game was played: its automatic report (sent once nobody plays; report.py)
+            flow.game_over(result, run_dir)
     return result
 
 
@@ -910,6 +1008,7 @@ def start_relay(o, start, run_dir, record, save_record, log):
     play.remote_slots = tuple(range(2, start.clients + 1))
     play.bind = '0.0.0.0'
     play.allow_from = tuple(dict.fromkeys(('127.0.0.1', *plan.allow_from)))
+    play.stand_in = tuple(getattr(start, 'stand_in', ()) or ())   # a continued game's missing players: their ships stay parked
     command = session.relay_command(play, plan.port, plan.token, run_dir) + ['--allow-file', str(plan.allow_file)]
     relay_log = (run_dir / 'relay.log').open('w')
     relay = subprocess.Popen(command, cwd=session.ROOT, stdout=relay_log, stderr=subprocess.STDOUT)
@@ -926,7 +1025,8 @@ def play_options(o, start):
     return session.Options(clients=start.clients, overlay=start.overlay, snapshot=start.snapshot,
                            ticks=last + session.PLAY_TAIL_TICKS, tick_hz=tick_hz, lookahead=lookahead, timeout=o.timeout,
                            width=o.width, height=o.height, play=True, stall_drop_ms=1000 * o.stall_drop,
-                           close_when_over=o.close_when_over, ended_waits=getattr(o, 'player_closes', False), port=start.port)
+                           close_when_over=o.close_when_over, ended_waits=getattr(o, 'player_closes', False), port=start.port,
+                           adaptive=start.adaptive, window=start.window)
 
 
 def play_session(o, flow, lobby_game, start, relay, run_dir, log):
@@ -934,7 +1034,8 @@ def play_session(o, flow, lobby_game, start, relay, run_dir, log):
     if not Form(start.overlay, start.snapshot, start.clients).same(lobby_game.form):
         raise SystemExit('the session to load is not the one this X4 runs (the flow installs it before the start)')
     text = lobby.session_config(start.overlay, lobby_game.files, start.slot, start.port, start.token, start.clients,
-                                lobby_game.profile_id, start.arm_at, start.relay_host)
+                                lobby_game.profile_id, start.arm_at, start.relay_host, adaptive=start.adaptive,
+                                window=start.window, chat_name=getattr(o, 'chat_name', None))
     lobby.write_atomic(lobby_game.target / 'ui/config.lua', text)
     installed = run_dir / f'client{o.lane}' / 'installed'
     installed.mkdir(parents=True, exist_ok=True)
@@ -944,6 +1045,7 @@ def play_session(o, flow, lobby_game, start, relay, run_dir, log):
     log(f'lobby: player {start.slot} of {start.clients}, {start.mode}, relay {start.relay_host}:{start.port}, '
         f'loads in {start.arm_at - int(time.time())} s')
     play = play_options(o, start)
+    play.saved_game = {'name': str(flow.session_info.get('game_name') or '')}   # its saves' sidecars name the game
     result = session.monitor_play(play, run_dir, relay, [(o.lane, lobby_game.profile_id, lobby_game.proc)], log)
     result.update(slot=start.slot, relay=f'{start.relay_host}:{start.port}', mode=start.mode)
     return result
@@ -960,8 +1062,8 @@ class InPlaceJoin:
         self.proc = lobby_game.proc
         self.lane = lobby_game.lane
 
-    def take(self, overlay, slot, port, token, clients, relay_host, seed):
-        return self.game.take_join(overlay, slot, port, token, clients, relay_host, seed)
+    def take(self, overlay, slot, port, token, clients, relay_host, seed, window=None):
+        return self.game.take_join(overlay, slot, port, token, clients, relay_host, seed, window=window)
 
     def started(self):   # the page runs the session's config and files (the probe waits in the start menu)
         self.flow.session_running(run_dir=None, tick=lambda: 0)
@@ -988,6 +1090,7 @@ def late_join(o, flow, lobby_game, start, log):
     def options(in_place):
         same_pc = others_running(lobby_game) if in_place else session.x4_running()   # another player's X4 on this PC
         return hotjoin.HotJoinOptions(relay=f'{start.relay_host}:{start.port}', token=start.token, slot=start.slot,
+                                      window=start.window,
                                       overlay=Path(start.overlay).resolve(), offer_wait=LATE_OFFER_WAIT_S, width=o.width,
                                       height=o.height, game=o.game, lanes=o.lanes, runs=o.runs,
                                       state=session.ROOT / '.local/x4ls-join' if same_pc else o.state,

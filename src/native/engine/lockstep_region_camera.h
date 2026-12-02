@@ -180,7 +180,9 @@
  * view point's sector answers that stand-in camera's GetOffset (0x97a300, as 0x9fcb90 does); else X4's 0x9fcb90
  * (view point 1's stand-in). Identical on every client: the slots' seats and the latched view points are the
  * simulation's. Not covered: an effect of another object in view point 1's sector far from player 1 and near a
- * player 2..N there (one stand-in per sector). Status effect_policy=calls/own/stand-in.
+ * player 2..N there (one stand-in per sector): since 1 Dec, while a seated player 2..N's ship is in view point 1's
+ * sector, an effect there answers its own position (never culled: rc_effect_shared_sector). Status
+ * effect_policy=calls/own/stand-in/shared.
  * Policy rows (native_gate_viewpoint_policy_rows = ticks, diagnostic): one row
  * per policy decision while the tick is within the limit: tick, site (the
  * rc_sites index, 0x100 + call index for the camera-cluster/active-camera
@@ -958,12 +960,26 @@ static int rc_effect_own_ship(unsigned char *owner) {
     }
     return 0;
 }
+/* A seated player 2..N's ship in view point 1's sector, where the effect's owner is too (one stand-in per sector: view
+ * point 1's camera there is player 1's). 0.24 report, 1 Dec: as player 2, "weapons feel quieter from other ships": the
+ * other ships' muzzle flashes, impacts and short explosions near player 2 and far from player 1 in their sector were
+ * culled by player 1's distance, so their sounds never started (a shot's sound is its launch effect's element). */
+static volatile LONG64 rc_effect_policy_shared;
+static int rc_effect_shared_sector(unsigned char *owner) {
+    void *const sector=rc_view_sector58;
+    if(!sector || rc_ancestor(owner,0x58)!=sector) return 0;
+    for(unsigned k=2;k<=PILOT_SLOTS;k++) if(pslots[k].seated && pslots[k].ship && rc_ancestor(pslots[k].ship,0x58)==sector) return 1;
+    return 0;
+}
 static void *rc_effect_camera(void *unused,void *out,unsigned char *frame,unsigned char *owner) {
     InterlockedIncrement64(&rc_stub_calls[RC_EFFECT_CAMERA_CALL]);
     if(rc_policy && owner && out) {
         if(frame && rc_effect_own_ship(owner)) {memcpy(out,frame-0x80,16);InterlockedIncrement64(&rc_effect_policy_own);return out;}
         const int k=rc_object_k(owner,RC_OBJ_R12);
         void *camera=k==1?*rc_manager2_camera():k>1?*rc_k_manager_camera((unsigned)k):NULL;
+        /* view point 1's sector shared with a seated player 2..N: the effect's own position (made for every player
+         * there, as stock makes what is near its one player; the cull asks one camera, and that sector has one) */
+        if(!camera && frame && rc_effect_shared_sector(owner)) {memcpy(out,frame-0x80,16);InterlockedIncrement64(&rc_effect_policy_shared);return out;}
         if(camera) {
             __attribute__((aligned(16))) unsigned char posrot[0x40];
             memset(posrot,0,0x10);memcpy(posrot+0x10,image+RC_EFFECT_POSROT,0x30);
@@ -2256,8 +2272,8 @@ static int rc_status(char *out,size_t capacity) {
     if(n>0 && (size_t)n<capacity) {
         char early[24]="-";
         if(rc_early_tick!=UINT64_MAX) snprintf(early,sizeof(early),"%llu",(unsigned long long)rc_early_tick);
-        const int more=snprintf(out+n,capacity-(size_t)n," effect_policy=%llu/%llu/%llu sound_early=%s/%llu",(unsigned long long)rc_stub_calls[RC_EFFECT_CAMERA_CALL],
-            (unsigned long long)rc_effect_policy_own,(unsigned long long)rc_effect_policy_standin,early,(unsigned long long)rc_early_waits);
+        const int more=snprintf(out+n,capacity-(size_t)n," effect_policy=%llu/%llu/%llu/%llu sound_early=%s/%llu",(unsigned long long)rc_stub_calls[RC_EFFECT_CAMERA_CALL],
+            (unsigned long long)rc_effect_policy_own,(unsigned long long)rc_effect_policy_standin,(unsigned long long)rc_effect_policy_shared,early,(unsigned long long)rc_early_waits);
         n=more>0 && (size_t)(n+more)<capacity?n+more:-1;
     }
     return n>0 && (size_t)n<capacity?n:0;

@@ -203,9 +203,40 @@ class Setup(unittest.TestCase):
         self.assertTrue(self.setup.undo())
         self.assertEqual(self.options(self.configs[0]), '-novid')
         self.assertEqual(self.options(self.configs[1]), '-skipintro')
-        self.assertTrue(any('were changed since' in line for line in self.logs))
         self.assertEqual([self.entries(c) for c in self.configs], [{}, {}])   # the library entry gone too
         self.assertFalse(self.setup.play_wanted())
+
+    def test_the_removal_takes_out_options_and_entries_it_has_no_record_of(self):
+        """A broken or older install: X4's options start an X4 Online helper (another path, no record in steam.json) and
+        the library entry's program lies in the kit folder. undo() takes both out; the player's own text after %command%
+        stays; while Steam runs nothing is written and False says something is left."""
+        other_kit = '"C:\\Users\\x\\AppData\\Local\\X4 Online\\python\\pythonw.exe" "C:\\Users\\x\\AppData\\Local\\X4 Online\\helper.pyw"'
+        steamlib.set_launch_options(self.configs[0], other_kit + ' --steam-play %command%')
+        steamlib.set_launch_options(self.configs[1], other_kit + ' --steam-play %command% -skipintro')
+        exe = str(self.kit / 'python' / 'pythonw.exe')
+        steamlib.add_shortcut(self.configs[0], steamlib.SHORTCUT_NAME, exe, str(self.kit), '--play')
+        steamlib.add_shortcut(self.configs[0], 'Something else', 'C:\\Games\\other.exe', 'C:\\Games', '')
+        self.assertEqual(len(self.setup.leftovers()), 3)
+        self.steam[0] = True
+        self.assertFalse(self.setup.undo())
+        self.assertEqual(len(self.setup.leftovers()), 3)                  # nothing written while Steam runs
+        self.steam[0] = False
+        self.assertTrue(self.setup.undo())
+        self.assertEqual(self.setup.leftovers(), [])
+        self.assertEqual((self.options(self.configs[0]), self.options(self.configs[1])), (None, '-skipintro'))
+        self.assertEqual([e[1]['AppName'][1] for e in self.entries(self.configs[0]).values()], ['Something else'])
+        self.assertEqual(list(self.entries(self.configs[0])), ['0'])       # renumbered as Steam numbers them
+        self.assertTrue(self.setup.undo())                                # nothing left: nothing to do
+
+    def test_ours_options(self):
+        ours = '"C:\\K\\python\\pythonw.exe" "C:\\K\\helper.pyw" --steam-play %command%'
+        self.assertTrue(steamlib.ours_options(ours))
+        self.assertFalse(steamlib.ours_options('-skipintro'))
+        self.assertFalse(steamlib.ours_options(None))
+        self.assertFalse(steamlib.ours_options('"C:\\K\\helper.pyw" --play'))
+        self.assertIsNone(steamlib.without_ours(ours))
+        self.assertEqual(steamlib.without_ours(ours + ' -novid'), '-novid')
+        self.assertEqual(steamlib.without_ours('-skipintro'), '-skipintro')
 
     def test_a_kit_that_is_not_installed_never_touches_steam(self):
         (self.kit / 'kit-manifest.json').unlink()

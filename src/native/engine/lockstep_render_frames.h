@@ -339,7 +339,7 @@ static unsigned rf_boundary(tick_fn original,void *frame,unsigned char loading,c
     if(!rf_ready() || join_catching_up()) {++rf_not_ready;return wire_adaptive?adapt_frame(packet,length,reply,capacity):lookahead_frame(packet,length,reply,capacity);}
     if(wire_adaptive) {unsigned quiet=adapt_quiet_check();if(quiet) return quiet;}
     if(!lookahead_seal(stats.completed,packet,length,blob_proposal)) return 56;
-    lookahead_send(&lookahead_reports[stats.completed%LOOKAHEAD_RING],GetTickCount64());
+    lookahead_send_new(stats.completed,GetTickCount64());
     rf_interval=rf_frame_interval();
     if(!rf_estimate) rf_estimate=rf_interval/2; /* until the first frame is measured */
     rf_gap_started=GetTickCount64();rf_ft_begin=ft_begin;rf_gap_frames=0;

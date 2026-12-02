@@ -12,6 +12,7 @@ static struct {
     topr_controls k[2];double u[2][OPRED_CHANNELS],v[2][6],kick[2][6],push[2];predict_pose pose[2];
     unsigned char staged[2][PSTK_RING][PSTK_BYTES_MAX];unsigned staged_length[2][PSTK_RING];
     unsigned render_overwrite,render_throw,render_calls,render_seen[2],check_writes;float render_floats[2][32];int render_owned[2];
+    unsigned stale;float held[2][32];   /* stale: slot 1's block keeps the previous step's floats on even ticks (a highway's samples) */
 } topr;
 static unsigned char topr_ship[2][0x300],topr_respawn[0x300],topr_zone[2][16];
 static __attribute__((aligned(16))) float topr_block[2][2][32];   /* ship, bank */
@@ -113,6 +114,8 @@ static void topr_tick(uint64_t T) {
             topr_apply(&topr.k[s],&r);e->present=0;
         }
         topr_commands(s);topr_respond(s);topr_write_bank(s);topr_write_block(s);
+        if(!s && topr.stale && !(T%2)) {memcpy(topr_block[0][0],topr.held[0],sizeof(topr.held[0]));memcpy(topr_block[0][1],topr.held[1],sizeof(topr.held[1]));}
+        else if(!s) {memcpy(topr.held[0],topr_block[0][0],sizeof(topr.held[0]));memcpy(topr.held[1],topr_block[0][1],sizeof(topr.held[1]));}
     }
     for(unsigned s=0;s<2;s++) { /* capture at T */
         pstk_record r;unsigned char bytes[PSTK_BYTES_MAX];topr_script(s,T,&r);unsigned n=pstk_encode(&r,bytes);
@@ -270,6 +273,55 @@ static void test_opred_models(void) {
     memset(&c,0,sizeof(c));p1=p0;predict_exp((const double[3]){0.002,0,0},p1.r);assert(!opred_smooth(&c,&p1,&p0,lambda,20,0,0.003) && c.r[0]==0);
 }
 /* Observe on fake engine memory: both slots, then the correction policy and the reset causes. */
+/* The rate model on X4's measured shape of an angular axis (1 Dec, 9-tick delay rows): the rate steered to G u, reached at
+ * an acceleration limit with a soft start and end. It learns G on held controls, then the step; over a 9-tick horizon it
+ * beats the axis model and constant velocity, and the choice (opred_rate_use) follows the h-step scores. */
+static double topr_rate_truth(double v,double *a,double u) {
+    const double target=0.87*u,want=topr_clamp(0.35*(target-v),-0.05,0.05);
+    *a+=topr_clamp(want-*a,-0.018,0.018);
+    return v+*a;
+}
+static void test_opred_rate(void) {
+    opred_rate r;opred_rate_reset(&r);opred_axis ax;opred_axis_reset(&ax);
+    double v[3]={0,0,0},u[3][OPRED_CHANNELS],acc=0,err[3]={0,0,0};unsigned n=0;
+    memset(u,0,sizeof(u));
+    static const double plan[]={0.5,0,-1.0,0,0.25,0,1.0,0,-0.6,0};
+    for(unsigned t=0;t<6000;t++) {
+        const double cmd=plan[(t/45)%10];
+        memcpy(u[0],u[1],sizeof(u[0]));memcpy(u[1],u[2],sizeof(u[0]));u[2][0]=cmd;
+        v[0]=v[1];v[1]=v[2];v[2]=topr_rate_truth(v[1],&acc,cmd);
+        if(t>=2) {opred_rate_learn(&r,4,v[0],v[1],v[2],u[0],u[1],u[2]);opred_axis_learn(&ax,4,v[1],u[1],u[2],v[2]);}
+        if(t<3000 || !opred_rate_ready(&r) || !opred_axis_ready(&ax)) continue;
+        /* 9 ticks ahead with the controls of the next 9 ticks known (the own pending records) */
+        double vr=v[2],dv=v[2]-v[1],va=v[2],vt=v[2],at=acc,dr=0,da=0,dd=0,dt=0;
+        for(unsigned k=1;k<=9;k++) {
+            const double c=plan[((t+k)/45)%10];double uk[OPRED_CHANNELS]={0};uk[0]=c;
+            vr=opred_rate_step(&r,vr,&dv,uk);va=opred_axis_predict(&ax,va,uk);vt=topr_rate_truth(vt,&at,c);
+            dr+=vr;da+=va;dd+=v[2];dt+=vt;
+        }
+        err[0]+=(da-dt)*(da-dt);err[1]+=(dr-dt)*(dr-dt);err[2]+=(dd-dt)*(dd-dt);++n;
+    }
+    printf("own predict rate model: G=%.4g/%.4g w=%.3g/%.3g steady=%llu fitted=%llu rms 9-step rate %.4g axis %.4g dead %.4g\n",r.G[0],r.G[OPRED_CHANNELS],
+        r.w[0],r.w[1],(unsigned long long)r.steady,(unsigned long long)r.fitted,sqrt(err[1]/n),sqrt(err[0]/n),sqrt(err[2]/n));
+    assert(opred_rate_ready(&r) && fabs(r.G[0]-0.87)<0.01 && fabs(r.G[OPRED_CHANNELS])<0.01 && n>2000);
+    assert(err[1]*4<err[0] && err[1]*10<err[2]);
+    /* The step stays inside the envelope. */
+    double d=0;const double big[OPRED_CHANNELS]={50.0,0,0,0,0,0,0},next=opred_rate_step(&r,0,&d,big);
+    assert(next>0 && next<=r.envelope[0]+1e-12 && d==next);
+    /* The choice: drawn only once scored better than both the axis model and constant velocity. */
+    r.checks=OPRED_READY;r.err[0]=1.0;r.err[1]=0.5;r.err[2]=2.0;assert(opred_rate_use(&r));
+    r.err[1]=1.5;assert(!opred_rate_use(&r));
+    r.err[1]=0.5;r.err[2]=0.5;assert(!opred_rate_use(&r));
+    r.err[2]=2.0;r.checks=OPRED_READY-1;assert(!opred_rate_use(&r));
+    /* Noise without held controls: G is never fitted, never ready. */
+    opred_rate_reset(&r);unsigned seed=5;double z[OPRED_CHANNELS]={0},w2[3]={0,0,0};
+    for(unsigned t=0;t<3000;t++) {
+        seed=seed*1664525u+1013904223u;w2[0]=w2[1];w2[1]=w2[2];w2[2]=(((seed>>8)&0xffff)/65536.0-0.5)*0.2;
+        z[0]=(t%2)?0.3:-0.3;double z1[OPRED_CHANNELS]={0},z2[OPRED_CHANNELS]={0};z1[0]=-z[0];z2[0]=z[0];
+        opred_rate_learn(&r,4,w2[0],w2[1],w2[2],z2,z1,z);
+    }
+    assert(!opred_rate_ready(&r) && r.steady==0);
+}
 static void test_opred_observe(void) {
     unsigned saved_view=*(unsigned*)(image+PREDICT_VIEW_INDEX),saved_slot=stats.slot;uint64_t saved_issued=stats.issued;int saved_active=stats.active;
     unsigned char saved_bank[0xe0];memcpy(saved_bank,image+0x2f4b750,sizeof(saved_bank));unsigned char *saved_pnat=pnat_base;
@@ -301,6 +353,12 @@ static void test_opred_observe(void) {
     assert(opred_mean(&other->ang[PREDICT_MODEL])<opred_mean(&other->ang[PREDICT_DEAD]));
     char text[8192];
     assert(opred_row(text,sizeof(text)) && !strncmp(text,"tick=1200 h=3 s1=3/",19) && strstr(text," s2=3/"));
+    { /* the own slot's raw part: 7 channels; 6 rates; 6 lead; flight on; 7 ranges; states; cursor */
+        const char *raw=strstr(text," raw=");unsigned groups=0,commas=0;
+        assert(raw && !strstr(raw+1," raw="));
+        for(const char *c=raw+1;*c && *c!=' ';c++) {if(*c==';') ++groups;if(*c==',') ++commas;}
+        assert(groups==6 && commas==6+5+5+6+2);
+    }
     assert(opred_status(text,sizeof(text)) && strstr(text,"mode=observe armed=1 horizon=3 cap=10 delay=3 tau_ms=150 others=1") &&
            strstr(text," s1: own=1 samples=1200") && strstr(text,"resets=read:0,parent:0,jump:0,ship:0,dead:0") && strstr(text," lead="));
     /* A ram: a lateral kick the controls did not cause. Not fitted, no snap; the shown pose converges. */
@@ -349,6 +407,42 @@ static void test_opred_observe(void) {
 /* Present: the slot-10 pointer swap through the render RNG split's real wrapper. */
 static double topr_offset_value;
 static double topr_offset(void) {return topr_offset_value;}
+/* A superhighway (1 Dec, the user's 0.24 test: 'riding the highway looks choppy'): the own ship at a steady 10.7 km/s
+ * (357 m a step at 30 Hz) whose pose block holds the previous step's pose on every other step. Before: a jump reset on every tick
+ * the test could run, and every other step drawn without motion. Now: the stale samples are continued, no reset, the drawn
+ * ship advances by one step's motion every step; steady acceleration at that speed resets nothing; a teleport still does. */
+static void test_opred_highway(void) {
+    unsigned saved_view=*(unsigned*)(image+PREDICT_VIEW_INDEX),saved_slot=stats.slot;uint64_t saved_issued=stats.issued;int saved_active=stats.active;
+    unsigned char saved_bank[0xe0];memcpy(saved_bank,image+0x2f4b750,sizeof(saved_bank));unsigned char *saved_pnat=pnat_base;
+    topr_setup(OPRED_OBSERVE,0);
+    uint64_t T=1;
+    for(;T<=1150;T++) topr_tick(T);   /* after the scripted steering (it ends at 1100) */
+    const opred_slot *own=&opred_slots[0];
+    topr.v[0][0]=topr.v[0][1]=topr.v[0][3]=topr.v[0][4]=topr.v[0][5]=0;topr.v[0][2]=10710.0;topr.push[0]=3.0; /* about holds 10.7 km/s */
+    for(unsigned i=0;i<20;i++) topr_tick(T++);   /* the speed change itself may reset once */
+    const uint64_t jumps=own->resets[OPRED_RESET_JUMP],stale=own->stale;
+    topr.stale=1;double last=0,steps_min=1e9,steps_max=0;int have=0;
+    for(unsigned i=0;i<200;i++) {
+        topr_tick(T++);
+        const double z=own->display.p[2];
+        if(have) {const double d=z-last;if(d<steps_min) steps_min=d;if(d>steps_max) steps_max=d;}
+        last=z;have=1;
+    }
+    printf("own predict highway: stale=%llu jumps=%llu display step %.1f..%.1f m\n",(unsigned long long)(own->stale-stale),
+        (unsigned long long)(own->resets[OPRED_RESET_JUMP]-jumps),steps_min,steps_max);
+    assert(own->resets[OPRED_RESET_JUMP]==jumps && own->stale-stale>=99 && own->stale-stale<=100);
+    assert(steps_min>0.95*steps_max && steps_min>5000.0*PREDICT_DT);   /* every step one even step of motion: no step drawn standing */
+    /* Fresh samples again, then steady acceleration at that speed (60 m a step per step): no reset. */
+    topr.stale=0;for(unsigned i=0;i<10;i++) topr_tick(T++);
+    topr.push[0]=1800.0;for(unsigned i=0;i<60;i++) topr_tick(T++);
+    assert(own->resets[OPRED_RESET_JUMP]==jumps);
+    /* A teleport is still one. */
+    topr.push[0]=3.0;topr.pose[0].p[0]+=5000.0;topr_tick(T++);
+    assert(own->resets[OPRED_RESET_JUMP]==jumps+1);
+    topr_teardown();
+    *(unsigned*)(image+PREDICT_VIEW_INDEX)=saved_view;stats.slot=saved_slot;stats.issued=saved_issued;stats.active=saved_active;
+    memcpy(image+0x2f4b750,saved_bank,sizeof(saved_bank));pnat_base=saved_pnat;
+}
 static void test_opred_present(void) {
     unsigned saved_view=*(unsigned*)(image+PREDICT_VIEW_INDEX),saved_slot=stats.slot;uint64_t saved_issued=stats.issued;int saved_active=stats.active;
     int saved_mode=render_rng_mode,saved_installed=render_rng_installed;DWORD saved_ui=ui_thread;
@@ -389,6 +483,9 @@ static void test_opred_present(void) {
     }
     assert(shown>=298 && opred_present_restored==opred_present_applied && !opred_present_lost && !opred_failures && opred_check_live());
     assert(opred_present_applied>=2*297);
+    /* The own ship's drawn step per frame: one frame a step here, each about a step of its motion, none standing still. */
+    {const opred_slot *own=&opred_slots[0];
+     assert(own->frame_n>=290 && own->frame_still==0 && own->frame_max>0 && own->frame_sum>0);}
     /* A render-only frame: the same tick again, the block still S(T): drawn again; with a display offset the
      * shown pose moves on by that fraction of a step. */
     uint64_t applied=opred_present_applied;topr_offset_value=0.5;opred_display_offset=topr_offset;
@@ -490,8 +587,16 @@ static void test_opred_widths(void) {
         for(unsigned a=0;a<OPRED_AXES;a++) {p->axis[a].samples=UINT64_MAX;p->axis[a].err_model=0;p->axis[a].err_hold=1;}
         p->cmd.samples=UINT64_MAX;for(unsigned c=0;c<OPRED_CHANNELS;c++) {p->cmd.err_model[c]=0;p->cmd.err_hold[c]=1;}
     }
+    { /* the raw part of the one own slot at its widest */
+        opred_slot *p=&opred_slots[0];p->raw_valid=1;p->raw_flight=2;
+        for(unsigned c=0;c<OPRED_CHANNELS;c++) p->raw_u[c]=-1.2345678e-300;
+        for(unsigned a=0;a<OPRED_AXES;a++) p->raw_v[a]=p->raw_lead[a]=-1.2345678e-300;
+        for(unsigned r=0;r<OPRED_RANGES;r++) p->held.range[r]=-1.2345678e-30f;
+        for(unsigned c=0;c<OPRED_CURSOR;c++) p->held.cursor[c]=-1.2345678e-30f;
+    }
     int n=opred_status(status,sizeof(status)),m=opred_row(row,sizeof(row));
-    assert(n>0 && n<(int)sizeof(status) && m>0 && m<(int)sizeof(row) && strstr(status,"ready=3f7f"));
+    assert(n>0 && n<(int)sizeof(status) && m>0 && m<(int)sizeof(row) && strstr(status,"ready=3f7f") && strstr(row," raw=") &&
+           !strstr(strstr(row," raw=")+1," raw="));
     printf("own predict worst-case status %d bytes, row %d bytes\n",n,m);
     memset(opred_slots,0,sizeof(opred_slots));opred_armed=0;opred_mode=OPRED_OFF;opred_horizon=opred_cap=opred_tau_ms=0;opred_others=0;
     opred_stage="off";opred_frames=opred_last_tick=0;opred_failures=0;pilot_delay=0;
@@ -499,6 +604,6 @@ static void test_opred_widths(void) {
     opred_present_stale=opred_present_previous=opred_present_thread=0;pilot_slot_count=saved_count;
 }
 static void test_own_predict(void) {
-    test_opred_features();test_opred_models();test_opred_observe();test_opred_present();test_opred_arming();test_opred_widths();
+    test_opred_features();test_opred_models();test_opred_rate();test_opred_observe();test_opred_highway();test_opred_present();test_opred_arming();test_opred_widths();
     printf("own predict features/command and response models/observe end to end/correction policy/reset causes/present swap/arming/widths tests PASS\n");
 }

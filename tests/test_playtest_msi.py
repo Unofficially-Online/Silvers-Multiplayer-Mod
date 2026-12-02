@@ -3,6 +3,7 @@ back. Nothing is installed here; a real install was run by hand (docs/PLAYTEST.m
 import importlib.util
 import json
 import shutil
+import subprocess
 import sys
 import tempfile
 import unittest
@@ -76,6 +77,23 @@ def fake_release_kit(folder, python=True):
         release_tools.write_steam_menu = saved_menu
 
 
+class KeepSessions(unittest.TestCase):
+    def test_the_upgrades_python_sets_the_host_sessions_aside(self):
+        """KeepSessions' own code, run as the installer runs it (the property filled in) on a folder of sessions."""
+        with tempfile.TemporaryDirectory() as tmp:
+            install = Path(tmp) / 'X4 Online'
+            for name in ('host-a-2p-coop-0123abcd-n', 'host-b-3p-coop-0123abcd-n.kept', 'joined-0123456789abcdef-0123456789ab'):
+                (install / 'sessions' / name / 'overlay').mkdir(parents=True)
+            (install / 'sessions' / 'host-file').write_text('not a folder')
+            code = msi.KEEP_SESSIONS_CODE.replace('[INSTALLDIR]', str(install) + '\\')
+            subprocess.run([sys.executable, '-c', code], check=True)
+            self.assertEqual(sorted(p.name for p in (install / 'sessions').iterdir()),
+                             ['host-a-2p-coop-0123abcd-n.kept', 'host-b-3p-coop-0123abcd-n.kept', 'host-file',
+                              'joined-0123456789abcdef-0123456789ab'])
+            subprocess.run([sys.executable, '-c', msi.KEEP_SESSIONS_CODE.replace('[INSTALLDIR]', str(Path(tmp) / 'none') + '\\')],
+                           check=True)   # no install there: nothing happens
+
+
 class BundledPython(unittest.TestCase):
     def test_the_embeddable_package_is_told_where_the_launcher_is(self):
         with tempfile.TemporaryDirectory() as tmp:
@@ -134,7 +152,8 @@ class Installer(unittest.TestCase):
             self.assertEqual(directories['INSTALLDIR'], ('LocalAppDataFolder', 'X4MPPLAY|' + msi.NAME))
             shortcuts = self.rows(db, 'SELECT `Directory_`, `Target`, `WkDir` FROM `Shortcut`')
             self.assertEqual(sorted(shortcuts), [('DesktopFolder', '[INSTALLDIR]PLAY.cmd', 'INSTALLDIR'),
-                                                 ('ProgramMenuFolder', '[INSTALLDIR]PLAY.cmd', 'INSTALLDIR')])
+                                                 ('ProgramMenuFolder', '[INSTALLDIR]PLAY.cmd', 'INSTALLDIR'),
+                                                 ('ProgramMenuFolder', '[SystemFolder]msiexec.exe', '')])   # Remove ...
             actions = [row[0] for row in self.rows(db, 'SELECT `Action` FROM `InstallUISequence`')]
             self.assertNotIn('ExitDialog', actions)               # no dialog is named that the installer does not have
             self.assertEqual(self.rows(db, 'SELECT `UpgradeCode`, `ActionProperty` FROM `Upgrade`'), [(msi.UPGRADE_CODE, 'OLDPRODUCTS')])
@@ -155,21 +174,53 @@ class Installer(unittest.TestCase):
             run = '"[INSTALLDIR]python\\pythonw.exe" "[INSTALLDIR]helper.pyw"'
             self.assertEqual(self.rows(db, 'SELECT `Root`, `Key`, `Name`, `Value` FROM `Registry`'),
                              [('1', 'Software\\Microsoft\\Windows\\CurrentVersion\\Run', 'X4MultiplayerPlaytest', run + ' --quiet')])
-            self.assertEqual(sorted(self.rows(db, 'SELECT `Action`, `Type`, `Source`, `Target` FROM `CustomAction`')),
+            self.assertEqual(sorted(self.rows(db, "SELECT `Action`, `Type`, `Source`, `Target` FROM `CustomAction` WHERE `Action` <> 'StopRunning'")),
                              [('StartHelper', '226', 'INSTALLDIR', '"[WindowsFolder]explorer.exe" "[ProgramMenuFolder]' + msi.NAME + '.lnk"'),
                               ('StopHelper', '98', 'INSTALLDIR', run + ' --remove')])
+            # the stop before Windows looks for files in use (its long command line: test_the_stop_before_validation)
+            self.assertEqual(self.rows(db, "SELECT `Type`, `Source` FROM `CustomAction` WHERE `Action` = 'StopRunning'"),
+                             [('98', 'LocalAppDataFolder')])
             order = {row[0]: (row[1], int(row[2])) for row in
                      self.rows(db, 'SELECT `Action`, `Condition`, `Sequence` FROM `InstallExecuteSequence`')}
             self.assertEqual(order['StopHelper'], ('REMOVE="ALL"', 1600))
             self.assertEqual(order['StartHelper'], ('NOT REMOVE', 6650))
-            # an older kit is removed first (its helper stops, its menu entry leaves X4), then the new one is installed
-            self.assertLess(order['InstallValidate'][1], order['RemoveExistingProducts'][1])
-            self.assertLess(order['RemoveExistingProducts'][1], order['InstallInitialize'][1])
+            self.assertEqual(order['StopRunning'][0], '')                 # install, upgrade and uninstall
+            self.assertLess(order['StopRunning'][1], order['InstallValidate'][1])
+            # an older kit is removed inside the new install's transaction: a failed install puts it back
+            self.assertLess(order['InstallInitialize'][1], order['RemoveExistingProducts'][1])
+            self.assertLess(order['RemoveExistingProducts'][1], order['RemoveFiles'][1])
             self.assertLess(order['StopHelper'][1], order['RemoveFiles'][1])
             self.assertLess(order['InstallFinalize'][1], order['StartHelper'][1])
+            properties = dict(self.rows(db, 'SELECT `Property`, `Value` FROM `Property`'))
+            self.assertEqual(properties['MSIRESTARTMANAGERCONTROL'], 'Disable')
             shortcuts = self.rows(db, 'SELECT `Directory_`, `Target`, `Arguments` FROM `Shortcut`')
-            self.assertEqual(shortcuts, [('ProgramMenuFolder', '[INSTALLDIR]python\\pythonw.exe', '"[INSTALLDIR]helper.pyw"')])
+            self.assertEqual(sorted(shortcuts), [('ProgramMenuFolder', '[INSTALLDIR]python\\pythonw.exe', '"[INSTALLDIR]helper.pyw"'),
+                                                 ('ProgramMenuFolder', '[SystemFolder]msiexec.exe', '/x [ProductCode]')])
+            # every installed folder is emptied before the install writes and at the removal; __pycache__ goes too
+            removed = self.rows(db, 'SELECT `FileName`, `DirProperty`, `InstallMode` FROM `RemoveFile`')
+            self.assertIn(('*', 'INSTALLDIR', '3'), removed)
+            caches = dict(self.rows(db, "SELECT `Directory`, `Directory_Parent` FROM `Directory` WHERE `DefaultDir` = 'PYCACHE|__pycache__'"))
+            self.assertEqual(len(caches), 1)                                # repo\tools holds x4ls.py
+            (cache, parent), = caches.items()
+            self.assertIn(('*', cache, '3'), removed)
+            self.assertIn(('', cache, '3'), removed)                         # the folder itself
+            self.assertFalse(any(d.startswith('repo') and d.endswith('local') for _, d, _ in removed))
             del db
+
+    def test_the_stop_before_validation(self):
+        """StopRunning's command: Windows PowerShell with the script base64-encoded (no brackets or braces for MSI's
+        formatted text to read), the kit folder's name in it, the helper's own --stop first, then a hard stop."""
+        import base64
+        command = msi.stop_command('X4 Online')
+        prefix = '"[SystemFolder]WindowsPowerShell\\v1.0\\powershell.exe" -NoProfile -NonInteractive -ExecutionPolicy Bypass -WindowStyle Hidden -EncodedCommand '
+        self.assertTrue(command.startswith(prefix))
+        encoded = command[len(prefix):]
+        self.assertNotRegex(encoded, r'[\[\]{}\s]')
+        script = base64.b64decode(encoded).decode('utf-16-le')
+        self.assertIn("Join-Path (Get-Location).Path 'X4 Online'", script)
+        self.assertLess(script.index("'--stop'"), script.index('Stop-Process'))
+        self.assertIn("Contains($k+'helper.pyw')", script)
+        self.assertTrue(script.endswith('exit 0'))
 
     def test_a_release_kit_becomes_x4_online(self):
         with tempfile.TemporaryDirectory() as tmp:
@@ -197,18 +248,28 @@ class Installer(unittest.TestCase):
             self.assertEqual(sorted(self.rows(db, 'SELECT `Directory_`, `Name`, `Target`, `Arguments` FROM `Shortcut`')),
                              [('DesktopFolder', 'X4ONLINE|X4 Online', pythonw, '"[INSTALLDIR]helper.pyw" --play'),   # zero restarts
                               ('INSTALLDIR', 'X4FIRST|X4 Online (first start)', pythonw, '"[INSTALLDIR]helper.pyw" --play --first'),
+                              ('ProgramMenuFolder', 'X4ONFIX|X4 Online (repair Steam Play)', pythonw, '"[INSTALLDIR]helper.pyw" --fix-steam'),
                               ('ProgramMenuFolder', 'X4ONLINE|X4 Online', pythonw, '"[INSTALLDIR]helper.pyw"'),
                               ('ProgramMenuFolder', 'X4ONPLAY|X4 Online (play)', pythonw, '"[INSTALLDIR]helper.pyw" --play'),
+                              ('ProgramMenuFolder', 'X4ONREM|Remove X4 Online', '[SystemFolder]msiexec.exe', '/x [ProductCode]'),
                               ('ProgramMenuFolder', 'X4ONSEC|X4 Online (second window)', pythonw, '"[INSTALLDIR]second.pyw"')])
-            self.assertEqual(sorted(self.rows(db, 'SELECT `Action`, `Target` FROM `CustomAction`')),
-                             [('StartHelper', '"[WindowsFolder]explorer.exe" "[ProgramMenuFolder]X4 Online.lnk"'),
+            keep = '"[INSTALLDIR]python\\pythonw.exe" -c "' + msi.KEEP_SESSIONS_CODE + '"'
+            self.assertEqual(sorted(self.rows(db, "SELECT `Action`, `Target` FROM `CustomAction` WHERE `Action` <> 'StopRunning'")),
+                             [('KeepSessions', keep),
+                              ('StartHelper', '"[WindowsFolder]explorer.exe" "[ProgramMenuFolder]X4 Online.lnk"'),
                               ('StartPlay', '"[WindowsFolder]explorer.exe" "[INSTALLDIR]X4 Online (first start).lnk"'),
                               ('StopHelper', run + ' --remove'),
-                              ('UninstallHelper', run + ' --remove --uninstall')])
+                              ('UninstallHelper', run + ' --remove --uninstall --ui [UILevel]')])
             sequence = dict((action, condition) for action, condition in
                             self.rows(db, 'SELECT `Action`, `Condition` FROM `InstallExecuteSequence`'))
             self.assertEqual((sequence['StopHelper'], sequence['UninstallHelper'], sequence['StartPlay']),
                              ('REMOVE="ALL" AND UPGRADINGPRODUCTCODE', 'REMOVE="ALL" AND NOT UPGRADINGPRODUCTCODE', 'NOT REMOVE AND UILevel > 3'))   # no X4 from a silent install
+            # an upgrade sets the installed release's kept host sessions aside before its removal deletes them
+            numbers = dict(self.rows(db, 'SELECT `Action`, `Sequence` FROM `InstallExecuteSequence`'))
+            self.assertEqual(sequence['KeepSessions'], 'OLDPRODUCTS AND NOT REMOVE')
+            self.assertLess(int(numbers['FindRelatedProducts']), int(numbers['KeepSessions']))
+            self.assertLess(int(numbers['KeepSessions']), int(numbers['RemoveExistingProducts']))
+            self.assertFalse(set('[]{}') & set(msi.KEEP_SESSIONS_CODE.replace('[INSTALLDIR]', '')))   # one property, nothing else
             names = sorted(name.split('|')[-1] for (name,) in self.rows(db, 'SELECT `FileName` FROM `File`'))
             self.assertIn('release.json', names)
             self.assertIn('master.json', names)
@@ -280,6 +341,23 @@ class Installer(unittest.TestCase):
             with self.assertRaises(SystemExit):
                 msi.build(tmp, Path(tmp) / 'x.msi')
 
+
+
+class RepairScript(unittest.TestCase):
+    """tools/X4-Online-repair.cmd, the release asset for a broken install: one file that cmd starts and PowerShell runs
+    (no Python, no kit file needed). Run live on the Windows laptop (docs/NETPLAY.md); here its shape only."""
+
+    def test_the_repair_script(self):
+        text = (ROOT / 'tools' / 'X4-Online-repair.cmd').read_text(encoding='utf-8')
+        self.assertTrue(text.startswith('<# :'))                         # cmd: a label; PowerShell: a comment
+        batch, _, script = text.partition('\n#>')
+        self.assertIn('powershell -NoProfile -ExecutionPolicy Bypass', batch)
+        self.assertIn('exit /b', batch)
+        self.assertIn('--steam-play', script)                            # only X4 Online's launch options
+        self.assertIn("'{8D3B6E2A-41C7-4F95-A0E8-6B19C2D74F31}'", script)   # the release's upgrade code
+        self.assertIn(msi.RELEASE_UPGRADE_CODE, script)
+        self.assertIn('x4online_menu', script)
+        self.assertIn('Copy-Item tools\\X4-Online-repair.cmd', (ROOT / '.github' / 'workflows' / 'release.yml').read_text(encoding='utf-8'))
 
 
 class ReleaseVersions(unittest.TestCase):

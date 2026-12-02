@@ -168,11 +168,11 @@ class FlowCase(unittest.TestCase):
         self.folder.cleanup()
 
     def flow(self, name, net, master_url='http://master.example.org:47100', host_files=None, own=None, release=None,
-             starts=None, base_start=''):
+             starts=None, base_start='', auto_start=True):
         kit = netkit.Kit(fakes.release_kit(self.root / name / 'kit', release=release or self.RELEASE))
         backend = fakes.FakeBackend(self.root / name / 'work', host_files=host_files, own=own, starts=starts)
         config = netplay.FlowConfig(kit=kit, release=kit.release, master_url=master_url, port=self.port, load_wait=20,
-                                    base_start=base_start)
+                                    base_start=base_start, auto_start=auto_start)   # a rig's host: a full game starts
         logs = []
         flow = netplay.Flow(config, backend, net=net, log=logs.append)
         flow.logs = logs
@@ -398,6 +398,108 @@ class SameDlcs(FlowCase):
         self.assertIn('Another version of Kingdom End', joiner.state.lines[0])
 
 
+class Steps(unittest.TestCase):
+    def test_a_step_sender_tells_the_latest_step_and_an_older_master_turns_it_off(self):
+        sent, clock = [], [100.0]
+        sender = netplay.StepSender(sent.append, inline=True, clock=lambda: clock[0], log=lambda line: None)
+        sender.put('download', 0.1, (1, 10))
+        sender.put('download', 0.2, (2, 10))                         # the same step moving on: held back a moment
+        sender.put('overlay')                                         # another step: at once
+        clock[0] += 2
+        sender.put('overlay', 0.5)
+        self.assertEqual(sent, [{'what': 'download', 'done': 0.1, 'bytes': [1, 10]}, {'what': 'overlay'},
+                                {'what': 'overlay', 'done': 0.5}])
+        sender.put('dance')                                           # not a step: nothing
+        self.assertEqual(len(sent), 3)
+
+        class Old(Exception):
+            code, status = 'not_found', 404
+
+        def refuse(step):
+            raise Old()
+        old = netplay.StepSender(refuse, errors=(Old,), inline=True, log=lambda line: None)
+        old.put('download', 0.1)
+        self.assertTrue(old.off)
+        threaded = []
+        sender = netplay.StepSender(threaded.append, every=0.05)
+        sender.put('x4')
+        sender.put('ready')
+        sender.stop()
+        self.assertEqual(threaded[-1], {'what': 'ready'})            # the last step goes out at the end
+
+    def test_rows_take_the_step_and_the_away_players(self):
+        answer = {'players': [{'slot': 1, 'ready': True, 'host': True, 'step': {'what': 'ready'}},
+                              {'slot': 2, 'ready': False, 'step': {'what': 'download', 'done': 0.4, 'bytes': [4, 10], 'age_s': 7}},
+                              {'slot': 3, 'ready': False, 'step': {'what': 'nonsense'}}],
+                  'away': [{'slot': 4, 'step': {'what': 'error', 'why': 'x' * 200}}, {'slot': 'x'}]}
+        rows = netplay.player_rows(answer)
+        self.assertNotIn('step', rows[0])                              # the host has no step
+        self.assertEqual(rows[1]['step'], {'what': 'download', 'done': 0.4, 'bytes': [4, 10], 'age_s': 7})
+        self.assertNotIn('step', rows[2])                              # an unknown step: "Getting ready"
+        away = netplay.away_rows(answer)
+        self.assertEqual([(row['slot'], len(row['step']['why'])) for row in away], [(4, netplay.STEP_WHY_MAX)])
+
+
+class HostStarts(FlowCase):
+    """1 Dec: a full game waits for the host's Start (the page's Start the game); the joiners' steps on its page."""
+
+    def test_a_full_game_waits_for_the_hosts_start(self):
+        master = fakes.FakeMaster()
+        host = self.flow('host', fakes.network(master, fakes.FakeNat(reachable=False)), host_files=self.session_files(2),
+                         auto_start=False)
+        host.request('HOST|1|2|Friday')
+        self.wait_phase(host, 'hosting')
+        joiner = self.flow('joiner', fakes.network(master))
+        joiner.request('JOINCODE|k7qx3fna')
+        self.assertTrue(fakes.wait_for(lambda: self.fields(host).get('can_start') is True, 20), host.state.lines)
+        self.assertIn('Every player is ready: Start the game when you are.', host.state.lines)
+        self.assertTrue(fakes.wait_for(lambda: 'Waiting for the host to start.' in joiner.state.lines, 10), joiner.state.lines)
+        time.sleep(0.5)
+        self.assertEqual(master.called('start'), [])                    # full and ready: nothing starts by itself
+        self.assertIsNone(host.take_start(timeout=0.3))
+        self.assertEqual(self.fields(host)['players'][1]['step']['what'], 'ready')   # the joiner's step, told to the master
+        whats = [call[1][2]['what'] for call in master.called('step')]
+        self.assertIn('download', whats)
+        self.assertIn('overlay', whats)
+        self.assertEqual(whats[-1], 'ready')
+        host.request('START')                                           # the host's Start
+        self.assertIsNotNone(host.take_start(timeout=10))
+        self.assertIsNotNone(joiner.take_start(timeout=10))
+
+    def test_a_lan_game_waits_for_the_hosts_start_too(self):
+        master = fakes.FakeMaster(reachable=False)
+        host = self.flow('host', fakes.network(master), host_files=self.session_files(2), auto_start=False)
+        host.request('HOST|0|2|')
+        self.wait_phase(host, 'hosting')
+        invite = self.fields(host)['code']
+        address, _port, _token = lobby.parse_invite(invite)
+        joiner = self.flow('joiner', fakes.network(fakes.FakeMaster(reachable=False)))
+        joiner.backend.clipboard = invite.replace(address, '127.0.0.1')
+        joiner.request('JOIN')
+        self.assertTrue(fakes.wait_for(lambda: self.fields(host).get('can_start') is True, 20), host.state.lines)
+        rows = self.fields(host)['players']
+        self.assertEqual(rows[1]['step']['what'], 'ready')               # the joiner's {'step': ...} lines
+        self.assertIsNone(host.take_start(timeout=0.5))
+        host.request('START')
+        self.assertIsNotNone(host.take_start(timeout=10))
+        self.assertIsNotNone(joiner.take_start(timeout=10))
+
+    def test_a_failed_join_says_why_on_the_hosts_page(self):
+        master = fakes.FakeMaster()
+        host = self.flow('host', fakes.network(master, fakes.FakeNat(reachable=False)), host_files=self.session_files(2),
+                         auto_start=False)
+        host.request('HOST|1|2|Friday')
+        self.wait_phase(host, 'hosting')
+        joiner = self.flow('joiner', fakes.network(master))
+        joiner.backend.install_session = mock.Mock(side_effect=netplay.JobFailed('X4 did not start with the session.'))
+        joiner.request('JOINCODE|k7qx3fna')
+        self.wait_phase(joiner, 'error', 20)
+        self.assertTrue(fakes.wait_for(lambda: self.fields(host).get('away'), 10), self.fields(host))
+        away = self.fields(host)['away'][0]
+        self.assertEqual((away['slot'], away['step']['what'], away['step']['why']),
+                         (2, 'error', 'X4 did not start with the session.'))
+
+
 class JoinWithMaster(FlowCase):
     def hosted(self, players=2, reachable=False, public=True):
         master = fakes.FakeMaster()
@@ -494,7 +596,8 @@ class JoinWithMaster(FlowCase):
         joiner.request('JOINCODE|K7QX-3FNA')
         self.wait_phase(joiner, 'waiting', 20)
         self.assertTrue(fakes.wait_for(lambda: len(self.fields(joiner).get('players') or []) == 2), self.fields(joiner))
-        self.assertEqual(self.fields(joiner)['players'][1], {'slot': 2, 'ready': True, 'host': False})
+        self.assertEqual(self.fields(joiner)['players'][1], {'slot': 2, 'ready': True, 'host': False,
+                                                            'step': {'what': 'ready', 'age_s': 0}})
         joiner.request('CANCEL')
         self.assertEqual(joiner.state.phase, 'idle')
         self.assertTrue(fakes.wait_for(lambda: len(master.called('leave')) == 1))

@@ -47,6 +47,10 @@ class MasterLimits:
     relay_ready_s: float = 10              # a relay that is not listening this long after its start has failed
     idle_end: int = 420                    # serve's: a relay without a step for this long is over (the load takes minutes)
     idle_left: int = 60                    # ... once it has stepped: every player has left
+    reports_per_hour: float = 12           # problem reports per IP (the automatic ones after each game, and by hand)
+    reports_burst: float = 4
+    global_reports_per_hour: float = 240   # ... for the whole server
+    reports_bytes_max: int = 4 << 30       # every stored report together (data/reports; kept across restarts)
 
 
 class TokenBucket:
