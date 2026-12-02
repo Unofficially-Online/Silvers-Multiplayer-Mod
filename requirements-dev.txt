@@ -8,3 +8,6 @@ pefile==2024.8.26
 pyelftools==0.33
 # The release check (tools/dev/release_check.py) finds runs, suites and lock owners by their processes; its tests need it.
 psutil==7.2.2
+# The render parity tests (tests/test_render_parity.py) measure screenshots: brightness histograms and noise.
+numpy==2.3.5
+Pillow==12.3.0
