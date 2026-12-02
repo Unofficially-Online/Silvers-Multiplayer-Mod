@@ -172,7 +172,7 @@ static int phelm_post(unsigned char *npc,int kind,double now) {
     memcpy(category.u.buf,phelm_names[0].text,15);category.size=15;category.capacity=15;
     name.u.text=text;name.size=strlen(text);name.capacity=0x1f;
     unsigned char *config=NULL;
-    if(!read_local(pnat_base+PHELM_CONFIG,&config,8) || !config) return phelm_fail("helm_config");
+    if(!read_local(X4B(pnat_base,PHELM_CONFIG),&config,8) || !config) return phelm_fail("helm_config");
     void **found=phelm_fn.param(config+PHELM_PARAMS,&category,&name);
     if(!found || !*found) return phelm_fail("helm_parameter");
     void *event=phelm_fn.allocate(PHELM_EVENT_SIZE,0,0,0,0x10);
@@ -247,7 +247,7 @@ static void phelm_stand(unsigned k) {
     if(!phelm_armed || k<2 || k>PILOT_SLOTS) return;
     pslot_slot *s=&pslots[k];int position=0,pilot=0,fault=0;void *npc=NULL;
     if(pstk_scope_slot!=k || !s->ship || !s->player) {phelm_fail("helm_scope");return;}
-    if(!read_local(s->player+PFSLOT_POSITION,&position,4) || !read_local(pnat_base+PSLOT_PILOT_POSITION,&pilot,4) || !pilot || position!=pilot) return;
+    if(!read_local(s->player+PFSLOT_POSITION,&position,4) || !read_local(X4B(pnat_base,PSLOT_PILOT_POSITION),&pilot,4) || !pilot || position!=pilot) return;
     __try {if(phelm_is(s->ship,PHELM_SHIP_CLASS)) phelm_fn.aipilot(s->ship,&npc);}
     __except(GetExceptionCode()==EXCEPTION_ACCESS_VIOLATION?EXCEPTION_EXECUTE_HANDLER:EXCEPTION_CONTINUE_SEARCH) {fault=1;}
     if(fault) {phelm_fail("helm_fault");return;}
@@ -258,21 +258,21 @@ static int phelm_pins(void) {
     if(!phelm_pins_checked) {
         int ok=1;
         for(unsigned i=0;ok && i<PHELM_PIN_COUNT;i++)
-            if(!(ok=hash_ok(image+phelm_pin_table[i].rva,phelm_pin_table[i].size,phelm_pin_table[i].sha))) pin_failed_rva=phelm_pin_table[i].rva;
+            if(!(ok=hash_ok(X4P(phelm_pin_table[i].rva),phelm_pin_table[i].size,phelm_pin_table[i].sha))) pin_failed_rva=phelm_pin_table[i].rva;
         for(unsigned i=0;ok && i<sizeof(phelm_names)/sizeof(*phelm_names);i++)
-            if(!(ok=!memcmp(image+phelm_names[i].at,phelm_names[i].text,strlen(phelm_names[i].text)+1))) pin_failed_rva=phelm_names[i].at;
+            if(!(ok=!memcmp(X4P(phelm_names[i].at),phelm_names[i].text,strlen(phelm_names[i].text)+1))) pin_failed_rva=phelm_names[i].at;
         phelm_pins_checked=ok?1:-1;
     }
     return phelm_pins_checked==1;
 }
 static void phelm_use_image(void) {
-    phelm_fn.occupant=(void**(*)(void*,void**,int))(image+PHELM_OCCUPANT);
-    phelm_fn.room_occupant=(void**(*)(void*,void**,int))(image+PHELM_ROOM_OCCUPANT);phelm_fn.aipilot=(void**(*)(void*,void**))(image+PHELM_AIPILOT);
-    phelm_fn.at_work=(unsigned char(*)(void*))(image+PHELM_AT_WORK);phelm_fn.other_post=(unsigned char(*)(void*))(image+PHELM_OTHER_POST);
-    phelm_fn.param=(void**(*)(void*,const void*,const void*))(image+PHELM_PARAM);phelm_fn.value=(void**(*)(void**,const void*))(image+PHELM_VALUE);
-    phelm_fn.signal=(void*(*)(void*,void**,void**,void**))(image+PHELM_SIGNAL);
-    phelm_fn.allocate=(void*(*)(size_t,uintptr_t,uintptr_t,uintptr_t,unsigned))(image+PHELM_ALLOCATE);
-    phelm_fn.post=(void(*)(void*,void*,double,unsigned char))(image+PHELM_POST);
+    phelm_fn.occupant=(void**(*)(void*,void**,int))(X4P(PHELM_OCCUPANT));
+    phelm_fn.room_occupant=(void**(*)(void*,void**,int))(X4P(PHELM_ROOM_OCCUPANT));phelm_fn.aipilot=(void**(*)(void*,void**))(X4P(PHELM_AIPILOT));
+    phelm_fn.at_work=(unsigned char(*)(void*))(X4P(PHELM_AT_WORK));phelm_fn.other_post=(unsigned char(*)(void*))(X4P(PHELM_OTHER_POST));
+    phelm_fn.param=(void**(*)(void*,const void*,const void*))(X4P(PHELM_PARAM));phelm_fn.value=(void**(*)(void**,const void*))(X4P(PHELM_VALUE));
+    phelm_fn.signal=(void*(*)(void*,void**,void**,void**))(X4P(PHELM_SIGNAL));
+    phelm_fn.allocate=(void*(*)(size_t,uintptr_t,uintptr_t,uintptr_t,unsigned))(X4P(PHELM_ALLOCATE));
+    phelm_fn.post=(void(*)(void*,void*,double,unsigned char))(X4P(PHELM_POST));
 }
 static int phelm_arm_using(void) {
     if(phelm_armed) return 1;

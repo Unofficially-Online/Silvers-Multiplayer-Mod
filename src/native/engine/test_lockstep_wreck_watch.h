@@ -2,7 +2,7 @@
 static __declspec(align(16)) unsigned char test_ww_object[0x300],test_ww_nav[0x100],test_ww_ldc[0xc0],test_ww_ldc2[0xc0],test_ww_table[0x10],test_ww_record[0x80];
 static void *test_ww_lookup(uint64_t runtime) {return runtime==0x6c6ad?test_ww_object:NULL;}
 static void test_ww_fill_ldc(unsigned char *ctrl,unsigned char seed) {
-    memset(ctrl,0,0xc0);void *vt=image+WRECK_LDC_VTABLE;memcpy(ctrl,&vt,8);
+    memset(ctrl,0,0xc0);void *vt=X4P(WRECK_LDC_VTABLE);memcpy(ctrl,&vt,8);
     for(unsigned i=0x20;i<0xa9;i++) ctrl[i]=(unsigned char)(seed+i);
     void *table=test_ww_table;memcpy(ctrl+0x10,&table,8);
 }
@@ -19,7 +19,7 @@ static void test_wreck_watch(void) {
     assert(state[0]==0x20 && state[0x3f]==0x5f && state[0x40]==0x60 && state[0x47]==0x67 && state[0x48]==0x80 && state[0x67]==0x9f);
     assert(state[0x68]==0xa0 && state[0x6f]==0xa7 && state[0x70]==0xa8);
     assert(wreck_vbase_of(test_ww_ldc)==test_ww_ldc+0xb8 && !wreck_vbase_of(NULL));
-    memset(test_ww_nav,0,sizeof(test_ww_nav));void *vt=image+MOTION_WATCH_NAV_VTABLE;memcpy(test_ww_nav,&vt,8);
+    memset(test_ww_nav,0,sizeof(test_ww_nav));void *vt=X4P(MOTION_WATCH_NAV_VTABLE);memcpy(test_ww_nav,&vt,8);
     assert(!wreck_is_ldc(test_ww_nav) && !wreck_is_ldc(NULL) && !wreck_state(NULL,state) && !state[0]);
     /* Frame rows: a changed controller once, an LDC every frame; the physics record's velocities and delta. */
     static wreck_row_t ring[8];wreck_row_t *saved_ring=wreck_ring;LONG64 saved_rows=wreck_rows;
@@ -77,12 +77,12 @@ static void test_wreck_watch(void) {
     wreck_armed=0;stats.issued=0;
     assert(!wreck_pins() && !wreck_arm());
     motion_watch_armed=0;assert(!wreck_arm());motion_watch_armed=prior_armed;
-    for(unsigned k=0;k<WRECK_ENTRIES;k++) *(void**)(image+wreck_entries[k].entry)=image+wreck_entries[k].target;
+    for(unsigned k=0;k<WRECK_ENTRIES;k++) *(void**)(X4P(wreck_entries[k].entry))=X4P(wreck_entries[k].target);
     for(unsigned k=0;k<WRECK_ENTRIES;k++) {assert(wreck_swap(k,wreck_original(k),wreck_hook(k)));wreck_swapped|=1u<<k;}
-    assert(wreck_owned());*(void**)(image+wreck_entries[2].entry)=(void*)0x1234;assert(!wreck_owned());
-    *(void**)(image+wreck_entries[2].entry)=wreck_hook(2);assert(wreck_owned());
+    assert(wreck_owned());*(void**)(X4P(wreck_entries[2].entry))=(void*)0x1234;assert(!wreck_owned());
+    *(void**)(X4P(wreck_entries[2].entry))=wreck_hook(2);assert(wreck_owned());
     wreck_restore();assert(!wreck_swapped && wreck_owned());
-    for(unsigned k=0;k<WRECK_ENTRIES;k++) {assert(*(void**)(image+wreck_entries[k].entry)==wreck_original(k));*(void**)(image+wreck_entries[k].entry)=NULL;}
+    for(unsigned k=0;k<WRECK_ENTRIES;k++) {assert(*(void**)(X4P(wreck_entries[k].entry))==wreck_original(k));*(void**)(X4P(wreck_entries[k].entry))=NULL;}
     wreck_ring=saved_ring;wreck_rows=saved_rows;wreck_write_ring=saved_writes;wreck_writes=saved_count;wreck_armed=0;
     memset((void*)wreck_object,0,sizeof(wreck_object));memset((void*)wreck_ctrl,0,sizeof(wreck_ctrl));memset((void*)wreck_vbase,0,sizeof(wreck_vbase));
     memset(wreck_seq,0,sizeof(wreck_seq));
@@ -99,21 +99,21 @@ static void test_wreck_watch_native_image(const char *path) {
         IMAGE_SECTION_HEADER section;assert(fread(&section,1,sizeof(section),file)==sizeof(section));long next=ftell(file);
         if(section.SizeOfRawData) {
             assert(!fseek(file,section.PointerToRawData,SEEK_SET));
-            assert(fread(image+section.VirtualAddress,1,section.SizeOfRawData,file)==section.SizeOfRawData);
+            assert(fread((image+section.VirtualAddress),1,section.SizeOfRawData,file)==section.SizeOfRawData);
         }
         assert(!fseek(file,next,SEEK_SET));
     }
     fclose(file);
     /* Each entry holds its target (unrelocated file image: absolute VAs), the targets and the LDC layout are pinned. */
-    for(unsigned k=0;k<WRECK_ENTRIES;k++) assert(*(uint64_t*)(image+wreck_entries[k].entry)==0x140000000ULL+wreck_entries[k].target);
+    for(unsigned k=0;k<WRECK_ENTRIES;k++) assert(*(uint64_t*)(X4P(wreck_entries[k].entry))==0x140000000ULL+x4_rva(wreck_entries[k].target));
     assert(wreck_pins());
-    image[0xe23e10]^=1;assert(!wreck_pins());image[0xe23e10]^=1;
-    image[WRECK_LAYOUT+0x80]^=1;assert(!wreck_pins());image[WRECK_LAYOUT+0x80]^=1;assert(wreck_pins());
+    X4P(0xe23e10)[0]^=1;assert(!wreck_pins());X4P(0xe23e10)[0]^=1;
+    X4P(WRECK_LAYOUT+0x80)[0]^=1;assert(!wreck_pins());X4P(WRECK_LAYOUT+0x80)[0]^=1;assert(wreck_pins());
     /* The LDC's GetVelocity reads the fields the rows print: +0x60 start, +0xa0 duration, +0x80/+0x90 velocities, +0xa8 flag. */
     static const unsigned char start[5]={0xf2,0x0f,0x10,0x59,0x60},duration[8]={0xf2,0x0f,0x10,0x89,0xa0,0x00,0x00,0x00};
-    assert(!memcmp(image+WRECK_LAYOUT,start,5) && !memcmp(image+WRECK_LAYOUT+0x15,duration,8));
+    assert(!memcmp(X4P(WRECK_LAYOUT),start,5) && !memcmp(X4P(WRECK_LAYOUT)+0x15,duration,8));
     /* The LDC's vtable and its virtual base's (RTTI complete object locators at -8). */
-    assert(*(uint64_t*)(image+WRECK_LDC_VTABLE-8)==0x140000000ULL+0x2d4bfe8u && *(uint64_t*)(image+WRECK_LDC_VBASE-8)==0x140000000ULL+0x2d4c060u);
+    assert(*(uint64_t*)(X4P(WRECK_LDC_VTABLE)-8)==0x140000000ULL+x4_rva(0x2d4bfe8u) && *(uint64_t*)(X4P(WRECK_LDC_VBASE)-8)==0x140000000ULL+x4_rva(0x2d4c060u));
     VirtualFree(image,0,MEM_RELEASE);image=prior;
     printf("wreck watch native image pins PASS\n");
 }

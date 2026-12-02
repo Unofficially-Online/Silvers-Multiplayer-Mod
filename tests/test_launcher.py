@@ -209,9 +209,30 @@ class Views(unittest.TestCase):
         self.assertEqual([str(p) for p in game.library_paths(vdf)], ['C:\\Program Files (x86)\\Steam', 'F:\\SteamLibrary'])
 
     def test_pin_matches_gate_source(self):
+        # Every build the launcher accepts is one the gate's generated table accepts, with the same size, SHA-256 and
+        # numbers (both are written by tools/dev/x4_build_table.py), and X4 9.00 comes first (the build the sources name).
+        table = (ROOT / 'src/native/engine/lockstep_build_table.h').read_text()
         gate = (ROOT / 'src/native/engine/lockstep_gate.c').read_text()
-        self.assertIn(f'#define EXE_SHA "{game.EXE_SHA256}"', gate)
-        self.assertIn(f'size.QuadPart!={game.EXE_SIZE}', gate)
+        self.assertIn('#define EXE_SHA (x4_builds[x4_build].sha256)', gate)
+        self.assertIn('size.QuadPart!=x4_builds[x4_build].size', gate)
+        rows = re.findall(r'\{"([^"]+)",(\d+)u,(\d+)u,(\d+)ull,"([0-9a-f]{64})",0x([0-9a-f]{8})u,', table)
+        self.assertEqual([(n, int(num), int(st), int(sz), sha, int(ts, 16)) for n, num, st, sz, sha, ts in rows],
+                         [(b['name'], b['number'], b['steam'], b['size'], b['sha256'], b['timestamp']) for b in game.BUILDS])
+        self.assertEqual((game.EXE_SIZE, game.EXE_SHA256), (55412768, '19750a6563889a970f434b5566eb396c6b2dc29ff814bd3e336f838176ad6891'))
+
+    def test_exe_build_and_refusal(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            exe = Path(tmp) / 'X4.exe'
+            exe.write_bytes(b'\0' * 64)
+            self.assertIsNone(game.exe_build(exe))
+            with self.assertRaisesRegex(SystemExit, 'not an X4 build the gate accepts'):
+                game.verify_exe(tmp)
+        old, new = (game.build_name(b) for b in game.BUILDS[:2])
+        self.assertIsNone(game.build_refusal(new, new))
+        self.assertIsNone(game.build_refusal(old, None))          # a launcher from before 2 Dec ran 9.00 only
+        self.assertIsNone(game.build_refusal(None, new))          # a host that has no X4 of its own refuses nobody here
+        self.assertIn('every player needs the same X4 build', game.build_refusal(new, None))
+        self.assertIn('Steam build 23660954', game.build_refusal(new, old))
 
 
 class Session(unittest.TestCase):

@@ -112,7 +112,7 @@ static uint64_t iorder_ties_in(const uint32_t *begin,const uint32_t *end,const u
     return ties;
 }
 static void iorder_sort(uint32_t *begin,uint32_t *end,void *manager) {
-    iorder_sort_fn original=iorder_original?iorder_original:(iorder_sort_fn)(void *)(image+IORDER_SORT);
+    iorder_sort_fn original=iorder_original?iorder_original:(iorder_sort_fn)(void *)(X4P(IORDER_SORT));
     const int rekey=iorder_rekey && end>begin+1;
     if(rekey) {
         ++iorder_sorts;iorder_constraints+=(uint64_t)(end-begin);
@@ -139,35 +139,35 @@ static unsigned iorder_trace_actor(const unsigned char *body) {
     }
     return 0;
 }
-static int32_t iorder_rel_to(const void *target) {return (int32_t)((intptr_t)target-(intptr_t)(image+IORDER_SITE+5));}
+static int32_t iorder_rel_to(const void *target) {return (int32_t)((intptr_t)target-(intptr_t)(X4P(IORDER_SITE)+5));}
 /* 0 original, 1 ours, -1 anything else. */
 static int iorder_call_state(void) {
     unsigned char now[5];int32_t d;
-    if(!read_local(image+IORDER_SITE,now,5) || now[0]!=0xe8) return -1;
+    if(!read_local(X4P(IORDER_SITE),now,5) || now[0]!=0xe8) return -1;
     memcpy(&d,now+1,4);
-    if(d==iorder_rel_to(image+IORDER_SORT)) return 0;
+    if(d==iorder_rel_to(X4P(IORDER_SORT))) return 0;
     return iorder_stub && d==iorder_rel_to(iorder_stub)?1:-1;
 }
 static int iorder_pins_ok(void) {
     static unsigned char copy[0x80];
     for(unsigned p=0;p<sizeof(iorder_pins)/sizeof(*iorder_pins);p++) {
         const unsigned rva=iorder_pins[p].rva,size=iorder_pins[p].size;
-        if(size>sizeof(copy) || !read_local(image+rva,copy,size)) return 0;
+        if(size>sizeof(copy) || !read_local(X4P(rva),copy,size)) return 0;
         if(IORDER_SITE>=rva && IORDER_SITE+5<=rva+size) {
             if(iorder_call_state()<0) return 0;
-            const int32_t d=iorder_rel_to(image+IORDER_SORT);memcpy(copy+(IORDER_SITE-rva)+1,&d,4);
+            const int32_t d=iorder_rel_to(X4P(IORDER_SORT));memcpy(copy+(IORDER_SITE-rva)+1,&d,4);
         }
         if(!hash_ok(copy,size,iorder_pins[p].sha)) return 0;
     }
     return 1;
 }
 static unsigned char *iorder_alloc_near(void) {
-    const uintptr_t at=(uintptr_t)(image+IORDER_SITE)&~(uintptr_t)65535;
+    const uintptr_t at=(uintptr_t)(X4P(IORDER_SITE))&~(uintptr_t)65535;
     for(uintptr_t distance=65536;distance<0x70000000;distance+=65536)
         for(int sign=-1;sign<=1;sign+=2) {
             unsigned char *p=VirtualAlloc((void *)(sign<0?at-distance:at+distance),IORDER_STUB_SIZE,MEM_RESERVE|MEM_COMMIT,PAGE_READWRITE);
             if(!p) continue;
-            const intptr_t lo=(intptr_t)p-(intptr_t)(image+IORDER_SITE+5),hi=(intptr_t)(p+IORDER_STUB_SIZE)-(intptr_t)(image+IORDER_SITE+5);
+            const intptr_t lo=(intptr_t)p-(intptr_t)(X4P(IORDER_SITE)+5),hi=(intptr_t)(p+IORDER_STUB_SIZE)-(intptr_t)(X4P(IORDER_SITE)+5);
             if(lo>=INT32_MIN && hi<=INT32_MAX) return p;
             VirtualFree(p,0,MEM_RELEASE);
         }
@@ -194,7 +194,7 @@ static int iorder_install(int rekey) {
     FlushInstructionCache(GetCurrentProcess(),iorder_stub,IORDER_STUB_SIZE);
     iorder_sorts=iorder_constraints=iorder_unkeyed=iorder_ties=iorder_pointerish=iorder_badcount=0;iorder_failures=0;
     iorder_rekey=rekey;
-    if(!iorder_cas(iorder_rel_to(image+IORDER_SORT),iorder_rel_to(iorder_stub))) {iorder_rekey=0;iorder_stage="cas";return 0;}
+    if(!iorder_cas(iorder_rel_to(X4P(IORDER_SORT)),iorder_rel_to(iorder_stub))) {iorder_rekey=0;iorder_stage="cas";return 0;}
     iorder_installed=1;iorder_restored=0;iorder_stage="armed";return 1;
 }
 static int iorder_arm(void) {
@@ -221,7 +221,7 @@ static int iorder_check(void) {
 static void iorder_restore(void) {
     if(!iorder_installed) return;
     ctrace_on=0;
-    if(iorder_call_state()==1 && iorder_cas(iorder_rel_to(iorder_stub),iorder_rel_to(image+IORDER_SORT))) {iorder_installed=0;iorder_restored=1;}
+    if(iorder_call_state()==1 && iorder_cas(iorder_rel_to(iorder_stub),iorder_rel_to(X4P(IORDER_SORT)))) {iorder_installed=0;iorder_restored=1;}
 }
 static int iorder_status(char *out,size_t cap) {
     const int n=snprintf(out,cap,"installed=%d sorts=%llu constraints=%llu unkeyed=%llu ties=%llu pointerish=%llu badcount=%llu restored=%d "

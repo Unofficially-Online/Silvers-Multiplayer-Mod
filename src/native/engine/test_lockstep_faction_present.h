@@ -237,40 +237,40 @@ static void test_faction_present_native_image(const char *path) {
     image=test_pmath_map(path);pnat_base=image;
     assert(fpres_pins());
     for(unsigned i=0;i<FPRES_PINS;i++) {
-        image[fpres_pin_table[i].rva]^=1;assert(!fpres_pins());image[fpres_pin_table[i].rva]^=1;
+        X4P(fpres_pin_table[i].rva)[0]^=1;assert(!fpres_pins());X4P(fpres_pin_table[i].rva)[0]^=1;
     }
-    image[0x19897au]^=1;assert(!fpres_pins());image[0x19897au]^=1;   /* the table's address */
+    X4P(0x19897au)[0]^=1;assert(!fpres_pins());X4P(0x19897au)[0]^=1;   /* the table's address */
     assert(fpres_pins());
     /* g_PlayerFaction is the global the owner test of 0xafe053 reads. */
-    {int32_t rel;memcpy(&rel,image+0xafe056u,4);assert(image[0xafe053u]==0x48 && 0xafe05au+(uint32_t)rel==UITRADE_PLAYER_FACTION);}
+    {int32_t rel;memcpy(&rel,X4P(0xafe056u),4);assert(X4P(0xafe053u)[0]==0x48 && X4REL(0xafe05au,rel)==UITRADE_PLAYER_FACTION);}
     /* "Known to": the pinned function (the flag for all at +0x72, the owner at +0x60, the list from +0x78), its first
      * two instructions (a compare and a short jump to the "yes" exit, which the trampoline makes as a near jump), the
      * five patched bytes inside one 16-byte block; a space's name asks it directly (0x7edcb4); stub and trampoline in
      * their places. */
-    assert(hash_ok(image+FPRES_KNOWN,FPRES_KNOWN_SIZE,FPRES_KNOWN_SHA) && image[FPRES_KNOWN+FPRES_KNOWN_SIZE-1]==0xc3);
-    assert(!memcmp(image+FPRES_KNOWN,fpres_known_head,sizeof(fpres_known_head)) && ((FPRES_KNOWN+4)&~15u)==(FPRES_KNOWN&~15u));
-    assert(FPRES_KNOWN+6u+fpres_known_head[5]==FPRES_KNOWN_YES && !memcmp(image+FPRES_KNOWN_YES,"\xb0\x01\xc3",3));
-    {int32_t rel;memcpy(&rel,image+0x7edcb5u,4);assert(image[0x7edcb4u]==0xe8 && 0x7edcb9u+(uint32_t)rel==FPRES_KNOWN);}
+    assert(hash_ok(X4P(FPRES_KNOWN),FPRES_KNOWN_SIZE,FPRES_KNOWN_SHA) && X4P(FPRES_KNOWN+FPRES_KNOWN_SIZE-1)[0]==0xc3);
+    assert(!memcmp(X4P(FPRES_KNOWN),fpres_known_head,sizeof(fpres_known_head)) && ((FPRES_KNOWN+4)&~15u)==(FPRES_KNOWN&~15u));
+    assert(FPRES_KNOWN+6u+fpres_known_head[5]==FPRES_KNOWN_YES && !memcmp(X4P(FPRES_KNOWN_YES),"\xb0\x01\xc3",3));
+    {int32_t rel;memcpy(&rel,X4P(0x7edcb5u),4);assert(X4P(0x7edcb4u)[0]==0xe8 && X4REL(0x7edcb9u,rel)==FPRES_KNOWN);}
     for(unsigned i=0;i<3;i++) {
-        static const uint32_t tails[3]={0x554f07u,0x6d3d57u,0x7ed7c7u};int32_t rel;memcpy(&rel,image+tails[i]+1,4);
-        assert(image[tails[i]]==0xe9 && tails[i]+5u+(uint32_t)rel==FPRES_KNOWN);
+        static const uint32_t tails[3]={0x554f07u,0x6d3d57u,0x7ed7c7u};int32_t rel;memcpy(&rel,X4P(tails[i])+1,4);
+        assert(X4P(tails[i])[0]==0xe9 && X4REL(tails[i]+5u,rel)==FPRES_KNOWN);
     }
     assert(FPRES_KNOWN_STUB>=ANIML_TRAMPOLINE+sizeof(animl_head)+14 && FPRES_KNOWN_STUB+14<=FPRES_INFO_STUB);
     assert(FPRES_INFO_TRAMPOLINE+sizeof(fpres_info_head)+14<=FPRES_KNOWN_TRAMPOLINE && FPRES_KNOWN_TRAMPOLINE+24<=FPRES_CAST_STUB);
     /* The character lookup: the pinned function, its first instruction (five bytes, position-independent), the patch in
      * one 16-byte block; the control entity's creation calls it twice (tags of the post, then the entity type). */
-    assert(hash_ok(image+FPRES_CAST,FPRES_CAST_SIZE,FPRES_CAST_SHA) && !memcmp(image+FPRES_CAST,fpres_cast_head,sizeof(fpres_cast_head)));
-    assert(((FPRES_CAST+4)&~15u)==(FPRES_CAST&~15u) && image[FPRES_CAST+FPRES_CAST_SIZE-1]==0xc3);
+    assert(hash_ok(X4P(FPRES_CAST),FPRES_CAST_SIZE,FPRES_CAST_SHA) && !memcmp(X4P(FPRES_CAST),fpres_cast_head,sizeof(fpres_cast_head)));
+    assert(((FPRES_CAST+4)&~15u)==(FPRES_CAST&~15u) && X4P(FPRES_CAST+FPRES_CAST_SIZE-1)[0]==0xc3);
     assert(FPRES_CAST_STUB+14<=FPRES_CAST_TRAMPOLINE && FPRES_CAST_TRAMPOLINE+sizeof(fpres_cast_head)+14<=PSLOT_CTL_END_STUB);
     {   static const uint32_t sites[2]={0x44e98au,0x44eb5eu};
-        for(unsigned i=0;i<2;i++) {int32_t rel;memcpy(&rel,image+sites[i]+1,4);assert(image[sites[i]]==0xe8 && sites[i]+5u+(uint32_t)rel==FPRES_CAST);}
+        for(unsigned i=0;i<2;i++) {int32_t rel;memcpy(&rel,X4P(sites[i])+1,4);assert(X4P(sites[i])[0]==0xe8 && X4REL(sites[i]+5u,rel)==FPRES_CAST);}
     }
     /* The info test: the pinned function, its two first instructions (six bytes, nothing in them depends on where
      * they run), the five patched bytes inside one 16-byte block; stub and trampoline in their places. */
-    assert(hash_ok(image+FPRES_INFO,FPRES_INFO_SIZE,FPRES_INFO_SHA) && !memcmp(image+FPRES_INFO,fpres_info_head,sizeof(fpres_info_head)));
-    assert(image[FPRES_INFO+FPRES_INFO_SIZE-1]==0xc3 && ((FPRES_INFO+4)&~15u)==(FPRES_INFO&~15u));
+    assert(hash_ok(X4P(FPRES_INFO),FPRES_INFO_SIZE,FPRES_INFO_SHA) && !memcmp(X4P(FPRES_INFO),fpres_info_head,sizeof(fpres_info_head)));
+    assert(X4P(FPRES_INFO+FPRES_INFO_SIZE-1)[0]==0xc3 && ((FPRES_INFO+4)&~15u)==(FPRES_INFO&~15u));
     assert(FPRES_INFO_STUB+14<=FPRES_INFO_TRAMPOLINE && FPRES_INFO_TRAMPOLINE+sizeof(fpres_info_head)+14<=PSLOT_CTL_END_STUB);
-    {int32_t rel;memcpy(&rel,image+0x1b2ff4u,4);assert(image[0x1b2ff3u]==0xe8 && 0x1b2ff8u+(uint32_t)rel==FPRES_INFO);}   /* IsInfoUnlockedForPlayer calls it */
+    {int32_t rel;memcpy(&rel,X4P(0x1b2ff4u),4);assert(X4P(0x1b2ff3u)[0]==0xe8 && X4REL(0x1b2ff8u,rel)==FPRES_INFO);}   /* IsInfoUnlockedForPlayer calls it */
     VirtualFree(image,0,MEM_RELEASE);image=prior;pnat_base=prior_base;
     printf("faction present: the pinned lookup of this build; tests PASS\n");
 }

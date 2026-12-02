@@ -90,7 +90,7 @@ static void test_ship_bodies(void) {
 static void test_ship_bodies_image(const char *path) {
     FILE *f=fopen(path,"rb");assert(f);IMAGE_DOS_HEADER dos;IMAGE_NT_HEADERS64 nt;IMAGE_SECTION_HEADER sections[32];
     assert(fread(&dos,1,sizeof(dos),f)==sizeof(dos) && dos.e_magic==IMAGE_DOS_SIGNATURE && !fseek(f,dos.e_lfanew,SEEK_SET));
-    assert(fread(&nt,1,sizeof(nt),f)==sizeof(nt) && nt.FileHeader.TimeDateStamp==0x6a1eaded && nt.FileHeader.NumberOfSections<=32);
+    assert(fread(&nt,1,sizeof(nt),f)==sizeof(nt) && x4_select_timestamp(nt.FileHeader.TimeDateStamp) && nt.FileHeader.NumberOfSections<=32);
     unsigned count=nt.FileHeader.NumberOfSections;
     assert(fread(sections,sizeof(*sections),count,f)==count);
     static unsigned char bytes[SBODY_FN_SIZE];
@@ -98,11 +98,11 @@ static void test_ship_bodies_image(const char *path) {
     /* the two sites as X4's, inside the pinned function; the answers no and yes; the second test's start */
     assert(!memcmp(bytes+(SBODY_ZONE_SITE-SBODY_FN),sbody_zone_original,9) && !memcmp(bytes+(SBODY_FAR_SITE-SBODY_FN),sbody_far_original,6));
     assert(!memcmp(bytes+(SBODY_FALSE-SBODY_FN),"\x32\xc0",2) && !memcmp(bytes+(SBODY_TRUE-SBODY_FN),"\xb0\x01",2));
-    {int32_t rel;memcpy(&rel,bytes+(SBODY_ZONE_SITE-SBODY_FN)+5,4);assert(SBODY_ZONE_SITE+9u+(unsigned)rel==SBODY_FALSE);
-     memcpy(&rel,bytes+(SBODY_FAR_SITE-SBODY_FN)+2,4);assert(SBODY_FAR_SITE+6u+(unsigned)rel==SBODY_FALSE);}
+    {int32_t rel;memcpy(&rel,bytes+(SBODY_ZONE_SITE-SBODY_FN)+5,4);assert(X4REL(SBODY_ZONE_SITE+9u,rel)==SBODY_FALSE);
+     memcpy(&rel,bytes+(SBODY_FAR_SITE-SBODY_FN)+2,4);assert(X4REL(SBODY_FAR_SITE+6u,rel)==SBODY_FALSE);}
     assert(SBODY_FAR_SITE+6u==SBODY_TRUE);
     /* the far test compares with the 250 km constant (comiss xmm2, [rip+...] right before the site) */
-    {int32_t rel;memcpy(&rel,bytes+(SBODY_FAR_SITE-SBODY_FN)-4,4);assert(!memcmp(bytes+(SBODY_FAR_SITE-SBODY_FN)-7,"\x0f\x2f\x15",3) && SBODY_FAR_SITE+(unsigned)rel==SBODY_RANGE);}
+    {int32_t rel;memcpy(&rel,bytes+(SBODY_FAR_SITE-SBODY_FN)-4,4);assert(!memcmp(bytes+(SBODY_FAR_SITE-SBODY_FN)-7,"\x0f\x2f\x15",3) && X4REL(SBODY_FAR_SITE,rel)==SBODY_RANGE);}
     assert(test_pnat_file_bytes(f,sections,count,SBODY_GTR,0x40u,bytes) && hash_ok(bytes,0x40u,SBODY_GTR_SHA));
     assert(test_pnat_file_bytes(f,sections,count,SBODY_RANGE,4u,bytes) && hash_ok(bytes,4u,SBODY_RANGE_SHA));
     {float range;memcpy(&range,bytes,4);assert(range==6.25e10f);}

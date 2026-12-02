@@ -45,10 +45,10 @@ static void test_company_accounts(void) {
     {int32_t c;memcpy(&c,cacc_c_bytes+(CACC_C_DEST-CACC_C)+3,4);assert(CACC_C_DEST+7u+(uint32_t)c==UITRADE_PLAYER_FACTION);}
     /* the displacements of g_PlayerFaction in the pinned compares and moves */
     int32_t rel;
-    memcpy(&rel,cacc_a_bytes+(CACC_A_DEST-CACC_A)+3,4);assert(CACC_A_DEST+7u+(uint32_t)rel==UITRADE_PLAYER_FACTION);
-    memcpy(&rel,cacc_b_bytes+(CACC_B_DEST-CACC_B)+4,4);assert(CACC_B_DEST+8u+(uint32_t)rel==UITRADE_PLAYER_FACTION);
-    memcpy(&rel,cacc_a_bytes+(CACC_A_OWNER-CACC_A)+6+3,4);assert(CACC_A_OWNER+6u+7u+(uint32_t)rel==UITRADE_PLAYER_FACTION);
-    memcpy(&rel,cacc_b_bytes+(CACC_B_OWNER-CACC_B)+6+3,4);assert(CACC_B_OWNER+6u+7u+(uint32_t)rel==UITRADE_PLAYER_FACTION);
+    memcpy(&rel,cacc_a_bytes+(CACC_A_DEST-CACC_A)+3,4);assert(X4REL(CACC_A_DEST+7u,rel)==UITRADE_PLAYER_FACTION);
+    memcpy(&rel,cacc_b_bytes+(CACC_B_DEST-CACC_B)+4,4);assert(X4REL(CACC_B_DEST+8u,rel)==UITRADE_PLAYER_FACTION);
+    memcpy(&rel,cacc_a_bytes+(CACC_A_OWNER-CACC_A)+6+3,4);assert(X4REL(CACC_A_OWNER+6u+7u,rel)==UITRADE_PLAYER_FACTION);
+    memcpy(&rel,cacc_b_bytes+(CACC_B_OWNER-CACC_B)+6+3,4);assert(X4REL(CACC_B_OWNER+6u+7u,rel)==UITRADE_PLAYER_FACTION);
     cacc_owner_test=NULL;cacc_cell_test=NULL;cacc_pool_test=NULL;cacc_dest=NULL;
     printf("company accounts: owner answers for player 1, own companies, NPCs and inside a faction scope; pins; tests PASS\n");
 }

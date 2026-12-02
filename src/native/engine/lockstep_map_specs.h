@@ -82,22 +82,22 @@ static int mspec_arm(int mode) {
     if(mspec_installed) {if(mode==MSPEC_BLOCK || mode==MSPEC_OBSERVE) mspec_mode=mode;return mspec_mode==mode;}
     if(mode!=MSPEC_BLOCK && mode!=MSPEC_OBSERVE) {mspec_why="mode";return 0;}
     if(stats.issued || !pnat_base) {mspec_why=stats.issued?"late":"no_image";return 0;}
-    if(!hash_ok(pnat_base+MSPEC_FN,MSPEC_SIZE,MSPEC_SHA) || memcmp(pnat_base+MSPEC_FN,mspec_head,sizeof(mspec_head))) {mspec_why="pins";return 0;}
+    if(!hash_ok(X4B(pnat_base,MSPEC_FN),MSPEC_SIZE,MSPEC_SHA) || memcmp(X4B(pnat_base,MSPEC_FN),mspec_head,sizeof(mspec_head))) {mspec_why="pins";return 0;}
     if(!mspec_page && !(mspec_page=pslot_alloc_page())) {mspec_why="page";return 0;}
     if(!VirtualProtect(mspec_page,PVIEW_PAGE,PAGE_READWRITE,&old)) {mspec_why="protect";return 0;}
     pview_abs_jump(mspec_page+MSPEC_STUB,(void*)mspec_add);
     memcpy(mspec_page+MSPEC_TRAMPOLINE,mspec_head,sizeof(mspec_head));
-    pview_abs_jump(mspec_page+MSPEC_TRAMPOLINE+sizeof(mspec_head),pnat_base+MSPEC_FN+sizeof(mspec_head));
+    pview_abs_jump(mspec_page+MSPEC_TRAMPOLINE+sizeof(mspec_head),X4B(pnat_base,MSPEC_FN)+sizeof(mspec_head));
     if(!VirtualProtect(mspec_page,PVIEW_PAGE,PAGE_EXECUTE_READ,&ignored)) {mspec_why="protect";return 0;}
     FlushInstructionCache(GetCurrentProcess(),mspec_page,PVIEW_PAGE);
-    rel=(int32_t)((intptr_t)(mspec_page+MSPEC_STUB)-(intptr_t)(pnat_base+MSPEC_FN+5));
+    rel=(int32_t)((intptr_t)(mspec_page+MSPEC_STUB)-(intptr_t)(X4B(pnat_base,MSPEC_FN)+5));
     mspec_patched[0]=0xe9;memcpy(mspec_patched+1,&rel,4);
     mspec_mode=mode;
     if(!pview_cas(MSPEC_FN,mspec_head,mspec_patched,5)) {mspec_mode=MSPEC_OFF;mspec_why="entry";return 0;}
     mspec_installed=1;mspec_why="-";return 1;
 }
 /* Every gate tick: the entry still jumps to us (0: lost, stop 255). */
-static int mspec_intact(void) {return !mspec_installed || !memcmp(pnat_base+MSPEC_FN,mspec_patched,5);}
+static int mspec_intact(void) {return !mspec_installed || !memcmp(X4B(pnat_base,MSPEC_FN),mspec_patched,5);}
 static void mspec_restore(void) {
     if(mspec_installed && pview_cas(MSPEC_FN,mspec_patched,mspec_head,5)) mspec_installed=0;
     mspec_mode=MSPEC_OFF;

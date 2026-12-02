@@ -44,7 +44,7 @@ static void test_foot_figure_picks(void) {
     assert(!ffig_store_form(0x7190bcu,stores[0]));                                        /* across a 16-byte block (the call at 0x7190bf) */
     {unsigned char other[5]={0x48,0x89,0x5c,0x24,0x30};assert(!ffig_store_form(0x71820au,other));}   /* a7, the include: never */
     ffig_lookup=test_ffig_lookup;ffig_pick_named=ffig_pick_kept=ffig_pick_refreshes=0;
-    unsigned char *vt=image+FFIG_NPC_VTABLE;uint64_t id=0x162824;memcpy(test_ffig_own,&vt,8);memcpy(test_ffig_own+8,&id,8);
+    unsigned char *vt=X4P(FFIG_NPC_VTABLE);uint64_t id=0x162824;memcpy(test_ffig_own,&vt,8);memcpy(test_ffig_own+8,&id,8);
     /* the cell: the own figure while it is a live NPC with the own ID, refreshed only while the stubs are in */
     InterlockedExchange64(&ffig_own_id,0x162824);ffig_picks_installed=0;ffig_pick_cell=NULL;
     ffig_pick_refresh();assert(!ffig_pick_cell && !ffig_pick_refreshes);
@@ -98,52 +98,52 @@ static void test_foot_figure_native_image(const char *path) {
     unsigned char *prior=image;image=test_pmath_map(path);
     assert(ffig_pick_pinned());
     for(unsigned i=0;i<FFIG_PICK_SITES;i++) {
-        const unsigned call=ffig_pick_sites[i].call,at=ffig_pick_sites[i].store;int32_t d;memcpy(&d,image+call+1,4);
-        assert(image[call]==0xe8 && call+5u+(uint32_t)d==0xbc4d0u && ffig_store_form(at,image+at) && at<call && call-at<0x40u);
+        const unsigned call=ffig_pick_sites[i].call,at=ffig_pick_sites[i].store;int32_t d;memcpy(&d,X4P(call)+1,4);
+        assert(X4P(call)[0]==0xe8 && X4REL(call+5u,d)==0xbc4d0u && ffig_store_form(at,X4P(at)) && at<call && call-at<0x40u);
     }
     /* a10 (the exclude) after a11 (its flag) at each: hover r15/r15b, retry r15/1, click rsi/1, click retry rsi/r12b */
-    assert(!memcmp(image+0x71820a,"\x4c\x89\x7c\x24\x48",5) && !memcmp(image+0x718205,"\x44\x88\x7c\x24\x50",5));
-    assert(!memcmp(image+0x7187f7,"\x4c\x89\x7c\x24\x48",5) && !memcmp(image+0x7187f2,"\xc6\x44\x24\x50\x01",5));
-    assert(!memcmp(image+0x719098,"\x48\x89\x74\x24\x48",5) && !memcmp(image+0x719093,"\xc6\x44\x24\x50\x01",5));
-    assert(!memcmp(image+0x7194e6,"\x48\x89\x74\x24\x48",5) && !memcmp(image+0x7194e1,"\x44\x88\x64\x24\x50",5));
+    assert(!memcmp(X4P(0x71820a),"\x4c\x89\x7c\x24\x48",5) && !memcmp(X4P(0x718205),"\x44\x88\x7c\x24\x50",5));
+    assert(!memcmp(X4P(0x7187f7),"\x4c\x89\x7c\x24\x48",5) && !memcmp(X4P(0x7187f2),"\xc6\x44\x24\x50\x01",5));
+    assert(!memcmp(X4P(0x719098),"\x48\x89\x74\x24\x48",5) && !memcmp(X4P(0x719093),"\xc6\x44\x24\x50\x01",5));
+    assert(!memcmp(X4P(0x7194e6),"\x48\x89\x74\x24\x48",5) && !memcmp(X4P(0x7194e1),"\x44\x88\x64\x24\x50",5));
     /* ...and a7 (the include) is not touched: the hover's ride in rbx */
-    assert(!memcmp(image+0x718214,"\x48\x89\x5c\x24\x30",5));
+    assert(!memcmp(X4P(0x718214),"\x48\x89\x5c\x24\x30",5));
     assert(((0x7190bfu+4u)&~15u)!=(0x7190bfu&~15u));    /* why the stores: the click's call crosses a 16-byte block */
     /* the body filter: the ignore at +0x28 compared with the body's component, its ancestors with +0x30 set (0xbbc3b..) */
-    assert(!memcmp(image+0xbbc3b,"\x48\x8b\x4e\x28\x48\x85\xc9\x74\x3c\x80\x7e\x30\x00",13));
-    image[0x71820a]^=1;assert(!ffig_pick_pinned() && !strcmp(ffig_why,"pick_pin") && ffig_why_rva==0x718231u);image[0x71820a]^=1;
+    assert(!memcmp(X4P(0xbbc3b),"\x48\x8b\x4e\x28\x48\x85\xc9\x74\x3c\x80\x7e\x30\x00",13));
+    X4P(0x71820a)[0]^=1;assert(!ffig_pick_pinned() && !strcmp(ffig_why,"pick_pin") && ffig_why_rva==0x718231u);X4P(0x71820a)[0]^=1;
     /* The install on the mapped image: the four stores become jumps to their stubs; all of them or none, never silently. */
     {   unsigned char *saved_base=pnat_base,*saved_slots=pslot_page,before[FFIG_PICK_SITES][5],vtable_before[8];
         const LONG64 saved_own=ffig_own_id;pnat_base=image;pslot_page=NULL;ffig_page=NULL;ffig_why="-";ffig_why_rva=0;
-        for(unsigned i=0;i<FFIG_PICK_SITES;i++) memcpy(before[i],image+ffig_pick_sites[i].store,5);
-        memcpy(vtable_before,image+FFIG_NPC_VTABLE+FFIG_DRAW_SLOT*8u,8);
+        for(unsigned i=0;i<FFIG_PICK_SITES;i++) memcpy(before[i],X4P(ffig_pick_sites[i].store),5);
+        memcpy(vtable_before,X4P(FFIG_NPC_VTABLE)+FFIG_DRAW_SLOT*8u,8);
         assert(ffig_picks_install() && ffig_picks_installed && !strcmp(ffig_why,"-"));
         for(unsigned i=0;i<FFIG_PICK_SITES;i++) {
-            const unsigned at=ffig_pick_sites[i].store;int32_t d;memcpy(&d,image+at+1,4);
-            assert(image[at]==0xe9 && image+at+5+d==ffig_page+FFIG_PICK_STUB*i && !memcmp(ffig_page+FFIG_PICK_STUB*i,before[i],5));
+            const unsigned at=ffig_pick_sites[i].store;int32_t d;memcpy(&d,X4P(at)+1,4);
+            assert(X4P(at)[0]==0xe9 && X4P(at)+5+d==ffig_page+FFIG_PICK_STUB*i && !memcmp(ffig_page+FFIG_PICK_STUB*i,before[i],5));
         }
         assert(ffig_picks_uninstall() && !ffig_picks_installed);
-        for(unsigned i=0;i<FFIG_PICK_SITES;i++) assert(!memcmp(image+ffig_pick_sites[i].store,before[i],5));
+        for(unsigned i=0;i<FFIG_PICK_SITES;i++) assert(!memcmp(X4P(ffig_pick_sites[i].store),before[i],5));
         /* the third site refused: the two before it rolled back, the reason and the site named */
         ffig_cas=test_ffig_cas;test_ffig_cas_fail=0x719098u;test_ffig_cas_failed=test_ffig_cas_stuck=0;
         assert(!ffig_picks_install() && !ffig_picks_installed && !strcmp(ffig_why,"pick_cas") && ffig_why_rva==0x719098u && !ffig_pick_cell);
-        for(unsigned i=0;i<FFIG_PICK_SITES;i++) assert(!memcmp(image+ffig_pick_sites[i].store,before[i],5));
+        for(unsigned i=0;i<FFIG_PICK_SITES;i++) assert(!memcmp(X4P(ffig_pick_sites[i].store),before[i],5));
         {char row[200];assert(ffig_status(row,sizeof(row)) && strstr(row," why=pick_cas@719098"));}
         /* ...its roll-back refused too: named apart (the two sites stay patched; put back here by hand) */
         test_ffig_cas_failed=0;test_ffig_cas_stuck=1;
         assert(!ffig_picks_install() && !strcmp(ffig_why,"pick_cas_unrolled") && ffig_why_rva==0x719098u);
-        for(unsigned i=0;i<FFIG_PICK_SITES;i++) memcpy(image+ffig_pick_sites[i].store,before[i],5);
+        for(unsigned i=0;i<FFIG_PICK_SITES;i++) memcpy(X4P(ffig_pick_sites[i].store),before[i],5);
         /* the arming: the body left out and the picks passed, both or neither (a refused pick install takes the body back) */
         test_ffig_cas_failed=test_ffig_cas_stuck=0;
         assert(!ffig_own(0x162824) && !ffig_installed && !ffig_picks_installed && !ffig_own_id && !strcmp(ffig_why,"pick_cas"));
-        assert(!memcmp(image+FFIG_NPC_VTABLE+FFIG_DRAW_SLOT*8u,vtable_before,8));
-        {int32_t d;memcpy(&d,image+FFIG_BODY_SITE+1,4);assert(image[FFIG_BODY_SITE]==0xe8 && FFIG_BODY_SITE+5u+(uint32_t)d==FFIG_BODY);}
+        assert(!memcmp(X4P(FFIG_NPC_VTABLE)+FFIG_DRAW_SLOT*8u,vtable_before,8));
+        {int32_t d;memcpy(&d,X4P(FFIG_BODY_SITE)+1,4);assert(X4P(FFIG_BODY_SITE)[0]==0xe8 && X4REL(FFIG_BODY_SITE+5u,d)==FFIG_BODY);}
         ffig_cas=NULL;
         assert(ffig_own(0x162824) && ffig_installed && ffig_picks_installed && ffig_own_id==0x162824 && !strcmp(ffig_why,"-"));
         {char row[200];assert(ffig_status(row,sizeof(row)) && strstr(row,"figure=2/162824/") && strstr(row," why=-@0"));}
         ffig_restore();
-        assert(!ffig_installed && !ffig_picks_installed && !ffig_own_id && !memcmp(image+FFIG_NPC_VTABLE+FFIG_DRAW_SLOT*8u,vtable_before,8));
-        for(unsigned i=0;i<FFIG_PICK_SITES;i++) assert(!memcmp(image+ffig_pick_sites[i].store,before[i],5));
+        assert(!ffig_installed && !ffig_picks_installed && !ffig_own_id && !memcmp(X4P(FFIG_NPC_VTABLE)+FFIG_DRAW_SLOT*8u,vtable_before,8));
+        for(unsigned i=0;i<FFIG_PICK_SITES;i++) assert(!memcmp(X4P(ffig_pick_sites[i].store),before[i],5));
         assert(VirtualFree(ffig_page,0,MEM_RELEASE) && VirtualFree(pslot_page,0,MEM_RELEASE));
         ffig_page=NULL;pslot_page=saved_slots;pnat_base=saved_base;ffig_own_id=saved_own;ffig_why="-";ffig_why_rva=0;
     }

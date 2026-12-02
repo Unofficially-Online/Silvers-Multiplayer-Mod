@@ -37,7 +37,7 @@ static void test_body_order(void) {
     test_pc_begin();assert(created_allocate(0));world_portable_created=1;
     stats.active=1;boot_phase=3;ui_thread=GetCurrentThreadId();stats.issued=15;
     border_ring=VirtualAlloc(NULL,sizeof(*border_ring)*BORDER_RING,MEM_COMMIT|MEM_RESERVE,PAGE_READWRITE);assert(border_ring);
-    InitializeCriticalSection((CRITICAL_SECTION *)(image+BORDER_LOCK));
+    InitializeCriticalSection((CRITICAL_SECTION *)(X4P(BORDER_LOCK)));
     assert(world_identity_record(0x100,0x30) && world_identity_record(0x101,0x10));
     test_pc_create(0x200,TEST_PC_CREATED_A);test_pc_create(0x201,TEST_PC_CREATED_B);
     static test_bo_object s1,s2,c1,c2,f1,f2,u;
@@ -80,8 +80,8 @@ static void test_body_order(void) {
     assert(!strcmp(test_bo_log,"create:c1,create:s1") && *(LONG*)(s1.data+0x40)==before && border_list[0].order==1 && border_list[1].order==0);
     assert(border_row_text(15,1,text,sizeof(text)) && strstr(text," mode=observe count=2 pos=1 order=0 kind=saved "));
     /* A queue left after the flush is counted; a full record list fails closed and runs natively. */
-    border_mode=BORDER_SORT;*(uint64_t*)(image+BORDER_SET_COUNT)=1;test_bo_object_init(&s1,"s1",0x100,2);
-    const test_bo_queued one[1]={{&s1,0,1}};test_bo_pass(one,1);assert(border_reenqueued==1);*(uint64_t*)(image+BORDER_SET_COUNT)=0;
+    border_mode=BORDER_SORT;*(uint64_t*)(X4P(BORDER_SET_COUNT))=1;test_bo_object_init(&s1,"s1",0x100,2);
+    const test_bo_queued one[1]={{&s1,0,1}};test_bo_pass(one,1);assert(border_reenqueued==1);*(uint64_t*)(X4P(BORDER_SET_COUNT))=0;
     test_bo_log[0]=0;border_count=BORDER_MAX;border_list[BORDER_MAX-1].object=NULL;border_in_pass=1;
     border_note(test_bo_create,c2.data,1);border_in_pass=0;
     assert(!strcmp(test_bo_log,"create:c2") && border_overflow==1 && border_failures==1 && !border_check() && !strcmp(border_stage,"full"));
@@ -96,20 +96,20 @@ static void test_body_order(void) {
     /* Call sites: swap, ownership, restore (the plain image's original calls). */
     for(unsigned i=0;i<BORDER_CALLS;i++) {
         unsigned char call[5]={0xe8};int32_t rel=(int32_t)(border_calls[i].target-(border_calls[i].rva+5));memcpy(call+1,&rel,4);
-        memcpy(image+border_calls[i].rva,call,5);
+        memcpy(X4P(border_calls[i].rva),call,5);
     }
     if(!border_stubs) border_stubs=border_alloc_near(BORDER_STUB_SIZE);
     assert(border_stubs && border_write_stubs() && border_stubs_owned());
     for(unsigned i=0;i<BORDER_CALLS;i++) {
-        assert(border_call_state(i)==0 && border_cas(i,border_rel_to(i,image+border_calls[i].target),border_rel_to(i,border_stub(i))));
+        assert(border_call_state(i)==0 && border_cas(i,border_rel_to(i,X4P(border_calls[i].target)),border_rel_to(i,border_stub(i))));
         border_done|=1u<<i;assert(border_call_state(i)==1);
     }
     border_installed=1;assert(border_owned());
-    image[border_calls[1].rva+2]^=1;assert(!border_owned());image[border_calls[1].rva+2]^=1;assert(border_owned());
+    X4P(border_calls[1].rva+2)[0]^=1;assert(!border_owned());X4P(border_calls[1].rva+2)[0]^=1;assert(border_owned());
     border_restore();assert(!border_installed && border_restored && !border_done);
-    for(unsigned i=0;i<BORDER_CALLS;i++) {assert(border_call_state(i)==0);memset(image+border_calls[i].rva,0,5);}
+    for(unsigned i=0;i<BORDER_CALLS;i++) {assert(border_call_state(i)==0);memset(X4P(border_calls[i].rva),0,5);}
     border_restored=0;border_stage="idle";border_mode=BORDER_OFF;
-    DeleteCriticalSection((CRITICAL_SECTION *)(image+BORDER_LOCK));memset(image+BORDER_LOCK,0,sizeof(CRITICAL_SECTION));
+    DeleteCriticalSection((CRITICAL_SECTION *)(X4P(BORDER_LOCK)));memset(X4P(BORDER_LOCK),0,sizeof(CRITICAL_SECTION));
     VirtualFree(border_ring,0,MEM_RELEASE);border_ring=NULL;border_rows=0;border_entries=border_moved=border_unordered=border_reenqueued=0;
     test_pc_end();world_identity_installed=saved_ids;
     stats.issued=saved_issued;ui_thread=saved_ui;stats.active=saved_active;boot_mode=saved_boot;boot_phase=saved_phase;
@@ -124,7 +124,7 @@ static void test_body_order_native_image(const char *path) {
         IMAGE_SECTION_HEADER section;assert(fread(&section,1,sizeof(section),file)==sizeof(section));long next=ftell(file);
         if(section.SizeOfRawData) {
             assert(!fseek(file,section.PointerToRawData,SEEK_SET));
-            assert(fread(image+section.VirtualAddress,1,section.SizeOfRawData,file)==section.SizeOfRawData);
+            assert(fread((image+section.VirtualAddress),1,section.SizeOfRawData,file)==section.SizeOfRawData);
         }
         assert(!fseek(file,next,SEEK_SET));
     }
@@ -132,16 +132,16 @@ static void test_body_order_native_image(const char *path) {
     assert(border_pins_ok());
     for(unsigned i=0;i<BORDER_CALLS;i++) assert(border_call_state(i)==0);
     /* The set is keyed by the raw pointer: insert compares it with node+0x20. */
-    assert(!memcmp(image+0x86a3c0,"\x48\x3b\x43\x20",4));
+    assert(!memcmp(X4P(0x86a3c0),"\x48\x3b\x43\x20",4));
     /* The pass walks the set from its first node [0x2f5dff0] under TryEnterCriticalSection(0x3949b98). */
-    assert(!memcmp(image+0x83ece4,"\x48\x8b\x1d",3) && 0x83eceb+*(int32_t*)(image+0x83ece7)==0x2f5dff0);
-    assert(!memcmp(image+0x83ec33,"\x48\x8d\x0d",3) && 0x83ec3a+*(int32_t*)(image+0x83ec36)==BORDER_LOCK);
-    assert(!memcmp(image+0x83ec3a,"\xff\x15",2) && 0x83ec40+*(int32_t*)(image+0x83ec3c)==0x1bc14c8);
+    assert(!memcmp(X4P(0x83ece4),"\x48\x8b\x1d",3) && X4REL(0x83eceb,*(int32_t*)(X4P(0x83ece7)))==0x2f5dff0);
+    assert(!memcmp(X4P(0x83ec33),"\x48\x8d\x0d",3) && X4REL(0x83ec3a,*(int32_t*)(X4P(0x83ec36)))==BORDER_LOCK);
+    assert(!memcmp(X4P(0x83ec3a),"\xff\x15",2) && X4REL(0x83ec40,*(int32_t*)(X4P(0x83ec3c)))==0x1bc14c8);
     /* The enqueue's reference (state 1 -> 2, count +1) and the set's release (count -1, state 2 -> 3, slot 0 of +0x38). */
-    assert(!memcmp(image+0x51c7f2,"\xbf\x02\x00\x00\x00\xb8\x01\x00\x00\x00\xf0\x0f\xb1\x7b\x44\xb8\x01\x00\x00\x00\xf0\x0f\xc1\x43\x40",25));
-    assert(!memcmp(image+0x83ee22,"\x48\x83\xc1\x38\xb8\xff\xff\xff\xff\xf0\x0f\xc1\x41\x08",14));
-    image[0x86a3c3]^=1;assert(!border_pins_ok());image[0x86a3c3]^=1;
-    image[border_calls[2].rva+1]^=1;assert(border_call_state(2)<0 && !border_pins_ok());image[border_calls[2].rva+1]^=1;
+    assert(!memcmp(X4P(0x51c7f2),"\xbf\x02\x00\x00\x00\xb8\x01\x00\x00\x00\xf0\x0f\xb1\x7b\x44\xb8\x01\x00\x00\x00\xf0\x0f\xc1\x43\x40",25));
+    assert(!memcmp(X4P(0x83ee22),"\x48\x83\xc1\x38\xb8\xff\xff\xff\xff\xf0\x0f\xc1\x41\x08",14));
+    X4P(0x86a3c3)[0]^=1;assert(!border_pins_ok());X4P(0x86a3c3)[0]^=1;
+    X4P(border_calls[2].rva+1)[0]^=1;assert(border_call_state(2)<0 && !border_pins_ok());X4P(border_calls[2].rva+1)[0]^=1;
     assert(VirtualFree(image,0,MEM_RELEASE));image=prior;
     puts("body order native pins, pointer-keyed set, pass lock and references verified");
 }

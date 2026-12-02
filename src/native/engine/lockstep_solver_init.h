@@ -120,13 +120,13 @@ static void *sinit_alloc_post(unsigned char *block,uint32_t site,size_t size) {
  * solver's constructor without a fill. */
 static void *sinit_pre(unsigned char *block,const unsigned char *ret) {
     const unsigned char *img=sinit_image();
-    const int i=ret>img+5?sinit_find((uint32_t)(ret-5-img)):-1;
-    if(i<0 || sinit_sites[i].alloc) {InterlockedIncrement64(&sinit_unknown);return sinit_test_ctor?sinit_test_ctor(SINIT_SOLVER):(void *)(image+SINIT_SOLVER);}
+    const int i=ret>img+5?sinit_find((uint32_t)x4_rva900((size_t)(ret-5-img))):-1;   /* the call site's 9.00 RVA */
+    if(i<0 || sinit_sites[i].alloc) {InterlockedIncrement64(&sinit_unknown);return sinit_test_ctor?sinit_test_ctor(SINIT_SOLVER):(void *)(X4P(SINIT_SOLVER));}
     if(block) {
         InterlockedIncrement64(&sinit_inplace);InterlockedIncrement(&sinit_site_allocs[i]);
         if(sinit_mode!=SINIT_VERIFY) sinit_fill((unsigned)i,block);
     }
-    return sinit_test_ctor?sinit_test_ctor(sinit_sites[i].ctor):(void *)(image+sinit_sites[i].ctor);
+    return sinit_test_ctor?sinit_test_ctor(sinit_sites[i].ctor):(void *)(X4P(sinit_sites[i].ctor));
 }
 /* push rcx; push rdx; push r8; push r9; sub rsp,0x68 (16-aligned, 0x20 shadow, 4 xmm saves); movdqu [rsp+0x20..0x50],
  * xmm0..3; mov rdx,[rsp+0x88] (the return address); mov rax,sinit_pre; call rax; mov r11,rax; movdqu xmm0..3 back;
@@ -173,19 +173,19 @@ static void sinit_write_thunk(unsigned char *p,unsigned i,const unsigned char *p
 static size_t sinit_write_page(unsigned char *p,const unsigned char *at) {   /* the whole page as it must be (p a copy or the page) */
     memset(p,0xcc,SINIT_THUNKS+(size_t)SINIT_SITES*SINIT_THUNK_BYTES);
     sinit_write_stub(p,(void *)sinit_pre);
-    sinit_write_alloc_stub(p+SINIT_ALLOC_STUB,(void *)(sinit_image()+SINIT_ALLOCATOR),(void *)sinit_alloc_post);
+    sinit_write_alloc_stub(p+SINIT_ALLOC_STUB,(void *)(X4B(sinit_image(),SINIT_ALLOCATOR)),(void *)sinit_alloc_post);
     sinit_write_unwind(p+SINIT_UNWIND);
     for(unsigned i=0;i<SINIT_SITES;i++) sinit_write_thunk(p+SINIT_THUNKS+i*SINIT_THUNK_BYTES,i,at);
     return SINIT_THUNKS+(size_t)SINIT_SITES*SINIT_THUNK_BYTES;
 }
-static int32_t sinit_rel_at(uint32_t at,const void *target) {return (int32_t)((intptr_t)target-(intptr_t)(sinit_image()+at+5));}
+static int32_t sinit_rel_at(uint32_t at,const void *target) {return (int32_t)((intptr_t)target-(intptr_t)(X4B(sinit_image(),at)+5));}
 static int32_t sinit_rel(unsigned i,const void *target) {return sinit_rel_at(sinit_sites[i].call,target);}
 static unsigned char *sinit_thunk(unsigned i) {return sinit_page+SINIT_THUNKS+i*SINIT_THUNK_BYTES;}
 /* One call's state: 0 its original target, 1 ours, -1 anything else. The bytes as they are (read_local shows other
  * modules the original ones). */
 static int sinit_one_state(uint32_t at,const void *original,const void *ours) {
     unsigned char now[5];int32_t d;
-    memcpy(now,sinit_image()+at,5);
+    memcpy(now,X4B(sinit_image(),at),5);
     if(now[0]!=0xe8) return -1;
     memcpy(&d,now+1,4);
     if(d==sinit_rel_at(at,original)) return 0;
@@ -194,29 +194,29 @@ static int sinit_one_state(uint32_t at,const void *original,const void *ours) {
 /* A site's state: 0 original, 1 ours (an allocation site: its allocation call ours and its constructor call original;
  * an in-place site: its constructor call ours), -1 anything else. */
 static int sinit_call_state(unsigned i) {
-    if(!sinit_sites[i].alloc) return sinit_one_state(sinit_sites[i].call,sinit_image()+sinit_sites[i].ctor,sinit_page);
-    if(sinit_sites[i].ctor && sinit_one_state(sinit_sites[i].call,sinit_image()+sinit_sites[i].ctor,NULL)!=0) return -1;   /* inline: none */
-    return sinit_one_state(sinit_sites[i].alloc,sinit_image()+SINIT_ALLOCATOR,sinit_page?sinit_thunk(i):NULL);
+    if(!sinit_sites[i].alloc) return sinit_one_state(sinit_sites[i].call,X4B(sinit_image(),sinit_sites[i].ctor),sinit_page);
+    if(sinit_sites[i].ctor && sinit_one_state(sinit_sites[i].call,X4B(sinit_image(),sinit_sites[i].ctor),NULL)!=0) return -1;   /* inline: none */
+    return sinit_one_state(sinit_sites[i].alloc,X4B(sinit_image(),SINIT_ALLOCATOR),sinit_page?sinit_thunk(i):NULL);
 }
 static int sinit_pin_ok(unsigned i) {
     unsigned char copy[256];const uint32_t at=sinit_sites[i].window,size=sinit_sites[i].wsize;
     if(size>sizeof(copy) || sinit_call_state(i)<0) return 0;
-    memcpy(copy,sinit_image()+at,size);
-    if(sinit_sites[i].ctor) {const int32_t d=sinit_rel(i,sinit_image()+sinit_sites[i].ctor);memcpy(copy+(sinit_sites[i].call-at)+1,&d,4);}
-    if(sinit_sites[i].alloc) {const int32_t d=sinit_rel_at(sinit_sites[i].alloc,sinit_image()+SINIT_ALLOCATOR);memcpy(copy+(sinit_sites[i].alloc-at)+1,&d,4);}
+    memcpy(copy,X4B(sinit_image(),at),size);
+    if(sinit_sites[i].ctor) {const int32_t d=sinit_rel(i,X4B(sinit_image(),sinit_sites[i].ctor));memcpy(copy+(sinit_sites[i].call-at)+1,&d,4);}
+    if(sinit_sites[i].alloc) {const int32_t d=sinit_rel_at(sinit_sites[i].alloc,X4B(sinit_image(),SINIT_ALLOCATOR));memcpy(copy+(sinit_sites[i].alloc-at)+1,&d,4);}
     return hash_ok(copy,size,sinit_sites[i].sha);
 }
 static int sinit_pins_ok(void) {for(unsigned i=0;i<SINIT_SITES;i++) if(!sinit_pin_ok(i)) return 0;return 1;}
 static unsigned char *sinit_alloc_near(void) {
-    const uintptr_t at=(uintptr_t)(image+0xa00000u)&~(uintptr_t)65535;
+    const uintptr_t at=(uintptr_t)(X4P(0xa00000u))&~(uintptr_t)65535;
     for(uintptr_t distance=65536;distance<0x70000000;distance+=65536)
         for(int sign=-1;sign<=1;sign+=2) {
             unsigned char *p=VirtualAlloc((void *)(sign<0?at-distance:at+distance),SINIT_PAGE_BYTES,MEM_RESERVE|MEM_COMMIT,PAGE_READWRITE);
             if(!p) continue;
             int reach=1;
             for(unsigned i=0;i<SINIT_SITES && reach;i++) {
-                const intptr_t d=(intptr_t)p-(intptr_t)(image+sinit_sites[i].call+5);
-                const intptr_t e=(intptr_t)p-(intptr_t)(image+sinit_sites[i].alloc+5);
+                const intptr_t d=(intptr_t)p-(intptr_t)(X4P(sinit_sites[i].call)+5);
+                const intptr_t e=(intptr_t)p-(intptr_t)(X4P(sinit_sites[i].alloc)+5);
                 if(d<INT32_MIN+0x10000 || d>INT32_MAX-0x10000 || e<INT32_MIN+0x10000 || e>INT32_MAX-0x10000) reach=0;
             }
             if(reach) return p;
@@ -236,10 +236,10 @@ static int sinit_swap_at(uint32_t at,const void *from,const void *to) {
 }
 static void sinit_restore(void) {
     for(unsigned i=0;i<SINIT_SITES;i++) {
-        if((sinit_installed[i]&2u) && sinit_one_state(sinit_sites[i].call,image+sinit_sites[i].ctor,sinit_page)==1 &&
-           sinit_swap_at(sinit_sites[i].call,sinit_page,image+sinit_sites[i].ctor)) sinit_installed[i]&=(unsigned char)~2u;
-        if((sinit_installed[i]&1u) && sinit_one_state(sinit_sites[i].alloc,image+SINIT_ALLOCATOR,sinit_thunk(i))==1 &&
-           sinit_swap_at(sinit_sites[i].alloc,sinit_thunk(i),image+SINIT_ALLOCATOR)) sinit_installed[i]&=(unsigned char)~1u;
+        if((sinit_installed[i]&2u) && sinit_one_state(sinit_sites[i].call,X4P(sinit_sites[i].ctor),sinit_page)==1 &&
+           sinit_swap_at(sinit_sites[i].call,sinit_page,X4P(sinit_sites[i].ctor))) sinit_installed[i]&=(unsigned char)~2u;
+        if((sinit_installed[i]&1u) && sinit_one_state(sinit_sites[i].alloc,X4P(SINIT_ALLOCATOR),sinit_thunk(i))==1 &&
+           sinit_swap_at(sinit_sites[i].alloc,sinit_thunk(i),X4P(SINIT_ALLOCATOR))) sinit_installed[i]&=(unsigned char)~1u;
     }
     if(sinit_armed) {sinit_armed=0;sinit_restored=1;}
 }
@@ -287,10 +287,10 @@ static int sinit_arm(int mode,unsigned slot,unsigned cats,unsigned skip,unsigned
     for(unsigned i=0;i<SINIT_SITES;i++) {
         if(!sinit_on(i)) continue;
         if(sinit_sites[i].alloc) {
-            if(!sinit_swap_at(sinit_sites[i].alloc,image+SINIT_ALLOCATOR,sinit_thunk(i))) {sinit_restore();sinit_stage="cas";return 0;}
+            if(!sinit_swap_at(sinit_sites[i].alloc,X4P(SINIT_ALLOCATOR),sinit_thunk(i))) {sinit_restore();sinit_stage="cas";return 0;}
             sinit_installed[i]|=1u;
         } else {
-            if(!sinit_swap_at(sinit_sites[i].call,image+sinit_sites[i].ctor,sinit_page)) {sinit_restore();sinit_stage="cas";return 0;}
+            if(!sinit_swap_at(sinit_sites[i].call,X4P(sinit_sites[i].ctor),sinit_page)) {sinit_restore();sinit_stage="cas";return 0;}
             sinit_installed[i]|=2u;
         }
     }
@@ -346,25 +346,25 @@ static int sinit_check(void) {
  * which ends at call+5 and is at most 255 bytes long. */
 static int sinit_patched(unsigned i,unsigned k,uint32_t *at,int32_t *original) {
     if(!(sinit_installed[i]&(1u<<k))) return 0;
-    if(k==0) {if(!sinit_sites[i].alloc) return 0;*at=sinit_sites[i].alloc+1;*original=(int32_t)(SINIT_ALLOCATOR-(sinit_sites[i].alloc+5u));}
-    else {*at=sinit_sites[i].call+1;*original=(int32_t)(sinit_sites[i].ctor-(sinit_sites[i].call+5u));}
+    if(k==0) {if(!sinit_sites[i].alloc) return 0;*at=sinit_sites[i].alloc+1;*original=X4D(SINIT_ALLOCATOR,sinit_sites[i].alloc+5u);}
+    else {*at=sinit_sites[i].call+1;*original=X4D(sinit_sites[i].ctor,sinit_sites[i].call+5u);}
     return 1;
 }
 static unsigned sinit_first_near(const unsigned char *s) {   /* the first site whose window can reach s or later */
-    const uint32_t lo=(uint32_t)(s<image+5?0:s-image-5);
+    const uint32_t lo=(uint32_t)(s<X4P(5)?0:X4R(s)-5);
     unsigned a=0,b=SINIT_SITES;while(a<b) {const unsigned m=(a+b)/2;if(sinit_sites[m].call<lo) a=m+1;else b=m;}
     return a;
 }
 static int sinit_overlaps(const void *source,size_t bytes) {
     if(!sinit_armed && !sinit_restored) return 0;
     const unsigned char *s=source;
-    if(s+bytes<=image || s>=image+0x6fa9000u) return 0;
-    const uint32_t hi=(uint32_t)(s+bytes-image)+256u;
+    if(s+bytes<=image || s>=X4P(0x6fa9000u)) return 0;
+    const uint32_t hi=(uint32_t)(X4R(s)+bytes)+256u;
     for(unsigned i=sinit_first_near(s);i<SINIT_SITES && sinit_sites[i].call<hi;i++)
         for(unsigned k=0;k<2;k++) {
             uint32_t at;int32_t o;
             if(!sinit_patched(i,k,&at,&o)) continue;
-            const unsigned char *p=image+at;
+            const unsigned char *p=X4P(at);
             if(p<s+bytes && p+4>s) return 1;
         }
     return 0;
@@ -372,13 +372,13 @@ static int sinit_overlaps(const void *source,size_t bytes) {
 static void sinit_unpatch_copy(const void *source,void *copy,size_t bytes) {
     if(!sinit_overlaps(source,bytes)) return;
     const unsigned char *s=source;
-    const uint32_t hi=(uint32_t)(s+bytes-image)+256u;
+    const uint32_t hi=(uint32_t)(X4R(s)+bytes)+256u;
     for(unsigned i=sinit_first_near(s);i<SINIT_SITES && sinit_sites[i].call<hi;i++)
         for(unsigned k=0;k<2;k++) {
             uint32_t at;int32_t o;
             if(!sinit_patched(i,k,&at,&o)) continue;
             unsigned char orig[4];memcpy(orig,&o,4);
-            for(unsigned j=0;j<4;j++) {const unsigned char *p=image+at+j;if(p>=s && p<s+bytes) ((unsigned char *)copy)[p-s]=orig[j];}
+            for(unsigned j=0;j<4;j++) {const unsigned char *p=X4P(at)+j;if(p>=s && p<s+bytes) ((unsigned char *)copy)[p-s]=orig[j];}
         }
 }
 static const char *sinit_mode_name(int mode) {

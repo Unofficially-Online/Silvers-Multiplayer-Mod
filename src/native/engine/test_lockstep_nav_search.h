@@ -51,40 +51,40 @@ static void test_nav_search_native_image(const char *path) {
     unsigned char *prior=image,*saved=navs_page;image=test_pmath_map(path);navs_page=NULL;
     assert(navs_pins() && navs_site_state(NAVS_START_SITE)==0 && navs_site_state(NAVS_STEP_SITE)==0 && navs_entry_state()==0);
     /* tampering refused: inside the loop, inside the search, a caller's call */
-    image[NAVS_LOOP+0x300]^=1;assert(!navs_pins());image[NAVS_LOOP+0x300]^=1;
-    image[NAVS_SEARCH+0x200]^=1;assert(!navs_pins());image[NAVS_SEARCH+0x200]^=1;
-    image[0xecc849+2]^=1;assert(!navs_pins());image[0xecc849+2]^=1;
-    image[NAVS_STEP_SITE+3]^=1;assert(!navs_pins() && navs_site_state(NAVS_STEP_SITE)==-1);image[NAVS_STEP_SITE+3]^=1;assert(navs_pins());
+    X4P(NAVS_LOOP+0x300)[0]^=1;assert(!navs_pins());X4P(NAVS_LOOP+0x300)[0]^=1;
+    X4P(NAVS_SEARCH+0x200)[0]^=1;assert(!navs_pins());X4P(NAVS_SEARCH+0x200)[0]^=1;
+    X4P(0xecc849+2)[0]^=1;assert(!navs_pins());X4P(0xecc849+2)[0]^=1;
+    X4P(NAVS_STEP_SITE+3)[0]^=1;assert(!navs_pins() && navs_site_state(NAVS_STEP_SITE)==-1);X4P(NAVS_STEP_SITE+3)[0]^=1;assert(navs_pins());
     /* X4's seconds per tick (set at run time): the arm refuses while it is not positive */
     const uint32_t sa=stats.active;const uint64_t si=stats.issued;const DWORD su=ui_thread;const int sb=boot_mode;
     stats.active=1;stats.issued=0;ui_thread=GetCurrentThreadId();boot_mode=0;
-    {double z=0;memcpy(image+NAVS_TICK_SECONDS,&z,8);}
+    {double z=0;memcpy(X4P(NAVS_TICK_SECONDS),&z,8);}
     assert(!navs_arm("steps",0) && !strcmp(navs_stage,"tick_seconds") && !navs_installed);
-    {const double t=1e-7;memcpy(image+NAVS_TICK_SECONDS,&t,8);}
+    {const double t=1e-7;memcpy(X4P(NAVS_TICK_SECONDS),&t,8);}
     stats.issued=3;assert(!navs_arm("steps",0) && !strcmp(navs_stage,"state"));stats.issued=0;
     assert(navs_arm("steps",0) && navs_installed && navs_mode==NAVS_STEPS && navs_rate==NAVS_RATE && navs_tick_seconds==1e-7 && !strcmp(navs_stage,"armed"));
     assert(navs_site_state(NAVS_START_SITE)==1 && navs_site_state(NAVS_STEP_SITE)==1 && navs_owned() && navs_check() && navs_page_ok());
     assert(navs_pins());   /* the view keeps the pins */
     {   /* both sites still call [rip+disp32]: their disp now reaches our slots, which hold our stubs; the stubs pass rbp / rbx */
         for(unsigned k=0;k<2;k++) {
-            const unsigned site=k?NAVS_STEP_SITE:NAVS_START_SITE;int32_t d;memcpy(&d,image+site+2,4);
-            void *slot_value;memcpy(&slot_value,image+site+6+d,8);
-            assert(image[site]==0xff && image[site+1]==0x15 && image+site+6+d==navs_page+(k?NAVS_SLOT_STEP:NAVS_SLOT_START));
+            const unsigned site=k?NAVS_STEP_SITE:NAVS_START_SITE;int32_t d;memcpy(&d,X4P(site)+2,4);
+            void *slot_value;memcpy(&slot_value,X4P(site)+6+d,8);
+            assert(X4P(site)[0]==0xff && X4P(site+1)[0]==0x15 && X4P(site)+6+d==navs_page+(k?NAVS_SLOT_STEP:NAVS_SLOT_START));
             assert(slot_value==navs_page+(k?NAVS_STUB_STEP:NAVS_STUB_START));
             assert(!memcmp(navs_page+(k?NAVS_STUB_STEP:NAVS_STUB_START),k?"\x48\x89\xda":"\x48\x89\xea",3));
             void *fn;memcpy(&fn,navs_page+(k?NAVS_STUB_STEP:NAVS_STUB_START)+3+6,8);assert(fn==(k?(void*)navs_step:(void*)navs_start));
-            unsigned char viewed[6];assert(read_local(image+site,viewed,6));int32_t v;memcpy(&v,viewed+2,4);assert(site+6u+(uint32_t)v==NAVS_QPC_SLOT);
+            unsigned char viewed[6];assert(read_local(X4P(site),viewed,6));int32_t v;memcpy(&v,viewed+2,4);assert(site+6u+(uint32_t)v==NAVS_QPC_SLOT);
         }
     }
     assert(navs_arm("steps",0) && !navs_arm("observe",0) && !navs_arm("steps",5));   /* the setup's repeat: the same only */
     /* the watch: the entry jumps to our stub, the trampoline replays the seven bytes and resumes at 0x108cc07 */
     stats.issued=1;assert(!navs_watch_arm(1,100) && !strcmp(navs_stage,"watch_state"));stats.issued=0;
     assert(navs_watch_arm(1,100) && navs_wrapped && navs_entry_state()==1 && navs_owned() && navs_pins());
-    {int32_t r;memcpy(&r,image+NAVS_SEARCH+1,4);assert(image[NAVS_SEARCH]==0xe9 && image+NAVS_SEARCH+5+r==navs_page+NAVS_ENTRY_STUB && !memcmp(navs_page+NAVS_TRAMP,navs_original,7));
-     void *resume;memcpy(&resume,navs_page+NAVS_TRAMP+7+6,8);assert(resume==(void*)(image+NAVS_RESUME));}
+    {int32_t r;memcpy(&r,X4P(NAVS_SEARCH)+1,4);assert(X4P(NAVS_SEARCH)[0]==0xe9 && X4P(NAVS_SEARCH)+5+r==navs_page+NAVS_ENTRY_STUB && !memcmp(navs_page+NAVS_TRAMP,navs_original,7));
+     void *resume;memcpy(&resume,navs_page+NAVS_TRAMP+7+6,8);assert(resume==(void*)(X4P(NAVS_RESUME)));}
     assert(navs_watch_arm(1,100) && !navs_watch_arm(1,101));
     /* a foreign change of a site fails the tick check */
-    {   int32_t ours;memcpy(&ours,image+NAVS_STEP_SITE+2,4);const int32_t other=ours+8;
+    {   int32_t ours;memcpy(&ours,X4P(NAVS_STEP_SITE)+2,4);const int32_t other=ours+8;
         assert(view_cas_bytes(NAVS_STEP_SITE+2,(const unsigned char*)&ours,(const unsigned char*)&other,4) && !navs_owned() && !navs_check() && !strcmp(navs_stage,"site_changed"));
         assert(view_cas_bytes(NAVS_STEP_SITE+2,(const unsigned char*)&other,(const unsigned char*)&ours,4) && navs_owned());navs_failures=0;assert(navs_check());
     }

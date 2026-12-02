@@ -151,7 +151,7 @@ static __attribute__((noinline)) uint64_t spo_hook(void *vec,float *p,float r,fl
     InterlockedIncrement64(&spo_calls);
     const uint64_t tick=stats.issued;char *row=NULL;size_t used=0;
     if(spo_dump_to && tick>=spo_dump_from && tick<=spo_dump_to)
-        row=spo_dump_begin(vec,p,r,dir,a5,a7,move,a9,tick,(uintptr_t)__builtin_return_address(0)-(uintptr_t)image,&used);
+        row=spo_dump_begin(vec,p,r,dir,a5,a7,move,a9,tick,X4R((uintptr_t)__builtin_return_address(0)),&used);
     if(stats.active && spo_sort_on) spo_sort_vector(vec);
     const uint64_t result=((spo_fn)(void*)(spo_page+SPO_TRAMP))(vec,p,r,dir,a5,a6,a7,move,a9);
     if(row) spo_dump_finish(row,used,p);
@@ -170,14 +170,14 @@ static void spo_jump_to(unsigned char *at,const void *target) {
 static void spo_code(unsigned char out[SPO_CODE]) {
     memset(out,0xcc,SPO_CODE);
     spo_jump_to(out+SPO_STUB,(const void*)spo_hook);
-    memcpy(out+SPO_TRAMP,spo_original,7);spo_jump_to(out+SPO_TRAMP+7,(const void*)(image+SPO_RESUME));
+    memcpy(out+SPO_TRAMP,spo_original,7);spo_jump_to(out+SPO_TRAMP+7,(const void*)(X4P(SPO_RESUME)));
 }
 static int spo_reach(const unsigned char *page) {
-    const intptr_t d=(intptr_t)(page+SPO_STUB)-(intptr_t)(image+SPO_SOLVER+5);
+    const intptr_t d=(intptr_t)(page+SPO_STUB)-(intptr_t)(X4P(SPO_SOLVER)+5);
     return d>INT32_MIN+0x2000 && d<INT32_MAX-0x2000;
 }
 static unsigned char *spo_alloc_page(void) {
-    const uintptr_t at=(uintptr_t)(image+SPO_PAGE_ANCHOR)&~(uintptr_t)65535;
+    const uintptr_t at=(uintptr_t)(X4P(SPO_PAGE_ANCHOR))&~(uintptr_t)65535;
     for(uintptr_t distance=65536;distance<0x70000000;distance+=65536)
         for(int sign=-1;sign<=1;sign+=2) {
             const uintptr_t candidate=sign<0?at-distance:at+distance;
@@ -200,34 +200,34 @@ static int spo_page_ok(void) {
     spo_code(want);return !memcmp(spo_page,want,SPO_CODE);
 }
 static void spo_patch_bytes(unsigned char out[5]) {
-    const int32_t rel=(int32_t)((intptr_t)(spo_page+SPO_STUB)-(intptr_t)(image+SPO_SOLVER+5));
+    const int32_t rel=(int32_t)((intptr_t)(spo_page+SPO_STUB)-(intptr_t)(X4P(SPO_SOLVER)+5));
     out[0]=0xe9;memcpy(out+1,&rel,4);
 }
 /* The entry, raw: 0 original, 1 our jump, -1 anything else. */
 static int spo_state(void) {
-    unsigned char now[5],ours[5];memcpy(now,(const void*)(image+SPO_SOLVER),5);
+    unsigned char now[5],ours[5];memcpy(now,(const void*)(X4P(SPO_SOLVER)),5);
     if(!memcmp(now,spo_original,5)) return 0;
     if(spo_page && spo_reach(spo_page)) {spo_patch_bytes(ours);if(!memcmp(now,ours,5)) return 1;}
     return -1;
 }
 static int spo_pins(void) {
     static unsigned char body[SPO_SIZE];
-    return read_local(image+SPO_SOLVER,body,SPO_SIZE) && hash_ok(body,SPO_SIZE,SPO_SHA) && !memcmp(body,spo_original,7);
+    return read_local(X4P(SPO_SOLVER),body,SPO_SIZE) && hash_ok(body,SPO_SIZE,SPO_SHA) && !memcmp(body,spo_original,7);
 }
 /* ---- original-byte view (lockstep_gate.c fp_patch_view) ---- */
 static int spo_overlaps(const void *source,size_t bytes) {
     if(!*(volatile LONG*)&spo_any || !image || !source || !bytes) return 0;
-    const uintptr_t a=(uintptr_t)source,lo=(uintptr_t)(image+SPO_SOLVER),hi=lo+5;
+    const uintptr_t a=(uintptr_t)source,lo=(uintptr_t)(X4P(SPO_SOLVER)),hi=lo+5;
     return a<hi && a+bytes>lo;
 }
 static void spo_unpatch_copy(const void *source,void *copy,size_t bytes) {
     if(!spo_overlaps(source,bytes)) return;
-    const uintptr_t a=(uintptr_t)source,lo=(uintptr_t)(image+SPO_SOLVER);
+    const uintptr_t a=(uintptr_t)source,lo=(uintptr_t)(X4P(SPO_SOLVER));
     for(unsigned i=0;i<5;i++) if(lo+i>=a && lo+i<a+bytes) ((unsigned char*)copy)[lo+i-a]=spo_original[i];
 }
 /* ---- install and restore: every other thread suspended, none inside [entry+1, entry+5) ---- */
 static int spo_window_clear(void) {
-    const uintptr_t entry=(uintptr_t)(image+SPO_SOLVER);
+    const uintptr_t entry=(uintptr_t)(X4P(SPO_SOLVER));
     for(unsigned i=0;i<pmath_frozen_count;i++) {
         CONTEXT c;memset(&c,0,sizeof(c));c.ContextFlags=CONTEXT_CONTROL;
         if(!GetThreadContext(pmath_frozen[i],&c)) return 0;

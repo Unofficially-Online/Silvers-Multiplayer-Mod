@@ -254,34 +254,34 @@ static const struct {unsigned rva,size;const char *sha;} pslot_pin_table[]={
 static const unsigned char pslot_call_bytes[5]={0xe8,0xa4,0x6e,0x39,0x00};  /* call d95180 from 9fe2dc */
 static int pslot_pins(void) {
     if(!pslot_pins_checked) {
-        int ok=!memcmp(image+PSLOT_CALL_SITE,pslot_call_bytes,5);
+        int ok=!memcmp(X4P(PSLOT_CALL_SITE),pslot_call_bytes,5);
         if(!ok) pin_failed_rva=PSLOT_CALL_SITE;
         for(unsigned i=0;ok && i<PSLOT_PIN_COUNT;i++)
-            if(!(ok=hash_ok(image+pslot_pin_table[i].rva,pslot_pin_table[i].size,pslot_pin_table[i].sha))) pin_failed_rva=pslot_pin_table[i].rva;
+            if(!(ok=hash_ok(X4P(pslot_pin_table[i].rva),pslot_pin_table[i].size,pslot_pin_table[i].sha))) pin_failed_rva=pslot_pin_table[i].rva;
         static void (*const branches[3])(void)={pslot_player6,pslot_player7,pslot_player10};
         for(unsigned i=0;ok && i<3;i++) {
             const unsigned char *t=(const unsigned char*)branches[i];
-            ok=!memcmp(image+pslot_branches[i].a,pslot_branches[i].pa,pslot_branches[i].a_len) &&
-               !memcmp(image+pslot_branches[i].b,pslot_branches[i].pb,pslot_branches[i].b_len) &&
+            ok=!memcmp(X4P(pslot_branches[i].a),pslot_branches[i].pa,pslot_branches[i].a_len) &&
+               !memcmp(X4P(pslot_branches[i].b),pslot_branches[i].pb,pslot_branches[i].b_len) &&
                !memcmp(t,pslot_branches[i].pa,pslot_branches[i].a_len) && !memcmp(t+pslot_branches[i].a_len,pslot_branches[i].pb,pslot_branches[i].b_len);
             if(!ok) pin_failed_rva=pslot_branches[i].a;
         }
-        for(unsigned i=0;ok && i<PSLOT_VT_SLOTS;i++) if(!(ok=((void**)(image+PSLOT_VTABLE))[i]!=NULL)) pin_failed_rva=PSLOT_VTABLE+8*i;
+        for(unsigned i=0;ok && i<PSLOT_VT_SLOTS;i++) if(!(ok=((void**)(X4P(PSLOT_VTABLE)))[i]!=NULL)) pin_failed_rva=PSLOT_VTABLE+8*i;
         pslot_pins_checked=ok?1:-1;
     }
     return pslot_pins_checked==1;
 }
 static void pslot_use_image(void) {
-    pslot_fn.update=(void(*)(void*,double))(image+PSLOT_UPDATE_RVA);pslot_fn.upkeep=(void(*)(void*,double))(image+0xd97e80);
-    pslot_fn.environment=(void(*)(void*,void*,void*))(image+0xd98e50);pslot_fn.owner=(void(*)(void*,void*,void*,void*))(image+0xd9cdb0);
-    pslot_fn.change=(void(*)(void*,void*,void*,char))(image+0xd98de0);
-    pslot_fn.take=(void(*)(void*))(image+PSLOT_TAKE_RVA);pslot_fn.release=(void(*)(void*))(image+PSLOT_RELEASE_RVA);
+    pslot_fn.update=(void(*)(void*,double))(X4P(PSLOT_UPDATE_RVA));pslot_fn.upkeep=(void(*)(void*,double))(X4P(0xd97e80));
+    pslot_fn.environment=(void(*)(void*,void*,void*))(X4P(0xd98e50));pslot_fn.owner=(void(*)(void*,void*,void*,void*))(X4P(0xd9cdb0));
+    pslot_fn.change=(void(*)(void*,void*,void*,char))(X4P(0xd98de0));
+    pslot_fn.take=(void(*)(void*))(X4P(PSLOT_TAKE_RVA));pslot_fn.release=(void(*)(void*))(X4P(PSLOT_RELEASE_RVA));
     static void (*const branches[3])(void)={pslot_player6,pslot_player7,pslot_player10};
     for(unsigned i=0;i<3;i++) {
-        pslot_fn.original[i]=image+pnat_vf_originals[i];pslot_fn.agent[i]=image+pnat_vf_bases[i];pslot_fn.player[i]=(void*)branches[i];
-        pslot_player_resume[i]=image+pslot_branches[i].resume;
+        pslot_fn.original[i]=X4P(pnat_vf_originals[i]);pslot_fn.agent[i]=X4P(pnat_vf_bases[i]);pslot_fn.player[i]=(void*)branches[i];
+        pslot_player_resume[i]=X4P(pslot_branches[i].resume);
     }
-    vps_create=(vps_create_fn)(image+VPS_FACTORY);vps_rng_word=vps_tls_rng;
+    vps_create=(vps_create_fn)(X4P(VPS_FACTORY));vps_rng_word=vps_tls_rng;
 }
 
 /* ---- the slot scope ---- */
@@ -316,7 +316,7 @@ static void pslot_async(const char *why) {
 static int pslot_fail(const char *why) {why=pslot_leave_named(why);pslot_stage="failed";if(!strcmp(pslot_why,"-")) pslot_why=why;pslot_failed=1;return 0;}
 static int pslot_frame_thread(void) {return GetCurrentThreadId()==ui_thread;}
 static uintptr_t pslot_canonical_vtable(uintptr_t vtable) {
-    for(unsigned k=2;k<=PILOT_SLOTS;k++) if(vtable==(uintptr_t)&pslots[k].vt.slots[0]) return (uintptr_t)(pnat_base?pnat_base:image)+PSLOT_VTABLE;
+    for(unsigned k=2;k<=PILOT_SLOTS;k++) if(vtable==(uintptr_t)&pslots[k].vt.slots[0]) return (uintptr_t)X4B(pnat_base?pnat_base:image,PSLOT_VTABLE);   /* the running build's vtable */
     return vtable;
 }
 static int pslot_vtable_is_copy(uintptr_t vtable) {return pslot_canonical_vtable(vtable)!=vtable;}
@@ -339,7 +339,7 @@ static int pslot_exchange(unsigned char *store,unsigned length) {
         const vpl_region *r=&vpl_regions[i];
         if(r->base!=VPL_BASE_IMAGE || !(PSLOT_CLASSES>>r->cls&1u)) continue;
         if(n+r->size>length) return -1;
-        volatile unsigned char *at=pnat_base+r->offset;
+        volatile unsigned char *at=X4B(pnat_base,r->offset);
         for(unsigned j=0;j<r->size;j++) {unsigned char t=at[j];at[j]=store[n+j];store[n+j]=t;}
         n+=r->size;
     }
@@ -365,7 +365,7 @@ static uint64_t pslot_hash(void) {
     uint64_t h=0xcbf29ce484222325ULL;
     for(unsigned i=0;i<VPL_REGION_COUNT;i++) {
         const vpl_region *r=&vpl_regions[i];
-        if(r->base==VPL_BASE_IMAGE && (PSLOT_CLASSES>>r->cls&1u)) h=vpl_fnv((const unsigned char*)(pnat_base+r->offset),r->size,h);
+        if(r->base==VPL_BASE_IMAGE && (PSLOT_CLASSES>>r->cls&1u)) h=vpl_fnv((const unsigned char*)(X4B(pnat_base,r->offset)),r->size,h);
     }
     return h;
 }
@@ -378,7 +378,7 @@ static unsigned pslot_store_init(unsigned char *store) {
         const vpl_region *r=&vpl_regions[i];
         if(r->base!=VPL_BASE_IMAGE || !(PSLOT_CLASSES>>r->cls&1u)) continue;
         if(n+r->size>VPL_BLOCK_MAX) return 0;
-        if(r->cls==VPL_SIM) memcpy(store+n,(const void*)(pnat_base+r->offset),r->size);
+        if(r->cls==VPL_SIM) memcpy(store+n,(const void*)(X4B(pnat_base,r->offset)),r->size);
         else memset(store+n,0,r->size);
         if(r->offset==0x2f4b7e0u || r->offset==0x2f4b829u) store[n]=1;
         n+=r->size;
@@ -391,12 +391,12 @@ static unsigned char pslot_assist(void *controller) {
 /* The global part of d8dd50 (the +0xd1 test stays live): autopilot, or no flight
  * control with assist outside a highway. Read in the scope that owns the globals. */
 static unsigned char pslot_global_part(void *controller) {
-    if(*(volatile uint64_t*)(pnat_base+PNAT_AUTOPILOT)) return 1;
+    if(*(volatile uint64_t*)(X4B(pnat_base,PNAT_AUTOPILOT))) return 1;
     return !*PNAT_U8(PNAT_FLIGHT) && pslot_assist(controller) && !*PNAT_U8(PNAT_HIGHWAY);
 }
 /* The same words as bits, for the status (s<k>= ../parts/first): a slot whose answer differs between clients names its part. */
 static unsigned pslot_global_parts(void *controller) {
-    return (*(volatile uint64_t*)(pnat_base+PNAT_AUTOPILOT)?1u:0u)|(*PNAT_U8(PNAT_FLIGHT)?2u:0u)|(pslot_assist(controller)?4u:0u)|
+    return (*(volatile uint64_t*)(X4B(pnat_base,PNAT_AUTOPILOT))?1u:0u)|(*PNAT_U8(PNAT_FLIGHT)?2u:0u)|(pslot_assist(controller)?4u:0u)|
            (*PNAT_U8(PNAT_HIGHWAY)?8u:0u);
 }
 /* native_gate_pilot_first_stores (hj25, 9 Nov; default off): every slot's first store from the same canonical block.
@@ -424,7 +424,7 @@ static void pslot_take_answers(pslot_slot *s) {
     s->assist[1]=((unsigned char(*)(void*,unsigned char))vtable[49])(s->controller,1);
     s->agent_mode=((unsigned char(*)(void*))vtable[50])(s->controller);
     s->no_highway=!*PNAT_U8(PNAT_HIGHWAY);
-    memcpy(&s->throttle,(const void*)(pnat_base+0x2f4b764u),4);
+    memcpy(&s->throttle,(const void*)(X4B(pnat_base,0x2f4b764u)),4);
 }
 static void pslot_set_routes(pslot_slot *s,int live) {
     for(unsigned i=0;i<3;i++)
@@ -502,7 +502,7 @@ static void rsch_slot_enter(unsigned k);static void rsch_slot_leave(unsigned k);
 static int pslot_enter(unsigned k) {
     pslot_slot *s=k>=2 && k<=PILOT_SLOTS?&pslots[k]:NULL;unsigned char *universe=NULL,*now=NULL;
     if(!s || !s->player || !s->length || pstk_scope_slot || pres_open || !pslot_frame_thread() || !vpl_reentry_clear(pnat_base) ||
-       !read_local(pnat_base+VPL_UNIVERSE,&universe,8) || !universe || !read_local(universe+VPS_SINGLETON,&now,8) || !now || now!=pslot_p1) {
+       !read_local(X4B(pnat_base,VPL_UNIVERSE),&universe,8) || !universe || !read_local(universe+VPS_SINGLETON,&now,8) || !now || now!=pslot_p1) {
         if(s) InterlockedIncrement64(&s->refused);
         return 0;
     }
@@ -511,7 +511,7 @@ static int pslot_enter(unsigned k) {
      * 70e0f0; the pass learns it at its next pfoot_check). Live footlook4 (death module off, which alone made this check):
      * slot 2's replay at 2406, three ticks after slot 1's GET_UP, called through the deleted controller's vtable (NULL). */
     {   unsigned char *canonical=pnat_controller;
-        if(canonical && (!pnat_fn.controller || (unsigned char*)pnat_fn.controller(pnat_base+PNAT_CONTROLLER_KEY)!=canonical)) {
+        if(canonical && (!pnat_fn.controller || (unsigned char*)pnat_fn.controller(X4B(pnat_base,PNAT_CONTROLLER_KEY))!=canonical)) {
             canonical=NULL;InterlockedIncrement64(&pslot_canonical_gone);
         }
         pslot_g1=canonical?pslot_global_part(canonical):0;}
@@ -530,7 +530,7 @@ static int pslot_enter(unsigned k) {
 static int pslot_leave(unsigned k) {
     pslot_slot *s=&pslots[k];unsigned char *universe=NULL,*now=NULL,*parent=NULL;void *vector[3];int ok=1;const char *bad=NULL;
     if(k<2 || k>PILOT_SLOTS || pstk_scope_slot!=k || !pslot_frame_thread()) {pslot_leave_last="scope";InterlockedIncrement64(&pslot_leave_fails);return 0;}
-    if(!read_local(pnat_base+VPL_UNIVERSE,&universe,8) || !universe || !read_local(universe+VPS_SINGLETON,&now,8) || now!=s->player) {ok=0;bad="singleton";}
+    if(!read_local(X4B(pnat_base,VPL_UNIVERSE),&universe,8) || !universe || !read_local(universe+VPS_SINGLETON,&now,8) || now!=s->player) {ok=0;bad="singleton";}
     memcpy(&parent,s->player+0x70,8);memcpy(vector,s->player+0x308,sizeof(vector));
     if(parent!=pslot_at(s)) {
         ok=0;if(!bad) bad="parent";
@@ -574,7 +574,7 @@ static void pslot_note_refusal(unsigned k,const char *why) {
     pslot_refusal.thread=GetCurrentThreadId();pslot_refusal.frames=0;
     for(USHORT i=0;i<got && pslot_refusal.frames<6;i++) {
         const uintptr_t at=(uintptr_t)frames[i],base=(uintptr_t)image;
-        if(base && at>base && at-base<0x8000000u) pslot_refusal.rva[pslot_refusal.frames++]=(uint32_t)(at-base);
+        if(base && at>base && X4RB(base,at)<0x8000000u) pslot_refusal.rva[pslot_refusal.frames++]=(uint32_t)(X4RB(base,at));
     }
     pslot_refusal.why=why;
 }
@@ -771,7 +771,7 @@ static int pslot_ship_dying(const pslot_slot *s) {
 static int pslot_can_enter(unsigned k) {
     pslot_slot *s=k>=2 && k<=PILOT_SLOTS?&pslots[k]:NULL;unsigned char *universe=NULL,*now=NULL;
     return s && s->player && s->length && !pstk_scope_slot && !pres_open && pslot_frame_thread() && pnat_base && vpl_reentry_clear(pnat_base) &&
-           read_local(pnat_base+VPL_UNIVERSE,&universe,8) && universe && read_local(universe+VPS_SINGLETON,&now,8) && now==pslot_p1;
+           read_local(X4B(pnat_base,VPL_UNIVERSE),&universe,8) && universe && read_local(universe+VPS_SINGLETON,&now,8) && now==pslot_p1;
 }
 static int pslot_controller_has(unsigned char *ship,int cls,const void *which);
 static volatile LONG64 pslot_update_orphans;   /* updates left out because the seat's controller was gone */
@@ -876,7 +876,7 @@ static int pslot_construct_all(uint64_t take) {
     }
     if(!pslot_p1) {
         unsigned char *universe=NULL,*p1=NULL;
-        if(!read_local(pnat_base+VPL_UNIVERSE,&universe,8) || !universe || !read_local(universe+VPS_SINGLETON,&p1,8) || !p1) return pslot_fail("p1_unknown");
+        if(!read_local(X4B(pnat_base,VPL_UNIVERSE),&universe,8) || !universe || !read_local(universe+VPS_SINGLETON,&p1,8) || !p1) return pslot_fail("p1_unknown");
         pslot_p1=p1;
     }
     pslot_stage="constructed";return 1;
@@ -943,9 +943,9 @@ static int pslot_seat_ship(unsigned k,unsigned char *ship) {
     s->roomless=!read_local(ship+PSLOT_ROOM,&room,8) || !room || !pslot_is(room,PSLOT_ROOM_CLASS);
     if(s->roomless) room=ship;
     if(!read_local(s->player+0x70,&parent,8) || parent) return pslot_fail("player_parented");
-    if(!read_local(pnat_base+PSLOT_POST,&post,8)) return pslot_fail("post");
+    if(!read_local(X4B(pnat_base,PSLOT_POST),&post,8)) return pslot_fail("post");
     if(post && (!read_local(post+0x1b0,&index,8) || index<0 || index>=(int64_t)PSLOT_VEC_MAX-1)) return pslot_fail("post_index");
-    if(!read_local(pnat_base+PSLOT_PILOT_POSITION,&position,4) || !position) return pslot_fail("pilot_position");
+    if(!read_local(X4B(pnat_base,PSLOT_PILOT_POSITION),&position,4) || !position) return pslot_fail("pilot_position");
     /* The player side of the seat (716670 for the pilot position, without the
      * connection, Gravidar, HUD and menus): control position, assist from slot 1's
      * player (identical on every client), no activity, no soft target. */
@@ -971,19 +971,19 @@ static int pslot_seat_ship(unsigned k,unsigned char *ship) {
      * crept on client 2 only from 1050, controller slots 12/57 asked a different number of times). */
     if((pslot_first_stores || again) && !adopt && !untaken) {   /* the take's flight control from the slot's store, not this client's input */
         unsigned char *object=NULL;
-        if(read_local(pnat_base+PSLOT_TAKE_INPUT,&object,8) && object && read_local(object+PSLOT_TAKE_FLIGHT_FLAG,&flag_was,1)) {
+        if(read_local(X4B(pnat_base,PSLOT_TAKE_INPUT),&object,8) && object && read_local(object+PSLOT_TAKE_FLIGHT_FLAG,&flag_was,1)) {
             const unsigned char want=*PNAT_U8(PNAT_FLIGHT)?1u:0u;
             flag_at=object+PSLOT_TAKE_FLIGHT_FLAG;
             if((flag_was!=0)!=(want!=0)) {*flag_at=want;flag_held=1;InterlockedIncrement64(&pslot_take_flags);}
         }
     }
     if(!untaken) {
-        __try {if(!adopt) ((void(*)(void*))take)(ship);controller=pnat_fn.controller(pnat_base+PNAT_CONTROLLER_KEY);}
+        __try {if(!adopt) ((void(*)(void*))take)(ship);controller=pnat_fn.controller(X4B(pnat_base,PNAT_CONTROLLER_KEY));}
         __except(GetExceptionCode()==EXCEPTION_ACCESS_VIOLATION?EXCEPTION_EXECUTE_HANDLER:EXCEPTION_CONTINUE_SEARCH) {fault=1;}
     }
     if(flag_held) *flag_at=flag_was;
     void *back=NULL,*cvt=NULL;
-    int ok=untaken || (!fault && controller && read_local(controller,&cvt,8) && cvt==(void*)(pnat_base+PSLOT_VTABLE) &&
+    int ok=untaken || (!fault && controller && read_local(controller,&cvt,8) && cvt==(void*)(X4B(pnat_base,PSLOT_VTABLE)) &&
         read_local((unsigned char*)controller+0x28,&back,8) && back==ship && pslot_controller_has(ship,0,controller)==1);
     if(ok && !untaken) s->controller=controller;
     if(ok && adopt) pjoin_adopted|=1u<<(k-1);
@@ -998,7 +998,7 @@ static int pslot_seat_ship(unsigned k,unsigned char *ship) {
     if(!ok) return pslot_fail("take_controller");
     /* C_k's own vtable: counting thunks, the routes, the scoped entries. A seat without a take has it too: the take at
      * its undocking (lockstep_pilot_foot_slots.h pfslot_undocked) puts it on the controller it makes. */
-    void **stock=(void**)(pnat_base+PSLOT_VTABLE);
+    void **stock=(void**)(X4B(pnat_base,PSLOT_VTABLE));
     s->vt.col=stock[-1];s->vt.spare=NULL;
     for(unsigned i=0;i<PSLOT_VT_SLOTS;i++) {
         if(!pslot_getter_orig[i]) pslot_getter_orig[i]=stock[i];
@@ -1013,7 +1013,7 @@ static int pslot_seat_ship(unsigned k,unsigned char *ship) {
         s->seated=1;s->released=0;s->docked=1;s->dock_checked=1;InterlockedIncrement64(&pslot_untaken_seats);
         return 1;
     }
-    if(InterlockedCompareExchangePointer((void*volatile*)controller,&s->vt.slots[0],pnat_base+PSLOT_VTABLE)!=(void*)(pnat_base+PSLOT_VTABLE))
+    if(InterlockedCompareExchangePointer((void*volatile*)controller,&s->vt.slots[0],X4B(pnat_base,PSLOT_VTABLE))!=(void*)(X4B(pnat_base,PSLOT_VTABLE)))
         return pslot_fail("controller_vtable");
     s->seated=1;s->released=0;s->docked=0;s->dock_checked=0;
     return 1;
@@ -1037,12 +1037,12 @@ static int pslot_seat(unsigned k) {
     return ok;
 }
 static unsigned char *pslot_alloc_page(void) {
-    uintptr_t at=(uintptr_t)(pnat_base+PSLOT_CALL_SITE)&~(uintptr_t)65535;
+    uintptr_t at=(uintptr_t)(X4B(pnat_base,PSLOT_CALL_SITE))&~(uintptr_t)65535;
     for(uintptr_t distance=65536;distance<0x70000000;distance+=65536)
         for(int sign=-1;sign<=1;sign+=2) {
             unsigned char *p=VirtualAlloc((void*)(sign<0?at-distance:at+distance),PVIEW_PAGE,MEM_RESERVE|MEM_COMMIT,PAGE_READWRITE);
             if(!p) continue;
-            intptr_t d=(intptr_t)p-(intptr_t)(pnat_base+PSLOT_CALL_SITE+5);
+            intptr_t d=(intptr_t)p-(intptr_t)(X4B(pnat_base,PSLOT_CALL_SITE)+5);
             if(d>INT32_MIN+0x10000 && d<INT32_MAX-0x10000) return p;
             VirtualFree(p,0,MEM_RELEASE);
         }
@@ -1088,7 +1088,7 @@ static volatile LONG64 phud_seen,phud_kept,phud_delivered,phud_faults;
 static phud_dispatch_fn phud_original[2];            /* the two dispatch functions (tests set their own) */
 static int phud_is_ui(unsigned which,void *listener) {
     void *vtable=NULL;
-    return listener && pnat_base && read_local(listener,&vtable,8) && vtable==(void*)(pnat_base+(which?PHUD_STARTED_UI:PHUD_STOPPED_UI));
+    return listener && pnat_base && read_local(listener,&vtable,8) && vtable==(void*)(X4B(pnat_base,(which?PHUD_STARTED_UI:PHUD_STOPPED_UI)));
 }
 static void phud_call(unsigned which,void *listener,double now) {
     int fault=0;
@@ -1129,20 +1129,20 @@ static void phud_edge(unsigned slot,unsigned char active,double now) {
 }
 static int phud_install(void) {
     if(phud_installed) return 1;
-    if(!pnat_base || !hash_ok(pnat_base+PHUD_STARTED_DISPATCH,PHUD_DISPATCH_SIZE,PHUD_STARTED_SHA) ||
-       !hash_ok(pnat_base+PHUD_STOPPED_DISPATCH,PHUD_DISPATCH_SIZE,PHUD_STOPPED_SHA)) return 0;
-    phud_original[1]=(phud_dispatch_fn)(pnat_base+PHUD_STARTED_DISPATCH);phud_original[0]=(phud_dispatch_fn)(pnat_base+PHUD_STOPPED_DISPATCH);
+    if(!pnat_base || !hash_ok(X4B(pnat_base,PHUD_STARTED_DISPATCH),PHUD_DISPATCH_SIZE,PHUD_STARTED_SHA) ||
+       !hash_ok(X4B(pnat_base,PHUD_STOPPED_DISPATCH),PHUD_DISPATCH_SIZE,PHUD_STOPPED_SHA)) return 0;
+    phud_original[1]=(phud_dispatch_fn)(X4B(pnat_base,PHUD_STARTED_DISPATCH));phud_original[0]=(phud_dispatch_fn)(X4B(pnat_base,PHUD_STOPPED_DISPATCH));
     memset(phud_listeners,0,sizeof(phud_listeners));phud_state=-1;
-    if(!pnat_swap8(pnat_base+PHUD_STARTED_EVENT+PHUD_DISPATCH_SLOT,(void*)phud_original[1],(void*)phud_started,1)) return 0;
-    if(!pnat_swap8(pnat_base+PHUD_STOPPED_EVENT+PHUD_DISPATCH_SLOT,(void*)phud_original[0],(void*)phud_stopped,1)) {
-        (void)pnat_swap8(pnat_base+PHUD_STARTED_EVENT+PHUD_DISPATCH_SLOT,(void*)phud_started,(void*)phud_original[1],1);return 0;
+    if(!pnat_swap8(X4B(pnat_base,PHUD_STARTED_EVENT)+PHUD_DISPATCH_SLOT,(void*)phud_original[1],(void*)phud_started,1)) return 0;
+    if(!pnat_swap8(X4B(pnat_base,PHUD_STOPPED_EVENT)+PHUD_DISPATCH_SLOT,(void*)phud_original[0],(void*)phud_stopped,1)) {
+        (void)pnat_swap8(X4B(pnat_base,PHUD_STARTED_EVENT)+PHUD_DISPATCH_SLOT,(void*)phud_started,(void*)phud_original[1],1);return 0;
     }
     phud_installed=1;return 1;
 }
 static int phud_uninstall(void) {
     if(!phud_installed) return 1;
-    if(!pnat_swap8(pnat_base+PHUD_STARTED_EVENT+PHUD_DISPATCH_SLOT,(void*)phud_started,(void*)phud_original[1],1) ||
-       !pnat_swap8(pnat_base+PHUD_STOPPED_EVENT+PHUD_DISPATCH_SLOT,(void*)phud_stopped,(void*)phud_original[0],1)) return 0;
+    if(!pnat_swap8(X4B(pnat_base,PHUD_STARTED_EVENT)+PHUD_DISPATCH_SLOT,(void*)phud_started,(void*)phud_original[1],1) ||
+       !pnat_swap8(X4B(pnat_base,PHUD_STOPPED_EVENT)+PHUD_DISPATCH_SLOT,(void*)phud_stopped,(void*)phud_original[0],1)) return 0;
     phud_installed=0;memset(phud_listeners,0,sizeof(phud_listeners));return 1;
 }
 /* ---- a slot's ship docks: X4 ends its PlayerController ----
@@ -1194,15 +1194,15 @@ __attribute__((noinline)) static void pslot_ctl_end(void *controller) {
 }
 static void pslot_ctl_end_install(void) {
     DWORD old,ignored;int32_t rel=0;
-    if(pslot_ctl_end_installed || !pslot_page || !hash_ok(pnat_base+PSLOT_CTL_END,PSLOT_CTL_END_SIZE,PSLOT_CTL_END_SHA) ||
-       memcmp(pnat_base+PSLOT_CTL_END,pslot_ctl_end_head,sizeof(pslot_ctl_end_head))) return;
+    if(pslot_ctl_end_installed || !pslot_page || !hash_ok(X4B(pnat_base,PSLOT_CTL_END),PSLOT_CTL_END_SIZE,PSLOT_CTL_END_SHA) ||
+       memcmp(X4B(pnat_base,PSLOT_CTL_END),pslot_ctl_end_head,sizeof(pslot_ctl_end_head))) return;
     if(!VirtualProtect(pslot_page,PVIEW_PAGE,PAGE_READWRITE,&old)) return;
     pview_abs_jump(pslot_page+PSLOT_CTL_END_STUB,(void*)pslot_ctl_end);
     memcpy(pslot_page+PSLOT_CTL_END_TRAMPOLINE,pslot_ctl_end_head,sizeof(pslot_ctl_end_head));
-    pview_abs_jump(pslot_page+PSLOT_CTL_END_TRAMPOLINE+sizeof(pslot_ctl_end_head),pnat_base+PSLOT_CTL_END+sizeof(pslot_ctl_end_head));
+    pview_abs_jump(pslot_page+PSLOT_CTL_END_TRAMPOLINE+sizeof(pslot_ctl_end_head),X4B(pnat_base,PSLOT_CTL_END)+sizeof(pslot_ctl_end_head));
     if(!VirtualProtect(pslot_page,PVIEW_PAGE,PAGE_EXECUTE_READ,&ignored)) return;
     FlushInstructionCache(GetCurrentProcess(),pslot_page,PVIEW_PAGE);
-    rel=(int32_t)((intptr_t)(pslot_page+PSLOT_CTL_END_STUB)-(intptr_t)(pnat_base+PSLOT_CTL_END+5));
+    rel=(int32_t)((intptr_t)(pslot_page+PSLOT_CTL_END_STUB)-(intptr_t)(X4B(pnat_base,PSLOT_CTL_END)+5));
     pslot_ctl_end_patched[0]=0xe9;memcpy(pslot_ctl_end_patched+1,&rel,4);
     if(pview_cas(PSLOT_CTL_END,pslot_ctl_end_head,pslot_ctl_end_patched,5)) pslot_ctl_end_installed=1;
 }
@@ -1220,21 +1220,21 @@ static void prat_pass(void);
 static int prat_status(char *out,size_t capacity,int n);
 static int pslot_hook_install(void) {
     if(pslot_hook_installed) return 1;
-    int32_t rel=(int32_t)((intptr_t)(pnat_base+PSLOT_UPDATE_RVA)-(intptr_t)(pnat_base+PSLOT_CALL_SITE+5));
+    int32_t rel=(int32_t)((intptr_t)(X4B(pnat_base,PSLOT_UPDATE_RVA))-(intptr_t)(X4B(pnat_base,PSLOT_CALL_SITE)+5));
     pslot_site_original[0]=0xe8;memcpy(pslot_site_original+1,&rel,4);
-    if(memcmp(pnat_base+PSLOT_CALL_SITE,pslot_site_original,5)) return 0;
+    if(memcmp(X4B(pnat_base,PSLOT_CALL_SITE),pslot_site_original,5)) return 0;
     if(!pslot_page && !(pslot_page=pslot_alloc_page())) return 0;
     DWORD old,ignored;
     if(!VirtualProtect(pslot_page,PVIEW_PAGE,PAGE_READWRITE,&old)) return 0;
     memset(pslot_page,0xcc,64);pview_abs_jump(pslot_page,(void*)pslot_update);
     if(!VirtualProtect(pslot_page,PVIEW_PAGE,PAGE_EXECUTE_READ,&ignored)) return 0;
     FlushInstructionCache(GetCurrentProcess(),pslot_page,PVIEW_PAGE);
-    rel=(int32_t)((intptr_t)pslot_page-(intptr_t)(pnat_base+PSLOT_CALL_SITE+5));
+    rel=(int32_t)((intptr_t)pslot_page-(intptr_t)(X4B(pnat_base,PSLOT_CALL_SITE)+5));
     pslot_site_patched[0]=0xe8;memcpy(pslot_site_patched+1,&rel,4);
     if(!pview_cas(PSLOT_CALL_SITE,pslot_site_original,pslot_site_patched,5)) return 0;
     pslot_hook_installed=1;
     /* The lookup before it (header above): where its site is this image's; else the pass's fallback as before. */
-    pslot_lookup_installed=pnat_fn.controller==(void*(*)(void*))(pnat_base+PSLOT_LOOKUP_RVA) &&
+    pslot_lookup_installed=pnat_fn.controller==(void*(*)(void*))(X4B(pnat_base,PSLOT_LOOKUP_RVA)) &&
         pres_site_install(PSLOT_LOOKUP_SITE,PSLOT_LOOKUP_RVA,PSLOT_LOOKUP_STUB,(void*)pslot_lookup,pslot_lookup_patched);
     /* The bank reset's read of this client's input object (header above): on this image only (the lookup tells). */
     pslot_flag_installed=pslot_lookup_installed && pview_cas(PSLOT_FLAG_SITE,pslot_flag_original,pslot_flag_patched,2);
@@ -1264,13 +1264,13 @@ static int pslot_hook_uninstall(void) {
 }
 static int pslot_hook_intact(void) {
     unsigned char jump[14];
-    if(!pslot_hook_installed || !pslot_page || memcmp(pnat_base+PSLOT_CALL_SITE,pslot_site_patched,5)) return 0;
-    if(pslot_lookup_installed && memcmp(pnat_base+PSLOT_LOOKUP_SITE,pslot_lookup_patched,5)) return 0;
-    if(pslot_flag_installed && memcmp(pnat_base+PSLOT_FLAG_SITE,pslot_flag_patched,2)) return 0;
-    if(pslot_ctl_end_installed && memcmp(pnat_base+PSLOT_CTL_END,pslot_ctl_end_patched,5)) return 0;
+    if(!pslot_hook_installed || !pslot_page || memcmp(X4B(pnat_base,PSLOT_CALL_SITE),pslot_site_patched,5)) return 0;
+    if(pslot_lookup_installed && memcmp(X4B(pnat_base,PSLOT_LOOKUP_SITE),pslot_lookup_patched,5)) return 0;
+    if(pslot_flag_installed && memcmp(X4B(pnat_base,PSLOT_FLAG_SITE),pslot_flag_patched,2)) return 0;
+    if(pslot_ctl_end_installed && memcmp(X4B(pnat_base,PSLOT_CTL_END),pslot_ctl_end_patched,5)) return 0;
     if(!prat_intact()) return 0;
-    if(phud_installed && (*(void*volatile*)(pnat_base+PHUD_STARTED_EVENT+PHUD_DISPATCH_SLOT)!=(void*)phud_started ||
-                          *(void*volatile*)(pnat_base+PHUD_STOPPED_EVENT+PHUD_DISPATCH_SLOT)!=(void*)phud_stopped)) return 0;
+    if(phud_installed && (*(void*volatile*)(X4B(pnat_base,PHUD_STARTED_EVENT)+PHUD_DISPATCH_SLOT)!=(void*)phud_started ||
+                          *(void*volatile*)(X4B(pnat_base,PHUD_STOPPED_EVENT)+PHUD_DISPATCH_SLOT)!=(void*)phud_stopped)) return 0;
     pview_abs_jump(jump,(void*)pslot_update);return !memcmp(pslot_page,jump,14);
 }
 static int pslot_seat_all(uint64_t take) {
@@ -1334,7 +1334,7 @@ static int pslot_release(unsigned k) {
     if(!read_local(s->ship,&vtable,8) || !vtable || !read_local(vtable+PSLOT_RELEASE,&release,8) || release!=(void*)pslot_fn.release)
         return pslot_fail("release_vtable");
     if(!pslot_enter(k)) return pslot_fail("release_scope");
-    int restored=InterlockedCompareExchangePointer((void*volatile*)s->controller,pnat_base+PSLOT_VTABLE,&s->vt.slots[0])==(void*)&s->vt.slots[0];
+    int restored=InterlockedCompareExchangePointer((void*volatile*)s->controller,X4B(pnat_base,PSLOT_VTABLE),&s->vt.slots[0])==(void*)&s->vt.slots[0];
     if(restored) {
         ++pslot_own_release;
         __try {((void(*)(void*))release)(s->ship);}
@@ -1371,7 +1371,7 @@ static void pslot_callers_drain(void) {
     for(;pslot_caller_tail!=head;pslot_caller_tail++) {
         unsigned at=pslot_caller_tail&(PSLOT_CALLER_RING-1u),slot=(unsigned)pslot_caller_ring[at].slot;
         uintptr_t address=(uintptr_t)pslot_caller_ring[at].address,base=(uintptr_t)pnat_base;
-        unsigned rva=address>=base && address-base<VPL_IMAGE_SPAN?(unsigned)(address-base):0xffffffffu,i=0;
+        unsigned rva=address>=base && X4RB(base,address)<VPL_IMAGE_SPAN?(unsigned)(X4RB(base,address)):0xffffffffu,i=0;
         for(;i<pslot_callers;i++) if(pslot_caller_table[i].slot==slot && pslot_caller_table[i].rva==rva) break;
         if(i==pslot_callers) {
             if(pslot_callers==PSLOT_CALLER_TABLE) {++pslot_caller_dropped;continue;}
@@ -1404,7 +1404,7 @@ static int pslot_check(uint64_t tick) {
         memcpy(&pslot_pass_now,&now,8);pslot_pass_tick=tick;
         pslot_update_slots(now);
     }
-    if(!read_local(pnat_base+VPL_UNIVERSE,&universe,8) || !universe || !read_local(universe+VPS_SINGLETON,&now,8) || now!=pslot_p1)
+    if(!read_local(X4B(pnat_base,VPL_UNIVERSE),&universe,8) || !universe || !read_local(universe+VPS_SINGLETON,&now,8) || now!=pslot_p1)
         return pslot_fail("singleton_changed");
     for(unsigned k=2;k<=PILOT_SLOTS;k++) {
         pslot_slot *s=&pslots[k];void *vtable=NULL;int refs=0;

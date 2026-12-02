@@ -117,10 +117,10 @@ static int wui_script_read(wui_reader *r,wui_script *s,uint64_t node,uint64_t ex
     if(!wui_at(r,r->image,0x38f4c60,&q[4],8) || q[4]!=exec ||
        !wui_at(r,exec,0x38,&s->d[0],4) || s->d[0]!=0x66 || !wui_at(r,exec,0x40,&q[5],8) || q[5]<0xa8) return 0;
     q[6]=q[5]-0xa8;
-    if(!wui_at(r,q[6],8,&q[7],8) || !q[7] || !wui_read(r,q[6],&q[10],8) || q[10]!=r->image+0x2c6a270 ||
+    if(!wui_at(r,q[6],8,&q[7],8) || !q[7] || !wui_read(r,q[6],&q[10],8) || q[10]!=r->image+x4_rva(0x2c6a270) ||
        !wui_at(r,q[6],0x120,&q[8],8) || !wui_at(r,q[8],8,&q[9],8) || !q[9]) return 0;
     s->d[3]|=1;
-    if(!wui_at(r,q[6],0xd8,&q[11],8) || !wui_read(r,q[11],&q[12],8) || q[12]!=r->image+0x2c69030 ||
+    if(!wui_at(r,q[6],0xd8,&q[11],8) || !wui_read(r,q[11],&q[12],8) || q[12]!=r->image+x4_rva(0x2c69030) ||
        !wui_at(r,q[11],0x58,&s->d[1],4) || !wui_at(r,q[11],0x10,s->storage,32)) return 0;
     uint64_t length=wui_u64(s->storage+16),capacity=wui_u64(s->storage+24),address;
     if(!length || length>95 || capacity<length || capacity>4096) return 0;

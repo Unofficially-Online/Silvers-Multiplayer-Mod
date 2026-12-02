@@ -126,9 +126,9 @@ static int pdeath_pins(void) {
     if(!pdeath_pins_checked) {
         int ok=1;
         for(unsigned i=0;ok && i<sizeof(pdeath_pin_table)/sizeof(*pdeath_pin_table);i++)
-            if(!(ok=hash_ok(image+pdeath_pin_table[i].rva,pdeath_pin_table[i].size,pdeath_pin_table[i].sha))) pin_failed_rva=pdeath_pin_table[i].rva;
-        if(ok && !(ok=((void**)(image+VPS_PLAYER_VTABLE))[PDEATH_PLAYER_KILLED_SLOT]==(void*)(image+0x7046e0))) pin_failed_rva=VPS_PLAYER_VTABLE;
-        if(ok && !(ok=((void**)(image+0x2b789b0u))[829]==(void*)(image+0x6cd8b0))) pin_failed_rva=0x2b789b0u;   /* SpaceSuit: its movement setter */
+            if(!(ok=hash_ok(X4P(pdeath_pin_table[i].rva),pdeath_pin_table[i].size,pdeath_pin_table[i].sha))) pin_failed_rva=pdeath_pin_table[i].rva;
+        if(ok && !(ok=((void**)(X4P(VPS_PLAYER_VTABLE)))[PDEATH_PLAYER_KILLED_SLOT]==(void*)(X4P(0x7046e0)))) pin_failed_rva=VPS_PLAYER_VTABLE;
+        if(ok && !(ok=((void**)(X4P(0x2b789b0u)))[829]==(void*)(X4P(0x6cd8b0)))) pin_failed_rva=0x2b789b0u;   /* SpaceSuit: its movement setter */
         pdeath_pins_checked=ok?1:-1;
     }
     return pdeath_pins_checked==1;
@@ -241,8 +241,8 @@ static pvehk_find_fn pvehk_find;            /* 0x4a76a0 once pinned; tests set t
 static unsigned char *pvehk_entry_target(unsigned char *suit) {
     uint64_t out[8]={0};unsigned char *connections=NULL,*holder=NULL,*c=NULL,flags=0;int fault=0;
     if(!pvehk_find || !suit || !read_local(suit+PVEHK_CONNECTIONS,&connections,8) || !connections ||
-       !read_local(pnat_base+PVEHK_CONNECTION_FLAGS,&flags,1)) return NULL;
-    __try {pvehk_find(out,connections,PVEHK_CONNECTION_SLOT,flags,pnat_base+PVEHK_CONNECTION_FILTER);}
+       !read_local(X4B(pnat_base,PVEHK_CONNECTION_FLAGS),&flags,1)) return NULL;
+    __try {pvehk_find(out,connections,PVEHK_CONNECTION_SLOT,flags,X4B(pnat_base,PVEHK_CONNECTION_FILTER));}
     __except(GetExceptionCode()==EXCEPTION_ACCESS_VIOLATION?EXCEPTION_EXECUTE_HANDLER:EXCEPTION_CONTINUE_SEARCH) {fault=1;}
     if(fault || !out[0] || !out[1] || !read_local((unsigned char *)(uintptr_t)out[1]+0x20,&holder,8) || !holder ||
        !read_local(holder+0x18,&c,8) || !c || !read_local(c+0x70,&c,8)) return NULL;
@@ -257,7 +257,7 @@ static unsigned char *pvehk_entry_target(unsigned char *suit) {
     return NULL;
 }
 static void pvehk_enter(void *player,void *suit,void *room,void *fourth,unsigned char fifth) {
-    const pvehk_enter_fn original=pvehk_enter_original?pvehk_enter_original:(pvehk_enter_fn)(pnat_base+PVEHK_ENTER);
+    const pvehk_enter_fn original=pvehk_enter_original?pvehk_enter_original:(pvehk_enter_fn)(X4B(pnat_base,PVEHK_ENTER));
     for(unsigned k=2;player && k<=PILOT_SLOTS;k++) {
         if(pslots[k].player!=(unsigned char *)player) continue;
         pdeath_slot *d=&pdeath_slots[k-1];
@@ -316,28 +316,28 @@ static unsigned char pvehk_fade_patched[5];
 static volatile LONG64 pvehk_fades_shown,pvehk_fades_kept;
 static pvehk_fade_fn pvehk_fade_original;   /* tests: in place of the trampoline */
 __attribute__((noinline)) static void *pvehk_fade(double out,double in,double hold,double now,uint64_t a5,uint64_t a6,uint64_t a7,uint64_t a8,uint64_t a9) {
-    const uintptr_t ret=(uintptr_t)__builtin_return_address(0)-(uintptr_t)pnat_base;
+    const uintptr_t ret=X4RB(pnat_base,(uintptr_t)__builtin_return_address(0));
     const int site=pvehk_fade_site_test>=0?pvehk_fade_site_test:
         (ret==PVEHK_FADE_RET_EJECT || ret==PVEHK_FADE_RET_ENTER || (ptele_fade_site && ret==PVEHK_FADE_RET_TELEPORT));
     pvehk_fade_fn original=pvehk_fade_original?pvehk_fade_original:(pvehk_fade_fn)(void*)(pslot_page+PVEHK_FADE_TRAMPOLINE);
     if(site) {
         const unsigned running=pstk_scope_slot?pstk_scope_slot:1u,own=pstk_capture_slot?pstk_capture_slot:1u;
-        if(running!=own) {InterlockedIncrement64(&pvehk_fades_kept);return pnat_base+PVEHK_FADE_STATE;}
+        if(running!=own) {InterlockedIncrement64(&pvehk_fades_kept);return X4B(pnat_base,PVEHK_FADE_STATE);}
         InterlockedIncrement64(&pvehk_fades_shown);
     }
     return original(out,in,hold,now,a5,a6,a7,a8,a9);
 }
 static void pvehk_fade_install(void) {
     DWORD old,ignored;int32_t rel=0;
-    if(pvehk_fade_installed || !pslot_page || !hash_ok(pnat_base+PVEHK_FADE,PVEHK_FADE_SIZE,PVEHK_FADE_SHA) ||
-       memcmp(pnat_base+PVEHK_FADE,pvehk_fade_head,sizeof(pvehk_fade_head))) return;
+    if(pvehk_fade_installed || !pslot_page || !hash_ok(X4B(pnat_base,PVEHK_FADE),PVEHK_FADE_SIZE,PVEHK_FADE_SHA) ||
+       memcmp(X4B(pnat_base,PVEHK_FADE),pvehk_fade_head,sizeof(pvehk_fade_head))) return;
     if(!VirtualProtect(pslot_page,PVIEW_PAGE,PAGE_READWRITE,&old)) return;
     pview_abs_jump(pslot_page+PVEHK_FADE_STUB,(void*)pvehk_fade);
     memcpy(pslot_page+PVEHK_FADE_TRAMPOLINE,pvehk_fade_head,sizeof(pvehk_fade_head));
-    pview_abs_jump(pslot_page+PVEHK_FADE_TRAMPOLINE+sizeof(pvehk_fade_head),pnat_base+PVEHK_FADE+sizeof(pvehk_fade_head));
+    pview_abs_jump(pslot_page+PVEHK_FADE_TRAMPOLINE+sizeof(pvehk_fade_head),X4B(pnat_base,PVEHK_FADE)+sizeof(pvehk_fade_head));
     if(!VirtualProtect(pslot_page,PVIEW_PAGE,PAGE_EXECUTE_READ,&ignored)) return;
     FlushInstructionCache(GetCurrentProcess(),pslot_page,PVIEW_PAGE);
-    rel=(int32_t)((intptr_t)(pslot_page+PVEHK_FADE_STUB)-(intptr_t)(pnat_base+PVEHK_FADE+5));
+    rel=(int32_t)((intptr_t)(pslot_page+PVEHK_FADE_STUB)-(intptr_t)(X4B(pnat_base,PVEHK_FADE)+5));
     pvehk_fade_patched[0]=0xe9;memcpy(pvehk_fade_patched+1,&rel,4);
     if(pview_cas(PVEHK_FADE,pvehk_fade_head,pvehk_fade_patched,5)) pvehk_fade_installed=1;
 }
@@ -369,7 +369,7 @@ static unsigned char pvehk_menu_patched[5];
 static volatile LONG64 pvehk_menus_shown,pvehk_menus_kept;
 static pvehk_menu_fn pvehk_menu_original;   /* tests: in place of the trampoline */
 __attribute__((noinline)) static void pvehk_menu(void *name) {
-    const uintptr_t ret=(uintptr_t)__builtin_return_address(0)-(uintptr_t)pnat_base;
+    const uintptr_t ret=X4RB(pnat_base,(uintptr_t)__builtin_return_address(0));
     const int site=pvehk_menu_site_test>=0?pvehk_menu_site_test:
         ((ret>=0x70dc50u && ret<0x70e0e1u) || (ret>=0x716670u && ret<0x716d7bu) || ret==0x705292u);
     pvehk_menu_fn original=pvehk_menu_original?pvehk_menu_original:(pvehk_menu_fn)(void*)(pslot_page+PVEHK_MENU_TRAMPOLINE);
@@ -382,15 +382,15 @@ __attribute__((noinline)) static void pvehk_menu(void *name) {
 }
 static void pvehk_menu_install(void) {
     DWORD old,ignored;int32_t rel=0;
-    if(pvehk_menu_installed || !pslot_page || !hash_ok(pnat_base+PVEHK_MENU,PVEHK_MENU_SIZE,PVEHK_MENU_SHA) ||
-       memcmp(pnat_base+PVEHK_MENU,pvehk_menu_head,sizeof(pvehk_menu_head))) return;
+    if(pvehk_menu_installed || !pslot_page || !hash_ok(X4B(pnat_base,PVEHK_MENU),PVEHK_MENU_SIZE,PVEHK_MENU_SHA) ||
+       memcmp(X4B(pnat_base,PVEHK_MENU),pvehk_menu_head,sizeof(pvehk_menu_head))) return;
     if(!VirtualProtect(pslot_page,PVIEW_PAGE,PAGE_READWRITE,&old)) return;
     pview_abs_jump(pslot_page+PVEHK_MENU_STUB,(void*)pvehk_menu);
     memcpy(pslot_page+PVEHK_MENU_TRAMPOLINE,pvehk_menu_head,sizeof(pvehk_menu_head));
-    pview_abs_jump(pslot_page+PVEHK_MENU_TRAMPOLINE+sizeof(pvehk_menu_head),pnat_base+PVEHK_MENU+sizeof(pvehk_menu_head));
+    pview_abs_jump(pslot_page+PVEHK_MENU_TRAMPOLINE+sizeof(pvehk_menu_head),X4B(pnat_base,PVEHK_MENU)+sizeof(pvehk_menu_head));
     if(!VirtualProtect(pslot_page,PVIEW_PAGE,PAGE_EXECUTE_READ,&ignored)) return;
     FlushInstructionCache(GetCurrentProcess(),pslot_page,PVIEW_PAGE);
-    rel=(int32_t)((intptr_t)(pslot_page+PVEHK_MENU_STUB)-(intptr_t)(pnat_base+PVEHK_MENU+5));
+    rel=(int32_t)((intptr_t)(pslot_page+PVEHK_MENU_STUB)-(intptr_t)(X4B(pnat_base,PVEHK_MENU)+5));
     pvehk_menu_patched[0]=0xe9;memcpy(pvehk_menu_patched+1,&rel,4);
     if(pview_cas(PVEHK_MENU,pvehk_menu_head,pvehk_menu_patched,5)) pvehk_menu_installed=1;
 }
@@ -432,7 +432,7 @@ static int pvehk_zone_stored(unsigned k,void **zone) {
 }
 __attribute__((noinline)) static void pvehk_zone(void *controller) {
     const pvehk_zone_fn original=pvehk_zone_original?pvehk_zone_original:(pvehk_zone_fn)(void*)(pslot_page+PVEHK_ZONE_TRAMPOLINE);
-    void *volatile *const live=(void*volatile*)(pnat_base+PVEHK_ZONE_POINTER);
+    void *volatile *const live=(void*volatile*)(X4B(pnat_base,PVEHK_ZONE_POINTER));
     const unsigned k=pslot_of(controller);
     void *own=NULL;
     if(k && pstk_scope_slot!=k && pslot_frame_thread() && pvehk_zone_stored(k,&own)) {
@@ -446,15 +446,15 @@ __attribute__((noinline)) static void pvehk_zone(void *controller) {
 }
 static void pvehk_zone_install(void) {
     DWORD old,ignored;int32_t rel=0;
-    if(pvehk_zone_installed || !pslot_page || !hash_ok(pnat_base+PVEHK_ZONE,PVEHK_ZONE_SIZE,PVEHK_ZONE_SHA) ||
-       memcmp(pnat_base+PVEHK_ZONE,pvehk_zone_head,sizeof(pvehk_zone_head))) return;
+    if(pvehk_zone_installed || !pslot_page || !hash_ok(X4B(pnat_base,PVEHK_ZONE),PVEHK_ZONE_SIZE,PVEHK_ZONE_SHA) ||
+       memcmp(X4B(pnat_base,PVEHK_ZONE),pvehk_zone_head,sizeof(pvehk_zone_head))) return;
     if(!VirtualProtect(pslot_page,PVIEW_PAGE,PAGE_READWRITE,&old)) return;
     pview_abs_jump(pslot_page+PVEHK_ZONE_STUB,(void*)pvehk_zone);
     memcpy(pslot_page+PVEHK_ZONE_TRAMPOLINE,pvehk_zone_head,sizeof(pvehk_zone_head));
-    pview_abs_jump(pslot_page+PVEHK_ZONE_TRAMPOLINE+sizeof(pvehk_zone_head),pnat_base+PVEHK_ZONE+sizeof(pvehk_zone_head));
+    pview_abs_jump(pslot_page+PVEHK_ZONE_TRAMPOLINE+sizeof(pvehk_zone_head),X4B(pnat_base,PVEHK_ZONE)+sizeof(pvehk_zone_head));
     if(!VirtualProtect(pslot_page,PVIEW_PAGE,PAGE_EXECUTE_READ,&ignored)) return;
     FlushInstructionCache(GetCurrentProcess(),pslot_page,PVIEW_PAGE);
-    rel=(int32_t)((intptr_t)(pslot_page+PVEHK_ZONE_STUB)-(intptr_t)(pnat_base+PVEHK_ZONE+5));
+    rel=(int32_t)((intptr_t)(pslot_page+PVEHK_ZONE_STUB)-(intptr_t)(X4B(pnat_base,PVEHK_ZONE)+5));
     pvehk_zone_patched[0]=0xe9;memcpy(pvehk_zone_patched+1,&rel,4);
     if(pview_cas(PVEHK_ZONE,pvehk_zone_head,pvehk_zone_patched,5)) pvehk_zone_installed=1;
 }
@@ -486,19 +486,19 @@ static void pvehk_zone_restore(void) {
 static int pvehk_poll_on;
 static volatile LONG64 pvehk_polls,pvehk_poll_entered;
 static void pvehk_poll_pins(void) {
-    pvehk_poll_on=pnat_base && hash_ok(pnat_base+PVEHK_DOCKED,PVEHK_DOCKED_SIZE,PVEHK_DOCKED_SHA) &&
-        hash_ok(pnat_base+PVEHK_ARRIVED,PVEHK_ARRIVED_SIZE,PVEHK_ARRIVED_SHA) &&
-        hash_ok(pnat_base+PVEHK_DOCK_STEP,PVEHK_DOCK_STEP_HEAD,PVEHK_DOCK_STEP_SHA) &&
-        hash_ok(pnat_base+PVEHK_DOCK_GATE,PVEHK_DOCK_GATE_SIZE,PVEHK_DOCK_GATE_SHA);
+    pvehk_poll_on=pnat_base && hash_ok(X4B(pnat_base,PVEHK_DOCKED),PVEHK_DOCKED_SIZE,PVEHK_DOCKED_SHA) &&
+        hash_ok(X4B(pnat_base,PVEHK_ARRIVED),PVEHK_ARRIVED_SIZE,PVEHK_ARRIVED_SHA) &&
+        hash_ok(X4B(pnat_base,PVEHK_DOCK_STEP),PVEHK_DOCK_STEP_HEAD,PVEHK_DOCK_STEP_SHA) &&
+        hash_ok(X4B(pnat_base,PVEHK_DOCK_GATE),PVEHK_DOCK_GATE_SIZE,PVEHK_DOCK_GATE_SHA);
 }
 static void pvehk_dock_poll(unsigned k) {
     pslot_slot *x=&pslots[k];unsigned char *dock=NULL;int state=6,fault=0;
     if(!pvehk_poll_on || !pvehk_enter_installed || !x->seated || !x->ship || !x->player || *PNAT_U8(PNAT_FLIGHT)) return;
     InterlockedIncrement64(&pvehk_polls);
     __try {
-        (void)((void*(*)(void*,void**))(void*)(pnat_base+PVEHK_DOCKED))(x->ship,(void**)&dock);
-        if(dock && read_local(dock+PVEHK_DOCK_STATE,&state,4) && state!=6 && ((unsigned char(*)(void*))(void*)(pnat_base+PVEHK_ARRIVED))(x->ship)) {
-            ((void(*)(void*))(void*)(pnat_base+PVEHK_DOCK_STEP))(x->player);InterlockedIncrement64(&pvehk_poll_entered);
+        (void)((void*(*)(void*,void**))(void*)(X4B(pnat_base,PVEHK_DOCKED)))(x->ship,(void**)&dock);
+        if(dock && read_local(dock+PVEHK_DOCK_STATE,&state,4) && state!=6 && ((unsigned char(*)(void*))(void*)(X4B(pnat_base,PVEHK_ARRIVED)))(x->ship)) {
+            ((void(*)(void*))(void*)(X4B(pnat_base,PVEHK_DOCK_STEP)))(x->player);InterlockedIncrement64(&pvehk_poll_entered);
         }
     }
     __except(GetExceptionCode()==EXCEPTION_ACCESS_VIOLATION?EXCEPTION_EXECUTE_HANDLER:EXCEPTION_CONTINUE_SEARCH) {fault=1;}
@@ -561,22 +561,22 @@ static int pvehk_events_on;
 static volatile LONG64 pvehk_events_posted;
 static void (*pvehk_event_test)(void *player,unsigned vtable,uint64_t was,uint64_t is);   /* tests: in place of the post */
 static void pvehk_events_pins(void) {
-    pvehk_events_on=pnat_base && hash_ok(pnat_base+PVEHK_EVENT_BUILD,PVEHK_EVENT_BUILD_SIZE,PVEHK_EVENT_BUILD_SHA) &&
-        hash_ok(pnat_base+PVEHK_EVENT_POST,PVEHK_EVENT_POST_SIZE,PVEHK_EVENT_POST_SHA);
-    pvehk_events_more=pvehk_events_on && hash_ok(pnat_base+PVEHK_EVENT_POST_NOW,PVEHK_EVENT_POST_NOW_SIZE,PVEHK_EVENT_POST_NOW_SHA);
+    pvehk_events_on=pnat_base && hash_ok(X4B(pnat_base,PVEHK_EVENT_BUILD),PVEHK_EVENT_BUILD_SIZE,PVEHK_EVENT_BUILD_SHA) &&
+        hash_ok(X4B(pnat_base,PVEHK_EVENT_POST),PVEHK_EVENT_POST_SIZE,PVEHK_EVENT_POST_SHA);
+    pvehk_events_more=pvehk_events_on && hash_ok(X4B(pnat_base,PVEHK_EVENT_POST_NOW),PVEHK_EVENT_POST_NOW_SIZE,PVEHK_EVENT_POST_NOW_SHA);
     for(unsigned i=0;pvehk_events_more && i<sizeof(pvehk_event_builders)/sizeof(*pvehk_event_builders);i++)
-        pvehk_events_more=hash_ok(pnat_base+pvehk_event_builders[i].rva,pvehk_event_builders[i].size,pvehk_event_builders[i].sha);
+        pvehk_events_more=hash_ok(X4B(pnat_base,pvehk_event_builders[i].rva),pvehk_event_builders[i].size,pvehk_event_builders[i].sha);
 }
 /* One event of `size` bytes with the two words at +0x18 and +0x20 (what follows stays zero), posted on the player. */
 static void pvehk_event_raw(unsigned char *player,unsigned vtable,unsigned size,uint64_t first,uint64_t second,double now) {
     InterlockedIncrement64(&pvehk_events_posted);
     if(pvehk_event_test) {pvehk_event_test(player,vtable,first,second);return;}
     __try {
-        unsigned char *event=((void*(*)(size_t,uintptr_t,uintptr_t,uintptr_t,unsigned))(void*)(pnat_base+PVEHK_EVENT_ALLOCATE))(size,0,0,0,0x10);
+        unsigned char *event=((void*(*)(size_t,uintptr_t,uintptr_t,uintptr_t,unsigned))(void*)(X4B(pnat_base,PVEHK_EVENT_ALLOCATE)))(size,0,0,0,0x10);
         if(event) {
-            void *vt=pnat_base+vtable;
+            void *vt=X4B(pnat_base,vtable);
             memset(event,0,size);memcpy(event,&vt,8);memcpy(event+0x18,&first,8);memcpy(event+0x20,&second,8);
-            ((void(*)(void*,void*,double))(void*)(pnat_base+PVEHK_EVENT_POST))(player,event,now);
+            ((void(*)(void*,void*,double))(void*)(X4B(pnat_base,PVEHK_EVENT_POST)))(player,event,now);
         }
     }
     __except(GetExceptionCode()==EXCEPTION_ACCESS_VIOLATION?EXCEPTION_EXECUTE_HANDLER:EXCEPTION_CONTINUE_SEARCH) {pvehk_events_on=0;pvehk_events_more=0;}
@@ -641,9 +641,9 @@ static void pvehk_deliver_leave(int scope) {if(scope>=2 && scope<=(int)PILOT_SLO
 static const unsigned pvehk_fwd_once_events[]={0x2baaf50u,0x2b48e40u,0x2b48dd0u,0x2b48e08u};   /* charge started, started,
                                                                                                     charge aborted, stopped */
 static int pvehk_fwd_once(void **vtable) {
-    if(vtable==(void**)(void*)(pnat_base+PVEHK_FWD_UI_EVENT) || vtable==(void**)(void*)(pnat_base+PVEHK_FWD_OWNED_ATTACK_EVENT)) return 1;
+    if(vtable==(void**)(void*)(X4B(pnat_base,PVEHK_FWD_UI_EVENT)) || vtable==(void**)(void*)(X4B(pnat_base,PVEHK_FWD_OWNED_ATTACK_EVENT))) return 1;
     for(unsigned i=0;i<sizeof(pvehk_fwd_once_events)/sizeof(*pvehk_fwd_once_events);i++)
-        if(vtable==(void**)(void*)(pnat_base+pvehk_fwd_once_events[i])) return 1;
+        if(vtable==(void**)(void*)(X4B(pnat_base,pvehk_fwd_once_events[i]))) return 1;
     return 0;
 }
 static int pvehk_forward_on;
@@ -664,8 +664,8 @@ static unsigned (*pvehk_forward_owner_test)(const unsigned char *cue);
 static void pvehk_due_install(void);   /* below: a slot's player's due events nobody on it listens for */
 static void pvehk_place_install(void); /* below: a slot's player's sector, zone and cluster changes */
 static int pvehk_forward_arm(void) {
-    pvehk_forward_on=pnat_base && hash_ok(pnat_base+PVEHK_FWD_LOOKUP,PVEHK_FWD_LOOKUP_SIZE,PVEHK_FWD_LOOKUP_SHA) &&
-        hash_ok(pnat_base+PVEHK_FWD_LISTENS,PVEHK_FWD_LISTENS_SIZE,PVEHK_FWD_LISTENS_SHA);
+    pvehk_forward_on=pnat_base && hash_ok(X4B(pnat_base,PVEHK_FWD_LOOKUP),PVEHK_FWD_LOOKUP_SIZE,PVEHK_FWD_LOOKUP_SHA) &&
+        hash_ok(X4B(pnat_base,PVEHK_FWD_LISTENS),PVEHK_FWD_LISTENS_SIZE,PVEHK_FWD_LISTENS_SHA);
     if(pvehk_forward_on) {pvehk_due_install();pvehk_place_install();}
     return pvehk_forward_on;
 }
@@ -684,7 +684,7 @@ static void pvehk_forward_from(unsigned k,unsigned char *first,unsigned char *ow
             type=((unsigned(*)(void*))vtable[1])(event);
             if(!rsch_event_private(k,type))
                 entry=pvehk_forward_lookup_test?pvehk_forward_lookup_test(first,type):
-                      ((unsigned char*(*)(void*,unsigned,unsigned char))(void*)(pnat_base+PVEHK_FWD_LOOKUP))(first,type,0);
+                      ((unsigned char*(*)(void*,unsigned,unsigned char))(void*)(X4B(pnat_base,PVEHK_FWD_LOOKUP)))(first,type,0);
         }
         if(entry && read_local(entry+8,&at,8) && read_local(entry+0x10,&end,8) && at && end>at) {
             for(;at<end;at++) {
@@ -698,8 +698,8 @@ static void pvehk_forward_from(unsigned k,unsigned char *first,unsigned char *ow
             unsigned char *const cue=listeners[i];void **cv=NULL;
             /* a listener an earlier one took away is skipped before anything of it is read, as X4's delivery does */
             if(!cue || (!pvehk_forward_lookup_test &&
-                        !((unsigned char(*)(void*,void*,unsigned))(void*)(pnat_base+PVEHK_FWD_LISTENS))(first,cue,type))) continue;
-            if(!read_local(cue,&cv,8) || cv!=(void**)(void*)(pnat_base+SCRIPT_RNG_CUE_VT)) continue;   /* the engine's own listeners stay player 1's */
+                        !((unsigned char(*)(void*,void*,unsigned))(void*)(X4B(pnat_base,PVEHK_FWD_LISTENS)))(first,cue,type))) continue;
+            if(!read_local(cue,&cv,8) || cv!=(void**)(void*)(X4B(pnat_base,SCRIPT_RNG_CUE_VT))) continue;   /* the engine's own listeners stay player 1's */
             if(pvehk_forward_owner_test?pvehk_forward_owner_test(cue):mpp_slot_of(cue) || mpp_script_is_first(cue)) {
                 InterlockedIncrement64(&pvehk_forward_owned);continue;
             }
@@ -714,7 +714,7 @@ static void pvehk_forward_from(unsigned k,unsigned char *first,unsigned char *ow
              * Either way the event is slot k's (a notice it starts is slot k's: pvehk_forward_slot). */
             const unsigned outer=pvehk_forward_slot;pvehk_forward_slot=k;
             if(!once) ((void(*)(void*,void*,double,unsigned,void*))cv[4])(cue,first,now,type,event);
-            if(own && (once || pvehk_forward_lookup_test || ((unsigned char(*)(void*,void*,unsigned))(void*)(pnat_base+PVEHK_FWD_LISTENS))(first,cue,type)))
+            if(own && (once || pvehk_forward_lookup_test || ((unsigned char(*)(void*,void*,unsigned))(void*)(X4B(pnat_base,PVEHK_FWD_LISTENS)))(first,cue,type)))
                 ((void(*)(void*,void*,double,unsigned,void*))cv[4])(cue,own,now,type,event);
             pvehk_forward_slot=outer;
             if(pvehk_place_mode) {mpp_place_call(0,NULL);mpp_place_fired(k,cue,before);}   /* a static cue it made fire: slot k's */
@@ -762,13 +762,13 @@ static int pvehk_due_none(unsigned char *entry) {
 static unsigned char *pvehk_due_lookup(unsigned char *source,unsigned type,unsigned char create) {
     typedef unsigned char *(*lookup_fn)(void*,unsigned,unsigned char);
     unsigned char *const entry=pvehk_forward_lookup_test?pvehk_forward_lookup_test(source,type):
-        ((lookup_fn)(void*)(pnat_base+PVEHK_FWD_LOOKUP))(source,type,create);
+        ((lookup_fn)(void*)(X4B(pnat_base,PVEHK_FWD_LOOKUP)))(source,type,create);
     unsigned char *const first=pslot_p1;
     if(!pvehk_forward_on || !source || !first || source==first) return entry;
     for(unsigned k=2;k<=PILOT_SLOTS;k++) {
         if(pslots[k].player!=source) continue;
         if(!pslots[k].seated || !pvehk_due_none(entry)) break;
-        if(pvehk_due_none(pvehk_forward_lookup_test?pvehk_forward_lookup_test(first,type):((lookup_fn)(void*)(pnat_base+PVEHK_FWD_LOOKUP))(first,type,0))) break;
+        if(pvehk_due_none(pvehk_forward_lookup_test?pvehk_forward_lookup_test(first,type):((lookup_fn)(void*)(X4B(pnat_base,PVEHK_FWD_LOOKUP)))(first,type,0))) break;
         void *behind=NULL,*begin=pvehk_due_fake,*end=pvehk_due_fake+8;
         if(entry) read_local(entry+0x20,&behind,8);
         memset(pvehk_due_fake,0,sizeof(pvehk_due_fake));
@@ -781,7 +781,7 @@ static unsigned char *pvehk_due_lookup(unsigned char *source,unsigned type,unsig
 static void pvehk_due_install(void) {
     if(pvehk_due_installed) return;
     if(!InterlockedCompareExchange(&event_order_armed,0,0)) {pvehk_due_why="event_order";return;}
-    if(!pslot_page || !hash_ok(pnat_base+PVEHK_DUE_PIN,PVEHK_DUE_PIN_SIZE,PVEHK_DUE_PIN_SHA)) {pvehk_due_why="pins";return;}
+    if(!pslot_page || !hash_ok(X4B(pnat_base,PVEHK_DUE_PIN),PVEHK_DUE_PIN_SIZE,PVEHK_DUE_PIN_SHA)) {pvehk_due_why="pins";return;}
     if(!pres_site_install(PVEHK_DUE_SITE,PVEHK_FWD_LOOKUP,PVEHK_DUE_STUB,(void*)pvehk_due_lookup,pvehk_due_patched)) {pvehk_due_why="site";return;}
     pvehk_due_installed=1;pvehk_due_why="-";
 }
@@ -798,15 +798,15 @@ static void pvehk_event_now_flag(unsigned k,unsigned vtable,unsigned size,uint64
     if(pstk_scope_slot!=k) {InterlockedIncrement64(&pvehk_events_unscoped);return;}
     InterlockedIncrement64(&pvehk_events_posted);
     __try {
-        unsigned char *event=((void*(*)(size_t,uintptr_t,uintptr_t,uintptr_t,unsigned))(void*)(pnat_base+PVEHK_EVENT_ALLOCATE))(size,0,0,0,0x10);
+        unsigned char *event=((void*(*)(size_t,uintptr_t,uintptr_t,uintptr_t,unsigned))(void*)(X4B(pnat_base,PVEHK_EVENT_ALLOCATE)))(size,0,0,0,0x10);
         if(event) {
-            void *vt=pnat_base+vtable;
+            void *vt=X4B(pnat_base,vtable);
             memset(event,0,size);memcpy(event,&vt,8);
             if(size>=0x20u) memcpy(event+0x18,&first,8);
             if(size>=0x28u) memcpy(event+0x20,&second,8);
             if(size>=0x30u) event[0x28]=flag;
             pvehk_forward(k,event,now);   /* the scripts nobody owns first: X4's post may free the event */
-            ((void(*)(void*,void*,double,unsigned char))(void*)(pnat_base+PVEHK_EVENT_POST_NOW))(player,event,now,1);
+            ((void(*)(void*,void*,double,unsigned char))(void*)(X4B(pnat_base,PVEHK_EVENT_POST_NOW)))(player,event,now,1);
         }
     }
     __except(GetExceptionCode()==EXCEPTION_ACCESS_VIOLATION?EXCEPTION_EXECUTE_HANDLER:EXCEPTION_CONTINUE_SEARCH) {pvehk_events_more=0;}
@@ -884,7 +884,7 @@ static unsigned pvehk_did_read(const unsigned char *event,uint64_t *first,uint64
     *first=0;*second=0;
     if(!event || !read_local(event,&vtable,8)) return PVEHK_DID_SITES;
     for(unsigned i=0;i<PVEHK_DID_SITES;i++) {
-        if(vtable!=(void*)(pnat_base+pvehk_did_sites[i].vtable)) continue;
+        if(vtable!=(void*)(X4B(pnat_base,pvehk_did_sites[i].vtable))) continue;
         if(pvehk_did_sites[i].size>=0x20u && !read_local(event+0x18,first,8)) return PVEHK_DID_SITES;
         if(pvehk_did_sites[i].size>=0x28u && !read_local(event+0x20,second,8)) return PVEHK_DID_SITES;
         return i;
@@ -895,7 +895,7 @@ static unsigned pvehk_did_read(const unsigned char *event,uint64_t *first,uint64
 static uintptr_t pvehk_did_post(unsigned char *actor,unsigned char *event,double time,unsigned char immediate) {
     uint64_t first=0,second=0;
     const unsigned which=actor && !pstk_scope_slot?pvehk_did_read(event,&first,&second):PVEHK_DID_SITES;
-    const uintptr_t answer=((uintptr_t(*)(void*,void*,double,unsigned char))(void*)(pnat_base+PVEHK_EVENT_POST_NOW))(actor,event,time,immediate);
+    const uintptr_t answer=((uintptr_t(*)(void*,void*,double,unsigned char))(void*)(X4B(pnat_base,PVEHK_EVENT_POST_NOW)))(actor,event,time,immediate);
     if(which<PVEHK_DID_SITES) InterlockedIncrement64(&pvehk_did_sites[which].seen);
     if(which==PVEHK_DID_KILL) (void)pvehk_killed(actor,second,(unsigned)first);
     else if(which==PVEHK_DID_LEAK) (void)pvehk_leak_repaired(actor,first,second);
@@ -904,7 +904,7 @@ static uintptr_t pvehk_did_post(unsigned char *actor,unsigned char *event,double
 }
 /* The repaired notice: the constructor of the actor's event, with the actor from the stub. */
 static void *pvehk_did_ctor(unsigned char *event,void *repaired,void *other,unsigned char *actor) {
-    void *made=((void*(*)(void*,void*,void*))(void*)(pnat_base+PVEHK_REPAIRED_CTOR))(event,repaired,other);
+    void *made=((void*(*)(void*,void*,void*))(void*)(X4B(pnat_base,PVEHK_REPAIRED_CTOR)))(event,repaired,other);
     uint64_t first=0,second=0;
     InterlockedIncrement64(&pvehk_did_sites[PVEHK_DID_REPAIRED].seen);
     if(actor && !pstk_scope_slot && pvehk_did_read(event,&first,&second)==PVEHK_DID_REPAIRED && first) (void)pvehk_did(PVEHK_DID_REPAIRED,actor,first,second);
@@ -912,23 +912,23 @@ static void *pvehk_did_ctor(unsigned char *event,void *repaired,void *other,unsi
 }
 static void pvehk_did_install(void) {
     static const unsigned char head[3]={0x49,0x89,0xd9};   /* mov r9,rbx: the repaired notice's actor */
-    if(!pslot_page || !pvehk_events_more || !hash_ok(pnat_base+PVEHK_KILL_ASK,PVEHK_KILL_ASK_SIZE,PVEHK_KILL_ASK_SHA)) return;
+    if(!pslot_page || !pvehk_events_more || !hash_ok(X4B(pnat_base,PVEHK_KILL_ASK),PVEHK_KILL_ASK_SIZE,PVEHK_KILL_ASK_SHA)) return;
     for(unsigned i=0;i<PVEHK_DID_SITES;i++) {
         pvehk_did_site *d=&pvehk_did_sites[i];
-        if(d->installed || !hash_ok(pnat_base+d->block,0x100u,d->sha)) continue;
+        if(d->installed || !hash_ok(X4B(pnat_base,d->block),0x100u,d->sha)) continue;
         if(i!=PVEHK_DID_REPAIRED) {
             if(pres_site_install(d->site,d->target,d->stub,(void*)pvehk_did_post,d->patched)) d->installed=1;
             continue;
         }
-        if(!hash_ok(pnat_base+PVEHK_REPAIRED_CTOR,PVEHK_REPAIRED_CTOR_SIZE,PVEHK_REPAIRED_CTOR_SHA)) continue;
-        DWORD old,ignored;int32_t rel=(int32_t)((intptr_t)(pnat_base+d->target)-(intptr_t)(pnat_base+d->site+5));
+        if(!hash_ok(X4B(pnat_base,PVEHK_REPAIRED_CTOR),PVEHK_REPAIRED_CTOR_SIZE,PVEHK_REPAIRED_CTOR_SHA)) continue;
+        DWORD old,ignored;int32_t rel=(int32_t)((intptr_t)(X4B(pnat_base,d->target))-(intptr_t)(X4B(pnat_base,d->site)+5));
         unsigned char original[5]={0xe8,0,0,0,0};memcpy(original+1,&rel,4);
-        if(memcmp(pnat_base+d->site,original,5) || !VirtualProtect(pslot_page,PVIEW_PAGE,PAGE_READWRITE,&old)) continue;
+        if(memcmp(X4B(pnat_base,d->site),original,5) || !VirtualProtect(pslot_page,PVIEW_PAGE,PAGE_READWRITE,&old)) continue;
         memcpy(pslot_page+d->stub,head,sizeof(head));
         pview_abs_jump(pslot_page+d->stub+sizeof(head),(void*)pvehk_did_ctor);
         if(!VirtualProtect(pslot_page,PVIEW_PAGE,PAGE_EXECUTE_READ,&ignored)) continue;
         FlushInstructionCache(GetCurrentProcess(),pslot_page,PVIEW_PAGE);
-        rel=(int32_t)((intptr_t)(pslot_page+d->stub)-(intptr_t)(pnat_base+d->site+5));
+        rel=(int32_t)((intptr_t)(pslot_page+d->stub)-(intptr_t)(X4B(pnat_base,d->site)+5));
         d->patched[0]=0xe8;memcpy(d->patched+1,&rel,4);
         if(pview_cas(d->site,original,d->patched,5)) d->installed=1;
     }
@@ -1000,10 +1000,10 @@ static uintptr_t pvehk_scan_post(unsigned char *source,unsigned char *event,doub
         InterlockedIncrement64(&pvehk_scan_posts_forwarded);
         pvehk_forward(k,event,time);
     }
-    return ((uintptr_t(*)(void*,void*,double,unsigned char))(void*)(pnat_base+PVEHK_EVENT_POST_NOW))(source,event,time,immediate);
+    return ((uintptr_t(*)(void*,void*,double,unsigned char))(void*)(X4B(pnat_base,PVEHK_EVENT_POST_NOW)))(source,event,time,immediate);
 }
 static void pvehk_scan_posts_install(void) {
-    if(pvehk_scan_posts_installed || !pvehk_scan_installed || !hash_ok(pnat_base+PVEHK_SCAN_BODY,PVEHK_SCAN_BODY_SIZE,PVEHK_SCAN_BODY_SHA)) return;
+    if(pvehk_scan_posts_installed || !pvehk_scan_installed || !hash_ok(X4B(pnat_base,PVEHK_SCAN_BODY),PVEHK_SCAN_BODY_SIZE,PVEHK_SCAN_BODY_SHA)) return;
     for(unsigned i=0;i<PVEHK_SCAN_POSTS;i++) {
         if(pres_site_install(pvehk_scan_post_sites[i],PVEHK_EVENT_POST_NOW,PVEHK_SCAN_POST_STUB,(void*)pvehk_scan_post,pvehk_scan_post_patched[i])) {
             pvehk_scan_posts_installed++;continue;
@@ -1018,15 +1018,15 @@ static void pvehk_scan_posts_restore(void) {
 }
 static void pvehk_scan_install(void) {
     DWORD old,ignored;int32_t rel=0;
-    if(pvehk_scan_installed || !pslot_page || !pvehk_events_more || !hash_ok(pnat_base+PVEHK_SCAN,PVEHK_SCAN_SIZE,PVEHK_SCAN_SHA) ||
-       memcmp(pnat_base+PVEHK_SCAN,pvehk_scan_head,sizeof(pvehk_scan_head))) return;
+    if(pvehk_scan_installed || !pslot_page || !pvehk_events_more || !hash_ok(X4B(pnat_base,PVEHK_SCAN),PVEHK_SCAN_SIZE,PVEHK_SCAN_SHA) ||
+       memcmp(X4B(pnat_base,PVEHK_SCAN),pvehk_scan_head,sizeof(pvehk_scan_head))) return;
     if(!VirtualProtect(pslot_page,PVIEW_PAGE,PAGE_READWRITE,&old)) return;
     pview_abs_jump(pslot_page+PVEHK_SCAN_STUB,(void*)pvehk_scan);
     memcpy(pslot_page+PVEHK_SCAN_TRAMPOLINE,pvehk_scan_head,sizeof(pvehk_scan_head));
-    pview_abs_jump(pslot_page+PVEHK_SCAN_TRAMPOLINE+sizeof(pvehk_scan_head),pnat_base+PVEHK_SCAN+sizeof(pvehk_scan_head));
+    pview_abs_jump(pslot_page+PVEHK_SCAN_TRAMPOLINE+sizeof(pvehk_scan_head),X4B(pnat_base,PVEHK_SCAN)+sizeof(pvehk_scan_head));
     if(!VirtualProtect(pslot_page,PVIEW_PAGE,PAGE_EXECUTE_READ,&ignored)) return;
     FlushInstructionCache(GetCurrentProcess(),pslot_page,PVIEW_PAGE);
-    rel=(int32_t)((intptr_t)(pslot_page+PVEHK_SCAN_STUB)-(intptr_t)(pnat_base+PVEHK_SCAN+5));
+    rel=(int32_t)((intptr_t)(pslot_page+PVEHK_SCAN_STUB)-(intptr_t)(X4B(pnat_base,PVEHK_SCAN)+5));
     pvehk_scan_patched[0]=0xe9;memcpy(pvehk_scan_patched+1,&rel,4);
     if(pview_cas(PVEHK_SCAN,pvehk_scan_head,pvehk_scan_patched,5)) pvehk_scan_installed=1;
 }
@@ -1112,7 +1112,7 @@ static uintptr_t pvehk_hazard_click(void *manager,void *sound,void *emitter,void
     unsigned char *const moving=(unsigned char*)hzc_moving;int moved=0;
     for(unsigned k=2;moving && !moved && k<=PILOT_SLOTS;k++) if(pslots[k].player==moving) {emitter=moving+PVEHK_PLAYER_SOUND_INTERFACE;moved=1;}
     InterlockedIncrement64(moved?&pvehk_clicks_moved:&pvehk_clicks_kept);
-    return (pvehk_sound_test?pvehk_sound_test:(pvehk_sound_fn)(void*)(pnat_base+PVEHK_HAZARD_SOUND))(manager,sound,emitter,r9,a5,a6,a7,a8,a9,a10,a11,a12,a13,a14);
+    return (pvehk_sound_test?pvehk_sound_test:(pvehk_sound_fn)(void*)(X4B(pnat_base,PVEHK_HAZARD_SOUND)))(manager,sound,emitter,r9,a5,a6,a7,a8,a9,a10,a11,a12,a13,a14);
 }
 #define PVEHK_COMPUTER_ENGAGED 0x72c0a6u             /* mov rdx,r14; mov rcx,rsi before the engaged post at 0x72c0ac */
 #define PVEHK_COMPUTER_ENGAGED_RESUME 0x72c0acu
@@ -1131,15 +1131,15 @@ static unsigned char pvehk_computer_engaged_patched[6],pvehk_computer_disengaged
 static volatile LONG64 pvehk_computer_seen,pvehk_computer_forwarded,pvehk_computer_unscoped;
 static void *(*pvehk_computer_fn)(void *player,void **out);   /* tests: in place of 0x703ac0 */
 static int pvehk_computer_pins(void) {
-    return hash_ok(image+PVEHK_COMPUTER_ENGAGED_PIN,PVEHK_COMPUTER_ENGAGED_PIN_SIZE,PVEHK_COMPUTER_ENGAGED_SHA) &&
-        hash_ok(image+PVEHK_COMPUTER_DISENGAGED_PIN,PVEHK_COMPUTER_DISENGAGED_PIN_SIZE,PVEHK_COMPUTER_DISENGAGED_SHA) &&
-        hash_ok(image+SPL_SPEAKER,SPL_SPEAKER_SIZE,SPL_SPEAKER_SHA);   /* 0x703ac0, the player's computer among its children */
+    return hash_ok(X4P(PVEHK_COMPUTER_ENGAGED_PIN),PVEHK_COMPUTER_ENGAGED_PIN_SIZE,PVEHK_COMPUTER_ENGAGED_SHA) &&
+        hash_ok(X4P(PVEHK_COMPUTER_DISENGAGED_PIN),PVEHK_COMPUTER_DISENGAGED_PIN_SIZE,PVEHK_COMPUTER_DISENGAGED_SHA) &&
+        hash_ok(X4P(SPL_SPEAKER),SPL_SPEAKER_SIZE,SPL_SPEAKER_SHA);   /* 0x703ac0, the player's computer among its children */
 }
 /* A player's ship computer (0x703ac0), NULL none. */
 static unsigned char *pvehk_computer_of(unsigned char *player) {
     void *entity=NULL;
     if(!player || !pvehk_computer_on) return NULL;
-    __try {(pvehk_computer_fn?pvehk_computer_fn:(void*(*)(void*,void**))(void*)(pnat_base+SPL_SPEAKER))(player,&entity);}
+    __try {(pvehk_computer_fn?pvehk_computer_fn:(void*(*)(void*,void**))(void*)(X4B(pnat_base,SPL_SPEAKER)))(player,&entity);}
     __except(GetExceptionCode()==EXCEPTION_ACCESS_VIOLATION?EXCEPTION_EXECUTE_HANDLER:EXCEPTION_CONTINUE_SEARCH) {entity=NULL;}
     return entity;
 }
@@ -1176,29 +1176,29 @@ static uintptr_t (*pvehk_computer_post_test)(void *source,void *event,double tim
 static uintptr_t pvehk_computer_post(unsigned char *source,unsigned char *event,double time,unsigned char immediate) {
     pvehk_computer_note(source,event,time);
     if(pvehk_computer_post_test) return pvehk_computer_post_test(source,event,time,immediate);
-    return ((uintptr_t(*)(void*,void*,double,unsigned char))(void*)(pnat_base+PVEHK_EVENT_POST_NOW))(source,event,time,immediate);
+    return ((uintptr_t(*)(void*,void*,double,unsigned char))(void*)(X4B(pnat_base,PVEHK_EVENT_POST_NOW)))(source,event,time,immediate);
 }
 /* The player update's two posts (above): each a call of the immediate post after its event's build, with its signal's
  * name; the hazard check's block as X4 shipped it (its hash reads this module's patch as X4's bytes). */
-static uint32_t pvehk_call_target(unsigned site) {int32_t rel;memcpy(&rel,image+site+1,4);return site+5u+(uint32_t)rel;}
-static uint32_t pvehk_lea_target(unsigned site) {int32_t rel;memcpy(&rel,image+site+3,4);return site+7u+(uint32_t)rel;}
+static uint32_t pvehk_call_target(unsigned site) {int32_t rel;memcpy(&rel,X4P(site)+1,4);return X4REL(site+5u,rel);}
+static uint32_t pvehk_lea_target(unsigned site) {int32_t rel;memcpy(&rel,X4P(site)+3,4);return X4REL(site+7u,rel);}
 static int pvehk_computer_player_pins(void) {
     static const char hazard[]="entering_hazardous_region",atmosphere[]="entering_atmosphere";
-    return hzc_block_ok() && image[PVEHK_COMPUTER_HAZARD_RESUME]==0xe8 && pvehk_call_target(PVEHK_COMPUTER_HAZARD_RESUME)==PVEHK_EVENT_POST_NOW &&
-        !memcmp(image+0x711dedu,"\x48\x8d\x05",3) && pvehk_lea_target(0x711dedu)==PVEHK_COMPUTER_HAZARD_NAME &&
-        image[PVEHK_HAZARD_CLICK]==0xe8 && pvehk_call_target(PVEHK_HAZARD_CLICK)==PVEHK_HAZARD_SOUND &&
-        hash_ok(image+PVEHK_HAZARD_SOUND,PVEHK_HAZARD_SOUND_SIZE,PVEHK_HAZARD_SOUND_SHA) &&
-        !memcmp(image+PVEHK_COMPUTER_HAZARD_NAME,hazard,sizeof(hazard)) &&
-        hash_ok(image+PVEHK_COMPUTER_ATMOSPHERE_PIN,PVEHK_COMPUTER_ATMOSPHERE_PIN_SIZE,PVEHK_COMPUTER_ATMOSPHERE_SHA) &&
-        image[PVEHK_COMPUTER_ATMOSPHERE]==0xe8 && pvehk_call_target(PVEHK_COMPUTER_ATMOSPHERE)==PVEHK_EVENT_POST_NOW &&
-        pvehk_lea_target(0x711b63u)==PVEHK_COMPUTER_ATMOSPHERE_NAME && !memcmp(image+PVEHK_COMPUTER_ATMOSPHERE_NAME,atmosphere,sizeof(atmosphere));
+    return hzc_block_ok() && X4P(PVEHK_COMPUTER_HAZARD_RESUME)[0]==0xe8 && pvehk_call_target(PVEHK_COMPUTER_HAZARD_RESUME)==PVEHK_EVENT_POST_NOW &&
+        !memcmp(X4P(0x711dedu),"\x48\x8d\x05",3) && pvehk_lea_target(0x711dedu)==PVEHK_COMPUTER_HAZARD_NAME &&
+        X4P(PVEHK_HAZARD_CLICK)[0]==0xe8 && pvehk_call_target(PVEHK_HAZARD_CLICK)==PVEHK_HAZARD_SOUND &&
+        hash_ok(X4P(PVEHK_HAZARD_SOUND),PVEHK_HAZARD_SOUND_SIZE,PVEHK_HAZARD_SOUND_SHA) &&
+        !memcmp(X4P(PVEHK_COMPUTER_HAZARD_NAME),hazard,sizeof(hazard)) &&
+        hash_ok(X4P(PVEHK_COMPUTER_ATMOSPHERE_PIN),PVEHK_COMPUTER_ATMOSPHERE_PIN_SIZE,PVEHK_COMPUTER_ATMOSPHERE_SHA) &&
+        X4P(PVEHK_COMPUTER_ATMOSPHERE)[0]==0xe8 && pvehk_call_target(PVEHK_COMPUTER_ATMOSPHERE)==PVEHK_EVENT_POST_NOW &&
+        pvehk_lea_target(0x711b63u)==PVEHK_COMPUTER_ATMOSPHERE_NAME && !memcmp(X4P(PVEHK_COMPUTER_ATMOSPHERE_NAME),atmosphere,sizeof(atmosphere));
 }
 /* gate.computer_forward(1): before the first tick, with the forward armed; installed at this module's first pass. */
 static int pvehk_computer_arm(void) {
     if(pvehk_computer_on) return 1;
     if(!pvehk_forward_on || !stats.active || stats.issued || GetCurrentThreadId()!=ui_thread || !pvehk_computer_pins() ||
-       memcmp(image+PVEHK_COMPUTER_ENGAGED,pvehk_computer_movs,6)) return 0;
-    pvehk_computer_player_pins_ok=pvehk_computer_player_pins() && !memcmp(image+PVEHK_COMPUTER_HAZARD,pvehk_computer_hazard_movs,6);
+       memcmp(X4P(PVEHK_COMPUTER_ENGAGED),pvehk_computer_movs,6)) return 0;
+    pvehk_computer_player_pins_ok=pvehk_computer_player_pins() && !memcmp(X4P(PVEHK_COMPUTER_HAZARD),pvehk_computer_hazard_movs,6);
     pvehk_computer_seen=pvehk_computer_forwarded=pvehk_computer_unscoped=0;pvehk_computer_on=1;return 1;
 }
 /* The player update's two sites (with the autopilot's, after them): each ours by CAS, or neither. */
@@ -1214,7 +1214,7 @@ static void pvehk_computer_player_install(void) {
     }
     memcpy(hzc_post_patched,pvehk_computer_hazard_patched,6);hzc_post_ours=1;   /* the hazard check's hash reads it as X4's */
     pvehk_computer_hazard_installed=1;
-    {   const int32_t rel=(int32_t)(PVEHK_HAZARD_SOUND-(PVEHK_HAZARD_CLICK+5u));hzc_click_original[0]=0xe8;memcpy(hzc_click_original+1,&rel,4);}
+    {   const int32_t rel=X4D(PVEHK_HAZARD_SOUND,PVEHK_HAZARD_CLICK+5u);hzc_click_original[0]=0xe8;memcpy(hzc_click_original+1,&rel,4);}
     if(pres_site_install(PVEHK_HAZARD_CLICK,PVEHK_HAZARD_SOUND,PVEHK_HAZARD_CLICK_STUB,(void*)pvehk_hazard_click,pvehk_hazard_click_patched)) {
         memcpy(hzc_click_patched,pvehk_hazard_click_patched,5);hzc_click_ours=1;pvehk_hazard_click_installed=1;
     }
@@ -1231,11 +1231,11 @@ static void pvehk_computer_install(void) {
     pvehk_computer_player_install();
 }
 static int pvehk_computer_intact(void) {
-    return !pvehk_computer_installed || (!memcmp(pnat_base+PVEHK_COMPUTER_ENGAGED,pvehk_computer_engaged_patched,6) &&
-                                         !memcmp(pnat_base+PVEHK_COMPUTER_DISENGAGED,pvehk_computer_disengaged_patched,5) &&
-                                         (!pvehk_computer_hazard_installed || !memcmp(pnat_base+PVEHK_COMPUTER_HAZARD,pvehk_computer_hazard_patched,6)) &&
-                                         (!pvehk_computer_atmosphere_installed || !memcmp(pnat_base+PVEHK_COMPUTER_ATMOSPHERE,pvehk_computer_atmosphere_patched,5)) &&
-                                         (!pvehk_hazard_click_installed || !memcmp(pnat_base+PVEHK_HAZARD_CLICK,pvehk_hazard_click_patched,5)));
+    return !pvehk_computer_installed || (!memcmp(X4B(pnat_base,PVEHK_COMPUTER_ENGAGED),pvehk_computer_engaged_patched,6) &&
+                                         !memcmp(X4B(pnat_base,PVEHK_COMPUTER_DISENGAGED),pvehk_computer_disengaged_patched,5) &&
+                                         (!pvehk_computer_hazard_installed || !memcmp(X4B(pnat_base,PVEHK_COMPUTER_HAZARD),pvehk_computer_hazard_patched,6)) &&
+                                         (!pvehk_computer_atmosphere_installed || !memcmp(X4B(pnat_base,PVEHK_COMPUTER_ATMOSPHERE),pvehk_computer_atmosphere_patched,5)) &&
+                                         (!pvehk_hazard_click_installed || !memcmp(X4B(pnat_base,PVEHK_HAZARD_CLICK),pvehk_hazard_click_patched,5)));
 }
 static void pvehk_computer_restore(void) {
     if(!pvehk_computer_installed) return;
@@ -1257,9 +1257,10 @@ static void pvehk_computer_restore(void) {
 /* ---- player sound: the tick check of this package's sites (stop 221, PSND_STOP_REASON) ----
  * lockstep_pilot_present.h's sound entry and sound source, the computer's two sites above. Status PLAYER_SOUND. */
 static const char *psnd_why="-";
-static int psnd_installed(void) {return pres_sound_installed || pres_source_installed || pvehk_computer_installed;}
+static int psnd_installed(void) {return pres_sound_installed || pres_source_installed || pvehk_computer_installed || sopen_installed;}
 static int psnd_check(void) {
-    const char *why=!pres_sound_intact()?"sound_entry_lost":!pres_source_intact()?"source_entry_lost":!pvehk_computer_intact()?"computer_site_lost":NULL;
+    const char *why=!pres_sound_intact()?"sound_entry_lost":!pres_source_intact()?"source_entry_lost":!pvehk_computer_intact()?"computer_site_lost":
+        !sopen_intact()?"open_slot_lost":NULL;
     if(!why) return 1;
     if(!strcmp(psnd_why,"-")) psnd_why=why;
     return 0;
@@ -1336,7 +1337,7 @@ static void (*pvehk_place_tell_test)(unsigned char *player,const unsigned char *
 static unsigned pvehk_place_kind(const unsigned char *event) {
     void *vt=NULL;
     if(!event || !read_local(event,&vt,8) || !vt || !pnat_base) return 0;
-    return vt==(void*)(pnat_base+PVEHK_EVENT_SECTOR)?1u:vt==(void*)(pnat_base+PVEHK_EVENT_ZONE)?2u:vt==(void*)(pnat_base+PVEHK_EVENT_CLUSTER)?3u:0u;
+    return vt==(void*)(X4B(pnat_base,PVEHK_EVENT_SECTOR))?1u:vt==(void*)(X4B(pnat_base,PVEHK_EVENT_ZONE))?2u:vt==(void*)(X4B(pnat_base,PVEHK_EVENT_CLUSTER))?3u:0u;
 }
 static int pvehk_place_is_object(const unsigned char *component) {
     void **vt=NULL;
@@ -1380,13 +1381,13 @@ static void pvehk_place_tell(unsigned k,const unsigned char *model,double now) {
     const int entered=pvehk_place_enter(k);
     __try {
         unsigned char *event=pvehk_place_tell_test?(unsigned char*)calloc(1,PVEHK_EVENT_SIZE):
-            ((unsigned char*(*)(size_t,uintptr_t,uintptr_t,uintptr_t,unsigned))(void*)(pnat_base+PVEHK_EVENT_ALLOCATE))(PVEHK_EVENT_SIZE,0,0,0,0x10);
+            ((unsigned char*(*)(size_t,uintptr_t,uintptr_t,uintptr_t,unsigned))(void*)(X4B(pnat_base,PVEHK_EVENT_ALLOCATE)))(PVEHK_EVENT_SIZE,0,0,0,0x10);
         if(event) {
             _Alignas(16) unsigned char copy[PVEHK_EVENT_SIZE];
             memset(event,0,PVEHK_EVENT_SIZE);memcpy(event,&vt,8);memcpy(event+0x18,&was,8);memcpy(event+0x20,&is,8);
             memcpy(copy,event,PVEHK_EVENT_SIZE);
             if(pvehk_place_tell_test) {pvehk_place_tell_test(player,event);free(event);}
-            else ((void(*)(void*,void*,double,unsigned char))(void*)(pnat_base+PVEHK_EVENT_POST_NOW))(player,event,now,1);
+            else ((void(*)(void*,void*,double,unsigned char))(void*)(X4B(pnat_base,PVEHK_EVENT_POST_NOW)))(player,event,now,1);
             if(pstk_scope_slot==k) pvehk_place_forward(k,copy,now);else InterlockedIncrement64(&pvehk_place_unscoped);
         }
     }
@@ -1411,13 +1412,13 @@ static uintptr_t pvehk_place_post(unsigned char *source,unsigned char *event,dou
     _Alignas(16) unsigned char copy[PVEHK_EVENT_SIZE];
     const unsigned k=pvehk_place_note(source,event,time,copy);
     const uintptr_t answer=pvehk_place_post_test?pvehk_place_post_test(source,event,time,immediate):
-        ((uintptr_t(*)(void*,void*,double,unsigned char))(void*)(pnat_base+PVEHK_EVENT_POST_NOW))(source,event,time,immediate);
+        ((uintptr_t(*)(void*,void*,double,unsigned char))(void*)(X4B(pnat_base,PVEHK_EVENT_POST_NOW)))(source,event,time,immediate);
     if(k) pvehk_place_own_note(k,copy,time);
     return answer;
 }
 /* With the forward armed (pvehk_forward_arm): all eight sites or none. */
 static void pvehk_place_install(void) {
-    if(pvehk_place_installed || !pvehk_forward_on || !pslot_page || !hash_ok(pnat_base+PVEHK_PLACE_PIN,PVEHK_PLACE_PIN_SIZE,PVEHK_PLACE_PIN_SHA)) return;
+    if(pvehk_place_installed || !pvehk_forward_on || !pslot_page || !hash_ok(X4B(pnat_base,PVEHK_PLACE_PIN),PVEHK_PLACE_PIN_SIZE,PVEHK_PLACE_PIN_SHA)) return;
     for(unsigned i=0;i<PVEHK_PLACE_SITES;i++) {
         if(pres_site_install(pvehk_place_sites[i],PVEHK_EVENT_POST_NOW,PVEHK_PLACE_STUB,(void*)pvehk_place_post,pvehk_place_patched[i])) continue;
         while(i--) (void)pres_site_uninstall(pvehk_place_sites[i],PVEHK_EVENT_POST_NOW,pvehk_place_patched[i]);
@@ -1478,9 +1479,9 @@ static void pvehk_changed(unsigned k,uint64_t old_object,uint64_t old_room) {
         pvehk_event_now(k,PVEHK_EVENT_TELEPORT,PVEHK_EVENT_TELEPORT_SIZE,old_room,room,now);
 }
 static void pvehk_enter_install(void) {
-    if(pvehk_enter_installed || !pslot_page || !hash_ok(pnat_base+PVEHK_ENTER,PVEHK_ENTER_SIZE,PVEHK_ENTER_SHA)) return;
-    pvehk_find=hash_ok(pnat_base+PVEHK_CONNECTION_FIND,PVEHK_CONNECTION_FIND_SIZE,PVEHK_CONNECTION_FIND_SHA)?
-               (pvehk_find_fn)(void*)(pnat_base+PVEHK_CONNECTION_FIND):NULL;
+    if(pvehk_enter_installed || !pslot_page || !hash_ok(X4B(pnat_base,PVEHK_ENTER),PVEHK_ENTER_SIZE,PVEHK_ENTER_SHA)) return;
+    pvehk_find=hash_ok(X4B(pnat_base,PVEHK_CONNECTION_FIND),PVEHK_CONNECTION_FIND_SIZE,PVEHK_CONNECTION_FIND_SHA)?
+               (pvehk_find_fn)(void*)(X4B(pnat_base,PVEHK_CONNECTION_FIND)):NULL;
     if(!pres_site_install(PVEHK_ENTER_SITE_FRAME,PVEHK_ENTER,PVEHK_ENTER_STUB,(void*)pvehk_enter,pvehk_enter_patched[0])) return;
     if(!pres_site_install(PVEHK_ENTER_SITE_KEY,PVEHK_ENTER,PVEHK_ENTER_STUB,(void*)pvehk_enter,pvehk_enter_patched[1])) {
         (void)pres_site_uninstall(PVEHK_ENTER_SITE_FRAME,PVEHK_ENTER,pvehk_enter_patched[0]);return;
@@ -1697,7 +1698,7 @@ static int pveh_adopt(uint64_t tick,unsigned char *controller) {
     if(!pilot_resolve(s,pdeath_find,pdeath_map,pdeath_player) || s->object!=ship) {pveh_why="vehicle_unresolved";return 0;}
     pnat_controller=controller;pnat_ship=ship;
     d->lost=0;d->state=PDEATH_ALIVE;
-    pveh_in_suit=read_local(ship,&vtable,8) && pnat_base && vtable==(void*)(pnat_base+PVEH_SUIT_VTABLE);
+    pveh_in_suit=read_local(ship,&vtable,8) && pnat_base && vtable==(void*)(X4B(pnat_base,PVEH_SUIT_VTABLE));
     pveh_allow_until=0;++pveh_adopts;pdeath_event(pveh_in_suit?"suit1":"seat1",1);
     if(pveh_in_suit) pvehk_watch_start(1,ship,tick);
     return 1;
@@ -1747,7 +1748,7 @@ static int pveh_aboard(pilot_slot *s,pdeath_slot *d) {
     unsigned char life=1,*ship;uint64_t id=0;void *vtable=NULL;
     if(!d->lost || s->dead || pveh_in_suit || !player || !read_local(player+PDEATH_LIFECYCLE,&life,1) || life) return 0;
     if(!(ship=pveh_ship_around(player)) || !read_local(ship+8,&id,8) || !id || !read_local(ship+PDEATH_LIFECYCLE,&life,1) || life) return 0;
-    if(read_local(ship,&vtable,8) && pnat_base && vtable==(void*)(pnat_base+PVEH_SUIT_VTABLE)) return 0;
+    if(read_local(ship,&vtable,8) && pnat_base && vtable==(void*)(X4B(pnat_base,PVEH_SUIT_VTABLE))) return 0;
     const uint64_t was=s->runtime;
     s->runtime=id;s->reversed=1;s->renewed=1;s->seen=0;
     if(!pilot_resolve(s,pdeath_find,pdeath_map,pdeath_player) || s->object!=ship) {s->runtime=was;s->seen=0;return 0;}   /* stays without a ship */
@@ -1846,13 +1847,13 @@ typedef struct {
 static pvehk_functions pvehk_fn;
 static uint64_t pvehk_weapons;static unsigned pvehk_equip_faults;
 static void pvehk_use_image(void) {
-    pvehk_fn.install=(void(*)(void*,void**,void*))(image+0x4d08a0);pvehk_fn.group=(void(*)(void*,void*,unsigned,unsigned char))(image+0x4e54c0);
-    pvehk_fn.activate=(void(*)(void*,unsigned,unsigned char))(image+0x4e4a70);pvehk_fn.macro_data=(unsigned char*(*)(void*))(image+0x59bdb0);
-    pvehk_fn.description_end=(void(*)(void*))(image+0x11ded0);
-    pvehk_lf.place=(void(*)(void*,float*,float*,float,void*,double))(image+PVEHK_PLACE);
-    pvehk_lf.velocity=(void(*)(void*,float*,double,void*,unsigned char,unsigned char,void*))(image+PVEHK_VELOCITY);
-    pvehk_lf.linear=(void*(*)(void*,const float*,const float*,double,int))(image+PVEHK_LINEAR);
-    pvehk_lf.allocate=(void*(*)(size_t,uintptr_t,uintptr_t,uintptr_t,unsigned))(image+PVEHK_ALLOCATE);
+    pvehk_fn.install=(void(*)(void*,void**,void*))(X4P(0x4d08a0));pvehk_fn.group=(void(*)(void*,void*,unsigned,unsigned char))(X4P(0x4e54c0));
+    pvehk_fn.activate=(void(*)(void*,unsigned,unsigned char))(X4P(0x4e4a70));pvehk_fn.macro_data=(unsigned char*(*)(void*))(X4P(0x59bdb0));
+    pvehk_fn.description_end=(void(*)(void*))(X4P(0x11ded0));
+    pvehk_lf.place=(void(*)(void*,float*,float*,float,void*,double))(X4P(PVEHK_PLACE));
+    pvehk_lf.velocity=(void(*)(void*,float*,double,void*,unsigned char,unsigned char,void*))(X4P(PVEHK_VELOCITY));
+    pvehk_lf.linear=(void*(*)(void*,const float*,const float*,double,int))(X4P(PVEHK_LINEAR));
+    pvehk_lf.allocate=(void*(*)(size_t,uintptr_t,uintptr_t,uintptr_t,unsigned))(X4P(PVEHK_ALLOCATE));
 }
 static int pvehk_table_any(const unsigned char *player,unsigned at) {
     unsigned char *begin=NULL,*end=NULL;
@@ -1866,7 +1867,7 @@ static unsigned pvehk_equip_table(unsigned char *suit,const unsigned char *playe
         void **m=NULL,**last=NULL;
         if(!read_local(begin+24u*g,&m,8) || !read_local(begin+24u*g+8,&last,8) || !m || last<m || last-m>16) continue;
         for(;m<last;m++) {
-            void *macro=NULL,*weapon=NULL,*vtable=pnat_base+PVEHK_DESCRIPTION_VTABLE;const uint64_t four=4;
+            void *macro=NULL,*weapon=NULL,*vtable=X4B(pnat_base,PVEHK_DESCRIPTION_VTABLE);const uint64_t four=4;
             _Alignas(16) unsigned char description[0x60];
             if(!read_local(m,&macro,8) || !macro) continue;
             memset(description,0,sizeof(description));memcpy(description,&vtable,8);memcpy(description+0x28,&four,8);memcpy(description+0x40,&macro,8);
@@ -1973,7 +1974,7 @@ static void pvehk_watch_row(unsigned k,uint64_t tick) {
         if(movement && !read_local(movement,&vtable,8)) vtable=NULL;
         const uintptr_t at=(uintptr_t)vtable,base=(uintptr_t)image;
         if(!movement) snprintf(kind,sizeof(kind),"suitc:%u@0",k);
-        else if(base && at>base && at-base<0x8000000u) snprintf(kind,sizeof(kind),"suitc:%u@%x",k,(unsigned)(at-base));
+        else if(base && at>base && X4RB(base,at)<0x8000000u) snprintf(kind,sizeof(kind),"suitc:%u@%x",k,(unsigned)(X4RB(base,at)));
         else snprintf(kind,sizeof(kind),"suitc:%u@h",k);
         pvehk_watch_add(kind);
     }
@@ -2178,7 +2179,7 @@ static int pdeath_pass(uint64_t tick,unsigned char *controller) {
     uint64_t take=pilot_start-PILOT_SUPPRESS_LEAD;
     if(pdeath_failed) return pdeath_fail(pdeath_why);
     if(!pdeath_guard_installed && !pdeath_guard_install()) return pdeath_fail("guard_install");
-    if(memcmp(pnat_base+PDEATH_GAME_OVER_CALL,pdeath_guard_patched,5)) return pdeath_fail("guard_lost");
+    if(memcmp(X4B(pnat_base,PDEATH_GAME_OVER_CALL),pdeath_guard_patched,5)) return pdeath_fail("guard_lost");
     if(tick<=take+1 || tick>pilot_stop) return 1;
     for(unsigned k=1;k<=pilot_slot_count;k++) {
         if(!(pstk_slot_mask>>(k-1)&1u)) continue;
@@ -2212,7 +2213,7 @@ static int pdeath_arm_using(unsigned delay,int suit) {
     if(pdeath_armed) return pdeath_delay==delay && pdeath_suit==suit?1:pstk_arm_refuse("death_rerun");
     if(!pnat_armed || pnat_mode!=PNAT_MODE_STOCK) return pstk_arm_refuse("death_without_stock");
     if(delay>PILOT_TICK_MAX) return pstk_arm_refuse("death_delay");
-    if(!read_local(pnat_base+PNAT_OPTIONS,&options,8) || !options) return pstk_arm_refuse("death_options");
+    if(!read_local(X4B(pnat_base,PNAT_OPTIONS),&options,8) || !options) return pstk_arm_refuse("death_options");
     if(!pnat_fn.option(options+0x118,"emergencyeject",1)) return pstk_arm_refuse("death_eject_off");
     memset(pdeath_slots,0,sizeof(pdeath_slots));memset(pdeath_held,0,sizeof(pdeath_held));
     memset(pdeath_causes,0,sizeof(pdeath_causes));memset(pdeath_cause_ships,0,sizeof(pdeath_cause_ships));

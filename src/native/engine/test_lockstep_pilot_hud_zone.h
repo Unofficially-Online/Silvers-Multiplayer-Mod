@@ -99,7 +99,7 @@ static void test_pilot_hud_zone(void) {
 static void test_pilot_hud_zone_image(const char *path) {
     FILE *f=fopen(path,"rb");assert(f);IMAGE_DOS_HEADER dos;IMAGE_NT_HEADERS64 nt;IMAGE_SECTION_HEADER sections[32];
     assert(fread(&dos,1,sizeof(dos),f)==sizeof(dos) && dos.e_magic==IMAGE_DOS_SIGNATURE && !fseek(f,dos.e_lfanew,SEEK_SET));
-    assert(fread(&nt,1,sizeof(nt),f)==sizeof(nt) && nt.FileHeader.TimeDateStamp==0x6a1eaded && nt.FileHeader.NumberOfSections<=32);
+    assert(fread(&nt,1,sizeof(nt),f)==sizeof(nt) && x4_select_timestamp(nt.FileHeader.TimeDateStamp) && nt.FileHeader.NumberOfSections<=32);
     unsigned count=nt.FileHeader.NumberOfSections;
     assert(fread(sections,sizeof(*sections),count,f)==count);
     static unsigned char bytes[0x400];
@@ -115,11 +115,11 @@ static void test_pilot_hud_zone_image(const char *path) {
         assert(test_pnat_file_bytes(f,sections,count,td+16,sizeof(text),(unsigned char*)text));text[sizeof(text)-1]=0;
         assert(!strcmp(text,names[i]));
         assert(test_pnat_file_bytes(f,sections,count,phz_vtables[i]+8u*569u,16,bytes));
-        memcpy(&v,bytes,8);assert(v==0x140000000ULL+0xad8f00u);memcpy(&v,bytes+8,8);assert(v==0x140000000ULL+PHZ_SCAN);
+        memcpy(&v,bytes,8);assert(v==0x140000000ULL+x4_rva(0xad8f00u));memcpy(&v,bytes+8,8);assert(v==0x140000000ULL+x4_rva(PHZ_SCAN));
     }
     /* rip-relative loads of the manager: the rescan, slot 570, and the UI controller's copy of [0x6cf2788] */
     #define TPHZ_RIP(site,len,target) do {int32_t r_;assert(test_pnat_file_bytes(f,sections,count,(site),(len),bytes));memcpy(&r_,bytes+(len)-4,4); \
-        assert((unsigned)((site)+(len))+(unsigned)r_==(unsigned)(target));} while(0)
+        assert(X4REL((unsigned)((site)+(len)),r_)==(unsigned)(target));} while(0)
     TPHZ_RIP(0xad8f59u,7,PHZ_MANAGER);TPHZ_RIP(0xad8dcfu,7,PHZ_MANAGER);TPHZ_RIP(0xb3b7eeu,7,PHZ_MANAGER);TPHZ_RIP(0xb3b7e7u,7,0x6cf2788u);
     #undef TPHZ_RIP
     /* the rescan: the manager's player (+0x60), IsOfClass 0x6d (vtable +0x11e8) up the parents (+0x70), the scanner's zone +0x28 */

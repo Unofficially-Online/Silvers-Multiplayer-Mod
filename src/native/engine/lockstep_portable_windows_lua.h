@@ -11,8 +11,8 @@ static int lua_portable_config(lua_State *L) {
 static int lua_portable_ready(lua_State *L) {
     int ready=accept_ui() && portable_native_configured && !portable_native_failures &&
         stats.active && boot_mode && !boot_phase && !stats.issued && world_identity_installed &&
-        *(uint64_t*)(image+WORD_RVA)==patched_word &&
-        *(uint64_t*)(image+WORLD_IDENTITY_ENTRY)==world_identity_patched_word;
+        *(uint64_t*)(X4P(WORD_RVA))==patched_word &&
+        *(uint64_t*)(X4P(WORLD_IDENTITY_ENTRY))==world_identity_patched_word;
     p_lua_pushnumber(L,ready);return 1;
 }
 static int lua_portable_transport(lua_State *L) {

@@ -450,7 +450,7 @@ static void test_ui_build_native_image(const char *path) {
         assert(found==1);
     }
     assert(uibuild_pins());
-    image[UIBUILD_PLOT_SIZE+0x20]^=1;assert(!uibuild_pins() && pin_failed_rva==UIBUILD_PLOT_SIZE);image[UIBUILD_PLOT_SIZE+0x20]^=1;assert(uibuild_pins());
+    X4P(UIBUILD_PLOT_SIZE+0x20)[0]^=1;assert(!uibuild_pins() && pin_failed_rva==UIBUILD_PLOT_SIZE);X4P(UIBUILD_PLOT_SIZE+0x20)[0]^=1;assert(uibuild_pins());
     VirtualFree(image,0,MEM_RELEASE);image=prior;
     printf("UI build families verified on the pinned image: %u claims, pins\n",(unsigned)UIBUILD_CLAIMS);
 }

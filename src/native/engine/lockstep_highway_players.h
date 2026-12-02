@@ -231,7 +231,7 @@ static void hwp_write_trampoline(unsigned char *p,unsigned i) {
     p[n]=0xff;p[n+1]=0x25;memset(p+n+2,0,4);memcpy(p+n+6,&hwp_rules[i],8);
 }
 static void hwp_original(unsigned i,unsigned char out[5]) {
-    const int32_t rel=(int32_t)((intptr_t)(image+hwp_sites[i].target)-(intptr_t)(image+hwp_sites[i].site+5));out[0]=0xe8;memcpy(out+1,&rel,4);
+    const int32_t rel=(int32_t)((intptr_t)(X4P(hwp_sites[i].target))-(intptr_t)(X4P(hwp_sites[i].site)+5));out[0]=0xe8;memcpy(out+1,&rel,4);
 }
 /* Another module's pin over [rva, rva+size) (lockstep_region_camera.h rc_pins_ok): these sites read as X4's. */
 static void hwp_original_view(unsigned rva,unsigned char *copy,unsigned size) {
@@ -243,18 +243,18 @@ static void hwp_original_view(unsigned rva,unsigned char *copy,unsigned size) {
 }
 static int hwp_pins(void) {
     for(unsigned i=0;i<sizeof(hwp_fn_pins)/sizeof(*hwp_fn_pins);i++)
-        if(!hash_ok(image+hwp_fn_pins[i].rva,hwp_fn_pins[i].size,hwp_fn_pins[i].sha)) {pin_failed_rva=hwp_fn_pins[i].rva;return 0;}
+        if(!hash_ok(X4P(hwp_fn_pins[i].rva),hwp_fn_pins[i].size,hwp_fn_pins[i].sha)) {pin_failed_rva=hwp_fn_pins[i].rva;return 0;}
     for(unsigned i=0;i<HWP_SITES;i++) {
         const hwp_site *s=&hwp_sites[i];unsigned char want[5],now[5];hwp_original(i,want);
-        if(s->block>s->site || s->site+5>s->block+s->block_size || !hash_ok(image+s->block,s->block_size,s->block_sha) ||
-           !read_local(image+s->site,now,5) || memcmp(now,want,5)) {pin_failed_rva=s->site;return 0;}
+        if(s->block>s->site || s->site+5>s->block+s->block_size || !hash_ok(X4P(s->block),s->block_size,s->block_sha) ||
+           !read_local(X4P(s->site),now,5) || memcmp(now,want,5)) {pin_failed_rva=s->site;return 0;}
     }
-    hwp_fn.camera=(hwp_out_fn)(void*)(image+HWP_CAMERA_CTRL);hwp_fn.ship=(hwp_out_fn)(void*)(image+HWP_PLAYER_SHIP);
-    hwp_fn.id=(hwp_id_fn)(void*)(image+HWP_PLAYER_ID);hwp_fn.highway_vt=image+HWP_HIGHWAY_VT;
+    hwp_fn.camera=(hwp_out_fn)(void*)(X4P(HWP_CAMERA_CTRL));hwp_fn.ship=(hwp_out_fn)(void*)(X4P(HWP_PLAYER_SHIP));
+    hwp_fn.id=(hwp_id_fn)(void*)(X4P(HWP_PLAYER_ID));hwp_fn.highway_vt=X4P(HWP_HIGHWAY_VT);
     return 1;
 }
 static unsigned char *hwp_alloc_page(void) {
-    uintptr_t at=(uintptr_t)(image+0x7a0000u)&~(uintptr_t)65535;
+    uintptr_t at=(uintptr_t)(X4P(0x7a0000u))&~(uintptr_t)65535;
     for(uintptr_t distance=65536;distance<0x70000000;distance+=65536)
         for(int sign=-1;sign<=1;sign+=2) {
             uintptr_t candidate=sign<0?at-distance:at+distance;
@@ -262,7 +262,7 @@ static unsigned char *hwp_alloc_page(void) {
             if(!p) continue;
             int reachable=1;
             for(unsigned i=0;i<HWP_SITES;i++) {
-                intptr_t d=(intptr_t)p-(intptr_t)(image+hwp_sites[i].site+5);
+                intptr_t d=(intptr_t)p-(intptr_t)(X4P(hwp_sites[i].site)+5);
                 if(d<=INT32_MIN+0x10000 || d>=INT32_MAX-0x10000) reachable=0;
             }
             if(reachable) return p;
@@ -293,7 +293,7 @@ static int hwp_install(void) {
     hwp_installed=1;
     for(unsigned i=0;i<HWP_SITES;i++) {
         unsigned char original[5];hwp_original(i,original);
-        const int32_t rel=(int32_t)((intptr_t)(hwp_page+i*HWP_TRAMP)-(intptr_t)(image+hwp_sites[i].site+5));
+        const int32_t rel=(int32_t)((intptr_t)(hwp_page+i*HWP_TRAMP)-(intptr_t)(X4P(hwp_sites[i].site)+5));
         hwp_patched[i][0]=0xe8;memcpy(hwp_patched[i]+1,&rel,4);
         if(!view_cas_bytes(hwp_sites[i].site,original,hwp_patched[i],5)) {
             for(unsigned j=0;j<i;j++) {unsigned char o[5];hwp_original(j,o);view_cas_bytes(hwp_sites[j].site,hwp_patched[j],o,5);}
@@ -307,7 +307,7 @@ static int hwp_check(void) {
     if(!hwp_installed) return 1;
     for(unsigned i=0;i<HWP_SITES;i++) {
         unsigned char now[5];
-        if(!read_local(image+hwp_sites[i].site,now,5) || memcmp(now,hwp_patched[i],5)) {if(!strcmp(hwp_check_why,"-")) hwp_check_why="site_lost";return 0;}
+        if(!read_local(X4P(hwp_sites[i].site),now,5) || memcmp(now,hwp_patched[i],5)) {if(!strcmp(hwp_check_why,"-")) hwp_check_why="site_lost";return 0;}
     }
     return 1;
 }

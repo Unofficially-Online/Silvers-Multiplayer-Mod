@@ -795,7 +795,7 @@ static int uibuild_part(unsigned slot,const unsigned char *data,unsigned n,const
 }
 static void *uibuild_entry_of(unsigned claim) {
     if(uibuild_fn.entry) return uibuild_fn.entry(claim);
-    return pnat_base+uiguard_tab[uibuild_guard_of[claim]].rva;
+    return X4B(pnat_base,uiguard_tab[uibuild_guard_of[claim]].rva);
 }
 static void uibuild_fold(uibuild_rx *x,uint64_t result,unsigned ran) {
     unsigned char b[9];for(unsigned i=0;i<8;i++) b[i]=(unsigned char)(result>>(8*i));b[8]=(unsigned char)ran;
@@ -937,7 +937,7 @@ static int uibuild_status(char *out,size_t capacity) {
 /* ---- arming (Lua, after gate.ui_replay and gate.ui_guard, before the first tick) ---- */
 static int uibuild_refuse(const char *why) {uibuild_arm_why=why;return 0;}
 static int uibuild_pins(void) {
-    for(unsigned i=0;i<UIBUILD_PINS;i++) if(!hash_ok(image+uibuild_pin_table[i].rva,uibuild_pin_table[i].size,uibuild_pin_table[i].sha)) {pin_failed_rva=uibuild_pin_table[i].rva;return 0;}
+    for(unsigned i=0;i<UIBUILD_PINS;i++) if(!hash_ok(X4P(uibuild_pin_table[i].rva),uibuild_pin_table[i].size,uibuild_pin_table[i].sha)) {pin_failed_rva=uibuild_pin_table[i].rva;return 0;}
     return 1;
 }
 static int uibuild_arm_using(int factions) {
@@ -993,7 +993,7 @@ static int uibuild_arm(int factions) {
     if((uirep_families&UIREP_FAMILY_BUILD) && !uibuild_pins()) {static char pin_why[32];snprintf(pin_why,sizeof(pin_why),"pins_ui_build:%x",pin_failed_rva);return uibuild_refuse(pin_why);}
     /* the station plan commit: every function it calls or mirrors, the layouts it reads (lockstep_ui_construct.h) */
     if((uirep_families&UIREP_FAMILY_BUILD) && !uicons_pins()) {static char pin_why[40];snprintf(pin_why,sizeof(pin_why),"pins_ui_construct:%x",pin_failed_rva);return uibuild_refuse(pin_why);}
-    uibuild_fn.entry=NULL;uibuild_fn.plot_size=(uibuild_coord_fn)(void*)(image+UIBUILD_PLOT_SIZE);uibuild_fn.plot_center=(uibuild_coord_fn)(void*)(image+UIBUILD_PLOT_CENTER);
+    uibuild_fn.entry=NULL;uibuild_fn.plot_size=(uibuild_coord_fn)(void*)(X4P(UIBUILD_PLOT_SIZE));uibuild_fn.plot_center=(uibuild_coord_fn)(void*)(X4P(UIBUILD_PLOT_CENTER));
     if(uirep_families&UIREP_FAMILY_BUILD) {uicons_bind_image();uicons_ready=1;}
     return uibuild_arm_using(factions);
 }

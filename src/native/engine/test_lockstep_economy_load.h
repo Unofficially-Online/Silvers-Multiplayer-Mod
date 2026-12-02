@@ -59,12 +59,12 @@ static void test_economy_load(void) {
     assert(!eco_arm() && !strcmp(eco_stage,"pins") && !eco_installed);boot_phase=1;assert(!eco_arm());boot_phase=0;
     /* Site CAS, ownership, restore. */
     unsigned char *saved_page=eco_page;eco_page=eco_alloc_page();assert(eco_page);DWORD old,ignored;
-    image[ECO_SITE]=0xe8;int32_t d=eco_rel(image+ECO_SCHEDULE);memcpy(image+ECO_SITE+1,&d,4);assert(eco_state()==0);
+    X4P(ECO_SITE)[0]=0xe8;int32_t d=eco_rel(X4P(ECO_SCHEDULE));memcpy(X4P(ECO_SITE)+1,&d,4);assert(eco_state()==0);
     assert(VirtualProtect(eco_page,0x1000,PAGE_READWRITE,&old));eco_write_stub(eco_page);assert(VirtualProtect(eco_page,0x1000,PAGE_EXECUTE_READ,&ignored));
-    assert(eco_cas(eco_rel(image+ECO_SCHEDULE),eco_rel(eco_page)) && eco_state()==1);eco_installed=1;assert(eco_owned());
-    image[ECO_SITE+2]^=1;assert(eco_state()<0 && !eco_owned());image[ECO_SITE+2]^=1;assert(eco_owned());
+    assert(eco_cas(eco_rel(X4P(ECO_SCHEDULE)),eco_rel(eco_page)) && eco_state()==1);eco_installed=1;assert(eco_owned());
+    X4P(ECO_SITE+2)[0]^=1;assert(eco_state()<0 && !eco_owned());X4P(ECO_SITE+2)[0]^=1;assert(eco_owned());
     eco_restore();assert(!eco_installed && eco_restored && eco_state()==0);
-    memset(image+ECO_SITE,0,5);eco_restored=0;VirtualFree(eco_page,0,MEM_RELEASE);eco_page=saved_page;
+    memset(X4P(ECO_SITE),0,5);eco_restored=0;VirtualFree(eco_page,0,MEM_RELEASE);eco_page=saved_page;
     eco_native=NULL;eco_word_fn=NULL;eco_stage="idle";
     eco_calls=eco_keyed=eco_unmapped=eco_threads=eco_failures=0;eco_draws=eco_keyset=eco_nextset=0;
     VirtualFree(world_identities,0,MEM_RELEASE);world_identities=prior;world_identity_count=prior_count;world_identity_sealed=prior_sealed;
@@ -80,7 +80,7 @@ static void test_economy_load_native_image(const char *path) {
         IMAGE_SECTION_HEADER section;assert(fread(&section,1,sizeof(section),file)==sizeof(section));long next=ftell(file);
         if(section.SizeOfRawData) {
             assert(!fseek(file,section.PointerToRawData,SEEK_SET));
-            assert(fread(image+section.VirtualAddress,1,section.SizeOfRawData,file)==section.SizeOfRawData);
+            assert(fread((image+section.VirtualAddress),1,section.SizeOfRawData,file)==section.SizeOfRawData);
         }
         assert(!fseek(file,next,SEEK_SET));
     }
@@ -88,17 +88,17 @@ static void test_economy_load_native_image(const char *path) {
     unsigned char *saved_page=eco_page;eco_page=NULL;
     assert(eco_state()==0 && eco_pins());
     /* The call: last run in xmm1 (0x3f0d8f movaps xmm1,xmm0), container in rcx (mov rcx,r15), just stored to +0xa40. */
-    assert(!memcmp(image+0x3f0d86,"\xf2\x41\x0f\x11\x87\x40\x0a\x00\x00\x0f\x28\xc8\x49\x8b\xcf",15));
+    assert(!memcmp(X4P(0x3f0d86),"\xf2\x41\x0f\x11\x87\x40\x0a\x00\x00\x0f\x28\xc8\x49\x8b\xcf",15));
     /* After it the caller writes r8, edx and rcx before reading them. */
-    assert(!memcmp(image+0x3f0d9a,"\x45\x33\xc0\xba\xa3\x01\x00\x00\x48\x8b\xcf",11));
+    assert(!memcmp(X4P(0x3f0d9a),"\x45\x33\xc0\xba\xa3\x01\x00\x00\x48\x8b\xcf",11));
     /* 0x430cc0 draws on TLS slot0+0x318 through FloatRange and writes +0xa38. */
-    assert(!memcmp(image+0x430ce5,"\xb9\x18\x03\x00\x00",5) && image[0x430cfd]==0xe8 && 0x430d02u+*(int32_t*)(image+0x430cfe)==ECO_FLOAT_RANGE);
-    assert(!memcmp(image+0x430d1f,"\xf2\x0f\x11\xb7\x38\x0a\x00\x00",8));
+    assert(!memcmp(X4P(0x430ce5),"\xb9\x18\x03\x00\x00",5) && X4P(0x430cfd)[0]==0xe8 && X4REL(0x430d02u,*(int32_t*)(X4P(0x430cfe)))==ECO_FLOAT_RANGE);
+    assert(!memcmp(X4P(0x430d1f),"\xf2\x0f\x11\xb7\x38\x0a\x00\x00",8));
     /* The component import reads the ID (0x79f720) before the container import (vtable slot 568, 0x11c0). */
-    assert(image[0x8e5685]==0xe8 && 0x8e568au+*(int32_t*)(image+0x8e5686)==0x79f720u);
-    assert(!memcmp(image+0x8e602c,"\x49\x8b\xd7\x49\x8b\xce\xff\x90\xc0\x11\x00\x00",12));
-    image[ECO_SITE-3]^=1;assert(!eco_pins());image[ECO_SITE-3]^=1;assert(eco_pins());
-    image[ECO_SCHEDULE+0x40]^=1;assert(!eco_pins());image[ECO_SCHEDULE+0x40]^=1;assert(eco_pins());
+    assert(X4P(0x8e5685)[0]==0xe8 && X4REL(0x8e568au,*(int32_t*)(X4P(0x8e5686)))==0x79f720u);
+    assert(!memcmp(X4P(0x8e602c),"\x49\x8b\xd7\x49\x8b\xce\xff\x90\xc0\x11\x00\x00",12));
+    X4P(ECO_SITE-3)[0]^=1;assert(!eco_pins());X4P(ECO_SITE-3)[0]^=1;assert(eco_pins());
+    X4P(ECO_SCHEDULE+0x40)[0]^=1;assert(!eco_pins());X4P(ECO_SCHEDULE+0x40)[0]^=1;assert(eco_pins());
     /* Armed for real on this copy: the call routed, the pins hold with it patched, restored at stop. */
     uint64_t saved_issued=stats.issued;DWORD saved_ui=ui_thread;uint32_t saved_active=stats.active;int saved_boot=boot_mode,saved_phase=boot_phase;
     world_identity_entry *prior_ids=world_identities;static world_identity_entry one[1];world_identities=one;

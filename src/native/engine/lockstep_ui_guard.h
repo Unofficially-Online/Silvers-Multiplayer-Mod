@@ -41,6 +41,8 @@ typedef struct {
     unsigned pin;const char *sha;
 } uiguard_entry;
 #include "lockstep_ui_guard_table.h"
+/* An entry's prefix as the running build has it (lockstep_builds.h X4EXPECT: a RIP-relative load in it moved). */
+#define UIGUARD_BYTES(e) ((const unsigned char *)X4EXPECT((e)->rva,(e)->bytes,(e)->prefix))
 #define UIGUARD_MAX 320u
 #define UIGUARD_STRIDE 0x40u
 #define UIGUARD_STUB 0x30u          /* in a stride: mov r10d,index; jmp shared */
@@ -98,7 +100,7 @@ static int uiguard_pins(void) {
         int ok=1;
         for(unsigned i=0;ok && i<uiguard_count;i++) {
             const uiguard_entry *e=&uiguard_tab[i];
-            if(!(ok=e->prefix>=5 && e->prefix<=16 && !memcmp(image+e->rva,e->bytes,e->prefix) && hash_ok(image+e->rva,e->pin,e->sha))) pin_failed_rva=e->rva;
+            if(!(ok=e->prefix>=5 && e->prefix<=16 && !memcmp(X4P(e->rva),UIGUARD_BYTES(e),e->prefix) && hash_ok(X4P(e->rva),e->pin,e->sha))) pin_failed_rva=e->rva;
         }
         uiguard_pins_checked=ok?1:-1;
     }
@@ -221,24 +223,24 @@ static int uiguard_unwind(unsigned shared) {
 static int uiguard_write_entry(unsigned i,unsigned char *p) {
     const uiguard_entry *e=&uiguard_tab[i];
     memset(p,0xcc,UIGUARD_STRIDE);
-    if(e->tail) pview_abs_jump(p,pnat_base+e->tail);
+    if(e->tail) pview_abs_jump(p,X4B(pnat_base,e->tail));
     else {
-        memcpy(p,e->bytes,e->prefix);
+        memcpy(p,UIGUARD_BYTES(e),e->prefix);
         for(unsigned r=0;r<2;r++) {
             if(!e->rip[r]) continue;
             if(e->rip[r]+4u>e->prefix) return 0;
             int32_t old=0;memcpy(&old,p+e->rip[r],4);
-            int64_t moved=(int64_t)old+((int64_t)(intptr_t)(pnat_base+e->rva)-(int64_t)(intptr_t)p);
+            int64_t moved=(int64_t)old+((int64_t)(intptr_t)(X4B(pnat_base,e->rva))-(int64_t)(intptr_t)p);
             if(moved<INT32_MIN || moved>INT32_MAX) return 0;
             int32_t value=(int32_t)moved;memcpy(p+e->rip[r],&value,4);
         }
-        pview_abs_jump(p+e->prefix,pnat_base+e->rva+e->prefix);
+        pview_abs_jump(p+e->prefix,X4B(pnat_base,e->rva)+e->prefix);
         if(e->jcc_len) {   /* the branch goes to an absolute jump to its target, behind the jump back */
             unsigned target=e->prefix+14u;
             if(e->jcc_at+e->jcc_len>e->prefix || (e->jcc_len!=2 && e->jcc_len!=6)) return 0;
             if(e->jcc_len==2) p[e->jcc_at+1]=(unsigned char)(int8_t)(target-(e->jcc_at+2u));
             else {int32_t rel=(int32_t)(target-(e->jcc_at+6u));memcpy(p+e->jcc_at+2,&rel,4);}
-            pview_abs_jump(p+target,pnat_base+e->jcc_target);
+            pview_abs_jump(p+target,X4B(pnat_base,e->jcc_target));
         }
     }
     unsigned char *stub=p+UIGUARD_STUB;uint32_t index=i;int32_t rel=(int32_t)((intptr_t)uiguard_region-(intptr_t)(stub+11));
@@ -251,12 +253,12 @@ static unsigned char *uiguard_alloc(size_t size) {
     unsigned lo=0xffffffffu,hi=0;
     for(unsigned i=0;i<uiguard_count;i++) {if(uiguard_tab[i].rva<lo) lo=uiguard_tab[i].rva;if(uiguard_tab[i].rva>hi) hi=uiguard_tab[i].rva;}
     if(!uiguard_count) return NULL;
-    uintptr_t at=(uintptr_t)(pnat_base+0x800000u)&~(uintptr_t)65535;
+    uintptr_t at=(uintptr_t)(X4B(pnat_base,0x800000u))&~(uintptr_t)65535;
     for(uintptr_t distance=65536;distance<0x70000000;distance+=65536)
         for(int sign=-1;sign<=1;sign+=2) {
             unsigned char *p=VirtualAlloc((void*)(sign<0?at-distance:at+distance),size,MEM_RESERVE|MEM_COMMIT,PAGE_READWRITE);
             if(!p) continue;
-            intptr_t a=(intptr_t)p-(intptr_t)(pnat_base+lo),b=(intptr_t)(p+size)-(intptr_t)(pnat_base+hi);
+            intptr_t a=(intptr_t)p-(intptr_t)(X4B(pnat_base,lo)),b=(intptr_t)(p+size)-(intptr_t)(X4B(pnat_base,hi));
             if(a>INT32_MIN+0x10000 && a<INT32_MAX-0x10000 && b>INT32_MIN+0x10000 && b<INT32_MAX-0x10000) return p;
             VirtualFree(p,0,MEM_RELEASE);
         }
@@ -264,17 +266,17 @@ static unsigned char *uiguard_alloc(size_t size) {
 }
 static void uiguard_uninstall(void) {
     for(unsigned i=uiguard_count;i-->0;) {
-        if(!uiguard_on[i] || memcmp(pnat_base+uiguard_tab[i].rva,uiguard_patched[i],5)) continue;
-        if(pview_cas(uiguard_tab[i].rva,uiguard_patched[i],uiguard_tab[i].bytes,5)) uiguard_on[i]=0;
+        if(!uiguard_on[i] || memcmp(X4B(pnat_base,uiguard_tab[i].rva),uiguard_patched[i],5)) continue;
+        if(pview_cas(uiguard_tab[i].rva,uiguard_patched[i],UIGUARD_BYTES(&uiguard_tab[i]),5)) uiguard_on[i]=0;
     }
     int clean=1;
-    for(unsigned i=0;i<uiguard_count;i++) if(uiguard_on[i] || memcmp(pnat_base+uiguard_tab[i].rva,uiguard_tab[i].bytes,5)) {if(uiguard_wanted(&uiguard_tab[i])) clean=0;}
+    for(unsigned i=0;i<uiguard_count;i++) if(uiguard_on[i] || memcmp(X4B(pnat_base,uiguard_tab[i].rva),UIGUARD_BYTES(&uiguard_tab[i]),5)) {if(uiguard_wanted(&uiguard_tab[i])) clean=0;}
     uiguard_restored=clean;uiguard_live=0;
     if(clean) uiguard_installed=0;
 }
 static int uiguard_install(void) {
     if(uiguard_installed) return 1;
-    for(unsigned i=0;i<uiguard_count;i++) if(uiguard_wanted(&uiguard_tab[i]) && memcmp(pnat_base+uiguard_tab[i].rva,uiguard_tab[i].bytes,uiguard_tab[i].prefix)) return 0;
+    for(unsigned i=0;i<uiguard_count;i++) if(uiguard_wanted(&uiguard_tab[i]) && memcmp(X4B(pnat_base,uiguard_tab[i].rva),UIGUARD_BYTES(&uiguard_tab[i]),uiguard_tab[i].prefix)) return 0;
     size_t size=uiguard_size_for(uiguard_count);
     if(!uiguard_region) {if(!(uiguard_region=uiguard_alloc(size))) return 0;uiguard_region_size=size;}
     DWORD old,ignored;
@@ -287,20 +289,20 @@ static int uiguard_install(void) {
     if(!uiguard_unwind(shared)) {uiguard_stage="unwind";return 0;}
     for(unsigned i=0;i<uiguard_count;i++) {
         uiguard_tramp[i]=uiguard_stride(i);
-        int32_t rel=(int32_t)((intptr_t)(uiguard_stride(i)+UIGUARD_STUB)-(intptr_t)(pnat_base+uiguard_tab[i].rva+5));
+        int32_t rel=(int32_t)((intptr_t)(uiguard_stride(i)+UIGUARD_STUB)-(intptr_t)(X4B(pnat_base,uiguard_tab[i].rva)+5));
         uiguard_patched[i][0]=0xe9;memcpy(uiguard_patched[i]+1,&rel,4);
     }
     uiguard_restored=0;uiguard_installed=1;uiguard_live=1;
     for(unsigned i=0;i<uiguard_count;i++) {
         if(!uiguard_wanted(&uiguard_tab[i])) continue;
-        if(!pview_cas(uiguard_tab[i].rva,uiguard_tab[i].bytes,uiguard_patched[i],5)) {uiguard_uninstall();uiguard_installed=0;uiguard_live=0;return 0;}
+        if(!pview_cas(uiguard_tab[i].rva,UIGUARD_BYTES(&uiguard_tab[i]),uiguard_patched[i],5)) {uiguard_uninstall();uiguard_installed=0;uiguard_live=0;return 0;}
         uiguard_on[i]=1;
     }
     return 1;
 }
 static int uiguard_intact(void) {
     if(!uiguard_installed || !uiguard_region) return 0;
-    for(unsigned i=0;i<uiguard_count;i++) if(uiguard_on[i] && memcmp(pnat_base+uiguard_tab[i].rva,uiguard_patched[i],5)) return 0;
+    for(unsigned i=0;i<uiguard_count;i++) if(uiguard_on[i] && memcmp(X4B(pnat_base,uiguard_tab[i].rva),uiguard_patched[i],5)) return 0;
     return 1;
 }
 static unsigned uiguard_installed_count(void) {unsigned n=0;for(unsigned i=0;i<uiguard_count;i++) n+=uiguard_on[i];return n;}

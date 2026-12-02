@@ -17,8 +17,8 @@ static int transition_prebind_bind_locked(const transition_saved_watch *,unsigne
 static int transition_prebind_healthy_locked(void);
 static void transition_prebind_poison_locked(unsigned);
 static int transition_saved_pins(void) {
-    return transition_registry_pins() && hash_ok(image+0xefb10,5,"a8adead0a89e8bcc0f6079669194e35b31c483df478a1515e46c55a9cf74fb51") &&
-        hash_ok(image+0x352b10,8,"7900022f876803a52ef0ebfca5f0f9ae79603c127b6ad4a32bc834758e27be53");
+    return transition_registry_pins() && hash_ok(X4P(0xefb10),5,"a8adead0a89e8bcc0f6079669194e35b31c483df478a1515e46c55a9cf74fb51") &&
+        hash_ok(X4P(0x352b10),8,"7900022f876803a52ef0ebfca5f0f9ae79603c127b6ad4a32bc834758e27be53");
 }
 static int transition_saved_parse(const char *text,size_t length,unsigned last,transition_saved_watch out[2],unsigned *count) {
     if(!text || length<2 || length>=sizeof(transition_saved_manifest) || memchr(text,0,length) || text[0]!='2' || text[1]!='|' || last<1 || last>120) return 0;
@@ -77,7 +77,7 @@ static int transition_saved_copy(unsigned index,transition_saved_watch *out) {
 static int transition_saved_guard(const transition_saved_watch *w,transition_state *s) {
     transition_registry_identity registry;
     return w->imports==1 && world_identity_lookup(w->runtime)==w->saved &&
-        transition_registry_read(read_local,image+0x6cf1500,w->runtime,w->object,&registry) &&
+        transition_registry_read(read_local,X4P(0x6cf1500),w->runtime,w->object,&registry) &&
         registry_macro_detail((void*)w->object,w->macro,NULL) && registry_owner_detail((void*)w->object,w->owner,NULL) &&
         s->saved==w->saved && s->runtime==w->runtime && s->object==w->object && (!w->agent || s->agent==w->agent) &&
         !strcmp(s->owner,w->owner);
@@ -102,7 +102,7 @@ static int transition_saved_bind(void) {
         ok=w->imports==1 && transition_read_native((void*)w->object,NULL,w->saved,w->runtime,&a) &&
             a.controller_type==w->initial_type && a.player==(w->initial_type==0x2c39488) && a.owns_agent==1 && transition_saved_guard(w,&a) &&
             transition_read_native((void*)w->object,NULL,w->saved,w->runtime,&b) && !memcmp(&a,&b,sizeof(a)) && transition_saved_guard(w,&b);
-        if(ok && transition_prebind_enabled) ok=transition_registry_read(read_local,image+0x6cf1500,w->runtime,w->object,&registry[i]);
+        if(ok && transition_prebind_enabled) ok=transition_registry_read(read_local,X4P(0x6cf1500),w->runtime,w->object,&registry[i]);
         if(ok) {w->agent=a.agent;w->initial_controller=a.controller;w->initial=a;}
     }
     if(ok && !transition_saved_distinct(local,count)) ok=0;

@@ -53,14 +53,14 @@ static void *test_vsc_native(void *zone) {(void)zone;++test_vsc_native_calls;ret
 static void test_view_scenes(void) {
     const int saved_latch=vsc_anchor_latch;vsc_anchor_latch=0;   /* X4's camera call for A first ('native'); 'latch' at the end */
     void *saved_points[VIEW_MAX];uint64_t saved_ids[VIEW_MAX];unsigned saved_count=view_count;void *saved_home=rc_view_sector58;void *saved_b;
-    memcpy(saved_points,view_points,sizeof(saved_points));memcpy(saved_ids,view_ids,sizeof(saved_ids));memcpy(&saved_b,image+VSC_SCENE_B,8);
+    memcpy(saved_points,view_points,sizeof(saved_points));memcpy(saved_ids,view_ids,sizeof(saved_ids));memcpy(&saved_b,X4P(VSC_SCENE_B),8);
     test_vsc_world();memset(test_vsc_scene_store,0,sizeof(test_vsc_scene_store));
-    void *b=test_vsc_scene_store[0];memcpy(image+VSC_SCENE_B,&b,8);
+    void *b=test_vsc_scene_store[0];memcpy(X4P(VSC_SCENE_B),&b,8);
     vsc_ctor_native=test_vsc_ctor;vsc_anchor_native=test_vsc_anchor;vsc_step_native=test_vsc_step;vsc_zone_native=test_vsc_native;vsc_highway_native=test_vsc_native;rid_allocate_native=test_vsc_allocate;
     vsc_created=0;vsc_active=0;vsc_steps=vsc_moves=vsc_rebases=vsc_assigns=vsc_releases=vsc_early=vsc_blocked_ticks=vsc_follows=vsc_pre=0;vsc_blocked_now=0;
     /* Creation: C and D with B's arguments, once; no scene B or a failed constructor refuses. */
     {
-        void *none=NULL;memcpy(image+VSC_SCENE_B,&none,8);assert(!vsc_create() && !test_vsc_ctors);memcpy(image+VSC_SCENE_B,&b,8);
+        void *none=NULL;memcpy(X4P(VSC_SCENE_B),&none,8);assert(!vsc_create() && !test_vsc_ctors);memcpy(X4P(VSC_SCENE_B),&b,8);
         test_vsc_ctor_fail=1;assert(!vsc_create() && test_vsc_ctors==1);test_vsc_ctor_fail=0;test_vsc_ctors=0;
         assert(vsc_create() && test_vsc_ctors==2 && vsc_created);
         assert(!memcmp(test_vsc_name,"Cutscene\0",9) && test_vsc_name_size==8 && test_vsc_name_cap==15 && !test_vsc_ctor_unused);
@@ -270,14 +270,14 @@ static void test_view_scenes(void) {
     assert(vsc_extra[0] && vsc_extra[1]);
     /* The vtable entries: installed by compare and swap, a foreign value refused and reported, back at the end. */
     {
-        *(void**)(image+VSC_ZONE_SLOT)=image+VSC_ZONE;*(void**)(image+VSC_HIGHWAY_SLOT)=image+VSC_HIGHWAY;
+        *(void**)(X4P(VSC_ZONE_SLOT))=X4P(VSC_ZONE);*(void**)(X4P(VSC_HIGHWAY_SLOT))=X4P(VSC_HIGHWAY);
         assert(vsc_slots_native() && vsc_install() && vsc_installed && vsc_owned() && !vsc_slots_native());
-        assert(*(void**)(image+VSC_ZONE_SLOT)==(void*)vsc_zone_scene && *(void**)(image+VSC_HIGHWAY_SLOT)==(void*)vsc_highway_scene);
-        *(void**)(image+VSC_ZONE_SLOT)=(void*)1;assert(!vsc_owned() && !vsc_remove() && vsc_installed);
-        *(void**)(image+VSC_ZONE_SLOT)=(void*)vsc_zone_scene;*(void**)(image+VSC_HIGHWAY_SLOT)=(void*)vsc_highway_scene;assert(vsc_owned());
+        assert(*(void**)(X4P(VSC_ZONE_SLOT))==(void*)vsc_zone_scene && *(void**)(X4P(VSC_HIGHWAY_SLOT))==(void*)vsc_highway_scene);
+        *(void**)(X4P(VSC_ZONE_SLOT))=(void*)1;assert(!vsc_owned() && !vsc_remove() && vsc_installed);
+        *(void**)(X4P(VSC_ZONE_SLOT))=(void*)vsc_zone_scene;*(void**)(X4P(VSC_HIGHWAY_SLOT))=(void*)vsc_highway_scene;assert(vsc_owned());
         assert(vsc_remove() && !vsc_installed && vsc_slots_native() && vsc_remove());
-        *(void**)(image+VSC_HIGHWAY_SLOT)=(void*)1;assert(!vsc_install() && !vsc_installed && *(void**)(image+VSC_ZONE_SLOT)==(void*)(image+VSC_ZONE));
-        *(void**)(image+VSC_HIGHWAY_SLOT)=image+VSC_HIGHWAY;
+        *(void**)(X4P(VSC_HIGHWAY_SLOT))=(void*)1;assert(!vsc_install() && !vsc_installed && *(void**)(X4P(VSC_ZONE_SLOT))==(void*)(X4P(VSC_ZONE)));
+        *(void**)(X4P(VSC_HIGHWAY_SLOT))=X4P(VSC_HIGHWAY);
     }
     /* A stop: nothing steps C or D any more, slot 943 answers natively even with the table still there. The scenes stay alive for teardown. */
     {
@@ -336,21 +336,21 @@ static void test_view_scenes(void) {
     memset(vsc_entries,0,sizeof(vsc_entries));memset((void *)vsc_extra,0,sizeof(vsc_extra));vsc_created=vsc_armed=vsc_installed=0;vsc_active=0;rc_failures=0;
     vsc_steps=vsc_moves=vsc_rebases=vsc_assigns=vsc_releases=vsc_early=vsc_blocked_ticks=vsc_follows=vsc_pre=0;vsc_blocked_now=0;vsc_view_forget();
     memset(&vsc_a,0,sizeof(vsc_a));vsc_pins=vsc_unpins=vsc_lazy=vsc_keeps=vsc_anchor_skips=0;
-    memcpy(view_points,saved_points,sizeof(saved_points));memcpy(view_ids,saved_ids,sizeof(saved_ids));view_count=saved_count;rc_view_sector58=saved_home;memcpy(image+VSC_SCENE_B,&saved_b,8);
+    memcpy(view_points,saved_points,sizeof(saved_points));memcpy(view_ids,saved_ids,sizeof(saved_ids));view_count=saved_count;rc_view_sector58=saved_home;memcpy(X4P(VSC_SCENE_B),&saved_b,8);
     printf("view scenes table/anchors/slot 943/steps/create/stop tests PASS\n");
 }
 /* The code the group calls and answers for, as read from the build: B's constructor call, the step, the vtable entries. */
 static void test_view_scenes_native_image(unsigned char *mapped) {
-    assert(*(uint64_t*)(mapped+VSC_ZONE_SLOT)==0x140000000ULL+VSC_ZONE && *(uint64_t*)(mapped+VSC_HIGHWAY_SLOT)==0x140000000ULL+VSC_HIGHWAY);
+    assert(*(uint64_t*)(X4B(mapped,VSC_ZONE_SLOT))==0x140000000ULL+x4_rva(VSC_ZONE) && *(uint64_t*)(X4B(mapped,VSC_HIGHWAY_SLOT))==0x140000000ULL+x4_rva(VSC_HIGHWAY));
     /* 0x83f91e: mov dword [rsp+0x28], 0x10000; mov dword [rsp+0x20], 0x10000; mov r9d, 0x10000; lea rdx, name; mov rcx, rax; call 0xba090. */
-    assert(!memcmp(mapped+0x83f901,"\xc7\x44\x24\x28\x00\x00\x01\x00\xc7\x44\x24\x20\x00\x00\x01\x00\x41\xb9\x00\x00\x01\x00",22));
-    assert(mapped[0x83f91e]==0xe8 && 0x83f923u+*(int32_t*)(mapped+0x83f91f)==VSC_CTOR);
+    assert(!memcmp(X4B(mapped,0x83f901),"\xc7\x44\x24\x28\x00\x00\x01\x00\xc7\x44\x24\x20\x00\x00\x01\x00\x41\xb9\x00\x00\x01\x00",22));
+    assert(X4B(mapped,0x83f91e)[0]==0xe8 && X4REL(0x83f923u,*(int32_t*)(X4B(mapped,0x83f91f)))==VSC_CTOR);
     /* "Cutscene", its size and capacity in the std::string the call gets. */
-    assert(*(uint64_t*)(mapped+0x83f8eb)==0x656e656373747543ULL && *(uint32_t*)(mapped+0x83f8dd)==15u && *(uint32_t*)(mapped+0x83f8e5)==8u);
+    assert(*(uint64_t*)(X4B(mapped,0x83f8eb))==0x656e656373747543ULL && *(uint32_t*)(X4B(mapped,0x83f8dd))==15u && *(uint32_t*)(X4B(mapped,0x83f8e5))==8u);
     /* A's and B's steps in UniverseFrameUpdate, both through 0xba600; B is the second. */
-    assert(mapped[0x9fe459]==0xe8 && 0x9fe45eu+*(int32_t*)(mapped+0x9fe45a)==VSC_STEP && mapped[0x9fe48b]==0xe8 && 0x9fe490u+*(int32_t*)(mapped+0x9fe48c)==VSC_STEP);
-    assert(0x9fe465u+*(int32_t*)(mapped+0x9fe461)==VSC_SCENE_B);
+    assert(X4B(mapped,0x9fe459)[0]==0xe8 && X4REL(0x9fe45eu,*(int32_t*)(X4B(mapped,0x9fe45a)))==VSC_STEP && X4B(mapped,0x9fe48b)[0]==0xe8 && X4REL(0x9fe490u,*(int32_t*)(X4B(mapped,0x9fe48c)))==VSC_STEP);
+    assert(X4REL(0x9fe465u,*(int32_t*)(X4B(mapped,0x9fe461)))==VSC_SCENE_B);
     /* The anchor call site: 0x97dff0 hands 0xbd410 the scene, a pointer to the zone and the rebase flag. */
-    assert(mapped[0x97e4f9]==0xe8 && 0x97e4feu+*(int32_t*)(mapped+0x97e4fa)==VSC_ANCHOR);
+    assert(X4B(mapped,0x97e4f9)[0]==0xe8 && X4REL(0x97e4feu,*(int32_t*)(X4B(mapped,0x97e4fa)))==VSC_ANCHOR);
     puts("view scenes constructor call, steps, vtable entries and anchor call verified");
 }

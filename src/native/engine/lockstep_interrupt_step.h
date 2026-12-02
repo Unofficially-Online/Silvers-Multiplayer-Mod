@@ -20,10 +20,10 @@ static int interrupt_step_read(void *exec,interrupt_step_sample *s) {
        !read_local((void*)program,bounds,16) || !bounds[0] || bounds[1]<bounds[0] ||
        (bounds[0]&7) || ((bounds[1]-bounds[0])&7) || (bounds[1]-bounds[0])/8>1048576 ||
        s->pc>=(bounds[1]-bounds[0])/8 || !read_local((void*)(bounds[0]+s->pc*8),&node,8) ||
-       !read_local((void*)node,&type,8) || type<(uintptr_t)image || type>(uintptr_t)(image+0x6fa9000-32) ||
-       !read_local((void*)(type+0x18),&action,8) || action<(uintptr_t)image || action>=(uintptr_t)(image+0x6fa9000) ||
+       !read_local((void*)node,&type,8) || type<(uintptr_t)image || type>(uintptr_t)(X4P(0x6fa9000)-32) ||
+       !read_local((void*)(type+0x18),&action,8) || action<(uintptr_t)image || action>=(uintptr_t)(X4P(0x6fa9000)) ||
        !read_local((void*)(node+0x10),&s->chance,4) || !read_local(e+0x30,&flags,2)) return 0;
-    s->type=type-(uintptr_t)image;s->action=action-(uintptr_t)image;s->flags_before=flags;return 1;
+    s->type=X4R(type);s->action=X4R(action);s->flags_before=flags;return 1;
 }
 static void interrupt_step_observe(interrupt_step_fn original,void *exec,uint64_t *rng) {
     if(GetCurrentThreadId()!=ui_thread || !interrupt_current) {original(exec);return;}
@@ -49,9 +49,9 @@ static void interrupt_step_run(void *exec) {
     interrupt_step_observe((interrupt_step_fn)(thunk+896),exec,interrupt_rng());
 }
 static int interrupt_step_swap(uint64_t expected,uint64_t value) {
-    DWORD old,ignored;if(!VirtualProtect(image+INTERRUPT_STEP_ENTRY,8,PAGE_EXECUTE_READWRITE,&old)) return 0;
-    uint64_t actual=(uint64_t)InterlockedCompareExchange64((volatile LONG64*)(image+INTERRUPT_STEP_ENTRY),(LONG64)value,(LONG64)expected);
-    VirtualProtect(image+INTERRUPT_STEP_ENTRY,8,old,&ignored);FlushInstructionCache(GetCurrentProcess(),image+INTERRUPT_STEP_ENTRY,8);return actual==expected;
+    DWORD old,ignored;if(!VirtualProtect(X4P(INTERRUPT_STEP_ENTRY),8,PAGE_EXECUTE_READWRITE,&old)) return 0;
+    uint64_t actual=(uint64_t)InterlockedCompareExchange64((volatile LONG64*)(X4P(INTERRUPT_STEP_ENTRY)),(LONG64)value,(LONG64)expected);
+    VirtualProtect(X4P(INTERRUPT_STEP_ENTRY),8,old,&ignored);FlushInstructionCache(GetCurrentProcess(),X4P(INTERRUPT_STEP_ENTRY),8);return actual==expected;
 }
 static int interrupt_step_restore(void) {
     if(!interrupt_step_installed) return 1;
@@ -59,11 +59,11 @@ static int interrupt_step_restore(void) {
     if(interrupt_step_restored) interrupt_step_installed=0;return interrupt_step_restored;
 }
 static int interrupt_step_install(void) {
-    if(!hash_ok(image+INTERRUPT_STEP_ENTRY,164,"9e6d5b305b24883bac346b7663422c1e3401a889f54230b3ae37bc4f5da83106")) return 0;
-    intptr_t distance=(intptr_t)(thunk+928)-(intptr_t)(image+INTERRUPT_STEP_ENTRY+5);
+    if(!hash_ok(X4P(INTERRUPT_STEP_ENTRY),164,"9e6d5b305b24883bac346b7663422c1e3401a889f54230b3ae37bc4f5da83106")) return 0;
+    intptr_t distance=(intptr_t)(thunk+928)-(intptr_t)(X4P(INTERRUPT_STEP_ENTRY)+5);
     if(distance<INT32_MIN || distance>INT32_MAX) return 0;
     if(!thunk_slot_ready(896)) return 0;
-    memcpy(&interrupt_step_original_word,image+INTERRUPT_STEP_ENTRY,8);interrupt_step_patched_word=interrupt_step_original_word;
+    memcpy(&interrupt_step_original_word,X4P(INTERRUPT_STEP_ENTRY),8);interrupt_step_patched_word=interrupt_step_original_word;
     unsigned char *patch=(unsigned char*)&interrupt_step_patched_word;patch[0]=0xe9;int32_t rel=(int32_t)distance;memcpy(patch+1,&rel,4);
     if(!interrupt_step_swap(interrupt_step_original_word,interrupt_step_patched_word)) return 0;
     interrupt_step_installed=1;return 1;

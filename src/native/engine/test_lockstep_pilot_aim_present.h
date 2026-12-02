@@ -51,10 +51,10 @@ static void test_pilot_aim_present(void) {
     unsigned char saved_universe_word[8],saved_config_word[8];
     int (*saved_now)(double *)=pfire_now;
     const paim_manual_fn saved_manual=paim_manual_override,saved_player=paim_player_original,saved_lock=paim_lock_original;
-    pnat_base=image;memcpy(saved_universe_word,image+PNAT_UNIVERSE,8);memcpy(saved_config_word,image+PAIM_RANGE_SCALE,8);
-    {void *config=test_paim_config;memcpy(image+PAIM_RANGE_SCALE,&config,8);}
+    pnat_base=image;memcpy(saved_universe_word,X4P(PNAT_UNIVERSE),8);memcpy(saved_config_word,X4P(PAIM_RANGE_SCALE),8);
+    {void *config=test_paim_config;memcpy(X4P(PAIM_RANGE_SCALE),&config,8);}
     {const float cone=cosf(10.0f*3.14159265f/180.0f),minimum=50.0f;memcpy(test_paim_config+PAIM_CONE,&cone,4);memcpy(test_paim_config+PAIM_MIN_DISTANCE,&minimum,4);}
-    {void *u=universe,*p1=players[0];memset(universe,0,sizeof(universe));memcpy(universe+0x230,&p1,8);memcpy(image+PNAT_UNIVERSE,&u,8);}
+    {void *u=universe,*p1=players[0];memset(universe,0,sizeof(universe));memcpy(universe+0x230,&p1,8);memcpy(X4P(PNAT_UNIVERSE),&u,8);}
     test_paim_vtable[PAIM_LARGE_SLOT/8]=(void*)test_paim_large;test_paim_large_value=0;test_paim_class_data[PAIM_CLASS_FLAG]=1;
     memset(test_paim_macro_data,0,sizeof(test_paim_macro_data));
     paim_fn.point=test_paim_point;paim_fn.class_of=test_paim_class_of;paim_fn.macro_of=test_paim_macro_of;paim_fn.distance=test_paim_distance;
@@ -152,7 +152,7 @@ static void test_pilot_aim_present(void) {
     {paimp_armed=0;test_paimp_own=2;const float p[3]={0.0f,0.0f,1000.0f};paimp_note_sample(2,p,manual);assert(!paimp_enter());paimp_armed=1;}
     /* The icon (slot 34 at GetAimAssistState): this client's own gun by its local lock, before the simulation's; X4's answer
      * from another call site, for another slot's gun, without a fresh sample. */
-    {   const uintptr_t state=(uintptr_t)(image+PAIMP_STATE_RETURN);int answered=0;
+    {   const uintptr_t state=(uintptr_t)(X4P(PAIMP_STATE_RETURN));int answered=0;
         test_paimp_own=2;{const float p[3]={50.0f,0.0f,1000.0f};paimp_note_sample(2,p,both);}
         assert(paimp_locked_answer(controllers[1],state,&answered)==1 && answered);
         {const float p[3]={800.0f,0.0f,1000.0f};paimp_note_sample(2,p,both);}
@@ -160,7 +160,7 @@ static void test_pilot_aim_present(void) {
         assert(paim_locked_answer(controllers[1],state)==0);                                /* through slot 34: the local answer */
         {const float p[3]={50.0f,0.0f,1000.0f};paimp_note_sample(2,p,both);}
         assert(paim_locked_answer(controllers[1],state)==1);
-        assert(!paimp_locked_answer(controllers[1],(uintptr_t)(image+0x816000u),&answered) && !answered);
+        assert(!paimp_locked_answer(controllers[1],(uintptr_t)(X4P(0x816000u)),&answered) && !answered);
         assert(!paimp_locked_answer(controllers[0],state,&answered) && !answered);          /* slot 1's gun on client 2 */
         assert(!paimp_locked_answer(other_controller,state,&answered) && !answered);
         stats.issued=110;assert(!paimp_locked_answer(controllers[1],state,&answered) && !answered);stats.issued=100;
@@ -173,7 +173,7 @@ static void test_pilot_aim_present(void) {
     paimp_collect_override=NULL;memset(&paimp_fn,0,sizeof(paimp_fn));paimp_value_original=NULL;
     paim_target_override=NULL;paim_range_override=0;paim_assist_on=saved_assist;paim_player_original=saved_player;paim_lock_original=saved_lock;
     paim_manual_override=saved_manual;paim_fn=saved_fn;pstk_fn=saved_pstk;pfire_now=saved_now;
-    memcpy(image+PNAT_UNIVERSE,saved_universe_word,8);memcpy(image+PAIM_RANGE_SCALE,saved_config_word,8);pnat_base=saved_base;
+    memcpy(X4P(PNAT_UNIVERSE),saved_universe_word,8);memcpy(X4P(PAIM_RANGE_SCALE),saved_config_word,8);pnat_base=saved_base;
     memcpy(pfire_slots,saved_fire,sizeof(saved_fire));for(unsigned i=0;i<3;i++) pilot_slots[i]=saved_slots[i];pilot_slot_count=saved_count;
     pslots[1].player=saved_players[0];pslots[2].player=saved_players[1];pslots[3].player=saved_players[2];
     ui_thread=saved_thread;paim_armed=saved_armed;stats.issued=saved_issued;test_paim_pose_count=0;
@@ -196,8 +196,8 @@ static void test_pilot_aim_present_native_image(const char *path) {
     memcpy(&entry,view+PAIMP_VALUE_VTABLE+PAIMP_VALUE_SLOT,8);
     assert(entry==base+PAIMP_VALUE_THUNK || entry==(uint64_t)(uintptr_t)view+PAIMP_VALUE_THUNK);
     memcpy(&offset,view+PAIMP_VBT_OFFSET,4);assert(offset==(int32_t)PAIMP_VALUE_AT);
-    assert(view[0x81d7aau]==0xe8);memcpy(&rel,view+0x81d7abu,4);assert(0x81d7afu+rel==PAIMP_MUZZLE);   /* 81d700: the dot's muzzle frame */
-    assert(view[0x4de5c5u]==0xe8);memcpy(&rel,view+0x4de5c6u,4);assert(0x4de5cau+rel==PAIMP_LEAD);     /* the HUD's lead (4de590) */
+    assert(view[0x81d7aau]==0xe8);memcpy(&rel,view+0x81d7abu,4);assert(X4REL(0x81d7afu,rel)==PAIMP_MUZZLE);   /* 81d700: the dot's muzzle frame */
+    assert(view[0x4de5c5u]==0xe8);memcpy(&rel,view+0x4de5c6u,4);assert(X4REL(0x4de5cau,rel)==PAIMP_LEAD);     /* the HUD's lead (4de590) */
     static const unsigned char state_call[6]={0xff,0x90,0x10,0x01,0x00,0x00};
     assert(!memcmp(view+PAIMP_STATE_RETURN-6u,state_call,6));
     UnmapViewOfFile(view);CloseHandle(mapping);CloseHandle(file);

@@ -104,10 +104,10 @@ static void test_predict_pending(void) {
 /* Observe layer on fake engine memory: script source, horizon 3, a truth ship
  * that answers the applied records; then a zone change and a failed read. */
 static void test_predict_observe(void) {
-    unsigned saved_index=*(unsigned*)(image+0x38f4ee4),saved_slot=stats.slot;uint64_t saved_issued=stats.issued;int saved_active=stats.active;
+    unsigned saved_index=*(unsigned*)(X4P(0x38f4ee4)),saved_slot=stats.slot;uint64_t saved_issued=stats.issued;int saved_active=stats.active;
     unsigned char *o=test_predict_object,*k=test_predict_controller,*a=test_predict_agent,*slots=test_predict_slots,*zone=test_predict_zone[0];
     memset(o,0,sizeof(test_predict_object));memset(k,0,sizeof(test_predict_controller));memset(a,0,sizeof(test_predict_agent));
-    memcpy(o+0x70,&zone,8);memcpy(o+0x200,&k,8);memcpy(k+0x30,&slots,8);*(unsigned*)(image+0x38f4ee4)=0;
+    memcpy(o+0x70,&zone,8);memcpy(o+0x200,&k,8);memcpy(k+0x30,&slots,8);*(unsigned*)(X4P(0x38f4ee4))=0;
     const float limits[8]={300,0,-100,50,60,0.5f,0.75f,0.875f};memcpy(a+PILOT_LIMITS,limits,sizeof(limits));
     memset(pilot_slots,0,sizeof(pilot_slots));pilot_slot_count=1;pilot_source=PILOT_SOURCE_SCRIPT;pilot_delay=0;pilot_start=30;pilot_stop=18000;
     pilot_slots[0].saved=0x176ad5;pilot_slots[0].resolved=1;pilot_slots[0].object=o;pilot_slots[0].agent=a;pilot_slots[0].solver=a;
@@ -172,7 +172,7 @@ static void test_predict_observe(void) {
     predict_frames=predict_last_tick=predict_raw_rows=0;predict_failures=0;predict_stage="off";
     memset(pilot_slots,0,sizeof(pilot_slots));memset(pilot_locals,0,sizeof(pilot_locals));
     pilot_armed=0;pilot_slot_count=pilot_source=pilot_delay=0;pilot_start=pilot_stop=pilot_frame_tick=0;
-    *(unsigned*)(image+0x38f4ee4)=saved_index;stats.slot=saved_slot;stats.issued=saved_issued;stats.active=saved_active;
+    *(unsigned*)(X4P(0x38f4ee4))=saved_index;stats.slot=saved_slot;stats.issued=saved_issued;stats.active=saved_active;
 }
 /* Present mode: the slot-10 substitution through the render RNG split's real
  * wrapper (render_rng_execute) on fake view caches. */
@@ -191,16 +191,16 @@ static int test_predict_slot10(void) {
     assert(word==0x77);return caught;
 }
 static void test_predict_present(void) {
-    unsigned saved_index=*(unsigned*)(image+0x38f4ee4),saved_view=*(unsigned*)(image+PREDICT_VIEW_INDEX),saved_slot=stats.slot;
+    unsigned saved_index=*(unsigned*)(X4P(0x38f4ee4)),saved_view=*(unsigned*)(X4P(PREDICT_VIEW_INDEX)),saved_slot=stats.slot;
     uint64_t saved_issued=stats.issued;int saved_active=stats.active,saved_mode=render_rng_mode,saved_installed=render_rng_installed;
     unsigned char *o=test_predict_object,*k=test_predict_controller,*a=test_predict_agent,*slots=test_predict_slots,*zone=test_predict_zone[0];
     memset(o,0,sizeof(test_predict_object));memset(k,0,sizeof(test_predict_controller));memset(a,0,sizeof(test_predict_agent));
-    memcpy(o+0x70,&zone,8);memcpy(o+0x200,&k,8);memcpy(k+0x30,&slots,8);*(unsigned*)(image+0x38f4ee4)=0;
+    memcpy(o+0x70,&zone,8);memcpy(o+0x200,&k,8);memcpy(k+0x30,&slots,8);*(unsigned*)(X4P(0x38f4ee4))=0;
     /* View caches: [0] and [1] with their own pose blocks, cached parent = the zone. */
     unsigned char *b0=(unsigned char*)test_predict_blocks[0],*b1=(unsigned char*)test_predict_blocks[1];
     memcpy(o+PREDICT_VIEW_CACHE,&zone,8);memcpy(o+PREDICT_VIEW_CACHE+PREDICT_VIEW_BLOCK,&b0,8);
     memcpy(o+PREDICT_VIEW_CACHE+PREDICT_VIEW_STRIDE,&zone,8);memcpy(o+PREDICT_VIEW_CACHE+PREDICT_VIEW_STRIDE+PREDICT_VIEW_BLOCK,&b1,8);
-    *(unsigned*)(image+PREDICT_VIEW_INDEX)=0;
+    *(unsigned*)(X4P(PREDICT_VIEW_INDEX))=0;
     const float limits[8]={300,0,-100,50,60,0.5f,0.75f,0.875f};memcpy(a+PILOT_LIMITS,limits,sizeof(limits));
     memset(pilot_slots,0,sizeof(pilot_slots));pilot_slot_count=1;pilot_source=PILOT_SOURCE_SCRIPT;pilot_delay=0;pilot_start=30;pilot_stop=18000;
     pilot_slots[0].saved=0x176ad5;pilot_slots[0].resolved=1;pilot_slots[0].object=o;pilot_slots[0].agent=a;pilot_slots[0].solver=a;
@@ -272,12 +272,12 @@ static void test_predict_present(void) {
     /* Camera diagnostics: attached under the slot ship (two levels up), view-block cache in use. */
     assert(predict_camera_unreadable>0 && !predict_camera_samples); /* no universe in the fake image */
     static unsigned char universe[0x400],camera[0x900],seat[0x100];unsigned char *u_=universe,*c_=camera,*seat_=seat;
-    memcpy(image+PREDICT_UNIVERSE,&u_,8);memcpy(universe+PREDICT_PLAYER_CAMERA,&c_,8);memcpy(camera+PREDICT_CAMERA_ATTACHED,&seat_,8);
+    memcpy(X4P(PREDICT_UNIVERSE),&u_,8);memcpy(universe+PREDICT_PLAYER_CAMERA,&c_,8);memcpy(camera+PREDICT_CAMERA_ATTACHED,&seat_,8);
     memcpy(seat+0x70,&o,8);*(uint64_t*)(camera+PREDICT_CAMERA_BLOCKS)=2;
     predict_camera_sample();assert(predict_camera_samples==1 && predict_camera_on_ship==1 && predict_camera_cached==1);
     memset(seat+0x70,0,8);*(uint64_t*)(camera+PREDICT_CAMERA_BLOCKS)=0;
     predict_camera_sample();assert(predict_camera_samples==2 && predict_camera_on_ship==1 && predict_camera_cached==1);
-    memset(image+PREDICT_UNIVERSE,0,8);
+    memset(X4P(PREDICT_UNIVERSE),0,8);
     /* Nesting or an unreadable block on leave is a failure: the gate stops with reason 101. */
     predict_present_open=1;assert(!predict_present_enter() && !predict_check_live());predict_present_open=0;predict_present_failures=0;
     predict_present_open=1;predict_present_block=NULL;predict_present_leave(1);assert(!predict_check_live() && !predict_present_open);
@@ -292,22 +292,22 @@ static void test_predict_present(void) {
     memset(pilot_slots,0,sizeof(pilot_slots));pilot_armed=0;pilot_slot_count=pilot_source=pilot_delay=0;pilot_start=pilot_stop=pilot_frame_tick=0;
     render_rng_mode=saved_mode;render_rng_installed=saved_installed;render_rng_calls=render_rng_steps=render_rng_unknown=render_rng_ids=0;
     render_rng_frame=UINT64_MAX;render_rng_stage="idle";
-    *(unsigned*)(image+0x38f4ee4)=saved_index;*(unsigned*)(image+PREDICT_VIEW_INDEX)=saved_view;
+    *(unsigned*)(X4P(0x38f4ee4))=saved_index;*(unsigned*)(X4P(PREDICT_VIEW_INDEX))=saved_view;
     stats.slot=saved_slot;stats.issued=saved_issued;stats.active=saved_active;
 }
 /* Present-mode pins against the actual X4.exe (file sections, as loaded). */
 static void test_predict_native_image(const char *path) {
     FILE *f=fopen(path,"rb");assert(f);IMAGE_DOS_HEADER dos;IMAGE_NT_HEADERS64 nt;IMAGE_SECTION_HEADER sections[32];
     assert(fread(&dos,1,sizeof(dos),f)==sizeof(dos) && dos.e_magic==IMAGE_DOS_SIGNATURE && !fseek(f,dos.e_lfanew,SEEK_SET));
-    assert(fread(&nt,1,sizeof(nt),f)==sizeof(nt) && nt.FileHeader.TimeDateStamp==0x6a1eaded && nt.FileHeader.NumberOfSections<=32);
+    assert(fread(&nt,1,sizeof(nt),f)==sizeof(nt) && x4_select_timestamp(nt.FileHeader.TimeDateStamp) && nt.FileHeader.NumberOfSections<=32);
     assert(fread(sections,sizeof(*sections),nt.FileHeader.NumberOfSections,f)==nt.FileHeader.NumberOfSections);
     static unsigned char bytes[0x800];
     for(unsigned i=0;i<sizeof(predict_pin_list)/sizeof(*predict_pin_list);i++) {
         unsigned offset=0,rva=predict_pin_list[i].rva,size=predict_pin_list[i].size;
         assert(size<=sizeof(bytes));
         for(unsigned j=0;j<nt.FileHeader.NumberOfSections;j++)
-            if(rva>=sections[j].VirtualAddress && rva+size<=sections[j].VirtualAddress+sections[j].SizeOfRawData)
-                offset=sections[j].PointerToRawData+rva-sections[j].VirtualAddress;
+            if(x4_rva(rva)>=sections[j].VirtualAddress && x4_rva(rva)+size<=sections[j].VirtualAddress+sections[j].SizeOfRawData)
+                offset=sections[j].PointerToRawData+x4_rva(rva)-sections[j].VirtualAddress;
         assert(offset && !fseek(f,(long)offset,SEEK_SET) && fread(bytes,1,size,f)==size && hash_ok(bytes,size,predict_pin_list[i].sha));
         bytes[size/2]^=1;assert(!hash_ok(bytes,size,predict_pin_list[i].sha)); /* tampered */
     }
@@ -317,11 +317,11 @@ static void test_predict_native_image(const char *path) {
     for(unsigned i=0;i<sizeof(loads)/sizeof(*loads);i++) {
         unsigned offset=0;unsigned char code[8];
         for(unsigned j=0;j<nt.FileHeader.NumberOfSections;j++)
-            if(loads[i].at>=sections[j].VirtualAddress && loads[i].at+8<=sections[j].VirtualAddress+sections[j].SizeOfRawData)
-                offset=sections[j].PointerToRawData+loads[i].at-sections[j].VirtualAddress;
+            if(x4_rva(loads[i].at)>=sections[j].VirtualAddress && x4_rva(loads[i].at)+8<=sections[j].VirtualAddress+sections[j].SizeOfRawData)
+                offset=sections[j].PointerToRawData+x4_rva(loads[i].at)-sections[j].VirtualAddress;
         assert(offset && !fseek(f,(long)offset,SEEK_SET) && fread(code,1,8,f)==8);
         unsigned length=loads[i].op[2]?3:2;int32_t displacement;memcpy(&displacement,code+length,4);
-        assert(!memcmp(code,loads[i].op,length) && loads[i].at+length+4+(unsigned)displacement==loads[i].target);
+        assert(!memcmp(code,loads[i].op,length) && X4REL(loads[i].at+length+4,displacement)==loads[i].target);
     }
     fclose(f);
     puts("pinned native image prediction present pins (render transform, camera-table reader, view-cache publish) and index loads verified");

@@ -67,9 +67,9 @@ static unsigned char npc_enqueue_run(void *self,void *vector,int priority,unsign
     return npc_enqueue_observe((npc_enqueue_fn)(thunk+1216),self,vector,priority,interrupt,recipient,source,flags,text,interrupt_rng());
 }
 static int npc_enqueue_swap(uint64_t expected,uint64_t value) {
-    DWORD old,ignored;if(!VirtualProtect(image+NPC_ENQUEUE_ENTRY,8,PAGE_EXECUTE_READWRITE,&old)) return 0;
-    uint64_t actual=(uint64_t)InterlockedCompareExchange64((volatile LONG64*)(image+NPC_ENQUEUE_ENTRY),(LONG64)value,(LONG64)expected);
-    VirtualProtect(image+NPC_ENQUEUE_ENTRY,8,old,&ignored);FlushInstructionCache(GetCurrentProcess(),image+NPC_ENQUEUE_ENTRY,8);return actual==expected;
+    DWORD old,ignored;if(!VirtualProtect(X4P(NPC_ENQUEUE_ENTRY),8,PAGE_EXECUTE_READWRITE,&old)) return 0;
+    uint64_t actual=(uint64_t)InterlockedCompareExchange64((volatile LONG64*)(X4P(NPC_ENQUEUE_ENTRY)),(LONG64)value,(LONG64)expected);
+    VirtualProtect(X4P(NPC_ENQUEUE_ENTRY),8,old,&ignored);FlushInstructionCache(GetCurrentProcess(),X4P(NPC_ENQUEUE_ENTRY),8);return actual==expected;
 }
 static int npc_enqueue_restore(void) {
     if(!npc_enqueue_installed) return 1;
@@ -77,12 +77,12 @@ static int npc_enqueue_restore(void) {
     if(npc_enqueue_restored) npc_enqueue_installed=0;return npc_enqueue_restored;
 }
 static int npc_enqueue_install(void) {
-    if(!npc_speak_installed || !hash_ok(image+NPC_ENQUEUE_ENTRY,2929,"d792806fec28f4635fd8411e3b085784c2ce27a47edd4f8065b971b4d7f0c568") ||
-       !hash_ok(image+0xbf1e80,686,"9b4b323f2f897ab13159e7c1bf9ecfc4575fb0d1e5e2b843cb960a7c15131a8e")) return 0;
-    intptr_t distance=(intptr_t)(thunk+1248)-(intptr_t)(image+NPC_ENQUEUE_ENTRY+5);
+    if(!npc_speak_installed || !hash_ok(X4P(NPC_ENQUEUE_ENTRY),2929,"d792806fec28f4635fd8411e3b085784c2ce27a47edd4f8065b971b4d7f0c568") ||
+       !hash_ok(X4P(0xbf1e80),686,"9b4b323f2f897ab13159e7c1bf9ecfc4575fb0d1e5e2b843cb960a7c15131a8e")) return 0;
+    intptr_t distance=(intptr_t)(thunk+1248)-(intptr_t)(X4P(NPC_ENQUEUE_ENTRY)+5);
     if(distance<INT32_MIN || distance>INT32_MAX) return 0;
     if(!thunk_slot_ready(1216)) return 0;
-    memcpy(&npc_enqueue_original_word,image+NPC_ENQUEUE_ENTRY,8);npc_enqueue_patched_word=npc_enqueue_original_word;
+    memcpy(&npc_enqueue_original_word,X4P(NPC_ENQUEUE_ENTRY),8);npc_enqueue_patched_word=npc_enqueue_original_word;
     unsigned char *patch=(unsigned char*)&npc_enqueue_patched_word;patch[0]=0xe9;int32_t rel=(int32_t)distance;memcpy(patch+1,&rel,4);
     if(!npc_enqueue_swap(npc_enqueue_original_word,npc_enqueue_patched_word)) return 0;
     npc_enqueue_installed=1;return 1;

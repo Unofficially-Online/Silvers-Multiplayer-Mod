@@ -29,8 +29,8 @@ static int world_action_format(const world_action_event *e,unsigned event,unsign
         event,e->selected,e->errors,e->stage,e->thread,e->ui,e->boot,(unsigned long long)e->tick,
         (unsigned long long)e->enter,(unsigned long long)e->leave,(unsigned long long)e->parent,e->depth,e->children,e->unobserved_children,
         (unsigned long long)g->saved,g->name[0]?g->name:"-",g->version,(unsigned long long)g->index,(unsigned long long)g->program_hash,
-        (unsigned long long)(g->vtable>=(uintptr_t)image?g->vtable-(uintptr_t)image:0),
-        (unsigned long long)(g->action>=(uintptr_t)image?g->action-(uintptr_t)image:0),g->chance,
+        (unsigned long long)(g->vtable>=(uintptr_t)image?X4R(g->vtable):0),
+        (unsigned long long)(g->action>=(uintptr_t)image?X4R(g->action):0),g->chance,
         (unsigned long long)e->rng_before,(unsigned long long)e->rng_after,(unsigned long long)e->pc_before,(unsigned long long)e->pc_after,e->flags_before,e->flags_after);
     else if(part==1||part==2) {
         if(part==2) g=&e->after;const world_queue_phase_sample *p=part==1?&e->phase_before:&e->phase_after;

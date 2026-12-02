@@ -34,9 +34,9 @@ static const world_wait_pin world_wait_pin_list[]={
 static int world_wait_pins(void) {
     if(!world_queue_phase_pins()) return 0;
     for(unsigned i=0;i<sizeof(world_wait_pin_list)/sizeof(world_wait_pin_list[0]);i++) {
-        const world_wait_pin *p=&world_wait_pin_list[i];if(!hash_ok(image+p->rva,p->size,p->sha)) return 0;
+        const world_wait_pin *p=&world_wait_pin_list[i];if(!hash_ok(X4P(p->rva),p->size,p->sha)) return 0;
     }
     uintptr_t restore=0,predicate=0;
-    return read_local(image+WORLD_WAIT_VTABLE+0x28,&restore,8) && restore==(uintptr_t)(image+WORLD_WAIT_ENTRY) &&
-        read_local(image+WORLD_WAIT_VTABLE+8,&predicate,8) && predicate==(uintptr_t)(image+0x1062a50);
+    return read_local(X4P(WORLD_WAIT_VTABLE)+0x28,&restore,8) && restore==(uintptr_t)(X4P(WORLD_WAIT_ENTRY)) &&
+        read_local(X4P(WORLD_WAIT_VTABLE)+8,&predicate,8) && predicate==(uintptr_t)(X4P(0x1062a50));
 }

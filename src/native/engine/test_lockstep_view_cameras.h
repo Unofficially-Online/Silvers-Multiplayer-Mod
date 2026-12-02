@@ -15,7 +15,7 @@ static int test_vc_native(void *object) {
     const uint64_t count=*(uint64_t*)(universe+0x3c0);assert(count<=VCAM_MAX);
     for(uint64_t i=0;i<count;i++) {
         unsigned char *camera=*(unsigned char**)(universe+0x2c0+i*8);
-        assert(camera==vcam_record((unsigned)i) && *(void**)camera==(void*)(image+VCAM_VTABLE) && !*(int*)(camera+0x868) && !*(void**)(camera+0x20));
+        assert(camera==vcam_record((unsigned)i) && *(void**)camera==(void*)(X4P(VCAM_VTABLE)) && !*(int*)(camera+0x868) && !*(void**)(camera+0x20));
         if(!camera[0x870]) {assert(!*(void**)(camera+0x770) && !*(void**)(camera+0x778));continue;}
         assert(*(void**)(camera+0x770)==*(void**)(camera+0x778));
         for(test_vc_object *p=*(void**)(camera+0x770);p;p=p->parent) if(p==object) return 11;
@@ -37,7 +37,7 @@ static void test_vc_lists(int first,int second) {
 static void test_view_cameras(void) {
     const uint64_t issued_was=stats.issued;const DWORD ui_was=ui_thread;const uint32_t active_was=stats.active;
     const int mode_was=view_mode,installed_was=view_installed,trigger_was=view_trigger_mode,pins_was=vcam_pins_checked;const LONG view_active_was=view_active;
-    unsigned char manager_was[8],map_was[8];memcpy(manager_was,image+VCAM_MANAGER,8);memcpy(map_was,image+VCAM_MAP,8);
+    unsigned char manager_was[8],map_was[8];memcpy(manager_was,X4P(VCAM_MANAGER),8);memcpy(map_was,X4P(VCAM_MAP),8);
     if(!view_page) view_page=view_page_near();assert(view_page);
     if(!view_lock_ready) {InitializeCriticalSection(&view_lock);view_lock_ready=1;}
     memset(view_page,0,VIEW_PAGE_SHADOW+VIEW_SHADOW_SIZE);
@@ -50,7 +50,7 @@ static void test_view_cameras(void) {
     memset(test_vc_manager,0,sizeof(test_vc_manager));
     {void *p=test_vc_owner;memcpy(test_vc_shot+0x50,&p,8);p=test_vc_cutscene;memcpy(test_vc_owner+0x70,&p,8);
      uint64_t id=0x7001;memcpy(test_vc_shot+0x20,&id,8);int cid=1629;memcpy(test_vc_cutscene+8,&cid,4);
-     p=test_vc_manager;memcpy(image+VCAM_MANAGER,&p,8);memcpy(image+VCAM_MAP,&p,8);}
+     p=test_vc_manager;memcpy(X4P(VCAM_MANAGER),&p,8);memcpy(X4P(VCAM_MAP),&p,8);}
     test_vc_lists(0,0);test_vc_found=&test_vc_anchor;test_vc_frame_shot=test_vc_shot;
     vcam_frame_override=test_vc_frame;view_set_attention_override=test_vc_set_attention;test_vc_logged=0;
     ui_thread=GetCurrentThreadId();stats.active=1;stats.issued=0;view_active=1;view_latched=1;view_count=0;view_depth=0;
@@ -144,7 +144,7 @@ static void test_view_cameras(void) {
     vcam_frame_override=NULL;view_set_attention_override=NULL;vcam_find=NULL;vcam_why="-";vcam_pins_checked=pins_was;
     view_mode=mode_was;view_installed=installed_was;view_trigger_mode=trigger_was;view_active=view_active_was;view_latched=0;view_count=0;
     memset(view_points,0,sizeof(view_points));
-    memcpy(image+VCAM_MANAGER,manager_was,8);memcpy(image+VCAM_MAP,map_was,8);
+    memcpy(X4P(VCAM_MANAGER),manager_was,8);memcpy(X4P(VCAM_MAP),map_was,8);
     stats.issued=issued_was;ui_thread=ui_was;stats.active=active_was;
     VirtualFree(view_page,0,MEM_RELEASE);view_page=NULL;
     printf("view cameras: shots noted at their sites, viewers from the latch, anchors by ID, ends and orphans PASS\n");
@@ -154,10 +154,10 @@ static void test_view_cameras_native_image(const char *path) {
     unsigned char *prior=image;const int pins_was=vcam_pins_checked;
     image=test_pmath_map(path);vcam_pins_checked=0;
     assert(vcam_pins());
-    assert(!memcmp(image+0x10d7fd0u,"\x4c\x8b\xf1",3));                       /* camera shot update: mov r14,rcx (the shot) */
-    assert(!memcmp(image+0x10d8312u,"\x48\x8b\xce\xe8",4));                   /* mov rcx,rsi; call SetAttention -> 0x10d831a */
-    assert(!memcmp(image+0x10d5f0fu,"\x48\x8b\xd9",3));                       /* the shot's end: mov rbx,rcx */
-    assert(!memcmp(image+0x10d7fe8u,"\x4d\x8b\x6e\x50",4) && !memcmp(image+0x10d7ff1u,"\x4d\x8b\x6d\x70",4));   /* [[shot+0x50]+0x70]: the cutscene */
+    assert(!memcmp(X4P(0x10d7fd0u),"\x4c\x8b\xf1",3));                       /* camera shot update: mov r14,rcx (the shot) */
+    assert(!memcmp(X4P(0x10d8312u),"\x48\x8b\xce\xe8",4));                   /* mov rcx,rsi; call SetAttention -> 0x10d831a */
+    assert(!memcmp(X4P(0x10d5f0fu),"\x48\x8b\xd9",3));                       /* the shot's end: mov rbx,rcx */
+    assert(!memcmp(X4P(0x10d7fe8u),"\x4d\x8b\x6e\x50",4) && !memcmp(X4P(0x10d7ff1u),"\x4d\x8b\x6d\x70",4));   /* [[shot+0x50]+0x70]: the cutscene */
     assert(view_trigger_match(VCAM_SITE_SHOT)==7 && view_trigger_match(VCAM_SITE_END)==5);
     image=prior;vcam_pins_checked=pins_was;
     printf("pinned native image view cameras verified (camera position, shot update and end, the cutscene camera's slot 1)\n");

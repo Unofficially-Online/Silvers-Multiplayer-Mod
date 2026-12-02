@@ -51,16 +51,16 @@ static int contact_body_read(void *body,contact_body *out) {
        !read_local((unsigned char*)body+0x77,&out->broadphase_layer,1) ||
        !read_local((unsigned char*)body+0x78,&out->motion_type,1) ||
        !read_local((unsigned char*)body+0x79,&out->flags,1)) return 0;
-    for(unsigned i=0;i<3;i++) if(read_local(image+scene_rvas[i],&known,8) && known==scene) {
+    for(unsigned i=0;i<3;i++) if(read_local(X4P(scene_rvas[i]),&known,8) && known==scene) {
         if(out->scene!=3) return 0;
         out->scene=i;
     }
     for(unsigned i=0;i<VSC_EXTRA;i++) if(vsc_extra[i] && vsc_extra[i]==scene) out->scene=4u+i;
     if(out->scene==3 || out->body_type>1 || out->motion_type>2) return 0;
-    if((uintptr_t)type<(uintptr_t)image || (uintptr_t)type>=(uintptr_t)(image+0x6fa9000) ||
-       (uintptr_t)shape_type<(uintptr_t)image || (uintptr_t)shape_type>=(uintptr_t)(image+0x6fa9000)) return 0;
-    out->component_type=(uintptr_t)type-(uintptr_t)image;
-    out->shape_type=(uintptr_t)shape_type-(uintptr_t)image;
+    if((uintptr_t)type<(uintptr_t)image || (uintptr_t)type>=(uintptr_t)(X4P(0x6fa9000)) ||
+       (uintptr_t)shape_type<(uintptr_t)image || (uintptr_t)shape_type>=(uintptr_t)(X4P(0x6fa9000))) return 0;
+    out->component_type=X4R((uintptr_t)type);
+    out->shape_type=X4R((uintptr_t)shape_type);
     void *main_record=NULL,*second_record=NULL;out->record_kind=2;
     if(read_local((unsigned char*)component+0x260,&main_record,8) &&
        read_local((unsigned char*)component+0x268,&second_record,8)) {
@@ -104,18 +104,18 @@ static void contact_record(void *self,void *a,void *b,void *manifold,void *setti
     contact_observe(original,e,self,a,b,manifold,settings,added);
 }
 static int contact_swap(uint64_t expected,uint64_t value) {
-    DWORD old,ignored;if(!VirtualProtect(image+CONTACT_ENTRY,8,PAGE_EXECUTE_READWRITE,&old)) return 0;
-    uint64_t actual=(uint64_t)InterlockedCompareExchange64((volatile LONG64*)(image+CONTACT_ENTRY),(LONG64)value,(LONG64)expected);
-    VirtualProtect(image+CONTACT_ENTRY,8,old,&ignored);FlushInstructionCache(GetCurrentProcess(),image+CONTACT_ENTRY,8);return actual==expected;
+    DWORD old,ignored;if(!VirtualProtect(X4P(CONTACT_ENTRY),8,PAGE_EXECUTE_READWRITE,&old)) return 0;
+    uint64_t actual=(uint64_t)InterlockedCompareExchange64((volatile LONG64*)(X4P(CONTACT_ENTRY)),(LONG64)value,(LONG64)expected);
+    VirtualProtect(X4P(CONTACT_ENTRY),8,old,&ignored);FlushInstructionCache(GetCurrentProcess(),X4P(CONTACT_ENTRY),8);return actual==expected;
 }
 #include "lockstep_contact_properties.h"
 static int contact_install(void) {
     if(!boot_mode || GetModuleHandleW(L"x4lan_fixedtick_64.dll") || GetModuleHandleW(L"x4mp_physics.dll") ||
-       !hash_ok(image+CONTACT_ENTRY,1846,"cc0e51a03cdf9622a94f8b239bfd2ba7c3487219802b201a75e9ef2b2aad24ff")) return 0;
-    intptr_t distance=(intptr_t)(thunk+880)-(intptr_t)(image+CONTACT_ENTRY+5);
+       !hash_ok(X4P(CONTACT_ENTRY),1846,"cc0e51a03cdf9622a94f8b239bfd2ba7c3487219802b201a75e9ef2b2aad24ff")) return 0;
+    intptr_t distance=(intptr_t)(thunk+880)-(intptr_t)(X4P(CONTACT_ENTRY)+5);
     if(distance<INT32_MIN || distance>INT32_MAX) return 0;
     if(!thunk_slot_ready(848)) return 0;
-    memcpy(&contact_original_word,image+CONTACT_ENTRY,8);contact_patched_word=contact_original_word;
+    memcpy(&contact_original_word,X4P(CONTACT_ENTRY),8);contact_patched_word=contact_original_word;
     unsigned char *patch=(unsigned char*)&contact_patched_word;patch[0]=0xe9;int32_t rel=(int32_t)distance;memcpy(patch+1,&rel,4);
     if(!contact_swap(contact_original_word,contact_patched_word)) return 0;
     contact_installed=1;return contact_properties_install();

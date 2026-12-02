@@ -205,7 +205,7 @@ static void test_anim_load_image(const char *path) {
         IMAGE_SECTION_HEADER section;assert(fread(&section,1,sizeof(section),file)==sizeof(section));long next=ftell(file);
         if(section.SizeOfRawData) {
             assert(!fseek(file,section.PointerToRawData,SEEK_SET));
-            assert(fread(image+section.VirtualAddress,1,section.SizeOfRawData,file)==section.SizeOfRawData);
+            assert(fread((image+section.VirtualAddress),1,section.SizeOfRawData,file)==section.SizeOfRawData);
         }
         assert(!fseek(file,next,SEEK_SET));
     }
@@ -213,30 +213,30 @@ static void test_anim_load_image(const char *path) {
     assert(animld_pins() && animld_call_state()==0 && animld_init_state()==0);
     /* The instance init: mov rcx,r8 (the template part); call 0x880d10; the set kept in r15 and tested; 0x880d10 makes it at
      * the part's first instance (call 0x1161fe0 at 0x880d83) and caches it in the part's +0x1f0. */
-    assert(!memcmp(image+0x75513d,"\x49\x8b\xc8",3) && image[ANIMLD_INIT_CALL]==0xe8 && !memcmp(image+0x75514a,"\x4c\x8b\xf8\x48\x85\xc0",6));
-    {int32_t d;memcpy(&d,image+0x880d84,4);assert(0x880d88u+d==ANIMLD_MAKE);}
+    assert(!memcmp(X4P(0x75513d),"\x49\x8b\xc8",3) && X4P(ANIMLD_INIT_CALL)[0]==0xe8 && !memcmp(X4P(0x75514a),"\x4c\x8b\xf8\x48\x85\xc0",6));
+    {int32_t d;memcpy(&d,X4P(0x880d84),4);assert(X4REL(0x880d88u,d)==ANIMLD_MAKE);}
     /* The making: the key stored in the set (mov [rdi+0x134],rdx), then GetAssetIntern(*0x391bd78, key, 0, 1): mov ebp,1;
      * mov r9d,ebp; xor r8d,r8d; mov rcx,[manager]; call; the loaded flag from al (mov [rdi+0x130],al) after either build. */
-    assert(!memcmp(image+0x116208e,"\x48\x89\x97\x34\x01\x00\x00",7));
-    assert(!memcmp(image+0x1162095,"\xbd\x01\x00\x00\x00\x44\x8b\xcd\x45\x33\xc0\x48\x8b\x0d",14));
-    {int32_t d;memcpy(&d,image+0x11620a3,4);assert(0x11620a7u+d==SORDER_ASSET_MANAGER);}
-    assert(image[ANIMLD_MAKE_CALL]==0xe8);
-    assert(!memcmp(image+0x11620f0,"\x88\x87\x30\x01\x00\x00",6));
+    assert(!memcmp(X4P(0x116208e),"\x48\x89\x97\x34\x01\x00\x00",7));
+    assert(!memcmp(X4P(0x1162095),"\xbd\x01\x00\x00\x00\x44\x8b\xcd\x45\x33\xc0\x48\x8b\x0d",14));
+    {int32_t d;memcpy(&d,X4P(0x11620a3),4);assert(X4REL(0x11620a7u,d)==SORDER_ASSET_MANAGER);}
+    assert(X4P(ANIMLD_MAKE_CALL)[0]==0xe8);
+    assert(!memcmp(X4P(0x11620f0),"\x88\x87\x30\x01\x00\x00",6));
     /* The reader: its first instruction (mov [rsp+0x10],rbx), the set from [rcx+0x48], GetAssetIntern for its +0x134 (call at
      * 0x116536c), the flag +0x130 set after ReconstructAnimationPaths 0x1163e40. */
-    assert(!memcmp(image+ANIMLD_READER,animld_head,5) && !memcmp(image+0x116534f,"\x48\x8b\x79\x48",4));
-    assert(!memcmp(image+0x116535e,"\x48\x8b\x97\x34\x01\x00\x00",7));
-    {int32_t d;memcpy(&d,image+0x116536d,4);assert(0x1165371u+d==ANIMLD_ASSET);}
-    {int32_t d;memcpy(&d,image+0x11653aa,4);assert(0x11653aeu+d==0x1163e40u);}
-    assert(!memcmp(image+0x11653ae,"\xc6\x87\x30\x01\x00\x00\x01",7));
-    image[ANIMLD_READER]^=1;assert(!animld_pins());image[ANIMLD_READER]^=1;
-    image[ANIMLD_MAKE+0x40]^=1;assert(!animld_pins());image[ANIMLD_MAKE+0x40]^=1;
-    image[0x14bab90+0x10]^=1;assert(!animld_pins());image[0x14bab90+0x10]^=1;
-    image[ANIMLD_INIT_FN+0x80]^=1;assert(!animld_pins());image[ANIMLD_INIT_FN+0x80]^=1;
+    assert(!memcmp(X4P(ANIMLD_READER),animld_head,5) && !memcmp(X4P(0x116534f),"\x48\x8b\x79\x48",4));
+    assert(!memcmp(X4P(0x116535e),"\x48\x8b\x97\x34\x01\x00\x00",7));
+    {int32_t d;memcpy(&d,X4P(0x116536d),4);assert(X4REL(0x1165371u,d)==ANIMLD_ASSET);}
+    {int32_t d;memcpy(&d,X4P(0x11653aa),4);assert(X4REL(0x11653aeu,d)==0x1163e40u);}
+    assert(!memcmp(X4P(0x11653ae),"\xc6\x87\x30\x01\x00\x00\x01",7));
+    X4P(ANIMLD_READER)[0]^=1;assert(!animld_pins());X4P(ANIMLD_READER)[0]^=1;
+    X4P(ANIMLD_MAKE+0x40)[0]^=1;assert(!animld_pins());X4P(ANIMLD_MAKE+0x40)[0]^=1;
+    X4P(0x14bab90+0x10)[0]^=1;assert(!animld_pins());X4P(0x14bab90+0x10)[0]^=1;
+    X4P(ANIMLD_INIT_FN+0x80)[0]^=1;assert(!animld_pins());X4P(ANIMLD_INIT_FN+0x80)[0]^=1;
     assert(animld_pins());
     /* Refused on the plain image when the making's call is not X4's. */
-    {int32_t d;memcpy(&d,image+ANIMLD_MAKE_CALL+1,4);int32_t other=d+16;memcpy(image+ANIMLD_MAKE_CALL+1,&other,4);
-     assert(animld_call_state()==-1);memcpy(image+ANIMLD_MAKE_CALL+1,&d,4);assert(animld_call_state()==0);}
+    {int32_t d;memcpy(&d,X4P(ANIMLD_MAKE_CALL)+1,4);int32_t other=d+16;memcpy(X4P(ANIMLD_MAKE_CALL)+1,&other,4);
+     assert(animld_call_state()==-1);memcpy(X4P(ANIMLD_MAKE_CALL)+1,&d,4);assert(animld_call_state()==0);}
     assert(VirtualFree(image,0,MEM_RELEASE));image=prior;
     puts("animation load native sites, pins, the making's call and the reader's head verified");
 }

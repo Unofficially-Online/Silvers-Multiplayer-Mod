@@ -54,7 +54,7 @@ static void test_mfs_plant_scene(unsigned i,int id,int full,int letterbox) {
 static void test_mfs_plant_shot(unsigned i,unsigned k) {
     unsigned char *const s=test_mfs_scene[i],*node=test_mfs_tnode[k],*shot=test_mfs_shot[k],*playback=test_mfs_playback[k];
     unsigned char *const camera=test_mfs_camera[2*k],*environment=test_mfs_camera[2*k+1];
-    unsigned char *const overlay=image+MFS_OVERLAY_VTABLE,*envtable=image+MFS_ENVIRONMENT_VTABLE;
+    unsigned char *const overlay=X4P(MFS_OVERLAY_VTABLE),*envtable=X4P(MFS_ENVIRONMENT_VTABLE);
     memset(node,0,sizeof(test_mfs_tnode[0]));memset(shot,0,sizeof(test_mfs_shot[0]));memset(playback,0,sizeof(test_mfs_playback[0]));
     memset(camera,0,sizeof(test_mfs_camera[0]));memset(environment,0,sizeof(test_mfs_camera[0]));memset(test_mfs_entry[2*k],0,16);
     memcpy(camera,&overlay,8);memcpy(environment,&envtable,8);camera[0x870]=environment[0x870]=1;
@@ -122,8 +122,8 @@ static void test_mfs_client(unsigned slot,unsigned owner) {
 static void test_md_fullscreen(void) {
     const uint64_t issued_was=stats.issued;const DWORD ui_was=ui_thread;const uint32_t active_was=stats.active,slot_was=stats.slot;
     const int mdv_was=mdv_armed;uint64_t *(*const rng_was)(void)=vps_rng_word;const LONG64 pres_moved_was=pres_rng_moved;
-    unsigned char manager_was[8];memcpy(manager_was,image+MFS_MANAGER,8);
-    {unsigned char *p=test_mfs_manager;memcpy(image+MFS_MANAGER,&p,8);}
+    unsigned char manager_was[8];memcpy(manager_was,X4P(MFS_MANAGER),8);
+    {unsigned char *p=test_mfs_manager;memcpy(X4P(MFS_MANAGER),&p,8);}
     memset(test_mfs_manager,0,sizeof(test_mfs_manager));test_mfs_list_reset(test_mfs_sentinel);test_mfs_list_reset(test_mfs_finished);
     {unsigned char *p=test_mfs_sentinel;memcpy(test_mfs_manager+MFS_LIST,&p,8);p=test_mfs_finished;memcpy(test_mfs_manager+MFS_FINISHED,&p,8);}
     (void)test_mfs_universe;
@@ -135,7 +135,7 @@ static void test_md_fullscreen(void) {
     ui_thread=GetCurrentThreadId()+1;assert(!mfs_arm());ui_thread=GetCurrentThreadId();
     mdv_armed=0;assert(!mfs_arm() && !strcmp(mfs_why,"md_media"));mdv_armed=1;
     test_mfs_pin_answer=0;assert(!mfs_arm() && !strcmp(mfs_why,"pins") && !mfs_armed);test_mfs_pin_answer=1;
-    assert(mfs_arm() && mfs_armed && mfs_arm() && mfs_fn.enter==(mfs_enter_fn)(image+MFS_ENTER) && mfs_fn.select==(mfs_select_fn)(image+MFS_SELECT) &&
+    assert(mfs_arm() && mfs_armed && mfs_arm() && mfs_fn.enter==(mfs_enter_fn)(X4P(MFS_ENTER)) && mfs_fn.select==(mfs_select_fn)(X4P(MFS_SELECT)) &&
         mfs_base==image);
     mfs_fn.enter=test_mfs_enter;mfs_fn.insert=test_mfs_insert;mfs_fn.recompute=test_mfs_recompute;mfs_fn.select=test_mfs_select;
     /* Without the slots' near page nothing is installed; here the site helpers' own tests stand for the install. */
@@ -196,7 +196,7 @@ static void test_md_fullscreen(void) {
     /* The end: the table is empty, X4's own way again. */
     mfs_restore();assert(!mfs_armed && !mfs[0].used && !strcmp(mfs_why,"-"));
     mfs_pin=mfs_pins;memset(&mfs_fn,0,sizeof(mfs_fn));mfs_install_tried=0;mfs_base=NULL;
-    memcpy(image+MFS_MANAGER,manager_was,8);
+    memcpy(X4P(MFS_MANAGER),manager_was,8);
     mdv_armed=mdv_was;vps_rng_word=rng_was;pres_rng_moved=pres_moved_was;
     stats.issued=issued_was;ui_thread=ui_was;stats.active=active_was;stats.slot=slot_was;
     printf("md fullscreen: owner from the action, presentation on its owner's client only (slots 1, 2, 3, 8), cameras off elsewhere, end, listener, RNG held, upkeep PASS\n");
@@ -207,39 +207,39 @@ static void test_md_fullscreen_native_image(const char *path) {
     image=test_pmath_map(path);
     mfs_pins_checked=0;assert(mfs_pins());mfs_pins_checked=0;
     /* the presentation's call, for each cutscene of the list (mov rcx,[rbx+0x10]) */
-    assert(image[MFS_ENTER_SITE]==0xe8 && (MFS_ENTER_SITE&~15u)==((MFS_ENTER_SITE+4u)&~15u));
-    memcpy(&rel,image+MFS_ENTER_SITE+1,4);assert(MFS_ENTER_SITE+5u+(uint32_t)rel==MFS_ENTER);
-    {static const unsigned char load[4]={0x48,0x8b,0x4b,0x10};assert(!memcmp(image+MFS_ENTER_SITE-4u,load,4));}
+    assert(X4P(MFS_ENTER_SITE)[0]==0xe8 && (MFS_ENTER_SITE&~15u)==((MFS_ENTER_SITE+4u)&~15u));
+    memcpy(&rel,X4P(MFS_ENTER_SITE)+1,4);assert(X4REL(MFS_ENTER_SITE+5u,rel)==MFS_ENTER);
+    {static const unsigned char load[4]={0x48,0x8b,0x4b,0x10};assert(!memcmp(X4P(MFS_ENTER_SITE)-4u,load,4));}
     /* the presentation starts with its two tests: cmp byte [rcx+0x4e9],0 and cmp byte [rcx+0x4ec],0 */
     {static const unsigned char full[7]={0x80,0xb9,0xe9,0x04,0x00,0x00,0x00},entered[7]={0x80,0xb9,0xec,0x04,0x00,0x00,0x00};
-     assert(!memcmp(image+0x10ea15au,full,7) && !memcmp(image+0x10ea167u,entered,7));}
+     assert(!memcmp(X4P(0x10ea15au),full,7) && !memcmp(X4P(0x10ea167u),entered,7));}
     /* the end: cmp byte [r15+0x4e9],0; je 0x10f1d9f; mov edx,2 ... mov [r15+0x450],rdi */
-    {static const unsigned char test[8]={0x41,0x80,0xbf,0xe9,0x04,0x00,0x00,0x00};assert(!memcmp(image+0x10f1bf2u,test,8) && image[0x10f1bfau]==0x0f && image[0x10f1bfbu]==0x84);
-     memcpy(&rel,image+0x10f1bfcu,4);assert(0x10f1c00u+(uint32_t)rel==MFS_DONE_RESUME);}
-    assert(!memcmp(image+MFS_LEAVE_SITE,mfs_leave_head,5) && (MFS_LEAVE_SITE&~15u)==((MFS_LEAVE_SITE+4u)&~15u));
-    assert(!memcmp(image+MFS_DONE_SITE,mfs_done_head,7) && (MFS_DONE_SITE&~15u)==((MFS_DONE_SITE+6u)&~15u) && MFS_DONE_SITE+7u==MFS_DONE_RESUME);
+    {static const unsigned char test[8]={0x41,0x80,0xbf,0xe9,0x04,0x00,0x00,0x00};assert(!memcmp(X4P(0x10f1bf2u),test,8) && X4P(0x10f1bfau)[0]==0x0f && X4P(0x10f1bfbu)[0]==0x84);
+     memcpy(&rel,X4P(0x10f1bfcu),4);assert(X4REL(0x10f1c00u,rel)==MFS_DONE_RESUME);}
+    assert(!memcmp(X4P(MFS_LEAVE_SITE),mfs_leave_head,5) && (MFS_LEAVE_SITE&~15u)==((MFS_LEAVE_SITE+4u)&~15u));
+    assert(!memcmp(X4P(MFS_DONE_SITE),mfs_done_head,7) && (MFS_DONE_SITE&~15u)==((MFS_DONE_SITE+6u)&~15u) && MFS_DONE_SITE+7u==MFS_DONE_RESUME);
     /* the listener's call of 0x10f2110 (mov rcx,r10 before it) */
-    {static const unsigned char load[3]={0x49,0x8b,0xca};assert(!memcmp(image+MFS_LISTENER_SITE-3u,load,3));}
-    assert(image[MFS_LISTENER_SITE]==0xe8 && (MFS_LISTENER_SITE&~15u)==((MFS_LISTENER_SITE+4u)&~15u));
-    memcpy(&rel,image+MFS_LISTENER_SITE+1,4);assert(MFS_LISTENER_SITE+5u+(uint32_t)rel==MFS_SELECT);
+    {static const unsigned char load[3]={0x49,0x8b,0xca};assert(!memcmp(X4P(MFS_LISTENER_SITE)-3u,load,3));}
+    assert(X4P(MFS_LISTENER_SITE)[0]==0xe8 && (MFS_LISTENER_SITE&~15u)==((MFS_LISTENER_SITE+4u)&~15u));
+    memcpy(&rel,X4P(MFS_LISTENER_SITE)+1,4);assert(X4REL(MFS_LISTENER_SITE+5u,rel)==MFS_SELECT);
     /* the shot's cameras: the constructors the shot update calls (0x10d8049, 0x10d80eb) set these vtables */
-    memcpy(&rel,image+0x10d8049u+1,4);assert(image[0x10d8049u]==0xe8 && 0x10d804eu+(uint32_t)rel==0x985f50u);
-    memcpy(&rel,image+0x10d80ebu+1,4);assert(image[0x10d80ebu]==0xe8 && 0x10d80f0u+(uint32_t)rel==0x985310u);
-    memcpy(&rel,image+0x985f69u,4);assert(image[0x985f66u]==0x48 && image[0x985f67u]==0x8d && 0x985f6du+(uint32_t)rel==MFS_OVERLAY_VTABLE);
-    memcpy(&rel,image+0x985342u,4);assert(image[0x98533fu]==0x48 && image[0x985340u]==0x8d && 0x985346u+(uint32_t)rel==MFS_ENVIRONMENT_VTABLE);
+    memcpy(&rel,X4P(0x10d8049u)+1,4);assert(X4P(0x10d8049u)[0]==0xe8 && X4REL(0x10d804eu,rel)==0x985f50u);
+    memcpy(&rel,X4P(0x10d80ebu)+1,4);assert(X4P(0x10d80ebu)[0]==0xe8 && X4REL(0x10d80f0u,rel)==0x985310u);
+    memcpy(&rel,X4P(0x985f69u),4);assert(X4P(0x985f66u)[0]==0x48 && X4P(0x985f67u)[0]==0x8d && X4REL(0x985f6du,rel)==MFS_OVERLAY_VTABLE);
+    memcpy(&rel,X4P(0x985342u),4);assert(X4P(0x98533fu)[0]==0x48 && X4P(0x985340u)[0]==0x8d && X4REL(0x985346u,rel)==MFS_ENVIRONMENT_VTABLE);
     /* the cutscene's keys: the presentation registers 0x10f2180 for every id of mfs_key_ids (lea r8,[rip+d]; mov edx,id),
      * STOP_CUTSCENE after its abortable test; 0x9fbd40's call of the UI's event inside one 16-byte block */
     {static const struct {unsigned at;int id;} reg[8]={{0x10ea2d4u,0x164},{0x10ea2e8u,0x71},{0x10ea2fcu,0x16a},{0x10ea310u,0x165},
         {0x10ea324u,0x166},{0x10ea338u,0x167},{0x10ea34cu,0x168},{0x10ea369u,0xa5}};
      for(unsigned i=0;i<8;i++) {
-        int32_t d=0,id=0;memcpy(&d,image+reg[i].at+3,4);memcpy(&id,image+reg[i].at+8,4);int listed=0;
-        assert(image[reg[i].at]==0x4c && image[reg[i].at+1]==0x8d && image[reg[i].at+2]==0x05 && reg[i].at+7u+(uint32_t)d==MFS_KEY);
-        assert(image[reg[i].at+7]==0xba && id==reg[i].id);
+        int32_t d=0,id=0;memcpy(&d,X4P(reg[i].at)+3,4);memcpy(&id,X4P(reg[i].at)+8,4);int listed=0;
+        assert(X4P(reg[i].at)[0]==0x4c && X4P(reg[i].at+1)[0]==0x8d && X4P(reg[i].at+2)[0]==0x05 && X4REL(reg[i].at+7u,d)==MFS_KEY);
+        assert(X4P(reg[i].at+7)[0]==0xba && id==reg[i].id);
         for(unsigned j=0;j<sizeof(mfs_key_ids)/sizeof(*mfs_key_ids);j++) listed+=mfs_key_ids[j]==id;
         assert(listed==1);
      }}
-    assert(image[MFS_RAISE_SITE]==0xe8 && (MFS_RAISE_SITE&~15u)==((MFS_RAISE_SITE+4u)&~15u));
-    memcpy(&rel,image+MFS_RAISE_SITE+1,4);assert(MFS_RAISE_SITE+5u+(uint32_t)rel==MFS_RAISE);
+    assert(X4P(MFS_RAISE_SITE)[0]==0xe8 && (MFS_RAISE_SITE&~15u)==((MFS_RAISE_SITE+4u)&~15u));
+    memcpy(&rel,X4P(MFS_RAISE_SITE)+1,4);assert(X4REL(MFS_RAISE_SITE+5u,rel)==MFS_RAISE);
     image=prior;
     printf("pinned native image md fullscreen verified (the presentation and its end, the listener's camera, the cameras' tree and classes, the keys' registrations and the UI event's call)\n");
 }
@@ -270,15 +270,15 @@ static void test_md_fullscreen_keys(void) {
     const uint64_t issued_was=stats.issued;const DWORD ui_was=ui_thread;const uint32_t active_was=stats.active,slot_was=stats.slot;
     const int mdv_was=mdv_armed,capturing_was=pstk_capturing,focus_was=pstk_focus_forced;const unsigned capture_was=pstk_capture_slot,scope_was=pstk_scope_slot;
     unsigned char *const input_was=pnat_input;const LONG live_was=pnat_live;const pstk_record build_was=pstk_build;
-    unsigned char manager_was[8];memcpy(manager_was,image+MFS_MANAGER,8);
-    {unsigned char *p=test_mfs_manager;memcpy(image+MFS_MANAGER,&p,8);}
+    unsigned char manager_was[8];memcpy(manager_was,X4P(MFS_MANAGER),8);
+    {unsigned char *p=test_mfs_manager;memcpy(X4P(MFS_MANAGER),&p,8);}
     memset(test_mfs_manager,0,sizeof(test_mfs_manager));test_mfs_list_reset(test_mfs_sentinel);test_mfs_list_reset(test_mfs_finished);
     {unsigned char *p=test_mfs_sentinel;memcpy(test_mfs_manager+MFS_LIST,&p,8);p=test_mfs_finished;memcpy(test_mfs_manager+MFS_FINISHED,&p,8);}
     ui_thread=GetCurrentThreadId();stats.active=1;stats.issued=0;stats.slot=1;mdv_armed=1;
     /* Without the module the ids are presentation ids, as before. */
     mfs_armed=0;assert(pstk_verdict(PSTK_ACTION,MFS_KEY_STOP)==PSTK_LOCAL && !mfs_key_replayed(PSTK_ACTION,0x164));
     mfs_pin=test_mfs_pin;test_mfs_pin_answer=1;assert(mfs_arm());
-    assert(mfs_fn.key==(mfs_key_fn)(image+MFS_KEY) && mfs_fn.raise==(mfs_raise_fn)(image+MFS_RAISE));
+    assert(mfs_fn.key==(mfs_key_fn)(X4P(MFS_KEY)) && mfs_fn.raise==(mfs_raise_fn)(X4P(MFS_RAISE)));
     mfs_fn.key=test_mfs_key_fn;mfs_fn.raise=test_mfs_raise_fn;mfs_install_tried=1;
     /* The verdict and the record: the same on every client, for slot 1 and slots 2..N. */
     for(unsigned i=0;i<sizeof(mfs_key_ids)/sizeof(*mfs_key_ids);i++) {
@@ -348,7 +348,7 @@ static void test_md_fullscreen_keys(void) {
     {char status[512];assert(mfs_status(status,sizeof(status))>0 && strstr(status,"installed=0/0/0/0/0 ") && strstr(status," keys="));}
     mfs_restore();assert(!mfs_armed && pstk_verdict(PSTK_ACTION,MFS_KEY_STOP)==PSTK_LOCAL);
     mfs_pin=mfs_pins;memset(&mfs_fn,0,sizeof(mfs_fn));mfs_install_tried=0;mfs_base=NULL;memset(mfs,0,sizeof(mfs));
-    memcpy(image+MFS_MANAGER,manager_was,8);
+    memcpy(X4P(MFS_MANAGER),manager_was,8);
     pnat_input=input_was;InterlockedExchange(&pnat_live,live_was);pstk_build=build_was;pstk_local_queued=0;
     mdv_armed=mdv_was;pstk_capturing=capturing_was;pstk_focus_forced=focus_was;pstk_capture_slot=capture_was;pstk_scope_slot=scope_was;
     stats.issued=issued_was;ui_thread=ui_was;stats.active=active_was;stats.slot=slot_was;

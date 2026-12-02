@@ -52,13 +52,13 @@ static const char *xrcp_stage="idle";
 
 static void xrcp_patch_bytes(unsigned i,unsigned char out[XRCP_MAX_WINDOW]) {
     const xrcp_window *w=&xrcp_windows[i];
-    int32_t rel=(int32_t)((intptr_t)(xrcp_region+XRCP_CONSTANTS+(size_t)i*XRCP_SLOT)-(intptr_t)(image+w->rva+5));
+    int32_t rel=(int32_t)((intptr_t)(xrcp_region+XRCP_CONSTANTS+(size_t)i*XRCP_SLOT)-(intptr_t)(X4P(w->rva)+5));
     memset(out,0xcc,XRCP_MAX_WINDOW);out[0]=0xe9;memcpy(out+1,&rel,4);
 }
 /* 0 original, 1 ours, -1 anything else. */
 static int xrcp_state(unsigned i) {
     const xrcp_window *w=&xrcp_windows[i];unsigned char ours[XRCP_MAX_WINDOW];
-    const unsigned char *now=image+w->rva; /* the raw bytes (read_local shows the originals); code is always readable */
+    const unsigned char *now=X4P(w->rva); /* the raw bytes (read_local shows the originals); code is always readable */
     if(!memcmp(now,xrcp_original[i],w->length)) return 0;
     if(!xrcp_region) return -1;
     xrcp_patch_bytes(i,ours);return memcmp(now,ours,w->length)?-1:1;
@@ -68,11 +68,11 @@ static int xrcp_state(unsigned i) {
 static int xrcp_overlaps(const void *source,size_t bytes) {
     if(!*(volatile LONG*)&xrcp_any || !image || !source || !bytes) return 0;
     const unsigned char *p=source;
-    return p<image+0x6fa9000 && p+bytes>image;
+    return p<X4P(0x6fa9000) && p+bytes>image;
 }
 static void xrcp_unpatch_copy(const void *source,void *copy,size_t bytes) {
     if(!xrcp_overlaps(source,bytes)) return;
-    uintptr_t lo=(uintptr_t)source-(uintptr_t)image,hi=lo+bytes;
+    uintptr_t lo=X4R((uintptr_t)source),hi=lo+bytes;
     unsigned first=0,last=XRCP_WINDOWS; /* windows are sorted by RVA */
     while(first<last) {unsigned mid=(first+last)/2;if(xrcp_windows[mid].rva+(uintptr_t)xrcp_windows[mid].length<=lo) first=mid+1;else last=mid;}
     for(unsigned i=first;i<XRCP_WINDOWS && xrcp_windows[i].rva<hi;i++) {
@@ -85,24 +85,30 @@ static void xrcp_unpatch_copy(const void *source,void *copy,size_t bytes) {
     }
 }
 
+/* A window's digest in the running build: the table's (9.00), or the build's from lockstep_build_table.h (0: never). */
+static uint64_t xrcp_digest(unsigned i) {
+    const x4_build_info *b=&x4_builds[x4_build];
+    if(!b->xrcp) return xrcp_windows[i].digest;
+    return b->nxrcp==XRCP_WINDOWS?b->xrcp[i]:0;
+}
 static int xrcp_pins(void) {
     for(unsigned i=0;i<XRCP_WINDOWS;i++) {
         const xrcp_window *w=&xrcp_windows[i];SIZE_T got=0;
         if(w->length<5 || w->length>XRCP_MAX_WINDOW || (i && w->rva<xrcp_windows[i-1].rva+xrcp_windows[i-1].length)) return 0;
-        if(!ReadProcessMemory(GetCurrentProcess(),image+w->rva,xrcp_original[i],w->length,&got) || got!=w->length ||
-           xrcp_fnv(xrcp_original[i],w->length)!=w->digest) return 0;
+        if(!ReadProcessMemory(GetCurrentProcess(),X4P(w->rva),xrcp_original[i],w->length,&got) || got!=w->length ||
+           !xrcp_digest(i) || xrcp_fnv(xrcp_original[i],w->length)!=xrcp_digest(i)) return 0;
     }
     return 1;
 }
 static unsigned char *xrcp_alloc_region(size_t size) {
-    uintptr_t at=(uintptr_t)(image+XRCP_PAGE_ANCHOR)&~(uintptr_t)65535;
+    uintptr_t at=(uintptr_t)(X4P(XRCP_PAGE_ANCHOR))&~(uintptr_t)65535;
     for(uintptr_t distance=65536;distance<0x70000000;distance+=65536)
         for(int sign=-1;sign<=1;sign+=2) {
             uintptr_t candidate=sign<0?at-distance:at+distance;
             unsigned char *p=VirtualAlloc((void*)candidate,size,MEM_RESERVE|MEM_COMMIT,PAGE_READWRITE);
             if(!p) continue;
-            intptr_t far_low=(intptr_t)p-(intptr_t)(image+xrcp_windows[0].rva);
-            intptr_t far_high=(intptr_t)(p+size)-(intptr_t)(image+xrcp_windows[XRCP_WINDOWS-1].rva);
+            intptr_t far_low=(intptr_t)p-(intptr_t)(X4P(xrcp_windows[0].rva));
+            intptr_t far_high=(intptr_t)(p+size)-(intptr_t)(X4P(xrcp_windows[XRCP_WINDOWS-1].rva));
             if(far_low>INT32_MIN/2 && far_low<INT32_MAX/2 && far_high>INT32_MIN/2 && far_high<INT32_MAX/2) return p;
             VirtualFree(p,0,MEM_RELEASE);
         }
@@ -117,7 +123,7 @@ static int xrcp_build(void) {
     for(unsigned i=0;i<XRCP_WINDOWS;i++) {
         unsigned size_used;
         if(!xrcp_emit_window(xrcp_region+XRCP_CONSTANTS+(size_t)i*XRCP_SLOT,&xrcp_windows[i],xrcp_original[i],
-                             image+xrcp_windows[i].rva,xrcp_region,XRCP_DROP,&size_used)) {VirtualProtect(xrcp_region,xrcp_region_size,PAGE_EXECUTE_READ,&ignored);return 0;}
+                             X4P(xrcp_windows[i].rva),xrcp_region,XRCP_DROP,&size_used)) {VirtualProtect(xrcp_region,xrcp_region_size,PAGE_EXECUTE_READ,&ignored);return 0;}
         xrcp_sizes[i]=(unsigned char)size_used;
     }
     if(!VirtualProtect(xrcp_region,xrcp_region_size,PAGE_EXECUTE_READ,&ignored)) return 0;
@@ -128,8 +134,8 @@ static int xrcp_windows_clear(void) {
     for(unsigned t=0;t<pmath_frozen_count;t++) {
         CONTEXT c;memset(&c,0,sizeof(c));c.ContextFlags=CONTEXT_CONTROL;
         if(!GetThreadContext(pmath_frozen[t],&c)) return 0;
-        if(c.Rip<=(uintptr_t)image || c.Rip>=(uintptr_t)image+0x6fa9000) continue;
-        uintptr_t rva=c.Rip-(uintptr_t)image;unsigned first=0,last=XRCP_WINDOWS;
+        if(c.Rip<=(uintptr_t)image || c.Rip>=(uintptr_t)X4P(0x6fa9000)) continue;
+        uintptr_t rva=X4R(c.Rip);unsigned first=0,last=XRCP_WINDOWS;
         while(first<last) {unsigned mid=(first+last)/2;if(xrcp_windows[mid].rva+(uintptr_t)xrcp_windows[mid].length<=rva) first=mid+1;else last=mid;}
         if(first<XRCP_WINDOWS && rva>xrcp_windows[first].rva && rva<xrcp_windows[first].rva+(uintptr_t)xrcp_windows[first].length) return 0;
     }

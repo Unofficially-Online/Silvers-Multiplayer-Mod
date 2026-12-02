@@ -114,7 +114,7 @@ static int mpp_script_is_first(const unsigned char *cue);
  * slot 1's (mpp_script_is_first below). */
 static unsigned mpp_slot_of(const unsigned char *cue) {
     uintptr_t vt=0,at=(uintptr_t)cue;
-    if(!cue || !sample_read(cue,&vt,8) || vt!=(uintptr_t)(image+SCRIPT_RNG_CUE_VT)) return 0;
+    if(!cue || !sample_read(cue,&vt,8) || vt!=(uintptr_t)(X4P(SCRIPT_RNG_CUE_VT))) return 0;
     for(unsigned up=0;at && up<MPP_DEPTH;up++) {
         uint64_t id=0;uintptr_t parent=0;
         if(!sample_read((void *)(at+MPP_CUE_ID),&id,8)) return 0;
@@ -236,7 +236,7 @@ static unsigned mpp_slot_by_id(uint64_t id) {
 /* The slot whose notice this frame is, 0 none (not an event frame, another script, an event about nobody's ship). */
 static unsigned mpp_notice_slot(const unsigned char *cue) {
     const script_rng_frame *const f=script_rng_current;uint32_t kind=0;uint64_t id=0;uintptr_t vt=0;
-    if(!f || f->source!=SR_CUE || !cue || !sample_read(cue,&vt,8) || vt!=(uintptr_t)(image+SCRIPT_RNG_CUE_VT)) return 0;
+    if(!f || f->source!=SR_CUE || !cue || !sample_read(cue,&vt,8) || vt!=(uintptr_t)(X4P(SCRIPT_RNG_CUE_VT))) return 0;
     if(!sample_read(cue+MPP_EVENT_OBJECT_KIND,&kind,4) || kind!=MPP_VALUE_COMPONENT || !sample_read(cue+MPP_EVENT_OBJECT,&id,8) || !id) return 0;
     if(!mpp_notice_script(cue)) return 0;
     unsigned k=mpp_slot_by_id(id);
@@ -327,7 +327,7 @@ static uint32_t mpp_cue_state(const unsigned char *cue) {uint32_t s=0;return cue
 /* An MD cue that is a static cue (its definition is itself): its runtime ID, else 0. */
 static uint64_t mpp_static_id(const unsigned char *cue) {
     uintptr_t vt=0,def=0;uint64_t id=0;
-    if(!cue || !sample_read(cue,&vt,8) || vt!=(uintptr_t)(image+SCRIPT_RNG_CUE_VT) || !sample_read(cue+CUE_PATH_DEF,&def,8) ||
+    if(!cue || !sample_read(cue,&vt,8) || vt!=(uintptr_t)(X4P(SCRIPT_RNG_CUE_VT)) || !sample_read(cue+CUE_PATH_DEF,&def,8) ||
        def!=(uintptr_t)cue || !sample_read(cue+MPP_CUE_ID,&id,8)) return 0;
     return id;
 }
@@ -410,7 +410,7 @@ static void mpp_created_root(const unsigned char *made) {
     }
 }
 static __attribute__((noinline)) void *mpp_create_hook(void *self,void *model,void *parent) {
-    void *made=((mpp_create_fn)(image+MPP_CREATE))(self,model,parent);
+    void *made=((mpp_create_fn)(X4P(MPP_CREATE)))(self,model,parent);
     if(!parent) mpp_created_root(made);
     return made;
 }
@@ -448,7 +448,7 @@ static volatile LONG64 mpp_sched_calls[MPP_SCHED_SITES];
 static void mpp_sched_run(unsigned i,void *cue) {
     InterlockedIncrement64(&mpp_sched_calls[i]);
     const unsigned code=mpp_frame_enter(cue);
-    ((void(*)(void*))(image+(i?mpp_sched_site[i].target:MPP_SCHED_ACTIONS)))(cue);
+    ((void(*)(void*))(X4P((i?mpp_sched_site[i].target:MPP_SCHED_ACTIONS))))(cue);
     mpp_frame_leave(code);   /* the cue may be gone by now: the code alone says what to leave */
 }
 static __attribute__((noinline)) void mpp_sched_actions(void *cue) {mpp_sched_run(0,cue);}
@@ -457,13 +457,13 @@ static __attribute__((noinline)) void mpp_sched_force(void *cue) {mpp_sched_run(
 /* The dispatch block as X4 has it, the branch, and each call as `mov rcx,rsi; call <its routine>`. */
 static int mpp_sched_pins(void) {
     static const unsigned char cue_arg[3]={0x48,0x8b,0xce};
-    if(!hash_ok(image+MPP_SCHED_BLOCK,MPP_SCHED_BLOCK_SIZE,MPP_SCHED_BLOCK_SHA) || memcmp(image+MPP_SCHED_BRANCH,mpp_sched_branch,5)) return 0;
+    if(!hash_ok(X4P(MPP_SCHED_BLOCK),MPP_SCHED_BLOCK_SIZE,MPP_SCHED_BLOCK_SHA) || memcmp(X4P(MPP_SCHED_BRANCH),mpp_sched_branch,5)) return 0;
     for(unsigned i=1;i<MPP_SCHED_SITES;i++) {
         unsigned char bytes[5],before[3];int32_t rel;
-        if(!read_local(image+mpp_sched_site[i].site,bytes,5) || bytes[0]!=0xe8 || !read_local(image+mpp_sched_site[i].site-3,before,3) ||
+        if(!read_local(X4P(mpp_sched_site[i].site),bytes,5) || bytes[0]!=0xe8 || !read_local(X4P(mpp_sched_site[i].site)-3,before,3) ||
            memcmp(before,cue_arg,3)) return 0;
         memcpy(&rel,bytes+1,4);
-        if(mpp_sched_site[i].site+5u+(uint32_t)rel!=mpp_sched_site[i].target) return 0;
+        if(X4REL(mpp_sched_site[i].site+5u,rel)!=mpp_sched_site[i].target) return 0;
     }
     return 1;
 }
@@ -474,8 +474,8 @@ static int mpp_write5(unsigned char *at,const unsigned char *bytes) {
 }
 static void mpp_sched_uninstall(void) {
     for(unsigned i=0;i<MPP_SCHED_SITES;i++)
-        if(mpp_sched_installed[i] && !memcmp(image+mpp_sched_site[i].site,mpp_sched_patched[i],5) &&
-           mpp_write5(image+mpp_sched_site[i].site,mpp_sched_original[i])) mpp_sched_installed[i]=0;
+        if(mpp_sched_installed[i] && !memcmp(X4P(mpp_sched_site[i].site),mpp_sched_patched[i],5) &&
+           mpp_write5(X4P(mpp_sched_site[i].site),mpp_sched_original[i])) mpp_sched_installed[i]=0;
 }
 /* Kind 2's stub: jne +29; mov rcx,rsi; mov rax,<hook>; call rax; jmp [loop]; (+31) sub ecx,1; jmp [back]. */
 static void mpp_sched_branch_stub(unsigned char *at) {
@@ -484,9 +484,9 @@ static void mpp_sched_branch_stub(unsigned char *at) {
     at[2]=0x48;at[3]=0x8b;at[4]=0xce;
     at[5]=0x48;at[6]=0xb8;memcpy(at+7,&hook,8);
     at[15]=0xff;at[16]=0xd0;
-    pview_abs_jump(at+17,image+MPP_SCHED_LOOP);
+    pview_abs_jump(at+17,X4P(MPP_SCHED_LOOP));
     at[31]=0x83;at[32]=0xe9;at[33]=0x01;
-    pview_abs_jump(at+34,image+MPP_SCHED_BRANCH_BACK);
+    pview_abs_jump(at+34,X4P(MPP_SCHED_BRANCH_BACK));
 }
 /* Kind 2's stub calls in the scheduler's frame (jumped to from the branch, no stack moved): its unwind entry; the other two
  * stubs only jump (lockstep_unwind.h). */
@@ -505,12 +505,12 @@ static int mpp_sched_arm(void) {
     if(!mpp_sched_unwind()) return 0;
     for(unsigned i=0;i<MPP_SCHED_SITES;i++) {
         const unsigned char *stub=mpp_page+MPP_SCHED_STUBS+(i?32u+32u*i:0u);
-        const int32_t rel=(int32_t)((intptr_t)stub-(intptr_t)(image+mpp_sched_site[i].site+5));
-        memcpy(mpp_sched_original[i],image+mpp_sched_site[i].site,5);
+        const int32_t rel=(int32_t)((intptr_t)stub-(intptr_t)(X4P(mpp_sched_site[i].site)+5));
+        memcpy(mpp_sched_original[i],X4P(mpp_sched_site[i].site),5);
         mpp_sched_patched[i][0]=i?0xe8:0xe9;memcpy(mpp_sched_patched[i]+1,&rel,4);
     }
     for(unsigned i=0;i<MPP_SCHED_SITES;i++) {
-        if(!mpp_write5(image+mpp_sched_site[i].site,mpp_sched_patched[i])) {mpp_sched_uninstall();return 0;}
+        if(!mpp_write5(X4P(mpp_sched_site[i].site),mpp_sched_patched[i])) {mpp_sched_uninstall();return 0;}
         mpp_sched_installed[i]=1;
     }
     return (int)MPP_SCHED_SITES;
@@ -518,25 +518,25 @@ static int mpp_sched_arm(void) {
 /* The constructor's head (its ID comes from 0xcaab00, called at +0x65) and the two calls with no parent (xor r8d,r8d). */
 static int mpp_create_pins(void) {
     static const unsigned char no_parent[3]={0x45,0x33,0xc0};
-    if(!hash_ok(image+MPP_CREATE,101,"e8b5c180ed3f9f257feac249d4a982a0405f5ccdaca35a1fe66d986254d2bb6d")) return 0;
+    if(!hash_ok(X4P(MPP_CREATE),101,"e8b5c180ed3f9f257feac249d4a982a0405f5ccdaca35a1fe66d986254d2bb6d")) return 0;
     for(unsigned i=0;i<MPP_CREATE_SITES;i++) {
         unsigned char bytes[5],before[9];int32_t rel;
-        if(!read_local(image+mpp_create_site[i],bytes,5) || bytes[0]!=0xe8 || !read_local(image+mpp_create_site[i]-9,before,9) ||
+        if(!read_local(X4P(mpp_create_site[i]),bytes,5) || bytes[0]!=0xe8 || !read_local(X4P(mpp_create_site[i])-9,before,9) ||
            memcmp(before,no_parent,3)) return 0;
         memcpy(&rel,bytes+1,4);
-        if(mpp_create_site[i]+5u+(uint32_t)rel!=MPP_CREATE) return 0;
+        if(X4REL(mpp_create_site[i]+5u,rel)!=MPP_CREATE) return 0;
     }
     return 1;
 }
 static int mpp_site_write(unsigned i,const unsigned char *bytes) {
-    unsigned char *at=image+mpp_create_site[i];DWORD old,ignored;
+    unsigned char *at=X4P(mpp_create_site[i]);DWORD old,ignored;
     if(!VirtualProtect(at,5,PAGE_EXECUTE_READWRITE,&old)) return 0;
     memcpy(at,bytes,5);VirtualProtect(at,5,old,&ignored);FlushInstructionCache(GetCurrentProcess(),at,5);return 1;
 }
 static int mpp_hook_uninstall(void) {
     int ok=1;
     for(unsigned i=0;i<MPP_CREATE_SITES;i++) if(mpp_site_installed[i]) {
-        if(!memcmp(image+mpp_create_site[i],mpp_site_patched[i],5) && mpp_site_write(i,mpp_site_original[i])) mpp_site_installed[i]=0;else ok=0;
+        if(!memcmp(X4P(mpp_create_site[i]),mpp_site_patched[i],5) && mpp_site_write(i,mpp_site_original[i])) mpp_site_installed[i]=0;else ok=0;
     }
     return ok;
 }
@@ -547,12 +547,12 @@ static int mpp_hook_install(void) {
     if(GetCurrentThreadId()!=ui_thread) {mpp_hook_why="thread";return 0;}
     if(!mpp_create_pins()) {mpp_hook_why="pins";return 0;}
     if(!mpp_page) {
-        const uintptr_t at=(uintptr_t)(image+MPP_CREATE)&~(uintptr_t)65535;
+        const uintptr_t at=(uintptr_t)(X4P(MPP_CREATE))&~(uintptr_t)65535;
         for(uintptr_t distance=65536;distance<0x70000000 && !mpp_page;distance+=65536)
             for(int sign=-1;sign<=1 && !mpp_page;sign+=2) {
                 unsigned char *p=VirtualAlloc((void*)(sign<0?at-distance:at+distance),PVIEW_PAGE,MEM_RESERVE|MEM_COMMIT,PAGE_READWRITE);
                 if(!p) continue;
-                const intptr_t d=(intptr_t)p-(intptr_t)(image+MPP_CREATE);
+                const intptr_t d=(intptr_t)p-(intptr_t)(X4P(MPP_CREATE));
                 if(d>INT32_MIN+0x1000000 && d<INT32_MAX-0x1000000) mpp_page=p;else VirtualFree(p,0,MEM_RELEASE);
             }
         if(!mpp_page) {mpp_hook_why="page";return 0;}
@@ -562,8 +562,8 @@ static int mpp_hook_install(void) {
     if(!VirtualProtect(mpp_page,PVIEW_PAGE,PAGE_EXECUTE_READ,&ignored)) {mpp_hook_why="page_protect";return 0;}
     FlushInstructionCache(GetCurrentProcess(),mpp_page,PVIEW_PAGE);
     for(unsigned i=0;i<MPP_CREATE_SITES;i++) {
-        const int32_t rel=(int32_t)((intptr_t)mpp_page-(intptr_t)(image+mpp_create_site[i]+5));
-        memcpy(mpp_site_original[i],image+mpp_create_site[i],5);
+        const int32_t rel=(int32_t)((intptr_t)mpp_page-(intptr_t)(X4P(mpp_create_site[i])+5));
+        memcpy(mpp_site_original[i],X4P(mpp_create_site[i]),5);
         mpp_site_patched[i][0]=0xe8;memcpy(mpp_site_patched[i]+1,&rel,4);
     }
     for(unsigned i=0;i<MPP_CREATE_SITES;i++) {
@@ -655,7 +655,7 @@ static int mpp_story(unsigned k,const char *path) {
 static void mpp_story_frame(void *cue,unsigned scope) {
     uint64_t id=0;uintptr_t vt=0;
     if(scope!=mpp_story_slot || !script_rng_current || script_rng_current->id.owner!=mpp_story_key) return;
-    if(!cue || !sample_read(cue,&vt,8) || vt!=(uintptr_t)(image+SCRIPT_RNG_CUE_VT) || !sample_read((unsigned char*)cue+MPP_CUE_ID,&id,8) || !id) return;
+    if(!cue || !sample_read(cue,&vt,8) || vt!=(uintptr_t)(X4P(SCRIPT_RNG_CUE_VT)) || !sample_read((unsigned char*)cue+MPP_CUE_ID,&id,8) || !id) return;
     if(!mpp_owner_of(id) && mpp_claim_id(mpp_story_slot,id)) {mpp_story_missed=0;InterlockedIncrement64(&mpp_story_claimed);}
     mpp_story_slot=0;mpp_story_key=0;
 }
@@ -747,7 +747,7 @@ static unsigned mpp_ai_slot_of(uintptr_t context) {
     uintptr_t vtable=0,entity=0,parent=0;unsigned k=2;
     while(k<=PILOT_SLOTS && !pslots[k].player) k++;
     if(k>PILOT_SLOTS || !context) return 0;   /* no slot 2..N has a player: nothing is read */
-    if(!script_rng_read((const void*)context,&vtable,8) || vtable!=(uintptr_t)(image+SCRIPT_RNG_AI_VT) ||
+    if(!script_rng_read((const void*)context,&vtable,8) || vtable!=(uintptr_t)(X4P(SCRIPT_RNG_AI_VT)) ||
        !script_rng_read((const void*)(context+MPP_AI_ENTITY),&entity,8) || !entity) return 0;
     for(unsigned i=k;i<=PILOT_SLOTS;i++) if(pslots[i].player && (uintptr_t)pslots[i].player==entity) return i;
     if(!script_rng_read((const void*)(entity+MPP_AI_PARENT),&parent,8) || !parent) return 0;

@@ -57,10 +57,10 @@ static int spline_front(void *model,spline_front_t *f) {
        !read_local((void*)(uintptr_t)(queue[1]+8*((queue[3]>>1)&(queue[2]-1))),&block,8) || !block ||
        !read_local((unsigned char*)block+8*(queue[3]&1),&request,8) || !request) return 0;
     f->front=request;
-    EnterCriticalSection((CRITICAL_SECTION*)(image+0x3d74938));
+    EnterCriticalSection((CRITICAL_SECTION*)(X4P(0x3d74938)));
     int ok=read_local((unsigned char*)request+0xa8,&f->status,4) &&
            read_local((unsigned char*)request+0xac,&f->flags,4);
-    LeaveCriticalSection((CRITICAL_SECTION*)(image+0x3d74938));
+    LeaveCriticalSection((CRITICAL_SECTION*)(X4P(0x3d74938)));
     return ok;
 }
 static int spline_pending(spline_sample *s,void *model,unsigned phase) {
@@ -80,8 +80,8 @@ static int spline_join_core(void *model,unsigned timeout,spline_front_t *f,int *
     if(f->status>1) return 0;
     if(f->status) return 1;
     void *worker,*vtable;unsigned char running;
-    if(!read_local(image+0x6cf29c0,&worker,8) || !worker ||
-       !read_local(worker,&vtable,8) || vtable!=image+0x2c68f98 ||
+    if(!read_local(X4P(0x6cf29c0),&worker,8) || !worker ||
+       !read_local(worker,&vtable,8) || vtable!=X4P(0x2c68f98) ||
        !read_local((unsigned char*)worker+0x58,&running,1) || running!=1) return 0;
     *waited=1;InterlockedIncrement64(waits);
     ULONGLONG started=GetTickCount64();
@@ -106,7 +106,7 @@ static int spline_join_pending(spline_sample *s,void *model,unsigned timeout) {
 
 static int spline_state(void *model,void *agent,uint32_t values[4]) {
     void *vtable,*owner;
-    if(!read_local(model,&vtable,8) || vtable!=image+SPLINE_ENTRY-0x70 ||
+    if(!read_local(model,&vtable,8) || vtable!=X4P(SPLINE_ENTRY)-0x70 ||
        !read_local((unsigned char*)model+0x10,&owner,8) || owner!=agent ||
        !read_local((unsigned char*)model+0xd0,values,16)) return 0;
     for(unsigned i=0;i<4;i++) {float f;memcpy(&f,values+i,4);if(!isfinite(f)) return 0;}
@@ -157,7 +157,7 @@ static void spline_other(flight_fn original,void *self,void *slot,float dt,doubl
 static void spline_update(void *self,void *slot,float dt,double time,unsigned char cheap,unsigned char player) {
     void *registry_agent;
     if(registry_is_observing() && read_local((unsigned char*)self+0x10,&registry_agent,8)) registry_observe_owner(registry_agent,0xef0,REGISTRY_SPLINE);
-    flight_fn original=(flight_fn)(image+SPLINE_UPDATE);
+    flight_fn original=(flight_fn)(X4P(SPLINE_UPDATE));
     void *agent=NULL,*model=NULL;
     int gated=stats.active && boot_phase==3;
     if(gated && read_local((unsigned char*)self+0x10,&agent,8)) {
@@ -177,24 +177,24 @@ static int spline_join_all_arm(void) {
     spline_join_all=1;return 1;
 }
 static int spline_swap(void *expected,void *value) {
-    DWORD old,ignored;if(!VirtualProtect(image+SPLINE_ENTRY,8,PAGE_READWRITE,&old)) return 0;
-    void *actual=InterlockedCompareExchangePointer((void*volatile*)(image+SPLINE_ENTRY),value,expected);
-    VirtualProtect(image+SPLINE_ENTRY,8,old,&ignored);return actual==expected;
+    DWORD old,ignored;if(!VirtualProtect(X4P(SPLINE_ENTRY),8,PAGE_READWRITE,&old)) return 0;
+    void *actual=InterlockedCompareExchangePointer((void*volatile*)(X4P(SPLINE_ENTRY)),value,expected);
+    VirtualProtect(X4P(SPLINE_ENTRY),8,old,&ignored);return actual==expected;
 }
 static int spline_install(int refresh,int join) {
     if(!boot_mode || !agent_installed || GetModuleHandleW(L"x4lan_fixedtick_64.dll") ||
-       !hash_ok(image+SPLINE_UPDATE,16379,"bf700855ab64122b1142dcf3fceda6f41ea67318f70186e0b2944d9dd5bdfcac") ||
-       (refresh && (!agent_full || !hash_ok(image+0xeaf660,3671,"36298ef739653940d9d234e26cd1250fac0fc0a700b5c85ca955ba685a3ba54b"))) ||
+       !hash_ok(X4P(SPLINE_UPDATE),16379,"bf700855ab64122b1142dcf3fceda6f41ea67318f70186e0b2944d9dd5bdfcac") ||
+       (refresh && (!agent_full || !hash_ok(X4P(0xeaf660),3671,"36298ef739653940d9d234e26cd1250fac0fc0a700b5c85ca955ba685a3ba54b"))) ||
        (join && (!agent_full || !(path_options&1) ||
-        !hash_ok(image+0x1099650,629,"8a7a84c0e938f6077cf072946cb6050e594a3a0341c937dd58546e7179ce1ab9") ||
-        !hash_ok(image+0xec0cb0,11611,"7e3e1114c607d8ea4717ae26dc7516471ea9aaf3dd0130b761151bda1faa7ffb") ||
-        !hash_ok(image+0xeb6760,90,"06cb3e7172633ce43392cdb8921e50a8cf394c9616711b5504b91dce30ee8f73") ||
-        !hash_ok(image+0xeb55a0,3420,"4966db7097c45d251774f62b51dc2896cb57157860c3b6a4c0bc21b4e88c4f21"))) ||
-       !spline_swap(image+SPLINE_UPDATE,(void*)spline_update)) return 0;
+        !hash_ok(X4P(0x1099650),629,"8a7a84c0e938f6077cf072946cb6050e594a3a0341c937dd58546e7179ce1ab9") ||
+        !hash_ok(X4P(0xec0cb0),11611,"7e3e1114c607d8ea4717ae26dc7516471ea9aaf3dd0130b761151bda1faa7ffb") ||
+        !hash_ok(X4P(0xeb6760),90,"06cb3e7172633ce43392cdb8921e50a8cf394c9616711b5504b91dce30ee8f73") ||
+        !hash_ok(X4P(0xeb55a0),3420,"4966db7097c45d251774f62b51dc2896cb57157860c3b6a4c0bc21b4e88c4f21"))) ||
+       !spline_swap(X4P(SPLINE_UPDATE),(void*)spline_update)) return 0;
     spline_refresh=refresh;spline_join=join;spline_installed=1;return 1;
 }
 static void spline_restore(void) {
     if(!spline_installed) return;
-    spline_restored=spline_swap((void*)spline_update,image+SPLINE_UPDATE);
+    spline_restored=spline_swap((void*)spline_update,X4P(SPLINE_UPDATE));
     if(spline_restored) spline_installed=0;
 }

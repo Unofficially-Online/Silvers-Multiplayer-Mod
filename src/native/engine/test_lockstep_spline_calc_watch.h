@@ -140,18 +140,18 @@ static void test_route_queue_watch(void) {
 }
 static void test_spline_calc_watch_native_image(const char *path) {
     unsigned char *prior=image,*saved=scw_page;image=test_pmath_map(path);scw_page=NULL;
-    assert(scw_pins() && scw_state()==0 && !memcmp(image+SCW_ENTRY,scw_original,7));
-    image[SCW_ENTRY+0x80]^=1;assert(!scw_pins());image[SCW_ENTRY+0x80]^=1;
+    assert(scw_pins() && scw_state()==0 && !memcmp(X4P(SCW_ENTRY),scw_original,7));
+    X4P(SCW_ENTRY+0x80)[0]^=1;assert(!scw_pins());X4P(SCW_ENTRY+0x80)[0]^=1;
     /* STEER_PHASE: the steering path job's entry (the same seven bytes) and the loop's steering part pinned, tamper refused */
-    assert(!memcmp(image+SCW_STEER_ENTRY,scw_original,7) && scw_steer_loop_pins() && scw_entry_state(1)==0);
-    image[SCW_STEER_ENTRY+0x80]^=1;assert(!scw_pins());image[SCW_STEER_ENTRY+0x80]^=1;
-    image[0x109985c]^=1;assert(!scw_steer_loop_pins() && !scw_pins());image[0x109985c]^=1;
-    image[0x109986e]^=1;assert(!scw_steer_loop_pins());image[0x109986e]^=1;assert(scw_pins());
+    assert(!memcmp(X4P(SCW_STEER_ENTRY),scw_original,7) && scw_steer_loop_pins() && scw_entry_state(1)==0);
+    X4P(SCW_STEER_ENTRY+0x80)[0]^=1;assert(!scw_pins());X4P(SCW_STEER_ENTRY+0x80)[0]^=1;
+    X4P(0x109985c)[0]^=1;assert(!scw_steer_loop_pins() && !scw_pins());X4P(0x109985c)[0]^=1;
+    X4P(0x109986e)[0]^=1;assert(!scw_steer_loop_pins());X4P(0x109986e)[0]^=1;assert(scw_pins());
     /* the calculator's two transform calls: E8 to 0x3dde10 (tamper refused) */
     assert(scw_xform_pins() && scw_xform_state(0)==0 && scw_xform_state(1)==0);
-    image[0xec13dc]^=1;assert(!scw_xform_pins() && scw_xform_state(0)<0);image[0xec13dc]^=1;
+    X4P(0xec13dc)[0]^=1;assert(!scw_xform_pins() && scw_xform_state(0)<0);X4P(0xec13dc)[0]^=1;
     /* the request reads the hook mirrors: rsi is the request (mov rsi,rcx), its +0x70 index and +0x28 runtime ID */
-    assert(!memcmp(image+0xec0d12,"\x48\x8b\xf1",3) && !memcmp(image+0xec0d91,"\x44\x8b\x7e\x70",4) && !memcmp(image+0xec0d9a,"\x48\x8b\x7e\x28",4));
+    assert(!memcmp(X4P(0xec0d12),"\x48\x8b\xf1",3) && !memcmp(X4P(0xec0d91),"\x44\x8b\x7e\x70",4) && !memcmp(X4P(0xec0d9a),"\x48\x8b\x7e\x28",4));
     const uint32_t sa=stats.active;const uint64_t si=stats.issued;const DWORD su=ui_thread;const int sb=boot_mode;
     stats.active=1;stats.issued=0;ui_thread=GetCurrentThreadId();boot_mode=0;
     assert(!scw_arm(0,3) && !strcmp(scw_stage,"window"));
@@ -159,34 +159,34 @@ static void test_spline_calc_watch_native_image(const char *path) {
     assert(scw_arm(3700,3800) && scw_installed && scw_state()==1 && scw_owned() && scw_check() && !strcmp(scw_stage,"armed"));
     assert(scw_xform_on && scw_xform_state(0)==1 && scw_xform_state(1)==1 && scw_xform_pins());   /* patched; the view keeps the pins */
     for(unsigned i=0;i<SCW_XFORM_SITES;i++) {
-        unsigned char viewed[7],raw[5];int32_t a,b;assert(read_local(image+scw_xform_sites[i]-1,viewed,7));memcpy(raw,image+scw_xform_sites[i],5);
+        unsigned char viewed[7],raw[5];int32_t a,b;assert(read_local(X4P(scw_xform_sites[i])-1,viewed,7));memcpy(raw,X4P(scw_xform_sites[i]),5);
         memcpy(&a,viewed+2,4);memcpy(&b,raw+1,4);
-        assert(viewed[1]==0xe8 && a==scw_xform_rel(i,image+SCW_XFORM_FN) && b==scw_xform_rel(i,scw_page+SCW_XFORM_STUB+0x20u*i));
+        assert(viewed[1]==0xe8 && a==scw_xform_rel(i,X4P(SCW_XFORM_FN)) && b==scw_xform_rel(i,scw_page+SCW_XFORM_STUB+0x20u*i));
     }
     assert(scw_arm(3700,3800) && !scw_arm(3700,3801) && scw_installed && scw_to==3800);   /* the setup's repeat: the same window only */
     assert(scw_loop_pins() && scw_phase_arm() && scw_phase_on && scw_phase_event && scw_phase_arm() && scw_installed);   /* the phase shares the entry */
     {char out[640];assert(scw_status(out,sizeof(out))>0 && strstr(out," phase=1:0:0:0:0:0"));}
-    assert(scw_pins() && image[SCW_ENTRY]==0xe9 && image[SCW_ENTRY+5]==0xcc && image[SCW_ENTRY+6]==0xcc);   /* the view keeps the pin */
-    {unsigned char viewed[9];assert(read_local(image+SCW_ENTRY-1,viewed,9) && !memcmp(viewed+1,scw_original,7));}
+    assert(scw_pins() && X4P(SCW_ENTRY)[0]==0xe9 && X4P(SCW_ENTRY+5)[0]==0xcc && X4P(SCW_ENTRY+6)[0]==0xcc);   /* the view keeps the pin */
+    {unsigned char viewed[9];assert(read_local(X4P(SCW_ENTRY)-1,viewed,9) && !memcmp(viewed+1,scw_original,7));}
     {char out[640];assert(scw_status(out,sizeof(out))>0 && strstr(out,"installed=1 restored=0 stage=armed window=3700:3800"));}
-    {   unsigned char ours[7];memcpy(ours,image+SCW_ENTRY,7);unsigned char other[7]={0xe9,1,0,0,0,0xcc,0xcc};
+    {   unsigned char ours[7];memcpy(ours,X4P(SCW_ENTRY),7);unsigned char other[7]={0xe9,1,0,0,0,0xcc,0xcc};
         assert(view_cas_bytes(SCW_ENTRY,ours,other,7) && !scw_owned() && !scw_check() && !strcmp(scw_stage,"site_changed"));
         assert(view_cas_bytes(SCW_ENTRY,other,ours,7) && scw_owned() && !scw_check());scw_failures=0;assert(scw_check());
     }
     {   /* both entries ours: the steering one jumps to its stub, its trampoline replays the seven bytes and resumes at 0xecc6f7 */
-        int32_t rel;memcpy(&rel,image+SCW_STEER_ENTRY+1,4);
-        assert(scw_entry_state(0)==1 && scw_entry_state(1)==1 && image[SCW_STEER_ENTRY]==0xe9 && image[SCW_STEER_ENTRY+5]==0xcc &&
-               image+SCW_STEER_ENTRY+5+rel==scw_page+SCW_STEER_STUB && !memcmp(scw_page+SCW_STEER_TRAMP,scw_original,7));
+        int32_t rel;memcpy(&rel,X4P(SCW_STEER_ENTRY)+1,4);
+        assert(scw_entry_state(0)==1 && scw_entry_state(1)==1 && X4P(SCW_STEER_ENTRY)[0]==0xe9 && X4P(SCW_STEER_ENTRY+5)[0]==0xcc &&
+               X4P(SCW_STEER_ENTRY)+5+rel==scw_page+SCW_STEER_STUB && !memcmp(scw_page+SCW_STEER_TRAMP,scw_original,7));
         void *stub,*resume;memcpy(&stub,scw_page+SCW_STEER_STUB+6,8);memcpy(&resume,scw_page+SCW_STEER_TRAMP+7+6,8);
-        assert(stub==(void*)scw_steer_hook && resume==(void*)(image+SCW_STEER_RESUME));
-        unsigned char viewed[9];assert(read_local(image+SCW_STEER_ENTRY-1,viewed,9) && !memcmp(viewed+1,scw_original,7));
-        unsigned char ours[7];memcpy(ours,image+SCW_STEER_ENTRY,7);unsigned char other[7]={0xe9,2,0,0,0,0xcc,0xcc};
+        assert(stub==(void*)scw_steer_hook && resume==(void*)(X4P(SCW_STEER_RESUME)));
+        unsigned char viewed[9];assert(read_local(X4P(SCW_STEER_ENTRY)-1,viewed,9) && !memcmp(viewed+1,scw_original,7));
+        unsigned char ours[7];memcpy(ours,X4P(SCW_STEER_ENTRY),7);unsigned char other[7]={0xe9,2,0,0,0,0xcc,0xcc};
         assert(view_cas_bytes(SCW_STEER_ENTRY,ours,other,7) && scw_state()==-1 && !scw_owned() && !scw_check() && !strcmp(scw_stage,"site_changed"));
         assert(view_cas_bytes(SCW_STEER_ENTRY,other,ours,7) && scw_owned());scw_failures=0;assert(scw_check());
     }
     scw_restore();assert(!scw_installed && scw_restored && scw_state()==0 && !strcmp(scw_stage,"restored") && !scw_any && scw_pins() && !scw_phase_on);
     assert(!scw_xform_on && scw_xform_state(0)==0 && scw_xform_state(1)==0 && scw_xform_pins());
-    assert(scw_entry_state(1)==0 && !memcmp(image+SCW_STEER_ENTRY,scw_original,7));   /* the steering entry restored too */
+    assert(scw_entry_state(1)==0 && !memcmp(X4P(SCW_STEER_ENTRY),scw_original,7));   /* the steering entry restored too */
     CloseHandle(scw_phase_event);scw_phase_event=NULL;scw_queue_lock=NULL;scw_queue_at=NULL;scw_steer_lock=NULL;scw_steer_at=NULL;
     stats.active=sa;stats.issued=si;ui_thread=su;boot_mode=sb;
     VirtualFree(scw_page,0,MEM_RELEASE);scw_page=saved;scw_restored=0;scw_stage="idle";scw_from=scw_to=0;

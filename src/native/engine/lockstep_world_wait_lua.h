@@ -24,7 +24,7 @@ static int world_wait_format(const world_wait_event *e,unsigned event,unsigned p
         n=snprintf(out,capacity,
             "WORLD_WAIT_EVENT event=%u part=0 selected=%u errors=%u enter=%llu leave=%llu result=%u tick=%llu boot=%u thread=%u ui=%u caller=%llx id=%016llx name=%s version=%u since=%u xml_index=%u index_status=%u slot=%llu pc=%llu time=%016llx expected_time=%016llx minimum=%016llx maximum=%016llx rng_before=%016llx rng_after=%016llx due_before=%016llx due_after=%016llx flags_before=%x flags_after=%x reason_before=%x reason_after=%x",
             event,e->selected,e->errors,(unsigned long long)e->enter,(unsigned long long)e->leave,e->result,(unsigned long long)e->tick,e->boot,e->thread,e->ui,
-            (unsigned long long)(e->caller>=(uintptr_t)image?e->caller-(uintptr_t)image:0),(unsigned long long)g->saved,g->name[0]?g->name:"-",g->version,g->since,s->index,e->index_status,
+            (unsigned long long)(e->caller>=(uintptr_t)image?X4R(e->caller):0),(unsigned long long)g->saved,g->name[0]?g->name:"-",g->version,g->since,s->index,e->index_status,
             (unsigned long long)g->slot,(unsigned long long)g->pc,(unsigned long long)g->time,(unsigned long long)s->time,(unsigned long long)s->minimum,(unsigned long long)s->maximum,
             (unsigned long long)e->rng_before,(unsigned long long)e->rng_after,(unsigned long long)e->due_before,(unsigned long long)e->due_after,
             e->flags_before,e->flags_after,e->reason_before,e->reason_after);

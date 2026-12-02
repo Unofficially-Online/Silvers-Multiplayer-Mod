@@ -240,7 +240,7 @@ static uint32_t ll_rest(unsigned char *map,uint32_t todo,uint32_t left,uint32_t 
     return left;
 }
 static uint64_t ll_forward(unsigned i,void *a,void *b,void *c,void *d,void *e,void *f,void *g,void *h) {
-    ll_fn fn=ll_native[i]?ll_native[i]:(ll_fn)(void *)(image+ll_calls[i].target);
+    ll_fn fn=ll_native[i]?ll_native[i]:(ll_fn)(void *)(X4P(ll_calls[i].target));
     return fn(a,b,c,d,e,f,g,h);
 }
 /* 0x316f60 sorts and uniques the ware list by address: a small vector, inline capacity 4, count +0x28. */
@@ -326,18 +326,18 @@ static void ll_write_detour(unsigned char *p,unsigned j,const void *exit) {
     memcpy(p+0x30,&entry,8);memcpy(p+0x38,&exit,8);
 }
 static unsigned char *ll_detour_stub(unsigned j) {return ll_page+LL_DETOUR_BASE+LL_DETOUR_STUB*j;}
-static int32_t ll_call_rel(unsigned i,const void *target) {return (int32_t)((intptr_t)target-(intptr_t)(image+ll_calls[i].site+5));}
-static int32_t ll_detour_rel(unsigned j) {return (int32_t)((intptr_t)ll_detour_stub(j)-(intptr_t)(image+ll_detours[j].site+5));}
+static int32_t ll_call_rel(unsigned i,const void *target) {return (int32_t)((intptr_t)target-(intptr_t)(X4P(ll_calls[i].site)+5));}
+static int32_t ll_detour_rel(unsigned j) {return (int32_t)((intptr_t)ll_detour_stub(j)-(intptr_t)(X4P(ll_detours[j].site)+5));}
 /* 0 original, 1 ours, -1 anything else. */
 static int ll_call_state(unsigned i) {
-    unsigned char now[5];if(!read_local(image+ll_calls[i].site,now,5) || now[0]!=0xe8) return -1;
+    unsigned char now[5];if(!read_local(X4P(ll_calls[i].site),now,5) || now[0]!=0xe8) return -1;
     int32_t d;memcpy(&d,now+1,4);
-    if(d==ll_call_rel(i,image+ll_calls[i].target)) return 0;
+    if(d==ll_call_rel(i,X4P(ll_calls[i].target))) return 0;
     if(ll_page && d==ll_call_rel(i,ll_page+LL_STUB*i)) return 1;
     return -1;
 }
 static int ll_detour_state(unsigned j) {
-    unsigned char now[5];if(!read_local(image+ll_detours[j].site,now,5)) return -1;
+    unsigned char now[5];if(!read_local(X4P(ll_detours[j].site),now,5)) return -1;
     if(!memcmp(now,ll_detours[j].orig,5)) return 0;
     if(ll_page && now[0]==0xe9) {int32_t d;memcpy(&d,now+1,4);if(d==ll_detour_rel(j)) return 1;}
     return -1;
@@ -345,28 +345,28 @@ static int ll_detour_state(unsigned j) {
 static int ll_pins(void) {
     for(unsigned i=0;i<LL_CALLS;i++) {
         unsigned char copy[0x20];
-        if(ll_call_state(i)<0 || !read_local(image+ll_calls[i].site-0x10,copy,sizeof(copy))) return 0;
-        int32_t d=ll_call_rel(i,image+ll_calls[i].target);memcpy(copy+0x11,&d,4);
+        if(ll_call_state(i)<0 || !read_local(X4P(ll_calls[i].site)-0x10,copy,sizeof(copy))) return 0;
+        int32_t d=ll_call_rel(i,X4P(ll_calls[i].target));memcpy(copy+0x11,&d,4);
         if(!hash_ok(copy,sizeof(copy),ll_calls[i].sha)) return 0;
     }
     for(unsigned j=0;j<LL_DETOURS;j++) {
         unsigned char copy[LL_PIN_MAX];unsigned size=ll_detours[j].exit-ll_detours[j].site;
-        if(ll_detour_state(j)<0 || size>sizeof(copy) || !read_local(image+ll_detours[j].site,copy,size)) return 0;
+        if(ll_detour_state(j)<0 || size>sizeof(copy) || !read_local(X4P(ll_detours[j].site),copy,size)) return 0;
         memcpy(copy,ll_detours[j].orig,5);
         if(!hash_ok(copy,size,ll_detours[j].sha)) return 0;
     }
     return 1;
 }
 static unsigned char *ll_alloc_page(void) {
-    uintptr_t at=(uintptr_t)(image+0x480000u)&~(uintptr_t)65535;
+    uintptr_t at=(uintptr_t)(X4P(0x480000u))&~(uintptr_t)65535;
     for(uintptr_t distance=65536;distance<0x70000000;distance+=65536)
         for(int sign=-1;sign<=1;sign+=2) {
             uintptr_t candidate=sign<0?at-distance:at+distance;
             unsigned char *p=VirtualAlloc((void*)candidate,0x1000,MEM_RESERVE|MEM_COMMIT,PAGE_READWRITE);
             if(!p) continue;
             int ok=1;
-            for(unsigned i=0;i<LL_CALLS && ok;i++) {intptr_t d=(intptr_t)p-(intptr_t)(image+ll_calls[i].site+5);ok=d>INT32_MIN+0x1000 && d<INT32_MAX-0x1000;}
-            for(unsigned j=0;j<LL_DETOURS && ok;j++) {intptr_t d=(intptr_t)p-(intptr_t)(image+ll_detours[j].site+5);ok=d>INT32_MIN+0x1000 && d<INT32_MAX-0x1000;}
+            for(unsigned i=0;i<LL_CALLS && ok;i++) {intptr_t d=(intptr_t)p-(intptr_t)(X4P(ll_calls[i].site)+5);ok=d>INT32_MIN+0x1000 && d<INT32_MAX-0x1000;}
+            for(unsigned j=0;j<LL_DETOURS && ok;j++) {intptr_t d=(intptr_t)p-(intptr_t)(X4P(ll_detours[j].site)+5);ok=d>INT32_MIN+0x1000 && d<INT32_MAX-0x1000;}
             if(ok) return p;
             VirtualFree(p,0,MEM_RELEASE);
         }
@@ -378,10 +378,10 @@ static int ll_call_cas(unsigned i,int32_t expected,int32_t value) {
 static void ll_restore(void) {
     if(!ll_installed) return;
     for(unsigned i=0;i<LL_CALLS;i++)
-        if((ll_done>>i)&1u && ll_call_state(i)==1 && ll_call_cas(i,ll_call_rel(i,ll_page+LL_STUB*i),ll_call_rel(i,image+ll_calls[i].target))) ll_done&=~(1u<<i);
+        if((ll_done>>i)&1u && ll_call_state(i)==1 && ll_call_cas(i,ll_call_rel(i,ll_page+LL_STUB*i),ll_call_rel(i,X4P(ll_calls[i].target)))) ll_done&=~(1u<<i);
     for(unsigned j=0;j<LL_DETOURS;j++) {
         if(!((ll_done>>(LL_CALLS+j))&1u) || ll_detour_state(j)!=1) continue;
-        unsigned char now[5];memcpy(now,image+ll_detours[j].site,5);
+        unsigned char now[5];memcpy(now,X4P(ll_detours[j].site),5);
         if(view_cas_bytes(ll_detours[j].site,now,ll_detours[j].orig,5)) ll_done&=~(1u<<(LL_CALLS+j));
     }
     if(!ll_done) {ll_installed=0;ll_restored=1;ll_mode=LL_OFF;}
@@ -396,7 +396,7 @@ static int ll_window(uint64_t from,uint64_t to) {
 #ifndef LL_OWN_PLATFORM
 static void ll_write_code(void) {
     for(unsigned i=0;i<LL_CALLS;i++) ll_write_stub(ll_page+LL_STUB*i,i);
-    for(unsigned j=0;j<LL_DETOURS;j++) ll_write_detour(ll_detour_stub(j),j,image+ll_detours[j].exit);
+    for(unsigned j=0;j<LL_DETOURS;j++) ll_write_detour(ll_detour_stub(j),j,X4P(ll_detours[j].exit));
 }
 /* The detours' unwind entries (lockstep_unwind.h): each runs in its loop's frame (jumped to), sub rsp,0x20 after its moves. */
 static int ll_unwind(void) {
@@ -426,7 +426,7 @@ static int ll_arm(int mode) {
     memset(ll_count,0,sizeof(ll_count));ll_rests=ll_moved=ll_relinked=0;ll_rows=0;ll_failures=0;ll_restored=0;
     ll_mode=mode;ll_installed=1;
     for(unsigned i=0;i<LL_CALLS;i++) {
-        if(!ll_call_cas(i,ll_call_rel(i,image+ll_calls[i].target),ll_call_rel(i,ll_page+LL_STUB*i))) {ll_stage="cas";ll_restore();ll_installed=0;ll_mode=LL_OFF;return 0;}
+        if(!ll_call_cas(i,ll_call_rel(i,X4P(ll_calls[i].target)),ll_call_rel(i,ll_page+LL_STUB*i))) {ll_stage="cas";ll_restore();ll_installed=0;ll_mode=LL_OFF;return 0;}
         ll_done|=1u<<i;
     }
     for(unsigned j=0;j<LL_DETOURS;j++) {
@@ -442,7 +442,7 @@ static int ll_owned(void) {
         if(ll_call_state(i)!=1 || memcmp(ll_page+LL_STUB*i,want,14)) return 0;
     }
     for(unsigned j=0;j<LL_DETOURS;j++) if((ll_done>>(LL_CALLS+j))&1u) {
-        unsigned char want[LL_DETOUR_STUB];ll_write_detour(want,j,image+ll_detours[j].exit);
+        unsigned char want[LL_DETOUR_STUB];ll_write_detour(want,j,X4P(ll_detours[j].exit));
         if(ll_detour_state(j)!=1 || memcmp(ll_detour_stub(j),want,LL_DETOUR_STUB)) return 0;
     }
     return 1;

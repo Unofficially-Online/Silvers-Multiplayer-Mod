@@ -65,10 +65,10 @@ static volatile LONG64 ptran_notes,ptran_passes,ptran_effects,ptran_external,ptr
 /* X4's functions (pres_use_image), or a test's. */
 static struct {ptran_out_fn player_ship,controlled,cockpit;ptran_external_fn external;ptran_fx_fn fx;unsigned char *universe_at;} ptran_fn;
 static int ptran_pins(void) {
-    for(unsigned i=0;i<PTRAN_PIN_COUNT;i++) if(!hash_ok(image+ptran_pin_table[i].rva,ptran_pin_table[i].size,ptran_pin_table[i].sha)) {pin_failed_rva=ptran_pin_table[i].rva;return 0;}
-    ptran_fn.player_ship=(ptran_out_fn)(void*)(image+PTRAN_PLAYER_SHIP);ptran_fn.controlled=(ptran_out_fn)(void*)(image+PTRAN_CONTROLLED);
-    ptran_fn.cockpit=(ptran_out_fn)(void*)(image+PTRAN_COCKPIT);ptran_fn.external=(ptran_external_fn)(void*)(image+PTRAN_EXTERNAL);
-    ptran_fn.fx=(ptran_fx_fn)(void*)(image+PTRAN_GATE_FX);ptran_fn.universe_at=image+PTRAN_UNIVERSE;
+    for(unsigned i=0;i<PTRAN_PIN_COUNT;i++) if(!hash_ok(X4P(ptran_pin_table[i].rva),ptran_pin_table[i].size,ptran_pin_table[i].sha)) {pin_failed_rva=ptran_pin_table[i].rva;return 0;}
+    ptran_fn.player_ship=(ptran_out_fn)(void*)(X4P(PTRAN_PLAYER_SHIP));ptran_fn.controlled=(ptran_out_fn)(void*)(X4P(PTRAN_CONTROLLED));
+    ptran_fn.cockpit=(ptran_out_fn)(void*)(X4P(PTRAN_COCKPIT));ptran_fn.external=(ptran_external_fn)(void*)(X4P(PTRAN_EXTERNAL));
+    ptran_fn.fx=(ptran_fx_fn)(void*)(X4P(PTRAN_GATE_FX));ptran_fn.universe_at=X4P(PTRAN_UNIVERSE);
     return 1;
 }
 /* The trampoline's target: X4's answer unchanged, the passing ship noted when it is slot k's (any thread). */
@@ -87,20 +87,20 @@ static void ptran_write_trampoline(unsigned char *p) {
     memcpy(p,code,9);memcpy(p+9,&t,8);
 }
 static unsigned char *ptran_alloc_page(void) {
-    uintptr_t at=(uintptr_t)(pnat_base+PTRAN_GATE_SITE)&~(uintptr_t)65535;
+    uintptr_t at=(uintptr_t)(X4B(pnat_base,PTRAN_GATE_SITE))&~(uintptr_t)65535;
     for(uintptr_t distance=65536;distance<0x70000000;distance+=65536)
         for(int sign=-1;sign<=1;sign+=2) {
             uintptr_t candidate=sign<0?at-distance:at+distance;
             unsigned char *p=VirtualAlloc((void*)candidate,PTRAN_PAGE,MEM_RESERVE|MEM_COMMIT,PAGE_READWRITE);
             if(!p) continue;
-            intptr_t d=(intptr_t)p-(intptr_t)(pnat_base+PTRAN_GATE_SITE+5);
+            intptr_t d=(intptr_t)p-(intptr_t)(X4B(pnat_base,PTRAN_GATE_SITE)+5);
             if(d>INT32_MIN+0x1000 && d<INT32_MAX-0x1000) return p;
             VirtualFree(p,0,MEM_RELEASE);
         }
     return NULL;
 }
 static void ptran_original(unsigned char out[5]) {
-    int32_t rel=(int32_t)((intptr_t)(pnat_base+PTRAN_PLAYER_SHIP)-(intptr_t)(pnat_base+PTRAN_GATE_SITE+5));out[0]=0xe8;memcpy(out+1,&rel,4);
+    int32_t rel=(int32_t)((intptr_t)(X4B(pnat_base,PTRAN_PLAYER_SHIP))-(intptr_t)(X4B(pnat_base,PTRAN_GATE_SITE)+5));out[0]=0xe8;memcpy(out+1,&rel,4);
 }
 /* At the start of presenting (pres_start, frame thread): the site, once. 0 = refused (the caller fails presenting). */
 static int ptran_install(void) {
@@ -113,7 +113,7 @@ static int ptran_install(void) {
     memset(ptran_page,0xcc,64);ptran_write_trampoline(ptran_page);
     if(!VirtualProtect(ptran_page,PTRAN_PAGE,PAGE_EXECUTE_READ,&ignored)) {ptran_why="page";return 0;}
     FlushInstructionCache(GetCurrentProcess(),ptran_page,PTRAN_PAGE);
-    int32_t rel=(int32_t)((intptr_t)ptran_page-(intptr_t)(pnat_base+PTRAN_GATE_SITE+5));
+    int32_t rel=(int32_t)((intptr_t)ptran_page-(intptr_t)(X4B(pnat_base,PTRAN_GATE_SITE)+5));
     ptran_patched[0]=0xe8;memcpy(ptran_patched+1,&rel,4);
     InterlockedExchange64(&ptran_pending,0);
     ptran_installed=1;   /* before the site: a pass that reaches it already notes */
@@ -128,7 +128,7 @@ static void ptran_uninstall(void) {
 }
 static int ptran_intact(void) {
     if(!ptran_installed) return 1;
-    unsigned char now[5];return read_local(pnat_base+PTRAN_GATE_SITE,now,5) && !memcmp(now,ptran_patched,5);
+    unsigned char now[5];return read_local(X4B(pnat_base,PTRAN_GATE_SITE),now,5) && !memcmp(now,ptran_patched,5);
 }
 /* The tick check (lockstep_gate.c, stop 236). */
 static const char *ptran_check_why="-";

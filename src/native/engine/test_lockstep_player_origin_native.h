@@ -35,10 +35,10 @@ static void origin_test_api_setup(void) {
 static void origin_test_load(void) {
     const unsigned slots[]={0x2a85278,0x2a85280,0x2a85288,0x2b329c8,0x2b33a70,0x2abd728,0x2b45558};
     const unsigned targets[]={0xf04b0,0x152860,0x152870,0x998700,0x706cc0,0x3508e0,0x35b8a0};
-    for(unsigned i=0;i<7;i++) {assert(*(uint64_t*)(image+slots[i])==0x140000000ULL+targets[i]);*(void**)(image+slots[i])=image+targets[i];}
-    assert(origin_pins());assert(!memcmp(image+PORIGIN_WORD,origin_test_word,16));
-    memcpy(origin_test_call,image+0x1abb07,sizeof(origin_test_call));memcpy(origin_test_adapter,image+0x998700,sizeof(origin_test_adapter));
-    memcpy(origin_test_dispatch,image+0x152870,sizeof(origin_test_dispatch));memcpy(origin_test_indirect,image+0x99c5ad,sizeof(origin_test_indirect));
+    for(unsigned i=0;i<7;i++) {assert(*(uint64_t*)(X4P(slots[i]))==0x140000000ULL+x4_rva(targets[i]));*(void**)(X4P(slots[i]))=X4P(targets[i]);}
+    assert(origin_pins());assert(!memcmp(X4P(PORIGIN_WORD),origin_test_word,16));
+    memcpy(origin_test_call,X4P(0x1abb07),sizeof(origin_test_call));memcpy(origin_test_adapter,X4P(0x998700),sizeof(origin_test_adapter));
+    memcpy(origin_test_dispatch,X4P(0x152870),sizeof(origin_test_dispatch));memcpy(origin_test_indirect,X4P(0x99c5ad),sizeof(origin_test_indirect));
     assert(!memcmp(origin_test_indirect,(unsigned char[]){0xff,0x50,0x20},3));origin_test_actual=1;
     puts("origin19 full ranges/7 slots, actual aligned call and native argument adapters PASS");
 }
@@ -58,23 +58,23 @@ static void origin_test_reset(void) {
     origin_ticket_rows=origin_edge_rows=0;memset(origin_token,0,sizeof(origin_token));
     memcpy(faction+0x10,"player",7);*(uint64_t*)(faction+0x20)=6;strcpy(transition_saved_watches[0].owner,"player");
     strcpy(transition_saved_watches[0].initial.owner,"player");
-    *(void**)origin_test_player=image+0x2b329a8;*(uint64_t*)(origin_test_player+8)=(77ULL<<25)|3;
+    *(void**)origin_test_player=X4P(0x2b329a8);*(uint64_t*)(origin_test_player+8)=(77ULL<<25)|3;
     *(void**)(origin_test_player+0x70)=object;origin_test_slot(origin_test_player,*(uint64_t*)(origin_test_player+8));
     assert(world_identity_record(*(uint64_t*)(origin_test_player+8),0x11e12));
-    *(void**)(origin_test_universe+0x230)=origin_test_player;*(void**)(image+0x3d198f8)=origin_test_universe;
-    memset(origin_test_event,0,4096);*(void**)origin_test_event=image+0x2a85278;
+    *(void**)(origin_test_universe+0x230)=origin_test_player;*(void**)(X4P(0x3d198f8))=origin_test_universe;
+    memset(origin_test_event,0,4096);*(void**)origin_test_event=X4P(0x2a85278);
     memset(native_tls,0,sizeof(native_tls));native_tls[0x10]=1;*(double*)(native_tls+0x300)=31.5;
     origin_test_tls_pointer=(uintptr_t)native_tls;*(void**)(origin_test_teb+0x58)=&origin_test_tls_pointer;
-    memcpy(image+PORIGIN_WORD,origin_test_word,16);*(void**)(image+PORIGIN_SLOT)=image+0x152870;
-    if(origin_test_actual) {memcpy(image+0x1abb07,origin_test_call,31);memcpy(image+0x998700,origin_test_adapter,24);memcpy(image+0x152870,origin_test_dispatch,19);}
+    memcpy(X4P(PORIGIN_WORD),origin_test_word,16);*(void**)(X4P(PORIGIN_SLOT))=X4P(0x152870);
+    if(origin_test_actual) {memcpy(X4P(0x1abb07),origin_test_call,31);memcpy(X4P(0x998700),origin_test_adapter,24);memcpy(X4P(0x152870),origin_test_dispatch,19);}
     origin_test_posts=origin_test_deliveries=origin_test_immediate=origin_test_blocked=origin_test_block_delivery=0;
     origin_test_raise_post=origin_test_raise_delivery=0;
     boot_phase=0;stats.issued=0;transition_sites=7;world_identity_installed=1;ui_thread=main_thread=GetCurrentThreadId();
 }
 static int origin_test_prepare(void) {
     unsigned char stub[32];origin_emit(stub,(void*)origin_post);assert(thunk_bytes_match(PORIGIN_STUB,stub,32));
-    origin_original_slot=(uint64_t)(uintptr_t)(image+0x152870);origin_patched_slot=(uint64_t)(uintptr_t)origin_delivery;
-    return origin_encode(&origin_original_word,&origin_patched_word,image+PORIGIN_WORD,thunk+PORIGIN_STUB);
+    origin_original_slot=(uint64_t)(uintptr_t)(X4P(0x152870));origin_patched_slot=(uint64_t)(uintptr_t)origin_delivery;
+    return origin_encode(&origin_original_word,&origin_patched_word,X4P(PORIGIN_WORD),thunk+PORIGIN_STUB);
 }
 static const char *origin_test_token="1|0000000000011e12|0000000000176a13|1|120";
 static void origin_test_install(void) {
@@ -93,17 +93,17 @@ static uint64_t origin_test_native_delivery(void *receiver,void *source,double d
     ++origin_test_deliveries;assert(receiver==origin_test_player && source==receiver && porigin_bits(due)==porigin_bits(origin_test_due));
     if(origin_test_block_delivery) {assert(SetEvent(origin_test_entered));assert(WaitForSingleObject(origin_test_resume,5000)==WAIT_OBJECT_0);}
     if(origin_test_raise_delivery) {DWORD old;assert(VirtualProtect(origin_test_event,4096,PAGE_NOACCESS,&old));RaiseException(ORIGIN_TEST_EXCEPTION,0,0,NULL);}
-    transition_transfer_observe(native_transfer,next_controller,old_controller,0,1,(uintptr_t)(image+0x4504a7));
-    *(void**)next_controller=image+0x2c51158;
-    transition_publish_observe(native_publish,object,next_controller,1,(uintptr_t)(image+0x45052a));
+    transition_transfer_observe(native_transfer,next_controller,old_controller,0,1,(uintptr_t)(X4P(0x4504a7)));
+    *(void**)next_controller=X4P(0x2c51158);
+    transition_publish_observe(native_publish,object,next_controller,1,(uintptr_t)(X4P(0x45052a)));
     return origin_test_delivery_result;
 }
 static uint64_t origin_test_post_wrapper(void *receiver,void *event,double due,unsigned char flags) {
-    return origin_observe_post((porigin_post_fn)(image+0x99a3f0),receiver,event,due,flags,
+    return origin_observe_post((porigin_post_fn)(X4P(0x99a3f0)),receiver,event,due,flags,
         (uintptr_t)__builtin_return_address(0),origin_test_teb);
 }
 static uint64_t origin_test_delivery_wrapper(void *event,void *receiver,void *source,double due) {
-    return origin_observe_delivery((porigin_delivery_fn)(image+0x152870),event,receiver,source,due,
+    return origin_observe_delivery((porigin_delivery_fn)(X4P(0x152870)),event,receiver,source,due,
         (uintptr_t)__builtin_return_address(0),origin_test_teb);
 }
 static void origin_test_native_jump(unsigned char *code,void *target,unsigned *alignment) {
@@ -116,26 +116,26 @@ static void origin_test_executable(void) {
      * stays untouched. Only the TLS source is replaced with owned fixture data. */
     origin_test_code=VirtualAlloc(NULL,4096,MEM_COMMIT|MEM_RESERVE,PAGE_READWRITE);assert(origin_test_code);unsigned n=0;
     const unsigned char post_entry[]={0x57,0x48,0x83,0xec,0x30,0x48,0x89,0x5c,0x24,0x40,0x48,0x89,0x74,0x24,0x48,0x49,0xbb};
-    memcpy(origin_test_code,post_entry,sizeof(post_entry));n=sizeof(post_entry);emit_address(origin_test_code,&n,(uintptr_t)(image+0x1abb07));
+    memcpy(origin_test_code,post_entry,sizeof(post_entry));n=sizeof(post_entry);emit_address(origin_test_code,&n,(uintptr_t)(X4P(0x1abb07)));
     memcpy(origin_test_code+n,(unsigned char[]){0x41,0xff,0xe3},3);
     unsigned char *d=origin_test_code+128;n=0;
     const unsigned char delivery_entry[]={0x4c,0x8b,0x54,0x24,0x28,0x48,0x83,0xec,0x28,0x4c,0x89,0x54,0x24,0x20,0x48,0x8b,0x01,0x49,0xbb};
-    memcpy(d,delivery_entry,sizeof(delivery_entry));n=sizeof(delivery_entry);emit_address(d,&n,(uintptr_t)(image+0x99c5ad));memcpy(d+n,(unsigned char[]){0x41,0xff,0xe3},3);
+    memcpy(d,delivery_entry,sizeof(delivery_entry));n=sizeof(delivery_entry);emit_address(d,&n,(uintptr_t)(X4P(0x99c5ad)));memcpy(d+n,(unsigned char[]){0x41,0xff,0xe3},3);
     origin_test_invoke=(origin_test_adapter_fn)d;
     /* Test nearstub must itself lie within rel32 of the owned image. Use a
      * private image subpage, never modify the published production thunk. */
-    origin_emit(image+0x5000000,(void*)origin_test_post_wrapper);
-    memcpy(image+PORIGIN_WORD,origin_test_word,16); /* owned synthetic site only */
-    assert(origin_encode(&origin_original_word,&origin_patched_word,image+PORIGIN_WORD,image+0x5000000));
-    memcpy(image+PORIGIN_WORD,&origin_patched_word,16);origin_patched_slot=(uint64_t)(uintptr_t)origin_test_delivery_wrapper;
-    *(uint64_t*)(image+PORIGIN_SLOT)=origin_patched_slot;
-    memcpy(image+0x99c5ad,origin_test_indirect,3);memcpy(image+0x99c5b0,(unsigned char[]){0x48,0x83,0xc4,0x28,0xc3},5);
-    *(void**)(image+0x2b329a8+0x20)=image+0x998700;*(void**)(image+0x2b329a8+0x10c8)=image+0x706cc0;
-    origin_test_native_jump(image+0x99a3f0,(void*)origin_test_native_post,&origin_test_post_alignment);
-    origin_test_native_jump(image+0x706cc0,(void*)origin_test_native_delivery,&origin_test_delivery_alignment);
+    origin_emit(X4P(0x5000000),(void*)origin_test_post_wrapper);
+    memcpy(X4P(PORIGIN_WORD),origin_test_word,16); /* owned synthetic site only */
+    assert(origin_encode(&origin_original_word,&origin_patched_word,X4P(PORIGIN_WORD),X4P(0x5000000)));
+    memcpy(X4P(PORIGIN_WORD),&origin_patched_word,16);origin_patched_slot=(uint64_t)(uintptr_t)origin_test_delivery_wrapper;
+    *(uint64_t*)(X4P(PORIGIN_SLOT))=origin_patched_slot;
+    memcpy(X4P(0x99c5ad),origin_test_indirect,3);memcpy(X4P(0x99c5b0),(unsigned char[]){0x48,0x83,0xc4,0x28,0xc3},5);
+    *(void**)(X4P(0x2b329a8)+0x20)=X4P(0x998700);*(void**)(X4P(0x2b329a8)+0x10c8)=X4P(0x706cc0);
+    origin_test_native_jump(X4P(0x99a3f0),(void*)origin_test_native_post,&origin_test_post_alignment);
+    origin_test_native_jump(X4P(0x706cc0),(void*)origin_test_native_delivery,&origin_test_delivery_alignment);
     DWORD ignored;assert(VirtualProtect(origin_test_code,4096,PAGE_EXECUTE_READ,&ignored));
     const unsigned pages[]={0x1ab000,0x99a000,0x99c000,0x998000,0x152000,0x706000,0x5000000};
-    for(unsigned i=0;i<sizeof(pages)/sizeof(*pages);i++) assert(VirtualProtect(image+pages[i],4096,PAGE_EXECUTE_READWRITE,&ignored));
+    for(unsigned i=0;i<sizeof(pages)/sizeof(*pages);i++) assert(VirtualProtect(X4P(pages[i]),4096,PAGE_EXECUTE_READWRITE,&ignored));
     FlushInstructionCache(GetCurrentProcess(),image,0x6fa9000);FlushInstructionCache(GetCurrentProcess(),origin_test_code,4096);
 }
 static void test_origin_forwarding(void) {
@@ -158,7 +158,7 @@ static void test_origin_forwarding(void) {
         assert(origin_ledger.tickets[0].controller_after==(uintptr_t)next_controller && !world_trace_watch_count && !world_queue_count);
         origin_test_api_setup();assert(lua_player_origin_ticket(NULL)==1 && origin_test_nil==1 && !origin_ticket_rows);
         origin_restore();assert(!origin_sites && porigin_complete(&origin_ledger) && !origin_restore_open && origin_calls==origin_returns);
-        assert(!memcmp(image+PORIGIN_WORD,origin_test_word,16) && *(void**)(image+PORIGIN_SLOT)==image+0x152870);
+        assert(!memcmp(X4P(PORIGIN_WORD),origin_test_word,16) && *(void**)(X4P(PORIGIN_SLOT))==X4P(0x152870));
         const char *export_path=getenv("X4LAN_ORIGIN_TEST_LOG");
         if(!immediate && export_path) {origin_test_export=fopen(export_path,"w");assert(origin_test_export);}
         assert(lua_player_origin_ticket(NULL)==1 && origin_ticket_rows==1 && strstr(origin_test_text,"due=403e028f5c28f5c3"));
@@ -192,20 +192,20 @@ static void test_origin_guards(void) {
         if(fault==5) *(void**)(old_controller+0x40)=agent+16;
         if(fault==6) native_tls[0x10]=0;
         if(fault==7) *(double*)(native_tls+0x300)=NAN;
-        if(fault==8) *(void**)origin_test_event=image+0x2a85270;
+        if(fault==8) *(void**)origin_test_event=X4P(0x2a85270);
         if(fault==9) *(uint64_t*)(origin_test_event+8)=1;
         if(fault==10) agent[0xf79]=0;
-        if(fault==11) *(void**)old_controller=image+0x2c51158;
+        if(fault==11) *(void**)old_controller=X4P(0x2c51158);
         assert(!origin_capture(origin_test_teb,PO_POST,&a,&s));origin_restore();assert(!origin_sites);
     }
     origin_test_reset();origin_test_install();stats.issued=121;assert(!origin_window());stats.issued=30;boot_phase=2;assert(!origin_window());
     origin_restore();stats.active=1;assert(!origin_configure_transaction(origin_test_token,strlen(origin_test_token),origin_test_prepare,origin_swap));
     origin_test_reset();origin_test_install();unsigned char foreign[16];memcpy(foreign,&origin_patched_word,16);foreign[0]^=1;
-    memcpy(image+PORIGIN_WORD,foreign,16);origin_restore();assert(origin_sites==1 && origin_failures && !memcmp(image+PORIGIN_WORD,foreign,16));
-    memcpy(image+PORIGIN_WORD,&origin_patched_word,16);origin_restore();assert(!origin_sites);
-    origin_test_reset();origin_test_install();*(uint64_t*)(image+PORIGIN_SLOT)=0x12345678;
-    origin_restore();assert(origin_sites==2 && origin_failures && *(uint64_t*)(image+PORIGIN_SLOT)==0x12345678);
-    *(uint64_t*)(image+PORIGIN_SLOT)=origin_patched_slot;origin_restore();assert(!origin_sites);
+    memcpy(X4P(PORIGIN_WORD),foreign,16);origin_restore();assert(origin_sites==1 && origin_failures && !memcmp(X4P(PORIGIN_WORD),foreign,16));
+    memcpy(X4P(PORIGIN_WORD),&origin_patched_word,16);origin_restore();assert(!origin_sites);
+    origin_test_reset();origin_test_install();*(uint64_t*)(X4P(PORIGIN_SLOT))=0x12345678;
+    origin_restore();assert(origin_sites==2 && origin_failures && *(uint64_t*)(X4P(PORIGIN_SLOT))==0x12345678);
+    *(uint64_t*)(X4P(PORIGIN_SLOT))=origin_patched_slot;origin_restore();assert(!origin_sites);
     uint64_t player,ship;unsigned first,last;
     const char *invalid[]={"1|0000000000011e12|0000000000176a13|01|120","1|0000000000011e12|0000000000176a13|+1|120",
         "1|0000000000011e12|0000000000176a13|1|121","1|0000000000011e12|0000000000176a13|2|1",

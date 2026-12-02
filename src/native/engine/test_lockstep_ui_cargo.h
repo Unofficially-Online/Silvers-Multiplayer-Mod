@@ -48,15 +48,15 @@ static void test_ui_cargo(void) {
     ui_thread=GetCurrentThreadId()+1;assert(!uic_arm(UIC_BLOCK));ui_thread=GetCurrentThreadId();
     /* Site CAS, ownership and restore on the plain image. */
     unsigned char *saved_page=uic_page;uic_page=uic_alloc_page();assert(uic_page);
-    for(unsigned i=0;i<UIC_SITES;i++) {image[uic_sites[i].rva]=0xe8;int32_t d=uic_rel(i,image+UIC_TARGET);memcpy(image+uic_sites[i].rva+1,&d,4);assert(uic_state(i)==0);}
+    for(unsigned i=0;i<UIC_SITES;i++) {X4P(uic_sites[i].rva)[0]=0xe8;int32_t d=uic_rel(i,X4P(UIC_TARGET));memcpy(X4P(uic_sites[i].rva)+1,&d,4);assert(uic_state(i)==0);}
     DWORD old,ignored;assert(VirtualProtect(uic_page,0x1000,PAGE_READWRITE,&old));
     for(unsigned i=0;i<UIC_SITES;i++) uic_write_stub(uic_page+UIC_STUB*i,i);
     assert(VirtualProtect(uic_page,0x1000,PAGE_EXECUTE_READ,&ignored));
-    for(unsigned i=0;i<UIC_SITES;i++) {assert(uic_cas(i,uic_rel(i,image+UIC_TARGET),uic_rel(i,uic_page+UIC_STUB*i)) && uic_state(i)==1);uic_done|=1u<<i;}
+    for(unsigned i=0;i<UIC_SITES;i++) {assert(uic_cas(i,uic_rel(i,X4P(UIC_TARGET)),uic_rel(i,uic_page+UIC_STUB*i)) && uic_state(i)==1);uic_done|=1u<<i;}
     uic_installed=1;uic_mode=UIC_BLOCK;assert(uic_owned());
-    image[uic_sites[4].rva+3]^=1;assert(uic_state(4)<0 && !uic_owned());image[uic_sites[4].rva+3]^=1;assert(uic_owned());
+    X4P(uic_sites[4].rva+3)[0]^=1;assert(uic_state(4)<0 && !uic_owned());X4P(uic_sites[4].rva+3)[0]^=1;assert(uic_owned());
     uic_restore();assert(!uic_installed && uic_restored && !uic_done && uic_mode==UIC_OFF);
-    for(unsigned i=0;i<UIC_SITES;i++) {assert(uic_state(i)==0);memset(image+uic_sites[i].rva,0,5);}
+    for(unsigned i=0;i<UIC_SITES;i++) {assert(uic_state(i)==0);memset(X4P(uic_sites[i].rva),0,5);}
     VirtualFree(uic_page,0,MEM_RELEASE);uic_page=saved_page;
     uic_restored=0;uic_stage="idle";uic_update=NULL;
     VirtualFree(uic_ring,0,MEM_RELEASE);uic_ring=saved_ring;uic_rows=0;
@@ -74,7 +74,7 @@ static void test_ui_cargo_native_image(const char *path) {
         IMAGE_SECTION_HEADER section;assert(fread(&section,1,sizeof(section),file)==sizeof(section));long next=ftell(file);
         if(section.SizeOfRawData) {
             assert(!fseek(file,section.PointerToRawData,SEEK_SET));
-            assert(fread(image+section.VirtualAddress,1,section.SizeOfRawData,file)==section.SizeOfRawData);
+            assert(fread((image+section.VirtualAddress),1,section.SizeOfRawData,file)==section.SizeOfRawData);
         }
         assert(!fseek(file,next,SEEK_SET));
     }
@@ -83,14 +83,14 @@ static void test_ui_cargo_native_image(const char *path) {
     assert(uic_pins());
     /* Every site: E8 to 0x41a910 with force 0 (xor r8d, r8d before it) and the game time from TLS+0x300 in xmm1. */
     for(unsigned i=0;i<UIC_SITES;i++) {
-        const unsigned char *s=image+uic_sites[i].rva;assert(uic_state(i)==0);int found=0;
+        const unsigned char *s=X4P(uic_sites[i].rva);assert(uic_state(i)==0);int found=0;
         for(unsigned k=1;k<=0x10;k++) found|=!memcmp(s-k,"\x45\x33\xc0",3);
         assert(found);
     }
     /* 0x41a910: rcx container, xmm1 time; +0xa18 the time it was last brought to (returns when not newer). */
-    assert(!memcmp(image+0x41a95c,"\xf2\x0f\x10\x81\x18\x0a\x00\x00",8) && !memcmp(image+0x41a975,"\xf2\x44\x0f\x11\x91\x18\x0a\x00\x00",9));
-    image[UIC_TARGET+0x20]^=1;assert(!uic_pins());image[UIC_TARGET+0x20]^=1;
-    image[uic_sites[7].rva-4]^=1;assert(!uic_pins());image[uic_sites[7].rva-4]^=1;
+    assert(!memcmp(X4P(0x41a95c),"\xf2\x0f\x10\x81\x18\x0a\x00\x00",8) && !memcmp(X4P(0x41a975),"\xf2\x44\x0f\x11\x91\x18\x0a\x00\x00",9));
+    X4P(UIC_TARGET+0x20)[0]^=1;assert(!uic_pins());X4P(UIC_TARGET+0x20)[0]^=1;
+    X4P(uic_sites[7].rva-4)[0]^=1;assert(!uic_pins());X4P(uic_sites[7].rva-4)[0]^=1;
     assert(uic_pins());
     uic_page=saved_page;
     assert(VirtualFree(image,0,MEM_RELEASE));image=prior;

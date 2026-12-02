@@ -59,13 +59,13 @@ static void test_weapon_fire(void) {
     stats.issued=1;assert(!wfire_arm());stats.issued=0;boot_phase=2;assert(!wfire_arm());boot_phase=0;
     ui_thread=GetCurrentThreadId()+1;assert(!wfire_arm());ui_thread=GetCurrentThreadId();
     /* Entry swap by CAS, ownership, restore (the plain image's entries). */
-    for(unsigned i=0;i<WFIRE_ENTRIES;i++) *(void**)(image+wfire_entries[i])=(void*)(image+WFIRE_FN);
-    wfire_swapped=0;for(unsigned i=0;i<WFIRE_ENTRIES;i++) {assert(wfire_swap(i,image+WFIRE_FN,(void*)wfire_shot));wfire_swapped|=1u<<i;}
+    for(unsigned i=0;i<WFIRE_ENTRIES;i++) *(void**)(X4P(wfire_entries[i]))=(void*)(X4P(WFIRE_FN));
+    wfire_swapped=0;for(unsigned i=0;i<WFIRE_ENTRIES;i++) {assert(wfire_swap(i,X4P(WFIRE_FN),(void*)wfire_shot));wfire_swapped|=1u<<i;}
     wfire_installed=1;assert(wfire_owned());
-    *(void**)(image+wfire_entries[1])=(void*)0x1234;assert(!wfire_owned());*(void**)(image+wfire_entries[1])=(void*)wfire_shot;
+    *(void**)(X4P(wfire_entries[1]))=(void*)0x1234;assert(!wfire_owned());*(void**)(X4P(wfire_entries[1]))=(void*)wfire_shot;
     char out[512];assert(wfire_status(out,sizeof(out))>0 && strstr(out,"installed=1 ") && strstr(out," unmapped=1 "));
     wfire_restore();assert(!wfire_installed && wfire_restored && !wfire_swapped);
-    for(unsigned i=0;i<WFIRE_ENTRIES;i++) {assert(*(void**)(image+wfire_entries[i])==(void*)(image+WFIRE_FN));*(void**)(image+wfire_entries[i])=NULL;}
+    for(unsigned i=0;i<WFIRE_ENTRIES;i++) {assert(*(void**)(X4P(wfire_entries[i]))==(void*)(X4P(WFIRE_FN)));*(void**)(X4P(wfire_entries[i]))=NULL;}
     wfire_restored=0;wfire_stage="idle";wfire_keyed=wfire_unmapped=wfire_frame_keyed=0;wfire_tick=UINT64_MAX;
     VirtualFree(world_identities,0,MEM_RELEASE);world_identities=prior;world_identity_count=prior_count;world_identity_sealed=prior_sealed;
     world_identity_installed=saved_ids;
@@ -81,20 +81,20 @@ static void test_weapon_fire_native_image(const char *path) {
         IMAGE_SECTION_HEADER section;assert(fread(&section,1,sizeof(section),file)==sizeof(section));long next=ftell(file);
         if(section.SizeOfRawData) {
             assert(!fseek(file,section.PointerToRawData,SEEK_SET));
-            assert(fread(image+section.VirtualAddress,1,section.SizeOfRawData,file)==section.SizeOfRawData);
+            assert(fread((image+section.VirtualAddress),1,section.SizeOfRawData,file)==section.SizeOfRawData);
         }
         assert(!fseek(file,next,SEEK_SET));
     }
     fclose(file);
     /* The pinned fire virtual and the fire loop's slot-998 call (mov r10,[rax+0x1f30]; call r10). */
     assert(wfire_pins());
-    assert(!memcmp(image+0x818141,"\x4c\x8b\x90\x30\x1f\x00\x00",7) && !memcmp(image+0x818190,"\x41\xff\xd2",3) && 998*8==0x1f30);
+    assert(!memcmp(X4P(0x818141),"\x4c\x8b\x90\x30\x1f\x00\x00",7) && !memcmp(X4P(0x818190),"\x41\xff\xd2",3) && 998*8==0x1f30);
     /* The slot-998 entries in .rdata are relocated absolute addresses of 0x8185b0 (preferred base 0x140000000). */
-    for(unsigned i=0;i<WFIRE_ENTRIES;i++) assert(*(uint64_t*)(image+wfire_entries[i])==0x140000000ULL+WFIRE_FN);
+    for(unsigned i=0;i<WFIRE_ENTRIES;i++) assert(*(uint64_t*)(X4P(wfire_entries[i]))==0x140000000ULL+x4_rva(WFIRE_FN));
     /* The jitter is the shot's first draw: FloatState on TLS+0x318. */
-    assert(!memcmp(image+0x8186aa,"\xb9\x18\x03\x00\x00",5) && image[0x8186b2]==0xe8 && 0x8186b7u+*(int32_t*)(image+0x8186b3)==0x14ddc90u);
-    image[WFIRE_FN+0x40]^=1;assert(!wfire_pins());image[WFIRE_FN+0x40]^=1;
-    image[0x818150]^=1;assert(!wfire_pins());image[0x818150]^=1;
+    assert(!memcmp(X4P(0x8186aa),"\xb9\x18\x03\x00\x00",5) && X4P(0x8186b2)[0]==0xe8 && X4REL(0x8186b7u,*(int32_t*)(X4P(0x8186b3)))==0x14ddc90u);
+    X4P(WFIRE_FN+0x40)[0]^=1;assert(!wfire_pins());X4P(WFIRE_FN+0x40)[0]^=1;
+    X4P(0x818150)[0]^=1;assert(!wfire_pins());X4P(0x818150)[0]^=1;
     assert(VirtualFree(image,0,MEM_RELEASE));image=prior;
     puts("weapon fire native pins, slot-998 dispatch, entries and jitter draw verified");
 }

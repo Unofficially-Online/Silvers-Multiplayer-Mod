@@ -257,20 +257,20 @@ static void test_ui_trade_native_image(const char *path) {
     {unsigned covered=0;for(unsigned i=0;i<UIGUARD_ENTRIES;i++) if(uiguard_table[i].covered&UIREP_FAMILY_TRADE) {assert(uiguard_table[i].group==UIGUARD_G_TRADE);++covered;}
      assert(covered==UITRADE_HOOKS+UITRADE_LUA_NAMES);}
     /* The money walk's functions and the ship's owner slot, tampered: refused. */
-    image[0x288080u+0x40]^=1;uitrade_pins_checked=0;assert(!uitrade_pins() && pin_failed_rva==0x288080u);image[0x288080u+0x40]^=1;
-    {unsigned char *slot=image+UITRADE_SHIP_VTABLE+8u*UITRADE_OWNER_SLOT;slot[0]^=8;uitrade_pins_checked=0;assert(!uitrade_pins() && pin_failed_rva==UITRADE_SHIP_VTABLE);slot[0]^=8;}
+    X4P(0x288080u+0x40)[0]^=1;uitrade_pins_checked=0;assert(!uitrade_pins() && pin_failed_rva==0x288080u);X4P(0x288080u+0x40)[0]^=1;
+    {unsigned char *slot=X4P(UITRADE_SHIP_VTABLE)+8u*UITRADE_OWNER_SLOT;slot[0]^=8;uitrade_pins_checked=0;assert(!uitrade_pins() && pin_failed_rva==UITRADE_SHIP_VTABLE);slot[0]^=8;}
     uitrade_pins_checked=0;assert(uitrade_pins());
     /* A whole install on the real bytes, every patch at its stub, and back. */
     for(unsigned i=0;i<UITRADE_HOOKS;i++) uitrade_tramp[i]=NULL;
     uitrade_installed=0;uitrade_page=NULL;
     assert(uitrade_install() && uitrade_intact());
     for(unsigned i=0;i<UITRADE_HOOKS;i++) {
-        int32_t rel=0;memcpy(&rel,image+uitrade_entry[i]->rva+1,4);
-        assert(image[uitrade_entry[i]->rva]==0xe9 && image+uitrade_entry[i]->rva+5+rel==uitrade_stride(i)+UITRADE_STUB);
+        int32_t rel=0;memcpy(&rel,X4P(uitrade_entry[i]->rva)+1,4);
+        assert(X4P(uitrade_entry[i]->rva)[0]==0xe9 && X4P(uitrade_entry[i]->rva)+5+rel==uitrade_stride(i)+UITRADE_STUB);
         assert(!memcmp(uitrade_stride(i),uitrade_entry[i]->bytes,uitrade_entry[i]->prefix));
     }
     uitrade_uninstall();assert(!uitrade_installed && uitrade_restored);
-    for(unsigned i=0;i<UITRADE_HOOKS;i++) assert(!memcmp(image+uitrade_entry[i]->rva,uitrade_entry[i]->bytes,uitrade_entry[i]->prefix));
+    for(unsigned i=0;i<UITRADE_HOOKS;i++) assert(!memcmp(X4P(uitrade_entry[i]->rva),uitrade_entry[i]->bytes,uitrade_entry[i]->prefix));
     if(uitrade_page) {VirtualFree(uitrade_page,0,MEM_RELEASE);uitrade_page=NULL;}
     for(unsigned i=0;i<UITRADE_HOOKS;i++) uitrade_tramp[i]=NULL;
     uitrade_pins_checked=0;uiguard_tab=saved_tab;uiguard_count=saved_count;

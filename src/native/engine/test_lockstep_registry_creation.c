@@ -29,7 +29,7 @@ static void rc_reset(void) {
     CHECK(creation_rng_keys[0]==0x8b34a17d4ae84a2fULL&&creation_rng_keys[1]==0x5311c417920e6e36ULL);
     CHECK(registry_reserve(0x500000003ULL,CREATION_RNG_MACRO,strlen(CREATION_RNG_MACRO),"player",6,5)==15);
     boot_phase=3;stats.issued=6;creation_md_note(1,1,1,registry_md_next_order(),6,0x500000003ULL,1,1,0,ui_thread,31);
-    *(void**)(image+0x6cf1500)=rc_map;rc_lookup_calls=rc_lookup_mode=0;
+    *(void**)(X4P(0x6cf1500))=rc_map;rc_lookup_calls=rc_lookup_mode=0;
     memset(rc_context,0,sizeof(rc_context));memset(rc_exec,0,sizeof(rc_exec));memset(rc_script,0,sizeof(rc_script));
     *(void**)(rc_context+0x120)=object;*(void**)(rc_context+0x130)=rc_exec;*(void**)(rc_context+0xd8)=rc_script;
     memcpy(rc_script+0x10,"orders.base",12);*(uint64_t*)(rc_script+0x20)=11;*(uint64_t*)(rc_script+0x28)=15;
@@ -43,7 +43,7 @@ static void *rc_find(void *map,uint64_t runtime,unsigned flags) {
     if(rc_lookup_mode==1)return NULL;
     if(rc_lookup_mode==2)return owner;
     if(rc_lookup_mode==3&&rc_lookup_calls==2)*(void**)(object+0x348)=macro;
-    if(rc_lookup_mode==4&&rc_lookup_calls==2)*(void**)(image+0x6cf1500)=owner;
+    if(rc_lookup_mode==4&&rc_lookup_calls==2)*(void**)(X4P(0x6cf1500))=owner;
     if(rc_lookup_mode==5)registry_creation_stop();
     if(rc_lookup_mode==6)RaiseException(0xe0427777,0,0,NULL);
     if(rc_lookup_mode==7 && rc_lookup_calls==1)*(uint64_t*)(object+8)^=1ULL<<63;
@@ -91,7 +91,7 @@ static void rc_identity_tests(void) {
 }
 static void rc_operations(void) {
     rc_reset();rc_begin();registry_creation_trace_using(rc_pilot_index,0,rc_find,rc_map);
-    registry_origin_scope parent,child;registry_origin_enter(&parent,REGISTRY_ORIGIN_AI,(uintptr_t)(image+0x106e3fb),rc_exec,rc_context,NULL,0,0,0,tls,(uint64_t*)(tls+0x318));
+    registry_origin_scope parent,child;registry_origin_enter(&parent,REGISTRY_ORIGIN_AI,(uintptr_t)(X4P(0x106e3fb)),rc_exec,rc_context,NULL,0,0,0,tls,(uint64_t*)(tls+0x318));
     registry_record_update(object,*(uint64_t*)(object+8),REGISTRY_AI);
     registry_pending_update old=registry_pending[0];unsigned before=registry_creation_operation_count;
     for(unsigned kind=1;kind<=17;kind++)registry_record_update(object,*(uint64_t*)(object+8),kind);
@@ -120,10 +120,10 @@ static void rc_scope_schedules(void) {
     for(unsigned source=1;source<=4;source++)for(unsigned abnormal=0;abnormal<=1;abnormal++) {
         rc_reset();rc_begin();registry_creation_trace_using(rc_pilot_index,0,rc_find,rc_map);
         registry_origin_scope parent,child,sibling;unsigned original_calls=0,caught=0;
-        registry_origin_enter(&parent,REGISTRY_ORIGIN_AI,(uintptr_t)(image+0x106e3fb),rc_exec,rc_context,NULL,0,0,0,tls,(uint64_t*)(tls+0x318));
+        registry_origin_enter(&parent,REGISTRY_ORIGIN_AI,(uintptr_t)(X4P(0x106e3fb)),rc_exec,rc_context,NULL,0,0,0,tls,(uint64_t*)(tls+0x318));
         registry_record_update(object,*(uint64_t*)(object+8),REGISTRY_AI);
         __try {
-            registry_origin_enter(&child,source,(uintptr_t)(image+(source==2?0x1066dc6:0x106e3fb)),rc_exec,rc_context,rc_script,0,4,1,tls,(uint64_t*)(tls+0x318));
+            registry_origin_enter(&child,source,(uintptr_t)(X4P((source==2?0x1066dc6:0x106e3fb))),rc_exec,rc_context,rc_script,0,4,1,tls,(uint64_t*)(tls+0x318));
             __try {
                 registry_record_update(object,*(uint64_t*)(object+8),REGISTRY_AI);
                 registry_record_update(object,*(uint64_t*)(object+8),REGISTRY_AI);++original_calls;
@@ -160,14 +160,14 @@ static void rc_filter_tests(void) {
     const unsigned sites[]={0xceda1,0xcedcb,0xcedd8,0xcedfc};
     for(unsigned i=0;i<4;i++) {
         record.ExceptionCode=EXCEPTION_ACCESS_VIOLATION;record.NumberParameters=2;record.ExceptionInformation[0]=0;
-        record.ExceptionAddress=image+sites[i];context.Rip=(uintptr_t)record.ExceptionAddress;
+        record.ExceptionAddress=X4P(sites[i]);context.Rip=(uintptr_t)record.ExceptionAddress;
         CHECK(registry_creation_query_filter(&p)==EXCEPTION_EXECUTE_HANDLER);
         for(unsigned mode=1;mode<=8;mode++){record.ExceptionInformation[0]=mode;CHECK(registry_creation_query_filter(&p)==EXCEPTION_CONTINUE_SEARCH);}
         record.ExceptionInformation[0]=0;context.Rip++;CHECK(registry_creation_query_filter(&p)==EXCEPTION_CONTINUE_SEARCH);context.Rip--;
         const DWORD codes[]={EXCEPTION_STACK_OVERFLOW,0xe06d7363,0xe0427777,EXCEPTION_ILLEGAL_INSTRUCTION};
         for(unsigned n=0;n<4;n++){record.ExceptionCode=codes[n];CHECK(registry_creation_query_filter(&p)==EXCEPTION_CONTINUE_SEARCH);}
     }
-    record.ExceptionCode=EXCEPTION_ACCESS_VIOLATION;record.ExceptionAddress=image+0xcee1a;context.Rip=(uintptr_t)record.ExceptionAddress;
+    record.ExceptionCode=EXCEPTION_ACCESS_VIOLATION;record.ExceptionAddress=X4P(0xcee1a);context.Rip=(uintptr_t)record.ExceptionAddress;
     CHECK(registry_creation_query_filter(&p)==EXCEPTION_CONTINUE_SEARCH);
 }
 static unsigned rc_lua_mode,rc_lua_pushes;static double rc_lua_value;
@@ -180,7 +180,7 @@ static void rc_lua_number(lua_State *state,double value){(void)state;++rc_lua_pu
 static void rc_configuration(void) {
     rc_clear();reset_before_activity();creation_rng_started=0;
     strcpy(initial_state_digest,"91b30261372f883f52286bd23a19ccbabd2c03b60b7d6627de662c731af6bf85");
-    image[0xcedfc]^=1;CHECK(!rc_config()&&!registry_creation_configured);image[0xcedfc]^=1;
+    X4P(0xcedfc)[0]^=1;CHECK(!rc_config()&&!registry_creation_configured);X4P(0xcedfc)[0]^=1;
     p_lua_tolstring=rc_lua_input;p_lua_pushnumber=rc_lua_number;p_lua_pushlstring=ack_lua_push;
     rc_lua_mode=0;rc_lua_pushes=0;CHECK(lua_registry_creation_config(NULL)==1&&rc_lua_pushes==1&&rc_lua_value==1);
     rc_lua_mode=1;ack_push_count=0;CHECK(lua_creation_rng_config(NULL)==2&&ack_push_count==2);
@@ -209,45 +209,45 @@ static LONG CALLBACK rc_fault_inject(EXCEPTION_POINTERS *p) {
     *(unsigned char*)rc_fault_site=rc_fault_byte;
     CHECK(FlushInstructionCache(GetCurrentProcess(),(void*)rc_fault_site,1));
     p->ContextRecord->Rip=rc_fault_site;
-    if(rc_fault_site==(uintptr_t)(image+0xceda1))p->ContextRecord->Rcx=0;
+    if(rc_fault_site==(uintptr_t)(X4P(0xceda1)))p->ContextRecord->Rcx=0;
     else p->ContextRecord->Rdx=0;
     ++rc_fault_injected;return EXCEPTION_CONTINUE_EXECUTION;
 }
 static void rc_native_faults(void) {
     const unsigned char unwind[]={1,5,2,0,5,0x34,1,0};
-    CHECK(hash_ok(image+0xced70,184,"3209f7be0616de6d0ecc20ce3cfd82fd16d0524c09635d86995210598b0a5f36"));
-    CHECK(!memcmp(image+0x2d86450,unwind,sizeof(unwind)));
+    CHECK(hash_ok(X4P(0xced70),184,"3209f7be0616de6d0ecc20ce3cfd82fd16d0524c09635d86995210598b0a5f36"));
+    CHECK(!memcmp(X4P(0x2d86450),unwind,sizeof(unwind)));
     RUNTIME_FUNCTION entry={0xced70,0xcee28,0x2d86450};
     CHECK(RtlAddFunctionTable(&entry,1,(DWORD64)(uintptr_t)image));
-    DWORD protection;CHECK(VirtualProtect(image+0xce000,4096,PAGE_EXECUTE_READWRITE,&protection));
+    DWORD protection;CHECK(VirtualProtect(X4P(0xce000),4096,PAGE_EXECUTE_READWRITE,&protection));
     void *handler=AddVectoredExceptionHandler(1,rc_fault_inject);CHECK(handler);
     unsigned char table[32]={0};memset(rc_map,0,sizeof(rc_map));*(void**)(rc_map+0x58)=table;
     *(void**)table=object;*(uint32_t*)(table+0x1c)=5u<<16;*(uint16_t*)(table+0x18)=0;
     const unsigned sites[]={0xceda1,0xcedcb,0xcedd8,0xcedfc};
     for(unsigned i=0;i<4;i++) {
-        rc_fault_site=(uintptr_t)(image+sites[i]);rc_fault_byte=*(unsigned char*)rc_fault_site;
+        rc_fault_site=(uintptr_t)(X4P(sites[i]));rc_fault_byte=*(unsigned char*)rc_fault_site;
         *(unsigned char*)rc_fault_site=0xcc;CHECK(FlushInstructionCache(GetCurrentProcess(),(void*)rc_fault_site,1));
         register uintptr_t guard __asm__("rbx")=0xa123b456c789d012ULL;
         __asm__ volatile("" : "+r"(guard));unsigned fault=0;rc_fault_injected=0;
-        void *result=registry_creation_query((snapshot_find_fn)(image+0xced70),rc_map,1,&fault);
+        void *result=registry_creation_query((snapshot_find_fn)(X4P(0xced70)),rc_map,1,&fault);
         __asm__ volatile("" : "+r"(guard));
         CHECK(!result&&fault==1&&rc_fault_injected==1&&guard==0xa123b456c789d012ULL);
         CHECK(*(unsigned char*)rc_fault_site==rc_fault_byte);
         *(unsigned char*)rc_fault_site=0xcc;CHECK(FlushInstructionCache(GetCurrentProcess(),(void*)rc_fault_site,1));
-        *(void**)(image+0x6cf1500)=rc_map;creation_token token={0};token.object=1;token.runtime=1;token.true_owner=1;
+        *(void**)(X4P(0x6cf1500))=rc_map;creation_token token={0};token.object=1;token.runtime=1;token.true_owner=1;
         registry_creation_identity_record row={0};
-        registry_creation_identity_read(&row,&token,(snapshot_find_fn)(image+0xced70),rc_map);
+        registry_creation_identity_read(&row,&token,(snapshot_find_fn)(X4P(0xced70)),rc_map);
         CHECK(row.lookup==5&&(row.error&RC_LOOKUP)&&!row.presence.recorded&&!row.map_after&&!row.lookup_second);
     }
-    unsigned fault=0;CHECK(registry_creation_query((snapshot_find_fn)(image+0xced70),rc_map,1,&fault)==object&&!fault);
+    unsigned fault=0;CHECK(registry_creation_query((snapshot_find_fn)(X4P(0xced70)),rc_map,1,&fault)==object&&!fault);
     CHECK(RemoveVectoredExceptionHandler(handler));CHECK(RtlDeleteFunctionTable(&entry));
-    CHECK(VirtualProtect(image+0xce000,4096,protection,&protection));
+    CHECK(VirtualProtect(X4P(0xce000),4096,protection,&protection));
 }
 static void rc_lifecycle(void) {
     rc_reset();*(uint64_t*)(object+8)=0x2000001;
     unsigned char table[32]={0};*(void**)(rc_map+0x58)=table;*(void**)table=object;
     *(uint32_t*)(table+0x1c)=5u<<16;*(uint16_t*)(table+0x18)=1;
-    DWORD protection;CHECK(VirtualProtect(image+0xce000,4096,PAGE_EXECUTE_READ,&protection));
+    DWORD protection;CHECK(VirtualProtect(X4P(0xce000),4096,PAGE_EXECUTE_READ,&protection));
     rc_begin();registry_creation_trace(rc_pilot_index,0);
     CHECK(registry_creation_identity_admitted&&registry_creation_identities[0].lookup==2);
     creation_leave_context(rc_pilot_index,0,1,tls);creation_leave_context(rc_init_index,0,0,tls);
@@ -255,11 +255,11 @@ static void rc_lifecycle(void) {
     CHECK(registry_creation_identity_count==3&&!registry_creation_failures);
     prepare_b();uint64_t nav[]={(uintptr_t)controller,(uintptr_t)object,(uintptr_t)fixed,0,1,0};
     unsigned ni=enter(CREATION_NAVIGATION,nav,6);CHECK(ni);
-    *(void**)controller=image+0x2c51158;*(void**)(controller+0x28)=object;*(unsigned*)(controller+0xc8)=2;
+    *(void**)controller=X4P(0x2c51158);*(void**)(controller+0x28)=object;*(unsigned*)(controller+0xc8)=2;
     uint64_t aa[]={(uintptr_t)agent,(uintptr_t)object,0,0};unsigned ai=enter(CREATION_AGENT,aa,4);CHECK(ai);
     *(void**)(agent+0xef0)=object;*(double*)(agent+0xac0)=100.75;creation_leave_context(ai,(uintptr_t)agent,1,tls);
     *(void**)(controller+0x40)=agent;*(void**)(controller+0x30)=agent+0xad0;creation_leave_context(ni,0,0,tls);
-    registry_origin_scope parent;registry_origin_enter(&parent,REGISTRY_ORIGIN_AI,(uintptr_t)(image+0x106e3fb),rc_exec,rc_context,NULL,0,0,0,tls,(uint64_t*)(tls+0x318));
+    registry_origin_scope parent;registry_origin_enter(&parent,REGISTRY_ORIGIN_AI,(uintptr_t)(X4P(0x106e3fb)),rc_exec,rc_context,NULL,0,0,0,tls,(uint64_t*)(tls+0x318));
     registry_record_update(object,*(uint64_t*)(object+8),REGISTRY_AI);
     uint64_t setter[]={(uintptr_t)object,(uintptr_t)controller,1};unsigned si=enter(CREATION_SETTER,setter,3);CHECK(si);
     *(void**)(object+0x200)=controller;creation_leave_context(si,0,0,tls);
@@ -272,7 +272,7 @@ static void rc_lifecycle(void) {
     for(unsigned i=1;i<=4;i++)for(unsigned p=0;p<3;p++){CHECK(registry_creation_identity_format(i,p,out,sizeof(out)));printf("NATIVE_GATE REGISTRY_CREATION_IDENTITY %s\n",out);}
     CHECK(registry_creation_operation_format(1,out,sizeof(out)));printf("NATIVE_GATE REGISTRY_CREATION_OPERATION %s\n",out);
     CHECK(registry_creation_status(out,sizeof(out)));printf("NATIVE_GATE REGISTRY_CREATION_STOP %s\n",out);puts("RC_TEST_END");
-    CHECK(VirtualProtect(image+0xce000,4096,protection,&protection));
+    CHECK(VirtualProtect(X4P(0xce000),4096,protection,&protection));
 }
 __declspec(dllexport) int registry_creation_test(const char *path) {
     CHECK(creation_rng_test(path)==0);rc_identity_tests();rc_operations();rc_scope_schedules();rc_filter_tests();rc_native_faults();rc_configuration();rc_lifecycle();

@@ -23,7 +23,7 @@ static void test_fo_set(void *const *items,unsigned n) {
     test_fo_vector[0]=(uintptr_t)test_fo_buffer;test_fo_vector[1]=(uintptr_t)(test_fo_buffer+n);test_fo_vector[2]=(uintptr_t)(test_fo_buffer+n+4);
 }
 static void test_fo_run(void) {
-    find_order_process((uintptr_t)(image+FIND_ORDER_SITE+5),test_fo_vector,test_fo_reader,test_fo_lookup);
+    find_order_process((uintptr_t)(X4P(FIND_ORDER_SITE)+5),test_fo_vector,test_fo_reader,test_fo_lookup);
 }
 static unsigned test_fo_count(void) {return (unsigned)((test_fo_vector[1]-test_fo_vector[0])/8);}
 static void test_fo_reset(void) {
@@ -105,10 +105,10 @@ static void test_find_order(void) {
     test_fo_vector[1]=test_fo_vector[0]-8;test_fo_run();assert(find_order_unreadable==2 && find_order_failures==3);
     test_fo_set(a,5);test_fo_vector[1]+=4;test_fo_run();assert(find_order_unreadable==3);
     test_fo_set(a,5);test_fo_vector[2]=test_fo_vector[0];test_fo_run();assert(find_order_unreadable==4);
-    find_order_process((uintptr_t)(image+FIND_ORDER_SITE+5),NULL,test_fo_reader,test_fo_lookup);assert(find_order_unreadable==5);
+    find_order_process((uintptr_t)(X4P(FIND_ORDER_SITE)+5),NULL,test_fo_reader,test_fo_lookup);assert(find_order_unreadable==5);
     test_fo_vector[0]=(uintptr_t)test_fo_buffer;test_fo_vector[1]=test_fo_vector[2]=(uintptr_t)(test_fo_buffer+FIND_ORDER_MAX+1);
     test_fo_run();assert(find_order_oversize==1 && find_order_failures==7);
-    test_fo_set(a,5);find_order_process((uintptr_t)(image+FIND_ORDER_SITE+6),test_fo_vector,test_fo_reader,test_fo_lookup);
+    test_fo_set(a,5);find_order_process((uintptr_t)(X4P(FIND_ORDER_SITE)+6),test_fo_vector,test_fo_reader,test_fo_lookup);
     assert(find_order_foreign==1 && find_order_failures==8 && test_fo_buffer[0]==(uintptr_t)c30 && !find_order_cursor);
     /* Pass-through: inactive, stopped gate, other thread. */
     InterlockedExchange(&find_order_active,0);test_fo_run();assert(find_order_passed==1);InterlockedExchange(&find_order_active,1);
@@ -116,9 +116,9 @@ static void test_find_order(void) {
     ui_thread=GetCurrentThreadId()+1;test_fo_run();assert(find_order_threads==1 && test_fo_buffer[0]==(uintptr_t)c30);ui_thread=GetCurrentThreadId();
 
     /* Call-site CAS: only the rel32 of E8 at 0xb87ae3 changes; restore needs our value. */
-    unsigned char *saved_thunk=thunk;thunk=image+0x6000000;
-    unsigned char *site=image+FIND_ORDER_SITE;memset(site-16,0x90,48);site[0]=0xe8;
-    int32_t rel=(int32_t)((intptr_t)(image+FIND_ORDER_ASSIGN)-(intptr_t)(site+5));memcpy(site+1,&rel,4);
+    unsigned char *saved_thunk=thunk;thunk=X4P(0x6000000);
+    unsigned char *site=X4P(FIND_ORDER_SITE);memset(site-16,0x90,48);site[0]=0xe8;
+    int32_t rel=(int32_t)((intptr_t)(X4P(FIND_ORDER_ASSIGN))-(intptr_t)(site+5));memcpy(site+1,&rel,4);
     unsigned char before[48];memcpy(before,site-16,48);
     assert(find_order_prepare() && find_order_original_rel==rel);
     assert(find_order_swap(find_order_original_rel,find_order_patched_rel));find_order_installed=1;
@@ -193,7 +193,7 @@ static void test_fos_set(void *const *items,const int32_t *jumps,unsigned n) {
     test_fos_tree[4]=first?first:(uintptr_t)test_fos_tree;test_fos_tree[5]=n;
 }
 static void test_fos_run(void) {
-    find_order_space_process((uintptr_t)(image+FIND_ORDER_SPACE_SITE+5),test_fos_tree,test_fo_reader,test_fo_lookup);
+    find_order_space_process((uintptr_t)(X4P(FIND_ORDER_SPACE_SITE)+5),test_fos_tree,test_fo_reader,test_fo_lookup);
 }
 /* The store's walk: the keys and jumps it would see, in order. */
 static unsigned test_fos_walk(uintptr_t *keys,int32_t *jumps,unsigned cap) {
@@ -277,8 +277,8 @@ static void test_find_order_space(void) {
     test_fos_tree[5]=4;test_fos_run(); /* the walk goes on past count */
     assert(find_order_unreadable==2 && test_fos_walk(keys,jumps,8)==5 && keys[0]==(uintptr_t)a30);test_fos_tree[5]=5;
     test_fos_tree[5]=FIND_ORDER_SPACE_MAX+1;test_fos_run();assert(find_order_oversize==1 && find_order_failures==3);test_fos_tree[5]=5;
-    find_order_space_process((uintptr_t)(image+FIND_ORDER_SPACE_SITE+5),NULL,test_fo_reader,test_fo_lookup);assert(find_order_unreadable==3);
-    find_order_space_process((uintptr_t)(image+FIND_ORDER_SPACE_SITE+5),(unsigned char*)test_fos_tree+4,test_fo_reader,test_fo_lookup);
+    find_order_space_process((uintptr_t)(X4P(FIND_ORDER_SPACE_SITE)+5),NULL,test_fo_reader,test_fo_lookup);assert(find_order_unreadable==3);
+    find_order_space_process((uintptr_t)(X4P(FIND_ORDER_SPACE_SITE)+5),(unsigned char*)test_fos_tree+4,test_fo_reader,test_fo_lookup);
     assert(find_order_unreadable==4);
     test_fo_refuse=(uintptr_t)a10+8;test_fos_run();assert(find_order_unreadable==5 && keys[0]==(uintptr_t)a30);test_fo_refuse=0;
     test_fo_refuse=test_fos_tree[4]+0x20;test_fos_run();assert(find_order_unreadable==6);test_fo_refuse=0;
@@ -288,7 +288,7 @@ static void test_find_order_space(void) {
     assert(find_order_unreadable==7 && find_order_failures==9);top[4]=keep;
     keep=top[0];top[0]=(uintptr_t)test_fos_node[TEST_FOS_NODES-1];memset(test_fos_node[TEST_FOS_NODES-1],0,sizeof(test_fos_node[0]));
     test_fos_run();assert(find_order_unreadable==8 && find_order_failures==10);top[0]=keep; /* a broken parent link */
-    find_order_space_process((uintptr_t)(image+FIND_ORDER_SPACE_SITE+6),test_fos_tree,test_fo_reader,test_fo_lookup);
+    find_order_space_process((uintptr_t)(X4P(FIND_ORDER_SPACE_SITE)+6),test_fos_tree,test_fo_reader,test_fo_lookup);
     assert(find_order_foreign==1 && find_order_failures==11 && !find_order_cursor);
     assert(test_fos_walk(keys,jumps,8)==5 && keys[0]==(uintptr_t)a30 && jumps[0]==2);
     /* Right-only chains: climbing back from the last node takes as many steps
@@ -304,11 +304,11 @@ static void test_find_order_space(void) {
     assert(test_fos_walk(keys,jumps,8)==5 && keys[0]==(uintptr_t)a30 && find_order_space_calls==16 && find_order_cursor==1);
 
     /* Both call sites: E8 rel32 CAS each; owned needs both; restore puts both back. */
-    unsigned char *saved_thunk=thunk;thunk=image+0x6000000;
-    unsigned char *site=image+FIND_ORDER_SITE,*space=image+FIND_ORDER_SPACE_SITE;
+    unsigned char *saved_thunk=thunk;thunk=X4P(0x6000000);
+    unsigned char *site=X4P(FIND_ORDER_SITE),*space=X4P(FIND_ORDER_SPACE_SITE);
     memset(site-16,0x90,48);site[0]=0xe8;memset(space-16,0x90,48);space[0]=0xe8;
-    int32_t rel=(int32_t)((intptr_t)(image+FIND_ORDER_ASSIGN)-(intptr_t)(site+5));memcpy(site+1,&rel,4);
-    int32_t srel=(int32_t)((intptr_t)(image+FIND_ORDER_SPACE_ASSIGN)-(intptr_t)(space+5));memcpy(space+1,&srel,4);
+    int32_t rel=(int32_t)((intptr_t)(X4P(FIND_ORDER_ASSIGN))-(intptr_t)(site+5));memcpy(site+1,&rel,4);
+    int32_t srel=(int32_t)((intptr_t)(X4P(FIND_ORDER_SPACE_ASSIGN))-(intptr_t)(space+5));memcpy(space+1,&srel,4);
     unsigned char before[48],space_before[48];memcpy(before,site-16,48);memcpy(space_before,space-16,48);
     assert(find_order_prepare() && find_order_space_prepare() && find_order_space_original_rel==srel);
     assert(find_order_space_patched_rel==(int32_t)((intptr_t)(thunk+FIND_ORDER_SPACE_THUNK)-(intptr_t)(space+5)));
@@ -358,20 +358,20 @@ static void test_fo_native_image(const char *path) {
         assert(section.VirtualAddress<=nt.OptionalHeader.SizeOfImage && section.SizeOfRawData<=nt.OptionalHeader.SizeOfImage-section.VirtualAddress);
         if(section.SizeOfRawData) {
             assert(!fseek(file,section.PointerToRawData,SEEK_SET));
-            assert(fread(image+section.VirtualAddress,1,section.SizeOfRawData,file)==section.SizeOfRawData);
+            assert(fread((image+section.VirtualAddress),1,section.SizeOfRawData,file)==section.SizeOfRawData);
         }
         assert(!fseek(file,next,SEEK_SET));
     }
-    fclose(file);thunk=image+0x6f00000;
+    fclose(file);thunk=X4P(0x6f00000);
     assert(find_order_pinned() && find_order_prepare());
-    int32_t rel;memcpy(&rel,image+FIND_ORDER_SITE+1,4);
-    assert(image[FIND_ORDER_SITE]==0xe8 && FIND_ORDER_SITE+5+rel==FIND_ORDER_ASSIGN && rel==find_order_original_rel);
-    assert(!memcmp(image+FIND_ORDER_SITE-12,"\x48\x8d\x54\x24\x40\x48\x8d\x8d\xf0\x00\x00\x00",12));
+    int32_t rel;memcpy(&rel,X4P(FIND_ORDER_SITE)+1,4);
+    assert(X4P(FIND_ORDER_SITE)[0]==0xe8 && X4REL(FIND_ORDER_SITE+5,rel)==FIND_ORDER_ASSIGN && rel==find_order_original_rel);
+    assert(!memcmp(X4P(FIND_ORDER_SITE)-12,"\x48\x8d\x54\x24\x40\x48\x8d\x8d\xf0\x00\x00\x00",12));
     assert(((FIND_ORDER_SITE+1)&63)<=60);
-    void *vtable_slot=NULL;memcpy(&vtable_slot,image+0x2c0f3c8+0x18,8); /* file bytes: preferred-base VA of Execute */
-    assert((uintptr_t)vtable_slot==0x140000000ULL+FIND_ORDER_EXECUTE);
+    void *vtable_slot=NULL;memcpy(&vtable_slot,X4P(0x2c0f3c8)+0x18,8); /* file bytes: preferred-base VA of Execute */
+    assert((uintptr_t)vtable_slot==0x140000000ULL+x4_rva(FIND_ORDER_EXECUTE));
     const unsigned tampers[]={FIND_ORDER_EXECUTE,FIND_ORDER_SITE,FIND_ORDER_SITE+4,0xb87a66,0xb87b42};
-    for(unsigned i=0;i<sizeof(tampers)/sizeof(*tampers);i++) {image[tampers[i]]^=1;assert(!find_order_pinned());image[tampers[i]]^=1;}
+    for(unsigned i=0;i<sizeof(tampers)/sizeof(*tampers);i++) {X4P(tampers[i])[0]^=1;assert(!find_order_pinned());X4P(tampers[i])[0]^=1;}
     assert(find_order_pinned());find_order_original_rel=find_order_patched_rel=0;
     /* The range finds: FindSpaceInRangeAction's vtable slot 3, the store call
      * (lea rcx,[r15+0x68]; mov r8,r12; lea rdx,[rbp-0x79] = the tree; E8), the
@@ -379,21 +379,21 @@ static void test_fo_native_image(const char *path) {
      * only call of the in-order store, the insert's key/value stores and its
      * unsigned pointer compare (the address order this sort removes). */
     assert(find_order_space_pinned() && find_order_space_prepare());
-    memcpy(&rel,image+FIND_ORDER_SPACE_SITE+1,4);
-    assert(image[FIND_ORDER_SPACE_SITE]==0xe8 && FIND_ORDER_SPACE_SITE+5+rel==FIND_ORDER_SPACE_ASSIGN && rel==find_order_space_original_rel);
-    assert(!memcmp(image+FIND_ORDER_SPACE_SITE-11,"\x49\x8d\x4f\x68\x4d\x8b\xc4\x48\x8d\x55\x87",11));
+    memcpy(&rel,X4P(FIND_ORDER_SPACE_SITE)+1,4);
+    assert(X4P(FIND_ORDER_SPACE_SITE)[0]==0xe8 && X4REL(FIND_ORDER_SPACE_SITE+5,rel)==FIND_ORDER_SPACE_ASSIGN && rel==find_order_space_original_rel);
+    assert(!memcmp(X4P(FIND_ORDER_SPACE_SITE)-11,"\x49\x8d\x4f\x68\x4d\x8b\xc4\x48\x8d\x55\x87",11));
     assert(((FIND_ORDER_SPACE_SITE+1)&63)<=60);
-    memcpy(&vtable_slot,image+0x2c0f660+0x18,8);assert((uintptr_t)vtable_slot==0x140000000ULL+FIND_ORDER_SPACE_EXECUTE);
-    assert(!memcmp(image+0xb8a8c1,"\x48\x8d\x45\x87\x48\x89\x45\x87\x4c\x89\x6d\x8f\x4c\x89\x6d\xbf\x4c\x89\x6d\x97"
+    memcpy(&vtable_slot,X4P(0x2c0f660)+0x18,8);assert((uintptr_t)vtable_slot==0x140000000ULL+x4_rva(FIND_ORDER_SPACE_EXECUTE));
+    assert(!memcmp(X4P(0xb8a8c1),"\x48\x8d\x45\x87\x48\x89\x45\x87\x4c\x89\x6d\x8f\x4c\x89\x6d\xbf\x4c\x89\x6d\x97"
                                   "\x48\x8d\x45\x87\x48\x89\x45\xa7",28));
-    assert(!memcmp(image+0xd2ae3c,"\x49\x8b\x5f\x28",4) && !memcmp(image+0xd2ae6d,"\x49\x8b\x5f\x20",4));
-    assert(!memcmp(image+0xd2aeff,"\x48\x8b\x43\x10\x48\x85\xc0\x74\x1a\x48\x8b\xd8\x48\x8b\x40\x08",16));
-    memcpy(&rel,image+0xc604d9,4);assert(image[0xc604d8]==0xe8 && 0xc604d8+5+rel==FIND_ORDER_SPACE_STORE);
-    assert(!memcmp(image+0x3135e1,"\x48\x89\x43\x20\x89\x53\x28",7) && !memcmp(image+0x345720,"\x4c\x3b\x43\x20\x73",5));
+    assert(!memcmp(X4P(0xd2ae3c),"\x49\x8b\x5f\x28",4) && !memcmp(X4P(0xd2ae6d),"\x49\x8b\x5f\x20",4));
+    assert(!memcmp(X4P(0xd2aeff),"\x48\x8b\x43\x10\x48\x85\xc0\x74\x1a\x48\x8b\xd8\x48\x8b\x40\x08",16));
+    memcpy(&rel,X4P(0xc604d9),4);assert(X4P(0xc604d8)[0]==0xe8 && X4REL(0xc604d8+5,rel)==FIND_ORDER_SPACE_STORE);
+    assert(!memcmp(X4P(0x3135e1),"\x48\x89\x43\x20\x89\x53\x28",7) && !memcmp(X4P(0x345720),"\x4c\x3b\x43\x20\x73",5));
     const unsigned space_tampers[]={FIND_ORDER_SPACE_EXECUTE,0xb8aaba,FIND_ORDER_SPACE_SITE,FIND_ORDER_SPACE_SITE+4,0xb8af82,
                                     FIND_ORDER_SPACE_ASSIGN,0xc604d9,0xc604fa,FIND_ORDER_SPACE_STORE,0xd2aeff,0xd2b0b4};
     for(unsigned i=0;i<sizeof(space_tampers)/sizeof(*space_tampers);i++) {
-        image[space_tampers[i]]^=1;assert(!find_order_space_pinned());image[space_tampers[i]]^=1;
+        X4P(space_tampers[i])[0]^=1;assert(!find_order_space_pinned());X4P(space_tampers[i])[0]^=1;
     }
     assert(find_order_space_pinned());find_order_space_original_rel=find_order_space_patched_rel=0;
     assert(VirtualFree(image,0,MEM_RELEASE));image=prior;thunk=prior_thunk;

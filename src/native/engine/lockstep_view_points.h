@@ -137,10 +137,10 @@ static int view_connect_state(void);
 static unsigned char *view_stub_near(void);
 static const char *view_stage="idle";
 static int32_t view_disp_to(unsigned rva,unsigned length,const unsigned char *target) {
-    return (int32_t)((intptr_t)target-(intptr_t)(image+rva+length));
+    return (int32_t)((intptr_t)target-(intptr_t)(X4P(rva)+length));
 }
 static int view_disp_fits(unsigned rva,unsigned length,const unsigned char *target) {
-    intptr_t d=(intptr_t)target-(intptr_t)(image+rva+length);return d>=INT32_MIN && d<=INT32_MAX;
+    intptr_t d=(intptr_t)target-(intptr_t)(X4P(rva)+length);return d>=INT32_MIN && d<=INT32_MAX;
 }
 /* Write n bytes at rva through CAS of each aligned 16-byte block they touch;
  * every touched byte must hold 'expected' first. Blocks already rewritten are
@@ -148,7 +148,7 @@ static int view_disp_fits(unsigned rva,unsigned length,const unsigned char *targ
 static int view_cas_bytes(unsigned rva,const unsigned char *expected,const unsigned char *value,unsigned n) {
     unsigned first=rva&~15u,last=(rva+n-1)&~15u,done=0;
     for(unsigned block=first;block<=last;block+=16) {
-        unsigned char *p=image+block;DWORD old,ignored;
+        unsigned char *p=X4P(block);DWORD old,ignored;
         int ok=VirtualProtect(p,16,PAGE_EXECUTE_READWRITE,&old)!=0;
         if(ok) {
             unsigned __int128 current,desired;memcpy(&current,(const void*)p,16);desired=current;
@@ -162,7 +162,7 @@ static int view_cas_bytes(unsigned rva,const unsigned char *expected,const unsig
         }
         if(!ok) {
             for(unsigned back=first;back<block;back+=16) {
-                unsigned char *q=image+back;DWORD o2,i2;if(!VirtualProtect(q,16,PAGE_EXECUTE_READWRITE,&o2)) continue;
+                unsigned char *q=X4P(back);DWORD o2,i2;if(!VirtualProtect(q,16,PAGE_EXECUTE_READWRITE,&o2)) continue;
                 unsigned __int128 c2,d2;memcpy(&c2,(const void*)q,16);d2=c2;
                 for(unsigned i=0;i<16;i++) {unsigned at=back+i;if(at>=rva && at<rva+n) ((unsigned char*)&d2)[i]=expected[at-rva];}
                 __sync_val_compare_and_swap((unsigned __int128*)q,c2,d2);
@@ -175,7 +175,7 @@ static int view_cas_bytes(unsigned rva,const unsigned char *expected,const unsig
     return done==((last-first)/16+1);
 }
 static void view_site_bytes(unsigned i,int patched,unsigned char out[4]) {
-    int32_t d=patched?view_disp_to(view_sites[i].rva,7,view_page+VIEW_PAGE_UNIVERSE):view_disp_to(view_sites[i].rva,7,image+VIEW_UNIVERSE);
+    int32_t d=patched?view_disp_to(view_sites[i].rva,7,view_page+VIEW_PAGE_UNIVERSE):view_disp_to(view_sites[i].rva,7,X4P(VIEW_UNIVERSE));
     memcpy(out,&d,4);
 }
 static void view_call_bytes(int patched,unsigned char out[6]) {
@@ -185,14 +185,14 @@ static void view_call_bytes(int patched,unsigned char out[6]) {
 /* Each site's opcode and its original target or our page; returns 0 original, 1 ours, -1 other. */
 static int view_site_state(unsigned i) {
     unsigned char head[3],disp[4],mine[4],orig[4];
-    if(!read_local(image+view_sites[i].rva,head,3) || !read_local(image+view_sites[i].rva+3,disp,4)) return -1;
+    if(!read_local(X4P(view_sites[i].rva),head,3) || !read_local(X4P(view_sites[i].rva)+3,disp,4)) return -1;
     if(head[0]!=0x48 || head[1]!=0x8b || head[2]!=view_sites[i].reg) return -1;
     view_site_bytes(i,0,orig);if(!memcmp(disp,orig,4)) return 0;
     if(view_page) {view_site_bytes(i,1,mine);if(!memcmp(disp,mine,4)) return 1;}
     return -1;
 }
 static int view_call_state(void) {
-    unsigned char now[6],mine[6];if(!read_local(image+VIEW_CALL,now,6)) return -1;
+    unsigned char now[6],mine[6];if(!read_local(X4P(VIEW_CALL),now,6)) return -1;
     if(!memcmp(now,view_call_original,6)) return 0;
     if(view_page) {view_call_bytes(1,mine);if(!memcmp(now,mine,6)) return 1;}
     return -1;
@@ -202,7 +202,7 @@ static int view_pins(void) {
     static unsigned char copy[0x4b0];
     for(unsigned f=0;f<VIEW_FUNCS;f++) {
         unsigned rva=view_funcs[f].rva,size=view_funcs[f].size;
-        if(size>sizeof(copy) || !read_local(image+rva,copy,size)) return 0;
+        if(size>sizeof(copy) || !read_local(X4P(rva),copy,size)) return 0;
         for(unsigned i=0;i<VIEW_SITES;i++) {
             unsigned at=view_sites[i].rva;if(at<rva || at+7>rva+size) continue;
             if(view_site_state(i)<0) return 0;
@@ -220,7 +220,7 @@ static int view_pins(void) {
  * the range read as its original (the original, or exactly this module's patch); 0 when a site holds anything else. The
  * displacements are image-relative, the same for any base holding X4's bytes. */
 static int view_as_original(const unsigned char *base,unsigned rva,unsigned size,unsigned char *copy) {
-    if(!base || !read_local(base+rva,copy,size)) return 0;
+    if(!base || !read_local(X4B(base,rva),copy,size)) return 0;
     for(unsigned i=0;i<VIEW_SITES;i++) {
         const unsigned at=view_sites[i].rva;
         unsigned char orig[4],mine[4];
@@ -251,7 +251,7 @@ static int view_as_original(const unsigned char *base,unsigned rva,unsigned size
     return 1;
 }
 static unsigned char *view_page_near(void) {
-    uintptr_t at=(uintptr_t)(image+VIEW_SET_ATTENTION)&~(uintptr_t)65535;
+    uintptr_t at=(uintptr_t)(X4P(VIEW_SET_ATTENTION))&~(uintptr_t)65535;
     for(uintptr_t distance=65536;distance<0x70000000;distance+=65536)
         for(int sign=-1;sign<=1;sign+=2) {
             uintptr_t candidate=sign<0?at-distance:at+distance;
@@ -303,7 +303,7 @@ static int view_evaluate(view_attention_fn native,void *object) {
     void *points[VIEW_MAX];unsigned n=0;
     if(view_latched) {n=view_count;memcpy(points,view_points,sizeof(points));}
     else {
-        unsigned char *universe=*(unsigned char*volatile*)(image+VIEW_UNIVERSE);void *p=NULL;
+        unsigned char *universe=*(unsigned char*volatile*)(X4P(VIEW_UNIVERSE));void *p=NULL;
         if(universe && read_local(universe+0x230,&p,8) && p) {points[0]=p;n=1;}
     }
     int best=0;unsigned counted=0;++view_depth;
@@ -362,8 +362,8 @@ static uint32_t view_row_trigger_depth(uint32_t *chain,unsigned depth) {
     void *frames[24+VIEW_ROW_CHAIN];USHORT n=unwind_capture(1,24+VIEW_ROW_CHAIN,frames,NULL);uint32_t trigger=0xffffffffu;unsigned k=0;
     if(chain) for(unsigned i=0;i<depth;i++) chain[i]=0xffffffffu;
     for(USHORT i=0;i<n;i++) {
-        unsigned char *p=frames[i];if(p<image || p>=image+0x6fa9000) continue;
-        uint32_t rva=(uint32_t)(p-image);if(rva>=0x3d5660u && rva<0x3d5880u) continue;
+        unsigned char *p=frames[i];if(p<image || p>=X4P(0x6fa9000)) continue;
+        uint32_t rva=(uint32_t)(X4R(p));if(rva>=0x3d5660u && rva<0x3d5880u) continue;
         if(trigger==0xffffffffu) {trigger=rva;if(!chain) break;continue;}
         if(k<depth) chain[k++]=rva;else break;
     }
@@ -407,7 +407,7 @@ static uint64_t view_trigger_counts[VIEW_TRIGGERS],view_trigger_blocked;
 static int view_trigger_sites_ok(void) {
     for(unsigned i=0;i<VIEW_TRIGGERS;i++) {
         unsigned char call[5];int32_t rel;
-        if(!read_local(image+view_trigger_sites[i]-5,call,5) || call[0]!=0xe8) return 0;
+        if(!read_local(X4P(view_trigger_sites[i])-5,call,5) || call[0]!=0xe8) return 0;
         memcpy(&rel,call+1,4);if(view_trigger_sites[i]+(uint32_t)rel!=VIEW_SET_ATTENTION) return 0;
     }
     return 1;
@@ -513,8 +513,8 @@ static unsigned (*view_ui_stack_override)(uint32_t *frames,unsigned capacity);
 static unsigned view_ui_rvas(void *const *raw,USHORT got,uint32_t *frames) {
     unsigned n=0;
     for(USHORT i=0;i<got;i++) {
-        unsigned char *p=raw[i];if(p<image || p>=image+0x6fa9000) continue;
-        frames[n++]=(uint32_t)(p-image);
+        unsigned char *p=raw[i];if(p<image || p>=X4P(0x6fa9000)) continue;
+        frames[n++]=(uint32_t)(X4R(p));
     }
     return n;
 }
@@ -568,9 +568,9 @@ static int view_ui_apply(void *object,int *result) {
 static int view_ui_camera_ok(void) {
     static const unsigned char entry[10]={0x48,0x89,0x54,0x24,0x10,0x48,0x89,0x4c,0x24,0x08};
     unsigned char head[10],last=0,call[5];int32_t rel;
-    if(!read_local(image+VIEW_CAMERA_LO,head,10) || memcmp(head,entry,10) || !read_local(image+VIEW_CAMERA_HI-1,&last,1) || last!=0xc3) return 0;
-    if(!read_local(image+VIEW_CAMERA_DTOR_CALL,call,5) || call[0]!=0xe8) return 0;
-    memcpy(&rel,call+1,4);return VIEW_CAMERA_DTOR_CALL+5+(uint32_t)rel==VIEW_CAMERA_LO;
+    if(!read_local(X4P(VIEW_CAMERA_LO),head,10) || memcmp(head,entry,10) || !read_local(X4P(VIEW_CAMERA_HI)-1,&last,1) || last!=0xc3) return 0;
+    if(!read_local(X4P(VIEW_CAMERA_DTOR_CALL),call,5) || call[0]!=0xe8) return 0;
+    memcpy(&rel,call+1,4);return X4REL(VIEW_CAMERA_DTOR_CALL+5u,rel)==VIEW_CAMERA_LO;
 }
 /* Before the first admitted frame, on the frame thread, with view points installed. */
 static int view_ui_arm(int mode) {
@@ -589,7 +589,7 @@ static void view_row_note(void *object,int level,int camera) {
     view_row_seen[h].object=object;view_row_seen[h].level=level;view_row_seen[h].camera=camera;
     view_row_t r;memset(&r,0,sizeof(r));r.tick=stats.issued;r.level=level;r.camera=camera;r.vtable=0xffffffffu;r.trigger=view_row_trigger_depth(r.chain,VIEW_ROW_CHAIN);
     void *vt=NULL;uint64_t runtime=0;unsigned klass=WORLD_KEY_NONE;
-    if(read_local(object,&vt,8) && (unsigned char*)vt>=image && (unsigned char*)vt<image+0x6fa9000) r.vtable=(uint32_t)((unsigned char*)vt-image);
+    if(read_local(object,&vt,8) && (unsigned char*)vt>=image && (unsigned char*)vt<X4P(0x6fa9000)) r.vtable=(uint32_t)(X4R((unsigned char*)vt));
     if(read_local((unsigned char*)object+8,&runtime,8) && runtime) r.key=world_identity_key(runtime,&klass);
     r.klass=(unsigned char)klass;
     LONG64 index=InterlockedIncrement64(&view_rows)-1;view_row_ring[(uint64_t)index%VIEW_ROW_RING]=r;
@@ -648,7 +648,7 @@ static int view_rows_arm(void) {
     return 1;
 }
 static int view_attention_locked(view_attention_fn native,void *object) {
-    unsigned char *universe=*(unsigned char*volatile*)(image+VIEW_UNIVERSE);
+    unsigned char *universe=*(unsigned char*volatile*)(X4P(VIEW_UNIVERSE));
     volatile uint64_t *slot=(volatile uint64_t *)(view_page+VIEW_PAGE_UNIVERSE);
     if(!view_depth) *slot=(uint64_t)(uintptr_t)universe; /* the live universe between evaluations */
     if(!InterlockedCompareExchange(&view_active,0,0)) return native(object);
@@ -742,7 +742,7 @@ static int view_arm(int mode) {
     if(!view_page) {view_stage="page";return 0;}
     memset(view_page,0,VIEW_PAGE_SHADOW+VIEW_SHADOW_SIZE);
     void *entry=(void*)view_attention;memcpy(view_page+VIEW_PAGE_CALL,&entry,8);
-    unsigned char *universe=*(unsigned char*volatile*)(image+VIEW_UNIVERSE);
+    unsigned char *universe=*(unsigned char*volatile*)(X4P(VIEW_UNIVERSE));
     *(volatile uint64_t *)(view_page+VIEW_PAGE_UNIVERSE)=(uint64_t)(uintptr_t)universe;
     view_tick=UINT64_MAX;view_calls=view_evaluations=view_differ=view_first_differ=view_refreshes=view_latches=view_unreadable=0;
     view_latched=view_count=view_previous_count=view_source=0;view_suits=0;view_restored=0;view_foreign=0;view_depth=0;
@@ -799,7 +799,7 @@ static void view_refresh_chain(void *object) {
         unsigned char own=0;if(!read_local(p+0xd1,&own,1)) return;
         if(own) {
             ++view_refreshing; /* the gate's own refresh: never a client-local scope (native_gate_view_ui) */
-            (view_set_attention_override?view_set_attention_override:(view_set_attention_fn)(image+VIEW_SET_ATTENTION))(p,1);
+            (view_set_attention_override?view_set_attention_override:(view_set_attention_fn)(X4P(VIEW_SET_ATTENTION)))(p,1);
             --view_refreshing;++view_refreshes;
         }
         if(!read_local(p+0x70,&p,8)) return;
@@ -829,7 +829,7 @@ static int view_point_chain_has(const void *object) {
 static void view_raise_chain(unsigned char *parent) {
     unsigned char *chain[17];unsigned n=0;
     for(unsigned char *p=parent;p && n<17;) {chain[n++]=p;if(!read_local(p+0x70,&p,8)) break;}
-    view_set_attention_fn set=view_set_attention_override?view_set_attention_override:(view_set_attention_fn)(image+VIEW_SET_ATTENTION);
+    view_set_attention_fn set=view_set_attention_override?view_set_attention_override:(view_set_attention_fn)(X4P(VIEW_SET_ATTENTION));
     while(n) {
         unsigned char *p=chain[--n],own=0;
         if(!read_local(p+0xd1,&own,1) || !own) continue;
@@ -848,17 +848,17 @@ static void view_connect_attention(void *object,int level) {
         unsigned char *parent=NULL;
         if(read_local((unsigned char*)object+0x70,&parent,8) && parent) {view_raise_chain(parent);InterlockedIncrement64(&view_connect_raises);}
     }
-    (view_set_attention_override?view_set_attention_override:(view_set_attention_fn)(image+VIEW_SET_ATTENTION))(object,level);
+    (view_set_attention_override?view_set_attention_override:(view_set_attention_fn)(X4P(VIEW_SET_ATTENTION)))(object,level);
     if(level==1 && view_after_connect && view_connect_on && view_mode==VIEW_PLAYERS && InterlockedCompareExchange(&view_active,0,0) && object &&
        view_point_chain_has(object)) view_after_connect(object);
 }
 /* The site's bytes: call SetAttention (0) or call the stub (1); its state 0 original, 1 ours, -1 other. */
 static void view_connect_bytes(int patched,unsigned char out[5]) {
-    const unsigned char *target=patched?view_stub_page:image+VIEW_SET_ATTENTION;
+    const unsigned char *target=patched?view_stub_page:X4P(VIEW_SET_ATTENTION);
     int32_t d=view_disp_to(VIEW_CONNECT_CALL,5,target);out[0]=0xe8;memcpy(out+1,&d,4);
 }
 static int view_connect_state(void) {
-    unsigned char now[5],mine[5];if(!read_local(image+VIEW_CONNECT_CALL,now,5)) return -1;
+    unsigned char now[5],mine[5];if(!read_local(X4P(VIEW_CONNECT_CALL),now,5)) return -1;
     view_connect_bytes(0,mine);if(!memcmp(now,mine,5)) return 0;
     if(view_stub_page) {view_connect_bytes(1,mine);if(!memcmp(now,mine,5)) return 1;}
     return -1;
@@ -867,13 +867,13 @@ static int view_connect_state(void) {
 static int view_connect_pinned(void) {
     static const unsigned char before[8]={0xba,1,0,0,0,0x48,0x8b,0xcf};   /* mov edx,1; mov rcx,rdi */
     static unsigned char copy[VIEW_CONNECT_SIZE];
-    if(view_connect_state()<0 || !read_local(image+VIEW_CONNECT,copy,VIEW_CONNECT_SIZE)) return 0;
+    if(view_connect_state()<0 || !read_local(X4P(VIEW_CONNECT),copy,VIEW_CONNECT_SIZE)) return 0;
     view_connect_bytes(0,copy+(VIEW_CONNECT_CALL-VIEW_CONNECT));
     return !memcmp(copy+(VIEW_CONNECT_CALL-VIEW_CONNECT)-8,before,8) && hash_ok(copy,VIEW_CONNECT_SIZE,VIEW_CONNECT_SHA);
 }
 /* The stub page: within reach of the site, executable, holding jmp [rip+0] and the hook's address. */
 static unsigned char *view_stub_near(void) {
-    uintptr_t at=(uintptr_t)(image+VIEW_CONNECT_CALL)&~(uintptr_t)65535;
+    uintptr_t at=(uintptr_t)(X4P(VIEW_CONNECT_CALL))&~(uintptr_t)65535;
     for(uintptr_t distance=65536;distance<0x70000000;distance+=65536)
         for(int sign=-1;sign<=1;sign+=2) {
             uintptr_t candidate=sign<0?at-distance:at+distance;
@@ -980,8 +980,8 @@ typedef void *(*view_extra_lookup_fn)(uint64_t saved,uint64_t *runtime);
 static void *view_extra_engine_lookup(uint64_t saved,uint64_t *runtime) {
     void *map=NULL;uint64_t id=0;
     if(!*runtime) *runtime=pilot_reverse(saved);
-    if(!*runtime || !read_local(image+0x6cf1500,&map,8) || !map) return NULL;
-    unsigned char *object=((pilot_find_fn)(void*)(image+0xced70))(map,*runtime,4);
+    if(!*runtime || !read_local(X4P(0x6cf1500),&map,8) || !map) return NULL;
+    unsigned char *object=((pilot_find_fn)(void*)(X4P(0xced70)))(map,*runtime,4);
     return object && read_local(object+8,&id,8) && id==*runtime?object:NULL;
 }
 static view_extra_lookup_fn view_extra_lookup=view_extra_engine_lookup;
@@ -1060,7 +1060,7 @@ static int view_frame_latch(uint64_t tick,int refresh) {
             points[n]=object;ids[n]=id;++n;suits+=suit!=NULL;
         }
     } else {
-        unsigned char *universe=*(unsigned char*volatile*)(image+VIEW_UNIVERSE);void *p=NULL;uint64_t id=0;
+        unsigned char *universe=*(unsigned char*volatile*)(X4P(VIEW_UNIVERSE));void *p=NULL;uint64_t id=0;
         source=2;
         if(universe && read_local(universe+0x230,&p,8) && p && view_source_mode==VIEW_SOURCE_SHIP) {
             unsigned char *ship=view_occupied(p);
@@ -1095,7 +1095,7 @@ static int view_frame_latch(uint64_t tick,int refresh) {
             for(unsigned i=0;i<n;i++) if(left[i]) {++view_sector_moves;view_refresh_chain(left[i]);}
         }
         if(first && view_slot_mask!=VIEW_MASK_ALL) { /* the live player object answered before this latch */
-            unsigned char *universe=*(unsigned char*volatile*)(image+VIEW_UNIVERSE);void *p=NULL;
+            unsigned char *universe=*(unsigned char*volatile*)(X4P(VIEW_UNIVERSE));void *p=NULL;
             if(universe && read_local(universe+0x230,&p,8) && p) view_refresh_chain(p);
         }
         for(unsigned i=0;i<view_previous_count;i++) { /* only a still-live former viewpoint */

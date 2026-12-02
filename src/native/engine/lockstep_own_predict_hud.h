@@ -51,7 +51,7 @@ static void ophud_leave(void) {
 }
 /* The UI entry on a client without a presentation scope. */
 static void ophud_ui_move(void *self) {
-    void (*const original)(void*)=(void(*)(void*))(image+PRES_UI_MOVE);
+    void (*const original)(void*)=(void(*)(void*))(X4P(PRES_UI_MOVE));
     ++ophud_ui_calls;
     ophud_in_ui=1;ophud_enter();
     __try {original(self);} __finally {ophud_leave();ophud_in_ui=0;}
@@ -62,7 +62,7 @@ static int ophud_arm(void) {
     if(!opred_armed || opred_mode!=OPRED_PRESENT) {ophud_why="own_predict_present";return 0;}
     if(!rdisp_pins() || !pres_pins()) {ophud_why="pins";return 0;}
     if(!pres_slot) {   /* no presentation here: the UI entry is ours (pres_ui_move never takes it on this client) */
-        if(!pnat_swap8(pnat_base+PRES_UI_ENTRY,(void*)(image+PRES_UI_MOVE),(void*)ophud_ui_move,1)) {ophud_why="ui_entry";return 0;}
+        if(!pnat_swap8(X4B(pnat_base,PRES_UI_ENTRY),(void*)(X4P(PRES_UI_MOVE)),(void*)ophud_ui_move,1)) {ophud_why="ui_entry";return 0;}
         ophud_ui_installed=1;
     }
     ophud_restored=0;ophud_armed=1;return 1;
@@ -71,7 +71,7 @@ static int ophud_arm(void) {
 static void ophud_restore(void) {
     if(!ophud_armed) return;
     if(GetCurrentThreadId()==ui_thread) ophud_leave();
-    if(ophud_ui_installed && pnat_swap8(pnat_base+PRES_UI_ENTRY,(void*)ophud_ui_move,(void*)(image+PRES_UI_MOVE),1)) ophud_ui_installed=0;
+    if(ophud_ui_installed && pnat_swap8(X4B(pnat_base,PRES_UI_ENTRY),(void*)ophud_ui_move,(void*)(X4P(PRES_UI_MOVE)),1)) ophud_ui_installed=0;
     ophud_restored=!ophud_ui_installed;ophud_armed=0;
 }
 static int ophud_status(char *out,size_t cap) {

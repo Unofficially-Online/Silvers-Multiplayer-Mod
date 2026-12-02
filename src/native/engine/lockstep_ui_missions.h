@@ -85,9 +85,9 @@ static volatile LONG64 uimis_captured[UIMIS_KINDS],uimis_conv_captured[UIMIS_CON
 static int uimis_read(const void *from,void *to,size_t n) {return read_local(from,to,n);}
 static unsigned char *uimis_cue(uint64_t id) {
     void *map=NULL;uintptr_t vt=0;unsigned char *cue;
-    if(!id || !uirep_fn.find || !read_local(pnat_base+UIREP_MAP,&map,8)) return NULL;
+    if(!id || !uirep_fn.find || !read_local(X4B(pnat_base,UIREP_MAP),&map,8)) return NULL;
     cue=(unsigned char*)uirep_fn.find(map,id,0);
-    return cue && read_local(cue,&vt,8) && vt==(uintptr_t)(image+SCRIPT_RNG_CUE_VT)?cue:NULL;
+    return cue && read_local(cue,&vt,8) && vt==(uintptr_t)(X4P(SCRIPT_RNG_CUE_VT))?cue:NULL;
 }
 /* The ID with its script module's name: 0 when the module cannot be read (never a guessed check). */
 static uint32_t uimis_cue_check(const unsigned char *cue,uint64_t id) {
@@ -116,7 +116,7 @@ static int uimis_resolve(const unsigned char in[UIMIS_REF],uint64_t *id) {
 }
 
 /* ---- the managers, read only ---- */
-static unsigned char *uimis_manager(unsigned rva) {unsigned char *m=NULL;return read_local(pnat_base+rva,&m,8)?m:NULL;}
+static unsigned char *uimis_manager(unsigned rva) {unsigned char *m=NULL;return read_local(X4B(pnat_base,rva),&m,8)?m:NULL;}
 static long uimis_count(unsigned char *m,unsigned at,unsigned size) {
     uintptr_t b[2]={0,0};
     if(!m || !read_local(m+at,b,16) || b[1]<b[0] || (b[1]-b[0])%size) return -1;
@@ -287,7 +287,7 @@ static int uimis_pins(void) {
     if(!uimis_pins_checked) {
         int ok=1;
         for(unsigned i=0;ok && i<UIMIS_PIN_COUNT;i++)
-            if(!(ok=hash_ok(image+uimis_pin_table[i].rva,uimis_pin_table[i].size,uimis_pin_table[i].sha))) pin_failed_rva=uimis_pin_table[i].rva;
+            if(!(ok=hash_ok(X4P(uimis_pin_table[i].rva),uimis_pin_table[i].size,uimis_pin_table[i].sha))) pin_failed_rva=uimis_pin_table[i].rva;
         uimis_pins_checked=ok?1:-1;
     }
     return uimis_pins_checked==1;
@@ -305,7 +305,7 @@ static int uimis_ready(void) {
     return 1;
 }
 static void uimis_use_image(void) {
-    for(unsigned k=1;k<UIMIS_KINDS;k++) uimis_fn[k]=(uimis_call_fn)(void*)(image+uimis_exports[k].rva);
+    for(unsigned k=1;k<UIMIS_KINDS;k++) uimis_fn[k]=(uimis_call_fn)(void*)(X4P(uimis_exports[k].rva));
 }
 /* gate.ui_missions(): after gate.ui_replay (with a family of this module) and gate.ui_guard; 0 and why otherwise. */
 static int uimis_arm(double (*number)(void*,int)) {

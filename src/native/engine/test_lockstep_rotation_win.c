@@ -91,7 +91,7 @@ static int reattach(void) {
 }
 static uintptr_t call_role(unsigned role,void *agent) {
     typedef uintptr_t (*entry_fn)(void *,void *,void *,void *);
-    return ((entry_fn)(image+(role?0xe870ef:0xe86d06)))(current_agent+0xae0+role*0x1a0,test_xml,agent,current_movement);
+    return ((entry_fn)(X4P((role?0xe870ef:0xe86d06))))(current_agent+0xae0+role*0x1a0,test_xml,agent,current_movement);
 }
 static uintptr_t owned_tail(void *basis,void *xml) {
     if(original_tails<4)failure_at_original[original_tails]=(unsigned)rotation_failure;
@@ -102,10 +102,10 @@ static uintptr_t owned_tail(void *basis,void *xml) {
     if(test_mode==4) test_xml[0x20]^=1;
     if(test_mode==5) *(void**)(test_client+0x2a0)=test_manager;
     if(test_mode==7) {TEST(SetEvent(test_entered));TEST(WaitForSingleObject(test_resume,5000)==WAIT_OBJECT_0);}
-    if(test_mode==8) *(unsigned*)(image+0x2f4b6f4)=0;
+    if(test_mode==8) *(unsigned*)(X4P(0x2f4b6f4))=0;
     if(test_mode==9) *(unsigned*)(test_manager+0x40)=1;
     if(test_mode==10) test_manager[0x89]=0;
-    if(test_mode==11) *(unsigned*)(image+ROTATION_APP_FLAGS_RVA)=0;
+    if(test_mode==11) *(unsigned*)(X4P(ROTATION_APP_FLAGS_RVA))=0;
     if(test_mode==13) current_movement[0x20]^=1;
     if(test_mode==14) *(void**)(current_movement+0xc8)=test_xml;
     return tail_result;
@@ -117,21 +117,21 @@ static uintptr_t owned_load(uintptr_t a,uintptr_t b,uintptr_t c,uintptr_t d,uint
     else TEST(rotation_phase==ROTATION_FAILED);
     if(test_mode==1) RaiseException(0xe0424242,0,0,NULL);
     if(test_mode==12) {TEST(reattach());TEST(rotation_phase==ROTATION_ENTERED && rotation_load_open==1 && rotation_serial==1);}
-    test_manager[0x89]=1;*(unsigned*)(image+ROTATION_APP_FLAGS_RVA)=4;
+    test_manager[0x89]=1;*(unsigned*)(X4P(ROTATION_APP_FLAGS_RVA))=4;
     for(unsigned i=0;i<test_iterations;i++) {
         current_agent=cohort_agents+(size_t)i*0x1100;current_movement=cohort_xml+(size_t)i*0xc00;
         TEST(call_role(0,test_mode==6?test_module:current_agent)==tail_result);
         TEST(call_role(1,current_agent)==tail_result);
         if(rotation_failure) break;
     }
-    test_manager[0x89]=0;*(unsigned*)(image+ROTATION_APP_FLAGS_RVA)=0;
+    test_manager[0x89]=0;*(unsigned*)(X4P(ROTATION_APP_FLAGS_RVA))=0;
     return load_result;
 }
 static void protect_page(unsigned rva,DWORD access) {
-    DWORD old;TEST(VirtualProtect(image+(rva&~4095u),4096,access,&old));
+    DWORD old;TEST(VirtualProtect(X4P((rva&~4095u)),4096,access,&old));
 }
 static void relative_call(unsigned rva,unsigned target) {
-    image[rva]=0xe8;int32_t displacement=(int32_t)(target-rva-5);memcpy(image+rva+1,&displacement,4);
+    X4P(rva)[0]=0xe8;int32_t displacement=(int32_t)(target-rva-5);memcpy(X4P(rva)+1,&displacement,4);
 }
 static void owned_code(void) {
     unsigned pages[]={ROTATION_LOAD_WORD,ROTATION_LOAD_TARGET,ROTATION_TAIL_WORD,ROTATION_TAIL_TARGET,0xe86d00,0xe870f0};
@@ -139,24 +139,24 @@ static void owned_code(void) {
     for(unsigned i=0;i<2;i++) {
         unsigned site=i?0xe870fc:0xe86d13;unsigned char pre[]={0x57,0x41,0x55,0x48,0x83,0xec,0x28,0x49,0x8b,0xf8,0x4d,0x8b,0xe9};
         unsigned char post[]={0x48,0x83,0xc4,0x28,0x41,0x5d,0x5f,0xc3};
-        memcpy(image+site-13,pre,sizeof(pre));relative_call(site,ROTATION_TAIL_SITE);memcpy(image+site+5,post,sizeof(post));
+        memcpy(X4P(site)-13,pre,sizeof(pre));relative_call(site,ROTATION_TAIL_SITE);memcpy(X4P(site)+5,post,sizeof(post));
     }
     /* Move all five opaque arguments through an actual call at the pinned RVA.
        R11 forwards the incoming fifth stack argument into the outgoing slot. */
     unsigned char pre[]={0x48,0x83,0xec,0x28,0x4c,0x8b,0x5c,0x24,0x50,0x4c,0x89,0x5c,0x24,0x20};
-    memcpy(image+ROTATION_LOAD_SITE-sizeof(pre),pre,sizeof(pre));relative_call(ROTATION_LOAD_SITE,ROTATION_LOAD_TARGET);
-    unsigned char post[]={0x48,0x83,0xc4,0x28,0xc3};memcpy(image+ROTATION_LOAD_SITE+5,post,sizeof(post));
-    image[ROTATION_TAIL_SITE]=0xe9;int32_t d=ROTATION_TAIL_TARGET-ROTATION_TAIL_SITE-5;
-    memcpy(image+ROTATION_TAIL_SITE+1,&d,4);
-    thunk_absolute_jump(image+ROTATION_LOAD_TARGET,(void*)owned_load);
-    thunk_absolute_jump(image+ROTATION_TAIL_TARGET,(void*)owned_tail);
+    memcpy(X4P(ROTATION_LOAD_SITE)-sizeof(pre),pre,sizeof(pre));relative_call(ROTATION_LOAD_SITE,ROTATION_LOAD_TARGET);
+    unsigned char post[]={0x48,0x83,0xc4,0x28,0xc3};memcpy(X4P(ROTATION_LOAD_SITE)+5,post,sizeof(post));
+    X4P(ROTATION_TAIL_SITE)[0]=0xe9;int32_t d=ROTATION_TAIL_TARGET-ROTATION_TAIL_SITE-5;
+    memcpy(X4P(ROTATION_TAIL_SITE)+1,&d,4);
+    thunk_absolute_jump(X4P(ROTATION_LOAD_TARGET),(void*)owned_load);
+    thunk_absolute_jump(X4P(ROTATION_TAIL_TARGET),(void*)owned_tail);
     for(unsigned i=0;i<sizeof(pages)/sizeof(*pages);i++) protect_page(pages[i],PAGE_EXECUTE_READ);
     TEST(FlushInstructionCache(GetCurrentProcess(),image,0x6fa9000));
 }
 static void owned_unwind(void) {
     const unsigned char load_info[8]={1,14,1,0,4,0x42,0,0};
     const unsigned char role_info[12]={1,13,3,0,7,0x42,3,0xd0,1,0x70,0,0};
-    memcpy(image+0x1000,load_info,8);memcpy(image+0x1010,role_info,sizeof(role_info));
+    memcpy(X4P(0x1000),load_info,8);memcpy(X4P(0x1010),role_info,sizeof(role_info));
     test_unwind[0]=(RUNTIME_FUNCTION){ROTATION_LOAD_SITE-14,ROTATION_LOAD_SITE+10,0x1000};
     test_unwind[1]=(RUNTIME_FUNCTION){0xe86d06,0xe86d20,0x1010};
     test_unwind[2]=(RUNTIME_FUNCTION){0xe870ef,0xe87109,0x1010};
@@ -203,14 +203,14 @@ static void reset_state(void) {
     memset(test_manager,0,sizeof(test_manager));memset(test_agent,0,sizeof(test_agent));memset(test_xml,0,sizeof(test_xml));
     original_loads=original_tails=0;test_mode=0;test_iterations=1;load_result=UINT64_C(0x123456789abcde01);
     memset(failure_at_original,0,sizeof failure_at_original);test_failed_read=NULL;
-    *(void**)(image+TABLE_RVA)=test_table;*(void**)(image+ROTATION_CLIENT_GLOBAL)=test_client;
-    *(void**)(image+ROTATION_MANAGER_GLOBAL)=test_manager;*(void**)test_client=image+ROTATION_CLIENT_VTABLE;
-    *(void**)(image+ROTATION_CLIENT_VTABLE+8)=image+0x122b360;
-    *(void**)(image+ROTATION_EP1_VTABLE+8)=image+0xab1100;
-    *(void**)(image+ROTATION_MENU_VTABLE+8)=image+0xac4120;
-    *(void**)(test_client+0x2a0)=test_module;*(void**)test_module=image+ROTATION_EP1_VTABLE;
+    *(void**)(X4P(TABLE_RVA))=test_table;*(void**)(X4P(ROTATION_CLIENT_GLOBAL))=test_client;
+    *(void**)(X4P(ROTATION_MANAGER_GLOBAL))=test_manager;*(void**)test_client=X4P(ROTATION_CLIENT_VTABLE);
+    *(void**)(X4P(ROTATION_CLIENT_VTABLE)+8)=X4P(0x122b360);
+    *(void**)(X4P(ROTATION_EP1_VTABLE)+8)=X4P(0xab1100);
+    *(void**)(X4P(ROTATION_MENU_VTABLE)+8)=X4P(0xac4120);
+    *(void**)(test_client+0x2a0)=test_module;*(void**)test_module=X4P(ROTATION_EP1_VTABLE);
     *(void**)(test_table+3*8)=test_client;
-    *(unsigned*)(image+0x38f4ee4)=0;*(unsigned*)(image+0x2f4b6f4)=1;
+    *(unsigned*)(X4P(0x38f4ee4))=0;*(unsigned*)(X4P(0x2f4b6f4))=1;
     *(unsigned*)(test_xml+12)=0x3e7;*(uint64_t*)(test_xml+0xe8)=4;
     *(uint64_t*)(test_xml+0xb8)=4;*(uint64_t*)(test_xml+0xc0)=1;
     *(unsigned*)(test_xml+0x18)=0x532;memcpy(test_xml+0x20,"90",3);
@@ -231,8 +231,8 @@ static void reset_state(void) {
     rotation_phase=ROTATION_WAITING;rotation_configured=1;TEST(rotation_boot_read(&rotation_boot));
 }
 static uintptr_t run_load(void) {
-    rotation_load_fn f=(rotation_load_fn)(image+ROTATION_LOAD_SITE-14);
-    return f((uintptr_t)(image+ROTATION_GAME_THIS),UINT64_C(0x9988776655443322),UINT64_C(0x1122334455667788),
+    rotation_load_fn f=(rotation_load_fn)(X4P(ROTATION_LOAD_SITE)-14);
+    return f((uintptr_t)(X4P(ROTATION_GAME_THIS)),UINT64_C(0x9988776655443322),UINT64_C(0x1122334455667788),
         UINT64_C(0xabc0000000000000),UINT64_C(0xdef0000000000000));
 }
 static DWORD WINAPI thread_load(void *unused) {(void)unused;(void)run_load();return 0;}
@@ -252,8 +252,8 @@ static void stop_interleavings(void) {
     /* Writer owns the exact production lock first. STOP cannot publish or
        restore either code word until the bounded write has completed. */
     reset_state();ResetEvent(test_entered);ResetEvent(test_stopped);
-    TEST(rotation_load_enter((uintptr_t)(image+ROTATION_LOAD_SITE+5),(uintptr_t)(image+ROTATION_GAME_THIS)));
-    test_manager[0x89]=1;*(unsigned*)(image+ROTATION_APP_FLAGS_RVA)=4;rotation_scope_open=1;
+    TEST(rotation_load_enter((uintptr_t)(X4P(ROTATION_LOAD_SITE)+5),(uintptr_t)(X4P(ROTATION_GAME_THIS))));
+    test_manager[0x89]=1;*(unsigned*)(X4P(ROTATION_APP_FLAGS_RVA))=4;rotation_scope_open=1;
     rotation_call call={0};call.agent=test_agent;call.basis=test_agent+0xae0;call.xml=test_xml;call.accounted=1;
     struct x4rx_guard guard;struct x4rx_plan plan;memset(test_agent+0xad0,0x5a,0x1a0);
     for(unsigned i=0;i<9;i++) plan.words[i]=(struct x4rx_word){(uint16_t)(16+(i/3)*16+(i%3)*4),UINT32_C(0x5a5a5a5a),UINT32_C(0x3f000000)};
@@ -291,13 +291,13 @@ static void rollback_case(void) {
     for(unsigned i=0;i<2;i++) TEST(rotation_prepare_patch(&rotation_patches[i]));
     int changed=0;TEST(rotation_exchange(&rotation_patches[0],rotation_patches[0].original,rotation_patches[0].patched,&changed));
     rotation_patches[0].owned=1;
-    protect_page(ROTATION_TAIL_WORD,PAGE_READWRITE);image[ROTATION_TAIL_WORD]^=1;protect_page(ROTATION_TAIL_WORD,PAGE_EXECUTE_READ);
-    unsigned __int128 foreign;memcpy(&foreign,image+ROTATION_TAIL_WORD,16);
+    protect_page(ROTATION_TAIL_WORD,PAGE_READWRITE);X4P(ROTATION_TAIL_WORD)[0]^=1;protect_page(ROTATION_TAIL_WORD,PAGE_EXECUTE_READ);
+    unsigned __int128 foreign;memcpy(&foreign,X4P(ROTATION_TAIL_WORD),16);
     TEST(!rotation_exchange(&rotation_patches[1],rotation_patches[1].original,rotation_patches[1].patched,&changed) && !changed);
     rotation_restore_locked();TEST(!rotation_patches[0].owned && !rotation_patches[1].owned);
-    unsigned __int128 actual;memcpy(&actual,image+ROTATION_LOAD_WORD,16);TEST(actual==rotation_patches[0].original);
-    memcpy(&actual,image+ROTATION_TAIL_WORD,16);TEST(actual==foreign);
-    protect_page(ROTATION_TAIL_WORD,PAGE_READWRITE);memcpy(image+ROTATION_TAIL_WORD,&rotation_patches[1].original,16);protect_page(ROTATION_TAIL_WORD,PAGE_EXECUTE_READ);
+    unsigned __int128 actual;memcpy(&actual,X4P(ROTATION_LOAD_WORD),16);TEST(actual==rotation_patches[0].original);
+    memcpy(&actual,X4P(ROTATION_TAIL_WORD),16);TEST(actual==foreign);
+    protect_page(ROTATION_TAIL_WORD,PAGE_READWRITE);memcpy(X4P(ROTATION_TAIL_WORD),&rotation_patches[1].original,16);protect_page(ROTATION_TAIL_WORD,PAGE_EXECUTE_READ);
     ReleaseSRWLockExclusive(&rotation_lock);
 }
 static unsigned os_fault,os_protects,os_flushes;
@@ -330,7 +330,7 @@ static void patch_os_failure_cases(void) {
         if(!restoring) {
             rotation_native_restore();rotation_configured=rotation_stop=rotation_failure=rotation_restore_error=0;
         }
-        rotation_patch *p=&rotation_patches[site];os_address=image+p->rva;os_protects=os_flushes=0;os_fault=fault;
+        rotation_patch *p=&rotation_patches[site];os_address=X4P(p->rva);os_protects=os_flushes=0;os_fault=fault;
         if(restoring) fault_restore();
         else {
             int changed=0;AcquireSRWLockExclusive(&rotation_lock);
@@ -354,7 +354,7 @@ static void patch_os_failure_cases(void) {
        failed CAS and the later permission/cache-only retry. */
     for(unsigned owned=0;owned<2;owned++) {
         os_fault=0;os_address=NULL;reset_state();rotation_patch *p=&rotation_patches[0];
-        os_address=image+p->rva;os_protects=os_flushes=0;os_fault=3;
+        os_address=X4P(p->rva);os_protects=os_flushes=0;os_fault=3;
         if(!owned) fault_restore();
         DWORD ignored;TEST(VirtualProtect(os_address,16,PAGE_EXECUTE_READWRITE,&ignored));
         unsigned __int128 foreign=p->original^1;memcpy(os_address,&foreign,16);
@@ -382,7 +382,7 @@ static void lua_cases(void) {
     p_lua_tolstring=fake_string;p_lua_pushnumber=fake_number;p_lua_pushlstring=fake_lstring;p_lua_pushnil=fake_nil;
     reset_state();rotation_native_restore();rotation_configured=rotation_stop=rotation_failure=0;
     rotation_phase=ROTATION_OFF;boot_phase=0;portable_native_configured=1;
-    strcpy(portable_native_contract_text,X4ROT_IMPORT_CONTRACT_SHA256);*(void**)test_module=image+ROTATION_MENU_VTABLE;
+    strcpy(portable_native_contract_text,X4ROT_IMPORT_CONTRACT_SHA256);*(void**)test_module=X4P(ROTATION_MENU_VTABLE);
     const char *expected[]={X4ROT_IMPORT_MODE,X4ROT_IMPORT_DESCRIPTOR_SHA256,X4ROT_IMPORT_SNAPSHOT_SHA256,X4ROT_IMPORT_CONTRACT_SHA256};
     for(unsigned i=0;i<4;i++) {lua_arguments[i]=expected[i];lua_lengths[i]=strlen(expected[i]);}
     for(unsigned i=0;i<4;i++) {
@@ -394,7 +394,7 @@ static void lua_cases(void) {
     /* Even correct contract input cannot bypass the actual process-image pin. */
     rotation_failure=0;installed=1;
     TEST(lua_portable_rotation_config(NULL)==1 && lua_number==0 && !rotation_configured && rotation_failure==ROTATION_E_PIN);
-    reset_state();boot_phase=0;*(void**)test_module=image+ROTATION_MENU_VTABLE;
+    reset_state();boot_phase=0;*(void**)test_module=X4P(ROTATION_MENU_VTABLE);
     TEST(rotation_identity_read(&rotation_menu,1));
     TEST(lua_portable_rotation_ready(NULL)==1 && lua_number==1);
     *(void**)(test_table+4*8)=test_client;TEST(lua_portable_rotation_ready(NULL)==1 && lua_number==0);*(void**)(test_table+4*8)=NULL;
@@ -435,16 +435,16 @@ static void reattach_cases(void) {
         case 14:rotation_native_stop();break;case 15:rotation_fault(ROTATION_E_INPUT);break;
         case 16:rotation_restore_error=1;break;case 17:rotation_patches[0].protection_pending=1;break;
         case 18:rotation_patches[1].flush_pending=1;break;
-        case 19:*(void**)(image+ROTATION_CLIENT_GLOBAL)=test_module;break;
+        case 19:*(void**)(X4P(ROTATION_CLIENT_GLOBAL))=test_module;break;
         case 20:*(void**)(test_table+4*8)=test_client;break;
         case 21:boot_phase=4;break;case 22:rotation_phase=ROTATION_OFF;break;
-        default:rva=rotation_patches[which-23].rva;changed_byte=image[rva];
-            protect_page(rva,PAGE_READWRITE);image[rva]^=1;protect_page(rva,PAGE_EXECUTE_READ);break;
+        default:rva=rotation_patches[which-23].rva;changed_byte=X4P(rva)[0];
+            protect_page(rva,PAGE_READWRITE);X4P(rva)[0]^=1;protect_page(rva,PAGE_EXECUTE_READ);break;
         }
         LONG failure=rotation_failure;TEST(!reattach() && rotation_failure);
         if(failure) TEST(rotation_failure==failure);
-        if(rva) {TEST(image[rva]==(unsigned char)(changed_byte^1));protect_page(rva,PAGE_READWRITE);
-            image[rva]=changed_byte;protect_page(rva,PAGE_EXECUTE_READ);}
+        if(rva) {TEST(X4P(rva)[0]==(unsigned char)(changed_byte^1));protect_page(rva,PAGE_READWRITE);
+            X4P(rva)[0]=changed_byte;protect_page(rva,PAGE_EXECUTE_READ);}
     }
     for(unsigned which=0;which<4;which++) {
         reset_state();const char *args[]={X4ROT_IMPORT_MODE,X4ROT_IMPORT_DESCRIPTOR_SHA256,X4ROT_IMPORT_SNAPSHOT_SHA256,X4ROT_IMPORT_CONTRACT_SHA256};
@@ -459,8 +459,8 @@ static void cohort_cases(void) {
     /* These use the production table and selected-call wrappers; no count or
        layout override turns a malformed class/path into successful correction. */
     for(unsigned which=0;which<10;which++) {
-        reset_state();TEST(rotation_load_enter((uintptr_t)(image+ROTATION_LOAD_SITE+5),(uintptr_t)(image+ROTATION_GAME_THIS)));
-        test_manager[0x89]=1;*(unsigned*)(image+ROTATION_APP_FLAGS_RVA)=4;
+        reset_state();TEST(rotation_load_enter((uintptr_t)(X4P(ROTATION_LOAD_SITE)+5),(uintptr_t)(X4P(ROTATION_GAME_THIS))));
+        test_manager[0x89]=1;*(unsigned*)(X4P(ROTATION_APP_FLAGS_RVA))=4;
         current_agent=cohort_agents;current_movement=cohort_xml;
         unsigned char saved[0xc00];memcpy(saved,current_movement,sizeof saved);
         switch(which) {
@@ -480,8 +480,8 @@ static void cohort_cases(void) {
         memcpy(cohort_xml,saved,sizeof saved);rotation_native_restore();TEST(rotation_native_restored());
     }
     for(unsigned which=0;which<5;which++) {
-        reset_state();TEST(rotation_load_enter((uintptr_t)(image+ROTATION_LOAD_SITE+5),(uintptr_t)(image+ROTATION_GAME_THIS)));
-        test_manager[0x89]=1;*(unsigned*)(image+ROTATION_APP_FLAGS_RVA)=4;
+        reset_state();TEST(rotation_load_enter((uintptr_t)(X4P(ROTATION_LOAD_SITE)+5),(uintptr_t)(X4P(ROTATION_GAME_THIS))));
+        test_manager[0x89]=1;*(unsigned*)(X4P(ROTATION_APP_FLAGS_RVA))=4;
         current_agent=cohort_agents;current_movement=cohort_xml;
         TEST(call_role(0,current_agent)==tail_result && !rotation_failure && rotation_written[0]==1);
         unsigned role=1;char cls[16];memcpy(cls,cohort_xml+0x20,16);uint64_t length=*(uint64_t*)(cohort_xml+0x30);
@@ -489,7 +489,7 @@ static void cohort_cases(void) {
         if(which==1)current_movement+=0xc00; /* reused Agent, changed XML */
         if(which==2)current_agent+=0x1100; /* reused XML, changed Agent */
         if(which==3){memcpy(cohort_xml+0x20,"player",7);*(uint64_t*)(cohort_xml+0x30)=6;}
-        if(which==4){*(unsigned*)(image+0x38f4ee4)=1;*(unsigned*)(image+0x2f4b6f4)=0;}
+        if(which==4){*(unsigned*)(X4P(0x38f4ee4))=1;*(unsigned*)(X4P(0x2f4b6f4))=0;}
         TEST(call_role(role,current_agent)==tail_result && rotation_failure && original_tails==2);
         TEST(rotation_lifetime_count==1 && !rotation_paired && rotation_written[0]==1 && !rotation_written[1]);
         memcpy(cohort_xml+0x20,cls,16);*(uint64_t*)(cohort_xml+0x30)=length;
@@ -500,44 +500,44 @@ static void exact_app_guard(void) {
     /* Derive the native flag location and mask from the independently pinned
        Load instructions, not from ROTATION_APP_FLAGS_RVA or the guard's test
        fixture. Decode only; no engine instruction executes in this test. */
-    TEST(hash_ok(image+ROTATION_LOAD_TARGET,9772,
+    TEST(hash_ok(X4P(ROTATION_LOAD_TARGET),9772,
         "38df90e5d9385e30279abbccfdb9f12f4789fe61cc2bed4632dc007cc2f54f9c"));
-    TEST(image[0x9ee7df]==0x8b && image[0x9ee7e0]==0x0d);
-    TEST(image[0x9ee7e5]==0x8b && image[0x9ee7e6]==0xc1 &&
-        image[0x9ee7e7]==0x83 && image[0x9ee7e8]==0xe0);
-    int32_t displacement;memcpy(&displacement,image+0x9ee7e1,4);
+    TEST(X4P(0x9ee7df)[0]==0x8b && X4P(0x9ee7e0)[0]==0x0d);
+    TEST(X4P(0x9ee7e5)[0]==0x8b && X4P(0x9ee7e6)[0]==0xc1 &&
+        X4P(0x9ee7e7)[0]==0x83 && X4P(0x9ee7e8)[0]==0xe0);
+    int32_t displacement;memcpy(&displacement,X4P(0x9ee7e1),4);
     uintptr_t flags_rva=(uintptr_t)((int64_t)0x9ee7e5+displacement);
-    unsigned mask=image[0x9ee7e9];TEST(mask==4 && flags_rva==0x6adf9fc);
+    unsigned mask=X4P(0x9ee7e9)[0];TEST(mask==4 && flags_rva==0x6adf9fc);
     /* The exact configuration reader stores the "adapter" result separately. */
-    TEST(hash_ok(image+0x121df00,10488,
+    TEST(hash_ok(X4P(0x121df00),10488,
         "a982fff5d501af6a57117bea1bfcedf85404658b63f8ab14c1d212a4de63d726"));
-    TEST(image[0x121dfca]==0x89 && image[0x121dfcb]==0x05);
-    memcpy(&displacement,image+0x121dfcc,4);
+    TEST(X4P(0x121dfca)[0]==0x89 && X4P(0x121dfcb)[0]==0x05);
+    memcpy(&displacement,X4P(0x121dfcc),4);
     uintptr_t adapter_rva=(uintptr_t)((int64_t)0x121dfd0+displacement);
-    TEST(adapter_rva==flags_rva+4 && !strcmp((const char*)image+0x2a75e18,"adapter"));
+    TEST(adapter_rva==flags_rva+4 && !strcmp((const char*)X4P(0x2a75e18),"adapter"));
 
     /* Owned identities satisfy the other production guard predicates. Both
        adjacent fields are independent inputs; neither is an engine write. */
-    *(void**)test_module=image+ROTATION_EP1_VTABLE;
-    *(void**)(image+ROTATION_EP1_VTABLE+8)=image+0xab1100;
+    *(void**)test_module=X4P(ROTATION_EP1_VTABLE);
+    *(void**)(X4P(ROTATION_EP1_VTABLE)+8)=X4P(0xab1100);
     rotation_failure=rotation_stop=0;rotation_phase=ROTATION_ENTERED;
     rotation_owner=GetCurrentThreadId();rotation_serial=1;
     rotation_load_calls=rotation_load_open=1;rotation_load_returns=0;rotation_scope_open=1;
     TEST(rotation_identity_read(&rotation_loaded,0));rotation_loaded.manager=0;
     test_manager[0x89]=1;*(unsigned*)(test_manager+0x40)=0;
-    *(unsigned*)(image+0x38f4ee4)=0;*(unsigned*)(image+0x2f4b6f4)=1;
+    *(unsigned*)(X4P(0x38f4ee4))=0;*(unsigned*)(X4P(0x2f4b6f4))=1;
     const unsigned adapters[]={0,1,4};
     AcquireSRWLockExclusive(&rotation_lock);
     for(unsigned i=0;i<sizeof(adapters)/sizeof(*adapters);i++) {
-        *(unsigned*)(image+flags_rva)=0x20|mask;
-        *(unsigned*)(image+adapter_rva)=adapters[i];
+        *(unsigned*)(X4P(flags_rva))=0x20|mask;
+        *(unsigned*)(X4P(adapter_rva))=adapters[i];
         rotation_call c={0};c.agent=test_agent;c.basis=test_agent+0xae0;c.xml=test_xml;
         struct x4rx_guard guard={0};
         TEST(rotation_guard_locked(&c,&guard) && x4rx_guard_valid(&guard));
-        TEST(*(unsigned*)(image+flags_rva)==(0x20|mask) &&
-            *(unsigned*)(image+adapter_rva)==adapters[i]);
+        TEST(*(unsigned*)(X4P(flags_rva))==(0x20|mask) &&
+            *(unsigned*)(X4P(adapter_rva))==adapters[i]);
     }
-    *(unsigned*)(image+flags_rva)=0x20;*(unsigned*)(image+adapter_rva)=4;
+    *(unsigned*)(X4P(flags_rva))=0x20;*(unsigned*)(X4P(adapter_rva))=4;
     rotation_call c={0};c.agent=test_agent;c.basis=test_agent+0xae0;c.xml=test_xml;
     struct x4rx_guard guard={0};TEST(!rotation_guard_locked(&c,&guard));
     TEST(!rotation_failure && !rotation_written[0] && !rotation_written[1]);
@@ -546,7 +546,7 @@ static void exact_app_guard(void) {
 }
 static void exact_image(const char *path) {
     reset_state();rotation_native_restore();
-    FILE *f=fopen(path,"rb");TEST(f);TEST(!fseek(f,0,SEEK_END));long length=ftell(f);TEST(length==55412768);rewind(f);
+    FILE *f=fopen(path,"rb");TEST(f);TEST(!fseek(f,0,SEEK_END));long length=ftell(f);TEST(x4_select_size((unsigned long long)length));rewind(f);
     unsigned char *file=malloc((size_t)length);TEST(file && fread(file,1,(size_t)length,f)==(size_t)length);fclose(f);
     TEST(hash_ok(file,(ULONG)length,EXE_SHA));
     IMAGE_DOS_HEADER *dos=(IMAGE_DOS_HEADER*)file;IMAGE_NT_HEADERS64 *nt=(IMAGE_NT_HEADERS64*)(file+dos->e_lfanew);
@@ -558,13 +558,13 @@ static void exact_image(const char *path) {
        selected calls; the existing offset tail restores Agent RDI. */
     const unsigned char retained_movement[]={0x4c,0x8b,0xea};
     const unsigned char retained_agent[]={0x48,0x8b,0xf9};
-    TEST(!memcmp(mapped+0xe86bd2,retained_movement,sizeof retained_movement));
-    TEST(!memcmp(mapped+0xe86bd5,retained_agent,sizeof retained_agent));
+    TEST(!memcmp(X4B(mapped,0xe86bd2),retained_movement,sizeof retained_movement));
+    TEST(!memcmp(X4B(mapped,0xe86bd5),retained_agent,sizeof retained_agent));
     for(unsigned role=0;role<2;role++) {
         unsigned call=role?0xe870fc:0xe86d13;int32_t d;memcpy(&d,mapped+call+1,4);
-        TEST(mapped[call]==0xe8 && call+5+d==0x47f730);
+        TEST(mapped[call]==0xe8 && X4REL(call+5,d)==0x47f730);
     }
-    mapped[ROTATION_TAIL_TARGET]^=1;TEST(!rotation_code_pins());mapped[ROTATION_TAIL_TARGET]^=1;
+    X4B(mapped,ROTATION_TAIL_TARGET)[0]^=1;TEST(!rotation_code_pins());X4B(mapped,ROTATION_TAIL_TARGET)[0]^=1;
     for(unsigned i=0;i<2;i++) {
         unsigned site=i?ROTATION_TAIL_SITE:ROTATION_LOAD_SITE,target=i?ROTATION_TAIL_TARGET:ROTATION_LOAD_TARGET;
         int32_t d;memcpy(&d,mapped+site+1,4);TEST(site+5+d==target);
@@ -578,11 +578,11 @@ static void exact_image(const char *path) {
     DWORD path_length=GetFullPathNameW(relative,32768,full,NULL);TEST(path_length && path_length<32768);
     test_process_path=full;
     rotation_configured=rotation_stop=rotation_failure=0;rotation_phase=ROTATION_OFF;boot_phase=0;
-    *(void**)(mapped+TABLE_RVA)=test_table;*(void**)(mapped+ROTATION_CLIENT_GLOBAL)=test_client;
-    *(void**)(mapped+ROTATION_MANAGER_GLOBAL)=test_manager;*(void**)test_client=mapped+ROTATION_CLIENT_VTABLE;
-    *(void**)(mapped+ROTATION_CLIENT_VTABLE+8)=mapped+0x122b360;
-    *(void**)(mapped+ROTATION_MENU_VTABLE+8)=mapped+0xac4120;
-    *(void**)test_module=mapped+ROTATION_MENU_VTABLE;
+    *(void**)(X4B(mapped,TABLE_RVA))=test_table;*(void**)(X4B(mapped,ROTATION_CLIENT_GLOBAL))=test_client;
+    *(void**)(X4B(mapped,ROTATION_MANAGER_GLOBAL))=test_manager;*(void**)test_client=X4B(mapped,ROTATION_CLIENT_VTABLE);
+    *(void**)(X4B(mapped,ROTATION_CLIENT_VTABLE)+8)=X4B(mapped,0x122b360);
+    *(void**)(X4B(mapped,ROTATION_MENU_VTABLE)+8)=X4B(mapped,0xac4120);
+    *(void**)test_module=X4B(mapped,ROTATION_MENU_VTABLE);
     for(unsigned i=0;i<2;i++) protect_page(rotation_patches[i].rva,PAGE_EXECUTE_READ);
     unsigned protects=test_protect_calls,flushes=test_flush_calls;
     TEST(rotation_native_config(X4ROT_IMPORT_MODE,strlen(X4ROT_IMPORT_MODE),X4ROT_IMPORT_DESCRIPTOR_SHA256,64,
@@ -601,6 +601,7 @@ static void exact_image(const char *path) {
 }
 #include "test_lockstep_rotation_rejection.h"
 int main(int argc,char **argv) {
+    if(argc>=2) x4_select_file(argv[1]);   /* the build of the image the native checks read (lockstep_builds.h) */
     image=VirtualAlloc(NULL,0x6fa9000,MEM_RESERVE|MEM_COMMIT,PAGE_READWRITE);TEST(image);
     owned_unwind();cohort_setup();
     thunk=make_thunk();TEST(thunk && thunk_slot_ready(ROTATION_LOAD_THUNK) && thunk_slot_ready(ROTATION_TAIL_THUNK));
@@ -615,7 +616,7 @@ int main(int argc,char **argv) {
     TEST(!rotation_native_frame_ready() && rotation_failure==ROTATION_E_CONFIG);
     reset_state();test_iterations=X4ROT_IMPORT_EULER_PER_BANK;
     TEST(run_load()==load_result);TEST(original_loads==1 && original_tails==2*X4ROT_IMPORT_EULER_PER_BANK);
-    TEST(arguments[0]==(uintptr_t)(image+ROTATION_GAME_THIS) && arguments[1]==UINT64_C(0x9988776655443322) &&
+    TEST(arguments[0]==(uintptr_t)(X4P(ROTATION_GAME_THIS)) && arguments[1]==UINT64_C(0x9988776655443322) &&
         arguments[2]==UINT64_C(0x1122334455667788) && arguments[3]==UINT64_C(0xabc0000000000000) && arguments[4]==UINT64_C(0xdef0000000000000));
     TEST(!rotation_failure && rotation_counts_complete() && rotation_native_frame_ready());
     uint32_t expected[9];struct x4rot_attribute attrs[3]={{NULL,0,0},{"90",2,1},{NULL,0,0}};
@@ -655,18 +656,18 @@ int main(int argc,char **argv) {
     reset_state();load_result=UINT64_C(0xabcdef1234567802);TEST(run_load()==load_result);
     TEST(!rotation_load_true && !rotation_load_false && rotation_failure==ROTATION_E_RETURN && !rotation_counts_complete());
     reset_state();test_iterations=0;TEST(run_load()==load_result && rotation_failure && !rotation_native_frame_ready());
-    reset_state();rotation_load_fn direct=rotation_load_run;TEST(direct((uintptr_t)(image+ROTATION_GAME_THIS),1,2,3,4)==load_result);
+    reset_state();rotation_load_fn direct=rotation_load_run;TEST(direct((uintptr_t)(X4P(ROTATION_GAME_THIS)),1,2,3,4)==load_result);
     TEST(rotation_failure && original_loads==1); /* Foreign Load caller cannot establish ownership. */
     reset_state();uintptr_t result=rotation_tail_run(test_agent+0xae0,test_xml,test_agent,current_movement);
     TEST(result==tail_result && original_tails==1 && rotation_foreign==1 && !rotation_selected[0] && !rotation_failure);
     stop_interleavings();
     rollback_case();
     patch_os_failure_cases();
-    reset_state();unsigned char original_word[16];memcpy(original_word,image+ROTATION_TAIL_WORD,16);
-    protect_page(ROTATION_TAIL_WORD,PAGE_READWRITE);image[ROTATION_TAIL_WORD]^=1;protect_page(ROTATION_TAIL_WORD,PAGE_EXECUTE_READ);
-    rotation_native_restore();TEST(rotation_restore_error && !rotation_native_restored() && image[ROTATION_TAIL_WORD]==(unsigned char)(original_word[0]^1));
+    reset_state();unsigned char original_word[16];memcpy(original_word,X4P(ROTATION_TAIL_WORD),16);
+    protect_page(ROTATION_TAIL_WORD,PAGE_READWRITE);X4P(ROTATION_TAIL_WORD)[0]^=1;protect_page(ROTATION_TAIL_WORD,PAGE_EXECUTE_READ);
+    rotation_native_restore();TEST(rotation_restore_error && !rotation_native_restored() && X4P(ROTATION_TAIL_WORD)[0]==(unsigned char)(original_word[0]^1));
     /* Restore test-owned bytes only, then finish the owned CAS cleanup. */
-    protect_page(ROTATION_TAIL_WORD,PAGE_READWRITE);memcpy(image+ROTATION_TAIL_WORD,original_word,16);protect_page(ROTATION_TAIL_WORD,PAGE_EXECUTE_READ);
+    protect_page(ROTATION_TAIL_WORD,PAGE_READWRITE);memcpy(X4P(ROTATION_TAIL_WORD),original_word,16);protect_page(ROTATION_TAIL_WORD,PAGE_EXECUTE_READ);
     rotation_native_restore();
     lua_cases();
     reattach_cases();

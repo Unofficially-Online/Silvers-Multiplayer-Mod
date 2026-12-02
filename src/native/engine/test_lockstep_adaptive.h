@@ -224,7 +224,7 @@ static void test_adaptive_pilot(void) {
 }
 static void test_adaptive_socket(void) {
     WSADATA w;assert(!WSAStartup(MAKEWORD(2,2),&w));
-    SOCKET saved_connection=connection;unsigned saved_timeout=timeout_ms;double saved_game=*(double*)(image+GAME_RVA);
+    SOCKET saved_connection=connection;unsigned saved_timeout=timeout_ms;double saved_game=*(double*)(X4P(GAME_RVA));
     ad_relay=socket(AF_INET,SOCK_DGRAM,IPPROTO_UDP);assert(ad_relay!=INVALID_SOCKET);
     struct sockaddr_in relay;memset(&relay,0,sizeof(relay));relay.sin_family=AF_INET;relay.sin_addr.s_addr=htonl(INADDR_LOOPBACK);
     int size=sizeof(relay);
@@ -236,7 +236,7 @@ static void test_adaptive_socket(void) {
     assert(!connect(connection,(struct sockaddr*)&relay,sizeof(relay)));
     size=sizeof(ad_client);assert(!getsockname(connection,(struct sockaddr*)&ad_client,&size));
     strcpy(secret,AD_TOKEN);stats.slot=2;wire_version=3;wire_clients=3;wire_adaptive=1;adapt_kmax=4;wire_lookahead=4;
-    adapt_reset();lookahead_reset();stats.game=20.0;*(double*)(image+GAME_RVA)=20.0;stats.issued=stats.completed=0;timeout_ms=300;
+    adapt_reset();lookahead_reset();stats.game=20.0;*(double*)(X4P(GAME_RVA))=20.0;stats.issued=stats.completed=0;timeout_ms=300;
     char data[GATE_PERMIT_MAX],reply[GATE_PERMIT_MAX];unsigned long long nonce=0,held=0;char tail[8];int count;
     /* A ping queued before the drain: answered with how long it can have waited (since the socket was last empty). */
     ad_send("NGPING|5|" AD_TOKEN "|2|7");Sleep(40);
@@ -279,7 +279,7 @@ static void test_adaptive_socket(void) {
     assert(adapt_frame(packet,strlen(packet),reply,sizeof(reply))==ADAPT_STOP_QUIET && !strcmp(adapt_why,"quiet_input"));
     blob_proposal[0]=0;
     closesocket(connection);closesocket(ad_relay);ad_relay=INVALID_SOCKET;connection=saved_connection;timeout_ms=saved_timeout;
-    WSACleanup();*(double*)(image+GAME_RVA)=saved_game;stats.completed=stats.issued=0;adapt_reset();lookahead_reset();
+    WSACleanup();*(double*)(X4P(GAME_RVA))=saved_game;stats.completed=stats.issued=0;adapt_reset();lookahead_reset();
 }
 static void test_adaptive_lua(void) {
     assert(!used && wire_version==2 && !wire_lookahead && !wire_adaptive);

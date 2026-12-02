@@ -136,7 +136,9 @@ def lobby_config(files, show=False, server=False, netplay=False, single=False, p
     return (f'X4LAN_CONFIG = {{enabled = false}}\nX4LAN_CONFIG.lobby = {{files = {lua_list(files)}'
             + (', show = true' if show else '') + (', server = true' if server else '')
             + (', netplay = true' if netplay else '') + (', single = true' if single else '')
-            + (f", pipe = '{pipe}', preview = true" if pipe else '') + '}\n')
+            + (f", pipe = '{pipe}', preview = true" if pipe else '')
+            # a test of the privacy notice (X4LS_TEST_PRIVACY_OK=1): the page presses X4's own OK of the notice
+            + (', privacy_ok = true' if os.environ.get('X4LS_TEST_PRIVACY_OK') == '1' else '') + '}\n')
 
 
 def session_config(overlay, files, slot, port, token, clients, profile_id, arm_at, relay_host, adaptive=None, window=None,
@@ -469,7 +471,8 @@ def ask_server(server, kit, what):
             sock.settimeout(6)
             lines = Lines(sock)
             nonce = str((lines.wait(6) or {}).get('nonce', ''))
-            send(sock, {'kit': kit, 'proof': key_proof(key, nonce, kit), **({'status': True} if what == 'status' else {'late': True})})
+            send(sock, {'kit': kit, 'proof': key_proof(key, nonce, kit), 'x4': game.local_build(),
+                        **({'status': True} if what == 'status' else {'late': True})})
             return lines.wait(6)
     except OSError:
         return None
@@ -571,6 +574,8 @@ class Host:
         self.join_done = None    # ... and what is called with each stored join file
         self.status = None       # a server: () -> what a launcher's 'status' question is answered with
         self.running = None      # a drop-in server while its game runs: (address) -> the 'running' answer for a late joiner
+        # The game's X4 build (game.build_name): the host's own; a server without an X4 of its own takes its first player's.
+        self.x4 = game.local_build()
         self.server = socket.socket(socket.AF_INET, socket.SOCK_STREAM)
         self.server.setsockopt(socket.SOL_SOCKET, socket.SO_REUSEADDR, 1)
         self.server.bind((address, port + 1))
@@ -604,12 +609,17 @@ class Host:
             return 'the invite code is not this game\'s'
         if hello.get('kit') != self.kit:
             return 'the overlay or the snapshot differs from the host\'s (copy the host\'s kit again)'
+        why = game.build_refusal(self.x4, hello.get('x4'))
+        if why:
+            return why
         if hello.get('ignore_full'):
             return None
         if self.busy:
             return self.busy
         if not [k for k in self.slots if k not in self.players]:
             return 'the game is full'
+        if not self.x4:
+            self.x4 = hello.get('x4') or game.LEGACY_BUILD
         return None
 
     def poll(self):
@@ -971,9 +981,9 @@ def lobby_run(o: LobbyOptions, log=print):
                     lines = Lines(sock)
                     if server:   # the server sends a nonce first; the answer proves the kit's key
                         nonce = str((lines.wait(8) or {}).get('nonce', ''))
-                        send(sock, {'kit': kit, 'proof': key_proof(server[2], nonce, kit)})
+                        send(sock, {'kit': kit, 'proof': key_proof(server[2], nonce, kit), 'x4': game.local_build()})
                     else:
-                        send(sock, {'token': token, 'kit': kit})
+                        send(sock, {'token': token, 'kit': kit, 'x4': game.local_build()})
                     answer = lines.wait(8)
                     if answer is None:
                         raise OSError('no answer')

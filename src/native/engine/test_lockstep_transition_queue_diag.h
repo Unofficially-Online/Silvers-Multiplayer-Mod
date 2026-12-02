@@ -5,13 +5,13 @@ static int diag_reader(const void *source,void *out,size_t size) {
         if(diag_fault==step) {memset(out,0xa5,size);return 0;}
         int ok=read_local(source,out,size);
         if(diag_fault==4 && step==2) command[15]^=1;
-        if(diag_fault==5 && step==1) *(void**)command=image+WORLD_QUEUE_ABORT_VTABLE;
+        if(diag_fault==5 && step==1) *(void**)command=X4P(WORLD_QUEUE_ABORT_VTABLE);
         return ok;
     }
     return read_local(source,out,size);
 }
 static void diag_prebind_activation(int context,unsigned char active) {
-    assert(context==8 && active==1);saved_enqueue();image[0x2f4b828]=1;
+    assert(context==8 && active==1);saved_enqueue();X4P(0x2f4b828)[0]=1;
 }
 static double diag_lua_result;
 static char diag_lua_text[TRANSITION_ROW_CAP];
@@ -52,7 +52,7 @@ static void test_diag_export(void) {
     *(uint64_t*)(saved_macro+0x30)=strlen((char*)saved_macro+0x100);*(uint64_t*)(saved_macro+0x38)=63;
     memcpy(faction+0x10,"player",7);*(uint64_t*)(faction+0x20)=6;
     transition_import_capture(object,runtime,0xae79c);transition_diag_enabled=1;
-    transition_activate_observe(diag_prebind_activation,8,1,(uintptr_t)(image+0x1252026));
+    transition_activate_observe(diag_prebind_activation,8,1,(uintptr_t)(X4P(0x1252026)));
     boot_phase=3;assert(transition_saved_bind());stats.issued=1;saved_dispatch();
     assert(transition_diag_count==2 && transition_count==2 && transition_events[1].errors==48 && !transition_saved_tickets_count);
     const char *path=getenv("X4LAN_TRANSITION_QUEUE_DIAG_TEST_LOG");FILE *out=path?fopen(path,"w"):NULL;assert(!path || out);
@@ -80,7 +80,7 @@ static void test_diag_export(void) {
 static void test_transition_diag_config(void) {
     const char *run="84e0c0eafaa95a34c293f278ac52e45ce537bab5e752a00e6959a13ae103b65a";
     saved_fixture(1);transition_started=0;transition_saved_bound=0;boot_phase=0;stats.issued=0;stats.slot=1;
-    int previous_used=used;uint64_t previous_patched=patched_word;used=1;memcpy(&patched_word,image+WORD_RVA,8);
+    int previous_used=used;uint64_t previous_patched=patched_word;used=1;memcpy(&patched_word,X4P(WORD_RVA),8);
     unsigned char *previous_thunk=thunk;thunk=VirtualAlloc(NULL,4096,MEM_COMMIT|MEM_RESERVE,PAGE_READWRITE);assert(thunk);
     boot_options=70377334178981ULL;boot_started=123;remote_port=45678;timeout_ms=60000;
     strcpy(secret,"00000000000000000000000000000000");
@@ -96,18 +96,18 @@ static void test_transition_diag_config(void) {
         if(fault==7) used=1;if(fault==8) --patched_word;
     }
     assert(transition_diag_config(run));transition_started=1;transition_sites=7;
-    for(unsigned i=0;i<3;i++) memcpy(&transition_patched[i],image+transition_entries[i],8);
+    for(unsigned i=0;i<3;i++) memcpy(&transition_patched[i],X4P(transition_entries[i]),8);
     transition_diag_count=2;transition_diag_exported=1;transition_diag_calls=7;
     for(unsigned phase=0;phase<=3;phase++) {boot_phase=(int)phase;assert(transition_diag_config(run));}
     assert(transition_diag_count==2 && transition_diag_exported==1 && transition_diag_calls==7);
     for(unsigned fault=0;fault<9;fault++) {
         if(fault==0) ++boot_started;if(fault==1) ++remote_port;if(fault==2) ++timeout_ms;if(fault==3) ++thunk;
         if(fault==4) ++transition_open;if(fault==5) transition_closing=1;if(fault==6) stats.active=0;
-        if(fault==7) image[transition_entries[0]]^=1;if(fault==8) transition_saved_queue_failures=1;
+        if(fault==7) X4P(transition_entries[0])[0]^=1;if(fault==8) transition_saved_queue_failures=1;
         assert(!transition_diag_config(run));
         if(fault==0) --boot_started;if(fault==1) --remote_port;if(fault==2) --timeout_ms;if(fault==3) --thunk;
         if(fault==4) --transition_open;if(fault==5) transition_closing=0;if(fault==6) stats.active=1;
-        if(fault==7) image[transition_entries[0]]^=1;if(fault==8) transition_saved_queue_failures=0;
+        if(fault==7) X4P(transition_entries[0])[0]^=1;if(fault==8) transition_saved_queue_failures=0;
     }
     assert(VirtualFree(thunk,0,MEM_RELEASE));thunk=previous_thunk;used=previous_used;patched_word=previous_patched;saved_reset();
 }
@@ -121,7 +121,7 @@ static int diag_paused_reader(const void *source,void *out,size_t size) {
 }
 static DWORD WINAPI diag_capture_worker(void *unused) {
     (void)unused;assert(transition_saved_queue_admit());
-    transition_diag_capture(diag_paused_reader,1,command,object,*(uint64_t*)(object+8),(uintptr_t)(image+0xeac95a));
+    transition_diag_capture(diag_paused_reader,1,command,object,*(uint64_t*)(object+8),(uintptr_t)(X4P(0xeac95a)));
     native_enqueue(object,*(uint64_t*)(object+8),command);transition_saved_queue_leave();return 0;
 }
 static void test_diag_capture_publication(void) {
@@ -165,7 +165,7 @@ static void test_transition_queue_diag(void) {
     for(unsigned enabled=0;enabled<=1;enabled++) {
         saved_fixture_stage(1,0);transition_diag_enabled=enabled;
         unsigned before=calls;
-        transition_activate_observe(diag_prebind_activation,8,1,(uintptr_t)(image+0x1252026));
+        transition_activate_observe(diag_prebind_activation,8,1,(uintptr_t)(X4P(0x1252026)));
         assert(calls==before+1 && !transition_saved_tickets_count);
         boot_phase=3;assert(transition_saved_bind());stats.issued=1;saved_dispatch();
         assert(calls==before+2 && transition_count==2 && transition_events[1].errors==48 && !transition_saved_tickets_count);
@@ -192,20 +192,20 @@ static void test_transition_queue_diag(void) {
         if(!(r.reads&4)) assert(!memcmp(r.second,zero,16));
     }
     saved_fixture(1);transition_diag_row r={0};*(void**)command=image-1;transition_diag_decode(read_local,command,&r);assert(r.decode==4 && r.reads==1);
-    memset(&r,0,sizeof(r));*(void**)command=image+WORLD_QUEUE_ABORT_VTABLE;transition_diag_decode(read_local,command,&r);assert(r.decode==2 && r.reads==1);
-    memset(&r,0,sizeof(r));*(void**)command=image+WORLD_QUEUE_MODEL_VTABLE;*(unsigned*)(command+8)=7;transition_diag_decode(read_local,command,&r);assert(r.decode==9 && r.reads==7);
+    memset(&r,0,sizeof(r));*(void**)command=X4P(WORLD_QUEUE_ABORT_VTABLE);transition_diag_decode(read_local,command,&r);assert(r.decode==2 && r.reads==1);
+    memset(&r,0,sizeof(r));*(void**)command=X4P(WORLD_QUEUE_MODEL_VTABLE);*(unsigned*)(command+8)=7;transition_diag_decode(read_local,command,&r);assert(r.decode==9 && r.reads==7);
     /* Unknown or aliased imported identity cannot authorize command reads. */
     saved_fixture(1);transition_diag_enabled=1;diag_reads=0;diag_fault=0;
-    transition_diag_capture(diag_reader,1,command,object,0x999,(uintptr_t)(image+1));
+    transition_diag_capture(diag_reader,1,command,object,0x999,(uintptr_t)(X4P(1)));
     assert(!diag_reads && transition_diag_unknown==1 && !transition_diag_count);
     transition_saved_watches[1]=transition_saved_watches[0];transition_saved_count=2;
-    transition_diag_capture(diag_reader,1,command,object,*(uint64_t*)(object+8),(uintptr_t)(image+1));
+    transition_diag_capture(diag_reader,1,command,object,*(uint64_t*)(object+8),(uintptr_t)(X4P(1)));
     assert(!diag_reads && transition_diag_count==1 && transition_diag_rows[0].selection==2 && !transition_diag_rows[0].reads);
     saved_fixture(1);transition_diag_enabled=1;
-    transition_diag_capture(read_local,2,command,NULL,0,(uintptr_t)(image+0xeacf66));
+    transition_diag_capture(read_local,2,command,NULL,0,(uintptr_t)(X4P(0xeacf66)));
     assert(transition_diag_unreadable==1 && transition_diag_unknown==1 && !transition_diag_count);
     *(uint64_t*)(object+8)^=1ULL<<25;
-    transition_diag_capture(read_local,2,command,agent,0,(uintptr_t)(image+0xeacf66));
+    transition_diag_capture(read_local,2,command,agent,0,(uintptr_t)(X4P(0xeacf66)));
     assert(transition_diag_unknown==2 && !transition_diag_count);
     /* Address reuse or duplicate producers remain explicitly ambiguous. */
     saved_fixture(1);transition_diag_enabled=1;saved_enqueue();saved_dispatch();
@@ -213,15 +213,15 @@ static void test_transition_queue_diag(void) {
     /* Consumer can run before enqueue returns. No later transferred pointer
      * reads are needed by the copied records. */
     saved_fixture(1);transition_diag_enabled=1;unsigned before=calls;
-    world_queue_enqueue_observe(saved_immediate,object,*(uint64_t*)(object+8),command,(uintptr_t)(image+0xeac95a),native_tls);
+    world_queue_enqueue_observe(saved_immediate,object,*(uint64_t*)(object+8),command,(uintptr_t)(X4P(0xeac95a)),native_tls);
     assert(calls==before+2 && transition_diag_count==2 && transition_diag_rows[1].source==1 && !transition_open);
     saved_fixture(1);transition_diag_enabled=1;unsigned char *poison=VirtualAlloc(NULL,4096,MEM_COMMIT|MEM_RESERVE,PAGE_READWRITE);assert(poison);memcpy(poison,command,16);before=calls;
-    world_queue_enqueue_observe(saved_poison,object,*(uint64_t*)(object+8),poison,(uintptr_t)(image+0xeac95a),native_tls);
+    world_queue_enqueue_observe(saved_poison,object,*(uint64_t*)(object+8),poison,(uintptr_t)(X4P(0xeac95a)),native_tls);
     assert(calls==before+1 && transition_diag_count==1 && transition_diag_rows[0].decode==1 && !transition_open);
     DWORD ignored;assert(VirtualProtect(poison,4096,PAGE_READWRITE,&ignored));VirtualFree(poison,0,MEM_RELEASE);
     /* Bounded storage refuses completeness without wrapping or erasing rows. */
     saved_fixture(1);transition_diag_enabled=1;
-    for(unsigned i=0;i<TRANSITION_DIAG_MAX+1;i++) transition_diag_capture(read_local,1,command,object,*(uint64_t*)(object+8),(uintptr_t)(image+0xeac95a));
+    for(unsigned i=0;i<TRANSITION_DIAG_MAX+1;i++) transition_diag_capture(read_local,1,command,object,*(uint64_t*)(object+8),(uintptr_t)(X4P(0xeac95a)));
     assert(transition_diag_count==TRANSITION_DIAG_MAX && transition_diag_dropped==1 && transition_diag_calls==TRANSITION_DIAG_MAX+1);
     transition_diag_row maximal;memset(&maximal,0xff,sizeof(maximal));char line[1024];
     int length=transition_diag_format(&maximal,UINT32_MAX,line,sizeof(line));assert(length>0 && length<1024 && strlen(line)==(size_t)length);

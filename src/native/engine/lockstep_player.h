@@ -8,18 +8,18 @@ static uint64_t player_action_tick;
 typedef void (*player_value_fn)(void *,unsigned,float);
 static int player_pins(void) {
     if(player_pins_checked) return 1;
-    if(!hash_ok(image+0xd8fb60,3271,"56a5a8448725204bc198db77afdeceb0bde31896453191eb9e09b65acbf0dab9") ||
-       !hash_ok(image+0xd95180,7221,"c55c35cea23632e2ab86e60c68f3222b7cab0160a788e662d67cde1309e63d33") ||
-       !hash_ok(image+0xd8a680,3416,"b0b97f49d47dc07a8093fce44c74184f39020b66a00b67ea8c26953db9a32f6d") ||
-       !hash_ok(image+0x9fc550,277,"fca3a29a2c0ca40fafa27dac44da67e9b8bd0aa52b3d812c72b72f4ed212ca67")) return 0;
+    if(!hash_ok(X4P(0xd8fb60),3271,"56a5a8448725204bc198db77afdeceb0bde31896453191eb9e09b65acbf0dab9") ||
+       !hash_ok(X4P(0xd95180),7221,"c55c35cea23632e2ab86e60c68f3222b7cab0160a788e662d67cde1309e63d33") ||
+       !hash_ok(X4P(0xd8a680),3416,"b0b97f49d47dc07a8093fce44c74184f39020b66a00b67ea8c26953db9a32f6d") ||
+       !hash_ok(X4P(0x9fc550),277,"fca3a29a2c0ca40fafa27dac44da67e9b8bd0aa52b3d812c72b72f4ed212ca67")) return 0;
     player_pins_checked=1;return 1;
 }
 static void *player_context(uint64_t *saved) {
     if(!stats.active || !boot_mode || boot_phase!=3 || !world_identity_installed || !accept_ui() || !player_pins()) return NULL;
     typedef void *(*controller_fn)(void *);
-    unsigned char *controller=((controller_fn)(image+0x9fc550))(image+0x3d196f0);
+    unsigned char *controller=((controller_fn)(X4P(0x9fc550)))(X4P(0x3d196f0));
     uintptr_t vtable;unsigned char *object;uint64_t runtime;
-    if(!read_local(controller,&vtable,8) || vtable!=(uintptr_t)(image+0x2c39488) ||
+    if(!read_local(controller,&vtable,8) || vtable!=(uintptr_t)(X4P(0x2c39488)) ||
        !read_local(controller+0x28,&object,8) || !read_local(object+8,&runtime,8)) return NULL;
     *saved=world_identity_lookup(runtime);
     return *saved?controller:NULL;
@@ -42,7 +42,7 @@ static int lua_player_throttle(lua_State *L) {
         if(digit>15) {p_lua_pushnumber(L,0);return 1;}saved=(saved<<4)|digit;
     }
     void *controller=player_context(&actual);
-    int ok=player_throttle_once((player_value_fn)(image+0xd8fb60),controller,(uint64_t)tick,1,saved,actual,value);
+    int ok=player_throttle_once((player_value_fn)(X4P(0xd8fb60)),controller,(uint64_t)tick,1,saved,actual,value);
     p_lua_pushnumber(L,ok);return 1;
 }
 static int lua_player_controls(lua_State *L) {
@@ -51,7 +51,7 @@ static int lua_player_controls(lua_State *L) {
     char out[192];int n=snprintf(out,sizeof(out),"PLAYER_AXES_1:%016llx:",(unsigned long long)saved);
     for(unsigned i=0;i<7;i++) {
         uint32_t bits;float value;
-        if(!read_local(image+offsets[i],&bits,4)) {p_lua_pushnil(L);return 1;}
+        if(!read_local(X4P(offsets[i]),&bits,4)) {p_lua_pushnil(L);return 1;}
         memcpy(&value,&bits,4);if(!isfinite(value)) {p_lua_pushnil(L);return 1;}
         n+=snprintf(out+n,sizeof(out)-(size_t)n,"%08x",bits);
     }
@@ -160,7 +160,7 @@ static int player_trigger_apply(player_trigger_fn original,uint64_t tick,unsigne
 static int lua_player_trigger(lua_State *L) {
     uint64_t tick;double value=p_lua_tonumber(L,4);int ok=0;
     if((value==0 || value==1) && player_fire_action_context(L,&tick))
-        ok=player_trigger_apply((player_trigger_fn)(image+0x7e8ef0),tick,(unsigned)value);
+        ok=player_trigger_apply((player_trigger_fn)(X4P(0x7e8ef0)),tick,(unsigned)value);
     p_lua_pushnumber(L,ok);return 1;
 }
 static int lua_player_target(lua_State *L) {
@@ -169,7 +169,7 @@ static int lua_player_target(lua_State *L) {
         unsigned i=(unsigned)fixture-1;uint64_t actual;
         if(read_local((unsigned char*)actor_components[i]+8,&actual,8) && actual==actor_ids[i] && world_identity_lookup(actual)) {
             typedef unsigned char (*target_fn)(uint64_t,const char *);
-            player_action_tick=tick;ok=((target_fn)(image+0xb01790))(actual,"")!=0;
+            player_action_tick=tick;ok=((target_fn)(X4P(0xb01790)))(actual,"")!=0;
         }
     }
     p_lua_pushnumber(L,ok);return 1;
@@ -179,12 +179,12 @@ static int lua_player_trigger_cleanup(lua_State *L) {
     if(player_trigger_owned) {
         if(GetCurrentThreadId()!=ui_thread) {p_lua_pushnumber(L,0);return 1;}
         uint64_t actual=0;typedef void *(*controller_fn)(void *);
-        unsigned char *controller=((controller_fn)(image+0x9fc550))(image+0x3d196f0),*object=NULL;
+        unsigned char *controller=((controller_fn)(X4P(0x9fc550)))(X4P(0x3d196f0)),*object=NULL;
         ok=GetCurrentThreadId()==ui_thread && player_fire_player_valid() && controller==player_observer_controller &&
            read_local(controller+0x28,&object,8) && object==player_observer_object &&
            read_local(object+8,&actual,8) && world_identity_lookup(actual)==player_observer_actor;
         if(ok) {
-            ((player_trigger_fn)(image+0x7e8ef0))(0x18,0);player_trigger_owned=0;++player_trigger_cleanup_calls;
+            ((player_trigger_fn)(X4P(0x7e8ef0)))(0x18,0);player_trigger_owned=0;++player_trigger_cleanup_calls;
             unsigned char flags[7],history;uint64_t time;
             ok=player_fire_state(flags,&history,&time) && !flags[0] && !(history&1);
         }

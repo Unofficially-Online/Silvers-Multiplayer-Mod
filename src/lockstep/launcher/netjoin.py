@@ -381,7 +381,8 @@ class JoinJob(netplay.Job):
             raise netplay.JobFailed(f'Could not reach the host at {first[0]}:{first[1]}.', str(error)[:netplay.LINE_MAX_CHARS]) from None
         self.on_end(sock.close)
         self.on_end(lambda: self.lan_leaving(sock))
-        hello = {'join': 1, 'release': self.config.release, 'kit': self.config.kit.kit_id, 'token': target.token or None}
+        hello = {'join': 1, 'release': self.config.release, 'kit': self.config.kit.kit_id, 'token': target.token or None,
+                 'x4': x4game.local_build()}
         key = self.flow.name_key()
         if key:   # a continued game's host gives this player its saved slot (netlan.GameHost.admit)
             hello['name_key'] = key

@@ -99,7 +99,7 @@ static double wfire_run(wfire_fn original,uint64_t *rng,void *weapon,void *a2,vo
 }
 static double wfire_shot(void *weapon,void *a2,void *a3,uint64_t shot,uint64_t a5,uint64_t a6,uint64_t a7,uint64_t a8,uint64_t a9,
                          uint64_t a10,uint64_t a11,uint64_t a12) {
-    wfire_fn original=(wfire_fn)(void *)(image+WFIRE_FN);
+    wfire_fn original=(wfire_fn)(void *)(X4P(WFIRE_FN));
     if(InterlockedCompareExchange(&wfire_hold,0,0)) {
         *(uint64_t*)((unsigned char*)weapon+WFIRE_LASTSHOT)=a5;InterlockedIncrement64(&wfire_held);return WFIRE_NO_SHOT;
     }
@@ -109,14 +109,14 @@ static double wfire_shot(void *weapon,void *a2,void *a3,uint64_t shot,uint64_t a
     return wfire_run(original,rng,weapon,a2,a3,shot,a5,a6,a7,a8,a9,a10,a11,a12);
 }
 static int wfire_swap(unsigned i,void *expected,void *value) {
-    unsigned char *p=image+wfire_entries[i];DWORD old,ignored;
+    unsigned char *p=X4P(wfire_entries[i]);DWORD old,ignored;
     if(!VirtualProtect(p,8,PAGE_READWRITE,&old)) return 0;
     void *actual=InterlockedCompareExchangePointer((void*volatile*)p,value,expected);
     VirtualProtect(p,8,old,&ignored);return actual==expected;
 }
 static int wfire_pins(void) {
-    return hash_ok(image+WFIRE_FN,0x110,"3087d540223f57a242f3dc851cac03c5ce61ab5bf52d5d573b8236fdf3484848") &&
-           hash_ok(image+0x818120,0x80,"706cfd677a54317fd43fcb37f671702cf418c3842da1b2fa4a998bf12291df0b");
+    return hash_ok(X4P(WFIRE_FN),0x110,"3087d540223f57a242f3dc851cac03c5ce61ab5bf52d5d573b8236fdf3484848") &&
+           hash_ok(X4P(0x818120),0x80,"706cfd677a54317fd43fcb37f671702cf418c3842da1b2fa4a998bf12291df0b");
 }
 /* Before the first admitted frame, on the MoveWorker; needs the world identities. */
 static int wfire_arm(void) {
@@ -124,12 +124,12 @@ static int wfire_arm(void) {
     if(!stats.active || !boot_mode || boot_phase || stats.issued || GetCurrentThreadId()!=ui_thread) return 0;
     if(!world_identity_installed) {wfire_stage="needs";return 0;}
     if(!wfire_pins()) {wfire_stage="pins";return 0;}
-    for(unsigned i=0;i<WFIRE_ENTRIES;i++) if(*(void**)(image+wfire_entries[i])!=(void*)(image+WFIRE_FN)) {wfire_stage="entry";return 0;}
+    for(unsigned i=0;i<WFIRE_ENTRIES;i++) if(*(void**)(X4P(wfire_entries[i]))!=(void*)(X4P(WFIRE_FN))) {wfire_stage="entry";return 0;}
     memset(wfire_ordinals,0,sizeof(wfire_ordinals));
     wfire_keyed=wfire_native=wfire_unmapped=wfire_frame_keyed=wfire_table_full=0;wfire_tick=UINT64_MAX;wfire_failures=0;wfire_restored=0;
     for(unsigned i=0;i<WFIRE_ENTRIES;i++) {
-        if(!wfire_swap(i,image+WFIRE_FN,(void*)wfire_shot)) {
-            for(unsigned j=0;j<i;j++) wfire_swap(j,(void*)wfire_shot,image+WFIRE_FN);
+        if(!wfire_swap(i,X4P(WFIRE_FN),(void*)wfire_shot)) {
+            for(unsigned j=0;j<i;j++) wfire_swap(j,(void*)wfire_shot,X4P(WFIRE_FN));
             wfire_swapped=0;wfire_stage="cas";return 0;
         }
         wfire_swapped|=1u<<i;
@@ -137,7 +137,7 @@ static int wfire_arm(void) {
     wfire_installed=1;wfire_stage="armed";return 1;
 }
 static int wfire_owned(void) {
-    for(unsigned i=0;i<WFIRE_ENTRIES;i++) if((wfire_swapped&(1u<<i)) && *(void**)(image+wfire_entries[i])!=(void*)wfire_shot) return 0;
+    for(unsigned i=0;i<WFIRE_ENTRIES;i++) if((wfire_swapped&(1u<<i)) && *(void**)(X4P(wfire_entries[i]))!=(void*)wfire_shot) return 0;
     return 1;
 }
 /* Main-thread tick check; any failure stops the gate with reason 132. */
@@ -149,7 +149,7 @@ static int wfire_check(void) {
 }
 static void wfire_restore(void) {
     if(!wfire_installed) return;
-    for(unsigned i=0;i<WFIRE_ENTRIES;i++) if((wfire_swapped&(1u<<i)) && wfire_swap(i,(void*)wfire_shot,image+WFIRE_FN)) wfire_swapped&=~(1u<<i);
+    for(unsigned i=0;i<WFIRE_ENTRIES;i++) if((wfire_swapped&(1u<<i)) && wfire_swap(i,(void*)wfire_shot,X4P(WFIRE_FN))) wfire_swapped&=~(1u<<i);
     if(!wfire_swapped) {wfire_installed=0;wfire_restored=1;}
 }
 #endif

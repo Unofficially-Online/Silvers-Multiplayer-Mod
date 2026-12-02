@@ -23,30 +23,30 @@ static unsigned char *player_fire_player;
 static uint64_t player_fire_player_saved;
 
 static int player_fire_pins(void) {
-    return hash_ok(image+0x7e8ef0,448,"605405f7391c0afb49e071e63cedce457bc8e3ccf8076dde1d70b15fc9cc4a3c") &&
-           hash_ok(image+0x9fedf0,201,"8ce33b1b535b9975e5a44bc7d3b41aecd6a30cf182259f84fc262d1b0083b804") &&
-           hash_ok(image+0x9ed1f0,957,"ff9bfcb2989d3a16c2ca948a48f39cb212981efcfea323ebe109fab205bb5c85") &&
-           hash_ok(image+0xb01790,600,"c34a08a9c160efc79fe9023e0fa0149cc588065c427e4fec4bf1a1c0535f0124") &&
-           hash_ok(image+WEAPON_MOVE,5713,"0b79f8f9b390ea52241a6c13375953a9f07f0603febc82958d4213fdea7fe80f") &&
-           hash_ok(image+BULLET_CREATE,159,"e1fc6990a8a63c8cc44476ef678b7ea8a1bb5e0275695a10d7da0f2118ceb54e") &&
-           hash_ok(image+BULLET_MOVE,428,"1690c279aeac79136f9234dd4f6144e59e653bb06a3c6dc101d3b4b67b397a5f");
+    return hash_ok(X4P(0x7e8ef0),448,"605405f7391c0afb49e071e63cedce457bc8e3ccf8076dde1d70b15fc9cc4a3c") &&
+           hash_ok(X4P(0x9fedf0),201,"8ce33b1b535b9975e5a44bc7d3b41aecd6a30cf182259f84fc262d1b0083b804") &&
+           hash_ok(X4P(0x9ed1f0),957,"ff9bfcb2989d3a16c2ca948a48f39cb212981efcfea323ebe109fab205bb5c85") &&
+           hash_ok(X4P(0xb01790),600,"c34a08a9c160efc79fe9023e0fa0149cc588065c427e4fec4bf1a1c0535f0124") &&
+           hash_ok(X4P(WEAPON_MOVE),5713,"0b79f8f9b390ea52241a6c13375953a9f07f0603febc82958d4213fdea7fe80f") &&
+           hash_ok(X4P(BULLET_CREATE),159,"e1fc6990a8a63c8cc44476ef678b7ea8a1bb5e0275695a10d7da0f2118ceb54e") &&
+           hash_ok(X4P(BULLET_MOVE),428,"1690c279aeac79136f9234dd4f6144e59e653bb06a3c6dc101d3b4b67b397a5f");
 }
 static int player_fire_player_valid(void) {
     unsigned char *universe,*player;uint64_t runtime;
-    return read_local(image+0x3d198f8,&universe,8) && universe &&
+    return read_local(X4P(0x3d198f8),&universe,8) && universe &&
            read_local(universe+0x230,&player,8) && player && player==player_fire_player &&
            read_local(player+8,&runtime,8) && world_identity_lookup(runtime)==player_fire_player_saved;
 }
 static int player_fire_state(unsigned char flags[7],unsigned char *history,uint64_t *time) {
-    return player_fire_player_valid() && read_local(image+0x38f0728,flags,6) &&
-           read_local(image+0x2f4b6d8,flags+6,1) && read_local(player_fire_player+0x8a550,history,1) &&
+    return player_fire_player_valid() && read_local(X4P(0x38f0728),flags,4) && read_local(X4P(0x38f072c),flags+4,2) &&   /* triggers, fire locks (two globals) */
+           read_local(X4P(0x2f4b6d8),flags+6,1) && read_local(player_fire_player+0x8a550,history,1) &&
            read_local(player_fire_player+0x8a558,time,8);
 }
 static int player_fire_enable(void *controller,uint64_t actor) {
     unsigned char *universe;uint64_t runtime;unsigned char flags[7],history;uint64_t time;
     if(player_fire_enabled || stats.issued!=1 || controller!=player_observer_controller || actor!=player_observer_actor ||
        !player_update_installed || !player_shoot_installed || weapon_installed!=3 || bullet_installed!=3 || !damage_installed ||
-       !player_fire_pins() || !read_local(image+0x3d198f8,&universe,8) || !universe ||
+       !player_fire_pins() || !read_local(X4P(0x3d198f8),&universe,8) || !universe ||
        !read_local(universe+0x230,&player_fire_player,8) || !player_fire_player ||
        !read_local(player_fire_player+8,&runtime,8)) return 0;
     player_fire_player_saved=world_identity_lookup(runtime);
@@ -69,7 +69,7 @@ static player_fire_event *player_fire_record(unsigned kind,player_projectile *pr
 static int player_weapon_observe(weapon_fn original,void *self) {
     if(!player_fire_enabled || !stats.active || boot_phase!=3 || GetCurrentThreadId()!=ui_thread || !player_gun_owned(self)) return 0;
     uint64_t runtime,saved;uintptr_t vtable;
-    if(!read_local(self,&vtable,8) || (vtable!=(uintptr_t)(image+weapon_vtables[0]) && vtable!=(uintptr_t)(image+weapon_vtables[1])) ||
+    if(!read_local(self,&vtable,8) || (vtable!=(uintptr_t)(X4P(weapon_vtables[0])) && vtable!=(uintptr_t)(X4P(weapon_vtables[1]))) ||
        !read_local((unsigned char*)self+8,&runtime,8) || !(saved=world_identity_lookup(runtime))) {
         ++player_fire_failures;original(self);return 1;
     }
@@ -85,7 +85,7 @@ static int player_weapon_observe(weapon_fn original,void *self) {
 static void player_bullet_created(void *object) {
     if(!player_fire_enabled || !player_gun_context) return;
     uint64_t runtime;uintptr_t vtable;
-    if(!read_local(object,&vtable,8) || vtable!=(uintptr_t)(image+0x2c42ac8) ||
+    if(!read_local(object,&vtable,8) || vtable!=(uintptr_t)(X4P(0x2c42ac8)) ||
        !read_local((unsigned char*)object+8,&runtime,8) || !runtime || player_projectile_count>=PLAYER_BULLET_CAP) {++player_fire_failures;return;}
     for(unsigned i=0;i<player_projectile_count;i++) if(player_projectiles[i].runtime==runtime) {++player_fire_failures;return;}
     player_projectile *p=&player_projectiles[player_projectile_count++];

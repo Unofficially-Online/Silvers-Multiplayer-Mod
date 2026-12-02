@@ -115,7 +115,7 @@ static int join_capture_ids(join_tables *t);
 static int (*join_world_ids)(join_tables *)=join_capture_ids;
 static unsigned char *join_object(uint64_t runtime) {
     void *map=join_world_map;join_find_fn find=join_world_find;
-    if(!find) {find=(join_find_fn)(image+0xced70);map=NULL;if(!join_read(image+0x6cf1500,&map,8)) return NULL;}
+    if(!find) {find=(join_find_fn)(X4P(0xced70));map=NULL;if(!join_read(X4P(0x6cf1500),&map,8)) return NULL;}
     if(!map || !runtime) return NULL;
     unsigned char *object=find(map,runtime,4);uint64_t id=0;
     return object && join_read(object+8,&id,8) && id==runtime?object:NULL;
@@ -130,7 +130,7 @@ static int join_shield_read(const unsigned char *object,unsigned char **group,ui
     *group=NULL;*value=*changed=*maximum=0;*count=0;*full=0;
     if(!join_read(object+JOIN_SHIELD_GROUP,&g,8)) return 0;
     if(!g) return 1;
-    if(!join_read(g+JOIN_SHIELD_SOURCE,&source_vt,8) || source_vt!=(void *)(image+JOIN_SHIELD_SOURCE_VT) ||
+    if(!join_read(g+JOIN_SHIELD_SOURCE,&source_vt,8) || source_vt!=(void *)(X4P(JOIN_SHIELD_SOURCE_VT)) ||
        !join_read(g+JOIN_SHIELD_SOURCE+8,&source_group,8) || source_group!=g ||
        !join_read(g+JOIN_SHIELD_BEGIN,&begin,8) || !join_read(g+JOIN_SHIELD_BEGIN+8,&end,8) || end<begin || (end-begin)%8 || (end-begin)/8>4096 ||
        !join_read(g+JOIN_SHIELD_VALUE,value,8) || !join_read(g+JOIN_SHIELD_CHANGED,changed,8) || !join_read(g+JOIN_SHIELD_MAX,maximum,8) ||
@@ -152,13 +152,13 @@ static int join_pose_form(const unsigned char *controller,uint32_t *kind) {
     uintptr_t vtable=0,getter=0;*kind=0;
     if(!join_read(controller,&vtable,8)) return -1;
     vtable=pslot_canonical_vtable(vtable);
-    if(vtable<(uintptr_t)image || vtable>=(uintptr_t)(image+0x6fa9000)) return -1;
-    *kind=(uint32_t)(vtable-(uintptr_t)image);
+    if(vtable<(uintptr_t)image || vtable>=(uintptr_t)(X4P(0x6fa9000))) return -1;
+    *kind=(uint32_t)(X4R(vtable));
     if(*kind==JOIN_NAV_VTABLE || *kind==DOCK_CONTROLLER_VTABLE || *kind==UNDOCK_CONTROLLER_VTABLE) return 0;
     if(!join_read((void *)(vtable+0x30),&getter,8)) return -1;
-    return getter==(uintptr_t)(image+JOIN_POSE_GETTER_10)?1:getter==(uintptr_t)(image+JOIN_POSE_GETTER_20)?2:
-           getter==(uintptr_t)(image+JOIN_POSE_GETTER_LINEAR) || getter==(uintptr_t)(image+JOIN_POSE_GETTER_LINEARV) ||
-           getter==(uintptr_t)(image+JOIN_POSE_GETTER_LINEARD) || getter==(uintptr_t)(image+JOIN_POSE_GETTER_TSPEED)?3:0;
+    return getter==(uintptr_t)(X4P(JOIN_POSE_GETTER_10))?1:getter==(uintptr_t)(X4P(JOIN_POSE_GETTER_20))?2:
+           getter==(uintptr_t)(X4P(JOIN_POSE_GETTER_LINEAR)) || getter==(uintptr_t)(X4P(JOIN_POSE_GETTER_LINEARV)) ||
+           getter==(uintptr_t)(X4P(JOIN_POSE_GETTER_LINEARD)) || getter==(uintptr_t)(X4P(JOIN_POSE_GETTER_TSPEED))?3:0;
 }
 /* Form 3: is the joiner's start transform the session's but for the save's rounding? */
 static int join_pose_near(const uint32_t mine[12],const uint32_t theirs[12]) {
@@ -545,10 +545,10 @@ static int join_route_entry(uintptr_t at,unsigned char entry[JOIN_AGENT_WAYPOINT
     uintptr_t vtable=0;*subp=0;
     if(!join_read((void *)at,entry,JOIN_AGENT_WAYPOINT)) return 0;
     memcpy(&vtable,entry,8);memcpy(subp,entry+JOIN_ROUTE_SUBPOINT,8);
-    if(vtable!=(uintptr_t)image+JOIN_ROUTE_POINT_VT) return -1;
+    if(vtable!=(uintptr_t)X4P(JOIN_ROUTE_POINT_VT)) return -1;
     if(*subp) {
         if(!join_read((void *)*subp,sub,JOIN_ROUTE_SUBSIZE)) return 0;
-        memcpy(&vtable,sub,8);if(vtable!=(uintptr_t)image+JOIN_ROUTE_NAV_VT) return -1;
+        memcpy(&vtable,sub,8);if(vtable!=(uintptr_t)X4P(JOIN_ROUTE_NAV_VT)) return -1;
     }
     return 1;
 }
@@ -630,7 +630,7 @@ static const char *const join_param_roles[JOIN_PARAM_ROLES]={"read","write","own
 /* The pathing selectors (WaitAndSwapBuffers 0xeac170 flips them each frame with a step): 0 when not one each. */
 static int join_param_selectors(unsigned *read,unsigned *write) {
     uint32_t r=2,w=2;
-    if(!join_read(image+JOIN_PARAM_READ_INDEX,&r,4) || !join_read(image+JOIN_PARAM_WRITE_INDEX,&w,4) || r>1u || w>1u || r+w!=1u) return 0;
+    if(!join_read(X4P(JOIN_PARAM_READ_INDEX),&r,4) || !join_read(X4P(JOIN_PARAM_WRITE_INDEX),&w,4) || r>1u || w>1u || r+w!=1u) return 0;
     *read=r;*write=w;return 1;
 }
 static unsigned join_param_offset(unsigned role,unsigned read,unsigned write) {
@@ -868,7 +868,7 @@ static int join_undk_push(join_tables *t,const unsigned char *behaviour,uint64_t
     if(id) {r.ref=join_route_portable(id,&f,0);if(!r.ref) r.flags|=1u;}
     for(unsigned k=0;k<2;k++) {   /* an image pointer as its RVA; a heap pointer left (flags 8 << k); any other value raw (2 << k) */
         uintptr_t v=0;memcpy(&v,r.state+join_undk_vt_at[k]-JOIN_UNDK_FROM,8);uint64_t keep;
-        if(v>=(uintptr_t)image && v-(uintptr_t)image<JOIN_FLIGHT_IMAGE) keep=(uint64_t)(v-(uintptr_t)image);
+        if(v>=(uintptr_t)image && X4R(v)<JOIN_FLIGHT_IMAGE) keep=(uint64_t)(X4R(v));
         else if(v>=0x100000000ull && v<0x7fffffffffffull && !(v&7u)) {keep=0;r.flags|=JOIN_UNDK_HEAP<<k;}   /* the heap lies above 4 GB */
         else {keep=v;r.flags|=JOIN_UNDK_RAW<<k;}
         memcpy(r.state+join_undk_vt_at[k]-JOIN_UNDK_FROM,&keep,8);
@@ -886,7 +886,7 @@ static int join_undk_write(unsigned char *behaviour,const join_undk_rec *r,const
         unsigned char *slot=want+join_undk_vt_at[k]-JOIN_UNDK_FROM;uint64_t rva=0;uintptr_t v;memcpy(&rva,slot,8);
         if(r->flags&(JOIN_UNDK_RAW<<k)) continue;   /* the session's value as it was */
         if(r->flags&(JOIN_UNDK_HEAP<<k)) {if(!join_read(behaviour+join_undk_vt_at[k],&v,8)) return -1;}   /* the joiner's own */
-        else v=rva?(uintptr_t)image+(uintptr_t)rva:0;
+        else v=rva?(uintptr_t)X4P((uintptr_t)rva):0;
         memcpy(slot,&v,8);
     }
     return join_poke((uintptr_t)(behaviour+JOIN_UNDK_FROM),want,sizeof(want));
@@ -898,8 +898,8 @@ static void join_admit_undk(const join_tables *s,const join_tables *mine) {
         const join_undk_rec *r=&s->undk[i];
         unsigned char *object=join_object(join_runtime_of(mine,r->portable)),*agent=object?join_nav_agent(object):NULL,*model=NULL,*beh=NULL;
         uintptr_t mvt=0,bvt=0;
-        if(!agent || !join_read(agent+JOIN_AGENT_MODEL,&model,8) || !model || !join_read(model,&mvt,8) || mvt!=(uintptr_t)image+JOIN_STEER_VTABLE ||
-           !join_read(model+JOIN_STEER_BEHAVIOURS,&beh,8) || !beh || !join_read(beh,&bvt,8) || bvt!=(uintptr_t)image+JOIN_UNDK_VTABLE) {++join_undk_missing;continue;}
+        if(!agent || !join_read(agent+JOIN_AGENT_MODEL,&model,8) || !model || !join_read(model,&mvt,8) || mvt!=(uintptr_t)X4P(JOIN_STEER_VTABLE) ||
+           !join_read(model+JOIN_STEER_BEHAVIOURS,&beh,8) || !beh || !join_read(beh,&bvt,8) || bvt!=(uintptr_t)X4P(JOIN_UNDK_VTABLE)) {++join_undk_missing;continue;}
         const int w=join_undk_write(beh,r,mine);
         if(w<0) ++join_undk_unmapped; else if(w) ++join_undk_written; else ++join_undk_equal;
     }
@@ -921,9 +921,9 @@ static int join_capture_steer(join_tables *t,const unsigned char *agent,const un
     for(unsigned b=0;b<2;b++) {
         if(!join_read(model+JOIN_STEER_BEHAVIOURS+8u*b,&behaviour,8)) return join_note("steer,id=%llx,check=behaviour",(unsigned long long)portable);
         if(!behaviour) continue;
-        if(!join_read(behaviour,&vtable,8) || vtable<(uintptr_t)image || vtable>=(uintptr_t)image+JOIN_FLIGHT_IMAGE)
+        if(!join_read(behaviour,&vtable,8) || vtable<(uintptr_t)image || vtable>=(uintptr_t)X4P(JOIN_FLIGHT_IMAGE))
             return join_note("steer,id=%llx,check=behaviour_vtable,slot=%u",(unsigned long long)portable,b);
-        r.behaviour[b]=(uint32_t)(vtable-(uintptr_t)image);
+        r.behaviour[b]=(uint32_t)(X4R(vtable));
         if(!b && r.behaviour[b]==JOIN_UNDK_VTABLE && !join_undk_push(t,behaviour,portable)) return join_note("memory");   /* UNDK */
         const int c=join_steer_class_of(r.behaviour[b]);
         if(c<0) {r.flags|=JOIN_STEER_UNCARRIED0<<b;continue;}
@@ -987,7 +987,7 @@ static unsigned char *join_nav_agent(const unsigned char *object) {
     unsigned char *controller=NULL,*agent=NULL;uintptr_t vt=0;
     if(!join_read(object+JOIN_CONTROLLER,&controller,8) || !controller || !join_read(controller,&vt,8)) return NULL;
     vt=pslot_canonical_vtable(vt);
-    if((vt!=(uintptr_t)image+JOIN_NAV_VTABLE && vt!=(uintptr_t)image+PSLOT_VTABLE) || !join_read(controller+0x40,&agent,8)) return NULL;
+    if((vt!=(uintptr_t)X4P(JOIN_NAV_VTABLE) && vt!=(uintptr_t)X4P(PSLOT_VTABLE)) || !join_read(controller+0x40,&agent,8)) return NULL;
     return agent;
 }
 #define JOIN_AGENT_SOLVER 0xf80u             /* the Agent's motion solver (0: it never stepped a steering or spline model) */
@@ -1090,7 +1090,7 @@ static int join_agtt_cmp(const void *a,const void *b) {
 #define JOIN_READ_SELECTOR 0x38f4ee4u    /* g_PathingStateBufferIndex */
 static int join_ares_on;
 static uint64_t join_ares_written,join_ares_equal,join_ares_missing,join_ares_unmapped;static uint32_t join_ares_capn;
-static uint32_t join_read_selector_native(void) {uint32_t sel=2;if(!join_read(image+JOIN_READ_SELECTOR,&sel,4)) sel=2;return sel;}
+static uint32_t join_read_selector_native(void) {uint32_t sel=2;if(!join_read(X4P(JOIN_READ_SELECTOR),&sel,4)) sel=2;return sel;}
 static uint32_t (*join_read_selector)(void)=join_read_selector_native;   /* tests replace it */
 static int join_ares_cmp(const void *a,const void *b) {
     uint64_t x=((const join_ares_rec *)a)->portable,y=((const join_ares_rec *)b)->portable;return x<y?-1:x>y;
@@ -1120,7 +1120,7 @@ static void join_t1x_probe(void) {
         if(agent && (!join_read(agent+JOIN_AGENT_MODEL,&model,8) || !join_read(agent+JOIN_AGENT_SOLVER,&solver,8))) {model=NULL;solver=NULL;}
         if(model && !join_read(model,&vtable,8)) vtable=0;
         if(solver && (!join_read(solver+8,&rem,8) || !join_read(solver+0x18,&subs,4) || !join_read(solver+0x40,&clock,8))) solver=NULL;
-        const uint32_t kind=vtable>=(uintptr_t)image?(uint32_t)(vtable-(uintptr_t)image):0u;
+        const uint32_t kind=vtable>=(uintptr_t)image?(uint32_t)(X4R(vtable)):0u;
         if(kind==JOIN_STEER_VTABLE) {
             if(!join_read(model+0x88,&stamp,8)) stamp=0;
             if(!join_flight_vector(model+JOIN_STEER_CONTACTS,JOIN_STEER_CONTACT,v,&contacts,&room)) contacts=0;
@@ -1139,7 +1139,7 @@ static void join_t1_probe(uint64_t completed,double now) {
             const join_t1_item *it=&join_t1.items[i];unsigned char *object=join_object(it->runtime),*agent=object?join_nav_agent(object):NULL,*model=NULL;
             uintptr_t vtable=0;double last=0,start=0;unsigned char pending=0,target[0x40];
             if(!agent || !join_read(agent+JOIN_AGENT_MODEL,&model,8) || !model || !join_read(model,&vtable,8) ||
-               vtable!=(uintptr_t)image+JOIN_FLIGHT_LINEAR || !join_read(model+0x88,&last,8) || !join_read(model+0x80,&start,8) ||
+               vtable!=(uintptr_t)X4P(JOIN_FLIGHT_LINEAR) || !join_read(model+0x88,&last,8) || !join_read(model+0x80,&start,8) ||
                !join_read(model+0x6d,&pending,1) || !join_read(model+0x20,target,sizeof(target))) {++join_t1.missing;continue;}
             ++join_t1.probed;
             if(last==now) {++join_t1.stepped;if(start==now) ++join_t1.newleg;}
@@ -1173,7 +1173,7 @@ static uint64_t join_path_owner(uintptr_t node) {
        !join_read((void *)(owner+8),&runtime,8) || !runtime) return 0;
     uint64_t key=join_key(runtime,&klass);return klass==WORLD_KEY_NONE?0:key;
 }
-static unsigned char *join_path_manager(void) {unsigned char *m=NULL;return join_read(image+JOIN_PATH_MANAGER,&m,8)?m:NULL;}
+static unsigned char *join_path_manager(void) {unsigned char *m=NULL;return join_read(X4P(JOIN_PATH_MANAGER),&m,8)?m:NULL;}
 /* A batch vector's bounds: 0 unless a whole number of batches within the bound. */
 static int join_path_vector(const unsigned char *manager,unsigned v,uintptr_t *begin,uint32_t *count) {
     uintptr_t bounds[2]={0,0};
@@ -1238,7 +1238,7 @@ static int join_region_fields(const unsigned char *region,uintptr_t *begin,uint3
 static unsigned char *join_region_damage(uintptr_t begin,uint32_t i) {
     unsigned char *field=NULL;uintptr_t vtable=0;
     return join_read((void *)(begin+8u*(uintptr_t)i),&field,8) && field && join_read(field,&vtable,8) &&
-           vtable==(uintptr_t)(image+REGION_RNG_FIELD_VTABLE)?field:NULL;
+           vtable==(uintptr_t)(X4P(REGION_RNG_FIELD_VTABLE))?field:NULL;
 }
 /* The saver: a region's damage fields into REGION. 0 with join_fault. */
 static int join_capture_region(join_tables *t,const unsigned char *region,uint64_t portable,uint32_t *cap) {
@@ -1297,7 +1297,7 @@ static uint32_t join_relative(unsigned char *data,size_t n,uintptr_t self,uint32
     for(size_t at=0;at+8u<=n;at+=8) {
         uint64_t q;memcpy(&q,data+at,8);uint32_t in_image=0;
         if(q>=self && q<self+n) q-=self;
-        else if(q>=(uintptr_t)image && q<(uintptr_t)image+JOIN_FLIGHT_IMAGE) {q-=(uintptr_t)image;in_image=1;}
+        else if(q>=(uintptr_t)image && q<(uintptr_t)X4P(JOIN_FLIGHT_IMAGE)) {q-=(uintptr_t)image;in_image=1;}
         else continue;
         if(list) {
             if(count==cap) return cap+1u;
@@ -1413,12 +1413,12 @@ static int join_capture_pcsv(join_tables *t,const unsigned char *controller,uint
 static unsigned char *join_pcsv_controller(const unsigned char *object) {
     unsigned char *controller=NULL;uintptr_t vt=0;
     if(!object || !join_read(object+JOIN_CONTROLLER,&controller,8) || !controller || !join_read(controller,&vt,8)) return NULL;
-    return pslot_canonical_vtable(vt)==(uintptr_t)image+PSLOT_VTABLE?controller:NULL;
+    return pslot_canonical_vtable(vt)==(uintptr_t)X4P(PSLOT_VTABLE)?controller:NULL;
 }
 /* A bullet's macro name into out (0 filled); 0: not readable. */
 static int join_bullet_macro(const unsigned char *bullet,char *out) {
     unsigned char *macro=NULL;uintptr_t vtable=0;uint64_t length=0,capacity=0;const unsigned char *data;
-    if(!join_read(bullet+0x60,&macro,8) || !macro || !join_read(macro,&vtable,8) || vtable!=(uintptr_t)image+JOIN_MACRO_VTABLE ||
+    if(!join_read(bullet+0x60,&macro,8) || !macro || !join_read(macro,&vtable,8) || vtable!=(uintptr_t)X4P(JOIN_MACRO_VTABLE) ||
        !join_read(macro+0x30,&length,8) || !length || length>=JOIN_BULLET_MACRO || !join_read(macro+0x38,&capacity,8) || capacity<length) return 0;
     data=macro+0x20;
     if(capacity>=16 && (!join_read(data,&data,8) || !data)) return 0;
@@ -1442,10 +1442,10 @@ static void join_capture_bullet(join_tables *t,unsigned char *child,uint32_t slo
     else if(!shooter) r->flags|=JOIN_BULLET_NO_SHOOTER;
     if(!join_bullet_macro(child,r->macro)) r->flags|=JOIN_BULLET_NO_MACRO;
     memcpy(&motion,r->bullet+JOIN_CONTROLLER,8);
-    if(!motion || !join_read(motion,&vtable,8) || vtable<(uintptr_t)image || vtable>=(uintptr_t)image+JOIN_FLIGHT_IMAGE) r->flags|=JOIN_BULLET_NO_MOTION;
+    if(!motion || !join_read(motion,&vtable,8) || vtable<(uintptr_t)image || vtable>=(uintptr_t)X4P(JOIN_FLIGHT_IMAGE)) r->flags|=JOIN_BULLET_NO_MOTION;
     else {
-        const size_t bytes=vtable==(uintptr_t)image+JOIN_BULLET_LINEAR?JOIN_BULLET_MOTION:0x60u;
-        r->motion_kind=(uint32_t)(vtable-(uintptr_t)image);
+        const size_t bytes=vtable==(uintptr_t)X4P(JOIN_BULLET_LINEAR)?JOIN_BULLET_MOTION:0x60u;
+        r->motion_kind=(uint32_t)(X4R(vtable));
         if(join_read(motion,r->motion,bytes)) (void)join_relative(r->motion,bytes,(uintptr_t)motion,NULL,0);
         else memset(r->motion,0,sizeof(r->motion));
     }
@@ -1462,7 +1462,7 @@ static unsigned char *join_bullet_registry;          /* tests: a synthetic regis
 static uint32_t join_bullet_block_slots=1u<<20;      /* tests shrink it */
 static void join_capture_bullets(join_tables *t,uint32_t *cap) {
     unsigned char *reg=join_bullet_registry;
-    if(!reg && (!join_read(image+JOIN_REGISTRY,&reg,8) || !reg)) {++join_cap.bullet_fault;return;}
+    if(!reg && (!join_read(X4P(JOIN_REGISTRY),&reg,8) || !reg)) {++join_cap.bullet_fault;return;}
     for(uint32_t b=0;b<32u;b++) {
         unsigned char *block=NULL;
         if(!join_read(reg+JOIN_REGISTRY_BLOCKS+8u*b,&block,8)) {++join_cap.bullet_fault;return;}
@@ -1480,7 +1480,7 @@ static void join_capture_bullets(join_tables *t,uint32_t *cap) {
                 if(!object) continue;
                 ++join_cap.bullet_live;
                 if(!join_read(object,&vtable,8)) {++join_cap.bullet_fault;continue;}
-                if(vtable==(uintptr_t)image+JOIN_BULLET_VTABLE) join_capture_bullet(t,object,b*(1u<<20)+k*3u+e,cap);
+                if(vtable==(uintptr_t)X4P(JOIN_BULLET_VTABLE)) join_capture_bullet(t,object,b*(1u<<20)+k*3u+e,cap);
             }
         }
     }
@@ -1507,12 +1507,12 @@ static void join_capture_bullets(join_tables *t,uint32_t *cap) {
 static unsigned char *join_grav_worker_test;        /* tests: a synthetic worker */
 static void join_grav_lock_native(void *cs,int enter) {if(enter) EnterCriticalSection((CRITICAL_SECTION *)cs);else LeaveCriticalSection((CRITICAL_SECTION *)cs);}
 static void (*join_grav_lock)(void *,int)=join_grav_lock_native;   /* tests: no locks */
-static void *join_grav_lookup_native(void *worker,uint64_t runtime) {return ((void *(*)(void *,uint64_t))(void *)(image+JOIN_GRAV_LOOKUP))(worker,runtime);}
+static void *join_grav_lookup_native(void *worker,uint64_t runtime) {return ((void *(*)(void *,uint64_t))(void *)(X4P(JOIN_GRAV_LOOKUP)))(worker,runtime);}
 static void *(*join_grav_lookup)(void *,uint64_t)=join_grav_lookup_native;
 static unsigned char *join_grav_worker(void) {
     unsigned char *w=join_grav_worker_test;uintptr_t vtable=0;
-    if(!w && !join_read(image+JOIN_GRAV_WORKER,&w,8)) return NULL;
-    return w && join_read(w,&vtable,8) && vtable==(uintptr_t)image+JOIN_GRAV_WORKER_VT?w:NULL;
+    if(!w && !join_read(X4P(JOIN_GRAV_WORKER),&w,8)) return NULL;
+    return w && join_read(w,&vtable,8) && vtable==(uintptr_t)X4P(JOIN_GRAV_WORKER_VT)?w:NULL;
 }
 static int join_grav_cmp(const void *a,const void *b) {
     uint64_t x=((const join_grav_rec *)a)->portable,y=((const join_grav_rec *)b)->portable;return x<y?-1:x>y;
@@ -1562,7 +1562,7 @@ static int join_gravp_cmp(const void *a,const void *b) {
     if(x->portable!=y->portable) return x->portable<y->portable?-1:1;
     return x->rel<y->rel?-1:x->rel>y->rel;
 }
-static uint32_t join_view_index(void) {uint32_t v=0;return join_read(image+JOIN_VIEW_INDEX,&v,4) && v<2u?v:0u;}
+static uint32_t join_view_index(void) {uint32_t v=0;return join_read(X4P(JOIN_VIEW_INDEX),&v,4) && v<2u?v:0u;}
 /* The radar's objects and their ancestors below the sector (deduplicated), both views' poses relative to the current view. */
 static void join_capture_gravp(join_tables *t) {
     const uint32_t cur=join_view_index();
@@ -1588,7 +1588,7 @@ static void join_capture_gravp(join_tables *t) {
 static void join_gravp_note(unsigned char *object) {
     for(unsigned depth=0;object && depth<8u;depth++) {
         uintptr_t vtable=0;
-        if(!join_read(object,&vtable,8) || vtable==(uintptr_t)image+JOIN_GRAV_SECTOR_VT) break;
+        if(!join_read(object,&vtable,8) || vtable==(uintptr_t)X4P(JOIN_GRAV_SECTOR_VT)) break;
         if(!JOIN_PUSH(join_gravp_objects,join_gravp_nobjects,join_gravp_ocap,object)) return;
         if(!join_read(object+JOIN_PARENT,&object,8)) return;
     }
@@ -1935,12 +1935,12 @@ static int join_gravp_shape(const join_gravp_rec *g,uint32_t n) {
 static int join_grav_unit(join_tables *t,unsigned char *unit) {
     uintptr_t vtable=0;uint64_t runtime=0;unsigned klass;join_grav_rec r;memset(&r,0,sizeof(r));
     if(!join_read(unit,&vtable,8) || !join_read(unit+8,&runtime,8)) {++join_cap.grav_fault;return 1;}
-    const int active=vtable==(uintptr_t)image+JOIN_GRAV_ACTIVE_VT;
-    if(!active && vtable!=(uintptr_t)image+JOIN_GRAV_PASSIVE_VT) {++join_cap.grav_fault;return 1;}
+    const int active=vtable==(uintptr_t)X4P(JOIN_GRAV_ACTIVE_VT);
+    if(!active && vtable!=(uintptr_t)X4P(JOIN_GRAV_PASSIVE_VT)) {++join_cap.grav_fault;return 1;}
     r.portable=runtime?join_key(runtime,&klass):0;
     if(!r.portable) {++join_cap.grav_unmapped;return 1;}
     join_gravp_note(join_object(runtime));   /* version 12: its published poses */
-    r.kind=(uint32_t)(vtable-(uintptr_t)image);
+    r.kind=(uint32_t)(X4R(vtable));
     if(!active) {
         ++join_cap.grav_passive;
         if(!join_read(unit,r.unit,JOIN_GRAV_PASSIVE_BYTES)) {++join_cap.grav_fault;return 1;}
@@ -2096,7 +2096,7 @@ static uint32_t join_gravq_cap;
 static void join_capture_gravq(join_tables *t,unsigned char *w) {
     uint64_t global=0;unsigned char *sentinel=NULL,*node;uint64_t size=0;
     join_gravq_cap=0;join_cap.gravq_busy=0;
-    if(join_read(image+JOIN_GRAVQ_QUEUE+8u,&global,8)) join_cap.gravq_global=(uint32_t)(global>0xffffffffull?0xffffffffull:global);
+    if(join_read(X4P(JOIN_GRAVQ_QUEUE)+8u,&global,8)) join_cap.gravq_global=(uint32_t)(global>0xffffffffull?0xffffffffull:global);
     if(!join_read(w+JOIN_GRAVQ_LIST,&sentinel,8) || !sentinel) return;
     join_gravq_cs(w+AI_SCHED_W_READY_LOCK,1);
     if(*(volatile unsigned char *)(w+AI_SCHED_W_READY)!=1 || !join_read(w+JOIN_GRAVQ_LIST+8u,&size,8) || size>JOIN_GRAVQ_MAX ||
@@ -2106,8 +2106,8 @@ static void join_capture_gravq(join_tables *t,unsigned char *w) {
         if(!join_read(node,q,sizeof(q))) {++join_cap.grav_fault;break;}
         r.index=(uint32_t)i;r.kind=(uint32_t)q[2];memcpy(&r.time,&q[5],8);
         if(q[3] && !(r.portable=join_key(q[3],&klass))) r.flags|=JOIN_GRAVQ_UNMAPPED;
-        if(q[4] && join_read((void *)(uintptr_t)q[4],e,sizeof(e)) && e[0]>=(uintptr_t)image && e[0]-(uintptr_t)image<JOIN_FLIGHT_IMAGE)
-            r.event=(uint32_t)(e[0]-(uintptr_t)image);
+        if(q[4] && join_read((void *)(uintptr_t)q[4],e,sizeof(e)) && e[0]>=(uintptr_t)image && X4R(e[0])<JOIN_FLIGHT_IMAGE)
+            r.event=(uint32_t)(X4R(e[0]));
         r.q[0]=e[1];r.q[1]=e[2];
         if(r.kind!=3u || (q[2]>>32) || q[6] || q[7] || !q[3] || r.event!=JOIN_GRAVQ_EVENT_VT || e[1] || e[2]) r.flags|=JOIN_GRAVQ_OTHER;
         if(!JOIN_PUSH(t->gravq,t->ngravq,join_gravq_cap,r)) {++join_cap.grav_fault;break;}
@@ -2135,7 +2135,7 @@ static int join_gravq_shape(const join_gravq_rec *g,uint32_t n) {
  * had them, with its schedule, before the first frame. */
 #define JOIN_JOBE_SWITCH 0x2f4b6deu
 static unsigned char *join_jobe_switch_test;   /* tests: a synthetic switch */
-static volatile unsigned char *join_jobe_switch(void) {return join_jobe_switch_test?join_jobe_switch_test:(volatile unsigned char *)(image+JOIN_JOBE_SWITCH);}
+static volatile unsigned char *join_jobe_switch(void) {return join_jobe_switch_test?join_jobe_switch_test:(volatile unsigned char *)(X4P(JOIN_JOBE_SWITCH));}
 static unsigned char *join_jobe_engine(void);
 static void join_jobe_hold(void) {
     volatile unsigned char *g=join_jobe_switch();unsigned char *e=join_jobe_engine();
@@ -2147,10 +2147,10 @@ static void join_jobe_hold(void) {
 static unsigned char *join_jobe_engine_test;   /* tests: a synthetic engine */
 static unsigned char *join_jobe_engine(void) {
     unsigned char *e=join_jobe_engine_test;uintptr_t vt=0;
-    if(!e && !join_read(image+JOIN_JOBE_ENGINE,&e,8)) return NULL;
-    return e && join_read(e,&vt,8) && vt==(uintptr_t)image+JOIN_JOBE_VT?e:NULL;
+    if(!e && !join_read(X4P(JOIN_JOBE_ENGINE),&e,8)) return NULL;
+    return e && join_read(e,&vt,8) && vt==(uintptr_t)X4P(JOIN_JOBE_VT)?e:NULL;
 }
-static void *join_jobe_assign_native(void *s,const char *text,size_t n) {return ((void *(*)(void *,const char *,size_t))(void *)(image+JOIN_JOBE_ASSIGN))(s,text,n);}
+static void *join_jobe_assign_native(void *s,const char *text,size_t n) {return ((void *(*)(void *,const char *,size_t))(void *)(X4P(JOIN_JOBE_ASSIGN)))(s,text,n);}
 static void *(*join_jobe_assign)(void *,const char *,size_t)=join_jobe_assign_native;   /* tests replace it */
 static int join_jobe_read(unsigned char *e,join_jobe_rec *r) {
     unsigned char b[2];uint64_t size=0,capacity=0;char *text=NULL;memset(r,0,sizeof(*r));
@@ -2187,7 +2187,7 @@ static int join_jobe_shape(const join_jobe_rec *j,uint32_t n) {
 #define JOIN_EVQ_LEFT 0x2f6a9e0u
 #define JOIN_EVQ_COUNT 0x2f6a9e8u
 static unsigned char *join_evq_head_test;   /* tests: a synthetic header (root +0, leftmost +0x18, count +0x20) */
-static unsigned char *join_evq_at(uint32_t at) {return join_evq_head_test?join_evq_head_test+(at-JOIN_EVQ_ROOT):image+at;}
+static unsigned char *join_evq_at(uint32_t at) {return join_evq_head_test?join_evq_head_test+(at-JOIN_EVQ_ROOT):X4P(at);}
 static unsigned char *join_evq_next(unsigned char *node) {
     unsigned char *n=NULL,*p=NULL;
     if(!join_read(node+0x10,&n,8)) return NULL;
@@ -2212,7 +2212,7 @@ static void join_evq_census(double now,uint32_t *sources,uint32_t *events,uint32
             unsigned char *ev=NULL;uintptr_t v=0;double t=0;
             if(!join_read(e+0x28,&ev,8) || !ev || !join_read(ev,&v,8) || !join_read(e+0x20,&t,8)) {++*fault;break;}
             ++*events;if(t<=now+0.04) ++*due;
-            uint32_t rva=v>=(uintptr_t)image && v-(uintptr_t)image<JOIN_FLIGHT_IMAGE?(uint32_t)(v-(uintptr_t)image):0u;
+            uint32_t rva=v>=(uintptr_t)image && X4R(v)<JOIN_FLIGHT_IMAGE?(uint32_t)(X4R(v)):0u;
             for(unsigned j=0;j<TOP;j++) {
                 if(cnt[j] && vt[j]==rva) {++cnt[j];if(t<lo[j]) lo[j]=t;if(t>hi[j]) hi[j]=t;break;}
                 if(!cnt[j]) {vt[j]=rva;cnt[j]=1;lo[j]=hi[j]=t;break;}
@@ -2238,7 +2238,7 @@ static void join_evq_dump(char side,double now) {
         for(uint32_t k=0;k<n && k<4096u && e && at+160<cap;k++,e=join_evq_next(e)) {
             unsigned char *ev=NULL;uintptr_t v=0;double t=0;
             if(!join_read(e+0x28,&ev,8) || !ev || !join_read(ev,&v,8) || !join_read(e+0x20,&t,8)) break;
-            uint32_t rva=v>=(uintptr_t)image && v-(uintptr_t)image<JOIN_FLIGHT_IMAGE?(uint32_t)(v-(uintptr_t)image):0u;
+            uint32_t rva=v>=(uintptr_t)image && X4R(v)<JOIN_FLIGHT_IMAGE?(uint32_t)(X4R(v)):0u;
             at+=(size_t)snprintf(out+at,cap-at,"[X4LAN] NATIVE_GATE JOIN_EVQ_ROW side=%c row=%u k=%u src=%s%llx cls=%x t=%.9f\r\n",side,row++,k,
                                  key?"":"r:",(unsigned long long)(key?key:runtime),rva,t-now);
         }
@@ -2271,15 +2271,15 @@ static int join_evqt_is_rebuilt(uint32_t cls) {
 /* The type ID a class's slot 1 returns (mov eax, imm32; ret), 0 when it is not that. */
 static uint32_t join_evqt_type_native(uint32_t cls) {
     uintptr_t slot=0;unsigned char code[6];uint32_t id=0;
-    if(!cls || !join_read(image+cls+8,&slot,8) || slot<(uintptr_t)image || !join_read((void *)slot,code,6) || code[0]!=0xb8 || code[5]!=0xc3) return 0;
+    if(!cls || !join_read(X4P(cls)+8,&slot,8) || slot<(uintptr_t)image || !join_read((void *)slot,code,6) || code[0]!=0xb8 || code[5]!=0xc3) return 0;
     memcpy(&id,code+1,4);return id;
 }
 static uint32_t (*join_evqt_type)(uint32_t)=join_evqt_type_native;   /* tests replace it */
 static void join_evqt_post_native(void *source,void *event,double time,char immediate) {
-    ((void (*)(void *,void *,double,char))(void *)(image+JOIN_EVQT_POST))(source,event,time,immediate);
+    ((void (*)(void *,void *,double,char))(void *)(X4P(JOIN_EVQT_POST)))(source,event,time,immediate);
 }
 static void join_evqt_remove_native(void *source,int type,double before) {
-    ((void (*)(void *,int,double))(void *)(image+JOIN_EVQT_REMOVE))(source,type,before);
+    ((void (*)(void *,int,double))(void *)(X4P(JOIN_EVQT_REMOVE)))(source,type,before);
 }
 static void (*join_evqt_post)(void *,void *,double,char)=join_evqt_post_native;   /* tests replace them */
 static void (*join_evqt_remove)(void *,int,double)=join_evqt_remove_native;
@@ -2305,7 +2305,7 @@ static void join_capture_evqt(join_tables *t) {
             unsigned char *ev=NULL;uintptr_t v=0;join_evqt_rec r;memset(&r,0,sizeof(r));
             if(!join_read(e+0x28,&ev,8) || !ev || !join_read(ev,&v,8) || !join_read(e+0x20,&r.time,8)) {++join_cap.evq_fault;break;}
             r.portable=key?key:runtime;r.flags=key?0u:runtime?JOIN_EVQT_RUNTIME:JOIN_EVQT_UNMAPPED;r.index=k;
-            r.cls=v>=(uintptr_t)image && v-(uintptr_t)image<JOIN_FLIGHT_IMAGE?(uint32_t)(v-(uintptr_t)image):0u;r.type=join_evqt_type(r.cls);
+            r.cls=v>=(uintptr_t)image && X4R(v)<JOIN_FLIGHT_IMAGE?(uint32_t)(X4R(v)):0u;r.type=join_evqt_type(r.cls);
             if(t->nevqt>=JOIN_EVQT_MAX || !JOIN_PUSH(t->evqt,t->nevqt,cap,r)) {++join_cap.evq_fault;return;}
         }
     }
@@ -2323,7 +2323,7 @@ static int join_evqt_shape(const join_evqt_rec *v,uint32_t n) {
 static int join_is_ship_vt(uintptr_t vt) {
     static const uint32_t ships[]={0x2b7feb8u /* ShipSmall */,0x2b82440u /* ShipMedium */,0x2b9bff8u /* ShipLarge */,
                                    0x2b99a88u /* ShipExtraLarge */,0x2b7d738u /* ShipExtraSmall */};
-    for(unsigned i=0;i<sizeof(ships)/sizeof(*ships);i++) if(vt==(uintptr_t)image+ships[i]) return 1;
+    for(unsigned i=0;i<sizeof(ships)/sizeof(*ships);i++) if(vt==(uintptr_t)X4P(ships[i])) return 1;
     return 0;
 }
 static int join_gravd_cmp(const void *a,const void *b) {
@@ -2359,7 +2359,7 @@ static void join_capture_gravd(join_tables *t) {
 #define JOIN_GRAVB_INSERT 0x10beb90u
 #define JOIN_GRAVB_MAX 4096u
 static uint64_t join_gravb_written,join_gravb_equal,join_gravb_missing,join_gravb_unmapped;
-static void *join_gravb_insert_native(void *map,uint64_t *key) {return ((void *(*)(void *,uint64_t *))(void *)(image+JOIN_GRAVB_INSERT))(map,key);}
+static void *join_gravb_insert_native(void *map,uint64_t *key) {return ((void *(*)(void *,uint64_t *))(void *)(X4P(JOIN_GRAVB_INSERT)))(map,key);}
 static void *(*join_gravb_insert)(void *,uint64_t *)=join_gravb_insert_native;
 /* The in-order successor of a node (NULL on a fault; the header at the end). */
 static unsigned char *join_gravb_next(unsigned char *head,unsigned char *node) {
@@ -2380,7 +2380,7 @@ static unsigned char *join_gravb_next(unsigned char *head,unsigned char *node) {
 /* The three maps by role, or 0 when the worker or a selector cannot be read. */
 static int join_gravb_maps(unsigned char *maps[JOIN_GRAVB_ROLES]) {
     unsigned char *w=join_grav_worker();uint32_t rsel=0,wsel=0;
-    if(!w || !join_read(image+JOIN_GRAVB_READ,&rsel,4) || !join_read(image+JOIN_GRAVB_WRITE,&wsel,4) || rsel>1u || wsel>1u) return 0;
+    if(!w || !join_read(X4P(JOIN_GRAVB_READ),&rsel,4) || !join_read(X4P(JOIN_GRAVB_WRITE),&wsel,4) || rsel>1u || wsel>1u) return 0;
     maps[0]=w+JOIN_GRAVB_MAPS+0x40u*rsel;maps[1]=w+JOIN_GRAVB_MAPS+0x40u*wsel;maps[2]=w+JOIN_GRAVB_BASE;
     return 1;
 }
@@ -2437,8 +2437,8 @@ static uint64_t join_viewl_entered,join_viewl_left,join_viewl_equal,join_viewl_o
 /* The object's vtable when it is of the handler family (its slot JOIN_VIEWL_SLOT the base handler), else NULL. */
 static uintptr_t *join_viewl_vtable(unsigned char *object) {
     uintptr_t *vt=NULL,fn=0;
-    if(!object || !join_read(object,&vt,8) || !vt || (uintptr_t)vt<(uintptr_t)image || (uintptr_t)vt-(uintptr_t)image>=JOIN_FLIGHT_IMAGE ||
-       !join_read((unsigned char *)vt+JOIN_VIEWL_SLOT,&fn,8) || fn!=(uintptr_t)image+JOIN_VIEWL_BASE) return NULL;
+    if(!object || !join_read(object,&vt,8) || !vt || (uintptr_t)vt<(uintptr_t)image || X4R((uintptr_t)vt)>=JOIN_FLIGHT_IMAGE ||
+       !join_read((unsigned char *)vt+JOIN_VIEWL_SLOT,&fn,8) || fn!=(uintptr_t)X4P(JOIN_VIEWL_BASE)) return NULL;
     return vt;
 }
 static int join_viewl_cmp(const void *a,const void *b) {
@@ -2456,7 +2456,7 @@ static void join_capture_viewl(join_tables *t) {
 }
 static void join_viewl_call(uintptr_t *vt,unsigned slot,unsigned char *object,double time) {
     uintptr_t fn=0;
-    if(join_read((unsigned char *)vt+slot,&fn,8) && fn>=(uintptr_t)image && fn-(uintptr_t)image<JOIN_FLIGHT_IMAGE)
+    if(join_read((unsigned char *)vt+slot,&fn,8) && fn>=(uintptr_t)image && X4R(fn)<JOIN_FLIGHT_IMAGE)
         ((void (*)(void *,void *,double))(void *)fn)(object,object,time);
 }
 /* One object to the session's flags (want), entering before leaving each view. */
@@ -2542,7 +2542,7 @@ typedef struct {uint64_t tick;void *hit,*target,*shooter;uint32_t flag,result;} 
 static join_rule_row join_rule_rows[JOIN_RULE_ROWS];
 static volatile LONG join_rule_n;static volatile LONG64 join_rule_calls,join_rule_dropped;static int join_rule_installed;
 static int join_rule_hook(void *ctl,void *hit,void *target,void *shooter,unsigned char flag) {
-    const int r=((int (*)(void *,void *,void *,void *,unsigned char))(void *)(image+JOIN_RULE_FN))(ctl,hit,target,shooter,flag);
+    const int r=((int (*)(void *,void *,void *,void *,unsigned char))(void *)(X4P(JOIN_RULE_FN)))(ctl,hit,target,shooter,flag);
     InterlockedIncrement64(&join_rule_calls);
     const LONG k=InterlockedIncrement(&join_rule_n)-1;
     if(k<(LONG)JOIN_RULE_ROWS) {
@@ -2553,9 +2553,9 @@ static int join_rule_hook(void *ctl,void *hit,void *target,void *shooter,unsigne
 }
 static int join_rule_swap(uint64_t expected,uint64_t value) {
     DWORD old,ignored;
-    if(!VirtualProtect(image+JOIN_RULE_SLOT,8,PAGE_READWRITE,&old)) return 0;
-    const uint64_t actual=(uint64_t)InterlockedCompareExchange64((volatile LONG64 *)(image+JOIN_RULE_SLOT),(LONG64)value,(LONG64)expected);
-    VirtualProtect(image+JOIN_RULE_SLOT,8,old,&ignored);
+    if(!VirtualProtect(X4P(JOIN_RULE_SLOT),8,PAGE_READWRITE,&old)) return 0;
+    const uint64_t actual=(uint64_t)InterlockedCompareExchange64((volatile LONG64 *)(X4P(JOIN_RULE_SLOT)),(LONG64)value,(LONG64)expected);
+    VirtualProtect(X4P(JOIN_RULE_SLOT),8,old,&ignored);
     return actual==expected;
 }
 /* JOIN_WATCHAIM (diagnostic, with the watch, as JOIN_WATCHRULE): every aim point of the basic shoot controllers (vtable 0x2b7fcc0
@@ -2580,10 +2580,10 @@ static void join_aim_moment(join_aim_row *w,void *weapon) {   /* before the orig
     unsigned char *ship=NULL,*nav=NULL;uintptr_t vt=0;
     w->thread=GetCurrentThreadId();w->now=0;w->refresh=0;w->cursor=0;w->navok=0;memset(w->cache,0,sizeof(w->cache));w->flags=0;
     if(tls && tls[0]) (void)join_read((unsigned char*)tls[0]+0x300,&w->now,8);
-    if(!join_read(image+0x38f4ee4u,&w->sel,4)) w->sel=~0u;
-    if(!join_read(image+0x2f4b6f4u,&w->sel2,4)) w->sel2=~0u;   /* g_PathingStateBufferIndex2: the written bank */
+    if(!join_read(X4P(0x38f4ee4u),&w->sel,4)) w->sel=~0u;
+    if(!join_read(X4P(0x2f4b6f4u),&w->sel2,4)) w->sel2=~0u;   /* g_PathingStateBufferIndex2: the written bank */
     if(weapon && join_read((unsigned char*)weapon+0x70,&ship,8) && ship && join_read(ship+JOIN_CONTROLLER,&nav,8) && nav &&
-       join_read(nav,&vt,8) && vt==(uintptr_t)image+JOIN_NAV_VTABLE) {
+       join_read(nav,&vt,8) && vt==(uintptr_t)X4P(JOIN_NAV_VTABLE)) {
         w->navok=join_read(nav+0xc0,&w->refresh,8) && join_read(nav+0xc8,&w->cursor,4) && join_read(nav+0x60,w->cache,16);
         /* GetTransformImpl's valid-cache path 0xea5c10 tests [nav+0x40] + Index2*0x1a0 + 0x190: bit0 that flag, bit1 the same at the
          * read bank, bit2 [nav+0x40] is [nav+0x30], bit3 the block read */
@@ -2596,7 +2596,7 @@ static void join_aim_moment(join_aim_row *w,void *weapon) {   /* before the orig
 static unsigned char join_aim_hook(void *ctl,float *aim,float *second,void *target,void *weapon,const float *origin,float a,float b,
                                    unsigned char c,unsigned char d,unsigned char e,unsigned char f,unsigned char g) {
     join_aim_row moment;join_aim_moment(&moment,weapon);
-    const unsigned char r=((join_aim_fn)(void *)(image+JOIN_AIM_FN))(ctl,aim,second,target,weapon,origin,a,b,c,d,e,f,g);
+    const unsigned char r=((join_aim_fn)(void *)(X4P(JOIN_AIM_FN)))(ctl,aim,second,target,weapon,origin,a,b,c,d,e,f,g);
     const LONG k=InterlockedIncrement(&join_aim_n)-1;
     if(k<(LONG)JOIN_AIM_ROWS) {
         join_aim_row *w=&join_aim_rows[k];
@@ -2611,18 +2611,18 @@ static unsigned char join_aim_hook(void *ctl,float *aim,float *second,void *targ
 }
 static int join_aim_swap(uint64_t expected,uint64_t value) {
     DWORD old,ignored;
-    if(!VirtualProtect(image+JOIN_AIM_SLOT,8,PAGE_READWRITE,&old)) return 0;
-    const uint64_t actual=(uint64_t)InterlockedCompareExchange64((volatile LONG64 *)(image+JOIN_AIM_SLOT),(LONG64)value,(LONG64)expected);
-    VirtualProtect(image+JOIN_AIM_SLOT,8,old,&ignored);
+    if(!VirtualProtect(X4P(JOIN_AIM_SLOT),8,PAGE_READWRITE,&old)) return 0;
+    const uint64_t actual=(uint64_t)InterlockedCompareExchange64((volatile LONG64 *)(X4P(JOIN_AIM_SLOT)),(LONG64)value,(LONG64)expected);
+    VirtualProtect(X4P(JOIN_AIM_SLOT),8,old,&ignored);
     return actual==expected;
 }
 static void join_rule_install(void) {
-    if(!join_aim_installed && join_aim_swap((uint64_t)(uintptr_t)(image+JOIN_AIM_FN),(uint64_t)(uintptr_t)join_aim_hook)) join_aim_installed=1;
-    if(!join_rule_installed && join_rule_swap((uint64_t)(uintptr_t)(image+JOIN_RULE_FN),(uint64_t)(uintptr_t)join_rule_hook)) join_rule_installed=1;
+    if(!join_aim_installed && join_aim_swap((uint64_t)(uintptr_t)(X4P(JOIN_AIM_FN)),(uint64_t)(uintptr_t)join_aim_hook)) join_aim_installed=1;
+    if(!join_rule_installed && join_rule_swap((uint64_t)(uintptr_t)(X4P(JOIN_RULE_FN)),(uint64_t)(uintptr_t)join_rule_hook)) join_rule_installed=1;
 }
 static void join_rule_restore(void) {
-    if(join_aim_installed && join_aim_swap((uint64_t)(uintptr_t)join_aim_hook,(uint64_t)(uintptr_t)(image+JOIN_AIM_FN))) join_aim_installed=0;
-    if(join_rule_installed && join_rule_swap((uint64_t)(uintptr_t)join_rule_hook,(uint64_t)(uintptr_t)(image+JOIN_RULE_FN))) join_rule_installed=0;
+    if(join_aim_installed && join_aim_swap((uint64_t)(uintptr_t)join_aim_hook,(uint64_t)(uintptr_t)(X4P(JOIN_AIM_FN)))) join_aim_installed=0;
+    if(join_rule_installed && join_rule_swap((uint64_t)(uintptr_t)join_rule_hook,(uint64_t)(uintptr_t)(X4P(JOIN_RULE_FN)))) join_rule_installed=0;
 }
 /* native_gate_join_keep_stamps (hj8i, 11 Nov; the playtest kit's join through the VPS at T=685, report 65): the navigation stamps
  * a joiner's first-step republication must not write.
@@ -2658,7 +2658,7 @@ static int join_ks_has(const unsigned char *controller) {
 }
 static volatile LONG64 join_pcf_calls,join_pcf_dropped;
 static void join_pcf_native(void *object,uint32_t view,const uint32_t *flags) {
-    ((void (*)(void *,uint32_t,const uint32_t *))(void *)(image+JOIN_PCF_FN))(object,view,flags);
+    ((void (*)(void *,uint32_t,const uint32_t *))(void *)(X4P(JOIN_PCF_FN)))(object,view,flags);
 }
 static void (*join_pcf_call)(void *,uint32_t,const uint32_t *)=join_pcf_native;   /* tests replace it */
 static __attribute__((noinline)) void join_pcf_hook(void *object,uint32_t view,const uint32_t *flags) {
@@ -2666,7 +2666,7 @@ static __attribute__((noinline)) void join_pcf_hook(void *object,uint32_t view,c
     if(object && join_ks_n && (uint64_t)InterlockedCompareExchange64(&join_ks_tick,0,0)==stats.issued) {   /* native_gate_join_keep_stamps: step T+1 alone */
         unsigned char *c=NULL;
         if(join_read((unsigned char *)object+JOIN_CONTROLLER,&c,8) && c && join_ks_has(c)) {
-            const uint32_t bank=*(volatile uint32_t *)(image+JOIN_KS_SELECTOR);uint32_t cursor=0;
+            const uint32_t bank=*(volatile uint32_t *)(X4P(JOIN_KS_SELECTOR));uint32_t cursor=0;
             InterlockedIncrement64(&join_ks_seen);
             if(bank<=1u && join_read(c+JOIN_KS_CURSOR,&cursor,4) && cursor!=bank) {
                 *(volatile uint32_t *)(c+JOIN_KS_CURSOR)=bank;
@@ -2682,7 +2682,7 @@ static __attribute__((noinline)) void join_pcf_hook(void *object,uint32_t view,c
             const LONG k=InterlockedIncrement(&join_pcf_n)-1;
             if(k<0 || (ULONG)k>=JOIN_PCF_ROWS) {InterlockedIncrement64(&join_pcf_dropped);break;}
             const uintptr_t ret=(uintptr_t)__builtin_return_address(0);
-            join_pcf_rows[k]=(join_pcf_row){stats.issued,ret>=(uintptr_t)image?(uint32_t)(ret-(uintptr_t)image):0u,*flags,view,i};
+            join_pcf_rows[k]=(join_pcf_row){stats.issued,ret>=(uintptr_t)image?(uint32_t)(X4R(ret)):0u,*flags,view,i};
             break;
         }
     }
@@ -2701,7 +2701,7 @@ typedef struct {uint64_t tick;uint32_t watched,thread;float m[16],before[4],afte
 static join_rprt_row join_rprt_rows[JOIN_RPRT_ROWS];
 static volatile LONG join_rprt_n;static LONG join_rprt_shown;static volatile LONG64 join_rprt_calls;
 static int join_rprt_on,join_rprt_installed;
-static void join_rprt_native(void *model,const float *m) {((void (*)(void *,const float *))(void *)(image+JOIN_RPRT_FN))(model,m);}
+static void join_rprt_native(void *model,const float *m) {((void (*)(void *,const float *))(void *)(X4P(JOIN_RPRT_FN)))(model,m);}
 static void (*join_rprt_original)(void *,const float *)=join_rprt_native;   /* tests replace it */
 static void join_rprt_hook(unsigned char *model,const float *m) {
     unsigned char *agent=NULL;int w=-1;float before[4]={0,0,0,0};
@@ -2719,14 +2719,14 @@ static void join_rprt_hook(unsigned char *model,const float *m) {
 }
 #ifndef JOIN_OWN_PLATFORM
 static int join_rprt_swap(void *expected,void *value) {
-    DWORD old,ignored;if(!VirtualProtect(image+JOIN_RPRT_ENTRY,8,PAGE_READWRITE,&old)) return 0;
-    void *actual=InterlockedCompareExchangePointer((void*volatile*)(image+JOIN_RPRT_ENTRY),value,expected);
-    VirtualProtect(image+JOIN_RPRT_ENTRY,8,old,&ignored);return actual==expected;
+    DWORD old,ignored;if(!VirtualProtect(X4P(JOIN_RPRT_ENTRY),8,PAGE_READWRITE,&old)) return 0;
+    void *actual=InterlockedCompareExchangePointer((void*volatile*)(X4P(JOIN_RPRT_ENTRY)),value,expected);
+    VirtualProtect(X4P(JOIN_RPRT_ENTRY),8,old,&ignored);return actual==expected;
 }
 static void join_rprt_install(void) {
-    if(join_rprt_on && !join_rprt_installed && join_rprt_swap(image+JOIN_RPRT_FN,(void *)join_rprt_hook)) join_rprt_installed=1;
+    if(join_rprt_on && !join_rprt_installed && join_rprt_swap(X4P(JOIN_RPRT_FN),(void *)join_rprt_hook)) join_rprt_installed=1;
 }
-static void join_rprt_restore(void) {if(join_rprt_installed && join_rprt_swap((void *)join_rprt_hook,image+JOIN_RPRT_FN)) join_rprt_installed=0;}
+static void join_rprt_restore(void) {if(join_rprt_installed && join_rprt_swap((void *)join_rprt_hook,X4P(JOIN_RPRT_FN))) join_rprt_installed=0;}
 #else
 static void join_rprt_install(void) {}
 static void join_rprt_restore(void) {}
@@ -2744,7 +2744,7 @@ static int join_watch_call(unsigned char *object,uint32_t slot,int arg,int with_
 #ifndef JOIN_OWN_PLATFORM
     uintptr_t vt=0,fn=0;
     if(!object || !join_read(object,&vt,8) || !vt || !join_read((void *)(vt+slot),&fn,8) || fn<(uintptr_t)image ||
-       fn-(uintptr_t)image>=JOIN_FLIGHT_IMAGE) return -1;
+       X4R(fn)>=JOIN_FLIGHT_IMAGE) return -1;
     return with_arg?((char (*)(void *,int))fn)(object,arg)!=0:((char (*)(void *))fn)(object)!=0;
 #else
     (void)object;(void)slot;(void)arg;(void)with_arg;return -1;   /* the Linux gate: its own slots (not yet) */
@@ -2782,7 +2782,7 @@ static size_t join_watch_refs(char *out,size_t cap,char side,uint64_t tick,uint6
 #else
     static uintptr_t chunk[8192];size_t at=0;unsigned hits=0;uint64_t scanned=0;
     MEMORY_BASIC_INFORMATION mbi;const unsigned char *p=NULL;
-    const uintptr_t want=(uintptr_t)object,lo=(uintptr_t)image,hi=(uintptr_t)image+JOIN_FLIGHT_IMAGE;
+    const uintptr_t want=(uintptr_t)object,lo=(uintptr_t)image,hi=(uintptr_t)X4P(JOIN_FLIGHT_IMAGE);
     while(hits<JOIN_REFS_HITS && VirtualQuery(p,&mbi,sizeof(mbi))==sizeof(mbi)) {
         const unsigned char *base=(const unsigned char *)mbi.BaseAddress,*end=base+mbi.RegionSize;
         if(mbi.State==MEM_COMMIT && mbi.Type==MEM_PRIVATE && !(mbi.Protect&(PAGE_GUARD|PAGE_NOACCESS)) &&
@@ -2804,13 +2804,13 @@ static size_t join_watch_refs(char *out,size_t cap,char side,uint64_t tick,uint6
                     ++hits;
                     if(at+200u<cap) at+=(size_t)snprintf(out+at,cap-at,"[X4LAN] NATIVE_GATE JOIN_WATCHREFS side=%c tick=%llu id=%llx hit=%u addr=%llx holder=%x+%x key=%llx after=%llx,%llx ctx=",
                                                          side,(unsigned long long)tick,(unsigned long long)portable,hits,(unsigned long long)(uintptr_t)hit,
-                                                         vt?(unsigned)(vt-lo):0u,
+                                                         vt?(unsigned)(X4R(vt)):0u,
                                                          holder?(unsigned)((uintptr_t)hit-holder):0u,
                                                          (unsigned long long)(holder?join_watch_key((unsigned char *)holder):0u),
                                                          (unsigned long long)after[0],(unsigned long long)after[1]);
                     for(int q=-8;q<8 && at+24u<cap;q++) {   /* ctx: 0x40 bytes before the hit and 0x40 from it, as qwords (image pointers i+RVA) */
                         uintptr_t w=0;(void)join_read(hit+8*q,&w,8);
-                        if(w>=lo && w<hi) at+=(size_t)snprintf(out+at,cap-at,"%si+%x",q==-8?"":",",(unsigned)(w-lo));
+                        if(w>=lo && w<hi) at+=(size_t)snprintf(out+at,cap-at,"%si+%x",q==-8?"":",",(unsigned)(X4R(w)));
                         else at+=(size_t)snprintf(out+at,cap-at,"%s%llx",q==-8?"":",",(unsigned long long)w);
                     }
                     if(at+3u<cap) at+=(size_t)snprintf(out+at,cap-at,"\r\n");
@@ -2838,7 +2838,7 @@ static void join_refcounts_dump(uint64_t tick) {
         const world_hash_item *item=world_hash_item_at(i);
         unsigned char *o=item->runtime?join_object(item->runtime):NULL;uintptr_t vt=0;uint32_t count=0;
         if(!o || !join_read(o,&vt,8) || vt<(uintptr_t)image || !join_read(o+0x40,&count,4)) continue;
-        const uint32_t rva=(uint32_t)(vt-(uintptr_t)image);int want=0;
+        const uint32_t rva=(uint32_t)(X4R(vt));int want=0;
         for(unsigned k=0;k<sizeof(types)/sizeof(types[0]);k++) want|=rva==types[k];
         if(!want) continue;
         if(at+96u>=cap) {crash_note_write(out,(int)at);at=0;}
@@ -3121,7 +3121,7 @@ static void join_rw_load_hit(void *object,uint64_t id) {
 }
 static size_t join_rw_rows_text(char *out,size_t cap,char side,uint64_t tick) {
     size_t at=0;LONG n=join_rw_n;if(n>(LONG)JOIN_RW_ROWS) n=(LONG)JOIN_RW_ROWS;
-    const uintptr_t lo=(uintptr_t)image,hi=(uintptr_t)image+JOIN_FLIGHT_IMAGE;
+    const uintptr_t lo=(uintptr_t)image,hi=(uintptr_t)X4P(JOIN_FLIGHT_IMAGE);
     for(LONG k=join_rw_shown;k<n && at+720u<cap;k++) {
         const join_rw_row *r=&join_rw_rows[k];
         const uint64_t who=join_rw_nspec?(r->slot<join_rw_nspec?join_rw_spec[r->slot].portable:0u):join_watch.portable[r->slot];
@@ -3130,7 +3130,7 @@ static size_t join_rw_rows_text(char *out,size_t cap,char side,uint64_t tick) {
         for(unsigned f=0;f<=JOIN_RW_CHAIN;f++) {
             const uint64_t a=f?r->chain[f-1]:r->rip;
             if(f && !a) break;
-            if(a>=lo && a<hi) at+=(size_t)snprintf(out+at,cap-at,"%s%x",f?",":"",(unsigned)(a-lo));
+            if(a>=lo && a<hi) at+=(size_t)snprintf(out+at,cap-at,"%s%x",f?",":"",(unsigned)(X4R(a)));
             else at+=(size_t)snprintf(out+at,cap-at,"%sx%x",f?",":"",(unsigned)a);
         }
         if(join_rw_nspec && r->slot<join_rw_nspec && join_rw_spec[r->slot].portable==~1ull)
@@ -3145,8 +3145,8 @@ static size_t join_rw_rows_text(char *out,size_t cap,char side,uint64_t tick) {
             uintptr_t vb=0,vs=0;
             (void)join_read((const void *)(uintptr_t)r->regs[1],&vb,8);(void)join_read((const void *)(uintptr_t)r->regs2[0],&vs,8);
             at+=(size_t)snprintf(out+at,cap-at," rbx_obj=%llx/%x rsi_obj=%llx/%x",
-                                 (unsigned long long)join_watch_key((unsigned char *)(uintptr_t)r->regs[1]),vb>=lo && vb<hi?(unsigned)(vb-lo):0u,
-                                 (unsigned long long)join_watch_key((unsigned char *)(uintptr_t)r->regs2[0]),vs>=lo && vs<hi?(unsigned)(vs-lo):0u);
+                                 (unsigned long long)join_watch_key((unsigned char *)(uintptr_t)r->regs[1]),vb>=lo && vb<hi?(unsigned)(X4R(vb)):0u,
+                                 (unsigned long long)join_watch_key((unsigned char *)(uintptr_t)r->regs2[0]),vs>=lo && vs<hi?(unsigned)(X4R(vs)):0u);
             if(r->peek_len==~0u) at+=(size_t)snprintf(out+at,cap-at," peek=x");
             else if(r->peek_len && r->peek_len<=JOIN_RW_PEEK) {
                 at+=(size_t)snprintf(out+at,cap-at," peek=");
@@ -3182,7 +3182,7 @@ static void join_objsample_dump(uint64_t tick) {
         unsigned char *o=item->runtime?join_object(item->runtime):NULL;uintptr_t vt=0;
         if(!o || !join_read(o,&vt,8) || vt<(uintptr_t)image) continue;
         unsigned k=0;
-        for(;k<sizeof(types)/sizeof(types[0]);k++) if(vt-(uintptr_t)image==types[k]) break;
+        for(;k<sizeof(types)/sizeof(types[0]);k++) if(X4R(vt)==types[k]) break;
         if(k>=sizeof(types)/sizeof(types[0]) || shown[k]>=JOIN_SAMPLE_PER) continue;
         if(!join_read(o,raw,JOIN_SAMPLE_BYTES)) continue;
         ++shown[k];
@@ -3213,12 +3213,12 @@ static void join_npcslot_dump(char side,uint64_t tick) {
     for(unsigned i=0;i<total;i++) {
         const world_hash_item *item=world_hash_item_at(i);
         unsigned char *o=item->runtime?join_object(item->runtime):NULL;uintptr_t vt=0;
-        if(!o || !join_read(o,&vt,8) || vt!=(uintptr_t)image+JOIN_NPC_VT) continue;
+        if(!o || !join_read(o,&vt,8) || vt!=(uintptr_t)X4P(JOIN_NPC_VT)) continue;
         unsigned char *p=NULL;uintptr_t pvt=0;uint64_t index=0;
         (void)join_read(o+JOIN_NPC_SLOT,&p,8);
         if(p) {(void)join_read(p,&pvt,8);(void)join_read(p+0x1f0,&index,8);++set;if(nraw<16u) {raw_npc[nraw]=o;raw_id[nraw++]=item->saved;}}
         ++n;
-        const uint32_t rva=pvt>=(uintptr_t)image && pvt-(uintptr_t)image<JOIN_FLIGHT_IMAGE?(uint32_t)(pvt-(uintptr_t)image):0u;
+        const uint32_t rva=pvt>=(uintptr_t)image && X4R(pvt)<JOIN_FLIGHT_IMAGE?(uint32_t)(X4R(pvt)):0u;
         if(!line) at+=(size_t)snprintf(out+at,cap-at,"[X4LAN] NATIVE_GATE JOIN_NPCSLOT side=%c tick=%llu rows=",side,(unsigned long long)tick);
         at+=(size_t)snprintf(out+at,cap-at,"%s%llx:%d:%x:%llx",line?";":"",(unsigned long long)item->saved,p?1:0,rva,(unsigned long long)index);
         if(++line>=48u) {at+=(size_t)snprintf(out+at,cap-at,"\r\n");line=0;}
@@ -3253,15 +3253,15 @@ static unsigned join_lstn_key(const join_engine *e,unsigned char *l,uint64_t *ow
     uintptr_t vt=0;uint64_t runtime=0;*owner=*script=0;
     if(!l || !join_read(l,&vt,8)) return 0;
     unsigned char *ctx=NULL;unsigned kind=0;
-    if(vt==(uintptr_t)image+JOIN_LSTN_AI_VT) {ctx=l;kind=1;}
-    else if(vt==(uintptr_t)image+JOIN_LSTN_STACK_VT) {if(!join_read(l+0xc8,&ctx,8)) ctx=NULL;kind=2;}
+    if(vt==(uintptr_t)X4P(JOIN_LSTN_AI_VT)) {ctx=l;kind=1;}
+    else if(vt==(uintptr_t)X4P(JOIN_LSTN_STACK_VT)) {if(!join_read(l+0xc8,&ctx,8)) ctx=NULL;kind=2;}
     if(kind) {
         join_ctx_rec k;unsigned f=0;
         if(ctx && join_ctx_key(e,(uintptr_t)ctx,&k,&f)) {*owner=k.owner;*script=k.script;}
         return kind;
     }
     if(join_read(l+8,&runtime,8) && runtime && join_object(runtime)==l) {unsigned klass;*owner=join_key(runtime,&klass);return 3;}
-    *owner=vt>=(uintptr_t)image && vt-(uintptr_t)image<JOIN_FLIGHT_IMAGE?(uint64_t)(vt-(uintptr_t)image):0u;
+    *owner=vt>=(uintptr_t)image && X4R(vt)<JOIN_FLIGHT_IMAGE?(uint64_t)(X4R(vt)):0u;
     return 0;
 }
 static size_t join_lstn_dump(char *out,size_t cap,char side,uint64_t tick,uint64_t portable,unsigned char *o) {
@@ -3326,7 +3326,7 @@ static size_t join_lstn_dump(char *out,size_t cap,char side,uint64_t tick,uint64
  * a record 0xa0 bytes, consumed +0x90): per entry the cell's key, its fields, records and consumed ones. */
 static size_t join_rstore_dump(char *out,size_t cap,char side,uint64_t tick) {
     unsigned char *manager=NULL,**v[2]={NULL,NULL};size_t at=0;uint64_t total=0,consumed=0;
-    if(!join_read(image+0x6cf21e0u,&manager,8) || !manager || !join_read(manager+0x60+0x40,v,16) || v[1]<v[0]) return 0;
+    if(!join_read(X4P(0x6cf21e0u),&manager,8) || !manager || !join_read(manager+0x60+0x40,v,16) || v[1]<v[0]) return 0;
     const size_t n=(size_t)(v[1]-v[0]);
     at+=(size_t)snprintf(out+at,cap-at,"[X4LAN] NATIVE_GATE JOIN_RSTORE side=%c tick=%llu entries=%llu\r\n",side,(unsigned long long)tick,(unsigned long long)n);
     for(size_t i=0;i<n && i<4096u && at+512<cap;i++) {
@@ -3368,7 +3368,7 @@ static uint64_t join_watch_runtime(const join_tables *s,const join_tables *mine,
 }
 static size_t join_rgnobj_dump(char *out,size_t cap,char side,uint64_t tick,uint64_t portable,unsigned char *o) {
     uintptr_t vt=0,v[2]={0,0},f[2]={0,0};size_t at=0;
-    if(!join_read(o,&vt,8) || vt!=(uintptr_t)image+JOIN_RGN_VTABLE || !join_read(o+0x2a0,v,16) || v[1]<v[0] || (v[1]-v[0])&7u) return 0;
+    if(!join_read(o,&vt,8) || vt!=(uintptr_t)X4P(JOIN_RGN_VTABLE) || !join_read(o+0x2a0,v,16) || v[1]<v[0] || (v[1]-v[0])&7u) return 0;
     (void)join_read(o+0x288,f,16);
     at+=(size_t)snprintf(out+at,cap-at,"[X4LAN] NATIVE_GATE JOIN_RGNOBJ side=%c tick=%llu id=%llx fields=%llu objects=%llu:",side,(unsigned long long)tick,
                          (unsigned long long)portable,(unsigned long long)(f[1]>=f[0]?(f[1]-f[0])/8u:0),(unsigned long long)((v[1]-v[0])/8u));
@@ -3400,12 +3400,12 @@ static size_t join_rgnobj_dump(char *out,size_t cap,char side,uint64_t tick,uint
 #define JOIN_RECY_VTABLE 0x2acca90u
 static size_t join_recyf_dump(char *out,size_t cap,char side,uint64_t tick,uint64_t portable,unsigned char *o) {
     uintptr_t vt=0;size_t at=0;
-    if(!join_read(o,&vt,8) || vt!=(uintptr_t)image+JOIN_RECY_VTABLE) return 0;
+    if(!join_read(o,&vt,8) || vt!=(uintptr_t)X4P(JOIN_RECY_VTABLE)) return 0;
     at+=(size_t)snprintf(out+at,cap-at,"[X4LAN] NATIVE_GATE JOIN_RECYF side=%c tick=%llu id=%llx",side,(unsigned long long)tick,(unsigned long long)portable);
     unsigned found=0;
     for(unsigned off=8;off<0x1000u && at+512<cap;off+=8) {
         unsigned char *p=NULL;uintptr_t pvt=0;
-        if(!join_read(o+off,&p,8) || !p || !join_read(p,&pvt,8) || pvt!=(uintptr_t)image+JOIN_RGN_VTABLE) continue;
+        if(!join_read(o+off,&p,8) || !p || !join_read(p,&pvt,8) || pvt!=(uintptr_t)X4P(JOIN_RGN_VTABLE)) continue;
         ++found;uintptr_t f[2]={0,0};uint64_t rt=0;unsigned klass;(void)join_read(p+8,&rt,8);
         at+=(size_t)snprintf(out+at,cap-at," region@%x=%llx",off,(unsigned long long)(rt?join_key(rt,&klass):0));
         if(!join_read(p+0x288,f,16) || f[1]<f[0] || (f[1]-f[0])/8u>4096u) continue;
@@ -3449,7 +3449,7 @@ static void join_watch_dump(char side,uint64_t tick) {
         for(unsigned lvl=0;lvl<JOIN_WATCH_LEVELS && level && at+2600<cap;lvl++) {
             uintptr_t vt=0;unsigned char *parent=NULL;uint32_t flags=0;
             (void)join_read(level,&vt,8);(void)join_read(level+JOIN_WATCH_PARENT,&parent,8);(void)join_read(level+JOIN_WATCH_FLAGS,&flags,4);
-            const uint32_t rva=vt>=(uintptr_t)image && vt-(uintptr_t)image<JOIN_FLIGHT_IMAGE?(uint32_t)(vt-(uintptr_t)image):0u;
+            const uint32_t rva=vt>=(uintptr_t)image && X4R(vt)<JOIN_FLIGHT_IMAGE?(uint32_t)(X4R(vt)):0u;
             at+=(size_t)snprintf(out+at,cap-at,"[X4LAN] NATIVE_GATE JOIN_WATCH side=%c tick=%llu id=%llx lvl=%u key=%llx vt=%x par=%llx f=%08x cco=%d",
                                  side,(unsigned long long)tick,(unsigned long long)join_watch.portable[i],lvl,
                                  (unsigned long long)join_watch_key(level),rva,(unsigned long long)join_watch_key(parent),flags,
@@ -3490,14 +3490,14 @@ static void join_watch_dump(char side,uint64_t tick) {
                     (void)join_read(level+0x3c0,&c0,8);(void)join_read(level+0x3c8,&c8,8);(void)join_read(level+0x3d0,&d0,4);
                     (void)join_read(level+0x6a30,&cid,8);
                     uint64_t ckey=cid?join_key(cid,&kl):0;
-                    const uintptr_t c8i=(uintptr_t)c8>=(uintptr_t)image && (uintptr_t)c8-(uintptr_t)image<JOIN_FLIGHT_IMAGE?(uintptr_t)c8-(uintptr_t)image:0;
+                    const uintptr_t c8i=(uintptr_t)c8>=(uintptr_t)image && X4R((uintptr_t)c8)<JOIN_FLIGHT_IMAGE?X4R((uintptr_t)c8):0;
                     at+=(size_t)snprintf(out+at,cap-at," ctl=%llx:%d:%llx:%08x:%llx",(unsigned long long)c0,c8!=0,(unsigned long long)c8i,d0,
                                          (unsigned long long)(ckey?ckey:cid?(cid|(1ull<<62)):0));
                     /* A U::NPC (vtable 0x2b38a48) only: its first reference slot (+0x308 vector) holding a controllable (class 0x70) as
                      * a portable key, and vt+0x1c50(1) (0x6c71f0, the test behind 'controlled': flags +0x3d0, +0x3d8, that slot, its
                      * ancestor chain, the post's control position 0x455ce0 and the NPC's link of kind 2 at +0xc0 to it). */
                     uintptr_t evt=0;
-                    if(join_read(level,&evt,8) && evt==(uintptr_t)image+0x2b38a48u) {
+                    if(join_read(level,&evt,8) && evt==(uintptr_t)X4P(0x2b38a48u)) {
                         unsigned char *sb=NULL,*se=NULL,*slot=NULL;uint64_t skey=0;
                         if(join_read(level+0x308,&sb,8) && join_read(level+0x310,&se,8) && sb && se>=sb && (size_t)(se-sb)<=0x400u)
                             for(unsigned char *q=sb;q<se;q+=8) if(join_read(q,&slot,8) && slot && join_watch_call(slot,0x11e8u,0x70,1)==1) {skey=join_watch_key(slot);break;}
@@ -3528,11 +3528,11 @@ static void join_watch_dump(char side,uint64_t tick) {
                                 if(head && node && node!=head) {at+=(size_t)snprintf(out+at,cap-at," k2n=");at+=join_watch_hex(out+at,cap-at,node,0x40);}
                                 uintptr_t lvt=0,svt=0;
                                 if(link && join_read(link,&lvt,8)) {
-                                    at+=(size_t)snprintf(out+at,cap-at," k2l=%x:",lvt>=(uintptr_t)image && lvt-(uintptr_t)image<JOIN_FLIGHT_IMAGE?(uint32_t)(lvt-(uintptr_t)image):0u);
+                                    at+=(size_t)snprintf(out+at,cap-at," k2l=%x:",lvt>=(uintptr_t)image && X4R(lvt)<JOIN_FLIGHT_IMAGE?(uint32_t)(X4R(lvt)):0u);
                                     at+=join_watch_hex(out+at,cap-at,link,0x40);
                                 }
                                 if(tslot && join_read(tslot,&svt,8)) {
-                                    at+=(size_t)snprintf(out+at,cap-at," k2s=%x:",svt>=(uintptr_t)image && svt-(uintptr_t)image<JOIN_FLIGHT_IMAGE?(uint32_t)(svt-(uintptr_t)image):0u);
+                                    at+=(size_t)snprintf(out+at,cap-at," k2s=%x:",svt>=(uintptr_t)image && X4R(svt)<JOIN_FLIGHT_IMAGE?(uint32_t)(X4R(svt)):0u);
                                     at+=join_watch_hex(out+at,cap-at,tslot,0x40);
                                 }
                             }
@@ -3546,8 +3546,8 @@ static void join_watch_dump(char side,uint64_t tick) {
                 }
                 if(w) {join_grav_lock(w+0x88+(runtime&0xffu)*0x28u,1);unit=join_grav_lookup(w,runtime);join_grav_lock(w+0x88+(runtime&0xffu)*0x28u,0);}
                 if(unit && join_read(unit,&uvt,8)) {
-                    uintptr_t b=0;uint64_t n68=0,n80=0;const int active=uvt==(uintptr_t)image+JOIN_GRAV_ACTIVE_VT;
-                    at+=(size_t)snprintf(out+at,cap-at," unit=%x u40=",(uint32_t)(uvt-(uintptr_t)image));
+                    uintptr_t b=0;uint64_t n68=0,n80=0;const int active=uvt==(uintptr_t)X4P(JOIN_GRAV_ACTIVE_VT);
+                    at+=(size_t)snprintf(out+at,cap-at," unit=%x u40=",(uint32_t)(X4R(uvt)));
                     at+=join_watch_hex(out+at,cap-at,unit+0x40,0x28);
                     if(active) {
                         (void)join_grav_vector(unit+0x68,&b,&n68);(void)join_grav_vector(unit+0x80,&b,&n80);
@@ -3587,7 +3587,7 @@ static void join_watch_dump(char side,uint64_t tick) {
                     if(lcount && shown<64u) {
                         ++shown;
                         at+=(size_t)snprintf(out+at,cap-at," %llx/%x:%u:%x:%llu",(unsigned long long)join_watch_key(o),
-                                             ovt>=(uintptr_t)image?(uint32_t)(ovt-(uintptr_t)image):0u,c1e8,c1e0,(unsigned long long)lcount);
+                                             ovt>=(uintptr_t)image?(uint32_t)(X4R(ovt)):0u,c1e8,c1e0,(unsigned long long)lcount);
                         for(uint64_t k=0;k<lcount && k<4u && ents;k++) {
                             uint32_t e4[4]={0,0,0,0};uint64_t iv=0;
                             if(!join_read(ents+k*0x20u,e4,16) || !join_read(ents+k*0x20u+16u,&iv,8)) break;
@@ -3623,7 +3623,7 @@ static void join_watch_dump(char side,uint64_t tick) {
                     if(!join_read(req+0x90u+8u*k,&pp,8) || !pp) {at+=(size_t)snprintf(out+at,cap-at,"-");continue;}
                     (void)join_read(pp,&pvt,8);
                     at+=(size_t)snprintf(out+at,cap-at,"%llx/%x:",(unsigned long long)join_watch_key(pp),
-                                         pvt>=(uintptr_t)image && pvt-(uintptr_t)image<JOIN_FLIGHT_IMAGE?(uint32_t)(pvt-(uintptr_t)image):0u);
+                                         pvt>=(uintptr_t)image && X4R(pvt)<JOIN_FLIGHT_IMAGE?(uint32_t)(X4R(pvt)):0u);
                     at+=join_watch_hex(out+at,cap-at,pp,64);at+=join_watch_hex(out+at,cap-at,pp+64,64);
                 }
                 /* JOIN_WATCHATT (after this row): the components in its attachment container (+0xa0: a bucketed container,
@@ -3661,12 +3661,12 @@ static void join_watch_dump(char side,uint64_t tick) {
                         if(join_read(a208,hx,sizeof(hx))) for(unsigned k=0;k<sizeof(hx) && ln+4<sizeof(line);k++) ln+=(size_t)snprintf(line+ln,sizeof(line)-ln,"%02x",hx[k]);
                         ln+=(size_t)snprintf(line+ln,sizeof(line)-ln," a48=");
                         if(join_read(a208+0x48,&a48,8) && a48 && join_read(a48,&avt,8)) {
-                            ln+=(size_t)snprintf(line+ln,sizeof(line)-ln,"%x:",avt>=(uintptr_t)image && avt-(uintptr_t)image<JOIN_FLIGHT_IMAGE?(uint32_t)(avt-(uintptr_t)image):0u);
+                            ln+=(size_t)snprintf(line+ln,sizeof(line)-ln,"%x:",avt>=(uintptr_t)image && X4R(avt)<JOIN_FLIGHT_IMAGE?(uint32_t)(X4R(avt)):0u);
                             if(join_read(a48,hx,sizeof(hx))) for(unsigned k=0;k<sizeof(hx) && ln+4<sizeof(line);k++) ln+=(size_t)snprintf(line+ln,sizeof(line)-ln,"%02x",hx[k]);
                             ln+=(size_t)snprintf(line+ln,sizeof(line)-ln," a48o=");
                             if(join_read(a48,&a48o,8) && a48o && join_read(a48o,&aovt,8))
                                 ln+=(size_t)snprintf(line+ln,sizeof(line)-ln,"%llx/%x",(unsigned long long)join_watch_key(join_watch_live(a48o)),
-                                                     aovt>=(uintptr_t)image && aovt-(uintptr_t)image<JOIN_FLIGHT_IMAGE?(uint32_t)(aovt-(uintptr_t)image):0u);
+                                                     aovt>=(uintptr_t)image && X4R(aovt)<JOIN_FLIGHT_IMAGE?(uint32_t)(X4R(aovt)):0u);
                             else ln+=(size_t)snprintf(line+ln,sizeof(line)-ln,"-");
                         } else ln+=(size_t)snprintf(line+ln,sizeof(line)-ln,"-");
                     } else if(ln+800u<sizeof(line)) ln+=(size_t)snprintf(line+ln,sizeof(line)-ln,"-");
@@ -3691,7 +3691,7 @@ static void join_watch_dump(char side,uint64_t tick) {
                      * rebuilds from the pathing block [controller+0x30]: two 0x1a0-byte entries per selector (a time +0x150, flags
                      * +0x159/+0x15a), the selector the word at 0x38f4ee4. sel: that word; pblk: the block's first 0x340 bytes. */
                     unsigned char *pb=NULL;uint32_t sel=0;
-                    (void)join_read(image+0x38f4ee4u,&sel,4);
+                    (void)join_read(X4P(0x38f4ee4u),&sel,4);
                     at+=(size_t)snprintf(out+at,cap-at," sel=%x pblk=",sel);
                     if(req && at+2u*0x340u+64u<cap && join_read(req+0x30,&pb,8) && (uintptr_t)pb>0x10000u && !((uintptr_t)pb&7u))
                         for(uint32_t o=0;o<0x340u;o+=64u) at+=join_watch_hex(out+at,cap-at,pb+o,64);
@@ -3700,8 +3700,8 @@ static void join_watch_dump(char side,uint64_t tick) {
                 {   /* j1-139..j1-147: actor 5's pathing step writes another command at 651 with every logged field equal before: its
                      * Agent and the controller's command and probe block, pointers raw (a nav or pilot controller only) */
                     unsigned char *ctl=req,*agent=NULL,*cmd=NULL;uintptr_t vt=0;
-                    const int nav=ctl && join_read(ctl,&vt,8) && ((vt=pslot_canonical_vtable(vt))==(uintptr_t)image+JOIN_NAV_VTABLE ||
-                                                               vt==(uintptr_t)image+PSLOT_VTABLE);
+                    const int nav=ctl && join_read(ctl,&vt,8) && ((vt=pslot_canonical_vtable(vt))==(uintptr_t)X4P(JOIN_NAV_VTABLE) ||
+                                                               vt==(uintptr_t)X4P(PSLOT_VTABLE));
                     at+=(size_t)snprintf(out+at,cap-at," agent=");
                     if(nav && join_read(ctl+0x40,&agent,8) && agent) for(uint32_t o=0;o<JOIN_WATCH_RAW_AGENT;o+=16u) at+=join_watch_hex(out+at,cap-at,agent+o,16);
                     else at+=(size_t)snprintf(out+at,cap-at,"-");
@@ -3711,11 +3711,11 @@ static void join_watch_dump(char side,uint64_t tick) {
                     /* beh=: the steering model's active behaviour (its vtable RVA, then its first JOIN_WATCH_RAW_BEH bytes, pointers raw) */
                     unsigned char *model=NULL,*beh=NULL;uintptr_t mvt=0,bvt=0;
                     at+=(size_t)snprintf(out+at,cap-at," beh=");
-                    if(agent && join_read(agent+JOIN_AGENT_MODEL,&model,8) && model && join_read(model,&mvt,8) && mvt==(uintptr_t)image+JOIN_STEER_VTABLE &&
+                    if(agent && join_read(agent+JOIN_AGENT_MODEL,&model,8) && model && join_read(model,&mvt,8) && mvt==(uintptr_t)X4P(JOIN_STEER_VTABLE) &&
                        join_read(model+JOIN_STEER_BEHAVIOURS,&beh,8) && beh && join_read(beh,&bvt,8)) {
-                        at+=(size_t)snprintf(out+at,cap-at,"%x:",bvt>=(uintptr_t)image?(uint32_t)(bvt-(uintptr_t)image):0u);
+                        at+=(size_t)snprintf(out+at,cap-at,"%x:",bvt>=(uintptr_t)image?(uint32_t)(X4R(bvt)):0u);
                         for(uint32_t o=0;o<JOIN_WATCH_RAW_BEH;o+=64u) at+=join_watch_hex(out+at,cap-at,beh+o,64);
-                    } else if(mvt) at+=(size_t)snprintf(out+at,cap-at,"-m%x",mvt>=(uintptr_t)image?(uint32_t)(mvt-(uintptr_t)image):0u);   /* another model */
+                    } else if(mvt) at+=(size_t)snprintf(out+at,cap-at,"-m%x",mvt>=(uintptr_t)image?(uint32_t)(X4R(mvt)):0u);   /* another model */
                     else at+=(size_t)snprintf(out+at,cap-at,"-");
                     /* mdl=: the Steering model's own 0x3a0 bytes; solv=: the Agent's motion solver (+0xf80) as the FNV-1a 32 of each 0x400
                      * bytes, its pointers made relative first (join_solver_fill). hj8b (10 Nov): a Steering ship's pathing state parts in
@@ -3723,7 +3723,7 @@ static void join_watch_dump(char side,uint64_t tick) {
                      * The solver's constructor leaves 24,126 bytes unset, so some chunks differ between two processes for good: read
                      * the chunks that change from equal to different. */
                     at+=(size_t)snprintf(out+at,cap-at," mdl=");
-                    if(model && mvt==(uintptr_t)image+JOIN_STEER_VTABLE && at+0x3a0u*2u+64u<cap)
+                    if(model && mvt==(uintptr_t)X4P(JOIN_STEER_VTABLE) && at+0x3a0u*2u+64u<cap)
                         for(uint32_t o=0;o<0x3a0u;o+=64u) at+=join_watch_hex(out+at,cap-at,model+o,0x3a0u-o<64u?0x3a0u-o:64u);
                     else at+=(size_t)snprintf(out+at,cap-at,"-");
                     at+=(size_t)snprintf(out+at,cap-at," solv=");
@@ -3859,7 +3859,7 @@ static void join_watch_dump(char side,uint64_t tick) {
          * node +0 parent, +8 left, +0x10 right, +0x20 the ID, +0x28 x, y, r (floats). Per map its size and up to 32 entries. */
         unsigned char *w=join_grav_worker();uint32_t rsel=0,wsel=0;
         static const uint32_t maps[3]={0x6e10u,0x6e50u,0x6e90u};
-        (void)join_read(image+JOIN_GRAVB_READ,&rsel,4);(void)join_read(image+JOIN_GRAVB_WRITE,&wsel,4);
+        (void)join_read(X4P(JOIN_GRAVB_READ),&rsel,4);(void)join_read(X4P(JOIN_GRAVB_WRITE),&wsel,4);
         for(unsigned m=0;w && m<3u && at+4096<cap;m++) {
             unsigned char *head=w+maps[m],*node=NULL;uint64_t size=0;
             (void)join_read(head+0x28,&size,8);(void)join_read(head+0x20,&node,8);
@@ -3974,7 +3974,7 @@ static void join_shipcode_dump(uint64_t tick) {
     for(unsigned i=world_hash_count;i<total;i++) {   /* the created items */
         const world_hash_item *item=world_hash_item_at(i);const uint64_t runtime=item->runtime,key=item->saved;if(!runtime) continue;
         unsigned char *o=join_object(runtime);uintptr_t vt=0;if(!o || !join_read(o,&vt,8)) continue;
-        unsigned k=0;for(;k<5u;k++) if(vt==(uintptr_t)image+ships[k]) break;
+        unsigned k=0;for(;k<5u;k++) if(vt==(uintptr_t)X4P(ships[k])) break;
         if(k>=5u) continue;
         uint64_t size=0,capacity=0;char code[64];unsigned char *text=o+0x328;
         if(!join_read(o+0x338,&size,8) || !join_read(o+0x340,&capacity,8) || size>=sizeof(code)) continue;
@@ -4070,8 +4070,8 @@ static const uint32_t join_shoot_ctl_off[5]={0x28u,0x40u,0x48u,0x50u,0x58u};
 #define JOIN_SHOOT_CFLAGS 0x84u
 static uint32_t join_shoot_rva(const unsigned char *p,const uint32_t *set,unsigned n) {
     uintptr_t vt=0;
-    if(!p || !join_read(p,&vt,8) || vt<(uintptr_t)image || vt-(uintptr_t)image>=JOIN_FLIGHT_IMAGE) return 0;
-    for(unsigned k=0;k<n;k++) if(vt-(uintptr_t)image==set[k]) return set[k];
+    if(!p || !join_read(p,&vt,8) || vt<(uintptr_t)image || X4R(vt)>=JOIN_FLIGHT_IMAGE) return 0;
+    for(unsigned k=0;k<n;k++) if(X4R(vt)==set[k]) return set[k];
     return 0;
 }
 /* A weapon's shot state into r (portable left to the caller): 0 when it is no weapon of the family. *ctlp its controller of the
@@ -4137,8 +4137,8 @@ static const uint32_t join_attk_vt[]={
 static int join_attk_read(unsigned char *object,join_attk_rec *r) {
     uintptr_t vt=0;uint64_t attacker=0;
     memset(r,0,sizeof(*r));
-    if(!object || !join_read(object,&vt,8) || vt<(uintptr_t)image || vt-(uintptr_t)image>=JOIN_FLIGHT_IMAGE) return 0;
-    const uint32_t rva=(uint32_t)(vt-(uintptr_t)image);uint32_t lo=0,hi=(uint32_t)(sizeof(join_attk_vt)/sizeof(join_attk_vt[0]));
+    if(!object || !join_read(object,&vt,8) || vt<(uintptr_t)image || X4R(vt)>=JOIN_FLIGHT_IMAGE) return 0;
+    const uint32_t rva=(uint32_t)(X4R(vt));uint32_t lo=0,hi=(uint32_t)(sizeof(join_attk_vt)/sizeof(join_attk_vt[0]));
     while(lo<hi) {uint32_t mid=(lo+hi)/2;if(join_attk_vt[mid]==rva) break;if(join_attk_vt[mid]<rva) lo=mid+1;else hi=mid;}
     if(lo>=hi) return 0;
     if(!join_read(object+JOIN_ATTK_TIMES,r->times,sizeof(r->times)) || !join_read(object+JOIN_ATTK_ATTACKER,&attacker,8) ||
@@ -4164,8 +4164,8 @@ static const uint32_t join_livef_vt[]={
  * JOIN_LIVEF_BITS into *fresh, its live flags into *live; 0 when it is none of the classes or unreadable. */
 static int join_livef_read(unsigned char *object,uint32_t *fresh,uint32_t *live) {
     uintptr_t vt=0;unsigned char *macro=NULL,*inner=NULL;uint64_t m1c0=0,p208=0;int32_t i68=0;
-    if(!object || !join_read(object,&vt,8) || vt<(uintptr_t)image || vt-(uintptr_t)image>=JOIN_FLIGHT_IMAGE) return 0;
-    const uint32_t rva=(uint32_t)(vt-(uintptr_t)image);uint32_t lo=0,hi=(uint32_t)(sizeof(join_livef_vt)/sizeof(join_livef_vt[0]));
+    if(!object || !join_read(object,&vt,8) || vt<(uintptr_t)image || X4R(vt)>=JOIN_FLIGHT_IMAGE) return 0;
+    const uint32_t rva=(uint32_t)(X4R(vt));uint32_t lo=0,hi=(uint32_t)(sizeof(join_livef_vt)/sizeof(join_livef_vt[0]));
     while(lo<hi) {uint32_t mid=(lo+hi)/2;if(join_livef_vt[mid]==rva) break;if(join_livef_vt[mid]<rva) lo=mid+1;else hi=mid;}
     if(lo>=hi || !join_read(object+JOIN_LIVEF_FLAGS,live,4) || !join_read(object+0x68,&i68,4) || !join_read(object+0x208,&p208,8) ||
        !join_read(object+0x60,&macro,8)) return 0;
@@ -4209,14 +4209,14 @@ static int join_spec_read(unsigned char *object,join_spec_entry *out,unsigned ch
 #define JOIN_SPEC_ADD 0x3d5180u
 static void join_spec_add_native(unsigned char *object,const join_spec_rec *r) {
     const uint32_t flags=r->flags;
-    ((void (*)(void *,int,const uint32_t *,int,double))(void *)(image+JOIN_SPEC_ADD))(object,(int)r->kind,&flags,(int)r->klass,0.0);
+    ((void (*)(void *,int,const uint32_t *,int,double))(void *)(X4P(JOIN_SPEC_ADD)))(object,(int)r->kind,&flags,(int)r->klass,0.0);
 }
 static void (*join_spec_add)(unsigned char *,const join_spec_rec *)=join_spec_add_native;   /* tests replace it */
 /* An engine component (its vtable in the image): the add calls engine code on it. */
 static int join_spec_engine(const unsigned char *object) {
 #ifndef JOIN_OWN_PLATFORM
     uintptr_t vt=0;
-    return object && join_read(object,&vt,8) && vt>=(uintptr_t)image && vt-(uintptr_t)image<JOIN_FLIGHT_IMAGE;
+    return object && join_read(object,&vt,8) && vt>=(uintptr_t)image && X4R(vt)<JOIN_FLIGHT_IMAGE;
 #else
     (void)object;return 0;   /* the Linux gate: its own entry (not yet) */
 #endif
@@ -4247,7 +4247,7 @@ static void join_admit_jobg(const join_tables *s);
 #define JOIN_NAVC_CACHE 0x60u
 static unsigned char *join_navc_controller(unsigned char *object) {
     unsigned char *c=NULL;uintptr_t vt=0;
-    return object && join_read(object+JOIN_CONTROLLER,&c,8) && c && join_read(c,&vt,8) && vt==(uintptr_t)image+JOIN_NAV_VTABLE?c:NULL;
+    return object && join_read(object+JOIN_CONTROLLER,&c,8) && c && join_read(c,&vt,8) && vt==(uintptr_t)X4P(JOIN_NAV_VTABLE)?c:NULL;
 }
 static int join_navc_cmp(const void *a,const void *b) {
     uint64_t x=((const join_navc_rec *)a)->portable,y=((const join_navc_rec *)b)->portable;return x<y?-1:x>y;
@@ -4328,8 +4328,8 @@ static int join_ikv_walk(unsigned char *object,join_ikv_visit visit,void *ctx) {
             for(uintptr_t j=jb[0];j<jb[1];j+=JOIN_IKV_JOINT) {
                 uintptr_t vbt=0;
                 if(!pass) {
-                    if(!join_read((void *)j,&vbt,8) || vbt!=(uintptr_t)image+JOIN_IKV_VBT) {
-                        join_ikv_why=4;join_ikv_seen=vbt>=(uintptr_t)image && vbt-(uintptr_t)image<JOIN_FLIGHT_IMAGE?vbt-(uintptr_t)image:vbt;return -1;
+                    if(!join_read((void *)j,&vbt,8) || vbt!=(uintptr_t)X4P(JOIN_IKV_VBT)) {
+                        join_ikv_why=4;join_ikv_seen=vbt>=(uintptr_t)image && X4R(vbt)<JOIN_FLIGHT_IMAGE?X4R(vbt):vbt;return -1;
                     }
                     continue;
                 }
@@ -4382,9 +4382,9 @@ static void join_admit_ikv(const join_tables *s,const join_tables *mine) {
         if(join_ikv_walk(o,join_ikv_admit_one,&c)>=0) continue;
         if(++join_ikv_shape<=8u && at+64u<sizeof(join_ikv_refused)) {   /* portable/type RVA/why/seen */
             uintptr_t vt=0;
-            if(!join_read(o,&vt,8) || vt<(uintptr_t)image || vt-(uintptr_t)image>=JOIN_FLIGHT_IMAGE) vt=(uintptr_t)image;
+            if(!join_read(o,&vt,8) || vt<(uintptr_t)image || X4R(vt)>=JOIN_FLIGHT_IMAGE) vt=(uintptr_t)image;
             at+=(size_t)snprintf(join_ikv_refused+at,sizeof(join_ikv_refused)-at,"%s%llx/%x/%u/%llx",at?",":"",(unsigned long long)c.portable,
-                                 (unsigned)(vt-(uintptr_t)image),join_ikv_why,(unsigned long long)join_ikv_seen);
+                                 (unsigned)(X4R(vt)),join_ikv_why,(unsigned long long)join_ikv_seen);
         }
     }
 }
@@ -4426,7 +4426,7 @@ static int join_anis_read_unit(unsigned char *seq,join_anis_rec *r,unsigned char
     if(!join_read(seq,raw,sizeof(raw)) || !(raw[0x88]&1u)) return 0;
     memcpy(&tmpl,raw+0x48,8);memcpy(&unit,raw+0x50,8);memcpy(&cap,raw+0x30,8);memcpy(&count,raw+0x38,8);
     if(!tmpl || !unit || count>JOIN_ANIS_STAGES || (cap==4u && count>4u)) return 0;
-    if(!join_read((void *)unit,&vt,8) || vt!=(uintptr_t)image+JOIN_ANIS_UNIT_VT || !join_read((unsigned char *)unit+8,&back,8) || back!=(uintptr_t)seq) return 0;
+    if(!join_read((void *)unit,&vt,8) || vt!=(uintptr_t)X4P(JOIN_ANIS_UNIT_VT) || !join_read((unsigned char *)unit+8,&back,8) || back!=(uintptr_t)seq) return 0;
     if(count && cap==4u) memcpy(stages,raw+0x10,(size_t)count*8u);
     else if(count) {memcpy(&data,raw+0x10,8);if(!data || !join_read((void *)data,stages,(size_t)count*8u)) return 0;}
     if(!join_read((unsigned char *)tmpl+0x28,&tb,8) || !join_read((unsigned char *)tmpl+0x30,&te,8)) return 0;
@@ -4471,8 +4471,8 @@ static void join_anis_capture_one(void *ctx,uint32_t part,unsigned char *seq) {
     for(uintptr_t p=pv[0];p<pv[1] && (p-pv[0])/8u<JOIN_ANIS_LISTENERS;p+=8) {
         uintptr_t listener=0,vt=0;uint64_t target=0;unsigned klass=0;join_anil_rec l;memset(&l,0,sizeof(l));
         l.portable=c->portable;l.part=part;l.place=(uint16_t)((p-pv[0])/8u);
-        if(join_read((void *)p,&listener,8) && listener && join_read((void *)listener,&vt,8) && vt>=(uintptr_t)image && vt-(uintptr_t)image<JOIN_FLIGHT_IMAGE) {
-            l.cls=(uint32_t)(vt-(uintptr_t)image);
+        if(join_read((void *)p,&listener,8) && listener && join_read((void *)listener,&vt,8) && vt>=(uintptr_t)image && X4R(vt)<JOIN_FLIGHT_IMAGE) {
+            l.cls=(uint32_t)(X4R(vt));
             if(join_read((unsigned char *)listener+0x18,&target,8) && target) l.target=join_key(target,&klass);
             (void)join_read((unsigned char *)listener+0x20,&l.flag,1);
         }
@@ -4539,12 +4539,12 @@ static void join_capture_anis(join_tables *t) {
 static int join_anis_state_on;
 static uint64_t join_anis_restated,join_anis_requeued,join_anis_unplaced,join_anis_drift,join_anis_ids,join_anis_why[5],join_anil_made,join_anil_equal,join_anil_unknown,join_anil_conflict;
 static void join_anis_set_native(unsigned char *owner,unsigned char *unit,unsigned char *state) {
-    ((void (*)(void *,void *))(void *)(image+JOIN_ANIS_LISTENERS_OFF))(owner,unit+0x10);
-    ((void (*)(void *,void *,int))(void *)(image+JOIN_ANIS_STATE_SET))(unit,state,1);
+    ((void (*)(void *,void *))(void *)(X4P(JOIN_ANIS_LISTENERS_OFF)))(owner,unit+0x10);
+    ((void (*)(void *,void *,int))(void *)(X4P(JOIN_ANIS_STATE_SET)))(unit,state,1);
 }
 static void (*join_anis_set)(unsigned char *,unsigned char *,unsigned char *)=join_anis_set_native;   /* tests replace it */
 static void join_anis_push_native(unsigned char *seq,uintptr_t stage) {
-    ((void (*)(void *,void *))(void *)(image+JOIN_ANIS_QUEUE_PUSH))(seq+0x10,&stage);
+    ((void (*)(void *,void *))(void *)(X4P(JOIN_ANIS_QUEUE_PUSH)))(seq+0x10,&stage);
 }
 static void (*join_anis_push)(unsigned char *,uintptr_t)=join_anis_push_native;   /* tests replace it */
 static void *join_fobj_alloc_native(size_t n);   /* below (FOBJ): SMem::Allocate */
@@ -4552,8 +4552,8 @@ static int join_anil_make_native(unsigned char *unit,uint32_t cls,unsigned char 
     const uint32_t ctor=cls==JOIN_ANIL_COCKPIT_VT?JOIN_ANIL_COCKPIT_CTOR:JOIN_ANIL_FENCE_CTOR;
     void *listener=join_fobj_alloc_native(JOIN_ANIL_SIZE);
     if(!listener) return 0;
-    ((void *(*)(void *,void *,unsigned char))(void *)(image+ctor))(listener,target,(unsigned char)flag);
-    ((unsigned char (*)(void *,void *))(void *)(image+JOIN_ANIL_PUSH))(unit,listener);
+    ((void *(*)(void *,void *,unsigned char))(void *)(X4P(ctor)))(listener,target,(unsigned char)flag);
+    ((unsigned char (*)(void *,void *))(void *)(X4P(JOIN_ANIL_PUSH)))(unit,listener);
     return 1;
 }
 static int (*join_anil_make)(unsigned char *,uint32_t,unsigned char *,unsigned)=join_anil_make_native;   /* tests replace it */
@@ -4682,7 +4682,7 @@ static uint64_t join_rcnt_lowered,join_rcnt_equal,join_rcnt_kept,join_rcnt_missi
  * the joiner): any object whose vtable lies in the image. */
 static int join_rcnt_type(unsigned char *o) {
     uintptr_t vt=0;
-    return o && join_read(o,&vt,8) && vt>=(uintptr_t)image && vt-(uintptr_t)image<JOIN_FLIGHT_IMAGE;
+    return o && join_read(o,&vt,8) && vt>=(uintptr_t)image && X4R(vt)<JOIN_FLIGHT_IMAGE;
 }
 static int join_rcnt_cmp(const void *a,const void *b) {
     uint64_t x=((const join_rcnt_rec *)a)->portable,y=((const join_rcnt_rec *)b)->portable;return x<y?-1:x>y;
@@ -4713,7 +4713,7 @@ static const uint32_t join_ecos_vtables[]={0x2b764d8u,0x2aaca18u,0x2b7d738u,0x2b
 static int join_ecos_type(unsigned char *o) {
     uintptr_t vt=0;
     if(!o || !join_read(o,&vt,8) || vt<(uintptr_t)image) return 0;
-    for(unsigned i=0;i<sizeof(join_ecos_vtables)/sizeof(*join_ecos_vtables);i++) if(vt==(uintptr_t)image+join_ecos_vtables[i]) return 1;
+    for(unsigned i=0;i<sizeof(join_ecos_vtables)/sizeof(*join_ecos_vtables);i++) if(vt==(uintptr_t)X4P(join_ecos_vtables[i])) return 1;
     return 0;
 }
 static int join_ecos_cmp(const void *a,const void *b) {
@@ -4795,7 +4795,7 @@ static void join_admit_trdn(const join_tables *s,const join_tables *mine) {
 #define JOIN_NPCA_INDEX 0x1f0u
 #define JOIN_NPCA_START 0x6bd160u   /* NPC: its animation state from its character (0x3793b0 into +0x4e0, +0x5a0 = +0x4e0+0xc0) */
 typedef void (*join_npca_start_fn)(void *npc);
-static void join_npca_start_native(void *npc) {((void (*)(void *))(void *)(image+JOIN_NPCA_START))(npc);}
+static void join_npca_start_native(void *npc) {((void (*)(void *))(void *)(X4P(JOIN_NPCA_START)))(npc);}
 static join_npca_start_fn join_npca_start=join_npca_start_native;   /* tests replace it */
 static int join_npca_on;
 static uint64_t join_npca_started,join_npca_written,join_npca_equal,join_npca_missing,join_npca_failed,join_npca_index_differs;
@@ -4804,7 +4804,7 @@ static int join_npca_cmp(const void *a,const void *b) {
 }
 static unsigned char *join_npca_object(uint64_t runtime) {   /* an NPC (the exact class), else NULL */
     unsigned char *o=join_object(runtime);uintptr_t vt=0;
-    return o && join_read(o,&vt,8) && vt==(uintptr_t)image+JOIN_NPC_VT?o:NULL;
+    return o && join_read(o,&vt,8) && vt==(uintptr_t)X4P(JOIN_NPC_VT)?o:NULL;
 }
 static void join_capture_npca(join_tables *t) {
     uint32_t cap=0;
@@ -4852,7 +4852,7 @@ static int join_code_on;
 static uint32_t join_code_written,join_code_session_counter,join_code_own_counter,join_code_session_seed,join_code_own_seed;
 static void join_capture_code(join_tables *t) {
     uint32_t counter=0,seed=0;uint32_t cap=0;
-    if(!join_read(image+JOIN_CODE_COUNTER,&counter,4) || !join_read(image+JOIN_CODE_SEED,&seed,4)) return;
+    if(!join_read(X4P(JOIN_CODE_COUNTER),&counter,4) || !join_read(X4P(JOIN_CODE_SEED),&seed,4)) return;
     join_code_rec r={counter>0x1000000u?0x1000000u:counter,seed&0xffffffu};
     (void)JOIN_PUSH(t->code,t->ncode,cap,r);
 }
@@ -4860,9 +4860,9 @@ static void join_admit_code(const join_tables *s) {
     join_code_written=0;join_code_own_counter=join_code_own_seed=0;
     if(!s->ncode) return;
     join_code_session_counter=s->code[0].counter;join_code_session_seed=s->code[0].seed;
-    (void)join_read(image+JOIN_CODE_COUNTER,&join_code_own_counter,4);(void)join_read(image+JOIN_CODE_SEED,&join_code_own_seed,4);
+    (void)join_read(X4P(JOIN_CODE_COUNTER),&join_code_own_counter,4);(void)join_read(X4P(JOIN_CODE_SEED),&join_code_own_seed,4);
     join_code_own_seed&=0xffffffu;
-    if(join_code_on && join_poke((uintptr_t)(image+JOIN_CODE_COUNTER),&s->code[0].counter,4)) join_code_written=1;
+    if(join_code_on && join_poke((uintptr_t)(X4P(JOIN_CODE_COUNTER)),&s->code[0].counter,4)) join_code_written=1;
 }
 /* The in-window resume (lockstep_pilot_join.h pjoin_resume, at T+1) rebuilds the slots' players, seats and modules: objects the
  * session made at its window start, before T, so their codes are already counted in the session's counter of T [w1z168: every ship
@@ -4874,11 +4874,11 @@ static uint32_t join_code_resume_draws,join_code_resume_held;
 static int join_code_resume_open;
 static void join_code_hold(int begin) {
     uint32_t c=0;
-    if(!join_code_on || !join_read(image+JOIN_CODE_COUNTER,&c,4)) return;
+    if(!join_code_on || !join_read(X4P(JOIN_CODE_COUNTER),&c,4)) return;
     if(begin) {join_code_resume_held=c;join_code_resume_open=1;return;}
     if(!join_code_resume_open) return;
     join_code_resume_open=0;join_code_resume_draws=(c-join_code_resume_held)&0xffffffu;
-    if(c!=join_code_resume_held) (void)join_poke((uintptr_t)(image+JOIN_CODE_COUNTER),&join_code_resume_held,4);
+    if(c!=join_code_resume_held) (void)join_poke((uintptr_t)(X4P(JOIN_CODE_COUNTER)),&join_code_resume_held,4);
 }
 /* ENGR (v13, section 70; the admission opt-in, native_gate_join_engr): every engine's boost ramp [F: w1z43..w1z48, the window's fight
  * at 840: the destroyer 79009's braking distance at its boost refresh of 794 is 1337.98 on the session and 1394.08 on the joiner
@@ -4900,7 +4900,7 @@ static uint64_t join_engr_written,join_engr_equal,join_engr_missing;
 #define JOIN_ENGR_VTABLE 0x2ad58f8u   /* U::Engine */
 static int join_engr_type(unsigned char *o) {
     uintptr_t vt=0;
-    return o && join_read(o,&vt,8) && vt==(uintptr_t)image+JOIN_ENGR_VTABLE;
+    return o && join_read(o,&vt,8) && vt==(uintptr_t)X4P(JOIN_ENGR_VTABLE);
 }
 static int join_engr_cmp(const void *a,const void *b) {
     uint64_t x=((const join_engr_rec *)a)->portable,y=((const join_engr_rec *)b)->portable;return x<y?-1:x>y;
@@ -5008,7 +5008,7 @@ static int join_omgs_vector(unsigned char *o,const join_omgs_rec *r,unsigned v) 
 static unsigned char *join_omgs_object(const unsigned char *agent,unsigned which) {
     unsigned char *holder=NULL,*o=NULL;uintptr_t vt=0;
     if(!agent || which>1u || !join_read(agent+JOIN_OMGS_HOLDER,&holder,8) || !holder || !join_read(holder+join_omgs_at[which],&o,8) || !o ||
-       !join_read(o,&vt,8) || vt!=(uintptr_t)image+JOIN_OMGS_VTABLE) return NULL;
+       !join_read(o,&vt,8) || vt!=(uintptr_t)X4P(JOIN_OMGS_VTABLE)) return NULL;
     return o;
 }
 static int join_omgs_on;
@@ -5094,7 +5094,7 @@ static void join_admit_omgs(const join_tables *s,const join_tables *mine) {
 #define JOIN_RESV_MAX 100000u
 static int join_resv_on;
 static uint64_t join_resv_written,join_resv_equal,join_resv_missing,join_resv_extra;
-static int join_resv_zone(unsigned char *o) {uintptr_t vt=0;return o && join_read(o,&vt,8) && vt==(uintptr_t)image+JOIN_ZONE_VTABLE;}
+static int join_resv_zone(unsigned char *o) {uintptr_t vt=0;return o && join_read(o,&vt,8) && vt==(uintptr_t)X4P(JOIN_ZONE_VTABLE);}
 /* The in-order successor as 0x835aa9 .. 0x835aef takes it; NULL on a read failure (the header ends the walk). */
 static unsigned char *join_resv_next(unsigned char *node) {
     unsigned char *r=NULL;
@@ -5213,12 +5213,12 @@ static int join_u64_cmp(const void *a,const void *b);   /* below */
 static int join_zref_on;
 static uint64_t join_zref_written,join_zref_equal,join_zref_made,join_zref_missing,join_zref_extra,join_zref_higher;
 static unsigned char *join_zref_head_test;   /* tests: the table's header */
-static unsigned char *join_zref_head(void) {return join_zref_head_test?join_zref_head_test:image+JOIN_ZREF_HEAD;}
+static unsigned char *join_zref_head(void) {return join_zref_head_test?join_zref_head_test:X4P(JOIN_ZREF_HEAD);}
 static void join_zref_lock_native(int enter) {
     void (*fn)(void *)=NULL;
-    if(join_read(image+(enter?JOIN_ZREF_ENTER:JOIN_ZREF_LEAVE),&fn,8) && fn) fn(image+JOIN_ZREF_LOCK);
+    if(join_read(X4P((enter?JOIN_ZREF_ENTER:JOIN_ZREF_LEAVE)),&fn,8) && fn) fn(X4P(JOIN_ZREF_LOCK));
 }
-static void join_zref_add_native(unsigned char *zone) {((void(*)(void *,unsigned char))(void *)(image+JOIN_ZREF_ADD))(zone,0);}
+static void join_zref_add_native(unsigned char *zone) {((void(*)(void *,unsigned char))(void *)(X4P(JOIN_ZREF_ADD)))(zone,0);}
 static void (*join_zref_lock)(int)=join_zref_lock_native;           /* tests replace both */
 static void (*join_zref_add)(unsigned char *)=join_zref_add_native;
 /* Each entry in order: visit(node, ctx) returns 0 to stop; the entry count, or -1 on a broken walk. The lock is the caller's. */
@@ -5319,8 +5319,8 @@ static void join_admit_zref(const join_tables *s,const join_tables *mine) {
 #define JOIN_CONN_OWNER 0x18u
 static int join_conn_on;
 static uint64_t join_conn_written,join_conn_equal,join_conn_missing,join_conn_conflict,join_conn_left;
-static int join_conn_is(const unsigned char *c) {uintptr_t vt=0;return c && join_read(c,&vt,8) && vt==(uintptr_t)image+JOIN_CONN_VTABLE;}
-static int join_conn_npc(const unsigned char *o) {uintptr_t vt=0;return o && join_read(o,&vt,8) && vt==(uintptr_t)image+JOIN_CONN_NPC_VTABLE;}
+static int join_conn_is(const unsigned char *c) {uintptr_t vt=0;return c && join_read(c,&vt,8) && vt==(uintptr_t)X4P(JOIN_CONN_VTABLE);}
+static int join_conn_npc(const unsigned char *o) {uintptr_t vt=0;return o && join_read(o,&vt,8) && vt==(uintptr_t)X4P(JOIN_CONN_NPC_VTABLE);}
 /* Each U::Connection of a component: visit(connection, ctx) returns 0 to stop; the count, or -1 on a broken container. */
 static long join_conn_walk(const unsigned char *component,int (*visit)(unsigned char *,void *),void *ctx) {
     unsigned char *c=NULL,*b=NULL,*e=NULL;long seen=0;
@@ -5445,7 +5445,7 @@ static unsigned char *join_warp_event(unsigned char *source,uint32_t place,uint3
     for(uint64_t k=0;k<count && k<4096u && e;k++,e=join_evq_next(e)) {
         unsigned char *ev=NULL;uintptr_t v=0;
         if(!join_read(e+0x28,&ev,8) || !ev || !join_read(ev,&v,8)) break;
-        if(v!=(uintptr_t)image+JOIN_WARP_VTABLE) continue;
+        if(v!=(uintptr_t)X4P(JOIN_WARP_VTABLE)) continue;
         if(seen==place && !hit) {hit=ev;if(time && !join_read(e+0x20,time,8)) *time=0;}
         ++seen;
     }
@@ -5628,13 +5628,13 @@ static int join_srcs_register_native(unsigned char *source,uint32_t type,unsigne
     const unsigned char refuse=listener==source?((unsigned char (*)(void *,uint32_t))vt[(JOIN_SRCS_REFUSE+8u)/8u])(source,type):
                                                 ((unsigned char (*)(void *))vt[JOIN_SRCS_REFUSE/8u])(source);
     if(refuse) return 0;
-    ((void (*)(void))(void *)(image+JOIN_SRCS_FLUSH))();
-    void *vector=((void *(*)(void *,uint32_t,unsigned char))(void *)(image+JOIN_SRCS_GET))(source,type,1);
+    ((void (*)(void))(void *)(X4P(JOIN_SRCS_FLUSH)))();
+    void *vector=((void *(*)(void *,uint32_t,unsigned char))(void *)(X4P(JOIN_SRCS_GET)))(source,type,1);
     if(!vector) return 0;
-    ((void (*)(void *,void *,void *))(void *)(image+JOIN_SRCS_APPEND))(vector,source,listener);
+    ((void (*)(void *,void *,void *))(void *)(X4P(JOIN_SRCS_APPEND)))(vector,source,listener);
     return 1;
 }
-static void join_srcs_drop_native(unsigned char *source,unsigned char *listener) {((void (*)(void *,void *))(void *)(image+JOIN_SRCS_DROP))(source,listener);}
+static void join_srcs_drop_native(unsigned char *source,unsigned char *listener) {((void (*)(void *,void *))(void *)(X4P(JOIN_SRCS_DROP)))(source,listener);}
 static int (*join_srcs_register)(unsigned char *,uint32_t,unsigned char *)=join_srcs_register_native;   /* tests replace them */
 static void (*join_srcs_drop)(unsigned char *,unsigned char *)=join_srcs_drop_native;
 static int join_srcs_key_cmp(const join_srcs_ctx *x,const join_srcs_ctx *y) {
@@ -5792,13 +5792,13 @@ static int join_fobj_cmp(const void *a,const void *b) {
     return x->index<y->index?-1:x->index>y->index;
 }
 static void *join_fobj_alloc_native(size_t n) {
-    return ((void *(*)(size_t,uintptr_t,uintptr_t,uintptr_t,unsigned))(void *)(image+JOIN_FOBJ_ALLOC))(n,0,0,0,0x10);
+    return ((void *(*)(size_t,uintptr_t,uintptr_t,uintptr_t,unsigned))(void *)(X4P(JOIN_FOBJ_ALLOC)))(n,0,0,0,0x10);
 }
 static void *(*join_fobj_alloc)(size_t)=join_fobj_alloc_native;   /* tests replace it */
 static uintptr_t join_fobj_region_vt;   /* tests: a synthetic region vtable (0: the image's U::Region) */
 static int join_fobj_fields(unsigned char *region,uintptr_t f[2]) {
     uintptr_t vt=0;f[0]=f[1]=0;
-    const uintptr_t want=join_fobj_region_vt?join_fobj_region_vt:(uintptr_t)image+JOIN_RGN_VTABLE;
+    const uintptr_t want=join_fobj_region_vt?join_fobj_region_vt:(uintptr_t)X4P(JOIN_RGN_VTABLE);
     return region && join_read(region,&vt,8) && vt==want && join_read(region+JOIN_FOBJ_FIELDS,f,16) && f[1]>=f[0] &&
            !((f[1]-f[0])&7u) && (f[1]-f[0])/8u<=4096u;
 }
@@ -5896,7 +5896,7 @@ static uint64_t join_pmod_written,join_pmod_equal,join_pmod_missing;
 static uintptr_t join_pmod_vt;   /* tests: a synthetic vtable (0: the image's U::ProcessingModule) */
 static int join_pmod_is(unsigned char *o) {
     uintptr_t vt=0;
-    return o && join_read(o,&vt,8) && vt==(join_pmod_vt?join_pmod_vt:(uintptr_t)image+JOIN_PMOD_VTABLE);
+    return o && join_read(o,&vt,8) && vt==(join_pmod_vt?join_pmod_vt:(uintptr_t)X4P(JOIN_PMOD_VTABLE));
 }
 static int join_pmod_cmp(const void *a,const void *b) {
     uint64_t x=((const join_pmod_rec *)a)->portable,y=((const join_pmod_rec *)b)->portable;return x<y?-1:x>y;
@@ -5956,8 +5956,8 @@ static uintptr_t join_need_vt;   /* tests: a synthetic vtable (0: the image's co
 typedef void (*join_need_fill_fn)(void *container);
 static void join_need_fill_native(void *container) {
     unsigned char *parameters=NULL;double horizon=0.0;
-    if(!join_read(image+0x6cf1538,&parameters,8) || !parameters || !join_read(parameters+0x5160,&horizon,8)) return;
-    ((void (*)(void *,double,unsigned char,int))(void *)(image+JOIN_NEED_FILL))(container,horizon,1,0);
+    if(!join_read(X4P(0x6cf1538),&parameters,8) || !parameters || !join_read(parameters+0x5160,&horizon,8)) return;
+    ((void (*)(void *,double,unsigned char,int))(void *)(X4P(JOIN_NEED_FILL)))(container,horizon,1,0);
 }
 static join_need_fill_fn join_need_fill=join_need_fill_native;   /* tests replace it */
 static int join_need_is(const unsigned char *o,uint32_t *kind) {
@@ -5965,9 +5965,9 @@ static int join_need_is(const unsigned char *o,uint32_t *kind) {
     if(!o || !join_read(o,&vt,8)) return 0;
     if(join_need_vt) {*kind=1;return vt==join_need_vt;}
     vt=pslot_canonical_vtable(vt);
-    if(vt<(uintptr_t)image || vt>=(uintptr_t)(image+0x6fa9000)-8u*(JOIN_NEED_SLOT+1u)) return 0;
-    *kind=(uint32_t)(vt-(uintptr_t)image);
-    return join_read((void *)(vt+8u*JOIN_NEED_SLOT),&fn,8) && fn==(uintptr_t)(image+JOIN_NEED_SLOT_FN);
+    if(vt<(uintptr_t)image || vt>=(uintptr_t)(X4P(0x6fa9000))-8u*(JOIN_NEED_SLOT+1u)) return 0;
+    *kind=(uint32_t)(X4R(vt));
+    return join_read((void *)(vt+8u*JOIN_NEED_SLOT),&fn,8) && fn==(uintptr_t)(X4P(JOIN_NEED_SLOT_FN));
 }
 /* A ware by the FNV-1a hash of its ID (never 0); 0: unreadable. */
 static uint64_t join_need_ware(const unsigned char *ware) {
@@ -6092,7 +6092,7 @@ static uint64_t join_acct_written,join_acct_equal,join_acct_missing,join_acct_un
  * (16 + 4 * entry) at +0x1c; the handle's bits 18..30 are the generation.) */
 static int join_acct_known_native(uint64_t handle) {
     unsigned char *table=NULL,*block=NULL,*entry=NULL;uint32_t index=(uint32_t)handle&0x3ffffu,used=0,gens=0;
-    if(!index || !join_read(image+JOIN_ACCT_TABLE,&table,8) || !table) return 0;
+    if(!index || !join_read(X4P(JOIN_ACCT_TABLE),&table,8) || !table) return 0;
     --index;
     if((index>>15)>=8u || !join_read(table+0x58u+8u*(index>>15),&block,8) || !block) return 0;
     index&=0x7fffu;
@@ -6260,7 +6260,7 @@ static void join_admit_kids(const join_tables *s,const join_tables *mine) {
 #define JOIN_DOOR_MAX 4096u
 static int join_door_on;
 static uint64_t join_door_written,join_door_equal,join_door_missing;
-static void join_door_free_native(void *p,size_t bytes) {((void (*)(void *,size_t,unsigned))(void *)(image+JOIN_DOOR_FREE))(p,bytes,0x40u);}
+static void join_door_free_native(void *p,size_t bytes) {((void (*)(void *,size_t,unsigned))(void *)(X4P(JOIN_DOOR_FREE)))(p,bytes,0x40u);}
 static void (*join_door_free)(void *,size_t)=join_door_free_native;   /* tests replace it */
 /* One block's entries: readable and sane? */
 static int join_door_block_ok(unsigned char *block,uint64_t *n,unsigned char **next) {
@@ -6400,16 +6400,16 @@ static unsigned char *join_defr_list_test,*join_defr_registry_test;   /* tests: 
 static uintptr_t join_defr_vt_test[3];                               /* tests: synthetic arrival, return and trade vtables */
 static uintptr_t join_defr_vt(unsigned k) {
     static const uint32_t rva[3]={JOIN_DEFR_ARRIVED,JOIN_DEFR_RETURN,JOIN_DEFR_TRADE_VT};
-    return join_defr_vt_test[k]?join_defr_vt_test[k]:(uintptr_t)image+rva[k];
+    return join_defr_vt_test[k]?join_defr_vt_test[k]:(uintptr_t)X4P(rva[k]);
 }
 static void join_defr_post_native(void *listener,void *event,double time) {
-    ((void (*)(void *,void *,double))(void *)(image+JOIN_DEFR_POST))(listener,event,time);
+    ((void (*)(void *,void *,double))(void *)(X4P(JOIN_DEFR_POST)))(listener,event,time);
 }
 static void (*join_defr_post)(void *,void *,double)=join_defr_post_native;   /* tests replace it */
 static unsigned char *join_defr_registry(void) {
     unsigned char *m=NULL;
     if(join_defr_registry_test) return join_defr_registry_test;
-    return join_read(image+JOIN_DEFR_REGISTRY,&m,8)?m:NULL;
+    return join_read(X4P(JOIN_DEFR_REGISTRY),&m,8)?m:NULL;
 }
 /* A registry slot's object (0x33d420): banks of 0x8000 slots at registry +0x58 (at most 8), three slots in a 32-byte group, a
  * slot's object at group + 8 * part, its occupied flag 16 + 4 * part in the group's +0x1c. */
@@ -6441,7 +6441,7 @@ static void join_defr_trades_build(void) {
     }
 }
 static void join_capture_defr(join_tables *t) {
-    unsigned char *list=join_defr_list_test?join_defr_list_test:image+JOIN_DEFR_LIST,*head=NULL,*node=NULL;uint64_t count=0;uint32_t cap=0;
+    unsigned char *list=join_defr_list_test?join_defr_list_test:X4P(JOIN_DEFR_LIST),*head=NULL,*node=NULL;uint64_t count=0;uint32_t cap=0;
     join_defr_cap_other=join_defr_cap_unkeyed=join_defr_cap_class=0;
     if(!join_read(list,&head,8) || !head || !join_read(list+8,&count,8) || !count || !join_read(head,&node,8)) return;
     for(uint32_t i=0;i<count && i<JOIN_DEFR_MAX && node && node!=head;i++) {
@@ -6450,7 +6450,7 @@ static void join_capture_defr(join_tables *t) {
         if(type!=3u || !ev || !join_read(ev,&vt,8)) ++join_defr_cap_other;
         else if(vt!=join_defr_vt(0) && vt!=join_defr_vt(1)) {
             ++join_defr_cap_other;
-            if(!join_defr_cap_class) join_defr_cap_class=vt>=(uintptr_t)image && vt-(uintptr_t)image<JOIN_FLIGHT_IMAGE?(uint32_t)(vt-(uintptr_t)image):1u;
+            if(!join_defr_cap_class) join_defr_cap_class=vt>=(uintptr_t)image && X4R(vt)<JOIN_FLIGHT_IMAGE?(uint32_t)(X4R(vt)):1u;
         } else {
             int keyed=(r.portable=id?join_key(id,&klass):0)!=0;r.index=i;r.time=time;
             if(vt==join_defr_vt(0)) {
@@ -6511,7 +6511,7 @@ static void join_admit_defr(const join_tables *s,const join_tables *mine) {
 static uint64_t join_dkey_removed,join_dkey_equal,join_dkey_lacking,join_dkey_missing;
 static void join_dkey_remove_native(unsigned char *container,uint64_t key) {
     unsigned char fake[16];memset(fake,0,sizeof(fake));memcpy(fake+8,&key,8);
-    ((void (*)(void *,void *))(void *)(image+JOIN_DKEY_REMOVE))(container,fake);
+    ((void (*)(void *,void *))(void *)(X4P(JOIN_DKEY_REMOVE)))(container,fake);
 }
 static void (*join_dkey_remove)(unsigned char *,uint64_t)=join_dkey_remove_native;   /* tests replace it */
 /* The keys (runtime IDs) of a container's door map in order: their count, -1 when the tree does not read as one. */
@@ -6699,13 +6699,13 @@ static uint64_t join_spwn_written,join_spwn_equal,join_spwn_apart,join_spwn_miss
  * the component table gives components only, not areas). */
 static unsigned char *join_spwn_lookup(uint64_t runtime) {
     void *map=join_world_map;join_find_fn find=join_world_find;
-    if(!find) {find=(join_find_fn)(image+0xced70);map=NULL;if(!join_read(image+0x6cf1500,&map,8)) return NULL;}
+    if(!find) {find=(join_find_fn)(X4P(0xced70));map=NULL;if(!join_read(X4P(0x6cf1500),&map,8)) return NULL;}
     if(!map || !runtime) return NULL;
     unsigned char *object=find(map,runtime,0);uint64_t id=0;
     return object && join_read(object+8,&id,8) && id==runtime?object:NULL;
 }
 static int join_spwn_class(const unsigned char *p,uintptr_t test,uint32_t rva) {
-    uintptr_t vt=0;return p && join_read(p,&vt,8) && vt==(test?test:(uintptr_t)image+rva);
+    uintptr_t vt=0;return p && join_read(p,&vt,8) && vt==(test?test:(uintptr_t)X4P(rva));
 }
 /* An object's region spawn source: 1 with the record and its region, field, area and persistent words. */
 static int join_spwn_source(const unsigned char *o,unsigned char **src,uintptr_t v[4]) {
@@ -6778,7 +6778,7 @@ static uint64_t join_bnds_written,join_bnds_equal,join_bnds_missing;
 static const unsigned join_bnds_at[JOIN_BNDS_STRUCTS]={0xc90u,0xcc0u,0xcf0u,0xc60u,0xd20u};
 static int join_bnds_type(unsigned char *o) {
     uintptr_t vt=0,fn=0;
-    return o && join_read(o,&vt,8) && vt && join_read((void *)(vt+0x14b0u),&fn,8) && fn==(uintptr_t)image+JOIN_BNDS_GETTER;
+    return o && join_read(o,&vt,8) && vt && join_read((void *)(vt+0x14b0u),&fn,8) && fn==(uintptr_t)X4P(JOIN_BNDS_GETTER);
 }
 static int join_bnds_cmp(const void *a,const void *b) {
     uint64_t x=((const join_bnds_rec *)a)->portable,y=((const join_bnds_rec *)b)->portable;return x<y?-1:x>y;
@@ -6850,7 +6850,7 @@ static int join_shgr_list(unsigned char *o,uintptr_t v[2]) {
 static unsigned char *join_shgr_group(uintptr_t at,uint64_t *ship_runtime,uint32_t *key) {
     unsigned char *g=NULL;uintptr_t src=0;
     if(!join_read((void *)at,&g,8) || !g || !join_read(g,ship_runtime,8) || !join_read(g+8,key,4) ||
-       !join_read(g+0x90,&src,8) || src!=(uintptr_t)image+JOIN_SHGR_SOURCE_VT) return NULL;
+       !join_read(g+0x90,&src,8) || src!=(uintptr_t)X4P(JOIN_SHGR_SOURCE_VT)) return NULL;
     return g;
 }
 static int join_shgr_cmp(const void *a,const void *b) {
@@ -6948,7 +6948,7 @@ static const uint32_t join_shpw_vtables[]={0x2b7d738u,0x2b7feb8u,0x2b82440u,0x2b
 static int join_shpw_type(unsigned char *o) {
     uintptr_t vt=0;
     if(!o || !join_read(o,&vt,8) || vt<(uintptr_t)image) return 0;
-    for(unsigned i=0;i<sizeof(join_shpw_vtables)/sizeof(*join_shpw_vtables);i++) if(vt==(uintptr_t)image+join_shpw_vtables[i]) return 1;
+    for(unsigned i=0;i<sizeof(join_shpw_vtables)/sizeof(*join_shpw_vtables);i++) if(vt==(uintptr_t)X4P(join_shpw_vtables[i])) return 1;
     return 0;
 }
 static int join_shpw_cmp(const void *a,const void *b) {
@@ -7015,7 +7015,7 @@ static void join_capture_viewp(join_tables *t) {
     for(uint32_t i=0;i<t->nids;i++) {
         unsigned char *object=join_object(t->ids[i].runtime),*parent=NULL,*p0=NULL,*p1=NULL;uintptr_t pvt=0;join_viewp_rec r;
         if(!object || !t->ids[i].portable || !join_read(object+JOIN_VIEW_SLOTS+(size_t)cur*0x80u,&parent,8) || !parent ||
-           !join_read(parent,&pvt,8) || pvt!=(uintptr_t)image+JOIN_ZONE_VTABLE ||
+           !join_read(parent,&pvt,8) || pvt!=(uintptr_t)X4P(JOIN_ZONE_VTABLE) ||
            !join_read(object+JOIN_VIEW_SLOTS+(size_t)cur*0x80u+JOIN_VIEW_POSE,&p0,8) ||
            !join_read(object+JOIN_VIEW_SLOTS+(size_t)(cur^1u)*0x80u+JOIN_VIEW_POSE,&p1,8) || !p0 || !p1) continue;
         unsigned char b1[0x40];
@@ -7091,7 +7091,7 @@ static void join_capture_grav(join_tables *t) {
         if(!join_read(w+0x68b8,v,sizeof(v)) || v[1]<v[0] || ((v[1]-v[0])&31u) || (v[1]-v[0])/32u>65536u) {++join_cap.grav_fault;goto sorted;}
         for(uintptr_t p=v[0];p<v[1];p+=32,++index) {
             unsigned char *sector=NULL,field=0;uintptr_t vtable=0;uint64_t runtime=0;unsigned klass;join_gravs_rec r;memset(&r,0,sizeof(r));
-            if(!join_read((void *)p,&sector,8) || !sector || !join_read(sector,&vtable,8) || vtable!=(uintptr_t)image+JOIN_GRAV_SECTOR_VT) continue;
+            if(!join_read((void *)p,&sector,8) || !sector || !join_read(sector,&vtable,8) || vtable!=(uintptr_t)X4P(JOIN_GRAV_SECTOR_VT)) continue;
             if(!join_read(sector+0x442,&field,1) || !field) continue;
             if(!join_read(sector+0x448,&r.value,8) || !join_read(sector+8,&runtime,8)) {++join_cap.grav_fault;continue;}
             r.kind=JOIN_GRAVS_SECTOR;r.index=index;r.portable=runtime?join_key(runtime,&klass):0;
@@ -7198,13 +7198,13 @@ static int join_splm_composite(const unsigned char *cs,unsigned char head[JOIN_S
     uintptr_t vtable=0,seg[3],pair[3];uint64_t room=0;
     if(!join_read(cs,head,JOIN_SPLM_CS)) return 0;
     memcpy(&vtable,head,8);
-    if(vtable!=(uintptr_t)image+JOIN_FLIGHT_SPLINE_VT || !join_flight_vector(cs+0x10,JOIN_FLIGHT_SEGMENT,seg,nseg,&room) ||
+    if(vtable!=(uintptr_t)X4P(JOIN_FLIGHT_SPLINE_VT) || !join_flight_vector(cs+0x10,JOIN_FLIGHT_SEGMENT,seg,nseg,&room) ||
        !join_flight_vector(cs+0x28,8u,pair,npair,&room) || *nseg>JOIN_FLIGHT_SEGMENTS || *npair>JOIN_FLIGHT_PAIRS) return 0;
     if((*nseg && !join_read((void *)seg[0],join_splm_segs,(size_t)*nseg*JOIN_FLIGHT_SEGMENT)) ||
        (*npair && !join_read((void *)pair[0],join_splm_pairs,(size_t)*npair*8u))) return 0;
     for(uint64_t k=0;k<*nseg;k++) {
         uintptr_t bezier;memcpy(&bezier,join_splm_segs+k*JOIN_FLIGHT_SEGMENT+JOIN_FLIGHT_BEZIER_AT,8);
-        if(bezier!=(uintptr_t)image+JOIN_FLIGHT_BEZIER_VT) return 0;
+        if(bezier!=(uintptr_t)X4P(JOIN_FLIGHT_BEZIER_VT)) return 0;
         memset(join_splm_segs+k*JOIN_FLIGHT_SEGMENT+JOIN_FLIGHT_BEZIER_AT,0,8);
     }
     memset(head,0,8);memset(head+0x10,0,0x30);
@@ -7332,7 +7332,7 @@ static int join_capture_flight(join_tables *t,const unsigned char *controller,ui
          * with a FLIGHT record of kind JOIN_FLIGHT_NOMODEL (flags OTHER; the FLIGHT admission skips it). A nav ship without a
          * model carries nothing, as before. */
         uintptr_t cvt=0;
-        if(!join_read(controller,&cvt,8) || pslot_canonical_vtable(cvt)!=(uintptr_t)image+PSLOT_VTABLE) return 1;
+        if(!join_read(controller,&cvt,8) || pslot_canonical_vtable(cvt)!=(uintptr_t)X4P(PSLOT_VTABLE)) return 1;
         join_agent_rec a;memset(&a,0,sizeof(a));a.portable=portable;
         if(!join_agent_read(agent,&a)) return join_note("agent,id=%llx",(unsigned long long)portable);
         if(!JOIN_PUSH(t->agent,t->nagent,*acap,a) || !join_agtt_push(t,agent,portable)) return join_note("memory");
@@ -7342,7 +7342,7 @@ static int join_capture_flight(join_tables *t,const unsigned char *controller,ui
         join_flight_rec r;memset(&r,0,sizeof(r));r.portable=portable;r.kind=JOIN_FLIGHT_NOMODEL;r.flags=JOIN_FLIGHT_OTHER;
         return JOIN_PUSH(t->flight,t->nflight,*fcap,r)?1:join_note("memory");
     }
-    if(!join_read(model,&vtable,8) || vtable<(uintptr_t)image || vtable>=(uintptr_t)image+JOIN_FLIGHT_IMAGE)
+    if(!join_read(model,&vtable,8) || vtable<(uintptr_t)image || vtable>=(uintptr_t)X4P(JOIN_FLIGHT_IMAGE))
         return join_note("flight,id=%llx,check=vtable",(unsigned long long)portable);
     {   /* version 6: the Agent's step inputs, one record per FLIGHT record */
         join_agent_rec a;memset(&a,0,sizeof(a));a.portable=portable;
@@ -7351,12 +7351,12 @@ static int join_capture_flight(join_tables *t,const unsigned char *controller,ui
         if(!join_capture_param(t,agent,portable,pcap)) return 0;   /* version 8: its flight parameter slots, one record per AGENT record */
     }
     {   /* version 7: its waypoint entries, the IDs around them and the linear model's SetState word */
-        const int linear=vtable==(uintptr_t)image+JOIN_FLIGHT_LINEAR;uint64_t w=0;
+        const int linear=vtable==(uintptr_t)X4P(JOIN_FLIGHT_LINEAR);uint64_t w=0;
         if(linear && !join_read(model+JOIN_FLIGHT_WORD_AT,&w,8)) return join_note("flight,id=%llx,check=word",(unsigned long long)portable);
         if(!join_capture_route(t,agent,portable,linear,w,rcap)) return 0;
     }
-    if(!join_capture_solver(t,agent,runtime,portable,(uint32_t)(vtable-(uintptr_t)image),socap)) return 0;   /* version 10 */
-    join_flight_rec r;memset(&r,0,sizeof(r));r.portable=portable;r.kind=(uint32_t)(vtable-(uintptr_t)image);
+    if(!join_capture_solver(t,agent,runtime,portable,(uint32_t)(X4R(vtable)),socap)) return 0;   /* version 10 */
+    join_flight_rec r;memset(&r,0,sizeof(r));r.portable=portable;r.kind=(uint32_t)(X4R(vtable));
     if(r.kind!=JOIN_FLIGHT_LINEAR) {
         r.flags=JOIN_FLIGHT_OTHER;
         if(r.kind==JOIN_STEER_VTABLE && !join_capture_steer(t,agent,model,portable,stcap,stpcap)) return 0;   /* version 9 */
@@ -7366,7 +7366,7 @@ static int join_capture_flight(join_tables *t,const unsigned char *controller,ui
     }
     if(!join_read(model+JOIN_FLIGHT_OWNER,&owner,8) || owner!=agent || !join_flight_state_read(model,r.state) ||
        !join_read(model+JOIN_FLIGHT_WORD_AT,&word,8) || !join_read(model+JOIN_FLIGHT_SPLINE,&spline,8) ||
-       spline!=(uintptr_t)image+JOIN_FLIGHT_SPLINE_VT || !join_flight_vector(model+JOIN_FLIGHT_SEGMENTS_AT,JOIN_FLIGHT_SEGMENT,seg,&nseg,&room) ||
+       spline!=(uintptr_t)X4P(JOIN_FLIGHT_SPLINE_VT) || !join_flight_vector(model+JOIN_FLIGHT_SEGMENTS_AT,JOIN_FLIGHT_SEGMENT,seg,&nseg,&room) ||
        !join_flight_vector(model+JOIN_FLIGHT_PAIRS_AT,8u,pair,&npair,&room))
         return join_note("flight,id=%llx,check=linear",(unsigned long long)portable);
     if(word) r.flags|=JOIN_FLIGHT_WORD;
@@ -7377,7 +7377,7 @@ static int join_capture_flight(join_tables *t,const unsigned char *controller,ui
             return join_note("flight,id=%llx,check=spline",(unsigned long long)portable);
         for(uint64_t k=0;k<nseg;k++) {
             uintptr_t bezier;memcpy(&bezier,join_flight_segments+k*JOIN_FLIGHT_SEGMENT+JOIN_FLIGHT_BEZIER_AT,8);
-            if(bezier!=(uintptr_t)image+JOIN_FLIGHT_BEZIER_VT) r.flags|=JOIN_FLIGHT_UNCARRIED;
+            if(bezier!=(uintptr_t)X4P(JOIN_FLIGHT_BEZIER_VT)) r.flags|=JOIN_FLIGHT_UNCARRIED;
         }
     }
     if(r.flags&JOIN_FLIGHT_UNCARRIED) nseg=npair=0;
@@ -7438,7 +7438,7 @@ static const struct {unsigned at,len;} join_ldc_fields[5]={{0x20u,0x40u},{0x60u,
 static uint64_t join_ldc_written,join_ldc_equal,join_ldc_missing,join_ldc_shape;
 static unsigned char *join_ldc_controller(unsigned char *object) {
     unsigned char *c=NULL;uintptr_t vt=0;
-    return object && join_read(object+JOIN_CONTROLLER,&c,8) && c && join_read(c,&vt,8) && vt==(uintptr_t)image+JOIN_LDC_VTABLE?c:NULL;
+    return object && join_read(object+JOIN_CONTROLLER,&c,8) && c && join_read(c,&vt,8) && vt==(uintptr_t)X4P(JOIN_LDC_VTABLE)?c:NULL;
 }
 static int join_ldc_read(const unsigned char *c,unsigned char out[JOIN_LDC_STATE]) {
     unsigned o=0;
@@ -7497,7 +7497,7 @@ static void join_admit_agcb(const join_tables *s,const join_tables *mine) {
         if(!agent) {++join_agcb_missing;continue;}
         unsigned char *controller=NULL;uintptr_t cvt=0;
         const int nav=join_read(object+JOIN_CONTROLLER,&controller,8) && controller && join_read(controller,&cvt,8) &&
-                      pslot_canonical_vtable(cvt)==(uintptr_t)image+JOIN_NAV_VTABLE;
+                      pslot_canonical_vtable(cvt)==(uintptr_t)X4P(JOIN_NAV_VTABLE);
         if(nav && !join_agcb_nav_on) continue;   /* a nav ship's block: only with native_gate_join_agcb_nav */
         if(join_poke((uintptr_t)(agent+JOIN_AGCB_AT),s->agcb[i].block,JOIN_AGCB_BYTES)) ++join_agcb_written; else ++join_agcb_equal;
     }
@@ -7540,7 +7540,7 @@ static void join_capture_noct(join_tables *t);    /* NOCT (lockstep_join.h, at j
 static void join_admit_noct(const join_tables *s,const join_tables *mine);
 static void join_admit_ldc(const join_tables *s,const join_tables *mine) {
     if(!s->nldc) return;
-    if(!hash_ok(image+JOIN_LDC_LAYOUT,JOIN_LDC_LAYOUT_SIZE,JOIN_LDC_LAYOUT_SHA)) {join_ldc_shape+=s->nldc;return;}
+    if(!hash_ok(X4P(JOIN_LDC_LAYOUT),JOIN_LDC_LAYOUT_SIZE,JOIN_LDC_LAYOUT_SHA)) {join_ldc_shape+=s->nldc;return;}
     for(uint32_t i=0;i<s->nldc;i++) {
         unsigned char *c=join_ldc_controller(join_object(join_runtime_of(mine,s->ldc[i].portable)));
         if(!c) {++join_ldc_missing;continue;}
@@ -7586,7 +7586,7 @@ static int join_capture_world(join_tables *t,double now) {
         const join_id_rec *id=&t->ids[i];unsigned char *object=join_object(id->runtime);uintptr_t vtable=0;
         if(!object) continue;
         if(!join_read(object,&vtable,8)) return join_note("object,id=%llx",(unsigned long long)id->portable);
-        if(vtable==(uintptr_t)(image+JOIN_REGION_VTABLE) && !join_capture_region(t,object,id->portable,&gcap)) return 0;
+        if(vtable==(uintptr_t)(X4P(JOIN_REGION_VTABLE)) && !join_capture_region(t,object,id->portable,&gcap)) return 0;
         unsigned classes=world_class_flags(vtable);
         if(classes&0x80000000u) continue;
         if(join_bupd_class(vtable)) {   /* BUPD: its last build update */
@@ -7838,13 +7838,13 @@ static int join_hwcf_read(const unsigned char *highway,uint32_t frac[JOIN_HWCF_M
     for(unsigned i=0;i<m;i++) {
         uintptr_t e[4]={0,0,0,0};
         if(!join_read((const unsigned char *)v[0]+(size_t)i*JOIN_HWCF_STRIDE,e,sizeof(e)) ||
-           e[0]!=(uintptr_t)image+JOIN_HWCF_JUNCTION_VT || e[3]!=(uintptr_t)highway) return 0;
+           e[0]!=(uintptr_t)X4P(JOIN_HWCF_JUNCTION_VT) || e[3]!=(uintptr_t)highway) return 0;
         frac[i]=(uint32_t)e[2];   /* +0x10 the float; +0x14 is padding the constructor leaves */
     }
     *n=m;return 1;
 }
 static int join_hwcf_is_highway(const unsigned char *object) {
-    uintptr_t vt=0;return object && join_read(object,&vt,8) && vt==(uintptr_t)image+JOIN_HIGHWAY_VTABLE;
+    uintptr_t vt=0;return object && join_read(object,&vt,8) && vt==(uintptr_t)X4P(JOIN_HIGHWAY_VTABLE);
 }
 static void join_capture_hwcf(join_tables *t) {
     uint32_t cap=0,frac[JOIN_HWCF_MAX];join_hwcf_unread=0;
@@ -7864,16 +7864,16 @@ static int join_hwcf_pins(void) {
     if(join_hwcf_fn.pinned) return 1;   /* a test's own functions */
     if(!done) {
         done=1;
-        ok=hash_ok(image+JOIN_HWCF_CTOR,0x68,"c297fdd4186b6f6da6571fac2d529f8d478f39b8bae6a44ca9cd6d01c3e9c77e") &&
-           hash_ok(image+JOIN_HWCF_INSERT,0x13c,"5ef0191792803925e8113b3c5380d90af2a93db0b6df77bf23eb5d80113c476e") &&
-           hash_ok(image+0x5f5200u,0xac,"dad430e0dc497a279c2e77bc122ff24e7844fdc6cc42989b123e2b8181767fb4") &&      /* the appender */
-           hash_ok(image+0x5fb040u,0x146,"f4e1fa8001be9d6d7e940997d41a5b48e77f38b251034c12adf678704370051a") &&     /* the reader */
-           hash_ok(image+JOIN_HWCF_DTOR,0x77,"ff95d4b9641a908659bdae36acaea544a11365df18d70ecf997ada715247d765") &&
-           hash_ok(image+0x5c00e0u,0x60,"32a8f4ddb75c83768a005f593934de1e5abe5783f4aefbe6765df5a0869b2b86");          /* its body */
+        ok=hash_ok(X4P(JOIN_HWCF_CTOR),0x68,"c297fdd4186b6f6da6571fac2d529f8d478f39b8bae6a44ca9cd6d01c3e9c77e") &&
+           hash_ok(X4P(JOIN_HWCF_INSERT),0x13c,"5ef0191792803925e8113b3c5380d90af2a93db0b6df77bf23eb5d80113c476e") &&
+           hash_ok(X4P(0x5f5200u),0xac,"dad430e0dc497a279c2e77bc122ff24e7844fdc6cc42989b123e2b8181767fb4") &&      /* the appender */
+           hash_ok(X4P(0x5fb040u),0x146,"f4e1fa8001be9d6d7e940997d41a5b48e77f38b251034c12adf678704370051a") &&     /* the reader */
+           hash_ok(X4P(JOIN_HWCF_DTOR),0x77,"ff95d4b9641a908659bdae36acaea544a11365df18d70ecf997ada715247d765") &&
+           hash_ok(X4P(0x5c00e0u),0x60,"32a8f4ddb75c83768a005f593934de1e5abe5783f4aefbe6765df5a0869b2b86");          /* its body */
         if(ok) {
-            join_hwcf_fn.ctor=(join_hwcf_ctor_fn)(void *)(image+JOIN_HWCF_CTOR);
-            join_hwcf_fn.insert=(join_hwcf_insert_fn)(void *)(image+JOIN_HWCF_INSERT);
-            join_hwcf_fn.dtor=(join_hwcf_dtor_fn)(void *)(image+JOIN_HWCF_DTOR);
+            join_hwcf_fn.ctor=(join_hwcf_ctor_fn)(void *)(X4P(JOIN_HWCF_CTOR));
+            join_hwcf_fn.insert=(join_hwcf_insert_fn)(void *)(X4P(JOIN_HWCF_INSERT));
+            join_hwcf_fn.dtor=(join_hwcf_dtor_fn)(void *)(X4P(JOIN_HWCF_DTOR));
         }
     }
     return ok;
@@ -8081,7 +8081,7 @@ static unsigned char join_attn_flag_native(unsigned char *object,uint32_t level,
     void **vt=*(void ***)object;
     return ((unsigned char (*)(void *,uint32_t,uint32_t))vt[need?JOIN_ATTN_NEED_SLOT:JOIN_ATTN_STATE_SLOT])(object,level,0);
 }
-static void join_set_attention_native(unsigned char *object,uint32_t level) {((void (*)(void *,uint32_t))(void *)(image+JOIN_SET_ATTENTION))(object,level);}
+static void join_set_attention_native(unsigned char *object,uint32_t level) {((void (*)(void *,uint32_t))(void *)(X4P(JOIN_SET_ATTENTION)))(object,level);}
 static unsigned char (*join_attn_flag)(unsigned char *,uint32_t,int)=join_attn_flag_native;   /* tests replace them */
 static void (*join_set_attention)(unsigned char *,uint32_t)=join_set_attention_native;
 static uint64_t join_attn_events_drop(int count_only,uint64_t *kept);   /* lockstep_join.h */
@@ -8212,7 +8212,7 @@ static int join_admit_attn(const join_tables *s,const join_tables *mine) {
            ((classes&4u) && !join_read(object+JOIN_ATTENTION_DUE,&due,8))) {
             ++join_rx.attn_shape;
             join_world_row(&rows,"attn side=joiner id=%016llx why=shape classes=%x flags=%u vtable=%llx",(unsigned long long)a->portable,classes,a->flags,
-                           (unsigned long long)(vtable?vtable-(uintptr_t)image:0));
+                           (unsigned long long)(vtable?X4R(vtable):0));
             continue;
         }
         if(level!=a->level) {
@@ -8220,14 +8220,14 @@ static int join_admit_attn(const join_tables *s,const join_tables *mine) {
             memcpy(object+JOIN_ATTENTION,&a->level,4);++join_rx.attn_level_fixed;
             if(samples<JOIN_WORLD_ROWS && join_rx.nrows<JOIN_ROWS) {
                 ++samples;snprintf(join_rx.rows[join_rx.nrows++],sizeof(join_rx.rows[0]),"attn side=joiner id=%016llx level=%u/%u vtable=%llx",
-                                   (unsigned long long)a->portable,level,a->level,(unsigned long long)(vtable-(uintptr_t)image));
+                                   (unsigned long long)a->portable,level,a->level,(unsigned long long)(X4R(vtable)));
             }
         }
         if((a->flags&JOIN_ATTN_DUE) && due!=a->due) {memcpy(object+JOIN_ATTENTION_DUE,&a->due,8);++join_rx.attn_due_fixed;}
         if((level!=a->level || join_attn_states_on) && join_attn_reconcile(object,level,a->level,a->flags)==2 && state_rows<JOIN_WORLD_ROWS &&
            join_rx.nrows<JOIN_ROWS) {
             ++state_rows;snprintf(join_rx.rows[join_rx.nrows++],sizeof(join_rx.rows[0]),"attn_state side=joiner id=%016llx level=%u/%u vtable=%llx",
-                                  (unsigned long long)a->portable,level,a->level,(unsigned long long)(vtable-(uintptr_t)image));
+                                  (unsigned long long)a->portable,level,a->level,(unsigned long long)(X4R(vtable)));
         }
         if(level!=a->level) join_attn_publish(object,a->level);
         ++join_rx.attn_applied;
@@ -8335,7 +8335,7 @@ static int join_admit_created(const join_tables *s,const join_tables *mine) {
         if(rows<3 && join_rx.nrows<JOIN_ROWS) {
             ++rows;snprintf(join_rx.rows[join_rx.nrows++],sizeof(join_rx.rows[0]),"created side=joiner id=%016llx runtime=%llx vtable=%llx loaded=%d",
                             (unsigned long long)m->portable,(unsigned long long)m->runtime,
-                            (unsigned long long)(vtable>=(uintptr_t)image?vtable-(uintptr_t)image:vtable),loaded);
+                            (unsigned long long)(vtable>=(uintptr_t)image?X4R(vtable):vtable),loaded);
         }
     }
     free(keys);return 1;
@@ -8352,11 +8352,11 @@ static int join_admit_region(const join_tables *s,const join_tables *mine) {
                            (unsigned long long)runtime);
             continue;
         }
-        if(!join_read(object,&vtable,8) || vtable!=(uintptr_t)(image+JOIN_REGION_VTABLE) || !join_region_fields(object,&begin,&n) || g->field>=n ||
+        if(!join_read(object,&vtable,8) || vtable!=(uintptr_t)(X4P(JOIN_REGION_VTABLE)) || !join_region_fields(object,&begin,&n) || g->field>=n ||
            !(field=join_region_damage(begin,g->field))) {
             ++join_rx.region_shape;
             join_world_row(&rows,"region side=joiner id=%016llx field=%u why=shape vtable=%llx fields=%u",(unsigned long long)g->region,g->field,
-                           (unsigned long long)(vtable>=(uintptr_t)image?vtable-(uintptr_t)image:vtable),n);
+                           (unsigned long long)(vtable>=(uintptr_t)image?X4R(vtable):vtable),n);
             continue;
         }
         if(join_poke((uintptr_t)field+REGION_RNG_LAST,&g->last,8) | join_poke((uintptr_t)field+REGION_RNG_DUE,&g->due,8)) ++join_rx.region_fixed;
@@ -8367,7 +8367,7 @@ static int join_admit_region(const join_tables *s,const join_tables *mine) {
 /* One wake of the pathing thread with the skip flag set (the pathing thread idle, no pass in flight): Run copies TimerBase's game
  * time (T, restored) into its TLS clock and +0x200, runs no pass and clears the flag. 0 with why. Tests replace it. */
 static int join_path_prime_native(unsigned char *manager,char *why,size_t cap) {
-    int32_t state=0;unsigned char waited=0,skip=1;HANDLE wake=NULL,done=NULL;double time=0,game=*(double *)(image+GAME_RVA);
+    int32_t state=0;unsigned char waited=0,skip=1;HANDLE wake=NULL,done=NULL;double time=0,game=*(double *)(X4P(GAME_RVA));
     if(!join_read(manager+JOIN_PATH_STATE,&state,4) || !join_read(manager+JOIN_PATH_WAITED,&waited,1) || !join_read(manager+JOIN_PATH_WAKE,&wake,8) ||
        !join_read(manager+JOIN_PATH_DONE,&done,8) || state!=2 || waited!=1 || !wake || !done) {snprintf(why,cap,"state=%d,waited=%u",state,waited);return 0;}
     *(volatile unsigned char *)(manager+JOIN_PATH_SKIP)=1;
@@ -8485,7 +8485,7 @@ static int join_admit_path(const join_tables *s,int strict) {
     return 1;
 }
 /* ---- the joiner, version 5 ---- */
-static void *join_flight_alloc_native(size_t bytes) {return ((void *(*)(size_t))(void *)(image+JOIN_FLIGHT_ALLOC))(bytes);}
+static void *join_flight_alloc_native(size_t bytes) {return ((void *(*)(size_t))(void *)(X4P(JOIN_FLIGHT_ALLOC)))(bytes);}
 static void *(*join_flight_alloc)(size_t)=join_flight_alloc_native;   /* tests replace it */
 /* One spline vector of the joiner's model holding the session's n elements: its own buffer when it has the room, else a new
  * one from the engine's allocator when the load left the vector empty (begin 0; capacity = n, the size class the engine's
@@ -8519,16 +8519,16 @@ static int join_admit_flight(const join_tables *s,const join_tables *mine) {
             join_world_row(&rows,"flight side=session id=%016llx why=missing runtime=%llx",(unsigned long long)r->portable,(unsigned long long)runtime);
             continue;
         }
-        if(!join_read(object+JOIN_CONTROLLER,&controller,8) || !controller || !join_read(controller,&nav,8) || nav!=(uintptr_t)image+JOIN_NAV_VTABLE ||
+        if(!join_read(object+JOIN_CONTROLLER,&controller,8) || !controller || !join_read(controller,&nav,8) || nav!=(uintptr_t)X4P(JOIN_NAV_VTABLE) ||
            !join_read(controller+0x40,&agent,8) || !agent || !join_read(agent+JOIN_AGENT_MODEL,&model,8)) {
             ++join_rx.flight_shape;
             join_world_row(&rows,"flight side=joiner id=%016llx why=shape check=agent",(unsigned long long)r->portable);
             continue;
         }
-        if(!model || !join_read(model,&vtable,8) || vtable!=(uintptr_t)image+r->kind) {
+        if(!model || !join_read(model,&vtable,8) || vtable!=(uintptr_t)X4P(r->kind)) {
             ++join_rx.flight_kind;
             join_world_row(&rows,"flight side=joiner id=%016llx why=kind kind=%x/%llx",(unsigned long long)r->portable,r->kind,
-                           (unsigned long long)(model && vtable?vtable-(uintptr_t)image:0));
+                           (unsigned long long)(model && vtable?X4R(vtable):0));
             continue;
         }
         if(r->flags==JOIN_FLIGHT_OTHER && r->kind==JOIN_STEER_VTABLE && s->version>=9) continue;   /* STEER carries it (join_admit_steer) */
@@ -8539,13 +8539,13 @@ static int join_admit_flight(const join_tables *s,const join_tables *mine) {
             continue;
         }
         if(!join_read(model+JOIN_FLIGHT_OWNER,&owner,8) || owner!=agent || !join_read(model+JOIN_FLIGHT_SPLINE,&spline,8) ||
-           spline!=(uintptr_t)image+JOIN_FLIGHT_SPLINE_VT) {
+           spline!=(uintptr_t)X4P(JOIN_FLIGHT_SPLINE_VT)) {
             ++join_rx.flight_shape;
             join_world_row(&rows,"flight side=joiner id=%016llx why=shape check=linear",(unsigned long long)r->portable);
             continue;
         }
         for(uint32_t k=0;k<r->segments;k++) {   /* the session's segments with this process's BezierSpline vtable */
-            uintptr_t bezier=(uintptr_t)image+JOIN_FLIGHT_BEZIER_VT;
+            uintptr_t bezier=(uintptr_t)X4P(JOIN_FLIGHT_BEZIER_VT);
             memcpy(join_flight_segments+(size_t)k*JOIN_FLIGHT_SEGMENT,g[k].data,JOIN_FLIGHT_SEGMENT);
             memcpy(join_flight_segments+(size_t)k*JOIN_FLIGHT_SEGMENT+JOIN_FLIGHT_BEZIER_AT,&bezier,8);
         }
@@ -8652,8 +8652,8 @@ static int join_admit_agent(const join_tables *s,const join_tables *mine) {
 /* ---- the joiner, version 7 ---- */
 typedef void (*join_route_clear_fn)(void *vector);
 typedef void (*join_route_push_fn)(void *vector,const void *point);
-static void join_route_clear_native(void *vector) {((void (*)(void *))(void *)(image+JOIN_ROUTE_CLEAR))(vector);}
-static void join_route_push_native(void *vector,const void *point) {((void (*)(void *,const void *))(void *)(image+JOIN_ROUTE_PUSH))(vector,point);}
+static void join_route_clear_native(void *vector) {((void (*)(void *))(void *)(X4P(JOIN_ROUTE_CLEAR)))(vector);}
+static void join_route_push_native(void *vector,const void *point) {((void (*)(void *,const void *))(void *)(X4P(JOIN_ROUTE_PUSH)))(vector,point);}
 static join_route_clear_fn join_route_clear=join_route_clear_native;   /* tests replace them */
 static join_route_push_fn join_route_push=join_route_push_native;
 /* The joiner's runtime ID of a carried reference (0 none); *ok 0 when the session's had no portable ID or the joiner no object. */
@@ -8723,7 +8723,7 @@ static int join_admit_route(const join_tables *s,const join_tables *mine) {
         }
         unsigned char *model=NULL;uintptr_t vtable=0;
         if((h->flags&JOIN_ROUTE_LINEAR) && (!join_read(agent+JOIN_AGENT_MODEL,&model,8) || !model || !join_read(model,&vtable,8) ||
-                                            vtable!=(uintptr_t)image+JOIN_FLIGHT_LINEAR)) {
+                                            vtable!=(uintptr_t)X4P(JOIN_FLIGHT_LINEAR))) {
             ++join_rx.route_shape;
             join_world_row(&rows,"route side=joiner id=%016llx why=shape check=model",(unsigned long long)h->portable);
             continue;
@@ -8835,7 +8835,7 @@ static int join_admit_dock(const join_tables *s,const join_tables *mine) {
         }
         uint32_t kind=0;
         if(join_read(object+JOIN_CONTROLLER,&controller,8) && controller && join_read(controller,&vtable,8) &&
-           vtable>=(uintptr_t)image && vtable<(uintptr_t)image+JOIN_FLIGHT_IMAGE) kind=(uint32_t)(vtable-(uintptr_t)image);
+           vtable>=(uintptr_t)image && vtable<(uintptr_t)X4P(JOIN_FLIGHT_IMAGE)) kind=(uint32_t)(X4R(vtable));
         if(kind!=r->kind) {
             ++join_rx.dock_kind;
             join_world_row(&rows,"dock side=joiner id=%016llx why=kind kind=%x/%x",(unsigned long long)r->portable,r->kind,kind);
@@ -8897,10 +8897,10 @@ static int join_admit_steer(const join_tables *s,const join_tables *mine) {
             join_world_row(&rows,"steer side=joiner id=%016llx why=shape check=agent",(unsigned long long)r->portable);
             continue;
         }
-        if(!join_read(model,&vtable,8) || vtable!=(uintptr_t)image+r->kind) {
+        if(!join_read(model,&vtable,8) || vtable!=(uintptr_t)X4P(r->kind)) {
             ++join_rx.steer_kind;
             join_world_row(&rows,"steer side=joiner id=%016llx why=kind kind=%x/%llx",(unsigned long long)r->portable,r->kind,
-                           (unsigned long long)(vtable?vtable-(uintptr_t)image:0));
+                           (unsigned long long)(vtable?X4R(vtable):0));
             continue;
         }
         if(!join_read(model+JOIN_FLIGHT_OWNER,&owner,8) || owner!=agent) {
@@ -8953,7 +8953,7 @@ static int join_admit_steer(const join_tables *s,const join_tables *mine) {
         for(unsigned b=0;b<2;b++) {
             unsigned char *behaviour=NULL;uintptr_t bvt=0;
             if(!join_read(model+JOIN_STEER_BEHAVIOURS+8u*b,&behaviour,8) || (behaviour && !join_read(behaviour,&bvt,8))) {other|=2u<<b;continue;}
-            const uint32_t have=behaviour && bvt>=(uintptr_t)image?(uint32_t)(bvt-(uintptr_t)image):0u;
+            const uint32_t have=behaviour && bvt>=(uintptr_t)image?(uint32_t)(X4R(bvt)):0u;
             if(have!=r->behaviour[b] || (r->flags&(JOIN_STEER_UNCARRIED0<<b))) {if(have || r->behaviour[b]) other|=2u<<b;continue;}
             const int k=join_steer_class_of(have);
             if(!behaviour || k<0) {if(behaviour) other|=2u<<b;continue;}   /* a class the record does not carry (shape refuses it) */
@@ -8975,7 +8975,7 @@ static int join_admit_steer(const join_tables *s,const join_tables *mine) {
 }
 /* ---- the joiner, version 10 ---- */
 typedef void *(*join_solver_prepare_fn)(void *agent);
-static void *join_solver_prepare_native(void *agent) {return ((void *(*)(void *,int,int,float))(void *)(image+JOIN_SOLVER_PREPARE))(agent,1,0,0.0f);}
+static void *join_solver_prepare_native(void *agent) {return ((void *(*)(void *,int,int,float))(void *)(X4P(JOIN_SOLVER_PREPARE)))(agent,1,0,0.0f);}
 static join_solver_prepare_fn join_solver_prepare=join_solver_prepare_native;   /* tests replace it */
 static unsigned char join_solver_buffer[JOIN_SOLVER_BYTES];
 /* A record's bytes for the joiner's solver block at `solver` into join_solver_buffer. J1 j1-39: a session heap pointer copied raw
@@ -9025,10 +9025,10 @@ static int join_admit_solver(const join_tables *s,const join_tables *mine) {
             }
             ++join_rx.solver_created;
         }
-        if(!join_read(agent+JOIN_AGENT_MODEL,&model,8) || !model || !join_read(model,&vtable,8) || vtable!=(uintptr_t)image+r->kind) {
+        if(!join_read(agent+JOIN_AGENT_MODEL,&model,8) || !model || !join_read(model,&vtable,8) || vtable!=(uintptr_t)X4P(r->kind)) {
             ++join_rx.solver_kind;
             join_world_row(&rows,"solver side=joiner id=%016llx why=kind kind=%x/%llx",(unsigned long long)r->portable,r->kind,
-                           (unsigned long long)(vtable>=(uintptr_t)image?vtable-(uintptr_t)image:0));
+                           (unsigned long long)(vtable>=(uintptr_t)image?X4R(vtable):0));
         }
         join_solver_absolute(r,solver,s->version);
         if(join_poke((uintptr_t)solver,join_solver_buffer,JOIN_SOLVER_BYTES)) ++join_rx.solver_fixed;
@@ -9079,7 +9079,7 @@ static int join_ai_sched_set(uint64_t cursor,uint64_t count) {
     if(ok) {ai_sched_cursor=cursor;ai_sched_count=count;ai_sched_pending=0;ai_sched_latched=cursor!=0;}
     return ok;
 }
-static void *join_grav_passive_native(void *worker,void *object) {return ((void *(*)(void *,void *))(void *)(image+JOIN_GRAV_PASSIVE_NEW))(worker,object);}
+static void *join_grav_passive_native(void *worker,void *object) {return ((void *(*)(void *,void *))(void *)(X4P(JOIN_GRAV_PASSIVE_NEW)))(worker,object);}
 static void *(*join_grav_passive_new)(void *,void *)=join_grav_passive_native;   /* tests replace it */
 static uint64_t join_grav_out[JOIN_GRAV_CONTACTS_MAX];
 /* n 8-byte entries into the vector at at: its own buffer when it has the room, else a new one (capacity n). -1: no memory. */
@@ -9124,10 +9124,10 @@ static int join_admit_grav(const join_tables *s,const join_tables *mine) {
         if(!unit) {
             ++join_rx.grav_missing;join_world_row(&rows,"grav side=joiner id=%016llx why=no_unit",(unsigned long long)r->portable);continue;
         }
-        if(!join_read(unit,&vtable,8) || vtable!=(uintptr_t)image+r->kind) {
+        if(!join_read(unit,&vtable,8) || vtable!=(uintptr_t)X4P(r->kind)) {
             ++join_rx.grav_kind;
             join_world_row(&rows,"grav side=joiner id=%016llx why=kind kind=%x/%llx",(unsigned long long)r->portable,r->kind,
-                           (unsigned long long)(vtable>=(uintptr_t)image?vtable-(uintptr_t)image:0));
+                           (unsigned long long)(vtable>=(uintptr_t)image?X4R(vtable):0));
             continue;
         }
         int changed=0,bad=0;
@@ -9194,7 +9194,7 @@ static int join_admit_grav(const join_tables *s,const join_tables *mine) {
         const join_gravs_rec *r=&s->gravs[i];
         if(r->kind!=JOIN_GRAVS_SECTOR || !r->portable) continue;
         uint64_t runtime=join_runtime_of(mine,r->portable);unsigned char *sector=join_object(runtime);uintptr_t vtable=0;
-        if(!sector || !join_read(sector,&vtable,8) || vtable!=(uintptr_t)image+JOIN_GRAV_SECTOR_VT) {
+        if(!sector || !join_read(sector,&vtable,8) || vtable!=(uintptr_t)X4P(JOIN_GRAV_SECTOR_VT)) {
             ++join_rx.gravs_missing;join_world_row(&rows,"gravs side=joiner sector=%016llx why=missing",(unsigned long long)r->portable);continue;
         }
         (void)join_poke((uintptr_t)sector+0x448,&r->value,8);
@@ -9404,7 +9404,7 @@ static int join_admit_grav(const join_tables *s,const join_tables *mine) {
                 if(!runtime || !join_object(runtime)) {++join_rx.gravq_unmapped;continue;}
                 uint64_t *event=(uint64_t *)join_flight_alloc(0x18),*node=event?(uint64_t *)join_flight_alloc(0x40):NULL;
                 if(!node) {++join_rx.gravq_alloc;break;}   /* an event without its node stays allocated (counted, strict refuses) */
-                event[0]=(uintptr_t)image+JOIN_GRAVQ_EVENT_VT;event[1]=event[2]=0;
+                event[0]=(uintptr_t)X4P(JOIN_GRAVQ_EVENT_VT);event[1]=event[2]=0;
                 uint64_t *tail=*(uint64_t **)(sentinel+8);
                 memset(node,0,0x40);node[0]=(uintptr_t)sentinel;node[1]=(uintptr_t)tail;node[2]=3u;node[3]=runtime;node[4]=(uintptr_t)event;node[5]=r->time;
                 *(uint64_t **)(sentinel+8)=node;tail[0]=(uintptr_t)node;++size;
@@ -9431,7 +9431,7 @@ static void join_splm_gather(const join_spline_rec *g,uint32_t ng,unsigned list,
         const join_spline_rec *x=&g[i];
         if(x->index>>16!=element) continue;
         if(x->part==list*2u && k<nseg) {
-            uintptr_t bezier=(uintptr_t)image+JOIN_FLIGHT_BEZIER_VT;
+            uintptr_t bezier=(uintptr_t)X4P(JOIN_FLIGHT_BEZIER_VT);
             memcpy(join_splm_segs+(size_t)(x->index&0xffffu)*JOIN_FLIGHT_SEGMENT,x->data,JOIN_FLIGHT_SEGMENT);
             memcpy(join_splm_segs+(size_t)(x->index&0xffffu)*JOIN_FLIGHT_SEGMENT+JOIN_FLIGHT_BEZIER_AT,&bezier,8);++k;
         } else if(x->part==list*2u+1u) {
@@ -9448,7 +9448,7 @@ static unsigned char *join_splm_build(const join_splme_rec *e,const join_spline_
     if(e->segments && !(segs=join_splm_alloc((size_t)e->segments*JOIN_FLIGHT_SEGMENT))) return NULL;
     if(e->pairs && !(pairs=join_splm_alloc((size_t)e->pairs*8u))) return NULL;
     memcpy(cs,e->spline,JOIN_SPLM_CS);
-    uintptr_t v=(uintptr_t)image+JOIN_FLIGHT_SPLINE_VT;memcpy(cs,&v,8);
+    uintptr_t v=(uintptr_t)X4P(JOIN_FLIGHT_SPLINE_VT);memcpy(cs,&v,8);
     if(segs) {
         memcpy(segs,join_splm_segs,(size_t)e->segments*JOIN_FLIGHT_SEGMENT);
         uintptr_t s3[3]={(uintptr_t)segs,(uintptr_t)segs+(uintptr_t)e->segments*JOIN_FLIGHT_SEGMENT,(uintptr_t)segs+(uintptr_t)e->segments*JOIN_FLIGHT_SEGMENT};
@@ -9478,12 +9478,12 @@ static int join_admit_splm(const join_tables *s,const join_tables *mine) {
         uint64_t runtime=join_runtime_of(mine,r->portable);unsigned char *object=join_object(runtime),*controller=NULL,*agent=NULL,*model=NULL;
         uintptr_t nav=0,vtable=0;
         if(!object) {++join_rx.splm_missing;join_world_row(&rows,"splm side=session id=%016llx why=missing",(unsigned long long)r->portable);continue;}
-        if(!join_read(object+JOIN_CONTROLLER,&controller,8) || !controller || !join_read(controller,&nav,8) || nav!=(uintptr_t)image+JOIN_NAV_VTABLE ||
+        if(!join_read(object+JOIN_CONTROLLER,&controller,8) || !controller || !join_read(controller,&nav,8) || nav!=(uintptr_t)X4P(JOIN_NAV_VTABLE) ||
            !join_read(controller+0x40,&agent,8) || !agent || !join_read(agent+JOIN_AGENT_MODEL,&model,8) || !model ||
-           !join_read(model,&vtable,8) || vtable!=(uintptr_t)image+JOIN_SPLINE_VTABLE) {
+           !join_read(model,&vtable,8) || vtable!=(uintptr_t)X4P(JOIN_SPLINE_VTABLE)) {
             ++join_rx.splm_kind;
             join_world_row(&rows,"splm side=joiner id=%016llx why=kind kind=%llx",(unsigned long long)r->portable,
-                           (unsigned long long)(vtable>=(uintptr_t)image?vtable-(uintptr_t)image:0));
+                           (unsigned long long)(vtable>=(uintptr_t)image?X4R(vtable):0));
             continue;
         }
         uint32_t own[2]={0,0};uintptr_t blocks[JOIN_SPLM_ENTRIES];
@@ -9559,7 +9559,7 @@ static void join_admit_evqt(const join_tables *s,const join_tables *mine) {
             for(uint32_t k=0;k<n && k<4096u && e && np<PAIRS;k++,e=join_evq_next(e)) {
                 unsigned char *ev=NULL;uintptr_t v=0;
                 if(!join_read(e+0x28,&ev,8) || !ev || !join_read(ev,&v,8)) break;
-                const uint32_t cls=v>=(uintptr_t)image && v-(uintptr_t)image<JOIN_FLIGHT_IMAGE?(uint32_t)(v-(uintptr_t)image):0u,id=join_evqt_type(cls);
+                const uint32_t cls=v>=(uintptr_t)image && X4R(v)<JOIN_FLIGHT_IMAGE?(uint32_t)(X4R(v)):0u,id=join_evqt_type(cls);
                 if(!join_evqt_is_rebuilt(cls) || !id) continue;
                 if(cls==JOIN_EVQT_KILLCHECK && !join_evqt_source_is_object(so)) continue;   /* a resource area's: kept as loaded */
                 uint32_t j=0;while(j<np && !(src[j]==(uintptr_t)so && type[j]==id)) ++j;
@@ -9577,7 +9577,7 @@ static void join_admit_evqt(const join_tables *s,const join_tables *mine) {
         /* the session's source had them removed above when the joiner had any; when it had none, nothing of the type waits there */
         uint64_t *ev=(uint64_t *)join_flight_alloc(0x18);
         if(!ev) {++join_rx.evqt_alloc;continue;}
-        ev[0]=(uintptr_t)image+r->cls;ev[1]=0;ev[2]=0;
+        ev[0]=(uintptr_t)X4P(r->cls);ev[1]=0;ev[2]=0;
         double time;memcpy(&time,&r->time,8);
         join_evqt_post(object,ev,time,0);++join_rx.evqt_posted;
     }
@@ -9711,7 +9711,7 @@ static void join_admit_keep_stamps(const join_tables *s,const join_tables *mine)
         ++join_ks_listed;
         if(join_ks_session_pending(s,r->portable)) {++join_ks_pending;continue;}   /* the session republishes it in T+1 itself */
         unsigned char *object=join_object(join_runtime_of(mine,r->portable));
-        if(!object || !join_read(object+JOIN_CONTROLLER,&c,8) || !c || !join_read(c,&vt,8) || vt!=(uintptr_t)image+JOIN_NAV_VTABLE) {++join_ks_missing;continue;}
+        if(!object || !join_read(object+JOIN_CONTROLLER,&c,8) || !c || !join_read(c,&vt,8) || vt!=(uintptr_t)X4P(JOIN_NAV_VTABLE)) {++join_ks_missing;continue;}
         if(join_ks_under_spec(s,object,step_time)) {++join_ks_spec;continue;}   /* the session republishes it in T+1 itself */
         if(join_ks_n>=JOIN_KS_MAX) {++join_ks_over;continue;}
         join_ks_controller[join_ks_n++]=c;
@@ -9787,7 +9787,7 @@ static int join_admit_world(void) {
         if((classes&0x80000000u) || !(classes&1u)) {
             ++join_rx.health_shape;
             join_world_row(&hrows,"health side=joiner id=%016llx why=class classes=%x vtable=%llx",(unsigned long long)h->portable,classes,
-                           (unsigned long long)(vtable?vtable-(uintptr_t)image:0));
+                           (unsigned long long)(vtable?X4R(vtable):0));
             continue;
         }
         if(!join_read(object+JOIN_HULL,&hull,8) || !join_shield_read(object,&group,&value,&changed,&maximum,&count,NULL,&full) ||

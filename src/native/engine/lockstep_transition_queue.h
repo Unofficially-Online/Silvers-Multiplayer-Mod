@@ -31,8 +31,8 @@ static int transition_saved_runtime(uint64_t runtime,transition_saved_watch *out
 /* 1=model,0=other in-image vtable (excluded),-1=unreadable/invalid model. */
 static int transition_model_copy_read(transition_reader read,void *command,unsigned char bytes[16],unsigned *mode) {
     uintptr_t type,copied;unsigned char again[16];
-    if(!read(command,&type,8) || type<(uintptr_t)image || type>=(uintptr_t)(image+0x6fa9000)) return -1;
-    if(type!=(uintptr_t)(image+WORLD_QUEUE_MODEL_VTABLE)) return 0;
+    if(!read(command,&type,8) || type<(uintptr_t)image || type>=(uintptr_t)(X4P(0x6fa9000))) return -1;
+    if(type!=(uintptr_t)(X4P(WORLD_QUEUE_MODEL_VTABLE))) return 0;
     if(!read(command,bytes,16) || !read(command,again,16) || memcmp(bytes,again,16)) return -1;
     memcpy(&copied,bytes,8);if(copied!=type) return -1;
     memcpy(mode,bytes+8,4);return *mode<=6?1:-1;
@@ -55,7 +55,7 @@ static void *transition_saved_enqueue_begin(void *manager,uint64_t runtime,void 
     if(!e) {InterlockedIncrement64(&transition_saved_queue_failures);return (void*)1;}
     uintptr_t expected=0;e->arg=mode;
     if(decoded!=1 || !transition_read((void*)w.object,NULL,&e->before) ||
-       !read_local(image+0x6cf21c8,&expected,8) || expected!=(uintptr_t)manager) e->errors|=32;
+       !read_local(X4P(0x6cf21c8),&expected,8) || expected!=(uintptr_t)manager) e->errors|=32;
     if(!e->errors) {
         AcquireSRWLockExclusive(&transition_lock);unsigned n=transition_saved_tickets_count;
         for(unsigned i=0;i<n;i++) if(transition_saved_tickets[i].command==(uintptr_t)command && transition_saved_tickets[i].state!=3) e->errors|=16;
@@ -97,7 +97,7 @@ static void *transition_saved_dispatch_begin(void *command,void *agent,uintptr_t
     transition_event *e=transition_begin(TR_MODEL_DISPATCH,caller);
     if(!e) {InterlockedIncrement64(&transition_saved_queue_failures);return (void*)1;}
     e->arg=mode;e->queue=e->enqueue=number;
-    if(index<0 || matches!=1 || decoded!=1 || !transition_prebind_ticket_good(number) || caller!=(uintptr_t)(image+0xeacf66) ||
+    if(index<0 || matches!=1 || decoded!=1 || !transition_prebind_ticket_good(number) || caller!=(uintptr_t)(X4P(0xeacf66)) ||
        !transition_read((void*)w.object,NULL,&e->before) || e->before.agent!=(uintptr_t)agent ||
        ticket.runtime!=w.runtime || ticket.agent!=(uintptr_t)agent || memcmp(ticket.bytes,bytes,16) || ticket.state!=1 ||
        !ticket.event || ticket.event>TRANSITION_MAX || ticket.event>(uint64_t)transition_count) e->errors|=32;

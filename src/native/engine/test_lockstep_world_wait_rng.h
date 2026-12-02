@@ -20,12 +20,12 @@ static unsigned char test_wwr_original(void *self,void *exec,void *value) {
     if(test_wwr_mode==3) {assert(SetEvent(test_ww_entered));assert(WaitForSingleObject(test_ww_release,2000)==WAIT_OBJECT_0);}
     if(test_wwr_mode==5||test_wwr_mode==6) {
         unsigned mode=test_wwr_mode;test_wwr_mode=0;
-        uintptr_t caller=mode==5?(uintptr_t)(image+WORLD_WAIT_CALLER):0;
+        uintptr_t caller=mode==5?(uintptr_t)(X4P(WORLD_WAIT_CALLER)):0;
         assert(world_wait_observe_with_tls(test_wwr_original,self,exec,value,caller,test_ww_tls,test_wwr_current)==1);
         test_wwr_mode=mode;
     }
     if(test_wwr_mode==7) assert(TlsSetValue(test_wwr_tls,NULL));
-    if(test_wwr_mode==8) ++*(unsigned*)(image+0x6adf9fc);
+    if(test_wwr_mode==8) ++*(unsigned*)(X4P(0x6adf9fc));
     return test_wwr_mode==4?0xa5:1;
 }
 static void test_wwr_reset(void) {
@@ -35,14 +35,14 @@ static void test_wwr_reset(void) {
     for(unsigned i=0;i<WORLD_WAIT_SELECTED;i++) world_wait_rng_selected[i].used=0;world_wait_rng_applied=world_wait_rng_refused=world_wait_rng_observed=0;world_wait_rng_restore_open=0;
     world_wait_restoring=0;world_wait_enabled=1;world_wait_installed=0;stats.active=1;stats.issued=0;
     boot_mode=1;boot_phase=2;boot_started=GetTickCount64();ui_thread=GetCurrentThreadId();main_thread=0;
-    *(unsigned*)(image+0x6adf9fc)=0x26;*(unsigned*)(*(uintptr_t*)(image+TABLE_RVA)+0x130)=1;
-    *(double*)(image+GAME_RVA)=*(double*)(image+0x3d19790)=*(double*)((unsigned char*)test_ww_tls+0x300)=7.083;
+    *(unsigned*)(X4P(0x6adf9fc))=0x26;*(unsigned*)(*(uintptr_t*)(X4P(TABLE_RVA))+0x130)=1;
+    *(double*)(X4P(GAME_RVA))=*(double*)(X4P(0x3d19790))=*(double*)((unsigned char*)test_ww_tls+0x300)=7.083;
     *(unsigned*)((unsigned char*)test_ww_tls+0x314)=1;*(uint64_t*)((unsigned char*)test_ww_tls+0x318)=123;
     assert(TlsSetValue(test_wwr_tls,test_ww_tls)&&TlsSetValue(world_wait_rng_tls,NULL));test_wwr_calls=test_wwr_mode=0;
 }
 static unsigned char test_wwr_call(void) {
     return world_wait_observe_with_tls(test_wwr_original,test_ww_self,test_ww_exec,test_ww_value,
-        (uintptr_t)(image+WORLD_WAIT_CALLER),test_ww_tls,test_wwr_current);
+        (uintptr_t)(X4P(WORLD_WAIT_CALLER)),test_ww_tls,test_wwr_current);
 }
 static DWORD WINAPI test_wwr_worker(void *unused) {
     (void)unused;ui_thread=GetCurrentThreadId();assert(TlsSetValue(test_wwr_tls,test_ww_tls));assert(test_wwr_call()==1);return 0;
@@ -97,7 +97,7 @@ static void test_world_wait_rng(void) {
         if(kind==1) world_wait_rng_selected[0].pc++;
         if(kind==2) world_wait_rng_selected[0].since++;
         if(kind==3) assert(TlsSetValue(test_wwr_tls,NULL));
-        if(kind==4) *(unsigned*)(image+0x6adf9fc)=0x24;
+        if(kind==4) *(unsigned*)(X4P(0x6adf9fc))=0x24;
         if(kind==5) *(unsigned*)(self+0xb0)=8; /* explicit seed */
         if(kind==6) ++world_wait_selected[0].version;
         if(kind==7) boot_started=GetTickCount64()-120001;

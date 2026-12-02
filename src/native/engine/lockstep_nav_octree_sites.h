@@ -68,8 +68,8 @@ static void nos_note(unsigned site,const void *ret,const void *object) {
     DWORD error=GetLastError();
     uint64_t id=0,tick=stats.issued;uintptr_t vtable=0;
     if(object) {read_local((const unsigned char*)object+8,&id,8);read_local(object,&vtable,8);}
-    uint32_t klass=vtable>=(uintptr_t)image && vtable-(uintptr_t)image<0x6fa9000u?(uint32_t)(vtable-(uintptr_t)image):0xffffffffu;
-    uint32_t from=(uintptr_t)ret>=(uintptr_t)image && (uintptr_t)ret-(uintptr_t)image<0x6fa9000u?(uint32_t)((uintptr_t)ret-(uintptr_t)image):0xffffffffu;
+    uint32_t klass=vtable>=(uintptr_t)image && X4R(vtable)<0x6fa9000u?(uint32_t)(X4R(vtable)):0xffffffffu;
+    uint32_t from=(uintptr_t)ret>=(uintptr_t)image && X4R((uintptr_t)ret)<0x6fa9000u?(uint32_t)(X4R((uintptr_t)ret)):0xffffffffu;
     uint8_t phase=tick && boot_phase==3?NOS_RUN:boot_mode && boot_phase<2?NOS_MENU:NOS_LOAD,thread=(uint8_t)path_thread_class();
     if(site>=NOS_SITES) site=NOS_SITES-1;
     unsigned h=(unsigned)(lockstep_mix(((uint64_t)klass<<32)^((uint64_t)from<<8)^((uint64_t)site<<4)^((uint64_t)thread<<1)^phase)&(NOS_ENTRIES-1));

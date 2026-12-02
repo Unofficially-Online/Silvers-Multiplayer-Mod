@@ -230,8 +230,8 @@ static unsigned char *uics_action(unsigned char *container,unsigned index,int mu
 static uint32_t uics_class(unsigned char *container,unsigned index,int multi) {
     unsigned char *action=uics_action(container,index,multi);void *vtable=NULL;
     if(!action || !read_local(action,&vtable,8) || !pnat_base || (unsigned char *)vtable<pnat_base ||
-       (uintptr_t)((unsigned char *)vtable-pnat_base)>0xffffffffu) return 0;
-    return (uint32_t)((unsigned char *)vtable-pnat_base);
+       (uintptr_t)(X4RB(pnat_base,(unsigned char *)vtable))>0xffffffffu) return 0;
+    return (uint32_t)(X4RB(pnat_base,(unsigned char *)vtable));
 }
 /* The action gets its own vtable back (after the call; again after a fault, from uics_call). */
 static void uics_shadow_restore(void) {
@@ -245,8 +245,8 @@ static unsigned char uics_perform_seat(uics_perform_fn original,unsigned char *c
     unsigned char *const action=uics_action(container,index,multi);uint64_t *vtable=NULL;unsigned char done=0;
     if(!uics_seat_pinned || uics_shadow_action || !action || !read_local(action,&vtable,8) || !vtable ||
        !read_local(vtable-1,uics_shadow,sizeof(uics_shadow)) ||
-       uics_shadow[2]!=(uint64_t)(uintptr_t)(pnat_base+UICS_CONTROL_POSSIBLE) ||
-       uics_shadow[3]!=(uint64_t)(uintptr_t)(pnat_base+UICS_CONTROL_EXECUTE)) {
+       uics_shadow[2]!=(uint64_t)(uintptr_t)(X4B(pnat_base,UICS_CONTROL_POSSIBLE)) ||
+       uics_shadow[3]!=(uint64_t)(uintptr_t)(X4B(pnat_base,UICS_CONTROL_EXECUTE))) {
         InterlockedIncrement64(&uics_seat_plain);return original(container,index);
     }
     uics_shadow[2]=(uint64_t)(uintptr_t)uics_possible_yes;
@@ -338,7 +338,7 @@ static int uics_is_zone(unsigned char *component) {
 static int uics_container_kind(unsigned char *container) {
     unsigned char *vtable=NULL,*perform=NULL;
     if(!container || !pnat_base || !read_local(container,&vtable,8) || !vtable || !read_local(vtable+UICS_CONTAINER_PERFORM,&perform,8)) return -1;
-    return perform==pnat_base+UICS_SINGLE_PERFORM?0:perform==pnat_base+UICS_MULTI_PERFORM?1:-1;
+    return perform==X4B(pnat_base,UICS_SINGLE_PERFORM)?0:perform==X4B(pnat_base,UICS_MULTI_PERFORM)?1:-1;
 }
 /* May this client's slot use a station's control panel (header, hack): slot 1 (X4's own player), a slot 2..N while it walks. */
 static int uics_hack_may(unsigned k) {return k==1 || (k>=2 && k<=PILOT_SLOTS && pfslot_own_walking());}
@@ -562,9 +562,9 @@ static int uics_arm(void) {
     if(!uiguard_claim(uics_index,uics_claim_decide)) {uics_index=UINT_MAX;return uirep_refuse(uiguard_claim_why);}
     /* The target system's instant action (header): with its two functions pinned; without them the guard keeps refusing it. */
     uics_action_index=UINT_MAX;
-    if(pnat_base && hash_ok(pnat_base+UICS_MESSAGE,UICS_MESSAGE_SIZE,UICS_MESSAGE_SHA) && hash_ok(pnat_base+UICS_DETAILS,UICS_DETAILS_SIZE,UICS_DETAILS_SHA)) {
-        uics_message_fn=(unsigned char *(*)(uint32_t))(void *)(pnat_base+UICS_MESSAGE);
-        uics_details_fn=(uics_message_details *(*)(uics_message_details *,uint32_t))(void *)(pnat_base+UICS_DETAILS);
+    if(pnat_base && hash_ok(X4B(pnat_base,UICS_MESSAGE),UICS_MESSAGE_SIZE,UICS_MESSAGE_SHA) && hash_ok(X4B(pnat_base,UICS_DETAILS),UICS_DETAILS_SIZE,UICS_DETAILS_SHA)) {
+        uics_message_fn=(unsigned char *(*)(uint32_t))(void *)(X4B(pnat_base,UICS_MESSAGE));
+        uics_details_fn=(uics_message_details *(*)(uics_message_details *,uint32_t))(void *)(X4B(pnat_base,UICS_DETAILS));
         for(unsigned i=0;i<uiguard_count && i<UIGUARD_MAX;i++)
             if(uiguard_tab[i].kind==UIGUARD_LUA && uiguard_tab[i].name && !strcmp(uiguard_tab[i].name,"PerformAction")) {uics_action_index=i;break;}
         if(uics_action_index!=UINT_MAX && !uiguard_claim(uics_action_index,uics_action_decide)) uics_action_index=UINT_MAX;
@@ -577,17 +577,17 @@ static int uics_arm(void) {
     uics_menus=uics_transports=0;
     /* A station's control panel (header, hack): the question's Yes, with the execute and the panel query pinned. */
     uics_hack_index=UINT_MAX;
-    uics_hack_pinned=pnat_base && hash_ok(pnat_base+UICS_HACK_EXECUTE,UICS_HACK_EXECUTE_SIZE,UICS_HACK_EXECUTE_SHA) &&
-        hash_ok(pnat_base+UICS_PANEL_INFO,UICS_PANEL_INFO_SIZE,UICS_PANEL_INFO_SHA);
-    uics_panel_info_fn=uics_hack_pinned?(void *(*)(void *,const void *))(void *)(pnat_base+UICS_PANEL_INFO):NULL;
+    uics_hack_pinned=pnat_base && hash_ok(X4B(pnat_base,UICS_HACK_EXECUTE),UICS_HACK_EXECUTE_SIZE,UICS_HACK_EXECUTE_SHA) &&
+        hash_ok(X4B(pnat_base,UICS_PANEL_INFO),UICS_PANEL_INFO_SIZE,UICS_PANEL_INFO_SHA);
+    uics_panel_info_fn=uics_hack_pinned?(void *(*)(void *,const void *))(void *)(X4B(pnat_base,UICS_PANEL_INFO)):NULL;
     if(uics_hack_pinned)
         for(unsigned i=0;i<uiguard_count && i<UIGUARD_MAX;i++)
             if(uiguard_tab[i].kind==UIGUARD_FFI && uiguard_tab[i].name && !strcmp(uiguard_tab[i].name,"StartControlPanelHack")) {uics_hack_index=i;break;}
     if(uics_hack_index!=UINT_MAX && !uiguard_claim(uics_hack_index,uics_hack_decide)) uics_hack_index=UINT_MAX;
     uics_hack_menus=uics_hack_refused=uics_hack_captured=uics_hack_applied=uics_hack_stale=0;
     /* Slot 1's seat at the apply (header, crosshair). */
-    uics_seat_pinned=pnat_base && hash_ok(pnat_base+UICS_CONTROL_POSSIBLE,UICS_CONTROL_POSSIBLE_SIZE,UICS_CONTROL_POSSIBLE_SHA) &&
-        hash_ok(pnat_base+UICS_CONTROL_EXECUTE,UICS_CONTROL_EXECUTE_SIZE,UICS_CONTROL_EXECUTE_SHA);
+    uics_seat_pinned=pnat_base && hash_ok(X4B(pnat_base,UICS_CONTROL_POSSIBLE),UICS_CONTROL_POSSIBLE_SIZE,UICS_CONTROL_POSSIBLE_SHA) &&
+        hash_ok(X4B(pnat_base,UICS_CONTROL_EXECUTE),UICS_CONTROL_EXECUTE_SIZE,UICS_CONTROL_EXECUTE_SHA);
     uics_seat_forced=uics_seat_plain=0;uics_shadow_action=NULL;
     uics_captured=uics_refused=uics_applied=uics_stale=uics_passed=uics_peeks=uics_faults=0;uics_last=0;uics_seat_clicks=0;uics_instant=0;
     InterlockedExchange(&uics_mode,UICS_PASS);uics_on=1;uics_armed=1;return 1;

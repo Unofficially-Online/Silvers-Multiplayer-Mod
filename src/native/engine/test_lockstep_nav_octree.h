@@ -98,13 +98,13 @@ static void test_nav_octree(void) {
     assert(!noct_arm(NOCT_SYNC,0,0) && !strcmp(noct_stage,"site") && !noct_installed && !noct_arm(NOCT_OFF,0,0) && !noct_arm(NOCT_AGREED+1,30,0));
     assert(!noct_arm(NOCT_DEADLINE,0,0) && !strcmp(noct_stage,"delay") && !noct_arm(NOCT_DEADLINE,NOCT_DELAY_MAX+1,0));
     for(unsigned i=0;i<NOCT_SITES;i++) {
-        unsigned char call[5]={noct_sites[i].op};int32_t d=noct_rel_to(i,image+noct_sites[i].target);memcpy(call+1,&d,4);memcpy(image+noct_sites[i].rva,call,5);
+        unsigned char call[5]={noct_sites[i].op};int32_t d=noct_rel_to(i,X4P(noct_sites[i].target));memcpy(call+1,&d,4);memcpy(X4P(noct_sites[i].rva),call,5);
         assert(noct_site_state(i)==0);
     }
-    image[noct_sites[5].rva]=0xe8;assert(noct_site_state(5)<0);image[noct_sites[5].rva]=0xe9; /* a tail jump stays a jump */
+    X4P(noct_sites[5].rva)[0]=0xe8;assert(noct_site_state(5)<0);X4P(noct_sites[5].rva)[0]=0xe9; /* a tail jump stays a jump */
     assert(!noct_arm(NOCT_SYNC,0,0) && !strcmp(noct_stage,"pins")); /* the zero image's blocks do not match */
     assert(!noct_arm(NOCT_DEADLINE,30,0) && !strcmp(noct_stage,"pins") && noct_mode==NOCT_OFF);
-    for(unsigned i=0;i<NOCT_SITES;i++) memset(image+noct_sites[i].rva,0,5);
+    for(unsigned i=0;i<NOCT_SITES;i++) memset(X4P(noct_sites[i].rva),0,5);
     stats.issued=saved_issued;stats.active=saved_active;boot_mode=saved_boot;boot_phase=saved_phase;ui_thread=saved_ui;noct_stage="idle";
     printf("nav octree observe/sync join/deferral/timeout/restore tests PASS\n");
 }
@@ -552,7 +552,7 @@ static void test_nav_octree_native_image(const char *path) {
         IMAGE_SECTION_HEADER section;assert(fread(&section,1,sizeof(section),file)==sizeof(section));long next=ftell(file);
         if(section.SizeOfRawData) {
             assert(!fseek(file,section.PointerToRawData,SEEK_SET));
-            assert(fread(image+section.VirtualAddress,1,section.SizeOfRawData,file)==section.SizeOfRawData);
+            assert(fread((image+section.VirtualAddress),1,section.SizeOfRawData,file)==section.SizeOfRawData);
         }
         assert(!fseek(file,next,SEEK_SET));
     }
@@ -560,31 +560,31 @@ static void test_nav_octree_native_image(const char *path) {
     for(unsigned i=0;i<NOCT_SITES;i++) assert(noct_site_state(i)==0);
     assert(noct_pins_ok());
     /* The thread loop: wait on the semaphore at this+0x50 (cache+0x58), pop and build with rcx=this-8 (the cache). */
-    assert(!memcmp(image+0x1092210,"\x48\x8b\x4e\x50\xba\xff\xff\xff\xff",9) && !memcmp(image+0x109222f,"\x48\x8d\x4e\xf8",4));
-    assert(!memcmp(image+0x1092249,"\x48\x8d\x4e\xf8\x48\x8b\xd3",7) && !memcmp(image+0x1092255,"\x84\xc0\x74\x16",4));
-    assert(!memcmp(image+0x109226f,"\xb9\x01\x00\x00\x00\xff\x15",7)); /* Sleep(1) and retry the same ID */
+    assert(!memcmp(X4P(0x1092210),"\x48\x8b\x4e\x50\xba\xff\xff\xff\xff",9) && !memcmp(X4P(0x109222f),"\x48\x8d\x4e\xf8",4));
+    assert(!memcmp(X4P(0x1092249),"\x48\x8d\x4e\xf8\x48\x8b\xd3",7) && !memcmp(X4P(0x1092255),"\x84\xc0\x74\x16",4));
+    assert(!memcmp(X4P(0x109226f),"\xb9\x01\x00\x00\x00\xff\x15",7)); /* Sleep(1) and retry the same ID */
     /* The pop: the two counts; the request: sets +0x310/+0x350 under +0x2e0, then the semaphore +0x58. */
-    assert(!memcmp(image+0x1092041,"\x48\x39\xaf\x38\x03\x00\x00",7) && !memcmp(image+0x10920d3,"\x48\x39\xb7\x78\x03\x00\x00",7));
-    assert(!memcmp(image+0x109288b,"\x48\x8d\x99\xe0\x02\x00\x00",7) && !memcmp(image+0x10928a4,"\x48\x8d\xbe\x50\x03\x00\x00",7));
-    assert(!memcmp(image+0x10928ad,"\x48\x8d\xbe\x10\x03\x00\x00",7) && !memcmp(image+0x10928fc,"\x48\x8b\x4e\x58",4));
+    assert(!memcmp(X4P(0x1092041),"\x48\x39\xaf\x38\x03\x00\x00",7) && !memcmp(X4P(0x10920d3),"\x48\x39\xb7\x78\x03\x00\x00",7));
+    assert(!memcmp(X4P(0x109288b),"\x48\x8d\x99\xe0\x02\x00\x00",7) && !memcmp(X4P(0x10928a4),"\x48\x8d\xbe\x50\x03\x00\x00",7));
+    assert(!memcmp(X4P(0x10928ad),"\x48\x8d\xbe\x10\x03\x00\x00",7) && !memcmp(X4P(0x10928fc),"\x48\x8b\x4e\x58",4));
     /* Creation asks for both octrees of an object (flag 0, then 1) from the singleton. */
-    assert(0x75b2cdu+*(int32_t*)(image+0x75b2c9)==NOCT_CACHE && image[0x75b2cd]==0xe8 && 0x75b2d2u+*(int32_t*)(image+0x75b2ce)==0x1092870u);
-    assert(!memcmp(image+0x75b2d6,"\x41\xb0\x01",3) && image[0x75b2e5]==0xe9 && 0x75b2eau+*(int32_t*)(image+0x75b2e6)==0x1092870u);
+    assert(X4REL(0x75b2cdu,*(int32_t*)(X4P(0x75b2c9)))==NOCT_CACHE && X4P(0x75b2cd)[0]==0xe8 && X4REL(0x75b2d2u,*(int32_t*)(X4P(0x75b2ce)))==0x1092870u);
+    assert(!memcmp(X4P(0x75b2d6),"\x41\xb0\x01",3) && X4P(0x75b2e5)[0]==0xe9 && X4REL(0x75b2eau,*(int32_t*)(X4P(0x75b2e6)))==0x1092870u);
     /* The build: invalidated sets +0x260/+0x2a0 under +0x238 return 0 (retry); the result is dil. */
-    assert(!memcmp(image+0x109305f,"\x49\x8d\xbf\x38\x02\x00\x00",7) && !memcmp(image+0x109306f,"\x49\x8d\x97\x60\x02\x00\x00",7));
-    assert(!memcmp(image+0x10930a5,"\x49\x8d\x97\xa0\x02\x00\x00",7) && !memcmp(image+0x10930f2,"\x40\x32\xff",3) && !memcmp(image+0x10935a5,"\x40\x0f\xb6\xc7",4));
+    assert(!memcmp(X4P(0x109305f),"\x49\x8d\xbf\x38\x02\x00\x00",7) && !memcmp(X4P(0x109306f),"\x49\x8d\x97\x60\x02\x00\x00",7));
+    assert(!memcmp(X4P(0x10930a5),"\x49\x8d\x97\xa0\x02\x00\x00",7) && !memcmp(X4P(0x10930f2),"\x40\x32\xff",3) && !memcmp(X4P(0x10935a5),"\x40\x0f\xb6\xc7",4));
     /* ObjectNavOctreeBuilder slot 2 asks GetAssetIntern(.., 0, 1) and sleeps 1 ms until the mesh is loaded. */
-    assert(!memcmp(image+0x1096358,"\x41\xb9\x01\x00\x00\x00\x45\x33\xc0\x48\x8b\x0d",12) && 0x1096368u+*(int32_t*)(image+0x1096364)==0x391bd78u);
-    assert(image[0x1096368]==0xe8 && 0x109636du+*(int32_t*)(image+0x1096369)==0x14bab90u && !memcmp(image+0x1096343,"\xb9\x01\x00\x00\x00\xff\x15",7));
+    assert(!memcmp(X4P(0x1096358),"\x41\xb9\x01\x00\x00\x00\x45\x33\xc0\x48\x8b\x0d",12) && X4REL(0x1096368u,*(int32_t*)(X4P(0x1096364)))==0x391bd78u);
+    assert(X4P(0x1096368)[0]==0xe8 && X4REL(0x109636du,*(int32_t*)(X4P(0x1096369)))==0x14bab90u && !memcmp(X4P(0x1096343),"\xb9\x01\x00\x00\x00\xff\x15",7));
     /* The octree the content digest reads: 0x50 bytes, origin +0x10, cell size +0x20, cells vector +0x28/+0x30/+0x38 of 12-byte
      * cells (count = bytes * 0x2aaaaaaaaaaaaaab >> 64 >> 1), depth +0x40. */
-    assert(!memcmp(image+0x109420f,"\xb9\x50\x00\x00\x00",5) && !memcmp(image+0x109424c,"\x0f\x11\x40\x10",4));
-    assert(!memcmp(image+0x1094250,"\xf3\x0f\x11\x48\x20",5) && !memcmp(image+0x1094255,"\x48\x89\x58\x28\x48\x89\x58\x30\x48\x89\x58\x38",12));
-    assert(!memcmp(image+0x1094261,"\xc6\x40\x40\x00",4) && !memcmp(image+0x10942b6,"\x48\x8b\x4f\x38\x48\x2b\x4f\x28",8));
-    assert(!memcmp(image+0x109426f,"\x48\xbd\xab\xaa\xaa\xaa\xaa\xaa\xaa\x2a",10) && !memcmp(image+0x10942c4,"\x48\xd1\xfa",3));
+    assert(!memcmp(X4P(0x109420f),"\xb9\x50\x00\x00\x00",5) && !memcmp(X4P(0x109424c),"\x0f\x11\x40\x10",4));
+    assert(!memcmp(X4P(0x1094250),"\xf3\x0f\x11\x48\x20",5) && !memcmp(X4P(0x1094255),"\x48\x89\x58\x28\x48\x89\x58\x30\x48\x89\x58\x38",12));
+    assert(!memcmp(X4P(0x1094261),"\xc6\x40\x40\x00",4) && !memcmp(X4P(0x10942b6),"\x48\x8b\x4f\x38\x48\x2b\x4f\x28",8));
+    assert(!memcmp(X4P(0x109426f),"\x48\xbd\xab\xaa\xaa\xaa\xaa\xaa\xaa\x2a",10) && !memcmp(X4P(0x10942c4),"\x48\xd1\xfa",3));
     /* The busy-set swap is the cache's slot 1. */
-    assert(*(uint64_t*)(image+0x2c68fe8)==0x140000000ull+0x10922a0u);
-    image[0x1092250+5]^=1;assert(!noct_pins_ok());image[0x1092250+5]^=1;assert(noct_pins_ok());
+    assert(*(uint64_t*)(X4P(0x2c68fe8))==0x140000000ull+x4_rva(0x10922a0u));
+    X4P(0x1092250+5)[0]^=1;assert(!noct_pins_ok());X4P(0x1092250+5)[0]^=1;assert(noct_pins_ok());
     /* 'deadline': its sites and blocks; the lookup takes a reference (+0 of the octree) and asks for a build on a miss
      * only when its fifth argument is set ([rdi+8] the object ID, r15b the flag); the octree builder's result is published
      * as is (ID maps: node +0x28; root maps: the slot); the invalidation reads the object ID at +8; builds hold +0x30. */
@@ -594,28 +594,28 @@ static void test_nav_octree_native_image(const char *path) {
     /* Lookup/invalidation rows name their call site by its return address. */
     for(unsigned i=0;i<4;i++) assert(noct_look_returns[i]==noct_sites[12+i].rva+5 && noct_sites[12+i].kind==NOCT_K_GET);
     assert(noct_look_returns[4]==0x7450d3u+5 && noct_look_returns[5]==0x745255u+5 && noct_look_returns[6]==0x753510u+5 && noct_look_returns[7]==0x784691u+5);
-    assert(noct_site_of(image+0x53fcff,0)==2 && noct_site_of(image+0x753515,1)==6 && noct_site_of(image+0x75b2f7,1)==8 && noct_site_of(image+1,0)==9);
-    assert(!memcmp(image+0x1092450,"\x80\x7c\x24\x60\x00",5) && !memcmp(image+0x1092457,"\x45\x0f\xb6\xc7\x48\x8b\x57\x08",8));
-    assert(!memcmp(image+0x109238f,"\xb8\x01\x00\x00\x00\xf0\x0f\xc1\x01",9));
-    assert(!memcmp(image+0x1093304,"\x48\x8d\x4d\x80",4) && !memcmp(image+0x109330d,"\x4c\x8b\xe0",3));
-    assert(!memcmp(image+0x10933cb,"\x4c\x89\x60\x28",4) && !memcmp(image+0x109341b,"\x4c\x89\x20",3));
-    assert(!memcmp(image+0x75b146,"\x48\x8b\x71\x08",4) && !memcmp(image+0x1093045,"\x48\x8d\x59\x30",4));
+    assert(noct_site_of(X4P(0x53fcff),0)==2 && noct_site_of(X4P(0x753515),1)==6 && noct_site_of(X4P(0x75b2f7),1)==8 && noct_site_of(X4P(1),0)==9);
+    assert(!memcmp(X4P(0x1092450),"\x80\x7c\x24\x60\x00",5) && !memcmp(X4P(0x1092457),"\x45\x0f\xb6\xc7\x48\x8b\x57\x08",8));
+    assert(!memcmp(X4P(0x109238f),"\xb8\x01\x00\x00\x00\xf0\x0f\xc1\x01",9));
+    assert(!memcmp(X4P(0x1093304),"\x48\x8d\x4d\x80",4) && !memcmp(X4P(0x109330d),"\x4c\x8b\xe0",3));
+    assert(!memcmp(X4P(0x10933cb),"\x4c\x89\x60\x28",4) && !memcmp(X4P(0x109341b),"\x4c\x89\x20",3));
+    assert(!memcmp(X4P(0x75b146),"\x48\x8b\x71\x08",4) && !memcmp(X4P(0x1093045),"\x48\x8d\x59\x30",4));
     /* A root-keyed object whose octree exists builds nothing: 0x1093e60's result (a held reference) is tested and the build returns 1. */
-    assert(!memcmp(image+0x10931c5,"\x41\xbc\x01\x00\x00\x00\x48\x83\x38\x00",10) && !memcmp(image+0x10931fc,"\x84\xd2\x0f\x85",4));
+    assert(!memcmp(X4P(0x10931c5),"\x41\xbc\x01\x00\x00\x00\x48\x83\x38\x00",10) && !memcmp(X4P(0x10931fc),"\x84\xd2\x0f\x85",4));
     noct_mode=NOCT_AGREED;assert(noct_pins_ok());noct_mode=NOCT_DEADLINE;
     /* Input snapshot: slot 1 of ObjectNavOctreeBuilder (vtable entry 0x2c68f70) reads the builder at +0x10, +0x40 and +0x180 and
      * writes +0x20..+0x4f and the 0x50-byte parts vector at +0x188 (grown by 0x85b760 with &part and &transform); 0x86fc70 takes an
      * object by ID with a reference (count +0x40, state +0x44 == 2 alive); banks follow the thread's TLS +0x314. */
-    assert(*(uint64_t*)(image+NOCT_SLOT1_ENTRY)==0x140000000ull+NOCT_SLOT1);
-    assert(!memcmp(image+0x109587a,"\x4c\x8b\xe9",3) && !memcmp(image+0x1095926,"\x49\x8b\x4d\x10",4) && !memcmp(image+0x10959f1,"\x49\x8d\x5d\x20",4));
-    assert(!memcmp(image+0x1095c37,"\x41\x80\xbd\x80\x01\x00\x00\x00",8) && !memcmp(image+0x1095bb4,"\x49\x8d\x8d\x88\x01\x00\x00",7));
-    assert(!memcmp(image+0x1095bf1,"\x48\x83\x41\x08\x50",5) && !memcmp(image+0x1096035,"\x41\x0f\x11\x55\x20",5) && !memcmp(image+0x109605b,"\xf3\x41\x0f\x11\x55\x40",6));
-    assert(!memcmp(image+0x1095bf8,"\x4c\x8d\x4c\x24\x50\x4c\x8d\x85\xc8\x01\x00\x00\xe8",13) && 0x1095c09u+*(int32_t*)(image+0x1095c05)==NOCT_APPEND);
-    assert(!memcmp(image+0x10c9950,"\x48\x8b\x08\xba\x14\x03\x00\x00",8) && !memcmp(image+0x10c995e,"\x83\x3c\x0a\x00",4));
-    assert(!memcmp(image+0x86fcb8,"\x8b\x47\x44\x90",4) && !memcmp(image+0x86fcc6,"\xf0\x0f\xc1\x47\x40",5) && !memcmp(image+0x1093572,"\x48\x8d\x4b\x38",4));
-    noct_snapshot=1;assert(noct_pins_ok());image[0x1095a00]^=1;assert(!noct_pins_ok());image[0x1095a00]^=1;assert(noct_pins_ok());noct_snapshot=0;
-    image[0x446a8b+5]^=1;assert(!noct_pins_ok());image[0x446a8b+5]^=1;
-    image[0x784681]^=1;assert(!noct_pins_ok());image[0x784681]^=1;assert(noct_pins_ok());
+    assert(*(uint64_t*)(X4P(NOCT_SLOT1_ENTRY))==0x140000000ull+x4_rva(NOCT_SLOT1));
+    assert(!memcmp(X4P(0x109587a),"\x4c\x8b\xe9",3) && !memcmp(X4P(0x1095926),"\x49\x8b\x4d\x10",4) && !memcmp(X4P(0x10959f1),"\x49\x8d\x5d\x20",4));
+    assert(!memcmp(X4P(0x1095c37),"\x41\x80\xbd\x80\x01\x00\x00\x00",8) && !memcmp(X4P(0x1095bb4),"\x49\x8d\x8d\x88\x01\x00\x00",7));
+    assert(!memcmp(X4P(0x1095bf1),"\x48\x83\x41\x08\x50",5) && !memcmp(X4P(0x1096035),"\x41\x0f\x11\x55\x20",5) && !memcmp(X4P(0x109605b),"\xf3\x41\x0f\x11\x55\x40",6));
+    assert(!memcmp(X4P(0x1095bf8),"\x4c\x8d\x4c\x24\x50\x4c\x8d\x85\xc8\x01\x00\x00\xe8",13) && X4REL(0x1095c09u,*(int32_t*)(X4P(0x1095c05)))==NOCT_APPEND);
+    assert(!memcmp(X4P(0x10c9950),"\x48\x8b\x08\xba\x14\x03\x00\x00",8) && !memcmp(X4P(0x10c995e),"\x83\x3c\x0a\x00",4));
+    assert(!memcmp(X4P(0x86fcb8),"\x8b\x47\x44\x90",4) && !memcmp(X4P(0x86fcc6),"\xf0\x0f\xc1\x47\x40",5) && !memcmp(X4P(0x1093572),"\x48\x8d\x4b\x38",4));
+    noct_snapshot=1;assert(noct_pins_ok());X4P(0x1095a00)[0]^=1;assert(!noct_pins_ok());X4P(0x1095a00)[0]^=1;assert(noct_pins_ok());noct_snapshot=0;
+    X4P(0x446a8b+5)[0]^=1;assert(!noct_pins_ok());X4P(0x446a8b+5)[0]^=1;
+    X4P(0x784681)[0]^=1;assert(!noct_pins_ok());X4P(0x784681)[0]^=1;assert(noct_pins_ok());
     noct_mode=saved_mode;
     VirtualFree(image,0,MEM_RELEASE);image=prior;
     printf("nav octree native pins, thread loop, request sets, creation requests and deferral verified\n");

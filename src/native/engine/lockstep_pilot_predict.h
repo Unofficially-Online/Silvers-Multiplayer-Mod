@@ -120,7 +120,7 @@ static int predict_pins(void) {
     if(!predict_pins_checked) {
         predict_pins_checked=1;
         for(unsigned i=0;i<sizeof(predict_pin_list)/sizeof(*predict_pin_list);i++)
-            if(!hash_ok(image+predict_pin_list[i].rva,predict_pin_list[i].size,predict_pin_list[i].sha)) predict_pins_checked=-1;
+            if(!hash_ok(X4P(predict_pin_list[i].rva),predict_pin_list[i].size,predict_pin_list[i].sha)) predict_pins_checked=-1;
     }
     return predict_pins_checked==1;
 }
@@ -348,7 +348,7 @@ static int predict_sample(const pilot_slot *s,predict_pose *pose,uint64_t *frame
     unsigned char *controller=NULL,*slots=NULL,*parent=NULL;unsigned index=2;float bank[24];
     if(!s->resolved || !s->object || !s->agent) return 0;
     if(!read_local(s->object+0x70,&parent,8) || !read_local(s->object+0x200,&controller,8) || !controller ||
-       !read_local(controller+0x30,&slots,8) || !slots || !read_local(image+0x38f4ee4,&index,4) || index>1 ||
+       !read_local(controller+0x30,&slots,8) || !slots || !read_local(X4P(0x38f4ee4),&index,4) || index>1 ||
        !read_local(slots+index*0x1a0,bank,sizeof(bank)) || !predict_pose_from_bank(bank,pose) ||
        !read_local(s->agent+PILOT_LIMITS,limits,8*sizeof(float)) || !pilot_limits_valid(limits)) return 0;
     memcpy(native,bank+16,8*sizeof(float));*frame=(uint64_t)(uintptr_t)parent;
@@ -361,7 +361,7 @@ static int predict_write(void *destination,const void *source,size_t bytes) {
 /* The render walk's view cache [A] of a component (MoveWorker index). */
 static int predict_view_block(unsigned char *object,unsigned char **block,unsigned char **other,uint64_t *parent) {
     unsigned index=2;unsigned char *cached=NULL;
-    if(!object || !read_local(image+PREDICT_VIEW_INDEX,&index,4) || index>1) return 0;
+    if(!object || !read_local(X4P(PREDICT_VIEW_INDEX),&index,4) || index>1) return 0;
     unsigned char *vc=object+PREDICT_VIEW_CACHE+index*PREDICT_VIEW_STRIDE,*vo=object+PREDICT_VIEW_CACHE+(1-index)*PREDICT_VIEW_STRIDE;
     if(!read_local(vc,&cached,8) || !read_local(vc+PREDICT_VIEW_BLOCK,block,8) || !read_local(vo+PREDICT_VIEW_BLOCK,other,8)) return 0;
     *parent=(uint64_t)(uintptr_t)cached;return 1;
@@ -462,7 +462,7 @@ static void predict_camera_sample(void) {
     unsigned char *universe=NULL,*camera=NULL,*attached=NULL;uint64_t cached=0;
     if(stats.slot<1 || stats.slot>pilot_slot_count) return;
     const pilot_slot *s=&pilot_slots[stats.slot-1];
-    if(!read_local(image+PREDICT_UNIVERSE,&universe,8) || !universe || !read_local(universe+PREDICT_PLAYER_CAMERA,&camera,8) || !camera ||
+    if(!read_local(X4P(PREDICT_UNIVERSE),&universe,8) || !universe || !read_local(universe+PREDICT_PLAYER_CAMERA,&camera,8) || !camera ||
        !read_local(camera+PREDICT_CAMERA_BLOCKS,&cached,8) || !read_local(camera+PREDICT_CAMERA_ATTACHED,&attached,8)) {
         ++predict_camera_unreadable;return;
     }

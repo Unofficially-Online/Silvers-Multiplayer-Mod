@@ -88,7 +88,7 @@ static areaj_site *areaj_site_of(const void *cb,const void *payload) {
     void *object=NULL,*fn=NULL;
     if(!cb || !payload || !read_local(payload,&object,8) || !read_local((const unsigned char*)payload+8,&fn,8) || !object) return NULL;
     for(unsigned i=0;i<AREAJ_SITES;i++)
-        if(areaj_sites[i].installed && cb==(const void*)(image+areaj_sites[i].thunk) && fn==(void*)(image+areaj_sites[i].body)) return &areaj_sites[i];
+        if(areaj_sites[i].installed && cb==(const void*)(X4P(areaj_sites[i].thunk)) && fn==(void*)(X4P(areaj_sites[i].body))) return &areaj_sites[i];
     return NULL;
 }
 /* The job on the asking thread with a job thread's TLS context. 1: it ran. */
@@ -119,7 +119,7 @@ static int areaj_queue_impl(areaj_queue_fn queue,unsigned char *tls,void *mgr,vo
 }
 static __attribute__((noinline)) int areaj_queue(void *mgr,void *cb,void *payload,unsigned cat,unsigned prio) {
     void **slots=*(void***)((unsigned char*)NtCurrentTeb()+0x58);
-    return areaj_queue_impl((areaj_queue_fn)(void*)(image+AREAJ_QUEUE),slots?(unsigned char*)slots[0]:NULL,mgr,cb,payload,cat,prio);
+    return areaj_queue_impl((areaj_queue_fn)(void*)(X4P(AREAJ_QUEUE)),slots?(unsigned char*)slots[0]:NULL,mgr,cb,payload,cat,prio);
 }
 static int areaj_installed_count(void) {int n=0;for(unsigned i=0;i<AREAJ_SITES;i++) n+=areaj_sites[i].installed!=0;return n;}
 /* gate.area_jobs(1), once the pilot modules know the game's image. 1: every site is in (or was). */
@@ -132,8 +132,8 @@ static int areaj_arm(void) {
     for(unsigned i=0;i<AREAJ_SITES;i++) {
         areaj_site *s=&areaj_sites[i];
         if(s->installed) continue;
-        if(!hash_ok(image+s->ask,s->ask_size,s->ask_sha) || !hash_ok(image+s->thunk,s->thunk_size,s->thunk_sha) ||
-           !hash_ok(image+s->body,s->body_size,s->body_sha)) {areaj_why=areaj_pin_why[i];continue;}
+        if(!hash_ok(X4P(s->ask),s->ask_size,s->ask_sha) || !hash_ok(X4P(s->thunk),s->thunk_size,s->thunk_sha) ||
+           !hash_ok(X4P(s->body),s->body_size,s->body_sha)) {areaj_why=areaj_pin_why[i];continue;}
         if(pres_site_install(s->site,AREAJ_QUEUE,s->stub,(void*)areaj_queue,s->patched)) s->installed=1;
         else areaj_why=areaj_site_why[i];
     }

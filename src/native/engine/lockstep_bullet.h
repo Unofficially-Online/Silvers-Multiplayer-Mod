@@ -52,13 +52,13 @@ static int bullet_register(void *object,weapon_sample *weapon,unsigned actor,uns
     void *vtable;uint64_t id;
     if(!object || !actor_is_ship(actor) || slot<1 || slot>WEAPON_SLOTS ||
        !read_local(object,&vtable,8) || !read_local((unsigned char*)object+8,&id,8) || !id) return 0;
-    if(vtable!=image+0x2c42ac8) {++bullet_unsupported;return 0;}
+    if(vtable!=X4P(0x2c42ac8)) {++bullet_unsupported;return 0;}
     bullet_identity *s=bullet_find(object,1);if(!s || (s->object && s->id==id)) return 0;
     *s=(bullet_identity){.object=object,.id=id,.spawn=++weapon->spawns,.actor=actor,.slot=slot};
     ++bullet_created;bullet_record(s,1);return 1;
 }
 static void **bullet_create(void *zone,void **out,uintptr_t macro,uintptr_t flags) {
-    void **result=((bullet_create_fn)(image+BULLET_CREATE))(zone,out,macro,flags);
+    void **result=((bullet_create_fn)(X4P(BULLET_CREATE)))(zone,out,macro,flags);
     if(stats.active && boot_phase==3 && GetCurrentThreadId()==ui_thread && result && *result) {
         if(weapon_context) {
             if(!bullet_register(*result,weapon_context,weapon_context_actor,weapon_context_slot)) ++bullet_failures;
@@ -90,7 +90,7 @@ static void bullet_execute(weapon_fn original,bullet_identity *s,bullet_event *e
  * which is the session's at T. Needs this module's wrapper (native_gate_bullet_rng or native_gate_bullet_diag). */
 static volatile LONG bullet_hold;static volatile LONG64 bullet_held;
 static void bullet_move(void *self) {
-    weapon_fn original=(weapon_fn)(image+BULLET_MOVE);
+    weapon_fn original=(weapon_fn)(X4P(BULLET_MOVE));
     if(InterlockedCompareExchange(&bullet_hold,0,0)) {InterlockedIncrement64(&bullet_held);return;}
     if(!stats.active || boot_phase!=3 || GetCurrentThreadId()!=ui_thread) {original(self);return;}
     rshot_note(self);
@@ -113,15 +113,15 @@ static void bullet_move(void *self) {
              !read_local((unsigned char*)self+0x280,&e->hits_after,4))) ++bullet_failures;
     bullet_cadence_leave(self,&cadence,0);
 }
-static void *bullet_original(unsigned i) {return image+(i?BULLET_MOVE:BULLET_CREATE);}
+static void *bullet_original(unsigned i) {return X4P((i?BULLET_MOVE:BULLET_CREATE));}
 static void *bullet_wrapper(unsigned i) {return i?(void*)bullet_move:(void*)bullet_create;}
 static int bullet_swap(unsigned i,void *expected,void *value) {
-    DWORD old,ignored;if(!VirtualProtect(image+bullet_entries[i],8,PAGE_READWRITE,&old)) return 0;
-    void *actual=InterlockedCompareExchangePointer((void*volatile*)(image+bullet_entries[i]),value,expected);
-    VirtualProtect(image+bullet_entries[i],8,old,&ignored);return actual==expected;
+    DWORD old,ignored;if(!VirtualProtect(X4P(bullet_entries[i]),8,PAGE_READWRITE,&old)) return 0;
+    void *actual=InterlockedCompareExchangePointer((void*volatile*)(X4P(bullet_entries[i])),value,expected);
+    VirtualProtect(X4P(bullet_entries[i]),8,old,&ignored);return actual==expected;
 }
 static int bullet_owned(void) {
-    for(unsigned i=0;i<2;i++) if((bullet_installed&(1<<i)) && *(void**)(image+bullet_entries[i])!=bullet_wrapper(i)) return 0;
+    for(unsigned i=0;i<2;i++) if((bullet_installed&(1<<i)) && *(void**)(X4P(bullet_entries[i]))!=bullet_wrapper(i)) return 0;
     return 1;
 }
 static void bullet_restore(void) {
@@ -131,9 +131,9 @@ static void bullet_restore(void) {
 }
 static int bullet_install(int seed) {
     if(!boot_mode || weapon_installed!=3 || GetModuleHandleW(L"x4lan_fixedtick_64.dll") || GetModuleHandleW(L"x4mp_combat.dll") ||
-       !hash_ok(image+BULLET_CREATE,32,"888c3c759fbd81b7da71c3005dc04088abc8dca28695bb53950761e6dc4b641d") ||
-       !hash_ok(image+BULLET_MOVE,32,"5c2c66d25003bf15ecb36c641c6e46659067754dd45460a4b3575c1382e587bc")) return 0;
-    for(unsigned i=0;i<2;i++) if(*(void**)(image+bullet_entries[i])!=bullet_original(i)) return 0;
+       !hash_ok(X4P(BULLET_CREATE),32,"888c3c759fbd81b7da71c3005dc04088abc8dca28695bb53950761e6dc4b641d") ||
+       !hash_ok(X4P(BULLET_MOVE),32,"5c2c66d25003bf15ecb36c641c6e46659067754dd45460a4b3575c1382e587bc")) return 0;
+    for(unsigned i=0;i<2;i++) if(*(void**)(X4P(bullet_entries[i]))!=bullet_original(i)) return 0;
     for(unsigned i=0;i<2;i++) {
         if(!bullet_swap(i,bullet_original(i),bullet_wrapper(i))) {bullet_restore();return 0;}
         bullet_installed|=1<<i;

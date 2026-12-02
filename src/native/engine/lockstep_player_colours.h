@@ -230,15 +230,15 @@ static __attribute__((noinline)) uint64_t pcol_map_hook(void *behavior,uint64_t 
 static int pcol_pins(void) {
     int32_t rel;
     if(!pnat_base) return 0;
-    if(memcmp(pnat_base+PCOL_REL4,pcol_rel4_head,PCOL_REL4_HEAD) || !hash_ok(pnat_base+PCOL_REL4,PCOL_REL4_SIZE,PCOL_REL4_SHA)) return 0;
-    if(memcmp(pnat_base+PCOL_ELAPSED,pcol_elapsed_head,PCOL_ELAPSED_HEAD) || !hash_ok(pnat_base+PCOL_ELAPSED,PCOL_ELAPSED_SIZE,PCOL_ELAPSED_SHA)) return 0;
-    if(memcmp(pnat_base+PCOL_MAP,pcol_map_head,PCOL_MAP_HEAD) || !hash_ok(pnat_base+PCOL_MAP_RELATIONS,PCOL_MAP_RELATIONS_SIZE,PCOL_MAP_RELATIONS_SHA)) return 0;
+    if(memcmp(X4B(pnat_base,PCOL_REL4),pcol_rel4_head,PCOL_REL4_HEAD) || !hash_ok(X4B(pnat_base,PCOL_REL4),PCOL_REL4_SIZE,PCOL_REL4_SHA)) return 0;
+    if(memcmp(X4B(pnat_base,PCOL_ELAPSED),pcol_elapsed_head,PCOL_ELAPSED_HEAD) || !hash_ok(X4B(pnat_base,PCOL_ELAPSED),PCOL_ELAPSED_SIZE,PCOL_ELAPSED_SHA)) return 0;
+    if(memcmp(X4B(pnat_base,PCOL_MAP),pcol_map_head,PCOL_MAP_HEAD) || !hash_ok(X4B(pnat_base,PCOL_MAP_RELATIONS),PCOL_MAP_RELATIONS_SIZE,PCOL_MAP_RELATIONS_SHA)) return 0;
     /* getElapsedTime is the function registered under that name (lea rdx,[fn]; ...; lea r8,[name]) */
-    if(memcmp(pnat_base+PCOL_ELAPSED_REG,"\x48\x8d\x15",3) || memcmp(pnat_base+PCOL_ELAPSED_NAME_REG,"\x4c\x8d\x05",3)) return 0;
-    memcpy(&rel,pnat_base+PCOL_ELAPSED_REG+3,4);
-    if(PCOL_ELAPSED_REG+7u+(uint32_t)rel!=PCOL_ELAPSED) return 0;
-    memcpy(&rel,pnat_base+PCOL_ELAPSED_NAME_REG+3,4);
-    if(memcmp(pnat_base+PCOL_ELAPSED_NAME_REG+7u+(uint32_t)rel,"getElapsedTime",15)) return 0;
+    if(memcmp(X4B(pnat_base,PCOL_ELAPSED_REG),"\x48\x8d\x15",3) || memcmp(X4B(pnat_base,PCOL_ELAPSED_NAME_REG),"\x4c\x8d\x05",3)) return 0;
+    memcpy(&rel,X4B(pnat_base,PCOL_ELAPSED_REG)+3,4);
+    if(X4REL(PCOL_ELAPSED_REG+7u,rel)!=PCOL_ELAPSED) return 0;
+    memcpy(&rel,X4B(pnat_base,PCOL_ELAPSED_NAME_REG)+3,4);
+    if(memcmp(X4B(pnat_base,PCOL_ELAPSED_NAME_REG)+7u+(uint32_t)rel,"getElapsedTime",15)) return 0;
     return ((PCOL_REL4+4)&~15u)==(PCOL_REL4&~15u) && ((PCOL_ELAPSED+4)&~15u)==(PCOL_ELAPSED&~15u) && ((PCOL_MAP+4)&~15u)==(PCOL_MAP&~15u);
 }
 /* Resolved whole or not at all (a test puts its stand-ins in place first: then they stay). */
@@ -261,16 +261,16 @@ static void pcol_write_page(unsigned char *p) {
     memset(p,0xcc,PCOL_PAGE_USED);
     pview_abs_jump(p+PCOL_REL4_STUB,(void*)pcol_rel4_hook);
     memcpy(p+PCOL_REL4_TRAMPOLINE,pcol_rel4_head,PCOL_REL4_HEAD);
-    pview_abs_jump(p+PCOL_REL4_TRAMPOLINE+PCOL_REL4_HEAD,pnat_base+PCOL_REL4+PCOL_REL4_HEAD);
+    pview_abs_jump(p+PCOL_REL4_TRAMPOLINE+PCOL_REL4_HEAD,X4B(pnat_base,PCOL_REL4)+PCOL_REL4_HEAD);
     pview_abs_jump(p+PCOL_ELAPSED_STUB,(void*)pcol_elapsed_hook);
     memcpy(p+PCOL_ELAPSED_TRAMPOLINE,pcol_elapsed_head,PCOL_ELAPSED_HEAD);
-    pview_abs_jump(p+PCOL_ELAPSED_TRAMPOLINE+PCOL_ELAPSED_HEAD,pnat_base+PCOL_ELAPSED+PCOL_ELAPSED_HEAD);
+    pview_abs_jump(p+PCOL_ELAPSED_TRAMPOLINE+PCOL_ELAPSED_HEAD,X4B(pnat_base,PCOL_ELAPSED)+PCOL_ELAPSED_HEAD);
     pview_abs_jump(p+PCOL_MAP_STUB,(void*)pcol_map_hook);
     memcpy(p+PCOL_MAP_TRAMPOLINE,pcol_map_head,PCOL_MAP_HEAD);
-    pview_abs_jump(p+PCOL_MAP_TRAMPOLINE+PCOL_MAP_HEAD,pnat_base+PCOL_MAP+PCOL_MAP_HEAD);
+    pview_abs_jump(p+PCOL_MAP_TRAMPOLINE+PCOL_MAP_HEAD,X4B(pnat_base,PCOL_MAP)+PCOL_MAP_HEAD);
 }
 static void pcol_jump(unsigned char out[5],unsigned rva,unsigned stub) {
-    int32_t rel=(int32_t)((intptr_t)(pcol_page+stub)-(intptr_t)(pnat_base+rva+5));
+    int32_t rel=(int32_t)((intptr_t)(pcol_page+stub)-(intptr_t)(X4B(pnat_base,rva)+5));
     out[0]=0xe9;memcpy(out+1,&rel,4);
 }
 static void hbox_restore(void);   /* lockstep_hud_boxes.h */
@@ -311,7 +311,7 @@ static int pcol_overlaps(const void *source,size_t bytes) {
     const unsigned char *s=(const unsigned char*)source;
     if(!pnat_base || !(pcol_rel4_installed || pcol_elapsed_installed || pcol_map_installed)) return 0;
     const unsigned rvas[3]={PCOL_REL4,PCOL_ELAPSED,PCOL_MAP};const int on[3]={pcol_rel4_installed,pcol_elapsed_installed,pcol_map_installed};
-    for(unsigned i=0;i<3;i++) if(on[i] && s<pnat_base+rvas[i]+5 && s+bytes>pnat_base+rvas[i]) return 1;
+    for(unsigned i=0;i<3;i++) if(on[i] && s<X4B(pnat_base,rvas[i])+5 && s+bytes>X4B(pnat_base,rvas[i])) return 1;
     return 0;
 }
 static void pcol_unpatch_copy(const void *source,void *copy,size_t bytes) {
@@ -322,7 +322,7 @@ static void pcol_unpatch_copy(const void *source,void *copy,size_t bytes) {
     for(unsigned i=0;i<3;i++) {
         if(!on[i]) continue;
         for(unsigned j=0;j<5;j++) {
-            const unsigned char *at=pnat_base+rvas[i]+j;
+            const unsigned char *at=X4B(pnat_base,rvas[i])+j;
             if(at>=s && at<s+bytes) c[at-s]=heads[i][j];
         }
     }

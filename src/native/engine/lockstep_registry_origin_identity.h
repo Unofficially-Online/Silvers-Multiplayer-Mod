@@ -3,12 +3,12 @@
  * These full functions establish the exact fields; no default/base class layout
  * is inferred when the observed primary vtable differs. */
 static int registry_origin_identity_pins(void) {
-    return hash_ok(image+0x352b10,8,"7900022f876803a52ef0ebfca5f0f9ae79603c127b6ad4a32bc834758e27be53") &&
-        hash_ok(image+0x745e00,711,"acd257ef830505bca734583af1fbb2460f8bb09d2bb07d323cbe4596856343b2") &&
-        hash_ok(image+0xea4a00,375,"c55b28f9e7b1f10a740d2436077b498e29a6940031da6d5d0c04afeeb8fba117") &&
-        hash_ok(image+0xea8cf0,1332,"8d94c7bcd214c10c531b48f7bcd8f3ddb87b49025a437416d0a9123c429a0615") &&
-        hash_ok(image+0xeac530,582,"7b02058e82f6d8acf92e189f5982eae449af06dc045fcb41be1d182ea374267c") &&
-        hash_ok(image+0xe85360,1368,"c565989a8232aecf63974a4ae52a53edcaae07c632a0d8c5cb3e5b540f8f4a7e");
+    return hash_ok(X4P(0x352b10),8,"7900022f876803a52ef0ebfca5f0f9ae79603c127b6ad4a32bc834758e27be53") &&
+        hash_ok(X4P(0x745e00),711,"acd257ef830505bca734583af1fbb2460f8bb09d2bb07d323cbe4596856343b2") &&
+        hash_ok(X4P(0xea4a00),375,"c55b28f9e7b1f10a740d2436077b498e29a6940031da6d5d0c04afeeb8fba117") &&
+        hash_ok(X4P(0xea8cf0),1332,"8d94c7bcd214c10c531b48f7bcd8f3ddb87b49025a437416d0a9123c429a0615") &&
+        hash_ok(X4P(0xeac530),582,"7b02058e82f6d8acf92e189f5982eae449af06dc045fcb41be1d182ea374267c") &&
+        hash_ok(X4P(0xe85360),1368,"c565989a8232aecf63974a4ae52a53edcaae07c632a0d8c5cb3e5b540f8f4a7e");
 }
 typedef int (*registry_presence_reader)(const void *,void *,size_t);
 static int registry_presence_read(registry_presence_reader reader,uint64_t base,unsigned offset,uint64_t *value,unsigned bit,unsigned *reads) {
@@ -32,7 +32,7 @@ static registry_presence_sample registry_presence_read_once(void *object,uint64_
     if(!registry_presence_read(reader,type,0x1620,&getter,4,&n.reads)) n.owner_state=PRESENCE_UNREADABLE;
     else {
         n.raw_owner_getter=getter;n.owner_getter=registry_local_rva((void*)(uintptr_t)getter);
-        if(getter!=(uintptr_t)(image+0x352b10)) n.owner_state=PRESENCE_UNSUPPORTED;
+        if(getter!=(uintptr_t)(X4P(0x352b10))) n.owner_state=PRESENCE_UNSUPPORTED;
         else if(!registry_presence_read(reader,n.object,0x348,&n.owner,8,&n.reads)) n.owner_state=PRESENCE_UNREADABLE;
         else n.owner_state=n.owner?PRESENCE_PRESENT:PRESENCE_ABSENT;
     }
@@ -41,7 +41,7 @@ static registry_presence_sample registry_presence_read_once(void *object,uint64_
     else if(!registry_presence_read(reader,n.controller,0,&controller_type,32,&n.reads)) n.controller_state=PRESENCE_UNREADABLE;
     else {
         n.raw_controller_type=controller_type;n.controller_type=registry_local_rva((void*)(uintptr_t)controller_type);
-        if(controller_type!=(uintptr_t)(image+0x2c51158)) n.controller_state=PRESENCE_UNSUPPORTED;
+        if(controller_type!=(uintptr_t)(X4P(0x2c51158))) n.controller_state=PRESENCE_UNSUPPORTED;
         else {
             int owner_read=registry_presence_read(reader,n.controller,0x28,&n.controller_owner,64,&n.reads);
             int slots_read=registry_presence_read(reader,n.controller,0x30,&n.slots,128,&n.reads);

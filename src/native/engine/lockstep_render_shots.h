@@ -90,8 +90,8 @@ static void bullet_move(void *self);
 static int rshot_pins(void) {
     if(!rshot_pins_checked) {
         int ok=image!=NULL;unsigned char *at=NULL;
-        for(unsigned i=0;ok && i<sizeof(rshot_pin_table)/sizeof(*rshot_pin_table);i++) ok=hash_ok(image+rshot_pin_table[i].rva,rshot_pin_table[i].size,rshot_pin_table[i].sha);
-        ok=ok && sample_read(image+RSHOT_VTABLE+RSHOT_RENDER_SLOT,&at,8) && at==image+RSHOT_RENDER;
+        for(unsigned i=0;ok && i<sizeof(rshot_pin_table)/sizeof(*rshot_pin_table);i++) ok=hash_ok(X4P(rshot_pin_table[i].rva),rshot_pin_table[i].size,rshot_pin_table[i].sha);
+        ok=ok && sample_read(X4P(RSHOT_VTABLE)+RSHOT_RENDER_SLOT,&at,8) && at==X4P(RSHOT_RENDER);
         rshot_pins_checked=ok?1:-1;
     }
     return rshot_pins_checked==1;
@@ -110,7 +110,7 @@ static void rshot_note(void *bullet) {
 static unsigned char *rshot_live(uint64_t id) {
     unsigned char *map=NULL,*block=NULL,*object=NULL,bucket[32];uint32_t flags;uint16_t generation;
     const uint32_t slot=(uint32_t)(id&0x1ffffffu);
-    if(!slot || !image || !sample_read(image+RSHOT_REGISTRY,&map,8) || !map) return NULL;
+    if(!slot || !image || !sample_read(X4P(RSHOT_REGISTRY),&map,8) || !map) return NULL;
     const uint32_t index=slot-1u,b=index>>20,i=index&0xfffffu,k=i/3u,e=i%3u;
     if(b>=32u || !sample_read(map+RSHOT_REGISTRY_BLOCKS+8u*b,&block,8) || !block || !sample_read(block+(size_t)k*32u,bucket,32)) return NULL;
     memcpy(&flags,bucket+0x1c,4);memcpy(&generation,bucket+0x18+2u*e,2);
@@ -309,7 +309,7 @@ static int rshot_check(void) {
         rshot_pending=0;
         if(!image || !rdisp_pins() || !rshot_pins()) return rshot_fail("pins");
         unsigned char *at=NULL;
-        if(!(bullet_installed&2) || !sample_read(image+bullet_entries[1],&at,8) || at!=(unsigned char*)(void*)bullet_move) return rshot_fail("bullet_move");
+        if(!(bullet_installed&2) || !sample_read(X4P(bullet_entries[1]),&at,8) || at!=(unsigned char*)(void*)bullet_move) return rshot_fail("bullet_move");
         rshot_stage="armed";InterlockedExchange(&rshot_active,1);
     }
     return !InterlockedCompareExchange64(&rshot_failures,0,0);

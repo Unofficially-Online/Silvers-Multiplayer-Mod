@@ -31,24 +31,24 @@ static double damage_absorb(void *group,void *victim,double amount,int priority,
     e->actor=actor;e->tick=stats.issued;e->ordinal=++damage_calls;
     void *frames[20];unsigned n=unwind_capture(0,20,frames,NULL),j=0;
     for(unsigned i=0;i<n && j<8;i++) {
-        unsigned char *frame=frames[i];if(frame>=image && frame<image+0x6fa9000) e->stack[j++]=(uint32_t)(frame-image);
+        unsigned char *frame=frames[i];if(frame>=image && frame<X4P(0x6fa9000)) e->stack[j++]=(uint32_t)(X4R(frame));
     }
     double result=damage_observe(original,e,group,victim,amount,priority,time);
     player_damage_observed(e);return result;
 }
 static int damage_swap(uint64_t expected,uint64_t value) {
-    DWORD old,ignored;if(!VirtualProtect(image+DAMAGE_ENTRY,8,PAGE_EXECUTE_READWRITE,&old)) return 0;
-    uint64_t actual=(uint64_t)InterlockedCompareExchange64((volatile LONG64*)(image+DAMAGE_ENTRY),(LONG64)value,(LONG64)expected);
-    VirtualProtect(image+DAMAGE_ENTRY,8,old,&ignored);FlushInstructionCache(GetCurrentProcess(),image+DAMAGE_ENTRY,8);return actual==expected;
+    DWORD old,ignored;if(!VirtualProtect(X4P(DAMAGE_ENTRY),8,PAGE_EXECUTE_READWRITE,&old)) return 0;
+    uint64_t actual=(uint64_t)InterlockedCompareExchange64((volatile LONG64*)(X4P(DAMAGE_ENTRY)),(LONG64)value,(LONG64)expected);
+    VirtualProtect(X4P(DAMAGE_ENTRY),8,old,&ignored);FlushInstructionCache(GetCurrentProcess(),X4P(DAMAGE_ENTRY),8);return actual==expected;
 }
 static int damage_install(void) {
     if(!boot_mode || GetModuleHandleW(L"x4lan_fixedtick_64.dll") || GetModuleHandleW(L"x4mp_combat.dll") ||
-       !hash_ok(image+DAMAGE_ENTRY,1133,"859c640f260d11c5b7ec23e885426eb8288888a716cf6d1e1346a29ddfb03292")) return 0;
-    intptr_t distance=(intptr_t)(thunk+768)-(intptr_t)(image+DAMAGE_ENTRY+5);
+       !hash_ok(X4P(DAMAGE_ENTRY),1133,"859c640f260d11c5b7ec23e885426eb8288888a716cf6d1e1346a29ddfb03292")) return 0;
+    intptr_t distance=(intptr_t)(thunk+768)-(intptr_t)(X4P(DAMAGE_ENTRY)+5);
     if(distance<INT32_MIN || distance>INT32_MAX) return 0;
     if(!thunk_slot_ready(736)) return 0;
     if(!thunk_unwind_prepare(736)) return 0;
-    memcpy(&damage_original_word,image+DAMAGE_ENTRY,8);damage_patched_word=damage_original_word;
+    memcpy(&damage_original_word,X4P(DAMAGE_ENTRY),8);damage_patched_word=damage_original_word;
     unsigned char *patch=(unsigned char*)&damage_patched_word;patch[0]=0xe9;int32_t rel=(int32_t)distance;memcpy(patch+1,&rel,4);
     if(!damage_swap(damage_original_word,damage_patched_word)) return 0;
     damage_installed=1;return 1;

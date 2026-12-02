@@ -165,7 +165,7 @@ static void pftr_dispatch(void *event,void *listener,void *target,double time) {
     if(pftr_installed && event && read_local((unsigned char*)event+PFTR_EVENT_TARGET,&to,8) && to) k=pftr_take(to);
     const unsigned was=pftr_current;
     pftr_current=k>=2 && k<=PILOT_SLOTS?k:0;
-    ((pftr_dispatch_fn)(image+PFTR_EVENT_DISPATCH))(event,listener,target,time);
+    ((pftr_dispatch_fn)(X4P(PFTR_EVENT_DISPATCH)))(event,listener,target,time);
     pftr_current=was;
 }
 static void pftr_carry(void *container,void *out,void *from,void *from_connection,void *to,void *to_connection,void *entity,double time) {
@@ -175,24 +175,24 @@ static void pftr_carry(void *container,void *out,void *from,void *from_connectio
         InterlockedIncrement64(did==1?&pftr_carried:did==2?&pftr_idle:&pftr_skipped);
         return;
     }
-    ((pftr_carry_fn)(image+PFTR_CARRY))(container,out,from,from_connection,to,to_connection,entity,time);
+    ((pftr_carry_fn)(X4P(PFTR_CARRY)))(container,out,from,from_connection,to,to_connection,entity,time);
 }
 static void pftr_install(int on) {
     if(on && !pftr_installed) {
         if(!pfbody_room_installed || !pnat_base || (!pslot_page && !(pslot_page=pslot_alloc_page()))) return;
-        if(!hash_ok(image+PFTR_EVENT_DISPATCH,PFTR_EVENT_DISPATCH_SIZE,PFTR_EVENT_DISPATCH_SHA) || !hash_ok(image+PFTR_HANDLER,PFTR_HANDLER_SIZE,PFTR_HANDLER_SHA) ||
-           !hash_ok(image+PFTR_EXECUTE,PFTR_EXECUTE_SIZE,PFTR_EXECUTE_SHA) || !hash_ok(image+PFTR_CONNECTION,PFTR_CONNECTION_SIZE,PFTR_CONNECTION_SHA) ||
-           !hash_ok(image+PFTR_RELATIVE,PFTR_RELATIVE_SIZE,PFTR_RELATIVE_SHA)) return;
-        pftr_connection=(pftr_connection_fn)(image+PFTR_CONNECTION);pftr_relative=(pftr_relative_fn)(image+PFTR_RELATIVE);
-        pftr_room_handler=(pfbody_room_fn)(image+PFBODY_ROOM_HANDLER);
+        if(!hash_ok(X4P(PFTR_EVENT_DISPATCH),PFTR_EVENT_DISPATCH_SIZE,PFTR_EVENT_DISPATCH_SHA) || !hash_ok(X4P(PFTR_HANDLER),PFTR_HANDLER_SIZE,PFTR_HANDLER_SHA) ||
+           !hash_ok(X4P(PFTR_EXECUTE),PFTR_EXECUTE_SIZE,PFTR_EXECUTE_SHA) || !hash_ok(X4P(PFTR_CONNECTION),PFTR_CONNECTION_SIZE,PFTR_CONNECTION_SHA) ||
+           !hash_ok(X4P(PFTR_RELATIVE),PFTR_RELATIVE_SIZE,PFTR_RELATIVE_SHA)) return;
+        pftr_connection=(pftr_connection_fn)(X4P(PFTR_CONNECTION));pftr_relative=(pftr_relative_fn)(X4P(PFTR_RELATIVE));
+        pftr_room_handler=(pfbody_room_fn)(X4P(PFBODY_ROOM_HANDLER));
         memset(pftr_waits,0,sizeof(pftr_waits));pftr_current=0;pftr_notes=pftr_carried=pftr_skipped=pftr_idle=0;
         if(!pres_site_install(PFTR_CARRY_SITE,PFTR_CARRY,PFTR_CARRY_STUB,(void*)pftr_carry,pftr_site_patched)) return;
-        if(!script_rng_slot_swap(PFTR_EVENT_DISPATCH_SLOT,image+PFTR_EVENT_DISPATCH,(void*)pftr_dispatch)) {
+        if(!script_rng_slot_swap(PFTR_EVENT_DISPATCH_SLOT,X4P(PFTR_EVENT_DISPATCH),(void*)pftr_dispatch)) {
             (void)pres_site_uninstall(PFTR_CARRY_SITE,PFTR_CARRY,pftr_site_patched);return;
         }
         pftr_installed=1;
     } else if(!on && pftr_installed) {
-        if(script_rng_slot_swap(PFTR_EVENT_DISPATCH_SLOT,(void*)pftr_dispatch,image+PFTR_EVENT_DISPATCH) &&
+        if(script_rng_slot_swap(PFTR_EVENT_DISPATCH_SLOT,(void*)pftr_dispatch,X4P(PFTR_EVENT_DISPATCH)) &&
            pres_site_uninstall(PFTR_CARRY_SITE,PFTR_CARRY,pftr_site_patched)) pftr_installed=0;
     }
 }

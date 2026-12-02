@@ -17,7 +17,7 @@ static void test_rgn_move(void *self) {
     uintptr_t *v=*(uintptr_t**)(region+REGION_RNG_FIELDS),*e=*(uintptr_t**)(region+REGION_RNG_FIELDS+8);
     for(;v<e;v++) {
         unsigned char *field=(unsigned char*)*v;double due;
-        if(*(void**)field!=image+REGION_RNG_FIELD_VTABLE) {test_sr_draw(1);continue;}
+        if(*(void**)field!=X4P(REGION_RNG_FIELD_VTABLE)) {test_sr_draw(1);continue;}
         memcpy(&due,field+REGION_RNG_DUE,8);if(!(test_rgn_now>due)) continue;
         test_sr_draw(1);double jitter=(double)(*test_sr_word>>40)*(0.1/16777216.0),next=test_rgn_now+1.0+jitter;
         memcpy(field+REGION_RNG_LAST,&test_rgn_now,8);memcpy(field+REGION_RNG_DUE,&next,8);
@@ -33,10 +33,10 @@ static uint64_t test_rgn_get_bits(unsigned field,unsigned offset) {uint64_t v;me
 /* fields: count of vector entries; entry 1 is a foreign field type. */
 static void test_rgn_layout(unsigned fields) {
     memset(test_rgn_region,0,sizeof(test_rgn_region));memset(test_rgn_fields,0,sizeof(test_rgn_fields));
-    *(uint64_t*)(test_rgn_region+8)=0x9001;*(void**)test_rgn_other=image+0x2c4b108; /* ResourceField */
+    *(uint64_t*)(test_rgn_region+8)=0x9001;*(void**)test_rgn_other=X4P(0x2c4b108); /* ResourceField */
     for(unsigned i=0;i<fields;i++) {
         test_rgn_vector[i]=(uintptr_t)(i==1?test_rgn_other:test_rgn_fields[i]);
-        *(void**)test_rgn_fields[i]=image+REGION_RNG_FIELD_VTABLE;test_rgn_due(i,9.9);
+        *(void**)test_rgn_fields[i]=X4P(REGION_RNG_FIELD_VTABLE);test_rgn_due(i,9.9);
     }
     *(uintptr_t**)(test_rgn_region+REGION_RNG_FIELDS)=test_rgn_vector;*(uintptr_t**)(test_rgn_region+REGION_RNG_FIELDS+8)=test_rgn_vector+fields;
 }
@@ -140,10 +140,10 @@ static void test_region_rng(void) {
         test_rgn_due(2,12.5);
         assert(region_rng_fields(test_rgn_region,f,&c,1) && c==2 && f[1].index==2 && f[1].due==test_rgn_get_bits(2,REGION_RNG_DUE) &&
                region_rng_walks==1 && region_rng_memo_hits==1);
-        *(void**)test_rgn_fields[2]=image+0x2c4b108;   /* now another field type at the same address: walked again */
+        *(void**)test_rgn_fields[2]=X4P(0x2c4b108);   /* now another field type at the same address: walked again */
         assert(region_rng_fields(test_rgn_region,f,&c,1) && c==1 && f[0].index==0 && region_rng_walks==2);
-        *(void**)test_rgn_fields[2]=image+REGION_RNG_FIELD_VTABLE;test_rgn_vector[1]=(uintptr_t)test_rgn_fields[1];
-        *(void**)test_rgn_fields[1]=image+REGION_RNG_FIELD_VTABLE;   /* another entry: walked again, three now */
+        *(void**)test_rgn_fields[2]=X4P(REGION_RNG_FIELD_VTABLE);test_rgn_vector[1]=(uintptr_t)test_rgn_fields[1];
+        *(void**)test_rgn_fields[1]=X4P(REGION_RNG_FIELD_VTABLE);   /* another entry: walked again, three now */
         assert(region_rng_fields(test_rgn_region,f,&c,1) && c==3 && region_rng_walks==3);
         assert(region_rng_fields(test_rgn_region,f,&c,1) && c==3 && region_rng_walks==3 && region_rng_memo_hits==2);
         test_rgn_reset();test_rgn_layout(REGION_RNG_FIELD_CAP+2);   /* nine DamageFields: one over the cap, every call */
@@ -179,22 +179,22 @@ static void test_region_rng(void) {
     /* Slot CAS: only our exact pointer is restored. Arming refuses before any
      * write while the pins fail (placeholder image) or a precondition is missing. */
     test_rgn_reset();region_rng_armed=0;region_rng_installed=0;InterlockedExchange(&region_rng_active,0);
-    void **slot=(void**)(image+REGION_RNG_SLOT);*slot=image+REGION_RNG_MOVE;
+    void **slot=(void**)(X4P(REGION_RNG_SLOT));*slot=X4P(REGION_RNG_MOVE);
     boot_phase=0;stats.issued=0;world_identity_installed=1;
-    assert(!region_rng_arm(REGION_RNG_KEY) && *slot==image+REGION_RNG_MOVE && !region_rng_armed && !region_rng_active);
+    assert(!region_rng_arm(REGION_RNG_KEY) && *slot==X4P(REGION_RNG_MOVE) && !region_rng_armed && !region_rng_active);
     world_identity_installed=0;assert(!region_rng_arm(REGION_RNG_KEY));world_identity_installed=1;
     stats.active=0;assert(!region_rng_arm(REGION_RNG_KEY));stats.active=1;
     boot_phase=2;assert(!region_rng_arm(REGION_RNG_KEY));boot_phase=0;
     stats.issued=1;assert(!region_rng_arm(REGION_RNG_KEY));stats.issued=0;
     ui_thread=GetCurrentThreadId()+1;assert(!region_rng_arm(REGION_RNG_KEY));ui_thread=GetCurrentThreadId();
-    assert(*slot==image+REGION_RNG_MOVE);
-    assert(script_rng_slot_swap(REGION_RNG_SLOT,image+REGION_RNG_MOVE,(void*)region_rng_move));
+    assert(*slot==X4P(REGION_RNG_MOVE));
+    assert(script_rng_slot_swap(REGION_RNG_SLOT,X4P(REGION_RNG_MOVE),(void*)region_rng_move));
     region_rng_installed=region_rng_armed=1;region_rng_mode=REGION_RNG_KEY;InterlockedExchange(&region_rng_active,1);
     assert(region_rng_owned() && region_rng_arm(REGION_RNG_KEY) && !region_rng_arm(REGION_RNG_OBSERVE));
-    *slot=image+1;assert(!region_rng_owned());
-    region_rng_restore();assert(!region_rng_restored && region_rng_installed && !region_rng_active && *slot==image+1);
+    *slot=X4P(1);assert(!region_rng_owned());
+    region_rng_restore();assert(!region_rng_restored && region_rng_installed && !region_rng_active && *slot==X4P(1));
     *slot=(void*)region_rng_move;region_rng_restore();
-    assert(region_rng_restored && !region_rng_installed && *slot==image+REGION_RNG_MOVE && region_rng_owned());
+    assert(region_rng_restored && !region_rng_installed && *slot==X4P(REGION_RNG_MOVE) && region_rng_owned());
     /* A stopped hook passes through. */
     boot_phase=3;word=5;test_rgn_layout(3);test_rgn_call(&word);assert(test_rgn_seen==5 && region_rng_passed==1);
     *slot=NULL;world_identity_installed=0;
@@ -230,42 +230,42 @@ static void test_region_rng_native_image(const char *path) {
         assert(section.VirtualAddress<=nt.OptionalHeader.SizeOfImage && section.SizeOfRawData<=nt.OptionalHeader.SizeOfImage-section.VirtualAddress);
         if(section.SizeOfRawData) {
             assert(!fseek(file,section.PointerToRawData,SEEK_SET));
-            assert(fread(image+section.VirtualAddress,1,section.SizeOfRawData,file)==section.SizeOfRawData);
+            assert(fread((image+section.VirtualAddress),1,section.SizeOfRawData,file)==section.SizeOfRawData);
         }
         assert(!fseek(file,next,SEEK_SET));
     }
     fclose(file);
     /* The file holds preferred-base pointers; apply the two relocations the loader would. */
-    assert(*(uint64_t*)(image+REGION_RNG_SLOT)==nt.OptionalHeader.ImageBase+REGION_RNG_MOVE);
-    assert(*(uint64_t*)(image+REGION_RNG_FIELD_SLOT)==nt.OptionalHeader.ImageBase+REGION_RNG_FIELD_UPDATE);
-    assert(*(uint64_t*)(image+REGION_RNG_FIELD_VTABLE)==nt.OptionalHeader.ImageBase+0xee15b0); /* DamageField slot 0 */
+    assert(*(uint64_t*)(X4P(REGION_RNG_SLOT))==nt.OptionalHeader.ImageBase+x4_rva(REGION_RNG_MOVE));
+    assert(*(uint64_t*)(X4P(REGION_RNG_FIELD_SLOT))==nt.OptionalHeader.ImageBase+x4_rva(REGION_RNG_FIELD_UPDATE));
+    assert(*(uint64_t*)(X4P(REGION_RNG_FIELD_VTABLE))==nt.OptionalHeader.ImageBase+x4_rva(0xee15b0)); /* DamageField slot 0 */
     assert(REGION_RNG_SLOT==0x2b2ad60u+674u*8u && REGION_RNG_FIELD_SLOT==REGION_RNG_FIELD_VTABLE+8u*8u);
-    *(void**)(image+REGION_RNG_SLOT)=image+REGION_RNG_MOVE;*(void**)(image+REGION_RNG_FIELD_SLOT)=image+REGION_RNG_FIELD_UPDATE;
+    *(void**)(X4P(REGION_RNG_SLOT))=X4P(REGION_RNG_MOVE);*(void**)(X4P(REGION_RNG_FIELD_SLOT))=X4P(REGION_RNG_FIELD_UPDATE);
     assert(region_rng_pinned());
     /* Region::Move: field vector end/begin, then slot 8 (+0x40) of each field. */
-    assert(!memcmp(image+0x767421,"\x49\x8b\xbe\x90\x02\x00\x00\x49\x8b\x9e\x88\x02\x00\x00",14));
-    assert(!memcmp(image+0x767437,"\x48\x8b\x01\xff\x50\x40",6));
+    assert(!memcmp(X4P(0x767421),"\x49\x8b\xbe\x90\x02\x00\x00\x49\x8b\x9e\x88\x02\x00\x00",14));
+    assert(!memcmp(X4P(0x767437),"\x48\x8b\x01\xff\x50\x40",6));
     /* DamageField slot 8: now > due (+0x10f8), dt from last (+0x10f0), last = now,
      * low attention: ecx=0x318 (TLS word) -> Random::FloatState 0x14ddc90, due = now + 1 + jitter. */
-    assert(!memcmp(image+0xee16fe,"\x66\x0f\x2f\x87\xf8\x10\x00\x00",8) && !memcmp(image+0xee1727,"\xf2\x0f\x5c\x87\xf0\x10\x00\x00",8));
-    assert(!memcmp(image+0xee1941,"\x48\x89\x87\xf0\x10\x00\x00",7) && !memcmp(image+0xee196e,"\xb9\x18\x03\x00\x00",5));
-    int32_t rel;memcpy(&rel,image+0xee197f,4);assert(image[0xee197e]==0xe8 && 0xee1983+rel==0x14ddc90);
-    assert(!memcmp(image+0xee1998,"\xf2\x0f\x11\x8f\xf8\x10\x00\x00",8));
-    double one,tenth;float range;memcpy(&one,image+0x2cbe870,8);memcpy(&tenth,image+0x2cbe6f0,8);memcpy(&range,image+0x2cbe2a8,4);
+    assert(!memcmp(X4P(0xee16fe),"\x66\x0f\x2f\x87\xf8\x10\x00\x00",8) && !memcmp(X4P(0xee1727),"\xf2\x0f\x5c\x87\xf0\x10\x00\x00",8));
+    assert(!memcmp(X4P(0xee1941),"\x48\x89\x87\xf0\x10\x00\x00",7) && !memcmp(X4P(0xee196e),"\xb9\x18\x03\x00\x00",5));
+    int32_t rel;memcpy(&rel,X4P(0xee197f),4);assert(X4P(0xee197e)[0]==0xe8 && X4REL(0xee1983,rel)==0x14ddc90);
+    assert(!memcmp(X4P(0xee1998),"\xf2\x0f\x11\x8f\xf8\x10\x00\x00",8));
+    double one,tenth;float range;memcpy(&one,X4P(0x2cbe870),8);memcpy(&tenth,X4P(0x2cbe6f0),8);memcpy(&range,X4P(0x2cbe2a8),4);
     assert(one==1.0 && tenth==0.10000000149011612 && range==0.1f);
     const unsigned tampers[]={REGION_RNG_MOVE,0x767424,0x76742b,0x76743c,REGION_RNG_MOVE+REGION_RNG_MOVE_LENGTH-1,
                               REGION_RNG_FIELD_UPDATE,0xee1702,0xee197f,0xee199c,REGION_RNG_FIELD_UPDATE+REGION_RNG_FIELD_UPDATE_LENGTH-1};
-    for(unsigned i=0;i<sizeof(tampers)/sizeof(*tampers);i++) {image[tampers[i]]^=1;assert(!region_rng_pinned());image[tampers[i]]^=1;}
-    *(void**)(image+REGION_RNG_SLOT)=image+REGION_RNG_MOVE+1;assert(!region_rng_pinned());
-    *(void**)(image+REGION_RNG_SLOT)=image+REGION_RNG_MOVE;
-    *(void**)(image+REGION_RNG_FIELD_SLOT)=image+REGION_RNG_FIELD_UPDATE+1;assert(!region_rng_pinned());
-    *(void**)(image+REGION_RNG_FIELD_SLOT)=image+REGION_RNG_FIELD_UPDATE;assert(region_rng_pinned());
+    for(unsigned i=0;i<sizeof(tampers)/sizeof(*tampers);i++) {X4P(tampers[i])[0]^=1;assert(!region_rng_pinned());X4P(tampers[i])[0]^=1;}
+    *(void**)(X4P(REGION_RNG_SLOT))=X4P(REGION_RNG_MOVE)+1;assert(!region_rng_pinned());
+    *(void**)(X4P(REGION_RNG_SLOT))=X4P(REGION_RNG_MOVE);
+    *(void**)(X4P(REGION_RNG_FIELD_SLOT))=X4P(REGION_RNG_FIELD_UPDATE)+1;assert(!region_rng_pinned());
+    *(void**)(X4P(REGION_RNG_FIELD_SLOT))=X4P(REGION_RNG_FIELD_UPDATE);assert(region_rng_pinned());
     /* Full arm and restore on the copy: only the slot pointer changes. */
     stats.active=1;boot_mode=1;boot_phase=0;stats.issued=0;ui_thread=GetCurrentThreadId();world_identity_installed=1;
     region_rng_armed=region_rng_installed=region_rng_restored=0;
-    assert(region_rng_arm(REGION_RNG_KEY) && *(void**)(image+REGION_RNG_SLOT)==(void*)region_rng_move && region_rng_owned());
+    assert(region_rng_arm(REGION_RNG_KEY) && *(void**)(X4P(REGION_RNG_SLOT))==(void*)region_rng_move && region_rng_owned());
     assert(region_rng_arm(REGION_RNG_KEY) && !region_rng_arm(REGION_RNG_OBSERVE));
-    region_rng_restore();assert(region_rng_restored && !region_rng_installed && *(void**)(image+REGION_RNG_SLOT)==image+REGION_RNG_MOVE);
+    region_rng_restore();assert(region_rng_restored && !region_rng_installed && *(void**)(X4P(REGION_RNG_SLOT))==X4P(REGION_RNG_MOVE));
     region_rng_armed=region_rng_installed=region_rng_restored=0;InterlockedExchange(&region_rng_active,0);
     stats.active=0;boot_mode=0;world_identity_installed=0;
     assert(VirtualFree(image,0,MEM_RELEASE));image=prior;

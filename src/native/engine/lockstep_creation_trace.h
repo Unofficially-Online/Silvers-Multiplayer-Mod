@@ -65,12 +65,12 @@ static void creation_snapshot_once(creation_snapshot *s,const creation_token *to
     if(creation_read(s->tls,0x300,&s->time,8))s->reads|=1;
     if(creation_read(s->rng_pointer,0,&s->rng,8))s->reads|=2;
     if(creation_read(s->tls,0x314,&view,1)){s->view=view;s->reads|=4;}
-    if(read_local(image+0x38f4ee4,&s->read,4))s->reads|=8;
-    if(read_local(image+0x2f4b6f4,&s->write,4))s->reads|=16;
+    if(read_local(X4P(0x38f4ee4),&s->read,4))s->reads|=8;
+    if(read_local(X4P(0x2f4b6f4),&s->write,4))s->reads|=16;
     if(s->object)registry_origin_identity_capture(&s->identity,(void*)(uintptr_t)s->object,s->runtime);
     if(s->controller) {
         if(creation_read(s->controller,0,&s->controller_type,8))s->direct_reads|=1;
-        if(s->controller_type==(uintptr_t)(image+0x2c51158)) {
+        if(s->controller_type==(uintptr_t)(X4P(0x2c51158))) {
             if(creation_read(s->controller,0x28,&s->controller_owner,8))s->direct_reads|=2;
             if(creation_read(s->controller,0x30,&s->slots,8))s->direct_reads|=4;
             if(creation_read(s->controller,0x40,&s->controller_agent,8))s->direct_reads|=8;
@@ -104,7 +104,7 @@ static unsigned creation_snapshot_read(creation_snapshot *s,const creation_token
 static unsigned creation_raw_object(uint64_t object,uint64_t *runtime) {
     uint64_t id=0,again=0,type=0;const char *why=NULL;
     if(!object || !creation_read(object,0,&type,8) || !creation_read(object,8,&id,8) || !id ||
-       type!=(uintptr_t)(image+0x2b99a88) || world_identity_lookup(id) ||
+       type!=(uintptr_t)(X4P(0x2b99a88)) || world_identity_lookup(id) ||
        !registry_macro_detail((void*)(uintptr_t)object,"ship_arg_xl_builder_01_a_macro",&why) ||
        !creation_read(object,8,&again,8) || again!=id)return CREATION_E_IDENTITY;
     *runtime=id;return 0;
@@ -119,7 +119,7 @@ static unsigned creation_ref_object(uint64_t ref,uint64_t *object,uint64_t *runt
  * the selected object's published pointer are observed; never read Nav fields. */
 static int creation_type(uint64_t pointer,unsigned rva) {
     uint64_t a=0,b=0;return creation_read(pointer,0,&a,8) && creation_read(pointer,0,&b,8) &&
-        a==b && a==(uintptr_t)(image+rva);
+        a==b && a==(uintptr_t)(X4P(rva));
 }
 static unsigned creation_selected_identity(const creation_token *t) {
     uint64_t runtime=0,owner=0;const char *why=NULL;
@@ -134,7 +134,7 @@ static int creation_ancillary_caller(unsigned kind,uint64_t caller) {
     if(!allowed)return 0;
     for(unsigned i=0;i<sizeof(creation_ancillary_callers)/sizeof(*creation_ancillary_callers);i++) {
         const creation_caller_pin *p=&creation_ancillary_callers[i];
-        if(caller==p->caller)return !memcmp(image+p->site,p->bytes,p->width);
+        if(caller==p->caller)return !memcmp(X4P(p->site),X4EXPECT(p->site,p->bytes,p->width),p->width);
     }
     return 0;
 }
@@ -484,17 +484,17 @@ static int creation_hooks_owned(void) {
     if(creation_owned!=(1u<<CREATION_HOOK_COUNT)-1)ok=0;
     for(unsigned i=0;ok && i<CREATION_HOOK_COUNT;i++) {
         unsigned char actual[16];const creation_patch_contract *p=&creation_patch_contracts[i];
-        if(!read_local(image+p->word,actual,p->width) || memcmp(actual,creation_patched_words[i],p->width))ok=0;
+        if(!read_local(X4P(p->word),actual,p->width) || memcmp(actual,creation_patched_words[i],p->width))ok=0;
     }
     ReleaseSRWLockShared(&creation_lock);return ok;
 }
 static int creation_pins_valid(void) {
     for(unsigned i=0;i<sizeof(creation_pins)/sizeof(*creation_pins);i++) {
-        const creation_pin *p=&creation_pins[i];if(!hash_ok(image+p->rva,p->length,p->sha256))return 0;
+        const creation_pin *p=&creation_pins[i];if(!hash_ok(X4P(p->rva),p->length,p->sha256))return 0;
     }
     for(unsigned i=0;i<CREATION_HOOK_COUNT;i++) {
         const creation_patch_contract *p=&creation_patch_contracts[i];unsigned size=p->prefix>p->width?p->prefix:p->width;
-        if(memcmp(image+p->word,p->expected,size) || !thunk_slot_ready(p->thunk))return 0;
+        if(memcmp(X4P(p->word),p->expected,size) || !thunk_slot_ready(p->thunk))return 0;
     }
     return 1;
 }
@@ -505,16 +505,16 @@ typedef BOOL (WINAPI *creation_flush_fn)(HANDLE,LPCVOID,SIZE_T);
 static int creation_swap_using(unsigned index,const uint64_t *expected,const uint64_t *desired,int *changed,
         creation_protect_fn protect,creation_flush_fn flush) {
     const creation_patch_contract *p=&creation_patch_contracts[index];DWORD old,ignored;*changed=0;
-    if(!protect(image+p->word,p->width,PAGE_EXECUTE_READWRITE,&old))return 0;
+    if(!protect(X4P(p->word),p->width,PAGE_EXECUTE_READWRITE,&old))return 0;
     if(p->width==8) {
-        uint64_t found=(uint64_t)InterlockedCompareExchange64((volatile LONG64*)(image+p->word),(LONG64)desired[0],(LONG64)expected[0]);
+        uint64_t found=(uint64_t)InterlockedCompareExchange64((volatile LONG64*)(X4P(p->word)),(LONG64)desired[0],(LONG64)expected[0]);
         *changed=found==expected[0];
     } else {
         unsigned __int128 a,b;memcpy(&a,expected,16);memcpy(&b,desired,16);
-        unsigned __int128 found=__sync_val_compare_and_swap((unsigned __int128*)(image+p->word),a,b);*changed=found==a;
+        unsigned __int128 found=__sync_val_compare_and_swap((unsigned __int128*)(X4P(p->word)),a,b);*changed=found==a;
     }
-    int protected_ok=protect(image+p->word,p->width,old,&ignored)!=0;
-    int flushed=flush(GetCurrentProcess(),image+p->word,p->width)!=0;
+    int protected_ok=protect(X4P(p->word),p->width,old,&ignored)!=0;
+    int flushed=flush(GetCurrentProcess(),X4P(p->word),p->width)!=0;
     return *changed && protected_ok && flushed;
 }
 static int creation_swap(unsigned index,const uint64_t *expected,const uint64_t *desired,int *changed) {
@@ -549,9 +549,9 @@ static int creation_configure_using(const char *manifest,size_t length,creation_
     for(unsigned i=0;i<CREATION_HOOK_COUNT;i++) {
         const creation_patch_contract *p=&creation_patch_contracts[i];unsigned at=p->call_offset?p->call_offset:0;
         unsigned target=p->thunk+(p->call_offset?0:32);
-        intptr_t distance=(intptr_t)(thunk+target)-(intptr_t)(image+p->word+at+5);
+        intptr_t distance=(intptr_t)(thunk+target)-(intptr_t)(X4P(p->word)+at+5);
         if(distance<INT32_MIN || distance>INT32_MAX)return 0;
-        memcpy(creation_original_words[i],image+p->word,p->width);memcpy(creation_patched_words[i],creation_original_words[i],16);
+        memcpy(creation_original_words[i],X4P(p->word),p->width);memcpy(creation_patched_words[i],creation_original_words[i],16);
         unsigned char *word=(unsigned char*)creation_patched_words[i];if(!p->call_offset)word[0]=0xe9;
         int32_t rel=(int32_t)distance;memcpy(word+at+1,&rel,4);
     }

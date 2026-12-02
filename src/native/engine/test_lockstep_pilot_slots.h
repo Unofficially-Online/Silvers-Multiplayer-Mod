@@ -112,7 +112,7 @@ static void test_pslot_actor(void) {
     p_lua_tonumber=test_pslot_lua_number;p_lua_pushnil=test_pslot_lua_nil;p_lua_pushlstring=test_pslot_lua_string;
     agent_installed=0;flight_installed=0;flight_initial=1;spline_installed=0;params_enabled=0;snapshot_configured=0;gravidar_initial=0;
     actor_find_override=test_pslot_actor_find;
-    void *map=test_pslot_ship2;memcpy(image+0x6cf1500,&map,8);
+    void *map=test_pslot_ship2;memcpy(X4P(0x6cf1500),&map,8);
     uint64_t id=0x176ad5;void *c=test_pslot_c2,*slots=agent+0xad0,*zero=NULL;
     memset(test_pslot_ship2,0,sizeof(test_pslot_ship2));memcpy(test_pslot_ship2+8,&id,8);memcpy(test_pslot_ship2+0x200,&c,8);
     memset(test_pslot_c2,0,sizeof(test_pslot_c2));memcpy(test_pslot_c2+0x30,&slots,8);memset(agent,0,sizeof(agent));
@@ -122,25 +122,25 @@ static void test_pslot_actor(void) {
     test_pslot_actor_call();
     assert(!test_pslot_lua_nil_seen && strstr(test_pslot_lua_text,";current=") && strstr(test_pslot_lua_text,";previous=") &&
            strstr(test_pslot_lua_text,";steering=none:0") && strstr(test_pslot_lua_text,";nav_refresh="));
-    {void *m=model,*vt=image+0x123;memcpy(agent+0xf10,&m,8);memcpy(model,&vt,8);}
+    {void *m=model,*vt=X4P(0x123);memcpy(agent+0xf10,&m,8);memcpy(model,&vt,8);}
     test_pslot_actor_call();assert(!test_pslot_lua_nil_seen && strstr(test_pslot_lua_text,";steering=slot:0:123"));
-    {void *vt=image+0x2c4f480;memcpy(model,&vt,8);}
+    {void *vt=X4P(0x2c4f480);memcpy(model,&vt,8);}
     test_pslot_actor_call();assert(!test_pslot_lua_nil_seen && strstr(test_pslot_lua_text,";steering=spline:0"));
-    {void *vt=image+0x2c4f610;memcpy(model,&vt,8);}
+    {void *vt=X4P(0x2c4f610);memcpy(model,&vt,8);}
     test_pslot_actor_call();assert(!test_pslot_lua_nil_seen && strstr(test_pslot_lua_text,";steering=linear:0"));
     memcpy(agent+0xf10,&zero,8);
     /* The Agent keeps its identity under the slot's controller; a stock PlayerController is not a slot's. */
     actor_components[2]=test_pslot_ship2;actor_ids[2]=id;
     assert(agent_identity(2,agent));
-    {void *vt=image+0x2c39488;memcpy(test_pslot_c2,&vt,8);}
+    {void *vt=X4P(0x2c39488);memcpy(test_pslot_c2,&vt,8);}
     assert(!agent_identity(2,agent));
     test_pslot_actor_call();assert(test_pslot_lua_nil_seen && strstr(test_pslot_lua_text,"stage=controller_type"));
     /* A NavigationController is as before, any other class refused. */
-    {void *vt=image+0x2c51158;memcpy(test_pslot_c2,&vt,8);}
+    {void *vt=X4P(0x2c51158);memcpy(test_pslot_c2,&vt,8);}
     test_pslot_actor_call();assert(!test_pslot_lua_nil_seen && strstr(test_pslot_lua_text,";steering=none:0"));assert(agent_identity(2,agent));
-    {void *vt=image+0x1000;memcpy(test_pslot_c2,&vt,8);}
+    {void *vt=X4P(0x1000);memcpy(test_pslot_c2,&vt,8);}
     test_pslot_actor_call();assert(test_pslot_lua_nil_seen && strstr(test_pslot_lua_text,"stage=controller_type detail_rva=1000"));
-    actor_find_override=NULL;memset(image+0x6cf1500,0,8);
+    actor_find_override=NULL;memset(X4P(0x6cf1500),0,8);
     p_lua_tonumber=old_number;p_lua_pushnil=old_nil;p_lua_pushlstring=old_string;
     agent_installed=saved_agent;flight_installed=saved_flight;flight_initial=saved_initial;spline_installed=saved_spline;params_enabled=saved_params;
     snapshot_configured=saved_configured;gravidar_initial=saved_gravidar;actor_components[2]=saved_component;actor_ids[2]=saved_id;
@@ -419,7 +419,7 @@ static int test_pswitch_enter(unsigned k) {
 }
 static int test_pswitch_leave(unsigned k) {assert(test_pswitch_n<8 && pstk_scope_slot==k);test_pswitch_log[test_pswitch_n++]=0x20u|k;pstk_scope_slot=0;return 1;}
 static USHORT test_pswitch_capture(ULONG skip,ULONG capacity,void **frames,PULONG hash) {
-    (void)skip;(void)hash;assert(capacity>=3);frames[0]=image+0x5f0400;frames[1]=(void*)1;frames[2]=image+0x5ff998;return 3;
+    (void)skip;(void)hash;assert(capacity>=3);frames[0]=X4P(0x5f0400);frames[1]=(void*)1;frames[2]=X4P(0x5ff998);return 3;
 }
 static DWORD WINAPI test_pswitch_thread(LPVOID unused) {
     (void)unused;unsigned outer=9;assert(!pslot_call_begin(8,&pslots[8],"owner_scope",&outer) && !outer);return 0;
@@ -1490,7 +1490,7 @@ static void test_pilot_slots(void) {
                 memcpy(test_pslot_ship2+0x200,&none,8);*b=was;pilot_bare=bare+1;}
             /* riding a highway as traffic (stop 161, 27 Nov): X4's HighwayShipController in front of the slot's own controller;
              * a stock slot's ship resolves by its identity (why highway), counted for the stop row */
-            {   static __attribute__((aligned(16))) unsigned char hsc[0x100];void *h=hsc,*vt=image+HIGHWAY_SHIP_CONTROLLER_VTABLE;pilot_slot was=*b;
+            {   static __attribute__((aligned(16))) unsigned char hsc[0x100];void *h=hsc,*vt=X4P(HIGHWAY_SHIP_CONTROLLER_VTABLE);pilot_slot was=*b;
                 memset(hsc,0,sizeof(hsc));memcpy(hsc,&vt,8);memcpy(hsc+0x80,&held,8);{void *ship=test_pslot_ship2;memcpy(hsc+0x28,&ship,8);}
                 memset(b,0,sizeof(*b));b->reversed=1;b->runtime=0x2002;b->saved=was.saved;b->seen=1;memcpy(test_pslot_ship2+0x200,&h,8);
                 const LONG64 ticks=pilot_highway_ticks;const uint64_t issued=stats.issued;stats.issued=1066;pilot_highway_first=0;pilot_highway_slot=0;
@@ -1688,72 +1688,72 @@ static void test_pilot_slots_arming_order(const char *path) {
     /* The real boot hold at its real point (armed before gate.pilot_stock): the whole-function hash the
      * first build pinned now fails, which is what stock-J1 hit; the call-site pin does not. */
     const char *whole="ceea80a071d72ff5c47433884c1e64df2a570913077d631b2775adf989a93e93";
-    assert(hash_ok(image+0x9fdef0,3323,whole));
+    assert(hash_ok(X4P(0x9fdef0),3323,whole));
     assert(boot_hold_arm() && boot_hold_installed);
-    assert(!hash_ok(image+0x9fdef0,3323,whole));
+    assert(!hash_ok(X4P(0x9fdef0),3323,whole));
     /* Every table from scratch with it installed (no cached answer), as an arming without the early check. */
     pnat_pins_checked=pstk_pins_checked=pslot_pins_checked=vps_pins_checked=vpl_pins_checked=0;
     assert(pnat_stock_pins(3u));
     /* The calls the other modules re-point in UniverseFrameUpdate do not touch the pin either. */
     static const unsigned others[]={0x9fe2e0u,0x9fe337u,0x9fe427u,0x9fe573u};
     unsigned char kept[sizeof(others)/sizeof(*others)];
-    for(unsigned i=0;i<sizeof(others)/sizeof(*others);i++) {assert(image[others[i]]==0xe8);kept[i]=image[others[i]+1];image[others[i]+1]^=0x55;}
+    for(unsigned i=0;i<sizeof(others)/sizeof(*others);i++) {assert(X4P(others[i])[0]==0xe8);kept[i]=X4P(others[i]+1)[0];X4P(others[i]+1)[0]^=0x55;}
     pslot_pins_checked=0;assert(pslot_pins());
-    for(unsigned i=0;i<sizeof(others)/sizeof(*others);i++) image[others[i]+1]=kept[i];
+    for(unsigned i=0;i<sizeof(others)/sizeof(*others);i++) X4P(others[i]+1)[0]=kept[i];
     /* Cutscene ready: the native post, the manager's update, X4's post and string copy; the site's bytes. */
-    cr_pins_checked=0;assert(cr_pins() && image[CR_SITE]==0x0f && image[CR_SITE+1]==0x85 && image[CR_SITE-7]==0x80);
+    cr_pins_checked=0;assert(cr_pins() && X4P(CR_SITE)[0]==0x0f && X4P(CR_SITE+1)[0]==0x85 && X4P(CR_SITE-7)[0]==0x80);
     /* Ship death: the stock path it relies on, the call the guard re-points. */
     pdeath_pins_checked=0;assert(pdeath_pins());
-    {   int32_t call;memcpy(&call,image+PDEATH_GAME_OVER_CALL+1,4);
-        assert(image[PDEATH_GAME_OVER_CALL]==0xe8 && image+PDEATH_GAME_OVER_CALL+5+call==image+PDEATH_GAME_OVER);
+    {   int32_t call;memcpy(&call,X4P(PDEATH_GAME_OVER_CALL)+1,4);
+        assert(X4P(PDEATH_GAME_OVER_CALL)[0]==0xe8 && X4P(PDEATH_GAME_OVER_CALL)+5+call==X4P(PDEATH_GAME_OVER));
         assert(((PDEATH_GAME_OVER_CALL+4)&~15u)==(PDEATH_GAME_OVER_CALL&~15u));}
     /* The whole arming path, client 2 with slots 1 and 2 as stock-J1's config asks. */
     pilot_armed=1;pilot_suppress=1;pilot_source=PILOT_SOURCE_WIRE;pilot_slot_count=2;pilot_delay=3;pilot_device_armed=0;pilot_start=30;pilot_stop=600;
     pnat_armed=0;pnat_mode=0;test_pslot_reset();
     assert(pnat_arm_stock(1,3u) && pnat_armed && pnat_mode==PNAT_MODE_STOCK && pslot_armed && pslot_mask==2 && pstk_slot_mask==3 && pstk_capture_slot==2 &&
-           vps_create==(vps_create_fn)(image+VPS_FACTORY) && pslot_fn.update==(void(*)(void*,double))(image+PSLOT_UPDATE_RVA) && pnat_base==image);
+           vps_create==(vps_create_fn)(X4P(VPS_FACTORY)) && pslot_fn.update==(void(*)(void*,double))(X4P(PSLOT_UPDATE_RVA)) && pnat_base==image);
     assert(pnat_arm_stock(1,3u) && !pnat_arm_stock(0,3u)); /* the reload's identical rerun */
     /* The call site on the real bytes: installed and restored with the boot hold's word next to it. */
-    assert(pslot_hook_install() && pslot_hook_intact() && image[PSLOT_CALL_SITE]==0xe8 && memcmp(image+PSLOT_CALL_SITE,pslot_call_bytes,5));
+    assert(pslot_hook_install() && pslot_hook_intact() && X4P(PSLOT_CALL_SITE)[0]==0xe8 && memcmp(X4P(PSLOT_CALL_SITE),pslot_call_bytes,5));
     /* The bodies' kill guard on the real bytes (lockstep_pilot_foot_body.h): KillRecursive's first call, X4's spare query
      * ([rax+0x1408] with rax the component's vtable from [rcx]), its answer tested next; re-pointed to the near page and back. */
-    {   assert(!memcmp(image+PFBODY_KILL_SITE,pfbody_kill_bytes,8) && image[PFBODY_KILL_RVA+0xd]==0x48 && image[PFBODY_KILL_RVA+0xe]==0x8b &&
-               image[PFBODY_KILL_RVA+0xf]==0x01 && image[PFBODY_KILL_SITE+8]==0x0f && image[PFBODY_KILL_SITE+9]==0x85);
-        int32_t at;assert(pfbody_kill_install() && pfbody_kill_intact() && image[PFBODY_KILL_SITE]==0xe8);
-        memcpy(&at,image+PFBODY_KILL_SITE+1,4);assert(image+PFBODY_KILL_SITE+5+at==pslot_page+PFBODY_KILL_STUB && image[PFBODY_KILL_SITE+5]==0x00);
-        assert(pfbody_kill_uninstall() && !memcmp(image+PFBODY_KILL_SITE,pfbody_kill_bytes,8));}
-    assert(pslot_hook_uninstall() && !memcmp(image+PSLOT_CALL_SITE,pslot_call_bytes,5));
+    {   assert(!memcmp(X4P(PFBODY_KILL_SITE),pfbody_kill_bytes,8) && X4P(PFBODY_KILL_RVA+0xd)[0]==0x48 && X4P(PFBODY_KILL_RVA+0xe)[0]==0x8b &&
+               X4P(PFBODY_KILL_RVA+0xf)[0]==0x01 && X4P(PFBODY_KILL_SITE+8)[0]==0x0f && X4P(PFBODY_KILL_SITE+9)[0]==0x85);
+        int32_t at;assert(pfbody_kill_install() && pfbody_kill_intact() && X4P(PFBODY_KILL_SITE)[0]==0xe8);
+        memcpy(&at,X4P(PFBODY_KILL_SITE)+1,4);assert(X4P(PFBODY_KILL_SITE)+5+at==pslot_page+PFBODY_KILL_STUB && X4P(PFBODY_KILL_SITE+5)[0]==0x00);
+        assert(pfbody_kill_uninstall() && !memcmp(X4P(PFBODY_KILL_SITE),pfbody_kill_bytes,8));}
+    assert(pslot_hook_uninstall() && !memcmp(X4P(PSLOT_CALL_SITE),pslot_call_bytes,5));
     /* Presentation on the real bytes: its pins with the boot hold installed, the refill call re-pointed and restored. */
     pres_armed=0;pres_pins_checked=0;render_rng_installed=1;pres_fns saved_pres=pres_fn;
-    assert(pres_arm(1) && pres_armed && pres_slot==2 && pres_fn.ui_move==(void(*)(void*))(image+PRES_UI_MOVE));
+    assert(pres_arm(1) && pres_armed && pres_slot==2 && pres_fn.ui_move==(void(*)(void*))(X4P(PRES_UI_MOVE)));
     /* The walking slot's interaction state comes on with the real image; its offsets lie beyond the tests' players. */
     assert(pres_foot_list_at==PRES_FOOT_LIST && pres_foot_floor_at==PRES_FOOT_FLOOR && pres_foot_inventory_at==PRES_FOOT_INVENTORY);
     pres_foot_list_at=pres_foot_floor_at=pres_foot_inventory_at=0;
-    assert(*(void**)(image+PRES_UI_ENTRY)==(void*)(image+PRES_UI_MOVE));
+    assert(*(void**)(X4P(PRES_UI_ENTRY))==(void*)(X4P(PRES_UI_MOVE)));
     /* The eye's X4 functions: the seat transform, the player's controller vtable and its pose slot. */
-    assert(peye_seat==(peye_seat_fn)(image+PEYE_SEAT) && peye_fpc_pose==(peye_pose_fn)(image+PEYE_FPC_POSE) &&
-           peye_fpc_stock==(void**)(image+PEYE_FPC_VTABLE) && peye_fpc_stock[PEYE_POSE_SLOT]==(void*)(image+PEYE_FPC_POSE));
-    assert(pslot_hook_install() && pres_refill_install() && image[PRES_REFILL_CALL]==0xe8 && memcmp(image+PRES_REFILL_CALL,pres_refill_bytes,5));
-    assert(pres_pick_install() && image[PRES_PICK_CALL]==0xe8 && memcmp(image+PRES_PICK_CALL,pres_pick_bytes,5));
-    pres_pick_uninstall();assert(!memcmp(image+PRES_PICK_CALL,pres_pick_bytes,5));
-    pres_refill_uninstall();assert(!memcmp(image+PRES_REFILL_CALL,pres_refill_bytes,5));assert(pslot_hook_uninstall());
-    image[PRES_UI_ANCHORS+3]^=1;pres_armed=0;pres_pins_checked=0;
-    assert(!pres_arm(1) && !strcmp(pstk_arm_why,"pins_present:8e8450"));image[PRES_UI_ANCHORS+3]^=1;
-    image[PEYE_SEAT+3]^=1;pres_armed=0;pres_pins_checked=0;
-    assert(!pres_arm(1) && !strcmp(pstk_arm_why,"pins_present:75d110"));image[PEYE_SEAT+3]^=1;
-    image[PEYE_FPC_POSE+3]^=1;pres_armed=0;pres_pins_checked=0;
-    assert(!pres_arm(1) && !strcmp(pstk_arm_why,"pins_present:d81ec0"));image[PEYE_FPC_POSE+3]^=1;
+    assert(peye_seat==(peye_seat_fn)(X4P(PEYE_SEAT)) && peye_fpc_pose==(peye_pose_fn)(X4P(PEYE_FPC_POSE)) &&
+           peye_fpc_stock==(void**)(X4P(PEYE_FPC_VTABLE)) && peye_fpc_stock[PEYE_POSE_SLOT]==(void*)(X4P(PEYE_FPC_POSE)));
+    assert(pslot_hook_install() && pres_refill_install() && X4P(PRES_REFILL_CALL)[0]==0xe8 && memcmp(X4P(PRES_REFILL_CALL),pres_refill_bytes,5));
+    assert(pres_pick_install() && X4P(PRES_PICK_CALL)[0]==0xe8 && memcmp(X4P(PRES_PICK_CALL),pres_pick_bytes,5));
+    pres_pick_uninstall();assert(!memcmp(X4P(PRES_PICK_CALL),pres_pick_bytes,5));
+    pres_refill_uninstall();assert(!memcmp(X4P(PRES_REFILL_CALL),pres_refill_bytes,5));assert(pslot_hook_uninstall());
+    X4P(PRES_UI_ANCHORS+3)[0]^=1;pres_armed=0;pres_pins_checked=0;
+    assert(!pres_arm(1) && !strcmp(pstk_arm_why,"pins_present:8e8450"));X4P(PRES_UI_ANCHORS+3)[0]^=1;
+    X4P(PEYE_SEAT+3)[0]^=1;pres_armed=0;pres_pins_checked=0;
+    assert(!pres_arm(1) && !strcmp(pstk_arm_why,"pins_present:75d110"));X4P(PEYE_SEAT+3)[0]^=1;
+    X4P(PEYE_FPC_POSE+3)[0]^=1;pres_armed=0;pres_pins_checked=0;
+    assert(!pres_arm(1) && !strcmp(pstk_arm_why,"pins_present:d81ec0"));X4P(PEYE_FPC_POSE+3)[0]^=1;
     pres_armed=0;pres_slot=0;pres_pins_checked=0;render_rng_installed=0;pres_fn=saved_pres;
     /* gate.actor on a stock slot's ship, on the real image (its guard hashes X4's lookup). */
     test_pslot_actor();
     /* A changed function names the table and the RVA, from the early check and from the arming. */
     pnat_armed=0;pnat_mode=0;test_pslot_reset();pslot_pins_checked=0;
-    image[PSLOT_TAKE_RVA+3]^=1;
+    X4P(PSLOT_TAKE_RVA+3)[0]^=1;
     assert(!pnat_stock_pins(3u) && !strcmp(pstk_arm_why,"pins_slots:4ed040"));
     assert(!pnat_arm_stock(1,3u) && !strcmp(pstk_arm_why,"pins_slots:4ed040"));
-    image[PSLOT_TAKE_RVA+3]^=1;pslot_pins_checked=0;
-    image[0x8e0250+3]^=1;vps_pins_checked=0;assert(!pnat_stock_pins(3u) && !strcmp(pstk_arm_why,"pins_construct:8e0250"));image[0x8e0250+3]^=1;vps_pins_checked=0;
-    image[0xd898c0+3]^=1;vpl_pins_checked=0;assert(!pnat_stock_pins(3u) && !strcmp(pstk_arm_why,"pins_players:d898c0"));image[0xd898c0+3]^=1;vpl_pins_checked=0;
+    X4P(PSLOT_TAKE_RVA+3)[0]^=1;pslot_pins_checked=0;
+    X4P(0x8e0250+3)[0]^=1;vps_pins_checked=0;assert(!pnat_stock_pins(3u) && !strcmp(pstk_arm_why,"pins_construct:8e0250"));X4P(0x8e0250+3)[0]^=1;vps_pins_checked=0;
+    X4P(0xd898c0+3)[0]^=1;vpl_pins_checked=0;assert(!pnat_stock_pins(3u) && !strcmp(pstk_arm_why,"pins_players:d898c0"));X4P(0xd898c0+3)[0]^=1;vpl_pins_checked=0;
     stats.issued=1;assert(!pnat_arm_stock(1,3u) && !strcmp(pstk_arm_why,"after_first_tick"));stats.issued=0;
     boot_hold_restore();assert(!boot_hold_installed);boot_hold_armed=0;boot_hold_restored=0;boot_hold_stage="off";InterlockedExchange(&boot_hold_active,0);
     printf("pilot stock slots arming order on the pinned image verified (boot hold installed first, named refusals)\n");
@@ -1770,7 +1770,7 @@ static void test_pilot_slots_arming_order(const char *path) {
 static void test_pilot_slots_image(const char *path) {
     FILE *f=fopen(path,"rb");assert(f);IMAGE_DOS_HEADER dos;IMAGE_NT_HEADERS64 nt;IMAGE_SECTION_HEADER sections[32];
     assert(fread(&dos,1,sizeof(dos),f)==sizeof(dos) && dos.e_magic==IMAGE_DOS_SIGNATURE && !fseek(f,dos.e_lfanew,SEEK_SET));
-    assert(fread(&nt,1,sizeof(nt),f)==sizeof(nt) && nt.FileHeader.TimeDateStamp==0x6a1eaded && nt.FileHeader.NumberOfSections<=32);
+    assert(fread(&nt,1,sizeof(nt),f)==sizeof(nt) && x4_select_timestamp(nt.FileHeader.TimeDateStamp) && nt.FileHeader.NumberOfSections<=32);
     unsigned count=nt.FileHeader.NumberOfSections;
     assert(fread(sections,sizeof(*sections),count,f)==count);
     static unsigned char bytes[8192];
@@ -1779,7 +1779,7 @@ static void test_pilot_slots_image(const char *path) {
     assert(test_pnat_file_bytes(f,sections,count,0x9fdef0,3323,bytes) && hash_ok(bytes,3323,"ceea80a071d72ff5c47433884c1e64df2a570913077d631b2775adf989a93e93"));
     {   uint64_t take,release;assert(test_pnat_file_bytes(f,sections,count,0x2b7feb8+8*PSLOT_TAKE,8,bytes));memcpy(&take,bytes,8);
         assert(test_pnat_file_bytes(f,sections,count,0x2b7feb8+8*PSLOT_RELEASE,8,bytes));memcpy(&release,bytes,8);
-        assert(take==0x140000000ULL+PSLOT_TAKE_RVA && release==0x140000000ULL+PSLOT_RELEASE_RVA);}
+        assert(take==0x140000000ULL+x4_rva(PSLOT_TAKE_RVA) && release==0x140000000ULL+x4_rva(PSLOT_RELEASE_RVA));}
     for(unsigned i=0;i<PSLOT_PIN_COUNT;i++) {
         assert(pslot_pin_table[i].size<=sizeof(bytes) && test_pnat_file_bytes(f,sections,count,pslot_pin_table[i].rva,pslot_pin_table[i].size,bytes));
         assert(hash_ok(bytes,pslot_pin_table[i].size,pslot_pin_table[i].sha));
@@ -1798,16 +1798,16 @@ static void test_pilot_slots_image(const char *path) {
         for(unsigned i=0;i<sizeof(entry)/sizeof(*entry);i++)
             assert(test_pnat_file_bytes(f,sections,count,entry[i].rva,entry[i].n,bytes) && !memcmp(bytes,entry[i].b,entry[i].n));
         assert(test_pnat_file_bytes(f,sections,count,0x7103f7u,8,bytes) && bytes[0]==0x44 && bytes[1]==0x0f && bytes[2]==0xb6 && bytes[3]==0x0d);
-        memcpy(&rel,bytes+4,4);assert(0x7103ffu+(unsigned)rel==PVEHK_CONNECTION_FLAGS);
+        memcpy(&rel,bytes+4,4);assert(X4REL(0x7103ffu,rel)==PVEHK_CONNECTION_FLAGS);
         assert(test_pnat_file_bytes(f,sections,count,0x7103ffu,7,bytes) && bytes[0]==0x48 && bytes[1]==0x8d && bytes[2]==0x05);
-        memcpy(&rel,bytes+3,4);assert(0x710406u+(unsigned)rel==PVEHK_CONNECTION_FILTER);
+        memcpy(&rel,bytes+3,4);assert(X4REL(0x710406u,rel)==PVEHK_CONNECTION_FILTER);
         assert(test_pnat_file_bytes(f,sections,count,0x710416u,5,bytes) && bytes[0]==0xe8);
-        memcpy(&rel,bytes+1,4);assert(0x71041bu+(unsigned)rel==PVEHK_CONNECTION_FIND);
+        memcpy(&rel,bytes+1,4);assert(X4REL(0x71041bu,rel)==PVEHK_CONNECTION_FIND);
     }
     /* The call site in one 16-byte block, the only d95180 call; slot 1's controller in rdi, game time in xmm1. */
     assert(((PSLOT_CALL_SITE+4)&~15u)==(PSLOT_CALL_SITE&~15u));
     assert(test_pnat_file_bytes(f,sections,count,PSLOT_CALL_SITE,5,bytes) && !memcmp(bytes,pslot_call_bytes,5));
-    {int32_t rel;memcpy(&rel,bytes+1,4);assert(PSLOT_CALL_SITE+5u+(unsigned)rel==PSLOT_UPDATE_RVA);}
+    {int32_t rel;memcpy(&rel,bytes+1,4);assert(X4REL(PSLOT_CALL_SITE+5u,rel)==PSLOT_UPDATE_RVA);}
     /* 6/7/10: the prologue copies, the skipped global test (cmp [0x2f4b7d8],0; jne) and the continuation's
      * first instruction (the controller's component +0x28, then its +0xd1). */
     for(unsigned i=0;i<3;i++) {
@@ -1817,7 +1817,7 @@ static void test_pilot_slots_image(const char *path) {
         assert(test_pnat_file_bytes(f,sections,count,pslot_branches[i].b,pslot_branches[i].b_len,bytes) &&
                !memcmp(bytes,pslot_branches[i].pb,pslot_branches[i].b_len));
         assert(test_pnat_file_bytes(f,sections,count,b,8,bytes) && bytes[0]==0x48 && bytes[1]==0x83 && bytes[2]==0x3d && !bytes[7]);
-        memcpy(&rel,bytes+3,4);assert(b+8u+(unsigned)rel==0x2f4b7d8u && pslot_branches[i].b==b+8u);
+        memcpy(&rel,bytes+3,4);assert(X4REL(b+8u,rel)==0x2f4b7d8u && pslot_branches[i].b==b+8u);
         unsigned jne=pslot_branches[i].b+pslot_branches[i].b_len;
         assert(test_pnat_file_bytes(f,sections,count,jne,2,bytes) && (bytes[0]==0x75 || (bytes[0]==0x0f && bytes[1]==0x85)));
         assert(test_pnat_file_bytes(f,sections,count,pslot_branches[i].resume,4,bytes) && bytes[0]==0x48 && bytes[1]==0x8b && bytes[3]==0x28);
@@ -1825,7 +1825,7 @@ static void test_pilot_slots_image(const char *path) {
     /* The PlayerController vtable: 71 entries, the wrapped and routed ones where the module expects them. */
     static const unsigned slots[][2]={{6,0xd8a680},{7,0xd8b3e0},{10,0xd8b790},{33,0xd97e80},{34,0xd98e50},{35,0xd9cdb0},{36,0xd98de0},{49,0xd9bf70}};
     assert(test_pnat_file_bytes(f,sections,count,PSLOT_VTABLE,8*(PSLOT_VT_SLOTS+1),bytes));
-    for(unsigned i=0;i<sizeof(slots)/sizeof(*slots);i++) {uint64_t v;memcpy(&v,bytes+8*slots[i][0],8);assert(v==0x140000000ULL+slots[i][1]);}
+    for(unsigned i=0;i<sizeof(slots)/sizeof(*slots);i++) {uint64_t v;memcpy(&v,bytes+8*slots[i][0],8);assert(v==0x140000000ULL+x4_rva(slots[i][1]));}
     for(unsigned i=0;i<PSLOT_VT_SLOTS;i++) {uint64_t v;memcpy(&v,bytes+8*i,8);assert(v>0x140001000ULL && v<0x141c00000ULL);}
     {uint64_t v;memcpy(&v,bytes+8*PSLOT_VT_SLOTS,8);assert(v<0x140001000ULL || v>=0x141c00000ULL);}
     fclose(f);

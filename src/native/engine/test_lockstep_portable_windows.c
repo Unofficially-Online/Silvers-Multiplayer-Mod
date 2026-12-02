@@ -29,13 +29,13 @@ int main(void) {
     assert(portable_native_inverse_record(1000,100) && portable_native_inverse_record(2000,200));
     assert(portable_native_inverse_record(1000,100) && !portable_native_inverse_record(1000,101));
     portable_native_ids[0]=(portable_native_identity){1000,100,object,1,1};
-    *(void**)object=image+0x2b7feb8;*(uint64_t*)(object+8)=100;*(void**)(object+0x60)=macro;
+    *(void**)object=X4P(0x2b7feb8);*(uint64_t*)(object+8)=100;*(void**)(object+0x60)=macro;
     *(void**)(object+0x70)=parent;*(void**)(object+0x200)=nav;*(double*)(object+0x280)=100.0;
     *(void**)(object+0x348)=faction;*(uint64_t*)(parent+8)=200;
-    *(void**)macro=image+0x2ba5430;*(void**)(image+0x2ba5430+18*8)=image+0xefb10;
-    *(void**)(image+0x2b7feb8+0x1620)=image+0x352b10;
+    *(void**)macro=X4P(0x2ba5430);*(void**)(X4P(0x2ba5430)+18*8)=X4P(0xefb10);
+    *(void**)(X4P(0x2b7feb8)+0x1620)=X4P(0x352b10);
     string_set(macro+0x20,"ship_arg_s_fighter_01_a_macro");string_set(faction+0x10,"argon");
-    *(void**)nav=image+0x2c51158;*(void**)(image+0x2c51158+0x30)=image+0xea5a70;
+    *(void**)nav=X4P(0x2c51158);*(void**)(X4P(0x2c51158)+0x30)=X4P(0xea5a70);
     *(void**)(nav+0x28)=object;*(void**)(nav+0x30)=agent+0xad0;*(void**)(nav+0x40)=agent;
     *(void**)(agent+0xef0)=object;
     for(unsigned bank=0;bank<2;bank++) {
@@ -64,7 +64,7 @@ int main(void) {
     *(uint64_t*)(agent+0xad0+0xb0)=999;assert(!actor_read(&b,phase));*(uint64_t*)(agent+0xad0+0xb0)=200;
     *(void**)(nav+0x28)=parent;assert(!actor_read(&b,phase));*(void**)(nav+0x28)=object;
     *(void**)(agent+0xef0)=parent;assert(!actor_read(&b,phase));*(void**)(agent+0xef0)=object;
-    *(void**)(image+0x2c51158+0x30)=image+0xea5a71;assert(!actor_read(&b,phase));*(void**)(image+0x2c51158+0x30)=image+0xea5a70;
+    *(void**)(X4P(0x2c51158)+0x30)=X4P(0xea5a71);assert(!actor_read(&b,phase));*(void**)(X4P(0x2c51158)+0x30)=X4P(0xea5a70);
     *(uint64_t*)(object+0x280)=UINT64_C(0x7ff0000000000000);assert(!actor_read(&b,phase));*(double*)(object+0x280)=100.0;
     string_set(faction+0x10,"xenon");assert(!actor_read(&b,phase));string_set(faction+0x10,"argon");
     faction[0x12]=0;assert(!actor_read(&b,phase));string_set(faction+0x10,"argon");

@@ -40,10 +40,10 @@ static uint64_t ss_tick=UINT64_MAX,ss_frame_calls,ss_frame_drew,ss_frame_draws;
 static ss_fn ss_original_override; /* tests only; NULL runs 0x7c8bc0 */
 static const char *ss_stage="idle";
 static int ss_pins(void) {
-    if(!hash_ok(image+SS_TARGET,SS_BODY,SS_BODY_SHA)) return 0;
+    if(!hash_ok(X4P(SS_TARGET),SS_BODY,SS_BODY_SHA)) return 0;
     for(unsigned i=0;i<SS_VTABLES;i++) {
-        void *slot=NULL;if(!read_local(image+ss_vtables[i]+SS_SLOT,&slot,8)) return 0;
-        if(slot!=(void*)(image+SS_TARGET) && !(ss_installed && ss_swapped[i])) return 0;
+        void *slot=NULL;if(!read_local(X4P(ss_vtables[i])+SS_SLOT,&slot,8)) return 0;
+        if(slot!=(void*)(X4P(SS_TARGET)) && !(ss_installed && ss_swapped[i])) return 0;
     }
     return 1;
 }
@@ -70,18 +70,18 @@ static uintptr_t ss_run(ss_fn original,uint64_t *rng,void *self,void *list,void 
     return result;
 }
 static __attribute__((noinline)) uintptr_t ss_wrapper(void *self,void *list,void *data,uintptr_t flag) {
-    return ss_run(ss_original_override?ss_original_override:(ss_fn)(image+SS_TARGET),actor_all_tls_rng(),self,list,data,flag);
+    return ss_run(ss_original_override?ss_original_override:(ss_fn)(X4P(SS_TARGET)),actor_all_tls_rng(),self,list,data,flag);
 }
 static int ss_owned(void) {
     if(!ss_installed) return 1;
-    for(unsigned i=0;i<SS_VTABLES;i++) if(ss_swapped[i] && *(void*volatile*)(image+ss_vtables[i]+SS_SLOT)!=(void*)ss_wrapper) return 0;
+    for(unsigned i=0;i<SS_VTABLES;i++) if(ss_swapped[i] && *(void*volatile*)(X4P(ss_vtables[i])+SS_SLOT)!=(void*)ss_wrapper) return 0;
     return 1;
 }
 /* Give every slot we hold back; returns 1 when none is left. */
 static int ss_unswap(void) {
     int all=1;
     for(unsigned i=0;i<SS_VTABLES;i++) if(ss_swapped[i]) {
-        if(script_rng_slot_swap(ss_vtables[i]+SS_SLOT,(void*)ss_wrapper,image+SS_TARGET)) ss_swapped[i]=0;else all=0;
+        if(script_rng_slot_swap(ss_vtables[i]+SS_SLOT,(void*)ss_wrapper,X4P(SS_TARGET))) ss_swapped[i]=0;else all=0;
     }
     return all;
 }
@@ -93,7 +93,7 @@ static int ss_arm(int mode) {
     ss_calls=ss_drew=ss_draws=ss_unknown=ss_foreign=ss_counter=ss_failures=0;ss_tick=UINT64_MAX;ss_frame_calls=ss_frame_drew=ss_frame_draws=0;
     ss_mode=mode;InterlockedExchange(&ss_active,1);ss_installed=1;
     for(unsigned i=0;i<SS_VTABLES;i++) {
-        if(!script_rng_slot_swap(ss_vtables[i]+SS_SLOT,image+SS_TARGET,(void*)ss_wrapper)) {
+        if(!script_rng_slot_swap(ss_vtables[i]+SS_SLOT,X4P(SS_TARGET),(void*)ss_wrapper)) {
             InterlockedExchange(&ss_active,0);ss_unswap();ss_installed=0;ss_stage="slot";return 0;
         }
         ss_swapped[i]=1;

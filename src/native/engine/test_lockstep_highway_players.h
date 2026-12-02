@@ -120,7 +120,7 @@ static void test_highway_players(void) {
 static void test_highway_players_image(const char *path) {
     FILE *f=fopen(path,"rb");assert(f);IMAGE_DOS_HEADER dos;IMAGE_NT_HEADERS64 nt;IMAGE_SECTION_HEADER sections[32];
     assert(fread(&dos,1,sizeof(dos),f)==sizeof(dos) && dos.e_magic==IMAGE_DOS_SIGNATURE && !fseek(f,dos.e_lfanew,SEEK_SET));
-    assert(fread(&nt,1,sizeof(nt),f)==sizeof(nt) && nt.FileHeader.TimeDateStamp==0x6a1eaded && nt.FileHeader.NumberOfSections<=32);
+    assert(fread(&nt,1,sizeof(nt),f)==sizeof(nt) && x4_select_timestamp(nt.FileHeader.TimeDateStamp) && nt.FileHeader.NumberOfSections<=32);
     unsigned count=nt.FileHeader.NumberOfSections;
     assert(fread(sections,sizeof(*sections),count,f)==count);
     static unsigned char bytes[0x200];
@@ -131,7 +131,7 @@ static void test_highway_players_image(const char *path) {
         assert(s->block<=s->site && s->site+5<=s->block+s->block_size && s->block_size<=sizeof(bytes));
         assert(test_pnat_file_bytes(f,sections,count,s->block,s->block_size,bytes) && hash_ok(bytes,s->block_size,s->block_sha));
         int32_t r;const unsigned char *call=bytes+(s->site-s->block);memcpy(&r,call+1,4);
-        assert(call[0]==0xe8 && (unsigned)(s->site+5)+(unsigned)r==s->target);
+        assert(call[0]==0xe8 && X4REL((unsigned)(s->site+5),r)==s->target);
     }
     /* the context registers: each is set from the function's this (or the ship / ID) before the call, and the compare after */
     static const struct {unsigned rva;unsigned char size,code[8];} sites[]={

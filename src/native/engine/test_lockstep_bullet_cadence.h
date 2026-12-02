@@ -49,9 +49,9 @@ static void test_bullet_cadence(void) {
     assert(!bullet_cadence_arm(BULLET_CADENCE_OFF) && !bullet_cadence_arm(3));
     int saved_bullet=bullet_installed;bullet_installed=0;
     assert(!bullet_cadence_arm(BULLET_CADENCE_EVERY) && !strcmp(bullet_cadence_stage,"bullet_module"));
-    bullet_installed=3;for(unsigned i=0;i<2;i++) *(void**)(image+bullet_entries[i])=bullet_wrapper(i);
+    bullet_installed=3;for(unsigned i=0;i<2;i++) *(void**)(X4P(bullet_entries[i]))=bullet_wrapper(i);
     uint16_t original=BULLET_CADENCE_ORIGINAL,patched=BULLET_CADENCE_PATCHED,foreign=0x9090;
-    memcpy(image+BULLET_CADENCE_SITE,&original,2);
+    memcpy(X4P(BULLET_CADENCE_SITE),&original,2);
     assert(!bullet_cadence_arm(BULLET_CADENCE_OBSERVE) && !strcmp(bullet_cadence_stage,"pins") && !bullet_cadence_installed);
     assert(bullet_cadence_site()==BULLET_CADENCE_ORIGINAL);
     /* The site rewrite is a 16-bit CAS in both directions; a foreign value stays. */
@@ -59,24 +59,24 @@ static void test_bullet_cadence(void) {
     assert(!bullet_cadence_swap(BULLET_CADENCE_ORIGINAL,BULLET_CADENCE_PATCHED) && bullet_cadence_site()==BULLET_CADENCE_PATCHED);
     bullet_cadence_installed=bullet_cadence_patched=1;bullet_cadence_mode=BULLET_CADENCE_EVERY;bullet_cadence_active=1;
     assert(bullet_cadence_owned());
-    memcpy(image+BULLET_CADENCE_SITE,&foreign,2);assert(!bullet_cadence_owned());
+    memcpy(X4P(BULLET_CADENCE_SITE),&foreign,2);assert(!bullet_cadence_owned());
     assert(!bullet_cadence_check() && !strcmp(bullet_cadence_stage,"site_changed") && bullet_cadence_failures==1);
-    memcpy(image+BULLET_CADENCE_SITE,&patched,2);assert(!bullet_cadence_check()); /* a counted failure stays */
+    memcpy(X4P(BULLET_CADENCE_SITE),&patched,2);assert(!bullet_cadence_check()); /* a counted failure stays */
     bullet_cadence_failures=0;assert(!bullet_cadence_check() && !strcmp(bullet_cadence_stage,"block_changed")); /* zero image: unpinned */
-    memcpy(image+BULLET_CADENCE_SITE,&foreign,2);bullet_cadence_restore();
+    memcpy(X4P(BULLET_CADENCE_SITE),&foreign,2);bullet_cadence_restore();
     assert(!bullet_cadence_active && bullet_cadence_installed && !bullet_cadence_restored && bullet_cadence_site()==0x9090);
-    memcpy(image+BULLET_CADENCE_SITE,&patched,2);bullet_cadence_restore();
+    memcpy(X4P(BULLET_CADENCE_SITE),&patched,2);bullet_cadence_restore();
     assert(bullet_cadence_restored && !bullet_cadence_installed && !bullet_cadence_patched && bullet_cadence_site()==BULLET_CADENCE_ORIGINAL);
     /* finish() restores the site; a foreign site keeps stats.restored at 0. */
-    memcpy(image+BULLET_CADENCE_SITE,&patched,2);bullet_cadence_installed=bullet_cadence_patched=1;bullet_cadence_active=1;bullet_cadence_restored=0;
+    memcpy(X4P(BULLET_CADENCE_SITE),&patched,2);bullet_cadence_installed=bullet_cadence_patched=1;bullet_cadence_active=1;bullet_cadence_restored=0;
     uint32_t saved_reason=stats.reason;stats.active=1;stats.restored=1;finish(94);
     assert(stats.reason==94 && !stats.active && stats.restored==1 && !bullet_cadence_installed && bullet_cadence_restored &&
            bullet_cadence_site()==BULLET_CADENCE_ORIGINAL);
-    memcpy(image+BULLET_CADENCE_SITE,&foreign,2);bullet_cadence_installed=bullet_cadence_patched=1;bullet_cadence_active=1;bullet_cadence_restored=0;
+    memcpy(X4P(BULLET_CADENCE_SITE),&foreign,2);bullet_cadence_installed=bullet_cadence_patched=1;bullet_cadence_active=1;bullet_cadence_restored=0;
     stats.active=1;stats.restored=1;finish(94);
     assert(!stats.restored && bullet_cadence_installed && !bullet_cadence_restored && bullet_cadence_site()==0x9090);
     /* Observe never writes the site; restore just disarms. */
-    memcpy(image+BULLET_CADENCE_SITE,&original,2);bullet_cadence_patched=0;bullet_cadence_mode=BULLET_CADENCE_OBSERVE;
+    memcpy(X4P(BULLET_CADENCE_SITE),&original,2);bullet_cadence_patched=0;bullet_cadence_mode=BULLET_CADENCE_OBSERVE;
     assert(bullet_cadence_owned());bullet_cadence_restore();
     assert(bullet_cadence_restored && !bullet_cadence_installed && bullet_cadence_site()==BULLET_CADENCE_ORIGINAL);
     /* Status stays bounded at the widest values. */
@@ -88,7 +88,7 @@ static void test_bullet_cadence(void) {
     bullet_cadence_failures=INT64_MAX;bullet_cadence_stage="foreign_module";bullet_cadence_mode=BULLET_CADENCE_OBSERVE;
     n=bullet_cadence_status(status,sizeof(status));
     assert(n>0 && n+strlen("[X4LAN] NATIVE_GATE BULLET_CADENCE tick=18446744073709551615 \n")<2048);
-    memset(image+BULLET_CADENCE_SITE,0,2);for(unsigned i=0;i<2;i++) memset(image+bullet_entries[i],0,8);
+    memset(X4P(BULLET_CADENCE_SITE),0,2);for(unsigned i=0;i<2;i++) memset(X4P(bullet_entries[i]),0,8);
     bullet_installed=saved_bullet;test_bc_reset();
     stats.issued=saved_issued;ui_thread=saved_ui;stats.active=saved_active;stats.reason=saved_reason;stats.restored=0;
     /* bullet_hold (a joiner between its load and its admission): the wrapper returns before X4's Move, counted (synthetic: no engine function is behind it here) */
@@ -107,7 +107,7 @@ static void test_bullet_cadence_native_image(const char *path) {
         assert(section.VirtualAddress<=nt.OptionalHeader.SizeOfImage && section.SizeOfRawData<=nt.OptionalHeader.SizeOfImage-section.VirtualAddress);
         if(section.SizeOfRawData) {
             assert(!fseek(file,section.PointerToRawData,SEEK_SET));
-            assert(fread(image+section.VirtualAddress,1,section.SizeOfRawData,file)==section.SizeOfRawData);
+            assert(fread((image+section.VirtualAddress),1,section.SizeOfRawData,file)==section.SizeOfRawData);
         }
         assert(!fseek(file,next,SEEK_SET));
     }
@@ -117,37 +117,37 @@ static void test_bullet_cadence_native_image(const char *path) {
      * the store, the camera distance call and its 5 km threshold, the thread-RNG
      * interval (0.1 s + FloatState(TLS word, 0.1)) and the last/next test stores. */
     int32_t rel;
-    assert(image[BULLET_CADENCE_SITE]==0x75 && BULLET_CADENCE_SITE+2+image[BULLET_CADENCE_SITE+1]==0xd50449u);
-    assert(!memcmp(image+0xd50408,"\x42\xf7\x84\x30\x1c\x01\x00\x00\x00\x00\x04\x00",12));
-    assert(image[0xd50419]==0xe8);memcpy(&rel,image+0xd5041a,4);assert(0xd5041e+rel==0x3e40a0);
-    memcpy(&rel,image+0xd50421,4);float limit;memcpy(&limit,image+0xd50425+rel,4);assert(limit==25000000.0f);
-    assert(image[0xd50425]==0x72 && 0xd50427+image[0xd50426]==0xd50449u);
-    memcpy(&rel,image+0xd50431,4);float spread;memcpy(&spread,image+0xd50435+rel,4);assert(spread==0.1f);
-    assert(image[0xd50435]==0xe8);memcpy(&rel,image+0xd50436,4);assert(0xd5043a+rel==0x14ddc90);
-    memcpy(&rel,image+0xd50445,4);double base;memcpy(&base,image+0xd50449+rel,8);assert(base==0.1);
-    assert(!memcmp(image+0xd50460,"\x49\x89\x86\x68\x02\x00\x00",7) && !memcmp(image+0xd50476,"\xf2\x41\x0f\x11\xb6\x70\x02\x00\x00",9));
+    assert(X4P(BULLET_CADENCE_SITE)[0]==0x75 && BULLET_CADENCE_SITE+2+X4P(BULLET_CADENCE_SITE+1)[0]==0xd50449u);
+    assert(!memcmp(X4P(0xd50408),"\x42\xf7\x84\x30\x1c\x01\x00\x00\x00\x00\x04\x00",12));
+    assert(X4P(0xd50419)[0]==0xe8);memcpy(&rel,X4P(0xd5041a),4);assert(X4REL(0xd5041e,rel)==0x3e40a0);
+    memcpy(&rel,X4P(0xd50421),4);float limit;memcpy(&limit,X4P(0xd50425)+rel,4);assert(limit==25000000.0f);
+    assert(X4P(0xd50425)[0]==0x72 && 0xd50427+X4P(0xd50426)[0]==0xd50449u);
+    memcpy(&rel,X4P(0xd50431),4);float spread;memcpy(&spread,X4P(0xd50435)+rel,4);assert(spread==0.1f);
+    assert(X4P(0xd50435)[0]==0xe8);memcpy(&rel,X4P(0xd50436),4);assert(X4REL(0xd5043a,rel)==0x14ddc90);
+    memcpy(&rel,X4P(0xd50445),4);double base;memcpy(&base,X4P(0xd50449)+rel,8);assert(base==0.1);
+    assert(!memcmp(X4P(0xd50460),"\x49\x89\x86\x68\x02\x00\x00",7) && !memcmp(X4P(0xd50476),"\xf2\x41\x0f\x11\xb6\x70\x02\x00\x00",9));
     /* GetCachedDistanceSqToCamera: the cutscene camera (+0xb0) when set, else g_Universe+0x3d0. */
-    memcpy(&rel,image+0x3e40a7,4);assert(0x3e40ab+rel==BULLET_CADENCE_CUTSCENE && !memcmp(image+0x3e40b0,"\x48\x8b\x92\xb0\x00\x00\x00",7));
-    memcpy(&rel,image+0x3e40bf,4);assert(0x3e40c3+rel==0x3d198f8 && !memcmp(image+0x3e40c8,"\x48\x8b\x92\xd0\x03\x00\x00",7));
+    memcpy(&rel,X4P(0x3e40a7),4);assert(X4REL(0x3e40ab,rel)==BULLET_CADENCE_CUTSCENE && !memcmp(X4P(0x3e40b0),"\x48\x8b\x92\xb0\x00\x00\x00",7));
+    memcpy(&rel,X4P(0x3e40bf),4);assert(X4REL(0x3e40c3,rel)==0x3d198f8 && !memcmp(X4P(0x3e40c8),"\x48\x8b\x92\xd0\x03\x00\x00",7));
     /* Tampering anywhere in the block or the entry refuses; the patched jmp is accepted. */
     const unsigned tamper[]={BULLET_CADENCE_BLOCK,0xd50410,BULLET_CADENCE_SITE,BULLET_CADENCE_SITE+1,0xd50430,BULLET_CADENCE_BLOCK+BULLET_CADENCE_BLOCK_SIZE-1,0xd4f25f};
-    for(unsigned i=0;i<sizeof(tamper)/sizeof(*tamper);i++) {image[tamper[i]]^=1;assert(!bullet_cadence_pins());image[tamper[i]]^=1;}
-    image[BULLET_CADENCE_SITE]=0xeb;assert(bullet_cadence_block_ok() && bullet_cadence_pins());image[BULLET_CADENCE_SITE]=0x75;
+    for(unsigned i=0;i<sizeof(tamper)/sizeof(*tamper);i++) {X4P(tamper[i])[0]^=1;assert(!bullet_cadence_pins());X4P(tamper[i])[0]^=1;}
+    X4P(BULLET_CADENCE_SITE)[0]=0xeb;assert(bullet_cadence_block_ok() && bullet_cadence_pins());X4P(BULLET_CADENCE_SITE)[0]=0x75;
     /* A full arm/check/restore cycle on the mapped image. */
     uint64_t saved_issued=stats.issued;DWORD saved_ui=ui_thread;uint32_t saved_active=stats.active;int saved_bullet=bullet_installed;
-    void *saved_entries[2];for(unsigned i=0;i<2;i++) {memcpy(&saved_entries[i],image+bullet_entries[i],8);*(void**)(image+bullet_entries[i])=bullet_wrapper(i);}
+    void *saved_entries[2];for(unsigned i=0;i<2;i++) {memcpy(&saved_entries[i],X4P(bullet_entries[i]),8);*(void**)(X4P(bullet_entries[i]))=bullet_wrapper(i);}
     test_bc_reset();stats.active=1;stats.issued=0;ui_thread=GetCurrentThreadId();bullet_installed=3;
     assert(bullet_cadence_arm(BULLET_CADENCE_EVERY) && bullet_cadence_installed && bullet_cadence_patched && bullet_cadence_active);
-    assert(bullet_cadence_site()==BULLET_CADENCE_PATCHED && image[BULLET_CADENCE_SITE+1]==0x33 && bullet_cadence_check());
+    assert(bullet_cadence_site()==BULLET_CADENCE_PATCHED && X4P(BULLET_CADENCE_SITE+1)[0]==0x33 && bullet_cadence_check());
     assert(bullet_cadence_arm(BULLET_CADENCE_EVERY) && !bullet_cadence_arm(BULLET_CADENCE_OBSERVE)); /* identical rerun only */
-    image[0xd50430]^=1;assert(!bullet_cadence_check() && !strcmp(bullet_cadence_stage,"block_changed"));image[0xd50430]^=1;
+    X4P(0xd50430)[0]^=1;assert(!bullet_cadence_check() && !strcmp(bullet_cadence_stage,"block_changed"));X4P(0xd50430)[0]^=1;
     bullet_cadence_failures=0;assert(bullet_cadence_check());
     bullet_cadence_restore();assert(bullet_cadence_restored && !bullet_cadence_installed && bullet_cadence_site()==BULLET_CADENCE_ORIGINAL && bullet_cadence_pins());
     test_bc_reset();assert(bullet_cadence_arm(BULLET_CADENCE_OBSERVE) && !bullet_cadence_patched && bullet_cadence_site()==BULLET_CADENCE_ORIGINAL && bullet_cadence_check());
     bullet_cadence_restore();assert(bullet_cadence_restored && bullet_cadence_site()==BULLET_CADENCE_ORIGINAL);
-    test_bc_reset();image[BULLET_CADENCE_SITE]=0xeb;assert(!bullet_cadence_arm(BULLET_CADENCE_EVERY) && !strcmp(bullet_cadence_stage,"site"));
-    image[BULLET_CADENCE_SITE]=0x75;test_bc_reset();
-    for(unsigned i=0;i<2;i++) memcpy(image+bullet_entries[i],&saved_entries[i],8);
+    test_bc_reset();X4P(BULLET_CADENCE_SITE)[0]=0xeb;assert(!bullet_cadence_arm(BULLET_CADENCE_EVERY) && !strcmp(bullet_cadence_stage,"site"));
+    X4P(BULLET_CADENCE_SITE)[0]=0x75;test_bc_reset();
+    for(unsigned i=0;i<2;i++) memcpy(X4P(bullet_entries[i]),&saved_entries[i],8);
     bullet_installed=saved_bullet;stats.issued=saved_issued;ui_thread=saved_ui;stats.active=saved_active;
     assert(VirtualFree(image,0,MEM_RELEASE));image=prior;
     puts("bullet cadence native pins, scheduling semantics, tamper refusals and arm/restore cycle verified");

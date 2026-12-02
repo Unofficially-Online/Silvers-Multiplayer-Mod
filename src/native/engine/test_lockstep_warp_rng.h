@@ -198,7 +198,7 @@ static void test_warp_rng(void) {
     DWORD saved_main=main_thread;LONG saved_open=path_pass_open;
     wr_mode=WR_OBSERVE;stats.issued=1789;ui_thread=GetCurrentThreadId()+1;main_thread=GetCurrentThreadId()+2;path_pass_open=1;
     static unsigned char posted[0x40],zone[0x40];*(uint64_t*)(zone+8)=0x7a0777;
-    assert(wr_construct_run(test_wr_ctor,(uintptr_t)image+0xe912ee,posted,zone,NULL,NULL,1,0)==posted && wr_constructed==1);
+    assert(wr_construct_run(test_wr_ctor,(uintptr_t)X4P(0xe912ee),posted,zone,NULL,NULL,1,0)==posted && wr_constructed==1);
     assert(test_wr_ctor_seen[0]==posted && test_wr_ctor_seen[1]==zone && test_wr_ctor_flags[0]==1 && !test_wr_ctor_flags[1]);
     ui_thread=GetCurrentThreadId();stats.issued=1790;LONG64 before=wr_rows;
     test_wr_guarded(&word,posted,ship,&thrown);assert(wr_rows==before+1 && wr_attributed==1);
@@ -206,16 +206,16 @@ static void test_warp_rng(void) {
            strstr(row," site=e912ee thread=pass posted=1789 zone=00000000007a0777"));
     test_wr_guarded(&word,posted,ship,&thrown);assert(wr_attributed==1 && wr_row((uint64_t)(wr_rows-1),row,sizeof(row))>0 && strstr(row," site=0 thread=none posted=0 "));
     /* Thread classes; outside the image; another event in the same slot; not armed. */
-    wr_construct_run(test_wr_ctor,(uintptr_t)image+0x36ad22,posted,zone,NULL,NULL,0,0);
+    wr_construct_run(test_wr_ctor,(uintptr_t)X4P(0x36ad22),posted,zone,NULL,NULL,0,0);
     wr_poster_t p=wr_take_poster(posted);assert(p.site==0x36ad22 && p.thread==PATH_THREAD_MOVEWORKER && p.tick==1790);
     ui_thread=GetCurrentThreadId()+1;main_thread=GetCurrentThreadId();wr_construct_run(test_wr_ctor,0x10,posted,zone,NULL,NULL,0,0);
     p=wr_take_poster(posted);assert(p.site==0xffffffffu && p.thread==PATH_THREAD_MAIN);
-    main_thread=GetCurrentThreadId()+2;path_pass_open=0;wr_construct_run(test_wr_ctor,(uintptr_t)image+0x5cf1cb,posted,zone,NULL,NULL,0,0);
+    main_thread=GetCurrentThreadId()+2;path_pass_open=0;wr_construct_run(test_wr_ctor,(uintptr_t)X4P(0x5cf1cb),posted,zone,NULL,NULL,0,0);
     p=wr_take_poster(posted);assert(p.site==0x5cf1cb && p.thread==PATH_THREAD_OTHER);
     assert(!wr_take_poster(posted).event && !wr_take_poster(NULL).event);
-    wr_construct_run(test_wr_ctor,(uintptr_t)image+0xe9116b,posted,zone,NULL,NULL,0,0);
+    wr_construct_run(test_wr_ctor,(uintptr_t)X4P(0xe9116b),posted,zone,NULL,NULL,0,0);
     unsigned slot=wr_poster_slot(posted);wr_posters[slot].event^=8;assert(!wr_take_poster(posted).event);memset(&wr_posters[slot],0,sizeof(wr_posters[slot]));
-    wr_active=0;LONG64 constructed=wr_constructed;wr_construct_run(test_wr_ctor,(uintptr_t)image+0xe9116b,posted,zone,NULL,NULL,0,0);
+    wr_active=0;LONG64 constructed=wr_constructed;wr_construct_run(test_wr_ctor,(uintptr_t)X4P(0xe9116b),posted,zone,NULL,NULL,0,0);
     assert(wr_constructed==constructed && !wr_take_poster(posted).event);wr_active=1;
     ui_thread=GetCurrentThreadId();main_thread=saved_main;path_pass_open=saved_open;wr_mode=WR_SPLIT;
     test_wr_ctor_abi();wr_active=1;
@@ -229,14 +229,14 @@ static void test_warp_rng(void) {
     world_identity_installed=0;assert(!wr_arm(WR_SPLIT) && !strcmp(wr_stage,"needs"));world_identity_installed=1;
     assert(!wr_arm(WR_SPLIT) && !strcmp(wr_stage,"pins") && !wr_installed && !wr_active);
     /* Ownership and restore on a hand-set entry. */
-    void *saved_entry;memcpy(&saved_entry,image+WR_ENTRY,8);
-    *(void**)(image+WR_ENTRY)=(void*)wr_dispatch;wr_installed=1;wr_mode=WR_SPLIT;wr_active=1;assert(wr_owned() && wr_arm(WR_SPLIT) && !wr_arm(WR_OBSERVE));
-    *(void**)(image+WR_ENTRY)=(void*)test_wr_original;assert(!wr_owned() && !wr_check() && !strcmp(wr_stage,"entry_changed"));
-    wr_failures=0;wr_restore();assert(wr_installed && !wr_restored && !wr_active && *(void**)(image+WR_ENTRY)==(void*)test_wr_original);
-    *(void**)(image+WR_ENTRY)=(void*)wr_dispatch;wr_restore();assert(!wr_installed && wr_restored && *(void**)(image+WR_ENTRY)==image+WR_DISPATCH);
+    void *saved_entry;memcpy(&saved_entry,X4P(WR_ENTRY),8);
+    *(void**)(X4P(WR_ENTRY))=(void*)wr_dispatch;wr_installed=1;wr_mode=WR_SPLIT;wr_active=1;assert(wr_owned() && wr_arm(WR_SPLIT) && !wr_arm(WR_OBSERVE));
+    *(void**)(X4P(WR_ENTRY))=(void*)test_wr_original;assert(!wr_owned() && !wr_check() && !strcmp(wr_stage,"entry_changed"));
+    wr_failures=0;wr_restore();assert(wr_installed && !wr_restored && !wr_active && *(void**)(X4P(WR_ENTRY))==(void*)test_wr_original);
+    *(void**)(X4P(WR_ENTRY))=(void*)wr_dispatch;wr_restore();assert(!wr_installed && wr_restored && *(void**)(X4P(WR_ENTRY))==X4P(WR_DISPATCH));
     /* finish() gives the entry back. */
-    *(void**)(image+WR_ENTRY)=(void*)wr_dispatch;wr_installed=1;wr_active=1;wr_restored=0;uint32_t saved_reason=stats.reason;stats.active=1;stats.restored=1;
-    finish(WR_STOP_REASON);assert(stats.reason==WR_STOP_REASON && !wr_installed && wr_restored && *(void**)(image+WR_ENTRY)==image+WR_DISPATCH);
+    *(void**)(X4P(WR_ENTRY))=(void*)wr_dispatch;wr_installed=1;wr_active=1;wr_restored=0;uint32_t saved_reason=stats.reason;stats.active=1;stats.restored=1;
+    finish(WR_STOP_REASON);assert(stats.reason==WR_STOP_REASON && !wr_installed && wr_restored && *(void**)(X4P(WR_ENTRY))==X4P(WR_DISPATCH));
     /* Status and rows at the widest values. */
     wr_mode=WR_OBSERVE;wr_installed=1;wr_calls=wr_failures=wr_rows=wr_watches=wr_framed=INT64_MAX;wr_frame_ok=1;
     wr_admitted=wr_keyed=wr_unmapped=wr_foreign=wr_outside=wr_full=wr_drew=wr_draws=wr_unknown=UINT64_MAX;wr_stage="block_changed";
@@ -244,7 +244,7 @@ static void test_warp_rng(void) {
     wr_rows=1;wr_ring[0]=(wr_row_t){UINT64_MAX,UINT64_MAX,UINT64_MAX,UINT64_MAX,UINT64_MAX,UINT32_MAX,UINT32_MAX,WORLD_KEY_CREATED,255,1,1,UINT64_MAX,UINT64_MAX,
         UINT64_MAX,UINT64_MAX,UINT32_MAX,PATH_THREAD_MOVEWORKER,WR_ROW_WARP,0};
     n=wr_row(0,row,sizeof(row));assert(n>0 && n+strlen("[X4LAN] NATIVE_GATE WARP_RNG_ROW \n")<384);
-    memcpy(image+WR_ENTRY,&saved_entry,8);test_wr_reset();memset(wr_ring,0,sizeof(wr_ring));
+    memcpy(X4P(WR_ENTRY),&saved_entry,8);test_wr_reset();memset(wr_ring,0,sizeof(wr_ring));
     VirtualFree(world_identities,0,MEM_RELEASE);world_identities=prior;world_identity_count=prior_count;world_identity_sealed=prior_sealed;
     world_identity_installed=saved_installed;
     stats.issued=saved_issued;ui_thread=saved_ui;stats.active=saved_active;boot_mode=saved_boot;boot_phase=saved_phase;
@@ -263,51 +263,51 @@ static void test_warp_rng_native_image(const char *path) {
         assert(section.VirtualAddress<=nt.OptionalHeader.SizeOfImage && section.SizeOfRawData<=nt.OptionalHeader.SizeOfImage-section.VirtualAddress);
         if(section.SizeOfRawData) {
             assert(!fseek(file,section.PointerToRawData,SEEK_SET));
-            assert(fread(image+section.VirtualAddress,1,section.SizeOfRawData,file)==section.SizeOfRawData);
+            assert(fread((image+section.VirtualAddress),1,section.SizeOfRawData,file)==section.SizeOfRawData);
         }
         assert(!fseek(file,next,SEEK_SET));
     }
     fclose(file);
     uint64_t base=nt.OptionalHeader.ImageBase;
     /* The file holds preferred-base pointers: slot 2 of the vtable whose locator names U::WarpEvent. */
-    assert(*(uint64_t*)(image+WR_ENTRY)==base+WR_DISPATCH && WR_ENTRY-0x2baa8c0u==2u*8u);
-    uint64_t locator=*(uint64_t*)(image+0x2baa8c0u-8u)-base;uint32_t type=*(uint32_t*)(image+locator+12);
-    assert(!strcmp((const char*)image+type+16,".?AVWarpEvent@U@@"));
-    *(void**)(image+WR_ENTRY)=image+WR_DISPATCH;assert(wr_pins());
+    assert(*(uint64_t*)(X4P(WR_ENTRY))==base+WR_DISPATCH && WR_ENTRY-0x2baa8c0u==2u*8u);
+    uint64_t locator=*(uint64_t*)(X4P(0x2baa8c0u)-8u)-base;uint32_t type=*(uint32_t*)(X4P(locator)+12);
+    assert(!strcmp((const char*)X4P(type)+16,".?AVWarpEvent@U@@"));
+    *(void**)(X4P(WR_ENTRY))=X4P(WR_DISPATCH);assert(wr_pins());
     /* Dispatch: target space ID +0x18, record +0x28, then the listener's slot 23 (+0xb8) by call rbp. */
-    assert(!memcmp(image+0x9aa2c9,"\x4c\x8b\x69\x20\x48\x8b\x51\x18",8) && !memcmp(image+0x9aa2d8,"\x48\x8b\xa8\xb8\x00\x00\x00",7) &&
-           !memcmp(image+0x9aa333,"\xff\xd5",2));
+    assert(!memcmp(X4P(0x9aa2c9),"\x4c\x8b\x69\x20\x48\x8b\x51\x18",8) && !memcmp(X4P(0x9aa2d8),"\x48\x8b\xa8\xb8\x00\x00\x00",7) &&
+           !memcmp(X4P(0x9aa333),"\xff\xd5",2));
     /* OnWarpEvent: the safe-position search with the TLS game time (TLS+0x300), then Space::AddChild. */
-    assert(!memcmp(image+0x6cf9c3,"\xb8\x00\x03\x00\x00",5) && !memcmp(image+0x6cf9d6,"\xf2\x0f\x10\x04\x30",5));
-    assert(image[0x6cfa46]==0xe8 && 0x6cfa4b+*(int32_t*)(image+0x6cfa47)==0x835b80 && image[0x6cfb06]==0xe8 && 0x6cfb0b+*(int32_t*)(image+0x6cfb07)==0x83a8e0);
+    assert(!memcmp(X4P(0x6cf9c3),"\xb8\x00\x03\x00\x00",5) && !memcmp(X4P(0x6cf9d6),"\xf2\x0f\x10\x04\x30",5));
+    assert(X4P(0x6cfa46)[0]==0xe8 && X4REL(0x6cfa4b,*(int32_t*)(X4P(0x6cfa47)))==0x835b80 && X4P(0x6cfb06)[0]==0xe8 && X4REL(0x6cfb0b,*(int32_t*)(X4P(0x6cfb07)))==0x83a8e0);
     /* The search: no direction given (+0x140 null) -> two FloatState draws on TLS+0x318 (mov ebx,0x318; add rbx,r12). */
-    assert(!memcmp(image+0x837003,"\x48\x8b\x85\x40\x01\x00\x00\x48\x85\xc0",10) && !memcmp(image+0x8370b1,"\xbb\x18\x03\x00\x00\x49\x03\xdc\x48\x8b\xcb",11));
-    assert(image[0x8370bc]==0xe8 && 0x8370c1+*(int32_t*)(image+0x8370bd)==0x14ddc90 && image[0x8370d0]==0xe8 && 0x8370d5+*(int32_t*)(image+0x8370d1)==0x14ddc90);
+    assert(!memcmp(X4P(0x837003),"\x48\x8b\x85\x40\x01\x00\x00\x48\x85\xc0",10) && !memcmp(X4P(0x8370b1),"\xbb\x18\x03\x00\x00\x49\x03\xdc\x48\x8b\xcb",11));
+    assert(X4P(0x8370bc)[0]==0xe8 && X4REL(0x8370c1,*(int32_t*)(X4P(0x8370bd)))==0x14ddc90 && X4P(0x8370d0)[0]==0xe8 && X4REL(0x8370d5,*(int32_t*)(X4P(0x8370d1)))==0x14ddc90);
     /* The constructor: WarpEvent's vtable, +0x18 = the target's ID (or 0); the out-of-line callers. */
-    assert(hash_ok(image+WR_CTOR,WR_CTOR_SIZE,WR_CTOR_SHA) && !memcmp(image+WR_CTOR,"\x48\x89\x5c\x24\x18",5));
-    assert(!memcmp(image+0x9a9d2c,"\x48\x8d\x05",3) && 0x9a9d33+*(int32_t*)(image+0x9a9d2f)==0x2baa8c0 && !memcmp(image+0x9a9d44,"\x48\x89\x41\x18",4));
+    assert(hash_ok(X4P(WR_CTOR),WR_CTOR_SIZE,WR_CTOR_SHA) && !memcmp(X4P(WR_CTOR),"\x48\x89\x5c\x24\x18",5));
+    assert(!memcmp(X4P(0x9a9d2c),"\x48\x8d\x05",3) && X4REL(0x9a9d33,*(int32_t*)(X4P(0x9a9d2f)))==0x2baa8c0 && !memcmp(X4P(0x9a9d44),"\x48\x89\x41\x18",4));
     {const unsigned calls[6]={0xe90baa,0xe91166,0xe912e9,0xe914f8,0x36ad1d,0x5cf1c6};
-     for(unsigned i=0;i<6;i++) assert(image[calls[i]]==0xe8 && calls[i]+5+*(int32_t*)(image+calls[i]+1)==WR_CTOR);}
-    image[WR_CTOR+0x40]^=1;assert(!wr_pins());image[WR_CTOR+0x40]^=1;
-    image[WR_DISPATCH+0x40]^=1;assert(!wr_pins());image[WR_DISPATCH+0x40]^=1;
-    image[WR_PLACE+0x80]^=1;assert(!wr_pins());image[WR_PLACE+0x80]^=1;
-    image[WR_DIRECTION+0xd0]^=1;assert(!wr_pins());image[WR_DIRECTION+0xd0]^=1;
+     for(unsigned i=0;i<6;i++) assert(X4P(calls[i])[0]==0xe8 && calls[i]+5+*(int32_t*)(X4P(calls[i])+1)==WR_CTOR);}
+    X4P(WR_CTOR+0x40)[0]^=1;assert(!wr_pins());X4P(WR_CTOR+0x40)[0]^=1;
+    X4P(WR_DISPATCH+0x40)[0]^=1;assert(!wr_pins());X4P(WR_DISPATCH+0x40)[0]^=1;
+    X4P(WR_PLACE+0x80)[0]^=1;assert(!wr_pins());X4P(WR_PLACE+0x80)[0]^=1;
+    X4P(WR_DIRECTION+0xd0)[0]^=1;assert(!wr_pins());X4P(WR_DIRECTION+0xd0)[0]^=1;
     uint64_t saved_issued=stats.issued;DWORD saved_ui=ui_thread;uint32_t saved_active=stats.active;int saved_boot=boot_mode,saved_phase=boot_phase;
     int saved_installed=world_identity_installed;
     test_wr_reset();stats.active=1;boot_mode=1;boot_phase=0;stats.issued=0;ui_thread=GetCurrentThreadId();world_identity_installed=1;
     unsigned char *prior_thunk=thunk;thunk=NULL;assert(!wr_arm(WR_SPLIT) && !strcmp(wr_stage,"ctor") && !wr_ctor_installed);
-    thunk=make_thunk();assert(thunk && thunk_slot_ready(WR_CTOR_THUNK));unsigned char native_ctor[8];memcpy(native_ctor,image+WR_CTOR,8);
-    assert(wr_arm(WR_SPLIT) && wr_installed && wr_ctor_installed && wr_owned() && wr_check() && wr_arm(WR_SPLIT) && *(void**)(image+WR_ENTRY)==(void*)wr_dispatch);
-    {int32_t jump;memcpy(&jump,image+WR_CTOR+1,4);assert(image[WR_CTOR]==0xe9 && image+WR_CTOR+5+jump==thunk+WR_CTOR_THUNK+32 && !memcmp(image+WR_CTOR+5,native_ctor+5,3));
+    thunk=make_thunk();assert(thunk && thunk_slot_ready(WR_CTOR_THUNK));unsigned char native_ctor[8];memcpy(native_ctor,X4P(WR_CTOR),8);
+    assert(wr_arm(WR_SPLIT) && wr_installed && wr_ctor_installed && wr_owned() && wr_check() && wr_arm(WR_SPLIT) && *(void**)(X4P(WR_ENTRY))==(void*)wr_dispatch);
+    {int32_t jump;memcpy(&jump,X4P(WR_CTOR)+1,4);assert(X4P(WR_CTOR)[0]==0xe9 && X4P(WR_CTOR)+5+jump==thunk+WR_CTOR_THUNK+32 && !memcmp(X4P(WR_CTOR)+5,native_ctor+5,3));
      void *continuation,*dispatch;memcpy(&continuation,thunk+WR_CTOR_THUNK+5+6,8);memcpy(&dispatch,thunk+WR_CTOR_THUNK+32+6,8);
-     assert(!memcmp(thunk+WR_CTOR_THUNK,native_ctor,5) && continuation==image+WR_CTOR+5 && dispatch==(void*)wr_construct);}
-    image[WR_CTOR+1]^=1;assert(!wr_owned() && !wr_check() && !strcmp(wr_stage,"entry_changed"));image[WR_CTOR+1]^=1;wr_failures=0;
-    image[WR_PLACE+0x10]^=1;assert(!wr_check() && !strcmp(wr_stage,"block_changed"));image[WR_PLACE+0x10]^=1;wr_failures=0;
-    wr_restore();assert(wr_restored && !wr_installed && !wr_ctor_installed && *(void**)(image+WR_ENTRY)==image+WR_DISPATCH && !memcmp(image+WR_CTOR,native_ctor,8));
+     assert(!memcmp(thunk+WR_CTOR_THUNK,native_ctor,5) && continuation==X4P(WR_CTOR)+5 && dispatch==(void*)wr_construct);}
+    X4P(WR_CTOR+1)[0]^=1;assert(!wr_owned() && !wr_check() && !strcmp(wr_stage,"entry_changed"));X4P(WR_CTOR+1)[0]^=1;wr_failures=0;
+    X4P(WR_PLACE+0x10)[0]^=1;assert(!wr_check() && !strcmp(wr_stage,"block_changed"));X4P(WR_PLACE+0x10)[0]^=1;wr_failures=0;
+    wr_restore();assert(wr_restored && !wr_installed && !wr_ctor_installed && *(void**)(X4P(WR_ENTRY))==X4P(WR_DISPATCH) && !memcmp(X4P(WR_CTOR),native_ctor,8));
     /* A foreign entry refuses arming and stays; the constructor goes back. */
-    *(void**)(image+WR_ENTRY)=image+WR_DISPATCH+0x10;test_wr_reset();
-    assert(!wr_arm(WR_SPLIT) && !strcmp(wr_stage,"entry") && *(void**)(image+WR_ENTRY)==image+WR_DISPATCH+0x10 && !wr_active);
-    assert(!wr_ctor_installed && !memcmp(image+WR_CTOR,native_ctor,8));
+    *(void**)(X4P(WR_ENTRY))=X4P(WR_DISPATCH)+0x10;test_wr_reset();
+    assert(!wr_arm(WR_SPLIT) && !strcmp(wr_stage,"entry") && *(void**)(X4P(WR_ENTRY))==X4P(WR_DISPATCH)+0x10 && !wr_active);
+    assert(!wr_ctor_installed && !memcmp(X4P(WR_CTOR),native_ctor,8));
     assert(VirtualFree(thunk,0,MEM_RELEASE));thunk=prior_thunk;
     test_wr_reset();world_identity_installed=saved_installed;
     stats.issued=saved_issued;ui_thread=saved_ui;stats.active=saved_active;boot_mode=saved_boot;boot_phase=saved_phase;

@@ -34,11 +34,11 @@ static void test_pilot_room_attention(void) {
     memset(ships,0,sizeof(ships));
     pnat_base=image;
     /* The world: P_2 in its cockpit, P_3 in a control room, P_8 in a room inside a room; each room in its ship. */
-    test_prat_pointer(rooms[0],image+prat_vtables[1]);   /* U::Cockpit */
-    test_prat_pointer(rooms[1],image+prat_vtables[2]);   /* U::ControlRoom */
-    test_prat_pointer(rooms[2],image+prat_vtables[0]);   /* U::Room */
-    test_prat_pointer(rooms[3],image+prat_vtables[0]);
-    test_prat_pointer(inner,image+prat_vtables[0]);
+    test_prat_pointer(rooms[0],X4P(prat_vtables[1]));   /* U::Cockpit */
+    test_prat_pointer(rooms[1],X4P(prat_vtables[2]));   /* U::ControlRoom */
+    test_prat_pointer(rooms[2],X4P(prat_vtables[0]));   /* U::Room */
+    test_prat_pointer(rooms[3],X4P(prat_vtables[0]));
+    test_prat_pointer(inner,X4P(prat_vtables[0]));
     test_prat_pointer(rooms[0]+PRAT_PARENT,ships[0]);
     test_prat_pointer(rooms[1]+PRAT_PARENT,ships[1]);
     test_prat_pointer(rooms[2]+PRAT_PARENT,ships[2]);
@@ -110,7 +110,7 @@ static void test_pilot_room_attention(void) {
         assert(n>0 && strstr(row," rat=1:9/5/4 rat_why=-"));}
     prat_installed=0;
     {   void *entry=NULL;
-        memcpy(&entry,image+prat_vtables[0]+8u*PRAT_SLOT,8);
+        memcpy(&entry,X4P(prat_vtables[0])+8u*PRAT_SLOT,8);
         prat_on=0;
         prat_install();
         assert(!prat_installed && !strcmp(prat_why,"off"));
@@ -118,7 +118,7 @@ static void test_pilot_room_attention(void) {
         prat_install();
         assert(!prat_installed && !strcmp(prat_why,"pins") && prat_failed_rva==PRAT_ROOM_COMPUTE && prat_intact());
         void *now=NULL;
-        memcpy(&now,image+prat_vtables[0]+8u*PRAT_SLOT,8);
+        memcpy(&now,X4P(prat_vtables[0])+8u*PRAT_SLOT,8);
         assert(now==entry);
         char row[256];
         int n=snprintf(row,sizeof(row),"x");
@@ -150,7 +150,7 @@ static void test_pilot_room_attention_image(const char *path) {
     static unsigned char bytes[0x400];
     assert(f);
     assert(fread(&dos,1,sizeof(dos),f)==sizeof(dos) && dos.e_magic==IMAGE_DOS_SIGNATURE && !fseek(f,dos.e_lfanew,SEEK_SET));
-    assert(fread(&nt,1,sizeof(nt),f)==sizeof(nt) && nt.FileHeader.TimeDateStamp==0x6a1eaded && nt.FileHeader.NumberOfSections<=32);
+    assert(fread(&nt,1,sizeof(nt),f)==sizeof(nt) && x4_select_timestamp(nt.FileHeader.TimeDateStamp) && nt.FileHeader.NumberOfSections<=32);
     const unsigned count=nt.FileHeader.NumberOfSections;
     assert(fread(sections,sizeof(*sections),count,f)==count);
     assert(test_pnat_file_bytes(f,sections,count,PRAT_ROOM_COMPUTE,PRAT_ROOM_COMPUTE_SIZE,bytes) &&
@@ -167,7 +167,7 @@ static void test_pilot_room_attention_image(const char *path) {
         uint64_t entry=0;
         assert(test_pnat_file_bytes(f,sections,count,prat_vtables[i]+8u*PRAT_SLOT,8,bytes));
         memcpy(&entry,bytes,8);
-        assert(entry==0x140000000ULL+PRAT_ROOM_COMPUTE);
+        assert(entry==0x140000000ULL+x4_rva(PRAT_ROOM_COMPUTE));
     }
     /* The hooks on a copy of the bytes and the entries: in, intact, out; a foreign entry and another build refused. */
     {   const size_t span=(size_t)SCRIPT_RNG_AI_VT+0x1000u;
@@ -210,7 +210,7 @@ static void test_pilot_room_attention_image(const char *path) {
                 }
             }
             assert(site<VIEW_SITES);
-            view_page=image+0x10000u;
+            view_page=X4P(0x10000u);
             view_site_bytes(site,1,load);
             view_call_bytes(1,call);
             memcpy(keep_load,region+0x76e572u+3,4);

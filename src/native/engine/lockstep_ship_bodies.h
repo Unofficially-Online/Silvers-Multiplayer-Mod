@@ -73,9 +73,9 @@ static double *sbody_now_native(void) {   /* the thread's game time (TLS+0x300),
 static int sbody_pins(void) {
     static const struct {unsigned rva,size;const char *sha;} pins[]={{SBODY_FN,SBODY_FN_SIZE,SBODY_FN_SHA},{SBODY_GTR,0x40u,SBODY_GTR_SHA},
         {SBODY_RANGE,4u,SBODY_RANGE_SHA},{SBODY_TEMPLATE,0x30u,SBODY_TEMPLATE_SHA}};
-    for(unsigned i=0;i<sizeof(pins)/sizeof(*pins);i++) if(!hash_ok(image+pins[i].rva,pins[i].size,pins[i].sha)) {pin_failed_rva=pins[i].rva;return 0;}
-    sbody_fn.gtr=(sbody_gtr_fn)(void*)(image+SBODY_GTR);sbody_fn.range=(const float*)(void*)(image+SBODY_RANGE);
-    sbody_fn.rows=(const float*)(void*)(image+SBODY_TEMPLATE);sbody_fn.now=sbody_now_native;
+    for(unsigned i=0;i<sizeof(pins)/sizeof(*pins);i++) if(!hash_ok(X4P(pins[i].rva),pins[i].size,pins[i].sha)) {pin_failed_rva=pins[i].rva;return 0;}
+    sbody_fn.gtr=(sbody_gtr_fn)(void*)(X4P(SBODY_GTR));sbody_fn.range=(const float*)(void*)(X4P(SBODY_RANGE));
+    sbody_fn.rows=(const float*)(void*)(X4P(SBODY_TEMPLATE));sbody_fn.now=sbody_now_native;
     return 1;
 }
 /* The rule (both stubs, the thread X4 asks on): 1 when a view point other than view point 1 is the ship or within 250 km. */
@@ -106,8 +106,8 @@ static unsigned char *sbody_emit_ask(unsigned char *p,const unsigned char *base)
     static const unsigned char tail[12]={0xff,0xd0,0x48,0x83,0xc4,0x20,0x84,0xc0,0x75,0x0e,0x00,0x00};
     void *const rule=(void*)sbody_near;
     memcpy(p,head,9);memcpy(p+9,&rule,8);memcpy(p+17,tail,10);p+=27;   /* ... test al,al; jnz +14 (over the no jump) */
-    p=sbody_emit_jump(p,base+SBODY_FALSE);
-    return sbody_emit_jump(p,base+SBODY_TRUE);
+    p=sbody_emit_jump(p,X4B(base,SBODY_FALSE));
+    return sbody_emit_jump(p,X4B(base,SBODY_TRUE));
 }
 /* Stub 1 (0x7d81c0): cmp rbx, rdi; jne goon (X4's second test); the question.
  * Stub 2 (0x7d82fb, the comiss's flags): ja question; jmp yes; the question. */
@@ -118,26 +118,26 @@ static void sbody_write_stubs(unsigned char *page,const unsigned char *base) {
     unsigned char *const jne_at=p+4;p+=5;
     p=sbody_emit_ask(p,base);
     *jne_at=(unsigned char)(p-(jne_at+1));
-    p=sbody_emit_jump(p,base+SBODY_ZONE_GOON);
+    p=sbody_emit_jump(p,X4B(base,SBODY_ZONE_GOON));
     p=page+SBODY_STUB_FAR;
     p[0]=0x77;p[1]=14;p+=2;               /* ja +14: over the yes jump to the question */
-    p=sbody_emit_jump(p,base+SBODY_TRUE);
+    p=sbody_emit_jump(p,X4B(base,SBODY_TRUE));
     sbody_emit_ask(p,base);
 }
 static void sbody_site_bytes(unsigned site,unsigned length,const unsigned char *to,unsigned char *out) {
-    const int32_t rel=(int32_t)((intptr_t)to-(intptr_t)(image+site+5));
+    const int32_t rel=(int32_t)((intptr_t)to-(intptr_t)(X4P(site)+5));
     out[0]=0xe9;memcpy(out+1,&rel,4);
     static const unsigned char nop4[4]={0x0f,0x1f,0x40,0x00};
     if(length==9) memcpy(out+5,nop4,4);else if(length==6) out[5]=0x90;
 }
 static unsigned char *sbody_alloc_page(void) {
-    uintptr_t at=(uintptr_t)(image+SBODY_FN)&~(uintptr_t)65535;
+    uintptr_t at=(uintptr_t)(X4P(SBODY_FN))&~(uintptr_t)65535;
     for(uintptr_t distance=65536;distance<0x60000000;distance+=65536)
         for(int sign=-1;sign<=1;sign+=2) {
             uintptr_t candidate=sign<0?at-distance:at+distance;
             unsigned char *p=VirtualAlloc((void*)candidate,SBODY_PAGE,MEM_RESERVE|MEM_COMMIT,PAGE_READWRITE);
             if(!p) continue;
-            intptr_t d=(intptr_t)p-(intptr_t)(image+SBODY_FN);
+            intptr_t d=(intptr_t)p-(intptr_t)(X4P(SBODY_FN));
             if(d>INT32_MIN+0x10000 && d<INT32_MAX-0x10000) return p;
             VirtualFree(p,0,MEM_RELEASE);
         }
@@ -172,8 +172,8 @@ static int sbody_install(void) {
 static int sbody_check(void) {
     if(!sbody_installed) return 1;
     unsigned char zone[9],away[6];
-    if(read_local(image+SBODY_ZONE_SITE,zone,9) && !memcmp(zone,sbody_zone_patched,9) &&
-       read_local(image+SBODY_FAR_SITE,away,6) && !memcmp(away,sbody_far_patched,6)) return 1;
+    if(read_local(X4P(SBODY_ZONE_SITE),zone,9) && !memcmp(zone,sbody_zone_patched,9) &&
+       read_local(X4P(SBODY_FAR_SITE),away,6) && !memcmp(away,sbody_far_patched,6)) return 1;
     if(!strcmp(sbody_check_why,"-")) sbody_check_why="site_lost";
     return 0;
 }

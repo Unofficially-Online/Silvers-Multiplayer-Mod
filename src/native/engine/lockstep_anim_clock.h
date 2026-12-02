@@ -175,7 +175,7 @@ static double *animc_now_native(void) {
 }
 static double *(*animc_now)(void)=animc_now_native;
 /* The simulation's game time (the timer's, GAME_RVA: the same on every client at a tick, whatever thread asks). Tests replace it. */
-static double animc_game_native(void) {return *(volatile double*)(image+GAME_RVA);}
+static double animc_game_native(void) {return *(volatile double*)(X4P(GAME_RVA));}
 static double (*animc_game)(void)=animc_game_native;
 /* A held sample: the sequence's cached answer is not kept (see above). */
 static void animc_uncache(unsigned char *sequence) {
@@ -284,8 +284,8 @@ static uint32_t animc_owner_vt(const void *unit) {
     unsigned char *sequence=NULL,*object=NULL;uint64_t id=0;uintptr_t vt=0;
     if(!unit || !read_local((const unsigned char*)unit+8,&sequence,8) || !sequence || !read_local(sequence+ANIMC_SEQ_OWNER,&id,8) || !id) return 0;
     object=animc_owner_test?animc_owner_test(id):rshot_live(id);
-    if(!object || !read_local(object,&vt,8) || vt<(uintptr_t)image || vt-(uintptr_t)image>=0x6fa9000u) return 0;
-    return (uint32_t)(vt-(uintptr_t)image);
+    if(!object || !read_local(object,&vt,8) || vt<(uintptr_t)image || X4R(vt)>=0x6fa9000u) return 0;
+    return (uint32_t)(X4R(vt));
 }
 static int animc_weapon_class(uint32_t vt) {
     for(unsigned i=0;i<ANIMC_WEAPONS;i++) if(vt==animc_weapon_vt[i]) return 1;
@@ -313,7 +313,7 @@ static int animc_event_driven(const void *unit,animc_definition_t **entry) {
  * weighted target (0x4759e0 -> 0x14ddf70). */
 static int animc_local_hold(void *unit,uint64_t fn,animc_definition_t **held) {
     if(held) *held=NULL;
-    if(!animc_local_rule || !unit || fn!=(uint64_t)(uintptr_t)(image+ANIMC_SEQ_SLOT6)) return 0;
+    if(!animc_local_rule || !unit || fn!=(uint64_t)(uintptr_t)(X4P(ANIMC_SEQ_SLOT6))) return 0;
     int why=1;
     if(animc_local_rule==2) {if(!animc_waits_for_next(unit)) return 0;}
     else {
@@ -328,7 +328,7 @@ static int animc_local_hold(void *unit,uint64_t fn,animc_definition_t **held) {
 }
 /* A held sample's row (see ANIM_CLOCK_HOLD_ROW). Listeners are read only when they wait. */
 static void animc_hold_note(void *unit,uint64_t fn,uint64_t end_bits,unsigned kind,unsigned context) {
-    if(!animc_hold_ring || !unit || fn!=(uint64_t)(uintptr_t)(image+ANIMC_SEQ_SLOT6)) return;
+    if(!animc_hold_ring || !unit || fn!=(uint64_t)(uintptr_t)(X4P(ANIMC_SEQ_SLOT6))) return;
     void **begin=NULL,**end=NULL;
     if(!read_local((unsigned char*)unit+ANIMC_UNIT_WAIT_BEGIN,&begin,8) || !read_local((unsigned char*)unit+ANIMC_UNIT_WAIT_END,&end,8) ||
        (begin==end && kind!='e') || end<begin) return;   /* 'e': an event-driven unit nobody waits on (rule 'events') */
@@ -343,11 +343,11 @@ static void animc_hold_note(void *unit,uint64_t fn,uint64_t end_bits,unsigned ki
     r.count=(uint32_t)(end-begin);
     for(unsigned i=0;i<4 && begin+i<end;i++) {
         void *listener=NULL;uintptr_t vt=0;
-        if(read_local(begin+i,&listener,8) && listener && read_local(listener,&vt,8) && vt>=(uintptr_t)image && vt<(uintptr_t)image+0x6fa9000u)
-            r.classes[i]=(uint32_t)(vt-(uintptr_t)image);
+        if(read_local(begin+i,&listener,8) && listener && read_local(listener,&vt,8) && vt>=(uintptr_t)image && vt<(uintptr_t)X4P(0x6fa9000u))
+            r.classes[i]=(uint32_t)(X4R(vt));
     }
     void *frames[24];const USHORT got=unwind_capture(0,24,frames,NULL);
-    for(USHORT i=0,k=0;i<got && k<8;i++) {const uintptr_t f=(uintptr_t)frames[i];if(f>=(uintptr_t)image && f<(uintptr_t)image+0x6fa9000u) r.frames[k++]=(uint32_t)(f-(uintptr_t)image);}
+    for(USHORT i=0,k=0;i<got && k<8;i++) {const uintptr_t f=(uintptr_t)frames[i];if(f>=(uintptr_t)image && f<(uintptr_t)X4P(0x6fa9000u)) r.frames[k++]=(uint32_t)(X4R(f));}
     const LONG64 at=InterlockedIncrement64(&animc_hold_rows)-1;
     if(at<(LONG64)ANIMC_HOLD_RING) animc_hold_ring[at]=r;
 }
@@ -396,22 +396,22 @@ static unsigned animc_write_stub(unsigned char *p,const void *handler,const void
 }
 static int animc_pins(void) {
     unsigned char copy[ANIMC_SAMPLE_SIZE];
-    if(!read_local(image+ANIMC_SAMPLE,copy,sizeof(copy))) {pin_failed_rva=ANIMC_SAMPLE;return 0;}
+    if(!read_local(X4P(ANIMC_SAMPLE),copy,sizeof(copy))) {pin_failed_rva=ANIMC_SAMPLE;return 0;}
     if(memcmp(copy+(ANIMC_SITE-ANIMC_SAMPLE),animc_site_original,sizeof(animc_site_original))) {pin_failed_rva=ANIMC_SITE;return 0;}
     if(!hash_ok(copy,sizeof(copy),ANIMC_SAMPLE_SHA)) {pin_failed_rva=ANIMC_SAMPLE;return 0;}
     for(unsigned i=0;i<sizeof(animc_pins_list)/sizeof(*animc_pins_list);i++)
-        if(!hash_ok(image+animc_pins_list[i].rva,animc_pins_list[i].size,animc_pins_list[i].sha)) {pin_failed_rva=animc_pins_list[i].rva;return 0;}
+        if(!hash_ok(X4P(animc_pins_list[i].rva),animc_pins_list[i].size,animc_pins_list[i].sha)) {pin_failed_rva=animc_pins_list[i].rva;return 0;}
     /* the five bytes and the call after them lie in one 16-byte block */
     if(((ANIMC_SITE+4u)&~15u)!=(ANIMC_SITE&~15u)) {pin_failed_rva=ANIMC_SITE;return 0;}
     return 1;
 }
 static unsigned char *animc_alloc_page(void) {
-    uintptr_t at=(uintptr_t)(image+ANIMC_SITE)&~(uintptr_t)65535;
+    uintptr_t at=(uintptr_t)(X4P(ANIMC_SITE))&~(uintptr_t)65535;
     for(uintptr_t distance=65536;distance<0x70000000;distance+=65536)
         for(int sign=-1;sign<=1;sign+=2) {
             unsigned char *p=VirtualAlloc((void*)(sign<0?at-distance:at+distance),ANIMC_PAGE,MEM_RESERVE|MEM_COMMIT,PAGE_READWRITE);
             if(!p) continue;
-            const intptr_t d=(intptr_t)p-(intptr_t)(image+ANIMC_SITE+5);
+            const intptr_t d=(intptr_t)p-(intptr_t)(X4P(ANIMC_SITE)+5);
             if(d>INT32_MIN+0x10000 && d<INT32_MAX-0x10000) return p;
             VirtualFree(p,0,MEM_RELEASE);
         }
@@ -424,10 +424,10 @@ static int animc_install(void) {
     if(!animc_page) {animc_why="page";return 0;}
     DWORD old,ignored;
     if(!VirtualProtect(animc_page,ANIMC_PAGE,PAGE_READWRITE,&old)) {animc_why="page";return 0;}
-    memset(animc_page,0xcc,0x200);animc_write_stub(animc_page+ANIMC_STUB_AT,(const void*)animc_advance,image+ANIMC_BACK);
+    memset(animc_page,0xcc,0x200);animc_write_stub(animc_page+ANIMC_STUB_AT,(const void*)animc_advance,X4P(ANIMC_BACK));
     if(!VirtualProtect(animc_page,ANIMC_PAGE,PAGE_EXECUTE_READ,&ignored)) {animc_why="page";return 0;}
     FlushInstructionCache(GetCurrentProcess(),animc_page,ANIMC_PAGE);
-    const int32_t rel=(int32_t)((intptr_t)(animc_page+ANIMC_STUB_AT)-(intptr_t)(image+ANIMC_SITE+5));
+    const int32_t rel=(int32_t)((intptr_t)(animc_page+ANIMC_STUB_AT)-(intptr_t)(X4P(ANIMC_SITE)+5));
     animc_patched[0]=0xe9;memcpy(animc_patched+1,&rel,4);
     animc_installed=1;   /* before the site: a sample that reaches the stub already takes the end */
     if(!view_cas_bytes(ANIMC_SITE,animc_site_original,animc_patched,5)) {animc_installed=0;animc_why="site";return 0;}
@@ -442,7 +442,7 @@ static void animc_uninstall(void) {
 static int animc_check(void) {
     if(!animc_installed) return 1;
     unsigned char now[5];
-    if(read_local(image+ANIMC_SITE,now,5) && !memcmp(now,animc_patched,5)) return 1;
+    if(read_local(X4P(ANIMC_SITE),now,5) && !memcmp(now,animc_patched,5)) return 1;
     if(!strcmp(animc_check_why,"-")) animc_check_why="site_lost";
     return 0;
 }

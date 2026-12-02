@@ -467,7 +467,7 @@ static void test_pilot_stock(void) {
 static void test_pilot_stock_image(const char *path) {
     FILE *f=fopen(path,"rb");assert(f);IMAGE_DOS_HEADER dos;IMAGE_NT_HEADERS64 nt;IMAGE_SECTION_HEADER sections[32];
     assert(fread(&dos,1,sizeof(dos),f)==sizeof(dos) && dos.e_magic==IMAGE_DOS_SIGNATURE && !fseek(f,dos.e_lfanew,SEEK_SET));
-    assert(fread(&nt,1,sizeof(nt),f)==sizeof(nt) && nt.FileHeader.TimeDateStamp==0x6a1eaded && nt.FileHeader.NumberOfSections<=32);
+    assert(fread(&nt,1,sizeof(nt),f)==sizeof(nt) && x4_select_timestamp(nt.FileHeader.TimeDateStamp) && nt.FileHeader.NumberOfSections<=32);
     unsigned count=nt.FileHeader.NumberOfSections;
     assert(fread(sections,sizeof(*sections),count,f)==count);
     static unsigned char bytes[4096];
@@ -481,7 +481,7 @@ static void test_pilot_stock_image(const char *path) {
     static const unsigned calls[][2]={{0xd888a7,0xd9c590},{0xd888da,0x70eb10},{0xd889b9,0xd9c250},{0xd889e1,0x70ec00},{0xd88892,0xd8dd50}};
     for(unsigned i=0;i<sizeof(calls)/sizeof(*calls);i++) {
         const unsigned char *c=bytes+(calls[i][0]-0xd88710);int32_t rel;memcpy(&rel,c+1,4);
-        assert(c[0]==0xe8 && calls[i][0]+5u+(unsigned)rel==calls[i][1]);
+        assert(c[0]==0xe8 && X4REL(calls[i][0]+5u,rel)==calls[i][1]);
     }
     /* Weapon::Move asks the controller for the aim through vtable slot 21 (mov r13,[rax+0xa8] ... call r13), and
      * the player's controller class has 7e8650 there. */
@@ -489,14 +489,14 @@ static void test_pilot_stock_image(const char *path) {
     assert(test_pnat_file_bytes(f,sections,count,0x8140f1,7,bytes) && !memcmp(bytes,load_slot,7));
     assert(test_pnat_file_bytes(f,sections,count,0x8141c2,3,bytes) && !memcmp(bytes,call_r13,3));
     uint64_t slot=0;assert(test_pnat_file_bytes(f,sections,count,PSTK_SHOOT_VTABLE+8*PSTK_AIM_SLOT,8,bytes));memcpy(&slot,bytes,8);
-    assert(slot==0x140000000ULL+PSTK_AIM_RVA);
+    assert(slot==0x140000000ULL+x4_rva(PSTK_AIM_RVA));
     /* View sites: the original bytes, one 16-byte block each, the calls' target, and the continuations the
      * trampolines jump to (mulss xmm11/xmm9 by xmm0 at d9307d is what the FOV trampoline repeats). */
     for(unsigned i=0;i<PVIEW_SITES;i++) {
         const pview_site *s=&pview_sites[i];
-        assert(test_pnat_file_bytes(f,sections,count,s->rva,s->length,bytes) && !memcmp(bytes,s->original,s->length));
+        assert(test_pnat_file_bytes(f,sections,count,s->rva,s->length,bytes) && !memcmp(bytes,PVIEW_ORIGINAL(s),s->length));
         assert(((s->rva+PVIEW_PATCH-1)&~15u)==(s->rva&~15u));
-        if(s->kind==PVIEW_CALL) {int32_t rel;memcpy(&rel,bytes+1,4);assert(s->rva+5u+(unsigned)rel==0x9fbf50u);}
+        if(s->kind==PVIEW_CALL) {int32_t rel;memcpy(&rel,bytes+1,4);assert(X4REL(s->rva+5u,rel)==0x9fbf50u);}
     }
     static const struct {unsigned rva,n;unsigned char b[10];} cont[]={
         {0xd9307d,10,{0xf3,0x44,0x0f,0x59,0xd8,0xf3,0x44,0x0f,0x59,0xc8}},{0xd93087,4,{0x41,0x0f,0x28,0xc3}},

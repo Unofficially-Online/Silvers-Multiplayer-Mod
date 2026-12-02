@@ -83,12 +83,12 @@ static unsigned char *vcam_record(unsigned i) {return view_page+VCAM_PAGE+i*0x10
 static int vcam_pins(void) {
     if(!vcam_pins_checked) {
         void *slot1=NULL;
-        int ok=hash_ok(image+0x97a300u,0x3beu,"1f4e10df76e0f90efd7d31a28830dea4a3de889d8787e9cc054f82b24763f068") &&      /* camera position */
-            hash_ok(image+0x10d5f00u,0x85u,"81bacaef84f062d193923e40c5592bf7803d7ad9c759c9fb6363befcb29825c3") &&          /* the shot's end */
-            hash_ok(image+0x10d7f60u,0x3bau,"458fe887303d402680726b1aee22589433744afdc312659fc9f6f2ee1e190495") &&         /* a camera shot's update, to its SetAttention */
-            hash_ok(image+0x1102ae0u,0x6au,"fafdac4254aebf99734cd9035a8ade695bdd53331af021231d462cb6daef5c10") &&          /* the shot's target from its ID */
-            hash_ok(image+VCAM_SLOT1,3u,"e18aacce29affcdddaa5f641ac1ec12552e0fe9d066e6408941b1792818b8619") &&
-            read_local(image+VCAM_VTABLE+8,&slot1,8) && slot1==(void*)(image+VCAM_SLOT1);
+        int ok=hash_ok(X4P(0x97a300u),0x3beu,"1f4e10df76e0f90efd7d31a28830dea4a3de889d8787e9cc054f82b24763f068") &&      /* camera position */
+            hash_ok(X4P(0x10d5f00u),0x85u,"81bacaef84f062d193923e40c5592bf7803d7ad9c759c9fb6363befcb29825c3") &&          /* the shot's end */
+            hash_ok(X4P(0x10d7f60u),0x3bau,"458fe887303d402680726b1aee22589433744afdc312659fc9f6f2ee1e190495") &&         /* a camera shot's update, to its SetAttention */
+            hash_ok(X4P(0x1102ae0u),0x6au,"fafdac4254aebf99734cd9035a8ade695bdd53331af021231d462cb6daef5c10") &&          /* the shot's target from its ID */
+            hash_ok(X4P(VCAM_SLOT1),3u,"e18aacce29affcdddaa5f641ac1ec12552e0fe9d066e6408941b1792818b8619") &&
+            read_local(X4P(VCAM_VTABLE)+8,&slot1,8) && slot1==(void*)(X4P(VCAM_SLOT1));
         vcam_pins_checked=ok?1:-1;
     }
     return vcam_pins_checked==1;
@@ -96,7 +96,7 @@ static int vcam_pins(void) {
 /* 1: the cutscene is in the manager's list of the simulation's cutscenes; 2: in its other list; 0: in neither. */
 static int vcam_listed(const unsigned char *cutscene) {
     unsigned char *manager=NULL;
-    if(!cutscene || !read_local(vcam_base+VCAM_MANAGER,&manager,8) || !manager) return 0;
+    if(!cutscene || !read_local(X4B(vcam_base,VCAM_MANAGER),&manager,8) || !manager) return 0;
     for(unsigned which=0;which<2;which++) {
         unsigned char *sentinel=NULL,*node=NULL;
         if(!read_local(manager+(which?0x50u:0x30u),&sentinel,8) || !sentinel || !read_local(sentinel,&node,8)) continue;
@@ -114,7 +114,7 @@ static void *vcam_frame_register(uint32_t site,int r14) {
     if(vcam_frame_override) return vcam_frame_override(site,r14);
     CONTEXT c;RtlCaptureContext(&c);
     for(unsigned i=0;i<48 && c.Rip;i++) {
-        if(c.Rip==(DWORD64)(uintptr_t)(image+site)) return (void*)(uintptr_t)(r14?c.R14:c.Rbx);
+        if(c.Rip==(DWORD64)(uintptr_t)(X4P(site))) return (void*)(uintptr_t)(r14?c.R14:c.Rbx);
         DWORD64 base=0;PRUNTIME_FUNCTION entry=RtlLookupFunctionEntry(c.Rip,&base,NULL);
         if(!entry) {   /* a leaf: its return address is on top */
             DWORD64 back=0;if(!read_local((void*)(uintptr_t)c.Rsp,&back,8)) return NULL;
@@ -158,7 +158,7 @@ static void vcam_note(uint32_t site) {
 }
 static void *vcam_resolve(uint64_t id) {
     void *map=NULL;
-    if(!id || !vcam_find || !read_local(vcam_base+VCAM_MAP,&map,8) || !map) return NULL;
+    if(!id || !vcam_find || !read_local(X4B(vcam_base,VCAM_MAP),&map,8) || !map) return NULL;
     return vcam_find(map,id,4);
 }
 /* Before an evaluation that sees the stand-ins: every anchor found again by its ID; one that is gone shows nothing. */
@@ -190,7 +190,7 @@ static void vcam_latch(void) {
             memset(e,0,sizeof(*e));continue;
         }
         if(!e->shown) {e->shown=1;if(n<VCAM_MAX*2) changed[n++]=anchor;}
-        unsigned char *record=vcam_record(shown);void *vtable=image+VCAM_VTABLE;
+        unsigned char *record=vcam_record(shown);void *vtable=X4P(VCAM_VTABLE);
         memset(record,0,VCAM_SIZE);memcpy(record,&vtable,8);
         vcam_shown_ids[shown]=e->id;
         memcpy(view_page+VIEW_PAGE_SHADOW+0x2c0+shown*8u,&record,8);++shown;
@@ -210,7 +210,7 @@ static int vcam_arm(void) {
     memset(vcams,0,sizeof(vcams));vcam_shown=0;memset(vcam_shown_ids,0,sizeof(vcam_shown_ids));
     vcam_adds=vcam_ends=vcam_dropped=vcam_local=vcam_other=vcam_full=vcam_no_shot=vcam_gone=vcam_chains=vcam_peak=0;
     vcam_at_camera=vcam_at_target=0;
-    vcam_base=image;vcam_find=(vcam_find_fn)(image+VCAM_FIND);
+    vcam_base=image;vcam_find=(vcam_find_fn)(X4P(VCAM_FIND));
     memset(view_page+VIEW_PAGE_SHADOW+0x2c0,0,0x108);
     vcam_armed=1;vcam_why="-";return 1;
 }
@@ -218,7 +218,7 @@ static int vcam_arm(void) {
 static int vcam_animated_arm(void) {
     if(vcam_animated) return 1;
     if(!vcam_armed || stats.issued || GetCurrentThreadId()!=ui_thread) {vcam_why="animated_late";return 0;}
-    if(!hash_ok(image+VCAM_ANIMATED_FN,VCAM_ANIMATED_SIZE,VCAM_ANIMATED_SHA)) {vcam_why="animated_pins";return 0;}
+    if(!hash_ok(X4P(VCAM_ANIMATED_FN),VCAM_ANIMATED_SIZE,VCAM_ANIMATED_SHA)) {vcam_why="animated_pins";return 0;}
     vcam_animated_notes=0;vcam_animated=1;return 1;
 }
 /* The session's end: no stand-in stays in the shadow's list. */

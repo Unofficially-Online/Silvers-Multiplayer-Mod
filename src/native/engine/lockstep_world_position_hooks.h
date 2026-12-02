@@ -22,14 +22,14 @@ static unsigned wp_patch_mask(unsigned kind) {
 }
 static void wp_patch_fault(unsigned why) {InterlockedOr(&wp_patch_errors,(LONG)why);InterlockedIncrement64(&wp_patch_failures);InterlockedIncrement64(&wp_failures);}
 static int wp_repair_with(unsigned i,world_values_protect_fn protect,world_values_flush_fn flush) {
-    wp_patch *p=&wp_patches[i];DWORD ignored;unsigned char *address=image+p->rva;
+    wp_patch *p=&wp_patches[i];DWORD ignored;unsigned char *address=X4P(p->rva);
     if(p->protection_pending) {if(protect(address,p->size,p->protection,&ignored))p->protection_pending=0;else wp_patch_fault(WP_PATCH_PROTECT);}
     if(p->flush_pending) {if(flush(GetCurrentProcess(),address,p->size))p->flush_pending=0;else wp_patch_fault(WP_PATCH_FLUSH);}
     return !p->protection_pending&&!p->flush_pending;
 }
 static world_values_swap_result wp_swap_with(unsigned i,unsigned __int128 expected,unsigned __int128 desired,
                                             world_values_protect_fn protect,world_values_flush_fn flush) {
-    wp_patch *p=&wp_patches[i];world_values_swap_result result={0};DWORD old,ignored;unsigned char *address=image+p->rva;
+    wp_patch *p=&wp_patches[i];world_values_swap_result result={0};DWORD old,ignored;unsigned char *address=X4P(p->rva);
     if(!protect(address,p->size,PAGE_EXECUTE_READWRITE,&old)){wp_patch_fault(WP_PATCH_OPEN);return result;}
     if(!p->protection_pending)p->protection=old;p->protection_pending=1;
     if(p->size==8)result.changed=(uint64_t)InterlockedCompareExchange64((volatile LONG64*)address,(LONG64)desired,(LONG64)expected)==(uint64_t)expected;
@@ -50,7 +50,7 @@ static void world_position_restore(void) {AcquireSRWLockExclusive(&wp_lock);wp_r
 static int wp_pins_ok(void) {
     unsigned char bytes[4096];
     for(unsigned i=0;i<sizeof(wp_pins)/sizeof(*wp_pins);i++) {
-        const world_action_pin *pin=&wp_pins[i];if(pin->size>sizeof(bytes)||!read_local(image+pin->rva,bytes,pin->size))return 0;
+        const world_action_pin *pin=&wp_pins[i];if(pin->size>sizeof(bytes)||!read_local(X4P(pin->rva),bytes,pin->size))return 0;
         for(unsigned j=0;j<4;j++) {wp_patch *p=&wp_patches[j];if(p->rva>=pin->rva&&p->rva+p->size<=pin->rva+pin->size&&p->owned) {
             if(memcmp(bytes+p->rva-pin->rva,&p->patched,p->size))return 0;memcpy(bytes+p->rva-pin->rva,&p->original,p->size);}}
         if(!hash_ok(bytes,pin->size,pin->sha))return 0;
@@ -60,8 +60,8 @@ static int wp_prepare(void) {
     const unsigned char outer[7]={0x48,0x8b,0xc4,0x48,0x89,0x58,0x10},sampler[5]={0x48,0x89,0x6c,0x24,0x10};
     for(unsigned i=0;i<4;i++) {
         wp_patch *p=&wp_patches[i];unsigned end=p->rva+(i==1?13:i==2?15:5);unsigned target=p->offset+(p->size==8?32:0);
-        intptr_t relative=(intptr_t)(thunk+target)-(intptr_t)(image+end);
-        if(relative<INT32_MIN||relative>INT32_MAX||!thunk_slot_ready(p->offset)||!read_local(image+p->rva,&p->original,p->size))return 0;
+        intptr_t relative=(intptr_t)(thunk+target)-(intptr_t)(X4P(end));
+        if(relative<INT32_MIN||relative>INT32_MAX||!thunk_slot_ready(p->offset)||!read_local(X4P(p->rva),&p->original,p->size))return 0;
         p->patched=p->original;unsigned char *bytes=(unsigned char*)&p->patched;int32_t rel=(int32_t)relative;
         if(p->size==8) {if(memcmp(bytes,i?sampler:outer,i?5:7))return 0;bytes[0]=0xe9;memcpy(bytes+1,&rel,4);}
         else {int32_t prior;memcpy(&prior,bytes+p->displacement,4);unsigned native=i==1?0x3db8a0:0xc59b00;
@@ -79,7 +79,7 @@ static int wp_dependencies(void) {
     !world_values_patch_failures&&!world_values_pending(0)&&!world_values_pending(1)&&world_values_bound()&&
     world_action_started&&world_action_enabled&&!world_action_closing&&!world_action_failures&&!world_action_dropped&&
     world_values_sites==3&&world_action_unknown_callback==world_values_unknown_capture))return 0;
-    for(unsigned i=0;i<2;i++){uint64_t word=0;if(!read_local(image+world_values_entry(i),&word,8)||word!=world_values_patched[i]||!thunk_slot_ready(3584+i*64))return 0;}
+    for(unsigned i=0;i<2;i++){uint64_t word=0;if(!read_local(X4P(world_values_entry(i)),&word,8)||word!=world_values_patched[i]||!thunk_slot_ready(3584+i*64))return 0;}
     return 1;
 }
 static int wp_bound(void) {return wp_binding.image==(uintptr_t)image&&wp_binding.thunk==(uintptr_t)thunk&&wp_binding.options==boot_options&&
@@ -90,7 +90,7 @@ static int world_position_configure_using(int(*pins)(void),int(*prepare)(void),w
     int ok=stats.active&&boot_mode&&!wp_stopped()&&wp_dependencies();
     if(wp_started) {
         ok=ok&&wp_enabled&&wp_bound()&&!wp_failures&&!wp_dropped&&!wp_patch_failures&&wp_patch_mask(0)==15&&!wp_patch_mask(1)&&!wp_patch_mask(2);
-        for(unsigned i=0;ok&&i<4;i++){wp_patch *p=&wp_patches[i];unsigned __int128 actual=0;ok=read_local(image+p->rva,&actual,p->size)&&actual==p->patched&&thunk_slot_ready(p->offset);}
+        for(unsigned i=0;ok&&i<4;i++){wp_patch *p=&wp_patches[i];unsigned __int128 actual=0;ok=read_local(X4P(p->rva),&actual,p->size)&&actual==p->patched&&thunk_slot_ready(p->offset);}
         if(ok)ok=pins(); /* reconstruct exact owned words; no mutation */
     } else {
         ok=ok&&!boot_phase&&!stats.issued&&pins()&&prepare();

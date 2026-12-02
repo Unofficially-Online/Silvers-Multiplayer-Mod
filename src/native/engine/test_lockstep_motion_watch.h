@@ -13,7 +13,7 @@ static void test_mw_hierarchy(void) {
     unsigned char *objects[3]={test_mw_turret,test_mw_module,test_mw_station};uint64_t ids[3]={0x5ccca,0x5ccaf,0x3edc2};
     uint32_t types[3]={0x2b6e910u,0x2b518c8u,0x2b00000u};
     for(unsigned i=0;i<3;i++) {
-        void *vt=image+types[i];memcpy(objects[i],&vt,8);memcpy(objects[i]+8,&ids[i],8);
+        void *vt=X4P(types[i]);memcpy(objects[i],&vt,8);memcpy(objects[i]+8,&ids[i],8);
         if(i<2) {void *parent=objects[i+1];memcpy(objects[i]+0x70,&parent,8);}
         test_mw_ids[i]=ids[i];test_mw_objects[i]=objects[i];
     }
@@ -43,14 +43,14 @@ static void test_motion_watch(void) {
     assert(motion_watch_read(test_mw_object,0xa214c,7,&r,&agent) && r.attention==5 && r.ctrl_vt==0xffffffffu && r.flags==512 && !agent);
     /* A NavigationController with its back pointer, slots, cache and a flight model. */
     void *p=test_mw_ctrl;memcpy(test_mw_object+0x200,&p,8);
-    void *vt=image+MOTION_WATCH_NAV_VTABLE;memcpy(test_mw_ctrl,&vt,8);
+    void *vt=X4P(MOTION_WATCH_NAV_VTABLE);memcpy(test_mw_ctrl,&vt,8);
     p=test_mw_object;memcpy(test_mw_ctrl+0x28,&p,8);p=test_mw_slots;memcpy(test_mw_ctrl+0x30,&p,8);p=test_mw_agent;memcpy(test_mw_ctrl+0x40,&p,8);
     for(unsigned i=0;i<0x40;i++) test_mw_ctrl[0x60+i]=(unsigned char)(0x80+i);
     for(unsigned i=0;i<0x60;i++) {test_mw_slots[i]=(unsigned char)i;test_mw_slots[0x1a0+i]=(unsigned char)(0x40+i);}
     p=test_mw_object;memcpy(test_mw_agent+0xef0,&p,8);p=test_mw_model;memcpy(test_mw_agent+0xf10,&p,8);
-    vt=image+0x2c4e9c8;memcpy(test_mw_model,&vt,8);for(unsigned i=0;i<0x50;i++) test_mw_model[0x20+i]=(unsigned char)(0xc0+i);
+    vt=X4P(0x2c4e9c8);memcpy(test_mw_model,&vt,8);for(unsigned i=0;i<0x50;i++) test_mw_model[0x20+i]=(unsigned char)(0xc0+i);
     uint64_t target_ref=0x5ccca;memcpy(test_mw_model+0x60,&target_ref,8);
-    uint32_t buffer=1;memcpy(image+MOTION_WATCH_INDEX,&buffer,4);
+    uint32_t buffer=1;memcpy(X4P(MOTION_WATCH_INDEX),&buffer,4);
     /* Empty path: count 0. */
     assert(motion_watch_read(test_mw_object,0xa214c,8,&r,&agent) && r.flags==(31|64|256|512|1024) && r.ctrl_vt==MOTION_WATCH_NAV_VTABLE && r.model_vt==0x2c4e9c8 && r.index==1);
     assert(!r.formation && !r.leader.key && !r.leader_ext[0]);
@@ -86,13 +86,13 @@ static void test_motion_watch(void) {
     assert(motion_watch_read(test_mw_object,0xa214c,8,&r,NULL) && r.flags==(15|64|256|512|1024) && !r.path_count);
     end=test_mw_path+2*MOTION_PATH_STRIDE;memcpy(test_mw_agent+0x6b0,&end,8);
     /* The occupied ship's PlayerController: the same layout, flag 8192. */
-    vt=image+PSLOT_VTABLE;memcpy(test_mw_ctrl,&vt,8);
+    vt=X4P(PSLOT_VTABLE);memcpy(test_mw_ctrl,&vt,8);
     assert(motion_watch_read(test_mw_object,0xa214c,8,&r,&agent) && r.flags==(63|64|256|512|1024|8192) && r.ctrl_vt==PSLOT_VTABLE && agent==test_mw_agent);
     assert(r.slot[0][5]==5 && r.model_vt==0x2c4e9c8 && r.path_count==2);
-    vt=image+MOTION_WATCH_NAV_VTABLE;memcpy(test_mw_ctrl,&vt,8);
+    vt=X4P(MOTION_WATCH_NAV_VTABLE);memcpy(test_mw_ctrl,&vt,8);
     /* Another controller type or a foreign back pointer: no pathing fields. */
-    vt=image+0x2abd888;memcpy(test_mw_ctrl,&vt,8);assert(motion_watch_read(test_mw_object,0xa214c,9,&r,&agent) && r.ctrl_vt==0x2abd888 && r.flags==512 && !agent);
-    vt=image+MOTION_WATCH_NAV_VTABLE;memcpy(test_mw_ctrl,&vt,8);p=test_mw_agent;memcpy(test_mw_ctrl+0x28,&p,8);
+    vt=X4P(0x2abd888);memcpy(test_mw_ctrl,&vt,8);assert(motion_watch_read(test_mw_object,0xa214c,9,&r,&agent) && r.ctrl_vt==0x2abd888 && r.flags==512 && !agent);
+    vt=X4P(MOTION_WATCH_NAV_VTABLE);memcpy(test_mw_ctrl,&vt,8);p=test_mw_agent;memcpy(test_mw_ctrl+0x28,&p,8);
     assert(motion_watch_read(test_mw_object,0xa214c,9,&r,NULL) && r.flags==512);p=test_mw_object;memcpy(test_mw_ctrl+0x28,&p,8);
     /* An agent of another object: no path or model fields. */
     p=test_mw_ctrl;memcpy(test_mw_agent+0xef0,&p,8);
@@ -118,7 +118,7 @@ static void test_motion_watch(void) {
             void *model_vt;memcpy(&model_vt,test_mw_model,8);
             static const struct {uint32_t vt,own;} small[3]={{0x2c4f7d0u,0},{0x2c4f6f0u,0x30},{0x2c4f8d0u,0x50}};
             for(unsigned k=0;k<3;k++) {
-                void *v=image+small[k].vt;memcpy(test_mw_model,&v,8);
+                void *v=X4P(small[k].vt);memcpy(test_mw_model,&v,8);
                 assert(motion_watch_read(test_mw_object,0xa214c,8,&r,NULL) && (r.flags&256) && r.model_vt==small[k].vt);
                 for(unsigned b=0;b<0x70;b++) {
                     const int padding=small[k].vt==0x2c4f6f0u && (b==0x17 || (b>=0x28 && b<0x30));
@@ -131,12 +131,12 @@ static void test_motion_watch(void) {
         /* Flight parameters: the read slot (index 1), the written slot (index2 0) and the third copy (+0x340). */
         {
             float travel=2413.0f;memcpy(test_mw_agent+0x1a0+0x24,&speed,4);test_mw_agent[0x1a0+0x192]=1;memcpy(test_mw_agent+0x1a0+0x198,&travel,4);
-            uint32_t prior_index2=0,zero=0;memcpy(&prior_index2,image+MOTION_PATHING_INDEX2,4);memcpy(image+MOTION_PATHING_INDEX2,&zero,4);
+            uint32_t prior_index2=0,zero=0;memcpy(&prior_index2,X4P(MOTION_PATHING_INDEX2),4);memcpy(X4P(MOTION_PATHING_INDEX2),&zero,4);
             assert(motion_watch_read(test_mw_object,0xa214c,8,&r,NULL) && (r.flags&1024) && r.index==1);
             assert(!memcmp(r.fp,&speed,4) && r.fp[6]==1 && !memcmp(r.fp+12,&travel,4) && !r.fp[16+6] && !memcmp(r.fp+32,&speed,4) && r.fp[32+6]==2);
-            uint32_t two=2;memcpy(image+MOTION_PATHING_INDEX2,&two,4);
+            uint32_t two=2;memcpy(X4P(MOTION_PATHING_INDEX2),&two,4);
             assert(motion_watch_read(test_mw_object,0xa214c,8,&r,NULL) && !(r.flags&1024)); /* an index outside 0/1: no fields */
-            memcpy(image+MOTION_PATHING_INDEX2,&prior_index2,4);
+            memcpy(X4P(MOTION_PATHING_INDEX2),&prior_index2,4);
             memset(test_mw_agent+0x1a0+0x24,0,4);test_mw_agent[0x1a0+0x192]=0;memset(test_mw_agent+0x1a0+0x198,0,4);
         }
         /* As a formation leader: the wingmen count and the first wingman's ship. */
@@ -171,7 +171,7 @@ static void test_motion_watch(void) {
         motion_watch_rows=1;
     }
     motion_watch_rows=MOTION_WATCH_RING+3;assert(motion_watch_row(1,out,sizeof(out))>0 && !strcmp(out,"index=1 evicted=1"));
-    motion_watch_ring=saved_ring;motion_watch_rows=saved_rows;memset(image+MOTION_WATCH_INDEX,0,4);
+    motion_watch_ring=saved_ring;motion_watch_rows=saved_rows;memset(X4P(MOTION_WATCH_INDEX),0,4);
     /* Adding refuses after the first admitted frame, off the MoveWorker, or when the lookup is not the pinned one (zero image). */
     uint64_t saved_issued=stats.issued;DWORD saved_ui=ui_thread;
     stats.issued=0;ui_thread=GetCurrentThreadId();assert(!motion_watch_add(0xa214c) && !motion_watch_count);
@@ -195,10 +195,10 @@ static void test_motion_watch(void) {
         ring[0].ready=0;assert(!motion_order_row(0,row,sizeof(row))); /* still being written */
         motion_order_ring=saved_ring;motion_order_rows=saved_rows;
         for(unsigned i=0;i<MOTION_ORDER_SITES;i++) assert(motion_order_state(i)<0); /* zero image: no e8 */
-        for(unsigned i=0;i<MOTION_ORDER_SITES;i++) {image[motion_order_sites[i]]=0xe8;int32_t d=motion_order_rel(motion_order_sites[i],image+MOTION_ORDER_QUEUE);memcpy(image+motion_order_sites[i]+1,&d,4);}
+        for(unsigned i=0;i<MOTION_ORDER_SITES;i++) {X4P(motion_order_sites[i])[0]=0xe8;int32_t d=motion_order_rel(motion_order_sites[i],X4P(MOTION_ORDER_QUEUE));memcpy(X4P(motion_order_sites[i])+1,&d,4);}
         for(unsigned i=0;i<MOTION_ORDER_SITES;i++) assert(motion_order_state(i)==0);
         assert(!motion_order_pins() && !motion_target_pins() && !motion_order_arm() && !motion_order_installed);
-        for(unsigned i=0;i<MOTION_ORDER_SITES;i++) memset(image+motion_order_sites[i],0,5);
+        for(unsigned i=0;i<MOTION_ORDER_SITES;i++) memset(X4P(motion_order_sites[i]),0,5);
     }
     /* Target rows: only models whose agent is a watched ship's last read agent; transform and reference as passed. */
     {
@@ -207,7 +207,7 @@ static void test_motion_watch(void) {
         motion_watch_saved[0]=0xa214c;motion_watch_agent[0]=test_mw_agent;motion_watch_count=1;
         static __declspec(align(16)) unsigned char model[0x80],other[0x80],transform[0x40];
         memset(model,0,sizeof(model));memset(other,0,sizeof(other));
-        vt=image+0x2c4f610;memcpy(model,&vt,8);memcpy(other,&vt,8);p=test_mw_agent;memcpy(model+0x10,&p,8);p=test_mw_ctrl;memcpy(other+0x10,&p,8);
+        vt=X4P(0x2c4f610);memcpy(model,&vt,8);memcpy(other,&vt,8);p=test_mw_agent;memcpy(model+0x10,&p,8);p=test_mw_ctrl;memcpy(other+0x10,&p,8);
         for(unsigned i=0;i<0x40;i++) transform[i]=(unsigned char)(0x50+i);
         motion_target_note(other,transform,0x5ccca,NULL);assert(!motion_target_rows);
         motion_target_note(model,transform,0x5ccca,(void*)transform);
@@ -317,7 +317,7 @@ static void test_motion_zone(void) {
     /* Rows: parent (the dock, keyed) and the dock controller state while one moves the ship. */
     int attention=6;memcpy(ship+0x1ec,&attention,4);
     static __declspec(align(16)) unsigned char ctrl[0x200];memset(ctrl,0,sizeof(ctrl));
-    void *vt=image+DOCK_CONTROLLER_VTABLE;memcpy(ctrl,&vt,8);p=ship;memcpy(ctrl+0x70,&p,8);p=ctrl;memcpy(ship+0x200,&p,8);
+    void *vt=X4P(DOCK_CONTROLLER_VTABLE);memcpy(ctrl,&vt,8);p=ship;memcpy(ctrl+0x70,&p,8);p=ctrl;memcpy(ship+0x200,&p,8);
     double start=17493.5;memcpy(ctrl+0x60,&start,8);uint32_t anim=3;memcpy(ctrl+0x120,&anim,4);
     assert(motion_watch_read(ship,0xa1885,17494,&ring[0],NULL) && (ring[0].flags&2048) && ring[0].ctrl_vt==DOCK_CONTROLLER_VTABLE);
     assert(ring[0].parent.key==0x59a26 && !ring[0].parent.depth && !strncmp(ring[0].dock,"DOCKCTL_1:",10));
@@ -400,10 +400,10 @@ static void test_sp_fill(test_sp_rig *g,unsigned char noise) {
     unsigned char *m=g->model;void *p;
     /* Object, NavigationController, agent (the motion watch's chain), index 0. */
     memset(g->object,0,sizeof(g->object));memset(g->ctrl,0,sizeof(g->ctrl));memset(g->agent,0,sizeof(g->agent));memset(g->slots,0,sizeof(g->slots));
-    p=g->ctrl;memcpy(g->object+0x200,&p,8);p=image+MOTION_WATCH_NAV_VTABLE;memcpy(g->ctrl,&p,8);p=g->object;memcpy(g->ctrl+0x28,&p,8);
+    p=g->ctrl;memcpy(g->object+0x200,&p,8);p=X4P(MOTION_WATCH_NAV_VTABLE);memcpy(g->ctrl,&p,8);p=g->object;memcpy(g->ctrl+0x28,&p,8);
     p=g->slots;memcpy(g->ctrl+0x30,&p,8);p=g->agent;memcpy(g->ctrl+0x40,&p,8);p=g->object;memcpy(g->agent+0xef0,&p,8);p=m;memcpy(g->agent+0xf10,&p,8);
     /* The model: vtable, agent, target. */
-    p=image+MOTION_SPLINE_VTABLE;memcpy(m,&p,8);p=g->agent;memcpy(m+0x10,&p,8);memset(m+0x20,0,0x50);
+    p=X4P(MOTION_SPLINE_VTABLE);memcpy(m,&p,8);p=g->agent;memcpy(m+0x10,&p,8);memset(m+0x20,0,0x50);
     /* Deque A (+0x70): map size 4, offset 3, two entries (map[3], map[0]); deque B (+0x98): map size 2, offset 1, one entry. */
     uint64_t qa[5]={(uintptr_t)g->head+noise,(uintptr_t)g->map_a,4,3,2},qb[5]={(uintptr_t)g->node+noise,(uintptr_t)g->map_b,2,1,1};
     memcpy(m+0x70,qa,40);memcpy(m+0x98,qb,40);
@@ -412,12 +412,12 @@ static void test_sp_fill(test_sp_rig *g,unsigned char noise) {
         unsigned char *x=g->entry[e],*z=g->segment[e];p=z;memcpy(x,&p,8);
         for(unsigned k=0;k<3;k++) test_sp_vec(x+0x10+16*k,(float)(10*e+k),1.5f,-2.0f);
         uint32_t index=e+1;memcpy(x+0x40,&index,4);x[0x44]=1;x[0x45]=(unsigned char)(e&1);
-        p=image+MOTION_SPLINE_SEGMENT;memcpy(z,&p,8);float length=100.0f+(float)e;memcpy(z+8,&length,4);
+        p=X4P(MOTION_SPLINE_SEGMENT);memcpy(z,&p,8);float length=100.0f+(float)e;memcpy(z+8,&length,4);
         /* the composite: two pieces (a 16-byte head, a BezierSpline at +0x10: vtable, length, eight vectors), two parameters */
         p=g->piece[e][0];memcpy(z+0x10,&p,8);p=(unsigned char*)g->piece[e]+sizeof(g->piece[e]);memcpy(z+0x18,&p,8);memcpy(z+0x20,&p,8);
         p=g->param[e][0];memcpy(z+0x28,&p,8);p=(unsigned char*)g->param[e]+sizeof(g->param[e]);memcpy(z+0x30,&p,8);memcpy(z+0x38,&p,8);
         for(unsigned q=0;q<2;q++) {
-            unsigned char *x2=g->piece[e][q];p=image+MOTION_SPLINE_BEZIER;memcpy(x2+0x10,&p,8);float pl=10.0f*(float)(q+1);memcpy(x2+0x18,&pl,4);
+            unsigned char *x2=g->piece[e][q];p=X4P(MOTION_SPLINE_BEZIER);memcpy(x2+0x10,&p,8);float pl=10.0f*(float)(q+1);memcpy(x2+0x18,&pl,4);
             for(unsigned k=0;k<8;k++) test_sp_vec(x2+0x20+16*k,(float)k,(float)e,3.25f+(float)q);
             float pv=0.5f*(float)q;memcpy(g->param[e][q],&pv,4);
         }
@@ -427,7 +427,7 @@ static void test_sp_fill(test_sp_rig *g,unsigned char noise) {
     test_sp_bytes(m+0xc0,16,1);float progress[4]={0.25f,1.0f,1.0f,0.5f};memcpy(m+0xd0,progress,16);test_sp_vec(m+0xe0,4.0f,5.0f,6.0f);
     test_sp_bytes(m+0x110,3,2);double step=12813.0/30.0;memcpy(m+0x118,&step,8);m[0x150]=0;
     for(unsigned b=0;b<2;b++) {
-        unsigned char *z=m+0x158+0x50*b;p=image+MOTION_SPLINE_SEGMENT;memcpy(z,&p,8);test_sp_bytes(z+8,4,3+b);
+        unsigned char *z=m+0x158+0x50*b;p=X4P(MOTION_SPLINE_SEGMENT);memcpy(z,&p,8);test_sp_bytes(z+8,4,3+b);
         memset(z+0x10,0,0x30);   /* the model's own composites: empty piece and parameter vectors */
     }
     test_sp_bytes(m+0x218,4,5);
@@ -448,7 +448,7 @@ static void test_sp_fill(test_sp_rig *g,unsigned char noise) {
     for(unsigned n=0;n<2;n++) for(unsigned k=0;k<4;k++) test_sp_vec(g->node[n]+0x10+16*k,(float)n,(float)k,9.0f);
     /* The component vector +0x10: two components (a vtable, an unkeyed runtime ID) at this rig's addresses. */
     g->comps[0]=g->comp[0];g->comps[1]=g->comp[1];g->comps[2]=(void*)&g->comps[2];
-    for(unsigned c=0;c<2;c++) {p=image+MOTION_SPLINE_SEGMENT;memcpy(g->comp[c],&p,8);uint64_t id=0x7fff000000000000ull+c;memcpy(g->comp[c]+8,&id,8);}
+    for(unsigned c=0;c<2;c++) {p=X4P(MOTION_SPLINE_SEGMENT);memcpy(g->comp[c],&p,8);uint64_t id=0x7fff000000000000ull+c;memcpy(g->comp[c]+8,&id,8);}
     {   static void *vec[2][3];void **v=vec[g==&test_sp[0]?0:1];v[0]=&g->comps[0];v[1]=&g->comps[2];v[2]=&g->comps[2];p=v;memcpy(q+0x10,&p,8);}
 }
 static void test_sp_request(test_sp_rig *g,uint64_t count,uint32_t status,uint32_t flags) {
@@ -462,7 +462,7 @@ static int test_sp_row_body(uint64_t index,char *out,size_t cap) {
 }
 static void test_motion_spline(void) {
     test_sp_fill(&test_sp[0],0x5a);test_sp_fill(&test_sp[1],0xa7);
-    InitializeCriticalSection((CRITICAL_SECTION*)(image+0x3d74938));
+    InitializeCriticalSection((CRITICAL_SECTION*)(X4P(0x3d74938)));
     /* The segments: counts and one hash, equal across the rigs; unused lanes, entry +8 and +0x46.. are not state. */
     uint32_t count[2][2],h[2],core[2];
     for(unsigned c=0;c<2;c++) assert(motion_spline_segments(test_sp[c].model,count[c],&h[c]) && motion_spline_core(test_sp[c].model,&core[c]));
@@ -483,8 +483,8 @@ static void test_motion_spline(void) {
         assert(motion_spline_segments(test_sp[1].model,count[1],&h[1]) && h[0]!=h[1]);memcpy(test_sp[1].segment[1]+0x18,&e0,8);
     }
     /* Another segment class hashes by its type only. */
-    void *other=image+0x2b00000;memcpy(test_sp[1].segment[1],&other,8);assert(motion_spline_segments(test_sp[1].model,count[1],&h[1]) && h[0]!=h[1]);
-    other=image+MOTION_SPLINE_SEGMENT;memcpy(test_sp[1].segment[1],&other,8);
+    void *other=X4P(0x2b00000);memcpy(test_sp[1].segment[1],&other,8);assert(motion_spline_segments(test_sp[1].model,count[1],&h[1]) && h[0]!=h[1]);
+    other=X4P(MOTION_SPLINE_SEGMENT);memcpy(test_sp[1].segment[1],&other,8);
     /* A malformed map: no hash. */
     uint64_t bad=3;memcpy(test_sp[1].model+0x70+0x10,&bad,8);assert(!motion_spline_segments(test_sp[1].model,count[1],&h[1]));
     bad=4;memcpy(test_sp[1].model+0x70+0x10,&bad,8);
@@ -494,7 +494,7 @@ static void test_motion_spline(void) {
     /* Rows and digests through motion_watch_read: model_ext without the deque pointers, flag 4096, the four groups. */
     motion_watch_row_t *saved_ring=motion_watch_ring;LONG64 saved_rows=motion_watch_rows;
     static motion_watch_row_t ring[4];motion_watch_ring=ring;
-    uint32_t buffer=0;memcpy(image+MOTION_WATCH_INDEX,&buffer,4);
+    uint32_t buffer=0;memcpy(X4P(MOTION_WATCH_INDEX),&buffer,4);
     for(unsigned c=0;c<2;c++) assert(motion_watch_read(test_sp[c].object,0xa1885,12813,&ring[c],NULL) && (ring[c].flags&(4096|256|8))==(4096|256|8));
     assert(ring[0].model_vt==MOTION_SPLINE_VTABLE && !memcmp(ring[0].model_ext,ring[1].model_ext,0x70));
     for(unsigned b=0;b<16;b++) assert(!ring[0].model_ext[b] && !ring[0].model_ext[0x28+b]);
@@ -516,7 +516,7 @@ static void test_motion_spline(void) {
     test_sp[1].model[0xd0]^=1;
     /* The Linear model's padding +0xac..+0xaf (model_ext 0x3c..0x3f) is zeroed. */
     {
-        void *linear=image+MOTION_LINEAR_VTABLE;unsigned char kept[8];memcpy(kept,test_sp[0].model,8);memcpy(test_sp[0].model,&linear,8);
+        void *linear=X4P(MOTION_LINEAR_VTABLE);unsigned char kept[8];memcpy(kept,test_sp[0].model,8);memcpy(test_sp[0].model,&linear,8);
         memset(test_sp[0].model+0xa8,0xee,8);assert(motion_watch_read(test_sp[0].object,0xa1885,1,&ring[2],NULL) && ring[2].model_vt==MOTION_LINEAR_VTABLE);
         assert(ring[2].model_ext[0x38]==0xee && !ring[2].model_ext[0x3c] && !ring[2].model_ext[0x3f] && !(ring[2].flags&4096));
         memcpy(test_sp[0].model,kept,8);test_sp_fill(&test_sp[0],0x5a);
@@ -593,7 +593,7 @@ static void test_motion_spline(void) {
     motion_spline_ring=saved_spline_ring;motion_spline_rows=saved_spline_rows;motion_spline_armed=saved_armed;
     motion_watch_count=saved_count;motion_watch_saved[0]=0;motion_watch_agent[0]=NULL;motion_spline_front[0]=NULL;motion_spline_ordinal[0]=0;
     stats.issued=saved_issued;
-    DeleteCriticalSection((CRITICAL_SECTION*)(image+0x3d74938));
+    DeleteCriticalSection((CRITICAL_SECTION*)(X4P(0x3d74938)));
     printf("motion watch spline fields (segments, core, requests, obstacles, model_ext pointers) and request rows PASS\n");
 }
 static void test_motion_watch_native_image(const char *path) {
@@ -605,52 +605,52 @@ static void test_motion_watch_native_image(const char *path) {
         IMAGE_SECTION_HEADER section;assert(fread(&section,1,sizeof(section),file)==sizeof(section));long next=ftell(file);
         if(section.SizeOfRawData) {
             assert(!fseek(file,section.PointerToRawData,SEEK_SET));
-            assert(fread(image+section.VirtualAddress,1,section.SizeOfRawData,file)==section.SizeOfRawData);
+            assert(fread((image+section.VirtualAddress),1,section.SizeOfRawData,file)==section.SizeOfRawData);
         }
         assert(!fseek(file,next,SEEK_SET));
     }
     fclose(file);
     /* The pinned lookup, the NavigationController vtable (slot 33 is its upkeep 0xea77f0) and the flight model slot. */
-    assert(hash_ok(image+0xced70,184,"3209f7be0616de6d0ecc20ce3cfd82fd16d0524c09635d86995210598b0a5f36"));
-    assert(*(uint64_t*)(image+MOTION_WATCH_NAV_VTABLE+33*8)==0x140000000ULL+0xea77f0u);
+    assert(hash_ok(X4P(0xced70),184,"3209f7be0616de6d0ecc20ce3cfd82fd16d0524c09635d86995210598b0a5f36"));
+    assert(*(uint64_t*)(X4P(MOTION_WATCH_NAV_VTABLE)+33*8)==0x140000000ULL+x4_rva(0xea77f0u));
     /* The four AI move point queue calls and their pins. */
     for(unsigned i=0;i<MOTION_ORDER_SITES;i++) assert(motion_order_state(i)==0);
     assert(motion_order_pins());
-    image[0x6e0900]^=1;assert(!motion_order_pins());image[0x6e0900]^=1;
+    X4P(0x6e0900)[0]^=1;assert(!motion_order_pins());X4P(0x6e0900)[0]^=1;
     /* Spline, Linear, Forced and MassTraffic keep the base SetTarget in slot 3 (unrelocated file image: absolute VAs). */
-    for(unsigned i=0;i<MOTION_TARGET_ENTRIES;i++) assert(*(uint64_t*)(image+motion_target_entries[i])==0x140000000ULL+MOTION_TARGET_SET);
-    assert(*(uint64_t*)(image+0x2c4e9c8+0x18)!=0x140000000ULL+MOTION_TARGET_SET); /* Steering overrides it */
+    for(unsigned i=0;i<MOTION_TARGET_ENTRIES;i++) assert(*(uint64_t*)(X4P(motion_target_entries[i]))==0x140000000ULL+x4_rva(MOTION_TARGET_SET));
+    assert(*(uint64_t*)(X4P(0x2c4e9c8)+0x18)!=0x140000000ULL+x4_rva(MOTION_TARGET_SET)); /* Steering overrides it */
     assert(motion_target_pins());
-    image[MOTION_TARGET_SET+0x25]^=1;assert(!motion_target_pins());image[MOTION_TARGET_SET+0x25]^=1;
+    X4P(MOTION_TARGET_SET+0x25)[0]^=1;assert(!motion_target_pins());X4P(MOTION_TARGET_SET+0x25)[0]^=1;
     /* The boost and travel mode events: Dispatch in vtable slot 2, pinned. */
-    for(unsigned i=0;i<MOTION_EVENT_KINDS;i++) assert(*(uint64_t*)(image+motion_event_kinds[i].vtable+0x10)==0x140000000ULL+motion_event_kinds[i].dispatch);
+    for(unsigned i=0;i<MOTION_EVENT_KINDS;i++) assert(*(uint64_t*)(X4P(motion_event_kinds[i].vtable)+0x10)==0x140000000ULL+x4_rva(motion_event_kinds[i].dispatch));
     assert(motion_event_pins());
-    image[motion_event_kinds[2].dispatch+4]^=1;assert(!motion_event_pins());image[motion_event_kinds[2].dispatch+4]^=1;
+    X4P(motion_event_kinds[2].dispatch+4)[0]^=1;assert(!motion_event_pins());X4P(motion_event_kinds[2].dispatch+4)[0]^=1;
     /* The traced calls of the flight parameter refresh 0xea1e80, pinned; none inside another module's pinned code. */
     for(unsigned i=0;i<MOTION_REFRESH_SITES;i++) assert(motion_refresh_state(i)==0);
     assert(motion_refresh_pins());
     /* Dock doors: the two test calls, the test's pin, the listener's slots 569/570 and its constructor's vtable. */
     for(unsigned i=0;i<MOTION_DOOR_SITES;i++) assert(motion_door_state(i)==0);
     assert(motion_door_pins());
-    image[MOTION_DOOR_CHECK+0x100]^=1;assert(!motion_door_pins());image[MOTION_DOOR_CHECK+0x100]^=1;
-    assert(*(uint64_t*)(image+MOTION_DOOR_VTABLE+569*8)==0x140000000ULL+MOTION_DOOR_FINISHED && *(uint64_t*)(image+MOTION_DOOR_VTABLE+570*8)==0x140000000ULL+MOTION_DOOR_STARTED);
-    assert(!memcmp(image+0x116ea02,"\x48\x8d\x0d",3) && 0x116ea09u+*(int32_t*)(image+0x116ea05)==MOTION_DOOR_VTABLE); /* the constructor 0x116e9d0 writes this vtable */
-    assert(!memcmp(image+0x41a7f1,"\xe8",1) && 0x41a7f6u+*(int32_t*)(image+0x41a7f2)==0x116e9d0u); /* Container::Move's closing listener */
+    X4P(MOTION_DOOR_CHECK+0x100)[0]^=1;assert(!motion_door_pins());X4P(MOTION_DOOR_CHECK+0x100)[0]^=1;
+    assert(*(uint64_t*)(X4P(MOTION_DOOR_VTABLE)+569*8)==0x140000000ULL+x4_rva(MOTION_DOOR_FINISHED) && *(uint64_t*)(X4P(MOTION_DOOR_VTABLE)+570*8)==0x140000000ULL+x4_rva(MOTION_DOOR_STARTED));
+    assert(!memcmp(X4P(0x116ea02),"\x48\x8d\x0d",3) && X4REL(0x116ea09u,*(int32_t*)(X4P(0x116ea05)))==MOTION_DOOR_VTABLE); /* the constructor 0x116e9d0 writes this vtable */
+    assert(!memcmp(X4P(0x41a7f1),"\xe8",1) && X4REL(0x41a7f6u,*(int32_t*)(X4P(0x41a7f2)))==0x116e9d0u); /* Container::Move's closing listener */
     /* Zones arm against the pinned lookup before the first frame and hook the captures; the ship types are vtables. */
     {
         DWORD saved_ui=ui_thread;uint64_t saved_issued=stats.issued;motion_watch_row_t *saved_ring=motion_watch_ring;
         ui_thread=GetCurrentThreadId();stats.issued=0;
         assert(motion_watch_zone_add(0x72c) && motion_watch_zone_add(0x72c) && motion_zone_count==1 && world_hash_member_note==motion_zone_note && motion_watch_armed);
-        for(unsigned i=0;i<4;i++) assert(*(uint64_t*)(image+motion_zone_ship_types[i]-8)>0x140000000ULL); /* the Complete Object Locator */
+        for(unsigned i=0;i<4;i++) assert(*(uint64_t*)(X4P(motion_zone_ship_types[i])-8)>0x140000000ULL); /* the Complete Object Locator */
         /* XS members instead: only with a zone, only before the first frame; then XS ships alone are members */
-        assert(*(uint64_t*)(image+MOTION_ZONE_XS_TYPE-8)>0x140000000ULL && motion_zone_ship(motion_zone_ship_types[0]) && !motion_zone_ship(MOTION_ZONE_XS_TYPE));
+        assert(*(uint64_t*)(X4P(MOTION_ZONE_XS_TYPE)-8)>0x140000000ULL && motion_zone_ship(motion_zone_ship_types[0]) && !motion_zone_ship(MOTION_ZONE_XS_TYPE));
         stats.issued=1;assert(!motion_watch_zone_xs());stats.issued=0;
         assert(motion_watch_zone_xs() && motion_zone_ship(MOTION_ZONE_XS_TYPE) && !motion_zone_ship(motion_zone_ship_types[0]));
         motion_zone_xs=0;motion_zone_count=0;assert(!motion_watch_zone_xs());motion_zone_count=1;
         if(motion_watch_ring!=saved_ring) {VirtualFree(motion_watch_ring,0,MEM_RELEASE);motion_watch_ring=saved_ring;}
         motion_zone_count=0;motion_zone_saved[0]=0;world_hash_member_note=NULL;motion_watch_armed=0;ui_thread=saved_ui;stats.issued=saved_issued;
     }
-    image[MOTION_REFRESH_FN+0x12e]^=1;assert(!motion_refresh_pins());image[MOTION_REFRESH_FN+0x12e]^=1;
+    X4P(MOTION_REFRESH_FN+0x12e)[0]^=1;assert(!motion_refresh_pins());X4P(MOTION_REFRESH_FN+0x12e)[0]^=1;
     for(unsigned i=0;i<MOTION_REFRESH_SITES;i++) {
         unsigned at=motion_refresh_sites[i];
         assert(!(at+5>NAV_CADENCE_PIN_A && at<NAV_CADENCE_PIN_A+NAV_CADENCE_PIN_A_SIZE) && !(at+5>NAV_CADENCE_PIN_B && at<NAV_CADENCE_PIN_B+NAV_CADENCE_PIN_B_SIZE));
@@ -659,23 +659,23 @@ static void test_motion_watch_native_image(const char *path) {
         assert(!(at+5>0xea8cf0u && at<0xea8cf0u+1332u)); /* creation trace contract and registry origin identity */
     }
     /* The refresh's writes: +0x191 boost, +0x192 the engine's travel byte +0x340, +0x193, +0x194, +0x198. */
-    assert(!memcmp(image+0xea1f83,"\x41\x88\x87\x91\x01\x00\x00",7) && !memcmp(image+0xea1fa3,"\x0f\xb6\x88\x40\x03\x00\x00",7) &&
-           !memcmp(image+0xea1fae,"\x41\x88\x8f\x92\x01\x00\x00",7));
+    assert(!memcmp(X4P(0xea1f83),"\x41\x88\x87\x91\x01\x00\x00",7) && !memcmp(X4P(0xea1fa3),"\x0f\xb6\x88\x40\x03\x00\x00",7) &&
+           !memcmp(X4P(0xea1fae),"\x41\x88\x8f\x92\x01\x00\x00",7));
     /* Cause B, the spline model's layout: the constructor 0xeb4f40 writes the vtable, the two segment deques and the embedded
      * BezierSplines; the segment builder 0xebcad0 allocates a 0x50-byte BezierSpline and appends to +0x70 or +0x98 by its last
      * argument; Update reads the request deque's size +0x448 and the front's status +0xa8 under the result section 0x3d74938;
      * the calculator publishes +0xac and then status 1 under it; the Linear constructor writes +0xa4 as one qword. */
-    assert(!memcmp(image+0xeb4f97,"\x48\x8d\x05",3) && 0xeb4f9eu+*(int32_t*)(image+0xeb4f9a)==MOTION_SPLINE_VTABLE);
-    assert(!memcmp(image+0xeb4fa1,"\x48\x83\xc1\x70",4) && !memcmp(image+0xeb4fab,"\x48\x8d\x8b\x98\x00\x00\x00",7));
-    assert(!memcmp(image+0xeb5060,"\x48\x8d\x05",3) && 0xeb5067u+*(int32_t*)(image+0xeb5063)==MOTION_SPLINE_SEGMENT);
-    assert(!memcmp(image+0xeb5067,"\x48\x89\x83\x58\x01\x00\x00",7) && !memcmp(image+0xeb50af,"\x48\x89\x83\xa8\x01\x00\x00",7));
-    assert(!memcmp(image+0xebcb3c,"\xb9\x50\x00\x00\x00",5) && !memcmp(image+0xebcb85,"\x48\x8d\x05",3) && 0xebcb8cu+*(int32_t*)(image+0xebcb88)==MOTION_SPLINE_SEGMENT);
-    assert(!memcmp(image+0xebcce8,"\xb9\x70\x00\x00\x00\xb8\x98\x00\x00\x00\x0f\x44\xc1",13));
-    assert(!memcmp(image+0xeb74d9,"\x49\x39\xbe\x48\x04\x00\x00",7) && 0xeb7508u+*(int32_t*)(image+0xeb7504)==0x3d74938u);
-    assert(!memcmp(image+0xeb750e,"\x48\x8d\x8e\xa8\x00\x00\x00",7));
-    assert(!memcmp(image+0x1099786,"\xc6\x83\xac\x00\x00\x00\x01\xb8\x01\x00\x00\x00\x87\x83\xa8\x00\x00\x00",18));
-    assert(!memcmp(image+0xeb1ac0,"\x48\xc7\x83\xa4\x00\x00\x00",7) && !memcmp(image+0xeb1ad2,"\x0f\x11\x83\xb0\x00\x00\x00",7));
-    assert(*(uint64_t*)(image+MOTION_SPLINE_VTABLE+0x20)==0x140000000ULL+0xeb55a0u && *(uint64_t*)(image+MOTION_SPLINE_VTABLE+0x70)==0x140000000ULL+0xeb7230u);
+    assert(!memcmp(X4P(0xeb4f97),"\x48\x8d\x05",3) && X4REL(0xeb4f9eu,*(int32_t*)(X4P(0xeb4f9a)))==MOTION_SPLINE_VTABLE);
+    assert(!memcmp(X4P(0xeb4fa1),"\x48\x83\xc1\x70",4) && !memcmp(X4P(0xeb4fab),"\x48\x8d\x8b\x98\x00\x00\x00",7));
+    assert(!memcmp(X4P(0xeb5060),"\x48\x8d\x05",3) && X4REL(0xeb5067u,*(int32_t*)(X4P(0xeb5063)))==MOTION_SPLINE_SEGMENT);
+    assert(!memcmp(X4P(0xeb5067),"\x48\x89\x83\x58\x01\x00\x00",7) && !memcmp(X4P(0xeb50af),"\x48\x89\x83\xa8\x01\x00\x00",7));
+    assert(!memcmp(X4P(0xebcb3c),"\xb9\x50\x00\x00\x00",5) && !memcmp(X4P(0xebcb85),"\x48\x8d\x05",3) && X4REL(0xebcb8cu,*(int32_t*)(X4P(0xebcb88)))==MOTION_SPLINE_SEGMENT);
+    assert(!memcmp(X4P(0xebcce8),"\xb9\x70\x00\x00\x00\xb8\x98\x00\x00\x00\x0f\x44\xc1",13));
+    assert(!memcmp(X4P(0xeb74d9),"\x49\x39\xbe\x48\x04\x00\x00",7) && X4REL(0xeb7508u,*(int32_t*)(X4P(0xeb7504)))==0x3d74938u);
+    assert(!memcmp(X4P(0xeb750e),"\x48\x8d\x8e\xa8\x00\x00\x00",7));
+    assert(!memcmp(X4P(0x1099786),"\xc6\x83\xac\x00\x00\x00\x01\xb8\x01\x00\x00\x00\x87\x83\xa8\x00\x00\x00",18));
+    assert(!memcmp(X4P(0xeb1ac0),"\x48\xc7\x83\xa4\x00\x00\x00",7) && !memcmp(X4P(0xeb1ad2),"\x0f\x11\x83\xb0\x00\x00\x00",7));
+    assert(*(uint64_t*)(X4P(MOTION_SPLINE_VTABLE)+0x20)==0x140000000ULL+x4_rva(0xeb55a0u) && *(uint64_t*)(X4P(MOTION_SPLINE_VTABLE)+0x70)==0x140000000ULL+x4_rva(0xeb7230u));
     assert(VirtualFree(image,0,MEM_RELEASE));image=prior;
     puts("motion watch native lookup pin, NavigationController vtable, order sites, SetTarget entries and spline layout verified");
 }

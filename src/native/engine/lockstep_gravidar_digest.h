@@ -105,8 +105,8 @@ static int gdig_unit(unsigned char *unit) {
     unsigned klass;uint64_t key=gdig_key(unit,&klass);uint32_t factor=0;uint64_t times[3]={0,0,0};void *vtable=NULL;
     if(!key) {++gdig_unmapped;return 1;}
     read_local(unit+0x44,&factor,4);read_local(unit,&vtable,8);
-    int active=vtable==(void*)(image+GDIG_ACTIVE);
-    uint32_t rva=(unsigned char*)vtable>=image && (unsigned char*)vtable<image+0x6fa9000?(uint32_t)((unsigned char*)vtable-image):0xffffffffu;
+    int active=vtable==(void*)(X4P(GDIG_ACTIVE));
+    uint32_t rva=(unsigned char*)vtable>=image && (unsigned char*)vtable<X4P(0x6fa9000)?(uint32_t)(X4R((unsigned char*)vtable)):0xffffffffu;
     gdig_factors+=gdig_mix(key^gdig_mix(factor));
     if(active) {
         read_local(unit+0xa8,times,24);
@@ -152,7 +152,7 @@ static int gdig_sector_list(const unsigned char *worker) {
     for(uintptr_t p=bounds[0];p<bounds[1];p+=32) {
         const unsigned char *sector=NULL;void *vtable=NULL;unsigned char field=0;int32_t attention=0;uint64_t v[3]={0,0,0};
         if(!read_local((const void*)p,&sector,8)) return 0;
-        if(!sector || !read_local(sector,&vtable,8) || vtable!=(void*)(image+GDIG_SECTOR)) continue;
+        if(!sector || !read_local(sector,&vtable,8) || vtable!=(void*)(X4P(GDIG_SECTOR))) continue;
         if(!read_local(sector+0x442,&field,1) || !read_local(sector+0x448,&v[0],8) || !read_local(sector+0x1ec,&attention,4)) return 0;
         if(!field) continue;
         unsigned klass;uint64_t key=gdig_key(sector,&klass);
@@ -168,8 +168,8 @@ static int gdig_frame(void) {
     gdig_sectors=gdig_sector_unmapped=gdig_deadlines=gdig_attention=0;
     memset(gdig_active,0,sizeof(gdig_active));memset(gdig_active_digest,0,sizeof(gdig_active_digest));memset(gdig_active_unmapped,0,sizeof(gdig_active_unmapped));
     gdig_tick=stats.issued;
-    unsigned char *worker=*(unsigned char*volatile*)(image+GDIG_WORKER);void *vtable=NULL;
-    if(!worker || !read_local(worker,&vtable,8) || vtable!=image+GDIG_VTABLE) {gdig_stage="worker";return 0;}
+    unsigned char *worker=*(unsigned char*volatile*)(X4P(GDIG_WORKER));void *vtable=NULL;
+    if(!worker || !read_local(worker,&vtable,8) || vtable!=X4P(GDIG_VTABLE)) {gdig_stage="worker";return 0;}
     for(unsigned b=0;b<GDIG_BUCKETS;b++) {
         CRITICAL_SECTION *lock=(CRITICAL_SECTION*)(worker+0x88+b*0x28);int ok;
         EnterCriticalSection(lock);ok=gdig_tree(worker+0x2890+b*0x40,gdig_unit);LeaveCriticalSection(lock);

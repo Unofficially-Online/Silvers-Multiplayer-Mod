@@ -23,7 +23,7 @@ static void test_transition_registry_identity(int actual_image) {
     identity_object=VirtualAlloc(NULL,4096,MEM_COMMIT|MEM_RESERVE,PAGE_READWRITE);
     assert(identity_registry && identity_page && identity_object);identity_root=(uintptr_t)identity_registry;
     typedef void *(*native_lookup_fn)(void *,uint64_t,unsigned);
-    native_lookup_fn native=(native_lookup_fn)(image+0xced70);DWORD protection=0;
+    native_lookup_fn native=(native_lookup_fn)(X4P(0xced70));DWORD protection=0;
     if(actual_image) {assert(transition_registry_pins());assert(VirtualProtect((void*)native,184,PAGE_EXECUTE_READWRITE,&protection));FlushInstructionCache(GetCurrentProcess(),(void*)native,184);}
     const unsigned indices[]={0,1,2,3,0xffffe,0xfffff,0x100000,0x1fffffe};
     unsigned checked=0;

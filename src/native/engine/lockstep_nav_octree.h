@@ -293,7 +293,7 @@ static const unsigned noct_look_returns[9]={0x446a90u,0x53f12eu,0x53fcffu,0x75b0
 static const char *const noct_look_sites[10]={"446a8b","53f129","53fcfa","75b0db","7450d3","745255","753510","784691","tail","other"};
 static const char *const noct_look_results[4]={"miss","hidden","visible","invalidated"};
 static unsigned noct_site_of(const void *ret,int invalidation) {
-    uintptr_t at=(uintptr_t)((const unsigned char *)ret-image);
+    uintptr_t at=(uintptr_t)(X4R((const unsigned char *)ret));
     for(unsigned i=invalidation?4:0;i<(invalidation?8u:4u);i++) if(at==noct_look_returns[i]) return i;
     return invalidation?8u:9u;
 }
@@ -718,18 +718,18 @@ static void **noct_existing_with(noct_existing_fn original,void *cache,void **ou
     return result;
 }
 static void **noct_existing(void *cache,void **out,void *root,uint32_t flag) {
-    return noct_existing_with((noct_existing_fn)(void *)(image+NOCT_EXISTING),cache,out,root,flag);
+    return noct_existing_with((noct_existing_fn)(void *)(X4P(NOCT_EXISTING)),cache,out,root,flag);
 }
-static uint64_t noct_pop(void *cache,uint8_t *flag) {return noct_pop_with((noct_pop_fn)(void *)(image+NOCT_POP),cache,flag);}
-static uint8_t noct_build(void *cache,uint64_t id,uint32_t flag) {return noct_build_with((noct_build_fn)(void *)(image+NOCT_BUILD),cache,id,flag);}
-static void *noct_octree(void *builder) {return noct_octree_with((noct_octree_fn)(void *)(image+NOCT_OCTREE),builder);}
-static void noct_request(void *cache,uint64_t id,uint32_t flag) {noct_request_with((noct_request_fn)(void *)(image+NOCT_REQUEST),cache,id,flag);}
+static uint64_t noct_pop(void *cache,uint8_t *flag) {return noct_pop_with((noct_pop_fn)(void *)(X4P(NOCT_POP)),cache,flag);}
+static uint8_t noct_build(void *cache,uint64_t id,uint32_t flag) {return noct_build_with((noct_build_fn)(void *)(X4P(NOCT_BUILD)),cache,id,flag);}
+static void *noct_octree(void *builder) {return noct_octree_with((noct_octree_fn)(void *)(X4P(NOCT_OCTREE)),builder);}
+static void noct_request(void *cache,uint64_t id,uint32_t flag) {noct_request_with((noct_request_fn)(void *)(X4P(NOCT_REQUEST)),cache,id,flag);}
 static void noct_invalidate(void *object) {
     nos_note(noct_site_of(__builtin_return_address(0),1),__builtin_return_address(0),object); /* census-zone counts, lockstep_nav_octree_sites.h */
-    noct_invalidate_with((noct_invalidate_fn)(void *)(image+NOCT_INVALIDATE),noct_site_of(__builtin_return_address(0),1),object);
+    noct_invalidate_with((noct_invalidate_fn)(void *)(X4P(NOCT_INVALIDATE)),noct_site_of(__builtin_return_address(0),1),object);
 }
 static void **noct_get(void *cache,void **out,void *object,uint32_t flag,uint32_t ask) {
-    return noct_get_with((noct_get_fn)(void *)(image+NOCT_GET),(noct_request_fn)(void *)(image+NOCT_REQUEST),noct_site_of(__builtin_return_address(0),0),
+    return noct_get_with((noct_get_fn)(void *)(X4P(NOCT_GET)),(noct_request_fn)(void *)(X4P(NOCT_REQUEST)),noct_site_of(__builtin_return_address(0),0),
                          cache,out,object,flag,ask);
 }
 /* Wait until nothing buildable is held or requested; with gate, the builds
@@ -1052,7 +1052,7 @@ static int noct_join_export_shown(noct_join_hide **shown,uint32_t *ns) {
 }
 static noct_request_fn noct_join_request_test;   /* tests only */
 static int noct_join_shown_with(unsigned char *cache,const noct_join_hide *s,uint32_t ns,void *const *objects) {
-    const noct_request_fn request=noct_join_request_test?noct_join_request_test:(noct_request_fn)(void *)(image+NOCT_REQUEST);
+    const noct_request_fn request=noct_join_request_test?noct_join_request_test:(noct_request_fn)(void *)(X4P(NOCT_REQUEST));
     uint8_t *ask=calloc(ns?ns:1u,1);
     if(!ask) return 0;
     EnterCriticalSection(&noct_lock);
@@ -1073,7 +1073,7 @@ static int noct_join_shown_with(unsigned char *cache,const noct_join_hide *s,uin
 }
 static int noct_join_adopt_shown(const noct_join_hide *s,uint32_t ns,void *const *objects) {
     unsigned char *cache=NULL;
-    if(!noct_installed || !noct_lock_ready || noct_mode!=NOCT_AGREED || !read_local(image+NOCT_CACHE,&cache,8) || !cache) return 0;
+    if(!noct_installed || !noct_lock_ready || noct_mode!=NOCT_AGREED || !read_local(X4P(NOCT_CACHE),&cache,8) || !cache) return 0;
     return noct_join_shown_with(cache,s,ns,objects);
 }
 /* objects_e / objects_h: the joiner's objects of the entries and hidden keys (NULL: not here; e[i].id the joiner's runtime ID).
@@ -1081,8 +1081,8 @@ static int noct_join_adopt_shown(const noct_join_hide *s,uint32_t ns,void *const
 static int noct_join_adopt(const uint64_t head[4],const noct_join_entry *e,uint32_t ne,const noct_join_hide *h,uint32_t nh,
                            void *const *objects_e,void *const *objects_h,uint64_t counts[4]) {
     unsigned char *cache=NULL;
-    if(!noct_installed || !noct_lock_ready || noct_mode!=NOCT_AGREED || !read_local(image+NOCT_CACHE,&cache,8) || !cache) return 0;
-    noct_get_fn get=(noct_get_fn)(void *)(image+NOCT_GET);noct_request_fn request=(noct_request_fn)(void *)(image+NOCT_REQUEST);
+    if(!noct_installed || !noct_lock_ready || noct_mode!=NOCT_AGREED || !read_local(X4P(NOCT_CACHE),&cache,8) || !cache) return 0;
+    noct_get_fn get=(noct_get_fn)(void *)(X4P(NOCT_GET));noct_request_fn request=(noct_request_fn)(void *)(X4P(NOCT_REQUEST));
     void **found_e=calloc(ne?ne:1u,sizeof(void *)),**found_h=calloc(nh?nh:1u,sizeof(void *));
     if(!found_e || !found_h) {free(found_e);free(found_h);return 0;}
     /* The octrees the joiner holds already (the get takes the cache's own locks; no request on a miss). */
@@ -1119,7 +1119,7 @@ static int noct_join_adopt(const uint64_t head[4],const noct_join_entry *e,uint3
 /* A hot joiner's first join: until X4's cache holds every octree of noct_join_waits (or the cap). Main thread. */
 static noct_get_fn noct_join_get_test;   /* tests only */
 static void noct_join_wait(unsigned char *cache,uint64_t tick) {
-    const noct_get_fn get=noct_join_get_test?noct_join_get_test:(noct_get_fn)(void *)(image+NOCT_GET);
+    const noct_get_fn get=noct_join_get_test?noct_join_get_test:(noct_get_fn)(void *)(X4P(NOCT_GET));
     const ULONGLONG start=GetTickCount64();
     for(;;) {
         unsigned left=0;
@@ -1168,8 +1168,8 @@ static int noct_join_with(unsigned char *cache,noct_build_fn build,uint64_t tick
 static int noct_join(uint64_t tick,unsigned timeout_ms) {
     unsigned char *cache=NULL;
     if(!noct_installed || (noct_mode<NOCT_SYNC && !noct_snapshot)) return 1;
-    if(!read_local(image+NOCT_CACHE,&cache,8) || !cache) return noct_fail("cache");
-    return noct_join_with(cache,(noct_build_fn)(void *)(image+NOCT_BUILD),tick,timeout_ms);
+    if(!read_local(X4P(NOCT_CACHE),&cache,8) || !cache) return noct_fail("cache");
+    return noct_join_with(cache,(noct_build_fn)(void *)(X4P(NOCT_BUILD)),tick,timeout_ms);
 }
 /* Builds run freely and nothing stays hidden (stop, failure, restore). */
 static void noct_open_builds(void) {
@@ -1184,21 +1184,21 @@ static int noct_site_used(unsigned i) {
     return noct_snapshot && (noct_sites[i].kind==NOCT_K_REQUEST || noct_sites[i].kind==NOCT_K_INVALIDATE);
 }
 static unsigned char *noct_stub(unsigned i) {return noct_stubs+0x20u*i;}
-static int32_t noct_rel_to(unsigned i,const void *target) {return (int32_t)((intptr_t)target-(intptr_t)(image+noct_sites[i].rva+5));}
+static int32_t noct_rel_to(unsigned i,const void *target) {return (int32_t)((intptr_t)target-(intptr_t)(X4P(noct_sites[i].rva)+5));}
 /* 0 original, 1 ours (its stub), -1 anything else. */
 static int noct_site_state(unsigned i) {
-    unsigned char now[5];int32_t d;if(!read_local(image+noct_sites[i].rva,now,5) || now[0]!=noct_sites[i].op) return -1;
+    unsigned char now[5];int32_t d;if(!read_local(X4P(noct_sites[i].rva),now,5) || now[0]!=noct_sites[i].op) return -1;
     memcpy(&d,now+1,4);
-    if(d==noct_rel_to(i,image+noct_sites[i].target)) return 0;
+    if(d==noct_rel_to(i,X4P(noct_sites[i].target))) return 0;
     return noct_stubs && d==noct_rel_to(i,noct_stub(i))?1:-1;
 }
 static int noct_pin_ok(const noct_pin *pin) {
     static unsigned char copy[0xc00];
-    if(pin->size>sizeof(copy) || !read_local(image+pin->rva,copy,pin->size)) return 0;
+    if(pin->size>sizeof(copy) || !read_local(X4P(pin->rva),copy,pin->size)) return 0;
     for(unsigned i=0;i<NOCT_SITES;i++) {
         unsigned at=noct_sites[i].rva;if(at<pin->rva || at+5>pin->rva+pin->size) continue;
         if(noct_site_state(i)<0) return 0;
-        int32_t d=noct_rel_to(i,image+noct_sites[i].target);memcpy(copy+(at-pin->rva)+1,&d,4);
+        int32_t d=noct_rel_to(i,X4P(noct_sites[i].target));memcpy(copy+(at-pin->rva)+1,&d,4);
     }
     return hash_ok(copy,pin->size,pin->sha);
 }
@@ -1211,7 +1211,7 @@ static int noct_pins_ok(void) {
     return 1;
 }
 static unsigned char *noct_alloc_near(unsigned size) {
-    uintptr_t at=(uintptr_t)(image+noct_sites[0].rva)&~(uintptr_t)65535;
+    uintptr_t at=(uintptr_t)(X4P(noct_sites[0].rva))&~(uintptr_t)65535;
     for(uintptr_t distance=65536;distance<0x70000000;distance+=65536)
         for(int sign=-1;sign<=1;sign+=2) {
             uintptr_t candidate=sign<0?at-distance:at+distance;
@@ -1219,7 +1219,7 @@ static unsigned char *noct_alloc_near(unsigned size) {
             if(!p) continue;
             int fits=1;
             for(unsigned i=0;fits && i<NOCT_SITES;i++) {
-                intptr_t lo=(intptr_t)p-(intptr_t)(image+noct_sites[i].rva+5),hi=(intptr_t)(p+size)-(intptr_t)(image+noct_sites[i].rva+5);
+                intptr_t lo=(intptr_t)p-(intptr_t)(X4P(noct_sites[i].rva)+5),hi=(intptr_t)(p+size)-(intptr_t)(X4P(noct_sites[i].rva)+5);
                 fits=lo>=INT32_MIN && hi<=INT32_MAX;
             }
             if(fits) return p;
@@ -1259,13 +1259,13 @@ static int noct_cas(unsigned i,int32_t expected,int32_t value) {
 static int noct_unpatch(void) {
     for(unsigned i=0;i<NOCT_SITES;i++) if(noct_done&(1u<<i)) {
         int state=noct_site_state(i);
-        if(state==1 && noct_cas(i,noct_rel_to(i,noct_stub(i)),noct_rel_to(i,image+noct_sites[i].target))) noct_done&=~(1u<<i);
+        if(state==1 && noct_cas(i,noct_rel_to(i,noct_stub(i)),noct_rel_to(i,X4P(noct_sites[i].target)))) noct_done&=~(1u<<i);
         else if(state==0) noct_done&=~(1u<<i);
     }
     return !noct_done;
 }
 static int noct_slot1_swap(void *expected,void *value) {
-    unsigned char *p=image+NOCT_SLOT1_ENTRY;DWORD old,ignored;
+    unsigned char *p=X4P(NOCT_SLOT1_ENTRY);DWORD old,ignored;
     if(!VirtualProtect(p,8,PAGE_READWRITE,&old)) return 0;
     void *actual=InterlockedCompareExchangePointer((void*volatile*)p,value,expected);
     VirtualProtect(p,8,old,&ignored);return actual==expected;
@@ -1300,13 +1300,13 @@ static int noct_arm(int mode,unsigned delay,int snapshot) {
     if(mode==NOCT_AGREED && wire_version!=3) {noct_stage="wire";return 0;} /* reports ride the protocol 3 input wire */
     int prior=noct_mode,prior_snapshot=noct_snapshot;noct_mode=mode;noct_snapshot=!!snapshot;
     for(unsigned i=0;i<NOCT_SITES;i++) if(noct_site_used(i) && noct_site_state(i)!=0) {noct_mode=prior;noct_snapshot=prior_snapshot;noct_stage="site";return 0;}
-    if(noct_snapshot && *(void**)(image+NOCT_SLOT1_ENTRY)!=(void*)(image+NOCT_SLOT1)) {noct_mode=prior;noct_snapshot=prior_snapshot;noct_stage="slot1";return 0;}
+    if(noct_snapshot && *(void**)(X4P(NOCT_SLOT1_ENTRY))!=(void*)(X4P(NOCT_SLOT1))) {noct_mode=prior;noct_snapshot=prior_snapshot;noct_stage="slot1";return 0;}
     if(!noct_pins_ok()) {noct_mode=prior;noct_snapshot=prior_snapshot;noct_stage="pins";return 0;}
     noct_mode=prior;noct_snapshot=prior_snapshot;
     if(snapshot && !noct_snap_scratch) noct_snap_scratch=VirtualAlloc(NULL,(size_t)NOCT_SNAP_PARTS*NOCT_SNAP_ENTRY,MEM_COMMIT|MEM_RESERVE,PAGE_READWRITE);
     if(snapshot && !noct_snap_event) noct_snap_event=CreateEventW(NULL,TRUE,FALSE,NULL);
     if(snapshot && (!noct_snap_scratch || !noct_snap_event)) {noct_stage="snapshot_memory";return 0;}
-    unsigned char *cache=NULL;if(!read_local(image+NOCT_CACHE,&cache,8) || !cache || noct_pending(cache)<0) {noct_stage="cache";return 0;}
+    unsigned char *cache=NULL;if(!read_local(X4P(NOCT_CACHE),&cache,8) || !cache || noct_pending(cache)<0) {noct_stage="cache";return 0;}
     if(!noct_stubs) noct_stubs=noct_alloc_near(NOCT_STUB_SIZE);
     if(!noct_stubs) {noct_stage="memory";return 0;}
     if(!noct_write_stubs()) {noct_stage="stubs";return 0;}
@@ -1315,28 +1315,28 @@ static int noct_arm(int mode,unsigned delay,int snapshot) {
     if(!noct_lock_ready) {InitializeCriticalSection(&noct_lock);noct_lock_ready=1;}
     EnterCriticalSection(&noct_lock);
     noct_reset_counters();noct_mode=mode;noct_delay=mode==NOCT_DEADLINE?delay:NOCT_DELAY_DEFAULT;SetEvent(noct_open);
-    noct_snapshot=!!snapshot;noct_slot1_original=(noct_slot1_fn)(void *)(image+NOCT_SLOT1);
-    noct_lookup_original=(noct_lookup_fn)(void *)(image+NOCT_LOOKUP);noct_append_original=(noct_append_fn)(void *)(image+NOCT_APPEND);
+    noct_snapshot=!!snapshot;noct_slot1_original=(noct_slot1_fn)(void *)(X4P(NOCT_SLOT1));
+    noct_lookup_original=(noct_lookup_fn)(void *)(X4P(NOCT_LOOKUP));noct_append_original=(noct_append_fn)(void *)(X4P(NOCT_APPEND));
     LeaveCriticalSection(&noct_lock);
     /* The octree hook and the build first: a pop or a request through our stub always meets them. */
     static const unsigned order[NOCT_SITES]={16,3,2,0,1,4,5,6,7,8,9,10,11,12,13,14,15};
     for(unsigned k=0;k<NOCT_SITES;k++) {
         unsigned i=order[k];if(!noct_site_used(i)) continue;
-        if(!noct_cas(i,noct_rel_to(i,image+noct_sites[i].target),noct_rel_to(i,noct_stub(i)))) {
+        if(!noct_cas(i,noct_rel_to(i,X4P(noct_sites[i].target)),noct_rel_to(i,noct_stub(i)))) {
             noct_unpatch();noct_mode=NOCT_OFF;noct_snapshot=0;noct_stage="cas";return 0;
         }
         noct_done|=1u<<i;
     }
     /* Slot 1 last: a request through our stub has always marked its object before a build can look for it. */
     if(snapshot) {
-        if(!noct_slot1_swap(image+NOCT_SLOT1,(void*)noct_slot1)) {noct_unpatch();noct_mode=NOCT_OFF;noct_snapshot=0;noct_stage="slot1_swap";return 0;}
+        if(!noct_slot1_swap(X4P(NOCT_SLOT1),(void*)noct_slot1)) {noct_unpatch();noct_mode=NOCT_OFF;noct_snapshot=0;noct_stage="slot1_swap";return 0;}
         noct_slot1_swapped=1;
     }
     noct_installed=1;noct_stage="armed";return 1;
 }
 static int noct_owned(void) {
     if(!noct_installed) return 1;
-    if(noct_slot1_swapped && *(void**)(image+NOCT_SLOT1_ENTRY)!=(void*)noct_slot1) return 0;
+    if(noct_slot1_swapped && *(void**)(X4P(NOCT_SLOT1_ENTRY))!=(void*)noct_slot1) return 0;
     for(unsigned i=0;i<NOCT_SITES;i++) if((noct_done&(1u<<i)) && noct_site_state(i)!=1) return 0;
     return noct_stubs_owned();
 }
@@ -1350,7 +1350,7 @@ static int noct_check(void) {
 static void noct_restore(void) {
     if(!noct_installed) return;
     noct_open_builds();
-    if(noct_slot1_swapped && noct_slot1_swap((void*)noct_slot1,image+NOCT_SLOT1)) noct_slot1_swapped=0;
+    if(noct_slot1_swapped && noct_slot1_swap((void*)noct_slot1,X4P(NOCT_SLOT1))) noct_slot1_swapped=0;
     if(noct_unpatch() && !noct_slot1_swapped) {noct_installed=0;noct_restored=1;}
 }
 static const char *noct_mode_name(void) {

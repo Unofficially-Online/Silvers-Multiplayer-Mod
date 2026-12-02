@@ -156,23 +156,23 @@ static int travel_queue_impl(travel_queue_fn queue,const void *job_thunk,const v
 }
 static __attribute__((noinline)) int travel_queue(void *mgr,void *cb,void *payload,unsigned cat,unsigned prio) {
     void **slots=*(void***)((unsigned char*)NtCurrentTeb()+0x58);
-    return travel_queue_impl((travel_queue_fn)(image+TRAVEL_QUEUE),image+TRAVEL_JOB_THUNK,image+TRAVEL_BATCH_JOB,
+    return travel_queue_impl((travel_queue_fn)(X4P(TRAVEL_QUEUE)),X4P(TRAVEL_JOB_THUNK),X4P(TRAVEL_BATCH_JOB),
         slots?(unsigned char*)slots[0]:NULL,mgr,cb,payload,cat,prio);
 }
 static int travel_swap(unsigned site,uint64_t expected,uint64_t value) {
-    DWORD old,ignored;if(!VirtualProtect(image+site,8,PAGE_EXECUTE_READWRITE,&old)) return 0;
-    uint64_t actual=(uint64_t)InterlockedCompareExchange64((volatile LONG64*)(image+site),(LONG64)value,(LONG64)expected);
-    VirtualProtect(image+site,8,old,&ignored);FlushInstructionCache(GetCurrentProcess(),image+site,8);return actual==expected;
+    DWORD old,ignored;if(!VirtualProtect(X4P(site),8,PAGE_EXECUTE_READWRITE,&old)) return 0;
+    uint64_t actual=(uint64_t)InterlockedCompareExchange64((volatile LONG64*)(X4P(site)),(LONG64)value,(LONG64)expected);
+    VirtualProtect(X4P(site),8,old,&ignored);FlushInstructionCache(GetCurrentProcess(),X4P(site),8);return actual==expected;
 }
 static int travel_pins(void) {
-    return hash_ok(image+0xeae3c0,1939,"bf0257fcb5e544638c7b2ce0d85e1a6b3c5abeaf1aa6839ebbf2ee50ccddb13b") && /* RunPass */
-        hash_ok(image+TRAVEL_BATCH_JOB,339,"160804451a484e2717cf4d09c259a570fbc7439af163764d020e530b08f9156e") &&
-        hash_ok(image+TRAVEL_JOB_THUNK,132,"a16058aac9e81a35586aeadc02cd42ab45f9a194059099ba0af6a548f9b79022") &&
+    return hash_ok(X4P(0xeae3c0),1939,"bf0257fcb5e544638c7b2ce0d85e1a6b3c5abeaf1aa6839ebbf2ee50ccddb13b") && /* RunPass */
+        hash_ok(X4P(TRAVEL_BATCH_JOB),339,"160804451a484e2717cf4d09c259a570fbc7439af163764d020e530b08f9156e") &&
+        hash_ok(X4P(TRAVEL_JOB_THUNK),132,"a16058aac9e81a35586aeadc02cd42ab45f9a194059099ba0af6a548f9b79022") &&
         /* Barrier semaphore created with initial 0, maximum 1: surplus releases fail harmlessly. */
-        hash_ok(image+0xeabb3b,17,"e24a397fe29e0d13a58e985c34c9f270ea4df765f51431d7d0327adc7423a767");
+        hash_ok(X4P(0xeabb3b),17,"e24a397fe29e0d13a58e985c34c9f270ea4df765f51431d7d0327adc7423a767");
 }
 static int travel_patch_word(unsigned site,unsigned offset,uint64_t original,uint64_t *patched) {
-    intptr_t distance=(intptr_t)(thunk+TRAVEL_SLOT)-(intptr_t)(image+site+offset+4);
+    intptr_t distance=(intptr_t)(thunk+TRAVEL_SLOT)-(intptr_t)(X4P(site)+offset+4);
     if(distance<INT32_MIN || distance>INT32_MAX) return 0;
     int32_t relative=(int32_t)distance;*patched=original;memcpy((unsigned char*)patched+offset,&relative,4);return 1;
 }
@@ -189,7 +189,7 @@ static int travel_arm(void) {
     if(!stats.active || !boot_mode || boot_phase || stats.issued || GetCurrentThreadId()!=ui_thread || !thunk ||
        !path_installed || !(path_options&1) || !(path_det_mask&PATH_DET_BUDGET_BIT) || !travel_pins() ||
        !thunk_slot_ready(TRAVEL_SLOT)) return 0;
-    memcpy(&travel_original[0],image+TRAVEL_SITE_A,8);memcpy(&travel_original[1],image+TRAVEL_SITE_B,8);
+    memcpy(&travel_original[0],X4P(TRAVEL_SITE_A),8);memcpy(&travel_original[1],X4P(TRAVEL_SITE_B),8);
     if(!travel_patch_word(TRAVEL_SITE_A,3,travel_original[0],&travel_patched[0]) ||
        !travel_patch_word(TRAVEL_SITE_B,1,travel_original[1],&travel_patched[1])) return 0;
     travel_installed=1;
@@ -199,8 +199,8 @@ static int travel_arm(void) {
     InterlockedExchange(&travel_active,1);return 1;
 }
 static int travel_owned(void) {
-    return !travel_installed || (*(volatile uint64_t*)(image+TRAVEL_SITE_A)==travel_patched[0] &&
-        *(volatile uint64_t*)(image+TRAVEL_SITE_B)==travel_patched[1]);
+    return !travel_installed || (*(volatile uint64_t*)(X4P(TRAVEL_SITE_A))==travel_patched[0] &&
+        *(volatile uint64_t*)(X4P(TRAVEL_SITE_B))==travel_patched[1]);
 }
 static int travel_status(char *out,size_t capacity) {
     int n=snprintf(out,capacity,"armed=%ld installed=%d tick=%llu passes=%llu batches=%u agents=%llu order=%016llx "

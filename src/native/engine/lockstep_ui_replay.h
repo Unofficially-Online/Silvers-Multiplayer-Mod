@@ -495,23 +495,23 @@ static int uirep_pins(void) {
     if(!uirep_pins_checked) {
         int ok=1;
         for(unsigned i=0;ok && i<UIREP_HOOKS;i++)
-            if(!(ok=hash_ok(image+uirep_hooks[i].rva,uirep_hooks[i].pin,uirep_hooks[i].sha) && !memcmp(image+uirep_hooks[i].rva,uirep_hooks[i].bytes,uirep_hooks[i].prefix))) pin_failed_rva=uirep_hooks[i].rva;
+            if(!(ok=hash_ok(X4P(uirep_hooks[i].rva),uirep_hooks[i].pin,uirep_hooks[i].sha) && !memcmp(X4P(uirep_hooks[i].rva),uirep_hooks[i].bytes,uirep_hooks[i].prefix))) pin_failed_rva=uirep_hooks[i].rva;
         for(unsigned i=0;ok && i<UIREP_PIN_COUNT;i++)
-            if(!(ok=hash_ok(image+uirep_pin_table[i].rva,uirep_pin_table[i].size,uirep_pin_table[i].sha))) pin_failed_rva=uirep_pin_table[i].rva;
+            if(!(ok=hash_ok(X4P(uirep_pin_table[i].rva),uirep_pin_table[i].size,uirep_pin_table[i].sha))) pin_failed_rva=uirep_pin_table[i].rva;
         for(unsigned i=0;ok && i<UIREP_SITES;i++)
-            if(!(ok=!memcmp(image+uirep_sites[i].rva,uirep_sites[i].bytes,5))) pin_failed_rva=uirep_sites[i].rva;
-        if(ok && ((void**)(image+UIREP_MD_SET_VTABLE))[3]!=(void*)(image+UIREP_MD_SET_FN)) {ok=0;pin_failed_rva=UIREP_MD_SET_VTABLE;}
-        if(ok && ((void**)(image+UIREP_MD_CLEAR_VTABLE))[3]!=(void*)(image+UIREP_MD_CLEAR_FN)) {ok=0;pin_failed_rva=UIREP_MD_CLEAR_VTABLE;}
+            if(!(ok=!memcmp(X4P(uirep_sites[i].rva),uirep_sites[i].bytes,5))) pin_failed_rva=uirep_sites[i].rva;
+        if(ok && ((void**)(X4P(UIREP_MD_SET_VTABLE)))[3]!=(void*)(X4P(UIREP_MD_SET_FN))) {ok=0;pin_failed_rva=UIREP_MD_SET_VTABLE;}
+        if(ok && ((void**)(X4P(UIREP_MD_CLEAR_VTABLE)))[3]!=(void*)(X4P(UIREP_MD_CLEAR_FN))) {ok=0;pin_failed_rva=UIREP_MD_CLEAR_VTABLE;}
         uirep_pins_checked=ok?1:-1;
     }
     return uirep_pins_checked==1;
 }
 static unsigned char uirep_can_travel_vtable(void *ship) {return ((unsigned char(*)(void*))(*(void***)ship)[UIREP_SHIP_CAN_TRAVEL])(ship);}
 static void uirep_use_image(void) {
-    uirep_fn.set_activity=(void(*)(void*,int))(image+0x710ed0u);uirep_fn.can_travel=uirep_can_travel_vtable;
-    uirep_fn.drive=(void**(*)(void*,void**))(image+0x6d6d80u);
-    uirep_fn.target_set=(void(*)(void*,const void*,unsigned char))(image+0x3e73f0u);uirep_fn.target_clear=(void(*)(void*))(image+0x3e7560u);
-    uirep_fn.find=(void*(*)(void*,uint64_t,unsigned))(image+0xced70u);
+    uirep_fn.set_activity=(void(*)(void*,int))(X4P(0x710ed0u));uirep_fn.can_travel=uirep_can_travel_vtable;
+    uirep_fn.drive=(void**(*)(void*,void**))(X4P(0x6d6d80u));
+    uirep_fn.target_set=(void(*)(void*,const void*,unsigned char))(X4P(0x3e73f0u));uirep_fn.target_clear=(void(*)(void*))(X4P(0x3e7560u));
+    uirep_fn.find=(void*(*)(void*,uint64_t,unsigned))(X4P(0xced70u));
     uirep_fn.enter=pslot_enter;uirep_fn.leave=pslot_leave;uirep_fn.portable=world_identity_portable;
 }
 
@@ -631,7 +631,7 @@ static void uirep_activity_tell(pslot_slot *s,int before,int activity) {
     if(k<2 || k>PILOT_SLOTS || activity==before || activity<0 || activity>=5 || pstk_scope_slot!=k || GetCurrentThreadId()!=ui_thread) return;
     int now_activity=0;memcpy(&now_activity,s->player+UIREP_PLAYER_ACTIVITY,4);
     if(now_activity!=activity) return;   /* the setter refused it: no event */
-    _Alignas(16) unsigned char event[0x20];void *vt=pnat_base+UIREP_ACTIVITY_EVENT;double now=0.0;
+    _Alignas(16) unsigned char event[0x20];void *vt=X4B(pnat_base,UIREP_ACTIVITY_EVENT);double now=0.0;
     memset(event,0,sizeof(event));memcpy(event,&vt,8);memcpy(event+0x18,&activity,4);memcpy(event+0x1c,&before,4);
     void **slots=*(void***)((unsigned char*)NtCurrentTeb()+0x58);
     if(slots && slots[0]) read_local((unsigned char*)slots[0]+0x300,&now,8);
@@ -687,7 +687,7 @@ static void uirep_adapter_start(pslot_slot *s,int activity) {
      * with no autopilot, and the key only started the travel the drive already had (scope start 3 at ~20998): the
      * player saw nothing happen. Here the start takes the drive over (the setter, as above) and the stop ends it at
      * once, the setter's teardown on the ship just noted (travel_left=). */
-    if(driving && !current && read_local(pnat_base+UIREP_AUTOPILOT,&autopilot,8) && !autopilot) {
+    if(driving && !current && read_local(X4B(pnat_base,UIREP_AUTOPILOT),&autopilot,8) && !autopilot) {
         uirep_set_activity(s,0);
         InterlockedIncrement64(&uirep_travel_left);return;
     }
@@ -751,7 +751,7 @@ static unsigned uirep_route_unwind(CONTEXT *c,const unsigned char *base,uint32_t
         RtlVirtualUnwind(UNW_FLAG_NHANDLER,module,c->Rip,fn,c,&handler,&frame,NULL);
         uintptr_t rip=(uintptr_t)c->Rip;
         if(!rip) break;
-        if(rip>=(uintptr_t)base && rip-(uintptr_t)base<VPL_IMAGE_SPAN) frames[n++]=(uint32_t)(rip-(uintptr_t)base);
+        if(rip>=(uintptr_t)base && X4RB(base,rip)<VPL_IMAGE_SPAN) frames[n++]=(uint32_t)(X4RB(base,rip));
     }
     return n;
 }
@@ -774,7 +774,7 @@ static __attribute__((noinline)) unsigned uirep_route_walk(unsigned site,uint32_
         }
         if(reached) {
             uirep_route_reached=1;
-            c.Rip=(DWORD64)(uintptr_t)(pnat_base+uirep_sites[site].resume);
+            c.Rip=(DWORD64)(uintptr_t)(X4B(pnat_base,uirep_sites[site].resume));
             n=uirep_route_unwind(&c,pnat_base,frames,capacity);
         }
     }
@@ -799,8 +799,8 @@ static int uirep_target_route(unsigned site) {
 static uint64_t uirep_component_id(const unsigned char *component) {
     uint64_t id=0;if(component) read_local(component+UIREP_ID,&id,8);return id;
 }
-static void uirep_set_hint(uint64_t id) {*(volatile uint64_t*)(pnat_base+UIREP_LAST_TARGET)=id;}
-static uint64_t uirep_get_hint(void) {return *(volatile uint64_t*)(pnat_base+UIREP_LAST_TARGET);}
+static void uirep_set_hint(uint64_t id) {*(volatile uint64_t*)(X4B(pnat_base,UIREP_LAST_TARGET))=id;}
+static uint64_t uirep_get_hint(void) {return *(volatile uint64_t*)(X4B(pnat_base,UIREP_LAST_TARGET));}
 static void uirep_target_set_stub(unsigned char *component,unsigned char *element) {
     unsigned char flag=0,offset[UIREP_OFFSET];
     memset(offset,0,sizeof(offset));
@@ -1034,7 +1034,7 @@ static int uirep_stage(unsigned slot,const unsigned char *bytes,unsigned length,
 /* ---- apply: native events of the tick (path_release) ---- */
 static unsigned char *uirep_component(uint64_t runtime) {
     void *map=NULL;
-    if(!uirep_fn.find || !read_local(pnat_base+UIREP_MAP,&map,8)) return NULL;
+    if(!uirep_fn.find || !read_local(X4B(pnat_base,UIREP_MAP),&map,8)) return NULL;
     return (unsigned char*)uirep_fn.find(map,runtime,4);
 }
 /* 1 = resolved, 0 = gone (the same on every client), -1 = the identities differ: stop. */
@@ -1171,7 +1171,7 @@ static unsigned uirep_ship_slot(uint64_t runtime) {
 }
 static int uirep_other_slot_ship(uint64_t runtime,unsigned slot) {unsigned s=uirep_ship_slot(runtime);return s && s!=slot;}
 static uint32_t uirep_num_orders(uint64_t ctl) {
-    return uirep_num_orders_override?uirep_num_orders_override(ctl):((uint32_t(*)(uint64_t))(void*)(pnat_base+UIREP_NUM_ORDERS))(ctl);
+    return uirep_num_orders_override?uirep_num_orders_override(ctl):((uint32_t(*)(uint64_t))(void*)(X4B(pnat_base,UIREP_NUM_ORDERS)))(ctl);
 }
 /* The index an event of this slot meant: the real one of a create it could not have seen applied. */
 static uint32_t uirep_q_map(unsigned slot,uint64_t ctl,uint32_t index,uint32_t seen) {
@@ -1392,7 +1392,7 @@ static int uirep_frame_text(char *out,size_t capacity) {
         if(uirep_families&(UIREP_FAMILY_AUTOPILOT|UIREP_FAMILY_DOCK|UIREP_FAMILY_WEAPONS)) {
             /* autopilot on (the bank's target, slot 1 live, slot k in its store), active primary/secondary group of the ship */
             uint64_t autopilot=0;int32_t groups[2]={-2,-2};
-            if(k==1) read_local(pnat_base+UIREP_AUTOPILOT,&autopilot,8);else uirep_store_read(&pslots[k],UIREP_AUTOPILOT,&autopilot,8);
+            if(k==1) read_local(X4B(pnat_base,UIREP_AUTOPILOT),&autopilot,8);else uirep_store_read(&pslots[k],UIREP_AUTOPILOT,&autopilot,8);
             if(ship) read_local(ship+UIREP_GROUP_PRIMARY,groups,8);
             more=snprintf(out+n,capacity-(size_t)n,"/%d/%d.%d",autopilot!=0,groups[0],groups[1]);
             if(more<0 || (size_t)more>=capacity-(size_t)n) return 0;
@@ -1413,12 +1413,12 @@ static int uirep_frame_text(char *out,size_t capacity) {
 
 /* ---- install ---- */
 static unsigned char *uirep_alloc_page(void) {
-    uintptr_t at=(uintptr_t)(pnat_base+0x800000u)&~(uintptr_t)65535;
+    uintptr_t at=(uintptr_t)(X4B(pnat_base,0x800000u))&~(uintptr_t)65535;
     for(uintptr_t distance=65536;distance<0x70000000;distance+=65536)
         for(int sign=-1;sign<=1;sign+=2) {
             unsigned char *p=VirtualAlloc((void*)(sign<0?at-distance:at+distance),UIREP_PAGE,MEM_RESERVE|MEM_COMMIT,PAGE_READWRITE);
             if(!p) continue;
-            intptr_t a=(intptr_t)p-(intptr_t)(pnat_base+0x100000u),b=(intptr_t)p-(intptr_t)(pnat_base+0xc00000u);
+            intptr_t a=(intptr_t)p-(intptr_t)(X4B(pnat_base,0x100000u)),b=(intptr_t)p-(intptr_t)(X4B(pnat_base,0xc00000u));
             if(a>INT32_MIN+0x10000 && a<INT32_MAX-0x10000 && b>INT32_MIN+0x10000 && b<INT32_MAX-0x10000) return p;
             VirtualFree(p,0,MEM_RELEASE);
         }
@@ -1438,12 +1438,12 @@ static unsigned uirep_write_site(unsigned i,unsigned char *p) {
     void *stub=i==UIREP_S_TARGET_SET?(void*)uirep_target_set_stub:(void*)uirep_target_clear_stub;unsigned n=0;
     memset(p,0xcc,UIREP_STRIDE);
     if(i==UIREP_S_TARGET_CLEAR) {   /* no component: the stock error path; the jne hops over this 14-byte jump */
-        memcpy(p,head,8);n=8;n+=pview_abs_jump(p+n,pnat_base+UIREP_CLEAR_ERROR);
+        memcpy(p,head,8);n=8;n+=pview_abs_jump(p+n,X4B(pnat_base,UIREP_CLEAR_ERROR));
     }
     memcpy(p+n,mov_rcx,3);n+=3;
     if(i==UIREP_S_TARGET_SET) {memcpy(p+n,mov_rdx,3);n+=3;}
     n+=pview_mov_rax(p+n,stub);memcpy(p+n,call_rax,2);n+=2;
-    n+=pview_abs_jump(p+n,pnat_base+uirep_sites[i].resume);
+    n+=pview_abs_jump(p+n,X4B(pnat_base,uirep_sites[i].resume));
     return n;
 }
 /* The site blocks' unwind entries (lockstep_unwind.h): each runs in 0xaecb60's frame (jumped to), moves no stack to its call. */
@@ -1454,29 +1454,29 @@ static int uirep_unwind(void) {
 static void uirep_write_hook(unsigned i,unsigned char *p) {
     memset(p,0xcc,UIREP_STRIDE);
     memcpy(p,uirep_hooks[i].bytes,uirep_hooks[i].prefix);
-    pview_abs_jump(p+uirep_hooks[i].prefix,pnat_base+uirep_hooks[i].rva+uirep_hooks[i].prefix);
+    pview_abs_jump(p+uirep_hooks[i].prefix,X4B(pnat_base,uirep_hooks[i].rva)+uirep_hooks[i].prefix);
     pview_abs_jump(p+UIREP_STUB,uirep_hooks[i].wrapper);
 }
 static int uirep_write(unsigned rva,const unsigned char *expected,const unsigned char *value) {return pview_cas(rva,expected,value,5);}
 static void uirep_uninstall(void) {
     for(unsigned i=UIREP_SITES;i-->0;) {
-        if(!(uirep_families&UIREP_FAMILY_TARGET) || !uirep_page || memcmp(pnat_base+uirep_sites[i].rva,uirep_site_patched[i],5)) continue;
+        if(!(uirep_families&UIREP_FAMILY_TARGET) || !uirep_page || memcmp(X4B(pnat_base,uirep_sites[i].rva),uirep_site_patched[i],5)) continue;
         uirep_write(uirep_sites[i].rva,uirep_site_patched[i],uirep_sites[i].bytes);
     }
     for(unsigned i=UIREP_HOOKS;i-->0;) {
-        if(!uirep_hook_used(i) || !uirep_page || memcmp(pnat_base+uirep_hooks[i].rva,uirep_patched[i],5)) continue;
+        if(!uirep_hook_used(i) || !uirep_page || memcmp(X4B(pnat_base,uirep_hooks[i].rva),uirep_patched[i],5)) continue;
         uirep_write(uirep_hooks[i].rva,uirep_patched[i],uirep_hooks[i].bytes);
     }
     int clean=1;
-    for(unsigned i=0;i<UIREP_HOOKS;i++) if(uirep_hook_used(i) && uirep_page && memcmp(pnat_base+uirep_hooks[i].rva,uirep_hooks[i].bytes,5)) clean=0;
-    if(uirep_families&UIREP_FAMILY_TARGET) for(unsigned i=0;i<UIREP_SITES;i++) if(uirep_page && memcmp(pnat_base+uirep_sites[i].rva,uirep_sites[i].bytes,5)) clean=0;
+    for(unsigned i=0;i<UIREP_HOOKS;i++) if(uirep_hook_used(i) && uirep_page && memcmp(X4B(pnat_base,uirep_hooks[i].rva),uirep_hooks[i].bytes,5)) clean=0;
+    if(uirep_families&UIREP_FAMILY_TARGET) for(unsigned i=0;i<UIREP_SITES;i++) if(uirep_page && memcmp(X4B(pnat_base,uirep_sites[i].rva),uirep_sites[i].bytes,5)) clean=0;
     uirep_restored=clean;
     if(clean) uirep_installed=0;
 }
 static int uirep_install(void) {
     if(uirep_installed) return 1;
-    for(unsigned i=0;i<UIREP_HOOKS;i++) if(uirep_hook_used(i) && memcmp(pnat_base+uirep_hooks[i].rva,uirep_hooks[i].bytes,uirep_hooks[i].prefix)) return 0;
-    if(uirep_families&UIREP_FAMILY_TARGET) for(unsigned i=0;i<UIREP_SITES;i++) if(memcmp(pnat_base+uirep_sites[i].rva,uirep_sites[i].bytes,5)) return 0;
+    for(unsigned i=0;i<UIREP_HOOKS;i++) if(uirep_hook_used(i) && memcmp(X4B(pnat_base,uirep_hooks[i].rva),uirep_hooks[i].bytes,uirep_hooks[i].prefix)) return 0;
+    if(uirep_families&UIREP_FAMILY_TARGET) for(unsigned i=0;i<UIREP_SITES;i++) if(memcmp(X4B(pnat_base,uirep_sites[i].rva),uirep_sites[i].bytes,5)) return 0;
     if(!uirep_page && !(uirep_page=uirep_alloc_page())) return 0;
     DWORD old,ignored;
     if(!VirtualProtect(uirep_page,UIREP_PAGE,PAGE_READWRITE,&old)) return 0;
@@ -1490,11 +1490,11 @@ static int uirep_install(void) {
     if(!uirep_fn.stop) uirep_fn.stop=(uirep_activity_fn)uirep_stride(UIREP_H_STOP);
     for(unsigned i=UIREP_H_CLEAR;i<UIREP_HOOKS;i++) if(!uirep_fn.forward[i]) uirep_fn.forward[i]=(uirep_forward_fn)uirep_stride(i); /* guards and calls */
     for(unsigned i=0;i<UIREP_HOOKS;i++) {
-        int32_t rel=(int32_t)((intptr_t)(uirep_stride(i)+UIREP_STUB)-(intptr_t)(pnat_base+uirep_hooks[i].rva+5));
+        int32_t rel=(int32_t)((intptr_t)(uirep_stride(i)+UIREP_STUB)-(intptr_t)(X4B(pnat_base,uirep_hooks[i].rva)+5));
         uirep_patched[i][0]=0xe9;memcpy(uirep_patched[i]+1,&rel,4);
     }
     for(unsigned i=0;i<UIREP_SITES;i++) {
-        int32_t rel=(int32_t)((intptr_t)uirep_site_stride(i)-(intptr_t)(pnat_base+uirep_sites[i].rva+5));
+        int32_t rel=(int32_t)((intptr_t)uirep_site_stride(i)-(intptr_t)(X4B(pnat_base,uirep_sites[i].rva)+5));
         uirep_site_patched[i][0]=0xe9;memcpy(uirep_site_patched[i]+1,&rel,4);
     }
     uirep_restored=0;uirep_installed=1;
@@ -1506,8 +1506,8 @@ static int uirep_install(void) {
 }
 static int uirep_intact(void) {
     if(!uirep_installed || !uirep_page) return 0;
-    for(unsigned i=0;i<UIREP_HOOKS;i++) if(uirep_hook_used(i) && memcmp(pnat_base+uirep_hooks[i].rva,uirep_patched[i],5)) return 0;
-    if(uirep_families&UIREP_FAMILY_TARGET) for(unsigned i=0;i<UIREP_SITES;i++) if(memcmp(pnat_base+uirep_sites[i].rva,uirep_site_patched[i],5)) return 0;
+    for(unsigned i=0;i<UIREP_HOOKS;i++) if(uirep_hook_used(i) && memcmp(X4B(pnat_base,uirep_hooks[i].rva),uirep_patched[i],5)) return 0;
+    if(uirep_families&UIREP_FAMILY_TARGET) for(unsigned i=0;i<UIREP_SITES;i++) if(memcmp(X4B(pnat_base,uirep_sites[i].rva),uirep_site_patched[i],5)) return 0;
     return 1;
 }
 /* The UI guard (lockstep_ui_guard.h, included at the end): its pass and restore ride the replay's. */

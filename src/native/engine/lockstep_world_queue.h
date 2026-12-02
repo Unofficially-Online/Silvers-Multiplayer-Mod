@@ -110,7 +110,7 @@ static void world_queue_source(world_queue_event *e) {
     /* status0 absent,1 stable unbracketed,2 proven local bracket,3 unsupported
      * Value,4 unreadable,5 changed. MD naming remains explicitly unsupported. */
     uintptr_t current=0,again=0;uint64_t pc_again=0;
-    if(!read_local(image+0x38f4c60,&current,8)) {e->source_status=4;return;}
+    if(!read_local(X4P(0x38f4c60),&current,8)) {e->source_status=4;return;}
     if(!current) return;
     if(!world_queue_guard_read(current,&e->source) || !read_local((void*)(current+0x18),&e->source_pc,8)) {e->source_status=4;return;}
     e->source_tag=e->source.tag;
@@ -128,7 +128,7 @@ static void world_queue_source(world_queue_event *e) {
     }
     if(world_queue_owner_matches && world_queue_owner_matches(current)) e->source_status=2;
     char name_again[96]={0};
-    if(!read_local(image+0x38f4c60,&again,8) || again!=current || !world_queue_guard_same(&e->source) ||
+    if(!read_local(X4P(0x38f4c60),&again,8) || again!=current || !world_queue_guard_same(&e->source) ||
        !read_local((void*)(current+0x18),&pc_again,8) || pc_again!=e->source_pc ||
        (e->source.tag==0x66 && e->name_status && e->name_status!=3 &&
         (!ai_script((void*)e->source.context,name_again) || strcmp(name_again,e->name))) ||
@@ -151,7 +151,7 @@ static world_queue_event *world_queue_begin(unsigned kind,unsigned index,uintptr
     e->raw_caller=caller;
     e->tick=stats.issued;e->boot=boot_phase;e->thread=GetCurrentThreadId();e->ui=e->thread==ui_thread;
     e->enter=(uint64_t)InterlockedIncrement64(&world_queue_order);
-    if(caller>=(uintptr_t)image && caller<(uintptr_t)(image+0x6fa9000)) e->caller=(unsigned)(caller-(uintptr_t)image);
+    if(caller>=(uintptr_t)image && caller<(uintptr_t)(X4P(0x6fa9000))) e->caller=(unsigned)(X4R(caller));
     else {e->errors|=1;e->caller_source=2;}
     if(!tls || !read_local((unsigned char*)tls+0x300,&e->time,8) ||
        !read_local((unsigned char*)tls+0x314,&e->view,4) || !read_local((unsigned char*)tls+0x318,&e->rng,8)) e->errors|=2;
@@ -173,14 +173,14 @@ static int world_queue_payload(world_queue_event *e,const void *record) {
     if(!read_local(record,e->payload,sizeof(e->payload)) || !read_local(record,again,sizeof(again)) ||
        memcmp(e->payload,again,sizeof(again))) return 0;
     memcpy(&vtable,e->payload,8);memcpy(&runtime,e->payload+0x10,8);
-    if(vtable!=(uintptr_t)(image+0x2c4f578)) return 0;
-    e->payload_type=(unsigned)(vtable-(uintptr_t)image);e->reference=runtime?world_identity_lookup(runtime):0;
+    if(vtable!=(uintptr_t)(X4P(0x2c4f578))) return 0;
+    e->payload_type=(unsigned)(X4R(vtable));e->reference=runtime?world_identity_lookup(runtime):0;
     return !runtime || e->reference;
 }
 static int world_queue_command(world_queue_event *e,void *command) {
     uintptr_t vtable=0;uint64_t related=0,related_again=0;unsigned char again[16];
     if(!read_local(command,&vtable,8)) return 0;
-    if(vtable>=(uintptr_t)image && vtable<(uintptr_t)(image+0x6fa9000)) e->order_type=(unsigned)(vtable-(uintptr_t)image);
+    if(vtable>=(uintptr_t)image && vtable<(uintptr_t)(X4P(0x6fa9000))) e->order_type=(unsigned)(X4R(vtable));
     if(e->order_type!=WORLD_QUEUE_ORDER_VTABLE && e->order_type!=WORLD_QUEUE_ABORT_VTABLE &&
        e->order_type!=WORLD_QUEUE_ROLL_VTABLE && e->order_type!=WORLD_QUEUE_ROTATION_VTABLE &&
        e->order_type!=WORLD_QUEUE_POSITION_VTABLE && e->order_type!=WORLD_QUEUE_MODEL_VTABLE) return 0;
@@ -243,7 +243,7 @@ static void world_queue_enqueue_observe(world_queue_enqueue_fn original,void *ma
         if(e) {
             uintptr_t expected=0;uint64_t identity=0;e->command=(uintptr_t)command;
             if(!read_local(world_trace_watches[index].object+8,&identity,8) || identity!=runtime ||
-               !read_local(image+0x6cf21c8,&expected,8) || expected!=(uintptr_t)manager) e->errors|=4;
+               !read_local(X4P(0x6cf21c8),&expected,8) || expected!=(uintptr_t)manager) e->errors|=4;
             else if(!world_queue_command(e,command)) e->errors|=8;
             /* This positive proof follows a successful typed copy and exact
              * manager/recipient guard; never infer it from an allowed-error
@@ -330,13 +330,13 @@ static void world_queue_dispatch_observe(world_queue_dispatch_fn original,void *
         world_trace_watch *w=&world_trace_watches[index];e=world_queue_begin(2,(unsigned)index,caller,tls);scope.runtime=w->runtime;scope.event=e;
         if(e) {
             e->command=(uintptr_t)command;
-            if(caller!=(uintptr_t)(image+0xeacf66)) e->errors|=1;
+            if(caller!=(uintptr_t)(X4P(0xeacf66))) e->errors|=1;
             int decoded=world_queue_command(e,command);if(!decoded) e->errors|=8;
             scope.token=world_queue_claim(e,w->runtime);e->enqueue=scope.token;
             int same=scope.token && world_queue_command_same(e,&world_queue_events[scope.token-1]);
             if(!scope.token) e->errors|=32;
             else if(!same) e->errors|=64;
-            e->receipt_valid=decoded && same && agent==w->agent && caller==(uintptr_t)(image+0xeacf66) &&
+            e->receipt_valid=decoded && same && agent==w->agent && caller==(uintptr_t)(X4P(0xeacf66)) &&
                 world_queue_events[scope.token-1].receipt_valid && world_queue_events[scope.token-1].saved==e->saved &&
                 world_queue_receipt_token(e,w->runtime,2);
             if(!world_trace_bound || agent!=w->agent || !world_trace_identity(w) || !world_queue_flags(agent,e->flags_before)) e->errors|=256;
@@ -387,34 +387,34 @@ static void world_queue_dispatch(void *command,void *agent) {
     world_queue_dispatch_observe((world_queue_dispatch_fn)(thunk+2688),command,agent,(uintptr_t)__builtin_return_address(0),world_queue_tls());
 }
 static int world_queue_model_pins(void) {
-    return hash_ok(image+0xeac900,94,"b646fbc88682b1d2c94cc22b2feeb2acb7c50881a8a84e9154f12505d28579a5") &&
-        hash_ok(image+0xe979d0,14,"22550dfdea5fb4c9914cf2f22613a65353fd3e1bdd23f9ac64cd7634e7889249") &&
-        hash_ok(image+0xe87cf0,1124,"c9d5c8e4b36b4814dc9bf479faa0c8921aeaf4904465cb827f4f4a0634779f5b") &&
-        *(void**)(image+0x2c51c40)==image+0xe979d0;
+    return hash_ok(X4P(0xeac900),94,"b646fbc88682b1d2c94cc22b2feeb2acb7c50881a8a84e9154f12505d28579a5") &&
+        hash_ok(X4P(0xe979d0),14,"22550dfdea5fb4c9914cf2f22613a65353fd3e1bdd23f9ac64cd7634e7889249") &&
+        hash_ok(X4P(0xe87cf0),1124,"c9d5c8e4b36b4814dc9bf479faa0c8921aeaf4904465cb827f4f4a0634779f5b") &&
+        *(void**)(X4P(0x2c51c40))==X4P(0xe979d0);
 }
 static int world_queue_pins(void) {
     return ai_full_layout_verified && world_queue_phase_pins() && world_queue_model_pins() &&
-        hash_ok(image+WORLD_QUEUE_ENQUEUE,245,"2b270bde3dbf64151f2a3d69077f5dc90efd758101981317fcdc05decfcbe9dd") &&
-        hash_ok(image+WORLD_QUEUE_APPEND,141,"4acf143b3200d1632cd984d9881f2a43a07d3d6786059c4dd0d8659821dbbc9e") &&
-        hash_ok(image+0xeadf30,142,"5b340dfed542b9b2deed1aee352bfe20627adebd7d33ab4a8d1bd45c684d30c7") &&
-        hash_ok(image+0xeaa6f0,109,"3585026bc4afdb07fa3d1af3488c353d92cf47ec4da0da825cdab13fb5c33c6d") &&
-        hash_ok(image+0xe98000,60,"8bcc56a748535ef501b6b7f548d6fbbe3cd5b27d5212b13d428d24be2075b2b0") &&
-        hash_ok(image+0xea17a0,201,"c7e5c22502b78acc05a12b166b00c5517a912c3e37a9681427c1a416e2a2143f") &&
-        hash_ok(image+0x6e1940,117,"7aed6fcc09f036f63d30c9a911cd5ed6ac2d29196f941e43d83ac6672b15bb9c") &&
-        hash_ok(image+0x6e19c0,117,"e6dcc2456175a5644c6ae5c3199aa82828362c56694f697a3c236347302054e2") &&
-        hash_ok(image+0x6e1a40,117,"8fdae13e962b99704cf27a1182e27f416d2cd1274d04bfcceee36e8e0325e471") &&
-        hash_ok(image+0xe98040,55,"8918662a034aeabfdc63810686cfd906f906d8d41581e9141fcb79d79d59c764") &&
-        hash_ok(image+0xe980b0,11,"a1acc045188cbd2be1b9461a03c2e4f4bc10aab8ee9e90992d983e6e559c3d04") &&
-        hash_ok(image+0xe980c0,11,"091619c74c9e3f6a05ea5577e8456e30c24de25f8d527632cd5bd6fc2c57a8f3") &&
-        hash_ok(image+0xe980d0,11,"11294c3dfd93488ff2aa33caad79a92019de81142a348f6a8739eaa62af9e3b8") &&
-        hash_ok(image+0xe89f10,382,"122cfef79d4d41f3c350c46f35d352019dca1bd58cbe93e2f8a4511318beb99f") &&
-        hash_ok(image+0xeace40,785,"475eca6da99a7a143f3f4ceb4ece14b45c36bbbbee2cb624a1c268d8cc062818") &&
-        hash_ok(image+0x10631b0,472,"b5468455eb7534da2330706d124b3e70c1aedf137869208687e6686adfb2917d") &&
-        hash_ok(image+0x1066ba0,613,"ab00b7598d2b6cce00d9d0135844f47bd2c9a94d9a9fcc1cf9508a994a8d9434") &&
-        hash_ok(image+0x106d5b1,40,"98cec6c522690356d88f9c9b8be8ef9e0cd59054dc9c2ea9db26b123bcd5b154");
+        hash_ok(X4P(WORLD_QUEUE_ENQUEUE),245,"2b270bde3dbf64151f2a3d69077f5dc90efd758101981317fcdc05decfcbe9dd") &&
+        hash_ok(X4P(WORLD_QUEUE_APPEND),141,"4acf143b3200d1632cd984d9881f2a43a07d3d6786059c4dd0d8659821dbbc9e") &&
+        hash_ok(X4P(0xeadf30),142,"5b340dfed542b9b2deed1aee352bfe20627adebd7d33ab4a8d1bd45c684d30c7") &&
+        hash_ok(X4P(0xeaa6f0),109,"3585026bc4afdb07fa3d1af3488c353d92cf47ec4da0da825cdab13fb5c33c6d") &&
+        hash_ok(X4P(0xe98000),60,"8bcc56a748535ef501b6b7f548d6fbbe3cd5b27d5212b13d428d24be2075b2b0") &&
+        hash_ok(X4P(0xea17a0),201,"c7e5c22502b78acc05a12b166b00c5517a912c3e37a9681427c1a416e2a2143f") &&
+        hash_ok(X4P(0x6e1940),117,"7aed6fcc09f036f63d30c9a911cd5ed6ac2d29196f941e43d83ac6672b15bb9c") &&
+        hash_ok(X4P(0x6e19c0),117,"e6dcc2456175a5644c6ae5c3199aa82828362c56694f697a3c236347302054e2") &&
+        hash_ok(X4P(0x6e1a40),117,"8fdae13e962b99704cf27a1182e27f416d2cd1274d04bfcceee36e8e0325e471") &&
+        hash_ok(X4P(0xe98040),55,"8918662a034aeabfdc63810686cfd906f906d8d41581e9141fcb79d79d59c764") &&
+        hash_ok(X4P(0xe980b0),11,"a1acc045188cbd2be1b9461a03c2e4f4bc10aab8ee9e90992d983e6e559c3d04") &&
+        hash_ok(X4P(0xe980c0),11,"091619c74c9e3f6a05ea5577e8456e30c24de25f8d527632cd5bd6fc2c57a8f3") &&
+        hash_ok(X4P(0xe980d0),11,"11294c3dfd93488ff2aa33caad79a92019de81142a348f6a8739eaa62af9e3b8") &&
+        hash_ok(X4P(0xe89f10),382,"122cfef79d4d41f3c350c46f35d352019dca1bd58cbe93e2f8a4511318beb99f") &&
+        hash_ok(X4P(0xeace40),785,"475eca6da99a7a143f3f4ceb4ece14b45c36bbbbee2cb624a1c268d8cc062818") &&
+        hash_ok(X4P(0x10631b0),472,"b5468455eb7534da2330706d124b3e70c1aedf137869208687e6686adfb2917d") &&
+        hash_ok(X4P(0x1066ba0),613,"ab00b7598d2b6cce00d9d0135844f47bd2c9a94d9a9fcc1cf9508a994a8d9434") &&
+        hash_ok(X4P(0x106d5b1),40,"98cec6c522690356d88f9c9b8be8ef9e0cd59054dc9c2ea9db26b123bcd5b154");
 }
 static int world_queue_swap(unsigned site,uint64_t expected,uint64_t value) {
-    DWORD old,ignored;unsigned char *entry=image+world_queue_entries[site];
+    DWORD old,ignored;unsigned char *entry=X4P(world_queue_entries[site]);
     if(!VirtualProtect(entry,8,PAGE_EXECUTE_READWRITE,&old)) return 0;
     uint64_t actual=(uint64_t)InterlockedCompareExchange64((volatile LONG64*)entry,(LONG64)value,(LONG64)expected);
     VirtualProtect(entry,8,old,&ignored);FlushInstructionCache(GetCurrentProcess(),entry,8);return actual==expected;
@@ -465,12 +465,12 @@ static int world_queue_register_unwind(BOOLEAN (WINAPI *add)(PRUNTIME_FUNCTION,D
 }
 static int world_queue_prepare_hooks(void) {
     intptr_t distances[3];for(unsigned i=0;i<3;i++) {
-        distances[i]=(intptr_t)(thunk+2592+i*64)-(intptr_t)(image+world_queue_entries[i]+(i==2?6:5));
+        distances[i]=(intptr_t)(thunk+2592+i*64)-(intptr_t)(X4P(world_queue_entries[i])+(i==2?6:5));
         if(distances[i]<INT32_MIN || distances[i]>INT32_MAX) return 0;
     }
     for(unsigned i=0;i<3;i++) if(!thunk_slot_ready(2560+i*64)) return 0;
     for(unsigned i=0;i<3;i++) {
-        memcpy(&world_queue_original[i],image+world_queue_entries[i],8);world_queue_patched[i]=world_queue_original[i];
+        memcpy(&world_queue_original[i],X4P(world_queue_entries[i]),8);world_queue_patched[i]=world_queue_original[i];
         unsigned char *patch=(unsigned char*)&world_queue_patched[i];int32_t relative=(int32_t)distances[i];
         if(i==2) {patch[0]=0xff;patch[1]=0x15;memcpy(patch+2,&relative,4);} /* native return stays eacf66 */
         else {patch[0]=0xe9;memcpy(patch+1,&relative,4);}

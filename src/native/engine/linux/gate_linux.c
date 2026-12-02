@@ -48,6 +48,7 @@ typedef struct {
 } gate_stats;
 static gate_stats stats;
 static unsigned char *image, *thunk;
+#include "lockstep_builds_linux.h"   /* the shared headers' X4P/X4R...: the Linux build's own RVAs, as they are */
 static unsigned __int128 call_original, call_patched;
 static SOCKET connection = INVALID_SOCKET;
 static char secret[33], digest[65];

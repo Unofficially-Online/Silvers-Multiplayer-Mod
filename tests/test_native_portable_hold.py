@@ -32,7 +32,7 @@ class PortableLocalHold(unittest.TestCase):
     def test_reader_writer_pins_only_reconstruct_owned_dt_word(self):
         source = (ROOT / 'lockstep_portable_windows.h').read_text()
         pins = source[source.index('static int portable_native_clock_pins('):source.index('static int portable_native_hold_read(')]
-        self.assertIn('hash_ok(image+0x4b5e50,57,', pins)
+        self.assertIn('hash_ok(X4P(0x4b5e50),57,', pins)
         self.assertIn('unsigned char tick[2127]', pins)
         self.assertLess(pins.index('observed!=0x9066'), pins.index('memcpy(tick+0xfa3302-TICK_RVA,&original,2)'))
         self.assertEqual(pins.count('portable_native_clock_owned()'), 2)
@@ -42,8 +42,8 @@ class PortableLocalHold(unittest.TestCase):
         source = (ROOT / 'lockstep_portable_windows.h').read_text()
         read = source[source.index('static int portable_native_hold_read('):source.index('static int portable_native_hold_same(')]
         for guard in ('caller_frame && !loading', 'portable_native_clock_owned()', 'world_identity_installed',
-                      'imported==world_identity_patched_word', 'image+TABLE_RVA', 'hold->table+0x130',
-                      '!hold->loading', 'image+SPEED_RVA', '0x3ff0000000000000'):
+                      'imported==world_identity_patched_word', 'X4P(TABLE_RVA)', 'hold->table+0x130',
+                      '!hold->loading', 'X4P(SPEED_RVA)', '0x3ff0000000000000'):
             self.assertIn(guard, read)
         same = source[source.index('static int portable_native_hold_same('):source.index('static int portable_native_hold_current(')]
         for guard in ('a->frame==b->frame', 'a->table==b->table', 'a->loading==b->loading', 'a->speed==b->speed'):

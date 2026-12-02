@@ -68,9 +68,9 @@ static __attribute__((noinline)) void wai_hook(void *body,const void *impulse,co
         if(trace->count<WAI_MAX && sample_read((unsigned char*)body+0x48,&motion,8) && motion) {
             r=&trace->records[trace->count++];memset(r,0,sizeof(*r));
             r->seq=(uint64_t)InterlockedIncrement64(&wai_seq);r->which=which;
-            const unsigned char *ret=__builtin_return_address(0);r->source=(uint64_t)(uintptr_t)(ret-image);
+            const unsigned char *ret=__builtin_return_address(0);r->source=(uint64_t)(uintptr_t)(X4R(ret));
             void *frames[6]={0};const USHORT got=unwind_capture(0,6,frames,NULL); /* the caller's caller, when the walk finds it */
-            for(USHORT k=0;k+1<got;k++) if(frames[k]==(void*)ret) {r->caller=(uint64_t)(uintptr_t)((unsigned char*)frames[k+1]-image);break;}
+            for(USHORT k=0;k+1<got;k++) if(frames[k]==(void*)ret) {r->caller=(uint64_t)(uintptr_t)(X4R((unsigned char*)frames[k+1]));break;}
             if(!sample_read(impulse,r->impulse,16) || !sample_read(point,r->point,16) || !sample_read(body,r->pose,32) ||
                !sample_read(motion,r->motion,0x60)) InterlockedIncrement64(&wai_failures);
         } else InterlockedIncrement64(&wai_failures);
@@ -82,15 +82,15 @@ static __attribute__((noinline)) void wai_hook(void *body,const void *impulse,co
 static void wai_code(unsigned char out[WAI_CODE]) {
     memset(out,0xcc,WAI_CODE);
     spo_jump_to(out+WAI_STUB,(const void*)wai_hook);
-    memcpy(out+WAI_TRAMP,wai_relocated,10);spo_jump_to(out+WAI_TRAMP+10,(const void*)(image+WAI_RESUME));
+    memcpy(out+WAI_TRAMP,wai_relocated,10);spo_jump_to(out+WAI_TRAMP+10,(const void*)(X4P(WAI_RESUME)));
     memcpy(out+WAI_UNWIND,wai_unwind_info,sizeof(wai_unwind_info));
 }
 static int wai_reach(const unsigned char *page) {
-    const intptr_t d=(intptr_t)(page+WAI_STUB)-(intptr_t)(image+WAI_ENTRY+5);
+    const intptr_t d=(intptr_t)(page+WAI_STUB)-(intptr_t)(X4P(WAI_ENTRY)+5);
     return d>INT32_MIN+0x2000 && d<INT32_MAX-0x2000;
 }
 static unsigned char *wai_alloc_page(void) {
-    const uintptr_t at=(uintptr_t)(image+WAI_PAGE_ANCHOR)&~(uintptr_t)65535;
+    const uintptr_t at=(uintptr_t)(X4P(WAI_PAGE_ANCHOR))&~(uintptr_t)65535;
     for(uintptr_t distance=65536;distance<0x70000000;distance+=65536)
         for(int sign=-1;sign<=1;sign+=2) {
             const uintptr_t candidate=sign<0?at-distance:at+distance;
@@ -118,30 +118,30 @@ static int wai_unwind_register(void) {
     DWORD64 base=0;return RtlLookupFunctionEntry((DWORD64)(uintptr_t)(wai_page+WAI_TRAMP+12),&base,NULL)==&wai_unwind_function && base==(DWORD64)(uintptr_t)wai_page;
 }
 static void wai_patch_bytes(unsigned char out[5]) {
-    const int32_t rel=(int32_t)((intptr_t)(wai_page+WAI_STUB)-(intptr_t)(image+WAI_ENTRY+5));out[0]=0xe9;memcpy(out+1,&rel,4);
+    const int32_t rel=(int32_t)((intptr_t)(wai_page+WAI_STUB)-(intptr_t)(X4P(WAI_ENTRY)+5));out[0]=0xe9;memcpy(out+1,&rel,4);
 }
 static int wai_state(void) {
-    unsigned char now[5],ours[5];memcpy(now,(const void*)(image+WAI_ENTRY),5);
+    unsigned char now[5],ours[5];memcpy(now,(const void*)(X4P(WAI_ENTRY)),5);
     if(!memcmp(now,wai_original,5)) return 0;
     if(wai_page && wai_reach(wai_page)) {wai_patch_bytes(ours);if(!memcmp(now,ours,5)) return 1;}
     return -1;
 }
 static int wai_pins(void) {
     static unsigned char body[WAI_SIZE];
-    return read_local(image+WAI_ENTRY,body,WAI_SIZE) && hash_ok(body,WAI_SIZE,WAI_SHA) && !memcmp(body,wai_relocated,10);
+    return read_local(X4P(WAI_ENTRY),body,WAI_SIZE) && hash_ok(body,WAI_SIZE,WAI_SHA) && !memcmp(body,wai_relocated,10);
 }
 static int wai_overlaps(const void *source,size_t bytes) {
     if(!*(volatile LONG*)&wai_any || !image || !source || !bytes) return 0;
-    const uintptr_t a=(uintptr_t)source,lo=(uintptr_t)(image+WAI_ENTRY),hi=lo+5;
+    const uintptr_t a=(uintptr_t)source,lo=(uintptr_t)(X4P(WAI_ENTRY)),hi=lo+5;
     return a<hi && a+bytes>lo;
 }
 static void wai_unpatch_copy(const void *source,void *copy,size_t bytes) {
     if(!wai_overlaps(source,bytes)) return;
-    const uintptr_t a=(uintptr_t)source,lo=(uintptr_t)(image+WAI_ENTRY);
+    const uintptr_t a=(uintptr_t)source,lo=(uintptr_t)(X4P(WAI_ENTRY));
     for(unsigned i=0;i<5;i++) if(lo+i>=a && lo+i<a+bytes) ((unsigned char*)copy)[lo+i-a]=wai_original[i];
 }
 static int wai_window_clear(void) {
-    const uintptr_t entry=(uintptr_t)(image+WAI_ENTRY);
+    const uintptr_t entry=(uintptr_t)(X4P(WAI_ENTRY));
     for(unsigned i=0;i<pmath_frozen_count;i++) {
         CONTEXT c;memset(&c,0,sizeof(c));c.ContextFlags=CONTEXT_CONTROL;
         if(!GetThreadContext(pmath_frozen[i],&c)) return 0;

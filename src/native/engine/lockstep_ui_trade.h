@@ -103,7 +103,7 @@ static const uiguard_entry *uitrade_lookup(const char *name,unsigned char kind) 
 }
 static int uitrade_entry_ok(const uiguard_entry *e) {
     return e && e->group==UIGUARD_G_TRADE && (e->covered&UIREP_FAMILY_TRADE) && e->prefix>=5 && e->prefix<=16 && !e->tail && !e->rip[0] && !e->rip[1] &&
-        !e->jcc_len && !memcmp(image+e->rva,e->bytes,e->prefix) && hash_ok(image+e->rva,e->pin,e->sha);
+        !e->jcc_len && !memcmp(X4P(e->rva),UIGUARD_BYTES(e),e->prefix) && hash_ok(X4P(e->rva),e->pin,e->sha);
 }
 static int uitrade_pins(void) {
     if(!uitrade_pins_checked) {
@@ -118,11 +118,11 @@ static int uitrade_pins(void) {
             if(!(ok=uitrade_entry_ok(e))) pin_failed_rva=e?e->rva:0;
         }
         for(unsigned i=0;ok && i<uitrade_pin_count;i++)
-            if(!(ok=hash_ok(image+uitrade_pin_tab[i].rva,uitrade_pin_tab[i].size,uitrade_pin_tab[i].sha))) pin_failed_rva=uitrade_pin_tab[i].rva;
+            if(!(ok=hash_ok(X4P(uitrade_pin_tab[i].rva),uitrade_pin_tab[i].size,uitrade_pin_tab[i].sha))) pin_failed_rva=uitrade_pin_tab[i].rva;
         /* The owner every slot ship answers: the ship's vtable slot 708 is the pinned GetTrueOwner (the vtable is relocated). */
         if(ok && uitrade_pin_count) {
-            unsigned char *slot=NULL;memcpy(&slot,image+UITRADE_SHIP_VTABLE+8u*UITRADE_OWNER_SLOT,8);
-            if(!(ok=slot==image+UITRADE_GET_TRUE_OWNER)) pin_failed_rva=UITRADE_SHIP_VTABLE;
+            unsigned char *slot=NULL;memcpy(&slot,X4P(UITRADE_SHIP_VTABLE)+8u*UITRADE_OWNER_SLOT,8);
+            if(!(ok=slot==X4P(UITRADE_GET_TRUE_OWNER))) pin_failed_rva=UITRADE_SHIP_VTABLE;
         }
         uitrade_pins_checked=ok?1:-1;
     }
@@ -147,13 +147,13 @@ static int uitrade_balance(void *faction,int64_t *cents) {
     unsigned char *data=NULL;
     if(!faction || !read_local((unsigned char*)faction+UITRADE_FACTION_DATA,&data,8) || !data) return 0;
     void *handle=data+UITRADE_FACTION_ACCOUNT;
-    void *account=uitrade_account_fn?uitrade_account_fn(handle):((void*(*)(void*))(void*)(pnat_base+UITRADE_ACCOUNT_OF))(handle);
+    void *account=uitrade_account_fn?uitrade_account_fn(handle):((void*(*)(void*))(void*)(X4B(pnat_base,UITRADE_ACCOUNT_OF)))(handle);
     if(!account) return -1;
     /* A faction without its own account resolves to X4's dummy (live t2d: the pool faction x4lan_player2): no own account. */
     void *dummy=NULL,**vtable=NULL,*getter=NULL;
-    if(read_local(pnat_base+UITRADE_NULL_ACCOUNT,&dummy,8) && account==dummy) return -1;
+    if(read_local(X4B(pnat_base,UITRADE_NULL_ACCOUNT),&dummy,8) && account==dummy) return -1;
     if(!read_local(account,&vtable,8) || !vtable || !read_local(vtable+UITRADE_BALANCE_SLOT,&getter,8) || !getter) return 0;
-    if(getter==(void*)(pnat_base+UITRADE_DUMMY_BALANCE)) return -1;
+    if(getter==(void*)(X4B(pnat_base,UITRADE_DUMMY_BALANCE))) return -1;
     *cents=((int64_t(*)(void*))getter)(account);
     return 1;
 }
@@ -174,8 +174,8 @@ static int uitrade_account_ensure(unsigned slot) {
     else {
         /* SMem::Allocate takes the size in rcx and the alignment as the FIFTH argument ([rsp+0x28] at entry; rdx, r8, r9 unused),
          * as 0x3f8720 calls it: a two-argument call left a stack word as the alignment and X4 panicked (live t2e). */
-        account=((unsigned char*(*)(size_t,void*,void*,void*,uint32_t))(void*)(pnat_base+UITRADE_ALLOCATE))(UITRADE_ACCOUNT_SIZE,NULL,NULL,NULL,16u);
-        if(account) ((void*(*)(void*,int64_t,int64_t,int64_t))(void*)(pnat_base+UITRADE_ACCOUNT_NEW))(account,0,0,0);
+        account=((unsigned char*(*)(size_t,void*,void*,void*,uint32_t))(void*)(X4B(pnat_base,UITRADE_ALLOCATE)))(UITRADE_ACCOUNT_SIZE,NULL,NULL,NULL,16u);
+        if(account) ((void*(*)(void*,int64_t,int64_t,int64_t))(void*)(X4B(pnat_base,UITRADE_ACCOUNT_NEW)))(account,0,0,0);
     }
     if(!account) return -1;
     uint64_t handle=0;memcpy(&handle,account+8,8);
@@ -186,7 +186,7 @@ static int uitrade_account_ensure(unsigned slot) {
 }
 
 /* ---- the faction scope ---- */
-static void *volatile *uitrade_player_faction(void) {return (void*volatile*)(pnat_base+UITRADE_PLAYER_FACTION);}
+static void *volatile *uitrade_player_faction(void) {return (void*volatile*)(X4B(pnat_base,UITRADE_PLAYER_FACTION));}
 static unsigned uitrade_scope_slot;
 static void rsch_view_enter(unsigned k);static void rsch_view_leave(unsigned k);   /* lockstep_research_owner.h */
 /* 1 opened (g_PlayerFaction = slot k's faction), 0 nothing to do (it is already), -1 refused: not inside an apply on the frame
@@ -351,31 +351,31 @@ static unsigned char *uitrade_stride(unsigned i) {return uitrade_page+UIREP_STRI
 static void uitrade_uninstall(void) {
     for(unsigned i=UITRADE_HOOKS;i-->0;) {
         const uiguard_entry *e=uitrade_entry[i];
-        if(!e || !uitrade_page || memcmp(pnat_base+e->rva,uitrade_patched[i],5)) continue;
-        pview_cas(e->rva,uitrade_patched[i],e->bytes,5);
+        if(!e || !uitrade_page || memcmp(X4B(pnat_base,e->rva),uitrade_patched[i],5)) continue;
+        pview_cas(e->rva,uitrade_patched[i],UIGUARD_BYTES(e),5);
     }
     int clean=1;
-    for(unsigned i=0;i<UITRADE_HOOKS;i++) if(uitrade_entry[i] && uitrade_page && memcmp(pnat_base+uitrade_entry[i]->rva,uitrade_entry[i]->bytes,5)) clean=0;
+    for(unsigned i=0;i<UITRADE_HOOKS;i++) if(uitrade_entry[i] && uitrade_page && memcmp(X4B(pnat_base,uitrade_entry[i]->rva),uitrade_entry[i]->bytes,5)) clean=0;
     uitrade_restored=clean;
     if(clean) uitrade_installed=0;
 }
 static int uitrade_install(void) {
     if(uitrade_installed) return 1;
-    for(unsigned i=0;i<UITRADE_HOOKS;i++) if(!uitrade_entry[i] || memcmp(pnat_base+uitrade_entry[i]->rva,uitrade_entry[i]->bytes,uitrade_entry[i]->prefix)) return 0;
+    for(unsigned i=0;i<UITRADE_HOOKS;i++) if(!uitrade_entry[i] || memcmp(X4B(pnat_base,uitrade_entry[i]->rva),uitrade_entry[i]->bytes,uitrade_entry[i]->prefix)) return 0;
     if(!uitrade_page && !(uitrade_page=uirep_alloc_page())) return 0;
     DWORD old,ignored;
     if(!VirtualProtect(uitrade_page,UIREP_PAGE,PAGE_READWRITE,&old)) return 0;
     memset(uitrade_page,0xcc,UIREP_PAGE);
     for(unsigned i=0;i<UITRADE_HOOKS;i++) {
         const uiguard_entry *e=uitrade_entry[i];unsigned char *p=uitrade_stride(i);
-        memcpy(p,e->bytes,e->prefix);pview_abs_jump(p+e->prefix,pnat_base+e->rva+e->prefix);
+        memcpy(p,UIGUARD_BYTES(e),e->prefix);pview_abs_jump(p+e->prefix,X4B(pnat_base,e->rva)+e->prefix);
         pview_abs_jump(p+UITRADE_STUB,uitrade_wrappers[i]);
     }
     if(!VirtualProtect(uitrade_page,UIREP_PAGE,PAGE_EXECUTE_READ,&ignored)) return 0;
     FlushInstructionCache(GetCurrentProcess(),uitrade_page,UIREP_PAGE);
     for(unsigned i=0;i<UITRADE_HOOKS;i++) {
         if(!uitrade_tramp[i]) uitrade_tramp[i]=uitrade_stride(i);
-        int64_t rel=(intptr_t)(uitrade_stride(i)+UITRADE_STUB)-(intptr_t)(pnat_base+uitrade_entry[i]->rva+5);
+        int64_t rel=(intptr_t)(uitrade_stride(i)+UITRADE_STUB)-(intptr_t)(X4B(pnat_base,uitrade_entry[i]->rva)+5);
         if(rel<INT32_MIN || rel>INT32_MAX) return 0;
         int32_t r32=(int32_t)rel;uitrade_patched[i][0]=0xe9;memcpy(uitrade_patched[i]+1,&r32,4);
     }
@@ -386,7 +386,7 @@ static int uitrade_install(void) {
 }
 static int uitrade_intact(void) {
     if(!uitrade_installed || !uitrade_page) return 0;
-    for(unsigned i=0;i<UITRADE_HOOKS;i++) if(memcmp(pnat_base+uitrade_entry[i]->rva,uitrade_patched[i],5)) return 0;
+    for(unsigned i=0;i<UITRADE_HOOKS;i++) if(memcmp(X4B(pnat_base,uitrade_entry[i]->rva),uitrade_patched[i],5)) return 0;
     return 1;
 }
 /* The replay's pass (uirep_guard_pass): 0 = stop with uitrade_why_text. */

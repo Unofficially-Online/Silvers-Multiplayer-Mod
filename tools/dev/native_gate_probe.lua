@@ -41,6 +41,12 @@ UniverseID GetPlayerOccupiedShipID(void);
 UniverseID GetPlayerControlledShipID(void);
 const char* GetObjectIDCode(UniverseID);
 ]]
+-- Declared here ONCE, never in a function that runs every frame: each ffi.cdef of a function takes a new entry of
+-- LuaJIT's ctype table (65,536 for the whole UI state, X4's own menus included) even when made before. Until 2 Dec
+-- frame() declared this one in every frame of the wait in the start menu (native_gate_arm_at): ~54,000 frames of
+-- waiting (7.5 min at 120 frames a second) filled the table, and every new FFI type failed from then on
+-- (the sync view file's M.ffi_lib has the live numbers).
+pcall(ffi.cdef,'int64_t GetCurrentUTCDataTime(void);')
 local profile=assert(cfg.test_profile,'test profile required')
 local savepath=ffi.string(ffi.C.GetSaveFolderPath()):gsub('\\','/'):gsub('/+$','')
 -- Disposable profiles only: 45841, or one of the x4ls client profiles (src/lockstep/launcher/profile.py).
@@ -5858,14 +5864,25 @@ local function frame()
   -- All clients must load together: after the load X4 runs the UI on a new thread, which the gate adopts only once
   -- the first tick is issued, and that needs every client; a client that loads alone has its reloaded UI refused.
   if snapshot and cfg.native_gate_arm_at then
-   pcall(ffi.cdef,'int64_t GetCurrentUTCDataTime(void);')
-   local at=cfg.native_gate_arm_at
+   local at=cfg.native_gate_arm_at   -- GetCurrentUTCDataTime: declared once at the top (never here: every frame)
    -- The budget is made before any client starts (70 s a client by default); on one PC they are all there long before.
    -- The launcher then names an earlier common second in a file of this profile (gate.arm_early): still one second
    -- for every client, a few seconds ahead. A session with players on other PCs keeps the budget.
    if gate.arm_early and pilot_view.arm_file then
     local early=gate.arm_early(pilot_view.arm_file,at)
     if type(early)=='number' and early>0 and early<at then at=early end
+   end
+   -- X4's start-menu notice while this client waits (the 2 Dec 2026 hotfix's privacy notice: 'privacypolicy'), once;
+   -- a test of it (native_gate_test_privacy_ok) presses X4's own OK as a person would. UI only.
+   if not X4LAN_START_NOTICE and type(Menus)=='table' then
+    for _,m in ipairs(Menus) do
+     if type(m)=='table' and m.name=='OptionsMenu' then
+      X4LAN_START_NOTICE=tostring(m.contextMenuMode);log('START_NOTICE mode='..X4LAN_START_NOTICE)
+      if cfg.native_gate_test_privacy_ok and m.contextMenuMode=='privacypolicy' and type(m.buttonPrivacyPolicyOK)=='function' then
+       log('PRIVACY_NOTICE ok_pressed='..tostring(pcall(m.buttonPrivacyPolicyOK))..' mode='..tostring(m.contextMenuMode))
+      end
+     end
+    end
    end
    if tonumber(ffi.C.GetCurrentUTCDataTime())<at then return end
   end
@@ -5879,6 +5896,14 @@ local function frame()
   if type(cfg._native_gate_defaults)=='table' and cfg._native_gate_defaults.stack then
    data=data..'|DEFAULTS_1|'..X4LAN_SHA256.digest(cfg._native_gate_defaults.stack)
    log('DEFAULTS_STACK digest='..X4LAN_SHA256.digest(cfg._native_gate_defaults.stack))
+  end
+  -- The X4 build (lockstep_builds.h): a client on another build than the others differs at tick 0, where the relay
+  -- compares the boot digests (two builds play together only once a mixed-build census has shown them equal, then
+  -- with native_gate_cross_build). X4 9.00 adds nothing: its digests stay those of every earlier release.
+  if gate.x4_build then
+   local number,name,unmapped,first=gate.x4_build()
+   log(string.format('X4_BUILD number=%d name=%s unmapped=%d first=%x',number or 0,tostring(name),unmapped or 0,first or 0))
+   if number and number~=611726 and not cfg.native_gate_cross_build then data=data..'|X4_BUILD_1|'..number end
   end
   if cfg.native_gate_player_probe=='agreed-getup' or diagnostic then
    assert(cfg.native_gate_world_hash_stride==1 and cfg.native_gate_player_transition_observer and
@@ -8363,6 +8388,11 @@ local function frame()
     if cfg.native_gate_ship_sound_context and gate.ship_sound_context then
      assert(cfg.native_gate_ship_sound_context==true and gate.ship_sound_context(1)==1,'ship sound context refused (pins)')
     end
+    -- The ship a player 2..N sits in is open to its pilot (lockstep_ship_open.h, every client; session default, Windows
+    -- gate): X4 muffles the sounds outside a closed ship, and a slot's ship had no pilot X4 could see at its post.
+    if cfg.native_gate_ship_sound_open and gate.ship_sound_open then
+     assert(cfg.native_gate_ship_sound_open==true and gate.ship_sound_open(1)==1,'ship sound open refused (pins)')
+    end
     local armed,why=gate.pilot_present(cfg.native_gate_pilot_present==true and 1 or 0)
     assert(armed==1,'pilot present refused: '..tostring(why))
     log('PILOT_PRESENT_ARMED slot='..slot..' mode='..tostring(cfg.native_gate_pilot_present))
@@ -9348,7 +9378,7 @@ local function frame()
   if cfg.native_gate_hud_boxes and gate.hud_boxes_status then ticklog.status('HUD_BOXES',tick,gate.hud_boxes_status,'hud boxes status unavailable') end
   if cfg.native_gate_view_cameras and gate.view_cameras_status then ticklog.status('VIEW_CAMERAS',tick,gate.view_cameras_status,'view cameras status unavailable') end
   if (cfg.native_gate_pilot_present_sound or cfg.native_gate_sound_source or cfg.native_gate_computer_forward or cfg.native_gate_sound_play_scope or
-      cfg.native_gate_ship_sound_context) and gate.player_sound_status then
+      cfg.native_gate_ship_sound_context or cfg.native_gate_ship_sound_open) and gate.player_sound_status then
    ticklog.status('PLAYER_SOUND',tick,gate.player_sound_status,'player sound status unavailable')
   end
   if cfg.native_gate_scan_long and gate.scan_long_status then ticklog.status('SCAN_LONG',tick,gate.scan_long_status,'scan long status unavailable') end
@@ -9669,6 +9699,14 @@ local function frame()
    end
   end
   -- Per-region hashes to locate a lane difference (tick 1, every 300th), raw config/option bytes once.
+  -- An X4 build after 9.00 (lockstep_builds.h): any RVA the build's table did not hold, or address it could not map
+  -- back, since the start (none expected; the generator maps every RVA the sources name).
+  if gate.x4_build and ticklog.slow_due(tick) then
+   local _,_,unmapped,first,back,back_first=gate.x4_build()
+   if (unmapped or 0)>0 or (back or 0)>0 then
+    log(string.format('X4_BUILD_UNMAPPED tick=%d unmapped=%d first=%x back=%d back_first=%x',tick,unmapped,first or 0,back or 0,back_first or 0))
+   end
+  end
   if gate.virtual_players_hashes and (tick==1 or ticklog.slow_due(tick)) then
    ticklog.slow_log('VPLAYER_HASHES tick='..tick..' '..tostring(gate.virtual_players_hashes()))
    if tick==1 and gate.virtual_players_raw then

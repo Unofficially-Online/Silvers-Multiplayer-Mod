@@ -27,7 +27,7 @@ static void test_registry_origin_identity(void *object,void *controller,void *ag
     registry_origin_identity_capture(&n,NULL,999);assert(n.stable==1 && n.first.object_state==1 && !n.first.reads);
     registry_origin_identity_capture(&n,(void*)1,999);assert(n.stable==3 && n.first.object_state==2 && !n.first.reads);
     registry_origin_identity_capture(&n,object,998);assert(n.stable==1 && n.first.object_state==4 && n.first.reads==3);
-    void *type=*(void**)object;*(void**)object=image+0x2b9bff8;
+    void *type=*(void**)object;*(void**)object=X4P(0x2b9bff8);
     test_presence_calls=0;registry_origin_identity_capture_using(&n,object,999,test_presence_reader);
     assert(n.first.object_state==3 && n.first.reads==3 && test_presence_calls==4 && !n.first.controller && !n.first.owner);
     *(void**)object=(void*)1;test_presence_calls=0;test_presence_change_call=3;
@@ -37,11 +37,11 @@ static void test_registry_origin_identity(void *object,void *controller,void *ag
     *(void**)object=type;
     uint64_t *owner=(uint64_t*)((unsigned char*)object+0x348);uint64_t prior_owner=*owner;*owner=0;
     registry_origin_identity_capture(&n,object,999);assert(n.first.owner_state==1 && n.first.controller_state==5);*owner=prior_owner;
-    void **getter=(void**)((unsigned char*)type+0x1620);void *prior_getter=*getter;*getter=image+0x352af0;
+    void **getter=(void**)((unsigned char*)type+0x1620);void *prior_getter=*getter;*getter=X4P(0x352af0);
     registry_origin_identity_capture(&n,object,999);assert(n.first.owner_state==3 && !(n.first.reads&8) && !n.first.owner);*getter=prior_getter;
     void **ctrl=(void**)((unsigned char*)object+0x200);*ctrl=NULL;
     registry_origin_identity_capture(&n,object,999);assert(n.first.controller_state==1 && !n.first.agent_state && n.first.reads==31);*ctrl=controller;
-    void *controller_type=*(void**)controller;*(void**)controller=image+0x12345;
+    void *controller_type=*(void**)controller;*(void**)controller=X4P(0x12345);
     test_presence_calls=0;registry_origin_identity_capture_using(&n,object,999,test_presence_reader);
     assert(n.first.controller_state==3 && !n.first.agent_state && n.first.reads==63 && test_presence_calls==12 && !n.first.agent);
     *(void**)controller=controller_type;

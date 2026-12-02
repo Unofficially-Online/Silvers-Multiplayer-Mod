@@ -46,8 +46,8 @@ static void test_rd_world(double n) {
 static void test_rd_engine(void) {
     memset(test_rd_universe,0,sizeof(test_rd_universe));memset(test_rd_camera,0,sizeof(test_rd_camera));memset(test_rd_objects,0,sizeof(test_rd_objects));
     memset(test_rd_blocks,0,sizeof(test_rd_blocks));
-    *(unsigned char**)(image+RDISP_UNIVERSE)=test_rd_universe;*(unsigned char**)(test_rd_universe+RDISP_CAMERA)=test_rd_camera;
-    *(uint32_t*)(image+RDISP_VIEW_INDEX)=TRD_BANK;
+    *(unsigned char**)(X4P(RDISP_UNIVERSE))=test_rd_universe;*(unsigned char**)(test_rd_universe+RDISP_CAMERA)=test_rd_camera;
+    *(uint32_t*)(X4P(RDISP_VIEW_INDEX))=TRD_BANK;
     unsigned char *table=test_rd_camera+RDISP_TABLE+TRD_BANK*RDISP_TABLE_STRIDE;
     *(unsigned char**)table=test_rd_objects[TRD_SHIP];*(uint64_t*)(table+RDISP_TABLE_CAPACITY)=RDISP_TABLE_INLINE;*(uint64_t*)(table+RDISP_TABLE_COUNT)=4;
     unsigned char *parents[TRD_COUNT]={test_rd_objects[TRD_ZONE],test_rd_objects[TRD_SECTOR],NULL,test_rd_objects[TRD_ZONE],test_rd_objects[TRD_ZONE],test_rd_objects[TRD_SECTOR]};
@@ -206,7 +206,7 @@ static void test_rd_boot_point(void) {
     rdisp_failures=0;rdisp_why="-";rdisp_pins_checked=1;used=0;
     assert(test_rd_lua_arm(1,"extrapolate")==1 && test_rd_lua_arm(0,"extrapolate")==1 && !rdisp_active);used=1;
     test_rd_engine();
-    *(unsigned char**)(image+RDISP_UNIVERSE)=NULL;               /* no universe camera yet */
+    *(unsigned char**)(X4P(RDISP_UNIVERSE))=NULL;               /* no universe camera yet */
     assert(rdisp_check() && rdisp_active && !strcmp(rdisp_stage,"armed"));
     /* Loading frames before tick 0: slot 10 runs, the boundary's preconditions do not hold yet. */
     rf_ready_flag=0;test_rd_calls=0;
@@ -214,7 +214,7 @@ static void test_rd_boot_point(void) {
     assert(test_rd_calls==2 && !rdisp_samples && !rdisp_frames && !rdisp_cam.valid && test_rd_engine_blocks() && rdisp_check());
     /* A first step without a camera, then a camera with an empty bank: nothing sampled, nothing written, no failure. */
     rf_ready_flag=1;stats.issued=1;test_rd_slot10(0);test_rd_render(0.5);
-    *(unsigned char**)(image+RDISP_UNIVERSE)=test_rd_universe;*(unsigned char**)(test_rd_universe+RDISP_CAMERA)=NULL;
+    *(unsigned char**)(X4P(RDISP_UNIVERSE))=test_rd_universe;*(unsigned char**)(test_rd_universe+RDISP_CAMERA)=NULL;
     stats.issued=2;test_rd_slot10(0);test_rd_render(0.5);
     *(unsigned char**)(test_rd_universe+RDISP_CAMERA)=test_rd_camera;
     unsigned char *table=test_rd_camera+RDISP_TABLE+TRD_BANK*RDISP_TABLE_STRIDE;unsigned char saved_table[RDISP_TABLE_STRIDE];
@@ -229,7 +229,7 @@ static void test_rd_boot_point(void) {
     rdisp_restore();assert(!rdisp_active && rdisp_restored);
     rdisp_armed=0;rdisp_active=0;rdisp_camera_mode=rdisp_motion_mode=RDISP_OFF;rdisp_stage="off";rdisp_why="-";rdisp_failures=0;rdisp_is_a_override=NULL;
     rdisp_cam_reset();rdisp_items_reset();rf_ready_flag=0;rf_gap_first=rf_interval=rf_estimate=rf_frame_start=0;rdisp_sample_fail=0;
-    *(unsigned char**)(image+RDISP_UNIVERSE)=NULL;*(uint32_t*)(image+RDISP_VIEW_INDEX)=0;
+    *(unsigned char**)(X4P(RDISP_UNIVERSE))=NULL;*(uint32_t*)(X4P(RDISP_VIEW_INDEX))=0;
     p_lua_tolstring=old_string;p_lua_pushnumber=old_push;
     gate_tick_hz=saved_hz;rf_fps=saved_fps;rdisp_pins_checked=saved_pins;used=saved_used;render_rng_mode=saved_mode;
     stats.issued=saved_issued;stats.active=saved_active;
@@ -339,7 +339,7 @@ static void test_rd_flow(void) {
     test_rd_step(33,4);test_rd_step(34,5);test_rd_render(0.5);assert(rdisp_frames==frames && test_rd_engine_blocks());
     rdisp_armed=0;rdisp_active=0;rdisp_camera_mode=rdisp_motion_mode=RDISP_OFF;rdisp_stage="off";rdisp_rows_on=0;rdisp_is_a_override=NULL;
     rdisp_cam_reset();rdisp_items_reset();rf_ready_flag=0;rf_gap_first=rf_interval=rf_estimate=rf_frame_start=0;
-    *(unsigned char**)(image+RDISP_UNIVERSE)=NULL;*(uint32_t*)(image+RDISP_VIEW_INDEX)=0;
+    *(unsigned char**)(X4P(RDISP_UNIVERSE))=NULL;*(uint32_t*)(X4P(RDISP_VIEW_INDEX))=0;
     gate_tick_hz=saved_hz;rf_fps=saved_fps;render_rng_mode=saved_mode;stats.issued=saved_issued;stats.active=0;
     render_rng_calls=render_rng_steps=render_rng_unknown=render_rng_ids=0;render_rng_frame=UINT64_MAX;rf_slot10_r_us=rf_slot10_step_us=rf_slot10_r_calls=0;
 }
@@ -433,7 +433,7 @@ static void test_rd_follow(void) {
     rfol_open=1;assert(!rdisp_follow_enter(0) && opred_failures==1 && !strcmp(opred_stage,"follow_nested"));rfol_open=0;
     test_rd_follow_unswap();test_rd_follow_counters();opred_stage="off";
     rdisp_is_a_override=NULL;rf_ready_flag=0;rf_gap_first=rf_interval=rf_estimate=rf_frame_start=0;
-    *(unsigned char**)(image+RDISP_UNIVERSE)=NULL;*(uint32_t*)(image+RDISP_VIEW_INDEX)=0;
+    *(unsigned char**)(X4P(RDISP_UNIVERSE))=NULL;*(uint32_t*)(X4P(RDISP_VIEW_INDEX))=0;
     gate_tick_hz=saved_hz;rf_fps=saved_fps;render_rng_mode=saved_mode;stats.issued=saved_issued;stats.active=0;
     render_rng_calls=render_rng_steps=render_rng_unknown=render_rng_ids=0;render_rng_frame=UINT64_MAX;rf_slot10_r_us=rf_slot10_step_us=rf_slot10_r_calls=0;
 }
@@ -509,7 +509,7 @@ static void test_rd_others(void) {
     test_rd_follow_unswap();test_rd_follow_counters();opred_stage="off";test_rd_cut_counters();test_rd_cut_on=0;
     memset(test_rd_universe,0,sizeof(test_rd_universe));
     rdisp_is_a_override=NULL;rf_ready_flag=0;rf_gap_first=rf_interval=rf_estimate=rf_frame_start=0;
-    *(unsigned char**)(image+RDISP_UNIVERSE)=NULL;*(uint32_t*)(image+RDISP_VIEW_INDEX)=0;
+    *(unsigned char**)(X4P(RDISP_UNIVERSE))=NULL;*(uint32_t*)(X4P(RDISP_VIEW_INDEX))=0;
     gate_tick_hz=saved_hz;rf_fps=saved_fps;render_rng_mode=saved_mode;stats.issued=saved_issued;stats.active=0;
     render_rng_calls=render_rng_steps=render_rng_unknown=render_rng_ids=0;render_rng_frame=UINT64_MAX;rf_slot10_r_us=rf_slot10_step_us=rf_slot10_r_calls=0;
 }
@@ -556,7 +556,7 @@ static void test_rd_clock(void) {
     rdisp_clock_mode=RDISP_CLOCK_GAP;rdisp_clock_valid=0;rdisp_judder_valid=0;
     rdisp_armed=0;rdisp_active=0;rdisp_camera_mode=rdisp_motion_mode=RDISP_OFF;rdisp_stage="off";rdisp_is_a_override=NULL;
     rdisp_cam_reset();rdisp_items_reset();rf_ready_flag=0;rf_gap_first=rf_interval=rf_estimate=rf_frame_start=0;
-    *(unsigned char**)(image+RDISP_UNIVERSE)=NULL;*(uint32_t*)(image+RDISP_VIEW_INDEX)=0;
+    *(unsigned char**)(X4P(RDISP_UNIVERSE))=NULL;*(uint32_t*)(X4P(RDISP_VIEW_INDEX))=0;
     gate_tick_hz=saved_hz;rf_fps=saved_fps;render_rng_mode=saved_mode;stats.issued=saved_issued;stats.active=0;
     render_rng_calls=render_rng_steps=render_rng_unknown=render_rng_ids=0;render_rng_frame=UINT64_MAX;rf_slot10_r_us=rf_slot10_step_us=rf_slot10_r_calls=0;
 }
@@ -574,19 +574,19 @@ static void test_render_display_native_image(const char *path) {
     image=test_pmath_map(path);rdisp_pins_checked=0;assert(rdisp_pins());
     int32_t d;
     /* The bank reader: the MoveWorker's index, entries at +0x40 of camera+bank*0x2b0, capacity and count, 0x50 a step, rows from +0x10. */
-    memcpy(&d,image+0x979f1c,4);assert(0x979f20u+(uint32_t)d==RDISP_VIEW_INDEX);
-    assert(!memcmp(image+0x979f20,"\x48\x69\xd8\xb0\x02\x00\x00",7) && !memcmp(image+0x979f2a,"\x4c\x8d\x4b\x40",4));
-    assert(*(uint32_t*)(image+0x979f31)==RDISP_TABLE_CAPACITY-RDISP_TABLE_ENTRIES && image[0x979f35]==RDISP_TABLE_INLINE);
-    assert(*(uint32_t*)(image+0x979f4f)==RDISP_TABLE_COUNT-RDISP_TABLE_ENTRIES && image[0x979f6b]==RDISP_ENTRY && image[0x979f74]==RDISP_TABLE);
+    memcpy(&d,X4P(0x979f1c),4);assert(X4REL(0x979f20u,d)==RDISP_VIEW_INDEX);
+    assert(!memcmp(X4P(0x979f20),"\x48\x69\xd8\xb0\x02\x00\x00",7) && !memcmp(X4P(0x979f2a),"\x4c\x8d\x4b\x40",4));
+    assert(*(uint32_t*)(X4P(0x979f31))==RDISP_TABLE_CAPACITY-RDISP_TABLE_ENTRIES && X4P(0x979f35)[0]==RDISP_TABLE_INLINE);
+    assert(*(uint32_t*)(X4P(0x979f4f))==RDISP_TABLE_COUNT-RDISP_TABLE_ENTRIES && X4P(0x979f6b)[0]==RDISP_ENTRY && X4P(0x979f74)[0]==RDISP_TABLE);
     /* The refill: the table base camera+0x30+index*0x2b0, the anchor from camera+0x770 stored at the table's start. */
-    assert(!memcmp(image+0x979d0e,"\x48\x69\xd0\xb0\x02\x00\x00\x48\x83\xc2\x30",11) && *(uint32_t*)(image+0x979a9d)==0x770);
+    assert(!memcmp(X4P(0x979d0e),"\x48\x69\xd0\xb0\x02\x00\x00\x48\x83\xc2\x30",11) && *(uint32_t*)(X4P(0x979a9d))==0x770);
     /* The eye: camera+0x890..0x8cf. */
-    assert(*(uint32_t*)(image+0x983640)==RDISP_EYE && *(uint32_t*)(image+0x983674)==RDISP_EYE+0x30);
+    assert(*(uint32_t*)(X4P(0x983640))==RDISP_EYE && *(uint32_t*)(X4P(0x983674))==RDISP_EYE+0x30);
     /* PropagateCacheFlags: the children vector at vc+0x10, the 0x70-byte, 16-aligned pose block at vc+0x28. */
-    assert(!memcmp(image+0x3d4794,"\x48\x8d\x53\x10",4) && !memcmp(image+0x3d4842,"\x8d\x4e\x70",3) && *(uint32_t*)(image+0x3d483e)==0x10);
+    assert(!memcmp(X4P(0x3d4794),"\x48\x8d\x53\x10",4) && !memcmp(X4P(0x3d4842),"\x8d\x4e\x70",3) && *(uint32_t*)(X4P(0x3d483e))==0x10);
     /* The render walk: the block from vc+0x28, aligned mulps from it. */
-    assert(!memcmp(image+0x3de8af,"\x48\x8b\x46\x28",4) && !memcmp(image+0x3de8cd,"\x0f\x59\x40\x20",4));
-    image[0x9799f5]^=1;rdisp_pins_checked=0;assert(!rdisp_pins());image[0x9799f5]^=1;
+    assert(!memcmp(X4P(0x3de8af),"\x48\x8b\x46\x28",4) && !memcmp(X4P(0x3de8cd),"\x0f\x59\x40\x20",4));
+    X4P(0x9799f5)[0]^=1;rdisp_pins_checked=0;assert(!rdisp_pins());X4P(0x9799f5)[0]^=1;
     /* The arm path against these bytes: armed pending before the start (no read), the first tick hashes the pins and
      * activates; then the boot point as the file holds it (g_Universe and the bank index zero: no camera yet) through the
      * render wrapper, a step frame and a render-only frame: sample_fail, nothing written. A tampered pin stops (why=pins). */
@@ -596,16 +596,16 @@ static void test_render_display_native_image(const char *path) {
     assert(rdisp_arm(1,RDISP_EXTRAPOLATE,0) && rdisp_arm(0,RDISP_EXTRAPOLATE,0) && rdisp_pending && !rdisp_active && !rdisp_pins_checked);
     used=1;stats.active=1;stats.issued=1;render_rng_mode=RENDER_RNG_SPLIT;rf_ready_flag=1;
     assert(rdisp_check() && rdisp_pins_checked==1 && rdisp_active && !strcmp(rdisp_stage,"armed"));
-    assert(*(uint64_t*)(image+RDISP_UNIVERSE)==0 && *(uint32_t*)(image+RDISP_VIEW_INDEX)==0);
+    assert(*(uint64_t*)(X4P(RDISP_UNIVERSE))==0 && *(uint32_t*)(X4P(RDISP_VIEW_INDEX))==0);
     uint64_t samples=rdisp_samples,fails=rdisp_sample_fail,frames=rdisp_frames;unsigned calls=test_rd_calls;
     {volatile uint64_t word=1;render_rng_execute(test_rd_slot10_only,NULL,&word,NULL);}
     test_rd_timing(0.5);{volatile uint64_t word=1;InterlockedExchange(&rf_frame_open,1);render_rng_execute(test_rd_slot10_only,NULL,&word,NULL);InterlockedExchange(&rf_frame_open,0);}
     assert(test_rd_calls==calls+2 && rdisp_samples==samples+1 && rdisp_sample_fail==fails+1 && rdisp_frames==frames && !rdisp_cam.valid && !rdisp_open && rdisp_check());
     rdisp_restore();
-    used=0;rdisp_pins_checked=0;image[0x9835a5]^=1;
+    used=0;rdisp_pins_checked=0;X4P(0x9835a5)[0]^=1;
     assert(rdisp_arm(1,RDISP_EXTRAPOLATE,0));used=1;
     assert(!rdisp_check() && !rdisp_active && !strcmp(rdisp_why,"pins") && rdisp_pins_checked==-1);
-    image[0x9835a5]^=1;rdisp_restore();
+    X4P(0x9835a5)[0]^=1;rdisp_restore();
     rdisp_armed=0;rdisp_active=0;rdisp_camera_mode=rdisp_motion_mode=RDISP_OFF;rdisp_stage="off";rdisp_why="-";rdisp_failures=0;
     rdisp_cam_reset();rdisp_items_reset();rf_ready_flag=0;rf_gap_first=rf_interval=rf_estimate=rf_frame_start=0;
     gate_tick_hz=saved_hz;rf_fps=saved_fps;used=saved_used;render_rng_mode=saved_mode;stats.issued=saved_issued;stats.active=0;

@@ -8,15 +8,15 @@ static int shield_refresh_native(unsigned char *object) {
      * and the requested time is not ahead of this thread's simulation clock.
      * Materialize that native cache at a shared boundary, before reading it. */
     if(!shield_refresh_verified) {
-        if(!hash_ok(image+0x51f5b0,210,"08ccd11a0e4609d2eb0b02482402e3409ae84a14a40bd9887ce0d45edbefd243") ||
-           !hash_ok(image+0x79ddb0,376,"3902e1ea32691f964ebafb2d5d930c34b96a6f4058ffe83de28df3cdc0504a21") ||
-           !hash_ok(image+0x79ef60,13,"de904b36971fcd4570eb1c8cc934d46ed992ced4fd26fd4e5376f63aaecbf17a")) return 0;
+        if(!hash_ok(X4P(0x51f5b0),210,"08ccd11a0e4609d2eb0b02482402e3409ae84a14a40bd9887ce0d45edbefd243") ||
+           !hash_ok(X4P(0x79ddb0),376,"3902e1ea32691f964ebafb2d5d930c34b96a6f4058ffe83de28df3cdc0504a21") ||
+           !hash_ok(X4P(0x79ef60),13,"de904b36971fcd4570eb1c8cc934d46ed992ced4fd26fd4e5376f63aaecbf17a")) return 0;
         shield_refresh_verified=1;
     }
     void **tls=*(void***)((unsigned char*)NtCurrentTeb()+0x58);double time;
     if(!tls || !tls[0] || !read_local((unsigned char*)tls[0]+0x300,&time,8) || !isfinite(time) || time<0) return 0;
     typedef float (*percent_fn)(void *,double);
-    float percent=((percent_fn)(image+0x51f5b0))(object,time);
+    float percent=((percent_fn)(X4P(0x51f5b0)))(object,time);
     ++shield_refresh_calls;
     return isfinite(percent) && percent>=0 && percent<=100.0f;
 }
@@ -37,15 +37,15 @@ static int shield_canonical;
 static uint64_t shield_canonical_count;
 #ifndef SHIELD_OWN_PLATFORM
 static int shield_canonical_pins(void) {
-    return hash_ok(image+0x79ddb0,376,"3902e1ea32691f964ebafb2d5d930c34b96a6f4058ffe83de28df3cdc0504a21") &&
-        hash_ok(image+0x7c5f0c,0xc,"2738d3ac99f46d09b62acf72b99b177250fe443ca97dc813c315e045f0d2f369") &&
-        hash_ok(image+0x790950,0x34,"30fd22408fd8abc4111aa92c26be9f75678b662721c4bf92bff8d458a0e5d70c") &&
-        hash_ok(image+0x790990,0x11,"f276621c3747d4e3f9021682b677d9a8c760a339fd837aaabac595ba5cb48608") &&
-        hash_ok(image+0x7909b0,0x11,"30626c23cdd7e1d2278aeff331998995f66b7197da7053f9f9221e0cefa7fe81") &&
-        hash_ok(image+0x791660,0x6d,"5955d393a6f264f66f32072dc02e572385533b0b17fa0b92bb3262345d97e96a") &&
-        hash_ok(image+0x7916d0,0x6e,"e8bdf6b9e511c779121391c0bd0583732d451c8deac30af87b9c9a84ee1a9693") &&
-        *(void **)(image+0x2b19708)==(void *)(image+0x790950) && *(void **)(image+0x2b19710)==(void *)(image+0x790990) &&
-        *(void **)(image+0x2b19718)==(void *)(image+0x7909b0);
+    return hash_ok(X4P(0x79ddb0),376,"3902e1ea32691f964ebafb2d5d930c34b96a6f4058ffe83de28df3cdc0504a21") &&
+        hash_ok(X4P(0x7c5f0c),0xc,"2738d3ac99f46d09b62acf72b99b177250fe443ca97dc813c315e045f0d2f369") &&
+        hash_ok(X4P(0x790950),0x34,"30fd22408fd8abc4111aa92c26be9f75678b662721c4bf92bff8d458a0e5d70c") &&
+        hash_ok(X4P(0x790990),0x11,"f276621c3747d4e3f9021682b677d9a8c760a339fd837aaabac595ba5cb48608") &&
+        hash_ok(X4P(0x7909b0),0x11,"30626c23cdd7e1d2278aeff331998995f66b7197da7053f9f9221e0cefa7fe81") &&
+        hash_ok(X4P(0x791660),0x6d,"5955d393a6f264f66f32072dc02e572385533b0b17fa0b92bb3262345d97e96a") &&
+        hash_ok(X4P(0x7916d0),0x6e,"e8bdf6b9e511c779121391c0bd0583732d451c8deac30af87b9c9a84ee1a9693") &&
+        *(void **)(X4P(0x2b19708))==(void *)(X4P(0x790950)) && *(void **)(X4P(0x2b19710))==(void *)(X4P(0x790990)) &&
+        *(void **)(X4P(0x2b19718))==(void *)(X4P(0x7909b0));
 }
 #endif
 /* 0x79ddb0's test for a complete recharge at now, with the getters' arithmetic (float where they are float). */
@@ -84,7 +84,7 @@ static int shield_state(unsigned char *object,char out[192]) {
     uintptr_t begin,end;uint64_t value,changed,maximum,delay;uint32_t rate,factor,mods[3]={0x3f800000,0x3f800000,0x3f800000};
     if(!sample_read(object+0x290,&group,8)) return 0;
     if(!group) {strcpy(out,"none");return 1;}
-    if(!sample_read(group+0x90,&source_vtable,8) || source_vtable!=image+0x2b19700 ||
+    if(!sample_read(group+0x90,&source_vtable,8) || source_vtable!=X4P(0x2b19700) ||
        !sample_read(group+0x98,&source_group,8) || source_group!=group ||
        !sample_read(group+0x10,&begin,8) || !sample_read(group+0x18,&end,8) || end<begin || (end-begin)%8 || (end-begin)/8>4096 ||
        !sample_read(group+0x68,&value,8) || !sample_read(group+0x70,&changed,8) ||

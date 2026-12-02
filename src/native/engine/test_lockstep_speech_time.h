@@ -9,7 +9,7 @@ static void test_speech_time(void) {
     *(uint64_t*)(self+8)=0x5123;*(uint32_t*)(self+0x10)=5;
     *(uint32_t*)(self+0x28)=10002;*(uint32_t*)(self+0x2c)=920;
     *(double*)(self+0x18)=1.5;*(double*)(self+0x20)=2;
-    *(double*)(audio+0x110)=1.5;*(double*)(image+0x6b60e48)=3;
+    *(double*)(audio+0x110)=1.5;*(double*)(X4P(0x6b60e48))=3;
     if(!world_identities) {
         world_identities=VirtualAlloc(NULL,sizeof(*world_identities)*WORLD_IDENTITY_CAPACITY,MEM_COMMIT|MEM_RESERVE,PAGE_READWRITE);
         assert(world_identities);
@@ -31,7 +31,7 @@ static void test_speech_time(void) {
         "start=4000000000000000 clock=4008000000000000 early=1",(long long)published);
     assert(!strcmp(out,expect));
     /* A speaker without a portable identity is routed as well, counted unportable. */
-    *(uint64_t*)(self+8)=0x9999;stats.issued=212;*(double*)(image+0x6b60e48)=3.5;
+    *(uint64_t*)(self+8)=0x9999;stats.issued=212;*(double*)(X4P(0x6b60e48))=3.5;
     assert(npc_deadline_route(self,audio)==1 && speech_time_unportable==1);
     assert(speech_time_row_text((uint64_t)published+1,out,sizeof(out)) && strstr(out," key=0000000000000000 kind=none ") && strstr(out," early=0"));
     *(uint64_t*)(self+8)=0x5123;
@@ -44,7 +44,7 @@ static void test_speech_time(void) {
     *(double*)(self+0x18)=*(double*)(audio+0x110)=NAN;assert(!npc_deadline_route(self,audio));
     *(double*)(self+0x18)=*(double*)(audio+0x110)=0;assert(!npc_deadline_route(self,audio));
     *(double*)(self+0x18)=*(double*)(audio+0x110)=1.5;
-    *(double*)(image+0x6b60e48)=1;assert(!npc_deadline_route(self,audio));*(double*)(image+0x6b60e48)=3;
+    *(double*)(X4P(0x6b60e48))=1;assert(!npc_deadline_route(self,audio));*(double*)(X4P(0x6b60e48))=3;
     assert(!npc_deadline_route(self,NULL));
     assert(speech_time_failures==6 && speech_time_routed==routed+2);
     assert(speech_time_status(out,sizeof(out)) && strstr(out,"armed=1 ") && strstr(out," flagged=3 unportable=1 ") && strstr(out," failures=6 "));

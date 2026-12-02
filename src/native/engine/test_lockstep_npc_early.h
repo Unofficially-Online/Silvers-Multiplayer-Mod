@@ -4,8 +4,8 @@ static int early_test_allowed,early_test_owned,early_test_case,early_test_recove
 static int early_test_eligible(void) {return early_test_allowed;}
 static void early_test_original(void *exec) {
     ++test_calls;test_rng+=13;
-    uintptr_t previous=*(uintptr_t*)(image+NPC_PROVENANCE_CURRENT);
-    *(uintptr_t*)(image+NPC_PROVENANCE_CURRENT)=(uintptr_t)exec;
+    uintptr_t previous=*(uintptr_t*)(X4P(NPC_PROVENANCE_CURRENT));
+    *(uintptr_t*)(X4P(NPC_PROVENANCE_CURRENT))=(uintptr_t)exec;
     if(early_test_recover) {early_test_recover=0;early_test_allowed=1;}
     assert(npc_provenance_current_matches((uintptr_t)exec)==early_test_owned);
     if(early_test_case) {
@@ -18,7 +18,7 @@ static void early_test_original(void *exec) {
         if(which==2) {early_test_owned=1;assert(npc_provenance_current_matches((uintptr_t)exec));}
         if(which==4) assert(!npc_provenance_current_matches((uintptr_t)exec));
     }
-    *(uintptr_t*)(image+NPC_PROVENANCE_CURRENT)=previous;
+    *(uintptr_t*)(X4P(NPC_PROVENANCE_CURRENT))=previous;
 }
 static DWORD WINAPI early_test_thread(LPVOID exec) {
     assert(!npc_provenance_current && !npc_provenance_denied_depth);

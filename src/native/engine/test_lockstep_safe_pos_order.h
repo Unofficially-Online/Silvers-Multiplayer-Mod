@@ -56,20 +56,20 @@ static void tspo_sink(const char *text,int n) {
 static void test_safe_pos_order_native_image(const char *path) {
     unsigned char *prior=image,*saved_pm=pmath_page,*saved_spo=spo_page;image=test_pmath_map(path);pmath_page=NULL;spo_page=NULL;
     assert(spo_pins() && spo_state()==0);
-    image[SPO_SOLVER+0x100]^=1;assert(!spo_pins());image[SPO_SOLVER+0x100]^=1;
-    assert(!memcmp(image+SPO_SOLVER,spo_original,7) && !memcmp(image+SPO_SOLVER,fr_sp_original,5) && SPO_RESUME==FR_SP_RESUME);
+    X4P(SPO_SOLVER+0x100)[0]^=1;assert(!spo_pins());X4P(SPO_SOLVER+0x100)[0]^=1;
+    assert(!memcmp(X4P(SPO_SOLVER),spo_original,7) && !memcmp(X4P(SPO_SOLVER),fr_sp_original,5) && SPO_RESUME==FR_SP_RESUME);
     /* the solver with its callees and the two portable-math entries it calls made executable; the portable math installed */
     static const uint32_t exec_pages[3][2]={{0x14e1000u,0x4000u},{0x1750000u,0x1000u},{0x1a1a000u,0x1000u}};
     DWORD exec_old[3];
     for(unsigned i=0;i<3;i++) {
-        assert(VirtualProtect(image+exec_pages[i][0],exec_pages[i][1],PAGE_EXECUTE_READWRITE,&exec_old[i]));
-        FlushInstructionCache(GetCurrentProcess(),image+exec_pages[i][0],exec_pages[i][1]);
+        assert(VirtualProtect(X4P(exec_pages[i][0]),exec_pages[i][1],PAGE_EXECUTE_READWRITE,&exec_old[i]));
+        FlushInstructionCache(GetCurrentProcess(),X4P(exec_pages[i][0]),exec_pages[i][1]);
     }
     pmath_page=pmath_alloc_page();assert(pmath_page && pmath_write_page());
-    for(unsigned i=0;i<PMATH_COUNT;i++) memcpy(pmath_original[i],image+pmath_sites[i].rva,5);
+    for(unsigned i=0;i<PMATH_COUNT;i++) memcpy(pmath_original[i],X4P(pmath_sites[i].rva),5);
     assert(pmath_switch(1)==1);
     typedef uint64_t (*entry_fn)(void *,float *,float,float *,float,uint64_t,uint64_t,float *,float);
-    const entry_fn entry=(entry_fn)(void*)(image+SPO_SOLVER);
+    const entry_fn entry=(entry_fn)(void*)(X4P(SPO_SOLVER));
     /* unhooked: the native solver's own order dependence */
     unsigned apart=0,scenes=0;tfsp_seed=0x5151u;
     for(unsigned i=0;i<1500;i++) {
@@ -87,7 +87,7 @@ static void test_safe_pos_order_native_image(const char *path) {
     assert(!spo_arm(1) && !strcmp(spo_stage,"state"));stats.issued=0;
     assert(spo_arm(1) && spo_installed && spo_state()==1 && spo_owned() && spo_check() && !strcmp(spo_stage,"armed"));
     assert(spo_pins() && spo_arm(1) && !spo_arm(0)); /* the view keeps the pin; a rerun; not another mode */
-    {unsigned char viewed[5];assert(read_local(image+SPO_SOLVER,viewed,5) && !memcmp(viewed,spo_original,5) && image[SPO_SOLVER]==0xe9);}
+    {unsigned char viewed[5];assert(read_local(X4P(SPO_SOLVER),viewed,5) && !memcmp(viewed,spo_original,5) && X4P(SPO_SOLVER)[0]==0xe9);}
     unsigned hooked=0;tfsp_seed=0x5151u;
     for(unsigned i=0;i<1500;i++) {
         static tfsp_scene x,y;tfsp_make(&x);if(x.n<2) continue;
@@ -125,15 +125,15 @@ static void test_safe_pos_order_native_image(const char *path) {
         free(spo_dump_buffer);spo_dump_buffer=NULL;spo_dump_used=spo_dump_capacity=0;
     }
     /* a foreign change at a gate tick: owned no longer, the check fails once and stays failed */
-    {   unsigned char ours[5];memcpy(ours,image+SPO_SOLVER,5);unsigned char other[5]={0xe9,0,0,0,0};
+    {   unsigned char ours[5];memcpy(ours,X4P(SPO_SOLVER),5);unsigned char other[5]={0xe9,0,0,0,0};
         assert(view_cas_bytes(SPO_SOLVER,ours,other,5) && !spo_owned() && !spo_check() && !spo_check() && !strcmp(spo_stage,"site_changed"));
         assert(view_cas_bytes(SPO_SOLVER,other,ours,5) && spo_owned() && !spo_check());spo_failures=0;assert(spo_check());
     }
     spo_restore();assert(!spo_installed && spo_restored && spo_state()==0 && !strcmp(spo_stage,"restored") && !spo_any);
-    assert(!memcmp(image+SPO_SOLVER,spo_original,7) && spo_pins());
+    assert(!memcmp(X4P(SPO_SOLVER),spo_original,7) && spo_pins());
     stats.active=sa;stats.issued=si;ui_thread=su;boot_mode=sb;
     assert(pmath_switch(0)==1);VirtualFree(pmath_page,0,MEM_RELEASE);pmath_page=saved_pm;
-    for(unsigned i=0;i<3;i++) {DWORD ignored;assert(VirtualProtect(image+exec_pages[i][0],exec_pages[i][1],exec_old[i],&ignored));}
+    for(unsigned i=0;i<3;i++) {DWORD ignored;assert(VirtualProtect(X4P(exec_pages[i][0]),exec_pages[i][1],exec_old[i],&ignored));}
     VirtualFree(spo_page,0,MEM_RELEASE);spo_page=saved_spo;spo_restored=0;spo_sort_on=0;spo_stage="idle";
     spo_calls=spo_sorted=spo_moved=spo_invalid=spo_max_n=spo_failures=0;
     VirtualFree(image,0,MEM_RELEASE);image=prior;

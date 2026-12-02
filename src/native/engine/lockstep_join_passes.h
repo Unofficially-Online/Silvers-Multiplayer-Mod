@@ -86,8 +86,8 @@ static int jpass_admit(uint64_t t) {
     if(pilot_armed && pilot_slot_count) {
         unsigned char *controller=pilot_player_controller(),*object=NULL;
         if(controller && !read_local(controller+0x28,&object,8)) object=NULL;
-        void *map=*(void**)(image+0x6cf1500);
-        for(unsigned i=0;i<pilot_slot_count;i++) pilot_resolve(&pilot_slots[i],(pilot_find_fn)(image+0xced70),map,object);
+        void *map=*(void**)(X4P(0x6cf1500));
+        for(unsigned i=0;i<pilot_slot_count;i++) pilot_resolve(&pilot_slots[i],(pilot_find_fn)(X4P(0xced70)),map,object);
     }
     if(view_installed && view_lock_ready) {
         int ok=0;EnterCriticalSection(&view_lock);
@@ -101,7 +101,7 @@ static int jpass_admit(uint64_t t) {
     ++jpass_steps;
     /* 3 */
     if(InterlockedCompareExchange(&tsnap_active,0,0) && !tsnap_read_installed) {
-        unsigned char *manager=*(unsigned char**)(image+0x6cf21c8);
+        unsigned char *manager=*(unsigned char**)(X4P(0x6cf21c8));
         if(!tsnap_take(manager)) return jpass_fail("travel_snapshot");
         if(!tsnap_swap8(TSNAP_READ_WORD,tsnap_read_original,tsnap_read_patched)) return jpass_fail("travel_read");
         tsnap_read_installed=1;tsnap_idle=1;tsnap_released=0;tsnap_stage="joined";

@@ -33,7 +33,7 @@ static void nav_execute(nav_fn original,nav_sample *s,unsigned actor,uint64_t *r
 }
 static void nav_move(void *self,double time) {
     registry_observe_owner(self,0x28,REGISTRY_NAV);
-    nav_fn original=(nav_fn)(image+NAV_MOVE);nav_sample *s=NULL;unsigned actor=0;
+    nav_fn original=(nav_fn)(X4P(NAV_MOVE));nav_sample *s=NULL;unsigned actor=0;
     if(stats.active && boot_phase==3 && GetCurrentThreadId()==ui_thread) for(unsigned i=0;i<ACTOR_CAPACITY;i++) {
         unsigned char *object=actor_components[i];uint64_t id;void *controller;
         if(object && read_local(object+8,&id,8) && id==actor_ids[i] && read_local(object+0x200,&controller,8) && controller==self) {actor=i+1;s=&nav_samples[i];break;}
@@ -58,18 +58,18 @@ static void nav_move(void *self,double time) {
     registry_nav_observe(actor,s);
 }
 static int nav_swap(void *expected,void *value) {
-    DWORD old,ignored;if(!VirtualProtect(image+NAV_ENTRY,8,PAGE_READWRITE,&old)) return 0;
-    void *actual=InterlockedCompareExchangePointer((void*volatile*)(image+NAV_ENTRY),value,expected);
-    VirtualProtect(image+NAV_ENTRY,8,old,&ignored);return actual==expected;
+    DWORD old,ignored;if(!VirtualProtect(X4P(NAV_ENTRY),8,PAGE_READWRITE,&old)) return 0;
+    void *actual=InterlockedCompareExchangePointer((void*volatile*)(X4P(NAV_ENTRY)),value,expected);
+    VirtualProtect(X4P(NAV_ENTRY),8,old,&ignored);return actual==expected;
 }
 static int nav_install(int seed,int initial_refresh) {
     if(!boot_mode || GetModuleHandleW(L"x4lan_fixedtick_64.dll") ||
-       !hash_ok(image+NAV_MOVE,32,"acc248e006b7b6889930478f2b42aa2d7a011fc1107095b78229142f08336964")) return 0;
-    if(!nav_swap(image+NAV_MOVE,(void*)nav_move)) return 0;
+       !hash_ok(X4P(NAV_MOVE),32,"acc248e006b7b6889930478f2b42aa2d7a011fc1107095b78229142f08336964")) return 0;
+    if(!nav_swap(X4P(NAV_MOVE),(void*)nav_move)) return 0;
     nav_seeded=seed;nav_initial_refresh=initial_refresh;nav_installed=1;return 1;
 }
 static void nav_restore(void) {
     if(!nav_installed) return;
-    nav_restored=nav_swap((void*)nav_move,image+NAV_MOVE);
+    nav_restored=nav_swap((void*)nav_move,X4P(NAV_MOVE));
     if(nav_restored) nav_installed=0;
 }

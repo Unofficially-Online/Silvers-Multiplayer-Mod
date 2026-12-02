@@ -326,12 +326,12 @@ static void test_ui_construct_native_image(const char *path) {
     unsigned char *prior=image;image=test_pmath_map(path);
     assert(uicons_pins());
     for(unsigned i=0;i<UICONS_PINS;i++) {
-        unsigned rva=uicons_pin_table[i].rva;image[rva+uicons_pin_table[i].size-1]^=1;assert(!uicons_pins() && pin_failed_rva==rva);image[rva+uicons_pin_table[i].size-1]^=1;
+        unsigned rva=uicons_pin_table[i].rva;X4P(rva+uicons_pin_table[i].size-1)[0]^=1;assert(!uicons_pins() && pin_failed_rva==rva);X4P(rva+uicons_pin_table[i].size-1)[0]^=1;
     }
-    {unsigned char saved[8];memcpy(saved,image+UICONS_STATION_VTABLE+8u*UICONS_PLANNED_SLOT,8);memset(image+UICONS_STATION_VTABLE+8u*UICONS_PLANNED_SLOT,0,8);
-     assert(!uicons_pins() && pin_failed_rva==UICONS_STATION_VTABLE);memcpy(image+UICONS_STATION_VTABLE+8u*UICONS_PLANNED_SLOT,saved,8);}
-    {unsigned char saved[8];memcpy(saved,image+UICONS_STATION_VTABLE+8u*UICONS_OWNER_SLOT,8);memset(image+UICONS_STATION_VTABLE+8u*UICONS_OWNER_SLOT,0,8);
-     assert(!uicons_pins() && pin_failed_rva==UICONS_STATION_VTABLE);memcpy(image+UICONS_STATION_VTABLE+8u*UICONS_OWNER_SLOT,saved,8);}
+    {unsigned char saved[8];memcpy(saved,X4P(UICONS_STATION_VTABLE)+8u*UICONS_PLANNED_SLOT,8);memset(X4P(UICONS_STATION_VTABLE)+8u*UICONS_PLANNED_SLOT,0,8);
+     assert(!uicons_pins() && pin_failed_rva==UICONS_STATION_VTABLE);memcpy(X4P(UICONS_STATION_VTABLE)+8u*UICONS_PLANNED_SLOT,saved,8);}
+    {unsigned char saved[8];memcpy(saved,X4P(UICONS_STATION_VTABLE)+8u*UICONS_OWNER_SLOT,8);memset(X4P(UICONS_STATION_VTABLE)+8u*UICONS_OWNER_SLOT,0,8);
+     assert(!uicons_pins() && pin_failed_rva==UICONS_STATION_VTABLE);memcpy(X4P(UICONS_STATION_VTABLE)+8u*UICONS_OWNER_SLOT,saved,8);}
     assert(uicons_pins());
     VirtualFree(image,0,MEM_RELEASE);image=prior;
     printf("UI construct verified on the pinned image: %u pins, the Station vtable's planned-sequence and owner slots\n",(unsigned)UICONS_PINS);

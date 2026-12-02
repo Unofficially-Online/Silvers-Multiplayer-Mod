@@ -33,7 +33,7 @@ static unsigned char *tcp_cue(unsigned i) {return tcp_story.cue[i].b;}
 /* A static cue of the story script below parent (UINT32_MAX: a root); its raw path is kept. */
 static unsigned tcp_add(unsigned parent,const char *name) {
     tcp_story_t *w=&tcp_story;const unsigned i=w->n++;unsigned char *c=tcp_cue(i);assert(i<TCP_CUES);
-    void *vt=image+CUE_PATH_VT,*self=c,*script=w->script,*up=parent==UINT32_MAX?NULL:tcp_cue(parent);
+    void *vt=X4P(CUE_PATH_VT),*self=c,*script=w->script,*up=parent==UINT32_MAX?NULL:tcp_cue(parent);
     memcpy(c,&vt,8);memcpy(c+CUE_PATH_DEF,&self,8);memcpy(c+CUE_PATH_SCRIPT,&script,8);memcpy(c+CUE_PATH_PARENT,&up,8);
     snprintf(w->names[i],sizeof(w->names[i]),"%s",name);tcp_string(c+CUE_PATH_NAME,w->names[i]);
     snprintf(w->raw[i],sizeof(w->raw[i]),"%s.%s",parent==UINT32_MAX?"Story_Yaki":w->raw[parent],name);
@@ -72,8 +72,8 @@ static int tcp_key_cmp(const void *a,const void *b) {const uint64_t x=*(const ui
 /* cue i refused with text (cue_path_with on the story's reader; the hot join the same; script_rng_md unnamed and counted
  * once, or why when it stops before the path: a static cue without a script is unreadable to it, counted there). */
 static void tcp_refused_as(unsigned i,unsigned check,const char *text,unsigned why) {
-    cue_path p;char got[256],out[CUE_PATH_TEXT];uint64_t key=0;join_engine e;memset(&e,0,sizeof(e));e.cue_vtable=(uintptr_t)(image+CUE_PATH_VT);
-    assert(!cue_path_with(tcp_read,(uintptr_t)(image+CUE_PATH_VT),(uintptr_t)tcp_cue(i),out,sizeof(out),&p) && p.check==check);
+    cue_path p;char got[256],out[CUE_PATH_TEXT];uint64_t key=0;join_engine e;memset(&e,0,sizeof(e));e.cue_vtable=(uintptr_t)(X4P(CUE_PATH_VT));
+    assert(!cue_path_with(tcp_read,(uintptr_t)(X4P(CUE_PATH_VT)),(uintptr_t)tcp_cue(i),out,sizeof(out),&p) && p.check==check);
     assert(cue_path_text(&p,got,sizeof(got))>0);
     if(strcmp(got,text)) {printf("cue path refusal: %s\n  expected %s\n",got,text);assert(0);}
     join_keys_reset();assert(!join_static_key(&e,(uintptr_t)tcp_cue(i),&key) && !strcmp(join_fault,text));
@@ -86,12 +86,12 @@ static void tcp_refused(unsigned i,unsigned check,const char *text) {tcp_refused
 static void test_cue_path(void) {
     tcp_story_t *w=&tcp_story;tcp_build();
     static uint64_t keys[TCP_CUES],owners[TCP_CUES];char text[CUE_PATH_TEXT],encoded[CUE_PATH_TEXT];cue_path p;
-    join_engine e;memset(&e,0,sizeof(e));e.cue_vtable=(uintptr_t)(image+CUE_PATH_VT);join_keys_reset();
+    join_engine e;memset(&e,0,sizeof(e));e.cue_vtable=(uintptr_t)(X4P(CUE_PATH_VT));join_keys_reset();
     memset(script_rng_names,0,sizeof(script_rng_names));script_rng_name_count=0;cue_path_refusals=0;tcp_poison_reads=0;
     /* Every static cue: the raw key (the join's, equal), the encoded text (script_rng_md's key and name), no map read. */
     for(unsigned i=0;i<TCP_CUES;i++) {
         const uintptr_t c=(uintptr_t)tcp_cue(i);uint64_t key=0;
-        assert(cue_path_with(tcp_read,(uintptr_t)(image+CUE_PATH_VT),c,text,sizeof(text),&p) && p.key==tcp_fnv(w->raw[i]));
+        assert(cue_path_with(tcp_read,(uintptr_t)(X4P(CUE_PATH_VT)),c,text,sizeof(text),&p) && p.key==tcp_fnv(w->raw[i]));
         tcp_encoded(w->raw[i],encoded,sizeof(encoded));assert(!strcmp(text,encoded) && p.length==strlen(encoded));
         assert(join_static_key(&e,c,&key) && key==p.key);
         script_rng_identity id;memset(&id,0,sizeof(id));id.local=c;
@@ -105,10 +105,10 @@ static void test_cue_path(void) {
     assert(!strcmp(w->raw[w->leaf],"Story_Yaki.Start.Setup.Setup_Character_99.PATCH_AddStoryMentors_99"));
     assert(!strcmp(w->raw[w->lib_a],"Story_Yaki.Lib.Sub_A") && !strcmp(w->raw[w->copy_a],"Story_Yaki.UserA.Sub_A") &&
            !strcmp(w->raw[w->copy_b],"Story_Yaki.UserB.Sub_A"));
-    assert(cue_path_with(tcp_read,(uintptr_t)(image+CUE_PATH_VT),(uintptr_t)tcp_cue(w->act0+7*(1+TCP_STEPS)+3),text,sizeof(text),&p) &&
+    assert(cue_path_with(tcp_read,(uintptr_t)(X4P(CUE_PATH_VT)),(uintptr_t)tcp_cue(w->act0+7*(1+TCP_STEPS)+3),text,sizeof(text),&p) &&
            !strcmp(text,"Story_Yaki.Act%207.Act_7_Step_2") && p.key==tcp_fnv("Story_Yaki.Act 7.Act_7_Step_2"));
     /* An instance's identity is its static cue's; an NPC trace names the same path (the exec's cue value, any module). */
-    {unsigned char instance[0x1c0]={0},exec[0x50]={0};char name[256]="unreadable";void *vt=image+CUE_PATH_VT,*def=tcp_cue(w->leaf);
+    {unsigned char instance[0x1c0]={0},exec[0x50]={0};char name[256]="unreadable";void *vt=X4P(CUE_PATH_VT),*def=tcp_cue(w->leaf);
      memcpy(instance,&vt,8);memcpy(instance+CUE_PATH_DEF,&def,8);
      script_rng_identity id;memset(&id,0,sizeof(id));id.local=(uintptr_t)instance;
      assert(script_rng_md(&id)==SR_OK && id.instance && id.owner==tcp_fnv(w->raw[w->leaf]));
@@ -117,7 +117,7 @@ static void test_cue_path(void) {
     /* A nameless cue below its root (the loader makes none): "#<slot>" in its parent's sub-cue slots, raw in the key. */
     {uintptr_t slots[8]={0},vec[3];slots[5]=(uintptr_t)tcp_cue(w->chr);vec[0]=(uintptr_t)slots;vec[1]=vec[2]=(uintptr_t)(slots+8);
      memcpy(tcp_cue(w->setup)+CUE_PATH_SLOTS,vec,24);tcp_string(tcp_cue(w->chr)+CUE_PATH_NAME,"");
-     assert(cue_path_with(tcp_read,(uintptr_t)(image+CUE_PATH_VT),(uintptr_t)tcp_cue(w->leaf),text,sizeof(text),&p) &&
+     assert(cue_path_with(tcp_read,(uintptr_t)(X4P(CUE_PATH_VT)),(uintptr_t)tcp_cue(w->leaf),text,sizeof(text),&p) &&
             !strcmp(text,"Story_Yaki.Start.Setup.%235.PATCH_AddStoryMentors_99") &&
             p.key==tcp_fnv("Story_Yaki.Start.Setup.#5.PATCH_AddStoryMentors_99"));
      /* Not in its parent's slots, or the slots unreadable: refused. */
@@ -131,7 +131,7 @@ static void test_cue_path(void) {
      tcp_refused(w->leaf,CUE_PATH_BAD_SLOT,want);
      memset(tcp_cue(w->setup)+CUE_PATH_SLOTS,0,24);tcp_string(tcp_cue(w->chr)+CUE_PATH_NAME,w->names[w->chr]);}
     /* Refusals: the check and its fields, the hot join's text; script_rng_md unnamed and counted. */
-    {char want[256];const unsigned L=w->leaf,C=w->chr,S=w->setup,R=w->start;void *bad=image+CUE_PATH_VT+8,*good=image+CUE_PATH_VT;
+    {char want[256];const unsigned L=w->leaf,C=w->chr,S=w->setup,R=w->start;void *bad=X4P(CUE_PATH_VT)+8,*good=X4P(CUE_PATH_VT);
      uintptr_t vl=(uintptr_t)tcp_cue(L);const LONG64 before=cue_path_refusals;
      memcpy(tcp_cue(S),&bad,8);
      snprintf(want,sizeof(want),"check=static_parent,static=%llx,at=%llx,depth=2,vtable=%llx,def=%llx,script=0,expected=%llx",CUE_P(vl),
@@ -158,7 +158,7 @@ static void test_cue_path(void) {
      snprintf(want,sizeof(want),"check=static_string,static=%llx,at=%llx,size=%u",CUE_P(vl),CUE_P(tcp_cue(C)),CUE_PATH_NAME_MAX);
      tcp_refused(L,CUE_PATH_BAD_STRING,want);
      tcp_long_name[CUE_PATH_NAME_MAX-1]=0;tcp_string(tcp_cue(C)+CUE_PATH_NAME,tcp_long_name);   /* 511 bytes: still a name */
-     assert(cue_path_with(tcp_read,(uintptr_t)(image+CUE_PATH_VT),vl,NULL,0,&p) && p.key!=tcp_fnv(w->raw[L]));
+     assert(cue_path_with(tcp_read,(uintptr_t)(X4P(CUE_PATH_VT)),vl,NULL,0,&p) && p.key!=tcp_fnv(w->raw[L]));
      tcp_string(tcp_cue(C)+CUE_PATH_NAME,w->names[C]);
      memcpy(tcp_cue(R)+CUE_PATH_PARENT,&vl,8);
      snprintf(want,sizeof(want),"check=static_depth,static=%llx,at=%llx,depth=64",CUE_P(vl),CUE_P(vl));
@@ -172,7 +172,7 @@ static void test_cue_path(void) {
      memset(tcp_spaces,' ',100);tcp_spaces[100]=0;tcp_string(tcp_cue(C)+CUE_PATH_NAME,tcp_spaces);
      unsigned char exec[0x50]={0};char name[256]="unreadable";*(uint32_t*)(exec+0x38)=0x5d;*(uintptr_t*)(exec+0x40)=vl+0xb0;
      assert(!npc_cue_name_with(tcp_read,exec,name,0) && !strcmp(name,"unreadable") && cue_path_refusals==before+9);
-     assert(!cue_path_with(tcp_read,(uintptr_t)(image+CUE_PATH_VT),vl,text,256,&p) && p.check==CUE_PATH_TOO_LONG && p.at==(uintptr_t)tcp_cue(C));
+     assert(!cue_path_with(tcp_read,(uintptr_t)(X4P(CUE_PATH_VT)),vl,text,256,&p) && p.check==CUE_PATH_TOO_LONG && p.at==(uintptr_t)tcp_cue(C));
      script_rng_identity id;memset(&id,0,sizeof(id));id.local=vl;memset(script_rng_names,0,sizeof(script_rng_names));
      assert(script_rng_md(&id)==SR_OK && strlen(id.name)==sizeof(id.name)-1 && !strncmp(id.name,"Story_Yaki.Start.Setup.%20%20",29));
      tcp_string(tcp_cue(C)+CUE_PATH_NAME,w->names[C]);}
@@ -193,7 +193,7 @@ static void test_cue_path_native_image(const char *path) {
     for(unsigned i=0;i<nt.FileHeader.NumberOfSections;i++) {
         IMAGE_SECTION_HEADER section;assert(fread(&section,1,sizeof(section),file)==sizeof(section));long next=ftell(file);
         assert(section.VirtualAddress<=nt.OptionalHeader.SizeOfImage && section.SizeOfRawData<=nt.OptionalHeader.SizeOfImage-section.VirtualAddress);
-        if(section.SizeOfRawData) {assert(!fseek(file,section.PointerToRawData,SEEK_SET));assert(fread(image+section.VirtualAddress,1,section.SizeOfRawData,file)==section.SizeOfRawData);}
+        if(section.SizeOfRawData) {assert(!fseek(file,section.PointerToRawData,SEEK_SET));assert(fread((image+section.VirtualAddress),1,section.SizeOfRawData,file)==section.SizeOfRawData);}
         assert(!fseek(file,next,SEEK_SET));
     }
     fclose(file);
@@ -203,7 +203,7 @@ static void test_cue_path_native_image(const char *path) {
         int joined=0;
         for(unsigned j=0;j<JOIN_PINS;j++) joined|=join_pin_table[j].rva==pins[i].rva && join_pin_table[j].size==pins[i].size && !strcmp(join_pin_table[j].sha,pins[i].sha);
         assert(joined);
-        image[pins[i].rva+pins[i].size/2]^=1;assert(!cue_path_pinned());image[pins[i].rva+pins[i].size/2]^=1;
+        X4P(pins[i].rva+pins[i].size/2)[0]^=1;assert(!cue_path_pinned());X4P(pins[i].rva+pins[i].size/2)[0]^=1;
     }
     assert(cue_path_pinned() && CUE_PATH_VT==SCRIPT_RNG_CUE_VT && CUE_PATH_VT==JOIN_CUE_VTABLE);
     /* The writes, inside the pinned ranges: MD::Cue's vtable (XML constructor, library copy, import), the name, script,
@@ -217,12 +217,12 @@ static void test_cue_path_native_image(const char *path) {
         {0x111234d,"\x4d\x89\x84\x24",4,CUE_PATH_PARENT},{0x11125f5,"\x4d\x89\xa4\x24",4,CUE_PATH_DEF},
         {0x1118f1d,"\x49\x8d\x8f",3,CUE_PATH_NAME},{0x110e04d,"\x48\x83\xc1",3,UINT32_MAX},{0x110e1e1,"\x48\x8d\x79",3,UINT32_MAX}};
     for(unsigned i=0;i<sizeof(layout)/sizeof(*layout);i++) {
-        uint32_t disp=0;int32_t rel=0;int inside=0;memcpy(&disp,image+layout[i].rva+layout[i].n,4);memcpy(&rel,image+layout[i].rva+3,4);
+        uint32_t disp=0;int32_t rel=0;int inside=0;memcpy(&disp,X4P(layout[i].rva)+layout[i].n,4);memcpy(&rel,X4P(layout[i].rva)+3,4);
         for(unsigned j=0;j<sizeof(pins)/sizeof(*pins);j++) inside|=layout[i].rva>=pins[j].rva && layout[i].rva+layout[i].n+4<=pins[j].rva+pins[j].size;
         const int vtable=layout[i].rva==0x11111eb || layout[i].rva==0x1111e4b || layout[i].rva==0x1112260;
-        if(!inside || memcmp(image+layout[i].rva,layout[i].op,layout[i].n) || (layout[i].disp!=UINT32_MAX && disp!=layout[i].disp) ||
-           (vtable && layout[i].rva+7+rel!=CUE_PATH_VT) ||
-           (layout[i].rva>=0x110e000 && layout[i].rva<0x110f000 && image[layout[i].rva+3]!=CUE_PATH_SCRIPT_NAME)) {
+        if(!inside || memcmp(X4P(layout[i].rva),layout[i].op,layout[i].n) || (layout[i].disp!=UINT32_MAX && disp!=layout[i].disp) ||
+           (vtable && X4REL(layout[i].rva+7,rel)!=CUE_PATH_VT) ||
+           (layout[i].rva>=0x110e000 && layout[i].rva<0x110f000 && X4P(layout[i].rva+3)[0]!=CUE_PATH_SCRIPT_NAME)) {
             printf("cue path layout %x\n",layout[i].rva);assert(0);
         }
     }

@@ -129,18 +129,18 @@ static void test_macro_arena(void) {
     boot_phase=1;assert(!ma_arm());boot_phase=0;
     /* Site CAS, ownership, and a restore that keeps the free route. */
     unsigned char *saved_page=ma_page;ma_page=ma_alloc_page();assert(ma_page);
-    for(unsigned i=0;i<MA_SITES;i++) {image[ma_sites[i].site]=0xe8;int32_t d=ma_rel(i,image+ma_sites[i].target);memcpy(image+ma_sites[i].site+1,&d,4);assert(ma_state(i)==0);}
+    for(unsigned i=0;i<MA_SITES;i++) {X4P(ma_sites[i].site)[0]=0xe8;int32_t d=ma_rel(i,X4P(ma_sites[i].target));memcpy(X4P(ma_sites[i].site)+1,&d,4);assert(ma_state(i)==0);}
     assert(VirtualProtect(ma_page,0x1000,PAGE_READWRITE,&old));for(unsigned i=0;i<MA_SITES;i++) ma_write_stub(ma_page+MA_STUB*i,i);assert(VirtualProtect(ma_page,0x1000,PAGE_EXECUTE_READ,&ignored));
-    for(unsigned i=0;i<MA_SITES;i++) {assert(ma_cas(i,ma_rel(i,image+ma_sites[i].target),ma_rel(i,ma_page+MA_STUB*i)) && ma_state(i)==1);ma_done|=1u<<i;}
+    for(unsigned i=0;i<MA_SITES;i++) {assert(ma_cas(i,ma_rel(i,X4P(ma_sites[i].target)),ma_rel(i,ma_page+MA_STUB*i)) && ma_state(i)==1);ma_done|=1u<<i;}
     ma_installed=1;assert(ma_owned());
-    image[ma_sites[1].site+2]^=1;assert(ma_state(1)<0 && !ma_owned());image[ma_sites[1].site+2]^=1;assert(ma_owned());
+    X4P(ma_sites[1].site+2)[0]^=1;assert(ma_state(1)<0 && !ma_owned());X4P(ma_sites[1].site+2)[0]^=1;assert(ma_owned());
     ma_restore();assert(!ma_installed && ma_restored && ma_free_kept);
     assert(ma_state(MA_SITE_MACRO)==0 && ma_state(MA_SITE_UI)==0 && ma_state(MA_SITE_FREE)==1);
     assert(ma_owned()); /* after stop nothing is checked */
     /* The route still works after stop. */
     test_ma_freed_native=0;ma_free_entry(&stack_object);assert(test_ma_freed_native==1);
-    int32_t d=ma_rel(MA_SITE_FREE,image+MA_FREE);assert(ma_cas(MA_SITE_FREE,ma_rel(MA_SITE_FREE,ma_page+MA_STUB*MA_SITE_FREE),d));
-    for(unsigned i=0;i<MA_SITES;i++) memset(image+ma_sites[i].site,0,5);
+    int32_t d=ma_rel(MA_SITE_FREE,X4P(MA_FREE));assert(ma_cas(MA_SITE_FREE,ma_rel(MA_SITE_FREE,ma_page+MA_STUB*MA_SITE_FREE),d));
+    for(unsigned i=0;i<MA_SITES;i++) memset(X4P(ma_sites[i].site),0,5);
     ma_done=0;ma_free_kept=0;ma_restored=0;
     VirtualFree(ma_page,0,MEM_RELEASE);ma_page=saved_page;
     assert(ma_status(out,sizeof(out))>0 && strstr(out," base=") && strstr(out," unique=") && strstr(out," free_kept=0 "));
@@ -159,7 +159,7 @@ static void test_macro_arena_native_image(const char *path) {
         IMAGE_SECTION_HEADER section;assert(fread(&section,1,sizeof(section),file)==sizeof(section));long next=ftell(file);
         if(section.SizeOfRawData) {
             assert(!fseek(file,section.PointerToRawData,SEEK_SET));
-            assert(fread(image+section.VirtualAddress,1,section.SizeOfRawData,file)==section.SizeOfRawData);
+            assert(fread((image+section.VirtualAddress),1,section.SizeOfRawData,file)==section.SizeOfRawData);
         }
         assert(!fseek(file,next,SEEK_SET));
     }
@@ -167,38 +167,38 @@ static void test_macro_arena_native_image(const char *path) {
     unsigned char *saved_page=ma_page;ma_page=NULL;
     assert(ma_pins());
     /* The macro allocation: size and alignment, the node in r13 and the template in r14 (0xa2e7c5 .. 0xa2e7e0). */
-    assert(!memcmp(image+0xa2e7c5,"\x4d\x8b\xf0\x4c\x8b\xfa\x4c\x8b\xe9",9));
-    assert(!memcmp(image+0xa2e7d3,"\xc7\x44\x24\x20\x10\x00\x00\x00\xb9\x00\x02\x00\x00",13));
+    assert(!memcmp(X4P(0xa2e7c5),"\x4d\x8b\xf0\x4c\x8b\xfa\x4c\x8b\xe9",9));
+    assert(!memcmp(X4P(0xa2e7d3),"\xc7\x44\x24\x20\x10\x00\x00\x00\xb9\x00\x02\x00\x00",13));
     /* What the constructor gets is what the id is predicted from: template r14 in r9, node r13 in rdx (0xa2e7fa). */
-    assert(!memcmp(image+0xa2e7fa,"\x4d\x8b\xce\x4d\x8b\xc7\x49\x8b\xd5",9));
+    assert(!memcmp(X4P(0xa2e7fa),"\x4d\x8b\xce\x4d\x8b\xc7\x49\x8b\xd5",9));
     /* The constructor it feeds, the only caller of it. */
-    assert(image[0xa2e806]==0xe8 && 0xa2e80bu+*(int32_t*)(image+0xa2e807)==0xa258a0u);
+    assert(X4P(0xa2e806)[0]==0xe8 && X4REL(0xa2e80bu,*(int32_t*)(X4P(0xa2e807)))==0xa258a0u);
     /* The id: the template's by default (0xa25904), attribute 0x1ac if the node's +0xc is set (0xa266cc .. 0xa266ea), lowercased, assigned (0xa2673b). */
-    assert(!memcmp(image+0xa266d3,"\x83\x78\x0c\x00",4) && !memcmp(image+0xa266e2,"\xba\xac\x01\x00\x00",5));
-    assert(image[0xa266ea]==0xe8 && 0xa266efu+*(int32_t*)(image+0xa266eb)==MA_ATTR && image[0xa2673b]==0xe8);
+    assert(!memcmp(X4P(0xa266d3),"\x83\x78\x0c\x00",4) && !memcmp(X4P(0xa266e2),"\xba\xac\x01\x00\x00",5));
+    assert(X4P(0xa266ea)[0]==0xe8 && X4REL(0xa266efu,*(int32_t*)(X4P(0xa266eb)))==MA_ATTR && X4P(0xa2673b)[0]==0xe8);
     /* The database's hash: the 32-bit basis in a 64-bit state, multiply then xor (0xa2fe17, 0xa2fe29). */
-    assert(!memcmp(image+0xa2fe17,"\xb8\xc5\x9d\x1c\x81",5) && !memcmp(image+0xa2fe29,"\x48\x69\xc0\x93\x01\x00\x01\x48\x33\xc1",10));
+    assert(!memcmp(X4P(0xa2fe17),"\xb8\xc5\x9d\x1c\x81",5) && !memcmp(X4P(0xa2fe29),"\x48\x69\xc0\x93\x01\x00\x01\x48\x33\xc1",10));
     /* The deleting destructor is vtable slot 0, and its free is the routed call. */
-    assert(*(uint64_t*)(image+0x2ba5430)==0x140000000ull+0xa27100u);
-    assert(image[0xa27148]==0xe8);
+    assert(*(uint64_t*)(X4P(0x2ba5430))==0x140000000ull+x4_rva(0xa27100u));
+    assert(X4P(0xa27148)[0]==0xe8);
     /* The other constructor's only caller allocates at the counted site. */
-    assert(image[0x8d2223]==0xe8 && 0x8d2228u+*(int32_t*)(image+0x8d2224)==0xa27180u);
-    image[ma_sites[2].site-4]^=1;assert(!ma_pins());image[ma_sites[2].site-4]^=1;assert(ma_pins());
+    assert(X4P(0x8d2223)[0]==0xe8 && X4REL(0x8d2228u,*(int32_t*)(X4P(0x8d2224)))==0xa27180u);
+    X4P(ma_sites[2].site-4)[0]^=1;assert(!ma_pins());X4P(ma_sites[2].site-4)[0]^=1;assert(ma_pins());
     /* Armed for real on this copy: every site routed, the pins still hold with the calls patched, the region at its base. */
     uint64_t saved_issued=stats.issued;DWORD saved_ui=ui_thread;uint32_t saved_active=stats.active;int saved_boot=boot_mode,saved_phase=boot_phase;
     unsigned char *saved_base=ma_base;ma_entry_t *saved_table=ma_table;ma_row_t *saved_ring=ma_ring;ao_entry_t *saved_audit=ma_audit_entries;
     stats.active=1;boot_mode=1;boot_phase=0;stats.issued=0;ui_thread=GetCurrentThreadId();
     ma_base=NULL;ma_table=NULL;ma_ring=NULL;ma_audit_entries=NULL;ma_done=0;ma_installed=0;
     assert(ma_arm()==1 && ma_installed && !strcmp(ma_stage,"armed") && ma_base==(unsigned char*)(uintptr_t)MA_BASE);
-    for(unsigned i=0;i<MA_SITES;i++) assert(ma_state(i)==1 && image[ma_sites[i].site]==0xe8);
+    for(unsigned i=0;i<MA_SITES;i++) assert(ma_state(i)==1 && X4P(ma_sites[i].site)[0]==0xe8);
     assert(ma_pins() && ma_owned() && ma_check() && ma_arm()==1);
     /* The route's stub sits where the destructor's call now lands, and takes the destructor's rcx. */
-    int32_t landed=*(int32_t*)(image+ma_sites[MA_SITE_FREE].site+1);
-    assert(image+ma_sites[MA_SITE_FREE].site+5+landed==ma_page+MA_STUB*MA_SITE_FREE);
+    int32_t landed=*(int32_t*)(X4P(ma_sites[MA_SITE_FREE].site)+1);
+    assert(X4P(ma_sites[MA_SITE_FREE].site)+5+landed==ma_page+MA_STUB*MA_SITE_FREE);
     int outside_pointer=0;ma_native_free=test_ma_free;test_ma_freed_native=0;
     ((void(*)(void*))(void*)(ma_page+MA_STUB*MA_SITE_FREE))(&outside_pointer);assert(test_ma_freed_native==1 && test_ma_freed_last==&outside_pointer);
     /* A changed byte stops it. */
-    image[ma_sites[MA_SITE_MACRO].site-3]^=1;assert(!ma_check() && !strcmp(ma_stage,"block_changed"));image[ma_sites[MA_SITE_MACRO].site-3]^=1;ma_failures=0;
+    X4P(ma_sites[MA_SITE_MACRO].site-3)[0]^=1;assert(!ma_check() && !strcmp(ma_stage,"block_changed"));X4P(ma_sites[MA_SITE_MACRO].site-3)[0]^=1;ma_failures=0;
     /* At stop the allocation sites go back and the free route stays; this process cannot arm again. */
     ma_restore();assert(!ma_installed && ma_restored && ma_free_kept);
     assert(ma_state(MA_SITE_MACRO)==0 && ma_state(MA_SITE_UI)==0 && ma_state(MA_SITE_FREE)==1);

@@ -55,13 +55,13 @@ static void fpenv_count_value(unsigned csr) {
 }
 /* g_ThreadStartHook replacement: X4's own hook first, then the MXCSR. */
 static void fpenv_thread_start(void) {
-    ((fpenv_hook_fn)(void *)(image+FPENV_HOOK_FN))();
+    ((fpenv_hook_fn)(void *)(X4P(FPENV_HOOK_FN)))();
     fpenv_setcsr(fpenv_fixed(fpenv_getcsr()));InterlockedIncrement64(&fpenv_started);
 }
 static int fpenv_pins(void) {
-    return hash_ok(image+FPENV_HOOK_FN,0x51,"751bc3b0baf522294d6d0267de55e00ac2f3a5b86471977f4b9ddf4427ed88f8") &&
-           hash_ok(image+0x14b7740,0x7d,"cc0621b1d70386cded5da0181270d6ac97940f66e3c6f068b12fe62fc7093ba9") &&
-           hash_ok(image+0x14dd0e0,0x2f,"4e854bc748c147ca62476657c7ffa9208b1ee62cf28b89c8729ef2e5592ad72f");
+    return hash_ok(X4P(FPENV_HOOK_FN),0x51,"751bc3b0baf522294d6d0267de55e00ac2f3a5b86471977f4b9ddf4427ed88f8") &&
+           hash_ok(X4P(0x14b7740),0x7d,"cc0621b1d70386cded5da0181270d6ac97940f66e3c6f068b12fe62fc7093ba9") &&
+           hash_ok(X4P(0x14dd0e0),0x2f,"4e854bc748c147ca62476657c7ffa9208b1ee62cf28b89c8729ef2e5592ad72f");
 }
 /* A thread of X4.exe: its Win32 start address lies in the image. */
 static int fpenv_is_x4_thread(HANDLE thread) {
@@ -70,7 +70,7 @@ static int fpenv_is_x4_thread(HANDLE thread) {
     if(!query) query=(query_fn)(void *)GetProcAddress(GetModuleHandleW(L"ntdll.dll"),"NtQueryInformationThread");
     void *start=NULL;
     if(!query || query(thread,9 /* ThreadQuerySetWin32StartAddress */,&start,sizeof(start),NULL)<0) return 0;
-    return (unsigned char*)start>=image && (unsigned char*)start<image+0x6fa9000;
+    return (unsigned char*)start>=image && (unsigned char*)start<X4P(0x6fa9000);
 }
 /* With the other threads suspended (pmath_freeze): read, and in 'default' set, each X4
  * thread's MXCSR. record: keep the values found (at arm, for restore). */
@@ -89,8 +89,8 @@ static unsigned fpenv_visit(int write,int record) {
     return changed;
 }
 static int fpenv_hook_state(void) {
-    void *now=NULL;if(!read_local(image+FPENV_HOOK_PTR,&now,8)) return -1;
-    if(now==(void*)(image+FPENV_HOOK_FN)) return 0;
+    void *now=NULL;if(!read_local(X4P(FPENV_HOOK_PTR),&now,8)) return -1;
+    if(now==(void*)(X4P(FPENV_HOOK_FN))) return 0;
     return now==(void*)fpenv_thread_start?1:-1;
 }
 /* gate.fp_env(mode): UI thread, before the first admitted frame. */
@@ -104,7 +104,7 @@ static int fpenv_arm(int mode) {
     if(!pmath_freeze()) {fpenv_stage="freeze";return 0;}
     fpenv_set_at_arm=fpenv_visit(mode==FPENV_DEFAULT,1);
     int hooked=mode!=FPENV_DEFAULT ||
-        InterlockedCompareExchangePointer((void *volatile*)(image+FPENV_HOOK_PTR),(void*)fpenv_thread_start,(void*)(image+FPENV_HOOK_FN))==(void*)(image+FPENV_HOOK_FN);
+        InterlockedCompareExchangePointer((void *volatile*)(X4P(FPENV_HOOK_PTR)),(void*)fpenv_thread_start,(void*)(X4P(FPENV_HOOK_FN)))==(void*)(X4P(FPENV_HOOK_FN));
     pmath_thaw();
     if(!hooked) {fpenv_stage="hook";return 0;}
     fpenv_mismatch_at_arm=0;for(unsigned i=0;i<fpenv_value_kinds;i++) if(fpenv_values[i]!=FPENV_TARGET) fpenv_mismatch_at_arm+=fpenv_counts[i];
@@ -154,7 +154,7 @@ static unsigned fpenv_restore_threads(void) {
 static void fpenv_restore(void) {
     if(!fpenv_installed) return;
     if(fpenv_mode==FPENV_DEFAULT) {
-        if(InterlockedCompareExchangePointer((void *volatile*)(image+FPENV_HOOK_PTR),(void*)(image+FPENV_HOOK_FN),(void*)fpenv_thread_start)!=(void*)fpenv_thread_start) {
+        if(InterlockedCompareExchangePointer((void *volatile*)(X4P(FPENV_HOOK_PTR)),(void*)(X4P(FPENV_HOOK_FN)),(void*)fpenv_thread_start)!=(void*)fpenv_thread_start) {
             fpenv_stage="restore_foreign";return;
         }
         if(GetCurrentThreadId()==ui_thread) fpenv_setcsr((fpenv_getcsr()&0x3fu)|(fpenv_ui_before&FPENV_CONTROL));

@@ -35,5 +35,5 @@ static __attribute__((unused)) int transition_registry_read(transition_reader re
     *out=second;return 1;
 }
 static __attribute__((unused)) int transition_registry_pins(void) {
-    return hash_ok(image+0xced70,184,"3209f7be0616de6d0ecc20ce3cfd82fd16d0524c09635d86995210598b0a5f36");
+    return hash_ok(X4P(0xced70),184,"3209f7be0616de6d0ecc20ce3cfd82fd16d0524c09635d86995210598b0a5f36");
 }

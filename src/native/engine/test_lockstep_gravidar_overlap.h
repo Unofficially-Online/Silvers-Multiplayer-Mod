@@ -22,7 +22,7 @@ static void test_gov_publish(void *worker,unsigned char reset) {
 }
 static void test_gravidar_overlap(void) {
     static unsigned char worker[0x7000];test_gov_worker=worker;memset(worker,0,sizeof(worker));
-    void *vt=image+0x2c68860;memcpy(worker,&vt,8);uint32_t running=2,enabled=1;memcpy(worker+0x40,&running,4);memcpy(worker+0x44,&enabled,4);
+    void *vt=X4P(0x2c68860);memcpy(worker,&vt,8);uint32_t running=2,enabled=1;memcpy(worker+0x40,&running,4);memcpy(worker+0x44,&enabled,4);
     InitializeCriticalSection((CRITICAL_SECTION*)(worker+0x6960));worker[0x6988]=1;
     const LONG saved_key=gravidar_key_all,saved_sync=gravidar_time_sync;gravidar_key_all=0;gravidar_time_sync=0;
     /* Kick: published, the pass still running when it returns; the unit apply's flag is up for the pass. */

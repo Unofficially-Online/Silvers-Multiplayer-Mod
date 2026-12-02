@@ -196,7 +196,7 @@ static const unsigned char mfs_leave_load[3]={0x4c,0x89,0xf9};                  
 /* The end's stub tail: test al,al; jnz +0x13 (over X4's mov edx,2 and the jump back, to the jump past the block). */
 static const unsigned char mfs_leave_tail[9]={0x84,0xc0,0x75,0x13,0xba,0x02,0x00,0x00,0x00};
 static int mfs_live(void) {return mfs_armed && stats.active && GetCurrentThreadId()==ui_thread;}
-static unsigned char *mfs_manager(void) {unsigned char *m=NULL;return mfs_base && read_local(mfs_base+MFS_MANAGER,&m,8)?m:NULL;}
+static unsigned char *mfs_manager(void) {unsigned char *m=NULL;return mfs_base && read_local(X4B(mfs_base,MFS_MANAGER),&m,8)?m:NULL;}
 /* A list of the manager (+0x30 or +0x50) holds the cutscene with this ID. */
 static int mfs_listed(unsigned char *manager,unsigned list,const unsigned char *cutscene,int id) {
     unsigned char *sentinel=NULL,*node=NULL;
@@ -264,7 +264,7 @@ static int mfs_has_camera(const mfs_t *e,const unsigned char *camera) {
 /* One camera of the scene draws nothing here: an entry above the shot's own in its activity tree. */
 static void mfs_hide_camera(mfs_t *e,unsigned char *camera,uintptr_t vtable) {
     uintptr_t at=0;uint64_t word=0;
-    if(!camera || mfs_has_camera(e,camera) || !read_local(camera,&at,8) || at!=(uintptr_t)(mfs_base+vtable)) return;
+    if(!camera || mfs_has_camera(e,camera) || !read_local(camera,&at,8) || at!=(uintptr_t)(X4B(mfs_base,vtable))) return;
     if(e->cameras>=MFS_CAMERAS) {InterlockedIncrement64(&mfs_camera_full);return;}
     uint64_t *const rng=pres_rng_hold(&word);
     void *key=(void*)mfs_key;
@@ -409,16 +409,16 @@ __attribute__((noinline)) static void mfs_raise(void *sink,void *name) {
 /* ---- arm, install, the frame, restore ---- */
 static int mfs_pins(void) {
     if(!mfs_pins_checked) {
-        int ok=hash_ok(image+MFS_ENTER,MFS_ENTER_SIZE,MFS_ENTER_SHA) && hash_ok(image+MFS_UPDATE,MFS_UPDATE_SIZE,MFS_UPDATE_SHA) &&
-            hash_ok(image+MFS_PASS,MFS_PASS_SIZE,MFS_PASS_SHA) && hash_ok(image+MFS_LISTENER,MFS_LISTENER_SIZE,MFS_LISTENER_SHA) &&
-            hash_ok(image+MFS_SELECT,MFS_SELECT_SIZE,MFS_SELECT_SHA) && hash_ok(image+MFS_INSERT,MFS_INSERT_SIZE,MFS_INSERT_SHA) &&
-            hash_ok(image+MFS_RECOMPUTE,MFS_RECOMPUTE_SIZE,MFS_RECOMPUTE_SHA) &&
-            hash_ok(image+MFS_CUTSCENE_UPDATE,MFS_CUTSCENE_UPDATE_SIZE,MFS_CUTSCENE_UPDATE_SHA) &&
-            hash_ok(image+MFS_SHOT_UPDATE,MFS_SHOT_UPDATE_SIZE,MFS_SHOT_UPDATE_SHA) &&
-            hash_ok(image+MFS_ANIMATED_UPDATE,MFS_ANIMATED_UPDATE_SIZE,MFS_ANIMATED_UPDATE_SHA) &&
-            hash_ok(image+MFS_KEY,MFS_KEY_SIZE,MFS_KEY_SHA) && hash_ok(image+MFS_STOP_FIRST,MFS_STOP_FIRST_SIZE,MFS_STOP_FIRST_SHA) &&
-            hash_ok(image+MFS_STOP_CINEMATIC,MFS_STOP_CINEMATIC_SIZE,MFS_STOP_CINEMATIC_SHA) &&
-            hash_ok(image+MFS_DEACTIVATE,MFS_DEACTIVATE_SIZE,MFS_DEACTIVATE_SHA);
+        int ok=hash_ok(X4P(MFS_ENTER),MFS_ENTER_SIZE,MFS_ENTER_SHA) && hash_ok(X4P(MFS_UPDATE),MFS_UPDATE_SIZE,MFS_UPDATE_SHA) &&
+            hash_ok(X4P(MFS_PASS),MFS_PASS_SIZE,MFS_PASS_SHA) && hash_ok(X4P(MFS_LISTENER),MFS_LISTENER_SIZE,MFS_LISTENER_SHA) &&
+            hash_ok(X4P(MFS_SELECT),MFS_SELECT_SIZE,MFS_SELECT_SHA) && hash_ok(X4P(MFS_INSERT),MFS_INSERT_SIZE,MFS_INSERT_SHA) &&
+            hash_ok(X4P(MFS_RECOMPUTE),MFS_RECOMPUTE_SIZE,MFS_RECOMPUTE_SHA) &&
+            hash_ok(X4P(MFS_CUTSCENE_UPDATE),MFS_CUTSCENE_UPDATE_SIZE,MFS_CUTSCENE_UPDATE_SHA) &&
+            hash_ok(X4P(MFS_SHOT_UPDATE),MFS_SHOT_UPDATE_SIZE,MFS_SHOT_UPDATE_SHA) &&
+            hash_ok(X4P(MFS_ANIMATED_UPDATE),MFS_ANIMATED_UPDATE_SIZE,MFS_ANIMATED_UPDATE_SHA) &&
+            hash_ok(X4P(MFS_KEY),MFS_KEY_SIZE,MFS_KEY_SHA) && hash_ok(X4P(MFS_STOP_FIRST),MFS_STOP_FIRST_SIZE,MFS_STOP_FIRST_SHA) &&
+            hash_ok(X4P(MFS_STOP_CINEMATIC),MFS_STOP_CINEMATIC_SIZE,MFS_STOP_CINEMATIC_SHA) &&
+            hash_ok(X4P(MFS_DEACTIVATE),MFS_DEACTIVATE_SIZE,MFS_DEACTIVATE_SHA);
         mfs_pins_checked=ok?1:-1;
     }
     return mfs_pins_checked==1;
@@ -433,9 +433,9 @@ static int mfs_arm(void) {
     if(!mdv_armed) {mfs_why="md_media";return 0;}
     if(!mfs_pin()) {mfs_why="pins";return 0;}
     mfs_base=image;
-    mfs_fn.enter=(mfs_enter_fn)(image+MFS_ENTER);mfs_fn.insert=(mfs_insert_fn)(image+MFS_INSERT);
-    mfs_fn.recompute=(mfs_recompute_fn)(image+MFS_RECOMPUTE);mfs_fn.select=(mfs_select_fn)(image+MFS_SELECT);
-    mfs_fn.key=(mfs_key_fn)(image+MFS_KEY);mfs_fn.raise=(mfs_raise_fn)(image+MFS_RAISE);
+    mfs_fn.enter=(mfs_enter_fn)(X4P(MFS_ENTER));mfs_fn.insert=(mfs_insert_fn)(X4P(MFS_INSERT));
+    mfs_fn.recompute=(mfs_recompute_fn)(X4P(MFS_RECOMPUTE));mfs_fn.select=(mfs_select_fn)(X4P(MFS_SELECT));
+    mfs_fn.key=(mfs_key_fn)(X4P(MFS_KEY));mfs_fn.raise=(mfs_raise_fn)(X4P(MFS_RAISE));
     mfs_key_recorded=mfs_key_applied=mfs_key_foreign=mfs_key_unpresented=mfs_key_unfocused=mfs_key_dropped=mfs_key_masked=mfs_key_raises=0;
     mfs_key_foreign_now=0;
     memset(mfs,0,sizeof(mfs));memset(&mfs_mark,0,sizeof(mfs_mark));mfs_install_tried=0;mfs_end_held=0;mfs_end_rng=NULL;
@@ -446,20 +446,20 @@ static int mfs_arm(void) {
 /* The end's stub: X4's end of the presentation or the jump past it (mfs_leave's answer). */
 static unsigned mfs_leave_stub(unsigned char *p,unsigned room) {
     const unsigned n=psnd_stub(p,room,mfs_leave_load,sizeof(mfs_leave_load),(const void*)mfs_leave,PSND_OUT_RAX,0,mfs_leave_tail,
-                               sizeof(mfs_leave_tail),pnat_base+MFS_LEAVE_RESUME);
+                               sizeof(mfs_leave_tail),X4B(pnat_base,MFS_LEAVE_RESUME));
     if(!n || n+14u>room) return 0;
-    return n+pview_abs_jump(p+n,pnat_base+MFS_DONE_SITE);
+    return n+pview_abs_jump(p+n,X4B(pnat_base,MFS_DONE_SITE));
 }
 static int mfs_leave_install(void) {
     DWORD old,ignored;unsigned char stub[PSND_STUB_ROOM];
-    if(!pslot_page || memcmp(pnat_base+MFS_LEAVE_SITE,mfs_leave_head,sizeof(mfs_leave_head))) return 0;
+    if(!pslot_page || memcmp(X4B(pnat_base,MFS_LEAVE_SITE),mfs_leave_head,sizeof(mfs_leave_head))) return 0;
     const unsigned n=mfs_leave_stub(stub,sizeof(stub));
     if(!n || !VirtualProtect(pslot_page,PVIEW_PAGE,PAGE_READWRITE,&old)) return 0;
     memset(pslot_page+MFS_LEAVE_STUB,0xcc,PSND_STUB_ROOM);memcpy(pslot_page+MFS_LEAVE_STUB,stub,n);
     if(!VirtualProtect(pslot_page,PVIEW_PAGE,PAGE_EXECUTE_READ,&ignored)) return 0;
     FlushInstructionCache(GetCurrentProcess(),pslot_page,PVIEW_PAGE);
     if(!psnd_unwind(MFS_LEAVE_SITE,pslot_page+MFS_LEAVE_STUB,n,0)) return 0;
-    const int32_t rel=(int32_t)((intptr_t)(pslot_page+MFS_LEAVE_STUB)-(intptr_t)(pnat_base+MFS_LEAVE_SITE+5));
+    const int32_t rel=(int32_t)((intptr_t)(pslot_page+MFS_LEAVE_STUB)-(intptr_t)(X4B(pnat_base,MFS_LEAVE_SITE)+5));
     mfs_leave_patched[0]=0xe9;memcpy(mfs_leave_patched+1,&rel,4);
     return pview_cas(MFS_LEAVE_SITE,mfs_leave_head,mfs_leave_patched,5);
 }
@@ -470,7 +470,7 @@ static int mfs_uninstall(void) {
     if(mfs_leave_installed && pview_cas(MFS_LEAVE_SITE,mfs_leave_patched,mfs_leave_head,5)) mfs_leave_installed=0;
     if(mfs_done_installed && pview_cas(MFS_DONE_SITE,mfs_done_patched,mfs_done_head,7)) mfs_done_installed=0;
     if(mfs_listener_installed) {
-        unsigned char original[5]={0xe8,0,0,0,0};const int32_t rel=(int32_t)(MFS_SELECT-(MFS_LISTENER_SITE+5u));memcpy(original+1,&rel,4);
+        unsigned char original[5]={0xe8,0,0,0,0};const int32_t rel=X4D(MFS_SELECT,MFS_LISTENER_SITE+5u);memcpy(original+1,&rel,4);
         if(pview_cas(MFS_LISTENER_SITE,mfs_listener_patched,original,5)) mfs_listener_installed=0;
     }
     return !(mfs_enter_installed || mfs_leave_installed || mfs_done_installed || mfs_listener_installed || mfs_raise_installed);
@@ -485,7 +485,7 @@ static void mfs_install(void) {
     mfs_done_installed=1;
     if(!mfs_leave_install()) {mfs_uninstall();mfs_why="leave_site";return;}
     mfs_leave_installed=1;
-    {   unsigned char original[5]={0xe8,0,0,0,0};const int32_t rel=(int32_t)(MFS_SELECT-(MFS_LISTENER_SITE+5u));memcpy(original+1,&rel,4);
+    {   unsigned char original[5]={0xe8,0,0,0,0};const int32_t rel=X4D(MFS_SELECT,MFS_LISTENER_SITE+5u);memcpy(original+1,&rel,4);
         if(!psnd_site_install(MFS_LISTENER_SITE,original,5,MFS_LISTENER_STUB,mfs_leave_load,0,(const void*)mfs_listener,PSND_OUT_RAX,0,mfs_leave_load,0,
                               MFS_LISTENER_RESUME,mfs_listener_patched)) {mfs_uninstall();mfs_why="listener_site";return;}
         mfs_listener_installed=1;

@@ -87,7 +87,7 @@ static __attribute__((noinline)) uint64_t *event_rng_tls_word(void) {
 static uint64_t *(*event_rng_word)(void)=event_rng_tls_word;
 static uint32_t event_rng_rva(uint64_t pointer) {
     uintptr_t base=(uintptr_t)image;
-    return base && pointer>=base && pointer<base+0x6fa9000u?(uint32_t)(pointer-base):0xffffffffu;
+    return base && pointer>=base && pointer<X4B(base,0x6fa9000u)?(uint32_t)(X4RB(base,pointer)):0xffffffffu;
 }
 /* Generator steps of the engine PCG (Random::FloatRange's step) from one word to another. */
 static uint32_t event_rng_steps(uint64_t from,uint64_t to) {
@@ -152,8 +152,8 @@ static void event_rng_deliver(event_rng_deliver_fn native,void *source,void *eve
         event_rng_record(key,klass,stype,etype,bits,entry,draws,keyed);
 }
 static int event_rng_pins(void) {
-    return hash_ok(image+EVENT_RNG_FLOAT_RANGE,0x78,"584854a7bdbf956043c7756157888674152bd0ffc0a307c00f29537332e8780e") &&
-        hash_ok(image+EVENT_RNG_RESCHEDULE,0xe0,"61628271288d5c65b23b62aa6c7ce5e023b577802f1a58d769257569e4401216");
+    return hash_ok(X4P(EVENT_RNG_FLOAT_RANGE),0x78,"584854a7bdbf956043c7756157888674152bd0ffc0a307c00f29537332e8780e") &&
+        hash_ok(X4P(EVENT_RNG_RESCHEDULE),0xe0,"61628271288d5c65b23b62aa6c7ce5e023b577802f1a58d769257569e4401216");
 }
 static void event_rng_reset(void) {
     event_rng_calls=event_rng_keyed=event_rng_local=event_rng_drawn=event_rng_draws=event_rng_unknown=event_rng_boot=0;

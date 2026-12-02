@@ -110,12 +110,12 @@ static const uint32_t twfa_exec[TWFA_EXEC][2]={{0x4f5000u,0x1000u},{0xf0000u,0x1
 static DWORD twfa_exec_old[TWFA_EXEC];
 static void twfa_exec_on(void) {
     for(unsigned i=0;i<TWFA_EXEC;i++) {
-        assert(VirtualProtect(image+twfa_exec[i][0],twfa_exec[i][1],PAGE_EXECUTE_READWRITE,&twfa_exec_old[i]));
-        FlushInstructionCache(GetCurrentProcess(),image+twfa_exec[i][0],twfa_exec[i][1]);
+        assert(VirtualProtect(X4P(twfa_exec[i][0]),twfa_exec[i][1],PAGE_EXECUTE_READWRITE,&twfa_exec_old[i]));
+        FlushInstructionCache(GetCurrentProcess(),X4P(twfa_exec[i][0]),twfa_exec[i][1]);
     }
 }
 static void twfa_exec_off(void) {
-    for(unsigned i=0;i<TWFA_EXEC;i++) {DWORD ignored;assert(VirtualProtect(image+twfa_exec[i][0],twfa_exec[i][1],twfa_exec_old[i],&ignored));}
+    for(unsigned i=0;i<TWFA_EXEC;i++) {DWORD ignored;assert(VirtualProtect(X4P(twfa_exec[i][0]),twfa_exec[i][1],twfa_exec_old[i],&ignored));}
 }
 /* One call with every register chosen: twfa_regs_run(block) loads rax..r15, rbp (qwords 1..15) and xmm0-15 (bytes
  * 0x80..0x17f) from block, calls twfa_regs_target with rsp 16-aligned, stores them back at +0x180 (same layout) and
@@ -201,7 +201,7 @@ static void twfa_leaf_contract(int captured) {
     }
     twfa_regs_fill(n);n[TWR_RCX]=(uint64_t)(uintptr_t)&acc[0];n[TWR_RDX]=(uint64_t)(uintptr_t)&addend[0];
     twfa_regs_fill(h);h[TWR_RCX]=(uint64_t)(uintptr_t)&acc[1];h[TWR_RDX]=(uint64_t)(uintptr_t)&addend[1];
-    twfa_regs_call(image+0xf0260u,n);twfa_regs_call(fa_stub(FA_ADD),h);
+    twfa_regs_call(X4P(0xf0260u),n);twfa_regs_call(fa_stub(FA_ADD),h);
     assert(!memcmp(&acc[0],&acc[1],sizeof(acc[0])) && !memcmp(&addend[0],&addend[1],sizeof(addend[0])));
     assert(n[TWR_OUT(TWR_RAX)]==n[TWR_RCX] && h[TWR_OUT(TWR_RAX)]==h[TWR_RCX]);
     static const unsigned add_kept[]={TWR_RCX,TWR_RDX,TWR_R8,TWR_R9,TWR_R10,TWR_R11};
@@ -214,7 +214,7 @@ static void twfa_leaf_contract(int captured) {
     uint64_t state[2]={0x1111222233334444ull,0x1111222233334444ull};const float bound=150.0f;uint32_t b;memcpy(&b,&bound,4);
     twfa_regs_fill(n);n[TWR_RCX]=(uint64_t)(uintptr_t)&state[0];n[TWR_XMM+2]=0x6101610100000000ull|b;
     twfa_regs_fill(h);h[TWR_RCX]=(uint64_t)(uintptr_t)&state[1];h[TWR_XMM+2]=0x6101610100000000ull|b;
-    twfa_regs_call(image+0x14ddc90u,n);twfa_regs_call(fa_stub(FA_RNG),h);
+    twfa_regs_call(X4P(0x14ddc90u),n);twfa_regs_call(fa_stub(FA_RNG),h);
     assert(state[0]==state[1] && state[0]!=0x1111222233334444ull && (uint32_t)n[TWR_OUT(TWR_XMM)]==(uint32_t)h[TWR_OUT(TWR_XMM)]);
     static const unsigned rng_kept[]={TWR_RCX,TWR_R8,TWR_R9,TWR_R10,TWR_R11,TWR_XMM+2,TWR_XMM+4,TWR_XMM+6,TWR_XMM+8,TWR_XMM+10};
     for(unsigned i=0;i<sizeof(rng_kept)/sizeof(rng_kept[0]);i++) {
@@ -265,10 +265,10 @@ typedef struct {tfa_damage acc[2];unsigned char frame[0x600];uint64_t xmm14[2],r
 static unsigned char twfa_end_original[14];
 static void twfa_block_plant(int on) {
     if(on) {
-        memcpy(twfa_end_original,image+TWFA_BLOCK_END,14);
-        unsigned char back[14]={0xff,0x25,0,0,0,0};void *to=(void*)twfa_block_back;memcpy(back+6,&to,8);memcpy(image+TWFA_BLOCK_END,back,14);
-    } else memcpy(image+TWFA_BLOCK_END,twfa_end_original,14);
-    FlushInstructionCache(GetCurrentProcess(),image+TWFA_BLOCK_END,14);
+        memcpy(twfa_end_original,X4P(TWFA_BLOCK_END),14);
+        unsigned char back[14]={0xff,0x25,0,0,0,0};void *to=(void*)twfa_block_back;memcpy(back+6,&to,8);memcpy(X4P(TWFA_BLOCK_END),back,14);
+    } else memcpy(X4P(TWFA_BLOCK_END),twfa_end_original,14);
+    FlushInstructionCache(GetCurrentProcess(),X4P(TWFA_BLOCK_END),14);
 }
 /* flag: [rbp-0x80] (0: the virtual is called, as native would); small: [rbp+0x1a8] = [rbp+0x158] = 0 (0x4f576b's
  * path: the r8 test and the add at 0x4f5764 skipped, rcx loaded at 0x4f576b). */
@@ -292,7 +292,7 @@ static void twfa_block_case(uint32_t flag,int small,unsigned char answer,twfa_bl
     twfa_vtable[0x2160/8]=(void*)twfa_capital;twfa_object[0]=(void*)twfa_vtable;
     twfa_capital_calls=0;twfa_capital_answer=answer;
     memset(block,0,sizeof(block));
-    block[0]=(uint64_t)(uintptr_t)(image+TWFA_BLOCK_ENTRY);block[1]=(uint64_t)(uintptr_t)rbp;block[2]=(uint64_t)(uintptr_t)twfa_object;
+    block[0]=(uint64_t)(uintptr_t)(X4P(TWFA_BLOCK_ENTRY));block[1]=(uint64_t)(uintptr_t)rbp;block[2]=(uint64_t)(uintptr_t)twfa_object;
     block[3]=0x2a36550u;block[4]=(uint64_t)(uintptr_t)twfa_consts;
     block[6]=block[7]=0x7fffffffffffffffull;const double eps=1e-6;memcpy(&block[8],&eps,8);
     const float one=1.0f;uint32_t ob;memcpy(&ob,&one,4);block[10]=ob;
@@ -388,7 +388,7 @@ static void twfa_unwind(void) {
         /* exceptions through the stub, the entry and the hook */
         fa_native_add=twfa_raise_add;assert(twfa_raise_through(FA_ADD,&a,&b));
         fa_native_rng=twfa_raise_rng;assert(twfa_raise_through(FA_RNG,&word,NULL));
-        fa_native_add=(fa_w2_fn)(void*)(image+0xf0260u);fa_native_rng=(fa_wrng_fn)(void*)(image+0x14ddc90u);
+        fa_native_add=(fa_w2_fn)(void*)(X4P(0xf0260u));fa_native_rng=(fa_wrng_fn)(void*)(X4P(0x14ddc90u));
         if(captured) {assert(c->depth==1);fa_gas_exit(c,&gr,&o1,&o2);}
         unsigned total;(void)twfa_rows_with("-",&total);assert(total==(unsigned)(captured?2:0)); /* the walked add, the gas */
     }
@@ -403,7 +403,7 @@ static void twfa_unwind(void) {
     assert(fa_kept[FA_GAS]==kept0+1 && fa_calls_captured==captured0+2 && fa_open==open0);
     unsigned total;assert(twfa_rows_with(" kind=gas ",&total)==1 && total==1);
     char out[1024];assert(fa_status(out,sizeof(out))>0 && strstr(out," unwound=1"));
-    fa_native_gas=(fa_w11_fn)(void*)(image+0x4f43d0u);
+    fa_native_gas=(fa_w11_fn)(void*)(X4P(0x4f43d0u));
 }
 /* Inside test_fp_redirect_native_image, while fp_redirect is armed in 'redirect' (exact reciprocal on: the view covers
  * the image): the pins, the sites, the arm, the stubs, the scenario through them, ownership and the view. */
@@ -412,23 +412,23 @@ static void test_fa_native_image(void) {
     twfa_block_references(); /* native, before the arm (the planted end jump taken out again) */
     assert(fa_pins_ok());
     for(unsigned i=0;i<FA_W_PINS;i++) {
-        unsigned char *b=image+fa_w_pins[i].rva+1u;*b^=1;assert(!fa_pins_ok());*b^=1;
+        unsigned char *b=X4P(fa_w_pins[i].rva)+1u;*b^=1;assert(!fa_pins_ok());*b^=1;
     }
     assert(fa_pins_ok());
     for(unsigned i=0;i<FA_W_SITES;i++) {
-        const uint32_t s=fa_w_sites[i].site;int32_t d;memcpy(&d,image+s+1,4);
-        assert(image[s]==0xe8 && s+5u+(uint32_t)d==fa_w_sites[i].target && fa_site_state(i)==0 && fa_site_clear(i));
+        const uint32_t s=fa_w_sites[i].site;int32_t d;memcpy(&d,X4P(s)+1,4);
+        assert(X4P(s)[0]==0xe8 && X4REL(s+5u,d)==fa_w_sites[i].target && fa_site_state(i)==0 && fa_site_clear(i));
         unsigned in=0;for(unsigned j=0;j<FA_W_PINS;j++) in+=s>=fa_w_pins[j].rva && s+5u<=fa_w_pins[j].rva+fa_w_pins[j].size;
         assert(in==1); /* every site inside a pinned caller */
     }
     twfa_identities();
     assert(fa_watch(0x7336a) && fa_arm(540,550) && fa_installed && !strcmp(fa_stage,"armed") && fa_arm(540,550) && !fa_arm(1,2));
-    assert(fa_native_gas==(fa_w11_fn)(void*)(image+0x4f43d0u) && fa_native_apply==(fa_w6_fn)(void*)(image+0x5209c0u) && fa_sites_hooked==FA_W_SITES);
+    assert(fa_native_gas==(fa_w11_fn)(void*)(X4P(0x4f43d0u)) && fa_native_apply==(fa_w6_fn)(void*)(X4P(0x5209c0u)) && fa_sites_hooked==FA_W_SITES);
     for(unsigned i=0;i<FA_W_SITES;i++) {
-        const uint32_t s=fa_w_sites[i].site;int32_t d;memcpy(&d,image+s+1,4);unsigned char viewed[5];
-        assert(fa_site_state(i)==1 && image+s+5+d==fa_stub(fa_w_sites[i].kind) && !fa_site_clear(i));
-        assert(read_local(image+s,viewed,5) && viewed[0]==0xe8 && !memcmp(viewed+1,(int32_t[]){fa_rel_native(i)},4)); /* the view: the original */
-        assert(fa_scope_of(image+s+5)==fa_w_sites[i].scope);
+        const uint32_t s=fa_w_sites[i].site;int32_t d;memcpy(&d,X4P(s)+1,4);unsigned char viewed[5];
+        assert(fa_site_state(i)==1 && X4P(s)+5+d==fa_stub(fa_w_sites[i].kind) && !fa_site_clear(i));
+        assert(read_local(X4P(s),viewed,5) && viewed[0]==0xe8 && !memcmp(viewed+1,(int32_t[]){fa_rel_native(i)},4)); /* the view: the original */
+        assert(fa_scope_of(X4P(s)+5)==fa_w_sites[i].scope);
     }
     assert(fa_pins_ok() && fr_owned() && fr_check()); /* the pins see the original rel32s */
     for(unsigned k=FA_GAS;k<FA_KINDS;k++) {void *t;memcpy(&t,fa_stub(k)+6,8);assert(!memcmp(fa_stub(k),"\xff\x25\0\0\0\0",6) && t==fa_hook_of(k));}
@@ -437,10 +437,10 @@ static void test_fa_native_image(void) {
     twfa_scenario();
     twfa_stubs=0;
     /* ownership: a site changed under us */
-    {const uint32_t s=fa_w_sites[5].site;image[s+2]^=1;assert(!fa_owned() && !fr_owned());image[s+2]^=1;assert(fa_owned() && fr_owned());}
+    {const uint32_t s=fa_w_sites[5].site;X4P(s+2)[0]^=1;assert(!fa_owned() && !fr_owned());X4P(s+2)[0]^=1;assert(fa_owned() && fr_owned());}
     /* the executable's own bytes through the stubs (the real natives again) */
-    fa_native_add=(fa_w2_fn)(void*)(image+0xf0260u);fa_native_rng=(fa_wrng_fn)(void*)(image+0x14ddc90u);
-    fa_native_gas=(fa_w11_fn)(void*)(image+0x4f43d0u);
+    fa_native_add=(fa_w2_fn)(void*)(X4P(0xf0260u));fa_native_rng=(fa_wrng_fn)(void*)(X4P(0x14ddc90u));
+    fa_native_gas=(fa_w11_fn)(void*)(X4P(0x4f43d0u));
     twfa_leaf_contract(0);twfa_leaf_contract(1);
     twfa_block_hooked();
     twfa_unwind();

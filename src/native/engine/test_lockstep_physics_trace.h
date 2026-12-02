@@ -54,11 +54,11 @@ typedef struct {
     __attribute__((aligned(16))) unsigned char root[0x28],compound[0x80],children[3][0x30];unsigned char subs[3*0x28];
 } test_pt_shape;
 static void test_pt_shape_init(test_pt_shape *t,const unsigned order[3]) {
-    memset(t,0,sizeof(*t));unsigned char *vt=image+0x2a2acf0,*inner=t->compound,*subs=t->subs;uint64_t count=3;
+    memset(t,0,sizeof(*t));unsigned char *vt=X4P(0x2a2acf0),*inner=t->compound,*subs=t->subs;uint64_t count=3;
     memcpy(t->root,&vt,8);t->root[0x18]=2;memcpy(t->root+0x20,&inner,8);
     memcpy(t->compound,&vt,8);t->compound[0x18]=1;memcpy(t->compound+0x50,&count,8);memcpy(t->compound+0x60,&subs,8);
     for(unsigned i=0;i<3;i++) {
-        unsigned char *child=t->children[order[i]],*cvt=image+0x2a2acf0+0x10*order[i];float x=(float)order[i];
+        unsigned char *child=t->children[order[i]],*cvt=X4P(0x2a2acf0)+0x10*order[i];float x=(float)order[i];
         memcpy(child,&cvt,8);child[0x18]=0;child[0x19]=0x10;memcpy(subs+i*0x28,&child,8);memcpy(subs+i*0x28+8,&x,4);
         uint64_t part=order[i]==1?0x101:0;memcpy(child+0x28,&part,8); /* child 1 stands for saved part 0x101 (key 0x31) */
     }
@@ -248,17 +248,17 @@ static void test_physics_trace(void) {
     assert(!ptrace_arm(PTRACE_ROW_TICKS_MAX+1));stats.issued=1;assert(!ptrace_arm(30));stats.issued=0;
     boot_phase=2;assert(!ptrace_arm(30));boot_phase=0;ui_thread=GetCurrentThreadId()+1;assert(!ptrace_arm(30));ui_thread=GetCurrentThreadId();
     /* Call site and vtable slots: swap, ownership, restore (the plain image's original bytes). */
-    unsigned char call[5]={0xe8};int32_t rel=(int32_t)(PTRACE_UPDATE-(PTRACE_CALL+5));memcpy(call+1,&rel,4);memcpy(image+PTRACE_CALL,call,5);
-    for(unsigned i=0;i<PTRACE_SLOTS;i++) *(void**)(image+ptrace_slots[i])=image+ptrace_targets[i];
+    unsigned char call[5]={0xe8};int32_t rel=(int32_t)(PTRACE_UPDATE-(PTRACE_CALL+5));memcpy(call+1,&rel,4);memcpy(X4P(PTRACE_CALL),call,5);
+    for(unsigned i=0;i<PTRACE_SLOTS;i++) *(void**)(X4P(ptrace_slots[i]))=X4P(ptrace_targets[i]);
     if(!ptrace_stub) ptrace_stub=ptrace_alloc_near(PTRACE_CALL,PTRACE_STUB_SIZE);
     assert(ptrace_stub && ptrace_write_stub() && ptrace_stub_owned() && ptrace_call_state()==0);
-    for(unsigned i=0;i<PTRACE_SLOTS;i++) {assert(ptrace_swap(i,image+ptrace_targets[i],ptrace_hook(i)));ptrace_swapped|=1u<<i;}
-    assert(ptrace_cas_call(ptrace_rel_to(image+PTRACE_UPDATE),ptrace_rel_to(ptrace_stub)) && ptrace_call_state()==1);
+    for(unsigned i=0;i<PTRACE_SLOTS;i++) {assert(ptrace_swap(i,X4P(ptrace_targets[i]),ptrace_hook(i)));ptrace_swapped|=1u<<i;}
+    assert(ptrace_cas_call(ptrace_rel_to(X4P(PTRACE_UPDATE)),ptrace_rel_to(ptrace_stub)) && ptrace_call_state()==1);
     ptrace_call_done=1;ptrace_installed=1;assert(ptrace_owned());
-    *(void**)(image+ptrace_slots[1])=(void*)0x1234;assert(!ptrace_owned());*(void**)(image+ptrace_slots[1])=ptrace_hook(1);assert(ptrace_owned());
+    *(void**)(X4P(ptrace_slots[1]))=(void*)0x1234;assert(!ptrace_owned());*(void**)(X4P(ptrace_slots[1]))=ptrace_hook(1);assert(ptrace_owned());
     ptrace_restore();assert(!ptrace_installed && ptrace_restored && !ptrace_swapped && !ptrace_call_done && ptrace_call_state()==0);
-    for(unsigned i=0;i<PTRACE_SLOTS;i++) {assert(*(void**)(image+ptrace_slots[i])==image+ptrace_targets[i]);*(void**)(image+ptrace_slots[i])=NULL;}
-    memset(image+PTRACE_CALL,0,5);ptrace_restored=0;ptrace_stage="idle";
+    for(unsigned i=0;i<PTRACE_SLOTS;i++) {assert(*(void**)(X4P(ptrace_slots[i]))==X4P(ptrace_targets[i]));*(void**)(X4P(ptrace_slots[i]))=NULL;}
+    memset(X4P(PTRACE_CALL),0,5);ptrace_restored=0;ptrace_stage="idle";
     VirtualFree(ptrace_list,0,MEM_RELEASE);VirtualFree(ptrace_ids,0,MEM_RELEASE);VirtualFree(ptrace_step_ring,0,MEM_RELEASE);
     VirtualFree(ptrace_body_ring,0,MEM_RELEASE);VirtualFree(ptrace_contact_ring,0,MEM_RELEASE);
     ptrace_list=NULL;ptrace_ids=NULL;ptrace_step_ring=NULL;ptrace_body_ring=NULL;ptrace_contact_ring=NULL;
@@ -276,7 +276,7 @@ static void test_physics_trace_native_image(const char *path) {
         IMAGE_SECTION_HEADER section;assert(fread(&section,1,sizeof(section),file)==sizeof(section));long next=ftell(file);
         if(section.SizeOfRawData) {
             assert(!fseek(file,section.PointerToRawData,SEEK_SET));
-            assert(fread(image+section.VirtualAddress,1,section.SizeOfRawData,file)==section.SizeOfRawData);
+            assert(fread((image+section.VirtualAddress),1,section.SizeOfRawData,file)==section.SizeOfRawData);
         }
         assert(!fseek(file,next,SEEK_SET));
     }
@@ -291,17 +291,17 @@ static void test_physics_trace_native_image(const char *path) {
         vsc_extra[0]=vsc_extra[1]=NULL;assert(ptrace_scene_of(system_c)==3);
     }
     /* Scene::Step's Update call: system = scene+0x20, job system = system+0x648. */
-    assert(!memcmp(image+0xba8bc,"\x49\x8b\x4d\x20\x48\x8d\x91\x48\x06\x00\x00",11));
+    assert(!memcmp(X4P(0xba8bc),"\x49\x8b\x4d\x20\x48\x8d\x91\x48\x06\x00\x00",11));
     /* The listener's slots 2/3 in .rdata are relocated absolute addresses of the wrappers. */
-    for(unsigned i=0;i<PTRACE_SLOTS;i++) assert(*(uint64_t*)(image+ptrace_slots[i])==0x140000000ULL+ptrace_targets[i]);
+    for(unsigned i=0;i<PTRACE_SLOTS;i++) assert(*(uint64_t*)(X4P(ptrace_slots[i]))==0x140000000ULL+x4_rva(ptrace_targets[i]));
     /* QueueJob forwards only a job whose dependency count (+0x54) is non-zero;
      * Barrier::Wait takes a ready job (CAS 0 -> 0xe0e0e0e0) and runs it itself. */
-    assert(!memcmp(image+0xc5a8c,"\x8b\x42\x54\x85\xc0\x74",6) && !memcmp(image+0xc5f13,"\x33\xc0\xf0\x44\x0f\xb1\x77\x54",8));
-    assert(!memcmp(image+0xc5def,"\x41\xbe\xe0\xe0\xe0\xe0",6)); /* mov r14d,cExecutingState */
+    assert(!memcmp(X4P(0xc5a8c),"\x8b\x42\x54\x85\xc0\x74",6) && !memcmp(X4P(0xc5f13),"\x33\xc0\xf0\x44\x0f\xb1\x77\x54",8));
+    assert(!memcmp(X4P(0xc5def),"\x41\xbe\xe0\xe0\xe0\xe0",6)); /* mov r14d,cExecutingState */
     /* CreateJob queues at dependency count 0 (test r15d,r15d; jne). */
-    assert(!memcmp(image+0xc59ed,"\x45\x85\xff\x75",4));
-    image[0xc5a91]^=1;assert(!ptrace_pins_ok());image[0xc5a91]^=1;
-    image[PTRACE_CALL+1]^=1;assert(ptrace_call_state()<0 && !ptrace_pins_ok());image[PTRACE_CALL+1]^=1;
+    assert(!memcmp(X4P(0xc59ed),"\x45\x85\xff\x75",4));
+    X4P(0xc5a91)[0]^=1;assert(!ptrace_pins_ok());X4P(0xc5a91)[0]^=1;
+    X4P(PTRACE_CALL+1)[0]^=1;assert(ptrace_call_state()<0 && !ptrace_pins_ok());X4P(PTRACE_CALL+1)[0]^=1;
     assert(VirtualFree(image,0,MEM_RELEASE));image=prior;
     puts("physics trace native pins, Update call, listener slots and serial job system verified");
 }

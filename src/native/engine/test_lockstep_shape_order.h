@@ -145,19 +145,19 @@ static void test_shape_order(void) {
     uint64_t other=0x0000000700012346ULL;memcpy(test_so_desc+0x28,&other,8);assert(sorder_cached(test_so_cache,0x30,other)==0);
     uint64_t lower=0x0000000600012345ULL;assert(sorder_cached(test_so_cache,0x30,lower)==0);memcpy(test_so_desc+0x28,&key,8);
     /* The null key: the original's second key at desc+0x30 is loaded and waited for. */
-    uint8_t null_gen=image[0x2f529dc];uint32_t null_low;memcpy(&null_low,image+0x2f529d8,4);
-    image[0x2f529dc]=7;uint32_t mine=0x00012345;memcpy(image+0x2f529d8,&mine,4);memset(test_so_cache+0x38,0,8);
+    uint8_t null_gen=X4P(0x2f529dc)[0];uint32_t null_low;memcpy(&null_low,X4P(0x2f529d8),4);
+    X4P(0x2f529dc)[0]=7;uint32_t mine=0x00012345;memcpy(X4P(0x2f529d8),&mine,4);memset(test_so_cache+0x38,0,8);
     uint64_t alt=0x0000000800054321ULL;memcpy(test_so_desc+0x30,&alt,8);low=0x54321;memcpy(test_so_node+0x20,&low,4);test_so_node[0x24]=8;
     test_so_queue_key=alt;test_so_loader_delay=5;
     assert(sorder_request_with(test_so_request,&loader,test_so_cache,test_so_desc,0x28,0x30,(void*)8,(void*)9,5,6,7,1000)==0x5ab);
     test_so_join();
     assert(sorder_alt_keys==1 && sorder_loads==2 && test_so_queue_calls==2 && !sorder_failures);
-    image[0x2f529dc]=null_gen;memcpy(image+0x2f529d8,&null_low,4);
+    X4P(0x2f529dc)[0]=null_gen;memcpy(X4P(0x2f529d8),&null_low,4);
     /* A no-load key passes through untouched. */
-    uint8_t skip_gen=image[0x31beb04];uint32_t skip_low;memcpy(&skip_low,image+0x31beb00,4);
-    image[0x31beb04]=7;memcpy(image+0x31beb00,&mine,4);memset(test_so_cache+0x38,0,8);
+    uint8_t skip_gen=X4P(0x31beb04)[0];uint32_t skip_low;memcpy(&skip_low,X4P(0x31beb00),4);
+    X4P(0x31beb04)[0]=7;memcpy(X4P(0x31beb00),&mine,4);memset(test_so_cache+0x38,0,8);
     assert(sorder_request_with(test_so_request,&loader,test_so_cache,test_so_desc,0x28,0x30,(void*)8,(void*)9,5,6,7,1000)==0);
-    assert(sorder_passed==1 && test_so_queue_calls==2);image[0x31beb04]=skip_gen;memcpy(image+0x31beb00,&skip_low,4);
+    assert(sorder_passed==1 && test_so_queue_calls==2);X4P(0x31beb04)[0]=skip_gen;memcpy(X4P(0x31beb00),&skip_low,4);
     low=0x12345;memcpy(test_so_node+0x20,&low,4);test_so_node[0x24]=7;test_so_queue_key=key;
     /* A resident asset (not in the cache) and keys the manager rejects are not queued. */
     void *resident=(void*)0x77;memcpy(test_so_entry[0],&resident,8);
@@ -216,18 +216,18 @@ static void test_shape_order(void) {
     /* Call sites: swap, ownership, restore (the plain image's original calls). */
     for(unsigned i=0;i<SORDER_CALLS;i++) {
         unsigned char call[5]={0xe8};int32_t rel=(int32_t)(sorder_calls[i].target-(sorder_calls[i].rva+5));memcpy(call+1,&rel,4);
-        memcpy(image+sorder_calls[i].rva,call,5);
+        memcpy(X4P(sorder_calls[i].rva),call,5);
     }
     if(!sorder_stubs) sorder_stubs=sorder_alloc_near(SORDER_STUB_SIZE);
     assert(sorder_stubs && sorder_write_stubs() && sorder_stubs_owned());
     for(unsigned i=0;i<SORDER_CALLS;i++) {
-        assert(sorder_call_state(i)==0 && sorder_cas(i,sorder_rel_to(i,image+sorder_calls[i].target),sorder_rel_to(i,sorder_stub(i))));
+        assert(sorder_call_state(i)==0 && sorder_cas(i,sorder_rel_to(i,X4P(sorder_calls[i].target)),sorder_rel_to(i,sorder_stub(i))));
         sorder_done|=1u<<i;assert(sorder_call_state(i)==1);
     }
     sorder_installed=1;assert(sorder_owned());
-    image[sorder_calls[0].rva+3]^=1;assert(!sorder_owned());image[sorder_calls[0].rva+3]^=1;assert(sorder_owned());
+    X4P(sorder_calls[0].rva+3)[0]^=1;assert(!sorder_owned());X4P(sorder_calls[0].rva+3)[0]^=1;assert(sorder_owned());
     sorder_restore();assert(!sorder_installed && sorder_restored && !sorder_done);
-    for(unsigned i=0;i<SORDER_CALLS;i++) {assert(sorder_call_state(i)==0);memset(image+sorder_calls[i].rva,0,5);}
+    for(unsigned i=0;i<SORDER_CALLS;i++) {assert(sorder_call_state(i)==0);memset(X4P(sorder_calls[i].rva),0,5);}
     sorder_restored=0;sorder_stage="idle";sorder_rows=0;sorder_moves=sorder_removals=sorder_appends=sorder_native=0;
     stats.issued=saved_issued;ui_thread=saved_ui;stats.active=saved_active;boot_mode=saved_boot;boot_phase=saved_phase;
     printf("shape order in-place replacement/native/fail-closed/swap tests PASS\n");
@@ -241,7 +241,7 @@ static void test_shape_order_native_image(const char *path) {
         IMAGE_SECTION_HEADER section;assert(fread(&section,1,sizeof(section),file)==sizeof(section));long next=ftell(file);
         if(section.SizeOfRawData) {
             assert(!fseek(file,section.PointerToRawData,SEEK_SET));
-            assert(fread(image+section.VirtualAddress,1,section.SizeOfRawData,file)==section.SizeOfRawData);
+            assert(fread((image+section.VirtualAddress),1,section.SizeOfRawData,file)==section.SizeOfRawData);
         }
         assert(!fseek(file,next,SEEK_SET));
     }
@@ -249,49 +249,49 @@ static void test_shape_order_native_image(const char *path) {
     assert(sorder_pins_ok());sorder_mode=SORDER_WAIT;assert(sorder_pins_ok());sorder_mode=SORDER_SYNC;assert(sorder_pins_ok());
     /* The builder's lookups: cache *0x6cf1518, shape map +0x30 with the key at desc+0x28, mesh map +0x70 with desc+0x20;
      * a miss asks GetAssetIntern(*0x391bd78, key, 0, 1). */
-    assert(0xc0da1u+*(int32_t*)(image+0xc0d9d)==SORDER_CACHE);
-    assert(!memcmp(image+0xb1da5,"\x4d\x8d\x4f\x30",4) && !memcmp(image+0xb20c6,"\x4d\x8d\x4f\x70",4));
-    assert(!memcmp(image+0xb1e4c,"\x41\xb9\x01\x00\x00\x00\x45\x33\xc0\x48\x8b\x56\x28\x48\x8b\x0d",16) && 0xb1e60u+*(int32_t*)(image+0xb1e5c)==SORDER_ASSET_MANAGER);
-    assert(!memcmp(image+0xb217c,"\x41\xb9\x01\x00\x00\x00\x45\x33\xc0\x48\x8b\x56\x20\x48\x8b\x0d",16) && 0xb2190u+*(int32_t*)(image+0xb218c)==SORDER_ASSET_MANAGER);
-    assert(image[0xb1e60]==0xe8 && 0xb1e65u+*(int32_t*)(image+0xb1e61)==SORDER_ASSET);
+    assert(X4REL(0xc0da1u,*(int32_t*)(X4P(0xc0d9d)))==SORDER_CACHE);
+    assert(!memcmp(X4P(0xb1da5),"\x4d\x8d\x4f\x30",4) && !memcmp(X4P(0xb20c6),"\x4d\x8d\x4f\x70",4));
+    assert(!memcmp(X4P(0xb1e4c),"\x41\xb9\x01\x00\x00\x00\x45\x33\xc0\x48\x8b\x56\x28\x48\x8b\x0d",16) && X4REL(0xb1e60u,*(int32_t*)(X4P(0xb1e5c)))==SORDER_ASSET_MANAGER);
+    assert(!memcmp(X4P(0xb217c),"\x41\xb9\x01\x00\x00\x00\x45\x33\xc0\x48\x8b\x56\x20\x48\x8b\x0d",16) && X4REL(0xb2190u,*(int32_t*)(X4P(0xb218c)))==SORDER_ASSET_MANAGER);
+    assert(X4P(0xb1e60)[0]==0xe8 && X4REL(0xb1e65u,*(int32_t*)(X4P(0xb1e61)))==SORDER_ASSET);
     /* GetAssetIntern queues and returns NULL during play (r8b=0, loading flag clear); its r8b=1 branch is the
      * synchronous load sorder_request uses: lock 0x6b60ec0, queue 0x14bb1d0 with |0x20, wait on *0x6b60ee8. */
-    assert(!memcmp(image+0x14bad02,"\x80\xbd\x60\x46\x10\x00\x00",7) && !memcmp(image+0x14bad0b,"\x45\x84\xff",3) && !memcmp(image+0x14bad10,"\x83\xcf\x40",3));
-    assert(*(uint32_t*)(image+0x14bad04)==SORDER_LOADING);   /* the loading flag the boot frames read (sorder_sync_frame) */
-    assert(!memcmp(image+0x14babdb,"\x4c\x8d\x05",3) && 0x14babe2u+*(int32_t*)(image+0x14babde)==SORDER_ASSET_LIMITS);
-    assert(!memcmp(image+0x14babf1,"\x48\x05\x68\xad\x00\x00",6) && !memcmp(image+0x14babfb,"\x48\x6b\xf2\x58",4));
-    assert(!memcmp(image+0x14bad57,"\x48\x8d\x1d",3) && 0x14bad5eu+*(int32_t*)(image+0x14bad5a)==SORDER_SYNC_LOCK);
-    assert(!memcmp(image+0x14bad6d,"\x83\xcf\x20",3) && image[0x14bad7b]==0xe8 && 0x14bad80u+*(int32_t*)(image+0x14bad7c)==SORDER_QUEUE);
-    assert(!memcmp(image+0x14bad85,"\x48\x8b\x0d",3) && 0x14bad8cu+*(int32_t*)(image+0x14bad88)==SORDER_SYNC_DONE);
+    assert(!memcmp(X4P(0x14bad02),"\x80\xbd\x60\x46\x10\x00\x00",7) && !memcmp(X4P(0x14bad0b),"\x45\x84\xff",3) && !memcmp(X4P(0x14bad10),"\x83\xcf\x40",3));
+    assert(*(uint32_t*)(X4P(0x14bad04))==SORDER_LOADING);   /* the loading flag the boot frames read (sorder_sync_frame) */
+    assert(!memcmp(X4P(0x14babdb),"\x4c\x8d\x05",3) && X4REL(0x14babe2u,*(int32_t*)(X4P(0x14babde)))==SORDER_ASSET_LIMITS);
+    assert(!memcmp(X4P(0x14babf1),"\x48\x05\x68\xad\x00\x00",6) && !memcmp(X4P(0x14babfb),"\x48\x6b\xf2\x58",4));
+    assert(!memcmp(X4P(0x14bad57),"\x48\x8d\x1d",3) && X4REL(0x14bad5eu,*(int32_t*)(X4P(0x14bad5a)))==SORDER_SYNC_LOCK);
+    assert(!memcmp(X4P(0x14bad6d),"\x83\xcf\x20",3) && X4P(0x14bad7b)[0]==0xe8 && X4REL(0x14bad80u,*(int32_t*)(X4P(0x14bad7c)))==SORDER_QUEUE);
+    assert(!memcmp(X4P(0x14bad85),"\x48\x8b\x0d",3) && X4REL(0x14bad8cu,*(int32_t*)(X4P(0x14bad88)))==SORDER_SYNC_DONE);
     /* The loader releases the semaphore after a 0x20 file; the semaphore is CreateSemaphoreW(0, 0, 1, 0), the lock set up at startup. */
-    assert(!memcmp(image+0x14dc8c5,"\x40\xf6\xc6\x20",4) && 0x14dc8d9u+*(int32_t*)(image+0x14dc8d5)==SORDER_SYNC_DONE);
-    assert(!memcmp(image+0x933c4,"\x45\x33\xc9\x33\xd2\x33\xc9\x45\x8d\x41\x01\xff\x15",13) && 0x933e3u+*(int32_t*)(image+0x933df)==SORDER_SYNC_DONE);
-    assert(0x933a0u+*(int32_t*)(image+0x9339c)==SORDER_SYNC_LOCK);
+    assert(!memcmp(X4P(0x14dc8c5),"\x40\xf6\xc6\x20",4) && X4REL(0x14dc8d9u,*(int32_t*)(X4P(0x14dc8d5)))==SORDER_SYNC_DONE);
+    assert(!memcmp(X4P(0x933c4),"\x45\x33\xc9\x33\xd2\x33\xc9\x45\x8d\x41\x01\xff\x15",13) && X4REL(0x933e3u,*(int32_t*)(X4P(0x933df)))==SORDER_SYNC_DONE);
+    assert(X4REL(0x933a0u,*(int32_t*)(X4P(0x9339c)))==SORDER_SYNC_LOCK);
     /* The per-type table sizes are read-only data (types 7 and 8: 4000 entries). */
-    assert(*(uint64_t*)(image+SORDER_ASSET_LIMITS+7*8)==0xfa0 && *(uint64_t*)(image+SORDER_ASSET_LIMITS+8*8)==0xfa0);
-    image[0xb1d70]^=1;assert(!sorder_pins_ok());image[0xb1d70]^=1;sorder_mode=SORDER_WAIT;
+    assert(*(uint64_t*)(X4P(SORDER_ASSET_LIMITS)+7*8)==0xfa0 && *(uint64_t*)(X4P(SORDER_ASSET_LIMITS)+8*8)==0xfa0);
+    X4P(0xb1d70)[0]^=1;assert(!sorder_pins_ok());X4P(0xb1d70)[0]^=1;sorder_mode=SORDER_WAIT;
     /* The null key's second key at desc+0x30 (both lookups), loaded by 0xf522d0 through the same GetAssetIntern. */
-    assert(!memcmp(image+0xb1d8e,"\x48\x8b\x5a\x30",4) && !memcmp(image+0xb20af,"\x48\x8b\x5a\x30",4));
-    assert(image[0xf5233a]==0xe8 && 0xf5233fu+*(int32_t*)(image+0xf5233b)==SORDER_ASSET && !memcmp(image+0xf5231f,"\x48\x8b\x51\x30",4));
+    assert(!memcmp(X4P(0xb1d8e),"\x48\x8b\x5a\x30",4) && !memcmp(X4P(0xb20af),"\x48\x8b\x5a\x30",4));
+    assert(X4P(0xf5233a)[0]==0xe8 && X4REL(0xf5233fu,*(int32_t*)(X4P(0xf5233b)))==SORDER_ASSET && !memcmp(X4P(0xf5231f),"\x48\x8b\x51\x30",4));
     /* The apply asks for new mass properties only when record +0x3a and +0x39 are 0; NotifyShapeChanged then calls
      * SetMassProperties(motion, allowed DOFs, shape mass properties) when the body has motion properties. */
-    assert(!memcmp(image+0xc7ec4,"\x0f\xb6\x43\x3a",4) && !memcmp(image+0xc7ed9,"\x38\x43\x39",3) && !memcmp(image+0xc7ede,"\x41\xb1\x01",3));
-    assert(!memcmp(image+0x140628b,"\x84\xdb",2) && !memcmp(image+0x140628f,"\x48\x8b\x5f\x48\x48\x85\xdb",7) && image[0x14062b4]==0xe8);
+    assert(!memcmp(X4P(0xc7ec4),"\x0f\xb6\x43\x3a",4) && !memcmp(X4P(0xc7ed9),"\x38\x43\x39",3) && !memcmp(X4P(0xc7ede),"\x41\xb1\x01",3));
+    assert(!memcmp(X4P(0x140628b),"\x84\xdb",2) && !memcmp(X4P(0x140628f),"\x48\x8b\x5f\x48\x48\x85\xdb",7) && X4P(0x14062b4)[0]==0xe8);
     for(unsigned i=0;i<SORDER_CALLS;i++) assert(sorder_call_state(i)==0);
     /* The ready-list producers: request map +0x6c0 -> ready list +0x740, +0x700 -> +0x1750, under system+0x698. */
-    assert(!memcmp(image+0xbdaf4,"\x4c\x8b\x5f\x20\x4d\x8d\x93\xc0\x06\x00\x00",11) && !memcmp(image+0xbdb66,"\x49\x8d\x8b\x40\x07\x00\x00",7));
-    assert(!memcmp(image+0xbdbd4,"\x4c\x8b\x5f\x20\x4d\x8d\x93\x00\x07\x00\x00",11) && *(uint32_t*)(image+0xbdade+3)==0x698);
-    assert(*(uint32_t*)(image+0xbdbbe+3)==0x698 && *(uint32_t*)(image+0xbdb69)==0x740);
-    image[0xbdc90]^=1;assert(!sorder_pins_ok());image[0xbdc90]^=1;sorder_mode=SORDER_OFF;assert(sorder_pins_ok());
+    assert(!memcmp(X4P(0xbdaf4),"\x4c\x8b\x5f\x20\x4d\x8d\x93\xc0\x06\x00\x00",11) && !memcmp(X4P(0xbdb66),"\x49\x8d\x8b\x40\x07\x00\x00",7));
+    assert(!memcmp(X4P(0xbdbd4),"\x4c\x8b\x5f\x20\x4d\x8d\x93\x00\x07\x00\x00",11) && *(uint32_t*)(X4P(0xbdade)+3)==0x698);
+    assert(*(uint32_t*)(X4P(0xbdbbe)+3)==0x698 && *(uint32_t*)(X4P(0xbdb69))==0x740);
+    X4P(0xbdc90)[0]^=1;assert(!sorder_pins_ok());X4P(0xbdc90)[0]^=1;sorder_mode=SORDER_OFF;assert(sorder_pins_ok());
     /* The apply removes child edi of the compound (r15), then appends the new child to the same compound. */
-    assert(!memcmp(image+0xc803f,"\x8b\xd7\x49\x8b\xcf",5) && !memcmp(image+0xc8284,"\x49\x8b\xcf",3));
+    assert(!memcmp(X4P(0xc803f),"\x8b\xd7\x49\x8b\xcf",5) && !memcmp(X4P(0xc8284),"\x49\x8b\xcf",3));
     /* Pre-pass 0xbdc80 hands ready requests to 0xc7e30 (two lists). */
-    assert(0xbde8au+*(int32_t*)(image+0xbde86)==0xc7e30u && 0xbe2cau+*(int32_t*)(image+0xbe2c6)==0xc7e30u);
+    assert(X4REL(0xbde8au,*(int32_t*)(X4P(0xbde86)))==0xc7e30u && X4REL(0xbe2cau,*(int32_t*)(X4P(0xbe2c6)))==0xc7e30u);
     /* RemoveShape and the append both finish with CalculateSubShapeBounds. */
-    assert(image[0x140cf0e]==0xe9 && 0x140cf13u+*(int32_t*)(image+0x140cf0f)==SORDER_BOUNDS);
-    assert(image[0x140ce1c]==0xe8 && 0x140ce21u+*(int32_t*)(image+0x140ce1d)==SORDER_BOUNDS);
-    image[0x140cb20]^=1;assert(!sorder_pins_ok());image[0x140cb20]^=1;
-    image[sorder_calls[1].rva+1]^=1;assert(sorder_call_state(1)<0 && !sorder_pins_ok());image[sorder_calls[1].rva+1]^=1;
+    assert(X4P(0x140cf0e)[0]==0xe9 && X4REL(0x140cf13u,*(int32_t*)(X4P(0x140cf0f)))==SORDER_BOUNDS);
+    assert(X4P(0x140ce1c)[0]==0xe8 && X4REL(0x140ce21u,*(int32_t*)(X4P(0x140ce1d)))==SORDER_BOUNDS);
+    X4P(0x140cb20)[0]^=1;assert(!sorder_pins_ok());X4P(0x140cb20)[0]^=1;
+    X4P(sorder_calls[1].rva+1)[0]^=1;assert(sorder_call_state(1)<0 && !sorder_pins_ok());X4P(sorder_calls[1].rva+1)[0]^=1;
     assert(VirtualFree(image,0,MEM_RELEASE));image=prior;
     puts("shape order native pins, apply sequence, pre-pass callers and bounds calls verified");
 }

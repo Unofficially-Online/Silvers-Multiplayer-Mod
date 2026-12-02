@@ -29,10 +29,10 @@ static int player_observer_globals(unsigned char out[PLAYER_GLOBAL_BYTES]) {
     static const unsigned timers[]={0x2f4b830,0x2f4b850,0x2f4b860};
     static const unsigned flags[]={0x2f4b828,0x2f4b858,0x6b661d0,0x38f0728,0x38f0729,0x38f072a,0x38f072b};
     unsigned n=0;
-    for(unsigned i=0;i<11;i++,n+=4) if(!read_local(image+axes[i],out+n,4)) return 0;
-    for(unsigned i=0;i<3;i++,n+=8) if(!read_local(image+timers[i],out+n,8)) return 0;
-    if(!read_local(image+0x2f4b7d8,out+n,4)) return 0;n+=4;
-    for(unsigned i=0;i<7;i++,n++) if(!read_local(image+flags[i],out+n,1)) return 0;
+    for(unsigned i=0;i<11;i++,n+=4) if(!read_local(X4P(axes[i]),out+n,4)) return 0;
+    for(unsigned i=0;i<3;i++,n+=8) if(!read_local(X4P(timers[i]),out+n,8)) return 0;
+    if(!read_local(X4P(0x2f4b7d8),out+n,4)) return 0;n+=4;
+    for(unsigned i=0;i<7;i++,n++) if(!read_local(X4P(flags[i]),out+n,1)) return 0;
     return n==PLAYER_GLOBAL_BYTES;
 }
 static int player_observer_local(unsigned kind,void *self,unsigned char out[PLAYER_LOCAL_BYTES]) {
@@ -91,32 +91,32 @@ static uintptr_t player_shoot_observe(player_shoot_fn original,void *self,void *
     uintptr_t result=original(self,weapon);player_observer_end(s,self,result);return result;
 }
 static void player_update_observer(void *self,double time) {
-    player_update_observe((player_update_fn)(image+PLAYER_UPDATE_RVA),self,time);
+    player_update_observe((player_update_fn)(X4P(PLAYER_UPDATE_RVA)),self,time);
 }
 static uintptr_t player_shoot_observer(void *self,void *weapon) {
-    return player_shoot_observe((player_shoot_fn)(image+PLAYER_SHOOT_RVA),self,weapon);
+    return player_shoot_observe((player_shoot_fn)(X4P(PLAYER_SHOOT_RVA)),self,weapon);
 }
 static int player_observer_swap(unsigned entry,void *expected,void *value) {
-    DWORD old,ignored;if(!VirtualProtect(image+entry,8,PAGE_READWRITE,&old)) return 0;
-    void *actual=InterlockedCompareExchangePointer((void*volatile*)(image+entry),value,expected);
-    VirtualProtect(image+entry,8,old,&ignored);return actual==expected;
+    DWORD old,ignored;if(!VirtualProtect(X4P(entry),8,PAGE_READWRITE,&old)) return 0;
+    void *actual=InterlockedCompareExchangePointer((void*volatile*)(X4P(entry)),value,expected);
+    VirtualProtect(X4P(entry),8,old,&ignored);return actual==expected;
 }
 static void player_observer_restore(void) {
     if(!player_update_installed && !player_shoot_installed) return;
-    if(player_update_installed && player_observer_swap(PLAYER_UPDATE_ENTRY,(void*)player_update_observer,image+PLAYER_UPDATE_RVA)) player_update_installed=0;
-    if(player_shoot_installed && player_observer_swap(PLAYER_SHOOT_ENTRY,(void*)player_shoot_observer,image+PLAYER_SHOOT_RVA)) player_shoot_installed=0;
+    if(player_update_installed && player_observer_swap(PLAYER_UPDATE_ENTRY,(void*)player_update_observer,X4P(PLAYER_UPDATE_RVA))) player_update_installed=0;
+    if(player_shoot_installed && player_observer_swap(PLAYER_SHOOT_ENTRY,(void*)player_shoot_observer,X4P(PLAYER_SHOOT_RVA))) player_shoot_installed=0;
     player_observer_restored=!player_update_installed && !player_shoot_installed;
 }
 static int player_observer_install(void *controller,uint64_t actor) {
     if(!controller || !actor || stats.issued!=1 || player_observer_enabled_tick || !stats.active ||
        !read_local((unsigned char*)controller+0x28,&player_observer_object,8) ||
-       !hash_ok(image+PLAYER_UPDATE_RVA,3926,"2b297f805f6795a221c5c4ab139615e396380a46d000085902f41cca2aa50724") ||
-       !hash_ok(image+PLAYER_SHOOT_RVA,667,"b43214a22c64011894baecf9da07b63500d8e4fbb35bfed141f057b7a070227a") ||
-       *(void**)(image+PLAYER_UPDATE_ENTRY)!=image+PLAYER_UPDATE_RVA ||
-       *(void**)(image+PLAYER_SHOOT_ENTRY)!=image+PLAYER_SHOOT_RVA) return 0;
+       !hash_ok(X4P(PLAYER_UPDATE_RVA),3926,"2b297f805f6795a221c5c4ab139615e396380a46d000085902f41cca2aa50724") ||
+       !hash_ok(X4P(PLAYER_SHOOT_RVA),667,"b43214a22c64011894baecf9da07b63500d8e4fbb35bfed141f057b7a070227a") ||
+       *(void**)(X4P(PLAYER_UPDATE_ENTRY))!=X4P(PLAYER_UPDATE_RVA) ||
+       *(void**)(X4P(PLAYER_SHOOT_ENTRY))!=X4P(PLAYER_SHOOT_RVA)) return 0;
     player_observer_controller=controller;player_observer_actor=actor;player_observer_enabled_tick=stats.issued;
-    if(!player_observer_swap(PLAYER_UPDATE_ENTRY,image+PLAYER_UPDATE_RVA,(void*)player_update_observer)) return 0;
+    if(!player_observer_swap(PLAYER_UPDATE_ENTRY,X4P(PLAYER_UPDATE_RVA),(void*)player_update_observer)) return 0;
     player_update_installed=1;
-    if(!player_observer_swap(PLAYER_SHOOT_ENTRY,image+PLAYER_SHOOT_RVA,(void*)player_shoot_observer)) {player_observer_restore();return 0;}
+    if(!player_observer_swap(PLAYER_SHOOT_ENTRY,X4P(PLAYER_SHOOT_RVA),(void*)player_shoot_observer)) {player_observer_restore();return 0;}
     player_shoot_installed=1;return 1;
 }

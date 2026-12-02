@@ -71,14 +71,14 @@ static unsigned join_fmt_precision(double v) {
     return d>=16?0u:(unsigned)(16-d);
 }
 typedef void *(*join_fmt_fn)(void *,double,unsigned);
-static void *join_fmt_native(void *out,double v,unsigned precision) {return ((join_fmt_fn)(void *)(image+JOIN_FMT_ENTRY))(out,v,precision);}
+static void *join_fmt_native(void *out,double v,unsigned precision) {return ((join_fmt_fn)(void *)(X4P(JOIN_FMT_ENTRY)))(out,v,precision);}
 static void *(*join_fmt_next)(void *,double,unsigned)=join_fmt_native;   /* tests replace it */
 typedef void *(*join_fmtf_fn)(void *,float,unsigned);
-static void *join_fmtf_native(void *out,float v,unsigned precision) {return ((join_fmtf_fn)(void *)(image+JOIN_FMTF_ENTRY))(out,v,precision);}
+static void *join_fmtf_native(void *out,float v,unsigned precision) {return ((join_fmtf_fn)(void *)(X4P(JOIN_FMTF_ENTRY)))(out,v,precision);}
 static void *(*join_fmtf_next)(void *,float,unsigned)=join_fmtf_native;   /* tests replace it */
 /* A float site's call (its return address the site + 5, the site taken). */
 static int join_fmtf_caller(uintptr_t ret) {
-    for(unsigned i=0;i<JOIN_FMTF_SITES;i++) if(join_fmtf_taken[i] && ret==(uintptr_t)image+join_fmtf_sites[i]+5u) return 1;
+    for(unsigned i=0;i<JOIN_FMTF_SITES;i++) if(join_fmtf_taken[i] && ret==(uintptr_t)X4P(join_fmtf_sites[i])+5u) return 1;
     return 0;
 }
 static __attribute__((noinline)) void *join_fmt_hook(void *out,double v,unsigned precision) {
@@ -132,7 +132,7 @@ static int join_precise_names(double v,const char *digits,unsigned n,int exp10) 
     return k==n && e==exp10 && !memcmp(mine,digits,n);
 }
 typedef double (*join_parse_fn)(const char *);
-static double join_parse_native(const char *s) {return ((join_parse_fn)(void *)(image+JOIN_PARSE_ENTRY))(s);}
+static double join_parse_native(const char *s) {return ((join_parse_fn)(void *)(X4P(JOIN_PARSE_ENTRY)))(s);}
 static double (*join_parse_next)(const char *)=join_parse_native;   /* tests replace it */
 static __attribute__((noinline)) double join_parse_hook(const char *s) {
     InterlockedIncrement64(&join_parse_calls);
@@ -152,13 +152,13 @@ static __attribute__((noinline)) double join_parse_hook(const char *s) {
 #ifndef JOIN_OWN_PLATFORM
 /* A call's rel32 at site+1: by one CAS inside a 64-byte line; across one only with split, by a plain store. 1 swapped. */
 static int join_precise_rel(uint32_t site,int32_t expected,int32_t value,int split) {
-    unsigned char *rel=image+site+1;DWORD old,ignored;int32_t actual=0;
+    unsigned char *rel=X4P(site)+1;DWORD old,ignored;int32_t actual=0;
     const int crossing=((uintptr_t)rel&63)>60;
     if(crossing && !split) return 0;
     if(!VirtualProtect(rel,4,PAGE_EXECUTE_READWRITE,&old)) return 0;
     if(crossing) {memcpy(&actual,rel,4);if(actual==expected) memcpy(rel,&value,4);}
     else actual=(int32_t)InterlockedCompareExchange((volatile LONG*)rel,(LONG)value,(LONG)expected);
-    VirtualProtect(rel,4,old,&ignored);FlushInstructionCache(GetCurrentProcess(),image+site,5);
+    VirtualProtect(rel,4,old,&ignored);FlushInstructionCache(GetCurrentProcess(),X4P(site),5);
     return actual==expected;
 }
 static unsigned join_precise_take(const uint32_t *sites,unsigned n,uint32_t entry,unsigned slot,int32_t *original,int32_t *patched,
@@ -167,10 +167,10 @@ static unsigned join_precise_take(const uint32_t *sites,unsigned n,uint32_t entr
     for(unsigned i=0;i<n;i++) {
         unsigned char call[5];int32_t rel;
         if(taken[i]) {++on;continue;}
-        if(!read_local(image+sites[i],call,5) || call[0]!=0xe8) continue;
+        if(!read_local(X4P(sites[i]),call,5) || call[0]!=0xe8) continue;
         memcpy(&rel,call+1,4);
-        const intptr_t distance=(intptr_t)(thunk+slot)-(intptr_t)(image+sites[i]+5);
-        if((uintptr_t)(image+sites[i]+5)+(intptr_t)rel!=(uintptr_t)(image+entry) || distance<INT32_MIN || distance>INT32_MAX) continue;
+        const intptr_t distance=(intptr_t)(thunk+slot)-(intptr_t)(X4P(sites[i])+5);
+        if((uintptr_t)(X4P(sites[i])+5)+(intptr_t)rel!=(uintptr_t)(X4P(entry)) || distance<INT32_MIN || distance>INT32_MAX) continue;
         original[i]=rel;patched[i]=(int32_t)distance;
         if(join_precise_rel(sites[i],original[i],patched[i],split)) {taken[i]=1;++on;}
     }
@@ -181,10 +181,10 @@ static void join_precise_give(const uint32_t *sites,unsigned n,const int32_t *or
 }
 static int join_fmt_install(void) {
     if(!thunk || !thunk_slot_ready(JOIN_FMT_THUNK) ||
-       !hash_ok(image+JOIN_FMT_ENTRY,268,"ae75a2da67f1e1c8b1b4a1ec1dc64f999ce39c4e33ac0e71e1332ff22adf3fb6")) return 0;
+       !hash_ok(X4P(JOIN_FMT_ENTRY),268,"ae75a2da67f1e1c8b1b4a1ec1dc64f999ce39c4e33ac0e71e1332ff22adf3fb6")) return 0;
     join_fmt_sites_on=join_precise_take(join_fmt_sites,(unsigned)JOIN_FMT_SITES,JOIN_FMT_ENTRY,JOIN_FMT_THUNK,join_fmt_original,
                                         join_fmt_patched,join_fmt_taken,1);
-    if(hash_ok(image+JOIN_FMTF_ENTRY,0x117,"88e270ed7246cfec1ef1a07df200a20751d2d3f8b353de03b4366fce728c5689"))
+    if(hash_ok(X4P(JOIN_FMTF_ENTRY),0x117,"88e270ed7246cfec1ef1a07df200a20751d2d3f8b353de03b4366fce728c5689"))
         join_fmtf_sites_on=join_precise_take(join_fmtf_sites,(unsigned)JOIN_FMTF_SITES,JOIN_FMTF_ENTRY,JOIN_FMT_THUNK,join_fmtf_original,
                                              join_fmtf_patched,join_fmtf_taken,1);
     return join_fmt_sites_on!=0;
@@ -195,7 +195,7 @@ static void join_fmt_restore(void) {
 }
 static int join_parse_install(void) {
     if(!thunk || !thunk_slot_ready(JOIN_PARSE_THUNK) ||
-       !hash_ok(image+JOIN_PARSE_ENTRY,1053,"5b57e095e34143eb960c1d9050a3f1f7afaaca335d1340dec1fb730ead7636be")) return 0;
+       !hash_ok(X4P(JOIN_PARSE_ENTRY),1053,"5b57e095e34143eb960c1d9050a3f1f7afaaca335d1340dec1fb730ead7636be")) return 0;
     join_parse_sites_on=join_precise_take(join_parse_sites,(unsigned)JOIN_PARSE_SITES,JOIN_PARSE_ENTRY,JOIN_PARSE_THUNK,join_parse_original,
                                           join_parse_patched,join_parse_taken,0);
     return join_parse_sites_on!=0;

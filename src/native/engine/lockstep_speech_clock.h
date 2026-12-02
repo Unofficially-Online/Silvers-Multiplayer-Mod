@@ -49,13 +49,13 @@ static const char *sclock_stage="idle";
 static int sclock_pins(void) {
     for(unsigned i=0;i<SCLOCK_SITES;i++) {
         unsigned char code[8];int32_t d;
-        if(!read_local(image+sclock_site[i],code,sizeof(code)) || memcmp(code,sclock_code[i],4)) return 0;
+        if(!read_local(X4P(sclock_site[i]),code,sizeof(code)) || memcmp(code,sclock_code[i],4)) return 0;
         memcpy(&d,code+4,4);
-        if((int64_t)sclock_site[i]+8+d!=(int64_t)SCLOCK_CLOCK) return 0;
+        if(X4REL(sclock_site[i]+8u,d)!=SCLOCK_CLOCK) return 0;
     }
     return 1;
 }
-static double sclock_read(void) {double v=0;read_local(image+SCLOCK_CLOCK,&v,sizeof(v));return v;}
+static double sclock_read(void) {double v=0;read_local(X4P(SCLOCK_CLOCK),&v,sizeof(v));return v;}
 /* Arm (UI thread, before the first tick); the clock is set by the first gated frame. */
 static int sclock_arm(void) {
     if(sclock_armed) return stats.active!=0;
@@ -79,11 +79,11 @@ static int sclock_tick(void) {
 static void sclock_frame(void) {
     if(!sclock_armed || sclock_set || !stats.active || stats.issued<=stats.completed) return;
     if(InterlockedCompareExchange64(&sclock_failures,0,0)) return;
-    CRITICAL_SECTION *lock=(CRITICAL_SECTION*)(image+SCLOCK_LOCK);
+    CRITICAL_SECTION *lock=(CRITICAL_SECTION*)(X4P(SCLOCK_LOCK));
     EnterCriticalSection(lock);
-    const double before=*(volatile double*)(image+SCLOCK_CLOCK);
+    const double before=*(volatile double*)(X4P(SCLOCK_CLOCK));
     const int ok=sclock_below(before);
-    if(ok) *(volatile double*)(image+SCLOCK_CLOCK)=SCLOCK_VALUE;
+    if(ok) *(volatile double*)(X4P(SCLOCK_CLOCK))=SCLOCK_VALUE;
     LeaveCriticalSection(lock);
     memcpy(&sclock_before_bits,&before,8);
     if(!ok) {sclock_stage="past_value";InterlockedIncrement64(&sclock_failures);return;}

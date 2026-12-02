@@ -6,7 +6,7 @@ static DWORD WINAPI test_as_gravidar(LPVOID parameter) {
     test_as_thread *t=parameter;volatile uint64_t frame[0x100];
     for(unsigned i=0;i<0x100;i++) frame[i]=0x5a5a5a5a00000000ULL+i;
     /* Fake trampoline->Run frame: E=frame+0x60, cursor slot E-0x288. */
-    frame[0x60]=(uint64_t)(uintptr_t)(image+AI_SCHED_RETURN);frame[0x61]=(uint64_t)(uintptr_t)t->worker;
+    frame[0x60]=(uint64_t)(uintptr_t)(X4P(AI_SCHED_RETURN));frame[0x61]=(uint64_t)(uintptr_t)t->worker;
     frame[0x60-AI_SCHED_CURSOR/8]=37;t->slot=&frame[0x60-AI_SCHED_CURSOR/8];
     SetEvent(t->ready);WaitForSingleObject(t->release,INFINITE);
     frame[0x61]=0;return 0;
@@ -24,7 +24,7 @@ static void test_as_reset(void) {
 }
 /* A U::Macro whose name is an MSVC string: inline below 16 bytes, else heap. */
 static void test_as_macro(unsigned char *macro,const char *name) {
-    size_t n=strlen(name);memset(macro,0,0x40);*(void**)macro=image+0x2ba5430;
+    size_t n=strlen(name);memset(macro,0,0x40);*(void**)macro=X4P(0x2ba5430);
     if(n<16) {memcpy(macro+0x20,name,n+1);*(uint64_t*)(macro+0x38)=15;}
     else {*(const char**)(macro+0x20)=name;*(uint64_t*)(macro+0x38)=n;}
     *(uint64_t*)(macro+0x30)=n;
@@ -55,10 +55,10 @@ static void test_ai_schedule(void) {
 
     /* Fake worker: vtable, ready lock/byte, enabled word, 25-entry list. */
     static unsigned char worker[0x7000];static unsigned char list[64*32];
-    memset(worker,0,sizeof(worker));*(void**)worker=image+AI_SCHED_VTABLE;*(uint32_t*)(worker+0x40)=2;*(uint32_t*)(worker+0x44)=1;
+    memset(worker,0,sizeof(worker));*(void**)worker=X4P(AI_SCHED_VTABLE);*(uint32_t*)(worker+0x40)=2;*(uint32_t*)(worker+0x44)=1;
     worker[0x6988]=1;InitializeCriticalSection((CRITICAL_SECTION*)(worker+0x6960));
     *(unsigned char**)(worker+0x68b8)=list;*(unsigned char**)(worker+0x68c0)=list+25*32;
-    void *prior_worker=*(void**)(image+AI_SCHED_WORKER);*(void**)(image+AI_SCHED_WORKER)=worker;
+    void *prior_worker=*(void**)(X4P(AI_SCHED_WORKER));*(void**)(X4P(AI_SCHED_WORKER))=worker;
     test_as_thread t={CreateEventW(NULL,TRUE,FALSE,NULL),CreateEventW(NULL,TRUE,FALSE,NULL),worker,NULL};
     typedef HRESULT (WINAPI *describe_fn)(HANDLE,PCWSTR);
     describe_fn describe=(describe_fn)(void *)GetProcAddress(GetModuleHandleW(L"kernel32.dll"),"SetThreadDescription");
@@ -114,9 +114,9 @@ static void test_ai_schedule(void) {
     *(unsigned char**)(worker+0x68c0)=list+25*32;
     test_as_reset();ai_sched_armed=1;assert(!ai_sched_frame() && !strcmp(ai_sched_stage,"frame_unadmitted"));
     assert(ai_sched_boot(1) && ai_sched_binds==1);
-    static unsigned char other[0x100];*(void**)other=image+AI_SCHED_VTABLE;*(void**)(image+AI_SCHED_WORKER)=other;
-    assert(!ai_sched_boot(1) && !strcmp(ai_sched_stage,"frame_moved"));*(void**)(image+AI_SCHED_WORKER)=worker;
-    *(void**)worker=image+0x2c68868;assert(!ai_sched_boot(1) && !strcmp(ai_sched_stage,"worker"));*(void**)worker=image+AI_SCHED_VTABLE;
+    static unsigned char other[0x100];*(void**)other=X4P(AI_SCHED_VTABLE);*(void**)(X4P(AI_SCHED_WORKER))=other;
+    assert(!ai_sched_boot(1) && !strcmp(ai_sched_stage,"frame_moved"));*(void**)(X4P(AI_SCHED_WORKER))=worker;
+    *(void**)worker=X4P(0x2c68868);assert(!ai_sched_boot(1) && !strcmp(ai_sched_stage,"worker"));*(void**)worker=X4P(AI_SCHED_VTABLE);
     t.slot[AI_SCHED_CURSOR/8+1]=0;assert(!ai_sched_boot(1) && !strcmp(ai_sched_stage,"frame_moved"));
     t.slot[AI_SCHED_CURSOR/8+1]=(uint64_t)(uintptr_t)worker;assert(ai_sched_boot(1));
     *t.slot=AI_SCHED_ENTRIES+1;test_as_reset();ai_sched_armed=1;assert(!ai_sched_boot(1) && !strcmp(ai_sched_stage,"boot_read"));
@@ -189,7 +189,7 @@ static void test_ai_schedule(void) {
     /* Fallback: a sector without a saved ID keys on its macro name and its parent's saved ID. */
     static unsigned char cluster[0x80],macro_long[0x40],macro_short[0x40],macro_other[0x40],macro_parent[0x40];
     static const char long_name[]="cluster_99_sector001_macro",other_name[]="cluster_98_sector001_macro",parent_name[]="cluster_99_macro";
-    void *prior_getter=*(void**)(image+0x2ba5430+18*8);*(void**)(image+0x2ba5430+18*8)=image+0xefb10;
+    void *prior_getter=*(void**)(X4P(0x2ba5430)+18*8);*(void**)(X4P(0x2ba5430)+18*8)=X4P(0xefb10);
     memset(cluster,0,sizeof(cluster));*(uint64_t*)(cluster+8)=200;assert(world_identity_record(200,7));
     test_as_macro(macro_long,long_name);test_as_macro(macro_short,"sec_x");test_as_macro(macro_other,other_name);test_as_macro(macro_parent,parent_name);
     *(uint64_t*)(sectors[3]+8)=998;*(unsigned char**)(sectors[3]+0x60)=macro_long;*(unsigned char**)(sectors[3]+0x70)=cluster;
@@ -224,7 +224,7 @@ static void test_ai_schedule(void) {
     assert(ai_sched_publish_with(test_as_native,worker,0) && ai_sched_order_fallback==2 && ai_sched_settle() && !memcmp(order,before,sizeof(order)));
     *(uint64_t*)(sectors[0]+8)=101;*(unsigned char**)(sectors[0]+0x60)=NULL;*(unsigned char**)(sectors[0]+0x70)=NULL;
     *(uint64_t*)(sectors[3]+8)=104;*(unsigned char**)(sectors[3]+0x60)=NULL;*(unsigned char**)(sectors[3]+0x70)=NULL;
-    *(void**)(image+0x2ba5430+18*8)=prior_getter;
+    *(void**)(X4P(0x2ba5430)+18*8)=prior_getter;
     assert(ai_sched_publish_with(test_as_native,worker,0) && !ai_sched_order_fallback && !ai_sched_fallbacks(note,sizeof(note)) && ai_sched_settle());
     assert(ai_sched_publish_with(test_as_native,worker,0) && ai_sched_permuted);
     *(unsigned char**)(order+5*32)=sectors[0];assert(!ai_sched_settle() && !strcmp(ai_sched_stage,"order_changed"));
@@ -254,6 +254,6 @@ static void test_ai_schedule(void) {
     test_as_reset();assert(!ai_sched_arm(AI_SCHED_GRAVIDAR) && !ai_sched_arm(7) && !ai_sched_armed);
     SetEvent(t.release);assert(WaitForSingleObject(thread,5000)==WAIT_OBJECT_0);CloseHandle(thread);
     CloseHandle(t.ready);CloseHandle(t.release);DeleteCriticalSection((CRITICAL_SECTION*)(worker+0x6960));
-    *(void**)(image+AI_SCHED_WORKER)=prior_worker;test_as_reset();stats.issued=0;
+    *(void**)(X4P(AI_SCHED_WORKER))=prior_worker;test_as_reset();stats.issued=0;
     printf("native AI schedule Gravidar cursor/load-pass hold/sector order/fail-closed tests PASS\n");
 }

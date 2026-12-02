@@ -9,6 +9,7 @@
 #endif
 #include <assert.h>
 static unsigned char *image,*thunk;
+#include "lockstep_builds.h"
 /* native_gate_spawn_rng stays off here too (test_lockstep_spawn_rng.h runs it). */
 typedef struct {int active;uint64_t site;uint32_t chain[4];} spawn_rng_scope;
 static int spawn_rng_begin(uintptr_t state,spawn_rng_scope *s) {(void)state;s->active=0;return 0;}
@@ -148,7 +149,7 @@ int main(void) {
     void *targets[]={(void*)original_generate,(void*)original_initialize,(void*)original_pilot,(void*)original_navigation,
         (void*)original_agent,(void*)original_setter,(void*)original_random};
     for(unsigned i=0;i<7;i++)jump(thunk+3072+i*64,targets[i]);
-    jump(image+0x99a210,(void*)original_query);jump(image+0x99a3f0,(void*)original_post);
+    jump(X4P(0x99a210),(void*)original_query);jump(X4P(0x99a3f0),(void*)original_post);
     DWORD old;assert(VirtualProtect(thunk,4096,PAGE_EXECUTE_READ,&old) && VirtualProtect(image,0xa00000,PAGE_EXECUTE_READ,&old));
     assert(FlushInstructionCache(GetCurrentProcess(),thunk,4096) && FlushInstructionCache(GetCurrentProcess(),image,0xa00000));
     for(unsigned admitted=0;admitted<2;admitted++)for(unsigned kind=1;kind<=9;kind++)execute(kind,admitted);

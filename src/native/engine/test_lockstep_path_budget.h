@@ -59,20 +59,20 @@ static void test_path_budget_native_image(const char *path) {
     unsigned char *prior=image;DWORD saved_ui=ui_thread;uint32_t saved_active=stats.active;uint64_t saved_issued=stats.issued;
     int saved_boot=boot_mode,saved_phase=boot_phase,saved_path=path_installed;unsigned saved_options=path_options;
     image=test_pmath_map(path);
-    assert(hash_ok(image+PBUD_BLOCK,PBUD_SIZE,PBUD_SHA) && hash_ok(image+0xeaed74,353,"0d710205daf528902a2b95da8418d7173ea4e0fea8676d1b297c3885b6b140cf"));
+    assert(hash_ok(X4P(PBUD_BLOCK),PBUD_SIZE,PBUD_SHA) && hash_ok(X4P(0xeaed74),353,"0d710205daf528902a2b95da8418d7173ea4e0fea8676d1b297c3885b6b140cf"));
     /* The batch's calls go to the recorder; the imports it uses are the real ones. */
     unsigned char *stubs=NULL;
-    for(uintptr_t at=((uintptr_t)image+PBUD_BLOCK)&~(uintptr_t)65535,distance=65536;!stubs && distance<0x70000000;distance+=65536)
+    for(uintptr_t at=((uintptr_t)X4P(PBUD_BLOCK))&~(uintptr_t)65535,distance=65536;!stubs && distance<0x70000000;distance+=65536)
         stubs=VirtualAlloc((void*)(at-distance),0x1000,MEM_RESERVE|MEM_COMMIT,PAGE_EXECUTE_READWRITE);
     assert(stubs);
     {void *target=(void*)test_pbud_agent;stubs[0]=0xff;stubs[1]=0x25;memset(stubs+2,0,4);memcpy(stubs+6,&target,8);}
-    int32_t rel=(int32_t)(stubs-(image+0xeaed74));memcpy(image+0xeaed70,&rel,4);
+    int32_t rel=(int32_t)(stubs-(X4P(0xeaed74)));memcpy(X4P(0xeaed70),&rel,4);
     {   /* lea rcx,[rbp+0x1d0]; call [Enter/Leave]: the two critical section imports of the tail */
         int32_t d;void *enter=(void*)EnterCriticalSection,*leave=(void*)LeaveCriticalSection;
-        memcpy(&d,image+0xeaee67+2,4);memcpy(image+0xeaee67+6+d,&enter,8);
-        memcpy(&d,image+0xeaee9e+2,4);memcpy(image+0xeaee9e+6+d,&leave,8);
+        memcpy(&d,X4P(0xeaee67)+2,4);memcpy(X4P(0xeaee67)+6+d,&enter,8);
+        memcpy(&d,X4P(0xeaee9e)+2,4);memcpy(X4P(0xeaee9e)+6+d,&leave,8);
     }
-    *(volatile LONG*)(image+0xeaecf2+0x2eca41e)=5; /* the pass gate is open, no waiter to wake */
+    *(volatile LONG*)(X4P(0xeaecf2)+0x2eca41e)=5; /* the pass gate is open, no waiter to wake */
     static unsigned char manager[0x400];memset(manager,0,sizeof(manager));
     InitializeCriticalSection((CRITICAL_SECTION*)(manager+0x1d0));
     *(float*)(manager+0x1f8)=0.25f;*(double*)(manager+0x200)=7.5;
@@ -84,15 +84,15 @@ static void test_path_budget_native_image(const char *path) {
     struct {uint64_t members;test_pbud_node *sentinel,*cursor;} batch={TEST_PBUD_AGENTS,&sentinel,&nodes[0]};
     /* Installed through the real arm, N=3. */
     stats.active=1;stats.issued=0;boot_mode=1;boot_phase=0;ui_thread=GetCurrentThreadId();path_installed=1;path_options=1;
-    unsigned char original[PBUD_SIZE];memcpy(original,image+PBUD_BLOCK,PBUD_SIZE);
+    unsigned char original[PBUD_SIZE];memcpy(original,X4P(PBUD_BLOCK),PBUD_SIZE);
     assert(!pbud_arm(0) && !pbud_arm(PBUD_MAX+1));
     path_options=0;assert(!pbud_arm(3) && !strcmp(pbud_stage,"state"));path_options=1;
-    assert(pbud_arm(3) && pbud_installed && pbud_owned() && pbud_check() && image[PBUD_BLOCK]==0x48 && memcmp(image+PBUD_BLOCK,original,PBUD_SIZE));
+    assert(pbud_arm(3) && pbud_installed && pbud_owned() && pbud_check() && X4P(PBUD_BLOCK)[0]==0x48 && memcmp(X4P(PBUD_BLOCK),original,PBUD_SIZE));
     assert(pbud_arm(3) && !pbud_arm(4)); /* a reloaded UI state: only the same N */
     /* Other modules' pins over the batch loop pass through the view; the raw bytes are ours. */
-    assert(hash_ok(image+PBUD_BLOCK,PBUD_SIZE,PBUD_SHA) && hash_ok(image+0xeaed74,353,"0d710205daf528902a2b95da8418d7173ea4e0fea8676d1b297c3885b6b140cf"));
-    {unsigned char view[PBUD_SIZE];assert(read_local(image+PBUD_BLOCK,view,PBUD_SIZE) && !memcmp(view,original,PBUD_SIZE));}
-    test_pbud_batch_fn run=(test_pbud_batch_fn)(void*)(image+0xeaecc0);
+    assert(hash_ok(X4P(PBUD_BLOCK),PBUD_SIZE,PBUD_SHA) && hash_ok(X4P(0xeaed74),353,"0d710205daf528902a2b95da8418d7173ea4e0fea8676d1b297c3885b6b140cf"));
+    {unsigned char view[PBUD_SIZE];assert(read_local(X4P(PBUD_BLOCK),view,PBUD_SIZE) && !memcmp(view,original,PBUD_SIZE));}
+    test_pbud_batch_fn run=(test_pbud_batch_fn)(void*)(X4P(0xeaecc0));
     unsigned start=0;
     for(unsigned pass=0;pass<4;pass++) {
         test_pbud_calls=0;run(manager,(void*)0x1234,&batch,0);
@@ -109,13 +109,13 @@ static void test_path_budget_native_image(const char *path) {
     for(unsigned i=0;i<TEST_PBUD_AGENTS;i++) assert(!test_pbud_cheap[i]);
     assert((uintptr_t)batch.cursor->agent==start+1);
     /* Tamper: the tick check stops the gate; a foreign block is not restored over. */
-    image[PBUD_BLOCK+8]^=1;assert(!pbud_owned() && !pbud_check() && !strcmp(pbud_stage,"site_changed"));
+    X4P(PBUD_BLOCK+8)[0]^=1;assert(!pbud_owned() && !pbud_check() && !strcmp(pbud_stage,"site_changed"));
     pbud_restore();assert(pbud_installed && !strcmp(pbud_stage,"restore_foreign"));
-    image[PBUD_BLOCK+8]^=1;pbud_failures=0;
+    X4P(PBUD_BLOCK+8)[0]^=1;pbud_failures=0;
     char out[128];assert(pbud_status(out,sizeof(out))>0 && strstr(out,"installed=1 n=3 "));
-    pbud_restore();assert(!pbud_installed && pbud_restored && !memcmp(image+PBUD_BLOCK,original,PBUD_SIZE) && !InterlockedCompareExchange(&pbud_any,0,0));
+    pbud_restore();assert(!pbud_installed && pbud_restored && !memcmp(X4P(PBUD_BLOCK),original,PBUD_SIZE) && !InterlockedCompareExchange(&pbud_any,0,0));
     /* A changed block is refused. */
-    image[PBUD_BLOCK+1]^=1;assert(!pbud_arm(3) && !strcmp(pbud_stage,"pins"));image[PBUD_BLOCK+1]^=1;
+    X4P(PBUD_BLOCK+1)[0]^=1;assert(!pbud_arm(3) && !strcmp(pbud_stage,"pins"));X4P(PBUD_BLOCK+1)[0]^=1;
     DeleteCriticalSection((CRITICAL_SECTION*)(manager+0x1d0));
     VirtualFree(stubs,0,MEM_RELEASE);pbud_restored=0;pbud_stage="idle";pbud_busy=0;pbud_n=0;
     stats.active=saved_active;stats.issued=saved_issued;ui_thread=saved_ui;boot_mode=saved_boot;boot_phase=saved_phase;path_installed=saved_path;path_options=saved_options;

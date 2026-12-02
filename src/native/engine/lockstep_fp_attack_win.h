@@ -90,7 +90,7 @@ static double *fa_tls_time(void) {
 /* The scope of the site this hook was called from (its return address is the site + 5). */
 static unsigned fa_scope_of(const void *ret) {
     const uintptr_t at=(uintptr_t)ret;
-    for(unsigned i=0;i<FA_W_SITES;i++) if((uintptr_t)(image+fa_w_sites[i].site+5u)==at) return fa_w_sites[i].scope;
+    for(unsigned i=0;i<FA_W_SITES;i++) if((uintptr_t)(X4P(fa_w_sites[i].site)+5u)==at) return fa_w_sites[i].scope;
     return FA_IN_EXEC;
 }
 static uint32_t fa_f32_bits(float f) {uint32_t b;memcpy(&b,&f,4);return b;}
@@ -199,15 +199,15 @@ static unsigned char *fa_stub(unsigned kind) {return fr_page+FR_FA_STUB+0x20u*(k
 static void fa_write_code(unsigned char *p) {
     for(unsigned k=FA_GAS;k<FA_KINDS;k++) fr_write_jump(p+FR_FA_STUB+0x20u*(k-1u),fa_hook_of(k));
 }
-static int32_t fa_rel_native(unsigned i) {return fr_rel(fa_w_sites[i].site,image+fa_w_sites[i].target);}
+static int32_t fa_rel_native(unsigned i) {return fr_rel(fa_w_sites[i].site,X4P(fa_w_sites[i].target));}
 static int32_t fa_rel_ours(unsigned i) {return fr_rel(fa_w_sites[i].site,fa_stub(fa_w_sites[i].kind));}
 static int fa_reach(unsigned i) {
-    const intptr_t d=(intptr_t)fa_stub(fa_w_sites[i].kind)-(intptr_t)(image+fa_w_sites[i].site+5u);
+    const intptr_t d=(intptr_t)fa_stub(fa_w_sites[i].kind)-(intptr_t)(X4P(fa_w_sites[i].site)+5u);
     return d>INT32_MIN && d<INT32_MAX;
 }
 /* 0 original, 1 ours, -1 anything else (raw bytes: the view shows the original ones). */
 static int fa_site_state(unsigned i) {
-    unsigned char now[5];memcpy(now,(const void*)(image+fa_w_sites[i].site),5);
+    unsigned char now[5];memcpy(now,(const void*)(X4P(fa_w_sites[i].site)),5);
     if(now[0]!=0xe8) return -1;
     int32_t d;memcpy(&d,now+1,4);
     if(d==fa_rel_native(i)) return 0;
@@ -216,12 +216,12 @@ static int fa_site_state(unsigned i) {
 }
 static int fa_site_clear(unsigned i) {
     unsigned char viewed[5];
-    return read_local(image+fa_w_sites[i].site,viewed,5) && !memcmp((const void*)(image+fa_w_sites[i].site),viewed,5);
+    return read_local(X4P(fa_w_sites[i].site),viewed,5) && !memcmp((const void*)(X4P(fa_w_sites[i].site)),viewed,5);
 }
 static int fa_pins_ok(void) {
     static unsigned char body[0x1600];
     for(unsigned i=0;i<FA_W_PINS;i++)
-        if(fa_w_pins[i].size>sizeof(body) || !read_local(image+fa_w_pins[i].rva,body,fa_w_pins[i].size) ||
+        if(fa_w_pins[i].size>sizeof(body) || !read_local(X4P(fa_w_pins[i].rva),body,fa_w_pins[i].size) ||
            !hash_ok(body,fa_w_pins[i].size,fa_w_pins[i].sha)) return 0;
     return 1;
 }
@@ -232,7 +232,7 @@ static int fa_site_cas(unsigned i,int32_t expected,int32_t value) {
 static int fa_overlaps(const uintptr_t a,const uintptr_t b) {
     if(!fa_done) return 0;
     for(unsigned i=0;i<FA_W_SITES;i++) {
-        const uintptr_t s=(uintptr_t)(image+fa_w_sites[i].site+1u);
+        const uintptr_t s=(uintptr_t)(X4P(fa_w_sites[i].site)+1u);
         if((fa_done>>i)&1u && s<b && s+4>a) return 1;
     }
     return 0;
@@ -242,7 +242,7 @@ static void fa_unpatch_copy(const uintptr_t a,unsigned char *copy,size_t bytes) 
     for(unsigned i=0;i<FA_W_SITES;i++) {
         if(!((fa_done>>i)&1u)) continue;
         const int32_t d=fa_rel_native(i);unsigned char rel[4];memcpy(rel,&d,4);
-        const uintptr_t s=(uintptr_t)(image+fa_w_sites[i].site+1u);
+        const uintptr_t s=(uintptr_t)(X4P(fa_w_sites[i].site)+1u);
         for(unsigned k=0;k<4;k++) if(s+k>=a && s+k<a+bytes) copy[s+k-a]=rel[k];
     }
 }
@@ -266,10 +266,10 @@ static int fa_arm(uint64_t first,uint64_t last) {
         if(fa_site_state(i)!=0 || !fa_site_clear(i)) {fa_stage="pins";return 0;}
         if(!fa_reach(i)) {fa_stage="page";return 0;}
     }
-    fa_native_gas=(fa_w11_fn)(void*)(image+0x4f43d0u);fa_native_wl=(fa_w19_fn)(void*)(image+0x4f2c10u);
-    fa_native_dps=(fa_w4_fn)(void*)(image+0xf1140u);fa_native_add=(fa_w2_fn)(void*)(image+0xf0260u);
-    fa_native_rng=(fa_wrng_fn)(void*)(image+0x14ddc90u);fa_native_dist=(fa_wdist_fn)(void*)(image+0x3e1160u);
-    fa_native_apply=(fa_w6_fn)(void*)(image+0x5209c0u);
+    fa_native_gas=(fa_w11_fn)(void*)(X4P(0x4f43d0u));fa_native_wl=(fa_w19_fn)(void*)(X4P(0x4f2c10u));
+    fa_native_dps=(fa_w4_fn)(void*)(X4P(0xf1140u));fa_native_add=(fa_w2_fn)(void*)(X4P(0xf0260u));
+    fa_native_rng=(fa_wrng_fn)(void*)(X4P(0x14ddc90u));fa_native_dist=(fa_wdist_fn)(void*)(X4P(0x3e1160u));
+    fa_native_apply=(fa_w6_fn)(void*)(X4P(0x5209c0u));
     fa_installed=1;fa_restored=0;fa_done=0;fa_sites_hooked=0;fa_sites_skipped=0;
     for(unsigned i=0;i<FA_W_SITES;i++) {
         if(!fa_site_cas(i,fa_rel_native(i),fa_rel_ours(i))) {fa_stage="cas";fa_restore();fa_installed=fa_done!=0;return 0;}

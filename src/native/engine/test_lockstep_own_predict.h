@@ -171,7 +171,7 @@ static void topr_setup(int mode,int others) {
     pilot_slot_count=2;pilot_source=PILOT_SOURCE_WIRE;pilot_delay=TOPR_DELAY;pilot_armed=1;pilot_start=4;pilot_stop=100000;
     pnat_armed=1;pnat_mode=PNAT_MODE_STOCK;pstk_capturing=1;pstk_capture_slot=1;pstk_slot_mask=3;pstk_frame_tick=0;
     memset(&pslots[2],0,sizeof(pslots[2]));pslots[2].seated=1;pnat_base=image;
-    *(unsigned*)(image+PREDICT_VIEW_INDEX)=0;
+    *(unsigned*)(X4P(PREDICT_VIEW_INDEX))=0;
     stats.slot=1;stats.active=1;stats.issued=0;
     memset(opred_slots,0,sizeof(opred_slots));opred_armed=0;
     const char *why;assert(opred_arm(mode,others,150,10,&why) && opred_horizon==TOPR_DELAY && opred_slots[0].own && opred_slots[0].enabled);
@@ -323,8 +323,8 @@ static void test_opred_rate(void) {
     assert(!opred_rate_ready(&r) && r.steady==0);
 }
 static void test_opred_observe(void) {
-    unsigned saved_view=*(unsigned*)(image+PREDICT_VIEW_INDEX),saved_slot=stats.slot;uint64_t saved_issued=stats.issued;int saved_active=stats.active;
-    unsigned char saved_bank[0xe0];memcpy(saved_bank,image+0x2f4b750,sizeof(saved_bank));unsigned char *saved_pnat=pnat_base;
+    unsigned saved_view=*(unsigned*)(X4P(PREDICT_VIEW_INDEX)),saved_slot=stats.slot;uint64_t saved_issued=stats.issued;int saved_active=stats.active;
+    unsigned char saved_bank[0xe0];memcpy(saved_bank,X4P(0x2f4b750),sizeof(saved_bank));unsigned char *saved_pnat=pnat_base;
     topr_setup(OPRED_OBSERVE,1);
     topr.check_writes=1; /* observe never writes engine memory (checked around every frame) */
     for(uint64_t T=1;T<=1200;T++) topr_tick(T);
@@ -401,7 +401,7 @@ static void test_opred_observe(void) {
     pstk_frame_tick=T+5;assert(!opred_frame(T,&why) && !strcmp(why,"tick"));
     assert(opred_check_live()); /* observe never stops the gate */
     topr_teardown();
-    pnat_base=saved_pnat;memcpy(image+0x2f4b750,saved_bank,sizeof(saved_bank));*(unsigned*)(image+PREDICT_VIEW_INDEX)=saved_view;
+    pnat_base=saved_pnat;memcpy(X4P(0x2f4b750),saved_bank,sizeof(saved_bank));*(unsigned*)(X4P(PREDICT_VIEW_INDEX))=saved_view;
     stats.slot=saved_slot;stats.issued=saved_issued;stats.active=saved_active;
 }
 /* Present: the slot-10 pointer swap through the render RNG split's real wrapper. */
@@ -412,8 +412,8 @@ static double topr_offset(void) {return topr_offset_value;}
  * the test could run, and every other step drawn without motion. Now: the stale samples are continued, no reset, the drawn
  * ship advances by one step's motion every step; steady acceleration at that speed resets nothing; a teleport still does. */
 static void test_opred_highway(void) {
-    unsigned saved_view=*(unsigned*)(image+PREDICT_VIEW_INDEX),saved_slot=stats.slot;uint64_t saved_issued=stats.issued;int saved_active=stats.active;
-    unsigned char saved_bank[0xe0];memcpy(saved_bank,image+0x2f4b750,sizeof(saved_bank));unsigned char *saved_pnat=pnat_base;
+    unsigned saved_view=*(unsigned*)(X4P(PREDICT_VIEW_INDEX)),saved_slot=stats.slot;uint64_t saved_issued=stats.issued;int saved_active=stats.active;
+    unsigned char saved_bank[0xe0];memcpy(saved_bank,X4P(0x2f4b750),sizeof(saved_bank));unsigned char *saved_pnat=pnat_base;
     topr_setup(OPRED_OBSERVE,0);
     uint64_t T=1;
     for(;T<=1150;T++) topr_tick(T);   /* after the scripted steering (it ends at 1100) */
@@ -440,13 +440,13 @@ static void test_opred_highway(void) {
     topr.push[0]=3.0;topr.pose[0].p[0]+=5000.0;topr_tick(T++);
     assert(own->resets[OPRED_RESET_JUMP]==jumps+1);
     topr_teardown();
-    *(unsigned*)(image+PREDICT_VIEW_INDEX)=saved_view;stats.slot=saved_slot;stats.issued=saved_issued;stats.active=saved_active;
-    memcpy(image+0x2f4b750,saved_bank,sizeof(saved_bank));pnat_base=saved_pnat;
+    *(unsigned*)(X4P(PREDICT_VIEW_INDEX))=saved_view;stats.slot=saved_slot;stats.issued=saved_issued;stats.active=saved_active;
+    memcpy(X4P(0x2f4b750),saved_bank,sizeof(saved_bank));pnat_base=saved_pnat;
 }
 static void test_opred_present(void) {
-    unsigned saved_view=*(unsigned*)(image+PREDICT_VIEW_INDEX),saved_slot=stats.slot;uint64_t saved_issued=stats.issued;int saved_active=stats.active;
+    unsigned saved_view=*(unsigned*)(X4P(PREDICT_VIEW_INDEX)),saved_slot=stats.slot;uint64_t saved_issued=stats.issued;int saved_active=stats.active;
     int saved_mode=render_rng_mode,saved_installed=render_rng_installed;DWORD saved_ui=ui_thread;
-    unsigned char saved_bank[0xe0];memcpy(saved_bank,image+0x2f4b750,sizeof(saved_bank));unsigned char *saved_pnat=pnat_base;
+    unsigned char saved_bank[0xe0];memcpy(saved_bank,X4P(0x2f4b750),sizeof(saved_bank));unsigned char *saved_pnat=pnat_base;
     /* Refusals first: no split, observe split, pins; then armed. */
     int saved_rdisp_pins=rdisp_pins_checked;
     render_rng_installed=0;predict_pins_checked=1;rdisp_pins_checked=1;
@@ -534,7 +534,7 @@ static void test_opred_present(void) {
     topr_teardown();
     render_rng_mode=saved_mode;render_rng_installed=saved_installed;render_rng_calls=render_rng_steps=render_rng_unknown=render_rng_ids=0;
     render_rng_frame=UINT64_MAX;render_rng_stage="idle";predict_pins_checked=0;rdisp_pins_checked=saved_rdisp_pins;ui_thread=saved_ui;
-    pnat_base=saved_pnat;memcpy(image+0x2f4b750,saved_bank,sizeof(saved_bank));*(unsigned*)(image+PREDICT_VIEW_INDEX)=saved_view;
+    pnat_base=saved_pnat;memcpy(X4P(0x2f4b750),saved_bank,sizeof(saved_bank));*(unsigned*)(X4P(PREDICT_VIEW_INDEX))=saved_view;
     stats.slot=saved_slot;stats.issued=saved_issued;stats.active=saved_active;
 }
 static void test_opred_arming(void) {

@@ -396,13 +396,13 @@ static void test_ui_faction_native_image(const char *path) {
      * key at +0x20, the children at +8 / +0x10, the rule at +0x28 (their bytes, the guard pins them too). */
     static const unsigned removes[3]={0x1b62e0u,0x1b6670u,0x1b6b70u};
     for(unsigned k=0;k<3;k++) {
-        const unsigned char *p=image+removes[k];int32_t rel=0;memcpy(&rel,p+7,4);
-        assert(p[4]==0x4c && p[5]==0x8b && p[6]==0x0d && removes[k]+11u+(unsigned)rel==uifac_manager_rva[k+1]);   /* mov r9,[manager] */
+        const unsigned char *p=X4P(removes[k]);int32_t rel=0;memcpy(&rel,p+7,4);
+        assert(p[4]==0x4c && p[5]==0x8b && p[6]==0x0d && X4REL(removes[k]+11u,rel)==uifac_manager_rva[k+1]);   /* mov r9,[manager] */
         assert(p[11]==0x49 && p[12]==0x8b && p[13]==0x41 && p[14]==UIFAC_M_ROOT && p[0x20]==0x39 && p[0x22]==UIFAC_N_KEY);
     }
     /* Tampered code refuses. */
-    image[0x371370u+0x20]^=1;uifac_pins_checked=0;assert(!uifac_pins() && pin_failed_rva==0x371370u);image[0x371370u+0x20]^=1;
-    image[0x1f0e70u+0x26]^=1;uifac_pins_checked=0;assert(!uifac_pins() && pin_failed_rva==0x1f0e70u);image[0x1f0e70u+0x26]^=1;
+    X4P(0x371370u+0x20)[0]^=1;uifac_pins_checked=0;assert(!uifac_pins() && pin_failed_rva==0x371370u);X4P(0x371370u+0x20)[0]^=1;
+    X4P(0x1f0e70u+0x26)[0]^=1;uifac_pins_checked=0;assert(!uifac_pins() && pin_failed_rva==0x1f0e70u);X4P(0x1f0e70u+0x26)[0]^=1;
     uifac_pins_checked=0;assert(uifac_pins());uifac_pins_checked=0;
     uiguard_tab=saved_tab;uiguard_count=saved_count;
     VirtualFree(image,0,MEM_RELEASE);image=prior;pnat_base=prior_base;

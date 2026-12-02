@@ -47,13 +47,13 @@ static void test_registry_origin(void *object) {
     *(uint32_t*)(exec+0x38)=0x66;*(uintptr_t*)(exec+0x40)=(uintptr_t)context+0xa8;*(uint64_t*)(exec+0x18)=42;
     *(uint64_t*)(context+0x140)=17;tls[0x314]=1;*(double*)(tls+0x300)=7.0;*(uint64_t*)(tls+0x318)=123;
     test_origin_exec=exec;test_origin_context=context;test_origin_program=script;test_origin_calls=0;test_origin_rng_word=100;
-    unsigned char ai_save[16],irq_save[8],call_save[5];memcpy(ai_save,image+AI_WORD,16);memcpy(irq_save,image+INTERRUPT_ENTRY,8);
-    memcpy(call_save,image+0x1066dc1,5);memcpy(image+0x1066dc1,interrupt_callsites[2].call,5);
+    unsigned char ai_save[16],irq_save[8],call_save[5];memcpy(ai_save,X4P(AI_WORD),16);memcpy(irq_save,X4P(INTERRUPT_ENTRY),8);
+    memcpy(call_save,X4P(0x1066dc1),5);memcpy(X4P(0x1066dc1),interrupt_callsites[2].call,5);
     int ai_on=ai_installed,irq_on=interrupt_installed;unsigned __int128 ai_patch=ai_patched_word;uint64_t irq_patch=interrupt_patched_word;
     ai_installed=interrupt_installed=1;ai_patched_word=123;interrupt_patched_word=456;interrupt_origin_ready=1;
-    memcpy(image+AI_WORD,&ai_patched_word,16);memcpy(image+INTERRUPT_ENTRY,&interrupt_patched_word,8);
+    memcpy(X4P(AI_WORD),&ai_patched_word,16);memcpy(X4P(INTERRUPT_ENTRY),&interrupt_patched_word,8);
     registry_md_installed=1;test_origin_reset();registry_origin_scope first,nested;
-    registry_origin_enter(&first,REGISTRY_ORIGIN_RANGE,(uintptr_t)(image+0x1066dc6),exec,context,script,0,3,1,tls,(uint64_t*)(tls+0x318));
+    registry_origin_enter(&first,REGISTRY_ORIGIN_RANGE,(uintptr_t)(X4P(0x1066dc6)),exec,context,script,0,3,1,tls,(uint64_t*)(tls+0x318));
     registry_record_update(object,999,REGISTRY_AI);
     registry_pending_update immutable=registry_pending[0];assert(immutable.origin.recorded && immutable.origin.reads==767 && !immutable.origin.error);
     assert(immutable.origin.identity.recorded && immutable.origin.identity.first.actual==999 && immutable.origin.identity.first.agent_state==5 && immutable.origin.identity.stable==1);
@@ -76,30 +76,30 @@ static void test_registry_origin(void *object) {
     test_origin_reset();registry_record_update(object,999,REGISTRY_AI);immutable=registry_pending[0];
     assert(immutable.origin.recorded && immutable.origin.error==ORIGIN_UNKNOWN && !immutable.origin.complete);
     assert(immutable.origin.identity.recorded && immutable.origin.identity.first.actual==999);
-    registry_origin_enter(&first,REGISTRY_ORIGIN_AI,(uintptr_t)(image+0x106e3fb),exec,context,NULL,0,0,0,tls,(uint64_t*)(tls+0x318));
+    registry_origin_enter(&first,REGISTRY_ORIGIN_AI,(uintptr_t)(X4P(0x106e3fb)),exec,context,NULL,0,0,0,tls,(uint64_t*)(tls+0x318));
     registry_record_update(object,999,REGISTRY_AI);registry_origin_leave(&first,0);assert(!memcmp(&immutable,&registry_pending[0],sizeof(immutable)));
     test_origin_reset();registry_origin_enter(&first,REGISTRY_ORIGIN_RANGE,0,NULL,NULL,NULL,0,0,0,NULL,NULL);
     registry_record_update(object,999,REGISTRY_AI);registry_origin_leave(&first,0);completed=registry_pending[0].origin;
     assert(completed.recorded && completed.complete && completed.reads==1 && completed.caller_source==3 && (completed.error&(ORIGIN_READ|ORIGIN_CALLER))==(ORIGIN_READ|ORIGIN_CALLER));
-    registry_origin_enter(&first,REGISTRY_ORIGIN_RANGE,(uintptr_t)(image+0x1066dc6),exec,context,script,0,3,1,tls,(uint64_t*)(tls+0x318));
+    registry_origin_enter(&first,REGISTRY_ORIGIN_RANGE,(uintptr_t)(X4P(0x1066dc6)),exec,context,script,0,3,1,tls,(uint64_t*)(tls+0x318));
     registry_record_update(object,999,REGISTRY_AI);registry_origin_leave(&first,0);assert(!memcmp(&completed,&registry_pending[0].origin,sizeof(completed)));
     /* Real production wrappers: each calls ai_actor before the original and
      * captures its own origin. No synthetic engine TLS or RNG replacement. */
     test_origin_reset();unsigned calls=test_origin_calls;
-    assert(interrupt_observe(test_origin_range_original,&test_origin_rng_word,exec,script,11,22,1,(uintptr_t)(image+0x1066dc6))==0xfedcba98765432a5ULL);
+    assert(interrupt_observe(test_origin_range_original,&test_origin_rng_word,exec,script,11,22,1,(uintptr_t)(X4P(0x1066dc6)))==0xfedcba98765432a5ULL);
     completed=registry_pending[0].origin;
     assert(test_origin_calls==calls+1 && registry_pending_count==1 && completed.source==REGISTRY_ORIGIN_RANGE && completed.complete &&
         completed.begin==11 && completed.end==22 && completed.mode==1 && completed.rng_before==100 && completed.rng_after==107 && completed.result==0xfedcba98765432a5ULL);
     immutable=registry_pending[0];assert(!registry_bind(15,999,test_dynamic_find,object) && !strcmp(registry_stage,"late_update"));
     assert(!memcmp(&immutable,&registry_pending[0],sizeof(immutable)) && !dynamic_ships[0].bound_tick && !params_done[14]);
     dynamic_ships[0].late_updates=0;dynamic_ships[0].first_update_tick=0;dynamic_ships[0].first_update_kind=0;
-    test_origin_reset();calls=test_origin_calls;interrupt_event_observe(test_origin_event_original,&test_origin_rng_word,context,(uintptr_t)(image+0x1234));
+    test_origin_reset();calls=test_origin_calls;interrupt_event_observe(test_origin_event_original,&test_origin_rng_word,context,(uintptr_t)(X4P(0x1234)));
     assert(test_origin_calls==calls+1 && registry_pending[0].origin.source==REGISTRY_ORIGIN_EVENT && registry_pending[0].origin.complete);
-    test_origin_reset();calls=test_origin_calls;radar_execute(test_origin_radar_original,context,script,1234,(uintptr_t)(image+0x1234));
+    test_origin_reset();calls=test_origin_calls;radar_execute(test_origin_radar_original,context,script,1234,(uintptr_t)(X4P(0x1234)));
     assert(test_origin_calls==calls+1 && registry_pending[0].origin.source==REGISTRY_ORIGIN_RADAR && registry_pending[0].origin.mode==1234);
     unsigned char original_bytes[14],jump[14]={0xff,0x25};void *target=(void*)test_origin_ai_original;memcpy(jump+6,&target,8);
-    memcpy(original_bytes,image+AI_ORIGINAL,14);DWORD protection,ignored;assert(VirtualProtect(image+AI_ORIGINAL,14,PAGE_EXECUTE_READWRITE,&protection));
-    memcpy(image+AI_ORIGINAL,jump,14);FlushInstructionCache(GetCurrentProcess(),image+AI_ORIGINAL,14);
+    memcpy(original_bytes,X4P(AI_ORIGINAL),14);DWORD protection,ignored;assert(VirtualProtect(X4P(AI_ORIGINAL),14,PAGE_EXECUTE_READWRITE,&protection));
+    memcpy(X4P(AI_ORIGINAL),jump,14);FlushInstructionCache(GetCurrentProcess(),X4P(AI_ORIGINAL),14);
     test_origin_reset();calls=test_origin_calls;ai_run(exec);
     assert(test_origin_calls==calls+1 && registry_pending[0].origin.source==REGISTRY_ORIGIN_AI && registry_pending[0].origin.complete);
     uint64_t old_ai_failures=ai_failures;LONG64 old_irq_failures=interrupt_failures,old_radar_failures=radar_failures;
@@ -114,9 +114,9 @@ static void test_registry_origin(void *object) {
         interrupt_sample parent_interrupt={0};interrupt_sample *old_interrupt=interrupt_current;interrupt_current=&parent_interrupt;
         unsigned caught=0;
         __try {
-            if(kind==0)(void)interrupt_observe(test_origin_range_original,&test_origin_rng_word,exec,script,11,22,1,(uintptr_t)(image+0x1066dc6));
-            else if(kind==1)interrupt_event_observe(test_origin_event_original,&test_origin_rng_word,context,(uintptr_t)(image+0x1234));
-            else if(kind==2)radar_execute(test_origin_radar_original,context,script,1234,(uintptr_t)(image+0x1234));
+            if(kind==0)(void)interrupt_observe(test_origin_range_original,&test_origin_rng_word,exec,script,11,22,1,(uintptr_t)(X4P(0x1066dc6)));
+            else if(kind==1)interrupt_event_observe(test_origin_event_original,&test_origin_rng_word,context,(uintptr_t)(X4P(0x1234)));
+            else if(kind==2)radar_execute(test_origin_radar_original,context,script,1234,(uintptr_t)(X4P(0x1234)));
             else ai_run(exec);
         } __except(GetExceptionCode()==0xe04d5043?EXCEPTION_EXECUTE_HANDLER:EXCEPTION_CONTINUE_SEARCH) {caught=1;}
         assert(caught && test_origin_calls==calls+1 && registry_origin_current==&parent && !registry_origin_open);
@@ -129,11 +129,11 @@ static void test_registry_origin(void *object) {
     }
     test_origin_throw=test_origin_stop=0;
     test_origin_reset();calls=test_origin_calls;
-    assert(interrupt_observe(test_origin_catching_parent,&test_origin_rng_word,exec,script,11,22,1,(uintptr_t)(image+0x1066dc6))==0x123456789abcdef0ULL);
+    assert(interrupt_observe(test_origin_catching_parent,&test_origin_rng_word,exec,script,11,22,1,(uintptr_t)(X4P(0x1066dc6)))==0x123456789abcdef0ULL);
     assert(test_origin_calls==calls+3 && !registry_origin_current && !registry_origin_open && registry_origin_failures);
     assert(registry_pending[0].origin.complete && registry_pending[0].origin.result==0x123456789abcdef0ULL);
     ai_failures=old_ai_failures;interrupt_failures=old_irq_failures;radar_failures=old_radar_failures;
-    memcpy(image+AI_ORIGINAL,original_bytes,14);FlushInstructionCache(GetCurrentProcess(),image+AI_ORIGINAL,14);assert(VirtualProtect(image+AI_ORIGINAL,14,protection,&ignored));
+    memcpy(X4P(AI_ORIGINAL),original_bytes,14);FlushInstructionCache(GetCurrentProcess(),X4P(AI_ORIGINAL),14);assert(VirtualProtect(X4P(AI_ORIGINAL),14,protection,&ignored));
     /* A foreign thread's in-flight original cannot be declared complete by STOP. */
     test_origin_reset();test_origin_entered=CreateEventW(NULL,TRUE,FALSE,NULL);test_origin_release=CreateEventW(NULL,TRUE,FALSE,NULL);
     assert(test_origin_entered && test_origin_release);HANDLE worker=CreateThread(NULL,0,test_origin_worker,object,0,NULL);assert(worker);
@@ -144,9 +144,9 @@ static void test_registry_origin(void *object) {
     CloseHandle(worker);CloseHandle(test_origin_entered);CloseHandle(test_origin_release);
     registry_origin_enter(&first,REGISTRY_ORIGIN_AI,0,exec,context,NULL,0,0,0,tls,(uint64_t*)(tls+0x318));assert(!first.admitted);registry_origin_leave(&first,0);
     test_origin_reset();unsigned char many[17][0x80]={0};
-    registry_origin_enter(&first,REGISTRY_ORIGIN_RANGE,(uintptr_t)(image+0x1066dc6),exec,context,script,0,3,1,tls,(uint64_t*)(tls+0x318));
+    registry_origin_enter(&first,REGISTRY_ORIGIN_RANGE,(uintptr_t)(X4P(0x1066dc6)),exec,context,script,0,3,1,tls,(uint64_t*)(tls+0x318));
     for(unsigned i=0;i<17;i++) {
-        *(void**)many[i]=image+0x2b99a88;*(uint64_t*)(many[i]+8)=2000+i;*(void**)(context+0x120)=many[i];
+        *(void**)many[i]=X4P(0x2b99a88);*(uint64_t*)(many[i]+8)=2000+i;*(void**)(context+0x120)=many[i];
         registry_record_update(many[i],2000+i,REGISTRY_AI);
     }
     registry_origin_leave(&first,0);assert(registry_pending_count==17 && registry_origin_failures==1);
@@ -154,5 +154,5 @@ static void test_registry_origin(void *object) {
     *(void**)(context+0x120)=object;
     test_origin_reset();registry_origin_enabled=0;registry_md_installed=0;
     ai_installed=ai_on;interrupt_installed=irq_on;ai_patched_word=ai_patch;interrupt_patched_word=irq_patch;interrupt_origin_ready=0;
-    memcpy(image+AI_WORD,ai_save,16);memcpy(image+INTERRUPT_ENTRY,irq_save,8);memcpy(image+0x1066dc1,call_save,5);
+    memcpy(X4P(AI_WORD),ai_save,16);memcpy(X4P(INTERRUPT_ENTRY),irq_save,8);memcpy(X4P(0x1066dc1),call_save,5);
 }

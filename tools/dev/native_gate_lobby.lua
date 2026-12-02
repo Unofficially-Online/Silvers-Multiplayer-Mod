@@ -3274,6 +3274,13 @@ local function try_install()
     return
   end
   install(options)
+  -- X4's start-menu notice at this start (the 2 Dec 2026 hotfix's privacy notice: 'privacypolicy'; X4 shows it until
+  -- its OK). A test of it (lobby.privacy_ok, X4LS_TEST_PRIVACY_OK=1) presses that OK as a person would.
+  note('START_NOTICE mode=' .. tostring(options.contextMenuMode))
+  if lobby_config.privacy_ok and options.contextMenuMode == 'privacypolicy' and type(options.buttonPrivacyPolicyOK) == 'function' then
+    local pressed = pcall(options.buttonPrivacyPolicyOK)
+    note('PRIVACY_NOTICE ok_pressed=' .. tostring(pressed) .. ' mode=' .. tostring(options.contextMenuMode))
+  end
   close_modified_notice(options)
 end
 

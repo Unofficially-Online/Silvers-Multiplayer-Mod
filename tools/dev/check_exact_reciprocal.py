@@ -37,6 +37,7 @@ MXCSR. Needs capstone.
   python tools/dev/check_exact_reciprocal.py --linux <X4> --export <xrcp-linux-export.bin>
 """
 import argparse
+import hashlib
 from pathlib import Path
 import struct
 import sys
@@ -61,7 +62,14 @@ def main():
     parser.add_argument('--export', type=Path, required=True)
     args = parser.parse_args()
     if args.windows:
-        pe, drop = lm.PeImage(lm.verify_build(args.windows, lm.WINDOWS_BUILD)), 16
+        # any Windows build the gate accepts (src/lockstep/launcher/x4_builds.py); the export names the running build's RVAs
+        sys.path.insert(0, str(Path(__file__).resolve().parents[2] / 'src'))
+        from lockstep.launcher.x4_builds import BUILDS
+        raw = args.windows.read_bytes()
+        digest = hashlib.sha256(raw).hexdigest()
+        if not any(len(raw) == b['size'] and digest == b['sha256'] for b in BUILDS):
+            raise SystemExit(f'{args.windows}: not an X4 build the gate accepts (size {len(raw)}, sha256 {digest})')
+        pe, drop = lm.PeImage(raw), 16
     else:
         pe, drop = lm.ElfImage(lm.verify_build(args.linux, lm.LINUX_BUILD)), 144
     data = args.export.read_bytes()

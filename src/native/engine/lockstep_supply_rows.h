@@ -42,9 +42,9 @@ static volatile LONG64 spr_rows,spr_failures;
 static uint64_t spr_posts,spr_outside;
 static const char *spr_stage="idle";
 static spr_post_fn spr_native=NULL; /* tests substitute */
-static int32_t spr_rel(unsigned i,const void *target) {return (int32_t)((intptr_t)target-(intptr_t)(image+spr_sites[i].site+5));}
+static int32_t spr_rel(unsigned i,const void *target) {return (int32_t)((intptr_t)target-(intptr_t)(X4P(spr_sites[i].site)+5));}
 static uint32_t spr_rva(const void *p) {
-    const unsigned char *q=p;return q>=image && q<image+0x6fa9000?(uint32_t)(q-image):0xffffffffu;
+    const unsigned char *q=p;return q>=image && q<X4P(0x6fa9000)?(uint32_t)(X4R(q)):0xffffffffu;
 }
 static void spr_chain(uint32_t *chain) {
     for(unsigned k=0;k<SPR_CHAIN;k++) chain[k]=0xffffffffu;
@@ -52,7 +52,7 @@ static void spr_chain(uint32_t *chain) {
     for(USHORT j=0;j<n && k<SPR_CHAIN;j++) {uint32_t rva=spr_rva(frames[j]);if(rva!=0xffffffffu) chain[k++]=rva;}
 }
 static __attribute__((noinline)) void spr_post_at(unsigned site,void *station,void *event,double due,uint64_t flag) {
-    spr_post_fn post=spr_native?spr_native:(spr_post_fn)(void *)(image+SPR_POST);
+    spr_post_fn post=spr_native?spr_native:(spr_post_fn)(void *)(X4P(SPR_POST));
     if(spr_installed && spr_ring && stats.active && boot_phase==3) {
         LONG64 index=InterlockedIncrement64(&spr_rows)-1;spr_row_t *r=&spr_ring[(uint64_t)index%SPR_RING];
         InterlockedExchange64(&r->ready,-1);
@@ -76,29 +76,29 @@ static void spr_write_stub(unsigned char *p,unsigned site) {
 }
 static int spr_stub_ok(const unsigned char *p,unsigned site) {unsigned char want[14];spr_write_stub(want,site);return p && !memcmp(p,want,14);}
 static int spr_state(unsigned i) {
-    unsigned char now[5];if(!read_local(image+spr_sites[i].site,now,5) || now[0]!=0xe8) return -1;
+    unsigned char now[5];if(!read_local(X4P(spr_sites[i].site),now,5) || now[0]!=0xe8) return -1;
     int32_t d;memcpy(&d,now+1,4);
-    if(d==spr_rel(i,image+SPR_POST)) return 0;
+    if(d==spr_rel(i,X4P(SPR_POST))) return 0;
     if(spr_page && d==spr_rel(i,spr_page+SPR_STUB*i)) return 1;
     return -1;
 }
 static int spr_pins(void) {
     static unsigned char copy[0x200];
     for(unsigned i=0;i<SPR_SITES;i++) {
-        if(spr_state(i)<0 || spr_sites[i].size>sizeof(copy) || !read_local(image+spr_sites[i].func,copy,spr_sites[i].size)) return 0;
-        int32_t d=spr_rel(i,image+SPR_POST);memcpy(copy+(spr_sites[i].site-spr_sites[i].func)+1,&d,4);
+        if(spr_state(i)<0 || spr_sites[i].size>sizeof(copy) || !read_local(X4P(spr_sites[i].func),copy,spr_sites[i].size)) return 0;
+        int32_t d=spr_rel(i,X4P(SPR_POST));memcpy(copy+(spr_sites[i].site-spr_sites[i].func)+1,&d,4);
         if(!hash_ok(copy,spr_sites[i].size,spr_sites[i].sha)) return 0;
     }
     return 1;
 }
 static unsigned char *spr_alloc_page(void) {
-    uintptr_t at=(uintptr_t)(image+spr_sites[0].site)&~(uintptr_t)65535;
+    uintptr_t at=(uintptr_t)(X4P(spr_sites[0].site))&~(uintptr_t)65535;
     for(uintptr_t distance=65536;distance<0x70000000;distance+=65536)
         for(int sign=-1;sign<=1;sign+=2) {
             uintptr_t candidate=sign<0?at-distance:at+distance;
             unsigned char *p=VirtualAlloc((void*)candidate,0x1000,MEM_RESERVE|MEM_COMMIT,PAGE_READWRITE);
             if(!p) continue;
-            intptr_t d=(intptr_t)p-(intptr_t)(image+spr_sites[0].site+5);
+            intptr_t d=(intptr_t)p-(intptr_t)(X4P(spr_sites[0].site)+5);
             if(d>INT32_MIN+0x1000 && d<INT32_MAX-0x1000) return p;
             VirtualFree(p,0,MEM_RELEASE);
         }
@@ -110,7 +110,7 @@ static int spr_cas(unsigned i,int32_t expected,int32_t value) {
 static void spr_restore(void) {
     if(!spr_installed) return;
     for(unsigned i=0;i<SPR_SITES;i++)
-        if((spr_done>>i)&1u && spr_state(i)==1 && spr_cas(i,spr_rel(i,spr_page+SPR_STUB*i),spr_rel(i,image+SPR_POST))) spr_done&=~(1u<<i);
+        if((spr_done>>i)&1u && spr_state(i)==1 && spr_cas(i,spr_rel(i,spr_page+SPR_STUB*i),spr_rel(i,X4P(SPR_POST)))) spr_done&=~(1u<<i);
     if(!spr_done) {spr_installed=0;spr_restored=1;}
 }
 static int spr_arm(void) {
@@ -128,7 +128,7 @@ static int spr_arm(void) {
     FlushInstructionCache(GetCurrentProcess(),spr_page,0x1000);
     spr_rows=0;spr_posts=spr_outside=0;spr_failures=0;spr_restored=0;spr_installed=1;
     for(unsigned i=0;i<SPR_SITES;i++) {
-        if(!spr_cas(i,spr_rel(i,image+SPR_POST),spr_rel(i,spr_page+SPR_STUB*i))) {spr_stage="cas";spr_restore();spr_installed=0;return 0;}
+        if(!spr_cas(i,spr_rel(i,X4P(SPR_POST)),spr_rel(i,spr_page+SPR_STUB*i))) {spr_stage="cas";spr_restore();spr_installed=0;return 0;}
         spr_done|=1u<<i;
     }
     spr_stage="armed";return 1;

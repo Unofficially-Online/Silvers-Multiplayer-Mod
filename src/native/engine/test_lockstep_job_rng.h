@@ -59,15 +59,15 @@ static void test_job_rng(void) {
     /* Fake manager and QueueJob inside the placeholder image. The callback a
      * submitter passes is a game thunk, so it is an in-image RVA; the body it
      * runs is modelled separately for the execution tests. */
-    unsigned char *mgr=image+0x3000000;memset(mgr,0,0x5b8+8*JOB_STRIDE);
-    *(void**)(image+JOB_MGR_RVA)=mgr;
+    unsigned char *mgr=X4P(0x3000000);memset(mgr,0,0x5b8+8*JOB_STRIDE);
+    *(void**)(X4P(JOB_MGR_RVA))=mgr;
     InitializeCriticalSection((CRITICAL_SECTION*)(mgr+JOB_CS_OFF));
     *(volatile LONG64*)(mgr+JOB_FREECOUNT_OFF)=0x7000;
     stats.active=1;boot_phase=3;stats.issued=11;job_rng_seed_mode=JOB_RNG_KEY;
     InterlockedExchange(&job_rng_active,1);
-    void *cb=image+0x12340; /* in-image callback RVA 0x12340 */
+    void *cb=X4P(0x12340); /* in-image callback RVA 0x12340 */
     unsigned char payload[0x98];memset(payload,0,sizeof(payload));
-    *(void**)(payload+8)=image+0x40000; /* inner body pointer -> body_rva 0x40000 */
+    *(void**)(payload+8)=X4P(0x40000); /* inner body pointer -> body_rva 0x40000 */
 
     /* key-mode submission substitutes our wrapper, stashes the real callback at
      * slot+0x98, and records the key keyed on (tick,cb,cat,ordinal,body). */
@@ -141,16 +141,16 @@ static void test_job_rng(void) {
     InterlockedExchange(&job_rng_active,1);
 
     DeleteCriticalSection((CRITICAL_SECTION*)(mgr+JOB_CS_OFF));
-    *(void**)(image+JOB_MGR_RVA)=NULL;
+    *(void**)(X4P(JOB_MGR_RVA))=NULL;
 
     /* Entry CAS install/restore, mirroring the other hooks' swap tests. */
     uint64_t original=0x5048524e474f4221ULL,patched=0xaabbccddeeff0011ULL;
-    memcpy(image+JOB_QUEUE_ENTRY,&original,8);
+    memcpy(X4P(JOB_QUEUE_ENTRY),&original,8);
     assert(job_rng_swap(original,patched) && !job_rng_swap(original,0));
-    assert(*(uint64_t*)(image+JOB_QUEUE_ENTRY)==patched);
+    assert(*(uint64_t*)(X4P(JOB_QUEUE_ENTRY))==patched);
     job_rng_original_word=original;job_rng_patched_word=patched;job_rng_installed=1;
     job_rng_restore();
-    assert(job_rng_restored && !job_rng_installed && !job_rng_active && *(uint64_t*)(image+JOB_QUEUE_ENTRY)==original);
+    assert(job_rng_restored && !job_rng_installed && !job_rng_active && *(uint64_t*)(X4P(JOB_QUEUE_ENTRY))==original);
 
     stats.active=0;boot_phase=0;stats.issued=0;
     puts("native job RNG key/seed/restore/census tests pass");

@@ -142,8 +142,8 @@ static int thunk_emit_slot_at(unsigned char *out,const thunk_recipe *r,unsigned 
         out[0]=0x49;out[1]=0x89;out[2]=0xc1; /* R9 = native resolver output pointer in RAX. */
         thunk_absolute_jump(out+3,r->target);break;
     case THUNK_DEADLINE:
-        return npc_deadline_stub(out,r->size,r->target,image+0x563e93,image+0x563f71,image+0x563f58)==247;
-    case THUNK_READY:return npc_ready_stub(out,r->size,r->target,image+0x563fbc)==144;
+        return npc_deadline_stub(out,r->size,r->target,X4P(0x563e93),X4P(0x563f71),X4P(0x563f58))==247;
+    case THUNK_READY:return npc_ready_stub(out,r->size,r->target,X4P(0x563fbc))==144;
     case THUNK_WORLD_FORWARD: {
         const unsigned char forward[15]={0x48,0x83,0xec,0x28,0x48,0x8b,0x01,0xff,0x50,0x08,0x48,0x83,0xc4,0x28,0xc3};
         const unsigned char unwind[8]={1,4,1,0,4,0x42,0,0};
@@ -153,7 +153,7 @@ static int thunk_emit_slot_at(unsigned char *out,const thunk_recipe *r,unsigned 
     }
     return 1;
 }
-static int thunk_emit_slot(unsigned char *out,const thunk_recipe *r) {return thunk_emit_slot_at(out,r,image+r->entry);}
+static int thunk_emit_slot(unsigned char *out,const thunk_recipe *r) {return thunk_emit_slot_at(out,r,X4P(r->entry));}
 static int thunk_prepare_page(unsigned char *page) {
     if(!page) return 0;memset(page,0,THUNK_PAGE_SIZE);unsigned end=0;
     for(unsigned i=0;i<sizeof(thunk_recipes)/sizeof(*thunk_recipes);i++) {

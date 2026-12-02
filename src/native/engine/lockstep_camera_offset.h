@@ -43,14 +43,14 @@ static const char *camoff_stage="idle";
 static int camoff_pins(void) {
     /* Camera::GetOffset from its entry to the jump table: anchor +0x770/+0x778, mode +0x868, the local PosRot application. */
     /* The control update 0x97fe50 from its entry through the +0x838/+0x840 gate, and its time store. */
-    if(!camoff_verified) camoff_verified=hash_ok(image+0x97a300,0x3be,"1f4e10df76e0f90efd7d31a28830dea4a3de889d8787e9cc054f82b24763f068") &&
-        hash_ok(image+0x97fe50,0x136,"e3fb5fdb0d450f0d67b623159da7858b639e0a602b571f27a8d47f4ffa039cd9") &&
-        hash_ok(image+0x9822a0,0x2c,"3d026252fca5eca531e51170975db64119417bf7f295ee3e68411f43193aadd3");
+    if(!camoff_verified) camoff_verified=hash_ok(X4P(0x97a300),0x3be,"1f4e10df76e0f90efd7d31a28830dea4a3de889d8787e9cc054f82b24763f068") &&
+        hash_ok(X4P(0x97fe50),0x136,"e3fb5fdb0d450f0d67b623159da7858b639e0a602b571f27a8d47f4ffa039cd9") &&
+        hash_ok(X4P(0x9822a0),0x2c,"3d026252fca5eca531e51170975db64119417bf7f295ee3e68411f43193aadd3");
     return camoff_verified;
 }
 static unsigned char *camoff_player_camera(void) {
     unsigned char *universe=NULL,*camera=NULL;
-    return read_local(image+CAMOFF_UNIVERSE,&universe,8) && universe && read_local(universe+CAMOFF_CAMERA,&camera,8)?camera:NULL;
+    return read_local(X4P(CAMOFF_UNIVERSE),&universe,8) && universe && read_local(universe+CAMOFF_CAMERA,&camera,8)?camera:NULL;
 }
 static int camoff_fail(const char *why) {camoff_stage=why;InterlockedIncrement64(&camoff_failures);return 0;}
 static int camoff_cas(unsigned char *p,const float expected[4],const float value[4]) {

@@ -155,7 +155,7 @@ static unsigned char *pfbody_parent(const pslot_slot *s) {unsigned char *parent=
 static const char *pfbody_call(pslot_slot *s,void *target,int *fault) {
     unsigned char *p=s->player,*universe=NULL,*cameras[2]={NULL,NULL},*now[2]={NULL,NULL},*camera=(unsigned char*)1,*after=NULL;
     int32_t hold=-1,held=-1;unsigned char life=1;const char *why=NULL;
-    if(!read_local(pnat_base+VPL_UNIVERSE,&universe,8) || !universe || !read_local(universe+PFBODY_CAMERAS,cameras,sizeof(cameras)))
+    if(!read_local(X4B(pnat_base,VPL_UNIVERSE),&universe,8) || !universe || !read_local(universe+PFBODY_CAMERAS,cameras,sizeof(cameras)))
         return "body_universe";
     if(!read_local(p+PFBODY_CAMERA,&camera,8) || (camera && target)) return "body_camera";
     if(!read_local(p+PFBODY_HOLD,&hold,4) || hold<0 || hold==INT32_MAX) return "body_hold";
@@ -296,9 +296,9 @@ __attribute__((naked)) static void pfbody_kill_entry(void) {
 }
 static int pfbody_kill_install(void) {
     if(pfbody_kill_installed) return 1;
-    if(!pslot_page || memcmp(pnat_base+PFBODY_KILL_SITE,pfbody_kill_bytes,sizeof(pfbody_kill_bytes))) return 0;
+    if(!pslot_page || memcmp(X4B(pnat_base,PFBODY_KILL_SITE),pfbody_kill_bytes,sizeof(pfbody_kill_bytes))) return 0;
     unsigned char *stub=pslot_page+PFBODY_KILL_STUB;DWORD old,ignored;
-    intptr_t rel=(intptr_t)stub-(intptr_t)(pnat_base+PFBODY_KILL_SITE+5);
+    intptr_t rel=(intptr_t)stub-(intptr_t)(X4B(pnat_base,PFBODY_KILL_SITE)+5);
     if(rel<=INT32_MIN || rel>=INT32_MAX) return 0;
     if(!VirtualProtect(pslot_page,PVIEW_PAGE,PAGE_READWRITE,&old)) return 0;
     pview_abs_jump(stub,(void*)pfbody_kill_entry);
@@ -315,8 +315,8 @@ static int pfbody_kill_uninstall(void) {
 }
 static int pfbody_kill_intact(void) {
     unsigned char jump[14];
-    if(!pfbody_kill_installed || !pslot_page || memcmp(pnat_base+PFBODY_KILL_SITE,pfbody_kill_patched,5) ||
-       memcmp(pnat_base+PFBODY_KILL_SITE+5,pfbody_kill_bytes+5,3)) return 0;
+    if(!pfbody_kill_installed || !pslot_page || memcmp(X4B(pnat_base,PFBODY_KILL_SITE),pfbody_kill_patched,5) ||
+       memcmp(X4B(pnat_base,PFBODY_KILL_SITE)+5,pfbody_kill_bytes+5,3)) return 0;
     pview_abs_jump(jump,(void*)pfbody_kill_entry);return !memcmp(pslot_page+PFBODY_KILL_STUB,jump,14);
 }
 /* The pass (pnat_pass, stock mode): phase 0 before the slots' part (stop+1: off before the seats' release), phase 1
@@ -570,14 +570,14 @@ static void pfbody_room(void *self,void *target,double time,void *room,void *ext
         InterlockedIncrement64(&pfbody_rooms_held);return;
     }
     InterlockedIncrement64(&pfbody_rooms_passed);
-    ((pfbody_room_fn)(image+PFBODY_ROOM_HANDLER))(self,target,time,room,extra,a,b);
+    ((pfbody_room_fn)(X4P(PFBODY_ROOM_HANDLER)))(self,target,time,room,extra,a,b);
 }
 static void pfbody_move_drive(void *self,double now) {
     if(!pfbody_room_installed || pstk_scope_slot) return;
     for(unsigned k=2;self && k<=PILOT_SLOTS;k++) if(pslots[k].player==self) {
         unsigned char *fpc=pfslot_walking_fpc(k);void **vt=NULL;void *step=NULL;int fault=0;
         if(!pslots[k].seated || !fpc) return;
-        if(!read_local(fpc,&vt,8) || !vt || !read_local(vt+PFBODY_FPC_STEP_SLOT,&step,8) || step!=(void*)(image+PFBODY_FPC_STEP) ||
+        if(!read_local(fpc,&vt,8) || !vt || !read_local(vt+PFBODY_FPC_STEP_SLOT,&step,8) || step!=(void*)(X4P(PFBODY_FPC_STEP)) ||
            !pslot_enter(k)) {InterlockedIncrement64(&pfbody_drive_skips);return;}
         read_local((unsigned char*)self+0x1ec,&pfbody_drive_attention,4);
         __try {((void(*)(void*,double))step)(fpc,now);}
@@ -590,14 +590,14 @@ static void pfbody_move_drive(void *self,double now) {
 }
 static void pfbody_room_install(int on) {
     if(on && !pfbody_room_installed) {
-        if(hash_ok(image+PFBODY_ROOM_HANDLER,PFBODY_ROOM_SIZE,PFBODY_ROOM_SHA) && hash_ok(image+PFBODY_FPC_STEP,0x40,PFBODY_FPC_STEP_SHA) &&
-           script_rng_slot_swap(PFBODY_ROOM_ENTRY,image+PFBODY_ROOM_HANDLER,(void*)pfbody_room)) {
+        if(hash_ok(X4P(PFBODY_ROOM_HANDLER),PFBODY_ROOM_SIZE,PFBODY_ROOM_SHA) && hash_ok(X4P(PFBODY_FPC_STEP),0x40,PFBODY_FPC_STEP_SHA) &&
+           script_rng_slot_swap(PFBODY_ROOM_ENTRY,X4P(PFBODY_ROOM_HANDLER),(void*)pfbody_room)) {
             pfbody_room_installed=1;
             /* The move needs X4's rebase routine as pinned; without it every room change of a slot stays held. */
-            if(!pfbody_rebase && hash_ok(image+PFBODY_FPC_REBASE,PFBODY_FPC_REBASE_SIZE,PFBODY_FPC_REBASE_SHA)) pfbody_rebase=(pfbody_rebase_fn)(image+PFBODY_FPC_REBASE);
+            if(!pfbody_rebase && hash_ok(X4P(PFBODY_FPC_REBASE),PFBODY_FPC_REBASE_SIZE,PFBODY_FPC_REBASE_SHA)) pfbody_rebase=(pfbody_rebase_fn)(X4P(PFBODY_FPC_REBASE));
         }
     } else if(!on && pfbody_room_installed) {
-        if(script_rng_slot_swap(PFBODY_ROOM_ENTRY,(void*)pfbody_room,image+PFBODY_ROOM_HANDLER)) pfbody_room_installed=0;
+        if(script_rng_slot_swap(PFBODY_ROOM_ENTRY,(void*)pfbody_room,X4P(PFBODY_ROOM_HANDLER))) pfbody_room_installed=0;
     }
 }
 /* lockstep_pilot_foot_transport.h: a slot's travel by X4's transporter (a room change with a place). */
@@ -628,13 +628,13 @@ static int pfbody_pins(void) {
     if(!pfbody_pins_checked) {
         int ok=1;
         for(unsigned i=0;ok && i<sizeof(pfbody_pin_table)/sizeof(*pfbody_pin_table);i++)
-            if(!(ok=hash_ok(image+pfbody_pin_table[i].rva,pfbody_pin_table[i].size,pfbody_pin_table[i].sha))) pin_failed_rva=pfbody_pin_table[i].rva;
+            if(!(ok=hash_ok(X4P(pfbody_pin_table[i].rva),pfbody_pin_table[i].size,pfbody_pin_table[i].sha))) pin_failed_rva=pfbody_pin_table[i].rva;
         /* 716670 passes this filter to this function (the seat); the filter object is the player slot's. */
-        if(ok && !(ok=image[0x71673b]==0x48 && image[0x71673c]==0x8d && image[0x71673d]==0x15 &&
-                      (unsigned)(0x716742u+*(const int32_t*)(image+0x71673e))==PFBODY_FILTER && image[0x716745]==0xe8 &&
-                      (unsigned)(0x71674au+*(const int32_t*)(image+0x716746))==PFBODY_CONNECT)) pin_failed_rva=0x71673bu;
+        if(ok && !(ok=X4P(0x71673b)[0]==0x48 && X4P(0x71673c)[0]==0x8d && X4P(0x71673d)[0]==0x15 &&
+                      X4REL(0x716742u,*(const int32_t*)(X4P(0x71673e)))==PFBODY_FILTER && X4P(0x716745)[0]==0xe8 &&
+                      X4REL(0x71674au,*(const int32_t*)(X4P(0x716746)))==PFBODY_CONNECT)) pin_failed_rva=0x71673bu;
         /* The kill guard's site: KillRecursive's first call, inside one 16-byte block, its answer tested next. */
-        if(ok && !(ok=!memcmp(image+PFBODY_KILL_SITE,pfbody_kill_bytes,sizeof(pfbody_kill_bytes)) &&
+        if(ok && !(ok=!memcmp(X4P(PFBODY_KILL_SITE),pfbody_kill_bytes,sizeof(pfbody_kill_bytes)) &&
                       ((PFBODY_KILL_SITE+4u)&~15u)==(PFBODY_KILL_SITE&~15u))) pin_failed_rva=PFBODY_KILL_SITE;
         pfbody_pins_checked=ok?1:-1;
     }
@@ -660,11 +660,11 @@ static int pfbody_arm(void) {
         if(!pfbody_pins()) {snprintf(pstk_arm_why,sizeof(pstk_arm_why),"pins_bodies:%x",pin_failed_rva);return 0;}
         /* The running process's filter object: its vtable is the player slot filter's (relocated with the image). */
         const void *vtable=NULL;
-        if(!pnat_base || !read_local(pnat_base+PFBODY_FILTER,&vtable,8) || vtable!=(const void*)(pnat_base+PFBODY_FILTER_VTABLE))
+        if(!pnat_base || !read_local(X4B(pnat_base,PFBODY_FILTER),&vtable,8) || vtable!=(const void*)(X4B(pnat_base,PFBODY_FILTER_VTABLE)))
             return pstk_arm_refuse("bodies_filter");
-        pfbody_connect=(pfbody_connect_fn)(image+PFBODY_CONNECT);pfbody_filter=pnat_base+PFBODY_FILTER;
-        pfbody_mark=(pfbody_mark_fn)(image+PFBODY_MARK);pslot_unplace=pfbody_unplace;
-        pfbody_attention=(pfbody_attention_fn)(image+PFBODY_ATTENTION_FN);   /* its entry may be the attention module's hook: called as it is */
+        pfbody_connect=(pfbody_connect_fn)(X4P(PFBODY_CONNECT));pfbody_filter=X4B(pnat_base,PFBODY_FILTER);
+        pfbody_mark=(pfbody_mark_fn)(X4P(PFBODY_MARK));pslot_unplace=pfbody_unplace;
+        pfbody_attention=(pfbody_attention_fn)(X4P(PFBODY_ATTENTION_FN));   /* its entry may be the attention module's hook: called as it is */
     }
     return pfbody_arm_using();
 }

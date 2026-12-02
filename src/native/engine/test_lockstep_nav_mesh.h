@@ -359,12 +359,12 @@ static void test_nav_mesh(void) {
     nmesh_installed=0;nmesh_mode=NMESH_OFF;nmesh_tls=nmesh_tls_native;test_nmesh_reset();nmesh_stage="idle";
     boot_mode=1;boot_phase=0;stats.issued=0;
     assert(!nmesh_arm(NMESH_SYNC) && !strcmp(nmesh_stage,"site") && !nmesh_installed && !nmesh_arm(NMESH_OFF) && !nmesh_arm(NMESH_ASYNC+1));
-    for(unsigned i=0;i<NMESH_SITES;i++) {nmesh_site_original(i,image+nmesh_sites[i].rva);assert(nmesh_site_state(i)==0);}
-    image[nmesh_sites[1].rva]=0xe9;assert(nmesh_site_state(1)<0);image[nmesh_sites[1].rva]=0xe8;   /* a call stays a call */
-    image[nmesh_sites[NMESH_WAIT_SITE].rva+1]=0x25;assert(nmesh_site_state(NMESH_WAIT_SITE)<0);   /* an import call stays a call */
-    image[nmesh_sites[NMESH_WAIT_SITE].rva+1]=0x15;assert(nmesh_site_state(NMESH_WAIT_SITE)==0);
+    for(unsigned i=0;i<NMESH_SITES;i++) {nmesh_site_original(i,X4P(nmesh_sites[i].rva));assert(nmesh_site_state(i)==0);}
+    X4P(nmesh_sites[1].rva)[0]=0xe9;assert(nmesh_site_state(1)<0);X4P(nmesh_sites[1].rva)[0]=0xe8;   /* a call stays a call */
+    X4P(nmesh_sites[NMESH_WAIT_SITE].rva+1)[0]=0x25;assert(nmesh_site_state(NMESH_WAIT_SITE)<0);   /* an import call stays a call */
+    X4P(nmesh_sites[NMESH_WAIT_SITE].rva+1)[0]=0x15;assert(nmesh_site_state(NMESH_WAIT_SITE)==0);
     assert(!nmesh_arm(NMESH_SYNC) && !strcmp(nmesh_stage,"pins") && nmesh_mode==NMESH_OFF);   /* the zero image's blocks do not match */
-    for(unsigned i=0;i<NMESH_SITES;i++) memset(image+nmesh_sites[i].rva,0,nmesh_sites[i].len);
+    for(unsigned i=0;i<NMESH_SITES;i++) memset(X4P(nmesh_sites[i].rva),0,nmesh_sites[i].len);
     stats.issued=saved_issued;stats.active=saved_active;boot_mode=saved_boot;boot_phase=saved_phase;ui_thread=saved_ui;nmesh_stage="idle";
     printf("nav mesh observe/sync join/TLS time/order-free receipt/busy deferral/timeout/open/boot drain/forced gate/build_busy/shutdown/arming tests PASS\n");
 }
@@ -727,97 +727,97 @@ static void test_nav_mesh_native_image(const char *path) {
         IMAGE_SECTION_HEADER section;assert(fread(&section,1,sizeof(section),file)==sizeof(section));long next=ftell(file);
         if(section.SizeOfRawData) {
             assert(!fseek(file,section.PointerToRawData,SEEK_SET));
-            assert(fread(image+section.VirtualAddress,1,section.SizeOfRawData,file)==section.SizeOfRawData);
+            assert(fread((image+section.VirtualAddress),1,section.SizeOfRawData,file)==section.SizeOfRawData);
         }
         assert(!fseek(file,next,SEEK_SET));
     }
     fclose(file);
     for(unsigned i=0;i<NMESH_SITES;i++) assert(nmesh_site_state(i)==0);
     assert(nmesh_pins_ok());
-    #define TNM_RIP(at,len) ((unsigned)((at)+(len)+*(int32_t*)(image+(at)+(len)-4)))
+    #define TNM_RIP(at,len) ((unsigned)((at)+(len)+*(int32_t*)(X4P((at))+(len)-4)))
     /* 'sim' poses. The gather's link (site 9): rcx the component [r15], r8 the object [r14], r9 0, rdx its matrix; skipped for
      * the object itself. Its animated part (site 10): 0x74ccb0(component [r15], part) and the answer read as three
      * axis rows and the translation at +0x30. 0x74ccb0 answers the published bank (+0x110 + 0x80 i, i by TLS+0x314) or +0xf0. */
-    assert(!memcmp(image+0x1088c4a,"\x4d\x8b\x06\x49\x8b\x0f\x4c\x3b\xc1\x74\x10\x45\x33\xc9\x48\x8d\x54\x24\x60\xe8",20) && TNM_RIP(0x1088c5d,5)==NMESH_HIER);
-    assert(image[0x1088ff2]==0xe8 && TNM_RIP(0x1088ff2,5)==NMESH_PART_POSE);
-    assert(!memcmp(image+0x74ccb0,"\xf6\x82\xe8\x00\x00\x00\x30",7) && !memcmp(image+0x74cd1b,"\x48\x8d\x82\xf0\x00\x00\x00",7));
+    assert(!memcmp(X4P(0x1088c4a),"\x4d\x8b\x06\x49\x8b\x0f\x4c\x3b\xc1\x74\x10\x45\x33\xc9\x48\x8d\x54\x24\x60\xe8",20) && TNM_RIP(0x1088c5d,5)==NMESH_HIER);
+    assert(X4P(0x1088ff2)[0]==0xe8 && TNM_RIP(0x1088ff2,5)==NMESH_PART_POSE);
+    assert(!memcmp(X4P(0x74ccb0),"\xf6\x82\xe8\x00\x00\x00\x30",7) && !memcmp(X4P(0x74cd1b),"\x48\x8d\x82\xf0\x00\x00\x00",7));
     /* The part's physics shape samples its node as site 10 does: GetNodeTransform(component, out, part, TLS time in xmm3, 1, 1, 0). */
-    assert(!memcmp(image+0xc65e9,"\x48\xc7\x44\x24\x30\x00\x00\x00\x00\x48\x8b\xcb\xc6\x44\x24\x28\x01\xc6\x44\x24\x20\x01\xf2\x0f\x10\x1c\x30\xe8",28) &&
-           TNM_RIP(0xc6604,5)==NMESH_NODE && !memcmp(image+0xc65df,"\xb8\x00\x03\x00\x00",5));
+    assert(!memcmp(X4P(0xc65e9),"\x48\xc7\x44\x24\x30\x00\x00\x00\x00\x48\x8b\xcb\xc6\x44\x24\x28\x01\xc6\x44\x24\x20\x01\xf2\x0f\x10\x1c\x30\xe8",28) &&
+           TNM_RIP(0xc6604,5)==NMESH_NODE && !memcmp(X4P(0xc65df),"\xb8\x00\x03\x00\x00",5));
     /* The watch: the bounds call (rcx the component [r15], once per component at the loop's head) and the request's entry. */
-    assert(!memcmp(image+0x1088bf0,"\x49\x8b\x0f\x48\x8b\x01",6) && !memcmp(image+NMESH_BOUNDS_SITE,nmesh_bounds_original,6));
+    assert(!memcmp(X4P(0x1088bf0),"\x49\x8b\x0f\x48\x8b\x01",6) && !memcmp(X4P(NMESH_BOUNDS_SITE),nmesh_bounds_original,6));
     assert(((NMESH_BOUNDS_SITE+4u)&~15u)==(NMESH_BOUNDS_SITE&~15u) && ((NMESH_REQUEST+4u)&~15u)==(NMESH_REQUEST&~15u));
-    assert(!memcmp(image+NMESH_REQUEST,nmesh_req_head,7) && image[NMESH_REQUEST+7]==0x55 && hash_ok(image+NMESH_REQUEST,NMESH_REQ_PIN_SIZE,NMESH_REQ_PIN_SHA));
+    assert(!memcmp(X4P(NMESH_REQUEST),nmesh_req_head,7) && X4P(NMESH_REQUEST+7)[0]==0x55 && hash_ok(X4P(NMESH_REQUEST),NMESH_REQ_PIN_SIZE,NMESH_REQ_PIN_SHA));
     for(unsigned i=0;i<sizeof(nmesh_req_sites)/sizeof(*nmesh_req_sites);i++) {
-        const unsigned call=nmesh_req_sites[i].back-5u;assert(image[call]==0xe8 && TNM_RIP(call,5)==NMESH_REQUEST);
+        const unsigned call=nmesh_req_sites[i].back-5u;assert(X4P(call)[0]==0xe8 && TNM_RIP(call,5)==NMESH_REQUEST);
     }
     /* The fence listener keeps itself in rsi (mov rsi,rcx at 0x116e669), the cockpit's and the activation's in r15 (mov r15,rcx). */
-    assert(!memcmp(image+0x116e669,"\x48\x8b\xf1",3) && !memcmp(image+0x116e239,"\x4c\x8b\xf9",3) && !memcmp(image+0x116dc10,"\x4c\x8b\xf9",3));
+    assert(!memcmp(X4P(0x116e669),"\x48\x8b\xf1",3) && !memcmp(X4P(0x116e239),"\x4c\x8b\xf9",3) && !memcmp(X4P(0x116dc10),"\x4c\x8b\xf9",3));
     /* The loop (r13 = cache+8): waits on the semaphore cache+0x58 through WaitForSingleObject's import (the site), tests a
      * set's size at +0x18 of its block, builds with rcx = cache. */
-    assert(!memcmp(image+0x10878d0,"\xba\xff\xff\xff\xff\x49\x8b\x4d\x50\xff\x15",11) && TNM_RIP(0x10878d9,6)==NMESH_WAIT_IAT);
-    assert(!memcmp(image+0x1087909,"\x49\x83\x7e\x18\x00",5));
-    assert(!memcmp(image+0x1087930,"\x49\x8d\x4d\xf8\x49\x8b\x56\x10\x48\x8b\x52\x20",12));
-    assert(!memcmp(image+0x1087a6a,"\x49\x8d\x4d\xf8\x4c\x8d\x44\x24\x40\x48\x8b\xd3",12));
-    assert(!memcmp(image+0x1087adb,"\x49\x8b\x85\x20\x03\x00\x00",7) && !memcmp(image+0x1087af0,"\x49\x8d\x85\x40\x02\x00\x00",7));
+    assert(!memcmp(X4P(0x10878d0),"\xba\xff\xff\xff\xff\x49\x8b\x4d\x50\xff\x15",11) && TNM_RIP(0x10878d9,6)==NMESH_WAIT_IAT);
+    assert(!memcmp(X4P(0x1087909),"\x49\x83\x7e\x18\x00",5));
+    assert(!memcmp(X4P(0x1087930),"\x49\x8d\x4d\xf8\x49\x8b\x56\x10\x48\x8b\x52\x20",12));
+    assert(!memcmp(X4P(0x1087a6a),"\x49\x8d\x4d\xf8\x4c\x8d\x44\x24\x40\x48\x8b\xd3",12));
+    assert(!memcmp(X4P(0x1087adb),"\x49\x8b\x85\x20\x03\x00\x00",7) && !memcmp(X4P(0x1087af0),"\x49\x8d\x85\x40\x02\x00\x00",7));
     /* The run flag cache+0x60: set when the thread starts, tested at the loop's end, cleared by the cache's shutdown (the
      * singleton), which then releases the semaphore and waits for the thread. */
-    assert(!memcmp(image+0x10878b3,"\x41\xc6\x45\x58\x01",5) && !memcmp(image+0x1087d25,"\x41\x80\x7d\x58\x00",5));
-    assert(TNM_RIP(0x1226dcb,7)==NMESH_CACHE && !memcmp(image+0x1226dd7,"\x80\x7b\x60\x00",4) && !memcmp(image+0x1226ddd,"\xc6\x43\x60\x00",4));
+    assert(!memcmp(X4P(0x10878b3),"\x41\xc6\x45\x58\x01",5) && !memcmp(X4P(0x1087d25),"\x41\x80\x7d\x58\x00",5));
+    assert(TNM_RIP(0x1226dcb,7)==NMESH_CACHE && !memcmp(X4P(0x1226dd7),"\x80\x7b\x60\x00",4) && !memcmp(X4P(0x1226ddd),"\xc6\x43\x60\x00",4));
     /* The singleton the cache's constructor stores and the request reads; the request is 0x1087df0 by tail jump. */
-    assert(TNM_RIP(0x1233c25,7)==NMESH_CACHE && TNM_RIP(0x75b414,7)==NMESH_CACHE && image[0x75b425]==0xe9 && TNM_RIP(0x75b425,5)==0x1087df0u);
+    assert(TNM_RIP(0x1233c25,7)==NMESH_CACHE && TNM_RIP(0x75b414,7)==NMESH_CACHE && X4P(0x75b425)[0]==0xe9 && TNM_RIP(0x75b425,5)==0x1087df0u);
     /* Both requests release the semaphore cache+0x58 (ReleaseSemaphore's import) and mark the ID busy in +0x170 under +0x148. */
-    assert(!memcmp(image+0x1088010,"\x41\x8d\x50\x01\x49\x8b\x4f\x58\xff\x15",10) && TNM_RIP(0x1088018,6)==0x1bc14d8u);
-    assert(!memcmp(image+0x75b586,"\x41\x8d\x50\x01\x48\x8b\x4e\x58\xff\x15",10) && TNM_RIP(0x75b58e,6)==0x1bc14d8u);
-    assert(!memcmp(image+0x1087fa5,"\x49\x8d\x9f\x48\x01\x00\x00",7) && !memcmp(image+0x1087fbb,"\x49\x8d\xb7\x70\x01\x00\x00",7));
-    assert(!memcmp(image+0x75b51f,"\x48\x8d\x9e\x48\x01\x00\x00",7) && !memcmp(image+0x75b538,"\x48\x8d\xbe\x70\x01\x00\x00",7));
+    assert(!memcmp(X4P(0x1088010),"\x41\x8d\x50\x01\x49\x8b\x4f\x58\xff\x15",10) && TNM_RIP(0x1088018,6)==0x1bc14d8u);
+    assert(!memcmp(X4P(0x75b586),"\x41\x8d\x50\x01\x48\x8b\x4e\x58\xff\x15",10) && TNM_RIP(0x75b58e,6)==0x1bc14d8u);
+    assert(!memcmp(X4P(0x1087fa5),"\x49\x8d\x9f\x48\x01\x00\x00",7) && !memcmp(X4P(0x1087fbb),"\x49\x8d\xb7\x70\x01\x00\x00",7));
+    assert(!memcmp(X4P(0x75b51f),"\x48\x8d\x9e\x48\x01\x00\x00",7) && !memcmp(X4P(0x75b538),"\x48\x8d\xbe\x70\x01\x00\x00",7));
     /* The frame update (primary vtable slot 1) clears +0x1b0 and swaps it with +0x170; 0xef41e0 calls every updater's
      * slot 1 only on the Movement worker (TLS+0x314, set by its thread 0xef4400), once per UniverseFrameUpdate. */
-    assert(*(uint64_t*)(image+0x2c69010+8)==0x140000000ull+0x1087d90u);
-    assert(!memcmp(image+0x1087daf,"\x48\x8d\x8e\xb0\x01\x00\x00",7) && TNM_RIP(0x1087db6,5)==0x11d720u);
-    assert(!memcmp(image+0x1087dbb,"\x48\x8d\x8e\x70\x01\x00\x00",7) && TNM_RIP(0x1087dc9,5)==0x79e1f0u);
-    assert(!memcmp(image+0xef41ea,"\xba\x14\x03\x00\x00",5) && !memcmp(image+0xef41fb,"\x83\x3c\x0a\x00",4) && !memcmp(image+0xef423b,"\xff\x50\x08",3));
-    assert(!memcmp(image+0xef4496,"\xb8\x14\x03\x00\x00\x42\xc7\x04\x30\x01\x00\x00\x00",13));
-    assert(image[0x9fe5a4]==0xe8 && TNM_RIP(0x9fe5a4,5)==0xef41e0u);
+    assert(*(uint64_t*)(X4P(0x2c69010)+8)==0x140000000ull+x4_rva(0x1087d90u));
+    assert(!memcmp(X4P(0x1087daf),"\x48\x8d\x8e\xb0\x01\x00\x00",7) && TNM_RIP(0x1087db6,5)==0x11d720u);
+    assert(!memcmp(X4P(0x1087dbb),"\x48\x8d\x8e\x70\x01\x00\x00",7) && TNM_RIP(0x1087dc9,5)==0x79e1f0u);
+    assert(!memcmp(X4P(0xef41ea),"\xba\x14\x03\x00\x00",5) && !memcmp(X4P(0xef41fb),"\x83\x3c\x0a\x00",4) && !memcmp(X4P(0xef423b),"\xff\x50\x08",3));
+    assert(!memcmp(X4P(0xef4496),"\xb8\x14\x03\x00\x00\x42\xc7\x04\x30\x01\x00\x00\x00",13));
+    assert(X4P(0x9fe5a4)[0]==0xe8 && TNM_RIP(0x9fe5a4,5)==0xef41e0u);
     /* GeneratePropsEvent dispatches to slot 521 (0x1048); Positional slot 521 asks for the helper. */
-    assert(!memcmp(image+0x34e0b0,"\x48\x8b\x02\x48\x8b\xca\x0f\x28\xd3\x49\x8b\xd0\x48\xff\xa0\x48\x10\x00\x00",19));
-    assert(image[0x753e68]==0xe8 && TNM_RIP(0x753e68,5)==0x75b3d0u);
+    assert(!memcmp(X4P(0x34e0b0),"\x48\x8b\x02\x48\x8b\xca\x0f\x28\xd3\x49\x8b\xd0\x48\xff\xa0\x48\x10\x00\x00",19));
+    assert(X4P(0x753e68)[0]==0xe8 && TNM_RIP(0x753e68,5)==0x75b3d0u);
     /* The builds: busy sets test 0x108ca70 with Sleep(10) under the build lock; the record's time is the thread's TLS +0x300. */
-    assert(image[0x108bbfe]==0xe8 && TNM_RIP(0x108bbfe,5)==NMESH_BUSY && !memcmp(image+0x108bc10,"\xb9\x0a\x00\x00\x00\xff\x15",7));
-    assert(image[0x108ae27]==0xe8 && TNM_RIP(0x108ae27,5)==NMESH_BUSY && !memcmp(image+0x108ae30,"\xb9\x0a\x00\x00\x00\xff\x15",7));
-    assert(!memcmp(image+0x108c5fa,"\xb8\x00\x03\x00\x00\x48\x8b\x04\x18\x48\x89\x46\x18",13));
-    assert(image[0x108c628]==0xe8 && TNM_RIP(0x108c628,5)==0x108c800u);
+    assert(X4P(0x108bbfe)[0]==0xe8 && TNM_RIP(0x108bbfe,5)==NMESH_BUSY && !memcmp(X4P(0x108bc10),"\xb9\x0a\x00\x00\x00\xff\x15",7));
+    assert(X4P(0x108ae27)[0]==0xe8 && TNM_RIP(0x108ae27,5)==NMESH_BUSY && !memcmp(X4P(0x108ae30),"\xb9\x0a\x00\x00\x00\xff\x15",7));
+    assert(!memcmp(X4P(0x108c5fa),"\xb8\x00\x03\x00\x00\x48\x8b\x04\x18\x48\x89\x46\x18",13));
+    assert(X4P(0x108c628)[0]==0xe8 && TNM_RIP(0x108c628,5)==0x108c800u);
     /* Publish: NavHelperGeneratedEvent posted with the thread's TLS time through PostEventDeferred; the rebuild likewise. */
-    assert(TNM_RIP(0x108c97f,7)==0x2baf4c8u && !memcmp(image+0x108c989,"\xb9\x00\x03\x00\x00\xf2\x0f\x10\x14",9) && TNM_RIP(0x108c999,5)==0x99a720u);
-    assert(TNM_RIP(0x108b63e,7)==0x2baf570u && !memcmp(image+0x108b64d,"\xb9\x00\x03\x00\x00",5) && TNM_RIP(0x108b65f,5)==0x99a720u);
+    assert(TNM_RIP(0x108c97f,7)==0x2baf4c8u && !memcmp(X4P(0x108c989),"\xb9\x00\x03\x00\x00\xf2\x0f\x10\x14",9) && TNM_RIP(0x108c999,5)==0x99a720u);
+    assert(TNM_RIP(0x108b63e,7)==0x2baf570u && !memcmp(X4P(0x108b64d),"\xb9\x00\x03\x00\x00",5) && TNM_RIP(0x108b65f,5)==0x99a720u);
     /* Dispatch: slot 454 (0xe30), and NavContext's slot 454 posts NPCSlotsValidatedEvent (vtable 0x2ba6bf0). */
-    assert(!memcmp(image+0x9754c0,"\x48\x8b\x02\x48\x8b\xca\x0f\x28\xd3\x49\x8b\xd0\x48\xff\xa0\x30\x0e\x00\x00",19));
+    assert(!memcmp(X4P(0x9754c0),"\x48\x8b\x02\x48\x8b\xca\x0f\x28\xd3\x49\x8b\xd0\x48\xff\xa0\x30\x0e\x00\x00",19));
     assert(TNM_RIP(0x6b85c0,7)==0x2ba6bf0u);
     /* The singleton's thread is the cache's secondary vtable slot 1. */
-    assert(*(uint64_t*)(image+0x2c68ff8+8)==0x140000000ull+0x1087810u);
+    assert(*(uint64_t*)(X4P(0x2c68ff8)+8)==0x140000000ull+x4_rva(0x1087810u));
     /* 'async'. The six build sites are calls to the gather, the publish, the tile and PostEventDeferred (site states 0 above).
      * Both builds test appStateFlags & 8 first; the world reset sets it (0x9ec215) before its cache clear 0x1088360 takes the
      * build lock +0x30 (EnterCriticalSection's import 0x1bc1408), which the rebuild takes at its start too. */
-    #define TNM_RIP_IMM(at) ((unsigned)((at)+7+*(int32_t*)(image+(at)+2)))
-    assert(!memcmp(image+0x108adfe,"\xf6\x05",2) && image[0x108ae04]==8 && TNM_RIP_IMM(0x108adfe)==NMESH_APP_FLAGS);
-    assert(!memcmp(image+0x108bbd5,"\xf6\x05",2) && image[0x108bbdb]==8 && TNM_RIP_IMM(0x108bbd5)==NMESH_APP_FLAGS);
-    assert(!memcmp(image+0x9ec215,"\x89\x15",2) && TNM_RIP(0x9ec215,6)==NMESH_APP_FLAGS);
-    assert(!memcmp(image+0x1088377,"\x48\x8d\x79\x30",4) && TNM_RIP(0x1088383,6)==0x1bc1408u);
-    assert(!memcmp(image+0x108ae0b,"\x48\x8d\x59\x30",4) && TNM_RIP(0x108ae16,6)==0x1bc1408u);
+    #define TNM_RIP_IMM(at) ((unsigned)((at)+7+*(int32_t*)(X4P((at))+2)))
+    assert(!memcmp(X4P(0x108adfe),"\xf6\x05",2) && X4P(0x108ae04)[0]==8 && TNM_RIP_IMM(0x108adfe)==NMESH_APP_FLAGS);
+    assert(!memcmp(X4P(0x108bbd5),"\xf6\x05",2) && X4P(0x108bbdb)[0]==8 && TNM_RIP_IMM(0x108bbd5)==NMESH_APP_FLAGS);
+    assert(!memcmp(X4P(0x9ec215),"\x89\x15",2) && TNM_RIP(0x9ec215,6)==NMESH_APP_FLAGS);
+    assert(!memcmp(X4P(0x1088377),"\x48\x8d\x79\x30",4) && TNM_RIP(0x1088383,6)==0x1bc1408u);
+    assert(!memcmp(X4P(0x108ae0b),"\x48\x8d\x59\x30",4) && TNM_RIP(0x108ae16,6)==0x1bc1408u);
     /* The rebuild finds the published record: the map's head cache+0xd0, root at +8, key +0x20, left +8, right +0x10, record +0x28. */
-    assert(!memcmp(image+0x108af0a,"\x48\x8d\x96\xd0\x00\x00\x00",7) && !memcmp(image+0x108af14,"\x48\x8b\x42\x08",4) &&
-           !memcmp(image+0x108af21,"\x48\x39\x78\x20",4) && !memcmp(image+0x108af2a,"\x48\x8b\x40\x08",4) &&
-           !memcmp(image+0x108af30,"\x48\x8b\x40\x10",4) && !memcmp(image+0x108af4c,"\x48\x8b\x71\x28",4));
+    assert(!memcmp(X4P(0x108af0a),"\x48\x8d\x96\xd0\x00\x00\x00",7) && !memcmp(X4P(0x108af14),"\x48\x8b\x42\x08",4) &&
+           !memcmp(X4P(0x108af21),"\x48\x39\x78\x20",4) && !memcmp(X4P(0x108af2a),"\x48\x8b\x40\x08",4) &&
+           !memcmp(X4P(0x108af30),"\x48\x8b\x40\x10",4) && !memcmp(X4P(0x108af4c),"\x48\x8b\x71\x28",4));
     /* Its tiles: a tile of none skips the swap; the swap is ref(navmesh, x, z), remove(navmesh, ref), add(navmesh, data, size) under
      * the record's lock +0x20; then the event with the TLS time in xmm2. */
-    assert(!memcmp(image+0x108b567,"\x48\x8b\xf0\x48\x85\xc0\x74",7) && !memcmp(image+0x108b46a,"\x48\x8d\x5e\x20",4));
-    assert(!memcmp(image+0x108b585,"\x45\x8b\xc6\x8b\xd7\x49\x8b\xcf\xe8",9) && TNM_RIP(0x108b58d,5)==NMESH_TILE_REF);
-    assert(!memcmp(image+0x108b592,"\x8b\xd0\x49\x8b\xcf\xe8",6) && TNM_RIP(0x108b597,5)==NMESH_TILE_REMOVE);
-    assert(!memcmp(image+0x108b59c,"\x44\x8b\x85\xf8\x02\x00\x00\x48\x8b\xd6\x49\x8b\xcf\xe8",14) && TNM_RIP(0x108b5a9,5)==NMESH_TILE_ADD);
-    assert(!memcmp(image+0x108b64d,"\xb9\x00\x03\x00\x00\xf2\x0f\x10\x14\x19",10));
+    assert(!memcmp(X4P(0x108b567),"\x48\x8b\xf0\x48\x85\xc0\x74",7) && !memcmp(X4P(0x108b46a),"\x48\x8d\x5e\x20",4));
+    assert(!memcmp(X4P(0x108b585),"\x45\x8b\xc6\x8b\xd7\x49\x8b\xcf\xe8",9) && TNM_RIP(0x108b58d,5)==NMESH_TILE_REF);
+    assert(!memcmp(X4P(0x108b592),"\x8b\xd0\x49\x8b\xcf\xe8",6) && TNM_RIP(0x108b597,5)==NMESH_TILE_REMOVE);
+    assert(!memcmp(X4P(0x108b59c),"\x44\x8b\x85\xf8\x02\x00\x00\x48\x8b\xd6\x49\x8b\xcf\xe8",14) && TNM_RIP(0x108b5a9,5)==NMESH_TILE_ADD);
+    assert(!memcmp(X4P(0x108b64d),"\xb9\x00\x03\x00\x00\xf2\x0f\x10\x14\x19",10));
     /* The loop's rebuild list: head cache+0x320 (r13 = cache+8), size +0x328, a node's ID +0x10, freed with the sized delete (0x50). */
-    assert(!memcmp(image+0x1087a84,"\x4d\x8b\x85\x20\x03\x00\x00",7) && !memcmp(image+0x1087a90,"\x49\x8b\x85\x18\x03\x00\x00",7) &&
-           !memcmp(image+0x1087a9a,"\x48\x39\x59\x10",4) && !memcmp(image+0x1087abd,"\xba\x50\x00\x00\x00\xe8",6) && TNM_RIP(0x1087ac2,5)==NMESH_DELETE);
+    assert(!memcmp(X4P(0x1087a84),"\x4d\x8b\x85\x20\x03\x00\x00",7) && !memcmp(X4P(0x1087a90),"\x49\x8b\x85\x18\x03\x00\x00",7) &&
+           !memcmp(X4P(0x1087a9a),"\x48\x39\x59\x10",4) && !memcmp(X4P(0x1087abd),"\xba\x50\x00\x00\x00\xe8",6) && TNM_RIP(0x1087ac2,5)==NMESH_DELETE);
     #undef TNM_RIP_IMM
     #undef TNM_RIP
     VirtualFree(image,0,MEM_RELEASE);image=prior;

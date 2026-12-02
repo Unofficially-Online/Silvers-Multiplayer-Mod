@@ -87,9 +87,9 @@ static void test_conversation_owner(void) {
      stats.slot=1;cvo_owner=0;assert(!cvo_foreign());cvo_dialog_start(NULL,NULL,1.5);assert(tcvo_dialogs==1 && tcvo_dialog_time==1.5);   /* nobody's: shown */
      cvo_owner=1;assert(!cvo_foreign());cvo_dialog_start(NULL,NULL,2.0);assert(tcvo_dialogs==2);                                        /* its own */
      cvo_owner=2;assert(cvo_foreign());cvo_dialog_start(NULL,NULL,3.0);assert(tcvo_dialogs==2 && cvo_dialogs_hidden==1 && cvo_dialogs_shown==2);
-     assert(cvo_menu_hide((uintptr_t)image+CVO_MENU_RET) && !cvo_menu_hide((uintptr_t)image+CVO_MENU_RET+1) && !cvo_menu_hide((uintptr_t)image+0xbf4600u));
-     stats.slot=2;assert(!cvo_foreign() && !cvo_menu_hide((uintptr_t)image+CVO_MENU_RET));cvo_dialog_start(NULL,NULL,4.0);assert(tcvo_dialogs==3);
-     cvo_armed=0;stats.slot=1;assert(!cvo_foreign() && !cvo_menu_hide((uintptr_t)image+CVO_MENU_RET));                                    /* not armed: as X4 */
+     assert(cvo_menu_hide((uintptr_t)X4P(CVO_MENU_RET)) && !cvo_menu_hide((uintptr_t)X4P(CVO_MENU_RET)+1) && !cvo_menu_hide((uintptr_t)X4P(0xbf4600u)));
+     stats.slot=2;assert(!cvo_foreign() && !cvo_menu_hide((uintptr_t)X4P(CVO_MENU_RET)));cvo_dialog_start(NULL,NULL,4.0);assert(tcvo_dialogs==3);
+     cvo_armed=0;stats.slot=1;assert(!cvo_foreign() && !cvo_menu_hide((uintptr_t)X4P(CVO_MENU_RET)));                                    /* not armed: as X4 */
      stats.slot=own;cvo_dialog_original=dialog;cvo_owner=0;cvo_dialogs_shown=cvo_dialogs_hidden=0;}
     /* the screen pins on a private region: the call site, the holder's reference, the dialog listener's slot */
     {static unsigned char *region;if(!region) region=VirtualAlloc(NULL,0x3900000,MEM_RESERVE|MEM_COMMIT,PAGE_READWRITE);

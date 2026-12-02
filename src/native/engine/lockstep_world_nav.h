@@ -42,13 +42,13 @@ static int world_nav_links_read(world_nav_reader reader,uintptr_t image_base,
        !reader((void*)(controller+0x38),&s->params,8) || !reader((void*)(controller+0x40),&s->agent,8) ||
        !reader((void*)(controller+0x48),&s->commands,8) || !reader((void*)(controller+0x50),&s->pending,8)) return 0;
     *why="nav_owner_invalid";
-    if(!runtime || s->runtime!=runtime || s->controller!=controller || s->vtable!=image_base+0x2c51158 ||
+    if(!runtime || s->runtime!=runtime || s->controller!=controller || s->vtable!=X4B(image_base,0x2c51158) ||
        s->owner!=object || !world_nav_address(s->agent,0xef8) || s->slots!=s->agent+0xad0 ||
        s->params!=s->agent+0xe10 || s->commands!=s->agent+0x6e0 || s->pending!=s->agent+0xed0) return 0;
     *why="nav_links_incomplete";
     if(!reader((void*)(s->agent+0xef0),&s->agent_owner,8) ||
-       !reader((void*)(image_base+0x38f4ee4),&s->read,4) ||
-       !reader((void*)(image_base+0x2f4b6f4),&s->write,4)) return 0;
+       !reader((void*)(X4B(image_base,0x38f4ee4)),&s->read,4) ||
+       !reader((void*)(X4B(image_base,0x2f4b6f4)),&s->write,4)) return 0;
     *why="nav_owner_invalid";if(s->agent_owner!=object) return 0;
     *why="nav_selector_invalid";
     return s->read<=1 && s->write<=1 && s->read+s->write==1;

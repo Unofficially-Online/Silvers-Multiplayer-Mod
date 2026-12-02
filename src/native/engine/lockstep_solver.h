@@ -106,7 +106,7 @@ static uintptr_t solver_observe(solver_fn original,void *self,void *acceleration
                                    (unsigned char*)player_observer_controller+0x19430;
         e->valid=solver_context_read(self,e->context[0]) &&
             solver_motion_read(acceleration,local_velocity,pose,velocity,e->motion[0]) &&
-            read_local(source,e->source,sizeof(e->source)) && read_local(image+0x6cf1538,&configuration,8) && configuration &&
+            read_local(source,e->source,sizeof(e->source)) && read_local(X4P(0x6cf1538),&configuration,8) && configuration &&
             read_local((unsigned char*)configuration+0x5054,e->configuration,8);
     }
     uintptr_t result=original(self,acceleration,local_velocity,pose,velocity);
@@ -121,7 +121,7 @@ static uintptr_t solver_observe(solver_fn original,void *self,void *acceleration
     InterlockedExchange(&state->busy,0);return result;
 }
 static uintptr_t solver_dispatch(void *self,void *acceleration,void *local_velocity,void *pose,void *velocity) {
-    uintptr_t caller=(uintptr_t)__builtin_return_address(0)-(uintptr_t)image;
+    uintptr_t caller=X4R((uintptr_t)__builtin_return_address(0));
     return solver_observe((solver_fn)(thunk+SOLVER_TRAMPOLINE),self,acceleration,local_velocity,pose,velocity,caller);
 }
 static void solver_scope_begin(solver_scope *s,unsigned kind,void *self,void *agent,void *slot,unsigned actor) {
@@ -153,7 +153,7 @@ static void solver_scope_end(solver_scope *s) {
                     else {
                         void *slots=NULL;unsigned index=0;
                         e->valid=read_local((unsigned char*)s->self+0x30,&slots,8) && slots &&
-                            read_local(image+0x2f4b6f4,&index,4) && index<2 &&
+                            read_local(X4P(0x2f4b6f4),&index,4) && index<2 &&
                             read_local((unsigned char*)slots+index*0x1a0,e->published,96);
                     }
                     e->valid &= solve->ready && solve->valid && solve->owner==saved && solve->tick<=e->tick;
@@ -170,9 +170,9 @@ static void solver_scope_end(solver_scope *s) {
     s->active=0;InterlockedDecrement(&solver_open_scopes);
 }
 static int solver_swap(uint64_t expected,uint64_t value) {
-    DWORD old,ignored;if(!VirtualProtect(image+SOLVER_RVA,8,PAGE_EXECUTE_READWRITE,&old)) return 0;
-    uint64_t found=(uint64_t)InterlockedCompareExchange64((volatile LONG64*)(image+SOLVER_RVA),(LONG64)value,(LONG64)expected);
-    VirtualProtect(image+SOLVER_RVA,8,old,&ignored);FlushInstructionCache(GetCurrentProcess(),image+SOLVER_RVA,8);return found==expected;
+    DWORD old,ignored;if(!VirtualProtect(X4P(SOLVER_RVA),8,PAGE_EXECUTE_READWRITE,&old)) return 0;
+    uint64_t found=(uint64_t)InterlockedCompareExchange64((volatile LONG64*)(X4P(SOLVER_RVA)),(LONG64)value,(LONG64)expected);
+    VirtualProtect(X4P(SOLVER_RVA),8,old,&ignored);FlushInstructionCache(GetCurrentProcess(),X4P(SOLVER_RVA),8);return found==expected;
 }
 static void solver_restore(void) {
     if(!solver_installed) return;
@@ -195,43 +195,43 @@ static int solver_install(void) {
     if(!(boot_options&SOLVER_OPTION) || !boot_mode || !stats.active || stats.issued!=1 || boot_phase!=3 ||
        !player_observer_enabled_tick || !flight_installed || !path_installed || !(path_options&1) || !(boot_options&1) ||
        solver_enabled_tick || GetCurrentThreadId()!=ui_thread || !solver_pins()) return 0;
-    intptr_t distance=(intptr_t)(thunk+SOLVER_DISPATCH)-(intptr_t)(image+SOLVER_RVA+5);
+    intptr_t distance=(intptr_t)(thunk+SOLVER_DISPATCH)-(intptr_t)(X4P(SOLVER_RVA)+5);
     if(distance<INT32_MIN || distance>INT32_MAX) return 0;
     if(!thunk_slot_ready(2304)) return 0;
     if(!thunk_unwind_prepare(2304)) return 0;
-    memcpy(&solver_original_word,image+SOLVER_RVA,8);solver_patched_word=solver_original_word;
+    memcpy(&solver_original_word,X4P(SOLVER_RVA),8);solver_patched_word=solver_original_word;
     unsigned char *p=(unsigned char*)&solver_patched_word;p[0]=0xe9;int32_t rel=(int32_t)distance;memcpy(p+1,&rel,4);p[5]=0x90;
     if(!solver_swap(solver_original_word,solver_patched_word)) return 0;
     solver_installed=1;solver_enabled_tick=stats.issued;return 1;
 }
 
 static int solver_pins(void) {
-    return hash_ok(image+0x004500a0,730,"9c05b270f67d60de38a00713724c8e6cce9e2934692151be662e878d62b883d9") &&
-           hash_ok(image+0x00d83550,787,"e97ff648019827beca69d4b62e3411c90d59f846d6eae31a1c4209477c1a70df") &&
-           hash_ok(image+0x00d84c20,1244,"be54c529ecbce01377450ef1c583fe747c80399bac1b226fd9d58ce41f973a17") &&
-           hash_ok(image+0x00d895a0,666,"1cc04226f205a1c9bf2c47cb42b84ed3bfbd8a78aab05e31e37fd77e286f12d9") &&
-           hash_ok(image+0x00d8fb60,3271,"56a5a8448725204bc198db77afdeceb0bde31896453191eb9e09b65acbf0dab9") &&
-           hash_ok(image+0x00d95180,7221,"c55c35cea23632e2ab86e60c68f3222b7cab0160a788e662d67cde1309e63d33") &&
-           hash_ok(image+0x00d93440,4657,"b6342c28509fe6964c27cea83c31e82867b38b5e20634afafb93d0d38bb4e5af") &&
-           hash_ok(image+0x00d94700,2686,"96e1a1dd1cc86844faf8f85332cf964f19a9c8178ca6aca04e61c257156b4590") &&
-           hash_ok(image+0x00d924d0,3221,"63cf643f55130eb8c05098e93155fd88b2d42a36a1cbba73c96ce6fd27343403") &&
-           hash_ok(image+0x00d96dc0,2922,"04fb88198f59a34b15cf8f855b66ffdfbd13d65888f7a314ef22118f8a2443f1") &&
-           hash_ok(image+0x00d90ed0,348,"54fa81b9fb10251ceb63225ad042db51621a44d538d5754ef430bbfcb9d764ac") &&
-           hash_ok(image+0x00d91030,345,"47cfdca551dd733b7653e51ff2c88fb2042113ccbbcaaa00d9ba4617f851839a") &&
-           hash_ok(image+0x00d91190,348,"31eb5a540d4ae40bf34df612be3f7ddfc0abf06b29463679816b63bfa562c353") &&
-           hash_ok(image+0x00d91da0,416,"177f27fde91b797aecff49ddb765deeb6d4322ce583b8c1a6adc5ecb095333ee") &&
-           hash_ok(image+0x00d91f40,456,"9e1a5a2022e086599ebf50b25288ffa148be99899193e92715540a0d34f9365f") &&
-           hash_ok(image+0x00d92110,459,"c8af22f868f60fd51b567340d02fd8efb56b9ee150ad071559611209694eecc7") &&
-           hash_ok(image+0x00d47ac0,1676,"b6ca142e4a9713bdd14f9f9676bdc1621b6185186d0aec7572d0cf7e014ca396") &&
-           hash_ok(image+0x00e95fb0,2048,"c72b49324fed4c46ad78a1b40c100ec7c710e9ae636e6f5cfe6ccd19d258e20d") &&
-           hash_ok(image+0x00e5d380,214,"ef39acf755eaecacd63bb4b33fe48ad93094952929135412787ef0efe0b3b4b4") &&
-           hash_ok(image+0x01197fe0,224,"51bfe36495c5f64db4c3c10acd96d19dd5248d0d60f271e12aa3d4829a9e1f28") &&
-           hash_ok(image+0x01197970,1635,"9c1b408beba4208821aa973fc2d1e729389872624a533e0105766e0cab09fe9b") &&
-           hash_ok(image+0x01191740,803,"2ecbd9c56befa11cf670f1604baf597ae88bab365a6b08503ee9b85354495e77") &&
-           hash_ok(image+0x01195570,7923,"a47386260e080a19a66783454404db0cc484661dee90e3cf87d457f2635bcfa6") &&
-           hash_ok(image+0x01191a70,941,"a3d1059fef01c6285b77a152b45a8df15ff2f9e6c8ad4c12b24e1653805d2477") &&
-           hash_ok(image+0x01197470,1273,"eb6d80c0f88b9b8644bea274bc5ed74a1ea34c8e9ce7956e38326318f9c8d8b5") &&
-           hash_ok(image+0x011980c0,1067,"91a96969ce261f97e9c86da0b121d62b1f357d5366a4c70514cf494a2e1aa4d4") &&
-           hash_ok(image+0x00ec7200,10109,"bff420d07fb655ff195560b395af5decc0ab5b2ecf9691481e578eb3282eb796") &&
-           hash_ok(image+0x007e8bc0,667,"b43214a22c64011894baecf9da07b63500d8e4fbb35bfed141f057b7a070227a");
+    return hash_ok(X4P(0x004500a0),730,"9c05b270f67d60de38a00713724c8e6cce9e2934692151be662e878d62b883d9") &&
+           hash_ok(X4P(0x00d83550),787,"e97ff648019827beca69d4b62e3411c90d59f846d6eae31a1c4209477c1a70df") &&
+           hash_ok(X4P(0x00d84c20),1244,"be54c529ecbce01377450ef1c583fe747c80399bac1b226fd9d58ce41f973a17") &&
+           hash_ok(X4P(0x00d895a0),666,"1cc04226f205a1c9bf2c47cb42b84ed3bfbd8a78aab05e31e37fd77e286f12d9") &&
+           hash_ok(X4P(0x00d8fb60),3271,"56a5a8448725204bc198db77afdeceb0bde31896453191eb9e09b65acbf0dab9") &&
+           hash_ok(X4P(0x00d95180),7221,"c55c35cea23632e2ab86e60c68f3222b7cab0160a788e662d67cde1309e63d33") &&
+           hash_ok(X4P(0x00d93440),4657,"b6342c28509fe6964c27cea83c31e82867b38b5e20634afafb93d0d38bb4e5af") &&
+           hash_ok(X4P(0x00d94700),2686,"96e1a1dd1cc86844faf8f85332cf964f19a9c8178ca6aca04e61c257156b4590") &&
+           hash_ok(X4P(0x00d924d0),3221,"63cf643f55130eb8c05098e93155fd88b2d42a36a1cbba73c96ce6fd27343403") &&
+           hash_ok(X4P(0x00d96dc0),2922,"04fb88198f59a34b15cf8f855b66ffdfbd13d65888f7a314ef22118f8a2443f1") &&
+           hash_ok(X4P(0x00d90ed0),348,"54fa81b9fb10251ceb63225ad042db51621a44d538d5754ef430bbfcb9d764ac") &&
+           hash_ok(X4P(0x00d91030),345,"47cfdca551dd733b7653e51ff2c88fb2042113ccbbcaaa00d9ba4617f851839a") &&
+           hash_ok(X4P(0x00d91190),348,"31eb5a540d4ae40bf34df612be3f7ddfc0abf06b29463679816b63bfa562c353") &&
+           hash_ok(X4P(0x00d91da0),416,"177f27fde91b797aecff49ddb765deeb6d4322ce583b8c1a6adc5ecb095333ee") &&
+           hash_ok(X4P(0x00d91f40),456,"9e1a5a2022e086599ebf50b25288ffa148be99899193e92715540a0d34f9365f") &&
+           hash_ok(X4P(0x00d92110),459,"c8af22f868f60fd51b567340d02fd8efb56b9ee150ad071559611209694eecc7") &&
+           hash_ok(X4P(0x00d47ac0),1676,"b6ca142e4a9713bdd14f9f9676bdc1621b6185186d0aec7572d0cf7e014ca396") &&
+           hash_ok(X4P(0x00e95fb0),2048,"c72b49324fed4c46ad78a1b40c100ec7c710e9ae636e6f5cfe6ccd19d258e20d") &&
+           hash_ok(X4P(0x00e5d380),214,"ef39acf755eaecacd63bb4b33fe48ad93094952929135412787ef0efe0b3b4b4") &&
+           hash_ok(X4P(0x01197fe0),224,"51bfe36495c5f64db4c3c10acd96d19dd5248d0d60f271e12aa3d4829a9e1f28") &&
+           hash_ok(X4P(0x01197970),1635,"9c1b408beba4208821aa973fc2d1e729389872624a533e0105766e0cab09fe9b") &&
+           hash_ok(X4P(0x01191740),803,"2ecbd9c56befa11cf670f1604baf597ae88bab365a6b08503ee9b85354495e77") &&
+           hash_ok(X4P(0x01195570),7923,"a47386260e080a19a66783454404db0cc484661dee90e3cf87d457f2635bcfa6") &&
+           hash_ok(X4P(0x01191a70),941,"a3d1059fef01c6285b77a152b45a8df15ff2f9e6c8ad4c12b24e1653805d2477") &&
+           hash_ok(X4P(0x01197470),1273,"eb6d80c0f88b9b8644bea274bc5ed74a1ea34c8e9ce7956e38326318f9c8d8b5") &&
+           hash_ok(X4P(0x011980c0),1067,"91a96969ce261f97e9c86da0b121d62b1f357d5366a4c70514cf494a2e1aa4d4") &&
+           hash_ok(X4P(0x00ec7200),10109,"bff420d07fb655ff195560b395af5decc0ab5b2ecf9691481e578eb3282eb796") &&
+           hash_ok(X4P(0x007e8bc0),667,"b43214a22c64011894baecf9da07b63500d8e4fbb35bfed141f057b7a070227a");
 }

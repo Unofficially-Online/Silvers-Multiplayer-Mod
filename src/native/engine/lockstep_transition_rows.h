@@ -45,9 +45,9 @@ static volatile LONG trr_ordinal;
 static trr_row_t trr_ring[TRR_RING];
 static trr_fn trr_original_override; /* tests only; NULL runs TransitionEvent::Dispatch */
 static const char *trr_stage="idle";
-static int trr_pins(void) {return hash_ok(image+TRR_DISPATCH,TRR_DISPATCH_SIZE,TRR_DISPATCH_SHA);}
+static int trr_pins(void) {return hash_ok(X4P(TRR_DISPATCH),TRR_DISPATCH_SIZE,TRR_DISPATCH_SHA);}
 static void trr_dispatch(void *event,void *listener,void *arg,double time);
-static int trr_owned(void) {return !trr_installed || *(void*volatile*)(image+TRR_ENTRY)==(void*)trr_dispatch;}
+static int trr_owned(void) {return !trr_installed || *(void*volatile*)(X4P(TRR_ENTRY))==(void*)trr_dispatch;}
 /* tls: the calling thread's TLS block (slot 0), NULL when unset. */
 static void trr_run(trr_fn original,const unsigned char *tls,void *event,void *listener,void *arg,double time) {
     InterlockedIncrement64(&trr_calls);
@@ -58,8 +58,8 @@ static void trr_run(trr_fn original,const unsigned char *tls,void *event,void *l
         uint64_t runtime=0;unsigned klass=WORLD_KEY_NONE;void *vtable=NULL;
         if(listener && read_local((unsigned char*)listener+8,&runtime,8) && runtime) r.gate=world_identity_key(runtime,&klass);
         r.gate_klass=(uint8_t)klass;
-        if(listener && read_local(listener,&vtable,8)) r.gate_class=(unsigned char*)vtable>=image && (unsigned char*)vtable<image+0x6fa9000?
-            (uint32_t)((unsigned char*)vtable-image):0xffffffffu;
+        if(listener && read_local(listener,&vtable,8)) r.gate_class=(unsigned char*)vtable>=image && (unsigned char*)vtable<X4P(0x6fa9000)?
+            (uint32_t)(X4R((unsigned char*)vtable)):0xffffffffu;
         runtime=0;klass=WORLD_KEY_NONE;
         if(event && read_local((unsigned char*)event+0x18,&runtime,8) && runtime) r.object=world_identity_key(runtime,&klass);
         r.object_klass=(uint8_t)klass;
@@ -73,7 +73,7 @@ static void trr_run(trr_fn original,const unsigned char *tls,void *event,void *l
 /* noinline keeps the TEB read out of the caller. */
 static __attribute__((noinline)) void trr_dispatch(void *event,void *listener,void *arg,double time) {
     void **tls=*(void***)((unsigned char*)NtCurrentTeb()+0x58);
-    trr_run(trr_original_override?trr_original_override:(trr_fn)(image+TRR_DISPATCH),tls?(const unsigned char*)tls[0]:NULL,event,listener,arg,time);
+    trr_run(trr_original_override?trr_original_override:(trr_fn)(X4P(TRR_DISPATCH)),tls?(const unsigned char*)tls[0]:NULL,event,listener,arg,time);
 }
 /* Before the first admitted frame, on the MoveWorker; needs the world identities. */
 static int trr_arm(void) {
@@ -83,7 +83,7 @@ static int trr_arm(void) {
     if(!trr_pins()) {trr_stage="pins";return 0;}
     trr_calls=trr_rows=trr_failures=0;trr_tick=UINT64_MAX;trr_ordinal=0;
     InterlockedExchange(&trr_active,1);
-    if(!script_rng_slot_swap(TRR_ENTRY,image+TRR_DISPATCH,(void*)trr_dispatch)) {InterlockedExchange(&trr_active,0);trr_stage="entry";return 0;}
+    if(!script_rng_slot_swap(TRR_ENTRY,X4P(TRR_DISPATCH),(void*)trr_dispatch)) {InterlockedExchange(&trr_active,0);trr_stage="entry";return 0;}
     trr_installed=1;trr_restored=0;trr_stage="armed";return 1;
 }
 /* Main-thread tick check; any failure stops the gate with reason 145. */
@@ -96,7 +96,7 @@ static int trr_check(void) {
 static void trr_restore(void) {
     InterlockedExchange(&trr_active,0);
     if(!trr_installed) return;
-    if(!script_rng_slot_swap(TRR_ENTRY,(void*)trr_dispatch,image+TRR_DISPATCH)) return; /* a foreign value stays */
+    if(!script_rng_slot_swap(TRR_ENTRY,(void*)trr_dispatch,X4P(TRR_DISPATCH))) return; /* a foreign value stays */
     trr_installed=0;trr_restored=1;
 }
 static char trr_klass_char(uint8_t klass) {return klass==WORLD_KEY_CREATED?'c':klass==WORLD_KEY_SAVED?'s':'-';}

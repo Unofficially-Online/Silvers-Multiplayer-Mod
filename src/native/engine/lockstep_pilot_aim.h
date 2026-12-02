@@ -296,7 +296,7 @@ static int paim_pins(void) {
     if(!paim_pins_checked) {
         paim_pins_checked=1;
         for(unsigned i=0;i<sizeof(paim_pins_list)/sizeof(*paim_pins_list);i++)
-            if(!hash_ok(image+paim_pins_list[i].rva,paim_pins_list[i].size,paim_pins_list[i].sha)) paim_pins_checked=-1;
+            if(!hash_ok(X4P(paim_pins_list[i].rva),paim_pins_list[i].size,paim_pins_list[i].sha)) paim_pins_checked=-1;
         if(!pfire_pins() || !pstk_fn.transform) paim_pins_checked=-1;
     }
     return paim_pins_checked>0;
@@ -309,7 +309,7 @@ static int paim_assist_rule(uint32_t mode,uint32_t other,unsigned char steering)
 static int paim_assist_wanted(unsigned char steering) {
     uint32_t mode=0,other=0;
     if(paim_assist_override) return paim_assist_override>0;
-    if(!read_local(pnat_base+PAIM_ASSIST_MODE,&mode,4) || !read_local(pnat_base+PAIM_ASSIST_OTHER,&other,4)) return 0;
+    if(!read_local(X4B(pnat_base,PAIM_ASSIST_MODE),&mode,4) || !read_local(X4B(pnat_base,PAIM_ASSIST_OTHER),&other,4)) return 0;
     return paim_assist_rule(mode,other,steering);
 }
 static unsigned char *paim_gun_at(const void *controller,unsigned *slot,unsigned *index) {
@@ -325,7 +325,7 @@ static int paim_lease_of(const void *controller,unsigned *slot) {return paim_gun
 /* The config X4's aim reads (*0x6cf1538): the cone's cosine and the lock's minimum distance. */
 static int paim_config(float *cone,float *min_distance) {
     unsigned char *config=NULL;
-    if(!read_local(pnat_base+PAIM_RANGE_SCALE,&config,8) || !config || !read_local(config+PAIM_CONE,cone,4) ||
+    if(!read_local(X4B(pnat_base,PAIM_RANGE_SCALE),&config,8) || !config || !read_local(config+PAIM_CONE,cone,4) ||
        !read_local(config+PAIM_MIN_DISTANCE,min_distance,4) || !isfinite(*cone) || !isfinite(*min_distance)) {
         if(!paim_quiet) InterlockedIncrement64(&paim_config_unread);
         return 0;
@@ -338,7 +338,7 @@ static int paim_in_range(unsigned char *target,unsigned char *gun) {
     unsigned char *vtable=NULL,*scale=NULL;paim_range_fn range=NULL;float factor=0.0f;double now=0.0;
     if(paim_range_override) return paim_range_override>0;
     if(!gun || !paim_fn.distance || !read_local(gun,&vtable,8) || !vtable || !read_local(vtable+PAIM_RANGE_SLOT,&range,8) || !range ||
-       !read_local(pnat_base+PAIM_RANGE_SCALE,&scale,8) || !scale || !read_local(scale+0x190,&factor,4) || !pfire_now(&now)) return 0;
+       !read_local(X4B(pnat_base,PAIM_RANGE_SCALE),&scale,8) || !scale || !read_local(scale+0x190,&factor,4) || !pfire_now(&now)) return 0;
     const float distance2=paim_fn.distance(target,gun,NULL,now,1);
     const float reach=range(gun,0)*factor;
     if(!paim_quiet) {paim_last_distance2=distance2;paim_last_reach=reach;}
@@ -469,7 +469,7 @@ static void **paim_target_get(void *controller,void **out,void *weapon) {
  * just answered true; X4's answer (slot 17's: none) at every other call. */
 static void **paim_via_answer(void *controller,void **out,void *weapon,uintptr_t from) {
     InterlockedIncrement64(&paim_via_calls);
-    if(controller && out && controller==paim_turn_for && from==(uintptr_t)(image+PAIM_TURN_RETURN) && GetCurrentThreadId()==ui_thread) {
+    if(controller && out && controller==paim_turn_for && from==(uintptr_t)(X4P(PAIM_TURN_RETURN)) && GetCurrentThreadId()==ui_thread) {
         void *target=paim_turn_target;paim_turn_for=NULL;paim_turn_target=NULL;
         if(target) {*out=target;InterlockedIncrement64(&paim_via_answers);return out;}
     }
@@ -530,9 +530,9 @@ static float paim_gun_range(void *gun) {
 /* Slot 16: yes for this client's own gun inside X4's dot predicate, and for a leased gun at the HUD's lead marker. */
 static unsigned char paim_player_answer(void *controller,uintptr_t from) {
     if(controller && GetCurrentThreadId()==ui_thread) {
-        if(controller==paim_dot_for && from==(uintptr_t)(image+PAIM_DOT_ASK_RETURN)) return 1;
+        if(controller==paim_dot_for && from==(uintptr_t)(X4P(PAIM_DOT_ASK_RETURN))) return 1;
         unsigned slot=0;
-        if(from==(uintptr_t)(image+PAIM_HUD_LEAD_RETURN) && paim_armed && paim_lease_of(controller,&slot)) {
+        if(from==(uintptr_t)(X4P(PAIM_HUD_LEAD_RETURN)) && paim_armed && paim_lease_of(controller,&slot)) {
             InterlockedIncrement64(&paim_hud_leads);return 1;
         }
     }
@@ -544,8 +544,8 @@ __attribute__((noinline)) static unsigned char paim_player_get(void *controller)
 /* Slots 13 (target_distance) and 11 at the dot's place and colour for this client's own gun; X4's 1 m elsewhere. */
 static float paim_distance_answer(void *controller,int target_distance,uintptr_t from) {
     unsigned char *gun=NULL;
-    const int site=target_distance?from==(uintptr_t)(image+PAIM_DOT_TARGET_RETURN) || from==(uintptr_t)(image+PAIM_DOT_COLOUR_RETURN):
-                                   from==(uintptr_t)(image+PAIM_DOT_REACH_RETURN);
+    const int site=target_distance?from==(uintptr_t)(X4P(PAIM_DOT_TARGET_RETURN)) || from==(uintptr_t)(X4P(PAIM_DOT_COLOUR_RETURN)):
+                                   from==(uintptr_t)(X4P(PAIM_DOT_REACH_RETURN));
     if(!site || GetCurrentThreadId()!=ui_thread || !(gun=paim_own_gun(controller)))
         return (target_distance?paim_distance_original:paim_reach_original)(controller);
     InterlockedIncrement64(&paim_dot_distances);
@@ -563,7 +563,7 @@ __attribute__((noinline)) static float paim_target_distance_get(void *controller
 }
 /* U::Weapon +0x2088 asked by the render for this client's own leased gun: X4's predicate with slot 16's yes. */
 static unsigned char paim_dot_answer(void *weapon,uintptr_t from) {
-    if(weapon && (from==(uintptr_t)(image+PAIM_DOT_RENDER) || from==(uintptr_t)(image+PAIM_DOT_RENDER2))) {
+    if(weapon && (from==(uintptr_t)(X4P(PAIM_DOT_RENDER)) || from==(uintptr_t)(X4P(PAIM_DOT_RENDER2)))) {
         unsigned char *controller=NULL;
         if(GetCurrentThreadId()!=ui_thread) InterlockedIncrement64(&paim_dot_elsewhere);
         else if(read_local((unsigned char*)weapon+PFIRE_CONTROLLER,&controller,8) && controller && paim_own_gun(controller)==weapon) {
@@ -713,7 +713,7 @@ static int paim_take(unsigned slot,float aim[3],unsigned char *steer) {
     const int ok=pstk_aim_sample(aim,steer);
     if(resumed) pres_pause();
     if(!ok) {InterlockedIncrement64(&paim_sample_failures);return 0;}
-    const paim_manual_fn manual=paim_manual_override?paim_manual_override:(paim_manual_fn)(void*)(image+PAIM_MANUAL);
+    const paim_manual_fn manual=paim_manual_override?paim_manual_override:(paim_manual_fn)(void*)(X4P(PAIM_MANUAL));
     if(manual(NULL)) {*steer|=PAIM_STEER_MANUAL;InterlockedIncrement64(&paim_manual_samples);}
     if(paim_assist_wanted(*steer&1u)) {*steer|=PAIM_STEER_ASSIST;InterlockedIncrement64(&paim_assist_samples);}
     paimp_note_sample(slot,aim,*steer);   /* as sampled: the presentation shows it now, the record carries it pilot_delay ticks */
@@ -721,32 +721,32 @@ static int paim_take(unsigned slot,float aim[3],unsigned char *steer) {
     InterlockedIncrement64(&paim_samples);
     return 1;
 }
-static void **paim_entry(unsigned i) {return (void**)(pnat_base+paim_entries[i].vtable+paim_entries[i].slot);}
+static void **paim_entry(unsigned i) {return (void**)(X4B(pnat_base,paim_entries[i].vtable)+paim_entries[i].slot);}
 static void paim_uninstall(void) {
     for(unsigned i=0;i<PAIM_ENTRIES;i++)
-        if(paim_entry_installed[i] && pnat_swap8(paim_entry(i),paim_entries[i].ours,(void*)(image+paim_entries[i].target),1)) paim_entry_installed[i]=0;
+        if(paim_entry_installed[i] && pnat_swap8(paim_entry(i),paim_entries[i].ours,(void*)(X4P(paim_entries[i].target)),1)) paim_entry_installed[i]=0;
 }
 static int paim_arm(int assist) {
     if(paim_armed) return (assist!=0)==paim_assist_on;
     if(GetCurrentThreadId()!=ui_thread) {paim_why="thread";return 0;}
     if(!pfire_armed || pfire_mode!=PFIRE_RECORD) {paim_why="fire_record";return 0;}
     if(!paim_pins()) {paim_why="pins";return 0;}
-    paim_manual_original=(paim_manual_fn)(void*)(image+PAIM_NOT_MANUAL);
-    paim_lock_original=(paim_manual_fn)(void*)(image+PAIM_NOT_MANUAL);
-    paim_target_original=(paim_target_fn)(void*)(image+PAIM_NO_TARGET);
-    paim_via_original=(paim_target_fn)(void*)(image+PAIM_TARGET_VIA);
-    paim_player_original=(paim_manual_fn)(void*)(image+PAIM_NOT_MANUAL);
-    paim_reach_original=(paim_float_fn)(void*)(image+PAIM_ONE);
-    paim_distance_original=(paim_float_fn)(void*)(image+PAIM_ONE);
-    paim_dot_original=(paim_manual_fn)(void*)(image+PAIM_DOT_ASKED);
-    paim_original=(pstk_aim_fn)(void*)(image+PAIM_MINDLESS_AIM);
-    paim_fn.point=(const float*(*)(void*,void*))(void*)(image+PAIM_AIM_POINT);
-    paim_fn.class_of=(unsigned char*(*)(void*))(void*)(image+PAIM_CLASS_OF);
-    paim_fn.macro_of=(unsigned char*(*)(void*))(void*)(image+PAIM_MACRO_OF);
-    paim_fn.distance=(paim_distance_fn)(void*)(image+PAIM_DISTANCE);
+    paim_manual_original=(paim_manual_fn)(void*)(X4P(PAIM_NOT_MANUAL));
+    paim_lock_original=(paim_manual_fn)(void*)(X4P(PAIM_NOT_MANUAL));
+    paim_target_original=(paim_target_fn)(void*)(X4P(PAIM_NO_TARGET));
+    paim_via_original=(paim_target_fn)(void*)(X4P(PAIM_TARGET_VIA));
+    paim_player_original=(paim_manual_fn)(void*)(X4P(PAIM_NOT_MANUAL));
+    paim_reach_original=(paim_float_fn)(void*)(X4P(PAIM_ONE));
+    paim_distance_original=(paim_float_fn)(void*)(X4P(PAIM_ONE));
+    paim_dot_original=(paim_manual_fn)(void*)(X4P(PAIM_DOT_ASKED));
+    paim_original=(pstk_aim_fn)(void*)(X4P(PAIM_MINDLESS_AIM));
+    paim_fn.point=(const float*(*)(void*,void*))(void*)(X4P(PAIM_AIM_POINT));
+    paim_fn.class_of=(unsigned char*(*)(void*))(void*)(X4P(PAIM_CLASS_OF));
+    paim_fn.macro_of=(unsigned char*(*)(void*))(void*)(X4P(PAIM_MACRO_OF));
+    paim_fn.distance=(paim_distance_fn)(void*)(X4P(PAIM_DISTANCE));
     memset(paim_locks,0,sizeof(paim_locks));paim_track_last.tick=0;
     for(unsigned i=0;i<PAIM_ENTRIES;i++) {
-        if(!pnat_swap8(paim_entry(i),(void*)(image+paim_entries[i].target),paim_entries[i].ours,1)) {paim_uninstall();paim_why=paim_entries[i].why;return 0;}
+        if(!pnat_swap8(paim_entry(i),(void*)(X4P(paim_entries[i].target)),paim_entries[i].ours,1)) {paim_uninstall();paim_why=paim_entries[i].why;return 0;}
         paim_entry_installed[i]=1;
     }
     paim_assist_on=assist!=0;paim_armed=1;paim_why="armed";return 1;

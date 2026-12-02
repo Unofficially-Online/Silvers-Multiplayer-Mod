@@ -156,12 +156,12 @@ static __attribute__((noinline)) uint64_t oc_pick(uint32_t site,void *a,void *b,
         if(moved) ++oc_moved;
         if(oc_in_window()) oc_note(site,before,shown,moved);
     }
-    oc_fn fn=oc_native?oc_native:(oc_fn)(void *)(image+OC_TARGET);
+    oc_fn fn=oc_native?oc_native:(oc_fn)(void *)(X4P(OC_TARGET));
     return fn(a,b,c,d,e,f,g,h);
 }
 static uint64_t oc_pick_entry(void *a,void *b,void *c,void *d,void *e,void *f,void *g,void *h) {
     uintptr_t back=(uintptr_t)__builtin_return_address(0);
-    uint32_t site=back>=(uintptr_t)image+5 && back<(uintptr_t)image+0x6fa9000?(uint32_t)(back-(uintptr_t)image-5):0;
+    uint32_t site=back>=(uintptr_t)X4P(5) && back<(uintptr_t)X4P(0x6fa9000)?(uint32_t)(X4R(back)-5):0;
     return oc_pick(site,a,b,c,d,e,f,g,h);
 }
 static void oc_write_pick_stub(unsigned char *p) {
@@ -178,17 +178,17 @@ static void oc_write_less_stub(unsigned char *p,const void *back) {
     p[n++]=0xff;p[n++]=0x25;d=(int32_t)(0x38-(n+4));memcpy(p+n,&d,4);n+=4; /* jmp [rip] -> +0x38 */
     memcpy(p+0x30,&entry,8);memcpy(p+0x38,&back,8);
 }
-static int32_t oc_pick_rel(unsigned i,const void *target) {return (int32_t)((intptr_t)target-(intptr_t)(image+oc_picks[i].site+5));}
-static int32_t oc_less_rel(void) {return (int32_t)((intptr_t)(oc_page+OC_STUB_LESS)-(intptr_t)(image+OC_LESS_SITE+5));}
+static int32_t oc_pick_rel(unsigned i,const void *target) {return (int32_t)((intptr_t)target-(intptr_t)(X4P(oc_picks[i].site)+5));}
+static int32_t oc_less_rel(void) {return (int32_t)((intptr_t)(oc_page+OC_STUB_LESS)-(intptr_t)(X4P(OC_LESS_SITE)+5));}
 static int oc_pick_state(unsigned i) {
-    unsigned char now[5];if(!read_local(image+oc_picks[i].site,now,5) || now[0]!=0xe8) return -1;
+    unsigned char now[5];if(!read_local(X4P(oc_picks[i].site),now,5) || now[0]!=0xe8) return -1;
     int32_t d;memcpy(&d,now+1,4);
-    if(d==oc_pick_rel(i,image+OC_TARGET)) return 0;
+    if(d==oc_pick_rel(i,X4P(OC_TARGET))) return 0;
     if(oc_page && d==oc_pick_rel(i,oc_page+OC_STUB_PICK)) return 1;
     return -1;
 }
 static int oc_less_state(void) {
-    unsigned char now[OC_LESS_SIZE];if(!read_local(image+OC_LESS_SITE,now,sizeof(now))) return -1;
+    unsigned char now[OC_LESS_SIZE];if(!read_local(X4P(OC_LESS_SITE),now,sizeof(now))) return -1;
     if(!memcmp(now,oc_less_orig,sizeof(now))) return 0;
     if(oc_page && now[0]==0xe9 && !memcmp(now+5,oc_less_orig+5,OC_LESS_SIZE-5)) {int32_t d;memcpy(&d,now+1,4);if(d==oc_less_rel()) return 1;}
     return -1;
@@ -196,22 +196,22 @@ static int oc_less_state(void) {
 static int oc_pins(void) {
     for(unsigned i=0;i<OC_PICKS;i++) {
         unsigned char copy[0x20];
-        if(oc_pick_state(i)<0 || !read_local(image+oc_picks[i].site-0x10,copy,sizeof(copy))) return 0;
-        int32_t d=oc_pick_rel(i,image+OC_TARGET);memcpy(copy+0x11,&d,4);
+        if(oc_pick_state(i)<0 || !read_local(X4P(oc_picks[i].site)-0x10,copy,sizeof(copy))) return 0;
+        int32_t d=oc_pick_rel(i,X4P(OC_TARGET));memcpy(copy+0x11,&d,4);
         if(!hash_ok(copy,sizeof(copy),oc_picks[i].sha)) return 0;
     }
     return oc_less_state()>=0 && hash_ok(oc_less_orig,OC_LESS_SIZE,OC_LESS_SHA);
 }
 static unsigned char *oc_alloc_page(void) {
-    uintptr_t at=(uintptr_t)(image+0x800000u)&~(uintptr_t)65535;
+    uintptr_t at=(uintptr_t)(X4P(0x800000u))&~(uintptr_t)65535;
     for(uintptr_t distance=65536;distance<0x70000000;distance+=65536)
         for(int sign=-1;sign<=1;sign+=2) {
             uintptr_t candidate=sign<0?at-distance:at+distance;
             unsigned char *p=VirtualAlloc((void*)candidate,0x1000,MEM_RESERVE|MEM_COMMIT,PAGE_READWRITE);
             if(!p) continue;
             int ok=1;
-            for(unsigned i=0;i<OC_PICKS && ok;i++) {intptr_t d=(intptr_t)p-(intptr_t)(image+oc_picks[i].site+5);ok=d>INT32_MIN+0x1000 && d<INT32_MAX-0x1000;}
-            {intptr_t d=(intptr_t)p-(intptr_t)(image+OC_LESS_SITE+5);ok=ok && d>INT32_MIN+0x1000 && d<INT32_MAX-0x1000;}
+            for(unsigned i=0;i<OC_PICKS && ok;i++) {intptr_t d=(intptr_t)p-(intptr_t)(X4P(oc_picks[i].site)+5);ok=d>INT32_MIN+0x1000 && d<INT32_MAX-0x1000;}
+            {intptr_t d=(intptr_t)p-(intptr_t)(X4P(OC_LESS_SITE)+5);ok=ok && d>INT32_MIN+0x1000 && d<INT32_MAX-0x1000;}
             if(ok) return p;
             VirtualFree(p,0,MEM_RELEASE);
         }
@@ -223,9 +223,9 @@ static int oc_pick_cas(unsigned i,int32_t expected,int32_t value) {
 static void oc_restore(void) {
     if(!oc_installed) return;
     for(unsigned i=0;i<OC_PICKS;i++)
-        if((oc_done>>i)&1u && oc_pick_state(i)==1 && oc_pick_cas(i,oc_pick_rel(i,oc_page+OC_STUB_PICK),oc_pick_rel(i,image+OC_TARGET))) oc_done&=~(1u<<i);
+        if((oc_done>>i)&1u && oc_pick_state(i)==1 && oc_pick_cas(i,oc_pick_rel(i,oc_page+OC_STUB_PICK),oc_pick_rel(i,X4P(OC_TARGET)))) oc_done&=~(1u<<i);
     if((oc_done>>OC_PICKS)&1u && oc_less_state()==1) {
-        unsigned char now[5];memcpy(now,image+OC_LESS_SITE,5);
+        unsigned char now[5];memcpy(now,X4P(OC_LESS_SITE),5);
         if(view_cas_bytes(OC_LESS_SITE,now,oc_less_orig,5)) oc_done&=~(1u<<OC_PICKS);
     }
     if(!oc_done) {oc_installed=0;oc_restored=1;oc_mode=OC_OFF;}
@@ -235,7 +235,7 @@ static int oc_window(uint64_t from,uint64_t to) {
     if(to && (from<1 || to<from || to-from>600)) {oc_stage="window";return 0;}
     oc_from=from;oc_to=to;return 1;
 }
-static void oc_write_code(void) {oc_write_pick_stub(oc_page+OC_STUB_PICK);oc_write_less_stub(oc_page+OC_STUB_LESS,image+OC_LESS_BACK);}
+static void oc_write_code(void) {oc_write_pick_stub(oc_page+OC_STUB_PICK);oc_write_less_stub(oc_page+OC_STUB_LESS,X4P(OC_LESS_BACK));}
 /* The less stub's unwind entry (lockstep_unwind.h): in the sort's frame (jumped to from 0xcca8bf), sub rsp,0x20 after its moves. */
 static int oc_unwind(void) {
     static const unwind_op_t ops[1]={UNWIND_ALLOC(10,0x20)};
@@ -259,7 +259,7 @@ static int oc_arm(int mode) {
     oc_picks_seen=oc_moved=oc_less_ware=oc_less_macro=oc_inverted_ware=oc_inverted_macro=0;oc_rows=0;oc_failures=0;oc_restored=0;
     oc_mode=mode;oc_installed=1;
     for(unsigned i=0;i<OC_PICKS;i++) {
-        if(!oc_pick_cas(i,oc_pick_rel(i,image+OC_TARGET),oc_pick_rel(i,oc_page+OC_STUB_PICK))) {oc_stage="cas";oc_restore();oc_installed=0;oc_mode=OC_OFF;return 0;}
+        if(!oc_pick_cas(i,oc_pick_rel(i,X4P(OC_TARGET)),oc_pick_rel(i,oc_page+OC_STUB_PICK))) {oc_stage="cas";oc_restore();oc_installed=0;oc_mode=OC_OFF;return 0;}
         oc_done|=1u<<i;
     }
     unsigned char patch[5]={0xe9};int32_t d=oc_less_rel();memcpy(patch+1,&d,4);
@@ -271,7 +271,7 @@ static int oc_owned(void) {
     for(unsigned i=0;i<OC_PICKS;i++) if((oc_done>>i)&1u && oc_pick_state(i)!=1) return 0;
     if((oc_done>>OC_PICKS)&1u && oc_less_state()!=1) return 0;
     if(oc_done) {
-        unsigned char pick[14],less[0x40];oc_write_pick_stub(pick);oc_write_less_stub(less,image+OC_LESS_BACK);
+        unsigned char pick[14],less[0x40];oc_write_pick_stub(pick);oc_write_less_stub(less,X4P(OC_LESS_BACK));
         if(memcmp(oc_page+OC_STUB_PICK,pick,14) || memcmp(oc_page+OC_STUB_LESS,less,0x40)) return 0;
     }
     return 1;
@@ -377,8 +377,8 @@ static void ao_sample_map(unsigned when,unsigned kind,const unsigned char *map) 
 }
 static void ao_sample(unsigned when) {
     uint64_t macro=0,ware=0;
-    if(read_local(image+AO_MACRO_DB,&macro,8) && macro) ao_sample_map(when,0,(const unsigned char*)(uintptr_t)macro+AO_MACRO_MAP);
-    if(read_local(image+AO_WARE_DB,&ware,8) && ware) ao_sample_map(when,1,(const unsigned char*)(uintptr_t)ware+AO_WARE_MAP);
+    if(read_local(X4P(AO_MACRO_DB),&macro,8) && macro) ao_sample_map(when,0,(const unsigned char*)(uintptr_t)macro+AO_MACRO_MAP);
+    if(read_local(X4P(AO_WARE_DB),&ware,8) && ware) ao_sample_map(when,1,(const unsigned char*)(uintptr_t)ware+AO_WARE_MAP);
 }
 /* At arm, on the MoveWorker; the second sample comes from ao_on_tick. A rerun with the same tick is accepted. */
 static int ao_arm(uint64_t tick) {

@@ -49,7 +49,7 @@ static const char *bullet_cadence_stage="idle";
  * so the same check holds before the rewrite and (on a copy) after it. */
 static int bullet_cadence_block_ok(void) {
     unsigned char copy[BULLET_CADENCE_BLOCK_SIZE];uint16_t site;
-    if(!read_local(image+BULLET_CADENCE_BLOCK,copy,sizeof(copy))) return 0;
+    if(!read_local(X4P(BULLET_CADENCE_BLOCK),copy,sizeof(copy))) return 0;
     memcpy(&site,copy+(BULLET_CADENCE_SITE-BULLET_CADENCE_BLOCK),2);
     if(site!=BULLET_CADENCE_ORIGINAL && site!=BULLET_CADENCE_PATCHED) return 0;
     site=BULLET_CADENCE_ORIGINAL;memcpy(copy+(BULLET_CADENCE_SITE-BULLET_CADENCE_BLOCK),&site,2);
@@ -57,13 +57,13 @@ static int bullet_cadence_block_ok(void) {
 }
 static int bullet_cadence_pins(void) {
     /* Bullet::UpdateFlight's entry (the start of the tested hit-test path) and the scheduling block. */
-    return hash_ok(image+0xd4f240,32,"01ffd1932d8f63d8b118c69a668b24e20baf29b691ee3acbf4738ff52d8e29f1") && bullet_cadence_block_ok();
+    return hash_ok(X4P(0xd4f240),32,"01ffd1932d8f63d8b118c69a668b24e20baf29b691ee3acbf4738ff52d8e29f1") && bullet_cadence_block_ok();
 }
-static uint16_t bullet_cadence_site(void) {uint16_t v=0;read_local(image+BULLET_CADENCE_SITE,&v,2);return v;}
+static uint16_t bullet_cadence_site(void) {uint16_t v=0;read_local(X4P(BULLET_CADENCE_SITE),&v,2);return v;}
 static int bullet_cadence_swap(uint16_t expected,uint16_t value) {
-    DWORD old,ignored;if(!VirtualProtect(image+BULLET_CADENCE_SITE,2,PAGE_EXECUTE_READWRITE,&old)) return 0;
-    uint16_t actual=(uint16_t)InterlockedCompareExchange16((volatile SHORT*)(image+BULLET_CADENCE_SITE),(SHORT)value,(SHORT)expected);
-    VirtualProtect(image+BULLET_CADENCE_SITE,2,old,&ignored);FlushInstructionCache(GetCurrentProcess(),image+BULLET_CADENCE_SITE,2);
+    DWORD old,ignored;if(!VirtualProtect(X4P(BULLET_CADENCE_SITE),2,PAGE_EXECUTE_READWRITE,&old)) return 0;
+    uint16_t actual=(uint16_t)InterlockedCompareExchange16((volatile SHORT*)(X4P(BULLET_CADENCE_SITE)),(SHORT)value,(SHORT)expected);
+    VirtualProtect(X4P(BULLET_CADENCE_SITE),2,old,&ignored);FlushInstructionCache(GetCurrentProcess(),X4P(BULLET_CADENCE_SITE),2);
     return actual==expected;
 }
 static int bullet_cadence_foreign_module(void) {
@@ -146,12 +146,12 @@ static void bullet_cadence_restore(void) {
 static int bullet_cadence_camera(char *out,size_t capacity) {
     unsigned char *universe=NULL,*camera=NULL,*cutscene=NULL,*anchor=NULL,*cut_camera=NULL;
     uint32_t mode=0,alt=0,index=0;uint64_t anchor_id=0;
-    if(!read_local(image+0x3d198f8,&universe,8) || !universe || !read_local(universe+0x3d0,&camera,8) || !camera)
+    if(!read_local(X4P(0x3d198f8),&universe,8) || !universe || !read_local(universe+0x3d0,&camera,8) || !camera)
         return snprintf(out,capacity,"none");
-    if(read_local(image+BULLET_CADENCE_CUTSCENE,&cutscene,8) && cutscene) read_local(cutscene+0xb0,&cut_camera,8);
+    if(read_local(X4P(BULLET_CADENCE_CUTSCENE),&cutscene,8) && cutscene) read_local(cutscene+0xb0,&cut_camera,8);
     read_local(camera+0x868,&mode,4);
     if(read_local(camera+0x770,&anchor,8) && anchor) read_local(anchor+8,&anchor_id,8);
-    read_local(image+0x38f4eb4,&index,4);read_local(image+0x38f4ee0,&alt,4);
+    read_local(X4P(0x38f4eb4),&index,4);read_local(X4P(0x38f4ee0),&alt,4);
     int n=snprintf(out,capacity,"%u:%llx:%u:%u:%u",mode,(unsigned long long)anchor_id,cut_camera!=NULL,index,alt);
     for(unsigned i=0;i<2 && n>0 && (size_t)n<capacity;i++) {
         unsigned char *attached=NULL;uint64_t attached_id=0,count=UINT64_MAX;

@@ -48,9 +48,9 @@ static _Thread_local world_values_event *world_values_candidate_current;
 static int world_values_component_read(world_values_reader read,uintptr_t object,world_values_component *out) {
     memset(out,0,sizeof(*out));out->object=object;if(!object) return 1;
     uintptr_t type=0;uint64_t id=0;unsigned char valid=0;
-    if(object<0x10000||object>UINTPTR_MAX-0xd1||!read((void*)object,&type,8)||type<(uintptr_t)image||type>=(uintptr_t)(image+0x6fa9000)||
+    if(object<0x10000||object>UINTPTR_MAX-0xd1||!read((void*)object,&type,8)||type<(uintptr_t)image||type>=(uintptr_t)(X4P(0x6fa9000))||
        !read((void*)(object+8),&id,8)||!id||!read((void*)(object+0xd1),&valid,1)) return 0;
-    out->runtime=id;out->saved=world_identity_lookup(id);out->type=(unsigned)(type-(uintptr_t)image);out->valid=valid;
+    out->runtime=id;out->saved=world_identity_lookup(id);out->type=(unsigned)(X4R(type));out->valid=valid;
     return out->saved!=0;
 }
 static int world_values_component_stable(world_values_reader read,uintptr_t object,world_values_component *out) {
@@ -98,7 +98,7 @@ static int world_values_parent_same(world_action_event *parent) {
 }
 static unsigned world_values_parent_type(const world_action_event *parent) {
     if(!parent) return 0;const world_action_guard *g=&parent->before;
-    if(g->vtable==(uintptr_t)(image+0x2c0f3c8)&&g->action==(uintptr_t)(image+0xb87a30)) return 4;
+    if(g->vtable==(uintptr_t)(X4P(0x2c0f3c8))&&g->action==(uintptr_t)(X4P(0xb87a30))) return 4;
     return parent->stage>=1&&parent->stage<=3?parent->stage:0;
 }
 static int world_values_admit(void) {
@@ -114,7 +114,7 @@ static world_values_event *world_values_begin(unsigned kind,void *a,void *b,void
     if(index>=WORLD_VALUES_MAX) {InterlockedIncrement64(&world_values_dropped);return NULL;}
     world_values_event *e=&world_values_events[index];e->kind=kind;e->thread=GetCurrentThreadId();
     e->parent_action=(unsigned)(parent-world_action_events)+1;e->enter=InterlockedIncrement64(&world_values_sequence);
-    e->caller=caller>=(uintptr_t)image&&caller<(uintptr_t)(image+0x6fa9000)?caller-(uintptr_t)image:0;
+    e->caller=caller>=(uintptr_t)image&&caller<(uintptr_t)(X4P(0x6fa9000))?X4R(caller):0;
     e->arguments[0]=(uintptr_t)a;e->arguments[1]=(uintptr_t)b;e->arguments[2]=(uintptr_t)c;e->arguments[3]=(uintptr_t)d;
     if(!world_values_parent_same(parent)) e->errors|=WV_PARENT;
     if(!world_action_sample(tls,tls_reader,&e->rng_before,(void*)parent->before.exec,&e->pc_before,&e->flags_before)) e->errors|=WV_READ;

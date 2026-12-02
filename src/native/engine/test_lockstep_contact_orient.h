@@ -97,15 +97,15 @@ static void test_contact_orient_native_image(const char *path) {
     for(unsigned i=0;i<CORIENT_SITES;i++) assert(corient_state_of(i)==0);
     assert(corient_pins());
     /* each place's compare: the BodyIDs at +0x70 (or the pair's IDs at ProcessBodyPair) right where the jump goes */
-    assert(!memcmp(image+0x13d5ff2,"\x45\x3b\xc2\x73\x09",5) && !memcmp(image+0x13e1e41,"\x39\x41\x70\x73\x2c",5));
+    assert(!memcmp(X4P(0x13d5ff2),"\x45\x3b\xc2\x73\x09",5) && !memcmp(X4P(0x13e1e41),"\x39\x41\x70\x73\x2c",5));
     /* armed: five jumps into the page, owned, the pins still good; a changed byte in a block stops it; restored */
     stats.active=1;boot_mode=0;boot_phase=0;stats.issued=0;ui_thread=GetCurrentThreadId();world_identity_installed=1;
     assert(corient_arm(CORIENT_ON) && corient_installed && corient_mode==CORIENT_ON && corient_arm(CORIENT_ON) && !corient_arm(CORIENT_OBSERVE));
-    for(unsigned i=0;i<CORIENT_SITES;i++) assert(corient_state_of(i)==1 && image[corient_sites[i].rva]==0xe9);
+    for(unsigned i=0;i<CORIENT_SITES;i++) assert(corient_state_of(i)==1 && X4P(corient_sites[i].rva)[0]==0xe9);
     assert(corient_owned() && corient_pins() && corient_check());
     /* each stub's call unwinds as X4's own frame at its place, 0xc0 below it (lockstep_unwind.h) */
     for(unsigned i=0;i<CORIENT_SITES;i++) assert(test_unwind_stub_calls(corient_page+CORIENT_STUB*i,CORIENT_STUB,(void*)corient_cf,corient_sites[i].rva,0xc0)==1);
-    image[corient_sites[3].pin+2]^=1;assert(!corient_check() && !strcmp(corient_stage,"block_changed"));image[corient_sites[3].pin+2]^=1;
+    X4P(corient_sites[3].pin+2)[0]^=1;assert(!corient_check() && !strcmp(corient_stage,"block_changed"));X4P(corient_sites[3].pin+2)[0]^=1;
     corient_failures=0;assert(corient_check());
     corient_restore();
     assert(!corient_installed && corient_restored);

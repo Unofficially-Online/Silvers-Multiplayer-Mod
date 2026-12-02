@@ -76,7 +76,7 @@ static uint64_t join_ids_place(unsigned char *map,void *object,uint64_t saved) {
     if(next?(!q || rid_slot_used(map,next) || (uint32_t)*q!=slot):*(volatile uint32_t *)(map+RID_F_TAIL)!=slot) return 0;
     struct {unsigned char *bucket;uint32_t entry,pad;} ref={bucket,entry,0};
     const uint64_t id=join_ids_insert_native?join_ids_insert_native(map,object,slot,&ref):
-        ((join_ids_insert_fn)(void *)(image+JOIN_IDS_INSERT))(map,object,slot,&ref);
+        ((join_ids_insert_fn)(void *)(X4P(JOIN_IDS_INSERT)))(map,object,slot,&ref);
     memcpy((unsigned char *)object+8,&id,8);   /* as AssignNewID */
     return id;
 }
@@ -173,15 +173,15 @@ typedef uint32_t (*join_ids_int_fn)(void *node,uint32_t key,uint64_t fallback);
 #ifndef RID_OWN_PLATFORM
 static uint64_t join_cue_saved_native(void) {
     void *node=rid_frame_register(JOIN_IDS_CUE_IMPORT_RET,1);
-    return node?((join_ids_int_fn)(void *)(image+JOIN_IDS_INT_ATTRIBUTE))(node,(uint32_t)JOIN_IDS_KEY,0):0;
+    return node?((join_ids_int_fn)(void *)(X4P(JOIN_IDS_INT_ATTRIBUTE)))(node,(uint32_t)JOIN_IDS_KEY,0):0;
 }
 #else
 static uint64_t join_cue_saved_native(void) {return 0;}   /* the Linux gate: its own sites (not yet) */
 #endif
 static uint64_t (*join_cue_saved)(void)=join_cue_saved_native;   /* tests replace it */
 static int join_cue_ids_pins(void) {
-    return hash_ok(image+JOIN_IDS_CUE_IMPORT,131,"84c25647e0e24d45d501acbbaee9422b070de8bed50e0b09be0147912f36baf0") &&
-           hash_ok(image+JOIN_IDS_INT_ATTRIBUTE,118,"9d4f0736b1ef1a4c1e70683284d9ff0c8158080c25f3a2c9048e0ae19e3fbdb5");
+    return hash_ok(X4P(JOIN_IDS_CUE_IMPORT),131,"84c25647e0e24d45d501acbbaee9422b070de8bed50e0b09be0147912f36baf0") &&
+           hash_ok(X4P(JOIN_IDS_INT_ATTRIBUTE),118,"9d4f0736b1ef1a4c1e70683284d9ff0c8158080c25f3a2c9048e0ae19e3fbdb5");
 }
 static uint64_t join_cue_assign(void *object) {
     unsigned char *map=rid_map();const uint64_t saved=join_ids_placing;join_ids_placing=0;
@@ -206,25 +206,25 @@ static created_assign_fn join_ids_route(created_assign_fn shared,uint32_t caller
 /* A node about to be made into a saved object: its id attribute is this thread's pending ID. */
 static void join_ids_note(void *node,unsigned kind) {
     InterlockedIncrement64(kind==JOIN_IDS_COMPONENT?&join_ids_nodes:&join_ids_conns);
-    const void *fallback=image+JOIN_IDS_EMPTY;
+    const void *fallback=X4P(JOIN_IDS_EMPTY);
     const void *text=join_ids_attribute_native?join_ids_attribute_native(node,JOIN_IDS_KEY,fallback):
-        ((join_ids_attribute_fn)(void *)(image+JOIN_IDS_ATTRIBUTE))(node,JOIN_IDS_KEY,fallback);
+        ((join_ids_attribute_fn)(void *)(X4P(JOIN_IDS_ATTRIBUTE)))(node,JOIN_IDS_KEY,fallback);
     uint64_t saved=0;
     if(text && world_identity_parse((void *)text,&saved)) {join_ids_pending.saved=saved;join_ids_pending.kind=kind;}
     else {join_ids_pending.kind=JOIN_IDS_NONE;InterlockedIncrement64(&join_ids_noid);}
 }
 static __attribute__((noinline)) uint64_t join_ids_node_hook(void *node,uint64_t key,uint64_t a,uint64_t b) {
-    const uint64_t result=((join_ids_node_fn)(void *)(image+JOIN_IDS_NODE_ENTRY))(node,key,a,b);
+    const uint64_t result=((join_ids_node_fn)(void *)(X4P(JOIN_IDS_NODE_ENTRY)))(node,key,a,b);
     if(InterlockedCompareExchange(&join_ids_active,0,0)) {const DWORD error=GetLastError();join_ids_note(node,JOIN_IDS_COMPONENT);SetLastError(error);}
     return result;
 }
 static __attribute__((noinline)) const void *join_ids_conn_hook(void *node,uint64_t key,const void *fallback) {
-    const void *result=((join_ids_attribute_fn)(void *)(image+JOIN_IDS_ATTRIBUTE))(node,key,fallback);
+    const void *result=((join_ids_attribute_fn)(void *)(X4P(JOIN_IDS_ATTRIBUTE)))(node,key,fallback);
     if(InterlockedCompareExchange(&join_ids_active,0,0)) {const DWORD error=GetLastError();join_ids_note(node,JOIN_IDS_CONN);SetLastError(error);}
     return result;
 }
 static __attribute__((noinline)) void *join_ids_made_hook(void *a,void *b,void *c,void *d) {
-    void *result=((join_ids_made_fn)(void *)(image+JOIN_IDS_MADE_ENTRY))(a,b,c,d);
+    void *result=((join_ids_made_fn)(void *)(X4P(JOIN_IDS_MADE_ENTRY)))(a,b,c,d);
     join_ids_pending.kind=JOIN_IDS_NONE;return result;
 }
 /* The ID import of a saved object (world_identity_observe): its ID against the save's; whatever is still pending is dropped. */
@@ -253,7 +253,7 @@ static int join_ids_prepare(unsigned char *map,uint32_t want,void *block) {
     while(*(volatile uint32_t *)(map+RID_F_TAIL)<want) {
         const uint32_t free=*(volatile uint32_t *)(map+RID_F_FREE),tail=*(volatile uint32_t *)(map+RID_F_TAIL);
         *(volatile uint32_t *)(map+RID_F_FREE)=0;
-        const int appended=join_ids_ensure_native?join_ids_ensure_native(map)!=0:((join_ids_ensure_fn)(void *)(image+JOIN_IDS_ENSURE))(map)!=0;
+        const int appended=join_ids_ensure_native?join_ids_ensure_native(map)!=0:((join_ids_ensure_fn)(void *)(X4P(JOIN_IDS_ENSURE)))(map)!=0;
         const int ok=appended && *(volatile uint32_t *)(map+RID_F_TAIL)==tail+0x100000u && *(volatile uint32_t *)(map+RID_F_FREE)==0x100000u;
         *(volatile uint32_t *)(map+RID_F_FREE)=free+(ok?0x100000u:0u);
         if(!ok) return join_ids_fail("append");
@@ -268,14 +268,14 @@ static const unsigned join_ids_thunks[3]={JOIN_IDS_NODE_THUNK,JOIN_IDS_CONN_THUN
 static int32_t join_ids_original[3],join_ids_patched[3];
 static unsigned char join_ids_taken[3];
 static int join_ids_call_is(uint32_t site,uint32_t target) {
-    int32_t rel;return image[site]==0xe8 && (memcpy(&rel,image+site+1,4),(uint32_t)((int64_t)site+5+rel)==target);
+    int32_t rel;return X4P(site)[0]==0xe8 && (memcpy(&rel,X4P(site)+1,4),X4REL(site+5u,rel)==target);
 }
 static int join_ids_pins(void) {
-    return hash_ok(image+0x8e31fd,51,"64be49ff23405847ee437020a54898b8819c6ad6f4246b969fa9564dda859fc3") &&   /* the class switch's head */
-           hash_ok(image+0x8e566a,32,"0b261b64082f66243f6de359e3109cba4dd2a25a75e15a9995ce35a591a74649") &&   /* the component's ID import */
-           hash_ok(image+0x8e5728,104,"568e08e78ddb78a51d081aa50958affe8ed2a1d4c735e0897004871542adaaab") &&  /* the connection's */
-           hash_ok(image+JOIN_IDS_NODE_ENTRY,64,"6998bde5b7bc54ff63a794b7be9a27614ef582b767169c5324769d15f2459e80") &&
-           hash_ok(image+JOIN_IDS_ATTRIBUTE,64,"8465f9fb097ed4733d06851e4d26d3075c3611a352d9277840c87db4d9dececd") &&
+    return hash_ok(X4P(0x8e31fd),51,"64be49ff23405847ee437020a54898b8819c6ad6f4246b969fa9564dda859fc3") &&   /* the class switch's head */
+           hash_ok(X4P(0x8e566a),32,"0b261b64082f66243f6de359e3109cba4dd2a25a75e15a9995ce35a591a74649") &&   /* the component's ID import */
+           hash_ok(X4P(0x8e5728),104,"568e08e78ddb78a51d081aa50958affe8ed2a1d4c735e0897004871542adaaab") &&  /* the connection's */
+           hash_ok(X4P(JOIN_IDS_NODE_ENTRY),64,"6998bde5b7bc54ff63a794b7be9a27614ef582b767169c5324769d15f2459e80") &&
+           hash_ok(X4P(JOIN_IDS_ATTRIBUTE),64,"8465f9fb097ed4733d06851e4d26d3075c3611a352d9277840c87db4d9dececd") &&
            join_ids_call_is(JOIN_IDS_COMPONENT_A-5u,0xcc220u) && join_ids_call_is(JOIN_IDS_COMPONENT_B-5u,0xcc220u) &&
            join_ids_call_is(JOIN_IDS_CONNECTION-5u,0xcc220u);
 }

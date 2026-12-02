@@ -39,7 +39,7 @@ static int speech_time_route(void *self,void *audio) {
     if(GetCurrentThreadId()!=ui_thread) InterlockedIncrement64(&speech_time_foreign_thread);
     uint64_t entity=0,clock,ready;npc_speak_state state;unsigned char flags[3];
     if(!read_local((unsigned char*)self+8,&entity,8) || !npc_speak_read(self,&state) || !read_local((unsigned char*)self+0x90,flags,3) ||
-       !read_local(image+0x6b60e48,&clock,8) || !audio || !read_local((unsigned char*)audio+0x110,&ready,8)) {
+       !read_local(X4P(0x6b60e48),&clock,8) || !audio || !read_local((unsigned char*)audio+0x110,&ready,8)) {
         InterlockedIncrement64(&speech_time_failures);return 0;
     }
     if(flags[0] || flags[1] || flags[2]) {InterlockedIncrement64(&speech_time_flagged);return 0;}
@@ -88,7 +88,7 @@ static int npc_deadline_route(void *self,void *audio) {
        speaker->ready_start_event!=speaker->active_start_event || npc_deadline_count==NPC_DEADLINE_LIMIT || !npc_speak_read(self,&state) ||
        state.state!=5 || state.page!=speaker->active_page || state.line!=speaker->active_line || state.start!=speaker->active_start ||
        !read_local((unsigned char*)self+0x90,flags,3) || flags[0] || flags[1] || flags[2] ||
-       !read_local(image+0x6b60e48,&clock,8) || !audio ||
+       !read_local(X4P(0x6b60e48),&clock,8) || !audio ||
        !read_local((unsigned char*)audio+0x110,&ready,8) || ready!=state.duration || ready!=speaker->ready_duration) {InterlockedIncrement64(&interrupt_failures);return 0;}
     double duration,start,now;memcpy(&duration,&state.duration,8);memcpy(&start,&state.start,8);memcpy(&now,&clock,8);
     if(!isfinite(duration) || duration<=0 || !isfinite(start) || !isfinite(now) || now<start || !isfinite(start+duration)) {
@@ -122,9 +122,9 @@ static size_t npc_deadline_stub(unsigned char *out,size_t capacity,void *helper,
     return (size_t)(p-out);
 }
 static int npc_deadline_swap(unsigned __int128 expected,unsigned __int128 value) {
-    DWORD old,ignored;if(!VirtualProtect(image+NPC_DEADLINE_WORD,16,PAGE_EXECUTE_READWRITE,&old)) return 0;
-    unsigned __int128 actual=__sync_val_compare_and_swap((unsigned __int128*)(image+NPC_DEADLINE_WORD),expected,value);
-    VirtualProtect(image+NPC_DEADLINE_WORD,16,old,&ignored);FlushInstructionCache(GetCurrentProcess(),image+NPC_DEADLINE_WORD,16);return actual==expected;
+    DWORD old,ignored;if(!VirtualProtect(X4P(NPC_DEADLINE_WORD),16,PAGE_EXECUTE_READWRITE,&old)) return 0;
+    unsigned __int128 actual=__sync_val_compare_and_swap((unsigned __int128*)(X4P(NPC_DEADLINE_WORD)),expected,value);
+    VirtualProtect(X4P(NPC_DEADLINE_WORD),16,old,&ignored);FlushInstructionCache(GetCurrentProcess(),X4P(NPC_DEADLINE_WORD),16);return actual==expected;
 }
 static int npc_deadline_restore(void) {
     if(!npc_deadline_installed) return 1;
@@ -143,19 +143,19 @@ static int npc_deadline_unwind(const unsigned char *stub) {
 }
 static int npc_deadline_patch(int observers) {
     const unsigned char expected[16]={0x84,0xcb,0,0,0,0x41,0x83,0xba,0x28,1,0,0,0x0b,0x0f,0x84,0xde};
-    unsigned char original[1555];memcpy(original,image+0x563d30,sizeof(original));
+    unsigned char original[1555];memcpy(original,X4P(0x563d30),sizeof(original));
     if(npc_ready_installed) {
-        if(*(unsigned __int128*)(image+NPC_READY_WORD)!=npc_ready_patched) return 0;
+        if(*(unsigned __int128*)(X4P(NPC_READY_WORD))!=npc_ready_patched) return 0;
         memcpy(original+NPC_READY_WORD-0x563d30,&npc_ready_original,16);
     } else if(observers) return 0;
     if((observers && !npc_finish_installed) || !IsProcessorFeaturePresent(PF_COMPARE_EXCHANGE128) ||
        !hash_ok(original,1555,"8567c0d7897abe3c839a6485e88f7330b1061d635d422a50ce9d8fce0c0ee576") ||
-       memcmp(image+NPC_DEADLINE_WORD,expected,16)) return 0;
-    intptr_t distance=(intptr_t)(thunk+1344)-(intptr_t)(image+0x563e8a);
+       memcmp(X4P(NPC_DEADLINE_WORD),expected,16)) return 0;
+    intptr_t distance=(intptr_t)(thunk+1344)-(intptr_t)(X4P(0x563e8a));
     if(distance<INT32_MIN || distance>INT32_MAX) return 0;
     if(!thunk_slot_ready(1344)) return 0;
     if(!npc_deadline_unwind(thunk+1344)) return 0;
-    memcpy(&npc_deadline_original,image+NPC_DEADLINE_WORD,16);npc_deadline_patched=npc_deadline_original;
+    memcpy(&npc_deadline_original,X4P(NPC_DEADLINE_WORD),16);npc_deadline_patched=npc_deadline_original;
     unsigned char *patch=(unsigned char*)&npc_deadline_patched;patch[5]=0xe9;int32_t rel=(int32_t)distance;memcpy(patch+6,&rel,4);memset(patch+10,0x90,3);
     if(!npc_deadline_swap(npc_deadline_original,npc_deadline_patched)) return 0;
     npc_deadline_installed=1;return 1;

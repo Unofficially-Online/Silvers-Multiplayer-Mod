@@ -93,8 +93,8 @@ static __attribute__((noinline)) void fpcb_copy(unsigned char *fpc) {
 /* A pin of 0xd83220 by another module (the foot slots, the walk and seat cameras: armed earlier, asked again at a UI
  * reload) sees X4's own bytes through this hook: the entry's five stock bytes in place of the jump. */
 static int fpcb_pin_hash(const unsigned char *base,unsigned rva,unsigned size,const char *sha) {
-    if(rva!=FPCB_FN || !fpcb_installed || base!=pnat_base || size>FPCB_SIZE) return hash_ok(base+rva,size,sha);
-    unsigned char copy[FPCB_SIZE];memcpy(copy,base+rva,size);memcpy(copy,fpcb_head,sizeof(fpcb_head));
+    if(rva!=FPCB_FN || !fpcb_installed || base!=pnat_base || size>FPCB_SIZE) return hash_ok(X4B(base,rva),size,sha);
+    unsigned char copy[FPCB_SIZE];memcpy(copy,X4B(base,rva),size);memcpy(copy,fpcb_head,sizeof(fpcb_head));
     return hash_ok(copy,size,sha);
 }
 /* gate.fpc_base(1) on, (2) observe: before the first tick, on the frame thread. */
@@ -103,29 +103,29 @@ static int fpcb_arm(int mode) {
     if(fpcb_installed) {if(mode==FPCB_ON || mode==FPCB_OBSERVE) fpcb_mode=mode;return fpcb_mode==mode;}
     if(mode!=FPCB_ON && mode!=FPCB_OBSERVE) {fpcb_why="mode";return 0;}
     if(stats.issued || !pnat_base) {fpcb_why=stats.issued?"late":"no_image";return 0;}
-    if(!hash_ok(pnat_base+FPCB_FN,FPCB_SIZE,FPCB_SHA) || memcmp(pnat_base+FPCB_FN,fpcb_head,sizeof(fpcb_head)) ||
-       !hash_ok(pnat_base+FPCB_SEAT,FPCB_SEAT_SIZE,FPCB_SEAT_SHA)) {fpcb_why="pins";return 0;}
+    if(!hash_ok(X4B(pnat_base,FPCB_FN),FPCB_SIZE,FPCB_SHA) || memcmp(X4B(pnat_base,FPCB_FN),fpcb_head,sizeof(fpcb_head)) ||
+       !hash_ok(X4B(pnat_base,FPCB_SEAT),FPCB_SEAT_SIZE,FPCB_SEAT_SHA)) {fpcb_why="pins";return 0;}
     if(!fpcb_page && !(fpcb_page=pslot_alloc_page())) {fpcb_why="page";return 0;}
     if(!VirtualProtect(fpcb_page,PVIEW_PAGE,PAGE_READWRITE,&old)) {fpcb_why="protect";return 0;}
     pview_abs_jump(fpcb_page+FPCB_STUB,(void*)fpcb_copy);
     {   unsigned char *t=fpcb_page+FPCB_TRAMPOLINE;
         static const unsigned char sub[4]={0x48,0x83,0xec,0x28},load[3]={0x48,0x8b,0x00};   /* sub rsp,0x28 / mov rax,[rax] */
         memcpy(t,sub,4);t+=4;
-        t+=pview_mov_rax(t,pnat_base+VPL_UNIVERSE);                                       /* mov rax,&universe */
+        t+=pview_mov_rax(t,X4B(pnat_base,VPL_UNIVERSE));                                       /* mov rax,&universe */
         memcpy(t,load,3);t+=3;
-        pview_abs_jump(t,pnat_base+FPCB_RESUME);
+        pview_abs_jump(t,X4B(pnat_base,FPCB_RESUME));
     }
     if(!VirtualProtect(fpcb_page,PVIEW_PAGE,PAGE_EXECUTE_READ,&ignored)) {fpcb_why="protect";return 0;}
     FlushInstructionCache(GetCurrentProcess(),fpcb_page,PVIEW_PAGE);
-    fpcb_seat=(fpcb_seat_fn)(void *)(pnat_base+FPCB_SEAT);
-    rel=(int32_t)((intptr_t)(fpcb_page+FPCB_STUB)-(intptr_t)(pnat_base+FPCB_FN+5));
+    fpcb_seat=(fpcb_seat_fn)(void *)(X4B(pnat_base,FPCB_SEAT));
+    rel=(int32_t)((intptr_t)(fpcb_page+FPCB_STUB)-(intptr_t)(X4B(pnat_base,FPCB_FN)+5));
     fpcb_patched[0]=0xe9;memcpy(fpcb_patched+1,&rel,4);
     fpcb_mode=mode;
     if(!pview_cas(FPCB_FN,fpcb_head,fpcb_patched,5)) {fpcb_mode=FPCB_OFF;fpcb_why="entry";return 0;}
     fpcb_installed=1;fpcb_why="-";return 1;
 }
 /* Every gate tick: the entry still jumps to us (0: lost, stop 247). */
-static int fpcb_intact(void) {return !fpcb_installed || !memcmp(pnat_base+FPCB_FN,fpcb_patched,5);}
+static int fpcb_intact(void) {return !fpcb_installed || !memcmp(X4B(pnat_base,FPCB_FN),fpcb_patched,5);}
 static void fpcb_restore(void) {
     if(fpcb_installed && pview_cas(FPCB_FN,fpcb_patched,fpcb_head,5)) fpcb_installed=0;
     fpcb_mode=FPCB_OFF;

@@ -64,8 +64,8 @@ static int uirh_arm(void) {
     if(uirh_armed) return 1;
     if(stats.issued) {uirh_why="reload_hold_after_first_tick";return 0;}
     if(!pnat_armed || pnat_mode!=PNAT_MODE_STOCK) {uirh_why="reload_hold_without_stock";return 0;}
-    if(!hash_ok(image+UIRH_PIN,UIRH_PIN_SIZE,UIRH_PIN_SHA)) {uirh_why="reload_hold_pins";return 0;}
-    uirh_site=image+UIRH_JUMP;uirh_flag=image+UIRH_FLAG;
+    if(!hash_ok(X4P(UIRH_PIN),UIRH_PIN_SIZE,UIRH_PIN_SHA)) {uirh_why="reload_hold_pins";return 0;}
+    uirh_site=X4P(UIRH_JUMP);uirh_flag=X4P(UIRH_FLAG);
     uirh_patched=0;uirh_held=0;uirh_first_tick=0;uirh_passes=0;uirh_why="-";
     uirh_armed=1;return 1;
 }

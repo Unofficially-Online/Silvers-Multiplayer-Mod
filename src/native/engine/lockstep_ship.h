@@ -27,7 +27,7 @@ static void ship_execute(ship_fn original,ship_sample *s,unsigned actor,uint64_t
 }
 static void ship_move(void *self) {
     registry_observe_object(self,REGISTRY_SHIP);
-    ship_fn original=(ship_fn)(image+SHIP_MOVE);ship_sample *s=NULL;unsigned actor=0;
+    ship_fn original=(ship_fn)(X4P(SHIP_MOVE));ship_sample *s=NULL;unsigned actor=0;
     const int gated=stats.active && boot_phase==3 && GetCurrentThreadId()==ui_thread;
     if(gated) for(unsigned i=0;i<ACTOR_CAPACITY;i++) {
         if(actor_components[i]==self && *(uint64_t*)((unsigned char*)self+8)==actor_ids[i]) {s=&ship_samples[i];actor=i+1;break;}
@@ -45,28 +45,28 @@ static void ship_move(void *self) {
     ship_execute(original,s,actor,rng,self);
 }
 static int ship_swap_at(unsigned entry,void *expected,void *value) {
-    DWORD old,ignored;if(!VirtualProtect(image+entry,8,PAGE_READWRITE,&old)) return 0;
-    void *actual=InterlockedCompareExchangePointer((void*volatile*)(image+entry),value,expected);
-    VirtualProtect(image+entry,8,old,&ignored);return actual==expected;
+    DWORD old,ignored;if(!VirtualProtect(X4P(entry),8,PAGE_READWRITE,&old)) return 0;
+    void *actual=InterlockedCompareExchangePointer((void*volatile*)(X4P(entry)),value,expected);
+    VirtualProtect(X4P(entry),8,old,&ignored);return actual==expected;
 }
 static int ship_swap(void *expected,void *value) {return ship_swap_at(SHIP_ENTRY,expected,value);}
 static void ship_ml_restore(void);
 static void ship_restore(void) {
     ship_ml_restore();
     if(!ship_installed) return;
-    if((ship_owned_slots&1) && ship_swap((void*)ship_move,image+SHIP_MOVE)) ship_owned_slots&=~1u;
-    if((ship_owned_slots&2) && ship_swap_at(SHIP_XL_ENTRY,(void*)ship_move,image+SHIP_MOVE)) ship_owned_slots&=~2u;
+    if((ship_owned_slots&1) && ship_swap((void*)ship_move,X4P(SHIP_MOVE))) ship_owned_slots&=~1u;
+    if((ship_owned_slots&2) && ship_swap_at(SHIP_XL_ENTRY,(void*)ship_move,X4P(SHIP_MOVE))) ship_owned_slots&=~2u;
     ship_restored=ship_owned_slots==0;ship_installed=!ship_restored;
 }
 static int ship_install_slots(void) {
-    if(ship_owned_slots || !ship_swap(image+SHIP_MOVE,(void*)ship_move)) return 0;
+    if(ship_owned_slots || !ship_swap(X4P(SHIP_MOVE),(void*)ship_move)) return 0;
     ship_owned_slots=1;ship_installed=1;ship_restored=0;
-    if(!ship_swap_at(SHIP_XL_ENTRY,image+SHIP_MOVE,(void*)ship_move)) {ship_restore();return 0;}
+    if(!ship_swap_at(SHIP_XL_ENTRY,X4P(SHIP_MOVE),(void*)ship_move)) {ship_restore();return 0;}
     ship_owned_slots|=2;return 1;
 }
 static int ship_install(int seed) {
     if(!boot_mode || GetModuleHandleW(L"x4lan_fixedtick_64.dll") ||
-       !hash_ok(image+SHIP_MOVE,1503,"a0346a6203409b640354b5bef3df9521b06d53da40fd23a1c701e562a863ec8b") ||
+       !hash_ok(X4P(SHIP_MOVE),1503,"a0346a6203409b640354b5bef3df9521b06d53da40fd23a1c701e562a863ec8b") ||
        !ship_install_slots()) return 0;
     ship_seeded=seed;return 1;
 }
@@ -102,7 +102,7 @@ static int ship_ml_fixture_of(void *self) {
     return 0;
 }
 static void ship_ml_move(void *self) {
-    ship_fn original=ship_ml_original_test?ship_ml_original_test:(ship_fn)(image+SHIP_MOVE);
+    ship_fn original=ship_ml_original_test?ship_ml_original_test:(ship_fn)(X4P(SHIP_MOVE));
     InterlockedIncrement64(&ship_ml_calls);
     const int gated=ship_ml_installed && stats.active && boot_phase==3 && GetCurrentThreadId()==ui_thread;
     if(gated && ship_ml_fixture_of(self)) {InterlockedIncrement64(&ship_ml_fixture);original(self);return;}   /* a fixture actor: as before */
@@ -115,12 +115,12 @@ static void ship_ml_move(void *self) {
     InterlockedIncrement64(&ship_ml_native);original(self);
 }
 static void ship_ml_restore(void) {
-    for(unsigned i=0;i<2;i++) if((ship_ml_slots&(1u<<i)) && ship_swap_at(ship_ml_entries[i],(void*)ship_ml_move,image+SHIP_MOVE)) ship_ml_slots&=~(1u<<i);
+    for(unsigned i=0;i<2;i++) if((ship_ml_slots&(1u<<i)) && ship_swap_at(ship_ml_entries[i],(void*)ship_ml_move,X4P(SHIP_MOVE))) ship_ml_slots&=~(1u<<i);
     if(!ship_ml_slots) ship_ml_installed=0;
 }
 /* Both entries still ours (the gate's site check). */
 static int ship_ml_owned(void) {
-    for(unsigned i=0;i<2;i++) if((ship_ml_slots&(1u<<i)) && *(void**)(image+ship_ml_entries[i])!=(void*)ship_ml_move) return 0;
+    for(unsigned i=0;i<2;i++) if((ship_ml_slots&(1u<<i)) && *(void**)(X4P(ship_ml_entries[i]))!=(void*)ship_ml_move) return 0;
     return 1;
 }
 /* gate.actor_rng_ml(): after gate.actor_rng_all(), before the first tick, on the UI thread; 1 armed. Each entry must hold X4's
@@ -128,10 +128,10 @@ static int ship_ml_owned(void) {
 static int ship_ml_arm(void) {
     if(ship_ml_installed) return stats.active && actor_all_on();
     if(!stats.active || !boot_mode || boot_phase || stats.issued || GetCurrentThreadId()!=ui_thread || !actor_all_on() || !ship_installed) return 0;
-    for(unsigned i=0;i<2;i++) if(*(void**)(image+ship_ml_entries[i])!=(void*)(image+SHIP_MOVE)) return 0;
+    for(unsigned i=0;i<2;i++) if(*(void**)(X4P(ship_ml_entries[i]))!=(void*)(X4P(SHIP_MOVE))) return 0;
     ship_ml_calls=ship_ml_keyed=ship_ml_fixture=ship_ml_native=0;
     for(unsigned i=0;i<2;i++) {
-        if(!ship_swap_at(ship_ml_entries[i],image+SHIP_MOVE,(void*)ship_ml_move)) {ship_ml_restore();return 0;}
+        if(!ship_swap_at(ship_ml_entries[i],X4P(SHIP_MOVE),(void*)ship_ml_move)) {ship_ml_restore();return 0;}
         ship_ml_slots|=1u<<i;
     }
     ship_ml_installed=1;return 1;

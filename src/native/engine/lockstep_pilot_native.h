@@ -226,8 +226,8 @@ static pnat_patch pnat_patches[]={
     {PNAT_CURSOR_RVA,(void*)pnat_cursor,{0x48,0x8b,0xc4,0x48,0x89,0x48,0x08,0x53,0x55,0x41,0x56,0x48,0x81,0xec,0xa0,0x00},0,0,0}};
 #define PNAT_PATCH_COUNT (sizeof(pnat_patches)/sizeof(*pnat_patches))
 
-#define PNAT_U8(rva) ((volatile unsigned char*)(pnat_base+(rva)))
-#define PNAT_F32(rva) ((volatile float*)(pnat_base+(rva)))
+#define PNAT_U8(rva) ((volatile unsigned char*)(X4B(pnat_base,(rva))))
+#define PNAT_F32(rva) ((volatile float*)(X4B(pnat_base,(rva))))
 static int pnat_is_live(void) {return InterlockedCompareExchange(&pnat_live,0,0)!=0;}
 static int pnat_blocked(unsigned kind,int id) {
     return kind<PNAT_KINDS && id>=0 && id<512 && (pnat_block_bits[kind][(unsigned)id>>5]>>((unsigned)id&31)&1u);
@@ -248,8 +248,8 @@ static void pnat_async_fail(const char *why) {
 }
 static unsigned char *pnat_player(void) {
     unsigned char *universe=NULL,*player=NULL;
-    if(!read_local(pnat_base+PNAT_UNIVERSE,&universe,8)) return NULL;
-    if(!read_local(universe?universe+0x230:pnat_base+PNAT_UNIVERSE_NONE,&player,8)) return NULL;
+    if(!read_local(X4B(pnat_base,PNAT_UNIVERSE),&universe,8)) return NULL;
+    if(!read_local(universe?universe+0x230:X4B(pnat_base,PNAT_UNIVERSE_NONE),&player,8)) return NULL;
     return player;
 }
 /* The player's flight assist is not suspended and no player activity runs:
@@ -259,7 +259,7 @@ static int pnat_player_quiet(void) {
     return player && read_local(player+0x6aad,&suspended,1) && !suspended && read_local(player+0x6ab4,&activity,4) && activity==0;
 }
 static int pnat_window_ok(void) {
-    return pnat_is_live() && !*PNAT_U8(PNAT_FLIGHT) && !*(volatile uint64_t*)(pnat_base+PNAT_AUTOPILOT) && !*PNAT_U8(PNAT_HIGHWAY) &&
+    return pnat_is_live() && !*PNAT_U8(PNAT_FLIGHT) && !*(volatile uint64_t*)(X4B(pnat_base,PNAT_AUTOPILOT)) && !*PNAT_U8(PNAT_HIGHWAY) &&
         pnat_player_quiet();
 }
 static void pnat_refuse(unsigned kind,int id,int value) {
@@ -290,7 +290,7 @@ static unsigned char pnat_fire_buttons(void) {
  * +0xd1 is clear. */
 static unsigned char pnat_authority_stock(void *controller) {
     unsigned char *ship=NULL,flag=0;
-    if(*(volatile uint64_t*)(pnat_base+PNAT_AUTOPILOT)) return 1;
+    if(*(volatile uint64_t*)(X4B(pnat_base,PNAT_AUTOPILOT))) return 1;
     if(!*PNAT_U8(PNAT_FLIGHT)) {
         void **vtable=*(void***)controller;
         if(((unsigned char(*)(void*,unsigned char))vtable[49])(controller,0) && !*PNAT_U8(PNAT_HIGHWAY)) return 1;
@@ -349,7 +349,7 @@ static void pnat_state_accel(int id,unsigned char active) {
     if(!pnat_handler_ok() || *PNAT_U8(PNAT_THROTTLE_LOCK)) return;
     *PNAT_F32(PNAT_BASE_SETPOINT)=*PNAT_F32(PNAT_SETPOINT);
     *PNAT_U8(id==0xd?PNAT_KEY_ACCEL:PNAT_KEY_DECEL)=active;
-    if(!active && fabsf(*PNAT_F32(PNAT_AXIS_LAST))<0.0001f) *(volatile double*)(pnat_base+PNAT_HOLD)=-1.0;
+    if(!active && fabsf(*PNAT_F32(PNAT_AXIS_LAST))<0.0001f) *(volatile double*)(X4B(pnat_base,PNAT_HOLD))=-1.0;
 }
 /* 0x10 FULLREVERSE with flight control and no autopilot: the throttle step only
  * (no autopilot stop, highway brake, stop-activity event or engine reset). */
@@ -365,7 +365,7 @@ static void pnat_range_wheel(int id,float value) {
     (void)id;
     if(!pnat_handler_ok() || *PNAT_U8(PNAT_THROTTLE_LOCK) || fabsf(value)<0.0001f) return;
     unsigned char *config=NULL;float step=0;
-    if(!read_local(pnat_base+PNAT_CONFIG,&config,8) || !config || !read_local(config+0x6c,&step,4)) {pnat_async_fail("wheel_config");return;}
+    if(!read_local(X4B(pnat_base,PNAT_CONFIG),&config,8) || !config || !read_local(config+0x6c,&step,4)) {pnat_async_fail("wheel_config");return;}
     *PNAT_F32(PNAT_BASE_SETPOINT)=*PNAT_F32(PNAT_SETPOINT);
     pnat_fn.throttle(value*step*0.008333334f,1,1,0);
 }
@@ -429,7 +429,7 @@ static void pnat_dispatch_action(unsigned char *map,int id) {
     while(n!=upper) {
         pnat_node *next=pnat_next(n);void *h=n->handler;
         if(blocked) {}
-        else if(live && id==0x7b && h==pnat_base+PNAT_ACTION_HANDLER) {InterlockedIncrement64(&pnat_wrapped);pnat_action_stop(id);}
+        else if(live && id==0x7b && h==X4B(pnat_base,PNAT_ACTION_HANDLER)) {InterlockedIncrement64(&pnat_wrapped);pnat_action_stop(id);}
         else ((void(*)(int))h)(id);
         n=next;
     }
@@ -444,7 +444,7 @@ static void pnat_dispatch_state(unsigned char *map,int id,unsigned char active) 
     while(n!=upper) {
         pnat_node *next=pnat_next(n);void *h=n->handler;
         if(blocked) {}
-        else if(live && id>=0xd && id<=0x10 && h==pnat_base+PNAT_STATE_HANDLER) {
+        else if(live && id>=0xd && id<=0x10 && h==X4B(pnat_base,PNAT_STATE_HANDLER)) {
             InterlockedIncrement64(&pnat_wrapped);
             if(id==0xf) pnat_state_window(id,active);else if(id==0x10) pnat_state_reverse(id,active);else pnat_state_accel(id,active);
         }
@@ -462,7 +462,7 @@ static void pnat_dispatch_range(unsigned char *map,int id,float value) {
     while(n!=upper) {
         pnat_node *next=pnat_next(n);void *h=n->handler;
         if(blocked) {}
-        else if(live && (id==4 || id==10) && h==pnat_base+PNAT_RANGE_HANDLER) {
+        else if(live && (id==4 || id==10) && h==X4B(pnat_base,PNAT_RANGE_HANDLER)) {
             InterlockedIncrement64(&pnat_wrapped);
             if(id==4) pnat_range_window(id,value);else pnat_range_wheel(id,value);
         }
@@ -477,14 +477,14 @@ static void pnat_space(int context,unsigned char active) {
     if(!pnat_is_live()) {pnat_fn.space_original(context,active);return;}
     if(pnat_mode==PNAT_MODE_STOCK) {pstk_space(active);return;}
     volatile unsigned char *input=NULL;double now=0;
-    if(!read_local(pnat_base+PNAT_INPUT,(void*)&input,8) || !input || !pnat_fn.time(&now)) {pnat_async_fail("space_input");return;}
+    if(!read_local(X4B(pnat_base,PNAT_INPUT),(void*)&input,8) || !input || !pnat_fn.time(&now)) {pnat_async_fail("space_input");return;}
     if(active) {
-        double lead=*(volatile double*)(pnat_base+PNAT_LEAD);
-        for(unsigned i=0;i<5;i++) ((volatile double*)(pnat_base+PNAT_TIMERS))[i]=now+lead;
+        double lead=*(volatile double*)(X4B(pnat_base,PNAT_LEAD));
+        for(unsigned i=0;i<5;i++) ((volatile double*)(X4B(pnat_base,PNAT_TIMERS)))[i]=now+lead;
         if(input[0x9053]) {
             unsigned char *options=NULL;
-            if(read_local(pnat_base+PNAT_OPTIONS,&options,8) && options &&
-               pnat_fn.option(options+0x118,(const char*)(pnat_base+PNAT_PERSISTENT_NAME),0)) {
+            if(read_local(X4B(pnat_base,PNAT_OPTIONS),&options,8) && options &&
+               pnat_fn.option(options+0x118,(const char*)(X4B(pnat_base,PNAT_PERSISTENT_NAME)),0)) {
                 pnat_fn.steer_mode((void*)input,(char)*PNAT_U8(PNAT_STEER_SAVED));
                 pnat_fn.steer_direct((void*)input,(char)*PNAT_U8(PNAT_DIRECT_SAVED));
             }
@@ -504,13 +504,13 @@ static void pnat_space(int context,unsigned char active) {
             if(cursor) ((void(*)(void*,char))(*(void***)cursor)[2])(cursor,0);
         }
         static const unsigned zero8[]={0x2f4b750,0x2f4b788,0x2f4b720,0x2f4b794},zero4[]={0x2f4b758,0x2f4b728,0x2f4b790};
-        for(unsigned i=0;i<4;i++) *(volatile uint64_t*)(pnat_base+zero8[i])=0;
-        for(unsigned i=0;i<3;i++) *(volatile uint32_t*)(pnat_base+zero4[i])=0;
+        for(unsigned i=0;i<4;i++) *(volatile uint64_t*)(X4B(pnat_base,zero8[i]))=0;
+        for(unsigned i=0;i<3;i++) *(volatile uint32_t*)(X4B(pnat_base,zero4[i]))=0;
         input[0x9064]=0;
-        for(unsigned i=0;i<5;i++) ((volatile double*)(pnat_base+PNAT_TIMERS))[i]=now+0.5;
+        for(unsigned i=0;i<5;i++) ((volatile double*)(X4B(pnat_base,PNAT_TIMERS)))[i]=now+0.5;
         input[0x9062]=0;memset(pnat_fire_held,0,sizeof(pnat_fire_held));InterlockedIncrement64(&pnat_space_off);
     }
-    pnat_fn.refresh((char)(pnat_fn.controller(pnat_base+PNAT_CONTROLLER_KEY)!=NULL));
+    pnat_fn.refresh((char)(pnat_fn.controller(X4B(pnat_base,PNAT_CONTROLLER_KEY))!=NULL));
 }
 /* (6) The PlayerController's own requests: recorded, replaced by zero. */
 static uintptr_t pnat_request(request_fn original,void *self,double value,int axis,double epsilon,unsigned char *controller) {
@@ -587,11 +587,11 @@ static const struct {unsigned rva,size;const char *sha;} pnat_pin_table[]={
 static unsigned pin_failed_rva;  /* the first pin that failed in the table that refused (any stock piloting table) */
 static int pnat_pins(void) {
     if(!pnat_pins_checked) {
-        int ok=!memcmp((const void*)pnat_cursor_trampoline,image+PNAT_CURSOR_RVA,sizeof(pnat_cursor_prologue)) &&
-            !memcmp(pnat_cursor_prologue,image+PNAT_CURSOR_RVA,sizeof(pnat_cursor_prologue));
+        int ok=!memcmp((const void*)pnat_cursor_trampoline,X4P(PNAT_CURSOR_RVA),sizeof(pnat_cursor_prologue)) &&
+            !memcmp(pnat_cursor_prologue,X4P(PNAT_CURSOR_RVA),sizeof(pnat_cursor_prologue));
         if(!ok) pin_failed_rva=PNAT_CURSOR_RVA;
         for(unsigned i=0;ok && i<sizeof(pnat_pin_table)/sizeof(*pnat_pin_table);i++)
-            if(!(ok=hash_ok(image+pnat_pin_table[i].rva,pnat_pin_table[i].size,pnat_pin_table[i].sha))) pin_failed_rva=pnat_pin_table[i].rva;
+            if(!(ok=hash_ok(X4P(pnat_pin_table[i].rva),pnat_pin_table[i].size,pnat_pin_table[i].sha))) pin_failed_rva=pnat_pin_table[i].rva;
         pnat_pins_checked=ok?1:-1;
     }
     return pnat_pins_checked==1;
@@ -599,22 +599,22 @@ static int pnat_pins(void) {
 /* Production: the loaded image and its functions. Tests replace both. */
 static void pnat_use_image(void) {
     pnat_base=image;
-    pnat_fn.refresh=(void(*)(char))(image+0xd9cc30);pnat_fn.controller=(void*(*)(void*))(image+0x9fc550);
-    pnat_fn.option=(unsigned char(*)(void*,const char*,unsigned char))(image+0x1265960);
-    pnat_fn.steer_mode=(void(*)(void*,char))(image+0xdd030);pnat_fn.steer_direct=(void(*)(void*,char))(image+0xdd080);
-    pnat_fn.steer_reset=(void(*)(void*,char))(image+0xddb60);pnat_fn.throttle=(void(*)(float,char,char,char))(image+0xd88fe0);
-    pnat_fn.match_reset=(void(*)(void))(image+0xd97b50);pnat_fn.state_handler=(void(*)(int,unsigned char))(image+PNAT_STATE_HANDLER);
-    pnat_fn.range_handler=(void(*)(int,float))(image+PNAT_RANGE_HANDLER);
-    pnat_fn.space_original=(void(*)(int,unsigned char))(image+PNAT_SPACE_RVA);
+    pnat_fn.refresh=(void(*)(char))(X4P(0xd9cc30));pnat_fn.controller=(void*(*)(void*))(X4P(0x9fc550));
+    pnat_fn.option=(unsigned char(*)(void*,const char*,unsigned char))(X4P(0x1265960));
+    pnat_fn.steer_mode=(void(*)(void*,char))(X4P(0xdd030));pnat_fn.steer_direct=(void(*)(void*,char))(X4P(0xdd080));
+    pnat_fn.steer_reset=(void(*)(void*,char))(X4P(0xddb60));pnat_fn.throttle=(void(*)(float,char,char,char))(X4P(0xd88fe0));
+    pnat_fn.match_reset=(void(*)(void))(X4P(0xd97b50));pnat_fn.state_handler=(void(*)(int,unsigned char))(X4P(PNAT_STATE_HANDLER));
+    pnat_fn.range_handler=(void(*)(int,float))(X4P(PNAT_RANGE_HANDLER));
+    pnat_fn.space_original=(void(*)(int,unsigned char))(X4P(PNAT_SPACE_RVA));
     pnat_fn.cursor_original=(void(*)(void*))pnat_cursor_trampoline;pnat_fn.time=pnat_time_tls;
-    pstk_fn.handoff=(pstk_handoff_fn)(image+0xd9c590);pstk_fn.release=(pstk_release_fn)(image+0xd9c250);
-    pstk_fn.started=(pstk_event_fn)(image+0x70eb10);pstk_fn.stopped=(pstk_event_fn)(image+0x70ec00);
-    pstk_fn.curve=(pstk_curve_fn)(image+0x14e0180);pstk_fn.authority=(unsigned char(*)(void*))(image+PNAT_AUTHORITY_RVA);
-    pstk_fn.aim=(pstk_aim_fn)(image+PSTK_AIM_RVA);pstk_fn.transform=(pstk_transform_fn)(image+0x3dde10);
-    pstk_fn.ship=(pstk_ship_fn)(image+0x55aeb0);pstk_fn.ray=(pstk_ray_fn)(image+0x719750);pstk_fn.zone=pstk_zone_native;
-    pview_fn.fov=(float(*)(void*))(image+0x97c140);pview_fn.floating=(unsigned char(*)(void))(image+0x9fbf50);
+    pstk_fn.handoff=(pstk_handoff_fn)(X4P(0xd9c590));pstk_fn.release=(pstk_release_fn)(X4P(0xd9c250));
+    pstk_fn.started=(pstk_event_fn)(X4P(0x70eb10));pstk_fn.stopped=(pstk_event_fn)(X4P(0x70ec00));
+    pstk_fn.curve=(pstk_curve_fn)(X4P(0x14e0180));pstk_fn.authority=(unsigned char(*)(void*))(X4P(PNAT_AUTHORITY_RVA));
+    pstk_fn.aim=(pstk_aim_fn)(X4P(PSTK_AIM_RVA));pstk_fn.transform=(pstk_transform_fn)(X4P(0x3dde10));
+    pstk_fn.ship=(pstk_ship_fn)(X4P(0x55aeb0));pstk_fn.ray=(pstk_ray_fn)(X4P(0x719750));pstk_fn.zone=pstk_zone_native;
+    pview_fn.fov=(float(*)(void*))(X4P(0x97c140));pview_fn.floating=(unsigned char(*)(void))(X4P(0x9fbf50));
     pview_fn.portable=world_identity_portable;
-    for(unsigned i=0;i<PSTK_HANDLERS;i++) pstk_handler_ptrs[i]=image+pstk_handlers[i];
+    for(unsigned i=0;i<PSTK_HANDLERS;i++) pstk_handler_ptrs[i]=X4P(pstk_handlers[i]);
 }
 /* Stock mode's own pins: the Flight Started/Stopped posts, the response curve, the
  * player handlers a replayed id may reach, the controller getter (the rest is in
@@ -643,7 +643,7 @@ static int pstk_pins(void) {
     if(!pstk_pins_checked) {
         int ok=1;
         for(unsigned i=0;ok && i<sizeof(pstk_pin_table)/sizeof(*pstk_pin_table);i++)
-            if(!(ok=hash_ok(image+pstk_pin_table[i].rva,pstk_pin_table[i].size,pstk_pin_table[i].sha))) pin_failed_rva=pstk_pin_table[i].rva;
+            if(!(ok=hash_ok(X4P(pstk_pin_table[i].rva),pstk_pin_table[i].size,pstk_pin_table[i].sha))) pin_failed_rva=pstk_pin_table[i].rva;
         pstk_pins_checked=ok?1:-1;
     }
     return pstk_pins_checked==1;
@@ -725,7 +725,7 @@ static int pnat_patch_used(unsigned i) {
 }
 static int pnat_routers_used(void) {return pnat_mode!=PNAT_MODE_STOCK;}
 static int pnat_swap16(unsigned rva,unsigned __int128 expected,unsigned __int128 value) {
-    DWORD old,ignored;unsigned char *p=pnat_base+rva;
+    DWORD old,ignored;unsigned char *p=X4B(pnat_base,rva);
     if(((uintptr_t)p&15) || !VirtualProtect(p,16,PAGE_EXECUTE_READWRITE,&old)) return 0;
     unsigned __int128 actual=__sync_val_compare_and_swap((unsigned __int128*)p,expected,value);
     VirtualProtect(p,16,old,&ignored);FlushInstructionCache(GetCurrentProcess(),p,16);return actual==expected;
@@ -742,7 +742,7 @@ static unsigned __int128 pnat_jump(void *target) {
     memcpy(b+2,&target,8);b[10]=0xff;b[11]=0xe0;memset(b+12,0xcc,4);memcpy(&v,b,16);return v;
 }
 /* Stock aim: PlayerShootController vtable slot 21 (lockstep_pilot_stock.h pstk_aim). */
-static void **pstk_aim_slot(void) {return (void**)(pnat_base+PSTK_SHOOT_VTABLE+8*PSTK_AIM_SLOT);}
+static void **pstk_aim_slot(void) {return (void**)(X4B(pnat_base,PSTK_SHOOT_VTABLE)+8*PSTK_AIM_SLOT);}
 static int pstk_aim_install(void) {
     if(pstk_aim_installed) return 1;
     if(!pstk_fn.aim || !pnat_swap8(pstk_aim_slot(),(void*)pstk_fn.aim,(void*)pstk_aim,1)) return 0;
@@ -768,7 +768,7 @@ static void pnat_uninstall(void) {
     int ok=1;
     if(pnat_vector_entry) { /* found again by value: the vector may have grown */
         void **where=NULL;
-        if(pnat_vector_find(pnat_input,(void*)pnat_space,&where)==1 && pnat_swap8(where,(void*)pnat_space,pnat_base+PNAT_SPACE_RVA,0))
+        if(pnat_vector_find(pnat_input,(void*)pnat_space,&where)==1 && pnat_swap8(where,(void*)pnat_space,X4B(pnat_base,PNAT_SPACE_RVA),0))
             pnat_vector_entry=NULL;
         else ok=0;
     }
@@ -778,7 +778,7 @@ static void pnat_uninstall(void) {
     }
     static void (*const routers[PNAT_SLOTS_ROUTED])(void)={pnat_vf6,pnat_vf7,pnat_vf10};
     for(unsigned i=0;i<PNAT_SLOTS_ROUTED;i++) if(pnat_vf_installed[i]) {
-        void **slot=(void**)(pnat_base+PNAT_VTABLE+8*pnat_vf_slots[i]);
+        void **slot=(void**)(X4B(pnat_base,PNAT_VTABLE)+8*pnat_vf_slots[i]);
         if(pnat_swap8(slot,(void*)routers[i],pnat_vf_orig[i],1)) pnat_vf_installed[i]=0;else ok=0;
     }
     if(!pstk_aim_uninstall()) ok=0;
@@ -792,27 +792,27 @@ static void pnat_uninstall(void) {
 static int pnat_install(unsigned char *controller) {
     unsigned char *ship=NULL,*input=NULL;
     if(pnat_installed || !controller || (pnat_base==image && !pnat_pins()) || !read_local(controller+0x28,&ship,8) || !ship ||
-       !read_local(pnat_base+PNAT_INPUT,&input,8) || !input || pnat_vector_find(input,pnat_base+PNAT_SPACE_RVA,&pnat_vector_entry)!=1 ||
+       !read_local(X4B(pnat_base,PNAT_INPUT),&input,8) || !input || pnat_vector_find(input,X4B(pnat_base,PNAT_SPACE_RVA),&pnat_vector_entry)!=1 ||
        pnat_vector_find(input,(void*)pnat_space,NULL)) {pnat_vector_entry=NULL;return 0;}
     void **vector_entry=pnat_vector_entry;pnat_vector_entry=NULL;
     static void (*const routers[PNAT_SLOTS_ROUTED])(void)={pnat_vf6,pnat_vf7,pnat_vf10};
-    pnat_installed=1;pnat_restored=0;pnat_cursor_resume=pnat_base+PNAT_CURSOR_RESUME;
+    pnat_installed=1;pnat_restored=0;pnat_cursor_resume=X4B(pnat_base,PNAT_CURSOR_RESUME);
     for(unsigned i=0;pnat_routers_used() && i<PNAT_SLOTS_ROUTED;i++) {
-        void **slot=(void**)(pnat_base+PNAT_VTABLE+8*pnat_vf_slots[i]);
-        pnat_vf_orig[i]=pnat_base+pnat_vf_originals[i];pnat_vf_base[i]=pnat_base+pnat_vf_bases[i];
+        void **slot=(void**)(X4B(pnat_base,PNAT_VTABLE)+8*pnat_vf_slots[i]);
+        pnat_vf_orig[i]=X4B(pnat_base,pnat_vf_originals[i]);pnat_vf_base[i]=X4B(pnat_base,pnat_vf_bases[i]);
         if(!pnat_swap8(slot,pnat_vf_orig[i],(void*)routers[i],1)) {pnat_uninstall();return 0;}
         pnat_vf_installed[i]=1;
     }
     for(unsigned i=0;i<PNAT_PATCH_COUNT;i++) {
         pnat_patch *p=&pnat_patches[i];
         if(!pnat_patch_used(i)) continue;
-        memcpy(&p->original,pnat_base+p->rva,16);
-        if(memcmp(&p->original,p->expected,16)) {pnat_uninstall();return 0;}
+        memcpy(&p->original,X4B(pnat_base,p->rva),16);
+        if(memcmp(&p->original,X4EXPECT(p->rva,p->expected,16),16)) {pnat_uninstall();return 0;}
         p->patched=pnat_jump(p->target);
         if(!pnat_swap16(p->rva,p->original,p->patched)) {pnat_uninstall();return 0;}
         p->installed=1;
     }
-    if(!pnat_swap8(vector_entry,pnat_base+PNAT_SPACE_RVA,(void*)pnat_space,0)) {pnat_uninstall();return 0;}
+    if(!pnat_swap8(vector_entry,X4B(pnat_base,PNAT_SPACE_RVA),(void*)pnat_space,0)) {pnat_uninstall();return 0;}
     pnat_vector_entry=vector_entry;pnat_controller=controller;pnat_ship=ship;pnat_input=input;
     pnat_req_tick=0;pnat_req_mask=0;memset(pnat_range_active,0,sizeof(pnat_range_active));memset(pnat_fire_held,0,sizeof(pnat_fire_held));
     if(pnat_mode!=PNAT_MODE_STOCK) pnat_route_controller=controller;
@@ -822,11 +822,11 @@ static int pnat_install(unsigned char *controller) {
 static int pnat_intact(void) {
     static void (*const routers[PNAT_SLOTS_ROUTED])(void)={pnat_vf6,pnat_vf7,pnat_vf10};
     for(unsigned i=0;pnat_routers_used() && i<PNAT_SLOTS_ROUTED;i++)
-        if(!pnat_vf_installed[i] || *(void*volatile*)(pnat_base+PNAT_VTABLE+8*pnat_vf_slots[i])!=(void*)routers[i]) return 0;
+        if(!pnat_vf_installed[i] || *(void*volatile*)(X4B(pnat_base,PNAT_VTABLE)+8*pnat_vf_slots[i])!=(void*)routers[i]) return 0;
     for(unsigned i=0;i<PNAT_PATCH_COUNT;i++)
-        if(pnat_patch_used(i) && (!pnat_patches[i].installed || memcmp(pnat_base+pnat_patches[i].rva,&pnat_patches[i].patched,16))) return 0;
+        if(pnat_patch_used(i) && (!pnat_patches[i].installed || memcmp(X4B(pnat_base,pnat_patches[i].rva),&pnat_patches[i].patched,16))) return 0;
     void **where=NULL;
-    if(pnat_vector_find(pnat_input,(void*)pnat_space,&where)!=1 || pnat_vector_find(pnat_input,pnat_base+PNAT_SPACE_RVA,NULL)) return 0;
+    if(pnat_vector_find(pnat_input,(void*)pnat_space,&where)!=1 || pnat_vector_find(pnat_input,X4B(pnat_base,PNAT_SPACE_RVA),NULL)) return 0;
     pnat_vector_entry=where;return 1;
 }
 static int pnat_fail(const char *stage) {pnat_stage=stage;pilot_stage=stage;pnat_failed=1;return 0;}
@@ -836,7 +836,7 @@ static char pnat_changed[96];
 static int pveh_in_suit;
 static int pnat_fail_changed(const unsigned char *controller,int dead,int foot) {
     unsigned char *ship=NULL,*input=NULL;
-    const int has_ship=controller && read_local(controller+0x28,&ship,8),has_input=read_local(pnat_base+PNAT_INPUT,&input,8);
+    const int has_ship=controller && read_local(controller+0x28,&ship,8),has_input=read_local(X4B(pnat_base,PNAT_INPUT),&input,8);
     snprintf(pnat_changed,sizeof(pnat_changed),"ctl:%s/ship:%s/input:%s/dead:%d/foot:%d/suit:%d",
         !controller?"none":controller==pnat_controller?"held":"other",!has_ship?"-":ship==pnat_ship?"held":"other",
         !has_input?"-":input==pnat_input?"held":"other",dead,foot,pveh_in_suit);
@@ -859,23 +859,23 @@ static int pnat_check(unsigned char *controller,const uint32_t *counter,const un
             if(foot<0) return pnat_fail(pfoot_why);
             if(foot==2 && !pveh_adopt(stats.issued,controller)) return pnat_fail(pveh_why);   /* another vehicle: slot 1's ship now */
             if(foot==1) {
-                if(!read_local(pnat_base+PNAT_INPUT,&input,8) || input!=pnat_input) return pnat_fail_changed(controller,dead,1);
+                if(!read_local(X4B(pnat_base,PNAT_INPUT),&input,8) || input!=pnat_input) return pnat_fail_changed(controller,dead,1);
                 return 1;
             }
         }
         if(!dead && pnat_flight_seen!=pstk_flight && !pfoot_flight_grace(stats.issued)) return pnat_fail("stock_flight_drift");
         if((!dead && (!controller || controller!=pnat_controller || !read_local(controller+0x28,&ship,8) || ship!=pnat_ship)) ||
-           !read_local(pnat_base+PNAT_INPUT,&input,8) || input!=pnat_input) return pnat_fail_changed(controller,dead,0);
+           !read_local(X4B(pnat_base,PNAT_INPUT),&input,8) || input!=pnat_input) return pnat_fail_changed(controller,dead,0);
         pnat_stop_in_menu=*PNAT_U8(PNAT_STOP_IN_MENU);
         if(counter && contexts && read_local(counter,&count,4) && read_local(contexts,&requested,1) && (count || !requested))
             InterlockedIncrement64(&pnat_ui_passes);
         return 1;
     }
     if(pnat_flight_seen) return pnat_fail("native_flight_control");
-    if(*(volatile uint64_t*)(pnat_base+PNAT_AUTOPILOT)) return pnat_fail("native_autopilot");
+    if(*(volatile uint64_t*)(X4B(pnat_base,PNAT_AUTOPILOT))) return pnat_fail("native_autopilot");
     if(*PNAT_U8(PNAT_HIGHWAY)) return pnat_fail("native_highway");
     if(!controller || controller!=pnat_controller || !read_local(controller+0x28,&ship,8) || ship!=pnat_ship ||
-       !read_local(pnat_base+PNAT_INPUT,&input,8) || input!=pnat_input) return pnat_fail("native_controller_changed");
+       !read_local(X4B(pnat_base,PNAT_INPUT),&input,8) || input!=pnat_input) return pnat_fail("native_controller_changed");
     pnat_natural=pnat_authority_stock(controller);
     if(!pnat_natural) return pnat_fail("native_authority");
     pnat_assist=pnat_assist_of(controller);
@@ -890,7 +890,7 @@ static int pnat_check(unsigned char *controller,const uint32_t *counter,const un
 static int pnat_ui_hold(void) {
     uint32_t count=0;unsigned char requested=0;
     if(pilot_controls_owned) return pilot_controls_ui_hold();
-    return !read_local(pnat_base+PNAT_COUNTER,&count,4) || !read_local(pnat_base+PNAT_CONTEXTS,&requested,1) || count || !requested;
+    return !read_local(X4B(pnat_base,PNAT_COUNTER),&count,4) || !read_local(X4B(pnat_base,PNAT_CONTEXTS),&requested,1) || count || !requested;
 }
 /* The native schedule inside pilot_before_release_using (suppress on). */
 static int pnat_pass(uint64_t tick,unsigned char *controller,pilot_refresh_fn refresh,uint32_t *counter,const unsigned char *contexts,

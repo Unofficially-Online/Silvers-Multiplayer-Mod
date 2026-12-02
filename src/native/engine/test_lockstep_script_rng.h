@@ -26,16 +26,16 @@ static uint64_t test_sr_fnv(const char *text) {
 }
 static void test_sr_ai_init(test_sr_ai *a,uint64_t runtime,const char *name,uint64_t pc) {
     memset(a,0,sizeof(*a));
-    *(void**)a->context=image+SCRIPT_RNG_AI_VT;*(void**)(a->context+0x120)=a->entity;*(uint64_t*)(a->entity+8)=runtime;
+    *(void**)a->context=X4P(SCRIPT_RNG_AI_VT);*(void**)(a->context+0x120)=a->entity;*(uint64_t*)(a->entity+8)=runtime;
     *(void**)(a->context+0xd8)=a->script;test_npc_string(a->script+0x10,name);
     a->program[0]=(uintptr_t)a->entries;a->program[1]=(uintptr_t)(a->entries+3);
     *(void**)(a->exec+0x10)=a->program;*(uint64_t*)(a->exec+0x18)=pc;
     *(uint32_t*)(a->exec+0x38)=0x66;*(void**)(a->exec+0x40)=a->context+0xa8;
-    *(void**)a->callstack=image+SCRIPT_RNG_STACK_VT;*(void**)(a->callstack+0xc8)=a->context;
+    *(void**)a->callstack=X4P(SCRIPT_RNG_STACK_VT);*(void**)(a->callstack+0xc8)=a->context;
 }
 static void test_sr_md_init(test_sr_md *m) {
     memset(m,0,sizeof(*m));
-    *(void**)m->cue=image+SCRIPT_RNG_CUE_VT;*(void**)(m->cue+0x160)=m->cue;*(void**)(m->cue+0x150)=m->module;
+    *(void**)m->cue=X4P(SCRIPT_RNG_CUE_VT);*(void**)(m->cue+0x160)=m->cue;*(void**)(m->cue+0x150)=m->module;
     test_npc_string(m->module+0x18,"Other");test_npc_string(m->cue+0xc8,"Cue1"); /* a root: "Other.Cue1" */
     m->program[0]=(uintptr_t)m->entries;m->program[1]=(uintptr_t)(m->entries+2);
     *(void**)(m->exec+0x10)=m->program;*(uint32_t*)(m->exec+0x38)=0x5d;*(void**)(m->exec+0x40)=m->cue+0xb0;
@@ -334,16 +334,16 @@ static void test_script_rng(void) {
     assert(!script_rng_arm(SCRIPT_RNG_KEY,3,0,0)); /* pins fail on the placeholder image */
     assert(!script_rng_armed && !npc_exec_installed && !script_rng_cue_installed && !script_rng_stack_installed && !script_rng_phase2_armed());
     interrupt_installed=interrupt_event_installed=nested_action_installed=world_identity_installed=0;
-    *(void**)(image+SCRIPT_RNG_CUE_SLOT)=image+SCRIPT_RNG_CUE_HANDLER;*(void**)(image+SCRIPT_RNG_STACK_SLOT)=image+SCRIPT_RNG_STACK_HANDLER;
-    assert(script_rng_slot_swap(SCRIPT_RNG_CUE_SLOT,image+SCRIPT_RNG_CUE_HANDLER,(void*)script_rng_cue_event));
-    assert(!script_rng_slot_swap(SCRIPT_RNG_CUE_SLOT,image+SCRIPT_RNG_CUE_HANDLER,(void*)script_rng_cue_event));
-    assert(script_rng_slot_swap(SCRIPT_RNG_STACK_SLOT,image+SCRIPT_RNG_STACK_HANDLER,(void*)script_rng_stack_event));
+    *(void**)(X4P(SCRIPT_RNG_CUE_SLOT))=X4P(SCRIPT_RNG_CUE_HANDLER);*(void**)(X4P(SCRIPT_RNG_STACK_SLOT))=X4P(SCRIPT_RNG_STACK_HANDLER);
+    assert(script_rng_slot_swap(SCRIPT_RNG_CUE_SLOT,X4P(SCRIPT_RNG_CUE_HANDLER),(void*)script_rng_cue_event));
+    assert(!script_rng_slot_swap(SCRIPT_RNG_CUE_SLOT,X4P(SCRIPT_RNG_CUE_HANDLER),(void*)script_rng_cue_event));
+    assert(script_rng_slot_swap(SCRIPT_RNG_STACK_SLOT,X4P(SCRIPT_RNG_STACK_HANDLER),(void*)script_rng_stack_event));
     script_rng_cue_installed=script_rng_stack_installed=1;script_rng_armed=1;assert(script_rng_owned());
-    *(void**)(image+SCRIPT_RNG_STACK_SLOT)=image;assert(!script_rng_owned());
+    *(void**)(X4P(SCRIPT_RNG_STACK_SLOT))=image;assert(!script_rng_owned());
     script_rng_restore();assert(!script_rng_restored && script_rng_stack_installed && !script_rng_cue_installed);
-    assert(*(void**)(image+SCRIPT_RNG_CUE_SLOT)==image+SCRIPT_RNG_CUE_HANDLER);
-    *(void**)(image+SCRIPT_RNG_STACK_SLOT)=(void*)script_rng_stack_event;script_rng_restore();
-    assert(script_rng_restored && !script_rng_stack_installed && *(void**)(image+SCRIPT_RNG_STACK_SLOT)==image+SCRIPT_RNG_STACK_HANDLER);
+    assert(*(void**)(X4P(SCRIPT_RNG_CUE_SLOT))==X4P(SCRIPT_RNG_CUE_HANDLER));
+    *(void**)(X4P(SCRIPT_RNG_STACK_SLOT))=(void*)script_rng_stack_event;script_rng_restore();
+    assert(script_rng_restored && !script_rng_stack_installed && *(void**)(X4P(SCRIPT_RNG_STACK_SLOT))==X4P(SCRIPT_RNG_STACK_HANDLER));
     assert(script_rng_owned() && !script_rng_active);
     script_rng_armed=script_rng_restored=0;script_rng_mask=0;
 

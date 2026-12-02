@@ -97,7 +97,7 @@ static void wct_handshake(int mode,unsigned timeout,unsigned expect) {
 static void test_wire_crypto_gate(void) {
     WSADATA w;assert(!WSAStartup(MAKEWORD(2,2),&w));
     gate_stats saved=stats;char saved_secret[sizeof(secret)];memcpy(saved_secret,secret,sizeof(secret));
-    SOCKET saved_connection=connection;unsigned saved_timeout=timeout_ms;double saved_game=*(double*)(image+GAME_RVA);
+    SOCKET saved_connection=connection;unsigned saved_timeout=timeout_ms;double saved_game=*(double*)(X4P(GAME_RVA));
     /* Keys: the relay's (and a wrong one), the psk master, players 1 and 3, the group key. */
     uint8_t seed[32];
     assert(wc_unhex(wct_sid,WCT_TOKEN,16));memset(wct_master,0x33,32);
@@ -129,7 +129,7 @@ static void test_wire_crypto_gate(void) {
     assert(!connect(connection,(struct sockaddr*)&relay,sizeof(relay)));
     size=sizeof(wct_client);assert(!getsockname(connection,(struct sockaddr*)&wct_client,&size));
     strcpy(secret,WCT_TOKEN);stats.slot=2;lookahead_reset();
-    stats.game=20.0;*(double*)(image+GAME_RVA)=20.0;stats.issued=stats.completed=0;stats.waits=0;
+    stats.game=20.0;*(double*)(X4P(GAME_RVA))=20.0;stats.issued=stats.completed=0;stats.waits=0;
     /* A relay that only answers with another key's WELCOME (key mismatch, or a
      * man in the middle): never established, stop 107 at the timeout. */
     wct_handshake(2,400,WCG_STOP_HANDSHAKE);
@@ -242,7 +242,7 @@ static void test_wire_crypto_gate(void) {
     }
     printf("WIRE_CRYPTO_GATE %s\n",status);
     closesocket(connection);closesocket(wct_relay);wct_relay=INVALID_SOCKET;connection=saved_connection;timeout_ms=saved_timeout;
-    WSACleanup();*(double*)(image+GAME_RVA)=saved_game;
+    WSACleanup();*(double*)(X4P(GAME_RVA))=saved_game;
     memset(&wcg,0,sizeof(wcg));stats=saved;memcpy(secret,saved_secret,sizeof(secret));lookahead_reset();
     assert(x4gate_wire(2,2) && !wire_lookahead);blob_proposal[0]=0;
     for(unsigned i=0;i<GATE_CLIENTS_MAX;i++) blob_inputs[i][0]=0;

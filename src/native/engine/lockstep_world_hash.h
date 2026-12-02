@@ -58,8 +58,8 @@ static BCRYPT_HASH_HANDLE world_sha_row,world_sha_roots[WORLD_HASH_DOMAINS];
 typedef struct {uint32_t read,write;} world_bank_phase;
 static world_bank_phase world_banks_before,world_banks_after;
 static int world_banks_read(world_bank_phase *phase) {
-    return world_hash_reader(image+0x38f4ee4,&phase->read,4) &&
-           world_hash_reader(image+0x2f4b6f4,&phase->write,4) &&
+    return world_hash_reader(X4P(0x38f4ee4),&phase->read,4) &&
+           world_hash_reader(X4P(0x2f4b6f4),&phase->write,4) &&
            phase->read<=1 && phase->write<=1 && phase->read+phase->write==1;
 }
 
@@ -116,14 +116,14 @@ static int world_hash_read(world_hash_data *b,const void *source,unsigned length
  * 36, object 73, positional 77, ...). 1 only for a verified pure stub. */
 static int world_class_words(uintptr_t vtable,uint32_t words[8]) {
     uintptr_t function=0,bitmap;unsigned char code[36];int32_t relative;
-    if(vtable>=(uintptr_t)image && vtable<=(uintptr_t)(image+0x6fa9000-0x11e8) &&
+    if(vtable>=(uintptr_t)image && vtable<=(uintptr_t)(X4P(0x6fa9000)-0x11e8) &&
        world_hash_reader((void*)(vtable+0x11e0),&function,8) && function>=(uintptr_t)image &&
-       function<=(uintptr_t)(image+0x6fa9000-sizeof(code)) && world_hash_reader((void*)function,code,sizeof(code))) {
+       function<=(uintptr_t)(X4P(0x6fa9000)-sizeof(code)) && world_hash_reader((void*)function,code,sizeof(code))) {
         /* All verified pure IsRealClass stubs share this normalized body.
          * Decode its bitmap instead of invoking any engine getter. */
         memcpy(&relative,code+6,4);memset(code+6,0,4);bitmap=function+10+relative;
         if(hash_ok(code,sizeof(code),"95552e650460a140f624748f17306613061330a17be9794f9e1e1d21abfb2fa0") &&
-           bitmap>=(uintptr_t)image && bitmap<=(uintptr_t)(image+0x6fa9000-32))
+           bitmap>=(uintptr_t)image && bitmap<=(uintptr_t)(X4P(0x6fa9000)-32))
             return world_hash_reader((void*)bitmap,words,8*sizeof(*words));
     }
     return 0;
@@ -156,8 +156,8 @@ static int world_hash_motion(void *object,unsigned char *controller,world_hash_d
     uintptr_t vtable;unsigned kind;
     if(!world_hash_reader(controller,&vtable,8)) return 0;
     vtable=pslot_canonical_vtable(vtable); /* a stock slot's PlayerController is a PlayerController */
-    if(vtable<(uintptr_t)image || vtable>=(uintptr_t)(image+0x6fa9000)) return 0;
-    kind=(unsigned)(vtable-(uintptr_t)image);if(!world_hash_add(motion,&kind,4)) return 0;
+    if(vtable<(uintptr_t)image || vtable>=(uintptr_t)(X4P(0x6fa9000))) return 0;
+    kind=(unsigned)(X4R(vtable));if(!world_hash_add(motion,&kind,4)) return 0;
     if(kind==0x2c51158) {
         if(world_hash_schema==2) {
             world_nav_snapshot captured;unsigned char canonical[WORLD_NAV_TIMING_BYTES],movement[WORLD_NAV_MOTION_BYTES];
@@ -169,13 +169,13 @@ static int world_hash_motion(void *object,unsigned char *controller,world_hash_d
             world_hash_stage="nav_attention_changed";
             if(timing->length!=4 || memcmp(timing->data,&captured.links.attention,4)) return 0;
             world_hash_stage="nav_object_type_changed";
-            if(captured.links.object_vtable!=(uintptr_t)image+item->type) return 0;
+            if(captured.links.object_vtable!=(uintptr_t)X4P(item->type)) return 0;
             world_nav_encode(&captured,canonical,movement,item->nav_raw,flags);item->nav_raw_length=WORLD_NAV_RAW_BYTES;
             return world_hash_add(timing,canonical+4,sizeof(canonical)-4) && world_hash_add(motion,movement+4,sizeof(movement)-4);
         }
         world_hash_stage="navigation";
         unsigned char *slots;unsigned index;
-        if(!world_hash_reader(controller+0x30,&slots,8) || !slots || !world_hash_reader(image+0x38f4ee4,&index,4) || index>1 ||
+        if(!world_hash_reader(controller+0x30,&slots,8) || !slots || !world_hash_reader(X4P(0x38f4ee4),&index,4) || index>1 ||
            !world_hash_read(timing,controller+0xc0,12) || !world_hash_read(timing,controller+0xd0,9)) return 0;
         for(unsigned i=0;i<2;i++) {
             unsigned char *state=slots+(i?1-index:index)*0x1a0;uint64_t refs[2];
@@ -193,8 +193,8 @@ static int world_hash_motion(void *object,unsigned char *controller,world_hash_d
     }
     uintptr_t getter;
     if(!world_hash_reader((void*)(vtable+0x30),&getter,8)) return 0;
-    if(getter==(uintptr_t)(image+0x10ba20)) return world_hash_vectors(motion,controller+0x10,4);
-    if(getter==(uintptr_t)(image+0x46ff70)) return world_hash_vectors(motion,controller+0x20,4);
+    if(getter==(uintptr_t)(X4P(0x10ba20))) return world_hash_vectors(motion,controller+0x10,4);
+    if(getter==(uintptr_t)(X4P(0x46ff70))) return world_hash_vectors(motion,controller+0x20,4);
     /* Unknown controller identity is still visible; its state is not claimed. */
     *flags|=8;return 1;
 }
@@ -230,8 +230,8 @@ static void world_static_banks(unsigned char *object,char *out,size_t capacity) 
     static const char digits[]="0123456789abcdef";unsigned char *controller=NULL,*slots=NULL,bank[0x60];uintptr_t vtable=0;uint32_t sel=9;
     out[0]=0;
     if(!world_hash_reader(object+0x200,&controller,8) || !controller || !world_hash_reader(controller,&vtable,8) ||
-       vtable!=(uintptr_t)image+WORLD_STATIC_NAV_VTABLE || !world_hash_reader(controller+0x30,&slots,8) || !slots) return;
-    (void)world_hash_reader(image+0x38f4ee4,&sel,4);
+       vtable!=(uintptr_t)X4P(WORLD_STATIC_NAV_VTABLE) || !world_hash_reader(controller+0x30,&slots,8) || !slots) return;
+    (void)world_hash_reader(X4P(0x38f4ee4),&sel,4);
     size_t at=(size_t)snprintf(out,capacity," sel=%u",sel);
     for(unsigned b=0;b<2u && at+8+0x60*2<capacity;b++) {
         at+=(size_t)snprintf(out+at,capacity-at," bank%u=",b);
@@ -246,7 +246,7 @@ static void world_static_row(const world_hash_item *item,unsigned char *object) 
         if(!grown) {++world_static_dropped;return;}
         world_static_buffer=grown;world_static_capacity=want;
     }
-    uint32_t current=0;(void)world_hash_reader(image+WORLD_STATIC_VIEW_INDEX,&current,4);
+    uint32_t current=0;(void)world_hash_reader(X4P(WORLD_STATIC_VIEW_INDEX),&current,4);
     static const char digits[]="0123456789abcdef";char pose[2][0x40*2+1];
     for(unsigned rel=0;rel<2u;rel++) {
         unsigned char *published=NULL,bytes[0x40];
@@ -276,15 +276,15 @@ static int world_hash_record(world_hash_item *item,world_hash_data data[WORLD_HA
     item->type=item->flags=0;item->parent=0;item->nav_raw_length=0;
     if(object) {
         uintptr_t vt=0;unsigned char *up=NULL;
-        if(world_hash_reader(object,&vt,8) && vt>=(uintptr_t)image && vt<(uintptr_t)(image+0x6fa9000) &&
-           world_hash_reader(object+0x70,&up,8) && world_dead_zone((unsigned)(vt-(uintptr_t)image),up,item->saved)) {++world_hash_dead_zones;object=NULL;}
+        if(world_hash_reader(object,&vt,8) && vt>=(uintptr_t)image && vt<(uintptr_t)(X4P(0x6fa9000)) &&
+           world_hash_reader(object+0x70,&up,8) && world_dead_zone((unsigned)(X4R(vt)),up,item->saved)) {++world_hash_dead_zones;object=NULL;}
     }
     if(object) {
         uint64_t id;uintptr_t vtable;unsigned char *parent;unsigned classes,mode;
-        if(!world_hash_reader(object,&vtable,8) || vtable<(uintptr_t)image || vtable>=(uintptr_t)(image+0x6fa9000) ||
+        if(!world_hash_reader(object,&vtable,8) || vtable<(uintptr_t)image || vtable>=(uintptr_t)(X4P(0x6fa9000)) ||
            !world_hash_reader(object+8,&id,8) || id!=item->runtime || !world_hash_reader(object+0x70,&parent,8) ||
            !world_hash_reader(object+0x68,&mode,4)) return 0;
-        item->type=(unsigned)(vtable-(uintptr_t)image);item->flags=1;classes=world_class_flags(vtable);
+        item->type=(unsigned)(X4R(vtable));item->flags=1;classes=world_class_flags(vtable);
         if(classes&0x80000000u) {item->flags|=32;++world_hash_class_unknown;}
         if(parent) {
             uint64_t parent_id;if(!world_hash_reader(parent+8,&parent_id,8)) return 0;
@@ -324,7 +324,7 @@ static uint64_t world_hash_rows_taken;
 static unsigned world_hash_rows_left_out;   /* a joiner's rows of the session's created objects that its join save did not hold */
 static int world_hash_init(void) {
     if(!world_identities || world_identity_count<=0 || world_identity_count>WORLD_IDENTITY_CAPACITY/2 ||
-       !hash_ok(image+0xced70,32,"de126e38d2532250fc386f851f355cdb4812bf6b4507ace0549728e27505f268") || !dock_state_pins()) return 0;
+       !hash_ok(X4P(0xced70),32,"de126e38d2532250fc386f851f355cdb4812bf6b4507ace0549728e27505f268") || !dock_state_pins()) return 0;
     unsigned count=(unsigned)world_identity_count;
     /* A hot joiner's rows come from the join save, the living objects it holds only; the session also keeps rows for the snapshot
      * and created objects gone since, and for objects the save left out, which the package carries (GONE, lockstep_join.h
@@ -468,7 +468,7 @@ static unsigned char *world_view_anchor;   /* the capture part's camera anchor; 
 static uint64_t world_view_left;
 static void world_view_anchor_read(void) {
     unsigned char *universe=NULL,*anchor=NULL;
-    world_view_anchor=image && world_hash_reader(image+WORLD_UNIVERSE,&universe,8) && universe &&
+    world_view_anchor=image && world_hash_reader(X4P(WORLD_UNIVERSE),&universe,8) && universe &&
         world_hash_reader(universe+WORLD_CAMERA_ANCHOR,&anchor,8)?anchor:NULL;
 }
 static int world_view_local(unsigned char *object) {
@@ -525,7 +525,7 @@ static int world_capture_open(uint64_t tick,unsigned schema,world_hash_find_fn f
     if(schema==2 && !world_nav_layout_pins()) return 0;
     world_hash_stage="initialization";
     if(!world_hash_items && !world_hash_init()) return 0;
-    void *map=*(void**)(image+0x6cf1500);if(!map || world_hash_failures || (world_hash_scans && tick<=world_hash_tick)) return 0;
+    void *map=*(void**)(X4P(0x6cf1500));if(!map || world_hash_failures || (world_hash_scans && tick<=world_hash_tick)) return 0;
     world_view_anchor_read();
     if(world_hash_created) {
         world_hash_stage="created_rows";
@@ -547,7 +547,7 @@ static int world_capture_run(uint64_t tick,unsigned end) {
         world_capture_last=tick;
     }
     world_hash_stage="initialization";
-    void *map=*(void**)(image+0x6cf1500);if(!map) return 0;
+    void *map=*(void**)(X4P(0x6cf1500));if(!map) return 0;
     world_view_anchor_read();
     world_hash_stage="bank_phase_before";
     if(!world_banks_read(&world_banks_before)) return 0;
@@ -625,7 +625,7 @@ static int world_hash_capture_with(uint64_t tick,unsigned schema,world_hash_find
     return ok;
 }
 static int world_hash_capture(uint64_t tick,unsigned schema) {
-    return world_hash_capture_with(tick,schema,(world_hash_find_fn)(image+0xced70));
+    return world_hash_capture_with(tick,schema,(world_hash_find_fn)(X4P(0xced70)));
 }
 /* Spread census, ON BY DEFAULT in sessions (native_gate_world_hash_spread = K ticks; tools/dev/native_gate_defaults.lua; the probe's
  * world hash block). A stride capture reads ~553,000 objects in one step, 0.75-0.9 s on the development PC (full-G6,
@@ -824,7 +824,7 @@ static int world_nav_hash_core(world_hash_find_fn find,void *map,world_nav_resol
             world_nav_stage="nav_object";
             if(!world_hash_reader(object+8,&id,8) || id!=item->runtime || !world_hash_reader(object+0x200,&controller,8)) return 0;
             row[8]=1;
-            if(controller && world_hash_reader(controller,&vtable,8) && pslot_canonical_vtable(vtable)==(uintptr_t)(image+0x2c51158)) {
+            if(controller && world_hash_reader(controller,&vtable,8) && pslot_canonical_vtable(vtable)==(uintptr_t)(X4P(0x2c51158))) {
                 world_nav_snapshot captured;unsigned char raw[WORLD_NAV_RAW_BYTES];unsigned flags=0;
                 if(!world_nav_capture(world_hash_reader,resolve,(uintptr_t)image,(uintptr_t)object,(uintptr_t)controller,item->runtime,
                                       &captured,&world_nav_stage)) return 0;
@@ -847,11 +847,11 @@ static int world_nav_hash(uint64_t tick,char *out,size_t capacity) {
     if(world_hash_schema!=2 || !world_hash_scans || world_hash_failures || tick<=world_hash_tick) return 0;
     world_nav_stage="nav_layout_pins";
     if(!world_nav_layout_pins()) return 0;
-    void *map=*(void**)(image+0x6cf1500);
+    void *map=*(void**)(X4P(0x6cf1500));
     world_nav_stage="map";if(!map) return 0;
     LARGE_INTEGER t0,t1,frequency;QueryPerformanceCounter(&t0);
     unsigned char raw[32];char hex[65];
-    if(!world_nav_hash_core((world_hash_find_fn)(image+0xced70),map,world_identity_portable,raw)) return 0;
+    if(!world_nav_hash_core((world_hash_find_fn)(X4P(0xced70)),map,world_identity_portable,raw)) return 0;
     QueryPerformanceCounter(&t1);QueryPerformanceFrequency(&frequency);
     world_nav_last_us=(uint64_t)((t1.QuadPart-t0.QuadPart)*1000000/frequency.QuadPart);
     if(world_nav_last_us>world_nav_max_us) world_nav_max_us=world_nav_last_us;
@@ -876,9 +876,9 @@ static world_hash_find_fn world_health_find; /* tests; NULL: the capture's own f
 static int world_health_row(unsigned index,uint64_t tick,char *out,size_t size) {
     if(index>=world_hash_watch_count || !world_hash_scans || world_hash_failures || !size) return 0;
     const world_hash_watch *watch=&world_hash_watches[index];
-    world_hash_find_fn find=world_health_find?world_health_find:(world_hash_find_fn)(image+0xced70);
+    world_hash_find_fn find=world_health_find?world_health_find:(world_hash_find_fn)(X4P(0xced70));
     uint64_t now,hull,id;char shield[192];void *map=NULL;int n;
-    if(!world_hash_reader(image+0x6cf1500,&map,8) || !world_hash_reader(image+GAME_RVA,&now,8)) return 0;
+    if(!world_hash_reader(X4P(0x6cf1500),&map,8) || !world_hash_reader(X4P(GAME_RVA),&now,8)) return 0;
     unsigned char *object=map && watch->runtime?find(map,watch->runtime,4):NULL;
     if(object && (!world_hash_reader(object+8,&id,8) || id!=watch->runtime)) object=NULL;
     if(!object) n=snprintf(out,size,"tick=%llu id=%016llx present=0 time=%016llx hull=- shield=-",
@@ -897,10 +897,10 @@ static int world_health_row(unsigned index,uint64_t tick,char *out,size_t size) 
 static int world_controller_row(unsigned index,uint64_t tick,char *out,size_t size) {
     if(index>=world_hash_watch_count || !world_hash_scans || world_hash_failures || !size) return 0;
     const world_hash_watch *watch=&world_hash_watches[index];
-    world_hash_find_fn find=world_health_find?world_health_find:(world_hash_find_fn)(image+0xced70);
+    world_hash_find_fn find=world_health_find?world_health_find:(world_hash_find_fn)(X4P(0xced70));
     uint64_t id;void *map=NULL;unsigned char *controller=NULL,bytes[0xf0],*agent=NULL,extra[4+32+2*16];void *vt=NULL;int n;
     unsigned extra_length=0;
-    if(!world_hash_reader(image+0x6cf1500,&map,8)) return 0;
+    if(!world_hash_reader(X4P(0x6cf1500),&map,8)) return 0;
     unsigned char *object=map && watch->runtime?find(map,watch->runtime,4):NULL;
     if(object && (!world_hash_reader(object+8,&id,8) || id!=watch->runtime)) object=NULL;
     if(object && (!world_hash_reader(object+0x200,&controller,8) || (controller && (!world_hash_reader(controller,&vt,8) ||
@@ -915,7 +915,7 @@ static int world_controller_row(unsigned index,uint64_t tick,char *out,size_t si
            world_hash_reader(agent+0xad0+0x1a0+0x150,extra+52,16)) extra_length=sizeof(extra);
     }
     n=snprintf(out,size,"tick=%llu id=%016llx present=%d ctl=%08x bytes=",(unsigned long long)tick,(unsigned long long)watch->saved,
-        object!=NULL,controller?(unsigned)((unsigned char*)vt-image):0u);
+        object!=NULL,controller?(unsigned)(X4R((unsigned char*)vt)):0u);
     static const char digits[]="0123456789abcdef";
     if(n<0 || (size_t)n+sizeof(bytes)*2+8+sizeof(extra)*2>=size) return 0;
     for(unsigned i=0;controller && i<sizeof(bytes);i++) {out[n++]=digits[bytes[i]>>4];out[n++]=digits[bytes[i]&15];}

@@ -10,13 +10,13 @@ static void test_swarm_seed_native_image(const char *path) {
         IMAGE_SECTION_HEADER section;assert(fread(&section,1,sizeof(section),file)==sizeof(section));long next=ftell(file);
         if(section.SizeOfRawData) {
             assert(!fseek(file,section.PointerToRawData,SEEK_SET));
-            assert(fread(image+section.VirtualAddress,1,section.SizeOfRawData,file)==section.SizeOfRawData);
+            assert(fread((image+section.VirtualAddress),1,section.SizeOfRawData,file)==section.SizeOfRawData);
         }
         assert(!fseek(file,next,SEEK_SET));
     }
     fclose(file);
-    DWORD old;assert(VirtualProtect(image+(SWSEED_FN&~0xfffu),0x1000,PAGE_EXECUTE_READWRITE,&old));
-    test_swseed_fn offset=(test_swseed_fn)(image+SWSEED_FN);
+    DWORD old;assert(VirtualProtect(X4P((SWSEED_FN&~0xfffu)),0x1000,PAGE_EXECUTE_READWRITE,&old));
+    test_swseed_fn offset=(test_swseed_fn)(X4P(SWSEED_FN));
     /* Two shapes of one size at two addresses: what two clients hold for the same swarm. */
     unsigned char *shapes=VirtualAlloc(NULL,0x2000,MEM_COMMIT|MEM_RESERVE,PAGE_READWRITE);assert(shapes);
     unsigned char *a=shapes+0x40,*b=shapes+0x1040;const float size[4]={60.0f,40.0f,20.0f,0.0f};
@@ -35,12 +35,12 @@ static void test_swarm_seed_native_image(const char *path) {
     offset(a,oc,NULL,3,27.5);assert(memcmp(oa,oc,12));offset(b,ob,NULL,3,27.5);assert(!memcmp(ob,oc,sizeof(oc)));
     char status[96];assert(swseed_status(status,sizeof(status))>0 && !strcmp(status,"installed=1 why=- site=4d"));
     /* A changed function is no longer ours to judge; stop gives X4 its byte back and the addresses decide again. */
-    image[SWSEED_FN+0x40]^=1;assert(!swseed_pin());image[SWSEED_FN+0x40]^=1;assert(swseed_pin());
+    X4P(SWSEED_FN+0x40)[0]^=1;assert(!swseed_pin());X4P(SWSEED_FN+0x40)[0]^=1;assert(swseed_pin());
     swseed_restore();assert(!swseed_installed && swseed_site()==SWSEED_ORIGINAL);
     offset(a,oa,NULL,3,26.0);offset(b,ob,NULL,3,26.0);assert(memcmp(oa,ob,12));
     /* A foreign byte at the site: refused and left alone. */
-    image[SWSEED_SITE]=0x90;assert(!swseed_arm() && !strcmp(swseed_why,"pin") && image[SWSEED_SITE]==0x90 && !swseed_installed);
-    image[SWSEED_SITE]=SWSEED_ORIGINAL;swseed_why="-";
+    X4P(SWSEED_SITE)[0]=0x90;assert(!swseed_arm() && !strcmp(swseed_why,"pin") && X4P(SWSEED_SITE)[0]==0x90 && !swseed_installed);
+    X4P(SWSEED_SITE)[0]=SWSEED_ORIGINAL;swseed_why="-";
     VirtualFree(shapes,0,MEM_RELEASE);VirtualFree(image,0,MEM_RELEASE);image=prior;
     puts("pinned native image swarm seed: X4's formation offset follows the shape's address as shipped, the member index and time alone when patched; pin, restore, foreign byte verified");
 }

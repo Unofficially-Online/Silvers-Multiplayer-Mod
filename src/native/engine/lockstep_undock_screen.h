@@ -53,7 +53,7 @@ static udscr_fn udscr_original_test;     /* tests: X4's raise */
 static unsigned (*udscr_scope_test)(void);
 /* Which of the two sites a return address is. */
 static unsigned udscr_site(uintptr_t from,uintptr_t base) {
-    return from==base+UDSCR_UNDOCK_RET?UDSCR_UNDOCK:from==base+UDSCR_UNDOCKED_RET?UDSCR_UNDOCKED:UDSCR_OTHER;
+    return from==X4B(base,UDSCR_UNDOCK_RET)?UDSCR_UNDOCK:from==X4B(base,UDSCR_UNDOCKED_RET)?UDSCR_UNDOCKED:UDSCR_OTHER;
 }
 /* 1: the event goes to this client's UI. A site's event is the undock of the slot whose scope is open (none: slot 1). */
 static int udscr_pass(unsigned site,unsigned scope_slot,unsigned own_slot) {
@@ -73,13 +73,13 @@ static __attribute__((noinline)) uint64_t udscr_raise(void *events,void *name) {
 }
 /* The image as this module believes it: the raise, the two chunks, their calls of the raise and the names. */
 static int udscr_pins(const unsigned char *base) {
-    int32_t a=0,b=0;memcpy(&a,base+UDSCR_UNDOCK_RET-4u,4);memcpy(&b,base+UDSCR_UNDOCKED_RET-4u,4);
-    return hash_ok(base+UDSCR_RAISE,UDSCR_RAISE_SIZE,UDSCR_RAISE_SHA) && !memcmp(base+UDSCR_RAISE,udscr_head,sizeof(udscr_head)) &&
-           hash_ok(base+UDSCR_UNDOCK_PIN,UDSCR_UNDOCK_PIN_SIZE,UDSCR_UNDOCK_PIN_SHA) &&
-           hash_ok(base+UDSCR_UNDOCKED_PIN,UDSCR_UNDOCKED_PIN_SIZE,UDSCR_UNDOCKED_PIN_SHA) &&
-           base[UDSCR_UNDOCK_RET-5u]==0xe8 && (uint32_t)((int64_t)UDSCR_UNDOCK_RET+a)==UDSCR_RAISE &&
-           base[UDSCR_UNDOCKED_RET-5u]==0xe8 && (uint32_t)((int64_t)UDSCR_UNDOCKED_RET+b)==UDSCR_RAISE &&
-           !memcmp(base+UDSCR_UNDOCK_NAME,"playerUndock",13) && !memcmp(base+UDSCR_UNDOCKED_NAME,"playerUndocked",15);
+    int32_t a=0,b=0;memcpy(&a,X4B(base,UDSCR_UNDOCK_RET)-4u,4);memcpy(&b,X4B(base,UDSCR_UNDOCKED_RET)-4u,4);
+    return hash_ok(X4B(base,UDSCR_RAISE),UDSCR_RAISE_SIZE,UDSCR_RAISE_SHA) && !memcmp(X4B(base,UDSCR_RAISE),udscr_head,sizeof(udscr_head)) &&
+           hash_ok(X4B(base,UDSCR_UNDOCK_PIN),UDSCR_UNDOCK_PIN_SIZE,UDSCR_UNDOCK_PIN_SHA) &&
+           hash_ok(X4B(base,UDSCR_UNDOCKED_PIN),UDSCR_UNDOCKED_PIN_SIZE,UDSCR_UNDOCKED_PIN_SHA) &&
+           X4B(base,UDSCR_UNDOCK_RET-5u)[0]==0xe8 && (uint32_t)((int64_t)UDSCR_UNDOCK_RET+a)==UDSCR_RAISE &&
+           X4B(base,UDSCR_UNDOCKED_RET-5u)[0]==0xe8 && (uint32_t)((int64_t)UDSCR_UNDOCKED_RET+b)==UDSCR_RAISE &&
+           !memcmp(X4B(base,UDSCR_UNDOCK_NAME),"playerUndock",13) && !memcmp(X4B(base,UDSCR_UNDOCKED_NAME),"playerUndocked",15);
 }
 /* gate.undock_screen(1), once the pilot modules know the game's image. 1: the entry is hooked (or was). */
 static int udscr_arm(void) {
@@ -91,10 +91,10 @@ static int udscr_arm(void) {
     if(!VirtualProtect(pslot_page,PVIEW_PAGE,PAGE_READWRITE,&old)) {udscr_why="protect";return 0;}
     pview_abs_jump(pslot_page+UDSCR_STUB,(void*)udscr_raise);
     memcpy(pslot_page+UDSCR_TRAMPOLINE,udscr_head,sizeof(udscr_head));
-    pview_abs_jump(pslot_page+UDSCR_TRAMPOLINE+sizeof(udscr_head),pnat_base+UDSCR_RAISE+sizeof(udscr_head));
+    pview_abs_jump(pslot_page+UDSCR_TRAMPOLINE+sizeof(udscr_head),X4B(pnat_base,UDSCR_RAISE)+sizeof(udscr_head));
     if(!VirtualProtect(pslot_page,PVIEW_PAGE,PAGE_EXECUTE_READ,&ignored)) {udscr_why="protect";return 0;}
     FlushInstructionCache(GetCurrentProcess(),pslot_page,PVIEW_PAGE);
-    rel=(int32_t)((intptr_t)(pslot_page+UDSCR_STUB)-(intptr_t)(pnat_base+UDSCR_RAISE+5));
+    rel=(int32_t)((intptr_t)(pslot_page+UDSCR_STUB)-(intptr_t)(X4B(pnat_base,UDSCR_RAISE)+5));
     udscr_patched[0]=0xe9;memcpy(udscr_patched+1,&rel,4);
     if(!pview_cas(UDSCR_RAISE,udscr_head,udscr_patched,5)) {udscr_why="entry";return 0;}
     udscr_installed=1;udscr_why="-";return 1;

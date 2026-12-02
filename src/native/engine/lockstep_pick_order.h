@@ -98,10 +98,10 @@ static unsigned po_tree(unsigned char *map,const unsigned char **nodes,unsigned 
 }
 static uint32_t po_draw(unsigned target,int32_t total,void *state) {
     if(po_targets[target].state && state) {
-        po_rng_state_fn f=po_state?po_state:(po_rng_state_fn)(void *)(image+PO_RNG_STATE);
+        po_rng_state_fn f=po_state?po_state:(po_rng_state_fn)(void *)(X4P(PO_RNG_STATE));
         return f(state,(uint32_t)total);
     }
-    po_rng_plain_fn f=po_plain?po_plain:(po_rng_plain_fn)(void *)(image+PO_RNG_PLAIN);
+    po_rng_plain_fn f=po_plain?po_plain:(po_rng_plain_fn)(void *)(X4P(PO_RNG_PLAIN));
     return f((uint32_t)total);
 }
 /* The walk: subtract weights until below zero; a weight of 0 counts as 1. */
@@ -186,7 +186,7 @@ static uint64_t po_pick(unsigned target,uint32_t caller,unsigned char *map,void 
 }
 static uint64_t po_entry(unsigned char *map,uint64_t back,uint32_t target,void *state) {
     uintptr_t base=(uintptr_t)image;
-    return po_pick(target,back>=base+5 && back<base+0x6fa9000?(uint32_t)(back-base-5):0,map,state);
+    return po_pick(target,back>=base+5 && back<X4B(base,0x6fa9000)?(uint32_t)(X4RB(base,back)-5):0,map,state);
 }
 /* Entered by jmp from the function's first byte: return address on the stack, map in rcx, state in r9. */
 static void po_write_stub(unsigned char *p,unsigned target) {
@@ -221,10 +221,10 @@ static int po_unwind(void) {
     for(unsigned i=0;i<PO_TARGETS;i++) if(!unwind_stub_add("pick_order",po_page+PO_STUB*i,PO_STUB,po_targets[i].rva,ops,4)) return 0;
     return 1;
 }
-static int32_t po_rel(unsigned i) {return (int32_t)((intptr_t)(po_page+PO_STUB*i)-(intptr_t)(image+po_targets[i].rva+5));}
+static int32_t po_rel(unsigned i) {return (int32_t)((intptr_t)(po_page+PO_STUB*i)-(intptr_t)(X4P(po_targets[i].rva)+5));}
 /* 0 original, 1 ours, -1 anything else. */
 static int po_state_of(unsigned i) {
-    unsigned char now[5];if(!read_local(image+po_targets[i].rva,now,5)) return -1;
+    unsigned char now[5];if(!read_local(X4P(po_targets[i].rva),now,5)) return -1;
     if(!memcmp(now,po_targets[i].orig,5)) return 0;
     if(po_page && now[0]==0xe9) {int32_t d;memcpy(&d,now+1,4);if(d==po_rel(i)) return 1;}
     return -1;
@@ -232,21 +232,21 @@ static int po_state_of(unsigned i) {
 static int po_pins(void) {
     for(unsigned i=0;i<PO_TARGETS;i++) {
         unsigned char copy[0x200];unsigned size=po_targets[i].end-po_targets[i].rva;
-        if(po_state_of(i)<0 || size>sizeof(copy) || !read_local(image+po_targets[i].rva,copy,size)) return 0;
+        if(po_state_of(i)<0 || size>sizeof(copy) || !read_local(X4P(po_targets[i].rva),copy,size)) return 0;
         memcpy(copy,po_targets[i].orig,5);
         if(!hash_ok(copy,size,po_targets[i].sha)) return 0;
     }
     return 1;
 }
 static unsigned char *po_alloc_page(void) {
-    uintptr_t at=(uintptr_t)(image+0x700000u)&~(uintptr_t)65535;
+    uintptr_t at=(uintptr_t)(X4P(0x700000u))&~(uintptr_t)65535;
     for(uintptr_t distance=65536;distance<0x70000000;distance+=65536)
         for(int sign=-1;sign<=1;sign+=2) {
             uintptr_t candidate=sign<0?at-distance:at+distance;
             unsigned char *p=VirtualAlloc((void*)candidate,0x1000,MEM_RESERVE|MEM_COMMIT,PAGE_READWRITE);
             if(!p) continue;
             int ok=1;
-            for(unsigned i=0;i<PO_TARGETS && ok;i++) {intptr_t d=(intptr_t)p-(intptr_t)(image+po_targets[i].rva+5);ok=d>INT32_MIN+0x1000 && d<INT32_MAX-0x1000;}
+            for(unsigned i=0;i<PO_TARGETS && ok;i++) {intptr_t d=(intptr_t)p-(intptr_t)(X4P(po_targets[i].rva)+5);ok=d>INT32_MIN+0x1000 && d<INT32_MAX-0x1000;}
             if(ok) return p;
             VirtualFree(p,0,MEM_RELEASE);
         }
@@ -256,7 +256,7 @@ static void po_restore(void) {
     if(!po_installed) return;
     for(unsigned i=0;i<PO_TARGETS;i++) {
         if(!((po_done>>i)&1u) || po_state_of(i)!=1) continue;
-        unsigned char now[5];memcpy(now,image+po_targets[i].rva,5);
+        unsigned char now[5];memcpy(now,X4P(po_targets[i].rva),5);
         if(view_cas_bytes(po_targets[i].rva,now,po_targets[i].orig,5)) po_done&=~(1u<<i);
     }
     if(!po_done) {po_installed=0;po_restored=1;po_mode=PO_OFF;}

@@ -539,7 +539,9 @@ Modules (define, owner):
                                 and lockstep_pilot_death.h's native_gate_computer_forward; the gate tick finds one of
                                 their sites no longer ours: XSfx::Base's vtable entry 0x2caf290, the sound start's entry
                                 0x14e8ec0, the computer's two autopilot sites 0x72c0a6 / 0x72bcab; whys sound_entry_lost,
-                                source_entry_lost, computer_site_lost; status PLAYER_SOUND)
+                                source_entry_lost, computer_site_lost; and lockstep_ship_open.h's native_gate_ship_sound_open,
+                                a default on every client: ship slot 1147 (0x7dcb00) in one of the six ship vtables no
+                                longer ours, why open_slot_lost; status PLAYER_SOUND open=)
   222 PTELE_STOP_REASON         lockstep_pilot_teleport.h (native_gate_pilot_teleport, a default: X4's move of a slot 2..N
                                 player on foot to its ship's bridge transporter; X4 connected a slot's player or gave it
                                 a camera (whys slot_camera, slot_connected; teleport_slot= names it), U::Player's slot 76

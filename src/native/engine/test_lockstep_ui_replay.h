@@ -811,18 +811,18 @@ static void test_ui_replay_native_image(const char *path) {
         {0x10f2439u,0x9fbbd0u,0xe8},{0x10f2448u,0x9fbbd0u,0xe8},{0x9fa368u,0x9fbd40u,0xe8},{0x9fa8dfu,0x9fbd40u,0xe8},
         {0x9fafc8u,0x9fbd40u,0xe8},{0x9fb63du,0x9fbd40u,0xe8},{0x5c36c3u,0x9fbd40u,0xe8}};
      for(unsigned i=0;i<sizeof(calls)/sizeof(*calls);i++) {
-         int32_t rel=0;assert(image[calls[i].at]==calls[i].op);memcpy(&rel,image+calls[i].at+1,4);assert(calls[i].at+5u+(uint32_t)rel==calls[i].target);
+         int32_t rel=0;assert(X4P(calls[i].at)[0]==calls[i].op);memcpy(&rel,X4P(calls[i].at)+1,4);assert(X4REL(calls[i].at+5u,rel)==calls[i].target);
      }}
     /* Ship vtable slot 1008 is what CanStartTravelMode calls; slots 4 and 5 of the component's +0x48 interface. */
-    {void **ship_vt=(void**)(image+0x2b7feb8u);assert(ship_vt[UIREP_SHIP_CAN_TRAVEL]==(void*)(image+0x7e1c80u));}
-    {void **assoc=(void**)(image+0x2a93178u);assert(assoc[4]==(void*)(image+0x3e73f0u) && assoc[5]==(void*)(image+0x3e7560u));}
+    {void **ship_vt=(void**)(X4P(0x2b7feb8u));assert(ship_vt[UIREP_SHIP_CAN_TRAVEL]==(void*)(X4P(0x7e1c80u)));}
+    {void **assoc=(void**)(X4P(0x2a93178u));assert(assoc[4]==(void*)(X4P(0x3e73f0u)) && assoc[5]==(void*)(X4P(0x3e7560u)));}
     /* MD's two soft target actions: their vtable slot 3, the calls whose return addresses name MD's route, and vfunc 72 of
      * UI::CUIController that set_player_target calls. */
-    {void **set_vt=(void**)(image+UIREP_MD_SET_VTABLE),**clear_vt=(void**)(image+UIREP_MD_CLEAR_VTABLE),**ui_vt=(void**)(image+0x2bc07f0u);
+    {void **set_vt=(void**)(X4P(UIREP_MD_SET_VTABLE)),**clear_vt=(void**)(X4P(UIREP_MD_CLEAR_VTABLE)),**ui_vt=(void**)(X4P(0x2bc07f0u));
      static const unsigned char vf72[]={0xff,0x90,0x40,0x02,0x00,0x00};int32_t rel=0;
-     assert(set_vt[3]==(void*)(image+UIREP_MD_SET_FN) && clear_vt[3]==(void*)(image+UIREP_MD_CLEAR_FN) && ui_vt[72]==(void*)(image+0xb3f7c0u));
-     assert(!memcmp(image+UIREP_MD_SET_RETURN-6,vf72,6) && image[UIREP_MD_CLEAR_RETURN-5]==0xe8);
-     memcpy(&rel,image+UIREP_MD_CLEAR_RETURN-4,4);assert(UIREP_MD_CLEAR_RETURN+(uint32_t)rel==0xae8080u);}
+     assert(set_vt[3]==(void*)(X4P(UIREP_MD_SET_FN)) && clear_vt[3]==(void*)(X4P(UIREP_MD_CLEAR_FN)) && ui_vt[72]==(void*)(X4P(0xb3f7c0u)));
+     assert(!memcmp(X4P(UIREP_MD_SET_RETURN)-6,vf72,6) && X4P(UIREP_MD_CLEAR_RETURN-5)[0]==0xe8);
+     memcpy(&rel,X4P(UIREP_MD_CLEAR_RETURN)-4,4);assert(X4REL(UIREP_MD_CLEAR_RETURN,rel)==0xae8080u);}
     /* The walk's second half on X4's own unwind data (registered for this mapping), from either block's resume: MD's set route
      * (0xaecb60 <- 0xaeb150 <- vfunc 72 0xb3f7c0 <- MD), its clear route (<- 0xae8460 <- 0xaebef0 <- 0xae8080 <- MD) and the UI's
      * own from missile1 (<- 0xaeb970 <- the target element's destructor 0xaeb4e0, tail-called by 0xad7440 <- 0xad7050). */
@@ -838,27 +838,27 @@ static void test_ui_replay_native_image(const char *path) {
      }
      assert(RtlDeleteFunctionTable(table));}
     /* CanStartTravelMode's own call and the stops' uses of the same fields (no other meaning of the offsets). */
-    {static const unsigned char call[]={0x48,0xff,0xa0,0x80,0x1f,0x00,0x00};assert(!memcmp(image+0x177658u,call,sizeof(call)));}
+    {static const unsigned char call[]={0x48,0xff,0xa0,0x80,0x1f,0x00,0x00};assert(!memcmp(X4P(0x177658u),call,sizeof(call)));}
     /* The exports that reach the two activity functions by a tail jump. */
-    {int32_t rel=0;assert(image[0x1bc5a6u]==0xe9);memcpy(&rel,image+0x1bc5a7u,4);assert(0x1bc5abu+rel==0x9fd120u);
-     assert(image[0x1bcb66u]==0xe9);memcpy(&rel,image+0x1bcb67u,4);assert(0x1bcb6bu+rel==0x9fd330u);}
+    {int32_t rel=0;assert(X4P(0x1bc5a6u)[0]==0xe9);memcpy(&rel,X4P(0x1bc5a7u),4);assert(X4REL(0x1bc5abu,rel)==0x9fd120u);
+     assert(X4P(0x1bcb66u)[0]==0xe9);memcpy(&rel,X4P(0x1bcb67u),4);assert(X4REL(0x1bcb6bu,rel)==0x9fd330u);}
     /* CreateOrder and CreateOrder2 end in CreateOrder3, RemoveOrder in RemoveOrder2. */
-    {int32_t rel=0;assert(image[0x1f3d2cu]==0xe8);memcpy(&rel,image+0x1f3d2du,4);assert(0x1f3d31u+rel==0x1f3b30u);
-     assert(image[0x1f3d09u]==0xe8);memcpy(&rel,image+0x1f3d0au,4);assert(0x1f3d0eu+rel==0x1f3b30u);
-     assert(image[0x1feab9u]==0xe8);memcpy(&rel,image+0x1feabau,4);assert(0x1feabeu+rel==0x1fe9d0u);}
+    {int32_t rel=0;assert(X4P(0x1f3d2cu)[0]==0xe8);memcpy(&rel,X4P(0x1f3d2du),4);assert(X4REL(0x1f3d31u,rel)==0x1f3b30u);
+     assert(X4P(0x1f3d09u)[0]==0xe8);memcpy(&rel,X4P(0x1f3d0au),4);assert(X4REL(0x1f3d0eu,rel)==0x1f3b30u);
+     assert(X4P(0x1feab9u)[0]==0xe8);memcpy(&rel,X4P(0x1feabau),4);assert(X4REL(0x1feabeu,rel)==0x1fe9d0u);}
     /* Every patch on the real bytes, one CAS each, and back. */
     uirep_families=UIREP_FAMILIES;uirep_armed=1;uirep_fn=(uirep_fns){0};uirep_page=NULL;uirep_installed=0;uirep_stopped=0;
     const int compslot_on=uics_on;uics_on=1;   /* the action containers' perform hooks as well (lockstep_ui_compslot.h) */
     assert(uirep_install() && uirep_intact());
-    for(unsigned i=0;i<UIREP_HOOKS;i++) assert(image[uirep_hooks[i].rva]==0xe9);
+    for(unsigned i=0;i<UIREP_HOOKS;i++) assert(X4P(uirep_hooks[i].rva)[0]==0xe9);
     /* The site's resume points: the block ends the report names. */
     {static const unsigned char after_clear[]={0x4d,0x85,0xed},after_set[]={0x80,0x3d};
-     assert(!memcmp(image+uirep_sites[UIREP_S_TARGET_CLEAR].resume,after_clear,3) && !memcmp(image+uirep_sites[UIREP_S_TARGET_SET].resume,after_set,2));}
+     assert(!memcmp(X4P(uirep_sites[UIREP_S_TARGET_CLEAR].resume),after_clear,3) && !memcmp(X4P(uirep_sites[UIREP_S_TARGET_SET].resume),after_set,2));}
     uirep_uninstall();assert(!uirep_installed && uirep_restored);uics_on=compslot_on;
     uirep_pins_checked=0;assert(uirep_pins());
-    image[0x3e73f0u+3]^=1;uirep_pins_checked=0;assert(!uirep_pins() && pin_failed_rva==0x3e73f0u);image[0x3e73f0u+3]^=1;uirep_pins_checked=0;
-    image[UIREP_MD_SET_RETURN-4]^=1;assert(!uirep_pins() && pin_failed_rva==UIREP_MD_SET_FN);image[UIREP_MD_SET_RETURN-4]^=1;uirep_pins_checked=0;
-    {void **clear_vt=(void**)(image+UIREP_MD_CLEAR_VTABLE),*keep=clear_vt[3];clear_vt[3]=(void*)(image+UIREP_MD_SET_FN);
+    X4P(0x3e73f0u+3)[0]^=1;uirep_pins_checked=0;assert(!uirep_pins() && pin_failed_rva==0x3e73f0u);X4P(0x3e73f0u+3)[0]^=1;uirep_pins_checked=0;
+    X4P(UIREP_MD_SET_RETURN-4)[0]^=1;assert(!uirep_pins() && pin_failed_rva==UIREP_MD_SET_FN);X4P(UIREP_MD_SET_RETURN-4)[0]^=1;uirep_pins_checked=0;
+    {void **clear_vt=(void**)(X4P(UIREP_MD_CLEAR_VTABLE)),*keep=clear_vt[3];clear_vt[3]=(void*)(X4P(UIREP_MD_SET_FN));
      assert(!uirep_pins() && pin_failed_rva==UIREP_MD_CLEAR_VTABLE);clear_vt[3]=keep;uirep_pins_checked=0;assert(uirep_pins());}
     uirep_armed=0;uirep_families=0;
     if(uirep_page) {VirtualFree(uirep_page,0,MEM_RELEASE);uirep_page=NULL;}

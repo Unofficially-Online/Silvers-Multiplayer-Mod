@@ -11,7 +11,7 @@ static void test_gdig_reset_digests(void) {
     memset(gdig_active,0,sizeof(gdig_active));memset(gdig_active_digest,0,sizeof(gdig_active_digest));memset(gdig_active_unmapped,0,sizeof(gdig_active_unmapped));
 }
 static void test_gdig_sector(unsigned i,uint64_t runtime,unsigned char field,double due,int32_t attention) {
-    memset(test_gdig_sectors[i],0,0x500);void *vt=image+GDIG_SECTOR;memcpy(test_gdig_sectors[i],&vt,8);
+    memset(test_gdig_sectors[i],0,0x500);void *vt=X4P(GDIG_SECTOR);memcpy(test_gdig_sectors[i],&vt,8);
     memcpy(test_gdig_sectors[i]+8,&runtime,8);test_gdig_sectors[i][0x442]=field;
     memcpy(test_gdig_sectors[i]+0x448,&due,8);memcpy(test_gdig_sectors[i]+0x1ec,&attention,4);
 }
@@ -23,15 +23,15 @@ static void test_gravidar_digest(void) {
     assert(world_identity_record(0x701,0x29bfd) && world_identity_record(0x702,0x9fb3b) && world_identity_record(0x703,0x10) &&
            world_identity_record(0x704,0x11) && world_identity_record(0x801,0x7a5) && world_identity_record(0x802,0x7c8));
     unsigned char *worker=VirtualAlloc(NULL,0x7000,MEM_COMMIT|MEM_RESERVE,PAGE_READWRITE);assert(worker);
-    void *vt=image+GDIG_VTABLE;memcpy(worker,&vt,8);
+    void *vt=X4P(GDIG_VTABLE);memcpy(worker,&vt,8);
     for(unsigned b=0;b<GDIG_BUCKETS;b++) InitializeCriticalSection((CRITICAL_SECTION*)(worker+0x88+b*0x28));
-    *(void**)(image+GDIG_WORKER)=worker;
+    *(void**)(X4P(GDIG_WORKER))=worker;
     /* Units: three mapped (two in one bucket's tree, one in another), one unmapped. */
     uint64_t runtimes[5]={0x701,0x702,0x703,0x799,0x704};
     for(unsigned i=0;i<5;i++) {
         memset(test_gdig_units[i],0,0x100);memcpy(test_gdig_units[i]+8,&runtimes[i],8);
         float f=0.5f+(float)i;memcpy(test_gdig_units[i]+0x44,&f,4);double t[3]={1.0+i,2.0+i,3.0+i};memcpy(test_gdig_units[i]+0xa8,t,24);
-        void *uv=image+0x2c67610;memcpy(test_gdig_units[i],&uv,8);
+        void *uv=X4P(0x2c67610);memcpy(test_gdig_units[i],&uv,8);
         memset(&test_gdig_nodes[i],0,sizeof(test_gdig_nodes[i]));test_gdig_nodes[i].unit=test_gdig_units[i];test_gdig_nodes[i].key=runtimes[i];
     }
     test_gdig_nodes[0].left=&test_gdig_nodes[1];                                   /* bucket 1: root 0, left child 1 */
@@ -60,7 +60,7 @@ static void test_gravidar_digest(void) {
     printf("NATIVE_GATE GRAVIDAR_DIGEST tick=2 %s\n",status);
     /* A passive unit (0x68 bytes) has no scan times: whatever lies at +0xa8 (the
      * next heap block) never reaches the times digest; factor and class do. */
-    void *pv=image+0x2c67660;memcpy(test_gdig_units[4],&pv,8);test_gdig_nodes[2].right=&test_gdig_nodes[4];
+    void *pv=X4P(0x2c67660);memcpy(test_gdig_units[4],&pv,8);test_gdig_nodes[2].right=&test_gdig_nodes[4];
     assert(gdig_frame() && gdig_units==4 && gdig_passive==1);
     times=gdig_times;factors=gdig_factors;classes=gdig_classes;
     t=123.0;memcpy(test_gdig_units[4]+0xb8,&t,8);memset(test_gdig_units[4]+0xa8,0x5a,8);
@@ -136,7 +136,7 @@ static void test_gravidar_digest(void) {
     /* A cycle or a broken worker is refused, not followed. */
     test_gdig_nodes[1].left=&test_gdig_nodes[3];assert(!gdig_frame() && !strcmp(gdig_stage,"tree"));test_gdig_nodes[1].left=NULL;
     void *bad=NULL;memcpy(worker,&bad,8);assert(!gdig_frame() && !strcmp(gdig_stage,"worker"));
-    *(void**)(image+GDIG_WORKER)=NULL;assert(!gdig_frame() && !strcmp(gdig_stage,"worker"));
+    *(void**)(X4P(GDIG_WORKER))=NULL;assert(!gdig_frame() && !strcmp(gdig_stage,"worker"));
     /* Status bounds. */
     gdig_tick=gdig_units=gdig_unmapped=gdig_factors=gdig_times=gdig_classes=gdig_passive=UINT64_MAX;
     gdig_sectors=gdig_sector_unmapped=gdig_deadlines=gdig_attention=gdig_table_count=gdig_table_full=gdig_row_drop=UINT64_MAX;

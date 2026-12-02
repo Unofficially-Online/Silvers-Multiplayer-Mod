@@ -57,12 +57,12 @@ static pt_fn pt_original_override; /* tests only; NULL runs U::Player::vfunc674 
 static const char *pt_stage="idle";
 #ifndef PT_OWN_PLATFORM
 static int pt_pins(void) {
-    return hash_ok(image+PT_MOVE,PT_HEAD,PT_HEAD_SHA) && hash_ok(image+PT_CHECK,PT_CHECK_SIZE,PT_CHECK_SHA) &&
-        hash_ok(image+PT_INIT,PT_INIT_SIZE,PT_INIT_SHA);
+    return hash_ok(X4P(PT_MOVE),PT_HEAD,PT_HEAD_SHA) && hash_ok(X4P(PT_CHECK),PT_CHECK_SIZE,PT_CHECK_SHA) &&
+        hash_ok(X4P(PT_INIT),PT_INIT_SIZE,PT_INIT_SHA);
 }
 #endif
 static void pt_move(void *self);
-static int pt_owned(void) {return !pt_installed || *(void*volatile*)(image+PT_ENTRY)==(void*)pt_move;}
+static int pt_owned(void) {return !pt_installed || *(void*volatile*)(X4P(PT_ENTRY))==(void*)pt_move;}
 /* 1 when the object is new (and now recorded), 0 when known, -1 when the table is full. */
 static int pt_first_call(const void *self) {
     for(unsigned i=0;i<pt_object_count;i++) if(pt_objects[i]==self) return 0;
@@ -141,7 +141,7 @@ static void pt_run_one(pt_fn original,void *self,const unsigned char *tls) {
 /* noinline keeps the TEB read out of the caller. */
 static __attribute__((noinline)) void pt_move(void *self) {
     void **tls=*(void***)((unsigned char*)NtCurrentTeb()+0x58);
-    pt_run(pt_original_override?pt_original_override:(pt_fn)(image+PT_MOVE),self,tls?(const unsigned char*)tls[0]:NULL);
+    pt_run(pt_original_override?pt_original_override:(pt_fn)(X4P(PT_MOVE)),self,tls?(const unsigned char*)tls[0]:NULL);
 }
 #endif
 /* Before the first admitted frame, on the MoveWorker. */
@@ -149,7 +149,7 @@ static int pt_arm(void) {
     if(pt_installed) return stats.active; /* Identical rerun after a loading-UI reload. */
     if(!stats.active || (boot_mode && boot_phase) || stats.issued || GetCurrentThreadId()!=ui_thread) return 0;
     if(!pt_pins()) {pt_stage="pins";return 0;}
-    if(!script_rng_slot_swap(PT_ENTRY,image+PT_MOVE,(void*)pt_move)) {pt_stage="entry";return 0;}
+    if(!script_rng_slot_swap(PT_ENTRY,X4P(PT_MOVE),(void*)pt_move)) {pt_stage="entry";return 0;}
     pt_calls=pt_failures=0;pt_admitted=pt_rebased=pt_first=pt_fires=pt_last_fire=pt_unreadable=pt_full=0;
     pt_before=pt_after=pt_autopilot=pt_next=0;memset(pt_objects,0,sizeof(pt_objects));pt_object_count=0;
     pt_installed=1;pt_restored=0;pt_stage="armed";return 1;
@@ -163,7 +163,7 @@ static int pt_check(void) {
 }
 static void pt_restore(void) {
     if(!pt_installed) return;
-    if(!script_rng_slot_swap(PT_ENTRY,(void*)pt_move,image+PT_MOVE)) return; /* a foreign value stays */
+    if(!script_rng_slot_swap(PT_ENTRY,(void*)pt_move,X4P(PT_MOVE))) return; /* a foreign value stays */
     pt_installed=0;pt_restored=1;
 }
 static int pt_status(char *out,size_t capacity) {

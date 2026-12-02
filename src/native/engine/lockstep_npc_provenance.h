@@ -65,7 +65,7 @@ static int npc_provenance_enter(npc_provenance_frame *frame,void *exec,uint64_t 
     frame->caller_source=caller?1:3; /* 1 native image,2 verified owned AI dispatch,3 unsupported caller. */
     frame->depth=frame->previous?frame->previous->depth+1:1;frame->scope_phase=phase;
     frame->readable=npc_provenance_guard_read(exec,&frame->self) &&
-        read_local(image+NPC_PROVENANCE_CURRENT,&frame->native_parent,8);
+        read_local(X4P(NPC_PROVENANCE_CURRENT),&frame->native_parent,8);
     if(phase==2 && frame->self.tag!=0x66 && frame->self.tag!=0x5d) frame->readable=0;
     if(phase==3 && !caller && frame->readable && frame->self.tag==0x66) {
         uint64_t origin=ai_origin_consume(exec);if(origin) {frame->caller=origin;frame->caller_source=2;}
@@ -84,7 +84,7 @@ static void npc_provenance_leave(npc_provenance_frame *frame,int entered) {
     if(entered==2) {if(npc_provenance_overflow_depth) --npc_provenance_overflow_depth;else npc_provenance_failure();return;}
     if(!entered) return;
     uintptr_t parent=0;
-    if(npc_provenance_current!=frame || !read_local(image+NPC_PROVENANCE_CURRENT,&parent,8) || parent!=frame->native_parent)
+    if(npc_provenance_current!=frame || !read_local(X4P(NPC_PROVENANCE_CURRENT),&parent,8) || parent!=frame->native_parent)
         npc_provenance_failure();
     npc_provenance_current=frame->previous;
 }
@@ -198,7 +198,7 @@ static void npc_provenance_capture(void *exec,uint64_t tick,uint64_t trigger) {
             uintptr_t links_after[5],native_parent=0;
             if(!read_local((void*)(cue+0x18),after,sizeof(after)) || memcmp(event,after,sizeof(event)) ||
                !read_local((void*)(cue+0x158),links_after,sizeof(links_after)) || memcmp(links,links_after,sizeof(links)) ||
-               !read_local(image+NPC_PROVENANCE_CURRENT,&native_parent,8) || native_parent!=frame->native_parent ||
+               !read_local(X4P(NPC_PROVENANCE_CURRENT),&native_parent,8) || native_parent!=frame->native_parent ||
                !npc_provenance_current_matches((uintptr_t)exec)) s->flags|=16;
         }
     }
@@ -208,22 +208,22 @@ static void npc_provenance_capture(void *exec,uint64_t tick,uint64_t trigger) {
 }
 static int npc_provenance_pinned(void) {
     return npc_layout_pinned() &&
-        hash_ok(image+0x1111a40,905,"bde488a4463be31fa0a9d096c61c1b5922d2b1e3191a939bf11302905e688ee4") &&
-        hash_ok(image+0x111c290,712,"5f9346c838fde113044bdca972ea8c18f13dadf33fb48dde50e69664ac5688d1") &&
-        hash_ok(image+0x111c5f0,1514,"712156da1741677dc92f13fba5e861756cf6d7dc084992f0cdc79e4f3d653805") &&
-        hash_ok(image+0x111d360,1087,"f790b20b409157ab3f6acf4b5dbcd7b6ac005df6e4627b1035f7f9584c108437") &&
-        hash_ok(image+0x111e370,520,"d0662b4ba856fe88f7f78f5a188c19a929606a772b12a940022f841c6f007e5b") &&
-        hash_ok(image+0x111c560,143,"3b55edbc3ac1c5c0291e0aec87b1081e756c0834940443650eec053ee4c8cea7") &&
-        hash_ok(image+0x1121f80,394,"1a73fd8bd775643c09f921a2b0e956b23ff8d934f524067466f34b93d3e2b8d1") &&
-        hash_ok(image+0x1122ae0,317,"76023adb28e78e57d244d98ad62d4b833e7eedcb0d7b0aae51b8dcf06f85550e") &&
-        hash_ok(image+0x1123610,615,"bde93a061287442fbea87795c10b3f0be68d246372776caeb8c850dd012fc989") &&
-        hash_ok(image+0xcaab00,113,"802ab0758a5c93826e270bebed55ee45c50c9567f370faed8c6d582433a13e65") &&
-        hash_ok(image+0xc58820,142,"1d710dec2d324f2c99327b1bcd6f4e4ede7116fbcad8077d883a9090bf2bda81") &&
-        hash_ok(image+0x9cb6f0,355,"29f3c41b691dd93d4139994545cf6eb518ce9dbc910606334033b218c6792ea9") &&
-        hash_ok(image+0x9cb930,56,"e3fca8abd083a032a00ee00f73c6498d94c0ef11f8792b9950bf51c416c1244a") &&
-        hash_ok(image+0xcb7590,201,"0fc3e88ffa953d75812c8cbb58cc470eb9aa38e78ecfdfe4fdf2a9ed676808ba") &&
-        hash_ok(image+0x10631b0,472,"b5468455eb7534da2330706d124b3e70c1aedf137869208687e6686adfb2917d") &&
-        hash_ok(image+0x1066ba0,613,"ab00b7598d2b6cce00d9d0135844f47bd2c9a94d9a9fcc1cf9508a994a8d9434") &&
-        hash_ok(image+0x106d5b1,40,"98cec6c522690356d88f9c9b8be8ef9e0cd59054dc9c2ea9db26b123bcd5b154") &&
-        *(uintptr_t*)(image+0x2ba7028)==(uintptr_t)(image+0x9cb930);
+        hash_ok(X4P(0x1111a40),905,"bde488a4463be31fa0a9d096c61c1b5922d2b1e3191a939bf11302905e688ee4") &&
+        hash_ok(X4P(0x111c290),712,"5f9346c838fde113044bdca972ea8c18f13dadf33fb48dde50e69664ac5688d1") &&
+        hash_ok(X4P(0x111c5f0),1514,"712156da1741677dc92f13fba5e861756cf6d7dc084992f0cdc79e4f3d653805") &&
+        hash_ok(X4P(0x111d360),1087,"f790b20b409157ab3f6acf4b5dbcd7b6ac005df6e4627b1035f7f9584c108437") &&
+        hash_ok(X4P(0x111e370),520,"d0662b4ba856fe88f7f78f5a188c19a929606a772b12a940022f841c6f007e5b") &&
+        hash_ok(X4P(0x111c560),143,"3b55edbc3ac1c5c0291e0aec87b1081e756c0834940443650eec053ee4c8cea7") &&
+        hash_ok(X4P(0x1121f80),394,"1a73fd8bd775643c09f921a2b0e956b23ff8d934f524067466f34b93d3e2b8d1") &&
+        hash_ok(X4P(0x1122ae0),317,"76023adb28e78e57d244d98ad62d4b833e7eedcb0d7b0aae51b8dcf06f85550e") &&
+        hash_ok(X4P(0x1123610),615,"bde93a061287442fbea87795c10b3f0be68d246372776caeb8c850dd012fc989") &&
+        hash_ok(X4P(0xcaab00),113,"802ab0758a5c93826e270bebed55ee45c50c9567f370faed8c6d582433a13e65") &&
+        hash_ok(X4P(0xc58820),142,"1d710dec2d324f2c99327b1bcd6f4e4ede7116fbcad8077d883a9090bf2bda81") &&
+        hash_ok(X4P(0x9cb6f0),355,"29f3c41b691dd93d4139994545cf6eb518ce9dbc910606334033b218c6792ea9") &&
+        hash_ok(X4P(0x9cb930),56,"e3fca8abd083a032a00ee00f73c6498d94c0ef11f8792b9950bf51c416c1244a") &&
+        hash_ok(X4P(0xcb7590),201,"0fc3e88ffa953d75812c8cbb58cc470eb9aa38e78ecfdfe4fdf2a9ed676808ba") &&
+        hash_ok(X4P(0x10631b0),472,"b5468455eb7534da2330706d124b3e70c1aedf137869208687e6686adfb2917d") &&
+        hash_ok(X4P(0x1066ba0),613,"ab00b7598d2b6cce00d9d0135844f47bd2c9a94d9a9fcc1cf9508a994a8d9434") &&
+        hash_ok(X4P(0x106d5b1),40,"98cec6c522690356d88f9c9b8be8ef9e0cd59054dc9c2ea9db26b123bcd5b154") &&
+        *(uintptr_t*)(X4P(0x2ba7028))==(uintptr_t)(X4P(0x9cb930));
 }

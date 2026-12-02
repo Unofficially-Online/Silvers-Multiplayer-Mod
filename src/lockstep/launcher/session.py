@@ -580,6 +580,44 @@ def full_speed(proc):
     return bool(setter(wintypes.HANDLE(int(handle)), 4, ctypes.byref(state), ctypes.sizeof(state)))
 
 
+LAUNCH_FLOOR_ENV = 'X4LS_LAUNCH_MIN_FREE_GB'   # a test PC's rule: this much memory free right before each X4 starts
+
+
+def free_memory_gb():
+    """This PC's available physical memory in GB (Windows), or None where it cannot be read."""
+    try:
+        import ctypes
+
+        class Status(ctypes.Structure):
+            _fields_ = [('length', ctypes.c_ulong), ('load', ctypes.c_ulong), ('total', ctypes.c_ulonglong),
+                        ('avail', ctypes.c_ulonglong), ('rest', ctypes.c_ulonglong * 5)]
+        status = Status()
+        status.length = ctypes.sizeof(Status)
+        if not ctypes.windll.kernel32.GlobalMemoryStatusEx(ctypes.byref(status)):
+            return None
+        return status.avail / 2 ** 30
+    except (AttributeError, OSError):
+        return None
+
+
+def launch_memory_floor(k, log, wait=180, poll=5):
+    """With X4LS_LAUNCH_MIN_FREE_GB set: client k starts only with that much memory free; it waits up to `wait` seconds
+    for it (the clients before it settle after their start menu), else the session stops before that X4 starts."""
+    text = os.environ.get(LAUNCH_FLOOR_ENV, '').strip()
+    if not text:
+        return
+    floor, until = float(text), time.time() + wait
+    while True:
+        free = free_memory_gb()
+        if free is None or free >= floor:
+            if free is not None:
+                log(f'client {k}: {free:.1f} GB free before its start (floor {floor:g} GB)')
+            return
+        if time.time() > until:
+            raise SystemExit(f'client {k}: only {free:.1f} GB free after {wait} s, below {floor:g} GB ({LAUNCH_FLOOR_ENV}): not started')
+        time.sleep(poll)
+
+
 FOCUS_HOLD_ENV = 'X4LS_FOCUS_HOLD'   # a file's path: while it exists the clients keep a focus a test gave them
 
 
@@ -880,6 +918,7 @@ def run(o: Options, log=print):
             if o.steam_fix:
                 steam.fix(o.state / 'steam-fix.json')  # Steam can reset it once a client connects
             release_beside(set(state['pids']), log)
+            launch_memory_floor(k, log)
             proc = subprocess.Popen(client_command(view, profile_id, k, seed), cwd=view, env=steam.client_environment(),
                                     startupinfo=None if o.focus else no_activate_startup())
             full_speed(proc)

@@ -63,11 +63,11 @@ static const char *nav_cadence_stage="idle";
 static uint16_t nav_cadence_value(unsigned i,int mode) {
     return mode==NAV_CADENCE_FAR?nav_cadence_sites[i].distant:mode==NAV_CADENCE_EVERY?nav_cadence_sites[i].every:nav_cadence_sites[i].original;
 }
-static uint16_t nav_cadence_site(unsigned i) {uint16_t v=0;read_local(image+nav_cadence_sites[i].rva,&v,2);return v;}
+static uint16_t nav_cadence_site(unsigned i) {uint16_t v=0;read_local(X4P(nav_cadence_sites[i].rva),&v,2);return v;}
 /* Hash a pinned range with every site inside it read as its original branch. */
 static int nav_cadence_pin_ok(unsigned rva,unsigned size,const char *sha) {
     unsigned char copy[0x150];
-    if(size>sizeof(copy) || !read_local(image+rva,copy,size)) return 0;
+    if(size>sizeof(copy) || !read_local(X4P(rva),copy,size)) return 0;
     for(unsigned i=0;i<NAV_CADENCE_SITES;i++) {
         unsigned at=nav_cadence_sites[i].rva;if(at<rva || at+2>rva+size) continue;
         uint16_t v;memcpy(&v,copy+(at-rva),2);
@@ -78,13 +78,13 @@ static int nav_cadence_pin_ok(unsigned rva,unsigned size,const char *sha) {
 }
 static int nav_cadence_pins(void) {
     /* The vfunc33 entry the nav module pins, and both scheduling blocks. */
-    return hash_ok(image+NAV_MOVE,32,"acc248e006b7b6889930478f2b42aa2d7a011fc1107095b78229142f08336964") &&
+    return hash_ok(X4P(NAV_MOVE),32,"acc248e006b7b6889930478f2b42aa2d7a011fc1107095b78229142f08336964") &&
         nav_cadence_pin_ok(NAV_CADENCE_PIN_A,NAV_CADENCE_PIN_A_SIZE,NAV_CADENCE_PIN_A_SHA) &&
         nav_cadence_pin_ok(NAV_CADENCE_PIN_B,NAV_CADENCE_PIN_B_SIZE,NAV_CADENCE_PIN_B_SHA);
 }
 /* The branch sites are not 2-byte aligned; CAS the aligned 16 bytes holding each. */
 static int nav_cadence_swap(unsigned i,uint16_t expected,uint16_t value) {
-    unsigned rva=nav_cadence_sites[i].rva,offset=rva&15u;unsigned char *block=image+(rva&~15u);
+    unsigned rva=nav_cadence_sites[i].rva,offset=rva&15u;unsigned char *block=X4P((rva&~15u));
     if(offset>14) return 0;
     DWORD old,ignored;if(!VirtualProtect(block,16,PAGE_EXECUTE_READWRITE,&old)) return 0;
     unsigned __int128 current,desired;memcpy(&current,(const void*)block,16);
@@ -286,7 +286,7 @@ static volatile LONG64 nav_cadence_rows;
 /* 0 none, 1 the Main scene (g_PhysicsSceneA 0x38f0748), 2 another scene, 3 unreadable. */
 static unsigned char nav_cadence_scene_role(const void *scene) {
     void *main=NULL;if(!scene) return 0;
-    if(!read_local(image+0x38f0748,&main,8)) return 3;
+    if(!read_local(X4P(0x38f0748),&main,8)) return 3;
     return scene==main?1:2;
 }
 static void nav_cadence_fixture_state(const unsigned char *controller,const nav_cadence_sample *a,nav_cadence_state *out) {
@@ -302,7 +302,7 @@ static void nav_cadence_fixture_state(const unsigned char *controller,const nav_
         if(read_local(agent+0xf5c,flags,2)) out->avoid=(unsigned char)((flags[0]?1:0)|(flags[1]?2:0));
         if(read_local(agent+0xf10,&behaviour,8)) {
             if(!behaviour) out->behaviour=0;
-            else if(read_local(behaviour,&vt,8) && vt>=image && vt<image+0x6fa9000) out->behaviour=(uint32_t)(vt-image);
+            else if(read_local(behaviour,&vt,8) && vt>=image && vt<X4P(0x6fa9000)) out->behaviour=(uint32_t)(X4R(vt));
         }
     }
     if(!read_local(controller+0x28,&ship,8) || !ship) {out->body=out->zone_scene=3;return;}
@@ -375,7 +375,7 @@ static void nav_cadence_leave(const void *controller,const nav_cadence_sample *c
     if(!other) nav_cadence_fixture_row(controller,&a,actor);
     else nav_cadence_watch_row(controller,&a);
 }
-static int nav_cadence_owned_entry(void) {return nav_installed && *(void*volatile*)(image+NAV_ENTRY)==(void*)nav_move;}
+static int nav_cadence_owned_entry(void) {return nav_installed && *(void*volatile*)(X4P(NAV_ENTRY))==(void*)nav_move;}
 static int nav_cadence_install_sites(int mode) {
     for(unsigned i=0;i<NAV_CADENCE_SITES;i++) {
         uint16_t value=nav_cadence_value(i,mode);

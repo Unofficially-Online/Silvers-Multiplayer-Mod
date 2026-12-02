@@ -29,14 +29,14 @@ static void test_speech_local(void) {
     *(unsigned char **)(ship1+0x70)=sector_a;*(unsigned char **)(room1+0x70)=ship1;*(unsigned char **)(player1+0x70)=room1;
     *(unsigned char **)(ship2+0x70)=sector_b;
     assert(spl_sector_of(player1)==sector_a && spl_sector_of(ship2)==sector_b && spl_sector_of(sector_a)==sector_a && !spl_sector_of(NULL));
-    const uint16_t original=SPEAK_MUTE_ORIGINAL;memcpy(image+SPEAK_MUTE_SITE,&original,2);
+    const uint16_t original=SPEAK_MUTE_ORIGINAL;memcpy(X4P(SPEAK_MUTE_SITE),&original,2);
     spl_armed=spl_muted=0;spl_catching_up=test_spl_catching_up;test_spl_catching=0;
     stats.active=1;stats.issued=0;ui_thread=GetCurrentThreadId();stats.slot=2;pslot_p1=player1;
     memset(&pslots[2],0,sizeof(pslots[2]));pslots[2].ship=ship2;pslots[2].seated=1;
     /* Arming needs the speak timer in place and the native je. */
     speak_timer_installed=speak_timer_patched=0;assert(!spl_arm() && !strcmp(spl_stage,"refused") && !spl_frame());
     speak_timer_installed=speak_timer_patched=1;
-    {const uint16_t foreign=0xcccc;memcpy(image+SPEAK_MUTE_SITE,&foreign,2);assert(!spl_arm() && !strcmp(spl_stage,"site"));memcpy(image+SPEAK_MUTE_SITE,&original,2);}
+    {const uint16_t foreign=0xcccc;memcpy(X4P(SPEAK_MUTE_SITE),&foreign,2);assert(!spl_arm() && !strcmp(spl_stage,"site"));memcpy(X4P(SPEAK_MUTE_SITE),&original,2);}
     assert(spl_arm() && spl_armed && spl_arm());
     /* Another sector than slot 1's: muted; the same sector: the native je again. */
     assert(spl_frame()==1 && speak_mute_site()==SPEAK_MUTE_PATCHED && spl_far==1 && spl_toggles==1);
@@ -136,13 +136,13 @@ static void test_speech_local(void) {
         pstk_scope_slot=scope;mpp_depth=depth;mpp_depth1=depth1;spl_next_original=NULL;memset(spl_speakers,0,sizeof(spl_speakers));
     }
     /* A site that holds neither value: the speak timer's failure; nothing else moves. */
-    {const uint16_t foreign=0xcccc;memcpy(image+SPEAK_MUTE_SITE,&foreign,2);*(unsigned char **)(ship2+0x70)=sector_a;speak_timer_failures=0;
+    {const uint16_t foreign=0xcccc;memcpy(X4P(SPEAK_MUTE_SITE),&foreign,2);*(unsigned char **)(ship2+0x70)=sector_a;speak_timer_failures=0;
      assert(spl_frame()==1 && speak_timer_failures==1 && !strcmp(speak_timer_stage,"mute_site") && speak_mute_site()==foreign);
-     const uint16_t patched=SPEAK_MUTE_PATCHED;memcpy(image+SPEAK_MUTE_SITE,&patched,2);speak_timer_failures=0;*(unsigned char **)(ship2+0x70)=sector_b;}
+     const uint16_t patched=SPEAK_MUTE_PATCHED;memcpy(X4P(SPEAK_MUTE_SITE),&patched,2);speak_timer_failures=0;*(unsigned char **)(ship2+0x70)=sector_b;}
     char status[320];assert(spl_status(status,sizeof(status))>0 && strstr(status,"armed=1 muted=1 site=9090 "));
     /* Stop puts the je back. */
     spl_restore();assert(!spl_armed && !spl_muted && speak_mute_site()==SPEAK_MUTE_ORIGINAL && !spl_frame());
-    memset(image+SPEAK_MUTE_SITE,0,2);
+    memset(X4P(SPEAK_MUTE_SITE),0,2);
     spl_catching_up=join_catching_up;speak_timer_installed=speak_timer_patched=0;speak_timer_failures=0;speak_timer_stage="idle";spl_stage="idle";
     pslots[2]=saved;pslot_p1=saved_p1;stats.issued=saved_issued;ui_thread=saved_ui;stats.active=saved_active;stats.slot=saved_slot;
     /* Subtitles: the picker walks X4's set of text lines in order (left, root, right: nodes +0 parent, +8 left, +0x10 right,
@@ -244,8 +244,8 @@ static void test_speech_pick_native_image(const char *path) {
     fclose(file);
     assert(spl_pick_pins(at));
     /* the set's first node and its end are the picker's own two operands */
-    int32_t rel=0;memcpy(&rel,at+SPL_PICK+3,4);assert((uint32_t)(SPL_PICK+7u+(uint32_t)rel)==SPL_PICK_BEGIN);
-    memcpy(&rel,at+SPL_PICK+10,4);assert((uint32_t)(SPL_PICK+14u+(uint32_t)rel)==SPL_PICK_END);
+    int32_t rel=0;memcpy(&rel,at+SPL_PICK+3,4);assert((uint32_t)(X4REL(SPL_PICK+7u,rel))==SPL_PICK_BEGIN);
+    memcpy(&rel,at+SPL_PICK+10,4);assert((uint32_t)(X4REL(SPL_PICK+14u,rel))==SPL_PICK_END);
     at[SPL_PICK+0x30]^=0x10;assert(!spl_pick_pins(at));at[SPL_PICK+0x30]^=0x10;
     at[SPL_PICK+1]^=0x01;assert(!spl_pick_pins(at));at[SPL_PICK+1]^=0x01;assert(spl_pick_pins(at));
     assert(((SPL_PICK+4u)&~15u)==(SPL_PICK&~15u));   /* the patched five bytes lie in one 16-byte block */

@@ -25,7 +25,7 @@ static void test_registry_raw(unsigned char *object,unsigned char *controller,un
         *(uint64_t*)(bank+0xb0)=b?702:701;*(uint64_t*)(bank+0xb8)=b?703:0;
         *(unsigned*)(bank+0xcc)=48;bank[0x15b]=2;*(double*)(bank+0x150)=9.0+b;bank[0x159]=1;bank[0x15a]=0;
     }
-    *(unsigned*)(image+0x38f4ee4)=0;*(unsigned*)(image+0x2f4b6f4)=1;
+    *(unsigned*)(X4P(0x38f4ee4))=0;*(unsigned*)(X4P(0x2f4b6f4))=1;
     world_identities=VirtualAlloc(NULL,sizeof(*world_identities)*WORLD_IDENTITY_CAPACITY,MEM_COMMIT|MEM_RESERVE,PAGE_READWRITE);
     assert(world_identities && world_identity_record(700,42) && world_identity_record(701,43) && world_identity_record(702,44));
     unsigned char object_before[0x400],controller_before[0xe0],agent_before[0xf20];
@@ -55,7 +55,7 @@ static void test_registry_raw(unsigned char *object,unsigned char *controller,un
     assert(registry_raw_motion(15,999,test_dynamic_find,object,read_local,changed,sizeof(changed),local,sizeof(local),&why));
     assert(!strcmp(out,changed) && strcmp(detail,local));*(uint64_t*)(slots+0x1a0+0xb8)=703;
     /* A full second read, selectors and identity are all required. */
-    const void *addresses[]={slots,controller+0xd0,object+8,image+0x38f4ee4,controller+0x30,object+0x70};
+    const void *addresses[]={slots,controller+0xd0,object+8,X4P(0x38f4ee4),controller+0x30,object+0x70};
     const unsigned at[]={2,2,3,2,3,2};
     for(unsigned i=0;i<6;i++) for(unsigned mode=0;mode<2;mode++) {
         test_raw_change_address=addresses[i];test_raw_change_count=0;test_raw_change_at=at[i];test_raw_change_mode=mode;
@@ -65,13 +65,13 @@ static void test_registry_raw(unsigned char *object,unsigned char *controller,un
     test_raw_change_address=slots;test_raw_change_count=0;test_raw_change_at=2;test_raw_change_mode=2;
     uint64_t tick=stats.issued;assert(!registry_raw_motion(15,999,test_dynamic_find,object,test_raw_reader,changed,sizeof(changed),local,sizeof(local),&why));
     stats.issued=tick;test_raw_change_address=NULL;
-    *(unsigned*)(image+0x38f4ee4)=1;*(unsigned*)(image+0x2f4b6f4)=0;
+    *(unsigned*)(X4P(0x38f4ee4))=1;*(unsigned*)(X4P(0x2f4b6f4))=0;
     assert(registry_raw_motion(15,999,test_dynamic_find,object,read_local,changed,sizeof(changed),local,sizeof(local),&why));
     assert(strstr(changed,"read_before=1;write_before=0;read_after=1;write_after=0;unknown_references=1;reference_flags=00000004"));
     assert(strstr(local,"refs=00000000000002bc,00000000000002be,00000000000002bf,00000000000002bd,0000000000000000"));
-    *(unsigned*)(image+0x38f4ee4)=0;*(unsigned*)(image+0x2f4b6f4)=1;
-    *(unsigned*)(image+0x2f4b6f4)=0;assert(!registry_raw_motion(15,999,test_dynamic_find,object,read_local,changed,sizeof(changed),local,sizeof(local),&why));
-    *(unsigned*)(image+0x2f4b6f4)=1;
+    *(unsigned*)(X4P(0x38f4ee4))=0;*(unsigned*)(X4P(0x2f4b6f4))=1;
+    *(unsigned*)(X4P(0x2f4b6f4))=0;assert(!registry_raw_motion(15,999,test_dynamic_find,object,read_local,changed,sizeof(changed),local,sizeof(local),&why));
+    *(unsigned*)(X4P(0x2f4b6f4))=1;
     assert(!registry_raw_motion(13,999,test_dynamic_find,object,read_local,changed,sizeof(changed),local,sizeof(local),&why));
     assert(!registry_raw_motion(15,998,test_dynamic_find,object,read_local,changed,sizeof(changed),local,sizeof(local),&why));
     assert(!registry_raw_motion(15,999,test_dynamic_find,object,read_local,changed,10,local,sizeof(local),&why));

@@ -87,7 +87,7 @@ static void test_turret_assist(void) {
 static void test_turret_assist_image(const char *path) {
     FILE *f=fopen(path,"rb");assert(f);IMAGE_DOS_HEADER dos;IMAGE_NT_HEADERS64 nt;IMAGE_SECTION_HEADER sections[32];
     assert(fread(&dos,1,sizeof(dos),f)==sizeof(dos) && dos.e_magic==IMAGE_DOS_SIGNATURE && !fseek(f,dos.e_lfanew,SEEK_SET));
-    assert(fread(&nt,1,sizeof(nt),f)==sizeof(nt) && nt.FileHeader.TimeDateStamp==0x6a1eaded && nt.FileHeader.NumberOfSections<=32);
+    assert(fread(&nt,1,sizeof(nt),f)==sizeof(nt) && x4_select_timestamp(nt.FileHeader.TimeDateStamp) && nt.FileHeader.NumberOfSections<=32);
     unsigned count=nt.FileHeader.NumberOfSections;
     assert(fread(sections,sizeof(*sections),count,f)==count);
     static unsigned char bytes[0x100];
@@ -98,14 +98,14 @@ static void test_turret_assist_image(const char *path) {
     {static const unsigned char rdi[3]={0x48,0x8b,0xfa},mode[4]={0x41,0x83,0xff,0x0d};
      assert(!memcmp(bytes,rdi,3) && !memcmp(bytes+(0x4ef431u-0x4ef3afu),mode,4));
      const unsigned char *call=bytes+(TAST_SITE-0x4ef3afu);int32_t r;memcpy(&r,call+1,4);
-     assert(call[0]==0xe8 && (unsigned)(TAST_SITE+5)+(unsigned)r==TAST_PLAYER_TARGET);}
+     assert(call[0]==0xe8 && X4REL((unsigned)(TAST_SITE+5),r)==TAST_PLAYER_TARGET);}
     /* the getter: the universe's player (+0x230), its soft target (+0x6dd0), the map and the registry's find */
     assert(test_pnat_file_bytes(f,sections,count,TAST_PLAYER_TARGET,0x99u,bytes));
-    {int32_t r;memcpy(&r,bytes+0x0d,4);assert(bytes[0x0a]==0x48 && bytes[0x0b]==0x8b && bytes[0x0c]==0x35 && 0x9fcce1u+(unsigned)r==0x3d198f8u);
+    {int32_t r;memcpy(&r,bytes+0x0d,4);assert(bytes[0x0a]==0x48 && bytes[0x0b]==0x8b && bytes[0x0c]==0x35 && X4REL(0x9fcce1u,r)==0x3d198f8u);
      uint32_t off;memcpy(&off,bytes+0x1c,4);assert(bytes[0x19]==0x48 && off==0x230u);
      memcpy(&off,bytes+0x34,4);assert(bytes[0x31]==0x48 && bytes[0x32]==0x8b && bytes[0x33]==0x96 && off==TAST_SOFT_TARGET);
-     memcpy(&r,bytes+0x58,4);assert(bytes[0x55]==0x48 && bytes[0x56]==0x8b && bytes[0x57]==0x0d && 0x9fcd2cu+(unsigned)r==TAST_MAP);
-     memcpy(&r,bytes+0x63,4);assert(bytes[0x62]==0xe8 && 0x9fcd37u+(unsigned)r==TAST_FIND);}
+     memcpy(&r,bytes+0x58,4);assert(bytes[0x55]==0x48 && bytes[0x56]==0x8b && bytes[0x57]==0x0d && X4REL(0x9fcd2cu,r)==TAST_MAP);
+     memcpy(&r,bytes+0x63,4);assert(bytes[0x62]==0xe8 && X4REL(0x9fcd37u,r)==TAST_FIND);}
     fclose(f);
     puts("turret assist image tests PASS");
 }

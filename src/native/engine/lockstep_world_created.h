@@ -71,7 +71,7 @@
 #ifndef CREATED_OWN_PLATFORM
 #define CREATED_ENTRY 0xcc220u
 #define CREATED_THUNK 448u
-#define CREATED_TYPE_OF(vtable) vtable>=(uintptr_t)image && vtable-(uintptr_t)image<0x6fa9000u?(uint32_t)(vtable-(uintptr_t)image):0xffffffffu
+#define CREATED_TYPE_OF(vtable) vtable>=(uintptr_t)image && X4R(vtable)<0x6fa9000u?(uint32_t)(X4R(vtable)):0xffffffffu
 #endif
 #define CREATED_BIT 0x8000000000000000ULL
 #define CREATED_ORPHAN 1ULL
@@ -311,8 +311,8 @@ static void created_load_stacks_flush(void) {
                         (long)i,(long)created_load_stack_n,(unsigned long long)s->runtime,s->thread);
         for(uint32_t k=0;k<s->n && at>0 && at<(int)sizeof(line)-40;k++) {
             const uint64_t a=s->frame[k];
-            at+=snprintf(line+at,sizeof(line)-(size_t)at,base && a>=base && a-base<0x8000000u?"%s%llx":"%s@%llx",k?",":"",
-                         (unsigned long long)(base && a>=base && a-base<0x8000000u?a-base:a));
+            at+=snprintf(line+at,sizeof(line)-(size_t)at,base && a>=base && X4RB(base,a)<0x8000000u?"%s%llx":"%s@%llx",k?",":"",
+                         (unsigned long long)(base && a>=base && X4RB(base,a)<0x8000000u?X4RB(base,a):a));
         }
         if(at>0 && at<(int)sizeof(line)-2) {line[at++]='\r';line[at++]='\n';created_stack_sink(line,at);}
     }
@@ -374,8 +374,8 @@ static int created_macro(const unsigned char *object,char name[96],uint64_t *has
     name[0]=0;*hash=1;
     if(!created_read(object+0x60,&macro,8)) return -1;
     if(!macro) {*hash=0;return 0;}
-    if(!created_read(macro,&vtable,8) || vtable!=image+0x2ba5430 || !created_read((unsigned char*)vtable+18*8,&getter,8) ||
-       getter!=image+0xefb10 || !created_read(macro+0x30,&length,8) || !length || length>=96 ||
+    if(!created_read(macro,&vtable,8) || vtable!=X4P(0x2ba5430) || !created_read((unsigned char*)vtable+18*8,&getter,8) ||
+       getter!=X4P(0xefb10) || !created_read(macro+0x30,&length,8) || !length || length>=96 ||
        !created_read(macro+0x38,&capacity,8) || capacity<length) return -1;
     data=macro+0x20;
     if(capacity>=16 && (!created_read(data,&data,8) || !data)) return -1;
@@ -503,7 +503,7 @@ static int created_frame_with(uint64_t tick,world_hash_find_fn find,void *map) {
 }
 #ifndef CREATED_OWN_PLATFORM
 static int created_frame(uint64_t tick) {
-    return created_frame_with(tick,(world_hash_find_fn)(image+0xced70),*(void**)(image+0x6cf1500));
+    return created_frame_with(tick,(world_hash_find_fn)(X4P(0xced70)),*(void**)(X4P(0x6cf1500)));
 }
 #endif
 /* A load note that would become a created ID: present, a Component, not
@@ -603,13 +603,13 @@ static int created_take_rows(const uint64_t *keys,uint32_t nkeys,world_hash_item
 static void *created_alloc(size_t bytes);
 #else
 static int created_pins(void) {
-    return hash_ok(image+CREATED_ENTRY,268,"5ead430da168fdfe1f4dfb0eb328b7dd6b04cf1dc6a5ee56ea3bcfb133916bd2") &&
-           hash_ok(image+0xced70,184,"3209f7be0616de6d0ecc20ce3cfd82fd16d0524c09635d86995210598b0a5f36");
+    return hash_ok(X4P(CREATED_ENTRY),268,"5ead430da168fdfe1f4dfb0eb328b7dd6b04cf1dc6a5ee56ea3bcfb133916bd2") &&
+           hash_ok(X4P(0xced70),184,"3209f7be0616de6d0ecc20ce3cfd82fd16d0524c09635d86995210598b0a5f36");
 }
 static int created_swap(uint64_t expected,uint64_t value) {
-    DWORD old,ignored;if(!VirtualProtect(image+CREATED_ENTRY,8,PAGE_EXECUTE_READWRITE,&old)) return 0;
-    uint64_t actual=(uint64_t)InterlockedCompareExchange64((volatile LONG64*)(image+CREATED_ENTRY),(LONG64)value,(LONG64)expected);
-    VirtualProtect(image+CREATED_ENTRY,8,old,&ignored);FlushInstructionCache(GetCurrentProcess(),image+CREATED_ENTRY,8);return actual==expected;
+    DWORD old,ignored;if(!VirtualProtect(X4P(CREATED_ENTRY),8,PAGE_EXECUTE_READWRITE,&old)) return 0;
+    uint64_t actual=(uint64_t)InterlockedCompareExchange64((volatile LONG64*)(X4P(CREATED_ENTRY)),(LONG64)value,(LONG64)expected);
+    VirtualProtect(X4P(CREATED_ENTRY),8,old,&ignored);FlushInstructionCache(GetCurrentProcess(),X4P(CREATED_ENTRY),8);return actual==expected;
 }
 static void *created_alloc(size_t bytes) {return VirtualAlloc(NULL,bytes,MEM_COMMIT|MEM_RESERVE,PAGE_READWRITE);}
 #endif
@@ -633,10 +633,10 @@ static int created_arm(int rows) {
     if(!stats.active || !boot_mode || boot_phase || stats.issued || GetCurrentThreadId()!=ui_thread ||
        !world_identity_installed || !world_identities || !thunk || !created_pins()) return 0;
     if(!thunk_slot_ready(448)) return 0;
-    intptr_t distance=(intptr_t)(thunk+CREATED_THUNK+32)-(intptr_t)(image+CREATED_ENTRY+5);
+    intptr_t distance=(intptr_t)(thunk+CREATED_THUNK+32)-(intptr_t)(X4P(CREATED_ENTRY)+5);
     if(distance<INT32_MIN || distance>INT32_MAX || !created_allocate(rows)) return 0;
     static const unsigned char native[8]={0x48,0x89,0x5c,0x24,0x10,0x48,0x89,0x74};
-    memcpy(&created_original_word,image+CREATED_ENTRY,8);
+    memcpy(&created_original_word,X4P(CREATED_ENTRY),8);
     if(memcmp(&created_original_word,native,8)) return 0;
     created_patched_word=created_original_word;
     unsigned char *patch=(unsigned char*)&created_patched_word;patch[0]=0xe9;int32_t rel=(int32_t)distance;memcpy(patch+1,&rel,4);
@@ -664,7 +664,7 @@ static int created_begin_with(world_hash_find_fn find,void *map) {
 }
 #ifndef CREATED_OWN_PLATFORM
 static int created_begin(void) {
-    return created_begin_with((world_hash_find_fn)(image+0xced70),created_load_armed?*(void**)(image+0x6cf1500):NULL);
+    return created_begin_with((world_hash_find_fn)(X4P(0xced70)),created_load_armed?*(void**)(X4P(0x6cf1500)):NULL);
 }
 #endif
 static void created_stop(void) {InterlockedExchange(&created_recording,0);InterlockedExchange(&created_load_recording,0);}

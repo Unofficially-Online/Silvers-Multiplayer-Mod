@@ -138,8 +138,8 @@ static const struct {unsigned rva;unsigned char kind;} vpl_handlers[]={
     {0xad1e00,VPL_H_ADDON},{0xad1e70,VPL_H_ADDON}};
 #define VPL_HANDLER_COUNT (sizeof(vpl_handlers)/sizeof(*vpl_handlers))
 static unsigned vpl_handler_kind(uintptr_t handler,const unsigned char *base) {
-    if(handler<(uintptr_t)base || handler-(uintptr_t)base>=VPL_IMAGE_SPAN) return VPL_H_UNKNOWN;
-    unsigned rva=(unsigned)(handler-(uintptr_t)base);
+    if(handler<(uintptr_t)base || X4RB(base,handler)>=VPL_IMAGE_SPAN) return VPL_H_UNKNOWN;
+    unsigned rva=(unsigned)(X4RB(base,handler));
     for(unsigned i=0;i<VPL_HANDLER_COUNT;i++) if(vpl_handlers[i].rva==rva) return vpl_handlers[i].kind;
     return VPL_H_UNKNOWN;
 }
@@ -207,7 +207,12 @@ static int vpl_block_bytes(unsigned cls_mask) {
     return (int)n;
 }
 static unsigned char *vpl_region_at(const vpl_region *r,unsigned char *base,unsigned char *player) {
-    return r->base==VPL_BASE_IMAGE?base+r->offset:player?player+r->offset:NULL;
+    return r->base==VPL_BASE_IMAGE?X4B(base,r->offset):player?player+r->offset:NULL;
+}
+/* Byte j of a region: an image region's bytes each where the running build keeps their variable (the hotfix reordered
+ * these globals one by one; lockstep_build_table.h maps every byte of the regions). */
+static unsigned char *vpl_region_byte(const vpl_region *r,unsigned char *base,unsigned char *player,unsigned j) {
+    return r->base==VPL_BASE_IMAGE?X4B(base,r->offset+j):player?player+r->offset+j:NULL;
 }
 /* Copy the regions of the selected classes, in table order, live -> out. */
 static int vpl_gather(unsigned char *base,unsigned char *player,unsigned cls_mask,unsigned char *out,size_t capacity) {
@@ -215,8 +220,8 @@ static int vpl_gather(unsigned char *base,unsigned char *player,unsigned cls_mas
     for(unsigned i=0;i<VPL_REGION_COUNT;i++) {
         const vpl_region *r=&vpl_regions[i];
         if(!(cls_mask>>r->cls&1u)) continue;
-        unsigned char *at=vpl_region_at(r,base,player);
-        if(!at || n+r->size>capacity || !sample_read(at,out+n,r->size)) return -1;
+        if(!vpl_region_at(r,base,player) || n+r->size>capacity) return -1;
+        for(unsigned j=0;j<r->size;j++) if(!sample_read(vpl_region_byte(r,base,player,j),out+n+j,1)) return -1;
         n+=r->size;
     }
     return (int)n;
@@ -227,9 +232,8 @@ static int vpl_exchange(unsigned char *base,unsigned char *player,unsigned cls_m
     for(unsigned i=0;i<VPL_REGION_COUNT;i++) {
         const vpl_region *r=&vpl_regions[i];
         if(!(cls_mask>>r->cls&1u)) continue;
-        unsigned char *at=vpl_region_at(r,base,player);
-        if(!at || n+r->size>length) return -1;
-        for(unsigned j=0;j<r->size;j++) {unsigned char t=at[j];at[j]=store[n+j];store[n+j]=t;}
+        if(!vpl_region_at(r,base,player) || n+r->size>length) return -1;
+        for(unsigned j=0;j<r->size;j++) {unsigned char *at=vpl_region_byte(r,base,player,j),t=*at;*at=store[n+j];store[n+j]=t;}
         n+=r->size;
     }
     return n==length?(int)n:-1;
@@ -253,7 +257,7 @@ static unsigned char *vpl_scope_player;
 static uint64_t vpl_scope_opened,vpl_scope_refused;
 static DWORD vpl_thread_now(void) {return GetCurrentThreadId();}
 static DWORD (*vpl_thread_fn)(void)=vpl_thread_now;
-static int vpl_reentry_clear(unsigned char *base) {unsigned char r=1;return sample_read(base+VPL_REENTRY,&r,1) && r==0;}
+static int vpl_reentry_clear(unsigned char *base) {unsigned char r=1;return sample_read(X4B(base,VPL_REENTRY),&r,1) && r==0;}
 /* A slot's store starts as a copy of the live SIM block (the stock reset path of
  * a newly bound controller then rewrites it inside its own scope). */
 __attribute__((unused)) static int vpl_store_init(unsigned slot,unsigned char *base,unsigned char *player) {
@@ -320,7 +324,7 @@ static int vpl_census_tree(unsigned char *header,unsigned kind,const unsigned ch
 static int vpl_census_take(unsigned char *base) {
     unsigned char *input=NULL;
     memset(vpl_census,0,sizeof(vpl_census));vpl_census_nodes=vpl_census_listed=vpl_census_dropped=0;
-    if(!sample_read(base+VPL_INPUT,&input,8) || !input) return 0;
+    if(!sample_read(X4B(base,VPL_INPUT),&input,8) || !input) return 0;
     for(unsigned k=0;k<3;k++) if(!vpl_census_tree(input+VPL_MAPPING+0x40*k,k,base)) return 0;
     return 1;
 }
@@ -328,7 +332,7 @@ static int vpl_pins(void) {
     if(!vpl_pins_checked) {
         int ok=1;
         for(unsigned i=0;ok && i<VPL_PIN_COUNT;i++)
-            if(!(ok=hash_ok(image+vpl_pin_table[i].rva,vpl_pin_table[i].size,vpl_pin_table[i].sha))) pin_failed_rva=vpl_pin_table[i].rva;
+            if(!(ok=hash_ok(X4P(vpl_pin_table[i].rva),vpl_pin_table[i].size,vpl_pin_table[i].sha))) pin_failed_rva=vpl_pin_table[i].rva;
         vpl_pins_checked=ok?1:-1;
     }
     return vpl_pins_checked==1;
@@ -366,19 +370,19 @@ static int vpl_arm_using(unsigned char *base,vpl_controller_fn controller) {
 static int vpl_arm(void) {
     if(vpl_armed) return vpl_e.base==image;
     if(stats.issued || GetCurrentThreadId()!=ui_thread || !image || !vpl_pins()) return 0;
-    return vpl_arm_using(image,(vpl_controller_fn)(image+VPL_CONTROLLER_RVA));
+    return vpl_arm_using(image,(vpl_controller_fn)(X4P(VPL_CONTROLLER_RVA)));
 }
 static unsigned char *vpl_player_of(unsigned char *base) {
     unsigned char *universe=NULL,*player=NULL;
-    if(!sample_read(base+VPL_UNIVERSE,&universe,8)) return NULL;
-    if(!sample_read(universe?universe+0x230:base+VPL_PLAYER_NONE,&player,8)) return NULL;
+    if(!sample_read(X4B(base,VPL_UNIVERSE),&universe,8)) return NULL;
+    if(!sample_read(universe?universe+0x230:X4B(base,VPL_PLAYER_NONE),&player,8)) return NULL;
     return player;
 }
 static void vpl_guard_pass(unsigned char *base) {
     unsigned char moved[VPL_NEIGHBOUR_COUNT]={0};
     for(unsigned g=0;g<VPL_GUARD_COUNT;g++) {
         unsigned char page[4096];
-        if(!sample_read(base+vpl_guard_pages[g],page,sizeof(page))) {++vpl_read_failures;continue;}
+        if(!sample_read(X4B(base,vpl_guard_pages[g]),page,sizeof(page))) {++vpl_read_failures;continue;}
         if(vpl_guard_have)
             for(unsigned i=0;i<4096u;i++) {
                 unsigned char owner=vpl_guard_declared[g][i];
@@ -475,10 +479,10 @@ static int vps_pins(void) {
     if(!vps_pins_checked) {
         int ok=1;
         for(unsigned i=0;ok && i<VPS_PIN_COUNT;i++)
-            if(!(ok=hash_ok(image+vps_pin_table[i].rva,vps_pin_table[i].size,vps_pin_table[i].sha))) pin_failed_rva=vps_pin_table[i].rva;
+            if(!(ok=hash_ok(X4P(vps_pin_table[i].rva),vps_pin_table[i].size,vps_pin_table[i].sha))) pin_failed_rva=vps_pin_table[i].rva;
         /* case 0x4c of the factory's class switch (RVA table at 0x8e2a38) is the Player block 0x8e2149. */
         uint32_t entry=0;
-        if(ok && !(ok=sample_read(image+0x8e2a38+4*VPS_PLAYER_CLASS,&entry,4) && entry==0x8e2149u)) pin_failed_rva=0x8e2a38u;
+        if(ok && !(ok=sample_read(X4P(0x8e2a38)+4*VPS_PLAYER_CLASS,&entry,4) && x4_rva900(entry)==0x8e2149u)) pin_failed_rva=0x8e2a38u;
         vps_pins_checked=ok?1:-1;
     }
     return vps_pins_checked==1;
@@ -492,20 +496,20 @@ static int vps_make(unsigned char *base,unsigned char **p1_out,unsigned char **m
     int cls=0,refs=0,render_value=0;uint64_t empty_size=1;unsigned char context=0;
     static unsigned char before[VPL_BLOCK_MAX],after[VPL_BLOCK_MAX],pages[VPL_GUARD_COUNT][4096];
     if(!vps_create || !vps_rng_word) return vps_fail("no_factory");
-    if(!sample_read(base+VPL_UNIVERSE,&universe,8) || !universe || !sample_read(universe+VPS_SINGLETON,&p1,8) || !p1) return vps_fail("no_player");
-    if(!sample_read(p1,&vt,8) || vt!=(uintptr_t)(base+VPS_PLAYER_VTABLE)) return vps_fail("player_vtable");
+    if(!sample_read(X4B(base,VPL_UNIVERSE),&universe,8) || !universe || !sample_read(universe+VPS_SINGLETON,&p1,8) || !p1) return vps_fail("no_player");
+    if(!sample_read(p1,&vt,8) || vt!=(uintptr_t)(X4B(base,VPS_PLAYER_VTABLE))) return vps_fail("player_vtable");
     if(!sample_read(p1+0x60,&macro,8) || !macro || !sample_read(macro+0x44,&cls,4) || cls!=VPS_PLAYER_CLASS) return vps_fail("player_class");
     if(!sample_read(p1+0x40,&refs,4) || refs<2) return vps_fail("player_refs");
-    if(!sample_read(base+VPS_EMPTY_STRING+0x10,&empty_size,8) || empty_size) return vps_fail("empty_string");
+    if(!sample_read(X4B(base,VPS_EMPTY_STRING)+0x10,&empty_size,8) || empty_size) return vps_fail("empty_string");
     if(!vpl_reentry_clear(base)) return vps_fail("reentry");
-    if(!sample_read(base+VPS_RENDER_FLAG,&render,8) || !render || !sample_read(render+8,&render_value,4) ||
-       !sample_read(base+VPS_CONTEXT_FLAG,&context,1)) return vps_fail("flags");
+    if(!sample_read(X4B(base,VPS_RENDER_FLAG),&render,8) || !render || !sample_read(render+8,&render_value,4) ||
+       !sample_read(X4B(base,VPS_CONTEXT_FLAG),&context,1)) return vps_fail("flags");
     uint64_t *rng=vps_rng_word();
     if(!rng) return vps_fail("rng");
     int n=vpl_gather(base,p1,0xffu,before,sizeof(before));
     if(n<0) return vps_fail("gather");
-    for(unsigned g=0;g<VPL_GUARD_COUNT;g++) if(!sample_read(base+vpl_guard_pages[g],pages[g],4096)) return vps_fail("guard_read");
-    uint64_t rng_before=*rng;void *out=NULL;int fault=0;const void *empty=base+VPS_EMPTY_STRING;
+    for(unsigned g=0;g<VPL_GUARD_COUNT;g++) if(!sample_read(X4B(base,vpl_guard_pages[g]),pages[g],4096)) return vps_fail("guard_read");
+    uint64_t rng_before=*rng;void *out=NULL;int fault=0;const void *empty=X4B(base,VPS_EMPTY_STRING);
     vps_p1_refs=refs;
     __try {vps_create(universe,&out,NULL,NULL,NULL,NULL,macro,NULL,1,NULL,0,empty,empty,empty,NULL,0,1);}
     __except(GetExceptionCode()==EXCEPTION_ACCESS_VIOLATION?EXCEPTION_EXECUTE_HANDLER:EXCEPTION_CONTINUE_SEARCH) {fault=1;}
@@ -513,7 +517,7 @@ static int vps_make(unsigned char *base,unsigned char **p1_out,unsigned char **m
     vps_rng_moved=*rng!=rng_before;*rng=rng_before;
     int render_now=0;unsigned char context_now=0;
     if(sample_read(render+8,&render_now,4) && render_now!=render_value) {vps_render_moved=1;*(volatile int*)(render+8)=render_value;}
-    if(sample_read(base+VPS_CONTEXT_FLAG,&context_now,1) && context_now!=context) {vps_context_moved=1;*(volatile unsigned char*)(base+VPS_CONTEXT_FLAG)=context;}
+    if(sample_read(X4B(base,VPS_CONTEXT_FLAG),&context_now,1) && context_now!=context) {vps_context_moved=1;*(volatile unsigned char*)(X4B(base,VPS_CONTEXT_FLAG))=context;}
     if(!sample_read(universe+VPS_SINGLETON,&now,8)) return vps_fail("singleton_read");
     if(fault) {if(now!=p1) *(unsigned char *volatile*)(universe+VPS_SINGLETON)=p1;return vps_fail("construct_fault");}
     unsigned char *p2=(unsigned char*)out;
@@ -527,7 +531,7 @@ static int vps_make(unsigned char *base,unsigned char **p1_out,unsigned char **m
     vps_p2_refs=(int)left;
     unsigned char *p2_macro=NULL,*parent=(unsigned char*)1;
     if(left<1) return vps_fail("p2_refs");
-    if(!sample_read(p2,&vt,8) || vt!=(uintptr_t)(base+VPS_PLAYER_VTABLE) || !sample_read(p2+0x60,&p2_macro,8) || p2_macro!=macro)
+    if(!sample_read(p2,&vt,8) || vt!=(uintptr_t)(X4B(base,VPS_PLAYER_VTABLE)) || !sample_read(p2+0x60,&p2_macro,8) || p2_macro!=macro)
         return vps_fail("p2_identity");
     if(!sample_read(p2+0x70,&parent,8) || parent) return vps_fail("p2_parent");
     if(!sample_read(p1+0x40,&refs,4) || refs!=vps_p1_refs) return vps_fail("p1_refs");
@@ -535,7 +539,7 @@ static int vps_make(unsigned char *base,unsigned char **p1_out,unsigned char **m
     vps_guard_bytes=0;vps_guard_listed=0;
     for(unsigned g=0;g<VPL_GUARD_COUNT;g++) {
         unsigned char page[4096];
-        if(!sample_read(base+vpl_guard_pages[g],page,sizeof(page))) return vps_fail("guard_read");
+        if(!sample_read(X4B(base,vpl_guard_pages[g]),page,sizeof(page))) return vps_fail("guard_read");
         for(unsigned i=0;i<4096u;i++) if(page[i]!=pages[g][i]) {
             ++vps_guard_bytes;if(vps_guard_listed<VPS_GUARD_LIST) vps_guard_rva[vps_guard_listed++]=vpl_guard_pages[g]+i;
         }
@@ -554,9 +558,9 @@ static int vps_construct(unsigned char *base) {
 static int vps_check(unsigned char *base) {
     unsigned char *universe=NULL,*now=NULL,*parent=(unsigned char*)1;uintptr_t vt=0;int refs=0;
     ++vps_checks;
-    if(!sample_read(base+VPL_UNIVERSE,&universe,8) || !universe || !sample_read(universe+VPS_SINGLETON,&now,8) || now!=vps_p1)
+    if(!sample_read(X4B(base,VPL_UNIVERSE),&universe,8) || !universe || !sample_read(universe+VPS_SINGLETON,&now,8) || now!=vps_p1)
         return vps_fail("singleton_changed");
-    if(!sample_read(vps_p2,&vt,8) || vt!=(uintptr_t)(base+VPS_PLAYER_VTABLE) || !sample_read(vps_p2+0x40,&refs,4) || refs<1)
+    if(!sample_read(vps_p2,&vt,8) || vt!=(uintptr_t)(X4B(base,VPS_PLAYER_VTABLE)) || !sample_read(vps_p2+0x40,&refs,4) || refs<1)
         return vps_fail("p2_lost");
     if(!sample_read(vps_p2+0x70,&parent,8) || parent) return vps_fail("p2_parented");
     vps_p2_refs=refs;
@@ -591,10 +595,10 @@ static int vpl_pass_using(uint64_t tick,unsigned char *base) {
     if(!vps_pass(tick,base)) return 0;
     ++vpl_passes;vpl_last_tick=tick;
     unsigned char *player=vpl_player_of(base),*controller=NULL,*component=NULL;uintptr_t vtable=0;unsigned char bound=0,reentry=1;
-    if(!sample_read(base+VPL_REENTRY,&reentry,1) || reentry) ++vpl_reentry_seen;
+    if(!sample_read(X4B(base,VPL_REENTRY),&reentry,1) || reentry) ++vpl_reentry_seen;
     if(!player) {++vpl_missing;vpl_stage="no_player";vpl_have_prev=0;return 1;}
-    controller=(unsigned char*)vpl_e.controller(base+VPL_GAME);
-    if(controller && (!sample_read(controller,&vtable,8) || vtable!=(uintptr_t)(base+VPL_CONTROLLER_VTABLE))) controller=NULL;
+    controller=(unsigned char*)vpl_e.controller(X4B(base,VPL_GAME));
+    if(controller && (!sample_read(controller,&vtable,8) || vtable!=(uintptr_t)(X4B(base,VPL_CONTROLLER_VTABLE)))) controller=NULL;
     if(controller && (!sample_read(controller+0x28,&component,8) || !sample_read(controller+0xe0,&bound,1))) controller=NULL;
     if(controller && !bound) ++vpl_unbound;
     if(vpl_seen_player && (player!=vpl_seen_player || controller!=vpl_seen_controller || component!=vpl_seen_component)) ++vpl_identity_changes;
@@ -629,7 +633,7 @@ static int vps_arm(uint64_t tick) {
     if(tick<2 || tick>18000) return 0;
     if(vps_mode) return vpl_armed && vps_tick==tick;
     if(vpl_armed || !vps_pins() || !vpl_arm()) return 0;
-    vps_create=(vps_create_fn)(image+VPS_FACTORY);vps_rng_word=vps_tls_rng;
+    vps_create=(vps_create_fn)(X4P(VPS_FACTORY));vps_rng_word=vps_tls_rng;
     vps_mode=1;vps_tick=tick;vps_stage="waiting";vps_why="-";
     return 1;
 }

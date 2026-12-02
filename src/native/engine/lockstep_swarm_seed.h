@@ -35,20 +35,20 @@
 #define SWSEED_PATCHED 0x4du        /* 4d 0f af c9  imul r9, r9 */
 static int swseed_installed;
 static const char *swseed_why="-";
-static unsigned char swseed_site(void) {unsigned char v=0;read_local(image+SWSEED_SITE,&v,1);return v;}
+static unsigned char swseed_site(void) {unsigned char v=0;read_local(X4P(SWSEED_SITE),&v,1);return v;}
 /* The pinned function, whichever of the two prefixes the site holds now. */
 static int swseed_pin(void) {
     unsigned char copy[SWSEED_FN_SIZE];
-    if(!image || !read_local(image+SWSEED_FN,copy,sizeof(copy))) return 0;
+    if(!image || !read_local(X4P(SWSEED_FN),copy,sizeof(copy))) return 0;
     unsigned char *site=copy+(SWSEED_SITE-SWSEED_FN);
     if(*site!=SWSEED_ORIGINAL && *site!=SWSEED_PATCHED) return 0;
     *site=SWSEED_ORIGINAL;
     return hash_ok(copy,sizeof(copy),SWSEED_FN_SHA);
 }
 static int swseed_swap(unsigned char expected,unsigned char value) {
-    DWORD old,ignored;if(!VirtualProtect(image+SWSEED_SITE,1,PAGE_EXECUTE_READWRITE,&old)) return 0;
-    const unsigned char actual=(unsigned char)_InterlockedCompareExchange8((volatile char*)(image+SWSEED_SITE),(char)value,(char)expected);
-    VirtualProtect(image+SWSEED_SITE,1,old,&ignored);FlushInstructionCache(GetCurrentProcess(),image+SWSEED_SITE,1);
+    DWORD old,ignored;if(!VirtualProtect(X4P(SWSEED_SITE),1,PAGE_EXECUTE_READWRITE,&old)) return 0;
+    const unsigned char actual=(unsigned char)_InterlockedCompareExchange8((volatile char*)(X4P(SWSEED_SITE)),(char)value,(char)expected);
+    VirtualProtect(X4P(SWSEED_SITE),1,old,&ignored);FlushInstructionCache(GetCurrentProcess(),X4P(SWSEED_SITE),1);
     return actual==expected;
 }
 /* gate.swarm_seed(1). 1: the site holds our prefix (now or already). */

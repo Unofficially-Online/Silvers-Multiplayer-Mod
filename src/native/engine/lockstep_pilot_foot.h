@@ -164,9 +164,9 @@ static void pfoot_replay_state(void *handler,int id,unsigned char active) {
     if(!pnat_fn.time || !pnat_fn.time(&now)) {pfoot_fail_async("foot_clock");return;}
     CRITICAL_SECTION *lock=pfoot_time_lock;
     if(lock) EnterCriticalSection(lock);
-    memcpy(&real,pnat_base+PFOOT_REAL_TIME,8);memcpy(pnat_base+PFOOT_REAL_TIME,&now,8);
+    memcpy(&real,X4B(pnat_base,PFOOT_REAL_TIME),8);memcpy(X4B(pnat_base,PFOOT_REAL_TIME),&now,8);
     __try {((void(*)(int,unsigned char))handler)(id,active);}
-    __finally {memcpy(pnat_base+PFOOT_REAL_TIME,&real,8);if(lock) LeaveCriticalSection(lock);}
+    __finally {memcpy(X4B(pnat_base,PFOOT_REAL_TIME),&real,8);if(lock) LeaveCriticalSection(lock);}
     InterlockedIncrement64(&pfoot_clock_calls);
 }
 /* Slot 1 off its seat (a replayed GET_UP X4 may have taken, or walking): X4 then skips d95180 (9fe2b4) and slot 1's ship has
@@ -179,20 +179,20 @@ static int pfoot_ship_docks(const unsigned char *ship) {
     unsigned char *c=NULL;void *vtable=NULL;
     if(pfoot_ship_docks_test) return pfoot_ship_docks_test(ship);
     if(!ship || !pnat_base || !read_local(ship+0x200,&c,8) || !c || !read_local(c,&vtable,8)) return 0;
-    return vtable==(void*)(pnat_base+PFOOT_DOCK_VTABLE) || vtable==(void*)(pnat_base+PFOOT_UNDOCK_VTABLE);
+    return vtable==(void*)(X4B(pnat_base,PFOOT_DOCK_VTABLE)) || vtable==(void*)(X4B(pnat_base,PFOOT_UNDOCK_VTABLE));
 }
 /* The ship holds X4's undocking controller. It keeps it after the undocking is over, until someone gives the ship
  * another one: X4's undock routine (5423c0) gives a PlayerController only to the ship of X4's own player (5426a6). */
 static int pfoot_ship_undocks(const unsigned char *ship) {
     unsigned char *c=NULL;void *vtable=NULL;
     if(pfoot_ship_docks_test) return 0;
-    return ship && pnat_base && read_local(ship+0x200,&c,8) && c && read_local(c,&vtable,8) && vtable==(void*)(pnat_base+PFOOT_UNDOCK_VTABLE);
+    return ship && pnat_base && read_local(ship+0x200,&c,8) && c && read_local(c,&vtable,8) && vtable==(void*)(X4B(pnat_base,PFOOT_UNDOCK_VTABLE));
 }
 
 /* ---- the bank and the receipt ---- */
 static uint64_t pfoot_bank_hash(void) {
     unsigned char bank[PFOOT_BANK_SIZE],flag=0,*player=NULL,*universe=NULL;
-    if(!pnat_base || !read_local(pnat_base+PFOOT_BANK,bank,sizeof(bank))) return 0;
+    if(!pnat_base || !read_local(X4B(pnat_base,PFOOT_BANK),bank,sizeof(bank))) return 0;
     memset(bank+(PFOOT_COUNTER-PFOOT_BANK),0,4);
     bank[PFOOT_FP_REQUESTED-PFOOT_BANK]=0;   /* this client's own context requests (K1 below) */
     /* The two look values (0x38f4e48 yaw, 0x38f4e54 pitch): a negative zero is a zero. With a menu open on slot 1's own
@@ -205,7 +205,7 @@ static uint64_t pfoot_bank_hash(void) {
     }
     uint64_t h=PFOOT_DOMAIN;
     for(unsigned i=0;i<sizeof(bank);i++) {h^=bank[i];h*=0x100000001b3ULL;}
-    if(read_local(pnat_base+0x3d198f8u,&universe,8) && universe && read_local(universe+0x230,&player,8) && player &&
+    if(read_local(X4B(pnat_base,0x3d198f8u),&universe,8) && universe && read_local(universe+0x230,&player,8) && player &&
        read_local(player+PFOOT_PLAYER_FLAG,&flag,1)) {h^=flag;h*=0x100000001b3ULL;}
     return h|1u;
 }
@@ -220,7 +220,7 @@ static int pfoot_frame_text(char *out,size_t capacity) {
 }
 
 /* ---- the FIRST_PERSON context edge ---- */
-static unsigned char *pfoot_input(void) {unsigned char *input=NULL;return pnat_base && read_local(pnat_base+0x6cf1560u,&input,8)?input:NULL;}
+static unsigned char *pfoot_input(void) {unsigned char *input=NULL;return pnat_base && read_local(X4B(pnat_base,0x6cf1560u),&input,8)?input:NULL;}
 static int pstk_record_event(unsigned kind,unsigned id,uint32_t value);  /* lockstep_pilot_stock.h */
 static int pnat_is_live(void);
 /* This client's own edge (the input system's callback vector): the input side only; slot 1's client records it. */
@@ -318,7 +318,7 @@ static volatile LONG64 pfoot_k1_unlocked;
 static int pfoot_canon_lock(void) {
     unsigned char *universe=NULL,*player=NULL,lock=0;
     if(pstk_scope_slot || !pnat_base) return 0;
-    return read_local(pnat_base+0x3d198f8u,&universe,8) && universe && read_local(universe+0x230,&player,8) && player &&
+    return read_local(X4B(pnat_base,0x3d198f8u),&universe,8) && universe && read_local(universe+0x230,&player,8) && player &&
            read_local(player+PFOOT_EJECT_LOCK,&lock,1) && lock;
 }
 /* A SPACE edge on this client that is not to be recorded as its slot's (1), or one that is (0). */
@@ -334,15 +334,15 @@ static int pfoot_space_foreign(unsigned char active) {
          * alone). What tells them apart is who holds controls now: this client's own slot does (slot 1: X4's player has
          * its PlayerController at this moment) and they are enabled without a menu: the off edge is not its own; it
          * does not: the on edge is not its own. */
-        uint32_t share=*(volatile uint32_t*)(pnat_base+0x2f4b7e4u);
+        uint32_t share=*(volatile uint32_t*)(X4B(pnat_base,0x2f4b7e4u));
         if(own>=2 && share && pfoot_canon_lock()) --share;   /* the canonical player's eject holds that one (header above) */
-        const int holds=own>=2?pfoot_own_seated():(pnat_fn.controller && pnat_fn.controller(pnat_base+PNAT_CONTROLLER_KEY)!=NULL);
+        const int holds=own>=2?pfoot_own_seated():(pnat_fn.controller && pnat_fn.controller(X4B(pnat_base,PNAT_CONTROLLER_KEY))!=NULL);
         /* A client of slot 2..N: nothing of its own takes its contexts while its slot holds its controls and no menu
          * shares them. Its own stand-up releases the controller first; whatever clears the enabled byte outside a
          * scope is X4 acting for its own player (the stand-up, and also the eject of a transport or an airlock: live
          * 12 Nov, slot 1 into its suit at 1626, client 2 recorded `08c000` because slot 1 no longer counted as
          * walking). So the byte is asked of client 1 only. */
-        if(!active) foreign=holds && !share && (own>=2 || *(volatile unsigned char*)(pnat_base+PFOOT_CONTROLS_ENABLED));
+        if(!active) foreign=holds && !share && (own>=2 || *(volatile unsigned char*)(X4B(pnat_base,PFOOT_CONTROLS_ENABLED)));
         else foreign=!scope && !holds;
     }
     if(foreign) {pfoot_k1_held=active?-1:1;InterlockedIncrement64(&pfoot_k1_ignored);return 1;}
@@ -448,10 +448,10 @@ static volatile LONG64 pfoot_k1_manager_fixed,pfoot_k1_manager_faults;
 static void pfoot_k1_manager(void) {
     unsigned char *root=NULL,*holder=NULL,*controller=NULL,*manager=NULL,*now=NULL,*universe=NULL,*player=NULL;int fault=0;
     if(!pfoot_ui_set_player || pstk_scope_slot) return;
-    if(!read_local(pnat_base+PFOOT_UI_ROOT,&root,8) || !root || !read_local(root+PFOOT_UI_HOLDER,&holder,8) || !holder ||
+    if(!read_local(X4B(pnat_base,PFOOT_UI_ROOT),&root,8) || !root || !read_local(root+PFOOT_UI_HOLDER,&holder,8) || !holder ||
        !read_local(holder,&controller,8) || !controller || !read_local(controller+PFOOT_UI_MANAGER,&manager,8) || !manager ||
        !read_local(manager+PFOOT_UI_MANAGER_PLAYER,&now,8)) return;
-    if(!read_local(pnat_base+0x3d198f8u,&universe,8) || !universe || !read_local(universe+0x230,&player,8) || !player || now==player) return;
+    if(!read_local(X4B(pnat_base,0x3d198f8u),&universe,8) || !universe || !read_local(universe+0x230,&player,8) || !player || now==player) return;
     __try {pfoot_ui_set_player(manager,player);}
     __except(GetExceptionCode()==EXCEPTION_ACCESS_VIOLATION?EXCEPTION_EXECUTE_HANDLER:EXCEPTION_CONTINUE_SEARCH) {fault=1;}
     if(fault) {InterlockedIncrement64(&pfoot_k1_manager_faults);pfoot_ui_set_player=NULL;return;}
@@ -496,11 +496,11 @@ static void pfoot_k1_undock(void) {
     const unsigned k=pstk_capture_slot;unsigned char *universe=NULL;void *player=NULL;int fault=0;
     if(!pfoot_undock_set || pstk_scope_slot || !pnat_base || k<1 || k>PILOT_SLOTS) return;
     if(k>=2) player=vpl_slot_player(k);
-    else if(!read_local(pnat_base+0x3d198f8u,&universe,8) || !universe || !read_local(universe+0x230,&player,8)) player=NULL;
+    else if(!read_local(X4B(pnat_base,0x3d198f8u),&universe,8) || !universe || !read_local(universe+0x230,&player,8)) player=NULL;
     if(!player) return;
     const int before=pfoot_context_held(PFOOT_UNDOCK_CONTEXT,6u);
     {   unsigned char known=1,*input=pfoot_input();
-        if(before==1 && pfoot_context_withdraw && input && read_local(pnat_base+PFOOT_UNDOCK_FLAG,&known,1) && !known) {
+        if(before==1 && pfoot_context_withdraw && input && read_local(X4B(pnat_base,PFOOT_UNDOCK_FLAG),&known,1) && !known) {
             __try {pfoot_context_withdraw(input+0x10,(int)PFOOT_UNDOCK_CONTEXT,6);InterlockedIncrement64(&pfoot_k1_undock_stale);}
             __except(GetExceptionCode()==EXCEPTION_ACCESS_VIOLATION?EXCEPTION_EXECUTE_HANDLER:EXCEPTION_CONTINUE_SEARCH) {fault=1;}
             if(fault) {pfoot_undock_set=NULL;InterlockedIncrement64(&pfoot_k1_undock_faults);return;}
@@ -517,7 +517,7 @@ static void pres_plan_canon(void);   /* lockstep_pilot_present.h: client 1's gam
 static void pfoot_k1_ui(void) {
     unsigned char *root=NULL,*holder=NULL,*controller=NULL,flag=0;
     if(!pfoot_fp_ui[0] || !pfoot_fp_ui[1]) return;
-    if(!read_local(pnat_base+PFOOT_UI_ROOT,&root,8) || !root || !read_local(root+PFOOT_UI_HOLDER,&holder,8) || !holder ||
+    if(!read_local(X4B(pnat_base,PFOOT_UI_ROOT),&root,8) || !root || !read_local(root+PFOOT_UI_HOLDER,&holder,8) || !holder ||
        !read_local(holder,&controller,8) || !controller || !read_local(controller+PFOOT_UI_FP_FLAG,&flag,1)) return;
     /* Client 1 as well: X4 runs the two functions for its own player, but a slot 2..N's walk and flight edges run them
      * too, in that slot's scope and on this process's one UI. Two clients, 14 Nov: player 2 left for its suit (scripted)
@@ -533,8 +533,8 @@ static void pfoot_k1_ui(void) {
 }
 static void pfoot_k1_reconcile(void) {
     if(!pfoot_k1() || !pnat_base) return;
-    unsigned char flight=*(volatile unsigned char*)(pnat_base+0x2f4b829u),walking=*(volatile unsigned char*)(pnat_base+PFOOT_FP_REQUESTED);
-    const int own=pfoot_own_seated();volatile unsigned char *enabled=(volatile unsigned char*)(pnat_base+PFOOT_CONTROLS_ENABLED);
+    unsigned char flight=*(volatile unsigned char*)(X4B(pnat_base,0x2f4b829u)),walking=*(volatile unsigned char*)(X4B(pnat_base,PFOOT_FP_REQUESTED));
+    const int own=pfoot_own_seated();volatile unsigned char *enabled=(volatile unsigned char*)(X4B(pnat_base,PFOOT_CONTROLS_ENABLED));
     /* An open edge this client's own slot made true meanwhile: its own now, recorded. */
     if(pfoot_k1_held>0 && !own) {(void)pstk_record_event(PSTK_SPACE,8,0u);pfoot_k1_held=0;}
     else if(pfoot_k1_held<0 && own) {(void)pstk_record_event(PSTK_SPACE,8,1u);pfoot_k1_held=0;}
@@ -544,12 +544,12 @@ static void pfoot_k1_reconcile(void) {
     /* X4's "contexts requested" byte against an open edge: another slot's stand-up or seat ran with ITS byte (the scope's)
      * and moved this process's contexts, so this client's byte still says what was before and X4's refresh would do
      * nothing. With the byte turned, the refresh below asks for them (or withdraws them) through X4's own calls. */
-    {   volatile unsigned char *requested=(volatile unsigned char*)(pnat_base+0x2f4b829u);
+    {   volatile unsigned char *requested=(volatile unsigned char*)(X4B(pnat_base,0x2f4b829u));
         if(pfoot_k1_held>0 && own && *requested) {*requested=0;InterlockedIncrement64(&pfoot_k1_turned);}
         else if(pfoot_k1_held<0 && !own && !*requested) {*requested=1;InterlockedIncrement64(&pfoot_k1_turned);}
     }
     {   /* a client of slot 2..N: the refresh counts without the canonical player's eject (pfoot_canon_lock) */
-        volatile uint32_t *share=(volatile uint32_t*)(pnat_base+0x2f4b7e4u);const uint32_t was=*share;
+        volatile uint32_t *share=(volatile uint32_t*)(X4B(pnat_base,0x2f4b7e4u));const uint32_t was=*share;
         const int lock=pstk_capture_slot>=2 && was && pfoot_canon_lock();
         if(lock) {*share=was-1u;InterlockedIncrement64(&pfoot_k1_unlocked);}
         pnat_fn.refresh((char)own);
@@ -558,19 +558,19 @@ static void pfoot_k1_reconcile(void) {
     pfoot_k1_manager();   /* every client: the UI's manager follows this process's own player */
     pfoot_k1_undock();    /* every client: the UNDOCK key's context by this client's own player */
     if(pstk_capture_slot<2) {   /* client 1: the walking contexts are X4's own player's, X4's business */
-        if(*(volatile unsigned char*)(pnat_base+0x2f4b829u)!=flight) InterlockedIncrement64(&pfoot_k1_fixed);
+        if(*(volatile unsigned char*)(X4B(pnat_base,0x2f4b829u))!=flight) InterlockedIncrement64(&pfoot_k1_fixed);
         pfoot_k1_ui();          /* ...the UI's half is put right after another slot's edge (pfoot_k1_ui) */
         pres_plan_canon();      /* ...and its game plan (lockstep_pilot_present.h) */
         return;
     }
     if(pfoot_fp_refresh) {
-        const char walks=(char)pfoot_own_walking();volatile uint32_t *count=(volatile uint32_t*)(pnat_base+PFOOT_COUNTER);
+        const char walks=(char)pfoot_own_walking();volatile uint32_t *count=(volatile uint32_t*)(X4B(pnat_base,PFOOT_COUNTER));
         const uint32_t was=*count;const int seat=walks && was && pfslot_canon_seated();
         if(seat) {*count=was-1u;InterlockedIncrement64(&pfoot_k1_unseated);}
         pfoot_fp_refresh(walks);
         if(seat) *count=was;
     }
-    if(*(volatile unsigned char*)(pnat_base+0x2f4b829u)!=flight || *(volatile unsigned char*)(pnat_base+PFOOT_FP_REQUESTED)!=walking)
+    if(*(volatile unsigned char*)(X4B(pnat_base,0x2f4b829u))!=flight || *(volatile unsigned char*)(X4B(pnat_base,PFOOT_FP_REQUESTED))!=walking)
         InterlockedIncrement64(&pfoot_k1_fixed);
     pfoot_k1_getup();
     pfoot_k1_ui();
@@ -642,8 +642,16 @@ static void pfoot_uninstall(void) {
  * mouse look value only while its own four values allow it (pfoot_look_device, asked where the value is recorded), so on
  * that client nothing changes. Status look=patched/held (values this client did not record for its device state). */
 #define PFOOT_LOOK_SITE 0xd7f2edu
-#define PFOOT_LOOK_ORIGINAL 0x8005f7226c0d8b48ULL   /* 48 8b 0d 6c 22 f7 05 | 80: mov rcx,[input]; cmp byte [rcx+0x9053],0 */
-#define PFOOT_LOOK_PATCHED 0x8005f7226c0d51ebULL    /* eb 51: jmp d7f340 (the FPC's own +0x2e0 test) */
+#define PFOOT_LOOK_ORIGINAL_900 0x8005f7226c0d8b48ULL   /* 48 8b 0d 6c 22 f7 05 | 80: mov rcx,[input]; cmp byte [rcx+0x9053],0 */
+#define PFOOT_LOOK_PATCHED_900 0x8005f7226c0d51ebULL    /* eb 51: jmp d7f340 (the FPC's own +0x2e0 test) */
+/* The word in the running build: the mov's displacement (bytes 3..6, the instruction ends at +7) to the same input
+ * pointer; the jmp's rel8 stays (site and target move together). */
+static inline uint64_t pfoot_look_word(uint64_t word) {
+    int32_t d;memcpy(&d,(unsigned char*)&word+3,4);
+    d=X4D((uint32_t)(PFOOT_LOOK_SITE+7u+(uint32_t)d),PFOOT_LOOK_SITE+7u);memcpy((unsigned char*)&word+3,&d,4);return word;
+}
+#define PFOOT_LOOK_ORIGINAL pfoot_look_word(PFOOT_LOOK_ORIGINAL_900)
+#define PFOOT_LOOK_PATCHED pfoot_look_word(PFOOT_LOOK_PATCHED_900)
 static unsigned char *pfoot_look_site;              /* the image's site, a test's; NULL: no patch (tests without one) */
 static int pfoot_look_patched;
 static volatile LONG64 pfoot_look_held;
@@ -676,8 +684,8 @@ static int pfoot_look_device(void) {
     __try {ok=((unsigned char(*)(void*))vtable[0x50/8])(device)!=0;}
     __except(GetExceptionCode()==EXCEPTION_ACCESS_VIOLATION?EXCEPTION_EXECUTE_HANDLER:EXCEPTION_CONTINUE_SEARCH) {ok=0;}
     if(!ok) return 0;
-    if(!read_local(pnat_base+0x6cf1578u,&flag_at,8) || !flag_at || !read_local(flag_at,&flag,1) || !flag) return 0;
-    if(!read_local(pnat_base+0x6cf1568u,&holder,8) || !holder) return 0;
+    if(!read_local(X4B(pnat_base,0x6cf1578u),&flag_at,8) || !flag_at || !read_local(flag_at,&flag,1) || !flag) return 0;
+    if(!read_local(X4B(pnat_base,0x6cf1568u),&holder,8) || !holder) return 0;
     if(read_local(holder+8,&inner,8) && inner && (!read_local(inner+0x197,&held,1) || held)) return 0;
     return 1;
 }
@@ -758,28 +766,28 @@ static int pfoot_pins(void) {
     if(!pfoot_pins_checked) {
         int ok=1;
         for(unsigned i=0;ok && i<PFOOT_PIN_COUNT;i++)
-            if(!(ok=hash_ok(image+pfoot_pin_table[i].rva,pfoot_pin_table[i].size,pfoot_pin_table[i].sha))) pin_failed_rva=pfoot_pin_table[i].rva;
+            if(!(ok=hash_ok(X4P(pfoot_pin_table[i].rva),pfoot_pin_table[i].size,pfoot_pin_table[i].sha))) pin_failed_rva=pfoot_pin_table[i].rva;
         pfoot_pins_checked=ok?1:-1;
     }
     return pfoot_pins_checked==1;
 }
 static void pfoot_use_image(void) {
-    pfoot_context_original=(pfoot_context_fn)(image+PFOOT_CONTEXT_RVA);
-    pfoot_handler_ptrs[0]=image+PFOOT_STATE_HANDLER;pfoot_handler_ptrs[1]=image+PFOOT_RANGE_HANDLER;pfoot_handler_ptrs[2]=image+PFOOT_ACTION_HANDLER;
-    pfoot_fp_refresh=(void(*)(char))(image+PFOOT_FP_REFRESH_RVA);
-    if(hash_ok(image+PFOOT_FP_UI_ON,PFOOT_FP_UI_ON_SIZE,PFOOT_FP_UI_ON_SHA) && hash_ok(image+PFOOT_FP_UI_OFF,PFOOT_FP_UI_OFF_SIZE,PFOOT_FP_UI_OFF_SHA)) {
-        pfoot_fp_ui[0]=(void(*)(void))(image+PFOOT_FP_UI_OFF);pfoot_fp_ui[1]=(void(*)(void))(image+PFOOT_FP_UI_ON);
+    pfoot_context_original=(pfoot_context_fn)(X4P(PFOOT_CONTEXT_RVA));
+    pfoot_handler_ptrs[0]=X4P(PFOOT_STATE_HANDLER);pfoot_handler_ptrs[1]=X4P(PFOOT_RANGE_HANDLER);pfoot_handler_ptrs[2]=X4P(PFOOT_ACTION_HANDLER);
+    pfoot_fp_refresh=(void(*)(char))(X4P(PFOOT_FP_REFRESH_RVA));
+    if(hash_ok(X4P(PFOOT_FP_UI_ON),PFOOT_FP_UI_ON_SIZE,PFOOT_FP_UI_ON_SHA) && hash_ok(X4P(PFOOT_FP_UI_OFF),PFOOT_FP_UI_OFF_SIZE,PFOOT_FP_UI_OFF_SHA)) {
+        pfoot_fp_ui[0]=(void(*)(void))(X4P(PFOOT_FP_UI_OFF));pfoot_fp_ui[1]=(void(*)(void))(X4P(PFOOT_FP_UI_ON));
     } else pfoot_fp_ui[0]=pfoot_fp_ui[1]=NULL;
-    if(hash_ok(image+PFOOT_GETUP_REQUEST,PFOOT_GETUP_REQUEST_SIZE,PFOOT_GETUP_REQUEST_SHA) &&
-       hash_ok(image+PFOOT_CONTEXT_WITHDRAW,PFOOT_CONTEXT_WITHDRAW_SIZE,PFOOT_CONTEXT_WITHDRAW_SHA)) {
-        pfoot_getup_request=(void(*)(void))(image+PFOOT_GETUP_REQUEST);pfoot_context_withdraw=(void(*)(void*,int,int))(image+PFOOT_CONTEXT_WITHDRAW);
+    if(hash_ok(X4P(PFOOT_GETUP_REQUEST),PFOOT_GETUP_REQUEST_SIZE,PFOOT_GETUP_REQUEST_SHA) &&
+       hash_ok(X4P(PFOOT_CONTEXT_WITHDRAW),PFOOT_CONTEXT_WITHDRAW_SIZE,PFOOT_CONTEXT_WITHDRAW_SHA)) {
+        pfoot_getup_request=(void(*)(void))(X4P(PFOOT_GETUP_REQUEST));pfoot_context_withdraw=(void(*)(void*,int,int))(X4P(PFOOT_CONTEXT_WITHDRAW));
     } else {pfoot_getup_request=NULL;pfoot_context_withdraw=NULL;}
-    pfoot_ui_set_player=hash_ok(image+PFOOT_UI_SET_PLAYER,PFOOT_UI_SET_PLAYER_SIZE,PFOOT_UI_SET_PLAYER_SHA)?
-        (void(*)(void*,void*))(image+PFOOT_UI_SET_PLAYER):NULL;
-    pfoot_undock_set=hash_ok(image+PFOOT_UNDOCK_SET,PFOOT_UNDOCK_SET_SIZE,PFOOT_UNDOCK_SET_SHA)?
-        (void(*)(void*,unsigned char))(image+PFOOT_UNDOCK_SET):NULL;
-    pfoot_look_site=image+PFOOT_LOOK_SITE;
-    pfoot_time_lock=(CRITICAL_SECTION*)(image+PFOOT_TIME_LOCK);
+    pfoot_ui_set_player=hash_ok(X4P(PFOOT_UI_SET_PLAYER),PFOOT_UI_SET_PLAYER_SIZE,PFOOT_UI_SET_PLAYER_SHA)?
+        (void(*)(void*,void*))(X4P(PFOOT_UI_SET_PLAYER)):NULL;
+    pfoot_undock_set=hash_ok(X4P(PFOOT_UNDOCK_SET),PFOOT_UNDOCK_SET_SIZE,PFOOT_UNDOCK_SET_SHA)?
+        (void(*)(void*,unsigned char))(X4P(PFOOT_UNDOCK_SET)):NULL;
+    pfoot_look_site=X4P(PFOOT_LOOK_SITE);
+    pfoot_time_lock=(CRITICAL_SECTION*)(X4P(PFOOT_TIME_LOCK));
 }
 /* Slots 2..N walk with native_gate_pilot_foot_slots (lockstep_pilot_foot_slots.h): client k then wants the walking
  * contexts while its own slot is on foot, and the flight contexts never (pfoot_own_seated: no controller). */
@@ -862,12 +870,12 @@ static int pfoot_sensitivity(unsigned char *input,int range,float *value) {
 static int pfoot_diag(char *out,size_t cap) {
     if(!pnat_base || cap<1024) return 0;
     int n=0;unsigned char bank[PFOOT_BANK_SIZE];
-    if(!read_local(pnat_base+PFOOT_BANK,bank,sizeof(bank))) return 0;
+    if(!read_local(X4B(pnat_base,PFOOT_BANK),bank,sizeof(bank))) return 0;
     memset(bank+(PFOOT_COUNTER-PFOOT_BANK),0,4);bank[PFOOT_FP_REQUESTED-PFOOT_BANK]=0;
     n+=snprintf(out+n,cap-(size_t)n," foot_bank=");n+=pfoot_hex(out+n,cap-(size_t)n,bank,sizeof(bank));
     unsigned char *universe=NULL,*player=NULL,*fpc=NULL,*parent=NULL;void *vtable=NULL;
-    int have=read_local(pnat_base+0x3d198f8u,&universe,8) && universe && read_local(universe+0x230,&player,8) && player;
-    if(have && read_local(player+0x200,&fpc,8) && fpc && read_local(fpc,&vtable,8) && vtable==(void *)(pnat_base+PFOOT_FPC_VTABLE)) {
+    int have=read_local(X4B(pnat_base,0x3d198f8u),&universe,8) && universe && read_local(universe+0x230,&player,8) && player;
+    if(have && read_local(player+0x200,&fpc,8) && fpc && read_local(fpc,&vtable,8) && vtable==(void *)(X4B(pnat_base,PFOOT_FPC_VTABLE))) {
         unsigned char a[0x40],b[0x60],c[0xa0],d=0;
         if(read_local(fpc+0x20,a,sizeof(a)) && read_local(fpc+0x80,b,sizeof(b)) && read_local(fpc+0x100,c,sizeof(c)) && read_local(fpc+0x2e0,&d,1)) {
             n+=snprintf(out+n,cap-(size_t)n," foot_fpc=");n+=pfoot_hex(out+n,cap-(size_t)n,a,sizeof(a));
@@ -881,11 +889,11 @@ static int pfoot_diag(char *out,size_t cap) {
     unsigned char *camera=NULL,*manager=NULL,*cut=NULL,*input=pfoot_input(),*device=NULL,*flagp=NULL,*holder=NULL,*inner=NULL;
     uint32_t mode=0,view=0;unsigned char dev_on=0,flag=0,inner_flag=0;float yaw=0,pitch=0;
     int ext_ok=universe && read_local(universe+0x3d0,&camera,8) && camera && read_local(camera+0x868,&mode,4);
-    int cut_ok=read_local(pnat_base+0x3d19900u,&manager,8);if(cut_ok && manager) cut_ok=read_local(manager+0xb0,&cut,8);
+    int cut_ok=read_local(X4B(pnat_base,0x3d19900u),&manager,8);if(cut_ok && manager) cut_ok=read_local(manager+0xb0,&cut,8);
     int dev_ok=input && read_local(input+0x9053,&dev_on,1) && read_local(input+0x64a0,&device,8);
-    int flag_ok=read_local(pnat_base+0x6cf1578u,&flagp,8) && (!flagp || read_local(flagp,&flag,1));
-    int inner_ok=read_local(pnat_base+0x6cf1568u,&holder,8) && (!holder || (read_local(holder+8,&inner,8) && (!inner || read_local(inner+0x197,&inner_flag,1))));
-    int view_ok=read_local(pnat_base+0x38f4ee0u,&view,4);
+    int flag_ok=read_local(X4B(pnat_base,0x6cf1578u),&flagp,8) && (!flagp || read_local(flagp,&flag,1));
+    int inner_ok=read_local(X4B(pnat_base,0x6cf1568u),&holder,8) && (!holder || (read_local(holder+8,&inner,8) && (!inner || read_local(inner+0x197,&inner_flag,1))));
+    int view_ok=read_local(X4B(pnat_base,0x38f4ee0u),&view,4);
     char sy[24]="-",sp[24]="-";
     if(input && pfoot_sensitivity(input,0xd,&yaw)) snprintf(sy,sizeof(sy),"%.9g",yaw);
     if(input && pfoot_sensitivity(input,0xe,&pitch)) snprintf(sp,sizeof(sp),"%.9g",pitch);
@@ -903,7 +911,7 @@ static int pfoot_status(char *out,size_t capacity) {
     if(n>0 && (size_t)n<capacity)
         n+=snprintf(out+n,capacity-(size_t)n," foot_entries=%u/%lld k1=%lld/%lld foot_clock=%lld k1_fp=%d/%u/%lld",pfoot_entries,(long long)pfoot_entries_late,
             (long long)pfoot_k1_ignored,(long long)pfoot_k1_fixed,(long long)pfoot_clock_calls,
-            pnat_base?(int)*(volatile unsigned char*)(pnat_base+PFOOT_FP_REQUESTED):-1,pnat_base?*(volatile uint32_t*)(pnat_base+PFOOT_COUNTER):0u,
+            pnat_base?(int)*(volatile unsigned char*)(X4B(pnat_base,PFOOT_FP_REQUESTED)):-1,pnat_base?*(volatile uint32_t*)(X4B(pnat_base,PFOOT_COUNTER)):0u,
             (long long)pfoot_k1_unseated);   /* this client's FIRST_PERSON request, X4's count, passes that left the canonical seat out */
     if(n>0 && (size_t)n<capacity) n+=snprintf(out+n,capacity-(size_t)n," look=%d/%lld k1_ui=%d/%lld/%lld k1_en=%lld/%lld/%d k1_gu=%lld/%lld/%lld k1_mgr=%lld/%lld k1_lock=%lld k1_ud=%lld/%lld/%lld",pfoot_look_patched,(long long)pfoot_look_held,
                                               pfoot_fp_ui[0] && pfoot_fp_ui[1],(long long)pfoot_k1_ui_fixed,(long long)pfoot_k1_ui_faults,

@@ -10,8 +10,8 @@ from . import extension, game, netcli, session, steam
 def doctor(args):
     install = Path(args.game) if args.game else game.find_install()
     print('X4:', install)
-    game.verify_exe(install)
-    print('X4.exe: pinned 9.00 build')
+    build = game.verify_exe(install)
+    print(f"X4.exe: accepted build {build['name']} (Steam build {build['steam']}, X4 build {build['number']})")
     ok, message = steam.status()
     print('Steam:', message)
     if args.overlay:

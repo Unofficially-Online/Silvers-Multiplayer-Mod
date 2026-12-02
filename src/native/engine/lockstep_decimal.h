@@ -48,7 +48,7 @@ static unsigned pdec_busy;
 static volatile LONG64 pdec_failures;
 static const char *pdec_stage="idle";
 static void pdec_patch_bytes(unsigned i,unsigned char out[5]) {
-    int32_t rel=(int32_t)((intptr_t)(pdec_page+16*i)-(intptr_t)(image+pdec_sites[i].rva+5));out[0]=0xe9;memcpy(out+1,&rel,4);
+    int32_t rel=(int32_t)((intptr_t)(pdec_page+16*i)-(intptr_t)(X4P(pdec_sites[i].rva)+5));out[0]=0xe9;memcpy(out+1,&rel,4);
 }
 static void pdec_stub_bytes(unsigned i,unsigned char out[16]) {
     static const unsigned char jump[6]={0xff,0x25,0,0,0,0};void *target=pdec_sites[i].target;
@@ -58,14 +58,14 @@ static void pdec_stub_bytes(unsigned i,unsigned char out[16]) {
 static int pdec_overlaps(const void *source,size_t bytes) {
     if(!*(volatile LONG*)&pdec_any || !image || !source || !bytes || !pdec_page) return 0;
     const unsigned char *p=source;
-    for(unsigned i=0;i<PDEC_COUNT;i++) {const unsigned char *at=image+pdec_sites[i].rva;if(p<at+5 && p+bytes>at) return 1;}
+    for(unsigned i=0;i<PDEC_COUNT;i++) {const unsigned char *at=X4P(pdec_sites[i].rva);if(p<at+5 && p+bytes>at) return 1;}
     return 0;
 }
 static void pdec_unpatch_copy(const void *source,void *copy,size_t bytes) {
     if(!pdec_overlaps(source,bytes)) return;
     const unsigned char *p=source;
     for(unsigned i=0;i<PDEC_COUNT;i++) {
-        const unsigned char *at=image+pdec_sites[i].rva;
+        const unsigned char *at=X4P(pdec_sites[i].rva);
         if(at>=p+bytes || at+5<=p) continue;
         size_t lo=at<p?(size_t)(p-at):0,hi=at+5>p+bytes?(size_t)(p+bytes-at):5;
         unsigned char ours[5],*c=(unsigned char*)copy+(at+lo-p);pdec_patch_bytes(i,ours);
@@ -73,7 +73,7 @@ static void pdec_unpatch_copy(const void *source,void *copy,size_t bytes) {
     }
 }
 static int pdec_state(unsigned i) {
-    unsigned char ours[5];const unsigned char *now=image+pdec_sites[i].rva;
+    unsigned char ours[5];const unsigned char *now=X4P(pdec_sites[i].rva);
     if(!memcmp(now,pdec_original[i],5)) return 0;
     if(!pdec_page) return -1;
     pdec_patch_bytes(i,ours);return memcmp(now,ours,5)?-1:1;
@@ -84,13 +84,13 @@ static int pdec_page_ok(void) {
     return 1;
 }
 static unsigned char *pdec_alloc_page(void) {
-    uintptr_t at=(uintptr_t)(image+pdec_sites[0].rva)&~(uintptr_t)65535;
+    uintptr_t at=(uintptr_t)(X4P(pdec_sites[0].rva))&~(uintptr_t)65535;
     for(uintptr_t distance=65536;distance<0x70000000;distance+=65536)
         for(int sign=-1;sign<=1;sign+=2) {
             uintptr_t candidate=sign<0?at-distance:at+distance;
             unsigned char *p=VirtualAlloc((void*)candidate,0x1000,MEM_RESERVE|MEM_COMMIT,PAGE_READWRITE);
             if(!p) continue;
-            intptr_t d=(intptr_t)p-(intptr_t)(image+pdec_sites[0].rva);
+            intptr_t d=(intptr_t)p-(intptr_t)(X4P(pdec_sites[0].rva));
             if(d>INT32_MIN/2 && d<INT32_MAX/2) return p;
             VirtualFree(p,0,MEM_RELEASE);
         }
@@ -101,7 +101,7 @@ static int pdec_windows_clear(void) {
         CONTEXT c;memset(&c,0,sizeof(c));c.ContextFlags=CONTEXT_CONTROL;
         if(!GetThreadContext(pmath_frozen[t],&c)) return 0;
         for(unsigned i=0;i<PDEC_COUNT;i++) {
-            uintptr_t entry=(uintptr_t)(image+pdec_sites[i].rva);
+            uintptr_t entry=(uintptr_t)(X4P(pdec_sites[i].rva));
             if(c.Rip>entry && c.Rip<entry+5) return 0;
         }
     }
@@ -137,7 +137,7 @@ static int pdec_pins(void) {
     for(unsigned i=0;i<PDEC_COUNT;i++) {
         static unsigned char copy[0x500];const pdec_site *s=&pdec_sites[i];
         if(s->size>sizeof(copy)) return 0;
-        memcpy(copy,image+s->rva,s->size);  /* raw */
+        memcpy(copy,X4P(s->rva),s->size);  /* raw */
         if(pdec_installed) {
             unsigned char ours[5];pdec_patch_bytes(i,ours);
             if(memcmp(copy,ours,5)) return 0;
@@ -154,7 +154,7 @@ static int pdec_arm(void) {
     if(!stats.active || stats.issued || (boot_mode && boot_phase) || GetCurrentThreadId()!=ui_thread) {pdec_stage="state";return 0;}
     if(world_wait_started) {pdec_stage="world_wait_manifest";return 0;}
     if(!pdec_pins()) {pdec_stage="pins";return 0;}
-    for(unsigned i=0;i<PDEC_COUNT;i++) memcpy(pdec_original[i],image+pdec_sites[i].rva,5); /* raw, just pinned */
+    for(unsigned i=0;i<PDEC_COUNT;i++) memcpy(pdec_original[i],X4P(pdec_sites[i].rva),5); /* raw, just pinned */
     if(!pdec_page) pdec_page=pdec_alloc_page();
     if(!pdec_page) {pdec_stage="page";return 0;}
     DWORD old,ignored;

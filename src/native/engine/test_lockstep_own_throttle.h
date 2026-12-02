@@ -109,7 +109,7 @@ static void tthr_setup(unsigned slot) {
     for(unsigned k=2;k<=3;k++) {memset(&pslots[k],0,sizeof(pslots[k]));pslots[k].seated=1;}
     pilot_slot_count=3;pilot_source=PILOT_SOURCE_WIRE;pilot_delay=TTHR_DELAY;pilot_armed=1;pilot_start=4;pilot_stop=100000;
     pnat_armed=1;pnat_mode=PNAT_MODE_STOCK;pstk_capturing=1;pstk_capture_slot=slot;pstk_slot_mask=7;pstk_frame_tick=0;pstk_scope_slot=0;
-    pnat_base=image;image[OTHR_BOOST_TOGGLE]=0;
+    pnat_base=image;X4P(OTHR_BOOST_TOGGLE)[0]=0;
     stats.slot=slot;stats.active=1;stats.issued=0;
     opred_armed=1;opred_mode=OPRED_PRESENT;opred_slots[slot-1].own=1;opred_slots[slot-1].enabled=1;
     pres_open=slot>=2;pres_slot=slot>=2?slot:0;
@@ -311,17 +311,17 @@ static void tthr_hook(unsigned slot) {
     othr_hook_thread=0;ui_thread=GetCurrentThreadId();
     /* The install on the fake image: the entry jumps to the page, the page's trampoline runs the prologue and goes back. */
     if(slot==1) {
-        unsigned char saved[16];memcpy(saved,image+OTHR_SPEED_RVA,16);memcpy(image+OTHR_SPEED_RVA,othr_speed_bytes,OTHR_SPEED_PROLOGUE);
+        unsigned char saved[16];memcpy(saved,X4P(OTHR_SPEED_RVA),16);memcpy(X4P(OTHR_SPEED_RVA),othr_speed_bytes,OTHR_SPEED_PROLOGUE);
         const char *why;assert(othr_hook_install(&why) && othr_hooked && !othr_hook_restored && othr_page);
-        int32_t rel;memcpy(&rel,image+OTHR_SPEED_RVA+1,4);
-        assert(image[OTHR_SPEED_RVA]==0xe9 && image+OTHR_SPEED_RVA+5+rel==othr_page+OTHR_STUB && image[OTHR_SPEED_RVA+5]==0x57);
+        int32_t rel;memcpy(&rel,X4P(OTHR_SPEED_RVA)+1,4);
+        assert(X4P(OTHR_SPEED_RVA)[0]==0xe9 && X4P(OTHR_SPEED_RVA)+5+rel==othr_page+OTHR_STUB && X4P(OTHR_SPEED_RVA+5)[0]==0x57);
         void *back,*to;memcpy(&back,othr_page+OTHR_SPEED_PROLOGUE+6,8);memcpy(&to,othr_page+OTHR_STUB+6,8);
         assert(!memcmp(othr_page,othr_speed_bytes,OTHR_SPEED_PROLOGUE) && othr_page[OTHR_SPEED_PROLOGUE]==0xff && othr_page[OTHR_SPEED_PROLOGUE+1]==0x25 &&
-               back==(void*)(image+OTHR_SPEED_RVA+OTHR_SPEED_PROLOGUE) && to==(void*)othr_speed_hook && othr_speed_original==(void*)othr_page);
+               back==(void*)(X4P(OTHR_SPEED_RVA)+OTHR_SPEED_PROLOGUE) && to==(void*)othr_speed_hook && othr_speed_original==(void*)othr_page);
         assert(othr_hook_install(&why));   /* the rerun */
-        othr_hook_uninstall();assert(!othr_hooked && othr_hook_restored && !memcmp(image+OTHR_SPEED_RVA,othr_speed_bytes,OTHR_SPEED_PROLOGUE));
-        image[OTHR_SPEED_RVA]=0x90;assert(!othr_hook_install(&why) && !strcmp(why,"entry") && !othr_hooked);   /* another build */
-        memcpy(image+OTHR_SPEED_RVA,saved,16);
+        othr_hook_uninstall();assert(!othr_hooked && othr_hook_restored && !memcmp(X4P(OTHR_SPEED_RVA),othr_speed_bytes,OTHR_SPEED_PROLOGUE));
+        X4P(OTHR_SPEED_RVA)[0]=0x90;assert(!othr_hook_install(&why) && !strcmp(why,"entry") && !othr_hooked);   /* another build */
+        memcpy(X4P(OTHR_SPEED_RVA),saved,16);
     }
     othr_speed_original=NULL;ui_thread=ui;p_lua_tonumber=number;p_lua_pushnumber=push;
 }
@@ -363,15 +363,15 @@ static void test_othr_arming(void) {
 static void test_own_throttle_native_image(const char *path) {
     FILE *f=fopen(path,"rb");assert(f);IMAGE_DOS_HEADER dos;IMAGE_NT_HEADERS64 nt;IMAGE_SECTION_HEADER sections[32];
     assert(fread(&dos,1,sizeof(dos),f)==sizeof(dos) && dos.e_magic==IMAGE_DOS_SIGNATURE && !fseek(f,dos.e_lfanew,SEEK_SET));
-    assert(fread(&nt,1,sizeof(nt),f)==sizeof(nt) && nt.FileHeader.TimeDateStamp==0x6a1eaded && nt.FileHeader.NumberOfSections<=32);
+    assert(fread(&nt,1,sizeof(nt),f)==sizeof(nt) && x4_select_timestamp(nt.FileHeader.TimeDateStamp) && nt.FileHeader.NumberOfSections<=32);
     assert(fread(sections,sizeof(*sections),nt.FileHeader.NumberOfSections,f)==nt.FileHeader.NumberOfSections);
     static unsigned char bytes[0x800];
     for(unsigned i=0;i<OTHR_PINS;i++) {
         unsigned offset=0,rva=othr_pin_table[i].rva,size=othr_pin_table[i].size;
         assert(size<=sizeof(bytes));
         for(unsigned j=0;j<nt.FileHeader.NumberOfSections;j++)
-            if(rva>=sections[j].VirtualAddress && rva+size<=sections[j].VirtualAddress+sections[j].SizeOfRawData)
-                offset=sections[j].PointerToRawData+rva-sections[j].VirtualAddress;
+            if(x4_rva(rva)>=sections[j].VirtualAddress && x4_rva(rva)+size<=sections[j].VirtualAddress+sections[j].SizeOfRawData)
+                offset=sections[j].PointerToRawData+x4_rva(rva)-sections[j].VirtualAddress;
         assert(offset && !fseek(f,(long)offset,SEEK_SET) && fread(bytes,1,size,f)==size && hash_ok(bytes,size,othr_pin_table[i].sha));
         bytes[size/2]^=1;assert(!hash_ok(bytes,size,othr_pin_table[i].sha));   /* tampered */
     }

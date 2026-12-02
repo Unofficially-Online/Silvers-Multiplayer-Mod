@@ -722,14 +722,16 @@ static unsigned fdr_r11_store(unsigned char *p,int scalar,unsigned reg,uint32_t 
     else {p[n++]=(unsigned char)(0x83|(reg&7)<<3);memcpy(p+n,&disp,4);n+=4;}
     return n;
 }
+/* A site's original bytes as the running build has them (lockstep_builds.h X4EXPECT: its RIP-relative operand moved). */
+#define FDR_ORIG(s) ((const unsigned char *)X4EXPECT((s)->site,(s)->orig,(s)->back-(s)->site))
 /* Site i's stub (FDR_STUB_SIZE bytes; position independent but for the two pointers). */
 static void fdr_stub_write(unsigned char *p,unsigned i,const void *common,const void *back) {
     const fdr_site *s=&fdr_sites[i];const unsigned len=s->back-s->site,tail=len-s->op_len;
     static const unsigned char head[0x15]={0x48,0x8d,0x64,0x24,0x80,0x6a,0x00,0xff,0x15,0x4b,0,0,0,0x48,0x8d,0xa4,0x24,0x88,0,0,0};
     memset(p,0xcc,FDR_STUB_SIZE);memcpy(p,head,sizeof(head));p[6]=(unsigned char)i;
-    unsigned n=sizeof(head);memcpy(p+n,s->orig+s->op_len,tail);n+=tail;
+    unsigned n=sizeof(head);memcpy(p+n,FDR_ORIG(s)+s->op_len,tail);n+=tail;
     p[n++]=0xff;p[n++]=0x25;int32_t d=(int32_t)(0x60-(n+4));memcpy(p+n,&d,4);
-    unsigned m=FDR_MINI;memcpy(p+m,s->orig,s->op_len);
+    unsigned m=FDR_MINI;memcpy(p+m,FDR_ORIG(s),s->op_len);
     for(unsigned k=0;k<2;k++) if(s->rip[k]) {
         d=(int32_t)((0x4c+4*k)-(FDR_MINI+s->rip[k]+4));memcpy(p+FDR_MINI+s->rip[k],&d,4);memcpy(p+0x4c+4*k,&s->konst[k],4);
     }

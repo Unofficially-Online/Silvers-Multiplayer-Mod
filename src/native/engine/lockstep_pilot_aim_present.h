@@ -83,9 +83,9 @@ static int paimp_pins(void) {
         paimp_pins_checked=1;
         int32_t offset=0;void *entry=NULL;
         for(unsigned i=0;i<sizeof(paimp_pins_list)/sizeof(*paimp_pins_list);i++)
-            if(!hash_ok(image+paimp_pins_list[i].rva,paimp_pins_list[i].size,paimp_pins_list[i].sha)) paimp_pins_checked=-1;
-        if(!read_local(image+PAIMP_VBT_OFFSET,&offset,4) || offset!=(int32_t)PAIMP_VALUE_AT) paimp_pins_checked=-1;
-        if(!read_local(pnat_base+PAIMP_VALUE_VTABLE+PAIMP_VALUE_SLOT,&entry,8) || entry!=(void*)(image+PAIMP_VALUE_THUNK)) paimp_pins_checked=-1;
+            if(!hash_ok(X4P(paimp_pins_list[i].rva),paimp_pins_list[i].size,paimp_pins_list[i].sha)) paimp_pins_checked=-1;
+        if(!read_local(X4P(PAIMP_VBT_OFFSET),&offset,4) || offset!=(int32_t)PAIMP_VALUE_AT) paimp_pins_checked=-1;
+        if(!read_local(X4B(pnat_base,PAIMP_VALUE_VTABLE)+PAIMP_VALUE_SLOT,&entry,8) || entry!=(void*)(X4P(PAIMP_VALUE_THUNK))) paimp_pins_checked=-1;
     }
     return paimp_pins_checked>0;
 }
@@ -141,7 +141,7 @@ static void *paimp_space(unsigned slot) {
 static unsigned char paimp_locked_answer(void *controller,uintptr_t from,int *answered) {
     unsigned char *gun=NULL;int locked=0;
     *answered=0;
-    if(!paimp_armed || from!=(uintptr_t)(image+PAIMP_STATE_RETURN) || GetCurrentThreadId()!=ui_thread || !(gun=paim_own_gun(controller))) return 0;
+    if(!paimp_armed || from!=(uintptr_t)(X4P(PAIMP_STATE_RETURN)) || GetCurrentThreadId()!=ui_thread || !(gun=paim_own_gun(controller))) return 0;
     const unsigned slot=paimp_own();void *space=paimp_space(slot);
     if(!space || !paimp_fresh()) {++paimp_stale;return 0;}   /* no sample: X4's answer from the simulation's lock */
     paimp_aim_now(slot,gun,space,NULL,&locked);
@@ -163,13 +163,13 @@ static float paimp_value_get(void *self) {return paimp_value_answer(self);}
 static int paimp_dof(unsigned char *gun,unsigned group,unsigned index,int *type,float *lo,float *hi) {
     unsigned char *def=NULL,*chains=NULL;uintptr_t cv[2]={0,0},jv[2]={0,0};unsigned acc=0;
     if(!read_local(gun+PAIMP_DEF,&def,8) || !def || !read_local(def+PAIMP_CHAINS,&chains,8)) return 0;
-    if(!chains) chains=image+PAIMP_NO_CHAINS;
+    if(!chains) chains=X4P(PAIMP_NO_CHAINS);
     if(!read_local(chains,cv,16) || cv[1]<cv[0] || (cv[1]-cv[0])%0x18u || group>=(cv[1]-cv[0])/0x18u) return 0;
     if(!read_local((void*)(cv[0]+group*0x18u),jv,16) || jv[1]<jv[0] || (jv[1]-jv[0])%8u || (jv[1]-jv[0])/8u>64u) return 0;
     for(uintptr_t at=jv[0];at<jv[1];at+=8u) {
         unsigned char *joint=NULL,*dofs=NULL;uintptr_t dv[2]={0,0};
         if(!read_local((void*)at,&joint,8) || !joint || !read_local(joint+PAIMP_DOFS,&dofs,8)) return 0;
-        if(!dofs) dofs=image+PAIMP_NO_DOFS;
+        if(!dofs) dofs=X4P(PAIMP_NO_DOFS);
         if(!read_local(dofs,dv,16) || dv[1]<dv[0] || (dv[1]-dv[0])%12u || (dv[1]-dv[0])/12u>6u) return 0;
         const unsigned n=(unsigned)((dv[1]-dv[0])/12u);
         if(index<acc+n) {
@@ -320,7 +320,7 @@ static void paimp_leave(int entered) {
     if(entered) {paimp_active=0;paimp_gun_count=0;}
 }
 static void paimp_uninstall(void) {
-    if(paimp_installed && pnat_swap8(pnat_base+PAIMP_VALUE_VTABLE+PAIMP_VALUE_SLOT,(void*)paimp_value_get,(void*)(image+PAIMP_VALUE_THUNK),1))
+    if(paimp_installed && pnat_swap8(X4B(pnat_base,PAIMP_VALUE_VTABLE)+PAIMP_VALUE_SLOT,(void*)paimp_value_get,(void*)(X4P(PAIMP_VALUE_THUNK)),1))
         paimp_installed=0;
 }
 static int paimp_arm(int on) {
@@ -329,10 +329,10 @@ static int paimp_arm(int on) {
     if(GetCurrentThreadId()!=ui_thread) {paimp_why="thread";return 0;}
     if(!paim_armed) {paimp_why="pilot_aim";return 0;}
     if(!paimp_pins()) {paimp_why="pins";return 0;}
-    paimp_value_original=(paimp_value_fn)(void*)(image+PAIMP_VALUE_THUNK);
-    paimp_fn.muzzle=(float*(*)(void*,float*))(void*)(image+PAIMP_MUZZLE);
-    paimp_fn.lead=(float*(*)(void*,float*,void*,void*))(void*)(image+PAIMP_LEAD);
-    if(!pnat_swap8(pnat_base+PAIMP_VALUE_VTABLE+PAIMP_VALUE_SLOT,(void*)(image+PAIMP_VALUE_THUNK),(void*)paimp_value_get,1)) {
+    paimp_value_original=(paimp_value_fn)(void*)(X4P(PAIMP_VALUE_THUNK));
+    paimp_fn.muzzle=(float*(*)(void*,float*))(void*)(X4P(PAIMP_MUZZLE));
+    paimp_fn.lead=(float*(*)(void*,float*,void*,void*))(void*)(X4P(PAIMP_LEAD));
+    if(!pnat_swap8(X4B(pnat_base,PAIMP_VALUE_VTABLE)+PAIMP_VALUE_SLOT,(void*)(X4P(PAIMP_VALUE_THUNK)),(void*)paimp_value_get,1)) {
         paimp_why="value_slot";return 0;
     }
     paimp_installed=1;paimp_sample.valid=0;paimp_armed=1;paimp_why="armed";return 1;

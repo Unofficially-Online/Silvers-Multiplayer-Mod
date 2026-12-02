@@ -491,7 +491,7 @@ static int pjoin_resume(uint64_t tick,unsigned char *controller) {
     if(pslot_mask && !pslot_p1) {   /* no slot rebuilt: the canonical player from the singleton, as take-2 latches it with every
                                     * slot absent (pslot_construct_all; hj1: singleton_changed at the first check) */
         unsigned char *universe=NULL,*p1=NULL;
-        if(!read_local(pnat_base+VPL_UNIVERSE,&universe,8) || !universe || !read_local(universe+VPS_SINGLETON,&p1,8) || !p1)
+        if(!read_local(X4B(pnat_base,VPL_UNIVERSE),&universe,8) || !universe || !read_local(universe+VPS_SINGLETON,&p1,8) || !p1)
             {pjoin_resume_why="p1_unknown";return 0;}
         pslot_p1=p1;
     }

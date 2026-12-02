@@ -47,13 +47,13 @@ static void test_aw_build(void) {
     /* Wait node at program slot 70 of 72; constant 0.1..0.5 s range as in move.idle. */
     static uintptr_t nodes[72];memset(nodes,0,sizeof(nodes));nodes[70]=(uintptr_t)test_aw_self;
     test_aw_program[0]=(uintptr_t)nodes;test_aw_program[1]=(uintptr_t)(nodes+72);
-    *(void**)test_aw_self=image+WORLD_WAIT_VTABLE;*(unsigned*)(test_aw_self+0x80)=2;*(unsigned*)(test_aw_self+0x84)=1;*(unsigned*)(test_aw_self+0x88)=1;
+    *(void**)test_aw_self=X4P(WORLD_WAIT_VTABLE);*(unsigned*)(test_aw_self+0x80)=2;*(unsigned*)(test_aw_self+0x84)=1;*(unsigned*)(test_aw_self+0x88)=1;
     *(unsigned*)(test_aw_self+0x90)=8;*(double*)(test_aw_self+0x98)=0.1;*(unsigned*)(test_aw_self+0xa0)=8;*(double*)(test_aw_self+0xa8)=0.5;
     double start=6.916670000000001;
     *(void**)(test_aw_exec+0x10)=test_aw_program;*(uint64_t*)(test_aw_exec+0x18)=71;*(uint64_t*)(test_aw_exec+0x20)=70;
     memcpy(test_aw_exec+0x28,&start,8);test_aw_exec[0x30]=1;
     *(unsigned*)(test_aw_exec+0x38)=0x66;*(void**)(test_aw_exec+0x40)=test_aw_context+0xa8;
-    *(void**)test_aw_context=image+0x2c6a270;*(uint64_t*)(test_aw_context+8)=7;*(void**)(test_aw_context+0x120)=test_aw_entity;
+    *(void**)test_aw_context=X4P(0x2c6a270);*(uint64_t*)(test_aw_context+8)=7;*(void**)(test_aw_context+0x120)=test_aw_entity;
     *(void**)(test_aw_context+0xd8)=test_aw_script;*(uint64_t*)(test_aw_entity+8)=0x9999;
     memcpy(test_aw_script+0x10,"move.idle",9);*(uint64_t*)(test_aw_script+0x20)=9;*(uint64_t*)(test_aw_script+0x28)=15;*(unsigned*)(test_aw_script+0x58)=4;
 }
@@ -70,15 +70,15 @@ static void test_aw_native_image(void) {
     assert(!memcmp(site,"\x48\x8b\x06\x4d\x8d\x47\x38\x49\x8b\xd7\x48\x8b\xce\xff\x50\x28",16) && 0x1069bec+16==WORLD_WAIT_CALLER);
     test_ww_copy_rva(bytes,(size_t)size,WORLD_WAIT_ENTRY,reattach,sizeof(reattach));
     assert(!memcmp(reattach+0x0f,"\x83\xb9\x80\x00\x00\x00\x00",7)); /* cmp dword [rcx+0x80],0: duration expression present */
-    memcpy(&rel,reattach+0x31,4);assert(reattach[0x30]==0xe8 && WORLD_WAIT_ENTRY+0x35+rel==0xc59be0); /* evaluate self+0x78 */
+    memcpy(&rel,reattach+0x31,4);assert(reattach[0x30]==0xe8 && X4REL(WORLD_WAIT_ENTRY+0x35,rel)==0xc59be0); /* evaluate self+0x78 */
     assert(!memcmp(reattach+0x35,"\xf2\x0f\x58\x46\x28",5)); /* addsd xmm0,[rsi+0x28]: saved start exec+0x28 */
-    memcpy(&rel,reattach+0x47,4);assert(reattach[0x46]==0xe8 && WORLD_WAIT_ENTRY+0x4b+rel==0x109a490);
+    memcpy(&rel,reattach+0x47,4);assert(reattach[0x46]==0xe8 && X4REL(WORLD_WAIT_ENTRY+0x4b,rel)==0x109a490);
     test_ww_copy_rva(bytes,(size_t)size,0x109a4ee,deadline,sizeof(deadline));
-    memcpy(&rel,deadline+9,4);assert(!memcmp(deadline,"\x0f\x28\xd6\xba\x02\x00\x00\x00\xe8",9) && 0x109a4ee+13+rel==0x10668b0); /* reason 2 */
+    memcpy(&rel,deadline+9,4);assert(!memcmp(deadline,"\x0f\x28\xd6\xba\x02\x00\x00\x00\xe8",9) && X4REL(0x109a4ee+13,rel)==0x10668b0); /* reason 2 */
     test_ww_copy_rva(bytes,(size_t)size,0xc59c08,site,10);memcpy(&rel,site+6,4);
-    assert(site[5]==0xe8 && 0xc59c08+10+rel==0xc58da0); /* EvaluateRandomRange */
+    assert(site[5]==0xe8 && X4REL(0xc59c08+10,rel)==0xc58da0); /* EvaluateRandomRange */
     test_ww_copy_rva(bytes,(size_t)size,WORLD_WAIT_VTABLE,vtable,sizeof(vtable));
-    assert(vtable[1]==0x140000000ULL+0x1062a50 && vtable[5]==0x140000000ULL+WORLD_WAIT_ENTRY);
+    assert(vtable[1]==0x140000000ULL+x4_rva(0x1062a50) && vtable[5]==0x140000000ULL+x4_rva(WORLD_WAIT_ENTRY));
     free(bytes);puts("AI Wait load-time call site and Reattach duration path in the X4 image PASS");
 }
 static void test_ai_wait(void) {
@@ -86,7 +86,7 @@ static void test_ai_wait(void) {
     world_identities=VirtualAlloc(NULL,sizeof(*world_identities)*WORLD_IDENTITY_CAPACITY,MEM_COMMIT|MEM_RESERVE,PAGE_READWRITE);
     assert(world_identities && world_identity_record(0x9999,0x80d54));
     test_aw_build();stats.active=1;boot_mode=1;boot_phase=2;stats.issued=0;ui_thread=GetCurrentThreadId();
-    uintptr_t importer=(uintptr_t)(image+WORLD_WAIT_CALLER);uint64_t start;memcpy(&start,test_aw_exec+0x28,8);
+    uintptr_t importer=(uintptr_t)(X4P(WORLD_WAIT_CALLER));uint64_t start;memcpy(&start,test_aw_exec+0x28,8);
     ai_wait_armed=1;InterlockedExchange(&ai_wait_active,1);test_aw_reset();
 
     /* Keyed by owner, script/version/slot/PC, saved start and ordinal; the
@@ -157,14 +157,14 @@ static void test_ai_wait(void) {
     assert(test_aw_calls==1 && test_aw_seen==k1 && *test_aw_word==0x4242 && ai_wait_keyed==1);
     const char *manifest="0000000000080d54,4,5,401baaab8a5ce5b5,3fb999999999999a,3fe0000000000000,move.idle";
     unsigned count=0;assert(world_wait_parse(manifest,strlen(manifest),world_wait_selected,&count) && count==1);world_wait_selected_count=1;
-    unsigned char table[0x134]={0};*(void**)(image+TABLE_RVA)=table;*(unsigned*)(test_aw_tls+0x314)=1;boot_started=GetTickCount64();
+    unsigned char table[0x134]={0};*(void**)(X4P(TABLE_RVA))=table;*(unsigned*)(test_aw_tls+0x314)=1;boot_started=GetTickCount64();
     world_wait_enabled=1;world_wait_restoring=0;test_aw_reset();*test_aw_word=0x4343;
     assert(world_wait_observe(test_aw_original,test_aw_self,test_aw_exec,test_aw_exec+0x38,importer,test_aw_tls)==1);
     assert(world_wait_ready()==1 && !world_wait_events[0].errors && world_wait_events[0].rng_before==0x4343 && world_wait_events[0].rng_after==0x4343);
     assert(world_wait_events[0].due_after==due1 && test_aw_seen==k1 && ai_wait_keyed==1);
     world_wait_enabled=0;world_wait_selected_count=0;memset(world_wait_selected,0,sizeof(world_wait_selected));
     memset(world_wait_events,0,sizeof(world_wait_events));world_wait_count=world_wait_calls=world_wait_import_calls=world_wait_foreign_calls=0;
-    world_wait_unknown=world_wait_failures=world_wait_sequence=world_wait_peak=0;*(void**)(image+TABLE_RVA)=NULL;ai_wait_word=saved_word;
+    world_wait_unknown=world_wait_failures=world_wait_sequence=world_wait_peak=0;*(void**)(X4P(TABLE_RVA))=NULL;ai_wait_word=saved_word;
 
     /* Rows: format, name, eviction marker, end, worst width. */
     test_aw_reset();word=0x1111;test_aw_call(&word,importer);
@@ -188,7 +188,7 @@ static void test_ai_wait(void) {
 
     /* Entry install (observer's CAS, thunk+2784), refusals, restore and adopt. */
     unsigned char *saved_thunk=thunk;thunk=make_thunk();assert(thunk && world_wait_thunk_matches());
-    unsigned char *entry=image+WORLD_WAIT_ENTRY,prefix[8]={0x48,0x89,0x5c,0x24,0x08,0x48,0x89,0x74};memcpy(entry,prefix,8);
+    unsigned char *entry=X4P(WORLD_WAIT_ENTRY),prefix[8]={0x48,0x89,0x5c,0x24,0x08,0x48,0x89,0x74};memcpy(entry,prefix,8);
     int saved_identity=world_identity_installed;world_identity_installed=1;
     ai_wait_armed=0;ai_wait_shared=0;ai_wait_restored=0;InterlockedExchange(&ai_wait_active,0);
     world_wait_installed=0;world_wait_restoring=0;boot_phase=0;stats.issued=0;

@@ -169,7 +169,7 @@ static const struct {unsigned rva,size;const char *sha;} rfoot_pin_table[]={
 static int rfoot_pins(void) {
     if(!rfoot_pins_checked) {
         int ok=image!=NULL;
-        for(unsigned i=0;ok && i<sizeof(rfoot_pin_table)/sizeof(*rfoot_pin_table);i++) ok=hash_ok(image+rfoot_pin_table[i].rva,rfoot_pin_table[i].size,rfoot_pin_table[i].sha);
+        for(unsigned i=0;ok && i<sizeof(rfoot_pin_table)/sizeof(*rfoot_pin_table);i++) ok=hash_ok(X4P(rfoot_pin_table[i].rva),rfoot_pin_table[i].size,rfoot_pin_table[i].sha);
         rfoot_pins_checked=ok?1:-1;
     }
     return rfoot_pins_checked==1;
@@ -186,12 +186,12 @@ static int rfoot_mode_now(void) {
     return order[(stats.issued/RFOOT_CYCLE_TICKS)%3u];
 }
 /* ---- reading the engine (guarded reads only) ---- */
-static int rfoot_is_npc(unsigned char *object) {void *vt=NULL;return sample_read(object,&vt,8) && vt==(void*)(image+RFOOT_NPC_VTABLE);}
+static int rfoot_is_npc(unsigned char *object) {void *vt=NULL;return sample_read(object,&vt,8) && vt==(void*)(X4P(RFOOT_NPC_VTABLE));}
 /* An asset handle's object (GetAssetIntern's table walk); NULL when there is none. */
 static unsigned char *rfoot_asset(uint64_t handle) {
     const unsigned type=(unsigned)((handle>>32)&0xffu);const uint64_t index=handle&0xffffffu;
     unsigned char *manager=NULL,*table=NULL,*object=NULL;uint64_t count=0;
-    if(type<1u || type>15u || !sample_read(image+RFOOT_ASSETS,&manager,8) || !manager || !sample_read(image+RFOOT_ASSET_COUNTS+8u*type,&count,8) ||
+    if(type<1u || type>15u || !sample_read(X4P(RFOOT_ASSETS),&manager,8) || !manager || !sample_read(X4P(RFOOT_ASSET_COUNTS)+8u*type,&count,8) ||
        index>=count || !sample_read(manager+(RFOOT_ASSET_TABLES+(uint64_t)type)*0x18u,&table,8) || !table ||
        !sample_read(table+index*RFOOT_ASSET_ENTRY,&object,8)) return NULL;
     return object;
@@ -206,7 +206,7 @@ static int rfoot_character(unsigned char *state,uint64_t *handle) {
         else if(!sample_read(node+0x10,&node,8)) return 0;
     }
     if(found!=header && sample_read(found+0x20,&key,4) && key<=1) return sample_read(found+0x68,handle,8);
-    return sample_read(image+RFOOT_DEFAULT_HANDLE,handle,8);
+    return sample_read(X4P(RFOOT_DEFAULT_HANDLE),handle,8);
 }
 /* The figure's animation controls (motion data's low 16 bits, elapsed), the current motion's index or 0xff. */
 static void rfoot_anims(unsigned char *npc,rfoot_person_row *r) {
@@ -230,7 +230,7 @@ static void rfoot_anims(unsigned char *npc,rfoot_person_row *r) {
 static unsigned char *rfoot_player_fpc(unsigned slot) {
     unsigned char *fpc=NULL;void *vt=NULL;
     if(slot!=1) return pfslot_walking_fpc(slot);
-    return pslot_p1 && sample_read(pslot_p1+RFOOT_MOVEMENT,&fpc,8) && fpc && sample_read(fpc,&vt,8) && vt==(void*)(image+RFOOT_FPC_VTABLE)?fpc:NULL;
+    return pslot_p1 && sample_read(pslot_p1+RFOOT_MOVEMENT,&fpc,8) && fpc && sample_read(fpc,&vt,8) && vt==(void*)(X4P(RFOOT_FPC_VTABLE))?fpc:NULL;
 }
 /* A slot's player's own place in its room: its FirstPersonController's pose. */
 static int rfoot_player_place(unsigned slot,float pose[16]) {
@@ -290,7 +290,7 @@ static void rfoot_sample(void) {
     if(rfoot_mode==RFOOT_CYCLE) rdisp_walk_on=rfoot_mode_now()!=RFOOT_OBSERVE;
     if(InterlockedCompareExchange(&rf_frame_open,0,0)) return;     /* a render-only frame: the last step's sample */
     unsigned bank=2;
-    if(!sample_read(image+RDISP_VIEW_INDEX,&bank,4) || bank>1) {for(unsigned k=0;k<=PILOT_SLOTS;k++) rfoot_items[k].valid=0;return;}
+    if(!sample_read(X4P(RDISP_VIEW_INDEX),&bank,4) || bank>1) {for(unsigned k=0;k<=PILOT_SLOTS;k++) rfoot_items[k].valid=0;return;}
     ++rfoot_samples;
     const unsigned own=rfoot_own();
     for(unsigned k=1;k<=PILOT_SLOTS;k++) {
@@ -395,7 +395,7 @@ static void rfoot_leave(int entered) {
 static void rfoot_frame(void) {
     if(!rfoot_rows_on || !rfoot_ring || !rfoot_armed || !InterlockedCompareExchange(&rfoot_active,0,0) || !stats.active) return;
     unsigned bank=2;
-    if(!sample_read(image+RDISP_VIEW_INDEX,&bank,4) || bank>1) return;
+    if(!sample_read(X4P(RDISP_VIEW_INDEX),&bank,4) || bank>1) return;
     const uint64_t seq=(uint64_t)InterlockedIncrement64(&rfoot_row_seq)-1u;
     rfoot_row *r=&rfoot_ring[seq%RFOOT_ROWS];memset(r,0,sizeof(*r));
     r->seq=seq;r->tick=stats.issued;r->kind=(uint8_t)(InterlockedCompareExchange(&rmid_open,0,0)?2:InterlockedCompareExchange(&rf_frame_open,0,0)!=0);   /* 2: a midstep frame */

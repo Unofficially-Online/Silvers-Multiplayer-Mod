@@ -179,10 +179,23 @@
  * effect's own position (never culled: in stock the player's camera is at its own ship); else an owner in another
  * view point's sector answers that stand-in camera's GetOffset (0x97a300, as 0x9fcb90 does); else X4's 0x9fcb90
  * (view point 1's stand-in). Identical on every client: the slots' seats and the latched view points are the
- * simulation's. Not covered: an effect of another object in view point 1's sector far from player 1 and near a
- * player 2..N there (one stand-in per sector): since 1 Dec, while a seated player 2..N's ship is in view point 1's
- * sector, an effect there answers its own position (never culled: rc_effect_shared_sector). Status
- * effect_policy=calls/own/stand-in/shared.
+ * simulation's. Status effect_policy=calls/own/stand-in/near/first.
+ * Every player's surroundings (2 Dec): one stand-in per sector left out an effect of another object in a sector
+ * with two or more players far from the one the stand-in follows: NPC fighters fighting 1-2 km from player 2 while
+ * player 1 sat 60 km away in the same sector (render_parity, --solo 2 run of 2 Dec: 25.0 of 25.7 effect creations a
+ * frame culled at the battle against 9.1 of 20.9 for player 1 at the same spot; their muzzle and impact sounds
+ * missing, client 2 13 dB quieter). Now the effect's camera is the latched view point of the owner's sector
+ * nearest to the effect (rc_effect_nearest): its transform in the owner's frame at the effect's own time (0xd717a0's
+ * seventh argument, [rbp+0x3f0], what X4 hands GetOffset in xmm2), from GetTransformRelativeTo 0x3db8a0 as
+ * GetOffset computes a stand-in camera's (anchored at the view point, its own PosRot the identity). So an effect is
+ * created when it lies within its visible distance of any player of its sector, as stock X4 creates it near its one
+ * player; near= counts the answers of a view point other than view point 1, first= those of view point 1. Simulation
+ * state (the effect objects are), identical on every client: latched view points, their transforms, the effect's
+ * time and position. No latch or no view point in the owner's sector: the stand-ins and X4's camera as before.
+ * The rule of 1 Dec (0.24.1, rc_effect_shared_sector: an effect in view point 1's sector never culled while a
+ * seated player 2..N's ship was there) is replaced by this one: it made every short effect of that sector, also
+ * those far from every player, and covered view point 1's sector only (not players 2 and 3 in a sector without
+ * player 1, nor a player on foot).
  * Policy rows (native_gate_viewpoint_policy_rows = ticks, diagnostic): one row
  * per policy decision while the tick is within the limit: tick, site (the
  * rc_sites index, 0x100 + call index for the camera-cluster/active-camera
@@ -636,6 +649,8 @@ static const rc_call_t rc_calls[RC_CALLS]={{0xedc57au,0x9fc950u,RC_FIELDS,{0,0,0
     {0xd723e8u,0x9fcb90u,RC_POLICY,{0x49,0x89,0xe8}}}; /* EffectObject creation's camera: mov r8, rbp (its frame); the owner in r9 */
 /* Jumps (7-byte instructions replaced by jmp rel32 + 66 90 into a thunk that resumes at a later address). */
 typedef struct {unsigned rva,resume;unsigned char original[7],group;} rc_jump_t;
+/* A jump site's original bytes as the running build has them (lockstep_builds.h X4EXPECT). */
+#define RC_JUMP_ORIGINAL(i) ((const unsigned char *)X4EXPECT(rc_jumps[i].rva,rc_jumps[i].original,7))
 static const rc_jump_t rc_jumps[RC_JUMPS]={
     {0x78854au,0x788720u,{0x48,0x8b,0x05,0xa7,0x13,0x59,0x03},RC_MINING}, /* mov rax,[rip -> g_Universe] in 0x7884a0 */
     {0xeb0a2cu,0xeb0a36u,{0x48,0xb8,0x2d,0x7f,0x95,0x4c,0x2d},RC_HIGHWAY_SPEED}, /* movabs rax,PCG multiplier in HighwayFlightControlModel::vfunc8; its imm64 ends at the resume */
@@ -783,8 +798,8 @@ static volatile LONG64 rc_failures;
 static const char *rc_stage="idle";
 typedef char (*rc_is_class_fn)(void *,int);
 static int rc_fail(const char *why) {rc_stage=why;InterlockedIncrement64(&rc_failures);return 0;}
-static int32_t rc_disp_to(unsigned site,const void *target) {return (int32_t)((intptr_t)target-(intptr_t)(image+site+7));}
-static int32_t rc_rel_to(unsigned call,const void *target) {return (int32_t)((intptr_t)target-(intptr_t)(image+call+5));}
+static int32_t rc_disp_to(unsigned site,const void *target) {return (int32_t)((intptr_t)target-(intptr_t)(X4P(site)+7));}
+static int32_t rc_rel_to(unsigned call,const void *target) {return (int32_t)((intptr_t)target-(intptr_t)(X4P(call)+5));}
 static int rc_reach(intptr_t d) {return d>=INT32_MIN && d<=INT32_MAX;}
 static unsigned rc_site_target(unsigned i) {return rc_sites[i].slot==RC_SLOT_UNIVERSE?RC_UNIVERSE:RC_CUTSCENE;}
 static unsigned char *rc_slot(unsigned i) {return rc_page+8u*rc_sites[i].slot;}
@@ -797,28 +812,28 @@ static unsigned char *rc_thunk(unsigned i) {
 }
 /* The original seven bytes of site i and its thunk form (call rel32 to the thunk, 66 90). */
 static void rc_site_original(unsigned i,unsigned char out[7]) {
-    memcpy(out,rc_sites[i].prefix,3);int32_t d=rc_disp_to(rc_sites[i].rva,image+rc_site_target(i));memcpy(out+3,&d,4);
+    memcpy(out,rc_sites[i].prefix,3);int32_t d=rc_disp_to(rc_sites[i].rva,X4P(rc_site_target(i)));memcpy(out+3,&d,4);
 }
 static int rc_site_thunk_form(unsigned i,unsigned char out[7]) {
     unsigned char *code=rc_thunk(i);if(!code) return 0;
-    int32_t d=(int32_t)((intptr_t)code-(intptr_t)(image+rc_sites[i].rva+5));
+    int32_t d=(int32_t)((intptr_t)code-(intptr_t)(X4P(rc_sites[i].rva)+5));
     out[0]=0xe8;memcpy(out+1,&d,4);out[5]=0x66;out[6]=0x90;return 1;
 }
 /* 0 original, 1 ours (the page slot), 2 ours (the policy thunk), -1 anything else. */
 static int rc_site_state(unsigned i) {
-    unsigned char now[7],code[7];if(!read_local(image+rc_sites[i].rva,now,7)) return -1;
+    unsigned char now[7],code[7];if(!read_local(X4P(rc_sites[i].rva),now,7)) return -1;
     if(rc_site_thunk_form(i,code) && !memcmp(now,code,7)) return 2;
     if(memcmp(now,rc_sites[i].prefix,3)) return -1;
     int32_t d;memcpy(&d,now+3,4);
-    if(d==rc_disp_to(rc_sites[i].rva,image+rc_site_target(i))) return 0;
+    if(d==rc_disp_to(rc_sites[i].rva,X4P(rc_site_target(i)))) return 0;
     if(rc_page && d==rc_disp_to(rc_sites[i].rva,rc_slot(i))) return 1;
     return -1;
 }
 /* 0 original (the native callee), 1 ours (its stub), -1 anything else. */
 static int rc_call_state(unsigned i) {
-    unsigned char now[5];if(!read_local(image+rc_calls[i].rva,now,5) || now[0]!=0xe8) return -1;
+    unsigned char now[5];if(!read_local(X4P(rc_calls[i].rva),now,5) || now[0]!=0xe8) return -1;
     int32_t d;memcpy(&d,now+1,4);
-    if(d==rc_rel_to(rc_calls[i].rva,image+rc_calls[i].target)) return 0;
+    if(d==rc_rel_to(rc_calls[i].rva,X4P(rc_calls[i].target))) return 0;
     if(rc_stubs && d==rc_rel_to(rc_calls[i].rva,rc_stub(i))) return 1;
     return -1;
 }
@@ -826,13 +841,13 @@ static int rc_call_state(unsigned i) {
 static unsigned char *rc_jump_stub(unsigned i) {return rc_stubs?rc_stubs+RC_JUMP_STUBS+0x80u*i:NULL;}
 static int rc_jump_form(unsigned i,unsigned char out[7]) {
     unsigned char *stub=rc_jump_stub(i);if(!stub) return 0;
-    int32_t d=(int32_t)((intptr_t)stub-(intptr_t)(image+rc_jumps[i].rva+5));
+    int32_t d=(int32_t)((intptr_t)stub-(intptr_t)(X4P(rc_jumps[i].rva)+5));
     out[0]=0xe9;memcpy(out+1,&d,4);out[5]=0x66;out[6]=0x90;return 1;
 }
 /* 0 original, 1 ours (the jump), -1 anything else. */
 static int rc_jump_state(unsigned i) {
-    unsigned char now[7],code[7];if(!read_local(image+rc_jumps[i].rva,now,7)) return -1;
-    if(!memcmp(now,rc_jumps[i].original,7)) return 0;
+    unsigned char now[7],code[7];if(!read_local(X4P(rc_jumps[i].rva),now,7)) return -1;
+    if(!memcmp(now,RC_JUMP_ORIGINAL(i),7)) return 0;
     return rc_jump_form(i,code) && !memcmp(now,code,7)?1:-1;
 }
 /* Pins of the given groups; sites, calls and jumps inside a pin read as the originals. */
@@ -847,12 +862,12 @@ static int rc_read_original(unsigned rva,unsigned char *copy,unsigned size) {
         for(unsigned i=0;i<RC_CALLS;i++) {
             unsigned at=rc_calls[i].rva;if(at<rva || at+5>rva+size) continue;
             if(rc_call_state(i)<0) return 0;
-            int32_t d=rc_rel_to(at,image+rc_calls[i].target);memcpy(copy+(at-rva)+1,&d,4);
+            int32_t d=rc_rel_to(at,X4P(rc_calls[i].target));memcpy(copy+(at-rva)+1,&d,4);
         }
         for(unsigned i=0;i<RC_JUMPS;i++) {
             unsigned at=rc_jumps[i].rva;if(at<rva || at+7>rva+size) continue;
             if(rc_jump_state(i)<0) return 0;
-            memcpy(copy+(at-rva),rc_jumps[i].original,7);
+            memcpy(copy+(at-rva),RC_JUMP_ORIGINAL(i),7);
         }
         return 1;
 }
@@ -861,7 +876,7 @@ static int rc_pins_ok(unsigned groups) {
     for(unsigned p=0;p<RC_PINS;p++) {
         if(!(groups&(1u<<rc_pins[p].group))) continue;
         unsigned rva=rc_pins[p].rva,size=rc_pins[p].size;
-        if(size>sizeof(copy) || !read_local(image+rva,copy,size) || !rc_read_original(rva,copy,size)) return 0;
+        if(size>sizeof(copy) || !read_local(X4P(rva),copy,size) || !rc_read_original(rva,copy,size)) return 0;
         hwp_original_view(rva,copy,size);   /* lockstep_highway_players.h: its sites inside the flight model's pins read as X4's */
         if(!hash_ok(copy,size,rc_pins[p].sha)) return 0;
     }
@@ -898,7 +913,7 @@ static void *rc_k_cluster_of(unsigned k);
 static void **rc_camera_zone(void *unused,void **out) {
     InterlockedIncrement64(&rc_stub_calls[0]);
     if(*rc_manager_camera()) {*out=rc_view_zone;return out;}
-    return ((void **(*)(void *,void **))(void *)(image+rc_calls[0].target))(unused,out);
+    return ((void **(*)(void *,void **))(void *)(X4P(rc_calls[0].target)))(unused,out);
 }
 static int rc_object_two(void *object,unsigned kind);
 static int rc_object_k(void *object,unsigned kind);
@@ -909,7 +924,7 @@ static void **rc_camera_sector(void *unused,void **out,void *object) {
     if(rc_policy && rc_pick_rows_ticks && object) rc_pick_note(0x101u,object,RC_OBJ_R12,k);
     if(k) {*out=rc_k_cluster_of((unsigned)k);return out;}
     if(*rc_manager_camera()) {*out=rc_view_sector;return out;}
-    return ((void **(*)(void *,void **))(void *)(image+rc_calls[1].target))(unused,out);
+    return ((void **(*)(void *,void **))(void *)(X4P(rc_calls[1].target)))(unused,out);
 }
 /* 0x9f9da0(unused, out) for the viewpoint: its class-0x75 ancestor (itself
  * included), then upwards every class-0x6f parent that is also class 0x75
@@ -928,7 +943,7 @@ static void **rc_controllable(unsigned call,void *unused,void **out) {
         const unsigned k=(unsigned)(rc_tick%(2u+(unsigned)rc_more));
         if(k) {camera=k==1?*rc_manager2_camera():*rc_k_manager_camera(k);InterlockedIncrement64(&rc_alternations);}
     }
-    if(!camera) return ((void **(*)(void *,void **))(void *)(image+rc_calls[call].target))(unused,out);
+    if(!camera) return ((void **(*)(void *,void **))(void *)(X4P(rc_calls[call].target)))(unused,out);
     void *viewpoint=NULL;read_local((unsigned char*)camera+0x770,&viewpoint,8);
     unsigned char *p=viewpoint?rc_ancestor(viewpoint,0x75):NULL;*out=p;
     while(p) {
@@ -948,9 +963,11 @@ static void **rc_controllable_b(void *unused,void **out) {return rc_controllable
 #define RC_EFFECT_CAMERA_CALL 56u
 #define RC_GET_OFFSET 0x97a300u
 #define RC_EFFECT_POSROT 0x2cc01d0u   /* 0x9fcb90's three rows for the PosRot it hands GetOffset (+0x10 apart) */
-static volatile LONG64 rc_effect_policy_own,rc_effect_policy_standin;
+#define RC_EFFECT_TIME 0x3f0u         /* [rbp+0x3f0]: 0xd717a0's seventh argument, the effect's time (xmm15, xmm2 at the call) */
+static volatile LONG64 rc_effect_policy_own,rc_effect_policy_standin,rc_effect_policy_near,rc_effect_policy_first;
 static void *(*rc_effect_native)(void *,void *,void *,void *);   /* tests: in place of 0x9fcb90 */
 static void (*rc_get_offset_native)(void *,void *);               /* tests: in place of 0x97a300 */
+static void rc_gtr(void *self,float out[16],double time,void *ancestor);
 static int rc_effect_own_ship(unsigned char *owner) {
     for(unsigned k=2;k<=PILOT_SLOTS;k++) {
         const unsigned char *ship=pslots[k].seated?pslots[k].ship:NULL;
@@ -960,55 +977,81 @@ static int rc_effect_own_ship(unsigned char *owner) {
     }
     return 0;
 }
-/* A seated player 2..N's ship in view point 1's sector, where the effect's owner is too (one stand-in per sector: view
- * point 1's camera there is player 1's). 0.24 report, 1 Dec: as player 2, "weapons feel quieter from other ships": the
- * other ships' muzzle flashes, impacts and short explosions near player 2 and far from player 1 in their sector were
- * culled by player 1's distance, so their sounds never started (a shot's sound is its launch effect's element). */
-static volatile LONG64 rc_effect_policy_shared;
-static int rc_effect_shared_sector(unsigned char *owner) {
-    void *const sector=rc_view_sector58;
-    if(!sector || rc_ancestor(owner,0x58)!=sector) return 0;
-    for(unsigned k=2;k<=PILOT_SLOTS;k++) if(pslots[k].seated && pslots[k].ship && rc_ancestor(pslots[k].ship,0x58)==sector) return 1;
-    return 0;
+/* The latched view point of the owner's sector nearest to the effect (header, Every player's surroundings): its
+ * translation in the owner's frame into out (16 bytes, as GetOffset answers a stand-in camera anchored there); 0 when
+ * there is none (no latch, no view point in that sector, no frame): the caller answers as before. Ties go to the
+ * lower view point index (slot order), so every client picks the same one. */
+static void *volatile rc_vp_sector[VIEW_MAX];   /* the latched view points' sectors (rc_frame_body), NULL unknown */
+/* The owner's class-0x58 ancestor (itself included), walked as rc_object_k walks its object: the hot path, the object
+ * live in the native caller. */
+static void *rc_effect_sector(unsigned char *p) {
+    for(unsigned depth=0;p && depth<17;depth++) {
+        void **vtable=*(void **volatile *)p;rc_is_class_fn is_class=vtable?(rc_is_class_fn)vtable[0x11e8/8]:NULL;
+        if(!is_class) return NULL;
+        if(is_class(p,0x58)) return p;
+        p=*(unsigned char *volatile *)(p+0x70);
+    }
+    return NULL;
+}
+static int rc_effect_nearest(void *out,const unsigned char *frame,unsigned char *owner) {
+    if(!frame || !view_latched || !view_count) return 0;
+    void *const sector=rc_effect_sector(owner);
+    if(!sector) return 0;
+    double time=0;float effect[4];
+    memcpy(&time,frame+RC_EFFECT_TIME,8);memcpy(effect,frame-0x80,16);
+    if(!isfinite(time) || !isfinite(effect[0]) || !isfinite(effect[1]) || !isfinite(effect[2])) return 0;
+    __attribute__((aligned(16))) float best[16];float best_d2=0.0f;int found=-1;
+    for(unsigned i=0;i<view_count && i<VIEW_MAX;i++) {
+        void *p=view_points[i];uint64_t pid=0;
+        if(!p || rc_vp_sector[i]!=sector || !read_local((unsigned char*)p+8,&pid,8) || pid!=view_ids[i]) continue;
+        __attribute__((aligned(16))) float m[16];
+        rc_gtr(p,m,time,owner);
+        const float dx=m[0]-effect[0],dy=m[1]-effect[1],dz=m[2]-effect[2],d2=dx*dx+dy*dy+dz*dz;
+        if(!isfinite(d2)) continue;
+        if(found<0 || d2<best_d2) {best_d2=d2;memcpy(best,m,sizeof(best));found=(int)i;}
+    }
+    if(found<0) return 0;
+    memcpy(out,best,16);
+    InterlockedIncrement64(found?&rc_effect_policy_near:&rc_effect_policy_first);
+    if(rc_pick_rows_ticks) rc_pick_note(0x10au,owner,RC_OBJ_R12,found);
+    return 1;
 }
 static void *rc_effect_camera(void *unused,void *out,unsigned char *frame,unsigned char *owner) {
     InterlockedIncrement64(&rc_stub_calls[RC_EFFECT_CAMERA_CALL]);
     if(rc_policy && owner && out) {
         if(frame && rc_effect_own_ship(owner)) {memcpy(out,frame-0x80,16);InterlockedIncrement64(&rc_effect_policy_own);return out;}
+        if(rc_effect_nearest(out,frame,owner)) return out;
         const int k=rc_object_k(owner,RC_OBJ_R12);
         void *camera=k==1?*rc_manager2_camera():k>1?*rc_k_manager_camera((unsigned)k):NULL;
-        /* view point 1's sector shared with a seated player 2..N: the effect's own position (made for every player
-         * there, as stock makes what is near its one player; the cull asks one camera, and that sector has one) */
-        if(!camera && frame && rc_effect_shared_sector(owner)) {memcpy(out,frame-0x80,16);InterlockedIncrement64(&rc_effect_policy_shared);return out;}
         if(camera) {
             __attribute__((aligned(16))) unsigned char posrot[0x40];
-            memset(posrot,0,0x10);memcpy(posrot+0x10,image+RC_EFFECT_POSROT,0x30);
-            (rc_get_offset_native?rc_get_offset_native:(void (*)(void *,void *))(void *)(image+RC_GET_OFFSET))(camera,posrot);
+            memset(posrot,0,0x10);memcpy(posrot+0x10,X4P(RC_EFFECT_POSROT),0x30);
+            (rc_get_offset_native?rc_get_offset_native:(void (*)(void *,void *))(void *)(X4P(RC_GET_OFFSET)))(camera,posrot);
             memcpy(out,posrot,16);InterlockedIncrement64(&rc_effect_policy_standin);
             if(rc_pick_rows_ticks) rc_pick_note(0x109u,owner,RC_OBJ_R12,k);
             return out;
         }
     }
-    return (rc_effect_native?rc_effect_native:(void *(*)(void *,void *,void *,void *))(void *)(image+rc_calls[RC_EFFECT_CAMERA_CALL].target))(unused,out,frame,owner);
+    return (rc_effect_native?rc_effect_native:(void *(*)(void *,void *,void *,void *))(void *)(X4P(rc_calls[RC_EFFECT_CAMERA_CALL].target)))(unused,out,frame,owner);
 }
 static void *rc_active_camera(void *object) {
     InterlockedIncrement64(&rc_stub_calls[2]);void *camera=*rc_manager_camera();
     const int k=camera?rc_object_k(object,RC_OBJ_R12_TRAFFIC):0;
     if(rc_policy && rc_pick_rows_ticks && object) rc_pick_note(0x102u,object,RC_OBJ_R12_TRAFFIC,k);
     if(k) return k==1?*rc_manager2_camera():*rc_k_manager_camera((unsigned)k);
-    return camera?camera:((void *(*)(void))(void *)(image+rc_calls[2].target))();
+    return camera?camera:((void *(*)(void))(void *)(X4P(rc_calls[2].target)))();
 }
 /* The scene choice's active-camera calls: viewpoint 2 while its stand-in is set. */
 static void **rc_scene_ancestor(unsigned call,void *unused,void **out,void *volatile *answer) {
     InterlockedIncrement64(&rc_stub_calls[call]);
     if(*rc_manager2_camera()) {*out=*answer;return out;}
-    return ((void **(*)(void *,void **))(void *)(image+rc_calls[call].target))(unused,out);
+    return ((void **(*)(void *,void **))(void *)(X4P(rc_calls[call].target)))(unused,out);
 }
 static void **rc_scene_sector6(void *unused,void **out) {return rc_scene_ancestor(6,unused,out,&rc_vp2_sector);}
 static void **rc_scene_zone7(void *unused,void **out) {return rc_scene_ancestor(7,unused,out,&rc_vp2_zone);}
 static void *rc_scene_active8(void) {
     InterlockedIncrement64(&rc_stub_calls[8]);void *camera=*rc_manager2_camera();
-    return camera?camera:((void *(*)(void))(void *)(image+rc_calls[8].target))();
+    return camera?camera:((void *(*)(void))(void *)(X4P(rc_calls[8].target)))();
 }
 static void **rc_scene_sector9(void *unused,void **out) {return rc_scene_ancestor(9,unused,out,&rc_vp2_sector);}
 static void **rc_scene_sector10(void *unused,void **out) {return rc_scene_ancestor(10,unused,out,&rc_vp2_sector);}
@@ -1017,11 +1060,11 @@ static void **rc_scene_sector10(void *unused,void **out) {return rc_scene_ancest
 static void rc_context_events(void *camera,void *old_parent,void *new_parent) {
     InterlockedIncrement64(&rc_stub_calls[RC_CONTEXT_CALL]);
     if(rc_page && (camera==rc_page+RC_CAMERAS || camera==rc_page+RC_CAMERAS+RC_CAMERA_SIZE)) {
-        unsigned char *universe=*(unsigned char*volatile*)(image+RC_UNIVERSE);camera=NULL;
+        unsigned char *universe=*(unsigned char*volatile*)(X4P(RC_UNIVERSE));camera=NULL;
         if(universe) read_local(universe+0x3d0,&camera,8);
         if(!camera) {InterlockedIncrement64(&rc_context_skipped);return;}
     }
-    (rc_context_native?rc_context_native:(rc_context_fn)(void *)(image+rc_calls[RC_CONTEXT_CALL].target))(camera,old_parent,new_parent);
+    (rc_context_native?rc_context_native:(rc_context_fn)(void *)(X4P(rc_calls[RC_CONTEXT_CALL].target)))(camera,old_parent,new_parent);
 }
 /* Effect deferral rows (diagnostic). */
 typedef struct {uint64_t tick,key,time,now,word;uint32_t delay;unsigned char deferred,klass,unreadable;} rc_effect_row_t;
@@ -1042,7 +1085,7 @@ typedef void *(*rc_creator_fn)(void *,void *,void *,void *,uint64_t,uint64_t,uin
 static void *rc_effect_creator(void *a1,void *a2,void *a3,void *a4,uint64_t a5,uint64_t a6,uint64_t a7,uint64_t a8,uint64_t a9,
                                uint64_t a10,uint64_t a11,uint64_t a12) {
     InterlockedIncrement64(&rc_stub_calls[3]);rc_effect_note(a5,a6,a8);
-    return ((rc_creator_fn)(void *)(image+rc_calls[3].target))(a1,a2,a3,a4,a5,a6,a7,a8,a9,a10,a11,a12);
+    return ((rc_creator_fn)(void *)(X4P(rc_calls[3].target)))(a1,a2,a3,a4,a5,a6,a7,a8,a9,a10,a11,a12);
 }
 static int rc_effect_row(uint64_t index,char *out,size_t cap) {
     LONG64 count=InterlockedCompareExchange64(&rc_effect_rows,0,0);int n;
@@ -1134,7 +1177,7 @@ static rc_gtr_fn rc_gtr_native; /* tests only: replaces U::Component::GetTransfo
 static void rc_gtr(void *self,float out[16],double time,void *ancestor) {
     static const float identity[16]={0,0,0,0, 1,0,0,0, 0,1,0,0, 0,0,1,0};
     memcpy(out,identity,sizeof(identity));
-    (rc_gtr_native?rc_gtr_native:(rc_gtr_fn)(void *)(image+0x3db8a0u))(self,out,time,ancestor,0);
+    (rc_gtr_native?rc_gtr_native:(rc_gtr_fn)(void *)(X4P(0x3db8a0u)))(self,out,time,ancestor,0);
 }
 /* The stand-in a camera belongs to (either buffer): 1..7, 0 for view point 1's or another. */
 static int rc_camera_k(const void *camera) {
@@ -1156,7 +1199,7 @@ static void rc_zone_test(void *component,float *out,void *camera) {
         __declspec(align(16)) float a[16],b[16];double now=rc_thread_time();
         rc_gtr(component,a,now,cluster);rc_gtr(vp2,b,now,cluster);
         memcpy(out,a,64);out[0]=a[0]-b[0];out[1]=a[1]-b[1];out[2]=a[2]-b[2];out[3]=0;
-    } else (rc_zone_test_native?rc_zone_test_native:(rc_zone_test_fn)(void *)(image+rc_calls[RC_ZONE_TEST_CALL].target))(component,out,camera);
+    } else (rc_zone_test_native?rc_zone_test_native:(rc_zone_test_fn)(void *)(X4P(rc_calls[RC_ZONE_TEST_CALL].target)))(component,out,camera);
     if(rc_pick_rows_ticks && camera) rc_pick_note_pos(0x103u,component,RC_OBJ_R12,two,out);
 }
 typedef void (*rc_activate_fn)(void *);
@@ -1166,7 +1209,7 @@ static rc_activate_fn rc_activate_native; /* tests only: replaces 0x8aacb0 */
 static void rc_activate(unsigned call,uint32_t site,unsigned char *traffic) {
     InterlockedIncrement64(&rc_stub_calls[call]);
     unsigned before=traffic?*(volatile unsigned char *)(traffic+0x1d0):0;
-    (rc_activate_native?rc_activate_native:(rc_activate_fn)(void *)(image+rc_calls[call].target))(traffic);
+    (rc_activate_native?rc_activate_native:(rc_activate_fn)(void *)(X4P(rc_calls[call].target)))(traffic);
     if(rc_pick_rows_ticks && traffic) {
         rc_pick_note_ab(site,traffic,RC_OBJ_R12_TRAFFIC,rc_object_two(traffic,RC_OBJ_R12_TRAFFIC),before,
                         *(volatile unsigned char *)(traffic+0x1d0),*(volatile unsigned char *)(traffic+0x228));
@@ -1181,7 +1224,7 @@ static rc_collect_fn rc_collect_native; /* tests only: replaces 0x8afaf0 */
 /* The build's objects with cached waypoints (diagnostic): how many it found. */
 static void *rc_collect(void *traffic,void **vector) {
     InterlockedIncrement64(&rc_stub_calls[RC_COLLECT_CALL]);
-    void *result=(rc_collect_native?rc_collect_native:(rc_collect_fn)(void *)(image+rc_calls[RC_COLLECT_CALL].target))(traffic,vector);
+    void *result=(rc_collect_native?rc_collect_native:(rc_collect_fn)(void *)(X4P(rc_calls[RC_COLLECT_CALL].target)))(traffic,vector);
     if(rc_pick_rows_ticks && traffic && vector) {
         uint64_t count=vector[1]>=vector[0]?((uintptr_t)vector[1]-(uintptr_t)vector[0])/8:0;
         const uint64_t word=tp_thread_word();   /* b= pend= the thread's RNG word before this build */
@@ -1197,7 +1240,7 @@ static void *rc_lane_camera(void *camera,float *out,void *frame_zone) {
     void *vp2=NULL,*result=out;const int two=rc_policy && rc_is_camera2(camera);
     if(two) memcpy(&vp2,(unsigned char*)camera+0x770,8);
     if(two && vp2 && frame_zone) {__declspec(align(16)) float m[16];rc_gtr(vp2,m,rc_thread_time(),frame_zone);memcpy(out,m,64);}
-    else result=(rc_lane_camera_native?rc_lane_camera_native:(rc_lane_camera_fn)(void *)(image+rc_calls[RC_LANE_CAMERA_CALL].target))(camera,out,frame_zone);
+    else result=(rc_lane_camera_native?rc_lane_camera_native:(rc_lane_camera_fn)(void *)(X4P(rc_calls[RC_LANE_CAMERA_CALL].target)))(camera,out,frame_zone);
     if(rc_pick_rows_ticks && camera) rc_pick_note_pos(0x104u,frame_zone,RC_OBJ_R12,two,out);
     return result;
 }
@@ -1277,7 +1320,7 @@ static char rc_shape_update(void *holder,void *owner,unsigned char force) {
             else if(first) {const double now=rc_thread_time();memcpy((unsigned char*)holder+0x28,&now,8);InterlockedIncrement64(&rc_shape_aligned);}
         }
     }
-    return (rc_shape_update_native?rc_shape_update_native:(rc_shape_update_fn)(void *)(image+rc_calls[RC_SHAPE_UPDATE_CALL].target))(holder,owner,force);
+    return (rc_shape_update_native?rc_shape_update_native:(rc_shape_update_fn)(void *)(X4P(rc_calls[RC_SHAPE_UPDATE_CALL].target)))(holder,owner,force);
 }
 /* The next refresh's interval (0xc2dac -> 0xc2810), from the simulation and the latched view points. */
 static float rc_shape_interval(void *holder,void *owner) {
@@ -1285,11 +1328,11 @@ static float rc_shape_interval(void *holder,void *owner) {
     const LONG count=InterlockedCompareExchange(&rc_shape_count,0,0);
     if(count<0) {
         InterlockedIncrement64(&rc_shape_native);
-        return (rc_shape_interval_native?rc_shape_interval_native:(rc_shape_interval_fn)(void *)(image+rc_calls[RC_SHAPE_INTERVAL_CALL].target))(holder,owner);
+        return (rc_shape_interval_native?rc_shape_interval_native:(rc_shape_interval_fn)(void *)(X4P(rc_calls[RC_SHAPE_INTERVAL_CALL].target)))(holder,owner);
     }
     if(!owner || !holder) return 0.5f;
     unsigned char *o=owner;
-    const unsigned char *macro=(rc_shape_macro_native?rc_shape_macro_native:(rc_shape_macro_fn)(void *)(image+0x7ad890u))(*(void *volatile *)(o+0x60));
+    const unsigned char *macro=(rc_shape_macro_native?rc_shape_macro_native:(rc_shape_macro_fn)(void *)(X4P(0x7ad890u)))(*(void *volatile *)(o+0x60));
     if(macro && macro[0x278]) return 0.0f;
     void *sector=rc_shape_sector(*(unsigned char *volatile *)(o+0x70));
     const double now=rc_thread_time();float best=-1.0f;
@@ -1315,7 +1358,7 @@ static float rc_shape_interval(void *holder,void *owner) {
     const uint64_t key=runtime?world_identity_key(runtime,&klass):0;
     if(!key) InterlockedIncrement64(&rc_shape_unkeyed);
     uint64_t word=lockstep_seed(RC_SHAPE_RNG_DOMAIN,stats.issued,key,0,0,0);
-    return v-(rc_shape_rand_native?rc_shape_rand_native:(rc_shape_rand_fn)(void *)(image+0x14ddc90u))(&word,0.1f);
+    return v-(rc_shape_rand_native?rc_shape_rand_native:(rc_shape_rand_fn)(void *)(X4P(0x14ddc90u)))(&word,0.1f);
 }
 /* sound_rng: both draws of a sound start on a word of their own. */
 typedef uint64_t (*rc_sound_choice_fn)(void *,void *,void *,void *);
@@ -1326,11 +1369,11 @@ static uint64_t rc_sound_word(void) {return lockstep_mix(0x534f554e445f5247ULL^(
 static float rc_sound_float(void *state,float range) {
     (void)state;InterlockedIncrement64(&rc_stub_calls[RC_SOUND_CALL]);
     uint64_t word=rc_sound_word();
-    return (rc_sound_float_native?rc_sound_float_native:(rc_shape_rand_fn)(void *)(image+0x14ddc90u))(&word,range);
+    return (rc_sound_float_native?rc_sound_float_native:(rc_shape_rand_fn)(void *)(X4P(0x14ddc90u)))(&word,range);
 }
 static uint64_t rc_sound_choice(void *a,void *b,void *c,void *d) {
     InterlockedIncrement64(&rc_stub_calls[RC_SOUND_CALL+1u]);
-    const rc_sound_choice_fn native=rc_sound_choice_native?rc_sound_choice_native:(rc_sound_choice_fn)(void *)(image+0x14f2550u);
+    const rc_sound_choice_fn native=rc_sound_choice_native?rc_sound_choice_native:(rc_sound_choice_fn)(void *)(X4P(0x14f2550u));
     void **tls=*(void***)((unsigned char*)NtCurrentTeb()+0x58);
     uint64_t *word=tls && tls[0]?(uint64_t*)((unsigned char*)tls[0]+0x318):NULL;
     if(!word) return native(a,b,c,d);
@@ -1350,7 +1393,7 @@ static void rc_shape_latch(void) {
         rc_shape_points[n]=p;rc_shape_sectors[n]=rc_ancestor(p,0x58);rc_shape_clusters[n]=rc_ancestor(p,0xf);++n;
     }
     if(!n) {
-        unsigned char *universe=*(unsigned char*volatile*)(image+RC_UNIVERSE);void *player=NULL,*parent=NULL;
+        unsigned char *universe=*(unsigned char*volatile*)(X4P(RC_UNIVERSE));void *player=NULL,*parent=NULL;
         if(universe) read_local(universe+0x230,&player,8);
         if(player && read_local((unsigned char*)player+0x70,&parent,8)) {
             void *ship=parent?rc_ancestor(parent,0x49):NULL;if(!ship) ship=player;
@@ -1464,7 +1507,7 @@ static void **rc_xs_target(void *ship,void **out) {
     InterlockedIncrement64(&rc_stub_calls[RC_XS_TARGET_CALL]);
     const unsigned slots=rc_vpl_count();
     if(!slots || InterlockedCompareExchange(&rc_shape_count,0,0)<0)
-        return (rc_xs_target_native?rc_xs_target_native:(rc_xs_target_fn)(void *)(image+rc_calls[RC_XS_TARGET_CALL].target))(ship,out);
+        return (rc_xs_target_native?rc_xs_target_native:(rc_xs_target_fn)(void *)(X4P(rc_calls[RC_XS_TARGET_CALL].target)))(ship,out);
     *out=NULL;
     const uint64_t runtime=ship?*(volatile uint64_t *)((unsigned char*)ship+8):0,portable=runtime?world_identity_portable(runtime):0;
     for(unsigned k=1;portable && k<=slots;k++) {
@@ -1476,7 +1519,7 @@ static void **rc_xs_target(void *ship,void **out) {
 static char rc_xs_external(void) {
     InterlockedIncrement64(&rc_stub_calls[RC_XS_EXTERNAL_CALL]);
     if(InterlockedCompareExchange(&rc_shape_count,0,0)<0)
-        return (rc_xs_external_native?rc_xs_external_native:(rc_xs_external_fn)(void *)(image+rc_calls[RC_XS_EXTERNAL_CALL].target))();
+        return (rc_xs_external_native?rc_xs_external_native:(rc_xs_external_fn)(void *)(X4P(rc_calls[RC_XS_EXTERNAL_CALL].target)))();
     const unsigned slots=rc_vpl_count();
     if(!slots) return 1;
     for(unsigned k=1;k<=slots;k++) if(rc_vpl_external(k)) return 1;
@@ -1485,7 +1528,7 @@ static char rc_xs_external(void) {
 static float rc_xs_distance(void *ship) {
     InterlockedIncrement64(&rc_stub_calls[RC_XS_DISTANCE_CALL]);
     const LONG count=InterlockedCompareExchange(&rc_shape_count,0,0);
-    if(count<0) return (rc_xs_distance_native?rc_xs_distance_native:(rc_xs_distance_fn)(void *)(image+rc_calls[RC_XS_DISTANCE_CALL].target))(ship);
+    if(count<0) return (rc_xs_distance_native?rc_xs_distance_native:(rc_xs_distance_fn)(void *)(X4P(rc_calls[RC_XS_DISTANCE_CALL].target)))(ship);
     void *sector=ship?rc_shape_sector(*(unsigned char *volatile *)((unsigned char*)ship+0x70)):NULL;
     const double now=rc_thread_time();float best=-1.0f;
     const unsigned slots=rc_vpl_count();
@@ -1526,7 +1569,7 @@ static void rc_probe_note(unsigned k) {
 static float rc_probe_crystal(void *object,void *camera) {
     rc_probe_note(0);
     const LONG count=InterlockedCompareExchange(&rc_shape_count,0,0);float d;
-    if(count<0) d=(rc_probe_distance_native?rc_probe_distance_native:(rc_probe_distance_fn)(void *)(image+rc_calls[RC_PROBE_CALL].target))(object,camera);
+    if(count<0) d=(rc_probe_distance_native?rc_probe_distance_native:(rc_probe_distance_fn)(void *)(X4P(rc_calls[RC_PROBE_CALL].target)))(object,camera);
     else {
         void *sector=object?rc_shape_sector(*(unsigned char *volatile *)((unsigned char*)object+0x70)):NULL;
         const double now=rc_thread_time();float best=-1.0f;
@@ -1544,20 +1587,20 @@ static float rc_probe_crystal(void *object,void *camera) {
 }
 static void **rc_probe_walk(unsigned k,void *unused,void **out) {
     rc_probe_note(k);
-    return (rc_probe_walk_native?rc_probe_walk_native:(rc_probe_walk_fn)(void *)(image+rc_calls[RC_PROBE_CALL+k].target))(unused,out);
+    return (rc_probe_walk_native?rc_probe_walk_native:(rc_probe_walk_fn)(void *)(X4P(rc_calls[RC_PROBE_CALL+k].target)))(unused,out);
 }
 #define RC_PROBE_WALK(k) static void **rc_probe_walk##k(void *unused,void **out) {return rc_probe_walk(k,unused,out);}
 RC_PROBE_WALK(1) RC_PROBE_WALK(2) RC_PROBE_WALK(3) RC_PROBE_WALK(4) RC_PROBE_WALK(5) RC_PROBE_WALK(6) RC_PROBE_WALK(7) RC_PROBE_WALK(8) RC_PROBE_WALK(9)
 #undef RC_PROBE_WALK
 static void *rc_probe_vector(unsigned k,void *a,float *out,void *camera) {
     rc_probe_note(k);
-    return (rc_probe_vector_native?rc_probe_vector_native:(rc_probe_vector_fn)(void *)(image+rc_calls[RC_PROBE_CALL+k].target))(a,out,camera);
+    return (rc_probe_vector_native?rc_probe_vector_native:(rc_probe_vector_fn)(void *)(X4P(rc_calls[RC_PROBE_CALL+k].target)))(a,out,camera);
 }
 static void *rc_probe_booster_a(void *a,float *out,void *camera) {return rc_probe_vector(10,a,out,camera);}
 static void *rc_probe_booster_b(void *a,float *out,void *camera) {return rc_probe_vector(11,a,out,camera);}
 static void *rc_probe_zone921(void *camera,float *out,double time,void *frame) {
     rc_probe_note(12);
-    return (rc_probe_offset_native?rc_probe_offset_native:(rc_probe_offset_fn)(void *)(image+rc_calls[RC_PROBE_CALL+12].target))(camera,out,time,frame);
+    return (rc_probe_offset_native?rc_probe_offset_native:(rc_probe_offset_fn)(void *)(X4P(rc_calls[RC_PROBE_CALL+12].target)))(camera,out,time,frame);
 }
 /* highway_rows: the inputs and settings of the highway spline parameter, passed through. */
 typedef struct {uint64_t tick,key;uint32_t site,attention,before,v[4];unsigned char mover;} rc_hw_row_t;
@@ -1580,14 +1623,14 @@ static void rc_hw_note(uint32_t site,void *highway,uint32_t before,const uint32_
 /* 0x5f4d7a: GetOffset(camera, out, time, highway), the camera relative to the highway. */
 static void *rc_hw_offset(void *camera,float *out,double time,void *highway) {
     InterlockedIncrement64(&rc_stub_calls[RC_HWROW_CALL]);const uint32_t before=rc_hw_param(highway);
-    void *result=(rc_hw_offset_native?rc_hw_offset_native:(rc_probe_offset_fn)(void *)(image+rc_calls[RC_HWROW_CALL].target))(camera,out,time,highway);
+    void *result=(rc_hw_offset_native?rc_hw_offset_native:(rc_probe_offset_fn)(void *)(X4P(rc_calls[RC_HWROW_CALL].target)))(camera,out,time,highway);
     if(out) {uint32_t v[4];memcpy(v,out,sizeof(v));rc_hw_note(0,highway,before,v);}
     return result;
 }
 /* 0x5f4fee (k 1) and 0x9fe3fd (k 2): 0x5f7a50(highway, parameter). */
 static void rc_hw_set(unsigned k,void *highway,float t) {
     InterlockedIncrement64(&rc_stub_calls[RC_HWROW_CALL+k]);const uint32_t before=rc_hw_param(highway);
-    (rc_hw_set_native?rc_hw_set_native:(rc_hw_set_fn)(void *)(image+rc_calls[RC_HWROW_CALL+k].target))(highway,t);
+    (rc_hw_set_native?rc_hw_set_native:(rc_hw_set_fn)(void *)(X4P(rc_calls[RC_HWROW_CALL+k].target)))(highway,t);
     uint32_t v[4]={0,0,0,0};memcpy(v,&t,4);if(highway) memcpy(v+1,(unsigned char*)highway+0x570,12);
     rc_hw_note(k,highway,before,v);
 }
@@ -1700,13 +1743,13 @@ static volatile LONG64 rc_fill_frames,rc_fill_cells,rc_fill_nodes,rc_fill_spawne
 static rc_fill_calls_t rc_fill_calls(void) {
     if(rc_fill_test) return *rc_fill_test;
     rc_fill_calls_t c;
-    c.position=(void (*)(void *,float *,void *,void *,unsigned char))(void *)(image+0xee5b30u);
-    c.emplace=(void *(*)(void *,void *,void *,void **,void *))(void *)(image+0xf33dd0u);
-    c.node=(void *(*)(void *))(void *)(image+0x6976e0u);
-    c.construct=(void (*)(void *,void **,void *))(void *)(image+0xf35460u);
-    c.release=(void (*)(void *,size_t))(void *)(image+0x174f310u);
-    c.refresh=(void (*)(void *))(void *)(image+0xee6a80u);
-    c.area=(void *(*)(void *,float *,void *,char,char,char,char,unsigned,float *))(void *)(image+0x78a690u);
+    c.position=(void (*)(void *,float *,void *,void *,unsigned char))(void *)(X4P(0xee5b30u));
+    c.emplace=(void *(*)(void *,void *,void *,void **,void *))(void *)(X4P(0xf33dd0u));
+    c.node=(void *(*)(void *))(void *)(X4P(0x6976e0u));
+    c.construct=(void (*)(void *,void **,void *))(void *)(X4P(0xf35460u));
+    c.release=(void (*)(void *,size_t))(void *)(X4P(0x174f310u));
+    c.refresh=(void (*)(void *))(void *)(X4P(0xee6a80u));
+    c.area=(void *(*)(void *,float *,void *,char,char,char,char,unsigned,float *))(void *)(X4P(0x78a690u));
     return c;
 }
 /* A node's resource area on a word from its position: the same whatever walks the dirty fields and on whichever thread. */
@@ -1734,7 +1777,7 @@ static void *rc_fill_slot(void *object,unsigned offset) {return (*(void ***)obje
 /* The field's radius, squared, as Field::vfunc10 and the render pass take it. */
 static float rc_fill_radius_sq(unsigned char *field) {
     const float value=((float (*)(void *))rc_fill_slot(field,0x20))(field);
-    float *const *table=*(float *const *const *)(image+RC_FILL_RADII);
+    float *const *table=*(float *const *const *)(X4P(RC_FILL_RADII));
     const float *p=table[0];
     while(p!=table[1] && !(*p<=value)) p+=5;
     if(p==table[1]) p=table[1]-5;
@@ -1796,7 +1839,7 @@ static int rc_fill_frame_tls(void *viewpoint,uint64_t tick,unsigned char *tls) {
     unsigned char *const zone=rc_view_zone;int32_t attention=0;
     if(!tls || !zone || !rc_view_sector) return 1;
     const int insert=!rc_is_class(zone,0x33) && read_local(zone+0x1ec,&attention,4) && attention>=8;
-    unsigned char *const manager=*(unsigned char **)(image+RC_FILL_MANAGER);
+    unsigned char *const manager=*(unsigned char **)(X4P(RC_FILL_MANAGER));
     if(!manager) return 1;
     unsigned char *const store=manager+0x60;
     static unsigned char *copy[RC_FILL_ENTRIES];size_t count;
@@ -1840,16 +1883,16 @@ static int rc_install_group(unsigned g) {
             unsigned char original[7],code[7];rc_site_original(i,original);
             if(!rc_site_thunk_form(i,code) || !view_cas_bytes(rc_sites[i].rva,original,code,7)) return 0;
         }
-        else if(!rc_cas4(rc_sites[i].rva+3,rc_disp_to(rc_sites[i].rva,image+rc_site_target(i)),rc_disp_to(rc_sites[i].rva,rc_slot(i)))) return 0;
+        else if(!rc_cas4(rc_sites[i].rva+3,rc_disp_to(rc_sites[i].rva,X4P(rc_site_target(i))),rc_disp_to(rc_sites[i].rva,rc_slot(i)))) return 0;
         rc_site_done[i]=1;
     }
     for(unsigned i=0;i<RC_CALLS;i++) if(rc_calls[i].group==g) {
-        if(!rc_cas4(rc_calls[i].rva+1,rc_rel_to(rc_calls[i].rva,image+rc_calls[i].target),rc_rel_to(rc_calls[i].rva,rc_stub(i)))) return 0;
+        if(!rc_cas4(rc_calls[i].rva+1,rc_rel_to(rc_calls[i].rva,X4P(rc_calls[i].target)),rc_rel_to(rc_calls[i].rva,rc_stub(i)))) return 0;
         rc_call_done[i]=1;
     }
     for(unsigned i=0;i<RC_JUMPS;i++) if(rc_jumps[i].group==g) {
         unsigned char code[7];
-        if(!rc_jump_form(i,code) || !view_cas_bytes(rc_jumps[i].rva,rc_jumps[i].original,code,7)) return 0;
+        if(!rc_jump_form(i,code) || !view_cas_bytes(rc_jumps[i].rva,RC_JUMP_ORIGINAL(i),code,7)) return 0;
         rc_jump_done[i]=1;
     }
     if(g==RC_VIEW_SCENES && !vsc_install()) return 0;
@@ -1860,20 +1903,20 @@ static int rc_remove_patches(void) {
     int all=1;
     for(unsigned i=0;i<RC_SITES;i++) if(rc_site_done[i]) {
         int state=rc_site_state(i);unsigned char original[7],code[7];
-        if(state==1 && rc_cas4(rc_sites[i].rva+3,rc_disp_to(rc_sites[i].rva,rc_slot(i)),rc_disp_to(rc_sites[i].rva,image+rc_site_target(i)))) rc_site_done[i]=0;
+        if(state==1 && rc_cas4(rc_sites[i].rva+3,rc_disp_to(rc_sites[i].rva,rc_slot(i)),rc_disp_to(rc_sites[i].rva,X4P(rc_site_target(i))))) rc_site_done[i]=0;
         else if(state==2 && (rc_site_original(i,original),rc_site_thunk_form(i,code)) && view_cas_bytes(rc_sites[i].rva,code,original,7)) rc_site_done[i]=0;
         else if(state==0) rc_site_done[i]=0;
         else all=0;
     }
     for(unsigned i=0;i<RC_CALLS;i++) if(rc_call_done[i]) {
         int state=rc_call_state(i);
-        if(state==1 && rc_cas4(rc_calls[i].rva+1,rc_rel_to(rc_calls[i].rva,rc_stub(i)),rc_rel_to(rc_calls[i].rva,image+rc_calls[i].target))) rc_call_done[i]=0;
+        if(state==1 && rc_cas4(rc_calls[i].rva+1,rc_rel_to(rc_calls[i].rva,rc_stub(i)),rc_rel_to(rc_calls[i].rva,X4P(rc_calls[i].target)))) rc_call_done[i]=0;
         else if(state==0) rc_call_done[i]=0;
         else all=0;
     }
     for(unsigned i=0;i<RC_JUMPS;i++) if(rc_jump_done[i]) {
         int state=rc_jump_state(i);unsigned char code[7];
-        if(state==1 && rc_jump_form(i,code) && view_cas_bytes(rc_jumps[i].rva,code,rc_jumps[i].original,7)) rc_jump_done[i]=0;
+        if(state==1 && rc_jump_form(i,code) && view_cas_bytes(rc_jumps[i].rva,code,RC_JUMP_ORIGINAL(i),7)) rc_jump_done[i]=0;
         else if(state==0) rc_jump_done[i]=0;
         else all=0;
     }
@@ -1882,19 +1925,19 @@ static int rc_remove_patches(void) {
     return all;
 }
 static unsigned char *rc_alloc_near(unsigned size,DWORD protect) {
-    uintptr_t at=(uintptr_t)(image+rc_sites[0].rva)&~(uintptr_t)65535;
+    uintptr_t at=(uintptr_t)(X4P(rc_sites[0].rva))&~(uintptr_t)65535;
     for(uintptr_t distance=65536;distance<0x70000000;distance+=65536)
         for(int sign=-1;sign<=1;sign+=2) {
             uintptr_t candidate=sign<0?at-distance:at+distance;
             unsigned char *p=VirtualAlloc((void*)candidate,size,MEM_RESERVE|MEM_COMMIT,protect);
             if(!p) continue;
             int fits=1;
-            for(unsigned i=0;fits && i<RC_SITES;i++) fits=rc_reach((intptr_t)p-(intptr_t)(image+rc_sites[i].rva+7)) &&
-                rc_reach((intptr_t)(p+size)-(intptr_t)(image+rc_sites[i].rva+7));
-            for(unsigned i=0;fits && i<RC_CALLS;i++) fits=rc_reach((intptr_t)p-(intptr_t)(image+rc_calls[i].rva+5)) &&
-                rc_reach((intptr_t)(p+size)-(intptr_t)(image+rc_calls[i].rva+5));
-            for(unsigned i=0;fits && i<RC_JUMPS;i++) fits=rc_reach((intptr_t)p-(intptr_t)(image+rc_jumps[i].rva+5)) &&
-                rc_reach((intptr_t)(p+size)-(intptr_t)(image+rc_jumps[i].rva+5));
+            for(unsigned i=0;fits && i<RC_SITES;i++) fits=rc_reach((intptr_t)p-(intptr_t)(X4P(rc_sites[i].rva)+7)) &&
+                rc_reach((intptr_t)(p+size)-(intptr_t)(X4P(rc_sites[i].rva)+7));
+            for(unsigned i=0;fits && i<RC_CALLS;i++) fits=rc_reach((intptr_t)p-(intptr_t)(X4P(rc_calls[i].rva)+5)) &&
+                rc_reach((intptr_t)(p+size)-(intptr_t)(X4P(rc_calls[i].rva)+5));
+            for(unsigned i=0;fits && i<RC_JUMPS;i++) fits=rc_reach((intptr_t)p-(intptr_t)(X4P(rc_jumps[i].rva)+5)) &&
+                rc_reach((intptr_t)(p+size)-(intptr_t)(X4P(rc_jumps[i].rva)+5));
             if(fits) return p;
             VirtualFree(p,0,MEM_RELEASE);
         }
@@ -1930,7 +1973,7 @@ static int rc_write_stubs(void) {
         unsigned char *code=rc_thunk(i);memset(code,0xcc,RC_THUNK_SIZE);
         if(!rc_thunk_bytes(i,code)) {VirtualProtect(rc_stubs,RC_STUB_SIZE,old,&old);return 0;}
     }
-    for(unsigned i=0;i<RC_JUMPS;i++) {memset(rc_jump_stub(i),0xcc,0x80);rc_jump_stub_bytes(i,rc_jump_stub(i),image+rc_jumps[i].resume);}
+    for(unsigned i=0;i<RC_JUMPS;i++) {memset(rc_jump_stub(i),0xcc,0x80);rc_jump_stub_bytes(i,rc_jump_stub(i),X4P(rc_jumps[i].resume));}
     DWORD ignored;int ok=VirtualProtect(rc_stubs,RC_STUB_SIZE,PAGE_EXECUTE_READ,&ignored)!=0;
     FlushInstructionCache(GetCurrentProcess(),rc_stubs,RC_STUB_SIZE);return ok;
 }
@@ -1962,7 +2005,7 @@ static int rc_stubs_owned(void) {
         if(!n || memcmp(rc_thunk(i),expected,n)) return 0;
     }
     for(unsigned i=0;i<RC_JUMPS;i++) {
-        unsigned char expected[0x80];unsigned n=rc_jump_stub_bytes(i,expected,image+rc_jumps[i].resume);
+        unsigned char expected[0x80];unsigned n=rc_jump_stub_bytes(i,expected,X4P(rc_jumps[i].resume));
         if(memcmp(rc_jump_stub(i),expected,n)) return 0;
     }
     return 1;
@@ -2005,6 +2048,7 @@ static int rc_arm(int group) {
         rc_uncovered_ticks=0;rc_uncovered_now=0;rc_shape_unkeyed=0;rc_sound_seeds=0;
         rc_fill_view=0;rc_fill_frames=rc_fill_cells=rc_fill_nodes=rc_fill_spawned=0;tq_reset();tp_reset();
         rc_standins_max=2u;rc_standins_armed=0;rc_more=0;memset(rc_k_next,0,sizeof(rc_k_next));
+        for(unsigned i=0;i<VIEW_MAX;i++) rc_vp_sector[i]=NULL;
     }
     if(group==RC_SHAPE_REFRESH) memset((void *)rc_shape_keys,0,sizeof(rc_shape_keys));
     if(group==RC_POLICY) rc_policy=1;
@@ -2035,7 +2079,7 @@ static int rc_frame_body(uint64_t tick,int full) {
         if(!read_local((unsigned char*)viewpoint+8,&id,8) || id!=view_ids[0]) {viewpoint=NULL;id=0;}
     }
     if(!viewpoint) {
-        unsigned char *universe=*(unsigned char*volatile*)(image+RC_UNIVERSE);void *player=NULL,*camera=NULL;
+        unsigned char *universe=*(unsigned char*volatile*)(X4P(RC_UNIVERSE));void *player=NULL,*camera=NULL;
         if(universe) {read_local(universe+0x230,&player,8);read_local(universe+0x3d0,&camera,8);}
         InterlockedExchangePointer(rc_manager_camera(),NULL);
         InterlockedExchangePointer(rc_shadow_player(),player);InterlockedExchangePointer(rc_shadow_camera(),camera);
@@ -2096,6 +2140,11 @@ static int rc_frame_body(uint64_t tick,int full) {
         InterlockedExchangePointer(rc_k_manager_camera(k),NULL);rc_k_sector[k]=rc_k_cluster[k]=rc_k_zone[k]=NULL;
         InterlockedExchangePointer((void *volatile *)(rc_page+rc_k_shadow[k]+0x230),*rc_shadow_player());
         InterlockedExchangePointer((void *volatile *)(rc_page+rc_k_shadow[k]+0x3d0),*rc_shadow_camera());
+    }
+    /* Every latched view point's sector, for the effect camera's nearest view point (rc_effect_nearest). */
+    for(unsigned i=0;i<VIEW_MAX;i++) {
+        void *p=viewpoint && i<view_count?view_points[i]:NULL;uint64_t pid=0;
+        rc_vp_sector[i]=p && read_local((unsigned char*)p+8,&pid,8) && pid==view_ids[i]?rc_ancestor(p,0x58):NULL;
     }
     /* View points neither stand-in answers for: no scene, no traffic, no highway parameter near them. */
     rc_uncovered_now=0;
@@ -2204,7 +2253,7 @@ static void rc_restore(void) {
     InterlockedExchange(&vsc_active,0); /* no more steps of C and D, whatever the patches do next */
     InterlockedExchange(&rc_shape_count,-1);
     if(rc_page) {
-        unsigned char *universe=*(unsigned char*volatile*)(image+RC_UNIVERSE);void *player=NULL,*camera=NULL;
+        unsigned char *universe=*(unsigned char*volatile*)(X4P(RC_UNIVERSE));void *player=NULL,*camera=NULL;
         if(universe) {read_local(universe+0x230,&player,8);read_local(universe+0x3d0,&camera,8);}
         InterlockedExchangePointer(rc_manager_camera(),NULL);InterlockedExchangePointer(rc_manager2_camera(),NULL);
         InterlockedExchangePointer(rc_shadow_player(),player);InterlockedExchangePointer(rc_shadow_camera(),camera);
@@ -2234,7 +2283,7 @@ static int rc_status(char *out,size_t capacity) {
     uint64_t walk[3]={0,0,0};for(unsigned k=1;k<=9;k++) for(unsigned t=0;t<3;t++) walk[t]+=(uint64_t)rc_probe_counts[k][t];
     for(unsigned i=0;i<RC_SITES;i++) if(rc_sites[i].object)
         c+=snprintf(site_picks+c,sizeof(site_picks)-(size_t)c,"%s%llu",c?"/":"",(unsigned long long)rc_site_picks[i]);
-    read_local(image+RC_EFFECT_ATTEMPTS,&attempts,4);read_local(image+RC_EFFECT_CULLS,&culls,4);
+    read_local(X4P(RC_EFFECT_ATTEMPTS),&attempts,4);read_local(X4P(RC_EFFECT_CULLS),&culls,4);
     for(unsigned g=0;g<RC_GROUPS;g++) {
         if(rc_armed_groups&(1u<<g)) a+=snprintf(groups+a,sizeof(groups)-(size_t)a,"%s%s",a?",":"",rc_group_names[g]);
         if(rc_installed_groups&(1u<<g)) b+=snprintf(installed+b,sizeof(installed)-(size_t)b,"%s%s",b?",":"",rc_group_names[g]);
@@ -2272,8 +2321,9 @@ static int rc_status(char *out,size_t capacity) {
     if(n>0 && (size_t)n<capacity) {
         char early[24]="-";
         if(rc_early_tick!=UINT64_MAX) snprintf(early,sizeof(early),"%llu",(unsigned long long)rc_early_tick);
-        const int more=snprintf(out+n,capacity-(size_t)n," effect_policy=%llu/%llu/%llu/%llu sound_early=%s/%llu",(unsigned long long)rc_stub_calls[RC_EFFECT_CAMERA_CALL],
-            (unsigned long long)rc_effect_policy_own,(unsigned long long)rc_effect_policy_standin,(unsigned long long)rc_effect_policy_shared,early,(unsigned long long)rc_early_waits);
+        const int more=snprintf(out+n,capacity-(size_t)n," effect_policy=%llu/%llu/%llu/%llu/%llu sound_early=%s/%llu",(unsigned long long)rc_stub_calls[RC_EFFECT_CAMERA_CALL],
+            (unsigned long long)rc_effect_policy_own,(unsigned long long)rc_effect_policy_standin,(unsigned long long)rc_effect_policy_near,
+            (unsigned long long)rc_effect_policy_first,early,(unsigned long long)rc_early_waits);
         n=more>0 && (size_t)(n+more)<capacity?n+more:-1;
     }
     return n>0 && (size_t)n<capacity?n:0;

@@ -38,27 +38,27 @@ static void load_image(const char *path) {
     CHECK(hash_ok(bytes,(ULONG)size,EXE_SHA));IMAGE_DOS_HEADER *dos=(void*)bytes;IMAGE_NT_HEADERS64 *nt=(void*)(bytes+dos->e_lfanew);
     IMAGE_SECTION_HEADER *sections=IMAGE_FIRST_SECTION(nt);image=VirtualAlloc(NULL,0x6fa9000,MEM_COMMIT|MEM_RESERVE,PAGE_READWRITE);CHECK(image);
     for(unsigned i=0;i<nt->FileHeader.NumberOfSections;i++) {IMAGE_SECTION_HEADER *s=sections+i;
-        CHECK((uint64_t)s->PointerToRawData+s->SizeOfRawData<=(uint64_t)size);memcpy(image+s->VirtualAddress,bytes+s->PointerToRawData,s->SizeOfRawData);}
+        CHECK((uint64_t)s->PointerToRawData+s->SizeOfRawData<=(uint64_t)size);memcpy((image+s->VirtualAddress),bytes+s->PointerToRawData,s->SizeOfRawData);}
     free(bytes);for(unsigned i=0;i<sizeof(creation_pins)/sizeof(*creation_pins);i++)
-        CHECK(hash_ok(image+creation_pins[i].rva,creation_pins[i].length,creation_pins[i].sha256));
+        CHECK(hash_ok(X4P(creation_pins[i].rva),creation_pins[i].length,creation_pins[i].sha256));
     for(unsigned i=0;i<CREATION_HOOK_COUNT;i++) {const creation_patch_contract *p=creation_patch_contracts+i;
-        memcpy(creation_original_words[i],image+p->word,p->width);memcpy(creation_patched_words[i],image+p->word,p->width);
-        creation_patched_words[i][0]^=0x40;memcpy(image+p->word,creation_patched_words[i],p->width);}
+        memcpy(creation_original_words[i],X4P(p->word),p->width);memcpy(creation_patched_words[i],X4P(p->word),p->width);
+        creation_patched_words[i][0]^=0x40;memcpy(X4P(p->word),creation_patched_words[i],p->width);}
     creation_owned=(1u<<CREATION_HOOK_COUNT)-1;CHECK(creation_rng_pins_locked());
 }
 static unsigned enter(unsigned kind,uint64_t *args,unsigned count) {
-    return creation_enter_context(kind,(uintptr_t)(image+creation_patch_contracts[kind-1].expected_caller),args,count,tls);
+    return creation_enter_context(kind,(uintptr_t)(X4P(creation_patch_contracts[kind-1].expected_caller)),args,count,tls);
 }
 static void reset_before_activity(void) {
     DWORD old;CHECK(VirtualProtect(tls,4096,PAGE_READWRITE,&old));tls_slots[0]=tls;
     memset(tls,0,4096);*(double*)(tls+0x300)=100.0;tls[0x314]=1;*(uint64_t*)(tls+0x318)=caller_word;
     memset(object,0,sizeof(object));memset(macro,0,sizeof(macro));memset(owner,0,sizeof(owner));memset(controller,0,sizeof(controller));
     memset(agent,0,sizeof(agent));memset(fixed,0,sizeof(fixed));object_ref=local_ref=object;
-    *(void**)object=image+0x2b99a88;*(uint64_t*)(object+8)=0x987654321ULL;*(void**)(object+0x60)=macro;
-    *(void**)macro=image+0x2ba5430;*(const char**)(macro+0x20)=CREATION_RNG_MACRO;*(uint64_t*)(macro+0x30)=strlen(CREATION_RNG_MACRO);*(uint64_t*)(macro+0x38)=31;
-    *(void**)(image+0x2ba5430+18*8)=image+0xefb10;*(void**)(image+0x2b99a88+0x1620)=image+0x352b10;
-    memcpy(owner+0x10,"player",7);*(uint64_t*)(owner+0x20)=6;*(uint64_t*)(owner+0x28)=15;*(void**)fixed=image+0x2a34b38;
-    *(unsigned*)(image+0x38f4ee4)=1;*(unsigned*)(image+0x2f4b6f4)=0;
+    *(void**)object=X4P(0x2b99a88);*(uint64_t*)(object+8)=0x987654321ULL;*(void**)(object+0x60)=macro;
+    *(void**)macro=X4P(0x2ba5430);*(const char**)(macro+0x20)=CREATION_RNG_MACRO;*(uint64_t*)(macro+0x30)=strlen(CREATION_RNG_MACRO);*(uint64_t*)(macro+0x38)=31;
+    *(void**)(X4P(0x2ba5430)+18*8)=X4P(0xefb10);*(void**)(X4P(0x2b99a88)+0x1620)=X4P(0x352b10);
+    memcpy(owner+0x10,"player",7);*(uint64_t*)(owner+0x20)=6;*(uint64_t*)(owner+0x28)=15;*(void**)fixed=X4P(0x2a34b38);
+    *(unsigned*)(X4P(0x38f4ee4))=1;*(unsigned*)(X4P(0x2f4b6f4))=0;
     memset(creation_records,0,sizeof(creation_records));memset(&creation_selected,0,sizeof(creation_selected));
     creation_started=creation_enabled=1;creation_closing=creation_window=creation_count=creation_current=0;
     creation_failures=creation_dropped=creation_open=creation_peak=creation_restore_open=creation_restore_failures=creation_first_error=0;
@@ -75,7 +75,7 @@ static void reset_before_activity(void) {
         death_failures=attention_failures=gravidar_failures=interrupt_failures=0;
     stats.active=1;stats.issued=0;stats.slot=1;boot_mode=1;boot_phase=0;ui_thread=GetCurrentThreadId();boot_options=CREATION_RNG_OPTIONS;
     used=1;remote_port=22529;boot_started=42;strcpy(secret,"0123456789abcdef0123456789abcdef");
-    for(unsigned i=0;i<CREATION_HOOK_COUNT;i++)memcpy(image+creation_patch_contracts[i].word,creation_patched_words[i],creation_patch_contracts[i].width);
+    for(unsigned i=0;i<CREATION_HOOK_COUNT;i++)memcpy(X4P(creation_patch_contracts[i].word),creation_patched_words[i],creation_patch_contracts[i].width);
     creation_owned=(1u<<CREATION_HOOK_COUNT)-1;
     registry_md_installed=registry_origin_enabled=world_identity_installed=1;set_seed_flags();mode=calls=0;
     strcpy(initial_state_digest,"1ce03def6a724e38f50bb9f32096f7829a91f0f47b32147153b1d2eeca1a79ba");
@@ -136,7 +136,7 @@ static uintptr_t original_generate(uintptr_t a,uintptr_t b,uintptr_t c,uintptr_t
     creation_leave_context(p,0,1,tls);creation_leave_context(n,0,0,tls);SetLastError(0x56781234);return (uintptr_t)&object_ref;
 }
 static void call_a(void) {
-    scope_kind=1;CHECK(creation_generate_execute(original_generate,(uintptr_t)(image+0xba1b8b),0xabc,(uintptr_t)&object_ref,0xdef,0,1,2,3,4,1,0)==(uintptr_t)&object_ref);
+    scope_kind=1;CHECK(creation_generate_execute(original_generate,(uintptr_t)(X4P(0xba1b8b)),0xabc,(uintptr_t)&object_ref,0xdef,0,1,2,3,4,1,0)==(uintptr_t)&object_ref);
 }
 static void prepare_b(void) {
     uint64_t setter[]={(uintptr_t)object,(uintptr_t)fixed,1};unsigned n=enter(CREATION_SETTER,setter,3);CHECK(n);
@@ -147,13 +147,13 @@ static void prepare_b(void) {
 }
 static void original_nav(uintptr_t a,uintptr_t b,uintptr_t c,uintptr_t d,unsigned char e,unsigned char f) {
     CHECK(a==(uintptr_t)controller&&b==(uintptr_t)object&&c==(uintptr_t)fixed&&!d&&e==1&&!f);behavior();if(mode==4||mode==12)return;
-    *(void**)controller=image+0x2c51158;*(void**)(controller+0x28)=object;*(unsigned*)(controller+0xc8)=2;
+    *(void**)controller=X4P(0x2c51158);*(void**)(controller+0x28)=object;*(unsigned*)(controller+0xc8)=2;
     uint64_t args[]={(uintptr_t)agent,(uintptr_t)object,0,0};unsigned n=enter(CREATION_AGENT,args,4);CHECK(n);
     *(void**)(agent+0xef0)=object;*(double*)(agent+0xac0)=100.75;creation_leave_context(n,(uintptr_t)agent,1,tls);
     *(void**)(controller+0x40)=agent;*(void**)(controller+0x30)=agent+0xad0;SetLastError(0x56781234);
 }
 static void call_b(void) {
-    scope_kind=2;creation_navigation_execute(original_nav,(uintptr_t)(image+0xea4b5e),(uintptr_t)controller,(uintptr_t)object,(uintptr_t)fixed,0,1,0);
+    scope_kind=2;creation_navigation_execute(original_nav,(uintptr_t)(X4P(0xea4b5e)),(uintptr_t)controller,(uintptr_t)object,(uintptr_t)fixed,0,1,0);
 }
 static void run_scope(unsigned which,unsigned action) {
     reset();if(which==2){call_a();prepare_b();calls=0;}mode=action;unsigned caught=0;
@@ -174,8 +174,8 @@ static void ownership_failures(void) {
      * leaving compiler TLS live while our separate borrowed block disappears. */
     for(unsigned which=0;which<6;which++) {
         reset();uint64_t args[]={0xabc,(uintptr_t)&object_ref,0xdef,0,1,2,3,4,1,0};
-        unsigned index=creation_enter_context(CREATION_GENERATE,(uintptr_t)(image+0xba1b8b),args,10,tls),scope=0;
-        CHECK(index);test_tls=tls;creation_rng_begin_using(index,CREATION_GENERATE,(uintptr_t)(image+0xba1b8b),args,&scope,read_test_tls);
+        unsigned index=creation_enter_context(CREATION_GENERATE,(uintptr_t)(X4P(0xba1b8b)),args,10,tls),scope=0;
+        CHECK(index);test_tls=tls;creation_rng_begin_using(index,CREATION_GENERATE,(uintptr_t)(X4P(0xba1b8b)),args,&scope,read_test_tls);
         CHECK(scope==1&&creation_rng_records[0].admitted);tls_slots[0]=old_tls;
         DWORD old;
         if(which==0)test_tls=replacement;
@@ -196,22 +196,22 @@ static void ownership_failures(void) {
 static void refused_admissions(void) {
     for(unsigned which=0;which<13;which++) {
         reset();uint64_t args[]={0xabc,(uintptr_t)&object_ref,0xdef,0,1,2,3,4,1,0};
-        unsigned index=creation_enter_context(CREATION_GENERATE,(uintptr_t)(image+0xba1b8b),args,10,tls),scope=0;
-        CHECK(index);test_tls=tls;uintptr_t caller=(uintptr_t)(image+0xba1b8b);
+        unsigned index=creation_enter_context(CREATION_GENERATE,(uintptr_t)(X4P(0xba1b8b)),args,10,tls),scope=0;
+        CHECK(index);test_tls=tls;uintptr_t caller=(uintptr_t)(X4P(0xba1b8b));
         if(which==0)++caller;if(which==1)++stats.issued;if(which==2)++creation_selected.handle;
         if(which==3)creation_current=0;if(which==4)creation_rng_active=2;if(which==5)++ship_failures;
         if(which==6)boot_options^=1ULL<<48;if(which==7)flight_seeded=0;if(which==8)test_tls=NULL;
         if(which==9)++*(uint64_t*)(tls+0x318);if(which==10)args[3]=1;if(which==11)creation_owned^=1;
-        if(which==12)image[creation_pins[0].rva+creation_pins[0].length-1]^=1;
+        if(which==12)X4P(creation_pins[0].rva+creation_pins[0].length-1)[0]^=1;
         uint64_t before=*(uint64_t*)(tls+0x318);
         creation_rng_begin_using(index,CREATION_GENERATE,caller,args,&scope,read_test_tls);
         if(scope!=1||creation_rng_records[0].admitted||!creation_rng_records[0].errors)fprintf(stderr,"refusal case %u admitted %u error %x scope %u\n",which,creation_rng_records[0].admitted,creation_rng_records[0].errors,scope);
         CHECK(scope==1&&!creation_rng_records[0].admitted&&creation_rng_records[0].errors&&*(uint64_t*)(tls+0x318)==before);
         creation_rng_end_using(scope,0,read_test_tls);CHECK(creation_rng_records[0].closed);
-        if(which==11)creation_owned^=1;if(which==12)image[creation_pins[0].rva+creation_pins[0].length-1]^=1;
+        if(which==11)creation_owned^=1;if(which==12)X4P(creation_pins[0].rva+creation_pins[0].length-1)[0]^=1;
     }
     reset();call_a();uint64_t before=*(uint64_t*)(tls+0x318);unsigned scope=99;uint64_t args[10]={0};
-    creation_rng_begin_using(1,CREATION_GENERATE,(uintptr_t)(image+0xba1b8b),args,&scope,read_test_tls);
+    creation_rng_begin_using(1,CREATION_GENERATE,(uintptr_t)(X4P(0xba1b8b)),args,&scope,read_test_tls);
     CHECK(scope==0&&creation_rng_count==1&&creation_rng_failures&&*(uint64_t*)(tls+0x318)==before);
     for(unsigned which=0;which<9;which++) {
         reset();call_a();prepare_b();uint64_t nav[]={(uintptr_t)controller,(uintptr_t)object,(uintptr_t)fixed,0,1,0};
@@ -220,7 +220,7 @@ static void refused_admissions(void) {
         if(which==3)*(void**)(object+0x348)=NULL;if(which==4)owner[0x10]='x';if(which==5)creation_selected.true_owner=0;
         if(which==6)creation_rng_records[0].restored=0;if(which==7)creation_selected.agent_count=1;
         if(which==8)creation_records[index-1].before.identity.first.controller=0;
-        creation_rng_begin_using(index,CREATION_NAVIGATION,(uintptr_t)(image+0xea4b5e),nav,&slot,read_test_tls);
+        creation_rng_begin_using(index,CREATION_NAVIGATION,(uintptr_t)(X4P(0xea4b5e)),nav,&slot,read_test_tls);
         CHECK(slot==2&&!creation_rng_records[1].admitted&&creation_rng_records[1].errors&&*(uint64_t*)(tls+0x318)==caller_word);
         creation_rng_end_using(slot,0,read_test_tls);
     }
@@ -238,7 +238,7 @@ static void manifest_tests(void) {
 }
 static void stop_linearization(void) {
     reset();uint64_t args[]={0xabc,(uintptr_t)&object_ref,0xdef,0,1,2,3,4,1,0};
-    unsigned index=creation_enter_context(CREATION_GENERATE,(uintptr_t)(image+0xba1b8b),args,10,tls),scope=0;
+    unsigned index=creation_enter_context(CREATION_GENERATE,(uintptr_t)(X4P(0xba1b8b)),args,10,tls),scope=0;
     CHECK(index);test_tls=tls;stop_reads=0;
     registry_md_installed=world_identity_installed=0;
     stop_entered=CreateEventW(NULL,TRUE,FALSE,NULL);stop_finished=CreateEventW(NULL,TRUE,FALSE,NULL);CHECK(stop_entered&&stop_finished);
@@ -248,7 +248,7 @@ static void stop_linearization(void) {
     /* Start it from the first read, which is inside the production lock. */
     /* A helper resumes the suspended stopper only once the lock is held. */
     test_stop_thread=thread;
-    creation_rng_begin_using(index,CREATION_GENERATE,(uintptr_t)(image+0xba1b8b),args,&scope,read_with_pending_stop);
+    creation_rng_begin_using(index,CREATION_GENERATE,(uintptr_t)(X4P(0xba1b8b)),args,&scope,read_with_pending_stop);
     CHECK(scope==1&&creation_rng_records[0].admitted&&WaitForSingleObject(thread,5000)==WAIT_OBJECT_0);
     CHECK(creation_rng_records[0].stop_overlap&&*(uint64_t*)(tls+0x318)==creation_rng_keys[0]);
     creation_rng_end_using(scope,0,read_test_tls);CHECK(creation_rng_records[0].restored&&*(uint64_t*)(tls+0x318)==caller_word);

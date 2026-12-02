@@ -178,13 +178,13 @@ static motion_watch_row_t *motion_watch_ring;
 static volatile LONG64 motion_watch_rows;
 static uint32_t motion_watch_rva(const void *p) {
     const unsigned char *q=(const unsigned char*)pslot_canonical_vtable((uintptr_t)p);
-    return q>=image && q<image+0x6fa9000?(uint32_t)(q-image):0xffffffffu;
+    return q>=image && q<X4P(0x6fa9000)?(uint32_t)(X4R(q)):0xffffffffu;
 }
 typedef void *(*motion_watch_find_fn)(void *,uint64_t,unsigned);
 typedef void *(*motion_watch_lookup_fn)(uint64_t);
 static void *motion_watch_engine_lookup(uint64_t runtime) {
-    void *map=NULL;if(!read_local(image+0x6cf1500,&map,8) || !map) return NULL;
-    return ((motion_watch_find_fn)(void *)(image+0xced70))(map,runtime,4);
+    void *map=NULL;if(!read_local(X4P(0x6cf1500),&map,8) || !map) return NULL;
+    return ((motion_watch_find_fn)(void *)(X4P(0xced70)))(map,runtime,4);
 }
 static motion_watch_lookup_fn motion_watch_lookup=motion_watch_engine_lookup;
 /* A runtime reference as the portable key of itself or its nearest keyed
@@ -210,7 +210,7 @@ static void motion_ref_text(char out[48],motion_ref_t r) {
 static int motion_watch_add(uint64_t saved) {
     if(!saved || motion_watch_count>=MOTION_WATCH_MAX || stats.issued || GetCurrentThreadId()!=ui_thread) return 0;
     /* The engine's component lookup, as the pilot module pins it. */
-    if(!hash_ok(image+0xced70,184,"3209f7be0616de6d0ecc20ce3cfd82fd16d0524c09635d86995210598b0a5f36")) return 0;
+    if(!hash_ok(X4P(0xced70),184,"3209f7be0616de6d0ecc20ce3cfd82fd16d0524c09635d86995210598b0a5f36")) return 0;
     for(unsigned i=0;i<motion_watch_count;i++) if(motion_watch_saved[i]==saved) return 1;
     if(!motion_watch_ring) {
         motion_watch_ring=VirtualAlloc(NULL,sizeof(motion_watch_row_t)*MOTION_WATCH_RING,MEM_COMMIT|MEM_RESERVE,PAGE_READWRITE);
@@ -231,7 +231,7 @@ static const uint32_t motion_zone_ship_types[4]={0x2b7feb8u,0x2b82440u,0x2b9bff8
 static void motion_zone_note(uint64_t tick,const world_hash_item *item,unsigned char *object);
 static int motion_watch_zone_add(uint64_t saved) {
     if(!saved || motion_zone_count>=MOTION_ZONE_MAX || stats.issued || GetCurrentThreadId()!=ui_thread) return 0;
-    if(!hash_ok(image+0xced70,184,"3209f7be0616de6d0ecc20ce3cfd82fd16d0524c09635d86995210598b0a5f36")) return 0;
+    if(!hash_ok(X4P(0xced70),184,"3209f7be0616de6d0ecc20ce3cfd82fd16d0524c09635d86995210598b0a5f36")) return 0;
     for(unsigned i=0;i<motion_zone_count;i++) if(motion_zone_saved[i]==saved) return 1;
     if(!motion_watch_ring) {
         motion_watch_ring=VirtualAlloc(NULL,sizeof(motion_watch_row_t)*MOTION_WATCH_RING,MEM_COMMIT|MEM_RESERVE,PAGE_READWRITE);
@@ -440,7 +440,7 @@ static void motion_spline_fields(const unsigned char *model,motion_watch_row_t *
  * the tree at manager+0x130 (Linux +0x260), a node's left +0x8, right +0x10, key +0x20, agent +0x28; NULL none. */
 static const unsigned char *motion_watch_agent_of(uint64_t id) {
     const unsigned char *manager=NULL,*node=NULL,*best,*next,*agent=NULL;uint64_t key;
-    if(!read_local(image+0x6cf21c8,&manager,8) || !manager) return NULL;
+    if(!read_local(X4P(0x6cf21c8),&manager,8) || !manager) return NULL;
     const unsigned char *head=manager+0x130;
     if(!read_local(head+8,&node,8)) return NULL;
     best=head;
@@ -494,7 +494,7 @@ static int motion_watch_read(const unsigned char *object,uint64_t saved,uint64_t
     if(!read_local(object+0x200,&ctrl,8) || !ctrl || !read_local(ctrl,&vt,8)) return 1; /* no controller: attention only */
     r->ctrl_vt=motion_watch_rva(vt);
     /* Docking and undocking replace navigation: their evaluator's inputs (lockstep_dock.h), exact bits. */
-    if(vt==(void*)(image+DOCK_CONTROLLER_VTABLE) || vt==(void*)(image+UNDOCK_CONTROLLER_VTABLE)) {
+    if(vt==(void*)(X4P(DOCK_CONTROLLER_VTABLE)) || vt==(void*)(X4P(UNDOCK_CONTROLLER_VTABLE))) {
         if(dock_controller_state(ctrl,(void*)object,r->dock)) r->flags|=2048;else r->dock[0]=0;
         return 1;
     }
@@ -503,17 +503,17 @@ static int motion_watch_read(const unsigned char *object,uint64_t saved,uint64_t
      * session only when they leave their bays. */
     {
         uintptr_t getter=0;
-        if(read_local((const unsigned char*)vt+0x30,&getter,8) && (getter==(uintptr_t)(image+0x10ba20) || getter==(uintptr_t)(image+0x46ff70)) &&
-           read_local(ctrl+(getter==(uintptr_t)(image+0x10ba20)?0x10:0x20),r->cache,0x40)) {r->flags|=16384;return 1;}
+        if(read_local((const unsigned char*)vt+0x30,&getter,8) && (getter==(uintptr_t)(X4P(0x10ba20)) || getter==(uintptr_t)(X4P(0x46ff70))) &&
+           read_local(ctrl+(getter==(uintptr_t)(X4P(0x10ba20))?0x10:0x20),r->cache,0x40)) {r->flags|=16384;return 1;}
     }
     /* The occupied ship's PlayerController (or a stock slot's copy) has the NavigationController's layout here: +0x28
      * the ship, +0x30 the Agent's pathing state slots (agent+0xad0), +0x40 the Agent (lockstep_pilot_inputs.h and the
      * stock slot actors read it so); flag 8192 says which. L1 (fight start, script piloting): the occupied ship parted
      * in position alone while the census has no motion for it (world_hash_motion: unknown controller). */
-    const int player=pslot_canonical_vtable((uintptr_t)vt)==(uintptr_t)(image+PSLOT_VTABLE);
-    if((vt!=(void*)(image+MOTION_WATCH_NAV_VTABLE) && !player) || !read_local(ctrl+0x28,&back,8) || back!=object) return 1;
+    const int player=pslot_canonical_vtable((uintptr_t)vt)==(uintptr_t)(X4P(PSLOT_VTABLE));
+    if((vt!=(void*)(X4P(MOTION_WATCH_NAV_VTABLE)) && !player) || !read_local(ctrl+0x28,&back,8) || back!=object) return 1;
     r->flags|=player?(1|8192):1;
-    if(read_local(image+MOTION_WATCH_INDEX,&r->index,4) && read_local(ctrl+0x30,&slots,8) && slots &&
+    if(read_local(X4P(MOTION_WATCH_INDEX),&r->index,4) && read_local(ctrl+0x30,&slots,8) && slots &&
        read_local(slots,r->slot[0],0x60) && read_local(slots+0x1a0,r->slot[1],0x60)) r->flags|=2;
     /* hjs4j (10 Nov): a Steering ship's cur= parted in one step with every group of the digest equal before; cur= is the slot's
      * first 0x60 bytes, the rest of the 0x1a0 (velocities, accelerations, the step's own working values) had no row. */
@@ -527,7 +527,7 @@ static int motion_watch_read(const unsigned char *object,uint64_t saved,uint64_t
     motion_watch_path(agent,r);
     if(motion_watch_agent_ext(agent,r->agent_ext)) r->flags|=64;
     uint32_t index2=0;
-    if(read_local(image+MOTION_PATHING_INDEX2,&index2,4) && (r->index&~1u)==0 && (index2&~1u)==0 &&
+    if(read_local(X4P(MOTION_PATHING_INDEX2),&index2,4) && (r->index&~1u)==0 && (index2&~1u)==0 &&
        motion_fp_fields(agent+r->index*0x1a0u,r->fp) && motion_fp_fields(agent+index2*0x1a0u,r->fp+16) && motion_fp_fields(agent+0x340,r->fp+32))
         r->flags|=1024;
     unsigned char *formation=NULL,*slot=NULL,*leader=NULL,*leader_object=NULL;uint64_t leader_id=0;
@@ -580,8 +580,8 @@ static int motion_watch_frame(uint64_t tick) {
     if(!motion_watch_armed) return 1;
     if(!stats.active || GetCurrentThreadId()!=ui_thread || tick!=stats.issued) return 0;
     motion_zone_expire();
-    void *map=NULL;motion_watch_find_fn find=(motion_watch_find_fn)(void *)(image+0xced70);
-    if(!read_local(image+0x6cf1500,&map,8) || !map) {++motion_watch_misses;return 1;}
+    void *map=NULL;motion_watch_find_fn find=(motion_watch_find_fn)(void *)(X4P(0xced70));
+    if(!read_local(X4P(0x6cf1500),&map,8) || !map) {++motion_watch_misses;return 1;}
     for(unsigned i=0;i<motion_watch_count;i++) {
         if(motion_watch_member[i] && !motion_watch_saved[i]) continue; /* a free member slot */
         /* A created key (CREATED_BIT: a ship built in the session, j1-341's dock-bay ships) has no saved identity. */
@@ -719,7 +719,7 @@ static unsigned char *motion_order_stubs;
 static unsigned char motion_order_done[MOTION_ORDER_SITES];
 static int motion_order_installed;
 typedef void *(*motion_order_fn)(void *,uint64_t,void *,uint64_t);
-static int32_t motion_order_rel(unsigned site,const void *target) {return (int32_t)((intptr_t)target-(intptr_t)(image+site+5));}
+static int32_t motion_order_rel(unsigned site,const void *target) {return (int32_t)((intptr_t)target-(intptr_t)(X4P(site)+5));}
 /* The first `want` image return addresses from `skip` frames up (our own frames are not in the image). */
 static void motion_chain(unsigned skip,uint32_t *chain,unsigned want) {
     for(unsigned k=0;k<want;k++) chain[k]=0xffffffffu;
@@ -742,7 +742,7 @@ static void motion_order_note(unsigned site,uint64_t runtime,const unsigned char
     InterlockedExchange64(&r->ready,index+1);
 }
 #define MOTION_ORDER_STUB(i) static void *motion_order_stub##i(void *m,uint64_t id,void *point,uint64_t a4) { \
-    motion_order_note(i,id,point);return ((motion_order_fn)(void *)(image+MOTION_ORDER_QUEUE))(m,id,point,a4);}
+    motion_order_note(i,id,point);return ((motion_order_fn)(void *)(X4P(MOTION_ORDER_QUEUE)))(m,id,point,a4);}
 MOTION_ORDER_STUB(0) MOTION_ORDER_STUB(1) MOTION_ORDER_STUB(2) MOTION_ORDER_STUB(3)
 static void *motion_order_targets(unsigned i) {
     void *t[MOTION_ORDER_SITES]={(void*)motion_order_stub0,(void*)motion_order_stub1,(void*)motion_order_stub2,(void*)motion_order_stub3};
@@ -750,21 +750,21 @@ static void *motion_order_targets(unsigned i) {
 }
 /* 0 original, 1 ours, -1 anything else. */
 static int motion_order_state(unsigned i) {
-    unsigned char now[5];if(!read_local(image+motion_order_sites[i],now,5) || now[0]!=0xe8) return -1;
+    unsigned char now[5];if(!read_local(X4P(motion_order_sites[i]),now,5) || now[0]!=0xe8) return -1;
     int32_t d;memcpy(&d,now+1,4);
-    if(d==motion_order_rel(motion_order_sites[i],image+MOTION_ORDER_QUEUE)) return 0;
+    if(d==motion_order_rel(motion_order_sites[i],X4P(MOTION_ORDER_QUEUE))) return 0;
     if(motion_order_stubs && d==motion_order_rel(motion_order_sites[i],motion_order_stubs+0x20u*i)) return 1;
     return -1;
 }
 static int motion_order_pins(void) {
     static unsigned char copy[0x620];
-    if(!read_local(image+0x6e0810,copy,0x620)) return 0;
+    if(!read_local(X4P(0x6e0810),copy,0x620)) return 0;
     for(unsigned i=0;i<MOTION_ORDER_SITES;i++) {
         if(motion_order_state(i)<0) return 0;
-        int32_t d=motion_order_rel(motion_order_sites[i],image+MOTION_ORDER_QUEUE);memcpy(copy+(motion_order_sites[i]-0x6e0810u)+1,&d,4);
+        int32_t d=motion_order_rel(motion_order_sites[i],X4P(MOTION_ORDER_QUEUE));memcpy(copy+(motion_order_sites[i]-0x6e0810u)+1,&d,4);
     }
     return hash_ok(copy,0x620,"15ef878ad087578283c4beabb46ff411756f350beb9864d6097f72f9c6575997") &&
-           hash_ok(image+MOTION_ORDER_QUEUE,0x8e,"5b340dfed542b9b2deed1aee352bfe20627adebd7d33ab4a8d1bd45c684d30c7");
+           hash_ok(X4P(MOTION_ORDER_QUEUE),0x8e,"5b340dfed542b9b2deed1aee352bfe20627adebd7d33ab4a8d1bd45c684d30c7");
 }
 /* Refresh rows (same key): the e8 calls of 0xea1e80(controller, slot, flag)
  * that no other module pins: 0xd8ddde (0xd8ddb0), 0xea1d9a
@@ -793,7 +793,7 @@ static int motion_refresh_watched(const unsigned char *nav) {
     return -1;
 }
 static uint64_t motion_refresh_call(unsigned site,void *nav,void *slot,uint64_t flag) {
-    motion_refresh_fn original=(motion_refresh_fn)(void *)(image+MOTION_REFRESH_FN);
+    motion_refresh_fn original=(motion_refresh_fn)(void *)(X4P(MOTION_REFRESH_FN));
     int w=motion_refresh_ring?motion_refresh_watched(nav):-1;
     if(w<0) return original(nav,slot,flag);
     unsigned char before[16]={0};motion_fp_fields(slot,before);
@@ -804,7 +804,7 @@ static uint64_t motion_refresh_call(unsigned site,void *nav,void *slot,uint64_t 
     r->ui=GetCurrentThreadId()==ui_thread;memcpy(r->before,before,16);memset(r->after,0,16);motion_fp_fields(slot,r->after);
     /* Which slot: 0 the read slot (index), 1 the written slot (index2), 2 the third copy, 3 other. */
     unsigned char *agent=NULL;uint32_t i1=0,i2=0;r->slot=3;
-    if(read_local((unsigned char*)nav+0x40,&agent,8) && agent && read_local(image+MOTION_WATCH_INDEX,&i1,4) && read_local(image+MOTION_PATHING_INDEX2,&i2,4))
+    if(read_local((unsigned char*)nav+0x40,&agent,8) && agent && read_local(X4P(MOTION_WATCH_INDEX),&i1,4) && read_local(X4P(MOTION_PATHING_INDEX2),&i2,4))
         r->slot=(unsigned char*)slot==agent+(size_t)i1*0x1a0u?0u:(unsigned char*)slot==agent+(size_t)i2*0x1a0u?1u:(unsigned char*)slot==agent+0x340?2u:3u;
     motion_chain(0,r->chain,4);
     InterlockedExchange64(&r->ready,index+1);
@@ -819,15 +819,15 @@ static void *motion_refresh_target(unsigned i) {
 static unsigned char *motion_refresh_stub(unsigned i);
 /* 0 original, 1 ours, -1 anything else. */
 static int motion_refresh_state(unsigned i) {
-    unsigned char now[5];if(!read_local(image+motion_refresh_sites[i],now,5) || now[0]!=0xe8) return -1;
+    unsigned char now[5];if(!read_local(X4P(motion_refresh_sites[i]),now,5) || now[0]!=0xe8) return -1;
     int32_t d;memcpy(&d,now+1,4);
-    if(d==motion_order_rel(motion_refresh_sites[i],image+MOTION_REFRESH_FN)) return 0;
+    if(d==motion_order_rel(motion_refresh_sites[i],X4P(MOTION_REFRESH_FN))) return 0;
     if(motion_order_stubs && d==motion_order_rel(motion_refresh_sites[i],motion_refresh_stub(i))) return 1;
     return -1;
 }
 static int motion_refresh_pins(void) {
     for(unsigned i=0;i<MOTION_REFRESH_SITES;i++) if(motion_refresh_state(i)<0) return 0;
-    return hash_ok(image+MOTION_REFRESH_FN,0x180,"f6f2e15839d1ef5ae54f0b72970bf8b07d656dc984a4dcbaf8529edcf66eb3ca");
+    return hash_ok(X4P(MOTION_REFRESH_FN),0x180,"f6f2e15839d1ef5ae54f0b72970bf8b07d656dc984a4dcbaf8529edcf66eb3ca");
 }
 static int motion_refresh_row(uint64_t index,char *out,size_t cap) {
     LONG64 count=InterlockedCompareExchange64(&motion_refresh_rows,0,0);int n;
@@ -844,7 +844,7 @@ static int motion_refresh_row(uint64_t index,char *out,size_t cap) {
     return n>0 && (size_t)n<cap?n:0;
 }
 static unsigned char *motion_order_page(void) {
-    uintptr_t at=(uintptr_t)(image+motion_order_sites[0])&~(uintptr_t)65535;
+    uintptr_t at=(uintptr_t)(X4P(motion_order_sites[0]))&~(uintptr_t)65535;
     for(uintptr_t distance=65536;distance<0x70000000;distance+=65536)
         for(int sign=-1;sign<=1;sign+=2) {
             uintptr_t candidate=sign<0?at-distance:at+distance;
@@ -852,10 +852,10 @@ static unsigned char *motion_order_page(void) {
             if(!p) continue;
             int fits=1;
             for(unsigned i=0;fits && i<MOTION_ORDER_SITES;i++) {
-                intptr_t d=(intptr_t)p-(intptr_t)(image+motion_order_sites[i]+5);fits=d>INT32_MIN+0x1000 && d<INT32_MAX-0x1000;
+                intptr_t d=(intptr_t)p-(intptr_t)(X4P(motion_order_sites[i])+5);fits=d>INT32_MIN+0x1000 && d<INT32_MAX-0x1000;
             }
             for(unsigned i=0;fits && i<MOTION_REFRESH_SITES;i++) {
-                intptr_t d=(intptr_t)p-(intptr_t)(image+motion_refresh_sites[i]+5);fits=d>INT32_MIN+0x1000 && d<INT32_MAX-0x1000;
+                intptr_t d=(intptr_t)p-(intptr_t)(X4P(motion_refresh_sites[i])+5);fits=d>INT32_MIN+0x1000 && d<INT32_MAX-0x1000;
             }
             if(fits) return p;
             VirtualFree(p,0,MEM_RELEASE);
@@ -900,7 +900,7 @@ static void motion_target_note(void *model,const void *transform,uint64_t ref,vo
 }
 static void motion_target_set(void *model,const void *transform,uint64_t ref,void *flag) {
     motion_target_note(model,transform,ref,flag);
-    ((motion_target_fn)(void *)(image+MOTION_TARGET_SET))(model,transform,ref,flag);
+    ((motion_target_fn)(void *)(X4P(MOTION_TARGET_SET)))(model,transform,ref,flag);
 }
 /* Event rows (same key): the boost and travel mode events of watched ships.
  * Each event class's Dispatch (vtable slot 2: event, target, sender, time)
@@ -943,7 +943,7 @@ static void motion_event_note(unsigned kind,const unsigned char *event,const uns
     InterlockedExchange64(&r->ready,index+1);
 }
 #define MOTION_EVENT_FORWARD(i) static uint64_t motion_event_forward##i(void *event,void *target,void *sender,double time) { \
-    motion_event_note(i,event,target,time);return ((motion_event_fn)(void *)(image+motion_event_kinds[i].dispatch))(event,target,sender,time);}
+    motion_event_note(i,event,target,time);return ((motion_event_fn)(void *)(X4P(motion_event_kinds[i].dispatch)))(event,target,sender,time);}
 MOTION_EVENT_FORWARD(0) MOTION_EVENT_FORWARD(1) MOTION_EVENT_FORWARD(2) MOTION_EVENT_FORWARD(3)
 MOTION_EVENT_FORWARD(4) MOTION_EVENT_FORWARD(5) MOTION_EVENT_FORWARD(6) MOTION_EVENT_FORWARD(7)
 static void *motion_event_forwarder(unsigned i) {
@@ -952,18 +952,18 @@ static void *motion_event_forwarder(unsigned i) {
     return f[i];
 }
 static int motion_event_swap(unsigned i,void *expected,void *value) {
-    unsigned char *p=image+motion_event_kinds[i].vtable+0x10;DWORD old,ignored;
+    unsigned char *p=X4P(motion_event_kinds[i].vtable)+0x10;DWORD old,ignored;
     if(!VirtualProtect(p,8,PAGE_READWRITE,&old)) return 0;
     void *actual=InterlockedCompareExchangePointer((void*volatile*)p,value,expected);
     VirtualProtect(p,8,old,&ignored);return actual==expected;
 }
 static int motion_event_pins(void) {
-    for(unsigned i=0;i<MOTION_EVENT_KINDS;i++) if(!hash_ok(image+motion_event_kinds[i].dispatch,motion_event_kinds[i].size,motion_event_kinds[i].sha)) return 0;
+    for(unsigned i=0;i<MOTION_EVENT_KINDS;i++) if(!hash_ok(X4P(motion_event_kinds[i].dispatch),motion_event_kinds[i].size,motion_event_kinds[i].sha)) return 0;
     return 1;
 }
 static int motion_event_owned(void) {
     for(unsigned i=0;i<MOTION_EVENT_KINDS;i++)
-        if((motion_event_swapped&(1u<<i)) && *(void**)(image+motion_event_kinds[i].vtable+0x10)!=motion_event_forwarder(i)) return 0;
+        if((motion_event_swapped&(1u<<i)) && *(void**)(X4P(motion_event_kinds[i].vtable)+0x10)!=motion_event_forwarder(i)) return 0;
     return 1;
 }
 static int motion_event_row(uint64_t index,char *out,size_t cap) {
@@ -979,17 +979,17 @@ static int motion_event_row(uint64_t index,char *out,size_t cap) {
     return n>0 && (size_t)n<cap?n:0;
 }
 static int motion_target_swap(unsigned i,void *expected,void *value) {
-    unsigned char *p=image+motion_target_entries[i];DWORD old,ignored;
+    unsigned char *p=X4P(motion_target_entries[i]);DWORD old,ignored;
     if(!VirtualProtect(p,8,PAGE_READWRITE,&old)) return 0;
     void *actual=InterlockedCompareExchangePointer((void*volatile*)p,value,expected);
     VirtualProtect(p,8,old,&ignored);return actual==expected;
 }
 static int motion_target_pins(void) {
-    return hash_ok(image+MOTION_TARGET_SET,0x31,"0d2c642e7809f6d293ce4b5bcaee47a8443e49fb4ab7c644df2b8f0a0f475e73");
+    return hash_ok(X4P(MOTION_TARGET_SET),0x31,"0d2c642e7809f6d293ce4b5bcaee47a8443e49fb4ab7c644df2b8f0a0f475e73");
 }
 static int motion_target_owned(void) {
     for(unsigned i=0;i<MOTION_TARGET_ENTRIES;i++)
-        if((motion_target_swapped&(1u<<i)) && *(void**)(image+motion_target_entries[i])!=(void*)motion_target_set) return 0;
+        if((motion_target_swapped&(1u<<i)) && *(void**)(X4P(motion_target_entries[i]))!=(void*)motion_target_set) return 0;
     return 1;
 }
 static void motion_order_restore(void);
@@ -999,9 +999,9 @@ static int motion_order_arm(void) {
     if(!motion_watch_armed || stats.issued || GetCurrentThreadId()!=ui_thread || !motion_order_pins() || !motion_target_pins() || !motion_event_pins() ||
        !motion_refresh_pins()) return 0;
     for(unsigned i=0;i<MOTION_REFRESH_SITES;i++) if(motion_refresh_state(i)!=0) return 0;
-    for(unsigned i=0;i<MOTION_EVENT_KINDS;i++) if(*(void**)(image+motion_event_kinds[i].vtable+0x10)!=(void*)(image+motion_event_kinds[i].dispatch)) return 0;
+    for(unsigned i=0;i<MOTION_EVENT_KINDS;i++) if(*(void**)(X4P(motion_event_kinds[i].vtable)+0x10)!=(void*)(X4P(motion_event_kinds[i].dispatch))) return 0;
     for(unsigned i=0;i<MOTION_ORDER_SITES;i++) if(motion_order_state(i)!=0) return 0;
-    for(unsigned i=0;i<MOTION_TARGET_ENTRIES;i++) if(*(void**)(image+motion_target_entries[i])!=(void*)(image+MOTION_TARGET_SET)) return 0;
+    for(unsigned i=0;i<MOTION_TARGET_ENTRIES;i++) if(*(void**)(X4P(motion_target_entries[i]))!=(void*)(X4P(MOTION_TARGET_SET))) return 0;
     if(!motion_order_ring) motion_order_ring=VirtualAlloc(NULL,sizeof(motion_order_row_t)*MOTION_ORDER_RING,MEM_COMMIT|MEM_RESERVE,PAGE_READWRITE);
     if(!motion_target_ring) motion_target_ring=VirtualAlloc(NULL,sizeof(motion_target_row_t)*MOTION_TARGET_RING,MEM_COMMIT|MEM_RESERVE,PAGE_READWRITE);
     if(!motion_event_ring) motion_event_ring=VirtualAlloc(NULL,sizeof(motion_event_row_t)*MOTION_EVENT_RING,MEM_COMMIT|MEM_RESERVE,PAGE_READWRITE);
@@ -1020,35 +1020,35 @@ static int motion_order_arm(void) {
     if(!VirtualProtect(motion_order_stubs,0x1000,PAGE_EXECUTE_READ,&ignored)) return 0;
     FlushInstructionCache(GetCurrentProcess(),motion_order_stubs,0x1000);
     for(unsigned i=0;i<MOTION_ORDER_SITES;i++) {
-        if(!motion_order_cas(motion_order_sites[i],motion_order_rel(motion_order_sites[i],image+MOTION_ORDER_QUEUE),
+        if(!motion_order_cas(motion_order_sites[i],motion_order_rel(motion_order_sites[i],X4P(MOTION_ORDER_QUEUE)),
                              motion_order_rel(motion_order_sites[i],motion_order_stubs+0x20u*i))) {
             for(unsigned j=0;j<i;j++) if(motion_order_done[j] && motion_order_cas(motion_order_sites[j],motion_order_rel(motion_order_sites[j],motion_order_stubs+0x20u*j),
-                motion_order_rel(motion_order_sites[j],image+MOTION_ORDER_QUEUE))) motion_order_done[j]=0;
+                motion_order_rel(motion_order_sites[j],X4P(MOTION_ORDER_QUEUE)))) motion_order_done[j]=0;
             return 0;
         }
         motion_order_done[i]=1;
     }
     for(unsigned i=0;i<MOTION_TARGET_ENTRIES;i++) {
-        if(!motion_target_swap(i,image+MOTION_TARGET_SET,(void*)motion_target_set)) {
-            for(unsigned j=0;j<i;j++) if(motion_target_swap(j,(void*)motion_target_set,image+MOTION_TARGET_SET)) motion_target_swapped&=~(1u<<j);
+        if(!motion_target_swap(i,X4P(MOTION_TARGET_SET),(void*)motion_target_set)) {
+            for(unsigned j=0;j<i;j++) if(motion_target_swap(j,(void*)motion_target_set,X4P(MOTION_TARGET_SET))) motion_target_swapped&=~(1u<<j);
             for(unsigned j=0;j<MOTION_ORDER_SITES;j++) if(motion_order_done[j] && motion_order_cas(motion_order_sites[j],motion_order_rel(motion_order_sites[j],motion_order_stubs+0x20u*j),
-                motion_order_rel(motion_order_sites[j],image+MOTION_ORDER_QUEUE))) motion_order_done[j]=0;
+                motion_order_rel(motion_order_sites[j],X4P(MOTION_ORDER_QUEUE)))) motion_order_done[j]=0;
             return 0;
         }
         motion_target_swapped|=1u<<i;
     }
     for(unsigned i=0;i<MOTION_EVENT_KINDS;i++) {
-        if(!motion_event_swap(i,image+motion_event_kinds[i].dispatch,motion_event_forwarder(i))) {
-            for(unsigned j=0;j<i;j++) if(motion_event_swap(j,motion_event_forwarder(j),image+motion_event_kinds[j].dispatch)) motion_event_swapped&=~(1u<<j);
-            for(unsigned j=0;j<MOTION_TARGET_ENTRIES;j++) if((motion_target_swapped&(1u<<j)) && motion_target_swap(j,(void*)motion_target_set,image+MOTION_TARGET_SET)) motion_target_swapped&=~(1u<<j);
+        if(!motion_event_swap(i,X4P(motion_event_kinds[i].dispatch),motion_event_forwarder(i))) {
+            for(unsigned j=0;j<i;j++) if(motion_event_swap(j,motion_event_forwarder(j),X4P(motion_event_kinds[j].dispatch))) motion_event_swapped&=~(1u<<j);
+            for(unsigned j=0;j<MOTION_TARGET_ENTRIES;j++) if((motion_target_swapped&(1u<<j)) && motion_target_swap(j,(void*)motion_target_set,X4P(MOTION_TARGET_SET))) motion_target_swapped&=~(1u<<j);
             for(unsigned j=0;j<MOTION_ORDER_SITES;j++) if(motion_order_done[j] && motion_order_cas(motion_order_sites[j],motion_order_rel(motion_order_sites[j],motion_order_stubs+0x20u*j),
-                motion_order_rel(motion_order_sites[j],image+MOTION_ORDER_QUEUE))) motion_order_done[j]=0;
+                motion_order_rel(motion_order_sites[j],X4P(MOTION_ORDER_QUEUE)))) motion_order_done[j]=0;
             return 0;
         }
         motion_event_swapped|=1u<<i;
     }
     for(unsigned i=0;i<MOTION_REFRESH_SITES;i++) {
-        if(!motion_order_cas(motion_refresh_sites[i],motion_order_rel(motion_refresh_sites[i],image+MOTION_REFRESH_FN),
+        if(!motion_order_cas(motion_refresh_sites[i],motion_order_rel(motion_refresh_sites[i],X4P(MOTION_REFRESH_FN)),
                              motion_order_rel(motion_refresh_sites[i],motion_refresh_stub(i)))) {motion_order_restore();return 0;}
         motion_refresh_done[i]=1;
     }
@@ -1136,10 +1136,10 @@ static void motion_door_note(unsigned site,const unsigned char *entry,unsigned c
     InterlockedExchange64(&r->ready,index+1);
 }
 static unsigned char motion_door_check0(void *a,void *entry) {
-    unsigned char result=((motion_door_check_fn)(void *)(image+MOTION_DOOR_CHECK))(a,entry);motion_door_note(0,(const unsigned char*)entry,result);return result;
+    unsigned char result=((motion_door_check_fn)(void *)(X4P(MOTION_DOOR_CHECK)))(a,entry);motion_door_note(0,(const unsigned char*)entry,result);return result;
 }
 static unsigned char motion_door_check1(void *a,void *entry) {
-    unsigned char result=((motion_door_check_fn)(void *)(image+MOTION_DOOR_CHECK))(a,entry);motion_door_note(1,(const unsigned char*)entry,result);return result;
+    unsigned char result=((motion_door_check_fn)(void *)(X4P(MOTION_DOOR_CHECK)))(a,entry);motion_door_note(1,(const unsigned char*)entry,result);return result;
 }
 /* The listener's animation callbacks: kind 1 started (slot 570), 2 finished (569; the original deletes the listener). */
 static void motion_door_listener_note(unsigned kind,const unsigned char *listener) {
@@ -1151,10 +1151,10 @@ static void motion_door_listener_note(unsigned kind,const unsigned char *listene
     InterlockedExchange64(&r->ready,index+1);
 }
 static void motion_door_started(void *listener) {
-    motion_door_listener_note(1,(const unsigned char*)listener);((motion_door_listener_fn)(void *)(image+MOTION_DOOR_STARTED))(listener);
+    motion_door_listener_note(1,(const unsigned char*)listener);((motion_door_listener_fn)(void *)(X4P(MOTION_DOOR_STARTED)))(listener);
 }
 static void motion_door_finished(void *listener) {
-    motion_door_listener_note(2,(const unsigned char*)listener);((motion_door_listener_fn)(void *)(image+MOTION_DOOR_FINISHED))(listener);
+    motion_door_listener_note(2,(const unsigned char*)listener);((motion_door_listener_fn)(void *)(X4P(MOTION_DOOR_FINISHED)))(listener);
 }
 static void *motion_door_target(unsigned i) {return i?(void*)motion_door_check1:(void*)motion_door_check0;}
 static unsigned char *motion_door_stub(unsigned i) {return motion_door_stubs+0x20u*i;}
@@ -1162,38 +1162,38 @@ static void *const motion_door_forwarders[2]={(void*)motion_door_finished,(void*
 static const unsigned motion_door_slots[2]={569u,570u},motion_door_natives[2]={MOTION_DOOR_FINISHED,MOTION_DOOR_STARTED};
 /* 0 original, 1 ours, -1 anything else. */
 static int motion_door_state(unsigned i) {
-    unsigned char now[5];if(!read_local(image+motion_door_sites[i],now,5) || now[0]!=0xe8) return -1;
+    unsigned char now[5];if(!read_local(X4P(motion_door_sites[i]),now,5) || now[0]!=0xe8) return -1;
     int32_t d;memcpy(&d,now+1,4);
-    if(d==motion_order_rel(motion_door_sites[i],image+MOTION_DOOR_CHECK)) return 0;
+    if(d==motion_order_rel(motion_door_sites[i],X4P(MOTION_DOOR_CHECK))) return 0;
     if(motion_door_stubs && d==motion_order_rel(motion_door_sites[i],motion_door_stub(i))) return 1;
     return -1;
 }
 static int motion_door_pins(void) {
     for(unsigned i=0;i<MOTION_DOOR_SITES;i++) if(motion_door_state(i)<0) return 0;
-    return hash_ok(image+MOTION_DOOR_CHECK,0x16c,"164bf9200e717d74a35c9b46bc6cc6d32ab785fdaf9f6f70d64b7ddef610d08e") &&
-           hash_ok(image+MOTION_DOOR_STARTED,0x14d,"55fa984a390574b236272f9b5bf8baf9ac6c39f79ad5d0256cb2c04a9563dd3d");
+    return hash_ok(X4P(MOTION_DOOR_CHECK),0x16c,"164bf9200e717d74a35c9b46bc6cc6d32ab785fdaf9f6f70d64b7ddef610d08e") &&
+           hash_ok(X4P(MOTION_DOOR_STARTED),0x14d,"55fa984a390574b236272f9b5bf8baf9ac6c39f79ad5d0256cb2c04a9563dd3d");
 }
 static int motion_door_swap(unsigned i,void *expected,void *value) {
-    unsigned char *p=image+MOTION_DOOR_VTABLE+motion_door_slots[i]*8u;DWORD old,ignored;
+    unsigned char *p=X4P(MOTION_DOOR_VTABLE)+motion_door_slots[i]*8u;DWORD old,ignored;
     if(!VirtualProtect(p,8,PAGE_READWRITE,&old)) return 0;
     void *actual=InterlockedCompareExchangePointer((void*volatile*)p,value,expected);
     VirtualProtect(p,8,old,&ignored);return actual==expected;
 }
 static int motion_door_owned(void) {
     for(unsigned i=0;i<MOTION_DOOR_SITES;i++) if(motion_door_done[i] && motion_door_state(i)!=1) return 0;
-    for(unsigned i=0;i<2;i++) if((motion_door_swapped&(1u<<i)) && *(void**)(image+MOTION_DOOR_VTABLE+motion_door_slots[i]*8u)!=motion_door_forwarders[i]) return 0;
+    for(unsigned i=0;i<2;i++) if((motion_door_swapped&(1u<<i)) && *(void**)(X4P(MOTION_DOOR_VTABLE)+motion_door_slots[i]*8u)!=motion_door_forwarders[i]) return 0;
     return 1;
 }
 static void motion_door_restore(void) {
     for(unsigned i=0;i<MOTION_DOOR_SITES;i++) if(motion_door_done[i] && motion_door_state(i)==1 &&
         motion_order_cas(motion_door_sites[i],motion_order_rel(motion_door_sites[i],motion_door_stub(i)),
-                         motion_order_rel(motion_door_sites[i],image+MOTION_DOOR_CHECK))) motion_door_done[i]=0;
+                         motion_order_rel(motion_door_sites[i],X4P(MOTION_DOOR_CHECK)))) motion_door_done[i]=0;
     for(unsigned i=0;i<2;i++)
-        if((motion_door_swapped&(1u<<i)) && motion_door_swap(i,motion_door_forwarders[i],image+motion_door_natives[i])) motion_door_swapped&=~(1u<<i);
+        if((motion_door_swapped&(1u<<i)) && motion_door_swap(i,motion_door_forwarders[i],X4P(motion_door_natives[i]))) motion_door_swapped&=~(1u<<i);
 }
 /* A stub page within rel32 reach of both calls. */
 static unsigned char *motion_door_page(void) {
-    uintptr_t at=(uintptr_t)(image+motion_door_sites[0])&~(uintptr_t)65535;
+    uintptr_t at=(uintptr_t)(X4P(motion_door_sites[0]))&~(uintptr_t)65535;
     for(uintptr_t distance=65536;distance<0x70000000;distance+=65536)
         for(int sign=-1;sign<=1;sign+=2) {
             uintptr_t candidate=sign<0?at-distance:at+distance;
@@ -1201,7 +1201,7 @@ static unsigned char *motion_door_page(void) {
             if(!p) continue;
             int fits=1;
             for(unsigned i=0;fits && i<MOTION_DOOR_SITES;i++) {
-                intptr_t d=(intptr_t)p-(intptr_t)(image+motion_door_sites[i]+5);fits=d>INT32_MIN+0x1000 && d<INT32_MAX-0x1000;
+                intptr_t d=(intptr_t)p-(intptr_t)(X4P(motion_door_sites[i])+5);fits=d>INT32_MIN+0x1000 && d<INT32_MAX-0x1000;
             }
             if(fits) return p;
             VirtualFree(p,0,MEM_RELEASE);
@@ -1213,7 +1213,7 @@ static int motion_door_arm(void) {
     if(motion_door_armed) return 1;
     if(!motion_watch_armed || stats.issued || GetCurrentThreadId()!=ui_thread || !motion_door_pins()) return 0;
     for(unsigned i=0;i<MOTION_DOOR_SITES;i++) if(motion_door_state(i)!=0) return 0;
-    for(unsigned i=0;i<2;i++) if(*(void**)(image+MOTION_DOOR_VTABLE+motion_door_slots[i]*8u)!=(void*)(image+motion_door_natives[i])) return 0;
+    for(unsigned i=0;i<2;i++) if(*(void**)(X4P(MOTION_DOOR_VTABLE)+motion_door_slots[i]*8u)!=(void*)(X4P(motion_door_natives[i]))) return 0;
     if(!motion_door_ring) motion_door_ring=VirtualAlloc(NULL,sizeof(motion_door_row_t)*MOTION_DOOR_RING,MEM_COMMIT|MEM_RESERVE,PAGE_READWRITE);
     if(!motion_door_stubs) motion_door_stubs=motion_door_page();
     if(!motion_door_ring || !motion_door_stubs) return 0;
@@ -1225,11 +1225,11 @@ static int motion_door_arm(void) {
     if(!VirtualProtect(motion_door_stubs,0x1000,PAGE_EXECUTE_READ,&ignored)) return 0;
     FlushInstructionCache(GetCurrentProcess(),motion_door_stubs,0x1000);
     for(unsigned i=0;i<2;i++) {
-        if(!motion_door_swap(i,image+motion_door_natives[i],motion_door_forwarders[i])) {motion_door_restore();return 0;}
+        if(!motion_door_swap(i,X4P(motion_door_natives[i]),motion_door_forwarders[i])) {motion_door_restore();return 0;}
         motion_door_swapped|=1u<<i;
     }
     for(unsigned i=0;i<MOTION_DOOR_SITES;i++) {
-        if(!motion_order_cas(motion_door_sites[i],motion_order_rel(motion_door_sites[i],image+MOTION_DOOR_CHECK),
+        if(!motion_order_cas(motion_door_sites[i],motion_order_rel(motion_door_sites[i],X4P(MOTION_DOOR_CHECK)),
                              motion_order_rel(motion_door_sites[i],motion_door_stub(i)))) {motion_door_restore();return 0;}
         motion_door_done[i]=1;
     }
@@ -1471,14 +1471,14 @@ static void motion_order_restore(void) {
     motion_door_restore();
     for(unsigned i=0;i<MOTION_ORDER_SITES;i++) if(motion_order_done[i] && motion_order_state(i)==1 &&
         motion_order_cas(motion_order_sites[i],motion_order_rel(motion_order_sites[i],motion_order_stubs+0x20u*i),
-                         motion_order_rel(motion_order_sites[i],image+MOTION_ORDER_QUEUE))) motion_order_done[i]=0;
+                         motion_order_rel(motion_order_sites[i],X4P(MOTION_ORDER_QUEUE)))) motion_order_done[i]=0;
     for(unsigned i=0;i<MOTION_TARGET_ENTRIES;i++)
-        if((motion_target_swapped&(1u<<i)) && motion_target_swap(i,(void*)motion_target_set,image+MOTION_TARGET_SET)) motion_target_swapped&=~(1u<<i);
+        if((motion_target_swapped&(1u<<i)) && motion_target_swap(i,(void*)motion_target_set,X4P(MOTION_TARGET_SET))) motion_target_swapped&=~(1u<<i);
     for(unsigned i=0;i<MOTION_EVENT_KINDS;i++)
-        if((motion_event_swapped&(1u<<i)) && motion_event_swap(i,motion_event_forwarder(i),image+motion_event_kinds[i].dispatch)) motion_event_swapped&=~(1u<<i);
+        if((motion_event_swapped&(1u<<i)) && motion_event_swap(i,motion_event_forwarder(i),X4P(motion_event_kinds[i].dispatch))) motion_event_swapped&=~(1u<<i);
     for(unsigned i=0;i<MOTION_REFRESH_SITES;i++) if(motion_refresh_done[i] && motion_refresh_state(i)==1 &&
         motion_order_cas(motion_refresh_sites[i],motion_order_rel(motion_refresh_sites[i],motion_refresh_stub(i)),
-                         motion_order_rel(motion_refresh_sites[i],image+MOTION_REFRESH_FN))) motion_refresh_done[i]=0;
+                         motion_order_rel(motion_refresh_sites[i],X4P(MOTION_REFRESH_FN)))) motion_refresh_done[i]=0;
     int any=motion_target_swapped!=0 || motion_event_swapped!=0;for(unsigned i=0;i<MOTION_ORDER_SITES;i++) any|=motion_order_done[i];
     for(unsigned i=0;i<MOTION_REFRESH_SITES;i++) any|=motion_refresh_done[i];
     if(!any) motion_order_installed=0;

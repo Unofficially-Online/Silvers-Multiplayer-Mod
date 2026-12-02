@@ -388,7 +388,7 @@ static void test_pilot_foot_slots_block(unsigned char *region,unsigned char *inp
     }
     /* stop+1: the call site back before the seats go; the walking seat leaves with its pointers only. */
     {   assert(pfslot_pass(41) && !pfslot_hook_installed && region[PFSLOT_CALL_SITE]==0xe8 && !strcmp(pfslot_stage,"released") && !f->walking);
-        {int32_t rel;memcpy(&rel,region+PFSLOT_CALL_SITE+1,4);assert(PFSLOT_CALL_SITE+5u+(unsigned)rel==PFSLOT_FPC_UPDATE);}
+        {int32_t rel;memcpy(&rel,region+PFSLOT_CALL_SITE+1,4);assert(X4REL(PFSLOT_CALL_SITE+5u,rel)==PFSLOT_FPC_UPDATE);}
         assert(pslot_release(2) && !s->seated && !s->walking && !*(void**)(p2+0x70) && test_pslot_singleton()==p1);}
     /* Bodies (the crash fix): connected while everyone sits; slot 1's GET_UP replayed (leaving) parks them in that pass,
      * before X4 stands it up; they come back PFBODY_SETTLE ticks after it sat down; slot 2's GET_UP of the tick parks too. */

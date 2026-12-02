@@ -210,7 +210,7 @@ static int peye_update(const pslot_slot *s) {
     /* Slot 1 walks inside its own ship: its parent is still the cockpit room, but it holds no control position, so there is
      * no seat of its own to compare with (716e20 writes the position none; a run of 12 Nov: slot 2 sat down while slot 1
      * stood in its cockpit, skip:no_seat, client 2's eye left where it was). Slot k's seat alone, as for a station room. */
-    {int none=0;if(pfoot_armed && pnat_base && read_local(pnat_base+PEYE_POSITION_NONE,&none,4) && pos1==none) return peye_update_seat(s,room1);}
+    {int none=0;if(pfoot_armed && pnat_base && read_local(X4B(pnat_base,PEYE_POSITION_NONE),&none,4) && pos1==none) return peye_update_seat(s,room1);}
     memset(peye_key,0,sizeof(peye_key));
     uint64_t word=0,*rng=pres_rng_hold(&word);unsigned char found1=0,foundk=0;int fault=0;
     peye_identity(a);peye_identity(b);
@@ -257,7 +257,7 @@ static void peye_enter(unsigned char *p1,unsigned char *view,unsigned bank,const
         if(vt==(void*)peye_fpc_stock) {
             peye_ctl=ctl;
             if(InterlockedCompareExchangePointer((void*volatile*)ctl,&peye_vt[1],vt)==vt) peye_live=1;
-        } else if(vt!=(void*)&peye_vt[1]) {InterlockedIncrement64(&peye_other);peye_other_vtable=(unsigned)((uintptr_t)vt-(uintptr_t)image);}
+        } else if(vt!=(void*)&peye_vt[1]) {InterlockedIncrement64(&peye_other);peye_other_vtable=(unsigned)(X4R((uintptr_t)vt));}
     }
     /* Both poses or neither: the camera (live) and the HUD's anchor (published) must agree. */
     if(!peye_live) return;
@@ -325,7 +325,7 @@ static void peye_anchor_enter(unsigned char *p1,unsigned char *camera) {
     peye_anchor_published=0;
     if(!peye_published || !(peye_seat_mode || peye_walk_fpc) || !camera || !read_local(camera+PEYE_CAMERA_ANCHOR,&scene,8) || !scene ||
        !read_local(scene+PRES_PARENT,&parent,8) || parent!=p1 || !read_local(scene+PEYE_MOVEMENT,&ctl,8) || !ctl || !read_local(ctl,&vt,8) ||
-       vt!=(void*)(pnat_base+PEYE_UI_ANCHOR_VTABLE)) return;
+       vt!=(void*)(X4B(pnat_base,PEYE_UI_ANCHOR_VTABLE))) return;
     for(unsigned bank=0;bank<2;bank++) {
         unsigned char *volatile *at=(unsigned char *volatile*)(scene+PRES_VIEW_CACHE+bank*PRES_VIEW_STRIDE+PEYE_VIEW_BLOCK);
         unsigned char *published=*at;float pose[16];

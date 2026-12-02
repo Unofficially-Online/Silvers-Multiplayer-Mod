@@ -26,15 +26,15 @@ static void getup_test_reset(void) {
     /* Existing transition tests separately exercise emitter/CAS/unwind. This
      * owned fixture publishes its expected words for the action ownership guard. */
     for(unsigned i=0;i<3;i++) {
-        DWORD old,ignored;assert(VirtualProtect(image+transition_entries[i],8,PAGE_EXECUTE_READWRITE,&old));
-        transition_patched[i]=0x123400+i;memcpy(image+transition_entries[i],&transition_patched[i],8);
-        assert(VirtualProtect(image+transition_entries[i],8,old,&ignored));
+        DWORD old,ignored;assert(VirtualProtect(X4P(transition_entries[i]),8,PAGE_EXECUTE_READWRITE,&old));
+        transition_patched[i]=0x123400+i;memcpy(X4P(transition_entries[i]),&transition_patched[i],8);
+        assert(VirtualProtect(X4P(transition_entries[i]),8,old,&ignored));
     }
     if(getup_test_local) {
         path_installed=1;path_options=1;world_identity_installed=1;ai_installed=1;ai_full_layout_verified=1;
         ship_installed=nav_installed=agent_installed=flight_installed=spline_installed=1;
         world_trace_early=1;world_trace_watch_count=1;world_queue_enabled=1;world_queue_sites=7;
-        void *entry=*(void**)(image+SPLINE_ENTRY);assert(spline_swap(entry,(void*)spline_update));
+        void *entry=*(void**)(X4P(SPLINE_ENTRY));assert(spline_swap(entry,(void*)spline_update));
     }
     memset(secret,'a',32);secret[32]=0;
     if(getup_test_load_setup) return;
@@ -44,9 +44,9 @@ static void getup_test_reset(void) {
     for(int phase=1;phase<=2;phase++) {boot_phase=phase;assert(getup_configure_mode(getup_test_run,contract));assert(!memcmp(&pristine,&getup_ledger,sizeof(pristine)));}
     boot_phase=2;origin_import_capture(origin_test_player,*(uint64_t*)(origin_test_player+8),0x11e12);
     boot_phase=3;assert(origin_bind());origin_test_executable();origin_test_register_unwind();
-    origin_emit(image+0x1aba30,(void*)getup_test_public);FlushInstructionCache(GetCurrentProcess(),image+0x1aba30,32);
+    origin_emit(X4P(0x1aba30),(void*)getup_test_public);FlushInstructionCache(GetCurrentProcess(),X4P(0x1aba30),32);
     strcpy(inputs[0],"00000000");strcpy(inputs[1],"00000000");
-    for(unsigned i=1;i<30;i++) {stats.issued=i;stats.report_tick=i-1;assert(pgetup_batch(&getup_ledger,getup_test_run,1,i,inputs[0],inputs[1],getup_guard,NULL,(pgetup_original)(image+0x1aba30)));}
+    for(unsigned i=1;i<30;i++) {stats.issued=i;stats.report_tick=i-1;assert(pgetup_batch(&getup_ledger,getup_test_run,1,i,inputs[0],inputs[1],getup_guard,NULL,(pgetup_original)(X4P(0x1aba30))));}
     stats.issued=30;stats.report_tick=29;strcpy(inputs[0],"87010000");
 }
 static void getup_test_clean(void);
@@ -68,9 +68,9 @@ static void getup_test_attachment(void) {
     assert(!getup_configure("aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"));
     getup_test_clean();assert(!getup_configure(getup_test_run));
     getup_test_reset();origin_test_immediate=1;
-    assert(pgetup_batch(&getup_ledger,getup_test_run,1,30,inputs[0],inputs[1],getup_guard,NULL,(pgetup_original)(image+0x1aba30)));
+    assert(pgetup_batch(&getup_ledger,getup_test_run,1,30,inputs[0],inputs[1],getup_guard,NULL,(pgetup_original)(X4P(0x1aba30))));
     saved=getup_ledger;assert(getup_configure(getup_test_run) && !memcmp(&saved,&getup_ledger,sizeof(saved)));
-    assert(!pgetup_batch(&getup_ledger,getup_test_run,1,30,inputs[0],inputs[1],getup_guard,NULL,(pgetup_original)(image+0x1aba30)));
+    assert(!pgetup_batch(&getup_ledger,getup_test_run,1,30,inputs[0],inputs[1],getup_guard,NULL,(pgetup_original)(X4P(0x1aba30))));
     assert(getup_test_calls==1 && getup_ledger.calls==1 && getup_ledger.claimed==1 && getup_ledger.failures);
     assert(!getup_configure(getup_test_run));getup_test_clean();
 }
@@ -85,8 +85,8 @@ static void getup_test_extension_load(void) {
     transition_started=transition_saved_bound=0;
     strcpy(transition_saved_manifest,"2|00000000000ae79c/p/ship_arg_s_scout_01_a_macro/player");
     strcpy(initial_state_digest,"5577ce9dae4dc4e016c7bf5d9048fdcc83a06fac7b388bc2bd08afe47b908d75");
-    *(void**)(image+0x2c39488+0x198)=image+0xd8dd00;
-    uint64_t previous_patched=patched_word;memcpy(&patched_word,image+WORD_RVA,8);
+    *(void**)(X4P(0x2c39488)+0x198)=X4P(0xd8dd00);
+    uint64_t previous_patched=patched_word;memcpy(&patched_word,X4P(WORD_RVA),8);
     void (*previous_push)(lua_State*,double)=p_lua_pushnumber;p_lua_pushnumber=diag_lua_number;
     assert(transition_prebind_config(getup_test_run));
     assert(lua_load_requested(NULL)==1 && !diag_lua_result && !boot_phase);
@@ -128,19 +128,19 @@ static void getup_test_diagnostic_attachment(void) {
     int previous[sizeof(flags)/sizeof(flags[0])];for(unsigned i=0;i<sizeof(flags)/sizeof(flags[0]);i++) previous[i]=*flags[i];
     unsigned old_early=world_trace_early,old_count=world_trace_watch_count,old_enabled=world_queue_enabled,old_sites=world_queue_sites;
     unsigned old_verified=ai_full_layout_verified;uint64_t old_options=path_options;
-    void *old_spline_entry=*(void**)(image+SPLINE_ENTRY);
+    void *old_spline_entry=*(void**)(X4P(SPLINE_ENTRY));
     getup_test_local=1;getup_test_reset();pgetup_ledger saved=getup_ledger;
     assert(gd_enabled && getup_session.local_mode && getup_session.options==GD_OPTIONS);
     assert(!getup_configure(getup_test_run) && !getup_configure_mode(getup_test_run,"unknown"));
-    assert(spline_swap((void*)spline_update,image+SPLINE_UPDATE));
+    assert(spline_swap((void*)spline_update,X4P(SPLINE_UPDATE)));
     assert(!getup_configure_mode(getup_test_run,GD_CONTRACT) && !memcmp(&saved,&getup_ledger,sizeof(saved)));
-    assert(spline_swap(image+SPLINE_UPDATE,(void*)spline_update));
+    assert(spline_swap(X4P(SPLINE_UPDATE),(void*)spline_update));
     for(unsigned i=0;i<sizeof(flags)/sizeof(flags[0]);i++) {
         int value=*flags[i];*flags[i]=0;assert(!getup_configure_mode(getup_test_run,GD_CONTRACT));*flags[i]=value;
         assert(!memcmp(&saved,&getup_ledger,sizeof(saved)));
     }
     assert(getup_configure_mode(getup_test_run,GD_CONTRACT));origin_test_immediate=1;
-    assert(pgetup_batch(&getup_ledger,getup_test_run,1,30,inputs[0],inputs[1],getup_guard,NULL,(pgetup_original)(image+0x1aba30)));
+    assert(pgetup_batch(&getup_ledger,getup_test_run,1,30,inputs[0],inputs[1],getup_guard,NULL,(pgetup_original)(X4P(0x1aba30))));
     saved=getup_ledger;assert(getup_configure_mode(getup_test_run,GD_CONTRACT));
     assert(!getup_configure(getup_test_run) && !memcmp(&saved,&getup_ledger,sizeof(saved)) && getup_test_calls==1);
     origin_test_api_setup();assert(lua_player_getup_status(NULL)==1 && strstr(origin_test_text,"schema=2 contract=diagnostic-getup-1 native_clients=1 parity_checked=0"));
@@ -174,7 +174,7 @@ static void getup_test_prebind_action(void) {
         if(fault==7) transition_events[0].errors=32;
         if(fault==8) transition_events[0].tick=30;
         if(fault==9) transition_events[0].complete=0;
-        int accepted=pgetup_batch(&getup_ledger,getup_test_run,1,30,inputs[0],inputs[1],getup_guard,NULL,(pgetup_original)(image+0x1aba30));
+        int accepted=pgetup_batch(&getup_ledger,getup_test_run,1,30,inputs[0],inputs[1],getup_guard,NULL,(pgetup_original)(X4P(0x1aba30)));
         assert(accepted==(fault==0) && getup_test_calls==(fault==0) && getup_ledger.calls==(fault==0));
         if(!fault) {
             assert(transition_prebind.action_tick==30 && transition_prebind.action_clock==2 &&
@@ -189,7 +189,7 @@ static void getup_test_prebind_action(void) {
             transition_prebind.returned=transition_prebind.finalized=1;transition_open=transition_closing=0;
             transition_saved_tickets[0].state=3;transition_events[0].complete=1;transition_events[0].errors=0;transition_events[0].tick=1;
             assert(transition_prebind_action_check(30,0));
-            assert(!pgetup_batch(&getup_ledger,getup_test_run,1,30,inputs[0],inputs[1],getup_guard,NULL,(pgetup_original)(image+0x1aba30)));
+            assert(!pgetup_batch(&getup_ledger,getup_test_run,1,30,inputs[0],inputs[1],getup_guard,NULL,(pgetup_original)(X4P(0x1aba30))));
             assert(!getup_test_calls && !getup_ledger.calls && !transition_prebind.action_tick);
         }
         getup_test_clean();
@@ -228,11 +228,11 @@ static void test_getup_native(void) {
     }
     for(unsigned mode=0;mode<4;mode++) {
         getup_test_reset();origin_test_immediate=1;
-        assert(pgetup_batch(&getup_ledger,getup_test_run,1,30,inputs[0],inputs[1],getup_guard,NULL,(pgetup_original)(image+0x1aba30)));
+        assert(pgetup_batch(&getup_ledger,getup_test_run,1,30,inputs[0],inputs[1],getup_guard,NULL,(pgetup_original)(X4P(0x1aba30))));
         porigin_sample sample;transition_state state;unsigned phase;
         if(mode&1) assert(getup_view(&sample,&state,&phase) && phase==4);
         unsigned char *replacement=VirtualAlloc(NULL,4096,MEM_COMMIT|MEM_RESERVE,PAGE_READWRITE);assert(replacement);
-        memcpy(replacement,next_controller,4096);*(void**)replacement=image+((mode&2)?0x2c51158:0x2c39488);
+        memcpy(replacement,next_controller,4096);*(void**)replacement=X4P(((mode&2)?0x2c51158:0x2c39488));
         *(void**)(object+0x200)=replacement;agent[0xf79]=(mode&2)?0:1;
         stats.issued=32;stats.report_tick=31;strcpy(inputs[0],"00000000");
         assert(!getup_view(&sample,&state,&phase));assert(!getup_guard(NULL,32,0));
@@ -252,15 +252,15 @@ static void test_getup_native(void) {
         if(fault==6) pgetup_stop(&getup_ledger);
         if(fault==7) origin_ledger.count=1;
         if(fault==8) origin_ledger.count=2;
-        assert(!pgetup_batch(&getup_ledger,getup_test_run,1,30,"87010000","00000000",getup_guard,NULL,(pgetup_original)(image+0x1aba30)));
+        assert(!pgetup_batch(&getup_ledger,getup_test_run,1,30,"87010000","00000000",getup_guard,NULL,(pgetup_original)(X4P(0x1aba30))));
         assert(!getup_test_calls && !getup_ledger.calls);getup_test_clean();
     }
     getup_test_reset();getup_test_drop=1;
-    assert(pgetup_batch(&getup_ledger,getup_test_run,1,30,inputs[0],inputs[1],getup_guard,NULL,(pgetup_original)(image+0x1aba30)));
+    assert(pgetup_batch(&getup_ledger,getup_test_run,1,30,inputs[0],inputs[1],getup_guard,NULL,(pgetup_original)(X4P(0x1aba30))));
     porigin_sample sample;transition_state state;unsigned phase;
     assert(getup_ledger.accepted && getup_test_calls==1 && !getup_view(&sample,&state,&phase));getup_test_clean();
     getup_test_reset();origin_test_raise_post=1;unsigned caught=0;
-    __try {pgetup_batch(&getup_ledger,getup_test_run,1,30,inputs[0],inputs[1],getup_guard,NULL,(pgetup_original)(image+0x1aba30));}
+    __try {pgetup_batch(&getup_ledger,getup_test_run,1,30,inputs[0],inputs[1],getup_guard,NULL,(pgetup_original)(X4P(0x1aba30)));}
     __except(GetExceptionCode()==ORIGIN_TEST_EXCEPTION?EXCEPTION_EXECUTE_HANDLER:EXCEPTION_CONTINUE_SEARCH) {caught=1;}
     assert(caught && getup_test_calls==1 && getup_ledger.unwinds==1 && !getup_ledger.open && !getup_request_id() && !porigin_current);
     DWORD ignored;assert(VirtualProtect(origin_test_event,4096,PAGE_READWRITE,&ignored));getup_test_clean();

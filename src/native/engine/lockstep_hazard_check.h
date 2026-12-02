@@ -87,9 +87,9 @@ static const unsigned char hzc_post_original[6]={0x48,0x8b,0xd6,0x48,0x8b,0xcf};
 static unsigned char hzc_post_patched[6],hzc_click_original[5],hzc_click_patched[5];
 static int hzc_post_ours,hzc_click_ours;
 static int hzc_block_ok(void) {
-    if(!hzc_post_ours && !hzc_click_ours) return hash_ok(image+HZC_BLOCK,HZC_BLOCK_SIZE,HZC_BLOCK_SHA);
+    if(!hzc_post_ours && !hzc_click_ours) return hash_ok(X4P(HZC_BLOCK),HZC_BLOCK_SIZE,HZC_BLOCK_SHA);
     unsigned char copy[HZC_BLOCK_SIZE];
-    if(!read_local(image+HZC_BLOCK,copy,HZC_BLOCK_SIZE)) return 0;
+    if(!read_local(X4P(HZC_BLOCK),copy,HZC_BLOCK_SIZE)) return 0;
     unsigned char *const post=copy+(HZC_POST_MOVS-HZC_BLOCK),*const click=copy+(HZC_CLICK_CALL-HZC_BLOCK);
     if(hzc_post_ours && !memcmp(post,hzc_post_patched,sizeof(hzc_post_patched))) memcpy(post,hzc_post_original,sizeof(hzc_post_original));
     if(hzc_click_ours && !memcmp(click,hzc_click_patched,sizeof(hzc_click_patched))) memcpy(click,hzc_click_original,sizeof(hzc_click_original));
@@ -98,7 +98,7 @@ static int hzc_block_ok(void) {
 /* The player object whose Move runs now (the timer's wrapper, below; NULL between them): the click's wrapper asks. */
 static void *hzc_moving;
 static int hzc_pins(void) {
-    return hzc_block_ok() && hash_ok(image+HZC_INIT,HZC_INIT_SIZE,HZC_INIT_SHA) && hash_ok(image+HZC_CLOCK,HZC_CLOCK_SIZE,HZC_CLOCK_SHA);
+    return hzc_block_ok() && hash_ok(X4P(HZC_INIT),HZC_INIT_SIZE,HZC_INIT_SHA) && hash_ok(X4P(HZC_CLOCK),HZC_CLOCK_SIZE,HZC_CLOCK_SHA);
 }
 static unsigned hzc_hz(void) {return gate_tick_hz?gate_tick_hz:30u;}
 /* A check tick for this object: once a game second, once per object (index 0: no place, no once-rule). */
@@ -110,7 +110,7 @@ static void hzc_before(void *self,uint64_t tick,unsigned index) {
     ++hzc_calls;hzc_wrote=0;hzc_moving=self;
     unsigned char *p=(unsigned char*)self;double due=0,click=0,hold=0;
     if(!p || !read_local(p+HZC_DUE,&due,8) || !read_local(p+HZC_CLICK_DUE,&click,8) || !read_local(p+HZC_HOLD,&hold,8)) {++hzc_unreadable;return;}
-    const double real=(hzc_clock_override?hzc_clock_override:(hzc_clock_fn)(void*)(image+HZC_CLOCK))();
+    const double real=(hzc_clock_override?hzc_clock_override:(hzc_clock_fn)(void*)(X4P(HZC_CLOCK)))();
     if(!isfinite(real)) {++hzc_unreadable;return;}
     const int now=hzc_due(tick,index);
     if(tick) ++hzc_admitted;else ++hzc_blocked;

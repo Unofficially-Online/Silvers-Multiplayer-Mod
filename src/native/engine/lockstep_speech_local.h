@@ -157,6 +157,8 @@ static unsigned mpp_show_slot(void);      /* lockstep_mission_owners.h: the play
 #define SPL_PICK_STUB 0xa80u              /* on the slots' near page, after the undock events' (0xa40, 0xa60) */
 #define SPL_STARTED 256u
 static const unsigned char spl_pick_head[5]={0x48,0x8b,0x05,0xc9,0x3a};   /* mov rax,[rip+0x29f3ac9] (its first five bytes) */
+/* the running build's bytes (lockstep_builds.h X4EXPECT; the macro names the array inside itself) */
+#define spl_pick_head ((const unsigned char *)X4EXPECT(SPL_PICK,spl_pick_head,5))
 static unsigned char spl_pick_patched[5];
 static int spl_pick_installed;
 static volatile LONG64 spl_pick_hidden;
@@ -191,9 +193,9 @@ static void *spl_pick_in(unsigned char *begin,unsigned char *end,int filter) {
     return best;
 }
 static __attribute__((noinline)) void *spl_pick(void) {
-    return spl_pick_in(*(unsigned char **)(image+SPL_PICK_BEGIN),image+SPL_PICK_END,spl_armed && stats.active && GetCurrentThreadId()==ui_thread);
+    return spl_pick_in(*(unsigned char **)(X4P(SPL_PICK_BEGIN)),X4P(SPL_PICK_END),spl_armed && stats.active && GetCurrentThreadId()==ui_thread);
 }
-static int spl_pick_pins(const unsigned char *base) {return hash_ok(base+SPL_PICK,SPL_PICK_SIZE,SPL_PICK_SHA) && !memcmp(base+SPL_PICK,spl_pick_head,5);}
+static int spl_pick_pins(const unsigned char *base) {return hash_ok(X4B(base,SPL_PICK),SPL_PICK_SIZE,SPL_PICK_SHA) && !memcmp(X4B(base,SPL_PICK),spl_pick_head,5);}
 static void spl_pick_install(void) {
     DWORD old,ignored;
     if(spl_pick_installed || !pslot_page || !spl_pick_pins(image)) return;
@@ -201,7 +203,7 @@ static void spl_pick_install(void) {
     pview_abs_jump(pslot_page+SPL_PICK_STUB,(void*)spl_pick);
     if(!VirtualProtect(pslot_page,PVIEW_PAGE,PAGE_EXECUTE_READ,&ignored)) return;
     FlushInstructionCache(GetCurrentProcess(),pslot_page,PVIEW_PAGE);
-    const int32_t rel=(int32_t)((intptr_t)(pslot_page+SPL_PICK_STUB)-(intptr_t)(pnat_base+SPL_PICK+5));
+    const int32_t rel=(int32_t)((intptr_t)(pslot_page+SPL_PICK_STUB)-(intptr_t)(X4B(pnat_base,SPL_PICK)+5));
     spl_pick_patched[0]=0xe9;memcpy(spl_pick_patched+1,&rel,4);
     memset(spl_started,0,sizeof(spl_started));
     if(pview_cas(SPL_PICK,spl_pick_head,spl_pick_patched,5)) spl_pick_installed=1;
@@ -327,14 +329,14 @@ __attribute__((noinline)) static unsigned char spl_queue(void *data,void *lines,
 }
 static void spl_queue_install(void) {
     DWORD old,ignored;
-    if(spl_queue_installed || !pslot_page || !hash_ok(image+SPL_QUEUE,SPL_QUEUE_SIZE,SPL_QUEUE_SHA) || memcmp(pnat_base+SPL_QUEUE,spl_queue_head,5)) return;
+    if(spl_queue_installed || !pslot_page || !hash_ok(X4P(SPL_QUEUE),SPL_QUEUE_SIZE,SPL_QUEUE_SHA) || memcmp(X4B(pnat_base,SPL_QUEUE),spl_queue_head,5)) return;
     if(!VirtualProtect(pslot_page,PVIEW_PAGE,PAGE_READWRITE,&old)) return;
     pview_abs_jump(pslot_page+SPL_QUEUE_STUB,(void*)spl_queue);
     memcpy(pslot_page+SPL_QUEUE_TRAMPOLINE,spl_queue_head,5);
-    pview_abs_jump(pslot_page+SPL_QUEUE_TRAMPOLINE+5,pnat_base+SPL_QUEUE+5);
+    pview_abs_jump(pslot_page+SPL_QUEUE_TRAMPOLINE+5,X4B(pnat_base,SPL_QUEUE)+5);
     if(!VirtualProtect(pslot_page,PVIEW_PAGE,PAGE_EXECUTE_READ,&ignored)) return;
     FlushInstructionCache(GetCurrentProcess(),pslot_page,PVIEW_PAGE);
-    const int32_t rel=(int32_t)((intptr_t)(pslot_page+SPL_QUEUE_STUB)-(intptr_t)(pnat_base+SPL_QUEUE+5));
+    const int32_t rel=(int32_t)((intptr_t)(pslot_page+SPL_QUEUE_STUB)-(intptr_t)(X4B(pnat_base,SPL_QUEUE)+5));
     spl_queue_patched[0]=0xe9;memcpy(spl_queue_patched+1,&rel,4);
     if(pview_cas(SPL_QUEUE,spl_queue_head,spl_queue_patched,5)) spl_queue_installed=1;
 }
@@ -380,10 +382,10 @@ static int spl_cut_installed;
 static volatile LONG64 spl_cut_calls,spl_cut_ended,spl_cut_none,spl_cut_plain;
 static int spl_cut_pins(const unsigned char *base) {
     unsigned char next[SPL_CUT_NEXT_SIZE];
-    memcpy(next,base+SPL_CUT_NEXT,sizeof(next));
-    const int32_t rel=(int32_t)(SPL_CUT-(SPL_CUT_SITE+5u));
+    memcpy(next,X4B(base,SPL_CUT_NEXT),sizeof(next));
+    const int32_t rel=X4D(SPL_CUT,SPL_CUT_SITE+5u);
     next[SPL_CUT_SITE-SPL_CUT_NEXT]=0xe8;memcpy(next+(SPL_CUT_SITE-SPL_CUT_NEXT)+1,&rel,4);   /* X4's call, also while ours */
-    return hash_ok(base+SPL_CUT,SPL_CUT_SIZE,SPL_CUT_SHA) && hash_ok(base+SPL_CUT_WALK,SPL_CUT_WALK_SIZE,SPL_CUT_WALK_SHA) &&
+    return hash_ok(X4B(base,SPL_CUT),SPL_CUT_SIZE,SPL_CUT_SHA) && hash_ok(X4B(base,SPL_CUT_WALK),SPL_CUT_WALK_SIZE,SPL_CUT_WALK_SHA) &&
         hash_ok(next,sizeof(next),SPL_CUT_NEXT_SHA);
 }
 /* X4's acceptance in its walk (0x5620a1..0x5620d9). */
@@ -406,10 +408,10 @@ static void spl_cut_row(void *self,const void *first,const void *chosen,unsigned
     spl_rows[at].first=spl_data_speaker(first);spl_rows[at].chosen=spl_data_speaker(chosen);spl_rows[at].all=all;spl_rows[at].same=same;
 }
 static unsigned char spl_cut(void *first,int priority) {
-    const spl_cut_fn cut=spl_cut_original?spl_cut_original:(spl_cut_fn)(void*)(image+SPL_CUT);
+    const spl_cut_fn cut=spl_cut_original?spl_cut_original:(spl_cut_fn)(void*)(X4P(SPL_CUT));
     if(!spl_armed || !stats.active || GetCurrentThreadId()!=ui_thread || !spl_request_data) {InterlockedIncrement64(&spl_cut_plain);return cut(first,priority);}
     InterlockedIncrement64(&spl_cut_calls);
-    unsigned char *node=spl_cut_begin?spl_cut_begin:*(unsigned char **)(image+SPL_PICK_BEGIN),*const end=spl_cut_end?spl_cut_end:image+SPL_PICK_END;
+    unsigned char *node=spl_cut_begin?spl_cut_begin:*(unsigned char **)(X4P(SPL_PICK_BEGIN)),*const end=spl_cut_end?spl_cut_end:X4P(SPL_PICK_END);
     unsigned char *best=NULL;unsigned best_class=0,all=0,same=0;uint64_t best_key=0;
     for(unsigned guard=0;node && node!=end && guard<4096u;guard++,node=spl_set_next(node)) {
         unsigned char *const sd=*(unsigned char **)(node+0x20);
@@ -457,7 +459,7 @@ static const unsigned char spl_first_head[5]={0x41,0x83,0xfa,0x07,0x74};
 static unsigned char spl_first_patched[5];
 static int spl_first_installed;
 static volatile LONG64 spl_first_same_n,spl_first_other,spl_first_plain;
-static int spl_first_pins(const unsigned char *base) {return hash_ok(base+SPL_FIRST_WALK,SPL_FIRST_WALK_SIZE,SPL_FIRST_WALK_SHA);}
+static int spl_first_pins(const unsigned char *base) {return hash_ok(X4B(base,SPL_FIRST_WALK),SPL_FIRST_WALK_SIZE,SPL_FIRST_WALK_SHA);}
 /* 1: X4's compare decides (the requesting player's line, or no request of ours); 0: another player's line goes on. */
 static unsigned char spl_first_same(const unsigned char *sd) {
     if(!spl_armed || !stats.active || GetCurrentThreadId()!=ui_thread || !spl_request_data) {InterlockedIncrement64(&spl_first_plain);return 1;}
@@ -490,12 +492,12 @@ static void spl_first_stub_write(unsigned char *p,const void *fn,const void *com
 }
 static void spl_first_install(void) {
     DWORD old,ignored;
-    if(spl_first_installed || !spl_queue_installed || !pslot_page || !spl_first_pins(image) || memcmp(pnat_base+SPL_FIRST_SITE,spl_first_head,5)) return;
+    if(spl_first_installed || !spl_queue_installed || !pslot_page || !spl_first_pins(image) || memcmp(X4B(pnat_base,SPL_FIRST_SITE),spl_first_head,5)) return;
     if(!VirtualProtect(pslot_page,PVIEW_PAGE,PAGE_READWRITE,&old)) return;
-    spl_first_stub_write(pslot_page+SPL_FIRST_STUB,(const void*)spl_first_same,pnat_base+SPL_FIRST_COMPARE,pnat_base+SPL_FIRST_NEXT);
+    spl_first_stub_write(pslot_page+SPL_FIRST_STUB,(const void*)spl_first_same,X4B(pnat_base,SPL_FIRST_COMPARE),X4B(pnat_base,SPL_FIRST_NEXT));
     if(!VirtualProtect(pslot_page,PVIEW_PAGE,PAGE_EXECUTE_READ,&ignored)) return;
     FlushInstructionCache(GetCurrentProcess(),pslot_page,PVIEW_PAGE);
-    const int32_t rel=(int32_t)((intptr_t)(pslot_page+SPL_FIRST_STUB)-(intptr_t)(pnat_base+SPL_FIRST_SITE+5));
+    const int32_t rel=(int32_t)((intptr_t)(pslot_page+SPL_FIRST_STUB)-(intptr_t)(X4B(pnat_base,SPL_FIRST_SITE)+5));
     spl_first_patched[0]=0xe9;memcpy(spl_first_patched+1,&rel,4);
     if(pview_cas(SPL_FIRST_SITE,spl_first_head,spl_first_patched,5)) spl_first_installed=1;
 }
@@ -503,10 +505,10 @@ static void spl_first_restore(void) {
     if(spl_first_installed && pview_cas(SPL_FIRST_SITE,spl_first_patched,spl_first_head,5)) spl_first_installed=0;
 }
 static unsigned char spl_option(void *config,const char *key,unsigned char fallback) {
-    const unsigned char on=(spl_option_original?spl_option_original:(spl_option_fn)(image+SPL_OPTION))(config,key,fallback);
+    const unsigned char on=(spl_option_original?spl_option_original:(spl_option_fn)(X4P(SPL_OPTION)))(config,key,fallback);
     if(on && spl_armed && stats.active && GetCurrentThreadId()==ui_thread) {
         void *player=spl_player?spl_player():(void*)pnat_player(),*entity=NULL;uint64_t id=0;
-        __try {if(player) (void)(spl_speaker_original?spl_speaker_original:(spl_speaker_fn)(image+SPL_SPEAKER))(player,&entity);}
+        __try {if(player) (void)(spl_speaker_original?spl_speaker_original:(spl_speaker_fn)(X4P(SPL_SPEAKER)))(player,&entity);}
         __except(GetExceptionCode()==EXCEPTION_ACCESS_VIOLATION?EXCEPTION_EXECUTE_HANDLER:EXCEPTION_CONTINUE_SEARCH) {entity=NULL;}
         if(entity && read_local((unsigned char*)entity+8,&id,8)) spl_speaker_note(id,pstk_scope_slot?pstk_scope_slot:1u,SPL_KIND_READOUT);
     }
@@ -526,7 +528,7 @@ static void spl_start_answer(unsigned at,void *data) {
     spl_rows[at].offset=offset;spl_rows[at].variant=variant;
 }
 static void spl_next(void *data) {
-    const spl_next_fn next=spl_next_original?spl_next_original:(spl_next_fn)(image+SPL_NEXT);
+    const spl_next_fn next=spl_next_original?spl_next_original:(spl_next_fn)(X4P(SPL_NEXT));
     const int here=spl_armed && stats.active && GetCurrentThreadId()==ui_thread;
     const unsigned owner=here?spl_speaker_owner(data):0;
     if(!owner) {
@@ -561,16 +563,16 @@ static void spl_finish_row(void *data,unsigned char interrupted,uintptr_t caller
     const unsigned at=spl_row(3,data,NULL,spl_speaker_owner(data),0)%SPL_ROWS;
     uint32_t index=0;uint64_t start=0,duration=0,clock=0;uintptr_t span[2]={0,0};
     (void)read_local((unsigned char*)data+0x50,&index,4);(void)read_local((unsigned char*)data+0x20,&start,8);
-    (void)read_local((unsigned char*)data+0x18,&duration,8);(void)read_local(image+0x6b60e48u,&clock,8);
+    (void)read_local((unsigned char*)data+0x18,&duration,8);(void)read_local(X4P(0x6b60e48u),&clock,8);
     if(read_local((unsigned char*)data+0x38,span,sizeof(span)) && span[1]>=span[0]) spl_rows[at].count=(unsigned)((span[1]-span[0])/0x30);
     const uintptr_t base=(uintptr_t)image;
-    spl_rows[at].first=caller>=base && caller<base+0x6fa9000u?caller-base:caller;spl_rows[at].result=interrupted;
+    spl_rows[at].first=caller>=base && caller<X4B(base,0x6fa9000u)?X4RB(base,caller):caller;spl_rows[at].result=interrupted;
     spl_rows[at].line[0]=index;spl_rows[at].chosen=clock;spl_rows[at].start=start;spl_rows[at].duration=duration;
     /* X4's callers above the direct one (RVAs; 0 where the walk ends): which interruption, which request, the ticker */
     void *frames[SPL_CHAIN+2];const USHORT got=spl_finish_original?0:unwind_capture(1,SPL_CHAIN+2,frames,NULL);
     for(unsigned i=0,k=0;i<got && k<SPL_CHAIN;i++) {
         const uintptr_t f=(uintptr_t)frames[i];
-        if(f>=base && f<base+0x6fa9000u) spl_rows[at].chain[k++]=(uint32_t)(f-base);
+        if(f>=base && f<X4B(base,0x6fa9000u)) spl_rows[at].chain[k++]=(uint32_t)(X4RB(base,f));
     }
 }
 __attribute__((noinline)) static void spl_finish(void *data,unsigned char interrupted) {
@@ -582,14 +584,14 @@ __attribute__((noinline)) static void spl_finish(void *data,unsigned char interr
 }
 static void spl_finish_install(void) {
     DWORD old,ignored;
-    if(spl_finish_installed || !pslot_page || memcmp(pnat_base+SPL_FINISH,spl_finish_head,5)) return;
+    if(spl_finish_installed || !pslot_page || memcmp(X4B(pnat_base,SPL_FINISH),spl_finish_head,5)) return;
     if(!VirtualProtect(pslot_page,PVIEW_PAGE,PAGE_READWRITE,&old)) return;
     pview_abs_jump(pslot_page+SPL_FINISH_STUB,(void*)spl_finish);
     memcpy(pslot_page+SPL_FINISH_TRAMPOLINE,spl_finish_head,5);
-    pview_abs_jump(pslot_page+SPL_FINISH_TRAMPOLINE+5,pnat_base+SPL_FINISH+5);
+    pview_abs_jump(pslot_page+SPL_FINISH_TRAMPOLINE+5,X4B(pnat_base,SPL_FINISH)+5);
     if(!VirtualProtect(pslot_page,PVIEW_PAGE,PAGE_EXECUTE_READ,&ignored)) return;
     FlushInstructionCache(GetCurrentProcess(),pslot_page,PVIEW_PAGE);
-    const int32_t rel=(int32_t)((intptr_t)(pslot_page+SPL_FINISH_STUB)-(intptr_t)(pnat_base+SPL_FINISH+5));
+    const int32_t rel=(int32_t)((intptr_t)(pslot_page+SPL_FINISH_STUB)-(intptr_t)(X4B(pnat_base,SPL_FINISH)+5));
     spl_finish_patched[0]=0xe9;memcpy(spl_finish_patched+1,&rel,4);
     if(pview_cas(SPL_FINISH,spl_finish_head,spl_finish_patched,5)) spl_finish_installed=1;
 }
@@ -604,7 +606,7 @@ static void spl_change_row(unsigned kind,void *data,uint64_t old,uint64_t now_bi
     const unsigned at=spl_row(kind,data,NULL,spl_speaker_owner(data),0)%SPL_ROWS;
     uint32_t handle=0;uint64_t start=0,clock=0;
     (void)read_local((unsigned char*)data+0x14,&handle,4);(void)read_local((unsigned char*)data+0x20,&start,8);
-    (void)read_local(image+0x6b60e48u,&clock,8);
+    (void)read_local(X4P(0x6b60e48u),&clock,8);
     spl_rows[at].all=handle;spl_rows[at].result=ui;spl_rows[at].first=old;spl_rows[at].chosen=now_bits;
     spl_rows[at].start=start;spl_rows[at].duration=clock;
 }
@@ -639,13 +641,13 @@ static void spl_lines_install(void) {
     spl_first_install();   /* the same player's lines alone hold a request back */
     spl_finish_install();  /* rows only */
     spl_pick_install();    /* on its own too: without the four calls below nothing is noted and it picks as X4 does */
-    if(!hash_ok(image+SPL_OPTION,SPL_OPTION_HEAD,SPL_OPTION_SHA) || !hash_ok(image+SPL_SPEAKER,SPL_SPEAKER_SIZE,SPL_SPEAKER_SHA) ||
-       !hash_ok(image+SPL_NEXT,SPL_NEXT_HEAD,SPL_NEXT_SHA)) return;
+    if(!hash_ok(X4P(SPL_OPTION),SPL_OPTION_HEAD,SPL_OPTION_SHA) || !hash_ok(X4P(SPL_SPEAKER),SPL_SPEAKER_SIZE,SPL_SPEAKER_SHA) ||
+       !hash_ok(X4P(SPL_NEXT),SPL_NEXT_HEAD,SPL_NEXT_SHA)) return;
     unsigned done=0;
     for(;done<4;done++) {
         if(!pres_site_install(spl_next_sites[done],SPL_NEXT,SPL_NEXT_STUB,(void*)spl_next,spl_next_patched[done])) break;
         /* the speak timer's block check reads this site as the original call (lockstep_speak_timer.h) */
-        const int32_t rel=(int32_t)(SPL_NEXT-(spl_next_sites[done]+5u));
+        const int32_t rel=X4D(SPL_NEXT,spl_next_sites[done]+5u);
         speak_timer_sites[done].rva=spl_next_sites[done];speak_timer_sites[done].original[0]=0xe8;memcpy(speak_timer_sites[done].original+1,&rel,4);
         memcpy(speak_timer_sites[done].patched,spl_next_patched[done],5);speak_timer_sites[done].on=1;
     }
@@ -681,7 +683,7 @@ static int spl_frame(void) {
     if(!spl_armed || !stats.active) return 0;
     ++spl_frames;
     spl_lines_install();   /* once, when the slots' near page is there */
-    if(spl_lines_installed) spl_dur_scan(*(unsigned char **)(image+SPL_PICK_BEGIN),image+SPL_PICK_END);   /* rows only */
+    if(spl_lines_installed) spl_dur_scan(*(unsigned char **)(X4P(SPL_PICK_BEGIN)),X4P(SPL_PICK_END));   /* rows only */
     const int want=spl_want();
     if(want>=0) {
         if(spl_owner_depth) spl_owner_before=want;   /* never inside an owned frame in the probe's frame; kept right if it were */

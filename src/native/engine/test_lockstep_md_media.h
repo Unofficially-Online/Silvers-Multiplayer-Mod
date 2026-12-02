@@ -97,9 +97,9 @@ static void test_md_media(void) {
     const uint64_t issued_was=stats.issued;const DWORD ui_was=ui_thread;const uint32_t active_was=stats.active,slot_was=stats.slot;
     const unsigned scope_was=pstk_scope_slot,depth_was=mpp_depth,depth1_was=mpp_depth1;const int cr_was=cr_armed;
     unsigned char manager_was[8],notes_was[8],slot_bytes_was[8];
-    memcpy(manager_was,image+MDV_MANAGER,8);memcpy(notes_was,image+MDV_NOTES,8);memcpy(slot_bytes_was,image+MDV_ACTION_VTABLE+MDV_SLOT,8);
-    {unsigned char *p=test_mdv_manager;memcpy(image+MDV_MANAGER,&p,8);p=test_mdv_notes;memcpy(image+MDV_NOTES,&p,8);
-     p=image+MDV_ACTION;memcpy(image+MDV_ACTION_VTABLE+MDV_SLOT,&p,8);}
+    memcpy(manager_was,X4P(MDV_MANAGER),8);memcpy(notes_was,X4P(MDV_NOTES),8);memcpy(slot_bytes_was,X4P(MDV_ACTION_VTABLE)+MDV_SLOT,8);
+    {unsigned char *p=test_mdv_manager;memcpy(X4P(MDV_MANAGER),&p,8);p=test_mdv_notes;memcpy(X4P(MDV_NOTES),&p,8);
+     p=X4P(MDV_ACTION);memcpy(X4P(MDV_ACTION_VTABLE)+MDV_SLOT,&p,8);}
     memset(test_mdv_manager,0,sizeof(test_mdv_manager));memset(test_mdv_notes,0,sizeof(test_mdv_notes));
     {unsigned char *sentinel=test_mdv_sentinel;memcpy(test_mdv_sentinel,&sentinel,8);memcpy(test_mdv_sentinel+8,&sentinel,8);
      memcpy(test_mdv_manager+0x30,&sentinel,8);test_mdv_manager[0xa0]=1;const int mode=7;memcpy(test_mdv_manager+0xc0,&mode,4);}
@@ -112,16 +112,16 @@ static void test_md_media(void) {
     stats.issued=1;assert(!mdv_arm() && !strcmp(mdv_why,"late_or_thread"));stats.issued=0;
     ui_thread=GetCurrentThreadId()+1;assert(!mdv_arm());ui_thread=GetCurrentThreadId();
     test_mdv_pin_answer=0;assert(!mdv_arm() && !strcmp(mdv_why,"pins") && !mdv_armed);test_mdv_pin_answer=1;
-    assert(mdv_arm() && mdv_armed && mdv_arm() && mdv_fn.action==(mdv_action_fn)(image+MDV_ACTION) && mdv_fn.start==(mdv_start_fn)(image+MDV_START));
+    assert(mdv_arm() && mdv_armed && mdv_arm() && mdv_fn.action==(mdv_action_fn)(X4P(MDV_ACTION)) && mdv_fn.start==(mdv_start_fn)(X4P(MDV_START)));
     mdv_fn.action=test_mdv_original;mdv_fn.make=test_mdv_make_fn;mdv_fn.start=test_mdv_start;mdv_fn.stop=test_mdv_stop;mdv_fn.find=test_mdv_find;
     mdv_fn.remove=test_mdv_remove;mdv_fn.target=test_mdv_target;mdv_fn.now=test_mdv_now;test_mdv_time=100.0;
-    assert(mdv_fn.interaction==(mdv_interaction_fn)(image+MDV_INTERACTION) && mdv_fn.raise==(mdv_raise_fn)(image+MDV_RAISE));
+    assert(mdv_fn.interaction==(mdv_interaction_fn)(X4P(MDV_INTERACTION)) && mdv_fn.raise==(mdv_raise_fn)(X4P(MDV_RAISE)));
     mdv_fn.interaction=test_mdv_interaction;mdv_fn.raise=test_mdv_raise;test_mdv_ask=NULL;test_mdv_raised=0;
     /* Without the slots' near page nothing is installed (a session of one); the slot itself swaps both ways. */
     {unsigned char *const page=pslot_page;pslot_page=NULL;assert(mdv_frame()==0 && !mdv_install_tried && !mdv_slot_installed);pslot_page=page;}
     mdv_install_tried=1;   /* the call site is the site helper's own test's; nothing is installed here */
-    {void *now=NULL;assert(mdv_slot_swap(image+MDV_ACTION,(void*)mdv_action));memcpy(&now,image+MDV_ACTION_VTABLE+MDV_SLOT,8);assert(now==(void*)mdv_action);
-     assert(!mdv_slot_swap(image+MDV_ACTION,(void*)mdv_action) && mdv_slot_swap((void*)mdv_action,image+MDV_ACTION));}
+    {void *now=NULL;assert(mdv_slot_swap(X4P(MDV_ACTION),(void*)mdv_action));memcpy(&now,X4P(MDV_ACTION_VTABLE)+MDV_SLOT,8);assert(now==(void*)mdv_action);
+     assert(!mdv_slot_swap(X4P(MDV_ACTION),(void*)mdv_action) && mdv_slot_swap((void*)mdv_action,X4P(MDV_ACTION)));}
     /* An action of another branch (full screen, a menu's render target): X4's own, nothing noted. */
     test_mdv_make_next=0;mdv_action(NULL,NULL,NULL);assert(test_mdv_original_ran==1 && mdv_actions==1 && !mdv_started && !test_mdv_starts);
     /* Nobody's frame: the notification's cutscene starts at once, as the UI's StartCutscene starts it; everybody's. */
@@ -266,7 +266,7 @@ static void test_md_media(void) {
     /* The end: the table is empty and nothing is answered. */
     mdv_restore();assert(!mdv_armed && !mdv[0].used && !mdv_ui_note(0x41,0) && !strcmp(mdv_why,"-"));
     mdv_pin=mdv_pins;mdv_why="-";memset(&mdv_fn,0,sizeof(mdv_fn));mdv_install_tried=0;memset(mdv_ui_original,0,sizeof(mdv_ui_original));
-    memcpy(image+MDV_MANAGER,manager_was,8);memcpy(image+MDV_NOTES,notes_was,8);memcpy(image+MDV_ACTION_VTABLE+MDV_SLOT,slot_bytes_was,8);
+    memcpy(X4P(MDV_MANAGER),manager_was,8);memcpy(X4P(MDV_NOTES),notes_was,8);memcpy(X4P(MDV_ACTION_VTABLE)+MDV_SLOT,slot_bytes_was,8);
     pstk_scope_slot=scope_was;mpp_depth=depth_was;mpp_depth1=depth1_was;cr_armed=cr_was;stats.issued=issued_was;ui_thread=ui_was;stats.active=active_was;stats.slot=slot_was;
     printf("md media: a notification's cutscene started in the UI's place, owner, UI answers, timeout, upkeep, refusals, a conversation's picture PASS\n");
 }
@@ -275,17 +275,17 @@ static void test_md_media_native_image(const char *path) {
     unsigned char *prior=image;int32_t rel=0;
     image=test_pmath_map(path);
     mdv_pins_checked=0;assert(mdv_pins());mdv_pins_checked=0;
-    assert(image[MDV_MAKE_SITE]==0xe8 && (MDV_MAKE_SITE&~15u)==((MDV_MAKE_SITE+4u)&~15u));
-    memcpy(&rel,image+MDV_MAKE_SITE+1,4);assert(MDV_MAKE_SITE+5u+(uint32_t)rel==MDV_MAKE);
+    assert(X4P(MDV_MAKE_SITE)[0]==0xe8 && (MDV_MAKE_SITE&~15u)==((MDV_MAKE_SITE+4u)&~15u));
+    memcpy(&rel,X4P(MDV_MAKE_SITE)+1,4);assert(X4REL(MDV_MAKE_SITE+5u,rel)==MDV_MAKE);
     /* what the start here repeats of the UI's StartCutscene: the manager's start called with the descriptor's own ID */
-    memcpy(&rel,image+0xb130c4u+1,4);assert(image[0xb130c4u]==0xe8 && 0xb130c4u+5u+(uint32_t)rel==MDV_START);
-    {static const unsigned char id_field[7]={0x45,0x8b,0xa5,0xa4,0x00,0x00,0x00};assert(!memcmp(image+0xb12facu,id_field,7));}   /* mov r12d,[r13+0xa4] */
-    {static const unsigned char dtor_id[6]={0x8b,0x93,0xa0,0x00,0x00,0x00};assert(!memcmp(image+0x156c78u,dtor_id,6));}        /* mov edx,[rbx+0xa0] */
+    memcpy(&rel,X4P(0xb130c4u)+1,4);assert(X4P(0xb130c4u)[0]==0xe8 && X4REL(0xb130c4u+5u,rel)==MDV_START);
+    {static const unsigned char id_field[7]={0x45,0x8b,0xa5,0xa4,0x00,0x00,0x00};assert(!memcmp(X4P(0xb12facu),id_field,7));}   /* mov r12d,[r13+0xa4] */
+    {static const unsigned char dtor_id[6]={0x8b,0x93,0xa0,0x00,0x00,0x00};assert(!memcmp(X4P(0x156c78u),dtor_id,6));}        /* mov edx,[rbx+0xa0] */
     /* a conversation's add: Move pinned, its call of the add inside one 16-byte block, the notification in RCX (mov rcx,r12) */
-    assert(hash_ok(image+MDV_CONV_MOVE,MDV_CONV_MOVE_SIZE,MDV_CONV_MOVE_SHA));
-    assert(image[MDV_CONV_SITE]==0xe8 && (MDV_CONV_SITE&~15u)==((MDV_CONV_SITE+4u)&~15u));
-    memcpy(&rel,image+MDV_CONV_SITE+1,4);assert(MDV_CONV_SITE+5u+(uint32_t)rel==MDV_ADD);
-    {static const unsigned char rcx_note[3]={0x49,0x8b,0xcc};assert(!memcmp(image+MDV_CONV_SITE-3u,rcx_note,3));}
+    assert(hash_ok(X4P(MDV_CONV_MOVE),MDV_CONV_MOVE_SIZE,MDV_CONV_MOVE_SHA));
+    assert(X4P(MDV_CONV_SITE)[0]==0xe8 && (MDV_CONV_SITE&~15u)==((MDV_CONV_SITE+4u)&~15u));
+    memcpy(&rel,X4P(MDV_CONV_SITE)+1,4);assert(X4REL(MDV_CONV_SITE+5u,rel)==MDV_ADD);
+    {static const unsigned char rcx_note[3]={0x49,0x8b,0xcc};assert(!memcmp(X4P(MDV_CONV_SITE)-3u,rcx_note,3));}
     image=prior;
     for(unsigned i=0;i<MDV_UI;i++) assert((mdv_ui[i].rva&15u)==0);   /* an entry's six bytes inside one 16-byte block */
     printf("pinned native image md media verified (the action, the UI's four functions, the manager's start and stop, the notification's routines)\n");

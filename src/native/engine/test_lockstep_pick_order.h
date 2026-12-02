@@ -123,16 +123,16 @@ static void test_pick_order(void) {
     assert(!po_arm(PO_OBSERVE) && !strcmp(po_stage,"pins") && !po_installed);
     /* Site CAS, ownership and restore on the plain image. */
     unsigned char *saved_page=po_page;po_page=po_alloc_page();assert(po_page);
-    for(unsigned i=0;i<PO_TARGETS;i++) {memcpy(image+po_targets[i].rva,po_targets[i].orig,5);assert(po_state_of(i)==0);}
+    for(unsigned i=0;i<PO_TARGETS;i++) {memcpy(X4P(po_targets[i].rva),po_targets[i].orig,5);assert(po_state_of(i)==0);}
     assert(VirtualProtect(po_page,0x1000,PAGE_READWRITE,&old));for(unsigned i=0;i<PO_TARGETS;i++) po_write_stub(po_page+PO_STUB*i,i);assert(VirtualProtect(po_page,0x1000,PAGE_EXECUTE_READ,&ignored));
     for(unsigned i=0;i<PO_TARGETS;i++) {
         unsigned char patch[5]={0xe9};int32_t d=po_rel(i);memcpy(patch+1,&d,4);
         assert(view_cas_bytes(po_targets[i].rva,po_targets[i].orig,patch,5) && po_state_of(i)==1);po_done|=1u<<i;
     }
     po_installed=1;po_mode=PO_CANONICAL;assert(po_owned());
-    image[po_targets[2].rva+2]^=1;assert(po_state_of(2)<0 && !po_owned());image[po_targets[2].rva+2]^=1;assert(po_owned());
+    X4P(po_targets[2].rva+2)[0]^=1;assert(po_state_of(2)<0 && !po_owned());X4P(po_targets[2].rva+2)[0]^=1;assert(po_owned());
     po_restore();assert(!po_installed && po_restored && !po_done && po_mode==PO_OFF);
-    for(unsigned i=0;i<PO_TARGETS;i++) {assert(po_state_of(i)==0);memset(image+po_targets[i].rva,0,5);}
+    for(unsigned i=0;i<PO_TARGETS;i++) {assert(po_state_of(i)==0);memset(X4P(po_targets[i].rva),0,5);}
     VirtualFree(po_page,0,MEM_RELEASE);po_page=saved_page;
     po_plain=NULL;po_state=NULL;po_restored=0;po_stage="idle";po_from=po_to=0;VirtualFree(po_ring,0,MEM_RELEASE);po_ring=saved_ring;po_rows=0;po_failures=0;
     stats.issued=saved_issued;ui_thread=saved_ui;stats.active=saved_active;boot_mode=saved_boot;boot_phase=saved_phase;
@@ -147,7 +147,7 @@ static void test_pick_order_native_image(const char *path) {
         IMAGE_SECTION_HEADER section;assert(fread(&section,1,sizeof(section),file)==sizeof(section));long next=ftell(file);
         if(section.SizeOfRawData) {
             assert(!fseek(file,section.PointerToRawData,SEEK_SET));
-            assert(fread(image+section.VirtualAddress,1,section.SizeOfRawData,file)==section.SizeOfRawData);
+            assert(fread((image+section.VirtualAddress),1,section.SizeOfRawData,file)==section.SizeOfRawData);
         }
         assert(!fseek(file,next,SEEK_SET));
     }
@@ -155,19 +155,19 @@ static void test_pick_order_native_image(const char *path) {
     unsigned char *saved_page=po_page;po_page=NULL;
     assert(po_pins());
     /* The generators used: plain 0x14ddf70 (n in ecx), with state 0x14ddc40 (state rcx, n edx). */
-    assert(image[0x475a24]==0xe8 && 0x475a29u+*(int32_t*)(image+0x475a25)==PO_RNG_PLAIN);
-    assert(image[0x476d43]==0xe8 && 0x476d48u+*(int32_t*)(image+0x476d44)==PO_RNG_STATE && !memcmp(image+0x476d3d,"\x41\x8b\xd0\x49\x8b\xc9",6));
-    assert(image[0x476d4d]==0xe8 && 0x476d52u+*(int32_t*)(image+0x476d4e)==PO_RNG_PLAIN);
+    assert(X4P(0x475a24)[0]==0xe8 && X4REL(0x475a29u,*(int32_t*)(X4P(0x475a25)))==PO_RNG_PLAIN);
+    assert(X4P(0x476d43)[0]==0xe8 && X4REL(0x476d48u,*(int32_t*)(X4P(0x476d44)))==PO_RNG_STATE && !memcmp(X4P(0x476d3d),"\x41\x8b\xd0\x49\x8b\xc9",6));
+    assert(X4P(0x476d4d)[0]==0xe8 && X4REL(0x476d52u,*(int32_t*)(X4P(0x476d4e)))==PO_RNG_PLAIN);
     /* The pool (0x320850): a chunk {count, older}, nodes from +0x10, 0x30 each, handed out ascending, the list at header +0x38. */
-    assert(!memcmp(image+0x320881,"\x49\x89\x18\x49\x89\x68\x08",7) && !memcmp(image+0x3208af,"\x48\x8d\x49\x30",4));
-    assert(!memcmp(image+0x3208c7,"\x49\x8d\x40\x10",4) && !memcmp(image+0x3208d4,"\x48\x8b\x47\x38",4) && !memcmp(image+0x3208e5,"\x4c\x89\x47\x38",4));
+    assert(!memcmp(X4P(0x320881),"\x49\x89\x18\x49\x89\x68\x08",7) && !memcmp(X4P(0x3208af),"\x48\x8d\x49\x30",4));
+    assert(!memcmp(X4P(0x3208c7),"\x49\x8d\x40\x10",4) && !memcmp(X4P(0x3208d4),"\x48\x8b\x47\x38",4) && !memcmp(X4P(0x3208e5),"\x4c\x89\x47\x38",4));
     /* A table's insert takes the node from the pool head and links it with a parent (0x5a06af .. 0x5a06c3). */
-    assert(!memcmp(image+0x5a06af,"\x49\x8b\x46\x10\x48\x89\x47\x10",8) && !memcmp(image+0x5a06c3,"\x49\x89\x3e",3));
+    assert(!memcmp(X4P(0x5a06af),"\x49\x8b\x46\x10\x48\x89\x47\x10",8) && !memcmp(X4P(0x5a06c3),"\x49\x89\x3e",3));
     /* The library load: a saved game runs it (0x9eebab), it reaches the macros (0x9f5610, 0xa2d3d0) and they are cleared first (0xa2d3fd -> 0xa2d950). */
-    assert(image[0x9eebab]==0xe8 && 0x9eebb0u+*(int32_t*)(image+0x9eebac)==0x9f3610u);
-    assert(image[0x9f588b]==0xe8 && 0x9f5890u+*(int32_t*)(image+0x9f588c)==0xa2d3d0u && image[0xa2d3fd]==0xe8 && 0xa2d402u+*(int32_t*)(image+0xa2d3fe)==0xa2d950u);
-    assert(!memcmp(image+0xa2d970,"\x48\x8b\x01\xba\x01\x00\x00\x00\xff\x10",10));
-    image[po_targets[1].rva+0x20]^=1;assert(!po_pins());image[po_targets[1].rva+0x20]^=1;assert(po_pins());
+    assert(X4P(0x9eebab)[0]==0xe8 && X4REL(0x9eebb0u,*(int32_t*)(X4P(0x9eebac)))==0x9f3610u);
+    assert(X4P(0x9f588b)[0]==0xe8 && X4REL(0x9f5890u,*(int32_t*)(X4P(0x9f588c)))==0xa2d3d0u && X4P(0xa2d3fd)[0]==0xe8 && X4REL(0xa2d402u,*(int32_t*)(X4P(0xa2d3fe)))==0xa2d950u);
+    assert(!memcmp(X4P(0xa2d970),"\x48\x8b\x01\xba\x01\x00\x00\x00\xff\x10",10));
+    X4P(po_targets[1].rva+0x20)[0]^=1;assert(!po_pins());X4P(po_targets[1].rva+0x20)[0]^=1;assert(po_pins());
     po_page=saved_page;
     assert(VirtualFree(image,0,MEM_RELEASE));image=prior;
     puts("pick order functions, generators, node pool and the library reload verified");

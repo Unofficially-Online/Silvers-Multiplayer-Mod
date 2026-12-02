@@ -11,7 +11,7 @@ static HANDLE test_zp_hold(CRITICAL_SECTION *lock,DWORD ms) {
 }
 static void test_zone_pending(void) {
     DWORD saved_ui=ui_thread;uint32_t saved_active=stats.active;CRITICAL_SECTION lock;InitializeCriticalSection(&lock);
-    const unsigned char *frame=image+ZPEND_FRAME_RETURN,*nested=image+0x842035u;
+    const unsigned char *frame=X4P(ZPEND_FRAME_RETURN),*nested=X4P(0x842035u);
     /* The stub's 32 bytes on the slots' near page are nobody else's (18 Nov: the area jobs' probe stub sat at the same offset). */
     for(unsigned i=0;i<AREAJ_SITES;i++) assert(areaj_sites[i].stub+0x20u<=ZPEND_STUB || ZPEND_STUB+0x20u<=areaj_sites[i].stub);
     assert(PVEHK_DUE_STUB+0x100u<=ZPEND_STUB && ZPEND_STUB+0x20u<=PSLOT_CTL_END_STUB && ZPEND_STUB+0x20u<=PVIEW_PAGE);

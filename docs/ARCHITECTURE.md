@@ -95,7 +95,8 @@ native tests on one PC; recovery (resync from a mid-game save) is the next miles
 
 ## Limits
 
-- One pinned X4 build. A game patch disables the gate until it is re-verified.
+- Pinned X4 builds only (9.00 and its 2 Dec hotfix, [X4-BUILDS.md](X4-BUILDS.md)). A game patch disables the gate
+  until `tools/dev/x4_build_table.py` has mapped and proven the new build.
 - Windows-only for v1. The Linux gate (`src/native/engine/linux`) is in progress.
 - Tested on one PC so far. Intel vs AMD CPUs may differ in approximate float instructions.
 - Up to 8 players. The relay and wire take 2 to 8 clients. The gate keeps 8 pilot slots (`PILOT_SLOTS`), 8 view

@@ -2,14 +2,14 @@
  * thread), the arming only before the first tick, and the pass of T refused by name when not armed. */
 static void test_join_passes(void) {
     static __declspec(align(16)) unsigned char traffic[0x200],region[0x200];
-    void *saved_traffic=*(void**)(image+MT_TASK),*saved_region=*(void**)(image+MT_REGION_TASK);
+    void *saved_traffic=*(void**)(X4P(MT_TASK)),*saved_region=*(void**)(X4P(MT_REGION_TASK));
     const int saved_traffic_mode=mt_traffic.mode,saved_region_mode=mt_region.mode;
     memset(traffic,0,sizeof(traffic));memset(region,0,sizeof(region));
     InitializeCriticalSection((CRITICAL_SECTION*)(traffic+MT_TASK_LOCK));InitializeCriticalSection((CRITICAL_SECTION*)(region+MT_REGION_LOCK));
     HANDLE traffic_wake=CreateEventW(NULL,TRUE,FALSE,NULL),region_wake=CreateEventW(NULL,TRUE,FALSE,NULL);
     assert(traffic_wake && region_wake);
     memcpy(traffic+0xa8,&traffic_wake,8);memcpy(region+0x160,&region_wake,8);
-    *(void**)(image+MT_TASK)=traffic;*(void**)(image+MT_REGION_TASK)=region;mt_traffic.mode=mt_region.mode=MT_SYNC;
+    *(void**)(X4P(MT_TASK))=traffic;*(void**)(X4P(MT_REGION_TASK))=region;mt_traffic.mode=mt_region.mode=MT_SYNC;
     const uint64_t kicks=jpass_kicks;const int32_t one=1,zero=0;
     /* Traffic: +0x18 set and +0x20 clear, no kick; +0x20 set, ready and parked: kicked, its wake set; not ready: nothing. */
     memcpy(traffic+0x18,&one,4);traffic[MT_READY]=1;memcpy(traffic+0xa0,&one,4);
@@ -29,7 +29,7 @@ static void test_join_passes(void) {
     jpass_kick_region();assert(!region[MT_REGION_READY] && jpass_kicks==kicks+3 && WaitForSingleObject(region_wake,0)==WAIT_OBJECT_0);
     /* A pass that is not synced is never kicked. */
     mt_region.mode=MT_OBSERVE;region[MT_REGION_READY]=1;jpass_kick_region();assert(region[MT_REGION_READY]==1 && jpass_kicks==kicks+3);
-    *(void**)(image+MT_TASK)=saved_traffic;*(void**)(image+MT_REGION_TASK)=saved_region;
+    *(void**)(X4P(MT_TASK))=saved_traffic;*(void**)(X4P(MT_REGION_TASK))=saved_region;
     mt_traffic.mode=saved_traffic_mode;mt_region.mode=saved_region_mode;
     DeleteCriticalSection((CRITICAL_SECTION*)(traffic+MT_TASK_LOCK));DeleteCriticalSection((CRITICAL_SECTION*)(region+MT_REGION_LOCK));
     CloseHandle(traffic_wake);CloseHandle(region_wake);

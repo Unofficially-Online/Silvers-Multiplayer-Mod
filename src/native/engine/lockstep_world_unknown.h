@@ -60,7 +60,7 @@ static void world_values_unknown_capture(void *node,void *exec,void *frame,unsig
     } else ++world_values_unknown_omitted;
     ReleaseSRWLockExclusive(&world_values_lock);
     if(e) {
-        if(read_local(image+NPC_PROVENANCE_CURRENT,&e->current,8)) e->reads|=1;
+        if(read_local(X4P(NPC_PROVENANCE_CURRENT),&e->current,8)) e->reads|=1;
         if(read_local((unsigned char*)exec+0x38,&e->raw_tag,4)) e->reads|=8;
         if(read_local((unsigned char*)exec+0x40,&e->raw_value,8)) e->reads|=16;
         e->owned=e->current==(uintptr_t)exec&&npc_provenance_current_matches(e->current);

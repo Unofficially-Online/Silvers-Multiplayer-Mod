@@ -27,12 +27,12 @@ static void test_rs_engine(void) {
     memset(test_rs_map,0,sizeof(test_rs_map));memset(test_rs_block,0,sizeof(test_rs_block));memset(test_rs_bullets,0,sizeof(test_rs_bullets));
     memset(test_rs_poses,0,sizeof(test_rs_poses));memset(test_rs_weapon,0,sizeof(test_rs_weapon));memset(test_rs_turret,0,sizeof(test_rs_turret));
     memset(test_rs_gun,0,sizeof(test_rs_gun));
-    *(unsigned char**)(image+RSHOT_REGISTRY)=test_rs_map;*(unsigned char**)(test_rs_map+RSHOT_REGISTRY_BLOCKS)=test_rs_block;
+    *(unsigned char**)(X4P(RSHOT_REGISTRY))=test_rs_map;*(unsigned char**)(test_rs_map+RSHOT_REGISTRY_BLOCKS)=test_rs_block;
     /* The own shot's weapon sits in a turret of the ship slot 3 flies; the other's in another ship. */
     *(unsigned char**)(test_rs_weapon+RSHOT_PARENT)=test_rs_turret;*(unsigned char**)(test_rs_turret+RSHOT_PARENT)=test_rd_objects[TRD_SHIP];
     *(unsigned char**)(test_rs_gun+RSHOT_PARENT)=test_rd_objects[TRD_OTHER];
     for(unsigned i=0;i<TRS_COUNT;i++) {
-        unsigned char *b=test_rs_bullets[i];*(unsigned char**)b=image+RSHOT_VTABLE;*(uint64_t*)(b+RDISP_ID)=test_rs_id(i);
+        unsigned char *b=test_rs_bullets[i];*(unsigned char**)b=X4P(RSHOT_VTABLE);*(uint64_t*)(b+RDISP_ID)=test_rs_id(i);
         *(unsigned char**)test_rs_vc(i)=i==TRS_FAR?test_rd_objects[TRD_SECTOR]:test_rd_objects[TRD_ZONE];
         *(unsigned char**)(test_rs_vc(i)+RDISP_VC_BLOCK)=test_rs_poses[i];
         *(unsigned char**)(b+RSHOT_SHOOTER)=i==TRS_OTHER?test_rs_gun:test_rs_weapon;
@@ -98,7 +98,7 @@ static int test_rs_drawn_at(unsigned i,double n,const double shift[3],double tol
 }
 static void test_render_shots(void) {
     unsigned saved_hz=gate_tick_hz,saved_fps=rf_fps,saved_count=pilot_slot_count;int saved_mode=render_rng_mode;uint64_t saved_issued=stats.issued;
-    unsigned char *saved_registry=*(unsigned char**)(image+RSHOT_REGISTRY);pilot_slot saved_slots[PILOT_SLOTS];memcpy(saved_slots,pilot_slots,sizeof(saved_slots));
+    unsigned char *saved_registry=*(unsigned char**)(X4P(RSHOT_REGISTRY));pilot_slot saved_slots[PILOT_SLOTS];memcpy(saved_slots,pilot_slots,sizeof(saved_slots));
     gate_tick_hz=30;rf_fps=60;stats.active=1;render_rng_mode=RENDER_RNG_SPLIT;rf_ready_flag=1;rdisp_is_a_override=test_rd_is_a;
     test_rd_engine();test_rd_reset(RDISP_OFF,RDISP_EXTRAPOLATE);test_rs_engine();test_rs_reset(RSHOT_LEAD);
     const unsigned all=(1u<<TRS_OWN)|(1u<<TRS_OTHER)|(1u<<TRS_FAR);
@@ -142,7 +142,7 @@ static void test_render_shots(void) {
     rshot_window=1;rshot_open=1;assert(!rshot_enter() && rshot_nested==1 && !rshot_check());rshot_open=0;rshot_failures=0;rshot_why="-";
     /* At the sample: a dead bullet, a component that is not a bullet, a teleport (snap), a re-identified bullet. */
     test_rs_step(12,3,all|(1u<<TRS_NEW));
-    test_rs_live(TRS_FAR,0);*(unsigned char**)test_rs_bullets[TRS_NEW]=image+0x1234;
+    test_rs_live(TRS_FAR,0);*(unsigned char**)test_rs_bullets[TRS_NEW]=X4P(0x1234);
     stats.issued=13;test_rd_world(4);test_rs_world(4);
     float tf[16];memcpy(tf,test_rs_poses[TRS_OTHER],64);tf[0]+=5000.0f;memcpy(test_rs_poses[TRS_OTHER],tf,64);
     *(uint64_t*)(test_rs_bullets[TRS_OWN]+RDISP_ID)=test_rs_id(TRS_OWN)+(1ull<<25);
@@ -186,7 +186,7 @@ static void test_render_shots(void) {
     /* Arming: refused without stage 3; pending before the start, active from the first tick when the pins hold and the bullet
      * Move slot holds the gate's wrapper; afterwards the same value only. */
     int saved_pins=rshot_pins_checked,saved_rdisp=rdisp_pins_checked,saved_installed=bullet_installed;
-    unsigned char *saved_entry=*(unsigned char**)(image+bullet_entries[1]);
+    unsigned char *saved_entry=*(unsigned char**)(X4P(bullet_entries[1]));
     rshot_armed=0;rshot_active=0;rshot_mode=RSHOT_OFF;
     assert(rshot_mode_of("lead",4)==RSHOT_LEAD && rshot_mode_of("motion",6)==RSHOT_MOTION && rshot_mode_of("probe",5)==RSHOT_PROBE && !rshot_mode_of("true",4));
     int motion=rdisp_motion_mode;rdisp_motion_mode=RDISP_OFF;assert(!rshot_arm(RSHOT_LEAD,0) && !strcmp(rshot_stage,"refused"));rdisp_motion_mode=motion;
@@ -194,18 +194,18 @@ static void test_render_shots(void) {
     assert(rshot_arm(RSHOT_LEAD,0) && rshot_pending && !rshot_active);
     assert(!rshot_check() && !strcmp(rshot_why,"bullet_move") && !rshot_active);
     rshot_failures=0;rshot_why="-";assert(rshot_arm(RSHOT_MOTION,0));
-    bullet_installed=2;*(unsigned char**)(image+bullet_entries[1])=(unsigned char*)(void*)bullet_move;
+    bullet_installed=2;*(unsigned char**)(X4P(bullet_entries[1]))=(unsigned char*)(void*)bullet_move;
     assert(rshot_check() && rshot_active && !strcmp(rshot_stage,"armed") && rshot_arm(RSHOT_MOTION,1) && !rshot_arm(RSHOT_LEAD,1));
     rshot_restore();assert(!rshot_active && rshot_restored && !strcmp(rshot_stage,"stopped"));
     rshot_pins_checked=-1;assert(!rshot_arm(RSHOT_LEAD,0));
-    rshot_pins_checked=saved_pins;rdisp_pins_checked=saved_rdisp;bullet_installed=saved_installed;*(unsigned char**)(image+bullet_entries[1])=saved_entry;
+    rshot_pins_checked=saved_pins;rdisp_pins_checked=saved_rdisp;bullet_installed=saved_installed;*(unsigned char**)(X4P(bullet_entries[1]))=saved_entry;
     /* Not armed: the wrapper's hook notes nothing. */
     rshot_armed=0;rshot_note_count=0;rshot_note(test_rs_bullets[0]);assert(!rshot_note_count);
     rshot_active=0;rshot_mode=RSHOT_OFF;rshot_stage="off";rshot_why="-";rshot_failures=0;rshot_reset();
     test_rd_follow_unswap();test_rd_follow_counters();opred_stage="off";
     test_rd_reset(RDISP_OFF,RDISP_OFF);rdisp_armed=0;rdisp_active=0;rdisp_stage="off";rdisp_is_a_override=NULL;
     rf_ready_flag=0;rf_gap_first=rf_interval=rf_estimate=rf_frame_start=0;
-    *(unsigned char**)(image+RDISP_UNIVERSE)=NULL;*(uint32_t*)(image+RDISP_VIEW_INDEX)=0;*(unsigned char**)(image+RSHOT_REGISTRY)=saved_registry;
+    *(unsigned char**)(X4P(RDISP_UNIVERSE))=NULL;*(uint32_t*)(X4P(RDISP_VIEW_INDEX))=0;*(unsigned char**)(X4P(RSHOT_REGISTRY))=saved_registry;
     memcpy(pilot_slots,saved_slots,sizeof(saved_slots));pilot_slot_count=saved_count;
     gate_tick_hz=saved_hz;rf_fps=saved_fps;render_rng_mode=saved_mode;stats.issued=saved_issued;stats.active=0;
     render_rng_calls=render_rng_steps=render_rng_unknown=render_rng_ids=0;render_rng_frame=UINT64_MAX;rf_slot10_r_us=rf_slot10_step_us=rf_slot10_r_calls=0;
@@ -219,12 +219,12 @@ static void test_render_shots_native_image(const char *path) {
     image=test_pmath_map(path);rshot_pins_checked=0;assert(rshot_pins());
     /* Find: the slot in the low 25 bits, 32 blocks of 2^20 at +0x58, buckets of three (0xaaaaaaab), the nibbles at +0x1c, the
      * generations at +0x18. */
-    assert(!memcmp(image+0xced87,"\x25\xff\xff\xff\x01",5) && !memcmp(image+0xced99,"\xc1\xe8\x14",3) && !memcmp(image+0xceda1,"\x48\x8b\x4c\xc1\x58",5));
-    assert(!memcmp(image+0xcedb2,"\xb8\xab\xaa\xaa\xaa",5) && !memcmp(image+0xcedd8,"\x44\x8b\x42\x1c",4) && !memcmp(image+0xcedfc,"\x8b\x54\x82\x18",4));
+    assert(!memcmp(X4P(0xced87),"\x25\xff\xff\xff\x01",5) && !memcmp(X4P(0xced99),"\xc1\xe8\x14",3) && !memcmp(X4P(0xceda1),"\x48\x8b\x4c\xc1\x58",5));
+    assert(!memcmp(X4P(0xcedb2),"\xb8\xab\xaa\xaa\xaa",5) && !memcmp(X4P(0xcedd8),"\x44\x8b\x42\x1c",4) && !memcmp(X4P(0xcedfc),"\x8b\x54\x82\x18",4));
     /* The U::Bullet vtable: Move at +0x1510 (the wrapper's entry), the render queue at +0x15a8; the render walk from it. */
-    assert(*(unsigned char**)(image+RSHOT_VTABLE+0x1510u)==image+BULLET_MOVE && image+bullet_entries[1]==image+RSHOT_VTABLE+0x1510u);
-    assert(image[0x751896]==0xe8 && 0x75189bu+*(int32_t*)(image+0x751897)==0x3de630u);
-    image[0xced88]^=1;rshot_pins_checked=0;assert(!rshot_pins());image[0xced88]^=1;
+    assert(*(unsigned char**)(X4P(RSHOT_VTABLE)+0x1510u)==X4P(BULLET_MOVE) && X4P(bullet_entries[1])==X4P(RSHOT_VTABLE)+0x1510u);
+    assert(X4P(0x751896)[0]==0xe8 && X4REL(0x75189bu,*(int32_t*)(X4P(0x751897)))==0x3de630u);
+    X4P(0xced88)[0]^=1;rshot_pins_checked=0;assert(!rshot_pins());X4P(0xced88)[0]^=1;
     assert(VirtualFree(image,0,MEM_RELEASE));image=prior;rshot_pins_checked=saved;
     puts("render shots on X4.exe: the bullet Move, Find and the render queue pinned with Find's layout and the bullet's vtable slots");
 }

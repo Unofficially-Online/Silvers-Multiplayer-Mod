@@ -84,18 +84,18 @@ static nav_player_fn nav_player_original_override; /* tests only; NULL runs Play
 static const char *nav_player_stage="idle";
 static int nav_player_pins(void) {
     unsigned char branch[sizeof(nav_player_branch)],tests[sizeof(nav_player_tests)],call[sizeof(nav_player_call)];
-    return hash_ok(image+NAV_PLAYER_MOVE,NAV_PLAYER_HEAD,NAV_PLAYER_HEAD_SHA) &&
-        read_local(image+NAV_PLAYER_BRANCH,branch,sizeof(branch)) && !memcmp(branch,nav_player_branch,sizeof(branch)) &&
-        read_local(image+NAV_PLAYER_TESTS,tests,sizeof(tests)) && !memcmp(tests,nav_player_tests,sizeof(tests)) &&
-        read_local(image+NAV_PLAYER_CALL,call,sizeof(call)) && !memcmp(call,nav_player_call,sizeof(call));
+    return hash_ok(X4P(NAV_PLAYER_MOVE),NAV_PLAYER_HEAD,NAV_PLAYER_HEAD_SHA) &&
+        read_local(X4P(NAV_PLAYER_BRANCH),branch,sizeof(branch)) && !memcmp(branch,X4EXPECT(NAV_PLAYER_BRANCH,nav_player_branch,sizeof(branch)),sizeof(branch)) &&
+        read_local(X4P(NAV_PLAYER_TESTS),tests,sizeof(tests)) && !memcmp(tests,X4EXPECT(NAV_PLAYER_TESTS,nav_player_tests,sizeof(tests)),sizeof(tests)) &&
+        read_local(X4P(NAV_PLAYER_CALL),call,sizeof(call)) && !memcmp(call,X4EXPECT(NAV_PLAYER_CALL,nav_player_call,sizeof(call)),sizeof(call));
 }
 /* vfunc33's authority test (0xd981bb..0xd98201), re-stated in its order: NAV_PLAYER_AUTOPILOTED, NAV_PLAYER_PARKED
  * (the Agent branch without the autopilot flag), NAV_PLAYER_MANUAL, or -1 when a flag or the ship is unreadable. */
 static int nav_player_branch_of(void *self) {
     uint64_t autopilot=0;unsigned char flight=1,highway=1,own=1,*ship=NULL;
-    if(!read_local(image+NAV_PLAYER_AUTOPILOT,&autopilot,8)) return -1;
+    if(!read_local(X4P(NAV_PLAYER_AUTOPILOT),&autopilot,8)) return -1;
     if(autopilot) return NAV_PLAYER_AUTOPILOTED;
-    if(!read_local(image+NAV_PLAYER_FLIGHT,&flight,1)) return -1;
+    if(!read_local(X4P(NAV_PLAYER_FLIGHT),&flight,1)) return -1;
     if(!flight) {
         void **vtable=NULL;unsigned char assist;
         if(nav_player_assist_override) assist=nav_player_assist_override(self,0);
@@ -104,7 +104,7 @@ static int nav_player_branch_of(void *self) {
             assist=((nav_player_assist_fn)vtable[NAV_PLAYER_ASSIST_SLOT])(self,0);
         }
         if(assist) {
-            if(!read_local(image+NAV_PLAYER_HIGHWAY,&highway,1)) return -1;
+            if(!read_local(X4P(NAV_PLAYER_HIGHWAY),&highway,1)) return -1;
             if(!highway) return NAV_PLAYER_PARKED;
         }
     }
@@ -112,7 +112,7 @@ static int nav_player_branch_of(void *self) {
     return own?NAV_PLAYER_MANUAL:NAV_PLAYER_PARKED;
 }
 static void nav_player_move(void *self,double time);
-static int nav_player_owned(void) {return !nav_player_installed || *(void*volatile*)(image+NAV_PLAYER_ENTRY)==(void*)nav_player_move;}
+static int nav_player_owned(void) {return !nav_player_installed || *(void*volatile*)(X4P(NAV_PLAYER_ENTRY))==(void*)nav_player_move;}
 /* The player controller's own state row (skipped when its ship is watched: the watch row has it). */
 static void nav_player_row(const void *controller) {
     nav_cadence_sample a;unsigned char *ship=NULL;uint64_t runtime=0,key=0,saved;unsigned klass=0;
@@ -144,7 +144,7 @@ static void nav_player_run(nav_player_fn original,void *self,double time,const u
 }
 /* noinline keeps the TEB read out of the caller. */
 static __attribute__((noinline)) void nav_player_move(void *self,double time) {
-    nav_player_run(nav_player_original_override?nav_player_original_override:(nav_player_fn)(image+NAV_PLAYER_MOVE),self,time,actor_all_tls_rng());
+    nav_player_run(nav_player_original_override?nav_player_original_override:(nav_player_fn)(X4P(NAV_PLAYER_MOVE)),self,time,actor_all_tls_rng());
 }
 /* After native_gate_nav_cadence (and its probe init), before the first admitted frame. */
 static int nav_player_arm(void) {
@@ -152,7 +152,7 @@ static int nav_player_arm(void) {
     if(!nav_cadence_installed || !stats.active || (boot_mode && boot_phase) || stats.issued || GetCurrentThreadId()!=ui_thread) return 0;
     if(GetModuleHandleW(L"x4lan_fixedtick_64.dll")) {nav_player_stage="foreign_module";return 0;}
     if(!nav_player_pins()) {nav_player_stage="pins";return 0;}
-    if(!script_rng_slot_swap(NAV_PLAYER_ENTRY,image+NAV_PLAYER_MOVE,(void*)nav_player_move)) {nav_player_stage="entry";return 0;}
+    if(!script_rng_slot_swap(NAV_PLAYER_ENTRY,X4P(NAV_PLAYER_MOVE),(void*)nav_player_move)) {nav_player_stage="entry";return 0;}
     nav_player_calls=nav_player_failures=0;nav_player_admitted=nav_player_manual=nav_player_parked=nav_player_scoped=nav_player_unscoped=nav_player_drawn=0;
     nav_player_rows=nav_player_unmapped=nav_player_frame_admitted=0;nav_player_tick=UINT64_MAX;nav_player_seen=0;
     nav_player_installed=1;nav_player_restored=0;nav_player_stage="armed";return 1;
@@ -166,7 +166,7 @@ static int nav_player_check(void) {
 }
 static void nav_player_restore(void) {
     if(!nav_player_installed) return;
-    if(!script_rng_slot_swap(NAV_PLAYER_ENTRY,(void*)nav_player_move,image+NAV_PLAYER_MOVE)) return; /* a foreign value stays */
+    if(!script_rng_slot_swap(NAV_PLAYER_ENTRY,(void*)nav_player_move,X4P(NAV_PLAYER_MOVE))) return; /* a foreign value stays */
     nav_player_installed=0;nav_player_restored=1;
 }
 static int nav_player_status(char *out,size_t capacity) {

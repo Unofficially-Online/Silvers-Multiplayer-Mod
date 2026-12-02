@@ -17,7 +17,7 @@ static int registry_raw_identity(unsigned actor,uint64_t runtime,const dynamic_s
        !registry_macro_detail(o,reservation->macro,why) || !registry_owner_detail(o,reservation->owner,why) ||
        !reader(o,&c->type,8) || !reader(o+0x60,&c->macro,8) || !reader(o+0x348,&c->faction,8) ||
        !reader(o+0x200,&c->controller,8) || !c->controller ||
-       !reader(c->controller,&type,8) || type!=image+0x2c51158 ||
+       !reader(c->controller,&type,8) || type!=X4P(0x2c51158) ||
        !reader((unsigned char*)c->controller+0x28,&owner,8) || owner!=o ||
        !reader((unsigned char*)c->controller+0x30,&c->slots,8) || (uintptr_t)c->slots<0xad0 ||
        !reader((unsigned char*)c->controller+0x40,&c->agent,8) || c->agent!=(unsigned char*)c->slots-0xad0 ||
@@ -33,7 +33,7 @@ static int registry_raw_once(unsigned actor,uint64_t runtime,const dynamic_ship 
     memset(c,0,sizeof(*c));
     if(!registry_raw_identity(actor,runtime,reservation,find,map,reader,c,why)) return 0;
     *why="selectors";
-    if(!reader(image+0x38f4ee4,&c->read,4) || !reader(image+0x2f4b6f4,&c->write,4) ||
+    if(!reader(X4P(0x38f4ee4),&c->read,4) || !reader(X4P(0x2f4b6f4),&c->write,4) ||
        c->read>1 || c->write>1 || c->read+c->write!=1) return 0;
     *why="fields";
     if(!reader((unsigned char*)c->object+0x70,&c->parent,8) ||
@@ -56,7 +56,7 @@ static int registry_raw_once(unsigned actor,uint64_t runtime,const dynamic_ship 
        identity.object!=c->object || identity.type!=c->type || identity.macro!=c->macro || identity.faction!=c->faction ||
        identity.controller!=c->controller || identity.slots!=c->slots || identity.agent!=c->agent) return 0;
     *why="selectors_recheck";
-    return reader(image+0x38f4ee4,&read,4) && reader(image+0x2f4b6f4,&write,4) && read==c->read && write==c->write;
+    return reader(X4P(0x38f4ee4),&read,4) && reader(X4P(0x2f4b6f4),&write,4) && read==c->read && write==c->write;
 }
 static void registry_raw_hex(char *out,const void *bytes,unsigned count) {
     static const char digits[]="0123456789abcdef";const unsigned char *p=bytes;

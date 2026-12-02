@@ -41,21 +41,21 @@ static int script_rng_cue_muted(void *self) {
 }
 static __attribute__((noinline)) uintptr_t script_rng_cue_event(void *self,void *a,void *b,void *c) {
     if(script_rng_cue_muted(self)) return 0;
-    return script_rng_event_run(SR_CUE,(script_rng_event_fn)(image+SCRIPT_RNG_CUE_HANDLER),interrupt_rng(),self,a,b,c);
+    return script_rng_event_run(SR_CUE,(script_rng_event_fn)(X4P(SCRIPT_RNG_CUE_HANDLER)),interrupt_rng(),self,a,b,c);
 }
 static __attribute__((noinline)) uintptr_t script_rng_stack_event(void *self,void *a,void *b,void *c) {
-    return script_rng_event_run(SR_STACK,(script_rng_event_fn)(image+SCRIPT_RNG_STACK_HANDLER),interrupt_rng(),self,a,b,c);
+    return script_rng_event_run(SR_STACK,(script_rng_event_fn)(X4P(SCRIPT_RNG_STACK_HANDLER)),interrupt_rng(),self,a,b,c);
 }
 #ifndef SCRIPT_RNG_OWN_PLATFORM
 static int script_rng_slot_swap(unsigned rva,void *expected,void *value) {
-    DWORD old,ignored;if(!VirtualProtect(image+rva,8,PAGE_READWRITE,&old)) return 0;
-    void *actual=InterlockedCompareExchangePointer((PVOID volatile*)(image+rva),value,expected);
-    VirtualProtect(image+rva,8,old,&ignored);return actual==expected;
+    DWORD old,ignored;if(!VirtualProtect(X4P(rva),8,PAGE_READWRITE,&old)) return 0;
+    void *actual=InterlockedCompareExchangePointer((PVOID volatile*)(X4P(rva)),value,expected);
+    VirtualProtect(X4P(rva),8,old,&ignored);return actual==expected;
 }
 #endif
 static int script_rng_owned(void) {
-    return !((script_rng_cue_installed && *(void**)(image+SCRIPT_RNG_CUE_SLOT)!=(void*)script_rng_cue_event) ||
-             (script_rng_stack_installed && *(void**)(image+SCRIPT_RNG_STACK_SLOT)!=(void*)script_rng_stack_event));
+    return !((script_rng_cue_installed && *(void**)(X4P(SCRIPT_RNG_CUE_SLOT))!=(void*)script_rng_cue_event) ||
+             (script_rng_stack_installed && *(void**)(X4P(SCRIPT_RNG_STACK_SLOT))!=(void*)script_rng_stack_event));
 }
 #ifndef SCRIPT_RNG_OWN_PLATFORM
 /* Layout pins: the cue-name layout (npc_layout_pinned: the static cue path), Cue_CreateInstance (MD::Cue vtable, +0x160),
@@ -63,20 +63,20 @@ static int script_rng_owned(void) {
  * context setup 0x1066ba0 (vtable, +0xc8 owner) and both swapped handlers. */
 static int script_rng_pinned(unsigned mask) {
     return npc_layout_pinned() &&
-        hash_ok(image+0x1111a40,905,"bde488a4463be31fa0a9d096c61c1b5922d2b1e3191a939bf11302905e688ee4") &&
-        hash_ok(image+0x10631b0,472,"b5468455eb7534da2330706d124b3e70c1aedf137869208687e6686adfb2917d") &&
-        hash_ok(image+0x1066ba0,613,"ab00b7598d2b6cce00d9d0135844f47bd2c9a94d9a9fcc1cf9508a994a8d9434") &&
-        (!(mask&SCRIPT_RNG_MD) || (hash_ok(image+SCRIPT_RNG_CUE_HANDLER,5,"997fb200eb855b39f1b0e8c3bbce1ef473dccfddc2972fb1083ac3e37e82a7b8") &&
-            hash_ok(image+0x111c290,712,"5f9346c838fde113044bdca972ea8c18f13dadf33fb48dde50e69664ac5688d1") &&
-            *(void**)(image+SCRIPT_RNG_CUE_SLOT)==(void*)(image+SCRIPT_RNG_CUE_HANDLER))) &&
-        (!(mask&SCRIPT_RNG_AI) || (hash_ok(image+SCRIPT_RNG_STACK_HANDLER,566,"964abbd0a451bd506703052d97535b5b097a959c6fae5fbb2559e1430862cbac") &&
-            *(void**)(image+SCRIPT_RNG_STACK_SLOT)==(void*)(image+SCRIPT_RNG_STACK_HANDLER)));
+        hash_ok(X4P(0x1111a40),905,"bde488a4463be31fa0a9d096c61c1b5922d2b1e3191a939bf11302905e688ee4") &&
+        hash_ok(X4P(0x10631b0),472,"b5468455eb7534da2330706d124b3e70c1aedf137869208687e6686adfb2917d") &&
+        hash_ok(X4P(0x1066ba0),613,"ab00b7598d2b6cce00d9d0135844f47bd2c9a94d9a9fcc1cf9508a994a8d9434") &&
+        (!(mask&SCRIPT_RNG_MD) || (hash_ok(X4P(SCRIPT_RNG_CUE_HANDLER),5,"997fb200eb855b39f1b0e8c3bbce1ef473dccfddc2972fb1083ac3e37e82a7b8") &&
+            hash_ok(X4P(0x111c290),712,"5f9346c838fde113044bdca972ea8c18f13dadf33fb48dde50e69664ac5688d1") &&
+            *(void**)(X4P(SCRIPT_RNG_CUE_SLOT))==(void*)(X4P(SCRIPT_RNG_CUE_HANDLER)))) &&
+        (!(mask&SCRIPT_RNG_AI) || (hash_ok(X4P(SCRIPT_RNG_STACK_HANDLER),566,"964abbd0a451bd506703052d97535b5b097a959c6fae5fbb2559e1430862cbac") &&
+            *(void**)(X4P(SCRIPT_RNG_STACK_SLOT))==(void*)(X4P(SCRIPT_RNG_STACK_HANDLER))));
 }
 #endif
 static int script_rng_unswap(void) {
-    int a=!script_rng_cue_installed || script_rng_slot_swap(SCRIPT_RNG_CUE_SLOT,(void*)script_rng_cue_event,image+SCRIPT_RNG_CUE_HANDLER);
+    int a=!script_rng_cue_installed || script_rng_slot_swap(SCRIPT_RNG_CUE_SLOT,(void*)script_rng_cue_event,X4P(SCRIPT_RNG_CUE_HANDLER));
     if(a) script_rng_cue_installed=0;
-    int b=!script_rng_stack_installed || script_rng_slot_swap(SCRIPT_RNG_STACK_SLOT,(void*)script_rng_stack_event,image+SCRIPT_RNG_STACK_HANDLER);
+    int b=!script_rng_stack_installed || script_rng_slot_swap(SCRIPT_RNG_STACK_SLOT,(void*)script_rng_stack_event,X4P(SCRIPT_RNG_STACK_HANDLER));
     if(b) script_rng_stack_installed=0;
     return a && b;
 }
@@ -100,8 +100,8 @@ static int script_rng_arm(int mode,unsigned mask,int rows,unsigned options) {
     if(!script_rng_pinned(mask)) return 0;
     int exec_owned=0;
     if(!npc_exec_installed) {if(!npc_exec_install()) return 0;exec_owned=1;}
-    if((mask&SCRIPT_RNG_MD) && !(script_rng_cue_installed=script_rng_slot_swap(SCRIPT_RNG_CUE_SLOT,image+SCRIPT_RNG_CUE_HANDLER,(void*)script_rng_cue_event))) goto refuse;
-    if((mask&SCRIPT_RNG_AI) && !(script_rng_stack_installed=script_rng_slot_swap(SCRIPT_RNG_STACK_SLOT,image+SCRIPT_RNG_STACK_HANDLER,(void*)script_rng_stack_event))) goto refuse;
+    if((mask&SCRIPT_RNG_MD) && !(script_rng_cue_installed=script_rng_slot_swap(SCRIPT_RNG_CUE_SLOT,X4P(SCRIPT_RNG_CUE_HANDLER),(void*)script_rng_cue_event))) goto refuse;
+    if((mask&SCRIPT_RNG_AI) && !(script_rng_stack_installed=script_rng_slot_swap(SCRIPT_RNG_STACK_SLOT,X4P(SCRIPT_RNG_STACK_HANDLER),(void*)script_rng_stack_event))) goto refuse;
     script_rng_mode=mode;script_rng_mask=mask;script_rng_rows=rows;script_rng_options=options;script_rng_exec_owned=exec_owned;script_rng_armed=1;
     script_rng_cache_flush();script_rng_clock_start();InterlockedExchange(&script_rng_active,1);return 1;
 refuse:

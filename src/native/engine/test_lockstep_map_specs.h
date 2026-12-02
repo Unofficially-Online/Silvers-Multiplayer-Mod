@@ -52,7 +52,7 @@ static void test_map_specs_native_image(const char *path) {
     assert(hash_ok(m+MSPEC_FN,MSPEC_SIZE,MSPEC_SHA) && !memcmp(m+MSPEC_FN,mspec_head,sizeof(mspec_head)));
     static const uint32_t sites[3]={0xdcaaf2u,0xdcab26u,0xdc99dau};
     for(unsigned i=0;i<3;i++) {
-        int32_t rel;assert(m[sites[i]]==0xe8);memcpy(&rel,m+sites[i]+1,4);assert(sites[i]+5u+(uint32_t)rel==MSPEC_FN);
+        int32_t rel;assert(m[sites[i]]==0xe8);memcpy(&rel,m+sites[i]+1,4);assert(X4REL(sites[i]+5u,rel)==MSPEC_FN);
         /* lea edx,[r9-0x41]: kind 8 with truncation class 0x49 (r9d), or [r9-0x20] with 0x28 */
         int lea=0;
         for(unsigned back=4;back<=8 && !lea;back++) {const unsigned char *p=m+sites[i]-back;lea=p[0]==0x41 && p[1]==0x8d && p[2]==0x51 && (p[3]==0xbf || p[3]==0xe0);}

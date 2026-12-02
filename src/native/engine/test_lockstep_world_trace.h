@@ -36,7 +36,7 @@ static int test_world_trace_queue_read(const void *source,void *dest,size_t byte
 static void test_world_trace_queues(void) {
     __attribute__((aligned(16))) unsigned char data[0x120]={0};
     uintptr_t bounds[3]={(uintptr_t)data,(uintptr_t)data+0x90,(uintptr_t)data+sizeof(data)};
-    world_trace_snapshot sample={0};*(void**)data=image+0x1234;
+    world_trace_snapshot sample={0};*(void**)data=X4P(0x1234);
     assert(world_trace_queue_copy(read_local,bounds,&sample,0));
     assert(sample.queue_count[0]==1 && sample.queue_capacity[0]==2);
     assert(*(unsigned*)sample.queue_refs[0]==0x1234 && !memcmp(sample.queue[0],data,0x90));
@@ -70,11 +70,11 @@ static void test_world_trace(void) {
     unsigned char object[0x208]={0},controller[0xe0]={0},agent[0xf20]={0};
     unsigned char model[0x3a0]={0},tls[0x320]={0},manager[0x220]={0};
     *(uint64_t*)(object+8)=700;*(void**)(object+0x200)=controller;
-    *(void**)controller=image+0x2c51158;*(void**)(controller+0x28)=object;
+    *(void**)controller=X4P(0x2c51158);*(void**)(controller+0x28)=object;
     *(void**)(controller+0x30)=agent+0xad0;*(void**)(controller+0x40)=agent;
     *(void**)(agent+0xef0)=object;*(void**)(agent+0xf10)=model;
-    *(void**)model=image+0x2c4e9c8;*(void**)(model+0x10)=agent;
-    *(void**)(image+0x6cf21c8)=manager;*(unsigned*)(image+0x38f4ee4)=0;*(unsigned*)(image+0x2f4b6f4)=1;
+    *(void**)model=X4P(0x2c4e9c8);*(void**)(model+0x10)=agent;
+    *(void**)(X4P(0x6cf21c8))=manager;*(unsigned*)(X4P(0x38f4ee4))=0;*(unsigned*)(X4P(0x2f4b6f4))=1;
     *(uint64_t*)(tls+0x318)=123;*(double*)(agent+0xac0)=6.25;
     world_trace_watches[0]=(world_trace_watch){.saved=99,.runtime=700,.object=object,.controller=controller,.agent=agent};
     world_trace_watch_count=1;
@@ -106,7 +106,7 @@ static void test_world_trace(void) {
     unsigned char *linear_pages=VirtualAlloc(NULL,8192,MEM_COMMIT|MEM_RESERVE,PAGE_READWRITE);
     assert(linear_pages);DWORD old;assert(VirtualProtect(linear_pages+4096,4096,PAGE_NOACCESS,&old));
     unsigned char *linear=linear_pages+4096-0x270;
-    *(void**)linear=image+0x2c4f610;*(void**)(linear+0x10)=agent;*(void**)(agent+0xf10)=linear;
+    *(void**)linear=X4P(0x2c4f610);*(void**)(linear+0x10)=agent;*(void**)(agent+0xf10)=linear;
     outer=world_trace_begin_context(WT_AGENT,agent,NULL,0,0,0,0,tls);assert(outer);
     world_trace_end(outer);assert(!outer->errors && outer->before.model_length==0x270 && world_trace_ready()==5);
     assert(!world_trace_layout_pins()); /* fake image cannot authorize live layout reads */
@@ -121,7 +121,7 @@ static void test_world_trace(void) {
     *(void**)(context+0xd8)=script;*(void**)(context+0x120)=object;*(uint64_t*)(exec+0x18)=7;
     world_trace_early=1;
     outer=world_trace_begin_context(WT_AI,object,NULL,0,0,0,0,tls);assert(outer);
-    world_trace_ai_execute(test_world_ai_original,outer,object,exec,context,(uintptr_t)(image+0x106e3fb));
+    world_trace_ai_execute(test_world_ai_original,outer,object,exec,context,(uintptr_t)(X4P(0x106e3fb)));
     assert(!outer->errors && outer->complete && test_world_ai_calls==1 && outer->pc_before==7 && outer->pc_after==8);
     assert(!strcmp(outer->script,"patrol.test") && outer->caller==0x106e3fb && outer->before.rng==outer->after.rng);
     world_trace_ai_execute(test_world_ai_original,NULL,NULL,exec,context,0);assert(test_world_ai_calls==2);

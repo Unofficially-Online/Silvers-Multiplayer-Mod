@@ -40,7 +40,7 @@ static void WINAPI gd_test_unlock(PSRWLOCK lock) {
         claimed_stop=1;start_stopped_worker();assert(gd_calls==1 && !portable_wire_restore_complete);
     }
     if(test_case==14 && lock==&portable_wire_lock && portable_wire_finish_started && !stats.active && !test_injected) {
-        test_injected=1;*(uint64_t*)(image+WORD_RVA)=123456;
+        test_injected=1;*(uint64_t*)(X4P(WORD_RVA))=123456;
     }
 }
 static void WINAPI gd_test_read_lock(PSRWLOCK lock) {
@@ -54,13 +54,13 @@ static int WSAAPI gd_test_recv(SOCKET s,char *p,int size,int flags) {
     int n=recv(s,p,size,flags);
     if(n>0 && !test_injected && n>6 && !memcmp(p,"NGDGO|",6)) {
         if(test_case!=14) test_injected=1;
-        if(test_case==1) *(double*)(image+GAME_RVA)+=1;
-        if(test_case==2) *(double*)(image+REAL_RVA)+=1;
+        if(test_case==1) *(double*)(X4P(GAME_RVA))+=1;
+        if(test_case==2) *(double*)(X4P(REAL_RVA))+=1;
         if(test_case==3) digest[0]='c';
-        if(test_case==4) *(uint64_t*)(image+WORLD_QUEUE_ENQUEUE)^=1;
+        if(test_case==4) *(uint64_t*)(X4P(WORLD_QUEUE_ENQUEUE))^=1;
         if(test_case==5) finish(1);
         if(test_case==12) start_stopped_worker();
-        if(test_case==15) *(void**)(image+SPLINE_ENTRY)=image+SPLINE_UPDATE;
+        if(test_case==15) *(void**)(X4P(SPLINE_ENTRY))=X4P(SPLINE_UPDATE);
     }
     return n;
 }
@@ -80,8 +80,8 @@ static void test_original(void *frame,unsigned char loading) {
     assert(pgetup_batch(&getup_ledger,test_run,1,stats.issued,inputs[0],inputs[1],test_guard,NULL,test_action));
     if(test_case==10 && stats.issued==30) {finish(1);return;}
     if(test_case==11 && stats.issued==30) RaiseException(0xe0424242,0,0,NULL);
-    *(double*)(image+GAME_RVA)=20+(double)stats.issued/60;
-    *(double*)(image+REAL_RVA)=80+(double)stats.issued/60;
+    *(double*)(X4P(GAME_RVA))=20+(double)stats.issued/60;
+    *(double*)(X4P(REAL_RVA))=80+(double)stats.issued/60;
     char hash[65];memset(hash,'b',64);hash[64]=0;assert(x4gate_report(stats.issued,hash));
     strcpy(proposal,stats.issued==29?"87010000":"00000000");
 }
@@ -90,24 +90,24 @@ static void setup(unsigned port) {
     stats.active=1;stats.slot=1;boot_mode=used=1;boot_phase=3;boot_options=GD_OPTIONS;ui_thread=main_thread=GetCurrentThreadId();timeout_ms=300;
     memset(secret,'a',32);secret[32]=0;memset(digest,'b',64);digest[64]=0;
     assert(pgetup_configure(&getup_ledger,test_run,1));gd_enabled=1;
-    *(void**)(image+TABLE_RVA)=test_table;*(double*)(image+SPEED_RVA)=1;
-    *(double*)(image+GAME_RVA)=20;*(double*)(image+REAL_RVA)=80;
-    original_word=0;patched_word=17;*(uint64_t*)(image+WORD_RVA)=patched_word;installed=1;
+    *(void**)(X4P(TABLE_RVA))=test_table;*(double*)(X4P(SPEED_RVA))=1;
+    *(double*)(X4P(GAME_RVA))=20;*(double*)(X4P(REAL_RVA))=80;
+    original_word=0;patched_word=17;*(uint64_t*)(X4P(WORD_RVA))=patched_word;installed=1;
     double saved=.02,fixed=1.0/60;memcpy(&saved_dt_bits,&saved,8);memcpy(&fixed_dt_bits,&fixed,8);
-    *(uint64_t*)(image+0x6adfc60)=fixed_dt_bits;*(unsigned short*)(image+0xfa3302)=0x9066;dt_installed=1;
-    path_installed=1;path_options=1;path_patched=19;*(unsigned __int128*)(image+0xef4610)=path_patched;
-    world_identity_installed=1;world_identity_patched_word=23;*(uint64_t*)(image+WORLD_IDENTITY_ENTRY)=world_identity_patched_word;
+    *(uint64_t*)(X4P(0x6adfc60))=fixed_dt_bits;*(unsigned short*)(X4P(0xfa3302))=0x9066;dt_installed=1;
+    path_installed=1;path_options=1;path_patched=19;*(unsigned __int128*)(X4P(0xef4610))=path_patched;
+    world_identity_installed=1;world_identity_patched_word=23;*(uint64_t*)(X4P(WORLD_IDENTITY_ENTRY))=world_identity_patched_word;
     flight_installed=ai_installed=agent_installed=ship_installed=nav_installed=spline_installed=1;
     ai_full_layout_verified=1;world_trace_early=1;world_trace_watch_count=1;
-    *(void**)(image+FLIGHT_ENTRY)=(void*)flight_update;*(void**)(image+SHIP_ENTRY)=(void*)ship_move;ship_owned_slots=1;
-    *(void**)(image+NAV_ENTRY)=(void*)nav_move;*(void**)(image+SPLINE_ENTRY)=(void*)spline_update;
-    ai_patched_word=29;*(unsigned __int128*)(image+AI_WORD)=ai_patched_word;agent_patched_rel=31;*(int32_t*)(image+AGENT_REL)=agent_patched_rel;
+    *(void**)(X4P(FLIGHT_ENTRY))=(void*)flight_update;*(void**)(X4P(SHIP_ENTRY))=(void*)ship_move;ship_owned_slots=1;
+    *(void**)(X4P(NAV_ENTRY))=(void*)nav_move;*(void**)(X4P(SPLINE_ENTRY))=(void*)spline_update;
+    ai_patched_word=29;*(unsigned __int128*)(X4P(AI_WORD))=ai_patched_word;agent_patched_rel=31;*(int32_t*)(X4P(AGENT_REL))=agent_patched_rel;
     origin_started=1;origin_sites=3;origin_original_word=0;origin_patched_word=37;origin_patched_slot=41;
-    *(unsigned __int128*)(image+PORIGIN_WORD)=origin_patched_word;*(uint64_t*)(image+PORIGIN_SLOT)=origin_patched_slot;
+    *(unsigned __int128*)(X4P(PORIGIN_WORD))=origin_patched_word;*(uint64_t*)(X4P(PORIGIN_SLOT))=origin_patched_slot;
     transition_started=transition_enabled=1;transition_sites=7;world_queue_started=1;world_queue_enabled=1;world_queue_sites=7;
     for(unsigned i=0;i<3;i++) {
-        transition_patched[i]=43+i;*(uint64_t*)(image+transition_entries[i])=transition_patched[i];
-        world_queue_patched[i]=47+i;*(uint64_t*)(image+world_queue_entries[i])=world_queue_patched[i];
+        transition_patched[i]=43+i;*(uint64_t*)(X4P(transition_entries[i]))=transition_patched[i];
+        world_queue_patched[i]=47+i;*(uint64_t*)(X4P(world_queue_entries[i]))=world_queue_patched[i];
     }
     WSADATA ws;assert(!WSAStartup(MAKEWORD(2,2),&ws));connection=socket(AF_INET,SOCK_DGRAM,IPPROTO_UDP);assert(connection!=INVALID_SOCKET);
     struct sockaddr_in remote={0};remote.sin_family=AF_INET;remote.sin_addr.s_addr=htonl(INADDR_LOOPBACK);remote.sin_port=htons((u_short)port);
@@ -118,7 +118,7 @@ int main(int argc,char **argv) {
     assert(argc==3);test_case=(unsigned)atoi(argv[2]);setup((unsigned)atoi(argv[1]));unsigned caught=0;
     __try {
         while(stats.active) {
-            stats.completed=stats.issued;stats.game=*(double*)(image+GAME_RVA);stats.real=*(double*)(image+REAL_RVA);
+            stats.completed=stats.issued;stats.game=*(double*)(X4P(GAME_RVA));stats.real=*(double*)(X4P(REAL_RVA));
             gd_tick(test_original,test_table,0);
         }
     } __except(GetExceptionCode()==0xe0424242?EXCEPTION_EXECUTE_HANDLER:EXCEPTION_CONTINUE_SEARCH) {caught=1;}

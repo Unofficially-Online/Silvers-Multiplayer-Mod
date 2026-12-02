@@ -193,7 +193,7 @@ static void test_lookahead_config(void) {
 }
 static void test_lookahead_wait(void) {
     WSADATA w;assert(!WSAStartup(MAKEWORD(2,2),&w));
-    SOCKET saved_connection=connection;unsigned saved_timeout=timeout_ms;double saved_game=*(double*)(image+GAME_RVA);
+    SOCKET saved_connection=connection;unsigned saved_timeout=timeout_ms;double saved_game=*(double*)(X4P(GAME_RVA));
     la_relay=socket(AF_INET,SOCK_DGRAM,IPPROTO_UDP);assert(la_relay!=INVALID_SOCKET);
     struct sockaddr_in relay;memset(&relay,0,sizeof(relay));relay.sin_family=AF_INET;relay.sin_addr.s_addr=htonl(INADDR_LOOPBACK);
     int size=sizeof(relay);
@@ -205,7 +205,7 @@ static void test_lookahead_wait(void) {
     assert(!connect(connection,(struct sockaddr*)&relay,sizeof(relay)));
     size=sizeof(la_client);assert(!getsockname(connection,(struct sockaddr*)&la_client,&size));
     strcpy(secret,LA_TOKEN);stats.slot=2;wire_version=3;wire_clients=3;wire_lookahead=2;lookahead_reset();
-    stats.game=20.0;*(double*)(image+GAME_RVA)=20.0;stats.issued=stats.completed=0;stats.waits=0;timeout_ms=2000;
+    stats.game=20.0;*(double*)(X4P(GAME_RVA))=20.0;stats.issued=stats.completed=0;stats.waits=0;timeout_ms=2000;
     char packet[GATE_STATE_MAX];unsigned counts[16];
     /* Tick 0: permits 1 and 3 are queued before the report is even sealed.
      * This client (slot 2) proposes la_blob(2,tick) like the relay expects. */
@@ -251,7 +251,7 @@ static void test_lookahead_wait(void) {
     /* Oversize datagram (8,192 bytes or more) and game time moving while gated. */
     static char huge[9000];memset(huge,'N',sizeof(huge));la_send(huge,sizeof(huge));
     assert(lookahead_wait(la_reply,sizeof(la_reply))==8);
-    *(double*)(image+GAME_RVA)=20.5;assert(lookahead_wait(la_reply,sizeof(la_reply))==5);*(double*)(image+GAME_RVA)=20.0;
+    *(double*)(X4P(GAME_RVA))=20.5;assert(lookahead_wait(la_reply,sizeof(la_reply))==5);*(double*)(X4P(GAME_RVA))=20.0;
     la_drain(counts);
     /* A lost report or permit is recovered by the resend: the relay answers only
      * the second copy of report 4 with permit 4+1+k=7. */
@@ -276,7 +276,7 @@ static void test_lookahead_wait(void) {
      assert(la_drain(counts)==5 && counts[10]==2 && counts[11]==2 && counts[12]==1 && !counts[9] && lookahead_copies==copies+2);
      lookahead_redundant=saved_redundant;}
     closesocket(connection);closesocket(la_relay);la_relay=INVALID_SOCKET;connection=saved_connection;timeout_ms=saved_timeout;
-    WSACleanup();*(double*)(image+GAME_RVA)=saved_game;
+    WSACleanup();*(double*)(X4P(GAME_RVA))=saved_game;
 }
 /* NGSYNC (lockstep_sync_view.h): taken for this slot and token only, kept as text, never a stop or a permit. */
 static void test_sync_view(void) {

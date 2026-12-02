@@ -62,7 +62,7 @@ static void registry_md_snapshot_context(registry_md_event *event,void *holder,v
     unsigned char ready=0,view=0;void *sink=NULL,*type=NULL,*target=NULL;
     event->thread=GetCurrentThreadId();event->ui=event->thread==ui_thread;event->main=event->thread==main_thread;
     /* This byte is sampled outside the native lock. It is NOT the branch taken. */
-    if(read_local(image+0x38f0a52,&ready,1)) {event->reads|=2;event->ready=ready;}
+    if(read_local(X4P(0x38f0a52),&ready,1)) {event->reads|=2;event->ready=ready;}
     if(holder && read_local(holder,&sink,8) && sink && read_local(sink,&type,8) && type &&
        read_local((unsigned char*)type+0x1f0,&target,8)) {event->reads|=4;event->sink=registry_local_rva(target);}
     if(slot) {
@@ -129,18 +129,18 @@ static __attribute__((unused)) int registry_md_emit(unsigned char *trampoline,un
     dispatch[0]=0xff;dispatch[1]=0x25;memset(dispatch+2,0,4);memcpy(dispatch+6,&target,8);return 1;
 }
 static int registry_md_swap(uint64_t expected,uint64_t value) {
-    DWORD old,ignored;if(!VirtualProtect(image+REGISTRY_MD_RVA,8,PAGE_EXECUTE_READWRITE,&old)) return 0;
-    uint64_t actual=(uint64_t)InterlockedCompareExchange64((volatile LONG64*)(image+REGISTRY_MD_RVA),(LONG64)value,(LONG64)expected);
-    VirtualProtect(image+REGISTRY_MD_RVA,8,old,&ignored);FlushInstructionCache(GetCurrentProcess(),image+REGISTRY_MD_RVA,8);return actual==expected;
+    DWORD old,ignored;if(!VirtualProtect(X4P(REGISTRY_MD_RVA),8,PAGE_EXECUTE_READWRITE,&old)) return 0;
+    uint64_t actual=(uint64_t)InterlockedCompareExchange64((volatile LONG64*)(X4P(REGISTRY_MD_RVA)),(LONG64)value,(LONG64)expected);
+    VirtualProtect(X4P(REGISTRY_MD_RVA),8,old,&ignored);FlushInstructionCache(GetCurrentProcess(),X4P(REGISTRY_MD_RVA),8);return actual==expected;
 }
 static int registry_md_install(void) {
     if(!boot_mode || !world_identity_installed || !ai_installed || !path_installed || !(path_options&1) ||
        GetModuleHandleW(L"x4lan_fixedtick_64.dll") || GetModuleHandleW(L"x4mp_physics.dll") ||
-       !hash_ok(image+REGISTRY_MD_RVA,162,REGISTRY_MD_SHA) || !hash_ok(image+0xc20810,884,REGISTRY_MD_ACTION_SHA)) return 0;
-    intptr_t distance=(intptr_t)(thunk+2464)-(intptr_t)(image+REGISTRY_MD_RVA+5);
+       !hash_ok(X4P(REGISTRY_MD_RVA),162,REGISTRY_MD_SHA) || !hash_ok(X4P(0xc20810),884,REGISTRY_MD_ACTION_SHA)) return 0;
+    intptr_t distance=(intptr_t)(thunk+2464)-(intptr_t)(X4P(REGISTRY_MD_RVA)+5);
     if(distance<INT32_MIN || distance>INT32_MAX) return 0;
     if(!thunk_slot_ready(2432)) return 0;
-    memcpy(&registry_md_original_word,image+REGISTRY_MD_RVA,8);registry_md_patched_word=registry_md_original_word;
+    memcpy(&registry_md_original_word,X4P(REGISTRY_MD_RVA),8);registry_md_patched_word=registry_md_original_word;
     unsigned char *patch=(unsigned char*)&registry_md_patched_word;patch[0]=0xe9;int32_t rel=(int32_t)distance;memcpy(patch+1,&rel,4);
     if(!registry_md_swap(registry_md_original_word,registry_md_patched_word)) return 0;
     registry_md_installed=registry_md_owned=1;return 1;

@@ -56,11 +56,11 @@ static const char *glocal_stage="off";
 static volatile LONG64 glocal_md,glocal_route,glocal_unnamed;
 /* An E8 at site that calls target. */
 static int glocal_calls(uint32_t site,uint32_t target) {
-    int32_t rel;memcpy(&rel,image+site+1u,4);
-    return image[site]==0xe8 && (uint32_t)((int64_t)site+5+rel)==target;
+    int32_t rel;memcpy(&rel,X4P(site)+1u,4);
+    return X4P(site)[0]==0xe8 && X4REL(site+5u,rel)==target;
 }
 static int glocal_pins(void) {
-    if(!hash_ok(image+GLOCAL_ROUTE_FN,GLOCAL_ROUTE_SIZE,GLOCAL_ROUTE_SHA) || !glocal_calls(GLOCAL_ROUTE_CALL,GLOCAL_ROUTE_SEARCH) ||
+    if(!hash_ok(X4P(GLOCAL_ROUTE_FN),GLOCAL_ROUTE_SIZE,GLOCAL_ROUTE_SHA) || !glocal_calls(GLOCAL_ROUTE_CALL,GLOCAL_ROUTE_SEARCH) ||
        GLOCAL_ROUTE_CALL+5u!=GLOCAL_ROUTE_RET) return 0;
     for(unsigned i=0;i<GLOCAL_CALLERS;i++) if(!glocal_calls(glocal_callers[i],GLOCAL_ROUTE_FN)) return 0;
     return 1;

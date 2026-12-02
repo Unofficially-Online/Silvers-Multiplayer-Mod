@@ -58,7 +58,7 @@ static volatile LONG64 uic_failures,uic_rows;
 static uic_row_t *uic_ring;
 static const char *uic_stage="idle";
 static uic_update_fn uic_update=NULL; /* the native update (tests substitute) */
-static int32_t uic_rel(unsigned i,const void *target) {return (int32_t)((intptr_t)target-(intptr_t)(image+uic_sites[i].rva+5));}
+static int32_t uic_rel(unsigned i,const void *target) {return (int32_t)((intptr_t)target-(intptr_t)(X4P(uic_sites[i].rva)+5));}
 static void uic_record(unsigned site,uint64_t key,unsigned klass,int blocked) {
     if(!uic_ring) return;
     LONG64 index=InterlockedIncrement64(&uic_rows)-1;uic_row_t *r=&uic_ring[(uint64_t)index%UIC_RING];
@@ -68,7 +68,7 @@ static void uic_record(unsigned site,uint64_t key,unsigned klass,int blocked) {
 }
 /* The stubs' target: (container, now, force, site) in rcx, xmm1, r8, r9. */
 static void uic_call(void *container,double now,uint64_t force,uint64_t site) {
-    uic_update_fn update=uic_update?uic_update:(uic_update_fn)(void *)(image+UIC_TARGET);
+    uic_update_fn update=uic_update?uic_update:(uic_update_fn)(void *)(X4P(UIC_TARGET));
     if(site>=UIC_SITES || !uic_mode || !(stats.active && boot_phase==3) || GetCurrentThreadId()!=ui_thread) {
         ++uic_native;update(container,now,force);return;
     }
@@ -92,24 +92,24 @@ static int uic_stub_ok(const unsigned char *p,unsigned site) {
 }
 /* 0 original, 1 ours, -1 anything else. */
 static int uic_state(unsigned i) {
-    unsigned char now[5];if(!read_local(image+uic_sites[i].rva,now,5) || now[0]!=0xe8) return -1;
+    unsigned char now[5];if(!read_local(X4P(uic_sites[i].rva),now,5) || now[0]!=0xe8) return -1;
     int32_t d;memcpy(&d,now+1,4);
-    if(d==uic_rel(i,image+UIC_TARGET)) return 0;
+    if(d==uic_rel(i,X4P(UIC_TARGET))) return 0;
     if(uic_page && d==uic_rel(i,uic_page+UIC_STUB*i)) return 1;
     return -1;
 }
 static int uic_pins(void) {
-    if(!hash_ok(image+UIC_TARGET,0x70,"5b94da94f107e9c097551381a91e1ff9868ace79480c4cbaf7958292f77f666a")) return 0;
+    if(!hash_ok(X4P(UIC_TARGET),0x70,"5b94da94f107e9c097551381a91e1ff9868ace79480c4cbaf7958292f77f666a")) return 0;
     for(unsigned i=0;i<UIC_SITES;i++) {
         unsigned char copy[0x20];
-        if(uic_state(i)<0 || !read_local(image+uic_sites[i].rva-0x10,copy,sizeof(copy))) return 0;
-        int32_t d=uic_rel(i,image+UIC_TARGET);memcpy(copy+0x11,&d,4);
+        if(uic_state(i)<0 || !read_local(X4P(uic_sites[i].rva)-0x10,copy,sizeof(copy))) return 0;
+        int32_t d=uic_rel(i,X4P(UIC_TARGET));memcpy(copy+0x11,&d,4);
         if(!hash_ok(copy,sizeof(copy),uic_sites[i].sha)) return 0;
     }
     return 1;
 }
 static unsigned char *uic_alloc_page(void) {
-    uintptr_t at=(uintptr_t)(image+0x200000u)&~(uintptr_t)65535;
+    uintptr_t at=(uintptr_t)(X4P(0x200000u))&~(uintptr_t)65535;
     for(uintptr_t distance=65536;distance<0x70000000;distance+=65536)
         for(int sign=-1;sign<=1;sign+=2) {
             uintptr_t candidate=sign<0?at-distance:at+distance;
@@ -117,7 +117,7 @@ static unsigned char *uic_alloc_page(void) {
             if(!p) continue;
             int ok=1;
             for(unsigned i=0;i<UIC_SITES && ok;i++) {
-                intptr_t d=(intptr_t)p-(intptr_t)(image+uic_sites[i].rva+5);ok=d>INT32_MIN+0x1000 && d<INT32_MAX-0x1000;
+                intptr_t d=(intptr_t)p-(intptr_t)(X4P(uic_sites[i].rva)+5);ok=d>INT32_MIN+0x1000 && d<INT32_MAX-0x1000;
             }
             if(ok) return p;
             VirtualFree(p,0,MEM_RELEASE);
@@ -130,7 +130,7 @@ static int uic_cas(unsigned i,int32_t expected,int32_t value) {
 static void uic_restore(void) {
     if(!uic_installed) return;
     for(unsigned i=0;i<UIC_SITES;i++)
-        if((uic_done>>i)&1u && uic_state(i)==1 && uic_cas(i,uic_rel(i,uic_page+UIC_STUB*i),uic_rel(i,image+UIC_TARGET))) uic_done&=~(1u<<i);
+        if((uic_done>>i)&1u && uic_state(i)==1 && uic_cas(i,uic_rel(i,uic_page+UIC_STUB*i),uic_rel(i,X4P(UIC_TARGET)))) uic_done&=~(1u<<i);
     if(!uic_done) {uic_installed=0;uic_restored=1;uic_mode=UIC_OFF;}
 }
 /* Before the first admitted frame, on the MoveWorker. */
@@ -151,7 +151,7 @@ static int uic_arm(int mode) {
     memset(uic_calls,0,sizeof(uic_calls));uic_blocked=uic_passed=uic_native=uic_unmapped=uic_keyset=0;uic_failures=0;uic_rows=0;uic_restored=0;
     uic_mode=mode;uic_installed=1;
     for(unsigned i=0;i<UIC_SITES;i++) {
-        if(!uic_cas(i,uic_rel(i,image+UIC_TARGET),uic_rel(i,uic_page+UIC_STUB*i))) {uic_stage="cas";uic_restore();uic_installed=0;uic_mode=UIC_OFF;return 0;}
+        if(!uic_cas(i,uic_rel(i,X4P(UIC_TARGET)),uic_rel(i,uic_page+UIC_STUB*i))) {uic_stage="cas";uic_restore();uic_installed=0;uic_mode=UIC_OFF;return 0;}
         uic_done|=1u<<i;
     }
     uic_stage="armed";return 1;

@@ -29,7 +29,7 @@ static void run(unsigned schema,const wscen_layout *layout) {
     memset(world_identities,0,sizeof(*world_identities)*WORLD_IDENTITY_CAPACITY);world_identity_count=0;world_identity_sealed=0;
     for(unsigned i=0;i<WSCEN_IDENTITIES;i++) TEST(world_identity_record(wscen_saved_runtime[i],wscen_saved[i]));
     world_identity_seal();
-    *(void**)(image+0x6cf1500)=wscen_agent;world_hash_items=NULL;world_hash_changed=NULL;world_hash_count=0;world_hash_tick=0;
+    *(void**)(X4P(0x6cf1500))=wscen_agent;world_hash_items=NULL;world_hash_changed=NULL;world_hash_count=0;world_hash_tick=0;
     world_hash_scans=world_hash_failures=0;world_hash_watch_count=0;world_hash_schema=1;
     TEST(world_hash_watch_add("000000000000004d",16) && world_hash_watch_add("000000000000004f",16));
     world_health_find=golden_find;lua_argument=1;TEST(lua_world_health(NULL)==1 && !strcmp(exported,"nil")); /* no capture yet */
@@ -43,7 +43,7 @@ static void run(unsigned schema,const wscen_layout *layout) {
         lua_argument=0;TEST(lua_world_detail(NULL)==1);unsigned rows=(unsigned)lua_result;TEST(rows==2*WORLD_HASH_DOMAINS);
         for(unsigned row=1;row<=rows;row++) {lua_argument=row;TEST(lua_world_detail(NULL)==1 && strcmp(exported,"nil"));emit("WORLD_DETAIL ");emit(exported);emit("\n");}
         /* FR28: WORLD_HEALTH of both watches at this tick, then the second as if its object were gone. */
-        double now=7.25+tick;memcpy(image+GAME_RVA,&now,8);stats.issued=tick;
+        double now=7.25+tick;memcpy(X4P(GAME_RVA),&now,8);stats.issued=tick;
         lua_argument=0;TEST(lua_world_health(NULL)==1 && lua_result==2);
         for(unsigned row=1;row<=2;row++) {lua_argument=row;TEST(lua_world_health(NULL)==1 && strstr(exported," present=1 "));emit("WORLD_HEALTH ");emit(exported);emit("\n");}
         lua_argument=3;TEST(lua_world_health(NULL)==1 && !strcmp(exported,"nil"));
@@ -59,7 +59,7 @@ static void spread_reset(unsigned schema,const wscen_layout *layout) {
     memset(world_identities,0,sizeof(*world_identities)*WORLD_IDENTITY_CAPACITY);world_identity_count=0;world_identity_sealed=0;
     for(unsigned i=0;i<WSCEN_IDENTITIES;i++) TEST(world_identity_record(wscen_saved_runtime[i],wscen_saved[i]));
     world_identity_seal();
-    *(void**)(image+0x6cf1500)=wscen_agent;world_hash_items=NULL;world_hash_changed=NULL;world_hash_count=0;world_hash_tick=0;
+    *(void**)(X4P(0x6cf1500))=wscen_agent;world_hash_items=NULL;world_hash_changed=NULL;world_hash_count=0;world_hash_tick=0;
     world_hash_scans=world_hash_failures=0;world_hash_watch_count=0;world_hash_schema=schema;world_capture_is_open=0;
     TEST(world_hash_watch_add("000000000000004d",16) && world_hash_watch_add("000000000000004f",16));
     TEST(world_hash_capture_with(1,schema,golden_find));   /* the probe's tick 1: always a full capture */
@@ -173,24 +173,25 @@ static void spread_checks(unsigned schema,const wscen_layout *layout) {
     record_checks(schema,layout);
 }
 int main(int argc,char **argv) {
+    if(argc>=2) x4_select_file(argv[1]);   /* the build of the image the native checks read (lockstep_builds.h) */
     TEST(argc>=2);
-    FILE *f=fopen(argv[1],"rb");TEST(f);TEST(!fseek(f,0,SEEK_END));long length=ftell(f);TEST(length==55412768);rewind(f);
+    FILE *f=fopen(argv[1],"rb");TEST(f);TEST(!fseek(f,0,SEEK_END));long length=ftell(f);TEST(x4_select_size((unsigned long long)length));rewind(f);
     unsigned char *file=malloc((size_t)length);TEST(file && fread(file,1,(size_t)length,f)==(size_t)length);fclose(f);
     TEST(hash_ok(file,(ULONG)length,EXE_SHA));
     IMAGE_DOS_HEADER *dos=(IMAGE_DOS_HEADER*)file;IMAGE_NT_HEADERS64 *nt=(IMAGE_NT_HEADERS64*)(file+dos->e_lfanew);
     image=VirtualAlloc(NULL,nt->OptionalHeader.SizeOfImage,MEM_RESERVE|MEM_COMMIT,PAGE_READWRITE);TEST(image);
     memcpy(image,file,nt->OptionalHeader.SizeOfHeaders);IMAGE_SECTION_HEADER *sections=IMAGE_FIRST_SECTION(nt);
-    for(unsigned i=0;i<nt->FileHeader.NumberOfSections;i++) memcpy(image+sections[i].VirtualAddress,file+sections[i].PointerToRawData,sections[i].SizeOfRawData);
+    for(unsigned i=0;i<nt->FileHeader.NumberOfSections;i++) memcpy((image+sections[i].VirtualAddress),file+sections[i].PointerToRawData,sections[i].SizeOfRawData);
     /* Base relocations, as the loader applies them: vtable slots then point into this copy,
      * so world_class_flags decodes each class from its own IsRealClass stub. */
     IMAGE_DATA_DIRECTORY relocs=nt->OptionalHeader.DataDirectory[IMAGE_DIRECTORY_ENTRY_BASERELOC];
     uint64_t delta=(uint64_t)(uintptr_t)image-nt->OptionalHeader.ImageBase;
     for(uint32_t at=0;at<relocs.Size;) {
-        IMAGE_BASE_RELOCATION *block=(IMAGE_BASE_RELOCATION*)(image+relocs.VirtualAddress+at);
+        IMAGE_BASE_RELOCATION *block=(IMAGE_BASE_RELOCATION*)((image+relocs.VirtualAddress)+at);
         TEST(block->SizeOfBlock>=8);
         const uint16_t *entry=(const uint16_t*)(block+1);
         for(unsigned i=0;i<(block->SizeOfBlock-8)/2;i++) {
-            if((entry[i]>>12)==IMAGE_REL_BASED_DIR64) *(uint64_t*)(image+block->VirtualAddress+(entry[i]&0xfff))+=delta;
+            if((entry[i]>>12)==IMAGE_REL_BASED_DIR64) *(uint64_t*)((image+block->VirtualAddress)+(entry[i]&0xfff))+=delta;
             else TEST((entry[i]>>12)==IMAGE_REL_BASED_ABSOLUTE);
         }
         at+=block->SizeOfBlock;
@@ -207,10 +208,10 @@ int main(int argc,char **argv) {
         .undock_animation=0xc0,.undock_flag=0xc4,
         .nav_owner=0x28,.nav_slots=0x30,.nav_params=0x38,.nav_agent=0x40,.nav_commands=0x48,.nav_pending=0x50,.nav_time=0xc0,.nav_deadline=0xd0,
         .agent_commands=0x6e0,.agent_slots=0xad0,.agent_params=0xe10,.agent_pending=0xed0,.agent_owner=0xef0,
-        .ship_vtable=image+0x2b7feb8,.turret_vtable=image+0x2b6e910,.zone_vtable=image+0x2b66080,.processor_vtable=image+0x2aaa9d8,
-        .nav_vtable=image+0x2c51158,.static_vtable=image+0x2a34b38,.movement_vtable=image+0x2abd888,.dock_vtable=image+0x2c3fdc0,
-        .undock_vtable=image+0x2c3e568,.other_vtable=image+0x2b17c08,.shield_source_vtable=image+0x2b19700,
-        .bank_read=(uint32_t*)(image+0x38f4ee4),.bank_write=(uint32_t*)(image+0x2f4b6f4)};
+        .ship_vtable=X4P(0x2b7feb8),.turret_vtable=X4P(0x2b6e910),.zone_vtable=X4P(0x2b66080),.processor_vtable=X4P(0x2aaa9d8),
+        .nav_vtable=X4P(0x2c51158),.static_vtable=X4P(0x2a34b38),.movement_vtable=X4P(0x2abd888),.dock_vtable=X4P(0x2c3fdc0),
+        .undock_vtable=X4P(0x2c3e568),.other_vtable=X4P(0x2b17c08),.shield_source_vtable=X4P(0x2b19700),
+        .bank_read=(uint32_t*)(X4P(0x38f4ee4)),.bank_write=(uint32_t*)(X4P(0x2f4b6f4))};
     emit("# WORLD_IMPORTED_2\n");run(2,&windows);
     emit("# WORLD_IMPORTED_1\n");run(1,&windows);
     spread_checks(2,&windows);spread_checks(1,&windows);

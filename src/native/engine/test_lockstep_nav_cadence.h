@@ -16,7 +16,7 @@ static void test_nc_reset(void) {
     nav_cadence_active=0;nav_cadence_stage="idle";
 }
 static void test_nc_write_sites(int mode) {
-    for(unsigned i=0;i<NAV_CADENCE_SITES;i++) {uint16_t v=nav_cadence_value(i,mode);memcpy(image+nav_cadence_sites[i].rva,&v,2);}
+    for(unsigned i=0;i<NAV_CADENCE_SITES;i++) {uint16_t v=nav_cadence_value(i,mode);memcpy(X4P(nav_cadence_sites[i].rva),&v,2);}
 }
 static void test_nav_cadence(void) {
     uint64_t saved_issued=stats.issued;DWORD saved_ui=ui_thread;uint32_t saved_active=stats.active;
@@ -63,7 +63,7 @@ static void test_nav_cadence(void) {
     assert(!strcmp(row,"index=0 tick=8 id=3 saved=0000000000000000 attention=-1 params_on=1 params_due=401799999999999a probe=1 probe_on=1 probe_due=4018666666666666 body=3 zone_scene=3 behaviour=ffffffff avoid=255"));
     /* The Agent's flight behaviour and avoidance flags (controller+0x40). */
     {
-        static unsigned char agent[0x1000],behaviour[16];void *p=agent;unsigned char *b=behaviour;void *vt=image+0x2c51158;
+        static unsigned char agent[0x1000],behaviour[16];void *p=agent;unsigned char *b=behaviour;void *vt=X4P(0x2c51158);
         memset(agent,0,sizeof(agent));memcpy(test_nc_controller+0x40,&p,8);agent[0xf5d]=1;
         nav_cadence_enter(test_nc_controller,6.0,&c);nav_cadence_leave(test_nc_controller,&c,0,5);
         assert(nav_cadence_row(3,row,sizeof(row))>0 && strstr(row," behaviour=00000000 avoid=2"));
@@ -88,14 +88,14 @@ static void test_nav_cadence(void) {
     stats.active=1;stats.issued=0;ui_thread=GetCurrentThreadId()+1;assert(!nav_cadence_arm(NAV_CADENCE_FAR));
     ui_thread=GetCurrentThreadId();stats.issued=1;assert(!nav_cadence_arm(NAV_CADENCE_FAR));stats.issued=0;
     assert(!nav_cadence_arm(NAV_CADENCE_OFF) && !nav_cadence_arm(4));
-    int saved_nav=nav_installed;void *saved_entry;memcpy(&saved_entry,image+NAV_ENTRY,8);
+    int saved_nav=nav_installed;void *saved_entry;memcpy(&saved_entry,X4P(NAV_ENTRY),8);
     nav_installed=0;assert(!nav_cadence_arm(NAV_CADENCE_EVERY) && !strcmp(nav_cadence_stage,"nav_module"));
-    nav_installed=1;*(void**)(image+NAV_ENTRY)=(void*)nav_move;test_nc_write_sites(NAV_CADENCE_OBSERVE);
+    nav_installed=1;*(void**)(X4P(NAV_ENTRY))=(void*)nav_move;test_nc_write_sites(NAV_CADENCE_OBSERVE);
     assert(!nav_cadence_arm(NAV_CADENCE_OBSERVE) && !strcmp(nav_cadence_stage,"pins") && !nav_cadence_installed);
     /* Each unaligned site is rewritten through its aligned 16 bytes; neighbours keep their bytes. */
     for(unsigned i=0;i<NAV_CADENCE_SITES;i++) {
-        unsigned char *block=image+(nav_cadence_sites[i].rva&~15u),before[16],after[16];
-        for(unsigned j=0;j<16;j++) if(block+j<image+nav_cadence_sites[i].rva || block+j>=image+nav_cadence_sites[i].rva+2) block[j]=(unsigned char)(0xa0+j);
+        unsigned char *block=X4P((nav_cadence_sites[i].rva&~15u)),before[16],after[16];
+        for(unsigned j=0;j<16;j++) if(block+j<X4P(nav_cadence_sites[i].rva) || block+j>=X4P(nav_cadence_sites[i].rva)+2) block[j]=(unsigned char)(0xa0+j);
         memcpy(before,block,16);
         uint16_t value=nav_cadence_sites[i].distant;
         assert(nav_cadence_swap(i,nav_cadence_sites[i].original,value) && nav_cadence_site(i)==value);
@@ -105,7 +105,7 @@ static void test_nav_cadence(void) {
         assert(nav_cadence_swap(i,value,nav_cadence_sites[i].original) && nav_cadence_site(i)==nav_cadence_sites[i].original);
     }
     /* A failed install rolls back the sites it already wrote. */
-    uint16_t foreign=0xcccc;memcpy(image+nav_cadence_sites[2].rva,&foreign,2);
+    uint16_t foreign=0xcccc;memcpy(X4P(nav_cadence_sites[2].rva),&foreign,2);
     assert(!nav_cadence_install_sites(NAV_CADENCE_FAR));
     assert(nav_cadence_site(0)==nav_cadence_sites[0].original && nav_cadence_site(1)==nav_cadence_sites[1].original && nav_cadence_site(2)==0xcccc);
     test_nc_write_sites(NAV_CADENCE_OBSERVE);
@@ -114,11 +114,11 @@ static void test_nav_cadence(void) {
     /* Tick check, ownership and restore. */
     nav_cadence_installed=nav_cadence_patched=1;nav_cadence_mode=NAV_CADENCE_EVERY;nav_cadence_active=1;
     assert(nav_cadence_owned());
-    memcpy(image+nav_cadence_sites[0].rva,&foreign,2);assert(!nav_cadence_owned());
+    memcpy(X4P(nav_cadence_sites[0].rva),&foreign,2);assert(!nav_cadence_owned());
     assert(!nav_cadence_check() && !strcmp(nav_cadence_stage,"site_changed") && nav_cadence_failures==1);
     test_nc_write_sites(NAV_CADENCE_EVERY);assert(!nav_cadence_check()); /* a counted failure stays */
     nav_cadence_failures=0;assert(!nav_cadence_check() && !strcmp(nav_cadence_stage,"block_changed")); /* zero image: unpinned */
-    memcpy(image+nav_cadence_sites[0].rva,&foreign,2);nav_cadence_restore();
+    memcpy(X4P(nav_cadence_sites[0].rva),&foreign,2);nav_cadence_restore();
     assert(!nav_cadence_active && nav_cadence_installed && nav_cadence_patched && !nav_cadence_restored);
     assert(nav_cadence_site(2)==nav_cadence_sites[2].original && nav_cadence_site(0)==0xcccc); /* the rest went back */
     test_nc_write_sites(NAV_CADENCE_EVERY);nav_cadence_restore();
@@ -127,7 +127,7 @@ static void test_nav_cadence(void) {
     test_nc_write_sites(NAV_CADENCE_FAR);nav_cadence_mode=NAV_CADENCE_FAR;nav_cadence_installed=nav_cadence_patched=1;nav_cadence_active=1;nav_cadence_restored=0;
     uint32_t saved_reason=stats.reason;stats.active=1;stats.restored=1;finish(95);
     assert(stats.reason==95 && !stats.active && stats.restored==1 && !nav_cadence_installed && nav_cadence_restored && nav_cadence_sites_are(NAV_CADENCE_OBSERVE));
-    test_nc_write_sites(NAV_CADENCE_FAR);memcpy(image+nav_cadence_sites[3].rva,&foreign,2);
+    test_nc_write_sites(NAV_CADENCE_FAR);memcpy(X4P(nav_cadence_sites[3].rva),&foreign,2);
     nav_cadence_installed=nav_cadence_patched=1;nav_cadence_active=1;nav_cadence_restored=0;stats.active=1;stats.restored=1;finish(95);
     assert(!stats.restored && nav_cadence_installed && !nav_cadence_restored && nav_cadence_site(3)==0xcccc);
     /* Observe never writes a site. */
@@ -143,8 +143,8 @@ static void test_nav_cadence(void) {
     nav_cadence_failures=INT64_MAX;nav_cadence_stage="foreign_module";nav_cadence_mode=NAV_CADENCE_OBSERVE;
     n=nav_cadence_status(status,sizeof(status));
     assert(n>0 && n+strlen("[X4LAN] NATIVE_GATE NAV_CADENCE tick=18446744073709551615 \n")<2048);
-    for(unsigned i=0;i<NAV_CADENCE_SITES;i++) memset(image+(nav_cadence_sites[i].rva&~15u),0,16);
-    memcpy(image+NAV_ENTRY,&saved_entry,8);nav_installed=saved_nav;test_nc_reset();
+    for(unsigned i=0;i<NAV_CADENCE_SITES;i++) memset(X4P((nav_cadence_sites[i].rva&~15u)),0,16);
+    memcpy(X4P(NAV_ENTRY),&saved_entry,8);nav_installed=saved_nav;test_nc_reset();
     stats.issued=saved_issued;ui_thread=saved_ui;stats.active=saved_active;stats.reason=saved_reason;stats.restored=0;
     printf("nav cadence counters/arming/aligned CAS/rollback/check/finish/status tests PASS\n");
 }
@@ -158,7 +158,7 @@ static void test_nav_cadence_native_image(const char *path) {
         assert(section.VirtualAddress<=nt.OptionalHeader.SizeOfImage && section.SizeOfRawData<=nt.OptionalHeader.SizeOfImage-section.VirtualAddress);
         if(section.SizeOfRawData) {
             assert(!fseek(file,section.PointerToRawData,SEEK_SET));
-            assert(fread(image+section.VirtualAddress,1,section.SizeOfRawData,file)==section.SizeOfRawData);
+            assert(fread((image+section.VirtualAddress),1,section.SizeOfRawData,file)==section.SizeOfRawData);
         }
         assert(!fseek(file,next,SEEK_SET));
     }
@@ -166,49 +166,49 @@ static void test_nav_cadence_native_image(const char *path) {
     assert(nav_cadence_pins() && nav_cadence_sites_are(NAV_CADENCE_OBSERVE));
     /* The scheduling the sites select. Block 1 (parameters, ctrl+0xd0 when ctrl+0xd8). */
     int32_t rel;float f;double d;
-    assert(!memcmp(image+0xea78ac,"\x41\x38\xb6\xd8\x00\x00\x00",7) && !memcmp(image+0xea787d,"\x0f\x57\xf6",3)); /* enable byte; xmm6 = 0 */
-    memcpy(&rel,image+0xea791b,4);assert(0xea791f+rel==0xea1e80);             /* parameter build first */
-    memcpy(&rel,image+0xea7954,4);assert(0xea7958+rel==0x3e3a60);             /* camera distance */
-    memcpy(&rel,image+0xea7879,4);memcpy(&f,image+0xea787d+rel,4);assert(f==1000000.0f);    /* xmm8: 1 km squared */
-    memcpy(&rel,image+0xea7884,4);memcpy(&f,image+0xea7888+rel,4);assert(f==25000000.0f);   /* xmm7: 5 km squared */
-    memcpy(&rel,image+0xea788d,4);memcpy(&f,image+0xea7891+rel,4);assert(f==0.5f);          /* xmm10 */
-    memcpy(&rel,image+0xea7896,4);memcpy(&d,image+0xea789a+rel,8);assert(d==0.5);           /* xmm11 */
-    memcpy(&rel,image+0xea789f,4);memcpy(&f,image+0xea78a3+rel,4);assert(f==1.0f);          /* xmm12 */
-    memcpy(&rel,image+0xea78a8,4);memcpy(&d,image+0xea78ac+rel,8);assert(d==1.0);           /* xmm9 */
-    assert(0xea795c+2+image[0xea795d]==0xea7963 && !memcmp(image+0xea795e,"\x0f\x57\xc0\xeb\x3c",5) && 0xea7963+0x3c==0xea799f);
-    assert(0xea7977+2+image[0xea7978]==0xea798d && !memcmp(image+0xea7979,"\x41\x0f\x28\xca",4) && !memcmp(image+0xea798d,"\x41\x0f\x28\xcc",4));
-    memcpy(&rel,image+0xea797e,4);assert(0xea7982+rel==0x14ddc90);memcpy(&rel,image+0xea7992,4);assert(0xea7996+rel==0x14ddc90);
-    assert(!memcmp(image+0xea799a,"\xf2\x41\x0f\x58\xc1",5) && !memcmp(image+0xea79a4,"\xf2\x41\x0f\x11\x86\xd0\x00\x00\x00",9));
+    assert(!memcmp(X4P(0xea78ac),"\x41\x38\xb6\xd8\x00\x00\x00",7) && !memcmp(X4P(0xea787d),"\x0f\x57\xf6",3)); /* enable byte; xmm6 = 0 */
+    memcpy(&rel,X4P(0xea791b),4);assert(X4REL(0xea791f,rel)==0xea1e80);             /* parameter build first */
+    memcpy(&rel,X4P(0xea7954),4);assert(X4REL(0xea7958,rel)==0x3e3a60);             /* camera distance */
+    memcpy(&rel,X4P(0xea7879),4);memcpy(&f,X4P(0xea787d)+rel,4);assert(f==1000000.0f);    /* xmm8: 1 km squared */
+    memcpy(&rel,X4P(0xea7884),4);memcpy(&f,X4P(0xea7888)+rel,4);assert(f==25000000.0f);   /* xmm7: 5 km squared */
+    memcpy(&rel,X4P(0xea788d),4);memcpy(&f,X4P(0xea7891)+rel,4);assert(f==0.5f);          /* xmm10 */
+    memcpy(&rel,X4P(0xea7896),4);memcpy(&d,X4P(0xea789a)+rel,8);assert(d==0.5);           /* xmm11 */
+    memcpy(&rel,X4P(0xea789f),4);memcpy(&f,X4P(0xea78a3)+rel,4);assert(f==1.0f);          /* xmm12 */
+    memcpy(&rel,X4P(0xea78a8),4);memcpy(&d,X4P(0xea78ac)+rel,8);assert(d==1.0);           /* xmm9 */
+    assert(0xea795c+2+X4P(0xea795d)[0]==0xea7963 && !memcmp(X4P(0xea795e),"\x0f\x57\xc0\xeb\x3c",5) && 0xea7963+0x3c==0xea799f);
+    assert(0xea7977+2+X4P(0xea7978)[0]==0xea798d && !memcmp(X4P(0xea7979),"\x41\x0f\x28\xca",4) && !memcmp(X4P(0xea798d),"\x41\x0f\x28\xcc",4));
+    memcpy(&rel,X4P(0xea797e),4);assert(X4REL(0xea7982,rel)==0x14ddc90);memcpy(&rel,X4P(0xea7992),4);assert(X4REL(0xea7996,rel)==0x14ddc90);
+    assert(!memcmp(X4P(0xea799a),"\xf2\x41\x0f\x58\xc1",5) && !memcmp(X4P(0xea79a4),"\xf2\x41\x0f\x11\x86\xd0\x00\x00\x00",9));
     /* Block 2 (obstacle probes, (ctrl+0x48)+0x3e0 when +0x3e8). */
-    assert(!memcmp(image+0xea7be2,"\x80\xba\xe8\x03\x00\x00\x00",7));
-    memcpy(&rel,image+0xea7c03,4);assert(0xea7c07+rel==0x3e40a0);
-    assert(0xea7c0b+2+image[0xea7c0c]==0xea7c4f && 0xea7c21+2+image[0xea7c22]==0xea7c3a);
-    assert(!memcmp(image+0xea7c23,"\x41\x0f\x28\xca",4) && !memcmp(image+0xea7c3a,"\x41\x0f\x28\xcc",4));
-    memcpy(&rel,image+0xea7c28,4);assert(0xea7c2c+rel==0x14ddc90);memcpy(&rel,image+0xea7c3f,4);assert(0xea7c43+rel==0x14ddc90);
-    assert(!memcmp(image+0xea7c4a,"\xf2\x41\x0f\x58\xf1",5) && !memcmp(image+0xea7c58,"\xf2\x0f\x11\xb0\xe0\x03\x00\x00",8));
+    assert(!memcmp(X4P(0xea7be2),"\x80\xba\xe8\x03\x00\x00\x00",7));
+    memcpy(&rel,X4P(0xea7c03),4);assert(X4REL(0xea7c07,rel)==0x3e40a0);
+    assert(0xea7c0b+2+X4P(0xea7c0c)[0]==0xea7c4f && 0xea7c21+2+X4P(0xea7c22)[0]==0xea7c3a);
+    assert(!memcmp(X4P(0xea7c23),"\x41\x0f\x28\xca",4) && !memcmp(X4P(0xea7c3a),"\x41\x0f\x28\xcc",4));
+    memcpy(&rel,X4P(0xea7c28),4);assert(X4REL(0xea7c2c,rel)==0x14ddc90);memcpy(&rel,X4P(0xea7c3f),4);assert(X4REL(0xea7c43,rel)==0x14ddc90);
+    assert(!memcmp(X4P(0xea7c4a),"\xf2\x41\x0f\x58\xf1",5) && !memcmp(X4P(0xea7c58),"\xf2\x0f\x11\xb0\xe0\x03\x00\x00",8));
     /* Tampering in either block, the entry or a site with an unknown value refuses; our values are accepted. */
     const unsigned tamper[]={NAV_CADENCE_PIN_A,0xea7900,0xea7960,NAV_CADENCE_PIN_A+NAV_CADENCE_PIN_A_SIZE-1,NAV_CADENCE_PIN_B,0xea7c30,NAV_CADENCE_PIN_B+NAV_CADENCE_PIN_B_SIZE-1,NAV_MOVE+31};
-    for(unsigned i=0;i<sizeof(tamper)/sizeof(*tamper);i++) {image[tamper[i]]^=1;assert(!nav_cadence_pins());image[tamper[i]]^=1;}
-    for(unsigned i=0;i<NAV_CADENCE_SITES;i++) {image[nav_cadence_sites[i].rva+1]^=0x40;assert(!nav_cadence_pins());image[nav_cadence_sites[i].rva+1]^=0x40;}
+    for(unsigned i=0;i<sizeof(tamper)/sizeof(*tamper);i++) {X4P(tamper[i])[0]^=1;assert(!nav_cadence_pins());X4P(tamper[i])[0]^=1;}
+    for(unsigned i=0;i<NAV_CADENCE_SITES;i++) {X4P(nav_cadence_sites[i].rva+1)[0]^=0x40;assert(!nav_cadence_pins());X4P(nav_cadence_sites[i].rva+1)[0]^=0x40;}
     test_nc_write_sites(NAV_CADENCE_FAR);assert(nav_cadence_pins());test_nc_write_sites(NAV_CADENCE_EVERY);assert(nav_cadence_pins());
     test_nc_write_sites(NAV_CADENCE_OBSERVE);
     /* Arm/check/restore cycles on the mapped image. */
     uint64_t saved_issued=stats.issued;DWORD saved_ui=ui_thread;uint32_t saved_active=stats.active;int saved_nav=nav_installed;
-    void *saved_entry;memcpy(&saved_entry,image+NAV_ENTRY,8);*(void**)(image+NAV_ENTRY)=(void*)nav_move;nav_installed=1;
+    void *saved_entry;memcpy(&saved_entry,X4P(NAV_ENTRY),8);*(void**)(X4P(NAV_ENTRY))=(void*)nav_move;nav_installed=1;
     const int modes[3]={NAV_CADENCE_FAR,NAV_CADENCE_EVERY,NAV_CADENCE_OBSERVE};
     for(unsigned m=0;m<3;m++) {
         test_nc_reset();stats.active=1;stats.issued=0;ui_thread=GetCurrentThreadId();
         assert(nav_cadence_arm(modes[m]) && nav_cadence_installed && nav_cadence_patched==(modes[m]!=NAV_CADENCE_OBSERVE));
         assert(nav_cadence_sites_are(modes[m]==NAV_CADENCE_OBSERVE?NAV_CADENCE_OBSERVE:modes[m]) && nav_cadence_check() && nav_cadence_owned());
         assert(nav_cadence_arm(modes[m]) && !nav_cadence_arm(modes[(m+1)%3])); /* identical rerun only */
-        image[0xea7c30]^=1;assert(!nav_cadence_check() && !strcmp(nav_cadence_stage,"block_changed"));image[0xea7c30]^=1;
+        X4P(0xea7c30)[0]^=1;assert(!nav_cadence_check() && !strcmp(nav_cadence_stage,"block_changed"));X4P(0xea7c30)[0]^=1;
         nav_cadence_failures=0;assert(nav_cadence_check());
         nav_cadence_restore();assert(nav_cadence_restored && !nav_cadence_installed && nav_cadence_sites_are(NAV_CADENCE_OBSERVE) && nav_cadence_pins());
     }
     test_nc_reset();stats.active=1;test_nc_write_sites(NAV_CADENCE_FAR);
     assert(!nav_cadence_arm(NAV_CADENCE_FAR) && !strcmp(nav_cadence_stage,"site")); /* never arms over a patched site */
     test_nc_write_sites(NAV_CADENCE_OBSERVE);test_nc_reset();
-    memcpy(image+NAV_ENTRY,&saved_entry,8);nav_installed=saved_nav;stats.issued=saved_issued;ui_thread=saved_ui;stats.active=saved_active;
+    memcpy(X4P(NAV_ENTRY),&saved_entry,8);nav_installed=saved_nav;stats.issued=saved_issued;ui_thread=saved_ui;stats.active=saved_active;
     assert(VirtualFree(image,0,MEM_RELEASE));image=prior;
     puts("nav cadence native pins, scheduling semantics, tamper refusals and far/every/observe cycles verified");
 }

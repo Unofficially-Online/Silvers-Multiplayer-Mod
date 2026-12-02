@@ -30,7 +30,7 @@ static void test_fdr_synthetic(void) {
         const fdr_site *s=&fdr_sites[i];const unsigned len=s->back-s->site,tail=len-s->op_len;
         unsigned char st[FDR_STUB_SIZE];fdr_stub_write(st,i,common,back);
         assert(!memcmp(st,head,6) && st[6]==i && !memcmp(st+7,head+7,sizeof(head)-7) && tail==0); /* Windows: no tail */
-        int32_t d;memcpy(&d,st+0x17,4);assert(st[0x15]==0xff && st[0x16]==0x25 && 0x1b+d==0x60);
+        int32_t d;memcpy(&d,st+0x17,4);assert(st[0x15]==0xff && st[0x16]==0x25 && X4REL(0x1b,d)==0x60);
         unsigned char op[24];memcpy(op,s->orig,s->op_len);
         for(unsigned k=0;k<2;k++) if(s->rip[k]) {
             memcpy(&d,st+FDR_MINI+s->rip[k],4);assert((int)(FDR_MINI+s->rip[k]+4)+d==(int)(0x4c+4*k));
@@ -126,7 +126,7 @@ static void tfdr_case(unsigned w,unsigned i,tfdr_block_t *b,uint32_t hundred) {
     memset(b,0,sizeof(*b));
     for(unsigned k=0;k<16;k++) for(unsigned j=0;j<4;j++) {const uint32_t v=0x61000000u+(k<<8)+j;memcpy((unsigned char*)b+0x20+0x10*k+4*j,&v,4);}
     for(unsigned r=0;r<14;r++) b->q[0x120/8+r]=0x5100510051000000ull+r;
-    b->q[0]=(uint64_t)(uintptr_t)(image+tfdr_windows[w].entry);b->q[1]=(uint64_t)(uintptr_t)(tfdr_frame_buf+0x100);
+    b->q[0]=(uint64_t)(uintptr_t)(X4P(tfdr_windows[w].entry));b->q[1]=(uint64_t)(uintptr_t)(tfdr_frame_buf+0x100);
     const float f1=i%3?tfdr_range(0.5f,1.0f):1.0f,f31=tfdr_range(0.05f,1.0f);
     if(w==FDR_SPREAD) {
         const float m=tfdr_range(1.0f,3000.0f),r=tfdr_range(0.0f,m),p15=tfdr_range(1.0f,20.0f);
@@ -144,11 +144,11 @@ static void tfdr_case(unsigned w,unsigned i,tfdr_block_t *b,uint32_t hundred) {
 static unsigned char tfdr_end_original[FDR_SITES][14];
 static void tfdr_plant(int on) {
     for(unsigned w=0;w<FDR_SITES;w++) {
-        unsigned char *at=image+tfdr_windows[w].end;
+        unsigned char *at=X4P(tfdr_windows[w].end);
         if(on) {memcpy(tfdr_end_original[w],at,14);unsigned char j[14]={0xff,0x25,0,0,0,0};void *to=(void*)tfdr_back;memcpy(j+6,&to,8);memcpy(at,j,14);}
         else memcpy(at,tfdr_end_original[w],14);
     }
-    FlushInstructionCache(GetCurrentProcess(),image+0x4f2000u,0x1000);
+    FlushInstructionCache(GetCurrentProcess(),X4P(0x4f2000u),0x1000);
 }
 static void tfdr_go(tfdr_block_t *b) {tfdr_plant(1);tfdr_run(b->q);tfdr_plant(0);}
 /* Equal: every register out, the frame. */
@@ -165,18 +165,18 @@ static uint32_t tfdr_expect(unsigned w,const tfdr_block_t *b) {
     return tfdr_b(fdr_miss(tfdr_in(b,14)));
 }
 static void test_fdr_native_image(void) {
-    DWORD old;assert(VirtualProtect(image+0x4f1000u,0x2000,PAGE_EXECUTE_READWRITE,&old));
-    FlushInstructionCache(GetCurrentProcess(),image+0x4f1000u,0x2000);
+    DWORD old;assert(VirtualProtect(X4P(0x4f1000u),0x2000,PAGE_EXECUTE_READWRITE,&old));
+    FlushInstructionCache(GetCurrentProcess(),X4P(0x4f1000u),0x2000);
     /* pins: the function through the view (FR29b's rel32s there are armed: the view shows the originals), the constants */
     assert(fa_installed && fdr_pins_ok());
-    image[FDR_W_FN+0x300]^=1;assert(!fdr_pins_ok());image[FDR_W_FN+0x300]^=1;
-    image[0x2cbe394u]^=1;assert(!fdr_pins_ok());image[0x2cbe394u]^=1;image[0x2cbe0b8u+2]^=1;assert(!fdr_pins_ok());image[0x2cbe0b8u+2]^=1;
+    X4P(FDR_W_FN+0x300)[0]^=1;assert(!fdr_pins_ok());X4P(FDR_W_FN+0x300)[0]^=1;
+    X4P(0x2cbe394u)[0]^=1;assert(!fdr_pins_ok());X4P(0x2cbe394u)[0]^=1;X4P(0x2cbe0b8u+2)[0]^=1;assert(!fdr_pins_ok());X4P(0x2cbe0b8u+2)[0]^=1;
     for(unsigned i=0;i<FDR_SITES;i++) assert(fdr_state(i)==0 && fdr_clear(i) && fdr_reach(i));
     /* the inputs where the table says: s in xmm1 (mulss xmm1,xmm6 at 0x4f20fc), 100 - p in xmm0 from xmm13 and xmm6 (0x4f24b0),
      * 0.01 in xmm8 (0x4f24b8), x in xmm0 and 100 - x in xmm1 (0x4f251b, 0x4f2523), p16 in xmm1 from xmm14 and 250 in xmm2 */
-    assert(!memcmp(image+0x4f20fc,"\xf3\x0f\x59\xce",4) && !memcmp(image+0x4f24b0,"\x41\x0f\x28\xc5\xf3\x0f\x5c\xc6\xf3\x44\x0f\x10\x05",13));
-    assert(!memcmp(image+0x4f2516,"\xf3\x41\x0f\x58\xc3\xf3\x0f\x59\x05",9) && !memcmp(image+0x4f2523,"\x41\x0f\x28\xcd\xf3\x0f\x5c\xc8",8));
-    assert(!memcmp(image+0x4f274c,"\xf3\x0f\x10\x15",4) && !memcmp(image+0x4f2774,"\x41\x0f\x28\xce",4) && !memcmp(image+0x4f2784,"\x0f\x2f\xc1",3));
+    assert(!memcmp(X4P(0x4f20fc),"\xf3\x0f\x59\xce",4) && !memcmp(X4P(0x4f24b0),"\x41\x0f\x28\xc5\xf3\x0f\x5c\xc6\xf3\x44\x0f\x10\x05",13));
+    assert(!memcmp(X4P(0x4f2516),"\xf3\x41\x0f\x58\xc3\xf3\x0f\x59\x05",9) && !memcmp(X4P(0x4f2523),"\x41\x0f\x28\xcd\xf3\x0f\x5c\xc8",8));
+    assert(!memcmp(X4P(0x4f274c),"\xf3\x0f\x10\x15",4) && !memcmp(X4P(0x4f2774),"\x41\x0f\x28\xce",4) && !memcmp(X4P(0x4f2784),"\x0f\x2f\xc1",3));
     /* native: the references */
     tfdr_seed=0x30303030u;
     for(unsigned w=0;w<FDR_SITES;w++) for(unsigned i=0;i<TFDR_CASES;i++) {tfdr_case(w,i,&tfdr_ref[w][i],0x42c80000u);tfdr_go(&tfdr_ref[w][i]);}
@@ -192,9 +192,9 @@ static void test_fdr_native_image(void) {
     for(int mode=FDR_SHADOW;mode<=FDR_REDIRECT;mode++) {
         assert(fdr_arm(mode) && fdr_installed && !strcmp(fdr_stage,"armed") && fdr_arm(mode) && !fdr_arm(mode==FDR_SHADOW?FDR_REDIRECT:FDR_SHADOW));
         for(unsigned i=0;i<FDR_SITES;i++) {
-            unsigned char viewed[24];int32_t d;memcpy(&d,image+fdr_sites[i].site+1,4);
-            assert(fdr_state(i)==1 && !fdr_clear(i) && image+fdr_sites[i].site+5+d==fdr_stub(i));
-            assert(read_local(image+fdr_sites[i].site,viewed,fdr_len(i)) && !memcmp(viewed,fdr_sites[i].orig,fdr_len(i))); /* the view */
+            unsigned char viewed[24];int32_t d;memcpy(&d,X4P(fdr_sites[i].site)+1,4);
+            assert(fdr_state(i)==1 && !fdr_clear(i) && X4P(fdr_sites[i].site)+5+d==fdr_stub(i));
+            assert(read_local(X4P(fdr_sites[i].site),viewed,fdr_len(i)) && !memcmp(viewed,FDR_ORIG(&fdr_sites[i]),fdr_len(i))); /* the view */
         }
         assert(fdr_pins_ok() && fa_pins_ok() && fr_owned() && fr_check()); /* the pins see the original bytes */
         tfdr_seed=0x30303030u;
@@ -222,14 +222,14 @@ static void test_fdr_native_image(void) {
         assert(changed>20 && fdr_diff[FDR_ROLL]>=changed);
         char out[2048];assert(fr_status_win(out,sizeof(out))>0 && strstr(out,mode==FDR_REDIRECT?" drones=redirect dr_stage=armed":" drones=shadow dr_stage=armed"));
         /* ownership: a site changed under us */
-        image[fdr_sites[2].site+3]^=1;assert(!fdr_owned() && !fr_owned());image[fdr_sites[2].site+3]^=1;assert(fdr_owned() && fr_owned());
+        X4P(fdr_sites[2].site+3)[0]^=1;assert(!fdr_owned() && !fr_owned());X4P(fdr_sites[2].site+3)[0]^=1;assert(fdr_owned() && fr_owned());
         fdr_restore();assert(!fdr_installed && !fdr_done && fdr_mode==FDR_OFF && !strcmp(fdr_stage,"restored"));
         for(unsigned i=0;i<FDR_SITES;i++) assert(fdr_state(i)==0 && fdr_clear(i));
     }
     /* armed again for fr_restore (which takes the sites back first) */
     assert(fdr_arm(FDR_REDIRECT) && fdr_done==(1u<<FDR_SITES)-1u);
     stats.active=sa;
-    DWORD ignored;assert(VirtualProtect(image+0x4f1000u,0x2000,old,&ignored));
+    DWORD ignored;assert(VirtualProtect(X4P(0x4f1000u),0x2000,old,&ignored));
     printf("fp redirect FR30 native image: the drone path 0x4f1eb0's four sites pinned (through the view, with FR29b's rel32s armed), "
            "armed/owned/restored in 'shadow' and 'redirect', the view showing the original bytes; its own bytes through the sites on "
            "%u random cases per site (tick 546's roll 0x3f5b5eea among them): every register equal to native (dr=0:0), and a native "

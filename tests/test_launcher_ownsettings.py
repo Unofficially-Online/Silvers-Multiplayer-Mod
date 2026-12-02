@@ -233,6 +233,67 @@ if __name__ == '__main__':
     unittest.main()
 
 
+class PrivacyNoticeTests(OwnSettingsTest):
+    """X4's privacy-policy notice (the 2 Dec 2026 hotfix): once per player in the multiplayer profile, then kept."""
+
+    def setUp(self):
+        super().setUp()
+        from lockstep.launcher import game
+        verified = mock.patch.dict(game.VERIFIED, {'X4': game.BUILDS[1]}, clear=True)   # the hotfix runs
+        verified.start()
+        self.addCleanup(verified.stop)
+
+    def press_ok(self, path):
+        """What X4's OK does: the flag leaves the config (and X4 writes its configversion)."""
+        text = (path / 'config.xml').read_text(encoding='utf-8').replace('<privacypolicychanged>true</privacypolicychanged>', '')
+        (path / 'config.xml').write_text(text.replace('</root>', '<configversion>5</configversion></root>'), encoding='utf-8')
+
+    def stamp(self, path):
+        return json.loads((path / ownsettings.STAMP).read_text(encoding='utf-8'))
+
+    def test_shown_once_then_kept_acknowledged(self):
+        first = self.prepare()
+        self.assertEqual(values(first / 'config.xml').get('privacypolicychanged'), 'true')   # due: X4 shows it
+        self.assertEqual(self.stamp(first)['privacy'], 'shown')
+        self.assertNotIn('configversion', values(first / 'config.xml'))   # X4's upgrades stay as on every client
+        second = self.prepare()                                         # started again without OK: due again
+        self.assertEqual(values(second / 'config.xml').get('privacypolicychanged'), 'true')
+        self.press_ok(second)
+        third = self.prepare()
+        self.assertNotIn('privacypolicychanged', values(third / 'config.xml'))
+        # X4 upgrades a config without configversion at every start, and its last step sets the flag again: named now,
+        # with the session value the upgrade gives a fresh profile (every player's the same, the upgrade run or not)
+        self.assertEqual(values(third / 'config.xml').get('configversion'), '5')
+        self.assertEqual(values(third / 'config.xml').get('effectdistance'), '0.30')
+        self.assertEqual(self.stamp(third)['privacy'], 'acknowledged')
+        self.assertIn('privacy notice acknowledged before', profile.last_note)
+        fourth = self.prepare()                                         # and from then on
+        self.assertNotIn('privacypolicychanged', values(fourth / 'config.xml'))
+        self.assertEqual(values(fourth / 'config.xml').get('configversion'), '5')
+
+    def test_the_own_x4s_acknowledgement_counts_its_open_notice_does_not(self):
+        own = (self.own / 'config.xml').read_text(encoding='utf-8').replace('<configversion>4</configversion>', '')
+        self.assertEqual(values(self.prepare() / 'config.xml').get('privacypolicychanged'), 'true')   # 9.00's own config: due
+        profile.remove_tree(self.root / str(profile.PROFILES[0]))
+        (self.own / 'config.xml').write_text(own.replace('</root>', '<configversion>5</configversion></root>'), encoding='utf-8')
+        self.assertNotIn('privacypolicychanged', values(self.prepare() / 'config.xml'))
+        profile.remove_tree(self.root / str(profile.PROFILES[0]))
+        (self.own / 'config.xml').write_text(own.replace('</root>', '<configversion>5</configversion>'
+                                                         '<privacypolicychanged>true</privacypolicychanged></root>'), encoding='utf-8')
+        self.assertEqual(values(self.prepare() / 'config.xml').get('privacypolicychanged'), 'true')
+
+    def test_an_older_build_has_no_notice(self):
+        from lockstep.launcher import game
+        with mock.patch.dict(game.VERIFIED, {'X4': game.BUILDS[0]}, clear=True):
+            path = self.prepare()
+        self.assertNotIn('privacypolicychanged', values(path / 'config.xml'))
+        self.assertNotIn('configversion', values(path / 'config.xml'))   # 9.00: its upgrade runs as it always did
+
+    def test_test_clients_get_no_flag(self):
+        path = profile.prepare(profile.PROFILES[0], ['x'], root=self.root)    # a test client: no import, no flag
+        self.assertNotIn('privacypolicychanged', values(path / 'config.xml'))
+
+
 class StopShipInMenuTests(unittest.TestCase):
     def test_every_session_profile_keeps_ships_flying_in_menus(self):
         """0.24 report: X4's default (on) stopped the ship and its travel drive whenever a player opened the map; the

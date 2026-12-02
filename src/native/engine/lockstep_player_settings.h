@@ -317,7 +317,7 @@ static void pss_write_stub(unsigned char *p,unsigned h) {
         n=pss_abs(p,n,0x25,0x70);                                   /* default: 0x6bf59d */
         n=pss_put(p,n,pss_mov_rbx,5);n=pss_abs(p,n,0x25,0x78);      /* X4's own: 0x6bf535 */
         a[0]=(void*)pss_clothing_for;memcpy(p+0x60,&a[0],8);
-        a[0]=pnat_base+PSS_CLOTHING_GO;a[1]=pnat_base+PSS_CLOTHING_DEFAULT;a[2]=pnat_base+PSS_CLOTHING_STOCK;memcpy(p+0x68,a,24);
+        a[0]=X4B(pnat_base,PSS_CLOTHING_GO);a[1]=X4B(pnat_base,PSS_CLOTHING_DEFAULT);a[2]=X4B(pnat_base,PSS_CLOTHING_STOCK);memcpy(p+0x68,a,24);
     } else {
         /* The faction ID argument rewritten in its saved register, then the entry's own first instructions. */
         unsigned i=h-PSS_H_ARG0;unsigned char off=(unsigned char)(0x68+(pss_args[i].arg?0x10:0x18));
@@ -328,7 +328,7 @@ static void pss_write_stub(unsigned char *p,unsigned h) {
         n=pss_put(p,n,load,8);n=pss_abs(p,n,0x15,0x70);n=pss_put(p,n,store,8);
         n=pss_put(p,n,load_xmm,sizeof(load_xmm));n=pss_put(p,n,tail,sizeof(tail));
         n=pss_put(p,n,pss_args[i].bytes,pss_args[i].prologue);n=pss_abs(p,n,0x25,0x78);
-        a[0]=(void*)pss_faction_arg;a[1]=pnat_base+pss_args[i].rva+pss_args[i].prologue;memcpy(p+0x70,a,16);
+        a[0]=(void*)pss_faction_arg;a[1]=X4B(pnat_base,pss_args[i].rva)+pss_args[i].prologue;memcpy(p+0x70,a,16);
     }
 }
 /* The stubs' unwind entries (lockstep_unwind.h): each is jumped to from its function's first byte (the caller's return address
@@ -344,23 +344,23 @@ static int pss_unwind(void) {
     }
     return 1;
 }
-static int32_t pss_rel(unsigned h) {return (int32_t)((intptr_t)(pss_page+PSS_STUB*h)-(intptr_t)(pnat_base+pss_hook_rva(h)+5));}
+static int32_t pss_rel(unsigned h) {return (int32_t)((intptr_t)(pss_page+PSS_STUB*h)-(intptr_t)(X4B(pnat_base,pss_hook_rva(h))+5));}
 /* 0 X4's bytes, 1 ours, -1 anything else. */
 static int pss_state_of(unsigned h) {
-    unsigned char now[5];if(!read_local(pnat_base+pss_hook_rva(h),now,5)) return -1;
+    unsigned char now[5];if(!read_local(X4B(pnat_base,pss_hook_rva(h)),now,5)) return -1;
     if(!memcmp(now,pss_hook_orig(h),5)) return 0;
     if(pss_page && !memcmp(now,pss_patched[h],5)) return 1;
     return -1;
 }
 static unsigned char *pss_alloc_page(void) {
-    uintptr_t at=(uintptr_t)(pnat_base+0x500000u)&~(uintptr_t)65535;
+    uintptr_t at=(uintptr_t)(X4B(pnat_base,0x500000u))&~(uintptr_t)65535;
     for(uintptr_t distance=65536;distance<0x70000000;distance+=65536)
         for(int sign=-1;sign<=1;sign+=2) {
             uintptr_t candidate=sign<0?at-distance:at+distance;
             unsigned char *p=VirtualAlloc((void*)candidate,PSS_PAGE,MEM_RESERVE|MEM_COMMIT,PAGE_READWRITE);
             if(!p) continue;
             int ok=1;
-            for(unsigned h=0;h<PSS_HOOKS && ok;h++) {intptr_t d=(intptr_t)p-(intptr_t)(pnat_base+pss_hook_rva(h)+5);ok=d>INT32_MIN+0x10000 && d<INT32_MAX-0x10000;}
+            for(unsigned h=0;h<PSS_HOOKS && ok;h++) {intptr_t d=(intptr_t)p-(intptr_t)(X4B(pnat_base,pss_hook_rva(h))+5);ok=d>INT32_MIN+0x10000 && d<INT32_MAX-0x10000;}
             if(ok) return p;
             VirtualFree(p,0,MEM_RELEASE);
         }
@@ -565,11 +565,11 @@ static int pss_pins(void) {
     if(!pss_pins_checked) {
         int ok=1;
         for(unsigned i=0;ok && i<pss_pin_count;i++)
-            if(!(ok=hash_ok(image+pss_pin_tab[i].rva,pss_pin_tab[i].size,pss_pin_tab[i].sha))) pin_failed_rva=pss_pin_tab[i].rva;
+            if(!(ok=hash_ok(X4P(pss_pin_tab[i].rva),pss_pin_tab[i].size,pss_pin_tab[i].sha))) pin_failed_rva=pss_pin_tab[i].rva;
         /* The canonical player's vtable slot 706 is the pinned owner function (SetPlayerLogo, GetCurrentPlayerLogo call it). */
         if(ok && pss_pin_count) {
-            unsigned char *slot=NULL;memcpy(&slot,image+PSS_PLAYER_VTABLE+8u*PSS_OWNER_SLOT,8);
-            if(!(ok=slot==image+PSS_OWNER_FN)) pin_failed_rva=PSS_PLAYER_VTABLE;
+            unsigned char *slot=NULL;memcpy(&slot,X4P(PSS_PLAYER_VTABLE)+8u*PSS_OWNER_SLOT,8);
+            if(!(ok=slot==X4P(PSS_OWNER_FN))) pin_failed_rva=PSS_PLAYER_VTABLE;
         }
         pss_pins_checked=ok?1:-1;
     }
@@ -577,9 +577,9 @@ static int pss_pins(void) {
 }
 static int pss_refuse(const char *why) {pss_arm_why=why;return 0;}
 static void pss_use_image(void) {
-    pss_fn.macro_props=(unsigned char*(*)(void*))(void*)(image+PSS_MACRO_PROPS);
-    pss_fn.has_licence=(unsigned char(*)(void*,uint32_t,void*))(void*)(image+PSS_HAS_LICENCE);
-    pss_fn.push_back=(void(*)(void*,void*const*))(void*)(image+PSS_PUSH_BACK);
+    pss_fn.macro_props=(unsigned char*(*)(void*))(void*)(X4P(PSS_MACRO_PROPS));
+    pss_fn.has_licence=(unsigned char(*)(void*,uint32_t,void*))(void*)(X4P(PSS_HAS_LICENCE));
+    pss_fn.push_back=(void(*)(void*,void*const*))(void*)(X4P(PSS_PUSH_BACK));
 }
 /* After gate.ui_faction, before the first tick (UI thread): 1, or 0 and why. The hooks go in at the replay's first pass. */
 static int pss_arm_using(void) {

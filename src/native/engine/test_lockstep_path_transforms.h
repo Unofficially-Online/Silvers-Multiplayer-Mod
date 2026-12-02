@@ -39,8 +39,8 @@ static void test_ptf_world(void) {
     test_ptf_parts[2].parent=(unsigned char*)&test_ptf_parts[1];test_ptf_parts[3].parent=(unsigned char*)&test_ptf_parts[1];
     test_ptf_parts[4].parent=(unsigned char*)&test_ptf_parts[2];
     test_ptf_parts[2].vtable=test_ptf_vt_object;test_ptf_parts[3].vtable=test_ptf_vt_object;
-    test_ptf_wreck_ctrl.vtable=image+0x2c3f5f0u;test_ptf_wreck_ctrl.owner=&test_ptf_parts[2];
-    test_ptf_nav_ctrl.vtable=image+PTF_NAV_VTABLE;test_ptf_nav_ctrl.owner=&test_ptf_parts[3];
+    test_ptf_wreck_ctrl.vtable=X4P(0x2c3f5f0u);test_ptf_wreck_ctrl.owner=&test_ptf_parts[2];
+    test_ptf_nav_ctrl.vtable=X4P(PTF_NAV_VTABLE);test_ptf_nav_ctrl.owner=&test_ptf_parts[3];
     test_ptf_parts[2].controller=(unsigned char*)&test_ptf_wreck_ctrl;test_ptf_parts[3].controller=(unsigned char*)&test_ptf_nav_ctrl;
 }
 static unsigned test_ptf_native_calls;static float test_ptf_native_value;
@@ -309,29 +309,29 @@ static void test_path_transforms_native_image(const char *path) {
     image=test_pmath_map(path);
     assert(ptf_pinned());
     for(unsigned i=0;i<PTF_SITES;i++) assert(ptf_site_state(i)==0);
-    unsigned char walk[PTF_WALK_SIZE],point[0x18];memcpy(walk,image+PTF_WALK,sizeof(walk));memcpy(point,image+0xe8d5dc,sizeof(point));
+    unsigned char walk[PTF_WALK_SIZE],point[0x18];memcpy(walk,X4P(PTF_WALK),sizeof(walk));memcpy(point,X4P(0xe8d5dc),sizeof(point));
     /* Refused: not the serial join, not before the first admitted frame, a mode. */
     stats.active=1;stats.issued=0;boot_mode=1;boot_phase=0;ui_thread=GetCurrentThreadId();path_installed=1;path_options=0;
     assert(!ptf_arm(PTF_SIM) && !strcmp(ptf_stage,"state"));path_options=1;
     stats.issued=1;assert(!ptf_arm(PTF_SIM));stats.issued=0;assert(!ptf_arm(PTF_OFF) && !ptf_arm(7));
     /* A changed pin and a foreign site refuse before anything is written. */
-    image[0xeac06f+4]^=1;assert(!ptf_arm(PTF_SIM) && !strcmp(ptf_stage,"pins"));image[0xeac06f+4]^=1;
-    image[ptf_sites[2].site+1]^=1;assert(!ptf_arm(PTF_SIM) && !strcmp(ptf_stage,"sites"));image[ptf_sites[2].site+1]^=1;
+    X4P(0xeac06f+4)[0]^=1;assert(!ptf_arm(PTF_SIM) && !strcmp(ptf_stage,"pins"));X4P(0xeac06f+4)[0]^=1;
+    X4P(ptf_sites[2].site+1)[0]^=1;assert(!ptf_arm(PTF_SIM) && !strcmp(ptf_stage,"sites"));X4P(ptf_sites[2].site+1)[0]^=1;
     assert(!ptf_installed && !ptf_done);
     /* Armed: the seven calls go to the stubs, other readers see the file's bytes. */
     assert(ptf_arm(PTF_SIM) && ptf_installed && ptf_done==(1u<<PTF_SITES)-1 && ptf_owned() && ptf_check() && !strcmp(ptf_stage,"armed"));
     assert(ptf_arm(PTF_SIM) && !ptf_arm(PTF_OBSERVE)); /* a reloaded UI state: only the same mode */
     for(unsigned i=0;i<PTF_SITES;i++) {
-        assert(ptf_site_state(i)==1);int32_t d;memcpy(&d,image+ptf_sites[i].site+1,4);
-        assert(image+ptf_sites[i].site+5+d==ptf_page+0x10u*i);
+        assert(ptf_site_state(i)==1);int32_t d;memcpy(&d,X4P(ptf_sites[i].site)+1,4);
+        assert(X4P(ptf_sites[i].site)+5+d==ptf_page+0x10u*i);
     }
-    assert(memcmp(image+PTF_WALK,walk,sizeof(walk)) && hash_ok(image+PTF_WALK,PTF_WALK_SIZE,PTF_WALK_SHA) && ptf_pinned());
+    assert(memcmp(X4P(PTF_WALK),walk,sizeof(walk)) && hash_ok(X4P(PTF_WALK),PTF_WALK_SIZE,PTF_WALK_SHA) && ptf_pinned());
     /* The dock sites lie in the steering step, which the join, the request and the solver pin whole: still the file's bytes. */
     assert(ptf_sites[PTF_SITE_DOCK].site>0xec7200u && ptf_sites[PTF_SITE_DOCK+1].site<0xec7200u+10109u &&
-           hash_ok(image+0xec7200u,10109,"bff420d07fb655ff195560b395af5decc0ab5b2ecf9691481e578eb3282eb796"));
-    {int32_t d;memcpy(&d,image+0xec7cffu,4);assert(image+0xec7d03u+d==ptf_page+0x10u*PTF_SITE_DOCK);}
-    {unsigned char view[PTF_WALK_SIZE];assert(read_local(image+PTF_WALK,view,sizeof(view)) && !memcmp(view,walk,sizeof(view)));}
-    {unsigned char view[0x18];assert(read_local(image+0xe8d5dc,view,sizeof(view)) && !memcmp(view,point,sizeof(view)));}
+           hash_ok(X4P(0xec7200u),10109,"bff420d07fb655ff195560b395af5decc0ab5b2ecf9691481e578eb3282eb796"));
+    {int32_t d;memcpy(&d,X4P(0xec7cffu),4);assert(X4P(0xec7d03u)+d==ptf_page+0x10u*PTF_SITE_DOCK);}
+    {unsigned char view[PTF_WALK_SIZE];assert(read_local(X4P(PTF_WALK),view,sizeof(view)) && !memcmp(view,walk,sizeof(view)));}
+    {unsigned char view[0x18];assert(read_local(X4P(0xe8d5dc),view,sizeof(view)) && !memcmp(view,point,sizeof(view)));}
     /* FR20's pt_obj stub cannot take 0xe8d5ea while this is in. */
     assert(!st_chain_arm() && !strcmp(st_chain_stage,"pins") && !st_chain_installed);
     /* Each stub, entered as a job thread in a joined pass, runs the real GetTransformRelativeTo over the fake
@@ -339,7 +339,7 @@ static void test_path_transforms_native_image(const char *path) {
     test_ptf_world();test_ptf_counts_reset();
     static unsigned char tls[0x400],manager[0x400];memset(tls,0,sizeof(tls));memset(manager,0,sizeof(manager));
     const double pass=82.25;memcpy(manager+PTF_PASS_TIME,&pass,8);
-    unsigned char *saved_manager;memcpy(&saved_manager,image+PTF_MANAGER,8);{unsigned char *mp=manager;memcpy(image+PTF_MANAGER,&mp,8);}
+    unsigned char *saved_manager;memcpy(&saved_manager,X4P(PTF_MANAGER),8);{unsigned char *mp=manager;memcpy(X4P(PTF_MANAGER),&mp,8);}
     ptf_test_tls=tls;ptf_hier_native=test_ptf_native;ptf_gtr_native=NULL;
     ptf_walk_native=test_ptf_walk;test_ptf_walk_page=ptf_page; /* the dock stubs: the walk stand-in calls the end site's stub */
     stats.active=1;boot_phase=3;stats.issued=2468;ui_thread=GetCurrentThreadId()+1;main_thread=GetCurrentThreadId()+2;path_pass_open=1;
@@ -359,14 +359,14 @@ static void test_path_transforms_native_image(const char *path) {
     /* The MoveWorker gets the native call. */
     ui_thread=GetCurrentThreadId();{float m[16]={0};test_ptf_native_value=4.0f;
         assert(((ptf_hier_fn)(void*)(ptf_page+0x10u))(wreck,m,zone,0)==(void*)0x77 && m[0]==4.0f && ptf_outside==1);}
-    memcpy(image+PTF_MANAGER,&saved_manager,8);ptf_test_tls=NULL;ptf_hier_native=NULL;
+    memcpy(X4P(PTF_MANAGER),&saved_manager,8);ptf_test_tls=NULL;ptf_hier_native=NULL;
     /* Tamper: the tick check stops the gate; a foreign site is not restored over. */
     stats.issued=0;boot_phase=0;
-    unsigned char keep[4];memcpy(keep,image+ptf_sites[3].site+1,4);image[ptf_sites[3].site+1]^=1;
+    unsigned char keep[4];memcpy(keep,X4P(ptf_sites[3].site)+1,4);X4P(ptf_sites[3].site+1)[0]^=1;
     assert(!ptf_owned() && !ptf_check() && !strcmp(ptf_stage,"site_changed"));
     ptf_restore();assert(ptf_installed && ptf_done==(1u<<3) && !strcmp(ptf_stage,"restore_foreign"));
-    memcpy(image+ptf_sites[3].site+1,keep,4);ptf_restore();ptf_failures=0;
-    assert(!ptf_installed && ptf_restored && !ptf_done && !memcmp(image+PTF_WALK,walk,sizeof(walk)) && !memcmp(image+0xe8d5dc,point,sizeof(point)) && !ptf_on());
+    memcpy(X4P(ptf_sites[3].site)+1,keep,4);ptf_restore();ptf_failures=0;
+    assert(!ptf_installed && ptf_restored && !ptf_done && !memcmp(X4P(PTF_WALK),walk,sizeof(walk)) && !memcmp(X4P(0xe8d5dc),point,sizeof(point)) && !ptf_on());
     for(unsigned i=0;i<PTF_SITES;i++) assert(ptf_site_state(i)==0);
     char out[512];assert(ptf_status(out,sizeof(out))>0 && strstr(out,"mode=sim installed=0 restored=1 stage=restored"));
     test_ptf_counts_reset();ptf_mode=PTF_OFF;ptf_restored=0;ptf_stage="idle";ptf_last_time=0;

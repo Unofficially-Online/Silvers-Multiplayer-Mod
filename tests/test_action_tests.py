@@ -985,6 +985,48 @@ class ReportTests(unittest.TestCase):
         self.assertIn("tint      FAIL player 1's travel: client 2 left out 0 cockpit tints", text)
         self.assertEqual(n, 4, text)
 
+    def test_the_provoke_report_wants_hostility_fire_back_bail_and_claim_for_each_player(self):
+        import contextlib
+        import io
+
+        def run(hostile_p2):
+            with tempfile.TemporaryDirectory() as tmp:
+                paths = []
+                for k in (1, 2):
+                    name = 'PV %d' % k
+                    steps = [('look_start', 200, 'owner=terran hostile=false enemy=false hull=100 shield=0 pilot=true'),
+                             ('hostile', 900, 'owner=terran hostile=%s enemy=true hull=80 shield=0 pilot=true' % ('true' if k == 1 or hostile_p2 else 'false')),
+                             ('bailed', 4000, 'owner=ownerless hostile=false enemy=false hull=15 shield=0 pilot=false'),
+                             ('claimed', 6000, 'owner=player hostile=false enemy=false hull=15 shield=0 pilot=false')]
+                    lines = ['[X4LAN] NATIVE_GATE UI_REPLAY_SCRIPT tick=%d op=chain ok=true result=step=%s n=%d at=%d ok=true %s scope=1' %
+                             (t, step, n, t, text) for n, (step, t, text) in enumerate(steps, 1)]
+                    lines.append('[X4LAN] NATIVE_GATE UI_REPLAY_SCRIPT tick=7000 op=chain ok=true result=chain_end ok=true steps=4/4 scope=1')
+                    for j in (1, 2):
+                        if j == 1 or hostile_p2:
+                            lines.append('[Scripts] 40.0 *** [X4LAN] FRIENDLY_FIRES_BACK name=PV %d n=1 target=AB hostile=true relation=-0.5 time=40' % j)
+                        lines.append('[Scripts] 41.0 *** [X4LAN] FRIENDLY_WATCH name=PV %d time=41 hull=1 owner=terran' % j)
+                    lines += ['[X4LAN] NATIVE_GATE UI_REPLAY_SCRIPT tick=%d op=friendly_look ok=true result=owner=terran hostile=false scope=1' % t for t in (300, 600)]
+                    lines.append('[X4LAN] NATIVE_GATE PILOT_FIRE_STATUS fire=1 attacks=armed own=0 group=3 told=9 boosts=0/9/9')
+                    lines += ['[X4LAN] NATIVE_GATE DIGEST_PARTS tick=%d hash=%d world=aa records=bb inputs=cc rid=dd' % (t, t) for t in (1, 2, 1799, 1800)]
+                    path = Path(tmp)/('c%d.log' % k)
+                    path.write_text('\n'.join(lines), encoding='utf-8')
+                    paths.append(path)
+                out = io.StringIO()
+                with contextlib.redirect_stdout(out):
+                    n = action_tests.report(action_tests.Provoke, paths, None, SimpleNamespace(hold=150, no_claim=False, metres=450, faction='terran', response='auto', armed=True, hull=70, floor=15, near=None, police=None))
+                return n, out.getvalue()
+
+        n, text = run(True)
+        self.assertEqual(n, 0, text)
+        self.assertIn('hostile   ok   player 2: the ship turned hostile at tick 900', text)
+        self.assertIn('claimed   ok   player 2: claimed by tick 6000', text)
+        self.assertIn('attacks=armed own=0 group=3 told=9 boosts=0/9/9', text)
+        # 0.24.0: player 2's target never turned hostile and never fired back
+        n, text = run(False)
+        self.assertIn('hostile   FAIL player 2: never hostile', text)
+        self.assertIn('fires     FAIL player 2: its target never fired at its ship', text)
+        self.assertEqual(n, 2, text)
+
     def test_the_highway_report_reads_each_players_own_view(self):
         import contextlib
         import io

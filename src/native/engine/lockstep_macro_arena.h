@@ -122,7 +122,7 @@ static uint64_t ma_hash_string(const unsigned char *s) {
 static uint64_t ma_predict(const unsigned char *node,const unsigned char *macro_template) {
     const unsigned char *fallback=macro_template?macro_template+MA_ID:NULL;
     if(!node || !*(const int32_t*)(node+0xc)) return ma_hash_string(fallback);
-    ma_attr_fn get=ma_attr?ma_attr:(ma_attr_fn)(void *)(image+MA_ATTR);
+    ma_attr_fn get=ma_attr?ma_attr:(ma_attr_fn)(void *)(X4P(MA_ATTR));
     return ma_hash_string(get(node,MA_NAME_ATTR,fallback));
 }
 static ma_entry_t *ma_find(uint32_t slot) {
@@ -131,7 +131,7 @@ static ma_entry_t *ma_find(uint32_t slot) {
     return &ma_table[at];
 }
 static void *ma_heap_alloc(size_t size) {
-    ma_alloc_fn f=ma_native_alloc?ma_native_alloc:(ma_alloc_fn)(void *)(image+MA_ALLOC);
+    ma_alloc_fn f=ma_native_alloc?ma_native_alloc:(ma_alloc_fn)(void *)(X4P(MA_ALLOC));
     return f(size,NULL,NULL,NULL,0x10);
 }
 static unsigned char *ma_reserve(void) {
@@ -187,7 +187,7 @@ static void ma_free_entry(void *p) {
         ReleaseSRWLockExclusive(&ma_lock);
         return;
     }
-    ma_free_fn f=ma_native_free?ma_native_free:(ma_free_fn)(void *)(image+MA_FREE);
+    ma_free_fn f=ma_native_free?ma_native_free:(ma_free_fn)(void *)(X4P(MA_FREE));
     f(p);
 }
 static void *const ma_entries[MA_SITES]={(void*)ma_alloc_entry,(void*)ma_ui_entry,(void*)ma_free_entry};
@@ -199,32 +199,32 @@ static void ma_write_stub(unsigned char *p,unsigned i) {
     if(i==MA_SITE_MACRO) {memcpy(p,regs,sizeof(regs));n=sizeof(regs);}
     memcpy(p+n,jump,sizeof(jump));memcpy(p+n+sizeof(jump),&ma_entries[i],8);
 }
-static int32_t ma_rel(unsigned i,const void *target) {return (int32_t)((intptr_t)target-(intptr_t)(image+ma_sites[i].site+5));}
+static int32_t ma_rel(unsigned i,const void *target) {return (int32_t)((intptr_t)target-(intptr_t)(X4P(ma_sites[i].site)+5));}
 static int ma_state(unsigned i) {
-    unsigned char now[5];if(!read_local(image+ma_sites[i].site,now,5) || now[0]!=0xe8) return -1;
+    unsigned char now[5];if(!read_local(X4P(ma_sites[i].site),now,5) || now[0]!=0xe8) return -1;
     int32_t d;memcpy(&d,now+1,4);
-    if(d==ma_rel(i,image+ma_sites[i].target)) return 0;
+    if(d==ma_rel(i,X4P(ma_sites[i].target))) return 0;
     if(ma_page && d==ma_rel(i,ma_page+MA_STUB*i)) return 1;
     return -1;
 }
 static int ma_pins(void) {
     for(unsigned i=0;i<MA_SITES;i++) {
         unsigned char copy[0x20];
-        if(ma_state(i)<0 || !read_local(image+ma_sites[i].site-0x10,copy,sizeof(copy))) return 0;
-        int32_t d=ma_rel(i,image+ma_sites[i].target);memcpy(copy+0x11,&d,4);
+        if(ma_state(i)<0 || !read_local(X4P(ma_sites[i].site)-0x10,copy,sizeof(copy))) return 0;
+        int32_t d=ma_rel(i,X4P(ma_sites[i].target));memcpy(copy+0x11,&d,4);
         if(!hash_ok(copy,sizeof(copy),ma_sites[i].sha)) return 0;
     }
     return 1;
 }
 static unsigned char *ma_alloc_page(void) {
-    uintptr_t at=(uintptr_t)(image+0x900000u)&~(uintptr_t)65535;
+    uintptr_t at=(uintptr_t)(X4P(0x900000u))&~(uintptr_t)65535;
     for(uintptr_t distance=65536;distance<0x70000000;distance+=65536)
         for(int sign=-1;sign<=1;sign+=2) {
             uintptr_t candidate=sign<0?at-distance:at+distance;
             unsigned char *p=VirtualAlloc((void*)candidate,0x1000,MEM_RESERVE|MEM_COMMIT,PAGE_READWRITE);
             if(!p) continue;
             int ok=1;
-            for(unsigned i=0;i<MA_SITES && ok;i++) {intptr_t d=(intptr_t)p-(intptr_t)(image+ma_sites[i].site+5);ok=d>INT32_MIN+0x1000 && d<INT32_MAX-0x1000;}
+            for(unsigned i=0;i<MA_SITES && ok;i++) {intptr_t d=(intptr_t)p-(intptr_t)(X4P(ma_sites[i].site)+5);ok=d>INT32_MIN+0x1000 && d<INT32_MAX-0x1000;}
             if(ok) return p;
             VirtualFree(p,0,MEM_RELEASE);
         }
@@ -238,7 +238,7 @@ static void ma_restore(void) {
     if(!ma_installed) return;
     for(unsigned i=0;i<MA_SITES;i++) {
         if(i==MA_SITE_FREE || !((ma_done>>i)&1u) || ma_state(i)!=1) continue;
-        if(ma_cas(i,ma_rel(i,ma_page+MA_STUB*i),ma_rel(i,image+ma_sites[i].target))) ma_done&=~(1u<<i);
+        if(ma_cas(i,ma_rel(i,ma_page+MA_STUB*i),ma_rel(i,X4P(ma_sites[i].target)))) ma_done&=~(1u<<i);
     }
     if(!(ma_done&~(1u<<MA_SITE_FREE))) {ma_installed=0;ma_restored=1;ma_free_kept=(ma_done>>MA_SITE_FREE)&1u;}
 }
@@ -262,10 +262,10 @@ static int ma_arm(void) {
     ma_rows=0;ma_failures=0;ma_restored=0;ma_next_audit=1;ma_installed=1;
     /* The free route first: no arena pointer exists before it does. */
     for(unsigned i=MA_SITES;i-->0;) {
-        if(!ma_cas(i,ma_rel(i,image+ma_sites[i].target),ma_rel(i,ma_page+MA_STUB*i))) {
+        if(!ma_cas(i,ma_rel(i,X4P(ma_sites[i].target)),ma_rel(i,ma_page+MA_STUB*i))) {
             ma_stage="cas";
             /* Nothing lives in the arena yet: every site goes back, the free route too. */
-            for(unsigned k=0;k<MA_SITES;k++) if((ma_done>>k)&1u && ma_cas(k,ma_rel(k,ma_page+MA_STUB*k),ma_rel(k,image+ma_sites[k].target))) ma_done&=~(1u<<k);
+            for(unsigned k=0;k<MA_SITES;k++) if((ma_done>>k)&1u && ma_cas(k,ma_rel(k,ma_page+MA_STUB*k),ma_rel(k,X4P(ma_sites[k].target)))) ma_done&=~(1u<<k);
             ma_installed=0;return 0;
         }
         ma_done|=1u<<i;
@@ -310,7 +310,7 @@ static void ma_on_drain(void) {
     if(!ma_installed || !stats.active || boot_phase!=3 || !stats.issued || stats.issued<ma_next_audit || GetCurrentThreadId()!=ui_thread) return;
     ma_next_audit=stats.issued+MA_AUDIT_EVERY;
     uint64_t db=0;
-    if(read_local(image+AO_MACRO_DB,&db,8) && db) ma_audit_map((const unsigned char*)(uintptr_t)db+AO_MACRO_MAP);
+    if(read_local(X4P(AO_MACRO_DB),&db,8) && db) ma_audit_map((const unsigned char*)(uintptr_t)db+AO_MACRO_MAP);
 }
 static int ma_row(uint64_t index,char *out,size_t cap) {
     LONG64 count=InterlockedCompareExchange64(&ma_rows,0,0);int n;

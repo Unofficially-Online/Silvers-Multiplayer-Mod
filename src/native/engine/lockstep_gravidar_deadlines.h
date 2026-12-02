@@ -163,7 +163,7 @@ static __attribute__((noinline)) unsigned char *gdl_tls(void) {
 }
 #endif
 static __attribute__((noinline)) void gdl_move(void *self) {
-    gdl_run((gdl_move_fn)(image+GDL_MOVE),gdl_tls(),self);
+    gdl_run((gdl_move_fn)(X4P(GDL_MOVE)),gdl_tls(),self);
 }
 #ifdef GDL_OWN_PLATFORM
 static int gdl_pinned(void);
@@ -171,14 +171,14 @@ static int gdl_pinned(void);
 /* Sector::Move (field/deadline/attention layout, the FloatState draw), the
  * slot, the unit constructor's -1 times, the unit apply and the table lookup. */
 static int gdl_pinned(void) {
-    return hash_ok(image+GDL_MOVE,GDL_MOVE_LENGTH,"f09165f450b152e0f9d4aa10e0375599321552303a81e30106fa73172145c8d4") &&
-        hash_ok(image+GDL_UNIT_CTOR,GDL_UNIT_CTOR_LENGTH,"121342d781b4f419cbb4dd624a273bca4c12dd65ba6965f113f4d77239ce83bd") &&
-        hash_ok(image+GRAVIDAR_UNIT_APPLY,2262,"a1f8ae33a9b8c9494c231878651d7a146767b3a44b5fd94f651afcafc04ab6df") &&
-        hash_ok(image+0x10b2dc0,181,"43ced4fa9f55c0b96d47b6f3252a10fe3fcf3c7d6b9d95042f242ff9d9671840") &&
-        *(void**)(image+GDL_SLOT)==(void*)(image+GDL_MOVE);
+    return hash_ok(X4P(GDL_MOVE),GDL_MOVE_LENGTH,"f09165f450b152e0f9d4aa10e0375599321552303a81e30106fa73172145c8d4") &&
+        hash_ok(X4P(GDL_UNIT_CTOR),GDL_UNIT_CTOR_LENGTH,"121342d781b4f419cbb4dd624a273bca4c12dd65ba6965f113f4d77239ce83bd") &&
+        hash_ok(X4P(GRAVIDAR_UNIT_APPLY),2262,"a1f8ae33a9b8c9494c231878651d7a146767b3a44b5fd94f651afcafc04ab6df") &&
+        hash_ok(X4P(0x10b2dc0),181,"43ced4fa9f55c0b96d47b6f3252a10fe3fcf3c7d6b9d95042f242ff9d9671840") &&
+        *(void**)(X4P(GDL_SLOT))==(void*)(X4P(GDL_MOVE));
 }
 #endif
-static int gdl_owned(void) {return !gdl_installed || *(void**)(image+GDL_SLOT)==(void*)gdl_move;}
+static int gdl_owned(void) {return !gdl_installed || *(void**)(X4P(GDL_SLOT))==(void*)gdl_move;}
 /* Before load, after native_gate_gravidar_time_sync (idempotent on a loading-UI reload). */
 static int gdl_arm(void) {
     if(gdl_armed) return stats.active && gdl_installed;
@@ -186,7 +186,7 @@ static int gdl_arm(void) {
        !gravidar_time_sync) return 0;
     if(!gdl_pinned()) {gdl_stage="pins";return 0;}
     memset(gdl_seen,0,sizeof(gdl_seen));gdl_seen_count=0;gdl_admitted=0;
-    if(!script_rng_slot_swap(GDL_SLOT,image+GDL_MOVE,(void*)gdl_move)) {gdl_stage="slot";return 0;}
+    if(!script_rng_slot_swap(GDL_SLOT,X4P(GDL_MOVE),(void*)gdl_move)) {gdl_stage="slot";return 0;}
     gdl_installed=1;gdl_armed=1;gdl_stage="armed";InterlockedExchange(&gdl_active,1);return 1;
 }
 #ifndef GDL_OWN_PLATFORM
@@ -194,7 +194,7 @@ static int gdl_arm(void) {
 static int gdl_unit(unsigned char *unit) {
     static const double unset[3]={-1.0,-1.0,-1.0};void *vtable=NULL;double times[3];
     if(!read_local(unit,&vtable,8)) return 0;
-    if(vtable!=(void*)(image+GDIG_ACTIVE)) return 1; /* passive: 0x68 bytes, no scan times */
+    if(vtable!=(void*)(X4P(GDIG_ACTIVE))) return 1; /* passive: 0x68 bytes, no scan times */
     ++gdl_units_active;
     EnterCriticalSection((CRITICAL_SECTION*)(unit+0x18));
     int ok=read_local(unit+0xa8,times,24);
@@ -205,8 +205,8 @@ static int gdl_unit(unsigned char *unit) {
 /* Boot-phase-3 entry, after the Gravidar boot drain and before frame 1 runs. */
 static int gdl_admit(void) {
     if(!gdl_armed || gdl_admitted) return 1;
-    unsigned char *worker=*(unsigned char*volatile*)(image+GDIG_WORKER);void *vtable=NULL;
-    if(!worker || !read_local(worker,&vtable,8) || vtable!=image+GDIG_VTABLE) {gdl_stage="worker";return 0;}
+    unsigned char *worker=*(unsigned char*volatile*)(X4P(GDIG_WORKER));void *vtable=NULL;
+    if(!worker || !read_local(worker,&vtable,8) || vtable!=X4P(GDIG_VTABLE)) {gdl_stage="worker";return 0;}
     EnterCriticalSection((CRITICAL_SECTION*)(worker+0x6960));
     unsigned char ready=*(volatile unsigned char*)(worker+0x6988);
     LeaveCriticalSection((CRITICAL_SECTION*)(worker+0x6960));
@@ -224,7 +224,7 @@ static int gdl_admit(void) {
 static void gdl_restore(void) {
     if(!gdl_armed) return;
     InterlockedExchange(&gdl_active,0);
-    if(gdl_installed && script_rng_slot_swap(GDL_SLOT,(void*)gdl_move,image+GDL_MOVE)) gdl_installed=0;
+    if(gdl_installed && script_rng_slot_swap(GDL_SLOT,(void*)gdl_move,X4P(GDL_MOVE))) gdl_installed=0;
     gdl_restored=!gdl_installed;
 }
 static int gdl_status(char *out,size_t cap) {

@@ -48,16 +48,16 @@ static void test_pilot_foot_doors(void) {
  * 16-byte block (pview_cas writes the jump there), and 0x73a0f0's four calls of it. */
 static void test_pilot_foot_doors_native_image(const char *path) {
     unsigned char *mapped=test_pmath_map(path);
-    assert(hash_ok(mapped+PFDOOR_PRESENT,PFDOOR_PRESENT_SIZE,PFDOOR_PRESENT_SHA));
-    assert(hash_ok(mapped+PFDOOR_PASS,PFDOOR_PASS_SIZE,PFDOOR_PASS_SHA));
-    assert(!memcmp(mapped+PFDOOR_PRESENT,pfdoor_head,sizeof(pfdoor_head)) && ((PFDOOR_PRESENT+4u)&~15u)==(PFDOOR_PRESENT&~15u));
-    assert(hash_ok(mapped+PFDOOR_ROOM,PFDOOR_ROOM_SIZE,PFDOOR_ROOM_SHA) && hash_ok(mapped+PFDOOR_FILTER,PFDOOR_FILTER_SIZE,PFDOOR_FILTER_SHA));
+    assert(hash_ok(X4B(mapped,PFDOOR_PRESENT),PFDOOR_PRESENT_SIZE,PFDOOR_PRESENT_SHA));
+    assert(hash_ok(X4B(mapped,PFDOOR_PASS),PFDOOR_PASS_SIZE,PFDOOR_PASS_SHA));
+    assert(!memcmp(X4B(mapped,PFDOOR_PRESENT),pfdoor_head,sizeof(pfdoor_head)) && ((PFDOOR_PRESENT+4u)&~15u)==(PFDOOR_PRESENT&~15u));
+    assert(hash_ok(X4B(mapped,PFDOOR_ROOM),PFDOOR_ROOM_SIZE,PFDOOR_ROOM_SHA) && hash_ok(X4B(mapped,PFDOOR_FILTER),PFDOOR_FILTER_SIZE,PFDOOR_FILTER_SHA));
     static const unsigned calls[4]={0x73a4feu,0x73a5e0u,0x73a7f3u,0x73a89cu};
     for(unsigned i=0;i<4;i++) {
         int32_t rel=0;memcpy(&rel,mapped+calls[i]+1,4);
         assert(mapped[calls[i]]==0xe8 && (unsigned)(calls[i]+5u+(unsigned)rel)==PFDOOR_PRESENT);
     }
     {unsigned char keep=mapped[PFDOOR_PRESENT+0x20];mapped[PFDOOR_PRESENT+0x20]^=1;
-     assert(!hash_ok(mapped+PFDOOR_PRESENT,PFDOOR_PRESENT_SIZE,PFDOOR_PRESENT_SHA));mapped[PFDOOR_PRESENT+0x20]=keep;}
+     assert(!hash_ok(X4B(mapped,PFDOOR_PRESENT),PFDOOR_PRESENT_SIZE,PFDOOR_PRESENT_SHA));mapped[PFDOOR_PRESENT+0x20]=keep;}
     printf("pinned native image pilot foot doors verified (the presence test 0x739e30 and its entry, the trigger pass 0x73a0f0 and its four calls)\n");
 }

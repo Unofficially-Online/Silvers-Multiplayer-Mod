@@ -129,7 +129,7 @@ static void test_ui_lazy(void) {
     }
     /* Code layout: stolen bytes, jmp [rip] back; entry stub at +0x20 jmp [rip] to the C entry. */
     unsigned char page[UL_STUB];const unsigned char stolen[7]={0x48,0x8b,0xc4,0x48,0x89,0x58,0x10};ul_write_code(page,UL_TRADE,stolen);
-    assert(!memcmp(page,stolen,7) && page[7]==0xff && page[8]==0x25 && *(void**)(page+13)==(void*)(image+0x4079e7u));
+    assert(!memcmp(page,stolen,7) && page[7]==0xff && page[8]==0x25 && *(void**)(page+13)==(void*)(X4P(0x4079e7u)));
     assert(page[0x20]==0xff && page[0x21]==0x25 && *(void**)(page+0x26)==ul_entries[UL_TRADE] && page[0x15]==0xcc);
     /* Arming refusals on the zero image. */
     ul_mode=UL_OFF;ul_installed=0;stats.active=1;boot_mode=1;boot_phase=0;stats.issued=0;
@@ -154,7 +154,7 @@ static void test_ui_lazy_native_image(const char *path) {
         IMAGE_SECTION_HEADER section;assert(fread(&section,1,sizeof(section),file)==sizeof(section));long next=ftell(file);
         if(section.SizeOfRawData) {
             assert(!fseek(file,section.PointerToRawData,SEEK_SET));
-            assert(fread(image+section.VirtualAddress,1,section.SizeOfRawData,file)==section.SizeOfRawData);
+            assert(fread((image+section.VirtualAddress),1,section.SizeOfRawData,file)==section.SizeOfRawData);
         }
         assert(!fseek(file,next,SEEK_SET));
     }
@@ -162,45 +162,45 @@ static void test_ui_lazy_native_image(const char *path) {
     unsigned char *saved_page=ul_page;ul_page=NULL;
     for(unsigned i=0;i<UL_TARGETS;i++) assert(ul_state(i)==0);
     /* The stolen bytes are whole, position-independent instructions: mov rax,rsp; mov [rax+8/0x10],rbx; mov [rsp+0x10],rbx. */
-    assert(!memcmp(image+0x41a910,"\x48\x8b\xc4\x48\x89\x58\x08",7) && !memcmp(image+0x4079e0,"\x48\x8b\xc4\x48\x89\x58\x10",7));
-    assert(!memcmp(image+0x4d8110,"\x48\x89\x5c\x24\x10",5));
+    assert(!memcmp(X4P(0x41a910),"\x48\x8b\xc4\x48\x89\x58\x08",7) && !memcmp(X4P(0x4079e0),"\x48\x8b\xc4\x48\x89\x58\x10",7));
+    assert(!memcmp(X4P(0x4d8110),"\x48\x89\x5c\x24\x10",5));
     /* The build update 0x4280e0: mov rax,rsp; mov [rax+8],rbx; without force it compares +0xa58 with the time and
      * leaves, else stores the time there. BuildProcessor 0x38dd40 forwards to it; GetCurrentBuildProgress (0x1e4580)
      * asks the build processor with the update flag set (mov dl,1; call 0x38c100). */
-    assert(!memcmp(image+0x4280e0,"\x48\x8b\xc4\x48\x89\x58\x08",7) && !memcmp(image+0x42812e,"\xf2\x0f\x10\x81\x58\x0a\x00\x00",8));
-    assert(!memcmp(image+0x428146,"\xf2\x44\x0f\x11\x81\x58\x0a\x00\x00",9));
-    assert(image[0x38dd98]==0xe8 && 0x38dd9du+*(int32_t*)(image+0x38dd99)==0x4280e0u);
-    assert(image[0x1e4635]==0xb2 && image[0x1e4636]==1 && image[0x1e463a]==0xe8 && 0x1e463fu+*(int32_t*)(image+0x1e463b)==0x38c100u);
-    assert(image[0x38c13e]==0xe8 && 0x38c143u+*(int32_t*)(image+0x38c13f)==0x38dd40u);
-    image[0x4280e0+0x30]^=1;assert(ul_state(UL_BUILD)<0);image[0x4280e0+0x30]^=1;assert(ul_state(UL_BUILD)==0);
+    assert(!memcmp(X4P(0x4280e0),"\x48\x8b\xc4\x48\x89\x58\x08",7) && !memcmp(X4P(0x42812e),"\xf2\x0f\x10\x81\x58\x0a\x00\x00",8));
+    assert(!memcmp(X4P(0x428146),"\xf2\x44\x0f\x11\x81\x58\x0a\x00\x00",9));
+    assert(X4P(0x38dd98)[0]==0xe8 && X4REL(0x38dd9du,*(int32_t*)(X4P(0x38dd99)))==0x4280e0u);
+    assert(X4P(0x1e4635)[0]==0xb2 && X4P(0x1e4636)[0]==1 && X4P(0x1e463a)[0]==0xe8 && X4REL(0x1e463fu,*(int32_t*)(X4P(0x1e463b)))==0x38c100u);
+    assert(X4P(0x38c13e)[0]==0xe8 && X4REL(0x38c143u,*(int32_t*)(X4P(0x38c13f)))==0x38dd40u);
+    X4P(0x4280e0+0x30)[0]^=1;assert(ul_state(UL_BUILD)<0);X4P(0x4280e0+0x30)[0]^=1;assert(ul_state(UL_BUILD)==0);
     /* The map's refresh 0xdcaa00: mov [rsp+0x10],rbx; it removes the ship's pending event 0x20f (0x99aa90), builds a
      * U::UpdateEngineParametersEvent (vtable 0x2baf650) and posts it for now (jmp 0x99a720). Its six callers are in
      * U::UniverseMapBehavior's two update routines; the first tests the object's attention against 7 before it. */
-    assert(!memcmp(image+0xdcaa00,"\x48\x89\x5c\x24\x10",5) && !memcmp(image+0xdcaa0d,"\xba\x0f\x02\x00\x00",5));
-    assert(image[0xdcaa15]==0xe8 && 0xdcaa1au+*(int32_t*)(image+0xdcaa16)==0x99aa90u);
-    assert(!memcmp(image+0xdcaa61,"\x48\x8d\x0d",3) && 0xdcaa68u+*(int32_t*)(image+0xdcaa64)==0x2baf650u);
-    assert(image[0xdcaa85]==0xe9 && 0xdcaa8au+*(int32_t*)(image+0xdcaa86)==0x99a720u);
+    assert(!memcmp(X4P(0xdcaa00),"\x48\x89\x5c\x24\x10",5) && !memcmp(X4P(0xdcaa0d),"\xba\x0f\x02\x00\x00",5));
+    assert(X4P(0xdcaa15)[0]==0xe8 && X4REL(0xdcaa1au,*(int32_t*)(X4P(0xdcaa16)))==0x99aa90u);
+    assert(!memcmp(X4P(0xdcaa61),"\x48\x8d\x0d",3) && X4REL(0xdcaa68u,*(int32_t*)(X4P(0xdcaa64)))==0x2baf650u);
+    assert(X4P(0xdcaa85)[0]==0xe9 && X4REL(0xdcaa8au,*(int32_t*)(X4P(0xdcaa86)))==0x99a720u);
     {static const uint32_t sites[6]={0xdc52d8u,0xdc55fbu,0xdc691fu,0xdc9384u,0xdc9697u,0xdc98fcu};
-     for(unsigned i=0;i<6;i++) assert(image[sites[i]]==0xe8 && sites[i]+5u+*(int32_t*)(image+sites[i]+1)==0xdcaa00u);}
-    assert(!memcmp(image+0xdc52cc,"\x83\xf8\x07\x7d",4));
-    image[0xdcaa00+0x40]^=1;assert(ul_state(UL_MAP)<0);image[0xdcaa00+0x40]^=1;assert(ul_state(UL_MAP)==0);
+     for(unsigned i=0;i<6;i++) assert(X4P(sites[i])[0]==0xe8 && sites[i]+5u+*(int32_t*)(X4P(sites[i])+1)==0xdcaa00u);}
+    assert(!memcmp(X4P(0xdc52cc),"\x83\xf8\x07\x7d",4));
+    X4P(0xdcaa00+0x40)[0]^=1;assert(ul_state(UL_MAP)<0);X4P(0xdcaa00+0x40)[0]^=1;assert(ul_state(UL_MAP)==0);
     /* The map's storage query: the draw routine calls 0x3f9760 at 0xdd081a (return address 0xdd081f, the display
      * site), and 0x3f9760 brings the container's cargo up to now (call 0x41a910 at 0x3f9799, force 0: xor r8d,r8d). */
-    assert(image[0xdd081a]==0xe8 && 0xdd081fu+*(int32_t*)(image+0xdd081b)==0x3f9760u);
-    assert(image[0x3f9799]==0xe8 && 0x3f979eu+*(int32_t*)(image+0x3f979a)==0x41a910u && !memcmp(image+0x3f978e,"\x45\x33\xc0",3));
-    assert(image[0x2e9a2c]==0xe8 && 0x2e9a31u+*(int32_t*)(image+0x2e9a2d)==0x3f9760u);
+    assert(X4P(0xdd081a)[0]==0xe8 && X4REL(0xdd081fu,*(int32_t*)(X4P(0xdd081b)))==0x3f9760u);
+    assert(X4P(0x3f9799)[0]==0xe8 && X4REL(0x3f979eu,*(int32_t*)(X4P(0x3f979a)))==0x41a910u && !memcmp(X4P(0x3f978e),"\x45\x33\xc0",3));
+    assert(X4P(0x2e9a2c)[0]==0xe8 && X4REL(0x2e9a31u,*(int32_t*)(X4P(0x2e9a2d)))==0x3f9760u);
     assert(ul_display_sites[0]==0xdd081fu);
     /* ... and its second question: 0x4254a0 at 0xdd131d (return address 0xdd1322), which reaches the same update
      * through 0x424390 (call at 0x4254e2) and its call of 0x41a910 at 0x424424. */
-    assert(image[0xdd131d]==0xe8 && 0xdd1322u+*(int32_t*)(image+0xdd131e)==0x4254a0u);
-    assert(image[0x4254e2]==0xe8 && 0x4254e7u+*(int32_t*)(image+0x4254e3)==0x424390u);
-    assert(image[0x424424]==0xe8 && 0x424429u+*(int32_t*)(image+0x424425)==0x41a910u);
+    assert(X4P(0xdd131d)[0]==0xe8 && X4REL(0xdd1322u,*(int32_t*)(X4P(0xdd131e)))==0x4254a0u);
+    assert(X4P(0x4254e2)[0]==0xe8 && X4REL(0x4254e7u,*(int32_t*)(X4P(0x4254e3)))==0x424390u);
+    assert(X4P(0x424424)[0]==0xe8 && X4REL(0x424429u,*(int32_t*)(X4P(0x424425)))==0x41a910u);
     assert(ul_display_sites[1]==0xdd1322u && sizeof(ul_display_sites)/sizeof(*ul_display_sites)==2);
     /* 0x4d8110 is Defensible slot 1105 in the Container/BuildStorage/Station vtables; its fast path returns +0x680. */
-    assert(*(uint64_t*)(image+0x2a91478)==0x140000000ULL+0x4d8110u && !memcmp(image+0x4d813e,"\x8b\x81\x80\x06\x00\x00",6));
+    assert(*(uint64_t*)(X4P(0x2a91478))==0x140000000ULL+x4_rva(0x4d8110u) && !memcmp(X4P(0x4d813e),"\x8b\x81\x80\x06\x00\x00",6));
     /* The trade offer query 0x40a3f0 (script property lookups) calls UpdateTradeOffers without force. */
-    assert(image[0x40a405]==0xe8 && 0x40a40au+*(int32_t*)(image+0x40a406)==0x4079e0u);
-    image[0x41a910+0x40]^=1;assert(ul_state(UL_CARGO)<0);image[0x41a910+0x40]^=1;assert(ul_state(UL_CARGO)==0);
+    assert(X4P(0x40a405)[0]==0xe8 && X4REL(0x40a40au,*(int32_t*)(X4P(0x40a406)))==0x4079e0u);
+    X4P(0x41a910+0x40)[0]^=1;assert(ul_state(UL_CARGO)<0);X4P(0x41a910+0x40)[0]^=1;assert(ul_state(UL_CARGO)==0);
     ul_page=saved_page;
     assert(VirtualFree(image,0,MEM_RELEASE));image=prior;
     puts("UI lazy query detour prologues, units slot and trade query call verified");

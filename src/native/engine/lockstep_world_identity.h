@@ -280,9 +280,9 @@ static unsigned char world_identity_import(void *object,void *source) {
     return world_identity_observe((world_identity_fn)(thunk+944),object,source,boot_mode && boot_phase>0 && boot_phase<3);
 }
 static int world_identity_swap(uint64_t expected,uint64_t value) {
-    DWORD old,ignored;if(!VirtualProtect(image+WORLD_IDENTITY_ENTRY,8,PAGE_EXECUTE_READWRITE,&old)) return 0;
-    uint64_t actual=(uint64_t)InterlockedCompareExchange64((volatile LONG64*)(image+WORLD_IDENTITY_ENTRY),(LONG64)value,(LONG64)expected);
-    VirtualProtect(image+WORLD_IDENTITY_ENTRY,8,old,&ignored);FlushInstructionCache(GetCurrentProcess(),image+WORLD_IDENTITY_ENTRY,8);return actual==expected;
+    DWORD old,ignored;if(!VirtualProtect(X4P(WORLD_IDENTITY_ENTRY),8,PAGE_EXECUTE_READWRITE,&old)) return 0;
+    uint64_t actual=(uint64_t)InterlockedCompareExchange64((volatile LONG64*)(X4P(WORLD_IDENTITY_ENTRY)),(LONG64)value,(LONG64)expected);
+    VirtualProtect(X4P(WORLD_IDENTITY_ENTRY),8,old,&ignored);FlushInstructionCache(GetCurrentProcess(),X4P(WORLD_IDENTITY_ENTRY),8);return actual==expected;
 }
 static void world_identity_restore(void) {
     if(!world_identity_installed) return;
@@ -292,13 +292,13 @@ static void world_identity_restore(void) {
      * may query it after stop, and an in-flight callback must retain storage. */
 }
 static int world_identity_install(void) {
-    if(!hash_ok(image+WORLD_IDENTITY_ENTRY,160,"e4b75e8f26ba55fd42052ef36c992382fdd7a36e2c2cd14a9e61c774a09e68af")) return 0;
-    intptr_t distance=(intptr_t)(thunk+976)-(intptr_t)(image+WORLD_IDENTITY_ENTRY+5);
+    if(!hash_ok(X4P(WORLD_IDENTITY_ENTRY),160,"e4b75e8f26ba55fd42052ef36c992382fdd7a36e2c2cd14a9e61c774a09e68af")) return 0;
+    intptr_t distance=(intptr_t)(thunk+976)-(intptr_t)(X4P(WORLD_IDENTITY_ENTRY)+5);
     if(distance<INT32_MIN || distance>INT32_MAX) return 0;
     world_identities=VirtualAlloc(NULL,sizeof(*world_identities)*WORLD_IDENTITY_CAPACITY,MEM_COMMIT|MEM_RESERVE,PAGE_READWRITE);
     if(!world_identities) return 0;
     if(!thunk_slot_ready(944)) return 0;
-    memcpy(&world_identity_original_word,image+WORLD_IDENTITY_ENTRY,8);world_identity_patched_word=world_identity_original_word;
+    memcpy(&world_identity_original_word,X4P(WORLD_IDENTITY_ENTRY),8);world_identity_patched_word=world_identity_original_word;
     unsigned char *patch=(unsigned char*)&world_identity_patched_word;patch[0]=0xe9;int32_t rel=(int32_t)distance;memcpy(patch+1,&rel,4);
     if(!world_identity_swap(world_identity_original_word,world_identity_patched_word)) return 0;
     world_identity_installed=1;return 1;

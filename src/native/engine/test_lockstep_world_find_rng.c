@@ -41,7 +41,7 @@ static uintptr_t native_candidate(void *a,void *b,void *c,void *d) {
     if(mode==5) RaiseException(0xe0427777,0,0,NULL);
     uint64_t *rng=(uint64_t*)(native_tls+0x318);*rng=world_find_step(*rng);
     *(unsigned*)value=0xa;*(uint64_t*)(value+8)=0x9000+(*rng%4);
-    assert(world_values_assign_observe(native_assign,a,c,node+0x100,value,(uintptr_t)(image+0xd2ad67),read_local,tls_reader)==0xfedcba9876543201ULL);
+    assert(world_values_assign_observe(native_assign,a,c,node+0x100,value,(uintptr_t)(X4P(0xd2ad67)),read_local,tls_reader)==0xfedcba9876543201ULL);
     if(mode==1) ++*(uint64_t*)(order+8);
     if(mode==2) ++*(uint64_t*)(components[0]+8);
     if(mode==3) foreign_tls=1;
@@ -50,11 +50,11 @@ static uintptr_t native_candidate(void *a,void *b,void *c,void *d) {
     if(mode==7) {DWORD old;assert(VirtualProtect(native_tls,4096,PAGE_NOACCESS,&old));RaiseException(0xe0427777,0,0,NULL);}
     if(mode==8&&!nested) {
         nested=1;world_action_event *parent=world_action_current;nested_parent=parent;world_action_current=NULL;
-        world_values_candidate_observe(native_candidate,a,b,c,d,(uintptr_t)(image+0xb87ae8),read_local,tls_reader);
+        world_values_candidate_observe(native_candidate,a,b,c,d,(uintptr_t)(X4P(0xb87ae8)),read_local,tls_reader);
         world_action_current=parent;nested=0;
     } else if(mode==8&&nested==1) {
         nested=2;world_action_current=nested_parent;
-        world_values_candidate_observe(native_candidate,a,b,c,d,(uintptr_t)(image+0xb87ae8),read_local,tls_reader);
+        world_values_candidate_observe(native_candidate,a,b,c,d,(uintptr_t)(X4P(0xb87ae8)),read_local,tls_reader);
         world_action_current=NULL;nested=1;
     }
     if(mode==9) {assert(SetEvent(reached));assert(WaitForSingleObject(resume_event,5000)==WAIT_OBJECT_0);}
@@ -70,7 +70,7 @@ static void native_action(void *a,void *b,void *c) {
     if(mode==12) *(uint64_t*)(native_tls+0x318)=world_find_step(*(uint64_t*)(native_tls+0x318));
     if(mode==11) foreign_tls=1;
     assert(world_values_candidate_observe((world_values_fn)(abi_stub?abi_stub:(unsigned char*)native_candidate),node+0xf0,vector,c,NULL,
-        (uintptr_t)(image+0xb87ae8),read_local,tls_reader)==0xaabbccdd11223344ULL);
+        (uintptr_t)(X4P(0xb87ae8)),read_local,tls_reader)==0xaabbccdd11223344ULL);
     if(mode==12) *(uint64_t*)(native_tls+0x318)=world_find_step(*(uint64_t*)(native_tls+0x318));
 }
 static void call(void) {
@@ -99,25 +99,25 @@ static void reset(void) {
     world_wait_rng_selected[1].policy=WWR_INTERVENE;world_wait_rng_selected[1].slot=70;world_wait_rng_selected[1].pc=71;world_wait_rng_selected[1].seed=0x41aa3ad655ad9a9cULL;
     world_wait_rng_selected[2].policy=WWR_OBSERVE;
     native_calls=assign_calls=mode=nested=foreign_tls=0;DWORD old;assert(VirtualProtect(native_tls,4096,PAGE_READWRITE,&old));memset(native_tls,0,4096);
-    *(void**)context=image+0x2c6a270;*(uint64_t*)(context+8)=77;*(void**)(context+0x120)=entity;*(uint64_t*)(entity+8)=0x8111;
+    *(void**)context=X4P(0x2c6a270);*(uint64_t*)(context+8)=77;*(void**)(context+0x120)=entity;*(uint64_t*)(entity+8)=0x8111;
     *(void**)(context+0xd8)=script;*(void**)(script+0x10)="order.fight.patrol";*(uint64_t*)(script+0x20)=18;*(uint64_t*)(script+0x28)=31;*(unsigned*)(script+0x58)=10;
-    *(void**)(context+0x148)=order;*(void**)order=image+0x2c69060;*(uint64_t*)(order+8)=0x40001;*(unsigned*)(order+0x20)=1;*(void**)(order+0x50)=context;
-    *(void**)(image+0x6cf1750)=registry;*(void**)(registry+0x58)=bank;*(void**)bank=order;*(unsigned*)(bank+0x18)=1;*(unsigned*)(bank+0x1c)=0x10000;
-    *(void**)(image+0x31c2de8)=map_node;*(uint64_t*)(map_node+0x20)=WORLD_FIND_ORDER;*(uint64_t*)(map_node+0x28)=0x40001;
-    *(void**)node=image+0x2c0f3c8;*(void**)(image+0x2c0f3c8+0x18)=image+0xb87a30;*(unsigned*)(node+0xf0)=0x5b;*(unsigned*)(node+0x100)=0x54;
+    *(void**)(context+0x148)=order;*(void**)order=X4P(0x2c69060);*(uint64_t*)(order+8)=0x40001;*(unsigned*)(order+0x20)=1;*(void**)(order+0x50)=context;
+    *(void**)(X4P(0x6cf1750))=registry;*(void**)(registry+0x58)=bank;*(void**)bank=order;*(unsigned*)(bank+0x18)=1;*(unsigned*)(bank+0x1c)=0x10000;
+    *(void**)(X4P(0x31c2de8))=map_node;*(uint64_t*)(map_node+0x20)=WORLD_FIND_ORDER;*(uint64_t*)(map_node+0x28)=0x40001;
+    *(void**)node=X4P(0x2c0f3c8);*(void**)(X4P(0x2c0f3c8)+0x18)=X4P(0xb87a30);*(unsigned*)(node+0xf0)=0x5b;*(unsigned*)(node+0x100)=0x54;
     for(unsigned i=0;i<234;i++) nodes[i]=(uintptr_t)node;program[0]=(uintptr_t)nodes;program[1]=(uintptr_t)(nodes+234);
     *(void**)(exec_state+0x10)=program;*(uint64_t*)(exec_state+0x18)=130;*(unsigned*)(exec_state+0x38)=0x66;*(void**)(exec_state+0x40)=context+0xa8;
-    *(void**)(image+NPC_PROVENANCE_CURRENT)=exec_state;*(void**)(image+TABLE_RVA)=table;*(unsigned*)(image+0x6adf9fc)=0x20;*(unsigned*)(native_tls+0x314)=1;
-    *(uint64_t*)(image+GAME_RVA)=*(uint64_t*)(image+REAL_RVA)=*(uint64_t*)(image+0x3d19790)=*(uint64_t*)(native_tls+0x300)=0x401c54fdf3b645a2ULL;
+    *(void**)(X4P(NPC_PROVENANCE_CURRENT))=exec_state;*(void**)(X4P(TABLE_RVA))=table;*(unsigned*)(X4P(0x6adf9fc))=0x20;*(unsigned*)(native_tls+0x314)=1;
+    *(uint64_t*)(X4P(GAME_RVA))=*(uint64_t*)(X4P(REAL_RVA))=*(uint64_t*)(X4P(0x3d19790))=*(uint64_t*)(native_tls+0x300)=0x401c54fdf3b645a2ULL;
     *(uint64_t*)(native_tls+0x318)=0x0123456789abcdefULL;stats.active=1;stats.issued=0;boot_mode=1;boot_phase=0;boot_started=GetTickCount64();ui_thread=GetCurrentThreadId();main_thread=0;
     boot_options=281474976710656ULL;npc_provenance_enabled=1;npc_provenance_early_eligible=yes;npc_provenance_current=NULL;npc_provenance_denied_depth=npc_provenance_overflow_depth=0;
     if(test_third) third_dependencies();const char *configured=test_third?third_wire:wire;
     assert(world_find_configure_using(configured,strlen(configured),yes));assert(world_find_configure_using(configured,strlen(configured),yes));boot_phase=2;
-    for(unsigned i=0;i<4;i++) {memset(components[i],0,sizeof(components[i]));*(void**)components[i]=image+0x2b66080;*(uint64_t*)(components[i]+8)=0x9000+i;components[i][0xd1]=1;items[i]=(uintptr_t)components[i];}
+    for(unsigned i=0;i<4;i++) {memset(components[i],0,sizeof(components[i]));*(void**)components[i]=X4P(0x2b66080);*(uint64_t*)(components[i]+8)=0x9000+i;components[i][0xd1]=1;items[i]=(uintptr_t)components[i];}
     vector[0]=(uintptr_t)items;vector[1]=(uintptr_t)(items+4);vector[2]=vector[1];
     memset(&anchor_event,0,sizeof(anchor_event));anchor_event.before.saved=WORLD_FIND_SAVED;strcpy(anchor_event.before.name,"order.fight.patrol");
     anchor_event.before.context=(uintptr_t)context;anchor_event.before.exec=(uintptr_t)exec_state;anchor_event.before.version=10;world_wait_rng_time("6.31667",&anchor_event.before.time);
-    anchor_event.before.slot=121;anchor_event.before.pc=122;anchor_event.caller=(uintptr_t)(image+WORLD_WAIT_CALLER);anchor_event.boot=2;
+    anchor_event.before.slot=121;anchor_event.before.pc=122;anchor_event.caller=(uintptr_t)(X4P(WORLD_WAIT_CALLER));anchor_event.boot=2;
     anchor_event.ui=anchor_event.selected=1;anchor_event.phase_before.view=anchor_event.phase_before.eligible=anchor_event.phase_before.vbi_loading=1;anchor_event.phase_before.app_flags=0x26;
     anchor_event.phase_before.game=anchor_event.phase_before.saved=anchor_event.phase_before.tls_time=0x401c54fdf3b645a2ULL;
     world_find_wait_anchor(&anchor_event,0);anchor_event.after=anchor_event.before;anchor_event.complete=1;world_find_wait_anchor(&anchor_event,1);assert(world_find_anchor_ready);
@@ -215,17 +215,18 @@ static void image_pins_and_abi(const char *path) {
     unsigned char *bytes=malloc((size_t)size);assert(bytes&&fread(bytes,1,(size_t)size,f)==(size_t)size);fclose(f);assert(hash_ok(bytes,(ULONG)size,EXE_SHA));
     IMAGE_DOS_HEADER *dos=(void*)bytes;IMAGE_NT_HEADERS64 *nt=(void*)(bytes+dos->e_lfanew);IMAGE_SECTION_HEADER *sections=IMAGE_FIRST_SECTION(nt);
     unsigned char *saved=image;image=VirtualAlloc(NULL,0x6fa9000,MEM_COMMIT|MEM_RESERVE,PAGE_READWRITE);assert(image);
-    for(unsigned i=0;i<nt->FileHeader.NumberOfSections;i++) {IMAGE_SECTION_HEADER *s=&sections[i];assert((uint64_t)s->PointerToRawData+s->SizeOfRawData<=(uint64_t)size);memcpy(image+s->VirtualAddress,bytes+s->PointerToRawData,s->SizeOfRawData);}
-    *(void**)(image+0x2c69060)=image+0x1075cb0;*(void**)(image+0x2c69068)=image+0xb3d60;assert(world_find_pins());
+    for(unsigned i=0;i<nt->FileHeader.NumberOfSections;i++) {IMAGE_SECTION_HEADER *s=&sections[i];assert((uint64_t)s->PointerToRawData+s->SizeOfRawData<=(uint64_t)size);memcpy((image+s->VirtualAddress),bytes+s->PointerToRawData,s->SizeOfRawData);}
+    *(void**)(X4P(0x2c69060))=X4P(0x1075cb0);*(void**)(X4P(0x2c69068))=X4P(0xb3d60);assert(world_find_pins());
     const unsigned ends[]={0x1063750+3437,0x473600+107,0x473670+160,0x33d420+184,0x34dde0+296,0x1075c30+125,0x107b450+5231};
-    for(unsigned i=0;i<7;i++) {image[ends[i]-1]^=1;assert(!world_find_pins());image[ends[i]-1]^=1;}
-    image[0x31fc850]^=1;assert(!world_find_pins());image[0x31fc850]^=1;
+    for(unsigned i=0;i<7;i++) {X4P(ends[i]-1)[0]^=1;assert(!world_find_pins());X4P(ends[i]-1)[0]^=1;}
+    X4P(0x31fc850)[0]^=1;assert(!world_find_pins());X4P(0x31fc850)[0]^=1;
     unsigned char *page=VirtualAlloc(NULL,4096,MEM_COMMIT|MEM_RESERVE,PAGE_READWRITE);assert(page);
-    assert(!memcmp(image+WORLD_VALUES_CANDIDATE,"\x48\x89\x5c\x24\x10",5));memcpy(page,image+WORLD_VALUES_CANDIDATE,5);thunk_absolute_jump(page+5,(void*)native_candidate);
+    assert(!memcmp(X4P(WORLD_VALUES_CANDIDATE),"\x48\x89\x5c\x24\x10",5));memcpy(page,X4P(WORLD_VALUES_CANDIDATE),5);thunk_absolute_jump(page+5,(void*)native_candidate);
     DWORD old;assert(VirtualProtect(page,4096,PAGE_EXECUTE_READ,&old));assert(FlushInstructionCache(GetCurrentProcess(),page,4096));abi_stub=page;
     VirtualFree(image,0,MEM_RELEASE);image=saved;free(bytes);
 }
 int main(int argc,char **argv) {
+    if(argc>=2) x4_select_file(argv[1]);   /* the build of the image the native checks read (lockstep_builds.h) */
     image=VirtualAlloc(NULL,0x6fa9000,MEM_COMMIT|MEM_RESERVE,PAGE_READWRITE);native_tls=VirtualAlloc(NULL,4096,MEM_COMMIT|MEM_RESERVE,PAGE_READWRITE);assert(image&&native_tls);
     world_identities=VirtualAlloc(NULL,sizeof(*world_identities)*WORLD_IDENTITY_CAPACITY,MEM_COMMIT|MEM_RESERVE,PAGE_READWRITE);assert(world_identities);
     assert(world_identity_record(0x8111,WORLD_FIND_SAVED));const uint64_t saved[]={0x28,0x29,0x2b,0x428af};for(unsigned i=0;i<4;i++) assert(world_identity_record(0x9000+i,saved[i]));
@@ -252,7 +253,7 @@ int main(int argc,char **argv) {
         reset();if(which==0) world_find_anchor_ready=0;if(which==1) ++*(uint64_t*)(order+8);if(which==2) *(void**)(order+0x50)=NULL;
         if(which==3) ++*(unsigned*)(bank+0x18);if(which==4) vector[1]-=8;if(which==5) node[0x110]=1;
         if(which==6) world_find_used=1;if(which==7) mode=11;if(which==8) ++*(uint64_t*)(context+8);
-        if(which==9) *(unsigned*)(order+0x20)=2;if(which==10) *(void**)order=image+0x2c69068;
+        if(which==9) *(unsigned*)(order+0x20)=2;if(which==10) *(void**)order=X4P(0x2c69068);
         call();assert(native_calls==1&&world_find_reserved==1&&!world_find_events[0].applied&&!world_find_events[0].restored&&world_find_events[0].errors);
         assert(*(uint64_t*)(native_tls+0x318)==natural&&!world_find_open);
     }

@@ -78,7 +78,7 @@ static void nrw_frames(char *out,size_t capacity) {
     const uintptr_t low=(uintptr_t)image,high=low+0x6fa9000u;size_t at=0;unsigned n=0;out[0]=0;
     for(USHORT i=0;i<got && n<NRW_FRAMES && at+12<capacity;i++)
         if((uintptr_t)stack[i]>=low && (uintptr_t)stack[i]<high)
-            at+=(size_t)snprintf(out+at,capacity-at,"%s%llx",n++?",":"",(unsigned long long)((uintptr_t)stack[i]-low));
+            at+=(size_t)snprintf(out+at,capacity-at,"%s%llx",n++?",":"",(unsigned long long)(X4R(stack[i])));
 }
 static void nrw_append(const char *row,int n) {
     AcquireSRWLockExclusive(&nrw_lock);
@@ -100,9 +100,9 @@ static __attribute__((noinline)) uint64_t nrw_hook(void *nav,void *a2,void *a3,v
     const int ui=GetCurrentThreadId()==ui_thread;
     InterlockedIncrement64(ui?&nrw_calls_ui:&nrw_calls_other);
     uint32_t sel=0;double now=0.0;nrw_before b;
-    const int have_now=nrw_thread_now(&now);sel=*(volatile uint32_t*)(image+NRW_SELECTOR);
+    const int have_now=nrw_thread_now(&now);sel=*(volatile uint32_t*)(X4P(NRW_SELECTOR));
     nrw_read_before((const unsigned char*)nav,sel,have_now,now,&b);
-    const uintptr_t caller=(uintptr_t)__builtin_return_address(0)-(uintptr_t)image;
+    const uintptr_t caller=X4R((uintptr_t)__builtin_return_address(0));
     const uint64_t result=((nrw_fn)(void*)(nrw_page+NRW_TRAMP))(nav,a2,a3,a4);
     if(b.ok && b.refresh) {
         InterlockedIncrement64(ui?&nrw_refresh_ui:&nrw_refresh_other);
@@ -121,14 +121,14 @@ static __attribute__((noinline)) uint64_t nrw_hook(void *nav,void *a2,void *a3,v
 static void nrw_code(unsigned char out[NRW_CODE]) {
     memset(out,0xcc,NRW_CODE);
     spo_jump_to(out+NRW_STUB,(const void*)nrw_hook);
-    memcpy(out+NRW_TRAMP,nrw_original,5);spo_jump_to(out+NRW_TRAMP+5,(const void*)(image+NRW_RESUME));
+    memcpy(out+NRW_TRAMP,nrw_original,5);spo_jump_to(out+NRW_TRAMP+5,(const void*)(X4P(NRW_RESUME)));
 }
 static int nrw_reach(const unsigned char *page) {
-    const intptr_t d=(intptr_t)(page+NRW_STUB)-(intptr_t)(image+NRW_ENTRY+5);
+    const intptr_t d=(intptr_t)(page+NRW_STUB)-(intptr_t)(X4P(NRW_ENTRY)+5);
     return d>INT32_MIN+0x2000 && d<INT32_MAX-0x2000;
 }
 static unsigned char *nrw_alloc_page(void) {
-    const uintptr_t at=(uintptr_t)(image+NRW_PAGE_ANCHOR)&~(uintptr_t)65535;
+    const uintptr_t at=(uintptr_t)(X4P(NRW_PAGE_ANCHOR))&~(uintptr_t)65535;
     for(uintptr_t distance=65536;distance<0x70000000;distance+=65536)
         for(int sign=-1;sign<=1;sign+=2) {
             const uintptr_t candidate=sign<0?at-distance:at+distance;
@@ -148,30 +148,30 @@ static int nrw_write_page(void) {
 }
 static int nrw_page_ok(void) {unsigned char want[NRW_CODE];if(!nrw_page) return 0;nrw_code(want);return !memcmp(nrw_page,want,NRW_CODE);}
 static void nrw_patch_bytes(unsigned char out[5]) {
-    const int32_t rel=(int32_t)((intptr_t)(nrw_page+NRW_STUB)-(intptr_t)(image+NRW_ENTRY+5));out[0]=0xe9;memcpy(out+1,&rel,4);
+    const int32_t rel=(int32_t)((intptr_t)(nrw_page+NRW_STUB)-(intptr_t)(X4P(NRW_ENTRY)+5));out[0]=0xe9;memcpy(out+1,&rel,4);
 }
 static int nrw_state(void) {
-    unsigned char now[5],ours[5];memcpy(now,(const void*)(image+NRW_ENTRY),5);
+    unsigned char now[5],ours[5];memcpy(now,(const void*)(X4P(NRW_ENTRY)),5);
     if(!memcmp(now,nrw_original,5)) return 0;
     if(nrw_page && nrw_reach(nrw_page)) {nrw_patch_bytes(ours);if(!memcmp(now,ours,5)) return 1;}
     return -1;
 }
 static int nrw_pins(void) {
     static unsigned char body[NRW_SIZE];
-    return read_local(image+NRW_ENTRY,body,NRW_SIZE) && hash_ok(body,NRW_SIZE,NRW_SHA) && !memcmp(body,nrw_original,5);
+    return read_local(X4P(NRW_ENTRY),body,NRW_SIZE) && hash_ok(body,NRW_SIZE,NRW_SHA) && !memcmp(body,nrw_original,5);
 }
 static int nrw_overlaps(const void *source,size_t bytes) {
     if(!*(volatile LONG*)&nrw_any || !image || !source || !bytes) return 0;
-    const uintptr_t a=(uintptr_t)source,lo=(uintptr_t)(image+NRW_ENTRY),hi=lo+5;
+    const uintptr_t a=(uintptr_t)source,lo=(uintptr_t)(X4P(NRW_ENTRY)),hi=lo+5;
     return a<hi && a+bytes>lo;
 }
 static void nrw_unpatch_copy(const void *source,void *copy,size_t bytes) {
     if(!nrw_overlaps(source,bytes)) return;
-    const uintptr_t a=(uintptr_t)source,lo=(uintptr_t)(image+NRW_ENTRY);
+    const uintptr_t a=(uintptr_t)source,lo=(uintptr_t)(X4P(NRW_ENTRY));
     for(unsigned i=0;i<5;i++) if(lo+i>=a && lo+i<a+bytes) ((unsigned char*)copy)[lo+i-a]=nrw_original[i];
 }
 static int nrw_window_clear(void) {
-    const uintptr_t entry=(uintptr_t)(image+NRW_ENTRY);
+    const uintptr_t entry=(uintptr_t)(X4P(NRW_ENTRY));
     for(unsigned i=0;i<pmath_frozen_count;i++) {
         CONTEXT c;memset(&c,0,sizeof(c));c.ContextFlags=CONTEXT_CONTROL;
         if(!GetThreadContext(pmath_frozen[i],&c)) return 0;

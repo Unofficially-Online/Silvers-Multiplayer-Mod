@@ -18,33 +18,33 @@ static int portable_native_clock_owned(void) {
     uint64_t main_word,dt;unsigned short branch;unsigned char disabled;
     double fixed=1.0/60.0;uint64_t expected;memcpy(&expected,&fixed,8);
     return installed && dt_installed && !dt_restored && fixed_dt_bits==expected &&
-        read_local(image+WORD_RVA,&main_word,8) && main_word==patched_word &&
-        read_local(image+0xfa3302,&branch,2) && branch==0x9066 &&
-        read_local(image+0x6adfc60,&dt,8) && dt==expected &&
-        read_local(image+0x6adfc58,&disabled,1) && !disabled;
+        read_local(X4P(WORD_RVA),&main_word,8) && main_word==patched_word &&
+        read_local(X4P(0xfa3302),&branch,2) && branch==0x9066 &&
+        read_local(X4P(0x6adfc60),&dt,8) && dt==expected &&
+        read_local(X4P(0x6adfc58),&disabled,1) && !disabled;
 }
 static int portable_native_clock_pins(void) {
     /* Only the owned fixed-dt word differs in FrameTick. The native writer
      * updates game/real/unpaused at fa3341/fa3372/fa335e respectively. The
      * read-only getter pins the independent unpaused-real address as well. */
     unsigned char tick[2127];unsigned short original=0x0874,observed;
-    if(!portable_native_clock_owned() || !read_local(image+TICK_RVA,tick,sizeof(tick))) return 0;
+    if(!portable_native_clock_owned() || !read_local(X4P(TICK_RVA),tick,sizeof(tick))) return 0;
     memcpy(&observed,tick+0xfa3302-TICK_RVA,2);if(observed!=0x9066) return 0;
     memcpy(tick+0xfa3302-TICK_RVA,&original,2);
     return hash_ok(tick,sizeof(tick),"5a966bc940eec10249ced85daf2751984ee5f1a2bfd28889d812831b221519be") &&
-        hash_ok(image+0x4b5e50,57,"966a7e1a514a5efd1fa5b17080ae88c684a8a60fbee16ddcbe6c9e730ac11dfa") &&
+        hash_ok(X4P(0x4b5e50),57,"966a7e1a514a5efd1fa5b17080ae88c684a8a60fbee16ddcbe6c9e730ac11dfa") &&
         portable_native_clock_owned();
 }
 static int portable_native_hold_read(portable_native_hold *hold,void *caller_frame,unsigned char loading) {
     memset(hold,0,sizeof(*hold));
     uint64_t imported;hold->frame=(uintptr_t)caller_frame;
     return caller_frame && !loading && portable_native_clock_owned() && world_identity_installed && !world_identity_restored &&
-        read_local(image+WORLD_IDENTITY_ENTRY,&imported,8) && imported==world_identity_patched_word &&
-        read_local(image+TABLE_RVA,&hold->table,8) && hold->table &&
+        read_local(X4P(WORLD_IDENTITY_ENTRY),&imported,8) && imported==world_identity_patched_word &&
+        read_local(X4P(TABLE_RVA),&hold->table,8) && hold->table &&
         read_local((void*)(hold->table+0x130),&hold->loading,4) && !hold->loading &&
-        read_local(image+SPEED_RVA,&hold->speed,8) && hold->speed==UINT64_C(0x3ff0000000000000) &&
-        read_local(image+GAME_RVA,&hold->game,8) &&
-        read_local(image+REAL_RVA,&hold->real,8) && read_local(image+PORTABLE_UNPAUSED_RVA,&hold->unpaused,8) &&
+        read_local(X4P(SPEED_RVA),&hold->speed,8) && hold->speed==UINT64_C(0x3ff0000000000000) &&
+        read_local(X4P(GAME_RVA),&hold->game,8) &&
+        read_local(X4P(REAL_RVA),&hold->real,8) && read_local(X4P(PORTABLE_UNPAUSED_RVA),&hold->unpaused,8) &&
         portable_finite64(hold->game,0) && portable_finite64(hold->real,0) && portable_finite64(hold->unpaused,0) &&
         world_banks_read(&hold->banks);
 }
@@ -131,9 +131,9 @@ static int portable_native_config(const char *manifest,size_t length,const char 
     /* The portable contract and its validators are fixed at 1/60 s. */
     if(gate_tick_hz!=GATE_TICK_HZ_DEFAULT || !stats.active || !boot_mode || boot_phase || stats.issued || !wire_pair() || GetCurrentThreadId()!=ui_thread ||
        !world_identity_installed || world_identity_count || !portable_native_clock_pins() ||
-       !hash_ok(image+0xced70,32,"de126e38d2532250fc386f851f355cdb4812bf6b4507ace0549728e27505f268") ||
-       !hash_ok(image+0xea5a70,25,"11a6d2c6519e9c4b3763d2e36fd123b4d831564236675cf5165a1b7acf159c08") ||
-       !hash_ok(image+0xea5a90,2025,"1d90a6295a8658de5d2ba9cf75b16d37cb74bfcc5f9a517eec08202c3f4dcfd4")) return 0;
+       !hash_ok(X4P(0xced70),32,"de126e38d2532250fc386f851f355cdb4812bf6b4507ace0549728e27505f268") ||
+       !hash_ok(X4P(0xea5a70),25,"11a6d2c6519e9c4b3763d2e36fd123b4d831564236675cf5165a1b7acf159c08") ||
+       !hash_ok(X4P(0xea5a90),2025,"1d90a6295a8658de5d2ba9cf75b16d37cb74bfcc5f9a517eec08202c3f4dcfd4")) return 0;
     portable_native_inverse_ids=VirtualAlloc(NULL,sizeof(*portable_native_inverse_ids)*WORLD_IDENTITY_CAPACITY,
         MEM_COMMIT|MEM_RESERVE,PAGE_READWRITE);
     if(!portable_native_inverse_ids) return 0;
@@ -179,12 +179,12 @@ static int portable_native_actor(unsigned index,snapshot_find_fn find,void *map,
     if(id->imports!=1 || !object || !id->runtime || find(map,id->runtime,4)!=object ||
        world_identity_lookup(id->runtime)!=id->saved || portable_native_inverse_lookup(id->saved)!=id->runtime ||
        !read_local(object+8,&runtime,8) || runtime!=id->runtime ||
-       !read_local(object,&type,8) || type!=image+0x2b7feb8 ||
-       !read_local(object+0x60,&macro,8) || !macro || !read_local(macro,&type,8) || type!=image+0x2ba5430 ||
-       !read_local((unsigned char*)type+18*8,&getter,8) || getter!=image+0xefb10 ||
+       !read_local(object,&type,8) || type!=X4P(0x2b7feb8) ||
+       !read_local(object+0x60,&macro,8) || !macro || !read_local(macro,&type,8) || type!=X4P(0x2ba5430) ||
+       !read_local((unsigned char*)type+18*8,&getter,8) || getter!=X4P(0xefb10) ||
        !portable_native_string(macro+0x20,out->macro)) return 0;
     portable_native_stage="true_owner";
-    if(!read_local(object,&type,8) || !read_local((unsigned char*)type+0x1620,&getter,8) || getter!=image+0x352b10 ||
+    if(!read_local(object,&type,8) || !read_local((unsigned char*)type+0x1620,&getter,8) || getter!=X4P(0x352b10) ||
        !read_local(object+0x348,&faction,8) || !faction || !portable_native_string(faction+0x10,out->owner)) return 0;
     if(strcmp(out->macro,id->slot<=6?"ship_arg_s_fighter_01_a_macro":"ship_xen_s_fighter_01_a_macro") ||
        strcmp(out->owner,id->slot<=6?"argon":"xenon")) return 0;
@@ -196,8 +196,8 @@ static int portable_native_actor(unsigned index,snapshot_find_fn find,void *map,
     portable_native_stage="hull";
     if(!read_local(object+0x280,&out->hull,8) || !portable_finite64(out->hull,1)) return 0;
     portable_native_stage="controller_lifetime";
-    if(!read_local(object+0x200,&controller,8) || !controller || !read_local(controller,&type,8) || type!=image+0x2c51158 ||
-       !read_local((unsigned char*)type+0x30,&getter,8) || getter!=image+0xea5a70 ||
+    if(!read_local(object+0x200,&controller,8) || !controller || !read_local(controller,&type,8) || type!=X4P(0x2c51158) ||
+       !read_local((unsigned char*)type+0x30,&getter,8) || getter!=X4P(0xea5a70) ||
        !read_local(controller+0x28,&owner,8) || owner!=object || !read_local(controller+0x30,&slots,8) || !slots ||
        (uintptr_t)slots<0xad0 || !read_local(controller+0x40,&parameters,8) || parameters!=slots-0xad0 ||
        !read_local(parameters+0xef0,&owner,8) || owner!=object) return 0;
@@ -218,11 +218,11 @@ static int portable_native_sample(portable_frame *frame,uint64_t tick,portable_n
     if(GetCurrentThreadId()!=main_thread || boot_phase!=3 || !stats.active || !wire_pair() || world_identity_failures ||
        portable_native_calls!=(LONG64)tick || portable_native_returns!=(LONG64)tick ||
        strcmp(proposal,"00000000") || strcmp(inputs[0],"00000000") || strcmp(inputs[1],"00000000") ||
-       !read_local(image+0x6cf1500,&map,8) || !map || !portable_native_hold_read(&before,caller_frame,loading)) return 0;
+       !read_local(X4P(0x6cf1500),&map,8) || !map || !portable_native_hold_read(&before,caller_frame,loading)) return 0;
     memcpy(frame->contract,portable_native_contract,32);frame->tick=frame->calls=frame->returns=frame->receipt_tick=tick;
     frame->game=before.game;
     for(unsigned i=0;i<PORTABLE_ACTORS;i++)
-        if(!portable_native_actor(i,(snapshot_find_fn)(image+0xced70),map,&before.banks,&frame->actors[i])) return 0;
+        if(!portable_native_actor(i,(snapshot_find_fn)(X4P(0xced70)),map,&before.banks,&frame->actors[i])) return 0;
     portable_native_stage="local_hold_recheck";
     if(!portable_native_hold_read(&after,caller_frame,loading) || !portable_native_hold_same(&before,&after)) return 0;
     *hold=before;return 1;

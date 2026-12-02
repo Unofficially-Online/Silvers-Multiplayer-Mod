@@ -1,20 +1,20 @@
 /* Exact-image hooks. Resident thunks and unwind metadata remain allocated even
  * after restoration; an already admitted original may still be executing. */
 static int transition_pins(void) {
-    return hash_ok(image+0xea4c00,654,"5094ca3adf5fe63c6a9f6cd6e98020e405c4ed5f461469ce935973fd7a9afaf1") &&
-        hash_ok(image+0xd88710,759,"e9600674841db99135a2509e27eca8147552ad5b6b9b383508e43c4c21613890") &&
-        hash_ok(image+0x6cd8b0,39,"9317be9e33cdf30695ab01f4dfb062d85b836a872a3019c103cf9279c4ff2a32") &&
-        hash_ok(image+0x745e00,711,"acd257ef830505bca734583af1fbb2460f8bb09d2bb07d323cbe4596856343b2") &&
-        hash_ok(image+0xd83ae0,761,"8dc02f6d8f93ead6ba5f019efcebfcc668721cfb63bf05de76f6c1b44616cd93") &&
-        hash_ok(image+0x4500a0,730,"9c05b270f67d60de38a00713724c8e6cce9e2934692151be662e878d62b883d9") &&
-        hash_ok(image+0x450380,1110,"8682c85c8ad6cc9040517c50831418a3ed43fb11b80c5d599fb8169baa5ac60e") &&
-        hash_ok(image+0xea9230,364,"a4e5a29a47b9256cd0ca82b0426acef96db4341c8186ed913d9f70deb4553b4f") &&
-        hash_ok(image+0xd9c590,902,"5986110543f3a5e70fb3fc671e121375b6f136cb633922e616b234afd8c67cd0") &&
-        hash_ok(image+0xd9c250,831,"3b8bc7c183957b354e5b52bd2a47754504e24a396081aeb586fe4af1a2372e81") &&
-        hash_ok(image+0xd8dd00,75,"a7edf1951f0e2c26938681dab588717ba15cad0c99d840c0ddc1c3a56b02d279") &&
-        hash_ok(image+0x352b10,8,"7900022f876803a52ef0ebfca5f0f9ae79603c127b6ad4a32bc834758e27be53") &&
-        hash_ok(image+0xafdfd0,269,"fa051cf54d291f07522934fbe06d2d1b9d6275743fda9f85de430ba446232883") &&
-        *(void**)(image+TRANSITION_PUBLICATION)==image+0x6cd8b0;
+    return hash_ok(X4P(0xea4c00),654,"5094ca3adf5fe63c6a9f6cd6e98020e405c4ed5f461469ce935973fd7a9afaf1") &&
+        hash_ok(X4P(0xd88710),759,"e9600674841db99135a2509e27eca8147552ad5b6b9b383508e43c4c21613890") &&
+        hash_ok(X4P(0x6cd8b0),39,"9317be9e33cdf30695ab01f4dfb062d85b836a872a3019c103cf9279c4ff2a32") &&
+        hash_ok(X4P(0x745e00),711,"acd257ef830505bca734583af1fbb2460f8bb09d2bb07d323cbe4596856343b2") &&
+        hash_ok(X4P(0xd83ae0),761,"8dc02f6d8f93ead6ba5f019efcebfcc668721cfb63bf05de76f6c1b44616cd93") &&
+        hash_ok(X4P(0x4500a0),730,"9c05b270f67d60de38a00713724c8e6cce9e2934692151be662e878d62b883d9") &&
+        hash_ok(X4P(0x450380),1110,"8682c85c8ad6cc9040517c50831418a3ed43fb11b80c5d599fb8169baa5ac60e") &&
+        hash_ok(X4P(0xea9230),364,"a4e5a29a47b9256cd0ca82b0426acef96db4341c8186ed913d9f70deb4553b4f") &&
+        hash_ok(X4P(0xd9c590),902,"5986110543f3a5e70fb3fc671e121375b6f136cb633922e616b234afd8c67cd0") &&
+        hash_ok(X4P(0xd9c250),831,"3b8bc7c183957b354e5b52bd2a47754504e24a396081aeb586fe4af1a2372e81") &&
+        hash_ok(X4P(0xd8dd00),75,"a7edf1951f0e2c26938681dab588717ba15cad0c99d840c0ddc1c3a56b02d279") &&
+        hash_ok(X4P(0x352b10),8,"7900022f876803a52ef0ebfca5f0f9ae79603c127b6ad4a32bc834758e27be53") &&
+        hash_ok(X4P(0xafdfd0),269,"fa051cf54d291f07522934fbe06d2d1b9d6275743fda9f85de430ba446232883") &&
+        *(void**)(X4P(TRANSITION_PUBLICATION))==X4P(0x6cd8b0);
 }
 static int transition_encode(unsigned char *trampoline,unsigned char *dispatch,unsigned char *entry,void *target,unsigned site,int verify) {
     if(site>1) return 0;
@@ -50,7 +50,7 @@ static int transition_register_unwind(BOOLEAN (WINAPI *add)(PRUNTIME_FUNCTION,DW
     transition_unwind_base=(DWORD64)(uintptr_t)thunk;return 1;
 }
 static int transition_swap(unsigned site,uint64_t expected,uint64_t value) {
-    if(site>2) return 0;DWORD old,ignored;unsigned char *entry=image+transition_entries[site];
+    if(site>2) return 0;DWORD old,ignored;unsigned char *entry=X4P(transition_entries[site]);
     if(!VirtualProtect(entry,8,PAGE_EXECUTE_READWRITE,&old)) return 0;
     uint64_t actual=(uint64_t)InterlockedCompareExchange64((volatile LONG64*)entry,(LONG64)value,(LONG64)expected);
     VirtualProtect(entry,8,old,&ignored);FlushInstructionCache(GetCurrentProcess(),entry,8);return actual==expected;
@@ -80,24 +80,24 @@ static int transition_emit_page(unsigned char *page) {
     memset(page+2816,0,128);
     /* Compile-time pinned prefixes only; disabled optional features introduce
      * no extra startup code pin. Full verification stays at installation. */
-    return transition_encode(page+2816,page+2848,image+TRANSITION_TRANSFER,(void*)transition_transfer,0,0) &&
-        transition_encode(page+2880,page+2912,image+TRANSITION_ACTIVATION,(void*)transition_activate,1,0);
+    return transition_encode(page+2816,page+2848,X4P(TRANSITION_TRANSFER),(void*)transition_transfer,0,0) &&
+        transition_encode(page+2880,page+2912,X4P(TRANSITION_ACTIVATION),(void*)transition_activate,1,0);
 }
 static int transition_prepare(void) {
     intptr_t relative[2];for(unsigned i=0;i<2;i++) {
-        relative[i]=(intptr_t)(thunk+2848+i*64)-(intptr_t)(image+transition_entries[i]+5);
+        relative[i]=(intptr_t)(thunk+2848+i*64)-(intptr_t)(X4P(transition_entries[i])+5);
         if(relative[i]<INT32_MIN || relative[i]>INT32_MAX) return 0;
     }
     unsigned char expected[128]={0};
     void *targets[2]={(void*)transition_transfer,(void*)transition_activate};int ok=1;
     for(unsigned i=0;i<2;i++) {
-        unsigned char *entry=image+transition_entries[i],*stub=expected+i*64;
+        unsigned char *entry=X4P(transition_entries[i]),*stub=expected+i*64;
         if(!transition_emit(stub,stub+32,entry,targets[i],i)) {ok=0;break;}
         memcpy(&transition_original[i],entry,8);transition_patched[i]=transition_original[i];
         unsigned char *patch=(unsigned char*)&transition_patched[i];int32_t rel=(int32_t)relative[i];
         patch[0]=0xe9;memcpy(patch+1,&rel,4);if(i) patch[5]=patch[6]=0x90;
     }
-    transition_original[2]=(uint64_t)(uintptr_t)(image+0x6cd8b0);transition_patched[2]=(uint64_t)(uintptr_t)transition_publish;
+    transition_original[2]=(uint64_t)(uintptr_t)(X4P(0x6cd8b0));transition_patched[2]=(uint64_t)(uintptr_t)transition_publish;
     return ok && thunk_bytes_match(2816,expected,sizeof(expected)) && transition_register_unwind(RtlAddFunctionTable);
 }
 static int transition_preflight(void) {

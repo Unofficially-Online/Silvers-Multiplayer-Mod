@@ -297,7 +297,7 @@ static rid_caller_t rid_callers[RID_CALLERS];
 static SRWLOCK rid_callers_lock=SRWLOCK_INIT;
 static unsigned rid_caller_count;
 static int rid_fail(const char *why) {rid_stage=why;InterlockedIncrement64(&rid_failures);return 0;}
-static unsigned char *rid_map(void) {return *(unsigned char *volatile *)(image+RID_MAP);}
+static unsigned char *rid_map(void) {return *(unsigned char *volatile *)(X4P(RID_MAP));}
 /* The bucket of a 1-based slot and its index in it; NULL when the slot's block does not exist. */
 static unsigned char *rid_bucket(unsigned char *map,uint32_t slot,unsigned *entry) {
     if(!slot) return NULL;
@@ -453,23 +453,23 @@ static int rid_swap(uint64_t expected,uint64_t value);
 static int rid_install(void);
 #else
 static int rid_pins(void) {
-    return hash_ok(image+0xcc228,260,"160c9a5f794275df134c21359996420b316e8f1eee68a5cf794451fd71c172b9") && /* AssignNewID past the entry word */
-           hash_ok(image+0xcc500,353,"b512d37e15c7d8d1e3deba7ae50e18cf3b94e93805668bea8a7834fb8eee22e3") && /* InsertAtSlot */
-           hash_ok(image+0xcc670,468,"dd29f1a7637f7948e8c774d39713a2482966e268cf370eab106036f5e6d771c5") && /* EnsureFreeSlots */
-           hash_ok(image+0xced70,184,"3209f7be0616de6d0ecc20ce3cfd82fd16d0524c09635d86995210598b0a5f36");    /* Find */
+    return hash_ok(X4P(0xcc228),260,"160c9a5f794275df134c21359996420b316e8f1eee68a5cf794451fd71c172b9") && /* AssignNewID past the entry word */
+           hash_ok(X4P(0xcc500),353,"b512d37e15c7d8d1e3deba7ae50e18cf3b94e93805668bea8a7834fb8eee22e3") && /* InsertAtSlot */
+           hash_ok(X4P(0xcc670),468,"dd29f1a7637f7948e8c774d39713a2482966e268cf370eab106036f5e6d771c5") && /* EnsureFreeSlots */
+           hash_ok(X4P(0xced70),184,"3209f7be0616de6d0ecc20ce3cfd82fd16d0524c09635d86995210598b0a5f36");    /* Find */
 }
 static int rid_swap(uint64_t expected,uint64_t value) {
-    DWORD old,ignored;if(!VirtualProtect(image+RID_REMOVE_ENTRY,8,PAGE_EXECUTE_READWRITE,&old)) return 0;
-    uint64_t actual=(uint64_t)InterlockedCompareExchange64((volatile LONG64*)(image+RID_REMOVE_ENTRY),(LONG64)value,(LONG64)expected);
-    VirtualProtect(image+RID_REMOVE_ENTRY,8,old,&ignored);FlushInstructionCache(GetCurrentProcess(),image+RID_REMOVE_ENTRY,8);return actual==expected;
+    DWORD old,ignored;if(!VirtualProtect(X4P(RID_REMOVE_ENTRY),8,PAGE_EXECUTE_READWRITE,&old)) return 0;
+    uint64_t actual=(uint64_t)InterlockedCompareExchange64((volatile LONG64*)(X4P(RID_REMOVE_ENTRY)),(LONG64)value,(LONG64)expected);
+    VirtualProtect(X4P(RID_REMOVE_ENTRY),8,old,&ignored);FlushInstructionCache(GetCurrentProcess(),X4P(RID_REMOVE_ENTRY),8);return actual==expected;
 }
 static int rid_install(void) {
     static const unsigned char native[8]={0x48,0x89,0x5c,0x24,0x08,0x48,0x89,0x6c};
     if(!thunk || !thunk_slot_ready(RID_REMOVE_THUNK)) {rid_stage="thunk";return 0;}
-    if(!hash_ok(image+RID_REMOVE_ENTRY,414,"2ace935f514d696f4be0acbcb538baa81c82ebd95c2839d0f3906a73b340a921")) {rid_stage="pins";return 0;}
-    intptr_t distance=(intptr_t)(thunk+RID_REMOVE_THUNK+32)-(intptr_t)(image+RID_REMOVE_ENTRY+5);
+    if(!hash_ok(X4P(RID_REMOVE_ENTRY),414,"2ace935f514d696f4be0acbcb538baa81c82ebd95c2839d0f3906a73b340a921")) {rid_stage="pins";return 0;}
+    intptr_t distance=(intptr_t)(thunk+RID_REMOVE_THUNK+32)-(intptr_t)(X4P(RID_REMOVE_ENTRY)+5);
     if(distance<INT32_MIN || distance>INT32_MAX) {rid_stage="distance";return 0;}
-    memcpy(&rid_original_word,image+RID_REMOVE_ENTRY,8);if(memcmp(&rid_original_word,native,8)) {rid_stage="entry";return 0;}
+    memcpy(&rid_original_word,X4P(RID_REMOVE_ENTRY),8);if(memcmp(&rid_original_word,native,8)) {rid_stage="entry";return 0;}
     rid_patched_word=rid_original_word;
     unsigned char *patch=(unsigned char*)&rid_patched_word;patch[0]=0xe9;int32_t rel=(int32_t)distance;memcpy(patch+1,&rel,4);
     if(!rid_swap(rid_original_word,rid_patched_word)) {rid_stage="swap";return 0;}
@@ -499,15 +499,15 @@ static int rid_arm(uint32_t base) {
 static int rid_local_pins(void) {
     for(unsigned i=0;i<RID_SITES;i++) {
         const rid_site_t *s=&rid_sites[i];if(!s->target) continue;
-        int32_t rel;memcpy(&rel,image+s->lo-4u,4);
-        if(image[s->lo-5u]!=0xe8 || (uint32_t)((int64_t)s->lo+rel)!=s->target) return 0;
+        int32_t rel;memcpy(&rel,X4P(s->lo)-4u,4);
+        if(X4P(s->lo-5u)[0]!=0xe8 || X4REL(s->lo,rel)!=s->target) return 0;
     }
-    for(unsigned i=0;i<RID_LOCAL_BODIES;i++) if(!hash_ok(image+rid_local_bodies[i].rva,rid_local_bodies[i].size,rid_local_bodies[i].sha)) return 0;
+    for(unsigned i=0;i<RID_LOCAL_BODIES;i++) if(!hash_ok(X4P(rid_local_bodies[i].rva),rid_local_bodies[i].size,rid_local_bodies[i].sha)) return 0;
     return 1;
 }
 static void *rid_allocate(size_t size) {
     typedef void *(*allocate_fn)(size_t,uint64_t,uint64_t,uint64_t,uint32_t);
-    return rid_allocate_native?rid_allocate_native(size):((allocate_fn)(void *)(image+RID_ALLOCATE))(size,0,0,0,0x10);
+    return rid_allocate_native?rid_allocate_native(size):((allocate_fn)(void *)(X4P(RID_ALLOCATE)))(size,0,0,0,0x10);
 }
 #endif
 /* Block in the map's table, every slot free, the list in slot order: what EnsureFreeSlots builds. Under the critical section. */
@@ -562,7 +562,7 @@ static int rid_ui_elements_on;
 static volatile LONG64 rid_ui_element_allocs,rid_ui_element_misses;
 static void *rid_frame_register(uint32_t return_rva,int which) {
     CONTEXT c;RtlCaptureContext(&c);
-    const DWORD64 want=(DWORD64)(uintptr_t)(image+return_rva);
+    const DWORD64 want=(DWORD64)(uintptr_t)(X4P(return_rva));
     __try {
         for(unsigned depth=0;depth<RID_STACK;depth++) {
             DWORD64 base=0;PRUNTIME_FUNCTION f=RtlLookupFunctionEntry(c.Rip,&base,NULL);
@@ -585,7 +585,7 @@ static int rid_ui_element_route(const uint32_t *frames,unsigned count) {
     /* ca18 (T=722): the same for any object whose own ID is a local one. Six U::EffectObjects (vtable 0x2c39778, view IDs) made
      * at T+1 on the joiner by an ActivateEffectEvent (0x9a2192 -> EffectObjectCreator 0xd777e9): two of them with part animations,
      * four shared IDs the session did not make there, the digest's rid part from T+2. The owner's list is the route. */
-    unsigned route=vt==(uintptr_t)(image+RID_UI_ELEMENT_VT)?RID_ROUTE_UI:0u;
+    unsigned route=vt==(uintptr_t)(X4P(RID_UI_ELEMENT_VT))?RID_ROUTE_UI:0u;
     if(!route && read_local(object+8,&id,8) && ((uint32_t)id&0x1ffffffu)) {
         const uint32_t block=(((uint32_t)id&0x1ffffffu)-1u)>>20;
         route=block==RID_LOCAL_UI_BLOCK?RID_ROUTE_UI:block==RID_LOCAL_VIEW_BLOCK?RID_ROUTE_VIEW:0u;
@@ -637,8 +637,8 @@ static int rid_body_route(const uint32_t *frames,unsigned count) {
 /* SetAttention's prologue up to the slot-703 call (view points rewrite that call) and its body from after it through the handler
  * call: the object in rsi from 0x3d5669 to 0x3d5747. */
 static int rid_ui_element_pins(void) {
-    return hash_ok(image+0x3d5660u,29,"d293dd29f6dac300cc28273913ea1a5c041b86d1a810dd31bdc0edf76b96ae46") &&
-           hash_ok(image+0x3d5683u,196,"36e0df3a5311e974ebe9699bab5ea358ca2e147b95c814ffed22d91f35fed895");
+    return hash_ok(X4P(0x3d5660u),29,"d293dd29f6dac300cc28273913ea1a5c041b86d1a810dd31bdc0edf76b96ae46") &&
+           hash_ok(X4P(0x3d5683u),196,"36e0df3a5311e974ebe9699bab5ea358ca2e147b95c814ffed22d91f35fed895");
 }
 static int rid_ui_elements_arm(void) {
     if(!rid_local_on) {rid_stage="ui_elements_local";return 0;}
@@ -659,7 +659,7 @@ static unsigned rid_site_route(const uint32_t *frames,unsigned count,int probe) 
 /* native_gate_unwind_compare: the site table's route on RtlCaptureStackBackTrace's walk beside unwind_capture's. */
 static void rid_compare_route(const uint32_t *frames,unsigned count) {
     void *stack[RID_STACK];const USHORT got=RtlCaptureStackBackTrace(0,RID_STACK,stack,NULL);uint32_t old[RID_STACK];unsigned m=0;
-    for(USHORT i=0;i<got;i++) if((unsigned char*)stack[i]>=image && (unsigned char*)stack[i]<image+0x6fa9000u) old[m++]=(uint32_t)((unsigned char*)stack[i]-image);
+    for(USHORT i=0;i<got;i++) if((unsigned char*)stack[i]>=image && (unsigned char*)stack[i]<X4P(0x6fa9000u)) old[m++]=(uint32_t)(X4R((unsigned char*)stack[i]));
     const int probe=InterlockedCompareExchange(&rid_probe_frame,0,0)!=0;
     unwind_compare_note(UNWIND_TEST_RID,count>m,rid_site_route(old,m,probe),rid_site_route(frames,count,probe),stats.issued);
 }
@@ -752,16 +752,16 @@ __attribute__((unused)) static void rid_ai_of_script(const unsigned char *script
 static int rid_cue_pins_checked;
 static int rid_cue_pins(void) {
     if(!rid_cue_pins_checked) rid_cue_pins_checked=
-        hash_ok(image+0x1111a40,0x6a,"f7f334b8b83a479853ba30780c92e3534051bed88d1711fa66d3786f59e90bc6") &&
-        image[0xcaab13]==0xe8?1:-1;
+        hash_ok(X4P(0x1111a40),0x6a,"f7f334b8b83a479853ba30780c92e3534051bed88d1711fa66d3786f59e90bc6") &&
+        X4P(0xcaab13)[0]==0xe8?1:-1;
     return rid_cue_pins_checked==1;
 }
 /* ...and of the AI path: AIScriptContext's constructor keeps the AI script (its second argument) in rsi up to the call. */
 static int rid_ai_pins_checked;
 static int rid_ai_pins(void) {
     if(!rid_ai_pins_checked) rid_ai_pins_checked=
-        hash_ok(image+0x10631b0,0x6a,"d5af58d3afae5dab7a78dd9a9b978b83fb8ee8816ecc793d0c531bcfc59440c4") &&
-        image[0xcaab13]==0xe8?1:-1;
+        hash_ok(X4P(0x10631b0),0x6a,"d5af58d3afae5dab7a78dd9a9b978b83fb8ee8816ecc793d0c531bcfc59440c4") &&
+        X4P(0xcaab13)[0]==0xe8?1:-1;
     return rid_ai_pins_checked==1;
 }
 /* From inside the allocation: unwind to the frame that returns to want; 1 with that frame's registers in *c. */
@@ -778,12 +778,12 @@ static int rid_frame_at(DWORD64 want,CONTEXT *c) {
 /* Cue_CreateInstance's frame: its rdi. */
 static void rid_cue_name(char out[RID_CUE]) {
     CONTEXT c;out[0]=0;
-    if(rid_cue_pins() && rid_frame_at((DWORD64)(uintptr_t)(image+RID_CUE_CREATE),&c)) rid_cue_of_static((const unsigned char*)(uintptr_t)c.Rdi,out);
+    if(rid_cue_pins() && rid_frame_at((DWORD64)(uintptr_t)(X4P(RID_CUE_CREATE)),&c)) rid_cue_of_static((const unsigned char*)(uintptr_t)c.Rdi,out);
 }
 /* AIScriptContext's constructor's frame: its rsi. */
 static void rid_ai_name(char out[RID_CUE]) {
     CONTEXT c;out[0]=0;
-    if(rid_ai_pins() && rid_frame_at((DWORD64)(uintptr_t)(image+RID_AI_CREATE),&c)) rid_ai_of_script((const unsigned char*)(uintptr_t)c.Rsi,out);
+    if(rid_ai_pins() && rid_frame_at((DWORD64)(uintptr_t)(X4P(RID_AI_CREATE)),&c)) rid_ai_of_script((const unsigned char*)(uintptr_t)c.Rsi,out);
 }
 #endif
 #ifndef RID_OWN_PLATFORM
@@ -792,8 +792,8 @@ static unsigned rid_frames_of(void *caller,uint32_t *frames) {
     const uintptr_t low=(uintptr_t)image,high=low+0x6fa9000u;unsigned n=0;
     if(rid_sealed) {
         void *stack[RID_STACK];const USHORT got=unwind_capture(0,RID_STACK,stack,NULL);
-        for(USHORT i=0;i<got;i++) if((uintptr_t)stack[i]>=low && (uintptr_t)stack[i]<high) frames[n++]=(uint32_t)((uintptr_t)stack[i]-low);
-    } else if((uintptr_t)caller>=low && (uintptr_t)caller<high) frames[n++]=(uint32_t)((uintptr_t)caller-low);
+        for(USHORT i=0;i<got;i++) if((uintptr_t)stack[i]>=low && (uintptr_t)stack[i]<high) frames[n++]=(uint32_t)(X4R(stack[i]));   /* 9.00 RVAs */
+    } else if((uintptr_t)caller>=low && (uintptr_t)caller<high) frames[n++]=(uint32_t)(X4R(caller));
     return n;
 }
 #endif
@@ -891,7 +891,7 @@ static void rid_setatt_cue(const uint32_t *frames,unsigned count,char *cue) {
     unsigned char *object=(unsigned char*)rid_setatt_object();uintptr_t vt=0;int level=-1;
     if(!object || !read_local(object,&vt,8)) return;
     if(!read_local(object+0x1ec,&level,4)) level=-1;
-    snprintf(cue,RID_CUE,"att_%x_%d",(unsigned)(vt-(uintptr_t)image),level);
+    snprintf(cue,RID_CUE,"att_%x_%d",(unsigned)(X4R(vt)),level);
 }
 #endif
 /* A stack that creates an MD cue instance (the first two frames). */

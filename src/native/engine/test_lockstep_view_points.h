@@ -36,7 +36,7 @@ static void test_vp_objects(void) {
     test_vp_a.parent=&test_vp_zone;test_vp_b.parent=&test_vp_zone;test_vp_zone.parent=&test_vp_root;test_vp_zone2.parent=&test_vp_root;
     ((unsigned char*)&test_vp_a)[0xd1]=1;((unsigned char*)&test_vp_zone)[0xd1]=1;((unsigned char*)&test_vp_zone2)[0xd1]=1;
     memset(test_vp_universe,0,sizeof(test_vp_universe));*(void**)(test_vp_universe+0x230)=&test_vp_player;*(uint64_t*)(test_vp_universe+0x3c0)=1;
-    *(void**)(image+VIEW_UNIVERSE)=test_vp_universe;
+    *(void**)(X4P(VIEW_UNIVERSE))=test_vp_universe;
 }
 static void test_vp_reset(void) {
     view_mode=VIEW_OFF;view_installed=view_restored=view_patched=0;view_active=0;view_failures=0;view_foreign=0;view_stage="idle";
@@ -49,9 +49,9 @@ static void test_vp_reset(void) {
 }
 static void test_vp_write_original_sites(void) {
     for(unsigned i=0;i<VIEW_SITES;i++) {
-        unsigned char *p=image+view_sites[i].rva;p[0]=0x48;p[1]=0x8b;p[2]=view_sites[i].reg;view_site_bytes(i,0,p+3);
+        unsigned char *p=X4P(view_sites[i].rva);p[0]=0x48;p[1]=0x8b;p[2]=view_sites[i].reg;view_site_bytes(i,0,p+3);
     }
-    memcpy(image+VIEW_CALL,view_call_original,6);
+    memcpy(X4P(VIEW_CALL),view_call_original,6);
 }
 static void test_view_points(void) {
     uint64_t saved_issued=stats.issued;DWORD saved_ui=ui_thread;uint32_t saved_active=stats.active;int saved_boot=boot_mode,saved_phase=boot_phase;
@@ -169,31 +169,31 @@ static void test_view_points(void) {
     char status[1280];int n=view_status(status,sizeof(status));
     assert(n>0 && strstr(status,"mode=observe armed=1 installed=1 frame=5 source=player viewpoints=1 ids=102 calls=0 evaluations=0 levels=0/0/0/0/0/0/0/0/0/0/0"));
     /* Aligned-block CAS: a straddling write lands in both blocks or in neither. */
-    unsigned char want[4]={0xaa,0xbb,0xcc,0xdd},had[4]={1,2,3,4};memcpy(image+0x100e,had,4);
-    assert(view_cas_bytes(0x100e,had,want,4) && !memcmp(image+0x100e,want,4));
-    image[0x1010]=0x77;assert(!view_cas_bytes(0x100e,want,had,4) && !memcmp(image+0x100e,"\xaa\xbb\x77\xdd",4)); /* first block rolled back */
-    memset(image+0x1000,0,0x20);
+    unsigned char want[4]={0xaa,0xbb,0xcc,0xdd},had[4]={1,2,3,4};memcpy(X4P(0x100e),had,4);
+    assert(view_cas_bytes(0x100e,had,want,4) && !memcmp(X4P(0x100e),want,4));
+    X4P(0x1010)[0]=0x77;assert(!view_cas_bytes(0x100e,want,had,4) && !memcmp(X4P(0x100e),"\xaa\xbb\x77\xdd",4)); /* first block rolled back */
+    memset(X4P(0x1000),0,0x20);
     /* Patches: install, ownership, a foreign site stays marked, remove. */
     test_vp_reset();test_vp_write_original_sites();
     for(unsigned i=0;i<VIEW_SITES;i++) assert(view_site_state(i)==0);
     assert(view_call_state()==0 && view_install_patches());
     for(unsigned i=0;i<VIEW_SITES;i++) assert(view_site_state(i)==1);
-    assert(view_call_state()==1 && image[VIEW_CALL]==0xff && image[VIEW_CALL+1]==0x15);
+    assert(view_call_state()==1 && X4P(VIEW_CALL)[0]==0xff && X4P(VIEW_CALL+1)[0]==0x15);
     void *entry=(void*)view_attention;memcpy(view_page+VIEW_PAGE_CALL,&entry,8);view_patched=1;view_installed=1;
     assert(view_owned());
-    unsigned char saved_byte=image[view_sites[7].rva+4];image[view_sites[7].rva+4]^=0x55;
+    unsigned char saved_byte=X4P(view_sites[7].rva+4)[0];X4P(view_sites[7].rva+4)[0]^=0x55;
     assert(!view_owned() && !view_check() && !strcmp(view_stage,"site_changed"));view_failures=0;
     view_restore();assert(view_installed && view_patched && !view_restored && view_sites_done[7] && !view_sites_done[0] && !view_call_done);
-    image[view_sites[7].rva+4]=saved_byte;view_restore();
+    X4P(view_sites[7].rva+4)[0]=saved_byte;view_restore();
     assert(view_restored && !view_installed && !view_patched && view_call_state()==0);
     for(unsigned i=0;i<VIEW_SITES;i++) assert(view_site_state(i)==0);
     /* finish() restores; a foreign call site keeps stats.restored at 0. */
     test_vp_reset();assert(view_install_patches());view_patched=view_installed=1;view_active=1;
     uint32_t saved_reason=stats.reason;stats.active=1;stats.restored=1;finish(97);
     assert(stats.reason==97 && stats.restored==1 && !view_installed && view_call_state()==0 && !view_active);
-    test_vp_reset();assert(view_install_patches());view_patched=view_installed=1;image[VIEW_CALL+5]^=1;
+    test_vp_reset();assert(view_install_patches());view_patched=view_installed=1;X4P(VIEW_CALL+5)[0]^=1;
     stats.active=1;stats.restored=1;finish(97);assert(!stats.restored && view_installed);
-    image[VIEW_CALL+5]^=1;view_restore();assert(!view_installed && view_call_state()==0);
+    X4P(VIEW_CALL+5)[0]^=1;view_restore();assert(!view_installed && view_call_state()==0);
     /* Arming refusals on the unpinned zero image. */
     test_vp_reset();stats.active=0;assert(!view_arm(VIEW_PLAYERS));
     stats.active=1;boot_mode=1;boot_phase=0;stats.issued=0;ui_thread=GetCurrentThreadId()+1;assert(!view_arm(VIEW_PLAYERS));
@@ -209,8 +209,8 @@ static void test_view_points(void) {
     view_connect_calls=view_connect_raises=INT64_MAX;view_connect_done=1;
     n=view_status(status,sizeof(status));assert(n>0 && n+strlen("[X4LAN] NATIVE_GATE VIEW_POINTS tick=18446744073709551615 \n")<2048);
     view_masked=0;view_connect_calls=view_connect_raises=0;view_connect_done=0;
-    for(unsigned i=0;i<VIEW_SITES;i++) memset(image+view_sites[i].rva,0,7);
-    memset(image+VIEW_CALL,0,6);*(void**)(image+VIEW_UNIVERSE)=NULL;test_vp_reset();
+    for(unsigned i=0;i<VIEW_SITES;i++) memset(X4P(view_sites[i].rva),0,7);
+    memset(X4P(VIEW_CALL),0,6);*(void**)(X4P(VIEW_UNIVERSE))=NULL;test_vp_reset();
     VirtualFree(view_page,0,MEM_RELEASE);view_page=NULL;
     stats.issued=saved_issued;ui_thread=saved_ui;stats.active=saved_active;stats.reason=saved_reason;stats.restored=0;
     boot_mode=saved_boot;boot_phase=saved_phase;
@@ -284,20 +284,20 @@ static void test_view_connect(void) {
     /* The site on a synthetic image: X4's call, ours through the stub (jmp [rip+0] -> view_connect_attention), owned and
      * checked with the others, put back by the restore; a foreign value refuses. */
     test_vp_objects();test_vp_reset();test_vp_write_original_sites();view_set_attention_override=NULL;
-    {unsigned char call[5];view_connect_bytes(0,call);memcpy(image+VIEW_CONNECT_CALL,call,5);}
+    {unsigned char call[5];view_connect_bytes(0,call);memcpy(X4P(VIEW_CONNECT_CALL),call,5);}
     if(!view_page) view_page=view_page_near();assert(view_page);
     view_mode=VIEW_PLAYERS;assert(view_connect_state()==0 && view_install_patches() && view_connect_done && view_connect_state()==1);
-    {int32_t d;memcpy(&d,image+VIEW_CONNECT_CALL+1,4);assert(image[VIEW_CONNECT_CALL]==0xe8 && image+VIEW_CONNECT_CALL+5+d==view_stub_page);
+    {int32_t d;memcpy(&d,X4P(VIEW_CONNECT_CALL)+1,4);assert(X4P(VIEW_CONNECT_CALL)[0]==0xe8 && X4P(VIEW_CONNECT_CALL)+5+d==view_stub_page);
      void *target=NULL;memcpy(&target,view_stub_page+6,8);assert(view_stub_page[0]==0xff && view_stub_page[1]==0x25 && target==(void*)view_connect_attention);}
     {void *entry=(void*)view_attention;memcpy(view_page+VIEW_PAGE_CALL,&entry,8);}view_patched=view_installed=1;assert(view_owned());
-    image[VIEW_CONNECT_CALL+2]^=0x10;assert(!view_owned() && view_connect_state()<0);
+    X4P(VIEW_CONNECT_CALL+2)[0]^=0x10;assert(!view_owned() && view_connect_state()<0);
     view_restore();assert(view_installed && view_connect_done);   /* the foreign value stays, nothing restored */
-    image[VIEW_CONNECT_CALL+2]^=0x10;view_restore();assert(!view_installed && !view_connect_done && view_connect_state()==0);
+    X4P(VIEW_CONNECT_CALL+2)[0]^=0x10;view_restore();assert(!view_installed && !view_connect_done && view_connect_state()==0);
     {unsigned char copy[0x200];assert(view_as_original(image,VIEW_CONNECT,VIEW_CONNECT_SIZE,copy));}
     view_mode=VIEW_OBSERVE;test_vp_reset();view_mode=VIEW_OBSERVE;assert(view_install_patches() && !view_connect_done && view_connect_state()==0);   /* observe: not ours */
     view_remove_patches();
-    for(unsigned i=0;i<VIEW_SITES;i++) memset(image+view_sites[i].rva,0,7);
-    memset(image+VIEW_CALL,0,6);memset(image+VIEW_CONNECT_CALL,0,5);*(void**)(image+VIEW_UNIVERSE)=NULL;test_vp_reset();
+    for(unsigned i=0;i<VIEW_SITES;i++) memset(X4P(view_sites[i].rva),0,7);
+    memset(X4P(VIEW_CALL),0,6);memset(X4P(VIEW_CONNECT_CALL),0,5);*(void**)(X4P(VIEW_UNIVERSE))=NULL;test_vp_reset();
     VirtualFree(view_page,0,MEM_RELEASE);view_page=NULL;VirtualFree(view_stub_page,0,MEM_RELEASE);view_stub_page=NULL;
     {char status[2048];view_connect_done=1;view_connect_raises=7;view_connect_calls=9;assert(view_status(status,sizeof(status))>0 && strstr(status," connect=1/7/9"));}
     view_connect_done=0;view_connect_raises=view_connect_calls=0;view_set_attention_override=NULL;
@@ -314,7 +314,7 @@ static void test_view_points_native_image(const char *path) {
         assert(section.VirtualAddress<=nt.OptionalHeader.SizeOfImage && section.SizeOfRawData<=nt.OptionalHeader.SizeOfImage-section.VirtualAddress);
         if(section.SizeOfRawData) {
             assert(!fseek(file,section.PointerToRawData,SEEK_SET));
-            assert(fread(image+section.VirtualAddress,1,section.SizeOfRawData,file)==section.SizeOfRawData);
+            assert(fread((image+section.VirtualAddress),1,section.SizeOfRawData,file)==section.SizeOfRawData);
         }
         assert(!fseek(file,next,SEEK_SET));
     }
@@ -325,42 +325,42 @@ static void test_view_points_native_image(const char *path) {
     /* ConnectTo: X4's player rule (the live player's +0x70 chain -> SetAttention(new parent, 1) from rbx), then the call
      * this module re-points: SetAttention(object, 1) from rdi. */
     assert(view_connect_pinned() && view_connect_state()==0);
-    assert(!memcmp(image+0x3d6f80,"\x48\x8d\x05",3) && !memcmp(image+0x3d6f8f,"\x48\x8b\x40\x70",4) && !memcmp(image+0x3d6f98,"\x48\x3b\xf8",3));
-    assert(!memcmp(image+0x3d6fa8,"\xba\x01\x00\x00\x00\x48\x8b\xcb\xe8",9) && !memcmp(image+0x3d6fb5,"\xba\x01\x00\x00\x00\x48\x8b\xcf\xe8",9));
-    image[VIEW_CONNECT+0x40]^=1;assert(!view_pins() && !view_connect_pinned());image[VIEW_CONNECT+0x40]^=1;
+    assert(!memcmp(X4P(0x3d6f80),"\x48\x8d\x05",3) && !memcmp(X4P(0x3d6f8f),"\x48\x8b\x40\x70",4) && !memcmp(X4P(0x3d6f98),"\x48\x3b\xf8",3));
+    assert(!memcmp(X4P(0x3d6fa8),"\xba\x01\x00\x00\x00\x48\x8b\xcb\xe8",9) && !memcmp(X4P(0x3d6fb5),"\xba\x01\x00\x00\x00\x48\x8b\xcf\xe8",9));
+    X4P(VIEW_CONNECT+0x40)[0]^=1;assert(!view_pins() && !view_connect_pinned());X4P(VIEW_CONNECT+0x40)[0]^=1;
     /* SetAttention calls slot 703 through the object's vtable at the one site. */
-    assert(!memcmp(image+VIEW_CALL-3,"\x48\x8b\x01\xff\x90\xf8\x15\x00\x00",9) && 0x15f8==703*8);
+    assert(!memcmp(X4P(VIEW_CALL)-3,"\x48\x8b\x01\xff\x90\xf8\x15\x00\x00",9) && 0x15f8==703*8);
     /* The loads feed the player object (+0x230) and the camera list (+0x2c0, count +0x3c0, player camera +0x3d0). */
-    assert(!memcmp(image+0x6d21c0,"\x48\x8d\xa8\x30\x02\x00\x00",7) && !memcmp(image+0x6d2313,"\x48\x81\xc7\xc0\x02\x00\x00",7) &&
-           !memcmp(image+0x6d2322,"\x48\x8b\x87\x00\x01\x00\x00",7) && !memcmp(image+0x6d236d,"\x48\x8b\x88\xd0\x03\x00\x00",7));
-    assert(!memcmp(image+0x843c82,"\x4c\x8d\xb0\x30\x02\x00\x00",7) && !memcmp(image+0x843d8d,"\x48\x81\xc7\xc0\x02\x00\x00",7) &&
-           !memcmp(image+0x843d94,"\x48\x8b\x87\x00\x01\x00\x00",7) && !memcmp(image+0x843dbf,"\x48\x8b\x88\xd0\x03\x00\x00",7));
-    assert(!memcmp(image+0x3e5104,"\x48\x81\xc3\xc0\x02\x00\x00",7) && !memcmp(image+0x3e510e,"\x48\x8b\x83\x00\x01\x00\x00",7) &&
-           !memcmp(image+0x3e5143,"\x48\x8b\x88\xd0\x03\x00\x00",7));
+    assert(!memcmp(X4P(0x6d21c0),"\x48\x8d\xa8\x30\x02\x00\x00",7) && !memcmp(X4P(0x6d2313),"\x48\x81\xc7\xc0\x02\x00\x00",7) &&
+           !memcmp(X4P(0x6d2322),"\x48\x8b\x87\x00\x01\x00\x00",7) && !memcmp(X4P(0x6d236d),"\x48\x8b\x88\xd0\x03\x00\x00",7));
+    assert(!memcmp(X4P(0x843c82),"\x4c\x8d\xb0\x30\x02\x00\x00",7) && !memcmp(X4P(0x843d8d),"\x48\x81\xc7\xc0\x02\x00\x00",7) &&
+           !memcmp(X4P(0x843d94),"\x48\x8b\x87\x00\x01\x00\x00",7) && !memcmp(X4P(0x843dbf),"\x48\x8b\x88\xd0\x03\x00\x00",7));
+    assert(!memcmp(X4P(0x3e5104),"\x48\x81\xc3\xc0\x02\x00\x00",7) && !memcmp(X4P(0x3e510e),"\x48\x8b\x83\x00\x01\x00\x00",7) &&
+           !memcmp(X4P(0x3e5143),"\x48\x8b\x88\xd0\x03\x00\x00",7));
     /* Tampering anywhere in a pinned function, or a site's opcode, refuses. */
     for(unsigned f=0;f<VIEW_FUNCS;f++) {
-        unsigned at=view_funcs[f].rva+view_funcs[f].size/2;image[at]^=1;assert(!view_pins());image[at]^=1;
+        unsigned at=view_funcs[f].rva+view_funcs[f].size/2;X4P(at)[0]^=1;assert(!view_pins());X4P(at)[0]^=1;
     }
-    for(unsigned i=0;i<VIEW_SITES;i+=5) {image[view_sites[i].rva+2]^=8;assert(!view_pins() && view_site_state(i)<0);image[view_sites[i].rva+2]^=8;}
+    for(unsigned i=0;i<VIEW_SITES;i+=5) {X4P(view_sites[i].rva+2)[0]^=8;assert(!view_pins() && view_site_state(i)<0);X4P(view_sites[i].rva+2)[0]^=8;}
     assert(view_pins());
     /* Arm/check/restore on the mapped image. */
     uint64_t saved_issued=stats.issued;DWORD saved_ui=ui_thread;uint32_t saved_active=stats.active;int saved_boot=boot_mode,saved_phase=boot_phase;
     test_vp_reset();stats.active=1;stats.issued=0;ui_thread=GetCurrentThreadId();boot_mode=1;boot_phase=0;
     assert(view_arm(VIEW_PLAYERS) && view_installed && view_patched && view_active && view_page);
-    assert(view_call_state()==1 && image[VIEW_CALL]==0xff && image[VIEW_CALL+1]==0x15);
+    assert(view_call_state()==1 && X4P(VIEW_CALL)[0]==0xff && X4P(VIEW_CALL+1)[0]==0x15);
     for(unsigned i=0;i<VIEW_SITES;i++) assert(view_site_state(i)==1);
-    int32_t d;memcpy(&d,image+VIEW_CALL+2,4);assert(image+VIEW_CALL+6+d==view_page+VIEW_PAGE_CALL);
+    int32_t d;memcpy(&d,X4P(VIEW_CALL)+2,4);assert(X4P(VIEW_CALL)+6+d==view_page+VIEW_PAGE_CALL);
     void *entry;memcpy(&entry,view_page+VIEW_PAGE_CALL,8);assert(entry==(void*)view_attention);
-    memcpy(&d,image+view_sites[0].rva+3,4);assert(image+view_sites[0].rva+7+d==view_page+VIEW_PAGE_UNIVERSE);
+    memcpy(&d,X4P(view_sites[0].rva)+3,4);assert(X4P(view_sites[0].rva)+7+d==view_page+VIEW_PAGE_UNIVERSE);
     assert(view_pins() && view_owned() && view_check());
     assert(view_connect_done && view_connect_state()==1 && view_connect_pinned());
-    {int32_t c;memcpy(&c,image+VIEW_CONNECT_CALL+1,4);assert(image+VIEW_CONNECT_CALL+5+c==view_stub_page);}
+    {int32_t c;memcpy(&c,X4P(VIEW_CONNECT_CALL)+1,4);assert(X4P(VIEW_CONNECT_CALL)+5+c==view_stub_page);}
     assert(view_arm(VIEW_PLAYERS) && !view_arm(VIEW_OBSERVE)); /* identical rerun only */
-    image[view_funcs[5].rva+0x40]^=1;assert(!view_check() && !strcmp(view_stage,"block_changed"));image[view_funcs[5].rva+0x40]^=1;
+    X4P(view_funcs[5].rva+0x40)[0]^=1;assert(!view_check() && !strcmp(view_stage,"block_changed"));X4P(view_funcs[5].rva+0x40)[0]^=1;
     view_failures=0;assert(view_check());
     view_restore();assert(view_restored && !view_installed && view_call_state()==0 && view_pins() && view_connect_state()==0 && !view_connect_done);
     for(unsigned i=0;i<VIEW_SITES;i++) assert(view_site_state(i)==0);
-    test_vp_reset();image[VIEW_CALL+1]=0x15;assert(!view_arm(VIEW_PLAYERS) && !strcmp(view_stage,"pins"));image[VIEW_CALL+1]=0x90;
+    test_vp_reset();X4P(VIEW_CALL+1)[0]=0x15;assert(!view_arm(VIEW_PLAYERS) && !strcmp(view_stage,"pins"));X4P(VIEW_CALL+1)[0]=0x90;
     stats.issued=saved_issued;ui_thread=saved_ui;stats.active=saved_active;boot_mode=saved_boot;boot_phase=saved_phase;
     VirtualFree(view_page,0,MEM_RELEASE);view_page=saved_page;test_vp_reset();
     if(view_stub_page) {VirtualFree(view_stub_page,0,MEM_RELEASE);view_stub_page=NULL;}   /* it was near this image */
@@ -373,25 +373,26 @@ static void test_view_points_native_image(const char *path) {
     {   const IMAGE_DATA_DIRECTORY *pd=&nt.OptionalHeader.DataDirectory[IMAGE_DIRECTORY_ENTRY_EXCEPTION];int found=0;
         assert(pd->VirtualAddress && pd->Size>=12);
         for(uint32_t at=pd->VirtualAddress;at+12<=pd->VirtualAddress+pd->Size;at+=12) {
-            uint32_t begin,end;memcpy(&begin,image+at,4);memcpy(&end,image+at+4,4);
-            if(begin<=0x97e65du && 0x97e65du<end) {assert(begin==VIEW_CAMERA_LO && end==VIEW_CAMERA_HI);found=1;}
+            uint32_t begin,end;memcpy(&begin,image+at,4);memcpy(&end,image+at+4,4);   /* the running build's .pdata */
+            if(begin<=x4_rva(0x97e65du) && x4_rva(0x97e65du)<end) {
+                assert(begin==x4_rva(VIEW_CAMERA_LO) && end==x4_rva(VIEW_CAMERA_HI-1u)+1u);found=1;}
         }
         assert(found);
         unsigned leas=0,posts=0;
         for(uint32_t at=0x1000;at+7<=0x1bc070cu;at++) { /* .text */
-            const unsigned char *p=image+at;
+            const unsigned char *p=X4P(at);
             if((p[0]==0x48 || p[0]==0x4c) && p[1]==0x8d && (p[2]&0xc7)==0x05) {
-                int32_t d;memcpy(&d,p+3,4);uint32_t target=at+7+(uint32_t)d;
+                int32_t d;memcpy(&d,p+3,4);uint32_t target=X4REL(at+7,d);
                 if(target==0x2bafca8u || target==0x2bafce0u) {assert(at>=VIEW_CAMERA_LO && at<VIEW_CAMERA_HI);++leas;}
             }
             if(at>=VIEW_CAMERA_LO && at+5<=VIEW_CAMERA_HI && p[0]==0xe8) {
-                int32_t d;memcpy(&d,p+1,4);if(at+5+(uint32_t)d==0x99a3f0u) {++posts;if(at+5==0x97e65du) found=2;}
+                int32_t d;memcpy(&d,p+1,4);if(X4REL(at+5,d)==0x99a3f0u) {++posts;if(at+5==0x97e65du) found=2;}
             }
         }
         assert(leas==10 && posts>=2 && found==2);
-        assert(!memcmp(image+0x6b8540,"\x48\x3b\xd1\x75\x0a\xba\x01\x00\x00\x00\xe9",11));
-        int32_t d;memcpy(&d,image+0x6b854b,4);assert(0x6b854fu+(uint32_t)d==VIEW_SET_ATTENTION);
-        assert(image[0x99c5ad]==0xff && image[0x99c5ae]==0x50 && image[0x99c5af]==0x20); /* the dispatch: call [rax+0x20] */
+        assert(!memcmp(X4P(0x6b8540),"\x48\x3b\xd1\x75\x0a\xba\x01\x00\x00\x00\xe9",11));
+        int32_t d;memcpy(&d,X4P(0x6b854b),4);assert(X4REL(0x6b854fu,d)==VIEW_SET_ATTENTION);
+        assert(X4P(0x99c5ad)[0]==0xff && X4P(0x99c5ae)[0]==0x50 && X4P(0x99c5af)[0]==0x20); /* the dispatch: call [rax+0x20] */
     }
     assert(VirtualFree(image,0,MEM_RELEASE));image=prior;
     puts("view points native pins, slot-703 call, universe loads, tamper refusals and arm/restore verified");
@@ -401,7 +402,7 @@ static void test_view_rows(void) {
     DWORD saved_ui=ui_thread;uint64_t saved_issued=stats.issued;int saved_installed=view_installed;
     ui_thread=GetCurrentThreadId();view_installed=0;view_rows_armed=0;assert(!view_rows_arm());
     view_installed=1;assert(view_rows_arm() && view_rows_armed && !view_rows);
-    static struct {void *vtable;uint64_t runtime;} a,b;a.vtable=image+0x2b66080;a.runtime=0x51;b.vtable=(void*)1;b.runtime=0;
+    static struct {void *vtable;uint64_t runtime;} a,b;a.vtable=X4P(0x2b66080);a.runtime=0x51;b.vtable=(void*)1;b.runtime=0;
     int saved_boot=boot_mode,saved_phase=boot_phase;boot_mode=1;boot_phase=2;
     view_row_note(&a,6,-1);assert(!view_rows && !view_rows_started); /* loading: not recorded */
     boot_phase=3;stats.issued=2;view_row_note(&a,6,-1);view_row_note(&a,6,-1);assert(view_rows==1 && view_rows_started);
@@ -463,12 +464,12 @@ static void test_view_ui(void) {
     stats.issued=3;assert(!view_ui_arm(VIEW_UI_BLOCK));stats.issued=0;
     ui_thread=GetCurrentThreadId()+1;assert(!view_ui_arm(VIEW_UI_BLOCK));ui_thread=GetCurrentThreadId();
     view_stage="idle";assert(!view_ui_arm(VIEW_UI_BLOCK) && !view_ui_mode && !strcmp(view_stage,"ui_camera")); /* zero image */
-    memcpy(image+VIEW_CAMERA_LO,"\x48\x89\x54\x24\x10\x48\x89\x4c\x24\x08",10);image[VIEW_CAMERA_HI-1]=0xc3;
-    {int32_t rel=(int32_t)(VIEW_CAMERA_LO-(VIEW_CAMERA_DTOR_CALL+5));image[VIEW_CAMERA_DTOR_CALL]=0xe8;memcpy(image+VIEW_CAMERA_DTOR_CALL+1,&rel,4);}
+    memcpy(X4P(VIEW_CAMERA_LO),"\x48\x89\x54\x24\x10\x48\x89\x4c\x24\x08",10);X4P(VIEW_CAMERA_HI-1)[0]=0xc3;
+    {int32_t rel=(int32_t)(VIEW_CAMERA_LO-(VIEW_CAMERA_DTOR_CALL+5));X4P(VIEW_CAMERA_DTOR_CALL)[0]=0xe8;memcpy(X4P(VIEW_CAMERA_DTOR_CALL)+1,&rel,4);}
     assert(view_ui_camera_ok());
-    image[VIEW_CAMERA_HI-1]=0xcc;assert(!view_ui_camera_ok());image[VIEW_CAMERA_HI-1]=0xc3;
-    image[VIEW_CAMERA_DTOR_CALL+1]^=1;assert(!view_ui_camera_ok());image[VIEW_CAMERA_DTOR_CALL+1]^=1;
-    image[VIEW_CAMERA_LO+4]^=1;assert(!view_ui_camera_ok());image[VIEW_CAMERA_LO+4]^=1;
+    X4P(VIEW_CAMERA_HI-1)[0]=0xcc;assert(!view_ui_camera_ok());X4P(VIEW_CAMERA_HI-1)[0]=0xc3;
+    X4P(VIEW_CAMERA_DTOR_CALL+1)[0]^=1;assert(!view_ui_camera_ok());X4P(VIEW_CAMERA_DTOR_CALL+1)[0]^=1;
+    X4P(VIEW_CAMERA_LO+4)[0]^=1;assert(!view_ui_camera_ok());X4P(VIEW_CAMERA_LO+4)[0]^=1;
     view_stage="idle";
     assert(view_ui_arm(VIEW_UI_BLOCK) && view_ui_mode==VIEW_UI_BLOCK && view_ui_arm(VIEW_UI_BLOCK) && !view_ui_arm(VIEW_UI_OBSERVE));
     stats.issued=1;assert(view_ui_arm(VIEW_UI_BLOCK) && !view_ui_arm(VIEW_UI_OBSERVE));stats.issued=0; /* identical re-arm after a UI reload */
@@ -551,8 +552,8 @@ static void test_view_ui(void) {
     view_ui_mode=VIEW_UI_OFF;assert(view_status(status,sizeof(status))>0 && strstr(status," ui=off:"));
     test_vp_reset();view_ui_stack_override=NULL;rid_local_built=saved_built;memset(view_ui_counts,0,sizeof(view_ui_counts));view_ui_blocked=view_ui_local=0;
     ui_thread=saved_ui;stats.issued=saved_issued;view_installed=saved_installed;boot_mode=saved_boot;boot_phase=saved_phase;
-    *(void**)(image+VIEW_UNIVERSE)=NULL;view_stage="idle";
-    memset(image+VIEW_CAMERA_LO,0,10);image[VIEW_CAMERA_HI-1]=0;memset(image+VIEW_CAMERA_DTOR_CALL,0,5);
+    *(void**)(X4P(VIEW_UNIVERSE))=NULL;view_stage="idle";
+    memset(X4P(VIEW_CAMERA_LO),0,10);X4P(VIEW_CAMERA_HI-1)[0]=0;memset(X4P(VIEW_CAMERA_DTOR_CALL),0,5);
     printf("view ui scopes/camera events/block/observe/local objects tests PASS\n");
 }
 /* native_gate_view_points_source='ship': the occupied container (first non-null
@@ -592,7 +593,7 @@ static void test_view_source(void) {
     assert(view_status(status,sizeof(status))>0 && strstr(status," source=player ") && strstr(status," source_mode=player ship_misses=0"));
     view_source_mode=VIEW_SOURCE_PLAYER;test_vp_inner.parent=NULL;test_vp_objects();test_vp_reset();
     pilot_slot_count=saved_pilots;stats.issued=saved_issued;ui_thread=saved_ui;stats.active=saved_active;view_installed=saved_installed;
-    *(void**)(image+VIEW_UNIVERSE)=NULL;
+    *(void**)(X4P(VIEW_UNIVERSE))=NULL;
     printf("view points ship source tests PASS\n");
 }
 /* native_gate_view_points_mask: masked slots leave the latched list on every client alike; the
@@ -640,7 +641,7 @@ static void test_view_mask(void) {
     view_set_attention_override=NULL;view_slot_mask=VIEW_MASK_ALL;view_masked=0;view_active=0;
     pilot_slot_count=saved_pilots;memset(pilot_slots,0,sizeof(pilot_slots));test_vp_player.parent=NULL;test_vp_objects();test_vp_reset();
     view_trigger_mode=saved_trigger;view_ui_mode=saved_ui_mode;view_rows_armed=saved_rows;
-    stats.issued=saved_issued;ui_thread=saved_ui;stats.active=saved_active;*(void**)(image+VIEW_UNIVERSE)=NULL;
+    stats.issued=saved_issued;ui_thread=saved_ui;stats.active=saved_active;*(void**)(X4P(VIEW_UNIVERSE))=NULL;
     VirtualFree(view_page,0,MEM_RELEASE);view_page=NULL;
     printf("view points mask tests PASS\n");
 }
@@ -694,7 +695,7 @@ static void test_view_phantoms(void) {
     memset(view_extra_routes,0,sizeof(view_extra_routes));memset(view_extra_points,0,sizeof(view_extra_points));
     pilot_slot_count=saved_pilots;test_vp_player.parent=NULL;test_vp_objects();test_vp_reset();
     view_trigger_mode=saved_trigger;view_ui_mode=saved_ui_mode;view_rows_armed=saved_rows;
-    stats.issued=saved_issued;ui_thread=saved_ui;stats.active=saved_active;*(void**)(image+VIEW_UNIVERSE)=NULL;
+    stats.issued=saved_issued;ui_thread=saved_ui;stats.active=saved_active;*(void**)(X4P(VIEW_UNIVERSE))=NULL;
     VirtualFree(view_page,0,MEM_RELEASE);view_page=NULL;
     printf("view points phantom players tests PASS\n");
 }

@@ -94,7 +94,7 @@ static unsigned test_pc_label(unsigned client,uint64_t runtime) {
 static uint64_t test_pc_path(unsigned client,unsigned labels[TEST_PC_SHIPS]) {
     test_pc_world *w=&test_pc_worlds[client];double before=5.0;memcpy(w->tls+0x300,&before,8);
     test_pd_tls=w->tls;test_pd_now+=1.0;test_pd_bank^=1;test_pd_calls=0;
-    assert(path_det_refresh_frame(test_pd_refresh,test_pd_sync,w->manager,w->tls,image+PATH_DET_NAV_VTABLE,&test_pd_bank));
+    assert(path_det_refresh_frame(test_pd_refresh,test_pd_sync,w->manager,w->tls,X4P(PATH_DET_NAV_VTABLE),&test_pd_bank));
     assert(test_pd_calls==TEST_PC_SHIPS && path_det_last_count==TEST_PC_SHIPS && !memcmp(w->tls+0x300,&before,8));
     for(unsigned i=0;i<TEST_PC_SHIPS;i++) labels[i]=test_pc_label(client,test_pd_order[i]);
     return path_det_order_hash;
@@ -226,7 +226,7 @@ static void test_pc_find_run(unsigned client,unsigned labels[6],uint64_t *set) {
     }
     for(unsigned i=0;i<6;i++) items[i]=by_label[native[client][i]];
     test_fo_set(items,6);uint64_t cursor=(uint64_t)find_order_cursor;
-    find_order_process((uintptr_t)(image+FIND_ORDER_SITE+5),test_fo_vector,test_fo_reader,world_identity_key);
+    find_order_process((uintptr_t)(X4P(FIND_ORDER_SITE)+5),test_fo_vector,test_fo_reader,world_identity_key);
     assert(!find_order_failures && (uint64_t)find_order_cursor==cursor+1 && test_fo_count()==6);
     for(unsigned i=0;i<6;i++) {
         labels[i]=6;for(unsigned label=0;label<6;label++) if(test_fo_buffer[i]==(uintptr_t)by_label[label]) labels[i]=label;

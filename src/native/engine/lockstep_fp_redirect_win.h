@@ -130,6 +130,8 @@ static const unsigned char fr_h_original[5]={0xf3,0x41,0x0f,0x59,0xd0}; /* mulss
 #define FR_PG_PI 0x2cbeab4u
 #define FR_PG_PI_BITS 0x40490fdbu
 static const unsigned char fr_pg_original[5]={0xf3,0x0f,0x10,0x05,0xf0}; /* movss xmm0,[rip+0x1e225f0], first 5 bytes */
+/* the running build's bytes (lockstep_builds.h X4EXPECT; the macro names the array inside itself) */
+#define fr_pg_original ((const unsigned char *)X4EXPECT(FR_PG_SITE,fr_pg_original,5))
 /* FR22 (lockstep_fp_redirect.h fr_bl_seen, fr_aff_seen): the highways' spline data, built in the load by
  * Highway::SetSpline 0x5f8e80 (after this module is armed): its spline property's init 0x972400 calls the copied
  * composite's ComputeLength(100) (0x97267a; CompositeSpline 0x30f0d0: each segment's ComputeLength through its vtable,
@@ -200,7 +202,8 @@ static const unsigned char fr_vel_block[FR_VEL_BACK-FR_VEL_SITE]={0x41,0x0f,0x28
 #define FR_FAC_K 0x2cbe484u
 #define FR_FAC_K_BITS 0x3f22f983u
 static const unsigned char fr_fac_block[FR_FAC_BACK-FR_FAC_SITE]={0xf3,0x0f,0x59,0x0d,0xeb,0xa9,0xe0,0x01,0x41,0x0f,0x28,0xc5,0xf3,0x0f,0x5c,0xc1};
-#define fr_fac_original fr_fac_block /* the first 5 bytes: the mulss's opcode, modrm and the rel32's first byte */
+/* the running build's block (X4EXPECT); its first 5 bytes: the mulss's opcode, modrm and the rel32's first byte */
+#define fr_fac_original ((const unsigned char *)X4EXPECT(FR_FAC_SITE,fr_fac_block,sizeof(fr_fac_block)))
 /* FR26 (fr_size_seen below): the script properties size and coresize. The component property evaluator 0xcedeb0
  * (jump table 0xd0bdf0 by property id - 3) reaches them as: case 'size' (0x4b1, 0xd08b64) takes the component's
  * bounding box (vtable +0x14b0; a ship's is its definition's, [component+0x60]+0x140) and jumps from 0xd08ba1 to
@@ -227,6 +230,8 @@ static const unsigned char fr_fac_block[FR_FAC_BACK-FR_FAC_SITE]={0xf3,0x0f,0x59
 #define FR_SZ_GETTER 0xb3520u
 #define FR_SZ_NEAR_EXP 9 /* 'redirect' takes ours within 2^-9 of native: rcp(rsqrt) is within 3*2^-12 of |half| */
 static const unsigned char fr_sz_original[5]={0xe8,0xed,0x30,0x3b,0xff}; /* call 0xb3520 */
+/* the running build's bytes (lockstep_builds.h X4EXPECT; the macro names the array inside itself) */
+#define fr_sz_original ((const unsigned char *)X4EXPECT(FR_SZ_SITE,fr_sz_original,5))
 static const unsigned char fr_sz_getter[6]={0xf3,0x0f,0x10,0x41,0x20,0xc3};
 static volatile LONG64 fr_sz_n,fr_sz_diff,fr_sz_max_ulp,fr_sz_hits,fr_sz_written,fr_sz_far;
 /* The radius every box writer means: |half| with the products' sum in the writers' order, correctly rounded. */
@@ -320,13 +325,13 @@ static uint64_t fr_v_hook(void *o20,unsigned char *buf,double time,uint64_t a4,u
 static uint64_t fr_mulps_hook(void *a,void *b,void *c,void *e) {fr_mulps_seen();return fr_writer_run(a,b,c,e);}
 static uint32_t fr_k_read(void) {
     const unsigned char *table=NULL;uint32_t k=0;
-    if(!read_local(image+0x6cf1538u,&table,8) || !table || !read_local(table+0x300,&k,4)) return 0;
+    if(!read_local(X4P(0x6cf1538u),&table,8) || !table || !read_local(table+0x300,&k,4)) return 0;
     return k;
 }
 /* The writer's layout on Windows: table [0x146cf1538] (+0x5050 scale, +0x300 K, +0x318 clamp), D +0x904..+0x914,
  * multipliers +0x988..+0x994 (0x6db600), virtuals +0x1fe8..+0x2008. */
 static int fr_w_read(void *o20,const unsigned char *data,const unsigned char *a,fr_w_in *in) {
-    return fr_w_gather(o20,data,a,image+0x6cf1538u,0x5050,0x300,0x318,0x904,0x988,0x1fe8,in);
+    return fr_w_gather(o20,data,a,X4P(0x6cf1538u),0x5050,0x300,0x318,0x904,0x988,0x1fe8,in);
 }
 static void fr_write_jump(unsigned char *p,const void *target) {
     static const unsigned char code[6]={0xff,0x25,0,0,0,0};memcpy(p,code,6);memcpy(p+6,&target,8);
@@ -368,25 +373,25 @@ static void fr_stub_write(unsigned char *p,const unsigned char *first,unsigned f
 }
 static void fr_len_write_stub(unsigned char *p,unsigned i) {
     static const unsigned char args[]={0x49,0x8d,0x14,0x02,0x44,0x8b,0x84,0x24,0xc0,0x00,0x00,0x00,0xff,0x15}; /* lea rdx,[r10+rax]; mov r8d,[rsp+0xc0] */
-    fr_stub_write(p,fr_len_original[i],5,fr_len_sites[i].reg,i,args,sizeof(args),(void*)fr_len_seen,(void*)(image+fr_len_sites[i].back));
+    fr_stub_write(p,fr_len_original[i],5,fr_len_sites[i].reg,i,args,sizeof(args),(void*)fr_len_seen,(void*)(X4P(fr_len_sites[i].back)));
 }
 /* FR13: the handle stub of site i: the same frame without a leading instruction, V = xmm2;
  *   mov ecx,i; movd edx,xmm2 (d); movd r8d,xmm8 (k); call [rip] -> fr_handle_seen; xmm2[0] = its result; back after the site. */
 static void fr_h_write_stub(unsigned char *p,unsigned i) {
     static const unsigned char args[]={0x66,0x0f,0x7e,0xd2,0x66,0x45,0x0f,0x7e,0xc0,0xff,0x15};
-    fr_stub_write(p,NULL,0,2,i,args,sizeof(args),(void*)fr_handle_seen,(void*)(image+fr_h_sites[i].back));
+    fr_stub_write(p,NULL,0,2,i,args,sizeof(args),(void*)fr_handle_seen,(void*)(X4P(fr_h_sites[i].back)));
 }
 /* FR16: the PointGuard angle stub: the same frame, V = xmm1;
  *   mov ecx,0; movd edx,xmm1 (rem); movd r8d,xmm2 (m+1); call [rip] -> fr_pg_seen; xmm1[0] = its result; back to 0xe9c4cc. */
 static void fr_pg_write_stub(unsigned char *p) {
     static const unsigned char args[]={0x66,0x0f,0x7e,0xca,0x66,0x41,0x0f,0x7e,0xd0,0xff,0x15};
-    fr_stub_write(p,NULL,0,1,0,args,sizeof(args),(void*)fr_pg_seen,(void*)(image+FR_PG_BACK));
+    fr_stub_write(p,NULL,0,1,0,args,sizeof(args),(void*)fr_pg_seen,(void*)(X4P(FR_PG_BACK)));
 }
 /* FR22: the affine weight stub: the same frame, V = xmm2;
  *   mov ecx,0; movd edx,xmm1 (sum); movd r8d,xmm0 (dp); call [rip] -> fr_aff_seen; xmm2[0] = its result; back to 0x65a676. */
 static void fr_aff_write_stub(unsigned char *p) {
     static const unsigned char args[]={0x66,0x0f,0x7e,0xca,0x66,0x41,0x0f,0x7e,0xc0,0xff,0x15};
-    fr_stub_write(p,NULL,0,2,0,args,sizeof(args),(void*)fr_aff_seen,(void*)(image+FR_AFF_BACK));
+    fr_stub_write(p,NULL,0,2,0,args,sizeof(args),(void*)fr_aff_seen,(void*)(X4P(FR_AFF_BACK)));
 }
 /* FR23: the velocity stub: native's block (0xeb32fd..0xeb3317, without its jmp); jmp +3 to the frame at +0x20 (V = xmm3):
  *   mov ecx,0; mov rdx,rsi (the bank); movd r8d,xmm11 (s); call [rip] -> fr_vel_seen; xmm3[0] = its result (native's
@@ -394,7 +399,7 @@ static void fr_aff_write_stub(unsigned char *p) {
 static void fr_vel_write_stub(unsigned char *p) {
     memset(p,0xcc,0x20);memcpy(p,fr_vel_block,FR_VEL_BLOCK);p[FR_VEL_BLOCK]=0xeb;p[FR_VEL_BLOCK+1]=(unsigned char)(0x20-(FR_VEL_BLOCK+2));
     static const unsigned char args[]={0x48,0x89,0xf2,0x66,0x45,0x0f,0x7e,0xd8,0xff,0x15};
-    fr_stub_write(p+0x20,NULL,0,3,0,args,sizeof(args),(void*)fr_vel_seen,(void*)(image+FR_VEL_BACK));
+    fr_stub_write(p+0x20,NULL,0,3,0,args,sizeof(args),(void*)fr_vel_seen,(void*)(X4P(FR_VEL_BACK)));
 }
 /* FR24: the facing factor stub: mulss xmm1,[rip -> +0x18] (k's copy); movaps xmm0,xmm13; subss xmm0,xmm1; jmp +6 to the
  * frame at +0x20 (V = xmm0): mov ecx,0; mov edx,[rdi+0x98] (m); movd r8d,xmm0 (native); call [rip] -> fr_fac_seen;
@@ -405,7 +410,7 @@ static void fr_fac_write_stub(unsigned char *p) {
     p[16]=0xeb;p[17]=(unsigned char)(0x20-18);
     const uint32_t k=FR_FAC_K_BITS;memcpy(p+0x18,&k,4);
     static const unsigned char args[]={0x8b,0x97,0x98,0x00,0x00,0x00,0x66,0x41,0x0f,0x7e,0xc0,0xff,0x15};
-    fr_stub_write(p+0x20,NULL,0,0,0,args,sizeof(args),(void*)fr_fac_seen,(void*)(image+FR_FAC_BACK));
+    fr_stub_write(p+0x20,NULL,0,0,0,args,sizeof(args),(void*)fr_fac_seen,(void*)(X4P(FR_FAC_BACK)));
 }
 /* 0x00 mov r9,r15; jmp [rip] -> fr_g4_slot_hook | 0x20/0x40/0x60 jmp [rip] -> G0, M4, M0 hooks | 0x80 the tail:
  * mov rcx,r15; sub rsp,0x20; call [rip] -> fr_tail_hook; add rsp,0x20; mov r13d,0x300; jmp [rip] -> 0xea29c2 |
@@ -419,7 +424,7 @@ static void fr_write_code(unsigned char *p) {
     static const unsigned char tail[]={0x4c,0x89,0xf9,0x48,0x83,0xec,0x20,0xff,0x15,0,0,0,0,0x48,0x83,0xc4,0x20,0x41,0xbd,0x00,0x03,0x00,0x00,0xff,0x25,0,0,0,0};
     unsigned char *t=p+FR_TAIL_STUB;memcpy(t,tail,sizeof(tail));
     int32_t d=(int32_t)(0x30-13);memcpy(t+9,&d,4);d=(int32_t)(0x38-(int32_t)sizeof(tail));memcpy(t+25,&d,4);
-    void *hook=(void*)fr_tail_hook,*back=(void*)(image+FR_TAIL_BACK);memcpy(t+0x30,&hook,8);memcpy(t+0x38,&back,8);
+    void *hook=(void*)fr_tail_hook,*back=(void*)(X4P(FR_TAIL_BACK));memcpy(t+0x30,&hook,8);memcpy(t+0x38,&back,8);
     fr_write_jump(p+FR_PARAMS_STUB,(void*)fr_params_hook);fr_write_jump(p+FR_MULPS_STUB,(void*)fr_mulps_hook);
     /* 0x100: sub rsp,0x58; movss [rsp+0x38],xmm7; the three stack arguments down by 0x58; call [rip] -> fr_v_hook;
      * add rsp,0x58; ret (rsp 16-aligned at the call: the call site's alignment minus 8 minus 0x58). */
@@ -437,13 +442,13 @@ static void fr_write_code(unsigned char *p) {
     fr_fac_write_stub(p+FR_FAC_STUB);
     fr_write_jump(p+FR_SZ_STUB,(void*)fr_size_hook); /* FR26: the redirected call lands here; the hook returns to 0xd00433 */
     fr_write_jump(p+FR_SP_ENTRY_STUB,(void*)fsp_hook_w); /* FR27: the solver's entry jump lands here */
-    memcpy(p+FR_SP_TRAMP,"\x48\x8b\xc4\x48\x89\x58\x18",7);fr_write_jump(p+FR_SP_TRAMP+7,(void*)(image+FR_SP_RESUME));
+    memcpy(p+FR_SP_TRAMP,"\x48\x8b\xc4\x48\x89\x58\x18",7);fr_write_jump(p+FR_SP_TRAMP+7,(void*)(X4P(FR_SP_RESUME)));
     fa_write_code(p); /* FR29b */
     fdr_write_code(p); /* FR30 */
 }
-static int32_t fr_rel(uint32_t from,const void *target) {return (int32_t)((intptr_t)target-(intptr_t)(image+from+5));}
+static int32_t fr_rel(uint32_t from,const void *target) {return (int32_t)((intptr_t)target-(intptr_t)(X4P(from)+5));}
 static int32_t fr_rel_ours(unsigned i) {return fr_rel(fr_sites[i].site,fr_page+fr_sites[i].stub);}
-static int32_t fr_rel_native(unsigned i) {return fr_rel(fr_sites[i].site,image+fr_sites[i].target);}
+static int32_t fr_rel_native(unsigned i) {return fr_rel(fr_sites[i].site,X4P(fr_sites[i].target));}
 #include "lockstep_fp_attack_win.h"
 #include "lockstep_fp_drones_win.h" /* FR30 */
 /* The page's unwind entries (lockstep_unwind.h), for every stub that calls from the page: the tail (jumped to from 0xea29bc:
@@ -468,7 +473,7 @@ static int fr_unwind(unsigned char *p) {
 }
 /* 0 original, 1 ours, -1 anything else. */
 static int fr_site_state(unsigned i) {
-    unsigned char now[5];if(!read_local(image+fr_sites[i].site,now,5) || now[0]!=0xe8) return -1;
+    unsigned char now[5];if(!read_local(X4P(fr_sites[i].site),now,5) || now[0]!=0xe8) return -1;
     int32_t d;memcpy(&d,now+1,4);
     if(d==fr_rel_native(i)) return 0;
     if(fr_page && d==fr_rel_ours(i)) return 1;
@@ -476,7 +481,7 @@ static int fr_site_state(unsigned i) {
 }
 static void fr_tail_jump(unsigned char out[5]) {out[0]=0xe9;const int32_t d=fr_rel(FR_TAIL,fr_page+FR_TAIL_STUB);memcpy(out+1,&d,4);}
 static int fr_tail_state(void) {
-    unsigned char now[5],ours[5];if(!read_local(image+FR_TAIL,now,5)) return -1;
+    unsigned char now[5],ours[5];if(!read_local(X4P(FR_TAIL),now,5)) return -1;
     if(!memcmp(now,fr_tail_original,5)) return 0;
     if(fr_page) {fr_tail_jump(ours);if(!memcmp(now,ours,5)) return 1;}
     return -1;
@@ -484,12 +489,12 @@ static int fr_tail_state(void) {
 /* The length sites: 0 original, 1 our jmp, -1 anything else (the raw bytes: the view shows the original ones). */
 static unsigned char *fr_len_stub(unsigned i) {return fr_page+FR_LEN_STUB+FR_LEN_STUB_SIZE*i;}
 static int fr_len_reach(unsigned i) {
-    const intptr_t d=(intptr_t)fr_len_stub(i)-(intptr_t)(image+fr_len_sites[i].site+5);
+    const intptr_t d=(intptr_t)fr_len_stub(i)-(intptr_t)(X4P(fr_len_sites[i].site)+5);
     return d>INT32_MIN && d<INT32_MAX;
 }
 static void fr_len_jump(unsigned i,unsigned char out[5]) {out[0]=0xe9;const int32_t d=fr_rel(fr_len_sites[i].site,fr_len_stub(i));memcpy(out+1,&d,4);}
 static int fr_len_state(unsigned i) {
-    unsigned char now[5],ours[5];memcpy(now,(const void*)(image+fr_len_sites[i].site),5);
+    unsigned char now[5],ours[5];memcpy(now,(const void*)(X4P(fr_len_sites[i].site)),5);
     if(!memcmp(now,fr_len_original[i],5)) return 0;
     if(fr_page && fr_len_reach(i)) {fr_len_jump(i,ours);if(!memcmp(now,ours,5)) return 1;}
     return -1;
@@ -498,24 +503,24 @@ static int fr_len_state(unsigned i) {
 static int fr_len_overlaps(const void *source,size_t bytes) {
     const uintptr_t a=(uintptr_t)source,b=a+bytes;
     for(unsigned i=0;i<FR_LEN_SITES;i++) {
-        const uintptr_t s=(uintptr_t)(image+fr_len_sites[i].site);
+        const uintptr_t s=(uintptr_t)(X4P(fr_len_sites[i].site));
         if(fr_done&(FR_LEN_DONE<<i) && s<b && s+5>a) return 1;
     }
     for(unsigned i=0;i<FR_H_SITES;i++) {
-        const uintptr_t s=(uintptr_t)(image+fr_h_sites[i].site);
+        const uintptr_t s=(uintptr_t)(X4P(fr_h_sites[i].site));
         if(fr_done&(FR_H_DONE<<i) && s<b && s+5>a) return 1;
     }
-    const uintptr_t s=(uintptr_t)(image+FR_PG_SITE);
+    const uintptr_t s=(uintptr_t)(X4P(FR_PG_SITE));
     if(fr_done&FR_PG_DONE && s<b && s+5>a) return 1;
-    const uintptr_t f=(uintptr_t)(image+FR_AFF_SITE);
+    const uintptr_t f=(uintptr_t)(X4P(FR_AFF_SITE));
     if(fr_done&FR_AFF_DONE && f<b && f+5>a) return 1;
-    const uintptr_t v=(uintptr_t)(image+FR_VEL_SITE);
+    const uintptr_t v=(uintptr_t)(X4P(FR_VEL_SITE));
     if(fr_done&FR_VEL_DONE && v<b && v+5>a) return 1;
-    const uintptr_t c=(uintptr_t)(image+FR_FAC_SITE);
+    const uintptr_t c=(uintptr_t)(X4P(FR_FAC_SITE));
     if(fr_done&FR_FAC_DONE && c<b && c+5>a) return 1;
-    const uintptr_t z=(uintptr_t)(image+FR_SZ_SITE);
+    const uintptr_t z=(uintptr_t)(X4P(FR_SZ_SITE));
     if(fr_done&FR_SZ_DONE && z<b && z+5>a) return 1;
-    const uintptr_t e=(uintptr_t)(image+FR_SP_SOLVER);
+    const uintptr_t e=(uintptr_t)(X4P(FR_SP_SOLVER));
     if(fr_done&FR_SP_DONE && e<b && e+5>a) return 1;
     return fa_overlaps(a,b) || fdr_overlaps(a,b); /* FR29b, FR30 */
 }
@@ -523,36 +528,36 @@ static void fr_len_unpatch_copy(const void *source,void *copy,size_t bytes) {
     const uintptr_t a=(uintptr_t)source;
     for(unsigned i=0;i<FR_LEN_SITES;i++) {
         if(!(fr_done&(FR_LEN_DONE<<i))) continue;
-        const uintptr_t s=(uintptr_t)(image+fr_len_sites[i].site);
+        const uintptr_t s=(uintptr_t)(X4P(fr_len_sites[i].site));
         for(unsigned k=0;k<5;k++) if(s+k>=a && s+k<a+bytes) ((unsigned char*)copy)[s+k-a]=fr_len_original[i][k];
     }
     for(unsigned i=0;i<FR_H_SITES;i++) {
         if(!(fr_done&(FR_H_DONE<<i))) continue;
-        const uintptr_t s=(uintptr_t)(image+fr_h_sites[i].site);
+        const uintptr_t s=(uintptr_t)(X4P(fr_h_sites[i].site));
         for(unsigned k=0;k<5;k++) if(s+k>=a && s+k<a+bytes) ((unsigned char*)copy)[s+k-a]=fr_h_original[k];
     }
     if(fr_done&FR_PG_DONE) {
-        const uintptr_t s=(uintptr_t)(image+FR_PG_SITE);
+        const uintptr_t s=(uintptr_t)(X4P(FR_PG_SITE));
         for(unsigned k=0;k<5;k++) if(s+k>=a && s+k<a+bytes) ((unsigned char*)copy)[s+k-a]=fr_pg_original[k];
     }
     if(fr_done&FR_AFF_DONE) {
-        const uintptr_t s=(uintptr_t)(image+FR_AFF_SITE);
+        const uintptr_t s=(uintptr_t)(X4P(FR_AFF_SITE));
         for(unsigned k=0;k<5;k++) if(s+k>=a && s+k<a+bytes) ((unsigned char*)copy)[s+k-a]=fr_aff_original[k];
     }
     if(fr_done&FR_VEL_DONE) {
-        const uintptr_t s=(uintptr_t)(image+FR_VEL_SITE);
+        const uintptr_t s=(uintptr_t)(X4P(FR_VEL_SITE));
         for(unsigned k=0;k<5;k++) if(s+k>=a && s+k<a+bytes) ((unsigned char*)copy)[s+k-a]=fr_vel_original[k];
     }
     if(fr_done&FR_FAC_DONE) {
-        const uintptr_t s=(uintptr_t)(image+FR_FAC_SITE);
+        const uintptr_t s=(uintptr_t)(X4P(FR_FAC_SITE));
         for(unsigned k=0;k<5;k++) if(s+k>=a && s+k<a+bytes) ((unsigned char*)copy)[s+k-a]=fr_fac_original[k];
     }
     if(fr_done&FR_SZ_DONE) {
-        const uintptr_t s=(uintptr_t)(image+FR_SZ_SITE);
+        const uintptr_t s=(uintptr_t)(X4P(FR_SZ_SITE));
         for(unsigned k=0;k<5;k++) if(s+k>=a && s+k<a+bytes) ((unsigned char*)copy)[s+k-a]=fr_sz_original[k];
     }
     if(fr_done&FR_SP_DONE) {
-        const uintptr_t s=(uintptr_t)(image+FR_SP_SOLVER);
+        const uintptr_t s=(uintptr_t)(X4P(FR_SP_SOLVER));
         for(unsigned k=0;k<5;k++) if(s+k>=a && s+k<a+bytes) ((unsigned char*)copy)[s+k-a]=fr_sp_original[k];
     }
     fa_unpatch_copy(a,(unsigned char*)copy,bytes); /* FR29b */
@@ -563,201 +568,201 @@ static void fr_len_unpatch_copy(const void *source,void *copy,size_t bytes) {
  * before this module in the boot; FR10/FR11/W5 refused there.) */
 static int fr_len_tail_clear(unsigned i) {
     unsigned char raw[0x20],viewed[0x20];const unsigned n=fr_len_sites[i].back-fr_len_sites[i].site;
-    if(n>sizeof(raw) || !read_local(image+fr_len_sites[i].site,viewed,n)) return 0;
-    memcpy(raw,(const void*)(image+fr_len_sites[i].site),n);
+    if(n>sizeof(raw) || !read_local(X4P(fr_len_sites[i].site),viewed,n)) return 0;
+    memcpy(raw,(const void*)(X4P(fr_len_sites[i].site)),n);
     return !memcmp(raw,viewed,n);
 }
 /* FR13: the handle sites, as the length sites (0 original, 1 our jmp, -1 anything else; clear = raw bytes are what the
  * view shows; pins through the view). */
 static unsigned char *fr_h_stub(unsigned i) {return fr_page+FR_H_STUB+FR_LEN_STUB_SIZE*i;}
 static int fr_h_reach(unsigned i) {
-    const intptr_t d=(intptr_t)fr_h_stub(i)-(intptr_t)(image+fr_h_sites[i].site+5);
+    const intptr_t d=(intptr_t)fr_h_stub(i)-(intptr_t)(X4P(fr_h_sites[i].site)+5);
     return d>INT32_MIN && d<INT32_MAX;
 }
 static void fr_h_jump(unsigned i,unsigned char out[5]) {out[0]=0xe9;const int32_t d=fr_rel(fr_h_sites[i].site,fr_h_stub(i));memcpy(out+1,&d,4);}
 static int fr_h_state(unsigned i) {
-    unsigned char now[5],ours[5];memcpy(now,(const void*)(image+fr_h_sites[i].site),5);
+    unsigned char now[5],ours[5];memcpy(now,(const void*)(X4P(fr_h_sites[i].site)),5);
     if(!memcmp(now,fr_h_original,5)) return 0;
     if(fr_page && fr_h_reach(i)) {fr_h_jump(i,ours);if(!memcmp(now,ours,5)) return 1;}
     return -1;
 }
 static int fr_h_clear(unsigned i) {
     unsigned char viewed[5];
-    return read_local(image+fr_h_sites[i].site,viewed,5) && !memcmp((const void*)(image+fr_h_sites[i].site),viewed,5);
+    return read_local(X4P(fr_h_sites[i].site),viewed,5) && !memcmp((const void*)(X4P(fr_h_sites[i].site)),viewed,5);
 }
 static int fr_h_pins_ok(void) {
     static unsigned char block[0x200];
     for(unsigned i=0;i<2;i++)
-        if(fr_h_pins[i].pin_size>sizeof(block) || !read_local(image+fr_h_pins[i].pin,block,fr_h_pins[i].pin_size) ||
+        if(fr_h_pins[i].pin_size>sizeof(block) || !read_local(X4P(fr_h_pins[i].pin),block,fr_h_pins[i].pin_size) ||
            !hash_ok(block,fr_h_pins[i].pin_size,fr_h_pins[i].sha)) return 0;
     return 1;
 }
 /* FR16: the PointGuard angle site, as the handle sites; clear = the raw bytes of site..back are what the view shows. */
 static unsigned char *fr_pg_stub(void) {return fr_page+FR_PG_STUB;}
 static int fr_pg_reach(void) {
-    const intptr_t d=(intptr_t)fr_pg_stub()-(intptr_t)(image+FR_PG_SITE+5);
+    const intptr_t d=(intptr_t)fr_pg_stub()-(intptr_t)(X4P(FR_PG_SITE)+5);
     return d>INT32_MIN && d<INT32_MAX;
 }
 static void fr_pg_jump(unsigned char out[5]) {out[0]=0xe9;const int32_t d=fr_rel(FR_PG_SITE,fr_pg_stub());memcpy(out+1,&d,4);}
 static int fr_pg_state(void) {
-    unsigned char now[5],ours[5];memcpy(now,(const void*)(image+FR_PG_SITE),5);
+    unsigned char now[5],ours[5];memcpy(now,(const void*)(X4P(FR_PG_SITE)),5);
     if(!memcmp(now,fr_pg_original,5)) return 0;
     if(fr_page && fr_pg_reach()) {fr_pg_jump(ours);if(!memcmp(now,ours,5)) return 1;}
     return -1;
 }
 static int fr_pg_clear(void) {
     unsigned char viewed[FR_PG_BACK-FR_PG_SITE];
-    return read_local(image+FR_PG_SITE,viewed,sizeof(viewed)) && !memcmp((const void*)(image+FR_PG_SITE),viewed,sizeof(viewed));
+    return read_local(X4P(FR_PG_SITE),viewed,sizeof(viewed)) && !memcmp((const void*)(X4P(FR_PG_SITE)),viewed,sizeof(viewed));
 }
 static int fr_pg_pins_ok(void) {
     static unsigned char block[FR_PG_PIN_SIZE];uint32_t pi=0;
-    return read_local(image+FR_PG_PIN,block,FR_PG_PIN_SIZE) && hash_ok(block,FR_PG_PIN_SIZE,FR_PG_PIN_SHA) &&
-           read_local(image+FR_PG_PI,&pi,4) && pi==FR_PG_PI_BITS;
+    return read_local(X4P(FR_PG_PIN),block,FR_PG_PIN_SIZE) && hash_ok(block,FR_PG_PIN_SIZE,FR_PG_PIN_SHA) &&
+           read_local(X4P(FR_PG_PI),&pi,4) && pi==FR_PG_PI_BITS;
 }
 /* FR22: the affine weight site, as the PointGuard one. */
 static unsigned char *fr_aff_stub(void) {return fr_page+FR_AFF_STUB;}
 static int fr_aff_reach(void) {
-    const intptr_t d=(intptr_t)fr_aff_stub()-(intptr_t)(image+FR_AFF_SITE+5);
+    const intptr_t d=(intptr_t)fr_aff_stub()-(intptr_t)(X4P(FR_AFF_SITE)+5);
     return d>INT32_MIN && d<INT32_MAX;
 }
 static void fr_aff_jump(unsigned char out[5]) {out[0]=0xe9;const int32_t d=fr_rel(FR_AFF_SITE,fr_aff_stub());memcpy(out+1,&d,4);}
 static int fr_aff_state(void) {
-    unsigned char now[5],ours[5];memcpy(now,(const void*)(image+FR_AFF_SITE),5);
+    unsigned char now[5],ours[5];memcpy(now,(const void*)(X4P(FR_AFF_SITE)),5);
     if(!memcmp(now,fr_aff_original,5)) return 0;
     if(fr_page && fr_aff_reach()) {fr_aff_jump(ours);if(!memcmp(now,ours,5)) return 1;}
     return -1;
 }
 static int fr_aff_clear(void) {
     unsigned char viewed[FR_AFF_BACK-FR_AFF_SITE];
-    return read_local(image+FR_AFF_SITE,viewed,sizeof(viewed)) && !memcmp((const void*)(image+FR_AFF_SITE),viewed,sizeof(viewed));
+    return read_local(X4P(FR_AFF_SITE),viewed,sizeof(viewed)) && !memcmp((const void*)(X4P(FR_AFF_SITE)),viewed,sizeof(viewed));
 }
 static int fr_aff_pins_ok(void) {
     static unsigned char block[FR_AFF_PIN_SIZE];uint32_t two=0;
-    return read_local(image+FR_AFF_PIN,block,FR_AFF_PIN_SIZE) && hash_ok(block,FR_AFF_PIN_SIZE,FR_AFF_PIN_SHA) &&
-           read_local(image+FR_AFF_TWO,&two,4) && two==0x40000000u;
+    return read_local(X4P(FR_AFF_PIN),block,FR_AFF_PIN_SIZE) && hash_ok(block,FR_AFF_PIN_SIZE,FR_AFF_PIN_SHA) &&
+           read_local(X4P(FR_AFF_TWO),&two,4) && two==0x40000000u;
 }
 /* FR23: the velocity site, as the affine one; its pins: the step through the view and the block site..back. */
 static unsigned char *fr_vel_stub(void) {return fr_page+FR_VEL_STUB;}
 static int fr_vel_reach(void) {
-    const intptr_t d=(intptr_t)fr_vel_stub()-(intptr_t)(image+FR_VEL_SITE+5);
+    const intptr_t d=(intptr_t)fr_vel_stub()-(intptr_t)(X4P(FR_VEL_SITE)+5);
     return d>INT32_MIN && d<INT32_MAX;
 }
 static void fr_vel_jump(unsigned char out[5]) {out[0]=0xe9;const int32_t d=fr_rel(FR_VEL_SITE,fr_vel_stub());memcpy(out+1,&d,4);}
 static int fr_vel_state(void) {
-    unsigned char now[5],ours[5];memcpy(now,(const void*)(image+FR_VEL_SITE),5);
+    unsigned char now[5],ours[5];memcpy(now,(const void*)(X4P(FR_VEL_SITE)),5);
     if(!memcmp(now,fr_vel_original,5)) return 0;
     if(fr_page && fr_vel_reach()) {fr_vel_jump(ours);if(!memcmp(now,ours,5)) return 1;}
     return -1;
 }
 static int fr_vel_clear(void) {
     unsigned char viewed[FR_VEL_BACK-FR_VEL_SITE];
-    return read_local(image+FR_VEL_SITE,viewed,sizeof(viewed)) && !memcmp((const void*)(image+FR_VEL_SITE),viewed,sizeof(viewed));
+    return read_local(X4P(FR_VEL_SITE),viewed,sizeof(viewed)) && !memcmp((const void*)(X4P(FR_VEL_SITE)),viewed,sizeof(viewed));
 }
 static int fr_vel_pins_ok(void) {
     static unsigned char step[FR_VEL_PIN_SIZE];unsigned char block[FR_VEL_BACK-FR_VEL_SITE];
-    return read_local(image+FR_VEL_PIN,step,FR_VEL_PIN_SIZE) && hash_ok(step,FR_VEL_PIN_SIZE,FR_VEL_PIN_SHA) &&
-           read_local(image+FR_VEL_SITE,block,sizeof(block)) && !memcmp(block,fr_vel_block,sizeof(block));
+    return read_local(X4P(FR_VEL_PIN),step,FR_VEL_PIN_SIZE) && hash_ok(step,FR_VEL_PIN_SIZE,FR_VEL_PIN_SHA) &&
+           read_local(X4P(FR_VEL_SITE),block,sizeof(block)) && !memcmp(block,fr_vel_block,sizeof(block));
 }
 /* FR24: the facing factor site, as the velocity one; its pins: the step through the view, the block site..back, k. */
 static unsigned char *fr_fac_stub(void) {return fr_page+FR_FAC_STUB;}
 static int fr_fac_reach(void) {
-    const intptr_t d=(intptr_t)fr_fac_stub()-(intptr_t)(image+FR_FAC_SITE+5);
+    const intptr_t d=(intptr_t)fr_fac_stub()-(intptr_t)(X4P(FR_FAC_SITE)+5);
     return d>INT32_MIN && d<INT32_MAX;
 }
 static void fr_fac_jump(unsigned char out[5]) {out[0]=0xe9;const int32_t d=fr_rel(FR_FAC_SITE,fr_fac_stub());memcpy(out+1,&d,4);}
 static int fr_fac_state(void) {
-    unsigned char now[5],ours[5];memcpy(now,(const void*)(image+FR_FAC_SITE),5);
+    unsigned char now[5],ours[5];memcpy(now,(const void*)(X4P(FR_FAC_SITE)),5);
     if(!memcmp(now,fr_fac_original,5)) return 0;
     if(fr_page && fr_fac_reach()) {fr_fac_jump(ours);if(!memcmp(now,ours,5)) return 1;}
     return -1;
 }
 static int fr_fac_clear(void) {
     unsigned char viewed[FR_FAC_BACK-FR_FAC_SITE];
-    return read_local(image+FR_FAC_SITE,viewed,sizeof(viewed)) && !memcmp((const void*)(image+FR_FAC_SITE),viewed,sizeof(viewed));
+    return read_local(X4P(FR_FAC_SITE),viewed,sizeof(viewed)) && !memcmp((const void*)(X4P(FR_FAC_SITE)),viewed,sizeof(viewed));
 }
 static int fr_fac_pins_ok(void) {
     static unsigned char step[FR_VEL_PIN_SIZE];unsigned char block[FR_FAC_BACK-FR_FAC_SITE];uint32_t k=0;
-    return read_local(image+FR_VEL_PIN,step,FR_VEL_PIN_SIZE) && hash_ok(step,FR_VEL_PIN_SIZE,FR_VEL_PIN_SHA) &&
-           read_local(image+FR_FAC_SITE,block,sizeof(block)) && !memcmp(block,fr_fac_block,sizeof(block)) &&
-           read_local(image+FR_FAC_K,&k,4) && k==FR_FAC_K_BITS;
+    return read_local(X4P(FR_VEL_PIN),step,FR_VEL_PIN_SIZE) && hash_ok(step,FR_VEL_PIN_SIZE,FR_VEL_PIN_SHA) &&
+           read_local(X4P(FR_FAC_SITE),block,sizeof(block)) && !memcmp(block,fr_fac_original,sizeof(block)) &&
+           read_local(X4P(FR_FAC_K),&k,4) && k==FR_FAC_K_BITS;
 }
 /* FR26: the size radius call: 0 the original call 0xb3520, 1 ours (call to the stub), -1 anything else (raw bytes);
  * clear = the raw bytes are what the view shows; pins: the block through the view, the getter, 2.0. */
 static unsigned char *fr_sz_stub(void) {return fr_page+FR_SZ_STUB;}
 static int fr_sz_reach(void) {
-    const intptr_t d=(intptr_t)fr_sz_stub()-(intptr_t)(image+FR_SZ_SITE+5);
+    const intptr_t d=(intptr_t)fr_sz_stub()-(intptr_t)(X4P(FR_SZ_SITE)+5);
     return d>INT32_MIN && d<INT32_MAX;
 }
 static void fr_sz_call(unsigned char out[5]) {out[0]=0xe8;const int32_t d=fr_rel(FR_SZ_SITE,fr_sz_stub());memcpy(out+1,&d,4);}
 static int fr_sz_state(void) {
-    unsigned char now[5],ours[5];memcpy(now,(const void*)(image+FR_SZ_SITE),5);
+    unsigned char now[5],ours[5];memcpy(now,(const void*)(X4P(FR_SZ_SITE)),5);
     if(!memcmp(now,fr_sz_original,5)) return 0;
     if(fr_page && fr_sz_reach()) {fr_sz_call(ours);if(!memcmp(now,ours,5)) return 1;}
     return -1;
 }
 static int fr_sz_clear(void) {
     unsigned char viewed[5];
-    return read_local(image+FR_SZ_SITE,viewed,5) && !memcmp((const void*)(image+FR_SZ_SITE),viewed,5);
+    return read_local(X4P(FR_SZ_SITE),viewed,5) && !memcmp((const void*)(X4P(FR_SZ_SITE)),viewed,5);
 }
 static int fr_sz_pins_ok(void) {
     unsigned char block[FR_SZ_BLOCK_SIZE],getter[6];uint32_t two=0;
-    return read_local(image+FR_SZ_BLOCK,block,FR_SZ_BLOCK_SIZE) && hash_ok(block,FR_SZ_BLOCK_SIZE,FR_SZ_BLOCK_SHA) &&
-           read_local(image+FR_SZ_GETTER,getter,6) && !memcmp(getter,fr_sz_getter,6) &&
-           read_local(image+FR_AFF_TWO,&two,4) && two==0x40000000u;
+    return read_local(X4P(FR_SZ_BLOCK),block,FR_SZ_BLOCK_SIZE) && hash_ok(block,FR_SZ_BLOCK_SIZE,FR_SZ_BLOCK_SHA) &&
+           read_local(X4P(FR_SZ_GETTER),getter,6) && !memcmp(getter,fr_sz_getter,6) &&
+           read_local(X4P(FR_AFF_TWO),&two,4) && two==0x40000000u;
 }
 /* FR27: the solver's entry: 0 original, 1 our jump, -1 anything else (raw bytes); clear = the raw bytes are what the
  * view shows (no other module's patch there); pins: the solver's bytes through the view. */
 static unsigned char *fr_sp_stub(void) {return fr_page+FR_SP_ENTRY_STUB;}
 static int fr_sp_reach(void) {
-    const intptr_t d=(intptr_t)fr_sp_stub()-(intptr_t)(image+FR_SP_SOLVER+5);
+    const intptr_t d=(intptr_t)fr_sp_stub()-(intptr_t)(X4P(FR_SP_SOLVER)+5);
     return d>INT32_MIN && d<INT32_MAX;
 }
 static void fr_sp_jump(unsigned char out[5]) {out[0]=0xe9;const int32_t d=fr_rel(FR_SP_SOLVER,fr_sp_stub());memcpy(out+1,&d,4);}
 static int fr_sp_state(void) {
-    unsigned char now[5],ours[5];memcpy(now,(const void*)(image+FR_SP_SOLVER),5);
+    unsigned char now[5],ours[5];memcpy(now,(const void*)(X4P(FR_SP_SOLVER)),5);
     if(!memcmp(now,fr_sp_original,5)) return 0;
     if(fr_page && fr_sp_reach()) {fr_sp_jump(ours);if(!memcmp(now,ours,5)) return 1;}
     return -1;
 }
 static int fr_sp_clear(void) {
     unsigned char viewed[5];
-    return read_local(image+FR_SP_SOLVER,viewed,5) && !memcmp((const void*)(image+FR_SP_SOLVER),viewed,5);
+    return read_local(X4P(FR_SP_SOLVER),viewed,5) && !memcmp((const void*)(X4P(FR_SP_SOLVER)),viewed,5);
 }
 static int fr_sp_pins_ok(void) {
     static unsigned char body[FR_SP_SIZE];
-    return read_local(image+FR_SP_SOLVER,body,FR_SP_SIZE) && hash_ok(body,FR_SP_SIZE,FR_SP_SHA) && !memcmp(body,fr_sp_original,5);
+    return read_local(X4P(FR_SP_SOLVER),body,FR_SP_SIZE) && hash_ok(body,FR_SP_SIZE,FR_SP_SHA) && !memcmp(body,fr_sp_original,5);
 }
 /* FR22: the BezierSpline vtable's ComputeLength slot: native first, then ours on a BezierSpline's segment. */
 typedef void (*fr_bl_fn)(void *,uint32_t);
 static void fr_bl_hook(unsigned char *segment,uint32_t n) {
-    ((fr_bl_fn)(void*)(image+FR_BL_FN))(segment,n);
+    ((fr_bl_fn)(void*)(X4P(FR_BL_FN)))(segment,n);
     const void *vt=NULL;
-    if(!segment || !read_local(segment,&vt,8) || vt!=(const void*)(image+FR_BL_VTABLE)) {InterlockedIncrement64(&fr_hits[FR_HIT_BL_FOREIGN]);return;}
+    if(!segment || !read_local(segment,&vt,8) || vt!=(const void*)(X4P(FR_BL_VTABLE))) {InterlockedIncrement64(&fr_hits[FR_HIT_BL_FOREIGN]);return;}
     fr_bl_seen(segment,n);
 }
 /* 0 native, 1 ours, -1 anything else. */
 static int fr_bl_state(void) {
-    void *now=NULL;if(!read_local(image+FR_BL_SLOT,&now,8)) return -1;
-    if(now==(void*)(image+FR_BL_FN)) return 0;
+    void *now=NULL;if(!read_local(X4P(FR_BL_SLOT),&now,8)) return -1;
+    if(now==(void*)(X4P(FR_BL_FN))) return 0;
     if(now==(void*)fr_bl_hook) return 1;
     return -1;
 }
 static int fr_bl_swap(void *expected,void *value) {
-    unsigned char *p=image+FR_BL_SLOT;DWORD old,ignored;
+    unsigned char *p=X4P(FR_BL_SLOT);DWORD old,ignored;
     if(!VirtualProtect(p,8,PAGE_READWRITE,&old)) return 0;
     void *actual=InterlockedCompareExchangePointer((void*volatile*)p,value,expected);
     VirtualProtect(p,8,old,&ignored);return actual==expected;
 }
 static int fr_bl_pins_ok(void) {
     static unsigned char fn[FR_BL_FN_SIZE],chord[FR_BL_CHORD_SIZE];void *slot=NULL;uint32_t one=0;
-    return read_local(image+FR_BL_FN,fn,FR_BL_FN_SIZE) && hash_ok(fn,FR_BL_FN_SIZE,FR_BL_FN_SHA) &&
-           read_local(image+FR_BL_CHORD,chord,FR_BL_CHORD_SIZE) && hash_ok(chord,FR_BL_CHORD_SIZE,FR_BL_CHORD_SHA) &&
-           read_local(image+FR_BL_CHORD_SLOT,&slot,8) && slot==(void*)(image+FR_BL_CHORD) && read_local(image+FR_BL_ONE,&one,4) && one==0x3f800000u;
+    return read_local(X4P(FR_BL_FN),fn,FR_BL_FN_SIZE) && hash_ok(fn,FR_BL_FN_SIZE,FR_BL_FN_SHA) &&
+           read_local(X4P(FR_BL_CHORD),chord,FR_BL_CHORD_SIZE) && hash_ok(chord,FR_BL_CHORD_SIZE,FR_BL_CHORD_SHA) &&
+           read_local(X4P(FR_BL_CHORD_SLOT),&slot,8) && slot==(void*)(X4P(FR_BL_CHORD)) && read_local(X4P(FR_BL_ONE),&one,4) && one==0x3f800000u;
 }
 static int fr_len_pins(void) {
     static unsigned char block[0x200];
     for(unsigned i=0;i<FR_LEN_SITES;i++)
-        if(fr_len_sites[i].pin_size>sizeof(block) || !read_local(image+fr_len_sites[i].pin,block,fr_len_sites[i].pin_size) ||
+        if(fr_len_sites[i].pin_size>sizeof(block) || !read_local(X4P(fr_len_sites[i].pin),block,fr_len_sites[i].pin_size) ||
            !hash_ok(block,fr_len_sites[i].pin_size,fr_len_sites[i].sha)) return 0;
     return 1;
 }
@@ -765,8 +770,8 @@ static int fr_len_pins(void) {
 static int fr_pins(void) {
     static unsigned char copy[FR_REFRESH_SIZE];
     static unsigned char block[FR_P_BLOCK_SIZE],wsite[FR_W_SITE_BLOCK_SIZE],wbody[FR_W_BODY_SIZE];
-    if(!read_local(image+FR_REFRESH,copy,FR_REFRESH_SIZE) || !read_local(image+FR_P_BLOCK,block,FR_P_BLOCK_SIZE) || fr_tail_state()<0) return 0;
-    if(!read_local(image+FR_W_SITE_BLOCK,wsite,FR_W_SITE_BLOCK_SIZE) || !read_local(image+FR_W_BODY,wbody,FR_W_BODY_SIZE)) return 0;
+    if(!read_local(X4P(FR_REFRESH),copy,FR_REFRESH_SIZE) || !read_local(X4P(FR_P_BLOCK),block,FR_P_BLOCK_SIZE) || fr_tail_state()<0) return 0;
+    if(!read_local(X4P(FR_W_SITE_BLOCK),wsite,FR_W_SITE_BLOCK_SIZE) || !read_local(X4P(FR_W_BODY),wbody,FR_W_BODY_SIZE)) return 0;
     for(unsigned i=0;i<FR_SITES;i++) {
         if(fr_site_state(i)<0) return 0;
         const uint32_t s=fr_sites[i].site;const int32_t d=fr_rel_native(i);
@@ -778,17 +783,17 @@ static int fr_pins(void) {
     unsigned char m[FR_M_SIZE];
     return hash_ok(copy,FR_REFRESH_SIZE,FR_REFRESH_SHA) && hash_ok(block,FR_P_BLOCK_SIZE,FR_P_BLOCK_SHA) &&
         hash_ok(wsite,FR_W_SITE_BLOCK_SIZE,FR_W_SITE_BLOCK_SHA) && hash_ok(wbody,FR_W_BODY_SIZE,FR_W_BODY_SHA) &&
-        read_local(image+FR_M_RVA,m,FR_M_SIZE) && hash_ok(m,FR_M_SIZE,FR_M_SHA) && fr_len_pins() && fr_h_pins_ok() && fr_pg_pins_ok() &&
+        read_local(X4P(FR_M_RVA),m,FR_M_SIZE) && hash_ok(m,FR_M_SIZE,FR_M_SHA) && fr_len_pins() && fr_h_pins_ok() && fr_pg_pins_ok() &&
         fr_aff_pins_ok() && fr_bl_pins_ok() && fr_vel_pins_ok() && fr_fac_pins_ok() && fr_sz_pins_ok();
 }
 static unsigned char *fr_alloc_page(void) {
-    uintptr_t at=(uintptr_t)(image+FR_REFRESH)&~(uintptr_t)65535;
+    uintptr_t at=(uintptr_t)(X4P(FR_REFRESH))&~(uintptr_t)65535;
     for(uintptr_t distance=65536;distance<0x70000000;distance+=65536)
         for(int sign=-1;sign<=1;sign+=2) {
             uintptr_t candidate=sign<0?at-distance:at+distance;
             unsigned char *p=VirtualAlloc((void*)candidate,0x1000,MEM_RESERVE|MEM_COMMIT,PAGE_READWRITE);
             if(!p) continue;
-            intptr_t d=(intptr_t)p-(intptr_t)(image+FR_REFRESH);
+            intptr_t d=(intptr_t)p-(intptr_t)(X4P(FR_REFRESH));
             if(d>INT32_MIN+0x10000 && d<INT32_MAX-0x10000) return p;
             VirtualFree(p,0,MEM_RELEASE);
         }
@@ -836,7 +841,7 @@ static void fr_restore(void) {
         unsigned char jump[5];fr_aff_jump(jump);
         if(view_cas_bytes(FR_AFF_SITE,jump,fr_aff_original,5)) fr_done&=~FR_AFF_DONE;
     }
-    if(fr_done&FR_BL_DONE && fr_bl_state()==1 && fr_bl_swap((void*)fr_bl_hook,(void*)(image+FR_BL_FN))) fr_done&=~FR_BL_DONE;
+    if(fr_done&FR_BL_DONE && fr_bl_state()==1 && fr_bl_swap((void*)fr_bl_hook,(void*)(X4P(FR_BL_FN)))) fr_done&=~FR_BL_DONE;
     if(fr_done&FR_VEL_DONE && fr_vel_state()==1) {
         unsigned char jump[5];fr_vel_jump(jump);
         if(view_cas_bytes(FR_VEL_SITE,jump,fr_vel_original,5)) fr_done&=~FR_VEL_DONE;
@@ -878,10 +883,10 @@ static int fr_arm(int mode,uint64_t ticks) {
     if(!VirtualProtect(fr_page,0x1000,PAGE_EXECUTE_READ,&ignored)) {fr_stage="page";return 0;}
     FlushInstructionCache(GetCurrentProcess(),fr_page,0x1000);
     if(!fr_unwind(fr_page)) {fr_stage="unwind";return 0;}
-    fr_native_refresh=(fr_refresh_fn)(void*)(image+FR_REFRESH);
-    fr_native_g4=(fr_getter_fn)(void*)(image+0x5f91b0u);fr_native_g0=(fr_getter_fn)(void*)(image+0x5f9340u);
-    fr_native_m=(fr_m_fn)(void*)(image+FR_M_RVA);fr_native_params=(fr_params_fn)(void*)(image+0x6dc610u);
-    fr_native_v=(fr_v_fn)(void*)(image+0x3dc040u);fr_native_writer=(fr_writer_fn)(void*)(image+FR_W_BODY);
+    fr_native_refresh=(fr_refresh_fn)(void*)(X4P(FR_REFRESH));
+    fr_native_g4=(fr_getter_fn)(void*)(X4P(0x5f91b0u));fr_native_g0=(fr_getter_fn)(void*)(X4P(0x5f9340u));
+    fr_native_m=(fr_m_fn)(void*)(X4P(FR_M_RVA));fr_native_params=(fr_params_fn)(void*)(X4P(0x6dc610u));
+    fr_native_v=(fr_v_fn)(void*)(X4P(0x3dc040u));fr_native_writer=(fr_writer_fn)(void*)(X4P(FR_W_BODY));
     fr_mode=mode;fr_installed=1;fr_restored=0;fr_done=0;
     /* The length sites first (independent of the refresh), then G0, the Ms and the first call, then the tail, G4
      * last: a refresh that begins finds the rest in place. */
@@ -904,7 +909,7 @@ static int fr_arm(int mode,uint64_t ticks) {
         unsigned char jump[5];fr_aff_jump(jump);
         if(!view_cas_bytes(FR_AFF_SITE,fr_aff_original,jump,5)) {fr_stage="cas";fr_restore();fr_installed=0;fr_mode=FR_OFF;return 0;}
         fr_done|=FR_AFF_DONE;
-        if(!fr_bl_swap((void*)(image+FR_BL_FN),(void*)fr_bl_hook)) {fr_stage="cas";fr_restore();fr_installed=0;fr_mode=FR_OFF;return 0;}
+        if(!fr_bl_swap((void*)(X4P(FR_BL_FN)),(void*)fr_bl_hook)) {fr_stage="cas";fr_restore();fr_installed=0;fr_mode=FR_OFF;return 0;}
         fr_done|=FR_BL_DONE;
     }
     { /* FR23: the velocity store, likewise */

@@ -69,7 +69,7 @@ static int registry_creation_configure(const char *marker,size_t marker_length,c
     if(!marker || marker_length!=sizeof(REGISTRY_CREATION_MANIFEST)-1 || memcmp(marker,REGISTRY_CREATION_MANIFEST,marker_length) ||
        !creation_rng_parse(manifest,manifest_length,&epoch) || !mode ||
        !hash_ok(preimage,preimage_length,initial_state_digest) || !registry_pins() ||
-       !hash_ok(image+0xced70,184,"3209f7be0616de6d0ecc20ce3cfd82fd16d0524c09635d86995210598b0a5f36")) {creation_attach_reject();return 0;}
+       !hash_ok(X4P(0xced70),184,"3209f7be0616de6d0ecc20ce3cfd82fd16d0524c09635d86995210598b0a5f36")) {creation_attach_reject();return 0;}
     registry_creation_attachment prior={0};
     if(!registry_creation_attachment_snapshot(&prior)){creation_attach_reject();return 0;}
     AcquireSRWLockShared(&creation_lock);
@@ -124,7 +124,7 @@ static LONG registry_creation_query_filter(const EXCEPTION_POINTERS *p) {
     if(r->ExceptionCode!=EXCEPTION_ACCESS_VIOLATION || r->NumberParameters<2 || r->ExceptionInformation[0]!=0 ||
        (uintptr_t)r->ExceptionAddress!=(uintptr_t)p->ContextRecord->Rip)return EXCEPTION_CONTINUE_SEARCH;
     uintptr_t pc=(uintptr_t)r->ExceptionAddress,base=(uintptr_t)image;
-    return pc==base+0xceda1 || pc==base+0xcedcb || pc==base+0xcedd8 || pc==base+0xcedfc?
+    return pc==X4B(base,0xceda1) || pc==X4B(base,0xcedcb) || pc==X4B(base,0xcedd8) || pc==X4B(base,0xcedfc)?
         EXCEPTION_EXECUTE_HANDLER:EXCEPTION_CONTINUE_SEARCH;
 }
 static void *registry_creation_query(snapshot_find_fn find,void *map,uint64_t runtime,unsigned *fault) {
@@ -136,7 +136,7 @@ static void *registry_creation_query(snapshot_find_fn find,void *map,uint64_t ru
 static void registry_creation_identity_read(registry_creation_identity_record *r,const creation_token *t,
         snapshot_find_fn find,void *map) {
     r->object=t->object;r->runtime=t->runtime;r->owner=t->true_owner;
-    if(!find || !map || !read_local(image+0x6cf1500,&r->map_before,8) || r->map_before!=(uintptr_t)map){r->lookup=4;r->error|=RC_LOOKUP;return;}
+    if(!find || !map || !read_local(X4P(0x6cf1500),&r->map_before,8) || r->map_before!=(uintptr_t)map){r->lookup=4;r->error|=RC_LOOKUP;return;}
     unsigned fault=0;void *first=registry_creation_query(find,map,t->runtime,&fault);
     r->lookup_first=(uintptr_t)first;
     if(fault){r->lookup=5;r->error|=RC_LOOKUP;return;}
@@ -155,7 +155,7 @@ static void registry_creation_identity_read(registry_creation_identity_record *r
     if(r->lookup!=2 || second!=first){r->error|=RC_LOOKUP;if(second!=first)r->lookup=3;}
     registry_origin_identity again;registry_origin_identity_capture(&again,(void*)(uintptr_t)t->object,t->runtime);
     if(memcmp(&again,&r->presence,sizeof(again)))r->error|=RC_LIFETIME;
-    if(!read_local(image+0x6cf1500,&r->map_after,8) || r->map_after!=r->map_before)r->error|=RC_LOOKUP;
+    if(!read_local(X4P(0x6cf1500),&r->map_after,8) || r->map_after!=r->map_before)r->error|=RC_LOOKUP;
     if(r->edge==3) {
         r->relationship=r->presence.first.controller_state==PRESENCE_PRESENT && r->presence.first.agent_state==PRESENCE_PRESENT &&
             r->controller==t->controller && r->agent==t->agent && r->slots==t->agent+0xad0;
@@ -248,9 +248,9 @@ static void registry_creation_trace(unsigned index,unsigned edge) {
     if(edge==2){registry_creation_trace_using(index,edge,NULL,NULL);return;}
     DWORD last=GetLastError();
     void *map=NULL;
-    if(!hash_ok(image+0xced70,184,"3209f7be0616de6d0ecc20ce3cfd82fd16d0524c09635d86995210598b0a5f36") ||
-       !read_local(image+0x6cf1500,&map,8))map=NULL;
-    registry_creation_trace_using(index,edge,(snapshot_find_fn)(image+0xced70),map);
+    if(!hash_ok(X4P(0xced70),184,"3209f7be0616de6d0ecc20ce3cfd82fd16d0524c09635d86995210598b0a5f36") ||
+       !read_local(X4P(0x6cf1500),&map,8))map=NULL;
+    registry_creation_trace_using(index,edge,(snapshot_find_fn)(X4P(0xced70)),map);
     SetLastError(last);
 }
 

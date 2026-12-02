@@ -168,7 +168,7 @@ static unsigned pl_relay_read(struct sockaddr_in *hello_from,char *hello,char *f
 }
 static void test_peer_wait(void) {
     WSADATA w;assert(!WSAStartup(MAKEWORD(2,2),&w));
-    SOCKET saved_connection=connection;unsigned saved_timeout=timeout_ms;double saved_game=*(double*)(image+GAME_RVA);
+    SOCKET saved_connection=connection;unsigned saved_timeout=timeout_ms;double saved_game=*(double*)(X4P(GAME_RVA));
     la_relay=socket(AF_INET,SOCK_DGRAM,IPPROTO_UDP);assert(la_relay!=INVALID_SOCKET);
     SOCKET other=socket(AF_INET,SOCK_DGRAM,IPPROTO_UDP);assert(other!=INVALID_SOCKET);   /* the peer in slot 1 */
     struct sockaddr_in relay=pl_address(INADDR_LOOPBACK,0),peer1=pl_address(INADDR_LOOPBACK,0);int size=sizeof(relay);
@@ -182,7 +182,7 @@ static void test_peer_wait(void) {
     assert(!connect(connection,(struct sockaddr*)&relay,sizeof(relay)));
     size=sizeof(la_client);assert(!getsockname(connection,(struct sockaddr*)&la_client,&size));
     strcpy(secret,LA_TOKEN);stats.slot=2;wire_version=3;wire_clients=2;wire_lookahead=1;
-    stats.game=20.0;*(double*)(image+GAME_RVA)=20.0;stats.issued=stats.completed=0;timeout_ms=2000;
+    stats.game=20.0;*(double*)(X4P(GAME_RVA))=20.0;stats.issued=stats.completed=0;timeout_ms=2000;
     char packet[GATE_STATE_MAX],hello[256],fail[256],text[512];struct sockaddr_in hello_from;
     /* Off: one report, no peer socket, nothing else on the wire. */
     peer_window=-1;lookahead_reset();la_send_permit(1);la_send_permit(2);
@@ -226,7 +226,7 @@ static void test_peer_wait(void) {
     assert(peer_status(text,sizeof(text)) && strstr(text,"peer=active window=2 sent=3 received=3 peer_runs=2 "));
     peer_close();assert(peer_socket==INVALID_SOCKET);peer_close();
     closesocket(connection);closesocket(la_relay);closesocket(other);la_relay=INVALID_SOCKET;connection=saved_connection;timeout_ms=saved_timeout;
-    WSACleanup();*(double*)(image+GAME_RVA)=saved_game;
+    WSACleanup();*(double*)(X4P(GAME_RVA))=saved_game;
 }
 /* The real modules (integration, 1 November 2026): with gate.wire_crypto the records are wc_peer_seal / wc_peer_open (the
  * group key, the senders' session Ed25519 keys), nothing in the clear; with gate.peer_links(m, P) the NAT traversal core

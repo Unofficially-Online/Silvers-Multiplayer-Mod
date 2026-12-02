@@ -22,16 +22,16 @@ static int nested_program_hash(void *exec,uint64_t *hash_out) {
     uint64_t hash=14695981039346656037ULL;
     for(uintptr_t p=bounds[0];p<bounds[1];p+=8) {
         uintptr_t n,t;if(!read_local((void*)p,&n,8) || !read_local((void*)n,&t,8) ||
-            t<(uintptr_t)image || t>=(uintptr_t)(image+0x6fa9000)) return 0;
-        hash=(hash^(t-(uintptr_t)image))*1099511628211ULL;
+            t<(uintptr_t)image || t>=(uintptr_t)(X4P(0x6fa9000))) return 0;
+        hash=(hash^(X4R(t)))*1099511628211ULL;
     }
     *hash_out=hash;return 1;
 }
 
 static int nested_action_read(void *node,void *exec,nested_action_sample *s) {
     uintptr_t type,action,program,bounds[2];uint16_t flags;
-    if(!read_local(node,&type,8) || type<(uintptr_t)image || type>(uintptr_t)(image+0x6fa9000-32) ||
-       !read_local((void*)(type+0x18),&action,8) || action<(uintptr_t)image || action>=(uintptr_t)(image+0x6fa9000) ||
+    if(!read_local(node,&type,8) || type<(uintptr_t)image || type>(uintptr_t)(X4P(0x6fa9000)-32) ||
+       !read_local((void*)(type+0x18),&action,8) || action<(uintptr_t)image || action>=(uintptr_t)(X4P(0x6fa9000)) ||
        !read_local((unsigned char*)node+0x10,&s->chance,4) ||
        !read_local((unsigned char*)exec+0x18,&s->pc,8) || !s->pc ||
        !read_local((unsigned char*)exec+0x30,&flags,2) ||
@@ -41,7 +41,7 @@ static int nested_action_read(void *node,void *exec,nested_action_sample *s) {
        ((bounds[1]-bounds[0])&7) || (bounds[1]-bounds[0])/8>1048576 ||
        s->pc>(bounds[1]-bounds[0])/8) return 0;
     uintptr_t current;if(!read_local((void*)(bounds[0]+(s->pc-1)*8),&current,8) || current!=(uintptr_t)node) return 0;
-    --s->pc;s->flags_before=flags;s->type=type-(uintptr_t)image;s->action=action-(uintptr_t)image;
+    --s->pc;s->flags_before=flags;s->type=X4R(type);s->action=X4R(action);
     /* Stable program shape, never an address. The native program is immutable
      * during execution; read every action type in the bounded vector. */
     return nested_program_hash(exec,&s->program);
@@ -98,9 +98,9 @@ static void nested_action_run(void *node,void *exec,void *frame) {
     if(observer) observer(nested_action_chain,node,exec,frame);else nested_action_chain(node,exec,frame);
 }
 static int nested_action_swap(unsigned __int128 expected,unsigned __int128 value) {
-    DWORD old,ignored;if(!VirtualProtect(image+NESTED_ACTION_WORD,16,PAGE_EXECUTE_READWRITE,&old)) return 0;
-    unsigned __int128 actual=__sync_val_compare_and_swap((unsigned __int128*)(image+NESTED_ACTION_WORD),expected,value);
-    VirtualProtect(image+NESTED_ACTION_WORD,16,old,&ignored);FlushInstructionCache(GetCurrentProcess(),image+NESTED_ACTION_WORD,16);
+    DWORD old,ignored;if(!VirtualProtect(X4P(NESTED_ACTION_WORD),16,PAGE_EXECUTE_READWRITE,&old)) return 0;
+    unsigned __int128 actual=__sync_val_compare_and_swap((unsigned __int128*)(X4P(NESTED_ACTION_WORD)),expected,value);
+    VirtualProtect(X4P(NESTED_ACTION_WORD),16,old,&ignored);FlushInstructionCache(GetCurrentProcess(),X4P(NESTED_ACTION_WORD),16);
     return actual==expected;
 }
 static int nested_action_restore(void) {
@@ -111,11 +111,11 @@ static int nested_action_restore(void) {
 static int nested_action_install(void) {
     if(!IsProcessorFeaturePresent(PF_COMPARE_EXCHANGE128) ||
        !npc_layout_pinned() ||
-       !hash_ok(image+0xb58bb0,303,"7509510d2582f326fb87c58a23b715d1f7499577bf681c67377347314e3aa759")) return 0;
-    intptr_t distance=(intptr_t)(thunk+1024)-(intptr_t)(image+0xb58ca9);
+       !hash_ok(X4P(0xb58bb0),303,"7509510d2582f326fb87c58a23b715d1f7499577bf681c67377347314e3aa759")) return 0;
+    intptr_t distance=(intptr_t)(thunk+1024)-(intptr_t)(X4P(0xb58ca9));
     if(distance<INT32_MIN || distance>INT32_MAX) return 0;
     if(!thunk_slot_ready(1024)) return 0;
-    memcpy(&nested_action_original,image+NESTED_ACTION_WORD,16);nested_action_patched=nested_action_original;
+    memcpy(&nested_action_original,X4P(NESTED_ACTION_WORD),16);nested_action_patched=nested_action_original;
     unsigned char *patch=(unsigned char*)&nested_action_patched;patch[4]=0xe8;
     int32_t relative=(int32_t)distance;memcpy(patch+5,&relative,4);patch[9]=0x90;
     if(!nested_action_swap(nested_action_original,nested_action_patched)) return 0;

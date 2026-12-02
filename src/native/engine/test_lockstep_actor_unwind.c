@@ -210,12 +210,12 @@ static void route_excluded(void) {
 static void test_excluded_routes(void) {
     image=VirtualAlloc(NULL,0x4000000,MEM_RESERVE|MEM_COMMIT,PAGE_EXECUTE_READWRITE);
     thunk=VirtualAlloc(NULL,4096,MEM_RESERVE|MEM_COMMIT,PAGE_EXECUTE_READWRITE);assert(image && thunk);
-    emit_original(image+FLIGHT_UPDATE,(void*)originalflight);emit_original(image+AI_ORIGINAL,(void*)original1);
-    emit_original(image+AGENT_ORIGINAL,(void*)originalagent);emit_original(image+SHIP_MOVE,(void*)original1);
-    emit_original(image+WEAPON_MOVE,(void*)original1);emit_original(image+NAV_MOVE,(void*)original2);
-    emit_original(thunk+384,(void*)originalshape);emit_original(image+BULLET_MOVE,(void*)original1);
-    emit_original(image+DEATH_LISTENER,(void*)original5);emit_original(thunk+576,(void*)original1);
-    emit_original(image+GRAVIDAR_UNIT_APPLY,(void*)original3);emit_original(thunk+800,(void*)originalrange);
+    emit_original(X4P(FLIGHT_UPDATE),(void*)originalflight);emit_original(X4P(AI_ORIGINAL),(void*)original1);
+    emit_original(X4P(AGENT_ORIGINAL),(void*)originalagent);emit_original(X4P(SHIP_MOVE),(void*)original1);
+    emit_original(X4P(WEAPON_MOVE),(void*)original1);emit_original(X4P(NAV_MOVE),(void*)original2);
+    emit_original(thunk+384,(void*)originalshape);emit_original(X4P(BULLET_MOVE),(void*)original1);
+    emit_original(X4P(DEATH_LISTENER),(void*)original5);emit_original(thunk+576,(void*)original1);
+    emit_original(X4P(GRAVIDAR_UNIT_APPLY),(void*)original3);emit_original(thunk+800,(void*)originalrange);
     assert(FlushInstructionCache(GetCurrentProcess(),image,0x4000000) && FlushInstructionCache(GetCurrentProcess(),thunk,4096));
     for(writer=0;writer<WRITERS;writer++) for(unsigned throwing=0;throwing<2;throwing++) {
         reset();stats.active=0;throw_at[0]=throwing;
@@ -234,7 +234,7 @@ static void publication_original(void *worker,unsigned char flag) {
 }
 static void test_publication(void) {
     unsigned char *worker=publication_worker;
-    image=(unsigned char*)0x10000000;*(void**)worker=image+0x2c68860;
+    image=(unsigned char*)0x10000000;*(void**)worker=X4P(0x2c68860);
     *(uint32_t*)(worker+0x40)=2;*(uint32_t*)(worker+0x44)=1;worker[0x6988]=1;
     InitializeCriticalSection((CRITICAL_SECTION*)(worker+0x6960));
     writer=10;
@@ -252,6 +252,7 @@ static void test_publication(void) {
     puts("Gravidar publication: normal/throw/STOP, parent guard and prepublication refusal PASS");
 }
 int main(int argc,char **argv) {
+    if(argc>=2) x4_select_file(argv[1]);   /* the build of the image the native checks read (lockstep_builds.h) */
     test_tls=*(void***)((unsigned char*)NtCurrentTeb()+0x58);assert(test_tls);
     __try {native_throw();}
     __except((exception_flags=GetExceptionInformation()->ExceptionRecord->ExceptionFlags),EXCEPTION_EXECUTE_HANDLER) {}

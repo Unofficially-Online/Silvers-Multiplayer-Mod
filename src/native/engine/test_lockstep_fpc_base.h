@@ -53,9 +53,9 @@ static void test_fpc_base_native_image(const char *path) {
     unsigned char *const m=test_pmath_map(path);
     assert(hash_ok(m+FPCB_FN,FPCB_SIZE,FPCB_SHA) && !memcmp(m+FPCB_FN,fpcb_head,sizeof(fpcb_head)));
     {static const unsigned char load[3]={0x48,0x8b,0x05};int32_t rel;
-     assert(!memcmp(m+FPCB_FN+4,load,3));memcpy(&rel,m+FPCB_FN+7,4);assert(FPCB_RESUME+(uint32_t)rel==VPL_UNIVERSE && FPCB_FN+11u==FPCB_RESUME);}
+     assert(!memcmp(m+FPCB_FN+4,load,3));memcpy(&rel,m+FPCB_FN+7,4);assert(X4REL(FPCB_RESUME,rel)==VPL_UNIVERSE && FPCB_FN+11u==FPCB_RESUME);}
     static const uint32_t sites[3]={0x9fa1dbu,0xd7ceafu,0xd813beu};
-    for(unsigned i=0;i<3;i++) {int32_t rel;assert(m[sites[i]]==0xe8);memcpy(&rel,m+sites[i]+1,4);assert(sites[i]+5u+(uint32_t)rel==FPCB_FN);}
+    for(unsigned i=0;i<3;i++) {int32_t rel;assert(m[sites[i]]==0xe8);memcpy(&rel,m+sites[i]+1,4);assert(X4REL(sites[i]+5u,rel)==FPCB_FN);}
     assert(hash_ok(m+FPCB_SEAT,FPCB_SEAT_SIZE,FPCB_SEAT_SHA));
     /* With the hook in, the other modules' pins of 0xd83220 (foot slots, walk and seat cameras) still see X4's bytes. */
     {   unsigned char *const base=pnat_base;const int installed=fpcb_installed;unsigned char head[5];

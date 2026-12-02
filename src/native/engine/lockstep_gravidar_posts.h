@@ -86,13 +86,13 @@ static void gpost_sort(uint64_t *v,unsigned n) {
 }
 static int gpost_has(const uint64_t *v,unsigned n,uint64_t id) {return n && bsearch(&id,v,n,8,gpost_cmp)!=NULL;}
 static void *gpost_object(uint64_t runtime) {
-    void *map=NULL;gpost_find_fn find=gpost_find_override?gpost_find_override:(gpost_find_fn)(void *)(image+GPOST_FIND);
-    return runtime && read_local(image+GPOST_MAP,&map,8) && map?find(map,runtime,4):NULL;
+    void *map=NULL;gpost_find_fn find=gpost_find_override?gpost_find_override:(gpost_find_fn)(void *)(X4P(GPOST_FIND));
+    return runtime && read_local(X4P(GPOST_MAP),&map,8) && map?find(map,runtime,4):NULL;
 }
 static uint32_t gpost_class(const void *object) {
     uintptr_t vtable=0;
-    return object && read_local(object,&vtable,8) && vtable>=(uintptr_t)image && vtable-(uintptr_t)image<0x6fa9000u?
-        (uint32_t)(vtable-(uintptr_t)image):0;
+    return object && read_local(object,&vtable,8) && vtable>=(uintptr_t)image && X4R(vtable)<0x6fa9000u?
+        (uint32_t)(X4R(vtable)):0;
 }
 /* A scan entry's flags +0xb8..+0xbe (live view, player view, +0x68 zero, due, active, slot 4, +0x60) as bits 0..6. */
 static uint8_t gpost_entry_flags(const unsigned char *entry) {
@@ -185,7 +185,7 @@ static void gpost_probe_note(void *unit,void *result,uint64_t saved,unsigned kla
         if(gpost_has(gpost_new,now,gpost_probe_runtime)) {r.plus[0]=item;r.added=1;} else {r.minus[0]=item;r.removed=1;}
     }
     void *worker=NULL;uintptr_t groups[2]={0,0};unsigned group=0,wide=0;
-    const unsigned char *home=entry && read_local(image+GPOST_WORKER,&worker,8)?
+    const unsigned char *home=entry && read_local(X4P(GPOST_WORKER),&worker,8)?
         gwide_entry_home((const unsigned char*)worker,(const unsigned char*)result,groups,&group,&wide):NULL;
     if(home) {
         r.state|=GPOST_FOUND;r.group=group;r.wide=(uint8_t)wide;r.groups=(uint32_t)((groups[1]-groups[0])/GWIDE_GROUP);
@@ -227,7 +227,7 @@ static void gpost_note(void *unit,void *result,uint64_t saved,unsigned klass) {
         r.range=gpost_bits(a.range);r.factor=gpost_bits(a.factor);r.size=gpost_bits(a.size);memcpy(&r.vis,self+0xb4,4);r.flags=gpost_entry_flags(self);
     } else ++gpost_failures;
     void *worker=NULL;uintptr_t groups[2]={0,0};unsigned group=0,wide=0;
-    const unsigned char *home=entry && read_local(image+GPOST_WORKER,&worker,8)?
+    const unsigned char *home=entry && read_local(X4P(GPOST_WORKER),&worker,8)?
         gwide_entry_home((const unsigned char*)worker,(const unsigned char*)result,groups,&group,&wide):NULL;
     if(home) {r.state|=GPOST_FOUND;r.group=group;r.wide=(uint8_t)wide;r.groups=(uint32_t)((groups[1]-groups[0])/GWIDE_GROUP);} else ++gpost_homeless;
     uint64_t hash=0;

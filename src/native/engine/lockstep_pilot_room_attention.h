@@ -52,7 +52,7 @@ static prat_compute_fn prat_compute_override;   /* tests: in place of X4's compu
 static prat_set_fn prat_set_override;           /* tests: in place of X4's SetAttention */
 static volatile LONG64 prat_asked,prat_raised,prat_recomputed;
 static void **prat_entry(unsigned i) {
-    return (void**)(pnat_base+prat_vtables[i]+8u*PRAT_SLOT);
+    return (void**)(X4B(pnat_base,prat_vtables[i])+8u*PRAT_SLOT);
 }
 /* The seated slot 2..N whose player has this room among its ancestors, 0 none. */
 static unsigned prat_holder(const unsigned char *room) {
@@ -80,7 +80,7 @@ static unsigned prat_holder(const unsigned char *room) {
 static int32_t prat_room_attention(void *room) {
     prat_compute_fn original=prat_compute_override;
     if(!original) {
-        original=(prat_compute_fn)(void*)(pnat_base+PRAT_ROOM_COMPUTE);
+        original=(prat_compute_fn)(void*)(X4B(pnat_base,PRAT_ROOM_COMPUTE));
     }
     const int32_t level=original(room);
     InterlockedIncrement64(&prat_asked);
@@ -97,7 +97,7 @@ static int prat_is_room(const unsigned char *component) {
         return 0;
     }
     for(unsigned i=0;i<PRAT_VTABLES;i++) {
-        if(vtable==(uintptr_t)(pnat_base+prat_vtables[i])) {
+        if(vtable==(uintptr_t)(X4B(pnat_base,prat_vtables[i]))) {
             return 1;
         }
     }
@@ -120,7 +120,7 @@ static void prat_pass(void) {
         }
         prat_set_fn set=prat_set_override;
         if(!set) {
-            set=(prat_set_fn)(void*)(pnat_base+PRAT_SET_ATTENTION);
+            set=(prat_set_fn)(void*)(X4B(pnat_base,PRAT_SET_ATTENTION));
         }
         set(room,1);
         InterlockedIncrement64(&prat_recomputed);
@@ -143,7 +143,7 @@ static int prat_pins_at(const unsigned char *base,unsigned *failed_rva) {
     for(unsigned i=0;i<PRAT_VTABLES;i++) {
         void *entry=NULL;
         const uint32_t at=prat_vtables[i]+8u*PRAT_SLOT;
-        if(!read_local(base+at,&entry,8) || (entry!=(void*)(base+PRAT_ROOM_COMPUTE) && entry!=(void*)prat_room_attention)) {
+        if(!read_local(X4B(base,prat_vtables[i])+8u*PRAT_SLOT,&entry,8) || (entry!=(void*)(X4B(base,PRAT_ROOM_COMPUTE)) && entry!=(void*)prat_room_attention)) {
             *failed_rva=at;
             return 0;
         }
@@ -159,8 +159,8 @@ static int prat_arm_check(const unsigned char *base,unsigned *failed_rva) {
     return ok;
 }
 static int prat_entry_back(unsigned i) {
-    return *(void*volatile*)prat_entry(i)==pnat_base+PRAT_ROOM_COMPUTE ||
-           pnat_swap8(prat_entry(i),(void*)prat_room_attention,pnat_base+PRAT_ROOM_COMPUTE,1);
+    return *(void*volatile*)prat_entry(i)==X4B(pnat_base,PRAT_ROOM_COMPUTE) ||
+           pnat_swap8(prat_entry(i),(void*)prat_room_attention,X4B(pnat_base,PRAT_ROOM_COMPUTE),1);
 }
 /* At the seat, with the slots' hooks (pslot_hook_install): all three entries or none. */
 static void prat_install(void) {
@@ -176,7 +176,7 @@ static void prat_install(void) {
         return;
     }
     for(unsigned i=0;i<PRAT_VTABLES;i++) {
-        if(!pnat_swap8(prat_entry(i),pnat_base+PRAT_ROOM_COMPUTE,(void*)prat_room_attention,1)) {
+        if(!pnat_swap8(prat_entry(i),X4B(pnat_base,PRAT_ROOM_COMPUTE),(void*)prat_room_attention,1)) {
             while(i--) {
                 (void)prat_entry_back(i);
             }

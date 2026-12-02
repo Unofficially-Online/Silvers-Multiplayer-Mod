@@ -38,7 +38,7 @@ static unsigned char *brng_page;
 static uint64_t brng_keyed,brng_loading,brng_native,brng_unmapped,brng_fallback;
 static volatile LONG64 brng_failures;
 static const char *brng_stage="idle";
-static int32_t brng_rel(const void *target) {return (int32_t)((intptr_t)target-(intptr_t)(image+BRNG_SITE+5));}
+static int32_t brng_rel(const void *target) {return (int32_t)((intptr_t)target-(intptr_t)(X4P(BRNG_SITE)+5));}
 /* The keyed draw (testable with any draw function). word is the thread's TLS+0x318; its game time is TLS+0x300. */
 static float brng_run(brng_draw_fn draw,uint64_t *word,float range,const void *storage) {
     uint64_t now=0,runtime=0,key=0;unsigned klass=WORLD_KEY_NONE;
@@ -47,8 +47,8 @@ static float brng_run(brng_draw_fn draw,uint64_t *word,float range,const void *s
     if(!(stats.active && boot_phase==3)) ++brng_loading;
     if(!key) {
         void *vt=NULL;uintptr_t base=(uintptr_t)image;
-        if(storage && read_local(storage,&vt,8) && (uintptr_t)vt>=base && (uintptr_t)vt<base+0x6fa9000) {
-            uint64_t state=lockstep_seed(BRNG_DOMAIN,0,0,(uint64_t)((uintptr_t)vt-base),now,WORLD_KEY_NONE);++brng_fallback;
+        if(storage && read_local(storage,&vt,8) && (uintptr_t)vt>=base && (uintptr_t)vt<X4B(base,0x6fa9000)) {
+            uint64_t state=lockstep_seed(BRNG_DOMAIN,0,0,(uint64_t)(X4RB(base,(uintptr_t)vt)),now,WORLD_KEY_NONE);++brng_fallback;
             return draw(&state,range);
         }
         ++brng_unmapped;return draw(word,range);
@@ -57,7 +57,7 @@ static float brng_run(brng_draw_fn draw,uint64_t *word,float range,const void *s
     return draw(&state,range);
 }
 static float brng_draw(uint64_t *word,float range,void *storage) {
-    return brng_run((brng_draw_fn)(void *)(image+BRNG_DRAW),word,range,storage);
+    return brng_run((brng_draw_fn)(void *)(X4P(BRNG_DRAW)),word,range,storage);
 }
 /* mov r8, rdi; jmp [rip]; abs64 brng_draw */
 static void brng_write_trampoline(unsigned char *p) {
@@ -69,27 +69,27 @@ static int brng_trampoline_ok(const unsigned char *p) {
 }
 /* 0 original, 1 ours, -1 anything else. */
 static int brng_state(void) {
-    unsigned char now[5];if(!read_local(image+BRNG_SITE,now,5) || now[0]!=0xe8) return -1;
+    unsigned char now[5];if(!read_local(X4P(BRNG_SITE),now,5) || now[0]!=0xe8) return -1;
     int32_t d;memcpy(&d,now+1,4);
-    if(d==brng_rel(image+BRNG_DRAW)) return 0;
+    if(d==brng_rel(X4P(BRNG_DRAW))) return 0;
     if(brng_page && d==brng_rel(brng_page)) return 1;
     return -1;
 }
 static int brng_pins(void) {
     static unsigned char copy[0x170];
-    if(brng_state()<0 || !read_local(image+BRNG_SCHEDULER,copy,sizeof(copy))) return 0;
-    int32_t d=brng_rel(image+BRNG_DRAW);memcpy(copy+(BRNG_SITE-BRNG_SCHEDULER)+1,&d,4);
+    if(brng_state()<0 || !read_local(X4P(BRNG_SCHEDULER),copy,sizeof(copy))) return 0;
+    int32_t d=brng_rel(X4P(BRNG_DRAW));memcpy(copy+(BRNG_SITE-BRNG_SCHEDULER)+1,&d,4);
     return hash_ok(copy,sizeof(copy),"33a993a1da6cfc2c3ec78e34133f0d8eba867b88e67b22b9bbbd596468a49a11") &&
-           hash_ok(image+BRNG_DRAW,0x78,"584854a7bdbf956043c7756157888674152bd0ffc0a307c00f29537332e8780e");
+           hash_ok(X4P(BRNG_DRAW),0x78,"584854a7bdbf956043c7756157888674152bd0ffc0a307c00f29537332e8780e");
 }
 static unsigned char *brng_alloc_page(void) {
-    uintptr_t at=(uintptr_t)(image+BRNG_SITE)&~(uintptr_t)65535;
+    uintptr_t at=(uintptr_t)(X4P(BRNG_SITE))&~(uintptr_t)65535;
     for(uintptr_t distance=65536;distance<0x70000000;distance+=65536)
         for(int sign=-1;sign<=1;sign+=2) {
             uintptr_t candidate=sign<0?at-distance:at+distance;
             unsigned char *p=VirtualAlloc((void*)candidate,0x1000,MEM_RESERVE|MEM_COMMIT,PAGE_READWRITE);
             if(!p) continue;
-            intptr_t d=(intptr_t)p-(intptr_t)(image+BRNG_SITE+5);
+            intptr_t d=(intptr_t)p-(intptr_t)(X4P(BRNG_SITE)+5);
             if(d>INT32_MIN+0x1000 && d<INT32_MAX-0x1000) return p;
             VirtualFree(p,0,MEM_RELEASE);
         }
@@ -111,7 +111,7 @@ static int brng_arm(void) {
     if(!VirtualProtect(brng_page,0x1000,PAGE_EXECUTE_READ,&ignored)) {brng_stage="page";return 0;}
     FlushInstructionCache(GetCurrentProcess(),brng_page,0x1000);
     brng_keyed=brng_loading=brng_native=brng_unmapped=brng_fallback=0;brng_failures=0;brng_restored=0;
-    if(!brng_cas(brng_rel(image+BRNG_DRAW),brng_rel(brng_page))) {brng_stage="cas";return 0;}
+    if(!brng_cas(brng_rel(X4P(BRNG_DRAW)),brng_rel(brng_page))) {brng_stage="cas";return 0;}
     brng_done=1;brng_installed=1;brng_stage="armed";return 1;
 }
 static int brng_owned(void) {return !brng_done || (brng_state()==1 && brng_trampoline_ok(brng_page));}
@@ -124,7 +124,7 @@ static int brng_check(void) {
 }
 static void brng_restore(void) {
     if(!brng_installed) return;
-    if(brng_done && brng_state()==1 && brng_cas(brng_rel(brng_page),brng_rel(image+BRNG_DRAW))) brng_done=0;
+    if(brng_done && brng_state()==1 && brng_cas(brng_rel(brng_page),brng_rel(X4P(BRNG_DRAW)))) brng_done=0;
     if(!brng_done) {brng_installed=0;brng_restored=1;}
 }
 static int brng_status(char *out,size_t capacity) {

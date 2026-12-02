@@ -187,8 +187,8 @@ static int hyb_slot_private(unsigned slot) {return hyb_active && slot>=1 && slot
 /* Members. */
 static void *hyb_lookup(uint64_t runtime) {
     void *map=NULL;uint64_t id=0;
-    if(!runtime || !read_local(image+HYB_MAP,&map,8) || !map) return NULL;
-    hyb_find_fn find=hyb_find_override?hyb_find_override:(hyb_find_fn)(void *)(image+HYB_FIND);
+    if(!runtime || !read_local(X4P(HYB_MAP),&map,8) || !map) return NULL;
+    hyb_find_fn find=hyb_find_override?hyb_find_override:(hyb_find_fn)(void *)(X4P(HYB_FIND));
     unsigned char *object=find(map,runtime,4);
     return object && read_local(object+8,&id,8) && id==runtime?object:NULL;
 }
@@ -213,17 +213,17 @@ static int hyb_read_pose(unsigned char *object,hyb_pose *out) {
     if(!hyb_positional(object)) return 0;
     if(!read_local(object+0x200,&controller,8) || !controller || !read_local(controller,&vtable,8)) return 0;
     vtable=pslot_canonical_vtable(vtable);
-    if(vtable<(uintptr_t)image || vtable>=(uintptr_t)(image+0x6fa9000)) return 0;
-    if(vtable-(uintptr_t)image==HYB_NAV_KIND) {
+    if(vtable<(uintptr_t)image || vtable>=(uintptr_t)(X4P(0x6fa9000))) return 0;
+    if(X4R(vtable)==HYB_NAV_KIND) {
         unsigned char *slots=NULL;uint32_t index=0;
-        if(!read_local(controller+0x30,&slots,8) || !slots || !read_local(image+HYB_BANK,&index,4) || index>1 ||
+        if(!read_local(controller+0x30,&slots,8) || !slots || !read_local(X4P(HYB_BANK),&index,4) || index>1 ||
            !read_local(slots+index*0x1a0u,f,0x60)) return 0;
         out->velocity=1;
     } else {
         uintptr_t getter=0;unsigned char *at=NULL;
         if(!read_local((void*)(vtable+0x30),&getter,8)) return 0;
-        if(getter==(uintptr_t)(image+HYB_GETTER_A)) at=controller+0x10;
-        else if(getter==(uintptr_t)(image+HYB_GETTER_B)) at=controller+0x20;
+        if(getter==(uintptr_t)(X4P(HYB_GETTER_A))) at=controller+0x10;
+        else if(getter==(uintptr_t)(X4P(HYB_GETTER_B))) at=controller+0x20;
         if(!at || !read_local(at,f,0x40)) return 0;
     }
     for(unsigned i=0;i<3;i++) {

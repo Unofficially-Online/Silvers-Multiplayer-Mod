@@ -146,9 +146,9 @@ static void test_tu_native_image(void) {
     for(unsigned i=0;i<4;i++) {
         const thunk_unwind_recipe *u=&thunk_unwind_recipes[i];const thunk_recipe *r=thunk_recipe_at(u->offset);DWORD64 base=0;
         assert(!thunk_unwind_bases[i] && !RtlLookupFunctionEntry((DWORD64)(uintptr_t)thunk+u->offset,&base,NULL));
-        uint64_t native=*(uint64_t*)(image+r->entry);
+        uint64_t native=*(uint64_t*)(X4P(r->entry));
         assert(!thunk_unwind_prepare_using(u->offset,test_tu_refuse) && test_tu_add_calls==i+1 && !thunk_unwind_bases[i]);
-        assert(*(uint64_t*)(image+r->entry)==native && thunk_unwind_prepare(u->offset));
+        assert(*(uint64_t*)(X4P(r->entry))==native && thunk_unwind_prepare(u->offset));
         assert(thunk_unwind_prepare_using(u->offset,test_tu_refuse) && test_tu_add_calls==i+1);
         test_tu_unwind_offsets(i);test_tu_executable_abi(i);
         for(unsigned n=0;n<2;n++) {
@@ -169,32 +169,32 @@ static void test_tu_native_image(void) {
     assert(!stats.active && !boot_mode && !solver_installed && !params_installed && !attention_installed && !damage_installed);
     boot_mode=1;stats.active=1;stats.issued=1;boot_phase=3;ui_thread=GetCurrentThreadId();
     player_observer_enabled_tick=flight_installed=path_installed=1;path_options=1;boot_options=SOLVER_OPTION|1;
-    image[ATTENTION_ENTRY+187]^=1;assert(!attention_install(0,0));image[ATTENTION_ENTRY+187]^=1;
+    X4P(ATTENTION_ENTRY+187)[0]^=1;assert(!attention_install(0,0));X4P(ATTENTION_ENTRY+187)[0]^=1;
     test_tu_entered=CreateEventW(NULL,TRUE,FALSE,NULL);test_tu_release=CreateEventW(NULL,TRUE,FALSE,NULL);assert(test_tu_entered && test_tu_release);
     for(unsigned i=0;i<4;i++) {
         const thunk_unwind_recipe *u=&thunk_unwind_recipes[i];const thunk_recipe *r=thunk_recipe_at(u->offset);
-        unsigned char original[64];memcpy(original,image+r->entry,64);assert(test_tu_install(i));
+        unsigned char original[64];memcpy(original,X4P(r->entry),64);assert(test_tu_install(i));
         assert(thunk_unwind_bases[i]==(DWORD64)(uintptr_t)thunk);
-        unsigned char *p=image+r->entry+r->prefix_size;DWORD old,ignored;assert(VirtualProtect(p,64,PAGE_EXECUTE_READWRITE,&old));
+        unsigned char *p=X4P(r->entry)+r->prefix_size;DWORD old,ignored;assert(VirtualProtect(p,64,PAGE_EXECUTE_READWRITE,&old));
         unsigned extra=(i==0 || i==2)?40:0;
         if(extra) {const unsigned char sub[]={0x48,0x83,0xec,40};test_tu_bytes(&p,sub,4);}
         test_tu_mov_imm(&p,0,(uintptr_t)test_tu_pause_original);*p++=0xff;*p++=0xd0;
         if(extra) {const unsigned char add[]={0x48,0x83,0xc4,40};test_tu_bytes(&p,add,4);}
-        test_tu_epilogue(&p,i);assert(p<image+r->entry+64);assert(FlushInstructionCache(GetCurrentProcess(),image+r->entry,64));
+        test_tu_epilogue(&p,i);assert(p<X4P(r->entry)+64);assert(FlushInstructionCache(GetCurrentProcess(),X4P(r->entry),64));
         /* The private native stand-in changes preserved bytes beyond the jump.
          * Record its exact owned CAS word; the original restoration word stays
          * the real image's bytes. No production patch or guard is relaxed. */
-        if(i==0)memcpy(&params_patched_word,image+r->entry,16);
-        else if(i==1)memcpy(&attention_patched_word,image+r->entry,8);
-        else if(i==2)memcpy(&damage_patched_word,image+r->entry,8);
-        else memcpy(&solver_patched_word,image+r->entry,8);
+        if(i==0)memcpy(&params_patched_word,X4P(r->entry),16);
+        else if(i==1)memcpy(&attention_patched_word,X4P(r->entry),8);
+        else if(i==2)memcpy(&damage_patched_word,X4P(r->entry),8);
+        else memcpy(&solver_patched_word,X4P(r->entry),8);
         test_tu_which=i;test_tu_calls=0;ResetEvent(test_tu_entered);ResetEvent(test_tu_release);
         HANDLE worker=CreateThread(NULL,0,test_tu_worker,NULL,0,NULL);assert(worker);
         assert(WaitForSingleObject(test_tu_entered,5000)==WAIT_OBJECT_0);test_tu_restore(i);
         assert(thunk_unwind_prepare(u->offset) && !memcmp(frozen,thunk,4096));
         assert(SetEvent(test_tu_release));assert(WaitForSingleObject(worker,5000)==WAIT_OBJECT_0 && test_tu_calls==1);CloseHandle(worker);
-        memcpy(image+r->entry,original,64);assert(FlushInstructionCache(GetCurrentProcess(),image+r->entry,64));
-        assert(VirtualProtect(image+r->entry+r->prefix_size,64,old,&ignored));
+        memcpy(X4P(r->entry),original,64);assert(FlushInstructionCache(GetCurrentProcess(),X4P(r->entry),64));
+        assert(VirtualProtect(X4P(r->entry)+r->prefix_size,64,old,&ignored));
         test_tu_unwind_offsets(i);
     }
     assert(params_restored && attention_restored && damage_restored && solver_restored);

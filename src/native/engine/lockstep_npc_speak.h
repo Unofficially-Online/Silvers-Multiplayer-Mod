@@ -58,7 +58,7 @@ static void npc_speak_observe(npc_speak_fn original,void *self,uint64_t *rng,uin
     if(speaker->active_enqueue!=s->enqueue) speaker->active_valid=0;
     speaker->active_enqueue=s->enqueue;speaker->active_origin=s->origin;
     speaker->active_serial=request_serial;speaker->active_start_event=s->ordinal;speaker->ready_count=0;
-    if(!s->saved || !npc_speak_read(self,&s->a) || !read_local(image+0x6b60e48,&s->clock,8)) InterlockedIncrement64(&interrupt_failures);
+    if(!s->saved || !npc_speak_read(self,&s->a) || !read_local(X4P(0x6b60e48),&s->clock,8)) InterlockedIncrement64(&interrupt_failures);
     s->before=*rng;original(self);s->after=*rng;
     uint64_t after_entity;
     if(!npc_speak_read(self,&s->b) || !read_local((unsigned char*)self+8,&after_entity,8) || after_entity!=entity)
@@ -70,12 +70,12 @@ static void npc_speak_observe(npc_speak_fn original,void *self,uint64_t *rng,uin
 }
 static void npc_speak_run(void *self) {
     uintptr_t ret=(uintptr_t)__builtin_return_address(0),base=(uintptr_t)image;
-    npc_speak_observe((npc_speak_fn)(thunk+1152),self,interrupt_rng(),ret>=base && ret<base+0x6fa9000?ret-base:0);
+    npc_speak_observe((npc_speak_fn)(thunk+1152),self,interrupt_rng(),ret>=base && ret<X4B(base,0x6fa9000)?X4RB(base,ret):0);
 }
 static int npc_speak_swap(uint64_t expected,uint64_t value) {
-    DWORD old,ignored;if(!VirtualProtect(image+NPC_SPEAK_ENTRY,8,PAGE_EXECUTE_READWRITE,&old)) return 0;
-    uint64_t actual=(uint64_t)InterlockedCompareExchange64((volatile LONG64*)(image+NPC_SPEAK_ENTRY),(LONG64)value,(LONG64)expected);
-    VirtualProtect(image+NPC_SPEAK_ENTRY,8,old,&ignored);FlushInstructionCache(GetCurrentProcess(),image+NPC_SPEAK_ENTRY,8);return actual==expected;
+    DWORD old,ignored;if(!VirtualProtect(X4P(NPC_SPEAK_ENTRY),8,PAGE_EXECUTE_READWRITE,&old)) return 0;
+    uint64_t actual=(uint64_t)InterlockedCompareExchange64((volatile LONG64*)(X4P(NPC_SPEAK_ENTRY)),(LONG64)value,(LONG64)expected);
+    VirtualProtect(X4P(NPC_SPEAK_ENTRY),8,old,&ignored);FlushInstructionCache(GetCurrentProcess(),X4P(NPC_SPEAK_ENTRY),8);return actual==expected;
 }
 static int npc_speak_restore(void) {
     if(!npc_speak_installed) return 1;
@@ -83,12 +83,12 @@ static int npc_speak_restore(void) {
     if(npc_speak_restored) npc_speak_installed=0;return npc_speak_restored;
 }
 static int npc_speak_install(void) {
-    if(!world_identity_installed || !hash_ok(image+NPC_SPEAK_ENTRY,1755,"b12df7d08158c17fb56d9d31c4605e65ab7c5de1a677b92c103adec1575ba457") ||
-       !hash_ok(image+0x563d30,1555,"8567c0d7897abe3c839a6485e88f7330b1061d635d422a50ce9d8fce0c0ee576")) return 0;
-    intptr_t distance=(intptr_t)(thunk+1184)-(intptr_t)(image+NPC_SPEAK_ENTRY+5);
+    if(!world_identity_installed || !hash_ok(X4P(NPC_SPEAK_ENTRY),1755,"b12df7d08158c17fb56d9d31c4605e65ab7c5de1a677b92c103adec1575ba457") ||
+       !hash_ok(X4P(0x563d30),1555,"8567c0d7897abe3c839a6485e88f7330b1061d635d422a50ce9d8fce0c0ee576")) return 0;
+    intptr_t distance=(intptr_t)(thunk+1184)-(intptr_t)(X4P(NPC_SPEAK_ENTRY)+5);
     if(distance<INT32_MIN || distance>INT32_MAX) return 0;
     if(!thunk_slot_ready(1152)) return 0;
-    memcpy(&npc_speak_original_word,image+NPC_SPEAK_ENTRY,8);npc_speak_patched_word=npc_speak_original_word;
+    memcpy(&npc_speak_original_word,X4P(NPC_SPEAK_ENTRY),8);npc_speak_patched_word=npc_speak_original_word;
     unsigned char *patch=(unsigned char*)&npc_speak_patched_word;patch[0]=0xe9;int32_t rel=(int32_t)distance;memcpy(patch+1,&rel,4);patch[5]=patch[6]=0x90;
     if(!npc_speak_swap(npc_speak_original_word,npc_speak_patched_word)) return 0;
     npc_speak_installed=1;return 1;

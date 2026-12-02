@@ -86,7 +86,7 @@ static unsigned corient_body(const unsigned char *body,uint64_t *key,unsigned ch
         if(k) {*key=k;return 0;}
         void *vt=NULL;read_local(owner,&vt,8);
         InterlockedExchange64(&corient_last_owner,(LONG64)runtime);
-        InterlockedExchange64(&corient_last_vtable,(LONG64)((uintptr_t)vt>=(uintptr_t)image?(uintptr_t)vt-(uintptr_t)image:0));
+        InterlockedExchange64(&corient_last_vtable,(LONG64)((uintptr_t)vt>=(uintptr_t)image?X4R((uintptr_t)vt):0));
         *key=runtime;return 1;
     }
     if(body) read_local(body+0x70,&id,4);
@@ -160,11 +160,11 @@ static size_t corient_write_stub(unsigned char *stub,unsigned char *at,const cor
     memcpy(p,restore,sizeof(restore));p+=sizeof(restore);
     memcpy(p,s->post,s->post_n);p+=s->post_n;
     if(s->taken) {
-        int64_t d=(int64_t)(intptr_t)(base+s->taken)-(int64_t)(intptr_t)(at+(p-stub)+6);
+        int64_t d=(int64_t)(intptr_t)(X4B(base,s->taken))-(int64_t)(intptr_t)(at+(p-stub)+6);
         if(d<INT32_MIN || d>INT32_MAX) return 0;
         int32_t r=(int32_t)d;*p++=0x0f;*p++=0x83;memcpy(p,&r,4);p+=4;            /* jae taken */
     }
-    int64_t d=(int64_t)(intptr_t)(base+s->resume)-(int64_t)(intptr_t)(at+(p-stub)+5);
+    int64_t d=(int64_t)(intptr_t)(X4B(base,s->resume))-(int64_t)(intptr_t)(at+(p-stub)+5);
     if(d<INT32_MIN || d>INT32_MAX) return 0;
     {int32_t r=(int32_t)d;*p++=0xe9;memcpy(p,&r,4);p+=4;}                          /* jmp resume */
     return (size_t)(p-stub)<=CORIENT_STUB?(size_t)(p-stub):0;
@@ -181,11 +181,11 @@ static int corient_unwind(unsigned char *page) {
     return 1;
 }
 static int32_t corient_rel(unsigned i) {
-    return (int32_t)((intptr_t)(corient_page+CORIENT_STUB*i)-(intptr_t)(image+corient_sites[i].rva+5));
+    return (int32_t)((intptr_t)(corient_page+CORIENT_STUB*i)-(intptr_t)(X4P(corient_sites[i].rva)+5));
 }
 /* 0 original, 1 ours, -1 anything else. */
 static int corient_state_of(unsigned i) {
-    unsigned char now[5];if(!read_local(image+corient_sites[i].rva,now,5)) return -1;
+    unsigned char now[5];if(!read_local(X4P(corient_sites[i].rva),now,5)) return -1;
     if(!memcmp(now,corient_sites[i].orig,5)) return 0;
     if(corient_page && now[0]==0xe9) {int32_t d;memcpy(&d,now+1,4);if(d==corient_rel(i)) return 1;}
     return -1;
@@ -194,21 +194,21 @@ static int corient_pins(void) {
     for(unsigned i=0;i<CORIENT_SITES;i++) {
         const corient_site *s=&corient_sites[i];unsigned char copy[0x80];
         if(corient_state_of(i)<0 || s->pin_size>sizeof(copy) || s->rva<s->pin || s->rva+5>s->pin+s->pin_size ||
-           !read_local(image+s->pin,copy,s->pin_size)) return 0;
+           !read_local(X4P(s->pin),copy,s->pin_size)) return 0;
         memcpy(copy+(s->rva-s->pin),s->orig,5);
         if(!hash_ok(copy,s->pin_size,s->pin_sha)) return 0;
     }
     return 1;
 }
 static unsigned char *corient_alloc_page(void) {
-    const uintptr_t at=(uintptr_t)(image+0x13e0000u)&~(uintptr_t)65535;
+    const uintptr_t at=(uintptr_t)(X4P(0x13e0000u))&~(uintptr_t)65535;
     for(uintptr_t distance=65536;distance<0x70000000;distance+=65536)
         for(int sign=-1;sign<=1;sign+=2) {
             unsigned char *p=VirtualAlloc((void *)(sign<0?at-distance:at+distance),CORIENT_PAGE,MEM_RESERVE|MEM_COMMIT,PAGE_READWRITE);
             if(!p) continue;
             int ok=1;
             for(unsigned i=0;i<CORIENT_SITES && ok;i++) {
-                const intptr_t lo=(intptr_t)p-(intptr_t)(image+corient_sites[i].rva+5),hi=(intptr_t)(p+CORIENT_PAGE)-(intptr_t)(image+corient_sites[i].rva);
+                const intptr_t lo=(intptr_t)p-(intptr_t)(X4P(corient_sites[i].rva)+5),hi=(intptr_t)(p+CORIENT_PAGE)-(intptr_t)(X4P(corient_sites[i].rva));
                 ok=lo>INT32_MIN+0x1000 && hi<INT32_MAX-0x1000;
             }
             if(ok) return p;
@@ -220,7 +220,7 @@ static void corient_restore(void) {
     if(!corient_installed) return;
     for(unsigned i=0;i<CORIENT_SITES;i++) {
         if(!((corient_done>>i)&1u) || corient_state_of(i)!=1) continue;
-        unsigned char now[5];memcpy(now,image+corient_sites[i].rva,5);
+        unsigned char now[5];memcpy(now,X4P(corient_sites[i].rva),5);
         if(view_cas_bytes(corient_sites[i].rva,now,corient_sites[i].orig,5)) corient_done&=~(1u<<i);
     }
     if(!corient_done) {corient_installed=0;corient_restored=1;}

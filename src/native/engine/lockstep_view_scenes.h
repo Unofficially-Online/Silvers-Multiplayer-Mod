@@ -128,14 +128,14 @@ static unsigned vsc_extra_count(void) {const unsigned n=pilot_slot_count>4u?pilo
 static void *vsc_new_scene(void) {
     void *self=rid_allocate(0x50);if(!self) return NULL;
     vsc_name_t name;memset(&name,0,sizeof(name));memcpy(name.text,"Cutscene",8);name.size=8;name.capacity=15;
-    return (vsc_ctor_native?vsc_ctor_native:(vsc_ctor_fn)(void *)(image+VSC_CTOR))(self,&name,0,VSC_BODIES,VSC_BODIES,VSC_BODIES);
+    return (vsc_ctor_native?vsc_ctor_native:(vsc_ctor_fn)(void *)(X4P(VSC_CTOR)))(self,&name,0,VSC_BODIES,VSC_BODIES,VSC_BODIES);
 }
 static int vsc_create(void) {
-    void *b=NULL;if(!read_local(image+VSC_SCENE_B,&b,8) || !b) return 0;
+    void *b=NULL;if(!read_local(X4P(VSC_SCENE_B),&b,8) || !b) return 0;
     void *made[VSC_EXTRA];const unsigned n=vsc_extra_count();
     for(unsigned i=0;i<n;i++) if(!(made[i]=vsc_new_scene())) return 0;
     memset(vsc_entries,0,sizeof(vsc_entries));vsc_entries[0].scene=b;vsc_view_forget();
-    memset(&vsc_a,0,sizeof(vsc_a));read_local(image+VSC_SCENE_A,&vsc_a.scene,8);
+    memset(&vsc_a,0,sizeof(vsc_a));read_local(X4P(VSC_SCENE_A),&vsc_a.scene,8);
     for(unsigned i=0;i<n;i++) {vsc_entries[1+i].scene=made[i];vsc_extra[i]=made[i];}
     vsc_created=1;return 1;
 }
@@ -223,7 +223,7 @@ static void vsc_anchor(vsc_entry_t *e) {
     /* As 0x97e4xx holds the zone across the call; the scene takes its own reference, so this one is never the last. */
     volatile LONG *state=(volatile LONG *)(zone+0x44),*count=(volatile LONG *)(zone+0x40);
     InterlockedCompareExchange(state,2,1);InterlockedIncrement(count);
-    void *held=zone;(vsc_anchor_native?vsc_anchor_native:(vsc_anchor_fn)(void *)(image+VSC_ANCHOR))(scene,&held,rebase);
+    void *held=zone;(vsc_anchor_native?vsc_anchor_native:(vsc_anchor_fn)(void *)(X4P(VSC_ANCHOR)))(scene,&held,rebase);
     if(!InterlockedDecrement(count)) rc_fail("scene_anchor_ref");
     ++vsc_moves;vsc_rebases+=rebase;
 }
@@ -280,7 +280,7 @@ static void vsc_before_refresh(uint64_t tick) {
  * sector than A's anchor and another latched view point is still in that sector, whose bodies are in A (the table
  * does not hold it), A is pinned to it instead of going along. Everything else is X4's call. */
 static void vsc_anchor_call(void *scene,void **zone,unsigned char rebase) {
-    const vsc_anchor_fn native=vsc_anchor_native?vsc_anchor_native:(vsc_anchor_fn)(void *)(image+VSC_ANCHOR);
+    const vsc_anchor_fn native=vsc_anchor_native?vsc_anchor_native:(vsc_anchor_fn)(void *)(X4P(VSC_ANCHOR));
     InterlockedIncrement64(&rc_stub_calls[RC_VIEW_ANCHOR_CALL]);
     if(InterlockedCompareExchange(&vsc_active,0,0) && vsc_a.scene && scene==vsc_a.scene && zone && *zone) {
         if(vsc_a.sector) {++vsc_anchor_skips;return;}
@@ -320,35 +320,35 @@ static void *vsc_answer(void *zone,vsc_zone_fn native) {
     if(scene && pinned && scene==vsc_a.scene) return sector?vsc_lazy_scene(sector):NULL;
     return scene;
 }
-static void *vsc_zone_scene(void *zone) {return vsc_answer(zone,vsc_zone_native?vsc_zone_native:(vsc_zone_fn)(void *)(image+VSC_ZONE));}
-static void *vsc_highway_scene(void *zone) {return vsc_answer(zone,vsc_highway_native?vsc_highway_native:(vsc_zone_fn)(void *)(image+VSC_HIGHWAY));}
+static void *vsc_zone_scene(void *zone) {return vsc_answer(zone,vsc_zone_native?vsc_zone_native:(vsc_zone_fn)(void *)(X4P(VSC_ZONE)));}
+static void *vsc_highway_scene(void *zone) {return vsc_answer(zone,vsc_highway_native?vsc_highway_native:(vsc_zone_fn)(void *)(X4P(VSC_HIGHWAY)));}
 /* UniverseFrameUpdate's step of B, then C, D (E..). */
 static void vsc_step(void *scene,double time) {
-    const vsc_step_fn step=vsc_step_native?vsc_step_native:(vsc_step_fn)(void *)(image+VSC_STEP);
+    const vsc_step_fn step=vsc_step_native?vsc_step_native:(vsc_step_fn)(void *)(X4P(VSC_STEP));
     InterlockedIncrement64(&rc_stub_calls[RC_VIEW_STEP_CALL]);
     step(scene,time);
     if(!InterlockedCompareExchange(&vsc_active,0,0)) return;
     for(unsigned i=0;i<VSC_EXTRA;i++) if(vsc_extra[i]) {step(vsc_extra[i],time);++vsc_steps;}
 }
 static int vsc_swap(unsigned slot,void *expected,void *value) {
-    DWORD old,ignored;if(!VirtualProtect(image+slot,8,PAGE_READWRITE,&old)) return 0;
-    void *actual=InterlockedCompareExchangePointer((void *volatile *)(image+slot),value,expected);
-    VirtualProtect(image+slot,8,old,&ignored);return actual==expected;
+    DWORD old,ignored;if(!VirtualProtect(X4P(slot),8,PAGE_READWRITE,&old)) return 0;
+    void *actual=InterlockedCompareExchangePointer((void *volatile *)(X4P(slot)),value,expected);
+    VirtualProtect(X4P(slot),8,old,&ignored);return actual==expected;
 }
 static int vsc_slots_native(void) {
-    return *(void *volatile *)(image+VSC_ZONE_SLOT)==(void *)(image+VSC_ZONE) && *(void *volatile *)(image+VSC_HIGHWAY_SLOT)==(void *)(image+VSC_HIGHWAY);
+    return *(void *volatile *)(X4P(VSC_ZONE_SLOT))==(void *)(X4P(VSC_ZONE)) && *(void *volatile *)(X4P(VSC_HIGHWAY_SLOT))==(void *)(X4P(VSC_HIGHWAY));
 }
 static int vsc_install(void) {
-    if(!vsc_swap(VSC_ZONE_SLOT,image+VSC_ZONE,(void *)vsc_zone_scene)) return 0;
-    if(!vsc_swap(VSC_HIGHWAY_SLOT,image+VSC_HIGHWAY,(void *)vsc_highway_scene)) {vsc_swap(VSC_ZONE_SLOT,(void *)vsc_zone_scene,image+VSC_ZONE);return 0;}
+    if(!vsc_swap(VSC_ZONE_SLOT,X4P(VSC_ZONE),(void *)vsc_zone_scene)) return 0;
+    if(!vsc_swap(VSC_HIGHWAY_SLOT,X4P(VSC_HIGHWAY),(void *)vsc_highway_scene)) {vsc_swap(VSC_ZONE_SLOT,(void *)vsc_zone_scene,X4P(VSC_ZONE));return 0;}
     vsc_installed=1;return 1;
 }
 static int vsc_owned(void) {
-    return !vsc_installed || (*(void *volatile *)(image+VSC_ZONE_SLOT)==(void *)vsc_zone_scene && *(void *volatile *)(image+VSC_HIGHWAY_SLOT)==(void *)vsc_highway_scene);
+    return !vsc_installed || (*(void *volatile *)(X4P(VSC_ZONE_SLOT))==(void *)vsc_zone_scene && *(void *volatile *)(X4P(VSC_HIGHWAY_SLOT))==(void *)vsc_highway_scene);
 }
 static int vsc_remove(void) {
     if(!vsc_installed) return 1;
-    const int zone=vsc_swap(VSC_ZONE_SLOT,(void *)vsc_zone_scene,image+VSC_ZONE),highway=vsc_swap(VSC_HIGHWAY_SLOT,(void *)vsc_highway_scene,image+VSC_HIGHWAY);
+    const int zone=vsc_swap(VSC_ZONE_SLOT,(void *)vsc_zone_scene,X4P(VSC_ZONE)),highway=vsc_swap(VSC_HIGHWAY_SLOT,(void *)vsc_highway_scene,X4P(VSC_HIGHWAY));
     if(zone && highway) vsc_installed=0;
     return zone && highway;
 }

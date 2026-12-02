@@ -11,7 +11,7 @@ static unsigned char test_ww_original(void *self,void *exec,void *value) {
     return test_ww_mode==4?0xa5:1;
 }
 static DWORD WINAPI test_ww_worker(void *unused) {
-    (void)unused;assert(world_wait_observe(test_ww_original,test_ww_self,test_ww_exec,test_ww_value,(uintptr_t)(image+WORLD_WAIT_CALLER),test_ww_tls)==1);return 0;
+    (void)unused;assert(world_wait_observe(test_ww_original,test_ww_self,test_ww_exec,test_ww_value,(uintptr_t)(X4P(WORLD_WAIT_CALLER)),test_ww_tls)==1);return 0;
 }
 static void test_ww_copy_rva(unsigned char *bytes,size_t size,unsigned rva,void *out,size_t count) {
     IMAGE_DOS_HEADER *dos=(void*)bytes;assert(dos->e_magic==IMAGE_DOS_SIGNATURE && dos->e_lfanew>0);
@@ -19,8 +19,8 @@ static void test_ww_copy_rva(unsigned char *bytes,size_t size,unsigned rva,void 
     assert(nt->Signature==IMAGE_NT_SIGNATURE);IMAGE_SECTION_HEADER *sections=IMAGE_FIRST_SECTION(nt);
     assert((unsigned char*)(sections+nt->FileHeader.NumberOfSections)<=bytes+size);
     for(unsigned j=0;j<nt->FileHeader.NumberOfSections;j++) {
-        IMAGE_SECTION_HEADER *s=&sections[j];if(rva<s->VirtualAddress || rva-s->VirtualAddress+count>s->SizeOfRawData) continue;
-        size_t offset=s->PointerToRawData+rva-s->VirtualAddress;assert(offset+count<=size);memcpy(out,bytes+offset,count);return;
+        IMAGE_SECTION_HEADER *s=&sections[j];if(x4_rva(rva)<s->VirtualAddress || x4_rva(rva)-s->VirtualAddress+count>s->SizeOfRawData) continue;
+        size_t offset=s->PointerToRawData+x4_rva(rva)-s->VirtualAddress;assert(offset+count<=size);memcpy(out,bytes+offset,count);return;
     }
     assert(!"missing actual-image RVA");
 }
@@ -33,16 +33,16 @@ static void test_ww_image(unsigned char prefix[8]) {
     image=VirtualAlloc(NULL,0x6fa9000,MEM_COMMIT|MEM_RESERVE,PAGE_READWRITE);assert(image);dt_installed=0;
     const unsigned phase_rvas[]={TICK_RVA,0xac2a50,0xac2c70,0x9ee7a0,0x14b8dc0,0x14b8e20};
     const unsigned phase_sizes[]={2127,522,446,9772,89,101};
-    for(unsigned i=0;i<6;i++) test_ww_copy_rva(bytes,(size_t)size,phase_rvas[i],image+phase_rvas[i],phase_sizes[i]);
+    for(unsigned i=0;i<6;i++) test_ww_copy_rva(bytes,(size_t)size,phase_rvas[i],X4P(phase_rvas[i]),phase_sizes[i]);
     for(unsigned i=0;i<sizeof(world_wait_pin_list)/sizeof(world_wait_pin_list[0]);i++) {
-        const world_wait_pin *p=&world_wait_pin_list[i];test_ww_copy_rva(bytes,(size_t)size,p->rva,image+p->rva,p->size);
+        const world_wait_pin *p=&world_wait_pin_list[i];test_ww_copy_rva(bytes,(size_t)size,p->rva,X4P(p->rva),p->size);
     }
     uint64_t vtable[6];test_ww_copy_rva(bytes,(size_t)size,WORLD_WAIT_VTABLE,vtable,sizeof(vtable));
-    assert(vtable[1]==0x140000000ULL+0x1062a50 && vtable[5]==0x140000000ULL+WORLD_WAIT_ENTRY);
-    *(void**)(image+WORLD_WAIT_VTABLE+8)=image+0x1062a50;*(void**)(image+WORLD_WAIT_VTABLE+0x28)=image+WORLD_WAIT_ENTRY;
-    assert(world_wait_pins());memcpy(prefix,image+WORLD_WAIT_ENTRY,8);
+    assert(vtable[1]==0x140000000ULL+x4_rva(0x1062a50) && vtable[5]==0x140000000ULL+x4_rva(WORLD_WAIT_ENTRY));
+    *(void**)(X4P(WORLD_WAIT_VTABLE)+8)=X4P(0x1062a50);*(void**)(X4P(WORLD_WAIT_VTABLE)+0x28)=X4P(WORLD_WAIT_ENTRY);
+    assert(world_wait_pins());memcpy(prefix,X4P(WORLD_WAIT_ENTRY),8);
     for(unsigned i=0;i<sizeof(world_wait_pin_list)/sizeof(world_wait_pin_list[0]);i++) {
-        const world_wait_pin *p=&world_wait_pin_list[i];image[p->rva+p->size-1]^=1;assert(!world_wait_pins());image[p->rva+p->size-1]^=1;
+        const world_wait_pin *p=&world_wait_pin_list[i];X4P(p->rva+p->size-1)[0]^=1;assert(!world_wait_pins());X4P(p->rva+p->size-1)[0]^=1;
     }
     VirtualFree(image,0,MEM_RELEASE);image=saved_image;dt_installed=saved_dt;free(bytes);
     puts("world Wait full image pins and exact import/vtable/entry verified");
@@ -120,13 +120,13 @@ static void test_world_wait(void) {
     assert(world_wait_parse(manifest,strlen(manifest),parsed,&count));
     unsigned char self[0xe0]={0},exec[0xc0]={0},context[0x210]={0},entity[0x10]={0},script[0x60]={0},tls[0x320]={0},table[0x134]={0};
     uintptr_t nodes[2]={(uintptr_t)self,0},program[2]={(uintptr_t)nodes,(uintptr_t)(nodes+1)};
-    *(void**)self=image+WORLD_WAIT_VTABLE;*(unsigned*)(self+0x80)=2;*(unsigned*)(self+0x84)=1;*(unsigned*)(self+0x88)=1;
+    *(void**)self=X4P(WORLD_WAIT_VTABLE);*(unsigned*)(self+0x80)=2;*(unsigned*)(self+0x84)=1;*(unsigned*)(self+0x88)=1;
     *(unsigned*)(self+0x90)=8;*(double*)(self+0x98)=0.1;*(unsigned*)(self+0xa0)=8;*(double*)(self+0xa8)=0.5;
     *(void**)(exec+0x10)=program;*(uint64_t*)(exec+0x18)=17;*(uint64_t*)(exec+0x28)=parsed[0].time;exec[0x30]=1;
     *(unsigned*)(exec+0x38)=0x66;*(void**)(exec+0x40)=context+0xa8;
-    *(void**)context=image+0x2c6a270;*(uint64_t*)(context+8)=7;*(void**)(context+0x120)=entity;*(void**)(context+0xd8)=script;*(uint64_t*)(entity+8)=0x9999;
+    *(void**)context=X4P(0x2c6a270);*(uint64_t*)(context+8)=7;*(void**)(context+0x120)=entity;*(void**)(context+0xd8)=script;*(uint64_t*)(entity+8)=0x9999;
     memcpy(script+0x10,"move.idle",9);*(uint64_t*)(script+0x20)=9;*(uint64_t*)(script+0x28)=15;*(unsigned*)(script+0x58)=4;
-    *(void**)(image+TABLE_RVA)=table;*(unsigned*)(tls+0x314)=1;
+    *(void**)(X4P(TABLE_RVA))=table;*(unsigned*)(tls+0x314)=1;
     world_identities=VirtualAlloc(NULL,sizeof(*world_identities)*WORLD_IDENTITY_CAPACITY,MEM_COMMIT|MEM_RESERVE,PAGE_READWRITE);assert(world_identities);
     assert(world_identity_record(0x9999,0x99));world_wait_selected[0]=parsed[0];world_wait_selected_count=1;
     test_ww_self=self;test_ww_exec=exec;test_ww_value=exec+0x38;test_ww_tls=tls;test_ww_calls=0;test_ww_mode=0;
@@ -134,7 +134,7 @@ static void test_world_wait(void) {
     stats.active=1;stats.issued=0;boot_mode=1;boot_phase=2;boot_started=GetTickCount64();ui_thread=GetCurrentThreadId();
     world_wait_enabled=1;world_wait_restoring=0;
     assert(world_wait_observe(test_ww_original,self,exec,exec+0x38,0,tls)==1 && test_ww_calls==2 && world_wait_foreign_calls==1 && !world_wait_count);
-    uintptr_t caller=(uintptr_t)(image+WORLD_WAIT_CALLER);
+    uintptr_t caller=(uintptr_t)(X4P(WORLD_WAIT_CALLER));
     assert(world_wait_observe(test_ww_original,self,exec,exec+0x38,caller,tls)==1 && test_ww_calls==3);
     assert(world_wait_ready()==1 && !world_wait_events[0].errors && world_wait_events[0].rng_after==world_wait_events[0].rng_before+7);
     assert(world_wait_events[0].due_after==*(uint64_t*)(context+0x190) && world_wait_events[0].before.slot==0 && !world_wait_events[0].index_status);
@@ -181,8 +181,8 @@ static void test_world_wait(void) {
     unsigned char *abi=VirtualAlloc(NULL,4096,MEM_RESERVE|MEM_COMMIT,PAGE_READWRITE);assert(abi);
     test_ww_prepare_nonvolatiles(abi);const unsigned char bad_callee[]={0x31,0xdb,0xb0,0xa5,0xc3};memcpy(abi+128,bad_callee,sizeof(bad_callee));
     assert(VirtualProtect(abi,4096,PAGE_EXECUTE_READ,&old));FlushInstructionCache(GetCurrentProcess(),abi,4096);
-    assert(VirtualProtect(image+WORLD_WAIT_ENTRY,4096,PAGE_EXECUTE_READWRITE,&old));
-    unsigned char *entry=image+WORLD_WAIT_ENTRY;memcpy(entry,prefix,5);entry[5]=0xff;entry[6]=0x25;memset(entry+7,0,4);
+    assert(VirtualProtect(X4P(WORLD_WAIT_ENTRY),4096,PAGE_EXECUTE_READWRITE,&old));
+    unsigned char *entry=X4P(WORLD_WAIT_ENTRY);memcpy(entry,prefix,5);entry[5]=0xff;entry[6]=0x25;memset(entry+7,0,4);
     void *continuation=(void*)test_ww_original;memcpy(entry+11,&continuation,8);
     assert(!memcmp(thunk+2752,prefix,5) && world_wait_thunk_matches());
     /* Byte corruption is tested on another unpublished page, never by

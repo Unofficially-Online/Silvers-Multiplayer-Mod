@@ -412,7 +412,7 @@ static uint64_t st_fm_call(unsigned site,unsigned which,void *native,void *forma
     if(read_local((const void*)(uintptr_t)begin,&leader,8) && leader) st_agent_watched(leader,&leader_key);
     memcpy(e+12,&leader_key,8);
     if(!read_local(f+ST_FM_SHAPE,&shape,8) || !shape || !read_local(shape,&vtable,8)) vtable=NULL;
-    e[14]=vtable?(uint32_t)((uintptr_t)vtable-(uintptr_t)image):0xffffffffu;
+    e[14]=vtable?(uint32_t)(X4R((uintptr_t)vtable)):0xffffffffu;
     st_fm_bank(leader,bank,0,e+16,0x40);
     if(!shape || !read_local(shape,e+32,0x80)) memset(e+32,0xff,0x80);
     if(!out || !read_local(out,e+80,0x40)) memset(e+80,0xff,0x40);
@@ -519,7 +519,7 @@ static void st_pt_levels(uint32_t *out,const unsigned char *object) {
     for(unsigned level=0;level<ST_PT_LEVELS && object;level++) {
         uint32_t *l=out+level*ST_PT_LEVEL_WORDS;const unsigned char *parent=NULL;uintptr_t vtable=0;
         uint64_t k=st_object_key(object);memcpy(l,&k,8);
-        if(read_local(object,&vtable,8)) l[3]=(uint32_t)(vtable-(uintptr_t)image);
+        if(read_local(object,&vtable,8)) l[3]=(uint32_t)(X4R(vtable));
         if(!read_local(object+ST_OBJ_PARENT,&parent,8) || !parent) break;
         struct {float m[16];} __attribute__((aligned(16))) local;memcpy(local.m,identity,sizeof(identity));
         ((st_hier_fn)(void*)ST_HIER)((void*)object,local.m,(void*)parent,0);
@@ -611,10 +611,10 @@ static float st_hw_banking_call(unsigned site,void *native,void *hw,float t) {
 }
 /* With the chain, after SetTarget's slot: the Highway's slot must hold its map (and on Windows its bytes their pin). */
 static int st_hw_arm(void) {
-    void *now=*(void *volatile*)(image+ST_HW_SLOT);
-    if(now!=(void*)(image+ST_HW_FN)) return 0;
+    void *now=*(void *volatile*)(X4P(ST_HW_SLOT));
+    if(now!=(void*)(X4P(ST_HW_FN))) return 0;
 #ifdef ST_HW_SHA
-    if(!hash_ok(image+ST_HW_FN,ST_HW_SIZE,ST_HW_SHA)) return 0;
+    if(!hash_ok(X4P(ST_HW_FN),ST_HW_SIZE,ST_HW_SHA)) return 0;
 #endif
     if(!st_hw_swap(now,(void*)st_hw_transform)) return 0;
     st_hw_native=now;st_hw_installed=1;return 1;
@@ -754,7 +754,7 @@ static void st_sp_levels(uint32_t *out,const unsigned char *object,unsigned leve
     for(unsigned level=0;level<levels && object;level++) {
         uint32_t *l=out+level*ST_PT_LEVEL_WORDS;const unsigned char *parent=NULL;uintptr_t vtable=0;
         uint64_t k=st_object_key(object);memcpy(l,&k,8);
-        if(read_local(object,&vtable,8)) l[3]=(uint32_t)(vtable-(uintptr_t)image);
+        if(read_local(object,&vtable,8)) l[3]=(uint32_t)(X4R(vtable));
         if(!read_local(object+ST_OBJ_PARENT,&parent,8) || !parent) break;
         struct {float m[16];} __attribute__((aligned(16))) local;memcpy(local.m,identity,sizeof(identity));
         ((st_hier_fn)(void*)ST_HIER)((void*)object,local.m,(void*)parent,0);
@@ -795,7 +795,7 @@ static int st_sp_cap_begin(st_sp_cap_ctx *c,const uintptr_t *returns,unsigned n,
     if(InterlockedCompareExchange64(&st_sp_cap_open,1,0)!=0) {c->w=-1;return 0;}
     uint32_t *e=st_sp_cap_buf;memset(e,0,sizeof(st_sp_cap_buf));
     e[0]=ST_SP_CAP_TAG;e[1]=(uint32_t)stats.issued;e[2]=0;e[3]=gate;memcpy(e+4,&key,8);e[9]=ST_SP_LAYOUT;
-    e[10]=(uint32_t)InterlockedIncrement64(&st_sp_sequence);e[11]=(uint32_t)(caller-(uintptr_t)image);
+    e[10]=(uint32_t)InterlockedIncrement64(&st_sp_sequence);e[11]=(uint32_t)(X4R(caller));
     if(!p || !read_local(p,e+12,16)) memset(e+12,0xff,16);
     if(!dir || !read_local(dir,e+20,16)) memset(e+20,0xff,16);
     if(!move || !read_local(move,e+24,16)) memset(e+24,0xff,16);
@@ -832,7 +832,7 @@ static void st_settarget(void *model,const void *mat,void *a3,void *a4) {
     }
     uint32_t e[ST_SG_WORDS];memset(e,0,sizeof(e));
     e[0]=ST_SG_TAG;e[1]=(uint32_t)tick;
-    e[2]=caller>=(uintptr_t)image && caller-(uintptr_t)image<0x10000000u?(uint32_t)(caller-(uintptr_t)image):0xffffffffu;
+    e[2]=caller>=(uintptr_t)image && X4R(caller)<0x10000000u?(uint32_t)(X4R(caller)):0xffffffffu;
     e[3]=GetCurrentThreadId()==ui_thread?0:1;
     uint32_t bank=0xffffffffu;if(!read_local(ST_BANK_READ,&bank,4)) bank=0xffffffffu;
     e[4]=bank;memcpy(e+6,&key,8);
@@ -854,10 +854,10 @@ static void st_settarget(void *model,const void *mat,void *a3,void *a4) {
 /* With the chain, after its sites and before the step's entry: the slot must hold SetTarget (and on Windows its bytes
  * their pin). */
 static int st_sg_arm(void) {
-    void *now=*(void *volatile*)(image+ST_SG_SLOT);
-    if(now!=(void*)(image+ST_SG_FN)) return 0;
+    void *now=*(void *volatile*)(X4P(ST_SG_SLOT));
+    if(now!=(void*)(X4P(ST_SG_FN))) return 0;
 #ifdef ST_SG_SHA
-    if(!hash_ok(image+ST_SG_FN,ST_SG_SIZE,ST_SG_SHA)) return 0;
+    if(!hash_ok(X4P(ST_SG_FN),ST_SG_SIZE,ST_SG_SHA)) return 0;
 #endif
     if(!st_sg_swap(now,(void*)st_settarget)) return 0;
     st_sg_native=now;st_sg_installed=1;return 1;
@@ -912,8 +912,8 @@ static int st_arm(uint64_t ticks) {
     if(st_installed) return stats.active && ticks==st_ticks;
     if(!ticks || ticks>ST_TICKS_MAX || !st_id_count || !stats.active || (boot_mode && boot_phase) || stats.issued ||
        GetCurrentThreadId()!=ui_thread || !world_identity_installed) {st_stage="refused";return 0;}
-    void *entry=*(void *volatile*)(image+ST_SLOT);
-    if(entry!=(void*)(image+ST_STEP)) {st_stage="entry";return 0;}
+    void *entry=*(void *volatile*)(X4P(ST_SLOT));
+    if(entry!=(void*)(X4P(ST_STEP))) {st_stage="entry";return 0;}
     if(!st_ring && !(st_ring=calloc(ST_RECORDS,sizeof(st_record_t)))) {st_stage="memory";return 0;}
     st_native=entry;st_ticks=ticks;st_from=ticks>ST_TICKS_DIRECT?ticks-ST_WINDOW_TICKS+1:1;st_records=st_calls=st_watched_calls=st_dropped=0;
     memset(st_ordinal_tick,0,sizeof(st_ordinal_tick));memset((void*)st_fm,0,sizeof(st_fm));st_fm_kept=st_pt_kept=st_pt_conversions=st_pt_no_slot=st_sg_calls=st_sg_kept=0;

@@ -62,7 +62,7 @@ static uint64_t world_find_step(uint64_t value) {value=value*0x5851f42d4c957f2dU
 static int world_find_registry(world_values_reader read,uint64_t id,uintptr_t expected,world_find_identity *out) {
     uintptr_t map=0,bank=0,group=0,object=0;unsigned flags=0,generation=0;
     uint64_t low=id&0x3ffffULL;if(!low) return 0;uint64_t slot=low-1,bank_index=slot>>15;slot&=0x7fff;
-    if(bank_index>=8||!read(image+0x6cf1750,&map,8)||!map||map>UINTPTR_MAX-0x98||
+    if(bank_index>=8||!read(X4P(0x6cf1750),&map,8)||!map||map>UINTPTR_MAX-0x98||
        !read((void*)(map+0x58+bank_index*8),&bank,8)||!bank||bank>UINTPTR_MAX-((slot/3)*32+32)) return 0;
     group=bank+(slot/3)*32;unsigned part=(unsigned)(slot%3);
     if(!read((void*)(group+part*8),&object,8)||object!=expected||
@@ -74,7 +74,7 @@ static int world_find_registry(world_values_reader read,uint64_t id,uintptr_t ex
 static int world_find_identity_read(world_values_reader read,uintptr_t context,uintptr_t exec,world_find_identity *out) {
     memset(out,0,sizeof(*out));out->context=context;out->exec=exec;uintptr_t type=0;
     if(context<0x10000||context>UINTPTR_MAX-0x150||exec<0x10000||exec>UINTPTR_MAX-0x20||
-       !read((void*)context,&type,8)||type!=(uintptr_t)(image+0x2c6a270)||
+       !read((void*)context,&type,8)||type!=(uintptr_t)(X4P(0x2c6a270))||
        !read((void*)(context+8),&out->context_id,8)||!out->context_id||
        !read((void*)(context+0x120),&out->entity,8)||out->entity<0x10000||out->entity>UINTPTR_MAX-16||
        !read((void*)(out->entity+8),&out->runtime,8)||!out->runtime||
@@ -83,7 +83,7 @@ static int world_find_identity_read(world_values_reader read,uintptr_t context,u
        !read((void*)(out->script+0x58),&out->version,4)||out->version!=10||
        !read((void*)(exec+0x10),&out->program,8)||!out->program||
        !read((void*)(context+0x148),&out->order,8)||out->order<0x10000||out->order>UINTPTR_MAX-0x78||
-       !read((void*)out->order,&type,8)||type!=(uintptr_t)(image+0x2c69060)||
+       !read((void*)out->order,&type,8)||type!=(uintptr_t)(X4P(0x2c69060))||
        !read((void*)(out->order+8),&out->order_id,8)||!out->order_id||
        !read((void*)(out->order+0x20),&out->state,4)||!(out->state==1||(out->state>=5&&out->state<=7))||
        !read((void*)(out->order+0x50),&out->backlink,8)||out->backlink!=context) return 0;
@@ -95,7 +95,7 @@ static int world_find_identity_stable(world_values_reader read,uintptr_t context
 /* Import map key is a saved ORDER ID, not a Universe ID. No engine lookup call. */
 static int world_find_import_order(world_values_reader read,uint64_t *id) {
     uintptr_t root=0,again=0,node=0,visited[64];unsigned count=0;*id=0;
-    if(!read(image+0x31c2de8,&root,8)||!root) return 0;node=root;
+    if(!read(X4P(0x31c2de8),&root,8)||!root) return 0;node=root;
     while(node&&count<64) {
         if(node<0x10000||node>UINTPTR_MAX-0x30) return 0;
         for(unsigned i=0;i<count;i++) if(visited[i]==node) return 0;visited[count++]=node;
@@ -104,7 +104,7 @@ static int world_find_import_order(world_values_reader read,uint64_t *id) {
         if(key==WORLD_FIND_ORDER) {
             uint64_t pair[2],check[2];return read((void*)(node+0x20),pair,16)&&pair[0]==key&&pair[1]&&
                 read((void*)(node+0x20),check,16)&&!memcmp(pair,check,16)&&
-                read(image+0x31c2de8,&again,8)&&again==root&&(*id=pair[1])!=0;
+                read(X4P(0x31c2de8),&again,8)&&again==root&&(*id=pair[1])!=0;
         }
         if(!read((void*)(node+(key>WORLD_FIND_ORDER?8:16)),&next,8)) return 0;node=next;
     }return 0;
@@ -126,7 +126,7 @@ static void world_find_wait_anchor(const world_wait_event *e,unsigned after) {
         }
         world_find_anchor_pending=1;world_find_anchor_event=e;
         uint64_t order_id=0,time=0;world_wait_rng_time("6.31667",&time);
-        if(e->errors||e->caller!=(uintptr_t)(image+WORLD_WAIT_CALLER)||e->before.version!=10||e->before.time!=time||
+        if(e->errors||e->caller!=(uintptr_t)(X4P(WORLD_WAIT_CALLER))||e->before.version!=10||e->before.time!=time||
            e->before.slot!=121||e->before.pc!=122||e->boot!=2||e->tick||!e->ui||!e->selected||
            e->phase_before.main||e->phase_before.view!=1||e->phase_before.app_flags!=0x26||e->phase_before.vbi_loading!=1||
            !e->phase_before.eligible||e->phase_before.game!=0x401c54fdf3b645a2ULL||e->phase_before.game!=e->phase_before.saved||e->phase_before.tls_time!=e->phase_before.game||
@@ -151,7 +151,7 @@ static unsigned world_find_guards(world_values_event *v,world_action_event *p,vo
     unsigned why=0;static const uint64_t saved[]={0x28,0x29,0x2b,0x428af};world_values_candidates candidates;
     unsigned char declaration[0x22];world_queue_phase_sample phase;uint64_t pc=0,rng=0;unsigned flags=0;
     if(!v||!p||v->errors||p->errors||!world_values_parent_same(p)||world_values_candidate_current!=v||
-       p->before.version!=10||p->before.vtable!=(uintptr_t)(image+0x2c0f3c8)||p->before.action!=(uintptr_t)(image+0xb87a30)||
+       p->before.version!=10||p->before.vtable!=(uintptr_t)(X4P(0x2c0f3c8))||p->before.action!=(uintptr_t)(X4P(0xb87a30))||
        p->before.program_hash!=world_find_shape||(p->before.end-p->before.begin)/8!=234||p->before.chance||p->parent||p->depth!=1||
        v->caller!=0xb87ae8||v->kind!=1||v->arguments[0]!=p->before.node+0xf0||v->arguments[2]!=p->before.frame||v->arguments[3]) why|=WF_INPUT;
     if(!v||!read_local((void*)v->arguments[0],declaration,sizeof(declaration))||memcmp(declaration,v->declaration,sizeof(declaration))||

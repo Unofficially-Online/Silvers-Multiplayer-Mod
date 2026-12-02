@@ -197,7 +197,7 @@ static int othr_pins_checked;   /* 0 unchecked, 1 verified, -1 refused */
 static int othr_pins(void) {
     if(!othr_pins_checked) {
         int ok=1;
-        for(unsigned i=0;ok && i<OTHR_PINS;i++) ok=hash_ok(image+othr_pin_table[i].rva,othr_pin_table[i].size,othr_pin_table[i].sha);
+        for(unsigned i=0;ok && i<OTHR_PINS;i++) ok=hash_ok(X4P(othr_pin_table[i].rva),othr_pin_table[i].size,othr_pin_table[i].sha);
         othr_pins_checked=ok?1:-1;
     }
     return othr_pins_checked==1;
@@ -360,7 +360,7 @@ static void othr_tick(othr_run *r,const pstk_record *rec,double dt,int order_b) 
     if(order_b) {r->desired=r->s;r->smoothed=othr_smoothed(r->smoothed,r->desired,r->up,r->down,dt);othr_key(r);}
     else {othr_key(r);r->desired=r->s;r->smoothed=othr_smoothed(r->smoothed,r->desired,r->up,r->down,dt);}
 }
-static int othr_toggle(void) {unsigned char on=0;return pnat_base && read_local(pnat_base+OTHR_BOOST_TOGGLE,&on,1) && on;}
+static int othr_toggle(void) {unsigned char on=0;return pnat_base && read_local(X4B(pnat_base,OTHR_BOOST_TOGGLE),&on,1) && on;}
 static void othr_run_start(othr_run *r,const othr_bank *b,const opred_held *h,double now) {
     memset(r,0,sizeof(*r));
     r->s=b->s;r->lo=b->lo;r->hi=b->hi;r->m=b->m;r->step=b->step;r->smoothed=b->smoothed;r->up=b->up;r->down=b->down;r->desired=b->desired;
@@ -713,12 +713,12 @@ static int othr_speed_hook(lua_State *L) {
     return n;
 }
 static unsigned char *othr_alloc_page(void) {
-    uintptr_t at=(uintptr_t)(pnat_base+OTHR_SPEED_RVA)&~(uintptr_t)65535;
+    uintptr_t at=(uintptr_t)(X4B(pnat_base,OTHR_SPEED_RVA))&~(uintptr_t)65535;
     for(uintptr_t distance=65536;distance<0x70000000;distance+=65536)
         for(int sign=-1;sign<=1;sign+=2) {
             unsigned char *p=VirtualAlloc((void*)(sign<0?at-distance:at+distance),OTHR_PAGE,MEM_RESERVE|MEM_COMMIT,PAGE_READWRITE);
             if(!p) continue;
-            const intptr_t a=(intptr_t)p-(intptr_t)(pnat_base+OTHR_SPEED_RVA);
+            const intptr_t a=(intptr_t)p-(intptr_t)(X4B(pnat_base,OTHR_SPEED_RVA));
             if(a>INT32_MIN+0x10000 && a<INT32_MAX-0x10000) return p;
             VirtualFree(p,0,MEM_RELEASE);
         }
@@ -727,7 +727,7 @@ static unsigned char *othr_alloc_page(void) {
 /* The page: the trampoline (the prologue, then back to the entry's seventh byte) and at OTHR_STUB the jump the entry takes. */
 static void othr_write_page(unsigned char *p) {
     memset(p,0xcc,0x40);
-    memcpy(p,othr_speed_bytes,OTHR_SPEED_PROLOGUE);pview_abs_jump(p+OTHR_SPEED_PROLOGUE,pnat_base+OTHR_SPEED_RVA+OTHR_SPEED_PROLOGUE);
+    memcpy(p,othr_speed_bytes,OTHR_SPEED_PROLOGUE);pview_abs_jump(p+OTHR_SPEED_PROLOGUE,X4B(pnat_base,OTHR_SPEED_RVA)+OTHR_SPEED_PROLOGUE);
     pview_abs_jump(p+OTHR_STUB,(void*)othr_speed_hook);
 }
 /* Installed at the arm (UI thread: nothing else runs GetPlayerSpeed), the session's end takes it out. */
@@ -742,7 +742,7 @@ static int othr_hook_install(const char **why) {
         }
     }
     if(!othr_lua_gettop || !othr_lua_toboolean || !othr_lua_replace || !othr_lua_pushboolean) {*why="lua_api";return 0;}
-    if(!othr_pins() || memcmp(pnat_base+OTHR_SPEED_RVA,othr_speed_bytes,OTHR_SPEED_PROLOGUE)) {*why="entry";return 0;}
+    if(!othr_pins() || memcmp(X4B(pnat_base,OTHR_SPEED_RVA),othr_speed_bytes,OTHR_SPEED_PROLOGUE)) {*why="entry";return 0;}
     if(!othr_page && !(othr_page=othr_alloc_page())) {*why="page";return 0;}
     DWORD old,ignored;
     if(!VirtualProtect(othr_page,OTHR_PAGE,PAGE_READWRITE,&old)) {*why="page";return 0;}
@@ -750,7 +750,7 @@ static int othr_hook_install(const char **why) {
     if(!VirtualProtect(othr_page,OTHR_PAGE,PAGE_EXECUTE_READ,&ignored)) {*why="page";return 0;}
     FlushInstructionCache(GetCurrentProcess(),othr_page,OTHR_PAGE);
     othr_speed_original=(int(*)(lua_State*))othr_page;
-    const int32_t rel=(int32_t)((intptr_t)(othr_page+OTHR_STUB)-(intptr_t)(pnat_base+OTHR_SPEED_RVA+5));
+    const int32_t rel=(int32_t)((intptr_t)(othr_page+OTHR_STUB)-(intptr_t)(X4B(pnat_base,OTHR_SPEED_RVA)+5));
     othr_patched[0]=0xe9;memcpy(othr_patched+1,&rel,4);
     if(!pview_cas(OTHR_SPEED_RVA,othr_speed_bytes,othr_patched,5)) {*why="patch";return 0;}
     othr_hooked=1;othr_hook_restored=0;return 1;
@@ -758,7 +758,7 @@ static int othr_hook_install(const char **why) {
 static void othr_hook_uninstall(void) {
     if(!othr_hooked) return;
     if(pview_cas(OTHR_SPEED_RVA,othr_patched,othr_speed_bytes,5)) {othr_hooked=0;othr_hook_restored=1;}
-    else othr_hook_restored=!memcmp(pnat_base+OTHR_SPEED_RVA,othr_speed_bytes,5);   /* someone else's bytes: leave them */
+    else othr_hook_restored=!memcmp(X4B(pnat_base,OTHR_SPEED_RVA),othr_speed_bytes,5);   /* someone else's bytes: leave them */
 }
 
 /* ---- arming, status ---- */

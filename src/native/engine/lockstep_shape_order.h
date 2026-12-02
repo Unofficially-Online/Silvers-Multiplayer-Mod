@@ -329,8 +329,8 @@ static uint64_t sorder_request_with(sorder_request_fn original,const sorder_load
                                     unsigned key_at,unsigned map,void *r8,void *r9,uint64_t a5,uint64_t a6,uint64_t a7,unsigned timeout_ms) {
     if(sorder_mode!=SORDER_SYNC || !cache || !desc || !sorder_sync_frame(loader)) return original(cache,desc,r8,r9,a5,a6,a7);
     uint64_t key=0;uint8_t null_gen=0,skip_gen=0,mark=0;uint32_t null_low=0,skip_low=0,low=0;
-    if(!created_read(desc+key_at,&key,8) || !created_read(image+0x2f529dc,&null_gen,1) || !created_read(image+0x2f529d8,&null_low,4) ||
-       !created_read(image+0x31beb04,&skip_gen,1) || !created_read(image+0x31beb00,&skip_low,4)) {sorder_fail("request");return original(cache,desc,r8,r9,a5,a6,a7);}
+    if(!created_read(desc+key_at,&key,8) || !created_read(X4P(0x2f529dc),&null_gen,1) || !created_read(X4P(0x2f529d8),&null_low,4) ||
+       !created_read(X4P(0x31beb04),&skip_gen,1) || !created_read(X4P(0x31beb00),&skip_low,4)) {sorder_fail("request");return original(cache,desc,r8,r9,a5,a6,a7);}
     ++sorder_requests;
     mark=(uint8_t)(key>>32);low=(uint32_t)key;
     if(mark==null_gen && !((low^null_low)&0xffffffu)) { /* the original's second key (0xf522d0 loads it) */
@@ -361,17 +361,17 @@ static uint64_t sorder_request_with(sorder_request_fn original,const sorder_load
     return original(cache,desc,r8,r9,a5,a6,a7);
 }
 static sorder_loader sorder_native_loader(void) {
-    sorder_loader loader={(sorder_queue_fn)(void *)(image+SORDER_QUEUE),NULL,(CRITICAL_SECTION *)(image+SORDER_SYNC_LOCK),NULL,image+SORDER_ASSET_LIMITS};
-    read_local(image+SORDER_ASSET_MANAGER,&loader.manager,8);read_local(image+SORDER_SYNC_DONE,&loader.done,8);
+    sorder_loader loader={(sorder_queue_fn)(void *)(X4P(SORDER_QUEUE)),NULL,(CRITICAL_SECTION *)(X4P(SORDER_SYNC_LOCK)),NULL,X4P(SORDER_ASSET_LIMITS)};
+    read_local(X4P(SORDER_ASSET_MANAGER),&loader.manager,8);read_local(X4P(SORDER_SYNC_DONE),&loader.done,8);
     return loader;
 }
 static uint64_t sorder_shape_request(void *cache,void *desc,void *r8,void *r9,uint64_t a5,uint64_t a6,uint64_t a7) {
     sorder_loader loader=sorder_native_loader();
-    return sorder_request_with((sorder_request_fn)(void *)(image+SORDER_SHAPE_REQUEST),&loader,cache,desc,0x28u,0x30u,r8,r9,a5,a6,a7,SORDER_WAIT_MS);
+    return sorder_request_with((sorder_request_fn)(void *)(X4P(SORDER_SHAPE_REQUEST)),&loader,cache,desc,0x28u,0x30u,r8,r9,a5,a6,a7,SORDER_WAIT_MS);
 }
 static uint64_t sorder_mesh_request(void *cache,void *desc,void *r8,void *r9,uint64_t a5,uint64_t a6,uint64_t a7) {
     sorder_loader loader=sorder_native_loader();
-    return sorder_request_with((sorder_request_fn)(void *)(image+SORDER_MESH_REQUEST),&loader,cache,desc,0x20u,0x70u,r8,r9,a5,a6,a7,SORDER_WAIT_MS);
+    return sorder_request_with((sorder_request_fn)(void *)(X4P(SORDER_MESH_REQUEST)),&loader,cache,desc,0x20u,0x70u,r8,r9,a5,a6,a7,SORDER_WAIT_MS);
 }
 /* The apply's NotifyShapeChanged with new mass properties for every body. */
 static void sorder_notify_with(sorder_notify_fn original,void *iface,void *body_id,void *previous_com,uint64_t update,uint64_t activation) {
@@ -379,24 +379,24 @@ static void sorder_notify_with(sorder_notify_fn original,void *iface,void *body_
     original(iface,body_id,previous_com,update,activation);
 }
 static void sorder_notify(void *iface,void *body_id,void *previous_com,uint64_t update,uint64_t activation) {
-    sorder_notify_with((sorder_notify_fn)(void *)(image+SORDER_NOTIFY),iface,body_id,previous_com,update,activation);
+    sorder_notify_with((sorder_notify_fn)(void *)(X4P(SORDER_NOTIFY)),iface,body_id,previous_com,update,activation);
 }
 static void sorder_prepass(void *scene) {
-    sorder_prepass_with((sorder_pass_fn)(void *)(image+SORDER_PREPASS),scene,SORDER_WAIT_MS);
+    sorder_prepass_with((sorder_pass_fn)(void *)(X4P(SORDER_PREPASS)),scene,SORDER_WAIT_MS);
 }
 static void sorder_remove(void *compound,uint32_t index) {
-    sorder_remove_with((sorder_remove_fn)(void *)(image+SORDER_REMOVE),compound,index);
+    sorder_remove_with((sorder_remove_fn)(void *)(X4P(SORDER_REMOVE)),compound,index);
 }
 static uint64_t sorder_add(void *compound,void *position,void *rotation,void *shape,uint64_t a5,uint64_t a6) {
-    return sorder_add_with((sorder_add_fn)(void *)(image+SORDER_ADD),(sorder_bounds_fn)(void *)(image+SORDER_BOUNDS),compound,position,rotation,shape,a5,a6);
+    return sorder_add_with((sorder_add_fn)(void *)(X4P(SORDER_ADD)),(sorder_bounds_fn)(void *)(X4P(SORDER_BOUNDS)),compound,position,rotation,shape,a5,a6);
 }
 static unsigned char *sorder_stub(unsigned i) {return sorder_stubs+0x20u*i;}
-static int32_t sorder_rel_to(unsigned i,const void *target) {return (int32_t)((intptr_t)target-(intptr_t)(image+sorder_calls[i].rva+5));}
+static int32_t sorder_rel_to(unsigned i,const void *target) {return (int32_t)((intptr_t)target-(intptr_t)(X4P(sorder_calls[i].rva)+5));}
 /* 0 original, 1 ours (its stub), -1 anything else. */
 static int sorder_call_state(unsigned i) {
-    unsigned char now[5];int32_t d;if(!read_local(image+sorder_calls[i].rva,now,5) || now[0]!=0xe8) return -1;
+    unsigned char now[5];int32_t d;if(!read_local(X4P(sorder_calls[i].rva),now,5) || now[0]!=0xe8) return -1;
     memcpy(&d,now+1,4);
-    if(d==sorder_rel_to(i,image+sorder_calls[i].target)) return 0;
+    if(d==sorder_rel_to(i,X4P(sorder_calls[i].target))) return 0;
     return sorder_stubs && d==sorder_rel_to(i,sorder_stub(i))?1:-1;
 }
 static int sorder_pins_ok(void) {
@@ -409,18 +409,18 @@ static int sorder_pins_ok(void) {
         if(p<base) {rva=sorder_pins[p].rva;size=sorder_pins[p].size;sha=sorder_pins[p].sha;}
         else if(p<base+waits) {rva=sorder_wait_pins[p-base].rva;size=sorder_wait_pins[p-base].size;sha=sorder_wait_pins[p-base].sha;}
         else {rva=sorder_sync_pins[p-base-waits].rva;size=sorder_sync_pins[p-base-waits].size;sha=sorder_sync_pins[p-base-waits].sha;}
-        if(size>sizeof(copy) || !read_local(image+rva,copy,size)) return 0;
+        if(size>sizeof(copy) || !read_local(X4P(rva),copy,size)) return 0;
         for(unsigned i=0;i<SORDER_CALLS;i++) {
             unsigned at=sorder_calls[i].rva;if(at<rva || at+5>rva+size) continue;
             if(sorder_call_state(i)<0) return 0;
-            int32_t d=sorder_rel_to(i,image+sorder_calls[i].target);memcpy(copy+(at-rva)+1,&d,4);
+            int32_t d=sorder_rel_to(i,X4P(sorder_calls[i].target));memcpy(copy+(at-rva)+1,&d,4);
         }
         if(!hash_ok(copy,size,sha)) return 0;
     }
     return 1;
 }
 static unsigned char *sorder_alloc_near(unsigned size) {
-    uintptr_t at=(uintptr_t)(image+sorder_calls[0].rva)&~(uintptr_t)65535;
+    uintptr_t at=(uintptr_t)(X4P(sorder_calls[0].rva))&~(uintptr_t)65535;
     for(uintptr_t distance=65536;distance<0x70000000;distance+=65536)
         for(int sign=-1;sign<=1;sign+=2) {
             uintptr_t candidate=sign<0?at-distance:at+distance;
@@ -428,7 +428,7 @@ static unsigned char *sorder_alloc_near(unsigned size) {
             if(!p) continue;
             int fits=1;
             for(unsigned i=0;fits && i<SORDER_CALLS;i++) {
-                intptr_t lo=(intptr_t)p-(intptr_t)(image+sorder_calls[i].rva+5),hi=(intptr_t)(p+size)-(intptr_t)(image+sorder_calls[i].rva+5);
+                intptr_t lo=(intptr_t)p-(intptr_t)(X4P(sorder_calls[i].rva)+5),hi=(intptr_t)(p+size)-(intptr_t)(X4P(sorder_calls[i].rva)+5);
                 fits=lo>=INT32_MIN && hi<=INT32_MAX;
             }
             if(fits) return p;
@@ -461,7 +461,7 @@ static int sorder_cas(unsigned i,int32_t expected,int32_t value) {
 static int sorder_unpatch(void) {
     for(unsigned i=0;i<SORDER_CALLS;i++) if(sorder_done&(1u<<i)) {
         int state=sorder_call_state(i);
-        if(state==1 && sorder_cas(i,sorder_rel_to(i,sorder_stub(i)),sorder_rel_to(i,image+sorder_calls[i].target))) sorder_done&=~(1u<<i);
+        if(state==1 && sorder_cas(i,sorder_rel_to(i,sorder_stub(i)),sorder_rel_to(i,X4P(sorder_calls[i].target)))) sorder_done&=~(1u<<i);
         else if(state==0) sorder_done&=~(1u<<i);
     }
     return !sorder_done;
@@ -488,7 +488,7 @@ static int sorder_arm(int mode) {
     memset(&sorder_cur,0,sizeof(sorder_cur));sorder_restored=0;
     for(unsigned i=SORDER_CALLS;i-->0;) { /* the removal last: every other call passes through until a removal is recorded */
         if(!sorder_call_used(i)) continue;
-        if(!sorder_cas(i,sorder_rel_to(i,image+sorder_calls[i].target),sorder_rel_to(i,sorder_stub(i)))) {sorder_unpatch();sorder_stage="cas";return 0;}
+        if(!sorder_cas(i,sorder_rel_to(i,X4P(sorder_calls[i].target)),sorder_rel_to(i,sorder_stub(i)))) {sorder_unpatch();sorder_stage="cas";return 0;}
         sorder_done|=1u<<i;
     }
     sorder_installed=1;sorder_stage="armed";return 1;

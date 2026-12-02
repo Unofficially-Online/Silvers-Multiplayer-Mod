@@ -53,20 +53,20 @@ static void test_gdl_unit(unsigned i,uintptr_t vtable,double a8,double b0,double
 }
 static void test_gravidar_deadlines_admit(void) {
     unsigned char *worker=VirtualAlloc(NULL,0x7000,MEM_COMMIT|MEM_RESERVE,PAGE_READWRITE);assert(worker);
-    void *vt=image+GDIG_VTABLE;memcpy(worker,&vt,8);worker[0x6988]=1;
+    void *vt=X4P(GDIG_VTABLE);memcpy(worker,&vt,8);worker[0x6988]=1;
     InitializeCriticalSection((CRITICAL_SECTION*)(worker+0x6960));
     for(unsigned b=0;b<GDIG_BUCKETS;b++) InitializeCriticalSection((CRITICAL_SECTION*)(worker+0x88+b*0x28));
-    void *prior=*(void**)(image+GDIG_WORKER);*(void**)(image+GDIG_WORKER)=worker;
+    void *prior=*(void**)(X4P(GDIG_WORKER));*(void**)(X4P(GDIG_WORKER))=worker;
     /* Active unit applied at load time, active unit in constructor state, passive unit
      * whose +0xa8.. lies beyond its 0x68 bytes (here: sentinel bytes that must survive). */
-    test_gdl_unit(0,(uintptr_t)(image+GDIG_ACTIVE),7.083,7.9,7.083);
-    test_gdl_unit(1,(uintptr_t)(image+GDIG_ACTIVE),-1.0,-1.0,-1.0);
-    test_gdl_unit(2,(uintptr_t)(image+0x2c67660),0,0,0);memset(test_gdl_units[2]+0xa8,0x5a,24);
+    test_gdl_unit(0,(uintptr_t)(X4P(GDIG_ACTIVE)),7.083,7.9,7.083);
+    test_gdl_unit(1,(uintptr_t)(X4P(GDIG_ACTIVE)),-1.0,-1.0,-1.0);
+    test_gdl_unit(2,(uintptr_t)(X4P(0x2c67660)),0,0,0);memset(test_gdl_units[2]+0xa8,0x5a,24);
     test_gdl_nodes[0].left=&test_gdl_nodes[1];test_gdl_nodes[0].right=&test_gdl_nodes[2];*(void**)(worker+0x2890+5*0x40+8)=&test_gdl_nodes[0];
     gdl_armed=1;gdl_admitted=0;
     /* Busy or foreign worker: refused, nothing written. */
     worker[0x6988]=0;assert(!gdl_admit() && !strcmp(gdl_stage,"busy") && !gdl_admitted);worker[0x6988]=1;
-    void *bad=image+1;memcpy(worker,&bad,8);assert(!gdl_admit() && !strcmp(gdl_stage,"worker"));memcpy(worker,&vt,8);
+    void *bad=X4P(1);memcpy(worker,&bad,8);assert(!gdl_admit() && !strcmp(gdl_stage,"worker"));memcpy(worker,&vt,8);
     double t;memcpy(&t,test_gdl_units[0]+0xb0,8);assert(t==7.9);
     assert(gdl_admit() && gdl_admitted && !strcmp(gdl_stage,"admitted") && gdl_units_active==2 && gdl_units_rebased==1);
     double unset[3]={-1.0,-1.0,-1.0};unsigned char sentinel[24];memset(sentinel,0x5a,24);
@@ -80,7 +80,7 @@ static void test_gravidar_deadlines_admit(void) {
     for(unsigned i=0;i<3;i++) DeleteCriticalSection((CRITICAL_SECTION*)(test_gdl_units[i]+0x18));
     for(unsigned b=0;b<GDIG_BUCKETS;b++) DeleteCriticalSection((CRITICAL_SECTION*)(worker+0x88+b*0x28));
     DeleteCriticalSection((CRITICAL_SECTION*)(worker+0x6960));
-    *(void**)(image+GDIG_WORKER)=prior;VirtualFree(worker,0,MEM_RELEASE);
+    *(void**)(X4P(GDIG_WORKER))=prior;VirtualFree(worker,0,MEM_RELEASE);
 }
 static void test_gravidar_deadlines(void) {
     world_identity_entry *prior=world_identities;
@@ -157,9 +157,9 @@ static void test_gravidar_deadlines(void) {
     /* Slot CAS: only our exact pointer is restored. Arming refuses before any
      * write while the pins fail (placeholder image) or a precondition is missing. */
     test_gdl_reset();gdl_armed=0;gdl_installed=0;gdl_restored=0;InterlockedExchange(&gdl_active,0);
-    void **slot=(void**)(image+GDL_SLOT);*slot=image+GDL_MOVE;
+    void **slot=(void**)(X4P(GDL_SLOT));*slot=X4P(GDL_MOVE);
     boot_phase=0;stats.issued=0;world_identity_installed=1;LONG prior_sync=gravidar_time_sync;InterlockedExchange(&gravidar_time_sync,1);
-    assert(!gdl_arm() && *slot==image+GDL_MOVE && !gdl_armed && !gdl_active && !strcmp(gdl_stage,"pins"));
+    assert(!gdl_arm() && *slot==X4P(GDL_MOVE) && !gdl_armed && !gdl_active && !strcmp(gdl_stage,"pins"));
     InterlockedExchange(&gravidar_time_sync,0);assert(!gdl_arm());InterlockedExchange(&gravidar_time_sync,1);
     world_identity_installed=0;assert(!gdl_arm());world_identity_installed=1;
     stats.active=0;assert(!gdl_arm());stats.active=1;
@@ -167,14 +167,14 @@ static void test_gravidar_deadlines(void) {
     boot_phase=2;assert(!gdl_arm());boot_phase=0;
     stats.issued=1;assert(!gdl_arm());stats.issued=0;
     ui_thread=GetCurrentThreadId()+1;assert(!gdl_arm());ui_thread=GetCurrentThreadId();
-    assert(*slot==image+GDL_MOVE);
-    assert(script_rng_slot_swap(GDL_SLOT,image+GDL_MOVE,(void*)gdl_move));
+    assert(*slot==X4P(GDL_MOVE));
+    assert(script_rng_slot_swap(GDL_SLOT,X4P(GDL_MOVE),(void*)gdl_move));
     gdl_installed=gdl_armed=1;InterlockedExchange(&gdl_active,1);
     assert(gdl_owned() && gdl_arm());
-    *slot=image+1;assert(!gdl_owned());
-    gdl_restore();assert(!gdl_restored && gdl_installed && !gdl_active && *slot==image+1);
+    *slot=X4P(1);assert(!gdl_owned());
+    gdl_restore();assert(!gdl_restored && gdl_installed && !gdl_active && *slot==X4P(1));
     *slot=(void*)gdl_move;gdl_restore();
-    assert(gdl_restored && !gdl_installed && *slot==image+GDL_MOVE && gdl_owned());
+    assert(gdl_restored && !gdl_installed && *slot==X4P(GDL_MOVE) && gdl_owned());
     /* A stopped hook passes through. */
     boot_phase=3;test_gdl_layout(0x9101,1,12.4,2,now);test_gdl_call(5);assert(test_gdl_seen==5 && gdl_passed==1 && test_gdl_get(GDL_DUE)==12.4);
     *slot=NULL;world_identity_installed=0;InterlockedExchange(&gravidar_time_sync,prior_sync);
@@ -210,48 +210,48 @@ static void test_gdl_native_image(const char *path) {
         assert(section.VirtualAddress<=nt.OptionalHeader.SizeOfImage && section.SizeOfRawData<=nt.OptionalHeader.SizeOfImage-section.VirtualAddress);
         if(section.SizeOfRawData) {
             assert(!fseek(file,section.PointerToRawData,SEEK_SET));
-            assert(fread(image+section.VirtualAddress,1,section.SizeOfRawData,file)==section.SizeOfRawData);
+            assert(fread((image+section.VirtualAddress),1,section.SizeOfRawData,file)==section.SizeOfRawData);
         }
         assert(!fseek(file,next,SEEK_SET));
     }
     fclose(file);
     /* The file holds preferred-base pointers; apply the relocation the loader would. */
-    assert(GDL_SLOT==GDIG_SECTOR+674u*8u && *(uint64_t*)(image+GDL_SLOT)==nt.OptionalHeader.ImageBase+GDL_MOVE);
-    assert(*(uint64_t*)(image+GDIG_ACTIVE+7*8)==nt.OptionalHeader.ImageBase+GRAVIDAR_UNIT_APPLY);
-    *(void**)(image+GDL_SLOT)=image+GDL_MOVE;
+    assert(GDL_SLOT==GDIG_SECTOR+674u*8u && *(uint64_t*)(X4P(GDL_SLOT))==nt.OptionalHeader.ImageBase+x4_rva(GDL_MOVE));
+    assert(*(uint64_t*)(X4P(GDIG_ACTIVE)+7*8)==nt.OptionalHeader.ImageBase+x4_rva(GRAVIDAR_UNIT_APPLY));
+    *(void**)(X4P(GDL_SLOT))=X4P(GDL_MOVE);
     assert(gdl_pinned());
     /* Sector::Move: field byte, deadline vs TLS time (r15d=0x300 off the TLS block), attention 5,
      * high store now + 1.0, low: ecx=0x318 -> Random::FloatState 0x14ddc90, now + 5.0 + draw. */
-    assert(!memcmp(image+0x784250,"\x80\xbf\x42\x04\x00\x00\x00",7) && !memcmp(image+0x784293,"\xf2\x0f\x10\x87\x48\x04\x00\x00",8));
-    assert(!memcmp(image+0x78429b,"\x41\xbf\x00\x03\x00\x00",6) && !memcmp(image+0x7842a1,"\x66\x43\x0f\x2f\x04\x37",6) && image[0x7842a7]==0x0f && image[0x7842a8]==0x83);
-    assert(!memcmp(image+0x784485,"\x83\xbf\xec\x01\x00\x00\x05",7) && !memcmp(image+0x7844aa,"\xf2\x0f\x11\x87\x48\x04\x00\x00",8));
-    assert(!memcmp(image+0x7844c5,"\xb9\x18\x03\x00\x00",5) && !memcmp(image+0x7844e8,"\xf2\x0f\x11\x8f\x48\x04\x00\x00",8));
-    int32_t rel;memcpy(&rel,image+0x7844ce,4);assert(image[0x7844cd]==0xe8 && 0x7844d2+rel==0x14ddc90);
-    double one,five;float range;memcpy(&one,image+0x2cbe870,8);memcpy(&five,image+0x2cbe990,8);memcpy(&range,image+0x2cbe5d4,4);
+    assert(!memcmp(X4P(0x784250),"\x80\xbf\x42\x04\x00\x00\x00",7) && !memcmp(X4P(0x784293),"\xf2\x0f\x10\x87\x48\x04\x00\x00",8));
+    assert(!memcmp(X4P(0x78429b),"\x41\xbf\x00\x03\x00\x00",6) && !memcmp(X4P(0x7842a1),"\x66\x43\x0f\x2f\x04\x37",6) && X4P(0x7842a7)[0]==0x0f && X4P(0x7842a8)[0]==0x83);
+    assert(!memcmp(X4P(0x784485),"\x83\xbf\xec\x01\x00\x00\x05",7) && !memcmp(X4P(0x7844aa),"\xf2\x0f\x11\x87\x48\x04\x00\x00",8));
+    assert(!memcmp(X4P(0x7844c5),"\xb9\x18\x03\x00\x00",5) && !memcmp(X4P(0x7844e8),"\xf2\x0f\x11\x8f\x48\x04\x00\x00",8));
+    int32_t rel;memcpy(&rel,X4P(0x7844ce),4);assert(X4P(0x7844cd)[0]==0xe8 && X4REL(0x7844d2,rel)==0x14ddc90);
+    double one,five;float range;memcpy(&one,X4P(0x2cbe870),8);memcpy(&five,X4P(0x2cbe990),8);memcpy(&range,X4P(0x2cbe5d4),4);
     assert(one==1.0 && five==5.0 && range==1.0f);
     /* Sector constructor 0x781e60: +0x442 = 0 and +0x448 = 0 (r12 zeroed). */
-    assert(!memcmp(image+0x781ec0,"\x45\x33\xe4",3) && !memcmp(image+0x781f11,"\x45\x88\xa7\x42\x04\x00\x00",7) &&
-           !memcmp(image+0x781f18,"\x4d\x89\xa7\x48\x04\x00\x00",7));
+    assert(!memcmp(X4P(0x781ec0),"\x45\x33\xe4",3) && !memcmp(X4P(0x781f11),"\x45\x88\xa7\x42\x04\x00\x00",7) &&
+           !memcmp(X4P(0x781f18),"\x4d\x89\xa7\x48\x04\x00\x00",7));
     /* ActiveGravidarUnit ctor: -1.0 to +0xa8/+0xb0/+0xb8; built with 0xc8 bytes, a passive unit with 0x68. */
-    assert(!memcmp(image+0x10ac23e,"\x48\xb8\x00\x00\x00\x00\x00\x00\xf0\xbf",10) && !memcmp(image+0x10ac248,"\x48\x89\x87\xa8\x00\x00\x00",7) &&
-           !memcmp(image+0x10ac24f,"\x48\x89\x87\xb0\x00\x00\x00",7) && !memcmp(image+0x10ac256,"\x48\x89\x87\xb8\x00\x00\x00",7));
-    assert(!memcmp(image+0x10b2887,"\xb9\xc8\x00\x00\x00",5) && !memcmp(image+0x10b2b9b,"\xb9\x68\x00\x00\x00",5));
-    memcpy(&rel,image+0x10ac1af,4);assert(0x10ac1b3+rel==GDIG_ACTIVE); /* lea of the ActiveGravidarUnit vtable */
-    memcpy(&rel,image+0x10b2bbc,4);assert(0x10b2bc0+rel==0x2c67660);   /* lea of the passive GravidarUnit vtable */
+    assert(!memcmp(X4P(0x10ac23e),"\x48\xb8\x00\x00\x00\x00\x00\x00\xf0\xbf",10) && !memcmp(X4P(0x10ac248),"\x48\x89\x87\xa8\x00\x00\x00",7) &&
+           !memcmp(X4P(0x10ac24f),"\x48\x89\x87\xb0\x00\x00\x00",7) && !memcmp(X4P(0x10ac256),"\x48\x89\x87\xb8\x00\x00\x00",7));
+    assert(!memcmp(X4P(0x10b2887),"\xb9\xc8\x00\x00\x00",5) && !memcmp(X4P(0x10b2b9b),"\xb9\x68\x00\x00\x00",5));
+    memcpy(&rel,X4P(0x10ac1af),4);assert(X4REL(0x10ac1b3,rel)==GDIG_ACTIVE); /* lea of the ActiveGravidarUnit vtable */
+    memcpy(&rel,X4P(0x10b2bbc),4);assert(X4REL(0x10b2bc0,rel)==0x2c67660);   /* lea of the passive GravidarUnit vtable */
     /* Apply: +0xa8 = TLS time, +0xb0 = time + 0.5 + draw, +0xb8 = time; the scan reads +0xb0 as the due time. */
-    assert(!memcmp(image+0x10ad326,"\x48\x89\x85\xa8\x00\x00\x00",7) && !memcmp(image+0x10ad38d,"\xf2\x0f\x11\x8d\xb0\x00\x00\x00",8) &&
-           !memcmp(image+0x10ad54c,"\x48\x89\x81\xb8\x00\x00\x00",7) && !memcmp(image+0x10b3850,"\xf2\x0f\x10\xb0\xb0\x00\x00\x00",8));
+    assert(!memcmp(X4P(0x10ad326),"\x48\x89\x85\xa8\x00\x00\x00",7) && !memcmp(X4P(0x10ad38d),"\xf2\x0f\x11\x8d\xb0\x00\x00\x00",8) &&
+           !memcmp(X4P(0x10ad54c),"\x48\x89\x81\xb8\x00\x00\x00",7) && !memcmp(X4P(0x10b3850),"\xf2\x0f\x10\xb0\xb0\x00\x00\x00",8));
     const unsigned tampers[]={GDL_MOVE,0x784253,0x784297,0x7844c6,0x7844ce,GDL_MOVE+GDL_MOVE_LENGTH-1,
                               GDL_UNIT_CTOR,0x10ac246,0x10ac24c,GDL_UNIT_CTOR+GDL_UNIT_CTOR_LENGTH-1,0x10ad329,0x10b2dc0};
-    for(unsigned i=0;i<sizeof(tampers)/sizeof(*tampers);i++) {image[tampers[i]]^=1;assert(!gdl_pinned());image[tampers[i]]^=1;}
-    *(void**)(image+GDL_SLOT)=image+GDL_MOVE+1;assert(!gdl_pinned());
-    *(void**)(image+GDL_SLOT)=image+GDL_MOVE;assert(gdl_pinned());
+    for(unsigned i=0;i<sizeof(tampers)/sizeof(*tampers);i++) {X4P(tampers[i])[0]^=1;assert(!gdl_pinned());X4P(tampers[i])[0]^=1;}
+    *(void**)(X4P(GDL_SLOT))=X4P(GDL_MOVE)+1;assert(!gdl_pinned());
+    *(void**)(X4P(GDL_SLOT))=X4P(GDL_MOVE);assert(gdl_pinned());
     /* Full arm and restore on the copy: only the slot pointer changes. */
     stats.active=1;boot_mode=1;boot_phase=0;stats.issued=0;ui_thread=GetCurrentThreadId();world_identity_installed=1;
     LONG prior_sync=gravidar_time_sync;InterlockedExchange(&gravidar_time_sync,1);
     gdl_armed=gdl_installed=gdl_restored=0;
-    assert(gdl_arm() && *(void**)(image+GDL_SLOT)==(void*)gdl_move && gdl_owned() && gdl_arm());
-    gdl_restore();assert(gdl_restored && !gdl_installed && *(void**)(image+GDL_SLOT)==image+GDL_MOVE);
+    assert(gdl_arm() && *(void**)(X4P(GDL_SLOT))==(void*)gdl_move && gdl_owned() && gdl_arm());
+    gdl_restore();assert(gdl_restored && !gdl_installed && *(void**)(X4P(GDL_SLOT))==X4P(GDL_MOVE));
     gdl_armed=gdl_installed=gdl_restored=0;InterlockedExchange(&gdl_active,0);gdl_stage="idle";
     stats.active=0;boot_mode=0;world_identity_installed=0;InterlockedExchange(&gravidar_time_sync,prior_sync);
     assert(VirtualFree(image,0,MEM_RELEASE));image=prior;

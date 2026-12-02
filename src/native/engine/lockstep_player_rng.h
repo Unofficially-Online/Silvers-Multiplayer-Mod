@@ -13,11 +13,11 @@ static uint64_t player_launch_scopes,player_launch_restored,player_launch_failur
 static int player_weapon_seeded;
 static player_launch_event *player_launch_context;
 static int player_launch_pins(void) {
-    return hash_ok(image+0x817d20,2189,"3a982fcf264402e4833300daa8c0f5175f2280738710902357a65b98198b32a5") &&
-           hash_ok(image+0x8185b0,2968,"7a394490908faf59f734ff0713f162d8d507f29f0727d56f057996426d58d58a") &&
-           hash_ok(image+0xd50f30,2726,"aea405f11901e0a3de8ff4a80837708e1a829cd2480296ca363243ecf469cec2") &&
-           hash_ok(image+0xd4f240,4769,"9a4064a23c8cda1d311a3b6a4c51e0eb862f0d04f750926e6c347f6d03a78392") &&
-           *(void**)(image+weapon_vtables[0]+0x1f30)==image+0x8185b0;
+    return hash_ok(X4P(0x817d20),2189,"3a982fcf264402e4833300daa8c0f5175f2280738710902357a65b98198b32a5") &&
+           hash_ok(X4P(0x8185b0),2968,"7a394490908faf59f734ff0713f162d8d507f29f0727d56f057996426d58d58a") &&
+           hash_ok(X4P(0xd50f30),2726,"aea405f11901e0a3de8ff4a80837708e1a829cd2480296ca363243ecf469cec2") &&
+           hash_ok(X4P(0xd4f240),4769,"9a4064a23c8cda1d311a3b6a4c51e0eb862f0d04f750926e6c347f6d03a78392") &&
+           *(void**)(X4P(weapon_vtables[0])+0x1f30)==X4P(0x8185b0);
 }
 static int player_launch_enable(void) {
     if(!player_fire_enabled || player_weapon_seeded || stats.issued!=1 || GetCurrentThreadId()!=ui_thread ||
@@ -45,7 +45,7 @@ static void player_weapon_scope(weapon_fn original,player_gun *gun,void *self,ui
     if(!player_weapon_seeded) {original(self);player_gun_context=outer_gun;player_launch_context=outer_scope;return;}
     player_launch_event *e=player_launch_record(1,gun->saved,gun->calls);
     uintptr_t vtable=0;
-    if(!e || !rng || !read_local(self,&vtable,8) || vtable!=(uintptr_t)(image+weapon_vtables[0])) {
+    if(!e || !rng || !read_local(self,&vtable,8) || vtable!=(uintptr_t)(X4P(weapon_vtables[0]))) {
         ++player_launch_failures;if(e)e->original=1;original(self);
         player_gun_context=outer_gun;player_launch_context=outer_scope;return;
     }

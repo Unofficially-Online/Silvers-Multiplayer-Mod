@@ -172,7 +172,7 @@ static void test_pilot_travel(void) {
 static void test_pilot_travel_image(const char *path) {
     FILE *f=fopen(path,"rb");assert(f);IMAGE_DOS_HEADER dos;IMAGE_NT_HEADERS64 nt;IMAGE_SECTION_HEADER sections[32];
     assert(fread(&dos,1,sizeof(dos),f)==sizeof(dos) && dos.e_magic==IMAGE_DOS_SIGNATURE && !fseek(f,dos.e_lfanew,SEEK_SET));
-    assert(fread(&nt,1,sizeof(nt),f)==sizeof(nt) && nt.FileHeader.TimeDateStamp==0x6a1eaded && nt.FileHeader.NumberOfSections<=32);
+    assert(fread(&nt,1,sizeof(nt),f)==sizeof(nt) && x4_select_timestamp(nt.FileHeader.TimeDateStamp) && nt.FileHeader.NumberOfSections<=32);
     unsigned count=nt.FileHeader.NumberOfSections;
     assert(fread(sections,sizeof(*sections),count,f)==count);
     static unsigned char bytes[0x600];
@@ -185,7 +185,7 @@ static void test_pilot_travel_image(const char *path) {
         assert(test_pnat_file_bytes(f,sections,count,s->block,s->block_size,bytes) && hash_ok(bytes,s->block_size,s->block_sha));
         const unsigned char *at=bytes+(s->site-s->block);int32_t r;memcpy(&r,at+n-4,4);
         assert(s->op==PTRV_OP_JCC?at[0]==0x0f && at[1]==0x84:at[0]==(s->op==PTRV_OP_CALL?0xe8:0xe9));
-        assert((unsigned)(s->site+n)+(unsigned)r==s->target);
+        assert(X4REL((unsigned)(s->site+n),r)==s->target);
     }
     /* X4's player test in each routine: 0x9f7860's answer against the ship (rdi = the routine's this) */
     static const struct {unsigned rva;unsigned char size,code[8];} tests[]={

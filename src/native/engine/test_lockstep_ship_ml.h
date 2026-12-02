@@ -44,15 +44,15 @@ static void test_ship_ml_image(const char *path) {
     unsigned char *prior=image;image=VirtualAlloc(NULL,nt.OptionalHeader.SizeOfImage,MEM_COMMIT|MEM_RESERVE,PAGE_READWRITE);assert(image);
     for(unsigned i=0;i<nt.FileHeader.NumberOfSections;i++) {
         IMAGE_SECTION_HEADER section;assert(fread(&section,1,sizeof(section),file)==sizeof(section));long next=ftell(file);
-        if(section.SizeOfRawData) {assert(!fseek(file,section.PointerToRawData,SEEK_SET));assert(fread(image+section.VirtualAddress,1,section.SizeOfRawData,file)==section.SizeOfRawData);}
+        if(section.SizeOfRawData) {assert(!fseek(file,section.PointerToRawData,SEEK_SET));assert(fread((image+section.VirtualAddress),1,section.SizeOfRawData,file)==section.SizeOfRawData);}
         assert(!fseek(file,next,SEEK_SET));
     }
     fclose(file);
-    const uint64_t move=0x140000000ull+SHIP_MOVE;   /* relocated absolute addresses at the preferred base */
-    assert(*(uint64_t*)(image+SHIP_M_ENTRY)==move && *(uint64_t*)(image+SHIP_L_ENTRY)==move);
-    assert(*(uint64_t*)(image+SHIP_ENTRY)==move && *(uint64_t*)(image+SHIP_XL_ENTRY)==move);
+    const uint64_t move=0x140000000ull+x4_rva(SHIP_MOVE);   /* relocated absolute addresses at the preferred base */
+    assert(*(uint64_t*)(X4P(SHIP_M_ENTRY))==move && *(uint64_t*)(X4P(SHIP_L_ENTRY))==move);
+    assert(*(uint64_t*)(X4P(SHIP_ENTRY))==move && *(uint64_t*)(X4P(SHIP_XL_ENTRY))==move);
     assert(SHIP_M_ENTRY==0x2b82440u+674u*8u && SHIP_L_ENTRY==0x2b9bff8u+674u*8u && SHIP_ENTRY==0x2b7feb8u+674u*8u);
-    assert(hash_ok(image+SHIP_MOVE,1503,"a0346a6203409b640354b5bef3df9521b06d53da40fd23a1c701e562a863ec8b"));
+    assert(hash_ok(X4P(SHIP_MOVE),1503,"a0346a6203409b640354b5bef3df9521b06d53da40fd23a1c701e562a863ec8b"));
     assert(VirtualFree(image,0,MEM_RELEASE));image=prior;
     puts("medium and large ships: native entries hold the ship Move verified");
 }

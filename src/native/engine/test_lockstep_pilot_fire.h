@@ -15,20 +15,20 @@ static unsigned char test_pfire_start(void *weapon) {
     unsigned char *gun=weapon,*controller=*(unsigned char**)(gun+PFIRE_CONTROLLER);++test_pfire_starts;
     if(!controller) {
         controller=test_pfire_controllers[test_pfire_controller_count++];memset(controller,0,0xb0);
-        uintptr_t vtable=(uintptr_t)(image+PFIRE_MINDLESS_VTABLE);memcpy(controller,&vtable,8);memcpy(gun+PFIRE_CONTROLLER,&controller,8);
+        uintptr_t vtable=(uintptr_t)(X4P(PFIRE_MINDLESS_VTABLE));memcpy(controller,&vtable,8);memcpy(gun+PFIRE_CONTROLLER,&controller,8);
     }
     controller[PFIRE_FLAG]=1;return 1; /* slot 31 sets the flag */
 }
 static unsigned char test_pfire_stop(void *weapon) {
     unsigned char *gun=weapon,*controller=*(unsigned char**)(gun+PFIRE_CONTROLLER);++test_pfire_stops;
-    if(controller && *(uintptr_t*)controller==(uintptr_t)(image+PFIRE_MINDLESS_VTABLE)) {controller[PFIRE_FLAG]=0;return 1;}
+    if(controller && *(uintptr_t*)controller==(uintptr_t)(X4P(PFIRE_MINDLESS_VTABLE))) {controller[PFIRE_FLAG]=0;return 1;}
     memset(gun+PFIRE_CONTROLLER,0,8);return 0; /* any other controller is deleted */
 }
 static unsigned test_pfire_shots;static void *test_pfire_shot_target;
 static void test_pfire_shoot_at(void *launcher,void *target,void *list,unsigned char large,float range,unsigned char flag) {
     static unsigned char controllers[8][16];uint64_t *l=list;
     assert(launcher && target && l && !l[0] && !l[1] && !l[2] && !large && range==0.0f && !flag);
-    unsigned char *c=controllers[test_pfire_shots%8];uintptr_t vtable=(uintptr_t)(image+0x2b7fcc0u);memcpy(c,&vtable,8);  /* basic */
+    unsigned char *c=controllers[test_pfire_shots%8];uintptr_t vtable=(uintptr_t)(X4P(0x2b7fcc0u));memcpy(c,&vtable,8);  /* basic */
     memcpy((unsigned char*)launcher+PFIRE_CONTROLLER,&c,8);test_pfire_shot_target=target;++test_pfire_shots;
 }
 static void test_pfire_missile_tick(uint64_t tick,int held) {
@@ -40,20 +40,20 @@ static void *test_pfire_find(void *map,uint64_t runtime,unsigned flags) {
     return NULL;
 }
 static void test_pfire_object(unsigned char *object,uint64_t runtime,unsigned vtable_rva,void *parent) {
-    memset(object,0,0x400);uintptr_t vtable=(uintptr_t)(image+vtable_rva);memcpy(object,&vtable,8);memcpy(object+8,&runtime,8);
+    memset(object,0,0x400);uintptr_t vtable=(uintptr_t)(X4P(vtable_rva));memcpy(object,&vtable,8);memcpy(object+8,&runtime,8);
     memcpy(object+0x70,&parent,8);
     test_pfire_objects[test_pfire_object_count].runtime=runtime;test_pfire_objects[test_pfire_object_count++].object=object;
 }
 static void test_pfire_native_image(const char *path) {
     FILE *f=fopen(path,"rb");assert(f);IMAGE_DOS_HEADER dos;IMAGE_NT_HEADERS64 nt;IMAGE_SECTION_HEADER sections[32];
     assert(fread(&dos,1,sizeof(dos),f)==sizeof(dos) && dos.e_magic==IMAGE_DOS_SIGNATURE && !fseek(f,dos.e_lfanew,SEEK_SET));
-    assert(fread(&nt,1,sizeof(nt),f)==sizeof(nt) && nt.FileHeader.TimeDateStamp==0x6a1eaded && nt.FileHeader.NumberOfSections<=32);
+    assert(fread(&nt,1,sizeof(nt),f)==sizeof(nt) && x4_select_timestamp(nt.FileHeader.TimeDateStamp) && nt.FileHeader.NumberOfSections<=32);
     assert(fread(sections,sizeof(*sections),nt.FileHeader.NumberOfSections,f)==nt.FileHeader.NumberOfSections);
     static unsigned char bytes[6000];
     #define TEST_PFIRE_READ(rva,size) do { unsigned offset_=0; \
         for(unsigned j_=0;j_<nt.FileHeader.NumberOfSections;j_++) \
-            if((rva)>=sections[j_].VirtualAddress && (rva)+(size)<=sections[j_].VirtualAddress+sections[j_].SizeOfRawData) \
-                offset_=sections[j_].PointerToRawData+(rva)-sections[j_].VirtualAddress; \
+            if(x4_rva((rva))>=sections[j_].VirtualAddress && x4_rva((rva))+(size)<=sections[j_].VirtualAddress+sections[j_].SizeOfRawData) \
+                offset_=sections[j_].PointerToRawData+x4_rva((rva))-sections[j_].VirtualAddress; \
         assert(offset_ && !fseek(f,(long)offset_,SEEK_SET) && fread(bytes,1,(size),f)==(size)); } while(0)
     for(unsigned i=0;i<sizeof(pfire_pins_list)/sizeof(*pfire_pins_list);i++) {
         assert(pfire_pins_list[i].size<=sizeof(bytes));TEST_PFIRE_READ(pfire_pins_list[i].rva,pfire_pins_list[i].size);
@@ -62,11 +62,11 @@ static void test_pfire_native_image(const char *path) {
     }
     for(unsigned i=0;i<sizeof(pfire_vtable_slots)/sizeof(*pfire_vtable_slots);i++) {
         uint64_t entry;TEST_PFIRE_READ(PFIRE_MINDLESS_VTABLE+pfire_vtable_slots[i].slot,8);memcpy(&entry,bytes,8);
-        assert(entry==nt.OptionalHeader.ImageBase+pfire_vtable_slots[i].target);
+        assert(entry==nt.OptionalHeader.ImageBase+x4_rva(pfire_vtable_slots[i].target));
     }
     for(unsigned i=0;i<sizeof(pfire_player_slots)/sizeof(*pfire_player_slots);i++) {
         uint64_t entry;TEST_PFIRE_READ(pfire_player_slots[i].vtable+pfire_player_slots[i].slot,8);memcpy(&entry,bytes,8);
-        assert(entry==nt.OptionalHeader.ImageBase+pfire_player_slots[i].target);
+        assert(entry==nt.OptionalHeader.ImageBase+x4_rva(pfire_player_slots[i].target));
     }
     #undef TEST_PFIRE_READ
     fclose(f);
@@ -85,10 +85,10 @@ static double test_pfire_clock;
 static int test_pfire_now(double *now) {*now=test_pfire_clock;return 1;}
 static void test_pilot_fire(void) {
     DWORD protection;
-    assert(VirtualProtect(image+PFIRE_START,16,PAGE_EXECUTE_READWRITE,&protection) && VirtualProtect(image+PFIRE_STOP,16,PAGE_EXECUTE_READWRITE,&protection));
-    thunk_absolute_jump(image+PFIRE_START,(void*)test_pfire_start);thunk_absolute_jump(image+PFIRE_STOP,(void*)test_pfire_stop);
-    assert(VirtualProtect(image+PFIRE_RELOAD,16,PAGE_EXECUTE_READWRITE,&protection));
-    thunk_absolute_jump(image+PFIRE_RELOAD,(void*)test_pfire_reload);
+    assert(VirtualProtect(X4P(PFIRE_START),16,PAGE_EXECUTE_READWRITE,&protection) && VirtualProtect(X4P(PFIRE_STOP),16,PAGE_EXECUTE_READWRITE,&protection));
+    thunk_absolute_jump(X4P(PFIRE_START),(void*)test_pfire_start);thunk_absolute_jump(X4P(PFIRE_STOP),(void*)test_pfire_stop);
+    assert(VirtualProtect(X4P(PFIRE_RELOAD),16,PAGE_EXECUTE_READWRITE,&protection));
+    thunk_absolute_jump(X4P(PFIRE_RELOAD),(void*)test_pfire_reload);
     int (*saved_now)(double *)=pfire_now;pfire_now=test_pfire_now;test_pfire_clock=0;test_pfire_reloads=0;
     pfire_find_override=test_pfire_find;test_pfire_object_count=test_pfire_controller_count=test_pfire_starts=test_pfire_stops=0;
     uint64_t saved_issued=stats.issued;int saved_active=stats.active,saved_identity=world_identity_installed;DWORD saved_ui=ui_thread;
@@ -98,7 +98,7 @@ static void test_pilot_fire(void) {
     test_pfire_object(ship1,0xa1,0x7777,zone);test_pfire_object(ship2,0xa2,0x7777,zone);
     test_pfire_object(gun1,0xb1,PFIRE_WEAPON_VTABLE,ship1);test_pfire_object(gun2,0xb2,PFIRE_WEAPON_VTABLE,ship1);
     test_pfire_object(launcher,0xb3,0x2b02988u,ship1);test_pfire_object(gun3,0xb4,PFIRE_WEAPON_VTABLE,ship2);
-    unsigned char *basic_=basic;uintptr_t other_vtable=(uintptr_t)(image+0x2bcd000);memcpy(basic,&other_vtable,8);
+    unsigned char *basic_=basic;uintptr_t other_vtable=(uintptr_t)(X4P(0x2bcd000));memcpy(basic,&other_vtable,8);
     memcpy(gun2+PFIRE_CONTROLLER,&basic_,8); /* an AI controller on gun 2 */
     static uint64_t ids1[4]={0xb1,0xb2,0xb3,0xb4},ids2[1]={0xb4};static unsigned char group1[2][0x18],group2[0x18];
     uint64_t *at=ids1,*end=ids1+4;memcpy(group1[1],&at,8);memcpy(group1[1]+8,&end,8); /* active group 1 */
@@ -112,13 +112,17 @@ static void test_pilot_fire(void) {
     /* Arming. */
     pfire_pins_checked=0;assert(!pfire_arm(PFIRE_RECORD) && pfire_pins_checked==-1);
     /* The arm installs the player-attack decision too (lockstep_pilot_attack.h): refused with it (fail closed). */
-    DWORD site_protection;assert(VirtualProtect(image+PATK_SITE,16,PAGE_EXECUTE_READWRITE,&site_protection));
-    memcpy(image+PATK_SITE,patk_site_original,10);
-    {int32_t rel=(int32_t)(PATK_POST-(PATK_POST_SITE+5));image[PATK_POST_SITE]=0xe8;memcpy(image+PATK_POST_SITE+1,&rel,4);}
-    {int32_t rel=(int32_t)(PATK_POST-(PATK_OWNER_SITE+5));image[PATK_OWNER_SITE]=0xe8;memcpy(image+PATK_OWNER_SITE+1,&rel,4);}
+    DWORD site_protection;assert(VirtualProtect(X4P(PATK_SITE),16,PAGE_EXECUTE_READWRITE,&site_protection));
+    memcpy(X4P(PATK_SITE),patk_site_original,10);
+    {int32_t rel=(int32_t)(PATK_POST-(PATK_POST_SITE+5));X4P(PATK_POST_SITE)[0]=0xe8;memcpy(X4P(PATK_POST_SITE)+1,&rel,4);}
+    {int32_t rel=(int32_t)(PATK_POST-(PATK_OWNER_SITE+5));X4P(PATK_OWNER_SITE)[0]=0xe8;memcpy(X4P(PATK_OWNER_SITE)+1,&rel,4);}
+    memcpy(X4P(PATK_BOOST_SITE),patk_boost_original,7);   /* the relation boost's question (same page as the site: writable above) */
+    memcpy(X4P(PATK_OWNER_CALL),patk_owner_call_original,6);   /* vfunc126's owner call */
+    memcpy(X4P(PATK_REL_ADD_SITE),patk_rel_add_original,5);memcpy(X4P(PATK_REL_SET_SITE),patk_rel_set_original,5);   /* the relation calls */
+    memcpy(X4P(PATK_CLAIM_SITE),patk_claim_original,6);memcpy(X4P(PATK_CLAIM_PILOT_SITE),patk_claim_pilot_original,10);   /* the claim's calls */
     pfire_pins_checked=1;patk_pins_checked=-1;assert(!pfire_arm(PFIRE_RECORD) && !strcmp(pfire_stage,"attacks") && !pfire_armed);
     patk_pins_checked=1;assert(!pfire_arm(PFIRE_OFF) && pfire_arm(PFIRE_RECORD) && pfire_arm(PFIRE_RECORD) && !pfire_arm(PFIRE_SCRIPT));
-    assert(patk_installed && image[PATK_SITE]==0xe9);
+    assert(patk_installed && X4P(PATK_SITE)[0]==0xe9);
     /* Before the window nothing happens. */
     stats.issued=pilot_frame_tick=9;assert(pfire_before_release() && !test_pfire_starts && !pfire_slots[0].leased);
     stats.issued=8;assert(!pfire_before_release() && !strcmp(pfire_stage,"frame"));
@@ -159,8 +163,8 @@ static void test_pilot_fire(void) {
      * re-taken at the next path_release - the AI controller deleted, a Mindless installed, the
      * trigger rewritten - counted, not a stop. */
     static unsigned char large[0xb0],multiple[0xb0],player_ctl[0xb0];
-    uintptr_t vt=(uintptr_t)(image+0x2b7d088u);memcpy(large,&vt,8);vt=(uintptr_t)(image+0x2b7cdf8u);memcpy(multiple,&vt,8);
-    vt=(uintptr_t)(image+PFIRE_PLAYER_VTABLE);memcpy(player_ctl,&vt,8);
+    uintptr_t vt=(uintptr_t)(X4P(0x2b7d088u));memcpy(large,&vt,8);vt=(uintptr_t)(X4P(0x2b7cdf8u));memcpy(multiple,&vt,8);
+    vt=(uintptr_t)(X4P(PFIRE_PLAYER_VTABLE));memcpy(player_ctl,&vt,8);
     unsigned char *large_=large,*multiple_=multiple,*player_=player_ctl,*none=NULL;
     unsigned starts=test_pfire_starts,stops=test_pfire_stops;
     memcpy(gun2+PFIRE_CONTROLLER,&large_,8);stats.issued=pilot_frame_tick=13;
@@ -285,14 +289,14 @@ static void test_pilot_fire(void) {
         pfire_missile_starts=pfire_missile_stops=pfire_missile_empty=pfire_missile_no_target=0;pstk_fire_tick[1]=0;pstk_fire2_on[1]=0;
     }
     /* Reset to default off. */
-    patk_restore();assert(!patk_installed && !memcmp(image+PATK_SITE,patk_site_original,10));
-    memset(image+PATK_SITE,0,10);memset(image+PATK_POST_SITE,0,5);memset(image+PATK_OWNER_SITE,0,5);patk_pins_checked=0;patk_restored=0;patk_stage="off";
+    patk_restore();assert(!patk_installed && !memcmp(X4P(PATK_SITE),patk_site_original,10));
+    memset(X4P(PATK_SITE),0,10);memset(X4P(PATK_POST_SITE),0,5);memset(X4P(PATK_OWNER_SITE),0,5);memset(X4P(PATK_BOOST_SITE),0,7);memset(X4P(PATK_OWNER_CALL),0,6);memset(X4P(PATK_REL_ADD_SITE),0,5);memset(X4P(PATK_REL_SET_SITE),0,5);memset(X4P(PATK_CLAIM_SITE),0,6);memset(X4P(PATK_CLAIM_PILOT_SITE),0,10);patk_pins_checked=0;patk_restored=0;patk_stage="off";
     pfire_armed=0;pfire_mode=PFIRE_OFF;pfire_pins_checked=0;pfire_released=0;pfire_stage="off";memset(pfire_slots,0,sizeof(pfire_slots));
     pfire_frames=pfire_tick=pfire_triggered=pfire_lease_waits=pfire_installs=pfire_replaced_at_lease=pfire_cleared=pfire_receipt_tick=pfire_receipt=0;
     pfire_replaced_by_sim=pfire_retaken=pfire_retake_waits=pfire_trigger_restored=pfire_guns_lost=pfire_let_go=pfire_last_tick=0;
     pfire_last_slot=pfire_last_gun=0;pfire_last_local=0;pfire_last_class="none";
     pfire_failures=0;pfire_find_override=NULL;memset(pilot_slots,0,sizeof(pilot_slots));pilot_slot_count=0;pilot_start=pilot_stop=pilot_frame_tick=0;
-    pilot_armed=0;memset(image+PFIRE_START,0,16);memset(image+PFIRE_STOP,0,16);memset(image+PFIRE_RELOAD,0,16);pfire_now=saved_now;
+    pilot_armed=0;memset(X4P(PFIRE_START),0,16);memset(X4P(PFIRE_STOP),0,16);memset(X4P(PFIRE_RELOAD),0,16);pfire_now=saved_now;
     stats.issued=saved_issued;stats.active=saved_active;world_identity_installed=saved_identity;ui_thread=saved_ui;
     printf("pilot fire group discovery/lease/replace/wait/trigger/travel mask/simulation re-take (H3k2)/trigger restore/lost gun/"
            "local fail-closed/window end let-go/stop/script/receipt/group re-lease/missiles at the soft target tests PASS\n");

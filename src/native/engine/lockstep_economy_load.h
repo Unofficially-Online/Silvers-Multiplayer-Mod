@@ -60,7 +60,7 @@ static uint64_t *eco_word(void) {
 static void eco_fail(const char *why) {eco_stage=why;InterlockedIncrement64(&eco_failures);}
 /* At 0x3f0d95: the container in rcx, its last economy run in xmm1. */
 static void eco_entry(void *container,double last) {
-    eco_schedule_fn native=eco_native?eco_native:(eco_schedule_fn)(void *)(image+ECO_SCHEDULE);
+    eco_schedule_fn native=eco_native?eco_native:(eco_schedule_fn)(void *)(X4P(ECO_SCHEDULE));
     InterlockedIncrement64(&eco_calls);
     uint64_t *rng=eco_word(),runtime=0,saved=0,bits;memcpy(&bits,&last,8);
     if(!rng || !container || !read_local((unsigned char*)container+8,&runtime,8) || !runtime) {eco_fail("unreadable");native(container,last);return;}
@@ -86,30 +86,30 @@ static void eco_write_stub(unsigned char *p) {
     static const unsigned char jump[6]={0xff,0x25,0,0,0,0};void *to=(void*)eco_entry;
     memset(p,0xcc,ECO_STUB);memcpy(p,jump,sizeof(jump));memcpy(p+sizeof(jump),&to,8);
 }
-static int32_t eco_rel(const void *target) {return (int32_t)((intptr_t)target-(intptr_t)(image+ECO_SITE+5));}
+static int32_t eco_rel(const void *target) {return (int32_t)((intptr_t)target-(intptr_t)(X4P(ECO_SITE)+5));}
 /* 0 native call, 1 ours, -1 anything else. */
 static int eco_state(void) {
-    unsigned char now[5];if(!read_local(image+ECO_SITE,now,5) || now[0]!=0xe8) return -1;
+    unsigned char now[5];if(!read_local(X4P(ECO_SITE),now,5) || now[0]!=0xe8) return -1;
     int32_t d;memcpy(&d,now+1,4);
-    if(d==eco_rel(image+ECO_SCHEDULE)) return 0;
+    if(d==eco_rel(X4P(ECO_SCHEDULE))) return 0;
     if(eco_page && d==eco_rel(eco_page)) return 1;
     return -1;
 }
 static int eco_pins(void) {
     unsigned char copy[0x20];
-    if(eco_state()<0 || !read_local(image+ECO_SITE-0x10,copy,sizeof(copy))) return 0;
-    int32_t d=eco_rel(image+ECO_SCHEDULE);memcpy(copy+0x11,&d,4);
-    return hash_ok(copy,sizeof(copy),eco_site_sha) && hash_ok(image+ECO_SCHEDULE,ECO_SCHEDULE_SIZE,eco_schedule_sha) &&
-        hash_ok(image+ECO_FLOAT_RANGE,32,eco_float_range_sha);
+    if(eco_state()<0 || !read_local(X4P(ECO_SITE)-0x10,copy,sizeof(copy))) return 0;
+    int32_t d=eco_rel(X4P(ECO_SCHEDULE));memcpy(copy+0x11,&d,4);
+    return hash_ok(copy,sizeof(copy),eco_site_sha) && hash_ok(X4P(ECO_SCHEDULE),ECO_SCHEDULE_SIZE,eco_schedule_sha) &&
+        hash_ok(X4P(ECO_FLOAT_RANGE),32,eco_float_range_sha);
 }
 static unsigned char *eco_alloc_page(void) {
-    uintptr_t at=(uintptr_t)(image+ECO_SITE)&~(uintptr_t)65535;
+    uintptr_t at=(uintptr_t)(X4P(ECO_SITE))&~(uintptr_t)65535;
     for(uintptr_t distance=65536;distance<0x70000000;distance+=65536)
         for(int sign=-1;sign<=1;sign+=2) {
             uintptr_t candidate=sign<0?at-distance:at+distance;
             unsigned char *p=VirtualAlloc((void*)candidate,0x1000,MEM_RESERVE|MEM_COMMIT,PAGE_READWRITE);
             if(!p) continue;
-            intptr_t d=(intptr_t)p-(intptr_t)(image+ECO_SITE+5);
+            intptr_t d=(intptr_t)p-(intptr_t)(X4P(ECO_SITE)+5);
             if(d>INT32_MIN+0x1000 && d<INT32_MAX-0x1000) return p;
             VirtualFree(p,0,MEM_RELEASE);
         }
@@ -120,7 +120,7 @@ static int eco_cas(int32_t expected,int32_t value) {
 }
 static void eco_restore(void) {
     if(!eco_installed) return;
-    if(eco_state()==1 && eco_cas(eco_rel(eco_page),eco_rel(image+ECO_SCHEDULE))) {eco_installed=0;eco_restored=1;}
+    if(eco_state()==1 && eco_cas(eco_rel(eco_page),eco_rel(X4P(ECO_SCHEDULE)))) {eco_installed=0;eco_restored=1;}
     else if(eco_state()==0) {eco_installed=0;eco_restored=1;}
 }
 /* Before the snapshot load, on the MoveWorker; a rerun is accepted. */
@@ -135,7 +135,7 @@ static int eco_arm(void) {
     if(!VirtualProtect(eco_page,0x1000,PAGE_EXECUTE_READ,&ignored)) {eco_stage="page";return 0;}
     FlushInstructionCache(GetCurrentProcess(),eco_page,0x1000);
     eco_restored=0;
-    if(!eco_cas(eco_rel(image+ECO_SCHEDULE),eco_rel(eco_page))) {eco_stage="cas";return 0;}
+    if(!eco_cas(eco_rel(X4P(ECO_SCHEDULE)),eco_rel(eco_page))) {eco_stage="cas";return 0;}
     eco_installed=1;eco_stage="armed";return 1;
 }
 static int eco_owned(void) {

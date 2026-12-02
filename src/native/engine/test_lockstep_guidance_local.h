@@ -15,7 +15,7 @@ static uint64_t test_glocal_alloc(test_rid_process *p,const uint32_t *frames,uns
     return rid_route_of(frames,count)==RID_ROUTE_UI?rid_assign_ui(object):test_rid_insert(p);
 }
 static void test_guidance_local(void) {
-    const uint32_t saved_active=stats.active;const DWORD saved_ui=ui_thread;void *saved_map=*(void**)(image+RID_MAP);
+    const uint32_t saved_active=stats.active;const DWORD saved_ui=ui_thread;void *saved_map=*(void**)(X4P(RID_MAP));
     const int saved_created=created_installed,saved_armed=script_rng_armed,saved_cue=script_rng_cue_installed,saved_timed=md_timed_armed;
     const unsigned saved_mask=script_rng_mask;int saved_sites[MD_TIMED_SITES];memcpy(saved_sites,md_timed_installed,sizeof(saved_sites));
     script_rng_frame *const saved_current=script_rng_current;const LONG saved_rng_active=script_rng_active;
@@ -46,8 +46,8 @@ static void test_guidance_local(void) {
     assert(rid_apply(a.map,0x10000) && rid_apply(b.map,0x10000));
     rid_base=0x10000;rid_failures=0;rid_dropped=0;rid_stage="set";
     rid_remove_native=test_rid_remove_native;rid_assign_native=test_rid_assign_stub;rid_allocate_native=test_rid_allocate;
-    *(void**)(image+RID_MAP)=a.map;assert(rid_local_build(a.map));memcpy(lists_a,rid_local,sizeof(rid_local));
-    *(void**)(image+RID_MAP)=b.map;assert(rid_local_build(b.map));memcpy(lists_b,rid_local,sizeof(rid_local));
+    *(void**)(X4P(RID_MAP))=a.map;assert(rid_local_build(a.map));memcpy(lists_a,rid_local,sizeof(rid_local));
+    *(void**)(X4P(RID_MAP))=b.map;assert(rid_local_build(b.map));memcpy(lists_b,rid_local,sizeof(rid_local));
     InterlockedExchange(&rid_active,1);InterlockedExchange(&rid_local_on,1);rid_sealed=1;rid_mode=RID_SET;InterlockedExchange(&script_rng_active,1);
     script_rng_frame s_near,s_end,s_betty,s_same,s_other,s_unnamed,s_ai;
     test_glocal_scope(&s_near,NULL,SCRIPT_RNG_MD,"Guidance.NearComponent",SR_OUTER);        /* its actions, from MDScheduler_Update after the delay */
@@ -132,10 +132,10 @@ static void test_guidance_local(void) {
     {
         test_rid_use(&b,NULL,lists_b);memset(rid_callers,0,sizeof(rid_callers));rid_caller_count=0;char row[192];
         const uint32_t head=*(uint32_t*)(b.map+0x50);
-        script_rng_current=&s_end;const uint64_t local=rid_assign(object,image+0xcaab18);script_rng_current=NULL;
+        script_rng_current=&s_end;const uint64_t local=rid_assign(object,X4P(0xcaab18));script_rng_current=NULL;
         assert((local&0x1ffffffu)>=0x1f00001u && *(uint32_t*)(b.map+0x50)==head && glocal_md==3);
         assert(rid_caller_count==1 && rid_caller_row(0,row,sizeof(row))>0 && strstr(row," route=ui count=1 "));
-        const uint64_t shared=rid_assign(object,image+0xcaab18);assert(shared==head);
+        const uint64_t shared=rid_assign(object,X4P(0xcaab18));assert(shared==head);
         memset(rid_callers,0,sizeof(rid_callers));rid_caller_count=0;
     }
     /* The frames go away (the script RNG restored, a cue slot or MD site lost): the boundary stops the gate. */
@@ -158,7 +158,7 @@ static void test_guidance_local(void) {
     glocal_md=glocal_route=glocal_unnamed=0;glocal_stage="off";
     script_rng_current=saved_current;InterlockedExchange(&script_rng_active,saved_rng_active);
     script_rng_armed=saved_armed;script_rng_cue_installed=saved_cue;md_timed_armed=saved_timed;script_rng_mask=saved_mask;memcpy(md_timed_installed,saved_sites,sizeof(saved_sites));
-    *(void**)(image+RID_MAP)=saved_map;stats.active=saved_active;ui_thread=saved_ui;created_installed=saved_created;
+    *(void**)(X4P(RID_MAP))=saved_map;stats.active=saved_active;ui_thread=saved_ui;created_installed=saved_created;
     printf("guidance local arming/routing/two clients/hook/frames tests PASS\n");
 }
 /* The pins on the pinned image: the route function, its call of the search, its five callers; each tampered refuses. */
@@ -171,21 +171,21 @@ static void test_guidance_local_native_image(const char *path) {
         IMAGE_SECTION_HEADER section;assert(fread(&section,1,sizeof(section),file)==sizeof(section));long next=ftell(file);
         if(section.SizeOfRawData) {
             assert(!fseek(file,section.PointerToRawData,SEEK_SET));
-            assert(fread(image+section.VirtualAddress,1,section.SizeOfRawData,file)==section.SizeOfRawData);
+            assert(fread((image+section.VirtualAddress),1,section.SizeOfRawData,file)==section.SizeOfRawData);
         }
         assert(!fseek(file,next,SEEK_SET));
     }
     fclose(file);
     assert(glocal_pins());
     const uint32_t tamper[]={GLOCAL_ROUTE_FN,GLOCAL_ROUTE_FN+GLOCAL_ROUTE_SIZE-1u,GLOCAL_ROUTE_CALL+1u,0xde4835u,0xde4870u,0xde48b2u,0x1148cbbu,0x1148d22u,0x1148d21u};
-    for(unsigned i=0;i<sizeof(tamper)/sizeof(*tamper);i++) {image[tamper[i]]^=1;assert(!glocal_pins());image[tamper[i]]^=1;}
+    for(unsigned i=0;i<sizeof(tamper)/sizeof(*tamper);i++) {X4P(tamper[i])[0]^=1;assert(!glocal_pins());X4P(tamper[i])[0]^=1;}
     assert(glocal_pins());
     /* The route function reads the universe (0x3d198f8) and returns what the search returns: no allocation of its own. */
-    assert(0xa32f8bu+*(int32_t*)(image+0xa32f87)==0x3d198f8u && image[0xa32fe3]==0x48 && image[0xa32fe7]==0xc3);
+    assert(X4REL(0xa32f8bu,*(int32_t*)(X4P(0xa32f87)))==0x3d198f8u && X4P(0xa32fe3)[0]==0x48 && X4P(0xa32fe7)[0]==0xc3);
     /* The stacks of play39p-long: the junction constructor allocates (AssignNewID 0xcc220), Cue_CreateInstance's constructor
      * returns to RID_CUE_CREATE, the listener call of Cue_RaiseCueEvent is the MD timed site the listener frames ride on. */
-    assert(image[0x5c0012]==0xe8 && 0x5c0017u+*(int32_t*)(image+0x5c0013)==0xcc220u);
-    assert(image[0x111e505]==0xe8 && 0x111e50au+*(int32_t*)(image+0x111e506)==MD_TIMED_CHECK);
+    assert(X4P(0x5c0012)[0]==0xe8 && X4REL(0x5c0017u,*(int32_t*)(X4P(0x5c0013)))==0xcc220u);
+    assert(X4P(0x111e505)[0]==0xe8 && X4REL(0x111e50au,*(int32_t*)(X4P(0x111e506)))==MD_TIMED_CHECK);
     /* Arming on the pinned image, every precondition in place; the rerun answers the same. */
     {
         const uint32_t saved_active=stats.active;const DWORD saved_ui=ui_thread;

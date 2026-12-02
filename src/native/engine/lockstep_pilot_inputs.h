@@ -430,12 +430,12 @@ static int pilot_resolve(pilot_slot *s,pilot_find_fn find,void *map,const void *
      * business: lockstep_pilot_slots.h 'docked', lockstep_pilot_foot.h PFOOT_DOCKED). */
     if(why && controller && s>=pilot_slots && s<pilot_slots+PILOT_SLOTS && (pilot_stock_slots>>(unsigned)(s-pilot_slots)&1u)) {
         void *vtable=NULL;
-        if(read_local(controller,&vtable,8) && (vtable==(void*)(image+DOCK_CONTROLLER_VTABLE) || vtable==(void*)(image+UNDOCK_CONTROLLER_VTABLE))) {
+        if(read_local(controller,&vtable,8) && (vtable==(void*)(X4P(DOCK_CONTROLLER_VTABLE)) || vtable==(void*)(X4P(UNDOCK_CONTROLLER_VTABLE)))) {
             s->object=object;s->resolved=1;s->seen=1;s->player=player_object && object==player_object;s->why="docking";return 1;
         }
         /* ...and one that rides a highway as traffic (27 Nov, stop 161): X4 sets a HighwayShipController over the ship's own
          * controller (0x5f0320) and keeps that one at +0x80 until the ship leaves (lockstep_pilot_slots.h pslot_call_begin). */
-        if(vtable==(void*)(image+HIGHWAY_SHIP_CONTROLLER_VTABLE)) {
+        if(vtable==(void*)(X4P(HIGHWAY_SHIP_CONTROLLER_VTABLE))) {
             s->object=object;s->resolved=1;s->seen=1;s->player=player_object && object==player_object;s->why="highway";
             InterlockedIncrement64(&pilot_highway_ticks);   /* the stop row's slot_highway=first tick/slot/resolves */
             if(!pilot_highway_first) {pilot_highway_first=stats.issued?stats.issued:1;pilot_highway_slot=(unsigned)(s-pilot_slots)+1u;}
@@ -640,26 +640,26 @@ static uintptr_t pilot_request(request_fn original,void *self,double value,int a
     InterlockedDecrement64(&pilot_open);return result;
 }
 static int pilot_pins(void) {
-    return hash_ok(image+0xced70,184,"3209f7be0616de6d0ecc20ce3cfd82fd16d0524c09635d86995210598b0a5f36");
+    return hash_ok(X4P(0xced70),184,"3209f7be0616de6d0ecc20ce3cfd82fd16d0524c09635d86995210598b0a5f36");
 }
 static int pilot_capture_pins(void) {
     if(!pilot_capture_checked) pilot_capture_checked=
-        hash_ok(image+0x9fc550,277,"fca3a29a2c0ca40fafa27dac44da67e9b8bd0aa52b3d812c72b72f4ed212ca67") &&
-        hash_ok(image+0xd8e5b0,4712,"2a2145135a34b685e82fdc774c6e1b255f4e99c3b72ad26eac3a8961bbfaf487") &&
-        hash_ok(image+0xb09880,91,"46f11b7670b45cff7e4f4e96e0087afa3afb93d491622160803a99bddc7469d3") &&
-        hash_ok(image+0xea7600,77,"929dedb5c752070cacf8e090a08a8c963e34ed124129184e1951e86d20960fa3") &&
-        hash_ok(image+0xea7650,56,"d19a760d39407a1e7831ddffddd40702bb2e6ce23ab5d6ba7b6b8173a03f9c3e")?1:-1;
+        hash_ok(X4P(0x9fc550),277,"fca3a29a2c0ca40fafa27dac44da67e9b8bd0aa52b3d812c72b72f4ed212ca67") &&
+        hash_ok(X4P(0xd8e5b0),4712,"2a2145135a34b685e82fdc774c6e1b255f4e99c3b72ad26eac3a8961bbfaf487") &&
+        hash_ok(X4P(0xb09880),91,"46f11b7670b45cff7e4f4e96e0087afa3afb93d491622160803a99bddc7469d3") &&
+        hash_ok(X4P(0xea7600),77,"929dedb5c752070cacf8e090a08a8c963e34ed124129184e1951e86d20960fa3") &&
+        hash_ok(X4P(0xea7650),56,"d19a760d39407a1e7831ddffddd40702bb2e6ce23ab5d6ba7b6b8173a03f9c3e")?1:-1;
     return pilot_capture_checked==1;
 }
 static int pilot_suppress_pins(void) {
     if(!pilot_suppress_checked) pilot_suppress_checked=
-        hash_ok(image+0x179760,54,"ec618b3d0aa0db0021012ccc43509c3f6c7d0cbaa234f506d7a7b0c08bd474c7") &&
-        hash_ok(image+0x175a00,66,"712e88aa8e43cf4271c06f866dd64b6a0c2fbf938852efa14138ecc78fc9455e") &&
-        hash_ok(image+0xd9cc30,53,"71e1d4718f219b147fe6dc46d86dd4e34956b0305aa07babd05f2a6a5c59a91c") &&
-        hash_ok(image+0xd9cc30,137,"2f09f72542b0e0526df12d2df393b4c5fb2a2a909ac4539162a8125417f6ee27") && /* with its removal tail */
-        hash_ok(image+0xd8d9d0,493,"01165eddbdd9bfe5cb36d6fc1ce4c84f5f59012df7f92dfd00fe813ff26482f1") &&
-        hash_ok(image+0x1252850,241,"5fe3f1305271b133209201783f6adffe36e8ab1e64ccdd5eff7ecbbd9302d7f4") && /* context request removal */
-        hash_ok(image+0xd8dd50,81,"d819afff6cb97c4b41d44bfb9a52a6290cf93cc53659d34ac994e1428cbc0600")?1:-1; /* authority predicate */
+        hash_ok(X4P(0x179760),54,"ec618b3d0aa0db0021012ccc43509c3f6c7d0cbaa234f506d7a7b0c08bd474c7") &&
+        hash_ok(X4P(0x175a00),66,"712e88aa8e43cf4271c06f866dd64b6a0c2fbf938852efa14138ecc78fc9455e") &&
+        hash_ok(X4P(0xd9cc30),53,"71e1d4718f219b147fe6dc46d86dd4e34956b0305aa07babd05f2a6a5c59a91c") &&
+        hash_ok(X4P(0xd9cc30),137,"2f09f72542b0e0526df12d2df393b4c5fb2a2a909ac4539162a8125417f6ee27") && /* with its removal tail */
+        hash_ok(X4P(0xd8d9d0),493,"01165eddbdd9bfe5cb36d6fc1ce4c84f5f59012df7f92dfd00fe813ff26482f1") &&
+        hash_ok(X4P(0x1252850),241,"5fe3f1305271b133209201783f6adffe36e8ab1e64ccdd5eff7ecbbd9302d7f4") && /* context request removal */
+        hash_ok(X4P(0xd8dd50),81,"d819afff6cb97c4b41d44bfb9a52a6290cf93cc53659d34ac994e1428cbc0600")?1:-1; /* authority predicate */
     return pilot_suppress_checked==1;
 }
 static int pilot_install(void) {
@@ -667,15 +667,15 @@ static int pilot_install(void) {
     if(!pilot_armed || !stats.active || request_installed || (boot_options&REQUEST_OPTION) || !thunk ||
        GetCurrentThreadId()!=ui_thread || !request_pins() || !pilot_pins() || (pilot_suppress && !pilot_suppress_pins()) ||
        !thunk_slot_ready(REQUEST_TRAMPOLINE)) return 0;
-    intptr_t distance=(intptr_t)(thunk+REQUEST_DISPATCH)-(intptr_t)(image+REQUEST_RVA+5);
+    intptr_t distance=(intptr_t)(thunk+REQUEST_DISPATCH)-(intptr_t)(X4P(REQUEST_RVA)+5);
     if(distance<INT32_MIN || distance>INT32_MAX) return 0;
-    memcpy(&pilot_original_word,image+REQUEST_RVA,8);pilot_patched_word=pilot_original_word;
+    memcpy(&pilot_original_word,X4P(REQUEST_RVA),8);pilot_patched_word=pilot_original_word;
     unsigned char *p=(unsigned char*)&pilot_patched_word;p[0]=0xe9;int32_t rel=(int32_t)distance;memcpy(p+1,&rel,4);
     InterlockedExchange(&pilot_entry_owner,1); /* Route before the first patched call can arrive. */
     if(!request_swap(pilot_original_word,pilot_patched_word)) {InterlockedExchange(&pilot_entry_owner,0);return 0;}
     pilot_installed=1;pilot_restored=0;return 1;
 }
-static int pilot_owned(void) {return !pilot_installed || *(volatile uint64_t*)(image+REQUEST_RVA)==pilot_patched_word;}
+static int pilot_owned(void) {return !pilot_installed || *(volatile uint64_t*)(X4P(REQUEST_RVA))==pilot_patched_word;}
 static void pilot_restore_using(pilot_refresh_fn refresh,uint32_t *counter,int present) {
     if(!pilot_armed) return;
     pnat_restore(); /* the native pieces first: their routing and dispatch end before the share is released */
@@ -691,7 +691,7 @@ static void pilot_restore_using(pilot_refresh_fn refresh,uint32_t *counter,int p
 }
 static void pilot_restore(void) {
     if(!pilot_armed) return;
-    pilot_restore_using((pilot_refresh_fn)(image+0xd9cc30),(uint32_t*)(image+0x2f4b7e4),pilot_controls_present);
+    pilot_restore_using((pilot_refresh_fn)(X4P(0xd9cc30)),(uint32_t*)(X4P(0x2f4b7e4)),pilot_controls_present);
 }
 typedef float (*pilot_value_fn)(void *,unsigned);
 typedef unsigned char (*pilot_flag_fn)(void);
@@ -701,21 +701,21 @@ typedef void *(*pilot_controller_fn)(void *);
 static unsigned char *pilot_player_controller(void) {
     unsigned char *controller;uintptr_t vtable=0;
     if(!pilot_capture_pins()) return NULL;
-    controller=((pilot_controller_fn)(image+0x9fc550))(image+0x3d196f0);
-    return controller && read_local(controller,&vtable,8) && vtable==(uintptr_t)(image+0x2c39488)?controller:NULL;
+    controller=((pilot_controller_fn)(X4P(0x9fc550)))(X4P(0x3d196f0));
+    return controller && read_local(controller,&vtable,8) && vtable==(uintptr_t)(X4P(0x2c39488))?controller:NULL;
 }
 static int pilot_before_release(void) {
     unsigned char *controller=pilot_player_controller(),*object=NULL;
     if(controller && !read_local(controller+0x28,&object,8)) object=NULL;
-    return pilot_before_release_using((pilot_find_fn)(image+0xced70),*(void**)(image+0x6cf1500),object,controller,
-        (pilot_refresh_fn)(image+0xd9cc30),(pilot_authority_fn)(image+0xd8dd50),(uint32_t*)(image+0x2f4b7e4),
-        image+0x2f4b829,image+0x2f4b828);
+    return pilot_before_release_using((pilot_find_fn)(X4P(0xced70)),*(void**)(X4P(0x6cf1500)),object,controller,
+        (pilot_refresh_fn)(X4P(0xd9cc30)),(pilot_authority_fn)(X4P(0xd8dd50)),(uint32_t*)(X4P(0x2f4b7e4)),
+        X4P(0x2f4b829),X4P(0x2f4b828));
 }
 #include "lockstep_pilot_device.h"
 /* Soft target (read only): saved ID, or the unmapped bit for an object without one. */
 static void pilot_soft_target(pilot_record *r) {
     unsigned char *manager=NULL,*target=NULL;uint64_t runtime=0;
-    if(read_local(image+0x6cf2210,&manager,8) && manager && read_local(manager+0x40,&target,8) && target &&
+    if(read_local(X4P(0x6cf2210),&manager,8) && manager && read_local(manager+0x40,&target,8) && target &&
        read_local(target+0x50,&runtime,8) && runtime) {
         r->target=world_identity_lookup(runtime);
         if(!r->target) r->mode|=PILOT_MODE_TARGET_UNMAPPED;
@@ -728,15 +728,15 @@ static int pilot_capture_native(uint64_t tick,pilot_record *r,const char **why) 
     unsigned char triggers[4];void **slots=*(void***)((unsigned char*)NtCurrentTeb()+0x58);double time;
     memset(r,0,sizeof(*r));
     if(!controller) {*why="no_player_controller";return 0;}
-    for(unsigned i=0;i<6;i++) values[i]=((pilot_value_fn)(image+0xd8e5b0))(controller,0x6c+i);
-    if(!read_local(image+0x2f4b760,&values[6],4)) {*why="throttle";return 0;}
+    for(unsigned i=0;i<6;i++) values[i]=((pilot_value_fn)(X4P(0xd8e5b0)))(controller,0x6c+i);
+    if(!read_local(X4P(0x2f4b760),&values[6],4)) {*why="throttle";return 0;}
     for(unsigned i=0;i<7;i++) {if(!isfinite(values[i])) {*why="nonfinite";return 0;}r->q[i]=pilot_quantize(values[i]);}
     if(!slots || !slots[0] || !((unsigned char*)slots[0])[0x10]) {*why="tls";return 0;}
     memcpy(&time,(unsigned char*)slots[0]+0x300,8);
-    if(((pilot_flag_fn)(image+0xb09880))()) r->mode|=PILOT_MODE_ASSIST;
-    if(((pilot_boost_fn)(image+0xea7600))(controller,time)) r->mode|=PILOT_MODE_BOOST;
-    if(((pilot_travel_fn)(image+0xea7650))(controller)) r->mode|=PILOT_MODE_TRAVEL;
-    if(!read_local(image+0x38f0728,triggers,4)) {*why="triggers";return 0;}
+    if(((pilot_flag_fn)(X4P(0xb09880)))()) r->mode|=PILOT_MODE_ASSIST;
+    if(((pilot_boost_fn)(X4P(0xea7600)))(controller,time)) r->mode|=PILOT_MODE_BOOST;
+    if(((pilot_travel_fn)(X4P(0xea7650)))(controller)) r->mode|=PILOT_MODE_TRAVEL;
+    if(!read_local(X4P(0x38f0728),triggers,4)) {*why="triggers";return 0;}
     for(unsigned i=0;i<4;i++) if(triggers[i]) r->buttons|=(unsigned char)(1u<<i);
     pilot_soft_target(r);
     r->capture16=(uint16_t)tick;return 1;

@@ -50,7 +50,7 @@ static cov_site_t *cov_find(uintptr_t address) {
 static int cov_add(uint64_t relative) {
     if(cov_armed || cov_count>=COV_MAX) return 0;
     if(relative<COV_BASE) {++cov_invalid;return 1;}
-    const uintptr_t address=(uintptr_t)image+(uintptr_t)(relative-COV_BASE);
+    const uintptr_t address=(uintptr_t)X4P((uintptr_t)(relative-COV_BASE));
     if(!cov_in_text(address)) {++cov_invalid;return 1;}
     if(cov_find(address)) return 1;
     for(unsigned h=cov_slot(address);;h=(h+1)&(COV_TABLE-1u)) if(!cov_table[h]) {cov_table[h]=cov_count+1;break;}
@@ -164,7 +164,7 @@ static int cov_row(uint64_t index,char *out,size_t cap) {
         if(s->state!=2) continue;
         if(cov_row_cursor==index) {
             int n=snprintf(out,cap,"index=%llu address=%llx tick=%lld",(unsigned long long)index,
-                (unsigned long long)(s->address-(uintptr_t)image+COV_BASE),(long long)s->tick);
+                (unsigned long long)(s->address-(uintptr_t)X4P(COV_BASE)),(long long)s->tick);
             ++cov_row_cursor;++cov_row_site;
             return n>0 && (size_t)n<cap?n:0;
         }

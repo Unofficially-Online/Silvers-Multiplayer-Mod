@@ -84,9 +84,9 @@ static const struct {unsigned slot,target;} rradar_slot_table[]={
 static int rradar_pins(void) {
     if(!rradar_pins_checked) {
         int ok=image!=NULL;
-        for(unsigned i=0;ok && i<sizeof(rradar_pin_table)/sizeof(*rradar_pin_table);i++) ok=hash_ok(image+rradar_pin_table[i].rva,rradar_pin_table[i].size,rradar_pin_table[i].sha);
+        for(unsigned i=0;ok && i<sizeof(rradar_pin_table)/sizeof(*rradar_pin_table);i++) ok=hash_ok(X4P(rradar_pin_table[i].rva),rradar_pin_table[i].size,rradar_pin_table[i].sha);
         for(unsigned i=0;ok && i<sizeof(rradar_slot_table)/sizeof(*rradar_slot_table);i++) {
-            unsigned char *at=NULL;ok=sample_read(image+rradar_slot_table[i].slot,&at,8) && at==image+rradar_slot_table[i].target;
+            unsigned char *at=NULL;ok=sample_read(X4P(rradar_slot_table[i].slot),&at,8) && at==X4P(rradar_slot_table[i].target);
         }
         rradar_pins_checked=ok?1:-1;
     }
@@ -99,8 +99,8 @@ static int rradar_fail(const char *why) {
 /* An object's vtable as an image offset (0 when it is not in the image). */
 static uint32_t rradar_vt(const unsigned char *object) {
     uintptr_t vt=0;
-    if(!object || !image || !sample_read(object,&vt,8) || vt<(uintptr_t)image || vt-(uintptr_t)image>=RRADAR_IMAGE_SIZE) return 0;
-    return (uint32_t)(vt-(uintptr_t)image);
+    if(!object || !image || !sample_read(object,&vt,8) || vt<(uintptr_t)image || X4R(vt)>=RRADAR_IMAGE_SIZE) return 0;
+    return (uint32_t)(X4R(vt));
 }
 /* The controller's frame of a pose's heading, Y(psi) (rows as above); 0 when the z row is (nearly) vertical. */
 static int rradar_heading(const rdisp_xf *x,double y[9]) {
@@ -145,7 +145,7 @@ static int rradar_enter(void) {
     const int displaced=(rdisp_open && rdisp_swap_count) || opred_open;
     if(!displaced) ++rradar_idle;   /* nothing is drawn displaced in this call: the camera is only named */
     unsigned bank=2;unsigned char *universe=NULL,*player=NULL;uint64_t cameras=0;
-    if(!sample_read(image+RDISP_VIEW_INDEX,&bank,4) || bank>1 || !sample_read(image+RDISP_UNIVERSE,&universe,8) || !universe ||
+    if(!sample_read(X4P(RDISP_VIEW_INDEX),&bank,4) || bank>1 || !sample_read(X4P(RDISP_UNIVERSE),&universe,8) || !universe ||
        !sample_read(universe+RDISP_CAMERA,&player,8) || !sample_read(universe+RDISP_CAMERA_LIST_COUNT,&cameras,8) || cameras>RDISP_CAMERA_LIST_MAX) {
         ++rradar_table;return 0;
     }

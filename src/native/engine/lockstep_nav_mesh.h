@@ -365,13 +365,13 @@ static nmesh_tile_add_fn nmesh_tile_add_call;static nmesh_free_fn nmesh_free_cal
 static nmesh_hier_fn nmesh_hier_call;static nmesh_gtr_fn nmesh_gtr_call;static nmesh_part_pose_fn nmesh_part_pose_call;static nmesh_node_fn nmesh_node_call;
 static volatile const unsigned char *nmesh_app_flags;
 static void nmesh_calls_native(void) {
-    nmesh_hier_call=(nmesh_hier_fn)(void *)(image+NMESH_HIER);nmesh_gtr_call=(nmesh_gtr_fn)(void *)(image+NMESH_GTR);
-    nmesh_part_pose_call=(nmesh_part_pose_fn)(void *)(image+NMESH_PART_POSE);nmesh_node_call=(nmesh_node_fn)(void *)(image+NMESH_NODE);
-    nmesh_gather_call=(nmesh_gather_fn)(void *)(image+NMESH_GATHER);nmesh_publish_call=(nmesh_publish_fn)(void *)(image+NMESH_PUBLISH);
-    nmesh_tile_call=(nmesh_tile_fn)(void *)(image+NMESH_TILE);nmesh_post_call=(nmesh_post_fn)(void *)(image+NMESH_POST);
-    nmesh_tile_ref_call=(nmesh_tile_ref_fn)(void *)(image+NMESH_TILE_REF);nmesh_tile_remove_call=(nmesh_tile_remove_fn)(void *)(image+NMESH_TILE_REMOVE);
-    nmesh_tile_add_call=(nmesh_tile_add_fn)(void *)(image+NMESH_TILE_ADD);nmesh_free_call=(nmesh_free_fn)(void *)(image+NMESH_FREE);
-    nmesh_delete_call=(nmesh_delete_fn)(void *)(image+NMESH_DELETE);nmesh_app_flags=image+NMESH_APP_FLAGS;
+    nmesh_hier_call=(nmesh_hier_fn)(void *)(X4P(NMESH_HIER));nmesh_gtr_call=(nmesh_gtr_fn)(void *)(X4P(NMESH_GTR));
+    nmesh_part_pose_call=(nmesh_part_pose_fn)(void *)(X4P(NMESH_PART_POSE));nmesh_node_call=(nmesh_node_fn)(void *)(X4P(NMESH_NODE));
+    nmesh_gather_call=(nmesh_gather_fn)(void *)(X4P(NMESH_GATHER));nmesh_publish_call=(nmesh_publish_fn)(void *)(X4P(NMESH_PUBLISH));
+    nmesh_tile_call=(nmesh_tile_fn)(void *)(X4P(NMESH_TILE));nmesh_post_call=(nmesh_post_fn)(void *)(X4P(NMESH_POST));
+    nmesh_tile_ref_call=(nmesh_tile_ref_fn)(void *)(X4P(NMESH_TILE_REF));nmesh_tile_remove_call=(nmesh_tile_remove_fn)(void *)(X4P(NMESH_TILE_REMOVE));
+    nmesh_tile_add_call=(nmesh_tile_add_fn)(void *)(X4P(NMESH_TILE_ADD));nmesh_free_call=(nmesh_free_fn)(void *)(X4P(NMESH_FREE));
+    nmesh_delete_call=(nmesh_delete_fn)(void *)(X4P(NMESH_DELETE));nmesh_app_flags=X4P(NMESH_APP_FLAGS);
 }
 static int nmesh_gated_mode(void) {return nmesh_mode==NMESH_SYNC || nmesh_mode==NMESH_ASYNC;}
 /* 'sim' poses: the gather hand-over (the cache's thread posts, the join's thread runs it) and what it counted. */
@@ -464,7 +464,7 @@ static unsigned char *nmesh_tls_native(void) {
     void **slots=*(void***)((unsigned char*)NtCurrentTeb()+0x58);
     if(!slots || !slots[0]) return NULL;
     unsigned char *block=slots[0];
-    if(!block[0x10]) {((void(*)(void))(void *)(image+NMESH_TLS_INIT))();++nmesh_tls_inits;}
+    if(!block[0x10]) {((void(*)(void))(void *)(X4P(NMESH_TLS_INIT)))();++nmesh_tls_inits;}
     return block[0x10]?block:NULL;
 }
 /* IDs waiting in the four sets and the rebuild list (-1 unreadable). */
@@ -569,7 +569,7 @@ static DWORD nmesh_wait_on(const unsigned char *cache,HANDLE semaphore,DWORD ms)
     return result;
 }
 static DWORD WINAPI nmesh_wait(HANDLE semaphore,DWORD ms) {
-    return nmesh_wait_on(*(unsigned char *volatile *)(image+NMESH_CACHE),semaphore,ms);
+    return nmesh_wait_on(*(unsigned char *volatile *)(X4P(NMESH_CACHE)),semaphore,ms);
 }
 static uint64_t nmesh_original(unsigned kind,void *cache,uint64_t id,void *params,void *original) {
     return kind==NMESH_K_GENERATE?((nmesh_generate_fn)original)(cache,id):((nmesh_regenerate_fn)original)(cache,id,params);
@@ -806,10 +806,10 @@ static void nmesh_watch_rows(const unsigned char *list) {
         r.take=nmesh_b.take;r.id=nmesh_b.id;r.gkind=(uint8_t)nmesh_b.kind;r.index=i;r.count=count;r.source=NMESH_SRC_NONE;r.pose_diff=-1.0f;r.link_diff=-2.0f;
         if(owner<nmesh_nowners) {
             const unsigned char *c=nmesh_owners[owner].component;uintptr_t vt=0;
-            if(c) {read_local(c+8,&r.owner,8);if(read_local(c,&vt,8) && vt>=(uintptr_t)image && vt<(uintptr_t)image+0x6fa9000u) r.owner_class=(uint32_t)(vt-(uintptr_t)image);}
+            if(c) {read_local(c+8,&r.owner,8);if(read_local(c,&vt,8) && vt>=(uintptr_t)image && vt<(uintptr_t)X4P(0x6fa9000u)) r.owner_class=(uint32_t)(X4R(vt));}
             r.link_diff=nmesh_owners[owner].link_diff;
             if(c) {
-                unsigned idx=0;read_local(image+0x38f4eb4u,&idx,4);   /* g_ComponentViewCacheIndex: the bank the gather walked */
+                unsigned idx=0;read_local(X4P(0x38f4eb4u),&idx,4);   /* g_ComponentViewCacheIndex: the bank the gather walked */
                 uint64_t cb=0,ce=0;
                 if(idx<2 && read_local(c+0xf0+idx*0x80u,&cb,8) && read_local(c+0xf8+idx*0x80u,&ce,8) && ce>=cb) r.children=(uint32_t)((ce-cb)/8u);
                 const int live=nmesh_live_children(c);r.live_children=live<0?0xffffffffu:(uint32_t)live;
@@ -1022,10 +1022,10 @@ static uint64_t nmesh_run(unsigned kind,void *cache,uint64_t id,void *params,voi
     return result;
 }
 static uint64_t nmesh_generate(void *cache,uint64_t id) {
-    return nmesh_run(NMESH_K_GENERATE,cache,id,NULL,(void *)(image+NMESH_GENERATE),(nmesh_busy_fn)(void *)(image+NMESH_BUSY));
+    return nmesh_run(NMESH_K_GENERATE,cache,id,NULL,(void *)(X4P(NMESH_GENERATE)),(nmesh_busy_fn)(void *)(X4P(NMESH_BUSY)));
 }
 static uint64_t nmesh_regenerate(void *cache,uint64_t id,void *params) {
-    return nmesh_run(NMESH_K_REGENERATE,cache,id,params,(void *)(image+NMESH_REGENERATE),(nmesh_busy_fn)(void *)(image+NMESH_BUSY));
+    return nmesh_run(NMESH_K_REGENERATE,cache,id,params,(void *)(X4P(NMESH_REGENERATE)),(nmesh_busy_fn)(void *)(X4P(NMESH_BUSY)));
 }
 /* ---- 'agreed' release: the reports and the agreement ---- */
 /* This client's 'navmesh' section: 8 hex (u32 little endian, the take it built), 0 while no build waits for agreement or this
@@ -1160,7 +1160,7 @@ static int nmesh_join_with(unsigned char *cache,uint64_t tick,double now,unsigne
 static int nmesh_join(uint64_t tick,unsigned timeout_ms) {
     unsigned char *cache=NULL;double now=0;
     if(!nmesh_installed || !nmesh_gated_mode()) return 1;
-    if(!read_local(image+NMESH_CACHE,&cache,8) || !cache) return nmesh_fail("cache");
+    if(!read_local(X4P(NMESH_CACHE),&cache,8) || !cache) return nmesh_fail("cache");
     if(!pnat_time_tls(&now)) return nmesh_fail("time");
     return nmesh_join_with(cache,tick,now,timeout_ms);
 }
@@ -1182,25 +1182,25 @@ static int nmesh_window_at(uint64_t t) {
 /* ---- sites, stubs, pins ---- */
 /* A call site's stub is a jump to our function; the wait site's is the pointer cell its import call reads. */
 static unsigned char *nmesh_stub(unsigned i) {return nmesh_stubs+0x20u*i;}
-static int32_t nmesh_rel_to(unsigned i,const void *target) {return (int32_t)((intptr_t)target-(intptr_t)(image+nmesh_sites[i].rva+nmesh_sites[i].len));}
+static int32_t nmesh_rel_to(unsigned i,const void *target) {return (int32_t)((intptr_t)target-(intptr_t)(X4P(nmesh_sites[i].rva)+nmesh_sites[i].len));}
 /* The site's bytes as X4 has them (call or import call, its displacement to the function or the import's slot). */
 static void nmesh_site_original(unsigned i,unsigned char *out) {
-    int32_t d=nmesh_rel_to(i,image+nmesh_sites[i].target);
+    int32_t d=nmesh_rel_to(i,X4P(nmesh_sites[i].target));
     if(nmesh_sites[i].len==5) out[0]=0xe8;else {out[0]=0xff;out[1]=0x15;}
     memcpy(out+nmesh_sites[i].len-4,&d,4);
 }
 /* 0 original, 1 ours (its stub), -1 anything else. */
 static int nmesh_site_state(unsigned i) {
     unsigned len=nmesh_sites[i].len;unsigned char now[6];int32_t d;
-    if(!read_local(image+nmesh_sites[i].rva,now,len) || (len==5?now[0]!=0xe8:(now[0]!=0xff || now[1]!=0x15))) return -1;
+    if(!read_local(X4P(nmesh_sites[i].rva),now,len) || (len==5?now[0]!=0xe8:(now[0]!=0xff || now[1]!=0x15))) return -1;
     memcpy(&d,now+len-4,4);
-    if(d==nmesh_rel_to(i,image+nmesh_sites[i].target)) return 0;
+    if(d==nmesh_rel_to(i,X4P(nmesh_sites[i].target))) return 0;
     return nmesh_stubs && d==nmesh_rel_to(i,nmesh_stub(i))?1:-1;
 }
 static int nmesh_pins_ok(void) {
     static unsigned char copy[0xd80];
     for(unsigned p=0;p<sizeof(nmesh_pins)/sizeof(*nmesh_pins);p++) {
-        if(nmesh_pins[p].size>sizeof(copy) || !read_local(image+nmesh_pins[p].rva,copy,nmesh_pins[p].size)) return 0;
+        if(nmesh_pins[p].size>sizeof(copy) || !read_local(X4P(nmesh_pins[p].rva),copy,nmesh_pins[p].size)) return 0;
         for(unsigned i=0;i<NMESH_SITES;i++) {
             unsigned at=nmesh_sites[i].rva;if(at<nmesh_pins[p].rva || at+nmesh_sites[i].len>nmesh_pins[p].rva+nmesh_pins[p].size) continue;
             if(nmesh_site_state(i)<0) return 0;
@@ -1215,7 +1215,7 @@ static int nmesh_pins_ok(void) {
     return 1;
 }
 static unsigned char *nmesh_alloc_near(unsigned size) {
-    uintptr_t at=(uintptr_t)(image+nmesh_sites[0].rva)&~(uintptr_t)65535;
+    uintptr_t at=(uintptr_t)(X4P(nmesh_sites[0].rva))&~(uintptr_t)65535;
     for(uintptr_t distance=65536;distance<0x70000000;distance+=65536)
         for(int sign=-1;sign<=1;sign+=2) {
             uintptr_t candidate=sign<0?at-distance:at+distance;
@@ -1223,7 +1223,7 @@ static unsigned char *nmesh_alloc_near(unsigned size) {
             if(!p) continue;
             int fits=1;
             for(unsigned i=0;fits && i<NMESH_SITES;i++) {
-                intptr_t next=(intptr_t)(image+nmesh_sites[i].rva+nmesh_sites[i].len);
+                intptr_t next=(intptr_t)(X4P(nmesh_sites[i].rva)+nmesh_sites[i].len);
                 fits=(intptr_t)p-next>=INT32_MIN && (intptr_t)(p+size)-next<=INT32_MAX;
             }
             if(fits) return p;
@@ -1289,7 +1289,7 @@ static const struct {uint32_t back;uint8_t reg;} nmesh_req_sites[]={
     {0x544eb3u,0},    /* the docking bay's platform update 0x544cc0 (call 0x544eae) */
     {0xc9664au,0}};   /* CreatePropAction 0xc961e0 (call 0xc96645) */
 static uint32_t nmesh_image_rva(const void *p) {
-    const uintptr_t v=(uintptr_t)p;return image && v>=(uintptr_t)image && v<(uintptr_t)image+0x6fa9000u?(uint32_t)(v-(uintptr_t)image):0;
+    const uintptr_t v=(uintptr_t)p;return image && v>=(uintptr_t)image && v<(uintptr_t)X4P(0x6fa9000u)?(uint32_t)(X4R(v)):0;
 }
 static void nmesh_req_hook(void *owner,void *box,void *rsi,void *r15) {
     if(nmesh_req_ring) {
@@ -1325,9 +1325,9 @@ static int nmesh_watch_arm(void) {
     if(!nmesh_req_ring) nmesh_req_ring=calloc(NMESH_REQ_RING,sizeof(*nmesh_req_ring));
     if(!nmesh_geom_ring) nmesh_geom_ring=calloc(NMESH_GEOM_RING,sizeof(*nmesh_geom_ring));
     if(!nmesh_req_ring || !nmesh_geom_ring) {nmesh_stage="watch_memory";return 0;}
-    if(memcmp(image+NMESH_REQUEST,nmesh_req_head,sizeof(nmesh_req_head)) || !hash_ok(image+NMESH_REQUEST,NMESH_REQ_PIN_SIZE,NMESH_REQ_PIN_SHA) ||
-       memcmp(image+NMESH_BOUNDS_SITE,nmesh_bounds_original,sizeof(nmesh_bounds_original))) {nmesh_stage="watch_pins";return 0;}
-    if(!nmesh_rel_fits(image+NMESH_REQUEST+5,nmesh_stubs+NMESH_REQ_STUB) || !nmesh_rel_fits(image+NMESH_BOUNDS_SITE+5,nmesh_stubs+NMESH_BOUNDS_STUB))
+    if(memcmp(X4P(NMESH_REQUEST),nmesh_req_head,sizeof(nmesh_req_head)) || !hash_ok(X4P(NMESH_REQUEST),NMESH_REQ_PIN_SIZE,NMESH_REQ_PIN_SHA) ||
+       memcmp(X4P(NMESH_BOUNDS_SITE),nmesh_bounds_original,sizeof(nmesh_bounds_original))) {nmesh_stage="watch_pins";return 0;}
+    if(!nmesh_rel_fits(X4P(NMESH_REQUEST)+5,nmesh_stubs+NMESH_REQ_STUB) || !nmesh_rel_fits(X4P(NMESH_BOUNDS_SITE)+5,nmesh_stubs+NMESH_BOUNDS_STUB))
         {nmesh_stage="watch_reach";return 0;}
     DWORD old,ignored;if(!VirtualProtect(nmesh_stubs,NMESH_STUB_SIZE,PAGE_READWRITE,&old)) {nmesh_stage="watch_stubs";return 0;}
     static const unsigned char jump[6]={0xff,0x25,0,0,0,0};void *t=(void *)nmesh_req_entry;
@@ -1335,10 +1335,10 @@ static int nmesh_watch_arm(void) {
     t=(void *)nmesh_bounds_entry;memcpy(nmesh_stubs+NMESH_BOUNDS_STUB,jump,6);memcpy(nmesh_stubs+NMESH_BOUNDS_STUB+6,&t,8);
     if(!VirtualProtect(nmesh_stubs,NMESH_STUB_SIZE,PAGE_EXECUTE_READ,&ignored)) {nmesh_stage="watch_stubs";return 0;}
     FlushInstructionCache(GetCurrentProcess(),nmesh_stubs,NMESH_STUB_SIZE);
-    nmesh_req_resume=image+NMESH_REQUEST+sizeof(nmesh_req_head);
-    int32_t rel=(int32_t)((intptr_t)(nmesh_stubs+NMESH_REQ_STUB)-(intptr_t)(image+NMESH_REQUEST+5));
+    nmesh_req_resume=X4P(NMESH_REQUEST)+sizeof(nmesh_req_head);
+    int32_t rel=(int32_t)((intptr_t)(nmesh_stubs+NMESH_REQ_STUB)-(intptr_t)(X4P(NMESH_REQUEST)+5));
     nmesh_req_patched[0]=0xe9;memcpy(nmesh_req_patched+1,&rel,4);
-    rel=(int32_t)((intptr_t)(nmesh_stubs+NMESH_BOUNDS_STUB)-(intptr_t)(image+NMESH_BOUNDS_SITE+5));
+    rel=(int32_t)((intptr_t)(nmesh_stubs+NMESH_BOUNDS_STUB)-(intptr_t)(X4P(NMESH_BOUNDS_SITE)+5));
     nmesh_bounds_patched[0]=0xe8;memcpy(nmesh_bounds_patched+1,&rel,4);
     nmesh_watch_on=1;
     if(view_cas_bytes(NMESH_BOUNDS_SITE,nmesh_bounds_original,nmesh_bounds_patched,5)) nmesh_bounds_installed=1;
@@ -1349,7 +1349,7 @@ static int nmesh_watch_arm(void) {
 static int nmesh_watch_owned(void) {
     if(!nmesh_watch_on) return 1;
     unsigned char a[5],b[5];
-    return read_local(image+NMESH_REQUEST,a,5) && !memcmp(a,nmesh_req_patched,5) && read_local(image+NMESH_BOUNDS_SITE,b,5) && !memcmp(b,nmesh_bounds_patched,5);
+    return read_local(X4P(NMESH_REQUEST),a,5) && !memcmp(a,nmesh_req_patched,5) && read_local(X4P(NMESH_BOUNDS_SITE),b,5) && !memcmp(b,nmesh_bounds_patched,5);
 }
 static int nmesh_req_row_text(uint64_t index,char *out,size_t cap) {
     const LONG64 count=InterlockedCompareExchange64(&nmesh_req_rows,0,0);int n;
@@ -1393,7 +1393,7 @@ static int nmesh_cas(unsigned i,int32_t expected,int32_t value) {
 static int nmesh_unpatch(void) {
     for(unsigned i=0;i<NMESH_SITES;i++) if(nmesh_done&(1u<<i)) {
         int state=nmesh_site_state(i);
-        if(state==1 && nmesh_cas(i,nmesh_rel_to(i,nmesh_stub(i)),nmesh_rel_to(i,image+nmesh_sites[i].target))) nmesh_done&=~(1u<<i);
+        if(state==1 && nmesh_cas(i,nmesh_rel_to(i,nmesh_stub(i)),nmesh_rel_to(i,X4P(nmesh_sites[i].target)))) nmesh_done&=~(1u<<i);
         else if(state==0) nmesh_done&=~(1u<<i);
     }
     return !nmesh_done;
@@ -1427,7 +1427,7 @@ static int nmesh_arm(int mode) {
     for(unsigned i=0;i<NMESH_SITES;i++) if(nmesh_site_state(i)!=0) {nmesh_stage="site";return 0;}
     if(!nmesh_pins_ok()) {nmesh_stage="pins";return 0;}
     unsigned char *cache=NULL;HANDLE semaphore=NULL;
-    if(!read_local(image+NMESH_CACHE,&cache,8) || !cache || nmesh_pending(cache)<0 || !read_local(cache+NMESH_SEMAPHORE,&semaphore,8) ||
+    if(!read_local(X4P(NMESH_CACHE),&cache,8) || !cache || nmesh_pending(cache)<0 || !read_local(cache+NMESH_SEMAPHORE,&semaphore,8) ||
        !semaphore || nmesh_stopping(cache)) {nmesh_stage="cache";return 0;}
     if(!nmesh_stubs) nmesh_stubs=nmesh_alloc_near(NMESH_STUB_SIZE);
     if(!nmesh_stubs) {nmesh_stage="memory";return 0;}
@@ -1442,7 +1442,7 @@ static int nmesh_arm(int mode) {
     EnterCriticalSection(&nmesh_lock);nmesh_reset_counters();nmesh_begin_locked(mode);LeaveCriticalSection(&nmesh_lock);
     nmesh_tls=nmesh_tls_native;nmesh_calls_native();
     for(unsigned i=0;i<NMESH_SITES;i++) {
-        if(!nmesh_cas(i,nmesh_rel_to(i,image+nmesh_sites[i].target),nmesh_rel_to(i,nmesh_stub(i)))) {
+        if(!nmesh_cas(i,nmesh_rel_to(i,X4P(nmesh_sites[i].target)),nmesh_rel_to(i,nmesh_stub(i)))) {
             nmesh_unpatch();nmesh_mode=NMESH_OFF;nmesh_stage="cas";return 0;
         }
         nmesh_done|=1u<<i;

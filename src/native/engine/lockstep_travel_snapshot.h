@@ -54,14 +54,14 @@ static uint64_t tsnap_us(LARGE_INTEGER from,LARGE_INTEGER to) {
 }
 #ifndef TSNAP_OWN_PLATFORM
 static int tsnap_swap8(unsigned site,uint64_t expected,uint64_t value) {
-    DWORD old,ignored;if(!VirtualProtect(image+site,8,PAGE_EXECUTE_READWRITE,&old)) return 0;
-    uint64_t actual=(uint64_t)InterlockedCompareExchange64((volatile LONG64*)(image+site),(LONG64)value,(LONG64)expected);
-    VirtualProtect(image+site,8,old,&ignored);FlushInstructionCache(GetCurrentProcess(),image+site,8);return actual==expected;
+    DWORD old,ignored;if(!VirtualProtect(X4P(site),8,PAGE_EXECUTE_READWRITE,&old)) return 0;
+    uint64_t actual=(uint64_t)InterlockedCompareExchange64((volatile LONG64*)(X4P(site)),(LONG64)value,(LONG64)expected);
+    VirtualProtect(X4P(site),8,old,&ignored);FlushInstructionCache(GetCurrentProcess(),X4P(site),8);return actual==expected;
 }
 static int tsnap_swap16(unsigned site,unsigned __int128 expected,unsigned __int128 value) {
-    DWORD old,ignored;if(!VirtualProtect(image+site,16,PAGE_EXECUTE_READWRITE,&old)) return 0;
-    unsigned __int128 actual=__sync_val_compare_and_swap((unsigned __int128*)(image+site),expected,value);
-    VirtualProtect(image+site,16,old,&ignored);FlushInstructionCache(GetCurrentProcess(),image+site,16);return actual==expected;
+    DWORD old,ignored;if(!VirtualProtect(X4P(site),16,PAGE_EXECUTE_READWRITE,&old)) return 0;
+    unsigned __int128 actual=__sync_val_compare_and_swap((unsigned __int128*)(X4P(site)),expected,value);
+    VirtualProtect(X4P(site),16,old,&ignored);FlushInstructionCache(GetCurrentProcess(),X4P(site),16);return actual==expected;
 }
 #endif
 /* Worker callback wrapper: counts entry before and completion after the
@@ -70,7 +70,7 @@ static void tsnap_job_run(tsnap_job_fn job,void *slot,void *scratch) {
     InterlockedIncrement64(&tsnap_started);
     __try {job(slot,scratch);} __finally {InterlockedIncrement64(&tsnap_done);}
 }
-static void tsnap_job(void *slot,void *scratch) {tsnap_job_run((tsnap_job_fn)(image+TSNAP_JOB_THUNK),slot,scratch);}
+static void tsnap_job(void *slot,void *scratch) {tsnap_job_run((tsnap_job_fn)(X4P(TSNAP_JOB_THUNK)),slot,scratch);}
 /* Positional memory of the previous snapshot walk: the saved-ID cache (same
  * reuse rule as path determinism: same Agent, Object, runtime ID and identity
  * generation) and prefetch addresses. Every Agent is still read and copied. */
@@ -184,16 +184,16 @@ static int tsnap_after_join(unsigned char *manager) {
 /* Pins of other features cover whole functions; they hash the pre-patch bytes. */
 static int tsnap_unpatched_hash(unsigned rva,ULONG length,const char *expected) {
     static unsigned char copy[16384];const unsigned byte=TSNAP_READ_WORD+7;
-    if(length>sizeof(copy) || !read_local(image+rva,copy,length)) return 0;
+    if(length>sizeof(copy) || !read_local(X4P(rva),copy,length)) return 0;
     if(tsnap_read_installed && byte>=rva && byte<rva+length) copy[byte-rva]=(unsigned char)(tsnap_read_original>>56);
     return hash_ok(copy,length,expected);
 }
 static int tsnap_pins(void) {
-    return hash_ok(image+0xe9189d,89,"16bd114b404ed99f27ca3953c15fde2ca6bb44881a6645b437cfec9e5711db8a") && /* travel block */
-        hash_ok(image+0xeae3c0,1939,"bf0257fcb5e544638c7b2ce0d85e1a6b3c5abeaf1aa6839ebbf2ee50ccddb13b") && /* RunPass */
-        hash_ok(image+TSNAP_JOB_THUNK,132,"a16058aac9e81a35586aeadc02cd42ab45f9a194059099ba0af6a548f9b79022") &&
-        hash_ok(image+0xeac5d0,18,"faed0276da9c4138faeb84258066f98c05d2a1e62fff0f76900a3f9d452e4c18") && /* 0xf90-byte Agent */
-        hash_ok(image+0xe85772,34,"dc342dd5ff59ee45fa9d04ff57ba6208063c751841577ec92b55ee2add3a75dc"); /* tail ends at +0xf88 */
+    return hash_ok(X4P(0xe9189d),89,"16bd114b404ed99f27ca3953c15fde2ca6bb44881a6645b437cfec9e5711db8a") && /* travel block */
+        hash_ok(X4P(0xeae3c0),1939,"bf0257fcb5e544638c7b2ce0d85e1a6b3c5abeaf1aa6839ebbf2ee50ccddb13b") && /* RunPass */
+        hash_ok(X4P(TSNAP_JOB_THUNK),132,"a16058aac9e81a35586aeadc02cd42ab45f9a194059099ba0af6a548f9b79022") &&
+        hash_ok(X4P(0xeac5d0),18,"faed0276da9c4138faeb84258066f98c05d2a1e62fff0f76900a3f9d452e4c18") && /* 0xf90-byte Agent */
+        hash_ok(X4P(0xe85772),34,"dc342dd5ff59ee45fa9d04ff57ba6208063c751841577ec92b55ee2add3a75dc"); /* tail ends at +0xf88 */
 }
 #endif
 static void tsnap_restore(void) {
@@ -207,7 +207,7 @@ static void tsnap_restore(void) {
     if(tsnap_restored) tsnap_installed=0;
 }
 static int tsnap_lea_word(unsigned site,unsigned offset,unsigned __int128 original,unsigned __int128 *patched) {
-    intptr_t distance=(intptr_t)(thunk+TSNAP_SLOT)-(intptr_t)(image+site+offset+4);
+    intptr_t distance=(intptr_t)(thunk+TSNAP_SLOT)-(intptr_t)(X4P(site)+offset+4);
     if(distance<INT32_MIN || distance>INT32_MAX) return 0;
     int32_t relative=(int32_t)distance;*patched=original;memcpy((unsigned char*)patched+offset,&relative,4);return 1;
 }
@@ -217,9 +217,9 @@ static int tsnap_arm(void) {
     if(!stats.active || !boot_mode || boot_phase || stats.issued || GetCurrentThreadId()!=ui_thread || !thunk ||
        !IsProcessorFeaturePresent(PF_COMPARE_EXCHANGE128) || travel_installed || !path_installed || !(path_options&1) ||
        !(path_det_mask&PATH_DET_BUDGET_BIT) || !tsnap_pins() || !thunk_slot_ready(TSNAP_SLOT)) return 0;
-    memcpy(&tsnap_lea_original[0],image+TSNAP_LEA_A,16);memcpy(&tsnap_lea_original[1],image+TSNAP_LEA_B,16);
-    memcpy(&tsnap_read_original,image+TSNAP_READ_WORD,8);
-    if((tsnap_read_original>>56)!=TSNAP_DISP_FLAG || image[TSNAP_READ_WORD+8]!=0x0f || !tsnap_lea_word(TSNAP_LEA_A,7,tsnap_lea_original[0],&tsnap_lea_patched[0]) ||
+    memcpy(&tsnap_lea_original[0],X4P(TSNAP_LEA_A),16);memcpy(&tsnap_lea_original[1],X4P(TSNAP_LEA_B),16);
+    memcpy(&tsnap_read_original,X4P(TSNAP_READ_WORD),8);
+    if((tsnap_read_original>>56)!=TSNAP_DISP_FLAG || X4P(TSNAP_READ_WORD+8)[0]!=0x0f || !tsnap_lea_word(TSNAP_LEA_A,7,tsnap_lea_original[0],&tsnap_lea_patched[0]) ||
        !tsnap_lea_word(TSNAP_LEA_B,5,tsnap_lea_original[1],&tsnap_lea_patched[1])) return 0;
     tsnap_read_patched=(tsnap_read_original&0x00ffffffffffffffULL)|((uint64_t)TSNAP_DISP_PAD<<56);
     tsnap_installed=1;tsnap_idle=tsnap_released=0;
@@ -231,9 +231,9 @@ static int tsnap_arm(void) {
 }
 #endif
 static int tsnap_owned(void) {
-    return !tsnap_installed || (*(volatile uint64_t*)(image+TSNAP_READ_WORD)==(tsnap_read_installed?tsnap_read_patched:tsnap_read_original) &&
-        *(volatile unsigned __int128*)(image+TSNAP_LEA_A)==tsnap_lea_patched[0] &&
-        *(volatile unsigned __int128*)(image+TSNAP_LEA_B)==tsnap_lea_patched[1]);
+    return !tsnap_installed || (*(volatile uint64_t*)(X4P(TSNAP_READ_WORD))==(tsnap_read_installed?tsnap_read_patched:tsnap_read_original) &&
+        *(volatile unsigned __int128*)(X4P(TSNAP_LEA_A))==tsnap_lea_patched[0] &&
+        *(volatile unsigned __int128*)(X4P(TSNAP_LEA_B))==tsnap_lea_patched[1]);
 }
 static int tsnap_status(char *out,size_t capacity) {
     int n=snprintf(out,capacity,"armed=%ld installed=%d read=%d tick=%llu frames=%llu agents=%llu new=%llu flagged=%llu snapshot=%016llx "

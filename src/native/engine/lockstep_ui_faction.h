@@ -206,7 +206,7 @@ static void uifac_note(const char *what,const char *why) {
 /* ---- the world, read only ---- */
 static unsigned char *uifac_manager(unsigned kind) {
     unsigned char *m=NULL;
-    return kind>=1 && kind<UIFAC_KINDS && read_local(pnat_base+uifac_manager_rva[kind],&m,8)?m:NULL;
+    return kind>=1 && kind<UIFAC_KINDS && read_local(X4B(pnat_base,uifac_manager_rva[kind]),&m,8)?m:NULL;
 }
 static int uifac_ptr(const unsigned char *at,unsigned char **out) {*out=NULL;return read_local(at,out,8);}
 /* The rule `id` of a manager as X4's own lookups find it (RemoveBlacklist 0x1b62e0): 1 and its owner, 0 none, -1 unreadable. */
@@ -258,7 +258,7 @@ static int uifac_walk(unsigned kind,void *const factions[PILOT_SLOTS],unsigned c
 static int uifac_entity(unsigned char flags[3],uint32_t *loadout) {
     unsigned char *game=NULL,*player=NULL;
     if(pss_entity_own(flags,loadout)) return 1;   /* a settings scope holds a slot's values in the fields: X4's own, saved */
-    if(!uifac_ptr(pnat_base+UIFAC_GAME,&game) || !game || !uifac_ptr(game+UIFAC_GAME_PLAYER,&player) || !player) return 0;
+    if(!uifac_ptr(X4B(pnat_base,UIFAC_GAME),&game) || !game || !uifac_ptr(game+UIFAC_GAME_PLAYER,&player) || !player) return 0;
     return read_local(player+UIFAC_E_SHIPS_WAIT,&flags[0],1) && read_local(player+UIFAC_E_TAXI_WAITS,&flags[1],1) &&
         read_local(player+UIFAC_E_LOOP_RESERVE,&flags[2],1) && read_local(player+UIFAC_E_LOADOUT,loadout,4);
 }
@@ -632,7 +632,7 @@ static void uifac_fold(unsigned slot,unsigned claim,unsigned ran,int32_t result,
 }
 static void *uifac_entry_of(unsigned claim) {
     if(uifac_fn.entry) return uifac_fn.entry(claim);
-    return pnat_base+uiguard_tab[uifac_guard_of[claim]].rva;
+    return X4B(pnat_base,uiguard_tab[uifac_guard_of[claim]].rva);
 }
 /* A rule ID of a record: a token becomes X4's ID; a positive ID must name a rule of `faction`. 1, or 0 and why (skip). */
 static int uifac_rule_ok(unsigned kind,int32_t *id,void *faction,const char **why) {
@@ -798,7 +798,7 @@ static int uifac_pins(void) {
     if(!uifac_pins_checked) {
         int ok=1;
         for(unsigned i=0;ok && i<uifac_pin_count;i++)
-            if(!(ok=hash_ok(image+uifac_pin_tab[i].rva,uifac_pin_tab[i].size,uifac_pin_tab[i].sha))) pin_failed_rva=uifac_pin_tab[i].rva;
+            if(!(ok=hash_ok(X4P(uifac_pin_tab[i].rva),uifac_pin_tab[i].size,uifac_pin_tab[i].sha))) pin_failed_rva=uifac_pin_tab[i].rva;
         uifac_pins_checked=ok?1:-1;
     }
     return uifac_pins_checked==1;

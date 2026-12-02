@@ -606,11 +606,11 @@ class MirrorTests(unittest.TestCase):
         body = re.search(r'static void pfoot_replay_state\(.*?\n\}', FOOT_H, re.S).group(0)
         self.assertLess(body.index('pnat_fn.time(&now)'), body.index('EnterCriticalSection(lock)'))
         self.assertLess(body.index('EnterCriticalSection(lock)'), body.index('__try'))
-        self.assertIn('__finally {memcpy(pnat_base+PFOOT_REAL_TIME,&real,8);if(lock) LeaveCriticalSection(lock);}', body)
+        self.assertIn('__finally {memcpy(X4B(pnat_base,PFOOT_REAL_TIME),&real,8);if(lock) LeaveCriticalSection(lock);}', body)
         self.assertIn('pfoot_fail_async("foot_clock")', body)
         self.assertIn('#define PFOOT_TIME_LOCK 0x6b60e10u', FOOT_H)
         self.assertIn('#define PFOOT_REAL_TIME 0x6b60e40u', FOOT_H)
-        self.assertIn('pfoot_time_lock=(CRITICAL_SECTION*)(image+PFOOT_TIME_LOCK);', FOOT_H)
+        self.assertIn('pfoot_time_lock=(CRITICAL_SECTION*)(X4P(PFOOT_TIME_LOCK));', FOOT_H)
         self.assertIn('{0xe9f90u,0x39,', FOOT_H)   # the clock d7d3b0 calls is pinned
         self.assertIn('foot_clock', REGISTRY)
 

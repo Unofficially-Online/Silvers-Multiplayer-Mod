@@ -29,7 +29,7 @@ static volatile LONG crash_note_first_count,crash_note_outside_count,crash_note_
 static PVOID crash_note_vectored;
 static void crash_note_where(uintptr_t at,char *out,size_t capacity) {
     uintptr_t base=(uintptr_t)image;HMODULE module=NULL;WCHAR name[MAX_PATH];
-    if(base && at>=base && at-base<VPL_IMAGE_SPAN) {snprintf(out,capacity,"%llx",(unsigned long long)(at-base));return;}
+    if(base && at>=base && X4RB(base,at)<VPL_IMAGE_SPAN) {snprintf(out,capacity,"%llx",(unsigned long long)(X4RB(base,at)));return;}
     if(GetModuleHandleExW(GET_MODULE_HANDLE_EX_FLAG_FROM_ADDRESS|GET_MODULE_HANDLE_EX_FLAG_UNCHANGED_REFCOUNT,(LPCWSTR)at,&module) && module &&
        GetModuleFileNameW(module,name,MAX_PATH)) {
         const WCHAR *leaf=name;for(const WCHAR *c=name;*c;c++) if(*c=='\\' || *c=='/') leaf=c+1;
@@ -83,7 +83,7 @@ static LONG WINAPI crash_note_filter(EXCEPTION_POINTERS *info) {
 static LONG WINAPI crash_note_first_chance(EXCEPTION_POINTERS *info) {
     const EXCEPTION_RECORD *e=info?info->ExceptionRecord:NULL;uintptr_t base=(uintptr_t)image,at=e?(uintptr_t)e->ExceptionAddress:0;
     if(!e || e->ExceptionCode!=EXCEPTION_ACCESS_VIOLATION || !InterlockedCompareExchange(&crash_note_armed,0,0) || !base) return EXCEPTION_CONTINUE_SEARCH;
-    const int inside=at>=base && at-base<VPL_IMAGE_SPAN;int own=0;
+    const int inside=at>=base && X4RB(base,at)<VPL_IMAGE_SPAN;int own=0;
     if(!inside) {
         HMODULE mine=NULL,theirs=NULL;const DWORD how=GET_MODULE_HANDLE_EX_FLAG_FROM_ADDRESS|GET_MODULE_HANDLE_EX_FLAG_UNCHANGED_REFCOUNT;
         own=GetModuleHandleExW(how,(LPCWSTR)(uintptr_t)crash_note_first_chance,&mine) && GetModuleHandleExW(how,(LPCWSTR)at,&theirs) && mine && mine==theirs;

@@ -72,7 +72,7 @@ static int wreck_state(const unsigned char *ctrl,unsigned char out[WRECK_STATE])
     memset(out,0,WRECK_STATE);return 0;
 }
 static int wreck_is_ldc(const unsigned char *ctrl) {
-    void *vt=NULL;return ctrl && read_local(ctrl,&vt,8) && vt==(void*)(image+WRECK_LDC_VTABLE);
+    void *vt=NULL;return ctrl && read_local(ctrl,&vt,8) && vt==(void*)(X4P(WRECK_LDC_VTABLE));
 }
 /* The virtual base subobject a vtordisp thunk gets: ctrl + 0x10 + [[ctrl+0x10]+4]. */
 static void *wreck_vbase_of(unsigned char *ctrl) {
@@ -153,7 +153,7 @@ typedef uint64_t (*wreck_force_fn)(void *,const void *,float);
 typedef uint64_t (*wreck_rebase_fn)(void *,void *,void *);
 typedef uint64_t (*wreck_transform_fn)(void *,const void *,double);
 typedef uint64_t (*wreck_controller_fn)(void *,void *,uint64_t,uint64_t);
-static void *wreck_original(unsigned k) {return image+wreck_entries[k].target;}
+static void *wreck_original(unsigned k) {return X4P(wreck_entries[k].target);}
 static void wreck_set_velocity(void *ctrl,const void *velocity) {
     wreck_pending p;wreck_begin(&p,WRECK_SET_VELOCITY,wreck_index_ctrl(ctrl),ctrl,velocity,32);
     ((wreck_velocity_fn)wreck_original(WRECK_SET_VELOCITY))(ctrl,velocity);wreck_end(&p,ctrl);
@@ -194,17 +194,17 @@ static void *wreck_hook(unsigned k) {
     return h[k];
 }
 static int wreck_swap(unsigned k,void *expected,void *value) {
-    unsigned char *p=image+wreck_entries[k].entry;DWORD old,ignored;
+    unsigned char *p=X4P(wreck_entries[k].entry);DWORD old,ignored;
     if(!VirtualProtect(p,8,PAGE_READWRITE,&old)) return 0;
     void *actual=InterlockedCompareExchangePointer((void*volatile*)p,value,expected);
     VirtualProtect(p,8,old,&ignored);return actual==expected;
 }
 static int wreck_pins(void) {
-    for(unsigned k=0;k<WRECK_ENTRIES;k++) if(!hash_ok(image+wreck_entries[k].target,wreck_entries[k].size,wreck_entries[k].sha)) return 0;
-    return hash_ok(image+WRECK_LAYOUT,WRECK_LAYOUT_SIZE,WRECK_LAYOUT_SHA);
+    for(unsigned k=0;k<WRECK_ENTRIES;k++) if(!hash_ok(X4P(wreck_entries[k].target),wreck_entries[k].size,wreck_entries[k].sha)) return 0;
+    return hash_ok(X4P(WRECK_LAYOUT),WRECK_LAYOUT_SIZE,WRECK_LAYOUT_SHA);
 }
 static int wreck_owned(void) {
-    for(unsigned k=0;k<WRECK_ENTRIES;k++) if((wreck_swapped&(1u<<k)) && *(void**)(image+wreck_entries[k].entry)!=wreck_hook(k)) return 0;
+    for(unsigned k=0;k<WRECK_ENTRIES;k++) if((wreck_swapped&(1u<<k)) && *(void**)(X4P(wreck_entries[k].entry))!=wreck_hook(k)) return 0;
     return 1;
 }
 static void wreck_restore(void) {
@@ -215,7 +215,7 @@ static void wreck_restore(void) {
 static int wreck_arm(void) {
     if(wreck_armed) return 1;
     if(!motion_watch_armed || !motion_watch_count || stats.issued || GetCurrentThreadId()!=ui_thread || !wreck_pins()) return 0;
-    for(unsigned k=0;k<WRECK_ENTRIES;k++) if(*(void**)(image+wreck_entries[k].entry)!=wreck_original(k)) return 0;
+    for(unsigned k=0;k<WRECK_ENTRIES;k++) if(*(void**)(X4P(wreck_entries[k].entry))!=wreck_original(k)) return 0;
     if(!wreck_ring) wreck_ring=VirtualAlloc(NULL,sizeof(wreck_row_t)*WRECK_RING,MEM_COMMIT|MEM_RESERVE,PAGE_READWRITE);
     if(!wreck_write_ring) wreck_write_ring=VirtualAlloc(NULL,sizeof(wreck_write_t)*WRECK_WRITE_RING,MEM_COMMIT|MEM_RESERVE,PAGE_READWRITE);
     if(!wreck_ring || !wreck_write_ring) return 0;

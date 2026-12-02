@@ -60,7 +60,7 @@ static transition_event *transition_begin(unsigned kind,uintptr_t caller) {
     if(index>TRANSITION_MAX) {InterlockedIncrement64(&transition_dropped);return NULL;}
     transition_event *e=&transition_events[index-1];e->kind=kind;e->tick=stats.issued;e->boot=boot_phase;
     e->thread=GetCurrentThreadId();e->enter=(uint64_t)InterlockedIncrement64(&transition_order);
-    if(caller>=(uintptr_t)image && caller<(uintptr_t)(image+0x6fa9000)) e->caller=(unsigned)(caller-(uintptr_t)image);
+    if(caller>=(uintptr_t)image && caller<(uintptr_t)(X4P(0x6fa9000))) e->caller=(unsigned)(X4R(caller));
     else e->errors|=1;
     transition_scope *p=transition_tls==TLS_OUT_OF_INDEXES?NULL:TlsGetValue(transition_tls);
     e->parent=p?transition_index(p->event):0;return e;
@@ -120,15 +120,15 @@ static int transition_read_native(void *object,void *controller,uint64_t saved,u
     memset(s,0,sizeof(*s));uintptr_t type,owner;s->object=(uintptr_t)object;s->saved=saved;
     /* Only saved Small ships in the imported watch manifest. Dynamic objects,
      * XL/Large/base types and unobserved imports have excluded coverage. */
-    if(!read_local(object,&type,8) || type!=(uintptr_t)(image+0x2b7feb8) ||
+    if(!read_local(object,&type,8) || type!=(uintptr_t)(X4P(0x2b7feb8)) ||
        !read_local((unsigned char*)object+8,&s->runtime,8) || s->runtime!=runtime ||
-       world_identity_lookup(s->runtime)!=s->saved || !read_local((void*)(type+0x1620),&owner,8) || owner!=(uintptr_t)(image+0x352b10) ||
+       world_identity_lookup(s->runtime)!=s->saved || !read_local((void*)(type+0x1620),&owner,8) || owner!=(uintptr_t)(X4P(0x352b10)) ||
        !read_local((unsigned char*)object+0x348,&s->faction,8) || !transition_owner(s->faction,s->owner)) return 0;
     if(!controller && !read_local((unsigned char*)object+0x200,&controller,8)) return 0;
     s->controller=(uintptr_t)controller;
     if(!controller || !read_local(controller,&type,8)) return 0;
     type=pslot_canonical_vtable(type); /* a stock slot's PlayerController is a PlayerController */
-    if((type!=(uintptr_t)(image+0x2c51158) && type!=(uintptr_t)(image+0x2c39488)) ||
+    if((type!=(uintptr_t)(X4P(0x2c51158)) && type!=(uintptr_t)(X4P(0x2c39488))) ||
        !read_local((unsigned char*)controller+0x28,&owner,8) || owner!=(uintptr_t)object ||
        !read_local((unsigned char*)controller+0x30,&s->slots,8) ||
        !read_local((unsigned char*)controller+0x40,&s->agent,8) || !s->agent || s->slots!=s->agent+0xad0 ||
@@ -136,11 +136,11 @@ static int transition_read_native(void *object,void *controller,uint64_t saved,u
        !read_local((void*)(s->agent+0xef0),&owner,8) || owner!=(uintptr_t)object ||
        !read_local((void*)(s->agent+0xf79),&s->player,1) || s->player>1 ||
        !read_local((void*)(s->agent+0xf10),&s->model,8)) return 0;
-    s->controller_type=(unsigned)(type-(uintptr_t)image);
+    s->controller_type=(unsigned)(X4R(type));
     if(s->model) {
-        if(!read_local((void*)s->model,&type,8) || type<(uintptr_t)image || type>=(uintptr_t)(image+0x6fa9000) ||
+        if(!read_local((void*)s->model,&type,8) || type<(uintptr_t)image || type>=(uintptr_t)(X4P(0x6fa9000)) ||
            !read_local((void*)(s->model+0x10),&owner,8) || owner!=s->agent) return 0;
-        s->model_type=(unsigned)(type-(uintptr_t)image);
+        s->model_type=(unsigned)(X4R(type));
     }
     return 1;
 }
@@ -240,14 +240,14 @@ static void transition_activate_observe(transition_activate_fn original,int cont
     __try {
         if(admitted && context==8) {
             e=transition_begin(TR_ACTIVATION,caller);
-            if(e) {e->arg=active;e->extra=(unsigned)context;if(active>1 || !read_local(image+0x2f4b828,&e->active_before,1)) e->errors|=4;
+            if(e) {e->arg=active;e->extra=(unsigned)context;if(active>1 || !read_local(X4P(0x2f4b828),&e->active_before,1)) e->errors|=4;
                 transition_prebind_activation(e);}
         } else if(admitted) InterlockedIncrement64(&transition_excluded);
         scoped=transition_scope_enter(&scope,e);scope_started=1;previous=scope.previous?scope.previous->event:NULL;
         if(!scoped && scope.previous) scope.previous->event=NULL;
         original(context,active);
         transition_scope_restore(&scope,scoped,previous);scope_done=1;
-        if(e) {if(!read_local(image+0x2f4b828,&e->active_after,1)) e->errors|=8;transition_end(e);}
+        if(e) {if(!read_local(X4P(0x2f4b828),&e->active_after,1)) e->errors|=8;transition_end(e);}
     } __finally {
         if(scope_started && !scope_done) transition_scope_restore(&scope,scoped,previous);
         transition_direct_finish(admitted,e,AbnormalTermination());
@@ -257,7 +257,7 @@ static void transition_activate_observe(transition_activate_fn original,int cont
  * read here. The enqueue record completes BEFORE native ownership transfer. */
 static void *transition_queue_begin(const world_queue_event *q,void *agent) {
     if(q->order_type!=WORLD_QUEUE_MODEL_VTABLE || !transition_admit()) return NULL;
-    transition_event *e=transition_begin(agent?TR_MODEL_DISPATCH:TR_MODEL_ENQUEUE,(uintptr_t)image+q->caller);
+    transition_event *e=transition_begin(agent?TR_MODEL_DISPATCH:TR_MODEL_ENQUEUE,(uintptr_t)X4P(q->caller));
     if(e) {
         e->queue=(uint64_t)q->receipt_index;e->enqueue=q->enqueue;e->arg=(unsigned)q->order_value;e->queue_errors=q->errors;e->queue_valid=q->receipt_valid;
         if(!q->receipt_valid || (q->errors&~(agent?(128u|256u):0u))) e->errors|=32;
@@ -304,6 +304,6 @@ static void transition_activate(int context,unsigned char active) {
     transition_activate_observe((transition_activate_fn)(thunk+2880),context,active,(uintptr_t)__builtin_return_address(0));
 }
 static void transition_publish(void *object,void *next,unsigned char detach) {
-    transition_publish_observe((transition_publish_fn)(image+0x6cd8b0),object,next,detach,(uintptr_t)__builtin_return_address(0));
+    transition_publish_observe((transition_publish_fn)(X4P(0x6cd8b0)),object,next,detach,(uintptr_t)__builtin_return_address(0));
 }
 #include "lockstep_transition_hooks.h"

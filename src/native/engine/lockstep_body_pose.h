@@ -61,7 +61,7 @@ static uint32_t bpose_ctrl_vt(const unsigned char *component) {
     unsigned char *controller=NULL;uintptr_t vt=0;
     if(!component || !read_local(component+PTF_CONTROLLER,&controller,8) || !controller || !read_local(controller,&vt,8)) return 0;
     const unsigned char *v=(const unsigned char*)pslot_canonical_vtable(vt);
-    return v>=image && v<image+0x6fa9000?(uint32_t)(v-image):0xffffffffu;
+    return v>=image && v<X4P(0x6fa9000)?(uint32_t)(X4R(v)):0xffffffffu;
 }
 static void bpose_row(unsigned kind,const unsigned char *a,const unsigned char *b,double time,const float *sim,const float *native) {
     if(!bpose_ring) return;
@@ -110,32 +110,32 @@ static void *bpose_hook(void *a,float *out,void *b,uint64_t flag) {
     void **slots=*(void***)((unsigned char*)NtCurrentTeb()+0x58);
     const unsigned char *tls=bpose_test_tls?bpose_test_tls:slots?(const unsigned char*)slots[0]:NULL;
     return bpose_call_using(a,out,b,flag,GetCurrentThreadId()==ui_thread,tls,
-        bpose_hier_native?bpose_hier_native:(ptf_hier_fn)(void*)(image+PTF_HIER),bpose_gtr_native?bpose_gtr_native:(ptf_gtr_fn)(void*)(image+PTF_GTR));
+        bpose_hier_native?bpose_hier_native:(ptf_hier_fn)(void*)(X4P(PTF_HIER)),bpose_gtr_native?bpose_gtr_native:(ptf_gtr_fn)(void*)(X4P(PTF_GTR)));
 }
 /* The stub at page+0: jmp [rip] -> bpose_hook (the caller's return address stays CreateBody's). */
 static void bpose_write_code(unsigned char *p) {
     static const unsigned char jump[6]={0xff,0x25,0,0,0,0};void *hook=(void*)bpose_hook;
     memset(p,0xcc,0x10);memcpy(p,jump,6);memcpy(p+6,&hook,8);
 }
-static int32_t bpose_rel(const void *target) {return (int32_t)((intptr_t)target-(intptr_t)(image+BPOSE_SITE+5));}
+static int32_t bpose_rel(const void *target) {return (int32_t)((intptr_t)target-(intptr_t)(X4P(BPOSE_SITE)+5));}
 /* 0 original, 1 ours, -1 anything else. Read raw: read_local would show the view. */
 static int bpose_site_state(void) {
     unsigned char now[5];int32_t d;
-    memcpy(now,(const void*)(image+BPOSE_SITE),5);
+    memcpy(now,(const void*)(X4P(BPOSE_SITE)),5);
     if(now[0]!=0xe8) return -1;
     memcpy(&d,now+1,4);
-    if(d==bpose_rel(image+PTF_HIER)) return 0;
+    if(d==bpose_rel(X4P(PTF_HIER))) return 0;
     if(bpose_page && d==bpose_rel(bpose_page)) return 1;
     return -1;
 }
 static unsigned char *bpose_alloc_page(void) {
-    uintptr_t at=(uintptr_t)(image+BPOSE_SITE)&~(uintptr_t)65535;
+    uintptr_t at=(uintptr_t)(X4P(BPOSE_SITE))&~(uintptr_t)65535;
     for(uintptr_t distance=65536;distance<0x70000000;distance+=65536)
         for(int sign=-1;sign<=1;sign+=2) {
             uintptr_t candidate=sign<0?at-distance:at+distance;
             unsigned char *p=VirtualAlloc((void*)candidate,0x1000,MEM_RESERVE|MEM_COMMIT,PAGE_READWRITE);
             if(!p) continue;
-            intptr_t d=(intptr_t)p-(intptr_t)(image+BPOSE_SITE+5);
+            intptr_t d=(intptr_t)p-(intptr_t)(X4P(BPOSE_SITE)+5);
             if(d>INT32_MIN+0x10000 && d<INT32_MAX-0x10000) return p;
             VirtualFree(p,0,MEM_RELEASE);
         }
@@ -148,23 +148,23 @@ static int bpose_site_cas(const void *expected,const void *value) {
 /* ---- original-byte view (lockstep_gate.c fp_patch_view) ---- */
 static int bpose_overlaps(const void *source,size_t bytes) {
     if(!*(volatile int*)&bpose_done || !image || !source) return 0;
-    const uintptr_t a=(uintptr_t)source,b=a+bytes,s=(uintptr_t)(image+BPOSE_SITE+1);
+    const uintptr_t a=(uintptr_t)source,b=a+bytes,s=(uintptr_t)(X4P(BPOSE_SITE)+1);
     return s<b && s+4>a;
 }
 static void bpose_unpatch_copy(const void *source,void *copy,size_t bytes) {
     if(!bpose_overlaps(source,bytes)) return;
-    const int32_t d=bpose_rel(image+PTF_HIER);unsigned char rel[4];memcpy(rel,&d,4);
-    const uintptr_t a=(uintptr_t)source,s=(uintptr_t)(image+BPOSE_SITE+1);
+    const int32_t d=bpose_rel(X4P(PTF_HIER));unsigned char rel[4];memcpy(rel,&d,4);
+    const uintptr_t a=(uintptr_t)source,s=(uintptr_t)(X4P(BPOSE_SITE)+1);
     for(unsigned k=0;k<4;k++) if(s+k>=a && s+k<a+bytes) ((unsigned char*)copy)[s+k-a]=rel[k];
 }
 static int bpose_pinned(void) {
-    return hash_ok(image+BPOSE_CREATE,BPOSE_CREATE_SIZE,BPOSE_CREATE_SHA) && hash_ok(image+PTF_HIER,PTF_HIER_SIZE,PTF_HIER_SHA) &&
-           hash_ok(image+PTF_GTR,PTF_GTR_SIZE,PTF_GTR_SHA);
+    return hash_ok(X4P(BPOSE_CREATE),BPOSE_CREATE_SIZE,BPOSE_CREATE_SHA) && hash_ok(X4P(PTF_HIER),PTF_HIER_SIZE,PTF_HIER_SHA) &&
+           hash_ok(X4P(PTF_GTR),PTF_GTR_SIZE,PTF_GTR_SHA);
 }
 static void bpose_restore(void) {
     if(!bpose_installed) return;
     InterlockedExchange(&bpose_active,0);
-    if(bpose_done && bpose_site_state()==1 && bpose_site_cas(bpose_page,image+PTF_HIER)) bpose_done=0;
+    if(bpose_done && bpose_site_state()==1 && bpose_site_cas(bpose_page,X4P(PTF_HIER))) bpose_done=0;
     if(!bpose_done) {bpose_installed=0;bpose_restored=1;bpose_stage="restored";}
     else bpose_stage="restore_foreign";
 }
@@ -185,7 +185,7 @@ static int bpose_arm(int mode) {
     if(!VirtualProtect(bpose_page,0x1000,PAGE_EXECUTE_READ,&ignored)) {bpose_stage="page";return 0;}
     FlushInstructionCache(GetCurrentProcess(),bpose_page,0x1000);
     bpose_mode=mode;bpose_installed=1;bpose_restored=0;bpose_done=0;InterlockedExchange(&bpose_active,1);
-    if(!bpose_site_cas(image+PTF_HIER,bpose_page)) {bpose_restore();bpose_stage="cas";return 0;}
+    if(!bpose_site_cas(X4P(PTF_HIER),bpose_page)) {bpose_restore();bpose_stage="cas";return 0;}
     bpose_done=1;bpose_stage="armed";return 1;
 }
 static int bpose_owned(void) {

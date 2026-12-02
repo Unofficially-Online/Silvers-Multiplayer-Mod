@@ -82,17 +82,17 @@ static void test_present_rng_image(const char *path) {
     unsigned char *prior=image;image=VirtualAlloc(NULL,nt.OptionalHeader.SizeOfImage,MEM_COMMIT|MEM_RESERVE,PAGE_READWRITE);assert(image);
     for(unsigned i=0;i<nt.FileHeader.NumberOfSections;i++) {
         IMAGE_SECTION_HEADER section;assert(fread(&section,1,sizeof(section),file)==sizeof(section));long next=ftell(file);
-        if(section.SizeOfRawData) {assert(!fseek(file,section.PointerToRawData,SEEK_SET));assert(fread(image+section.VirtualAddress,1,section.SizeOfRawData,file)==section.SizeOfRawData);}
+        if(section.SizeOfRawData) {assert(!fseek(file,section.PointerToRawData,SEEK_SET));assert(fread((image+section.VirtualAddress),1,section.SizeOfRawData,file)==section.SizeOfRawData);}
         assert(!fseek(file,next,SEEK_SET));
     }
     fclose(file);
     assert(prng_pins());
     /* The hull hit's effect: Defensible::vfunc150 calls SpawnEffect at 0x4cf07d; the attacked event's combat check: Object::vfunc126
      * calls 0x70d280 at 0x6d0c4f with the universe player in rcx. */
-    {int32_t d;memcpy(&d,image+0x4cf07e,4);assert(image[0x4cf07d]==0xe8 && 0x4cf082u+d==0xd73e00u);}
-    {int32_t d;memcpy(&d,image+0x6d0c50,4);assert(image[0x6d0c4f]==0xe8 && 0x6d0c54u+d==0x70d280u);}
-    image[0xd73e00+0x20]^=1;assert(!prng_pins());image[0xd73e00+0x20]^=1;
-    image[0x70d280]^=1;assert(!prng_pins());image[0x70d280]^=1;
+    {int32_t d;memcpy(&d,X4P(0x4cf07e),4);assert(X4P(0x4cf07d)[0]==0xe8 && X4REL(0x4cf082u,d)==0xd73e00u);}
+    {int32_t d;memcpy(&d,X4P(0x6d0c50),4);assert(X4P(0x6d0c4f)[0]==0xe8 && X4REL(0x6d0c54u,d)==0x70d280u);}
+    X4P(0xd73e00+0x20)[0]^=1;assert(!prng_pins());X4P(0xd73e00+0x20)[0]^=1;
+    X4P(0x70d280)[0]^=1;assert(!prng_pins());X4P(0x70d280)[0]^=1;
     assert(VirtualFree(image,0,MEM_RELEASE));image=prior;
     puts("presentation RNG native entries, pins and the two calls verified");
 }

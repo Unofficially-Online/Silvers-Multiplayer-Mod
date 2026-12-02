@@ -83,7 +83,7 @@ static unsigned char *ffig_own_component(void) {
     const uint64_t id=(uint64_t)InterlockedCompareExchange64(&ffig_own_id,0,0);
     if(!id) return NULL;
     unsigned char *c=ffig_lookup?ffig_lookup(id):rshot_live(id);void *vt=NULL;uint64_t check=0;
-    return c && sample_read(c,&vt,8) && vt==(void*)(image+FFIG_NPC_VTABLE) && sample_read(c+8,&check,8) && check==id?c:NULL;
+    return c && sample_read(c,&vt,8) && vt==(void*)(X4P(FFIG_NPC_VTABLE)) && sample_read(c+8,&check,8) && check==id?c:NULL;
 }
 /* Before X4's picks run (lockstep_pilot_present.h, pres_pick_call, on the frame thread that runs them): the cell the stubs
  * read, the own figure if it is alive now. The figure can only go in the simulation, never during the pick. */
@@ -93,7 +93,7 @@ static void ffig_pick_refresh(void) {
 }
 static int ffig_pick_pinned(void) {
     for(unsigned i=0;i<FFIG_PICK_SITES;i++)
-        if(!hash_ok(image+ffig_pick_sites[i].call-0x38u,0x3du,ffig_pick_sites[i].sha)) return ffig_refuse("pick_pin",ffig_pick_sites[i].call);
+        if(!hash_ok(X4P(ffig_pick_sites[i].call)-0x38u,0x3du,ffig_pick_sites[i].sha)) return ffig_refuse("pick_pin",ffig_pick_sites[i].call);
     return 1;
 }
 /* The form of X4's store at a site: mov [rsp+0x48],reg (REX.W, R for r8..r15), inside one 16-byte block. */
@@ -137,20 +137,20 @@ static int ffig_picks_install(void) {
     if(!ffig_pick_pinned()) return 0;
     if(!ffig_page && !(ffig_page=pslot_alloc_page())) return ffig_refuse("pick_page",0);
     for(unsigned i=0;i<FFIG_PICK_SITES;i++) {
-        memcpy(ffig_pick_store[i],pnat_base+ffig_pick_sites[i].store,5);
+        memcpy(ffig_pick_store[i],X4B(pnat_base,ffig_pick_sites[i].store),5);
         if(!ffig_store_form(ffig_pick_sites[i].store,ffig_pick_store[i])) return ffig_refuse("pick_store_form",ffig_pick_sites[i].store);
     }
     DWORD old,ignored;
     if(!VirtualProtect(ffig_page,PVIEW_PAGE,PAGE_READWRITE,&old)) return ffig_refuse("pick_page_protect",0);
     memset(ffig_page,0xcc,FFIG_PICK_SITES*FFIG_PICK_STUB);
     for(unsigned i=0;i<FFIG_PICK_SITES;i++)
-        (void)ffig_stub_write(ffig_page+FFIG_PICK_STUB*i,ffig_pick_store[i],pnat_base+ffig_pick_sites[i].store+5);
+        (void)ffig_stub_write(ffig_page+FFIG_PICK_STUB*i,ffig_pick_store[i],X4B(pnat_base,ffig_pick_sites[i].store)+5);
     if(!VirtualProtect(ffig_page,PVIEW_PAGE,PAGE_EXECUTE_READ,&ignored)) return ffig_refuse("pick_page_protect",0);
     FlushInstructionCache(GetCurrentProcess(),ffig_page,PVIEW_PAGE);
     ffig_pick_cell=ffig_own_component();
     for(unsigned i=0;i<FFIG_PICK_SITES;i++) {
         const unsigned at=ffig_pick_sites[i].store;
-        const int32_t rel=(int32_t)((intptr_t)(ffig_page+FFIG_PICK_STUB*i)-(intptr_t)(pnat_base+at+5));
+        const int32_t rel=(int32_t)((intptr_t)(ffig_page+FFIG_PICK_STUB*i)-(intptr_t)(X4B(pnat_base,at)+5));
         ffig_pick_patched[i][0]=0xe9;memcpy(ffig_pick_patched[i]+1,&rel,4);
         if(!ffig_patch(at,ffig_pick_store[i],ffig_pick_patched[i])) {
             int back=1;
@@ -187,11 +187,11 @@ static int ffig_body_uninstall(void);
  * 0 with the reason in the status (why=reason@rva) when either cannot be installed. */
 static int ffig_own(uint64_t id) {
     if(!ffig_installed) {
-        if(!hash_ok(image+FFIG_DRAW,0x40,FFIG_DRAW_SHA)) return ffig_refuse("draw_pin",FFIG_DRAW);
+        if(!hash_ok(X4P(FFIG_DRAW),0x40,FFIG_DRAW_SHA)) return ffig_refuse("draw_pin",FFIG_DRAW);
         if(!pnat_base || (!pslot_page && !(pslot_page=pslot_alloc_page()))) return ffig_refuse("slot_page",0);
-        ffig_native=(ffig_draw_fn)(image+FFIG_DRAW);ffig_body_native=(ffig_body_fn)(image+FFIG_BODY);
+        ffig_native=(ffig_draw_fn)(X4P(FFIG_DRAW));ffig_body_native=(ffig_body_fn)(X4P(FFIG_BODY));
         if(!pres_site_install(FFIG_BODY_SITE,FFIG_BODY,FFIG_BODY_STUB,(void*)ffig_body,ffig_site_patched)) return ffig_refuse("body_site",FFIG_BODY_SITE);
-        if(!script_rng_slot_swap(FFIG_NPC_VTABLE+FFIG_DRAW_SLOT*8u,image+FFIG_DRAW,(void*)ffig_draw)) {
+        if(!script_rng_slot_swap(FFIG_NPC_VTABLE+FFIG_DRAW_SLOT*8u,X4P(FFIG_DRAW),(void*)ffig_draw)) {
             (void)pres_site_uninstall(FFIG_BODY_SITE,FFIG_BODY,ffig_site_patched);return ffig_refuse("draw_slot",FFIG_NPC_VTABLE);
         }
         ffig_installed=1;
@@ -204,7 +204,7 @@ static int ffig_own(uint64_t id) {
     return 1;
 }
 static int ffig_body_uninstall(void) {
-    if(ffig_installed && script_rng_slot_swap(FFIG_NPC_VTABLE+FFIG_DRAW_SLOT*8u,(void*)ffig_draw,image+FFIG_DRAW) &&
+    if(ffig_installed && script_rng_slot_swap(FFIG_NPC_VTABLE+FFIG_DRAW_SLOT*8u,(void*)ffig_draw,X4P(FFIG_DRAW)) &&
        pres_site_uninstall(FFIG_BODY_SITE,FFIG_BODY,ffig_site_patched)) ffig_installed=0;
     return !ffig_installed;
 }

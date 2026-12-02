@@ -22,7 +22,7 @@ static void params_observe(void *controller,void *destination,unsigned char base
     if(trace->count>=PARAMS_TRACE_MAX) {++params_trace_failures;original(controller,destination,base);return;}
     params_record *record=&trace->records[trace->count++];memset(record,0,sizeof(*record));
     unsigned char *caller=__builtin_return_address(0),*buffers=NULL;
-    record->source=caller>=image && caller<image+0x6fa9000?(uint64_t)(caller-image):0;
+    record->source=caller>=image && caller<X4P(0x6fa9000)?(uint64_t)(X4R(caller)):0;
     record->base=base;record->destination=-1;
     if(read_local((unsigned char*)controller+0x40,&buffers,8)) {
         if(destination==buffers) record->destination=0;
@@ -42,17 +42,17 @@ static void params_observe(void *controller,void *destination,unsigned char base
     ++params_trace_calls;
 }
 static int params_swap(unsigned __int128 expected,unsigned __int128 value) {
-    DWORD old,ignored;if(!VirtualProtect(image+PARAMS_ENTRY,16,PAGE_EXECUTE_READWRITE,&old)) return 0;
-    unsigned __int128 actual=__sync_val_compare_and_swap((unsigned __int128*)(image+PARAMS_ENTRY),expected,value);
-    VirtualProtect(image+PARAMS_ENTRY,16,old,&ignored);FlushInstructionCache(GetCurrentProcess(),image+PARAMS_ENTRY,16);
+    DWORD old,ignored;if(!VirtualProtect(X4P(PARAMS_ENTRY),16,PAGE_EXECUTE_READWRITE,&old)) return 0;
+    unsigned __int128 actual=__sync_val_compare_and_swap((unsigned __int128*)(X4P(PARAMS_ENTRY)),expected,value);
+    VirtualProtect(X4P(PARAMS_ENTRY),16,old,&ignored);FlushInstructionCache(GetCurrentProcess(),X4P(PARAMS_ENTRY),16);
     return actual==expected;
 }
 static int params_install(void) {
     if(!boot_mode || !IsProcessorFeaturePresent(PF_COMPARE_EXCHANGE128) ||
-       !hash_ok(image+PARAMS_ENTRY,0xb9f,"2db0c3a56629a30189d8112ee5e9dec726ddabec4805380cdb7e8a6ec4c2deff")) return 0;
+       !hash_ok(X4P(PARAMS_ENTRY),0xb9f,"2db0c3a56629a30189d8112ee5e9dec726ddabec4805380cdb7e8a6ec4c2deff")) return 0;
     if(!thunk_slot_ready(320)) return 0;
     if(!thunk_unwind_prepare(320)) return 0;
-    memcpy(&params_original_word,image+PARAMS_ENTRY,16);params_patched_word=params_original_word;
+    memcpy(&params_original_word,X4P(PARAMS_ENTRY),16);params_patched_word=params_original_word;
     unsigned char *patch=(unsigned char*)&params_patched_word;patch[0]=0xff;patch[1]=0x25;memset(patch+2,0,4);
     void *target=(void*)params_observe;memcpy(patch+6,&target,8);patch[14]=0x90;
     if(!params_swap(params_original_word,params_patched_word)) return 0;

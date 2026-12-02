@@ -89,19 +89,19 @@ static void test_order_canon(void) {
     assert(!oc_arm(OC_OBSERVE) && !strcmp(oc_stage,"pins") && !oc_installed);
     /* Site CAS, ownership and restore on the plain image. */
     unsigned char *saved_page=oc_page;oc_page=oc_alloc_page();assert(oc_page);
-    for(unsigned i=0;i<OC_PICKS;i++) {image[oc_picks[i].site]=0xe8;int32_t d=oc_pick_rel(i,image+OC_TARGET);memcpy(image+oc_picks[i].site+1,&d,4);assert(oc_pick_state(i)==0);}
-    memcpy(image+OC_LESS_SITE,oc_less_orig,OC_LESS_SIZE);assert(oc_less_state()==0);
+    for(unsigned i=0;i<OC_PICKS;i++) {X4P(oc_picks[i].site)[0]=0xe8;int32_t d=oc_pick_rel(i,X4P(OC_TARGET));memcpy(X4P(oc_picks[i].site)+1,&d,4);assert(oc_pick_state(i)==0);}
+    memcpy(X4P(OC_LESS_SITE),oc_less_orig,OC_LESS_SIZE);assert(oc_less_state()==0);
     assert(VirtualProtect(oc_page,0x1000,PAGE_READWRITE,&old));oc_write_code();assert(VirtualProtect(oc_page,0x1000,PAGE_EXECUTE_READ,&ignored));
-    for(unsigned i=0;i<OC_PICKS;i++) {assert(oc_pick_cas(i,oc_pick_rel(i,image+OC_TARGET),oc_pick_rel(i,oc_page+OC_STUB_PICK)) && oc_pick_state(i)==1);oc_done|=1u<<i;}
+    for(unsigned i=0;i<OC_PICKS;i++) {assert(oc_pick_cas(i,oc_pick_rel(i,X4P(OC_TARGET)),oc_pick_rel(i,oc_page+OC_STUB_PICK)) && oc_pick_state(i)==1);oc_done|=1u<<i;}
     unsigned char patch[5]={0xe9};int32_t rel=oc_less_rel();memcpy(patch+1,&rel,4);
     assert(view_cas_bytes(OC_LESS_SITE,oc_less_orig,patch,5) && oc_less_state()==1);oc_done|=1u<<OC_PICKS;
     oc_installed=1;oc_mode=OC_CANONICAL;assert(oc_owned());
-    image[oc_picks[1].site+2]^=1;assert(oc_pick_state(1)<0 && !oc_owned());image[oc_picks[1].site+2]^=1;assert(oc_owned());
-    image[OC_LESS_SITE+2]^=1;assert(oc_less_state()<0 && !oc_owned());image[OC_LESS_SITE+2]^=1;assert(oc_owned());
-    image[OC_LESS_SITE+6]^=1;assert(oc_less_state()<0);image[OC_LESS_SITE+6]^=1;
+    X4P(oc_picks[1].site+2)[0]^=1;assert(oc_pick_state(1)<0 && !oc_owned());X4P(oc_picks[1].site+2)[0]^=1;assert(oc_owned());
+    X4P(OC_LESS_SITE+2)[0]^=1;assert(oc_less_state()<0 && !oc_owned());X4P(OC_LESS_SITE+2)[0]^=1;assert(oc_owned());
+    X4P(OC_LESS_SITE+6)[0]^=1;assert(oc_less_state()<0);X4P(OC_LESS_SITE+6)[0]^=1;
     oc_restore();assert(!oc_installed && oc_restored && !oc_done && oc_mode==OC_OFF);
-    for(unsigned i=0;i<OC_PICKS;i++) {assert(oc_pick_state(i)==0);memset(image+oc_picks[i].site,0,5);}
-    assert(oc_less_state()==0);memset(image+OC_LESS_SITE,0,OC_LESS_SIZE);
+    for(unsigned i=0;i<OC_PICKS;i++) {assert(oc_pick_state(i)==0);memset(X4P(oc_picks[i].site),0,5);}
+    assert(oc_less_state()==0);memset(X4P(OC_LESS_SITE),0,OC_LESS_SIZE);
     VirtualFree(oc_page,0,MEM_RELEASE);oc_page=saved_page;
     oc_native=NULL;oc_restored=0;oc_stage="idle";oc_from=oc_to=0;VirtualFree(oc_ring,0,MEM_RELEASE);oc_ring=saved_ring;oc_rows=0;oc_failures=0;
     /* Address order: a map of three, ids listed by the objects' addresses, not by the tree. */
@@ -146,7 +146,7 @@ static void test_order_canon_native_image(const char *path) {
         IMAGE_SECTION_HEADER section;assert(fread(&section,1,sizeof(section),file)==sizeof(section));long next=ftell(file);
         if(section.SizeOfRawData) {
             assert(!fseek(file,section.PointerToRawData,SEEK_SET));
-            assert(fread(image+section.VirtualAddress,1,section.SizeOfRawData,file)==section.SizeOfRawData);
+            assert(fread((image+section.VirtualAddress),1,section.SizeOfRawData,file)==section.SizeOfRawData);
         }
         assert(!fseek(file,next,SEEK_SET));
     }
@@ -155,21 +155,21 @@ static void test_order_canon_native_image(const char *path) {
     assert(oc_pins());
     /* The comparator's dispatch: types 0x47 and 0x50 reach the unsigned compare; its epilogue reads al only. */
     for(int type=OC_TYPE_WARE;type;type=type==OC_TYPE_WARE?OC_TYPE_MACRO:0) {
-        unsigned char k=image[0xccab14+type];assert(*(uint32_t*)(image+0xccaad8+4u*k)==OC_LESS_SITE);
+        unsigned char k=X4P(0xccab14+type)[0];assert(*(uint32_t*)(X4P(0xccaad8)+4u*k)==OC_LESS_SITE);
     }
-    assert(!memcmp(image+OC_LESS_BACK,"\x48\x8b\x5c\x24\x60\x48\x8b\x74\x24\x68\x48\x83\xc4\x50\x5f\xc3",16));
+    assert(!memcmp(X4P(OC_LESS_BACK),"\x48\x8b\x5c\x24\x60\x48\x8b\x74\x24\x68\x48\x83\xc4\x50\x5f\xc3",16));
     /* A ware script value becomes the ware (FindTradeOffer collects type 0x47 as wares), a macro value comes from the macro database. */
-    assert(!memcmp(image+0xb8f4b8,"\x83\xf9\x47\x75",4));
+    assert(!memcmp(X4P(0xb8f4b8),"\x83\xf9\x47\x75",4));
     /* The ware id at +0x10, the databases at their globals (GetWareData 0x281457, macro lookup 0xa2f119). */
-    assert(!memcmp(image+0x3cf3d2,"\x48\x83\xc2\x10\x48\x83\x7a\x18\x10",9));
-    assert(image[0x281457]==0x48 && 0x28145eu+*(int32_t*)(image+0x28145a)==AO_WARE_DB && !memcmp(image+0x28145e,"\x48\x83\xc2\x10",4));
-    assert(!memcmp(image+0xa2f119,"\x4c\x8d\x59\x40",4) && !memcmp(image+0xa2f1a3,"\x48\x8b\x51\x28",4));
+    assert(!memcmp(X4P(0x3cf3d2),"\x48\x83\xc2\x10\x48\x83\x7a\x18\x10",9));
+    assert(X4P(0x281457)[0]==0x48 && X4REL(0x28145eu,*(int32_t*)(X4P(0x28145a)))==AO_WARE_DB && !memcmp(X4P(0x28145e),"\x48\x83\xc2\x10",4));
+    assert(!memcmp(X4P(0xa2f119),"\x4c\x8d\x59\x40",4) && !memcmp(X4P(0xa2f1a3),"\x48\x8b\x51\x28",4));
     /* The macro database global is what a macro lookup is called with (0x429da6, 0x429dc7). */
-    assert(0x429dadu+*(int32_t*)(image+0x429da9)==AO_MACRO_DB && image[0x429dc7]==0xe8 && 0x429dccu+*(int32_t*)(image+0x429dc8)==0xa2f050u);
+    assert(X4REL(0x429dadu,*(int32_t*)(X4P(0x429da9)))==AO_MACRO_DB && X4P(0x429dc7)[0]==0xe8 && X4REL(0x429dccu,*(int32_t*)(X4P(0x429dc8)))==0xa2f050u);
     /* The candidates' source: GetEquipmentWares sorts by address (0x436ab7) and 0x4bd9d0 calls it. */
-    assert(image[0x436ab7]==0xe8 && 0x436abcu+*(int32_t*)(image+0x436ab8)==0x316f60u && image[0x4bda25]==0xe8 && 0x4bda2au+*(int32_t*)(image+0x4bda26)==0x4354e0u);
-    image[oc_picks[3].site-4]^=1;assert(!oc_pins());image[oc_picks[3].site-4]^=1;assert(oc_pins());
-    image[OC_LESS_SITE+1]^=1;assert(!oc_pins());image[OC_LESS_SITE+1]^=1;assert(oc_pins());
+    assert(X4P(0x436ab7)[0]==0xe8 && X4REL(0x436abcu,*(int32_t*)(X4P(0x436ab8)))==0x316f60u && X4P(0x4bda25)[0]==0xe8 && X4REL(0x4bda2au,*(int32_t*)(X4P(0x4bda26)))==0x4354e0u);
+    X4P(oc_picks[3].site-4)[0]^=1;assert(!oc_pins());X4P(oc_picks[3].site-4)[0]^=1;assert(oc_pins());
+    X4P(OC_LESS_SITE+1)[0]^=1;assert(!oc_pins());X4P(OC_LESS_SITE+1)[0]^=1;assert(oc_pins());
     oc_page=saved_page;
     assert(VirtualFree(image,0,MEM_RELEASE));image=prior;
     puts("order canon pick sites, comparator dispatch, ware id and databases verified");

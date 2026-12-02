@@ -36,7 +36,7 @@ static void pdeath_cause_note(void *self,void *source,unsigned method,void *kill
 static void death_listener(void *self,void *source,double time,unsigned reason,void *killer) {
     registry_observe_object(self,REGISTRY_DEATH);
     pdeath_cause_note(self,source,reason,killer);   /* a slot ship's kill: method and killer, read only */
-    death_fn original=(death_fn)(image+DEATH_LISTENER);unsigned actor=0;
+    death_fn original=(death_fn)(X4P(DEATH_LISTENER));unsigned actor=0;
     if(stats.active && boot_phase==3 && source==self && GetCurrentThreadId()==ui_thread) {
         for(unsigned i=0;i<ACTOR_CAPACITY;i++) {
             uint64_t id;if(self==actor_components[i] && read_local((unsigned char*)self+8,&id,8) && id==actor_ids[i]) {actor=i+1;break;}
@@ -75,31 +75,31 @@ static void death_listener(void *self,void *source,double time,unsigned reason,v
     death_execute(original,e,rng,self,source,time,reason,killer);
 }
 static int death_swap_at(unsigned entry,void *expected,void *value) {
-    DWORD old,ignored;if(!VirtualProtect(image+entry,8,PAGE_READWRITE,&old)) return 0;
-    void *actual=InterlockedCompareExchangePointer((void*volatile*)(image+entry),value,expected);
-    VirtualProtect(image+entry,8,old,&ignored);return actual==expected;
+    DWORD old,ignored;if(!VirtualProtect(X4P(entry),8,PAGE_READWRITE,&old)) return 0;
+    void *actual=InterlockedCompareExchangePointer((void*volatile*)(X4P(entry)),value,expected);
+    VirtualProtect(X4P(entry),8,old,&ignored);return actual==expected;
 }
 static int death_swap(void *expected,void *value) {return death_swap_at(DEATH_ENTRY,expected,value);}
 static void wreck_clock_restore(void);
 static void death_restore(void) {
     wreck_clock_restore();
     if(!death_installed) return;
-    if((death_owned_slots&1) && death_swap((void*)death_listener,image+DEATH_LISTENER)) death_owned_slots&=~1u;
-    if((death_owned_slots&2) && death_swap_at(DEATH_XL_ENTRY,(void*)death_listener,image+DEATH_LISTENER)) death_owned_slots&=~2u;
-    if((death_owned_slots&4) && death_swap_at(DEATH_M_ENTRY,(void*)death_listener,image+DEATH_LISTENER)) death_owned_slots&=~4u;
-    if((death_owned_slots&8) && death_swap_at(DEATH_L_ENTRY,(void*)death_listener,image+DEATH_LISTENER)) death_owned_slots&=~8u;
+    if((death_owned_slots&1) && death_swap((void*)death_listener,X4P(DEATH_LISTENER))) death_owned_slots&=~1u;
+    if((death_owned_slots&2) && death_swap_at(DEATH_XL_ENTRY,(void*)death_listener,X4P(DEATH_LISTENER))) death_owned_slots&=~2u;
+    if((death_owned_slots&4) && death_swap_at(DEATH_M_ENTRY,(void*)death_listener,X4P(DEATH_LISTENER))) death_owned_slots&=~4u;
+    if((death_owned_slots&8) && death_swap_at(DEATH_L_ENTRY,(void*)death_listener,X4P(DEATH_LISTENER))) death_owned_slots&=~8u;
     InterlockedExchange(&death_all,0);
     death_restored=death_owned_slots==0;death_installed=!death_restored;
 }
 static int death_install_slots(void) {
-    if(death_owned_slots || !death_swap(image+DEATH_LISTENER,(void*)death_listener)) return 0;
+    if(death_owned_slots || !death_swap(X4P(DEATH_LISTENER),(void*)death_listener)) return 0;
     death_owned_slots=1;death_installed=1;death_restored=0;
-    if(!death_swap_at(DEATH_XL_ENTRY,image+DEATH_LISTENER,(void*)death_listener)) {death_restore();return 0;}
+    if(!death_swap_at(DEATH_XL_ENTRY,X4P(DEATH_LISTENER),(void*)death_listener)) {death_restore();return 0;}
     death_owned_slots|=2;return 1;
 }
 static int death_install(int seed) {
     if(!boot_mode || GetModuleHandleW(L"x4lan_fixedtick_64.dll") || GetModuleHandleW(L"x4mp_combat.dll") ||
-       !hash_ok(image+DEATH_LISTENER,180,"acf5deebe3cd68de95084938ccf71d601f4c5f1d1f18b2ecf4826ee85d43a99e") ||
+       !hash_ok(X4P(DEATH_LISTENER),180,"acf5deebe3cd68de95084938ccf71d601f4c5f1d1f18b2ecf4826ee85d43a99e") ||
        !death_install_slots()) return 0;
     death_seeded=seed;return 1;
 }
@@ -108,11 +108,11 @@ static int death_all_arm(void) {
     if(InterlockedCompareExchange(&death_all,0,0)) return 1;
     if(!death_installed || death_restored || (death_owned_slots&3)!=3 || stats.issued || GetCurrentThreadId()!=ui_thread) return 0;
     if(!(death_owned_slots&4)) {
-        if(!death_swap_at(DEATH_M_ENTRY,image+DEATH_LISTENER,(void*)death_listener)) return 0;
+        if(!death_swap_at(DEATH_M_ENTRY,X4P(DEATH_LISTENER),(void*)death_listener)) return 0;
         death_owned_slots|=4;
     }
     if(!(death_owned_slots&8)) {
-        if(!death_swap_at(DEATH_L_ENTRY,image+DEATH_LISTENER,(void*)death_listener)) return 0;
+        if(!death_swap_at(DEATH_L_ENTRY,X4P(DEATH_LISTENER),(void*)death_listener)) return 0;
         death_owned_slots|=8;
     }
     InterlockedExchange(&death_all,1);return 1;
@@ -120,8 +120,8 @@ static int death_all_arm(void) {
 /* The four slots still ours (a tick check with 'all'). */
 static int death_all_owned(void) {
     if(!InterlockedCompareExchange(&death_all,0,0)) return 1;
-    return *(void**)(image+DEATH_ENTRY)==(void*)death_listener && *(void**)(image+DEATH_XL_ENTRY)==(void*)death_listener &&
-           *(void**)(image+DEATH_M_ENTRY)==(void*)death_listener && *(void**)(image+DEATH_L_ENTRY)==(void*)death_listener;
+    return *(void**)(X4P(DEATH_ENTRY))==(void*)death_listener && *(void**)(X4P(DEATH_XL_ENTRY))==(void*)death_listener &&
+           *(void**)(X4P(DEATH_M_ENTRY))==(void*)death_listener && *(void**)(X4P(DEATH_L_ENTRY))==(void*)death_listener;
 }
 static int death_all_status(char *out,size_t capacity) {
     const int n=snprintf(out,capacity,"all=%d slots=%x keyed=%lld unkeyed=%lld calls=%llu failures=%llu installed=%d restored=%d",
@@ -136,20 +136,20 @@ typedef uint64_t (*wreck_pose_fn)(void *,void *,double,uint64_t);
 static int wreck_clock_installed;
 static uint64_t wreck_clock_pose(void *self,void *out,double time,uint64_t flag) {
     uint32_t chain[4]={0,0,0,0};void *frames[8];const USHORT got=unwind_capture(1,8,frames,NULL);unsigned k=0;
-    for(USHORT i=0;i<got && k<4;i++) if((unsigned char*)frames[i]>=image && (unsigned char*)frames[i]<image+0x6fa9000u) chain[k++]=(uint32_t)((unsigned char*)frames[i]-image);
+    for(USHORT i=0;i<got && k<4;i++) if((unsigned char*)frames[i]>=image && (unsigned char*)frames[i]<X4P(0x6fa9000u)) chain[k++]=(uint32_t)(X4R((unsigned char*)frames[i]));
     void **slots=*(void***)((unsigned char*)NtCurrentTeb()+0x58);uint64_t cur=0,prev=0;
     if(slots && slots[0]) {memcpy(&cur,(unsigned char*)slots[0]+0x300,8);memcpy(&prev,(unsigned char*)slots[0]+0x328,8);}
     const DWORD thread=GetCurrentThreadId();
     wreck_clock_note(self,time,cur,prev,thread==ui_thread?0u:thread==main_thread?1u:2u,chain);
-    return ((wreck_pose_fn)(void *)(image+WRECK_CLOCK_POSE))(self,out,time,flag);
+    return ((wreck_pose_fn)(void *)(X4P(WRECK_CLOCK_POSE)))(self,out,time,flag);
 }
 static int wreck_clock_arm(uint64_t first,uint64_t last) {
     if(wreck_clock_installed) return first==wreck_clock_first && last==wreck_clock_last;
     if(!first || last<first || stats.issued || GetCurrentThreadId()!=ui_thread) return 0;
     wreck_clock_first=first;wreck_clock_last=last;
-    if(!death_swap_at(WRECK_CLOCK_SLOT,image+WRECK_CLOCK_POSE,(void*)wreck_clock_pose)) {wreck_clock_last=0;return 0;}
+    if(!death_swap_at(WRECK_CLOCK_SLOT,X4P(WRECK_CLOCK_POSE),(void*)wreck_clock_pose)) {wreck_clock_last=0;return 0;}
     wreck_clock_installed=1;return 1;
 }
 static void wreck_clock_restore(void) {
-    if(wreck_clock_installed && death_swap_at(WRECK_CLOCK_SLOT,(void*)wreck_clock_pose,image+WRECK_CLOCK_POSE)) wreck_clock_installed=0;
+    if(wreck_clock_installed && death_swap_at(WRECK_CLOCK_SLOT,(void*)wreck_clock_pose,X4P(WRECK_CLOCK_POSE))) wreck_clock_installed=0;
 }

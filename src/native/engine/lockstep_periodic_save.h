@@ -23,9 +23,9 @@ static unsigned psave_saves,psave_failures;
 /* The engine's side of the boundary; tests put their own in. */
 static int psave_checks_native(char *why,size_t capacity) {
     if(!join_pins_check(why,capacity)) return 0;
-    if(*(volatile int *)(image+JOIN_SAVE_COUNTDOWN)) {snprintf(why,capacity,"engine_save_pending");return 0;}
-    if((unsigned)((join_possible_fn)(image+JOIN_SAVE_POSSIBLE))(image+JOIN_SAVE_GAME,0)!=1u) {snprintf(why,capacity,"is_saving_possible");return 0;}
-    if(*(volatile unsigned char *)(image+JOIN_SAVE_MODIFIED)) *(volatile unsigned char *)(image+JOIN_SAVE_MODIFIED)=0;   /* as the join save */
+    if(*(volatile int *)(X4P(JOIN_SAVE_COUNTDOWN))) {snprintf(why,capacity,"engine_save_pending");return 0;}
+    if((unsigned)((join_possible_fn)(X4P(JOIN_SAVE_POSSIBLE)))(X4P(JOIN_SAVE_GAME),0)!=1u) {snprintf(why,capacity,"is_saving_possible");return 0;}
+    if(*(volatile unsigned char *)(X4P(JOIN_SAVE_MODIFIED))) *(volatile unsigned char *)(X4P(JOIN_SAVE_MODIFIED))=0;   /* as the join save */
     return 1;
 }
 static int psave_save_native(const char *file,const char *title) {return join_save_with_tls(file,title,psave.mw_tls);}

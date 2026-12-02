@@ -19,7 +19,7 @@ import select
 import socket
 import time
 
-from . import lobby, session
+from . import game, lobby, session
 
 HELLO_WAIT_S = 10          # a connection that says nothing for this long is closed
 CONNECT_TIMEOUT_S = 1.5    # each LAN candidate gets this long (NETPLAY.md "Same site, other VLAN")
@@ -208,6 +208,9 @@ class GameHost:
             return 'the overlay or the snapshot differs from the host\'s (copy the host\'s kit again)'
         if not legacy and str(hello.get('release')) != self.release:
             return f'this game runs release {self.release}, not {str(hello.get("release"))[:40]}'
+        why = game.build_refusal(game.local_build(), hello.get('x4'))
+        if why:
+            return why
         if not self.free_slots():
             return 'the game is full'
         return None

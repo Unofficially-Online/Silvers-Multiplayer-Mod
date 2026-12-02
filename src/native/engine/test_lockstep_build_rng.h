@@ -10,7 +10,7 @@ static void test_build_rng(void) {
     assert(world_identities);world_identity_count=0;world_identity_sealed=0;
     assert(world_identity_record(0x7c001,0x43cd9) && world_identity_record(0x7c002,0x43cda));
     static unsigned char storage[0x40],tls[0x320];memset(storage,0,sizeof(storage));memset(tls,0,sizeof(tls));
-    void *vt=image+0x2aaca18;memcpy(storage,&vt,8);*(uint64_t*)(storage+8)=0x7c001;
+    void *vt=X4P(0x2aaca18);memcpy(storage,&vt,8);*(uint64_t*)(storage+8)=0x7c001;
     uint64_t *word=(uint64_t*)(tls+0x318);double now=7.083;memcpy(tls+0x300,&now,8);uint64_t bits;memcpy(&bits,&now,8);
     brng_keyed=brng_loading=brng_native=brng_unmapped=brng_fallback=0;
     /* Loading (boot phase 2): the draw runs on (storage key, game time); the thread's word is neither read nor advanced. */
@@ -43,16 +43,16 @@ static void test_build_rng(void) {
     ui_thread=GetCurrentThreadId()+1;assert(!brng_arm());ui_thread=GetCurrentThreadId();
     /* Site CAS, ownership, restore on the plain image. */
     unsigned char *saved_page=brng_page;brng_page=brng_alloc_page();assert(brng_page);
-    image[BRNG_SITE]=0xe8;int32_t d=brng_rel(image+BRNG_DRAW);memcpy(image+BRNG_SITE+1,&d,4);
+    X4P(BRNG_SITE)[0]=0xe8;int32_t d=brng_rel(X4P(BRNG_DRAW));memcpy(X4P(BRNG_SITE)+1,&d,4);
     assert(brng_state()==0);
     DWORD old,ignored;assert(VirtualProtect(brng_page,0x1000,PAGE_READWRITE,&old));brng_write_trampoline(brng_page);
     assert(VirtualProtect(brng_page,0x1000,PAGE_EXECUTE_READ,&ignored));
-    assert(brng_cas(brng_rel(image+BRNG_DRAW),brng_rel(brng_page)) && brng_state()==1);
+    assert(brng_cas(brng_rel(X4P(BRNG_DRAW)),brng_rel(brng_page)) && brng_state()==1);
     brng_done=1;brng_installed=1;assert(brng_owned());
-    image[BRNG_SITE+2]^=1;assert(brng_state()<0 && !brng_owned());image[BRNG_SITE+2]^=1;assert(brng_owned());
+    X4P(BRNG_SITE+2)[0]^=1;assert(brng_state()<0 && !brng_owned());X4P(BRNG_SITE+2)[0]^=1;assert(brng_owned());
     char out[256];assert(brng_status(out,sizeof(out))>0 && strstr(out,"installed=1 ") && strstr(out," keyed=4 loading=3 native=0 unmapped=2 fallback=1 "));
     brng_restore();assert(!brng_installed && brng_restored && !brng_done && brng_state()==0);
-    memset(image+BRNG_SITE,0,5);VirtualFree(brng_page,0,MEM_RELEASE);brng_page=saved_page;
+    memset(X4P(BRNG_SITE),0,5);VirtualFree(brng_page,0,MEM_RELEASE);brng_page=saved_page;
     brng_restored=0;brng_stage="idle";brng_keyed=brng_loading=brng_native=brng_unmapped=brng_fallback=0;
     VirtualFree(world_identities,0,MEM_RELEASE);world_identities=prior;world_identity_count=prior_count;world_identity_sealed=prior_sealed;
     world_identity_installed=saved_ids;
@@ -68,7 +68,7 @@ static void test_build_rng_native_image(const char *path) {
         IMAGE_SECTION_HEADER section;assert(fread(&section,1,sizeof(section),file)==sizeof(section));long next=ftell(file);
         if(section.SizeOfRawData) {
             assert(!fseek(file,section.PointerToRawData,SEEK_SET));
-            assert(fread(image+section.VirtualAddress,1,section.SizeOfRawData,file)==section.SizeOfRawData);
+            assert(fread((image+section.VirtualAddress),1,section.SizeOfRawData,file)==section.SizeOfRawData);
         }
         assert(!fseek(file,next,SEEK_SET));
     }
@@ -78,14 +78,14 @@ static void test_build_rng_native_image(const char *path) {
      * 0x428816), rcx the thread word (TLS+0x318), the post adds the game time (TLS+0x300) and 60.0, and posts
      * an UpdateBuildEvent (vtable 0x2ac1710, slot 1 returns 0x20d) to rdi. */
     assert(brng_state()==0 && brng_pins());
-    assert(!memcmp(image+0x428816,"\x48\x8b\xf9",3) && !memcmp(image+0x428926,"\xb9\x18\x03\x00\x00\x48\x03\xce",8));
-    assert(!memcmp(image+0x428933,"\xb8\x00\x03\x00\x00",5) && image[0x428956]==0xe8 && 0x42895bu+*(int32_t*)(image+0x428957)==0x99a3f0u);
-    assert(!memcmp(image+0x428942,"\x48\x8b\xcf",3) && 0x4288eeu+*(int32_t*)(image+0x4288ea)==0x2ac1710u);
-    assert(*(uint64_t*)(image+0x2ac1718)==0x140000000ULL+0x34e040u && !memcmp(image+0x34e040,"\xb8\x0d\x02\x00\x00\xc3",6));
-    assert(*(double*)(image+0x2cbeac8)==60.0 && *(float*)(image+0x2cbec4c)==10.0f);
-    image[BRNG_SCHEDULER+0x10]^=1;assert(!brng_pins());image[BRNG_SCHEDULER+0x10]^=1;
-    image[BRNG_SCHEDULER+0x150]^=1;assert(!brng_pins());image[BRNG_SCHEDULER+0x150]^=1;
-    image[BRNG_DRAW+0x40]^=1;assert(!brng_pins());image[BRNG_DRAW+0x40]^=1;
+    assert(!memcmp(X4P(0x428816),"\x48\x8b\xf9",3) && !memcmp(X4P(0x428926),"\xb9\x18\x03\x00\x00\x48\x03\xce",8));
+    assert(!memcmp(X4P(0x428933),"\xb8\x00\x03\x00\x00",5) && X4P(0x428956)[0]==0xe8 && X4REL(0x42895bu,*(int32_t*)(X4P(0x428957)))==0x99a3f0u);
+    assert(!memcmp(X4P(0x428942),"\x48\x8b\xcf",3) && X4REL(0x4288eeu,*(int32_t*)(X4P(0x4288ea)))==0x2ac1710u);
+    assert(*(uint64_t*)(X4P(0x2ac1718))==0x140000000ULL+x4_rva(0x34e040u) && !memcmp(X4P(0x34e040),"\xb8\x0d\x02\x00\x00\xc3",6));
+    assert(*(double*)(X4P(0x2cbeac8))==60.0 && *(float*)(X4P(0x2cbec4c))==10.0f);
+    X4P(BRNG_SCHEDULER+0x10)[0]^=1;assert(!brng_pins());X4P(BRNG_SCHEDULER+0x10)[0]^=1;
+    X4P(BRNG_SCHEDULER+0x150)[0]^=1;assert(!brng_pins());X4P(BRNG_SCHEDULER+0x150)[0]^=1;
+    X4P(BRNG_DRAW+0x40)[0]^=1;assert(!brng_pins());X4P(BRNG_DRAW+0x40)[0]^=1;
     assert(brng_pins());
     brng_page=saved_page;
     assert(VirtualFree(image,0,MEM_RELEASE));image=prior;

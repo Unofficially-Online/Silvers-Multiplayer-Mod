@@ -18,9 +18,9 @@ static unsigned char test_br_start_native(void *a,uint64_t b,unsigned char c) {
 static void test_br_jump(unsigned char *at,void *to) {at[0]=0x48;at[1]=0xb8;memcpy(at+2,&to,8);at[10]=0xff;at[11]=0xe0;}
 static void test_build_rows_forwarding(void) {
     unsigned char *prior=image;image=VirtualAlloc(NULL,0x4000000,MEM_RESERVE|MEM_COMMIT,PAGE_EXECUTE_READWRITE);assert(image);
-    test_br_jump(image+br_sites[BR_SITE_FIND].target,(void*)test_br_find_native);
-    test_br_jump(image+br_sites[BR_SITE_ADD].target,(void*)test_br_add_native);
-    test_br_jump(image+br_sites[BR_SITE_START].target,(void*)test_br_start_native);
+    test_br_jump(X4P(br_sites[BR_SITE_FIND].target),(void*)test_br_find_native);
+    test_br_jump(X4P(br_sites[BR_SITE_ADD].target),(void*)test_br_add_native);
+    test_br_jump(X4P(br_sites[BR_SITE_START].target),(void*)test_br_start_native);
     assert(FlushInstructionCache(GetCurrentProcess(),image,0x4000000));
     uintptr_t none[3]={0,0,0};char out[2048];test_br_called=0;LONG64 rows=br_rows;
     /* The find: tail call, four arguments, its result. */
@@ -93,13 +93,13 @@ static void test_build_rows(void) {
     assert(!br_arm() && !strcmp(br_stage,"pins"));boot_phase=1;assert(!br_arm());boot_phase=0;ui_thread=ui;}
     /* Site CAS, ownership, restore. */
     unsigned char *saved_page=br_page;br_page=br_alloc_page();assert(br_page);DWORD old,ignored;
-    for(unsigned i=0;i<BR_SITES;i++) {image[br_sites[i].site]=0xe8;int32_t d=br_rel(i,image+br_sites[i].target);memcpy(image+br_sites[i].site+1,&d,4);assert(br_state(i)==0);}
+    for(unsigned i=0;i<BR_SITES;i++) {X4P(br_sites[i].site)[0]=0xe8;int32_t d=br_rel(i,X4P(br_sites[i].target));memcpy(X4P(br_sites[i].site)+1,&d,4);assert(br_state(i)==0);}
     assert(VirtualProtect(br_page,0x1000,PAGE_READWRITE,&old));for(unsigned i=0;i<BR_SITES;i++) br_write_stub(br_page+BR_STUB*i,i);assert(VirtualProtect(br_page,0x1000,PAGE_EXECUTE_READ,&ignored));
-    for(unsigned i=0;i<BR_SITES;i++) {assert(br_cas(i,br_rel(i,image+br_sites[i].target),br_rel(i,br_page+BR_STUB*i)) && br_state(i)==1);br_done|=1u<<i;}
+    for(unsigned i=0;i<BR_SITES;i++) {assert(br_cas(i,br_rel(i,X4P(br_sites[i].target)),br_rel(i,br_page+BR_STUB*i)) && br_state(i)==1);br_done|=1u<<i;}
     br_installed=1;assert(br_owned());
-    image[br_sites[1].site+2]^=1;assert(br_state(1)<0 && !br_owned());image[br_sites[1].site+2]^=1;assert(br_owned());
+    X4P(br_sites[1].site+2)[0]^=1;assert(br_state(1)<0 && !br_owned());X4P(br_sites[1].site+2)[0]^=1;assert(br_owned());
     br_restore();assert(!br_installed && br_restored && !br_done);
-    for(unsigned i=0;i<BR_SITES;i++) {assert(br_state(i)==0);memset(image+br_sites[i].site,0,5);}
+    for(unsigned i=0;i<BR_SITES;i++) {assert(br_state(i)==0);memset(X4P(br_sites[i].site),0,5);}
     br_restored=0;VirtualFree(br_page,0,MEM_RELEASE);br_page=saved_page;
     assert(br_status(out,sizeof(out))>0 && strstr(out," find=") && strstr(out," owned=1 "));
     br_portable=NULL;br_stage="idle";memset(br_counts,0,sizeof(br_counts));br_unreadable=0;
@@ -116,7 +116,7 @@ static void test_build_rows_native_image(const char *path) {
         IMAGE_SECTION_HEADER section;assert(fread(&section,1,sizeof(section),file)==sizeof(section));long next=ftell(file);
         if(section.SizeOfRawData) {
             assert(!fseek(file,section.PointerToRawData,SEEK_SET));
-            assert(fread(image+section.VirtualAddress,1,section.SizeOfRawData,file)==section.SizeOfRawData);
+            assert(fread((image+section.VirtualAddress),1,section.SizeOfRawData,file)==section.SizeOfRawData);
         }
         assert(!fseek(file,next,SEEK_SET));
     }
@@ -124,20 +124,20 @@ static void test_build_rows_native_image(const char *path) {
     unsigned char *saved_page=br_page;br_page=NULL;
     assert(br_pins());
     /* The find: the list is its second argument, a local vector (0xbbf001: lea rdx,[rsp+0x40]). */
-    assert(!memcmp(image+0xbbf001,"\x48\x8d\x54\x24\x40",5));
+    assert(!memcmp(X4P(0xbbf001),"\x48\x8d\x54\x24\x40",5));
     /* The add: the constructor's result is the task, and nothing but rax is read after it (0xb94815: mov rdi,rax). */
-    assert(!memcmp(image+0xb94815,"\x48\x8b\xf8",3));
+    assert(!memcmp(X4P(0xb94815),"\x48\x8b\xf8",3));
     /* The start: its result decides, processor in rcx, the task's ID in rdx (0xb9b46a: mov rdx,[r15+8]; mov rcx,r14). */
-    assert(!memcmp(image+0xb9b46a,"\x49\x8b\x57\x08\x49\x8b\xce",7) && !memcmp(image+0xb9b476,"\x84\xc0",2));
+    assert(!memcmp(X4P(0xb9b46a),"\x49\x8b\x57\x08\x49\x8b\xce",7) && !memcmp(X4P(0xb9b476),"\x84\xc0",2));
     /* GetBuildTasks reads the fields the rows name: the ID at +8 and the built object at +0x20 of a task. */
-    assert(!memcmp(image+0x1ca09a,"\x48\x8b\x46\x08",4) && !memcmp(image+0x1ca0b4,"\x48\x8b\x46\x20",4));
-    image[br_sites[0].site-3]^=1;assert(!br_pins());image[br_sites[0].site-3]^=1;assert(br_pins());
+    assert(!memcmp(X4P(0x1ca09a),"\x48\x8b\x46\x08",4) && !memcmp(X4P(0x1ca0b4),"\x48\x8b\x46\x20",4));
+    X4P(br_sites[0].site-3)[0]^=1;assert(!br_pins());X4P(br_sites[0].site-3)[0]^=1;assert(br_pins());
     /* Armed for real on this copy: every site routed, the pins hold with the calls patched, restored at stop. */
     uint64_t saved_issued=stats.issued;DWORD saved_ui=ui_thread;uint32_t saved_active=stats.active;int saved_boot=boot_mode,saved_phase=boot_phase;
     br_row_t *saved_ring=br_ring;
     stats.active=1;boot_mode=1;boot_phase=0;stats.issued=0;ui_thread=GetCurrentThreadId();br_ring=NULL;br_done=0;br_installed=0;
     assert(br_arm()==1 && br_installed && !strcmp(br_stage,"armed"));
-    for(unsigned i=0;i<BR_SITES;i++) assert(br_state(i)==1 && image[br_sites[i].site]==0xe8);
+    for(unsigned i=0;i<BR_SITES;i++) assert(br_state(i)==1 && X4P(br_sites[i].site)[0]==0xe8);
     assert(br_pins() && br_owned() && br_arm()==1);
     br_restore();assert(!br_installed && br_restored && !br_done);
     for(unsigned i=0;i<BR_SITES;i++) assert(br_state(i)==0);

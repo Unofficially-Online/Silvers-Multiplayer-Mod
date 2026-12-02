@@ -28,9 +28,12 @@ software with a noncommercial restriction, not an OSI open-source project.
   starts ([hot join](reports/LOCKSTEP-HOTJOIN-20261101.txt)), and 25 s after a join
   inside the pilot window, which still needs the opt-in `native_gate_join_in_window`
   ([in window](reports/LOCKSTEP-JOIN-IN-WINDOW-20261104.txt)). Not yet tested across PCs.
-- **Pinned build:** X4 9.00 Windows (Steam build 23660954). The gate verifies the
-  exact `X4.exe` and refuses anything else. It patches only process memory at
-  runtime, never files on disk ([engine instrumentation](docs/ENGINE-INSTRUMENTATION.txt)).
+- **Pinned builds:** X4 9.00 Windows (Steam build 23660954) and its hotfix of 2 Dec 2026
+  (Steam build 27093066, X4 build 634655). The gate verifies the exact `X4.exe` of either
+  (size, PE timestamp, SHA-256, per-site hashes) and refuses anything else; the sources name
+  9.00 addresses and a generated per-build table maps them ([builds](docs/X4-BUILDS.md)). Two
+  builds do not play together. It patches only process memory at runtime, never files on disk
+  ([engine instrumentation](docs/ENGINE-INSTRUMENTATION.txt)).
 
 The earlier "replica" design (host-authoritative NPC copies, packages 7.0 to 7.5)
 was retired in November 2026. It is preserved at the Git tag `legacy/replica-7.5`.

@@ -207,7 +207,7 @@ typedef void *(*tsi_ctor_fn)(void *,void *,void *,void *);
 static size_t tsi_unset_of(uint32_t ctor,size_t size,void *arg) {
     unsigned char *a=_aligned_malloc(size,64),*b=_aligned_malloc(size,64);assert(a && b);
     memset(a,0xab,size);memset(b,0x5c,size);
-    ((tsi_ctor_fn)(void *)(image+ctor))(a,arg,arg,arg);((tsi_ctor_fn)(void *)(image+ctor))(b,arg,arg,arg);
+    ((tsi_ctor_fn)(void *)(X4P(ctor)))(a,arg,arg,arg);((tsi_ctor_fn)(void *)(X4P(ctor)))(b,arg,arg,arg);
     size_t unset=0;for(size_t i=0;i<size;i++) unset+=a[i]==0xab && b[i]==0x5c;
     _aligned_free(a);_aligned_free(b);return unset;
 }
@@ -220,7 +220,7 @@ static void test_solver_init_native_image(const char *path) {
         IMAGE_SECTION_HEADER section;assert(fread(&section,1,sizeof(section),file)==sizeof(section));long next=ftell(file);
         if(section.SizeOfRawData) {
             assert(!fseek(file,section.PointerToRawData,SEEK_SET));
-            assert(fread(image+section.VirtualAddress,1,section.SizeOfRawData,file)==section.SizeOfRawData);
+            assert(fread((image+section.VirtualAddress),1,section.SizeOfRawData,file)==section.SizeOfRawData);
         }
         assert(!fseek(file,next,SEEK_SET));
     }
@@ -230,8 +230,8 @@ static void test_solver_init_native_image(const char *path) {
     DWORD old;assert(VirtualProtect(image,nt.OptionalHeader.SizeOfImage,PAGE_EXECUTE_READWRITE,&old));
     /* The vector constructor iterator 0x174f6dc calls each element's constructor through the CFG dispatch pointer
      * 0x1bc2480 (the file holds its default, a jmp rax in the image, at the preferred base): relocated to this mapping. */
-    {uint64_t v;memcpy(&v,image+0x1bc2480u,8);const uint64_t base=nt.OptionalHeader.ImageBase;
-     assert(v>=base && v<base+nt.OptionalHeader.SizeOfImage);v=(uint64_t)(uintptr_t)image+(v-base);memcpy(image+0x1bc2480u,&v,8);}
+    {uint64_t v;memcpy(&v,X4P(0x1bc2480u),8);const uint64_t base=nt.OptionalHeader.ImageBase;
+     assert(v>=base && v<base+nt.OptionalHeader.SizeOfImage);v=(uint64_t)(uintptr_t)(image+(v-base));memcpy(X4P(0x1bc2480u),&v,8);}
     unsigned char *arg=VirtualAlloc(NULL,0x20000,MEM_COMMIT|MEM_RESERVE,PAGE_READWRITE);assert(arg);
     /* As shipped: the solver keeps 24,126 bytes of its old contents (the Agent's 279 and the others' counts come from
      * the offline audit, .local/audit: their constructors need X4's allocator and TLS, which this mapping lacks). */
@@ -245,9 +245,9 @@ static void test_solver_init_native_image(const char *path) {
         const int i=sinit_find(calls[k]);assert(i>=0);const size_t size=sinit_sites[i].size;
         unsigned char *a=_aligned_malloc(size,64),*b=_aligned_malloc(size,64);assert(a && b);
         memset(a,0xab,size);memset(b,0x5c,size);
-        void *ctor=image+sinit_sites[i].ctor;
+        void *ctor=X4P(sinit_sites[i].ctor);
         if(sinit_sites[i].alloc) {assert(sinit_alloc_post(a,(uint32_t)i,size)==a && sinit_alloc_post(b,(uint32_t)i,size)==b);}
-        else {assert(sinit_pre(a,image+calls[k]+5)==ctor && sinit_pre(b,image+calls[k]+5)==ctor);}
+        else {assert(sinit_pre(a,X4P(calls[k])+5)==ctor && sinit_pre(b,X4P(calls[k])+5)==ctor);}
         ((tsi_ctor_fn)ctor)(a,arg,arg,arg);((tsi_ctor_fn)ctor)(b,arg,arg,arg);
         size_t differ=0;
         for(size_t j=0;j+8<=size;j+=8) {
@@ -261,8 +261,8 @@ static void test_solver_init_native_image(const char *path) {
      * windows still match (the original rel32 restored in the copy) */
     unsigned char *page=sinit_page;sinit_page=sinit_alloc_near();assert(sinit_page);
     for(unsigned i=0;i<SINIT_SITES;i++) {
-        if(sinit_sites[i].alloc) {const int32_t e=sinit_rel_at(sinit_sites[i].alloc,sinit_thunk(i));memcpy(image+sinit_sites[i].alloc+1,&e,4);}
-        else {const int32_t d=sinit_rel(i,sinit_page);memcpy(image+sinit_sites[i].call+1,&d,4);}
+        if(sinit_sites[i].alloc) {const int32_t e=sinit_rel_at(sinit_sites[i].alloc,sinit_thunk(i));memcpy(X4P(sinit_sites[i].alloc)+1,&e,4);}
+        else {const int32_t d=sinit_rel(i,sinit_page);memcpy(X4P(sinit_sites[i].call)+1,&d,4);}
         assert(sinit_call_state(i)==1);
     }
     assert(sinit_pins_ok());

@@ -34,6 +34,10 @@
 #define UNWIND_PDATA_RVA 0x6d27000u   /* X4 9.00's exception directory (its .pdata), the build the gate is pinned to */
 #define UNWIND_PDATA_SIZE 0xf1e84u
 static uint32_t unwind_pdata_rva=UNWIND_PDATA_RVA,unwind_pdata_size=UNWIND_PDATA_SIZE;   /* tests: a synthetic image's */
+/* The directory the image's headers must name: a test's synthetic one, else the running build's (lockstep_builds.h). */
+static int unwind_pdata_own(void) {return unwind_pdata_rva==UNWIND_PDATA_RVA && unwind_pdata_size==UNWIND_PDATA_SIZE;}
+static uint32_t unwind_pdata_rva_now(void) {return unwind_pdata_own()?x4_builds[x4_build].pdata_rva:unwind_pdata_rva;}
+static uint32_t unwind_pdata_size_now(void) {return unwind_pdata_own()?x4_builds[x4_build].pdata_size:unwind_pdata_size;}
 enum {UW_RAX,UW_RCX,UW_RDX,UW_RBX,UW_RSP,UW_RBP,UW_RSI,UW_RDI,UW_R8,UW_R9,UW_R10,UW_R11,UW_R12,UW_R13,UW_R14,UW_R15};
 enum {UNWIND_OP_PUSH,UNWIND_OP_ALLOC,UNWIND_OP_FRAME};
 /* One instruction of a stub's own frame: at = the stub offset just past it. */
@@ -73,10 +77,10 @@ static const RUNTIME_FUNCTION *unwind_image_table(const unsigned char *base,unsi
         if(!read_local(base+dos.e_lfanew,&nt,sizeof(nt)) || nt.Signature!=IMAGE_NT_SIGNATURE || nt.OptionalHeader.Magic!=IMAGE_NT_OPTIONAL_HDR64_MAGIC ||
            nt.OptionalHeader.NumberOfRvaAndSizes<=IMAGE_DIRECTORY_ENTRY_EXCEPTION) return NULL;
         const IMAGE_DATA_DIRECTORY *d=&nt.OptionalHeader.DataDirectory[IMAGE_DIRECTORY_ENTRY_EXCEPTION];
-        if(d->VirtualAddress!=unwind_pdata_rva || d->Size!=unwind_pdata_size) return NULL;
+        if(d->VirtualAddress!=unwind_pdata_rva_now() || d->Size!=unwind_pdata_size_now()) return NULL;
     }
-    *count=unwind_pdata_size/sizeof(RUNTIME_FUNCTION);
-    return (const RUNTIME_FUNCTION*)(base+unwind_pdata_rva);
+    *count=unwind_pdata_size_now()/sizeof(RUNTIME_FUNCTION);
+    return (const RUNTIME_FUNCTION*)(base+unwind_pdata_rva_now());
 }
 /* 1 the image has its function table, 0 its headers name another (refused), -1 none at all: no headers and no table that
  * looks like X4's (the synthetic regions of tests). */
@@ -247,7 +251,8 @@ static unwind_entry_t *unwind_stub_add_in(const unsigned char *base,const char *
     if(!unwind_own_codes(ops,count,own,UNWIND_SLOTS,&own_n,&prolog,&own_frame) || prolog>255) {unwind_why="own_codes";return NULL;}
     const int table=site?unwind_image_has_table(base):1;
     if(table<0) InterlockedIncrement64(&unwind_frameless);   /* a test's synthetic region: the stub's own frame only */
-    else if(site && !unwind_frame_codes(base,site,theirs,UNWIND_SLOTS,&their_n,&their_frame,&root)) {unwind_why="frame_codes";return NULL;}
+    /* site is a 9.00 RVA; the function table and the frame are the running build's (base has its layout) */
+    else if(site && !unwind_frame_codes(base,(uint32_t)x4_rva(site),theirs,UNWIND_SLOTS,&their_n,&their_frame,&root)) {unwind_why="frame_codes";return NULL;}
     if(own_frame && their_frame) {unwind_why="two_frame_registers";return NULL;}
     if(site && table>0 && !their_frame) {   /* the frame base is the stub's rsp (or its frame register): X4's saves sit that much higher */
         unsigned char moved[2*UNWIND_SLOTS];unsigned moved_n=0;

@@ -108,16 +108,16 @@ static void br_note_start(const unsigned char *processor,uint64_t task,unsigned 
 }
 static __attribute__((noinline)) uintptr_t br_find_entry(void *declaration,void *vector,void *exec,void *component) {
     br_note_find(vector);
-    __attribute__((musttail)) return ((br_find_fn)(image+br_sites[BR_SITE_FIND].target))(declaration,vector,exec,component);
+    __attribute__((musttail)) return ((br_find_fn)(X4P(br_sites[BR_SITE_FIND].target)))(declaration,vector,exec,component);
 }
 /* Ten stack slots pass through as they are: the constructor's own arguments, then what lies above them in the caller's frame. */
 static void *br_add_entry(void *task,void *b,void *c,void *d,uint64_t e,uint64_t f,uint64_t g,uint64_t h,uint64_t i,uint64_t j,uint64_t k,uint64_t l,uint64_t m,uint64_t n) {
-    void *result=((br_add_fn)(image+br_sites[BR_SITE_ADD].target))(task,b,c,d,e,f,g,h,i,j,k,l,m,n);
+    void *result=((br_add_fn)(X4P(br_sites[BR_SITE_ADD].target)))(task,b,c,d,e,f,g,h,i,j,k,l,m,n);
     br_note_add((const unsigned char*)result);
     return result;
 }
 static unsigned char br_start_entry(void *processor,uint64_t task,unsigned char flag) {
-    unsigned char ok=((br_start_fn)(image+br_sites[BR_SITE_START].target))(processor,task,flag);
+    unsigned char ok=((br_start_fn)(X4P(br_sites[BR_SITE_START].target)))(processor,task,flag);
     br_note_start((const unsigned char*)processor,task,ok);
     return ok;
 }
@@ -126,32 +126,32 @@ static void br_write_stub(unsigned char *p,unsigned i) {
     static const unsigned char jump[6]={0xff,0x25,0,0,0,0};
     memset(p,0xcc,BR_STUB);memcpy(p,jump,sizeof(jump));memcpy(p+sizeof(jump),&br_entries[i],8);
 }
-static int32_t br_rel(unsigned i,const void *target) {return (int32_t)((intptr_t)target-(intptr_t)(image+br_sites[i].site+5));}
+static int32_t br_rel(unsigned i,const void *target) {return (int32_t)((intptr_t)target-(intptr_t)(X4P(br_sites[i].site)+5));}
 static int br_state(unsigned i) {
-    unsigned char now[5];if(!read_local(image+br_sites[i].site,now,5) || now[0]!=0xe8) return -1;
+    unsigned char now[5];if(!read_local(X4P(br_sites[i].site),now,5) || now[0]!=0xe8) return -1;
     int32_t d;memcpy(&d,now+1,4);
-    if(d==br_rel(i,image+br_sites[i].target)) return 0;
+    if(d==br_rel(i,X4P(br_sites[i].target))) return 0;
     if(br_page && d==br_rel(i,br_page+BR_STUB*i)) return 1;
     return -1;
 }
 static int br_pins(void) {
     for(unsigned i=0;i<BR_SITES;i++) {
         unsigned char copy[0x20];
-        if(br_state(i)<0 || !read_local(image+br_sites[i].site-0x10,copy,sizeof(copy))) return 0;
-        int32_t d=br_rel(i,image+br_sites[i].target);memcpy(copy+0x11,&d,4);
+        if(br_state(i)<0 || !read_local(X4P(br_sites[i].site)-0x10,copy,sizeof(copy))) return 0;
+        int32_t d=br_rel(i,X4P(br_sites[i].target));memcpy(copy+0x11,&d,4);
         if(!hash_ok(copy,sizeof(copy),br_sites[i].sha)) return 0;
     }
     return 1;
 }
 static unsigned char *br_alloc_page(void) {
-    uintptr_t at=(uintptr_t)(image+0x900000u)&~(uintptr_t)65535;
+    uintptr_t at=(uintptr_t)(X4P(0x900000u))&~(uintptr_t)65535;
     for(uintptr_t distance=65536;distance<0x70000000;distance+=65536)
         for(int sign=-1;sign<=1;sign+=2) {
             uintptr_t candidate=sign<0?at-distance:at+distance;
             unsigned char *p=VirtualAlloc((void*)candidate,0x1000,MEM_RESERVE|MEM_COMMIT,PAGE_READWRITE);
             if(!p) continue;
             int ok=1;
-            for(unsigned i=0;i<BR_SITES && ok;i++) {intptr_t d=(intptr_t)p-(intptr_t)(image+br_sites[i].site+5);ok=d>INT32_MIN+0x1000 && d<INT32_MAX-0x1000;}
+            for(unsigned i=0;i<BR_SITES && ok;i++) {intptr_t d=(intptr_t)p-(intptr_t)(X4P(br_sites[i].site)+5);ok=d>INT32_MIN+0x1000 && d<INT32_MAX-0x1000;}
             if(ok) return p;
             VirtualFree(p,0,MEM_RELEASE);
         }
@@ -164,7 +164,7 @@ static void br_restore(void) {
     if(!br_installed) return;
     for(unsigned i=0;i<BR_SITES;i++) {
         if(!((br_done>>i)&1u) || br_state(i)!=1) continue;
-        if(br_cas(i,br_rel(i,br_page+BR_STUB*i),br_rel(i,image+br_sites[i].target))) br_done&=~(1u<<i);
+        if(br_cas(i,br_rel(i,br_page+BR_STUB*i),br_rel(i,X4P(br_sites[i].target)))) br_done&=~(1u<<i);
     }
     if(!br_done) {br_installed=0;br_restored=1;}
 }
@@ -183,9 +183,9 @@ static int br_arm(void) {
     FlushInstructionCache(GetCurrentProcess(),br_page,0x1000);
     br_rows=0;br_restored=0;br_installed=1;
     for(unsigned i=0;i<BR_SITES;i++) {
-        if(!br_cas(i,br_rel(i,image+br_sites[i].target),br_rel(i,br_page+BR_STUB*i))) {
+        if(!br_cas(i,br_rel(i,X4P(br_sites[i].target)),br_rel(i,br_page+BR_STUB*i))) {
             br_stage="cas";
-            for(unsigned k=0;k<BR_SITES;k++) if((br_done>>k)&1u && br_cas(k,br_rel(k,br_page+BR_STUB*k),br_rel(k,image+br_sites[k].target))) br_done&=~(1u<<k);
+            for(unsigned k=0;k<BR_SITES;k++) if((br_done>>k)&1u && br_cas(k,br_rel(k,br_page+BR_STUB*k),br_rel(k,X4P(br_sites[k].target)))) br_done&=~(1u<<k);
             br_installed=0;return 0;
         }
         br_done|=1u<<i;

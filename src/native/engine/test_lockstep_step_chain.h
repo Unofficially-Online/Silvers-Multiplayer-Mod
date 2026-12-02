@@ -8,7 +8,7 @@ static void tsc_builder(void *bank,float yaw,float pitch,float roll) {
     float rows[12];for(unsigned i=0;i<12;i++) rows[i]=yaw*(float)i+pitch-roll;
     memcpy((unsigned char*)bank+0x10,rows,sizeof(rows));
 }
-static void tsc_jump(uint32_t rva,const void *target) {unsigned char code[14]={0xff,0x25,0,0,0,0};memcpy(code+6,&target,8);memcpy(image+rva,code,14);}
+static void tsc_jump(uint32_t rva,const void *target) {unsigned char code[14]={0xff,0x25,0,0,0,0};memcpy(code+6,&target,8);memcpy(X4P(rva),code,14);}
 /* FR17's stand-in GetTargetPositionForWingMan: out[i] = 10*index + i + time; returns 1 in al (garbage above). */
 static uint64_t tsc_fm(void *formation,void *out,uint64_t index,double time) {
     (void)formation;float o[16];for(unsigned i=0;i<16;i++) o[i]=(float)(10*index+i)+(float)time;
@@ -124,7 +124,7 @@ static void tsc_gtr(void *self,void *mat,double time,void *anc,uint64_t flag) {
     memcpy(mat,m,0x40);
 }
 static uint64_t tsc_zone_gsp(void *boxes,float *p,float *dir,float *move) {
-    return ((stc_solver_fn)(void*)(image+STC_SP_SOLVER))(boxes,p,50.0f,dir,1.5f,0,1,move,2.5f);
+    return ((stc_solver_fn)(void*)(X4P(STC_SP_SOLVER)))(boxes,p,50.0f,dir,1.5f,0,1,move,2.5f);
 }
 /* FR24's stand-in copies: the queue's copies the point (0x90 bytes), the propagation's leaves it. */
 static void *tsc_oc_copy(void *dst,const void *src) {memcpy(dst,src,0x90);return dst;}
@@ -136,74 +136,74 @@ static void test_step_chain_native_image(const char *path) {
     unsigned char *prior=image;image=VirtualAlloc(NULL,nt.OptionalHeader.SizeOfImage,MEM_COMMIT|MEM_RESERVE,PAGE_READWRITE);assert(image);
     for(unsigned i=0;i<nt.FileHeader.NumberOfSections;i++) {
         IMAGE_SECTION_HEADER section;assert(fread(&section,1,sizeof(section),file)==sizeof(section));long next=ftell(file);
-        if(section.SizeOfRawData) {assert(!fseek(file,section.PointerToRawData,SEEK_SET) && fread(image+section.VirtualAddress,1,section.SizeOfRawData,file)==section.SizeOfRawData);}
+        if(section.SizeOfRawData) {assert(!fseek(file,section.PointerToRawData,SEEK_SET) && fread((image+section.VirtualAddress),1,section.SizeOfRawData,file)==section.SizeOfRawData);}
         assert(!fseek(file,next,SEEK_SET));
     }
     fclose(file);
     unsigned char *saved_page=stc_page;stc_page=NULL;stc_done=0;st_chain_installed=0;st_chain_restored=0;
-    static unsigned char block[STC_BLOCK_SIZE],seen[STC_BLOCK_SIZE];memcpy(block,image+STC_BLOCK,STC_BLOCK_SIZE);
+    static unsigned char block[STC_BLOCK_SIZE],seen[STC_BLOCK_SIZE];memcpy(block,X4P(STC_BLOCK),STC_BLOCK_SIZE);
     for(unsigned i=0;i<ST_CHAIN_SITE_COUNT;i++) assert(stc_site_state(i)==0);
-    image[STC_BLOCK+0x20]^=1;assert(!st_chain_arm() && !strcmp(st_chain_stage,"pins"));image[STC_BLOCK+0x20]^=1;
-    image[STC_HELPER+0x30]^=1;assert(!st_chain_arm() && !strcmp(st_chain_stage,"pins"));image[STC_HELPER+0x30]^=1;
-    image[stc_sites[3].site+2]^=1;assert(!st_chain_arm() && !strcmp(st_chain_stage,"pins"));image[stc_sites[3].site+2]^=1;
-    image[STC_FM+0x70]^=1;assert(!st_chain_arm() && !strcmp(st_chain_stage,"pins"));image[STC_FM+0x70]^=1;
-    image[STC_FM_WRAPPER+0x10]^=1;assert(!st_chain_arm() && !strcmp(st_chain_stage,"pins"));image[STC_FM_WRAPPER+0x10]^=1;
-    image[stc_sites[7].site+3]^=1;assert(!st_chain_arm() && !strcmp(st_chain_stage,"pins"));image[stc_sites[7].site+3]^=1;
-    image[STC_PT+0x100]^=1;assert(!st_chain_arm() && !strcmp(st_chain_stage,"pins"));image[STC_PT+0x100]^=1;
-    image[STC_PT_CONVERT+0x20]^=1;assert(!st_chain_arm() && !strcmp(st_chain_stage,"pins"));image[STC_PT_CONVERT+0x20]^=1;
-    image[STC_PT_CALLER+0x10]^=1;assert(!st_chain_arm() && !strcmp(st_chain_stage,"pins"));image[STC_PT_CALLER+0x10]^=1;
-    image[stc_sites[8].site+2]^=1;assert(!st_chain_arm() && !strcmp(st_chain_stage,"pins"));image[stc_sites[8].site+2]^=1;
-    image[stc_sites[9].site+4]^=1;assert(!st_chain_arm() && !strcmp(st_chain_stage,"pins"));image[stc_sites[9].site+4]^=1;
-    image[STC_PT_CALLER2+0x40]^=1;assert(!st_chain_arm() && !strcmp(st_chain_stage,"pins"));image[STC_PT_CALLER2+0x40]^=1;
-    image[STC_HIER+0x200]^=1;assert(!st_chain_arm() && !strcmp(st_chain_stage,"pins"));image[STC_HIER+0x200]^=1;
-    image[STC_PS+0x300]^=1;assert(!st_chain_arm() && !strcmp(st_chain_stage,"pins"));image[STC_PS+0x300]^=1;
-    image[STC_PS_CALLER+0x8]^=1;assert(!st_chain_arm() && !strcmp(st_chain_stage,"pins"));image[STC_PS_CALLER+0x8]^=1;
-    for(unsigned i=10;i<ST_CHAIN_SITE_COUNT;i++) {image[stc_sites[i].site+1]^=1;assert(!st_chain_arm() && !strcmp(st_chain_stage,"pins"));image[stc_sites[i].site+1]^=1;}
-    for(unsigned i=0;i<5u;i++) {image[stc_pc_pins[i].rva+stc_pc_pins[i].size-1]^=1;assert(!st_chain_arm() && !strcmp(st_chain_stage,"pins"));image[stc_pc_pins[i].rva+stc_pc_pins[i].size-1]^=1;}
-    for(unsigned i=0;i<4u;i++) {image[stc_oc_pins[i].rva+stc_oc_pins[i].size-2]^=1;assert(!st_chain_arm() && !strcmp(st_chain_stage,"pins"));image[stc_oc_pins[i].rva+stc_oc_pins[i].size-2]^=1;}
-    for(unsigned i=0;i<6u;i++) {image[stc_sp_pins[i].rva+stc_sp_pins[i].size-2]^=1;assert(!st_chain_arm() && !strcmp(st_chain_stage,"pins"));image[stc_sp_pins[i].rva+stc_sp_pins[i].size-2]^=1;}
+    X4P(STC_BLOCK+0x20)[0]^=1;assert(!st_chain_arm() && !strcmp(st_chain_stage,"pins"));X4P(STC_BLOCK+0x20)[0]^=1;
+    X4P(STC_HELPER+0x30)[0]^=1;assert(!st_chain_arm() && !strcmp(st_chain_stage,"pins"));X4P(STC_HELPER+0x30)[0]^=1;
+    X4P(stc_sites[3].site+2)[0]^=1;assert(!st_chain_arm() && !strcmp(st_chain_stage,"pins"));X4P(stc_sites[3].site+2)[0]^=1;
+    X4P(STC_FM+0x70)[0]^=1;assert(!st_chain_arm() && !strcmp(st_chain_stage,"pins"));X4P(STC_FM+0x70)[0]^=1;
+    X4P(STC_FM_WRAPPER+0x10)[0]^=1;assert(!st_chain_arm() && !strcmp(st_chain_stage,"pins"));X4P(STC_FM_WRAPPER+0x10)[0]^=1;
+    X4P(stc_sites[7].site+3)[0]^=1;assert(!st_chain_arm() && !strcmp(st_chain_stage,"pins"));X4P(stc_sites[7].site+3)[0]^=1;
+    X4P(STC_PT+0x100)[0]^=1;assert(!st_chain_arm() && !strcmp(st_chain_stage,"pins"));X4P(STC_PT+0x100)[0]^=1;
+    X4P(STC_PT_CONVERT+0x20)[0]^=1;assert(!st_chain_arm() && !strcmp(st_chain_stage,"pins"));X4P(STC_PT_CONVERT+0x20)[0]^=1;
+    X4P(STC_PT_CALLER+0x10)[0]^=1;assert(!st_chain_arm() && !strcmp(st_chain_stage,"pins"));X4P(STC_PT_CALLER+0x10)[0]^=1;
+    X4P(stc_sites[8].site+2)[0]^=1;assert(!st_chain_arm() && !strcmp(st_chain_stage,"pins"));X4P(stc_sites[8].site+2)[0]^=1;
+    X4P(stc_sites[9].site+4)[0]^=1;assert(!st_chain_arm() && !strcmp(st_chain_stage,"pins"));X4P(stc_sites[9].site+4)[0]^=1;
+    X4P(STC_PT_CALLER2+0x40)[0]^=1;assert(!st_chain_arm() && !strcmp(st_chain_stage,"pins"));X4P(STC_PT_CALLER2+0x40)[0]^=1;
+    X4P(STC_HIER+0x200)[0]^=1;assert(!st_chain_arm() && !strcmp(st_chain_stage,"pins"));X4P(STC_HIER+0x200)[0]^=1;
+    X4P(STC_PS+0x300)[0]^=1;assert(!st_chain_arm() && !strcmp(st_chain_stage,"pins"));X4P(STC_PS+0x300)[0]^=1;
+    X4P(STC_PS_CALLER+0x8)[0]^=1;assert(!st_chain_arm() && !strcmp(st_chain_stage,"pins"));X4P(STC_PS_CALLER+0x8)[0]^=1;
+    for(unsigned i=10;i<ST_CHAIN_SITE_COUNT;i++) {X4P(stc_sites[i].site+1)[0]^=1;assert(!st_chain_arm() && !strcmp(st_chain_stage,"pins"));X4P(stc_sites[i].site+1)[0]^=1;}
+    for(unsigned i=0;i<5u;i++) {X4P(stc_pc_pins[i].rva+stc_pc_pins[i].size-1)[0]^=1;assert(!st_chain_arm() && !strcmp(st_chain_stage,"pins"));X4P(stc_pc_pins[i].rva+stc_pc_pins[i].size-1)[0]^=1;}
+    for(unsigned i=0;i<4u;i++) {X4P(stc_oc_pins[i].rva+stc_oc_pins[i].size-2)[0]^=1;assert(!st_chain_arm() && !strcmp(st_chain_stage,"pins"));X4P(stc_oc_pins[i].rva+stc_oc_pins[i].size-2)[0]^=1;}
+    for(unsigned i=0;i<6u;i++) {X4P(stc_sp_pins[i].rva+stc_sp_pins[i].size-2)[0]^=1;assert(!st_chain_arm() && !strcmp(st_chain_stage,"pins"));X4P(stc_sp_pins[i].rva+stc_sp_pins[i].size-2)[0]^=1;}
     assert(stc_sp_entry_state()==0);
     assert(!stc_page && !st_chain_installed);
     /* The stand-ins (called, never read: not pinned) and the helper executable in this copy. */
     DWORD old;
-    assert(VirtualProtect(image+(STC_ASINF&~0xfffu),0x2000,PAGE_EXECUTE_READWRITE,&old) && VirtualProtect(image+(STC_BUILDER&~0xfffu),0x2000,PAGE_EXECUTE_READWRITE,&old));
+    assert(VirtualProtect(X4P((STC_ASINF&~0xfffu)),0x2000,PAGE_EXECUTE_READWRITE,&old) && VirtualProtect(X4P((STC_BUILDER&~0xfffu)),0x2000,PAGE_EXECUTE_READWRITE,&old));
     tsc_jump(STC_ASINF,(void*)tsc_asinf);tsc_jump(STC_BUILDER,(void*)tsc_builder);
-    assert(VirtualProtect(image+(STC_HELPER&~0xfffu),0x1000,PAGE_EXECUTE_READWRITE,&old));
+    assert(VirtualProtect(X4P((STC_HELPER&~0xfffu)),0x1000,PAGE_EXECUTE_READWRITE,&old));
     FlushInstructionCache(GetCurrentProcess(),image,nt.OptionalHeader.SizeOfImage);
     assert(st_chain_arm() && st_chain_installed && stc_done==(1ull<<ST_CHAIN_SITE_COUNT)-1ull && stc_sp_entry_done && !strcmp(st_chain_stage,"armed") && stc_page);
     /* FR25: the solver's entry jumps to its stub (raw), the view shows the file's bytes (the pin passes), the stubs. */
-    assert(stc_sp_entry_state()==1 && image[STC_SP_SOLVER]==0xe9 && hash_ok(image+stc_sp_pins[5].rva,stc_sp_pins[5].size,stc_sp_pins[5].sha));
-    {unsigned char seen5[5];assert(read_local(image+STC_SP_SOLVER,seen5,5) && !memcmp(seen5,stc_sp_entry_original,5));}
-    assert(hash_ok(image+stc_sp_pins[2].rva,stc_sp_pins[2].size,stc_sp_pins[2].sha) && hash_ok(image+stc_sp_pins[4].rva,stc_sp_pins[4].size,stc_sp_pins[4].sha));
+    assert(stc_sp_entry_state()==1 && X4P(STC_SP_SOLVER)[0]==0xe9 && hash_ok(X4P(stc_sp_pins[5].rva),stc_sp_pins[5].size,stc_sp_pins[5].sha));
+    {unsigned char seen5[5];assert(read_local(X4P(STC_SP_SOLVER),seen5,5) && !memcmp(seen5,stc_sp_entry_original,5));}
+    assert(hash_ok(X4P(stc_sp_pins[2].rva),stc_sp_pins[2].size,stc_sp_pins[2].sha) && hash_ok(X4P(stc_sp_pins[4].rva),stc_sp_pins[4].size,stc_sp_pins[4].sha));
     for(unsigned i=STC_SP_TR_SITE;i<=STC_SP_GC_SITE;i++) {
-        const void *gate=i==STC_SP_TR_SITE?(const void*)&st_sp_gate_tr:(const void*)&st_sp_gate_gs,*to=i==STC_SP_TR_SITE?(const void*)stc_sp_tr:(const void*)(image+stc_sites[i].target);
+        const void *gate=i==STC_SP_TR_SITE?(const void*)&st_sp_gate_tr:(const void*)&st_sp_gate_gs,*to=i==STC_SP_TR_SITE?(const void*)stc_sp_tr:(const void*)(X4P(stc_sites[i].target));
         const unsigned char *s=stc_page+stc_stub(i);
         assert(!memcmp(s,"\x49\xbb",2) && !memcmp(s+2,&gate,8) && !memcmp(s+10,"\x4d\x89\x23\x49\x89\x63\x08\xff\x25\0\0\0\0",13) && !memcmp(s+23,&to,8));
     }
     assert(!memcmp(stc_page+stc_stub(STC_SP_CV_SITE),"\xff\x25\0\0\0\0",6) && !memcmp(stc_page+stc_stub(STC_SP_GV_SITE),"\xff\x25\0\0\0\0",6));
-    {void *h=(void*)stc_sp_solver,*resume=image+STC_SP_SOLVER_RESUME;
+    {void *h=(void*)stc_sp_solver,*resume=X4P(STC_SP_SOLVER_RESUME);
      assert(!memcmp(stc_page+STC_SP_ENTRY_STUB,"\xff\x25\0\0\0\0",6) && !memcmp(stc_page+STC_SP_ENTRY_STUB+6,&h,8));
      assert(!memcmp(stc_page+STC_SP_TRAMP,"\x48\x8b\xc4\x48\x89\x58\x18\xff\x25\0\0\0\0",13) && !memcmp(stc_page+STC_SP_TRAMP+13,&resume,8));
-     int32_t d;memcpy(&d,image+STC_SP_SOLVER+1,4);assert(image+STC_SP_SOLVER+5+d==stc_page+STC_SP_ENTRY_STUB);}
+     int32_t d;memcpy(&d,X4P(STC_SP_SOLVER)+1,4);assert(X4P(STC_SP_SOLVER)+5+d==stc_page+STC_SP_ENTRY_STUB);}
     /* FR25's facts: the variable stores take (rcx var, rdx the context, r8 name, r9 the Value); the evaluations keep the
      * context in r12 (0xc6f7ed mov r12,r8; 0xc723b8 likewise, 0xc72b15 reloads it from its home); the solver's eighth
      * argument is the move direction (r12 = [rbp+0xf8]), its first instructions the two the trampoline carries. */
-    assert(!memcmp(image+0xbe0c77,"\x4c\x8d\x46\x10\x4c\x8d\x4c\x24\x30\x48\x8b\xd5\x48\x8b\xce\xe8",16) && !memcmp(image+0xbe0bb4,"\x49\x8b\xe8",3));
-    assert(!memcmp(image+0xbe239b,"\x4c\x8d\x43\x10\x4c\x8d\x4c\x24\x40\x48\x8b\xd7\x48\x8b\xcb\xe8",16) && !memcmp(image+0xbe232f,"\x49\x8b\xf8",3));
-    assert(!memcmp(image+0xc6f7ed,"\x4d\x8b\xe0",3) && !memcmp(image+0xc723b8,"\x4d\x8b\xe0",3) && !memcmp(image+0xc72b15,"\x4c\x8b\xa5\x40\x01\x00\x00",7));
-    assert(!memcmp(image+0x14e4353,"\x4c\x8b\xa5\xf8\x00\x00\x00",7) && !memcmp(image+STC_SP_SOLVER+5,"\x58\x18\x4c\x89\x48\x20",6));
+    assert(!memcmp(X4P(0xbe0c77),"\x4c\x8d\x46\x10\x4c\x8d\x4c\x24\x30\x48\x8b\xd5\x48\x8b\xce\xe8",16) && !memcmp(X4P(0xbe0bb4),"\x49\x8b\xe8",3));
+    assert(!memcmp(X4P(0xbe239b),"\x4c\x8d\x43\x10\x4c\x8d\x4c\x24\x40\x48\x8b\xd7\x48\x8b\xcb\xe8",16) && !memcmp(X4P(0xbe232f),"\x49\x8b\xf8",3));
+    assert(!memcmp(X4P(0xc6f7ed),"\x4d\x8b\xe0",3) && !memcmp(X4P(0xc723b8),"\x4d\x8b\xe0",3) && !memcmp(X4P(0xc72b15),"\x4c\x8b\xa5\x40\x01\x00\x00",7));
+    assert(!memcmp(X4P(0x14e4353),"\x4c\x8b\xa5\xf8\x00\x00\x00",7) && !memcmp(X4P(STC_SP_SOLVER)+5,"\x58\x18\x4c\x89\x48\x20",6));
     for(unsigned i=0;i<ST_CHAIN_SITE_COUNT;i++) assert(stc_site_state(i)==1);
-    assert(memcmp(image+STC_BLOCK,block,STC_BLOCK_SIZE));                                  /* raw: ours */
-    assert(hash_ok(image+STC_BLOCK,STC_BLOCK_SIZE,STC_BLOCK_SHA));                          /* the view: the file's */
-    assert(read_local(image+STC_BLOCK,seen,STC_BLOCK_SIZE) && !memcmp(seen,block,STC_BLOCK_SIZE));
-    assert(hash_ok(image+0xeb27c0,5212,"7920e6e4ff99bf0d0c348eeab202b0a21f5e9d69c4005ba75d302eac7ea0c8a4")); /* the world trace's pin */
+    assert(memcmp(X4P(STC_BLOCK),block,STC_BLOCK_SIZE));                                  /* raw: ours */
+    assert(hash_ok(X4P(STC_BLOCK),STC_BLOCK_SIZE,STC_BLOCK_SHA));                          /* the view: the file's */
+    assert(read_local(X4P(STC_BLOCK),seen,STC_BLOCK_SIZE) && !memcmp(seen,block,STC_BLOCK_SIZE));
+    assert(hash_ok(X4P(0xeb27c0),5212,"7920e6e4ff99bf0d0c348eeab202b0a21f5e9d69c4005ba75d302eac7ea0c8a4")); /* the world trace's pin */
     assert(st_chain_owned() && !memcmp(stc_page+stc_stub(8),"\x4c\x89\xf9\xff\x25\0\0\0\0",9) && !memcmp(stc_page+stc_stub(9),"\xff\x25\0\0\0\0",6));
     assert(stc_stub(7)==0x70 && stc_stub(8)==0x80 && stc_stub(9)==0xa0 && stc_stub(14)==0x140 && stc_stub(25)==0x2a0 && stc_stub(27)==0x2e0 && stc_stub(32)==0x380 &&
            STC_SP_ENTRY_STUB==0x3a0 && STC_SP_TRAMP==0x3c0 && STC_CODE_BYTES==0x3e0);
     for(unsigned i=15;i<STC_OC_Q_SITE;i++) assert(!memcmp(stc_page+stc_stub(i),"\xff\x25\0\0\0\0",6));
     assert(!memcmp(stc_page+stc_stub(26),"\x49\x89\xf8\x49\x89\xe9\xff\x25\0\0\0\0",12) && !memcmp(stc_page+stc_stub(27),"\x4d\x89\xe0\x4c\x8d\x4c\x24\x08\xff\x25\0\0\0\0",14));
-    assert(!memcmp(image+0xeadf4a,"\x49\x8b\xe9\x4d\x8b\xf0\x48\x8b\xfa",9) && !memcmp(image+0xeadf7f,"\x48\x8d\x4b\x10\x49\x8b\xd6",7) && !memcmp(image+0xeadf8b,"\x48\x89\xab\xa0\x00\x00\x00",7));
-    assert(!memcmp(image+0xe99c57,"\x4c\x8b\x60\x08",4) && !memcmp(image+0xe99ce4,"\x48\x8d\x54\x24\x70",5) && !memcmp(image+0xe99957,"\x48\x89\x50\x10",4) && !memcmp(image+0xe99ab7,"\x44\x0f\x29\x4c\x24\x60",6));
+    assert(!memcmp(X4P(0xeadf4a),"\x49\x8b\xe9\x4d\x8b\xf0\x48\x8b\xfa",9) && !memcmp(X4P(0xeadf7f),"\x48\x8d\x4b\x10\x49\x8b\xd6",7) && !memcmp(X4P(0xeadf8b),"\x48\x89\xab\xa0\x00\x00\x00",7));
+    assert(!memcmp(X4P(0xe99c57),"\x4c\x8b\x60\x08",4) && !memcmp(X4P(0xe99ce4),"\x48\x8d\x54\x24\x70",5) && !memcmp(X4P(0xe99957),"\x48\x89\x50\x10",4) && !memcmp(X4P(0xe99ab7),"\x44\x0f\x29\x4c\x24\x60",6));
     for(unsigned i=10;i<14;i++) assert(!memcmp(stc_page+stc_stub(i),"\x4d\x89\xf9\xff\x25\0\0\0\0",9));
     assert(!memcmp(stc_page+stc_stub(14),"\xff\x25\0\0\0\0",6));
     /* Outside a watched step: the original's result, counted, nothing recorded. */
@@ -237,8 +237,8 @@ static void test_step_chain_native_image(const char *path) {
     assert(at_target>3000 && st_chain_recorded==recorded+20005);
     /* FR17: GetTargetPositionForWingMan behind a stand-in (written after the pins), entered through its two stubs with a
      * formation of two agents (the leader unwatched, the wingman watched) in tick 2 of 3, read bank 1. */
-    {assert(VirtualProtect(image+(STC_FM&~0xfffu),0x2000,PAGE_EXECUTE_READWRITE,&old));tsc_jump(STC_FM,(void*)tsc_fm);
-     FlushInstructionCache(GetCurrentProcess(),image+STC_FM,14);
+    {assert(VirtualProtect(X4P((STC_FM&~0xfffu)),0x2000,PAGE_EXECUTE_READWRITE,&old));tsc_jump(STC_FM,(void*)tsc_fm);
+     FlushInstructionCache(GetCurrentProcess(),X4P(STC_FM),14);
      world_identity_entry *prior_identities=world_identities;const LONG64 prior_count=world_identity_count;
      world_identities=VirtualAlloc(NULL,sizeof(world_identity_entry)*WORLD_IDENTITY_CAPACITY,MEM_COMMIT|MEM_RESERVE,PAGE_READWRITE);
      assert(world_identities);world_identity_count=0;assert(world_identity_record(9101,0x7dcd0) && world_identity_record(9102,0x7dd7c));
@@ -255,7 +255,7 @@ static void test_step_chain_native_image(const char *path) {
      const uint64_t b=(uintptr_t)members,e=b+sizeof(members);memset(formation,0,sizeof(formation));
      memcpy(formation+ST_FM_MEMBERS,&b,8);memcpy(formation+ST_FM_MEMBERS+8,&e,8);
      for(unsigned i=0;i<sizeof(shape);i++) shape[i]=(unsigned char)(0x40+i);
-     void *vt=image+0x2c4f610u,*sp=shape;memcpy(shape,&vt,8);memcpy(formation+ST_FM_SHAPE,&sp,8);
+     void *vt=X4P(0x2c4f610u),*sp=shape;memcpy(shape,&vt,8);memcpy(formation+ST_FM_SHAPE,&sp,8);
      float pose[31];for(unsigned i=0;i<31;i++) pose[i]=1.0f+(float)i;memcpy(agents[0]+ST_AGENT_POSE+ST_BANK_STRIDE,pose,sizeof(pose));
      const uint32_t prior_bank=*(uint32_t*)ST_BANK_READ;*(uint32_t*)ST_BANK_READ=1;
      const LONG64 hits6=st_chain_hits[6],hits7=st_chain_hits[7];
@@ -279,8 +279,8 @@ static void test_step_chain_native_image(const char *path) {
      /* FR18: the converter and the conversion behind stand-ins, entered as 0xe8c380 does with the agent in r15: the
       * watched wingman's call kept complete with its conversion; the other agent's, a conversion outside any call and a
       * call past the window not. */
-     assert(VirtualProtect(image+(STC_PT&~0xfffu),0x2000,PAGE_EXECUTE_READWRITE,&old) && VirtualProtect(image+(STC_PT_MATH&~0xfffu),0x1000,PAGE_EXECUTE_READWRITE,&old));
-     assert(VirtualProtect(image+(STC_HIER&~0xfffu),0x1000,PAGE_EXECUTE_READWRITE,&old) && VirtualProtect(image+(STC_PS&~0xfffu),0x1000,PAGE_EXECUTE_READWRITE,&old));
+     assert(VirtualProtect(X4P((STC_PT&~0xfffu)),0x2000,PAGE_EXECUTE_READWRITE,&old) && VirtualProtect(X4P((STC_PT_MATH&~0xfffu)),0x1000,PAGE_EXECUTE_READWRITE,&old));
+     assert(VirtualProtect(X4P((STC_HIER&~0xfffu)),0x1000,PAGE_EXECUTE_READWRITE,&old) && VirtualProtect(X4P((STC_PS&~0xfffu)),0x1000,PAGE_EXECUTE_READWRITE,&old));
      tsc_jump(STC_PT,(void*)tsc_pt);tsc_jump(STC_PT_MATH,(void*)tsc_pt_math);tsc_jump(STC_PT_CONVERT,(void*)tsc_convert);
      tsc_jump(STC_HIER,(void*)tsc_hier);tsc_jump(STC_PS,(void*)tsc_ps);FlushInstructionCache(GetCurrentProcess(),image,nt.OptionalHeader.SizeOfImage);
      tsc_hier_calls=0;
@@ -354,16 +354,16 @@ static void test_step_chain_native_image(const char *path) {
       * then armed; the real SetTarget runs on its own bytes, called through a caller written into the int3 padding after
       * it (sub rsp,0x28; call [slot]; add rsp,0x28; ret: returns to 0xeaf65b): the watched ship's call kept, the other
       * ship's and one past the window not; then the slot restored. */
-     {uint64_t file_slot;memcpy(&file_slot,image+ST_SG_SLOT,8);assert(file_slot==nt.OptionalHeader.ImageBase+ST_SG_FN);
-      for(unsigned i=0x31;i<0x40;i++) assert(image[ST_SG_FN+i]==0xcc);
-      void *fn=image+ST_SG_FN;memcpy(image+ST_SG_SLOT,&fn,8);
-      image[ST_SG_FN+0x25]^=1;assert(!st_sg_arm() && !st_sg_installed);image[ST_SG_FN+0x25]^=1;
-      assert(VirtualProtect(image+(ST_SG_FN&~0xfffu),0x1000,PAGE_EXECUTE_READWRITE,&old));
-      assert(st_sg_arm() && st_sg_installed && *(void**)(image+ST_SG_SLOT)==(void*)st_settarget && st_sg_native==fn);
+     {uint64_t file_slot;memcpy(&file_slot,X4P(ST_SG_SLOT),8);assert(file_slot==nt.OptionalHeader.ImageBase+x4_rva(ST_SG_FN));
+      for(unsigned i=0x31;i<0x40;i++) assert(X4P(ST_SG_FN+i)[0]==0xcc);
+      void *fn=X4P(ST_SG_FN);memcpy(X4P(ST_SG_SLOT),&fn,8);
+      X4P(ST_SG_FN+0x25)[0]^=1;assert(!st_sg_arm() && !st_sg_installed);X4P(ST_SG_FN+0x25)[0]^=1;
+      assert(VirtualProtect(X4P((ST_SG_FN&~0xfffu)),0x1000,PAGE_EXECUTE_READWRITE,&old));
+      assert(st_sg_arm() && st_sg_installed && *(void**)(X4P(ST_SG_SLOT))==(void*)st_settarget && st_sg_native==fn);
       unsigned char sg_code[15]={0x48,0x83,0xec,0x28,0xff,0x15,0,0,0,0,0x48,0x83,0xc4,0x28,0xc3};
-      const int32_t disp=(int32_t)(ST_SG_SLOT-(ST_SG_FN+0x31+10));memcpy(sg_code+6,&disp,4);memcpy(image+ST_SG_FN+0x31,sg_code,15);
-      FlushInstructionCache(GetCurrentProcess(),image+ST_SG_FN,0x60);
-      typedef void (*tsg_fn)(void *,const void *,void *,void *);const tsg_fn set=(tsg_fn)(void*)(image+ST_SG_FN+0x31);
+      const int32_t disp=(int32_t)(ST_SG_SLOT-(ST_SG_FN+0x31+10));memcpy(sg_code+6,&disp,4);memcpy(X4P(ST_SG_FN)+0x31,sg_code,15);
+      FlushInstructionCache(GetCurrentProcess(),X4P(ST_SG_FN),0x60);
+      typedef void (*tsg_fn)(void *,const void *,void *,void *);const tsg_fn set=(tsg_fn)(void*)(X4P(ST_SG_FN)+0x31);
       static __declspec(align(16)) unsigned char sg_models[2][0x200];
       for(unsigned i=0;i<2;i++) {memset(sg_models[i],0,0x200);void *a=agents[i];memcpy(sg_models[i]+ST_MODEL_AGENT,&a,8);}
       void *pp=point;memcpy(agents[1]+ST_AGENT_POINT,&pp,8);
@@ -380,20 +380,20 @@ static void test_step_chain_native_image(const char *path) {
       memcpy(&k,g+12,8);assert(k==1);
       assert(!memcmp(g+16,target,0x40) && !g[32] && !g[47] && !memcmp(g+52,point,0x80) && g[84]==0x22222222u && !memcmp(g+100,target,0x40));
       for(unsigned i=ST_SG_WORDS;i<ST_SG_ENTRIES*ST_SG_WORDS;i++) assert(!g[i]);
-      st_sg_restore();assert(!st_sg_installed && *(void**)(image+ST_SG_SLOT)==fn);st_sg_calls=st_sg_kept=0;}
+      st_sg_restore();assert(!st_sg_installed && *(void**)(X4P(ST_SG_SLOT))==fn);st_sg_calls=st_sg_kept=0;}
      /* FR21: the Highway's slot (file value, a flipped pinned byte refuses, armed); its map and the banking replaced by
       * stand-ins after arming; inside the watched ship's open entry the map's call is kept with the banking's result and
       * the spline memory (affine, its knots, composite, its pairs, two segments); outside it nothing. Then the path
       * clear through stub 19: the watched agent's call kept with its stack and points, the other's not. */
-     {uint64_t file_slot;memcpy(&file_slot,image+ST_HW_SLOT,8);assert(file_slot==nt.OptionalHeader.ImageBase+ST_HW_FN);
-      void *fn=image+ST_HW_FN;memcpy(image+ST_HW_SLOT,&fn,8);
-      image[ST_HW_FN+0x100]^=1;assert(!st_hw_arm() && !st_hw_installed);image[ST_HW_FN+0x100]^=1;
-      assert(st_hw_arm() && st_hw_installed && *(void**)(image+ST_HW_SLOT)==(void*)st_hw_transform && st_hw_native==fn);
+     {uint64_t file_slot;memcpy(&file_slot,X4P(ST_HW_SLOT),8);assert(file_slot==nt.OptionalHeader.ImageBase+x4_rva(ST_HW_FN));
+      void *fn=X4P(ST_HW_FN);memcpy(X4P(ST_HW_SLOT),&fn,8);
+      X4P(ST_HW_FN+0x100)[0]^=1;assert(!st_hw_arm() && !st_hw_installed);X4P(ST_HW_FN+0x100)[0]^=1;
+      assert(st_hw_arm() && st_hw_installed && *(void**)(X4P(ST_HW_SLOT))==(void*)st_hw_transform && st_hw_native==fn);
       static unsigned char hw_code[14],bank_code[14],clear_code[14];
-      memcpy(hw_code,image+ST_HW_FN,14);memcpy(bank_code,image+STC_HW_BANK,14);memcpy(clear_code,image+0xe89f10,14);
-      assert(VirtualProtect(image+(ST_HW_FN&~0xfffu),0x2000,PAGE_EXECUTE_READWRITE,&old) && VirtualProtect(image+(STC_HW_BANK&~0xfffu),0x1000,PAGE_EXECUTE_READWRITE,&old));
-      assert(VirtualProtect(image+(0xe89f10u&~0xfffu),0x1000,PAGE_EXECUTE_READWRITE,&old));
-      static unsigned char vec_code[14];memcpy(vec_code,image+0xe89ed0,14);
+      memcpy(hw_code,X4P(ST_HW_FN),14);memcpy(bank_code,X4P(STC_HW_BANK),14);memcpy(clear_code,X4P(0xe89f10),14);
+      assert(VirtualProtect(X4P((ST_HW_FN&~0xfffu)),0x2000,PAGE_EXECUTE_READWRITE,&old) && VirtualProtect(X4P((STC_HW_BANK&~0xfffu)),0x1000,PAGE_EXECUTE_READWRITE,&old));
+      assert(VirtualProtect(X4P((0xe89f10u&~0xfffu)),0x1000,PAGE_EXECUTE_READWRITE,&old));
+      static unsigned char vec_code[14];memcpy(vec_code,X4P(0xe89ed0),14);
       tsc_jump(ST_HW_FN,(void*)tsc_hw);tsc_jump(STC_HW_BANK,(void*)tsc_bank);tsc_jump(0xe89f10u,(void*)tsc_clear);tsc_jump(0xe89ed0u,(void*)tsc_vec);
       FlushInstructionCache(GetCurrentProcess(),image,nt.OptionalHeader.SizeOfImage);
       static __declspec(align(16)) unsigned char hw[0x700],aff[0x40],comp[0x40],knots[12],pairs[24],segs[2*0xa0],hmat[0x40];
@@ -408,7 +408,7 @@ static void test_step_chain_native_image(const char *path) {
       v[0]=(uint64_t)(uintptr_t)segs;v[1]=v[0]+sizeof(segs);memcpy(comp+0x10,v,16);
       v[0]=(uint64_t)(uintptr_t)pairs;v[1]=v[0]+sizeof(pairs);memcpy(comp+0x28,v,16);
       float hm[16];for(unsigned i=0;i<16;i++) hm[i]=0.125f*(float)i;memcpy(hmat,hm,0x40);
-      const st_hw_fn slot=*(st_hw_fn*)(image+ST_HW_SLOT);
+      const st_hw_fn slot=*(st_hw_fn*)(X4P(ST_HW_SLOT));
       memset((void*)st_fm,0,sizeof(st_fm));st_hw_calls=st_hw_kept=st_hw_banking=0;stats.issued=2;
       slot(hw,hmat);                                                                       /* outside any entry */
       {st_pt_ctx c;assert(st_pt_begin(&c,10,1,agents[1],point,frame,NULL,NULL));slot(hw,hmat);slot(hw,hmat);st_pt_end(&c,hmat,1);}
@@ -459,8 +459,8 @@ static void test_step_chain_native_image(const char *path) {
       /* FR24: the creations through stubs 26 (the queue: ship in rdi, issuer in rbp) and 27 (the propagation: ship in
        * r12, O at the caller's rsp+0x30, the leader's pending point at [rsp+0x208]), their targets stand-ins: the watched
        * ship's kept with the point, stack, keys, O and P; the other ship's not. */
-      {static unsigned char q_code[14],f_code[14];memcpy(q_code,image+0xeaa6f0,14);memcpy(f_code,image+0xeaa980,14);
-       assert(VirtualProtect(image+0xeaa000u,0x1000,PAGE_EXECUTE_READWRITE,&old));
+      {static unsigned char q_code[14],f_code[14];memcpy(q_code,X4P(0xeaa6f0),14);memcpy(f_code,X4P(0xeaa980),14);
+       assert(VirtualProtect(X4P(0xeaa000u),0x1000,PAGE_EXECUTE_READWRITE,&old));
        tsc_jump(0xeaa6f0u,(void*)tsc_oc_copy);tsc_jump(0xeaa980u,(void*)tsc_oc_finish);FlushInstructionCache(GetCurrentProcess(),image,nt.OptionalHeader.SizeOfImage);
        static __declspec(align(16)) unsigned char osrc[0x90],odst[0x90],oframe[0x210],olead[0x90];
        for(unsigned i=0;i<0x90;i++) {osrc[i]=(unsigned char)(0x20+i);olead[i]=(unsigned char)(0x60+i);}
@@ -482,7 +482,7 @@ static void test_step_chain_native_image(const char *path) {
        assert(o2[0]==ST_OC_TAG && o2[3]==1 && o2[6]==1 && o2[7]>=2 && !memcmp(o2+64,osrc,0x90) && !memcmp(o2+100,oframe+0x30,0x40) && !memcmp(o2+116,olead+0x20,0x40));
        memcpy(&k,o2+132,8);assert(k==0x7dcd0);memcpy(&k,o2+42,8);assert(k==0);
        assert(o[ST_PS_WORDS-1]==2 && o2[ST_PS_WORDS-1]==2);
-       memcpy(image+0xeaa6f0,q_code,14);memcpy(image+0xeaa980,f_code,14);FlushInstructionCache(GetCurrentProcess(),image,nt.OptionalHeader.SizeOfImage);
+       memcpy(X4P(0xeaa6f0),q_code,14);memcpy(X4P(0xeaa980),f_code,14);FlushInstructionCache(GetCurrentProcess(),image,nt.OptionalHeader.SizeOfImage);
        st_oc_kept=0;}
       /* FR25: the results through stubs 28/29 (the store a stand-in): the watched ship's pilot (entity under the ship,
        * depth 1) kept with the Value and its position, another ship's not, a foreign Value tag not; the transform
@@ -490,9 +490,9 @@ static void test_step_chain_native_image(const char *path) {
        * level, not when called from elsewhere; GetSafePos's stub 31 (gate) into a stand-in that runs the solver on its
        * own bytes through the entry jump: the capture (point unchanged: no box holds it), boxes, arguments; the solver
        * outside a gate counted only. */
-      {static unsigned char sv_code[14],tr_code[14],gz_code[14];memcpy(sv_code,image+0xcc6710,14);memcpy(tr_code,image+0x3db8a0,14);memcpy(gz_code,image+0x835b80,14);
-       assert(VirtualProtect(image+0xcc6000u,0x1000,PAGE_EXECUTE_READWRITE,&old) && VirtualProtect(image+0x3db000u,0x1000,PAGE_EXECUTE_READWRITE,&old));
-       assert(VirtualProtect(image+0x835000u,0x1000,PAGE_EXECUTE_READWRITE,&old) && VirtualProtect(image+0x14e4000u,0x1000,PAGE_EXECUTE_READWRITE,&old));
+      {static unsigned char sv_code[14],tr_code[14],gz_code[14];memcpy(sv_code,X4P(0xcc6710),14);memcpy(tr_code,X4P(0x3db8a0),14);memcpy(gz_code,X4P(0x835b80),14);
+       assert(VirtualProtect(X4P(0xcc6000u),0x1000,PAGE_EXECUTE_READWRITE,&old) && VirtualProtect(X4P(0x3db000u),0x1000,PAGE_EXECUTE_READWRITE,&old));
+       assert(VirtualProtect(X4P(0x835000u),0x1000,PAGE_EXECUTE_READWRITE,&old) && VirtualProtect(X4P(0x14e4000u),0x1000,PAGE_EXECUTE_READWRITE,&old));
        tsc_jump(0xcc6710u,(void*)tsc_setvar);tsc_jump(0x3db8a0u,(void*)tsc_gtr);tsc_jump(0x835b80u,(void*)tsc_zone_gsp);
        FlushInstructionCache(GetCurrentProcess(),image,nt.OptionalHeader.SizeOfImage);
        static __declspec(align(16)) unsigned char ctxs[2][16],contexts[2][0x200],pilots[2][0x80],sval[16],sobj[0x40],ctx_md[16];
@@ -551,20 +551,20 @@ static void test_step_chain_native_image(const char *path) {
        assert(!memcmp(c0+12,p0,16) && !memcmp(c0+16,p0,16) && !memcmp(c0+20,d0,16) && c0[24]==0xffffffffu && !memcmp(c0+ST_SP_BOX_FIRST,boxes,sizeof(boxes)));
        memcpy(&k,c0+4,8);assert(k==0x7dd7c);memcpy(&k,c0+34,8);assert(k==0x9201 && c0[36]==1 && c0[ST_SP_WORDS-1]==1);
        for(unsigned i=ST_SP_WORDS;i<ST_SP_CAPS*ST_SP_WORDS;i++) assert(!c0[i]);
-       memcpy(image+0xcc6710,sv_code,14);memcpy(image+0x3db8a0,tr_code,14);memcpy(image+0x835b80,gz_code,14);
+       memcpy(X4P(0xcc6710),sv_code,14);memcpy(X4P(0x3db8a0),tr_code,14);memcpy(X4P(0x835b80),gz_code,14);
        FlushInstructionCache(GetCurrentProcess(),image,nt.OptionalHeader.SizeOfImage);
        st_sp_kept=st_sp_caps=st_sp_solver=st_sp_gated=0;}
-      memcpy(image+0xe89ed0,vec_code,14);
-      memcpy(image+ST_HW_FN,hw_code,14);memcpy(image+STC_HW_BANK,bank_code,14);memcpy(image+0xe89f10,clear_code,14);
+      memcpy(X4P(0xe89ed0),vec_code,14);
+      memcpy(X4P(ST_HW_FN),hw_code,14);memcpy(X4P(STC_HW_BANK),bank_code,14);memcpy(X4P(0xe89f10),clear_code,14);
       FlushInstructionCache(GetCurrentProcess(),image,nt.OptionalHeader.SizeOfImage);
-      st_hw_restore();assert(!st_hw_installed && *(void**)(image+ST_HW_SLOT)==fn);st_hw_calls=st_hw_kept=st_hw_banking=st_pc_kept=0;}
+      st_hw_restore();assert(!st_hw_installed && *(void**)(X4P(ST_HW_SLOT))==fn);st_hw_calls=st_hw_kept=st_hw_banking=st_pc_kept=0;}
      *(uint32_t*)ST_BANK_READ=prior_bank;st_id_count=prior_ids;st_ticks=prior_ticks;stats.issued=prior_issued;stats.active=prior_active;boot_phase=prior_phase;
      ui_thread=prior_ui;st_fm_kept=0;
      VirtualFree(world_identities,0,MEM_RELEASE);world_identities=prior_identities;world_identity_count=prior_count;}
     /* Ownership, then the exact restoration. */
-    image[stc_sites[5].site+1]^=1;assert(!st_chain_owned());image[stc_sites[5].site+1]^=1;assert(st_chain_owned());
+    X4P(stc_sites[5].site+1)[0]^=1;assert(!st_chain_owned());X4P(stc_sites[5].site+1)[0]^=1;assert(st_chain_owned());
     st_chain_restore();
-    assert(!st_chain_installed && st_chain_restored && !stc_done && !stc_sp_entry_done && stc_sp_entry_state()==0 && !memcmp(image+STC_BLOCK,block,STC_BLOCK_SIZE));
+    assert(!st_chain_installed && st_chain_restored && !stc_done && !stc_sp_entry_done && stc_sp_entry_state()==0 && !memcmp(X4P(STC_BLOCK),block,STC_BLOCK_SIZE));
     for(unsigned i=0;i<ST_CHAIN_SITE_COUNT;i++) assert(stc_site_state(i)==0);
     assert(VirtualFree(stc_page,0,MEM_RELEASE));stc_page=saved_page;st_chain_restored=0;st_chain_stage="off";
     for(unsigned i=0;i<ST_CHAIN_SITE_COUNT;i++) st_chain_hits[i]=0;

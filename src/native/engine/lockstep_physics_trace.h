@@ -209,7 +209,7 @@ static int ptrace_shape(const unsigned char *body,ptrace_body *b) {
         memcpy(&shape,head+0x20,8);if(!shape) return 0;
     }
     uintptr_t vt;memcpy(&vt,head,8);uint64_t h=0x5054524143534850ULL,w[3];
-    w[0]=vt-(uintptr_t)image;w[1]=(uint64_t)head[0x18]|(uint64_t)head[0x19]<<8;h=ptrace_fold(h,w,2);
+    w[0]=X4R(vt);w[1]=(uint64_t)head[0x18]|(uint64_t)head[0x19]<<8;h=ptrace_fold(h,w,2);
     if(head[0x18]==1) {
         uint32_t count=0;unsigned char *subs=NULL;
         if(!created_read(shape+0x50,&count,4) || !created_read(shape+0x60,&subs,8) || count>PTRACE_CHILDREN ||
@@ -218,7 +218,7 @@ static int ptrace_shape(const unsigned char *body,ptrace_body *b) {
             const unsigned char *e=ptrace_children_buffer+i*0x28;unsigned char *child=NULL,ch[0x1a];uint64_t pose[3];
             memcpy(&child,e,8);memcpy(pose,e+8,24);
             if(!child || !created_read(child,ch,sizeof(ch))) return 0;
-            memcpy(&vt,ch,8);w[0]=(uint64_t)i|(uint64_t)ch[0x18]<<32|(uint64_t)ch[0x19]<<40;w[1]=vt-(uintptr_t)image;
+            memcpy(&vt,ch,8);w[0]=(uint64_t)i|(uint64_t)ch[0x18]<<32|(uint64_t)ch[0x19]<<40;w[1]=X4R(vt);
             h=ptrace_fold(h,w,2);h=ptrace_fold(h,pose,3);
         }
         b->children=count;
@@ -231,7 +231,7 @@ static void ptrace_children_note(const ptrace_step_row *r,const ptrace_body *b) 
         const unsigned char *e=ptrace_children_buffer+i*0x28;unsigned char *child=NULL,ch[0x30];ptrace_child_row o;memset(&o,0,sizeof(o));
         memcpy(&child,e,8);
         if(child && created_read(child,ch,sizeof(ch))) {
-            uintptr_t vt;memcpy(&vt,ch,8);o.klass=(uint32_t)(vt-(uintptr_t)image);o.type=ch[0x18];o.subtype=ch[0x19];memcpy(&o.part,ch+0x28,8);o.readable=1;
+            uintptr_t vt;memcpy(&vt,ch,8);o.klass=(uint32_t)(X4R(vt));o.type=ch[0x18];o.subtype=ch[0x19];memcpy(&o.part,ch+0x28,8);o.readable=1;
         }
         o.tick=r->tick;o.step=r->step;o.scene=r->scene;o.id=b->id;o.index=i;o.count=b->children;memcpy(o.pose,e+8,24);memcpy(&o.user,e+0x20,4);
         LONG64 index=InterlockedIncrement64(&ptrace_child_rows)-1;ptrace_child_ring[(uint64_t)index%PTRACE_CHILD_RING]=o;
@@ -248,7 +248,7 @@ static uint64_t ptrace_state_hash(const ptrace_id *id,uint8_t motion,const uint3
 static unsigned ptrace_scene_of(const unsigned char *system) {
     for(unsigned i=0;i<3;i++) {
         unsigned char *scene=NULL,*owned=NULL;
-        if(created_read(image+ptrace_scenes[i],&scene,8) && scene && created_read(scene+0x20,&owned,8) && owned==system) return i;
+        if(created_read(X4P(ptrace_scenes[i]),&scene,8) && scene && created_read(scene+0x20,&owned,8) && owned==system) return i;
     }
     /* native_gate_view_scenes: C, D (E..) as 4, 5 (6..); 3 stays "none of the known". */
     for(unsigned i=0;i<VSC_EXTRA;i++) {
@@ -314,7 +314,7 @@ static void ptrace_end(uint32_t result) {
     bdw_step_end(r->tick);
 }
 static uint32_t ptrace_update(void *system,float dt,int steps,void *allocator,void *jobs) {
-    ptrace_update_fn original=(ptrace_update_fn)(void *)(image+PTRACE_UPDATE);
+    ptrace_update_fn original=(ptrace_update_fn)(void *)(X4P(PTRACE_UPDATE));
     if(!ptrace_installed || !stats.active || boot_phase!=3) {++ptrace_native;return original(system,dt,steps,allocator,jobs);}
     if(GetCurrentThreadId()!=ui_thread) {InterlockedIncrement64(&ptrace_foreign_steps);return original(system,dt,steps,allocator,jobs);}
     if(ptrace_tick!=stats.issued) {ptrace_tick=stats.issued;ptrace_tick_steps=0;}
@@ -368,27 +368,27 @@ static void ptrace_contact(ptrace_listener_fn original,unsigned added,void *self
     LONG64 index=InterlockedIncrement64(&ptrace_contact_rows)-1;ptrace_contact_ring[(uint64_t)index%PTRACE_CONTACT_RING]=c;
 }
 static void ptrace_added(void *self,void *a,void *b,void *manifold,void *settings) {
-    ptrace_contact((ptrace_listener_fn)(void *)(image+PTRACE_ADDED),1,self,a,b,manifold,settings);
+    ptrace_contact((ptrace_listener_fn)(void *)(X4P(PTRACE_ADDED)),1,self,a,b,manifold,settings);
 }
 static void ptrace_persisted(void *self,void *a,void *b,void *manifold,void *settings) {
-    ptrace_contact((ptrace_listener_fn)(void *)(image+PTRACE_PERSISTED),0,self,a,b,manifold,settings);
+    ptrace_contact((ptrace_listener_fn)(void *)(X4P(PTRACE_PERSISTED)),0,self,a,b,manifold,settings);
 }
-static int32_t ptrace_rel_to(const void *target) {return (int32_t)((intptr_t)target-(intptr_t)(image+PTRACE_CALL+5));}
+static int32_t ptrace_rel_to(const void *target) {return (int32_t)((intptr_t)target-(intptr_t)(X4P(PTRACE_CALL)+5));}
 /* 0 original, 1 ours (the stub), -1 anything else. */
 static int ptrace_call_state(void) {
-    unsigned char now[5];int32_t d;if(!read_local(image+PTRACE_CALL,now,5) || now[0]!=0xe8) return -1;
+    unsigned char now[5];int32_t d;if(!read_local(X4P(PTRACE_CALL),now,5) || now[0]!=0xe8) return -1;
     memcpy(&d,now+1,4);
-    if(d==ptrace_rel_to(image+PTRACE_UPDATE)) return 0;
+    if(d==ptrace_rel_to(X4P(PTRACE_UPDATE))) return 0;
     return ptrace_stub && d==ptrace_rel_to(ptrace_stub)?1:-1;
 }
 static int ptrace_pins_ok(void) {
     unsigned char copy[0x200];
     for(unsigned p=0;p<sizeof(ptrace_pins)/sizeof(*ptrace_pins);p++) {
         unsigned rva=ptrace_pins[p].rva,size=ptrace_pins[p].size;
-        if(size>sizeof(copy) || !read_local(image+rva,copy,size)) return 0;
+        if(size>sizeof(copy) || !read_local(X4P(rva),copy,size)) return 0;
         if(PTRACE_CALL>=rva && PTRACE_CALL+5<=rva+size) {
             if(ptrace_call_state()<0) return 0;
-            int32_t d=ptrace_rel_to(image+PTRACE_UPDATE);memcpy(copy+(PTRACE_CALL-rva)+1,&d,4);
+            int32_t d=ptrace_rel_to(X4P(PTRACE_UPDATE));memcpy(copy+(PTRACE_CALL-rva)+1,&d,4);
         }
         if(!hash_ok(copy,size,ptrace_pins[p].sha)) return 0;
     }
@@ -396,13 +396,13 @@ static int ptrace_pins_ok(void) {
 }
 /* A 64 KB-granular executable page within rel32 reach of the call site. */
 static unsigned char *ptrace_alloc_near(unsigned site,unsigned size) {
-    uintptr_t at=(uintptr_t)(image+site)&~(uintptr_t)65535;
+    uintptr_t at=(uintptr_t)(X4P(site))&~(uintptr_t)65535;
     for(uintptr_t distance=65536;distance<0x70000000;distance+=65536)
         for(int sign=-1;sign<=1;sign+=2) {
             uintptr_t candidate=sign<0?at-distance:at+distance;
             unsigned char *p=VirtualAlloc((void*)candidate,size,MEM_RESERVE|MEM_COMMIT,PAGE_READWRITE);
             if(!p) continue;
-            intptr_t lo=(intptr_t)p-(intptr_t)(image+site+5),hi=(intptr_t)(p+size)-(intptr_t)(image+site+5);
+            intptr_t lo=(intptr_t)p-(intptr_t)(X4P(site)+5),hi=(intptr_t)(p+size)-(intptr_t)(X4P(site)+5);
             if(lo>=INT32_MIN && hi<=INT32_MAX) return p;
             VirtualFree(p,0,MEM_RELEASE);
         }
@@ -420,7 +420,7 @@ static int ptrace_stub_owned(void) {
     return ptrace_stub && ptrace_stub[0]==0xff && ptrace_stub[1]==0x25 && read_local(ptrace_stub+6,&target,8) && target==(void*)ptrace_update;
 }
 static int ptrace_swap(unsigned i,void *expected,void *value) {
-    unsigned char *p=image+ptrace_slots[i];DWORD old,ignored;
+    unsigned char *p=X4P(ptrace_slots[i]);DWORD old,ignored;
     if(!VirtualProtect(p,8,PAGE_READWRITE,&old)) return 0;
     void *actual=InterlockedCompareExchangePointer((void*volatile*)p,value,expected);
     VirtualProtect(p,8,old,&ignored);return actual==expected;
@@ -430,8 +430,8 @@ static int ptrace_cas_call(int32_t expected,int32_t value) {
     unsigned char e[4],v[4];memcpy(e,&expected,4);memcpy(v,&value,4);return view_cas_bytes(PTRACE_CALL+1,e,v,4);
 }
 static void ptrace_unhook(void) {
-    for(unsigned i=0;i<PTRACE_SLOTS;i++) if((ptrace_swapped&(1u<<i)) && ptrace_swap(i,ptrace_hook(i),image+ptrace_targets[i])) ptrace_swapped&=~(1u<<i);
-    if(ptrace_call_done && ptrace_call_state()==1 && ptrace_cas_call(ptrace_rel_to(ptrace_stub),ptrace_rel_to(image+PTRACE_UPDATE))) ptrace_call_done=0;
+    for(unsigned i=0;i<PTRACE_SLOTS;i++) if((ptrace_swapped&(1u<<i)) && ptrace_swap(i,ptrace_hook(i),X4P(ptrace_targets[i]))) ptrace_swapped&=~(1u<<i);
+    if(ptrace_call_done && ptrace_call_state()==1 && ptrace_cas_call(ptrace_rel_to(ptrace_stub),ptrace_rel_to(X4P(PTRACE_UPDATE)))) ptrace_call_done=0;
     else if(ptrace_call_done && ptrace_call_state()==0) ptrace_call_done=0;
 }
 /* Before the first admitted frame, on the MoveWorker (the only thread that
@@ -442,7 +442,7 @@ static int ptrace_arm(unsigned rows) {
     if(!world_identity_installed) {ptrace_stage="needs";return 0;}
     if(!ptrace_pins_ok()) {ptrace_stage="pins";return 0;}
     if(ptrace_call_state()!=0) {ptrace_stage="site";return 0;}
-    for(unsigned i=0;i<PTRACE_SLOTS;i++) if(*(void**)(image+ptrace_slots[i])!=(void*)(image+ptrace_targets[i])) {ptrace_stage="entry";return 0;}
+    for(unsigned i=0;i<PTRACE_SLOTS;i++) if(*(void**)(X4P(ptrace_slots[i]))!=(void*)(X4P(ptrace_targets[i]))) {ptrace_stage="entry";return 0;}
     if(!ptrace_list) ptrace_list=VirtualAlloc(NULL,sizeof(*ptrace_list)*PTRACE_BODIES,MEM_COMMIT|MEM_RESERVE,PAGE_READWRITE);
     if(!ptrace_ids) ptrace_ids=VirtualAlloc(NULL,sizeof(*ptrace_ids)*PTRACE_BODIES,MEM_COMMIT|MEM_RESERVE,PAGE_READWRITE);
     if(!ptrace_step_ring) ptrace_step_ring=VirtualAlloc(NULL,sizeof(*ptrace_step_ring)*PTRACE_STEP_RING,MEM_COMMIT|MEM_RESERVE,PAGE_READWRITE);
@@ -455,10 +455,10 @@ static int ptrace_arm(unsigned rows) {
     ptrace_steps=ptrace_native=ptrace_contacts=ptrace_stray=0;ptrace_tick=UINT64_MAX;ptrace_tick_steps=0;ptrace_restored=0;
     memset(&ptrace_cur,0,sizeof(ptrace_cur));ptrace_row_ticks=rows;
     for(unsigned i=0;i<PTRACE_SLOTS;i++) {
-        if(!ptrace_swap(i,image+ptrace_targets[i],ptrace_hook(i))) {ptrace_unhook();ptrace_stage="cas";return 0;}
+        if(!ptrace_swap(i,X4P(ptrace_targets[i]),ptrace_hook(i))) {ptrace_unhook();ptrace_stage="cas";return 0;}
         ptrace_swapped|=1u<<i;
     }
-    if(!ptrace_cas_call(ptrace_rel_to(image+PTRACE_UPDATE),ptrace_rel_to(ptrace_stub))) {ptrace_unhook();ptrace_stage="cas";return 0;}
+    if(!ptrace_cas_call(ptrace_rel_to(X4P(PTRACE_UPDATE)),ptrace_rel_to(ptrace_stub))) {ptrace_unhook();ptrace_stage="cas";return 0;}
     ptrace_call_done=1;ptrace_installed=1;ptrace_stage="armed";return 1;
 }
 /* After ptrace_arm, before the first admitted frame: PHYSICS_CHILD rows for ticks from..ticks. */
@@ -484,7 +484,7 @@ static int ptrace_from_arm(unsigned from) {
 }
 static int ptrace_owned(void) {
     if(!ptrace_installed) return 1;
-    for(unsigned i=0;i<PTRACE_SLOTS;i++) if((ptrace_swapped&(1u<<i)) && *(void**)(image+ptrace_slots[i])!=ptrace_hook(i)) return 0;
+    for(unsigned i=0;i<PTRACE_SLOTS;i++) if((ptrace_swapped&(1u<<i)) && *(void**)(X4P(ptrace_slots[i]))!=ptrace_hook(i)) return 0;
     return (!ptrace_call_done || ptrace_call_state()==1) && ptrace_stub_owned();
 }
 /* Main-thread tick check; any failure stops the gate with reason 133. */

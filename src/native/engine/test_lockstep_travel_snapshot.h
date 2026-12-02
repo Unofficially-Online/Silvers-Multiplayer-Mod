@@ -58,7 +58,7 @@ static void test_travel_snapshot(void) {
     InterlockedIncrement64(&tsnap_started);assert(!tsnap_drain(0,&waited) && !strcmp(tsnap_stage,"drain_timeout"));
     InterlockedIncrement64(&tsnap_done);
     /* Sequencing: the first joined live pass installs the read; later passes snapshot first. */
-    uint64_t word=0x7bb9800975000000ULL;memcpy(image+TSNAP_READ_WORD,&word,8); /* live bytes 00 00 00 75 09 80 b9 7b */
+    uint64_t word=0x7bb9800975000000ULL;memcpy(X4P(TSNAP_READ_WORD),&word,8); /* live bytes 00 00 00 75 09 80 b9 7b */
     tsnap_read_original=word;tsnap_read_patched=(word&0x00ffffffffffffffULL)|((uint64_t)TSNAP_DISP_PAD<<56);
     assert((tsnap_read_original>>56)==TSNAP_DISP_FLAG);
     uint64_t saved_issued=stats.issued;stats.issued=1;
@@ -67,26 +67,26 @@ static void test_travel_snapshot(void) {
     for(unsigned i=0;i<4;i++) ships[i].agent[TSNAP_PAD]=0xcc;
     assert(tsnap_before_release(manager) && !tsnap_frames && ships[0].agent[TSNAP_PAD]==0xcc); /* not provably idle yet */
     assert(tsnap_after_join(manager) && tsnap_read_installed && tsnap_idle && tsnap_frames==1);
-    assert(*(uint64_t*)(image+TSNAP_READ_WORD)==tsnap_read_patched && ships[1].agent[TSNAP_PAD]==1);
+    assert(*(uint64_t*)(X4P(TSNAP_READ_WORD))==tsnap_read_patched && ships[1].agent[TSNAP_PAD]==1);
     ships[1].agent[TSNAP_FLAG]=0;stats.issued=2;
     assert(tsnap_before_release(manager) && tsnap_frames==2 && ships[1].agent[TSNAP_PAD]==0 && tsnap_tick==2 && !tsnap_idle);
     assert(!tsnap_before_release(manager) && !strcmp(tsnap_stage,"not_idle"));
     tsnap_released=1;assert(tsnap_after_join(manager) && tsnap_idle);
     /* Other features' whole-function pins still see the original byte. */
-    static unsigned char region[64];memcpy(region,image+TSNAP_READ_WORD-16,64);region[16+7]=TSNAP_DISP_FLAG;
+    static unsigned char region[64];memcpy(region,X4P(TSNAP_READ_WORD)-16,64);region[16+7]=TSNAP_DISP_FLAG;
     char expected[65];test_ts_sha(region,64,expected);
     assert(tsnap_unpatched_hash(TSNAP_READ_WORD-16,64,expected));
     tsnap_read_installed=0;assert(!tsnap_unpatched_hash(TSNAP_READ_WORD-16,64,expected));tsnap_read_installed=1;
     /* Restoration: read first, then both callback windows; foreign bytes stay. */
     unsigned __int128 la=((unsigned __int128)0x1111<<64)|0x2222,lb=((unsigned __int128)0x3333<<64)|0x4444;
     tsnap_lea_original[0]=la;tsnap_lea_original[1]=lb;tsnap_lea_patched[0]=la+1;tsnap_lea_patched[1]=lb+1;
-    memcpy(image+TSNAP_LEA_A,&tsnap_lea_patched[0],16);unsigned __int128 foreign=lb+7;memcpy(image+TSNAP_LEA_B,&foreign,16);
+    memcpy(X4P(TSNAP_LEA_A),&tsnap_lea_patched[0],16);unsigned __int128 foreign=lb+7;memcpy(X4P(TSNAP_LEA_B),&foreign,16);
     tsnap_lea_installed[0]=tsnap_lea_installed[1]=1;InterlockedExchange(&tsnap_active,1);
     assert(tsnap_owned()==0);tsnap_restore();
-    assert(tsnap_installed && !tsnap_restored && !tsnap_read_installed && *(uint64_t*)(image+TSNAP_READ_WORD)==tsnap_read_original &&
-           !memcmp(image+TSNAP_LEA_A,&la,16) && tsnap_lea_installed[1] && !tsnap_active);
-    memcpy(image+TSNAP_LEA_B,&tsnap_lea_patched[1],16);tsnap_restore();
-    assert(!tsnap_installed && tsnap_restored && !memcmp(image+TSNAP_LEA_B,&lb,16) && tsnap_owned());
+    assert(tsnap_installed && !tsnap_restored && !tsnap_read_installed && *(uint64_t*)(X4P(TSNAP_READ_WORD))==tsnap_read_original &&
+           !memcmp(X4P(TSNAP_LEA_A),&la,16) && tsnap_lea_installed[1] && !tsnap_active);
+    memcpy(X4P(TSNAP_LEA_B),&tsnap_lea_patched[1],16);tsnap_restore();
+    assert(!tsnap_installed && tsnap_restored && !memcmp(X4P(TSNAP_LEA_B),&lb,16) && tsnap_owned());
     assert(!tsnap_arm()); /* No active boot gate in this harness. */
     char status[640];assert(tsnap_status(status,sizeof(status)) && strstr(status,"installed=0 read=0 tick=2 frames=2"));
     tsnap_restored=0;tsnap_started=tsnap_done=0;tsnap_frames=0;tsnap_tick=UINT64_MAX;stats.issued=saved_issued;

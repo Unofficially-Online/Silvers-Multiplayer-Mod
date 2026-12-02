@@ -7,14 +7,14 @@ static void test_co_list_reset(void) {
     unsigned char *node=*(unsigned char**)test_co_sentinel;
     while(node && node!=test_co_sentinel) {unsigned char *next=*(unsigned char**)node;free(node);node=next;}
     memcpy(test_co_sentinel,&test_co_sentinel,8);memcpy(test_co_sentinel+8,&test_co_sentinel,8);
-    *(unsigned char**)(image+CO_QUEUE)=test_co_sentinel;*(uint64_t*)(image+CO_QUEUE+8)=0;
+    *(unsigned char**)(X4P(CO_QUEUE))=test_co_sentinel;*(uint64_t*)(X4P(CO_QUEUE)+8)=0;
 }
 /* Appends one command at the tail, as 0x998430 and the batch splice do. */
 static unsigned char *test_co_append(uint32_t kind,uint64_t source,unsigned event,double time) {
     unsigned char *node=calloc(1,0x40),*tail=*(unsigned char**)(test_co_sentinel+8),*e=test_co_events[event];assert(node);
     memcpy(node,&test_co_sentinel,8);memcpy(node+8,&tail,8);memcpy(tail,&node,8);memcpy(test_co_sentinel+8,&node,8);
     memcpy(node+CO_PAYLOAD,&kind,4);memcpy(node+CO_PAYLOAD+8,&source,8);memcpy(node+CO_PAYLOAD+0x10,&e,8);memcpy(node+CO_PAYLOAD+0x18,&time,8);
-    ++*(uint64_t*)(image+CO_QUEUE+8);return node;
+    ++*(uint64_t*)(X4P(CO_QUEUE)+8);return node;
 }
 static unsigned test_co_event_at(unsigned char *node) {
     unsigned char *e=NULL;memcpy(&e,node+CO_PAYLOAD+0x10,8);return (unsigned)((e-&test_co_events[0][0])/0x50);
@@ -38,8 +38,8 @@ static void test_command_order(void) {
     assert(world_identities);world_identity_count=0;world_identity_sealed=0;
     assert(world_identity_record(0x7001,0x92d05) && world_identity_record(0x7002,0x9404e) && world_identity_record(0x7003,0x6dc62) &&
            world_identity_record(0x7004,0xac854));
-    for(unsigned i=0;i<16;i++) {void *vt=image+0x2a00000+i*8;memcpy(test_co_events[i],&vt,8);}
-    InitializeCriticalSection((CRITICAL_SECTION*)(image+CO_LOCK));
+    for(unsigned i=0;i<16;i++) {void *vt=X4P(0x2a00000)+i*8;memcpy(test_co_events[i],&vt,8);}
+    InitializeCriticalSection((CRITICAL_SECTION*)(X4P(CO_LOCK)));
     test_co_sentinel=calloc(1,0x40);assert(test_co_sentinel);
     memcpy(test_co_sentinel,&test_co_sentinel,8);memcpy(test_co_sentinel+8,&test_co_sentinel,8);
     stats.active=1;boot_mode=1;boot_phase=3;ui_thread=GetCurrentThreadId();
@@ -86,10 +86,10 @@ static void test_command_order(void) {
     /* A swapped queue (flushed in between) is read whole; a size mismatch fails closed. */
     stats.issued=15;test_co_list_reset();co_before_release();
     unsigned char *other=calloc(1,0x40);assert(other);memcpy(other,&other,8);memcpy(other+8,&other,8);
-    *(unsigned char**)(image+CO_QUEUE)=other;*(uint64_t*)(image+CO_QUEUE+8)=0;co_after_join(1);
+    *(unsigned char**)(X4P(CO_QUEUE))=other;*(uint64_t*)(X4P(CO_QUEUE)+8)=0;co_after_join(1);
     assert(co_swapped==1 && !co_frame.appended && !co_frame.pre);free(other);
-    *(unsigned char**)(image+CO_QUEUE)=test_co_sentinel;
-    test_co_list_reset();co_before_release();test_co_append(3,0x7001,2,6.0);--*(uint64_t*)(image+CO_QUEUE+8);co_after_join(1);
+    *(unsigned char**)(X4P(CO_QUEUE))=test_co_sentinel;
+    test_co_list_reset();co_before_release();test_co_append(3,0x7001,2,6.0);--*(uint64_t*)(X4P(CO_QUEUE)+8);co_after_join(1);
     assert(co_failures==1 && !strcmp(co_stage,"size") && !co_check());co_failures=0;
     /* No note before the join (the release did not run): nothing read. */
     uint64_t frames=co_frames;co_after_join(1);assert(co_frames==frames);
@@ -119,8 +119,8 @@ static void test_command_order(void) {
     assert(n>0 && n+strlen("[X4LAN] NATIVE_GATE COMMAND_ORDER tick=18446744073709551615 \n")<1024);
     co_rows=CO_ROW_RING+3;assert(co_row_text(1,row,sizeof(row))>0 && !strcmp(row,"index=1 evicted=1"));
     test_co_list_reset();free(test_co_sentinel);test_co_sentinel=NULL;
-    *(unsigned char**)(image+CO_QUEUE)=NULL;*(uint64_t*)(image+CO_QUEUE+8)=0;
-    DeleteCriticalSection((CRITICAL_SECTION*)(image+CO_LOCK));memset(image+CO_LOCK,0,sizeof(CRITICAL_SECTION));
+    *(unsigned char**)(X4P(CO_QUEUE))=NULL;*(uint64_t*)(X4P(CO_QUEUE)+8)=0;
+    DeleteCriticalSection((CRITICAL_SECTION*)(X4P(CO_LOCK)));memset(X4P(CO_LOCK),0,sizeof(CRITICAL_SECTION));
     co_armed=0;co_trace=0;co_mode=CO_OFF;co_rows=co_failures=0;co_frames=co_total_multi=co_total_unsorted=co_total_ties=co_total_sorted=co_total_mixed=0;
     co_swapped=co_unjoined=co_overflow=0;co_tick=UINT64_MAX;memset(&co_frame,0,sizeof(co_frame));co_stage="idle";co_noted=0;
     VirtualFree(world_identities,0,MEM_RELEASE);world_identities=prior;world_identity_count=prior_count;world_identity_sealed=prior_sealed;
@@ -139,7 +139,7 @@ static void test_command_order_native_image(const char *path) {
         assert(section.VirtualAddress<=nt.OptionalHeader.SizeOfImage && section.SizeOfRawData<=nt.OptionalHeader.SizeOfImage-section.VirtualAddress);
         if(section.SizeOfRawData) {
             assert(!fseek(file,section.PointerToRawData,SEEK_SET));
-            assert(fread(image+section.VirtualAddress,1,section.SizeOfRawData,file)==section.SizeOfRawData);
+            assert(fread((image+section.VirtualAddress),1,section.SizeOfRawData,file)==section.SizeOfRawData);
         }
         assert(!fseek(file,next,SEEK_SET));
     }
@@ -147,23 +147,23 @@ static void test_command_order_native_image(const char *path) {
     assert(co_pins());
     int32_t rel;
     /* Post: lock, dirty flag, append on the queue, then {3, source, event, time}. */
-    memcpy(&rel,image+0x99a7ad,4);assert(0x99a7b1+rel==CO_LOCK);
-    memcpy(&rel,image+0x99a7cd,4);assert(0x99a7d1+rel==CO_QUEUE);
-    memcpy(&rel,image+0x99a7d2,4);assert(image[0x99a7d1]==0xe8 && 0x99a7d6+rel==CO_APPEND);
-    assert(!memcmp(image+0x99a7d6,"\xc7\x00\x03\x00\x00\x00\x48\x89\x58\x08\x48\x89\x78\x10\xf2\x0f\x11\x70\x18",19));
+    memcpy(&rel,X4P(0x99a7ad),4);assert(X4REL(0x99a7b1,rel)==CO_LOCK);
+    memcpy(&rel,X4P(0x99a7cd),4);assert(X4REL(0x99a7d1,rel)==CO_QUEUE);
+    memcpy(&rel,X4P(0x99a7d2),4);assert(X4P(0x99a7d1)[0]==0xe8 && X4REL(0x99a7d6,rel)==CO_APPEND);
+    assert(!memcmp(X4P(0x99a7d6),"\xc7\x00\x03\x00\x00\x00\x48\x89\x58\x08\x48\x89\x78\x10\xf2\x0f\x11\x70\x18",19));
     /* Append: a 0x40-byte node, payload zeroed from +0x10, size +8, linked before the sentinel. */
-    assert(!memcmp(image+0x998466,"\xb9\x40\x00\x00\x00",5) && !memcmp(image+0x998478,"\x48\x83\xc0\x10",4));
-    assert(!memcmp(image+0x99848a,"\x48\xff\x43\x08\x48\x8b\x4f\x08\x48\x89\x3a\x48\x89\x4a\x08\x48\x89\x57\x08\x48\x89\x11",22));
+    assert(!memcmp(X4P(0x998466),"\xb9\x40\x00\x00\x00",5) && !memcmp(X4P(0x998478),"\x48\x83\xc0\x10",4));
+    assert(!memcmp(X4P(0x99848a),"\x48\xff\x43\x08\x48\x8b\x4f\x08\x48\x89\x3a\x48\x89\x4a\x08\x48\x89\x57\x08\x48\x89\x11",22));
     /* Splice: same lock, the queue and its size. */
-    memcpy(&rel,image+CO_SPLICE+3,4);assert(CO_SPLICE+7+rel==CO_LOCK);
-    memcpy(&rel,image+0xeaebd6,4);assert(0xeaebda+rel==CO_QUEUE);
-    memcpy(&rel,image+0xeaebef,4);assert(0xeaebf3+rel==CO_QUEUE+8);
+    memcpy(&rel,X4P(CO_SPLICE)+3,4);assert(X4REL(CO_SPLICE+7,rel)==CO_LOCK);
+    memcpy(&rel,X4P(0xeaebd6),4);assert(X4REL(0xeaebda,rel)==CO_QUEUE);
+    memcpy(&rel,X4P(0xeaebef),4);assert(X4REL(0xeaebf3,rel)==CO_QUEUE+8);
     const unsigned tampers[]={CO_POST,CO_POST+0xec,0x99a7d8,CO_APPEND,CO_APPEND+0x7a,0x99848d,CO_SPLICE,CO_SPLICE+0x8b,0xeaec28};
-    for(unsigned i=0;i<sizeof(tampers)/sizeof(*tampers);i++) {image[tampers[i]]^=1;assert(!co_pins());image[tampers[i]]^=1;}
+    for(unsigned i=0;i<sizeof(tampers)/sizeof(*tampers);i++) {X4P(tampers[i])[0]^=1;assert(!co_pins());X4P(tampers[i])[0]^=1;}
     uint64_t saved_issued=stats.issued;DWORD saved_ui=ui_thread;uint32_t saved_active=stats.active;int saved_boot=boot_mode,saved_phase=boot_phase;
     co_armed=0;co_mode=CO_OFF;stats.active=1;boot_mode=1;boot_phase=0;stats.issued=0;ui_thread=GetCurrentThreadId();
     assert(!co_arm(CO_SORT,0) && co_arm(CO_SORT,1) && co_armed && co_mode==CO_SORT && co_arm(CO_SORT,1) && !co_arm(CO_OBSERVE,1));
-    assert(co_check());image[CO_SPLICE+20]^=1;assert(!co_check() && !strcmp(co_stage,"block_changed"));image[CO_SPLICE+20]^=1;
+    assert(co_check());X4P(CO_SPLICE+20)[0]^=1;assert(!co_check() && !strcmp(co_stage,"block_changed"));X4P(CO_SPLICE+20)[0]^=1;
     co_armed=0;co_mode=CO_OFF;co_failures=0;co_stage="idle";
     stats.issued=saved_issued;ui_thread=saved_ui;stats.active=saved_active;boot_mode=saved_boot;boot_phase=saved_phase;
     assert(VirtualFree(image,0,MEM_RELEASE));image=prior;

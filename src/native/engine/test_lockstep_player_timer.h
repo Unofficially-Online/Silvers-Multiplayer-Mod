@@ -64,21 +64,21 @@ static void test_player_timer(void) {
     boot_phase=1;assert(!pt_arm());boot_phase=0;stats.active=0;assert(!pt_arm());stats.active=1;
     assert(!pt_arm() && !strcmp(pt_stage,"pins") && !pt_installed);
     /* Ownership and restore on a hand-set entry. */
-    void *saved_entry;memcpy(&saved_entry,image+PT_ENTRY,8);
-    *(void**)(image+PT_ENTRY)=(void*)pt_move;pt_installed=1;assert(pt_owned() && pt_arm()); /* rerun after a reload */
-    *(void**)(image+PT_ENTRY)=(void*)test_pt_original;assert(!pt_owned() && !pt_check() && !strcmp(pt_stage,"entry_changed"));
+    void *saved_entry;memcpy(&saved_entry,X4P(PT_ENTRY),8);
+    *(void**)(X4P(PT_ENTRY))=(void*)pt_move;pt_installed=1;assert(pt_owned() && pt_arm()); /* rerun after a reload */
+    *(void**)(X4P(PT_ENTRY))=(void*)test_pt_original;assert(!pt_owned() && !pt_check() && !strcmp(pt_stage,"entry_changed"));
     assert(!pt_check());pt_failures=0;pt_restore();
-    assert(pt_installed && !pt_restored && *(void**)(image+PT_ENTRY)==(void*)test_pt_original); /* a foreign value stays */
-    *(void**)(image+PT_ENTRY)=(void*)pt_move;pt_restore();assert(!pt_installed && pt_restored && *(void**)(image+PT_ENTRY)==image+PT_MOVE);
+    assert(pt_installed && !pt_restored && *(void**)(X4P(PT_ENTRY))==(void*)test_pt_original); /* a foreign value stays */
+    *(void**)(X4P(PT_ENTRY))=(void*)pt_move;pt_restore();assert(!pt_installed && pt_restored && *(void**)(X4P(PT_ENTRY))==X4P(PT_MOVE));
     assert(pt_owned());
     /* finish() gives the entry back. */
-    *(void**)(image+PT_ENTRY)=(void*)pt_move;pt_installed=1;pt_restored=0;uint32_t saved_reason=stats.reason;stats.active=1;stats.restored=1;
-    finish(PT_STOP_REASON);assert(stats.reason==PT_STOP_REASON && !pt_installed && pt_restored && *(void**)(image+PT_ENTRY)==image+PT_MOVE);
+    *(void**)(X4P(PT_ENTRY))=(void*)pt_move;pt_installed=1;pt_restored=0;uint32_t saved_reason=stats.reason;stats.active=1;stats.restored=1;
+    finish(PT_STOP_REASON);assert(stats.reason==PT_STOP_REASON && !pt_installed && pt_restored && *(void**)(X4P(PT_ENTRY))==X4P(PT_MOVE));
     /* Status bounds at the widest values. */
     pt_installed=1;pt_calls=pt_failures=INT64_MAX;pt_admitted=pt_rebased=pt_first=pt_fires=pt_last_fire=pt_unreadable=pt_full=UINT64_MAX;
     pt_before=pt_after=pt_autopilot=pt_next=UINT64_MAX;pt_object_count=PT_OBJECTS;pt_stage="block_changed";
     n=pt_status(status,sizeof(status));assert(n>0 && n+strlen("[X4LAN] NATIVE_GATE PLAYER_TIMER_STOP \n")<512);
-    memcpy(image+PT_ENTRY,&saved_entry,8);test_pt_reset();free(player);free(other);free(spill);
+    memcpy(X4P(PT_ENTRY),&saved_entry,8);test_pt_reset();free(player);free(other);free(spill);
     stats.issued=saved_issued;ui_thread=saved_ui;stats.active=saved_active;boot_mode=saved_boot;boot_phase=saved_phase;
     stats.reason=saved_reason;stats.restored=0;
     printf("player timer re-base/pass-through/checks/gating/table/arming/ownership/restore/finish/status tests PASS\n");
@@ -96,43 +96,43 @@ static void test_player_timer_native_image(const char *path) {
         assert(section.VirtualAddress<=nt.OptionalHeader.SizeOfImage && section.SizeOfRawData<=nt.OptionalHeader.SizeOfImage-section.VirtualAddress);
         if(section.SizeOfRawData) {
             assert(!fseek(file,section.PointerToRawData,SEEK_SET));
-            assert(fread(image+section.VirtualAddress,1,section.SizeOfRawData,file)==section.SizeOfRawData);
+            assert(fread((image+section.VirtualAddress),1,section.SizeOfRawData,file)==section.SizeOfRawData);
         }
         assert(!fseek(file,next,SEEK_SET));
     }
     fclose(file);
     uint64_t base=nt.OptionalHeader.ImageBase;
     /* The file holds preferred-base pointers: slot 674 of the vtable whose locator names U::Player. */
-    assert(*(uint64_t*)(image+PT_ENTRY)==base+PT_MOVE && PT_ENTRY-0x2b329a8u==674u*8u);
-    uint64_t locator=*(uint64_t*)(image+0x2b329a8u-8u)-base;uint32_t type=*(uint32_t*)(image+locator+12);
-    assert(!strcmp((const char*)image+type+16,".?AVPlayer@U@@"));
+    assert(*(uint64_t*)(X4P(PT_ENTRY))==base+PT_MOVE && PT_ENTRY-0x2b329a8u==674u*8u);
+    uint64_t locator=*(uint64_t*)(X4P(0x2b329a8u)-8u)-base;uint32_t type=*(uint32_t*)(X4P(locator)+12);
+    assert(!strcmp((const char*)X4P(type)+16,".?AVPlayer@U@@"));
     /* Positional::Move calls it as [vtable+0x1510] with the child alone. */
-    assert(!memcmp(image+0x748650,"\xff\x90\x10\x15\x00\x00",6));
-    *(void**)(image+PT_ENTRY)=image+PT_MOVE;assert(pt_pins());
+    assert(!memcmp(X4P(0x748650),"\xff\x90\x10\x15\x00\x00",6));
+    *(void**)(X4P(PT_ENTRY))=X4P(PT_MOVE);assert(pt_pins());
     /* The check: movsd xmm0,[r15+0x8a538]; comisd xmm0,[r12+rsi]; ja (not due); the re-arm draws
      * FloatState(TLS+0x318, [0x2cbec4c] = 10) and stores time + [0x2cbeac8] = 60 + draw. */
-    assert(!memcmp(image+PT_CHECK,"\xf2\x41\x0f\x10\x87\x38\xa5\x08\x00\x66\x41\x0f\x2f\x04\x34\x0f\x87",17));
-    assert(!memcmp(image+0x7133e0,"\xb9\x18\x03\x00\x00",5) && image[0x7133f0]==0xe8 && 0x7133f5+*(int32_t*)(image+0x7133f1)==0x14ddc90);
-    assert(0x7133f0+*(int32_t*)(image+0x7133ec)==0x2cbec4c && *(float*)(image+0x2cbec4c)==10.0f);
-    assert(0x713403+*(int32_t*)(image+0x7133ff)==0x2cbeac8 && *(double*)(image+0x2cbeac8)==60.0);
-    assert(!memcmp(image+0x71340b,"\xf2\x41\x0f\x11\x8f\x38\xa5\x08\x00",9));
+    assert(!memcmp(X4P(PT_CHECK),"\xf2\x41\x0f\x10\x87\x38\xa5\x08\x00\x66\x41\x0f\x2f\x04\x34\x0f\x87",17));
+    assert(!memcmp(X4P(0x7133e0),"\xb9\x18\x03\x00\x00",5) && X4P(0x7133f0)[0]==0xe8 && X4REL(0x7133f5,*(int32_t*)(X4P(0x7133f1)))==0x14ddc90);
+    assert(X4REL(0x7133f0,*(int32_t*)(X4P(0x7133ec)))==0x2cbec4c && *(float*)(X4P(0x2cbec4c))==10.0f);
+    assert(X4REL(0x713403,*(int32_t*)(X4P(0x7133ff)))==0x2cbeac8 && *(double*)(X4P(0x2cbeac8))==60.0);
+    assert(!memcmp(X4P(0x71340b),"\xf2\x41\x0f\x11\x8f\x38\xa5\x08\x00",9));
     /* The constructor's first deadline: time + [0x2cbe9f8] = 10 + FloatState(word, 10), unkeyed while loading. */
-    assert(image[0x6fae76]==0xe8 && 0x6fae7b+*(int32_t*)(image+0x6fae77)==0x14ddc90);
-    assert(0x6fae89+*(int32_t*)(image+0x6fae85)==0x2cbe9f8 && *(double*)(image+0x2cbe9f8)==10.0);
-    assert(!memcmp(image+0x6fae91,"\xf2\x0f\x11\x8e\x38\xa5\x08\x00",8));
+    assert(X4P(0x6fae76)[0]==0xe8 && X4REL(0x6fae7b,*(int32_t*)(X4P(0x6fae77)))==0x14ddc90);
+    assert(X4REL(0x6fae89,*(int32_t*)(X4P(0x6fae85)))==0x2cbe9f8 && *(double*)(X4P(0x2cbe9f8))==10.0);
+    assert(!memcmp(X4P(0x6fae91),"\xf2\x0f\x11\x8e\x38\xa5\x08\x00",8));
     /* The import (vfunc568) stores the saved autopilot deadline +0x8a540. */
-    assert(!memcmp(image+0x6fd6be,"\xf2\x41\x0f\x11\x84\x24\x40\xa5\x08\x00",10));
-    image[PT_MOVE+0x20]^=1;assert(!pt_pins());image[PT_MOVE+0x20]^=1;
-    image[PT_CHECK+0x60]^=1;assert(!pt_pins());image[PT_CHECK+0x60]^=1;
-    image[PT_INIT+0x10]^=1;assert(!pt_pins());image[PT_INIT+0x10]^=1;
+    assert(!memcmp(X4P(0x6fd6be),"\xf2\x41\x0f\x11\x84\x24\x40\xa5\x08\x00",10));
+    X4P(PT_MOVE+0x20)[0]^=1;assert(!pt_pins());X4P(PT_MOVE+0x20)[0]^=1;
+    X4P(PT_CHECK+0x60)[0]^=1;assert(!pt_pins());X4P(PT_CHECK+0x60)[0]^=1;
+    X4P(PT_INIT+0x10)[0]^=1;assert(!pt_pins());X4P(PT_INIT+0x10)[0]^=1;
     uint64_t saved_issued=stats.issued;DWORD saved_ui=ui_thread;uint32_t saved_active=stats.active;int saved_boot=boot_mode,saved_phase=boot_phase;
     test_pt_reset();stats.active=1;boot_mode=1;boot_phase=0;stats.issued=0;ui_thread=GetCurrentThreadId();
-    assert(pt_arm() && pt_installed && pt_owned() && pt_check() && pt_arm() && *(void**)(image+PT_ENTRY)==(void*)pt_move);
-    image[PT_CHECK+0x10]^=1;assert(!pt_check() && !strcmp(pt_stage,"block_changed"));image[PT_CHECK+0x10]^=1;pt_failures=0;
-    pt_restore();assert(pt_restored && !pt_installed && *(void**)(image+PT_ENTRY)==image+PT_MOVE);
+    assert(pt_arm() && pt_installed && pt_owned() && pt_check() && pt_arm() && *(void**)(X4P(PT_ENTRY))==(void*)pt_move);
+    X4P(PT_CHECK+0x10)[0]^=1;assert(!pt_check() && !strcmp(pt_stage,"block_changed"));X4P(PT_CHECK+0x10)[0]^=1;pt_failures=0;
+    pt_restore();assert(pt_restored && !pt_installed && *(void**)(X4P(PT_ENTRY))==X4P(PT_MOVE));
     /* A foreign entry refuses arming and stays. */
-    *(void**)(image+PT_ENTRY)=image+PT_MOVE+0x10;test_pt_reset();
-    assert(!pt_arm() && !strcmp(pt_stage,"entry") && *(void**)(image+PT_ENTRY)==image+PT_MOVE+0x10);
+    *(void**)(X4P(PT_ENTRY))=X4P(PT_MOVE)+0x10;test_pt_reset();
+    assert(!pt_arm() && !strcmp(pt_stage,"entry") && *(void**)(X4P(PT_ENTRY))==X4P(PT_MOVE)+0x10);
     test_pt_reset();
     stats.issued=saved_issued;ui_thread=saved_ui;stats.active=saved_active;boot_mode=saved_boot;boot_phase=saved_phase;
     assert(VirtualFree(image,0,MEM_RELEASE));image=prior;

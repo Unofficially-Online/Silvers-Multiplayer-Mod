@@ -386,7 +386,7 @@ static unsigned char *pstk_zone_native(unsigned char *player) {
  * would aim at, as a point in the ship's frame, and the mouse steering flag. */
 static int pstk_aim_sample(float out[3],unsigned char *steer) {
     unsigned char *player=pnat_player(),*ship=pstk_ship_of(player),*picked=NULL,*input=NULL;float distance=-1.0f,p[4]={0},t[16];
-    if(!player || !ship || !read_local(pnat_base+PNAT_INPUT,&input,8) || !input || !pstk_fn.transform || !pstk_fn.ray || !pstk_fn.zone ||
+    if(!player || !ship || !read_local(X4B(pnat_base,PNAT_INPUT),&input,8) || !input || !pstk_fn.transform || !pstk_fn.ray || !pstk_fn.zone ||
        !read_local(player+0x6c80,&distance,4) || !read_local(player+0x6c88,&picked,8) || !read_local(input+0x9053,steer,1)) return 0;
     if(!(distance<0.0f) && picked && picked!=ship) {
         unsigned char *zone=pstk_fn.zone(player);
@@ -462,8 +462,8 @@ static uint64_t pstk_settings_using(unsigned char *base) {
     uint64_t h=0xcbf29ce484222325ULL;
     static const unsigned options[]={0x2f4b9be,0x2f4b9bf,0x2f4b9c0,0x2f4b9c1,0x2f4b9c2,0x2f4b9c3,0x2f4b9c4,0x2f4b9c5,0x2f4b9c6,0x2f4b9c7,
         0x2f4b9cc,0x38f52d7,0x38f52d8};  /* ... boost toggle, force shooting at cursor (7e8e60) */
-    for(unsigned i=0;i<PSTK_COUNT(options);i++) if(!sample_read(base+options[i],&bytes[n++],1)) return 0;
-    if(!sample_read(base+0x6cf1560,&input,8) || !input || !sample_read(base+0x6cf1538,&config,8) || !config) return 0;
+    for(unsigned i=0;i<PSTK_COUNT(options);i++) if(!sample_read(X4B(base,options[i]),&bytes[n++],1)) return 0;
+    if(!sample_read(X4B(base,0x6cf1560),&input,8) || !input || !sample_read(X4B(base,0x6cf1538),&config,8) || !config) return 0;
     static const unsigned input_fields[]={0x8e20,0x905b,0x905c,0x912c,0x912d,0x912e,0x912f};
     for(unsigned i=0;i<PSTK_COUNT(input_fields);i++) if(!sample_read(input+input_fields[i],&bytes[n++],1)) return 0;
     h=pstk_fnv(bytes,n,h);
@@ -640,12 +640,12 @@ static void pstk_dispatch(unsigned kind,unsigned char *map,int id,uint32_t value
  * the capturing client records the edge. Flight control and the handoff are replayed. */
 static void pstk_space(unsigned char active) {
     volatile unsigned char *input=NULL;
-    if(!read_local(pnat_base+PNAT_INPUT,(void*)&input,8) || !input) {pstk_async_fail("space_input");return;}
+    if(!read_local(X4B(pnat_base,PNAT_INPUT),(void*)&input,8) || !input) {pstk_async_fail("space_input");return;}
     if(active) {
         if(input[0x9053]) {
             unsigned char *options=NULL;
-            if(read_local(pnat_base+PNAT_OPTIONS,&options,8) && options &&
-               pnat_fn.option(options+0x118,(const char*)(pnat_base+PNAT_PERSISTENT_NAME),0)) {
+            if(read_local(X4B(pnat_base,PNAT_OPTIONS),&options,8) && options &&
+               pnat_fn.option(options+0x118,(const char*)(X4B(pnat_base,PNAT_PERSISTENT_NAME)),0)) {
                 pnat_fn.steer_mode((void*)input,(char)*PNAT_U8(PNAT_STEER_SAVED));
                 pnat_fn.steer_direct((void*)input,(char)*PNAT_U8(PNAT_DIRECT_SAVED));
             }
@@ -669,7 +669,7 @@ static void pstk_space(unsigned char active) {
     pstk_local_active=active?1:0;InterlockedIncrement64(&pstk_space_local);
     /* K1 (lockstep_pilot_foot.h): on a client of slot 2..N an edge of the canonical player's seat is not its slot's. */
     if(pstk_capturing && !pfoot_space_foreign(active)) pstk_record_event(PSTK_SPACE,8,active?1u:0u);
-    pnat_fn.refresh(pfoot_refresh_answer((char)(pnat_fn.controller(pnat_base+PNAT_CONTROLLER_KEY)!=NULL)));
+    pnat_fn.refresh(pfoot_refresh_answer((char)(pnat_fn.controller(X4B(pnat_base,PNAT_CONTROLLER_KEY))!=NULL)));
 }
 /* A menu over a player 2..N's flight in travel (0.24 report, 1 Dec: player 2 opened the map in travel mode, and at the
  * next tick the travel drive went off and the ship came down from 571 m/s to rest in about 4 s; another time the
@@ -701,7 +701,7 @@ static void pstk_space_replay_slot(unsigned slot,unsigned char active,double now
         const unsigned char flight=*PNAT_U8(PNAT_FLIGHT);
         /* the on edge of a held menu finds the flight control on (X4's own off edge always clears it) and the same
          * conditions: state, no flag (a take at a sit-down sets the byte too, but no ship sat down into runs travel) */
-        const int hold=pstk_menu_hold_wanted(slot,flight,*(volatile uint64_t*)(pnat_base+PNAT_AUTOPILOT),*PNAT_U8(PNAT_STOP_IN_MENU),
+        const int hold=pstk_menu_hold_wanted(slot,flight,*(volatile uint64_t*)(X4B(pnat_base,PNAT_AUTOPILOT)),*PNAT_U8(PNAT_STOP_IN_MENU),
                                              uirep_menu_hold_travel(slot));
         if(hold) {
             InterlockedIncrement64(active?&pstk_menu_hold_ends:&pstk_menu_holds);
@@ -711,20 +711,20 @@ static void pstk_space_replay_slot(unsigned slot,unsigned char active,double now
             return;
         }
     }
-    unsigned char *controller=(unsigned char*)pnat_fn.controller(pnat_base+PNAT_CONTROLLER_KEY),*player=pnat_player();
+    unsigned char *controller=(unsigned char*)pnat_fn.controller(X4B(pnat_base,PNAT_CONTROLLER_KEY)),*player=pnat_player();
     volatile unsigned char *input=pnat_input;unsigned char keep62=input?input[0x9062]:0,keep64=input?input[0x9064]:0;
     if(!active) {
         *PNAT_U8(PNAT_FLIGHT)=0;
         static const unsigned zero8[]={0x2f4b750,0x2f4b788,0x2f4b720,0x2f4b794},zero4[]={0x2f4b758,0x2f4b728};
-        for(unsigned i=0;i<4;i++) *(volatile uint64_t*)(pnat_base+zero8[i])=0;
-        for(unsigned i=0;i<2;i++) *(volatile uint32_t*)(pnat_base+zero4[i])=0;
-        if(controller && !*(volatile uint64_t*)(pnat_base+PNAT_AUTOPILOT)) pstk_fn.release(controller);
+        for(unsigned i=0;i<4;i++) *(volatile uint64_t*)(X4B(pnat_base,zero8[i]))=0;
+        for(unsigned i=0;i<2;i++) *(volatile uint32_t*)(X4B(pnat_base,zero4[i]))=0;
+        if(controller && !*(volatile uint64_t*)(X4B(pnat_base,PNAT_AUTOPILOT))) pstk_fn.release(controller);
         if(player) pstk_fn.stopped(player);
     } else {
-        for(unsigned i=0;i<5;i++) ((volatile double*)(pnat_base+PNAT_TIMERS))[i]=now+0.5;
+        for(unsigned i=0;i<5;i++) ((volatile double*)(X4B(pnat_base,PNAT_TIMERS)))[i]=now+0.5;
         if(controller) {
             unsigned char authority=pstk_fn.authority(controller);
-            if(!*(volatile uint64_t*)(pnat_base+PNAT_AUTOPILOT)) pstk_fn.handoff(controller,(char)authority);
+            if(!*(volatile uint64_t*)(X4B(pnat_base,PNAT_AUTOPILOT))) pstk_fn.handoff(controller,(char)authority);
         }
         *PNAT_U8(PNAT_FLIGHT)=1;
         if(player) pstk_fn.started(player);
@@ -785,7 +785,7 @@ static unsigned char pstk_aim(void *controller,float *first,float *second,void *
     if(pstk_scope_slot) {InterlockedIncrement64(&pstk_aim_scoped);return pstk_fn.aim(controller,first,second,space,weapon,transform,a7,a8,a9,a10,a11,a12,a13);}
     unsigned char *player=pnat_player(),*ship=pstk_ship_of(player),*zone=player && pstk_fn.zone?pstk_fn.zone(player):NULL;
     volatile unsigned char *input=NULL;
-    if(!read_local(pnat_base+PNAT_INPUT,(void*)&input,8) || !player || !ship || !zone || !input || !pstk_fn.transform) {
+    if(!read_local(X4B(pnat_base,PNAT_INPUT),(void*)&input,8) || !player || !ship || !zone || !input || !pstk_fn.transform) {
         /* A dying or dead slot 1: X4's player may be between ships. */
         int dying=pilot_slots[0].dead;double hull=1.0;
         if(!dying && pdeath_armed && pilot_slots[0].found) dying=read_local(pilot_slots[0].found+PDEATH_HULL,&hull,8) && fabs(hull)<PDEATH_HULL_EPSILON;

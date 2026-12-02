@@ -33,6 +33,7 @@ from pathlib import Path
 from xml.etree import ElementTree
 
 STAMP = 'x4ls-own-settings.json'
+PRIVACY_KEY = '@privacy'      # remember()'s entry for the STAMP's privacy state (no settings file is named so)
 CONFIG = 'config.xml'
 INPUTMAP = re.compile(r'(?i)inputmap[\w\-]*\.xml')
 MAX_BYTES = 4 << 20        # an own settings file larger than this is not a settings file
@@ -44,6 +45,19 @@ MAX_BYTES = 4 << 20        # an own settings file larger than this is not a sett
 # render queue's level-of-detail pick 0x74ff70 (from Positional::vfunc693 0x751770, the draw entry: an object's
 # projected size / (+0x1c x its distance to the view's own camera) against the LOD table) and
 # VideoBase::RenderTarget_Render. +0x18 is read only by X4::SetMovieCaptureMode. Higher lodfactor = more detail.
+# X4's privacy-policy notice (the 2 Dec 2026 hotfix, docs/X4-BUILDS.md): the start menu shows it while the config has
+# privacypolicychanged = true, and its OK removes that. X4 sets the flag when it upgrades a config older than
+# configversion 5, which a multiplayer profile without a configversion is at every start: so the launcher sets the
+# flag itself until the player's OK and names the version from then on (ACKNOWLEDGED_CONFIG), once per player. It is
+# set until the player has pressed OK in a multiplayer profile (the STAMP's 'privacy': 'shown' and the next start finds
+# the kept config without the flag: 'acknowledged', kept from then on), or the player's own X4 has been acknowledged
+# (configversion 5 or more, no flag). Never acknowledged for a player.
+PRIVACY_FLAG = 'privacypolicychanged'
+PRIVACY_BUILD = 634655          # the first X4 build with the notice
+# An acknowledged player's profile on a build with the notice: no config upgrade, and the session setting the upgrade
+# would have written into the launcher's base config (it migrates the absent effectdistance, X4's 0.7, to 0.30).
+ACKNOWLEDGED_CONFIG = [('configversion', '5'), ('effectdistance', '0.30')]
+
 SESSION_CONFIG = frozenset({
     # the session's own settings
     'autosave', 'autosaveintervalfactor', 'uisafemode',
@@ -60,8 +74,9 @@ SESSION_CONFIG = frozenset({
     # fingerprints them into the per-tick receipt: differing values are a desync at the first tick) or in the death path
     'autoroll', 'stopshipinmenu', 'aimassist', 'collisionassist', 'toggleboost2', 'forceshootatcursor',
     'emergencyeject', 'togglemouselook', 'gamepadmode', 'improvedcontrollermode', 'fpusecameraforward', 'orderqueue',
-    # this file's version: X4 writes its own
-    'configversion',
+    # this file's version: X4 writes its own (it decides which of X4's config upgrades run, and those set effectdistance
+    # and aimassist); the privacy notice flag: PRIVACY below decides it per player
+    'configversion', PRIVACY_FLAG,
 })
 FORCED = {'autosave': 'false', 'uisafemode': 'false', 'stopshipinmenu': 'false'}   # profile.config_xml: a menu keeps the ship flying
 
@@ -177,7 +192,7 @@ def remember(folder, own):
         return {}
     if not isinstance(stamp, dict) or stamp.get('own') != source_key(own):
         return {}
-    kept = {}
+    kept = {PRIVACY_KEY: stamp.get('privacy')} if stamp.get('privacy') else {}
     for name, path in settings_files(folder).items():
         try:
             kept[name] = read_limited(path)
@@ -229,6 +244,43 @@ def merge_config(base_text, own_data, kept_data=None):
     return '<?xml version="1.0"?><root>' + ''.join(body) + '</root>\n', [tag for tag, _ in own], [tag for tag, _ in kept]
 
 
+def config_value(data, tag):
+    """The text of a config.xml element, or None (no file, no element, a file that does not parse)."""
+    if not data:
+        return None
+    try:
+        for name, el in config_elements(data):
+            if name == tag:
+                return (el.text or '').strip()
+    except ValueError:
+        return None
+    return None
+
+
+def privacy_state(own_data, kept_data, previous):
+    """'acknowledged' or 'shown' (the notice is due at this start) for a player: own_data the own config.xml (bytes or
+    None), kept_data the previous multiplayer config.xml, previous the STAMP's last state."""
+    if previous == 'acknowledged':
+        return 'acknowledged'
+    if previous == 'shown' and kept_data and config_value(kept_data, PRIVACY_FLAG) not in ('true', '1'):
+        return 'acknowledged'         # X4's OK removed the flag in the multiplayer profile
+    version = config_value(own_data, 'configversion')
+    if version and version.isdigit() and int(version) >= 5 and config_value(own_data, PRIVACY_FLAG) not in ('true', '1'):
+        return 'acknowledged'         # the player's own X4 has had its notice
+    return 'shown'
+
+
+def notice_build(build=None):
+    """Whether X4 of this build has the notice (game.local_build(): 'x4-<number>')."""
+    if build is None:
+        from . import game
+        build = game.local_build()
+    try:
+        return int(str(build).split('-')[-1]) >= PRIVACY_BUILD
+    except ValueError:
+        return False
+
+
 def merge_inputmap(data):
     """An inputmap file's bytes with SESSION_PARAMS taken out (X4's default then); ValueError when it is not one."""
     try:
@@ -243,7 +295,7 @@ def merge_inputmap(data):
     return data
 
 
-def apply(folder, own, kept=None, extra=()):
+def apply(folder, own, kept=None, extra=(), build=None):
     """Write the merged settings into the freshly made multiplayer profile `folder` (its config.xml already holds the
     launcher's base) from the own profile `own` and the files remember() kept: config.xml merged per setting (the own
     profile's values always; a setting only the multiplayer config has stays), an inputmap file the own profile's if it
@@ -251,9 +303,30 @@ def apply(folder, own, kept=None, extra=()):
     Returns a short note for the launcher log: file names and their source, never a path or a profile id (the lobby log
     reaches the server)."""
     from . import profile
-    folder, own, kept = Path(folder), Path(own), kept or {}
+    folder, own, kept = Path(folder), Path(own), dict(kept or {})
+    previous = kept.pop(PRIVACY_KEY, None)
     sources = settings_files(own)
     notes, record = [], {'written': None, 'own': source_key(own), 'files': {}}
+    own_config = None
+    if CONFIG in sources:
+        try:
+            own_config = read_limited(sources[CONFIG])
+        except (OSError, ValueError):
+            own_config = None
+    privacy = privacy_state(own_config, kept.get(CONFIG), previous)
+    if notice_build(build):
+        record['privacy'] = privacy
+        if privacy == 'shown':
+            extra = list(extra) + [(PRIVACY_FLAG, 'true')]
+        else:
+            # X4 upgrades a config without configversion at every start, and the hotfix's last step sets the flag again
+            # (0x121d250): an acknowledged player's profile names the version, and what the upgrade gives every fresh
+            # profile's session settings comes with it (effectdistance 0.30: absent, X4's 0.7 is migrated so), so its
+            # session values are those of a player whose upgrade ran (and of X4 9.00's profiles)
+            extra = ACKNOWLEDGED_CONFIG + list(extra)
+        notes.append(f'privacy notice {"due (X4 shows it until OK)" if privacy == "shown" else "acknowledged before"}')
+    elif previous:
+        record['privacy'] = previous  # a build without the notice keeps what the player did
     for name in sorted(set(sources) | set(kept)):
         try:
             if name == CONFIG:
@@ -273,6 +346,9 @@ def apply(folder, own, kept=None, extra=()):
             record['files'][name] = source
         except (OSError, ValueError) as error:
             notes.append(f'{name} skipped: {error}')
+    if CONFIG not in record['files'] and record.get('privacy') == 'shown' and notice_build(build):
+        (folder / CONFIG).write_text(profile.with_settings((folder / CONFIG).read_text(encoding='utf-8'), [(PRIVACY_FLAG, 'true')]),
+                                     encoding='utf-8')
     record['written'] = time.time()
     (folder / STAMP).write_text(json.dumps(record, indent=1) + '\n', encoding='utf-8')
     return 'own settings: ' + (', '.join(notes) if notes else 'none found')

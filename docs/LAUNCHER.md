@@ -8,7 +8,7 @@ disposable profile.
 
 | Command | What it does |
 |---|---|
-| `doctor [--overlay DIR]` | Finds X4 through Steam's library folders, verifies the pinned 9.00 `X4.exe`, and checks that directly started clients can reach Steam |
+| `doctor [--overlay DIR]` | Finds X4 through Steam's library folders, verifies that `X4.exe` is a build the gate accepts (9.00 or its 2 Dec hotfix, [X4-BUILDS.md](X4-BUILDS.md)), and checks that directly started clients can reach Steam |
 | `snapshot --out FILE [--gamestart custom_creative]` | One client starts a new game, spawns the 12-ship gate fixture and saves it; FILE is the starting snapshot |
 | `session --clients N --overlay DIR [--snapshot FILE] [--ticks T] [--observe] [--lookahead 1] [--fast] [--steam-fix]` | Starts the relay and N clients, tiles their windows, waits for the relay to finish, collects logs into `.local/runs/<time>/` and cleans up |
 | `play --overlay DIR --snapshot FILE [--stall-drop 15] [--timeout 0]` | A session for people (docs/PLAYTEST.md): desyncs are silent (relay `--observe --keep-going`), error rows go to `errors.log` instead of ending the session, a client that stops or exits is dropped after `--stall-drop` seconds and the others play on; lookahead, tick rate and length come from the overlay (`tools/build_play_overlay.py`) |
@@ -207,8 +207,10 @@ capture X4.
   0.5 saw more detail in multiplayer until 1 Dec, not less; what thins out on player 2..N's screen far from player 1
   in one sector is the simulation's camera-centred content, which the session anchors at a view point
   (`lockstep_region_camera.h`): asteroid and debris fields around view point 1 only (one region holder), short-lived
-  effects near player 2 but not from player 2's own ship culled for view point 1, mass traffic and highways answered
-  for view point 1 when both players share a sector.
+  effects near player 2 but not from player 2's own ship culled for view point 1 until 2 Dec (since then an effect is
+  judged from the view point of its sector nearest to it, on every client alike: the shots, impacts and explosions of
+  a fight beside player 2 are made, and heard), mass traffic and highways answered for view point 1 when both players
+  share a sector.
 - **Changes made in multiplayer.** The profile is wiped at each start. The own profile's values always come over: per
   setting of `config.xml`, per file of `inputmap*.xml`. What the previous multiplayer profile holds is kept only where
   the own profile has nothing: a `config.xml` setting the own file lacks, an inputmap file the own profile lacks

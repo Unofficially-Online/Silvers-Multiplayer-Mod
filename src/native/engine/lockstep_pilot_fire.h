@@ -146,16 +146,16 @@ static int pfire_pins(void) {
     if(!pfire_pins_checked) {
         pfire_pins_checked=1;
         for(unsigned i=0;i<sizeof(pfire_pins_list)/sizeof(*pfire_pins_list);i++)
-            if(!hash_ok(image+pfire_pins_list[i].rva,pfire_pins_list[i].size,pfire_pins_list[i].sha)) pfire_pins_checked=-1;
+            if(!hash_ok(X4P(pfire_pins_list[i].rva),pfire_pins_list[i].size,pfire_pins_list[i].sha)) pfire_pins_checked=-1;
         for(unsigned i=0;i<sizeof(pfire_vtable_slots)/sizeof(*pfire_vtable_slots);i++) {
             uintptr_t entry=0;
-            if(!read_local(image+PFIRE_MINDLESS_VTABLE+pfire_vtable_slots[i].slot,&entry,8) ||
-               entry!=(uintptr_t)(image+pfire_vtable_slots[i].target)) pfire_pins_checked=-1;
+            if(!read_local(X4P(PFIRE_MINDLESS_VTABLE)+pfire_vtable_slots[i].slot,&entry,8) ||
+               entry!=(uintptr_t)(X4P(pfire_vtable_slots[i].target))) pfire_pins_checked=-1;
         }
         for(unsigned i=0;i<sizeof(pfire_player_slots)/sizeof(*pfire_player_slots);i++) {
             uintptr_t entry=0;
-            if(!read_local(image+pfire_player_slots[i].vtable+pfire_player_slots[i].slot,&entry,8) ||
-               entry!=(uintptr_t)(image+pfire_player_slots[i].target)) pfire_pins_checked=-1;
+            if(!read_local(X4P(pfire_player_slots[i].vtable)+pfire_player_slots[i].slot,&entry,8) ||
+               entry!=(uintptr_t)(X4P(pfire_player_slots[i].target))) pfire_pins_checked=-1;
         }
     }
     return pfire_pins_checked==1;
@@ -163,13 +163,13 @@ static int pfire_pins(void) {
 static void *pfire_find(uint64_t runtime) {
     void *map=NULL;
     if(pfire_find_override) return pfire_find_override(NULL,runtime,4);
-    return runtime && read_local(image+0x6cf1500,&map,8) && map?((pilot_find_fn)(image+0xced70))(map,runtime,4):NULL;
+    return runtime && read_local(X4P(0x6cf1500),&map,8) && map?((pilot_find_fn)(X4P(0xced70)))(map,runtime,4):NULL;
 }
 static int pfire_write_byte(unsigned char *at,unsigned char value) {
     SIZE_T done=0;return WriteProcessMemory(GetCurrentProcess(),at,&value,1,&done) && done==1;
 }
 static int pfire_is(const unsigned char *object,unsigned vtable_rva) {
-    uintptr_t vtable=0;return object && read_local(object,&vtable,8) && vtable==(uintptr_t)(image+vtable_rva);
+    uintptr_t vtable=0;return object && read_local(object,&vtable,8) && vtable==(uintptr_t)(X4P(vtable_rva));
 }
 static int pfire_under(unsigned char *component,const unsigned char *ship) {
     for(unsigned depth=0;component && depth<16;depth++) {
@@ -214,7 +214,7 @@ static void pfire_look(unsigned slot,unsigned char *ship) {
     pfire_why[slot-1].ids=(uint32_t)((size_t)(ids[1]-ids[0])/8);
     if(!pfire_why[slot-1].ids || !read_local(ids[0],&runtime,8) || !(gun=pfire_find(runtime))) return;
     pfire_why[slot-1].found=1;pfire_why[slot-1].under=(unsigned char)pfire_under(gun,ship);
-    if(read_local(gun,&vtable,8) && vtable) pfire_why[slot-1].vtable=(uint32_t)(vtable-(uintptr_t)image);
+    if(read_local(gun,&vtable,8) && vtable) pfire_why[slot-1].vtable=(uint32_t)(X4R(vtable));
 }
 /* Lease one slot's guns; a gun that is firing waits (identical on every client). */
 static int pfire_lease(pfire_slot *f,unsigned char *ship) {
@@ -230,10 +230,10 @@ static int pfire_lease(pfire_slot *f,unsigned char *ship) {
         unsigned char *gun=found[i].object,*controller=NULL;
         if(!read_local(gun+PFIRE_CONTROLLER,&controller,8)) return 0;
         if(controller && !pfire_is(controller,PFIRE_MINDLESS_VTABLE)) {
-            ((pfire_shoot_fn)(image+PFIRE_STOP))(gun);++pfire_replaced_at_lease; /* deletes the foreign controller */
+            ((pfire_shoot_fn)(X4P(PFIRE_STOP)))(gun);++pfire_replaced_at_lease; /* deletes the foreign controller */
             if(!read_local(gun+PFIRE_CONTROLLER,&controller,8) || controller) return 0;
         }
-        if(!controller) {((pfire_shoot_fn)(image+PFIRE_START))(gun);++pfire_installs;}
+        if(!controller) {((pfire_shoot_fn)(X4P(PFIRE_START)))(gun);++pfire_installs;}
         if(!read_local(gun+PFIRE_CONTROLLER,&controller,8) || !pfire_is(controller,PFIRE_MINDLESS_VTABLE) ||
            !pfire_write_byte(controller+PFIRE_FLAG,0)) return 0;
         found[i].controller=controller;
@@ -245,7 +245,7 @@ static const char *pfire_class(const unsigned char *controller) {
     if(!controller) return "none";
     if(!read_local(controller,&vtable,8)) return "unreadable";
     for(unsigned i=0;i<sizeof(pfire_classes)/sizeof(*pfire_classes);i++)
-        if(vtable==(uintptr_t)(image+pfire_classes[i].vtable)) return pfire_classes[i].name;
+        if(vtable==(uintptr_t)(X4P(pfire_classes[i].vtable))) return pfire_classes[i].name;
     return "other";
 }
 /* A leased gun's controller is no longer ours. On the local player's ship, or
@@ -267,11 +267,11 @@ static int pfire_replaced(const pilot_slot *s,pfire_gun *g,unsigned slot,unsigne
     if(!read_local(g->object+PFIRE_FIRING,&firing,1)) {pfire_stage="retake";return 0;}
     if(firing) {++pfire_retake_waits;return 2;} /* not taken mid-shot, as at the lease */
     if(controller && !pfire_is(controller,PFIRE_MINDLESS_VTABLE)) {
-        ((pfire_shoot_fn)(image+PFIRE_STOP))(g->object); /* deletes the simulation's controller */
+        ((pfire_shoot_fn)(X4P(PFIRE_STOP)))(g->object); /* deletes the simulation's controller */
         if(!read_local(g->object+PFIRE_CONTROLLER,&controller,8) || controller) {pfire_stage="retake";return 0;}
     }
     if(!controller) {
-        ((pfire_shoot_fn)(image+PFIRE_START))(g->object);++pfire_installs;
+        ((pfire_shoot_fn)(X4P(PFIRE_START)))(g->object);++pfire_installs;
         if(!read_local(g->object+PFIRE_CONTROLLER,&controller,8)) {pfire_stage="retake";return 0;}
     }
     if(!pfire_is(controller,PFIRE_MINDLESS_VTABLE) || !read_local(controller+PFIRE_FLAG,&flag,1)) {pfire_stage="retake";return 0;}
@@ -319,7 +319,7 @@ static int pfire_end(const pilot_slot *s,pfire_slot *f,unsigned slot) {
 /* Missiles of one slot this tick (end: the window is over or the session stops: whatever shoots stops). */
 static void pfire_missiles_stop(pfire_missile_slot *m) {
     for(unsigned l=0;l<m->count;l++)
-        if(pfire_find(m->launchers[l].runtime)==m->launchers[l].object) ((pfire_shoot_fn)(image+PFIRE_STOP))(m->launchers[l].object);
+        if(pfire_find(m->launchers[l].runtime)==m->launchers[l].object) ((pfire_shoot_fn)(X4P(PFIRE_STOP)))(m->launchers[l].object);
     m->shooting=0;m->count=0;++pfire_missile_stops;
 }
 static uint64_t pfire_slot_target(unsigned slot) {
@@ -338,7 +338,7 @@ static int pfire_missiles_tick(const pilot_slot *s,unsigned slot,uint64_t tick,i
     if(!want || !object || m->shooting) return 1;
     m->count=pfire_collect_in(s->object,m->launchers,PFIRE_GROUPS2,PFIRE_ACTIVE2,PFIRE_LAUNCHER_VTABLE);
     if(!m->count) {++pfire_missile_empty;return 1;}
-    pfire_shoot_at_fn shoot_at=pfire_shoot_at_override?pfire_shoot_at_override:(pfire_shoot_at_fn)(void*)(image+PFIRE_SHOOT_AT);
+    pfire_shoot_at_fn shoot_at=pfire_shoot_at_override?pfire_shoot_at_override:(pfire_shoot_at_fn)(void*)(X4P(PFIRE_SHOOT_AT));
     for(unsigned l=0;l<m->count;l++) {
         uint64_t list[3]={0,0,0};   /* no further targets: one target, a basic controller */
         shoot_at(m->launchers[l].object,object,list,0,0.0f,0);
@@ -386,7 +386,7 @@ static int pfire_frame_text(char *out,size_t capacity) {
         for(unsigned g=0;f->leased && g<f->count;g++) {
             unsigned char active=0;double last=0;uint32_t magazine=0;uint64_t bits=0;
             if(pfire_find(f->guns[g].runtime)!=f->guns[g].object) continue; /* destroyed in this tick's walk */
-            if(timed) ((pfire_reload_fn)(image+PFIRE_RELOAD))(f->guns[g].object,now);
+            if(timed) ((pfire_reload_fn)(X4P(PFIRE_RELOAD)))(f->guns[g].object,now);
             if(!read_local(f->guns[g].object+PFIRE_FIRING,&active,1) || !read_local(f->guns[g].object+PFIRE_LAST_SHOT,&last,8) ||
                !read_local(f->guns[g].object+PFIRE_MAGAZINE,&magazine,4)) {pfire_stage="receipt";InterlockedIncrement64(&pfire_failures);return 0;}
             if(hyb_slot_private(i+1)) continue;

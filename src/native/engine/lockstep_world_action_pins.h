@@ -16,20 +16,20 @@ static const world_action_pin world_action_pin_list[]={
 static int world_action_dispatch_owned(void) {
     uint64_t entry;unsigned __int128 dispatch;
     return npc_exec_installed&&nested_action_installed&&
-        read_local(image+NPC_EXEC_ENTRY,&entry,8)&&entry==npc_exec_patched_word&&
-        read_local(image+NESTED_ACTION_WORD,&dispatch,16)&&dispatch==nested_action_patched;
+        read_local(X4P(NPC_EXEC_ENTRY),&entry,8)&&entry==npc_exec_patched_word&&
+        read_local(X4P(NESTED_ACTION_WORD),&dispatch,16)&&dispatch==nested_action_patched;
 }
 static int world_action_pins(void) {
     if(!world_action_dispatch_owned()||!world_queue_phase_pins()) return 0;
     unsigned char original[303];
-    if(!read_local(image+NPC_EXEC_ENTRY,original,sizeof(original))) return 0;
+    if(!read_local(X4P(NPC_EXEC_ENTRY),original,sizeof(original))) return 0;
     memcpy(original,&npc_exec_original_word,8);
     memcpy(original+NESTED_ACTION_WORD-NPC_EXEC_ENTRY,&nested_action_original,16);
     if(!hash_ok(original,sizeof(original),"7509510d2582f326fb87c58a23b715d1f7499577bf681c67377347314e3aa759")) return 0;
     for(unsigned i=0;i<sizeof(world_action_pin_list)/sizeof(world_action_pin_list[0]);i++) {
-        const world_action_pin *p=&world_action_pin_list[i];if(!hash_ok(image+p->rva,p->size,p->sha)) return 0;
+        const world_action_pin *p=&world_action_pin_list[i];if(!hash_ok(X4P(p->rva),p->size,p->sha)) return 0;
     }
     const unsigned tables[]={0x2c0cc88,0x2c0cdd0,0x2c0fb30},targets[]={0xbe2320,0xbe0ba0,0xb77830};
-    for(unsigned i=0;i<3;i++) {uintptr_t target;if(!read_local(image+tables[i]+0x18,&target,8)||target!=(uintptr_t)(image+targets[i])) return 0;}
+    for(unsigned i=0;i<3;i++) {uintptr_t target;if(!read_local(X4P(tables[i])+0x18,&target,8)||target!=(uintptr_t)(X4P(targets[i]))) return 0;}
     return 1;
 }

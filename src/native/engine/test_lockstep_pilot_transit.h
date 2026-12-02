@@ -90,7 +90,7 @@ static void test_pilot_transit(void) {
 static void test_pilot_transit_image(const char *path) {
     FILE *f=fopen(path,"rb");assert(f);IMAGE_DOS_HEADER dos;IMAGE_NT_HEADERS64 nt;IMAGE_SECTION_HEADER sections[32];
     assert(fread(&dos,1,sizeof(dos),f)==sizeof(dos) && dos.e_magic==IMAGE_DOS_SIGNATURE && !fseek(f,dos.e_lfanew,SEEK_SET));
-    assert(fread(&nt,1,sizeof(nt),f)==sizeof(nt) && nt.FileHeader.TimeDateStamp==0x6a1eaded && nt.FileHeader.NumberOfSections<=32);
+    assert(fread(&nt,1,sizeof(nt),f)==sizeof(nt) && x4_select_timestamp(nt.FileHeader.TimeDateStamp) && nt.FileHeader.NumberOfSections<=32);
     unsigned count=nt.FileHeader.NumberOfSections;
     assert(fread(sections,sizeof(*sections),count,f)==count);
     static unsigned char bytes[0x420];
@@ -99,14 +99,14 @@ static void test_pilot_transit_image(const char *path) {
     /* the player test: call 0x9f7b30 (the passing ship in rdi compared with its answer), IsExternalViewActive, X4's player
      * (Universe+0x230), its controlled ship 0x55b150, the cockpit 0x7cf7c0, the effect 0x3ca1b0 */
     #define TPTRAN_CALL(site,target) do {int32_t r_;assert(test_pnat_file_bytes(f,sections,count,(site),5,bytes) && bytes[0]==0xe8);memcpy(&r_,bytes+1,4); \
-        assert((unsigned)((site)+5)+(unsigned)r_==(unsigned)(target));} while(0)
+        assert(X4REL((unsigned)((site)+5),r_)==(unsigned)(target));} while(0)
     TPTRAN_CALL(PTRAN_GATE_SITE,PTRAN_PLAYER_SHIP);TPTRAN_CALL(0x5cefdeu,PTRAN_EXTERNAL);TPTRAN_CALL(0x5cf010u,PTRAN_CONTROLLED);
     TPTRAN_CALL(0x5cf025u,PTRAN_COCKPIT);TPTRAN_CALL(0x5cf033u,PTRAN_GATE_FX);
     #undef TPTRAN_CALL
     assert(test_pnat_file_bytes(f,sections,count,0x5cefd9u,3,bytes) && !memcmp(bytes,"\x48\x3b\x38",3));   /* cmp rdi, [rax] */
     assert(test_pnat_file_bytes(f,sections,count,0x5ceff1u,7,bytes) && !memcmp(bytes,"\x48\x8d\x88\x30\x02\x00\x00",7));   /* lea rcx, [rax+0x230] */
     /* the callers of the pass: the trigger's handler (jmp), Gate slot 1068 and the highway's gates (rdx = the ship) */
-    {int32_t r;assert(test_pnat_file_bytes(f,sections,count,0x5cdbbeu,5,bytes) && bytes[0]==0xe9);memcpy(&r,bytes+1,4);assert(0x5cdbc3u+(unsigned)r==0x5ce690u);}
+    {int32_t r;assert(test_pnat_file_bytes(f,sections,count,0x5cdbbeu,5,bytes) && bytes[0]==0xe9);memcpy(&r,bytes+1,4);assert(X4REL(0x5cdbc3u,r)==0x5ce690u);}
     fclose(f);
     printf("pilot transit image: pins, the gate pass's player branch (calls, compare, X4's player) PASS\n");
 }

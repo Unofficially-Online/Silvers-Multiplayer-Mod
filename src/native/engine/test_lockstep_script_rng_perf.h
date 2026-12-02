@@ -54,7 +54,7 @@ static void test_script_rng_perf(void) {
     assert(test_srp_resolve(test_sr_a.context,&id)==SR_OK && id.script==test_sr_fnv("move.idlf"));
     test_sr_a.script[0x10+8]='e';assert(test_srp_resolve(test_sr_a.context,&id)==SR_OK && !memcmp(&id,&cold,sizeof(id)));
     *(uint64_t*)(test_sr_a.context)=0; /* foreign vtable is re-checked on every entry */
-    assert(test_srp_resolve(test_sr_a.context,&id)==SR_FOREIGN);*(void**)test_sr_a.context=image+SCRIPT_RNG_AI_VT;
+    assert(test_srp_resolve(test_sr_a.context,&id)==SR_FOREIGN);*(void**)test_sr_a.context=X4P(SCRIPT_RNG_AI_VT);
     /* Heap-allocated script names decode identically through either reader. */
     char text[96],again[96];memset(test_srp_heap_script,0,sizeof(test_srp_heap_script));
     *(char**)(test_srp_heap_script+0x10)=test_srp_heap_name;*(uint64_t*)(test_srp_heap_script+0x20)=strlen(test_srp_heap_name);

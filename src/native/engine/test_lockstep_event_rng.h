@@ -27,10 +27,10 @@ static void test_event_rng(void) {
     assert(world_identity_record(0x6b065,0xa1df9) && world_identity_record(0x6b066,0x43cc2));
     static unsigned char station[0x40],ship[0x40],local[0x40],event[16],other_event[16];
     memset(station,0,sizeof(station));memset(ship,0,sizeof(ship));memset(local,0,sizeof(local));
-    void *vt=image+0x2b9bff8;memcpy(station,&vt,8);*(uint64_t*)(station+8)=0x6b066;
-    vt=image+0x2b82440;memcpy(ship,&vt,8);*(uint64_t*)(ship+8)=0x6b065;
-    vt=image+0x2b6cc38;memcpy(local,&vt,8);*(uint64_t*)(local+8)=0x77777; /* no portable key */
-    vt=image+EVENT_RNG_TRADE_EVENT;memcpy(event,&vt,8);vt=image+0x2baf880;memcpy(other_event,&vt,8);
+    void *vt=X4P(0x2b9bff8);memcpy(station,&vt,8);*(uint64_t*)(station+8)=0x6b066;
+    vt=X4P(0x2b82440);memcpy(ship,&vt,8);*(uint64_t*)(ship+8)=0x6b065;
+    vt=X4P(0x2b6cc38);memcpy(local,&vt,8);*(uint64_t*)(local+8)=0x77777; /* no portable key */
+    vt=X4P(EVENT_RNG_TRADE_EVENT);memcpy(event,&vt,8);vt=X4P(0x2baf880);memcpy(other_event,&vt,8);
     uint64_t *(*saved_word)(void)=event_rng_word;event_rng_word=test_ev_word_fn;
     event_rng_row_t *saved_ring=event_rng_ring;
     event_rng_ring=VirtualAlloc(NULL,sizeof(event_rng_row_t)*EVENT_RNG_RING,MEM_COMMIT|MEM_RESERVE,PAGE_READWRITE);assert(event_rng_ring);
@@ -142,27 +142,27 @@ static void test_event_rng_native_image(const char *path) {
         IMAGE_SECTION_HEADER section;assert(fread(&section,1,sizeof(section),file)==sizeof(section));long next=ftell(file);
         if(section.SizeOfRawData) {
             assert(!fseek(file,section.PointerToRawData,SEEK_SET));
-            assert(fread(image+section.VirtualAddress,1,section.SizeOfRawData,file)==section.SizeOfRawData);
+            assert(fread((image+section.VirtualAddress),1,section.SizeOfRawData,file)==section.SizeOfRawData);
         }
         assert(!fseek(file,next,SEEK_SET));
     }
     fclose(file);
     assert(event_rng_pins());
     /* Both pinned functions step the word at TLS slot0+0x318 with the PCG the step count assumes. */
-    assert(!memcmp(image+0x4071a9,"\xb8\x18\x03\x00\x00",5) && !memcmp(image+0x4071b8,"\x48\x0f\xaf\xca",4) &&
-           !memcmp(image+0x40719f,"\x48\xba\x2d\x7f\x95\x4c\x2d\xf4\x51\x58",10) && !memcmp(image+0x4071bc,"\x48\xba\x4f\x81\x67\xf7\x7e\x7b\x05\x14",10) &&
-           !memcmp(image+0x4071ce,"\x48\xc1\xc9\x1e",4));
-    assert(!memcmp(image+0x14ddcce,"\x48\xba\x2d\x7f\x95\x4c\x2d\xf4\x51\x58",10) && !memcmp(image+0x14ddce9,"\x48\xc1\xc8\x1e",4));
+    assert(!memcmp(X4P(0x4071a9),"\xb8\x18\x03\x00\x00",5) && !memcmp(X4P(0x4071b8),"\x48\x0f\xaf\xca",4) &&
+           !memcmp(X4P(0x40719f),"\x48\xba\x2d\x7f\x95\x4c\x2d\xf4\x51\x58",10) && !memcmp(X4P(0x4071bc),"\x48\xba\x4f\x81\x67\xf7\x7e\x7b\x05\x14",10) &&
+           !memcmp(X4P(0x4071ce),"\x48\xc1\xc9\x1e",4));
+    assert(!memcmp(X4P(0x14ddcce),"\x48\xba\x2d\x7f\x95\x4c\x2d\xf4\x51\x58",10) && !memcmp(X4P(0x14ddce9),"\x48\xc1\xc8\x1e",4));
     /* UpdateTradeOffersEvent: vtable slot 1 returns type 0x215; the poster 0x4070e0 builds one and
      * Container::UpdateTradeOffers 0x4079e0 reschedules through 0x407160 and runs the economy update 0x431f90. */
-    assert(*(uint64_t*)(image+EVENT_RNG_TRADE_EVENT+8)==0x140000000ULL+0x34e070u && !memcmp(image+0x34e070,"\xb8\x15\x02\x00\x00\xc3",6));
-    assert(!memcmp(image+0x407136,"\x48\x8d\x0d",3) && 0x40713du+*(int32_t*)(image+0x407139)==EVENT_RNG_TRADE_EVENT);
-    assert(image[0x40a1e0]==0xe8 && 0x40a1e5u+*(int32_t*)(image+0x40a1e1)==EVENT_RNG_RESCHEDULE);
-    assert(image[0x407a55]==0xe8 && 0x407a5au+*(int32_t*)(image+0x407a56)==0x431f90u);
+    assert(*(uint64_t*)(X4P(EVENT_RNG_TRADE_EVENT)+8)==0x140000000ULL+x4_rva(0x34e070u) && !memcmp(X4P(0x34e070),"\xb8\x15\x02\x00\x00\xc3",6));
+    assert(!memcmp(X4P(0x407136),"\x48\x8d\x0d",3) && X4REL(0x40713du,*(int32_t*)(X4P(0x407139)))==EVENT_RNG_TRADE_EVENT);
+    assert(X4P(0x40a1e0)[0]==0xe8 && X4REL(0x40a1e5u,*(int32_t*)(X4P(0x40a1e1)))==EVENT_RNG_RESCHEDULE);
+    assert(X4P(0x407a55)[0]==0xe8 && X4REL(0x407a5au,*(int32_t*)(X4P(0x407a56)))==0x431f90u);
     /* The economy update draws the thread word (inline PCG and Random::FloatRange on TLS+0x318). */
-    assert(!memcmp(image+0x432b4d,"\xb8\x18\x03\x00\x00",5) && image[0x432dea]==0xe8 && 0x432defu+*(int32_t*)(image+0x432deb)==EVENT_RNG_FLOAT_RANGE);
-    image[EVENT_RNG_RESCHEDULE+0x40]^=1;assert(!event_rng_pins());image[EVENT_RNG_RESCHEDULE+0x40]^=1;
-    image[EVENT_RNG_FLOAT_RANGE+0x40]^=1;assert(!event_rng_pins());image[EVENT_RNG_FLOAT_RANGE+0x40]^=1;
+    assert(!memcmp(X4P(0x432b4d),"\xb8\x18\x03\x00\x00",5) && X4P(0x432dea)[0]==0xe8 && X4REL(0x432defu,*(int32_t*)(X4P(0x432deb)))==EVENT_RNG_FLOAT_RANGE);
+    X4P(EVENT_RNG_RESCHEDULE+0x40)[0]^=1;assert(!event_rng_pins());X4P(EVENT_RNG_RESCHEDULE+0x40)[0]^=1;
+    X4P(EVENT_RNG_FLOAT_RANGE+0x40)[0]^=1;assert(!event_rng_pins());X4P(EVENT_RNG_FLOAT_RANGE+0x40)[0]^=1;
     assert(event_rng_pins());
     assert(VirtualFree(image,0,MEM_RELEASE));image=prior;
     puts("event RNG pins, trade offer event, reschedule and economy draw sites verified");

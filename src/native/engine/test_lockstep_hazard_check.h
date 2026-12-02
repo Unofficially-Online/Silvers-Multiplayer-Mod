@@ -143,48 +143,48 @@ static void test_hazard_check_native_image(const char *path) {
         assert(section.VirtualAddress<=nt.OptionalHeader.SizeOfImage && section.SizeOfRawData<=nt.OptionalHeader.SizeOfImage-section.VirtualAddress);
         if(section.SizeOfRawData) {
             assert(!fseek(file,section.PointerToRawData,SEEK_SET));
-            assert(fread(image+section.VirtualAddress,1,section.SizeOfRawData,file)==section.SizeOfRawData);
+            assert(fread((image+section.VirtualAddress),1,section.SizeOfRawData,file)==section.SizeOfRawData);
         }
         assert(!fseek(file,next,SEEK_SET));
     }
     fclose(file);
     assert(hzc_pins());
     /* The clock: TimerBase's real time 0x6b60e40 between EnterCriticalSection and LeaveCriticalSection of 0x6b60e10. */
-    assert(!memcmp(image+0xe9f99,"\x48\x8d\x0d",3) && 0xe9fa0+*(int32_t*)(image+0xe9f9c)==0x6b60e10u);
-    assert(!memcmp(image+0xe9fa6,"\xf2\x0f\x10\x35",4) && 0xe9fae+*(int32_t*)(image+0xe9faa)==0x6b60e40u);
+    assert(!memcmp(X4P(0xe9f99),"\x48\x8d\x0d",3) && X4REL(0xe9fa0,*(int32_t*)(X4P(0xe9f9c)))==0x6b60e10u);
+    assert(!memcmp(X4P(0xe9fa6),"\xf2\x0f\x10\x35",4) && X4REL(0xe9fae,*(int32_t*)(X4P(0xe9faa)))==0x6b60e40u);
     /* The check: call the clock, xmm6 = it, real > +0x8a4e0 or skip to the click (jbe 0x712061). */
-    assert(image[HZC_BLOCK]==0xe8 && HZC_BLOCK+5+*(int32_t*)(image+HZC_BLOCK+1)==HZC_CLOCK);
-    assert(!memcmp(image+0x711cc1,"\x0f\x28\xf0",3) && !memcmp(image+0x711ccb,"\x66\x41\x0f\x2f\x87\xe0\xa4\x08\x00\x0f\x86",11));
-    assert(0x711cda+*(int32_t*)(image+0x711cd6)==0x712061u);
+    assert(X4P(HZC_BLOCK)[0]==0xe8 && X4REL(HZC_BLOCK+5,*(int32_t*)(X4P(HZC_BLOCK)+1))==HZC_CLOCK);
+    assert(!memcmp(X4P(0x711cc1),"\x0f\x28\xf0",3) && !memcmp(X4P(0x711ccb),"\x66\x41\x0f\x2f\x87\xe0\xa4\x08\x00\x0f\x86",11));
+    assert(X4REL(0x711cda,*(int32_t*)(X4P(0x711cd6)))==0x712061u);
     /* The signal: 'entering_hazardous_region' (25 characters) posted by EventSource::PostEvent 0x99a3f0 at 0x711e5e. */
-    assert(!memcmp(image+0x711ded,"\x48\x8d\x05",3) && 0x711df4+*(int32_t*)(image+0x711df0)==0x2b4a9f0u);
-    assert(!strcmp((const char*)image+0x2b4a9f0u,"entering_hazardous_region") && image[0x711dfb+7]==0x19);
-    assert(image[0x711e5e]==0xe8 && 0x711e63+*(int32_t*)(image+0x711e5f)==0x99a3f0u);
+    assert(!memcmp(X4P(0x711ded),"\x48\x8d\x05",3) && X4REL(0x711df4,*(int32_t*)(X4P(0x711df0)))==0x2b4a9f0u);
+    assert(!strcmp((const char*)X4P(0x2b4a9f0u),"entering_hazardous_region") && X4P(0x711dfb+7)[0]==0x19);
+    assert(X4P(0x711e5e)[0]==0xe8 && X4REL(0x711e63,*(int32_t*)(X4P(0x711e5f)))==0x99a3f0u);
     /* The interval +0x8a4f0, the music hold compares and store (real time, xmm6), the re-arm real + 1.0 (xmm7). */
-    assert(!memcmp(image+0x711e97,"\xf2\x41\x0f\x11\x9f\xf0\xa4\x08\x00",9));
-    assert(!memcmp(image+0x711eba,"\x66\x41\x0f\x2f\xb7\xf8\xa4\x08\x00",9) && !memcmp(image+0x711fa0,"\x66\x41\x0f\x2f\xb7\xf8\xa4\x08\x00",9));
-    assert(!memcmp(image+0x711f55,"\xf2\x41\x0f\x11\x87\xf8\xa4\x08\x00",9));
-    assert(!memcmp(image+0x71201a,"\x0f\x28\xc6\xf2\x0f\x58\xc7\xf2\x41\x0f\x11\x87\xe0\xa4\x08\x00",16));
-    assert(!memcmp(image+0x711ca9,"\xf2\x41\x0f\x10\x04\x24\xf2\x0f\x58\xc7",10));   /* xmm7 is the 1.0 of the game-time deadline */
+    assert(!memcmp(X4P(0x711e97),"\xf2\x41\x0f\x11\x9f\xf0\xa4\x08\x00",9));
+    assert(!memcmp(X4P(0x711eba),"\x66\x41\x0f\x2f\xb7\xf8\xa4\x08\x00",9) && !memcmp(X4P(0x711fa0),"\x66\x41\x0f\x2f\xb7\xf8\xa4\x08\x00",9));
+    assert(!memcmp(X4P(0x711f55),"\xf2\x41\x0f\x11\x87\xf8\xa4\x08\x00",9));
+    assert(!memcmp(X4P(0x71201a),"\x0f\x28\xc6\xf2\x0f\x58\xc7\xf2\x41\x0f\x11\x87\xe0\xa4\x08\x00",16));
+    assert(!memcmp(X4P(0x711ca9),"\xf2\x41\x0f\x10\x04\x24\xf2\x0f\x58\xc7",10));   /* xmm7 is the 1.0 of the game-time deadline */
     /* The click: -0.9999 (xmm15) < +0x8a4f0 and real > +0x8a4e8; FloatState(TLS+0x318, +0x8a4f0); +0x8a4e8 = real + it. */
-    assert(!memcmp(image+0x711961,"\xf2\x44\x0f\x10\x3d",5) && 0x71196a+*(int32_t*)(image+0x711966)==0x2cbf088u && *(double*)(image+0x2cbf088u)==-0.9999);
-    assert(!memcmp(image+0x712061,"\x66\x45\x0f\x2f\xbf\xf0\xa4\x08\x00\x0f\x83",11) && !memcmp(image+0x712070,"\x66\x41\x0f\x2f\xb7\xe8\xa4\x08\x00\x0f\x86",11));
-    assert(!memcmp(image+0x7120d7,"\xb9\x18\x03\x00\x00",5) && image[0x7120e8]==0xe8 && 0x7120ed+*(int32_t*)(image+0x7120e9)==0x14ddc90u);
-    assert(!memcmp(image+0x7120f4,"\xf2\x0f\x58\xce\xf2\x41\x0f\x11\x8f\xe8\xa4\x08\x00",13));
+    assert(!memcmp(X4P(0x711961),"\xf2\x44\x0f\x10\x3d",5) && X4REL(0x71196a,*(int32_t*)(X4P(0x711966)))==0x2cbf088u && *(double*)(X4P(0x2cbf088u))==-0.9999);
+    assert(!memcmp(X4P(0x712061),"\x66\x45\x0f\x2f\xbf\xf0\xa4\x08\x00\x0f\x83",11) && !memcmp(X4P(0x712070),"\x66\x41\x0f\x2f\xb7\xe8\xa4\x08\x00\x0f\x86",11));
+    assert(!memcmp(X4P(0x7120d7),"\xb9\x18\x03\x00\x00",5) && X4P(0x7120e8)[0]==0xe8 && X4REL(0x7120ed,*(int32_t*)(X4P(0x7120e9)))==0x14ddc90u);
+    assert(!memcmp(X4P(0x7120f4),"\xf2\x0f\x58\xce\xf2\x41\x0f\x11\x8f\xe8\xa4\x08\x00",13));
     /* The constructor: -1.0 into the game-time deadline +0x8a4d8, the check, the interval and the hold. */
-    assert(!memcmp(image+HZC_INIT,"\x49\xbd\x00\x00\x00\x00\x00\x00\xf0\xbf\x4c\x89\xae\xd8\xa4\x08\x00\x4c\x89\xae\xe0\xa4\x08\x00",24));
-    image[HZC_BLOCK+0x100]^=1;assert(!hzc_pins());image[HZC_BLOCK+0x100]^=1;
-    image[HZC_INIT+0x10]^=1;assert(!hzc_pins());image[HZC_INIT+0x10]^=1;
-    image[HZC_CLOCK+0x10]^=1;assert(!hzc_pins());image[HZC_CLOCK+0x10]^=1;
+    assert(!memcmp(X4P(HZC_INIT),"\x49\xbd\x00\x00\x00\x00\x00\x00\xf0\xbf\x4c\x89\xae\xd8\xa4\x08\x00\x4c\x89\xae\xe0\xa4\x08\x00",24));
+    X4P(HZC_BLOCK+0x100)[0]^=1;assert(!hzc_pins());X4P(HZC_BLOCK+0x100)[0]^=1;
+    X4P(HZC_INIT+0x10)[0]^=1;assert(!hzc_pins());X4P(HZC_INIT+0x10)[0]^=1;
+    X4P(HZC_CLOCK+0x10)[0]^=1;assert(!hzc_pins());X4P(HZC_CLOCK+0x10)[0]^=1;
     assert(hzc_pins());
     uint64_t saved_issued=stats.issued;DWORD saved_ui=ui_thread;uint32_t saved_active=stats.active;int saved_boot=boot_mode,saved_phase=boot_phase;
     test_pt_reset();hzc_reset();stats.active=1;boot_mode=1;boot_phase=0;stats.issued=0;ui_thread=GetCurrentThreadId();
-    *(void**)(image+PT_ENTRY)=image+PT_MOVE;
+    *(void**)(X4P(PT_ENTRY))=X4P(PT_MOVE);
     assert(!hzc_arm() && !strcmp(hzc_stage,"timer"));
     assert(pt_arm() && hzc_arm() && hzc_installed && pt_hazard_before==hzc_before && pt_hazard_after==hzc_after && hzc_check() && hzc_arm());
-    image[HZC_BLOCK+0x40]^=1;assert(!hzc_check() && !strcmp(hzc_stage,"block_changed"));image[HZC_BLOCK+0x40]^=1;hzc_failures=0;
+    X4P(HZC_BLOCK+0x40)[0]^=1;assert(!hzc_check() && !strcmp(hzc_stage,"block_changed"));X4P(HZC_BLOCK+0x40)[0]^=1;hzc_failures=0;
     assert(hzc_check());
-    hzc_restore();pt_restore();assert(hzc_restored && !hzc_installed && !pt_hazard_before && pt_restored && *(void**)(image+PT_ENTRY)==image+PT_MOVE);
+    hzc_restore();pt_restore();assert(hzc_restored && !hzc_installed && !pt_hazard_before && pt_restored && *(void**)(X4P(PT_ENTRY))==X4P(PT_MOVE));
     test_pt_reset();hzc_reset();hzc_restored=0;hzc_stage="idle";
     stats.issued=saved_issued;ui_thread=saved_ui;stats.active=saved_active;boot_mode=saved_boot;boot_phase=saved_phase;
     assert(VirtualFree(image,0,MEM_RELEASE));image=prior;

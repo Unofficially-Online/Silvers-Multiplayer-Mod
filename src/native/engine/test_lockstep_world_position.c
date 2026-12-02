@@ -38,13 +38,13 @@ static float sampler(void *rng,float span,unsigned distribution,unsigned paramet
 }
 static float radius(void *range,void *frame,void *optional){
     ++native_calls[2];CHECK(range==node+0x90&&frame==exec_state+0x38&&!optional);if(mode==2)throw_test();
-    if(real_frame)return ((wp_radius_fn)(image+0xc59b00))(range,frame,optional);
+    if(real_frame)return ((wp_radius_fn)(X4P(0xc59b00)))(range,frame,optional);
     __declspec(align(16)) unsigned char storage[0x170]={0};unsigned char *owned_frame=storage+8+(mode==8);
-    uintptr_t address=(uintptr_t)(image+0xc59951);memcpy(owned_frame,&address,8);
+    uintptr_t address=(uintptr_t)(X4P(0xc59951));memcpy(owned_frame,&address,8);
     const unsigned tag=5,span_bits=0x42c80000;memcpy(owned_frame+0x38,&tag,4);memcpy(owned_frame+0x40,&span_bits,4);memcpy(owned_frame+0x58,&tag,4);
-    address=(uintptr_t)(image+0xc59b2f);memcpy(owned_frame+0x140,&address,8);
+    address=(uintptr_t)(X4P(0xc59b2f));memcpy(owned_frame+0x140,&address,8);
     address=(uintptr_t)range+(mode==7);memcpy(owned_frame+0x148,&address,8);address=(uintptr_t)frame;memcpy(owned_frame+0x150,&address,8);
-    return wp_sampler_observe(sampler,tls+0x318,from_bits(0x42c80000),1,1,(uintptr_t)owned_frame,(uintptr_t)(image+0xc59951));
+    return wp_sampler_observe(sampler,tls+0x318,from_bits(0x42c80000),1,1,(uintptr_t)owned_frame,(uintptr_t)(X4P(0xc59951)));
 }
 static void transform_original(void *s,void *out,double time,void *ref,unsigned char fifth){
     ++native_calls[1];uint64_t bits;memcpy(&bits,&time,8);CHECK(s==space&&out==transform&&bits==0x401c54fdf3b645a2ULL&&ref==(with_reference?reference:NULL)&&!fifth);
@@ -54,9 +54,9 @@ static void transform_original(void *s,void *out,double time,void *ref,unsigned 
 static uintptr_t outer(void *d,void *out,void *frame,void *optional){
     ++native_calls[0];CHECK(d==node+0x28&&out==output&&frame==exec_state+0x38&&!optional);
     double time;uint64_t bits=0x401c54fdf3b645a2ULL;memcpy(&time,&bits,8);
-    wp_transform_observe(transform_original,space,transform,time,with_reference?reference:NULL,0,(uintptr_t)(image+0xc6fb4d));
+    wp_transform_observe(transform_original,space,transform,time,with_reference?reference:NULL,0,(uintptr_t)(X4P(0xc6fb4d)));
     memcpy(output,transform,16);
-    CHECK(wp_fbits(wp_radius_observe(radius,node+0x90,frame,NULL,(uintptr_t)(image+0xc6fb6f),0,0))==0x42200000);
+    CHECK(wp_fbits(wp_radius_observe(radius,node+0x90,frame,NULL,(uintptr_t)(X4P(0xc6fb6f)),0,0))==0x42200000);
     *(uint64_t*)(tls+0x318)=step(step(*(uint64_t*)(tls+0x318)));memset(output,0x31,16);if(mode==4)throw_test();return (uintptr_t)out;
 }
 static void reset(void){
@@ -64,38 +64,38 @@ static void reset(void){
     wp_calls=wp_open=wp_peak=wp_restore_open=wp_failures=wp_dropped=wp_sequence=0;wp_current=wp_radius_current=NULL;
     memset(native_calls,0,sizeof(native_calls));mode=read_calls=fail_read=stop_read=0;
     memset(context,0,sizeof(context));memset(exec_state,0,sizeof(exec_state));memset(node,0,sizeof(node));memset(tls,0,sizeof(tls));
-    *(void**)context=image+0x2c6a270;*(uint64_t*)(context+8)=77;*(void**)(context+0x120)=entity;*(void**)(context+0xd8)=descriptor;
+    *(void**)context=X4P(0x2c6a270);*(uint64_t*)(context+8)=77;*(void**)(context+0x120)=entity;*(void**)(context+0xd8)=descriptor;
     *(uint64_t*)(entity+8)=0x100;*(void**)(descriptor+0x10)="order.fight.patrol";*(uint64_t*)(descriptor+0x20)=18;*(uint64_t*)(descriptor+0x28)=31;*(unsigned*)(descriptor+0x58)=10;
-    *(void**)node=image+0x2c0cdd0;*(void**)(image+0x2c0cdd0+0x18)=image+0xbe0ba0;
+    *(void**)node=X4P(0x2c0cdd0);*(void**)(X4P(0x2c0cdd0)+0x18)=X4P(0xbe0ba0);
     *(unsigned*)(node+0x28+0x48)=0x5b;*(unsigned*)(node+0x28+0x70)=2;
     for(unsigned i=0;i<234;i++)nodes[i]=(uintptr_t)node;program[0]=(uintptr_t)nodes;program[1]=(uintptr_t)(nodes+234);
     *(void**)(exec_state+0x10)=program;*(uint64_t*)(exec_state+0x18)=216;*(unsigned*)(exec_state+0x38)=0x66;*(void**)(exec_state+0x40)=context+0xa8;
-    *(void**)(image+NPC_PROVENANCE_CURRENT)=exec_state;*(void**)(image+TABLE_RVA)=table;*(unsigned*)(image+0x6adf9fc)=0x20;*(unsigned*)(tls+0x314)=1;
-    *(uint64_t*)(image+GAME_RVA)=*(uint64_t*)(image+REAL_RVA)=*(uint64_t*)(image+0x3d19790)=*(uint64_t*)(tls+0x300)=0x401c54fdf3b645a2ULL;
+    *(void**)(X4P(NPC_PROVENANCE_CURRENT))=exec_state;*(void**)(X4P(TABLE_RVA))=table;*(unsigned*)(X4P(0x6adf9fc))=0x20;*(unsigned*)(tls+0x314)=1;
+    *(uint64_t*)(X4P(GAME_RVA))=*(uint64_t*)(X4P(REAL_RVA))=*(uint64_t*)(X4P(0x3d19790))=*(uint64_t*)(tls+0x300)=0x401c54fdf3b645a2ULL;
     *(uint64_t*)(tls+0x318)=123;stats.active=1;stats.issued=0;boot_mode=1;boot_phase=2;ui_thread=GetCurrentThreadId();main_thread=0;
     boot_started=GetTickCount64();boot_options=281474976710656ULL;npc_provenance_enabled=1;
     memset(&provenance,0,sizeof(provenance));provenance.readable=1;provenance.scope_phase=2;provenance.self.exec=(uintptr_t)exec_state;provenance.self.tag=0x66;
     provenance.self.value=(uintptr_t)context+0xa8;provenance.self.context=(uintptr_t)context;provenance.self.id=77;npc_provenance_current=&provenance;npc_provenance_overflow_depth=npc_provenance_denied_depth=0;
     memset(world_action_events,0,sizeof(world_action_events));world_action_current=&world_action_events[0];world_action_event *p=world_action_current;p->stage=2;p->thread=ui_thread;p->ui=1;p->boot=2;p->depth=1;
     world_action_guard *g=&p->before;g->node=(uintptr_t)node;g->exec=(uintptr_t)exec_state;g->frame=g->exec+0x38;g->current=g->exec;g->context=(uintptr_t)context;g->lifetime=77;g->entity=(uintptr_t)entity;g->runtime=0x100;g->saved=0x9d3a4;
-    g->script=(uintptr_t)descriptor;g->program=(uintptr_t)program;g->begin=program[0];g->end=program[1];g->index=215;g->vtable=(uintptr_t)(image+0x2c0cdd0);g->action=(uintptr_t)(image+0xbe0ba0);g->version=10;g->tag=0x66;strcpy(g->name,"order.fight.patrol");
+    g->script=(uintptr_t)descriptor;g->program=(uintptr_t)program;g->begin=program[0];g->end=program[1];g->index=215;g->vtable=(uintptr_t)(X4P(0x2c0cdd0));g->action=(uintptr_t)(X4P(0xbe0ba0));g->version=10;g->tag=0x66;strcpy(g->name,"order.fight.patrol");
     p->phase_before.table=(uintptr_t)table;p->phase_before.game=0x401c54fdf3b645a2ULL;p->phase_before.app_flags=0x20;
     memset(space,0,sizeof(space));memset(reference,0,sizeof(reference));memset(bank,0,sizeof(bank));
-    *(void**)space=image+0x30000;*(uint64_t*)(space+8)=(1ULL<<25)|1;*(void**)reference=image+0x30000;*(uint64_t*)(reference+8)=(1ULL<<25)|2;
-    *(void**)(image+0x6cf1500)=registry;*(void**)(registry+0x58)=bank;*(void**)bank=space;*(void**)(bank+8)=reference;
+    *(void**)space=X4P(0x30000);*(uint64_t*)(space+8)=(1ULL<<25)|1;*(void**)reference=X4P(0x30000);*(uint64_t*)(reference+8)=(1ULL<<25)|2;
+    *(void**)(X4P(0x6cf1500))=registry;*(void**)(registry+0x58)=bank;*(void**)bank=space;*(void**)(bank+8)=reference;
     *(unsigned*)(bank+24)=0x00010001;*(unsigned*)(bank+28)=0x00550000;
-    *(void**)(image+0x30000-8)=image+0x40000;*(void**)(image+0x30000+0x11e0)=image+0x60000;
-    const unsigned col[]={1,0,0,0x50000,0x50080,0x40000};memcpy(image+0x40000,col,24);strcpy((char*)image+0x50010,".?AVZone@U@@");
-    *(int32_t*)(image+0x60006)=0x70000-0x6000a;memset(image+0x70000,0,32);*(unsigned*)(image+0x70004)=2u<<(2*(22%16));
+    *(void**)(X4P(0x30000)-8)=X4P(0x40000);*(void**)(X4P(0x30000)+0x11e0)=X4P(0x60000);
+    const unsigned col[]={1,0,0,0x50000,0x50080,0x40000};memcpy(X4P(0x40000),col,24);strcpy((char*)X4P(0x50010),".?AVZone@U@@");
+    *(int32_t*)(X4P(0x60006))=0x70000-0x6000a;memset(X4P(0x70000),0,32);*(unsigned*)(X4P(0x70004))=2u<<(2*(22%16));
 }
-static void run(void){CHECK(wp_outer_observe(outer,node+0x28,output,exec_state+0x38,NULL,(uintptr_t)(image+0xbe0bd1),test_read,test_tls)==(uintptr_t)output);}
+static void run(void){CHECK(wp_outer_observe(outer,node+0x28,output,exec_state+0x38,NULL,(uintptr_t)(X4P(0xbe0bd1)),test_read,test_tls)==(uintptr_t)output);}
 static void load_image(const char *path){
     FILE *f=fopen(path,"rb");CHECK(f&&!fseek(f,0,SEEK_END));long size=ftell(f);CHECK(size>0&&!fseek(f,0,SEEK_SET));unsigned char *bytes=malloc((size_t)size);CHECK(bytes&&fread(bytes,1,(size_t)size,f)==(size_t)size&&!fclose(f));CHECK(hash_ok(bytes,(ULONG)size,EXE_SHA));
     IMAGE_DOS_HEADER *dos=(void*)bytes;IMAGE_NT_HEADERS64 *nt=(void*)(bytes+dos->e_lfanew);IMAGE_SECTION_HEADER *sections=IMAGE_FIRST_SECTION(nt);
     image=VirtualAlloc(NULL,0x6fa9000,MEM_COMMIT|MEM_RESERVE,PAGE_READWRITE);CHECK(image);
-    for(unsigned i=0;i<nt->FileHeader.NumberOfSections;i++){IMAGE_SECTION_HEADER *s=&sections[i];CHECK((uint64_t)s->PointerToRawData+s->SizeOfRawData<=(uint64_t)size);memcpy(image+s->VirtualAddress,bytes+s->PointerToRawData,s->SizeOfRawData);}
-    free(bytes);CHECK(wp_pins_ok());for(unsigned i=0;i<sizeof(wp_pins)/sizeof(*wp_pins);i++){const world_action_pin *p=&wp_pins[i];image[p->rva+p->size-1]^=1;CHECK(!wp_pins_ok());image[p->rva+p->size-1]^=1;}
-    memcpy(image+0x60000,image+0x34e4e0,36);
+    for(unsigned i=0;i<nt->FileHeader.NumberOfSections;i++){IMAGE_SECTION_HEADER *s=&sections[i];CHECK((uint64_t)s->PointerToRawData+s->SizeOfRawData<=(uint64_t)size);memcpy((image+s->VirtualAddress),bytes+s->PointerToRawData,s->SizeOfRawData);}
+    free(bytes);CHECK(wp_pins_ok());for(unsigned i=0;i<sizeof(wp_pins)/sizeof(*wp_pins);i++){const world_action_pin *p=&wp_pins[i];X4P(p->rva+p->size-1)[0]^=1;CHECK(!wp_pins_ok());X4P(p->rva+p->size-1)[0]^=1;}
+    memcpy(X4P(0x60000),X4P(0x34e4e0),36);
 }
 static unsigned protect_calls,flush_calls,inject_protect,inject_flush,persistent,stop_after;
 static BOOL WINAPI test_protect(LPVOID address,SIZE_T size,DWORD permission,PDWORD old){
@@ -121,9 +121,9 @@ static float unsampled_radius(void *a,void *b,void *c){CHECK(a==node+0x90&&b==ex
 static uintptr_t branch_original(void *a,void *b,void *c,void *d){
     ++native_calls[0];CHECK(a==node+0x28&&b==output&&c==exec_state+0x38&&!d);memset(output,0,16);
     double time;uint64_t bits=0x401c54fdf3b645a2ULL;memcpy(&time,&bits,8);
-    for(unsigned i=0;i<branch_transform_calls;i++){wp_transform_observe(transform_original,space,transform,time,NULL,0,(uintptr_t)(image+0xc6fb4d));memcpy(output,transform,16);}
+    for(unsigned i=0;i<branch_transform_calls;i++){wp_transform_observe(transform_original,space,transform,time,NULL,0,(uintptr_t)(X4P(0xc6fb4d)));memcpy(output,transform,16);}
     for(unsigned i=0;i<branch_radius_calls;i++){
-        float r=wp_radius_observe(branch_no_sampler?unsampled_radius:radius,node+0x90,c,NULL,(uintptr_t)(image+0xc6fb6f),0,0);
+        float r=wp_radius_observe(branch_no_sampler?unsampled_radius:radius,node+0x90,c,NULL,(uintptr_t)(X4P(0xc6fb6f)),0,0);
         if(r>0){*(uint64_t*)(tls+0x318)=step(step(*(uint64_t*)(tls+0x318)));memset(output,0x31,16);}
     }return (uintptr_t)b;
 }
@@ -135,7 +135,7 @@ static void optional_branch_tests(void){
     for(unsigned i=0;i<sizeof(cases)/sizeof(*cases);i++){
         reset();with_reference=0;const unsigned *c=cases[i];*(unsigned*)(node+0x70)=c[0];*(unsigned*)(node+0x98)=c[1];
         branch_transform_calls=c[2];branch_radius_calls=c[3];branch_no_sampler=c[4];
-        CHECK(wp_outer_observe(branch_original,node+0x28,output,exec_state+0x38,NULL,(uintptr_t)(image+0xbe0bd1),test_read,test_tls)==(uintptr_t)output);
+        CHECK(wp_outer_observe(branch_original,node+0x28,output,exec_state+0x38,NULL,(uintptr_t)(X4P(0xbe0bd1)),test_read,test_tls)==(uintptr_t)output);
         wp_event *e=&wp_events[0];CHECK((!e->errors)==c[5]&&e->complete&&!wp_open&&!wp_current&&!wp_radius_current);
         CHECK(e->calls[0]==1&&e->returns[0]==1&&e->calls[1]==c[2]&&e->returns[1]==c[2]&&e->calls[2]==c[3]&&e->returns[2]==c[3]);
         CHECK(native_calls[0]==1&&native_calls[1]==c[2]&&native_calls[2]==c[3]&&native_calls[3]==(c[4]?0:c[3]));
@@ -146,7 +146,7 @@ static void optional_branch_tests(void){
 static uintptr_t assigned(void *a,void *b,void *c,void *d){CHECK(a==node+0xf8&&b==exec_state+0x38&&c==node+0x108&&wp_d(d)==0x63);return 0x123456789abcde01ULL;}
 static void action_original(void *n,void *exec,void *frame){
     CHECK(n==node&&exec==exec_state&&frame==exec_state+0x38);run();unsigned char value[16]={0},position[0x30]={0};*(unsigned*)position=1;memcpy(position+0x20,output,16);*(unsigned*)value=0x63;*(void**)(value+8)=position;
-    CHECK(world_values_assign_observe(assigned,node+0xf8,frame,node+0x108,value,(uintptr_t)image+0xbe0c8b,read_local,test_tls)==0x123456789abcde01ULL);
+    CHECK(world_values_assign_observe(assigned,node+0xf8,frame,node+0x108,value,(uintptr_t)X4P(0xbe0c8b),read_local,test_tls)==0x123456789abcde01ULL);
 }
 static void export_test(const char *path){
     reset();world_action_current=NULL;world_action_calls=world_action_reserved=world_action_sequence=world_action_failures=world_action_dropped=0;
@@ -171,26 +171,26 @@ static void export_test(const char *path){
     CHECK(wp_status(row,sizeof(row))>0);if(file){fprintf(file,"NATIVE_GATE WORLD_POSITION_STOP %s\n",row);CHECK(!fclose(file));}
 }
 static void production_frame_tests(void){
-    DWORD old;CHECK(VirtualProtect(image+0xc58000,0x2000,PAGE_READWRITE,&old));
-    CHECK(VirtualProtect(image+WP_SAMPLER,0x1000,PAGE_READWRITE,&old));
+    DWORD old;CHECK(VirtualProtect(X4P(0xc58000),0x2000,PAGE_READWRITE,&old));
+    CHECK(VirtualProtect(X4P(WP_SAMPLER),0x1000,PAGE_READWRITE,&old));
     size_t size=(size_t)(wp_test_frame_end-wp_test_range);CHECK(size<0x1000&&wp_test_radius-wp_test_range==0xd60);
-    memcpy(image+0xc58da0,wp_test_range,size);*(void**)(image+0xc58da0+(wp_test_rng-wp_test_range))=tls+0x318;
-    *(int32_t*)(image+0xc5994d)=WP_SAMPLER-0xc59951;
-    const unsigned char prefix[]={0x48,0x89,0x6c,0x24,0x10};memcpy(image+WP_SAMPLER,prefix,5);
-    thunk_absolute_jump(image+WP_SAMPLER+5,(void*)sampler);
+    memcpy(X4P(0xc58da0),wp_test_range,size);*(void**)(X4P(0xc58da0)+(wp_test_rng-wp_test_range))=tls+0x318;
+    *(int32_t*)(X4P(0xc5994d))=WP_SAMPLER-0xc59951;
+    const unsigned char prefix[]={0x48,0x89,0x6c,0x24,0x10};memcpy(X4P(WP_SAMPLER),prefix,5);
+    thunk_absolute_jump(X4P(WP_SAMPLER)+5,(void*)sampler);
     /* Register real unwind descriptions for the authored seven-push/0x100
      * frame and its caller. No copied native code or guessed unwind model. */
     RUNTIME_FUNCTION functions[2];unsigned char *starts[]={wp_test_range,wp_test_radius};unsigned rvas[]={0xc58da0,0xc59b00};
     for(unsigned i=0;i<2;i++){DWORD64 base=0;PRUNTIME_FUNCTION f=RtlLookupFunctionEntry((DWORD64)starts[i],&base,NULL);CHECK(f);
         unsigned char *u=(unsigned char*)(base+f->UnwindData);CHECK((u[0]&0xf8)==0&&u[2]<24);
-        unsigned n=4+((u[2]+1)&~1u)*2;memcpy(image+0x81000+i*64,u,n);
+        unsigned n=4+((u[2]+1)&~1u)*2;memcpy(X4P(0x81000)+i*64,u,n);
         functions[i]=(RUNTIME_FUNCTION){rvas[i],rvas[i]+f->EndAddress-f->BeginAddress,0x81000+i*64};}
     CHECK(RtlAddFunctionTable(functions,2,(DWORD64)image));
-    CHECK(VirtualProtect(image+0xc58000,0x2000,PAGE_EXECUTE_READ,&old));CHECK(VirtualProtect(image+WP_SAMPLER,0x1000,PAGE_EXECUTE_READ,&old));
-    wp_patch *p=&wp_patches[3];p->owned=p->protection_pending=p->flush_pending=0;p->original=0;memcpy(&p->original,image+WP_SAMPLER,8);p->patched=p->original;
-    unsigned char *bytes=(void*)&p->patched;bytes[0]=0xe9;*(int32_t*)(bytes+1)=(int32_t)((thunk+3936)-(image+WP_SAMPLER+5));
+    CHECK(VirtualProtect(X4P(0xc58000),0x2000,PAGE_EXECUTE_READ,&old));CHECK(VirtualProtect(X4P(WP_SAMPLER),0x1000,PAGE_EXECUTE_READ,&old));
+    wp_patch *p=&wp_patches[3];p->owned=p->protection_pending=p->flush_pending=0;p->original=0;memcpy(&p->original,X4P(WP_SAMPLER),8);p->patched=p->original;
+    unsigned char *bytes=(void*)&p->patched;bytes[0]=0xe9;*(int32_t*)(bytes+1)=(int32_t)((thunk+3936)-(X4P(WP_SAMPLER)+5));
     CHECK(wp_swap(3,p->original,p->patched).ok);p->owned=1;real_frame=1;
-    reset();run();CHECK(!wp_events[0].errors&&wp_events[0].sample[0].caller==(uintptr_t)image+0xc59951&&wp_events[0].sample[0].parent_return==(uintptr_t)image+0xc59b2f);
+    reset();run();CHECK(!wp_events[0].errors&&wp_events[0].sample[0].caller==(uintptr_t)X4P(0xc59951)&&wp_events[0].sample[0].parent_return==(uintptr_t)X4P(0xc59b2f));
     CHECK(wp_events[0].sample[0].slot>=wp_events[0].sample[0].stack_limit&&wp_events[0].sample[0].normal);
     reset();mode=3;unsigned caught=0;__try{run();}__except(GetExceptionCode()==0xe042c0de?EXCEPTION_EXECUTE_HANDLER:EXCEPTION_CONTINUE_SEARCH){caught=1;}
     CHECK(caught&&wp_events[0].errors&WP_UNWIND);CHECK(!wp_current&&!wp_radius_current&&!wp_open&&wp_events[0].complete);
@@ -199,69 +199,69 @@ static void production_frame_tests(void){
     puts("production sampler wrapper: real incoming T, owned seven-push frame, original-once and foreign exception PASS");
 }
 static void production_optional_frame_tests(void){
-    DWORD old;CHECK(VirtualProtect(image+WP_OUTER,0x500,PAGE_READWRITE,&old));CHECK(VirtualProtect(image+0xbe0bb0,0x40,PAGE_READWRITE,&old));
-    CHECK(VirtualProtect(image+0xc59b00,32,PAGE_READWRITE,&old));
+    DWORD old;CHECK(VirtualProtect(X4P(WP_OUTER),0x500,PAGE_READWRITE,&old));CHECK(VirtualProtect(X4P(0xbe0bb0),0x40,PAGE_READWRITE,&old));
+    CHECK(VirtualProtect(X4P(0xc59b00),32,PAGE_READWRITE,&old));
     size_t size=(size_t)(wp_test_optional_end-wp_test_optional_outer);CHECK(size<0x500);
-    memcpy(image+WP_OUTER,wp_test_optional_outer,size);*(int32_t*)(image+0xc6fb6b)=0xc59b00-0xc6fb6f;
-    thunk_absolute_jump(image+0xc59b00,(void*)radius);
-    memset(image+0xbe0bb0,0x90,0x40);const unsigned char begin[]={0x48,0x83,0xec,0x28},end[]={0x48,0x83,0xc4,0x28,0xc3};
-    memcpy(image+0xbe0bb0,begin,4);image[0xbe0bcc]=0xe8;*(int32_t*)(image+0xbe0bcd)=WP_OUTER-0xbe0bd1;memcpy(image+0xbe0bd1,end,5);
-    const unsigned char caller_unwind[]={1,4,1,0,4,0x42,0,0};memcpy(image+0x81200,caller_unwind,8);
+    memcpy(X4P(WP_OUTER),wp_test_optional_outer,size);*(int32_t*)(X4P(0xc6fb6b))=0xc59b00-0xc6fb6f;
+    thunk_absolute_jump(X4P(0xc59b00),(void*)radius);
+    memset(X4P(0xbe0bb0),0x90,0x40);const unsigned char begin[]={0x48,0x83,0xec,0x28},end[]={0x48,0x83,0xc4,0x28,0xc3};
+    memcpy(X4P(0xbe0bb0),begin,4);X4P(0xbe0bcc)[0]=0xe8;*(int32_t*)(X4P(0xbe0bcd))=WP_OUTER-0xbe0bd1;memcpy(X4P(0xbe0bd1),end,5);
+    const unsigned char caller_unwind[]={1,4,1,0,4,0x42,0,0};memcpy(X4P(0x81200),caller_unwind,8);
     DWORD64 base=0;PRUNTIME_FUNCTION f=RtlLookupFunctionEntry((DWORD64)wp_test_optional_outer,&base,NULL);CHECK(f);
     unsigned char *u=(unsigned char*)(base+f->UnwindData);CHECK((u[0]&0xf8)==0&&u[2]<28);
-    unsigned n=4+((u[2]+1)&~1u)*2;memcpy(image+0x81240,u,n);
+    unsigned n=4+((u[2]+1)&~1u)*2;memcpy(X4P(0x81240),u,n);
     RUNTIME_FUNCTION functions[2]={{0xbe0bb0,0xbe0bd6,0x81200},{WP_OUTER,WP_OUTER+(DWORD)size,0x81240}};
     CHECK(RtlAddFunctionTable(functions,2,(DWORD64)image));
-    CHECK(VirtualProtect(image+WP_OUTER,0x500,PAGE_EXECUTE_READ,&old));CHECK(VirtualProtect(image+0xbe0bb0,0x40,PAGE_EXECUTE_READ,&old));CHECK(VirtualProtect(image+0xc59b00,32,PAGE_EXECUTE_READ,&old));
+    CHECK(VirtualProtect(X4P(WP_OUTER),0x500,PAGE_EXECUTE_READ,&old));CHECK(VirtualProtect(X4P(0xbe0bb0),0x40,PAGE_EXECUTE_READ,&old));CHECK(VirtualProtect(X4P(0xc59b00),32,PAGE_EXECUTE_READ,&old));
     CHECK(thunk_slot_ready(3776)&&thunk_slot_ready(3872));
     const unsigned indices[]={0,2};
-    for(unsigned j=0;j<2;j++){unsigned i=indices[j];wp_patch *p=&wp_patches[i];p->original=0;memcpy(&p->original,image+p->rva,p->size);p->patched=p->original;
-        unsigned char *b=(void*)&p->patched;if(!i){b[0]=0xe9;*(int32_t*)(b+1)=(int32_t)((thunk+3808)-(image+WP_OUTER+5));}
-        else *(int32_t*)(b+11)=(int32_t)((thunk+3872)-(image+0xc6fb6f));
+    for(unsigned j=0;j<2;j++){unsigned i=indices[j];wp_patch *p=&wp_patches[i];p->original=0;memcpy(&p->original,X4P(p->rva),p->size);p->patched=p->original;
+        unsigned char *b=(void*)&p->patched;if(!i){b[0]=0xe9;*(int32_t*)(b+1)=(int32_t)((thunk+3808)-(X4P(WP_OUTER)+5));}
+        else *(int32_t*)(b+11)=(int32_t)((thunk+3872)-(X4P(0xc6fb6f)));
         CHECK(wp_swap(i,p->original,p->patched).ok);p->owned=1;}
-    reset();CHECK(((wp_outer_fn)(image+0xbe0bb0))(node+0x28,output,exec_state+0x38,NULL)==(uintptr_t)output);
+    reset();CHECK(((wp_outer_fn)(X4P(0xbe0bb0)))(node+0x28,output,exec_state+0x38,NULL)==(uintptr_t)output);
     wp_event *e=&wp_events[0];const unsigned want[]={1,0,1,1};CHECK(!e->errors&&e->complete&&!wp_open&&!wp_current&&!wp_radius_current);
     CHECK(!memcmp(e->calls,want,sizeof(want))&&!memcmp(e->returns,want,sizeof(want)));
-    CHECK(e->radius_witness[5]==e->radius_witness[0]+0x138&&e->radius_witness[3]==(uintptr_t)image+0xc6fb6f&&!e->radius_witness[6]&&!e->radius_witness[7]);
-    CHECK(e->radius_witness[4]!=(uintptr_t)image+0xbe0bd1); /* Original was called by the production wrapper. */
+    CHECK(e->radius_witness[5]==e->radius_witness[0]+0x138&&e->radius_witness[3]==(uintptr_t)X4P(0xc6fb6f)&&!e->radius_witness[6]&&!e->radius_witness[7]);
+    CHECK(e->radius_witness[4]!=(uintptr_t)X4P(0xbe0bd1)); /* Original was called by the production wrapper. */
     unsigned reads=e->reads;printf("optional production incoming frame: reads=%u bytes=%u\n",reads,e->bytes);
-    for(unsigned i=1;i<=reads;i++){reset();fail_read=i;((wp_outer_fn)(image+0xbe0bb0))(node+0x28,output,exec_state+0x38,NULL);CHECK(e->errors&&e->complete&&!wp_open);CHECK(native_calls[2]==1&&native_calls[3]==1);}
-    for(unsigned i=1;i<=reads;i++){reset();stop_read=i;((wp_outer_fn)(image+0xbe0bb0))(node+0x28,output,exec_state+0x38,NULL);CHECK(e->errors&WP_STOP);CHECK(e->complete&&!wp_open&&native_calls[2]==1&&native_calls[3]==1);}
+    for(unsigned i=1;i<=reads;i++){reset();fail_read=i;((wp_outer_fn)(X4P(0xbe0bb0)))(node+0x28,output,exec_state+0x38,NULL);CHECK(e->errors&&e->complete&&!wp_open);CHECK(native_calls[2]==1&&native_calls[3]==1);}
+    for(unsigned i=1;i<=reads;i++){reset();stop_read=i;((wp_outer_fn)(X4P(0xbe0bb0)))(node+0x28,output,exec_state+0x38,NULL);CHECK(e->errors&WP_STOP);CHECK(e->complete&&!wp_open&&native_calls[2]==1&&native_calls[3]==1);}
     /* Mutate the owned body's native-produced RAX pointer, not a declared
      * producer success flag. The real modified thunk must forward the bad value. */
     unsigned lea=0;const unsigned char pattern[]={0x48,0x8d,0x45,0x67};
-    for(unsigned i=7;i+4<size;i++)if(!memcmp(image+WP_OUTER+i,pattern,4)){CHECK(!lea);lea=i;}
-    CHECK(lea);CHECK(VirtualProtect(image+WP_OUTER+lea,4,PAGE_READWRITE,&old));image[WP_OUTER+lea+3]=0x68;
-    CHECK(VirtualProtect(image+WP_OUTER+lea,4,PAGE_EXECUTE_READ,&old));CHECK(FlushInstructionCache(GetCurrentProcess(),image+WP_OUTER+lea,4));
-    reset();((wp_outer_fn)(image+0xbe0bb0))(node+0x28,output,exec_state+0x38,NULL);CHECK((e->errors&WP_SCOPE)&&e->complete&&!wp_open&&native_calls[2]==1&&native_calls[3]==1);
-    CHECK(VirtualProtect(image+WP_OUTER+lea,4,PAGE_READWRITE,&old));image[WP_OUTER+lea+3]=0x67;
-    CHECK(VirtualProtect(image+WP_OUTER+lea,4,PAGE_EXECUTE_READ,&old));CHECK(FlushInstructionCache(GetCurrentProcess(),image+WP_OUTER+lea,4));
-    reset();mode=2;unsigned caught=0;__try{((wp_outer_fn)(image+0xbe0bb0))(node+0x28,output,exec_state+0x38,NULL);}__except(GetExceptionCode()==0xe042c0de?EXCEPTION_EXECUTE_HANDLER:EXCEPTION_CONTINUE_SEARCH){caught=1;}
+    for(unsigned i=7;i+4<size;i++)if(!memcmp(X4P(WP_OUTER)+i,pattern,4)){CHECK(!lea);lea=i;}
+    CHECK(lea);CHECK(VirtualProtect(X4P(WP_OUTER)+lea,4,PAGE_READWRITE,&old));X4P(WP_OUTER+lea+3)[0]=0x68;
+    CHECK(VirtualProtect(X4P(WP_OUTER)+lea,4,PAGE_EXECUTE_READ,&old));CHECK(FlushInstructionCache(GetCurrentProcess(),X4P(WP_OUTER)+lea,4));
+    reset();((wp_outer_fn)(X4P(0xbe0bb0)))(node+0x28,output,exec_state+0x38,NULL);CHECK((e->errors&WP_SCOPE)&&e->complete&&!wp_open&&native_calls[2]==1&&native_calls[3]==1);
+    CHECK(VirtualProtect(X4P(WP_OUTER)+lea,4,PAGE_READWRITE,&old));X4P(WP_OUTER+lea+3)[0]=0x67;
+    CHECK(VirtualProtect(X4P(WP_OUTER)+lea,4,PAGE_EXECUTE_READ,&old));CHECK(FlushInstructionCache(GetCurrentProcess(),X4P(WP_OUTER)+lea,4));
+    reset();mode=2;unsigned caught=0;__try{((wp_outer_fn)(X4P(0xbe0bb0)))(node+0x28,output,exec_state+0x38,NULL);}__except(GetExceptionCode()==0xe042c0de?EXCEPTION_EXECUTE_HANDLER:EXCEPTION_CONTINUE_SEARCH){caught=1;}
     CHECK(caught&&(e->errors&WP_UNWIND)&&e->complete&&!wp_open&&!wp_current&&!wp_radius_current);CHECK(native_calls[2]==1&&!native_calls[3]&&!e->returns[0]&&!e->returns[2]);
     world_position_restore();CHECK(!wp_patch_mask(0));CHECK(RtlDeleteFunctionTable(functions));
     puts("production outer wrapper/trampoline/body/forwarded RAX/radius wrapper: incoming-frame null witness, guarded failures, STOP and foreign SEH PASS");
 }
 static void production_forward_tests(void){
     DWORD old;const unsigned rvas[]={WP_OUTER,0x3db8a0,0xc59b00,WP_SAMPLER,0xc6fb30};
-    for(unsigned i=0;i<5;i++)CHECK(VirtualProtect(image+rvas[i],128,PAGE_READWRITE,&old));
-    const unsigned char outer_prefix[]={0x48,0x8b,0xc4,0x48,0x89,0x58,0x10};memcpy(image+WP_OUTER,outer_prefix,7);
-    unsigned char *at=image+WP_OUTER+7;at[0]=0x49;at[1]=0xbb;*(uintptr_t*)(at+2)=(uintptr_t)&forward_entry;at[10]=0x49;at[11]=0x89;at[12]=0x03;thunk_absolute_jump(at+13,(void*)forward_outer);
-    thunk_absolute_jump(image+0x3db8a0,(void*)forward_transform);thunk_absolute_jump(image+0xc59b00,(void*)forward_radius);thunk_absolute_jump(image+WP_SAMPLER+5,(void*)forward_sampler);
+    for(unsigned i=0;i<5;i++)CHECK(VirtualProtect(X4P(rvas[i]),128,PAGE_READWRITE,&old));
+    const unsigned char outer_prefix[]={0x48,0x8b,0xc4,0x48,0x89,0x58,0x10};memcpy(X4P(WP_OUTER),outer_prefix,7);
+    unsigned char *at=X4P(WP_OUTER)+7;at[0]=0x49;at[1]=0xbb;*(uintptr_t*)(at+2)=(uintptr_t)&forward_entry;at[10]=0x49;at[11]=0x89;at[12]=0x03;thunk_absolute_jump(at+13,(void*)forward_outer);
+    thunk_absolute_jump(X4P(0x3db8a0),(void*)forward_transform);thunk_absolute_jump(X4P(0xc59b00),(void*)forward_radius);thunk_absolute_jump(X4P(WP_SAMPLER)+5,(void*)forward_sampler);
     /* Authored callers retain the selected native CALL addresses, so the real
      * CAS displacement and fifth stack argument are exercised together. */
-    memset(image+0xc6fb30,0x90,0x50);const unsigned char transform_caller[]={0x48,0x83,0xec,0x38,0x8a,0x44,0x24,0x60,0x88,0x44,0x24,0x20};memcpy(image+0xc6fb30,transform_caller,sizeof(transform_caller));
-    image[0xc6fb48]=0xe8;*(int32_t*)(image+0xc6fb49)=0x3db8a0-0xc6fb4d;
-    const unsigned char transform_end[]={0x48,0x83,0xc4,0x38,0xc3};memcpy(image+0xc6fb4d,transform_end,5);
-    const unsigned char radius_caller[]={0x48,0x83,0xec,0x28};memcpy(image+0xc6fb60,radius_caller,4);image[0xc6fb6a]=0xe8;*(int32_t*)(image+0xc6fb6b)=0xc59b00-0xc6fb6f;
-    const unsigned char radius_end[]={0x48,0x83,0xc4,0x28,0xc3};memcpy(image+0xc6fb6f,radius_end,5);
-    for(unsigned i=0;i<5;i++)CHECK(VirtualProtect(image+rvas[i],128,PAGE_EXECUTE_READ,&old));
+    memset(X4P(0xc6fb30),0x90,0x50);const unsigned char transform_caller[]={0x48,0x83,0xec,0x38,0x8a,0x44,0x24,0x60,0x88,0x44,0x24,0x20};memcpy(X4P(0xc6fb30),transform_caller,sizeof(transform_caller));
+    X4P(0xc6fb48)[0]=0xe8;*(int32_t*)(X4P(0xc6fb49))=0x3db8a0-0xc6fb4d;
+    const unsigned char transform_end[]={0x48,0x83,0xc4,0x38,0xc3};memcpy(X4P(0xc6fb4d),transform_end,5);
+    const unsigned char radius_caller[]={0x48,0x83,0xec,0x28};memcpy(X4P(0xc6fb60),radius_caller,4);X4P(0xc6fb6a)[0]=0xe8;*(int32_t*)(X4P(0xc6fb6b))=0xc59b00-0xc6fb6f;
+    const unsigned char radius_end[]={0x48,0x83,0xc4,0x28,0xc3};memcpy(X4P(0xc6fb6f),radius_end,5);
+    for(unsigned i=0;i<5;i++)CHECK(VirtualProtect(X4P(rvas[i]),128,PAGE_EXECUTE_READ,&old));
     CHECK(wp_prepare());for(unsigned i=0;i<4;i++){CHECK(wp_swap(i,wp_patches[i].original,wp_patches[i].patched).ok);wp_patches[i].owned=1;}
     reset();world_action_current=NULL;forwarded=0;
-    CHECK(((wp_outer_fn)(image+WP_OUTER))((void*)0x1111222233334444ULL,(void*)0x5555666677778888ULL,(void*)0x9999aaaabbbbccccULL,(void*)0xddddeeeeffff0000ULL)==0xfedcba9876543210ULL);
+    CHECK(((wp_outer_fn)(X4P(WP_OUTER)))((void*)0x1111222233334444ULL,(void*)0x5555666677778888ULL,(void*)0x9999aaaabbbbccccULL,(void*)0xddddeeeeffff0000ULL)==0xfedcba9876543210ULL);
     double time;uint64_t bits=0x8000000000000000ULL;memcpy(&time,&bits,8);
-    ((wp_transform_fn)(image+0xc6fb30))((void*)1,(void*)2,time,(void*)3,0xa5);
-    CHECK(wp_fbits(((wp_radius_fn)(image+0xc6fb60))((void*)1,(void*)2,(void*)3))==0xffc12345);
-    CHECK(wp_fbits(((wp_sampler_fn)(image+WP_SAMPLER))((void*)1,from_bits(0x80000000),0xf1234567,0x87654321))==0x7fc67890);
+    ((wp_transform_fn)(X4P(0xc6fb30)))((void*)1,(void*)2,time,(void*)3,0xa5);
+    CHECK(wp_fbits(((wp_radius_fn)(X4P(0xc6fb60)))((void*)1,(void*)2,(void*)3))==0xffc12345);
+    CHECK(wp_fbits(((wp_sampler_fn)(X4P(WP_SAMPLER)))((void*)1,from_bits(0x80000000),0xf1234567,0x87654321))==0x7fc67890);
     CHECK(forwarded==4&&!wp_reserved&&!wp_open&&!wp_current&&!wp_radius_current);world_position_restore();CHECK(!wp_patch_mask(0));
     puts("production four-site forwarding: full RAX/replayed RAX, XMM2, fifth byte, opaque XMM0 and foreign scope PASS");
 }
@@ -281,7 +281,7 @@ static void retry(unsigned expected){
 }
 static void patch_tests(void){
     thunk=make_thunk();CHECK(thunk&&thunk_page_rx(thunk));
-    for(unsigned i=0;i<4;i++){DWORD old;CHECK(VirtualProtect(image+wp_patches[i].rva,wp_patches[i].size,PAGE_EXECUTE_READ,&old));}
+    for(unsigned i=0;i<4;i++){DWORD old;CHECK(VirtualProtect(X4P(wp_patches[i].rva),wp_patches[i].size,PAGE_EXECUTE_READ,&old));}
     configure_reset();CHECK(world_position_configure_using(wp_pins_ok,wp_prepare,test_swap,test_repair));CHECK(wp_patch_mask(0)==15&&wp_pins_ok());
     for(unsigned phase=1;phase<=3;phase++){boot_phase=phase;retry(1);}
     for(unsigned kind=0;kind<14;kind++){
@@ -299,10 +299,10 @@ static void patch_tests(void){
     world_position_restore();CHECK(!wp_patch_mask(0)&&!wp_patch_mask(1)&&!wp_patch_mask(2));world_values_restore();
     for(unsigned site=0;site<4;site++){
         configure_reset();CHECK(world_position_configure_using(wp_pins_ok,wp_prepare,test_swap,test_repair));
-        wp_patch *p=&wp_patches[site];DWORD old;CHECK(VirtualProtect(image+p->rva,p->size,PAGE_READWRITE,&old));image[p->rva+p->size-1]^=1;
-        unsigned char foreign[16];memcpy(foreign,image+p->rva,p->size);CHECK(VirtualProtect(image+p->rva,p->size,PAGE_EXECUTE_READ,&old));retry(0);
-        world_position_restore();CHECK(p->owned&&!memcmp(foreign,image+p->rva,p->size)&&wp_patch_failures);
-        CHECK(VirtualProtect(image+p->rva,p->size,PAGE_READWRITE,&old));memcpy(image+p->rva,&p->patched,p->size);CHECK(VirtualProtect(image+p->rva,p->size,PAGE_EXECUTE_READ,&old));
+        wp_patch *p=&wp_patches[site];DWORD old;CHECK(VirtualProtect(X4P(p->rva),p->size,PAGE_READWRITE,&old));X4P(p->rva+p->size-1)[0]^=1;
+        unsigned char foreign[16];memcpy(foreign,X4P(p->rva),p->size);CHECK(VirtualProtect(X4P(p->rva),p->size,PAGE_EXECUTE_READ,&old));retry(0);
+        world_position_restore();CHECK(p->owned&&!memcmp(foreign,X4P(p->rva),p->size)&&wp_patch_failures);
+        CHECK(VirtualProtect(X4P(p->rva),p->size,PAGE_READWRITE,&old));memcpy(X4P(p->rva),&p->patched,p->size);CHECK(VirtualProtect(X4P(p->rva),p->size,PAGE_EXECUTE_READ,&old));
         world_position_restore();CHECK(!wp_patch_mask(0));world_values_restore();
     }
     for(unsigned stop=1;stop<=4;stop++){configure_reset();stop_after=stop;CHECK(!world_position_configure_using(wp_pins_ok,wp_prepare,test_swap,test_repair));CHECK(wp_closing&&!wp_enabled&&!wp_patch_mask(0)&&!wp_patch_mask(1)&&!wp_patch_mask(2));world_values_restore();}
@@ -316,8 +316,8 @@ static void patch_tests(void){
         wp_restore_locked(test_swap,test_repair);CHECK(wp_patch_failures);
         inject_protect=inject_flush=persistent=0;wp_restore_locked(test_swap,test_repair);
         unsigned __int128 actual=0;MEMORY_BASIC_INFORMATION memory;
-        CHECK(read_local(image+p->rva,&actual,p->size)&&actual==p->original&&!p->owned&&!p->protection_pending&&!p->flush_pending);
-        CHECK(VirtualQuery(image+p->rva,&memory,sizeof(memory))&&memory.Protect==PAGE_EXECUTE_READ&&wp_patch_failures);
+        CHECK(read_local(X4P(p->rva),&actual,p->size)&&actual==p->original&&!p->owned&&!p->protection_pending&&!p->flush_pending);
+        CHECK(VirtualQuery(X4P(p->rva),&memory,sizeof(memory))&&memory.Protect==PAGE_EXECUTE_READ&&wp_patch_failures);
     }
     puts("position exact pins/owned CAS/readonly reattach/STOP install/32 cleanup-debt cases pass");
 }

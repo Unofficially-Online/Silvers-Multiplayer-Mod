@@ -123,22 +123,22 @@ static int rotation_read_at(uintptr_t base,size_t offset,void *out,size_t length
 static int rotation_identity_read_observed(rotation_identity *out,int menu,rotation_reject_trace *d) {
     rotation_identity s={0};uintptr_t vt=0,entry=0;unsigned matches=0,loading=0;
 #define RR_CHECK(condition,predicate,a,b) do {if(condition)return rotation_reject_pred(d,predicate,(uint64_t)(a),(uint64_t)(b));} while(0)
-    RR_CHECK(!rotation_observed_read(d,image+TABLE_RVA,&s.table,8),RP_TABLE_READ,0,0);
+    RR_CHECK(!rotation_observed_read(d,X4P(TABLE_RVA),&s.table,8),RP_TABLE_READ,0,0);
     RR_CHECK(!s.table,RP_TABLE_NULL,s.table,1);
-    RR_CHECK(!rotation_observed_read(d,image+ROTATION_CLIENT_GLOBAL,&s.client,8),RP_CLIENT_READ,0,0);
+    RR_CHECK(!rotation_observed_read(d,X4P(ROTATION_CLIENT_GLOBAL),&s.client,8),RP_CLIENT_READ,0,0);
     RR_CHECK(!s.client,RP_CLIENT_NULL,s.client,1);
     RR_CHECK(!rotation_read_at_observed(s.client,0,&vt,8,d),RP_CLIENT_TYPE_READ,0,0);
-    RR_CHECK(vt!=(uintptr_t)(image+ROTATION_CLIENT_VTABLE),RP_CLIENT_TYPE,vt,image+ROTATION_CLIENT_VTABLE);
+    RR_CHECK(vt!=(uintptr_t)(X4P(ROTATION_CLIENT_VTABLE)),RP_CLIENT_TYPE,vt,X4P(ROTATION_CLIENT_VTABLE));
     RR_CHECK(!rotation_read_at_observed(vt,8,&entry,8,d),RP_CLIENT_ENTRY_READ,0,0);
-    RR_CHECK(entry!=(uintptr_t)(image+0x122b360),RP_CLIENT_ENTRY,entry,image+0x122b360);
+    RR_CHECK(entry!=(uintptr_t)(X4P(0x122b360)),RP_CLIENT_ENTRY,entry,X4P(0x122b360));
     RR_CHECK(!rotation_read_at_observed(s.client,0x2a0,&s.module,8,d),RP_MODULE_READ,0,0);
     RR_CHECK(!s.module,RP_MODULE_NULL,s.module,1);
     RR_CHECK(!rotation_read_at_observed(s.module,0,&vt,8,d),RP_MODULE_TYPE_READ,0,0);
-    RR_CHECK(vt!=(uintptr_t)(image+(menu?ROTATION_MENU_VTABLE:ROTATION_EP1_VTABLE)),RP_MODULE_TYPE,vt,image+(menu?ROTATION_MENU_VTABLE:ROTATION_EP1_VTABLE));
+    RR_CHECK(vt!=(uintptr_t)(X4P((menu?ROTATION_MENU_VTABLE:ROTATION_EP1_VTABLE))),RP_MODULE_TYPE,vt,X4P((menu?ROTATION_MENU_VTABLE:ROTATION_EP1_VTABLE)));
     RR_CHECK(!rotation_read_at_observed(vt,8,&entry,8,d),RP_MODULE_ENTRY_READ,0,0);
-    RR_CHECK(entry!=(uintptr_t)(image+(menu?0xac4120:0xab1100)),RP_MODULE_ENTRY,entry,image+(menu?0xac4120:0xab1100));
+    RR_CHECK(entry!=(uintptr_t)(X4P((menu?0xac4120:0xab1100))),RP_MODULE_ENTRY,entry,X4P((menu?0xac4120:0xab1100)));
     RR_CHECK(!rotation_read_at_observed(s.module,0x70,&s.module_state,4,d),RP_MODULE_STATE_READ,0,0);
-    RR_CHECK(!rotation_observed_read(d,image+ROTATION_MANAGER_GLOBAL,&s.manager,8),RP_MANAGER_READ,0,0);
+    RR_CHECK(!rotation_observed_read(d,X4P(ROTATION_MANAGER_GLOBAL),&s.manager,8),RP_MANAGER_READ,0,0);
     RR_CHECK(!s.manager,RP_MANAGER_NULL,s.manager,1);
     RR_CHECK(!rotation_read_at_observed(s.table,0x130,&loading,4,d),RP_LOADING_READ,0,0);
     RR_CHECK(menu && loading,RP_LOADING,loading,0);
@@ -157,7 +157,7 @@ static int rotation_patch_owned_observed(const rotation_patch *p,rotation_reject
     unsigned __int128 actual;
     RR_CHECK(!p->owned,RP_PATCH_OWNED,p->rva,1);
     RR_CHECK(p->protection_pending || p->flush_pending,RP_PATCH_DEBT,p->protection_pending,p->flush_pending);
-    RR_CHECK(!rotation_observed_read(d,image+p->rva,&actual,16),RP_PATCH_READ,p->rva,16);
+    RR_CHECK(!rotation_observed_read(d,X4P(p->rva),&actual,16),RP_PATCH_READ,p->rva,16);
     RR_CHECK(actual!=p->patched,RP_PATCH_BYTES,p->rva,0);return 1;
 }
 static int rotation_patch_owned(const rotation_patch *p) {return rotation_patch_owned_observed(p,NULL);}
@@ -165,8 +165,8 @@ typedef BOOL (WINAPI *rotation_protect_fn)(LPVOID,SIZE_T,DWORD,PDWORD);
 typedef BOOL (WINAPI *rotation_flush_fn)(HANDLE,LPCVOID,SIZE_T);
 static int rotation_repair_with(rotation_patch *p,rotation_protect_fn protect,rotation_flush_fn flush) {
     DWORD ignored;
-    if(p->protection_pending && protect(image+p->rva,16,p->protection,&ignored)) p->protection_pending=0;
-    if(p->flush_pending && flush(GetCurrentProcess(),image+p->rva,16)) p->flush_pending=0;
+    if(p->protection_pending && protect(X4P(p->rva),16,p->protection,&ignored)) p->protection_pending=0;
+    if(p->flush_pending && flush(GetCurrentProcess(),X4P(p->rva),16)) p->flush_pending=0;
     return !p->protection_pending && !p->flush_pending;
 }
 /* Changes only the owned displacement. A protection/cache failure remains
@@ -176,11 +176,11 @@ static int rotation_repair_with(rotation_patch *p,rotation_protect_fn protect,ro
 static int rotation_exchange_with(rotation_patch *p,unsigned __int128 expected,unsigned __int128 desired,int *changed,
         rotation_protect_fn protect,rotation_flush_fn flush) {
     DWORD old=0;*changed=0;
-    if(!protect(image+p->rva,16,PAGE_EXECUTE_READWRITE,&old)) return 0;
+    if(!protect(X4P(p->rva),16,PAGE_EXECUTE_READWRITE,&old)) return 0;
     int protection_known=old==p->protection || (p->protection_pending && old==PAGE_EXECUTE_READWRITE);
     p->protection_pending=1;
     if(protection_known) {
-        unsigned __int128 actual=__sync_val_compare_and_swap((unsigned __int128*)(image+p->rva),expected,desired);
+        unsigned __int128 actual=__sync_val_compare_and_swap((unsigned __int128*)(X4P(p->rva)),expected,desired);
         *changed=actual==expected;
     }
     p->flush_pending=1;
@@ -193,25 +193,25 @@ static int rotation_exchange(rotation_patch *p,unsigned __int128 expected,unsign
 static int rotation_code_pins(void) {
     /* A full exact executable check plus root spans actually enclosing the
        proposed sites/callers and the Windows-specific owner layout. */
-    return hash_ok(image+0xab1100,2703,"af165a1bad6b94f81c519f9968e3b75750da41baaf1a24ec6d245e00aed8a7c2") &&
-        hash_ok(image+ROTATION_LOAD_TARGET,9772,"38df90e5d9385e30279abbccfdb9f12f4789fe61cc2bed4632dc007cc2f54f9c") &&
-        hash_ok(image+0x9ec1d0,4114,"c816ee2042e118c907dcdbb2f40fd74e43d648139eb02f59f0e12669c9c01afd") &&
-        hash_ok(image+0x122b360,3153,"e764663920e9cf186717d15f20dff1945ae65239cb04316318aca035b65f1083") &&
-        hash_ok(image+0xef4400,1457,"52bb5fc3c7a2df65acc46fa7c14b0b3d8c20515ccca98cdd97aff11c88cc9130") &&
-        hash_ok(image+0xe86bb0,4416,"f9058c5168d815dbde0ae41dc46a62c378907fdd513a8f7c5cee58c711923ba0") &&
-        hash_ok(image+0x47f730,320,"5b3553532f6688a3d0b37d6c966693463956bc50f1ac1fa8dfb9d38ad115a311") &&
-        hash_ok(image+0x47f870,135,"b1f008ddab998f585c74afe8b5fb827a698653070cb418cf4cf3fc2cf83e92bc") &&
-        hash_ok(image+0x47f8f7,16,"7a34a7e08b5a8ee43883cf839d8a8f77fad778047cd9d825c296134a25bbca7f") &&
-        hash_ok(image+ROTATION_TAIL_TARGET,555,"d47d33dc9251df096f60846c4ec43f75e1718d3233b1335d3c37f893efec251b") &&
-        hash_ok(image+0x129150,143,"8d3b1f01b1534ccdc1cae5eb1802ebbb081232ffd4a0a9e650e31bc682e44f03") &&
-        hash_ok(image+ROTATION_LOAD_WORD,16,"775dac6b2cc7a6183461c5669591fc1eeecb8817740665f72008c2bb791cf935") &&
-        hash_ok(image+ROTATION_TAIL_WORD,16,"21140e50b0bd5d7131eb578e7dfb1d42396da3330a2fce603f0620418a75e7ba");
+    return hash_ok(X4P(0xab1100),2703,"af165a1bad6b94f81c519f9968e3b75750da41baaf1a24ec6d245e00aed8a7c2") &&
+        hash_ok(X4P(ROTATION_LOAD_TARGET),9772,"38df90e5d9385e30279abbccfdb9f12f4789fe61cc2bed4632dc007cc2f54f9c") &&
+        hash_ok(X4P(0x9ec1d0),4114,"c816ee2042e118c907dcdbb2f40fd74e43d648139eb02f59f0e12669c9c01afd") &&
+        hash_ok(X4P(0x122b360),3153,"e764663920e9cf186717d15f20dff1945ae65239cb04316318aca035b65f1083") &&
+        hash_ok(X4P(0xef4400),1457,"52bb5fc3c7a2df65acc46fa7c14b0b3d8c20515ccca98cdd97aff11c88cc9130") &&
+        hash_ok(X4P(0xe86bb0),4416,"f9058c5168d815dbde0ae41dc46a62c378907fdd513a8f7c5cee58c711923ba0") &&
+        hash_ok(X4P(0x47f730),320,"5b3553532f6688a3d0b37d6c966693463956bc50f1ac1fa8dfb9d38ad115a311") &&
+        hash_ok(X4P(0x47f870),135,"b1f008ddab998f585c74afe8b5fb827a698653070cb418cf4cf3fc2cf83e92bc") &&
+        hash_ok(X4P(0x47f8f7),16,"7a34a7e08b5a8ee43883cf839d8a8f77fad778047cd9d825c296134a25bbca7f") &&
+        hash_ok(X4P(ROTATION_TAIL_TARGET),555,"d47d33dc9251df096f60846c4ec43f75e1718d3233b1335d3c37f893efec251b") &&
+        hash_ok(X4P(0x129150),143,"8d3b1f01b1534ccdc1cae5eb1802ebbb081232ffd4a0a9e650e31bc682e44f03") &&
+        hash_ok(X4P(ROTATION_LOAD_WORD),16,"775dac6b2cc7a6183461c5669591fc1eeecb8817740665f72008c2bb791cf935") &&
+        hash_ok(X4P(ROTATION_TAIL_WORD),16,"21140e50b0bd5d7131eb578e7dfb1d42396da3330a2fce603f0620418a75e7ba");
 }
 static int rotation_prepare_patch(rotation_patch *p) {
-    MEMORY_BASIC_INFORMATION mbi;intptr_t relative=(intptr_t)(thunk+p->thunk_offset)-(intptr_t)(image+p->rva+p->displacement+4);
+    MEMORY_BASIC_INFORMATION mbi;intptr_t relative=(intptr_t)(thunk+p->thunk_offset)-(intptr_t)(X4P(p->rva)+p->displacement+4);
     if(p->owned || p->protection_pending || p->flush_pending || relative<INT32_MIN || relative>INT32_MAX || p->displacement>12 ||
-       !VirtualQuery(image+p->rva,&mbi,sizeof(mbi)) || mbi.State!=MEM_COMMIT || mbi.Protect!=PAGE_EXECUTE_READ ||
-       !read_local(image+p->rva,&p->original,16)) return 0;
+       !VirtualQuery(X4P(p->rva),&mbi,sizeof(mbi)) || mbi.State!=MEM_COMMIT || mbi.Protect!=PAGE_EXECUTE_READ ||
+       !read_local(X4P(p->rva),&p->original,16)) return 0;
     p->protection=mbi.Protect;p->patched=p->original;int32_t d=(int32_t)relative;
     memcpy((unsigned char*)&p->patched+p->displacement,&d,4);return 1;
 }
@@ -248,8 +248,8 @@ static int rotation_native_restored(void) {
     if(rotation_restore_error || rotation_patches[0].owned || rotation_patches[1].owned) return 0;
     for(unsigned i=0;i<2;i++) {
         unsigned __int128 actual;MEMORY_BASIC_INFORMATION m;
-        if(!read_local(image+rotation_patches[i].rva,&actual,16) || actual!=rotation_patches[i].original ||
-           !VirtualQuery(image+rotation_patches[i].rva,&m,sizeof(m)) || m.Protect!=rotation_patches[i].protection) return 0;
+        if(!read_local(X4P(rotation_patches[i].rva),&actual,16) || actual!=rotation_patches[i].original ||
+           !VirtualQuery(X4P(rotation_patches[i].rva),&m,sizeof(m)) || m.Protect!=rotation_patches[i].protection) return 0;
     }
     return 1;
 }
@@ -309,9 +309,9 @@ static int rotation_reattach_locked(void) {
     if(rotation_stop || rotation_failure || rotation_restore_error ||
        rotation_phase<ROTATION_WAITING || rotation_phase>ROTATION_RETURNED ||
        !rotation_boot_read(&now) || !rotation_boot_same(&now,&rotation_boot) ||
-       !read_local(image+TABLE_RVA,&table,8) || table!=rotation_menu.table ||
-       !read_local(image+ROTATION_CLIENT_GLOBAL,&client,8) || client!=rotation_menu.client ||
-       !rotation_read_at(client,0,&vt,8) || vt!=(uintptr_t)(image+ROTATION_CLIENT_VTABLE)) return 0;
+       !read_local(X4P(TABLE_RVA),&table,8) || table!=rotation_menu.table ||
+       !read_local(X4P(ROTATION_CLIENT_GLOBAL),&client,8) || client!=rotation_menu.client ||
+       !rotation_read_at(client,0,&vt,8) || vt!=(uintptr_t)(X4P(ROTATION_CLIENT_VTABLE))) return 0;
     for(unsigned i=0;i<17;i++) {
         if(!rotation_read_at(table,i*8,&entry,8)) return 0;
         if(entry==client) {if(i!=rotation_menu.slot) return 0;++matches;}
@@ -319,7 +319,7 @@ static int rotation_reattach_locked(void) {
     if(matches!=1 || !thunk_slot_ready(ROTATION_LOAD_THUNK) || !thunk_slot_ready(ROTATION_TAIL_THUNK)) return 0;
     for(unsigned i=0;i<2;i++) {
         MEMORY_BASIC_INFORMATION m;rotation_patch *p=&rotation_patches[i];
-        if(!rotation_patch_owned(p) || !VirtualQuery(image+p->rva,&m,sizeof(m)) ||
+        if(!rotation_patch_owned(p) || !VirtualQuery(X4P(p->rva),&m,sizeof(m)) ||
            m.State!=MEM_COMMIT || m.Protect!=p->protection) return 0;
     }
     return 1;
@@ -387,8 +387,8 @@ static int rotation_load_enter(uintptr_t caller,uintptr_t self) {
     AcquireSRWLockExclusive(&rotation_lock);rotation_identity now;int ok=0;
     ++rotation_load_calls;++rotation_load_open;
     if(!rotation_configured || rotation_is_stopped(NULL) || rotation_phase!=ROTATION_WAITING ||
-       rotation_load_calls!=1 || rotation_load_open!=1 || caller!=(uintptr_t)(image+ROTATION_LOAD_SITE+5) ||
-       self!=(uintptr_t)(image+ROTATION_GAME_THIS) || (boot_phase!=1 && boot_phase!=2) ||
+       rotation_load_calls!=1 || rotation_load_open!=1 || caller!=(uintptr_t)(X4P(ROTATION_LOAD_SITE)+5) ||
+       self!=(uintptr_t)(X4P(ROTATION_GAME_THIS)) || (boot_phase!=1 && boot_phase!=2) ||
        !rotation_identity_read(&now,0) || !rotation_same_host(&rotation_menu,&now,0) ||
        !rotation_patch_owned(&rotation_patches[0]) || !rotation_patch_owned(&rotation_patches[1])) goto done;
     rotation_loaded=now;rotation_entry_manager=now.manager;rotation_loaded.manager=0;
@@ -418,7 +418,7 @@ static void rotation_load_leave(uintptr_t result,int normal) {
     ReleaseSRWLockExclusive(&rotation_lock);
 }
 static uintptr_t rotation_load_run(uintptr_t a,uintptr_t b,uintptr_t c,uintptr_t d,uintptr_t e) {
-    rotation_load_fn original=(rotation_load_fn)(image+ROTATION_LOAD_TARGET);uintptr_t result=0;
+    rotation_load_fn original=(rotation_load_fn)(X4P(ROTATION_LOAD_TARGET));uintptr_t result=0;
     rotation_load_enter((uintptr_t)__builtin_return_address(0),a);
     __try {result=original(a,b,c,d,e);} __finally {rotation_load_leave(result,!AbnormalTermination());}
     return result; /* Full opaque RAX, even though the native caller tests AL. */
@@ -465,11 +465,11 @@ static int rotation_guard_locked(rotation_call *c,struct x4rx_guard *out) {
     RR_CHECK(flag!=1,RP_MANAGER_FLAG,flag,1);
     RR_CHECK(!rotation_read_at_observed(now.manager,0x40,&readers,4,d),RP_READERS_READ,0,0);
     RR_CHECK(readers,RP_READERS,readers,0);
-    RR_CHECK(!rotation_observed_read(d,image+ROTATION_APP_FLAGS_RVA,&app,4),RP_APP_READ,0,0);
+    RR_CHECK(!rotation_observed_read(d,X4P(ROTATION_APP_FLAGS_RVA),&app,4),RP_APP_READ,0,0);
     RR_CHECK(!(app&4),RP_APP,app,4);
-    RR_CHECK(!rotation_observed_read(d,image+(c->role?0x2f4b6f4:0x38f4ee4),&selector,4),RP_SELECTOR_READ,0,0);
+    RR_CHECK(!rotation_observed_read(d,X4P((c->role?0x2f4b6f4:0x38f4ee4)),&selector,4),RP_SELECTOR_READ,0,0);
     RR_CHECK(selector>1,RP_SELECTOR,selector,1);
-    RR_CHECK(!rotation_observed_read(d,image+(c->role?0x38f4ee4:0x2f4b6f4),&other,4),RP_OTHER_READ,0,0);
+    RR_CHECK(!rotation_observed_read(d,X4P((c->role?0x38f4ee4:0x2f4b6f4)),&other,4),RP_OTHER_READ,0,0);
     RR_CHECK(other!=1-selector,RP_OTHER,other,1-selector);
     if(!rotation_patch_owned_observed(&rotation_patches[0],d) || !rotation_patch_owned_observed(&rotation_patches[1],d))return 0;
     if(!rotation_loaded.manager) {rotation_loaded.manager=now.manager;rotation_phase=ROTATION_IMPORTED;}
@@ -499,7 +499,7 @@ static int rotation_evaluate(void *unused,const struct x4rx_input *input,uint32_
 }
 static void rotation_call_original(void *context) {
     rotation_call *c=(rotation_call*)context;
-    c->result=((rotation_tail_fn)(image+ROTATION_TAIL_TARGET))(c->basis,c->xml);
+    c->result=((rotation_tail_fn)(X4P(ROTATION_TAIL_TARGET)))(c->basis,c->xml);
 }
 static int rotation_writable(uintptr_t address,size_t bytes) {
     if(!address || bytes>UINTPTR_MAX-address) return 0;uintptr_t end=address+bytes;
@@ -641,12 +641,12 @@ static __attribute__((noinline)) uintptr_t rotation_tail_observed(rotation_call 
 }
 static uintptr_t rotation_tail_run(void *basis,void *xml,void *agent,void *movement) {
     uintptr_t caller=(uintptr_t)__builtin_return_address(0);
-    rotation_tail_fn original=(rotation_tail_fn)(image+ROTATION_TAIL_TARGET);
-    if(caller!=(uintptr_t)(image+0xe86d18) && caller!=(uintptr_t)(image+0xe87101)) {
+    rotation_tail_fn original=(rotation_tail_fn)(X4P(ROTATION_TAIL_TARGET));
+    if(caller!=(uintptr_t)(X4P(0xe86d18)) && caller!=(uintptr_t)(X4P(0xe87101))) {
         InterlockedIncrement64((volatile LONG64*)&rotation_foreign);return original(basis,xml);
     }
     rotation_call c={0};c.basis=basis;c.xml=xml;c.agent=agent;c.movement=movement;c.class_id=2;
-    c.role=caller==(uintptr_t)(image+0xe87101);if((uintptr_t)basis>=16)c.bank=(uintptr_t)basis-16;
+    c.role=caller==(uintptr_t)(X4P(0xe87101));if((uintptr_t)basis>=16)c.bank=(uintptr_t)basis-16;
     return InterlockedCompareExchange(&rotation_reject_mode,0,0)==1?rotation_tail_observed(&c):rotation_tail_selected(&c);
 }
 #undef RR_CHECK

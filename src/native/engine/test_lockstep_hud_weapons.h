@@ -28,7 +28,7 @@ static void test_hud_weapons(void) {
     memset((void*)hudw_answered,0,sizeof(hudw_answered));memset((void*)hudw_slots,0,sizeof(hudw_slots));
     /* the controllers: the gate's lease, X4's player class, the missiles' basic one */
     memset(controllers,0,sizeof(controllers));
-    {unsigned char *v[3]={image+PFIRE_MINDLESS_VTABLE,image+HUDW_PLAYER_VTABLE,image+0x2b7fcc0u};
+    {unsigned char *v[3]={X4P(PFIRE_MINDLESS_VTABLE),X4P(HUDW_PLAYER_VTABLE),X4P(0x2b7fcc0u)};
      for(unsigned i=0;i<3;i++) memcpy(controllers[i],&v[i],8);}
     #define THUDW_PUT(at,value) do {const void *const v_=(value);memcpy((at),&v_,8);} while(0)
     #define THUDW_ID(w,id) do {const uint64_t i_=(id);memcpy((w)+HUDW_ID,&i_,8);} while(0)
@@ -138,7 +138,7 @@ static void test_hud_weapons(void) {
 static void test_hud_weapons_image(const char *path) {
     FILE *f=fopen(path,"rb");assert(f);IMAGE_DOS_HEADER dos;IMAGE_NT_HEADERS64 nt;IMAGE_SECTION_HEADER sections[32];
     assert(fread(&dos,1,sizeof(dos),f)==sizeof(dos) && dos.e_magic==IMAGE_DOS_SIGNATURE && !fseek(f,dos.e_lfanew,SEEK_SET));
-    assert(fread(&nt,1,sizeof(nt),f)==sizeof(nt) && nt.FileHeader.TimeDateStamp==0x6a1eaded && nt.FileHeader.NumberOfSections<=32);
+    assert(fread(&nt,1,sizeof(nt),f)==sizeof(nt) && x4_select_timestamp(nt.FileHeader.TimeDateStamp) && nt.FileHeader.NumberOfSections<=32);
     unsigned count=nt.FileHeader.NumberOfSections;
     assert(fread(sections,sizeof(*sections),count,f)==count);
     static unsigned char bytes[0x100];
@@ -147,7 +147,7 @@ static void test_hud_weapons_image(const char *path) {
     /* each site: E8 to its test, rcx = rbx (the weapon) set before it (mov rcx, rbx within the 16 bytes before) */
     for(unsigned i=0;i<HUDW_SITES;i++) {
         assert(test_pnat_file_bytes(f,sections,count,hudw_sites[i].rva-16u,21u,bytes));
-        int32_t r;memcpy(&r,bytes+17,4);assert(bytes[16]==0xe8 && hudw_sites[i].rva+5u+(unsigned)r==hudw_sites[i].target);
+        int32_t r;memcpy(&r,bytes+17,4);assert(bytes[16]==0xe8 && X4REL(hudw_sites[i].rva+5u,r)==hudw_sites[i].target);
         int found=0;static const unsigned char mov[3]={0x48,0x8b,0xcb};
         for(unsigned at=0;at+3<=16;at++) if(!memcmp(bytes+at,mov,3)) found=1;
         assert(found);
@@ -163,19 +163,19 @@ static void test_hud_weapons_image(const char *path) {
     /* the classes (vtable slot 3, of class?): PlayerShootController 6 or 1; the bomb launcher's 5 or 1; Mindless 3 or 1 */
     {uint64_t entry;
      assert(test_pnat_file_bytes(f,sections,count,HUDW_PLAYER_VTABLE+0x18u,8u,bytes));memcpy(&entry,bytes,8);
-     assert(entry-nt.OptionalHeader.ImageBase==0x7e5a30u);
+     assert(entry-nt.OptionalHeader.ImageBase==x4_rva(0x7e5a30u));
      assert(test_pnat_file_bytes(f,sections,count,0x7e5a30u,0x10u,bytes));
      assert(bytes[0]==0x83 && bytes[1]==0xfa && bytes[2]==6 && bytes[5]==0x83 && bytes[6]==0xfa && bytes[7]==1);
      assert(test_pnat_file_bytes(f,sections,count,PFIRE_MINDLESS_VTABLE+0x18u,8u,bytes));memcpy(&entry,bytes,8);
-     assert(entry-nt.OptionalHeader.ImageBase==0x6a1570u);
+     assert(entry-nt.OptionalHeader.ImageBase==x4_rva(0x6a1570u));
      assert(test_pnat_file_bytes(f,sections,count,0x6a1570u,0x0cu,bytes));
      uint32_t mask;memcpy(&mask,bytes+4,4);assert(bytes[0]==0x8d && bytes[2]==0xff && bytes[3]==0xa9 && mask==0xfffffffdu);   /* (c-1)&~2: 1 or 3 */
      assert(test_pnat_file_bytes(f,sections,count,0x2b7d2c8u+0x18u,8u,bytes));memcpy(&entry,bytes,8);
-     assert(entry-nt.OptionalHeader.ImageBase==0x3882d0u);
+     assert(entry-nt.OptionalHeader.ImageBase==x4_rva(0x3882d0u));
      assert(test_pnat_file_bytes(f,sections,count,0x3882d0u,0x0cu,bytes));memcpy(&mask,bytes+4,4);assert(mask==0xfffffffbu);}  /* 1 or 5 */
     /* GetWeaponDetails3's ship: [g_Universe] +0x230, its +0x70 parents, class 0x75 through +0x11e8 */
     assert(test_pnat_file_bytes(f,sections,count,0xb087c4u,0x5du,bytes));
-    {int32_t r;memcpy(&r,bytes+3,4);assert(bytes[0]==0x48 && bytes[1]==0x8b && bytes[2]==0x05 && 0xb087cbu+(unsigned)r==HUDW_UNIVERSE);
+    {int32_t r;memcpy(&r,bytes+3,4);assert(bytes[0]==0x48 && bytes[1]==0x8b && bytes[2]==0x05 && X4REL(0xb087cbu,r)==HUDW_UNIVERSE);
      uint32_t v;memcpy(&v,bytes+0x16,4);assert(bytes[0x14]==0x48 && bytes[0x15]==0x05 && v==HUDW_PLAYER);
      assert(bytes[0x2f]==0x48 && bytes[0x30]==0x8b && bytes[0x31]==0x5b && bytes[0x32]==HUDW_PARENT);
      memcpy(&v,bytes+0x40,4);assert(bytes[0x3f]==0xba && v==HUDW_SHIP_CLASS);

@@ -41,10 +41,10 @@ static void rng_dependencies(unsigned composition){
     world_find_failures=world_find_dropped=world_find_open=world_find_restore_open=world_find_anchor_pending=world_find_anchor_errors=0;
     world_wait_anchor_observer=world_find_wait_anchor;world_wait_rng_foreign_active=world_find_conflict;world_values_candidate_call=world_find_call;
     world_find_shape=WORLD_FIND_SHAPE;world_action_current->before.program_hash=WORLD_FIND_SHAPE;
-    *(void**)(context+0x148)=order;*(void**)order=image+0x2c69060;*(uint64_t*)(order+8)=0x40001;*(unsigned*)(order+0x20)=1;*(void**)(order+0x50)=context;
-    *(void**)(image+0x6cf1750)=order_registry;*(void**)(order_registry+0x58)=order_bank;*(void**)order_bank=order;
+    *(void**)(context+0x148)=order;*(void**)order=X4P(0x2c69060);*(uint64_t*)(order+8)=0x40001;*(unsigned*)(order+0x20)=1;*(void**)(order+0x50)=context;
+    *(void**)(X4P(0x6cf1750))=order_registry;*(void**)(order_registry+0x58)=order_bank;*(void**)order_bank=order;
     *(unsigned*)(order_bank+0x18)=1;*(unsigned*)(order_bank+0x1c)=0x10000;
-    *(void**)(image+0x31c2de8)=import_node;*(uint64_t*)(import_node+0x20)=0x3cdb;*(uint64_t*)(import_node+0x28)=0x40001;
+    *(void**)(X4P(0x31c2de8))=import_node;*(uint64_t*)(import_node+0x20)=0x3cdb;*(uint64_t*)(import_node+0x28)=0x40001;
     CHECK(world_find_identity_stable(read_local,(uintptr_t)context,(uintptr_t)exec_state,&world_find_anchor));
     world_find_anchor_ready=1;world_find_anchor_event=&world_wait_events[0];memset(world_wait_events,0,sizeof(world_wait_events));world_wait_events[0].complete=1;
     world_find_reserved=world_find_used=1;memset(world_find_events,0,sizeof(world_find_events));world_find_events[0].complete=1;
@@ -61,7 +61,7 @@ static void rng_reset(unsigned composition){
     wpr_test_mode=wpr_store_calls=wpr_pin_calls=wpr_real=wpr_stop_read=wpr_nested_depth=0;world_find_current=NULL;
     unsigned short control=0x27f;__asm__ volatile("fldcw %0"::"m"(control));
     *(unsigned*)(node+0x70)=0;*(unsigned*)(node+0x80)=0;memset(output,0,16);
-    *(unsigned*)(image+0x38edec0)=1;*(unsigned*)(image+0x2f3f220)=2;
+    *(unsigned*)(X4P(0x38edec0))=1;*(unsigned*)(X4P(0x2f3f220))=2;
     rng_dependencies(composition);wpr_composition=composition;CHECK(wpr_key(wpr_digest,&wpr_seed));
     strcpy(wpr_manifest,composition==1?wpr_wire1:wpr_wire2);wpr_bind();wp_bind();
     wp_rng_begin=wpr_begin;wp_rng_sample=wpr_sample;wp_rng_finish=wpr_finish;world_find_extra_conflict=wpr_conflict;
@@ -69,7 +69,7 @@ static void rng_reset(unsigned composition){
 static uintptr_t rng_nested_original(void *a,void *b,void *c,void *d){
     (void)a;(void)c;(void)d;
     if(wpr_nested_depth==1&&wpr_test_mode==14){++wpr_nested_depth;world_action_current=wpr_nested_parent;
-        CHECK(wp_outer_observe(rng_nested_original,node+0x28,b,exec_state+0x38,NULL,(uintptr_t)(image+0xbe0bd1),rng_reader,rng_test_tls)==(uintptr_t)b);
+        CHECK(wp_outer_observe(rng_nested_original,node+0x28,b,exec_state+0x38,NULL,(uintptr_t)(X4P(0xbe0bd1)),rng_reader,rng_test_tls)==(uintptr_t)b);
         world_action_current=NULL;}
     return(uintptr_t)b;
 }
@@ -80,11 +80,11 @@ static float rng_sample_native(void *rng,float span,unsigned distribution,unsign
     *(uint64_t*)rng=step(*(uint64_t*)rng);volatile float low=(float)(uint32_t)*(uint64_t*)rng,unit=low*from_bits(0x2f800000);float result=unit*span;
     if(wpr_test_mode==3)world_position_rng_restore();
     if(wpr_test_mode==4)++*(uint64_t*)(order+8);
-    if(wpr_test_mode==5)++*(unsigned*)(image+0x2f3f220);
+    if(wpr_test_mode==5)++*(unsigned*)(X4P(0x2f3f220));
     if(wpr_test_mode==6)throw_test();
     if(wpr_test_mode==13||wpr_test_mode==14){
         wpr_nested_parent=world_action_current;wpr_nested_depth=1;if(wpr_test_mode==14)world_action_current=NULL;
-        CHECK(wp_outer_observe(rng_nested_original,node+0x28,output,exec_state+0x38,NULL,(uintptr_t)(image+0xbe0bd1),rng_reader,rng_test_tls)==(uintptr_t)output);
+        CHECK(wp_outer_observe(rng_nested_original,node+0x28,output,exec_state+0x38,NULL,(uintptr_t)(X4P(0xbe0bd1)),rng_reader,rng_test_tls)==(uintptr_t)output);
         world_action_current=wpr_nested_parent;
     }
     if(wpr_test_mode==15)wp_rng_finish=NULL;
@@ -95,23 +95,23 @@ static float rng_sample_native(void *rng,float span,unsigned distribution,unsign
 static float rng_radius_native(void *range,void *frame,void *optional){
     ++native_calls[2];CHECK(range==node+0x90&&frame==exec_state+0x38&&!optional);
     if(wpr_test_mode==21)return from_bits(0x46c881ce);
-    if(wpr_real)return ((wp_radius_fn)(image+0xc59b00))(range,frame,optional);
+    if(wpr_real)return ((wp_radius_fn)(X4P(0xc59b00)))(range,frame,optional);
     __declspec(align(16)) unsigned char raw[0x190]={0};unsigned char *t=raw+8;
-    *(uintptr_t*)t=(uintptr_t)(image+0xc59951);*(unsigned*)(t+0x38)=5;*(unsigned*)(t+0x40)=0x47435000;
+    *(uintptr_t*)t=(uintptr_t)(X4P(0xc59951));*(unsigned*)(t+0x38)=5;*(unsigned*)(t+0x40)=0x47435000;
     *(unsigned*)(t+0x78)=5;*(unsigned*)(t+0x80)=0x47435000;
-    *(uintptr_t*)(t+0x140)=(uintptr_t)(image+0xc59b2f);*(uintptr_t*)(t+0x148)=(uintptr_t)range;*(uintptr_t*)(t+0x150)=(uintptr_t)frame;
+    *(uintptr_t*)(t+0x140)=(uintptr_t)(X4P(0xc59b2f));*(uintptr_t*)(t+0x148)=(uintptr_t)range;*(uintptr_t*)(t+0x150)=(uintptr_t)frame;
     if(wpr_test_mode==7)t[0x80]^=1;if(wpr_test_mode==8)t[0x178]=1;
-    float result=wp_sampler_observe(rng_sample_native,tls+0x318,from_bits(0x47435000),1,1,(uintptr_t)t,(uintptr_t)(image+0xc59951));
-    if(wpr_test_mode==22)result=wp_sampler_observe(rng_sample_native,tls+0x318,from_bits(0x47435000),1,1,(uintptr_t)t,(uintptr_t)(image+0xc59951));
+    float result=wp_sampler_observe(rng_sample_native,tls+0x318,from_bits(0x47435000),1,1,(uintptr_t)t,(uintptr_t)(X4P(0xc59951)));
+    if(wpr_test_mode==22)result=wp_sampler_observe(rng_sample_native,tls+0x318,from_bits(0x47435000),1,1,(uintptr_t)t,(uintptr_t)(X4P(0xc59951)));
     return result;
 }
 static uintptr_t rng_outer_native(void *a,void *b,void *c,void *d){
     ++native_calls[0];CHECK(a==node+0x28&&b==output&&c==exec_state+0x38&&!d);memset(output,0,16);
-    float radius=wp_radius_observe(rng_radius_native,node+0x90,c,NULL,(uintptr_t)(image+0xc6fb6f),0,0);
+    float radius=wp_radius_observe(rng_radius_native,node+0x90,c,NULL,(uintptr_t)(X4P(0xc6fb6f)),0,0);
     if(radius>0){if(wpr_test_mode!=23)*(uint64_t*)(tls+0x318)=step(step(*(uint64_t*)(tls+0x318)));if(wpr_test_mode==24)*(uint64_t*)(tls+0x318)=step(*(uint64_t*)(tls+0x318));memset(output,0x31,16);}
     if(wpr_test_mode==9)throw_test();return(uintptr_t)b;
 }
-static void rng_call(void){CHECK(wp_outer_observe(rng_outer_native,node+0x28,output,exec_state+0x38,NULL,(uintptr_t)(image+0xbe0bd1),rng_reader,rng_test_tls)==(uintptr_t)output);}
+static void rng_call(void){CHECK(wp_outer_observe(rng_outer_native,node+0x28,output,exec_state+0x38,NULL,(uintptr_t)(X4P(0xbe0bd1)),rng_reader,rng_test_tls)==(uintptr_t)output);}
 static void rng_export(const char *path){
     if(!path)return;FILE *out=fopen(path,"wb");CHECK(out);char row[2048];
     /* Parent/Find/Wait metadata are declared owned fixtures. These are actual
@@ -183,19 +183,19 @@ static void rng_config_tests(void){
 }
 static void rng_real_frames(void){
     thunk=make_thunk();CHECK(thunk&&thunk_page_rx(thunk));DWORD old;
-    CHECK(VirtualProtect(image+0xc58000,0x2000,PAGE_READWRITE,&old));CHECK(VirtualProtect(image+WP_SAMPLER,0x1000,PAGE_READWRITE,&old));
+    CHECK(VirtualProtect(X4P(0xc58000),0x2000,PAGE_READWRITE,&old));CHECK(VirtualProtect(X4P(WP_SAMPLER),0x1000,PAGE_READWRITE,&old));
     size_t size=(size_t)(wpr_test_frame_end-wpr_test_range);CHECK(size<0x1000&&wpr_test_radius-wpr_test_range==0xd60);
-    memcpy(image+0xc58da0,wpr_test_range,size);*(void**)(image+0xc58da0+(wpr_test_rng-wpr_test_range))=tls+0x318;
-    *(void**)(image+0xc58da0+(wpr_test_result_sink-wpr_test_range))=&wpr_actual_scratch;*(int32_t*)(image+0xc5994d)=WP_SAMPLER-0xc59951;
-    const unsigned char prefix[]={0x48,0x89,0x6c,0x24,0x10};memcpy(image+WP_SAMPLER,prefix,5);thunk_absolute_jump(image+WP_SAMPLER+5,(void*)rng_sample_native);
+    memcpy(X4P(0xc58da0),wpr_test_range,size);*(void**)(X4P(0xc58da0)+(wpr_test_rng-wpr_test_range))=tls+0x318;
+    *(void**)(X4P(0xc58da0)+(wpr_test_result_sink-wpr_test_range))=&wpr_actual_scratch;*(int32_t*)(X4P(0xc5994d))=WP_SAMPLER-0xc59951;
+    const unsigned char prefix[]={0x48,0x89,0x6c,0x24,0x10};memcpy(X4P(WP_SAMPLER),prefix,5);thunk_absolute_jump(X4P(WP_SAMPLER)+5,(void*)rng_sample_native);
     RUNTIME_FUNCTION functions[2];unsigned char *starts[]={wpr_test_range,wpr_test_radius};unsigned rvas[]={0xc58da0,0xc59b00};
     for(unsigned i=0;i<2;i++){DWORD64 base=0;PRUNTIME_FUNCTION f=RtlLookupFunctionEntry((DWORD64)starts[i],&base,NULL);CHECK(f);
         unsigned char *u=(unsigned char*)(base+f->UnwindData);CHECK((u[0]&0xf8)==0&&u[2]<24);unsigned n=4+((u[2]+1)&~1u)*2;
-        memcpy(image+0x81000+i*64,u,n);functions[i]=(RUNTIME_FUNCTION){rvas[i],rvas[i]+f->EndAddress-f->BeginAddress,0x81000+i*64};}
+        memcpy(X4P(0x81000)+i*64,u,n);functions[i]=(RUNTIME_FUNCTION){rvas[i],rvas[i]+f->EndAddress-f->BeginAddress,0x81000+i*64};}
     CHECK(RtlAddFunctionTable(functions,2,(DWORD64)image));
-    CHECK(VirtualProtect(image+0xc58000,0x2000,PAGE_EXECUTE_READ,&old));CHECK(VirtualProtect(image+WP_SAMPLER,0x1000,PAGE_EXECUTE_READ,&old));
-    wp_patch *p=&wp_patches[3];p->owned=p->protection_pending=p->flush_pending=0;p->original=0;memcpy(&p->original,image+WP_SAMPLER,8);p->patched=p->original;
-    unsigned char *bytes=(void*)&p->patched;bytes[0]=0xe9;*(int32_t*)(bytes+1)=(int32_t)((thunk+3936)-(image+WP_SAMPLER+5));
+    CHECK(VirtualProtect(X4P(0xc58000),0x2000,PAGE_EXECUTE_READ,&old));CHECK(VirtualProtect(X4P(WP_SAMPLER),0x1000,PAGE_EXECUTE_READ,&old));
+    wp_patch *p=&wp_patches[3];p->owned=p->protection_pending=p->flush_pending=0;p->original=0;memcpy(&p->original,X4P(WP_SAMPLER),8);p->patched=p->original;
+    unsigned char *bytes=(void*)&p->patched;bytes[0]=0xe9;*(int32_t*)(bytes+1)=(int32_t)((thunk+3936)-(X4P(WP_SAMPLER)+5));
     CHECK(wp_swap(3,p->original,p->patched).ok);p->owned=1;
     for(unsigned scenario=0;scenario<4;scenario++){
         rng_reset(2);wpr_real=1;wpr_test_mode=scenario==1?2:scenario==2?9:0;if(scenario==3)wpr_enabled=0;
@@ -209,7 +209,8 @@ static void rng_real_frames(void){
     puts("Position RNG actual sampler wrapper/thunk/incoming T+78/T+178 normal, disabled and foreign-SEH paths PASS");
 }
 int main(int argc,char **argv){
-    CHECK(argc==2||argc==3);load_image(argv[1]);*(void**)(image+0x2c69060)=image+0x1075cb0;*(void**)(image+0x2c69068)=image+0xb3d60;
+    if(argc>=2) x4_select_file(argv[1]);   /* the build of the image the native checks read (lockstep_builds.h) */
+    CHECK(argc==2||argc==3);load_image(argv[1]);*(void**)(X4P(0x2c69060))=X4P(0x1075cb0);*(void**)(X4P(0x2c69068))=X4P(0xb3d60);
     CHECK(wpr_pins());world_identities=calloc(WORLD_IDENTITY_CAPACITY,sizeof(*world_identities));CHECK(world_identities&&world_identity_record(0x100,0x9d3a4));
     for(unsigned composition=1;composition<=2;composition++){
         rng_reset(composition);rng_call();wpr_event *e=&wpr_events[0];

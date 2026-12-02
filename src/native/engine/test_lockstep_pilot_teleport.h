@@ -52,7 +52,7 @@ static void test_ptele_connect(void *component,const void *filter,void *target,v
     memset((unsigned char*)component+0x70,0,8);test_ptele_bucket[1]=test_ptele_bucket[0];
 }
 static void test_ptele_dispatch(void *self,void *target,void *room,void *place,unsigned char control,unsigned char posted,unsigned char bare) {
-    void *entry=NULL;memcpy(&entry,image+PTELE_ENTRY,8);   /* as TeleportEvent::Dispatch calls the listener's slot 76 */
+    void *entry=NULL;memcpy(&entry,X4P(PTELE_ENTRY),8);   /* as TeleportEvent::Dispatch calls the listener's slot 76 */
     ((ptele_fn)entry)(self,target,100.0,room,place,control,posted,bare);
 }
 /* The board's fixtures: the ship each slot left (stored in the war transport, as the fighter of rk9-suit), its cockpit, the
@@ -177,13 +177,13 @@ static void test_pilot_teleport_slots(unsigned char *region,unsigned char *p1) {
     }
     /* Arming: after the foot slots and the bodies, X4's functions there, the entry X4's own. */
     ptele_original=test_ptele_x4;ptele_room_ok_test=test_ptele_room_ok;ptele_room_handler=NULL;ptele_set_camera=NULL;
-    {void *h=image+PTELE_HANDLER;memcpy(image+PTELE_ENTRY,&h,8);}
+    {void *h=X4P(PTELE_HANDLER);memcpy(X4P(PTELE_ENTRY),&h,8);}
     pfslot_armed=0;assert(!ptele_arm_using() && !strcmp(pstk_arm_why,"teleport_without_foot_slots"));pfslot_armed=1;
     pfbody_armed=0;assert(!ptele_arm_using() && !strcmp(pstk_arm_why,"teleport_without_bodies"));pfbody_armed=1;
     assert(!ptele_arm_using() && !strcmp(pstk_arm_why,"teleport_functions") && !ptele_armed);
     ptele_room_handler=test_ptele_room;ptele_set_camera=test_ptele_set_camera;
     assert(ptele_arm_using() && ptele_armed && ptele_installed && ptele_arm_using() && pslot_moved_note==ptele_moved && ptele_fade_site);
-    {void *entry=NULL;memcpy(&entry,image+PTELE_ENTRY,8);assert(entry==(void*)ptele_handler);}
+    {void *entry=NULL;memcpy(&entry,X4P(PTELE_ENTRY),8);assert(entry==(void*)ptele_handler);}
     assert(ptele_pass(take) && !strcmp(ptele_stage,"live"));
     pvehk_events_on=1;pvehk_event_test=test_ptele_event;
     __attribute__((aligned(16))) float place[16]={12.5f,1.0f,-40.0f,0, 1,0,0,0, 0,1,0,0, 0,0,1,0},place3[16]={13.5f,1.0f,-40.0f,0, 1,0,0,0, 0,1,0,0, 0,0,1,0};
@@ -498,7 +498,7 @@ static void test_pilot_teleport_slots(unsigned char *region,unsigned char *p1) {
         assert(now[0]==own && now[1]==own && test_ptele_set_cameras==1 && ptele_cameras_back==1);
         assert(test_ptele_takeoffs==1 && test_ptele_takeoff_singleton==P2 && ptele_taken_off==1 && *(int32_t*)(P2+PFBODY_HOLD)==hold &&
                *(void**)(P2+0x70)==bridge && !pslot_listed(P2) && !pstk_scope_slot && test_pslot_singleton()==p1 && !ptele_installed);
-        {void *entry=NULL;memcpy(&entry,image+PTELE_ENTRY,8);assert(entry==(void*)(image+PTELE_HANDLER));}
+        {void *entry=NULL;memcpy(&entry,X4P(PTELE_ENTRY),8);assert(entry==(void*)(X4P(PTELE_HANDLER)));}
         const LONG64 kept=pslot_unseat_kept;
         assert(pslot_release(2) && !pslots[2].seated && !*(void**)(P2+0x70) && pslot_unseat_kept==kept);
         test_ptele_list(bridge,P3);pfbody_connect=NULL;
@@ -513,7 +513,7 @@ static void test_pilot_teleport_slots(unsigned char *region,unsigned char *p1) {
     assert(pslot_release_all() && !pslots[2].seated && !pslots[3].seated);
     /* Reset everything this block set. */
     ptele_armed=0;ptele_installed=0;ptele_failed=0;ptele_why="-";ptele_stage="off";ptele_failed_slot=0;pslot_moved_note=NULL;ptele_fade_site=0;
-    ptele_original=NULL;ptele_room_ok_test=NULL;ptele_room_handler=NULL;ptele_set_camera=NULL;memset(image+PTELE_ENTRY,0,8);
+    ptele_original=NULL;ptele_room_ok_test=NULL;ptele_room_handler=NULL;ptele_set_camera=NULL;memset(X4P(PTELE_ENTRY),0,8);
     ptele_applied=ptele_held=ptele_refused=ptele_passed=ptele_cameras_back=ptele_taken_off=ptele_kept=0;memset(ptele_slots,0,sizeof(ptele_slots));
     pvehk_event_test=NULL;pvehk_events_on=saved_events;pfbody_armed=saved_bodies;pfbody_connect=saved_connect;pfbody_filter=saved_filter;pfbody_mask=saved_mask;
     pdeath_armed=saved_death;pfslot_armed=0;memset(pfslots,0,sizeof(pfslots));pslot_leave_last=NULL;
@@ -538,34 +538,34 @@ static void test_pilot_teleport_image(const char *path) {
     #define TPT_CALL(at) ((unsigned)((at)+5u+*(const int32_t*)(mapped+(at)+1)))
     #define TPT_RIP(at,len) ((unsigned)((at)+(len)+*(const int32_t*)(mapped+(at)+(len)-4)))
     /* The decision: rbx is zero from 0x711952 (xor ebx,ebx); the room and the offset are rbx, the fourth argument r8b 0. */
-    assert(mapped[0x711952]==0x33 && mapped[0x711953]==0xdb);
-    assert(!memcmp(mapped+0x7136b9,"\x48\x89\x5c\x24\x40\x48\x89\x5c\x24\x38",10) && !memcmp(mapped+0x7136d6,"\x45\x33\xc0",3));
-    assert(mapped[0x713672]==0xe8 && TPT_CALL(0x713672)==0x74cd30u && mapped[0x7136df]==0xe8 && TPT_CALL(0x7136df)==0x7154b0u);
+    assert(X4B(mapped,0x711952)[0]==0x33 && X4B(mapped,0x711953)[0]==0xdb);
+    assert(!memcmp(X4B(mapped,0x7136b9),"\x48\x89\x5c\x24\x40\x48\x89\x5c\x24\x38",10) && !memcmp(X4B(mapped,0x7136d6),"\x45\x33\xc0",3));
+    assert(X4B(mapped,0x713672)[0]==0xe8 && TPT_CALL(0x713672)==0x74cd30u && X4B(mapped,0x7136df)[0]==0xe8 && TPT_CALL(0x7136df)==0x7154b0u);
     /* ...7143c0's fourth argument is that byte, and its draw is in the branch the byte skips. */
-    assert(!memcmp(mapped+0x7154fa,"\x41\x0f\xb6\xd8",4) && !memcmp(mapped+0x715b4b,"\x44\x0f\xb6\xcb",4) && TPT_CALL(0x715b5a)==0x7143c0u);
-    assert(!memcmp(mapped+0x714463,"\x84\xdb\x0f\x84",4) && 0x71446bu+*(const int32_t*)(mapped+0x714467)==0x714587u && TPT_CALL(0x714508)==0x4512f0u &&
+    assert(!memcmp(X4B(mapped,0x7154fa),"\x41\x0f\xb6\xd8",4) && !memcmp(X4B(mapped,0x715b4b),"\x44\x0f\xb6\xcb",4) && TPT_CALL(0x715b5a)==0x7143c0u);
+    assert(!memcmp(X4B(mapped,0x714463),"\x84\xdb\x0f\x84",4) && X4REL(0x71446bu,*(int32_t*)(X4B(mapped,0x714467)))==0x714587u && TPT_CALL(0x714508)==0x4512f0u &&
            0x714508u>0x71446bu && 0x714508u<0x714587u);
     /* The target's two tags (transporter, location_cockpit) and the volume's (bit 40): their names where X4 registers them. */
     assert(TPT_RIP(0x714591,6)==0x395cf34u && TPT_RIP(0x71459a,6)==0x395ccf4u);
-    assert(TPT_RIP(0x8da924,6)==0x395cf34u && TPT_RIP(0x8da8d9,7)==0x29fcaa0u && !strcmp((const char*)mapped+0x29fcaa0u,"transporter"));
-    assert(TPT_RIP(0x8d8404,6)==0x395ccf4u && TPT_RIP(0x8d83b9,7)==0x2b8ab78u && !strcmp((const char*)mapped+0x2b8ab78u,"location_cockpit"));
-    assert(TPT_RIP(0x8daa2c,6)==0x395cf44u && TPT_RIP(0x8da9e1,7)==0x2b8b0d0u && !strcmp((const char*)mapped+0x2b8b0d0u,"trigger_invalid_character_position"));
-    assert(TPT_RIP(0x88a998,6)==0x395cf44u && *(const uint64_t*)(mapped+0x88a9c5)==0x10000000000ull && *(const uint64_t*)(mapped+0x74cd76)==0x10000000000ull);
+    assert(TPT_RIP(0x8da924,6)==0x395cf34u && TPT_RIP(0x8da8d9,7)==0x29fcaa0u && !strcmp((const char*)X4B(mapped,0x29fcaa0u),"transporter"));
+    assert(TPT_RIP(0x8d8404,6)==0x395ccf4u && TPT_RIP(0x8d83b9,7)==0x2b8ab78u && !strcmp((const char*)X4B(mapped,0x2b8ab78u),"location_cockpit"));
+    assert(TPT_RIP(0x8daa2c,6)==0x395cf44u && TPT_RIP(0x8da9e1,7)==0x2b8b0d0u && !strcmp((const char*)X4B(mapped,0x2b8b0d0u),"trigger_invalid_character_position"));
+    assert(TPT_RIP(0x88a998,6)==0x395cf44u && *(const uint64_t*)(X4B(mapped,0x88a9c5))==0x10000000000ull && *(const uint64_t*)(X4B(mapped,0x74cd76))==0x10000000000ull);
     /* The event's dispatch calls slot 76 (+0x260) with the flags +0x60..+0x62 and the place at +0x20. */
-    assert(!memcmp(mapped+0x9b1fc8,"\x4c\x8b\xb0\x60\x02\x00\x00",7) && !memcmp(mapped+0x9b2008,"\x48\x8d\x47\x20",4) && !memcmp(mapped+0x9b2027,"\x41\xff\xd6",3));
+    assert(!memcmp(X4B(mapped,0x9b1fc8),"\x4c\x8b\xb0\x60\x02\x00\x00",7) && !memcmp(X4B(mapped,0x9b2008),"\x48\x8d\x47\x20",4) && !memcmp(X4B(mapped,0x9b2027),"\x41\xff\xd6",3));
     /* The fade: 0xfa7330 from 0x713c3f, its handle kept at [0x6cf1578]+0x1d0. */
-    assert(TPT_CALL(0x713c3f)==PVEHK_FADE && TPT_RIP(0x713c11,7)==0x6cf1578u && !memcmp(mapped+0x713c44,"\x48\x89\x87\xd0\x01\x00\x00",7));
+    assert(TPT_CALL(0x713c3f)==PVEHK_FADE && TPT_RIP(0x713c11,7)==0x6cf1578u && !memcmp(X4B(mapped,0x713c44),"\x48\x89\x87\xd0\x01\x00\x00",7));
     /* UNDOCK on foot (71b190): the player faction's ships (g_PlayerFaction 0x38f4bd0), 715330 == 1, the notice (0xd3, 8, 0x4d),
      * TeleportTo(player, ship, 0, 1, 0, 1, now, NULL, NULL, 0). */
-    assert(TPT_RIP(0x71b34c,7)==0x38f4bd0u && TPT_CALL(0x71b580)==PTELE_MAY_TELEPORT && !memcmp(mapped+0x71b585,"\x83\xf8\x01",3));
+    assert(TPT_RIP(0x71b34c,7)==0x38f4bd0u && TPT_CALL(0x71b580)==PTELE_MAY_TELEPORT && !memcmp(X4B(mapped,0x71b585),"\x83\xf8\x01",3));
     assert(TPT_RIP(0x71b58e,7)==PTELE_NOTICE_DATA && TPT_RIP(0x71b5a9,7)==PTELE_NOTICE_OWNER && TPT_CALL(0x71b5b0)==PTELE_NOTICE &&
-           !memcmp(mapped+0x71b59a,"\x41\xb9\x4d\x00\x00\x00\x45\x8d\x41\xbb\xba\xd3\x00\x00\x00",15));
-    assert(!memcmp(mapped+0x71b5d4,"\xc6\x44\x24\x48\x00",5) && !memcmp(mapped+0x71b5f3,"\xc6\x44\x24\x28\x01\xc6\x44\x24\x20\x00\x41\xb1\x01\x45\x33\xc0",16) &&
+           !memcmp(X4B(mapped,0x71b59a),"\x41\xb9\x4d\x00\x00\x00\x45\x8d\x41\xbb\xba\xd3\x00\x00\x00",15));
+    assert(!memcmp(X4B(mapped,0x71b5d4),"\xc6\x44\x24\x48\x00",5) && !memcmp(X4B(mapped,0x71b5f3),"\xc6\x44\x24\x28\x01\xc6\x44\x24\x20\x00\x41\xb1\x01\x45\x33\xc0",16) &&
            TPT_CALL(0x71b609)==PTELE_TELEPORT_TO);
     #undef TPT_CALL
     #undef TPT_RIP
     /* Another build: a changed byte of the decision refuses the arming. */
-    {mapped[0x7136d6]^=1;ptele_pins_checked=0;assert(!ptele_pins() && pin_failed_rva==0x713600u);mapped[0x7136d6]^=1;}
+    {X4B(mapped,0x7136d6)[0]^=1;ptele_pins_checked=0;assert(!ptele_pins() && pin_failed_rva==0x713600u);X4B(mapped,0x7136d6)[0]^=1;}
     ptele_pins_checked=0;image=saved;
     printf("pinned native image pilot teleport verified (vfunc76 0x7052f0 at 0x2b32c08, the dispatch 0x9b1f80, TeleportTo's room and offset "
            "none, no draw, the bridge transporter's tags, bit 40 = trigger_invalid_character_position, the fade 0x713c3f, UNDOCK on foot 0x71b190)\n");

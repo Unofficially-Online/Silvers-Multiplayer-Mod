@@ -38,10 +38,10 @@ static uint64_t pilot_camera_tick,pilot_camera_last_attempt,pilot_camera_attempt
 static const char *pilot_camera_stage="off";
 static int pilot_camera_pins(void) {
     if(!pilot_camera_checked) pilot_camera_checked=
-        hash_ok(image+PILOT_CAMERA_SET,56,"0e2bf084c10d06627552f4e24838c733974245484eaa3aea6ed6d313fee3cb39") &&
-        hash_ok(image+PILOT_CAMERA_POSSIBLE,56,"33ed5545283ccc7429d7af1752b1daf356a7ab5e73d74edec87b16e3b3e3fc73") &&
-        hash_ok(image+PILOT_CAMERA_CURRENT,41,"1676383ebd57066fefa93ca02e48f3167bbebf4e6cf2c9fb3b1259ef9bb4d4ef") &&
-        hash_ok(image+PILOT_CAMERA_WORKER,1605,"c6137d093484d23a77c5b22ef4d9345588869a435ac4eece1f14bc2c9c652daf")?1:-1;
+        hash_ok(X4P(PILOT_CAMERA_SET),56,"0e2bf084c10d06627552f4e24838c733974245484eaa3aea6ed6d313fee3cb39") &&
+        hash_ok(X4P(PILOT_CAMERA_POSSIBLE),56,"33ed5545283ccc7429d7af1752b1daf356a7ab5e73d74edec87b16e3b3e3fc73") &&
+        hash_ok(X4P(PILOT_CAMERA_CURRENT),41,"1676383ebd57066fefa93ca02e48f3167bbebf4e6cf2c9fb3b1259ef9bb4d4ef") &&
+        hash_ok(X4P(PILOT_CAMERA_WORKER),1605,"c6137d093484d23a77c5b22ef4d9345588869a435ac4eece1f14bc2c9c652daf")?1:-1;
     return pilot_camera_checked==1;
 }
 /* Before the window: requires the armed prototype; identical reruns succeed. */
@@ -98,10 +98,10 @@ static const char *pilot_camera_step(uint64_t tick) {
     void **slots=*(void***)((unsigned char*)NtCurrentTeb()+0x58);
     unsigned char *tls=slots?(unsigned char*)slots[0]:NULL,*map=NULL;uint32_t role=0;
     if(!tls || !read_local(tls+0x314,&role,4) || role!=1) return pilot_camera_step_using(&api,tick,NULL,NULL);
-    api.set=(pilot_camera_set_fn)(image+PILOT_CAMERA_SET);
-    api.possible=(pilot_camera_possible_fn)(image+PILOT_CAMERA_POSSIBLE);
-    api.current=(pilot_camera_current_fn)(image+PILOT_CAMERA_CURRENT);
-    if(!read_local(image+PILOT_CAMERA_ID_MAP,&map,8)) map=NULL;
+    api.set=(pilot_camera_set_fn)(X4P(PILOT_CAMERA_SET));
+    api.possible=(pilot_camera_possible_fn)(X4P(PILOT_CAMERA_POSSIBLE));
+    api.current=(pilot_camera_current_fn)(X4P(PILOT_CAMERA_CURRENT));
+    if(!read_local(X4P(PILOT_CAMERA_ID_MAP),&map,8)) map=NULL;
     return pilot_camera_step_using(&api,tick,(volatile uint64_t*)(tls+0x318),map?(const volatile uint64_t*)(map+0x38):NULL);
 }
 static int pilot_camera_status(char *out,size_t capacity) {

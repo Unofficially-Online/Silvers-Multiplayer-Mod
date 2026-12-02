@@ -56,20 +56,20 @@ static void test_worker_layout_native_image(const char *path) {
     unsigned char *prior=image;const uint64_t saved_issued=stats.issued;
     wlay_reserve_fn saved_reserve=wlay_reserve;wlay_ctor_fn saved_ctor=wlay_ctor;wlay_destroy_fn saved_destroy=wlay_destroy;
     image=test_pmath_map(path);test_wlay_reset();
-    assert(wlay_pins() && *(void**)(image+WLAY_JOLT_SLOT)==(void*)(image+WLAY_JOLT_FN));
+    assert(wlay_pins() && *(void**)(X4P(WLAY_JOLT_SLOT))==(void*)(X4P(WLAY_JOLT_FN)));
     /* The JTM with 22 workers (a 12-core/24-thread PC) and its GetMaxConcurrency, the real function, through the vtable. */
     static unsigned char jtm[0x600],manager[0x400];memset(jtm,0,sizeof(jtm));unsigned native=22;memcpy(jtm+WLAY_JTM_WORKERS,&native,4);
-    unsigned char *p=jtm;memcpy(image+WLAY_JTM,&p,8);
-    test_wlay_concurrency_fn get=*(test_wlay_concurrency_fn*)(image+WLAY_JOLT_SLOT);assert(get(NULL)==22);
-    const unsigned laptop[2]={8,14};test_wlay_manager(manager,laptop);p=manager;memcpy(image+PATH_DET_MANAGER,&p,8);
+    unsigned char *p=jtm;memcpy(X4P(WLAY_JTM),&p,8);
+    test_wlay_concurrency_fn get=*(test_wlay_concurrency_fn*)(X4P(WLAY_JOLT_SLOT));assert(get(NULL)==22);
+    const unsigned laptop[2]={8,14};test_wlay_manager(manager,laptop);p=manager;memcpy(X4P(PATH_DET_MANAGER),&p,8);
     wlay_reserve=test_wlay_reserve;wlay_ctor=test_wlay_ctor;wlay_destroy=test_wlay_destroy;
     test_wlay_reserves=test_wlay_ctors=test_wlay_destroyed=0;
     /* Out of range: refused, nothing written. */
     assert(!wlay_arm(3,0) && !wlay_arm(33,0) && !wlay_arm(30,3) && !wlay_armed && !strcmp(wlay_stage,"value"));
-    assert(*(void**)(image+WLAY_JOLT_SLOT)==(void*)(image+WLAY_JOLT_FN));
+    assert(*(void**)(X4P(WLAY_JOLT_SLOT))==(void*)(X4P(WLAY_JOLT_FN)));
     /* Armed for 30: Jolt hears 30 at once; the batches wait for the pathing wake. Only the same W again. */
     assert(wlay_arm(30,0) && wlay_armed && !wlay_applied && wlay_native_workers==22 && wlay_layout[0]==10 && wlay_layout[1]==20);
-    get=*(test_wlay_concurrency_fn*)(image+WLAY_JOLT_SLOT);assert(get(NULL)==30 && wlay_arm(30,0) && !wlay_arm(22,0) && !wlay_arm(30,22));
+    get=*(test_wlay_concurrency_fn*)(X4P(WLAY_JOLT_SLOT));assert(get(NULL)==30 && wlay_arm(30,0) && !wlay_arm(22,0) && !wlay_arm(30,22));
     assert(!wlay_check() && !strcmp(wlay_stage,"not_laid_out"));   /* a step before the layout stops */
     /* The wake: 8 + 14 grown to 10 + 20 as the constructor grows (the old batches destroyed, one reserve on the empty
      * vector, all made anew: a reserve over batches would leave their cursors on freed sentinels), the indices 0,
@@ -94,11 +94,11 @@ static void test_worker_layout_native_image(const char *path) {
     assert(strstr(out,"armed=1 applied=1 workers=30 native_workers=22 layout=10+20 native=8+14 pc=0 next=3/5 pending=7 jolt=1:30 "));
     assert(strstr(out,"stage=laid_out"));
     /* Someone else's pointer in Jolt's slot: the step stops; the restore leaves it alone. */
-    {void *ours=*(void**)(image+WLAY_JOLT_SLOT);*(void**)(image+WLAY_JOLT_SLOT)=(void*)test_wlay_destroy;
+    {void *ours=*(void**)(X4P(WLAY_JOLT_SLOT));*(void**)(X4P(WLAY_JOLT_SLOT))=(void*)test_wlay_destroy;
      assert(!wlay_check() && !strcmp(wlay_stage,"slot_changed"));wlay_restore();assert(wlay_jolt && !strcmp(wlay_stage,"restore_foreign"));
-     *(void**)(image+WLAY_JOLT_SLOT)=ours;}
-    wlay_restore();assert(!wlay_jolt && !wlay_armed && wlay_restored && *(void**)(image+WLAY_JOLT_SLOT)==(void*)(image+WLAY_JOLT_FN));
-    get=*(test_wlay_concurrency_fn*)(image+WLAY_JOLT_SLOT);assert(get(NULL)==22);
+     *(void**)(X4P(WLAY_JOLT_SLOT))=ours;}
+    wlay_restore();assert(!wlay_jolt && !wlay_armed && wlay_restored && *(void**)(X4P(WLAY_JOLT_SLOT))==(void*)(X4P(WLAY_JOLT_FN)));
+    get=*(test_wlay_concurrency_fn*)(X4P(WLAY_JOLT_SLOT));assert(get(NULL)==22);
     test_wlay_free(manager);
     /* A 48-thread PC (32 workers: 11 + 21) shrunk to 10 + 20: X4's destroy for the surplus, no reserve. */
     test_wlay_reset();const unsigned big[2]={11,21};test_wlay_manager(manager,big);test_wlay_reserves=test_wlay_destroyed=0;
@@ -124,9 +124,9 @@ static void test_worker_layout_native_image(const char *path) {
      s->next=s->prev=s;free(n);}
     wlay_restore();test_wlay_free(manager);
     /* A changed pin (the batch constructor): refused before anything is written. */
-    test_wlay_reset();image[WLAY_BATCH_CTOR+4]^=1;
-    assert(!wlay_arm(30,0) && !strcmp(wlay_stage,"pins") && *(void**)(image+WLAY_JOLT_SLOT)==(void*)(image+WLAY_JOLT_FN));
-    image[WLAY_BATCH_CTOR+4]^=1;
+    test_wlay_reset();X4P(WLAY_BATCH_CTOR+4)[0]^=1;
+    assert(!wlay_arm(30,0) && !strcmp(wlay_stage,"pins") && *(void**)(X4P(WLAY_JOLT_SLOT))==(void*)(X4P(WLAY_JOLT_FN)));
+    X4P(WLAY_BATCH_CTOR+4)[0]^=1;
     test_wlay_reset();wlay_reserve=saved_reserve;wlay_ctor=saved_ctor;wlay_destroy=saved_destroy;stats.issued=saved_issued;
     assert(VirtualFree(image,0,MEM_RELEASE));image=prior;
     puts("worker layout: X4's split of W threads, batches grown and shrunk to W=30's before the pass, Jolt's slot, refusals PASS");

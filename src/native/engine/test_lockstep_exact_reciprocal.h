@@ -116,28 +116,28 @@ static void test_exact_reciprocal(void) {
     uint32_t saved_active=stats.active;uint64_t saved_issued=stats.issued;DWORD saved_ui=ui_thread;int saved_boot=boot_mode,saved_phase=boot_phase;
     /* The original-byte view: patched windows read as their originals, nothing else changes. */
     const xrcp_window *w=&xrcp_windows[5];unsigned char saved[XRCP_MAX_WINDOW],bytes[XRCP_MAX_WINDOW+2];memcpy(saved,xrcp_original[5],sizeof(saved));
-    memcpy(bytes,image+w->rva-1,w->length+2);
-    for(unsigned k=0;k<w->length;k++) {xrcp_original[5][k]=(unsigned char)(0x10+k);image[w->rva+k]=0xcc;}
-    image[w->rva-1]=0x77;image[w->rva+w->length]=0x88;
+    memcpy(bytes,X4P(w->rva)-1,w->length+2);
+    for(unsigned k=0;k<w->length;k++) {xrcp_original[5][k]=(unsigned char)(0x10+k);X4P(w->rva+k)[0]=0xcc;}
+    X4P(w->rva-1)[0]=0x77;X4P(w->rva+w->length)[0]=0x88;
     unsigned char copy[64];InterlockedExchange(&xrcp_any,1);
-    assert(read_local(image+w->rva-1,copy,w->length+2) && copy[0]==0x77 && copy[1]==0xcc && copy[w->length+1]==0x88); /* not patched */
+    assert(read_local(X4P(w->rva)-1,copy,w->length+2) && copy[0]==0x77 && copy[1]==0xcc && copy[w->length+1]==0x88); /* not patched */
     xrcp_patched[5]=1;
-    assert(read_local(image+w->rva-1,copy,w->length+2) && copy[0]==0x77 && copy[w->length+1]==0x88);
+    assert(read_local(X4P(w->rva)-1,copy,w->length+2) && copy[0]==0x77 && copy[w->length+1]==0x88);
     for(unsigned k=0;k<w->length;k++) assert(copy[1+k]==0x10+k);
-    assert(read_local(image+w->rva+2,copy,3) && copy[0]==0x12 && copy[2]==0x14);
-    assert(sample_read(image+w->rva,copy,1) && copy[0]==0x10);
+    assert(read_local(X4P(w->rva)+2,copy,3) && copy[0]==0x12 && copy[2]==0x14);
+    assert(sample_read(X4P(w->rva),copy,1) && copy[0]==0x10);
     /* A read outside the image (fp_patch_view's fast path) is the memory as it is, also with the same bytes as a patched window;
      * the last byte of the image still reads through the views. */
-    {   unsigned char heap[64],outside[64];memcpy(heap,image+w->rva-1,w->length+2);
+    {   unsigned char heap[64],outside[64];memcpy(heap,X4P(w->rva)-1,w->length+2);
         assert(read_local(heap,outside,w->length+2) && !memcmp(outside,heap,w->length+2) && outside[1]==0xcc);
         assert(sample_read(heap,outside,w->length+2) && !memcmp(outside,heap,w->length+2));
-        assert(read_local(image+FP_VIEW_IMAGE_SPAN-1,outside,1));
+        assert(read_local(X4P(FP_VIEW_IMAGE_SPAN)-1,outside,1));
     }
     /* hash_ok hashes the view: the digest of the original bytes passes over the patched ones. */
-    unsigned char want[64];memcpy(want,image+w->rva-1,w->length+2);for(unsigned k=0;k<w->length;k++) want[1+k]=(unsigned char)(0x10+k);
-    char hex[65];assert(digest_hex(want,w->length+2,hex) && hash_ok(image+w->rva-1,w->length+2,hex));
-    xrcp_patched[5]=0;assert(!hash_ok(image+w->rva-1,w->length+2,hex));
-    InterlockedExchange(&xrcp_any,0);memcpy(image+w->rva-1,bytes,w->length+2);memcpy(xrcp_original[5],saved,sizeof(saved));
+    unsigned char want[64];memcpy(want,X4P(w->rva)-1,w->length+2);for(unsigned k=0;k<w->length;k++) want[1+k]=(unsigned char)(0x10+k);
+    char hex[65];assert(digest_hex(want,w->length+2,hex) && hash_ok(X4P(w->rva)-1,w->length+2,hex));
+    xrcp_patched[5]=0;assert(!hash_ok(X4P(w->rva)-1,w->length+2,hex));
+    InterlockedExchange(&xrcp_any,0);memcpy(X4P(w->rva)-1,bytes,w->length+2);memcpy(xrcp_original[5],saved,sizeof(saved));
     /* Arm refusals: state, then the pins of the synthetic image. */
     stats.active=1;stats.issued=0;boot_mode=1;boot_phase=0;ui_thread=GetCurrentThreadId();
     assert(!xrcp_arm() && !strcmp(xrcp_stage,"pins") && !xrcp_installed);
@@ -159,8 +159,8 @@ static uint32_t txl_bits(float f) {uint32_t u;memcpy(&u,&f,4);return u;}
 static unsigned txl_leaf_runs(void) {
     typedef void (*set_fn)(void *,const float *,const float *);typedef void *(*sphere_fn)(const void *,void *);
     typedef void (*three_fn)(void *,float,float,float);typedef float (*safe_fn)(const void *);
-    const set_fn set=(set_fn)(void*)(image+0xb34d0u);const sphere_fn sphere=(sphere_fn)(void*)(image+0x6a1590u);
-    const three_fn three=(three_fn)(void*)(image+0xd47470u);const safe_fn safe=(safe_fn)(void*)(image+0x14e0620u);
+    const set_fn set=(set_fn)(void*)(X4P(0xb34d0u));const sphere_fn sphere=(sphere_fn)(void*)(X4P(0x6a1590u));
+    const three_fn three=(three_fn)(void*)(X4P(0xd47470u));const safe_fn safe=(safe_fn)(void*)(X4P(0x14e0620u));
     uint32_t seed=0x2601u;unsigned split=0;
     for(unsigned i=0;i<TXL_CASES;i++) {
         float v[6];
@@ -190,7 +190,7 @@ static unsigned txl_leaf_runs(void) {
  * sqrt(x*x + (y*y + z*z)) of what each forms. */
 static unsigned txl_fr27_runs(void) {
     typedef float (*dist_fn)(const float *,const float *);typedef float (*outside_fn)(const void *,const float *);
-    const dist_fn dist=(dist_fn)(void*)(image+0x14df1d0u);const outside_fn outside=(outside_fn)(void*)(image+0x970d30u);
+    const dist_fn dist=(dist_fn)(void*)(X4P(0x14df1d0u));const outside_fn outside=(outside_fn)(void*)(X4P(0x970d30u));
     uint32_t seed=0x2701u;unsigned split=0;
     for(unsigned i=0;i<TXL_CASES;i++) {
         float v[7];
@@ -224,7 +224,7 @@ static void test_exact_reciprocal_native_image(const char *path) {
     const unsigned fr27_native=txl_fr27_runs();
     /* A gate pin over a window: its SHA-256 of the original bytes, before and while installed. */
     const xrcp_window *w=&xrcp_windows[XRCP_WINDOWS/2];
-    unsigned char *range=image+w->rva-64;char before[65];assert(digest_hex(range,256,before) && hash_ok(range,256,before));
+    unsigned char *range=X4P(w->rva)-64;char before[65];assert(digest_hex(range,256,before) && hash_ok(range,256,before));
     assert(xrcp_build());
     for(unsigned i=0;i<XRCP_WINDOWS;i++) assert(xrcp_state(i)==0);
     /* tools/dev/check_exact_reciprocal.py decodes every trampoline from this export. */
@@ -234,7 +234,7 @@ static void test_exact_reciprocal_native_image(const char *path) {
         uint32_t head[2]={XRCP_WINDOWS,(uint32_t)xrcp_region_size};
         assert(fwrite("XRCP1",1,5,f)==5 && fwrite(bases,8,2,f)==2 && fwrite(head,4,2,f)==2);
         for(unsigned i=0;i<XRCP_WINDOWS;i++) {
-            uint32_t row[3]={xrcp_windows[i].rva,(uint32_t)(XRCP_CONSTANTS+i*XRCP_SLOT),xrcp_sizes[i]};assert(fwrite(row,4,3,f)==3);
+            uint32_t row[3]={(uint32_t)x4_rva(xrcp_windows[i].rva),(uint32_t)(XRCP_CONSTANTS+i*XRCP_SLOT),xrcp_sizes[i]};   /* the image's own RVA */assert(fwrite(row,4,3,f)==3);
         }
         assert(fwrite(xrcp_region,1,xrcp_region_size,f)==xrcp_region_size && !fclose(f));
     }
@@ -249,7 +249,7 @@ static void test_exact_reciprocal_native_image(const char *path) {
     printf("exact reciprocal FR27 leaves 0x14df1d0/0x970d30 (found by the generator's leaf follower) on their own bytes: native %u of %u split from sqrt, installed 0 PASS\n",
            fr27_native,2*TXL_CASES);
     unsigned char raw[XRCP_MAX_WINDOW];SIZE_T got=0;
-    assert(xrcp_owned() && xrcp_check() && ReadProcessMemory(GetCurrentProcess(),image+w->rva,raw,w->length,&got) && raw[0]==0xe9);
+    assert(xrcp_owned() && xrcp_check() && ReadProcessMemory(GetCurrentProcess(),X4P(w->rva),raw,w->length,&got) && raw[0]==0xe9);
     char during[65];assert(digest_hex(range,256,during) && strcmp(before,during) && hash_ok(range,256,before));
     unsigned char viewed[256];assert(read_local(range,viewed,256) && digest_hex(viewed,256,during) && !strcmp(before,during));
     xrcp_restore();assert(!xrcp_installed && xrcp_restored && !InterlockedCompareExchange(&xrcp_any,0,0));

@@ -52,7 +52,7 @@ static uint64_t npc_pilot_token(uintptr_t context,uint64_t id) {
 }
 static void npc_pilot_parent(npc_pilot_sample *s,uintptr_t exec) {
     uintptr_t current=0,again=0;strcpy(s->parent_name,"none");
-    if(!read_local(image+NPC_PROVENANCE_CURRENT,&current,8)) {s->errors|=4;return;}
+    if(!read_local(X4P(NPC_PROVENANCE_CURRENT),&current,8)) {s->errors|=4;return;}
     if(!current) return;
     s->parent_self=current==exec;npc_provenance_guard guard;
     if(!npc_provenance_guard_read((void*)current,&guard)) {s->parent_status=3;s->errors|=4;return;}
@@ -73,7 +73,7 @@ static void npc_pilot_parent(npc_pilot_sample *s,uintptr_t exec) {
     uint64_t pc_again=0;
     if(!read_local((void*)(current+0x18),&s->parent_pc,8) || !npc_provenance_guard_same(&guard) ||
        !read_local((void*)(current+0x18),&pc_again,8) || pc_again!=s->parent_pc ||
-       !read_local(image+NPC_PROVENANCE_CURRENT,&again,8) || again!=current) s->errors|=4;
+       !read_local(X4P(NPC_PROVENANCE_CURRENT),&again,8) || again!=current) s->errors|=4;
 }
 static int npc_pilot_begin(npc_pilot_scope *scope,void *exec,void *event_context,unsigned kind,uint64_t *rng,
                            uint64_t begin,uint64_t end,unsigned mode) {

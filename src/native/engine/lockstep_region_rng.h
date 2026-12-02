@@ -140,7 +140,7 @@ static int region_rng_fields(const unsigned char *self,region_rng_field_t *out,u
         for(unsigned j=0;j<m->found && same;j++) {
             const unsigned i=m->index[j];uintptr_t vtable=0;uint64_t times[2];
             if(!fields[i] || !script_rng_read((const void*)fields[i],&vtable,8)) return 0;
-            if(vtable!=(uintptr_t)(image+REGION_RNG_FIELD_VTABLE)) {same=0;break;}   /* another object: walk again */
+            if(vtable!=(uintptr_t)(X4P(REGION_RNG_FIELD_VTABLE))) {same=0;break;}   /* another object: walk again */
             if(!script_rng_read((const void*)(fields[i]+REGION_RNG_LAST),times,sizeof(times))) return 0;
             region_rng_field_t *f=&out[j];f->field=fields[i];f->index=i;f->last=times[0];f->due=times[1];
         }
@@ -156,7 +156,7 @@ static int region_rng_fields(const unsigned char *self,region_rng_field_t *out,u
     for(unsigned i=0;i<n;i++) {
         const uintptr_t field=fields[i];uintptr_t vtable=0;
         if(!field || !script_rng_read((const void*)field,&vtable,8)) {*count=0;return 0;}
-        if(vtable!=(uintptr_t)(image+REGION_RNG_FIELD_VTABLE)) continue;
+        if(vtable!=(uintptr_t)(X4P(REGION_RNG_FIELD_VTABLE))) continue;
         if(*count==REGION_RNG_FIELD_CAP) {++overflow;if(counted) InterlockedIncrement64(&region_rng_field_overflow);continue;}
         region_rng_field_t *f=&out[*count];f->field=field;f->index=i;
         uint64_t times[2];
@@ -229,26 +229,26 @@ static void region_rng_run(region_rng_fn original,uint64_t *rng,void *self) {
 }
 /* noinline keeps the TEB read out of the SEH funclet of the scope. */
 static __attribute__((noinline)) void region_rng_move(void *self) {
-    region_rng_run((region_rng_fn)(image+REGION_RNG_MOVE),interrupt_rng(),self);
+    region_rng_run((region_rng_fn)(X4P(REGION_RNG_MOVE)),interrupt_rng(),self);
 }
 /* Region::Move (field vector +0x288/+0x290, slot-8 calls, then the walk),
  * DamageField slot 8 (TLS time/due/last/jitter layout) and both vtable slots. */
 #ifndef REGION_RNG_OWN_PLATFORM
 static int region_rng_pinned(void) {
-    return hash_ok(image+REGION_RNG_MOVE,REGION_RNG_MOVE_LENGTH,"2881619c10d25c81e817fb6a142740b71fe32c99d4ec22ebd43c0a838a9a4ef7") &&
-        hash_ok(image+REGION_RNG_FIELD_UPDATE,REGION_RNG_FIELD_UPDATE_LENGTH,"9717109c4eaf193fe03575f6cf27297cca1600a766d94820327ead9bd275fc79") &&
-        *(void**)(image+REGION_RNG_SLOT)==(void*)(image+REGION_RNG_MOVE) &&
-        *(void**)(image+REGION_RNG_FIELD_SLOT)==(void*)(image+REGION_RNG_FIELD_UPDATE);
+    return hash_ok(X4P(REGION_RNG_MOVE),REGION_RNG_MOVE_LENGTH,"2881619c10d25c81e817fb6a142740b71fe32c99d4ec22ebd43c0a838a9a4ef7") &&
+        hash_ok(X4P(REGION_RNG_FIELD_UPDATE),REGION_RNG_FIELD_UPDATE_LENGTH,"9717109c4eaf193fe03575f6cf27297cca1600a766d94820327ead9bd275fc79") &&
+        *(void**)(X4P(REGION_RNG_SLOT))==(void*)(X4P(REGION_RNG_MOVE)) &&
+        *(void**)(X4P(REGION_RNG_FIELD_SLOT))==(void*)(X4P(REGION_RNG_FIELD_UPDATE));
 }
 #endif
-static int region_rng_owned(void) {return !region_rng_installed || *(void**)(image+REGION_RNG_SLOT)==(void*)region_rng_move;}
+static int region_rng_owned(void) {return !region_rng_installed || *(void**)(X4P(REGION_RNG_SLOT))==(void*)region_rng_move;}
 /* Armed once at boot, before load (idempotent on a loading-UI reload with the
  * same mode). Keys need the world identity map. */
 static int region_rng_arm(int mode) {
     mode=mode==REGION_RNG_KEY?REGION_RNG_KEY:REGION_RNG_OBSERVE;
     if(region_rng_armed) return stats.active && region_rng_installed && region_rng_mode==mode;
     if(!stats.active || !boot_mode || boot_phase || stats.issued || GetCurrentThreadId()!=ui_thread || !world_identity_installed ||
-       !region_rng_pinned() || !script_rng_slot_swap(REGION_RNG_SLOT,image+REGION_RNG_MOVE,(void*)region_rng_move)) return 0;
+       !region_rng_pinned() || !script_rng_slot_swap(REGION_RNG_SLOT,X4P(REGION_RNG_MOVE),(void*)region_rng_move)) return 0;
     region_rng_memo_flush();
     region_rng_installed=1;region_rng_mode=mode;region_rng_armed=1;InterlockedExchange(&region_rng_active,1);return 1;
 }
@@ -256,7 +256,7 @@ static int region_rng_arm(int mode) {
 static void region_rng_restore(void) {
     if(!region_rng_armed) return;
     InterlockedExchange(&region_rng_active,0);
-    if(region_rng_installed && script_rng_slot_swap(REGION_RNG_SLOT,(void*)region_rng_move,image+REGION_RNG_MOVE)) region_rng_installed=0;
+    if(region_rng_installed && script_rng_slot_swap(REGION_RNG_SLOT,(void*)region_rng_move,X4P(REGION_RNG_MOVE))) region_rng_installed=0;
     region_rng_restored=!region_rng_installed;
 }
 static int region_rng_status(char *out,size_t cap) {

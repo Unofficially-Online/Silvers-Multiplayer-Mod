@@ -266,14 +266,14 @@ static void test_pilot_inputs(void) {
         pilot_stop=20;}
     /* Ownership and restoration of the shared request entry and the controls flag. */
     uint64_t original=0x0824245c8948ULL,patched=0x0824245c89e9ULL,foreign=0x1111ULL;
-    memcpy(image+REQUEST_RVA,&patched,8);pilot_original_word=original;pilot_patched_word=patched;pilot_installed=1;
+    memcpy(X4P(REQUEST_RVA),&patched,8);pilot_original_word=original;pilot_patched_word=patched;pilot_installed=1;
     InterlockedExchange(&pilot_entry_owner,1);assert(pilot_owned());
-    memcpy(image+REQUEST_RVA,&foreign,8);assert(!pilot_owned());
+    memcpy(X4P(REQUEST_RVA),&foreign,8);assert(!pilot_owned());
     pilot_restore_using(test_pilot_refresh,&test_pilot_counter,1);
     assert(pilot_installed && !pilot_restored && pilot_entry_owner && !strcmp(pilot_stage,"restore_refused") &&
-           !pilot_controls_owned && !test_pilot_counter && test_pilot_flight && *(uint64_t*)(image+REQUEST_RVA)==foreign);
-    memcpy(image+REQUEST_RVA,&patched,8);pilot_restore_using(test_pilot_refresh,&test_pilot_counter,1);
-    assert(!pilot_installed && pilot_restored && !pilot_entry_owner && *(uint64_t*)(image+REQUEST_RVA)==original && !pilot_live);
+           !pilot_controls_owned && !test_pilot_counter && test_pilot_flight && *(uint64_t*)(X4P(REQUEST_RVA))==foreign);
+    memcpy(X4P(REQUEST_RVA),&patched,8);pilot_restore_using(test_pilot_refresh,&test_pilot_counter,1);
+    assert(!pilot_installed && pilot_restored && !pilot_entry_owner && *(uint64_t*)(X4P(REQUEST_RVA))==original && !pilot_live);
     /* Only our share is released: a UI still holding its own share keeps
      * controls parked, and a lost share is not taken from anyone else. */
     pilot_controls_owned=1;test_pilot_counter=2;test_pilot_contexts=0;test_pilot_flight=0;
@@ -288,13 +288,13 @@ static void test_pilot_inputs(void) {
     static unsigned char stuck=1;
     assert(!pilot_controls_take(test_pilot_refresh,&test_pilot_counter,&stuck,1) && !test_pilot_counter && !pilot_controls_owned);
     pilot_controls_retakes=pilot_controls_refreshes=pilot_controls_ui_passes=pilot_neutral=0;pilot_controls_authority=2;
-    memset(image+REQUEST_RVA,0,8);
+    memset(X4P(REQUEST_RVA),0,8);
     /* The shared dispatch routes to the pilot only while it owns the entry. A
      * stub whose call returns to the real linear-z Steering site exercises the
      * actual dispatch ABI and return-address filter; mixed register arguments. */
     unsigned char *saved_thunk=thunk,*page=VirtualAlloc(NULL,THUNK_PAGE_SIZE,MEM_COMMIT|MEM_RESERVE,PAGE_EXECUTE_READWRITE);
     assert(page);thunk_absolute_jump(page+REQUEST_TRAMPOLINE,(void*)test_pilot_original);thunk=page;
-    unsigned char *site=image+0xec9264;DWORD protection;void *dispatch=(void*)request_dispatch;
+    unsigned char *site=X4P(0xec9264);DWORD protection;void *dispatch=(void*)request_dispatch;
     assert(VirtualProtect(site,32,PAGE_EXECUTE_READWRITE,&protection));
     const unsigned char head[]={0x48,0x83,0xec,0x28,0x48,0xb8},tail[]={0x48,0x83,0xc4,0x28,0xc3};
     memcpy(site,head,6);memcpy(site+6,&dispatch,8);site[14]=0xff;site[15]=0xd0;memcpy(site+16,tail,5);
@@ -341,14 +341,14 @@ static void test_pilot_native_image(const char *path) {
         {0x9faad0,1605,"c6137d093484d23a77c5b22ef4d9345588869a435ac4eece1f14bc2c9c652daf"}};
     FILE *f=fopen(path,"rb");assert(f);IMAGE_DOS_HEADER dos;IMAGE_NT_HEADERS64 nt;IMAGE_SECTION_HEADER sections[32];
     assert(fread(&dos,1,sizeof(dos),f)==sizeof(dos) && dos.e_magic==IMAGE_DOS_SIGNATURE && !fseek(f,dos.e_lfanew,SEEK_SET));
-    assert(fread(&nt,1,sizeof(nt),f)==sizeof(nt) && nt.FileHeader.TimeDateStamp==0x6a1eaded && nt.FileHeader.NumberOfSections<=32);
+    assert(fread(&nt,1,sizeof(nt),f)==sizeof(nt) && x4_select_timestamp(nt.FileHeader.TimeDateStamp) && nt.FileHeader.NumberOfSections<=32);
     assert(fread(sections,sizeof(*sections),nt.FileHeader.NumberOfSections,f)==nt.FileHeader.NumberOfSections);
     static unsigned char bytes[10109];
     for(unsigned i=0;i<sizeof(pins)/sizeof(*pins);i++) {
         unsigned offset=0;
         for(unsigned j=0;j<nt.FileHeader.NumberOfSections;j++)
-            if(pins[i].rva>=sections[j].VirtualAddress && pins[i].rva+pins[i].size<=sections[j].VirtualAddress+sections[j].SizeOfRawData)
-                offset=sections[j].PointerToRawData+pins[i].rva-sections[j].VirtualAddress;
+            if(x4_rva(pins[i].rva)>=sections[j].VirtualAddress && x4_rva(pins[i].rva)+pins[i].size<=sections[j].VirtualAddress+sections[j].SizeOfRawData)
+                offset=sections[j].PointerToRawData+x4_rva(pins[i].rva)-sections[j].VirtualAddress;
         assert(offset && !fseek(f,(long)offset,SEEK_SET) && fread(bytes,1,pins[i].size,f)==pins[i].size && hash_ok(bytes,pins[i].size,pins[i].sha));
     }
     fclose(f);

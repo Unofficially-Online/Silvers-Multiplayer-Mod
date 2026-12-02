@@ -9,6 +9,7 @@ PASS/FAIL per check with the rows that decided it.
     python tools/dev/release_check.py chat --gate-dll DLL --players 2|3 [--keys]
     python tools/dev/release_check.py colours --gate-dll DLL --players 2|3
     python tools/dev/release_check.py death --gate-dll DLL [--players 2]
+    python tools/dev/release_check.py render --gate-dll DLL [--session2 DIR --session3 DIR] [--runs A,B,C]
     python tools/dev/release_check.py all --candidate DLL --baseline DLL@COMMIT --save ... --players 2|3
     python tools/dev/release_check.py perf-logs BASE.log CAND.log [--base-run DIR --cand-run DIR]   (no X4: two logs)
     python tools/dev/release_check.py report KIND RUN [RUN ...]                                      (no X4: the verdicts again)
@@ -69,6 +70,14 @@ What each check is (docs/PLAYTEST.md "Release check"):
              facts (CHAT_DEATH: X4's kill method and killer), the lines name the Xenon ships' owner twice and the Tide,
              chat.log holds them, and the session stayed in sync. Screenshots of every window 1.5 s after each line go to
              .local/release-check/results/death-<time>/.
+  render     the differential render test (tools/dev/render_parity.py): run A puts player 1's ship at fixed spots and
+             poses (open space at a station, inside Sol's asteroid belt, beside a lit carrier, a scripted battle, on foot
+             on a pad), run B player 2 at the same spots on the same ticks with player 1 60 km away (the anchor's case),
+             run C player 3 (--solo 3 of a three-player session); for each client's own view the screenshots' metrics
+             (luminance, contrast, the middle's light and detail), X4's own render statistics per drawn frame (LOD
+             picks, draws, field passes, effects tried and culled; gate.render_stats) and the audio level of its
+             process; FAIL on every metric of p2-view or p3-view beyond its noise against p1-view. Image pairs go to
+             .local/render-parity/results/render-<time>/pairs/.
 
 Every run: windowed clients with disposable profiles (x4ls play), --display/--never-focus/--close-when-over, the
 clients below normal priority, lanes and profiles of the caller's lock (--lanes, --first-profile; C:/x4ls-locks rules:
@@ -712,7 +721,10 @@ CADET = 'x4ep1_gamestart_terran1'
 
 
 def launcher(repo, *args):
-    return [sys.executable, str(Path(repo) / 'tools/x4ls.py'), *map(str, args)]
+    """An x4ls command; X4LS_RELCHECK_GAME=<X4 folder> plays on that install instead of Steam's (a pinned build)."""
+    game = os.environ.get('X4LS_RELCHECK_GAME')
+    extra = ['--game', game] if game and args and args[0] in ('play', 'new-session') else []
+    return [sys.executable, str(Path(repo) / 'tools/x4ls.py'), *map(str, args), *extra]
 
 
 def run_logged(cmd, cwd, log_path, env=None, timeout=None):
@@ -3593,7 +3605,11 @@ def main(argv=None):
     death.add_argument('--minutes', type=float, default=5)
     death.add_argument('--census-every', type=int, default=600, help='a census every N ticks in one step (default 600)')
     common(death)
-    every = sub.add_parser('all', help='perf, missions, satellite and story')
+    render = sub.add_parser('render', help="p2-view and p3-view of fixed spots against p1-view: pictures, render statistics, audio")
+    sys.path.insert(0, str(DEV))
+    import render_parity
+    render_parity.add_run_args(render)
+    every = sub.add_parser('all', help='perf, missions, satellite, story and render')
     every.add_argument('--candidate', required=True)
     every.add_argument('--baseline', action='append', default=[])
     every.add_argument('--players', type=int, default=2)
@@ -3604,7 +3620,7 @@ def main(argv=None):
     every.add_argument('--ablate-repeat', type=int, default=1)
     every.add_argument('--sample-ms', type=int, default=0)
     every.add_argument('--offer', default='Defenders')
-    every.add_argument('--skip-checks', default='', help='comma separated: perf, missions, satellite, story')
+    every.add_argument('--skip-checks', default='', help='comma separated: perf, missions, satellite, story, render')
     continued(every)
     common(every)
     logs = sub.add_parser('perf-logs', help='two client logs compared (no X4)')
@@ -3640,7 +3656,7 @@ def main(argv=None):
         sat_minutes = 20
         perf_minutes = args.minutes
         code = 0
-        for name in ('perf', 'missions', 'satellite', 'story'):
+        for name in ('perf', 'missions', 'satellite', 'story', 'render'):
             if name in args.skip_checks:
                 continue
             args.minutes = perf_minutes if name == 'perf' else 14 if name == 'missions' else 60 if name == 'story' else sat_minutes
@@ -3648,7 +3664,7 @@ def main(argv=None):
                 for key, value in (('slots', '2,1'), ('mode', 'factions'), ('net_delay', 150), ('to_sector', STORY_SECTOR), ('census_every', 600)):
                     if getattr(args, key, None) is None:
                         setattr(args, key, value)
-            fn = {'perf': cmd_perf, 'missions': cmd_missions, 'satellite': cmd_satellite, 'story': cmd_story}[name]
+            fn = {'perf': cmd_perf, 'missions': cmd_missions, 'satellite': cmd_satellite, 'story': cmd_story, 'render': render_check}[name]
             print('\n######## %s' % name, flush=True)
             try:
                 code = max(code, fn(args))
@@ -3656,7 +3672,21 @@ def main(argv=None):
                 print('%s: the run did not work: %s' % (name, error))
                 code = 2
         return code
+    if args.command == 'render':
+        import render_parity
+        return render_parity.cmd_run(args)
     return {'perf': cmd_perf, 'missions': cmd_missions, 'satellite': cmd_satellite, 'story': cmd_story, 'chat': cmd_chat, 'colours': cmd_colours, 'companies': cmd_companies, 'death': cmd_death, 'explore': cmd_explore}[args.command](args)
+
+
+def render_check(args):
+    """'all': the render test with the check's DLL, locks and lanes (its own window size, its sessions made once)."""
+    import render_parity
+    sub = argparse.ArgumentParser()
+    render_parity.add_run_args(sub)
+    own = sub.parse_args(['--gate-dll', str(args.gate_dll)])
+    own.locks, own.first_profile, own.display, own.keep_logs = args.locks, args.first_profile, args.display, args.keep_logs
+    own.lock_name, own.lanes = args.lock_name, args.lanes        # the check's own queue line and lanes
+    return render_parity.cmd_run(own)
 
 
 if __name__ == '__main__':

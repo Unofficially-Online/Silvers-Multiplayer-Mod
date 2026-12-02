@@ -23,7 +23,7 @@ static void relabel(int pending) {
     unsigned char temp[WORLD_NAV_BANK_BYTES];
     memcpy(temp,nav_agent+0xad0,sizeof(temp));memcpy(nav_agent+0xad0,nav_agent+0xc70,sizeof(temp));memcpy(nav_agent+0xc70,temp,sizeof(temp));
     if(pending) {memcpy(temp,nav_agent+0xed0,16);memcpy(nav_agent+0xed0,nav_agent+0xee0,16);memcpy(nav_agent+0xee0,temp,16);}
-    *(uint32_t*)(image+0x38f4ee4)^=1;*(uint32_t*)(image+0x2f4b6f4)^=1;
+    *(uint32_t*)(X4P(0x38f4ee4))^=1;*(uint32_t*)(X4P(0x2f4b6f4))^=1;
     if(*(uint32_t*)(nav_controller+0xc8)<2) *(uint32_t*)(nav_controller+0xc8)^=1;
 }
 static int owned_reader(const void *source,void *dest,size_t length) {
@@ -36,13 +36,13 @@ static int owned_reader(const void *source,void *dest,size_t length) {
 }
 static void fixture(void) {
     memset(nav_object,0,sizeof(nav_object));memset(nav_controller,0,sizeof(nav_controller));memset(nav_agent,0,sizeof(nav_agent));
-    *(void**)nav_object=image+0x4000;*(uint64_t*)(nav_object+8)=100;*(void**)(nav_object+0x200)=nav_controller;
-    *(uint32_t*)(nav_object+0x1ec)=2;*(void**)nav_controller=image+0x2c51158;
+    *(void**)nav_object=X4P(0x4000);*(uint64_t*)(nav_object+8)=100;*(void**)(nav_object+0x200)=nav_controller;
+    *(uint32_t*)(nav_object+0x1ec)=2;*(void**)nav_controller=X4P(0x2c51158);
     *(void**)(nav_controller+0x28)=nav_object;*(void**)(nav_controller+0x30)=nav_agent+0xad0;
     *(void**)(nav_controller+0x38)=nav_agent+0xe10;*(void**)(nav_controller+0x48)=nav_agent+0x6e0;
     *(void**)(nav_controller+0x40)=nav_agent;*(void**)(nav_controller+0x50)=nav_agent+0xed0;
     *(void**)(nav_agent+0xef0)=nav_object;*(double*)(nav_controller+0xc0)=10.5;*(double*)(nav_controller+0xd0)=17.25;
-    nav_controller[0xd8]=1;*(uint32_t*)(image+0x38f4ee4)=0;*(uint32_t*)(image+0x2f4b6f4)=1;
+    nav_controller[0xd8]=1;*(uint32_t*)(X4P(0x38f4ee4))=0;*(uint32_t*)(X4P(0x2f4b6f4))=1;
     for(unsigned p=0;p<2;p++) {
         unsigned char *bank=nav_agent+0xad0+p*WORLD_NAV_BANK_BYTES;
         for(unsigned i=0;i<24;i++) ((uint32_t*)bank)[i]=1000+p*100+i;
@@ -104,8 +104,8 @@ static void failures(void) {
         nav_controller+0x30,nav_controller+0x38,nav_controller+0x40,nav_controller+0x48,nav_controller+0x50,nav_agent+0xef0};
     for(unsigned i=0;i<sizeof(links)/sizeof(*links);i++) {fixture();*links[i]^=8;TEST(!capture(&s));}
     fixture();*(uintptr_t*)(nav_controller+0x40)=UINTPTR_MAX-7;TEST(!capture(&s));
-    for(unsigned value=2;value<5;value++) {fixture();*(uint32_t*)(image+0x38f4ee4)=value;TEST(!capture(&s) && !strcmp(why,"nav_selector_invalid"));}
-    fixture();*(uint32_t*)(image+0x2f4b6f4)=0;TEST(!capture(&s));
+    for(unsigned value=2;value<5;value++) {fixture();*(uint32_t*)(X4P(0x38f4ee4))=value;TEST(!capture(&s) && !strcmp(why,"nav_selector_invalid"));}
+    fixture();*(uint32_t*)(X4P(0x2f4b6f4))=0;TEST(!capture(&s));
     const uint32_t cursors[]={3,4,UINT32_MAX};
     for(unsigned i=0;i<3;i++) {fixture();*(uint32_t*)(nav_controller+0xc8)=cursors[i];TEST(!capture(&s) && !strcmp(why,"nav_cursor_invalid"));}
     for(unsigned p=0;p<2;p++) {fixture();*(uint64_t*)(nav_agent+0xed0+p*16)=999;TEST(!capture(&s) && !strcmp(why,"nav_pending_reference_unknown"));}
@@ -121,7 +121,7 @@ static void failures(void) {
         fixture();change_after=nav_agent+0xed0;change_address=links[i];change_visit=1;TEST(!capture(&s));
     }
     /* A whole, canonically equal relabel between reads still fails raw stability. */
-    fixture();change_after=image+0x2f4b6f4;change_visit=2;flip_phase=1;
+    fixture();change_after=X4P(0x2f4b6f4);change_visit=2;flip_phase=1;
     TEST(!capture(&s) && !strcmp(why,"nav_tuple_changed"));
     fixture();resolve_calls=0;
     TEST(!world_nav_capture(owned_reader,changing_resolve,(uintptr_t)image,(uintptr_t)nav_object,
@@ -129,7 +129,7 @@ static void failures(void) {
 }
 static void production_record(void) {
     world_hash_item item={.runtime=100,.saved=77};world_hash_data a[4]={0},b[4]={0};
-    world_class_count=1;world_classes[0]=(world_class_cache){(uintptr_t)(image+0x4000),2};
+    world_class_count=1;world_classes[0]=(world_class_cache){(uintptr_t)(X4P(0x4000)),2};
     fixture();TEST(world_hash_record(&item,a,nav_object));TEST(item.nav_raw_length==99 && a[3].length==95 && a[2].length==206);
     relabel(1);world_banks_before=(world_bank_phase){1,0};TEST(world_hash_record(&item,b,nav_object));TEST(!memcmp(a,b,sizeof(a)));
     fixture();world_hash_schema=1;memset(a,0,sizeof(a));memset(b,0,sizeof(b));
@@ -185,8 +185,8 @@ static void *owned_find(void *map,uint64_t runtime,unsigned mode) {
 static void production_census(void) {
     fixture();memset(world_identities,0,sizeof(*world_identities)*WORLD_IDENTITY_CAPACITY);world_identity_count=0;
     TEST(world_identity_record(100,77) && world_identity_record(101,1001) && world_identity_record(102,1002));
-    world_class_count=1;world_classes[0]=(world_class_cache){(uintptr_t)(image+0x4000),2};
-    *(void**)(image+0x6cf1500)=nav_agent;world_hash_items=NULL;world_hash_count=0;world_hash_tick=0;
+    world_class_count=1;world_classes[0]=(world_class_cache){(uintptr_t)(X4P(0x4000)),2};
+    *(void**)(X4P(0x6cf1500))=nav_agent;world_hash_items=NULL;world_hash_count=0;world_hash_tick=0;
     world_hash_watch_count=0;TEST(world_hash_watch_add("000000000000004d",16));
     TEST(world_hash_capture_with(1,2,owned_find));TEST(world_hash_count==3 && world_hash_changes==3 && world_hash_alive==1);
     unsigned char first[4][32];memcpy(first,world_hash_items[0].hash,sizeof(first));
@@ -206,8 +206,8 @@ static void reader_census_text(int (*reader)(const void *,void *,size_t),char *o
     world_hash_reader=reader;out[0]=0;size_t used=0;
     fixture();memset(world_identities,0,sizeof(*world_identities)*WORLD_IDENTITY_CAPACITY);world_identity_count=0;
     TEST(world_identity_record(100,77) && world_identity_record(101,1001) && world_identity_record(102,1002));
-    world_class_count=1;world_classes[0]=(world_class_cache){(uintptr_t)(image+0x4000),2};
-    *(void**)(image+0x6cf1500)=nav_agent;world_hash_items=NULL;world_hash_changed=NULL;world_hash_count=0;world_hash_tick=0;
+    world_class_count=1;world_classes[0]=(world_class_cache){(uintptr_t)(X4P(0x4000)),2};
+    *(void**)(X4P(0x6cf1500))=nav_agent;world_hash_items=NULL;world_hash_changed=NULL;world_hash_count=0;world_hash_tick=0;
     world_hash_scans=world_hash_failures=0;world_hash_watch_count=0;TEST(world_hash_watch_add("000000000000004d",16));
     for(unsigned tick=1;tick<=3;tick++) {
         if(tick==2) relabel(1);
@@ -238,7 +238,7 @@ static void reader_parity(void) {
          strstr(guarded,"domain=timing bytes="));
 }
 static void exact_image(const char *path) {
-    FILE *f=fopen(path,"rb");TEST(f);TEST(!fseek(f,0,SEEK_END));long length=ftell(f);TEST(length==55412768);rewind(f);
+    FILE *f=fopen(path,"rb");TEST(f);TEST(!fseek(f,0,SEEK_END));long length=ftell(f);TEST(x4_select_size((unsigned long long)length));rewind(f);
     unsigned char *file=malloc((size_t)length);TEST(file && fread(file,1,(size_t)length,f)==(size_t)length);fclose(f);
     TEST(hash_ok(file,(ULONG)length,EXE_SHA));
     IMAGE_DOS_HEADER *dos=(IMAGE_DOS_HEADER*)file;IMAGE_NT_HEADERS64 *nt=(IMAGE_NT_HEADERS64*)(file+dos->e_lfanew);
@@ -271,6 +271,7 @@ static void exact_image(const char *path) {
     TEST(world_nav_layout_pins());production_census();reader_parity();image=saved;VirtualFree(mapped,0,MEM_RELEASE);free(file);
 }
 int main(int argc,char **argv) {
+    if(argc>=2) x4_select_file(argv[1]);   /* the build of the image the native checks read (lockstep_builds.h) */
     image=VirtualAlloc(NULL,0x6fa9000,MEM_RESERVE|MEM_COMMIT,PAGE_READWRITE);TEST(image);
     world_identities=VirtualAlloc(NULL,sizeof(*world_identities)*WORLD_IDENTITY_CAPACITY,MEM_RESERVE|MEM_COMMIT,PAGE_READWRITE);TEST(world_identities);
     TEST(world_identity_record(101,1001) && world_identity_record(102,1002) && world_identity_record(103,1003) && world_identity_record(901,1001));

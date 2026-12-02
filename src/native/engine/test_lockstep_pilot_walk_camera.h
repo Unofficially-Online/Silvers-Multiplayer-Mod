@@ -237,7 +237,7 @@ static void test_pilot_walk_camera(void) {
 static void test_pilot_walk_camera_image(const char *path) {
     FILE *f=fopen(path,"rb");assert(f);IMAGE_DOS_HEADER dos;IMAGE_NT_HEADERS64 nt;IMAGE_SECTION_HEADER sections[32];
     assert(fread(&dos,1,sizeof(dos),f)==sizeof(dos) && dos.e_magic==IMAGE_DOS_SIGNATURE && !fseek(f,dos.e_lfanew,SEEK_SET));
-    assert(fread(&nt,1,sizeof(nt),f)==sizeof(nt) && nt.FileHeader.TimeDateStamp==0x6a1eaded && nt.FileHeader.NumberOfSections<=32);
+    assert(fread(&nt,1,sizeof(nt),f)==sizeof(nt) && x4_select_timestamp(nt.FileHeader.TimeDateStamp) && nt.FileHeader.NumberOfSections<=32);
     unsigned count=nt.FileHeader.NumberOfSections;
     assert(fread(sections,sizeof(*sections),count,f)==count);
     static unsigned char bytes[0x400];
@@ -245,21 +245,21 @@ static void test_pilot_walk_camera_image(const char *path) {
         assert(test_pnat_file_bytes(f,sections,count,pwcam_pin_table[i].rva,pwcam_pin_table[i].size,bytes) && hash_ok(bytes,pwcam_pin_table[i].size,pwcam_pin_table[i].sha));
     /* the two vtables: their class names (the column object's type descriptor), IsOfClass and the pose */
     #define TEST_PWCAM_CLASS(vt_va,name) do { uint64_t col_va=0;unsigned td=0;char text[64];         assert(test_pnat_file_bytes(f,sections,count,(unsigned)((vt_va)-0x140000000ULL)-8,8,bytes));memcpy(&col_va,bytes,8);         assert(test_pnat_file_bytes(f,sections,count,(unsigned)(col_va-0x140000000ULL)+12,4,bytes));memcpy(&td,bytes,4);         assert(test_pnat_file_bytes(f,sections,count,td+16,sizeof(text),(unsigned char*)text));text[sizeof(text)-1]=0;         assert(!strcmp(text,name)); } while(0)
-    TEST_PWCAM_CLASS(0x140000000ULL+PWCAM_UIANCHOR_VTABLE,".?AVUIAnchorCameraMovementController@U@@");
-    TEST_PWCAM_CLASS(0x140000000ULL+PWCAM_HEAD_VTABLE,".?AVCockpitHeadCameraMovementController@U@@");
-    TEST_PWCAM_CLASS(0x140000000ULL+PWCAM_SHAKE_VTABLE,".?AVShakingCameraMovementController@U@@");
+    TEST_PWCAM_CLASS(0x140000000ULL+x4_rva(PWCAM_UIANCHOR_VTABLE),".?AVUIAnchorCameraMovementController@U@@");
+    TEST_PWCAM_CLASS(0x140000000ULL+x4_rva(PWCAM_HEAD_VTABLE),".?AVCockpitHeadCameraMovementController@U@@");
+    TEST_PWCAM_CLASS(0x140000000ULL+x4_rva(PWCAM_SHAKE_VTABLE),".?AVShakingCameraMovementController@U@@");
     {   uint64_t v;
         assert(test_pnat_file_bytes(f,sections,count,PWCAM_UIANCHOR_VTABLE,8*8,bytes));
-        memcpy(&v,bytes+8*PWCAM_ISA_SLOT,8);assert(v==0x140000000ULL+0x6f7d90u);memcpy(&v,bytes+8*PWCAM_POSE_SLOT,8);assert(v==0x140000000ULL+PWCAM_POSE_FN);
+        memcpy(&v,bytes+8*PWCAM_ISA_SLOT,8);assert(v==0x140000000ULL+x4_rva(0x6f7d90u));memcpy(&v,bytes+8*PWCAM_POSE_SLOT,8);assert(v==0x140000000ULL+x4_rva(PWCAM_POSE_FN));
         assert(test_pnat_file_bytes(f,sections,count,PWCAM_HEAD_VTABLE,8*8,bytes));
-        memcpy(&v,bytes+8*PWCAM_ISA_SLOT,8);assert(v==0x140000000ULL+0x9778e0u);memcpy(&v,bytes+8*PWCAM_POSE_SLOT,8);assert(v==0x140000000ULL+PWCAM_POSE_FN);
+        memcpy(&v,bytes+8*PWCAM_ISA_SLOT,8);assert(v==0x140000000ULL+x4_rva(0x9778e0u));memcpy(&v,bytes+8*PWCAM_POSE_SLOT,8);assert(v==0x140000000ULL+x4_rva(PWCAM_POSE_FN));
         assert(test_pnat_file_bytes(f,sections,count,PWCAM_SHAKE_VTABLE,8*8,bytes));
-        memcpy(&v,bytes+8*PWCAM_ISA_SLOT,8);assert(v==0x140000000ULL+PWCAM_SHAKE_ISA);memcpy(&v,bytes+8*PWCAM_POSE_SLOT,8);assert(v==0x140000000ULL+PWCAM_POSE_FN);}
+        memcpy(&v,bytes+8*PWCAM_ISA_SLOT,8);assert(v==0x140000000ULL+x4_rva(PWCAM_SHAKE_ISA));memcpy(&v,bytes+8*PWCAM_POSE_SLOT,8);assert(v==0x140000000ULL+x4_rva(PWCAM_POSE_FN));}
     /* the effect element that makes the shake: 0xb0 bytes (mov ecx,0xb0 / call the allocator), its vtable stored at 0xd65231 */
     {   static const unsigned char size[]={0xb9,0xb0,0x00,0x00,0x00};int32_t rel;
         assert(test_pnat_file_bytes(f,sections,count,0xd651b4u,sizeof(size),bytes) && !memcmp(bytes,size,sizeof(size)));
         assert(test_pnat_file_bytes(f,sections,count,0xd65231u,7,bytes) && bytes[0]==0x48 && bytes[1]==0x8d && bytes[2]==0x05);
-        memcpy(&rel,bytes+3,4);assert(0xd65238u+(unsigned)rel==PWCAM_SHAKE_VTABLE);}
+        memcpy(&rel,bytes+3,4);assert(X4REL(0xd65238u,rel)==PWCAM_SHAKE_VTABLE);}
     /* class 0xc and class 7: the classes 7176f0 and d89840 take off (IsOfClass: bt imm64 with the class) */
     {   uint64_t mask;assert(test_pnat_file_bytes(f,sections,count,0x6f7d90u,0x1b,bytes));
         unsigned at=0;for(;at+10<=0x1b;at++) if(bytes[at]==0x48 && bytes[at+1]==0xb9) break;
@@ -271,7 +271,7 @@ static void test_pilot_walk_camera_image(const char *path) {
     {   static const unsigned char test[]={0x48,0x83,0x7e,0x20,0x00,0x0f,0x84};
         assert(test_pnat_file_bytes(f,sections,count,0x97a413u,sizeof(test),bytes) && !memcmp(bytes,test,sizeof(test)));
         assert(test_pnat_file_bytes(f,sections,count,0x97a468u,5,bytes) && bytes[0]==0xe8);
-        int32_t rel;memcpy(&rel,bytes+1,4);assert(0x97a46du+(unsigned)rel==0xd7d2e0u);}
+        int32_t rel;memcpy(&rel,bytes+1,4);assert(X4REL(0x97a46du,rel)==0xd7d2e0u);}
     /* 9828a0 unlinks through the camera's +0x20 (mov rax,[rcx+0x20]) and each link's +0x80 (lea rbx,[rax+0x80]) */
     {   static const unsigned char head[]={0x48,0x8b,0x41,0x20},next[]={0x48,0x8d,0x98,0x80,0x00,0x00,0x00};
         assert(test_pnat_file_bytes(f,sections,count,0x9828b9u,sizeof(head),bytes) && !memcmp(bytes,head,sizeof(head)));
@@ -284,7 +284,7 @@ static void test_pilot_walk_camera_image(const char *path) {
         static const unsigned calls[][2]={{0x57506bu,0x97a300u},{0x5750fau,0x75d110u},{0x575138u,0x75d110u}};
         for(unsigned i=0;i<3;i++) {
             int32_t rel;assert(test_pnat_file_bytes(f,sections,count,calls[i][0],5,bytes) && bytes[0]==0xe8);
-            memcpy(&rel,bytes+1,4);assert(calls[i][0]+5u+(unsigned)rel==calls[i][1]);
+            memcpy(&rel,bytes+1,4);assert(X4REL(calls[i][0]+5u,rel)==calls[i][1]);
         }}
     /* the render ages the chain first: mov rbx,[rcx+0x20] / call [rax+0x1b0] (slot 54), U::Camera slot 3; slot 54 of the shake
      * (0x977bf0), of the head and of the UI anchor (0xb38c0: xor al,al / ret); 0x675f50 takes the link's next (+0x80) */
@@ -293,11 +293,11 @@ static void test_pilot_walk_camera_image(const char *path) {
         assert(test_pnat_file_bytes(f,sections,count,0x983172u,sizeof(render),bytes) && !memcmp(bytes,render,sizeof(render)));
         assert(test_pnat_file_bytes(f,sections,count,0x983186u,sizeof(slot54),bytes) && !memcmp(bytes,slot54,sizeof(slot54)));
         assert(test_pnat_file_bytes(f,sections,count,0x983199u,10,bytes) && !memcmp(bytes,detach,sizeof(detach)));
-        int32_t rel;memcpy(&rel,bytes+6,4);assert(0x9831a3u+(unsigned)rel==PWCAM_DETACH);
-        assert(test_pnat_file_bytes(f,sections,count,0x2bae1b8u,8,bytes));memcpy(&v,bytes,8);assert(v==0x140000000ULL+0x983160u);
-        assert(test_pnat_file_bytes(f,sections,count,PWCAM_SHAKE_VTABLE+8*PWCAM_FINISHED_SLOT,8,bytes));memcpy(&v,bytes,8);assert(v==0x140000000ULL+PWCAM_SHAKE_FINISHED);
-        assert(test_pnat_file_bytes(f,sections,count,PWCAM_HEAD_VTABLE+8*PWCAM_FINISHED_SLOT,8,bytes));memcpy(&v,bytes,8);assert(v==0x140000000ULL+PWCAM_NEVER);
-        assert(test_pnat_file_bytes(f,sections,count,PWCAM_UIANCHOR_VTABLE+8*PWCAM_FINISHED_SLOT,8,bytes));memcpy(&v,bytes,8);assert(v==0x140000000ULL+PWCAM_NEVER);
+        int32_t rel;memcpy(&rel,bytes+6,4);assert(X4REL(0x9831a3u,rel)==PWCAM_DETACH);
+        assert(test_pnat_file_bytes(f,sections,count,0x2bae1b8u,8,bytes));memcpy(&v,bytes,8);assert(v==0x140000000ULL+x4_rva(0x983160u));
+        assert(test_pnat_file_bytes(f,sections,count,PWCAM_SHAKE_VTABLE+8*PWCAM_FINISHED_SLOT,8,bytes));memcpy(&v,bytes,8);assert(v==0x140000000ULL+x4_rva(PWCAM_SHAKE_FINISHED));
+        assert(test_pnat_file_bytes(f,sections,count,PWCAM_HEAD_VTABLE+8*PWCAM_FINISHED_SLOT,8,bytes));memcpy(&v,bytes,8);assert(v==0x140000000ULL+x4_rva(PWCAM_NEVER));
+        assert(test_pnat_file_bytes(f,sections,count,PWCAM_UIANCHOR_VTABLE+8*PWCAM_FINISHED_SLOT,8,bytes));memcpy(&v,bytes,8);assert(v==0x140000000ULL+x4_rva(PWCAM_NEVER));
         assert(test_pnat_file_bytes(f,sections,count,PWCAM_NEVER,sizeof(never),bytes) && !memcmp(bytes,never,sizeof(never)));
         assert(test_pnat_file_bytes(f,sections,count,PWCAM_DETACH+0xa,sizeof(next),bytes) && !memcmp(bytes,next,sizeof(next)));}
     #undef TEST_PWCAM_CLASS

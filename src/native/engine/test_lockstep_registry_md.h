@@ -4,13 +4,13 @@ static void test_registry_md_native_image(const char *path) {
     assert(fread(&dos,1,sizeof(dos),file)==sizeof(dos) && dos.e_magic==IMAGE_DOS_SIGNATURE && dos.e_lfanew>0 && dos.e_lfanew<4096);
     assert(!fseek(file,dos.e_lfanew,SEEK_SET) && fread(&nt,1,sizeof(nt),file)==sizeof(nt));
     assert(nt.Signature==IMAGE_NT_SIGNATURE && nt.FileHeader.Machine==IMAGE_FILE_MACHINE_AMD64 &&
-        nt.FileHeader.TimeDateStamp==0x6a1eaded && nt.OptionalHeader.SizeOfImage==0x6fa9000 && nt.FileHeader.SizeOfOptionalHeader==sizeof(IMAGE_OPTIONAL_HEADER64));
+        x4_select_timestamp(nt.FileHeader.TimeDateStamp) && nt.OptionalHeader.SizeOfImage==0x6fa9000 && nt.FileHeader.SizeOfOptionalHeader==sizeof(IMAGE_OPTIONAL_HEADER64));
     unsigned rvas[]={REGISTRY_MD_RVA,0xc20810},lengths[]={162,884},offsets[2]={0};
     const char *hashes[]={REGISTRY_MD_SHA,REGISTRY_MD_ACTION_SHA};
     for(unsigned i=0;i<nt.FileHeader.NumberOfSections;i++) {
         IMAGE_SECTION_HEADER section;assert(fread(&section,1,sizeof(section),file)==sizeof(section));
-        for(unsigned j=0;j<2;j++) if(rvas[j]>=section.VirtualAddress && rvas[j]+lengths[j]<=section.VirtualAddress+section.SizeOfRawData)
-            offsets[j]=section.PointerToRawData+rvas[j]-section.VirtualAddress;
+        for(unsigned j=0;j<2;j++) if(x4_rva(rvas[j])>=section.VirtualAddress && x4_rva(rvas[j])+lengths[j]<=section.VirtualAddress+section.SizeOfRawData)
+            offsets[j]=section.PointerToRawData+x4_rva(rvas[j])-section.VirtualAddress;
     }
     unsigned char bytes[884];
     for(unsigned j=0;j<2;j++) {
@@ -43,10 +43,10 @@ static unsigned char test_md_open_original(void *holder,const registry_md_string
     assert(WaitForSingleObject(test_md_release,2000)==WAIT_OBJECT_0);return result;
 }
 static DWORD WINAPI test_md_open_thread(LPVOID unused) {
-    (void)unused;return registry_md_observe(test_md_open_original,test_md_holder,test_md_name,test_md_payload,image+0xc2095a);
+    (void)unused;return registry_md_observe(test_md_open_original,test_md_holder,test_md_name,test_md_payload,X4P(0xc2095a));
 }
 static unsigned char test_md_hook(void *holder,const registry_md_string *name,uint64_t payload) {
-    return registry_md_observe(test_md_trampoline,holder,name,payload,image+0xc208cd);
+    return registry_md_observe(test_md_trampoline,holder,name,payload,X4P(0xc208cd));
 }
 static void test_registry_md_abi(void) {
     unsigned char *code=VirtualAlloc(NULL,4096,MEM_COMMIT|MEM_RESERVE,PAGE_EXECUTE_READWRITE);assert(code);
@@ -96,9 +96,9 @@ static void test_registry_md(void) {
     name.data="Some unrelated native event name";name.length=strlen(name.data);memset(&event,0,sizeof(event));assert(!registry_md_name(&name,&event));
     memset(&event,0,sizeof(event));assert(registry_md_name(NULL,&event) && event.error==REGISTRY_MD_NAME);
     unsigned char holder[8]={0},sink[8]={0},type[0x200]={0},tls[0x320]={0};
-    *(void**)holder=sink;*(void**)sink=type;*(void**)(type+0x1f0)=image+0x12345;
+    *(void**)holder=sink;*(void**)sink=type;*(void**)(type+0x1f0)=X4P(0x12345);
     tls[0x314]=1;*(uint64_t*)(tls+0x300)=0x123456789abcdef0ULL;
-    main_thread=ui_thread=GetCurrentThreadId();image[0x38f0a52]=1;
+    main_thread=ui_thread=GetCurrentThreadId();X4P(0x38f0a52)[0]=1;
     memset(&event,0,sizeof(event));event.reads=1;registry_md_snapshot_context(&event,holder,tls);
     assert(event.reads==31 && !event.error && event.time==0x123456789abcdef0ULL && event.sink==0x12345 && event.ready==1 && event.main && event.ui);
     ++ui_thread;tls[0x314]=0;memset(&event,0,sizeof(event));event.reads=1;
@@ -119,28 +119,28 @@ static void test_registry_md(void) {
      * still forward the original call exactly once and preserve its AL. */
     registry_md_string invalid={"X4LAN_NativeConstruction.Boundary",sizeof("X4LAN_NativeConstruction.Boundary")-1};
     test_md_holder=holder;test_md_name=&invalid;test_md_payload=9;test_md_result=1;unsigned calls=test_md_calls;
-    assert(registry_md_observe(test_md_original,holder,&invalid,9,image+0x12345)==1 && test_md_calls==calls+1);
+    assert(registry_md_observe(test_md_original,holder,&invalid,9,X4P(0x12345))==1 && test_md_calls==calls+1);
     assert((registry_md_events[7].error&(REGISTRY_MD_CALLER|REGISTRY_MD_PHASE))==(REGISTRY_MD_CALLER|REGISTRY_MD_PHASE));
     dynamic_ships[1].handle=0x500000004ULL;dynamic_ship_count=2;test_md_payload=1;
-    assert(registry_md_observe(test_md_original,holder,&invalid,1,image+0xc2095a)==1 && test_md_calls==calls+2);
+    assert(registry_md_observe(test_md_original,holder,&invalid,1,X4P(0xc2095a))==1 && test_md_calls==calls+2);
     assert(registry_md_events[9].error&REGISTRY_MD_PENDING);dynamic_ship_count=1;
     char borrowed[]="X4LAN_NativeConstruction.Builder";registry_md_string temporary={borrowed,sizeof(borrowed)-1};
     test_md_name=&temporary;
-    assert(registry_md_observe(test_md_borrowed_original,holder,&temporary,1,image+0xc208cd)==1 && test_md_calls==calls+3);
+    assert(registry_md_observe(test_md_borrowed_original,holder,&temporary,1,X4P(0xc208cd))==1 && test_md_calls==calls+3);
     assert(!strcmp(registry_md_events[11].name,"X4LAN_NativeConstruction.Builder") &&
            !strcmp(registry_md_events[12].name,"X4LAN_NativeConstruction.Builder") && borrowed[0]=='x');test_md_name=&invalid;
     stats.active=0;unsigned count=registry_md_count;
-    assert(registry_md_observe(test_md_original,holder,&invalid,1,image+0xc2095a)==1 && test_md_calls==calls+4 && registry_md_count==count);stats.active=1;
+    assert(registry_md_observe(test_md_original,holder,&invalid,1,X4P(0xc2095a))==1 && test_md_calls==calls+4 && registry_md_count==count);stats.active=1;
     LONG64 failures=registry_md_failures;registry_md_count=REGISTRY_MD_CAPACITY;registry_md_append(&row);
     assert(registry_md_failures==failures+1 && registry_md_count==REGISTRY_MD_CAPACITY && (row.error&REGISTRY_MD_OVERFLOW));
-    registry_md_original_word=123;registry_md_patched_word=456;*(uint64_t*)(image+REGISTRY_MD_RVA)=789;
-    assert(!registry_md_swap(456,123));registry_md_restore();assert(registry_md_installed && !registry_md_restored && *(uint64_t*)(image+REGISTRY_MD_RVA)==789);
-    *(uint64_t*)(image+REGISTRY_MD_RVA)=456;registry_md_restore();assert(!registry_md_installed && registry_md_restored && *(uint64_t*)(image+REGISTRY_MD_RVA)==123);
+    registry_md_original_word=123;registry_md_patched_word=456;*(uint64_t*)(X4P(REGISTRY_MD_RVA))=789;
+    assert(!registry_md_swap(456,123));registry_md_restore();assert(registry_md_installed && !registry_md_restored && *(uint64_t*)(X4P(REGISTRY_MD_RVA))==789);
+    *(uint64_t*)(X4P(REGISTRY_MD_RVA))=456;registry_md_restore();assert(!registry_md_installed && registry_md_restored && *(uint64_t*)(X4P(REGISTRY_MD_RVA))==123);
     assert(!registry_md_open && registry_md_peak==1 && !registry_md_restore_open);
     /* Restoration never waits for an engine original. A capture still open at
      * restore remains explicit incomplete evidence, even after its leave lands. */
     registry_md_installed=1;registry_md_restored=registry_md_restoring=0;registry_md_count=0;
-    *(uint64_t*)(image+REGISTRY_MD_RVA)=456;
+    *(uint64_t*)(X4P(REGISTRY_MD_RVA))=456;
     test_md_holder=holder;test_md_name=&invalid;test_md_payload=1;test_md_result=1;
     test_md_entered=CreateEventW(NULL,TRUE,FALSE,NULL);test_md_release=CreateEventW(NULL,TRUE,FALSE,NULL);
     assert(test_md_entered && test_md_release);HANDLE worker=CreateThread(NULL,0,test_md_open_thread,NULL,0,NULL);assert(worker);

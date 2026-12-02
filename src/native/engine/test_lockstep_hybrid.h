@@ -46,11 +46,11 @@ static void test_hy_world(void) {
     test_hy_parent(HY_Z1,HY_S1);test_hy_parent(HY_Z2,HY_S2);test_hy_parent(HY_A,HY_Z1);test_hy_parent(HY_B,HY_Z2);
     test_hy_parent(HY_N,HY_Z2);test_hy_parent(HY_T,HY_Z2);
     /* N moves: a NavigationController (vtable RVA HYB_NAV_KIND) whose current pathing slot holds its pose. */
-    unsigned char *ctrl=test_hy(HY_CTRL),*slots=test_hy(HY_SLOTS_BUF);uintptr_t nav=(uintptr_t)(image+HYB_NAV_KIND);
+    unsigned char *ctrl=test_hy(HY_CTRL),*slots=test_hy(HY_SLOTS_BUF);uintptr_t nav=(uintptr_t)(X4P(HYB_NAV_KIND));
     memcpy(ctrl,&nav,8);*(unsigned char**)(ctrl+0x30)=slots;*(unsigned char**)(test_hy(HY_N)+0x200)=ctrl;
     const float pose[24]={1000.5f,-20.25f,3.0f,0, 1,0,0,0, 0,1,0,0, 0,0,1,0, 10.0f,0,-2.5f,0, 0,0,0,0};
-    memcpy(slots,pose,sizeof(pose));*(uint32_t*)(image+HYB_BANK)=0;
-    *(void**)(image+HYB_MAP)=(void*)test_hy(HY_GALAXY); /* any non-null map */
+    memcpy(slots,pose,sizeof(pose));*(uint32_t*)(X4P(HYB_BANK))=0;
+    *(void**)(X4P(HYB_MAP))=(void*)test_hy(HY_GALAXY); /* any non-null map */
 }
 static void test_hy_other_observer(uint64_t tick,const world_hash_item *item,unsigned char *object) {(void)tick;(void)item;(void)object;}
 static void test_hy_reset_module(void) {
@@ -206,7 +206,7 @@ static void test_hybrid(void) {
     test_hy_parent(HY_A,HY_Z1);
     char status[1536];assert(hyb_status(status,sizeof(status))>0 && strstr(status,"armed=1 active=0 owners=3 local=1 tick=5") && strstr(status,"why=shared_sector"));
 
-    test_hy_reset_module();hyb_find_override=NULL;hyb_positional_override=NULL;view_set_attention_override=NULL;*(void**)(image+HYB_MAP)=NULL;
+    test_hy_reset_module();hyb_find_override=NULL;hyb_positional_override=NULL;view_set_attention_override=NULL;*(void**)(X4P(HYB_MAP))=NULL;
     VirtualFree(world_identities,0,MEM_RELEASE);world_identities=prior_identities;world_identity_count=prior_identity_count;world_identity_sealed=prior_sealed;
     world_hash_count=prior_hash_count;world_hash_created_count=prior_created_count;world_hash_tick=prior_hash_tick;world_hash_scans=prior_scans;
     pilot_slot_count=saved_pilots;memset(pilot_slots,0,sizeof(pilot_slots));view_active=0;test_vp_reset();

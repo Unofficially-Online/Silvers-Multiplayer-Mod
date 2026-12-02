@@ -59,6 +59,10 @@ Scenarios (the snapshot is the two-player one: both ships side by side in a sect
   dockpair both players dock at one station and watch their dock menus every 10 ticks while the other player docks and
           undocks: does one player's dock or undock close the other's dock menu; after its own undock, is each player's
           dock menu closed and the HUD's top level menu open (--swap: the other player leaves first).
+  provoke each player shoots a neutral Terran corvette (a Katana: pilot, shield down, a hull floor) of its own until it
+          turns hostile and fires back, then until its pilot bails out; then out in the suit, the repair laser on the
+          claim signal, and the ship is the player's. Player 1's attack is the reference: X4's rules for the player's
+          aimed shot (the relation boost at full weight, the bail roll at full chance) must hold for player 2 the same.
   modes   each player switches its own flight modes by their keys: travel drive, scan mode, long-range scan on and
           off, SETA (refused for everybody: one game speed), and the autopilot by its key on a plotted course on and off;
           player 1 first, then player 2. Each client's own HUD reading (mode_look, its presentation scope) must follow
@@ -155,6 +159,11 @@ def parse(log):
             key = '%s (%s)' % (m.group(2), m.group(3) or m.group(1).split('_')[1].lower())
             out['refused'][key] = out['refused'].get(key, 0) + 1
             continue
+        if 'FRIENDLY_' in line:          # scenario provoke: the fixture's ship (setup, watch, attacked, fires back)
+            out.setdefault('friendly', []).append(line.split('[X4LAN] ')[-1].strip())
+            continue
+        if ' attacks=' in line:          # the fire lease's status: the player attacks' counters, the last one wins
+            out['attacks'] = 'attacks=' + line.split(' attacks=', 1)[1].strip()[:400]
         if 'UI_REPLAY_WALLET' in line or 'UI_REPLAY_DOCK_KIT' in line:
             out['rows'].append(line.split('[X4LAN] ')[-1].strip())
             continue
@@ -3696,6 +3705,152 @@ class Hack:
 
 
 # ---- flight modes per player ---------------------------------------------------------------------------------------
+class Provoke:
+    """Each player damages a neutral fighter-class ship until it turns hostile and fires back, then until its pilot bails
+    out, and claims it (manual test of 1 Dec, 0.24.0: player 2's Katana in Mars never turned hostile and its crew never
+    bailed). The reference is player 1 in the same run; for X4's own controllers on player 1's guns use a --solo 1 run of
+    x4ls play with native_gate_pilot_fire_stock={1} and the same plan."""
+    name = 'provoke'
+    minutes = 14
+    marks = ('hostile', 'bailed', 'claimed')
+    sets = ()
+    LIMIT = 30000
+    NAME = 'PV %d'                               # short: the fixture's UI event holds 160 bytes
+    MACRO = 'ship_ter_m_corvette_01_a_macro'     # the Katana
+    FLOOR = 15                                   # its minimum hull: the shots go on until the pilot bails
+    METRES = 450
+    REWARPS = 40          # the suit back at the claim signal every 1.5 s for a minute
+
+    @staticmethod
+    def options(s):
+        s.add_argument('--metres', type=int, default=Provoke.METRES, help="how far ahead of each player's ship its target appears")
+        s.add_argument('--no-claim', action='store_true', help='stop after the bail (no suit, no claim)')
+        s.add_argument('--response', default='auto', help="the targets' pilots' answer to an attack (X4's 'auto'; 'attack': fight back, never "
+                                                         "flee - it then circles out of the static guns' 10-degree reach)")
+        s.add_argument('--near', help="a saved station's ID: each player's ship is first put 3 km in front of it (player 1 400 m left, "
+                                      "player 2 400 m right), its target between them: an attack within a protective station's reach is "
+                                      "X4's police matter (warning, report, the reputation it costs)")
+        s.add_argument('--police', type=int, choices=(1, 2), help="with --near: no targets; this player alone shoots the station for "
+                                                                 "2.5 minutes (X4's warning, then its report to the police: the relation "
+                                                                 "loss); both players read their own faction's relation to its owner "
+                                                                 "before and after (--faction)")
+        s.add_argument('--hull', type=int, default=70, help="the targets' hull percentage at the start (below 75: the first hit rolls the bail)")
+        s.add_argument('--floor', type=int, default=15, help="the targets' minimum hull percentage (75 or more: no bail roll ever, the "
+                                                                      "shots go on: X4's warning and its police report)")
+        s.add_argument('--armed', action='store_true', help="armed targets with pilots of X4's own skill: they turn hostile and fire back, then "
+                                                           "flee or circle (no bail for a player who does not chase them); default unarmed with "
+                                                           "pilots of no skill (no flight, no fight: the shots go on to the bail and the claim)")
+        s.add_argument('--faction', default='terran', help="the targets' owner (a faction the players are on good terms with: "
+                                                          "the relation boost's player rule decides only above X4's hostility threshold)")
+
+    @staticmethod
+    def chain(k, a):
+        name = Provoke.NAME % k
+        near = [('near', 'op', 'goto_obj', a.near, (-400 if k == 1 else 400 * (k - 1), 0, 3000)), ('near_wait', 'wait', 90)] if a.near else []
+        if a.near and getattr(a, 'police', None):
+            shoot = [('fire', 'op', 'aim_fire', 1, 0, 0, 3000), ('hold', 'wait', 4500), ('cease', 'op', 'aim_fire', 0)] if k == a.police else [('hold', 'wait', 4700)]
+            return near + [('rel_start', 'op', 'rel_look', a.faction)] + shoot + [('settle', 'wait', 300), ('rel_end', 'op', 'rel_look', a.faction)]
+        steps = near + [
+            # the target, made by this player's own client only (a UI event: every client that raised it would make one):
+            # its pilot, shield down, a hull floor, a Wait order (it stays), straight ahead (the guns turn 10 degrees at most)
+            ('fixture', 'op', 'friendly', k, name, a.faction, Provoke.MACRO, a.metres, 1, 0, a.hull, 1, a.floor, 0, a.response) + (() if a.armed else (1, 0)),
+            ('fixture_wait', 'wait', 60),
+            ('look_start', 'op', 'friendly_look', name, a.faction),
+            ('target', 'op', 'target_named', name, a.faction),
+            ('fire', 'op', 'aim_fire', 1),
+            # X4 makes the ship hostile through the relation boost of the attacks; it then defends itself
+            # (a pilot of no skill may bail before a reading sees it hostile: the chain goes on, the report says which)
+            ('hostile', 'try', 'hostile=true', 30, 2400, 'friendly_look', name, a.faction),
+            ('answer', 'wait', 600),
+            ('bailed', 'poll', 'owner=ownerless', 60, 18000, 'friendly_look', name, a.faction),
+            ('cease', 'op', 'aim_fire', 0),
+        ]
+        if a.no_claim:
+            return steps + [('look_end', 'op', 'friendly_look', name, a.faction)]
+        return steps + [
+            ('stand', 'wait', 60),
+            ('stand_up', 'op', 'input', 'action', 0x115, 0),
+            ('stand_wait', 'wait', 240),
+            ('suit', 'op', 'suit_out'),
+            ('suit_wait', 'wait', 300),
+            ('leak', 'op', 'leak_goto', name, 'ownerless', 4),
+            ('leak_wait', 'wait', 30),
+            ('untarget', 'op', 'target_none'),
+            ('untarget_wait', 'wait', 30),
+            ('repair', 'op', 'aim_fire', 1, 0, 0, 4),
+        ] + [step for i in range(Provoke.REWARPS) for step in (
+            # the abandoned ship drifts off the suit 4 m from its claim signal (about 2 m/s, coop runs of 1-2 Dec): the
+            # fixture puts the suit back at the signal while the repair laser works on it
+            ('hold%d' % i, 'wait', 45),
+            ('leak%d' % i, 'op', 'leak_goto', name, 'ownerless', 4))] + [
+            ('claimed', 'poll', 'owner=player', 30, 3600, 'friendly_look', name, a.faction),
+            ('repair_off', 'op', 'aim_fire', 0),
+            ('look_end', 'op', 'friendly_look', name, a.faction),
+        ]
+
+    @staticmethod
+    def watch(a):
+        return [('friendly_look', Provoke.NAME % k, a.faction) for k in PLAYERS]
+
+    @staticmethod
+    def plan(a):
+        # canonical fixture in every plan at the same tick: no harm to the players' ships (each player's target is a step
+        # of its own chain)
+        kit = [(40, 'god', k) for k in PLAYERS]
+        return [kit + [(120 + 30 * (k - 1), 'chain', Provoke.LIMIT, Provoke.chain(k, a))] for k in PLAYERS]
+
+    @staticmethod
+    def report(check, clients, a):
+        if getattr(a, 'near', None) and getattr(a, 'police', None):
+            for k in PLAYERS:
+                c = clients[k]
+                start, end = (rig.field(shown(c, n, 60), 'rel') for n in ('rel_start', 'rel_end'))
+                try:
+                    lost = float(start) - float(end)
+                except (TypeError, ValueError):
+                    lost = None
+                if k == a.police:
+                    check('reputation', bool(lost and lost > 0), "player %d (the attacker): its faction's relation to %s %s -> %s" % (k, a.faction, start, end))
+                else:
+                    check('untouched', lost == 0, "player %d: its faction's relation to %s %s -> %s" % (k, a.faction, start, end))
+            for n in PLAYERS:
+                check.note('attacks', 'client %d: %s' % (n, clients[n].get('attacks', 'no status row')))
+            return
+        for k in PLAYERS:
+            c, name = clients[k], Provoke.NAME % k
+            start = shown(c, 'look_start', 120)
+            check('fixture', 'owner=%s' % a.faction in start and 'hostile=false' in start, "player %d's target at the start: %s" % (k, start.strip()))
+            row = held(c, 'hostile', r'hostile=true')
+            first = held(c, 'hostile', r'pilot=false')
+            if row or not first:
+                check('hostile', bool(row), 'player %d: %s' % (k, 'the ship turned hostile at tick %d (%s)' % (row['tick'], row['text'].strip()) if row else
+                                                             'never hostile (%s)' % shown(c, 'hostile', 120).strip()))
+            else:
+                check.note('hostile', 'player %d: its crew bailed before a reading saw it hostile (tick %d)' % (k, first['tick']))
+            if row is None:
+                check.note('provoke', 'player %d: the target at the start: %s' % (k, start.strip()))
+            back = [x for n in PLAYERS for x in clients[n].get('friendly', []) if 'FRIENDLY_FIRES_BACK name=%s ' % name in x]
+            if getattr(a, 'armed', True):
+                check('fires', bool(back), 'player %d: %s' % (k, back[0][:200] if back else 'its target never fired at its ship'))
+            row = held(c, 'bailed', r'owner=ownerless')
+            check('bailed', bool(row), 'player %d: %s' % (k, 'the crew bailed by tick %d (%s)' % (row['tick'], row['text'].strip()) if row else
+                                                        'no bail (%s)' % shown(c, 'bailed', 120).strip()))
+            if not a.no_claim:
+                row = held(c, 'claimed', r'owner=player')
+                check('claimed', bool(row), 'player %d: %s' % (k, 'claimed by tick %d' % row['tick'] if row else 'not claimed (%s)' % shown(c, 'claimed', 120).strip()))
+        for n in PLAYERS:
+            watch = [x for x in clients[n].get('friendly', []) if x.startswith('FRIENDLY_WATCH')]
+            check.note('watch', 'client %d: %d watch rows; last: %s' % (n, len(watch), ' | '.join(w[:230] for w in watch[-2:])))
+            check.note('attacks', 'client %d: %s' % (n, clients[n].get('attacks', 'no status row')))
+        # one world: both clients read the same rows of the fixture's ships
+        # (a client's log may end a row earlier than the other's when the run is over: the rows both have must be equal)
+        rows = [[x for x in clients[n].get('friendly', []) if x.startswith(('FRIENDLY_WATCH', 'FRIENDLY_FIRES_BACK'))] for n in PLAYERS]
+        both = min(len(r) for r in rows)
+        same = all(r[:both] == rows[0][:both] for r in rows)
+        check('shared', same, 'the fixture rows of both clients are %s' % ('equal (%d)' % both if same else
+                                                                           'apart: %d vs %d rows' % (len(rows[0]), len(rows[1]))))
+
+
 class Modes:
     """Each player switches its own travel drive, scan mode, long-range scan, SETA and autopilot by their keys, player 1
     first, then player 2; the other client must show none of it (HUD reading, cockpit tint, mode sounds)."""
@@ -4173,7 +4328,7 @@ class MapTravel:
             check('travel', bool(held(c, 'travel_off', 'activity=none ')), 'player %d: travel mode off by its key at the end' % k)
 
 
-SCENARIOS = {s.name: s for s in (Trade, Orders, Orders2, Crew, ShipBuy, Refit, RefitOrder, Repair, Wing, ShipSell, CrewMove, FleetTrade, Deploy, Rules, Systems, Settings, Storage, Exchange, Hostile, TradeLoop, Claim, Mining, WingSet, Routines, DockPair, MapOpen, Guidance, CourseOffers, AimTarget, Interact, Reps, ItemTrader, Hack, Rooms, Accelerator, Modes, OtherShipMenus, Highway, NearTurn, NearCap, MapTravel, Explore)}
+SCENARIOS = {s.name: s for s in (Trade, Orders, Orders2, Crew, ShipBuy, Refit, RefitOrder, Repair, Wing, ShipSell, CrewMove, FleetTrade, Deploy, Rules, Systems, Settings, Storage, Exchange, Hostile, TradeLoop, Claim, Mining, WingSet, Routines, DockPair, MapOpen, Guidance, CourseOffers, AimTarget, Interact, Reps, ItemTrader, Hack, Rooms, Accelerator, Modes, OtherShipMenus, Highway, NearTurn, NearCap, MapTravel, Explore, Provoke)}
 
 
 def ai_docks(plan):

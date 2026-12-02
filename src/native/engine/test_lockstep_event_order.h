@@ -117,7 +117,7 @@ static void test_event_order(void) {
     /* View-local sources (U::UIElement): delivered in place, left out of the hash and the local and tie
      * counts; a client with one more of their events (here: none at all) keeps the same hash. */
     {
-        void *uielement=image+EVENT_ORDER_VIEW_LOCAL;uint64_t view_hashes[3];
+        void *uielement=X4P(EVENT_ORDER_VIEW_LOCAL);uint64_t view_hashes[3];
         for(unsigned layout=0;layout<2;layout++) memcpy(test_eo_sources[layout][4],&uielement,8);
         for(unsigned layout=0;layout<2;layout++) {
             test_eo_reset_counters();test_eo_fill(layout);test_eo_loop(0);
@@ -154,7 +154,7 @@ static void test_event_order(void) {
     int saved_phase=boot_phase;uint64_t saved_issued=stats.issued;DWORD saved_ui=ui_thread;
     test_eo_reset_counters();event_order_row_cursor=0;event_order_row_faults=0;
     event_order_rows_armed=1;event_order_rows_ticks=1;boot_mode=1;boot_phase=2;stats.issued=0;
-    unsigned char *source_vtable=image+0x2a91750,*event_vtable=image+0x2b00010;
+    unsigned char *source_vtable=X4P(0x2a91750),*event_vtable=X4P(0x2b00010);
     memcpy(test_eo_sources[0][2],&source_vtable,8);memcpy(test_eo_events[0][4],&event_vtable,8);
     test_eo_fill(0);test_eo_loop(0);
     char row[384];assert(event_order_row_cursor==7 && !event_order_row(7,row,sizeof(row)));
@@ -192,14 +192,14 @@ static void test_event_order(void) {
     test_eo_reset_counters();event_order_armed=0;stats.active=saved_active;boot_mode=saved_boot;
     /* Call-site word: owner-checked swap and restore, never over a foreign word. */
     uint64_t native_word=EVENT_ORDER_NATIVE_WORD,patched=native_word^0x0000ffffffff0000ULL;
-    memcpy(image+EVENT_ORDER_SITE,&native_word,8);
-    assert(event_order_swap(native_word,patched) && !event_order_swap(native_word,0) && *(uint64_t*)(image+EVENT_ORDER_SITE)==patched);
+    memcpy(X4P(EVENT_ORDER_SITE),&native_word,8);
+    assert(event_order_swap(native_word,patched) && !event_order_swap(native_word,0) && *(uint64_t*)(X4P(EVENT_ORDER_SITE))==patched);
     event_order_original_word=native_word;event_order_patched_word=patched;event_order_installed=1;
-    *(uint64_t*)(image+EVENT_ORDER_SITE)=patched^1;event_order_restore();
-    assert(event_order_installed && !event_order_restored && *(uint64_t*)(image+EVENT_ORDER_SITE)==(patched^1));
-    *(uint64_t*)(image+EVENT_ORDER_SITE)=patched;event_order_restore();
-    assert(!event_order_installed && event_order_restored && *(uint64_t*)(image+EVENT_ORDER_SITE)==native_word);
-    memset(image+EVENT_ORDER_SITE,0,8);event_order_restored=0;event_order_original_word=event_order_patched_word=0;
+    *(uint64_t*)(X4P(EVENT_ORDER_SITE))=patched^1;event_order_restore();
+    assert(event_order_installed && !event_order_restored && *(uint64_t*)(X4P(EVENT_ORDER_SITE))==(patched^1));
+    *(uint64_t*)(X4P(EVENT_ORDER_SITE))=patched;event_order_restore();
+    assert(!event_order_installed && event_order_restored && *(uint64_t*)(X4P(EVENT_ORDER_SITE))==native_word);
+    memset(X4P(EVENT_ORDER_SITE),0,8);event_order_restored=0;event_order_original_word=event_order_patched_word=0;
     /* Arming needs an active boot gate before loading with world identities. */
     assert(!event_order_arm() && !event_order_armed && !event_order_installed);
     char status[512];assert(event_order_status(status,sizeof(status)) && strstr(status,"armed=0 installed=0 "));
@@ -216,16 +216,16 @@ static void test_event_order_native_image(const char *path) {
         assert(section.VirtualAddress<=nt.OptionalHeader.SizeOfImage && section.SizeOfRawData<=nt.OptionalHeader.SizeOfImage-section.VirtualAddress);
         if(section.SizeOfRawData) {
             assert(!fseek(file,section.PointerToRawData,SEEK_SET));
-            assert(fread(image+section.VirtualAddress,1,section.SizeOfRawData,file)==section.SizeOfRawData);
+            assert(fread((image+section.VirtualAddress),1,section.SizeOfRawData,file)==section.SizeOfRawData);
         }
         assert(!fseek(file,next,SEEK_SET));
     }
     fclose(file);
-    assert(event_order_pins() && *(uint64_t*)(image+EVENT_ORDER_SITE)==EVENT_ORDER_NATIVE_WORD);
+    assert(event_order_pins() && *(uint64_t*)(X4P(EVENT_ORDER_SITE))==EVENT_ORDER_NATIVE_WORD);
     /* The call targets DeliverEvent from the pinned return address. */
-    int32_t rel;memcpy(&rel,image+EVENT_ORDER_SITE+2,4);assert(EVENT_ORDER_RETURN+rel==EVENT_ORDER_DELIVER);
+    int32_t rel;memcpy(&rel,X4P(EVENT_ORDER_SITE)+2,4);assert(X4REL(EVENT_ORDER_RETURN,rel)==EVENT_ORDER_DELIVER);
     const unsigned tails[]={0x99bb50,0x99c3d1,EVENT_ORDER_RETURN,0x99c46a,EVENT_ORDER_DELIVER,0x99c642,0x99ba70,0x99bb1a,0x998f83,0x998fb9};
-    for(unsigned i=0;i<sizeof(tails)/sizeof(*tails);i++) {image[tails[i]]^=1;assert(!event_order_pins());image[tails[i]]^=1;}
+    for(unsigned i=0;i<sizeof(tails)/sizeof(*tails);i++) {X4P(tails[i])[0]^=1;assert(!event_order_pins());X4P(tails[i])[0]^=1;}
     assert(event_order_pins());
     assert(VirtualFree(image,0,MEM_RELEASE));image=prior;
     puts("event order native pins, DeliverEvent call-site word and tamper refusals verified");

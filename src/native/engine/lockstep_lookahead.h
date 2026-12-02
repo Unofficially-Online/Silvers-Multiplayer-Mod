@@ -212,7 +212,7 @@ static unsigned lookahead_wait(char *reply,size_t capacity) {
     uint64_t want=stats.completed+1;ULONGLONG start=GetTickCount64();int blocked=0;
     for(;;) {
         ULONGLONG now=GetTickCount64();
-        double drift=fabs(*(double*)(image+GAME_RVA)-stats.game);
+        double drift=fabs(*(double*)(X4P(GAME_RVA))-stats.game);
         if(drift>stats.wait_game_delta) stats.wait_game_delta=drift;
         if(drift>0) return 5;
         if(closed_window()) return 6;

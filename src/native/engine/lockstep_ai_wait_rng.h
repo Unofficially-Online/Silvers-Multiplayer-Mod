@@ -132,7 +132,7 @@ static void ai_wait_record(const world_wait_guard *g,uint64_t script,uint64_t ti
 static unsigned char ai_wait_run(uintptr_t caller,world_wait_fn original,uint64_t *rng,void *self,void *exec,void *value) {
     InterlockedIncrement64(&ai_wait_calls);
     if(!InterlockedCompareExchange(&ai_wait_active,0,0) || !stats.active) {InterlockedIncrement64(&ai_wait_passed);return original(self,exec,value);}
-    if(caller!=(uintptr_t)(image+WORLD_WAIT_CALLER)) {InterlockedIncrement64(&ai_wait_foreign);return original(self,exec,value);}
+    if(caller!=(uintptr_t)(X4P(WORLD_WAIT_CALLER))) {InterlockedIncrement64(&ai_wait_foreign);return original(self,exec,value);}
     world_wait_guard g;
     if(!rng || !world_wait_guard_read(self,exec,value,&g)) {InterlockedIncrement64(&ai_wait_failures);return original(self,exec,value);}
     uint64_t tick=stats.issued;
@@ -167,14 +167,14 @@ static int world_wait_swap(uint64_t expected,uint64_t value);
 static int world_wait_thunk_matches(void);
 static int world_wait_pins(void);
 static int ai_wait_entry_owned(void) {
-    uint64_t entry=0;return world_wait_installed && read_local(image+WORLD_WAIT_ENTRY,&entry,8) && entry==world_wait_patched;
+    uint64_t entry=0;return world_wait_installed && read_local(X4P(WORLD_WAIT_ENTRY),&entry,8) && entry==world_wait_patched;
 }
 static int ai_wait_owned(void) {return !ai_wait_armed || !world_wait_installed || ai_wait_entry_owned();}
 /* The observer's own entry patch (aligned 8-byte CAS, E9 to thunk+2784), under its lock. */
 static int ai_wait_install(void) {
-    intptr_t distance=(intptr_t)(thunk+2784)-(intptr_t)(image+WORLD_WAIT_ENTRY+5);
+    intptr_t distance=(intptr_t)(thunk+2784)-(intptr_t)(X4P(WORLD_WAIT_ENTRY)+5);
     if(distance<INT32_MIN || distance>INT32_MAX) return 0;
-    uint64_t original,patched;memcpy(&original,image+WORLD_WAIT_ENTRY,8);patched=original;
+    uint64_t original,patched;memcpy(&original,X4P(WORLD_WAIT_ENTRY),8);patched=original;
     int32_t relative=(int32_t)distance;((unsigned char*)&patched)[0]=0xe9;memcpy((unsigned char*)&patched+1,&relative,4);
     AcquireSRWLockExclusive(&world_wait_lock);
     int ok=stats.active && !world_wait_restoring && !world_wait_installed && world_wait_swap(original,patched);

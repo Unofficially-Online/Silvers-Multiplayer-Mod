@@ -138,7 +138,7 @@ static void flight_construct_observe(flight_random_fn random,void *result,void *
         void *owner,*vtable;uint64_t other;
         if(!flight_identity(i,agent,&other)) {flight_retire(i,FLIGHT_FAULT_STALE_AGENT,other);continue;}
         if(result!=self || !read_local((unsigned char*)self+0x10,&owner,8) || owner!=agent ||
-           !read_local(self,&vtable,8) || vtable!=image+FLIGHT_ENTRY-0x70) {
+           !read_local(self,&vtable,8) || vtable!=X4P(FLIGHT_ENTRY)-0x70) {
             flight_fault(FLIGHT_FAULT_CONSTRUCT,i+1,other,1);return;
         }
         flight_init_generation(random,&flight_samples[i],i+1,self);
@@ -147,20 +147,20 @@ static void flight_construct_observe(flight_random_fn random,void *result,void *
 }
 static void *flight_construct(void *self,void *agent) {
     void *result=((flight_ctor_fn)(thunk+640))(self,agent);
-    flight_construct_observe((flight_random_fn)(image+0x14ddc90),result,self,agent);
+    flight_construct_observe((flight_random_fn)(X4P(0x14ddc90)),result,self,agent);
     return result;
 }
 static int flight_ctor_swap(uint64_t expected,uint64_t value) {
-    DWORD old,ignored;if(!VirtualProtect(image+FLIGHT_CTOR,8,PAGE_EXECUTE_READWRITE,&old)) return 0;
-    uint64_t actual=(uint64_t)InterlockedCompareExchange64((volatile LONG64*)(image+FLIGHT_CTOR),(LONG64)value,(LONG64)expected);
-    VirtualProtect(image+FLIGHT_CTOR,8,old,&ignored);FlushInstructionCache(GetCurrentProcess(),image+FLIGHT_CTOR,8);return actual==expected;
+    DWORD old,ignored;if(!VirtualProtect(X4P(FLIGHT_CTOR),8,PAGE_EXECUTE_READWRITE,&old)) return 0;
+    uint64_t actual=(uint64_t)InterlockedCompareExchange64((volatile LONG64*)(X4P(FLIGHT_CTOR)),(LONG64)value,(LONG64)expected);
+    VirtualProtect(X4P(FLIGHT_CTOR),8,old,&ignored);FlushInstructionCache(GetCurrentProcess(),X4P(FLIGHT_CTOR),8);return actual==expected;
 }
 static int flight_ctor_install(void) {
     /* Full function already pinned by flight_install before any mutation. */
-    intptr_t distance=(intptr_t)(thunk+672)-(intptr_t)(image+FLIGHT_CTOR+5);
+    intptr_t distance=(intptr_t)(thunk+672)-(intptr_t)(X4P(FLIGHT_CTOR)+5);
     if(distance<INT32_MIN || distance>INT32_MAX) return 0;
     if(!thunk_slot_ready(640)) return 0;
-    memcpy(&flight_ctor_original_word,image+FLIGHT_CTOR,8);flight_ctor_patched_word=flight_ctor_original_word;
+    memcpy(&flight_ctor_original_word,X4P(FLIGHT_CTOR),8);flight_ctor_patched_word=flight_ctor_original_word;
     unsigned char *patch=(unsigned char*)&flight_ctor_patched_word;patch[0]=0xe9;int32_t rel=(int32_t)distance;memcpy(patch+1,&rel,4);
     if(!flight_ctor_swap(flight_ctor_original_word,flight_ctor_patched_word)) return 0;
     flight_ctor_installed=1;return 1;
@@ -243,7 +243,7 @@ static void flight_update(void *self,void *slot,float dt,double time,unsigned ch
 static void flight_update_body(void *self,void *slot,float dt,double time,unsigned char cheap,unsigned char player) {
     void *registry_agent;
     if(registry_is_observing() && read_local((unsigned char*)self+0x10,&registry_agent,8)) registry_observe_owner(registry_agent,0xef0,REGISTRY_FLIGHT);
-    flight_fn original=(flight_fn)(image+FLIGHT_UPDATE);
+    flight_fn original=(flight_fn)(X4P(FLIGHT_UPDATE));
     flight_sample *sample=NULL;unsigned actor=0;
     const LONG64 enter=InterlockedIncrement64(&flight_steer_seq);
     if(stats.active && boot_phase==3) sample=flight_sample_for(self,&actor);
@@ -267,7 +267,7 @@ static void flight_update_body(void *self,void *slot,float dt,double time,unsign
     memcpy(sample->params_before,(unsigned char*)sample->agent+0x340,sizeof(sample->params_before));
     void *behaviour=*(void**)((unsigned char*)self+0x70);
     if(!behaviour) behaviour=*(void**)((unsigned char*)self+0x78);
-    sample->behaviour_rva=behaviour?(uint64_t)((unsigned char*)*(void**)behaviour-image):0;
+    sample->behaviour_rva=behaviour?(uint64_t)(X4R(*(void**)behaviour)):0;
     /* Remove known pointer fields. Remaining raw fields are local diagnostics,
      * not a portable state digest or a declaration that all are scalar values. */
     memset(sample->model_before,0,0x20);
@@ -280,7 +280,7 @@ static void flight_update_body(void *self,void *slot,float dt,double time,unsign
     sample->seq_in=(uint64_t)enter;sample->thread=GetCurrentThreadId();
     sample->slot_rel=(uint64_t)((unsigned char*)slot-(unsigned char*)sample->agent);
     sample->bank_read=sample->bank_write=0xffffffffu;
-    (void)read_local(image+0x38f4ee4u,&sample->bank_read,4);(void)read_local(image+0x2f4b6f4u,&sample->bank_write,4);
+    (void)read_local(X4P(0x38f4ee4u),&sample->bank_read,4);(void)read_local(X4P(0x2f4b6f4u),&sample->bank_write,4);
     flight_execute(original,sample,actor,rng,self,slot,dt,time,cheap,player);
     sample->seq_out=(uint64_t)InterlockedIncrement64(&flight_steer_seq);
     if(!flight_read_avoidance(sample,self,1)) flight_fault(FLIGHT_FAULT_AVOIDANCE_AFTER,actor,0,0);
@@ -288,18 +288,18 @@ static void flight_update_body(void *self,void *slot,float dt,double time,unsign
     InterlockedIncrement64((volatile LONG64*)&flight_calls);
 }
 static int flight_swap(void *expected,void *value) {
-    DWORD old,ignored;if(!VirtualProtect(image+FLIGHT_ENTRY,8,PAGE_READWRITE,&old)) return 0;
-    void *actual=InterlockedCompareExchangePointer((void*volatile*)(image+FLIGHT_ENTRY),value,expected);
-    VirtualProtect(image+FLIGHT_ENTRY,8,old,&ignored);return actual==expected;
+    DWORD old,ignored;if(!VirtualProtect(X4P(FLIGHT_ENTRY),8,PAGE_READWRITE,&old)) return 0;
+    void *actual=InterlockedCompareExchangePointer((void*volatile*)(X4P(FLIGHT_ENTRY)),value,expected);
+    VirtualProtect(X4P(FLIGHT_ENTRY),8,old,&ignored);return actual==expected;
 }
 static int flight_install(int seed,int full,int refresh,int initial) {
     if(!boot_mode || GetModuleHandleW(L"x4lan_fixedtick_64.dll") ||
        (refresh && !full) ||
-       !hash_ok(image+FLIGHT_UPDATE,32,"20c822202b85f4ecfcc9892f075241b6fddced6cc71ea149c42c224145ff066b")) return 0;
+       !hash_ok(X4P(FLIGHT_UPDATE),32,"20c822202b85f4ecfcc9892f075241b6fddced6cc71ea149c42c224145ff066b")) return 0;
     if(initial && (!seed ||
-       !hash_ok(image+0xec40c0,1532,"799fa233b280c0cb8f818b124e06ba31e7e63204cc386726721a2f5be9397dcf") ||
-       !hash_ok(image+0x14ddc90,32,"b979e629881a2dacae664e2e1849bc808bf1f2e12be10ab9deeb875f076fc027"))) return 0;
-    if(!flight_swap(image+FLIGHT_UPDATE,(void*)flight_update)) return 0;
+       !hash_ok(X4P(0xec40c0),1532,"799fa233b280c0cb8f818b124e06ba31e7e63204cc386726721a2f5be9397dcf") ||
+       !hash_ok(X4P(0x14ddc90),32,"b979e629881a2dacae664e2e1849bc808bf1f2e12be10ab9deeb875f076fc027"))) return 0;
+    if(!flight_swap(X4P(FLIGHT_UPDATE),(void*)flight_update)) return 0;
     flight_seeded=seed;flight_full=full;flight_avoidance_refresh=refresh;flight_initial=initial;flight_installed=1;
     if(initial && !flight_ctor_install()) return 0; /* finish() restores the owned vtable on failure. */
     return 1;
@@ -310,7 +310,7 @@ static void flight_restore(void) {
         if(flight_ctor_restored) flight_ctor_installed=0;
     }
     if(!flight_installed) return;
-    flight_restored=flight_swap((void*)flight_update,image+FLIGHT_UPDATE);
+    flight_restored=flight_swap((void*)flight_update,X4P(FLIGHT_UPDATE));
     if(flight_restored) flight_installed=0;
 }
 /* init=0 (a hot joiner's fixture actor, lockstep_snapshot_fixture.h): the model is registered as initialized without the
@@ -322,13 +322,13 @@ static int flight_register_with(unsigned actor,unsigned char *slots,int init) {
     if(!read_local(agent+0xf10,&model,8) || !read_local(model,&vtable,8) ||
        !read_local(model+0x10,&owner,8) || owner!=agent) return 0;
     flight_samples[actor-1].agent=agent;
-    if(vtable!=image+FLIGHT_ENTRY-0x70) {flight_samples[actor-1].model=NULL;return 0;}
+    if(vtable!=X4P(FLIGHT_ENTRY)-0x70) {flight_samples[actor-1].model=NULL;return 0;}
     flight_samples[actor-1].model=model;
     if(flight_initial && !init) {
         if(flight_samples[actor-1].initialized_model!=model) {flight_samples[actor-1].initialized_model=model;++flight_registration_kept;}
     } else if(flight_initial) {
         uint64_t before=flight_samples[actor-1].init_generation;
-        flight_init_model((flight_random_fn)(image+0x14ddc90),&flight_samples[actor-1],actor,model);
+        flight_init_model((flight_random_fn)(X4P(0x14ddc90)),&flight_samples[actor-1],actor,model);
         if(flight_samples[actor-1].init_generation!=before) ++flight_registration_inits;
     }
     return 1;

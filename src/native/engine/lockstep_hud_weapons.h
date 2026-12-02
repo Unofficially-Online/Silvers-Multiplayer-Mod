@@ -77,7 +77,7 @@ static unsigned char *hudw_load(const unsigned char *at) {unsigned char *p=NULL;
 /* X4's player's occupied ship as the readers find it: the universe's player, up its parents to the first of class 0x75. */
 static unsigned char *hudw_player_ship(void) {
     if(hudw_ship_test) return hudw_ship_test();
-    unsigned char *universe=hudw_load(image+HUDW_UNIVERSE),*player=universe?hudw_load(universe+HUDW_PLAYER):NULL;
+    unsigned char *universe=hudw_load(X4P(HUDW_UNIVERSE)),*player=universe?hudw_load(universe+HUDW_PLAYER):NULL;
     unsigned char *p=player?hudw_load(player+HUDW_PARENT):NULL;
     for(unsigned depth=0;p && depth<HUDW_DEPTH;depth++) {
         unsigned char *vtable=hudw_load(p),*of_class=vtable?hudw_load(vtable+HUDW_IS_CLASS):NULL;
@@ -108,7 +108,7 @@ static unsigned char hudw_rule(unsigned char *weapon,int secondary,unsigned char
     if(!hudw_installed || !weapon) return x4;
     if(!hudw_thread_any && GetCurrentThreadId()!=ui_thread) {InterlockedIncrement64(&hudw_elsewhere);return x4;}
     unsigned char *controller=hudw_load(weapon+HUDW_CONTROLLER),*vtable=controller?hudw_load(controller):NULL;
-    if(vtable==image+HUDW_PLAYER_VTABLE) {InterlockedIncrement64(&hudw_own);return x4;}   /* X4's own flags */
+    if(vtable==X4P(HUDW_PLAYER_VTABLE)) {InterlockedIncrement64(&hudw_own);return x4;}   /* X4's own flags */
     unsigned char *ship=hudw_player_ship();
     if(!ship) {InterlockedIncrement64(&hudw_no_ship);return x4;}
     uint64_t id=0;
@@ -128,27 +128,27 @@ static void hudw_write_trampolines(unsigned char *p) {
 }
 static unsigned char *hudw_trampoline(unsigned target) {return hudw_page+(target==HUDW_SECONDARY?0x20u:0u);}
 static void hudw_call(unsigned rva,const unsigned char *to,unsigned char out[5]) {
-    const int32_t rel=(int32_t)((intptr_t)to-(intptr_t)(image+rva+5));out[0]=0xe8;memcpy(out+1,&rel,4);
+    const int32_t rel=(int32_t)((intptr_t)to-(intptr_t)(X4P(rva)+5));out[0]=0xe8;memcpy(out+1,&rel,4);
 }
 static int hudw_pins(void) {
     for(unsigned i=0;i<HUDW_PIN_COUNT;i++)
-        if(!hash_ok(image+hudw_pins_list[i].rva,hudw_pins_list[i].size,hudw_pins_list[i].sha)) {pin_failed_rva=hudw_pins_list[i].rva;return 0;}
+        if(!hash_ok(X4P(hudw_pins_list[i].rva),hudw_pins_list[i].size,hudw_pins_list[i].sha)) {pin_failed_rva=hudw_pins_list[i].rva;return 0;}
     for(unsigned i=0;i<HUDW_SITES;i++) {
-        unsigned char want[5],now[5];hudw_call(hudw_sites[i].rva,image+hudw_sites[i].target,want);
-        if(!read_local(image+hudw_sites[i].rva,now,5) || memcmp(now,want,5)) {pin_failed_rva=hudw_sites[i].rva;return 0;}
+        unsigned char want[5],now[5];hudw_call(hudw_sites[i].rva,X4P(hudw_sites[i].target),want);
+        if(!read_local(X4P(hudw_sites[i].rva),now,5) || memcmp(now,want,5)) {pin_failed_rva=hudw_sites[i].rva;return 0;}
     }
-    hudw_fn.primary=(hudw_test_fn)(void*)(image+HUDW_PRIMARY);hudw_fn.secondary=(hudw_test_fn)(void*)(image+HUDW_SECONDARY);
+    hudw_fn.primary=(hudw_test_fn)(void*)(X4P(HUDW_PRIMARY));hudw_fn.secondary=(hudw_test_fn)(void*)(X4P(HUDW_SECONDARY));
     return 1;
 }
 static unsigned char *hudw_alloc_page(void) {
-    uintptr_t at=(uintptr_t)(image+hudw_sites[0].rva)&~(uintptr_t)65535;
+    uintptr_t at=(uintptr_t)(X4P(hudw_sites[0].rva))&~(uintptr_t)65535;
     for(uintptr_t distance=65536;distance<0x70000000;distance+=65536)
         for(int sign=-1;sign<=1;sign+=2) {
             unsigned char *p=VirtualAlloc((void*)(sign<0?at-distance:at+distance),HUDW_PAGE,MEM_RESERVE|MEM_COMMIT,PAGE_READWRITE);
             if(!p) continue;
             int reach=1;
             for(unsigned i=0;i<HUDW_SITES;i++) {
-                const intptr_t d=(intptr_t)p-(intptr_t)(image+hudw_sites[i].rva+5);
+                const intptr_t d=(intptr_t)p-(intptr_t)(X4P(hudw_sites[i].rva)+5);
                 if(!(d>INT32_MIN+0x10000 && d<INT32_MAX-0x10000)) reach=0;
             }
             if(reach) return p;
@@ -169,11 +169,11 @@ static int hudw_install(void) {
     FlushInstructionCache(GetCurrentProcess(),hudw_page,HUDW_PAGE);
     hudw_installed=1;   /* before the sites: a reader that reaches one already answers */
     for(unsigned i=0;i<HUDW_SITES;i++) {
-        unsigned char original[5];hudw_call(hudw_sites[i].rva,image+hudw_sites[i].target,original);
+        unsigned char original[5];hudw_call(hudw_sites[i].rva,X4P(hudw_sites[i].target),original);
         hudw_call(hudw_sites[i].rva,hudw_trampoline(hudw_sites[i].target),hudw_patched[i]);
         if(!view_cas_bytes(hudw_sites[i].rva,original,hudw_patched[i],5)) {
             for(unsigned j=0;j<i;j++) {
-                unsigned char back[5];hudw_call(hudw_sites[j].rva,image+hudw_sites[j].target,back);
+                unsigned char back[5];hudw_call(hudw_sites[j].rva,X4P(hudw_sites[j].target),back);
                 (void)view_cas_bytes(hudw_sites[j].rva,hudw_patched[j],back,5);
             }
             hudw_installed=0;hudw_why="site";return 0;
@@ -185,7 +185,7 @@ static void hudw_uninstall(void) {
     if(!hudw_installed) return;
     hudw_installed=0;   /* the rule answers X4's from here on */
     for(unsigned i=0;i<HUDW_SITES;i++) {
-        unsigned char original[5];hudw_call(hudw_sites[i].rva,image+hudw_sites[i].target,original);
+        unsigned char original[5];hudw_call(hudw_sites[i].rva,X4P(hudw_sites[i].target),original);
         if(!view_cas_bytes(hudw_sites[i].rva,hudw_patched[i],original,5)) hudw_why="restore";
     }
 }
@@ -194,7 +194,7 @@ static int hudw_check(void) {
     if(!hudw_installed) return 1;
     for(unsigned i=0;i<HUDW_SITES;i++) {
         unsigned char now[5];
-        if(!read_local(image+hudw_sites[i].rva,now,5) || memcmp(now,hudw_patched[i],5)) {
+        if(!read_local(X4P(hudw_sites[i].rva),now,5) || memcmp(now,hudw_patched[i],5)) {
             if(!strcmp(hudw_check_why,"-")) hudw_check_why="site_lost";
             return 0;
         }

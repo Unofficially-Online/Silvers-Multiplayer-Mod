@@ -38,13 +38,13 @@ static void test_nav_refresh_watch(void) {
 }
 static void test_nav_refresh_watch_native_image(const char *path) {
     unsigned char *prior=image,*saved=nrw_page;image=test_pmath_map(path);nrw_page=NULL;
-    assert(nrw_pins() && nrw_state()==0 && !memcmp(image+NRW_ENTRY,nrw_original,5));
-    image[NRW_ENTRY+0x80]^=1;assert(!nrw_pins());image[NRW_ENTRY+0x80]^=1;
+    assert(nrw_pins() && nrw_state()==0 && !memcmp(X4P(NRW_ENTRY),nrw_original,5));
+    X4P(NRW_ENTRY+0x80)[0]^=1;assert(!nrw_pins());X4P(NRW_ENTRY+0x80)[0]^=1;
     /* the facts the hook's prediction mirrors: the stamp and cursor compares, the stores, the selector's address */
-    assert(!memcmp(image+0xea2a5b,"\x66\x0f\x2f\x87\xc0\x00\x00\x00\x0f\x86",10)); /* comisd xmm0,[rdi+0xc0]; jbe */
-    {int32_t d;memcpy(&d,image+0xea2a6b,4);assert(0xea2a6fu+(uint32_t)d==NRW_SELECTOR && !memcmp(image+0xea2a69,"\x8b\x05",2));}
-    assert(!memcmp(image+0xea2a6f,"\x3b\x87\xc8\x00\x00\x00\x0f\x84",8)); /* cmp eax,[rdi+0xc8]; je */
-    assert(!memcmp(image+0xea2aa6,"\xf2\x0f\x11\x87\xc0\x00\x00\x00",8) && !memcmp(image+0xea2ab3,"\x89\x87\xc8\x00\x00\x00",6));
+    assert(!memcmp(X4P(0xea2a5b),"\x66\x0f\x2f\x87\xc0\x00\x00\x00\x0f\x86",10)); /* comisd xmm0,[rdi+0xc0]; jbe */
+    {int32_t d;memcpy(&d,X4P(0xea2a6b),4);assert(X4REL(0xea2a6fu,d)==NRW_SELECTOR && !memcmp(X4P(0xea2a69),"\x8b\x05",2));}
+    assert(!memcmp(X4P(0xea2a6f),"\x3b\x87\xc8\x00\x00\x00\x0f\x84",8)); /* cmp eax,[rdi+0xc8]; je */
+    assert(!memcmp(X4P(0xea2aa6),"\xf2\x0f\x11\x87\xc0\x00\x00\x00",8) && !memcmp(X4P(0xea2ab3),"\x89\x87\xc8\x00\x00\x00",6));
     const uint32_t sa=stats.active;const uint64_t si=stats.issued;const DWORD su=ui_thread;const int sb=boot_mode;
     stats.active=1;stats.issued=0;ui_thread=GetCurrentThreadId();boot_mode=0;
     assert(!nrw_arm(0,3) && !strcmp(nrw_stage,"window"));
@@ -53,10 +53,10 @@ static void test_nav_refresh_watch_native_image(const char *path) {
     assert(nrw_arm(1040,1060) && !nrw_arm(1040,1061) && !nrw_arm(1039,1060)); /* again: the same window answers 1, another is refused */
     assert(nrw_from==1040 && nrw_to==1060 && !strcmp(nrw_stage,"armed"));
     /* the view: the hook's pin and the 537-byte pins of the join and the world hash over the function pass */
-    assert(nrw_pins() && image[NRW_ENTRY]==0xe9 && hash_ok(image+NRW_ENTRY,NRW_SIZE,NRW_SHA));
-    {unsigned char viewed[8];assert(read_local(image+NRW_ENTRY-1,viewed,8) && !memcmp(viewed+1,nrw_original,5));}
+    assert(nrw_pins() && X4P(NRW_ENTRY)[0]==0xe9 && hash_ok(X4P(NRW_ENTRY),NRW_SIZE,NRW_SHA));
+    {unsigned char viewed[8];assert(read_local(X4P(NRW_ENTRY)-1,viewed,8) && !memcmp(viewed+1,nrw_original,5));}
     {char out[400];assert(nrw_status(out,sizeof(out))>0 && strstr(out,"installed=1 restored=0 stage=armed window=1040:1060"));}
-    {   unsigned char ours[5];memcpy(ours,image+NRW_ENTRY,5);unsigned char other[5]={0xe9,1,0,0,0};
+    {   unsigned char ours[5];memcpy(ours,X4P(NRW_ENTRY),5);unsigned char other[5]={0xe9,1,0,0,0};
         assert(view_cas_bytes(NRW_ENTRY,ours,other,5) && !nrw_owned() && !nrw_check() && !strcmp(nrw_stage,"site_changed"));
         assert(view_cas_bytes(NRW_ENTRY,other,ours,5) && nrw_owned() && !nrw_check());nrw_failures=0;assert(nrw_check());
     }

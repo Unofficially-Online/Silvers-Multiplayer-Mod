@@ -16,7 +16,7 @@ static unsigned char *test_pdl_lookup_due(void *source,unsigned type) {(void)typ
 static void test_pilot_deliver(void) {
     static unsigned char p1[0x40],p2[0x40],other[0x40];static void *event_vt[2],*event[4],*cue[2],*listeners[1];
     const pslot_slot kept=pslots[2];unsigned char *const base=pnat_base,*const first=pslot_p1;const unsigned scope_was=pstk_scope_slot;
-    const int more=pvehk_events_more,on=pvehk_forward_on;void *slot_was=NULL;memcpy(&slot_was,image+SCRIPT_RNG_CUE_VT+0x20,8);
+    const int more=pvehk_events_more,on=pvehk_forward_on;void *slot_was=NULL;memcpy(&slot_was,X4P(SCRIPT_RNG_CUE_VT)+0x20,8);
     const LONG64 inside=pvehk_delivered_inside,unseated=pvehk_delivered_unseated;
     pnat_base=image;pslot_p1=p1;memset(&pslots[2],0,sizeof(pslots[2]));pslots[2].player=p2;pvehk_events_more=1;pstk_scope_slot=0;
     /* Nobody's player; a slot that is not in its seat: no scope, nothing forwarded. */
@@ -28,7 +28,7 @@ static void test_pilot_deliver(void) {
     pvehk_deliver_leave(-2);assert(pstk_scope_slot==2);
     /* Forwarded with that answer: the cue nobody owns is called for player 1's object and for the slot's player. */
     event_vt[1]=(void*)test_pdl_type;event[0]=event_vt;
-    cue[0]=image+SCRIPT_RNG_CUE_VT;{void *fn=(void*)test_pdl_listener;memcpy(image+SCRIPT_RNG_CUE_VT+0x20,&fn,8);}
+    cue[0]=X4P(SCRIPT_RNG_CUE_VT);{void *fn=(void*)test_pdl_listener;memcpy(X4P(SCRIPT_RNG_CUE_VT)+0x20,&fn,8);}
     listeners[0]=cue;{void *begin=listeners,*end=listeners+1;memcpy(test_pdl_entry+8,&begin,8);memcpy(test_pdl_entry+0x10,&end,8);}
     pvehk_forward_lookup_test=test_pdl_lookup;pvehk_forward_owner_test=test_pdl_owner;pvehk_forward_on=1;test_pdl_calls=0;
     pvehk_deliver_forward(-2,event,1.0);
@@ -37,20 +37,20 @@ static void test_pilot_deliver(void) {
     pvehk_deliver_forward(0,event,1.0);pvehk_deliver_forward(-1,event,1.0);assert(test_pdl_calls==4);
     /* A UI event (by its class) is handed to the cue once, as the slot's player's. */
     {
-        static void *ui_event[4];void *ui_vt=image+PVEHK_FWD_UI_EVENT,*type_was=NULL;memcpy(&type_was,image+PVEHK_FWD_UI_EVENT+8,8);
-        {void *fn=(void*)test_pdl_type;memcpy(image+PVEHK_FWD_UI_EVENT+8,&fn,8);}
+        static void *ui_event[4];void *ui_vt=X4P(PVEHK_FWD_UI_EVENT),*type_was=NULL;memcpy(&type_was,X4P(PVEHK_FWD_UI_EVENT)+8,8);
+        {void *fn=(void*)test_pdl_type;memcpy(X4P(PVEHK_FWD_UI_EVENT)+8,&fn,8);}
         ui_event[0]=ui_vt;test_pdl_calls=0;pvehk_deliver_forward(2,ui_event,1.0);
         assert(test_pdl_calls==1 && test_pdl_sources[0]==p2);
-        memcpy(image+PVEHK_FWD_UI_EVENT+8,&type_was,8);test_pdl_calls=4;
+        memcpy(X4P(PVEHK_FWD_UI_EVENT)+8,&type_was,8);test_pdl_calls=4;
     }
     /* So is a player-owned object's attack (its MD handler names no source either). */
     {
-        static void *owned_event[6];void *owned_vt=image+PVEHK_FWD_OWNED_ATTACK_EVENT,*type_was=NULL;
-        memcpy(&type_was,image+PVEHK_FWD_OWNED_ATTACK_EVENT+8,8);
-        {void *fn=(void*)test_pdl_type;memcpy(image+PVEHK_FWD_OWNED_ATTACK_EVENT+8,&fn,8);}
+        static void *owned_event[6];void *owned_vt=X4P(PVEHK_FWD_OWNED_ATTACK_EVENT),*type_was=NULL;
+        memcpy(&type_was,X4P(PVEHK_FWD_OWNED_ATTACK_EVENT)+8,8);
+        {void *fn=(void*)test_pdl_type;memcpy(X4P(PVEHK_FWD_OWNED_ATTACK_EVENT)+8,&fn,8);}
         owned_event[0]=owned_vt;test_pdl_calls=0;pvehk_deliver_forward(2,owned_event,1.0);
         assert(test_pdl_calls==1 && test_pdl_sources[0]==p2);
-        memcpy(image+PVEHK_FWD_OWNED_ATTACK_EVENT+8,&type_was,8);test_pdl_calls=4;
+        memcpy(X4P(PVEHK_FWD_OWNED_ATTACK_EVENT)+8,&type_was,8);test_pdl_calls=4;
     }
     /* The due pass's question about a slot's player: nobody on it listens and player 1's object has listeners of
      * the type: an entry that is not empty, with nothing behind it; counted. Everything else is X4's answer. */
@@ -73,7 +73,7 @@ static void test_pilot_deliver(void) {
         assert(pvehk_due_batched==batched+2);InterlockedExchange64(&pvehk_due_batched,batched);
     }
     pvehk_forward_lookup_test=NULL;pvehk_forward_owner_test=NULL;pvehk_forward_on=on;pvehk_events_more=more;
-    memcpy(image+SCRIPT_RNG_CUE_VT+0x20,&slot_was,8);pslots[2]=kept;pnat_base=base;pslot_p1=first;pstk_scope_slot=scope_was;
+    memcpy(X4P(SCRIPT_RNG_CUE_VT)+0x20,&slot_was,8);pslots[2]=kept;pnat_base=base;pslot_p1=first;pstk_scope_slot=scope_was;
     InterlockedExchange64(&pvehk_delivered_inside,inside);InterlockedExchange64(&pvehk_delivered_unseated,unseated);
     printf("pilot deliver scope answers, forward and due lookup tests PASS\n");
 }

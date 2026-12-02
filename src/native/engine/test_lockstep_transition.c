@@ -22,14 +22,14 @@ static void reset_events(void) {
 }
 static void fixture(void) {
     memset(old_controller,0,4096);memset(next_controller,0,4096);memset(agent,0,4096);
-    *(void**)object=image+0x2b7feb8;*(uint64_t*)(object+8)=0x123456789abcULL;
+    *(void**)object=X4P(0x2b7feb8);*(uint64_t*)(object+8)=0x123456789abcULL;
     *(void**)(object+0x348)=faction;*(void**)(object+0x200)=old_controller;
-    *(void**)(image+0x2b7feb8+0x1620)=image+0x352b10;
+    *(void**)(X4P(0x2b7feb8)+0x1620)=X4P(0x352b10);
     memcpy(faction+0x10,"argon",6);*(uint64_t*)(faction+0x20)=5;*(uint64_t*)(faction+0x28)=15;
-    *(void**)old_controller=image+0x2c51158;*(void**)(old_controller+0x28)=object;
+    *(void**)old_controller=X4P(0x2c51158);*(void**)(old_controller+0x28)=object;
     *(void**)(old_controller+0x30)=agent+0xad0;*(void**)(old_controller+0x40)=agent;old_controller[0x58]=1;
     *(void**)(agent+0xef0)=object;*(void**)(agent+0xf10)=model;
-    *(void**)model=image+0x2c4e9c8;*(void**)(model+0x10)=agent;
+    *(void**)model=X4P(0x2c4e9c8);*(void**)(model+0x10)=agent;
     world_trace_watch_count=1;world_trace_watches[0]=(world_trace_watch){0x176a13,0x123456789abcULL,object,old_controller,agent};
     world_trace_imports[0]=1;world_trace_bound=1;assert(world_identity_record(0x123456789abcULL,0x176a13));
 }
@@ -68,20 +68,20 @@ static void export_evidence(void) {
 }
 static void native_activate(int context,unsigned char active) {
     ++activation_calls;assert(context==8 && active==1);
-    world_queue_enqueue_observe(native_enqueue,object,0x123456789abcULL,command,(uintptr_t)(image+0xeac95a),native_tls);
-    image[0x2f4b828]=1;
+    world_queue_enqueue_observe(native_enqueue,object,0x123456789abcULL,command,(uintptr_t)(X4P(0xeac95a)),native_tls);
+    X4P(0x2f4b828)[0]=1;
 }
 static void test_publication_abi(void) {
     fixture();reset_events();native_transfer(next_controller,old_controller,1,0);
-    *(void**)next_controller=image+0x2c39488;
+    *(void**)next_controller=X4P(0x2c39488);
     /* Execute the production vtable wrapper through its actual CAS slot. The
      * owned replacement for the original forwards the three native arguments. */
-    unsigned char *native=image+0x6cd8b0;native[0]=0x49;native[1]=0xbb;void *callee=(void*)native_publish;memcpy(native+2,&callee,8);
+    unsigned char *native=X4P(0x6cd8b0);native[0]=0x49;native[1]=0xbb;void *callee=(void*)native_publish;memcpy(native+2,&callee,8);
     native[10]=0x41;native[11]=0xff;native[12]=0xe3;DWORD page_old;
     assert(VirtualProtect(native,16,PAGE_EXECUTE_READWRITE,&page_old));FlushInstructionCache(GetCurrentProcess(),native,16);
     transition_original[2]=(uintptr_t)native;transition_patched[2]=(uintptr_t)transition_publish;
-    *(uintptr_t*)(image+TRANSITION_PUBLICATION)=transition_original[2];assert(transition_swap(2,transition_original[2],transition_patched[2]));
-    ((transition_publish_fn)*(void**)(image+TRANSITION_PUBLICATION))(object,next_controller,1);
+    *(uintptr_t*)(X4P(TRANSITION_PUBLICATION))=transition_original[2];assert(transition_swap(2,transition_original[2],transition_patched[2]));
+    ((transition_publish_fn)*(void**)(X4P(TRANSITION_PUBLICATION)))(object,next_controller,1);
     assert(transition_swap(2,transition_patched[2],transition_original[2]));DWORD page_ignored;
     assert(VirtualProtect(native,16,page_old,&page_ignored));
     /* The synthetic caller is outside X4, so preserve that explicit error. */
@@ -90,27 +90,27 @@ static void test_publication_abi(void) {
     DWORD ignored;assert(VirtualProtect(old_controller,4096,PAGE_READWRITE,&ignored));
 }
 static void native_publish_activate(void *o,void *next,unsigned char detach) {
-    native_publish(o,next,detach);transition_activate_observe(native_activate,8,1,(uintptr_t)(image+0x12556f0));
+    native_publish(o,next,detach);transition_activate_observe(native_activate,8,1,(uintptr_t)(X4P(0x12556f0)));
 }
 static void test_transitions(unsigned nested) {
     fixture();reset_events();transition_state s;assert(transition_read(object,NULL,&s) && s.saved==0x176a13 && !strcmp(s.owner,"argon"));
-    assert(transition_transfer_observe(native_transfer,next_controller,old_controller,1,0,(uintptr_t)(image+0xd83b36))==(uintptr_t)next_controller);
+    assert(transition_transfer_observe(native_transfer,next_controller,old_controller,1,0,(uintptr_t)(X4P(0xd83b36)))==(uintptr_t)next_controller);
     assert(transition_ready()==1 && !transition_failures && transition_events[0].after.player==1 && !transition_events[0].old_owns_after);
-    *(void**)next_controller=image+0x2c39488;
+    *(void**)next_controller=X4P(0x2c39488);
     memset(world_queue_events,0,sizeof(world_queue_events));memset(world_queue_lifetimes,0,sizeof(world_queue_lifetimes));
     world_queue_count=world_queue_order=0;world_queue_enabled=1;world_queue_restoring=0;world_trace_last_tick=120;
     world_queue_model_begin=transition_queue_begin;world_queue_model_end=transition_queue_end;
-    *(void**)(image+0x6cf21c8)=object;*(void**)command=image+WORLD_QUEUE_MODEL_VTABLE;*(uint32_t*)(command+8)=0;
-    transition_publish_observe(nested?native_publish_activate:native_publish,object,next_controller,1,(uintptr_t)(image+0x450291));
+    *(void**)(X4P(0x6cf21c8))=object;*(void**)command=X4P(WORLD_QUEUE_MODEL_VTABLE);*(uint32_t*)(command+8)=0;
+    transition_publish_observe(nested?native_publish_activate:native_publish,object,next_controller,1,(uintptr_t)(X4P(0x450291)));
     assert(transition_ready()==(nested?4u:2u) && !transition_failures && transition_events[1].after.controller==(uintptr_t)next_controller);
     assert(!world_trace_identity(&world_trace_watches[0])); /* strict failure retained */
     DWORD ignored;assert(VirtualProtect(old_controller,4096,PAGE_READWRITE,&ignored));
-    if(!nested) transition_activate_observe(native_activate,8,1,(uintptr_t)(image+0x12556f0));
+    if(!nested) transition_activate_observe(native_activate,8,1,(uintptr_t)(X4P(0x12556f0)));
     assert(transition_ready()==4 && transition_events[3].kind==TR_MODEL_ENQUEUE && transition_events[3].parent==3);
     assert(transition_events[3].transfer==1 && transition_events[3].publication==2 && transition_events[3].enqueue==1);
     /* Request and callback completed, model remains. No early completion. */
     assert(*(void**)(agent+0xf10)==model && transition_events[2].active_after==1);
-    world_queue_dispatch_observe(native_model,command,agent,(uintptr_t)(image+0xeacf66),native_tls);
+    world_queue_dispatch_observe(native_model,command,agent,(uintptr_t)(X4P(0xeacf66)),native_tls);
     assert(transition_ready()==5 && transition_events[4].kind==TR_MODEL_DISPATCH && !transition_events[4].errors);
     assert(transition_events[4].before.model==(uintptr_t)model && !transition_events[4].after.model && transition_events[4].after.player==1);
     assert(transition_events[4].queue_errors && world_queue_events[1].errors && transition_events[4].enqueue==1);
@@ -132,19 +132,19 @@ static void test_receipt_failures(void) {
     unsigned char *storage=VirtualAlloc(NULL,8192,MEM_COMMIT|MEM_RESERVE,PAGE_READWRITE);assert(storage);
     unsigned char *input=storage+4096-8;DWORD old;
     for(receipt_fault=0;receipt_fault<5;receipt_fault++) {
-        fixture();reset_events();*(void**)old_controller=image+0x2c39488;
+        fixture();reset_events();*(void**)old_controller=X4P(0x2c39488);
         memset(world_queue_events,0,sizeof(world_queue_events));memset(world_queue_lifetimes,0,sizeof(world_queue_lifetimes));
         world_queue_count=world_queue_order=world_queue_failures=0;world_queue_enabled=1;world_queue_restoring=0;world_trace_last_tick=120;
         world_queue_model_begin=transition_queue_begin;world_queue_model_end=transition_queue_end;
-        *(void**)(image+0x6cf21c8)=object;*(void**)input=image+WORLD_QUEUE_MODEL_VTABLE;memset(input+8,0,8);
+        *(void**)(X4P(0x6cf21c8))=object;*(void**)input=X4P(WORLD_QUEUE_MODEL_VTABLE);memset(input+8,0,8);
         if(receipt_fault==4) assert(VirtualProtect(storage+4096,4096,PAGE_NOACCESS,&old));
         unsigned before=calls;
-        world_queue_enqueue_observe(native_enqueue,object,0x123456789abcULL,input,(uintptr_t)(image+0xeac95a),native_tls);
+        world_queue_enqueue_observe(native_enqueue,object,0x123456789abcULL,input,(uintptr_t)(X4P(0xeac95a)),native_tls);
         assert(world_queue_events[0].receipt_valid==(receipt_fault!=4));
         if(receipt_fault==4) assert(VirtualProtect(storage+4096,4096,PAGE_READWRITE,&old));
         if(receipt_fault==0) world_queue_lifetimes[0].state=0; /* absent live command token */
         if(receipt_fault==1) assert(VirtualProtect(storage+4096,4096,PAGE_NOACCESS,&old));
-        world_queue_dispatch_observe(native_model_fault,input,agent,(uintptr_t)(image+0xeacf66),native_tls);
+        world_queue_dispatch_observe(native_model_fault,input,agent,(uintptr_t)(X4P(0xeacf66)),native_tls);
         assert(calls==before+2 && !world_queue_open && !transition_open && !*(void**)(agent+0xf10));
         assert(world_queue_events[1].order_type==WORLD_QUEUE_MODEL_VTABLE && !world_queue_events[1].receipt_valid);
         assert(!transition_events[1].queue_valid && (transition_events[1].errors&32));
@@ -164,11 +164,11 @@ static void nested_leaf(int context,unsigned char active) {
 }
 static void nested_activation(int context,unsigned char active) {
     assert(context==8 && active==1);transition_scope *parent=TlsGetValue(transition_tls);assert(parent && parent->event);
-    transition_activate_observe(nested_leaf,7,1,(uintptr_t)(image+1));assert(TlsGetValue(transition_tls)==parent);++activation_calls;
+    transition_activate_observe(nested_leaf,7,1,(uintptr_t)(X4P(1)));assert(TlsGetValue(transition_tls)==parent);++activation_calls;
 }
 static void capacity_activate(int context,unsigned char active) {assert(context==8 && active==1);++activation_calls;}
 static void test_failures(void) {
-    fixture();reset_events();transition_activate_observe(nested_activation,8,1,(uintptr_t)(image+1));
+    fixture();reset_events();transition_activate_observe(nested_activation,8,1,(uintptr_t)(X4P(1)));
     assert(transition_count==1 && transition_excluded==1 && !TlsGetValue(transition_tls));
     transition_state s;*(uint64_t*)(object+8)^=0x100000000ULL;assert(!transition_read(object,NULL,&s));*(uint64_t*)(object+8)^=0x100000000ULL;
     world_trace_imports[0]=2;assert(!transition_read(object,NULL,&s));world_trace_imports[0]=1;
@@ -178,10 +178,10 @@ static void test_failures(void) {
     faction[0x10]='!';assert(!transition_read(object,NULL,&s));faction[0x10]='a';
     /* Full owner mismatch must poison a claimed event, with original once. */
     faction[0x10]='!';unsigned transfer_calls=calls;
-    assert(transition_transfer_observe(native_transfer,next_controller,old_controller,0,1,(uintptr_t)(image+1))==(uintptr_t)next_controller);
+    assert(transition_transfer_observe(native_transfer,next_controller,old_controller,0,1,(uintptr_t)(X4P(1)))==(uintptr_t)next_controller);
     assert(calls==transfer_calls+1 && transition_events[1].errors && transition_failures==1);faction[0x10]='a';
     transition_count=TRANSITION_MAX;unsigned before=activation_calls;
-    transition_activate_observe(capacity_activate,8,1,(uintptr_t)(image+1));
+    transition_activate_observe(capacity_activate,8,1,(uintptr_t)(X4P(1)));
     assert(activation_calls==before+1 && transition_count==TRANSITION_MAX+1 && transition_dropped==1 && !transition_open);
 }
 static HANDLE entered,resume;
@@ -189,21 +189,21 @@ static uintptr_t blocked_transfer(void *next,void *old,unsigned char flag,int ex
     assert(SetEvent(entered));assert(WaitForSingleObject(resume,5000)==WAIT_OBJECT_0);return native_transfer(next,old,flag,extra);
 }
 static DWORD WINAPI stop_worker(void *unused) {
-    (void)unused;assert(transition_transfer_observe(blocked_transfer,next_controller,old_controller,1,0,(uintptr_t)(image+1))==(uintptr_t)next_controller);return 0;
+    (void)unused;assert(transition_transfer_observe(blocked_transfer,next_controller,old_controller,1,0,(uintptr_t)(X4P(1)))==(uintptr_t)next_controller);return 0;
 }
 static void test_stop(void) {
     fixture();reset_events();entered=CreateEventW(NULL,TRUE,FALSE,NULL);resume=CreateEventW(NULL,TRUE,FALSE,NULL);assert(entered && resume);
-    for(unsigned i=0;i<3;i++) {transition_original[i]=123;transition_patched[i]=456;*(uint64_t*)(image+transition_entries[i])=456;}
+    for(unsigned i=0;i<3;i++) {transition_original[i]=123;transition_patched[i]=456;*(uint64_t*)(X4P(transition_entries[i]))=456;}
     transition_sites=7;HANDLE worker=CreateThread(NULL,0,stop_worker,NULL,0,NULL);assert(worker && WaitForSingleObject(entered,5000)==WAIT_OBJECT_0);
     assert(transition_open==1 && !transition_events[0].complete);transition_restore();
     assert(!transition_sites && !transition_enabled && transition_restore_open==1 && !transition_admit());
-    unsigned before=activation_calls;transition_activate_observe(capacity_activate,8,1,(uintptr_t)(image+1));
+    unsigned before=activation_calls;transition_activate_observe(capacity_activate,8,1,(uintptr_t)(X4P(1)));
     assert(activation_calls==before+1 && transition_count==1 && transition_open==1);
     assert(SetEvent(resume) && WaitForSingleObject(worker,5000)==WAIT_OBJECT_0);
     assert(transition_open==0 && transition_restore_open==1 && transition_events[0].complete && !transition_events[0].errors);
     CloseHandle(worker);CloseHandle(entered);CloseHandle(resume);
     /* Foreign entry is retained and restoration failure remains visible. */
-    transition_sites=1;*(uint64_t*)(image+TRANSITION_TRANSFER)=789;transition_restore();assert(transition_sites==1 && *(uint64_t*)(image+TRANSITION_TRANSFER)==789);
+    transition_sites=1;*(uint64_t*)(X4P(TRANSITION_TRANSFER))=789;transition_restore();assert(transition_sites==1 && *(uint64_t*)(X4P(TRANSITION_TRANSFER))==789);
     transition_sites=0;puts("transition concurrent stop/original open/owned restoration PASS");
 }
 static uintptr_t abi_next,abi_old;static unsigned abi_flag;static int abi_extra;
@@ -265,7 +265,7 @@ static int patch_swap(unsigned site,uint64_t expected,uint64_t value) {
 }
 static void test_frozen_and_patch(void) {
     unsigned char *saved_thunk=thunk;
-    memcpy(image+TRANSITION_TRANSFER,transfer_prefix,5);memcpy(image+TRANSITION_ACTIVATION,activation_prefix,7);image[TRANSITION_ACTIVATION+7]=activation_eighth;
+    memcpy(X4P(TRANSITION_TRANSFER),transfer_prefix,5);memcpy(X4P(TRANSITION_ACTIVATION),activation_prefix,7);X4P(TRANSITION_ACTIVATION+7)[0]=activation_eighth;
     /* Use the production allocation/seal path. A subpage inside the fake image
      * has a different AllocationBase and correctly fails the shared RX guard. */
     thunk=make_thunk();assert(thunk);unsigned char expected[128];memcpy(expected,thunk+2816,128);
@@ -317,14 +317,14 @@ static DWORD WINAPI configure_stopper(void *unused) {
 }
 static void test_configure_stop(void) {
     unsigned char *saved_thunk=thunk;
-    memcpy(image+TRANSITION_TRANSFER,transfer_prefix,5);memcpy(image+TRANSITION_ACTIVATION,activation_prefix,7);
-    image[TRANSITION_ACTIVATION+7]=activation_eighth;thunk=make_thunk();assert(thunk);
+    memcpy(X4P(TRANSITION_TRANSFER),transfer_prefix,5);memcpy(X4P(TRANSITION_ACTIVATION),activation_prefix,7);
+    X4P(TRANSITION_ACTIVATION+7)[0]=activation_eighth;thunk=make_thunk();assert(thunk);
     for(configure_pause=0;configure_pause<=3;configure_pause++) {
         reset_events();transition_enabled=transition_started=0;configure_swaps=configure_prepares=configure_locked=0;
         world_queue_model_begin=NULL;world_queue_model_end=NULL;
-        memcpy(image+TRANSITION_TRANSFER,transfer_prefix,5);memcpy(image+TRANSITION_ACTIVATION,activation_prefix,7);
-        image[TRANSITION_ACTIVATION+7]=activation_eighth;*(void**)(image+TRANSITION_PUBLICATION)=image+0x6cd8b0;
-        uint64_t originals[3];for(unsigned i=0;i<3;i++) memcpy(&originals[i],image+transition_entries[i],8);
+        memcpy(X4P(TRANSITION_TRANSFER),transfer_prefix,5);memcpy(X4P(TRANSITION_ACTIVATION),activation_prefix,7);
+        X4P(TRANSITION_ACTIVATION+7)[0]=activation_eighth;*(void**)(X4P(TRANSITION_PUBLICATION))=X4P(0x6cd8b0);
+        uint64_t originals[3];for(unsigned i=0;i<3;i++) memcpy(&originals[i],X4P(transition_entries[i]),8);
         configure_entered=CreateEventW(NULL,TRUE,FALSE,NULL);configure_resume=CreateEventW(NULL,TRUE,FALSE,NULL);
         configure_stop_requested=CreateEventW(NULL,TRUE,FALSE,NULL);configure_stop_done=CreateEventW(NULL,TRUE,FALSE,NULL);
         assert(configure_entered && configure_resume && configure_stop_requested && configure_stop_done);
@@ -338,7 +338,7 @@ static void test_configure_stop(void) {
         assert(WaitForSingleObject(stopper,5000)==WAIT_OBJECT_0 && WaitForSingleObject(configure_stop_done,0)==WAIT_OBJECT_0);
         assert(configure_result==0 && configure_prepares==1 && !transition_enabled && transition_closing && !transition_sites);
         assert(!transition_admit() && !world_queue_model_begin && !world_queue_model_end);
-        for(unsigned i=0;i<3;i++) assert(*(uint64_t*)(image+transition_entries[i])==originals[i]);
+        for(unsigned i=0;i<3;i++) assert(*(uint64_t*)(X4P(transition_entries[i]))==originals[i]);
         /* Closed remains closed even if an unrelated caller rewrites active. */
         stats.active=1;assert(!transition_configure_transaction(configure_prepare_paused,configure_swap_paused) && configure_prepares==1);
         CloseHandle(installer);CloseHandle(stopper);CloseHandle(configure_entered);CloseHandle(configure_resume);
@@ -357,21 +357,22 @@ static void load_image(const char *path) {
     IMAGE_SECTION_HEADER *sections=IMAGE_FIRST_SECTION(nt);
     for(unsigned i=0;i<nt->FileHeader.NumberOfSections;i++) {
         IMAGE_SECTION_HEADER *s=&sections[i];assert((size_t)s->PointerToRawData+s->SizeOfRawData<=(size_t)length && (uint64_t)s->VirtualAddress+s->SizeOfRawData<=0x6fa9000);
-        memcpy(image+s->VirtualAddress,bytes+s->PointerToRawData,s->SizeOfRawData);
+        memcpy((image+s->VirtualAddress),bytes+s->PointerToRawData,s->SizeOfRawData);
     }
-    assert(*(uint64_t*)(image+TRANSITION_PUBLICATION)==nt->OptionalHeader.ImageBase+0x6cd8b0);
-    *(void**)(image+TRANSITION_PUBLICATION)=image+0x6cd8b0;assert(transition_pins());
-    assert(*(uint64_t*)(image+0x2c51c40)==nt->OptionalHeader.ImageBase+0xe979d0);
-    *(void**)(image+0x2c51c40)=image+0xe979d0;assert(world_queue_model_pins());
-    assert(!memcmp(image+TRANSITION_TRANSFER,transfer_prefix,5) && !memcmp(image+TRANSITION_ACTIVATION,activation_prefix,7));
-    memcpy(transfer_prefix,image+TRANSITION_TRANSFER,5);memcpy(activation_prefix,image+TRANSITION_ACTIVATION,7);
-    activation_eighth=image[TRANSITION_ACTIVATION+7];assert(activation_eighth==0x0f);
+    assert(*(uint64_t*)(X4P(TRANSITION_PUBLICATION))==nt->OptionalHeader.ImageBase+x4_rva(0x6cd8b0));
+    *(void**)(X4P(TRANSITION_PUBLICATION))=X4P(0x6cd8b0);assert(transition_pins());
+    assert(*(uint64_t*)(X4P(0x2c51c40))==nt->OptionalHeader.ImageBase+x4_rva(0xe979d0));
+    *(void**)(X4P(0x2c51c40))=X4P(0xe979d0);assert(world_queue_model_pins());
+    assert(!memcmp(X4P(TRANSITION_TRANSFER),transfer_prefix,5) && !memcmp(X4P(TRANSITION_ACTIVATION),activation_prefix,7));
+    memcpy(transfer_prefix,X4P(TRANSITION_TRANSFER),5);memcpy(activation_prefix,X4P(TRANSITION_ACTIVATION),7);
+    activation_eighth=X4P(TRANSITION_ACTIVATION+7)[0];assert(activation_eighth==0x0f);
     test_transition_registry_identity(1);
     test_saved_manifest_pins();
     origin_test_load();
     free(bytes);memset(image,0,0x6fa9000);puts("transition complete actual-image hash and full function pins PASS");
 }
 int main(int argc,char **argv) {
+    if(argc>=2) x4_select_file(argv[1]);   /* the build of the image the native checks read (lockstep_builds.h) */
     assert(argc<=2);image=VirtualAlloc(NULL,0x6fa9000,MEM_COMMIT|MEM_RESERVE,PAGE_READWRITE);assert(image);
     if(argc==2) load_image(argv[1]);
     else test_transition_registry_identity(0);

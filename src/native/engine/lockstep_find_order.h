@@ -220,7 +220,7 @@ static int find_order_admit(uintptr_t back,uintptr_t expected) {
  * (world_identity_key: the saved ID, a created ID with portable keys on, else 0). */
 static void find_order_process(uintptr_t back,void *vector,int (*reader)(const void *,void *,size_t),find_order_lookup_fn lookup) {
     InterlockedIncrement64(&find_order_calls);
-    if(!find_order_admit(back,(uintptr_t)(image+FIND_ORDER_SITE+5))) return;
+    if(!find_order_admit(back,(uintptr_t)(X4P(FIND_ORDER_SITE)+5))) return;
     uintptr_t head[3];
     if(!vector || !reader(vector,head,sizeof(head)) || head[1]<head[0] || head[2]<head[1] || ((head[1]-head[0])&7) || (head[0]&7)) {
         find_order_fail(&find_order_unreadable);return;
@@ -271,7 +271,7 @@ static uintptr_t find_order_space_next(uintptr_t node,int (*reader)(const void *
 static void find_order_space_process(uintptr_t back,void *tree,int (*reader)(const void *,void *,size_t),find_order_lookup_fn lookup) {
     InterlockedIncrement64(&find_order_calls);InterlockedIncrement64(&find_order_space_calls);
 #ifdef FIND_ORDER_SPACE_SITE
-    if(!find_order_admit(back,(uintptr_t)(image+FIND_ORDER_SPACE_SITE+5))) return;
+    if(!find_order_admit(back,(uintptr_t)(X4P(FIND_ORDER_SPACE_SITE)+5))) return;
 #else
     (void)back;find_order_fail(&find_order_foreign);return; /* no second site on this platform */
 #endif
@@ -307,31 +307,31 @@ static void find_order_space_process(uintptr_t back,void *tree,int (*reader)(con
  * tail jump keeps it for the native store and any observer behind it. */
 static __attribute__((noinline)) uintptr_t find_order_assign(void *declaration,void *vector,void *exec,void *component) {
     find_order_process((uintptr_t)__builtin_return_address(0),vector,read_local,world_identity_key);
-    __attribute__((musttail)) return ((find_assign_fn)(image+FIND_ORDER_ASSIGN))(declaration,vector,exec,component);
+    __attribute__((musttail)) return ((find_assign_fn)(X4P(FIND_ORDER_ASSIGN)))(declaration,vector,exec,component);
 }
 /* The range finds' store takes (declaration, tree, exec); the fourth register
  * passes through untouched, as with the first site. */
 static __attribute__((noinline)) uintptr_t find_order_space_assign(void *declaration,void *tree,void *exec,void *spare) {
     find_order_space_process((uintptr_t)__builtin_return_address(0),tree,read_local,world_identity_key);
-    __attribute__((musttail)) return ((find_assign_fn)(image+FIND_ORDER_SPACE_ASSIGN))(declaration,tree,exec,spare);
+    __attribute__((musttail)) return ((find_assign_fn)(X4P(FIND_ORDER_SPACE_ASSIGN)))(declaration,tree,exec,spare);
 }
 /* Execute with the call site (the store's entry may carry another observer). */
 static int find_order_pinned(void) {
-    return hash_ok(image+FIND_ORDER_EXECUTE,275,"b0e683b728526d447edd027a564797983e766ca0ebba80981f857fa45f937a69");
+    return hash_ok(X4P(FIND_ORDER_EXECUTE),275,"b0e683b728526d447edd027a564797983e766ca0ebba80981f857fa45f937a69");
 }
 /* The range finds' Execute (tree layout, filter, the site), the store and its
  * in-order walk, whole: the node layout and the walk are what the sort relies on. */
 static int find_order_space_pinned(void) {
-    return hash_ok(image+FIND_ORDER_SPACE_EXECUTE,0x6f3,"ee0fa41fbaaf6089224fd3a63ec2cb8a197993d4b8f8e62d5a49dc6fa48530b1") &&
-           hash_ok(image+FIND_ORDER_SPACE_ASSIGN,0x21b,"bb0d89f37086bed1f87cdaaccb1df8be8511483fbd38eec978176d3cc296a449") &&
-           hash_ok(image+FIND_ORDER_SPACE_STORE,0x315,"4537797de1b6f7d80f86f69d89cadeae6dba24dd841008cacba55f3405dc84ec");
+    return hash_ok(X4P(FIND_ORDER_SPACE_EXECUTE),0x6f3,"ee0fa41fbaaf6089224fd3a63ec2cb8a197993d4b8f8e62d5a49dc6fa48530b1") &&
+           hash_ok(X4P(FIND_ORDER_SPACE_ASSIGN),0x21b,"bb0d89f37086bed1f87cdaaccb1df8be8511483fbd38eec978176d3cc296a449") &&
+           hash_ok(X4P(FIND_ORDER_SPACE_STORE),0x315,"4537797de1b6f7d80f86f69d89cadeae6dba24dd841008cacba55f3405dc84ec");
 }
 /* The rel32 at site+1 sits inside one 64-byte line: one locked CAS. */
 static int find_order_site_swap(unsigned site,int32_t expected,int32_t value) {
-    unsigned char *rel=image+site+1;DWORD old,ignored;
+    unsigned char *rel=X4P(site)+1;DWORD old,ignored;
     if(((uintptr_t)rel&63)>60 || !VirtualProtect(rel,4,PAGE_EXECUTE_READWRITE,&old)) return 0;
     int32_t actual=(int32_t)InterlockedCompareExchange((volatile LONG*)rel,(LONG)value,(LONG)expected);
-    VirtualProtect(rel,4,old,&ignored);FlushInstructionCache(GetCurrentProcess(),image+site,5);
+    VirtualProtect(rel,4,old,&ignored);FlushInstructionCache(GetCurrentProcess(),X4P(site),5);
     return actual==expected;
 }
 static int find_order_swap(int32_t expected,int32_t value) {return find_order_site_swap(FIND_ORDER_SITE,expected,value);}
@@ -340,9 +340,9 @@ static int find_order_space_swap(int32_t expected,int32_t value) {return find_or
 /* E8 at site to target; the rel32 that sends it to the thunk slot instead. */
 static int find_order_site_prepare(unsigned site,unsigned target,unsigned slot,int32_t *original,int32_t *patched) {
     unsigned char call[5];int32_t rel;
-    if(!read_local(image+site,call,5) || call[0]!=0xe8) return 0;
-    memcpy(&rel,call+1,4);if((uintptr_t)(image+site+5)+(intptr_t)rel!=(uintptr_t)(image+target)) return 0;
-    intptr_t distance=(intptr_t)(thunk+slot)-(intptr_t)(image+site+5);
+    if(!read_local(X4P(site),call,5) || call[0]!=0xe8) return 0;
+    memcpy(&rel,call+1,4);if((uintptr_t)(X4P(site)+5)+(intptr_t)rel!=(uintptr_t)(X4P(target))) return 0;
+    intptr_t distance=(intptr_t)(thunk+slot)-(intptr_t)(X4P(site)+5);
     if(distance<INT32_MIN || distance>INT32_MAX) return 0;
     *original=rel;*patched=(int32_t)distance;return 1;
 }
@@ -358,10 +358,10 @@ static int find_order_space_prepare(void) {
 static int find_order_owned(void) {
     int32_t rel=0;
 #ifdef FIND_ORDER_SPACE_SITE
-    if(find_order_space_installed) {memcpy(&rel,image+FIND_ORDER_SPACE_SITE+1,4);if(rel!=find_order_space_patched_rel) return 0;}
+    if(find_order_space_installed) {memcpy(&rel,X4P(FIND_ORDER_SPACE_SITE)+1,4);if(rel!=find_order_space_patched_rel) return 0;}
 #endif
     if(!find_order_installed) return 1;
-    memcpy(&rel,image+FIND_ORDER_SITE+1,4);return rel==find_order_patched_rel;
+    memcpy(&rel,X4P(FIND_ORDER_SITE)+1,4);return rel==find_order_patched_rel;
 }
 /* Armed once at boot, before load (idempotent on a loading-UI reload with the
  * same mode). Needs the world identity map: without it every entry is unmapped.

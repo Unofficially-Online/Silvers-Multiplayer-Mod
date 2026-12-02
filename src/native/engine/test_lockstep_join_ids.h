@@ -4,7 +4,7 @@
 typedef struct {char text[16];uint64_t length,capacity;} test_jids_string;   /* std::string, short form */
 static test_jids_string *test_jids_value;
 static const void *test_jids_attribute(void *node,uint64_t key,const void *fallback) {
-    assert(key==JOIN_IDS_KEY && fallback==image+JOIN_IDS_EMPTY);return node?node:fallback;
+    assert(key==JOIN_IDS_KEY && fallback==X4P(JOIN_IDS_EMPTY));return node?node:fallback;
 }
 static test_jids_string test_jids_id(uint64_t id) {
     test_jids_string s;memset(&s,0,sizeof(s));s.length=(uint64_t)snprintf(s.text,sizeof(s.text),"[0x%llx]",(unsigned long long)id);s.capacity=15;return s;
@@ -29,7 +29,7 @@ static uint64_t test_jids_assign_void(void *object) {(void)test_rid_assign_stub(
 #define TEST_JIDS_SAVED 0x30000u
 static uint64_t test_jids_cue_saved(void) {return 690475u;}   /* the save's ordinal: CUEI maps it to the runtime ID */
 static void test_join_ids(void) {
-    void *saved_map=*(void**)(image+RID_MAP);uint32_t saved_active=stats.active;DWORD saved_ui=ui_thread;int saved_created=created_installed;
+    void *saved_map=*(void**)(X4P(RID_MAP));uint32_t saved_active=stats.active;DWORD saved_ui=ui_thread;int saved_created=created_installed;
     test_rid_process s=test_rid_new(),j=test_rid_new();uint64_t old[8];
     test_rid_preload(&s,old,8,300);test_rid_preload(&j,old,8,1700);
     assert(rid_apply(s.map,0x10000) && rid_apply(j.map,0x10000));
@@ -44,7 +44,7 @@ static void test_join_ids(void) {
     assert(((session.head-1u)>>20)==1u && !(next>>25));
     /* The refusals of the arming: off is armed, then not set mode, a next slot past the limit, no hooks, then the image's pins. */
     {
-        *(void**)(image+RID_MAP)=j.map;join_ids_on=0;assert(join_ids_arm(next));join_ids_on=1;
+        *(void**)(X4P(RID_MAP))=j.map;join_ids_on=0;assert(join_ids_arm(next));join_ids_on=1;
         rid_mode=RID_OBSERVE;assert(!join_ids_arm(next) && !strcmp(join_ids_stage,"rid"));rid_mode=RID_SET;
         assert(!join_ids_arm(0x1c00001u) && !strcmp(join_ids_stage,"next"));assert(!join_ids_arm(0x2000000u|0x20000u) && !strcmp(join_ids_stage,"next"));
         assert(!join_ids_arm(0x10000u) && !strcmp(join_ids_stage,"next"));
@@ -78,11 +78,11 @@ static void test_join_ids(void) {
             const int connection=(i%7)==3;
             join_ids_note(&text,connection?JOIN_IDS_CONN:JOIN_IDS_COMPONENT);
             /* What comes between the node and its constructor takes the load list, the pending ID stays. */
-            const uint64_t a=rid_assign(own,image+(connection?JOIN_IDS_COMPONENT_A:JOIN_IDS_CONNECTION));
-            const uint64_t b=rid_assign(conn,image+0x997168u);   /* the connection container's constructor */
+            const uint64_t a=rid_assign(own,X4P((connection?JOIN_IDS_COMPONENT_A:JOIN_IDS_CONNECTION)));
+            const uint64_t b=rid_assign(conn,X4P(0x997168u));   /* the connection container's constructor */
             assert(((uint32_t)a-1u)>>20==RID_JOIN_BLOCK && ((uint32_t)b-1u)>>20==RID_JOIN_BLOCK);
             if(!first_own) first_own=a;
-            const uint64_t id=rid_assign(objects[i],image+(connection?JOIN_IDS_CONNECTION:(i&1u)?JOIN_IDS_COMPONENT_A:JOIN_IDS_COMPONENT_B));
+            const uint64_t id=rid_assign(objects[i],X4P((connection?JOIN_IDS_CONNECTION:(i&1u)?JOIN_IDS_COMPONENT_A:JOIN_IDS_COMPONENT_B)));
             uint64_t at;memcpy(&at,objects[i]+8,8);assert(id==saved[i] && at==saved[i]);
             join_ids_imported(objects[i],saved[i]);
         }
@@ -95,7 +95,7 @@ static void test_join_ids(void) {
         const uint64_t refused[3]={saved[5],next,((uint64_t)1<<25)|(uint32_t)(saved[0]+1u)};
         for(unsigned r=0;r<3;r++) {
             text=test_jids_id(refused[r]);join_ids_note(&text,JOIN_IDS_COMPONENT);
-            assert((((uint32_t)rid_assign(own,image+JOIN_IDS_COMPONENT_A)-1u)>>20)==RID_JOIN_BLOCK && join_ids_refused==(LONG64)r+1);
+            assert((((uint32_t)rid_assign(own,X4P(JOIN_IDS_COMPONENT_A))-1u)>>20)==RID_JOIN_BLOCK && join_ids_refused==(LONG64)r+1);
         }
         join_ids_note(NULL,JOIN_IDS_COMPONENT);assert(join_ids_noid==1 && join_ids_pending.kind==JOIN_IDS_NONE);
         assert(rid_local_of((uint32_t)saved[0])==NULL);
@@ -121,13 +121,13 @@ static void test_join_ids(void) {
         /* As the native AssignNewID: the ID stored at +8 only, rax garbage (w1u: wrong=2 from comparing the return value). */
         rid_assign_native=test_jids_assign_void;
         assert(join_ids_replay(holes,3) && !join_ids_replay(holes,3));
-        for(unsigned i=0;i<3;i++) {uint64_t at;(void)rid_assign(o[i],image+0x997000u);memcpy(&at,o[i]+8,8);assert(at==holes[i] && join_ids_replay_got[i]==holes[i]);}
+        for(unsigned i=0;i<3;i++) {uint64_t at;(void)rid_assign(o[i],X4P(0x997000u));memcpy(&at,o[i]+8,8);assert(at==holes[i] && join_ids_replay_got[i]==holes[i]);}
         const rid_counts_t mid=rid_counts(j.map);
         assert(mid.head==before.head && mid.tail==before.tail && mid.free==before.free && rid_slot_used(j.map,0x10001u) && rid_walk(j.map));
         assert(!join_ids_replay_wrong && join_ids_replay_end() && !join_ids_replay_end());
         rid_assign_native=test_rid_assign_stub;
-        const uint64_t one[1]={0x10002u};assert(join_ids_replay(one,1) && rid_assign(o[0],image+0x997000u)==one[0]);
-        assert(rid_assign(o[1],image+0x997000u)==before.head && !join_ids_replay_end());   /* past the one: the shared head */
+        const uint64_t one[1]={0x10002u};assert(join_ids_replay(one,1) && rid_assign(o[0],X4P(0x997000u))==one[0]);
+        assert(rid_assign(o[1],X4P(0x997000u))==before.head && !join_ids_replay_end());   /* past the one: the shared head */
         const uint64_t above[1]={rid_counts(j.map).head},used[1]={0x10003u},generation[1]={((uint64_t)1<<25)|0x10005u},twice[2]={0x10005u,0x10005u};
         assert(!join_ids_replay(above,1) && !join_ids_replay(used,1) && !join_ids_replay(generation,1) && !join_ids_replay(twice,2) && !join_ids_replay(one,0));
         assert(join_ids_replays==2 && join_ids_replay_failures==5);   /* the end past the one, the four refused lists */
@@ -159,6 +159,6 @@ static void test_join_ids(void) {
     rid_remove_native=NULL;rid_assign_native=NULL;InterlockedExchange(&rid_active,0);
     rid_mode=RID_OFF;rid_base=0;rid_sealed=0;rid_failures=0;rid_dropped=0;rid_stage="idle";rid_head_before=rid_cut=rid_skipped=0;
     test_rid_free_process(&s);test_rid_free_process(&j);
-    *(void**)(image+RID_MAP)=saved_map;stats.active=saved_active;ui_thread=saved_ui;created_installed=saved_created;
+    *(void**)(X4P(RID_MAP))=saved_map;stats.active=saved_active;ui_thread=saved_ui;created_installed=saved_created;
     printf("hot join saved objects at the session's runtime IDs: placement, load list, refusals, skip, same IDs after PASS\n");
 }

@@ -50,22 +50,22 @@ static void contact_properties_update(void *component) {
     e->actor=actor;e->tick=stats.issued;e->ordinal=++contact_properties_calls;
     void *frames[20];unsigned n=unwind_capture(0,20,frames,NULL),j=0;
     for(unsigned i=0;i<n && j<8;i++) {
-        unsigned char *frame=frames[i];if(frame>=image && frame<image+0x6fa9000) e->stack[j++]=(uint32_t)(frame-image);
+        unsigned char *frame=frames[i];if(frame>=image && frame<X4P(0x6fa9000)) e->stack[j++]=(uint32_t)(X4R(frame));
     }
     contact_properties_observe(original,e,component);
 }
 static int contact_properties_swap(uint64_t expected,uint64_t value) {
-    DWORD old,ignored;if(!VirtualProtect(image+CONTACT_PROPERTIES_ENTRY,8,PAGE_EXECUTE_READWRITE,&old)) return 0;
-    uint64_t actual=(uint64_t)InterlockedCompareExchange64((volatile LONG64*)(image+CONTACT_PROPERTIES_ENTRY),(LONG64)value,(LONG64)expected);
-    VirtualProtect(image+CONTACT_PROPERTIES_ENTRY,8,old,&ignored);FlushInstructionCache(GetCurrentProcess(),image+CONTACT_PROPERTIES_ENTRY,8);return actual==expected;
+    DWORD old,ignored;if(!VirtualProtect(X4P(CONTACT_PROPERTIES_ENTRY),8,PAGE_EXECUTE_READWRITE,&old)) return 0;
+    uint64_t actual=(uint64_t)InterlockedCompareExchange64((volatile LONG64*)(X4P(CONTACT_PROPERTIES_ENTRY)),(LONG64)value,(LONG64)expected);
+    VirtualProtect(X4P(CONTACT_PROPERTIES_ENTRY),8,old,&ignored);FlushInstructionCache(GetCurrentProcess(),X4P(CONTACT_PROPERTIES_ENTRY),8);return actual==expected;
 }
 static int contact_properties_install(void) {
-    if(!hash_ok(image+CONTACT_PROPERTIES_ENTRY,213,"124ab1d12945425cd1741e3ed766259ffa9c18d8e01887a072e83ddfc5ff7da0") ||
-       !hash_ok(image+0xbf3b0,962,"b72407d5e66b9c5bd07321df84a6dd75bffbe6067f1af26d9ce0b1d39c216753")) return 0;
-    intptr_t distance=(intptr_t)(thunk+2080)-(intptr_t)(image+CONTACT_PROPERTIES_ENTRY+5);
+    if(!hash_ok(X4P(CONTACT_PROPERTIES_ENTRY),213,"124ab1d12945425cd1741e3ed766259ffa9c18d8e01887a072e83ddfc5ff7da0") ||
+       !hash_ok(X4P(0xbf3b0),962,"b72407d5e66b9c5bd07321df84a6dd75bffbe6067f1af26d9ce0b1d39c216753")) return 0;
+    intptr_t distance=(intptr_t)(thunk+2080)-(intptr_t)(X4P(CONTACT_PROPERTIES_ENTRY)+5);
     if(distance<INT32_MIN || distance>INT32_MAX) return 0;
     if(!thunk_slot_ready(2048)) return 0;
-    memcpy(&contact_properties_original_word,image+CONTACT_PROPERTIES_ENTRY,8);contact_properties_patched_word=contact_properties_original_word;
+    memcpy(&contact_properties_original_word,X4P(CONTACT_PROPERTIES_ENTRY),8);contact_properties_patched_word=contact_properties_original_word;
     unsigned char *patch=(unsigned char*)&contact_properties_patched_word;patch[0]=0xe9;int32_t rel=(int32_t)distance;memcpy(patch+1,&rel,4);
     if(!contact_properties_swap(contact_properties_original_word,contact_properties_patched_word)) return 0;
     contact_properties_installed=1;return 1;

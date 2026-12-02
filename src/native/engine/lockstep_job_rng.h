@@ -109,7 +109,7 @@ static void job_rng_record_row(const job_rng_record *rec,uint32_t tick,DWORD tid
 }
 /* Worker-thread execution wrapper; rng is the executing thread's TLS word. */
 static void job_rng_run(uint64_t *rng,void *jobslot,void *scratch) {
-    unsigned char *slot=jobslot,*mgr=*(unsigned char**)(image+JOB_MGR_RVA);
+    unsigned char *slot=jobslot,*mgr=*(unsigned char**)(X4P(JOB_MGR_RVA));
     void *real=*(void**)(slot+JOB_CB_SPARE_OFF);
     job_rng_record rec;memset(&rec,0,sizeof(rec));int have=0;
     if(mgr) {
@@ -136,11 +136,11 @@ static int job_rng_submit(job_queue_fn original,void *mgr,void *cb,void *payload
     if(!InterlockedCompareExchange(&job_rng_active,0,0) || !stats.active || boot_phase!=3 || !mgr || !cb)
         return original(mgr,cb,payload,cat,prio);
     uintptr_t cbp=(uintptr_t)cb,base=(uintptr_t)image;
-    if(cbp<base || cbp>=base+0x6fa9000) {InterlockedIncrement64(&job_rng_foreign_cb);return original(mgr,cb,payload,cat,prio);}
+    if(cbp<base || cbp>=X4B(base,0x6fa9000)) {InterlockedIncrement64(&job_rng_foreign_cb);return original(mgr,cb,payload,cat,prio);}
     InterlockedIncrement64(&job_rng_submissions);
-    uint64_t cb_rva=cbp-base,body_rva=0;void *body=NULL;
-    if(read_local((unsigned char*)payload+8,&body,8) && (uintptr_t)body>=base && (uintptr_t)body<base+0x6fa9000)
-        body_rva=(uintptr_t)body-base;
+    uint64_t cb_rva=X4RB(base,cbp),body_rva=0;void *body=NULL;
+    if(read_local((unsigned char*)payload+8,&body,8) && (uintptr_t)body>=base && (uintptr_t)body<X4B(base,0x6fa9000))
+        body_rva=X4RB(base,(uintptr_t)body);
     DWORD tid=GetCurrentThreadId();uint64_t tick=stats.issued;int multi=0;
     uint64_t ordinal=job_rng_ordinal(cb_rva,tick,tid,&multi);
     if(multi || !ordinal) {InterlockedIncrement64(&job_rng_multi);return original(mgr,cb,payload,cat,prio);}
@@ -166,21 +166,21 @@ static __attribute__((noinline)) int job_rng_queue(void *mgr,void *cb,void *payl
     return job_rng_submit((job_queue_fn)(thunk+JOB_RNG_SLOT),mgr,cb,payload,cat,prio);
 }
 static int job_rng_swap(uint64_t expected,uint64_t value) {
-    DWORD old,ignored;if(!VirtualProtect(image+JOB_QUEUE_ENTRY,8,PAGE_EXECUTE_READWRITE,&old)) return 0;
-    uint64_t actual=(uint64_t)InterlockedCompareExchange64((volatile LONG64*)(image+JOB_QUEUE_ENTRY),(LONG64)value,(LONG64)expected);
-    VirtualProtect(image+JOB_QUEUE_ENTRY,8,old,&ignored);FlushInstructionCache(GetCurrentProcess(),image+JOB_QUEUE_ENTRY,8);
+    DWORD old,ignored;if(!VirtualProtect(X4P(JOB_QUEUE_ENTRY),8,PAGE_EXECUTE_READWRITE,&old)) return 0;
+    uint64_t actual=(uint64_t)InterlockedCompareExchange64((volatile LONG64*)(X4P(JOB_QUEUE_ENTRY)),(LONG64)value,(LONG64)expected);
+    VirtualProtect(X4P(JOB_QUEUE_ENTRY),8,old,&ignored);FlushInstructionCache(GetCurrentProcess(),X4P(JOB_QUEUE_ENTRY),8);
     return actual==expected;
 }
 static int job_rng_install(int mode) {
     if(!boot_mode || GetModuleHandleW(L"x4lan_fixedtick_64.dll") || GetModuleHandleW(L"x4lan_hooks_64.dll") ||
-       !hash_ok(image+JOB_QUEUE_ENTRY,0x212,"62afc848eb85da6b875653430983653086fc27a31e1a16f51043dca2e0a1fefd") ||
-       !hash_ok(image+JOB_QUEUE_RUN,0x2dc,"9cc3480eeb9f14466c7dff9390a7e7d55676419ea65f98c9191b74138f0e2263")) return 0;
-    if(!*(void**)(image+JOB_MGR_RVA)) return 0;
-    intptr_t distance=(intptr_t)(thunk+JOB_RNG_SLOT+32)-(intptr_t)(image+JOB_QUEUE_ENTRY+5);
+       !hash_ok(X4P(JOB_QUEUE_ENTRY),0x212,"62afc848eb85da6b875653430983653086fc27a31e1a16f51043dca2e0a1fefd") ||
+       !hash_ok(X4P(JOB_QUEUE_RUN),0x2dc,"9cc3480eeb9f14466c7dff9390a7e7d55676419ea65f98c9191b74138f0e2263")) return 0;
+    if(!*(void**)(X4P(JOB_MGR_RVA))) return 0;
+    intptr_t distance=(intptr_t)(thunk+JOB_RNG_SLOT+32)-(intptr_t)(X4P(JOB_QUEUE_ENTRY)+5);
     if(distance<INT32_MIN || distance>INT32_MAX) return 0;
     if(!thunk_slot_ready(JOB_RNG_SLOT)) return 0;
     if(!job_rng_lock_ready) {InitializeCriticalSection(&job_rng_ord_lock);job_rng_lock_ready=1;}
-    memcpy(&job_rng_original_word,image+JOB_QUEUE_ENTRY,8);job_rng_patched_word=job_rng_original_word;
+    memcpy(&job_rng_original_word,X4P(JOB_QUEUE_ENTRY),8);job_rng_patched_word=job_rng_original_word;
     unsigned char *patch=(unsigned char*)&job_rng_patched_word;patch[0]=0xe9;int32_t rel=(int32_t)distance;memcpy(patch+1,&rel,4);
     if(!job_rng_swap(job_rng_original_word,job_rng_patched_word)) return 0;
     job_rng_seed_mode=mode==JOB_RNG_KEY?JOB_RNG_KEY:JOB_RNG_OBSERVE;job_rng_installed=1;InterlockedExchange(&job_rng_active,1);return 1;

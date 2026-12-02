@@ -153,7 +153,7 @@ static int uicons_connection_name(void *conn,char *out,unsigned *length) {return
 /* X4's macro database by name. */
 static void *uicons_macro(const char *name,unsigned length) {
     struct {const char *data;uint64_t length;} view={name,length};
-    void *db=uicons_ptr(pnat_base+UICONS_MACRO_DB);
+    void *db=uicons_ptr(X4B(pnat_base,UICONS_MACRO_DB));
     return db && length && uicons_fn.macro?uicons_fn.macro(db,&view,0):NULL;
 }
 /* The macro definition's connection by name, as X4's plan import finds it: the lower-case name's hash (64-bit, basis
@@ -540,8 +540,8 @@ static int uicons_script_plan(uint64_t container,const char *spec,const char **w
 /* ---- the construction ID counter ---- */
 static int uicons_cid_on,uicons_cid_window;
 static uint64_t uicons_cid_canon;
-static volatile uint64_t *uicons_cid_counter(void) {return (volatile uint64_t*)(pnat_base+UICONS_CID_COUNTER);}
-static CRITICAL_SECTION *uicons_cid_lock(void) {return (CRITICAL_SECTION*)(void*)(pnat_base+UICONS_CID_LOCK);}
+static volatile uint64_t *uicons_cid_counter(void) {return (volatile uint64_t*)(X4B(pnat_base,UICONS_CID_COUNTER));}
+static CRITICAL_SECTION *uicons_cid_lock(void) {return (CRITICAL_SECTION*)(void*)(X4B(pnat_base,UICONS_CID_LOCK));}
 static int uicons_cid_live(void) {return uicons_cid_on && uibuild_armed && !uirep_stopped && GetCurrentThreadId()==ui_thread;}
 static void uicons_cid_snapshot(void) {
     EnterCriticalSection(uicons_cid_lock());uicons_cid_canon=*uicons_cid_counter();LeaveCriticalSection(uicons_cid_lock());uicons_cid_window=1;
@@ -566,23 +566,23 @@ static void uicons_cid_probe(int on) {
 
 /* ---- arming ---- */
 static int uicons_pins(void) {
-    for(unsigned i=0;i<UICONS_PINS;i++) if(!hash_ok(image+uicons_pin_table[i].rva,uicons_pin_table[i].size,uicons_pin_table[i].sha)) {pin_failed_rva=uicons_pin_table[i].rva;return 0;}
-    unsigned char *slot=NULL;memcpy(&slot,image+UICONS_STATION_VTABLE+8u*UICONS_PLANNED_SLOT,8);
-    if(slot!=image+UICONS_PLANNED_FN) {pin_failed_rva=UICONS_STATION_VTABLE;return 0;}
-    memcpy(&slot,image+UICONS_STATION_VTABLE+8u*UICONS_OWNER_SLOT,8);
-    if(slot!=image+UICONS_OWNER_FN) {pin_failed_rva=UICONS_STATION_VTABLE;return 0;}
+    for(unsigned i=0;i<UICONS_PINS;i++) if(!hash_ok(X4P(uicons_pin_table[i].rva),uicons_pin_table[i].size,uicons_pin_table[i].sha)) {pin_failed_rva=uicons_pin_table[i].rva;return 0;}
+    unsigned char *slot=NULL;memcpy(&slot,X4P(UICONS_STATION_VTABLE)+8u*UICONS_PLANNED_SLOT,8);
+    if(slot!=X4P(UICONS_PLANNED_FN)) {pin_failed_rva=UICONS_STATION_VTABLE;return 0;}
+    memcpy(&slot,X4P(UICONS_STATION_VTABLE)+8u*UICONS_OWNER_SLOT,8);
+    if(slot!=X4P(UICONS_OWNER_FN)) {pin_failed_rva=UICONS_STATION_VTABLE;return 0;}
     return 1;
 }
 static void uicons_bind_image(void) {
     uicons_fn=(uicons_fns){
-        .holomap=(void*(*)(uint64_t))(void*)(image+UICONS_HOLOMAP_OF),.macro=(void*(*)(void*,const void*,uint64_t))(void*)(image+UICONS_MACRO_LOOKUP),
-        .counts=(void(*)(uicons_counts1*,uint64_t,size_t,uint64_t,uint64_t))(void*)(image+UICONS_LOADOUT_COUNTS),
-        .loadout=(void(*)(uicons_loadout1*,uint64_t,size_t,uint64_t,uint64_t))(void*)(image+UICONS_LOADOUT),
-        .upgrade_empty=(unsigned char(*)(const void*))(void*)(image+UICONS_UPGRADE_EMPTY),.upgrade_init=(void*(*)(void*))(void*)(image+UICONS_UPGRADE_INIT),
-        .upgrade_free=(void(*)(void*))(void*)(image+UICONS_UPGRADE_FREE),.upgrade_from=(void(*)(void*,void*,const uicons_loadout1*))(void*)(image+UICONS_UPGRADE_FROM),
-        .build_context=(void**(*)(void*,void**))(void*)(image+UICONS_BUILD_CONTEXT),
-        .allocate=(void*(*)(size_t,uint64_t,uint64_t,uint64_t,uint32_t))(void*)(image+UICONS_ALLOCATE),
-        .build_task=(void*(*)(void*,void**,void**,void*,void*,uint32_t,uint64_t))(void*)(image+UICONS_BUILD_TASK)};
+        .holomap=(void*(*)(uint64_t))(void*)(X4P(UICONS_HOLOMAP_OF)),.macro=(void*(*)(void*,const void*,uint64_t))(void*)(X4P(UICONS_MACRO_LOOKUP)),
+        .counts=(void(*)(uicons_counts1*,uint64_t,size_t,uint64_t,uint64_t))(void*)(X4P(UICONS_LOADOUT_COUNTS)),
+        .loadout=(void(*)(uicons_loadout1*,uint64_t,size_t,uint64_t,uint64_t))(void*)(X4P(UICONS_LOADOUT)),
+        .upgrade_empty=(unsigned char(*)(const void*))(void*)(X4P(UICONS_UPGRADE_EMPTY)),.upgrade_init=(void*(*)(void*))(void*)(X4P(UICONS_UPGRADE_INIT)),
+        .upgrade_free=(void(*)(void*))(void*)(X4P(UICONS_UPGRADE_FREE)),.upgrade_from=(void(*)(void*,void*,const uicons_loadout1*))(void*)(X4P(UICONS_UPGRADE_FROM)),
+        .build_context=(void**(*)(void*,void**))(void*)(X4P(UICONS_BUILD_CONTEXT)),
+        .allocate=(void*(*)(size_t,uint64_t,uint64_t,uint64_t,uint32_t))(void*)(X4P(UICONS_ALLOCATE)),
+        .build_task=(void*(*)(void*,void**,void**,void*,void*,uint32_t,uint64_t))(void*)(X4P(UICONS_BUILD_TASK))};
 }
 static void uicons_reset(void) {
     uicons_captured=uicons_refused=uicons_ran=uicons_valid=uicons_skipped=0;uicons_last_why="-";

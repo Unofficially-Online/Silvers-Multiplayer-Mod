@@ -65,8 +65,8 @@ static void *mrng_wrapper(unsigned site) {return site?(void*)mrng_leak:(void*)mr
 static int mrng_pins(void) {
     for(unsigned i=0;i<MRNG_SITES;i++) {
         void *slot=NULL;
-        if(!hash_ok(image+mrng_sites[i].target,MRNG_HEAD,mrng_sites[i].sha) || !read_local(image+mrng_sites[i].vtable+MRNG_SLOT,&slot,8)) return 0;
-        if(slot!=(void*)(image+mrng_sites[i].target) && !(mrng_installed && mrng_swapped[i])) return 0;
+        if(!hash_ok(X4P(mrng_sites[i].target),MRNG_HEAD,mrng_sites[i].sha) || !read_local(X4P(mrng_sites[i].vtable)+MRNG_SLOT,&slot,8)) return 0;
+        if(slot!=(void*)(X4P(mrng_sites[i].target)) && !(mrng_installed && mrng_swapped[i])) return 0;
     }
     return 1;
 }
@@ -102,7 +102,7 @@ static void mrng_run(unsigned site,mrng_fn original,uint64_t *rng,void *self) {
     }
 }
 static __attribute__((noinline)) void mrng_npc(void *self) {
-    mrng_run(0,mrng_original_override?mrng_original_override:(mrng_fn)(image+mrng_sites[0].target),actor_all_tls_rng(),self);
+    mrng_run(0,mrng_original_override?mrng_original_override:(mrng_fn)(X4P(mrng_sites[0].target)),actor_all_tls_rng(),self);
 }
 /* lockstep_player_timer.h: a Player's Move in an admitted frame. fallback: an ID for a player without a portable one
  * (a slot's player made by the gate): the same on every client. */
@@ -112,13 +112,13 @@ static void mrng_player(mrng_fn original,void *self,uint64_t fallback) {
     __finally {mrng_fallback=0;}
 }
 static __attribute__((noinline)) void mrng_leak(void *self) {
-    mrng_run(1,mrng_original_override?mrng_original_override:(mrng_fn)(image+mrng_sites[1].target),actor_all_tls_rng(),self);
+    mrng_run(1,mrng_original_override?mrng_original_override:(mrng_fn)(X4P(mrng_sites[1].target)),actor_all_tls_rng(),self);
 }
 /* Give every entry we hold back; 1 when none is left. */
 static int mrng_unswap(void) {
     int all=1;
     for(unsigned i=0;i<MRNG_SITES;i++) if(mrng_swapped[i]) {
-        if(script_rng_slot_swap(mrng_sites[i].vtable+MRNG_SLOT,mrng_wrapper(i),image+mrng_sites[i].target)) mrng_swapped[i]=0;else all=0;
+        if(script_rng_slot_swap(mrng_sites[i].vtable+MRNG_SLOT,mrng_wrapper(i),X4P(mrng_sites[i].target))) mrng_swapped[i]=0;else all=0;
     }
     return all;
 }
@@ -131,7 +131,7 @@ static int mrng_arm(void) {
     mrng_unkeyed=mrng_foreign=mrng_unknown=mrng_failures=0;mrng_tick=UINT64_MAX;
     InterlockedExchange(&mrng_active,1);mrng_installed=1;
     for(unsigned i=0;i<MRNG_SITES;i++) {
-        if(!script_rng_slot_swap(mrng_sites[i].vtable+MRNG_SLOT,image+mrng_sites[i].target,mrng_wrapper(i))) {
+        if(!script_rng_slot_swap(mrng_sites[i].vtable+MRNG_SLOT,X4P(mrng_sites[i].target),mrng_wrapper(i))) {
             InterlockedExchange(&mrng_active,0);mrng_unswap();mrng_installed=0;mrng_stage="slot";return 0;
         }
         mrng_swapped[i]=1;
@@ -277,8 +277,8 @@ static void bclk_played(void *self,uint64_t character,uint64_t motion,int starte
     bclk_entry_t *e=bclk_entry(npc,bclk_motion_key(motion),1);
     double now=0;e->whole=-1;e->over_tick=0;
     if(!started || !bclk_now(&now)) return;
-    const double remaining=((double(*)(void*,uint64_t,uint64_t))(image+bclk_targets[1]))(self,character,motion);
-    const double elapsed=((double(*)(void*,uint64_t,uint64_t))(image+bclk_targets[2]))(self,character,motion);
+    const double remaining=((double(*)(void*,uint64_t,uint64_t))(X4P(bclk_targets[1])))(self,character,motion);
+    const double elapsed=((double(*)(void*,uint64_t,uint64_t))(X4P(bclk_targets[2])))(self,character,motion);
     {uint64_t bits;memcpy(&bits,&remaining,8);bclk_note_for(npc,3,motion,bits);memcpy(&bits,&elapsed,8);bclk_note_for(npc,4,motion,bits);}   /* rows: X4's answers at the play */
     if(!(remaining>0.0) || !(elapsed>=0.0) || !isfinite(remaining) || !isfinite(elapsed)) return;   /* no control yet: X4's answers */
     e->start=now;e->whole=remaining+elapsed;InterlockedIncrement64(&bclk_noted);
@@ -304,19 +304,19 @@ static void bclk_asked(uint64_t character) {
     if(bclk_inside && bclk_npc && GetCurrentThreadId()==ui_thread && InterlockedCompareExchange(&bclk_clock_on,0,0)) bclk_char_note(character,bclk_npc);
 }
 static unsigned char bclk_active(void *self,uint64_t character,uint64_t motion,unsigned char queued) {
-    unsigned char r=((unsigned char(*)(void*,uint64_t,uint64_t,unsigned char))(image+bclk_targets[0]))(self,character,motion,queued);
+    unsigned char r=((unsigned char(*)(void*,uint64_t,uint64_t,unsigned char))(X4P(bclk_targets[0])))(self,character,motion,queued);
     double elapsed=0,whole=0;bclk_asked(character);
     if(bclk_clock(motion,&elapsed,&whole)) r=elapsed<whole;
     bclk_note(0,motion,r);return r;
 }
 static double bclk_remaining(void *self,uint64_t character,uint64_t motion) {
-    double r=((double(*)(void*,uint64_t,uint64_t))(image+bclk_targets[1]))(self,character,motion);
+    double r=((double(*)(void*,uint64_t,uint64_t))(X4P(bclk_targets[1])))(self,character,motion);
     double elapsed=0,whole=0;bclk_asked(character);
     if(bclk_clock(motion,&elapsed,&whole)) r=whole>elapsed?whole-elapsed:0.0;
     uint64_t bits;memcpy(&bits,&r,8);bclk_note(1,motion,bits);return r;
 }
 static double bclk_elapsed(void *self,uint64_t character,uint64_t motion) {
-    double r=((double(*)(void*,uint64_t,uint64_t))(image+bclk_targets[2]))(self,character,motion);
+    double r=((double(*)(void*,uint64_t,uint64_t))(X4P(bclk_targets[2])))(self,character,motion);
     double elapsed=0,whole=0;bclk_asked(character);
     if(bclk_clock(motion,&elapsed,&whole)) r=elapsed;
     uint64_t bits;memcpy(&bits,&r,8);bclk_note(2,motion,bits);return r;
@@ -328,9 +328,9 @@ static int bclk_arm(int rows,int clock) {
     if(!mrng_installed) return 0;
     if(!bclk_installed) {
         if(stats.issued) return 0;
-        for(unsigned i=0;i<3;i++) if(*(void*volatile*)(image+BCLK_VTABLE+(26u+i)*8u)!=(void*)(image+bclk_targets[i])) return 0;
-        for(unsigned i=0;i<3;i++) if(!hash_ok(image+bclk_targets[i],0x20,bclk_shas[i])) return 0;
-        for(unsigned i=0;i<3;i++) if(!script_rng_slot_swap(BCLK_VTABLE+(26u+i)*8u,image+bclk_targets[i],bclk_wrapper(i))) return 0;
+        for(unsigned i=0;i<3;i++) if(*(void*volatile*)(X4P(BCLK_VTABLE)+(26u+i)*8u)!=(void*)(X4P(bclk_targets[i]))) return 0;
+        for(unsigned i=0;i<3;i++) if(!hash_ok(X4P(bclk_targets[i]),0x20,bclk_shas[i])) return 0;
+        for(unsigned i=0;i<3;i++) if(!script_rng_slot_swap(BCLK_VTABLE+(26u+i)*8u,X4P(bclk_targets[i]),bclk_wrapper(i))) return 0;
         bclk_installed=1;memset(bclk_entries,0,sizeof(bclk_entries));memset(bclk_chars,0,sizeof(bclk_chars));
         bclk_plays=bclk_noted=bclk_answers=bclk_outside=bclk_ambiguous=0;
     }
@@ -345,7 +345,7 @@ static int bclk_arm(int rows,int clock) {
 static void bclk_restore(void) {
     InterlockedExchange(&bclk_on,0);InterlockedExchange(&bclk_clock_on,0);
     if(!bclk_installed) return;
-    for(unsigned i=0;i<3;i++) (void)script_rng_slot_swap(BCLK_VTABLE+(26u+i)*8u,bclk_wrapper(i),image+bclk_targets[i]);
+    for(unsigned i=0;i<3;i++) (void)script_rng_slot_swap(BCLK_VTABLE+(26u+i)*8u,bclk_wrapper(i),X4P(bclk_targets[i]));
     bclk_installed=0;
 }
 static int bclk_row_text(uint64_t index,char *out,size_t capacity) {

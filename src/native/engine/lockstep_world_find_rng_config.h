@@ -7,12 +7,12 @@ static int world_find_pins(void) {
       {0x34dde0,296,"3bf3acb6cb98352ab6dbe174a830907c5fb0a05b04bd4a9a64dd2ad1b3f141a4"},
       {0x1075c30,125,"8004aaee403942341ed60325f04ebe0ef984254cb20d6bf439b896ba93dbe2be"},
       {0x107b450,5231,"12609fca116f591829e65f75c6970f1ed6e10fcc2c55718645e158eeef489c9a"}};
-    for(unsigned i=0;i<sizeof(pins)/sizeof(*pins);i++) if(!hash_ok(image+pins[i].rva,pins[i].size,pins[i].sha)) return 0;
+    for(unsigned i=0;i<sizeof(pins)/sizeof(*pins);i++) if(!hash_ok(X4P(pins[i].rva),pins[i].size,pins[i].sha)) return 0;
     uintptr_t a=0,b=0;char source[sizeof(".?AVOrderIDBase@U@@")],target[sizeof(".?AVAIOrder@AI@@")];
-    return read_local(image+0x2c69060,&a,8)&&a==(uintptr_t)(image+0x1075cb0)&&
-        read_local(image+0x2c69068,&b,8)&&b==(uintptr_t)(image+0xb3d60)&&
-        read_local(image+0x31fc828,source,sizeof(source))&&!memcmp(source,".?AVOrderIDBase@U@@",sizeof(source))&&
-        read_local(image+0x31fc850,target,sizeof(target))&&!memcmp(target,".?AVAIOrder@AI@@",sizeof(target));
+    return read_local(X4P(0x2c69060),&a,8)&&a==(uintptr_t)(X4P(0x1075cb0))&&
+        read_local(X4P(0x2c69068),&b,8)&&b==(uintptr_t)(X4P(0xb3d60))&&
+        read_local(X4P(0x31fc828),source,sizeof(source))&&!memcmp(source,".?AVOrderIDBase@U@@",sizeof(source))&&
+        read_local(X4P(0x31fc850),target,sizeof(target))&&!memcmp(target,".?AVAIOrder@AI@@",sizeof(target));
 }
 /* Compact wire has no Lua-number u64 fields. The native experiment's supported
  * selector is deliberately fixed; public manifest validation supplies every

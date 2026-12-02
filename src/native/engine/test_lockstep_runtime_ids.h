@@ -79,7 +79,7 @@ static uint64_t test_rid_load(test_rid_process *p,const uint64_t *old,unsigned o
 static void test_runtime_ids(void) {
     uint64_t saved_issued=stats.issued;DWORD saved_ui=ui_thread;uint32_t saved_active=stats.active;int saved_boot=boot_mode,saved_phase=boot_phase;
     int saved_world=world_identity_installed;world_identity_entry *saved_ids=world_identities;
-    void *saved_map=*(void**)(image+RID_MAP);
+    void *saved_map=*(void**)(X4P(RID_MAP));
     /* Slot layout: 3 slots per 32-byte bucket, IDs generation<<25 | slot. */
     test_rid_process a=test_rid_new(),b=test_rid_new();
     {
@@ -114,12 +114,12 @@ static void test_runtime_ids(void) {
      * through block 0 into block 1. Without the wrapper the old and the freed slots come back, in the order they died. */
     rid_remove_native=test_rid_remove_native;InterlockedExchange(&rid_active,1);rid_dropped=0;
     static uint64_t keep_a[512],keep_b[512];
-    *(void**)(image+RID_MAP)=a.map;
+    *(void**)(X4P(RID_MAP))=a.map;
     uint64_t digest_a=test_rid_load(&a,old_a,39,1100000,keep_a,512);
     const LONG64 freed=39+(366667-64); /* the old objects, every third ID less the ring's first 64 */
     assert(rid_dropped==freed && !rid_failures);
     assert(rid_walk(a.map) && !rid_below_base);
-    *(void**)(image+RID_MAP)=b.map;
+    *(void**)(X4P(RID_MAP))=b.map;
     uint64_t digest_b=test_rid_load(&b,old_b,39,1100000,keep_b,512);
     assert(rid_dropped==2*freed && !rid_failures && digest_a==digest_b);
     assert(!memcmp(keep_a,keep_b,sizeof(keep_a)) && keep_a[0]==0x10000 && keep_a[511]==0x10000+511);
@@ -134,7 +134,7 @@ static void test_runtime_ids(void) {
     }
     /* The limit: the head entering block 29 stops the gate, one block before the lists at the top of the table. */
     {
-        rid_mode=RID_SET;*(void**)(image+RID_MAP)=a.map;
+        rid_mode=RID_SET;*(void**)(X4P(RID_MAP))=a.map;
         const uint32_t saved_head=*(uint32_t*)(a.map+0x50);
         *(uint32_t*)(a.map+0x50)=RID_BLOCK_LIMIT*RID_BLOCK_LAST;assert(rid_frame(1) && !rid_failures);
         *(uint32_t*)(a.map+0x50)=RID_BLOCK_LIMIT*RID_BLOCK_LAST+1u;assert(!rid_frame(1) && !strcmp(rid_stage,"ids_exhausted"));
@@ -145,31 +145,31 @@ static void test_runtime_ids(void) {
     {
         rid_mode=RID_SET;uint64_t digest_one=7,digest_two=7,next_one,next_two;
         assert(*(uint64_t*)(a.map+0x38)!=*(uint64_t*)(b.map+0x38)); /* the histories differ */
-        *(void**)(image+RID_MAP)=a.map;rid_digest=digest_one;assert(rid_frame(100));digest_one=rid_digest;next_one=rid_next_id;
-        *(void**)(image+RID_MAP)=b.map;rid_digest=digest_two;assert(rid_frame(100));digest_two=rid_digest;next_two=rid_next_id;
+        *(void**)(X4P(RID_MAP))=a.map;rid_digest=digest_one;assert(rid_frame(100));digest_one=rid_digest;next_one=rid_next_id;
+        *(void**)(X4P(RID_MAP))=b.map;rid_digest=digest_two;assert(rid_frame(100));digest_two=rid_digest;next_two=rid_next_id;
         assert(digest_one==digest_two && next_one==next_two && (next_one&0x1ffffffu)==*(uint32_t*)(a.map+0x50) && (next_one>>25)==rid_slot_generation(a.map,*(uint32_t*)(a.map+0x50)));
         /* A free on one client now, on the other later: the head stays, so nothing differs. */
         const uint32_t saved_tail=*(uint32_t*)(b.map+0x54),saved_free=*(uint32_t*)(b.map+0x44),saved_live=*(uint32_t*)(b.map+0x40);
         *(uint32_t*)(b.map+0x54)=saved_tail-1u;*(uint32_t*)(b.map+0x44)=saved_free+391u;*(uint32_t*)(b.map+0x40)=saved_live-391u;
-        *(void**)(image+RID_MAP)=a.map;rid_digest=digest_one;assert(rid_frame(101));digest_one=rid_digest;
-        *(void**)(image+RID_MAP)=b.map;rid_digest=digest_two;assert(rid_frame(101));digest_two=rid_digest;
+        *(void**)(X4P(RID_MAP))=a.map;rid_digest=digest_one;assert(rid_frame(101));digest_one=rid_digest;
+        *(void**)(X4P(RID_MAP))=b.map;rid_digest=digest_two;assert(rid_frame(101));digest_two=rid_digest;
         assert(digest_one==digest_two);
         *(uint32_t*)(b.map+0x54)=saved_tail;*(uint32_t*)(b.map+0x44)=saved_free;*(uint32_t*)(b.map+0x40)=saved_live;
         const uint64_t extra=test_rid_insert(&b);assert(extra);
-        *(void**)(image+RID_MAP)=a.map;rid_digest=digest_one;assert(rid_frame(102));digest_one=rid_digest;next_one=rid_next_id;
-        *(void**)(image+RID_MAP)=b.map;rid_digest=digest_two;assert(rid_frame(102));digest_two=rid_digest;next_two=rid_next_id;
+        *(void**)(X4P(RID_MAP))=a.map;rid_digest=digest_one;assert(rid_frame(102));digest_one=rid_digest;next_one=rid_next_id;
+        *(void**)(X4P(RID_MAP))=b.map;rid_digest=digest_two;assert(rid_frame(102));digest_two=rid_digest;next_two=rid_next_id;
         assert(digest_one!=digest_two && next_one!=next_two);
         /* The other client catches up: the word agrees again, the digest stays different. */
         const uint64_t late=test_rid_insert(&a);assert(late);
-        *(void**)(image+RID_MAP)=a.map;rid_digest=digest_one;assert(rid_frame(103));digest_one=rid_digest;next_one=rid_next_id;
-        *(void**)(image+RID_MAP)=b.map;rid_digest=digest_two;assert(rid_frame(103));digest_two=rid_digest;next_two=rid_next_id;
+        *(void**)(X4P(RID_MAP))=a.map;rid_digest=digest_one;assert(rid_frame(103));digest_one=rid_digest;next_one=rid_next_id;
+        *(void**)(X4P(RID_MAP))=b.map;rid_digest=digest_two;assert(rid_frame(103));digest_two=rid_digest;next_two=rid_next_id;
         assert(digest_one!=digest_two && next_one==next_two);
         rid_mode=RID_OFF;rid_digest=0;rid_next_id=0;rid_frames_done=0;
     }
     /* Failing loud: an object from before the set freed behind the wrapper's back is found by the walk; a removed slot that is
      * not at the tail stops the gate; another map passes through untouched. */
     {
-        *(void**)(image+RID_MAP)=a.map;rid_failures=0;
+        *(void**)(X4P(RID_MAP))=a.map;rid_failures=0;
         assert(test_rid_remove_native(a.map,old_a[39]));
         assert(!rid_walk(a.map) && !strcmp(rid_stage,"below_base") && rid_below_base==1 && rid_failures==1);rid_failures=0;
         assert(rid_remove_call(test_rid_remove_stub,(unsigned char*)b.map,5)==0 && !rid_failures); /* another map */
@@ -197,9 +197,9 @@ static void test_runtime_ids(void) {
     /* Who allocates: load phase by direct caller, play phase by X4 return addresses; one row per distinct stack. */
     {
         memset(rid_callers,0,sizeof(rid_callers));rid_caller_count=0;rid_caller_overflow=0;rid_sealed=0;
-        uint32_t frames[RID_STACK];unsigned n=rid_frames_of(image+0x3d2431,frames);assert(n==1 && frames[0]==0x3d2431);
+        uint32_t frames[RID_STACK];unsigned n=rid_frames_of(X4P(0x3d2431),frames);assert(n==1 && frames[0]==0x3d2431);
         rid_note_caller(frames,n,RID_ROUTE_SHARED,CREATED_MOVEWORKER);rid_note_caller(frames,n,RID_ROUTE_SHARED,CREATED_MOVEWORKER);
-        n=rid_frames_of(image+0xc0039,frames);assert(n==1);rid_note_caller(frames,n,RID_ROUTE_SHARED,CREATED_OTHER);
+        n=rid_frames_of(X4P(0xc0039),frames);assert(n==1);rid_note_caller(frames,n,RID_ROUTE_SHARED,CREATED_OTHER);
         n=rid_frames_of((void*)1,frames);assert(!n);rid_note_caller(frames,n,RID_ROUTE_SHARED,CREATED_MAIN); /* outside the image: no frames */
         assert(rid_caller_count==3);
         char row[512];unsigned found=0;   /* the Lua binding's buffer */
@@ -272,10 +272,10 @@ static void test_runtime_ids(void) {
             }
             memset(rid_callers,0,sizeof(rid_callers));rid_caller_count=0;rid_sealed=0;
             rid_note_caller(frames,1,RID_ROUTE_SHARED,CREATED_MOVEWORKER);rid_note_caller(frames,1,RID_ROUTE_SHARED,CREATED_MOVEWORKER);
-            n=rid_frames_of(image+0xc0039,frames);rid_note_caller(frames,n,RID_ROUTE_SHARED,CREATED_OTHER);
+            n=rid_frames_of(X4P(0xc0039),frames);rid_note_caller(frames,n,RID_ROUTE_SHARED,CREATED_OTHER);
             n=rid_frames_of((void*)1,frames);rid_note_caller(frames,n,RID_ROUTE_SHARED,CREATED_MAIN);
-            n=rid_frames_of(image+0x3d2431,frames);}
-        rid_sealed=1;n=rid_frames_of(image+0x3d2431,frames);assert(!n); /* the test's own stack is outside the image */
+            n=rid_frames_of(X4P(0x3d2431),frames);}
+        rid_sealed=1;n=rid_frames_of(X4P(0x3d2431),frames);assert(!n); /* the test's own stack is outside the image */
         rid_note_caller(frames,n,RID_ROUTE_SHARED,CREATED_MOVEWORKER);assert(rid_caller_count==4);
         /* The same stack on another route is another row; only the first frames show. */
         rid_note_caller(frames,n,RID_ROUTE_UI,CREATED_MOVEWORKER);assert(rid_caller_count==5);
@@ -319,7 +319,7 @@ static void test_runtime_ids(void) {
         rid_map_sum=rid_load_sum=rid_map_min=rid_map_max=0;
         assert(rid_status(text,sizeof(text))>0 && strstr(text,"mode=off base=0 "));
     }
-    *(void**)(image+RID_MAP)=saved_map;world_identities=saved_ids;world_identity_installed=saved_world;
+    *(void**)(X4P(RID_MAP))=saved_map;world_identities=saved_ids;world_identity_installed=saved_world;
     stats.issued=saved_issued;ui_thread=saved_ui;stats.active=saved_active;boot_mode=saved_boot;boot_phase=saved_phase;
     printf("runtime IDs list/set/remove/digest/callers/arming/status tests PASS\n");
 }
@@ -333,11 +333,11 @@ static void *test_rid_allocate(size_t size) {return VirtualAlloc(NULL,size,MEM_C
 static void *test_rid_allocate_null(size_t size) {(void)size;return NULL;}
 static void test_rid_use(test_rid_process *p,rid_local_t *from,rid_local_t *to) {
     if(from) memcpy(from,rid_local,sizeof(rid_local));
-    memcpy(rid_local,to,sizeof(rid_local));*(void**)(image+RID_MAP)=p->map;test_rid_current=p;
+    memcpy(rid_local,to,sizeof(rid_local));*(void**)(X4P(RID_MAP))=p->map;test_rid_current=p;
 }
 #define TEST_RID_ROUTE(expected,...) do {const uint32_t f[]={__VA_ARGS__};assert(rid_route_of(f,sizeof(f)/sizeof(*f))==(expected));} while(0)
 static void test_runtime_ids_local(void) {
-    uint32_t saved_active=stats.active;DWORD saved_ui=ui_thread;void *saved_map=*(void**)(image+RID_MAP);int saved_created=created_installed;
+    uint32_t saved_active=stats.active;DWORD saved_ui=ui_thread;void *saved_map=*(void**)(X4P(RID_MAP));int saved_created=created_installed;
     test_rid_process a=test_rid_new(),b=test_rid_new();uint64_t old[8];unsigned char object[16];
     static rid_local_t lists_a[RID_ROUTES],lists_b[RID_ROUTES];
     test_rid_preload(&a,old,8,300);test_rid_preload(&b,old,8,1500);
@@ -347,7 +347,7 @@ static void test_runtime_ids_local(void) {
     ui_thread=GetCurrentThreadId();stats.active=1;
     /* The refusals: not set mode, after the seal, no hook, the wrong build, a taken block, no memory. */
     {
-        *(void**)(image+RID_MAP)=a.map;rid_mode=RID_OBSERVE;assert(!rid_local_arm() && !strcmp(rid_stage,"local_phase"));
+        *(void**)(X4P(RID_MAP))=a.map;rid_mode=RID_OBSERVE;assert(!rid_local_arm() && !strcmp(rid_stage,"local_phase"));
         rid_mode=RID_SET;rid_sealed=1;assert(!rid_local_arm() && !strcmp(rid_stage,"local_phase"));rid_sealed=0;
         created_installed=0;assert(!rid_local_arm() && !strcmp(rid_stage,"local_hook"));
         created_installed=1;assert(!rid_local_arm() && !strcmp(rid_stage,"local_pins")); /* the plain image has no pinned code */
@@ -358,7 +358,7 @@ static void test_runtime_ids_local(void) {
     }
     /* The lists: the map's own two last blocks, every slot free, in order. */
     assert(rid_local_build(a.map));memcpy(lists_a,rid_local,sizeof(rid_local));
-    *(void**)(image+RID_MAP)=b.map;assert(rid_local_build(b.map));memcpy(lists_b,rid_local,sizeof(rid_local));
+    *(void**)(X4P(RID_MAP))=b.map;assert(rid_local_build(b.map));memcpy(lists_b,rid_local,sizeof(rid_local));
     {
         const rid_local_t *u=&rid_local[RID_ROUTE_UI],*v=&rid_local[RID_ROUTE_VIEW];
         assert(u->head==0x1f00001u && u->tail==0x1ffffffu && u->free==0xfffffu && v->head==0x1e00001u && v->tail==0x1f00000u && v->free==0x100000u);
@@ -484,13 +484,13 @@ static void test_runtime_ids_local(void) {
         char row[192];const uint64_t calls=created_calls;test_rid_assign_calls=0;
         rid_rows_on=1;memset(&rid_row_open,0,sizeof(rid_row_open));
         InterlockedExchange(&pres_open,1);
-        const uint64_t local=rid_assign(object,image+0x3d2431);
+        const uint64_t local=rid_assign(object,X4P(0x3d2431));
         InterlockedExchange(&pres_open,0);
         assert((local&0x1ffffffu)>=0x1f00001u && test_rid_assign_calls==1 && (uint64_t)created_calls==calls+1u);
         assert(rid_caller_count==1 && rid_caller_row(0,row,sizeof(row))>0 && strstr(row,"phase=play ") && strstr(row," route=ui count=1 frames=0,0,0,0,0,0,0,0 key="));
         assert(!rid_row_open.count); /* a local allocation moves no shared ID: no row entry */
         const uint32_t head=*(uint32_t*)(a.map+0x50);
-        const uint64_t shared=rid_assign(object,image+0x3d2431);
+        const uint64_t shared=rid_assign(object,X4P(0x3d2431));
         assert(shared==head && test_rid_assign_calls==2 && rid_caller_count==2);
         {   const uint32_t none[RID_FRAMES]={0};const uint32_t key=(uint32_t)rid_caller_hash(none,1,created_thread_class(),RID_ROUTE_SHARED,NULL);
             assert(rid_row_open.count==1 && rid_row_open.keys==1 && rid_row_open.key[0]==key && rid_row_open.first==(uint32_t)shared && rid_row_open.last==(uint32_t)shared);
@@ -499,7 +499,7 @@ static void test_runtime_ids_local(void) {
             assert(seen==1);}
         rid_rows_on=0;memset(&rid_row_open,0,sizeof(rid_row_open));
         rid_sealed=0;const uint32_t next_head=*(uint32_t*)(a.map+0x50);
-        const uint64_t load=rid_assign(object,image+0x3d2431);assert(load==next_head && rid_caller_count==3);
+        const uint64_t load=rid_assign(object,X4P(0x3d2431));assert(load==next_head && rid_caller_count==3);
         unsigned loads=0;for(unsigned i=0;rid_caller_row(i,row,sizeof(row));i++) loads+=strstr(row,"phase=load")!=NULL && strstr(row," route=shared count=1 frames=3d2431,0,0,0,0,0,0,0")!=NULL;
         assert(loads==1);
         memset(rid_callers,0,sizeof(rid_callers));rid_caller_count=0;
@@ -511,7 +511,7 @@ static void test_runtime_ids_local(void) {
     rid_mode=RID_OFF;rid_base=0;rid_sealed=0;rid_failures=0;rid_dropped=0;rid_stage="idle";rid_digest=0;rid_next_id=0;rid_frames_done=0;rid_cut=rid_skipped=rid_head_before=rid_below_base=0;
     memset(&rid_now,0,sizeof(rid_now));memset(&rid_before,0,sizeof(rid_before));
     test_rid_free_process(&a);test_rid_free_process(&b);
-    *(void**)(image+RID_MAP)=saved_map;stats.active=saved_active;ui_thread=saved_ui;created_installed=saved_created;
+    *(void**)(X4P(RID_MAP))=saved_map;stats.active=saved_active;ui_thread=saved_ui;created_installed=saved_created;
     printf("runtime IDs local lists/routing/no-recycle tests PASS\n");
 }
 /* native_gate_runtime_ids_rows: one row per tick with shared allocations, closed at the gate boundary. */
@@ -522,7 +522,7 @@ static void *test_rid_setatt_object(void) {++test_rid_setatt_calls;return test_r
 static void test_runtime_ids_ui_elements(void) {
     void *(*finder)(void)=rid_setatt_object;rid_setatt_object=test_rid_setatt_object;
     static _Alignas(16) unsigned char element[0x40],other[0x40];
-    uintptr_t vt=(uintptr_t)(image+RID_UI_ELEMENT_VT);memcpy(element,&vt,8);vt=(uintptr_t)(image+0x2b7feb8u);memcpy(other,&vt,8);
+    uintptr_t vt=(uintptr_t)(X4P(RID_UI_ELEMENT_VT));memcpy(element,&vt,8);vt=(uintptr_t)(X4P(0x2b7feb8u));memcpy(other,&vt,8);
     const uint32_t under[]={0x116922du,0x115e3bcu,0x1164552u,0x75529du,0x754fffu,0x7534b0u,RID_SETATT_HANDLER_RET,0x3d6fc2u};
     const uint32_t elsewhere[]={0x116922du,0x115e3bcu,0x1164552u,0x75529du,0x754fffu};
     const LONG64 allocs=rid_ui_element_allocs,misses=rid_ui_element_misses;
@@ -591,65 +591,65 @@ static void test_runtime_ids_native_image(const char *path) {
         IMAGE_SECTION_HEADER section;assert(fread(&section,1,sizeof(section),file)==sizeof(section));long next=ftell(file);
         if(section.SizeOfRawData) {
             assert(!fseek(file,section.PointerToRawData,SEEK_SET));
-            assert(fread(image+section.VirtualAddress,1,section.SizeOfRawData,file)==section.SizeOfRawData);
+            assert(fread((image+section.VirtualAddress),1,section.SizeOfRawData,file)==section.SizeOfRawData);
         }
         assert(!fseek(file,next,SEEK_SET));
     }
     fclose(file);
-    assert(rid_pins() && hash_ok(image+RID_REMOVE_ENTRY,414,"2ace935f514d696f4be0acbcb538baa81c82ebd95c2839d0f3906a73b340a921"));
+    assert(rid_pins() && hash_ok(X4P(RID_REMOVE_ENTRY),414,"2ace935f514d696f4be0acbcb538baa81c82ebd95c2839d0f3906a73b340a921"));
     /* The route table: every call goes where the table says, every body is this build's; each one tampered refuses. */
     assert(rid_local_pins());
-    for(unsigned i=0;i<RID_SITES;i++) if(rid_sites[i].target) {image[rid_sites[i].lo-1u]^=1;assert(!rid_local_pins());image[rid_sites[i].lo-1u]^=1;}
+    for(unsigned i=0;i<RID_SITES;i++) if(rid_sites[i].target) {X4P(rid_sites[i].lo-1u)[0]^=1;assert(!rid_local_pins());X4P(rid_sites[i].lo-1u)[0]^=1;}
     for(unsigned i=0;i<RID_LOCAL_BODIES;i++) {
-        unsigned char *first=image+rid_local_bodies[i].rva,*last=first+rid_local_bodies[i].size-1u;
+        unsigned char *first=X4P(rid_local_bodies[i].rva),*last=first+rid_local_bodies[i].size-1u;
         *first^=1;assert(!rid_local_pins());*first^=1;*last^=1;assert(!rid_local_pins());*last^=1;
     }
     assert(rid_local_pins());
     /* native_gate_runtime_ids_ui_elements: SetAttention's prologue and body around the handler call; one byte off refuses */
-    assert(rid_ui_element_pins() && !memcmp(image+0x3d5740u,"\x41\xff\x92\xe8\x15\x00\x00",7) && !memcmp(image+0x3d5669u,"\x48\x8b\xf1",3));
-    image[0x3d5669u]^=1;assert(!rid_ui_element_pins());image[0x3d5669u]^=1;image[0x3d5740u]^=1;assert(!rid_ui_element_pins());image[0x3d5740u]^=1;
+    assert(rid_ui_element_pins() && !memcmp(X4P(0x3d5740u),"\x41\xff\x92\xe8\x15\x00\x00",7) && !memcmp(X4P(0x3d5669u),"\x48\x8b\xf1",3));
+    X4P(0x3d5669u)[0]^=1;assert(!rid_ui_element_pins());X4P(0x3d5669u)[0]^=1;X4P(0x3d5740u)[0]^=1;assert(!rid_ui_element_pins());X4P(0x3d5740u)[0]^=1;
     /* lockstep_join_ids.h: the import's three sites and the ID import, the constructors' returns; one byte off refuses. */
     assert(join_ids_pins());
     /* native_gate_join_cue_ids: the cue import up to its handler call (the node in r15), and the integer attribute reader */
-    assert(join_cue_ids_pins() && !memcmp(image+0x11121fcu,"\x4d\x8b\xf8",3) && image[0x111224eu]==0xe8);
-    image[0x11121fcu]^=1;assert(!join_cue_ids_pins());image[0x11121fcu]^=1;image[0x125360u]^=1;assert(!join_cue_ids_pins());image[0x125360u]^=1;
+    assert(join_cue_ids_pins() && !memcmp(X4P(0x11121fcu),"\x4d\x8b\xf8",3) && X4P(0x111224eu)[0]==0xe8);
+    X4P(0x11121fcu)[0]^=1;assert(!join_cue_ids_pins());X4P(0x11121fcu)[0]^=1;X4P(0x125360u)[0]^=1;assert(!join_cue_ids_pins());X4P(0x125360u)[0]^=1;
     {
         const unsigned tamper[]={0x8e3210,0x8e3205,0x8e573c,0x8e5765,0x8e5672,0x8e576a,0x3d242d,0x3d1dcd,0x9972ef,0x7a9b50,0xccff0};
-        for(unsigned i=0;i<sizeof(tamper)/sizeof(*tamper);i++) {image[tamper[i]]^=1;assert(!join_ids_pins());image[tamper[i]]^=1;}
+        for(unsigned i=0;i<sizeof(tamper)/sizeof(*tamper);i++) {X4P(tamper[i])[0]^=1;assert(!join_ids_pins());X4P(tamper[i])[0]^=1;}
         /* The fallback the import passes, and the call each site makes. */
-        assert(0x8e5671u+*(int32_t*)(image+0x8e566d)==JOIN_IDS_EMPTY && 0x8e5778u+*(int32_t*)(image+0x8e5774)==JOIN_IDS_EMPTY);
+        assert(X4REL(0x8e5671u,*(int32_t*)(X4P(0x8e566d)))==JOIN_IDS_EMPTY && X4REL(0x8e5778u,*(int32_t*)(X4P(0x8e5774)))==JOIN_IDS_EMPTY);
         assert(join_ids_call_is(JOIN_IDS_NODE_SITE,JOIN_IDS_NODE_ENTRY) && join_ids_call_is(JOIN_IDS_CONN_SITE,JOIN_IDS_ATTRIBUTE) &&
                join_ids_call_is(JOIN_IDS_MADE_SITE,JOIN_IDS_MADE_ENTRY) && join_ids_call_is(0x8e5685u,0x79f720u) && join_ids_call_is(0x8e578bu,0x79f720u));
         /* AssignNewID hands InsertAtSlot {bucket, entry} at rsp+0x20 (r9), the slot in r8d, and writes the result to +8. */
-        assert(!memcmp(image+0xcc2c2,"\x4c\x8d\x4c\x24\x20\x48\x8b\xd6\x48\x8b\xcf\xe8",12) && 0xcc2d2u+*(int32_t*)(image+0xcc2ce)==JOIN_IDS_INSERT &&
-               !memcmp(image+0xcc2df,"\x48\x89\x7e\x08",4));
+        assert(!memcmp(X4P(0xcc2c2),"\x4c\x8d\x4c\x24\x20\x48\x8b\xd6\x48\x8b\xcf\xe8",12) && X4REL(0xcc2d2u,*(int32_t*)(X4P(0xcc2ce)))==JOIN_IDS_INSERT &&
+               !memcmp(X4P(0xcc2df),"\x48\x89\x7e\x08",4));
     }
     /* The block EnsureFreeSlots allocates, exactly as rid_allocate does; the play23 stack through the table. */
-    assert(!memcmp(image+0xcc6ea,"\xc7\x44\x24\x20\x10\x00\x00\x00\xb9\xc0\xaa\xaa\x00\xe8",14) && 0xcc6fcu+*(int32_t*)(image+0xcc6f8)==RID_ALLOCATE && *(uint32_t*)(image+0xcc6f3)==RID_BLOCK_BYTES);
-    assert(image[0xaf0fc0-5]==0xe8 && 0xaf0fc0u+*(int32_t*)(image+0xaf0fc0-4)==0x868e00u);
-    assert(image[0x86936c-5]==0xe8 && 0x86936cu+*(int32_t*)(image+0x86936c-4)==0x8e0250u && image[0x8e26ca-5]==0xe8 && 0x8e26cau+*(int32_t*)(image+0x8e26ca-4)==0x80d420u);
+    assert(!memcmp(X4P(0xcc6ea),"\xc7\x44\x24\x20\x10\x00\x00\x00\xb9\xc0\xaa\xaa\x00\xe8",14) && X4REL(0xcc6fcu,*(int32_t*)(X4P(0xcc6f8)))==RID_ALLOCATE && *(uint32_t*)(X4P(0xcc6f3))==RID_BLOCK_BYTES);
+    assert(X4P(0xaf0fc0-5)[0]==0xe8 && 0xaf0fc0u+*(int32_t*)(X4P(0xaf0fc0)-4)==0x868e00u);
+    assert(X4P(0x86936c-5)[0]==0xe8 && 0x86936cu+*(int32_t*)(X4P(0x86936c)-4)==0x8e0250u && X4P(0x8e26ca-5)[0]==0xe8 && 0x8e26cau+*(int32_t*)(X4P(0x8e26ca)-4)==0x80d420u);
     /* Block 31's last slot and block size as rid_local_link has them: EnsureFreeSlots' count, 0xfffff + (block != 31). */
-    assert(!memcmp(image+0xcc751,"\x83\xfb\x1f\x41\x0f\x95\xc0\x41\x81\xc0\xff\xff\x0f\x00",14));
+    assert(!memcmp(X4P(0xcc751),"\x83\xfb\x1f\x41\x0f\x95\xc0\x41\x81\xc0\xff\xff\x0f\x00",14));
     const unsigned tamper[]={0xcc228,0xcc32b,0xcc500,0xcc660,0xcc670,0xcc843,0xced70,0xcee27};
-    for(unsigned i=0;i<sizeof(tamper)/sizeof(*tamper);i++) {image[tamper[i]]^=1;assert(!rid_pins());image[tamper[i]]^=1;}
+    for(unsigned i=0;i<sizeof(tamper)/sizeof(*tamper);i++) {X4P(tamper[i])[0]^=1;assert(!rid_pins());X4P(tamper[i])[0]^=1;}
     /* The prefix the thunk relocates, and the entry word rid_install expects. */
-    assert(!memcmp(image+RID_REMOVE_ENTRY,"\x48\x89\x5c\x24\x08\x48\x89\x6c",8));
+    assert(!memcmp(X4P(RID_REMOVE_ENTRY),"\x48\x89\x5c\x24\x08\x48\x89\x6c",8));
     /* AssignNewID: g_UniverseIDMap, its lock +0x10, EnsureFreeSlots, the head +0x50; InsertAtSlot's return (generation<<25 | slot). */
-    assert(0xcc239u+*(int32_t*)(image+0xcc235)==RID_MAP && !memcmp(image+0xcc239,"\x48\x8d\x5f\x10",4) && image[0xcc24f]==0xe8 && 0xcc254u+*(int32_t*)(image+0xcc250)==0xcc670u &&
-           !memcmp(image+0xcc254,"\x44\x8b\x47\x50",4));
+    assert(X4REL(0xcc239u,*(int32_t*)(X4P(0xcc235)))==RID_MAP && !memcmp(X4P(0xcc239),"\x48\x8d\x5f\x10",4) && X4P(0xcc24f)[0]==0xe8 && X4REL(0xcc254u,*(int32_t*)(X4P(0xcc250)))==0xcc670u &&
+           !memcmp(X4P(0xcc254),"\x44\x8b\x47\x50",4));
     /* Slot arithmetic as rid_bucket does it: block = (slot-1)>>20 against 0x20, +0x58, low 20 bits / 3 * 0x20. */
-    assert(!memcmp(image+0xcc27d,"\x8b\xc1\xc1\xe8\x14\x83\xf8\x20",8) && !memcmp(image+0xcc287,"\x4c\x8b\x54\xc7\x58",5) && !memcmp(image+0xcc291,"\x81\xe1\xff\xff\x0f\x00",6) &&
-           !memcmp(image+0xcc2a2,"\x48\xc1\xe0\x05",4));
+    assert(!memcmp(X4P(0xcc27d),"\x8b\xc1\xc1\xe8\x14\x83\xf8\x20",8) && !memcmp(X4P(0xcc287),"\x4c\x8b\x54\xc7\x58",5) && !memcmp(X4P(0xcc291),"\x81\xe1\xff\xff\x0f\x00",6) &&
+           !memcmp(X4P(0xcc2a2),"\x48\xc1\xe0\x05",4));
     /* EnsureFreeSlots' threshold and block size; Find's slot and generation fields. */
     {
         unsigned threshold=0,size=0;
         for(unsigned at=0xcc670;at<0xcc670+468-4;at++) {
-            if(*(uint32_t*)(image+at)==RID_FREE_MIN) threshold=at;
-            if(*(uint32_t*)(image+at)==0xaaaac0u) size=at;
+            if(*(uint32_t*)(X4P(at))==RID_FREE_MIN) threshold=at;
+            if(*(uint32_t*)(X4P(at))==0xaaaac0u) size=at;
         }
         assert(threshold && size);
     }
-    assert(!memcmp(image+0xced87,"\x25\xff\xff\xff\x01",5) && !memcmp(image+0xcede9,"\x49\xc1\xe9\x19",4));
+    assert(!memcmp(X4P(0xced87),"\x25\xff\xff\xff\x01",5) && !memcmp(X4P(0xcede9),"\x49\xc1\xe9\x19",4));
     assert(VirtualFree(image,0,MEM_RELEASE));image=prior;
     puts("runtime IDs native pins, map layout and Remove entry verified");
 }

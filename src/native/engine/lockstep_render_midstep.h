@@ -126,9 +126,9 @@ typedef void (*rmid_present_fn)(void*,unsigned char,int);
 /* X4's functions the module calls (resolved at the install; the tests put their own in). */
 static struct {rmid_void_fn flush,begin;rmid_ptr_fn reset,destroy,prepass;rmid_draw_fn draw;rmid_present_fn present;} rmid_fn;
 static void rmid_resolve(void) {
-    rmid_fn.flush=(rmid_void_fn)(image+RMID_FLUSH);rmid_fn.begin=(rmid_void_fn)(image+RMID_BEGIN);
-    rmid_fn.reset=(rmid_ptr_fn)(image+RMID_RESET);rmid_fn.destroy=(rmid_ptr_fn)(image+RMID_DESTROY);rmid_fn.prepass=(rmid_ptr_fn)(image+RMID_PREPASS);
-    rmid_fn.draw=(rmid_draw_fn)(image+RMID_DRAW);rmid_fn.present=(rmid_present_fn)(image+RMID_PRESENT);
+    rmid_fn.flush=(rmid_void_fn)(X4P(RMID_FLUSH));rmid_fn.begin=(rmid_void_fn)(X4P(RMID_BEGIN));
+    rmid_fn.reset=(rmid_ptr_fn)(X4P(RMID_RESET));rmid_fn.destroy=(rmid_ptr_fn)(X4P(RMID_DESTROY));rmid_fn.prepass=(rmid_ptr_fn)(X4P(RMID_PREPASS));
+    rmid_fn.draw=(rmid_draw_fn)(X4P(RMID_DRAW));rmid_fn.present=(rmid_present_fn)(X4P(RMID_PRESENT));
 }
 static const struct {unsigned rva,size;const char *sha;} rmid_pin_table[]={
     {0x12ae880u,0x3bu,"02748ba22d4c53a82384140c4ee44690a0c3212bf547da92c82865cd6b490cf3"},   /* main loop: frameInFlight, the wait, the timeout test */
@@ -175,7 +175,7 @@ static int rmid_pins(void) {
     if(!rmid_pins_checked) {
         int ok=1;
         for(unsigned i=0;ok && i<sizeof(rmid_pin_table)/sizeof(*rmid_pin_table);i++) {
-            ok=hash_ok(image+rmid_pin_table[i].rva,rmid_pin_table[i].size,rmid_pin_table[i].sha);
+            ok=hash_ok(X4P(rmid_pin_table[i].rva),rmid_pin_table[i].size,rmid_pin_table[i].sha);
             if(!ok) rmid_why=i==0?"pin_main_loop":i==1?"pin_frametick":i==2?"pin_moveworker":i==3?"pin_prepass":"pin_frame_token";
         }
         rmid_pins_checked=ok?1:-1;
@@ -190,22 +190,22 @@ static int rmid_configure(int on,int started) {
     rmid_armed=on;rmid_stage=on?"armed":"off";return 1;
 }
 /* ---- the site: ff 15 d32 into our pointer slot ---- */
-static int32_t rmid_disp_to(const void *target) {return (int32_t)((intptr_t)target-(intptr_t)(image+RMID_WAIT_SITE+6));}
+static int32_t rmid_disp_to(const void *target) {return (int32_t)((intptr_t)target-(intptr_t)(X4P(RMID_WAIT_SITE)+6));}
 static int rmid_disp_fits(const void *target) {
-    intptr_t d=(intptr_t)target-(intptr_t)(image+RMID_WAIT_SITE+6);return d>INT32_MIN+0x10000 && d<INT32_MAX-0x10000;
+    intptr_t d=(intptr_t)target-(intptr_t)(X4P(RMID_WAIT_SITE)+6);return d>INT32_MIN+0x10000 && d<INT32_MAX-0x10000;
 }
 /* 0 original (the import slot), 1 ours, -1 anything else. */
 static int rmid_site_state(void) {
     unsigned char now[6];
-    if(!read_local(image+RMID_WAIT_SITE,now,6) || now[0]!=0xff || now[1]!=0x15) return -1;
+    if(!read_local(X4P(RMID_WAIT_SITE),now,6) || now[0]!=0xff || now[1]!=0x15) return -1;
     int32_t d;memcpy(&d,now+2,4);
-    if(d==rmid_disp_to(image+RMID_WAIT_IAT)) return 0;
+    if(d==rmid_disp_to(X4P(RMID_WAIT_IAT))) return 0;
     if(rmid_page && d==rmid_disp_to(rmid_page)) return 1;
     return -1;
 }
 /* One 16-byte CAS of the aligned block that holds the displacement (0x12ae897..0x12ae89a lie in 0x12ae890..0x12ae89f). */
 static int rmid_site_swap(int32_t expected,int32_t value) {
-    unsigned char *block=image+((RMID_WAIT_SITE+2)&~15u);const unsigned at=(RMID_WAIT_SITE+2)&15u;DWORD old,ignored;
+    unsigned char *block=X4P(((RMID_WAIT_SITE+2)&~15u));const unsigned at=(RMID_WAIT_SITE+2)&15u;DWORD old,ignored;
     if(at+4>16 || !VirtualProtect(block,16,PAGE_EXECUTE_READWRITE,&old)) return 0;
     unsigned __int128 current,desired;memcpy(&current,(const void*)block,16);desired=current;
     int ok=!memcmp((unsigned char*)&current+at,&expected,4);
@@ -215,7 +215,7 @@ static int rmid_site_swap(int32_t expected,int32_t value) {
 }
 static DWORD WINAPI rmid_wait(HANDLE handle,DWORD ms);
 static unsigned char *rmid_alloc_page(void) {
-    uintptr_t at=(uintptr_t)(image+RMID_WAIT_SITE)&~(uintptr_t)65535;
+    uintptr_t at=(uintptr_t)(X4P(RMID_WAIT_SITE))&~(uintptr_t)65535;
     for(uintptr_t distance=65536;distance<0x70000000;distance+=65536)
         for(int sign=-1;sign<=1;sign+=2) {
             unsigned char *p=VirtualAlloc((void*)(sign<0?at-distance:at+distance),4096,MEM_RESERVE|MEM_COMMIT,PAGE_READWRITE);
@@ -246,7 +246,7 @@ static int rmid_install(void) {
     if(!VirtualProtect(rmid_page,4096,PAGE_READONLY,&ignored)) return rmid_fail("page");
     InterlockedExchange(&rmid_state,RMID_IDLE);
     InterlockedExchange(&rmid_active,1);
-    if(!rmid_site_swap(rmid_disp_to(image+RMID_WAIT_IAT),rmid_disp_to(rmid_page))) {InterlockedExchange(&rmid_active,0);return rmid_fail("site_swap");}
+    if(!rmid_site_swap(rmid_disp_to(X4P(RMID_WAIT_IAT)),rmid_disp_to(rmid_page))) {InterlockedExchange(&rmid_active,0);return rmid_fail("site_swap");}
     rmid_installed=1;rmid_restored=0;rmid_stage="installed";return 1;
 }
 /* Main-thread gate tick: the site still ours, no failure. */
@@ -266,7 +266,7 @@ static int rmid_tick_check(void) {
 static void rmid_restore(void) {
     InterlockedExchange(&rmid_active,0);
     if(!rmid_installed) return;
-    if(rmid_site_state()==1 && rmid_site_swap(rmid_disp_to(rmid_page),rmid_disp_to(image+RMID_WAIT_IAT))) {rmid_installed=0;rmid_restored=1;}
+    if(rmid_site_state()==1 && rmid_site_swap(rmid_disp_to(rmid_page),rmid_disp_to(X4P(RMID_WAIT_IAT)))) {rmid_installed=0;rmid_restored=1;}
     if(rmid_armed && strcmp(rmid_stage,"failed")) rmid_stage="stopped";
 }
 /* ---- presents (main thread) ---- */
@@ -365,19 +365,19 @@ static int rmid_present_status(char *out,size_t capacity) {
     return n>0 && (size_t)n<capacity?n:0;
 }
 /* ---- the conditions X4 draws under ---- */
-static unsigned char rmid_byte(unsigned rva) {unsigned char b=0;read_local(image+rva,&b,1);return b;}
-static unsigned char *rmid_frame_object(void) {unsigned char *f=NULL;read_local(image+RMID_FRAME,&f,8);return f;}
+static unsigned char rmid_byte(unsigned rva) {unsigned char b=0;read_local(X4P(rva),&b,1);return b;}
+static unsigned char *rmid_frame_object(void) {unsigned char *f=NULL;read_local(X4P(RMID_FRAME),&f,8);return f;}
 /* 1 when X4 would draw this frame the way the midstep replays: rendering on, no graphics change pending, a MoveWorker. */
 static int rmid_gfx_ok(unsigned char *frame) {
     uint32_t flags=0;unsigned char render=0;void *worker=NULL;
-    return frame && read_local(frame+RMID_FRAME_RENDER,&render,1) && render && read_local(image+RMID_GFX_FLAGS,&flags,4) &&
-        !(flags&RMID_GFX_PENDING) && read_local(image+RMID_MOVEWORKER,&worker,8) && worker;
+    return frame && read_local(frame+RMID_FRAME_RENDER,&render,1) && render && read_local(X4P(RMID_GFX_FLAGS),&flags,4) &&
+        !(flags&RMID_GFX_PENDING) && read_local(X4P(RMID_MOVEWORKER),&worker,8) && worker;
 }
 /* Streamline's state (its bytes 0, 3, 4, 5 for the status) or NULL. */
 static unsigned char rmid_sl_bytes[4];
 static unsigned char *rmid_streamline(void) {
     unsigned char *helper=NULL,*inner=NULL;
-    if(!read_local(image+RMID_STREAMLINE,&helper,8) || !helper || !read_local(helper+0x30,&inner,8) || !inner) return NULL;
+    if(!read_local(X4P(RMID_STREAMLINE),&helper,8) || !helper || !read_local(helper+0x30,&inner,8) || !inner) return NULL;
     unsigned char b[6]={0};if(!read_local(inner,b,6)) return NULL;
     rmid_sl_bytes[0]=b[0];rmid_sl_bytes[1]=b[3];rmid_sl_bytes[2]=b[4];rmid_sl_bytes[3]=b[5];
     return inner;
@@ -387,7 +387,7 @@ static unsigned char *rmid_streamline(void) {
 static int rmid_streamline_on(void) {
     unsigned char *inner=rmid_streamline(),*fg=NULL,gen=0;
     if(inner && rmid_sl_bytes[0] && rmid_sl_bytes[1] && rmid_sl_bytes[2]) return 1;
-    return read_local(image+RMID_FRAMEGEN,&fg,8) && fg && read_local(fg+RMID_FRAMEGEN_ON,&gen,1) && gen;
+    return read_local(X4P(RMID_FRAMEGEN),&fg,8) && fg && read_local(fg+RMID_FRAMEGEN_ON,&gen,1) && gen;
 }
 /* FrameTick's start (0xfa2d9b..0xfa2de9) for the midstep's frame: with Streamline on, a new frame token
  * (slGetNewFrameToken(state+0x38, NULL); an error is only counted, as FrameTick only logs it), the token's first virtual
@@ -398,7 +398,7 @@ static void rmid_frame_token(void) {
     if(!inner || !rmid_sl_bytes[0]) return;
     typedef int (*new_token_fn)(void*,const void*);
     new_token_fn fn=NULL;
-    if(!read_local(image+RMID_SL_NEW_TOKEN,&fn,8) || !fn) {++rmid_token_errors;return;}
+    if(!read_local(X4P(RMID_SL_NEW_TOKEN),&fn,8) || !fn) {++rmid_token_errors;return;}
     if(fn(inner+RMID_SL_TOKEN,NULL)) ++rmid_token_errors;
     void *token=*(void**)(inner+RMID_SL_TOKEN);
     if(token) {void (**vt)(void*)=*(void(***)(void*))token;if(vt && vt[0]) vt[0](token);}
@@ -422,10 +422,10 @@ static int rmid_due_plan(int64_t now) {
     return 1;
 }
 static void rmid_render_slot10(void) {
-    unsigned char *table=*(unsigned char**)(image+TABLE_RVA);void *slot=table?((void**)table)[RF_RENDER_SLOT]:NULL;
+    unsigned char *table=*(unsigned char**)(X4P(TABLE_RVA));void *slot=table?((void**)table)[RF_RENDER_SLOT]:NULL;
     if(!slot) return;
-    memset(image+RMID_SCRATCH,0,RMID_SCRATCH_BYTES);
-    unsigned char *universe=*(unsigned char**)(image+RMID_UNIVERSE);rmid_cameras=0;
+    memset(X4P(RMID_SCRATCH),0,RMID_SCRATCH_BYTES);
+    unsigned char *universe=*(unsigned char**)(X4P(RMID_UNIVERSE));rmid_cameras=0;
     if(universe) {
         uint64_t count=*(uint64_t*)(universe+RMID_CAMERA_COUNT);
         unsigned char **at=(unsigned char**)(universe+RMID_CAMERAS),**end=(unsigned char**)(universe+(count+0x58)*8);
@@ -489,17 +489,17 @@ static void rmid_flip(void) {
     if(frame) *(uint32_t*)(frame+RMID_FRAME_FLAG)=0;
     if(rmid_gfx_ok(frame)) {
         rmid_fn.flush();
-        int32_t index=*(volatile int32_t*)(image+RMID_LIST_INDEX);
-        rmid_fn.reset(image+RMID_LISTS+(int64_t)index*RMID_LISTS_STRIDE);
-        *(volatile int32_t*)(image+RMID_LIST_INDEX)=index^1;
+        int32_t index=*(volatile int32_t*)(X4P(RMID_LIST_INDEX));
+        rmid_fn.reset(X4P(RMID_LISTS)+(int64_t)index*RMID_LISTS_STRIDE);
+        *(volatile int32_t*)(X4P(RMID_LIST_INDEX))=index^1;
         rmid_draw_pending=1;++rmid_flips;
     } else {   /* X4 would not draw now: the midstep's lists go (the MoveWorker is parked, its slot 10 writes this half next) */
-        int32_t index=*(volatile int32_t*)(image+RMID_LIST_INDEX);
-        rmid_fn.reset(image+RMID_LISTS+(int64_t)(index^1)*RMID_LISTS_STRIDE);
+        int32_t index=*(volatile int32_t*)(X4P(RMID_LIST_INDEX));
+        rmid_fn.reset(X4P(RMID_LISTS)+(int64_t)(index^1)*RMID_LISTS_STRIDE);
         ++rmid_cancels;
     }
     unsigned char *video=NULL;
-    if(read_local(image+RMID_VIDEO,&video,8) && video) rmid_fn.destroy(*(void**)(video+RMID_VIDEO_QUEUE));
+    if(read_local(X4P(RMID_VIDEO),&video,8) && video) rmid_fn.destroy(*(void**)(video+RMID_VIDEO_QUEUE));
     rmid_flip_us=rf_us(rf_qpc()-t0);rmid_flip_sum_us+=rmid_flip_us;
 }
 /* FrameTick's part 6 for the midstep's lists, beside the step. */
@@ -532,7 +532,7 @@ static DWORD rmid_ms_until(int64_t at,DWORD cap) {
 /* The main loop's wait (0x12ae895): X4's wait on g_semSimDone with the midstep's lists as a second event. The state is
  * the truth; the ready event only wakes this thread (a wake with nothing to do waits again). */
 static DWORD WINAPI rmid_wait(HANDLE handle,DWORD ms) {
-    HANDLE done=*(HANDLE*)(image+RMID_SEM_DONE);
+    HANDLE done=*(HANDLE*)(X4P(RMID_SEM_DONE));
     if(handle!=done || GetCurrentThreadId()!=main_thread || !rmid_ready_event) {++rmid_wait_foreign;return WaitForSingleObject(handle,ms);}
     ++rmid_waits;
     const ULONGLONG entered=GetTickCount64();

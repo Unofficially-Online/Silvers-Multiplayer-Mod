@@ -34,13 +34,13 @@ static void test_tick_native_image(const char *path) {
     unsigned char *prior=image;int saved_installed=dt_installed,saved_restored=dt_restored;
     uint64_t saved_fixed=fixed_dt_bits,saved_saved=saved_dt_bits;unsigned saved_hz=gate_tick_hz;
     image=test_pmath_map(path);
-    double clamp=0.5;memcpy(image+0x6adfc60,&clamp,8);image[0x6adfc58]=0;dt_installed=0;dt_restored=0;
+    double clamp=0.5;memcpy(X4P(0x6adfc60),&clamp,8);X4P(0x6adfc58)[0]=0;dt_installed=0;dt_restored=0;
     static const unsigned rates[4]={30,20,40,60};
     for(unsigned i=0;i<4;i++) {
         assert(gate_tick_configure(rates[i],0,0));
-        assert(install_dt() && dt_installed && *(unsigned short*)(image+0xfa3302)==0x9066 && *(double*)(image+0x6adfc60)==1.0/(double)rates[i]);
+        assert(install_dt() && dt_installed && *(unsigned short*)(X4P(0xfa3302))==0x9066 && *(double*)(X4P(0x6adfc60))==1.0/(double)rates[i]);
         double fixed;memcpy(&fixed,&fixed_dt_bits,8);assert(fixed==1.0/(double)rates[i]);
-        restore_dt();assert(dt_restored && !dt_installed && *(unsigned short*)(image+0xfa3302)==0x0874 && *(double*)(image+0x6adfc60)==0.5);
+        restore_dt();assert(dt_restored && !dt_installed && *(unsigned short*)(X4P(0xfa3302))==0x0874 && *(double*)(X4P(0x6adfc60))==0.5);
     }
     assert(VirtualFree(image,0,MEM_RELEASE));image=prior;
     dt_installed=saved_installed;dt_restored=saved_restored;fixed_dt_bits=saved_fixed;saved_dt_bits=saved_saved;gate_tick_hz=saved_hz;gate_tick_pace=0;

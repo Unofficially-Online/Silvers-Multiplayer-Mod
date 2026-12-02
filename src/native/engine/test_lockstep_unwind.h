@@ -46,11 +46,11 @@ static void test_unwind_same(const unsigned char *ret,uint32_t site,unsigned own
     PVOID data=NULL;DWORD64 frame=0;
     if(site) {
         const unsigned char *in=unwind_entry_of(f)->image;
-        const RUNTIME_FUNCTION *x=unwind_image_function(in,site);assert(x);
-        a.Rip=(DWORD64)(uintptr_t)(in+site);
+        const RUNTIME_FUNCTION *x=unwind_image_function(in,(uint32_t)x4_rva(site));assert(x);   /* site: a 9.00 RVA */
+        a.Rip=(DWORD64)(uintptr_t)(X4B(in,site));
         /* the site's own bytes are the jump to the stub now, which the unwinder reads as a tail call: nops there for the
          * unwind (mid-body, as X4's code at the site is) */
-        unsigned char saved[16],*at=(unsigned char*)(uintptr_t)(in+site);memcpy(saved,at,16);memset(at,0x90,16);
+        unsigned char saved[16],*at=(unsigned char*)(uintptr_t)(X4B(in,site));memcpy(saved,at,16);memset(at,0x90,16);
         RtlVirtualUnwind(UNW_FLAG_NHANDLER,(DWORD64)(uintptr_t)in,a.Rip,(PRUNTIME_FUNCTION)(uintptr_t)x,&a,&data,&frame,NULL);
         memcpy(at,saved,16);
     } else {

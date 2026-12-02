@@ -76,9 +76,9 @@ static void test_vpl_table(void) {
     assert(vpl_regions[test_vpl_region_index("bank_flight_control")].cls==VPL_SIM);
     assert(vpl_block_bytes(0xffu)<=(int)VPL_BLOCK_MAX && vpl_block_bytes(1u<<VPL_SIM)>0 && vpl_block_bytes(1u<<VPL_SIM)<vpl_block_bytes(0xffu));
     for(unsigned i=0;i<VPL_HANDLER_COUNT;i++) for(unsigned j=i+1;j<VPL_HANDLER_COUNT;j++) assert(vpl_handlers[i].rva!=vpl_handlers[j].rva);
-    assert(vpl_handler_kind((uintptr_t)(image+0xd870b0),image)==VPL_H_FLIGHT && vpl_handler_kind((uintptr_t)(image+0x7e8ef0),image)==VPL_H_WEAPON);
-    assert(vpl_handler_kind((uintptr_t)(image+0x71bac0),image)==VPL_H_PLAYER && vpl_handler_kind((uintptr_t)(image+0x122c070),image)==VPL_H_CLIENT);
-    assert(vpl_handler_kind((uintptr_t)(image+0x123456),image)==VPL_H_UNKNOWN && vpl_handler_kind((uintptr_t)image-16,image)==VPL_H_UNKNOWN);
+    assert(vpl_handler_kind((uintptr_t)(X4P(0xd870b0)),image)==VPL_H_FLIGHT && vpl_handler_kind((uintptr_t)(X4P(0x7e8ef0)),image)==VPL_H_WEAPON);
+    assert(vpl_handler_kind((uintptr_t)(X4P(0x71bac0)),image)==VPL_H_PLAYER && vpl_handler_kind((uintptr_t)(X4P(0x122c070)),image)==VPL_H_CLIENT);
+    assert(vpl_handler_kind((uintptr_t)(X4P(0x123456)),image)==VPL_H_UNKNOWN && vpl_handler_kind((uintptr_t)image-16,image)==VPL_H_UNKNOWN);
 }
 static void test_vpl_fill(unsigned char *base,unsigned char *player,unsigned cls_mask,unsigned char seed) {
     for(unsigned i=0;i<VPL_REGION_COUNT;i++) {
@@ -223,18 +223,18 @@ static void **test_vps_factory(void *universe,void **out,void *parent,void *conn
     void *a10,uint64_t a11,const void *s12,const void *s13,const void *s14,void *a15,uint64_t mode,uint64_t post) {
     ++test_vps_calls;
     assert(universe==test_vps_universe && !parent && !conn && !a5 && !a6 && macro==test_vps_macro && !a8 && activate==1 && !a10 && !a11 &&
-           s12==image+VPS_EMPTY_STRING && s13==s12 && s14==s12 && !a15 && mode==0 && post==1);
+           s12==X4P(VPS_EMPTY_STRING) && s13==s12 && s14==s12 && !a15 && mode==0 && post==1);
     if(test_vps_variant==4) {volatile int *nothing=NULL;*nothing=1;}             /* a fault inside the factory */
     if(test_vps_variant==3) {*out=NULL;return out;}                              /* nothing built */
     unsigned char *p1=NULL;memcpy(&p1,test_vps_universe+VPS_SINGLETON,8);
-    uintptr_t vt=(uintptr_t)(image+VPS_PLAYER_VTABLE);unsigned char *m=test_vps_macro;
+    uintptr_t vt=(uintptr_t)(X4P(VPS_PLAYER_VTABLE));unsigned char *m=test_vps_macro;
     memset(test_vps_p2,0,sizeof(test_vps_p2));memcpy(test_vps_p2,&vt,8);memcpy(test_vps_p2+0x60,&m,8);
     *(int*)(test_vps_p2+0x40)=2;                                                 /* the Universe's and out's references */
     if(test_vps_variant!=2) {unsigned char *p2=test_vps_p2;memcpy(test_vps_universe+VPS_SINGLETON,&p2,8);--*(int*)(p1+0x40);}
     test_vps_rng=test_vps_rng*6364136223846793005ULL+1;test_vps_rng=test_vps_rng*6364136223846793005ULL+1;  /* two draws */
-    *(int*)(test_vps_render+8)=7;image[VPS_CONTEXT_FLAG]=0;
-    if(test_vps_variant==1) image[0x2f4b750]^=0x40;                               /* a SIM byte of the canonical block */
-    if(test_vps_variant==5) image[0x2f4b6f4]^=1;                                  /* a guard byte outside the block */
+    *(int*)(test_vps_render+8)=7;X4P(VPS_CONTEXT_FLAG)[0]=0;
+    if(test_vps_variant==1) X4P(0x2f4b750)[0]^=0x40;                               /* a SIM byte of the canonical block */
+    if(test_vps_variant==5) X4P(0x2f4b6f4)[0]^=1;                                  /* a guard byte outside the block */
     *out=test_vps_p2;return out;
 }
 static void test_vps_setup(unsigned char *p1,int variant,int refs) {
@@ -301,19 +301,19 @@ static void test_vps_construct(void) {
 static void test_virtual_players(void) {
     static unsigned char saved_pages[VPL_GUARD_COUNT][4096],saved_input[8],saved_empty[32],saved_render[8];
     assert(image);
-    for(unsigned g=0;g<VPL_GUARD_COUNT;g++) memcpy(saved_pages[g],image+vpl_guard_pages[g],4096);
-    memcpy(saved_input,image+VPL_INPUT,8);memcpy(saved_empty,image+VPS_EMPTY_STRING,32);memcpy(saved_render,image+VPS_RENDER_FLAG,8);
+    for(unsigned g=0;g<VPL_GUARD_COUNT;g++) memcpy(saved_pages[g],X4P(vpl_guard_pages[g]),4096);
+    memcpy(saved_input,X4P(VPL_INPUT),8);memcpy(saved_empty,X4P(VPS_EMPTY_STRING),32);memcpy(saved_render,X4P(VPS_RENDER_FLAG),8);
     test_vpl_table();test_vpl_swaps();test_vpl_observe();test_vps_construct();
-    memcpy(image+VPS_EMPTY_STRING,saved_empty,32);memcpy(image+VPS_RENDER_FLAG,saved_render,8);
-    for(unsigned g=0;g<VPL_GUARD_COUNT;g++) memcpy(image+vpl_guard_pages[g],saved_pages[g],4096);
-    memcpy(image+VPL_INPUT,saved_input,8);
+    memcpy(X4P(VPS_EMPTY_STRING),saved_empty,32);memcpy(X4P(VPS_RENDER_FLAG),saved_render,8);
+    for(unsigned g=0;g<VPL_GUARD_COUNT;g++) memcpy(X4P(vpl_guard_pages[g]),saved_pages[g],4096);
+    memcpy(X4P(VPL_INPUT),saved_input,8);
 }
 /* Against the pinned X4.exe: every pin, and every handler of the census table is
  * the target of a lea r8,[rip+disp] in one of the pinned registration functions. */
 static void test_virtual_players_image(const char *path) {
     FILE *f=fopen(path,"rb");assert(f);IMAGE_DOS_HEADER dos;IMAGE_NT_HEADERS64 nt;IMAGE_SECTION_HEADER sections[32];
     assert(fread(&dos,1,sizeof(dos),f)==sizeof(dos) && dos.e_magic==IMAGE_DOS_SIGNATURE && !fseek(f,dos.e_lfanew,SEEK_SET));
-    assert(fread(&nt,1,sizeof(nt),f)==sizeof(nt) && nt.FileHeader.TimeDateStamp==0x6a1eaded && nt.FileHeader.NumberOfSections<=32);
+    assert(fread(&nt,1,sizeof(nt),f)==sizeof(nt) && x4_select_timestamp(nt.FileHeader.TimeDateStamp) && nt.FileHeader.NumberOfSections<=32);
     unsigned count=nt.FileHeader.NumberOfSections;
     assert(fread(sections,sizeof(*sections),count,f)==count);
     static unsigned char bytes[12000];
@@ -323,7 +323,7 @@ static void test_virtual_players_image(const char *path) {
         assert(hash_ok(bytes,vpl_pin_table[i].size,vpl_pin_table[i].sha));
         for(unsigned j=0;j+7<=vpl_pin_table[i].size;j++)
             if(bytes[j]==0x4c && bytes[j+1]==0x8d && bytes[j+2]==0x05) {
-                int32_t disp;memcpy(&disp,bytes+j+3,4);unsigned target=vpl_pin_table[i].rva+j+7u+(unsigned)disp;
+                int32_t disp;memcpy(&disp,bytes+j+3,4);unsigned target=X4REL(vpl_pin_table[i].rva+j+7u,disp);
                 for(unsigned h=0;h<VPL_HANDLER_COUNT;h++) if(vpl_handlers[h].rva==target) ++found[h];
             }
     }
@@ -332,7 +332,7 @@ static void test_virtual_players_image(const char *path) {
     static const unsigned char add_mapping[7]={0x48,0x81,0xc3,0xe0,0x63,0x00,0x00};
     uint32_t disp;assert(test_pnat_file_bytes(f,sections,count,0xd898c0,32,bytes));
     memcpy(&disp,bytes+9,4);
-    assert(bytes[6]==0x48 && bytes[7]==0x8b && bytes[8]==0x1d && 0xd898c0u+13u+disp==VPL_INPUT && !memcmp(bytes+0x14,add_mapping,7));
+    assert(bytes[6]==0x48 && bytes[7]==0x8b && bytes[8]==0x1d && X4REL(0xd898c0u+13u,disp)==VPL_INPUT && !memcmp(bytes+0x14,add_mapping,7));
     unsigned data_lo=0,data_hi=0;
     for(unsigned j=0;j<count;j++) if(!memcmp(sections[j].Name,".data",6)) {data_lo=sections[j].VirtualAddress;data_hi=data_lo+sections[j].Misc.VirtualSize;}
     assert(data_lo);
@@ -343,7 +343,7 @@ static void test_virtual_players_image(const char *path) {
     static const struct {unsigned at,length,disp_at,target;} reads[]={{0xd8ddc2,6,2,0x2f4b6f4},{0x99b985,7,3,0x38f0bb8},{0x99b98c,7,3,0x38f0bc0}};
     for(unsigned i=0;i<sizeof(reads)/sizeof(*reads);i++) {
         int32_t d;assert(test_pnat_file_bytes(f,sections,count,reads[i].at,reads[i].length,bytes));memcpy(&d,bytes+reads[i].disp_at,4);
-        assert(reads[i].at+reads[i].length+(unsigned)d==reads[i].target);
+        assert(X4REL(reads[i].at+reads[i].length,d)==reads[i].target);
     }
     assert(test_pnat_file_bytes(f,sections,count,0x99b993,5,bytes) && bytes[0]==0xb9 && bytes[1]==0x00 && bytes[2]==0x01 && !bytes[3] && !bytes[4]);
     assert(vpl_neighbours[VPL_NEIGHBOUR_COUNT-1].offset==0x38f0bb8 && vpl_neighbours[VPL_NEIGHBOUR_COUNT-1].size==8+0x100*0x40);
@@ -353,20 +353,20 @@ static void test_virtual_players_image(const char *path) {
         assert(hash_ok(bytes,vps_pin_table[i].size,vps_pin_table[i].sha));
     }
     uint32_t entry=0;int32_t rel=0;uint64_t slot=0;
-    assert(test_pnat_file_bytes(f,sections,count,0x8e2a38+4*VPS_PLAYER_CLASS,4,bytes));memcpy(&entry,bytes,4);assert(entry==0x8e2149u);
-    assert(test_pnat_file_bytes(f,sections,count,0x8e2160,5,bytes) && bytes[0]==0xe8);memcpy(&rel,bytes+1,4);assert(0x8e2165u+(unsigned)rel==0x6fa0b0u);
+    assert(test_pnat_file_bytes(f,sections,count,0x8e2a38+4*VPS_PLAYER_CLASS,4,bytes));memcpy(&entry,bytes,4);assert(x4_rva900(entry)==0x8e2149u);
+    assert(test_pnat_file_bytes(f,sections,count,0x8e2160,5,bytes) && bytes[0]==0xe8);memcpy(&rel,bytes+1,4);assert(X4REL(0x8e2165u,rel)==0x6fa0b0u);
     static const unsigned char alloc_size[5]={0xb9,0xe0,0xa7,0x08,0x00};                 /* mov ecx,0x8a7e0 */
     assert(test_pnat_file_bytes(f,sections,count,0x879bc4,5,bytes) && !memcmp(bytes,alloc_size,5));
     /* Player vtable: slot 578 is the post-init Player::vfunc578, 574 the empty init (ret 0). */
-    assert(test_pnat_file_bytes(f,sections,count,VPS_PLAYER_VTABLE+578*8,8,bytes));memcpy(&slot,bytes,8);assert(slot==0x140000000ULL+0x6fb230);
-    assert(test_pnat_file_bytes(f,sections,count,VPS_PLAYER_VTABLE+574*8,8,bytes));memcpy(&slot,bytes,8);assert(slot==0x140000000ULL+0x963b0);
+    assert(test_pnat_file_bytes(f,sections,count,VPS_PLAYER_VTABLE+578*8,8,bytes));memcpy(&slot,bytes,8);assert(slot==0x140000000ULL+x4_rva(0x6fb230));
+    assert(test_pnat_file_bytes(f,sections,count,VPS_PLAYER_VTABLE+574*8,8,bytes));memcpy(&slot,bytes,8);assert(slot==0x140000000ULL+x4_rva(0x963b0));
     /* Universe::CreateComponent's call: post-init and activate bytes 1, empty string in r15, the factory. */
     static const unsigned char post17[8]={0xc6,0x84,0x24,0x80,0x00,0x00,0x00,0x01},activate9[5]={0xc6,0x44,0x24,0x40,0x01};
     assert(test_pnat_file_bytes(f,sections,count,0x338a8d,8,bytes) && !memcmp(bytes,post17,8));
     assert(test_pnat_file_bytes(f,sections,count,0x338abd,5,bytes) && !memcmp(bytes,activate9,5));
-    assert(test_pnat_file_bytes(f,sections,count,0x338ae7,5,bytes) && bytes[0]==0xe8);memcpy(&rel,bytes+1,4);assert(0x338aecu+(unsigned)rel==VPS_FACTORY);
+    assert(test_pnat_file_bytes(f,sections,count,0x338ae7,5,bytes) && bytes[0]==0xe8);memcpy(&rel,bytes+1,4);assert(X4REL(0x338aecu,rel)==VPS_FACTORY);
     assert(test_pnat_file_bytes(f,sections,count,0x3386b0,7,bytes) && bytes[0]==0x4c && bytes[1]==0x8d && bytes[2]==0x3d);
-    memcpy(&rel,bytes+3,4);assert(0x3386b7u+(unsigned)rel==VPS_EMPTY_STRING);
+    memcpy(&rel,bytes+3,4);assert(X4REL(0x3386b7u,rel)==VPS_EMPTY_STRING);
     fclose(f);
     printf("pinned native image virtual players verified (%u functions, %u handlers, %u regions, spike %u functions)\n",(unsigned)VPL_PIN_COUNT,
         (unsigned)VPL_HANDLER_COUNT,(unsigned)VPL_REGION_COUNT,(unsigned)VPS_PIN_COUNT);

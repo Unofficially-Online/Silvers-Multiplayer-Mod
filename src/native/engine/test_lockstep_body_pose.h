@@ -85,26 +85,26 @@ static void test_body_pose_native_image(const char *path) {
     int saved_boot=boot_mode,saved_phase=boot_phase;
     image=test_pmath_map(path);
     assert(bpose_pinned() && bpose_site_state()==0);
-    unsigned char create[BPOSE_CREATE_SIZE];memcpy(create,image+BPOSE_CREATE,sizeof(create));
+    unsigned char create[BPOSE_CREATE_SIZE];memcpy(create,X4P(BPOSE_CREATE),sizeof(create));
     /* The site is CreateBody's view-cache branch: xor r9d,r9d; mov r8,rdi; lea rdx,[rsp+0x90]; mov rcx,r12; call 0x3dde10. */
     {static const unsigned char setup[16]={0x45,0x33,0xc9,0x4c,0x8b,0xc7,0x48,0x8d,0x94,0x24,0x90,0,0,0,0x49,0x8b};
-     assert(!memcmp(image+BPOSE_SITE-0x11,setup,sizeof(setup)) && image[BPOSE_SITE]==0xe8);}
+     assert(!memcmp(X4P(BPOSE_SITE)-0x11,setup,sizeof(setup)) && X4P(BPOSE_SITE)[0]==0xe8);}
     /* Refused: not the UI thread before the first admitted frame, a mode. */
     stats.active=1;stats.issued=0;boot_mode=1;boot_phase=1;ui_thread=GetCurrentThreadId();
     assert(!bpose_arm(BPOSE_SIM) && !strcmp(bpose_stage,"state"));boot_phase=0;
     stats.issued=1;assert(!bpose_arm(BPOSE_SIM));stats.issued=0;assert(!bpose_arm(BPOSE_OFF) && !bpose_arm(7));
     ui_thread=GetCurrentThreadId()+1;assert(!bpose_arm(BPOSE_SIM));ui_thread=GetCurrentThreadId();
     /* A changed pin and a foreign site refuse before anything is written. */
-    image[BPOSE_CREATE+0x100]^=1;assert(!bpose_arm(BPOSE_SIM) && !strcmp(bpose_stage,"pins"));image[BPOSE_CREATE+0x100]^=1;
-    image[PTF_GTR+0x40]^=1;assert(!bpose_arm(BPOSE_SIM) && !strcmp(bpose_stage,"pins"));image[PTF_GTR+0x40]^=1;
-    image[BPOSE_SITE+1]^=1;assert(!bpose_arm(BPOSE_SIM) && !strcmp(bpose_stage,"site"));image[BPOSE_SITE+1]^=1;
+    X4P(BPOSE_CREATE+0x100)[0]^=1;assert(!bpose_arm(BPOSE_SIM) && !strcmp(bpose_stage,"pins"));X4P(BPOSE_CREATE+0x100)[0]^=1;
+    X4P(PTF_GTR+0x40)[0]^=1;assert(!bpose_arm(BPOSE_SIM) && !strcmp(bpose_stage,"pins"));X4P(PTF_GTR+0x40)[0]^=1;
+    X4P(BPOSE_SITE+1)[0]^=1;assert(!bpose_arm(BPOSE_SIM) && !strcmp(bpose_stage,"site"));X4P(BPOSE_SITE+1)[0]^=1;
     assert(!bpose_installed && !bpose_done);
     /* Armed: the call goes to the stub, other readers see the file's bytes. */
     assert(bpose_arm(BPOSE_SIM) && bpose_installed && bpose_done && bpose_owned() && bpose_check() && !strcmp(bpose_stage,"armed"));
     assert(bpose_arm(BPOSE_SIM) && !bpose_arm(BPOSE_OBSERVE)); /* a reloaded UI state: only the same mode */
-    {int32_t d;memcpy(&d,image+BPOSE_SITE+1,4);assert(bpose_site_state()==1 && image+BPOSE_SITE+5+d==bpose_page);}
-    assert(memcmp(image+BPOSE_CREATE,create,sizeof(create)) && hash_ok(image+BPOSE_CREATE,BPOSE_CREATE_SIZE,BPOSE_CREATE_SHA) && bpose_pinned());
-    {unsigned char view[BPOSE_CREATE_SIZE];assert(read_local(image+BPOSE_CREATE,view,sizeof(view)) && !memcmp(view,create,sizeof(view)));}
+    {int32_t d;memcpy(&d,X4P(BPOSE_SITE)+1,4);assert(bpose_site_state()==1 && X4P(BPOSE_SITE)+5+d==bpose_page);}
+    assert(memcmp(X4P(BPOSE_CREATE),create,sizeof(create)) && hash_ok(X4P(BPOSE_CREATE),BPOSE_CREATE_SIZE,BPOSE_CREATE_SHA) && bpose_pinned());
+    {unsigned char view[BPOSE_CREATE_SIZE];assert(read_local(X4P(BPOSE_CREATE),view,sizeof(view)) && !memcmp(view,create,sizeof(view)));}
     /* The stub, entered on the MoveWorker in an admitted frame, runs the real GetTransformRelativeTo over the fake
      * components at the thread's game time: the zone's child (one link) and the wreck's part (two links). */
     test_ptf_world();test_bpose_counts_reset();
@@ -127,11 +127,11 @@ static void test_body_pose_native_image(const char *path) {
     ui_thread=GetCurrentThreadId();bpose_test_tls=NULL;bpose_hier_native=NULL;
     /* Tamper: the tick check stops the gate; a foreign site is not restored over. */
     stats.issued=0;boot_phase=0;
-    unsigned char keep[4];memcpy(keep,image+BPOSE_SITE+1,4);image[BPOSE_SITE+1]^=1;
+    unsigned char keep[4];memcpy(keep,X4P(BPOSE_SITE)+1,4);X4P(BPOSE_SITE+1)[0]^=1;
     assert(!bpose_owned() && !bpose_check() && !strcmp(bpose_stage,"site_changed"));
     bpose_restore();assert(bpose_installed && bpose_done && !strcmp(bpose_stage,"restore_foreign"));
-    memcpy(image+BPOSE_SITE+1,keep,4);bpose_restore();bpose_failures=0;
-    assert(!bpose_installed && bpose_restored && !bpose_done && !memcmp(image+BPOSE_CREATE,create,sizeof(create)) && !bpose_on() && bpose_site_state()==0);
+    memcpy(X4P(BPOSE_SITE)+1,keep,4);bpose_restore();bpose_failures=0;
+    assert(!bpose_installed && bpose_restored && !bpose_done && !memcmp(X4P(BPOSE_CREATE),create,sizeof(create)) && !bpose_on() && bpose_site_state()==0);
     char out[512];assert(bpose_status(out,sizeof(out))>0 && strstr(out,"mode=sim installed=0 restored=1 stage=restored"));
     test_bpose_counts_reset();bpose_mode=BPOSE_OFF;bpose_restored=0;bpose_stage="idle";bpose_last_time=0;
     if(bpose_page) {VirtualFree(bpose_page,0,MEM_RELEASE);bpose_page=NULL;}

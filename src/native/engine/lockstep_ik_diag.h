@@ -123,14 +123,14 @@ typedef unsigned char (*wchk_arc_fn)(void *,void *,const void *,const void *);
 typedef void *(*wchk_launch_fn)(void *,unsigned);
 static int wchk_call(unsigned char *weapon,unsigned char *target,float frame[32],unsigned char *arc) {
     uintptr_t vt=0,f=0,a=0;
-    if(!join_read(weapon,&vt,8) || (vt!=(uintptr_t)(image+WCHK_WEAPON_VT) && vt!=(uintptr_t)(image+WCHK_TURRET_VT)) ||
+    if(!join_read(weapon,&vt,8) || (vt!=(uintptr_t)(X4P(WCHK_WEAPON_VT)) && vt!=(uintptr_t)(X4P(WCHK_TURRET_VT))) ||
        !join_read((void*)(vt+WCHK_FRAME_SLOT),&f,8) || !join_read((void*)(vt+WCHK_ARC_SLOT),&a,8) ||
-       f<(uintptr_t)image || f>=(uintptr_t)(image+0x6fa9000) || a<(uintptr_t)image || a>=(uintptr_t)(image+0x6fa9000)) return 0;
+       f<(uintptr_t)image || f>=(uintptr_t)(X4P(0x6fa9000)) || a<(uintptr_t)image || a>=(uintptr_t)(X4P(0x6fa9000))) return 0;
     int ok=1;
     __try {
-        void *point=((wchk_launch_fn)(void*)(image+WCHK_LAUNCH_POINT))(weapon,0);
+        void *point=((wchk_launch_fn)(void*)(X4P(WCHK_LAUNCH_POINT)))(weapon,0);
         ((wchk_frame_fn)(void*)f)(weapon,frame,point);
-        *arc=((wchk_arc_fn)(void*)a)(weapon,target,image+WCHK_IDENTITY,image+WCHK_IDENTITY);
+        *arc=((wchk_arc_fn)(void*)a)(weapon,target,X4P(WCHK_IDENTITY),X4P(WCHK_IDENTITY));
     } __except(EXCEPTION_EXECUTE_HANDLER) {ok=-1;}
     return ok;
 }

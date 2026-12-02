@@ -12,7 +12,7 @@ static unsigned char test_policy_nested(void *self,void *exec,void *value) {
     ++test_wwr_calls;uint64_t *rng=(uint64_t*)((unsigned char*)test_ww_tls+0x318);*rng=test_wwr_step(*rng);
     uint64_t id=*test_policy_entity_id(),time=*(uint64_t*)((unsigned char*)exec+0x28);
     *test_policy_entity_id()=0x999b;*(uint64_t*)((unsigned char*)exec+0x28)=world_wait_selected[2].time;
-    assert(world_wait_observe_with_tls(test_wwr_original,self,exec,value,(uintptr_t)(image+WORLD_WAIT_CALLER),test_ww_tls,NULL)==1);
+    assert(world_wait_observe_with_tls(test_wwr_original,self,exec,value,(uintptr_t)(X4P(WORLD_WAIT_CALLER)),test_ww_tls,NULL)==1);
     *test_policy_entity_id()=id;*(uint64_t*)((unsigned char*)exec+0x28)=time;return 1;
 }
 static void test_world_wait_policy(void) {
@@ -47,7 +47,7 @@ static void test_world_wait_policy(void) {
         *test_policy_entity_id()=0x9999+i;*(uint64_t*)((unsigned char*)test_ww_exec+0x28)=world_wait_selected[i].time;
         uint64_t incoming=123+901*i;*(uint64_t*)((unsigned char*)test_ww_tls+0x318)=incoming;
         assert(world_wait_observe_with_tls(test_wwr_original,test_ww_self,test_ww_exec,test_ww_value,
-            (uintptr_t)(image+WORLD_WAIT_CALLER),test_ww_tls,i==2?NULL:test_wwr_current)==1);
+            (uintptr_t)(X4P(WORLD_WAIT_CALLER)),test_ww_tls,i==2?NULL:test_wwr_current)==1);
         world_wait_event *e=&world_wait_events[i];assert(!e->errors&&e->selected==i+1&&e->rng_policy==(i==2?WWR_OBSERVE:WWR_INTERVENE));
         if(i<2) assert(e->rng_applied&&e->rng_restored&&e->rng_seed==legacy[i].seed&&e->rng_after==incoming);
         else assert(!e->rng_applied&&!e->rng_restored&&!e->rng_refusal&&!e->rng_seed&&!world_wait_rng_selected[i].used&&e->rng_after==test_wwr_step(incoming));
@@ -77,7 +77,7 @@ static void test_world_wait_policy(void) {
         if(mode==2) ++world_wait_selected[2].version;
         for(unsigned call=0;call<(mode==0?2u:1u);call++) {
             uint64_t before=*(uint64_t*)((unsigned char*)test_ww_tls+0x318);
-            assert(world_wait_observe_with_tls(test_wwr_original,test_ww_self,test_ww_exec,test_ww_value,(uintptr_t)(image+WORLD_WAIT_CALLER),test_ww_tls,NULL)==1);
+            assert(world_wait_observe_with_tls(test_wwr_original,test_ww_self,test_ww_exec,test_ww_value,(uintptr_t)(X4P(WORLD_WAIT_CALLER)),test_ww_tls,NULL)==1);
             assert(*(uint64_t*)((unsigned char*)test_ww_tls+0x318)==test_wwr_step(before));
         }
         if(mode==1) assert(world_wait_events[0].errors&128);
@@ -85,7 +85,7 @@ static void test_world_wait_policy(void) {
         assert(!world_wait_rng_applied&&!world_wait_rng_refused&&!world_wait_rng_open&&!world_wait_rng_selected[2].used);
     }
     test_wwr_reset();*test_policy_entity_id()=0x9999;*(uint64_t*)((unsigned char*)test_ww_exec+0x28)=saved.time;
-    assert(world_wait_observe_with_tls(test_policy_nested,test_ww_self,test_ww_exec,test_ww_value,(uintptr_t)(image+WORLD_WAIT_CALLER),test_ww_tls,test_wwr_current)==1);
+    assert(world_wait_observe_with_tls(test_policy_nested,test_ww_self,test_ww_exec,test_ww_value,(uintptr_t)(X4P(WORLD_WAIT_CALLER)),test_ww_tls,test_wwr_current)==1);
     assert(test_wwr_calls==2&&(world_wait_events[0].rng_refusal&WWR_NESTED)&&world_wait_events[0].rng_restored);
     assert(world_wait_events[1].rng_policy==WWR_OBSERVE&&!world_wait_events[1].rng_applied&&!world_wait_events[1].rng_refusal);
     assert(world_wait_rng_applied==1&&world_wait_rng_observed==1&&!world_wait_rng_refused&&!world_wait_rng_selected[2].used);

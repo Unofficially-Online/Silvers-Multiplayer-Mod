@@ -7,7 +7,7 @@ static int lua_player_getup_batch(lua_State *L) {
     const char *run=p_lua_tolstring(L,2,&rn),*a=p_lua_tolstring(L,4,&an),*b=p_lua_tolstring(L,5,&bn);
     int ok=0;
     if(rn==64 && an==8 && bn==8 && epoch==1 && isfinite(tick) && floor(tick)==tick && tick>=1 && tick<=120)
-        ok=pgetup_batch(&getup_ledger,run,1,(uint64_t)tick,a,b,getup_guard,NULL,(pgetup_original)(image+0x1aba30));
+        ok=pgetup_batch(&getup_ledger,run,1,(uint64_t)tick,a,b,getup_guard,NULL,(pgetup_original)(X4P(0x1aba30)));
     else {AcquireSRWLockExclusive(&getup_ledger.lock);++getup_ledger.failures;ReleaseSRWLockExclusive(&getup_ledger.lock);}
     p_lua_pushnumber(L,ok);return 1;
 }

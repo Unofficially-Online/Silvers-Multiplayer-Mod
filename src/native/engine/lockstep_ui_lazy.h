@@ -110,7 +110,7 @@ static uint64_t *(*ul_tls_word_fn)(void); /* tests substitute */
 static uintptr_t ul_lua_base,ul_lua_end;
 static const char *ul_stage="idle";
 static int (*ul_from_lua_fn)(uint32_t *chain); /* tests substitute */
-static uint32_t ul_rva(const void *p) {const unsigned char *q=p;return q>=image && q<image+0x6fa9000?(uint32_t)(q-image):0xffffffffu;}
+static uint32_t ul_rva(const void *p) {const unsigned char *q=p;return q>=image && q<X4P(0x6fa9000)?(uint32_t)(X4R(q)):0xffffffffu;}
 /* The Lua runtime somewhere above us; the image frames go to chain. */
 static int ul_lua_in(void *const *frames,USHORT n) {
     for(USHORT j=0;j<n;j++) if((uintptr_t)frames[j]>=ul_lua_base && (uintptr_t)frames[j]<ul_lua_end) return 1;
@@ -309,29 +309,29 @@ static void *const ul_entries[UL_TARGETS]={(void*)ul_cargo,(void*)ul_trade,(void
 static void ul_write_code(unsigned char *p,unsigned i,const unsigned char *stolen) {
     static const unsigned char jmp[6]={0xff,0x25,0,0,0,0};
     memset(p,0xcc,UL_STUB);memcpy(p,stolen,ul_targets[i].stolen);
-    void *back=image+ul_targets[i].rva+ul_targets[i].stolen;memcpy(p+ul_targets[i].stolen,jmp,6);memcpy(p+ul_targets[i].stolen+6,&back,8);
+    void *back=X4P(ul_targets[i].rva)+ul_targets[i].stolen;memcpy(p+ul_targets[i].stolen,jmp,6);memcpy(p+ul_targets[i].stolen+6,&back,8);
     memcpy(p+0x20,jmp,6);memcpy(p+0x26,&ul_entries[i],8);
 }
-static int32_t ul_rel(unsigned i) {return (int32_t)((intptr_t)(ul_page+UL_STUB*i+0x20)-(intptr_t)(image+ul_targets[i].rva+5));}
+static int32_t ul_rel(unsigned i) {return (int32_t)((intptr_t)(ul_page+UL_STUB*i+0x20)-(intptr_t)(X4P(ul_targets[i].rva)+5));}
 /* 0 original (pins), 1 ours, -1 anything else. */
 static int ul_state(unsigned i) {
-    unsigned char now[5];if(!read_local(image+ul_targets[i].rva,now,5)) return -1;
+    unsigned char now[5];if(!read_local(X4P(ul_targets[i].rva),now,5)) return -1;
     if(now[0]==0xe9 && ul_page) {int32_t d;memcpy(&d,now+1,4);return d==ul_rel(i)?1:-1;}
-    return hash_ok(image+ul_targets[i].rva,ul_targets[i].pin_size,ul_targets[i].sha)?0:-1;
+    return hash_ok(X4P(ul_targets[i].rva),ul_targets[i].pin_size,ul_targets[i].sha)?0:-1;
 }
 static int ul_code_ok(unsigned i) {
     unsigned char want[UL_STUB],stolen[8];memcpy(stolen,ul_page+UL_STUB*i,ul_targets[i].stolen);
     ul_write_code(want,i,stolen);return !memcmp(want,ul_page+UL_STUB*i,UL_STUB);
 }
 static unsigned char *ul_alloc_page(void) {
-    uintptr_t at=(uintptr_t)(image+0x420000u)&~(uintptr_t)65535;
+    uintptr_t at=(uintptr_t)(X4P(0x420000u))&~(uintptr_t)65535;
     for(uintptr_t distance=65536;distance<0x70000000;distance+=65536)
         for(int sign=-1;sign<=1;sign+=2) {
             uintptr_t candidate=sign<0?at-distance:at+distance;
             unsigned char *p=VirtualAlloc((void*)candidate,0x1000,MEM_RESERVE|MEM_COMMIT,PAGE_READWRITE);
             if(!p) continue;
             int ok=1;
-            for(unsigned i=0;i<UL_TARGETS && ok;i++) {intptr_t d=(intptr_t)p-(intptr_t)(image+ul_targets[i].rva+5);ok=d>INT32_MIN+0x1000 && d<INT32_MAX-0x1000;}
+            for(unsigned i=0;i<UL_TARGETS && ok;i++) {intptr_t d=(intptr_t)p-(intptr_t)(X4P(ul_targets[i].rva)+5);ok=d>INT32_MIN+0x1000 && d<INT32_MAX-0x1000;}
             if(ok) return p;
             VirtualFree(p,0,MEM_RELEASE);
         }
@@ -341,7 +341,7 @@ static void ul_restore(void) {
     if(!ul_installed) return;
     for(unsigned i=0;i<UL_TARGETS;i++) {
         if(!((ul_done>>i)&1u) || ul_state(i)!=1) continue;
-        unsigned char now[5],orig[5];read_local(image+ul_targets[i].rva,now,5);memcpy(orig,ul_page+UL_STUB*i,5);
+        unsigned char now[5],orig[5];read_local(X4P(ul_targets[i].rva),now,5);memcpy(orig,ul_page+UL_STUB*i,5);
         if(view_cas_bytes(ul_targets[i].rva,now,orig,5)) ul_done&=~(1u<<i);
     }
     if(!ul_done) {ul_installed=0;ul_restored=1;ul_mode=UL_OFF;}
@@ -364,13 +364,13 @@ static int ul_arm(int mode) {
     if(!ul_page) ul_page=ul_alloc_page();
     if(!ul_ring || !ul_page) {ul_stage="page";return 0;}
     DWORD old,ignored;if(!VirtualProtect(ul_page,0x1000,PAGE_READWRITE,&old)) {ul_stage="page";return 0;}
-    for(unsigned i=0;i<UL_TARGETS;i++) ul_write_code(ul_page+UL_STUB*i,i,image+ul_targets[i].rva);
+    for(unsigned i=0;i<UL_TARGETS;i++) ul_write_code(ul_page+UL_STUB*i,i,X4P(ul_targets[i].rva));
     if(!VirtualProtect(ul_page,0x1000,PAGE_EXECUTE_READ,&ignored)) {ul_stage="page";return 0;}
     FlushInstructionCache(GetCurrentProcess(),ul_page,0x1000);
     memset(ul_lua,0,sizeof(ul_lua));memset(ul_sim,0,sizeof(ul_sim));memset(ul_callers,0,sizeof(ul_callers));ul_callers_full=0;for(unsigned i=0;i<UL_TARGETS;i++) ul_other[i]=0;ul_blocked=ul_unmapped=ul_unkeyed=0;memset(ul_keyed,0,sizeof(ul_keyed));ul_rows=0;ul_failures=0;ul_restored=0;ul_map_blocked=ul_map_passed=0;ul_display_blocked=ul_display_passed=0;
     ul_mode=mode;ul_installed=1;
     for(unsigned i=0;i<UL_TARGETS;i++) {
-        unsigned char orig[5],patch[5]={0xe9};int32_t d=ul_rel(i);memcpy(orig,image+ul_targets[i].rva,5);memcpy(patch+1,&d,4);
+        unsigned char orig[5],patch[5]={0xe9};int32_t d=ul_rel(i);memcpy(orig,X4P(ul_targets[i].rva),5);memcpy(patch+1,&d,4);
         if(!view_cas_bytes(ul_targets[i].rva,orig,patch,5)) {ul_stage="cas";ul_restore();ul_installed=0;ul_mode=UL_OFF;return 0;}
         ul_done|=1u<<i;
     }

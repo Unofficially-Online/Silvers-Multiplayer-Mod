@@ -234,22 +234,22 @@ static void test_pilot_helm_image(const char *path) {
     #define THELM_CALL(at) (mapped[at]==0xe8?(unsigned)((at)+5u+*(const int32_t*)(mapped+(at)+1)):0u)
     #define THELM_RIP(at,len) ((unsigned)((at)+(len)+*(const int32_t*)(mapped+(at)+(len)-4)))
     /* the click: the occupant of the type the action holds (+0x18), the pilot's refusal tests, the NPC class, the post */
-    assert(THELM_CALL(0x35b92d)==PHELM_OCCUPANT && THELM_CALL(0x35b9c4)==PHELM_ROOM_OCCUPANT && !memcmp(mapped+0x35b9d5,"\x41\x83\x7d\x18\x07",5) &&
+    assert(THELM_CALL(0x35b92d)==PHELM_OCCUPANT && THELM_CALL(0x35b9c4)==PHELM_ROOM_OCCUPANT && !memcmp(X4B(mapped,0x35b9d5),"\x41\x83\x7d\x18\x07",5) &&
            THELM_CALL(0x35ba26)==PHELM_OTHER_POST);
-    assert(!memcmp(mapped+0x77166d,"\x41\xb8\x02\x00\x00\x00",6) && THELM_CALL(0x771679)==0x4935a0u);   /* 771600: the room's slots, kind 2 */
-    assert(!memcmp(mapped+0x35b9e0,"\x48\x8b\x8e\xb0\x04\x00\x00",7) && !memcmp(mapped+0x35b9f5,"\x48\x8b\x96\xe0\x04\x00\x00",7) &&
-           !memcmp(mapped+0x35ba0a,"\x83\x78\x20\x06",4) && !memcmp(mapped+0x35ba14,"\x44\x38\xa0\x15\x01\x00\x00",7));
-    assert(!memcmp(mapped+0x35ba9d,"\xba\x48\x00\x00\x00",5) && THELM_RIP(0x35bc6a,7)==PHELM_CONFIG && !memcmp(mapped+0x35bcee,"\x48\x8d\x8b\x00\x53\x00\x00",7) &&
+    assert(!memcmp(X4B(mapped,0x77166d),"\x41\xb8\x02\x00\x00\x00",6) && THELM_CALL(0x771679)==0x4935a0u);   /* 771600: the room's slots, kind 2 */
+    assert(!memcmp(X4B(mapped,0x35b9e0),"\x48\x8b\x8e\xb0\x04\x00\x00",7) && !memcmp(X4B(mapped,0x35b9f5),"\x48\x8b\x96\xe0\x04\x00\x00",7) &&
+           !memcmp(X4B(mapped,0x35ba0a),"\x83\x78\x20\x06",4) && !memcmp(X4B(mapped,0x35ba14),"\x44\x38\xa0\x15\x01\x00\x00",7));
+    assert(!memcmp(X4B(mapped,0x35ba9d),"\xba\x48\x00\x00\x00",5) && THELM_RIP(0x35bc6a,7)==PHELM_CONFIG && !memcmp(X4B(mapped,0x35bcee),"\x48\x8d\x8b\x00\x53\x00\x00",7) &&
            THELM_CALL(0x35bcf5)==PHELM_PARAM && THELM_RIP(0x35bc8e,7)==0x2ac2468u && THELM_RIP(0x35bcb7,8)==0x2ac2480u);
-    assert(!memcmp(mapped+0x35bd25,"\xb9\x30\x00\x00\x00",5) && THELM_CALL(0x35bd2a)==PHELM_ALLOCATE && THELM_CALL(0x35bd5a)==PHELM_VALUE &&
-           THELM_CALL(0x35bd6f)==PHELM_SIGNAL && !memcmp(mapped+0x35bd98,"\x41\xb1\x01",3) && THELM_CALL(0x35bda6)==PHELM_POST);
+    assert(!memcmp(X4B(mapped,0x35bd25),"\xb9\x30\x00\x00\x00",5) && THELM_CALL(0x35bd2a)==PHELM_ALLOCATE && THELM_CALL(0x35bd5a)==PHELM_VALUE &&
+           THELM_CALL(0x35bd6f)==PHELM_SIGNAL && !memcmp(X4B(mapped,0x35bd98),"\x41\xb1\x01",3) && THELM_CALL(0x35bda6)==PHELM_POST);
     /* 456160 asks the ship's slots of kind 7; 8d3f60 answers 7 for the pilot position */
-    assert(!memcmp(mapped+0x4561cd,"\x41\xb8\x07\x00\x00\x00",6) && THELM_CALL(0x4561d9)==0x4935a0u);
-    assert(THELM_RIP(0x8d3fd7,6)==PSLOT_PILOT_POSITION && !memcmp(mapped+0x8d3fdf,"\xb8\x07\x00\x00\x00",5));
+    assert(!memcmp(X4B(mapped,0x4561cd),"\x41\xb8\x07\x00\x00\x00",6) && THELM_CALL(0x4561d9)==0x4935a0u);
+    assert(THELM_RIP(0x8d3fd7,6)==PSLOT_PILOT_POSITION && !memcmp(X4B(mapped,0x8d3fdf),"\xb8\x07\x00\x00\x00",5));
     /* the stand-up: the pilot position, the aipilot lookup, the configuration, the return name, the value, the event, immediate */
     assert(THELM_RIP(0x717159,6)==PSLOT_PILOT_POSITION && THELM_CALL(0x71717c)==PHELM_AIPILOT && THELM_RIP(0x71718e,7)==PHELM_CONFIG &&
            THELM_RIP(0x7171b6,7)==0x2b4a778u && THELM_CALL(0x71722a)==PHELM_PARAM && THELM_CALL(0x71728d)==PHELM_VALUE &&
-           THELM_CALL(0x7172a3)==PHELM_SIGNAL && !memcmp(mapped+0x7172c1,"\x41\xb1\x01",3) && THELM_CALL(0x7172d5)==PHELM_POST);
+           THELM_CALL(0x7172a3)==PHELM_SIGNAL && !memcmp(X4B(mapped,0x7172c1),"\x41\xb1\x01",3) && THELM_CALL(0x7172d5)==PHELM_POST);
     /* the teleport's refusal test and its seat */
     assert(THELM_CALL(0x7055e1)==PHELM_AT_WORK && THELM_CALL(0x7055ff)==0x716670u);
     #undef THELM_CALL

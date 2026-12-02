@@ -62,7 +62,32 @@ OPS = {ast.Add: lambda a, b: a + b, ast.Sub: lambda a, b: a - b, ast.Mult: lambd
 
 def strip_comments(text):
     """Blank out C comments, keeping every newline so match offsets give line numbers."""
-    return COMMENT.sub(lambda m: re.sub(r'[^\n]', ' ', m.group(0)), text)
+    return unx4p(COMMENT.sub(lambda m: re.sub(r'[^\n]', ' ', m.group(0)), text))
+
+
+X4P_OPEN = re.compile(r'\bX4P\(')
+SIMPLE_TERM = re.compile(r'\s*(?:0x[0-9a-fA-F]+|\d+|[A-Za-z_]\w*)[uUlL]*\s*')
+
+
+def unx4p(text):
+    """The gate names a 9.00 RVA as X4P(EXPR) (lockstep_builds.h: image + the running build's RVA): read it back as
+    image+EXPR (image+(EXPR) when EXPR is more than one term) so the patterns below see the 9.00 RVA."""
+    out, last = [], 0
+    for m in X4P_OPEN.finditer(text):
+        if m.start() < last:
+            continue
+        depth, j = 1, m.end()
+        while j < len(text) and depth:
+            depth += {'(': 1, ')': -1}.get(text[j], 0)
+            j += 1
+        if depth:
+            break
+        inner = text[m.end():j - 1]
+        out.append(text[last:m.start()])
+        out.append('image+' + inner.strip() if SIMPLE_TERM.fullmatch(inner) else f'image+({unx4p(inner)})')
+        last = j
+    out.append(text[last:])
+    return ''.join(out)
 
 
 def collect_macros(texts):

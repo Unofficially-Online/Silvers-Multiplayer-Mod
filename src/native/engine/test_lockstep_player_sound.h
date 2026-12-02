@@ -147,6 +147,8 @@ static void test_hazard_click_rules(void) {
     pslots[2]=kept2;pslots[3]=kept3;pslots[8]=kept8;pvehk_sound_test=NULL;hzc_moving=moving_was;pvehk_clicks_moved=moved;pvehk_clicks_kept=kept;
     printf("hazard click: slots 2, 3 and 8 play their warning click from their own player, player 1's Move and none keep X4's, every argument through; tests PASS\n");
 }
+static void *tpstop_voice;static uintptr_t tpstop_seen[3];
+static void tpstop_x4(void *voice,uintptr_t emitter,uintptr_t flag,uintptr_t now) {tpstop_voice=voice;tpstop_seen[0]=emitter;tpstop_seen[1]=flag;tpstop_seen[2]=now;}
 static void test_player_sound_rules(void) {
     const pslot_slot kept2=pslots[2],kept3=pslots[3];unsigned char *const first=pslot_p1,*const base=pnat_base,*const page_was=pslot_page;
     const unsigned slot_was=pres_slot,scope_was=pstk_scope_slot;const DWORD ui_was=ui_thread;const int active_was=pres_active;
@@ -185,15 +187,40 @@ static void test_player_sound_rules(void) {
         pres_slot=0;assert(pres_source_rule(e2,ui)==e2 && pres_source_rule(p1e,ui)==p1e);         /* client 1: never */
         pslot_p1=NULL;pres_slot=2;assert(pres_source_rule(e2,ui)==e2);pslot_p1=tpsnd_p1;
         {unsigned char *const own=pslots[2].player;pslots[2].player=NULL;assert(pres_source_rule(p1e,ui)==p1e);pslots[2].player=own;}   /* no own player: X4's */
+        /* The stop: a voice the rule gave X4's player in place of this slot's (or below it) meets the stop its owner
+         * calls with its own emitter; a voice parked at this slot's player meets slot 1's stop; every other as it came. */
+        {   static unsigned char voice[0x200];const uintptr_t own_was=0;memset(voice,0,sizeof(voice));
+            pres_stop_calls=pres_stop_moved=pres_stop_parked=0;pres_stop_installed=1;pres_slot=2;
+            memcpy(voice+0x80,&p1e,8);
+            assert(pres_stop_rule(voice,e2)==p1e && pres_stop_rule(voice,c2)==p1e);          /* moved: the walking noise's stop */
+            assert(pres_stop_rule(voice,e3)==e3 && pres_stop_rule(voice,we)==we);            /* another slot's, the world's: as they came */
+            assert(pres_stop_rule(voice,p1e)==p1e && pres_stop_rule(voice,0)==0);            /* its own emitter; none */
+            memcpy(voice+0x80,&e2,8);
+            assert(pres_stop_rule(voice,p1e)==e2 && pres_stop_rule(voice,oe)==e2);          /* parked: slot 1's stop */
+            assert(pres_stop_rule(voice,e3)==e3 && pres_stop_rule(voice,c2)==c2);            /* the parked one's below-it: not ours */
+            memcpy(voice+0x80,&we,8);assert(pres_stop_rule(voice,e2)==e2 && pres_stop_rule(voice,p1e)==p1e);   /* a world voice */
+            memcpy(voice+0x80,&own_was,8);assert(pres_stop_rule(voice,e2)==e2);              /* no emitter: X4 stops it its way */
+            memcpy(voice+0x80,&p1e,8);
+            pres_slot=3;assert(pres_stop_rule(voice,e2)==e2 && pres_stop_rule(voice,e3)==p1e);   /* client 3: its own slot's only */
+            pres_slot=0;assert(pres_stop_rule(voice,e2)==e2);                                 /* client 1: never */
+            pres_slot=2;pres_stop_installed=0;assert(pres_stop_rule(voice,e2)==e2);          /* not installed */
+            pres_stop_installed=1;assert(pres_stop_rule(NULL,e2)==e2);
+            assert(pres_stop_moved==3 && pres_stop_parked==2 && pres_stop_calls==18);
+            /* through the wrapper: X4's stop gets the voice, the emitter the rule gave, both flags as they came */
+            pres_stop_test=tpstop_x4;
+            pres_stop_own(voice,e2,0x101,0x202);assert(tpstop_voice==voice && tpstop_seen[0]==p1e && tpstop_seen[1]==0x101 && tpstop_seen[2]==0x202);
+            pres_stop_own(voice,e3,1,0);assert(tpstop_seen[0]==e3 && tpstop_seen[1]==1 && !tpstop_seen[2]);
+            pres_stop_test=NULL;pres_stop_installed=0;
+            char status[160];pres_source=1;assert(pres_source_status(status,sizeof(status))>0 && strstr(status," stop=0/20/4/2"));pres_source=0;}
         pres_source_installed=0;pres_active=active_was;}
     /* The ship computer: slot k's computer's signal goes to the cues nobody owns on player 1's computer, inside slot k's
      * scope, once (the object form), with the forward's slot k; X4's post after it. Slots 2 and 3 each their own. */
     {   static void *event_vt[2],*event[4],*cue[2],*listeners[1];void *slot_was=NULL;
-        const int on_was=pvehk_forward_on;memcpy(&slot_was,image+SCRIPT_RNG_CUE_VT+0x20,8);
+        const int on_was=pvehk_forward_on;memcpy(&slot_was,X4P(SCRIPT_RNG_CUE_VT)+0x20,8);
         pnat_base=image;ui_thread=GetCurrentThreadId();pvehk_computer_fn=tpsnd_computer_of;pvehk_computer_on=1;pvehk_computer_installed=1;
         for(unsigned i=0;i<3;i++) {memset(tpsnd_computer[i],0,sizeof(tpsnd_computer[i]));const uint64_t id=0x9100+i;memcpy(tpsnd_computer[i]+8,&id,8);}
         event_vt[1]=(void*)tpsnd_event_type;event[0]=event_vt;
-        cue[0]=image+SCRIPT_RNG_CUE_VT;{void *fn=(void*)tpsnd_cue;memcpy(image+SCRIPT_RNG_CUE_VT+0x20,&fn,8);}
+        cue[0]=X4P(SCRIPT_RNG_CUE_VT);{void *fn=(void*)tpsnd_cue;memcpy(X4P(SCRIPT_RNG_CUE_VT)+0x20,&fn,8);}
         listeners[0]=cue;{void *b0=listeners,*b1=listeners+1;memcpy(tpsnd_entry+8,&b0,8);memcpy(tpsnd_entry+0x10,&b1,8);}
         pvehk_forward_lookup_test=tpsnd_lookup;pvehk_forward_owner_test=tpsnd_owner;pvehk_forward_on=1;
         pvehk_computer_seen=pvehk_computer_forwarded=pvehk_computer_unscoped=0;
@@ -235,7 +262,7 @@ static void test_player_sound_rules(void) {
         pvehk_computer_installed=0;assert(!mpp_slot_by_id(0x9101) && !mpp_slot_by_id(0x9100));
         char status[128];assert(pvehk_computer_status(status,sizeof(status))>0 && !strcmp(status," computer=1/0/7/3/1/000/0/0"));
         pvehk_forward_lookup_test=NULL;pvehk_forward_owner_test=NULL;pvehk_forward_on=on_was;pvehk_computer_fn=NULL;pvehk_computer_on=0;
-        memcpy(image+SCRIPT_RNG_CUE_VT+0x20,&slot_was,8);pvehk_computer_seen=pvehk_computer_forwarded=pvehk_computer_unscoped=0;}
+        memcpy(X4P(SCRIPT_RNG_CUE_VT)+0x20,&slot_was,8);pvehk_computer_seen=pvehk_computer_forwarded=pvehk_computer_unscoped=0;}
     /* The sites on a region of the image's shape: each one ours by CAS, the stub on the near page, the tick check names
      * a lost one (221), each back by CAS. */
     {   unsigned char *const block=VirtualAlloc(NULL,0x20000,MEM_COMMIT|MEM_RESERVE,PAGE_READWRITE);assert(block);
@@ -296,13 +323,27 @@ static void test_player_sound_rules(void) {
             pvehk_computer_player_pins_ok=0;pvehk_computer_on=0;pnat_base=region;VirtualFree(big,0,MEM_RELEASE);}
         /* the sound start's entry */
         pnat_base=block-0x14e8000u;memcpy(pnat_base+PRES_SOURCE,pres_source_head,PRES_SOURCE_HEAD);
+        /* ...with the stop's: no source without it; the stop's entry a jump to this module's page, which jumps to the
+         * wrapper; the trampoline X4's first instruction and a jump back after it; the check names the stop's entry too */
+        assert(!pres_source_install() && !pres_source_installed && !pres_stop_installed && !memcmp(pnat_base+PRES_SOURCE,pres_source_head,PRES_SOURCE_HEAD));
+        memcpy(pnat_base+PRES_END,pres_stop_head,PRES_END_HEAD);
+        assert(pres_source_install() && pres_source_installed && pres_stop_installed && psnd_check());
+        {int32_t rel;memcpy(&rel,pnat_base+PRES_END+1,4);void *to=NULL;
+         assert(pnat_base[PRES_END]==0xe9 && pnat_base+PRES_END+5+rel==pres_stop_page+PRES_END_JUMP);
+         memcpy(&to,pres_stop_page+PRES_END_JUMP+6,8);assert(to==(void*)pres_stop_own);
+         assert(!memcmp(pres_stop_page+PRES_END_TRAMPOLINE,pres_stop_head,PRES_END_HEAD));
+         memcpy(&to,pres_stop_page+PRES_END_TRAMPOLINE+PRES_END_HEAD+6,8);assert(to==(void*)(pnat_base+PRES_END+PRES_END_HEAD));}
+        pnat_base[PRES_END+3]^=1;assert(!psnd_check() && !strcmp(psnd_why,"source_entry_lost"));pnat_base[PRES_END+3]^=1;psnd_why="-";
+        pres_source_uninstall();assert(!pres_source_installed && !pres_stop_installed && !memcmp(pnat_base+PRES_END,pres_stop_head,PRES_END_HEAD));
         assert(pres_source_install() && pres_source_installed && psnd_check());
         {int32_t rel;memcpy(&rel,pnat_base+PRES_SOURCE+1,4);
          assert(pnat_base[PRES_SOURCE]==0xe9 && pnat_base[PRES_SOURCE+5]==0x90 && pnat_base[PRES_SOURCE+6]==0x90 && pnat_base+PRES_SOURCE+5+rel==npage+PRES_SOURCE_STUB);}
         pnat_base[PRES_SOURCE+6]=0x48;assert(!psnd_check() && !strcmp(psnd_why,"source_entry_lost"));pnat_base[PRES_SOURCE+6]=0x90;psnd_why="-";
         pres_source_uninstall();assert(!pres_source_installed && !memcmp(pnat_base+PRES_SOURCE,pres_source_head,PRES_SOURCE_HEAD) && !psnd_installed());
         pnat_base[PRES_SOURCE]=0xcc;assert(!pres_source_install() && !pres_source_installed);   /* not X4's bytes: refused */
-        VirtualFree(block,0,MEM_RELEASE);}
+        assert(!pres_stop_installed && !memcmp(pnat_base+PRES_END,pres_stop_head,PRES_END_HEAD));   /* ...and the stop given back */
+        VirtualFree(block,0,MEM_RELEASE);
+        if(pres_stop_page) {VirtualFree(pres_stop_page,0,MEM_RELEASE);pres_stop_page=NULL;}}   /* its page was near this block */
     pslots[2]=kept2;pslots[3]=kept3;pslot_p1=first;pnat_base=base;pslot_page=page_was;pres_slot=slot_was;pstk_scope_slot=scope_was;ui_thread=ui_was;
     pres_source_starts=pres_source_moved=pres_source_kept=pres_source_parked=0;psnd_why="-";
     printf("player sound rules: the source for clients 2 and 3, the computers of slots 2 and 3 forwarded in their scopes, the notices' IDs, the sites and the tick check; tests PASS\n");
@@ -541,104 +582,112 @@ static void test_player_sound_present(unsigned char *region,unsigned char *p1,un
 }
 
 /* ---- the real image ---- */
-static uint32_t tpsnd_call_target(const unsigned char *at,uint32_t rva) {int32_t rel;memcpy(&rel,at+rva+1,4);return rva+5u+(uint32_t)rel;}
+static uint32_t tpsnd_call_target(const unsigned char *at,uint32_t rva) {int32_t rel;memcpy(&rel,at+rva+1,4);return X4REL(rva+5u,rel);}
 static void test_player_sound_native_image(const char *path) {
     unsigned char *prior=image;
     image=test_pmath_map(path);
     /* The sound update: XSfx::Base (its RTTI) slot 1, the voices' update in it, the listener routine's store. */
     assert(pres_sound_pins());
-    {   unsigned char *col=NULL;memcpy(&col,image+PRES_SOUND_ENTRY-0x10,8);const uint32_t col_rva=(uint32_t)(col-image);
-        uint32_t td=0;memcpy(&td,image+col_rva+12,4);assert(!strcmp((const char*)image+td+16,".?AVBase@XSfx@@"));}
-    assert(image[0x14ea597]==0xe8 && tpsnd_call_target(image,0x14ea597)==0x14f6700u);                         /* Move -> the voices */
-    assert(!memcmp(image+0x70bea0,"\x48\x89\xb0\x88\x00\x00\x00",7));                                          /* mov [manager+0x88],rsi */
-    {int32_t rel;memcpy(&rel,image+0x70be99+3,4);assert(0x70bea0u+(uint32_t)rel==PRES_SOUND_MANAGER);}
+    {   unsigned char *col=NULL;memcpy(&col,X4P(PRES_SOUND_ENTRY)-0x10,8);const uint32_t col_rva=(uint32_t)(col-image);
+        uint32_t td=0;memcpy(&td,X4P(col_rva)+12,4);assert(!strcmp((const char*)X4P(td)+16,".?AVBase@XSfx@@"));}
+    assert(X4P(0x14ea597)[0]==0xe8 && tpsnd_call_target(image,0x14ea597)==0x14f6700u);                         /* Move -> the voices */
+    assert(!memcmp(X4P(0x70bea0),"\x48\x89\xb0\x88\x00\x00\x00",7));                                          /* mov [manager+0x88],rsi */
+    {int32_t rel;memcpy(&rel,X4P(0x70be99)+3,4);assert(X4REL(0x70bea0u,rel)==PRES_SOUND_MANAGER);}
     /* The placement's cluster test reads the camera's bank component, which the refill writes from the camera's anchor. */
-    assert(!memcmp(image+0x3e8723,"\x48\x69\xc8\xb0\x02\x00\x00\x4a\x8b\x4c\x29\x30",12));                   /* imul rcx,rax,0x2b0; mov rcx,[rcx+r13+0x30] */
-    assert(!memcmp(image+0x979c40,"\x49\x8b\xbd\x70\x07\x00\x00",7) && !memcmp(image+0x979c66,"\x48\x8b\x0e\x48\x89\x3e",6));   /* [camera+0x770] into the block */
+    assert(!memcmp(X4P(0x3e8723),"\x48\x69\xc8\xb0\x02\x00\x00\x4a\x8b\x4c\x29\x30",12));                   /* imul rcx,rax,0x2b0; mov rcx,[rcx+r13+0x30] */
+    assert(!memcmp(X4P(0x979c40),"\x49\x8b\xbd\x70\x07\x00\x00",7) && !memcmp(X4P(0x979c66),"\x48\x8b\x0e\x48\x89\x3e",6));   /* [camera+0x770] into the block */
     /* The ship's sounds have its +0x30 interface as their emitter, slot 2 the placement, slot 5 the curves (in the update). */
-    assert(!memcmp(image+0x7c8c0b,"\x48\x8d\x56\x30",4));
-    {void *slot2=NULL;memcpy(&slot2,image+0x2b86e90+0x10,8);assert(slot2==(void*)(image+0x75a190u));}
-    assert(image[0x75a1e1]==0xe9 && tpsnd_call_target(image,0x75a1e1)==0x3e8470u);
-    assert(!memcmp(image+0x14f1c51,"\x48\x8b\x01\x4c\x8b\x58\x28",7));                                          /* the update calls the emitter's slot 5 */
+    assert(!memcmp(X4P(0x7c8c0b),"\x48\x8d\x56\x30",4));
+    {void *slot2=NULL;memcpy(&slot2,X4P(0x2b86e90)+0x10,8);assert(slot2==(void*)(X4P(0x75a190u)));}
+    assert(X4P(0x75a1e1)[0]==0xe9 && tpsnd_call_target(image,0x75a1e1)==0x3e8470u);
+    assert(!memcmp(X4P(0x14f1c51),"\x48\x8b\x01\x4c\x8b\x58\x28",7));                                          /* the update calls the emitter's slot 5 */
     /* The sound start: pinned, its first seven bytes in one block, the emitter in r9; a call's line hands its r12 there. */
-    assert(pres_source_pins() && !(PRES_SOURCE&15u) && !memcmp(image+PRES_SOURCE+7,"\x4c\x89\x48\x20",4));
-    assert(!memcmp(image+0x561781,"\x4d\x8b\xcc",3) && tpsnd_call_target(image,0x561799)==PRES_SOURCE);        /* mov r9,r12; call */
-    assert(!memcmp(image+0x56160d,"\x48\x8b\x05",3) && !memcmp(image+0x561619,"\x48\x05\x30\x02\x00\x00",6)); /* the comm line: the universe's player */
-    assert(!memcmp(image+0xd9c993,"\x48\x05\x30\x02\x00\x00",6) && !memcmp(image+0xd9c9b5,"\x4c\x8d\x48\x30",4));   /* the autopilot's UI sound: the same */
+    assert(pres_source_pins() && !(PRES_SOURCE&15u) && !memcmp(X4P(PRES_SOURCE)+7,"\x4c\x89\x48\x20",4));
+    /* The stop: the walking noise's start (U::Entity slot 951) keeps its handle at +0x424 and hands the entity's +0x30 as
+     * the emitter; its stop (slot 952) finds the voice by that handle and calls 0x14ef7b0 with the same +0x30; the stop
+     * goes on only with the voice's own emitter (mov rax,[rbx+0x80]; cmp rsi,rax; jne). Tamper: refused. */
+    assert(pres_stop_pins() && X4P(PRES_END+0x8e)[0]==0x75);
+    {unsigned at=0;for(unsigned i=0;i<0x49 && !at;i++) if(X4P(0x4b7bb0+i)[0]==0xe8 && tpsnd_call_target(image,0x4b7bb0+i)==PRES_END) at=0x4b7bb0+i;
+     assert(at);}                                                                                                   /* slot 952 calls the stop */
+    {void *slot=NULL;memcpy(&slot,X4P(0x2ad5218),8);assert(slot==(void*)(X4P(0x4b7bb0)));memcpy(&slot,X4P(0x2ad5210),8);assert(slot==(void*)(X4P(0x4b7a20)));}
+    X4P(PRES_END+0x40)[0]^=1;assert(!pres_stop_pins() && !pres_source_pins());X4P(PRES_END+0x40)[0]^=1;
+    assert(!memcmp(X4P(0x561781),"\x4d\x8b\xcc",3) && tpsnd_call_target(image,0x561799)==PRES_SOURCE);        /* mov r9,r12; call */
+    assert(!memcmp(X4P(0x56160d),"\x48\x8b\x05",3) && !memcmp(X4P(0x561619),"\x48\x05\x30\x02\x00\x00",6)); /* the comm line: the universe's player */
+    assert(!memcmp(X4P(0xd9c993),"\x48\x05\x30\x02\x00\x00",6) && !memcmp(X4P(0xd9c9b5),"\x4c\x8d\x48\x30",4));   /* the autopilot's UI sound: the same */
     /* The computer: pinned behind the UI replay's entries; the sites in one block each; the engaged post right after them. */
-    assert(pvehk_computer_pins() && !memcmp(image+PVEHK_COMPUTER_ENGAGED,pvehk_computer_movs,6) && ((PVEHK_COMPUTER_ENGAGED+5u)&~15u)==(PVEHK_COMPUTER_ENGAGED&~15u));
-    assert(image[PVEHK_COMPUTER_ENGAGED_RESUME]==0xe8 && tpsnd_call_target(image,PVEHK_COMPUTER_ENGAGED_RESUME)==PVEHK_EVENT_POST_NOW);
+    assert(pvehk_computer_pins() && !memcmp(X4P(PVEHK_COMPUTER_ENGAGED),pvehk_computer_movs,6) && ((PVEHK_COMPUTER_ENGAGED+5u)&~15u)==(PVEHK_COMPUTER_ENGAGED&~15u));
+    assert(X4P(PVEHK_COMPUTER_ENGAGED_RESUME)[0]==0xe8 && tpsnd_call_target(image,PVEHK_COMPUTER_ENGAGED_RESUME)==PVEHK_EVENT_POST_NOW);
     assert(((PVEHK_COMPUTER_ENGAGED_RESUME+4u)&~15u)!=(PVEHK_COMPUTER_ENGAGED_RESUME&~15u));                  /* why the movs: the call crosses */
-    assert(image[PVEHK_COMPUTER_DISENGAGED]==0xe8 && tpsnd_call_target(image,PVEHK_COMPUTER_DISENGAGED)==PVEHK_EVENT_POST_NOW &&
+    assert(X4P(PVEHK_COMPUTER_DISENGAGED)[0]==0xe8 && tpsnd_call_target(image,PVEHK_COMPUTER_DISENGAGED)==PVEHK_EVENT_POST_NOW &&
            ((PVEHK_COMPUTER_DISENGAGED+4u)&~15u)==(PVEHK_COMPUTER_DISENGAGED&~15u));
-    {int32_t rel;memcpy(&rel,image+0x72c02e+3,4);assert(!strcmp((const char*)image+0x72c035u+(uint32_t)rel,"autopilot_engaged"));
-     memcpy(&rel,image+0x72bc27+3,4);assert(!strcmp((const char*)image+0x72bc2eu+(uint32_t)rel,"autopilot_disengaged"));}
+    {int32_t rel;memcpy(&rel,X4P(0x72c02e)+3,4);assert(!strcmp((const char*)X4P(0x72c035u)+(uint32_t)rel,"autopilot_engaged"));
+     memcpy(&rel,X4P(0x72bc27)+3,4);assert(!strcmp((const char*)X4P(0x72bc2eu)+(uint32_t)rel,"autopilot_disengaged"));}
     assert(tpsnd_call_target(image,0x72bfc8)==SPL_SPEAKER && tpsnd_call_target(image,0x72bb6f)==SPL_SPEAKER);  /* the computer: 0x703ac0(player) */
     assert(PVEHK_COMPUTER_ENGAGED_PIN>=0x72bf20u+7u && PVEHK_COMPUTER_DISENGAGED_PIN>=0x72bb10u+5u);             /* behind the UI replay's entry patches */
     /* The player update's two posts (#88): both the immediate post of the player's computer's signal, their names; the
      * hazard post's call crosses a 16-byte block, the two movs before it do not; the atmosphere's call lies in one. The
      * hazard check's block hash reads exactly the patch as X4's bytes, nothing else. */
-    assert(pvehk_computer_player_pins() && !memcmp(image+PVEHK_COMPUTER_HAZARD,pvehk_computer_hazard_movs,6) &&
+    assert(pvehk_computer_player_pins() && !memcmp(X4P(PVEHK_COMPUTER_HAZARD),pvehk_computer_hazard_movs,6) &&
            ((PVEHK_COMPUTER_HAZARD+5u)&~15u)==(PVEHK_COMPUTER_HAZARD&~15u) && ((PVEHK_COMPUTER_HAZARD_RESUME+4u)&~15u)!=(PVEHK_COMPUTER_HAZARD_RESUME&~15u) &&
            ((PVEHK_COMPUTER_ATMOSPHERE+4u)&~15u)==(PVEHK_COMPUTER_ATMOSPHERE&~15u));
-    assert(tpsnd_call_target(image,0x711d9c)==SPL_SPEAKER && !memcmp(image+0x711da1,"\x48\x8b\xbd\x38\x01\x00\x00",7));   /* rdi = 0x703ac0(player) */
-    assert(!memcmp(image+0x711bce,"\x49\x8b\xd5\x48\x8b\xce",6));   /* the atmosphere's: rcx = rsi (the computer), rdx = r13 (the event) */
+    assert(tpsnd_call_target(image,0x711d9c)==SPL_SPEAKER && !memcmp(X4P(0x711da1),"\x48\x8b\xbd\x38\x01\x00\x00",7));   /* rdi = 0x703ac0(player) */
+    assert(!memcmp(X4P(0x711bce),"\x49\x8b\xd5\x48\x8b\xce",6));   /* the atmosphere's: rcx = rsi (the computer), rdx = r13 (the event) */
     assert(HZC_BLOCK<=PVEHK_COMPUTER_HAZARD && PVEHK_COMPUTER_HAZARD+6u<=HZC_BLOCK+HZC_BLOCK_SIZE && HZC_POST_MOVS==PVEHK_COMPUTER_HAZARD);
     {   unsigned char was[6],patched_was[6];static const unsigned char fake[6]={0xe9,0x11,0x22,0x33,0x44,0x90};const int ours_was=hzc_post_ours;
-        memcpy(was,image+PVEHK_COMPUTER_HAZARD,6);memcpy(patched_was,hzc_post_patched,6);
+        memcpy(was,X4P(PVEHK_COMPUTER_HAZARD),6);memcpy(patched_was,hzc_post_patched,6);
         memcpy(hzc_post_patched,fake,6);hzc_post_ours=1;assert(hzc_pins());                 /* told, not made yet */
-        memcpy(image+PVEHK_COMPUTER_HAZARD,fake,6);assert(hzc_pins());                       /* made */
-        image[PVEHK_COMPUTER_HAZARD+5]=0xcc;assert(!hzc_pins());                            /* something else */
-        memcpy(image+PVEHK_COMPUTER_HAZARD,fake,6);hzc_post_ours=0;assert(!hzc_pins());      /* not told */
-        memcpy(image+PVEHK_COMPUTER_HAZARD,was,6);assert(hzc_pins());
+        memcpy(X4P(PVEHK_COMPUTER_HAZARD),fake,6);assert(hzc_pins());                       /* made */
+        X4P(PVEHK_COMPUTER_HAZARD+5)[0]=0xcc;assert(!hzc_pins());                            /* something else */
+        memcpy(X4P(PVEHK_COMPUTER_HAZARD),fake,6);hzc_post_ours=0;assert(!hzc_pins());      /* not told */
+        memcpy(X4P(PVEHK_COMPUTER_HAZARD),was,6);assert(hzc_pins());
         memcpy(hzc_post_patched,patched_was,6);hzc_post_ours=ours_was;}
     /* ...and the click's call (one block, inside the hazard check's): read as X4's while it is exactly the patch */
     assert(HZC_BLOCK<=PVEHK_HAZARD_CLICK && PVEHK_HAZARD_CLICK+5u<=HZC_BLOCK+HZC_BLOCK_SIZE && ((PVEHK_HAZARD_CLICK+4u)&~15u)==(PVEHK_HAZARD_CLICK&~15u));
-    assert(tpsnd_call_target(image,0x71207f)==0x9f7de0u && image[0x7120bb]==0x4c && image[0x7120bc]==0x8b && image[0x7120bd]==0xc0);   /* r8 = 0x9f7de0() */
+    assert(tpsnd_call_target(image,0x71207f)==0x9f7de0u && X4P(0x7120bb)[0]==0x4c && X4P(0x7120bc)[0]==0x8b && X4P(0x7120bd)[0]==0xc0);   /* r8 = 0x9f7de0() */
     {   unsigned char was[5],patched_was[5],original_was[5];static const unsigned char fake[5]={0xe8,0x55,0x66,0x77,0x08};const int ours_was=hzc_click_ours;
-        memcpy(was,image+PVEHK_HAZARD_CLICK,5);memcpy(patched_was,hzc_click_patched,5);memcpy(original_was,hzc_click_original,5);
+        memcpy(was,X4P(PVEHK_HAZARD_CLICK),5);memcpy(patched_was,hzc_click_patched,5);memcpy(original_was,hzc_click_original,5);
         memcpy(hzc_click_original,was,5);memcpy(hzc_click_patched,fake,5);hzc_click_ours=1;assert(hzc_pins());
-        memcpy(image+PVEHK_HAZARD_CLICK,fake,5);assert(hzc_pins());
-        image[PVEHK_HAZARD_CLICK+4]^=1;assert(!hzc_pins());
-        memcpy(image+PVEHK_HAZARD_CLICK,fake,5);hzc_click_ours=0;assert(!hzc_pins());
-        memcpy(image+PVEHK_HAZARD_CLICK,was,5);assert(hzc_pins());
+        memcpy(X4P(PVEHK_HAZARD_CLICK),fake,5);assert(hzc_pins());
+        X4P(PVEHK_HAZARD_CLICK+4)[0]^=1;assert(!hzc_pins());
+        memcpy(X4P(PVEHK_HAZARD_CLICK),fake,5);hzc_click_ours=0;assert(!hzc_pins());
+        memcpy(X4P(PVEHK_HAZARD_CLICK),was,5);assert(hzc_pins());
         memcpy(hzc_click_patched,patched_was,5);memcpy(hzc_click_original,original_was,5);hzc_click_ours=ours_was;}
     /* The animated shot: pinned to its site, the shot in r14 from the entry on, its target and cutscene where the camera shot has them. */
-    assert(hash_ok(image+VCAM_ANIMATED_FN,VCAM_ANIMATED_SIZE,VCAM_ANIMATED_SHA) && VCAM_ANIMATED_FN+VCAM_ANIMATED_SIZE==VCAM_SITE_ANIMATED);
-    assert(!memcmp(image+0x10e2361,"\x4c\x8b\xf1\x48\x83\xc1\x20\xe8",8) && tpsnd_call_target(image,0x10e2368)==0x1102ae0u);
-    assert(!memcmp(image+0x10e2379,"\x4d\x8b\x7e\x50",4) && !memcmp(image+0x10e2394,"\x4d\x8b\x7f\x70",4));
-    assert(!memcmp(image+0x10e2af8,"\x48\x8b\xce\xe8",4) && tpsnd_call_target(image,0x10e2afb)==VIEW_SET_ATTENTION && view_trigger_match(VCAM_SITE_ANIMATED)==8);
-    image[VCAM_ANIMATED_FN+0x71]^=0x01;assert(!hash_ok(image+VCAM_ANIMATED_FN,VCAM_ANIMATED_SIZE,VCAM_ANIMATED_SHA));image[VCAM_ANIMATED_FN+0x71]^=0x01;
-    image[PRES_SOUND_MOVE+3]^=0x01;assert(!pres_sound_pins());image[PRES_SOUND_MOVE+3]^=0x01;
+    assert(hash_ok(X4P(VCAM_ANIMATED_FN),VCAM_ANIMATED_SIZE,VCAM_ANIMATED_SHA) && VCAM_ANIMATED_FN+VCAM_ANIMATED_SIZE==VCAM_SITE_ANIMATED);
+    assert(!memcmp(X4P(0x10e2361),"\x4c\x8b\xf1\x48\x83\xc1\x20\xe8",8) && tpsnd_call_target(image,0x10e2368)==0x1102ae0u);
+    assert(!memcmp(X4P(0x10e2379),"\x4d\x8b\x7e\x50",4) && !memcmp(X4P(0x10e2394),"\x4d\x8b\x7f\x70",4));
+    assert(!memcmp(X4P(0x10e2af8),"\x48\x8b\xce\xe8",4) && tpsnd_call_target(image,0x10e2afb)==VIEW_SET_ATTENTION && view_trigger_match(VCAM_SITE_ANIMATED)==8);
+    X4P(VCAM_ANIMATED_FN+0x71)[0]^=0x01;assert(!hash_ok(X4P(VCAM_ANIMATED_FN),VCAM_ANIMATED_SIZE,VCAM_ANIMATED_SHA));X4P(VCAM_ANIMATED_FN+0x71)[0]^=0x01;
+    X4P(PRES_SOUND_MOVE+3)[0]^=0x01;assert(!pres_sound_pins());X4P(PRES_SOUND_MOVE+3)[0]^=0x01;
     /* A sound's first play: the site in one block, the call it jumps to and past; the voice update plays a voice in
      * state 1..3 with its play bit, the loop of every voice calls it, the play calls it after alSourcePlay. */
     assert(pres_play_pins() && ((PRES_PLAY_SITE+PRES_PLAY_SIZE-1u)&~15u)==(PRES_PLAY_SITE&~15u) && PRES_PLAY_SITE+PRES_PLAY_SIZE==PRES_PLAY_CALL &&
            tpsnd_call_target(image,PRES_PLAY_CALL)==PRES_PLAY_FN && PRES_PLAY_CALL+5u==PRES_PLAY_AFTER);
-    assert(!memcmp(image+PRES_PLAY_SITE-8,"\x41\xf6\x85\xe8\x00\x00\x00\x01",8) && !memcmp(image+PRES_PLAY_AFTER,"\x41\x8b\x45\x08",4));   /* the play bit; the answer */
-    assert(!memcmp(image+0x14f166f,"\xf6\x83\xe8\x00\x00\x00\x01",7) && tpsnd_call_target(image,0x14f1695)==PRES_PLAY_FN);
+    assert(!memcmp(X4P(PRES_PLAY_SITE)-8,"\x41\xf6\x85\xe8\x00\x00\x00\x01",8) && !memcmp(X4P(PRES_PLAY_AFTER),"\x41\x8b\x45\x08",4));   /* the play bit; the answer */
+    assert(!memcmp(X4P(0x14f166f),"\xf6\x83\xe8\x00\x00\x00\x01",7) && tpsnd_call_target(image,0x14f1695)==PRES_PLAY_FN);
     assert(tpsnd_call_target(image,0x14f67ac)==PRES_VOICE_UPDATE && tpsnd_call_target(image,0x14eff2a)==PRES_VOICE_UPDATE);
     assert(tpsnd_call_target(image,0xd7994a)==PRES_SOURCE);                                                   /* an effect's sound */
-    image[PRES_PLAY_FN+9]^=0x01;assert(!pres_play_pins());image[PRES_PLAY_FN+9]^=0x01;
+    X4P(PRES_PLAY_FN+9)[0]^=0x01;assert(!pres_play_pins());X4P(PRES_PLAY_FN+9)[0]^=0x01;
     /* The own ship's sound set: the camera handlers' slots, list entry and name; every ship class's slots. */
-    assert(psctx_pins() && !memcmp(image+0x7cdde3,"\x48\x8b\x98\xb8\x23\x00\x00",7) && !memcmp(image+0x7cde93,"\x48\x8b\x98\xc0\x23\x00\x00",7));
-    {int32_t rel;memcpy(&rel,image+0x7cddea+2,4);assert(0x7cddf0u+(uint32_t)rel==PSCTX_KIND);
-     memcpy(&rel,image+0x7cde1f+3,4);assert(0x7cde26u+(uint32_t)rel==PSCTX_NAME);}
+    assert(psctx_pins() && !memcmp(X4P(0x7cdde3),"\x48\x8b\x98\xb8\x23\x00\x00",7) && !memcmp(X4P(0x7cde93),"\x48\x8b\x98\xc0\x23\x00\x00",7));
+    {int32_t rel;memcpy(&rel,X4P(0x7cddea)+2,4);assert(X4REL(0x7cddf0u,rel)==PSCTX_KIND);
+     memcpy(&rel,X4P(0x7cde1f)+3,4);assert(X4REL(0x7cde26u,rel)==PSCTX_NAME);}
     for(unsigned i=0;i<SS_VTABLES;i++) {
         void *start=NULL,*stop=NULL,*entered=NULL,*left=NULL;
-        memcpy(&start,image+ss_vtables[i]+PSCTX_START_SLOT,8);memcpy(&stop,image+ss_vtables[i]+PSCTX_STOP_SLOT,8);
-        memcpy(&entered,image+ss_vtables[i]+366u*8u,8);memcpy(&left,image+ss_vtables[i]+367u*8u,8);
-        assert(start==(void*)(image+SS_TARGET) && stop==(void*)(image+PSCTX_STOP_FN) && entered==(void*)(image+PSCTX_ENTERED) && left==(void*)(image+PSCTX_LEFT));
-        memcpy(image+ss_vtables[i]+PSCTX_STOP_SLOT,&start,8);assert(!psctx_pins());memcpy(image+ss_vtables[i]+PSCTX_STOP_SLOT,&stop,8);   /* a stop slot is pinned */
+        memcpy(&start,X4P(ss_vtables[i])+PSCTX_START_SLOT,8);memcpy(&stop,X4P(ss_vtables[i])+PSCTX_STOP_SLOT,8);
+        memcpy(&entered,X4P(ss_vtables[i])+366u*8u,8);memcpy(&left,X4P(ss_vtables[i])+367u*8u,8);
+        assert(start==(void*)(X4P(SS_TARGET)) && stop==(void*)(X4P(PSCTX_STOP_FN)) && entered==(void*)(X4P(PSCTX_ENTERED)) && left==(void*)(X4P(PSCTX_LEFT)));
+        memcpy(X4P(ss_vtables[i])+PSCTX_STOP_SLOT,&start,8);assert(!psctx_pins());memcpy(X4P(ss_vtables[i])+PSCTX_STOP_SLOT,&stop,8);   /* a stop slot is pinned */
     }
     /* A station is no ship: U::Station (its RTTI) has X4's empty function (ret 0) as its camera handlers, and 1143 slots
      * in, behind its vtable, lies 0x34fe40 (mov rcx,[rcx+0x30]; call 0x7ad890: the live fault of 26 Nov, stop 223). */
     {   const uint32_t station=0x2b764d8u;unsigned char *col=NULL;void *entered=NULL,*left=NULL,*behind=NULL;
-        memcpy(&col,image+station-8,8);uint32_t td=0;memcpy(&td,col+12,4);assert(!strcmp((const char*)image+td+16,".?AVStation@U@@"));
+        memcpy(&col,X4P(station)-8,8);uint32_t td=0;memcpy(&td,col+12,4);assert(!strcmp((const char*)X4P(td)+16,".?AVStation@U@@"));
         for(unsigned i=0;i<SS_VTABLES;i++) assert(ss_vtables[i]!=station);
-        memcpy(&entered,image+station+366u*8u,8);memcpy(&left,image+station+367u*8u,8);memcpy(&behind,image+station+PSCTX_START_SLOT,8);
-        assert(entered==(void*)(image+0x963b0u) && left==entered && !memcmp(image+0x963b0,"\xc2\x00\x00",3));
-        assert(behind==(void*)(image+0x34fe40u) && !memcmp(image+0x34fe44,"\x48\x8b\x49\x30\xe8",5) && tpsnd_call_target(image,0x34fe48)==0x7ad890u);}
-    image[PSCTX_LEFT+5]^=0x01;assert(!psctx_pins());image[PSCTX_LEFT+5]^=0x01;
+        memcpy(&entered,X4P(station)+366u*8u,8);memcpy(&left,X4P(station)+367u*8u,8);memcpy(&behind,X4P(station)+PSCTX_START_SLOT,8);
+        assert(entered==(void*)(X4P(0x963b0u)) && left==entered && !memcmp(X4P(0x963b0),"\xc2\x00\x00",3));
+        assert(behind==(void*)(X4P(0x34fe40u)) && !memcmp(X4P(0x34fe44),"\x48\x8b\x49\x30\xe8",5) && tpsnd_call_target(image,0x34fe48)==0x7ad890u);}
+    X4P(PSCTX_LEFT+5)[0]^=0x01;assert(!psctx_pins());X4P(PSCTX_LEFT+5)[0]^=0x01;
     image=prior;
     printf("pinned native image player sound verified (the sound update and its listener, the placement's anchor, the sound start, the autopilot posts, the animated shot)\n");
 }

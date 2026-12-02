@@ -15,7 +15,7 @@ static void test_uimis_module_name(unsigned i,const char *name) {
     assert(size<16);memset(s,0,32);memcpy(s,name,size);memcpy(s+16,&size,8);memcpy(s+24,&cap,8);
 }
 static void test_uimis_make_cue(unsigned i,const char *module) {
-    unsigned char *cue=test_uimis_cues[i];uintptr_t vt=(uintptr_t)(image+SCRIPT_RNG_CUE_VT),def=(uintptr_t)test_uimis_definition[i],mod=(uintptr_t)test_uimis_module[i];
+    unsigned char *cue=test_uimis_cues[i];uintptr_t vt=(uintptr_t)(X4P(SCRIPT_RNG_CUE_VT)),def=(uintptr_t)test_uimis_definition[i],mod=(uintptr_t)test_uimis_module[i];
     memset(cue,0,0x200);memcpy(cue,&vt,8);memcpy(cue+UIMIS_CUE_DEFINITION,&def,8);
     memset(test_uimis_definition[i],0,0x200);memcpy(test_uimis_definition[i]+UIMIS_DEFINITION_MODULE,&mod,8);
     test_uimis_module_name(i,module);
@@ -240,15 +240,15 @@ static void test_ui_missions_native_image(const char *path) {
     /* mov edx,<event>; ... call/jmp MD::Cue_RaiseCueEvent 0x111e370 */
     static const struct {unsigned at;unsigned short event;} raises[]={{0x175902u,0x63b},{0x1b4acc+0u,0x640},{0x1bbe5du,0x641},{0x1bcaaeu,0x642},{0x1122959u,0x63e}};
     for(unsigned i=0;i<sizeof(raises)/sizeof(*raises);i++) {
-        uint32_t value=0;assert(image[raises[i].at]==0xba);memcpy(&value,image+raises[i].at+1,4);assert(value==raises[i].event);
+        uint32_t value=0;assert(X4P(raises[i].at)[0]==0xba);memcpy(&value,X4P(raises[i].at)+1,4);assert(value==raises[i].event);
     }
     /* StartBriefing reaches event_briefing_started through 0x11228d0 (call at 0x1bbe93). */
-    {int32_t rel=0;assert(image[0x1bbe93u]==0xe8);memcpy(&rel,image+0x1bbe94u,4);assert(0x1bbe98u+rel==0x11228d0u);}
+    {int32_t rel=0;assert(X4P(0x1bbe93u)[0]==0xe8);memcpy(&rel,X4P(0x1bbe94u),4);assert(X4REL(0x1bbe98u,rel)==0x11228d0u);}
     /* StartConversationFromMenu: cmp dword [rsi+0x1a0],1 on the manager it loaded from 0x38ee230. */
-    {static const unsigned char idle[]={0x83,0xbe,0xa0,0x01,0x00,0x00,0x01};assert(!memcmp(image+0x276b19u,idle,sizeof(idle)));
-     int32_t rel=0;memcpy(&rel,image+0x276b04u,4);assert(0x276b08u+rel==UIMIS_CONVERSATION_MANAGER);}
+    {static const unsigned char idle[]={0x83,0xbe,0xa0,0x01,0x00,0x00,0x01};assert(!memcmp(X4P(0x276b19u),idle,sizeof(idle)));
+     int32_t rel=0;memcpy(&rel,X4P(0x276b04u),4);assert(X4REL(0x276b08u,rel)==UIMIS_CONVERSATION_MANAGER);}
     /* The mission manager: 0x3d0 bytes, stored at 0x6cf1658. */
-    {int32_t rel=0;uint32_t size=0;memcpy(&size,image+0x12334c9u,4);assert(size==0x3d0);memcpy(&rel,image+0x12334e8u,4);assert(0x12334ecu+rel==UIMIS_MISSION_MANAGER);}
+    {int32_t rel=0;uint32_t size=0;memcpy(&size,X4P(0x12334c9u),4);assert(size==0x3d0);memcpy(&rel,X4P(0x12334e8u),4);assert(X4REL(0x12334ecu,rel)==UIMIS_MISSION_MANAGER);}
     /* Every entry of the families is in the guard's table, in its group. */
     for(unsigned k=1;k<UIMIS_KINDS;k++) {
         unsigned found=0;
@@ -262,7 +262,7 @@ static void test_ui_missions_native_image(const char *path) {
             assert(uiguard_table[i].kind==UIGUARD_LUA && uiguard_table[i].group==UIGUARD_G_CONVERSATION);found=1;}
         assert(found);
     }
-    image[0x1bbcb0u+0x40]^=1;uimis_pins_checked=0;assert(!uimis_pins() && pin_failed_rva==0x1bbcb0u);image[0x1bbcb0u+0x40]^=1;uimis_pins_checked=0;
+    X4P(0x1bbcb0u+0x40)[0]^=1;uimis_pins_checked=0;assert(!uimis_pins() && pin_failed_rva==0x1bbcb0u);X4P(0x1bbcb0u+0x40)[0]^=1;uimis_pins_checked=0;
     VirtualFree(image,0,MEM_RELEASE);
     image=prior;pnat_base=prior_base;
     printf("UI missions verified on the pinned image: pins, event numbers, manager offsets, guard entries\n");

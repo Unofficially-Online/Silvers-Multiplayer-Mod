@@ -5,7 +5,7 @@ static __declspec(align(16)) unsigned char test_mt_task[0x100];
 static uint64_t test_mt_slot[0x400/8];
 static volatile LONG test_mt_held,test_mt_go;
 static DWORD WINAPI test_mt_holder(LPVOID unused) {
-    (void)unused;CRITICAL_SECTION *lock=(CRITICAL_SECTION*)(image+MT_LOCK);
+    (void)unused;CRITICAL_SECTION *lock=(CRITICAL_SECTION*)(X4P(MT_LOCK));
     EnterCriticalSection(lock);InterlockedExchange(&test_mt_held,1);
     while(!InterlockedCompareExchange(&test_mt_go,0,0)) Sleep(1);
     LeaveCriticalSection(lock);return 0;
@@ -29,14 +29,14 @@ static void test_mt_reset(void) {
 }
 static void test_mt_write_sites(void) {
     for(unsigned i=0;i<MT_SITES;i++) {
-        unsigned char *p=image+mt_sites[i].rva;p[0]=0xff;p[1]=0x15;
-        int32_t d=mt_disp_to(mt_sites[i].rva,image+mt_sites[i].iat);memcpy(p+2,&d,4);
+        unsigned char *p=X4P(mt_sites[i].rva);p[0]=0xff;p[1]=0x15;
+        int32_t d=mt_disp_to(mt_sites[i].rva,X4P(mt_sites[i].iat));memcpy(p+2,&d,4);
     }
 }
 static void test_mass_traffic(void) {
     uint64_t saved_issued=stats.issued,saved_completed=stats.completed;DWORD saved_ui=ui_thread;uint32_t saved_active=stats.active;
     int saved_boot=boot_mode,saved_phase=boot_phase;unsigned char *saved_slot=mt_traffic.slot;
-    CRITICAL_SECTION *lock=(CRITICAL_SECTION*)(image+MT_LOCK);InitializeCriticalSection(lock);
+    CRITICAL_SECTION *lock=(CRITICAL_SECTION*)(X4P(MT_LOCK));InitializeCriticalSection(lock);
     test_mt_reset();ui_thread=GetCurrentThreadId();stats.active=1;boot_mode=1;boot_phase=0;stats.issued=0;
     /* Arm refusals: inactive, wrong thread, after the boot, bad mode; a zero image fails the pins. */
     stats.active=0;assert(!mt_arm(MT_SYNC));stats.active=1;
@@ -62,14 +62,14 @@ static void test_mass_traffic(void) {
     stats.issued=8;assert(mt_try_enter(lock) && mt_frame==8 && mt_frame_try==1 && !mt_frame_failed && mt_try_total==5);LeaveCriticalSection(lock);
     /* The frame-start wait: only g_semSimStart is counted. */
     HANDLE start=CreateEventW(NULL,TRUE,TRUE,NULL),unrelated=CreateEventW(NULL,TRUE,TRUE,NULL);assert(start && unrelated);
-    *(HANDLE*)(image+MT_SEM_START)=start;
+    *(HANDLE*)(X4P(MT_SEM_START))=start;
     assert(mt_wait(start,0)==WAIT_OBJECT_0 && mt_worker_waits==1 && mt_worker_wakes==1);
     assert(mt_wait(unrelated,0)==WAIT_OBJECT_0 && mt_worker_waits==1);
     /* Sync join. No task: nothing to join. */
     test_mt_reset();mt_active=1;mt_traffic.mode=MT_SYNC;stats.issued=10;
-    *(void**)(image+MT_TASK)=NULL;assert(mt_join(10,50) && mt_traffic.absent==1);
+    *(void**)(X4P(MT_TASK))=NULL;assert(mt_join(10,50) && mt_traffic.absent==1);
     memset(test_mt_task,0,sizeof(test_mt_task));InitializeCriticalSection((CRITICAL_SECTION*)(test_mt_task+MT_TASK_LOCK));
-    *(void**)(image+MT_TASK)=test_mt_task;mt_traffic.slot=(unsigned char*)test_mt_slot;memset(test_mt_slot,0,sizeof(test_mt_slot));
+    *(void**)(X4P(MT_TASK))=test_mt_task;mt_traffic.slot=(unsigned char*)test_mt_slot;memset(test_mt_slot,0,sizeof(test_mt_slot));
     /* The MoveWorker has not reached its frame-start wait: fail closed. */
     assert(!mt_join(10,30) && !strcmp(mt_stage,"worker") && mt_failures==1);mt_failures=0;
     /* Worker parked, pass done: joined, the next pass seeded with the completed tick's key. */
@@ -105,7 +105,7 @@ static void test_mass_traffic(void) {
     static __declspec(align(16)) unsigned char region_task[0x200];static uint64_t region_slot[0x400/8];
     memset(region_task,0,sizeof(region_task));memset(region_slot,0,sizeof(region_slot));
     InitializeCriticalSection((CRITICAL_SECTION*)(region_task+MT_REGION_LOCK));
-    *(void**)(image+MT_REGION_TASK)=region_task;mt_region.slot=(unsigned char*)region_slot;
+    *(void**)(X4P(MT_REGION_TASK))=region_task;mt_region.slot=(unsigned char*)region_slot;
     mt_worker_waits=mt_worker_wakes=7;assert(!mt_join(30,30) && !strcmp(mt_stage,"worker"));mt_failures=0;
     mt_worker_waits=8;region_task[MT_REGION_READY]=1;
     assert(mt_join(30,1000) && mt_region.joins==1 && mt_region.seeds==1 && region_slot[0x318/8]==lockstep_seed(MT_REGION_DOMAIN,30,0,0,0,0));
@@ -117,20 +117,20 @@ static void test_mass_traffic(void) {
     /* Both passes: traffic first, then region; a missing region task is only counted. */
     mt_traffic.mode=MT_SYNC;mt_traffic.slot=(unsigned char*)test_mt_slot;test_mt_task[MT_READY]=1;
     assert(mt_join(32,1000) && mt_traffic.joins==1 && mt_region.joins==3);
-    *(void**)(image+MT_REGION_TASK)=NULL;assert(mt_join(33,1000) && mt_region.absent==1 && mt_traffic.joins==2);
+    *(void**)(X4P(MT_REGION_TASK))=NULL;assert(mt_join(33,1000) && mt_region.absent==1 && mt_traffic.joins==2);
     /* Observe region: busy counted without waiting, no seed. */
-    *(void**)(image+MT_REGION_TASK)=region_task;mt_region.mode=MT_OBSERVE;region_task[MT_REGION_READY]=0;
+    *(void**)(X4P(MT_REGION_TASK))=region_task;mt_region.mode=MT_OBSERVE;region_task[MT_REGION_READY]=0;
     assert(mt_join(34,5000) && mt_region.busy==1 && mt_region.seeds==3);
     mt_region.slot=NULL;
     {DWORD id=0;unsigned char *found=mt_find_slot(L"RegionManager",&id);assert(!found && !id);}
     mt_region.mode=MT_SYNC;region_task[MT_REGION_READY]=1;assert(!mt_join(35,1000) && !strcmp(mt_stage,"region_thread"));mt_failures=0;
-    DeleteCriticalSection((CRITICAL_SECTION*)(region_task+MT_REGION_LOCK));*(void**)(image+MT_REGION_TASK)=NULL;
+    DeleteCriticalSection((CRITICAL_SECTION*)(region_task+MT_REGION_LOCK));*(void**)(X4P(MT_REGION_TASK))=NULL;
     /* A slow pass is sampled once after 1 s: its thread's RIP and image code addresses on its stack. */
     {
         static volatile LONG spin_stop;spin_stop=0;
         HANDLE spinner=CreateThread(NULL,0,test_mt_spin,(LPVOID)&spin_stop,0,NULL);assert(spinner);
         mt_pass_reset(&mt_region);mt_region.mode=MT_SYNC;mt_region.slot=(unsigned char*)region_slot;mt_region.thread_id=GetThreadId(spinner);
-        *(void**)(image+MT_REGION_TASK)=region_task;InitializeCriticalSection((CRITICAL_SECTION*)(region_task+MT_REGION_LOCK));
+        *(void**)(X4P(MT_REGION_TASK))=region_task;InitializeCriticalSection((CRITICAL_SECTION*)(region_task+MT_REGION_LOCK));
         region_task[MT_REGION_READY]=0;mt_traffic.mode=MT_OFF;
         HANDLE late=CreateThread(NULL,0,test_mt_region_late,region_task,0,NULL);assert(late);
         assert(mt_join(36,5000) && mt_region.stalls==1 && mt_region.stall_ms>=MT_STALL_MS && mt_region.stall_tick==stats.issued &&
@@ -142,13 +142,13 @@ static void test_mass_traffic(void) {
         assert(!mt_join(37,1500) && !strcmp(mt_stage,"region_pass") && mt_region.stalls==3);
         mt_region.timeout_ms=MT_REGION_TIMEOUT_MS;mt_failures=0;
         InterlockedExchange(&spin_stop,1);WaitForSingleObject(spinner,5000);CloseHandle(spinner);
-        DeleteCriticalSection((CRITICAL_SECTION*)(region_task+MT_REGION_LOCK));*(void**)(image+MT_REGION_TASK)=NULL;
+        DeleteCriticalSection((CRITICAL_SECTION*)(region_task+MT_REGION_LOCK));*(void**)(X4P(MT_REGION_TASK))=NULL;
     }
     /* Stride 3: the kick of the frame after tick T passes unless T+1 is on the stride; the byte
      * is held at 0 only between two joins and comes back at the join and at the restore. */
     {
         test_mt_reset();mt_active=1;mt_traffic.mode=MT_SYNC;mt_traffic.slot=(unsigned char*)test_mt_slot;
-        *(void**)(image+MT_TASK)=test_mt_task;test_mt_task[MT_READY]=1;mt_worker_waits=1;mt_worker_wakes=0;
+        *(void**)(X4P(MT_TASK))=test_mt_task;test_mt_task[MT_READY]=1;mt_worker_waits=1;mt_worker_wakes=0;
         DWORD ui=ui_thread;uint64_t saved_stride_issued=stats.issued;stats.issued=0;
         stats.active=0;assert(!mt_stride_arm(3));stats.active=1;
         ui_thread=GetCurrentThreadId()+1;assert(!mt_stride_arm(3));ui_thread=ui;
@@ -171,7 +171,7 @@ static void test_mass_traffic(void) {
         {
             static __declspec(align(16)) unsigned char stride_region[0x200];static uint64_t stride_slot[0x80];
             memset(stride_region,0,sizeof(stride_region));InitializeCriticalSection((CRITICAL_SECTION*)(stride_region+MT_REGION_LOCK));
-            *(void**)(image+MT_REGION_TASK)=stride_region;stride_region[MT_REGION_READY]=1;
+            *(void**)(X4P(MT_REGION_TASK))=stride_region;stride_region[MT_REGION_READY]=1;
             mt_active=1;mt_region.mode=MT_SYNC;mt_region.slot=(unsigned char*)stride_slot;mt_stride_skips=0;
             for(unsigned i=0;i<6;i++) {
                 assert(mt_join(40+i,1000));
@@ -180,12 +180,12 @@ static void test_mass_traffic(void) {
             }
             assert(mt_stride_skips==3); /* each held frame once, not per pass */
             mt_restore();assert(test_mt_task[MT_READY]==1 && stride_region[MT_REGION_READY]==1 && !mt_region.held);
-            DeleteCriticalSection((CRITICAL_SECTION*)(stride_region+MT_REGION_LOCK));*(void**)(image+MT_REGION_TASK)=NULL;
+            DeleteCriticalSection((CRITICAL_SECTION*)(stride_region+MT_REGION_LOCK));*(void**)(X4P(MT_REGION_TASK))=NULL;
             /* Region alone is enough to arm it; traffic need not be synced. */
             test_mt_reset();stats.issued=0;mt_region.mode=MT_SYNC;assert(mt_stride_arm(2));
         }
         stats.issued=saved_stride_issued;
-        *(void**)(image+MT_TASK)=NULL;test_mt_reset();
+        *(void**)(X4P(MT_TASK))=NULL;test_mt_reset();
     }
     /* Arming: a pass reruns identically; the shared patches need the pins (zero image). */
     test_mt_reset();stats.active=1;boot_phase=0;stats.issued=0;
@@ -200,9 +200,9 @@ static void test_mass_traffic(void) {
     assert(mt_install_patches() && mt_site_state(0)==1 && mt_site_state(1)==1);
     mt_patched=mt_installed=1;assert(mt_owned());
     *(void**)mt_page=NULL;assert(!mt_owned());*(void**)mt_page=(void*)mt_try_enter;
-    int32_t foreign=0x01020304;memcpy(image+MT_WAIT_SITE+2,&foreign,4);assert(mt_site_state(1)==-1 && !mt_owned());
+    int32_t foreign=0x01020304;memcpy(X4P(MT_WAIT_SITE)+2,&foreign,4);assert(mt_site_state(1)==-1 && !mt_owned());
     mt_restore();assert(!mt_restored && mt_installed && mt_site_state(0)==0); /* the foreign site stays marked */
-    int32_t ours=mt_disp_to(MT_WAIT_SITE,mt_page+8);memcpy(image+MT_WAIT_SITE+2,&ours,4);
+    int32_t ours=mt_disp_to(MT_WAIT_SITE,mt_page+8);memcpy(X4P(MT_WAIT_SITE)+2,&ours,4);
     mt_restore();assert(mt_restored && !mt_installed && mt_site_state(1)==0 && !mt_active);
     /* finish() restores through mt_restore. */
     test_mt_reset();assert(mt_install_patches());mt_patched=mt_installed=1;mt_active=1;
@@ -221,16 +221,16 @@ static void test_mass_traffic(void) {
     assert(n>0 && n+strlen("[X4LAN] NATIVE_GATE MASS_TRAFFIC tick=18446744073709551615 \n")<2048 && strstr(status," camera=- "));
     /* The camera sample: mode and the hash of the local PosRot. */
     static __declspec(align(16)) unsigned char universe[0x400],camera[0x900];memset(universe,0,sizeof(universe));memset(camera,0,sizeof(camera));
-    *(void**)(image+0x3d198f8)=universe;*(void**)(universe+0x3d0)=camera;*(uint32_t*)(camera+0x868)=4294967295u;
+    *(void**)(X4P(0x3d198f8))=universe;*(void**)(universe+0x3d0)=camera;*(uint32_t*)(camera+0x868)=4294967295u;
     uint32_t mode;uint64_t h0=mt_camera_hash(&mode);camera[0x5cf]=1;uint64_t h1=mt_camera_hash(&mode);camera[0x5d0]=1;
     assert(h0 && h1 && h0!=h1 && mt_camera_hash(&mode)==h1 && mode==4294967295u);
     n=mt_status(status,sizeof(status));
     assert(n>0 && n+strlen("[X4LAN] NATIVE_GATE MASS_TRAFFIC tick=18446744073709551615 \n")<2048 && strstr(status," camera=4294967295:"));
-    *(void**)(image+0x3d198f8)=NULL;
-    test_mt_reset();*(void**)(image+MT_TASK)=NULL;*(HANDLE*)(image+MT_SEM_START)=NULL;CloseHandle(start);CloseHandle(unrelated);
-    for(unsigned i=0;i<MT_SITES;i++) memset(image+mt_sites[i].rva,0,6);
+    *(void**)(X4P(0x3d198f8))=NULL;
+    test_mt_reset();*(void**)(X4P(MT_TASK))=NULL;*(HANDLE*)(X4P(MT_SEM_START))=NULL;CloseHandle(start);CloseHandle(unrelated);
+    for(unsigned i=0;i<MT_SITES;i++) memset(X4P(mt_sites[i].rva),0,6);
     DeleteCriticalSection(&other);DeleteCriticalSection((CRITICAL_SECTION*)(test_mt_task+MT_TASK_LOCK));DeleteCriticalSection(lock);
-    memset(image+MT_LOCK,0,sizeof(CRITICAL_SECTION));mt_traffic.slot=saved_slot;
+    memset(X4P(MT_LOCK),0,sizeof(CRITICAL_SECTION));mt_traffic.slot=saved_slot;
     stats.issued=saved_issued;stats.completed=saved_completed;ui_thread=saved_ui;stats.active=saved_active;stats.reason=saved_reason;stats.restored=0;
     boot_mode=saved_boot;boot_phase=saved_phase;
     printf("mass traffic try/wait counting, sync/observe join, RNG point, patch/restore/finish and status tests PASS\n");
@@ -245,7 +245,7 @@ static void test_mass_traffic_native_image(const char *path) {
         assert(section.VirtualAddress<=nt.OptionalHeader.SizeOfImage && section.SizeOfRawData<=nt.OptionalHeader.SizeOfImage-section.VirtualAddress);
         if(section.SizeOfRawData) {
             assert(!fseek(file,section.PointerToRawData,SEEK_SET));
-            assert(fread(image+section.VirtualAddress,1,section.SizeOfRawData,file)==section.SizeOfRawData);
+            assert(fread((image+section.VirtualAddress),1,section.SizeOfRawData,file)==section.SizeOfRawData);
         }
         assert(!fseek(file,next,SEEK_SET));
     }
@@ -253,25 +253,25 @@ static void test_mass_traffic_native_image(const char *path) {
     /* Both sites are the original IAT calls; the pins hold. */
     mt_page=NULL;assert(mt_site_state(0)==0 && mt_site_state(1)==0 && mt_pins_ok());
     /* Zone::Move TryEnters g_MassTrafficLock; the MoveWorker waits on g_semSimStart; the kick reads the task. */
-    int32_t d;memcpy(&d,image+0x834c6a,4);assert(!memcmp(image+0x834c67,"\x48\x8d\x0d",3) && 0x834c6eu+(uint32_t)d==MT_LOCK);
-    memcpy(&d,image+0xef45e6,4);assert(!memcmp(image+0xef45e3,"\x48\x8b\x0d",3) && 0xef45eau+(uint32_t)d==MT_SEM_START);
-    memcpy(&d,image+0xef477a,4);assert(!memcmp(image+0xef4777,"\x48\x8b\x3d",3) && 0xef477eu+(uint32_t)d==MT_TASK);
+    int32_t d;memcpy(&d,X4P(0x834c6a),4);assert(!memcmp(X4P(0x834c67),"\x48\x8d\x0d",3) && X4REL(0x834c6eu,d)==MT_LOCK);
+    memcpy(&d,X4P(0xef45e6),4);assert(!memcmp(X4P(0xef45e3),"\x48\x8b\x0d",3) && X4REL(0xef45eau,d)==MT_SEM_START);
+    memcpy(&d,X4P(0xef477a),4);assert(!memcmp(X4P(0xef4777),"\x48\x8b\x3d",3) && X4REL(0xef477eu,d)==MT_TASK);
     /* The kick clears the ready byte and signals +0xa8; the pass sets the ready byte and parks on +0xa0. */
-    assert(!memcmp(image+0xef47a0,"\x80\xbf\x88\x00\x00\x00\x00",7) && !memcmp(image+0xef47a9,"\xc6\x87\x88\x00\x00\x00\x00",7) &&
-           !memcmp(image+0xef47bb,"\x48\x8b\x8f\xa8\x00\x00\x00",7));
-    assert(!memcmp(image+0x8c07a7,"\x41\xc6\x85\x88\x00\x00\x00\x01",8) && !memcmp(image+0x8c07da,"\x41\x87\x85\xa0\x00\x00\x00",7));
-    assert(!memcmp(image+0x2b8d160,"MassTrafficUpdateTask",22) && !memcmp(image+0x2c53ab0,"RegionManager",14));
+    assert(!memcmp(X4P(0xef47a0),"\x80\xbf\x88\x00\x00\x00\x00",7) && !memcmp(X4P(0xef47a9),"\xc6\x87\x88\x00\x00\x00\x00",7) &&
+           !memcmp(X4P(0xef47bb),"\x48\x8b\x8f\xa8\x00\x00\x00",7));
+    assert(!memcmp(X4P(0x8c07a7),"\x41\xc6\x85\x88\x00\x00\x00\x01",8) && !memcmp(X4P(0x8c07da),"\x41\x87\x85\xa0\x00\x00\x00",7));
+    assert(!memcmp(X4P(0x2b8d160),"MassTrafficUpdateTask",22) && !memcmp(X4P(0x2c53ab0),"RegionManager",14));
     /* The region kick reads its task, clears +0x140 and signals +0x160; Run (runnable at task+0x20) sets +0x140 and parks on +0x158. */
-    memcpy(&d,image+0xef47d7,4);assert(!memcmp(image+0xef47d4,"\x48\x8b\x3d",3) && 0xef47dbu+(uint32_t)d==MT_REGION_TASK);
-    assert(!memcmp(image+0xef4807,"\x80\xbf\x40\x01\x00\x00\x00",7) && !memcmp(image+0xef4810,"\xc6\x87\x40\x01\x00\x00\x00",7) &&
-           !memcmp(image+0xef4822,"\x48\x8b\x8f\x60\x01\x00\x00",7));
-    assert(!memcmp(image+0xef315a,"\x48\x8d\x8e\xf8\x00\x00\x00",7) && !memcmp(image+0xef317f,"\xc6\x86\x20\x01\x00\x00\x01",7) &&
-           !memcmp(image+0xef31b0,"\x87\x86\x38\x01\x00\x00",6));
-    image[0xef3200]^=1;assert(!mt_pins_ok());image[0xef3200]^=1;
-    image[0xef4800]^=1;assert(!mt_pins_ok());image[0xef4800]^=1;
+    memcpy(&d,X4P(0xef47d7),4);assert(!memcmp(X4P(0xef47d4),"\x48\x8b\x3d",3) && X4REL(0xef47dbu,d)==MT_REGION_TASK);
+    assert(!memcmp(X4P(0xef4807),"\x80\xbf\x40\x01\x00\x00\x00",7) && !memcmp(X4P(0xef4810),"\xc6\x87\x40\x01\x00\x00\x00",7) &&
+           !memcmp(X4P(0xef4822),"\x48\x8b\x8f\x60\x01\x00\x00",7));
+    assert(!memcmp(X4P(0xef315a),"\x48\x8d\x8e\xf8\x00\x00\x00",7) && !memcmp(X4P(0xef317f),"\xc6\x86\x20\x01\x00\x00\x01",7) &&
+           !memcmp(X4P(0xef31b0),"\x87\x86\x38\x01\x00\x00",6));
+    X4P(0xef3200)[0]^=1;assert(!mt_pins_ok());X4P(0xef3200)[0]^=1;
+    X4P(0xef4800)[0]^=1;assert(!mt_pins_ok());X4P(0xef4800)[0]^=1;
     /* Tampering anywhere in a pinned block refuses. */
-    image[0x8c0b00]^=1;assert(!mt_pins_ok());image[0x8c0b00]^=1;
-    image[0x834c6e]^=1;assert(mt_site_state(0)==-1 && !mt_pins_ok());image[0x834c6e]^=1;assert(mt_pins_ok());
+    X4P(0x8c0b00)[0]^=1;assert(!mt_pins_ok());X4P(0x8c0b00)[0]^=1;
+    X4P(0x834c6e)[0]^=1;assert(mt_site_state(0)==-1 && !mt_pins_ok());X4P(0x834c6e)[0]^=1;assert(mt_pins_ok());
     assert(VirtualFree(image,0,MEM_RELEASE));image=prior;mt_page=prior_page;
     puts("mass traffic native sites, task protocol, thread name, pins and tamper refusal verified");
 }

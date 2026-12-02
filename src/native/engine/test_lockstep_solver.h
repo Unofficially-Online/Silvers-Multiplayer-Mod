@@ -9,13 +9,13 @@ static void test_solver_native_image(const char *path) {
     assert(dos.e_lfanew>0 && dos.e_lfanew<4096 && !fseek(f,dos.e_lfanew,SEEK_SET));
     IMAGE_NT_HEADERS64 nt;assert(fread(&nt,1,sizeof(nt),f)==sizeof(nt));
     assert(nt.Signature==IMAGE_NT_SIGNATURE && nt.FileHeader.Machine==IMAGE_FILE_MACHINE_AMD64 &&
-           nt.FileHeader.TimeDateStamp==0x6a1eaded && nt.OptionalHeader.SizeOfImage==0x6fa9000 &&
+           x4_select_timestamp(nt.FileHeader.TimeDateStamp) && nt.OptionalHeader.SizeOfImage==0x6fa9000 &&
            nt.FileHeader.SizeOfOptionalHeader==sizeof(IMAGE_OPTIONAL_HEADER64));
     unsigned offset=0;
     for(unsigned i=0;i<nt.FileHeader.NumberOfSections;i++) {
         IMAGE_SECTION_HEADER section;assert(fread(&section,1,sizeof(section),f)==sizeof(section));
-        if(SOLVER_RVA>=section.VirtualAddress && SOLVER_RVA+224<=section.VirtualAddress+section.SizeOfRawData)
-            offset=section.PointerToRawData+SOLVER_RVA-section.VirtualAddress;
+        if(x4_rva(SOLVER_RVA)>=section.VirtualAddress && x4_rva(SOLVER_RVA)+224<=section.VirtualAddress+section.SizeOfRawData)
+            offset=section.PointerToRawData+x4_rva(SOLVER_RVA)-section.VirtualAddress;
     }
     assert(offset && !fseek(f,(long)offset,SEEK_SET));unsigned char actual[224];
     assert(fread(actual,1,sizeof(actual),f)==sizeof(actual));fclose(f);
@@ -76,7 +76,7 @@ static void test_solver_observation(void) {
     *(uint64_t*)(object+8)=777;*(uint64_t*)(other+8)=888;
     player_observer_controller=controller;player_observer_object=object;player_observer_actor=123;
     *(void**)(controller+0x28)=object;*(void**)(controller+0x30)=slots;
-    *(void**)(image+0x6cf1538)=configuration;*(uint32_t*)(image+0x2f4b6f4)=0;
+    *(void**)(X4P(0x6cf1538))=configuration;*(uint32_t*)(X4P(0x2f4b6f4))=0;
     *(void**)(agent+0xf80)=state;*(void**)(agent+0xef0)=other;
     flight_samples[0].agent=agent;flight_samples[0].model=model;actor_components[0]=other;actor_ids[0]=888;
     stats.active=1;stats.issued=7;boot_phase=3;ui_thread=GetCurrentThreadId();solver_installed=1;
@@ -114,7 +114,7 @@ static void test_solver_observation(void) {
     assert(solver_failures==1 && test_calls==4);*(void**)(agent+0xf80)=state;
     solver_observe(test_solver_original,arguments[0],arguments[1],arguments[2],arguments[3],arguments[4],0);
     assert(solver_failures==2 && test_calls==5);
-    *(void**)(image+0x6cf1538)=NULL;
+    *(void**)(X4P(0x6cf1538))=NULL;
     solver_observe(test_solver_original,arguments[0],arguments[1],arguments[2],arguments[3],arguments[4],0xd93559);
     assert(solver_failures==3 && test_calls==6 && !solver_events[4].valid);
     solver_count=SOLVER_CAPACITY;
@@ -122,9 +122,9 @@ static void test_solver_observation(void) {
     assert(solver_failures==4 && test_calls==7);
     solver_scope_begin(&outer,1,controller,NULL,NULL,0);solver_scope_begin(&inner,1,controller,NULL,NULL,0);
     solver_scope_end(&outer);solver_scope_end(&inner);assert(!solver_current_scope && !solver_open_scopes && solver_failures==6);
-    solver_original_word=123;solver_patched_word=456;*(uint64_t*)(image+SOLVER_RVA)=789;solver_restore();
-    assert(solver_installed && !solver_restored && *(uint64_t*)(image+SOLVER_RVA)==789);
-    *(uint64_t*)(image+SOLVER_RVA)=456;solver_restore();assert(!solver_installed && solver_restored && *(uint64_t*)(image+SOLVER_RVA)==123);
+    solver_original_word=123;solver_patched_word=456;*(uint64_t*)(X4P(SOLVER_RVA))=789;solver_restore();
+    assert(solver_installed && !solver_restored && *(uint64_t*)(X4P(SOLVER_RVA))==789);
+    *(uint64_t*)(X4P(SOLVER_RVA))=456;solver_restore();assert(!solver_installed && solver_restored && *(uint64_t*)(X4P(SOLVER_RVA))==123);
     assert(!solver_pins()); /* A wrong image cannot install even when its site looks right. */
     memset(solver_events,0,sizeof(solver_events));memset(solver_owners,0,sizeof(solver_owners));
     solver_count=solver_failures=solver_excluded=solver_restored=0;solver_enabled_tick=0;

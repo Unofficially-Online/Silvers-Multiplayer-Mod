@@ -231,7 +231,7 @@ __attribute__((unused)) static int npc_cue_name_with(npc_reader read,void *exec,
         if(count+1==NPC_NAME_LIMIT) return 0;
     }
     cue_path p;char text[256];
-    if(!cue_path_with(read,(uintptr_t)(image+CUE_PATH_VT),definition,text,sizeof(text),&p)) {cue_path_refused(&p);return 0;}
+    if(!cue_path_with(read,(uintptr_t)(X4P(CUE_PATH_VT)),definition,text,sizeof(text),&p)) {cue_path_refused(&p);return 0;}
     strcpy(out,text);
     if(cache) {npc_names[slot].definition=definition;strcpy(npc_names[slot].cue,text);}
     return 1;

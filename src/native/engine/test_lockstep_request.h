@@ -10,13 +10,13 @@ static void test_request_native_image(const char *path) {
     assert(fread(&dos,1,sizeof(dos),f)==sizeof(dos) && dos.e_magic==IMAGE_DOS_SIGNATURE);
     assert(dos.e_lfanew>0 && dos.e_lfanew<4096 && !fseek(f,dos.e_lfanew,SEEK_SET));
     assert(fread(&nt,1,sizeof(nt),f)==sizeof(nt) && nt.Signature==IMAGE_NT_SIGNATURE &&
-        nt.FileHeader.Machine==IMAGE_FILE_MACHINE_AMD64 && nt.FileHeader.TimeDateStamp==0x6a1eaded &&
+        nt.FileHeader.Machine==IMAGE_FILE_MACHINE_AMD64 && x4_select_timestamp(nt.FileHeader.TimeDateStamp) &&
         nt.OptionalHeader.SizeOfImage==0x6fa9000 && nt.FileHeader.SizeOfOptionalHeader==sizeof(IMAGE_OPTIONAL_HEADER64));
     unsigned offset=0;
     for(unsigned i=0;i<nt.FileHeader.NumberOfSections;i++) {
         IMAGE_SECTION_HEADER section;assert(fread(&section,1,sizeof(section),f)==sizeof(section));
-        if(REQUEST_RVA>=section.VirtualAddress && REQUEST_RVA+214<=section.VirtualAddress+section.SizeOfRawData)
-            offset=section.PointerToRawData+REQUEST_RVA-section.VirtualAddress;
+        if(x4_rva(REQUEST_RVA)>=section.VirtualAddress && x4_rva(REQUEST_RVA)+214<=section.VirtualAddress+section.SizeOfRawData)
+            offset=section.PointerToRawData+x4_rva(REQUEST_RVA)-section.VirtualAddress;
     }
     unsigned char actual[214];assert(offset && !fseek(f,(long)offset,SEEK_SET) && fread(actual,1,214,f)==214);fclose(f);
     assert(hash_ok(actual,214,"ef39acf755eaecacd63bb4b33fe48ad93094952929135412787ef0efe0b3b4b4"));
@@ -79,7 +79,7 @@ static DWORD WINAPI test_request_stop_worker(LPVOID mode) {
 static void test_request_concurrent_stop(void) {
     for(unsigned mode=0;mode<2;mode++) {
         request_installed=stats.active=1;boot_phase=3;request_closing=0;
-        request_original_word=123;request_patched_word=456;*(uint64_t*)(image+REQUEST_RVA)=456;
+        request_original_word=123;request_patched_word=456;*(uint64_t*)(X4P(REQUEST_RVA))=456;
         test_request_entered=CreateEventW(NULL,TRUE,FALSE,NULL);test_request_continue=CreateEventW(NULL,TRUE,FALSE,NULL);
         assert(test_request_entered && test_request_continue);
         unsigned calls=test_request_calls;
@@ -147,7 +147,7 @@ static void test_request_actual_fallbacks(void *agent,void *model) {
     request_agent_begin(&outer,1,agent);solver_scope_begin(&flight,2,model,agent,(unsigned char*)agent+0xad0,1);
     assert(outer.record);test_request_outer_agent=&outer;test_request_outer_flight=&flight;test_request_unknown_self=unknown;
     for(unsigned which=0;which<2;which++) {
-        unsigned char *entry=image+(which?FLIGHT_UPDATE:AGENT_ORIGINAL),saved[14];DWORD old,ignored;
+        unsigned char *entry=X4P((which?FLIGHT_UPDATE:AGENT_ORIGINAL)),saved[14];DWORD old,ignored;
         memcpy(saved,entry,14);assert(VirtualProtect(entry,14,PAGE_EXECUTE_READWRITE,&old));
         entry[0]=0xff;entry[1]=0x25;memset(entry+2,0,4);
         void *target=which?(void*)test_request_flight_fallback_original:(void*)test_request_agent_fallback_original;
@@ -213,11 +213,11 @@ static void test_request_observation(void) {
     test_request_concurrent_stop();
     world_identities=VirtualAlloc(NULL,sizeof(*world_identities)*WORLD_IDENTITY_CAPACITY,MEM_COMMIT|MEM_RESERVE,PAGE_READWRITE);
     assert(world_identities && world_identity_record(777,123));
-    *(uint64_t*)(object+8)=777;*(void**)(object+0x200)=controller;*(void**)controller=image+0x2c51158;
+    *(uint64_t*)(object+8)=777;*(void**)(object+0x200)=controller;*(void**)controller=X4P(0x2c51158);
     *(void**)(controller+0x28)=object;*(void**)(controller+0x30)=agent+0xad0;*(void**)(controller+0x40)=agent;
     *(void**)(agent+0xef0)=object;*(void**)(agent+0xf80)=state;*(void**)(agent+0xf10)=model;
-    *(void**)model=image+FLIGHT_ENTRY-0x70;*(void**)(model+0x10)=agent;memcpy(other_model,model,sizeof(model));
-    *(void**)(image+0x6cf1538)=configuration;*(unsigned*)(image+0x38f4ee4)=0;*(unsigned*)(image+0x2f4b6f4)=1;
+    *(void**)model=X4P(FLIGHT_ENTRY)-0x70;*(void**)(model+0x10)=agent;memcpy(other_model,model,sizeof(model));
+    *(void**)(X4P(0x6cf1538))=configuration;*(unsigned*)(X4P(0x38f4ee4))=0;*(unsigned*)(X4P(0x2f4b6f4))=1;
     actor_components[0]=object;actor_ids[0]=777;flight_samples[0].agent=agent;flight_samples[0].model=model;
     stats.active=1;stats.issued=7;boot_phase=3;ui_thread=GetCurrentThreadId();solver_installed=request_installed=1;
     request_agent_scope outer,inner;solver_scope flight;
@@ -241,10 +241,10 @@ static void test_request_observation(void) {
     test_request_axis=99;calls=test_request_calls;
     request_observe(test_request_original,test_request_self,test_request_value,99,test_request_epsilon,0xec9274);
     assert(test_request_calls==calls+1 && request_failures==3);test_request_axis=2;
-    *(void**)(image+0x6cf1538)=NULL;calls=test_request_calls;
+    *(void**)(X4P(0x6cf1538))=NULL;calls=test_request_calls;
     request_observe(test_request_original,test_request_self,test_request_value,2,test_request_epsilon,0xec9274);
     assert(test_request_calls==calls+1 && request_count==2 && !request_events[1].valid && request_failures==4);
-    *(void**)(image+0x6cf1538)=configuration;
+    *(void**)(X4P(0x6cf1538))=configuration;
     request_count=REQUEST_CAPACITY;calls=test_request_calls;
     request_observe(test_request_original,test_request_self,test_request_value,2,test_request_epsilon,0xec9274);
     assert(test_request_calls==calls+1 && request_failures==5);request_count=2;
@@ -265,7 +265,7 @@ static void test_request_observation(void) {
     solver_scope_end(&flight);request_agent_end(&outer);
     test_request_actual_fallbacks(agent,model);
     _Alignas(16) unsigned char queue[0x90]={0};uintptr_t bounds[]={(uintptr_t)queue,(uintptr_t)queue+0x90,(uintptr_t)queue+0x90};
-    *(uintptr_t*)queue=(uintptr_t)image+0x1234;*(uint64_t*)(queue+0x10)=777;*(uintptr_t*)(queue+0x18)=0xdeadbeef;
+    *(uintptr_t*)queue=(uintptr_t)X4P(0x1234);*(uint64_t*)(queue+0x10)=777;*(uintptr_t*)(queue+0x18)=0xdeadbeef;
     request_snapshot snapshot={0};assert(request_queue_copy(read_local,bounds,&snapshot,0));
     assert(snapshot.queue_count[0]==1 && !snapshot.unknown_refs && snapshot.resource_refs==1 &&
         *(uint64_t*)snapshot.queue[0]==0x1234 && *(uint64_t*)(snapshot.queue[0]+0x10)==123 &&
@@ -273,9 +273,9 @@ static void test_request_observation(void) {
     bounds[1]++;assert(!request_queue_copy(read_local,bounds,&snapshot,0));bounds[1]--;
     bounds[1]=bounds[2]=bounds[0]+0x90*(REQUEST_QUEUE_CAPACITY+1);assert(!request_queue_copy(read_local,bounds,&snapshot,0));
     bounds[1]=bounds[2]=bounds[0]+0x90;*(uintptr_t*)queue=1;assert(!request_queue_copy(read_local,bounds,&snapshot,0));
-    request_original_word=123;request_patched_word=456;*(uint64_t*)(image+REQUEST_RVA)=789;request_restore();
-    assert(request_installed && !request_restored && *(uint64_t*)(image+REQUEST_RVA)==789);
-    *(uint64_t*)(image+REQUEST_RVA)=456;request_restore();assert(!request_installed && request_restored && *(uint64_t*)(image+REQUEST_RVA)==123);
+    request_original_word=123;request_patched_word=456;*(uint64_t*)(X4P(REQUEST_RVA))=789;request_restore();
+    assert(request_installed && !request_restored && *(uint64_t*)(X4P(REQUEST_RVA))==789);
+    *(uint64_t*)(X4P(REQUEST_RVA))=456;request_restore();assert(!request_installed && request_restored && *(uint64_t*)(X4P(REQUEST_RVA))==123);
     assert(!request_pins());test_request_export_bounds();
     memset(request_events,0,sizeof(request_events));memset(request_scopes,0,sizeof(request_scopes));memset(request_owners,0,sizeof(request_owners));
     request_count=request_scope_count=request_failures=request_excluded=request_restored=0;request_enabled_tick=0;

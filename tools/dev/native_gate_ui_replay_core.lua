@@ -3566,10 +3566,13 @@ function K.script(plan,start,tools)
     local lua=type(e[3])=='number' and tools.slot_lua(e[3]) or tools.saved_lua(e[3])
     tools.env.AddUITriggeredEvent('X4LAN_UiReplay','Hull',{ship=lua,percent=e[4]});return 'lua' end
   -- Test only (MD Friendly, canonical: in every client's plan at the same tick; friendly fire, 24 Nov):
-  -- {tick,'friendly',SLOT,NAME[,FACTION[,MACRO[,METRES[,PILOT[,SHIELD[,HULL[,HOLD[,FLOOR[,SIDE]]]]]]]]]}: a ship of FACTION (terran)
+  -- {tick,'friendly',SLOT,NAME[,FACTION[,MACRO[,METRES[,PILOT[,SHIELD[,HULL[,HOLD[,FLOOR[,SIDE[,RESPONSE[,UNARMED[,SKILL]]]]]]]]]]]]}: a ship of FACTION (terran)
   -- with its pilot (PILOT 0: none, it stays put; SHIELD 0: its shield down at the start; HULL: its hull percentage; HOLD 1: its
   -- pilot waits where it is; FLOOR: its minimum hull percentage), called NAME, METRES (400) straight ahead of slot SLOT's ship
-  -- (MACRO: ship_ter_m_corvette_01_a_macro) and SIDE metres (0) to its right.
+  -- (MACRO: ship_ter_m_corvette_01_a_macro) and SIDE metres (0) to its right; RESPONSE: its pilot's answer to being attacked
+  -- (the signal 'attacked': 'attack' fights back and never flees, as a ship set so does for player 1 too); UNARMED 1: its guns
+  -- and turrets removed (X4's 'fight' answer needs firepower); SKILL: its pilot's skills (0..15) all set to that (a pilot
+  -- of little skill never flees on X4's 'auto' answer, and is likelier to bail).
   -- {tick,'target_named',NAME[,FACTION]}: this
   -- client's player targets the ship of that name and owner (the soft target, as a click on it).
   elseif op=='friendly' then call=function()
@@ -3579,7 +3582,10 @@ function K.script(plan,start,tools)
     if e[6] and e[6]~='ship_ter_m_corvette_01_a_macro' then t.m=e[6] end
     if e[10] then t.h=e[10] end
     if e[12] then t.k=e[12] end
-    if e[13] then t.x=e[13] end
+    if e[13] and e[13]~=0 then t.x=e[13] end
+    if e[14] and e[14]~='auto' then t.r=e[14] end   -- X4's own answer left out (one replay event holds 160 bytes)
+    if e[15]==1 then t.u=1 end
+    if e[16] then t.q=e[16] end
     tools.env.AddUITriggeredEvent('X4LAN_UiReplay','Friendly',t);return 'lua' end
   -- Test only (MD Hostile, canonical by its UI event; enemy AI per player, 25 Nov):
   -- {tick,'hostile',SLOT,NAME[,FACTION[,MACRO[,METRES[,COUNT[,PURPOSE[,WARP[,FLOOR[,ORDER]]]]]]]]}: COUNT (2) armed ships
@@ -3756,6 +3762,23 @@ function K.script(plan,start,tools)
      end
     end
     return 'no_ship' end
+  -- Read only (scenario provoke): {tick,'friendly_look',NAME}: the ship of that name among the owners it can have here
+  -- (terran, then ownerless after its crew bailed, then player once claimed): 'owner=.. hostile=.. enemy=.. hull=..
+  -- shield=.. pilot=..' (X4's own readings for this client's player), 'no_ship' when none.
+  elseif op=='friendly_look' then call=function()
+    for _,owner in ipairs({e[4] or 'terran','ownerless','player'}) do
+     for _,object in ipairs(tools.env.GetContainedObjectsByOwner(owner) or {}) do
+      if tools.env.GetComponentData(object,'name')==e[3] then
+       local hostile,enemy,hull,shield,pilot=tools.env.GetComponentData(object,'ishostile','isenemy','hullpercent','shieldpercent','pilot')
+       return 'owner='..owner..' hostile='..tostring(hostile and true or false)..' enemy='..tostring(enemy and true or false)..
+        ' hull='..tostring(hull)..' shield='..tostring(shield)..' pilot='..tostring(pilot and pilot~=0 and true or false)..' '
+      end
+     end
+    end
+    return 'no_ship' end
+  -- Read only (scenario provoke --police): {tick,'rel_look',FACTION}: this client's player faction's relation to FACTION
+  -- (X4's UI value, -30..30; inside the presentation scope a player's own company in factions mode).
+  elseif op=='rel_look' then call=function() return 'rel='..tostring(tools.env.GetUIRelation(e[3]))..' ' end
   elseif op=='target_named' then call=function()
     for _,object in ipairs(tools.env.GetContainedObjectsByOwner(e[4] or 'terran') or {}) do
      if tools.env.GetComponentData(object,'name')==e[3] then
@@ -5359,9 +5382,9 @@ end
 --  {tick,'rc_where'} (scoped, read only): where this client's own player is, as its map shows it: 'sector=MACRO
 --    known=0|1 owner=FACTION ship=0|1' (the occupied ship's sector, X4's IsKnownToPlayer of it, its owner; the story
 --    check: the sector a story step sends the player to is known on its map after the arrival).
-X4LAN_RELEASE_CHECK={SCRIPT_OPS={rc_look=true,rc_offers=true,rc_mm=true,rc_activate=true,rc_accept=true,rc_drive=true,rc_ship=true,rc_state=true,rc_watch=true,rc_where=true,rc_comm=true,rc_comm_end=true}}
+X4LAN_RELEASE_CHECK={SCRIPT_OPS={rc_look=true,rc_offers=true,rc_mm=true,rc_activate=true,rc_accept=true,rc_drive=true,rc_ship=true,rc_state=true,rc_watch=true,rc_where=true,rc_comm=true,rc_comm_end=true,rp_look=true,rp_goto=true,rp_field=true,rp_sound=true}}
 local RC=X4LAN_RELEASE_CHECK
-RC.SCOPED={rc_look=true,rc_offers=true,rc_mm=true,rc_activate=true,rc_drive=true,rc_state=true,rc_watch=true,rc_where=true,rc_comm=true,rc_comm_end=true}
+RC.SCOPED={rc_look=true,rc_offers=true,rc_mm=true,rc_activate=true,rc_drive=true,rc_state=true,rc_watch=true,rc_where=true,rc_comm=true,rc_comm_end=true,rp_look=true,rp_sound=true}
 RC.SATELLITE='eq_arg_satellite_01_macro'
 RC.AUTOPILOT_KEY,RC.GET_UP_KEY=0xb3,0x115
 RC.FAR=900          -- metres: an objective further away than this is flown to by the autopilot
@@ -5784,6 +5807,87 @@ function RC.ship_state(tools)
  add('ap',function() return C.IsAutoPilotActive() and 1 or 0 end)
  return table.concat(parts,' ')
 end
+-- {tick,'rp_look',STAGE,PART} (scoped, read only; the differential render test, tools/dev/render_parity.py): what this
+-- client's own view holds at a spot of the test, as counters of X4's own render statistics (gate.render_stats,
+-- lockstep_render_stats.h: words since X4's start, so two readings give a rate). PART 0: 'stage=S place=SHIP|foot
+-- pos=X,Y,Z rot=YAW,PITCH,ROLL sector=MACRO a=<words 0..37>'; PART 1: 'stage=S b=<words 38..74>' (two rows: one answer
+-- stays under X4's log line). pos and rot are this player's ship in its sector (metres, degrees), or its walking entity's;
+-- 'a=-' without the gate's answer (another build, an older DLL).
+RC.RENDER_SPLIT=38
+-- {tick,'rp_sound',STAGE} (scoped, read only; render_parity's audio rows): the voices X4 plays on this client now, as its
+-- own last sound update left them (gate.sound_census, lockstep_sound_census.h): 'stage=S n=.. play=.. s2=.. s3=.. bad=..
+-- cls=<class volumes> v=<entries>', an entry per playing voice, loudest first (RC.SOUND_MAX):
+-- name:dim:mode:flags:emitter:gain:att:vol:var:fade:filter:p:eff:d, p the distance OpenAL places it at (metres from the
+-- listener), eff its gain with X4's distance curve, d the emitter's distance in metres from this player's own ship (on
+-- foot: its walking entity; X4's GetDistanceBetween; -1 none). 'v=-' without the gate's answer.
+RC.SOUND_MAX=24
+function RC.render_sound(tools,stage)
+ local C,env,gate=tools.C,tools.env,tools.gate
+ local label='stage='..tostring(stage or '-'):gsub('[^%w_%-]','_')
+ local ok,census=pcall(function() return gate.sound_census and gate.sound_census(RC.SOUND_MAX) end)
+ if not ok or type(census)~='string' then return label..' v=-' end
+ if not RC.sound_declared then
+  RC.sound_declared=true
+  if ffi then for _,line in ipairs({'float GetDistanceBetween(UniverseID component1id, UniverseID component2id);','UniverseID GetPlayerID(void);'}) do pcall(ffi.cdef,line) end end
+ end
+ local me=decimal(C.GetPlayerOccupiedShipID())
+ if me=='0' then pcall(function() me=decimal(C.GetPlayerID()) end) end
+ local mine=env.ConvertStringTo64Bit(me)
+ local head,list=census:match('^(.-) v=(.*)$')
+ if not head then return label..' '..census end
+ local out={}
+ for entry in (list or ''):gmatch('[^;]+') do
+  local emitter=entry:match('^[^:]*:[^:]*:[^:]*:[^:]*:(%x+):')
+  local d=-1
+  local id=emitter and tonumber(emitter,16)
+  if id and id>0 then
+   pcall(function() d=tonumber(C.GetDistanceBetween(env.ConvertStringTo64Bit(tostring(id)),mine)) or -1 end)
+  end
+  out[#out+1]=entry..':'..string.format('%.0f',d)
+ end
+ return label..' '..head..' v='..table.concat(out,';')
+end
+-- {tick,'rp_goto',SAVED,{sx,sy,sz},{lx,ly,lz}} (a test placement, as goto_obj): this player's ship at the spot sx,sy,sz
+-- metres from the saved object, looking at the point lx,ly,lz from it, both in the axes of the object's zone (MD
+-- MtGotoLook, the signal of rc_watch); the same spot and pose for whichever player the plan is.
+-- {tick,'rp_field',SLOT,METRES,STAGE} (canonical, read only: in every client's plan at the same tick, MD RenderField):
+-- the asteroids within METRES of that slot's ship and within a tenth of it; row RP_FIELD.
+K.CANONICAL.rp_field=true
+function RC.render_goto(tools,saved,spot,look)
+ local env,C=tools.env,tools.C
+ local s,l=spot or {},look or {}
+ local at={tonumber(s[1]) or 0,tonumber(s[2]) or 0,tonumber(s[3]) or 0,tonumber(l[1]) or 0,tonumber(l[2]) or 0,tonumber(l[3]) or 0}
+ env.SignalObject(env.ConvertStringTo64Bit(tostring(C.GetPlayerGalaxyID())),'x4lan_goto_look',tools.saved_lua(saved),at)
+ return 'goto '..tostring(saved)..' '..table.concat(at,',')
+end
+function RC.render_look(tools,stage,part)
+ local C,env,gate=tools.C,tools.env,tools.gate
+ local function words(first,count)
+  local ok,v=pcall(function() return gate.render_stats and gate.render_stats(first,count) end)
+  return ok and v or '-'
+ end
+ local label='stage='..tostring(stage or '-'):gsub('[^%w_%-]','_')
+ if tonumber(part)==1 then return label..' b='..tostring(words(RC.RENDER_SPLIT,75-RC.RENDER_SPLIT)) end
+ local parts={label}
+ local ship=decimal(C.GetPlayerOccupiedShipID())
+ local who,kind=ship,'ship'
+ if ship=='0' then
+  kind='foot'
+  pcall(function() who=decimal(C.GetPlayerID()) end)
+ end
+ parts[#parts+1]='place='..kind
+ pcall(function()
+  local q=C.GetObjectPositionInSector(env.ConvertStringTo64Bit(who))
+  parts[#parts+1]=string.format('pos=%.1f,%.1f,%.1f rot=%.2f,%.2f,%.2f',q.x,q.y,q.z,math.deg(q.yaw),math.deg(q.pitch),math.deg(q.roll))
+ end)
+ pcall(function()
+  local lua=env.ConvertStringToLuaID(who)
+  local sector=env.GetContextByClass(lua,'sector',false)
+  parts[#parts+1]='sector='..tostring(sector and env.GetComponentData(sector,'macro'))
+ end)
+ parts[#parts+1]='a='..tostring(words(0,RC.RENDER_SPLIT))
+ return table.concat(parts,' ')
+end
 function RC.state(tools)
  if not RC.state_declared then
   RC.state_declared=true
@@ -5853,5 +5957,11 @@ function RC.script_call(e,tools)
  if op=='rc_where' then return function() return RC.where(tools) end end
  if op=='rc_comm' then return function() return RC.comm(tools) end end
  if op=='rc_comm_end' then return function() tools.env.CancelConversation();return 'cancelled' end end
+ if op=='rp_look' then return function() return RC.render_look(tools,e[3],e[4]) end end
+if op=='rp_sound' then return function() return RC.render_sound(tools,e[3]) end end
+ if op=='rp_goto' then return function() return RC.render_goto(tools,e[3],e[4],e[5]) end end
+ if op=='rp_field' then return function()
+  tools.env.AddUITriggeredEvent('X4LAN_UiReplay','RenderField',{ship=tools.slot_lua(e[3]),slot=e[3],m=tonumber(e[4]) or 20000,stage=tostring(e[5] or '-')})
+  return 'lua' end end
  error('unknown release check op '..tostring(op))
 end

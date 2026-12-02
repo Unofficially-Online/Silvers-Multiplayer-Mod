@@ -15,7 +15,7 @@ static double test_mdr_original(void *cue,uint64_t slot) {
     return (double)(*test_sr_word>>11)*(15.0/9007199254740992.0);
 }
 static double test_mdr_call(uint64_t *word,void *cue,uint64_t slot) {
-    test_sr_word=word;return md_resume_run((uintptr_t)(image+MD_RESUME_SITE+5),test_mdr_original,word,cue,slot);
+    test_sr_word=word;return md_resume_run((uintptr_t)(X4P(MD_RESUME_SITE)+5),test_mdr_original,word,cue,slot);
 }
 static void test_mdr_reset(void) {
     memset(md_resume_slots,0,sizeof(md_resume_slots));memset(md_resume_ring,0,sizeof(md_resume_ring));
@@ -83,12 +83,12 @@ static void test_md_resume(void) {
     assert(test_mdr_seen==5 && word==natural && md_resume_passed==1 && !md_resume_failures);
     InterlockedExchange(&md_resume_active,1);stats.active=0;word=5;test_mdr_call(&word,test_sr_cue.cue,0);
     assert(test_mdr_seen==5 && md_resume_passed==2);stats.active=1;
-    word=5;test_sr_word=&word;md_resume_run((uintptr_t)(image+MD_RESUME_SITE+6),test_mdr_original,&word,test_sr_cue.cue,0);
+    word=5;test_sr_word=&word;md_resume_run((uintptr_t)(X4P(MD_RESUME_SITE)+6),test_mdr_original,&word,test_sr_cue.cue,0);
     assert(test_mdr_seen==5 && word==natural && md_resume_foreign==1 && md_resume_failures==1);
-    word=5;md_resume_run((uintptr_t)(image+MD_RESUME_SITE+5),test_mdr_original,NULL,test_sr_cue.cue,0);
+    word=5;md_resume_run((uintptr_t)(X4P(MD_RESUME_SITE)+5),test_mdr_original,NULL,test_sr_cue.cue,0);
     assert(test_mdr_seen==5 && md_resume_failures==2);
-    *(void**)test_mdr_cue2.cue=image+SCRIPT_RNG_AI_VT;word=5;test_mdr_call(&word,test_mdr_cue2.cue,0);
-    assert(test_mdr_seen==5 && md_resume_failures==3 && !md_resume_keyed);*(void**)test_mdr_cue2.cue=image+SCRIPT_RNG_CUE_VT;
+    *(void**)test_mdr_cue2.cue=X4P(SCRIPT_RNG_AI_VT);word=5;test_mdr_call(&word,test_mdr_cue2.cue,0);
+    assert(test_mdr_seen==5 && md_resume_failures==3 && !md_resume_keyed);*(void**)test_mdr_cue2.cue=X4P(SCRIPT_RNG_CUE_VT);
     for(unsigned i=0;i<MD_RESUME_TABLE;i++) {md_resume_slots[i].used=1;md_resume_slots[i].owner=~(uint64_t)i;}
     md_resume_slots_tick=0;word=5;test_mdr_call(&word,test_sr_cue.cue,0);
     assert(test_mdr_seen==5 && md_resume_table_full==1 && md_resume_failures==4 && !md_resume_keyed);
@@ -111,9 +111,9 @@ static void test_md_resume(void) {
 
     /* Call-site CAS: only the rel32 of E8 at 0x1115bad changes (it straddles
      * a 16-byte boundary); restore needs our exact value. */
-    unsigned char *saved_thunk=thunk;thunk=image+0x6000000;
-    unsigned char *site=image+MD_RESUME_SITE;memset(site-16,0x90,48);site[0]=0xe8;
-    int32_t rel=(int32_t)((intptr_t)(image+MD_RESUME_DELAY)-(intptr_t)(site+5));memcpy(site+1,&rel,4);
+    unsigned char *saved_thunk=thunk;thunk=X4P(0x6000000);
+    unsigned char *site=X4P(MD_RESUME_SITE);memset(site-16,0x90,48);site[0]=0xe8;
+    int32_t rel=(int32_t)((intptr_t)(X4P(MD_RESUME_DELAY))-(intptr_t)(site+5));memcpy(site+1,&rel,4);
     unsigned char before[48];memcpy(before,site-16,48);
     assert(md_resume_prepare() && md_resume_original_rel==rel);
     assert(md_resume_swap(md_resume_original_rel,md_resume_patched_rel));md_resume_installed=1;
@@ -131,7 +131,7 @@ static void test_md_resume(void) {
     thunk=saved_thunk;
 
     /* Arming refusals precede any write (pins fail on the placeholder). */
-    md_resume_armed=md_resume_restored=0;boot_phase=0;stats.issued=0;thunk=image+0x6000000;
+    md_resume_armed=md_resume_restored=0;boot_phase=0;stats.issued=0;thunk=X4P(0x6000000);
     assert(!md_resume_arm() && !md_resume_installed && !memcmp(site-16,before,48));
     stats.active=0;assert(!md_resume_arm());stats.active=1;boot_phase=2;assert(!md_resume_arm());
     assert(!md_resume_armed && !md_resume_active);thunk=saved_thunk;
@@ -163,18 +163,18 @@ static void test_mdr_native_image(const char *path) {
         assert(section.VirtualAddress<=nt.OptionalHeader.SizeOfImage && section.SizeOfRawData<=nt.OptionalHeader.SizeOfImage-section.VirtualAddress);
         if(section.SizeOfRawData) {
             assert(!fseek(file,section.PointerToRawData,SEEK_SET));
-            assert(fread(image+section.VirtualAddress,1,section.SizeOfRawData,file)==section.SizeOfRawData);
+            assert(fread((image+section.VirtualAddress),1,section.SizeOfRawData,file)==section.SizeOfRawData);
         }
         assert(!fseek(file,next,SEEK_SET));
     }
-    fclose(file);thunk=image+0x6f00000;
+    fclose(file);thunk=X4P(0x6f00000);
     assert(md_resume_pinned() && md_resume_prepare());
-    int32_t rel;memcpy(&rel,image+MD_RESUME_SITE+1,4);
-    assert(image[MD_RESUME_SITE]==0xe8 && MD_RESUME_SITE+5+rel==MD_RESUME_DELAY && rel==md_resume_original_rel);
-    assert(!memcmp(image+MD_RESUME_SITE-9,"\x8b\x93\x00\x02\x00\x00\x48\x8b\xcb",9)); /* mov edx,[rbx+0x200]; mov rcx,rbx */
+    int32_t rel;memcpy(&rel,X4P(MD_RESUME_SITE)+1,4);
+    assert(X4P(MD_RESUME_SITE)[0]==0xe8 && X4REL(MD_RESUME_SITE+5,rel)==MD_RESUME_DELAY && rel==md_resume_original_rel);
+    assert(!memcmp(X4P(MD_RESUME_SITE)-9,"\x8b\x93\x00\x02\x00\x00\x48\x8b\xcb",9)); /* mov edx,[rbx+0x200]; mov rcx,rbx */
     assert(((MD_RESUME_SITE+1)&15)>12 && ((MD_RESUME_SITE+1)&63)<=60); /* straddles 16 bytes, inside one line */
     const unsigned tampers[]={MD_RESUME_CALLER,MD_RESUME_SITE,MD_RESUME_SITE+4,0x1115bbc,MD_RESUME_DELAY,0x111f950,0x1111a40,0x1118b30};
-    for(unsigned i=0;i<sizeof(tampers)/sizeof(*tampers);i++) {image[tampers[i]]^=1;assert(!md_resume_pinned());image[tampers[i]]^=1;}
+    for(unsigned i=0;i<sizeof(tampers)/sizeof(*tampers);i++) {X4P(tampers[i])[0]^=1;assert(!md_resume_pinned());X4P(tampers[i])[0]^=1;}
     assert(md_resume_pinned());md_resume_original_rel=md_resume_patched_rel=0;
     assert(VirtualFree(image,0,MEM_RELEASE));image=prior;thunk=prior_thunk;
     puts("MD load-time delay call site native pins, call target and tamper refusals PASS");

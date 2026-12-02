@@ -55,7 +55,7 @@ static pmath_acos_row pmath_acos_rows[PMATH_ACOS_ROWS];
 static volatile LONG pmath_acos_n;static volatile LONG64 pmath_acos_dropped;
 static __attribute__((noinline)) float pmath_acosf_watch(float x) {
     const float r=x4pm_acosf(x);
-    if((uintptr_t)__builtin_return_address(0)==(uintptr_t)image+PMATH_ACOS_RET) {
+    if((uintptr_t)__builtin_return_address(0)==(uintptr_t)X4P(PMATH_ACOS_RET)) {
         const LONG k=InterlockedIncrement(&pmath_acos_n)-1;
         if(k<(LONG)PMATH_ACOS_ROWS) {pmath_acos_rows[k].tick=stats.issued;memcpy(&pmath_acos_rows[k].x,&x,4);memcpy(&pmath_acos_rows[k].r,&r,4);}
         else InterlockedIncrement64(&pmath_acos_dropped);
@@ -149,7 +149,7 @@ static int pmath_windows_clear(void) {
         CONTEXT c;memset(&c,0,sizeof(c));c.ContextFlags=CONTEXT_CONTROL;
         if(!GetThreadContext(pmath_frozen[i],&c)) return 0;
         for(unsigned k=0;k<PMATH_COUNT;k++) {
-            uintptr_t entry=(uintptr_t)(image+pmath_sites[k].rva);
+            uintptr_t entry=(uintptr_t)(X4P(pmath_sites[k].rva));
             if(c.Rip>entry && c.Rip<entry+5) return 0;
         }
     }
@@ -158,7 +158,7 @@ static int pmath_windows_clear(void) {
 
 /* ---- sites ---- */
 static void pmath_patch_bytes(unsigned i,unsigned char out[5]) {
-    int32_t rel=(int32_t)((intptr_t)(pmath_page+i*PMATH_STUB)-(intptr_t)(image+pmath_sites[i].rva+5));
+    int32_t rel=(int32_t)((intptr_t)(pmath_page+i*PMATH_STUB)-(intptr_t)(X4P(pmath_sites[i].rva)+5));
     out[0]=0xe9;memcpy(out+1,&rel,4);
 }
 static void pmath_stub_bytes(unsigned i,unsigned char out[PMATH_STUB]) {
@@ -169,14 +169,14 @@ static void pmath_stub_bytes(unsigned i,unsigned char out[PMATH_STUB]) {
 static int pmath_overlaps(const void *source,size_t bytes) {
     if(!*(volatile LONG*)&pmath_any || !image || !source || !bytes || !pmath_page) return 0;
     const unsigned char *p=source;
-    return p<image+pmath_hi && p+bytes>image+pmath_lo;
+    return p<X4P(pmath_hi) && p+bytes>X4P(pmath_lo);
 }
 /* Bytes of 'copy' (read from 'source') that hold our jump read as the originals. */
 static void pmath_unpatch_copy(const void *source,void *copy,size_t bytes) {
     if(!pmath_overlaps(source,bytes)) return;
     const unsigned char *p=source;
     for(unsigned i=0;i<PMATH_COUNT;i++) {
-        const unsigned char *at=image+pmath_sites[i].rva;
+        const unsigned char *at=X4P(pmath_sites[i].rva);
         if(at>=p+bytes || at+5<=p) continue;
         size_t lo=at<p?(size_t)(p-at):0,hi=at+5>p+bytes?(size_t)(p+bytes-at):5;
         unsigned char ours[5],*c=(unsigned char*)copy+(at+lo-p);pmath_patch_bytes(i,ours);
@@ -194,7 +194,7 @@ static void pmath_bounds(void) {
  * raw bytes: read_local shows the originals of our own patch. Code is always readable. */
 static int pmath_state(unsigned i) {
     unsigned char now[5],ours[5];
-    memcpy(now,image+pmath_sites[i].rva,5);
+    memcpy(now,X4P(pmath_sites[i].rva),5);
     if(!memcmp(now,pmath_original[i],5)) return 0;
     if(!pmath_page) return -1;
     pmath_patch_bytes(i,ours);return memcmp(now,ours,5)?-1:1;
@@ -205,7 +205,7 @@ static int pmath_pins(void) {
     for(unsigned i=0;i<PMATH_COUNT;i++) {
         const pmath_site *s=&pmath_sites[i];
         if(s->size>sizeof(copy)) return 0;
-        memcpy(copy,image+s->rva,s->size);  /* raw */
+        memcpy(copy,X4P(s->rva),s->size);  /* raw */
         if(pmath_installed) {
             unsigned char ours[5];pmath_patch_bytes(i,ours);
             if(memcmp(copy,ours,5)) return 0;
@@ -224,7 +224,7 @@ static int pmath_page_ok(void) {
     return 1;
 }
 static unsigned char *pmath_alloc_page(void) {
-    uintptr_t at=(uintptr_t)(image+PMATH_PAGE_ANCHOR)&~(uintptr_t)65535;
+    uintptr_t at=(uintptr_t)(X4P(PMATH_PAGE_ANCHOR))&~(uintptr_t)65535;
     for(uintptr_t distance=65536;distance<0x70000000;distance+=65536)
         for(int sign=-1;sign<=1;sign+=2) {
             uintptr_t candidate=sign<0?at-distance:at+distance;
@@ -232,7 +232,7 @@ static unsigned char *pmath_alloc_page(void) {
             if(!p) continue;
             int reach=1;
             for(unsigned i=0;i<PMATH_COUNT;i++) {
-                intptr_t d=(intptr_t)p-(intptr_t)(image+pmath_sites[i].rva+5);
+                intptr_t d=(intptr_t)p-(intptr_t)(X4P(pmath_sites[i].rva)+5);
                 if(d<=INT32_MIN+0x2000 || d>=INT32_MAX-0x2000) reach=0;
             }
             if(reach) return p;
@@ -284,10 +284,10 @@ static int pmath_arm(void) {
     pmath_kat_value=x4pm_kat();
     if(pmath_kat_value!=X4PM_KAT_EXPECTED) {pmath_stage="kat";return 0;}
     if(!pmath_pins()) {pmath_stage="pins";return 0;}
-    for(unsigned i=0;i<PMATH_COUNT;i++) memcpy(pmath_original[i],image+pmath_sites[i].rva,5); /* raw, just pinned */
+    for(unsigned i=0;i<PMATH_COUNT;i++) memcpy(pmath_original[i],X4P(pmath_sites[i].rva),5); /* raw, just pinned */
     if(!pmath_page) pmath_page=pmath_alloc_page();
     if(!pmath_page || !pmath_write_page() || !pmath_page_ok()) {pmath_stage="page";return 0;}
-    int flag=-1;if(read_local(image+PMATH_FMA3_FLAG,&flag,4)) pmath_fma3=flag;
+    int flag=-1;if(read_local(X4P(PMATH_FMA3_FLAG),&flag,4)) pmath_fma3=flag;
     pmath_failures=0;pmath_restored=0;
     int r=pmath_switch(1);
     if(r!=1) {pmath_stage=r<0?"stuck":"busy";if(r<0) InterlockedIncrement64(&pmath_failures);return 0;}

@@ -315,8 +315,8 @@ static int path_det_refresh_frame(path_det_refresh_fn refresh,path_det_sync_fn s
 static int path_det_frame(unsigned char *manager) {
     void **slots=*(void***)((unsigned char*)NtCurrentTeb()+0x58);
     if(!slots || !slots[0]) {path_det_stage="tls";return 0;}
-    return path_det_refresh_frame((path_det_refresh_fn)(image+PATH_DET_REFRESH),(path_det_sync_fn)(image+PATH_DET_SYNC),
-        manager,(unsigned char*)slots[0],image+PATH_DET_NAV_VTABLE,(const volatile uint32_t*)(image+PATH_DET_READ_BANK));
+    return path_det_refresh_frame((path_det_refresh_fn)(X4P(PATH_DET_REFRESH)),(path_det_sync_fn)(X4P(PATH_DET_SYNC)),
+        manager,(unsigned char*)slots[0],X4P(PATH_DET_NAV_VTABLE),(const volatile uint32_t*)(X4P(PATH_DET_READ_BANK)));
 }
 #endif
 /* Runs on MoveWorker before the pass is released. One manager is tracked; a
@@ -338,7 +338,7 @@ static void path_det_restore(void) {
     if(!path_det_budget_applied) return;
     unsigned char *published=NULL;
     /* Only a still-published manager is written; otherwise restoration stays false. */
-    if(!read_local(image+PATH_DET_MANAGER,&published,8) || published!=path_det_budget_manager) return;
+    if(!read_local(X4P(PATH_DET_MANAGER),&published,8) || published!=path_det_budget_manager) return;
     if((uint64_t)InterlockedCompareExchange64((volatile LONG64*)(published+PATH_DET_BUDGET),
         (LONG64)PATH_DET_BUDGET_NATIVE,(LONG64)PATH_DET_BUDGET_LIFTED)==PATH_DET_BUDGET_LIFTED) {
         path_det_budget_applied=0;path_det_budget_restored=1;
@@ -346,21 +346,21 @@ static void path_det_restore(void) {
 }
 #ifndef PATH_DET_OWN_PLATFORM
 static int path_det_pins(void) {
-    return hash_ok(image+PATH_DET_REFRESH,537,"d301bea94b279ddce92ced403bafdd17a90ed2eb83c5cc5944cf2ae600fc4a4f") &&
-        hash_ok(image+PATH_DET_SYNC,101,"e416f11fb3a8d1f3d6c4e40995a2f57582064bd6e68539f636f96c2f3b6c3020") &&
+    return hash_ok(X4P(PATH_DET_REFRESH),537,"d301bea94b279ddce92ced403bafdd17a90ed2eb83c5cc5944cf2ae600fc4a4f") &&
+        hash_ok(X4P(PATH_DET_SYNC),101,"e416f11fb3a8d1f3d6c4e40995a2f57582064bd6e68539f636f96c2f3b6c3020") &&
         /* UpdateBatch around (not including) the agent-hook rel32 at 0xeaed70. */
-        hash_ok(image+0xeaecc0,176,"b83d2ecd5752c4ae0de3a7e250064a720a983b3bd427bc530baeceaba558922f") &&
-        hash_ok(image+0xeaed74,353,"0d710205daf528902a2b95da8418d7173ea4e0fea8676d1b297c3885b6b140cf") &&
-        hash_ok(image+0xeaf2b0,216,"c44bc6f94a518ef5613a518587617c01250558926488dac7a80f14a970039e11") &&
-        hash_ok(image+0xeabb8d,17,"13ac1795954cab2bc61fac315ec5635c94ac92bf19c51d5c079da5ec9a4d05f7") &&
+        hash_ok(X4P(0xeaecc0),176,"b83d2ecd5752c4ae0de3a7e250064a720a983b3bd427bc530baeceaba558922f") &&
+        hash_ok(X4P(0xeaed74),353,"0d710205daf528902a2b95da8418d7173ea4e0fea8676d1b297c3885b6b140cf") &&
+        hash_ok(X4P(0xeaf2b0),216,"c44bc6f94a518ef5613a518587617c01250558926488dac7a80f14a970039e11") &&
+        hash_ok(X4P(0xeabb8d),17,"13ac1795954cab2bc61fac315ec5635c94ac92bf19c51d5c079da5ec9a4d05f7") &&
         /* Players' controllers (path_det_admits): the PlayerController built on a NavigationController (0xd83ae0: the
          * transfer constructor 0xea4c00, then U::PlayerController::vftable 0x2c39488), its transform reader that refreshes
          * through GetTransformImpl in its Agent branch (0xd8a680), and the release that builds the NavigationController
          * back from it at the stand-up (0x450380 -> 0xea4c00, which copies +0xc0..+0xd8: the stamp). */
-        hash_ok(image+0xd83ae0,761,"8dc02f6d8f93ead6ba5f019efcebfcc668721cfb63bf05de76f6c1b44616cd93") &&
-        hash_ok(image+0xea4c00,654,"5094ca3adf5fe63c6a9f6cd6e98020e405c4ed5f461469ce935973fd7a9afaf1") &&
-        hash_ok(image+0xd8a680,3416,"b0b97f49d47dc07a8093fce44c74184f39020b66a00b67ea8c26953db9a32f6d") &&
-        hash_ok(image+0x450380,1110,"8682c85c8ad6cc9040517c50831418a3ed43fb11b80c5d599fb8169baa5ac60e");
+        hash_ok(X4P(0xd83ae0),761,"8dc02f6d8f93ead6ba5f019efcebfcc668721cfb63bf05de76f6c1b44616cd93") &&
+        hash_ok(X4P(0xea4c00),654,"5094ca3adf5fe63c6a9f6cd6e98020e405c4ed5f461469ce935973fd7a9afaf1") &&
+        hash_ok(X4P(0xd8a680),3416,"b0b97f49d47dc07a8093fce44c74184f39020b66a00b67ea8c26953db9a32f6d") &&
+        hash_ok(X4P(0x450380),1110,"8682c85c8ad6cc9040517c50831418a3ed43fb11b80c5d599fb8169baa5ac60e");
 }
 #endif
 static int path_det_arm(unsigned mask) {

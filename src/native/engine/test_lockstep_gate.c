@@ -151,15 +151,15 @@ static void test_gravidar_original(void *worker,unsigned char reset) {
 static unsigned char *test_spline_all_request;static volatile uint32_t test_spline_all_seen;static unsigned test_spline_all_calls;
 static void test_spline_all_original(void *self,void *slot,float dt,double time,unsigned char cheap,unsigned char player) {
     (void)self;(void)slot;(void)dt;(void)time;(void)cheap;(void)player;
-    EnterCriticalSection((CRITICAL_SECTION*)(image+0x3d74938));test_spline_all_seen=*(uint32_t*)(test_spline_all_request+0xa8);
-    LeaveCriticalSection((CRITICAL_SECTION*)(image+0x3d74938));++test_spline_all_calls;
+    EnterCriticalSection((CRITICAL_SECTION*)(X4P(0x3d74938)));test_spline_all_seen=*(uint32_t*)(test_spline_all_request+0xa8);
+    LeaveCriticalSection((CRITICAL_SECTION*)(X4P(0x3d74938)));++test_spline_all_calls;
 }
 static DWORD WINAPI test_spline_publish(LPVOID request) {
     Sleep(20);
-    EnterCriticalSection((CRITICAL_SECTION*)(image+0x3d74938));
+    EnterCriticalSection((CRITICAL_SECTION*)(X4P(0x3d74938)));
     *(uint32_t*)((unsigned char*)request+0xac)=0x01000001;
     *(uint32_t*)((unsigned char*)request+0xa8)=1;
-    LeaveCriticalSection((CRITICAL_SECTION*)(image+0x3d74938));
+    LeaveCriticalSection((CRITICAL_SECTION*)(X4P(0x3d74938)));
     return 0;
 }
 static float test_flight_random(uint64_t *state,float limit) {
@@ -225,12 +225,12 @@ static void test_npc_exec_recursive(void *exec) {
 static void test_npc_names(void) {
     unsigned char exec[0x50]={0},cue[0x180]={0},definition[0x180]={0},module[0x100]={0},manager[0x180]={0};char name[256];
     *(uint32_t*)(exec+0x38)=0x5d;*(void**)(exec+0x40)=cue+0xb0;
-    *(void**)(cue+0x160)=definition;*(void**)definition=image+CUE_PATH_VT;*(void**)(definition+0x160)=definition;
+    *(void**)(cue+0x160)=definition;*(void**)definition=X4P(CUE_PATH_VT);*(void**)(definition+0x160)=definition;
     *(void**)(definition+0x150)=module;test_npc_string(module+0x18,"NPC_UseCases");test_npc_string(definition+0xc8,"UseCase");
     cue_path_refusals=0;
     assert(npc_cue_name(exec,name)==1 && !strcmp(name,"NPC_UseCases.UseCase"));
     unsigned char action[40]={0};uintptr_t entries[]={(uintptr_t)action};uintptr_t program[]={(uintptr_t)entries,(uintptr_t)(entries+1)};
-    *(void**)action=image+0x1000;*(void**)(exec+0x10)=program;
+    *(void**)action=X4P(0x1000);*(void**)(exec+0x10)=program;
     test_calls=0;test_rng=999;npc_exec_observe(test_npc_exec_original,exec,&test_rng);
     uint64_t selected=test_npc_draw;
     assert(test_calls==1 && test_rng==999 && npc_exec_calls==1 && npc_exec_count==1 && !interrupt_failures);
@@ -251,7 +251,7 @@ static void test_npc_names(void) {
     test_npc_provenance(exec,cue,action);
     /* Below a root: the path, each name encoded. */
     memset(npc_names,0,sizeof(npc_names));test_npc_string(definition+0xc8,"child name");
-    *(void**)manager=image+CUE_PATH_VT;*(void**)(manager+0x160)=manager;*(void**)(manager+0x150)=module;
+    *(void**)manager=X4P(CUE_PATH_VT);*(void**)(manager+0x160)=manager;*(void**)(manager+0x150)=module;
     test_npc_string(manager+0xc8,"UseCaseManager");*(void**)(definition+0x158)=manager;
     assert(npc_cue_name(exec,name)==1 && !strcmp(name,"NPC_UseCases.UseCaseManager.child%20name") && !cue_path_refusals);
     /* A nameless root is refused, counted and unnamed: not a known different module. */
@@ -309,8 +309,8 @@ static void test_npc_speech(void) {
     test_enqueue_nested=1;
     assert(!npc_enqueue_observe(test_npc_enqueue_original,speaker,vector,-7,1,NULL,NULL,6,&test_calls,&test_rng));
     assert(test_enqueue_calls==4 && npc_speaker_find(speaker,123,0)->enqueue==4); /* Outer refusal cannot erase newer nested acceptance. */
-    unsigned char audio[0x80]={0};audio[0x78]=1;*(void**)(image+0x6cf15b8)=audio;
-    *(double*)(image+0x6b60e48)=3.0;
+    unsigned char audio[0x80]={0};audio[0x78]=1;*(void**)(X4P(0x6cf15b8))=audio;
+    *(double*)(X4P(0x6b60e48))=3.0;
     npc_finish_observe(test_npc_finish_original,speaker,1,&test_rng,0x563f7b);
     assert(test_finish_calls==1 && npc_finish_count==1 && !interrupt_failures && npc_finishes[0].audio==1 &&
            npc_finishes[0].enqueue==1 && npc_finishes[0].origin==9 && npc_finishes[0].saved==456 && npc_finishes[0].state.line==456);
@@ -340,24 +340,24 @@ static void test_npc_speech(void) {
     npc_current=npc_speech_owner=NULL;npc_speak_count=0;npc_speak_calls=0;interrupt_failures=0;memset(npc_speakers,0,sizeof(npc_speakers));
     npc_enqueue_count=0;npc_enqueue_calls=0;npc_speak_seen=npc_speak_unowned=npc_speak_foreign_thread=0;
     npc_request_serial=0;
-    npc_finish_count=0;npc_finish_calls=0;npc_finish_seen=npc_finish_unowned=npc_finish_foreign_thread=0;*(void**)(image+0x6cf15b8)=NULL;
+    npc_finish_count=0;npc_finish_calls=0;npc_finish_seen=npc_finish_unowned=npc_finish_foreign_thread=0;*(void**)(X4P(0x6cf15b8))=NULL;
     VirtualFree(world_identities,0,MEM_RELEASE);world_identities=NULL;world_identity_count=0;
-    npc_exec_original_word=123;npc_exec_patched_word=456;*(uint64_t*)(image+NPC_EXEC_ENTRY)=123;
+    npc_exec_original_word=123;npc_exec_patched_word=456;*(uint64_t*)(X4P(NPC_EXEC_ENTRY))=123;
     assert(npc_exec_swap(123,456));npc_exec_installed=1;
-    *(uint64_t*)(image+NPC_EXEC_ENTRY)=789;assert(!npc_exec_restore() && npc_exec_installed);
-    *(uint64_t*)(image+NPC_EXEC_ENTRY)=456;assert(npc_exec_restore() && !npc_exec_installed);
-    npc_speak_original_word=123;npc_speak_patched_word=456;*(uint64_t*)(image+NPC_SPEAK_ENTRY)=123;
+    *(uint64_t*)(X4P(NPC_EXEC_ENTRY))=789;assert(!npc_exec_restore() && npc_exec_installed);
+    *(uint64_t*)(X4P(NPC_EXEC_ENTRY))=456;assert(npc_exec_restore() && !npc_exec_installed);
+    npc_speak_original_word=123;npc_speak_patched_word=456;*(uint64_t*)(X4P(NPC_SPEAK_ENTRY))=123;
     assert(npc_speak_swap(123,456));npc_speak_installed=1;
-    *(uint64_t*)(image+NPC_SPEAK_ENTRY)=789;assert(!npc_speak_restore() && npc_speak_installed);
-    *(uint64_t*)(image+NPC_SPEAK_ENTRY)=456;assert(npc_speak_restore() && !npc_speak_installed);
-    npc_enqueue_original_word=123;npc_enqueue_patched_word=456;*(uint64_t*)(image+NPC_ENQUEUE_ENTRY)=123;
+    *(uint64_t*)(X4P(NPC_SPEAK_ENTRY))=789;assert(!npc_speak_restore() && npc_speak_installed);
+    *(uint64_t*)(X4P(NPC_SPEAK_ENTRY))=456;assert(npc_speak_restore() && !npc_speak_installed);
+    npc_enqueue_original_word=123;npc_enqueue_patched_word=456;*(uint64_t*)(X4P(NPC_ENQUEUE_ENTRY))=123;
     assert(npc_enqueue_swap(123,456));npc_enqueue_installed=1;
-    *(uint64_t*)(image+NPC_ENQUEUE_ENTRY)=789;assert(!npc_enqueue_restore() && npc_enqueue_installed);
-    *(uint64_t*)(image+NPC_ENQUEUE_ENTRY)=456;assert(npc_enqueue_restore() && !npc_enqueue_installed);
-    npc_finish_original_word=123;npc_finish_patched_word=456;*(uint64_t*)(image+NPC_FINISH_ENTRY)=123;
+    *(uint64_t*)(X4P(NPC_ENQUEUE_ENTRY))=789;assert(!npc_enqueue_restore() && npc_enqueue_installed);
+    *(uint64_t*)(X4P(NPC_ENQUEUE_ENTRY))=456;assert(npc_enqueue_restore() && !npc_enqueue_installed);
+    npc_finish_original_word=123;npc_finish_patched_word=456;*(uint64_t*)(X4P(NPC_FINISH_ENTRY))=123;
     assert(npc_finish_swap(123,456));npc_finish_installed=1;
-    *(uint64_t*)(image+NPC_FINISH_ENTRY)=789;assert(!npc_finish_restore() && npc_finish_installed);
-    *(uint64_t*)(image+NPC_FINISH_ENTRY)=456;assert(npc_finish_restore() && !npc_finish_installed);
+    *(uint64_t*)(X4P(NPC_FINISH_ENTRY))=789;assert(!npc_finish_restore() && npc_finish_installed);
+    *(uint64_t*)(X4P(NPC_FINISH_ENTRY))=456;assert(npc_finish_restore() && !npc_finish_installed);
 }
 static void test_interrupt_event_original(void *context) {
     ++test_calls;test_rng+=234;*(uint32_t*)((unsigned char*)context+0x188)|=4;
@@ -379,10 +379,10 @@ static void test_contact_properties_original(void *component) {
 static void test_contacts(void) {
     unsigned char bodies[2][0x80]={{0}},records[2][0x40]={{0}},components[2][0x270]={{0}};
     unsigned char motion[0x80]={0},manifold[0x850]={0},settings[64]={0},saved[0x850];
-    void *scene=image+0x5000;*(void**)(image+0x38f0748)=scene;
-    void *shape=image+0x2000;*(void**)shape=image+0x3000;
+    void *scene=X4P(0x5000);*(void**)(X4P(0x38f0748))=scene;
+    void *shape=X4P(0x2000);*(void**)shape=X4P(0x3000);
     for(unsigned i=0;i<2;i++) {
-        *(void**)components[i]=image+0x4000;*(uint64_t*)(components[i]+8)=100+i;
+        *(void**)components[i]=X4P(0x4000);*(uint64_t*)(components[i]+8)=100+i;
         *(void**)records[i]=components[i];*(void**)(bodies[i]+0x50)=records[i];
         *(void**)(records[i]+0x18)=scene;
         *(void**)(components[i]+0x260+i*8)=records[i];
@@ -427,28 +427,28 @@ static void test_contacts(void) {
     assert(!contact_properties_read(components[0],0,&property_body));*(void**)records[0]=components[0];
     assert(!contact_properties_read(components[0],2,&property_body));
     assert(!contact_properties_install());contact_properties_original_word=321;contact_properties_patched_word=654;
-    *(uint64_t*)(image+CONTACT_PROPERTIES_ENTRY)=654;contact_properties_installed=1;contact_properties_restore();
-    assert(contact_properties_restored && !contact_properties_installed && *(uint64_t*)(image+CONTACT_PROPERTIES_ENTRY)==321);
-    *(uint64_t*)(image+CONTACT_PROPERTIES_ENTRY)=987;contact_properties_installed=1;contact_properties_restore();
-    assert(!contact_properties_restored && contact_properties_installed && *(uint64_t*)(image+CONTACT_PROPERTIES_ENTRY)==987);
+    *(uint64_t*)(X4P(CONTACT_PROPERTIES_ENTRY))=654;contact_properties_installed=1;contact_properties_restore();
+    assert(contact_properties_restored && !contact_properties_installed && *(uint64_t*)(X4P(CONTACT_PROPERTIES_ENTRY))==321);
+    *(uint64_t*)(X4P(CONTACT_PROPERTIES_ENTRY))=987;contact_properties_installed=1;contact_properties_restore();
+    assert(!contact_properties_restored && contact_properties_installed && *(uint64_t*)(X4P(CONTACT_PROPERTIES_ENTRY))==987);
     contact_properties_installed=0;
     contact_failures=0;actor_components[0]=NULL;actor_ids[0]=0;
     assert(!contact_install());contact_original_word=123;contact_patched_word=456;
-    *(uint64_t*)(image+CONTACT_ENTRY)=123;assert(contact_swap(123,456) && !contact_swap(123,789));
-    contact_installed=1;contact_restore();assert(contact_restored && !contact_installed && *(uint64_t*)(image+CONTACT_ENTRY)==123);
-    *(uint64_t*)(image+CONTACT_ENTRY)=789;contact_installed=1;contact_restore();
-    assert(!contact_restored && contact_installed && *(uint64_t*)(image+CONTACT_ENTRY)==789);contact_installed=0;
+    *(uint64_t*)(X4P(CONTACT_ENTRY))=123;assert(contact_swap(123,456) && !contact_swap(123,789));
+    contact_installed=1;contact_restore();assert(contact_restored && !contact_installed && *(uint64_t*)(X4P(CONTACT_ENTRY))==123);
+    *(uint64_t*)(X4P(CONTACT_ENTRY))=789;contact_installed=1;contact_restore();
+    assert(!contact_restored && contact_installed && *(uint64_t*)(X4P(CONTACT_ENTRY))==789);contact_installed=0;
 }
 static void test_dock_shape_identity(void) {
     unsigned char anchors[2][0x78]={{0}},modules[2][0x78]={{0}},middle[0x78]={0};
     for(unsigned i=0;i<2;i++) {
         *(uint64_t*)(anchors[i]+8)=100+i;*(uint64_t*)(modules[i]+8)=200+i;
-        *(void**)modules[i]=image+0x2adbdc0;*(void**)(modules[i]+0x70)=anchors[i];
+        *(void**)modules[i]=X4P(0x2adbdc0);*(void**)(modules[i]+0x70)=anchors[i];
     }
     assert(!shape_bind_dock(0,anchors[0],modules[0]));
     assert(!shape_bind_dock(1,anchors[1],modules[0]));
-    *(void**)modules[0]=image+123;assert(!shape_bind_dock(1,anchors[0],modules[0]));
-    *(void**)modules[0]=image+0x2adbdc0;
+    *(void**)modules[0]=X4P(123);assert(!shape_bind_dock(1,anchors[0],modules[0]));
+    *(void**)modules[0]=X4P(0x2adbdc0);
     *(void**)(modules[0]+0x70)=middle;*(void**)(middle+0x70)=anchors[0];
     assert(shape_bind_dock(1,anchors[0],modules[0]) && shape_dock_registered==1);
     assert(shape_bind_dock(1,anchors[0],modules[0]) && shape_dock_registered==1);
@@ -464,7 +464,7 @@ static void test_dock_extra_shape_identity(void) {
     void *bodies[1]={body};unsigned which=0;
     shape_dock_objects[0]=object;shape_dock_ids[0]=77;*(uint64_t*)(object+8)=77;
     *(void**)record=object;*(void**)(record+0x10)=xbody;*(uint32_t*)(xbody+8)=0x800000u;
-    *(void**)(record+0x18)=scene;*(void**)(image+0x38f0748)=scene;
+    *(void**)(record+0x18)=scene;*(void**)(X4P(0x38f0748))=scene;
     *(void**)(scene+0x20)=system;*(void**)(system+0x1b8)=iface;*(void**)(iface+8)=manager;
     *(uint64_t*)manager=1;*(void**)(manager+0x10)=bodies;*(void**)(body+0x50)=record;
     *(uint32_t*)(body+0x70)=0x800000u;*(uint16_t*)(body+0x74)=1;
@@ -484,8 +484,8 @@ static void test_dock_extra_shape_identity(void) {
     *(uint64_t*)(object+8)=78;assert(!shape_extra_role(0,record,&which));*(uint64_t*)(object+8)=77;
     *(uint16_t*)(body+0x74)=5;assert(!shape_extra_role(0,record,&which));*(uint16_t*)(body+0x74)=1;
     *(uint64_t*)manager=0;assert(!shape_extra_role(0,record,&which));*(uint64_t*)manager=1;
-    *(void**)(image+0x38f0748)=NULL;assert(!shape_extra_role(0,record,&which));
-    *(void**)(image+0x38f0748)=scene;
+    *(void**)(X4P(0x38f0748))=NULL;assert(!shape_extra_role(0,record,&which));
+    *(void**)(X4P(0x38f0748))=scene;
     /* A second body in slot 1 under another record (the attention round trip:
      * old body freed, new body elsewhere). */
     unsigned char xother[0x10]={0},second[0x80]={0};void *two[2]={body,second};
@@ -584,11 +584,11 @@ static void test_world_identity(void) {
     VirtualFree(world_identities,0,MEM_RELEASE);world_identities=NULL;
     world_identity_count=world_identity_calls=world_identity_failures=world_identity_late=0;
     assert(!world_identity_install());world_identity_original_word=123;world_identity_patched_word=456;
-    *(uint64_t*)(image+WORLD_IDENTITY_ENTRY)=123;assert(world_identity_swap(123,456));world_identity_installed=1;
-    *(uint64_t*)(image+WORLD_IDENTITY_ENTRY)=789;world_identity_restore();
-    assert(!world_identity_restored && world_identity_installed && *(uint64_t*)(image+WORLD_IDENTITY_ENTRY)==789);
-    *(uint64_t*)(image+WORLD_IDENTITY_ENTRY)=456;world_identity_restore();
-    assert(world_identity_restored && !world_identity_installed && *(uint64_t*)(image+WORLD_IDENTITY_ENTRY)==123);
+    *(uint64_t*)(X4P(WORLD_IDENTITY_ENTRY))=123;assert(world_identity_swap(123,456));world_identity_installed=1;
+    *(uint64_t*)(X4P(WORLD_IDENTITY_ENTRY))=789;world_identity_restore();
+    assert(!world_identity_restored && world_identity_installed && *(uint64_t*)(X4P(WORLD_IDENTITY_ENTRY))==789);
+    *(uint64_t*)(X4P(WORLD_IDENTITY_ENTRY))=456;world_identity_restore();
+    assert(world_identity_restored && !world_identity_installed && *(uint64_t*)(X4P(WORLD_IDENTITY_ENTRY))==123);
 }
 
 static unsigned char *test_snapshot_objects[12];
@@ -596,12 +596,12 @@ static void *test_snapshot_find(void *map,uint64_t runtime,unsigned flags) {
     assert(map && flags==4);return runtime>=100 && runtime<112?test_snapshot_objects[runtime-100]:NULL;
 }
 static void test_snapshot_fixture(void) {
-    *(uint32_t*)(image+0x38f4ee4)=0;*(uint32_t*)(image+0x2f4b6f4)=1;
+    *(uint32_t*)(X4P(0x38f4ee4))=0;*(uint32_t*)(X4P(0x2f4b6f4))=1;
     world_bank_phase phase;assert(world_banks_read(&phase) && phase.read==0 && phase.write==1);
-    *(uint32_t*)(image+0x38f4ee4)=1;assert(!world_banks_read(&phase));
-    *(uint32_t*)(image+0x2f4b6f4)=0;assert(world_banks_read(&phase) && phase.read==1 && phase.write==0);
-    *(uint32_t*)(image+0x38f4ee4)=2;assert(!world_banks_read(&phase));
-    *(uint32_t*)(image+0x38f4ee4)=0;*(uint32_t*)(image+0x2f4b6f4)=1;
+    *(uint32_t*)(X4P(0x38f4ee4))=1;assert(!world_banks_read(&phase));
+    *(uint32_t*)(X4P(0x2f4b6f4))=0;assert(world_banks_read(&phase) && phase.read==1 && phase.write==0);
+    *(uint32_t*)(X4P(0x38f4ee4))=2;assert(!world_banks_read(&phase));
+    *(uint32_t*)(X4P(0x38f4ee4))=0;*(uint32_t*)(X4P(0x2f4b6f4))=1;
     unsigned char objects[12][0x288]={{0}},controllers[12][0xe0]={{0}},agents[12][0x1200]={{0}},macros[12][0x40]={{0}};
     char manifest[204],duplicate[204];
     for(unsigned i=0;i<12;i++) snprintf(manifest+i*17,sizeof(manifest)-i*17,"%016llx%s",(unsigned long long)(1000+i),i<11?",":"");
@@ -612,13 +612,13 @@ static void test_snapshot_fixture(void) {
     world_identities=VirtualAlloc(NULL,sizeof(*world_identities)*WORLD_IDENTITY_CAPACITY,MEM_COMMIT|MEM_RESERVE,PAGE_READWRITE);assert(world_identities);
     assert(snapshot_manifest(manifest,203));boot_phase=2;assert(snapshot_manifest(manifest,203));
     duplicate[0]='1';assert(!snapshot_manifest(duplicate,203));
-    *(void**)(image+0x2ba5430+18*8)=image+0xefb10;
+    *(void**)(X4P(0x2ba5430)+18*8)=X4P(0xefb10);
     for(unsigned i=0;i<12;i++) {
         const char *macro=i<6?"ship_arg_s_fighter_01_a_macro":"ship_xen_s_fighter_01_a_macro";
-        test_snapshot_objects[i]=objects[i];*(void**)objects[i]=image+0x2b7feb8;*(uint64_t*)(objects[i]+8)=100+i;
-        *(void**)(objects[i]+0x60)=macros[i];*(void**)macros[i]=image+0x2ba5430;
+        test_snapshot_objects[i]=objects[i];*(void**)objects[i]=X4P(0x2b7feb8);*(uint64_t*)(objects[i]+8)=100+i;
+        *(void**)(objects[i]+0x60)=macros[i];*(void**)macros[i]=X4P(0x2ba5430);
         *(const char**)(macros[i]+0x20)=macro;*(uint64_t*)(macros[i]+0x30)=strlen(macro);*(uint64_t*)(macros[i]+0x38)=31;
-        *(void**)(objects[i]+0x200)=controllers[i];*(void**)controllers[i]=image+0x2c51158;
+        *(void**)(objects[i]+0x200)=controllers[i];*(void**)controllers[i]=X4P(0x2c51158);
         *(void**)(controllers[i]+0x28)=objects[i];*(void**)(controllers[i]+0x30)=agents[i]+0xad0;
         *(void**)(controllers[i]+0x40)=agents[i];*(void**)(agents[i]+0xef0)=objects[i];
         assert(world_identity_record(100+i,1000+i));
@@ -626,15 +626,15 @@ static void test_snapshot_fixture(void) {
     }
     boot_phase=3;assert(!snapshot_bind(test_snapshot_find,objects));assert(!actor_components[0]);
     snapshot_import_capture(objects[11],111,1011);
-    *(void**)objects[5]=image+0x2b7feb0;assert(!snapshot_bind(test_snapshot_find,objects));assert(!actor_components[0]);
-    *(void**)objects[5]=image+0x2b7feb8;
+    *(void**)objects[5]=X4P(0x2b7feb0);assert(!snapshot_bind(test_snapshot_find,objects));assert(!actor_components[0]);
+    *(void**)objects[5]=X4P(0x2b7feb8);
     *(const char**)(macros[5]+0x20)="ship_xen_s_fighter_01_a_macro";assert(!snapshot_bind(test_snapshot_find,objects));assert(!actor_components[0]);
     *(const char**)(macros[5]+0x20)="ship_arg_s_fighter_01_a_macro";
     assert(snapshot_bind(test_snapshot_find,objects) && snapshot_bound==12 && snapshot_bound_tick==0 && snapshot_bound_views[6]==SNAPSHOT_VIEW_NAV);
     /* The session's views at its join capture (lockstep_join.h): what its gate binds now. J1 j1-9: actor 8 died at tick 508 and
      * kept its LinearDecelerationController (drift); also no controller (bare), another class (other), the object gone (lost). */
     {
-        unsigned char views[12],ldc[0xc0]={0},foreign[0xc0]={0};*(void**)ldc=image+SNAPSHOT_DRIFT_VTABLE;*(void**)foreign=image+0x2c3f788;
+        unsigned char views[12],ldc[0xc0]={0},foreign[0xc0]={0};*(void**)ldc=X4P(SNAPSHOT_DRIFT_VTABLE);*(void**)foreign=X4P(0x2c3f788);
         join_tables jt;memset(&jt,0,sizeof(jt));memset(&join_cap,0,sizeof(join_cap));
         join_capture_fixture(&jt,test_snapshot_find,objects);
         for(unsigned i=0;i<12;i++) assert(jt.gate.fixture[i]==SNAPSHOT_VIEW_NAV && join_cap.fixture[i]==SNAPSHOT_VIEW_NAV);
@@ -655,11 +655,11 @@ static void test_snapshot_fixture(void) {
     }
     unsigned char model[0x3a0]={0};flight_installed=1;
     assert(snapshot_flight_register(1,agents[0]+0xad0) && !strcmp(snapshot_flight_kinds[0],"none"));
-    *(void**)(agents[0]+0xf10)=model;*(void**)model=image+SPLINE_ENTRY-0x70;*(void**)(model+0x10)=agents[0];
+    *(void**)(agents[0]+0xf10)=model;*(void**)model=X4P(SPLINE_ENTRY)-0x70;*(void**)(model+0x10)=agents[0];
     assert(snapshot_flight_register(1,agents[0]+0xad0) && !strcmp(snapshot_flight_kinds[0],"spline") && !flight_samples[0].model);
     *(void**)(model+0x10)=agents[1];assert(!snapshot_flight_register(1,agents[0]+0xad0));*(void**)(model+0x10)=agents[0];
-    *(void**)model=image+1;assert(!snapshot_flight_register(1,agents[0]+0xad0));
-    *(void**)model=image+FLIGHT_ENTRY-0x70;
+    *(void**)model=X4P(1);assert(!snapshot_flight_register(1,agents[0]+0xad0));
+    *(void**)model=X4P(FLIGHT_ENTRY)-0x70;
     assert(snapshot_flight_register(1,agents[0]+0xad0) && !strcmp(snapshot_flight_kinds[0],"steering") && flight_samples[0].model==model);
     flight_installed=0;memset(flight_samples,0,sizeof(flight_samples));
     stats.issued=1;++ui_thread;assert(!snapshot_prepare());--ui_thread;
@@ -685,7 +685,7 @@ static void test_snapshot_fixture(void) {
     assert(!snapshot_bind(test_snapshot_find,objects) && !strcmp(snapshot_prepare_stage,"bind_guard"));   /* tick 0 is not T */
     stats.issued=633;
     for(unsigned i=0;i<12;i++) join_rx.t.gate.fixture[i]=SNAPSHOT_VIEW_NAV;
-    unsigned char wreck[0xc0]={0};*(void**)wreck=image+SNAPSHOT_DRIFT_VTABLE;
+    unsigned char wreck[0xc0]={0};*(void**)wreck=X4P(SNAPSHOT_DRIFT_VTABLE);
     *(void**)(objects[6]+0x200)=wreck;   /* j1-9's case before the views: the session's actor is not a wreck */
     assert(!snapshot_bind(test_snapshot_find,objects) && snapshot_attempt_actor==7 && !strcmp(snapshot_prepare_stage,"bind_joiner_view") &&
            !strncmp(snapshot_check,"session=nav joiner=drift check=vtable ctrl=set ctrl_vt=2c3f5f0 owner=- ",71) && !actor_components[0]);
@@ -707,15 +707,15 @@ static void test_snapshot_fixture(void) {
     /* Prepared at T+1 on the UI thread only; the modules registered without the session-start writes, all twelve enrolled. */
     stats.issued=634;++ui_thread;assert(!snapshot_prepare());--ui_thread;
     int radar_initial=gravidar_initial;gravidar_initial=0;params_enabled=1;flight_installed=1;flight_initial=1;
-    unsigned char steering[0x3a0]={0};*(void**)(agents[0]+0xf10)=steering;*(void**)steering=image+FLIGHT_ENTRY-0x70;*(void**)(steering+0x10)=agents[0];
-    *(void**)(agents[1]+0xf10)=model;*(void**)model=image+SPLINE_ENTRY-0x70;*(void**)(model+0x10)=agents[1];
-    unsigned char foreign[0x3a0]={0};*(void**)foreign=image+1;*(void**)(foreign+0x10)=agents[2];*(void**)(agents[2]+0xf10)=foreign;
+    unsigned char steering[0x3a0]={0};*(void**)(agents[0]+0xf10)=steering;*(void**)steering=X4P(FLIGHT_ENTRY)-0x70;*(void**)(steering+0x10)=agents[0];
+    *(void**)(agents[1]+0xf10)=model;*(void**)model=X4P(SPLINE_ENTRY)-0x70;*(void**)(model+0x10)=agents[1];
+    unsigned char foreign[0x3a0]={0};*(void**)foreign=X4P(1);*(void**)(foreign+0x10)=agents[2];*(void**)(agents[2]+0xf10)=foreign;
     uint64_t inits=flight_inits;unsigned calls=params_calls;
     assert(!snapshot_joiner_prepare(test_snapshot_find,objects) && snapshot_attempt_actor==3 && !strcmp(snapshot_prepare_stage,"joiner_steering"));
     snapshot_flight_kinds[0]=snapshot_flight_kinds[1]=NULL;
     memset(params_done,0,sizeof(params_done));params_kept=0;flight_registration_kept=0;memset(flight_samples,0,sizeof(flight_samples));
     {unsigned char spline[12][0x3a0];memset(spline,0,sizeof(spline));
-     for(unsigned i=1;i<12;i++) {*(void**)(agents[i]+0xf10)=spline[i];*(void**)spline[i]=image+SPLINE_ENTRY-0x70;*(void**)(spline[i]+0x10)=agents[i];}
+     for(unsigned i=1;i<12;i++) {*(void**)(agents[i]+0xf10)=spline[i];*(void**)spline[i]=X4P(SPLINE_ENTRY)-0x70;*(void**)(spline[i]+0x10)=agents[i];}
      assert(snapshot_joiner_prepare(test_snapshot_find,objects) && snapshot_prepared==12 && snapshot_prepared_tick==634 && snapshot_enrolled==12 &&
             !strcmp(snapshot_prepare_stage,"joiner_complete"));}
     assert(params_kept==11 && params_calls==calls && !params_done[6] && params_done[0] && flight_inits==inits && flight_registration_kept==1 &&
@@ -747,10 +747,10 @@ static void test_world_hash_semantics(void) {
     unsigned char object[0x300]={0},parent[16]={0},controller[0x80]={0};
     world_identities=VirtualAlloc(NULL,sizeof(*world_identities)*WORLD_IDENTITY_CAPACITY,MEM_COMMIT|MEM_RESERVE,PAGE_READWRITE);
     assert(world_identities && world_identity_record(9001,444) && world_identity_record(9002,444));
-    world_class_count=1;world_classes[0]=(world_class_cache){(uintptr_t)(image+0x4000),3};
-    *(void**)object=image+0x4000;*(uint64_t*)(object+8)=100;*(void**)(object+0x70)=parent;
+    world_class_count=1;world_classes[0]=(world_class_cache){(uintptr_t)(X4P(0x4000)),3};
+    *(void**)object=X4P(0x4000);*(uint64_t*)(object+8)=100;*(void**)(object+0x70)=parent;
     *(uint64_t*)(parent+8)=9001;*(double*)(object+0x280)=100.0;*(void**)(object+0x200)=controller;
-    *(void**)controller=image+0x2a34b38;*(void**)(image+0x2a34b38+0x30)=image+0x10ba20;
+    *(void**)controller=X4P(0x2a34b38);*(void**)(X4P(0x2a34b38)+0x30)=X4P(0x10ba20);
     for(unsigned i=0;i<16;i++) ((uint32_t*)(controller+0x10))[i]=100+i;
     world_hash_item item={.runtime=100,.saved=77};world_hash_data a[4]={0},b[4]={0};
     assert(world_hash_record(&item,a,object) && item.parent==444 && item.flags==7);
@@ -759,8 +759,8 @@ static void test_world_hash_semantics(void) {
     memset(b,0,sizeof(b));*(double*)(object+0x280)=99.0;
     assert(world_hash_record(&item,b,object) && memcmp(&a[1],&b[1],sizeof(a[1])));
     assert(!memcmp(&a[0],&b[0],sizeof(a[0])) && !memcmp(&a[2],&b[2],sizeof(a[2])) && !memcmp(&a[3],&b[3],sizeof(a[3])));
-    unsigned char nav[0xe0]={0},slots[0x340]={0};*(void**)nav=image+0x2c51158;*(void**)(nav+0x30)=slots;
-    *(void**)(object+0x200)=nav;*(unsigned*)(image+0x38f4ee4)=0;
+    unsigned char nav[0xe0]={0},slots[0x340]={0};*(void**)nav=X4P(0x2c51158);*(void**)(nav+0x30)=slots;
+    *(void**)(object+0x200)=nav;*(unsigned*)(X4P(0x38f4ee4))=0;
     memset(a,0,sizeof(a));memset(b,0,sizeof(b));assert(world_hash_record(&item,a,object));
     *(uint32_t*)(slots+0xcc)=0x33;*(double*)(slots+0x150)=1.0;slots[0x159]=1;
     assert(world_hash_record(&item,b,object) && memcmp(&a[2],&b[2],sizeof(a[2])) && memcmp(&a[3],&b[3],sizeof(a[3])));
@@ -798,7 +798,7 @@ static void test_player_authority(void) {
 }
 static void test_player_update_original(void *self,double time) {
     ++test_calls;*(double*)((unsigned char*)self+0xf0)=time;
-    *(float*)(image+0x2f4b764)=0.5f;
+    *(float*)(X4P(0x2f4b764))=0.5f;
 }
 static uintptr_t test_player_shoot_original(void *self,void *weapon) {
     assert(weapon==player_observer_object);++test_calls;
@@ -824,11 +824,11 @@ static void test_player_observation(void) {
     player_observer_count=PLAYER_OBSERVER_CAPACITY;
     player_update_observe(test_player_update_original,controller,3.0);
     assert(test_calls==4 && player_observer_failures==1); /* Overflow never duplicates/skips native. */
-    *(void**)(image+PLAYER_UPDATE_ENTRY)=(void*)123;*(void**)(image+PLAYER_SHOOT_ENTRY)=(void*)player_shoot_observer;
+    *(void**)(X4P(PLAYER_UPDATE_ENTRY))=(void*)123;*(void**)(X4P(PLAYER_SHOOT_ENTRY))=(void*)player_shoot_observer;
     player_update_installed=player_shoot_installed=1;player_observer_restore();
     assert(player_update_installed && !player_shoot_installed && !player_observer_restored &&
-           *(void**)(image+PLAYER_UPDATE_ENTRY)==(void*)123);
-    *(void**)(image+PLAYER_UPDATE_ENTRY)=(void*)player_update_observer;player_observer_restore();
+           *(void**)(X4P(PLAYER_UPDATE_ENTRY))==(void*)123);
+    *(void**)(X4P(PLAYER_UPDATE_ENTRY))=(void*)player_update_observer;player_observer_restore();
     assert(player_observer_restored && !player_update_installed);
     stats.issued=1;assert(!player_observer_install(controller,123) && !player_observer_enabled_tick);
     VirtualFree(world_identities,0,MEM_RELEASE);world_identities=NULL;world_identity_count=0;
@@ -838,7 +838,7 @@ static void test_player_observation(void) {
 }
 static void test_player_trigger_original(unsigned code,unsigned char pressed) {
     assert(code==0x18);++test_calls;
-    image[0x38f0728]=pressed;player_fire_player[0x8a550]=pressed;
+    X4P(0x38f0728)[0]=pressed;player_fire_player[0x8a550]=pressed;
 }
 static unsigned char test_player_projectile[0x300];
 static void test_player_gun_original(void *self) {
@@ -853,21 +853,21 @@ static void test_player_bullet_original(void *self) {
 static void test_player_fire(void) {
     unsigned char universe[0x240]={0},object[0x80]={0},gun[0x80]={0};
     unsigned char *player=calloc(1,0x8a600);assert(player);
-    *(void**)(image+0x3d198f8)=universe;*(void**)(universe+0x230)=player;*(uint64_t*)(player+8)=777;
+    *(void**)(X4P(0x3d198f8))=universe;*(void**)(universe+0x230)=player;*(uint64_t*)(player+8)=777;
     world_identities=VirtualAlloc(NULL,sizeof(*world_identities)*WORLD_IDENTITY_CAPACITY,MEM_COMMIT|MEM_RESERVE,PAGE_READWRITE);
     assert(world_identities && world_identity_record(777,123) && world_identity_record(778,124) && world_identity_record(779,125));
     player_fire_player=player;player_fire_player_saved=123;test_calls=0;player_action_tick=0;
-    memset(image+0x38f0728,0,6);
+    memset(X4P(0x38f0728),0,6);
     assert(!player_trigger_apply(test_player_trigger_original,1,2) && !test_calls);
     assert(player_trigger_apply(test_player_trigger_original,1,1) && test_calls==1 && player_action_tick==1);
     assert(!player_trigger_apply(test_player_trigger_original,2,1) && test_calls==1);
-    image[0x38f072c]=1;assert(!player_trigger_apply(test_player_trigger_original,2,0) && test_calls==1);
-    image[0x38f072c]=0;assert(player_trigger_apply(test_player_trigger_original,2,0) && test_calls==2);
+    X4P(0x38f072c)[0]=1;assert(!player_trigger_apply(test_player_trigger_original,2,0) && test_calls==1);
+    X4P(0x38f072c)[0]=0;assert(player_trigger_apply(test_player_trigger_original,2,0) && test_calls==2);
     *(uint64_t*)(player+8)=999;assert(!player_trigger_apply(test_player_trigger_original,3,1) && test_calls==2);
     *(uint64_t*)(player+8)=777;stats.active=1;stats.issued=3;boot_phase=3;ui_thread=GetCurrentThreadId();
     player_fire_enabled=1;player_observer_object=object;player_observer_actor=124;*(uint64_t*)(object+8)=778;
-    *(void**)gun=image+weapon_vtables[0];*(uint64_t*)(gun+8)=779;*(void**)(gun+0x70)=object;
-    *(void**)test_player_projectile=image+0x2c42ac8;*(uint64_t*)(test_player_projectile+8)=780;
+    *(void**)gun=X4P(weapon_vtables[0]);*(uint64_t*)(gun+8)=779;*(void**)(gun+0x70)=object;
+    *(void**)test_player_projectile=X4P(0x2c42ac8);*(uint64_t*)(test_player_projectile+8)=780;
     actor_ids[0]=778;test_calls=0;test_rng=47;
     assert(player_weapon_observe(test_player_gun_original,gun) && test_calls==1 && !player_gun_context);
     assert(player_projectile_count==1 && player_fire_events[0].gun==125 && player_fire_events[0].spawn==1);
@@ -881,7 +881,7 @@ static void test_player_fire(void) {
     player_gun_count=player_projectile_count=player_fire_event_count=0;player_fire_moves=player_fire_damage=0;
     player_fire_player=NULL;player_fire_player_saved=player_observer_actor=0;player_observer_object=NULL;
     stats.active=0;stats.issued=0;boot_phase=0;ui_thread=0;player_action_tick=0;test_calls=0;actor_ids[0]=0;
-    *(void**)(image+0x3d198f8)=NULL;
+    *(void**)(X4P(0x3d198f8))=NULL;
 }
 static player_gun test_nested_gun;
 static void test_launch_inner(void *self) {
@@ -902,7 +902,7 @@ static void test_launch_outer(void *self) {
 }
 static void test_launch_noop(void *self) {(void)self;++test_calls;}
 static void test_player_launch_rng(void) {
-    unsigned char a[0x80]={0},b[0x80]={0};*(void**)a=*(void**)b=image+weapon_vtables[0];
+    unsigned char a[0x80]={0},b[0x80]={0};*(void**)a=*(void**)b=X4P(weapon_vtables[0]);
     player_gun gun={.object=a,.saved=125,.tick=7,.calls=1};
     test_nested_gun=(player_gun){.object=b,.saved=126,.tick=7,.calls=1};
     stats.issued=7;player_observer_actor=124;test_calls=0;test_rng=47;
@@ -915,7 +915,7 @@ static void test_player_launch_rng(void) {
     assert(test_calls==1 && !player_launch_count && test_rng==47 && !player_gun_context);
     player_weapon_seeded=1;player_fire_enabled=1;test_calls=0;
     memset(test_player_projectile,0,sizeof(test_player_projectile));
-    *(void**)test_player_projectile=image+0x2c42ac8;*(uint64_t*)(test_player_projectile+8)=780;
+    *(void**)test_player_projectile=X4P(0x2c42ac8);*(uint64_t*)(test_player_projectile+8)=780;
     *(double*)(test_player_projectile+0x268)=-1.0;
     player_weapon_scope(test_launch_outer,&gun,a,&test_rng);
     assert(test_calls==2 && test_rng==47 && !player_gun_context && !player_launch_context);
@@ -928,7 +928,7 @@ static void test_player_launch_rng(void) {
     assert(test_calls==3 && test_rng==47 && player_launch_failures==1 && !player_launch_events[3].valid && player_launch_events[3].original==1);
     player_launch_count=PLAYER_LAUNCH_CAP;player_weapon_scope(test_launch_noop,&gun,a,&test_rng);
     assert(test_calls==4 && test_rng==47 && player_launch_failures==3 && !player_gun_context && !player_launch_context);
-    player_launch_count=0;*(void**)a=image+weapon_vtables[1];player_weapon_scope(test_launch_noop,&gun,a,&test_rng);
+    player_launch_count=0;*(void**)a=X4P(weapon_vtables[1]);player_weapon_scope(test_launch_noop,&gun,a,&test_rng);
     assert(test_calls==5 && test_rng==47 && player_launch_failures==4);
     memset(player_launch_events,0,sizeof(player_launch_events));player_launch_count=0;
     player_launch_scopes=player_launch_restored=player_launch_failures=0;player_weapon_seeded=player_fire_enabled=0;
@@ -983,14 +983,14 @@ static void test_dynamic_registry(void) {
     memset(dynamic_ships,0,sizeof(dynamic_ships));dynamic_ship_count=0;
     assert(registry_reserve(handle,macro,strlen(macro),"player",6,5)==15);
     unsigned char object[0x400]={0},m[0x40]={0},faction[0x40]={0},controller[0xe0]={0},agent[0xf20]={0};
-    test_dynamic_object=object;*(void**)object=image+0x2b7feb8;*(uint64_t*)(object+8)=999;
-    *(void**)(object+0x60)=m;*(void**)m=image+0x2ba5430;*(void**)(image+0x2ba5430+18*8)=image+0xefb10;
+    test_dynamic_object=object;*(void**)object=X4P(0x2b7feb8);*(uint64_t*)(object+8)=999;
+    *(void**)(object+0x60)=m;*(void**)m=X4P(0x2ba5430);*(void**)(X4P(0x2ba5430)+18*8)=X4P(0xefb10);
     *(const char**)(m+0x20)=macro;*(uint64_t*)(m+0x30)=strlen(macro);*(uint64_t*)(m+0x38)=31;
-    *(void**)(image+0x2b7feb8+0x1610)=image+0x352af0;
-    *(void**)(image+0x2b7feb8+0x1620)=image+0x352b10;*(void**)(object+0x348)=faction;
-    *(void**)(image+0x2b99a88+0x1620)=image+0x352b10;
+    *(void**)(X4P(0x2b7feb8)+0x1610)=X4P(0x352af0);
+    *(void**)(X4P(0x2b7feb8)+0x1620)=X4P(0x352b10);*(void**)(object+0x348)=faction;
+    *(void**)(X4P(0x2b99a88)+0x1620)=X4P(0x352b10);
     memcpy(faction+0x10,"player",7);*(uint64_t*)(faction+0x20)=6;*(uint64_t*)(faction+0x28)=15;
-    *(void**)(object+0x200)=controller;*(void**)controller=image+0x2c51158;*(void**)(controller+0x28)=object;
+    *(void**)(object+0x200)=controller;*(void**)controller=X4P(0x2c51158);*(void**)(controller+0x28)=object;
     *(void**)(controller+0x30)=agent+0xad0;*(void**)(controller+0x40)=agent;*(void**)(agent+0xef0)=object;
     void *found=NULL;unsigned char *slots=NULL;
     assert(registry_native_ship(15,999,test_dynamic_find,object,&found,&slots) && found==object && slots==agent+0xad0);
@@ -1000,10 +1000,10 @@ static void test_dynamic_registry(void) {
     assert(!strcmp(registry_stage,"identity_controller_owner") && strstr(registry_identity_note,"controller_owner=0"));*(void**)(controller+0x28)=object;
     *(uint64_t*)(object+8)=998;assert(!registry_native_ship(15,999,test_dynamic_find,object,&found,&slots));
     assert(!strcmp(registry_stage,"identity_runtime") && strstr(registry_identity_note,"runtime_equal=0"));*(uint64_t*)(object+8)=999;
-    *(void**)object=image+0x2b7feb0;assert(!registry_native_ship(15,999,test_dynamic_find,object,&found,&slots));
-    assert(!strcmp(registry_stage,"identity_object_type") && strstr(registry_identity_note,"object_type=2b7feb0"));*(void**)object=image+0x2b7feb8;
-    *(void**)m=image+0x2ba5428;assert(!registry_native_ship(15,999,test_dynamic_find,object,&found,&slots));
-    assert(!strcmp(registry_stage,"identity_macro_type") && strstr(registry_identity_note,"macro_type=2ba5428"));*(void**)m=image+0x2ba5430;
+    *(void**)object=X4P(0x2b7feb0);assert(!registry_native_ship(15,999,test_dynamic_find,object,&found,&slots));
+    assert(!strcmp(registry_stage,"identity_object_type") && strstr(registry_identity_note,"object_type=2b7feb0"));*(void**)object=X4P(0x2b7feb8);
+    *(void**)m=X4P(0x2ba5428);assert(!registry_native_ship(15,999,test_dynamic_find,object,&found,&slots));
+    assert(!strcmp(registry_stage,"identity_macro_type") && strstr(registry_identity_note,"macro_type=2ba5428"));*(void**)m=X4P(0x2ba5430);
     *(uint64_t*)(m+0x30)=64;assert(!registry_native_ship(15,999,test_dynamic_find,object,&found,&slots));
     assert(!strcmp(registry_stage,"identity_macro_name") && strstr(registry_identity_note,"macro_length=64 macro_capacity=31 macro_read=1 macro_name=unread"));*(uint64_t*)(m+0x30)=strlen(macro);
     *(void**)(controller+0x40)=NULL;assert(!registry_native_ship(15,999,test_dynamic_find,object,&found,&slots));
@@ -1013,11 +1013,11 @@ static void test_dynamic_registry(void) {
     assert(!memcmp(object_before,object,sizeof(object)) && strstr(registry_identity_note,"reads=1fff"));
     assert(registry_native_ship(15,999,test_dynamic_find,object,&found,&slots) && !registry_identity_note[0]);
     stats.active=1;boot_phase=3;stats.issued=6;ui_thread=GetCurrentThreadId();
-    *(void**)object=image+0x2b84a98;assert(!registry_native_ship(15,999,test_dynamic_find,object,&found,&slots));
+    *(void**)object=X4P(0x2b84a98);assert(!registry_native_ship(15,999,test_dynamic_find,object,&found,&slots));
     registry_observe_object(object,REGISTRY_NAV);assert(!registry_pending_count); /* Unsupported/base type cannot enroll. */
-    *(void**)object=image+0x2b9bff8;assert(!registry_native_ship(15,999,test_dynamic_find,object,&found,&slots));
+    *(void**)object=X4P(0x2b9bff8);assert(!registry_native_ship(15,999,test_dynamic_find,object,&found,&slots));
     registry_observe_object(object,REGISTRY_NAV);assert(!registry_pending_count); /* Separate Large class remains unsupported. */
-    *(void**)object=image+0x2b99a88;assert(registry_native_ship(15,999,test_dynamic_find,object,&found,&slots));
+    *(void**)object=X4P(0x2b99a88);assert(registry_native_ship(15,999,test_dynamic_find,object,&found,&slots));
     test_registry_raw(object,controller,agent);
     test_registry_origin_identity(object,controller,agent);
     test_registry_origin(object);
@@ -1035,24 +1035,24 @@ static void test_dynamic_registry(void) {
     memcpy(script_data+0x10,"order.wait",11);*(uint64_t*)(script_data+0x20)=10;*(uint64_t*)(script_data+0x28)=15;
     *(uint64_t*)(exec+0x18)=42;*(double*)(tls_data+0x300)=1.5;tls_data[0x314]=1;*(uint64_t*)(tls_data+0x318)=123456;
     memcpy(tls_before,tls_data,sizeof(tls_data));registry_stage="reservation";
-    registry_attach_ai(exec,context,image+0x106e3fb,object,999,0,tls_data);
+    registry_attach_ai(exec,context,X4P(0x106e3fb),object,999,0,tls_data);
     registry_pending_ai first_ai=registry_pending[0].ai;
     assert(first_ai.order==2 && first_ai.recorded && first_ai.reads==31 && first_ai.tick==6 && first_ai.pc==42 && first_ai.type==0x2b99a88 &&
         first_ai.caller==0x106e3fb && first_ai.ui==1 && first_ai.view==1 && !strcmp(first_ai.script,"order.wait") &&
         !strcmp(first_ai.operation,"reservation") && !memcmp(tls_before,tls_data,sizeof(tls_data)));
     *(uint64_t*)(exec+0x18)=43;registry_stage="status";
-    registry_attach_ai(exec,context,image+0x106e3fc,object,999,1,tls_data);
-    registry_observe_ai(exec,context,image+0x106e3fc);
+    registry_attach_ai(exec,context,X4P(0x106e3fc),object,999,1,tls_data);
+    registry_observe_ai(exec,context,X4P(0x106e3fc));
     assert(!memcmp(&first_ai,&registry_pending[0].ai,sizeof(first_ai))); /* First observation is immutable. */
     assert(registry_md_order==2);
     registry_pending_ai unsupported=registry_read_ai(NULL,NULL,NULL,NULL,0,NULL);
     assert(unsupported.recorded && !unsupported.reads && !strcmp(unsupported.script,"unsupported"));
     unsigned char other_object[sizeof(object)];memcpy(other_object,object,sizeof(object));*(uint64_t*)(other_object+8)=1000;
-    registry_attach_ai(exec,context,image+0x106e3fb,other_object,1000,0,tls_data);assert(registry_pending_count==1);
+    registry_attach_ai(exec,context,X4P(0x106e3fb),other_object,1000,0,tls_data);assert(registry_pending_count==1);
     registry_record_update(other_object,1000,REGISTRY_AI);
     registry_attach_ai(NULL,NULL,NULL,other_object,1000,0,NULL);
     unsupported=registry_pending[1].ai;assert(unsupported.recorded && unsupported.reads==1 && !strcmp(unsupported.script,"unsupported"));
-    registry_attach_ai(exec,context,image+0x106e3fb,other_object,1000,0,tls_data);
+    registry_attach_ai(exec,context,X4P(0x106e3fb),other_object,1000,0,tls_data);
     assert(!memcmp(&unsupported,&registry_pending[1].ai,sizeof(unsupported))); /* Failed first read cannot be replaced. */
     memset(&registry_pending[1],0,sizeof(registry_pending[1]));registry_pending_count=1;
     registry_describe_identity(object,999);assert(strstr(registry_identity_note,"pending_tick=6 pending_kind=2"));
@@ -1179,6 +1179,9 @@ static void test_dynamic_registry(void) {
 #include "test_lockstep_company_accounts.h"
 #include "test_lockstep_escort_present.h"
 #include "test_lockstep_player_colours.h"
+#include "test_lockstep_render_stats.h"
+#include "test_lockstep_sound_census.h"
+#include "test_lockstep_ship_open.h"
 #include "test_lockstep_hud_boxes.h"
 #include "test_lockstep_conversation_owner.h"
 #include "test_lockstep_pilot_foot_doors.h"   /* after the image mapper (test_lockstep_portable_math.h) */
@@ -1196,6 +1199,7 @@ int main(int argc,char **argv) {
     assert(argc<=2);
     unwind_added_hook=test_unwind_check_added;   /* every stub entry a test adds is checked (test_lockstep_unwind.h) */
     lookahead_redundant=0;   /* the wire tests count every datagram; the redundancy has its own test (test_lookahead_wait) */
+    if(argc==2) x4_select_file(argv[1]);   /* the build of the image the native checks read (lockstep_builds.h) */
     if(argc==2) {test_solver_native_image(argv[1]);test_registry_md_native_image(argv[1]);test_request_native_image(argv[1]);test_registry_origin_native_image(argv[1]);test_event_order_native_image(argv[1]);test_render_rng_native_image(argv[1]);test_fo_native_image(argv[1]);test_pilot_native_image(argv[1]);test_pilot_native_controls_image(argv[1]);test_pilot_stock_image(argv[1]);test_virtual_players_image(argv[1]);test_mdt_native_image(argv[1]);test_mdr_native_image(argv[1]);test_region_rng_native_image(argv[1]);test_created_native_image(argv[1]);test_bullet_cadence_native_image(argv[1]);test_speak_timer_native_image(argv[1]);test_speech_clock_native_image(argv[1]);test_shield_canonical_native_image(argv[1]);test_nav_cadence_native_image(argv[1]);test_nav_player_native_image(argv[1]);test_command_order_native_image(argv[1]);test_region_camera_native_image(argv[1]);test_weapon_fire_native_image(argv[1]);test_motion_watch_native_image(argv[1]);test_wreck_watch_native_image(argv[1]);test_view_points_native_image(argv[1]);test_camera_offset_native_image(argv[1]);test_mass_traffic_native_image(argv[1]);test_predict_native_image(argv[1]);test_spawn_rng_native_image(argv[1]);test_hitn_native_image(argv[1]);test_pfire_native_image(argv[1]);test_gdl_native_image(argv[1]);test_ship_sound_native_image(argv[1]);test_physics_trace_native_image(argv[1]);test_body_order_native_image(argv[1]);test_shape_order_native_image(argv[1]);test_character_play_native_image(argv[1]);test_player_timer_native_image(argv[1]);test_hazard_check_native_image(argv[1]);test_engine_rng_native_image(argv[1]);test_nav_octree_native_image(argv[1]);test_nav_mesh_native_image(argv[1]);test_warp_rng_native_image(argv[1]);test_transition_rows_native_image(argv[1]);test_tempzone_order_native_image(argv[1]);test_gravidar_posts_native_image(argv[1]);test_event_rng_native_image(argv[1]);test_build_rng_native_image(argv[1]);test_ui_cargo_native_image(argv[1]);test_supply_rows_native_image(argv[1]);test_ui_lazy_native_image(argv[1]);test_gravidar_wide_native_image(argv[1]);test_portable_math_native_image(argv[1]);test_exact_reciprocal_native_image(argv[1]);test_fp_env_native_image(argv[1]);test_tick_native_image(argv[1]);test_path_budget_native_image(argv[1]);test_worker_layout_native_image(argv[1]);test_contact_orient_native_image(argv[1]);test_decimal_native_image(argv[1]);test_supply_wants_native_image(argv[1]);test_loadout_order_native_image(argv[1]);test_order_canon_native_image(argv[1]);test_pick_order_native_image(argv[1]);test_macro_arena_native_image(argv[1]);test_build_rows_native_image(argv[1]);test_economy_load_native_image(argv[1]);test_patk_native_image(argv[1]);test_pilot_slots_image(argv[1]);test_pilot_room_attention_image(argv[1]);test_pilot_eye_image(argv[1]);test_pilot_walk_camera_image(argv[1]);test_pilot_hud_zone_image(argv[1]);test_pilot_transit_image(argv[1]);test_highway_players_image(argv[1]);test_pilot_travel_image(argv[1]);test_ship_bodies_image(argv[1]);test_path_parallel_image(argv[1]);test_turret_assist_image(argv[1]);test_hud_weapons_image(argv[1]);test_anim_clock_image(argv[1]);test_anim_load_image(argv[1]);test_ship_ml_image(argv[1]);test_cover_slots_image(argv[1]);test_pilot_foot_image(argv[1]);test_present_rng_image(argv[1]);}
     if(argc==2)test_wq_image_path=argv[1];
     if(argc==2) test_runtime_ids_native_image(argv[1]);
@@ -1224,6 +1228,9 @@ int main(int argc,char **argv) {
     if(argc==2) test_faction_present_native_image(argv[1]);
     if(argc==2) test_escort_present_native_image(argv[1]);
     if(argc==2) test_player_colours_native_image(argv[1]);
+    if(argc==2) test_render_stats_native_image(argv[1]);
+    if(argc==2) test_sound_census_native_image(argv[1]);
+    if(argc==2) test_ship_open_native_image(argv[1]);
     if(argc==2) test_player_settings_native_image(argv[1]);
     if(argc==2) test_fp_redirect_native_image(argv[1]);
     if(argc==2) test_safe_pos_order_native_image(argv[1]);
@@ -1396,6 +1403,9 @@ int main(int argc,char **argv) {
     test_company_accounts();
     test_escort_present();
     test_player_colours();
+    test_render_stats();
+    test_sound_census();
+    test_ship_open();
     test_hud_boxes();
     test_conversation_owner();
     test_pilot_aim();
@@ -1505,13 +1515,13 @@ int main(int argc,char **argv) {
     test_peer();
     assert(image);
     assert(!damage_install());damage_original_word=123;damage_patched_word=456;
-    *(uint64_t*)(image+DAMAGE_ENTRY)=123;assert(damage_swap(123,456) && !damage_swap(123,789));
-    damage_installed=1;damage_restore();assert(damage_restored && !damage_installed && *(uint64_t*)(image+DAMAGE_ENTRY)==123);
+    *(uint64_t*)(X4P(DAMAGE_ENTRY))=123;assert(damage_swap(123,456) && !damage_swap(123,789));
+    damage_installed=1;damage_restore();assert(damage_restored && !damage_installed && *(uint64_t*)(X4P(DAMAGE_ENTRY))==123);
     unsigned char damaged_group[0x78]={0};*(double*)(damaged_group+0x68)=100.0;damage_event damaged={0};test_calls=0;
     assert(damage_observe(test_damage_original,&damaged,damaged_group,&test_rng,2.75,3,7.0)==2.75);
     double old_charge,new_charge;memcpy(&old_charge,&damaged.before[0],8);memcpy(&new_charge,&damaged.after[0],8);
     assert(test_calls==1 && old_charge==100.0 && new_charge==97.25 && damaged.priority==3 && !damage_failures);
-    unsigned char radar_worker[0x7000]={0};*(void**)radar_worker=image+0x2c68860;
+    unsigned char radar_worker[0x7000]={0};*(void**)radar_worker=X4P(0x2c68860);
     *(uint32_t*)(radar_worker+0x40)=2;*(uint32_t*)(radar_worker+0x44)=1;radar_worker[0x6988]=1;
     InitializeCriticalSection((CRITICAL_SECTION*)(radar_worker+0x6960));test_calls=0;
     assert(gravidar_frame(test_gravidar_original,radar_worker,1000));
@@ -1524,57 +1534,57 @@ int main(int argc,char **argv) {
     DeleteCriticalSection((CRITICAL_SECTION*)(radar_worker+0x6960));
     gravidar_frames=gravidar_waits=gravidar_timeouts=0;test_calls=0;
     assert(!gravidar_install(0,0));
-    gravidar_original_word=123;gravidar_patched_word=456;*(uint64_t*)(image+GRAVIDAR_WORD)=123;
+    gravidar_original_word=123;gravidar_patched_word=456;*(uint64_t*)(X4P(GRAVIDAR_WORD))=123;
     assert(gravidar_swap(123,456) && !gravidar_swap(123,789));gravidar_installed=1;
-    *(void**)(image+GRAVIDAR_UNIT_ENTRY)=image+GRAVIDAR_UNIT_APPLY;
-    assert(gravidar_unit_swap(image+GRAVIDAR_UNIT_APPLY,(void*)gravidar_unit));gravidar_unit_installed=1;
-    *(void**)(image+GRAVIDAR_UNIT_ENTRY)=NULL;gravidar_restore();
-    assert(!gravidar_restored && !gravidar_installed && gravidar_unit_installed && !*(void**)(image+GRAVIDAR_UNIT_ENTRY));
-    *(void**)(image+GRAVIDAR_UNIT_ENTRY)=(void*)gravidar_unit;gravidar_restore();assert(gravidar_restored && !gravidar_unit_installed);
+    *(void**)(X4P(GRAVIDAR_UNIT_ENTRY))=X4P(GRAVIDAR_UNIT_APPLY);
+    assert(gravidar_unit_swap(X4P(GRAVIDAR_UNIT_APPLY),(void*)gravidar_unit));gravidar_unit_installed=1;
+    *(void**)(X4P(GRAVIDAR_UNIT_ENTRY))=NULL;gravidar_restore();
+    assert(!gravidar_restored && !gravidar_installed && gravidar_unit_installed && !*(void**)(X4P(GRAVIDAR_UNIT_ENTRY)));
+    *(void**)(X4P(GRAVIDAR_UNIT_ENTRY))=(void*)gravidar_unit;gravidar_restore();assert(gravidar_restored && !gravidar_unit_installed);
     assert(!shield_refresh_native(NULL) && !shield_refresh_verified && !shield_refresh_calls);
     assert(!spline_install(0,0) && !spline_installed);
-    void *spline_original=image+SPLINE_UPDATE;
-    memcpy(image+SPLINE_ENTRY,&spline_original,8);
+    void *spline_original=X4P(SPLINE_UPDATE);
+    memcpy(X4P(SPLINE_ENTRY),&spline_original,8);
     assert(spline_swap(spline_original,(void*)spline_update));
     assert(!spline_swap(spline_original,NULL));
     spline_installed=1;spline_restore();
-    assert(spline_restored && !spline_installed && *(void**)(image+SPLINE_ENTRY)==spline_original);
+    assert(spline_restored && !spline_installed && *(void**)(X4P(SPLINE_ENTRY))==spline_original);
     uint64_t value=0x1122334455667788ULL,changed=0x11223344aabbccddULL;
-    memcpy(image+WORD_RVA,&value,8);
-    assert(swap_word(value,changed));assert(*(uint64_t*)(image+WORD_RVA)==changed);
-    assert(!swap_word(value,0));assert(*(uint64_t*)(image+WORD_RVA)==changed);
+    memcpy(X4P(WORD_RVA),&value,8);
+    assert(swap_word(value,changed));assert(*(uint64_t*)(X4P(WORD_RVA))==changed);
+    assert(!swap_word(value,0));assert(*(uint64_t*)(X4P(WORD_RVA))==changed);
     assert(swap_word(changed,value));
-    memcpy(image+FLIGHT_CTOR,&value,8);
+    memcpy(X4P(FLIGHT_CTOR),&value,8);
     assert(flight_ctor_swap(value,changed));assert(!flight_ctor_swap(value,0));
     flight_ctor_original_word=value;flight_ctor_patched_word=changed;flight_ctor_installed=1;
-    flight_restore();assert(flight_ctor_restored && !flight_ctor_installed && *(uint64_t*)(image+FLIGHT_CTOR)==value);
+    flight_restore();assert(flight_ctor_restored && !flight_ctor_installed && *(uint64_t*)(X4P(FLIGHT_CTOR))==value);
     if(IsProcessorFeaturePresent(PF_COMPARE_EXCHANGE128)) {
         unsigned __int128 a=((unsigned __int128)value<<64)|changed;
         unsigned __int128 b=((unsigned __int128)changed<<64)|value;
-        memcpy(image+0xef4610,&a,16);
-        assert(swap_path(a,b));assert(*(unsigned __int128*)(image+0xef4610)==b);
-        assert(!swap_path(a,0));assert(*(unsigned __int128*)(image+0xef4610)==b);
+        memcpy(X4P(0xef4610),&a,16);
+        assert(swap_path(a,b));assert(*(unsigned __int128*)(X4P(0xef4610))==b);
+        assert(!swap_path(a,0));assert(*(unsigned __int128*)(X4P(0xef4610))==b);
         assert(swap_path(b,a));
     }
     original_word=value;patched_word=changed;installed=1;stats.active=1;
-    memcpy(image+WORD_RVA,&changed,8);finish(1);
+    memcpy(X4P(WORD_RVA),&changed,8);finish(1);
     assert(stats.restored && !installed && !stats.active && stats.reason==1);
     installed=1;stats.active=1;stats.restored=0;
-    memcpy(image+WORD_RVA,&value,8); /* A different owner has already changed it. */
+    memcpy(X4P(WORD_RVA),&value,8); /* A different owner has already changed it. */
     finish(3);assert(!stats.restored && !stats.active && installed);
-    assert(*(uint64_t*)(image+WORD_RVA)==value); /* Never overwrite a foreign patch. */
-    *(unsigned short*)(image+0xfa3302)=0x0874;
+    assert(*(uint64_t*)(X4P(WORD_RVA))==value); /* Never overwrite a foreign patch. */
+    *(unsigned short*)(X4P(0xfa3302))=0x0874;
     assert(swap_dt_branch(0x0874,0x9066));
     assert(!swap_dt_branch(0x0874,0));
     saved_dt_bits=value;fixed_dt_bits=changed;
-    *(uint64_t*)(image+0x6adfc60)=changed;dt_installed=1;
+    *(uint64_t*)(X4P(0x6adfc60))=changed;dt_installed=1;
     restore_dt();assert(dt_restored && !dt_installed);
-    assert(*(uint64_t*)(image+0x6adfc60)==value && *(unsigned short*)(image+0xfa3302)==0x0874);
+    assert(*(uint64_t*)(X4P(0x6adfc60))==value && *(unsigned short*)(X4P(0xfa3302))==0x0874);
     dt_installed=1;dt_restored=0;
-    *(unsigned short*)(image+0xfa3302)=0xcccc;
-    *(uint64_t*)(image+0x6adfc60)=0;
+    *(unsigned short*)(X4P(0xfa3302))=0xcccc;
+    *(uint64_t*)(X4P(0x6adfc60))=0;
     restore_dt();assert(!dt_restored && dt_installed);
-    assert(*(unsigned short*)(image+0xfa3302)==0xcccc && !*(uint64_t*)(image+0x6adfc60));
+    assert(*(unsigned short*)(X4P(0xfa3302))==0xcccc && !*(uint64_t*)(X4P(0x6adfc60)));
     assert(flight_seed(1,1,1)!=flight_seed(1,2,1));
     assert(flight_seed(1,1,1)!=flight_seed(2,1,1));
     assert(flight_seed(1,1,1)!=flight_seed(1,1,2));
@@ -1584,11 +1594,11 @@ int main(int argc,char **argv) {
     assert(lockstep_seed(7,1,1,1,1,0)!=lockstep_seed(8,1,1,1,1,0));
     assert(lockstep_seed(7,1,1,1,1,0)!=lockstep_seed(7,1,1,0,0,0));
     assert(lockstep_seed(7,1,1,1,1,0)!=lockstep_seed(7,1,1,1,1,1));
-    *(void**)(image+FLIGHT_ENTRY)=image+FLIGHT_UPDATE;
-    assert(flight_swap(image+FLIGHT_UPDATE,(void*)flight_update));
-    assert(!flight_swap(image+FLIGHT_UPDATE,NULL));
+    *(void**)(X4P(FLIGHT_ENTRY))=X4P(FLIGHT_UPDATE);
+    assert(flight_swap(X4P(FLIGHT_UPDATE),(void*)flight_update));
+    assert(!flight_swap(X4P(FLIGHT_UPDATE),NULL));
     flight_installed=1;flight_restore();assert(flight_restored && !flight_installed);
-    assert(*(void**)(image+FLIGHT_ENTRY)==image+FLIGHT_UPDATE);
+    assert(*(void**)(X4P(FLIGHT_ENTRY))==X4P(FLIGHT_UPDATE));
     flight_sample sample={0};sample.calls=1;uint64_t out1,out2;
     stats.issued=14;flight_seeded=1;flight_full=1;test_rng=111;
     flight_execute(test_flight_original,&sample,3,&test_rng,NULL,&out1,1.0f/60.0f,7.0,1,0);
@@ -1610,9 +1620,9 @@ int main(int argc,char **argv) {
     char name[96];assert(ai_script(context,name) && !strcmp(name,"test.attack"));
     *(uint64_t*)(script+0x20)=96;assert(!ai_script(context,name));
     assert(!radar_install());
-    *(void**)(image+RADAR_ENTRY)=image+RADAR_HANDLER;
-    assert(radar_swap(image+RADAR_HANDLER,(void*)radar_handler));
-    assert(!radar_swap(image+RADAR_HANDLER,NULL));
+    *(void**)(X4P(RADAR_ENTRY))=X4P(RADAR_HANDLER);
+    assert(radar_swap(X4P(RADAR_HANDLER),(void*)radar_handler));
+    assert(!radar_swap(X4P(RADAR_HANDLER),NULL));
     radar_installed=1;radar_restore();assert(radar_restored && !radar_installed);
     *(uint64_t*)(script+0x20)=11;actor_ids[2]=123;*(void**)(pilot+0x70)=ship;
     test_radar_context=context;test_radar_source=ship;test_calls=0;
@@ -1674,7 +1684,7 @@ int main(int argc,char **argv) {
     interrupt_count=0;interrupt_failures=0;interrupt_calls=0;ifault_reset();
     unsigned char step_exec[0x40]={0},step_node[0x28]={0};
     uintptr_t step_nodes[]={(uintptr_t)step_node};uintptr_t step_program[]={(uintptr_t)step_nodes,(uintptr_t)(step_nodes+1)};
-    *(void**)step_node=image+0x1000;*(void**)(image+0x1018)=image+0x2000;*(unsigned*)(step_node+0x10)=17;
+    *(void**)step_node=X4P(0x1000);*(void**)(X4P(0x1018))=X4P(0x2000);*(unsigned*)(step_node+0x10)=17;
     *(void**)(step_exec+0x10)=step_program;
     interrupt_sample step_parent={0};step_parent.actor=3;step_parent.ordinal=42;
     interrupt_current=&step_parent;test_calls=0;test_rng=100;
@@ -1788,27 +1798,27 @@ int main(int argc,char **argv) {
     test_action_throw=test_action_stop=0;stats.active=1;
     interrupt_step_count=nested_action_count=0;interrupt_step_calls=nested_action_calls=0;
     npc_action_count=0;npc_action_calls=0;interrupt_failures=0;ifault_reset();npc_action_rows=0;boot_options=kept_options;
-    nested_action_original=123;nested_action_patched=456;*(unsigned __int128*)(image+NESTED_ACTION_WORD)=123;
+    nested_action_original=123;nested_action_patched=456;*(unsigned __int128*)(X4P(NESTED_ACTION_WORD))=123;
     assert(nested_action_swap(123,456));nested_action_installed=1;
-    *(unsigned __int128*)(image+NESTED_ACTION_WORD)=789;assert(!nested_action_restore() && nested_action_installed);
-    assert(*(unsigned __int128*)(image+NESTED_ACTION_WORD)==789);
-    *(unsigned __int128*)(image+NESTED_ACTION_WORD)=456;assert(nested_action_restore() && !nested_action_installed);
-    interrupt_step_original_word=123;interrupt_step_patched_word=456;*(uint64_t*)(image+INTERRUPT_STEP_ENTRY)=123;
+    *(unsigned __int128*)(X4P(NESTED_ACTION_WORD))=789;assert(!nested_action_restore() && nested_action_installed);
+    assert(*(unsigned __int128*)(X4P(NESTED_ACTION_WORD))==789);
+    *(unsigned __int128*)(X4P(NESTED_ACTION_WORD))=456;assert(nested_action_restore() && !nested_action_installed);
+    interrupt_step_original_word=123;interrupt_step_patched_word=456;*(uint64_t*)(X4P(INTERRUPT_STEP_ENTRY))=123;
     assert(interrupt_step_swap(123,456));interrupt_step_installed=1;
-    *(uint64_t*)(image+INTERRUPT_STEP_ENTRY)=789;assert(!interrupt_step_restore() && interrupt_step_installed);
-    assert(*(uint64_t*)(image+INTERRUPT_STEP_ENTRY)==789);
-    *(uint64_t*)(image+INTERRUPT_STEP_ENTRY)=456;assert(interrupt_step_restore() && !interrupt_step_installed);
+    *(uint64_t*)(X4P(INTERRUPT_STEP_ENTRY))=789;assert(!interrupt_step_restore() && interrupt_step_installed);
+    assert(*(uint64_t*)(X4P(INTERRUPT_STEP_ENTRY))==789);
+    *(uint64_t*)(X4P(INTERRUPT_STEP_ENTRY))=456;assert(interrupt_step_restore() && !interrupt_step_installed);
     interrupt_original_word=0x1122334455667788ULL;interrupt_patched_word=0x11909012345678e9ULL;
-    *(uint64_t*)(image+INTERRUPT_ENTRY)=interrupt_original_word;
-    *(void**)(image+INTERRUPT_EVENT_ENTRY)=image+INTERRUPT_EVENT_HANDLER;
+    *(uint64_t*)(X4P(INTERRUPT_ENTRY))=interrupt_original_word;
+    *(void**)(X4P(INTERRUPT_EVENT_ENTRY))=X4P(INTERRUPT_EVENT_HANDLER);
     assert(interrupt_swap(interrupt_original_word,interrupt_patched_word));
-    assert(interrupt_event_swap(image+INTERRUPT_EVENT_HANDLER,(void*)interrupt_event));
+    assert(interrupt_event_swap(X4P(INTERRUPT_EVENT_HANDLER),(void*)interrupt_event));
     interrupt_installed=interrupt_event_installed=1;interrupt_restore();
-    assert(interrupt_restored && !interrupt_installed && !interrupt_event_installed && *(uint64_t*)(image+INTERRUPT_ENTRY)==interrupt_original_word);
-    *(uint64_t*)(image+INTERRUPT_ENTRY)=0x9999;interrupt_installed=1;interrupt_restore();
-    assert(!interrupt_restored && interrupt_installed && *(uint64_t*)(image+INTERRUPT_ENTRY)==0x9999);interrupt_installed=0;
+    assert(interrupt_restored && !interrupt_installed && !interrupt_event_installed && *(uint64_t*)(X4P(INTERRUPT_ENTRY))==interrupt_original_word);
+    *(uint64_t*)(X4P(INTERRUPT_ENTRY))=0x9999;interrupt_installed=1;interrupt_restore();
+    assert(!interrupt_restored && interrupt_installed && *(uint64_t*)(X4P(INTERRUPT_ENTRY))==0x9999);interrupt_installed=0;
     stats.active=0;boot_phase=0;
-    unsigned char radar_unit[0xc0]={0};*(void**)radar_unit=image+0x2c67610;*(uint64_t*)(radar_unit+8)=321;
+    unsigned char radar_unit[0xc0]={0};*(void**)radar_unit=X4P(0x2c67610);*(uint64_t*)(radar_unit+8)=321;
     actor_ids[11]=321;InitializeCriticalSection((CRITICAL_SECTION*)(radar_unit+0x18));
     *(double*)(radar_unit+0xa8)=4;*(double*)(radar_unit+0xb0)=5;*(double*)(radar_unit+0xb8)=3;
     assert(gravidar_initialize_unit(12,radar_unit,7.0) && gravidar_inits==1);
@@ -1856,9 +1866,9 @@ int main(int argc,char **argv) {
     gravidar_seeded=0;gravidar_execute(test_gravidar_unit_original,&grs,3,&test_rng,&out2,&test_calls,&test_rng);
     assert(test_calls==3 && test_rng==out2);
     if(IsProcessorFeaturePresent(PF_COMPARE_EXCHANGE128)) {
-        ai_original_word=1;ai_patched_word=2;*(unsigned __int128*)(image+AI_WORD)=1;
+        ai_original_word=1;ai_patched_word=2;*(unsigned __int128*)(X4P(AI_WORD))=1;
         assert(ai_swap(1,2));assert(!ai_swap(1,3));ai_installed=1;
-        ai_restore();assert(ai_restored && !ai_installed && *(unsigned __int128*)(image+AI_WORD)==1);
+        ai_restore();assert(ai_restored && !ai_installed && *(unsigned __int128*)(X4P(AI_WORD))==1);
     }
     ai_sample ais={0};ais.calls=1;ais.script_hash=123;ais.pc_before=5;
     ai_seeded=1;test_rng=111;test_calls=0;
@@ -1868,11 +1878,11 @@ int main(int argc,char **argv) {
     assert(test_calls==2 && test_rng==222 && out1==out2);
     ai_seeded=0;ai_execute(test_ai_original,&ais,2,&test_rng,&out2);
     assert(test_calls==3 && test_rng==out2);
-    agent_original_rel=123;agent_patched_rel=456;*(int32_t*)(image+AGENT_REL)=123;
-    image[AGENT_REL-1]=0xe8;image[AGENT_REL+4]=0xab;
+    agent_original_rel=123;agent_patched_rel=456;*(int32_t*)(X4P(AGENT_REL))=123;
+    X4P(AGENT_REL-1)[0]=0xe8;X4P(AGENT_REL+4)[0]=0xab;
     assert(agent_swap(123,456) && !agent_swap(123,789));
-    assert(image[AGENT_REL-1]==0xe8 && image[AGENT_REL+4]==0xab);
-    agent_installed=1;agent_restore();assert(agent_restored && !agent_installed && *(int32_t*)(image+AGENT_REL)==123);
+    assert(X4P(AGENT_REL-1)[0]==0xe8 && X4P(AGENT_REL+4)[0]==0xab);
+    agent_installed=1;agent_restore();assert(agent_restored && !agent_installed && *(int32_t*)(X4P(AGENT_REL))==123);
     agent_sample ags={0};ags.calls=1;agent_seeded=1;agent_full=1;test_rng=111;test_calls=0;
     agent_execute(test_agent_original,&ags,3,&test_rng,NULL,&out1,1.0f/60.0f,7.0,1);
     assert(test_calls==1 && test_rng==111 && test_cheap==0);
@@ -1882,22 +1892,22 @@ int main(int argc,char **argv) {
     assert(test_calls==3 && test_rng==out2 && test_cheap==1);
     unsigned char object[0x208]={0},ctrl[0x38]={0},path_agent[0xf18]={0};
     actor_components[0]=object;actor_ids[0]=123;*(uint64_t*)(object+8)=123;
-    *(void**)(object+0x200)=ctrl;*(void**)ctrl=image+0x2c51158;*(void**)(ctrl+0x30)=path_agent+0xad0;
+    *(void**)(object+0x200)=ctrl;*(void**)ctrl=X4P(0x2c51158);*(void**)(ctrl+0x30)=path_agent+0xad0;
     assert(agent_identity(0,path_agent));
     *(uint64_t*)(object+8)=456;assert(!agent_identity(0,path_agent));
     *(uint64_t*)(object+8)=123;*(void**)(ctrl+0x30)=path_agent+0xad8;assert(!agent_identity(0,path_agent));
-    *(void**)(image+SHIP_ENTRY)=image+SHIP_MOVE;
-    assert(ship_swap(image+SHIP_MOVE,(void*)ship_move) && !ship_swap(image+SHIP_MOVE,NULL));
-    ship_owned_slots=1;ship_installed=1;ship_restore();assert(ship_restored && !ship_installed && *(void**)(image+SHIP_ENTRY)==image+SHIP_MOVE);
-    *(void**)(image+SHIP_XL_ENTRY)=object;
+    *(void**)(X4P(SHIP_ENTRY))=X4P(SHIP_MOVE);
+    assert(ship_swap(X4P(SHIP_MOVE),(void*)ship_move) && !ship_swap(X4P(SHIP_MOVE),NULL));
+    ship_owned_slots=1;ship_installed=1;ship_restore();assert(ship_restored && !ship_installed && *(void**)(X4P(SHIP_ENTRY))==X4P(SHIP_MOVE));
+    *(void**)(X4P(SHIP_XL_ENTRY))=object;
     assert(!ship_install_slots() && !ship_installed && !ship_owned_slots && ship_restored);
-    assert(*(void**)(image+SHIP_ENTRY)==image+SHIP_MOVE && *(void**)(image+SHIP_XL_ENTRY)==object);
-    *(void**)(image+SHIP_XL_ENTRY)=image+SHIP_MOVE;
+    assert(*(void**)(X4P(SHIP_ENTRY))==X4P(SHIP_MOVE) && *(void**)(X4P(SHIP_XL_ENTRY))==object);
+    *(void**)(X4P(SHIP_XL_ENTRY))=X4P(SHIP_MOVE);
     assert(ship_install_slots() && ship_owned_slots==3 && !ship_install_slots());
-    *(void**)(image+SHIP_ENTRY)=object;ship_restore();
-    assert(!ship_restored && ship_installed && ship_owned_slots==1 && *(void**)(image+SHIP_ENTRY)==object);
-    assert(*(void**)(image+SHIP_XL_ENTRY)==image+SHIP_MOVE); /* Restore other owned slot despite first conflict. */
-    *(void**)(image+SHIP_ENTRY)=(void*)ship_move;ship_restore();assert(ship_restored && !ship_installed && !ship_owned_slots);
+    *(void**)(X4P(SHIP_ENTRY))=object;ship_restore();
+    assert(!ship_restored && ship_installed && ship_owned_slots==1 && *(void**)(X4P(SHIP_ENTRY))==object);
+    assert(*(void**)(X4P(SHIP_XL_ENTRY))==X4P(SHIP_MOVE)); /* Restore other owned slot despite first conflict. */
+    *(void**)(X4P(SHIP_ENTRY))=(void*)ship_move;ship_restore();assert(ship_restored && !ship_installed && !ship_owned_slots);
     ship_sample ships={0};ships.calls=1;ship_seeded=1;test_rng=111;test_calls=0;
     ship_execute(test_ai_original,&ships,6,&test_rng,&out1);assert(test_calls==1 && test_rng==111);
     test_rng=222;ship_execute(test_ai_original,&ships,6,&test_rng,&out2);assert(test_calls==2 && test_rng==222 && out1==out2);
@@ -1907,13 +1917,13 @@ int main(int argc,char **argv) {
     assert(params_once(test_params_original,1,&test_rng,&test_calls));
     assert(params_once(test_params_original,1,&test_rng,&test_calls));
     assert(test_calls==1 && params_calls==1);
-    *(void**)(image+WEAPON_ENTRY)=image+WEAPON_MOVE;
-    assert(weapon_swap(0,image+WEAPON_MOVE,(void*)weapon_move) && !weapon_swap(0,image+WEAPON_MOVE,NULL));
-    weapon_installed=1;weapon_restore();assert(weapon_restored && !weapon_installed && *(void**)(image+WEAPON_ENTRY)==image+WEAPON_MOVE);
-    *(void**)(image+weapon_entries[1])=image+WEAPON_MOVE;
-    assert(weapon_swap(1,image+WEAPON_MOVE,(void*)weapon_move));weapon_installed=2;assert(weapon_owned());
-    *(void**)(image+weapon_entries[1])=NULL;assert(!weapon_owned());weapon_restore();assert(!weapon_restored && weapon_installed==2);
-    *(void**)(image+weapon_entries[1])=(void*)weapon_move;weapon_restore();assert(weapon_restored && !weapon_installed);
+    *(void**)(X4P(WEAPON_ENTRY))=X4P(WEAPON_MOVE);
+    assert(weapon_swap(0,X4P(WEAPON_MOVE),(void*)weapon_move) && !weapon_swap(0,X4P(WEAPON_MOVE),NULL));
+    weapon_installed=1;weapon_restore();assert(weapon_restored && !weapon_installed && *(void**)(X4P(WEAPON_ENTRY))==X4P(WEAPON_MOVE));
+    *(void**)(X4P(weapon_entries[1]))=X4P(WEAPON_MOVE);
+    assert(weapon_swap(1,X4P(WEAPON_MOVE),(void*)weapon_move));weapon_installed=2;assert(weapon_owned());
+    *(void**)(X4P(weapon_entries[1]))=NULL;assert(!weapon_owned());weapon_restore();assert(!weapon_restored && weapon_installed==2);
+    *(void**)(X4P(weapon_entries[1]))=(void*)weapon_move;weapon_restore();assert(weapon_restored && !weapon_installed);
     weapon_sample ws={0};ws.calls=1;weapon_seeded=1;test_rng=111;test_calls=0;
     weapon_context=&weapon_samples[0][0];weapon_context_actor=1;weapon_context_slot=1;
     weapon_execute(test_ai_original,&ws,6,2,&test_rng,&out1);assert(test_calls==1 && test_rng==111);
@@ -1921,7 +1931,7 @@ int main(int argc,char **argv) {
     test_rng=222;weapon_execute(test_ai_original,&ws,6,2,&test_rng,&out2);assert(test_calls==2 && test_rng==222 && out1==out2);
     weapon_execute(test_ai_original,&ws,6,3,&test_rng,&out2);assert(out1!=out2 && test_rng==222);
     weapon_seeded=0;weapon_execute(test_ai_original,&ws,6,2,&test_rng,&out2);assert(test_calls==4 && test_rng==out2);
-    unsigned char gun[0x80]={0};*(void**)gun=image+0x2b68278;*(uint64_t*)(gun+8)=789;*(void**)(gun+0x70)=object;
+    unsigned char gun[0x80]={0};*(void**)gun=X4P(0x2b68278);*(uint64_t*)(gun+8)=789;*(void**)(gun+0x70)=object;
     assert(weapon_register(gun,789,1,2));assert(weapon_register(gun,789,1,2));assert(weapon_registered==1);
     assert(!weapon_register(gun,789,1,3));assert(!weapon_register(gun,789,2,2));assert(!weapon_register(gun,790,1,2));
     assert(!weapon_register(gun,789,0,2));assert(!weapon_register(gun,789,1,33));
@@ -1929,16 +1939,16 @@ int main(int argc,char **argv) {
     if(IsProcessorFeaturePresent(PF_COMPARE_EXCHANGE128)) {
         params_original_word=((unsigned __int128)0x4857515355415241ULL<<64)|1;
         params_patched_word=((unsigned __int128)0x4890000000000000ULL<<64)|2;
-        *(unsigned __int128*)(image+PARAMS_ENTRY)=params_original_word;
+        *(unsigned __int128*)(X4P(PARAMS_ENTRY))=params_original_word;
         assert(params_swap(params_original_word,params_patched_word));
         assert(!params_swap(params_original_word,0));
         params_installed=1;params_restore();assert(params_restored && !params_installed);
-        assert(*(unsigned __int128*)(image+PARAMS_ENTRY)==params_original_word);
-        assert(image[PARAMS_ENTRY+15]==0x48);
+        assert(*(unsigned __int128*)(X4P(PARAMS_ENTRY))==params_original_word);
+        assert(X4P(PARAMS_ENTRY+15)[0]==0x48);
     }
-    *(void**)(image+NAV_ENTRY)=image+NAV_MOVE;
-    assert(nav_swap(image+NAV_MOVE,(void*)nav_move));assert(!nav_swap(image+NAV_MOVE,NULL));
-    nav_installed=1;nav_restore();assert(nav_restored && !nav_installed && *(void**)(image+NAV_ENTRY)==image+NAV_MOVE);
+    *(void**)(X4P(NAV_ENTRY))=X4P(NAV_MOVE);
+    assert(nav_swap(X4P(NAV_MOVE),(void*)nav_move));assert(!nav_swap(X4P(NAV_MOVE),NULL));
+    nav_installed=1;nav_restore();assert(nav_restored && !nav_installed && *(void**)(X4P(NAV_ENTRY))==X4P(NAV_MOVE));
     nav_sample ns={0};ns.calls=1;nav_seeded=nav_initial_refresh=1;
     unsigned char nav_object[0xd8]={0};*(double*)(nav_object+0xd0)=20.0;
     test_rng=111;test_calls=0;nav_execute(test_nav_original,&ns,1,&test_rng,nav_object,7.0);out1=*(uint64_t*)nav_object;
@@ -1951,7 +1961,7 @@ int main(int argc,char **argv) {
     unsigned char health_object[0x298]={0},group[0xa8]={0},group_copy[0xa8];char shield[192];
     assert(shield_state(health_object,shield) && !strcmp(shield,"none"));
     *(void**)(health_object+0x290)=group;assert(!shield_state(health_object,shield));
-    *(void**)(group+0x90)=image+0x2b19700;*(void**)(group+0x98)=group;
+    *(void**)(group+0x90)=X4P(0x2b19700);*(void**)(group+0x98)=group;
     *(uintptr_t*)(group+0x10)=8;*(uintptr_t*)(group+0x18)=24;*(double*)(group+0x68)=2.5;
     memcpy(group_copy,group,sizeof(group));assert(shield_state(health_object,shield));
     assert(!strncmp(shield,"4004000000000000",16) && !memcmp(group_copy,group,sizeof(group)));
@@ -1987,7 +1997,7 @@ int main(int argc,char **argv) {
         *(void**)(health_object+0x290)=group;shield_canonical=0;shield_canonical_count=0;
     }
     unsigned char dock_controller[0x130]={0},dock_copy[0x130];char dock_text[512],dock_before[512];
-    *(void**)dock_controller=image+DOCK_CONTROLLER_VTABLE;*(void**)(dock_controller+0x70)=health_object;
+    *(void**)dock_controller=X4P(DOCK_CONTROLLER_VTABLE);*(void**)(dock_controller+0x70)=health_object;
     *(double*)(dock_controller+0x60)=7.0;*(unsigned*)(dock_controller+0x120)=1;dock_controller[0x124]=1;
     memcpy(dock_copy,dock_controller,sizeof(dock_copy));
     assert(dock_controller_state(dock_controller,health_object,dock_text) && strlen(dock_text)==377);
@@ -2003,19 +2013,19 @@ int main(int argc,char **argv) {
     assert(!dock_controller_state(dock_controller,health_object,dock_text));
     dock_controller[0x124]=1;*(void**)dock_controller=NULL;
     assert(!dock_controller_state(dock_controller,health_object,dock_text));
-    *(void**)dock_controller=image+UNDOCK_CONTROLLER_VTABLE;
+    *(void**)dock_controller=X4P(UNDOCK_CONTROLLER_VTABLE);
     assert(dock_controller_state(dock_controller,health_object,dock_text) && strlen(dock_text)==233 && !strncmp(dock_text,"UNDOCKCTL_1:",11));
     strcpy(dock_before,dock_text);*(float*)(dock_controller+0x84)=2.0f;
     assert(dock_controller_state(dock_controller,health_object,dock_text) && strcmp(dock_before,dock_text));
     dock_controller[0xc4]=2;assert(!dock_controller_state(dock_controller,health_object,dock_text));
-    *(void**)(image+VELOCITY_ENTRY)=image+VELOCITY_MOVE;
-    assert(velocity_swap(image+VELOCITY_MOVE,(void*)velocity_move));assert(!velocity_swap(image+VELOCITY_MOVE,NULL));
+    *(void**)(X4P(VELOCITY_ENTRY))=X4P(VELOCITY_MOVE);
+    assert(velocity_swap(X4P(VELOCITY_MOVE),(void*)velocity_move));assert(!velocity_swap(X4P(VELOCITY_MOVE),NULL));
     velocity_installed=1;velocity_restore();assert(velocity_restored && !velocity_installed);
     unsigned char velocity_slots[0x340]={0};uint32_t velocities[8];
-    *(void**)(ctrl+0x30)=velocity_slots;*(unsigned*)(image+0x38f4ee4)=1;
+    *(void**)(ctrl+0x30)=velocity_slots;*(unsigned*)(X4P(0x38f4ee4))=1;
     *(unsigned*)(velocity_slots+0x1a0+0x40)=0x3f800000;
     assert(velocity_state(ctrl,velocities) && velocities[0]==0x3f800000);
-    *(unsigned*)(image+0x38f4ee4)=2;assert(!velocity_state(ctrl,velocities));
+    *(unsigned*)(X4P(0x38f4ee4))=2;assert(!velocity_state(ctrl,velocities));
     char body_text[1024];assert(body_state(health_object,0,body_text) && !strcmp(body_text,"none"));
     assert(!body_state(health_object,2,body_text));
     unsigned char record[0x80]={0},xb[0x10]={0},scene[0x28]={0},system[0x1c0]={0},iface[0x10]={0};
@@ -2089,9 +2099,9 @@ int main(int argc,char **argv) {
         assert(!body_mass_census(sample_read,NULL,&census));
     }
     shape_original_word=0x89485708245c8948ULL;shape_patched_word=0x89485700000000e9ULL;
-    memcpy(image+SHAPE_ENTRY,&shape_original_word,8);assert(shape_swap(shape_original_word,shape_patched_word));
+    memcpy(X4P(SHAPE_ENTRY),&shape_original_word,8);assert(shape_swap(shape_original_word,shape_patched_word));
     assert(!shape_swap(shape_original_word,0));shape_installed=1;shape_restore();assert(shape_restored && !shape_installed);
-    assert(*(uint64_t*)(image+SHAPE_ENTRY)==shape_original_word);
+    assert(*(uint64_t*)(X4P(SHAPE_ENTRY))==shape_original_word);
     unsigned char holder[0x30]={0};*(double*)(holder+0x28)=99.0;*(uint64_t*)(holder+8)=100;shape_sample ss={0};ss.calls=1;
     /* A body generation transition at the same holder address must be visible
      * even when the existing initializer considers that address already seen. */
@@ -2159,16 +2169,16 @@ int main(int argc,char **argv) {
     shape_dock_full=0;shape_execute(test_shape_deadline_original,&cadence,13,2,&test_rng,holder,holder,7.0,0);
     assert(test_calls==3 && test_rng==321 && !cadence.forced && shape_forced_refreshes==1 && *(double*)(holder+0x28)==1000.0);
     for(unsigned i=0;i<2;i++) {
-        *(void**)(image+bullet_entries[i])=bullet_original(i);
+        *(void**)(X4P(bullet_entries[i]))=bullet_original(i);
         assert(bullet_swap(i,bullet_original(i),bullet_wrapper(i)));
         assert(!bullet_swap(i,bullet_original(i),NULL));
     }
     bullet_installed=3;assert(bullet_owned());
-    *(void**)(image+bullet_entries[1])=NULL;assert(!bullet_owned());
+    *(void**)(X4P(bullet_entries[1]))=NULL;assert(!bullet_owned());
     bullet_restore();assert(bullet_installed==2 && !bullet_restored);
-    *(void**)(image+bullet_entries[1])=bullet_wrapper(1);bullet_restore();
+    *(void**)(X4P(bullet_entries[1]))=bullet_wrapper(1);bullet_restore();
     assert(bullet_restored && !bullet_installed);
-    unsigned char projectile[16]={0};*(void**)projectile=image+0x2c42ac8;*(uint64_t*)(projectile+8)=123;
+    unsigned char projectile[16]={0};*(void**)projectile=X4P(0x2c42ac8);*(uint64_t*)(projectile+8)=123;
     assert(!bullet_register(projectile,&ws,0,1));
     assert(bullet_register(projectile,&ws,6,2));
     bullet_identity *bs=bullet_find(projectile,0);assert(bs && bs->actor==6 && bs->slot==2 && bs->spawn==1);
@@ -2186,19 +2196,19 @@ int main(int argc,char **argv) {
     /* Play mode: no row, no count, no stop; the key is bullet_execute's and does not need one. */
     bullet_event_count=0;gate_play_mode=1;bullet_dropped=0;assert(!bullet_record(bs,0) && !bullet_event_count && !bullet_dropped);gate_play_mode=0;
     bullet_event_count=0;
-    *(void**)(image+DEATH_ENTRY)=image+DEATH_LISTENER;
-    assert(death_swap(image+DEATH_LISTENER,(void*)death_listener));
-    assert(!death_swap(image+DEATH_LISTENER,NULL));death_owned_slots=1;death_installed=1;death_restore();
+    *(void**)(X4P(DEATH_ENTRY))=X4P(DEATH_LISTENER);
+    assert(death_swap(X4P(DEATH_LISTENER),(void*)death_listener));
+    assert(!death_swap(X4P(DEATH_LISTENER),NULL));death_owned_slots=1;death_installed=1;death_restore();
     assert(death_restored && !death_installed);
-    *(void**)(image+DEATH_XL_ENTRY)=object;
+    *(void**)(X4P(DEATH_XL_ENTRY))=object;
     assert(!death_install_slots() && !death_installed && !death_owned_slots && death_restored);
-    assert(*(void**)(image+DEATH_ENTRY)==image+DEATH_LISTENER && *(void**)(image+DEATH_XL_ENTRY)==object);
-    *(void**)(image+DEATH_XL_ENTRY)=image+DEATH_LISTENER;
+    assert(*(void**)(X4P(DEATH_ENTRY))==X4P(DEATH_LISTENER) && *(void**)(X4P(DEATH_XL_ENTRY))==object);
+    *(void**)(X4P(DEATH_XL_ENTRY))=X4P(DEATH_LISTENER);
     assert(death_install_slots() && death_owned_slots==3 && !death_install_slots());
-    *(void**)(image+DEATH_ENTRY)=object;death_restore();
-    assert(!death_restored && death_installed && death_owned_slots==1 && *(void**)(image+DEATH_ENTRY)==object);
-    assert(*(void**)(image+DEATH_XL_ENTRY)==image+DEATH_LISTENER);
-    *(void**)(image+DEATH_ENTRY)=(void*)death_listener;death_restore();assert(death_restored && !death_installed && !death_owned_slots);
+    *(void**)(X4P(DEATH_ENTRY))=object;death_restore();
+    assert(!death_restored && death_installed && death_owned_slots==1 && *(void**)(X4P(DEATH_ENTRY))==object);
+    assert(*(void**)(X4P(DEATH_XL_ENTRY))==X4P(DEATH_LISTENER));
+    *(void**)(X4P(DEATH_ENTRY))=(void*)death_listener;death_restore();assert(death_restored && !death_installed && !death_owned_slots);
     death_event de={.tick=stats.issued,.call=1,.actor=8};death_seeded=1;test_rng=111;test_calls=0;
     death_execute(test_death_original,&de,&test_rng,&out1,&out1,7.0,6,&test_calls);
     assert(test_calls==1 && test_rng==111 && de.after==out1);
@@ -2210,26 +2220,26 @@ int main(int argc,char **argv) {
     assert(test_rng==out2);
     /* 'all' (lockstep_death_all.h): the M and L slots join after the boot install, the tick check sees all four, restore
      * puts all four back; the seed follows tick, key and reason. */
-    *(void**)(image+DEATH_ENTRY)=image+DEATH_LISTENER;*(void**)(image+DEATH_XL_ENTRY)=image+DEATH_LISTENER;
-    *(void**)(image+DEATH_M_ENTRY)=image+DEATH_LISTENER;*(void**)(image+DEATH_L_ENTRY)=image+DEATH_LISTENER;
+    *(void**)(X4P(DEATH_ENTRY))=X4P(DEATH_LISTENER);*(void**)(X4P(DEATH_XL_ENTRY))=X4P(DEATH_LISTENER);
+    *(void**)(X4P(DEATH_M_ENTRY))=X4P(DEATH_LISTENER);*(void**)(X4P(DEATH_L_ENTRY))=X4P(DEATH_LISTENER);
     {const uint64_t issued=stats.issued;const DWORD keep=ui_thread;stats.issued=0;ui_thread=GetCurrentThreadId();
      assert(!death_all_arm());                                         /* not before the boot install */
      assert(death_install_slots() && death_owned_slots==3);
      assert(death_all_arm() && death_all && death_owned_slots==15 && death_all_owned() && death_all_arm());
-     assert(*(void**)(image+DEATH_M_ENTRY)==(void*)death_listener && *(void**)(image+DEATH_L_ENTRY)==(void*)death_listener);
-     *(void**)(image+DEATH_L_ENTRY)=image+DEATH_LISTENER;assert(!death_all_owned());*(void**)(image+DEATH_L_ENTRY)=(void*)death_listener;
+     assert(*(void**)(X4P(DEATH_M_ENTRY))==(void*)death_listener && *(void**)(X4P(DEATH_L_ENTRY))==(void*)death_listener);
+     *(void**)(X4P(DEATH_L_ENTRY))=X4P(DEATH_LISTENER);assert(!death_all_owned());*(void**)(X4P(DEATH_L_ENTRY))=(void*)death_listener;
      {char status[256];assert(death_all_status(status,sizeof(status)) && strstr(status,"all=1 slots=f "));}
      death_restore();
      assert(death_restored && !death_installed && !death_owned_slots && !death_all && death_all_owned());
-     assert(*(void**)(image+DEATH_M_ENTRY)==image+DEATH_LISTENER && *(void**)(image+DEATH_L_ENTRY)==image+DEATH_LISTENER &&
-            *(void**)(image+DEATH_ENTRY)==image+DEATH_LISTENER && *(void**)(image+DEATH_XL_ENTRY)==image+DEATH_LISTENER);
+     assert(*(void**)(X4P(DEATH_M_ENTRY))==X4P(DEATH_LISTENER) && *(void**)(X4P(DEATH_L_ENTRY))==X4P(DEATH_LISTENER) &&
+            *(void**)(X4P(DEATH_ENTRY))==X4P(DEATH_LISTENER) && *(void**)(X4P(DEATH_XL_ENTRY))==X4P(DEATH_LISTENER));
      stats.issued=issued;ui_thread=keep;}
     assert(death_all_seed(75,0x9fa51,3)!=death_all_seed(76,0x9fa51,3) && death_all_seed(75,0x9fa51,3)!=death_all_seed(75,0x9fa52,3) &&
            death_all_seed(75,0x9fa51,3)!=death_all_seed(75,0x9fa51,4));
     mass_original_word=0x485810588948c48bULL;mass_patched_word=0x48909000000000e9ULL;
-    memcpy(image+MASS_ENTRY,&mass_original_word,8);assert(mass_swap(mass_original_word,mass_patched_word));
+    memcpy(X4P(MASS_ENTRY),&mass_original_word,8);assert(mass_swap(mass_original_word,mass_patched_word));
     assert(!mass_swap(mass_original_word,0));mass_installed=1;mass_restore();
-    assert(mass_restored && !mass_installed && *(uint64_t*)(image+MASS_ENTRY)==mass_original_word);
+    assert(mass_restored && !mass_installed && *(uint64_t*)(X4P(MASS_ENTRY))==mass_original_word);
     void *body_interface[1]={iface};uint32_t local_body_id=0,found_id;
     *(uint64_t*)manager=1;
     assert(mass_body(body_interface,&local_body_id,&found_id)==body && found_id==0);
@@ -2237,9 +2247,9 @@ int main(int argc,char **argv) {
     local_body_id=1;assert(!mass_body(body_interface,&local_body_id,&found_id));
     local_body_id=0;body_array[0]=(void*)((uintptr_t)body|1);assert(!mass_body(body_interface,&local_body_id,&found_id));
     attention_original_word=0x8b4820ec83485740ULL;attention_patched_word=0x8b489000000000e9ULL;
-    memcpy(image+ATTENTION_ENTRY,&attention_original_word,8);assert(attention_swap(attention_original_word,attention_patched_word));
+    memcpy(X4P(ATTENTION_ENTRY),&attention_original_word,8);assert(attention_swap(attention_original_word,attention_patched_word));
     assert(!attention_swap(attention_original_word,0));attention_installed=1;attention_restore();
-    assert(attention_restored && !attention_installed && *(uint64_t*)(image+ATTENTION_ENTRY)==attention_original_word);
+    assert(attention_restored && !attention_installed && *(uint64_t*)(X4P(ATTENTION_ENTRY))==attention_original_word);
     unsigned char attention_object[0x2e8]={0};attention_sample ats={0};ats.calls=1;
     *(double*)(attention_object+0x2e0)=99.0;*(unsigned*)(attention_object+0x1ec)=9;
     attention_seeded=attention_initial=1;test_calls=0;test_rng=111;
@@ -2271,7 +2281,7 @@ int main(int argc,char **argv) {
     spline_observe(test_flight_original,&spline_test,spline_model,spline_agent,spline_slot,1.0f/60.0f,7.0,1,0);
     assert(test_calls==2 && test_cheap==0 && spline_test.cheap==1 && spline_test.applied_cheap==0);
     assert(*(double*)(spline_model+0x108)==-1.0 && spline_refreshes==1 && spline_failures==0);
-    void *spline_vtable=image+SPLINE_ENTRY-0x70;void *spline_owner=spline_agent;uint32_t spline_values[4];
+    void *spline_vtable=X4P(SPLINE_ENTRY)-0x70;void *spline_owner=spline_agent;uint32_t spline_values[4];
     memcpy(spline_model,&spline_vtable,8);memcpy(spline_model+0x10,&spline_owner,8);
     *(uint32_t*)(spline_model+0xdc)=0x3f800000;
     assert(spline_state(spline_model,spline_agent,spline_values) && spline_values[3]==0x3f800000);
@@ -2282,12 +2292,12 @@ int main(int argc,char **argv) {
     uint64_t pending_queue[5]={0,(uintptr_t)path_map,2,3,1};
     memcpy(spline_model+0x428,pending_queue,sizeof(pending_queue));
     *(uint32_t*)(path_request+0xa8)=1;*(uint32_t*)(path_request+0xac)=0x01000100;
-    InitializeCriticalSection((CRITICAL_SECTION*)(image+0x3d74938));
+    InitializeCriticalSection((CRITICAL_SECTION*)(X4P(0x3d74938)));
     assert(spline_pending(&spline_test,spline_model,0));
     assert(spline_test.pending_count[0]==1 && spline_test.pending_status[0]==1 && spline_test.pending_flags[0]==0x01000100);
     assert(spline_join_pending(&spline_test,spline_model,1000) && !spline_test.waited && spline_joins==1);
-    unsigned char fake_calculator[0x60]={0};*(void**)fake_calculator=image+0x2c68f98;fake_calculator[0x58]=1;
-    *(void**)(image+0x6cf29c0)=fake_calculator;
+    unsigned char fake_calculator[0x60]={0};*(void**)fake_calculator=X4P(0x2c68f98);fake_calculator[0x58]=1;
+    *(void**)(X4P(0x6cf29c0))=fake_calculator;
     *(uint32_t*)(path_request+0xa8)=0;
     HANDLE publisher=CreateThread(NULL,0,test_spline_publish,path_request,0,NULL);assert(publisher);
     assert(spline_join_pending(&spline_test,spline_model,1000));
@@ -2343,7 +2353,7 @@ int main(int argc,char **argv) {
         spline_join_all=0;spline_installed=kept_installed;spline_join=kept_join;stats.issued=kept_issued;ui_thread=kept_ui;
         spline_failures=failures;spline_all_joins=spline_all_waits=spline_all_timeouts=spline_all_failures=0;
     }
-    DeleteCriticalSection((CRITICAL_SECTION*)(image+0x3d74938));
+    DeleteCriticalSection((CRITICAL_SECTION*)(X4P(0x3d74938)));
     spline_refresh=0;test_flight_self=NULL;
     unsigned char init_model[0x3a0]={0},other_model[0x3a0]={0};flight_sample init_sample={0};
     test_rng=12345;init_model[0x338]=0x5a;init_model[0x344]=0xa5;
@@ -2370,7 +2380,7 @@ int main(int argc,char **argv) {
         stats.active=1;boot_phase=3;flight_fault_reset();
         actor_components[6]=old_component;actor_ids[6]=700;*(uint64_t*)(old_component+8)=700;*(uint64_t*)(new_component+8)=900;
         memset(&flight_samples[6],0,sizeof(flight_samples[6]));flight_samples[6].agent=reused_agent;flight_samples[6].model=old_model;
-        *(void**)(reused_agent+0xef0)=new_component;*(void**)(new_model+0x10)=reused_agent;*(void**)new_model=image+FLIGHT_ENTRY-0x70;
+        *(void**)(reused_agent+0xef0)=new_component;*(void**)(new_model+0x10)=reused_agent;*(void**)new_model=X4P(FLIGHT_ENTRY)-0x70;
         flight_construct_observe(test_flight_random,new_model,new_model,reused_agent);
         assert(flight_failures==failures_before && !flight_samples[6].agent && !flight_samples[6].model && flight_fault_counts[FLIGHT_FAULT_STALE_AGENT]==1);
         assert(!*(uint32_t*)(new_model+0x33c) && !*(uint32_t*)(new_model+0x340) && flight_ctor_calls==calls_before); /* no keyed values: it is no fixture */
@@ -2381,10 +2391,10 @@ int main(int argc,char **argv) {
         flight_construct_observe(test_flight_random,new_model,new_model,reused_agent);
         assert(flight_failures==failures_before && flight_samples[6].model==new_model && flight_ctor_calls==calls_before+1 && *(uint32_t*)(new_model+0x33c));
         /* A live fixture the constructor left wrong: its keyed values are missing, so this one stops, with a row. */
-        *(void**)new_model=image+1;flight_construct_observe(test_flight_random,new_model,new_model,reused_agent);
+        *(void**)new_model=X4P(1);flight_construct_observe(test_flight_random,new_model,new_model,reused_agent);
         assert(flight_failures==failures_before+1 && flight_fault_counts[FLIGHT_FAULT_CONSTRUCT]==1 && flight_samples[6].agent==reused_agent);
         assert(flight_fault_row(1,flight_row,sizeof(flight_row))>0 && strstr(flight_row,"site=construct actor=7 other=00000000000002bc fatal=1"));
-        flight_failures=failures_before;*(void**)new_model=image+FLIGHT_ENTRY-0x70;
+        flight_failures=failures_before;*(void**)new_model=X4P(FLIGHT_ENTRY)-0x70;
         /* The update's match: true while it is the actor's, retired when the address went to another ship. */
         unsigned matched=0;assert(flight_sample_for(new_model,&matched)==&flight_samples[6] && matched==7);
         *(void**)(reused_agent+0xef0)=new_component;matched=0;

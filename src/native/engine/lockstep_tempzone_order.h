@@ -219,7 +219,7 @@ static tz_zone_at_fn tz_zone_at(void) {
     if(tz_zone_at_override) {
         return tz_zone_at_override;
     }
-    return (tz_zone_at_fn)(image+TZ_ZONE_AT);
+    return (tz_zone_at_fn)(X4P(TZ_ZONE_AT));
 }
 static int tz_is_class(unsigned char *component,unsigned klass) {
     typedef unsigned char (*tz_class_fn)(void *component,unsigned klass);
@@ -228,7 +228,7 @@ static int tz_is_class(unsigned char *component,unsigned klass) {
     return is_class(component,klass)!=0;
 }
 static int tz_live_pins(void) {
-    return hash_ok(image+TZ_ZONE_AT,TZ_ZONE_AT_SIZE,TZ_ZONE_AT_SHA);
+    return hash_ok(X4P(TZ_ZONE_AT),TZ_ZONE_AT_SIZE,TZ_ZONE_AT_SHA);
 }
 static void tz_live_reset(void) {
     tz_live=0;
@@ -254,16 +254,16 @@ static int tz_zone_kind_ok(unsigned char *zone) {
 }
 #ifndef TZ_OWN_PLATFORM
 static int tz_pins(int whole) {
-    return (whole?hash_ok(image+TZ_FIND,TZ_FIND_SIZE,TZ_FIND_SHA):hash_ok(image+TZ_FIND+5,TZ_FIND_SIZE-5,TZ_FIND_TAIL_SHA)) &&
-        hash_ok(image+TZ_LOOKUP,TZ_LOOKUP_SIZE,TZ_LOOKUP_SHA) && hash_ok(image+TZ_CREATE,TZ_CREATE_SIZE,TZ_CREATE_SHA) &&
-        hash_ok(image+TZ_ACTIVE,TZ_ACTIVE_SIZE,TZ_ACTIVE_SHA) && hash_ok(image+TZ_RELEASE,TZ_RELEASE_SIZE,TZ_RELEASE_SHA) &&
-        hash_ok(image+TZ_PATH_BLOCK,TZ_PATH_BLOCK_SIZE,TZ_PATH_BLOCK_SHA) && hash_ok(image+TZ_SWITCH_BLOCK,TZ_SWITCH_BLOCK_SIZE,TZ_SWITCH_BLOCK_SHA) &&
-        hash_ok(image+TZ_CLEAR_BLOCK,TZ_CLEAR_BLOCK_SIZE,TZ_CLEAR_BLOCK_SHA);
+    return (whole?hash_ok(X4P(TZ_FIND),TZ_FIND_SIZE,TZ_FIND_SHA):hash_ok(X4P(TZ_FIND)+5,TZ_FIND_SIZE-5,TZ_FIND_TAIL_SHA)) &&
+        hash_ok(X4P(TZ_LOOKUP),TZ_LOOKUP_SIZE,TZ_LOOKUP_SHA) && hash_ok(X4P(TZ_CREATE),TZ_CREATE_SIZE,TZ_CREATE_SHA) &&
+        hash_ok(X4P(TZ_ACTIVE),TZ_ACTIVE_SIZE,TZ_ACTIVE_SHA) && hash_ok(X4P(TZ_RELEASE),TZ_RELEASE_SIZE,TZ_RELEASE_SHA) &&
+        hash_ok(X4P(TZ_PATH_BLOCK),TZ_PATH_BLOCK_SIZE,TZ_PATH_BLOCK_SHA) && hash_ok(X4P(TZ_SWITCH_BLOCK),TZ_SWITCH_BLOCK_SIZE,TZ_SWITCH_BLOCK_SHA) &&
+        hash_ok(X4P(TZ_CLEAR_BLOCK),TZ_CLEAR_BLOCK_SIZE,TZ_CLEAR_BLOCK_SHA);
 }
-static int tz_owned(void) {return !tz_installed || *(volatile uint64_t*)(image+TZ_FIND)==tz_patched_word;}
+static int tz_owned(void) {return !tz_installed || *(volatile uint64_t*)(X4P(TZ_FIND))==tz_patched_word;}
 static tz_find_fn tz_original(void) {return tz_original_override?tz_original_override:(tz_find_fn)(thunk+TZ_THUNK);}
 static void tz_release_ref(int64_t *ref) {
-    if(tz_release_override) tz_release_override(ref);else ((tz_release_fn)(image+TZ_RELEASE))(ref);
+    if(tz_release_override) tz_release_override(ref);else ((tz_release_fn)(X4P(TZ_RELEASE)))(ref);
 }
 #else
 static tz_find_fn tz_original(void);
@@ -272,7 +272,7 @@ static void tz_release_ref(int64_t *ref);
 /* 0x69ed50 with the published view (as the jobs and RunPass read it), whatever thread asks. */
 static int tz_active_view(const unsigned char *zone) {
     uint32_t flags=0,view=0,index=0;
-    if(!zone || !read_local(zone+0x1e4,&flags,4) || (flags&0x20000) || !read_local(image+TZ_VIEW,&index,4) || index>3 ||
+    if(!zone || !read_local(zone+0x1e4,&flags,4) || (flags&0x20000) || !read_local(X4P(TZ_VIEW),&index,4) || index>3 ||
        !read_local(zone+0x11c+index*0x80,&view,4)) return 0;
     return !(view&0x40000) && (view&0x10000);
 }
@@ -312,7 +312,7 @@ static void tz_addref(unsigned char *zone) {
 }
 #ifndef TZ_OWN_PLATFORM
 static uint32_t tz_site(uintptr_t ret) {
-    return ret>=(uintptr_t)image && ret-(uintptr_t)image<0x6fa9000u?(uint32_t)(ret-(uintptr_t)image):0xffffffffu;
+    return ret>=(uintptr_t)image && X4R(ret)<0x6fa9000u?(uint32_t)(X4R(ret)):0xffffffffu;
 }
 #else
 static uint32_t tz_site(uintptr_t ret);
@@ -421,9 +421,9 @@ static __attribute__((noinline)) int64_t *tz_find(void *sector,int64_t *out,cons
     return tz_find_run(tz_original(),(uintptr_t)__builtin_return_address(0),sector,out,position,create);
 }
 static int tz_swap(uint64_t expected,uint64_t value) {
-    DWORD old,ignored;if(!VirtualProtect(image+TZ_FIND,8,PAGE_EXECUTE_READWRITE,&old)) return 0;
-    uint64_t actual=(uint64_t)InterlockedCompareExchange64((volatile LONG64*)(image+TZ_FIND),(LONG64)value,(LONG64)expected);
-    VirtualProtect(image+TZ_FIND,8,old,&ignored);FlushInstructionCache(GetCurrentProcess(),image+TZ_FIND,8);return actual==expected;
+    DWORD old,ignored;if(!VirtualProtect(X4P(TZ_FIND),8,PAGE_EXECUTE_READWRITE,&old)) return 0;
+    uint64_t actual=(uint64_t)InterlockedCompareExchange64((volatile LONG64*)(X4P(TZ_FIND)),(LONG64)value,(LONG64)expected);
+    VirtualProtect(X4P(TZ_FIND),8,old,&ignored);FlushInstructionCache(GetCurrentProcess(),X4P(TZ_FIND),8);return actual==expected;
 }
 /* Before the first admitted frame, on the MoveWorker; needs the pathing join (options&1) and the world identities. */
 static int tz_arm(int mode,unsigned options) {
@@ -432,13 +432,13 @@ static int tz_arm(int mode,unsigned options) {
        GetCurrentThreadId()!=ui_thread || !(options&1)) return 0;
     if(!world_identity_installed) {tz_stage="needs";return 0;}
     if(!tz_pins(1)) {tz_stage="pins";return 0;}
-    intptr_t distance=thunk?(intptr_t)(thunk+TZ_THUNK+32)-(intptr_t)(image+TZ_FIND+5):0;
+    intptr_t distance=thunk?(intptr_t)(thunk+TZ_THUNK+32)-(intptr_t)(X4P(TZ_FIND)+5):0;
     if(!thunk || distance<INT32_MIN || distance>INT32_MAX || !thunk_slot_ready(TZ_THUNK)) {tz_stage="thunk";return 0;}
     tz_noted=tz_rows=tz_failures=tz_finds=tz_misses=tz_creates=tz_unblocked=tz_other_creates=tz_other_made=tz_other_in_pass=tz_outside=0;
     tz_passes=tz_blocks=tz_opens=tz_cleared=tz_granted=tz_stored=tz_found=tz_waits=tz_overflow=tz_requests=tz_max=tz_drew=tz_unmapped=tz_gone=0;
     tz_blocked=tz_open=0;
     tz_live_reset();   /* a new install starts without 'live'; tz_live_arm follows when the session asks for it */
-    memcpy(&tz_original_word,image+TZ_FIND,8);tz_patched_word=tz_original_word;
+    memcpy(&tz_original_word,X4P(TZ_FIND),8);tz_patched_word=tz_original_word;
     unsigned char *patch=(unsigned char*)&tz_patched_word;patch[0]=0xe9;int32_t rel=(int32_t)distance;memcpy(patch+1,&rel,4);
     tz_mode=mode;InterlockedExchange(&tz_active,1);
     if(!tz_swap(tz_original_word,tz_patched_word)) {InterlockedExchange(&tz_active,0);tz_stage="entry";return 0;}
@@ -484,9 +484,9 @@ static int tz_before_release(void) {
         tz_stage="unjoined";
         return 0;
     }
-    CRITICAL_SECTION *lock=(CRITICAL_SECTION*)(image+TZ_LOCK);
-    volatile LONG *flag=(volatile LONG*)(image+TZ_FLAG);
-    volatile int64_t *zone=(volatile int64_t*)(image+TZ_ZONE);
+    CRITICAL_SECTION *lock=(CRITICAL_SECTION*)(X4P(TZ_LOCK));
+    volatile LONG *flag=(volatile LONG*)(X4P(TZ_FLAG));
+    volatile int64_t *zone=(volatile int64_t*)(X4P(TZ_ZONE));
     EnterCriticalSection(lock);
     LONG pending=*flag;
     /* RunPass's clear (0xeae860), here so that RunPass finds the slot parked. With tz_live: once the zone is in its
@@ -519,8 +519,8 @@ static int tz_before_release(void) {
 /* Puts a parked slot back (after the join, or at a stop); 0 when a job or other code changed it meanwhile. */
 static int tz_unpark(void) {
     if(!tz_blocked) return 1;
-    CRITICAL_SECTION *lock=(CRITICAL_SECTION*)(image+TZ_LOCK);volatile LONG *flag=(volatile LONG*)(image+TZ_FLAG);
-    volatile int64_t *zone=(volatile int64_t*)(image+TZ_ZONE);
+    CRITICAL_SECTION *lock=(CRITICAL_SECTION*)(X4P(TZ_LOCK));volatile LONG *flag=(volatile LONG*)(X4P(TZ_FLAG));
+    volatile int64_t *zone=(volatile int64_t*)(X4P(TZ_ZONE));
     EnterCriticalSection(lock);
     int intact=*flag==1 && !*zone;
     if(intact) {*zone=(int64_t)tz_saved_zone;InterlockedExchange(flag,tz_saved_flag);}
@@ -576,11 +576,11 @@ static void tz_grant(unsigned char *tls,const tz_candidate_t *c,uint64_t key,uns
     r->active=(uint8_t)tz_is_active((unsigned char*)made);   /* with tz_live: in its sector already (a zone found) */
     if(!r->active) {
         /* a new zone: pending in the slot (with a reference of its own) until it is active */
-        volatile int64_t *zone=(volatile int64_t*)(image+TZ_ZONE);
+        volatile int64_t *zone=(volatile int64_t*)(X4P(TZ_ZONE));
         int64_t old=*zone;
         tz_addref((unsigned char*)made);
         *zone=made;
-        InterlockedExchange((volatile LONG*)(image+TZ_FLAG),1);
+        InterlockedExchange((volatile LONG*)(X4P(TZ_FLAG)),1);
         ++tz_stored;
         if(old) {
             tz_release_ref(&old);
@@ -735,11 +735,11 @@ static int tz_after_join_with(unsigned char *tls) {
         tz_append(&row);
         return 1;
     }
-    CRITICAL_SECTION *lock=(CRITICAL_SECTION*)(image+TZ_LOCK);
+    CRITICAL_SECTION *lock=(CRITICAL_SECTION*)(X4P(TZ_LOCK));
     int done=0;
     EnterCriticalSection(lock);
     __try {
-        int slot_free=!*(volatile LONG*)(image+TZ_FLAG) && !*(volatile int64_t*)(image+TZ_ZONE);
+        int slot_free=!*(volatile LONG*)(X4P(TZ_FLAG)) && !*(volatile int64_t*)(X4P(TZ_ZONE));
         if(slot_free) {
             tz_grant(tls,candidate,choice.key,choice.klass,&row);
             row.kind=TZ_ROW_GRANT;

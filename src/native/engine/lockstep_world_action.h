@@ -59,7 +59,7 @@ static int world_action_owner_ex(void *exec,world_action_guard *g,unsigned *reas
     g->tag=owner.tag;g->context=owner.context;g->lifetime=owner.id;
     if(owner.tag==0x5d) {status=2;goto done;}
     if(owner.tag!=0x66||!owner.context) {why=2;goto done;}
-    if(!read_local((void*)owner.context,&type,8)||type!=(uintptr_t)(image+0x2c6a270)) {why=3;goto done;}
+    if(!read_local((void*)owner.context,&type,8)||type!=(uintptr_t)(X4P(0x2c6a270))) {why=3;goto done;}
     if(!read_local((void*)(owner.context+0x120),&g->entity,8)||!g->entity) {why=4;goto done;}
     if(!read_local((void*)(g->entity+8),&g->runtime,8)||!g->runtime) {why=5;goto done;}
     g->saved=world_identity_lookup(g->runtime);if(!g->saved) {why=6;goto done;}status=1;
@@ -73,8 +73,8 @@ static int world_action_program(const world_action_guard *g,uint64_t *hash_out) 
     uint64_t hash=14695981039346656037ULL;
     for(uintptr_t p=g->begin;p<g->end;p+=8) {
         uintptr_t node,type;if(!read_local((void*)p,&node,8)||!node||!read_local((void*)node,&type,8)||
-            type<(uintptr_t)image||type>=(uintptr_t)(image+0x6fa9000)) return 0;
-        hash=(hash^(type-(uintptr_t)image))*1099511628211ULL;
+            type<(uintptr_t)image||type>=(uintptr_t)(X4P(0x6fa9000))) return 0;
+        hash=(hash^(X4R(type)))*1099511628211ULL;
     }
     *hash_out=hash;return 1;
 }
@@ -82,7 +82,7 @@ static int world_action_program(const world_action_guard *g,uint64_t *hash_out) 
 static int world_action_guard_read(void *node,void *exec,void *frame,uint64_t index,world_action_guard *g) {
     memset(g,0,sizeof(*g));g->node=(uintptr_t)node;g->exec=(uintptr_t)exec;g->frame=(uintptr_t)frame;g->index=index;
     if(!node||!exec||g->exec>UINTPTR_MAX-0x38||g->frame!=g->exec+0x38||
-       !read_local(image+NPC_PROVENANCE_CURRENT,&g->current,8)||g->current!=g->exec||
+       !read_local(X4P(NPC_PROVENANCE_CURRENT),&g->current,8)||g->current!=g->exec||
        !npc_provenance_current_matches(g->current)||world_action_owner(exec,g)!=1||
        !read_local((void*)(g->context+0xd8),&g->script,8)||!g->script||
        !read_local((void*)(g->script+0x58),&g->version,4)||!ai_script((void*)g->context,g->name)||
@@ -91,13 +91,13 @@ static int world_action_guard_read(void *node,void *exec,void *frame,uint64_t in
        !world_action_program(g,&g->program_hash)||index>=(g->end-g->begin)/8) return 0;
     uintptr_t again=0;
     return read_local((void*)(g->begin+index*8),&again,8)&&again==g->node&&
-        read_local(node,&g->vtable,8)&&g->vtable>=(uintptr_t)image&&g->vtable<=(uintptr_t)(image+0x6fa9000-32)&&
-        read_local((void*)(g->vtable+0x18),&g->action,8)&&g->action>=(uintptr_t)image&&g->action<(uintptr_t)(image+0x6fa9000)&&
+        read_local(node,&g->vtable,8)&&g->vtable>=(uintptr_t)image&&g->vtable<=(uintptr_t)(X4P(0x6fa9000)-32)&&
+        read_local((void*)(g->vtable+0x18),&g->action,8)&&g->action>=(uintptr_t)image&&g->action<(uintptr_t)(X4P(0x6fa9000))&&
         read_local((unsigned char*)node+0x10,&g->chance,4);
 }
 static unsigned world_action_stage(const world_action_guard *g) {
     const unsigned tables[]={0x2c0cc88,0x2c0cdd0,0x2c0fb30},targets[]={0xbe2320,0xbe0ba0,0xb77830};
-    for(unsigned i=0;i<3;i++) if(g->vtable==(uintptr_t)(image+tables[i])) return g->action==(uintptr_t)(image+targets[i])?i+1:UINT_MAX;
+    for(unsigned i=0;i<3;i++) if(g->vtable==(uintptr_t)(X4P(tables[i]))) return g->action==(uintptr_t)(X4P(targets[i]))?i+1:UINT_MAX;
     return 0; /* Known raw dispatch metadata, uninterpreted action class. */
 }
 static int world_action_phase(world_queue_phase_sample *s,void *tls) {

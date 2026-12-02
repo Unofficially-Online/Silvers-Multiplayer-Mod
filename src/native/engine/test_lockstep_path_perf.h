@@ -158,8 +158,8 @@ static void tpp_build(tpp_world *w) {
 static void tpp_mutate(tpp_world *w,unsigned step) {
     switch(step) {
     case 3:w->list[4]=0;break;                                                   /* batch move */
-    case 4:*(unsigned char**)w->ships[5].controller=image+0x2c39500;break;      /* admission lost */
-    case 5:*(unsigned char**)w->ships[5].controller=image+PATH_DET_NAV_VTABLE;break;
+    case 4:*(unsigned char**)w->ships[5].controller=X4P(0x2c39500);break;      /* admission lost */
+    case 5:*(unsigned char**)w->ships[5].controller=X4P(PATH_DET_NAV_VTABLE);break;
     case 6:*(uint64_t*)(w->ships[2].object+8)=0xc0ffee;break;                   /* runtime ID change */
     case 7:w->list[7]=-1;w->list[10]=2;w->ships[1].agent[TSNAP_FLAG]=0;break;   /* removal, assignment */
     case 8:*(uint64_t*)(w->ships[6].object+8)=*(uint64_t*)(w->ships[1].object+8);break; /* duplicate saved key */
@@ -186,8 +186,8 @@ static void test_path_perf_equivalence(void) {
         int result[2];
         for(unsigned w=0;w<2;w++) {
             tpp_current=&tpp_worlds[w];tpp_current->ncalls=0;memcpy(tpp_current->tls+0x300,&before,8);
-            result[w]=w?path_det_refresh_frame(tpp_refresh,tpp_sync,tpp_current->manager,tpp_current->tls,image+PATH_DET_NAV_VTABLE,&tpp_bank):
-                        ref_refresh_frame(tpp_refresh,tpp_sync,tpp_current->manager,tpp_current->tls,image+PATH_DET_NAV_VTABLE,&tpp_bank);
+            result[w]=w?path_det_refresh_frame(tpp_refresh,tpp_sync,tpp_current->manager,tpp_current->tls,X4P(PATH_DET_NAV_VTABLE),&tpp_bank):
+                        ref_refresh_frame(tpp_refresh,tpp_sync,tpp_current->manager,tpp_current->tls,X4P(PATH_DET_NAV_VTABLE),&tpp_bank);
         }
         assert(result[0]==result[1] && !strcmp(ref_stage,path_det_stage));
         assert(tpp_worlds[0].ncalls==tpp_worlds[1].ncalls && !memcmp(tpp_worlds[0].calls,tpp_worlds[1].calls,tpp_worlds[0].ncalls*sizeof(unsigned)));
@@ -218,8 +218,8 @@ static void test_path_perf_equivalence(void) {
             tpp_now+=1.0/60.0;tpp_bank^=1u;int result[2];
             for(unsigned w=0;w<2;w++) {
                 tpp_current=&tpp_worlds[w];tpp_current->ncalls=0;memcpy(tpp_current->tls+0x300,&before,8);
-                result[w]=w?path_det_refresh_frame(tpp_refresh,tpp_sync,tpp_current->manager,tpp_current->tls,image+PATH_DET_NAV_VTABLE,&tpp_bank):
-                            ref_refresh_frame(tpp_refresh,tpp_sync,tpp_current->manager,tpp_current->tls,image+PATH_DET_NAV_VTABLE,&tpp_bank);
+                result[w]=w?path_det_refresh_frame(tpp_refresh,tpp_sync,tpp_current->manager,tpp_current->tls,X4P(PATH_DET_NAV_VTABLE),&tpp_bank):
+                            ref_refresh_frame(tpp_refresh,tpp_sync,tpp_current->manager,tpp_current->tls,X4P(PATH_DET_NAV_VTABLE),&tpp_bank);
             }
             assert(result[0]==result[1] && result[0]);
             assert(tpp_worlds[0].ncalls==tpp_worlds[1].ncalls && !memcmp(tpp_worlds[0].calls,tpp_worlds[1].calls,tpp_worlds[0].ncalls*sizeof(unsigned)));

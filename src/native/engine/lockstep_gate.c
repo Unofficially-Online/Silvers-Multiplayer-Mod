@@ -21,7 +21,8 @@
 #define REAL_RVA 0x6b60e40u
 #define SPEED_RVA 0x6b60e60u
 #define TABLE_RVA 0x6cf1570u
-#define EXE_SHA "19750a6563889a970f434b5566eb396c6b2dc29ff814bd3e336f838176ad6891"
+/* The running build's full SHA-256 (lockstep_builds.h; X4 9.00: 19750a65...6891). */
+#define EXE_SHA (x4_builds[x4_build].sha256)
 #define CALL_SHA "119ee2003ab898668e3e485723f196ff83e43d99b3e8f26f1394c59b24541d26"
 #define TICK_SHA "238662a6fc129b269aec1dbf9fff25fe1aa80138c8fc3be6f996dd65921f30e7"
 
@@ -32,6 +33,7 @@ typedef struct {
 } gate_stats;
 static gate_stats stats;
 static unsigned char *image, *thunk;
+#include "lockstep_builds.h"
 #include "lockstep_thunk_page.h"
 #include "lockstep_thunk_unwind.h"
 static uint64_t original_word, patched_word;
@@ -120,6 +122,11 @@ static int fp_patch_overlaps(const void *source,size_t bytes);
 static void fp_patch_view(const void *source,void *copy,size_t bytes);
 static int hash_ok(const void *data, ULONG length, const char *expected) {
     BCRYPT_ALG_HANDLE a=NULL;BCRYPT_HASH_HANDLE h=NULL;unsigned char raw[32];char hex[65];int ok=0;unsigned char *view=NULL;
+    /* A pin inside the image: the running build's hash of it (lockstep_builds.h; the 9.00 hash on 9.00). */
+    if(x4_build && image && (const unsigned char*)data>=image && (const unsigned char*)data<image+x4_builds[x4_build].image_size)
+        expected=x4_pin_sha((size_t)((const unsigned char*)data-image),length,expected);
+    else if(x4_build)   /* a module's own copy of image bytes */
+        expected=x4_pin_sha_copy(length,expected);
     if (fp_patch_overlaps(data,length)) {
         if (!(view=malloc(length))) return 0;
         memcpy(view,data,length);fp_patch_view(data,view,length);data=view;
@@ -150,58 +157,75 @@ static int file_ok(void) {
     if(f==INVALID_HANDLE_VALUE) return 0;
     LARGE_INTEGER size;BCRYPT_ALG_HANDLE a=NULL;BCRYPT_HASH_HANDLE h=NULL;
     unsigned char buffer[65536],raw[32];char hex[65];int ok=0;
-    if(!GetFileSizeEx(f,&size)||size.QuadPart!=55412768) goto done;
+    if(!GetFileSizeEx(f,&size)||(unsigned long long)size.QuadPart!=x4_builds[x4_build].size) goto done;
     if(BCryptOpenAlgorithmProvider(&a,BCRYPT_SHA256_ALGORITHM,NULL,0)<0 || BCryptCreateHash(a,&h,NULL,0,NULL,0,0)<0) goto done;
     for(;;) {if(!ReadFile(f,buffer,sizeof(buffer),&got,NULL)) goto done;if(!got) break;if(BCryptHashData(h,buffer,got,0)<0) goto done;}
     if(BCryptFinishHash(h,raw,32,0)<0) goto done;hex32(raw,hex);ok=strcmp(hex,EXE_SHA)==0;
 done: if(h) BCryptDestroyHash(h);if(a) BCryptCloseAlgorithmProvider(a,0);CloseHandle(f);return ok;
 }
+/* The running build by its PE timestamp and image size, at the module's load: the features armed before the gate's
+ * start and the boot digest already use its addresses and number. verify() checks it in full at the start (size and
+ * SHA-256 of the file); an unknown executable stays on the 9.00 row, whose pins then refuse every feature. */
+static void x4_select_running(void) {
+    const unsigned char *running=(const unsigned char*)GetModuleHandleW(NULL);
+    const IMAGE_DOS_HEADER *d=(const IMAGE_DOS_HEADER*)running;
+    if(!running||d->e_magic!=IMAGE_DOS_SIGNATURE||d->e_lfanew<0||d->e_lfanew>4096) return;
+    const IMAGE_NT_HEADERS64 *n=(const IMAGE_NT_HEADERS64*)(running+d->e_lfanew);
+    if(n->Signature!=IMAGE_NT_SIGNATURE||n->FileHeader.Machine!=IMAGE_FILE_MACHINE_AMD64) return;
+    for(unsigned i=0;i<X4_BUILDS;i++)
+        if(n->FileHeader.TimeDateStamp==x4_builds[i].timestamp && n->OptionalHeader.SizeOfImage==x4_builds[i].image_size) x4_build=i;
+}
 static int verify(void) {
     image=(unsigned char*)GetModuleHandleW(NULL);
     IMAGE_DOS_HEADER *d=(IMAGE_DOS_HEADER*)image;
     if(d->e_magic!=IMAGE_DOS_SIGNATURE||d->e_lfanew<0||d->e_lfanew>4096) return 0;
-    IMAGE_NT_HEADERS64 *n=(IMAGE_NT_HEADERS64*)(image+d->e_lfanew);
-    if(n->Signature!=IMAGE_NT_SIGNATURE||n->FileHeader.Machine!=IMAGE_FILE_MACHINE_AMD64||
-       n->FileHeader.TimeDateStamp!=0x6a1eaded||n->OptionalHeader.SizeOfImage!=0x6fa9000||!file_ok()) return 0;
-    return hash_ok(image+0x12ae9c7,24,CALL_SHA)&&hash_ok(image+TICK_RVA,32,TICK_SHA);
+    IMAGE_NT_HEADERS64 *n=(IMAGE_NT_HEADERS64*)(X4P(d->e_lfanew));
+    if(n->Signature!=IMAGE_NT_SIGNATURE||n->FileHeader.Machine!=IMAGE_FILE_MACHINE_AMD64) return 0;
+    /* The build by its PE timestamp; then its size, image size and full SHA-256 (any other executable is refused). */
+    unsigned which=X4_BUILDS;
+    for(unsigned i=0;i<X4_BUILDS;i++) if(n->FileHeader.TimeDateStamp==x4_builds[i].timestamp) which=i;
+    if(which==X4_BUILDS||n->OptionalHeader.SizeOfImage!=x4_builds[which].image_size) return 0;
+    x4_build=which;
+    if(!file_ok()) {x4_build=0;return 0;}
+    return hash_ok(X4P(0x12ae9c7),24,CALL_SHA)&&hash_ok(X4P(TICK_RVA),32,TICK_SHA);
 }
 static int swap_word(uint64_t expected,uint64_t value) {
-    DWORD old,ignored;if(!VirtualProtect(image+WORD_RVA,8,PAGE_EXECUTE_READWRITE,&old)) return 0;
-    uint64_t actual=(uint64_t)InterlockedCompareExchange64((volatile LONG64*)(image+WORD_RVA),(LONG64)value,(LONG64)expected);
-    VirtualProtect(image+WORD_RVA,8,old,&ignored);FlushInstructionCache(GetCurrentProcess(),image+WORD_RVA,8);
+    DWORD old,ignored;if(!VirtualProtect(X4P(WORD_RVA),8,PAGE_EXECUTE_READWRITE,&old)) return 0;
+    uint64_t actual=(uint64_t)InterlockedCompareExchange64((volatile LONG64*)(X4P(WORD_RVA)),(LONG64)value,(LONG64)expected);
+    VirtualProtect(X4P(WORD_RVA),8,old,&ignored);FlushInstructionCache(GetCurrentProcess(),X4P(WORD_RVA),8);
     return actual==expected;
 }
 static int swap_path(unsigned __int128 expected,unsigned __int128 value) {
     DWORD old,ignored;
-    if(!VirtualProtect(image+0xef4610,16,PAGE_EXECUTE_READWRITE,&old)) return 0;
-    unsigned __int128 actual=__sync_val_compare_and_swap((unsigned __int128*)(image+0xef4610),expected,value);
-    VirtualProtect(image+0xef4610,16,old,&ignored);
-    FlushInstructionCache(GetCurrentProcess(),image+0xef4610,16);return actual==expected;
+    if(!VirtualProtect(X4P(0xef4610),16,PAGE_EXECUTE_READWRITE,&old)) return 0;
+    unsigned __int128 actual=__sync_val_compare_and_swap((unsigned __int128*)(X4P(0xef4610)),expected,value);
+    VirtualProtect(X4P(0xef4610),16,old,&ignored);
+    FlushInstructionCache(GetCurrentProcess(),X4P(0xef4610),16);return actual==expected;
 }
 static int swap_dt_branch(unsigned short expected,unsigned short value) {
-    DWORD old,ignored;if(!VirtualProtect(image+0xfa3302,2,PAGE_EXECUTE_READWRITE,&old)) return 0;
-    unsigned short actual=(unsigned short)InterlockedCompareExchange16((volatile SHORT*)(image+0xfa3302),(SHORT)value,(SHORT)expected);
-    VirtualProtect(image+0xfa3302,2,old,&ignored);FlushInstructionCache(GetCurrentProcess(),image+0xfa3302,2);
+    DWORD old,ignored;if(!VirtualProtect(X4P(0xfa3302),2,PAGE_EXECUTE_READWRITE,&old)) return 0;
+    unsigned short actual=(unsigned short)InterlockedCompareExchange16((volatile SHORT*)(X4P(0xfa3302)),(SHORT)value,(SHORT)expected);
+    VirtualProtect(X4P(0xfa3302),2,old,&ignored);FlushInstructionCache(GetCurrentProcess(),X4P(0xfa3302),2);
     return actual==expected;
 }
 static void restore_dt(void) {
     if(!dt_installed) return;
     /* A foreign owner must never be overwritten, including the data word. */
     int branch=swap_dt_branch(0x9066,0x0874);
-    uint64_t actual=(uint64_t)InterlockedCompareExchange64((volatile LONG64*)(image+0x6adfc60),
+    uint64_t actual=(uint64_t)InterlockedCompareExchange64((volatile LONG64*)(X4P(0x6adfc60)),
         (LONG64)saved_dt_bits,(LONG64)fixed_dt_bits);
     dt_restored=branch && actual==fixed_dt_bits;
     if(dt_restored) dt_installed=0;
 }
 static int install_dt(void) {
-    if(GetModuleHandleW(L"x4lan_fixedtick_64.dll") || *(unsigned char*)(image+0x6adfc58) ||
-       !hash_ok(image+0xfa32d2,58,"a5bc59769a92153bec1c80192aa0d71459768e85442c9c5b8d2c72536701bfd7")) return 0;
-    double fixed=gate_tick_dt();memcpy(&fixed_dt_bits,&fixed,8);memcpy(&saved_dt_bits,image+0x6adfc60,8);
-    if(!isfinite(*(double*)(image+0x6adfc60))) return 0;
-    if((uint64_t)InterlockedCompareExchange64((volatile LONG64*)(image+0x6adfc60),
+    if(GetModuleHandleW(L"x4lan_fixedtick_64.dll") || *(unsigned char*)(X4P(0x6adfc58)) ||
+       !hash_ok(X4P(0xfa32d2),58,"a5bc59769a92153bec1c80192aa0d71459768e85442c9c5b8d2c72536701bfd7")) return 0;
+    double fixed=gate_tick_dt();memcpy(&fixed_dt_bits,&fixed,8);memcpy(&saved_dt_bits,X4P(0x6adfc60),8);
+    if(!isfinite(*(double*)(X4P(0x6adfc60)))) return 0;
+    if((uint64_t)InterlockedCompareExchange64((volatile LONG64*)(X4P(0x6adfc60)),
         (LONG64)fixed_dt_bits,(LONG64)saved_dt_bits)!=saved_dt_bits) return 0;
     if(!swap_dt_branch(0x0874,0x9066)) {
-        InterlockedCompareExchange64((volatile LONG64*)(image+0x6adfc60),(LONG64)saved_dt_bits,(LONG64)fixed_dt_bits);return 0;
+        InterlockedCompareExchange64((volatile LONG64*)(X4P(0x6adfc60)),(LONG64)saved_dt_bits,(LONG64)fixed_dt_bits);return 0;
     }
     dt_installed=1;return 1;
 }
@@ -342,15 +366,15 @@ static int world_nav_live_prefixes(void) {
     const unsigned sites[2]={0xea4c00,0xe85360},dispatch[2]={2848,3360};
     for(unsigned i=0;i<2;i++) {
         unsigned char prefix[8];int32_t displacement;
-        if(!read_local(image+sites[i],prefix,sizeof(prefix))) return 0;
+        if(!read_local(X4P(sites[i]),prefix,sizeof(prefix))) return 0;
         if(!memcmp(prefix,original,sizeof(prefix))) continue;
         if(!thunk || prefix[0]!=0xe9 || memcmp(prefix+5,original+5,3)) return 0;
         memcpy(&displacement,prefix+1,4);
-        if((uintptr_t)(image+sites[i]+5)+(intptr_t)displacement!=(uintptr_t)(thunk+dispatch[i])) return 0;
+        if((uintptr_t)(X4P(sites[i])+5)+(intptr_t)displacement!=(uintptr_t)(thunk+dispatch[i])) return 0;
         if(i) {if(!thunk_slot_ready(3328)) return 0;}
         else {
             unsigned char expected[64]={0};
-            if(!transition_encode(expected,expected+32,image+sites[i],(void*)transition_transfer,0,0) ||
+            if(!transition_encode(expected,expected+32,X4P(sites[i]),(void*)transition_transfer,0,0) ||
                !thunk_bytes_match(2816,expected,sizeof(expected))) return 0;
         }
     }
@@ -377,6 +401,7 @@ static int world_nav_live_prefixes(void) {
 #include "lockstep_virtual_players.h"
 #include "lockstep_pilot_slots.h"
 #include "lockstep_pilot_present.h"
+#include "lockstep_ship_open.h"          /* a player's ship open to its pilot's ears: slot k's hull muffles no sound around it (native_gate_ship_sound_open) */
 #include "lockstep_speech_local.h"      /* spoken lines per client: none during a join's catch-up or away from slot 1's sector */
 #include "lockstep_pilot_death.h"
 #include "lockstep_swarm_seed.h"       /* swarm missiles in the same formation on every client (native_gate_swarm_seed) */
@@ -442,13 +467,13 @@ static int world_nav_live_prefixes(void) {
 #define ST_MODEL_AGENT 0x10
 #define ST_AGENT_OWNER 0xef0
 #define ST_AGENT_POSE 0xad0 /* the two pathing state banks ([NavigationController+0x30]; Linux +0xaf0) */
-#define ST_BANK_READ (image+0x38f4ee4u)
-#define ST_BANK_WRITE (image+0x2f4b6f4u)
+#define ST_BANK_READ (X4P(0x38f4ee4u))
+#define ST_BANK_WRITE (X4P(0x2f4b6f4u))
 #define ST_CHAIN_SITE_COUNT 33u /* FR8 (lockstep_step_chain_win.h), then FR17's two, FR18's two, FR20's five, FR21's eleven, FR24's two, FR25's five */
 /* FR25: a gate's stack pointer lies on this thread's stack. */
 #define ST_SP_STACK_OK(a) ((a)>=(uintptr_t)((NT_TIB*)NtCurrentTeb())->StackLimit && (a)<(uintptr_t)((NT_TIB*)NtCurrentTeb())->StackBase)
 #define ST_PT_REF 0x10 /* FR18: a path point's reference object runtime id (+0x18 its sub id, +0x20 the offset mat4) */
-#define ST_HIER (image+0x3dde10u) /* FR20: rcx from, rdx inout mat4, r8 to, r9 0 (pinned in lockstep_step_chain_win.h) */
+#define ST_HIER (X4P(0x3dde10u)) /* FR20: rcx from, rdx inout mat4, r8 to, r9 0 (pinned in lockstep_step_chain_win.h) */
 /* FR19: the Linear model's SetTarget slot (vtable 0x2c4f610 +0x18; 0x2c4f628 -> 0xeaf620, pinned), its target, the agent's path point pointer. */
 #define ST_SG_SLOT 0x2c4f628u
 #define ST_SG_FN 0xeaf620u
@@ -466,19 +491,19 @@ static int world_nav_live_prefixes(void) {
 #define ST_HW_SPLINE 0x608
 #include "lockstep_step_trace.h"
 static int st_slot_swap(void *expected,void *value) {
-    unsigned char *p=image+ST_SLOT;DWORD old,ignored;
+    unsigned char *p=X4P(ST_SLOT);DWORD old,ignored;
     if(!VirtualProtect(p,8,PAGE_READWRITE,&old)) return 0;
     void *actual=InterlockedCompareExchangePointer((void*volatile*)p,value,expected);
     VirtualProtect(p,8,old,&ignored);return actual==expected;
 }
 static int st_hw_swap(void *expected,void *value) {
-    unsigned char *p=image+ST_HW_SLOT;DWORD old,ignored;
+    unsigned char *p=X4P(ST_HW_SLOT);DWORD old,ignored;
     if(!VirtualProtect(p,8,PAGE_READWRITE,&old)) return 0;
     void *actual=InterlockedCompareExchangePointer((void*volatile*)p,value,expected);
     VirtualProtect(p,8,old,&ignored);return actual==expected;
 }
 static int st_sg_swap(void *expected,void *value) {
-    unsigned char *p=image+ST_SG_SLOT;DWORD old,ignored;
+    unsigned char *p=X4P(ST_SG_SLOT);DWORD old,ignored;
     if(!VirtualProtect(p,8,PAGE_READWRITE,&old)) return 0;
     void *actual=InterlockedCompareExchangePointer((void*volatile*)p,value,expected);
     VirtualProtect(p,8,old,&ignored);return actual==expected;
@@ -499,7 +524,7 @@ static int win_cov_entry_foreign(uintptr_t address) {
         cov_file=CreateFileW(path,GENERIC_READ,FILE_SHARE_READ,NULL,OPEN_EXISTING,FILE_ATTRIBUTE_NORMAL,NULL);
         if(cov_file==INVALID_HANDLE_VALUE) return 1;
     }
-    const IMAGE_NT_HEADERS64 *nt=(const IMAGE_NT_HEADERS64*)(image+((const IMAGE_DOS_HEADER*)image)->e_lfanew);
+    const IMAGE_NT_HEADERS64 *nt=(const IMAGE_NT_HEADERS64*)(X4P(((const IMAGE_DOS_HEADER*)image)->e_lfanew));
     const IMAGE_SECTION_HEADER *sec=IMAGE_FIRST_SECTION(nt);
     const uint32_t rva=(uint32_t)(address-(uintptr_t)image);
     for(unsigned i=0;i<nt->FileHeader.NumberOfSections;i++) {
@@ -518,7 +543,7 @@ static uintptr_t cov_pages[COV_PAGES];
 static DWORD cov_page_old[COV_PAGES];
 static unsigned cov_page_count;
 static PVOID cov_veh;
-static int cov_in_text(uintptr_t address) {return address>=(uintptr_t)image+0x1000u && address<(uintptr_t)image+0x1000u+0x1bbf70cu;} /* .text */
+static int cov_in_text(uintptr_t address) {return address>=(uintptr_t)X4P(0x1000u) && address<(uintptr_t)X4P(0x1000u)+0x1bbf70cu;} /* .text */
 static void cov_flush(uintptr_t address) {FlushInstructionCache(GetCurrentProcess(),(void*)address,1);}
 static int cov_page_open(uintptr_t address) {
     const uintptr_t page=address&~(uintptr_t)0xfff;DWORD old;
@@ -596,7 +621,7 @@ static int fp_patch_overlaps(const void *source,size_t bytes) {
  * some ten per object of a census capture) needs none of them. Only the coverage marks keep their own test. */
 #define FP_VIEW_IMAGE_SPAN 0x6fa9000u
 static void fp_patch_view(const void *source,void *copy,size_t bytes) {
-    if(image && ((const unsigned char*)source>=image+FP_VIEW_IMAGE_SPAN || (const unsigned char*)source+bytes<=image)) {
+    if(image && ((const unsigned char*)source>=X4P(FP_VIEW_IMAGE_SPAN) || (const unsigned char*)source+bytes<=image)) {
         cov_unpatch_copy(source,copy,bytes);return;
     }
     xrcp_unpatch_copy(source,copy,bytes);pcol_unpatch_copy(source,copy,bytes);pmath_unpatch_copy(source,copy,bytes);spo_unpatch_copy(source,copy,bytes);nrw_unpatch_copy(source,copy,bytes);wai_unpatch_copy(source,copy,bytes);scw_unpatch_copy(source,copy,bytes);navs_unpatch_copy(source,copy,bytes);pdec_unpatch_copy(source,copy,bytes);pbud_unpatch_copy(source,copy,bytes);ptf_unpatch_copy(source,copy,bytes);bpose_unpatch_copy(source,copy,bytes);
@@ -608,55 +633,55 @@ static void close_connection(void) {
     if(owned!=INVALID_SOCKET) {closesocket(owned);WSACleanup();}
 }
 static int gate_sites_owned(void) {
-    return !(*(uint64_t*)(image+WORD_RVA)!=patched_word || (path_installed && *(unsigned __int128*)(image+0xef4610)!=path_patched) || !travel_owned() || !ppar_owned() || !tsnap_owned() || !pilot_owned() ||
-       (ship_installed && *(void**)(image+SHIP_ENTRY)!=(void*)ship_move) || !ship_ml_owned() ||
+    return !(*(uint64_t*)(X4P(WORD_RVA))!=patched_word || (path_installed && *(unsigned __int128*)(X4P(0xef4610))!=path_patched) || !travel_owned() || !ppar_owned() || !tsnap_owned() || !pilot_owned() ||
+       (ship_installed && *(void**)(X4P(SHIP_ENTRY))!=(void*)ship_move) || !ship_ml_owned() ||
        !weapon_owned() || !bullet_owned() || !bullet_cadence_owned() || !speak_timer_owned() || !cr_owned() || !nav_cadence_owned() || !nav_player_owned() || !ss_owned() || !pt_owned() || !wr_owned() || !iorder_owned() || !corient_owned() || !trr_owned() || !tz_owned() || !gwide_owned() || !view_owned() || !mt_owned() || !rc_owned() || !wfire_owned() || !motion_order_owned() || !wreck_owned() || !ptrace_owned() || !border_owned() || !sorder_owned() || !cplay_owned() || !erng_owned() || !brng_owned() || !uic_owned() || !spr_owned() || !ul_owned() || !noct_owned() || !nmesh_owned() || !pmath_owned() || !spo_owned() || !nrw_owned() || !wai_owned() || !scw_owned() || !navs_owned() || !xrcp_owned() || !fpenv_owned() || !pdec_owned() || !pbud_owned() || !ptf_owned() || !bpose_owned() || !sw_owned() || !ll_owned() || !oc_owned() || !po_owned() || !ma_owned() || !br_owned() || !eco_owned() ||
-       (attention_installed && *(uint64_t*)(image+ATTENTION_ENTRY)!=attention_patched_word) ||
-       (mass_installed && *(uint64_t*)(image+MASS_ENTRY)!=mass_patched_word) ||
-       (death_installed && *(void**)(image+DEATH_ENTRY)!=(void*)death_listener) ||
+       (attention_installed && *(uint64_t*)(X4P(ATTENTION_ENTRY))!=attention_patched_word) ||
+       (mass_installed && *(uint64_t*)(X4P(MASS_ENTRY))!=mass_patched_word) ||
+       (death_installed && *(void**)(X4P(DEATH_ENTRY))!=(void*)death_listener) ||
        (death_installed && !death_all_owned()) ||
-       (params_installed && *(unsigned __int128*)(image+PARAMS_ENTRY)!=params_patched_word) ||
-       (nav_installed && *(void**)(image+NAV_ENTRY)!=(void*)nav_move) ||
-       (velocity_installed && *(void**)(image+VELOCITY_ENTRY)!=(void*)velocity_move) ||
-       (shape_installed && *(uint64_t*)(image+SHAPE_ENTRY)!=shape_patched_word) ||
-       (agent_installed && *(int32_t*)(image+AGENT_REL)!=agent_patched_rel) ||
-       (ai_installed && *(unsigned __int128*)(image+AI_WORD)!=ai_patched_word) ||
-       (radar_installed && *(void**)(image+RADAR_ENTRY)!=(void*)radar_handler) ||
-       (interrupt_installed && *(uint64_t*)(image+INTERRUPT_ENTRY)!=interrupt_patched_word) ||
-       (job_rng_installed && *(uint64_t*)(image+JOB_QUEUE_ENTRY)!=job_rng_patched_word) || !script_rng_owned() ||
+       (params_installed && *(unsigned __int128*)(X4P(PARAMS_ENTRY))!=params_patched_word) ||
+       (nav_installed && *(void**)(X4P(NAV_ENTRY))!=(void*)nav_move) ||
+       (velocity_installed && *(void**)(X4P(VELOCITY_ENTRY))!=(void*)velocity_move) ||
+       (shape_installed && *(uint64_t*)(X4P(SHAPE_ENTRY))!=shape_patched_word) ||
+       (agent_installed && *(int32_t*)(X4P(AGENT_REL))!=agent_patched_rel) ||
+       (ai_installed && *(unsigned __int128*)(X4P(AI_WORD))!=ai_patched_word) ||
+       (radar_installed && *(void**)(X4P(RADAR_ENTRY))!=(void*)radar_handler) ||
+       (interrupt_installed && *(uint64_t*)(X4P(INTERRUPT_ENTRY))!=interrupt_patched_word) ||
+       (job_rng_installed && *(uint64_t*)(X4P(JOB_QUEUE_ENTRY))!=job_rng_patched_word) || !script_rng_owned() ||
        !md_timed_owned() || !boot_hold_owned() || !md_resume_owned() || !find_order_owned() || !region_rng_owned() || !ai_wait_owned() ||
        !spawn_rng_owned() || !gdl_owned() ||
-       (interrupt_step_installed && *(uint64_t*)(image+INTERRUPT_STEP_ENTRY)!=interrupt_step_patched_word) ||
-       (nested_action_installed && *(unsigned __int128*)(image+NESTED_ACTION_WORD)!=nested_action_patched) ||
-       (npc_exec_installed && *(uint64_t*)(image+NPC_EXEC_ENTRY)!=npc_exec_patched_word) ||
-       (npc_speak_installed && *(uint64_t*)(image+NPC_SPEAK_ENTRY)!=npc_speak_patched_word) ||
-       (npc_enqueue_installed && *(uint64_t*)(image+NPC_ENQUEUE_ENTRY)!=npc_enqueue_patched_word) ||
-       (npc_finish_installed && *(uint64_t*)(image+NPC_FINISH_ENTRY)!=npc_finish_patched_word) ||
-       (npc_ready_installed && *(unsigned __int128*)(image+NPC_READY_WORD)!=npc_ready_patched) ||
-       (npc_deadline_installed && *(unsigned __int128*)(image+NPC_DEADLINE_WORD)!=npc_deadline_patched) ||
-       (world_identity_installed && *(uint64_t*)(image+WORLD_IDENTITY_ENTRY)!=world_identity_patched_word) ||
-       (created_installed && *(uint64_t*)(image+CREATED_ENTRY)!=created_patched_word) ||
-       (rid_installed && *(uint64_t*)(image+RID_REMOVE_ENTRY)!=rid_patched_word) ||
-       (interrupt_event_installed && *(void**)(image+INTERRUPT_EVENT_ENTRY)!=(void*)interrupt_event) ||
-       (damage_installed && *(uint64_t*)(image+DAMAGE_ENTRY)!=damage_patched_word) ||
-       (contact_installed && *(uint64_t*)(image+CONTACT_ENTRY)!=contact_patched_word) ||
-       (contact_properties_installed && *(uint64_t*)(image+CONTACT_PROPERTIES_ENTRY)!=contact_properties_patched_word) ||
-       (gravidar_installed && *(uint64_t*)(image+GRAVIDAR_WORD)!=gravidar_patched_word) ||
-       (gravidar_unit_installed && *(void**)(image+GRAVIDAR_UNIT_ENTRY)!=(void*)gravidar_unit) ||
-       (flight_installed && *(void**)(image+FLIGHT_ENTRY)!=(void*)flight_update) || *(double*)(image+SPEED_RVA)!=1.0 ||
-       (flight_ctor_installed && *(uint64_t*)(image+FLIGHT_CTOR)!=flight_ctor_patched_word) ||
-       (event_order_installed && *(uint64_t*)(image+EVENT_ORDER_SITE)!=event_order_patched_word) ||
-       *(unsigned short*)(image+0xfa3302)!=0x9066||*(double*)(image+0x6adfc60)!=gate_tick_dt() || *(unsigned char*)(image+0x6adfc58));
+       (interrupt_step_installed && *(uint64_t*)(X4P(INTERRUPT_STEP_ENTRY))!=interrupt_step_patched_word) ||
+       (nested_action_installed && *(unsigned __int128*)(X4P(NESTED_ACTION_WORD))!=nested_action_patched) ||
+       (npc_exec_installed && *(uint64_t*)(X4P(NPC_EXEC_ENTRY))!=npc_exec_patched_word) ||
+       (npc_speak_installed && *(uint64_t*)(X4P(NPC_SPEAK_ENTRY))!=npc_speak_patched_word) ||
+       (npc_enqueue_installed && *(uint64_t*)(X4P(NPC_ENQUEUE_ENTRY))!=npc_enqueue_patched_word) ||
+       (npc_finish_installed && *(uint64_t*)(X4P(NPC_FINISH_ENTRY))!=npc_finish_patched_word) ||
+       (npc_ready_installed && *(unsigned __int128*)(X4P(NPC_READY_WORD))!=npc_ready_patched) ||
+       (npc_deadline_installed && *(unsigned __int128*)(X4P(NPC_DEADLINE_WORD))!=npc_deadline_patched) ||
+       (world_identity_installed && *(uint64_t*)(X4P(WORLD_IDENTITY_ENTRY))!=world_identity_patched_word) ||
+       (created_installed && *(uint64_t*)(X4P(CREATED_ENTRY))!=created_patched_word) ||
+       (rid_installed && *(uint64_t*)(X4P(RID_REMOVE_ENTRY))!=rid_patched_word) ||
+       (interrupt_event_installed && *(void**)(X4P(INTERRUPT_EVENT_ENTRY))!=(void*)interrupt_event) ||
+       (damage_installed && *(uint64_t*)(X4P(DAMAGE_ENTRY))!=damage_patched_word) ||
+       (contact_installed && *(uint64_t*)(X4P(CONTACT_ENTRY))!=contact_patched_word) ||
+       (contact_properties_installed && *(uint64_t*)(X4P(CONTACT_PROPERTIES_ENTRY))!=contact_properties_patched_word) ||
+       (gravidar_installed && *(uint64_t*)(X4P(GRAVIDAR_WORD))!=gravidar_patched_word) ||
+       (gravidar_unit_installed && *(void**)(X4P(GRAVIDAR_UNIT_ENTRY))!=(void*)gravidar_unit) ||
+       (flight_installed && *(void**)(X4P(FLIGHT_ENTRY))!=(void*)flight_update) || *(double*)(X4P(SPEED_RVA))!=1.0 ||
+       (flight_ctor_installed && *(uint64_t*)(X4P(FLIGHT_CTOR))!=flight_ctor_patched_word) ||
+       (event_order_installed && *(uint64_t*)(X4P(EVENT_ORDER_SITE))!=event_order_patched_word) ||
+       *(unsigned short*)(X4P(0xfa3302))!=0x9066||*(double*)(X4P(0x6adfc60))!=gate_tick_dt() || *(unsigned char*)(X4P(0x6adfc58)));
 }
 /* Which term of gate_sites_owned failed first (stop reason 3 diagnostics); NULL: all owned. */
 static const char *gate_sites_unowned(void) {
-    if(*(uint64_t*)(image+WORD_RVA)!=patched_word) return "*(uint64_t*)(image+WORD_RVA)!=patched_word";
-    if((path_installed && *(unsigned __int128*)(image+0xef4610)!=path_patched)) return "(path_installed && *(unsigned __int128*)(image+0xef4610)!=path_patched)";
+    if(*(uint64_t*)(X4P(WORD_RVA))!=patched_word) return "*(uint64_t*)(image+WORD_RVA)!=patched_word";
+    if((path_installed && *(unsigned __int128*)(X4P(0xef4610))!=path_patched)) return "(path_installed && *(unsigned __int128*)(image+0xef4610)!=path_patched)";
     if(!travel_owned()) return "!travel_owned()";
     if(!ppar_owned()) return "!ppar_owned()";
     if(!tsnap_owned()) return "!tsnap_owned()";
     if(!pilot_owned()) return "!pilot_owned()";
-    if((ship_installed && *(void**)(image+SHIP_ENTRY)!=(void*)ship_move)) return "(ship_installed && *(void**)(image+SHIP_ENTRY)!=(void*)ship_move)";
+    if((ship_installed && *(void**)(X4P(SHIP_ENTRY))!=(void*)ship_move)) return "(ship_installed && *(void**)(image+SHIP_ENTRY)!=(void*)ship_move)";
     if(!ship_ml_owned()) return "!ship_ml_owned()";
     if(!weapon_owned()) return "!weapon_owned()";
     if(!bullet_owned()) return "!bullet_owned()";
@@ -708,19 +733,19 @@ static const char *gate_sites_unowned(void) {
     if(!ma_owned()) return "!ma_owned()";
     if(!br_owned()) return "!br_owned()";
     if(!eco_owned()) return "!eco_owned()";
-    if((attention_installed && *(uint64_t*)(image+ATTENTION_ENTRY)!=attention_patched_word)) return "(attention_installed && *(uint64_t*)(image+ATTENTION_ENTRY)!=attention_patched_word)";
-    if((mass_installed && *(uint64_t*)(image+MASS_ENTRY)!=mass_patched_word)) return "(mass_installed && *(uint64_t*)(image+MASS_ENTRY)!=mass_patched_word)";
-    if((death_installed && *(void**)(image+DEATH_ENTRY)!=(void*)death_listener)) return "(death_installed && *(void**)(image+DEATH_ENTRY)!=(void*)death_listener)";
+    if((attention_installed && *(uint64_t*)(X4P(ATTENTION_ENTRY))!=attention_patched_word)) return "(attention_installed && *(uint64_t*)(image+ATTENTION_ENTRY)!=attention_patched_word)";
+    if((mass_installed && *(uint64_t*)(X4P(MASS_ENTRY))!=mass_patched_word)) return "(mass_installed && *(uint64_t*)(image+MASS_ENTRY)!=mass_patched_word)";
+    if((death_installed && *(void**)(X4P(DEATH_ENTRY))!=(void*)death_listener)) return "(death_installed && *(void**)(image+DEATH_ENTRY)!=(void*)death_listener)";
     if((death_installed && !death_all_owned())) return "(death_installed && !death_all_owned())";
-    if((params_installed && *(unsigned __int128*)(image+PARAMS_ENTRY)!=params_patched_word)) return "(params_installed && *(unsigned __int128*)(image+PARAMS_ENTRY)!=params_patched_word)";
-    if((nav_installed && *(void**)(image+NAV_ENTRY)!=(void*)nav_move)) return "(nav_installed && *(void**)(image+NAV_ENTRY)!=(void*)nav_move)";
-    if((velocity_installed && *(void**)(image+VELOCITY_ENTRY)!=(void*)velocity_move)) return "(velocity_installed && *(void**)(image+VELOCITY_ENTRY)!=(void*)velocity_move)";
-    if((shape_installed && *(uint64_t*)(image+SHAPE_ENTRY)!=shape_patched_word)) return "(shape_installed && *(uint64_t*)(image+SHAPE_ENTRY)!=shape_patched_word)";
-    if((agent_installed && *(int32_t*)(image+AGENT_REL)!=agent_patched_rel)) return "(agent_installed && *(int32_t*)(image+AGENT_REL)!=agent_patched_rel)";
-    if((ai_installed && *(unsigned __int128*)(image+AI_WORD)!=ai_patched_word)) return "(ai_installed && *(unsigned __int128*)(image+AI_WORD)!=ai_patched_word)";
-    if((radar_installed && *(void**)(image+RADAR_ENTRY)!=(void*)radar_handler)) return "(radar_installed && *(void**)(image+RADAR_ENTRY)!=(void*)radar_handler)";
-    if((interrupt_installed && *(uint64_t*)(image+INTERRUPT_ENTRY)!=interrupt_patched_word)) return "(interrupt_installed && *(uint64_t*)(image+INTERRUPT_ENTRY)!=interrupt_patched_word)";
-    if((job_rng_installed && *(uint64_t*)(image+JOB_QUEUE_ENTRY)!=job_rng_patched_word)) return "(job_rng_installed && *(uint64_t*)(image+JOB_QUEUE_ENTRY)!=job_rng_patched_word)";
+    if((params_installed && *(unsigned __int128*)(X4P(PARAMS_ENTRY))!=params_patched_word)) return "(params_installed && *(unsigned __int128*)(image+PARAMS_ENTRY)!=params_patched_word)";
+    if((nav_installed && *(void**)(X4P(NAV_ENTRY))!=(void*)nav_move)) return "(nav_installed && *(void**)(image+NAV_ENTRY)!=(void*)nav_move)";
+    if((velocity_installed && *(void**)(X4P(VELOCITY_ENTRY))!=(void*)velocity_move)) return "(velocity_installed && *(void**)(image+VELOCITY_ENTRY)!=(void*)velocity_move)";
+    if((shape_installed && *(uint64_t*)(X4P(SHAPE_ENTRY))!=shape_patched_word)) return "(shape_installed && *(uint64_t*)(image+SHAPE_ENTRY)!=shape_patched_word)";
+    if((agent_installed && *(int32_t*)(X4P(AGENT_REL))!=agent_patched_rel)) return "(agent_installed && *(int32_t*)(image+AGENT_REL)!=agent_patched_rel)";
+    if((ai_installed && *(unsigned __int128*)(X4P(AI_WORD))!=ai_patched_word)) return "(ai_installed && *(unsigned __int128*)(image+AI_WORD)!=ai_patched_word)";
+    if((radar_installed && *(void**)(X4P(RADAR_ENTRY))!=(void*)radar_handler)) return "(radar_installed && *(void**)(image+RADAR_ENTRY)!=(void*)radar_handler)";
+    if((interrupt_installed && *(uint64_t*)(X4P(INTERRUPT_ENTRY))!=interrupt_patched_word)) return "(interrupt_installed && *(uint64_t*)(image+INTERRUPT_ENTRY)!=interrupt_patched_word)";
+    if((job_rng_installed && *(uint64_t*)(X4P(JOB_QUEUE_ENTRY))!=job_rng_patched_word)) return "(job_rng_installed && *(uint64_t*)(image+JOB_QUEUE_ENTRY)!=job_rng_patched_word)";
     if(!script_rng_owned()) return "!script_rng_owned()";
     if(!md_timed_owned()) return "!md_timed_owned()";
     if(!boot_hold_owned()) return "!boot_hold_owned()";
@@ -730,30 +755,30 @@ static const char *gate_sites_unowned(void) {
     if(!ai_wait_owned()) return "!ai_wait_owned()";
     if(!spawn_rng_owned()) return "!spawn_rng_owned()";
     if(!gdl_owned()) return "!gdl_owned()";
-    if((interrupt_step_installed && *(uint64_t*)(image+INTERRUPT_STEP_ENTRY)!=interrupt_step_patched_word)) return "(interrupt_step_installed && *(uint64_t*)(image+INTERRUPT_STEP_ENTRY)!=interrupt_step_patc";
-    if((nested_action_installed && *(unsigned __int128*)(image+NESTED_ACTION_WORD)!=nested_action_patched)) return "(nested_action_installed && *(unsigned __int128*)(image+NESTED_ACTION_WORD)!=nested_action";
-    if((npc_exec_installed && *(uint64_t*)(image+NPC_EXEC_ENTRY)!=npc_exec_patched_word)) return "(npc_exec_installed && *(uint64_t*)(image+NPC_EXEC_ENTRY)!=npc_exec_patched_word)";
-    if((npc_speak_installed && *(uint64_t*)(image+NPC_SPEAK_ENTRY)!=npc_speak_patched_word)) return "(npc_speak_installed && *(uint64_t*)(image+NPC_SPEAK_ENTRY)!=npc_speak_patched_word)";
-    if((npc_enqueue_installed && *(uint64_t*)(image+NPC_ENQUEUE_ENTRY)!=npc_enqueue_patched_word)) return "(npc_enqueue_installed && *(uint64_t*)(image+NPC_ENQUEUE_ENTRY)!=npc_enqueue_patched_word)";
-    if((npc_finish_installed && *(uint64_t*)(image+NPC_FINISH_ENTRY)!=npc_finish_patched_word)) return "(npc_finish_installed && *(uint64_t*)(image+NPC_FINISH_ENTRY)!=npc_finish_patched_word)";
-    if((npc_ready_installed && *(unsigned __int128*)(image+NPC_READY_WORD)!=npc_ready_patched)) return "(npc_ready_installed && *(unsigned __int128*)(image+NPC_READY_WORD)!=npc_ready_patched)";
-    if((npc_deadline_installed && *(unsigned __int128*)(image+NPC_DEADLINE_WORD)!=npc_deadline_patched)) return "(npc_deadline_installed && *(unsigned __int128*)(image+NPC_DEADLINE_WORD)!=npc_deadline_pa";
-    if((world_identity_installed && *(uint64_t*)(image+WORLD_IDENTITY_ENTRY)!=world_identity_patched_word)) return "(world_identity_installed && *(uint64_t*)(image+WORLD_IDENTITY_ENTRY)!=world_identity_patc";
-    if((created_installed && *(uint64_t*)(image+CREATED_ENTRY)!=created_patched_word)) return "(created_installed && *(uint64_t*)(image+CREATED_ENTRY)!=created_patched_word)";
-    if((rid_installed && *(uint64_t*)(image+RID_REMOVE_ENTRY)!=rid_patched_word)) return "(rid_installed && *(uint64_t*)(image+RID_REMOVE_ENTRY)!=rid_patched_word)";
-    if((interrupt_event_installed && *(void**)(image+INTERRUPT_EVENT_ENTRY)!=(void*)interrupt_event)) return "(interrupt_event_installed && *(void**)(image+INTERRUPT_EVENT_ENTRY)!=(void*)interrupt_eve";
-    if((damage_installed && *(uint64_t*)(image+DAMAGE_ENTRY)!=damage_patched_word)) return "(damage_installed && *(uint64_t*)(image+DAMAGE_ENTRY)!=damage_patched_word)";
-    if((contact_installed && *(uint64_t*)(image+CONTACT_ENTRY)!=contact_patched_word)) return "(contact_installed && *(uint64_t*)(image+CONTACT_ENTRY)!=contact_patched_word)";
-    if((contact_properties_installed && *(uint64_t*)(image+CONTACT_PROPERTIES_ENTRY)!=contact_properties_patched_word)) return "(contact_properties_installed && *(uint64_t*)(image+CONTACT_PROPERTIES_ENTRY)!=contact_pro";
-    if((gravidar_installed && *(uint64_t*)(image+GRAVIDAR_WORD)!=gravidar_patched_word)) return "(gravidar_installed && *(uint64_t*)(image+GRAVIDAR_WORD)!=gravidar_patched_word)";
-    if((gravidar_unit_installed && *(void**)(image+GRAVIDAR_UNIT_ENTRY)!=(void*)gravidar_unit)) return "(gravidar_unit_installed && *(void**)(image+GRAVIDAR_UNIT_ENTRY)!=(void*)gravidar_unit)";
-    if((flight_installed && *(void**)(image+FLIGHT_ENTRY)!=(void*)flight_update)) return "(flight_installed && *(void**)(image+FLIGHT_ENTRY)!=(void*)flight_update)";
-    if(*(double*)(image+SPEED_RVA)!=1.0) return "*(double*)(image+SPEED_RVA)!=1.0";
-    if((flight_ctor_installed && *(uint64_t*)(image+FLIGHT_CTOR)!=flight_ctor_patched_word)) return "(flight_ctor_installed && *(uint64_t*)(image+FLIGHT_CTOR)!=flight_ctor_patched_word)";
-    if((event_order_installed && *(uint64_t*)(image+EVENT_ORDER_SITE)!=event_order_patched_word)) return "(event_order_installed && *(uint64_t*)(image+EVENT_ORDER_SITE)!=event_order_patched_word)";
-    if(*(unsigned short*)(image+0xfa3302)!=0x9066) return "*(unsigned short*)(image+0xfa3302)!=0x9066";
-    if(*(double*)(image+0x6adfc60)!=gate_tick_dt()) return "*(double*)(image+0x6adfc60)!=gate_tick_dt()";
-    if(*(unsigned char*)(image+0x6adfc58)) return "*(unsigned char*)(image+0x6adfc58)";
+    if((interrupt_step_installed && *(uint64_t*)(X4P(INTERRUPT_STEP_ENTRY))!=interrupt_step_patched_word)) return "(interrupt_step_installed && *(uint64_t*)(image+INTERRUPT_STEP_ENTRY)!=interrupt_step_patc";
+    if((nested_action_installed && *(unsigned __int128*)(X4P(NESTED_ACTION_WORD))!=nested_action_patched)) return "(nested_action_installed && *(unsigned __int128*)(image+NESTED_ACTION_WORD)!=nested_action";
+    if((npc_exec_installed && *(uint64_t*)(X4P(NPC_EXEC_ENTRY))!=npc_exec_patched_word)) return "(npc_exec_installed && *(uint64_t*)(image+NPC_EXEC_ENTRY)!=npc_exec_patched_word)";
+    if((npc_speak_installed && *(uint64_t*)(X4P(NPC_SPEAK_ENTRY))!=npc_speak_patched_word)) return "(npc_speak_installed && *(uint64_t*)(image+NPC_SPEAK_ENTRY)!=npc_speak_patched_word)";
+    if((npc_enqueue_installed && *(uint64_t*)(X4P(NPC_ENQUEUE_ENTRY))!=npc_enqueue_patched_word)) return "(npc_enqueue_installed && *(uint64_t*)(image+NPC_ENQUEUE_ENTRY)!=npc_enqueue_patched_word)";
+    if((npc_finish_installed && *(uint64_t*)(X4P(NPC_FINISH_ENTRY))!=npc_finish_patched_word)) return "(npc_finish_installed && *(uint64_t*)(image+NPC_FINISH_ENTRY)!=npc_finish_patched_word)";
+    if((npc_ready_installed && *(unsigned __int128*)(X4P(NPC_READY_WORD))!=npc_ready_patched)) return "(npc_ready_installed && *(unsigned __int128*)(image+NPC_READY_WORD)!=npc_ready_patched)";
+    if((npc_deadline_installed && *(unsigned __int128*)(X4P(NPC_DEADLINE_WORD))!=npc_deadline_patched)) return "(npc_deadline_installed && *(unsigned __int128*)(image+NPC_DEADLINE_WORD)!=npc_deadline_pa";
+    if((world_identity_installed && *(uint64_t*)(X4P(WORLD_IDENTITY_ENTRY))!=world_identity_patched_word)) return "(world_identity_installed && *(uint64_t*)(image+WORLD_IDENTITY_ENTRY)!=world_identity_patc";
+    if((created_installed && *(uint64_t*)(X4P(CREATED_ENTRY))!=created_patched_word)) return "(created_installed && *(uint64_t*)(image+CREATED_ENTRY)!=created_patched_word)";
+    if((rid_installed && *(uint64_t*)(X4P(RID_REMOVE_ENTRY))!=rid_patched_word)) return "(rid_installed && *(uint64_t*)(image+RID_REMOVE_ENTRY)!=rid_patched_word)";
+    if((interrupt_event_installed && *(void**)(X4P(INTERRUPT_EVENT_ENTRY))!=(void*)interrupt_event)) return "(interrupt_event_installed && *(void**)(image+INTERRUPT_EVENT_ENTRY)!=(void*)interrupt_eve";
+    if((damage_installed && *(uint64_t*)(X4P(DAMAGE_ENTRY))!=damage_patched_word)) return "(damage_installed && *(uint64_t*)(image+DAMAGE_ENTRY)!=damage_patched_word)";
+    if((contact_installed && *(uint64_t*)(X4P(CONTACT_ENTRY))!=contact_patched_word)) return "(contact_installed && *(uint64_t*)(image+CONTACT_ENTRY)!=contact_patched_word)";
+    if((contact_properties_installed && *(uint64_t*)(X4P(CONTACT_PROPERTIES_ENTRY))!=contact_properties_patched_word)) return "(contact_properties_installed && *(uint64_t*)(image+CONTACT_PROPERTIES_ENTRY)!=contact_pro";
+    if((gravidar_installed && *(uint64_t*)(X4P(GRAVIDAR_WORD))!=gravidar_patched_word)) return "(gravidar_installed && *(uint64_t*)(image+GRAVIDAR_WORD)!=gravidar_patched_word)";
+    if((gravidar_unit_installed && *(void**)(X4P(GRAVIDAR_UNIT_ENTRY))!=(void*)gravidar_unit)) return "(gravidar_unit_installed && *(void**)(image+GRAVIDAR_UNIT_ENTRY)!=(void*)gravidar_unit)";
+    if((flight_installed && *(void**)(X4P(FLIGHT_ENTRY))!=(void*)flight_update)) return "(flight_installed && *(void**)(image+FLIGHT_ENTRY)!=(void*)flight_update)";
+    if(*(double*)(X4P(SPEED_RVA))!=1.0) return "*(double*)(image+SPEED_RVA)!=1.0";
+    if((flight_ctor_installed && *(uint64_t*)(X4P(FLIGHT_CTOR))!=flight_ctor_patched_word)) return "(flight_ctor_installed && *(uint64_t*)(image+FLIGHT_CTOR)!=flight_ctor_patched_word)";
+    if((event_order_installed && *(uint64_t*)(X4P(EVENT_ORDER_SITE))!=event_order_patched_word)) return "(event_order_installed && *(uint64_t*)(image+EVENT_ORDER_SITE)!=event_order_patched_word)";
+    if(*(unsigned short*)(X4P(0xfa3302))!=0x9066) return "*(unsigned short*)(image+0xfa3302)!=0x9066";
+    if(*(double*)(X4P(0x6adfc60))!=gate_tick_dt()) return "*(double*)(image+0x6adfc60)!=gate_tick_dt()";
+    if(*(unsigned char*)(X4P(0x6adfc58))) return "*(unsigned char*)(image+0x6adfc58)";
     return NULL;
 }
 static const char *gate_unowned_detail; /* recorded at stop reason 3 */
@@ -907,6 +932,7 @@ static void finish(unsigned reason) {
     shape_restore();
     velocity_restore();
     ss_restore();
+    sopen_restore();
     mrng_restore();uih_restore();vev_restore();mspec_restore();fpcb_restore();ffig_restore();
     hzc_restore(); /* before the timer whose wrapper calls it */
     pt_restore();
@@ -1046,12 +1072,12 @@ static uint64_t path_boot_passes[3]; /* pathing passes released natively in boot
 static BOOL WINAPI path_release(HANDLE semaphore,LONG count,LPLONG previous) {
     /* Worker layout (lockstep_worker_layout.h): before the first pass after the arm, while the pathing thread waits for
      * this wake; a refusal stops the first admitted step below. */
-    if(InterlockedCompareExchange(&wlay_pending,0,0)) wlay_apply(*(unsigned char**)(image+0x6cf21c8));
+    if(InterlockedCompareExchange(&wlay_pending,0,0)) wlay_apply(*(unsigned char**)(X4P(0x6cf21c8)));
     if(boot_mode && boot_phase<3) {++path_boot_passes[boot_phase>=0 && boot_phase<3?boot_phase:0];return ReleaseSemaphore(semaphore,count,previous);}
     if(boot_mode) accept_ui();
     /* A render-only frame (lockstep_render_frames.h): no pass and none of the step's work. */
     if(InterlockedCompareExchange(&rf_frame_open,0,0)) return rf_path_release(semaphore,count,previous);
-    unsigned char *manager=*(unsigned char**)(image+0x6cf21c8);
+    unsigned char *manager=*(unsigned char**)(X4P(0x6cf21c8));
     int valid=stats.active && GetCurrentThreadId()==ui_thread && manager &&
         count==1 && previous==NULL && semaphore==*(HANDLE*)(manager+0x18) &&
         *(int*)(manager+0x84)==2 && manager[0x88]==0;
@@ -1073,13 +1099,13 @@ static BOOL WINAPI path_release(HANDLE semaphore,LONG count,LPLONG previous) {
         return ReleaseSemaphore(semaphore,count,previous);
     }
     QueryPerformanceCounter(&pre_at[2]);
-    gravidar_publish_fn publish=(ai_sched_mask&AI_SCHED_ORDER)?ai_sched_publish:(gravidar_publish_fn)(image+GRAVIDAR_PUBLISH);
+    gravidar_publish_fn publish=(ai_sched_mask&AI_SCHED_ORDER)?ai_sched_publish:(gravidar_publish_fn)(X4P(GRAVIDAR_PUBLISH));
     if(gwide_mode==GWIDE_MODE_SORT) {gwide_inner=publish;publish=gwide_publish;} /* census-zone: zone groups in portable order for the pass */
     /* native_gate_gravidar_overlap (lockstep_gravidar.h): the same publish here, the pass joined after the pathing join. */
-    if(valid && gravidar_pending && !gravidar_join(*(void**)(image+0x6cf1650),1000)) {InterlockedIncrement64(&gravidar_failures);finish(62);}
+    if(valid && gravidar_pending && !gravidar_join(*(void**)(X4P(0x6cf1650)),1000)) {InterlockedIncrement64(&gravidar_failures);finish(62);}
     const int grav_overlap=valid && gravidar_installed && InterlockedCompareExchange(&gravidar_overlap,0,0);
-    if(valid && gravidar_installed && !(grav_overlap?gravidar_kick(publish,*(void**)(image+0x6cf1650),1000):gravidar_frame(publish,
-        *(void**)(image+0x6cf1650),1000))) {InterlockedIncrement64(&gravidar_failures);finish(62);}
+    if(valid && gravidar_installed && !(grav_overlap?gravidar_kick(publish,*(void**)(X4P(0x6cf1650)),1000):gravidar_frame(publish,
+        *(void**)(X4P(0x6cf1650)),1000))) {InterlockedIncrement64(&gravidar_failures);finish(62);}
     QueryPerformanceCounter(&pre_at[3]);
     /* The pass is joined: put the Gravidar zone groups, then the sector list, back into address order. */
     if(!grav_overlap && valid && stats.active && gwide_permuted && !gwide_settle()) finish(GWIDE_STOP_REASON);
@@ -1140,7 +1166,7 @@ static BOOL WINAPI path_release(HANDLE semaphore,LONG count,LPLONG previous) {
     ++path_joins;InterlockedExchange(&path_pass_open,0);
     /* The overlapped Gravidar pass (lockstep_gravidar.h), before anything else of the frame: then its settles. */
     if(gravidar_pending) {
-        if(!gravidar_join(*(void**)(image+0x6cf1650),1000)) {InterlockedIncrement64(&gravidar_failures);finish(62);}
+        if(!gravidar_join(*(void**)(X4P(0x6cf1650)),1000)) {InterlockedIncrement64(&gravidar_failures);finish(62);}
         if(stats.active && gwide_permuted && !gwide_settle()) finish(GWIDE_STOP_REASON);
         if(stats.active && ai_sched_armed && !ai_sched_settle()) {InterlockedIncrement64(&ai_sched_failures);finish(84);}
         QueryPerformanceCounter(&join_joined);
@@ -1238,7 +1264,7 @@ __attribute__((unused)) static int join_package_line(const char *name,char *out,
     return 0;
 }
 static void gate_tick(void *frame,unsigned char loading) {
-    tick_fn original=(tick_fn)(image+TICK_RVA);
+    tick_fn original=(tick_fn)(X4P(TICK_RVA));
     if(!stats.active) {gate_original_once(original,frame,loading);return;}
     LARGE_INTEGER ft_entry,ft_mark;QueryPerformanceCounter(&ft_entry);
     if(radar_installed && radar_failures) {finish(60);gate_original_once(original,frame,loading);return;}
@@ -1367,7 +1393,7 @@ static void gate_tick(void *frame,unsigned char loading) {
     if(!pfire_check()) {finish(PFIRE_STOP_REASON);gate_original_once(original,frame,loading);return;}
     if(!patk_check()) {finish(PATK_STOP_REASON);gate_original_once(original,frame,loading);return;}
     DWORD thread=GetCurrentThreadId();if(!main_thread) main_thread=thread;
-    void *table=*(void**)(image+TABLE_RVA);
+    void *table=*(void**)(X4P(TABLE_RVA));
     if(registry_md_installed && (registry_md_failures || registry_origin_failures || creation_failures)) {finish(75);gate_original_once(original,frame,loading);return;}
     if(world_identity_installed && world_identity_failures) {finish(72);gate_original_once(original,frame,loading);return;}
     if(created_armed && created_failures) {finish(CREATED_STOP_REASON);gate_original_once(original,frame,loading);return;}
@@ -1402,7 +1428,7 @@ static void gate_tick(void *frame,unsigned char loading) {
         gate_unowned_detail=gate_sites_unowned();finish(3);gate_original_once(original,frame,loading);return;
     }
     if(snapshot_configured && !snapshot_bound &&
-       !snapshot_bind((snapshot_find_fn)(image+0xced70),*(void**)(image+0x6cf1500))) {
+       !snapshot_bind((snapshot_find_fn)(X4P(0xced70)),*(void**)(X4P(0x6cf1500)))) {
         InterlockedIncrement64(&snapshot_failures);finish(74);gate_original_once(original,frame,loading);return;
     }
     if(!world_trace_bind()) {
@@ -1419,7 +1445,7 @@ static void gate_tick(void *frame,unsigned char loading) {
         previous_game=stats.game;++stats.issued;rf_step_counted();
         gate_step(original,frame,loading,rf_ft_begin);return;
     }
-    stats.game=*(double*)(image+GAME_RVA);stats.real=*(double*)(image+REAL_RVA);
+    stats.game=*(double*)(X4P(GAME_RVA));stats.real=*(double*)(X4P(REAL_RVA));
     if(stats.issued && !join_skip_dt_once()) {
         double error=fabs((stats.game-previous_game)-gate_tick_dt());
         if(error>stats.max_dt_error) stats.max_dt_error=error;
@@ -1490,7 +1516,7 @@ static void gate_tick(void *frame,unsigned char loading) {
     }
     else for(;;) {
         ULONGLONG now=GetTickCount64();
-        double drift=fabs(*(double*)(image+GAME_RVA)-stats.game);
+        double drift=fabs(*(double*)(X4P(GAME_RVA))-stats.game);
         if(drift>stats.wait_game_delta) stats.wait_game_delta=drift;
         if(drift>0) {finish(5);break;}
         if(closed_window()) {finish(6);break;}
@@ -1522,7 +1548,7 @@ typedef BOOL (WINAPI *thunk_protect_fn)(LPVOID,SIZE_T,DWORD,PDWORD);
 typedef BOOL (WINAPI *thunk_flush_fn)(HANDLE,LPCVOID,SIZE_T);
 typedef BOOL (WINAPI *thunk_free_fn)(LPVOID,SIZE_T,DWORD);
 static unsigned char *make_thunk_using(thunk_allocate_fn allocate,thunk_protect_fn protect,thunk_flush_fn flush,thunk_free_fn release) {
-    uintptr_t at=(uintptr_t)(image+CALL_RVA)&~(uintptr_t)65535;
+    uintptr_t at=(uintptr_t)(X4P(CALL_RVA))&~(uintptr_t)65535;
     for(uintptr_t distance=65536;distance<0x70000000;distance+=65536) {
         for(int sign=-1;sign<=1;sign+=2) {
             uintptr_t candidate=sign<0?at-distance:at+distance;
@@ -1539,14 +1565,14 @@ static unsigned char *make_thunk_using(thunk_allocate_fn allocate,thunk_protect_
 static unsigned char *make_thunk(void) {return make_thunk_using(VirtualAlloc,VirtualProtect,FlushInstructionCache,VirtualFree);}
 static int enable_path_experiment(unsigned options) {
     if(!stats.active||GetCurrentThreadId()!=ui_thread||!IsProcessorFeaturePresent(PF_COMPARE_EXCHANGE128)) return 0;
-    if(!hash_ok(image+0xef4609,24,"9521924be3f2996ee22a20824955a1792ccacf464894df9c1f7ce1cf90c56103") ||
-       !hash_ok(image+0xeac170,123,"8487d9a8922f92b790f68759933ac3011a10746f828a634ffc5fcb68ab24bd36") ||
-       !hash_ok(image+0xeabf00,610,"ab33c0bdd8e30609ba6f21c60741387dcec42558efd38d3e7749185ef2d937ce")) return 0;
+    if(!hash_ok(X4P(0xef4609),24,"9521924be3f2996ee22a20824955a1792ccacf464894df9c1f7ce1cf90c56103") ||
+       !hash_ok(X4P(0xeac170),123,"8487d9a8922f92b790f68759933ac3011a10746f828a634ffc5fcb68ab24bd36") ||
+       !hash_ok(X4P(0xeabf00),610,"ab33c0bdd8e30609ba6f21c60741387dcec42558efd38d3e7749185ef2d937ce")) return 0;
     /* The gate thunk's permanent page also holds this indirect-call pointer. */
     if(!thunk_slot_ready(32)) return 0;
-    intptr_t distance=(intptr_t)(thunk+32)-(intptr_t)(image+0xef461a);
+    intptr_t distance=(intptr_t)(thunk+32)-(intptr_t)(X4P(0xef461a));
     if(distance<INT32_MIN||distance>INT32_MAX) return 0;
-    memcpy(&path_original,image+0xef4610,16);path_patched=path_original;
+    memcpy(&path_original,X4P(0xef4610),16);path_patched=path_original;
     int32_t relative=(int32_t)distance;memcpy((unsigned char*)&path_patched+6,&relative,4);
     if(!swap_path(path_original,path_patched)) return 0;
     path_options=options;path_installed=1;return 1;
@@ -1554,8 +1580,8 @@ static int enable_path_experiment(unsigned options) {
 static int start_gate(unsigned slot,unsigned port,const char *token,unsigned timeout,const char *initial_digest,int boot) {
     if(used||slot<1||slot>wire_clients||(wire_lookahead && wire_version!=3)||(wcg.armed && wire_version!=3)||!peer_config_ok()||(wire_adaptive && peer_on())||port<1024||port>65535||timeout<1000||timeout>300000||!valid_hex(token,32)||!valid_hex(initial_digest,64)) return 10;
     if(!verify()) return 11;
-    if(!boot && (*(unsigned short*)(image+0xfa3302)!=0x9066||*(double*)(image+0x6adfc60)!=gate_tick_dt())) return 12;
-    void *table=*(void**)(image+TABLE_RVA);if(!table||(!boot && *(int*)((unsigned char*)table+0x130))) return 13;
+    if(!boot && (*(unsigned short*)(X4P(0xfa3302))!=0x9066||*(double*)(X4P(0x6adfc60))!=gate_tick_dt())) return 12;
+    void *table=*(void**)(X4P(TABLE_RVA));if(!table||(!boot && *(int*)((unsigned char*)table+0x130))) return 13;
     if(GetModuleHandleW(L"x4lan_hooks_64.dll")) return 14;
     HMODULE pin;if(!GetModuleHandleExW(GET_MODULE_HANDLE_EX_FLAG_FROM_ADDRESS|GET_MODULE_HANDLE_EX_FLAG_PIN,(LPCWSTR)(void*)start_gate,&pin)) return 15;
     if(boot && !install_dt()) return 27;
@@ -1566,8 +1592,8 @@ static int start_gate(unsigned slot,unsigned port,const char *token,unsigned tim
     if(setsockopt(connection,SOL_SOCKET,SO_RCVTIMEO,(const char*)&receive_timeout,sizeof(receive_timeout))) {finish(77);return 77;}
     if(connect(connection,(struct sockaddr*)&remote,sizeof(remote))) {finish(18);return 18;}
     thunk=make_thunk();if(!thunk) {finish(19);return 19;}
-    memcpy(&original_word,image+WORD_RVA,8);patched_word=original_word;
-    int32_t rel=(int32_t)(thunk-(image+CALL_RVA+5));memcpy((unsigned char*)&patched_word+3,&rel,4);
+    memcpy(&original_word,X4P(WORD_RVA),8);patched_word=original_word;
+    int32_t rel=(int32_t)(thunk-(X4P(CALL_RVA)+5));memcpy((unsigned char*)&patched_word+3,&rel,4);
     memset(&stats,0,sizeof(stats));stats.slot=slot;strcpy(secret,token);strcpy(digest,initial_digest);lookahead_reset();adapt_reset();
     strcpy(initial_state_digest,initial_digest);remote_port=port;
     ui_thread=GetCurrentThreadId();timeout_ms=timeout;stats.active=1;used=1;
@@ -1637,7 +1663,7 @@ static int lua_boot(lua_State *L) {
             if(!result && (boot_options&3072) && !ship_install((boot_options&2048)!=0)) {finish(33);result=33;}
             if(!result && (boot_options&24576) && !weapon_install((boot_options&16384)!=0)) {finish(37);result=37;}
             if(!result && (boot_options&4096)) {
-                if(!hash_ok(image+0xea1e80,0xb9f,"2db0c3a56629a30189d8112ee5e9dec726ddabec4805380cdb7e8a6ec4c2deff")) {finish(35);result=35;}
+                if(!hash_ok(X4P(0xea1e80),0xb9f,"2db0c3a56629a30189d8112ee5e9dec726ddabec4805380cdb7e8a6ec4c2deff")) {finish(35);result=35;}
                 else params_enabled=1;
             }
             if(!result && (boot_options&32768) && !params_install()) {finish(39);result=39;}
@@ -2569,11 +2595,11 @@ static int lua_region_camera_standins(lua_State *L) {
 static int lua_pilot_slots_registry(lua_State *L) {
     char out[PILOT_SLOTS*40+8];size_t at=0;out[0]=0;
     void *map=NULL;
-    if(!accept_ui() || !read_local(image+0x6cf1500u,&map,8) || !map) {p_lua_pushnil(L);return 1;}
+    if(!accept_ui() || !read_local(X4P(0x6cf1500u),&map,8) || !map) {p_lua_pushnil(L);return 1;}
     for(unsigned k=2;k<=PILOT_SLOTS && at<sizeof(out)-40;k++) {
         unsigned char *made=pslots[k].player;uint64_t id=0;
         if(!made || !read_local(made+8,&id,8)) continue;
-        void *got=id?((pilot_find_fn)(void *)(image+0xced70u))(map,id,4):NULL;
+        void *got=id?((pilot_find_fn)(void *)(X4P(0xced70u)))(map,id,4):NULL;
         at+=(size_t)snprintf(out+at,sizeof(out)-at,"%s%u:%llx:%d",at?",":"",k,(unsigned long long)id,got==(void *)made?1:got?2:0);
     }
     if(at) p_lua_pushlstring(L,out,at);else p_lua_pushlstring(L,"-",1);return 1;
@@ -3832,8 +3858,8 @@ static int lua_ai_wait_rng_row(lua_State *L) {
 static int lua_snapshot_fixture(lua_State *L) {
     size_t length=0;const char *text=p_lua_tolstring(L,1,&length);
     int pins=snapshot_configured || (image &&
-        hash_ok(image+0xced70,184,"3209f7be0616de6d0ecc20ce3cfd82fd16d0524c09635d86995210598b0a5f36") &&
-        hash_ok(image+0xefb10,5,"a8adead0a89e8bcc0f6079669194e35b31c483df478a1515e46c55a9cf74fb51"));
+        hash_ok(X4P(0xced70),184,"3209f7be0616de6d0ecc20ce3cfd82fd16d0524c09635d86995210598b0a5f36") &&
+        hash_ok(X4P(0xefb10),5,"a8adead0a89e8bcc0f6079669194e35b31c483df478a1515e46c55a9cf74fb51"));
     p_lua_pushnumber(L,pins && snapshot_manifest(text,length));return 1;
 }
 static int lua_snapshot_actor(lua_State *L) {
@@ -3877,8 +3903,8 @@ static int lua_ship_bind(lua_State *L) {
     size_t hl=0,rl=0;const char *h=p_lua_tolstring(L,1,&hl),*r=p_lua_tolstring(L,2,&rl);uint64_t handle,runtime;
     registry_stage="bind_guard";registry_identity_note[0]=0;
     if(!registry_enabled() || !creation_bind_arguments(h,hl,r,rl,&handle,&runtime)) return registry_refuse(L,"bind_guard");
-    unsigned actor=registry_find(handle);void *map=*(void**)(image+0x6cf1500);
-    if(!actor || !registry_bind(actor,runtime,(snapshot_find_fn)(image+0xced70),map)) return registry_refuse(L,"bind");
+    unsigned actor=registry_find(handle);void *map=*(void**)(X4P(0x6cf1500));
+    if(!actor || !registry_bind(actor,runtime,(snapshot_find_fn)(X4P(0xced70)),map)) return registry_refuse(L,"bind");
     registry_describe_identity(actor_components[actor-1],runtime);
     char evidence[2560];int n=snprintf(evidence,sizeof(evidence),
         "SHIP_BIND_IDENTITY_1 pinset=small_xl_v1 move_pin=7cc810/1503/a0346a6203409b640354b5bef3df9521b06d53da40fd23a1c701e562a863ec8b"
@@ -3893,7 +3919,7 @@ static int lua_ship_status(lua_State *L) {
     dynamic_ship *s=&dynamic_ships[actor-ACTOR_DYNAMIC_FIRST];unsigned identity=0;
     if(s->bound_tick) {
         void *object;unsigned char *slots;
-        identity=registry_native_ship(actor,actor_ids[actor-1],(snapshot_find_fn)(image+0xced70),*(void**)(image+0x6cf1500),&object,&slots) &&
+        identity=registry_native_ship(actor,actor_ids[actor-1],(snapshot_find_fn)(X4P(0xced70)),*(void**)(X4P(0x6cf1500)),&object,&slots) &&
             object==actor_components[actor-1] && s->prepared_tick && !s->late_updates;
         if(!identity) return registry_refuse(L,"lifetime");
     }
@@ -3908,8 +3934,8 @@ static int lua_ship_raw_motion(lua_State *L) {
     if(!registry_enabled() || registry_failures || !registry_handle(h,hl,&handle) ||
        !registry_runtime_text(r,rl,&runtime)) return registry_refuse(L,"raw_motion_guard");
     unsigned actor=registry_find(handle);void *map=NULL;char out[1536],detail[256];const char *why="map";
-    if(!actor || !read_local(image+0x6cf1500,&map,8) || !map ||
-       !registry_raw_motion(actor,runtime,(snapshot_find_fn)(image+0xced70),map,read_local,out,sizeof(out),detail,sizeof(detail),&why)) {
+    if(!actor || !read_local(X4P(0x6cf1500),&map,8) || !map ||
+       !registry_raw_motion(actor,runtime,(snapshot_find_fn)(X4P(0xced70)),map,read_local,out,sizeof(out),detail,sizeof(detail),&why)) {
         registry_stage=why;return registry_refuse(L,"raw_motion");
     }
     p_lua_pushlstring(L,out,strlen(out));p_lua_pushlstring(L,detail,strlen(detail));return 2;
@@ -4301,7 +4327,7 @@ static int hex_words(char *out,size_t capacity,const uint32_t *words,unsigned co
  * getter refreshes its cache. No raw pointers or instance IDs enter the output. */
 static int actor_unavailable(lua_State *L,const char *stage,const void *detail) {
     uintptr_t value=(uintptr_t)detail,base=(uintptr_t)image;
-    unsigned long long rva=value>=base && value-base<0x6fa9000 ? (unsigned long long)(value-base) : 0;
+    unsigned long long rva=value>=base && X4RB(base,value)<0x6fa9000 ? (unsigned long long)(X4RB(base,value)) : 0;
     char message[128];int n=snprintf(message,sizeof(message),"stage=%s detail_rva=%llx",stage,rva);
     p_lua_pushnil(L);p_lua_pushlstring(L,message,(size_t)n);return 2;
 }
@@ -4323,10 +4349,10 @@ static void *(*actor_find_override)(void *,uint64_t,unsigned); /* tests; NULL ru
 static int lua_actor(lua_State *L) {
     double number=p_lua_tonumber(L,1);
     if(!stats.active || GetCurrentThreadId()!=ui_thread || !isfinite(number) || number<1 || number>2199023255551.0 || floor(number)!=number ||
-       !hash_ok(image+0xced70,32,"de126e38d2532250fc386f851f355cdb4812bf6b4507ace0549728e27505f268")) {return actor_unavailable(L,"guard",NULL);}
+       !hash_ok(X4P(0xced70),32,"de126e38d2532250fc386f851f355cdb4812bf6b4507ace0549728e27505f268")) {return actor_unavailable(L,"guard",NULL);}
     typedef void *(*find_fn)(void *,uint64_t,unsigned);
-    void *map=*(void**)(image+0x6cf1500);
-    find_fn find=actor_find_override?actor_find_override:(find_fn)(image+0xced70);
+    void *map=*(void**)(X4P(0x6cf1500));
+    find_fn find=actor_find_override?actor_find_override:(find_fn)(X4P(0xced70));
     unsigned char *object=map?find(map,(uint64_t)number,4):NULL;
     unsigned char object_data[0x288],ctrl_data[0xc0];
     if(!sample_read(object,object_data,sizeof(object_data))) {return actor_unavailable(L,"object_read",NULL);}
@@ -4341,11 +4367,11 @@ static int lua_actor(lua_State *L) {
        (!dynamic_ships[(unsigned)actor-ACTOR_DYNAMIC_FIRST].prepared_tick ||
         actor_components[(unsigned)actor-1]!=object || actor_ids[(unsigned)actor-1]!=(uint64_t)number))
         return actor_unavailable(L,"dynamic_enrollment",NULL);
-    if(vtable==image+DOCK_CONTROLLER_VTABLE || vtable==image+UNDOCK_CONTROLLER_VTABLE) return lua_dock_actor(L,object,controller,actor);
+    if(vtable==X4P(DOCK_CONTROLLER_VTABLE) || vtable==X4P(UNDOCK_CONTROLLER_VTABLE)) return lua_dock_actor(L,object,controller,actor);
     /* A stock slot's PlayerController derives from NavigationController: the fields read below
      * (+0x30 banks, +0x40 Agent, +0xc0 refresh) are the same ones on the same Agent. */
     int slot_controller=pslot_vtable_is_copy((uintptr_t)vtable);
-    if(vtable!=image+0x2c51158 && !slot_controller) {return actor_unavailable(L,"controller_type",vtable);}
+    if(vtable!=X4P(0x2c51158) && !slot_controller) {return actor_unavailable(L,"controller_type",vtable);}
     unsigned char *slots;memcpy(&slots,ctrl_data+0x30,8);
     if(actor_number_is_ship(actor)) {
         actor_components[(unsigned)actor-1]=object;memcpy(&actor_ids[(unsigned)actor-1],object_data+8,8);
@@ -4353,16 +4379,16 @@ static int lua_actor(lua_State *L) {
         if(agent_installed && slots) agent_samples[(unsigned)actor-1].agent=slots-0xad0;
         if(params_enabled && !params_done[(unsigned)actor-1]) {
             unsigned char *parameters;memcpy(&parameters,ctrl_data+0x40,8);
-            unsigned write_index=*(unsigned*)(image+0x2f4b6f4);
+            unsigned write_index=*(unsigned*)(X4P(0x2f4b6f4));
             if(!slots || parameters!=slots-0xad0 || write_index>1 || !agent_identity((unsigned)actor-1,parameters) ||
-               !params_once((params_fn)(image+0xea1e80),(unsigned)actor,controller,parameters+write_index*0x1a0)) {
+               !params_once((params_fn)(X4P(0xea1e80)),(unsigned)actor,controller,parameters+write_index*0x1a0)) {
                 finish(36);return actor_unavailable(L,"parameter_initialization",NULL);
             }
         }
     }
     int registered=0;
     if(flight_installed && actor_number_is_ship(actor)) registered=flight_register((unsigned)actor,slots);
-    unsigned index=*(unsigned*)(image+0x38f4ee4);
+    unsigned index=*(unsigned*)(X4P(0x38f4ee4));
     if(index>1) {return actor_unavailable(L,"state_index",NULL);}
     uint32_t state[2][24],cache[16];double hull;unsigned attention;
     for(unsigned i=0;i<2;i++) if(!sample_read(slots+i*0x1a0,state[i],sizeof(state[i]))) {return actor_unavailable(L,"state_read",NULL);}
@@ -4402,11 +4428,11 @@ static int lua_actor(lua_State *L) {
             if(!slots || !sample_read(slots-0xad0+0xf10,&model,8)) {return actor_unavailable(L,"steering_model_read",NULL);}
             if(!model) n+=snprintf(out+n,sizeof(out)-(size_t)n,";steering=none:%llu",(unsigned long long)generation);
             else if(sample_read(model,&model_vtable,8)) {
-                if(model_vtable==image+0x2c4f480) n+=snprintf(out+n,sizeof(out)-(size_t)n,";steering=spline:%llu",(unsigned long long)generation);
+                if(model_vtable==X4P(0x2c4f480)) n+=snprintf(out+n,sizeof(out)-(size_t)n,";steering=spline:%llu",(unsigned long long)generation);
                 /* U::Path::LinearFlightControlModel: an NPC switches to it in some flight states (reg-tour17b: battle actor 1 at 2467). */
-                else if(model_vtable==image+0x2c4f610) n+=snprintf(out+n,sizeof(out)-(size_t)n,";steering=linear:%llu",(unsigned long long)generation);
-                else if(slot_controller) n+=snprintf(out+n,sizeof(out)-(size_t)n,";steering=slot:%llu:%llx",(unsigned long long)generation,(unsigned long long)((unsigned char*)model_vtable-image));
-                else n+=snprintf(out+n,sizeof(out)-(size_t)n,";steering=unsupported:%llx",(unsigned long long)((unsigned char*)model_vtable-image));
+                else if(model_vtable==X4P(0x2c4f610)) n+=snprintf(out+n,sizeof(out)-(size_t)n,";steering=linear:%llu",(unsigned long long)generation);
+                else if(slot_controller) n+=snprintf(out+n,sizeof(out)-(size_t)n,";steering=slot:%llu:%llx",(unsigned long long)generation,(unsigned long long)(X4R((unsigned char*)model_vtable)));
+                else n+=snprintf(out+n,sizeof(out)-(size_t)n,";steering=unsupported:%llx",(unsigned long long)(X4R((unsigned char*)model_vtable)));
             }
             else {return actor_unavailable(L,"steering_type_read",NULL);}
         }
@@ -4415,7 +4441,7 @@ static int lua_actor(lua_State *L) {
         void *model,*model_vtable;uint32_t values[4];
         if(!slots || !sample_read(slots-0xad0+0xf10,&model,8)) {return actor_unavailable(L,"spline_model_read",NULL);}
         if(model && !sample_read(model,&model_vtable,8)) {return actor_unavailable(L,"spline_type_read",NULL);}
-        if(model && model_vtable==image+SPLINE_ENTRY-0x70) {
+        if(model && model_vtable==X4P(SPLINE_ENTRY)-0x70) {
             if(!spline_state(model,slots-0xad0,values)) {return actor_unavailable(L,"spline_state",model_vtable);}
             n+=snprintf(out+n,sizeof(out)-(size_t)n,";spline_state=%08x%08x%08x%08x",values[0],values[1],values[2],values[3]);
         } else n+=snprintf(out+n,sizeof(out)-(size_t)n,";spline_state=none");
@@ -4430,12 +4456,12 @@ static int lua_actor(lua_State *L) {
             n+=snprintf(out+n,sizeof(out)-(size_t)n,";stamp%u=%016llx",j,(unsigned long long)stamp);
         }
         unsigned char *role,*posts,*pilot,*controlled,skill_byte;uint64_t role_index;void *controlled_ship,*pilot_vtable;
-        if(sample_read(image+0x38f4d00,&role,8) && sample_read(role+0x1b0,&role_index,8) && role_index<64 &&
+        if(sample_read(X4P(0x38f4d00),&role,8) && sample_read(role+0x1b0,&role_index,8) && role_index<64 &&
            sample_read(object+0x418,&posts,8) && sample_read(posts+role_index*16+8,&pilot,8) &&
            sample_read(pilot+0x308,&controlled,8) && sample_read(controlled+role_index*8,&controlled_ship,8) && controlled_ship==object &&
            sample_read(pilot+0x3d6,&skill_byte,1) && sample_read(pilot,&pilot_vtable,8)) {
             n+=snprintf(out+n,sizeof(out)-(size_t)n,";pilot_piloting=%u;pilot_packed=%02x;pilot_vtable=%llx",skill_byte>>4,skill_byte,
-                (unsigned long long)((unsigned char*)pilot_vtable-image));
+                (unsigned long long)(X4R((unsigned char*)pilot_vtable)));
         }
     }
     /* Diagnostic only: the remaining state contains references, flags and
@@ -4520,7 +4546,7 @@ static int lua_nav_probes(lua_State *L) {
     uint32_t ranges[18],banks[2][72];unsigned index=0;
     if(!stats.active || GetCurrentThreadId()!=ui_thread || !actor_number_is_ship(actor) || !(object=actor_components[(unsigned)actor-1]) ||
        !read_local(object+8,&id,8) || id!=actor_ids[(unsigned)actor-1] || !read_local(object+0x200,&controller,8) || !controller ||
-       !read_local(controller+0x40,&agent,8) || !agent || !read_local(image+0x38f4ee4,&index,4) ||
+       !read_local(controller+0x40,&agent,8) || !agent || !read_local(X4P(0x38f4ee4),&index,4) ||
        !read_local(agent+0x6e0,ranges,sizeof(ranges)) || !read_local(agent+0x730,banks,sizeof(banks))) {p_lua_pushnil(L);return 1;}
     char out[2048];int n=snprintf(out,sizeof(out),"tick=%llu read=%u ranges=",(unsigned long long)stats.issued,index);
     for(unsigned i=0;i<18;i++) n+=snprintf(out+n,sizeof(out)-(size_t)n,"%08x",ranges[i]);
@@ -4565,10 +4591,10 @@ static int lua_register_weapon(lua_State *L) {
     if(stats.active && weapon_installed && GetCurrentThreadId()==ui_thread && isfinite(number) && number>=1 &&
        number<=2199023255551.0 && floor(number)==number && actor_number_is_ship(actor) &&
        slot>=1 && slot<=WEAPON_SLOTS && floor(slot)==slot &&
-       hash_ok(image+0xced70,32,"de126e38d2532250fc386f851f355cdb4812bf6b4507ace0549728e27505f268")) {
+       hash_ok(X4P(0xced70),32,"de126e38d2532250fc386f851f355cdb4812bf6b4507ace0549728e27505f268")) {
         typedef void *(*find_fn)(void *,uint64_t,unsigned);
-        void *map=*(void**)(image+0x6cf1500);
-        void *object=map?((find_fn)(image+0xced70))(map,(uint64_t)number,4):NULL;
+        void *map=*(void**)(X4P(0x6cf1500));
+        void *object=map?((find_fn)(X4P(0xced70)))(map,(uint64_t)number,4):NULL;
         ok=weapon_register(object,(uint64_t)number,(unsigned)actor,(unsigned)slot);
     }
     p_lua_pushnumber(L,ok);return 1;
@@ -4669,7 +4695,7 @@ static int lua_register_dock_collider(lua_State *L) {
        isfinite(anchor) && anchor>=1 && anchor<=2199023255551.0 && floor(anchor)==anchor &&
        isfinite(object) && object>=1 && object<=2199023255551.0 && floor(object)==object) {
         typedef void *(*find_fn)(void *,uint64_t,unsigned);
-        void *map=*(void**)(image+0x6cf1500);find_fn find=(find_fn)(image+0xced70);
+        void *map=*(void**)(X4P(0x6cf1500));find_fn find=(find_fn)(X4P(0xced70));
         if(map) ok=shape_bind_dock((unsigned)slot,find(map,(uint64_t)anchor,4),find(map,(uint64_t)object,4));
     }
     p_lua_pushnumber(L,ok);return 1;
@@ -4835,6 +4861,8 @@ static int lua_world_watch(lua_State *L) {
 #include "lockstep_pilot_predict_lua.h"
 #include "lockstep_own_predict_hud.h"
 #include "lockstep_own_throttle.h"   /* the own ship's throttle, boost and travel drive at once (native_gate_own_throttle) */
+#include "lockstep_render_stats.h"     /* gate.render_stats: X4's render and effect counters, read only (tools/dev/render_parity.py) */
+#include "lockstep_sound_census.h"     /* gate.sound_census: X4's playing voices and their gains, read only (render_parity's rp_sound) */
 #include "lockstep_player_colours.h"   /* every other player in its own colour: HUD brackets, radar, map (native_gate_player_colours) */
 #include "lockstep_hud_boxes.h"   /* the HUD's boxes moved to every drawn frame's projections (native_gate_hud_boxes) */
 #include "lockstep_pilot_aim.h"         /* gun aim per player: each slot's manual aim on its leased guns (native_gate_pilot_aim) */
@@ -4967,7 +4995,7 @@ static int lua_world_capture_spread(lua_State *L) {
     if(!accept_ui() || !stats.active || !boot_mode || boot_phase!=3 || !world_identity_installed ||
        !isfinite(tick) || tick<2 || tick!=(double)stats.issued || !isfinite(first) || floor(first)!=first || !isfinite(publish) ||
        floor(publish)!=publish || (finish!=0 && finish!=1) || (schema!=1 && schema!=2) ||
-       !world_spread_step((uint64_t)tick,(uint64_t)first,(uint64_t)publish,finish==1,(unsigned)schema,(world_hash_find_fn)(image+0xced70),&published)) {
+       !world_spread_step((uint64_t)tick,(uint64_t)first,(uint64_t)publish,finish==1,(unsigned)schema,(world_hash_find_fn)(X4P(0xced70)),&published)) {
         char error[128];snprintf(error,sizeof(error),"saved=%016llx stage=%s",(unsigned long long)world_hash_failure_id,world_hash_stage);
         ++world_hash_failures;p_lua_pushnil(L);p_lua_pushlstring(L,error,strlen(error));return 2;
     }
@@ -5175,7 +5203,7 @@ static int lua_death_all(lua_State *L) {p_lua_pushnumber(L,accept_ui() && death_
  * jobs, 0x38f4eb4), as Component::GetWorldTransform 0x3dde10 chooses them (diagnostic, read-only). */
 static int lua_view_slots(lua_State *L) {
     char out[64];uint32_t cur=0,pub=0;int n=0;
-    if(accept_ui() && read_local(image+0x38f4ee0u,&cur,4) && read_local(image+0x38f4eb4u,&pub,4)) n=snprintf(out,sizeof(out),"cur=%u pub=%u",cur,pub);
+    if(accept_ui() && read_local(X4P(0x38f4ee0u),&cur,4) && read_local(X4P(0x38f4eb4u),&pub,4)) n=snprintf(out,sizeof(out),"cur=%u pub=%u",cur,pub);
     if(n>0) p_lua_pushlstring(L,out,(size_t)n);else p_lua_pushnil(L);return 1;
 }
 static int lua_wreck_clock(lua_State *L) {
@@ -5615,6 +5643,7 @@ static int lua_attention(lua_State *L) {
 #include "lockstep_rotation_win_lua.h"
 __declspec(dllexport) int luaopen_x4lan_gate(lua_State *L) {
     HMODULE runtime=GetModuleHandleW(L"lua51_64.dll");if(!runtime) return 0;
+    x4_select_running();
 #define RESOLVE(name) p_##name=(void*)GetProcAddress(runtime,#name);if(!p_##name) return 0
     RESOLVE(lua_tonumber);RESOLVE(lua_tolstring);RESOLVE(lua_pushnumber);RESOLVE(lua_pushnil);RESOLVE(lua_pushlstring);
     RESOLVE(lua_createtable);RESOLVE(lua_setfield);RESOLVE(lua_pushcclosure);
@@ -5623,11 +5652,11 @@ __declspec(dllexport) int luaopen_x4lan_gate(lua_State *L) {
     p_lua_touserdata=(void*)GetProcAddress(runtime,"lua_touserdata");
     p_lua_createtable(L,0,4);
 #define METHOD(name) p_lua_pushcclosure(L,lua_##name,0);p_lua_setfield(L,-2,#name)
-    METHOD(sha256);
+    METHOD(sha256);METHOD(x4_build);
     METHOD(start);METHOD(report);METHOD(poll);METHOD(ui_key);METHOD(ui_key_map);METHOD(stop);METHOD(actor);METHOD(boot);METHOD(load_requested);METHOD(frame_timing);METHOD(qpc_us);METHOD(timer_resolution);METHOD(timer_resolution_status);METHOD(full_speed);METHOD(boot_rng_anchor);METHOD(boot_rng_anchor_status);METHOD(path_determinism);METHOD(path_determinism_status);METHOD(travel_determinism);METHOD(travel_determinism_status);METHOD(path_parallel);METHOD(path_parallel_status);METHOD(gravidar_overlap);METHOD(gravidar_overlap_status);METHOD(ai_schedule);METHOD(ai_schedule_status);METHOD(ai_schedule_fallbacks);METHOD(thread_rng);METHOD(event_order);METHOD(event_order_status);METHOD(event_rows);METHOD(event_order_row);METHOD(script_rng);METHOD(script_rng_status);METHOD(script_rng_row);METHOD(md_timed_rng);METHOD(md_timed_rng_status);METHOD(boot_hold);METHOD(boot_hold_status);METHOD(md_resume_rng);METHOD(md_resume_rng_status);METHOD(md_resume_rng_row);METHOD(ai_wait_rng);METHOD(ai_wait_rng_status);METHOD(ai_wait_rng_row);METHOD(gravidar_key);METHOD(gravidar_time);METHOD(gravidar_key_status);METHOD(gravidar_watch);METHOD(gravidar_watch_row);METHOD(gravidar_watch_set);METHOD(gravidar_watch_status);METHOD(gravidar_posts);METHOD(gravidar_posts_probe);METHOD(gravidar_posts_status);METHOD(gravidar_post_row);METHOD(gravidar_wide);METHOD(gravidar_wide_status);METHOD(job_rng);METHOD(job_rng_status);METHOD(job_rng_row);METHOD(flight);METHOD(avoidance);METHOD(ai);METHOD(agent);METHOD(ship);METHOD(travel_snapshot);METHOD(travel_snapshot_status);METHOD(event_rng);METHOD(event_rng_status);METHOD(event_rng_row);
     METHOD(render_rng_split);METHOD(render_rng_split_status);METHOD(camera_perturb);METHOD(camera_perturb_status);
     METHOD(bullet_cadence);METHOD(bullet_cadence_status);METHOD(speak_timer);METHOD(speak_timer_status);METHOD(speech_local);METHOD(speech_local_frame);METHOD(speech_local_status);METHOD(speech_local_rows);METHOD(speech_clock);METHOD(speech_clock_status);METHOD(world_hash_shields);METHOD(world_hash_shields_status);METHOD(nav_cadence);METHOD(nav_cadence_status);METHOD(nav_cadence_row);METHOD(nav_cadence_watch);METHOD(nav_probe_init);METHOD(draw_watch_add);METHOD(draw_watch_frame);METHOD(draw_watch_frame_end);METHOD(draw_watch);METHOD(draw_watch_status);METHOD(draw_watch_row);METHOD(nav_params_init);METHOD(nav_player);METHOD(nav_player_status);METHOD(command_order);METHOD(command_order_status);METHOD(command_order_row);METHOD(attention_all);METHOD(attention_all_status);METHOD(command_order_rows);METHOD(ship_sound_rng);METHOD(ship_sound_rng_status);METHOD(draw_watch_stray);METHOD(player_timer);METHOD(player_timer_status);METHOD(hazard_check);METHOD(hazard_check_status);METHOD(warp_rng);METHOD(warp_rng_status);METHOD(warp_rng_row);METHOD(island_order);METHOD(island_order_status);METHOD(solver_init);METHOD(solver_init_status);METHOD(solver_init_row);METHOD(solver_init_site);METHOD(contact_orient);METHOD(contact_orient_status);METHOD(constraint_diag);METHOD(constraint);METHOD(constraint_clear);METHOD(constraint_status);METHOD(fit_rows);METHOD(fit_row);METHOD(fit_status);METHOD(bank_watch);METHOD(bank_watch_row);METHOD(bank_watch_status);METHOD(body_watch);METHOD(body_watch_row);METHOD(body_watch_status);METHOD(transition_rows);METHOD(transition_rows_status);METHOD(transition_row);METHOD(tempzone_order);METHOD(tempzone_live);METHOD(tempzone_order_status);METHOD(tempzone_order_row);METHOD(unwind_status);METHOD(unwind_row);METHOD(unwind_compare);METHOD(unwind_audit);METHOD(unwind_audit_row);
-    METHOD(view_points);METHOD(view_points_frame);METHOD(view_points_status);METHOD(view_points_rows);METHOD(view_points_row);METHOD(view_points_triggers);METHOD(view_cameras);METHOD(view_cameras_animated);METHOD(view_cameras_status);METHOD(scan_long);METHOD(scan_long_status);METHOD(scan_mode);METHOD(scan_mode_status);METHOD(scan_start);METHOD(scan_diag);METHOD(scan_trace);METHOD(view_points_ui);METHOD(view_points_source);METHOD(region_camera);METHOD(region_camera_frame);METHOD(region_camera_uncovered);METHOD(region_camera_standins);METHOD(view_points_max);METHOD(pilot_slots_registry);METHOD(missions_per_player);METHOD(mpp_claim);METHOD(mpp_scope);METHOD(mpp_unscope);METHOD(mpp_status);METHOD(mpp_sched);METHOD(mpp_owner);METHOD(mpp_generate);METHOD(mpp_story);METHOD(mpp_first);METHOD(md_presentation);METHOD(md_presentation_status);METHOD(md_media);METHOD(area_jobs);METHOD(area_jobs_status);METHOD(shared_listeners);METHOD(md_media_frame);METHOD(md_media_status);METHOD(md_media_answer);METHOD(md_media_question);METHOD(md_menu_state);METHOD(md_menu_state_status);METHOD(mpp_state);METHOD(mpp_restore);METHOD(mpp_active_set);METHOD(conversation_owner);METHOD(conversation_owner_frame);METHOD(conversation_owner_take);METHOD(conversation_owner_may);METHOD(conversation_owner_status);METHOD(conversation_owner_state);METHOD(conversation_owner_restore);METHOD(mpp_ai_frames);METHOD(mpp_notices);METHOD(mpp_notice_rows);METHOD(region_camera_status);METHOD(region_camera_effect_row);METHOD(region_camera_policy_rows);METHOD(region_camera_policy_row);METHOD(region_camera_highway_rows);METHOD(region_camera_highway_row);METHOD(weapon_fire_rng);METHOD(weapon_fire_rng_status);METHOD(motion_watch);METHOD(motion_watch_zone);METHOD(motion_watch_zone_xs);METHOD(motion_watch_digest);METHOD(motion_watch_doors);METHOD(motion_watch_door_row);METHOD(motion_watch_splines);METHOD(motion_watch_spline_every);METHOD(motion_watch_spline_row);METHOD(spline_join_all);METHOD(motion_watch_frame);METHOD(motion_watch_row);METHOD(motion_watch_status);METHOD(motion_watch_orders);METHOD(motion_watch_order_row);METHOD(motion_watch_target_row);METHOD(motion_watch_event_row);METHOD(motion_watch_refresh_row);METHOD(wreck_watch);METHOD(wreck_watch_frame);METHOD(wreck_watch_row);METHOD(wreck_watch_write_row);METHOD(wreck_watch_status);METHOD(engine_refresh_rng);METHOD(engine_refresh_rng_status);METHOD(build_rng);METHOD(highway_players);METHOD(highway_players_status);METHOD(pilot_travel);METHOD(pilot_travel_status);METHOD(ship_bodies);METHOD(ship_bodies_status);METHOD(turret_assist);METHOD(turret_assist_status);METHOD(build_rng_status);METHOD(ui_cargo);METHOD(ui_cargo_status);METHOD(ui_cargo_row);METHOD(supply_rows);METHOD(supply_rows_status);METHOD(supply_row);METHOD(ui_lazy);METHOD(ui_lazy_status);METHOD(ui_lazy_row);METHOD(portable_math);METHOD(portable_math_status);METHOD(safe_pos_order);METHOD(safe_pos_order_status);METHOD(safe_pos_dump);METHOD(nav_refresh_watch);METHOD(nav_refresh_watch_owner);METHOD(nav_refresh_watch_window);METHOD(impulse_diag);METHOD(impulse_status);METHOD(impulse);METHOD(ik_joints);METHOD(object_words);METHOD(weapon_check);METHOD(nav_refresh_watch_status);METHOD(spline_calc_watch);METHOD(spline_calc_watch_status);METHOD(spline_phase);METHOD(route_queue_watch);METHOD(nav_search);METHOD(nav_search_watch);METHOD(nav_search_status);METHOD(spline_calc_delay);METHOD(exact_reciprocal);METHOD(exact_reciprocal_status);METHOD(fp_env);METHOD(fp_env_status);METHOD(decimal);METHOD(decimal_status);METHOD(supply_wants);METHOD(supply_wants_status);METHOD(supply_wants_row);METHOD(macro_arena);METHOD(macro_arena_status);METHOD(macro_arena_row);METHOD(pick_order);METHOD(pick_order_status);METHOD(pick_order_row);METHOD(order_canon);METHOD(order_canon_status);METHOD(order_canon_row);METHOD(address_order);METHOD(address_order_status);METHOD(address_order_row);METHOD(loadout_order);METHOD(loadout_order_status);METHOD(loadout_order_row);METHOD(step_trace);METHOD(step_trace_arm);METHOD(step_trace_status);METHOD(step_trace_row);METHOD(step_chain);METHOD(fp_redirect);METHOD(fp_redirect_watch);METHOD(fp_redirect_status);METHOD(fp_redirect_row);METHOD(coverage);METHOD(coverage_frame);METHOD(coverage_status);METHOD(coverage_row);METHOD(runtime_ids);METHOD(runtime_ids_local);METHOD(runtime_ids_probe);METHOD(runtime_ids_status);METHOD(runtime_ids_word);METHOD(runtime_ids_map_row);METHOD(runtime_ids_caller_row);METHOD(runtime_ids_rows);METHOD(runtime_ids_row);METHOD(runtime_ids_removes);METHOD(runtime_ids_remove_row);METHOD(death_all);METHOD(death_all_status);METHOD(death_all_row);METHOD(wreck_clock);METHOD(wreck_clock_row);METHOD(view_slots);METHOD(guidance_local);METHOD(guidance_local_status);METHOD(view_points_mask);METHOD(view_phantoms);METHOD(view_phantom_route);METHOD(hybrid);METHOD(hybrid_frame);METHOD(hybrid_proposal);METHOD(hybrid_apply);METHOD(hybrid_census);METHOD(hybrid_private);METHOD(hybrid_inside);METHOD(hybrid_status);METHOD(sample_profile);METHOD(sample_profile_status);METHOD(sample_profile_row);METHOD(sample_spike_ms);METHOD(sample_spike);METHOD(path_join_row);METHOD(fp_redirect_solver);METHOD(fp_redirect_drones);METHOD(fp_attack);METHOD(fp_attack_watch);METHOD(fp_attack_status);METHOD(fp_attack_row);METHOD(runtime_ids_ui_elements);METHOD(runtime_ids_ui_elements_status);METHOD(nav_probes);METHOD(swarm_seed);METHOD(swarm_seed_status);METHOD(zone_pending);METHOD(zone_pending_status);METHOD(anim_listeners);METHOD(anim_listeners_status);METHOD(anim_listeners_row);METHOD(anim_watch);METHOD(anim_watch_row);METHOD(undock_screen);METHOD(undock_screen_status);METHOD(company_accounts);METHOD(company_accounts_status);METHOD(faction_present);METHOD(faction_discover);METHOD(faction_present_status);METHOD(faction_present_open);METHOD(escort_present);METHOD(escort_present_set);METHOD(escort_present_status);METHOD(player_colours);METHOD(player_colours_set);METHOD(player_colours_status);METHOD(hud_boxes);METHOD(hud_boxes_status);METHOD(md_fullscreen);METHOD(md_fullscreen_status);METHOD(cover_slots);METHOD(cover_slots_status);METHOD(cover_slots_look);METHOD(hud_weapons);METHOD(hud_weapons_status);METHOD(anim_clock);METHOD(anim_clock_present);METHOD(anim_clock_status);METHOD(anim_clock_hold_row);METHOD(anim_clock_def_row);
+    METHOD(view_points);METHOD(view_points_frame);METHOD(view_points_status);METHOD(view_points_rows);METHOD(view_points_row);METHOD(view_points_triggers);METHOD(view_cameras);METHOD(view_cameras_animated);METHOD(view_cameras_status);METHOD(scan_long);METHOD(scan_long_status);METHOD(scan_mode);METHOD(scan_mode_status);METHOD(scan_start);METHOD(scan_diag);METHOD(scan_trace);METHOD(view_points_ui);METHOD(view_points_source);METHOD(region_camera);METHOD(region_camera_frame);METHOD(region_camera_uncovered);METHOD(region_camera_standins);METHOD(view_points_max);METHOD(pilot_slots_registry);METHOD(missions_per_player);METHOD(mpp_claim);METHOD(mpp_scope);METHOD(mpp_unscope);METHOD(mpp_status);METHOD(mpp_sched);METHOD(mpp_owner);METHOD(mpp_generate);METHOD(mpp_story);METHOD(mpp_first);METHOD(md_presentation);METHOD(md_presentation_status);METHOD(md_media);METHOD(area_jobs);METHOD(area_jobs_status);METHOD(shared_listeners);METHOD(md_media_frame);METHOD(md_media_status);METHOD(md_media_answer);METHOD(md_media_question);METHOD(md_menu_state);METHOD(md_menu_state_status);METHOD(mpp_state);METHOD(mpp_restore);METHOD(mpp_active_set);METHOD(conversation_owner);METHOD(conversation_owner_frame);METHOD(conversation_owner_take);METHOD(conversation_owner_may);METHOD(conversation_owner_status);METHOD(conversation_owner_state);METHOD(conversation_owner_restore);METHOD(mpp_ai_frames);METHOD(mpp_notices);METHOD(mpp_notice_rows);METHOD(region_camera_status);METHOD(region_camera_effect_row);METHOD(region_camera_policy_rows);METHOD(region_camera_policy_row);METHOD(region_camera_highway_rows);METHOD(region_camera_highway_row);METHOD(weapon_fire_rng);METHOD(weapon_fire_rng_status);METHOD(motion_watch);METHOD(motion_watch_zone);METHOD(motion_watch_zone_xs);METHOD(motion_watch_digest);METHOD(motion_watch_doors);METHOD(motion_watch_door_row);METHOD(motion_watch_splines);METHOD(motion_watch_spline_every);METHOD(motion_watch_spline_row);METHOD(spline_join_all);METHOD(motion_watch_frame);METHOD(motion_watch_row);METHOD(motion_watch_status);METHOD(motion_watch_orders);METHOD(motion_watch_order_row);METHOD(motion_watch_target_row);METHOD(motion_watch_event_row);METHOD(motion_watch_refresh_row);METHOD(wreck_watch);METHOD(wreck_watch_frame);METHOD(wreck_watch_row);METHOD(wreck_watch_write_row);METHOD(wreck_watch_status);METHOD(engine_refresh_rng);METHOD(engine_refresh_rng_status);METHOD(build_rng);METHOD(highway_players);METHOD(highway_players_status);METHOD(pilot_travel);METHOD(pilot_travel_status);METHOD(ship_bodies);METHOD(ship_bodies_status);METHOD(turret_assist);METHOD(turret_assist_status);METHOD(build_rng_status);METHOD(ui_cargo);METHOD(ui_cargo_status);METHOD(ui_cargo_row);METHOD(supply_rows);METHOD(supply_rows_status);METHOD(supply_row);METHOD(ui_lazy);METHOD(ui_lazy_status);METHOD(ui_lazy_row);METHOD(portable_math);METHOD(portable_math_status);METHOD(safe_pos_order);METHOD(safe_pos_order_status);METHOD(safe_pos_dump);METHOD(nav_refresh_watch);METHOD(nav_refresh_watch_owner);METHOD(nav_refresh_watch_window);METHOD(impulse_diag);METHOD(impulse_status);METHOD(impulse);METHOD(ik_joints);METHOD(object_words);METHOD(weapon_check);METHOD(nav_refresh_watch_status);METHOD(spline_calc_watch);METHOD(spline_calc_watch_status);METHOD(spline_phase);METHOD(route_queue_watch);METHOD(nav_search);METHOD(nav_search_watch);METHOD(nav_search_status);METHOD(spline_calc_delay);METHOD(exact_reciprocal);METHOD(exact_reciprocal_status);METHOD(fp_env);METHOD(fp_env_status);METHOD(decimal);METHOD(decimal_status);METHOD(supply_wants);METHOD(supply_wants_status);METHOD(supply_wants_row);METHOD(macro_arena);METHOD(macro_arena_status);METHOD(macro_arena_row);METHOD(pick_order);METHOD(pick_order_status);METHOD(pick_order_row);METHOD(order_canon);METHOD(order_canon_status);METHOD(order_canon_row);METHOD(address_order);METHOD(address_order_status);METHOD(address_order_row);METHOD(loadout_order);METHOD(loadout_order_status);METHOD(loadout_order_row);METHOD(step_trace);METHOD(step_trace_arm);METHOD(step_trace_status);METHOD(step_trace_row);METHOD(step_chain);METHOD(fp_redirect);METHOD(fp_redirect_watch);METHOD(fp_redirect_status);METHOD(fp_redirect_row);METHOD(coverage);METHOD(coverage_frame);METHOD(coverage_status);METHOD(coverage_row);METHOD(runtime_ids);METHOD(runtime_ids_local);METHOD(runtime_ids_probe);METHOD(runtime_ids_status);METHOD(runtime_ids_word);METHOD(runtime_ids_map_row);METHOD(runtime_ids_caller_row);METHOD(runtime_ids_rows);METHOD(runtime_ids_row);METHOD(runtime_ids_removes);METHOD(runtime_ids_remove_row);METHOD(death_all);METHOD(death_all_status);METHOD(death_all_row);METHOD(wreck_clock);METHOD(wreck_clock_row);METHOD(view_slots);METHOD(guidance_local);METHOD(guidance_local_status);METHOD(view_points_mask);METHOD(view_phantoms);METHOD(view_phantom_route);METHOD(hybrid);METHOD(hybrid_frame);METHOD(hybrid_proposal);METHOD(hybrid_apply);METHOD(hybrid_census);METHOD(hybrid_private);METHOD(hybrid_inside);METHOD(hybrid_status);METHOD(sample_profile);METHOD(sample_profile_status);METHOD(sample_profile_row);METHOD(sample_spike_ms);METHOD(sample_spike);METHOD(path_join_row);METHOD(fp_redirect_solver);METHOD(fp_redirect_drones);METHOD(fp_attack);METHOD(fp_attack_watch);METHOD(fp_attack_status);METHOD(fp_attack_row);METHOD(runtime_ids_ui_elements);METHOD(runtime_ids_ui_elements_status);METHOD(nav_probes);METHOD(swarm_seed);METHOD(swarm_seed_status);METHOD(zone_pending);METHOD(zone_pending_status);METHOD(anim_listeners);METHOD(anim_listeners_status);METHOD(anim_listeners_row);METHOD(anim_watch);METHOD(anim_watch_row);METHOD(undock_screen);METHOD(undock_screen_status);METHOD(company_accounts);METHOD(company_accounts_status);METHOD(faction_present);METHOD(faction_discover);METHOD(faction_present_status);METHOD(faction_present_open);METHOD(escort_present);METHOD(escort_present_set);METHOD(escort_present_status);METHOD(player_colours);METHOD(player_colours_set);METHOD(player_colours_status);METHOD(render_stats);METHOD(sound_census);METHOD(hud_boxes);METHOD(hud_boxes_status);METHOD(md_fullscreen);METHOD(md_fullscreen_status);METHOD(cover_slots);METHOD(cover_slots_status);METHOD(cover_slots_look);METHOD(hud_weapons);METHOD(hud_weapons_status);METHOD(anim_clock);METHOD(anim_clock_present);METHOD(anim_clock_status);METHOD(anim_clock_hold_row);METHOD(anim_clock_def_row);
     METHOD(physics_trace);METHOD(physics_trace_status);METHOD(physics_trace_row);METHOD(body_order);METHOD(body_order_status);METHOD(body_order_row);METHOD(physics_trace_children);METHOD(physics_trace_saved);METHOD(physics_trace_from);
     METHOD(shape_order);METHOD(shape_order_status);METHOD(shape_order_row);
     METHOD(character_play);METHOD(character_play_status);METHOD(character_play_row);METHOD(character_keep);
@@ -5694,7 +5723,7 @@ __declspec(dllexport) int luaopen_x4lan_gate(lua_State *L) {
     METHOD(player_request_enable);METHOD(player_request_event);METHOD(player_request_scope);
     METHOD(player_fire_enable);METHOD(player_trigger);METHOD(player_target);METHOD(player_fire_state);METHOD(player_fire_event);METHOD(player_trigger_cleanup);
     METHOD(player_launch_enable);METHOD(player_launch_event);
-    METHOD(pilot_inputs);METHOD(pilot_inputs_status);METHOD(pilot_why);METHOD(pilot_absent);METHOD(pilot_handover);METHOD(pilot_seat_live_pose);METHOD(pilot_present_walk_hud);METHOD(pilot_present_walk_camera);METHOD(pilot_present_hud_zone);METHOD(pilot_present_transit);METHOD(pilot_present_sound);METHOD(sound_source);METHOD(sound_play_scope);METHOD(ship_sound_context);METHOD(computer_forward);METHOD(player_sound_status);METHOD(pilot_slots_post);METHOD(pilot_slots_room_attention);METHOD(pilot_first_stores);METHOD(pilot_abort);METHOD(pilot_absent_state);METHOD(pilot_slots_max);METHOD(pilot_absent_restore);METHOD(pilot_join_park_at);METHOD(pilot_players_state);METHOD(pilot_join_state);METHOD(pilot_join_in_window);METHOD(pilot_join_slotk_quats);METHOD(pilot_join_slotk_words);METHOD(pilot_dump);METHOD(join_passes_admit);METHOD(join_passes_status);METHOD(join_specdrop);METHOD(join_specdrop_status);METHOD(join_pctl);METHOD(join_pctl_state);METHOD(join_pctl_status);METHOD(pilot_join_status);METHOD(pilot_inputs_frame);METHOD(pilot_capture);METHOD(pilot_apply);METHOD(pilot_pending);METHOD(pilot_present_seat_camera);
+    METHOD(pilot_inputs);METHOD(pilot_inputs_status);METHOD(pilot_why);METHOD(pilot_absent);METHOD(pilot_handover);METHOD(pilot_seat_live_pose);METHOD(pilot_present_walk_hud);METHOD(pilot_present_walk_camera);METHOD(pilot_present_hud_zone);METHOD(pilot_present_transit);METHOD(pilot_present_sound);METHOD(sound_source);METHOD(sound_play_scope);METHOD(ship_sound_context);METHOD(ship_sound_open);METHOD(computer_forward);METHOD(player_sound_status);METHOD(pilot_slots_post);METHOD(pilot_slots_room_attention);METHOD(pilot_first_stores);METHOD(pilot_abort);METHOD(pilot_absent_state);METHOD(pilot_slots_max);METHOD(pilot_absent_restore);METHOD(pilot_join_park_at);METHOD(pilot_players_state);METHOD(pilot_join_state);METHOD(pilot_join_in_window);METHOD(pilot_join_slotk_quats);METHOD(pilot_join_slotk_words);METHOD(pilot_dump);METHOD(join_passes_admit);METHOD(join_passes_status);METHOD(join_specdrop);METHOD(join_specdrop_status);METHOD(join_pctl);METHOD(join_pctl_state);METHOD(join_pctl_status);METHOD(pilot_join_status);METHOD(pilot_inputs_frame);METHOD(pilot_capture);METHOD(pilot_apply);METHOD(pilot_pending);METHOD(pilot_present_seat_camera);
     METHOD(pilot_device);METHOD(pilot_camera_follow);METHOD(pilot_camera);METHOD(pilot_camera_status);METHOD(pilot_ship);METHOD(pilot_native_capture);
     METHOD(pilot_foot_walking);METHOD(pilot_foot_floor);METHOD(pilot_foot_place);
     METHOD(pilot_native);METHOD(pilot_native_refusals);METHOD(pilot_stock);METHOD(pilot_stock_pins);METHOD(pilot_stock_callers);METHOD(pilot_present);METHOD(pilot_present_pause);METHOD(pilot_present_resume);METHOD(pilot_present_diff);METHOD(pilot_death);METHOD(pilot_foot);METHOD(pilot_foot_bodies);METHOD(pilot_foot_slots);METHOD(pilot_chair);METHOD(pilot_helm);METHOD(pilot_foot_settle);METHOD(pilot_foot_seed);METHOD(pilot_teleport);METHOD(pilot_teleport_frame);METHOD(pilot_death_frame);METHOD(pilot_death_cause);METHOD(pilot_death_ship);METHOD(pilot_death_suit);METHOD(pilot_death_home);METHOD(pilot_death_range);METHOD(pilot_death_out);METHOD(crash_note);METHOD(arm_early);METHOD(cutscene_ready);METHOD(cutscene_ready_status);METHOD(cutscene_ready_row);METHOD(pilot_death_status);METHOD(pilot_stock_capture);METHOD(pilot_stock_apply);METHOD(pilot_stock_inject);METHOD(pilot_stock_local);METHOD(pilot_stock_frame);

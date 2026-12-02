@@ -26,7 +26,7 @@ static int transition_diag_config(const char *run) {
         transition_prebind_enabled?TRANSITION_PREBIND_SUFFIX:"");
     if(length<0 || (size_t)length>=sizeof(preimage) || !hash_ok(preimage,(ULONG)length,initial_state_digest)) return 0;
     int ok=0;AcquireSRWLockExclusive(&transition_lock);
-    if(!stats.active || !used || !image || !thunk || !read_local(image+WORD_RVA,&main_word,8) || main_word!=patched_word ||
+    if(!stats.active || !used || !image || !thunk || !read_local(X4P(WORD_RVA),&main_word,8) || main_word!=patched_word ||
        !boot_mode || GetCurrentThreadId()!=ui_thread || transition_closing ||
        boot_phase<0 || boot_phase>3 || stats.issued>120 || stats.slot!=1 || boot_options!=70377334178981ULL ||
        transition_saved_count!=1 || transition_saved_last!=120 ||
@@ -37,7 +37,7 @@ static int transition_diag_config(const char *run) {
             transition_diag_image==(uintptr_t)image && transition_diag_thunk==(uintptr_t)thunk &&
             transition_diag_started==boot_started && transition_diag_port==remote_port && transition_diag_timeout==timeout_ms &&
             !strcmp(transition_diag_digest,initial_state_digest) && !strcmp(transition_diag_run,run);
-        for(unsigned i=0;ok && i<3;i++) {uint64_t word=0;ok=read_local(image+transition_entries[i],&word,8) && word==transition_patched[i];}
+        for(unsigned i=0;ok && i<3;i++) {uint64_t word=0;ok=read_local(X4P(transition_entries[i]),&word,8) && word==transition_patched[i];}
         goto done;
     }
     if(boot_phase || stats.issued || transition_started || transition_saved_bound) goto done;
@@ -54,8 +54,8 @@ static void transition_diag_decode(transition_reader read,const void *command,tr
     uintptr_t type=0,copied=0;unsigned mode=0;unsigned char bytes[16];
     if(!read(command,&type,8)) {r->decode=3;return;}
     r->type=type;r->reads=1;
-    if(type<(uintptr_t)image || type>=(uintptr_t)(image+0x6fa9000)) {r->decode=4;return;}
-    if(type!=(uintptr_t)(image+WORLD_QUEUE_MODEL_VTABLE)) {r->decode=2;return;}
+    if(type<(uintptr_t)image || type>=(uintptr_t)(X4P(0x6fa9000))) {r->decode=4;return;}
+    if(type!=(uintptr_t)(X4P(WORLD_QUEUE_MODEL_VTABLE))) {r->decode=2;return;}
     if(!read(command,bytes,16)) {r->decode=5;return;}
     memcpy(r->first,bytes,16);r->reads|=2;
     if(!read(command,bytes,16)) {r->decode=6;return;}
@@ -90,7 +90,7 @@ static void transition_diag_capture(transition_reader read,unsigned kind,void *c
         r.recipient_reads=recipient_reads;
     } else {
         uintptr_t expected=0;r.manager=(uintptr_t)receiver;
-        if(read(image+0x6cf21c8,&expected,8)) {r.manager_reads=1;r.manager_match=expected==r.manager && expected!=0;}
+        if(read(X4P(0x6cf21c8),&expected,8)) {r.manager_reads=1;r.manager_match=expected==r.manager && expected!=0;}
     }
     AcquireSRWLockExclusive(&transition_lock);
     r.bound=transition_saved_bound!=0;

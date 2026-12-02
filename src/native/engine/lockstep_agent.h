@@ -35,7 +35,7 @@ static int agent_identity(unsigned index,void *self) {
     unsigned char *object=actor_components[index],*controller,*slots;uint64_t id;void *vtable;
     return object && read_local(object+8,&id,8) && id==actor_ids[index] &&
         read_local(object+0x200,&controller,8) && read_local(controller,&vtable,8) &&
-        (vtable==image+0x2c51158 || pslot_vtable_is_copy((uintptr_t)vtable)) && /* a stock slot's ship keeps its Agent */
+        (vtable==X4P(0x2c51158) || pslot_vtable_is_copy((uintptr_t)vtable)) && /* a stock slot's ship keeps its Agent */
         read_local(controller+0x30,&slots,8) &&
         slots==(unsigned char*)self+0xad0;
 }
@@ -71,7 +71,7 @@ static void agent_update(void *self,void *commands,float dt,double time,unsigned
 }
 static void agent_update_body(void *self,void *commands,float dt,double time,unsigned char cheap) {
     registry_observe_owner(self,0xef0,REGISTRY_AGENT);
-    agent_fn original=(agent_fn)(image+AGENT_ORIGINAL);agent_sample *s=NULL;unsigned actor=0;
+    agent_fn original=(agent_fn)(X4P(AGENT_ORIGINAL));agent_sample *s=NULL;unsigned actor=0;
     if(stats.active && boot_phase==3) for(unsigned i=0;i<ACTOR_CAPACITY;i++) {
         if(agent_samples[i].agent==self && agent_identity(i,self)) {s=&agent_samples[i];actor=i+1;break;}
     }
@@ -97,20 +97,20 @@ static void agent_update_body(void *self,void *commands,float dt,double time,uns
     InterlockedIncrement64((volatile LONG64*)&agent_calls);
 }
 static int agent_swap(int32_t expected,int32_t value) {
-    DWORD old,ignored;if(!VirtualProtect(image+AGENT_REL,4,PAGE_EXECUTE_READWRITE,&old)) return 0;
-    LONG actual=InterlockedCompareExchange((volatile LONG*)(image+AGENT_REL),(LONG)value,(LONG)expected);
-    VirtualProtect(image+AGENT_REL,4,old,&ignored);FlushInstructionCache(GetCurrentProcess(),image+AGENT_REL,4);
+    DWORD old,ignored;if(!VirtualProtect(X4P(AGENT_REL),4,PAGE_EXECUTE_READWRITE,&old)) return 0;
+    LONG actual=InterlockedCompareExchange((volatile LONG*)(X4P(AGENT_REL)),(LONG)value,(LONG)expected);
+    VirtualProtect(X4P(AGENT_REL),4,old,&ignored);FlushInstructionCache(GetCurrentProcess(),X4P(AGENT_REL),4);
     return actual==expected;
 }
 static int agent_install(int seed,int full) {
     if(!boot_mode || GetModuleHandleW(L"x4lan_fixedtick_64.dll") ||
-       !hash_ok(image+0xeaed50,48,"b7217cf64eecbc09931e473bd1ad2eecc9fb32c6fcf5ed940484233f954a06b2") ||
-       !hash_ok(image+AGENT_ORIGINAL,32,"2b6565dd2dcb1f98be975bb39d5722950f962be5c9d21edd7de343910ee27405")) return 0;
+       !hash_ok(X4P(0xeaed50),48,"b7217cf64eecbc09931e473bd1ad2eecc9fb32c6fcf5ed940484233f954a06b2") ||
+       !hash_ok(X4P(AGENT_ORIGINAL),32,"2b6565dd2dcb1f98be975bb39d5722950f962be5c9d21edd7de343910ee27405")) return 0;
     unsigned char *stub=thunk+256;
-    intptr_t distance=(intptr_t)stub-(intptr_t)(image+AGENT_REL+4);
+    intptr_t distance=(intptr_t)stub-(intptr_t)(X4P(AGENT_REL)+4);
     if(distance<INT32_MIN || distance>INT32_MAX) return 0;
     if(!thunk_slot_ready(256)) return 0;
-    memcpy(&agent_original_rel,image+AGENT_REL,4);agent_patched_rel=(int32_t)distance;
+    memcpy(&agent_original_rel,X4P(AGENT_REL),4);agent_patched_rel=(int32_t)distance;
     if(!agent_swap(agent_original_rel,agent_patched_rel)) return 0;
     agent_seeded=seed;agent_full=full;agent_installed=1;return 1;
 }

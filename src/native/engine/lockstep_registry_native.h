@@ -29,26 +29,26 @@ static int registry_identity_check(int ok,const char **stage,const char *failure
 }
 /* Exact completed classes with zero-offset Ship/Object bases. Shared by the
  * pending observer and enrollment; transient/base or unknown classes refuse. */
-static int registry_supported_ship_type(void *type) {return type==image+0x2b7feb8 || type==image+0x2b99a88;}
+static int registry_supported_ship_type(void *type) {return type==X4P(0x2b7feb8) || type==X4P(0x2b99a88);}
 static int registry_macro_detail(void *object,const char *expected,const char **stage) {
     void *type,*macro,*getter;
     return registry_identity_check(read_local(object,&type,8) && registry_supported_ship_type(type),stage,"identity_object_type") &&
         registry_identity_check(read_local((unsigned char*)object+0x60,&macro,8) && macro,stage,"identity_macro_pointer") &&
-        registry_identity_check(read_local(macro,&type,8) && type==image+0x2ba5430,stage,"identity_macro_type") &&
-        registry_identity_check(read_local((unsigned char*)type+18*8,&getter,8) && getter==image+0xefb10,stage,"identity_macro_getter") &&
+        registry_identity_check(read_local(macro,&type,8) && type==X4P(0x2ba5430),stage,"identity_macro_type") &&
+        registry_identity_check(read_local((unsigned char*)type+18*8,&getter,8) && getter==X4P(0xefb10),stage,"identity_macro_getter") &&
         registry_identity_check(registry_string((unsigned char*)macro+0x20,expected),stage,"identity_macro_name");
 }
 static int registry_macro(void *object,const char *expected) {return registry_macro_detail(object,expected,NULL);}
 static int registry_owner_detail(void *object,const char *expected,const char **stage) {
     void *type,*getter,*faction;
     return registry_identity_check(read_local(object,&type,8) && registry_supported_ship_type(type),stage,"identity_owner_type") &&
-        registry_identity_check(read_local((unsigned char*)type+0x1620,&getter,8) && getter==image+0x352b10,stage,"identity_owner_getter") &&
+        registry_identity_check(read_local((unsigned char*)type+0x1620,&getter,8) && getter==X4P(0x352b10),stage,"identity_owner_getter") &&
         registry_identity_check(read_local((unsigned char*)object+0x348,&faction,8) && faction,stage,"identity_owner_pointer") &&
         registry_identity_check(registry_string((unsigned char*)faction+0x10,expected),stage,"identity_owner_name");
 }
 static unsigned long long registry_local_rva(void *pointer) {
     uintptr_t value=(uintptr_t)pointer,base=(uintptr_t)image;
-    return value>=base && value-base<0x6fa9000?(unsigned long long)(value-base):0;
+    return value>=base && X4RB(base,value)<0x6fa9000?(unsigned long long)(X4RB(base,value)):0;
 }
 typedef struct {uint64_t length,capacity;unsigned read;char text[64];} registry_string_note;
 static registry_string_note registry_describe_string(void *storage) {
@@ -234,7 +234,7 @@ static int registry_native_ship(unsigned actor,uint64_t runtime,snapshot_find_fn
     registry_stage="identity_runtime";if(!read_local(object+8,&actual,8) || actual!=runtime) goto refused;
     if(!registry_macro_detail(object,s->macro,&registry_stage) || !registry_owner_detail(object,s->owner,&registry_stage)) goto refused;
     registry_stage="identity_controller_pointer";if(!read_local(object+0x200,&controller,8) || !controller) goto refused;
-    registry_stage="identity_controller_type";if(!read_local(controller,&type,8) || type!=image+0x2c51158) goto refused;
+    registry_stage="identity_controller_type";if(!read_local(controller,&type,8) || type!=X4P(0x2c51158)) goto refused;
     registry_stage="identity_controller_owner";if(!read_local(controller+0x28,&owner,8) || owner!=object) goto refused;
     registry_stage="identity_slots";if(!read_local(controller+0x30,&slots,8) || !slots || (uintptr_t)slots<0xad0) goto refused;
     registry_stage="identity_parameters";if(!read_local(controller+0x40,&agent,8) || agent!=slots-0xad0) goto refused;
@@ -265,7 +265,7 @@ static int registry_bind(unsigned actor,uint64_t runtime,snapshot_find_fn find,v
     if(!tls || !tls[0] || *((unsigned char*)tls[0]+0x314)!=1 ||
        !read_local((unsigned char*)tls[0]+0x300,&time,8) || !isfinite(time)) return 0;
     registry_stage="radar_wait";
-    if(gravidar_initial && !gravidar_wait(*(void**)(image+0x6cf1650),1000)) return 0;
+    if(gravidar_initial && !gravidar_wait(*(void**)(X4P(0x6cf1650)),1000)) return 0;
     AcquireSRWLockExclusive(&registry_lock);
     for(unsigned i=0;i<registry_pending_count;i++) if(registry_pending[i].runtime==runtime) {
         s->late_updates=1;s->first_update_tick=registry_pending[i].tick;s->first_update_kind=registry_pending[i].kind;registry_stage="late_update";
@@ -278,9 +278,9 @@ static int registry_bind(unsigned actor,uint64_t runtime,snapshot_find_fn find,v
     registry_stage="radar_registration";if(gravidar_initial && !gravidar_register(actor)) ok=0;
     if(ok && params_enabled) {
         registry_stage="parameters";
-        void *controller;unsigned write_index=*(unsigned*)(image+0x2f4b6f4);
+        void *controller;unsigned write_index=*(unsigned*)(X4P(0x2f4b6f4));
         ok=write_index<=1 && read_local((unsigned char*)object+0x200,&controller,8) && agent_identity(index,slots-0xad0) &&
-            params_once((params_fn)(image+0xea1e80),actor,controller,slots-0xad0+write_index*0x1a0);
+            params_once((params_fn)(X4P(0xea1e80)),actor,controller,slots-0xad0+write_index*0x1a0);
     }
     if(ok && flight_installed) {
         registry_stage="steering";
@@ -288,8 +288,8 @@ static int registry_bind(unsigned actor,uint64_t runtime,snapshot_find_fn find,v
         ok=read_local(agent+0xf10,&model,8);
         if(ok && model) {
             ok=read_local(model,&type,8) && read_local((unsigned char*)model+0x10,&owner,8) && owner==agent;
-            if(ok && type==image+SPLINE_ENTRY-0x70) {uint32_t values[4];ok=spline_state(model,agent,values);}
-            else if(ok) ok=type==image+FLIGHT_ENTRY-0x70 && flight_register(actor,slots);
+            if(ok && type==X4P(SPLINE_ENTRY)-0x70) {uint32_t values[4];ok=spline_state(model,agent,values);}
+            else if(ok) ok=type==X4P(FLIGHT_ENTRY)-0x70 && flight_register(actor,slots);
         }
     }
     AcquireSRWLockExclusive(&registry_lock);registry_preparing_actor=0;
@@ -305,10 +305,10 @@ static int registry_runtime_text(const char *text,size_t length,uint64_t *out) {
     if(!value) return 0;*out=value;return 1;
 }
 static int registry_pins(void) {
-    return hash_ok(image+0xced70,184,"3209f7be0616de6d0ecc20ce3cfd82fd16d0524c09635d86995210598b0a5f36") &&
-        hash_ok(image+0xefb10,5,"a8adead0a89e8bcc0f6079669194e35b31c483df478a1515e46c55a9cf74fb51") &&
-        hash_ok(image+0x352b10,8,"7900022f876803a52ef0ebfca5f0f9ae79603c127b6ad4a32bc834758e27be53") &&
-        hash_ok(image+0xafdfd0,269,"fa051cf54d291f07522934fbe06d2d1b9d6275743fda9f85de430ba446232883");
+    return hash_ok(X4P(0xced70),184,"3209f7be0616de6d0ecc20ce3cfd82fd16d0524c09635d86995210598b0a5f36") &&
+        hash_ok(X4P(0xefb10),5,"a8adead0a89e8bcc0f6079669194e35b31c483df478a1515e46c55a9cf74fb51") &&
+        hash_ok(X4P(0x352b10),8,"7900022f876803a52ef0ebfca5f0f9ae79603c127b6ad4a32bc834758e27be53") &&
+        hash_ok(X4P(0xafdfd0),269,"fa051cf54d291f07522934fbe06d2d1b9d6275743fda9f85de430ba446232883");
 }
 static int registry_enabled(void) {
     return stats.active && boot_mode && boot_phase==3 && GetCurrentThreadId()==ui_thread &&

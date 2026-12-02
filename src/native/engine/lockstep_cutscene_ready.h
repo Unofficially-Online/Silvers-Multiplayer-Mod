@@ -53,26 +53,26 @@ static unsigned cr_row_head,cr_row_tail;
 static int cr_pins(void) {
     if(!cr_pins_checked) {
         unsigned char copy[0x461];uint16_t site=CR_ORIGINAL;
-        int ok=read_local(image+0x10d7a40u,copy,sizeof(copy));
+        int ok=read_local(X4P(0x10d7a40u),copy,sizeof(copy));
         if(ok) memcpy(copy+(CR_SITE-0x10d7a40u),&site,2);   /* the site as X4 has it */
         ok=ok && hash_ok(copy,sizeof(copy),"37de7f1739250ac193dc880973b83f5218c2368902185df06b203c7c568178e0") &&
-            hash_ok(image+0x10f1930u,0x11bu,"7ccdec616bd2aa0b537f47f7cc7c208573da921a22a967f6b09e6f2d9c6d8b10") &&  /* manager frame update: list +0x30 */
-            hash_ok(image+CR_POST,0xedu,"58b80a15cd07746aeb8e15c6b91230adeb30b3355fe80f58dc1b93b5c72925c3") &&
-            hash_ok(image+CR_COPY,0x9bu,"5f86799588500c46ea15775f00849e0cc191d2c79faf2cfb87379628d78ad07e");
-        if(ok) {void *slot=NULL;ok=read_local(image+CR_EVENT_VTABLE+8,&slot,8) && slot==(void*)(image+0x10d1090u);} /* GetType */
+            hash_ok(X4P(0x10f1930u),0x11bu,"7ccdec616bd2aa0b537f47f7cc7c208573da921a22a967f6b09e6f2d9c6d8b10") &&  /* manager frame update: list +0x30 */
+            hash_ok(X4P(CR_POST),0xedu,"58b80a15cd07746aeb8e15c6b91230adeb30b3355fe80f58dc1b93b5c72925c3") &&
+            hash_ok(X4P(CR_COPY),0x9bu,"5f86799588500c46ea15775f00849e0cc191d2c79faf2cfb87379628d78ad07e");
+        if(ok) {void *slot=NULL;ok=read_local(X4P(CR_EVENT_VTABLE)+8,&slot,8) && slot==(void*)(X4P(0x10d1090u));} /* GetType */
         cr_pins_checked=ok?1:-1;
     }
     return cr_pins_checked==1;
 }
 static void cr_use_image(void) {
-    cr_base=image;cr_fn.alloc=(cr_alloc_fn)(image+CR_ALLOCATE);cr_fn.copy=(cr_copy_fn)(image+CR_COPY);cr_fn.post=(cr_post_fn)(image+CR_POST);
+    cr_base=image;cr_fn.alloc=(cr_alloc_fn)(X4P(CR_ALLOCATE));cr_fn.copy=(cr_copy_fn)(X4P(CR_COPY));cr_fn.post=(cr_post_fn)(X4P(CR_POST));
     cr_fn.now=pnat_time_tls;
 }
-static uint16_t cr_site(void) {uint16_t v=0;read_local(cr_base+CR_SITE,&v,2);return v;}
+static uint16_t cr_site(void) {uint16_t v=0;read_local(X4B(cr_base,CR_SITE),&v,2);return v;}
 static int cr_swap(uint16_t expected,uint16_t value) {
-    DWORD old,ignored;if(!VirtualProtect(cr_base+CR_SITE,2,PAGE_EXECUTE_READWRITE,&old)) return 0;
-    uint16_t actual=(uint16_t)InterlockedCompareExchange16((volatile SHORT*)(cr_base+CR_SITE),(SHORT)value,(SHORT)expected);
-    VirtualProtect(cr_base+CR_SITE,2,old,&ignored);FlushInstructionCache(GetCurrentProcess(),cr_base+CR_SITE,2);
+    DWORD old,ignored;if(!VirtualProtect(X4B(cr_base,CR_SITE),2,PAGE_EXECUTE_READWRITE,&old)) return 0;
+    uint16_t actual=(uint16_t)InterlockedCompareExchange16((volatile SHORT*)(X4B(cr_base,CR_SITE)),(SHORT)value,(SHORT)expected);
+    VirtualProtect(X4B(cr_base,CR_SITE),2,old,&ignored);FlushInstructionCache(GetCurrentProcess(),X4B(cr_base,CR_SITE),2);
     return actual==expected;
 }
 static int cr_fail(const char *why) {cr_stage=why;InterlockedIncrement64(&cr_failures);return 0;}
@@ -88,7 +88,7 @@ static void cr_row(uint64_t tick,int id,const unsigned char *cutscene) {
 static int cr_post_ready(unsigned char *manager,unsigned char *cutscene,double now) {
     unsigned char *event=cr_fn.alloc(0x48,0,0,0,0x10);
     if(!event) return cr_fail("alloc");
-    void *vtable=cr_base+CR_EVENT_VTABLE;int id=0;uint64_t extra=0;
+    void *vtable=X4B(cr_base,CR_EVENT_VTABLE);int id=0;uint64_t extra=0;
     read_local(cutscene+CR_ID,&id,4);read_local(cutscene+CR_EXTRA,&extra,8);
     memset(event,0,0x18);memcpy(event,&vtable,8);
     cr_fn.copy(event+0x18,cutscene+CR_KEY);
@@ -104,7 +104,7 @@ static int cr_before_release(void) {
     if(InterlockedCompareExchange64(&cr_failures,0,0)) return 0;
     if(cr_site()!=CR_PATCHED) return cr_fail("site_changed");
     ++cr_frames;
-    if(!read_local(cr_base+CR_MANAGER,&manager,8) || !manager) return 1;   /* no cutscene manager (menus) */
+    if(!read_local(X4B(cr_base,CR_MANAGER),&manager,8) || !manager) return 1;   /* no cutscene manager (menus) */
     if(!cr_fn.now(&now)) return cr_fail("time");
     if(!read_local(manager+CR_ACTIVE,&sentinel,8) || !sentinel || !read_local(sentinel,&node,8)) return cr_fail("list");
     for(unsigned i=0;i<CR_TABLE;i++) cr_table[i].seen=0;

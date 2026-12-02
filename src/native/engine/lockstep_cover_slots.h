@@ -135,7 +135,7 @@ static void **pcov_vtable(const void *object) {void **vt=NULL;memcpy(&vt,object,
 static unsigned char *pcov_load(const unsigned char *at) {unsigned char *p=NULL;memcpy(&p,at,8);return p;}
 static unsigned char *pcov_singleton(void) {
     unsigned char *universe=NULL,*player=NULL;
-    if(!read_local(pcov_base+PCOV_UNIVERSE,&universe,8) || !universe || !read_local(universe+0x230,&player,8)) return NULL;
+    if(!read_local(X4B(pcov_base,PCOV_UNIVERSE),&universe,8) || !universe || !read_local(universe+0x230,&player,8)) return NULL;
     return player;
 }
 static unsigned pcov_own_slot(void) {return pcov_own_slot_test?pcov_own_slot_test:pstk_capture_slot?pstk_capture_slot:1u;}
@@ -153,7 +153,7 @@ static void pcov_notice(unsigned slot,int action,int state) {
     if(slot<=PILOT_SLOTS && action==PCOV_KEY_COVER) pcov_last_state[slot]=(unsigned char)state;
     if(slot!=pcov_own_slot()) {InterlockedIncrement64(&pcov_held);return;}   /* X4's notice: the slot's own client only */
     InterlockedIncrement64(&pcov_shown);
-    pcov_fn.notice(pcov_load(pcov_base+PCOV_NOTICE_OWNER),action,state,0x4d,pcov_base+PCOV_NOTICE_DATA);
+    pcov_fn.notice(pcov_load(X4B(pcov_base,PCOV_NOTICE_OWNER)),action,state,0x4d,X4B(pcov_base,PCOV_NOTICE_DATA));
 }
 /* X4's TOGGLE_COVER case (0x71c2a1), for the singleton (the slot's player in its scope). */
 static void pcov_cover_key(unsigned slot,unsigned char *player) {
@@ -200,7 +200,7 @@ static void pcov_key_walk(unsigned char *header,unsigned kind,int id,uint32_t va
     pnat_node *upper=NULL,*n=pnat_first((pnat_node*)header,id,&upper);
     const unsigned slot=pstk_scope_slot?pstk_scope_slot:1u;
     for(;n && n!=upper;n=pnat_next(n)) {
-        if(n->handler!=(void*)(image+PCOV_HANDLER)) {pstk_call(n->handler,kind,id,value);continue;}
+        if(n->handler!=(void*)(X4P(PCOV_HANDLER))) {pstk_call(n->handler,kind,id,value);continue;}
         unsigned char *player=pcov_singleton();
         InterlockedIncrement64(&pcov_keys[id==PCOV_KEY_STANCE]);
         if(slot<=PILOT_SLOTS) InterlockedIncrement64(&pcov_key_slots[slot]);
@@ -247,7 +247,7 @@ static unsigned char pcov_coverable_for(unsigned char *player,unsigned char *con
 /* CanPlayerActivateCoverAbility (0x177680) for a given player: no cooldown time on its blackboard, or that time passed. */
 static unsigned char pcov_can_for(unsigned char *player,double now) {
     uint64_t key=0;
-    if(!read_local(pcov_base+PCOV_COOLDOWN_KEY,&key,8)) return 1;
+    if(!read_local(X4B(pcov_base,PCOV_COOLDOWN_KEY),&key,8)) return 1;
     unsigned char *const header=player+PCOV_BLACKBOARD,*node=pcov_load(header+8),*found=header;
     for(unsigned depth=0;node && depth<64;depth++) {
         uint64_t at=0;memcpy(&at,node+0x20,8);
@@ -292,16 +292,18 @@ static const char *pcov_ui_cover(void) {
 static void *const pcov_wrappers[PCOV_READS]={(void*)pcov_ui_ability,(void*)pcov_ui_coverable,(void*)pcov_ui_can,(void*)pcov_ui_cover};
 
 /* ---- pins, page, entries ---- */
+/* A read's head as the running build has it (lockstep_builds.h X4EXPECT: its RIP-relative load moved). */
+#define PCOV_HEAD(i) ((const unsigned char *)X4EXPECT(pcov_reads[i].rva,pcov_reads[i].head,pcov_reads[i].length))
 static int pcov_check_pins(const unsigned char *base) {
-    for(unsigned i=0;i<PCOV_PIN_COUNT;i++) if(!hash_ok(base+pcov_pins[i].rva,pcov_pins[i].size,pcov_pins[i].sha)) {pin_failed_rva=pcov_pins[i].rva;return 0;}
+    for(unsigned i=0;i<PCOV_PIN_COUNT;i++) if(!hash_ok(X4B(base,pcov_pins[i].rva),pcov_pins[i].size,pcov_pins[i].sha)) {pin_failed_rva=pcov_pins[i].rva;return 0;}
     for(unsigned i=0;i<PCOV_READS;i++)
-        if(!hash_ok(base+pcov_reads[i].rva,pcov_reads[i].size,pcov_reads[i].sha) || memcmp(base+pcov_reads[i].rva,pcov_reads[i].head,pcov_reads[i].length)) {
+        if(!hash_ok(X4B(base,pcov_reads[i].rva),pcov_reads[i].size,pcov_reads[i].sha) || memcmp(X4B(base,pcov_reads[i].rva),PCOV_HEAD(i),pcov_reads[i].length)) {
             pin_failed_rva=pcov_reads[i].rva;return 0;
         }
     return 1;
 }
 static unsigned char *pcov_alloc_page(void) {
-    uintptr_t at=(uintptr_t)(image+0x1000000u)&~(uintptr_t)65535;
+    uintptr_t at=(uintptr_t)(X4P(0x1000000u))&~(uintptr_t)65535;
     for(uintptr_t distance=65536;distance<0x60000000;distance+=65536)
         for(int sign=-1;sign<=1;sign+=2) {
             uintptr_t candidate=sign<0?at-distance:at+distance;
@@ -309,7 +311,7 @@ static unsigned char *pcov_alloc_page(void) {
             if(!p) continue;
             int reachable=1;
             for(unsigned i=0;i<PCOV_READS;i++) {   /* the entry jumps, and the moved displacement back to its target */
-                intptr_t d=(intptr_t)p-(intptr_t)(image+pcov_reads[i].rva+5);
+                intptr_t d=(intptr_t)p-(intptr_t)(X4P(pcov_reads[i].rva)+5);
                 if(d<=INT32_MIN+0x10000 || d>=INT32_MAX-0x10000) reachable=0;
             }
             if(reachable) return p;
@@ -323,19 +325,19 @@ static int pcov_write_entry(unsigned char *p,unsigned i) {
     memset(p,0xcc,PCOV_STRIDE);
     pview_abs_jump(p,pcov_wrappers[i]);
     unsigned char *t=p+0x20;const unsigned n=pcov_reads[i].length;
-    memcpy(t,pcov_reads[i].head,n);
+    memcpy(t,PCOV_HEAD(i),n);
     if(pcov_reads[i].rip) {
         int32_t old=0;memcpy(&old,t+pcov_reads[i].rip,4);
-        const int64_t moved=(int64_t)old+((int64_t)(intptr_t)(image+pcov_reads[i].rva)-(int64_t)(intptr_t)t);
+        const int64_t moved=(int64_t)old+((int64_t)(intptr_t)(X4P(pcov_reads[i].rva))-(int64_t)(intptr_t)t);
         if(moved<INT32_MIN || moved>INT32_MAX) return 0;
         const int32_t value=(int32_t)moved;memcpy(t+pcov_reads[i].rip,&value,4);
     }
-    pview_abs_jump(t+n,image+pcov_reads[i].rva+n);
+    pview_abs_jump(t+n,X4P(pcov_reads[i].rva)+n);
     return 1;
 }
 static void pcov_uninstall(void) {
     for(unsigned i=0;i<PCOV_READS;i++)
-        if(pcov_on[i] && pview_cas(pcov_reads[i].rva,pcov_patched[i],pcov_reads[i].head,5)) pcov_on[i]=0;
+        if(pcov_on[i] && pview_cas(pcov_reads[i].rva,pcov_patched[i],PCOV_HEAD(i),5)) pcov_on[i]=0;
     int left=0;for(unsigned i=0;i<PCOV_READS;i++) left|=pcov_on[i];
     if(!left) pcov_installed=0;else pcov_why="restore";
 }
@@ -352,9 +354,9 @@ static int pcov_install(void) {
     for(unsigned i=0;i<PCOV_READS;i++) pcov_original[i]=pcov_page+i*PCOV_STRIDE+0x20;
     pcov_installed=1;   /* the wrappers answer for X4 from the first jump on */
     for(unsigned i=0;i<PCOV_READS;i++) {
-        const int32_t rel=(int32_t)((intptr_t)(pcov_page+i*PCOV_STRIDE)-(intptr_t)(image+pcov_reads[i].rva+5));
+        const int32_t rel=(int32_t)((intptr_t)(pcov_page+i*PCOV_STRIDE)-(intptr_t)(X4P(pcov_reads[i].rva)+5));
         pcov_patched[i][0]=0xe9;memcpy(pcov_patched[i]+1,&rel,4);
-        if(!pview_cas(pcov_reads[i].rva,pcov_reads[i].head,pcov_patched[i],5)) {pcov_uninstall();pcov_installed=0;pcov_why="entry";return 0;}
+        if(!pview_cas(pcov_reads[i].rva,PCOV_HEAD(i),pcov_patched[i],5)) {pcov_uninstall();pcov_installed=0;pcov_why="entry";return 0;}
         pcov_on[i]=1;
     }
     return 1;
@@ -364,16 +366,16 @@ static int pcov_check(void) {
     if(!pcov_installed) return 1;
     for(unsigned i=0;i<PCOV_READS;i++) {
         unsigned char now[5];
-        if(!read_local(image+pcov_reads[i].rva,now,5) || memcmp(now,pcov_patched[i],5)) {pcov_why="entry_lost";return 0;}
+        if(!read_local(X4P(pcov_reads[i].rva),now,5) || memcmp(now,pcov_patched[i],5)) {pcov_why="entry_lost";return 0;}
     }
     return 1;
 }
 static void pcov_fns_init(void) {
     pcov_base=image;
-    pcov_fn.occupied=(void**(*)(void*,void**))(image+PCOV_OCCUPIED);pcov_fn.ability=(unsigned char*(*)(void*,void*))(image+PCOV_ABILITY);
-    pcov_fn.defaults=(unsigned char*(*)(void*))(image+PCOV_DEFAULTS);pcov_fn.stance_can=(unsigned char(*)(void*))(image+PCOV_STANCE_CAN);
-    pcov_fn.stance_set=(void(*)(void*,void*))(image+PCOV_STANCE_SET);pcov_fn.stance_off=(void(*)(void*))(image+PCOV_STANCE_OFF);
-    pcov_fn.notice=(void(*)(void*,int,int,int,void*))(image+PCOV_NOTICE);pcov_fn.ctrl_defaults=(unsigned char*(*)(void*))(image+PCOV_CTRL_DEFAULTS);
+    pcov_fn.occupied=(void**(*)(void*,void**))(X4P(PCOV_OCCUPIED));pcov_fn.ability=(unsigned char*(*)(void*,void*))(X4P(PCOV_ABILITY));
+    pcov_fn.defaults=(unsigned char*(*)(void*))(X4P(PCOV_DEFAULTS));pcov_fn.stance_can=(unsigned char(*)(void*))(X4P(PCOV_STANCE_CAN));
+    pcov_fn.stance_set=(void(*)(void*,void*))(X4P(PCOV_STANCE_SET));pcov_fn.stance_off=(void(*)(void*))(X4P(PCOV_STANCE_OFF));
+    pcov_fn.notice=(void(*)(void*,int,int,int,void*))(X4P(PCOV_NOTICE));pcov_fn.ctrl_defaults=(unsigned char*(*)(void*))(X4P(PCOV_CTRL_DEFAULTS));
 }
 /* gate.cover_slots(): before the snapshot load and the first admitted frame, on the UI thread, with the stock slots, the
  * presentation and the UI replay's flight family armed; 1 armed. */
@@ -383,9 +385,9 @@ static int pcov_arm(void) {
     if(!(uirep_families&UIREP_FAMILY_FLIGHT) || !uirep_fn.find) {pcov_why="needs_flight_family";return 0;}
     if(!pcov_pins_checked) pcov_pins_checked=pcov_check_pins(image)?1:-1;
     if(pcov_pins_checked!=1) {pcov_why="pins";return 0;}
-    void **vt=(void**)(image+0x2b84a98u);   /* U::Ship's vtable: slot 723 as the readers expect it */
+    void **vt=(void**)(X4P(0x2b84a98u));   /* U::Ship's vtable: slot 723 as the readers expect it */
     pcov_coverable_fn=vt[PCOV_SLOT_COVERABLE];
-    if(pcov_coverable_fn!=(void*)(image+PCOV_COVERABLE_FN)) {pin_failed_rva=PCOV_COVERABLE_FN;pcov_why="pins";return 0;}
+    if(pcov_coverable_fn!=(void*)(X4P(PCOV_COVERABLE_FN))) {pin_failed_rva=PCOV_COVERABLE_FN;pcov_why="pins";return 0;}
     pcov_fns_init();
     if(!pcov_install()) return 0;
     pcov_armed=1;pcov_why="-";return 1;

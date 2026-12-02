@@ -157,23 +157,24 @@ static int pfslot_bank_byte(unsigned i) {
 /* Live <-> slot k's store (pslot_enter / pslot_leave). */
 static void pfslot_bank_exchange(unsigned k) {
     if(!pfslot_armed || k<2 || k>PILOT_SLOTS || !pnat_base) return;
-    volatile unsigned char *at=pnat_base+PFOOT_BANK;unsigned char *store=pfslots[k].bank;
+    volatile unsigned char *at=X4B(pnat_base,PFOOT_BANK);unsigned char *store=pfslots[k].bank;
     for(unsigned i=0;i<PFOOT_BANK_SIZE;i++) if(pfslot_bank_byte(i)) {unsigned char t=at[i];at[i]=store[i];store[i]=t;}
 }
 /* The swapped bytes as they are now (the canonical bank outside a scope). */
 static uint64_t pfslot_bank_hash_live(void) {
     uint64_t h=0xcbf29ce484222325ULL;
     if(!pnat_base) return h;
-    for(unsigned i=0;i<PFOOT_BANK_SIZE;i++) if(pfslot_bank_byte(i)) {h^=pnat_base[PFOOT_BANK+i];h*=0x100000001b3ULL;}
+    for(unsigned i=0;i<PFOOT_BANK_SIZE;i++) if(pfslot_bank_byte(i)) {h^=X4B(pnat_base,PFOOT_BANK+i)[0];h*=0x100000001b3ULL;}
     return h;
 }
 /* d7d6c0's bank half on the live bank (slot k's inside its scope): zero, e70 = -1.0, e7d = active. */
 static void pfslot_bank_start(unsigned char active) {
     static const struct {unsigned at,size;} zero[]={{0x40,8},{0x48,4},{0x4c,8},{0x54,4},{0x58,8},{0x60,4},{0x64,8},{0x6c,4},{0x78,4},{0x84,8},
         {0x8c,4},{0x90,1}};
-    for(unsigned i=0;i<sizeof(zero)/sizeof(*zero);i++) memset(pnat_base+0x38f4e00u+zero[i].at,0,zero[i].size);
-    double minus=-1.0;memcpy(pnat_base+0x38f4e70u,&minus,8);
-    pnat_base[PFOOT_ACTIVE]=active;
+    /* each field by its own RVA: 0x38f4e00 is another global, which the hotfix moved apart from the bank */
+    for(unsigned i=0;i<sizeof(zero)/sizeof(*zero);i++) memset(X4B(pnat_base,0x38f4e00u+zero[i].at),0,zero[i].size);
+    double minus=-1.0;memcpy(X4B(pnat_base,0x38f4e70u),&minus,8);
+    X4B(pnat_base,PFOOT_ACTIVE)[0]=active;
 }
 
 /* ---- the component walks the stand-up needs ---- */
@@ -226,7 +227,7 @@ static int pfslot_place(pslot_slot *s) {
     void *out[2]={NULL,NULL};unsigned char *record=pfslot_seat_lookup(s,out);
     if(!out[0] || !out[1] || !pfslot_is(out[0],PFSLOT_TARGET_CLASS,0x11e0u)) return 0;
     /* 716e20's choice (0x71735d): the record's get-up tag. */
-    int tag=0;memcpy(&tag,pnat_base+PFSLOT_GETUP_TAG,4);
+    int tag=0;memcpy(&tag,X4B(pnat_base,PFSLOT_GETUP_TAG),4);
     if(record && pfslot_fn.tag_has(record+PFSLOT_RECORD_TAGS,&tag)) {
         void *name=NULL;memcpy(&name,record+PFSLOT_RECORD_NAME,8);
         pfslot_fn.place_tagged(s->player,out[0],name,1);
@@ -346,7 +347,7 @@ static int pfslot_chair(unsigned k,unsigned char instant) {
         record=pfslot_seat_lookup(s,out);
         /* 716670's choice (0x716c8b: a target, a connection, a record with the get-up tag), then 7173f0's own tests
          * (0x71742c: the target of class 0x4d; 0x71746b: the record's name). */
-        int tag=0;memcpy(&tag,pnat_base+PFSLOT_GETUP_TAG,4);
+        int tag=0;memcpy(&tag,X4B(pnat_base,PFSLOT_GETUP_TAG),4);
         if(out[0] && out[1] && record && pfslot_fn.tag_has(record+PFSLOT_RECORD_TAGS,&tag) && pfslot_is(out[0],PFSLOT_TARGET_CLASS,PCHAIR_TARGET_SLOT)) {
             memcpy(&name,record+PFSLOT_RECORD_NAME,8);
             if(name) {
@@ -437,7 +438,7 @@ static int pfslot_ship_docked(unsigned char *ship) {
     }
     if(pfslot_ship_inside(ship)) {InterlockedIncrement64(&pfslot_dock_inside);return 1;}   /* stored in a carrier, or at a dock (header) */
     if(!pvehk_poll_on) return 1;   /* X4's answer cannot be asked on this image: a docked seat stays docked */
-    __try {(void)((void*(*)(void*,void**))(void*)(pnat_base+PVEHK_DOCKED))(ship,(void**)&dock);}
+    __try {(void)((void*(*)(void*,void**))(void*)(X4B(pnat_base,PVEHK_DOCKED)))(ship,(void**)&dock);}
     __except(GetExceptionCode()==EXCEPTION_ACCESS_VIOLATION?EXCEPTION_EXECUTE_HANDLER:EXCEPTION_CONTINUE_SEARCH) {fault=1;}
     return !fault && dock!=NULL;
 }
@@ -450,8 +451,8 @@ static int pfslot_seat_docked(unsigned char *ship) {
     if(!ship || !pnat_base) return 0;
     if(pfoot_ship_undocks(ship)) return pfslot_ship_docked(ship);   /* on its way out: X4's answer as the walking seat has it */
     if(pfoot_ship_docks(ship) || pfslot_ship_inside(ship)) return 1;
-    if(!pvehk_poll_on && !hash_ok(pnat_base+PVEHK_DOCKED,PVEHK_DOCKED_SIZE,PVEHK_DOCKED_SHA)) return 0;
-    __try {(void)((void*(*)(void*,void**))(void*)(pnat_base+PVEHK_DOCKED))(ship,(void**)&dock);}
+    if(!pvehk_poll_on && !hash_ok(X4B(pnat_base,PVEHK_DOCKED),PVEHK_DOCKED_SIZE,PVEHK_DOCKED_SHA)) return 0;
+    __try {(void)((void*(*)(void*,void**))(void*)(X4B(pnat_base,PVEHK_DOCKED)))(ship,(void**)&dock);}
     __except(GetExceptionCode()==EXCEPTION_ACCESS_VIOLATION?EXCEPTION_EXECUTE_HANDLER:EXCEPTION_CONTINUE_SEARCH) {fault=1;}
     return !fault && dock!=NULL;
 }
@@ -462,7 +463,7 @@ static int pfslot_take(unsigned k) {
     int fault=0,position=0;
     if(!read_local(s->ship,&vtable,8) || !vtable || !read_local(vtable+PSLOT_TAKE,&take,8) || take!=(void*)pslot_fn.take) return pfslot_fail("slot_take_vtable");
     if(pslot_controller_has(s->ship,PSLOT_CONTROLLER_CLASS,NULL)!=0) return 2;   /* the ship is held */
-    if(!read_local(pnat_base+PSLOT_PILOT_POSITION,&position,4) || !position) return pfslot_fail("slot_pilot_position");
+    if(!read_local(X4B(pnat_base,PSLOT_PILOT_POSITION),&position,4) || !position) return pfslot_fail("slot_pilot_position");
     memcpy(s->player+PFSLOT_POSITION,&position,4);
     /* The take's bank reset (d84c20) starts the new controller's flight control from THIS client's input object
      * (lockstep_pilot_slots.h pslot_seat_ship): the sitting player's own client has it off (it walks), another client
@@ -470,19 +471,19 @@ static int pfslot_take(unsigned k) {
      * since its stand-up; its SPACE edge follows in its record), then this client's again. */
     volatile unsigned char *flag_at=NULL;unsigned char flag_was=0;int flag_held=0;
     {   unsigned char *object=NULL;
-        if(read_local(pnat_base+PSLOT_TAKE_INPUT,&object,8) && object && read_local(object+PSLOT_TAKE_FLIGHT_FLAG,&flag_was,1)) {
+        if(read_local(X4B(pnat_base,PSLOT_TAKE_INPUT),&object,8) && object && read_local(object+PSLOT_TAKE_FLIGHT_FLAG,&flag_was,1)) {
             const unsigned char want=*PNAT_U8(PNAT_FLIGHT)?1u:0u;
             flag_at=object+PSLOT_TAKE_FLIGHT_FLAG;
             if((flag_was!=0)!=(want!=0)) {*flag_at=want;flag_held=1;InterlockedIncrement64(&pslot_take_flags);}
         }
     }
-    __try {((void(*)(void*))take)(s->ship);controller=pnat_fn.controller(pnat_base+PNAT_CONTROLLER_KEY);}
+    __try {((void(*)(void*))take)(s->ship);controller=pnat_fn.controller(X4B(pnat_base,PNAT_CONTROLLER_KEY));}
     __except(GetExceptionCode()==EXCEPTION_ACCESS_VIOLATION?EXCEPTION_EXECUTE_HANDLER:EXCEPTION_CONTINUE_SEARCH) {fault=1;}
     if(flag_held) *flag_at=flag_was;
     if(fault) return pfslot_fail("slot_take_fault");
-    if(!controller || !read_local(controller,&cvt,8) || cvt!=(void*)(pnat_base+PSLOT_VTABLE) || !read_local((unsigned char*)controller+0x28,&back,8) ||
+    if(!controller || !read_local(controller,&cvt,8) || cvt!=(void*)(X4B(pnat_base,PSLOT_VTABLE)) || !read_local((unsigned char*)controller+0x28,&back,8) ||
        back!=s->ship || pslot_controller_has(s->ship,0,controller)!=1) return pfslot_fail("slot_take_controller");
-    if(InterlockedCompareExchangePointer((void*volatile*)controller,&s->vt.slots[0],pnat_base+PSLOT_VTABLE)!=(void*)(pnat_base+PSLOT_VTABLE))
+    if(InterlockedCompareExchangePointer((void*volatile*)controller,&s->vt.slots[0],X4B(pnat_base,PSLOT_VTABLE))!=(void*)(X4B(pnat_base,PSLOT_VTABLE)))
         return pfslot_fail("slot_controller_vtable");
     s->controller=controller;pslot_set_routes(s,1);
     return 1;
@@ -576,9 +577,9 @@ static int pfslot_sit_down(unsigned k) {
     pfbody_walk_home(k,1);   /* from another room: P_k under its seat's room again (the walk back is not replayed, W7) */
     if(pfslot_ship_docked(s->ship)) {   /* a docked ship's seat: no controller (header above) */
         int position=0;
-        if(!read_local(pnat_base+PSLOT_PILOT_POSITION,&position,4) || !position) return pfslot_fail("slot_pilot_position");
+        if(!read_local(X4B(pnat_base,PSLOT_PILOT_POSITION),&position,4) || !position) return pfslot_fail("slot_pilot_position");
         memcpy(s->player+PFSLOT_POSITION,&position,4);
-        f->fpc[PFSLOT_FPC_SEAT]=1;pnat_base[PFOOT_ACTIVE]=0;s->player[PFOOT_PLAYER_FLAG]=0;
+        f->fpc[PFSLOT_FPC_SEAT]=1;X4B(pnat_base,PFOOT_ACTIVE)[0]=0;s->player[PFOOT_PLAYER_FLAG]=0;
         f->walking=0;s->walking=0;s->docked=1;s->dock_checked=1;InterlockedIncrement64(&f->sat);InterlockedIncrement64(&pfslot_dock_sits);
         (void)pfslot_chair(k,0);   /* the chair plays as at X4's seat click (a failure stops with 226 after this pass) */
         return 1;
@@ -586,7 +587,7 @@ static int pfslot_sit_down(unsigned k) {
     const int taken=pfslot_take(k);
     if(!taken) return 0;
     if(taken==2) {InterlockedIncrement64(&f->ignored);return 1;}
-    f->fpc[PFSLOT_FPC_SEAT]=1;pnat_base[PFOOT_ACTIVE]=0;s->player[PFOOT_PLAYER_FLAG]=0;
+    f->fpc[PFSLOT_FPC_SEAT]=1;X4B(pnat_base,PFOOT_ACTIVE)[0]=0;s->player[PFOOT_PLAYER_FLAG]=0;
     f->walking=0;s->walking=0;InterlockedIncrement64(&f->sat);
     pvehk_control(k,1);   /* MD: its player took the ship's controls (lockstep_pilot_death.h, the control events) */
     (void)pfslot_chair(k,0);   /* 716670's tail, after its control events: the chair plays (instant 0, the seat click's) */
@@ -695,7 +696,7 @@ static void pfslot_settle(unsigned char *fpc) {
  * bank. Without `place` the caller puts P_k where X4 puts its own player (lockstep_pilot_teleport.h, the board). */
 static int pfslot_stand(unsigned k,double now,int place,int *placed) {
     pslot_slot *s=&pslots[k];pfslot_slot *f=&pfslots[k];int fault=0;
-    volatile unsigned char *requested=pnat_base+PFOOT_FP_REQUESTED;volatile uint32_t *share=(volatile uint32_t*)(pnat_base+PFOOT_COUNTER);
+    volatile unsigned char *requested=X4B(pnat_base,PFOOT_FP_REQUESTED);volatile uint32_t *share=(volatile uint32_t*)(X4B(pnat_base,PFOOT_COUNTER));
     unsigned char was_requested=*requested;uint32_t was_share=*share;unsigned char *fpc=NULL;int at=0;
     __attribute__((aligned(16))) float pose[16];
     *requested=1;*share=0;
@@ -711,7 +712,7 @@ static int pfslot_stand(unsigned k,double now,int place,int *placed) {
     if(fault) return pfslot_fail("slot_stand_fault");
     if(!fpc) return pfslot_fail("slot_fpc");
     if(!fpc[PFSLOT_FPC_READY]) return pfslot_fail("slot_fpc_first_update");
-    {int none=*(volatile int*)(pnat_base+PFSLOT_POSITION_NONE);memcpy(s->player+PFSLOT_POSITION,&none,4);}
+    {int none=*(volatile int*)(X4B(pnat_base,PFSLOT_POSITION_NONE));memcpy(s->player+PFSLOT_POSITION,&none,4);}
     fpc[PFSLOT_FPC_SEAT]=0;s->player[PFOOT_PLAYER_FLAG]=1;
     pfslot_bank_start(1);   /* K2-6: the live bank is slot k's in this scope */
     f->fpc=fpc;f->walking=1;s->walking=1;f->stood_tick=stats.issued;InterlockedIncrement64(&f->stood);
@@ -726,7 +727,7 @@ static int pfslot_get_up(unsigned k,double now) {
     if(!s->seated || (!s->controller && !s->docked) || pilot_slots[k-1].dead) {InterlockedIncrement64(&f->ignored);return 1;}
     unsigned char may=0,*conversation=NULL;int fault=0,state=0;
     /* K2-2: as the GetUpEvent's handler asks (706cc0): the conversation manager idle, then 716d80. */
-    if(read_local(pnat_base+PFSLOT_CONVERSATION,&conversation,8) && conversation && read_local(conversation+0x1a0,&state,4) && state!=1) {
+    if(read_local(X4B(pnat_base,PFSLOT_CONVERSATION),&conversation,8) && conversation && read_local(conversation+0x1a0,&state,4) && state!=1) {
         InterlockedIncrement64(&f->kept);return 1;
     }
     __try {may=pfslot_fn.may_stand(s->player);}
@@ -739,7 +740,7 @@ static int pfslot_get_up(unsigned k,double now) {
         void **vtable=NULL,*release=NULL;
         if(!read_local(s->ship,&vtable,8) || !vtable || !read_local(vtable+PSLOT_RELEASE,&release,8) || release!=(void*)pslot_fn.release)
             return pfslot_fail("slot_release_vtable");
-        if(InterlockedCompareExchangePointer((void*volatile*)s->controller,pnat_base+PSLOT_VTABLE,&s->vt.slots[0])!=(void*)&s->vt.slots[0])
+        if(InterlockedCompareExchangePointer((void*volatile*)s->controller,X4B(pnat_base,PSLOT_VTABLE),&s->vt.slots[0])!=(void*)&s->vt.slots[0])
             return pfslot_fail("slot_controller_vtable");
         ++pslot_own_release;
         __try {((void(*)(void*))release)(s->ship);}
@@ -804,7 +805,7 @@ static int pfslot_any_walking(void) {
 /* X4's own player holds a control position (it sits): its seat is one of X4's first-person count (lockstep_pilot_foot.h K1). */
 static int pfslot_canon_seated(void) {
     int position=0,none=0;
-    if(!pslot_p1 || !pnat_base || !read_local(pslot_p1+PFSLOT_POSITION,&position,4) || !read_local(pnat_base+PFSLOT_POSITION_NONE,&none,4)) return 0;
+    if(!pslot_p1 || !pnat_base || !read_local(pslot_p1+PFSLOT_POSITION,&position,4) || !read_local(X4B(pnat_base,PFSLOT_POSITION_NONE),&none,4)) return 0;
     return position!=none;
 }
 static int pfslot_own_walking(void) {
@@ -861,7 +862,7 @@ static int pfslot_pass(uint64_t tick) {
     if(!pfslot_hook_installed) {
         if(!pfslot_hook_install()) return pfslot_fail("slot_hook_install");
         pfslot_update_tick=tick?tick-1:0;pfslot_stage="live";
-    } else if(memcmp(pnat_base+PFSLOT_CALL_SITE,pfslot_site_patched,5)) return pfslot_fail("slot_hook_lost");
+    } else if(memcmp(X4B(pnat_base,PFSLOT_CALL_SITE),pfslot_site_patched,5)) return pfslot_fail("slot_hook_lost");
     for(unsigned k=2;k<=PILOT_SLOTS;k++) if(pfslots[k].reseat && !pfslot_reseat(k)) return 0;   /* a sit-down in another ship */
     if(!pfslot_undocked()) return 0;   /* a docked slot whose ship is free again: its controls */
     if(!pfslot_any_walking()) return 1;
@@ -915,26 +916,27 @@ static int pfslot_pins(void) {
     if(!pfslot_pins_checked) {
         int ok=1;
         for(unsigned i=0;ok && i<PFSLOT_PIN_COUNT;i++) {
-            if(pfslot_pin_table[i].sha[0]=='-') ok=!memcmp(image+pfslot_pin_table[i].rva,pfslot_handler_bytes,sizeof(pfslot_handler_bytes));
+            if(pfslot_pin_table[i].sha[0]=='-') ok=!memcmp(X4P(pfslot_pin_table[i].rva),X4EXPECT(pfslot_pin_table[i].rva,pfslot_handler_bytes,sizeof(pfslot_handler_bytes)),
+                                                                 sizeof(pfslot_handler_bytes));
             else ok=fpcb_pin_hash(image,pfslot_pin_table[i].rva,pfslot_pin_table[i].size,pfslot_pin_table[i].sha);
             if(!ok) pin_failed_rva=pfslot_pin_table[i].rva;
         }
         /* The call the stub replaces: call d7f8d0 at 9fe604. */
-        if(ok && !(ok=image[PFSLOT_CALL_SITE]==0xe8 && (unsigned)(PFSLOT_CALL_SITE+5u+*(const int32_t*)(image+PFSLOT_CALL_SITE+1))==PFSLOT_FPC_UPDATE))
+        if(ok && !(ok=X4P(PFSLOT_CALL_SITE)[0]==0xe8 && X4REL(PFSLOT_CALL_SITE+5u,*(const int32_t*)(X4P(PFSLOT_CALL_SITE)+1))==PFSLOT_FPC_UPDATE))
             pin_failed_rva=PFSLOT_CALL_SITE;
         pfslot_pins_checked=ok?1:-1;
     }
     return pfslot_pins_checked==1;
 }
 static void pfslot_use_image(void) {
-    pfslot_fn.may_stand=(unsigned char(*)(void*))(image+PFSLOT_MAY_STAND);pfslot_fn.make_fpc=(void(*)(void*))(image+PFSLOT_FPC_MAKE);
-    pfslot_fn.update=(void(*)(void*))(image+PFSLOT_FPC_UPDATE);pfslot_fn.pose=(void(*)(void*,float*,double,unsigned char))(image+PFSLOT_FPC_POSE);
-    pfslot_fn.place=(void(*)(void*,void*,unsigned char))(image+PFSLOT_PLACE);pfslot_fn.conn_type=(int(*)(int))(image+PFSLOT_CONN_TYPE);
-    pfslot_fn.ship_conn=(unsigned char(*)(void*,void*,int))(image+PFSLOT_SHIP_CONN);pfslot_fn.dock_conn=(unsigned char(*)(void*,void*,int))(image+PFSLOT_DOCK_CONN);
-    pfslot_fn.place_tagged=(void(*)(void*,void*,void*,unsigned char))(image+PFSLOT_PLACE_TAGGED);
-    pfslot_fn.ship_record=(void*(*)(void*,int))(image+PFSLOT_SHIP_RECORD);pfslot_fn.dock_record=(void*(*)(void*,int))(image+PFSLOT_DOCK_RECORD);
-    pfslot_fn.tag_has=(unsigned char(*)(void*,const int*))(image+PFSLOT_TAG_HAS);
-    pfslot_fn.seat_pose=(unsigned char(*)(void*,float*,void*,const int*))(image+PFSLOT_SEAT_POSE);
+    pfslot_fn.may_stand=(unsigned char(*)(void*))(X4P(PFSLOT_MAY_STAND));pfslot_fn.make_fpc=(void(*)(void*))(X4P(PFSLOT_FPC_MAKE));
+    pfslot_fn.update=(void(*)(void*))(X4P(PFSLOT_FPC_UPDATE));pfslot_fn.pose=(void(*)(void*,float*,double,unsigned char))(X4P(PFSLOT_FPC_POSE));
+    pfslot_fn.place=(void(*)(void*,void*,unsigned char))(X4P(PFSLOT_PLACE));pfslot_fn.conn_type=(int(*)(int))(X4P(PFSLOT_CONN_TYPE));
+    pfslot_fn.ship_conn=(unsigned char(*)(void*,void*,int))(X4P(PFSLOT_SHIP_CONN));pfslot_fn.dock_conn=(unsigned char(*)(void*,void*,int))(X4P(PFSLOT_DOCK_CONN));
+    pfslot_fn.place_tagged=(void(*)(void*,void*,void*,unsigned char))(X4P(PFSLOT_PLACE_TAGGED));
+    pfslot_fn.ship_record=(void*(*)(void*,int))(X4P(PFSLOT_SHIP_RECORD));pfslot_fn.dock_record=(void*(*)(void*,int))(X4P(PFSLOT_DOCK_RECORD));
+    pfslot_fn.tag_has=(unsigned char(*)(void*,const int*))(X4P(PFSLOT_TAG_HAS));
+    pfslot_fn.seat_pose=(unsigned char(*)(void*,float*,void*,const int*))(X4P(PFSLOT_SEAT_POSE));
 }
 /* After gate.pilot_foot (and the stock slots), before the first tick; identical rerun 1. */
 static int pfslot_arm_using(void) {
@@ -961,14 +963,14 @@ static int pchair_pins(void) {
     if(!pchair_pins_checked) {
         int ok=1;
         for(unsigned i=0;ok && i<PCHAIR_PIN_COUNT;i++)
-            if(!(ok=hash_ok(image+pchair_pin_table[i].rva,pchair_pin_table[i].size,pchair_pin_table[i].sha))) pin_failed_rva=pchair_pin_table[i].rva;
+            if(!(ok=hash_ok(X4P(pchair_pin_table[i].rva),pchair_pin_table[i].size,pchair_pin_table[i].sha))) pin_failed_rva=pchair_pin_table[i].rva;
         /* The trigger table's entries: the name's address (relocated in the game, the file's base in a mapped copy) and
          * the id the posts use. */
         for(unsigned i=0;ok && i<sizeof(pchair_triggers)/sizeof(*pchair_triggers);i++) {
             uint64_t at=0;int32_t id=0;const size_t n=strlen(pchair_triggers[i].text)+1;
-            memcpy(&at,image+pchair_triggers[i].entry,8);memcpy(&id,image+pchair_triggers[i].entry+8,4);
-            ok=(at==(uint64_t)(uintptr_t)(image+pchair_triggers[i].name) || at==0x140000000ull+pchair_triggers[i].name) &&
-               id==pchair_triggers[i].id && !memcmp(image+pchair_triggers[i].name,pchair_triggers[i].text,n);
+            memcpy(&at,X4P(pchair_triggers[i].entry),8);memcpy(&id,X4P(pchair_triggers[i].entry)+8,4);
+            ok=(at==(uint64_t)(uintptr_t)(X4P(pchair_triggers[i].name)) || at==0x140000000ull+x4_rva(pchair_triggers[i].name)) &&
+               id==pchair_triggers[i].id && !memcmp(X4P(pchair_triggers[i].name),pchair_triggers[i].text,n);
             if(!ok) pin_failed_rva=pchair_triggers[i].entry;
         }
         pchair_pins_checked=ok?1:-1;
@@ -976,11 +978,11 @@ static int pchair_pins(void) {
     return pchair_pins_checked==1;
 }
 static void pchair_use_image(void) {
-    pchair_fn.allocate=(void*(*)(size_t,uintptr_t,uintptr_t,uintptr_t,unsigned))(image+PCHAIR_ALLOCATE);
-    pchair_fn.event=(void*(*)(void*,int,void*,unsigned char,unsigned char))(image+PCHAIR_EVENT);
-    pchair_fn.post=(void(*)(void*,void*,double,unsigned char))(image+PCHAIR_POST);
-    pchair_fn.character=(unsigned char*(*)(void*))(image+PCHAIR_CHARACTER);
-    pchair_fn.trigger_id=(int(*)(uintptr_t,const void*))(image+PCHAIR_TRIGGER_ID);
+    pchair_fn.allocate=(void*(*)(size_t,uintptr_t,uintptr_t,uintptr_t,unsigned))(X4P(PCHAIR_ALLOCATE));
+    pchair_fn.event=(void*(*)(void*,int,void*,unsigned char,unsigned char))(X4P(PCHAIR_EVENT));
+    pchair_fn.post=(void(*)(void*,void*,double,unsigned char))(X4P(PCHAIR_POST));
+    pchair_fn.character=(unsigned char*(*)(void*))(X4P(PCHAIR_CHARACTER));
+    pchair_fn.trigger_id=(int(*)(uintptr_t,const void*))(X4P(PCHAIR_TRIGGER_ID));
 }
 /* After gate.pilot_foot_slots (its lookup and the tag), before the first tick; identical rerun 1. */
 static int pchair_arm_using(void) {
@@ -1030,10 +1032,10 @@ static int pfslot_status(char *out,size_t capacity) {
             unsigned char *c=NULL,*dock=NULL;void *vt=NULL;int fault=0;
             if(read_local(pslots[k].ship+0x200,&c,8) && c) read_local(c,&vt,8);
             if(pvehk_poll_on) {
-                __try {(void)((void*(*)(void*,void**))(void*)(pnat_base+PVEHK_DOCKED))(pslots[k].ship,(void**)&dock);}
+                __try {(void)((void*(*)(void*,void**))(void*)(X4B(pnat_base,PVEHK_DOCKED)))(pslots[k].ship,(void**)&dock);}
                 __except(GetExceptionCode()==EXCEPTION_ACCESS_VIOLATION?EXCEPTION_EXECUTE_HANDLER:EXCEPTION_CONTINUE_SEARCH) {fault=1;}
             }
-            more=snprintf(out+n,capacity-(size_t)n," dock%u=%llx/%d/%d",k,vt?(unsigned long long)((unsigned char*)vt-pnat_base):0ull,
+            more=snprintf(out+n,capacity-(size_t)n," dock%u=%llx/%d/%d",k,vt?(unsigned long long)(X4RB(pnat_base,(unsigned char*)vt)):0ull,
                 fault?-1:dock!=NULL,pslots[k].dock_checked);
             if(more<0) return 0;
             n+=more;

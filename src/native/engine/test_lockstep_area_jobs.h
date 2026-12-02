@@ -26,24 +26,24 @@ static void test_area_jobs(void) {
     /* Each site's job (its thunk as the callback, its body in the payload) runs at once with a job thread's context:
      * no synced game time, the published view, a random stream keyed by the tick and the job's place in it. */
     for(unsigned i=0;i<AREAJ_SITES;i++) {
-        payload[0]=object;payload[1]=image+areaj_sites[i].body;payload[2]=payload[3]=payload[4]=NULL;
-        assert(AJ_CALL(image+areaj_sites[i].thunk)==0 && test_aj_jobs==i+1 && !test_aj_queued && test_aj_seen_payload==payload);
+        payload[0]=object;payload[1]=X4P(areaj_sites[i].body);payload[2]=payload[3]=payload[4]=NULL;
+        assert(AJ_CALL(X4P(areaj_sites[i].thunk))==0 && test_aj_jobs==i+1 && !test_aj_queued && test_aj_seen_payload==payload);
         assert(!test_aj_seen_time && !test_aj_seen_previous && !test_aj_seen_view &&
                test_aj_seen_rng==lockstep_seed(AREAJ_DOMAIN,5,i+1,0,0,0));
         assert(!memcmp(tls+0x300,&time,8) && !memcmp(tls+0x328,&previous,8) && !memcmp(tls+0x314,&view,4) && !memcmp(tls+0x318,&rng,8));
         assert(areaj_sites[i].inlined==1);
     }
     /* The next tick starts its keys again. */
-    stats.issued=6;assert(AJ_CALL(image+areaj_sites[2].thunk)==0 && test_aj_seen_rng==lockstep_seed(AREAJ_DOMAIN,6,1,0,0,0));
+    stats.issued=6;assert(AJ_CALL(X4P(areaj_sites[2].thunk))==0 && test_aj_seen_rng==lockstep_seed(AREAJ_DOMAIN,6,1,0,0,0));
     assert(areaj_sites[2].inlined==2 && test_aj_jobs==4 && !areaj_forwarded && !areaj_failed);
     /* Everything else goes to X4's queue unchanged: another callback, one site's thunk with another site's body, no
      * object, a site that is not in, a thread without the game's context. */
     assert(AJ_CALL(test_aj_job)==7 && test_aj_queued==1);
-    payload[1]=image+areaj_sites[0].body;assert(AJ_CALL(image+areaj_sites[2].thunk)==7 && test_aj_queued==2);
-    payload[1]=image+areaj_sites[2].body;payload[0]=NULL;assert(AJ_CALL(image+areaj_sites[2].thunk)==7 && test_aj_queued==3);
-    payload[0]=object;areaj_sites[2].installed=0;assert(AJ_CALL(image+areaj_sites[2].thunk)==7 && test_aj_queued==4);
+    payload[1]=X4P(areaj_sites[0].body);assert(AJ_CALL(X4P(areaj_sites[2].thunk))==7 && test_aj_queued==2);
+    payload[1]=X4P(areaj_sites[2].body);payload[0]=NULL;assert(AJ_CALL(X4P(areaj_sites[2].thunk))==7 && test_aj_queued==3);
+    payload[0]=object;areaj_sites[2].installed=0;assert(AJ_CALL(X4P(areaj_sites[2].thunk))==7 && test_aj_queued==4);
     areaj_sites[2].installed=1;
-    assert(areaj_queue_impl(test_aj_queue,NULL,NULL,image+areaj_sites[2].thunk,payload,1,0)==7 && test_aj_queued==5);
+    assert(areaj_queue_impl(test_aj_queue,NULL,NULL,X4P(areaj_sites[2].thunk),payload,1,0)==7 && test_aj_queued==5);
     assert(test_aj_jobs==4 && areaj_forwarded==5 && !areaj_failed);
     char out[200];assert(areaj_status(out,sizeof(out))>0 && !strcmp(out,"installed=3/3 why=- inlined=1/1/2 forwarded=5 failed=0"));
     #undef AJ_CALL

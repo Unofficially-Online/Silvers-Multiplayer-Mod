@@ -37,7 +37,7 @@ static void test_mission_faction(void) {
 static void test_mission_owners(void) {
     test_mission_faction();
     _Alignas(16) static unsigned char cues[8][0x200];
-    const uintptr_t vt=(uintptr_t)image+SCRIPT_RNG_CUE_VT;
+    const uintptr_t vt=(uintptr_t)X4P(SCRIPT_RNG_CUE_VT);
     unsigned char *script=tmo_cue(cues[0],vt,0x10,NULL),*mission=tmo_cue(cues[1],vt,0x1615a0,script),
                   *sub=tmo_cue(cues[2],vt,0x1615a1,mission),*subsub=tmo_cue(cues[3],vt,0x1615a2,sub),
                   *other=tmo_cue(cues[4],vt,0x1615b7,script),*notcue=tmo_cue(cues[5],vt+8,0x1615a0,NULL),
@@ -67,7 +67,7 @@ static void test_mission_owners(void) {
     assert(!mpp_frame_enter(notcue) && mpp_frames==3);
     /* AI frames of a slot's own entities: the player itself, a child of it (the ship computer); others as they were */
     {   _Alignas(16) static unsigned char contexts[4][0x200],entities[2][0x100],players[2][0x100];
-        const uintptr_t avt=(uintptr_t)image+SCRIPT_RNG_AI_VT,cvt=(uintptr_t)image+SCRIPT_RNG_CUE_VT;const unsigned length=pslots[2].length;
+        const uintptr_t avt=(uintptr_t)X4P(SCRIPT_RNG_AI_VT),cvt=(uintptr_t)X4P(SCRIPT_RNG_CUE_VT);const unsigned length=pslots[2].length;
         uintptr_t v;
         v=(uintptr_t)players[0];memcpy(entities[0]+MPP_AI_PARENT,&v,8);     /* slot 2's computer */
         v=(uintptr_t)players[1];memcpy(entities[1]+MPP_AI_PARENT,&v,8);     /* somebody else's (slot 1's) */
@@ -140,7 +140,7 @@ static void test_mission_owners(void) {
     {   static _Alignas(16) unsigned char manager[0x400],list[UIMIS_MISSION_SIZE*3];
         unsigned char *const base=pnat_base;uint64_t kept=0;void *m=manager;uint64_t v;
         memset(manager,0,sizeof(manager));memset(list,0,sizeof(list));
-        pnat_base=image;memcpy(&kept,image+UIMIS_MISSION_MANAGER,8);memcpy(image+UIMIS_MISSION_MANAGER,&m,8);
+        pnat_base=image;memcpy(&kept,X4P(UIMIS_MISSION_MANAGER),8);memcpy(X4P(UIMIS_MISSION_MANAGER),&m,8);
         for(unsigned i=0;i<3;i++) {v=0x51u+i;memcpy(list+i*UIMIS_MISSION_SIZE,&v,8);}
         {uintptr_t range[2]={(uintptr_t)list,(uintptr_t)list+sizeof(list)};memcpy(manager+UIMIS_MISSIONS,range,16);}
         v=0x52;memcpy(manager+MPP_MGR_ACTIVE,&v,8);v=1;memcpy(manager+MPP_MGR_ACTIVE_INDEX,&v,8);
@@ -316,7 +316,7 @@ static void test_mission_owners(void) {
         /* Not armed: nothing moves. */
         mpp_armed=0;mpp_active[2]=0x52;mpp_active_enter(2,0);assert(!mpp_active_open && TMO_ACTIVE(0x52,0));mpp_active[2]=0;
 #undef TMO_ACTIVE
-        memcpy(image+UIMIS_MISSION_MANAGER,&kept,8);pnat_base=base;}
+        memcpy(X4P(UIMIS_MISSION_MANAGER),&kept,8);pnat_base=base;}
     /* Offers per slot, and helpers: a root instance made while slot 2's offers are generated, or under a frame of a cue
      * slot 2 owns, is slot 2's from its construction; one made elsewhere, in another scope or off the frame thread is
      * nobody's. The frames' answers keep the depth of owned frames. */
@@ -406,13 +406,13 @@ static void test_mission_owners(void) {
     {   static _Alignas(16) unsigned char live[0x200];const uirep_fns fns_was=uirep_fn;unsigned char *const base=pnat_base;uint64_t kept=0;
         tmo_cue(live,vt,0x88801,NULL);
         test_mpp_live=live;test_mpp_live_id=0x88801;uirep_fn.find=test_mpp_find;
-        pnat_base=image;memcpy(&kept,image+UIREP_MAP,8);{void *token=&test_mpp_live;memcpy(image+UIREP_MAP,&token,8);}
+        pnat_base=image;memcpy(&kept,X4P(UIREP_MAP),8);{void *token=&test_mpp_live;memcpy(X4P(UIREP_MAP),&token,8);}
         mpp_armed=1;mpp_count=0;mpp_full=mpp_pruned=0;
         assert(mpp_claim_id(2,0x88801));
         for(unsigned i=mpp_count;i<MPP_OWNERS;i++) assert(mpp_claim_id(3,0x990000+i));
         assert(mpp_claim_id(4,0x88802) && mpp_count==2 && mpp_pruned==MPP_OWNERS-1 && !mpp_full &&
                mpp_owner_of(0x88801)==2 && mpp_owner_of(0x88802)==4);
-        memcpy(image+UIREP_MAP,&kept,8);pnat_base=base;uirep_fn=fns_was;
+        memcpy(X4P(UIREP_MAP),&kept,8);pnat_base=base;uirep_fn=fns_was;
         mpp_armed=0;mpp_count=0;mpp_claims=mpp_pruned=0;
     }
     /* What a client's guidance may leave as its slot's active mission, on X4's cues (the stand-ins of the UI missions test:
@@ -424,12 +424,12 @@ static void test_mission_owners(void) {
         test_uimis_make_cue(0,"Guidance");test_uimis_make_cue(1,"GS_Terran1");test_uimis_make_cue(2,"Guidance");
         for(unsigned i=0;i<3;i++) {const uint64_t id=0x9001u+i;memcpy(test_uimis_cues[i]+MPP_CUE_ID,&id,8);}
         test_uimis_map_token=token;uirep_fn.find=test_uimis_find;
-        pnat_base=image;memcpy(&kept,image+UIREP_MAP,8);{void *map=token;memcpy(image+UIREP_MAP,&map,8);}
+        pnat_base=image;memcpy(&kept,X4P(UIREP_MAP),8);{void *map=token;memcpy(X4P(UIREP_MAP),&map,8);}
         mpp_armed=1;mpp_count=0;assert(!mpp_first_count && !mpp_active_own_test);
         assert(mpp_active_own(2,0) && mpp_active_own(2,0x9001) && !mpp_active_own(2,0x9002) && !mpp_active_own(2,0x9100) && !mpp_active_own(2,0x5555));
         assert(mpp_claim_id(2,0x9002) && mpp_claim_id(3,0x9003));
         assert(mpp_active_own(2,0x9002) && !mpp_active_own(3,0x9002) && !mpp_active_own(2,0x9003) && mpp_active_own(3,0x9003));
-        memcpy(image+UIREP_MAP,&kept,8);pnat_base=base;uirep_fn=fns_was;test_uimis_map_token=token_was;
+        memcpy(X4P(UIREP_MAP),&kept,8);pnat_base=base;uirep_fn=fns_was;test_uimis_map_token=token_was;
         mpp_armed=0;mpp_count=0;mpp_claims=0;
     }
     /* The join state: the table and the active missions as one line, a joiner's restore in the same order (the same hash
@@ -464,7 +464,7 @@ static void test_mission_owners(void) {
         at=(uintptr_t)cue;memcpy(cue+CUE_PATH_DEF,&at,8);memcpy(instance+CUE_PATH_DEF,&at,8);
         at=(uintptr_t)script;memcpy(cue+CUE_PATH_SCRIPT,&at,8);
         at=(uintptr_t)foreign;memcpy(foreign+CUE_PATH_DEF,&at,8);at=(uintptr_t)other;memcpy(foreign+CUE_PATH_SCRIPT,&at,8);
-        const uintptr_t cue_vt=(uintptr_t)image+SCRIPT_RNG_CUE_VT;const unsigned owners=mpp_count;
+        const uintptr_t cue_vt=(uintptr_t)X4P(SCRIPT_RNG_CUE_VT);const unsigned owners=mpp_count;
         memcpy(cue,&cue_vt,8);memcpy(instance,&cue_vt,8);memcpy(foreign,&cue_vt,8);
         mpp_count=0;mpp_first_count=0;mpp_first_kept=0;
         memset(mpp_first_scripts,0,sizeof(mpp_first_scripts));memset(mpp_first_not,0,sizeof(mpp_first_not));
@@ -499,7 +499,7 @@ static void test_mission_owners(void) {
         static pilot_slot slots_was[PILOT_SLOTS];memcpy(slots_was,pilot_slots,sizeof(pilot_slots));
         unsigned char *const ship_was=pslots[2].ship,*const p1_was=pslot_p1;const DWORD thread_was=ui_thread;
         script_rng_frame frame,*const current_was=script_rng_current;memset(&frame,0,sizeof(frame));
-        const uintptr_t cue_vt=(uintptr_t)image+SCRIPT_RNG_CUE_VT;uint64_t size,capacity=15,v;uintptr_t at;uint32_t kind;
+        const uintptr_t cue_vt=(uintptr_t)X4P(SCRIPT_RNG_CUE_VT);uint64_t size,capacity=15,v;uintptr_t at;uint32_t kind;
         size=strlen("Notifications");memcpy(notes+CUE_PATH_SCRIPT_NAME,"Notifications",size);
         memcpy(notes+CUE_PATH_SCRIPT_NAME+0x10,&size,8);memcpy(notes+CUE_PATH_SCRIPT_NAME+0x18,&capacity,8);
         size=strlen("Notifications2");memcpy(others+CUE_PATH_SCRIPT_NAME,"Notifications2",size);
@@ -589,10 +589,10 @@ static void test_mission_owners_native_image(const char *path) {
     unsigned char *prior=image;
     image=test_pmath_map(path);
     assert(mpp_create_pins());
-    {int32_t rel=0;assert(image[MPP_CREATE+0x65u]==0xe8);memcpy(&rel,image+MPP_CREATE+0x66u,4);assert(MPP_CREATE+0x6au+(uint32_t)rel==0xcaab00u);}   /* its ID */
+    {int32_t rel=0;assert(X4P(MPP_CREATE+0x65u)[0]==0xe8);memcpy(&rel,X4P(MPP_CREATE)+0x66u,4);assert(X4REL(MPP_CREATE+0x6au,rel)==0xcaab00u);}   /* its ID */
     /* the other two callers pass a parent instance in r8 (mov r8,rbp / mov r8,rdi): nested instances, not hooked */
     {static const unsigned char rbp[3]={0x4c,0x8b,0xc5},rdi[3]={0x4c,0x8b,0xc7};
-     assert(!memcmp(image+0x111dc7au,rbp,3) && image[0x111dc84u]==0xe8 && !memcmp(image+0x1114b98u,rdi,3) && image[0x1114ba1u]==0xe8);}
+     assert(!memcmp(X4P(0x111dc7au),rbp,3) && X4P(0x111dc84u)[0]==0xe8 && !memcmp(X4P(0x1114b98u),rdi,3) && X4P(0x1114ba1u)[0]==0xe8);}
     image=prior;
     printf("pinned native image mission owners verified (the cue instance constructor, its two root calls)\n");
 }

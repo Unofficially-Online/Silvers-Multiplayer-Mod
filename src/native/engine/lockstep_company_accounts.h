@@ -52,6 +52,10 @@ static const unsigned char cacc_c_owner_call[6]={0xff,0x92,0x20,0x16,0x00,0x00};
 static const unsigned char cacc_c_dest_bytes[7]={0x48,0x8b,0x0d,0xf4,0x27,0x4e,0x03};
 static const unsigned char cacc_a_dest_bytes[7]={0x48,0x8b,0x15,0x26,0xe7,0x4f,0x03};
 static const unsigned char cacc_b_dest_bytes[8]={0x48,0x0f,0x44,0x1d,0x54,0x27,0x4e,0x03};
+/* the running build's bytes (lockstep_builds.h X4EXPECT; the macro names the array inside itself) */
+#define cacc_c_dest_bytes ((const unsigned char *)X4EXPECT(CACC_C_DEST,cacc_c_dest_bytes,7))
+#define cacc_a_dest_bytes ((const unsigned char *)X4EXPECT(CACC_A_DEST,cacc_a_dest_bytes,7))
+#define cacc_b_dest_bytes ((const unsigned char *)X4EXPECT(CACC_B_DEST,cacc_b_dest_bytes,8))
 static int cacc_armed,cacc_installed;
 static const char *cacc_why="-";
 static unsigned char *cacc_page;
@@ -88,28 +92,29 @@ static __attribute__((noinline)) void *cacc_owner_real(void *container) {
 }
 static int cacc_pins(void) {
     if(!pnat_base) return 0;
-    return !memcmp(pnat_base+CACC_A,cacc_a_bytes,sizeof(cacc_a_bytes)) && !memcmp(pnat_base+CACC_B,cacc_b_bytes,sizeof(cacc_b_bytes)) &&
-           !memcmp(pnat_base+CACC_C,cacc_c_bytes,sizeof(cacc_c_bytes));
+    return !memcmp(X4B(pnat_base,CACC_A),X4EXPECT(CACC_A,cacc_a_bytes,sizeof(cacc_a_bytes)),sizeof(cacc_a_bytes)) &&
+           !memcmp(X4B(pnat_base,CACC_B),X4EXPECT(CACC_B,cacc_b_bytes,sizeof(cacc_b_bytes)),sizeof(cacc_b_bytes)) &&
+           !memcmp(X4B(pnat_base,CACC_C),X4EXPECT(CACC_C,cacc_c_bytes,sizeof(cacc_c_bytes)),sizeof(cacc_c_bytes));
 }
 static void cacc_call_bytes(unsigned char *out,unsigned rva,const unsigned char *target,unsigned size) {
-    const int32_t rel=(int32_t)((intptr_t)target-(intptr_t)(pnat_base+rva+5));
+    const int32_t rel=(int32_t)((intptr_t)target-(intptr_t)(X4B(pnat_base,rva)+5));
     out[0]=0xe8;memcpy(out+1,&rel,4);memset(out+5,0x90,size-5);
 }
 /* A site that crosses a 16-byte block: one write, before the first tick or at the session's end (nothing runs there then). */
 static int cacc_write(unsigned rva,const unsigned char *expected,const unsigned char *value,unsigned n) {
-    unsigned char *at=pnat_base+rva;DWORD old,ignored;
+    unsigned char *at=X4B(pnat_base,rva);DWORD old,ignored;
     if(memcmp(at,expected,n) || !VirtualProtect(at,n,PAGE_EXECUTE_READWRITE,&old)) return 0;
     memcpy(at,value,n);VirtualProtect(at,n,old,&ignored);FlushInstructionCache(GetCurrentProcess(),at,n);return 1;
 }
 static void cacc_uninstall(void) {
     if(!cacc_installed) return;
     int ok=1;
-    if(!memcmp(pnat_base+CACC_C_OWNER,cacc_c_owner_patched,6) && !cacc_write(CACC_C_OWNER,cacc_c_owner_patched,cacc_c_owner_call,6)) ok=0;
-    if(!memcmp(pnat_base+CACC_C_DEST,cacc_c_dest_patched,7) && !pview_cas(CACC_C_DEST,cacc_c_dest_patched,cacc_c_dest_bytes,7)) ok=0;
-    if(!memcmp(pnat_base+CACC_A_OWNER,cacc_a_owner_patched,6) && !pview_cas(CACC_A_OWNER,cacc_a_owner_patched,cacc_owner_call,6)) ok=0;
-    if(!memcmp(pnat_base+CACC_B_OWNER,cacc_b_owner_patched,6) && !pview_cas(CACC_B_OWNER,cacc_b_owner_patched,cacc_owner_call,6)) ok=0;
-    if(!memcmp(pnat_base+CACC_A_DEST,cacc_a_dest_patched,7) && !pview_cas(CACC_A_DEST,cacc_a_dest_patched,cacc_a_dest_bytes,7)) ok=0;
-    if(!memcmp(pnat_base+CACC_B_DEST,cacc_b_dest_patched,8) && !pview_cas(CACC_B_DEST,cacc_b_dest_patched,cacc_b_dest_bytes,8)) ok=0;
+    if(!memcmp(X4B(pnat_base,CACC_C_OWNER),cacc_c_owner_patched,6) && !cacc_write(CACC_C_OWNER,cacc_c_owner_patched,cacc_c_owner_call,6)) ok=0;
+    if(!memcmp(X4B(pnat_base,CACC_C_DEST),cacc_c_dest_patched,7) && !pview_cas(CACC_C_DEST,cacc_c_dest_patched,cacc_c_dest_bytes,7)) ok=0;
+    if(!memcmp(X4B(pnat_base,CACC_A_OWNER),cacc_a_owner_patched,6) && !pview_cas(CACC_A_OWNER,cacc_a_owner_patched,cacc_owner_call,6)) ok=0;
+    if(!memcmp(X4B(pnat_base,CACC_B_OWNER),cacc_b_owner_patched,6) && !pview_cas(CACC_B_OWNER,cacc_b_owner_patched,cacc_owner_call,6)) ok=0;
+    if(!memcmp(X4B(pnat_base,CACC_A_DEST),cacc_a_dest_patched,7) && !pview_cas(CACC_A_DEST,cacc_a_dest_patched,cacc_a_dest_bytes,7)) ok=0;
+    if(!memcmp(X4B(pnat_base,CACC_B_DEST),cacc_b_dest_patched,8) && !pview_cas(CACC_B_DEST,cacc_b_dest_patched,cacc_b_dest_bytes,8)) ok=0;
     if(ok) cacc_installed=0;else cacc_why="restore_refused";
 }
 /* On the frame thread before the first tick (no simulation code runs inside the regions now). */
@@ -119,12 +124,12 @@ static int cacc_install(void) {
     if(GetCurrentThreadId()!=ui_thread) {cacc_why="thread";return 0;}
     if(!cacc_pins()) {cacc_why="pins";return 0;}
     if(!cacc_page) {
-        const uintptr_t at=(uintptr_t)(pnat_base+CACC_A)&~(uintptr_t)65535;
+        const uintptr_t at=(uintptr_t)(X4B(pnat_base,CACC_A))&~(uintptr_t)65535;
         for(uintptr_t distance=65536;distance<0x70000000 && !cacc_page;distance+=65536)
             for(int sign=-1;sign<=1 && !cacc_page;sign+=2) {
                 unsigned char *p=VirtualAlloc((void*)(sign<0?at-distance:at+distance),0x1000,MEM_RESERVE|MEM_COMMIT,PAGE_READWRITE);
                 if(!p) continue;
-                const intptr_t d=(intptr_t)p-(intptr_t)(pnat_base+CACC_A),e=(intptr_t)p-(intptr_t)(pnat_base+CACC_B);   /* C lies beside B */
+                const intptr_t d=(intptr_t)p-(intptr_t)(X4B(pnat_base,CACC_A)),e=(intptr_t)p-(intptr_t)(X4B(pnat_base,CACC_B));   /* C lies beside B */
                 if(d>INT32_MIN+0x1000000 && d<INT32_MAX-0x1000000 && e>INT32_MIN+0x1000000 && e<INT32_MAX-0x1000000) cacc_page=p;
                 else VirtualFree(p,0,MEM_RELEASE);
             }

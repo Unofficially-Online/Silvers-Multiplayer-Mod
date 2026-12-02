@@ -71,9 +71,9 @@ static uint64_t co_frames,co_total_multi,co_total_unsorted,co_total_ties,co_tota
 static const char *co_stage="idle";
 static uint64_t co_mix(uint64_t x) {x^=x>>33;x*=0xff51afd7ed558ccdULL;x^=x>>33;x*=0xc4ceb9fe1a85ec53ULL;x^=x>>33;return x;}
 static int co_pins(void) {
-    return hash_ok(image+CO_POST,0xed,"58b80a15cd07746aeb8e15c6b91230adeb30b3355fe80f58dc1b93b5c72925c3") &&
-        hash_ok(image+CO_APPEND,0x7b,"449d0bb0bffbf44f1a11f34be34d77731e26d70da48918b9e7a12e3474befbf3") &&
-        hash_ok(image+CO_SPLICE,0x8c,"cc3bbb56020941742707e330b83ef07c7baee3d180bf8bb0ec39a42f0cacbd25");
+    return hash_ok(X4P(CO_POST),0xed,"58b80a15cd07746aeb8e15c6b91230adeb30b3355fe80f58dc1b93b5c72925c3") &&
+        hash_ok(X4P(CO_APPEND),0x7b,"449d0bb0bffbf44f1a11f34be34d77731e26d70da48918b9e7a12e3474befbf3") &&
+        hash_ok(X4P(CO_SPLICE),0x8c,"cc3bbb56020941742707e330b83ef07c7baee3d180bf8bb0ec39a42f0cacbd25");
 }
 static int co_arm(int mode,unsigned options) {
     if(co_armed) return stats.active && co_mode==mode;
@@ -93,9 +93,9 @@ static int co_trace_arm(void) {
 /* Before the pass is released (MoveWorker): note the tail and size. */
 static void co_before_release(void) {
     if(!co_armed || !stats.active) return;
-    CRITICAL_SECTION *lock=(CRITICAL_SECTION*)(image+CO_LOCK);
+    CRITICAL_SECTION *lock=(CRITICAL_SECTION*)(X4P(CO_LOCK));
     EnterCriticalSection(lock);
-    co_sentinel=*(unsigned char**)(image+CO_QUEUE);co_size_before=*(uint64_t*)(image+CO_QUEUE+8);
+    co_sentinel=*(unsigned char**)(X4P(CO_QUEUE));co_size_before=*(uint64_t*)(X4P(CO_QUEUE)+8);
     co_tail=co_sentinel?*(unsigned char**)(co_sentinel+8):NULL;
     LeaveCriticalSection(lock);
     co_noted=co_sentinel && co_tail;if(!co_noted) co_fail("queue");
@@ -161,7 +161,7 @@ static void co_read_command(co_cmd *c,unsigned char *node,uint32_t position) {
     read_local(node+CO_PAYLOAD,&kind,4);read_local(node+CO_PAYLOAD+8,&runtime,8);
     read_local(node+CO_PAYLOAD+0x10,&event,8);read_local(node+CO_PAYLOAD+0x18,&time,8);
     c->node=node;c->kind=kind;c->runtime=runtime;c->time=time;c->position=position;c->etype=0xffffffffu;
-    if(event && read_local(event,&vt,8) && vt>=image && vt<image+0x6fa9000) c->etype=(uint32_t)(vt-image);
+    if(event && read_local(event,&vt,8) && vt>=image && vt<X4P(0x6fa9000)) c->etype=(uint32_t)(X4R(vt));
     c->key=runtime?world_identity_key(runtime,&klass):0;c->klass=klass;
     if(c->klass==WORLD_KEY_NONE) c->key=0;
     c->ref[0]=c->ref[1]=0;
@@ -178,10 +178,10 @@ static void co_after_join(int joined) {
     co_noted=0;
     if(co_tick!=stats.issued) {co_tick=stats.issued;memset(&co_frame,0,sizeof(co_frame));}
     if(!joined) ++co_unjoined;
-    CRITICAL_SECTION *lock=(CRITICAL_SECTION*)(image+CO_LOCK);
+    CRITICAL_SECTION *lock=(CRITICAL_SECTION*)(X4P(CO_LOCK));
     EnterCriticalSection(lock);
-    unsigned char *sentinel=*(unsigned char**)(image+CO_QUEUE),*node;
-    uint64_t size=*(uint64_t*)(image+CO_QUEUE+8);unsigned n=0,full=0;
+    unsigned char *sentinel=*(unsigned char**)(X4P(CO_QUEUE)),*node;
+    uint64_t size=*(uint64_t*)(X4P(CO_QUEUE)+8);unsigned n=0,full=0;
     if(sentinel!=co_sentinel) {++co_swapped;node=sentinel?*(unsigned char**)sentinel:NULL;co_frame.pre=0;}
     else {node=*(unsigned char**)co_tail;co_frame.pre=co_size_before;}
     for(;node && node!=sentinel;node=*(unsigned char**)node) {

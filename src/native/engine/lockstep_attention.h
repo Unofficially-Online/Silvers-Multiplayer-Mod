@@ -146,18 +146,18 @@ static void attention_refresh(void *self) {
     memcpy(&s->time,&time,8);attention_execute(original,s,actor,rng,self,time);
 }
 static int attention_swap(uint64_t expected,uint64_t value) {
-    DWORD old,ignored;if(!VirtualProtect(image+ATTENTION_ENTRY,8,PAGE_EXECUTE_READWRITE,&old)) return 0;
-    uint64_t actual=(uint64_t)InterlockedCompareExchange64((volatile LONG64*)(image+ATTENTION_ENTRY),(LONG64)value,(LONG64)expected);
-    VirtualProtect(image+ATTENTION_ENTRY,8,old,&ignored);FlushInstructionCache(GetCurrentProcess(),image+ATTENTION_ENTRY,8);return actual==expected;
+    DWORD old,ignored;if(!VirtualProtect(X4P(ATTENTION_ENTRY),8,PAGE_EXECUTE_READWRITE,&old)) return 0;
+    uint64_t actual=(uint64_t)InterlockedCompareExchange64((volatile LONG64*)(X4P(ATTENTION_ENTRY)),(LONG64)value,(LONG64)expected);
+    VirtualProtect(X4P(ATTENTION_ENTRY),8,old,&ignored);FlushInstructionCache(GetCurrentProcess(),X4P(ATTENTION_ENTRY),8);return actual==expected;
 }
 static int attention_install(int seed,int initial) {
     if(!boot_mode || GetModuleHandleW(L"x4lan_fixedtick_64.dll") ||
-       !hash_ok(image+ATTENTION_ENTRY,188,"b89efdd1ce0a8d0901c88c63c0d7ac54f14cc90138459ccf7bf8e7835b19401f")) return 0;
-    intptr_t distance=(intptr_t)(thunk+608)-(intptr_t)(image+ATTENTION_ENTRY+5);
+       !hash_ok(X4P(ATTENTION_ENTRY),188,"b89efdd1ce0a8d0901c88c63c0d7ac54f14cc90138459ccf7bf8e7835b19401f")) return 0;
+    intptr_t distance=(intptr_t)(thunk+608)-(intptr_t)(X4P(ATTENTION_ENTRY)+5);
     if(distance<INT32_MIN || distance>INT32_MAX) return 0;
     if(!thunk_slot_ready(576)) return 0;
     if(!thunk_unwind_prepare(576)) return 0;
-    memcpy(&attention_original_word,image+ATTENTION_ENTRY,8);attention_patched_word=attention_original_word;
+    memcpy(&attention_original_word,X4P(ATTENTION_ENTRY),8);attention_patched_word=attention_original_word;
     unsigned char *patch=(unsigned char*)&attention_patched_word;patch[0]=0xe9;int32_t rel=(int32_t)distance;memcpy(patch+1,&rel,4);patch[5]=0x90;
     if(!attention_swap(attention_original_word,attention_patched_word)) return 0;
     attention_seeded=seed;attention_initial=initial;attention_installed=1;return 1;

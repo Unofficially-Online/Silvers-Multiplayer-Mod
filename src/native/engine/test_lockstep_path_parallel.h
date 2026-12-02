@@ -77,7 +77,7 @@ static DWORD WINAPI test_ppar_thread(void *arg) {
     fn(fn_arg);free(j);return 0;
 }
 static int test_ppar_queue(void *mgr,void *cb,void *payload,unsigned cat,unsigned prio) {
-    (void)mgr;assert(cb==image+TRAVEL_JOB_THUNK && cat==1 && !prio);
+    (void)mgr;assert(cb==X4P(TRAVEL_JOB_THUNK) && cat==1 && !prio);
     if(test_ppar_refuse) return -1;
     test_ppar_job *j=malloc(sizeof(*j));assert(j);memcpy(j->payload,payload,PPAR_PAYLOAD);
     if(test_ppar_hold) {test_ppar_held[test_ppar_held_count++]=j;return 0;}
@@ -109,7 +109,7 @@ static void test_ppar_take(test_ppar_world *w) {
         w->cursor[b]=*(unsigned char**)(test_ppar_b[b].batch+0x18);
     }
     memcpy(w->words,test_ppar_entry_word,sizeof(w->words));memcpy(w->cheap,test_ppar_seen_cheap,sizeof(w->cheap));
-    ppar_list *queue=(ppar_list*)(image+PPAR_CMDQ);
+    ppar_list *queue=(ppar_list*)(X4P(PPAR_CMDQ));
     for(ppar_node *p=queue->head->next;p!=queue->head;) {
         assert(p->next->prev==p);ppar_node *next=p->next;assert(w->queued<64);memcpy(&w->queue[w->queued++],p->value,8);free(p);p=next;
     }
@@ -124,7 +124,7 @@ static int test_ppar_same(const test_ppar_world *a,const test_ppar_world *b) {
 }
 /* The inline mode, here: batches in order, each from its cursor, the count rule, the batch word carried by unkeyed agents. */
 static void test_ppar_inline(uint64_t tick,unsigned n_full) {
-    ppar_list *queue=(ppar_list*)(image+PPAR_CMDQ);
+    ppar_list *queue=(ppar_list*)(X4P(PPAR_CMDQ));
     for(unsigned b=0;b<TEST_PPAR_BATCHES;b++) {
         test_ppar_batch *t=&test_ppar_b[b];unsigned char kind=t->batch[0],*sentinel=t->sentinel,*node=*(unsigned char**)(t->batch+0x18);
         uint64_t word=lockstep_seed(TRAVEL_DOMAIN,tick,b+1,0,0,0);unsigned char cheap=0,*cursor=NULL;
@@ -146,12 +146,12 @@ static void test_ppar_pass(uint64_t tick,unsigned helpers,int order) {
     static unsigned char payload[0x98];
     stats.issued=tick;ppar_helpers=helpers;ppar_order=order;
     for(unsigned b=0;b<TEST_PPAR_BATCHES;b++) {
-        memset(payload,0,sizeof(payload));*(unsigned char**)payload=test_ppar_b[b].batch;*(void**)(payload+8)=image+TRAVEL_BATCH_JOB;
-        assert(travel_queue_impl(test_ppar_noop_queue,image+TRAVEL_JOB_THUNK,image+TRAVEL_BATCH_JOB,test_ppar_tls_block,NULL,
-                                 image+TRAVEL_JOB_THUNK,payload,1,0)==0);
+        memset(payload,0,sizeof(payload));*(unsigned char**)payload=test_ppar_b[b].batch;*(void**)(payload+8)=X4P(TRAVEL_BATCH_JOB);
+        assert(travel_queue_impl(test_ppar_noop_queue,X4P(TRAVEL_JOB_THUNK),X4P(TRAVEL_BATCH_JOB),test_ppar_tls_block,NULL,
+                                 X4P(TRAVEL_JOB_THUNK),payload,1,0)==0);
     }
     assert(ppar_pass_open && ppar_count==TEST_PPAR_BATCHES && !test_ppar_calls);   /* recorded only: nothing ran */
-    unsigned char *manager=*(unsigned char**)(image+PPAR_MANAGER);
+    unsigned char *manager=*(unsigned char**)(X4P(PPAR_MANAGER));
     *(LONG*)(manager+PPAR_M_JOBS)=(LONG)TEST_PPAR_BATCHES;
     HANDLE barrier=CreateSemaphoreW(NULL,0,1,NULL);assert(barrier);*(HANDLE*)(manager+PPAR_M_BARRIER)=barrier;
     unsigned char *tls=test_ppar_tls_block;const uint64_t time=0x4010000000000000ULL,rng=0x55aa55aa12345678ULL;const uint32_t view=1;
@@ -159,7 +159,7 @@ static void test_ppar_pass(uint64_t tick,unsigned helpers,int order) {
     assert(ppar_wait(barrier,1000)==WAIT_OBJECT_0);   /* released by the pass's tails */
     CloseHandle(barrier);assert(!*(LONG*)(manager+PPAR_M_JOBS));
     assert(!memcmp(tls+0x300,&time,8) && !memcmp(tls+0x328,&time,8) && !memcmp(tls+0x314,&view,4) && !memcmp(tls+0x318,&rng,8));
-    assert(!ppar_pass_open && !ppar_count && !*(LONG*)(image+PPAR_READERS));
+    assert(!ppar_pass_open && !ppar_count && !*(LONG*)(X4P(PPAR_READERS)));
 }
 static void test_path_parallel(void) {
     static test_ppar_batch batches[TEST_PPAR_BATCHES];static ppar_node queue_sentinel;
@@ -189,13 +189,13 @@ static void test_path_parallel(void) {
     test_ppar_unmapped[0][1]=1;
     /* The command queue, its lock, the manager (dt, time, the barrier's lock) and the view readers in the test image. */
     queue_sentinel.next=queue_sentinel.prev=&queue_sentinel;
-    ppar_list *queue=(ppar_list*)(image+PPAR_CMDQ);queue->head=&queue_sentinel;queue->size=0;
-    InitializeCriticalSection((CRITICAL_SECTION*)(image+PPAR_CMDQ_LOCK));InitializeCriticalSection((CRITICAL_SECTION*)(image+PPAR_READERS_LOCK));
-    HANDLE readers_event=CreateEventW(NULL,FALSE,FALSE,NULL);assert(readers_event);*(HANDLE*)(image+PPAR_READERS_EVENT)=readers_event;
+    ppar_list *queue=(ppar_list*)(X4P(PPAR_CMDQ));queue->head=&queue_sentinel;queue->size=0;
+    InitializeCriticalSection((CRITICAL_SECTION*)(X4P(PPAR_CMDQ_LOCK)));InitializeCriticalSection((CRITICAL_SECTION*)(X4P(PPAR_READERS_LOCK)));
+    HANDLE readers_event=CreateEventW(NULL,FALSE,FALSE,NULL);assert(readers_event);*(HANDLE*)(X4P(PPAR_READERS_EVENT))=readers_event;
     static unsigned char manager[0x400],jtm[0x600];memset(manager,0,sizeof(manager));
     const float dt=1.0f/30.0f;const double game=123.5;memcpy(manager+PPAR_M_DT,&dt,4);memcpy(manager+PPAR_M_TIME,&game,8);
     InitializeCriticalSection((CRITICAL_SECTION*)(manager+PPAR_M_LOCK));
-    void *p=manager;memcpy(image+PPAR_MANAGER,&p,8);p=jtm;memcpy(image+PPAR_JTM,&p,8);
+    void *p=manager;memcpy(X4P(PPAR_MANAGER),&p,8);p=jtm;memcpy(X4P(PPAR_JTM),&p,8);
     int saved_active=stats.active,saved_phase=boot_phase;uint64_t saved_issued=stats.issued;unsigned saved_n=pbud_n;
     stats.active=1;boot_phase=3;InterlockedExchange(&travel_active,1);pbud_n=4;
     const LONG saved_all=actor_all_armed;InterlockedExchange(&actor_all_armed,1);
@@ -295,10 +295,10 @@ static void test_path_parallel(void) {
     InterlockedExchange(&ppar_active,0);assert(!ppar_on());
     ppar_agent_override=NULL;ppar_tls_override=NULL;ppar_queue_override=NULL;ppar_identity_override=NULL;ppar_installed=0;
     InterlockedExchange(&travel_active,0);InterlockedExchange(&actor_all_armed,saved_all);pbud_n=saved_n;
-    DeleteCriticalSection((CRITICAL_SECTION*)(image+PPAR_CMDQ_LOCK));memset(image+PPAR_CMDQ_LOCK,0,sizeof(CRITICAL_SECTION));
-    DeleteCriticalSection((CRITICAL_SECTION*)(image+PPAR_READERS_LOCK));memset(image+PPAR_READERS_LOCK,0,sizeof(CRITICAL_SECTION));
-    CloseHandle(readers_event);memset(image+PPAR_READERS_EVENT,0,8);DeleteCriticalSection((CRITICAL_SECTION*)(manager+PPAR_M_LOCK));
-    memset(image+PPAR_CMDQ,0,16);memset(image+PPAR_MANAGER,0,8);memset(image+PPAR_JTM,0,8);
+    DeleteCriticalSection((CRITICAL_SECTION*)(X4P(PPAR_CMDQ_LOCK)));memset(X4P(PPAR_CMDQ_LOCK),0,sizeof(CRITICAL_SECTION));
+    DeleteCriticalSection((CRITICAL_SECTION*)(X4P(PPAR_READERS_LOCK)));memset(X4P(PPAR_READERS_LOCK),0,sizeof(CRITICAL_SECTION));
+    CloseHandle(readers_event);memset(X4P(PPAR_READERS_EVENT),0,8);DeleteCriticalSection((CRITICAL_SECTION*)(manager+PPAR_M_LOCK));
+    memset(X4P(PPAR_CMDQ),0,16);memset(X4P(PPAR_MANAGER),0,8);memset(X4P(PPAR_JTM),0,8);
     for(unsigned b=0;b<TEST_PPAR_BATCHES;b++) for(unsigned i=0;i<batches[b].members;i++) *(unsigned char**)(batches[b].ships[i].agent+PPAR_FORMATION)=NULL;
     stats.active=saved_active;boot_phase=saved_phase;stats.issued=saved_issued;
     printf("path parallel groups/inline order/words/cheap/cursors/queue/helpers/tokens/fallback tests PASS\n");
@@ -311,15 +311,15 @@ static void test_path_parallel_image(const char *path) {
     unsigned char *page=ppar_page_near();assert(page);
     assert(ppar_prepare(page));
     const unsigned char *w=(const unsigned char*)&ppar_wait_patched;int32_t d;memcpy(&d,w+2,4);
-    assert(w[0]==0xff && w[1]==0x15 && image+PPAR_WAIT_SITE+6+d==page && *(void**)page==(void*)ppar_wait);
+    assert(w[0]==0xff && w[1]==0x15 && X4P(PPAR_WAIT_SITE)+6+d==page && *(void**)page==(void*)ppar_wait);
     ppar_page=page;ppar_installed=1;
     assert(ppar_swap8(PPAR_WAIT_WORD,ppar_wait_original,ppar_wait_patched));ppar_wait_installed=1;
-    assert(memcmp(image+PPAR_WAIT_WORD,&ppar_wait_original,8) && ppar_owned());
+    assert(memcmp(X4P(PPAR_WAIT_WORD),&ppar_wait_original,8) && ppar_owned());
     assert(ppar_pins() && travel_pins());   /* RunPass's pins through the patch view */
-    unsigned char copy[8];assert(read_local(image+PPAR_WAIT_WORD,copy,8) && !memcmp(copy,&ppar_wait_original,8));
-    image[PPAR_WAIT_WORD+7]^=1;assert(!ppar_owned());image[PPAR_WAIT_WORD+7]^=1;assert(ppar_owned());
+    unsigned char copy[8];assert(read_local(X4P(PPAR_WAIT_WORD),copy,8) && !memcmp(copy,&ppar_wait_original,8));
+    X4P(PPAR_WAIT_WORD+7)[0]^=1;assert(!ppar_owned());X4P(PPAR_WAIT_WORD+7)[0]^=1;assert(ppar_owned());
     ppar_restore();
-    assert(!ppar_installed && ppar_restored && !memcmp(image+PPAR_WAIT_WORD,&ppar_wait_original,8));
+    assert(!ppar_installed && ppar_restored && !memcmp(X4P(PPAR_WAIT_WORD),&ppar_wait_original,8));
     ppar_page=NULL;ppar_restored=0;
     VirtualFree(image,0,MEM_RELEASE);image=prior;
     printf("path parallel native image tests PASS\n");

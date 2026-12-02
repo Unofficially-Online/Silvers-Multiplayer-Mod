@@ -11,11 +11,11 @@ static void origin_test_register_unwind(void) {
      * Region starts after its synthetic prologue, so every code offset is0. */
     const unsigned char post[]={1,0,6,0,0,0x64,9,0,0,0x34,8,0,0,0x52,0,0x70};
     const unsigned char delivery[]={1,0,1,0,0,0x42,0,0}; /* SUB RSP,28 */
-    memcpy(image+0x5000300,post,sizeof(post));memcpy(image+0x5000320,delivery,sizeof(delivery));
+    memcpy(X4P(0x5000300),post,sizeof(post));memcpy(X4P(0x5000320),delivery,sizeof(delivery));
     origin_test_unwind[0]=(RUNTIME_FUNCTION){0x1abb07,0x1abb26,0x5000300};
     origin_test_unwind[1]=(RUNTIME_FUNCTION){0x99c5ad,0x99c5b5,0x5000320};
     assert(RtlAddFunctionTable(origin_test_unwind,2,(DWORD64)(uintptr_t)image));
-    DWORD64 base=0;assert(RtlLookupFunctionEntry((DWORD64)(uintptr_t)(image+0x1abb0c),&base,NULL)==&origin_test_unwind[0]);
+    DWORD64 base=0;assert(RtlLookupFunctionEntry((DWORD64)(uintptr_t)(X4P(0x1abb0c)),&base,NULL)==&origin_test_unwind[0]);
     assert(base==(DWORD64)(uintptr_t)image);
 }
 static void origin_test_throwing_call(unsigned mode) {
@@ -75,7 +75,7 @@ static void transition_test_throw_activation(int context,unsigned char active) {
 }
 static void transition_test_nested_activation(int context,unsigned char active) {
     assert(context==8 && active==1);
-    transition_activate_observe(transition_test_throw_activation,7,1,(uintptr_t)(image+1));
+    transition_activate_observe(transition_test_throw_activation,7,1,(uintptr_t)(X4P(1)));
 }
 static void test_transition_seh(void) {
     for(unsigned mode=0;mode<4;mode++) {
@@ -83,9 +83,9 @@ static void test_transition_seh(void) {
         transition_scope parent={0};transition_event *sentinel=&transition_events[TRANSITION_MAX-1];parent.event=sentinel;
         assert(TlsSetValue(transition_tls,&parent));
         __try {
-            if(mode==0) transition_transfer_observe(transition_test_throw_transfer,next_controller,old_controller,0,1,(uintptr_t)(image+1));
-            else if(mode==1) transition_publish_observe(transition_test_throw_publish,object,next_controller,1,(uintptr_t)(image+1));
-            else transition_activate_observe(mode==2?transition_test_throw_activation:transition_test_nested_activation,8,1,(uintptr_t)(image+1));
+            if(mode==0) transition_transfer_observe(transition_test_throw_transfer,next_controller,old_controller,0,1,(uintptr_t)(X4P(1)));
+            else if(mode==1) transition_publish_observe(transition_test_throw_publish,object,next_controller,1,(uintptr_t)(X4P(1)));
+            else transition_activate_observe(mode==2?transition_test_throw_activation:transition_test_nested_activation,8,1,(uintptr_t)(X4P(1)));
             assert(0);
         } __except(origin_test_filter(GetExceptionCode())) {}
         assert(origin_test_caught==1 && transition_test_raise_calls==1 && !transition_open);

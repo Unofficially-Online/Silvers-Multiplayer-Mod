@@ -64,10 +64,10 @@ static void test_rft_engine(void) {
     *(unsigned char**)(test_rft_state+RFOOT_STATE_MAP+8)=test_rft_node;*(int32_t*)(test_rft_node+0x20)=1;*(uint64_t*)(test_rft_node+0x68)=TRFT_CHAR;
     *(uint64_t*)(test_rft_state+RFOOT_STATE_MOTION)=TRFT_MOTION;
     if(!test_rft_mgr) test_rft_mgr=VirtualAlloc(NULL,(RFOOT_ASSET_TABLES+16u)*0x18u,MEM_COMMIT|MEM_RESERVE,PAGE_READWRITE);
-    assert(test_rft_mgr);*(unsigned char**)(image+RFOOT_ASSETS)=test_rft_mgr;
+    assert(test_rft_mgr);*(unsigned char**)(X4P(RFOOT_ASSETS))=test_rft_mgr;
     for(unsigned t=3;t<=4;t++) {
         if(!test_rft_entries[t]) test_rft_entries[t]=calloc(8,RFOOT_ASSET_ENTRY);
-        *(unsigned char**)(test_rft_mgr+(RFOOT_ASSET_TABLES+t)*0x18u)=test_rft_entries[t];*(uint64_t*)(image+RFOOT_ASSET_COUNTS+8u*t)=8;
+        *(unsigned char**)(test_rft_mgr+(RFOOT_ASSET_TABLES+t)*0x18u)=test_rft_entries[t];*(uint64_t*)(X4P(RFOOT_ASSET_COUNTS)+8u*t)=8;
     }
     *(unsigned char**)(test_rft_entries[3]+5u*RFOOT_ASSET_ENTRY)=test_rft_inst;*(unsigned char**)(test_rft_entries[4]+7u*RFOOT_ASSET_ENTRY)=test_rft_motion;
     *(unsigned char**)(test_rft_motion+RFOOT_MOTION_DATA)=test_rft_mdata[1];
@@ -76,7 +76,7 @@ static void test_rft_engine(void) {
     *(unsigned char***)(test_rft_list+8)=test_rft_controls;*(uint32_t*)(test_rft_list+0x10)=2;
     for(unsigned c=0;c<2;c++) {*(unsigned char**)(test_rft_ctl[c]+RFOOT_CONTROL_MOTION)=test_rft_mdata[c];*(float*)(test_rft_ctl[c]+RFOOT_CONTROL_ELAPSED)=0.25f+c;}
     for(unsigned i=0;i<TRFT_COUNT;i++) {
-        unsigned char *npc=test_rft_npc[i];*(unsigned char**)npc=image+RFOOT_NPC_VTABLE;*(uint64_t*)(npc+RDISP_ID)=test_rft_id(i);
+        unsigned char *npc=test_rft_npc[i];*(unsigned char**)npc=X4P(RFOOT_NPC_VTABLE);*(uint64_t*)(npc+RDISP_ID)=test_rft_id(i);
         *(unsigned char**)test_rft_vc(npc)=test_rft_room;*(unsigned char**)(test_rft_vc(npc)+RDISP_VC_BLOCK)=test_rft_pose[i];
         *(unsigned char**)(npc+RFOOT_NPC_BODY+RFOOT_BODY_STATE)=test_rft_state;
         memset(test_rft_pose[i]+0x40,0x6c,RDISP_BLOCK_BYTES-0x40);test_rft_live(i,1);
@@ -84,7 +84,7 @@ static void test_rft_engine(void) {
     /* Slot 2 walks (its FirstPersonController); slot 3 does not; slot 1 is X4's player with an FPC as its movement controller. */
     pfslot_armed=1;memset(pfslots,0,sizeof(pfslots));pfslots[2].walking=1;pfslots[2].fpc=test_rft_fpc[2];
     {rdisp_xf x;float f[16];test_rd_xf(&x,1,0.9,1.5,1.5,-2.5);test_rd_floats(&x,f);memcpy(test_rft_fpc[2]+RFOOT_FPC_POSE,f,64);memcpy(test_rft_fpc[1]+RFOOT_FPC_POSE,f,64);}
-    *(unsigned char**)test_rft_fpc[1]=image+RFOOT_FPC_VTABLE;*(unsigned char**)(test_rft_p1+RFOOT_MOVEMENT)=test_rft_fpc[1];pslot_p1=test_rft_p1;
+    *(unsigned char**)test_rft_fpc[1]=X4P(RFOOT_FPC_VTABLE);*(unsigned char**)(test_rft_p1+RFOOT_MOVEMENT)=test_rft_fpc[1];pslot_p1=test_rft_p1;
     test_rft_fpc[1][RFOOT_FPC_GROUND]=test_rft_fpc[2][RFOOT_FPC_GROUND]=1;   /* both on the ground (their vertical speed 0) */
     test_rd_xf(&test_rft_c,0,0,0,0,0);
 }
@@ -159,9 +159,9 @@ static void test_rft_observe(void) {
     }
     assert(strstr(test_rft_row(2),"seq=2 tick=11 kind=render ") && rfoot_anim_reads==6 && !rfoot_anim_fail);
     /* An animation the reads cannot follow: the map without key 1 takes the default handle (none here: no type), counted. */
-    *(int32_t*)(test_rft_node+0x20)=2;*(uint64_t*)(image+RFOOT_DEFAULT_HANDLE)=((uint64_t)0xffu<<32);
+    *(int32_t*)(test_rft_node+0x20)=2;*(uint64_t*)(X4P(RFOOT_DEFAULT_HANDLE))=((uint64_t)0xffu<<32);
     test_rft_render(0.5);assert(rfoot_anim_fail==2 && !strstr(test_rft_row(3),"*1"));
-    *(int32_t*)(test_rft_node+0x20)=1;*(uint64_t*)(image+RFOOT_DEFAULT_HANDLE)=0;
+    *(int32_t*)(test_rft_node+0x20)=1;*(uint64_t*)(X4P(RFOOT_DEFAULT_HANDLE))=0;
     /* This client as slot 2: slot 1's figure is another player's (its place: X4's player's FPC), slot 2's own is left out. */
     pstk_capture_slot=2;test_rft_render(0.5);row=test_rft_row(4);
     assert(strstr(row," p1=") && strstr(row," p3=") && !strstr(row," p2=") && strstr(row,":1500,1500,-2500:"));
@@ -210,8 +210,8 @@ static void test_rft_move(int interpolate) {
     *(unsigned char**)test_rft_vc(test_rft_npc[TRFT_B])=test_rft_room;
     test_rft_step(25,5);assert(!rfoot_items[2].motion && rfoot_first>=4);
     /* Not a U::NPC: never sampled. */
-    *(unsigned char**)test_rft_npc[TRFT_A]=image+0x1234;test_rft_step(26,6);assert(rfoot_not_npc==1 && !rfoot_items[2].valid);
-    *(unsigned char**)test_rft_npc[TRFT_A]=image+RFOOT_NPC_VTABLE;
+    *(unsigned char**)test_rft_npc[TRFT_A]=X4P(0x1234);test_rft_step(26,6);assert(rfoot_not_npc==1 && !rfoot_items[2].valid);
+    *(unsigned char**)test_rft_npc[TRFT_A]=X4P(RFOOT_NPC_VTABLE);
 }
 /* A fall: 0.2 m a step down from step 20 to 22, level afterwards. */
 static double test_rft_fall(double n) {return n<=20?0.6:n<=22?0.6-0.2*(n-20):0.2;}
@@ -445,7 +445,7 @@ static void test_rft_arm(void) {
 }
 static void test_render_foot(void) {
     unsigned saved_hz=gate_tick_hz,saved_fps=rf_fps,saved_capture=pstk_capture_slot;int saved_mode=render_rng_mode,saved_pfslot=pfslot_armed;
-    uint64_t saved_issued=stats.issued;unsigned char *saved_registry=*(unsigned char**)(image+RSHOT_REGISTRY),*saved_p1=pslot_p1;
+    uint64_t saved_issued=stats.issued;unsigned char *saved_registry=*(unsigned char**)(X4P(RSHOT_REGISTRY)),*saved_p1=pslot_p1;
     unsigned saved_count=pilot_slot_count;pilot_slot saved_slots[PILOT_SLOTS];memcpy(saved_slots,pilot_slots,sizeof(saved_slots));
     gate_tick_hz=30;rf_fps=60;stats.active=1;render_rng_mode=RENDER_RNG_SPLIT;rf_ready_flag=1;rdisp_is_a_override=test_rd_is_a;pstk_capture_slot=1;
     test_rft_arm();
@@ -459,8 +459,8 @@ static void test_render_foot(void) {
     memset(pfslots,0,sizeof(pfslots));pfslot_armed=saved_pfslot;memcpy(pilot_slots,saved_slots,sizeof(saved_slots));pilot_slot_count=saved_count;pslot_p1=saved_p1;pstk_capture_slot=saved_capture;
     test_rd_reset(RDISP_OFF,RDISP_OFF);rdisp_armed=0;rdisp_active=0;rdisp_stage="off";rdisp_is_a_override=NULL;
     rf_ready_flag=0;rf_gap_first=rf_interval=rf_estimate=rf_frame_start=0;
-    *(unsigned char**)(image+RDISP_UNIVERSE)=NULL;*(uint32_t*)(image+RDISP_VIEW_INDEX)=0;*(unsigned char**)(image+RSHOT_REGISTRY)=saved_registry;
-    *(unsigned char**)(image+RFOOT_ASSETS)=NULL;for(unsigned t=3;t<=4;t++) *(uint64_t*)(image+RFOOT_ASSET_COUNTS+8u*t)=0;
+    *(unsigned char**)(X4P(RDISP_UNIVERSE))=NULL;*(uint32_t*)(X4P(RDISP_VIEW_INDEX))=0;*(unsigned char**)(X4P(RSHOT_REGISTRY))=saved_registry;
+    *(unsigned char**)(X4P(RFOOT_ASSETS))=NULL;for(unsigned t=3;t<=4;t++) *(uint64_t*)(X4P(RFOOT_ASSET_COUNTS)+8u*t)=0;
     gate_tick_hz=saved_hz;rf_fps=saved_fps;render_rng_mode=saved_mode;stats.issued=saved_issued;stats.active=0;
     render_rng_calls=render_rng_steps=render_rng_unknown=render_rng_ids=0;render_rng_frame=UINT64_MAX;rf_slot10_r_us=rf_slot10_step_us=rf_slot10_r_calls=0;
     puts("render foot: the other players' figures sampled live in their rooms and drawn at the world's display time in slot 10, "
@@ -475,27 +475,27 @@ static void test_render_foot_native_image(const char *path) {
     image=test_pmath_map(path);rfoot_pins_checked=0;assert(rfoot_pins());
     /* The NPC's body at +0x4e0 (the draw entry's lea), BodyClass::Move: the state at +0xc0, its map at +0xe0 (root at +8, the key
      * at +0x20, left +8 / right +0x10, the handle at +0x68 under key 1), the default handle, the motion handle at +0x190. */
-    assert(!memcmp(image+0x6bee87,"\x4d\x8d\xb7\xe0\x04\x00\x00",7));
-    assert(!memcmp(image+0x380e44,"\x4c\x8b\x81\xc0\x00\x00\x00",7) && !memcmp(image+0x380e54,"\x49\x8d\x88\xe0\x00\x00\x00",7));
-    assert(!memcmp(image+0x380e5e,"\x48\x8b\x41\x08",4) && !memcmp(image+0x380e67,"\x83\x78\x20\x01",4) && !memcmp(image+0x380e70,"\x48\x8b\x40\x08",4));
-    assert(!memcmp(image+0x380e76,"\x48\x8b\x40\x10",4) && !memcmp(image+0x380e8a,"\x48\x8b\x7f\x68",4));
-    {int32_t d;memcpy(&d,image+0x380e93,4);assert(0x380e97u+(uint32_t)d==RFOOT_DEFAULT_HANDLE);}
-    assert(!memcmp(image+0x38118b,"\x4d\x8b\x80\x90\x01\x00\x00",7));
+    assert(!memcmp(X4P(0x6bee87),"\x4d\x8d\xb7\xe0\x04\x00\x00",7));
+    assert(!memcmp(X4P(0x380e44),"\x4c\x8b\x81\xc0\x00\x00\x00",7) && !memcmp(X4P(0x380e54),"\x49\x8d\x88\xe0\x00\x00\x00",7));
+    assert(!memcmp(X4P(0x380e5e),"\x48\x8b\x41\x08",4) && !memcmp(X4P(0x380e67),"\x83\x78\x20\x01",4) && !memcmp(X4P(0x380e70),"\x48\x8b\x40\x08",4));
+    assert(!memcmp(X4P(0x380e76),"\x48\x8b\x40\x10",4) && !memcmp(X4P(0x380e8a),"\x48\x8b\x7f\x68",4));
+    {int32_t d;memcpy(&d,X4P(0x380e93),4);assert(X4REL(0x380e97u,d)==RFOOT_DEFAULT_HANDLE);}
+    assert(!memcmp(X4P(0x38118b),"\x4d\x8b\x80\x90\x01\x00\x00",7));
     /* GetAssetIntern: the type 1..15 (byte 4), the count per type, the table [manager + (0xad68 + type) * 0x18], entries of 0x58. */
-    {int32_t d;memcpy(&d,image+0x14babde,4);assert(0x14babe2u+(uint32_t)d==RFOOT_ASSET_COUNTS);}
-    assert(!memcmp(image+0x14babf1,"\x48\x05\x68\xad\x00\x00",6) && !memcmp(image+0x14babfb,"\x48\x6b\xf2\x58",4));
-    {int32_t d;memcpy(&d,image+0x12a5444,4);assert(0x12a5448u+(uint32_t)d==RFOOT_ASSETS);}
+    {int32_t d;memcpy(&d,X4P(0x14babde),4);assert(X4REL(0x14babe2u,d)==RFOOT_ASSET_COUNTS);}
+    assert(!memcmp(X4P(0x14babf1),"\x48\x05\x68\xad\x00\x00",6) && !memcmp(X4P(0x14babfb),"\x48\x6b\xf2\x58",4));
+    {int32_t d;memcpy(&d,X4P(0x12a5444),4);assert(X4REL(0x12a5448u,d)==RFOOT_ASSETS);}
     /* The control lookup: [[instance+0x110]+0x228], the array at +8, the count at +0x10, a control's motion data +0xa8 (the motion
      * asset's +0xc0), its elapsed +0x44. */
-    assert(!memcmp(image+0x12a5472,"\x48\x8b\x98\xc0\x00\x00\x00",7) && !memcmp(image+0x12a5495,"\x48\x8b\x87\x10\x01\x00\x00",7));
-    assert(!memcmp(image+0x12a549c,"\x4c\x8b\x98\x28\x02\x00\x00",7) && !memcmp(image+0x12a54a3,"\x45\x8b\x4b\x10",4) && !memcmp(image+0x12a54b2,"\x4d\x8b\x5b\x08",4));
-    assert(!memcmp(image+0x12a5504,"\x49\x39\x98\xa8\x00\x00\x00",7) && !memcmp(image+0x12a5539,"\xf3\x41\x0f\x10\x70\x44",6));
+    assert(!memcmp(X4P(0x12a5472),"\x48\x8b\x98\xc0\x00\x00\x00",7) && !memcmp(X4P(0x12a5495),"\x48\x8b\x87\x10\x01\x00\x00",7));
+    assert(!memcmp(X4P(0x12a549c),"\x4c\x8b\x98\x28\x02\x00\x00",7) && !memcmp(X4P(0x12a54a3),"\x45\x8b\x4b\x10",4) && !memcmp(X4P(0x12a54b2),"\x4d\x8b\x5b\x08",4));
+    assert(!memcmp(X4P(0x12a5504),"\x49\x39\x98\xa8\x00\x00\x00",7) && !memcmp(X4P(0x12a5539),"\xf3\x41\x0f\x10\x70\x44",6));
     /* The FPC's pose from +0x20 (d81ec0, not seated); its update's ground flag +0x220 (the controller's ground state at
      * [[+0x270]]+8 +0x54 not 3) and vertical speed +0x94. */
-    assert(!memcmp(image+0xd820d1,"\x0f\x10\x47\x20",4));
-    assert(!memcmp(image+0xd80c62,"\x8b\x48\x54\x83\xf9\x03",6) && !memcmp(image+0xd80c76,"\x0f\x95\xc0\x88\x86\x20\x02\x00\x00",9));
-    assert(!memcmp(image+0xd811c9,"\xf3\x0f\x11\x9e\x94\x00\x00\x00",8));
-    image[0x6bee8a]^=1;rfoot_pins_checked=0;assert(!rfoot_pins());image[0x6bee8a]^=1;
+    assert(!memcmp(X4P(0xd820d1),"\x0f\x10\x47\x20",4));
+    assert(!memcmp(X4P(0xd80c62),"\x8b\x48\x54\x83\xf9\x03",6) && !memcmp(X4P(0xd80c76),"\x0f\x95\xc0\x88\x86\x20\x02\x00\x00",9));
+    assert(!memcmp(X4P(0xd811c9),"\xf3\x0f\x11\x9e\x94\x00\x00\x00",8));
+    X4P(0x6bee8a)[0]^=1;rfoot_pins_checked=0;assert(!rfoot_pins());X4P(0x6bee8a)[0]^=1;
     assert(VirtualFree(image,0,MEM_RELEASE));image=prior;rfoot_pins_checked=saved;
     puts("render foot on X4.exe: the NPC's body, BodyClass::Move's state reads, GetAssetIntern's tables and the control lookup pinned "
          "with the layouts the walk trace replicates, the FPC's ground flag and vertical speed");

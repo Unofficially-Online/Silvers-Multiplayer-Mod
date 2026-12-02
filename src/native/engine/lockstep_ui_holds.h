@@ -108,13 +108,13 @@ static void uih_read_map(unsigned char *node,unsigned char *head,unsigned depth)
 static int uih_arm(void) {
     if(uih_installed) {InterlockedExchange(&uih_on,1);return 1;}
     if(stats.issued || GetCurrentThreadId()!=ui_thread || !pnat_base) return 0;
-    if(!hash_ok(image+UIH_KEEP,UIH_KEEP_SIZE,UIH_KEEP_SHA) || !hash_ok(image+UIH_ADD,UIH_ADD_SIZE,UIH_ADD_SHA) ||
-       !hash_ok(image+UIH_DROP,UIH_DROP_SIZE,UIH_DROP_SHA)) return 0;
+    if(!hash_ok(X4P(UIH_KEEP),UIH_KEEP_SIZE,UIH_KEEP_SHA) || !hash_ok(X4P(UIH_ADD),UIH_ADD_SIZE,UIH_ADD_SHA) ||
+       !hash_ok(X4P(UIH_DROP),UIH_DROP_SIZE,UIH_DROP_SHA)) return 0;
     if(!pslot_page && !(pslot_page=pslot_alloc_page())) return 0;
-    uih_native_keep=(uih_keep_fn)(image+UIH_KEEP);
+    uih_native_keep=(uih_keep_fn)(X4P(UIH_KEEP));
     memset(uih_held,0,sizeof(uih_held));uih_native_count=0;uih_adds=uih_drops=uih_passed_adds=uih_passed_drops=0;
     {   unsigned char *universe=NULL,*root=NULL;
-        if(read_local(pnat_base+VPL_UNIVERSE,&universe,8) && universe && read_local(universe+UIH_MAP+8,&root,8)) uih_read_map(root,universe+UIH_MAP,0);
+        if(read_local(X4B(pnat_base,VPL_UNIVERSE),&universe,8) && universe && read_local(universe+UIH_MAP+8,&root,8)) uih_read_map(root,universe+UIH_MAP,0);
     }
     if(!pres_site_install(UIH_SITE_ADD,UIH_KEEP,UIH_STUB_ADD,(void*)uih_keep_add,uih_patched[0])) return 0;
     if(!pres_site_install(UIH_SITE_DROP,UIH_KEEP,UIH_STUB_DROP,(void*)uih_keep_drop,uih_patched[1])) {

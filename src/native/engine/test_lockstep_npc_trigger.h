@@ -95,7 +95,7 @@ static void test_npc_trigger_identity(void *exec,void *node) {
     memset(npc_cause_keys,0,sizeof(npc_cause_keys));irq.values[0]=123;npc_trigger_irq_begin(&irq);
     assert(irq.trigger_status==NPC_TRIGGER_PARAMETER);irq.values[0]=0;
     memset(npc_cause_keys,0,sizeof(npc_cause_keys));npc_trigger_irq_begin(&irq);step.trigger_children=0;
-    *(void**)(image+0x1018)=image+0x2000;trigger_test_node=node;
+    *(void**)(X4P(0x1018))=X4P(0x2000);trigger_test_node=node;
     unsigned root=npc_trigger_count;npc_trigger_observe(trigger_test_children,exec,&test_rng,0x111c821);
     assert(npc_trigger_count==root+6 && npc_triggers[root].status==NPC_TRIGGER_CANDIDATE);
     for(unsigned i=1;i<=4;i++) {

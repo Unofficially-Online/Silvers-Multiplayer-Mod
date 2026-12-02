@@ -96,7 +96,7 @@ static void test_creation_reservation_admission(void) {
 }
 static unsigned test_creation_enter(unsigned kind,uint64_t *args,unsigned count,void *tls) {
     unsigned caller=kind==CREATION_RANDOM?0xe85531:creation_patch_contracts[kind-1].expected_caller;
-    return creation_enter_context(kind,(uintptr_t)(image+caller),args,count,tls);
+    return creation_enter_context(kind,(uintptr_t)(X4P(caller)),args,count,tls);
 }
 typedef struct {uint64_t args[6];void *tls;unsigned kind,index,error,thread;} test_creation_worker_args;
 static DWORD WINAPI test_creation_worker(LPVOID argument) {
@@ -138,7 +138,7 @@ static DWORD WINAPI test_creation_foreign_callback(LPVOID unused) {
 }
 static DWORD WINAPI test_creation_outside_window(LPVOID unused) {
     (void)unused;uint64_t args[10]={0};
-    assert(!creation_enter_with_tls_reader(CREATION_GENERATE,(uintptr_t)(image+0xba1b8b),args,10,test_creation_read_tls));
+    assert(!creation_enter_with_tls_reader(CREATION_GENERATE,(uintptr_t)(X4P(0xba1b8b)),args,10,test_creation_read_tls));
     creation_leave_with_tls_reader(0,0,0,test_creation_read_tls);return 0;
 }
 static void test_creation_native_image(void) {
@@ -152,19 +152,19 @@ static void test_creation_native_image(void) {
     unsigned char *prior=thunk;thunk=make_thunk();assert(thunk);unsigned char frozen[4096];memcpy(frozen,thunk,4096);
     assert(creation_pins_valid());
     for(unsigned i=0;i<sizeof(creation_pins)/sizeof(*creation_pins);i++) {
-        unsigned last=creation_pins[i].rva+creation_pins[i].length-1;image[last]^=1;
-        assert(!creation_pins_valid());image[last]^=1;assert(creation_pins_valid());
+        unsigned last=creation_pins[i].rva+creation_pins[i].length-1;X4P(last)[0]^=1;
+        assert(!creation_pins_valid());X4P(last)[0]^=1;assert(creation_pins_valid());
     }
     for(unsigned i=0;i<CREATION_HOOK_COUNT;i++) {
         const creation_patch_contract *p=&creation_patch_contracts[i];assert(!(p->word%(p->width)));
-        if(p->call_offset){int32_t rel;memcpy(&rel,image+p->word+p->call_offset+1,4);
-            assert(image[p->word+p->call_offset]==0xe8 && (int64_t)p->word+p->call_offset+5+rel==p->entry);}
+        if(p->call_offset){int32_t rel;memcpy(&rel,X4P(p->word)+p->call_offset+1,4);
+            assert(X4P(p->word+p->call_offset)[0]==0xe8 && X4REL(p->word+p->call_offset+5,rel)==p->entry);}
     }
     for(unsigned i=0;i<sizeof(creation_ancillary_callers)/sizeof(*creation_ancillary_callers);i++) {
         const creation_caller_pin *p=&creation_ancillary_callers[i];
         unsigned kind=creation_ancillary_caller(CREATION_SETTER,p->caller)?CREATION_SETTER:CREATION_RANDOM;
-        assert(creation_ancillary_caller(kind,p->caller));image[p->site]^=1;
-        assert(!creation_ancillary_caller(kind,p->caller));image[p->site]^=1;
+        assert(creation_ancillary_caller(kind,p->caller));X4P(p->site)[0]^=1;
+        assert(!creation_ancillary_caller(kind,p->caller));X4P(p->site)[0]^=1;
     }
     assert(!creation_configure(CREATION_MANIFEST,sizeof(CREATION_MANIFEST)-1) && !creation_started);
     stats.active=boot_mode=registry_md_installed=registry_origin_enabled=world_identity_installed=1;ui_thread=GetCurrentThreadId();
@@ -182,17 +182,17 @@ static void test_creation_native_image(void) {
     test_creation_reservation_admission();test_creation_reset();
     unsigned char object[0x400]={0},macro[0x40]={0},owner[0x40]={0},controller[0xe0]={0},agent[0xf20]={0},tls[0x320]={0},static_controller[0x60]={0};
     const char *name="ship_arg_xl_builder_01_a_macro";void *object_ref=object,*local_object_ref=object;
-    uint64_t saved_macro_getter=*(uint64_t*)(image+0x2ba5430+18*8),saved_owner_getter=*(uint64_t*)(image+0x2b99a88+0x1620);
-    unsigned saved_read=*(unsigned*)(image+0x38f4ee4),saved_write=*(unsigned*)(image+0x2f4b6f4);
-    *(void**)object=image+0x2b99a88;*(uint64_t*)(object+8)=0x987654321ULL;*(void**)(object+0x60)=macro;
-    *(void**)macro=image+0x2ba5430;*(const char**)(macro+0x20)=name;*(uint64_t*)(macro+0x30)=strlen(name);*(uint64_t*)(macro+0x38)=31;
-    *(void**)(image+0x2ba5430+18*8)=image+0xefb10;*(void**)(image+0x2b99a88+0x1620)=image+0x352b10;
+    uint64_t saved_macro_getter=*(uint64_t*)(X4P(0x2ba5430)+18*8),saved_owner_getter=*(uint64_t*)(X4P(0x2b99a88)+0x1620);
+    unsigned saved_read=*(unsigned*)(X4P(0x38f4ee4)),saved_write=*(unsigned*)(X4P(0x2f4b6f4));
+    *(void**)object=X4P(0x2b99a88);*(uint64_t*)(object+8)=0x987654321ULL;*(void**)(object+0x60)=macro;
+    *(void**)macro=X4P(0x2ba5430);*(const char**)(macro+0x20)=name;*(uint64_t*)(macro+0x30)=strlen(name);*(uint64_t*)(macro+0x38)=31;
+    *(void**)(X4P(0x2ba5430)+18*8)=X4P(0xefb10);*(void**)(X4P(0x2b99a88)+0x1620)=X4P(0x352b10);
     memcpy(owner+0x10,"player",7);*(uint64_t*)(owner+0x20)=6;*(uint64_t*)(owner+0x28)=15;
     *(double*)(tls+0x300)=100.0;tls[0x314]=1;*(uint64_t*)(tls+0x318)=1001;
-    *(unsigned*)(image+0x38f4ee4)=1;*(unsigned*)(image+0x2f4b6f4)=0;
+    *(unsigned*)(X4P(0x38f4ee4))=1;*(unsigned*)(X4P(0x2f4b6f4))=0;
     uint64_t generate[10]={0,(uintptr_t)&object_ref},initialize[9]={0,(uintptr_t)&local_object_ref},pilot[7]={0,0,(uintptr_t)&local_object_ref};
     assert(generate[1]!=initialize[1] && pilot[2]==initialize[1]);
-    *(void**)static_controller=image+0x2a34b38;
+    *(void**)static_controller=X4P(0x2a34b38);
     uint64_t nav[6]={(uintptr_t)controller,(uintptr_t)object,(uintptr_t)static_controller,0,1,0},make_agent[4]={(uintptr_t)agent,(uintptr_t)object};
     uint64_t setter[3]={(uintptr_t)object,(uintptr_t)controller,1},random[2]={(uintptr_t)(tls+0x318),0x3f000000};
     /* A generic nested setter is retained but cannot acquire selected identity.
@@ -200,22 +200,22 @@ static void test_creation_native_image(void) {
     test_creation_start();test_creation_arm();
     unsigned outer=test_creation_enter(CREATION_GENERATE,generate,10,tls);
     uint64_t child_setter[3]={(uintptr_t)macro,0,1};
-    unsigned child=creation_enter_context(CREATION_SETTER,(uintptr_t)(image+0x7458c7),child_setter,3,tls);
+    unsigned child=creation_enter_context(CREATION_SETTER,(uintptr_t)(X4P(0x7458c7)),child_setter,3,tls);
     creation_leave_context(child,0,0,tls);
     assert(creation_records[child-1].subject==3 && !creation_records[child-1].error && creation_selected.unresolved_count==1);
     unsigned selected_init=test_creation_enter(CREATION_INITIALIZE,initialize,9,tls);
-    child=creation_enter_context(CREATION_SETTER,(uintptr_t)(image+0x51b71e),child_setter,3,tls);
+    child=creation_enter_context(CREATION_SETTER,(uintptr_t)(X4P(0x51b71e)),child_setter,3,tls);
     creation_leave_context(child,0,0,tls);
     assert(creation_records[child-1].subject==2 && !creation_records[child-1].error && creation_selected.excluded_count==1 && !creation_selected.setter_count);
     *(void**)(object+0x348)=owner;unsigned child_pilot=test_creation_enter(CREATION_PILOT,pilot,7,tls);
     uint64_t private_rng=99,other_rng_args[]={(uintptr_t)&private_rng,0x3f800000};
-    unsigned incidental=creation_enter_context(CREATION_RANDOM,(uintptr_t)(image+0x14ddd3a),other_rng_args,2,tls);
+    unsigned incidental=creation_enter_context(CREATION_RANDOM,(uintptr_t)(X4P(0x14ddd3a)),other_rng_args,2,tls);
     private_rng=100;creation_leave_context(incidental,0x3f000000,2,tls);
     assert(!creation_records[incidental-1].error && creation_records[incidental-1].subject==4 &&
         creation_records[incidental-1].rng_before==99 && creation_records[incidental-1].rng_after==100 && creation_records[incidental-1].aux_reads==12);
     creation_leave_context(child_pilot,0,1,tls);creation_leave_context(selected_init,0,0,tls);creation_leave_context(outer,(uintptr_t)&object_ref,1,tls);creation_restore();
     *(void**)(object+0x348)=NULL;
-    test_creation_start();assert(!creation_enter_context(CREATION_GENERATE,(uintptr_t)(image+0xba1b8b),generate,10,tls));
+    test_creation_start();assert(!creation_enter_context(CREATION_GENERATE,(uintptr_t)(X4P(0xba1b8b)),generate,10,tls));
     test_creation_tls_value=tls;test_creation_tls_calls=0;
     /* Holding the actual production lock makes this a bounded no-lock proof. */
     AcquireSRWLockExclusive(&creation_lock);
@@ -236,7 +236,7 @@ static void test_creation_native_image(void) {
     creation_md_note(2,0,0,registry_md_next_order(),stats.issued,creation_selected.handle,*(uint64_t*)(object+8),1,0,ui_thread,31);
     unsigned nav_index=test_creation_enter(CREATION_NAVIGATION,nav,6,tls);assert(nav_index==5 && !creation_failures);
     assert(creation_records[nav_index-1].before.direct_reads==1); /* Pre-vtable is retained, never readiness. */
-    *(void**)controller=image+0x2c51158;*(void**)(controller+0x28)=object;*(unsigned*)(controller+0xc8)=2;
+    *(void**)controller=X4P(0x2c51158);*(void**)(controller+0x28)=object;*(unsigned*)(controller+0xc8)=2;
     unsigned agent_index=test_creation_enter(CREATION_AGENT,make_agent,4,tls);unsigned rng_index=test_creation_enter(CREATION_RANDOM,random,2,tls);
     *(uint64_t*)(tls+0x318)=1002;creation_leave_context(rng_index,0x3e800000,2,tls);
     *(void**)(agent+0xef0)=object;*(double*)(agent+0xac0)=100.75;memset(agent,0x31,832);memset(agent+0xad0,0x42,832);
@@ -244,7 +244,7 @@ static void test_creation_native_image(void) {
     *(void**)(controller+0x40)=agent;*(void**)(controller+0x30)=agent+0xad0;
     uint64_t query[5]={(uintptr_t)object,0x20f,0,0,0};unsigned query_index=test_creation_enter(CREATION_EVENT_QUERY,query,5,tls);
     creation_leave_context(query_index,0,3,tls);random[1]=0x40000000;
-    rng_index=creation_enter_context(CREATION_RANDOM,(uintptr_t)(image+0xea90e1),random,2,tls);
+    rng_index=creation_enter_context(CREATION_RANDOM,(uintptr_t)(X4P(0xea90e1)),random,2,tls);
     *(uint64_t*)(tls+0x318)=1003;creation_leave_context(rng_index,0x3f000000,2,tls);
     double due=108.5;uint64_t due_bits;memcpy(&due_bits,&due,8);uint64_t post[4]={(uintptr_t)object,0x20f,due_bits,0};
     unsigned post_index=test_creation_enter(CREATION_POST,post,4,tls);creation_leave_context(post_index,0,0,tls);
@@ -320,11 +320,11 @@ static void test_creation_native_image(void) {
         if(mutation==0)changed_nav[2]=0;
         if(mutation==1)changed_nav[2]=(uintptr_t)owner;
         if(mutation==2)*(void**)(object+0x200)=controller;
-        if(mutation==3)*(void**)static_controller=image+0x2c51158;
+        if(mutation==3)*(void**)static_controller=X4P(0x2c51158);
         if(mutation==4)changed_nav[0]=(uintptr_t)static_controller;
         unsigned index=test_creation_enter(CREATION_NAVIGATION,changed_nav,6,tls);
         assert(index && (creation_records[index-1].error&CREATION_E_IDENTITY) && !creation_selected.controller);
-        creation_leave_context(index,0,0,tls);creation_restore();*(void**)static_controller=image+0x2a34b38;
+        creation_leave_context(index,0,0,tls);creation_restore();*(void**)static_controller=X4P(0x2a34b38);
     }
     *(void**)(object+0x200)=controller;
     /* A native lifetime change is retained as a refusal; no lookup/rebind retry. */
@@ -334,7 +334,7 @@ static void test_creation_native_image(void) {
     assert(creation_failures && (creation_records[g-1].error&CREATION_E_RETURN));--*(uint64_t*)(object+8);creation_restore();
     /* An in-flight original owns its pair even if STOP restores the hook. */
     test_creation_start();test_creation_arm();test_creation_tls_calls=0;
-    g=creation_enter_with_tls_reader(CREATION_GENERATE,(uintptr_t)(image+0xba1b8b),generate,10,test_creation_read_tls);assert(test_creation_tls_calls==1);
+    g=creation_enter_with_tls_reader(CREATION_GENERATE,(uintptr_t)(X4P(0xba1b8b)),generate,10,test_creation_read_tls);assert(test_creation_tls_calls==1);
     assert(!creation_row(0,0,row,sizeof(row)));creation_restore();assert(creation_restore_open==1 && !creation_owned);
     assert(!creation_window && creation_row(0,0,row,sizeof(row)) && strstr(row,"complete=0"));
     creation_leave_with_tls_reader(g,(uintptr_t)&object_ref,1,test_creation_read_tls);assert(test_creation_tls_calls==2);
@@ -344,8 +344,8 @@ static void test_creation_native_image(void) {
      * nested resident records close once without consulting a dead outref/TLS. */
     for(unsigned stop=0;stop<2;stop++) {
         test_creation_start();test_creation_arm();test_creation_tls_calls=0;
-        g=creation_enter_with_tls_reader(CREATION_GENERATE,(uintptr_t)(image+0xba1b8b),generate,10,test_creation_read_tls);
-        init=creation_enter_with_tls_reader(CREATION_INITIALIZE,(uintptr_t)(image+0xc84531),initialize,9,test_creation_read_tls);
+        g=creation_enter_with_tls_reader(CREATION_GENERATE,(uintptr_t)(X4P(0xba1b8b)),generate,10,test_creation_read_tls);
+        init=creation_enter_with_tls_reader(CREATION_INITIALIZE,(uintptr_t)(X4P(0xc84531)),initialize,9,test_creation_read_tls);
         assert(g && init && creation_open==2 && creation_current==init && test_creation_tls_calls==2);
         /* Deliberately poison borrowed after-read addresses in the retained
          * record; abort must use only resident parent/accounting fields. */
@@ -370,8 +370,8 @@ static void test_creation_native_image(void) {
      * Its own bracket remains live; a sibling is forwarded outside capture
      * after the sticky failure, without inheriting the aborted child's index. */
     test_creation_start();test_creation_arm();test_creation_tls_calls=0;
-    g=creation_enter_with_tls_reader(CREATION_GENERATE,(uintptr_t)(image+0xba1b8b),generate,10,test_creation_read_tls);
-    init=creation_enter_with_tls_reader(CREATION_INITIALIZE,(uintptr_t)(image+0xc84531),initialize,9,test_creation_read_tls);
+    g=creation_enter_with_tls_reader(CREATION_GENERATE,(uintptr_t)(X4P(0xba1b8b)),generate,10,test_creation_read_tls);
+    init=creation_enter_with_tls_reader(CREATION_INITIALIZE,(uintptr_t)(X4P(0xc84531)),initialize,9,test_creation_read_tls);
     unsigned inner_caught=0;
     __try {
         __try {RaiseException(0xe04d5042,0,0,NULL);}
@@ -379,7 +379,7 @@ static void test_creation_native_image(void) {
     } __except(GetExceptionCode()==0xe04d5042?EXCEPTION_EXECUTE_HANDLER:EXCEPTION_CONTINUE_SEARCH) {inner_caught=1;}
     assert(inner_caught && creation_current==g && creation_open==1);
     LONG before_sibling_reads=test_creation_tls_calls;
-    assert(!creation_enter_with_tls_reader(CREATION_PILOT,(uintptr_t)(image+0xc8224f),pilot,7,test_creation_read_tls));
+    assert(!creation_enter_with_tls_reader(CREATION_PILOT,(uintptr_t)(X4P(0xc8224f)),pilot,7,test_creation_read_tls));
     assert(creation_current==g && creation_open==1 && test_creation_tls_calls==before_sibling_reads);
     creation_leave_with_tls_reader(g,(uintptr_t)&object_ref,1,test_creation_read_tls);
     assert(!creation_current && !creation_open && creation_records[g-1].complete &&
@@ -408,25 +408,25 @@ static void test_creation_native_image(void) {
     assert(!test_creation_enter(CREATION_GENERATE,generate,10,tls) && creation_count==CREATION_CAPACITY && creation_dropped==1);
     assert(!creation_open);creation_restore();
     test_creation_start();test_creation_arm();
-    g=creation_enter_context(CREATION_GENERATE,(uintptr_t)(image+0xba1b8c),generate,10,tls);
+    g=creation_enter_context(CREATION_GENERATE,(uintptr_t)(X4P(0xba1b8c)),generate,10,tls);
     assert(g==1 && (creation_records[0].error&CREATION_E_CALLER));creation_leave_context(g,(uintptr_t)&object_ref,1,tls);creation_restore();
     /* A changed native word is not overwritten during cleanup. */
-    test_creation_start();image[creation_patch_contracts[2].word]^=1;assert(!creation_hooks_owned());creation_restore();
+    test_creation_start();X4P(creation_patch_contracts[2].word)[0]^=1;assert(!creation_hooks_owned());creation_restore();
     assert(creation_owned==(1u<<2) && creation_first_error==CREATION_E_OWNERSHIP);
-    image[creation_patch_contracts[2].word]^=1;creation_restore();assert(!creation_owned && creation_failures);
+    X4P(creation_patch_contracts[2].word)[0]^=1;creation_restore();assert(!creation_owned && creation_failures);
     /* Restoration CAS success does not erase a failed protection/flush result. */
     for(unsigned failure=1;failure<=2;failure++) {
         test_creation_start();test_creation_api_failure=failure;creation_restore_using(test_creation_failed_restore);
         assert(!creation_owned && creation_restore_failures==1 && creation_pins_valid());
         DWORD prior_protection;
-        assert(VirtualProtect(image+creation_patch_contracts[3].word,8,PAGE_READWRITE,&prior_protection));
-        assert(FlushInstructionCache(GetCurrentProcess(),image+creation_patch_contracts[3].word,8));
+        assert(VirtualProtect(X4P(creation_patch_contracts[3].word),8,PAGE_READWRITE,&prior_protection));
+        assert(FlushInstructionCache(GetCurrentProcess(),X4P(creation_patch_contracts[3].word),8));
         registry_md_installed=registry_origin_enabled=world_identity_installed=0;
         stats.restored=1;finish(75);assert(!stats.restored && creation_restore_failures==1);
     }
     assert(creation_pins_valid() && !memcmp(frozen,thunk,4096));test_tu_unwind_offsets(4);
-    *(uint64_t*)(image+0x2ba5430+18*8)=saved_macro_getter;*(uint64_t*)(image+0x2b99a88+0x1620)=saved_owner_getter;
-    *(unsigned*)(image+0x38f4ee4)=saved_read;*(unsigned*)(image+0x2f4b6f4)=saved_write;
+    *(uint64_t*)(X4P(0x2ba5430)+18*8)=saved_macro_getter;*(uint64_t*)(X4P(0x2b99a88)+0x1620)=saved_owner_getter;
+    *(unsigned*)(X4P(0x38f4ee4))=saved_read;*(unsigned*)(X4P(0x2f4b6f4))=saved_write;
     test_creation_reset();stats.active=0;stats.issued=0;boot_mode=boot_phase=0;ui_thread=0;
     registry_md_installed=registry_origin_enabled=world_identity_installed=0;registry_md_order=0;
     memcpy(registry_md_events,saved_md_events,sizeof(saved_md_events));registry_md_count=saved_md_count;

@@ -4,7 +4,7 @@
 static unsigned script_rng_md(script_rng_identity *id) {
     uintptr_t cue=id->local,vtable=0,definition=0,module=0;
     if(!script_rng_read((void*)cue,&vtable,8)) return SR_UNREADABLE;
-    if(vtable!=(uintptr_t)(image+SCRIPT_RNG_CUE_VT)) return SR_FOREIGN;
+    if(vtable!=(uintptr_t)(X4P(SCRIPT_RNG_CUE_VT))) return SR_FOREIGN;
     if(!script_rng_read((void*)(cue+CUE_PATH_DEF),&definition,8) || !definition ||
        !script_rng_read((void*)(definition+CUE_PATH_SCRIPT),&module,8) || !module) return SR_UNREADABLE;
     id->instance=definition!=cue;id->script=SCRIPT_RNG_MD_SCRIPT;
@@ -19,7 +19,7 @@ static unsigned script_rng_md(script_rng_identity *id) {
     }
     /* A miss reads the static cue's levels up to its root with the guarded copy, not one system call per read. */
     char full[CUE_PATH_TEXT];cue_path path;
-    if(!cue_path_with(script_rng_read,(uintptr_t)(image+SCRIPT_RNG_CUE_VT),definition,full,sizeof(full),&path)) {
+    if(!cue_path_with(script_rng_read,(uintptr_t)(X4P(SCRIPT_RNG_CUE_VT)),definition,full,sizeof(full),&path)) {
         cue_path_refused(&path);return SR_UNNAMED;
     }
     const uint64_t hash=cue_fnv(CUE_FNV_BASIS,full,path.length);

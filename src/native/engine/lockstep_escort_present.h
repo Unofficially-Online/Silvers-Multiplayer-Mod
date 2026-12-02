@@ -57,7 +57,7 @@ static __attribute__((noinline)) unsigned char esc_rel_own(unsigned char *compon
 }
 static __attribute__((noinline)) unsigned char esc_map_own(unsigned char *component) {
     if(esc_has(component)) {InterlockedIncrement64(&esc_map_hits);return 1;}
-    return (esc_owned_test?esc_owned_test:(esc_fn)(void*)(pnat_base+ESC_OWNED))(component);
+    return (esc_owned_test?esc_owned_test:(esc_fn)(void*)(X4B(pnat_base,ESC_OWNED)))(component);
 }
 /* This client's set, whole (a new list replaces the old; 0 IDs clears it). The hooks may read it from another thread: the
  * count goes to 0 first and to the new length last. 1 taken, 0 refused (too many). */
@@ -71,15 +71,15 @@ static int esc_set(const uint64_t *ids,unsigned n) {
 /* The pinned bytes of this build: the test's first 0x100 bytes and its head, the map colour's first 0x140 bytes with its
  * two calls of 0x3e88d0, and the three exports that call the test. */
 static int esc_pins(void) {
-    if(!pnat_base || !hash_ok(pnat_base+ESC_REL,ESC_REL_SIZE,ESC_REL_SHA) || memcmp(pnat_base+ESC_REL,esc_rel_head,sizeof(esc_rel_head))) return 0;
-    if(!hash_ok(pnat_base+ESC_MAP,ESC_MAP_SIZE,ESC_MAP_SHA)) return 0;
+    if(!pnat_base || !hash_ok(X4B(pnat_base,ESC_REL),ESC_REL_SIZE,ESC_REL_SHA) || memcmp(X4B(pnat_base,ESC_REL),esc_rel_head,sizeof(esc_rel_head))) return 0;
+    if(!hash_ok(X4B(pnat_base,ESC_MAP),ESC_MAP_SIZE,ESC_MAP_SHA)) return 0;
     for(unsigned i=0;i<ESC_SITES;i++) {
-        int32_t rel;memcpy(&rel,pnat_base+esc_map_sites[i]+1,4);
-        if(pnat_base[esc_map_sites[i]]!=0xe8 || esc_map_sites[i]+5u+(uint32_t)rel!=ESC_OWNED || ((esc_map_sites[i]+4)&~15u)!=(esc_map_sites[i]&~15u)) return 0;
+        int32_t rel;memcpy(&rel,X4B(pnat_base,esc_map_sites[i])+1,4);
+        if(X4B(pnat_base,esc_map_sites[i])[0]!=0xe8 || X4REL(esc_map_sites[i]+5u,rel)!=ESC_OWNED || ((esc_map_sites[i]+4)&~15u)!=(esc_map_sites[i]&~15u)) return 0;
     }
     for(unsigned i=0;i<3;i++) {
-        int32_t rel;memcpy(&rel,pnat_base+esc_rel_callers[i]+1,4);
-        if(pnat_base[esc_rel_callers[i]]!=0xe8 || esc_rel_callers[i]+5u+(uint32_t)rel!=ESC_REL) return 0;
+        int32_t rel;memcpy(&rel,X4B(pnat_base,esc_rel_callers[i])+1,4);
+        if(X4B(pnat_base,esc_rel_callers[i])[0]!=0xe8 || X4REL(esc_rel_callers[i]+5u,rel)!=ESC_REL) return 0;
     }
     return ((ESC_REL+4)&~15u)==(ESC_REL&~15u);
 }
@@ -98,18 +98,18 @@ static int esc_arm(void) {
     memset(esc_page,0xcc,0x60);
     pview_abs_jump(esc_page+ESC_REL_STUB,(void*)esc_rel_own);
     memcpy(esc_page+ESC_REL_TRAMPOLINE,esc_rel_head,sizeof(esc_rel_head));
-    pview_abs_jump(esc_page+ESC_REL_TRAMPOLINE+sizeof(esc_rel_head),pnat_base+ESC_REL+sizeof(esc_rel_head));
+    pview_abs_jump(esc_page+ESC_REL_TRAMPOLINE+sizeof(esc_rel_head),X4B(pnat_base,ESC_REL)+sizeof(esc_rel_head));
     pview_abs_jump(esc_page+ESC_MAP_STUB,(void*)esc_map_own);
     if(!VirtualProtect(esc_page,PVIEW_PAGE,PAGE_EXECUTE_READ,&ignored)) {esc_why="protect";return 0;}
     FlushInstructionCache(GetCurrentProcess(),esc_page,PVIEW_PAGE);
     esc_rel_hits=esc_map_hits=esc_sets=0;esc_why="-";
-    rel=(int32_t)((intptr_t)(esc_page+ESC_REL_STUB)-(intptr_t)(pnat_base+ESC_REL+5));
+    rel=(int32_t)((intptr_t)(esc_page+ESC_REL_STUB)-(intptr_t)(X4B(pnat_base,ESC_REL)+5));
     esc_rel_patched[0]=0xe9;memcpy(esc_rel_patched+1,&rel,4);
     if(!pview_cas(ESC_REL,esc_rel_head,esc_rel_patched,5)) {esc_why="rel_entry";return 0;}
     esc_rel_installed=1;
     for(unsigned i=0;i<ESC_SITES;i++) {
-        memcpy(esc_map_original[i],pnat_base+esc_map_sites[i],5);
-        rel=(int32_t)((intptr_t)(esc_page+ESC_MAP_STUB)-(intptr_t)(pnat_base+esc_map_sites[i]+5));
+        memcpy(esc_map_original[i],X4B(pnat_base,esc_map_sites[i]),5);
+        rel=(int32_t)((intptr_t)(esc_page+ESC_MAP_STUB)-(intptr_t)(X4B(pnat_base,esc_map_sites[i])+5));
         esc_map_patched[i][0]=0xe8;memcpy(esc_map_patched[i]+1,&rel,4);
         if(!pview_cas(esc_map_sites[i],esc_map_original[i],esc_map_patched[i],5)) {esc_why="map_call";esc_restore();return 0;}
         esc_map_installed[i]=1;

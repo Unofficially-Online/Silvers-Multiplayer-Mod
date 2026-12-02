@@ -227,6 +227,7 @@ D.ON={
  {'native_gate_sound_source',true,'native_gate_pilot_present','a sound or voice line of a player 2+ own player (the first line of a call, its ship computer, the UI feedback sounds) is heard on that player screen'},
  {'native_gate_sound_play_scope',true,'native_gate_pilot_present_sound','a player 2+ hears the shots of its own guns and every other short sound around its ship: a sound started by the simulation plays first where that player is (it was stopped at once as out of range)'},
  {'native_gate_ship_sound_context',true,'native_gate_pilot_present','the ship a player 2+ is in has its own cockpit sounds on that player screen, after boarding, sitting down, getting up and every ship change'},
+ {'native_gate_ship_sound_open',true,'native_gate_pilot_present','the ship a player 2+ sits in is open to its pilot: the guns, engines and explosions outside it are not muffled by its hull, as for player 1 (on every client)'},
  {'native_gate_pilot_ship_state',true,'native_gate_pilot_inputs','slot ships state in the receipt'},
  {'native_gate_pilot_block_orders',true,'native_gate_pilot_inputs','stock menus that would act on one client are blocked; the UI replay reopens what it shares'},
  {'native_gate_pilot_fire','record','native_gate_pilot_inputs native_gate_actor_rng_all native_gate_world_identities native_gate_bullet_cadence=every','slot ships fire from the record trigger (record)'},
@@ -656,6 +657,8 @@ D.DIAGNOSTIC={
 }
 -- Neither a feature default nor a diagnostic: fixtures, experiments, alternatives and cross-platform keys. {'key','why'}.
 D.EXCLUDED={
+ {'native_gate_test_privacy_ok','test of the privacy notice: the probe presses the OK of the start-menu notice (docs/X4-BUILDS.md)'},
+ {'native_gate_cross_build','X4 builds play together (no X4_BUILD entry in the boot digest): only once a mixed-build census has shown them equal (docs/X4-BUILDS.md)'},
  {'native_gate_ui_exports','generic UI write guard (lockstep_ui_exports.h): opt-in beside native_gate_ui_guard (tools/build_soak_overlay.py --ui-guard)'},
  {'native_gate_ui_exports_block','generic UI write guard: the exports it refuses'},
  {'native_gate_ui_relay','generic UI write guard: exports relayed through the ffi section (--ui-relay)'},
@@ -956,16 +959,24 @@ end
 -- path), shown at once and again from the probe's frame once X4 is out of the start menu (D.flush_notices).
 D.pending={}
 function D.log(text) DebugError('[X4LAN] NATIVE_GATE '..text) end
+-- LuaJIT's FFI for the info line: required and declared ONCE, not per notice. X4 9.00's UI does not survive ~8,000
+-- require('ffi') calls of one UI state (a stack overflow, 2 Dec: ui/native_gate_syncview.lua M.ffi_lib), and every
+-- ffi.cdef of a function takes an entry of LuaJIT's ctype table again; refusals in play notice again and again.
+local notice_ffi
+local function ffi_lib()
+ if notice_ffi==nil then
+  local ok,f=pcall(require,'ffi')
+  notice_ffi=ok and type(f)=='table' and f or false
+  if notice_ffi then pcall(notice_ffi.cdef,'void ShowInfoLine(const char*,uint32_t);') end
+ end
+ return notice_ffi or nil
+end
 local function show(text)
- local ok,why=pcall(function()
-  local ffi=require('ffi')
-  pcall(ffi.cdef,'void ShowInfoLine(const char*,uint32_t);')
-  ffi.C.ShowInfoLine(text,4)
- end)
+ local ok,why=pcall(function() ffi_lib().C.ShowInfoLine(text,4) end)
  return ok,why
 end
 local function in_menu()
- local ok,menu=pcall(function() return require('ffi').C.IsStartmenu() end)
+ local ok,menu=pcall(function() return ffi_lib().C.IsStartmenu() end)
  return not ok or menu==true
 end
 function D.notice(text)

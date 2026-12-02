@@ -57,18 +57,18 @@ static void wlay_split(unsigned w,unsigned out[2]) {
     unsigned a=w-1u,b=(2u*w)/3u,k1=a<b?a:b;if(k1<1u) k1=1u;out[1]=k1;out[0]=w-k1;
 }
 static int wlay_jolt_concurrency(const void *self) {(void)self;return wlay_jolt_value;}
-static unsigned char *wlay_manager(void) {unsigned char *m=NULL;return image && read_local(image+PATH_DET_MANAGER,&m,8)?m:NULL;}
+static unsigned char *wlay_manager(void) {unsigned char *m=NULL;return image && read_local(X4P(PATH_DET_MANAGER),&m,8)?m:NULL;}
 static int wlay_pins(void) {
-    return hash_ok(image+0xeaf2b0,216,"c44bc6f94a518ef5613a518587617c01250558926488dac7a80f14a970039e11") &&   /* AssignAgentToBatch */
-        hash_ok(image+WLAY_CTOR_BLOCK,215,"1d2a5d094b5eea5ff4dceac3425a346095793b15099dbab5c6605e9eb441f253") &&
-        hash_ok(image+WLAY_BATCH_CTOR,94,"dde98228fe9e00dd7cc6fb359eae2a42a1e0d0a550a9483ec29493021b524c30") &&
-        hash_ok(image+WLAY_RESERVE,202,"3db8966ae437726388698f3f932bd78bb60eeba5256096fdaca57713ba0e6ea7") &&
-        hash_ok(image+WLAY_DESTROY,128,"9a89da1efd2da25e4d7edd808c8b25893db847fa2125249607f4131bd91c22dc") &&
-        hash_ok(image+WLAY_JOLT_FN,24,"ea41983c8853e368253719bebeee39612ea260cb5719e633669388722b04aaa6") &&
-        hash_ok(image+0x14bd095,75,"1cdaade74bb0a78b3e6c4a556565cc531071d26ec2c627ad7c4fc24cf3286599");   /* the count's clamp */
+    return hash_ok(X4P(0xeaf2b0),216,"c44bc6f94a518ef5613a518587617c01250558926488dac7a80f14a970039e11") &&   /* AssignAgentToBatch */
+        hash_ok(X4P(WLAY_CTOR_BLOCK),215,"1d2a5d094b5eea5ff4dceac3425a346095793b15099dbab5c6605e9eb441f253") &&
+        hash_ok(X4P(WLAY_BATCH_CTOR),94,"dde98228fe9e00dd7cc6fb359eae2a42a1e0d0a550a9483ec29493021b524c30") &&
+        hash_ok(X4P(WLAY_RESERVE),202,"3db8966ae437726388698f3f932bd78bb60eeba5256096fdaca57713ba0e6ea7") &&
+        hash_ok(X4P(WLAY_DESTROY),128,"9a89da1efd2da25e4d7edd808c8b25893db847fa2125249607f4131bd91c22dc") &&
+        hash_ok(X4P(WLAY_JOLT_FN),24,"ea41983c8853e368253719bebeee39612ea260cb5719e633669388722b04aaa6") &&
+        hash_ok(X4P(0x14bd095),75,"1cdaade74bb0a78b3e6c4a556565cc531071d26ec2c627ad7c4fc24cf3286599");   /* the count's clamp */
 }
 static int wlay_slot_swap(void *expected,void *value) {
-    unsigned char *p=image+WLAY_JOLT_SLOT;DWORD old,ignored;
+    unsigned char *p=X4P(WLAY_JOLT_SLOT);DWORD old,ignored;
     if(!VirtualProtect(p,8,PAGE_READWRITE,&old)) return 0;
     void *actual=InterlockedCompareExchangePointer((void*volatile*)p,value,expected);
     VirtualProtect(p,8,old,&ignored);return actual==expected;
@@ -80,15 +80,15 @@ static int wlay_arm(unsigned w,unsigned pc) {
     if(w<WLAY_MIN || w>WLAY_MAX || (pc && (pc<WLAY_MIN || pc>WLAY_MAX)) || !image) {wlay_stage="value";return 0;}
     if(!wlay_pins()) {wlay_stage="pins";return 0;}
     unsigned char *jtm=NULL;
-    if(!read_local(image+WLAY_JTM,&jtm,8) || !jtm || !read_local(jtm+WLAY_JTM_WORKERS,&wlay_native_workers,4)) {wlay_stage="jtm";return 0;}
+    if(!read_local(X4P(WLAY_JTM),&jtm,8) || !jtm || !read_local(jtm+WLAY_JTM_WORKERS,&wlay_native_workers,4)) {wlay_stage="jtm";return 0;}
     if(!wlay_manager()) {wlay_stage="manager";return 0;}
-    if(*(void**)(image+WLAY_JOLT_SLOT)!=(void*)(image+WLAY_JOLT_FN)) {wlay_stage="slot";return 0;}
-    if(!wlay_reserve) wlay_reserve=(wlay_reserve_fn)(void*)(image+WLAY_RESERVE);
-    if(!wlay_ctor) wlay_ctor=(wlay_ctor_fn)(void*)(image+WLAY_BATCH_CTOR);
-    if(!wlay_destroy) wlay_destroy=(wlay_destroy_fn)(void*)(image+WLAY_DESTROY);
+    if(*(void**)(X4P(WLAY_JOLT_SLOT))!=(void*)(X4P(WLAY_JOLT_FN))) {wlay_stage="slot";return 0;}
+    if(!wlay_reserve) wlay_reserve=(wlay_reserve_fn)(void*)(X4P(WLAY_RESERVE));
+    if(!wlay_ctor) wlay_ctor=(wlay_ctor_fn)(void*)(X4P(WLAY_BATCH_CTOR));
+    if(!wlay_destroy) wlay_destroy=(wlay_destroy_fn)(void*)(X4P(WLAY_DESTROY));
     wlay_workers=w;wlay_split(w,wlay_layout);wlay_jolt_value=(int)w;wlay_pc=pc;
     if(pc) wlay_split(pc,wlay_pc_layout);else memset(wlay_pc_layout,0,sizeof(wlay_pc_layout));
-    if(!wlay_slot_swap(image+WLAY_JOLT_FN,(void*)wlay_jolt_concurrency)) {wlay_stage="slot_swap";return 0;}
+    if(!wlay_slot_swap(X4P(WLAY_JOLT_FN),(void*)wlay_jolt_concurrency)) {wlay_stage="slot_swap";return 0;}
     wlay_jolt=1;wlay_armed=1;wlay_restored=0;wlay_applied=0;wlay_stage="armed";
     InterlockedExchange(&wlay_pending,1);return 1;
 }
@@ -161,14 +161,14 @@ static int wlay_apply(unsigned char *manager) {
 static int wlay_check(void) {
     if(!wlay_armed) return 1;
     if(!wlay_applied) {if(!strcmp(wlay_stage,"armed")) wlay_stage="not_laid_out";return 0;}
-    if(wlay_jolt && *(void**)(image+WLAY_JOLT_SLOT)!=(void*)wlay_jolt_concurrency) {wlay_stage="slot_changed";return 0;}
+    if(wlay_jolt && *(void**)(X4P(WLAY_JOLT_SLOT))!=(void*)wlay_jolt_concurrency) {wlay_stage="slot_changed";return 0;}
     return 1;
 }
 /* Stop: Jolt's slot back. The batches keep the layout (empty or not, X4 deals into whatever there is). */
 static void wlay_restore(void) {
     InterlockedExchange(&wlay_pending,0);
     if(wlay_jolt) {
-        if(wlay_slot_swap((void*)wlay_jolt_concurrency,image+WLAY_JOLT_FN)) wlay_jolt=0;else wlay_stage="restore_foreign";
+        if(wlay_slot_swap((void*)wlay_jolt_concurrency,X4P(WLAY_JOLT_FN))) wlay_jolt=0;else wlay_stage="restore_foreign";
     }
     if(wlay_armed && !wlay_jolt) {wlay_armed=0;wlay_restored=1;}
 }

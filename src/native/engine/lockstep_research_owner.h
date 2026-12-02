@@ -115,7 +115,7 @@ static int rsch_notices_check(const unsigned char *image) {
     for(unsigned i=0;i<RSCH_NOTICES;i++) {
         unsigned char code[6];const unsigned type=rsch_notices[i].type;
         const unsigned char want[6]={0xb8,(unsigned char)type,(unsigned char)(type>>8),(unsigned char)(type>>16),(unsigned char)(type>>24),0xc3};
-        if(!image || !read_local(image+rsch_notices[i].getter,code,6) || memcmp(code,want,6)) return 0;
+        if(!image || !read_local(X4P(rsch_notices[i].getter),code,6) || memcmp(code,want,6)) return 0;
     }
     return 1;
 }
@@ -222,13 +222,13 @@ static void rsch_finish_add(rsch_add_fn add,void *player,void *ware,double a,dou
     rsch_last_slot=k;sw_ware_id_cap(ware,rsch_last_ware,sizeof(rsch_last_ware));InterlockedIncrement64(&rsch_credited);
 }
 static uint64_t rsch_post_hook(void *source,void *event,double time,unsigned char immediate) {
-    return rsch_use_post((rsch_post_fn)(void*)(image+RSCH_POST),source,event,time,immediate);
+    return rsch_use_post((rsch_post_fn)(void*)(X4P(RSCH_POST)),source,event,time,immediate);
 }
 static uint64_t rsch_knows_hook(void *player,void *key) {
-    return rsch_use_knows((rsch_knows_fn)(void*)(image+RSCH_KNOWS),player,key);
+    return rsch_use_knows((rsch_knows_fn)(void*)(X4P(RSCH_KNOWS)),player,key);
 }
 static void rsch_add_hook(void *player,void *ware,double a,double b,double c) {
-    rsch_finish_add((rsch_add_fn)(void*)(image+RSCH_ADD),player,ware,a,b,c);
+    rsch_finish_add((rsch_add_fn)(void*)(X4P(RSCH_ADD)),player,ware,a,b,c);
 }
 
 /* ---- reading a list (the probe's frame: no scope is open) ---- */
@@ -292,24 +292,24 @@ static size_t rsch_status(char *out,size_t capacity) {
 /* ---- the ten sites ---- */
 static int rsch_pins(void) {
     static const unsigned char owner_call[6]={0xff,0x90,0x20,0x16,0x00,0x00};
-    if(!hash_ok(image+RSCH_REGION,RSCH_REGION_SIZE,RSCH_REGION_SHA) ||
-       !hash_ok(image+RSCH_CANCEL_REGION,RSCH_CANCEL_REGION_SIZE,RSCH_CANCEL_REGION_SHA) || !hash_ok(image+RSCH_ADD,RSCH_ADD_SIZE,RSCH_ADD_SHA) ||
-       !hash_ok(image+RSCH_HAS,RSCH_HAS_SIZE,RSCH_HAS_SHA) ||
-       !hash_ok(image+RSCH_FIND_BLUEPRINT,RSCH_FIND_BLUEPRINT_SIZE,RSCH_FIND_BLUEPRINT_SHA) ||
-       !hash_ok(image+RSCH_KNOWS,RSCH_KNOWS_SIZE,RSCH_KNOWS_SHA) || !hash_ok(image+RSCH_POST,RSCH_POST_SIZE,RSCH_POST_SHA)) return 0;
+    if(!hash_ok(X4P(RSCH_REGION),RSCH_REGION_SIZE,RSCH_REGION_SHA) ||
+       !hash_ok(X4P(RSCH_CANCEL_REGION),RSCH_CANCEL_REGION_SIZE,RSCH_CANCEL_REGION_SHA) || !hash_ok(X4P(RSCH_ADD),RSCH_ADD_SIZE,RSCH_ADD_SHA) ||
+       !hash_ok(X4P(RSCH_HAS),RSCH_HAS_SIZE,RSCH_HAS_SHA) ||
+       !hash_ok(X4P(RSCH_FIND_BLUEPRINT),RSCH_FIND_BLUEPRINT_SIZE,RSCH_FIND_BLUEPRINT_SHA) ||
+       !hash_ok(X4P(RSCH_KNOWS),RSCH_KNOWS_SIZE,RSCH_KNOWS_SHA) || !hash_ok(X4P(RSCH_POST),RSCH_POST_SIZE,RSCH_POST_SHA)) return 0;
     for(unsigned i=0;i<RSCH_SITES;i++) {
         unsigned char bytes[5];int32_t rel;
         const int first=rsch_sites[i].owner>=RSCH_REGION && rsch_sites[i].use+5u<=RSCH_REGION+RSCH_REGION_SIZE;
         const int second=rsch_sites[i].owner>=RSCH_CANCEL_REGION && rsch_sites[i].use+5u<=RSCH_CANCEL_REGION+RSCH_CANCEL_REGION_SIZE;
         if((!first && !second) ||
-           memcmp(image+rsch_sites[i].owner,owner_call,6) || !read_local(image+rsch_sites[i].use,bytes,5) || bytes[0]!=0xe8) return 0;
+           memcmp(X4P(rsch_sites[i].owner),owner_call,6) || !read_local(X4P(rsch_sites[i].use),bytes,5) || bytes[0]!=0xe8) return 0;
         memcpy(&rel,bytes+1,4);
-        if(rsch_sites[i].use+5u+(uint32_t)rel!=rsch_sites[i].target) return 0;
+        if(X4REL(rsch_sites[i].use+5u,rel)!=rsch_sites[i].target) return 0;
     }
     return 1;
 }
 static int rsch_write(unsigned site,const unsigned char *bytes,unsigned size) {
-    unsigned char *at=image+site;DWORD old,ignored;
+    unsigned char *at=X4P(site);DWORD old,ignored;
     if(!VirtualProtect(at,size,PAGE_EXECUTE_READWRITE,&old)) return 0;
     memcpy(at,bytes,size);VirtualProtect(at,size,old,&ignored);FlushInstructionCache(GetCurrentProcess(),at,size);return 1;
 }
@@ -318,12 +318,12 @@ static int rsch_uninstall(void) {
     int ok=1;
     if(!rsch_installed) return 1;
     for(unsigned i=0;i<RSCH_SITES;i++)
-        if(!memcmp(image+rsch_sites[i].owner,rsch_owner_patched[i],6) && !rsch_write(rsch_sites[i].owner,rsch_owner_original[i],6)) ok=0;
-    for(unsigned i=0;i<RSCH_SITES;i++) if(!memcmp(image+rsch_sites[i].owner,rsch_owner_patched[i],6)) ok=0;
+        if(!memcmp(X4P(rsch_sites[i].owner),rsch_owner_patched[i],6) && !rsch_write(rsch_sites[i].owner,rsch_owner_original[i],6)) ok=0;
+    for(unsigned i=0;i<RSCH_SITES;i++) if(!memcmp(X4P(rsch_sites[i].owner),rsch_owner_patched[i],6)) ok=0;
     if(!ok) return 0;
     rsch_pending=0;
     for(unsigned i=0;i<RSCH_SITES;i++)
-        if(!memcmp(image+rsch_sites[i].use,rsch_use_patched[i],5) && !rsch_write(rsch_sites[i].use,rsch_use_original[i],5)) ok=0;
+        if(!memcmp(X4P(rsch_sites[i].use),rsch_use_patched[i],5) && !rsch_write(rsch_sites[i].use,rsch_use_original[i],5)) ok=0;
     if(ok) rsch_installed=0;
     return ok;
 }
@@ -335,12 +335,12 @@ static int rsch_install(void) {
     if(GetCurrentThreadId()!=ui_thread) {rsch_why="thread";return 0;}
     if(!rsch_pins()) {rsch_why="pins";return 0;}
     if(!rsch_page) {
-        const uintptr_t at=(uintptr_t)(image+RSCH_REGION)&~(uintptr_t)65535;
+        const uintptr_t at=(uintptr_t)(X4P(RSCH_REGION))&~(uintptr_t)65535;
         for(uintptr_t distance=65536;distance<0x70000000 && !rsch_page;distance+=65536)
             for(int sign=-1;sign<=1 && !rsch_page;sign+=2) {
                 unsigned char *p=VirtualAlloc((void*)(sign<0?at-distance:at+distance),0x1000,MEM_RESERVE|MEM_COMMIT,PAGE_READWRITE);
                 if(!p) continue;
-                const intptr_t d=(intptr_t)p-(intptr_t)(image+RSCH_REGION);
+                const intptr_t d=(intptr_t)p-(intptr_t)(X4P(RSCH_REGION));
                 if(d>INT32_MIN+0x1000000 && d<INT32_MAX-0x1000000) rsch_page=p;else VirtualFree(p,0,MEM_RELEASE);
             }
         if(!rsch_page) {rsch_why="page";return 0;}
@@ -352,9 +352,9 @@ static int rsch_install(void) {
     if(!VirtualProtect(rsch_page,0x1000,PAGE_EXECUTE_READ,&ignored)) {rsch_why="page_protect";return 0;}
     FlushInstructionCache(GetCurrentProcess(),rsch_page,0x1000);
     for(unsigned i=0;i<RSCH_SITES;i++) {
-        const int32_t owner=(int32_t)((intptr_t)rsch_page-(intptr_t)(image+rsch_sites[i].owner+5));
-        const int32_t use=(int32_t)((intptr_t)(rsch_page+(1u+rsch_sites[i].kind)*RSCH_STUB)-(intptr_t)(image+rsch_sites[i].use+5));
-        memcpy(rsch_owner_original[i],image+rsch_sites[i].owner,6);memcpy(rsch_use_original[i],image+rsch_sites[i].use,5);
+        const int32_t owner=(int32_t)((intptr_t)rsch_page-(intptr_t)(X4P(rsch_sites[i].owner)+5));
+        const int32_t use=(int32_t)((intptr_t)(rsch_page+(1u+rsch_sites[i].kind)*RSCH_STUB)-(intptr_t)(X4P(rsch_sites[i].use)+5));
+        memcpy(rsch_owner_original[i],X4P(rsch_sites[i].owner),6);memcpy(rsch_use_original[i],X4P(rsch_sites[i].use),5);
         rsch_owner_patched[i][0]=0xe8;memcpy(rsch_owner_patched[i]+1,&owner,4);rsch_owner_patched[i][5]=0x90;
         rsch_use_patched[i][0]=0xe8;memcpy(rsch_use_patched[i]+1,&use,4);
     }

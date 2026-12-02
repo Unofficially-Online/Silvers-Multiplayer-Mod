@@ -180,11 +180,30 @@
       <!-- a floor under its hull: the shots go on until its pilot bails (a roll every 30 s) instead of killing it -->
       <set_object_min_hull object="$friend" exact="event.param3.$k"/>
      </do_if>
+     <do_if value="event.param3.$u?">
+      <!-- unarmed: X4's 'fight' answer to an attack needs firepower (interrupt.attacked) -->
+      <find_object_component name="$arms" object="$friend" class="[class.weapon, class.turret]" multiple="true"/>
+      <do_all exact="$arms.count" counter="$i">
+       <destroy_object object="$arms.{$i}" explosion="false"/>
+      </do_all>
+     </do_if>
+     <do_if value="event.param3.$q? and @$friend.pilot.exists">
+      <!-- its pilot's skills: little skill never flees on X4's 'auto' answer (interrupt.attacked) and bails sooner -->
+      <set_skill entity="$friend.pilot" type="skilltype.piloting" exact="event.param3.$q"/>
+      <set_skill entity="$friend.pilot" type="skilltype.morale" exact="event.param3.$q"/>
+      <set_skill entity="$friend.pilot" type="skilltype.management" exact="event.param3.$q"/>
+      <set_skill entity="$friend.pilot" type="skilltype.engineering" exact="event.param3.$q"/>
+      <set_skill entity="$friend.pilot" type="skilltype.boarding" exact="event.param3.$q"/>
+     </do_if>
+     <do_if value="event.param3.$r?">
+      <!-- its pilot's answer to an attack: 'attack' fights back and does not flee (interrupt.attacked) -->
+      <set_object_signal_response object="$friend" signal="'attacked'" response="event.param3.$r"/>
+     </do_if>
      <do_if value="event.param3.$w and @$friend.pilot.exists">
       <!-- its pilot holds its place (a Wait order, the default), so a burst keeps hitting it -->
       <create_order id="'Wait'" object="$friend" default="true"/>
      </do_if>
-     <set_value name="$watch_until" exact="player.age + 180s"/>
+     <set_value name="$watch_until" exact="player.age + 900s"/>
      <set_value name="$watch_last" exact="''"/>
      <set_value name="$attacks" exact="0"/>
      <debug_text text="'[X4LAN] FRIENDLY_SETUP ship=%s name=%s owner=%s near=%s distance=%s relation=%s faction_relation=%s hull=%s shield=%s time=%s'.[$friend.idcode, $friend.name, $friend.owner.id, $near.idcode, $friend.distanceto.{$near}, $friend.relationto.{faction.player}, $friend.owner.relationto.{faction.player}, $friend.hull, $friend.shield, player.age]"/>
@@ -211,6 +230,17 @@
       <set_value name="$attacks" operation="add"/>
       <do_if value="$attacks le 8 or ($attacks / 25) * 25 == $attacks">
        <debug_text text="'[X4LAN] FRIENDLY_ATTACKED name=%s n=%s attacker=%s attacker_owner=%s method=%s hull=%s relation=%s time=%s'.[@$friend.name, $attacks, @event.param.idcode, @event.param.owner.id, event.param2, @$friend.hull, @$friend.relationto.{faction.player}, player.age]"/>
+      </do_if>
+     </actions>
+    </cue>
+    <!-- scenario provoke: the ship answers the attack (its shots on the slot's ship that made it), the first few and every
+         25th; the bail (its pilot gone, owner) shows in FRIENDLY_WATCH -->
+    <cue name="FriendlyFiresBack" instantiate="true">
+     <conditions><event_object_attacked object="$near"/><check_value value="event.param == $friend"/></conditions>
+     <actions>
+      <set_value name="$fired" exact="@$fired + 1"/>
+      <do_if value="$fired le 4 or ($fired / 25) * 25 == $fired">
+       <debug_text text="'[X4LAN] FRIENDLY_FIRES_BACK name=%s n=%s target=%s hostile=%s relation=%s time=%s'.[@$friend.name, $fired, @$near.idcode, @$friend.hasrelation.kill.{faction.player}, @$friend.relationto.{faction.player}, player.age]"/>
       </do_if>
      </actions>
     </cue>
@@ -683,6 +713,29 @@
     </do_if>
     <do_else>
      <debug_text text="'[X4LAN] UI_REPLAY_DOCK_APPROACH slot=%s ship=%s dock=none time=%s'.[$Slot, @$Ship.idcode, player.age]"/>
+    </do_else>
+   </actions>
+  </cue>
+  <!-- Test only, read only (script op rp_field, in every client's plan at the same tick; tools/dev/render_parity.py):
+       the field objects around a slot's ship, as the stock mining scripts find them (find_object class.asteroid with a
+       match_distance): the asteroids within $m metres and within a tenth of that. Row RP_FIELD. They are the
+       simulation's (one region holder, lockstep_region_camera.h 'fields'), the same on every client. -->
+  <cue name="RenderField" instantiate="true">
+   <conditions><event_ui_triggered screen="'X4LAN_UiReplay'" control="'RenderField'"/></conditions>
+   <actions>
+    <set_value name="$Ship" exact="event.param3.$ship"/>
+    <set_value name="$Max" exact="event.param3.$m * 1m"/>
+    <do_if value="@$Ship.isoperational and @$Ship.sector.exists">
+     <find_object name="$Far" class="[class.asteroid]" space="$Ship.sector" multiple="true">
+      <match_distance object="$Ship" max="$Max"/>
+     </find_object>
+     <find_object name="$Near" class="[class.asteroid]" space="$Ship.sector" multiple="true">
+      <match_distance object="$Ship" max="$Max / 10"/>
+     </find_object>
+     <debug_text text="'[X4LAN] RP_FIELD slot=%s stage=%s ship=%s sector=%s metres=%s asteroids=%s near=%s time=%s'.[event.param3.$slot, event.param3.$stage, $Ship.idcode, $Ship.sector.macro, event.param3.$m, $Far.count, $Near.count, player.age]"/>
+    </do_if>
+    <do_else>
+     <debug_text text="'[X4LAN] RP_FIELD slot=%s stage=%s ship=none time=%s'.[event.param3.$slot, event.param3.$stage, player.age]"/>
     </do_else>
    </actions>
   </cue>

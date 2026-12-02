@@ -139,36 +139,36 @@ static void render_rng_execute(render_rng_fn original,void *self,volatile uint64
     render_rng_stage="done";
 }
 static void render_rng_move(void *self) {
-    render_rng_fn original=(render_rng_fn)(image+RENDER_RNG_MOVE);
+    render_rng_fn original=(render_rng_fn)(X4P(RENDER_RNG_MOVE));
     if(!InterlockedCompareExchange(&render_rng_active,0,0)) {original(self);return;}
     void **slots=*(void***)((unsigned char*)NtCurrentTeb()+0x58);
     unsigned char *tls=slots?(unsigned char*)slots[0]:NULL;
     if(!tls || *(volatile uint32_t*)(tls+0x314)!=1) {++render_rng_foreign;original(self);return;}
-    unsigned char *map=*(unsigned char*volatile*)(image+RENDER_RNG_ID_MAP);
+    unsigned char *map=*(unsigned char*volatile*)(X4P(RENDER_RNG_ID_MAP));
     render_rng_execute(original,self,(volatile uint64_t*)(tls+0x318),map?(volatile uint64_t*)(map+0x38):NULL);
 }
 static int render_rng_swap(void *expected,void *value) {
-    DWORD old,ignored;if(!VirtualProtect(image+RENDER_RNG_ENTRY,8,PAGE_READWRITE,&old)) return 0;
-    void *actual=InterlockedCompareExchangePointer((void*volatile*)(image+RENDER_RNG_ENTRY),value,expected);
-    VirtualProtect(image+RENDER_RNG_ENTRY,8,old,&ignored);return actual==expected;
+    DWORD old,ignored;if(!VirtualProtect(X4P(RENDER_RNG_ENTRY),8,PAGE_READWRITE,&old)) return 0;
+    void *actual=InterlockedCompareExchangePointer((void*volatile*)(X4P(RENDER_RNG_ENTRY)),value,expected);
+    VirtualProtect(X4P(RENDER_RNG_ENTRY),8,old,&ignored);return actual==expected;
 }
 static int render_rng_pins(void) {
-    return hash_ok(image+RENDER_RNG_MOVE,106,"5d20ad384ae9ce74bb15625b923fd33638ad20d3f9e553c5d9cb7d264b20ed6f") &&
-        hash_ok(image+RENDER_RNG_CLIENT,174,"faf61b940146abf385a9fb155bf180348fcfc7b7246cd52284fa227bfa2629b2") &&
-        hash_ok(image+RENDER_RNG_CAMERA,32,"67aa70787d093d7f2511df0076d4e86a07c3adb0a846cfeb50568d75f504b55d") &&
+    return hash_ok(X4P(RENDER_RNG_MOVE),106,"5d20ad384ae9ce74bb15625b923fd33638ad20d3f9e553c5d9cb7d264b20ed6f") &&
+        hash_ok(X4P(RENDER_RNG_CLIENT),174,"faf61b940146abf385a9fb155bf180348fcfc7b7246cd52284fa227bfa2629b2") &&
+        hash_ok(X4P(RENDER_RNG_CAMERA),32,"67aa70787d093d7f2511df0076d4e86a07c3adb0a846cfeb50568d75f504b55d") &&
         /* Random::FloatState: the step model above. */
-        hash_ok(image+0x14ddc90,0x78,"584854a7bdbf956043c7756157888674152bd0ffc0a307c00f29537332e8780e") &&
+        hash_ok(X4P(0x14ddc90),0x78,"584854a7bdbf956043c7756157888674152bd0ffc0a307c00f29537332e8780e") &&
         /* AutoIDMap InsertAtSlot: inc qword [r10+0x38]. */
-        hash_ok(image+0xcc64d,4,"7e104436070ef74ec041571d6ced9696c075c6783c63a65a92125a49fc548d74") &&
+        hash_ok(X4P(0xcc64d),4,"7e104436070ef74ec041571d6ced9696c075c6783c63a65a92125a49fc548d74") &&
         /* VBI dispatch: slots 0..16 in index order. */
-        hash_ok(image+0xef4681,64,"161234434ac6f861075f55a3b7b5e4643a45c7b72045b225e4c6a3cdbc78cd6d");
+        hash_ok(X4P(0xef4681),64,"161234434ac6f861075f55a3b7b5e4643a45c7b72045b225e4c6a3cdbc78cd6d");
 }
 /* The framediet DLL wraps this entry (rng_split) and the camera context
  * entries (camera); its skips would change what slot 10 draws and allocates. */
 static int render_rng_foreign_patch(void) {
     return GetModuleHandleW(L"x4lan_framediet_64.dll")!=NULL ||
-        *(void*volatile*)(image+RENDER_RNG_CLIENT_ENTRY)!=(void*)(image+RENDER_RNG_CLIENT) ||
-        *(void*volatile*)(image+RENDER_RNG_CAMERA_ENTRY)!=(void*)(image+RENDER_RNG_CAMERA);
+        *(void*volatile*)(X4P(RENDER_RNG_CLIENT_ENTRY))!=(void*)(X4P(RENDER_RNG_CLIENT)) ||
+        *(void*volatile*)(X4P(RENDER_RNG_CAMERA_ENTRY))!=(void*)(X4P(RENDER_RNG_CAMERA));
 }
 static int render_rng_arm(int mode) {
     if(render_rng_installed) return stats.active && mode==render_rng_mode; /* Identical rerun after a loading-UI reload. */
@@ -177,13 +177,13 @@ static int render_rng_arm(int mode) {
     if(render_rng_foreign_patch()) {render_rng_stage="foreign_patch";return 0;}
     render_rng_state=lockstep_seed(RENDER_RNG_DOMAIN,0,0,0,0,0);render_rng_mode=mode;
     render_rng_calls=render_rng_steps=render_rng_unknown=render_rng_ids=render_rng_foreign=0;render_rng_frame=UINT64_MAX;
-    if(!render_rng_swap(image+RENDER_RNG_MOVE,(void*)render_rng_move)) {render_rng_stage="entry";return 0;}
+    if(!render_rng_swap(X4P(RENDER_RNG_MOVE),(void*)render_rng_move)) {render_rng_stage="entry";return 0;}
     render_rng_installed=1;render_rng_stage="armed";InterlockedExchange(&render_rng_active,1);return 1;
 }
 /* Main-thread tick check; any failure stops the gate with reason 90. */
 static int render_rng_check(void) {
     if(InterlockedCompareExchange64(&render_rng_failures,0,0)) return 0;
-    const char *why=*(void*volatile*)(image+RENDER_RNG_ENTRY)!=(void*)render_rng_move?"entry_changed":
+    const char *why=*(void*volatile*)(X4P(RENDER_RNG_ENTRY))!=(void*)render_rng_move?"entry_changed":
         render_rng_foreign_patch()?"foreign_patch":NULL;
     if(why) {render_rng_stage=why;InterlockedIncrement64(&render_rng_failures);return 0;}
     return 1;
@@ -191,7 +191,7 @@ static int render_rng_check(void) {
 static void render_rng_restore(void) {
     InterlockedExchange(&render_rng_active,0);
     if(!render_rng_installed) return;
-    render_rng_restored=render_rng_swap((void*)render_rng_move,image+RENDER_RNG_MOVE); /* a foreign value stays */
+    render_rng_restored=render_rng_swap((void*)render_rng_move,X4P(RENDER_RNG_MOVE)); /* a foreign value stays */
     if(render_rng_restored) render_rng_installed=0;
 }
 static int render_rng_status(char *out,size_t capacity) {

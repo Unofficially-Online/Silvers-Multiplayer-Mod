@@ -199,7 +199,7 @@ static const struct {unsigned rva,size;const char *sha;} rdisp_pin_table[]={
 static int rdisp_pins(void) {
     if(!rdisp_pins_checked) {
         int ok=1;
-        for(unsigned i=0;ok && i<sizeof(rdisp_pin_table)/sizeof(*rdisp_pin_table);i++) ok=hash_ok(image+rdisp_pin_table[i].rva,rdisp_pin_table[i].size,rdisp_pin_table[i].sha);
+        for(unsigned i=0;ok && i<sizeof(rdisp_pin_table)/sizeof(*rdisp_pin_table);i++) ok=hash_ok(X4P(rdisp_pin_table[i].rva),rdisp_pin_table[i].size,rdisp_pin_table[i].sha);
         rdisp_pins_checked=ok?1:-1;
     }
     return rdisp_pins_checked==1;
@@ -282,7 +282,7 @@ static unsigned char *rdisp_vc(unsigned char *object,unsigned bank) {return obje
 /* The player camera's view bank for the bank: table, entries, count, anchor. */
 static int rdisp_table(unsigned bank,unsigned char **camera,unsigned char **table,unsigned char **entries,uint64_t *count,unsigned char **anchor) {
     unsigned char *universe=NULL;uint64_t capacity=0;
-    if(!sample_read(image+RDISP_UNIVERSE,&universe,8) || !universe || !sample_read(universe+RDISP_CAMERA,camera,8) || !*camera) return 0;
+    if(!sample_read(X4P(RDISP_UNIVERSE),&universe,8) || !universe || !sample_read(universe+RDISP_CAMERA,camera,8) || !*camera) return 0;
     *table=*camera+RDISP_TABLE+bank*RDISP_TABLE_STRIDE;
     if(!sample_read(*table+RDISP_TABLE_CAPACITY,&capacity,8) || !sample_read(*table+RDISP_TABLE_COUNT,count,8) ||
        !sample_read(*table,anchor,8)) return 0;
@@ -518,7 +518,7 @@ static void rdisp_sample(void) {
     rdisp_window=1;
     if(!rdisp_armed || !InterlockedCompareExchange(&rdisp_active,0,0) || rdisp_render_frame) return;
     unsigned bank=2;
-    if(!InterlockedCompareExchange(&rf_ready_flag,0,0) || !sample_read(image+RDISP_VIEW_INDEX,&bank,4) || bank>1) {
+    if(!InterlockedCompareExchange(&rf_ready_flag,0,0) || !sample_read(X4P(RDISP_VIEW_INDEX),&bank,4) || bank>1) {
         rdisp_cam_reset();rdisp_items_reset();return;
     }
     LARGE_INTEGER t0,t1;QueryPerformanceCounter(&t0);
@@ -771,7 +771,7 @@ static int rdisp_follow_enter(int displayed) {
     if(displayed && rdisp_cam_open_count) {++opred_follow_rdisp;return 0;}
     if(rfol_open) {InterlockedIncrement64(&opred_failures);opred_stage="follow_nested";return 0;}
     unsigned bank=2;unsigned char *camera,*table,*entries,*anchor;uint64_t count;unsigned char bytes[RDISP_CHAIN_MAX*RDISP_ENTRY];
-    if(!image || !sample_read(image+RDISP_VIEW_INDEX,&bank,4) || bank>1 || !rdisp_table(bank,&camera,&table,&entries,&count,&anchor) ||
+    if(!image || !sample_read(X4P(RDISP_VIEW_INDEX),&bank,4) || bank>1 || !rdisp_table(bank,&camera,&table,&entries,&count,&anchor) ||
        !sample_read(entries,bytes,(size_t)count*RDISP_ENTRY) || rdisp_entry_key(bytes,0) || rdisp_entry_key(bytes,1)!=anchor) {
         ++opred_follow_table;return 0;
     }
@@ -883,7 +883,7 @@ static int rdisp_others_enter(void) {
     rdisp_other_open=0;
     if(!image || (!(rdisp_open && rdisp_swap_count) && !opred_open)) return 0;   /* nothing is drawn displaced in this call */
     unsigned bank=2;unsigned char *universe=NULL,*player=NULL;uint64_t cameras=0;
-    if(!sample_read(image+RDISP_VIEW_INDEX,&bank,4) || bank>1 || !sample_read(image+RDISP_UNIVERSE,&universe,8) || !universe ||
+    if(!sample_read(X4P(RDISP_VIEW_INDEX),&bank,4) || bank>1 || !sample_read(X4P(RDISP_UNIVERSE),&universe,8) || !universe ||
        !sample_read(universe+RDISP_CAMERA,&player,8) || !sample_read(universe+RDISP_CAMERA_LIST_COUNT,&cameras,8) || cameras>RDISP_CAMERA_LIST_MAX) {
         ++rdisp_oth_table;return 0;
     }

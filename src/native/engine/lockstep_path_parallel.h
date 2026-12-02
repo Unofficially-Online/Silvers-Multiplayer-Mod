@@ -347,7 +347,7 @@ static void ppar_make_schedule(int order) {
 static void ppar_run_group(const ppar_group *G,unsigned char *tls) {
     uint64_t saved_time,saved_previous,saved_rng,zero=0;uint32_t saved_view,zero_view=0;
     memcpy(&saved_time,tls+0x300,8);memcpy(&saved_previous,tls+0x328,8);memcpy(&saved_rng,tls+0x318,8);memcpy(&saved_view,tls+0x314,4);
-    ppar_agent_fn update=ppar_agent_override?ppar_agent_override:agent_installed?agent_update:(ppar_agent_fn)(void*)(image+PPAR_AGENT_UPDATE);
+    ppar_agent_fn update=ppar_agent_override?ppar_agent_override:agent_installed?agent_update:(ppar_agent_fn)(void*)(X4P(PPAR_AGENT_UPDATE));
     __try {
         /* The inline mode's JobThread context: no synced game time, the published view. */
         memcpy(tls+0x300,&zero,8);memcpy(tls+0x328,&zero,8);memcpy(tls+0x314,&zero_view,4);
@@ -397,10 +397,10 @@ static ppar_token *ppar_token_take(void) {
 }
 /* Every task's list into the command queue, in the inline order, under X4's lock (PathingBatchJob's splice, std::list). */
 static void ppar_splice_all(void) {
-    CRITICAL_SECTION *lock=(CRITICAL_SECTION*)(image+PPAR_CMDQ_LOCK);
-    ppar_list *queue=(ppar_list*)(image+PPAR_CMDQ);
+    CRITICAL_SECTION *lock=(CRITICAL_SECTION*)(X4P(PPAR_CMDQ_LOCK));
+    ppar_list *queue=(ppar_list*)(X4P(PPAR_CMDQ));
     EnterCriticalSection(lock);
-    InterlockedExchange((volatile LONG*)(image+PPAR_CMDQ_DIRTY),1);
+    InterlockedExchange((volatile LONG*)(X4P(PPAR_CMDQ_DIRTY)),1);
     for(uint32_t i=0;i<ppar_ntasks;i++) {
         ppar_list *list=&ppar_tasks[i].list;
         if(!list->size) continue;
@@ -429,13 +429,13 @@ static int ppar_walk_check(void) {
 }
 /* UpdateBatch's view cache reader registration (0xeaecec..0xeaed35) and release (0xeaeea5..0xeaeebe). */
 static void ppar_readers_enter(void) {
-    volatile LONG *readers=(volatile LONG*)(image+PPAR_READERS);
+    volatile LONG *readers=(volatile LONG*)(X4P(PPAR_READERS));
     for(LONG n=*readers;n;n=*readers) if(InterlockedCompareExchange(readers,n+1,n)==n) return;
-    EnterCriticalSection((CRITICAL_SECTION*)(image+PPAR_READERS_LOCK));InterlockedIncrement(readers);
-    LeaveCriticalSection((CRITICAL_SECTION*)(image+PPAR_READERS_LOCK));
+    EnterCriticalSection((CRITICAL_SECTION*)(X4P(PPAR_READERS_LOCK)));InterlockedIncrement(readers);
+    LeaveCriticalSection((CRITICAL_SECTION*)(X4P(PPAR_READERS_LOCK)));
 }
 static void ppar_readers_leave(void) {
-    if(InterlockedExchangeAdd((volatile LONG*)(image+PPAR_READERS),-1)==1) SetEvent(*(HANDLE*)(image+PPAR_READERS_EVENT));
+    if(InterlockedExchangeAdd((volatile LONG*)(X4P(PPAR_READERS)),-1)==1) SetEvent(*(HANDLE*)(X4P(PPAR_READERS_EVENT)));
 }
 /* UpdateBatch's tail once per recorded batch (0xeaee60..0xeaee9e): the barrier count down, released at 0. */
 static void ppar_barrier(unsigned char *manager,unsigned batches) {
@@ -457,7 +457,7 @@ static void ppar_run_inline(unsigned char *manager,unsigned n) {
     unsigned char *tls=ppar_tls_here();
     if(!tls || !ppar_task_heads) {ppar_fail("inline");ppar_barrier(manager,n);return;}
     ++ppar_inline_passes;
-    ppar_update_fn update=ppar_update_override?ppar_update_override:(ppar_update_fn)(void*)(image+0xeaecc0u);
+    ppar_update_fn update=ppar_update_override?ppar_update_override:(ppar_update_fn)(void*)(X4P(0xeaecc0u));
     for(unsigned b=0;b<n;b++) {
         ppar_job *j=&ppar_jobs[b];ppar_node *s=&ppar_task_heads[b];s->next=s->prev=s;
         ppar_list list={s,0};
@@ -470,8 +470,8 @@ static void ppar_run_inline(unsigned char *manager,unsigned n) {
         } __finally {
             memcpy(tls+0x300,&saved_time,8);memcpy(tls+0x328,&saved_previous,8);memcpy(tls+0x314,&saved_view,4);memcpy(tls+0x318,&saved_rng,8);
         }
-        CRITICAL_SECTION *lock=(CRITICAL_SECTION*)(image+PPAR_CMDQ_LOCK);ppar_list *queue=(ppar_list*)(image+PPAR_CMDQ);
-        EnterCriticalSection(lock);InterlockedExchange((volatile LONG*)(image+PPAR_CMDQ_DIRTY),1);
+        CRITICAL_SECTION *lock=(CRITICAL_SECTION*)(X4P(PPAR_CMDQ_LOCK));ppar_list *queue=(ppar_list*)(X4P(PPAR_CMDQ));
+        EnterCriticalSection(lock);InterlockedExchange((volatile LONG*)(X4P(PPAR_CMDQ_DIRTY)),1);
         if(list.size) {
             ppar_node *mine=list.head,*first=mine->next,*last=mine->prev,*end=queue->head,*tail=end->prev;
             tail->next=first;first->prev=tail;last->next=end;end->prev=last;mine->next=mine->prev=mine;queue->size+=list.size;
@@ -484,7 +484,7 @@ static void ppar_run_inline(unsigned char *manager,unsigned n) {
 static void ppar_run_pass(void) {
     unsigned n=ppar_count;ppar_pass_open=0;ppar_count=0;ppar_pass_batches=n;
     if(!n) return;
-    unsigned char *manager=*(unsigned char**)(image+PPAR_MANAGER);
+    unsigned char *manager=*(unsigned char**)(X4P(PPAR_MANAGER));
     LARGE_INTEGER t0,t1,t2,t3,t4;QueryPerformanceCounter(&t0);
     memcpy(&ppar_dt,manager+PPAR_M_DT,4);memcpy(&ppar_time,manager+PPAR_M_TIME,8);
     if(!ppar_tables() || !ppar_walk_lists()) {ppar_run_inline(manager,n);return;}
@@ -503,8 +503,8 @@ static void ppar_run_pass(void) {
         memset(ppar_payload,0,sizeof(ppar_payload));
         *(void**)ppar_payload=t;*(void**)(ppar_payload+8)=(void*)ppar_helper;
         InterlockedIncrement(&t->refs);
-        int r=ppar_queue_override?ppar_queue_override(*(void**)(image+PPAR_JTM),image+TRAVEL_JOB_THUNK,ppar_payload,1,0):
-            ((travel_queue_fn)(image+TRAVEL_QUEUE))(*(void**)(image+PPAR_JTM),image+TRAVEL_JOB_THUNK,ppar_payload,1,0);
+        int r=ppar_queue_override?ppar_queue_override(*(void**)(X4P(PPAR_JTM)),X4P(TRAVEL_JOB_THUNK),ppar_payload,1,0):
+            ((travel_queue_fn)(X4P(TRAVEL_QUEUE)))(*(void**)(X4P(PPAR_JTM)),X4P(TRAVEL_JOB_THUNK),ppar_payload,1,0);
         if(r<0) {InterlockedDecrement(&t->refs);InterlockedIncrement64(&ppar_queue_refused);break;}
         ++queued;
     }
@@ -552,10 +552,10 @@ static DWORD WINAPI ppar_wait(HANDLE handle,DWORD milliseconds) {
 }
 /* ---- the patch ---- */
 static int ppar_disp_fits(unsigned site_end,const unsigned char *target) {
-    intptr_t d=(intptr_t)target-(intptr_t)(image+site_end);return d>=INT32_MIN && d<=INT32_MAX;
+    intptr_t d=(intptr_t)target-(intptr_t)(X4P(site_end));return d>=INT32_MIN && d<=INT32_MAX;
 }
 static unsigned char *ppar_page_near(void) {
-    uintptr_t at=(uintptr_t)(image+PPAR_WAIT_SITE)&~(uintptr_t)65535;
+    uintptr_t at=(uintptr_t)(X4P(PPAR_WAIT_SITE))&~(uintptr_t)65535;
     for(uintptr_t distance=65536;distance<0x70000000;distance+=65536)
         for(int sign=-1;sign<=1;sign+=2) {
             uintptr_t candidate=sign<0?at-distance:at+distance;
@@ -567,33 +567,33 @@ static unsigned char *ppar_page_near(void) {
     return NULL;
 }
 static int ppar_swap8(unsigned site,uint64_t expected,uint64_t value) {
-    DWORD old,ignored;if(!VirtualProtect(image+site,8,PAGE_EXECUTE_READWRITE,&old)) return 0;
-    uint64_t actual=(uint64_t)InterlockedCompareExchange64((volatile LONG64*)(image+site),(LONG64)value,(LONG64)expected);
-    VirtualProtect(image+site,8,old,&ignored);FlushInstructionCache(GetCurrentProcess(),image+site,8);return actual==expected;
+    DWORD old,ignored;if(!VirtualProtect(X4P(site),8,PAGE_EXECUTE_READWRITE,&old)) return 0;
+    uint64_t actual=(uint64_t)InterlockedCompareExchange64((volatile LONG64*)(X4P(site)),(LONG64)value,(LONG64)expected);
+    VirtualProtect(X4P(site),8,old,&ignored);FlushInstructionCache(GetCurrentProcess(),X4P(site),8);return actual==expected;
 }
 /* ---- original-byte view (lockstep_gate.c fp_patch_view) ---- */
 static int ppar_overlaps(const void *source,size_t bytes) {
     if(!ppar_wait_installed || !image || !source || !bytes) return 0;
     const unsigned char *p=source;
-    return p<image+PPAR_WAIT_WORD+8 && p+bytes>image+PPAR_WAIT_WORD;
+    return p<X4P(PPAR_WAIT_WORD)+8 && p+bytes>X4P(PPAR_WAIT_WORD);
 }
 static void ppar_unpatch_copy(const void *source,void *copy,size_t bytes) {
     if(!ppar_overlaps(source,bytes)) return;
-    const unsigned char *p=source,*at=image+PPAR_WAIT_WORD,*ours=(const unsigned char*)&ppar_wait_patched,*original=(const unsigned char*)&ppar_wait_original;
+    const unsigned char *p=source,*at=X4P(PPAR_WAIT_WORD),*ours=(const unsigned char*)&ppar_wait_patched,*original=(const unsigned char*)&ppar_wait_original;
     size_t lo=at<p?(size_t)(p-at):0,hi=at+8>p+bytes?(size_t)(p+bytes-at):8;
     unsigned char *c=(unsigned char*)copy+(at+lo-p);
     if(!memcmp(c,ours+lo,hi-lo)) memcpy(c,original+lo,hi-lo);
 }
 static int ppar_pins(void) {
-    return hash_ok(image+0xeae9b2,0x21,"c56392f7c8b27f2f94479e34db12b5e44b6be120226d3791e9c847c59daa34ff") &&   /* the barrier wait */
-        hash_ok(image+0xeaecc0,0xb0,"b83d2ecd5752c4ae0de3a7e250064a720a983b3bd427bc530baeceaba558922f") &&    /* UpdateBatch to the agent call */
-        hash_ok(image+0xeaed74,0x32,"43bec30b2b75922e98319ab9f52ace80e449e1f92389f668f629301a29921e05") &&    /* .. to the budget block */
-        hash_ok(image+0xeaee09,0xcc,"b8d49b105a37822e560cf00fa4ad750cbac19ba3143bff5b664e49883a51f3fd") &&    /* its tail: barrier, readers */
-        hash_ok(image+0xe9189d,89,"16bd114b404ed99f27ca3953c15fde2ca6bb44881a6645b437cfec9e5711db8a");        /* the formation reads (+0xf20, +0x48) */
+    return hash_ok(X4P(0xeae9b2),0x21,"c56392f7c8b27f2f94479e34db12b5e44b6be120226d3791e9c847c59daa34ff") &&   /* the barrier wait */
+        hash_ok(X4P(0xeaecc0),0xb0,"b83d2ecd5752c4ae0de3a7e250064a720a983b3bd427bc530baeceaba558922f") &&    /* UpdateBatch to the agent call */
+        hash_ok(X4P(0xeaed74),0x32,"43bec30b2b75922e98319ab9f52ace80e449e1f92389f668f629301a29921e05") &&    /* .. to the budget block */
+        hash_ok(X4P(0xeaee09),0xcc,"b8d49b105a37822e560cf00fa4ad750cbac19ba3143bff5b664e49883a51f3fd") &&    /* its tail: barrier, readers */
+        hash_ok(X4P(0xe9189d),89,"16bd114b404ed99f27ca3953c15fde2ca6bb44881a6645b437cfec9e5711db8a");        /* the formation reads (+0xf20, +0x48) */
 }
 static int ppar_owned(void) {
     if(!ppar_installed) return 1;
-    if(ppar_wait_installed && *(volatile uint64_t*)(image+PPAR_WAIT_WORD)!=ppar_wait_patched) return 0;
+    if(ppar_wait_installed && *(volatile uint64_t*)(X4P(PPAR_WAIT_WORD))!=ppar_wait_patched) return 0;
     if(ppar_page && *(void*volatile*)ppar_page!=(void*)ppar_wait) return 0;
     return 1;
 }
@@ -613,13 +613,13 @@ static void ppar_restore(void) {
 }
 /* The original read and the patched word made (the page's slot holds ppar_wait). 0: the site is not the pinned build's. */
 static int ppar_prepare(unsigned char *page) {
-    memcpy(&ppar_wait_original,image+PPAR_WAIT_WORD,8);
+    memcpy(&ppar_wait_original,X4P(PPAR_WAIT_WORD),8);
     const unsigned char *w=(const unsigned char*)&ppar_wait_original;
     int32_t iat;memcpy(&iat,w+2,4);
-    if(w[0]!=0xff || w[1]!=0x15 || image+PPAR_WAIT_SITE+6+iat!=image+PPAR_WAIT_IAT) {ppar_stage="wait_site";return 0;}
+    if(w[0]!=0xff || w[1]!=0x15 || X4P(PPAR_WAIT_SITE)+6+iat!=X4P(PPAR_WAIT_IAT)) {ppar_stage="wait_site";return 0;}
     void *entry=(void*)ppar_wait;memcpy(page,&entry,8);
     ppar_wait_patched=ppar_wait_original;
-    int32_t to_slot=(int32_t)((intptr_t)page-(intptr_t)(image+PPAR_WAIT_SITE+6));memcpy((unsigned char*)&ppar_wait_patched+2,&to_slot,4);
+    int32_t to_slot=(int32_t)((intptr_t)page-(intptr_t)(X4P(PPAR_WAIT_SITE)+6));memcpy((unsigned char*)&ppar_wait_patched+2,&to_slot,4);
     return 1;
 }
 /* Armed state and the barrier wait re-pointed (ppar_prepare first). */

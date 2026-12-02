@@ -116,11 +116,11 @@ static void check_status_from_other_thread(int stopped) {
 }
 
 static void mutate_local_hold(unsigned mutation) {
-    if(mutation==1) *(double*)(image+PORTABLE_UNPAUSED_RVA)+=1.0;
-    else {assert(mutation==2);*(uint32_t*)(image+0x38f4ee4)^=1;*(uint32_t*)(image+0x2f4b6f4)^=1;}
+    if(mutation==1) *(double*)(X4P(PORTABLE_UNPAUSED_RVA))+=1.0;
+    else {assert(mutation==2);*(uint32_t*)(X4P(0x38f4ee4))^=1;*(uint32_t*)(X4P(0x2f4b6f4))^=1;}
 }
 static BOOL WINAPI transport_read(HANDLE process,LPCVOID source,LPVOID target,SIZE_T size,SIZE_T *copied) {
-    if(local_mutation && source==image+GAME_RVA && ++local_guard_reads==local_mutation_at) {
+    if(local_mutation && source==X4P(GAME_RVA) && ++local_guard_reads==local_mutation_at) {
         unsigned mutation=local_mutation;local_mutation=0;
         if(mutation==3)cancel_at_receive();else mutate_local_hold(mutation);
     }
@@ -148,9 +148,9 @@ static void transport_original(void *frame,unsigned char loading) {
             assert(!stats.active && stats.restored && dt_restored && !installed && !dt_installed && !world_identity_installed);
             assert(portable_native_calls==1 && !portable_native_returns);
         }
-        *(double*)(image+GAME_RVA)=7.0+call/60.0;
-        *(double*)(image+REAL_RVA)=100.0+call/60.0;
-        *(double*)(image+PORTABLE_UNPAUSED_RVA)=90.0+call/60.0;
+        *(double*)(X4P(GAME_RVA))=7.0+call/60.0;
+        *(double*)(X4P(REAL_RVA))=100.0+call/60.0;
+        *(double*)(X4P(PORTABLE_UNPAUSED_RVA))=90.0+call/60.0;
         if(current_case==TC_LOCAL_ADVANCE) mutate_local_hold(2);
     } else {
         /* Stop-before-claim requires restoration first. A recorded continuation
@@ -163,28 +163,28 @@ static void transport_original(void *frame,unsigned char loading) {
             assert(WaitForSingleObject(cancel_done,3000)==WAIT_OBJECT_0);
         }
         if(current_case==TC_RESTORE_GATE || current_case==TC_EARLY_OWNERSHIP || current_case==TC_MAIN_AT_GO) {
-            assert(installed && !stats.restored && *(uint64_t*)(image+WORD_RVA)==foreign_word);
-        } else assert(!installed && stats.restored && *(uint64_t*)(image+WORD_RVA)==original_word);
+            assert(installed && !stats.restored && *(uint64_t*)(X4P(WORD_RVA))==foreign_word);
+        } else assert(!installed && stats.restored && *(uint64_t*)(X4P(WORD_RVA))==original_word);
         if(current_case==TC_RESTORE_DT || current_case==TC_DT_DATA_AT_GO)
-            assert(dt_installed && !dt_restored && *(uint64_t*)(image+0x6adfc60)==foreign_word);
+            assert(dt_installed && !dt_restored && *(uint64_t*)(X4P(0x6adfc60))==foreign_word);
         else if(current_case==TC_DT_BRANCH_AT_GO)
-            assert(dt_installed && !dt_restored && *(uint64_t*)(image+0x6adfc60)==saved_dt_bits);
-        else assert(!dt_installed && dt_restored && *(uint64_t*)(image+0x6adfc60)==saved_dt_bits);
-        assert(*(unsigned short*)(image+0xfa3302)==(current_case==TC_DT_BRANCH_AT_GO?0x9090:0x0874));
+            assert(dt_installed && !dt_restored && *(uint64_t*)(X4P(0x6adfc60))==saved_dt_bits);
+        else assert(!dt_installed && dt_restored && *(uint64_t*)(X4P(0x6adfc60))==saved_dt_bits);
+        assert(*(unsigned short*)(X4P(0xfa3302))==(current_case==TC_DT_BRANCH_AT_GO?0x9090:0x0874));
         if(current_case==TC_RESTORE_IMPORT || current_case==TC_IMPORT_AT_GO)
-            assert(world_identity_installed && !world_identity_restored && *(uint64_t*)(image+WORLD_IDENTITY_ENTRY)==foreign_word);
+            assert(world_identity_installed && !world_identity_restored && *(uint64_t*)(X4P(WORLD_IDENTITY_ENTRY))==foreign_word);
         else assert(!world_identity_installed && world_identity_restored &&
-                    *(uint64_t*)(image+WORLD_IDENTITY_ENTRY)==world_identity_original_word);
+                    *(uint64_t*)(X4P(WORLD_IDENTITY_ENTRY))==world_identity_original_word);
         if(current_case==TC_BAD_FINAL_COUNT) InterlockedIncrement64(&portable_native_returns);
     }
     InterlockedIncrement(&original_returned);
 }
 static void owned_forwarder(unsigned rva,void *target) {
     unsigned char bytes[14]={0xff,0x25,0,0,0,0};DWORD old;
-    assert(VirtualProtect(image+rva,sizeof(bytes),PAGE_READWRITE,&old));
-    memcpy(bytes+6,&target,8);memcpy(image+rva,bytes,sizeof(bytes));
-    assert(VirtualProtect(image+rva,sizeof(bytes),PAGE_EXECUTE_READ,&old));
-    assert(FlushInstructionCache(GetCurrentProcess(),image+rva,sizeof(bytes)));
+    assert(VirtualProtect(X4P(rva),sizeof(bytes),PAGE_READWRITE,&old));
+    memcpy(bytes+6,&target,8);memcpy(X4P(rva),bytes,sizeof(bytes));
+    assert(VirtualProtect(X4P(rva),sizeof(bytes),PAGE_EXECUTE_READ,&old));
+    assert(FlushInstructionCache(GetCurrentProcess(),X4P(rva),sizeof(bytes)));
 }
 static DWORD WINAPI transport_cancel(void *unused) {
     (void)unused;
@@ -242,14 +242,14 @@ static int WSAAPI transport_recv(SOCKET socket,char *buffer,int length,int flags
                   current_case==TC_UNPAUSED_FINAL || current_case==TC_SELECTORS_FINAL || current_case>=TC_MAIN_AT_GO)) {
             injected=1;
             if(current_case==TC_NATIVE_AT_GO) *(double*)(transport_objects[0]+0x280)=99.0;
-            if(current_case==TC_GAME_AT_GO) *(double*)(image+GAME_RVA)+=1.0;
-            if(current_case==TC_REAL_AT_GO) *(double*)(image+REAL_RVA)+=1.0;
-            if(current_case==TC_MAIN_AT_GO) *(uint64_t*)(image+WORD_RVA)=foreign_word;
-            if(current_case==TC_DT_DATA_AT_GO) *(uint64_t*)(image+0x6adfc60)=foreign_word;
-            if(current_case==TC_DT_BRANCH_AT_GO) *(unsigned short*)(image+0xfa3302)=0x9090;
-            if(current_case==TC_IMPORT_AT_GO) *(uint64_t*)(image+WORLD_IDENTITY_ENTRY)=foreign_word;
-            if(current_case==TC_SPEED_AT_GO) *(double*)(image+SPEED_RVA)=2.0;
-            if(current_case==TC_TABLE_AT_GO) *(void**)(image+TABLE_RVA)=transport_other_table;
+            if(current_case==TC_GAME_AT_GO) *(double*)(X4P(GAME_RVA))+=1.0;
+            if(current_case==TC_REAL_AT_GO) *(double*)(X4P(REAL_RVA))+=1.0;
+            if(current_case==TC_MAIN_AT_GO) *(uint64_t*)(X4P(WORD_RVA))=foreign_word;
+            if(current_case==TC_DT_DATA_AT_GO) *(uint64_t*)(X4P(0x6adfc60))=foreign_word;
+            if(current_case==TC_DT_BRANCH_AT_GO) *(unsigned short*)(X4P(0xfa3302))=0x9090;
+            if(current_case==TC_IMPORT_AT_GO) *(uint64_t*)(X4P(WORLD_IDENTITY_ENTRY))=foreign_word;
+            if(current_case==TC_SPEED_AT_GO) *(double*)(X4P(SPEED_RVA))=2.0;
+            if(current_case==TC_TABLE_AT_GO) *(void**)(X4P(TABLE_RVA))=transport_other_table;
             if(current_case==TC_LOADING_AT_GO) *(uint32_t*)(transport_table+0x130)=1;
             if(current_case==TC_UNPAUSED_AT_GO) mutate_local_hold(1);
             if(current_case==TC_SELECTORS_AT_GO) mutate_local_hold(2);
@@ -270,9 +270,9 @@ static int WSAAPI transport_recv(SOCKET socket,char *buffer,int length,int flags
             if(current_case==TC_NATIVE_AT_STOP) *(float*)(transport_agents[0]+0xad0)=42.0f;
             if(current_case==TC_UNPAUSED_AT_STOP) mutate_local_hold(1);
             if(current_case==TC_SELECTORS_AT_STOP) mutate_local_hold(2);
-            if(current_case==TC_RESTORE_GATE) *(uint64_t*)(image+WORD_RVA)=foreign_word;
-            if(current_case==TC_RESTORE_DT) *(uint64_t*)(image+0x6adfc60)=foreign_word;
-            if(current_case==TC_RESTORE_IMPORT) *(uint64_t*)(image+WORLD_IDENTITY_ENTRY)=foreign_word;
+            if(current_case==TC_RESTORE_GATE) *(uint64_t*)(X4P(WORD_RVA))=foreign_word;
+            if(current_case==TC_RESTORE_DT) *(uint64_t*)(X4P(0x6adfc60))=foreign_word;
+            if(current_case==TC_RESTORE_IMPORT) *(uint64_t*)(X4P(WORLD_IDENTITY_ENTRY))=foreign_word;
         }
         if(count==SOCKET_ERROR && current_case==TC_CANCEL_WAIT) {injected=1;cancel_at_receive();}
         if(count==SOCKET_ERROR && current_case==TC_CANCEL_DURING_HOLD) {
@@ -384,23 +384,23 @@ static void transport_initialize(unsigned remote,const char *contract) {
     assert(portable_transport_config(test_agent,64,startup));
     assert(portable_transport_config(test_agent,64,startup));
     assert(!portable_transport_config(test_agent,64,startup+1));boot_phase=3;
-    *(void**)(image+TABLE_RVA)=transport_table;*(void**)(image+0x6cf1500)=transport_objects;
-    *(double*)(image+GAME_RVA)=7.0;*(double*)(image+REAL_RVA)=100.0;*(double*)(image+SPEED_RVA)=1.0;
-    *(double*)(image+PORTABLE_UNPAUSED_RVA)=90.0;
-    *(unsigned*)(image+0x2f4b6f0)=0;*(unsigned*)(image+0x2f4b6f4)=1;
+    *(void**)(X4P(TABLE_RVA))=transport_table;*(void**)(X4P(0x6cf1500))=transport_objects;
+    *(double*)(X4P(GAME_RVA))=7.0;*(double*)(X4P(REAL_RVA))=100.0;*(double*)(X4P(SPEED_RVA))=1.0;
+    *(double*)(X4P(PORTABLE_UNPAUSED_RVA))=90.0;
+    *(unsigned*)(X4P(0x2f4b6f0))=0;*(unsigned*)(X4P(0x2f4b6f4))=1;
     original_word=UINT64_C(0x1111222233334444);patched_word=UINT64_C(0x5555666677778888);
-    *(uint64_t*)(image+WORD_RVA)=patched_word;installed=1;
+    *(uint64_t*)(X4P(WORD_RVA))=patched_word;installed=1;
     double saved=.02,fixed=1.0/60.0;memcpy(&saved_dt_bits,&saved,8);memcpy(&fixed_dt_bits,&fixed,8);
-    *(uint64_t*)(image+0x6adfc60)=fixed_dt_bits;*(unsigned short*)(image+0xfa3302)=0x9066;
+    *(uint64_t*)(X4P(0x6adfc60))=fixed_dt_bits;*(unsigned short*)(X4P(0xfa3302))=0x9066;
     dt_installed=1;dt_restored=0;
     world_identity_original_word=UINT64_C(0x1111222233334444);world_identity_patched_word=UINT64_C(0x5555666677778888);
-    *(uint64_t*)(image+WORLD_IDENTITY_ENTRY)=world_identity_patched_word;world_identity_installed=1;world_identity_restored=0;
+    *(uint64_t*)(X4P(WORLD_IDENTITY_ENTRY))=world_identity_patched_word;world_identity_installed=1;world_identity_restored=0;
     *(uint64_t*)(transport_parent+8)=200;
     assert(world_identity_record(200,256) && portable_native_inverse_record(256,200));
-    *(void**)(image+0x2b7feb8+0x1620)=image+0x352b10;
-    *(void**)(image+0x2ba5430+18*8)=image+0xefb10;*(void**)(image+0x2c51158+0x30)=image+0xea5a70;
+    *(void**)(X4P(0x2b7feb8)+0x1620)=X4P(0x352b10);
+    *(void**)(X4P(0x2ba5430)+18*8)=X4P(0xefb10);*(void**)(X4P(0x2c51158)+0x30)=X4P(0xea5a70);
     for(unsigned i=0;i<2;i++) {
-        *(void**)transport_macros[i]=image+0x2ba5430;
+        *(void**)transport_macros[i]=X4P(0x2ba5430);
         string_set(transport_macros[i]+0x20,i?"ship_xen_s_fighter_01_a_macro":"ship_arg_s_fighter_01_a_macro");
         string_set(transport_factions[i]+0x10,i?"xenon":"argon");
     }
@@ -408,9 +408,9 @@ static void transport_initialize(unsigned remote,const char *contract) {
         unsigned char *o=transport_objects[i],*n=transport_nav[i],*a=transport_agents[i];
         portable_native_ids[i]=(portable_native_identity){i+1,i+100,o,i+1,1};
         assert(world_identity_record(i+100,i+1) && portable_native_inverse_record(i+1,i+100));
-        *(void**)o=image+0x2b7feb8;*(uint64_t*)(o+8)=i+100;*(void**)(o+0x60)=transport_macros[i>=6];
+        *(void**)o=X4P(0x2b7feb8);*(uint64_t*)(o+8)=i+100;*(void**)(o+0x60)=transport_macros[i>=6];
         *(void**)(o+0x70)=transport_parent;*(void**)(o+0x200)=n;*(double*)(o+0x280)=100.0;
-        *(void**)(o+0x348)=transport_factions[i>=6];*(void**)n=image+0x2c51158;
+        *(void**)(o+0x348)=transport_factions[i>=6];*(void**)n=X4P(0x2c51158);
         *(void**)(n+0x28)=o;*(void**)(n+0x30)=a+0xad0;*(void**)(n+0x40)=a;*(void**)(a+0xef0)=o;
         for(unsigned b=0;b<2;b++) {
             unsigned char *s=a+0xad0+b*0x1a0;
@@ -483,7 +483,7 @@ static void run_transport_case(unsigned which,unsigned remote,const char *contra
         server_stop=CreateEventW(NULL,TRUE,FALSE,NULL);assert(server_stop);
         server_thread=CreateThread(NULL,0,transport_peer,NULL,0,NULL);assert(server_thread);
     } else timeout_ms=5000;
-    if(which==TC_EARLY_OWNERSHIP) *(uint64_t*)(image+WORD_RVA)=foreign_word;
+    if(which==TC_EARLY_OWNERSHIP) *(uint64_t*)(X4P(WORD_RVA))=foreign_word;
     if(which==TC_EARLY_CAPTURE) *(uint64_t*)(transport_objects[0]+8)=999;
     if(which==TC_EARLY_CLOCK) {
         stats.issued=1;previous_game=5.0;portable_native_calls=portable_native_returns=1;
@@ -586,20 +586,20 @@ static void run_local_hold_mutants(void) {
         assert(portable_native_two_pass(0,current,sizeof(current),&changed,transport_table,0)==length && !memcmp(current,baseline,length));
         assert(!portable_native_hold_same(&retained,&changed) && !portable_transport_held(0,transport_table,0));
         assert(portable_native_hold_same(&retained,&portable_native_holds[0])); /* Never rebase a held boundary. */
-        if(mutation==1) *(double*)(image+PORTABLE_UNPAUSED_RVA)-=1.0;else mutate_local_hold(2);
+        if(mutation==1) *(double*)(X4P(PORTABLE_UNPAUSED_RVA))-=1.0;else mutate_local_hold(2);
         assert(portable_transport_held(0,transport_table,0));
         for(unsigned point=2;point<=3;point++) {
             portable_native_count=0;portable_native_lengths[0]=0;portable_native_failures=0;
             local_mutation=mutation;local_guard_reads=0;local_mutation_at=point;
             assert(!portable_native_capture(0,transport_table,0) && !local_mutation && portable_native_failures==1 && !portable_native_count && !portable_native_lengths[0]);
             assert(strcmp(portable_native_stage,"complete")); /* Preserve the failed read/recheck stage. */
-            if(mutation==1) *(double*)(image+PORTABLE_UNPAUSED_RVA)-=1.0;else mutate_local_hold(2);
+            if(mutation==1) *(double*)(X4P(PORTABLE_UNPAUSED_RVA))-=1.0;else mutate_local_hold(2);
         }
         portable_native_hold held;
-        *(uint64_t*)(image+PORTABLE_UNPAUSED_RVA)=UINT64_C(0x7ff0000000000000);assert(!portable_native_hold_read(&held,transport_table,0));
-        *(double*)(image+PORTABLE_UNPAUSED_RVA)=90.0;
-        *(uint32_t*)(image+0x38f4ee4)=2;assert(!portable_native_hold_read(&held,transport_table,0));*(uint32_t*)(image+0x38f4ee4)=0;
-        *(void**)(image+TABLE_RVA)=NULL;assert(!portable_native_hold_read(&held,transport_table,0));*(void**)(image+TABLE_RVA)=transport_table;
+        *(uint64_t*)(X4P(PORTABLE_UNPAUSED_RVA))=UINT64_C(0x7ff0000000000000);assert(!portable_native_hold_read(&held,transport_table,0));
+        *(double*)(X4P(PORTABLE_UNPAUSED_RVA))=90.0;
+        *(uint32_t*)(X4P(0x38f4ee4))=2;assert(!portable_native_hold_read(&held,transport_table,0));*(uint32_t*)(X4P(0x38f4ee4))=0;
+        *(void**)(X4P(TABLE_RVA))=NULL;assert(!portable_native_hold_read(&held,transport_table,0));*(void**)(X4P(TABLE_RVA))=transport_table;
         finish(1);transport_dispose();
         printf("PASS portable local hold: %s, unchanged canonical bytes, retransmit/within-pass/between-pass refusals\n",mutation==1?"unpaused clock":"identical physical banks");
     }

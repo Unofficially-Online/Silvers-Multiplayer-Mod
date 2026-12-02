@@ -59,7 +59,7 @@ static void test_npc_deadline_eligibility(void) {
     *(uint64_t*)(self+8)=123;*(uint32_t*)(self+0x10)=5;
     *(uint32_t*)(self+0x28)=100;*(uint32_t*)(self+0x2c)=200;
     *(double*)(self+0x18)=1.5;*(double*)(self+0x20)=2;
-    *(double*)(audio+0x110)=1.5;*(double*)(image+0x6b60e48)=3;
+    *(double*)(audio+0x110)=1.5;*(double*)(X4P(0x6b60e48))=3;
     world_identities=VirtualAlloc(NULL,sizeof(*world_identities)*WORLD_IDENTITY_CAPACITY,MEM_COMMIT|MEM_RESERVE,PAGE_READWRITE);
     assert(world_identities && world_identity_record(123,456));
     npc_speaker *speaker=npc_speaker_find(self,123,1);assert(speaker);speaker->object=self;speaker->entity=123;
@@ -70,7 +70,7 @@ static void test_npc_deadline_eligibility(void) {
     memcpy(before,self,sizeof(before));
     assert(npc_deadline_route(self,audio)==1 && npc_deadline_count==1 && npc_deadlines[0].early && !interrupt_failures);
     assert(npc_deadlines[0].enqueue==7 && npc_deadlines[0].saved==456 && !memcmp(before,self,sizeof(before)));
-    *(double*)(image+0x6b60e48)=4;
+    *(double*)(X4P(0x6b60e48))=4;
     assert(npc_deadline_route(self,audio)==1 && !npc_deadlines[1].early && !memcmp(before,self,sizeof(before)));
     /* Finite initial estimates alone do not qualify: actual ready duration must match. */
     *(double*)(audio+0x110)=1.25;assert(!npc_deadline_route(self,audio));*(double*)(audio+0x110)=1.5;
@@ -82,16 +82,16 @@ static void test_npc_deadline_eligibility(void) {
     *(uint32_t*)(self+0x10)=8;assert(!npc_deadline_route(self,audio));*(uint32_t*)(self+0x10)=5;
     *(uint32_t*)(self+0x2c)=201;assert(!npc_deadline_route(self,audio));*(uint32_t*)(self+0x2c)=200;
     speaker->active_valid=0;assert(!npc_deadline_route(self,audio));speaker->active_valid=1;
-    *(double*)(image+0x6b60e48)=1;assert(!npc_deadline_route(self,audio));
+    *(double*)(X4P(0x6b60e48))=1;assert(!npc_deadline_route(self,audio));
     assert(interrupt_failures==11 && npc_deadline_count==2 && !memcmp(before,self,sizeof(before)));
     speaker->active_enqueue=0;assert(!npc_deadline_route(self,audio) && npc_deadline_foreign==1 && interrupt_failures==11);
     *(uint64_t*)(self+8)=999;assert(!npc_deadline_route(self,audio) && npc_deadline_foreign==2);
     memset(npc_speakers,0,sizeof(npc_speakers));npc_deadline_count=0;npc_deadline_calls=npc_deadline_seen=npc_deadline_foreign=0;interrupt_failures=0;
     VirtualFree(world_identities,0,MEM_RELEASE);world_identities=NULL;world_identity_count=0;
-    npc_deadline_original=123;npc_deadline_patched=456;*(unsigned __int128*)(image+NPC_DEADLINE_WORD)=123;
+    npc_deadline_original=123;npc_deadline_patched=456;*(unsigned __int128*)(X4P(NPC_DEADLINE_WORD))=123;
     assert(npc_deadline_swap(123,456));npc_deadline_installed=1;
-    *(unsigned __int128*)(image+NPC_DEADLINE_WORD)=789;assert(!npc_deadline_restore() && npc_deadline_installed);
-    *(unsigned __int128*)(image+NPC_DEADLINE_WORD)=456;assert(npc_deadline_restore() && !npc_deadline_installed);
+    *(unsigned __int128*)(X4P(NPC_DEADLINE_WORD))=789;assert(!npc_deadline_restore() && npc_deadline_installed);
+    *(unsigned __int128*)(X4P(NPC_DEADLINE_WORD))=456;assert(npc_deadline_restore() && !npc_deadline_installed);
 }
 
 static unsigned deadline_test_completions,deadline_test_restart,deadline_test_interrupted;
@@ -105,9 +105,9 @@ static void deadline_test_finish(void *self,unsigned char interrupted) {
     if(deadline_test_restart) npc_speak_observe(deadline_test_start,self,&deadline_test_rng,0x562575);
 }
 static void test_npc_completion_lifetime(void) {
-    unsigned char self[0xa0]={0},audio[0x80]={0};audio[0x78]=1;*(void**)(image+0x6cf15b8)=audio;
+    unsigned char self[0xa0]={0},audio[0x80]={0};audio[0x78]=1;*(void**)(X4P(0x6cf15b8))=audio;
     *(uint64_t*)(self+8)=123;*(uint32_t*)(self+0x10)=5;*(double*)(self+0x18)=1.5;*(double*)(self+0x20)=2;
-    *(uint32_t*)(self+0x28)=100;*(uint32_t*)(self+0x2c)=200;*(double*)(image+0x6b60e48)=3;
+    *(uint32_t*)(self+0x28)=100;*(uint32_t*)(self+0x2c)=200;*(double*)(X4P(0x6b60e48))=3;
     world_identities=VirtualAlloc(NULL,sizeof(*world_identities)*WORLD_IDENTITY_CAPACITY,MEM_COMMIT|MEM_RESERVE,PAGE_READWRITE);
     assert(world_identities && world_identity_record(123,456));
     npc_speaker *speaker=npc_speaker_find(self,123,1);assert(speaker);speaker->object=self;speaker->entity=123;
@@ -122,14 +122,14 @@ static void test_npc_completion_lifetime(void) {
     assert(deadline_test_completions==2 && !deadline_test_interrupted && speaker->active_enqueue==8 && speaker->active_valid);
     assert(npc_finishes[1].enqueue==7 && npc_speaks[0].enqueue==8 && npc_speaks[0].origin==10 && !interrupt_failures);
     memset(npc_speakers,0,sizeof(npc_speakers));npc_finish_count=0;npc_finish_calls=0;npc_finish_seen=npc_finish_unowned=npc_finish_foreign_thread=0;
-    npc_speak_count=0;npc_speak_calls=0;npc_speak_seen=npc_speak_unowned=npc_speak_foreign_thread=0;*(void**)(image+0x6cf15b8)=NULL;
+    npc_speak_count=0;npc_speak_calls=0;npc_speak_seen=npc_speak_unowned=npc_speak_foreign_thread=0;*(void**)(X4P(0x6cf15b8))=NULL;
     VirtualFree(world_identities,0,MEM_RELEASE);world_identities=NULL;world_identity_count=0;
 }
 
 static void test_npc_ready_lifetime(void) {
     unsigned char self[0xa0]={0},before[0xa0];*(uint64_t*)(self+8)=123;
     *(uint32_t*)(self+0x10)=3;*(uint32_t*)(self+0x28)=100;*(uint32_t*)(self+0x2c)=200;
-    *(double*)(self+0x18)=2.84;*(double*)(self+0x20)=2;*(double*)(image+0x6b60e48)=3;
+    *(double*)(self+0x18)=2.84;*(double*)(self+0x20)=2;*(double*)(X4P(0x6b60e48))=3;
     world_identities=VirtualAlloc(NULL,sizeof(*world_identities)*WORLD_IDENTITY_CAPACITY,MEM_COMMIT|MEM_RESERVE,PAGE_READWRITE);
     assert(world_identities && world_identity_record(123,456));
     npc_speaker *speaker=npc_speaker_find(self,123,1);assert(speaker);speaker->object=self;speaker->entity=123;
@@ -147,8 +147,8 @@ static void test_npc_ready_lifetime(void) {
     speaker->active_enqueue=0;npc_ready_observe(self,1.7);assert(npc_ready_foreign==1 && interrupt_failures==5);
     memset(npc_speakers,0,sizeof(npc_speakers));npc_ready_count=0;npc_ready_calls=npc_ready_seen=npc_ready_foreign=0;interrupt_failures=0;
     VirtualFree(world_identities,0,MEM_RELEASE);world_identities=NULL;world_identity_count=0;
-    npc_ready_original=123;npc_ready_patched=456;*(unsigned __int128*)(image+NPC_READY_WORD)=123;
+    npc_ready_original=123;npc_ready_patched=456;*(unsigned __int128*)(X4P(NPC_READY_WORD))=123;
     assert(npc_ready_swap(123,456));npc_ready_installed=1;
-    *(unsigned __int128*)(image+NPC_READY_WORD)=789;assert(!npc_ready_restore() && npc_ready_installed);
-    *(unsigned __int128*)(image+NPC_READY_WORD)=456;assert(npc_ready_restore() && !npc_ready_installed);
+    *(unsigned __int128*)(X4P(NPC_READY_WORD))=789;assert(!npc_ready_restore() && npc_ready_installed);
+    *(unsigned __int128*)(X4P(NPC_READY_WORD))=456;assert(npc_ready_restore() && !npc_ready_installed);
 }

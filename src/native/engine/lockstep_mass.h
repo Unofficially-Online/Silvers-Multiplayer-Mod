@@ -34,11 +34,11 @@ static void mass_notify(void *interface,const uint32_t *idptr,const float *cente
     mass_event *e=&mass_events[mass_event_count++];memset(e,0,sizeof(*e));++mass_calls;
     e->actor=actor;e->which=which;e->tick=stats.issued;e->id=id;e->update_mass=update_mass;e->activate=activate;
     unsigned char *caller=__builtin_return_address(0);
-    e->source=caller>=image && caller<image+0x6fa9000?(uint64_t)(caller-image):0;
+    e->source=caller>=image && caller<X4P(0x6fa9000)?(uint64_t)(X4R(caller)):0;
     if(update_mass) {
         void *frames[16];unsigned n=unwind_capture(0,16,frames,NULL),j=0;
         for(unsigned i=0;i<n && j<8;i++) {
-            unsigned char *frame=frames[i];if(frame>=image && frame<image+0x6fa9000) e->stack[j++]=(uint32_t)(frame-image);
+            unsigned char *frame=frames[i];if(frame>=image && frame<X4P(0x6fa9000)) e->stack[j++]=(uint32_t)(X4R(frame));
         }
     }
     if(!read_local(body+0x48,&motion,8) || !motion || !read_local(motion+0x20,e->before,sizeof(e->before))) ++mass_failures;
@@ -46,17 +46,17 @@ static void mass_notify(void *interface,const uint32_t *idptr,const float *cente
     if(!motion || !read_local(motion+0x20,e->after,sizeof(e->after))) ++mass_failures;
 }
 static int mass_swap(uint64_t expected,uint64_t value) {
-    DWORD old,ignored;if(!VirtualProtect(image+MASS_ENTRY,8,PAGE_EXECUTE_READWRITE,&old)) return 0;
-    uint64_t actual=(uint64_t)InterlockedCompareExchange64((volatile LONG64*)(image+MASS_ENTRY),(LONG64)value,(LONG64)expected);
-    VirtualProtect(image+MASS_ENTRY,8,old,&ignored);FlushInstructionCache(GetCurrentProcess(),image+MASS_ENTRY,8);return actual==expected;
+    DWORD old,ignored;if(!VirtualProtect(X4P(MASS_ENTRY),8,PAGE_EXECUTE_READWRITE,&old)) return 0;
+    uint64_t actual=(uint64_t)InterlockedCompareExchange64((volatile LONG64*)(X4P(MASS_ENTRY)),(LONG64)value,(LONG64)expected);
+    VirtualProtect(X4P(MASS_ENTRY),8,old,&ignored);FlushInstructionCache(GetCurrentProcess(),X4P(MASS_ENTRY),8);return actual==expected;
 }
 static int mass_install(void) {
     if(!boot_mode || GetModuleHandleW(L"x4lan_fixedtick_64.dll") ||
-       !hash_ok(image+MASS_ENTRY,32,"797691d3acd16061692c52618652e76fc936f079571bb1fd5d21e08477ed6738")) return 0;
-    intptr_t distance=(intptr_t)(thunk+544)-(intptr_t)(image+MASS_ENTRY+5);
+       !hash_ok(X4P(MASS_ENTRY),32,"797691d3acd16061692c52618652e76fc936f079571bb1fd5d21e08477ed6738")) return 0;
+    intptr_t distance=(intptr_t)(thunk+544)-(intptr_t)(X4P(MASS_ENTRY)+5);
     if(distance<INT32_MIN || distance>INT32_MAX) return 0;
     if(!thunk_slot_ready(512)) return 0;
-    memcpy(&mass_original_word,image+MASS_ENTRY,8);mass_patched_word=mass_original_word;
+    memcpy(&mass_original_word,X4P(MASS_ENTRY),8);mass_patched_word=mass_original_word;
     unsigned char *patch=(unsigned char*)&mass_patched_word;patch[0]=0xe9;int32_t rel=(int32_t)distance;memcpy(patch+1,&rel,4);patch[5]=patch[6]=0x90;
     if(!mass_swap(mass_original_word,mass_patched_word)) return 0;
     mass_installed=1;return 1;

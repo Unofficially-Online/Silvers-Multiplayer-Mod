@@ -25,10 +25,10 @@ static int gd_hold_read(gd_hold *out) {
        !path_installed || !(path_options&1) || !world_identity_installed || !ai_installed || !ai_full_layout_verified ||
        !ship_installed || !nav_installed || !agent_installed || !flight_installed || !getup_diagnostic_spline_owned() ||
        !world_trace_early || !world_trace_watch_count || !gate_sites_owned() || !getup_hooks_owned() || !world_queue_enabled || world_queue_sites!=7 ||
-       !read_local(image+TABLE_RVA,&out->table,8) || !out->table ||
+       !read_local(X4P(TABLE_RVA),&out->table,8) || !out->table ||
        !read_local((void*)(out->table+0x130),&loading,4) || loading ||
-       !read_local(image+GAME_RVA,&out->game,8) || !read_local(image+REAL_RVA,&out->real,8)) return 0;
-    for(unsigned i=0;i<3;i++) {uint64_t word;if(!read_local(image+world_queue_entries[i],&word,8) || word!=world_queue_patched[i]) return 0;}
+       !read_local(X4P(GAME_RVA),&out->game,8) || !read_local(X4P(REAL_RVA),&out->real,8)) return 0;
+    for(unsigned i=0;i<3;i++) {uint64_t word;if(!read_local(X4P(world_queue_entries[i]),&word,8) || word!=world_queue_patched[i]) return 0;}
     memcpy(&game,&out->game,8);memcpy(&real,&out->real,8);
     if(!isfinite(game)||!isfinite(real)||game<0||real<0) return 0;
     out->issued=stats.issued;out->report=stats.report_tick;memcpy(out->hash,digest,65);memcpy(out->command,proposal,9);

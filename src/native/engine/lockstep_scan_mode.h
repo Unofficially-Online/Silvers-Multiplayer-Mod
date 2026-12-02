@@ -83,15 +83,15 @@ static int scm_pins_checked,scm_scan_pins_checked,scm_patched;
 static uint64_t scm_scan_ticks,scm_scan_finished,scm_scan_aborted,scm_scan_lost;
 static const char *scm_why="-",*scm_scan_why="-";
 static int scm_pins(void) {
-    if(!scm_pins_checked) scm_pins_checked=hash_ok(image+SCM_KEY_CASE,SCM_KEY_CASE_SIZE,SCM_KEY_CASE_SHA)?1:-1;
+    if(!scm_pins_checked) scm_pins_checked=hash_ok(X4P(SCM_KEY_CASE),SCM_KEY_CASE_SIZE,SCM_KEY_CASE_SHA)?1:-1;
     return scm_pins_checked==1;
 }
 static int scm_scan_pins(void) {
     if(!scm_scan_pins_checked) {
         const double grace=SCM_GRACE_SECONDS;const float rate=(float)SCM_RATE;double image_grace=0;float image_rate=0;
-        scm_scan_pins_checked=hash_ok(image+SCM_BLOCK,SCM_BLOCK_SIZE,SCM_BLOCK_SHA) && hash_ok(image+SCM_CAN,SCM_CAN_SIZE,SCM_CAN_SHA) &&
-            hash_ok(image+SCM_ABORT,SCM_ABORT_SIZE,SCM_ABORT_SHA) && hash_ok(image+SCM_FINISH,SCM_FINISH_SIZE,SCM_FINISH_SHA) &&
-            read_local(image+0x2cbe920u,&image_grace,8) && image_grace==grace && read_local(image+0x2cbe430u,&image_rate,4) && image_rate==rate?1:-1;
+        scm_scan_pins_checked=hash_ok(X4P(SCM_BLOCK),SCM_BLOCK_SIZE,SCM_BLOCK_SHA) && hash_ok(X4P(SCM_CAN),SCM_CAN_SIZE,SCM_CAN_SHA) &&
+            hash_ok(X4P(SCM_ABORT),SCM_ABORT_SIZE,SCM_ABORT_SHA) && hash_ok(X4P(SCM_FINISH),SCM_FINISH_SIZE,SCM_FINISH_SHA) &&
+            read_local(X4P(0x2cbe920u),&image_grace,8) && image_grace==grace && read_local(X4P(0x2cbe430u),&image_rate,4) && image_rate==rate?1:-1;
     }
     return scm_scan_pins_checked==1;
 }
@@ -159,12 +159,12 @@ static int scm_scan_diag(char *out,size_t capacity) {
         for(ship=*(unsigned char**)(player+0x70);ship;ship=*(unsigned char**)(ship+0x70))
             if(((unsigned char(*)(void*,int))(*(void***)ship)[0x11e8/8])(ship,0x70)) break;
         match=ship && ship==first;
-        if(ship && read_local(image+0x38f0868u,&table,8) && table) {
+        if(ship && read_local(X4P(0x38f0868u),&table,8) && table) {
             const unsigned char c=table[0x16c];uint64_t have=0;memcpy(&have,ship+0x450,8);
             bit=c==0xff?0:(int)((have>>c)&1u);
         }
         if(tls) memcpy(&view,tls+0x314,4);
-        memcpy(&index[0],image+0x38f4eb4u,4);memcpy(&index[1],image+0x38f4ee0u,4);
+        memcpy(&index[0],X4P(0x38f4eb4u),4);memcpy(&index[1],X4P(0x38f4ee0u),4);
         for(unsigned i=0;i<2;i++) if(index[i]<8) memcpy(&flags[i],component+((size_t)index[i]<<7)+0x11c,4);
         memcpy(&scanned,player+SCM_TARGET,8);
         if(scm_fn.can) {const void *none=NULL;memcpy(player+SCM_TARGET,&none,8);can=scm_fn.can(player,component,0)!=0;memcpy(player+SCM_TARGET,&scanned,8);}
@@ -184,8 +184,8 @@ static void scm_scan_arm(void) {
     scm_scan_ticks=scm_scan_finished=scm_scan_aborted=scm_scan_lost=0;
     if(!(uirep_families&UIREP_FAMILY_FLIGHT)) {scm_scan_why="needs_flight";return;}
     if(!scm_scan_pins()) {scm_scan_why="pins";return;}
-    scm_fn.can=(unsigned char(*)(void*,void*,unsigned char))(image+SCM_CAN);scm_fn.abort=(void(*)(void*))(image+SCM_ABORT);
-    scm_fn.finish=(void(*)(void*,void*,int))(image+SCM_FINISH);
+    scm_fn.can=(unsigned char(*)(void*,void*,unsigned char))(X4P(SCM_CAN));scm_fn.abort=(void(*)(void*))(X4P(SCM_ABORT));
+    scm_fn.finish=(void(*)(void*,void*,int))(X4P(SCM_FINISH));
     if(pview_cas(SCM_SKIP_TESTS,scm_tests_was,scm_tests_off,sizeof(scm_tests_off))) scm_patched|=1;
     if((scm_patched&1) && pview_cas(SCM_SKIP_BODY,scm_body_was,scm_body_off,sizeof(scm_body_off))) scm_patched|=2;
     if(scm_patched!=3) {scm_scan_off();scm_scan_why="patch";return;}

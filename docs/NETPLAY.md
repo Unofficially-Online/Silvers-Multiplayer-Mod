@@ -968,10 +968,23 @@ simulation, the wire or the declared state reads it.
   this PC's; steps per second against the target and frames per second (measured over a second); the window, the input
   delay and the connection (relay, direct, LAN, region from the lobby's state); every player with its slot, its chat
   name in its slot's colour and its round trip; the session's uptime and the release.
-- The overlay is its own frame on layer 2 (over the menus and the chat, under nothing; a context menu takes the layer
-  while it is open and the box comes back after), with the player's controls and the HUD kept, never the focus. It
-  scales with X4's UI scale (`Helper.scaleX`, `Helper.scaleFont`). The session page section is in the lobby's sessions
+- The overlay is its own frame on layer 1, X4's help text layer (over the top bar and context menus on 2, the chat on
+  3 and the menus on 4..6; a help text takes the layer while it shows and the box comes back after), with the player's
+  controls and the HUD kept, never the focus. Not layer 2 (0.24.1): X4's TopLevelMenu, the HUD's top bar, holds layer 2
+  in every flight, so that box showed once at the load and never again. X4's view holds 5 frames: the box takes one only
+  while there is room, and a menu that needs them all hides it first (`SYNCVIEW_YIELD`), as the chat does. It scales
+  with X4's UI scale (`Helper.scaleX`, `Helper.scaleFont`). The session page section is in the lobby's sessions
   (`UI.sync_rows`); a test rig's session (no lobby) has the overlay only.
+- **Nothing per frame touches the FFI's set-up (fixed 2 Dec, the 0.24.1 crash).** 0.24.1's overlay ran
+  `require('ffi')` and `ffi.cdef('bool IsStartmenu(void);')` in every frame while it was on. X4 9.00's UI does not
+  survive about 8,000 `require('ffi')` calls in one UI state: it exits with a stack overflow (0xC00000FD), a minute over
+  the start menu at 120 frames a second (showcase take dz_svtest4; live 2 Dec: a per-frame require alone crashes at
+  7,100..8,300 frames, 100 a frame at 8,000..8,500 calls; a per-frame cdef alone does not). Every cdef of a function
+  also takes a new entry of LuaJIT's ctype table (65,536 for the UI state, X4's own menus included) until "table
+  overflow" refuses every new FFI type; the probe's start menu wait did that too (`GetCurrentUTCDataTime`). Both are made
+  once now (`M.ffi_lib`, the probe's top), the info line's FFI too (`native_gate_defaults.lua`), and
+  `tests/test_native_gate_syncview.py` checks 100,000 frames and the per-frame code. `SYNCVIEW_STATUS` (once a minute)
+  has the frames, their rate, the ctype table's fill (`ctypes=`, steady from row to row) and who holds the layer.
 - **Deploy (master):** the master's relays get `--sync-status` from `session.relay_command` once the master runs this
   commit; nothing else changes for older releases.
 

@@ -19,10 +19,10 @@ static void test_camera_follow(void) {
     uint64_t saved_issued=stats.issued;DWORD saved_ui=ui_thread;uint32_t saved_active=stats.active;
     unsigned saved_latched=view_latched,saved_count=view_count;void *saved_points[VIEW_MAX];uint64_t saved_ids[VIEW_MAX];
     memcpy(saved_points,view_points,sizeof(saved_points));memcpy(saved_ids,view_ids,sizeof(saved_ids));
-    int saved_verified=camoff_verified,saved_offset=camoff_applied;void *saved_universe=*(void**)(image+CAMOFF_UNIVERSE);
+    int saved_verified=camoff_verified,saved_offset=camoff_applied;void *saved_universe=*(void**)(X4P(CAMOFF_UNIVERSE));
     static __declspec(align(16)) unsigned char universe[0x400],camera[0x900],ship2[0x40],ship3[0x40];
     memset(universe,0,sizeof(universe));memset(camera,0,sizeof(camera));memset(ship2,0,sizeof(ship2));memset(ship3,0,sizeof(ship3));
-    void *cp=camera;memcpy(universe+CAMOFF_CAMERA,&cp,8);*(void**)(image+CAMOFF_UNIVERSE)=universe;
+    void *cp=camera;memcpy(universe+CAMOFF_CAMERA,&cp,8);*(void**)(X4P(CAMOFF_UNIVERSE))=universe;
     void *original[2]={(void*)0x1111,(void*)0x2222};memcpy(camera+CAMFOL_ANCHOR,original,16);
     *(uint64_t*)(ship2+8)=0x5ca74;*(uint64_t*)(ship3+8)=0x5ca75;
     view_latched=1;view_count=2;view_points[1]=ship2;view_ids[1]=0x5ca74;
@@ -74,12 +74,12 @@ static void test_camera_follow(void) {
         float local[16]={0.5f,1.5f,-0.25f,7.0f, 0.9f,0.1f,0.0f,8.0f, -0.1f,0.9f,0.0f,9.0f, 0.0f,0.0f,1.0f,10.0f},check[16];
         memcpy(camera+CAMFOL_LOCAL,local,64);memcpy(camera+CAMFOL_ANCHOR,original,16);view_count=2;view_points[1]=ship2;view_ids[1]=0x5ca74;
         int32_t cockpit=0,mode_now;memcpy(camera+CAMFOL_MODE,&cockpit,4); /* mode 0, as cam-C1e's client 2 */
-        unsigned char saved_call[5];memcpy(saved_call,image+CAMFOL_REFILL_CALL,5);
-        image[CAMFOL_REFILL_CALL]=0xe8;int32_t rel=camfol_rel_to(image+CAMFOL_REFILL);memcpy(image+CAMFOL_REFILL_CALL+1,&rel,4);
+        unsigned char saved_call[5];memcpy(saved_call,X4P(CAMFOL_REFILL_CALL),5);
+        X4P(CAMFOL_REFILL_CALL)[0]=0xe8;int32_t rel=camfol_rel_to(X4P(CAMFOL_REFILL));memcpy(X4P(CAMFOL_REFILL_CALL)+1,&rel,4);
         assert(camfol_refill_state()==0);
-        uint32_t saved_entry=*(uint32_t*)(image+CAMFOL_MODE_TABLE+4);*(uint32_t*)(image+CAMFOL_MODE_TABLE+4)=0;camfol_pins_override=1;
+        uint32_t saved_entry=*(uint32_t*)(X4P(CAMFOL_MODE_TABLE)+4);*(uint32_t*)(X4P(CAMFOL_MODE_TABLE)+4)=0;camfol_pins_override=1;
         assert(!camfol_apply(19,2,40,10) && !strcmp(camfol_stage,"pins") && !camfol_applied && camfol_refill_state()==0);camfol_failures=0;camfol_calls=0;
-        *(uint32_t*)(image+CAMFOL_MODE_TABLE+4)=CAMFOL_MODE_ANCHOR;
+        *(uint32_t*)(X4P(CAMFOL_MODE_TABLE)+4)=(uint32_t)x4_rva(CAMFOL_MODE_ANCHOR);   /* the build's RVA */
         assert(!camfol_apply(20,2,CAMFOL_CHASE_LIMIT*2,0) && !strcmp(camfol_stage,"chase"));camfol_failures=0;camfol_calls=0;
         assert(camfol_apply(21,2,40,10) && camfol_applied && camfol_chase && camfol_patched && camfol_refill_state()==1);
         memcpy(check,camera+CAMFOL_LOCAL,64);
@@ -98,7 +98,7 @@ static void test_camera_follow(void) {
         static __declspec(align(16)) unsigned char second_camera[0x900];memset(second_camera,0,sizeof(second_camera));
         camfol_refill(second_camera);assert(test_camfol_refills==3 && test_camfol_mode_seen==0 && camfol_refills==2);
         /* eye=: the published view bank's entry for the followed ship (inline entries at bank+0x40). */
-        uint32_t saved_index=*(uint32_t*)(image+CAMFOL_VIEW_INDEX);*(uint32_t*)(image+CAMFOL_VIEW_INDEX)=1;
+        uint32_t saved_index=*(uint32_t*)(X4P(CAMFOL_VIEW_INDEX));*(uint32_t*)(X4P(CAMFOL_VIEW_INDEX))=1;
         unsigned char *bank=camera+0x40+CAMFOL_BANK;uint64_t capacity=8,count=2;float eye[4]={0,10,-40,0},other_eye[4]={7,7,7,0};
         void *other_key=(void*)0x7777,*ship_key=ship2;
         memcpy(bank+0x280,&capacity,8);memcpy(bank+0x290,&count,8);
@@ -106,12 +106,12 @@ static void test_camera_follow(void) {
         char chase_text[640];assert(camfol_status(chase_text,sizeof(chase_text))>0 && strstr(chase_text," chase=40.0,10.0 local_restored=0 mode=0 refills=2 ") &&
                                      strstr(chase_text," resets=0 ") && strstr(chase_text," eye=0.0,10.0,-40.0"));
         count=0;memcpy(bank+0x290,&count,8);assert(camfol_status(chase_text,sizeof(chase_text))>0 && strstr(chase_text," eye=-"));
-        *(uint32_t*)(image+CAMFOL_VIEW_INDEX)=saved_index;
+        *(uint32_t*)(X4P(CAMFOL_VIEW_INDEX))=saved_index;
         assert(!camfol_apply(23,2,30,10) && !strcmp(camfol_stage,"chase"));camfol_failures=0;
         /* An engine rewrite (a reset at a warp): the pair names components, the mode is valid: adopted, ours back. */
         static __declspec(align(16)) unsigned char engine_ship[0x40],engine_seat[0x40];
         memset(engine_ship,0,sizeof(engine_ship));memset(engine_seat,0,sizeof(engine_seat));
-        void *in_image=image+0x2b7feb8;memcpy(engine_ship,&in_image,8);memcpy(engine_seat,&in_image,8);
+        void *in_image=X4P(0x2b7feb8);memcpy(engine_ship,&in_image,8);memcpy(engine_seat,&in_image,8);
         void *engine_pair[2]={engine_ship,engine_seat};memcpy(camera+CAMFOL_ANCHOR,engine_pair,16);
         float engine_local[16];memcpy(engine_local,local,64);engine_local[0]=2.0f;memcpy(camera+CAMFOL_LOCAL,engine_local,64);
         assert(camfol_apply(24,2,40,10) && !strcmp(camfol_stage,"reset") && camfol_resets==1 && camfol_reset_tick==24);
@@ -182,7 +182,7 @@ static void test_camera_follow(void) {
             assert(camfol_local_cas(camera,camfol_local_written,plain));memcpy(camfol_local_written,plain,64);
         }
         /* Our refill site replaced: fail closed. */
-        image[CAMFOL_REFILL_CALL+2]^=1;assert(!camfol_apply(33,2,40,10) && !strcmp(camfol_stage,"refill_site"));image[CAMFOL_REFILL_CALL+2]^=1;camfol_failures=0;
+        X4P(CAMFOL_REFILL_CALL+2)[0]^=1;assert(!camfol_apply(33,2,40,10) && !strcmp(camfol_stage,"refill_site"));X4P(CAMFOL_REFILL_CALL+2)[0]^=1;camfol_failures=0;
         /* Stop: the call, the PosRot and the engine's latest pair go back. */
         camfol_restore();assert(camfol_restored && camfol_local_restored && camfol_unpatched && camfol_refill_state()==0);
         memcpy(check,camera+CAMFOL_LOCAL,64);assert(!memcmp(check,engine_local,64));
@@ -203,9 +203,9 @@ static void test_camera_follow(void) {
         camfol_calls=camfol_retargets=camfol_absent=0;camfol_back=camfol_up=0;camfol_resets=camfol_reset_tick=camfol_reset_key=0;
         camfol_parked=0;camfol_parks=camfol_window_start=camfol_window_resets=0;
         camfol_patched=camfol_unpatched=0;camfol_refills=camfol_refill_skips=0;camfol_refill_native=NULL;camfol_pins_override=0;
-        *(uint32_t*)(image+CAMFOL_MODE_TABLE+4)=saved_entry;memcpy(image+CAMFOL_REFILL_CALL,saved_call,5);
+        *(uint32_t*)(X4P(CAMFOL_MODE_TABLE)+4)=saved_entry;memcpy(X4P(CAMFOL_REFILL_CALL),saved_call,5);
     }
-    *(void**)(image+CAMOFF_UNIVERSE)=saved_universe;camoff_verified=saved_verified;camoff_applied=saved_offset;
+    *(void**)(X4P(CAMOFF_UNIVERSE))=saved_universe;camoff_verified=saved_verified;camoff_applied=saved_offset;
     view_latched=saved_latched;view_count=saved_count;memcpy(view_points,saved_points,sizeof(saved_points));memcpy(view_ids,saved_ids,sizeof(saved_ids));
     stats.issued=saved_issued;ui_thread=saved_ui;stats.active=saved_active;
     printf("camera anchor follow/hold/retarget/restore/refusal tests PASS\n");
@@ -214,7 +214,7 @@ static void test_camera_offset(void) {
     uint64_t saved_issued=stats.issued;DWORD saved_ui=ui_thread;uint32_t saved_active=stats.active;
     static __declspec(align(16)) unsigned char universe[0x400],camera[0x900],other[0x900];
     memset(universe,0,sizeof(universe));memset(camera,0,sizeof(camera));memset(other,0,sizeof(other));
-    *(void**)(image+CAMOFF_UNIVERSE)=universe;*(void**)(universe+CAMOFF_CAMERA)=camera;
+    *(void**)(X4P(CAMOFF_UNIVERSE))=universe;*(void**)(universe+CAMOFF_CAMERA)=camera;
     float local[4]={1.0f,2.0f,3.0f,1.0f};memcpy(camera+CAMOFF_LOCAL,local,16);*(uint32_t*)(camera+CAMOFF_MODE)=1;
     test_camoff_reset();stats.active=1;ui_thread=GetCurrentThreadId();camoff_verified=1; /* zero image: pins taken as verified */
     /* Guards: inactive gate, wrong thread, a zero or out-of-range offset. */
@@ -254,7 +254,7 @@ static void test_camera_offset(void) {
     camoff_tick=camoff_calls=camoff_first=camoff_holds=camoff_resumed=UINT64_MAX;camoff_mode=UINT32_MAX;camoff_failures=INT64_MAX;camoff_stage="camera_replaced";
     char status[768];int n=camoff_status(status,sizeof(status));
     assert(n>0 && n+strlen("[X4LAN] NATIVE_GATE CAMERA_OFFSET tick=18446744073709551615 \n")<2048);
-    test_camoff_reset();camoff_verified=0;*(void**)(image+CAMOFF_UNIVERSE)=NULL;
+    test_camoff_reset();camoff_verified=0;*(void**)(X4P(CAMOFF_UNIVERSE))=NULL;
     stats.issued=saved_issued;ui_thread=saved_ui;stats.active=saved_active;stats.reason=saved_reason;stats.restored=0;
     printf("camera offset apply/keep/fail-closed/restore/finish/status tests PASS\n");
 }
@@ -268,7 +268,7 @@ static void test_camera_offset_native_image(const char *path) {
         assert(section.VirtualAddress<=nt.OptionalHeader.SizeOfImage && section.SizeOfRawData<=nt.OptionalHeader.SizeOfImage-section.VirtualAddress);
         if(section.SizeOfRawData) {
             assert(!fseek(file,section.PointerToRawData,SEEK_SET));
-            assert(fread(image+section.VirtualAddress,1,section.SizeOfRawData,file)==section.SizeOfRawData);
+            assert(fread((image+section.VirtualAddress),1,section.SizeOfRawData,file)==section.SizeOfRawData);
         }
         assert(!fseek(file,next,SEEK_SET));
     }
@@ -276,44 +276,44 @@ static void test_camera_offset_native_image(const char *path) {
     camoff_verified=0;assert(camoff_pins());
     /* GetOffset: anchor +0x770, attached +0x778, mode +0x868, then rows +0x5b0/+0x5c0/+0x5a0 and position +0x590
      * applied to the anchor transform, the position added to the output position. */
-    assert(!memcmp(image+0x97a313,"\x4c\x8b\x81\x70\x07\x00\x00",7) && !memcmp(image+0x97a337,"\x48\x8b\x99\x78\x07\x00\x00",7) &&
-           !memcmp(image+0x97a34b,"\x48\x63\x81\x68\x08\x00\x00",7));
-    assert(!memcmp(image+0x97a5a8,"\x0f\x10\x8e\xb0\x05\x00\x00",7) && !memcmp(image+0x97a5af,"\x0f\x10\x96\xc0\x05\x00\x00",7) &&
-           !memcmp(image+0x97a5b9,"\x0f\x10\xae\x90\x05\x00\x00",7) && !memcmp(image+0x97a5f5,"\x44\x0f\x10\x8e\xa0\x05\x00\x00",8));
-    assert(!memcmp(image+0x97a654,"\x0f\x58\x4d\x00\x0f\x11\x4d\x00",8));
-    image[0x97a5bc]^=1;camoff_verified=0;assert(!camoff_pins());image[0x97a5bc]^=1;camoff_verified=0;
+    assert(!memcmp(X4P(0x97a313),"\x4c\x8b\x81\x70\x07\x00\x00",7) && !memcmp(X4P(0x97a337),"\x48\x8b\x99\x78\x07\x00\x00",7) &&
+           !memcmp(X4P(0x97a34b),"\x48\x63\x81\x68\x08\x00\x00",7));
+    assert(!memcmp(X4P(0x97a5a8),"\x0f\x10\x8e\xb0\x05\x00\x00",7) && !memcmp(X4P(0x97a5af),"\x0f\x10\x96\xc0\x05\x00\x00",7) &&
+           !memcmp(X4P(0x97a5b9),"\x0f\x10\xae\x90\x05\x00\x00",7) && !memcmp(X4P(0x97a5f5),"\x44\x0f\x10\x8e\xa0\x05\x00\x00",8));
+    assert(!memcmp(X4P(0x97a654),"\x0f\x58\x4d\x00\x0f\x11\x4d\x00",8));
+    X4P(0x97a5bc)[0]^=1;camoff_verified=0;assert(!camoff_pins());X4P(0x97a5bc)[0]^=1;camoff_verified=0;
     /* The mode table: 0 the anchor plus the camera controller (+0x20), 1 and 6 the anchor alone, 2..5 the
      * class-0x57 (Space) ancestor of +0x778; the chase view's mode 1. */
     {
-        const uint32_t *table=(const uint32_t*)(image+CAMFOL_MODE_TABLE);
-        assert(table[0]==0x97a3fdu && table[1]==CAMFOL_MODE_ANCHOR && table[6]==CAMFOL_MODE_ANCHOR && camfol_mode_pin());
-        for(unsigned m=2;m<=5;m++) assert(table[m]==0x97a383u);
-        assert(!memcmp(image+0x97a383,"\x48\x8b\x03\xba\x57\x00\x00\x00",8) && !memcmp(image+0x97a36e,"\x48\x8b\xd5\xc6\x44\x24\x20\x00\x49\x8b\xc8",11) &&
-               !memcmp(image+0x97a47f,"\x48\x8b\x5e\x20",4));
+        const uint32_t *table=(const uint32_t*)(X4P(CAMFOL_MODE_TABLE));
+        assert(x4_rva900(table[0])==0x97a3fdu && x4_rva900(table[1])==CAMFOL_MODE_ANCHOR && x4_rva900(table[6])==CAMFOL_MODE_ANCHOR && camfol_mode_pin());
+        for(unsigned m=2;m<=5;m++) assert(x4_rva900(table[m])==0x97a383u);
+        assert(!memcmp(X4P(0x97a383),"\x48\x8b\x03\xba\x57\x00\x00\x00",8) && !memcmp(X4P(0x97a36e),"\x48\x8b\xd5\xc6\x44\x24\x20\x00\x49\x8b\xc8",11) &&
+               !memcmp(X4P(0x97a47f),"\x48\x8b\x5e\x20",4));
         /* The render eye: Camera slot 3 takes the anchor's class-0x6d zone (0x4873e0) and 0x9835a0 the bank entry for it
          * (0x979ef0); UniverseFrameUpdate refills the banks (0x9fe573 -> 0x979ce0 -> 0x9799f0: GetOffset per ancestor). */
-        assert(image[0x98335b]==0xe8 && 0x983360u+*(int32_t*)(image+0x98335c)==0x4873e0u && !memcmp(image+0x4873ed,"\x41\xb8\x6d\x00\x00\x00",6));
-        assert(image[0x983630]==0xe8 && 0x983635u+*(int32_t*)(image+0x983631)==0x979ef0u);
-        assert(image[0x9fe573]==0xe8 && 0x9fe578u+*(int32_t*)(image+0x9fe574)==0x979ce0u && image[0x979d1c]==0xe8 &&
-               0x979d21u+*(int32_t*)(image+0x979d1d)==0x9799f0u && image[0x979b0a]==0xe8 && 0x979b0fu+*(int32_t*)(image+0x979b0b)==0x97a300u);
+        assert(X4P(0x98335b)[0]==0xe8 && X4REL(0x983360u,*(int32_t*)(X4P(0x98335c)))==0x4873e0u && !memcmp(X4P(0x4873ed),"\x41\xb8\x6d\x00\x00\x00",6));
+        assert(X4P(0x983630)[0]==0xe8 && X4REL(0x983635u,*(int32_t*)(X4P(0x983631)))==0x979ef0u);
+        assert(X4P(0x9fe573)[0]==0xe8 && X4REL(0x9fe578u,*(int32_t*)(X4P(0x9fe574)))==0x979ce0u && X4P(0x979d1c)[0]==0xe8 &&
+               X4REL(0x979d21u,*(int32_t*)(X4P(0x979d1d)))==0x9799f0u && X4P(0x979b0a)[0]==0xe8 && X4REL(0x979b0fu,*(int32_t*)(X4P(0x979b0b)))==0x97a300u);
         /* 0x979ef0 reads the published bank (g_ComponentViewCacheIndex off the MoveWorker): entries at +0x40, capacity +0x280, count +0x290. */
-        assert(!memcmp(image+0x979f0e,"\x8b\x05",2) && 0x979f14u+*(int32_t*)(image+0x979f10)==CAMFOL_VIEW_INDEX &&
-               !memcmp(image+0x979f20,"\x48\x69\xd8\xb0\x02\x00\x00",7) && !memcmp(image+0x979f2a,"\x4c\x8d\x4b\x40",4) &&
-               !memcmp(image+0x979f4c,"\x49\x8b\x89\x90\x02\x00\x00",7));
-        image[CAMFOL_MODE_TABLE+4]^=1;assert(!camfol_mode_pin());image[CAMFOL_MODE_TABLE+4]^=1;
+        assert(!memcmp(X4P(0x979f0e),"\x8b\x05",2) && X4REL(0x979f14u,*(int32_t*)(X4P(0x979f10)))==CAMFOL_VIEW_INDEX &&
+               !memcmp(X4P(0x979f20),"\x48\x69\xd8\xb0\x02\x00\x00",7) && !memcmp(X4P(0x979f2a),"\x4c\x8d\x4b\x40",4) &&
+               !memcmp(X4P(0x979f4c),"\x49\x8b\x89\x90\x02\x00\x00",7));
+        X4P(CAMFOL_MODE_TABLE+4)[0]^=1;assert(!camfol_mode_pin());X4P(CAMFOL_MODE_TABLE+4)[0]^=1;
         /* The refill call: UniverseFrameUpdate's camera-list loop calls 0x979ce0 with the camera in rcx; pinned. */
-        assert(!memcmp(image+0x9fe570,"\x48\x8b\x0b",3) && camfol_refill_state()==0 && camfol_refill_pins());
-        image[0x979d1e]^=1;assert(!camfol_refill_pins());image[0x979d1e]^=1;
-        image[0x9fe580]^=1;assert(!camfol_refill_pins());image[0x9fe580]^=1;assert(camfol_refill_pins());
+        assert(!memcmp(X4P(0x9fe570),"\x48\x8b\x0b",3) && camfol_refill_state()==0 && camfol_refill_pins());
+        X4P(0x979d1e)[0]^=1;assert(!camfol_refill_pins());X4P(0x979d1e)[0]^=1;
+        X4P(0x9fe580)[0]^=1;assert(!camfol_refill_pins());X4P(0x9fe580)[0]^=1;assert(camfol_refill_pins());
     }
     /* The control update's gate: skipped while +0x838 <= -0.9999 (the constructor stores -1.0 in +0x838/+0x840);
      * the skip path stores the TLS game time into +0x838 and the real time into +0x840. */
-    int32_t d;memcpy(&d,image+0x97ff0b,4);double threshold;memcpy(&threshold,image+0x97ff0f+(int64_t)d,8);
-    assert(!memcmp(image+0x97ff07,"\xf2\x0f\x10\x05",4) && threshold==-0.9999 && !memcmp(image+0x97ff0f,"\x66\x0f\x2f\x86\x38\x08\x00\x00\x0f\x83",10));
-    assert(!memcmp(image+0x9793c0,"\x48\xb8\x00\x00\x00\x00\x00\x00\xf0\xbf\x48\x89\x86\x38\x08\x00\x00",17));
-    assert(!memcmp(image+0x9822c1,"\x48\x89\x0f\xf2\x0f\x11\xb6\x40\x08\x00\x00",11));
-    image[0x97ff10]^=1;assert(!camoff_pins());image[0x97ff10]^=1;camoff_verified=0;
-    image[0x9822c2]^=1;assert(!camoff_pins());image[0x9822c2]^=1;camoff_verified=0;assert(camoff_pins());camoff_verified=0;
+    int32_t d;memcpy(&d,X4P(0x97ff0b),4);double threshold;memcpy(&threshold,X4P(0x97ff0f)+(int64_t)d,8);
+    assert(!memcmp(X4P(0x97ff07),"\xf2\x0f\x10\x05",4) && threshold==-0.9999 && !memcmp(X4P(0x97ff0f),"\x66\x0f\x2f\x86\x38\x08\x00\x00\x0f\x83",10));
+    assert(!memcmp(X4P(0x9793c0),"\x48\xb8\x00\x00\x00\x00\x00\x00\xf0\xbf\x48\x89\x86\x38\x08\x00\x00",17));
+    assert(!memcmp(X4P(0x9822c1),"\x48\x89\x0f\xf2\x0f\x11\xb6\x40\x08\x00\x00",11));
+    X4P(0x97ff10)[0]^=1;assert(!camoff_pins());X4P(0x97ff10)[0]^=1;camoff_verified=0;
+    X4P(0x9822c2)[0]^=1;assert(!camoff_pins());X4P(0x9822c2)[0]^=1;camoff_verified=0;assert(camoff_pins());camoff_verified=0;
     assert(VirtualFree(image,0,MEM_RELEASE));image=prior;
     puts("camera offset native GetOffset pins, local PosRot application and tamper refusal verified");
 }

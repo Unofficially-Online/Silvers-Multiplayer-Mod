@@ -28,10 +28,10 @@ static void test_scan_mode(void) {
     unsigned char *base_was=pnat_base;const int pnat_was=pnat_armed,mode_was=pnat_mode,uirep_was=uirep_armed,pins_was=scm_pins_checked;
     const unsigned families_was=uirep_families,pilots_was=pilot_slot_count;const pslot_slot slot_was=pslots[2];const uirep_fns fn_was=uirep_fn;
     unsigned char universe_was[8];
-    pnat_base=image;memcpy(universe_was,image+PNAT_UNIVERSE,8);
+    pnat_base=image;memcpy(universe_was,X4P(PNAT_UNIVERSE),8);
     memset(test_scm_p1,0,sizeof(test_scm_p1));memset(test_scm_p2,0,sizeof(test_scm_p2));memset(test_scm_universe,0,sizeof(test_scm_universe));
     memset(test_scm_target,0,sizeof(test_scm_target));
-    {void *p=test_scm_universe;memcpy(image+PNAT_UNIVERSE,&p,8);p=test_scm_p1;memcpy(test_scm_universe+0x230,&p,8);}
+    {void *p=test_scm_universe;memcpy(X4P(PNAT_UNIVERSE),&p,8);p=test_scm_p1;memcpy(test_scm_universe+0x230,&p,8);}
     memset(&pslots[2],0,sizeof(pslots[2]));pslots[2].player=test_scm_p2;pslots[2].ship=test_scm_ship;pslots[2].runtime=0x1234;pslots[2].seated=1;
     pilot_slot_count=2;ui_thread=GetCurrentThreadId();stats.active=1;stats.issued=0;
     uirep_fn.set_activity=test_scm_set_activity;test_scm_sets=0;scm_armed=0;scm_scan_on=0;scm_pins_checked=1;
@@ -103,7 +103,7 @@ static void test_scan_mode(void) {
     scm_why="-";scm_scan_why="-";scm_pins_checked=pins_was;scm_starts=scm_stops=scm_unavailable=scm_left=0;
     scm_scan_ticks=scm_scan_finished=scm_scan_aborted=scm_scan_lost=0;
     uirep_fn=fn_was;pslots[2]=slot_was;pilot_slot_count=pilots_was;uirep_families=families_was;uirep_armed=uirep_was;pnat_armed=pnat_was;pnat_mode=mode_was;
-    memcpy(image+PNAT_UNIVERSE,universe_was,8);
+    memcpy(X4P(PNAT_UNIVERSE),universe_was,8);
     pnat_base=base_was;stats.issued=issued_was;ui_thread=ui_was;stats.active=active_was;
     printf("scan mode: the key for every slot, the activity for slots 2..N, start, stop, the end on leaving the ship; "
            "deep scan: its key, the step on and off target, grace, abort, finish, a lost target PASS\n");
@@ -112,24 +112,24 @@ static void test_scan_mode_native_image(const char *path) {
     unsigned char *prior=image;const int pins_was=scm_pins_checked,scan_pins_was=scm_scan_pins_checked;
     image=test_pmath_map(path);scm_pins_checked=0;scm_scan_pins_checked=0;
     assert(scm_pins() && scm_scan_pins());
-    {const unsigned char *at=image+SCM_KEY_CASE;   /* the key's case: activity 3 -> stop, else start */
+    {const unsigned char *at=X4P(SCM_KEY_CASE);   /* the key's case: activity 3 -> stop, else start */
      int32_t rel=0;
      assert(at[0x26]==0x83 && at[0x28]==0xb4 && at[0x29]==0x6a && at[0x2c]==0x03);            /* cmp dword [rcx+0x6ab4],3 */
-     memcpy(&rel,at+0x97+1,4);assert(at[0x97]==0xe9 && 0xd86deau+5u+(uint32_t)rel==0x9fd330u);  /* jmp StopActivity */
-     at=image+0xd86f5eu;memcpy(&rel,at+1,4);assert(at[0]==0xe9 && 0xd86f5eu+5u+(uint32_t)rel==0x9fd120u);   /* jmp StartActivity */
+     memcpy(&rel,at+0x97+1,4);assert(at[0x97]==0xe9 && X4REL(0xd86deau+5u,rel)==0x9fd330u);  /* jmp StopActivity */
+     at=X4P(0xd86f5eu);memcpy(&rel,at+1,4);assert(at[0]==0xe9 && X4REL(0xd86f5eu+5u,rel)==0x9fd120u);   /* jmp StartActivity */
      /* the scan block's two branches, each inside one 16-byte block, and where their jumps land */
-     assert(!memcmp(image+SCM_SKIP_TESTS,scm_tests_was,sizeof(scm_tests_was)) && !memcmp(image+SCM_SKIP_BODY,scm_body_was,sizeof(scm_body_was)));
+     assert(!memcmp(X4P(SCM_SKIP_TESTS),scm_tests_was,sizeof(scm_tests_was)) && !memcmp(X4P(SCM_SKIP_BODY),scm_body_was,sizeof(scm_body_was)));
      assert(SCM_SKIP_TESTS+2u+scm_tests_off[1]==0x712c8cu && (SCM_SKIP_TESTS&~15u)==((SCM_SKIP_TESTS+1u)&~15u));
-     memcpy(&rel,scm_body_was+2,4);assert(SCM_SKIP_BODY+6u+(uint32_t)rel==0x712f15u);
-     memcpy(&rel,scm_body_off+1,4);assert(SCM_SKIP_BODY+5u+(uint32_t)rel==0x712f15u && (SCM_SKIP_BODY&~15u)==((SCM_SKIP_BODY+5u)&~15u));
+     memcpy(&rel,scm_body_was+2,4);assert(X4REL(SCM_SKIP_BODY+6u,rel)==0x712f15u);
+     memcpy(&rel,scm_body_off+1,4);assert(X4REL(SCM_SKIP_BODY+5u,rel)==0x712f15u && (SCM_SKIP_BODY&~15u)==((SCM_SKIP_BODY+5u)&~15u));
      /* the block's own calls of the abort and the finish, and the start's call of the can-scan test */
-     at=image+0x712c87u;memcpy(&rel,at+1,4);assert(at[0]==0xe8 && 0x712c87u+5u+(uint32_t)rel==SCM_ABORT);
-     at=image+0x712f0eu;memcpy(&rel,at+1,4);assert(at[0]==0xe8 && 0x712f0eu+5u+(uint32_t)rel==SCM_FINISH);
-     at=image+0x735015u;memcpy(&rel,at+1,4);assert(at[0]==0xe8 && 0x735015u+5u+(uint32_t)rel==SCM_CAN);
+     at=X4P(0x712c87u);memcpy(&rel,at+1,4);assert(at[0]==0xe8 && X4REL(0x712c87u+5u,rel)==SCM_ABORT);
+     at=X4P(0x712f0eu);memcpy(&rel,at+1,4);assert(at[0]==0xe8 && X4REL(0x712f0eu+5u,rel)==SCM_FINISH);
+     at=X4P(0x735015u);memcpy(&rel,at+1,4);assert(at[0]==0xe8 && X4REL(0x735015u+5u,rel)==SCM_CAN);
      /* the fields the start writes: level, state, grace, progress, then the target through 0x734d70 */
-     at=image+0x735032u;assert(at[0]==0x89 && at[1]==0x86 && !memcmp(at+2,"\x7c\xa6\x08\x00",4));
-     at=image+0x73504du;assert(at[0]==0x48 && at[1]==0x89 && at[2]==0x86 && !memcmp(at+3,"\x80\xa6\x08\x00",4));
-     at=image+0x735057u;assert(at[0]==0x89 && at[1]==0xae && !memcmp(at+2,"\x78\xa6\x08\x00",4));}
+     at=X4P(0x735032u);assert(at[0]==0x89 && at[1]==0x86 && !memcmp(at+2,"\x7c\xa6\x08\x00",4));
+     at=X4P(0x73504du);assert(at[0]==0x48 && at[1]==0x89 && at[2]==0x86 && !memcmp(at+3,"\x80\xa6\x08\x00",4));
+     at=X4P(0x735057u);assert(at[0]==0x89 && at[1]==0xae && !memcmp(at+2,"\x78\xa6\x08\x00",4));}
     image=prior;scm_pins_checked=pins_was;scm_scan_pins_checked=scan_pins_was;
     printf("pinned native image scan mode verified (the key's case of the mode handler, its start and stop; the scan block, its two branches, can-scan, abort, finish, the start's fields)\n");
 }

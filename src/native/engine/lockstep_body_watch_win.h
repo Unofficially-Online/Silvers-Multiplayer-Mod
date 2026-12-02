@@ -22,7 +22,7 @@ static int bdw_configured,bdw_armed;
 static unsigned bdw_threads;
 static void *bdw_veh;
 static const char *bdw_stage="idle";
-static uint32_t bdw_rva(uintptr_t at) {return at>=(uintptr_t)image && at<(uintptr_t)image+0x6fa9000?(uint32_t)(at-(uintptr_t)image):0xffffffffu;}
+static uint32_t bdw_rva(uintptr_t at) {return at>=(uintptr_t)image && at<(uintptr_t)X4P(0x6fa9000)?(uint32_t)(X4R(at)):0xffffffffu;}
 static LONG CALLBACK bdw_handler(EXCEPTION_POINTERS *e) {
     if(e->ExceptionRecord->ExceptionCode!=EXCEPTION_SINGLE_STEP) return EXCEPTION_CONTINUE_SEARCH;
     CONTEXT *c=e->ContextRecord;const DWORD64 dr6=c->Dr6;

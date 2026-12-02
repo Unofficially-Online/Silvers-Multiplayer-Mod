@@ -25,7 +25,7 @@ static int wpr_config_dependencies(unsigned composition) {
         wp_patch_mask(0)==15&&!wp_patch_mask(1)&&!wp_patch_mask(2);
     for(unsigned i=0;ok&&i<4;i++){
         unsigned __int128 actual=0;const wp_patch *p=&wp_patches[i];
-        ok=read_local(image+p->rva,&actual,p->size)&&actual==p->patched&&thunk_slot_ready(p->offset);
+        ok=read_local(X4P(p->rva),&actual,p->size)&&actual==p->patched&&thunk_slot_ready(p->offset);
     }
     ReleaseSRWLockShared(&wp_lock);return ok;
 }

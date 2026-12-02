@@ -12,11 +12,17 @@
 --   uptime 06:52   X4 Online 0.24.0 (gate 1a2b3c4d)
 -- The box is off by default; native_gate_sync_view = {overlay = true} shows it from the start (showcase, streaming).
 -- The verdict is the relay's: it compares every client's digest of every step. A relay of an older release sends no
--- sync view: "sync unknown (older relay)". Rows: SYNCVIEW_START, SYNCVIEW_SHOWN, SYNCVIEW_TOGGLE, SYNCVIEW_FRAME_ERROR.
+-- sync view: "sync unknown (older relay)". Rows: SYNCVIEW_START, SYNCVIEW_SHOWN, SYNCVIEW_TOGGLE, SYNCVIEW_FRAME_ERROR,
+-- SYNCVIEW_STATUS (once a minute: frames, fps, the FFI's ctype table (M.ffi_lib), who holds the box's layer),
+-- SYNCVIEW_YIELD (a menu needs the box's frame).
 X4LAN_SYNCVIEW = X4LAN_SYNCVIEW or {}
 local M = X4LAN_SYNCVIEW
 
-M.LAYER = 2                    -- over the menus (4..6) and the chat (3); a context menu (also 2) takes it while open
+-- Layer 1, X4's help text layer (ego_helptext, HelpTextMenu): over the top bar and the context menus (2), the chat (3)
+-- and the menus (4..6). A help text takes the layer while it shows; the box gives way and comes back after. Not layer 2
+-- (0.24.1): X4's TopLevelMenu, the HUD's top bar, holds layer 2 in every flight (menu_toplevel.lua config.layer = 2), so
+-- that box was shown at the load and gone for good at the first frame of the top bar (live 2 Dec: shows=1, never again).
+M.LAYER = 1
 M.MENU_NAME = 'X4LanSyncView'
 M.VIEW_TYPE = 'syncview'
 M.FONT = 'Zekton bold fixed'   -- one width per character: digits stay in place from one frame to the next
@@ -25,6 +31,7 @@ M.ROW_HEIGHT = 15
 M.WIDTH = 430                  -- 1080p pixels (Helper.scaleX scales them with X4's UI scale)
 M.MARGIN = 12
 M.REFRESH_S = 0.25             -- the view's numbers are read again this often
+M.STATUS_S = 60                -- a SYNCVIEW_STATUS row this often (real seconds)
 M.STALE_S = 5                  -- a sync view older than this: "no word from the relay"
 M.VK_SHIFT, M.VK_CONTROL, M.VK_S = 0x10, 0x11, 0x53
 
@@ -105,7 +112,7 @@ end
 function M.verdict(view)
   local sync = view.sync
   if not sync then
-    return 'SYNC UNKNOWN  (no sync view from this relay: an older relay)', 'text_lowlight'
+    return 'SYNC UNKNOWN  (an older relay: no sync view)', 'text_lowlight'
   end
   if sync.age > M.STALE_S then
     return string.format('SYNC: no word from the relay for %d s', math.floor(sync.age)), 'text_warning'
@@ -117,7 +124,7 @@ function M.verdict(view)
     return string.format('IN SYNC again  (mismatches %d, first at step %s)', sync.mismatches, M.grouped(sync.first)),
       'text_warning'
   end
-  return 'IN SYNC  (every client the same at every compared step)', 'text_positive'
+  return 'IN SYNC  (every compared step equal)', 'text_positive'
 end
 
 local function palette(slot)
@@ -269,6 +276,56 @@ local function layer_owner()
   return 'none'
 end
 
+-- 'ours', 'other:<menu>' or 'none', and the view's frames (X4 holds View.maxFrames, 5): the SYNCVIEW_STATUS row's.
+local function layer_text()
+  if type(View) ~= 'table' or type(View.menus) ~= 'table' then
+    return 'unknown'
+  end
+  local frames = (View.currentFrames and View.maxFrames) and (' view=' .. View.currentFrames .. '/' .. View.maxFrames) or ''
+  for _, v in ipairs(View.menus) do
+    if v.id == 'Helper' .. M.LAYER then
+      return (v.name == M.MENU_NAME and 'ours' or ('other:' .. tostring(v.name))) .. frames
+    end
+  end
+  return 'none' .. frames
+end
+
+-- X4's view holds at most View.maxFrames (5) frames: the box takes one only while there is room, and a menu that needs
+-- them all (a 4-frame menu beside the top bar) is not refused because of it: its registration hides the box first (it
+-- comes back once there is room), as the chat does (native_gate_chat.lua watch_view).
+local function room()
+  if type(View) ~= 'table' or not View.currentFrames or not View.maxFrames then
+    return true
+  end
+  return layer_owner() == 'ours' or View.currentFrames + 1 <= View.maxFrames
+end
+
+function M.watch_view()
+  if M.view_watched or type(View) ~= 'table' or type(View.registerMenu) ~= 'function' then
+    return
+  end
+  M.view_watched = true
+  local stock = View.registerMenu
+  View.registerMenu = function(id, kind, callback, clear, descriptors, name, properties)
+    if id ~= 'Helper' .. M.LAYER and M.shown and View.currentFrames and View.maxFrames and layer_owner() == 'ours' then
+      local n, replaced = 0, 0
+      for _ in pairs(descriptors or {}) do
+        n = n + 1
+      end
+      for _, v in ipairs(View.menus or {}) do
+        if v.id == id then
+          replaced = v.numframes or 0
+        end
+      end
+      if n + View.currentFrames - replaced > View.maxFrames then
+        log('SYNCVIEW_YIELD view=' .. tostring(id) .. ' frames=' .. n)
+        M.hide()
+      end
+    end
+    return stock(id, kind, callback, clear, descriptors, name, properties)
+  end
+end
+
 local function color(name)
   return type(Color) == 'table' and rawget(Color, name or 'text_normal') or nil
 end
@@ -279,7 +336,18 @@ function M.row_text(i)
   if not row then
     return ''
   end
-  return string.format('%-8s %s', row.label or '', row.text or '')
+  local text = string.format('%-8s %s', row.label or '', row.text or '')
+  return M.cols and #text > M.cols and text:sub(1, M.cols) or text   -- the box's width in characters (build)
+end
+
+-- What the box shows now (every row's text and colour name): a change updates the frame.
+function M.signature()
+  local parts = {}
+  for i = 1, M.ROWS do
+    local row = M.rows and M.rows[i]
+    parts[i] = M.row_text(i) .. '|' .. tostring(row and (row.slot or row.color) or '')
+  end
+  return table.concat(parts, '\n')
 end
 
 function M.row_color(i)
@@ -290,7 +358,7 @@ function M.row_color(i)
       return {r = c.r, g = c.g, b = c.b, a = 100}
     end
   end
-  return color(row and row.color or 'text_normal')
+  return color(row and row.color or 'text_normal') or color('text_normal') or {r = 255, g = 255, b = 255, a = 100}
 end
 
 M.ROWS = 14   -- rows of the box (the lines of 8 players fit)
@@ -307,19 +375,34 @@ local function build()
   if m.frames and m.frames[M.LAYER] then
     Helper.clearDataForRefresh(m, M.LAYER)
   end
-  local frame = Helper.createFrameHandle(m, {layer = M.LAYER, x = x, y = y, width = width, height = 10, standardButtons = {},
+  -- As tall as the view first: X4's table:getVisibleHeight() is capped by the frame's available height, so 0.24.1's
+  -- frame of height 10 measured its table at ~6 px and drew a dark strip without lines (live 2 Dec). Then as tall as
+  -- its table (below), as the chat does.
+  local tall = math.max(100, math.floor((Helper.viewHeight or 1080) - y))
+  local frame = Helper.createFrameHandle(m, {layer = M.LAYER, x = x, y = y, width = width, height = tall, standardButtons = {},
     startAnimation = false, blurBackground = false, playerControls = true, useMiniWidgetSystem = true, keepHUDVisible = true,
     keepCrosshairVisible = true, enableDefaultInteractions = false, closeOnUnhandledClick = false, viewHelperType = M.VIEW_TYPE})
   frame:setBackground('solid', {color = color('optionsmenu_cell_background') or nil})
-  local fontsize = (type(Helper) == 'table' and type(Helper.scaleFont) == 'function') and Helper.scaleFont(M.FONT, M.FONTSIZE)
+  -- The font size as the chat gives it: unscaled (X4's text cell scales it with the UI); measured scaled. A row is cut
+  -- at the box's width (M.cols characters of the fixed-width font), so a long verdict never runs past the box.
+  local drawn = (type(Helper) == 'table' and type(Helper.scaleFont) == 'function') and Helper.scaleFont(M.FONT, M.FONTSIZE)
     or M.FONTSIZE
+  local f = M.ffi_lib()
+  local okw, ten = false, nil
+  if f then
+    okw, ten = pcall(function() return f.C.GetTextWidth('0000000000', M.FONT, drawn) end)
+  end
+  local char = okw and type(ten) == 'number' and ten > 0 and ten / 10 or 0.6 * drawn
+  M.cols = math.max(20, math.floor((width - 8 - 2 * ((type(Helper) == 'table' and Helper.standardTextOffsetx) or 5)) / char))
   local lines = frame:addTable(1, {tabOrder = 0, x = 4, y = 2, width = width - 8, highlightMode = 'off', reserveScrollBar = false,
     borderEnabled = false})
   for i = 1, M.ROWS do
     local row = lines:addRow(false, {})
-    row[1]:createText(function() return M.row_text(i) end, {font = M.FONT, fontsize = fontsize, minRowHeight = M.ROW_HEIGHT,
+    row[1]:createText(function() return M.row_text(i) end, {font = M.FONT, fontsize = M.FONTSIZE, minRowHeight = M.ROW_HEIGHT,
       color = function() return M.row_color(i) end})
   end
+  M.geometry = string.format('x=%d y=%d w=%d view=%sx%s ui=%s cols=%d', x, y, width, tostring(Helper.viewWidth),
+    tostring(Helper.viewHeight), tostring(Helper.uiScale), M.cols)
   frame.properties.height = lines:getVisibleHeight() + 4
   local minimized = Helper.minimizedMenu   -- frame:display() closes a minimized menu: the overlay must not do that
   Helper.minimizedMenu = nil
@@ -332,13 +415,17 @@ local function build()
 end
 
 function M.display()
-  if layer_owner() == 'other' then
+  M.watch_view()
+  if layer_owner() == 'other' or not room() then   -- another menu's frame on our layer, or a full view
     return false
   end
   if (M.failures or 0) >= 3 and (M.frames or 0) < (M.retry_at or 0) then
     return false
   end
   local ok, why = pcall(build)
+  if ok and layer_owner() == 'none' then   -- X4's view helper refused the frame: not shown, so not built again every frame
+    ok, why = false, 'the view helper did not take the frame'
+  end
   if not ok then
     M.failures = (M.failures or 0) + 1
     if M.failures >= 3 then
@@ -350,9 +437,10 @@ function M.display()
   end
   M.failures = 0
   M.shown = true
+  M.sig = M.signature()
   M.shows = (M.shows or 0) + 1
   if M.shows <= 5 or M.shows % 100 == 0 then
-    log('SYNCVIEW_SHOWN count=' .. M.shows)
+    log('SYNCVIEW_SHOWN count=' .. M.shows .. ' ' .. tostring(M.geometry))
   end
   return true
 end
@@ -393,16 +481,50 @@ function M.poll_key()
   M.held = pressed
 end
 
+-- LuaJIT's FFI: require('ffi') and its declaration ONCE, never in a frame. Until 2 Dec in_game did both in every frame
+-- while the box was on, and X4 9.00 does not survive that (live, 2 Dec, start menu at 120 frames a second):
+--   * require('ffi') again and again: X4 exits with a stack overflow (0xC00000FD) after about 8,000 of them (one a
+--     frame: 7,100..8,300; 100 a frame: 8,000..8,500), a minute over the start menu, a few minutes in a session
+--     (showcase take dz_svtest4 and the diagnostic variants: per-frame require alone crashes; per-frame cdef alone not);
+--   * ffi.cdef of a function takes a new entry of LuaJIT's ctype table every time, even for a declaration made before
+--     (1 for 'bool IsStartmenu(void);'), and that table has 65,536 for the whole UI state, X4's own menus included:
+--     full after ~54,000 frames ("table overflow" for every new FFI type from then on, X4's own menus' too).
+-- M.ffi: tests put a stand-in here; M.declared: the declaration is made.
+function M.ffi_lib()
+  if M.ffi == nil then
+    local ok, f = pcall(require, 'ffi')
+    M.ffi = ok and type(f) == 'table' and f or false
+  end
+  if M.ffi and not M.declared then
+    M.declared = true
+    pcall(M.ffi.cdef, 'bool IsStartmenu(void);')   -- already declared by the probe or X4's own menus: that one stays
+    pcall(M.ffi.cdef, 'float GetTextWidth(const char*const text, const char*const fontname, const float fontsize);')
+  end
+  return M.ffi or nil
+end
+
 local function in_game()
   if type(M.in_game) == 'function' then
     return M.in_game()
   end
-  local ok, menu_up = pcall(function()   -- not over X4's start menu (before the load, after the end)
-    local ffi = require('ffi')
-    pcall(ffi.cdef, 'bool IsStartmenu(void);')
-    return ffi.C.IsStartmenu()
-  end)
+  local f = M.ffi_lib()   -- not over X4's start menu (before the load, after the end)
+  if not f then
+    return true
+  end
+  local ok, menu_up = pcall(function() return f.C.IsStartmenu() end)
   return not ok or menu_up == false
+end
+
+-- The fill of LuaJIT's ctype table (see M.ffi_lib): an anonymous struct's ctype names its own entry, the newest, so
+-- 'ctype<struct 812>' says 812 entries are taken (it takes 2 more). nil without the FFI. For the SYNCVIEW_STATUS row:
+-- a number that climbs from one row to the next is a declaration made again and again somewhere.
+function M.ctypes()
+  local f = M.ffi_lib()
+  if not f or type(f.typeof) ~= 'function' then
+    return nil
+  end
+  local ok, t = pcall(f.typeof, 'struct { int x4lan_probe; }')
+  return ok and tonumber(tostring(t):match('struct (%d+)')) or nil
 end
 
 function M.update()
@@ -418,6 +540,19 @@ function M.update()
     if M.view then
       M.rows = M.lines(M.view)
     end
+    -- X4 reads a function cell when its frame is updated, not by itself: the shown box is updated whenever its lines
+    -- changed (0.24.1 never did: its box kept the numbers of its first frame, live 2 Dec), as the chat does.
+    if M.shown and M.frame then
+      local sig = M.signature()
+      if sig ~= M.sig then
+        M.sig = sig
+        local ok, why = pcall(M.frame.update, M.frame)
+        if not ok then
+          log('SYNCVIEW_FRAME_ERROR update ' .. tostring(why))
+          M.hide()
+        end
+      end
+    end
   end
   local want = M.on and in_game()
   local owner = layer_owner()
@@ -429,6 +564,20 @@ function M.update()
   elseif not want and M.shown then
     M.hide()
   end
+  if not M.status_at or (tonumber(t) or 0) - M.status_at >= M.STATUS_S then
+    M.status()
+  end
+end
+
+-- SYNCVIEW_STATUS once a minute (and at the start): the frames this file has seen, their rate since the last row, the
+-- fill of LuaJIT's ctype table (M.ctypes: steady from one row to the next) and the box's state.
+function M.status()
+  local t = tonumber(M.now()) or 0
+  local fps = M.status_at and t > M.status_at and (M.frames - (M.status_frames or 0)) / (t - M.status_at) or nil
+  M.status_at, M.status_frames = t, M.frames
+  log(string.format('SYNCVIEW_STATUS frames=%d fps=%s ctypes=%s on=%s shown=%s shows=%d layer=%d:%s', M.frames,
+    fps and string.format('%.0f', fps) or '-', tostring(M.ctypes() or '-'), tostring(M.on == true),
+    tostring(M.shown == true), M.shows or 0, M.LAYER, layer_text()))
 end
 
 -- o: {cfg, gate, slot, clients, release, network = function() -> the lobby state's network}

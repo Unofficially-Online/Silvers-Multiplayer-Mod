@@ -38,21 +38,21 @@ static void radar_execute(radar_fn original,void *context,void *source,unsigned 
 static __attribute__((noinline)) void radar_handler(void *context,void *source,unsigned flags) {
     uintptr_t caller=(uintptr_t)__builtin_return_address(0);
     registry_observe_chain(source,REGISTRY_RADAR);
-    radar_execute((radar_fn)(image+RADAR_HANDLER),context,source,flags,caller);
+    radar_execute((radar_fn)(X4P(RADAR_HANDLER)),context,source,flags,caller);
 }
 static int radar_swap(void *expected,void *value) {
-    DWORD old,ignored;if(!VirtualProtect(image+RADAR_ENTRY,8,PAGE_READWRITE,&old)) return 0;
-    void *actual=InterlockedCompareExchangePointer((PVOID volatile*)(image+RADAR_ENTRY),value,expected);
-    VirtualProtect(image+RADAR_ENTRY,8,old,&ignored);return actual==expected;
+    DWORD old,ignored;if(!VirtualProtect(X4P(RADAR_ENTRY),8,PAGE_READWRITE,&old)) return 0;
+    void *actual=InterlockedCompareExchangePointer((PVOID volatile*)(X4P(RADAR_ENTRY)),value,expected);
+    VirtualProtect(X4P(RADAR_ENTRY),8,old,&ignored);return actual==expected;
 }
 static int radar_install(void) {
     if(!boot_mode || !ai_installed ||
-       !hash_ok(image+RADAR_HANDLER,115,"7c63edcea72f348448ceedbd0f1793f89770d5ffa5f02f057110d5d6e159e6f1") ||
-       !radar_swap(image+RADAR_HANDLER,(void*)radar_handler)) return 0;
+       !hash_ok(X4P(RADAR_HANDLER),115,"7c63edcea72f348448ceedbd0f1793f89770d5ffa5f02f057110d5d6e159e6f1") ||
+       !radar_swap(X4P(RADAR_HANDLER),(void*)radar_handler)) return 0;
     radar_installed=1;return 1;
 }
 static void radar_restore(void) {
     if(!radar_installed) return;
-    radar_restored=radar_swap((void*)radar_handler,image+RADAR_HANDLER);
+    radar_restored=radar_swap((void*)radar_handler,X4P(RADAR_HANDLER));
     if(radar_restored) radar_installed=0;
 }

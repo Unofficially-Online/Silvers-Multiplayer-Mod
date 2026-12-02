@@ -54,12 +54,12 @@ static int creation_rng_pins_locked(void) {
     if(creation_owned!=(1u<<CREATION_HOOK_COUNT)-1)return 0;
     for(unsigned i=0;i<CREATION_HOOK_COUNT;i++) {
         const creation_patch_contract *p=&creation_patch_contracts[i];unsigned char bytes[16];
-        if(!read_local(image+p->word,bytes,p->width) || memcmp(bytes,creation_patched_words[i],p->width))return 0;
+        if(!read_local(X4P(p->word),bytes,p->width) || memcmp(bytes,creation_patched_words[i],p->width))return 0;
     }
     unsigned char bytes[16384];
     for(unsigned i=0;i<sizeof(creation_pins)/sizeof(*creation_pins);i++) {
         const creation_pin *p=&creation_pins[i];
-        if(p->length>sizeof(bytes) || !read_local(image+p->rva,bytes,p->length))return 0;
+        if(p->length>sizeof(bytes) || !read_local(X4P(p->rva),bytes,p->length))return 0;
         for(unsigned j=0;j<CREATION_HOOK_COUNT;j++) {
             const creation_patch_contract *patch=&creation_patch_contracts[j];
             if(patch->word>=p->rva && patch->word+patch->width<=p->rva+p->length)
@@ -211,7 +211,7 @@ static void creation_rng_begin_using(unsigned index,unsigned kind,uintptr_t call
        registry_md_failures || registry_origin_failures || registry_failures ||
        boot_phase!=3 || stats.issued!=r->tick || r->tick<5 || r->tick>6 || creation_selected.reserved_tick!=5 ||
        r->thread!=ui_thread || r->thread!=creation_selected.thread)error|=CRNG_TOKEN;
-    if(caller!=(uintptr_t)(image+(n?0xea4b5e:0xba1b8b)))error|=CRNG_PINS;
+    if(caller!=(uintptr_t)(X4P((n?0xea4b5e:0xba1b8b))))error|=CRNG_PINS;
     if(!creation_rng_composition())error|=CRNG_CONFIG;
     if(!creation_rng_pins_locked())error|=CRNG_PINS;
     if(!n && (creation_selected.state!=2 || creation_selected.generate_count!=1 || args[3]))error|=CRNG_SCOPE;

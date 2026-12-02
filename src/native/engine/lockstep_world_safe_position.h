@@ -34,7 +34,7 @@ static int gps_frame(gps_record *r,unsigned after){
     q[0]=t;q[1]=(uintptr_t)tib->StackLimit;q[2]=(uintptr_t)tib->StackBase;
     if((t&15)!=8||t<q[1]||t>UINTPTR_MAX-0x290||t+0x290>q[2]||r->e.arguments[1]!=t+0xc8||
        !wp_u64(s,t,q+3)||!wp_at(s,t,0x260,q+4,8)||!wp_at(s,t,0x278,q+5,8)||!wp_at(s,t,0x288,q+6,8)||
-       q[3]!=(uintptr_t)(image+0xc72905)||q[4]!=(uintptr_t)(image+0xbe2382)||q[5]!=r->e.arguments[2]||
+       q[3]!=(uintptr_t)(X4P(0xc72905))||q[4]!=(uintptr_t)(X4P(0xbe2382))||q[5]!=r->e.arguments[2]||
        q[6]!=r->e.arguments[3]||!q[6]){r->e.errors|=WP_SCOPE;return 0;}
     if(after&&memcmp(r->witness[0],r->witness[1],sizeof(r->witness[0]))){r->e.errors|=WP_CHANGED;return 0;}return 1;
 }
@@ -61,8 +61,8 @@ static void gps_begin(wp_scope *scope,void*a,void*b,void*c,void*d,uintptr_t call
     ReleaseSRWLockExclusive(&gps_lock);
     gps_record *r=gps_record_for(scope);if(!r)return;
     world_action_guard *p=&scope->parent->before;
-    if(caller!=(uintptr_t)(image+0xc72905)||a!=(void*)(p->node+0x28)||c!=(void*)p->frame||!b||!d||
-       p->vtable!=(uintptr_t)(image+0x2c0cc88)||p->action!=(uintptr_t)(image+0xbe2320))r->e.errors|=WP_SCOPE;
+    if(caller!=(uintptr_t)(X4P(0xc72905))||a!=(void*)(p->node+0x28)||c!=(void*)p->frame||!b||!d||
+       p->vtable!=(uintptr_t)(X4P(0x2c0cc88))||p->action!=(uintptr_t)(X4P(0xbe2320)))r->e.errors|=WP_SCOPE;
     wp_guard_read(&r->shadow,&r->e.outer[0]);gps_frame(r,0);gps_reference(r,0);wp_branch_read(&r->shadow,&r->e.branch[0]);
 }
 static void gps_normal(wp_scope *scope,uintptr_t result){
@@ -86,7 +86,7 @@ static void gps_finish(wp_scope *scope,unsigned abnormal){
 }
 static void gps_radius_begin(wp_scope *scope,void*range,void*frame,void*optional,uintptr_t caller,uintptr_t t){
     (void)t;gps_record *r=gps_record_for(scope);if(!r)return;++r->e.calls[2];++r->radius_open;
-    if(r->e.calls[2]!=1||caller!=(uintptr_t)(image+0xc6fb6f)||(uintptr_t)range!=r->e.arguments[0]+0x68||
+    if(r->e.calls[2]!=1||caller!=(uintptr_t)(X4P(0xc6fb6f))||(uintptr_t)range!=r->e.arguments[0]+0x68||
        (uintptr_t)frame!=r->e.arguments[2]||optional)r->e.errors|=WP_SCOPE;
     r->e.range=(uintptr_t)range;r->e.radius_frame=(uintptr_t)frame;r->e.radius_optional=(uintptr_t)optional;
     wp_guard_read(&r->shadow,&r->e.radius_guard[0]);wp_read(&r->shadow,r->e.arguments[1],r->e.base[0],16);
@@ -110,7 +110,7 @@ static void gps_sample_stack_join(gps_record *r,const wp_sample *s){
 }
 static void gps_sample_begin(wp_scope *scope,void*rng,float span,unsigned distribution,unsigned parameter,uintptr_t caller,uintptr_t t){
     gps_record *r=gps_record_for(scope);if(!r)return;++r->e.calls[3];unsigned index=r->e.samples++;++r->sample_open;
-    if(index||!r->radius_open||caller!=(uintptr_t)(image+0xc59951)){r->e.errors|=WP_SCOPE;return;}
+    if(index||!r->radius_open||caller!=(uintptr_t)(X4P(0xc59951))){r->e.errors|=WP_SCOPE;return;}
     wp_sample *s=&r->e.sample[0];s->slot=t;s->rng=(uintptr_t)rng;s->span=wp_fbits(span);s->distribution=distribution;s->parameter=parameter;
     s->source=(uintptr_t)rng==(uintptr_t)r->shadow.tls+0x318?1:0;if(!s->source)r->e.errors|=WP_TYPE;
     wp_guard_read(&r->shadow,&s->guard[0]);wp_stack_read(&r->shadow,s,0);gps_sample_stack_join(r,s);
@@ -132,8 +132,8 @@ static int gps_pins(void){
     static const world_action_pin pins[]={
       {0xbe2320,226,"a1633b66afd1a2d3b9eebf5dedb92fb020a5e91f9b772921531f9184ad0f80ff"},
       {0xc72380,3552,"e5a9077b31bf996cbea45c65aa59f755062fb4062ea7deb301f4dfae0cbf1419"}};
-    unsigned char data[3552];for(unsigned i=0;i<2;i++)if(!read_local(image+pins[i].rva,data,pins[i].size)||!hash_ok(data,pins[i].size,pins[i].sha))return 0;
-    uintptr_t target=0;return read_local(image+0x2c0cc88+0x18,&target,8)&&target==(uintptr_t)(image+0xbe2320)&&wp_pins_ok();
+    unsigned char data[3552];for(unsigned i=0;i<2;i++)if(!read_local(X4P(pins[i].rva),data,pins[i].size)||!hash_ok(data,pins[i].size,pins[i].sha))return 0;
+    uintptr_t target=0;return read_local(X4P(0x2c0cc88)+0x18,&target,8)&&target==(uintptr_t)(X4P(0xbe2320))&&wp_pins_ok();
 }
 static int gps_configure_using(int(*pins)(void)){
     if(GetCurrentThreadId()!=ui_thread)return 0;
@@ -141,7 +141,7 @@ static int gps_configure_using(int(*pins)(void)){
     unsigned selected=0;for(unsigned i=0;i<world_action_selected_count;i++)if(world_action_selected[i].saved==0x80d54&&world_action_selected[i].version==4&&!strcmp(world_action_selected[i].name,"move.idle"))++selected;
     int ok=stats.active&&boot_mode&&!gps_stopped()&&selected==1&&wp_started&&wp_enabled&&wp_bound()&&wp_dependencies()&&
         !wp_failures&&!wp_dropped&&!wp_patch_failures&&wp_patch_mask(0)==15&&!wp_patch_mask(1)&&!wp_patch_mask(2);
-    for(unsigned i=0;ok&&i<4;i++){wp_patch *p=&wp_patches[i];unsigned __int128 actual=0;ok=read_local(image+p->rva,&actual,p->size)&&actual==p->patched&&thunk_slot_ready(p->offset);}
+    for(unsigned i=0;ok&&i<4;i++){wp_patch *p=&wp_patches[i];unsigned __int128 actual=0;ok=read_local(X4P(p->rva),&actual,p->size)&&actual==p->patched&&thunk_slot_ready(p->offset);}
     if(gps_started)ok=ok&&gps_enabled&&!gps_failures&&!gps_dropped&&wp_passive==&gps_callbacks&&!memcmp(gps_binding,&wp_binding,sizeof(gps_binding));
     else ok=ok&&!boot_phase&&!stats.issued&&!wp_passive;
     if(ok)ok=pins();

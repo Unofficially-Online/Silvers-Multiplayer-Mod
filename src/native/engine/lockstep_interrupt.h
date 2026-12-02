@@ -133,17 +133,17 @@ static void interrupt_event_observe(interrupt_event_fn original,uint64_t *rng,vo
 static __attribute__((noinline)) void interrupt_event(void *context) {
     uintptr_t caller=(uintptr_t)__builtin_return_address(0);
     boot_rng_anchor_apply(BOOT_ANCHOR_EVENT);
-    interrupt_event_observe((interrupt_event_fn)(image+INTERRUPT_EVENT_HANDLER),interrupt_rng(),context,caller);
+    interrupt_event_observe((interrupt_event_fn)(X4P(INTERRUPT_EVENT_HANDLER)),interrupt_rng(),context,caller);
 }
 static int interrupt_swap(uint64_t expected,uint64_t value) {
-    DWORD old,ignored;if(!VirtualProtect(image+INTERRUPT_ENTRY,8,PAGE_EXECUTE_READWRITE,&old)) return 0;
-    uint64_t actual=(uint64_t)InterlockedCompareExchange64((volatile LONG64*)(image+INTERRUPT_ENTRY),(LONG64)value,(LONG64)expected);
-    VirtualProtect(image+INTERRUPT_ENTRY,8,old,&ignored);FlushInstructionCache(GetCurrentProcess(),image+INTERRUPT_ENTRY,8);return actual==expected;
+    DWORD old,ignored;if(!VirtualProtect(X4P(INTERRUPT_ENTRY),8,PAGE_EXECUTE_READWRITE,&old)) return 0;
+    uint64_t actual=(uint64_t)InterlockedCompareExchange64((volatile LONG64*)(X4P(INTERRUPT_ENTRY)),(LONG64)value,(LONG64)expected);
+    VirtualProtect(X4P(INTERRUPT_ENTRY),8,old,&ignored);FlushInstructionCache(GetCurrentProcess(),X4P(INTERRUPT_ENTRY),8);return actual==expected;
 }
 static int interrupt_event_swap(void *expected,void *value) {
-    DWORD old,ignored;if(!VirtualProtect(image+INTERRUPT_EVENT_ENTRY,8,PAGE_READWRITE,&old)) return 0;
-    void *actual=InterlockedCompareExchangePointer((PVOID volatile*)(image+INTERRUPT_EVENT_ENTRY),value,expected);
-    VirtualProtect(image+INTERRUPT_EVENT_ENTRY,8,old,&ignored);return actual==expected;
+    DWORD old,ignored;if(!VirtualProtect(X4P(INTERRUPT_EVENT_ENTRY),8,PAGE_READWRITE,&old)) return 0;
+    void *actual=InterlockedCompareExchangePointer((PVOID volatile*)(X4P(INTERRUPT_EVENT_ENTRY)),value,expected);
+    VirtualProtect(X4P(INTERRUPT_EVENT_ENTRY),8,old,&ignored);return actual==expected;
 }
 static void interrupt_restore(void) {
     int i=npc_deadline_restore();
@@ -155,22 +155,22 @@ static void interrupt_restore(void) {
     int d=nested_action_restore();
     int c=interrupt_step_restore();
     int a=!interrupt_installed || interrupt_swap(interrupt_patched_word,interrupt_original_word);
-    int b=!interrupt_event_installed || interrupt_event_swap((void*)interrupt_event,image+INTERRUPT_EVENT_HANDLER);
+    int b=!interrupt_event_installed || interrupt_event_swap((void*)interrupt_event,X4P(INTERRUPT_EVENT_HANDLER));
     if(a) interrupt_installed=0;if(b) interrupt_event_installed=0;interrupt_restored=a && b && c && d && e && f && g && h && i && j;
 }
 static int interrupt_install(int seed) {
     if(!boot_mode || !ai_installed || GetModuleHandleW(L"x4lan_fixedtick_64.dll") || GetModuleHandleW(L"x4lan_hooks_64.dll") ||
-       !hash_ok(image+INTERRUPT_ENTRY,741,"748506325f4a887950dcd5993f0464dc5383e51862e1795af859ed6a73c25848") ||
-       !hash_ok(image+INTERRUPT_EVENT_HANDLER,343,"0dd52bfd8ecef79bdc5743c2532d96f815451265c26e26ff209deac51eb5291a") ||
-       *(void**)(image+INTERRUPT_EVENT_ENTRY)!=image+INTERRUPT_EVENT_HANDLER) return 0;
-    intptr_t distance=(intptr_t)(thunk+832)-(intptr_t)(image+INTERRUPT_ENTRY+5);
+       !hash_ok(X4P(INTERRUPT_ENTRY),741,"748506325f4a887950dcd5993f0464dc5383e51862e1795af859ed6a73c25848") ||
+       !hash_ok(X4P(INTERRUPT_EVENT_HANDLER),343,"0dd52bfd8ecef79bdc5743c2532d96f815451265c26e26ff209deac51eb5291a") ||
+       *(void**)(X4P(INTERRUPT_EVENT_ENTRY))!=X4P(INTERRUPT_EVENT_HANDLER)) return 0;
+    intptr_t distance=(intptr_t)(thunk+832)-(intptr_t)(X4P(INTERRUPT_ENTRY)+5);
     if(distance<INT32_MIN || distance>INT32_MAX) return 0;
     if(!thunk_slot_ready(800)) return 0;
-    memcpy(&interrupt_original_word,image+INTERRUPT_ENTRY,8);interrupt_patched_word=interrupt_original_word;
+    memcpy(&interrupt_original_word,X4P(INTERRUPT_ENTRY),8);interrupt_patched_word=interrupt_original_word;
     unsigned char *patch=(unsigned char*)&interrupt_patched_word;patch[0]=0xe9;int32_t rel=(int32_t)distance;memcpy(patch+1,&rel,4);patch[5]=patch[6]=0x90;
     if(!interrupt_swap(interrupt_original_word,interrupt_patched_word)) return 0;
     interrupt_installed=1;
-    if(!interrupt_event_swap(image+INTERRUPT_EVENT_HANDLER,(void*)interrupt_event)) {interrupt_restore();return 0;}
+    if(!interrupt_event_swap(X4P(INTERRUPT_EVENT_HANDLER),(void*)interrupt_event)) {interrupt_restore();return 0;}
     interrupt_event_installed=1;
     if(!interrupt_step_install()) {interrupt_restore();return 0;}
     if(!nested_action_install()) {interrupt_restore();return 0;}

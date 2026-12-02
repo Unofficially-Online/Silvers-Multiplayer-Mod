@@ -188,7 +188,7 @@ static mdv_t *mdv_valid(mdv_t *e) {
 /* The cutscene an entry started, while it runs (in the manager's list); else 0. */
 static int mdv_running(const mdv_t *e) {
     unsigned char *manager=NULL;
-    if(!e->cutscene || !read_local(mdv_base+MDV_MANAGER,&manager,8) || !manager) return 0;
+    if(!e->cutscene || !read_local(X4B(mdv_base,MDV_MANAGER),&manager,8) || !manager) return 0;
     return mdv_find_listed(manager,NULL,e->cutscene)?e->cutscene:0;
 }
 /* A cutscene of the manager's ends as the next notification ends it (stop by ID, then reason 3). */
@@ -215,7 +215,7 @@ static void mdv_begin(unsigned char *note,unsigned owner) {
     for(unsigned i=0;i<MDV_MAX;i++) if(mdv[i].used) (void)mdv_valid(&mdv[i]);
     for(unsigned i=0;i<MDV_MAX && !e;i++) if(!mdv[i].used) e=&mdv[i];
     if(!e) {InterlockedIncrement64(&mdv_full);return;}
-    if(!read_local(mdv_base+MDV_MANAGER,&manager,8) || !manager || !read_local(manager+0xa0,&on,1) || !on) {InterlockedIncrement64(&mdv_failed);return;}
+    if(!read_local(X4B(mdv_base,MDV_MANAGER),&manager,8) || !manager || !read_local(manager+0xa0,&on,1) || !on) {InterlockedIncrement64(&mdv_failed);return;}
     /* the pictures of ours that share a monitor with this one end (their notifications stay: their lines go on) */
     for(unsigned i=0;i<MDV_MAX;i++) {
         unsigned char *older=NULL;
@@ -336,7 +336,7 @@ static int mdv_question(void) {
  * 1 the event is raised, 0 the notification or its question is gone (the same everywhere). */
 static int mdv_answer(unsigned seq) {
     unsigned char *notes=NULL;
-    if(!mdv_live() || !seq || !mdv_fn.raise || !read_local(mdv_base+MDV_NOTES,&notes,8) || !notes) return 0;
+    if(!mdv_live() || !seq || !mdv_fn.raise || !read_local(X4B(mdv_base,MDV_NOTES),&notes,8) || !notes) return 0;
     for(unsigned i=0;i<MDV_MAX;i++) if(mdv[i].used && mdv[i].seq==seq) {
         const mdv_t *e=mdv_valid(&mdv[i]);const int id=e?mdv_interaction_id(e):0;
         if(!id) break;
@@ -350,20 +350,20 @@ static int mdv_answer(unsigned seq) {
 static int mdv_pins(void) {
     if(!mdv_pins_checked) {
         void *slot=NULL;
-        int ok=hash_ok(image+MDV_ACTION,MDV_ACTION_SIZE,MDV_ACTION_SHA) &&
-            hash_ok(image+MDV_START,MDV_START_SIZE,MDV_START_SHA) && hash_ok(image+MDV_STOP,MDV_STOP_SIZE,MDV_STOP_SHA) &&
-            hash_ok(image+MDV_NOTE_END,MDV_NOTE_END_SIZE,MDV_NOTE_END_SHA) && hash_ok(image+MDV_FIND,MDV_FIND_SIZE,MDV_FIND_SHA) &&
-            hash_ok(image+MDV_REMOVE,MDV_REMOVE_SIZE,MDV_REMOVE_SHA) && hash_ok(image+MDV_TARGET,MDV_TARGET_SIZE,MDV_TARGET_SHA) &&
-            hash_ok(image+MDV_INTERACTION,MDV_INTERACTION_SIZE,MDV_INTERACTION_SHA) && hash_ok(image+MDV_RAISE,MDV_RAISE_SIZE,MDV_RAISE_SHA) &&
-            read_local(image+MDV_ACTION_VTABLE+MDV_SLOT,&slot,8) && slot==(void*)(image+MDV_ACTION);
-        for(unsigned i=0;ok && i<MDV_UI;i++) ok=hash_ok(image+mdv_ui[i].rva,mdv_ui[i].size,mdv_ui[i].sha) && !memcmp(image+mdv_ui[i].rva,mdv_ui[i].head,6);
+        int ok=hash_ok(X4P(MDV_ACTION),MDV_ACTION_SIZE,MDV_ACTION_SHA) &&
+            hash_ok(X4P(MDV_START),MDV_START_SIZE,MDV_START_SHA) && hash_ok(X4P(MDV_STOP),MDV_STOP_SIZE,MDV_STOP_SHA) &&
+            hash_ok(X4P(MDV_NOTE_END),MDV_NOTE_END_SIZE,MDV_NOTE_END_SHA) && hash_ok(X4P(MDV_FIND),MDV_FIND_SIZE,MDV_FIND_SHA) &&
+            hash_ok(X4P(MDV_REMOVE),MDV_REMOVE_SIZE,MDV_REMOVE_SHA) && hash_ok(X4P(MDV_TARGET),MDV_TARGET_SIZE,MDV_TARGET_SHA) &&
+            hash_ok(X4P(MDV_INTERACTION),MDV_INTERACTION_SIZE,MDV_INTERACTION_SHA) && hash_ok(X4P(MDV_RAISE),MDV_RAISE_SIZE,MDV_RAISE_SHA) &&
+            read_local(X4P(MDV_ACTION_VTABLE)+MDV_SLOT,&slot,8) && slot==(void*)(X4P(MDV_ACTION));
+        for(unsigned i=0;ok && i<MDV_UI;i++) ok=hash_ok(X4P(mdv_ui[i].rva),mdv_ui[i].size,mdv_ui[i].sha) && !memcmp(X4P(mdv_ui[i].rva),mdv_ui[i].head,6);
         mdv_pins_checked=ok?1:-1;
     }
     return mdv_pins_checked==1;
 }
 static int (*mdv_pin)(void)=mdv_pins;    /* tests replace it */
 static int mdv_slot_swap(void *expected,void *value) {
-    void **slot=(void **)(mdv_base+MDV_ACTION_VTABLE+MDV_SLOT);DWORD old,ignored;
+    void **slot=(void **)(X4B(mdv_base,MDV_ACTION_VTABLE)+MDV_SLOT);DWORD old,ignored;
     if(!VirtualProtect(slot,8,PAGE_READWRITE,&old)) return 0;
     void *actual=InterlockedCompareExchangePointer((PVOID volatile*)slot,value,expected);
     VirtualProtect(slot,8,old,&ignored);return actual==expected;
@@ -376,12 +376,12 @@ static int mdv_arm(void) {
     if(stats.issued || GetCurrentThreadId()!=ui_thread) {mdv_why="late_or_thread";return 0;}
     if(!mdv_pin()) {mdv_why="pins";return 0;}
     mdv_base=image;
-    mdv_fn.action=(mdv_action_fn)(image+MDV_ACTION);mdv_fn.make=(mdv_make_fn)(image+MDV_MAKE);mdv_fn.start=(mdv_start_fn)(image+MDV_START);
-    mdv_fn.stop=(mdv_stop_fn)(image+MDV_STOP);mdv_fn.find=(mdv_find_fn)(image+MDV_FIND);mdv_fn.remove=(mdv_remove_fn)(image+MDV_REMOVE);
-    mdv_fn.target=(mdv_target_fn)(image+MDV_TARGET);mdv_fn.now=pnat_time_tls;
-    mdv_fn.interaction=(mdv_interaction_fn)(image+MDV_INTERACTION);mdv_fn.raise=(mdv_raise_fn)(image+MDV_RAISE);
-    mdv_fn.add=(mdv_add_fn)(image+MDV_ADD);
-    mdv_conv_pinned=hash_ok(image+MDV_CONV_MOVE,MDV_CONV_MOVE_SIZE,MDV_CONV_MOVE_SHA);mdv_conv_adds=0;
+    mdv_fn.action=(mdv_action_fn)(X4P(MDV_ACTION));mdv_fn.make=(mdv_make_fn)(X4P(MDV_MAKE));mdv_fn.start=(mdv_start_fn)(X4P(MDV_START));
+    mdv_fn.stop=(mdv_stop_fn)(X4P(MDV_STOP));mdv_fn.find=(mdv_find_fn)(X4P(MDV_FIND));mdv_fn.remove=(mdv_remove_fn)(X4P(MDV_REMOVE));
+    mdv_fn.target=(mdv_target_fn)(X4P(MDV_TARGET));mdv_fn.now=pnat_time_tls;
+    mdv_fn.interaction=(mdv_interaction_fn)(X4P(MDV_INTERACTION));mdv_fn.raise=(mdv_raise_fn)(X4P(MDV_RAISE));
+    mdv_fn.add=(mdv_add_fn)(X4P(MDV_ADD));
+    mdv_conv_pinned=hash_ok(X4P(MDV_CONV_MOVE),MDV_CONV_MOVE_SIZE,MDV_CONV_MOVE_SHA);mdv_conv_adds=0;
     memset(mdv,0,sizeof(mdv));mdv_made=NULL;mdv_install_tried=0;mdv_seq=0;mdv_answers=mdv_answers_gone=0;
     mdv_actions=mdv_started=mdv_replaced=mdv_failed=mdv_interactive=mdv_full=mdv_timeouts=mdv_gone=0;
     mdv_ui_starts=mdv_ui_none=mdv_ui_stops=mdv_ui_releases=mdv_ui_hidden=mdv_ui_shown=mdv_hidden_starts=mdv_refills=0;
@@ -391,12 +391,12 @@ static int mdv_arm(void) {
 static int mdv_ui_install(unsigned i) {
     static const mdv_lua_fn hooks[MDV_UI]={mdv_lua_priority,mdv_lua_start,mdv_lua_stop,mdv_lua_release};
     DWORD old,ignored;unsigned char *const stub=pslot_page+mdv_ui[i].stub,*const trampoline=pslot_page+mdv_ui[i].trampoline;
-    if(memcmp(pnat_base+mdv_ui[i].rva,mdv_ui[i].head,6) || !VirtualProtect(pslot_page,PVIEW_PAGE,PAGE_READWRITE,&old)) return 0;
+    if(memcmp(X4B(pnat_base,mdv_ui[i].rva),mdv_ui[i].head,6) || !VirtualProtect(pslot_page,PVIEW_PAGE,PAGE_READWRITE,&old)) return 0;
     pview_abs_jump(stub,(void*)hooks[i]);
-    memcpy(trampoline,mdv_ui[i].head,6);pview_abs_jump(trampoline+6,pnat_base+mdv_ui[i].rva+6);
+    memcpy(trampoline,mdv_ui[i].head,6);pview_abs_jump(trampoline+6,X4B(pnat_base,mdv_ui[i].rva)+6);
     if(!VirtualProtect(pslot_page,PVIEW_PAGE,PAGE_EXECUTE_READ,&ignored)) return 0;
     FlushInstructionCache(GetCurrentProcess(),pslot_page,PVIEW_PAGE);
-    const int32_t rel=(int32_t)((intptr_t)stub-(intptr_t)(pnat_base+mdv_ui[i].rva+5));
+    const int32_t rel=(int32_t)((intptr_t)stub-(intptr_t)(X4B(pnat_base,mdv_ui[i].rva)+5));
     mdv_ui_patched[i][0]=0xe9;memcpy(mdv_ui_patched[i]+1,&rel,4);mdv_ui_patched[i][5]=0x90;
     mdv_ui_original[i]=(mdv_lua_fn)(void*)trampoline;
     if(!pview_cas(mdv_ui[i].rva,mdv_ui[i].head,mdv_ui_patched[i],6)) return 0;
@@ -435,7 +435,7 @@ static void mdv_install(void) {
  * line, as each player's call is in a game of its own. Status connected=<refills>. */
 static void mdv_connected(void) {
     unsigned char *manager=NULL,*now=NULL,*best=NULL;unsigned seq=0;
-    if(!read_local(mdv_base+MDV_MANAGER,&manager,8) || !manager || !read_local(manager+0xa8,&now,8)) return;
+    if(!read_local(X4B(mdv_base,MDV_MANAGER),&manager,8) || !manager || !read_local(manager+0xa8,&now,8)) return;
     if(now && mdv_listed(manager,now)) return;
     for(unsigned i=0;i<MDV_MAX;i++) {
         unsigned char *at=NULL;
@@ -452,7 +452,7 @@ static int mdv_frame(void) {
     if(!mdv_live()) return 0;
     mdv_install();
     const int timed=mdv_fn.now && mdv_fn.now(&now);
-    const int have_notes=read_local(mdv_base+MDV_NOTES,&notes,8) && notes;
+    const int have_notes=read_local(X4B(mdv_base,MDV_NOTES),&notes,8) && notes;
     for(unsigned i=0;i<MDV_MAX;i++) {
         mdv_t *e=mdv_valid(&mdv[i]);
         if(!e) continue;

@@ -109,7 +109,7 @@ static uintptr_t dw_module_base,dw_module_size;
 static const char *dw_stage="idle";
 /* Image RVA ('i'), offset in this module ('g') or low 32 bits ('x'). */
 static uint32_t dw_place(uint64_t address,unsigned char *kind) {
-    if(address>=(uint64_t)(uintptr_t)image && address<(uint64_t)(uintptr_t)(image+0x6fa9000)) {*kind='i';return (uint32_t)(address-(uint64_t)(uintptr_t)image);}
+    if(address>=(uint64_t)(uintptr_t)image && address<(uint64_t)(uintptr_t)(X4P(0x6fa9000))) {*kind='i';return (uint32_t)(X4R(address));}
     if(dw_module_base && address>=dw_module_base && address<dw_module_base+dw_module_size) {*kind='g';return (uint32_t)(address-dw_module_base);}
     *kind='x';return (uint32_t)address;
 }

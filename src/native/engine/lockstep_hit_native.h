@@ -82,6 +82,8 @@
 #define HITN_RANGE 2000.0f        /* m: owner evaluation radius around its ship */
 #define HITN_DEPTH 16u
 static const unsigned char hitn_block_original[16]={0xc8,0xe8,0x6a,0xc8,0x36,0xff,0xf3,0x0f,0x10,0x45,0x40,0xbf,0x10,0x00,0x00,0x00};
+/* the running build's bytes (lockstep_builds.h X4EXPECT; the macro names the array inside itself) */
+#define hitn_block_original ((const unsigned char *)X4EXPECT(HITN_BLOCK,hitn_block_original,16))
 static const struct {unsigned rva,size;const char *sha;} hitn_pins_list[]={
     {HITN_BLOCK,0x10u,"eb7b3b1ef0543dcef6643066be82e1f94ba2c25875acfa8a3b1a8f3fd833083c"},
     {HITN_UPDATE,0x60u,"39ae065c42c7708e6dec09326157db9779e943116c83ed68668a854034718794"}, /* prologue; R14 = bullet */
@@ -138,14 +140,14 @@ static volatile uint64_t *hitn_word_override;
 static void *hitn_find(uint64_t runtime) {
     void *map=NULL;
     if(hitn_find_override) return hitn_find_override(NULL,runtime,4);
-    if(!runtime || !read_local(image+HITN_MAP,&map,8) || !map) return NULL;
-    return ((hitn_find_fn)(image+HITN_FIND))(map,runtime,4);
+    if(!runtime || !read_local(X4P(HITN_MAP),&map,8) || !map) return NULL;
+    return ((hitn_find_fn)(X4P(HITN_FIND)))(map,runtime,4);
 }
 static int hitn_write(void *destination,const void *source,size_t bytes) {
     SIZE_T done=0;return destination && WriteProcessMemory(GetCurrentProcess(),destination,source,bytes,&done) && done==bytes;
 }
 static int hitn_vtable_is(const unsigned char *object,unsigned rva) {
-    uintptr_t vtable=0;return object && read_local(object,&vtable,8) && pslot_canonical_vtable(vtable)==(uintptr_t)(image+rva);
+    uintptr_t vtable=0;return object && read_local(object,&vtable,8) && pslot_canonical_vtable(vtable)==(uintptr_t)(X4P(rva));
 }
 /* Slot (1..N) of the resolved pilot slot ship that contains component, else 0. An absent slot's ship (hot join) is
  * nobody's before its handover: its hits stay native, as any ship's, and it claims none. */
@@ -164,7 +166,7 @@ static int hitn_bank(unsigned char *ship,float bank[24]) {
     unsigned char *controller=NULL,*slots=NULL;unsigned index=2;
     return ship && read_local(ship+0x200,&controller,8) && controller &&
         (hitn_vtable_is(controller,HITN_NAV_VTABLE) || hitn_vtable_is(controller,HITN_PLAYER_VTABLE)) &&
-        read_local(controller+0x30,&slots,8) && slots && read_local(image+0x38f4ee4,&index,4) && index<2 &&
+        read_local(controller+0x30,&slots,8) && slots && read_local(X4P(0x38f4ee4),&index,4) && index<2 &&
         read_local(slots+index*0x1a0,bank,24*sizeof(float));
 }
 /* The ship (component with a read bank) that contains component. */
@@ -189,7 +191,7 @@ static uint64_t hitn_runtime_of(uint64_t portable) {
 static int hitn_bullet_flags(unsigned char *bullet,unsigned *flags,unsigned *limit) {
     uintptr_t macro=0;unsigned char *defaults=NULL,beam=0;unsigned hits_limit=0;
     if(!read_local(bullet+0x60,&macro,8)) return 0;
-    defaults=((hitn_defaults_fn)(image+HITN_DEFAULTS))(macro);
+    defaults=((hitn_defaults_fn)(X4P(HITN_DEFAULTS)))(macro);
     if(!defaults || !read_local(defaults+0x4a0,&beam,1) || !read_local(defaults+0x354,&hits_limit,4)) return 0;
     *flags=(beam?HITN_BEAM:0)|(hits_limit>1?HITN_PIERCE:0);*limit=hits_limit;return 1;
 }
@@ -246,7 +248,7 @@ static unsigned hitn_next_ordinal(uint64_t shooter,uint64_t tick) {
  * is the running UpdateFlight's own object, so its header is read directly. */
 static hitn_projectile *hitn_identify(unsigned char *bullet,uint64_t tick) {
     uint64_t runtime=*(volatile uint64_t*)(bullet+8);
-    if(!runtime || *(uintptr_t volatile*)bullet!=(uintptr_t)(image+HITN_BULLET_VTABLE)) return NULL;
+    if(!runtime || *(uintptr_t volatile*)bullet!=(uintptr_t)(X4P(HITN_BULLET_VTABLE))) return NULL;
     hitn_projectile *e=hitn_lookup(bullet,runtime,0,tick);
     if(e) return e;
     if(!(e=hitn_lookup(bullet,runtime,1,tick))) {++hitn_full;return NULL;}
@@ -372,7 +374,7 @@ static void hitn_after_cast(hitn_cast_fn original,unsigned char *bullet,void *sy
 }
 static uintptr_t hitn_cast(void *system,unsigned char *result,const float *origin,const float *ray,uintptr_t a5,uintptr_t a6,uintptr_t a7,
                            uintptr_t a8,uintptr_t a9,uintptr_t a10,uintptr_t a11,uintptr_t a12,uintptr_t a13,uintptr_t a14,uintptr_t a15) {
-    hitn_cast_fn original=(hitn_cast_fn)(image+HITN_CAST);
+    hitn_cast_fn original=(hitn_cast_fn)(X4P(HITN_CAST));
     const hitn_cast_tail tail={{a5,a6,a7,a8,a9,a10,a11,a12,a13,a14,a15}};
     if(!InterlockedCompareExchange(&hitn_live,0,0) || GetCurrentThreadId()!=ui_thread || !hitn_page)
         {++hitn_foreign;return original(system,result,origin,ray,HITN_TAIL(&tail));}
@@ -388,9 +390,9 @@ static int hitn_pins(void) {
     if(!hitn_pins_checked) {
         hitn_pins_checked=1;
         for(unsigned i=0;i<sizeof(hitn_pins_list)/sizeof(*hitn_pins_list);i++)
-            if(!hash_ok(image+hitn_pins_list[i].rva,hitn_pins_list[i].size,hitn_pins_list[i].sha)) hitn_pins_checked=-1;
+            if(!hash_ok(X4P(hitn_pins_list[i].rva),hitn_pins_list[i].size,hitn_pins_list[i].sha)) hitn_pins_checked=-1;
         uintptr_t kill=0;
-        if(!read_local(image+HITN_BULLET_VTABLE+HITN_KILL_SLOT,&kill,8) || kill!=(uintptr_t)(image+HITN_KILL)) hitn_pins_checked=-1;
+        if(!read_local(X4P(HITN_BULLET_VTABLE)+HITN_KILL_SLOT,&kill,8) || kill!=(uintptr_t)(X4P(HITN_KILL))) hitn_pins_checked=-1;
     }
     return hitn_pins_checked==1;
 }
@@ -415,7 +417,7 @@ static unsigned char *hitn_page_near(unsigned char *site) {
     return NULL;
 }
 static int hitn_swap(const unsigned char expected[16],const unsigned char value[16]) {
-    unsigned char *p=image+HITN_BLOCK;DWORD old,ignored;
+    unsigned char *p=X4P(HITN_BLOCK);DWORD old,ignored;
     if(!VirtualProtect(p,16,PAGE_EXECUTE_READWRITE,&old)) return 0;
     unsigned __int128 e,v;memcpy(&e,expected,16);memcpy(&v,value,16);
     int ok=__sync_val_compare_and_swap((unsigned __int128*)p,e,v)==e;
@@ -429,20 +431,20 @@ static int hitn_stub_intact(void) {
 static int hitn_install(void) {
     if(hitn_installed) return 1;
     unsigned char now[16];
-    if(!read_local(image+HITN_BLOCK,now,16) || memcmp(now,hitn_block_original,16)) {hitn_stage="block";return 0;}
-    if(!hitn_page && !(hitn_page=hitn_page_near(image+HITN_SITE))) {hitn_stage="page";return 0;}
+    if(!read_local(X4P(HITN_BLOCK),now,16) || memcmp(now,hitn_block_original,16)) {hitn_stage="block";return 0;}
+    if(!hitn_page && !(hitn_page=hitn_page_near(X4P(HITN_SITE)))) {hitn_stage="page";return 0;}
     unsigned char stub[13];void *handler=(void*)hitn_cast;DWORD old;
     if(!hitn_stub(hitn_page,hitn_page+0x1000,stub)) {hitn_stage="stub";return 0;}
     memcpy(hitn_page,stub,13);memset(hitn_page+0x1000,0,8);memcpy(hitn_page+0x1008,&handler,8);
     if(!VirtualProtect(hitn_page,0x1000,PAGE_EXECUTE_READ,&old) || !FlushInstructionCache(GetCurrentProcess(),hitn_page,0x1000)) {hitn_stage="protect";return 0;}
-    int32_t rel=(int32_t)((intptr_t)hitn_page-(intptr_t)(image+HITN_SITE+5));
+    int32_t rel=(int32_t)((intptr_t)hitn_page-(intptr_t)(X4P(HITN_SITE)+5));
     memcpy(hitn_block_patched,hitn_block_original,16);memcpy(hitn_block_patched+2,&rel,4);
     if(!hitn_swap(hitn_block_original,hitn_block_patched)) {hitn_stage="cas";return 0;}
     hitn_installed=1;hitn_restored=0;return 1;
 }
 static int hitn_owned(void) {
     unsigned char now[16];
-    return !hitn_installed || (read_local(image+HITN_BLOCK,now,16) && !memcmp(now,hitn_block_patched,16) && hitn_stub_intact());
+    return !hitn_installed || (read_local(X4P(HITN_BLOCK),now,16) && !memcmp(now,hitn_block_patched,16) && hitn_stub_intact());
 }
 static int hitn_check(void) {
     if(!hitn_armed) return 1;
@@ -549,10 +551,10 @@ static int hitn_world_apply(void *context,const hit_staged *s,const int64_t worl
     const uint64_t saved=*word;volatile int done=0;int hits=0;
     __try {
         *word=lockstep_seed(HIT_DOMAIN,c->tick,s->claim.projectile,s->claim.target,s->slot,0x494e4a); /* "INJ" */
-        ((hitn_onhit_fn)(image+HITN_ONHIT))(c->bullet,c->target,info,normal,c->now);
+        ((hitn_onhit_fn)(X4P(HITN_ONHIT)))(c->bullet,c->target,info,normal,c->now);
         if(read_local(c->bullet+0x280,&hits,4)) {++hits;hitn_write(c->bullet+0x280,&hits,4);}
-        ((hitn_cancel_fn)(image+HITN_CANCEL))(c->bullet,0xeb);
-        ((hitn_kill_fn)(image+HITN_KILL))(c->bullet,2,c->target,c->now);
+        ((hitn_cancel_fn)(X4P(HITN_CANCEL)))(c->bullet,0xeb);
+        ((hitn_kill_fn)(X4P(HITN_KILL)))(c->bullet,2,c->target,c->now);
         done=1;
     } __finally {
         DWORD error=GetLastError();

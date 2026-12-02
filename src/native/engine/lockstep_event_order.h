@@ -76,7 +76,7 @@ static uint64_t event_order_row_faults;
 /* Vtable pointer as an image RVA; no virtual call is made. Foreign: ffffffff. */
 static uint32_t event_order_rva(uint64_t pointer) {
     uintptr_t base=(uintptr_t)image;
-    return base && pointer>=base && pointer<base+0x6fa9000u?(uint32_t)(pointer-base):0xffffffffu;
+    return base && pointer>=base && pointer<X4B(base,0x6fa9000u)?(uint32_t)(X4RB(base,pointer)):0xffffffffu;
 }
 static uint64_t event_order_fnv(uint64_t hash,const void *data,size_t size) {
     const unsigned char *p=data;
@@ -261,14 +261,14 @@ static void event_order_deliver_with(event_order_deliver_fn native,unsigned char
     }
 }
 static void event_order_deliver(void *source,void *event,double time) {
-    event_order_deliver_with((event_order_deliver_fn)(image+EVENT_ORDER_DELIVER),image+EVENT_ORDER_BATCH,
-        (const volatile uint64_t*)(image+EVENT_ORDER_COUNT),source,event,time);
+    event_order_deliver_with((event_order_deliver_fn)(X4P(EVENT_ORDER_DELIVER)),X4P(EVENT_ORDER_BATCH),
+        (const volatile uint64_t*)(X4P(EVENT_ORDER_COUNT)),source,event,time);
 }
 #ifndef EVENT_ORDER_OWN_PLATFORM
 static int event_order_swap(uint64_t expected,uint64_t value) {
-    DWORD old,ignored;if(!VirtualProtect(image+EVENT_ORDER_SITE,8,PAGE_EXECUTE_READWRITE,&old)) return 0;
-    uint64_t actual=(uint64_t)InterlockedCompareExchange64((volatile LONG64*)(image+EVENT_ORDER_SITE),(LONG64)value,(LONG64)expected);
-    VirtualProtect(image+EVENT_ORDER_SITE,8,old,&ignored);FlushInstructionCache(GetCurrentProcess(),image+EVENT_ORDER_SITE,8);
+    DWORD old,ignored;if(!VirtualProtect(X4P(EVENT_ORDER_SITE),8,PAGE_EXECUTE_READWRITE,&old)) return 0;
+    uint64_t actual=(uint64_t)InterlockedCompareExchange64((volatile LONG64*)(X4P(EVENT_ORDER_SITE)),(LONG64)value,(LONG64)expected);
+    VirtualProtect(X4P(EVENT_ORDER_SITE),8,old,&ignored);FlushInstructionCache(GetCurrentProcess(),X4P(EVENT_ORDER_SITE),8);
     return actual==expected;
 }
 static void event_order_restore(void) {
@@ -279,20 +279,20 @@ static void event_order_restore(void) {
 /* ProcessDueEvents around the rel32, DeliverEvent, slot release 0x99ba70 and
  * the EventSource destructor's batch scan (clears only +0x18 of its slots). */
 static int event_order_pins(void) {
-    return hash_ok(image+0x99bb50,0x882,"0ca7057e3b157a79c5479532d13ac6d04f9be534b9435f72b7abc281c458e475") &&
-        hash_ok(image+EVENT_ORDER_RETURN,0x95,"e352aaa4dad9fe5916d82aa7f1849a70aaa78286e6b43e8b5e191ee981530d18") &&
-        hash_ok(image+EVENT_ORDER_DELIVER,0x1d3,"b605dc6a10b27c1d26b2ecd6f30d8e7c93641c56162a89c9c995eee83d3447f5") &&
-        hash_ok(image+0x99ba70,0xab,"59552f2255c6310a705813c8826d465b6db645356ed77771f8606a8f8e0a561d") &&
-        hash_ok(image+0x998f83,0x37,"6a3f4d8e6edf314e86efc269ee3745a5549ae4ad5b506ab86b1c69f20bb79c75");
+    return hash_ok(X4P(0x99bb50),0x882,"0ca7057e3b157a79c5479532d13ac6d04f9be534b9435f72b7abc281c458e475") &&
+        hash_ok(X4P(EVENT_ORDER_RETURN),0x95,"e352aaa4dad9fe5916d82aa7f1849a70aaa78286e6b43e8b5e191ee981530d18") &&
+        hash_ok(X4P(EVENT_ORDER_DELIVER),0x1d3,"b605dc6a10b27c1d26b2ecd6f30d8e7c93641c56162a89c9c995eee83d3447f5") &&
+        hash_ok(X4P(0x99ba70),0xab,"59552f2255c6310a705813c8826d465b6db645356ed77771f8606a8f8e0a561d") &&
+        hash_ok(X4P(0x998f83),0x37,"6a3f4d8e6edf314e86efc269ee3745a5549ae4ad5b506ab86b1c69f20bb79c75");
 }
 static int event_order_arm(void) {
     /* A loading-UI reload reruns configuration: accept the installed owner. */
     if(event_order_armed) return stats.active && event_order_installed;
     if(!stats.active || !boot_mode || boot_phase || stats.issued || GetCurrentThreadId()!=ui_thread ||
        !world_identity_installed || !thunk || !event_order_pins() || !thunk_slot_ready(EVENT_ORDER_THUNK)) return 0;
-    intptr_t distance=(intptr_t)(thunk+EVENT_ORDER_THUNK)-(intptr_t)(image+EVENT_ORDER_RETURN);
+    intptr_t distance=(intptr_t)(thunk+EVENT_ORDER_THUNK)-(intptr_t)(X4P(EVENT_ORDER_RETURN));
     if(distance<INT32_MIN || distance>INT32_MAX) return 0;
-    memcpy(&event_order_original_word,image+EVENT_ORDER_SITE,8);
+    memcpy(&event_order_original_word,X4P(EVENT_ORDER_SITE),8);
     if(event_order_original_word!=EVENT_ORDER_NATIVE_WORD) return 0;
     int32_t rel=(int32_t)distance;event_order_patched_word=event_order_original_word;
     memcpy((unsigned char*)&event_order_patched_word+2,&rel,4);

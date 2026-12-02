@@ -82,8 +82,8 @@ static int wpr_input(wp_scope *s,wp_sample *p,unsigned mode) {
     static const wp_branch branch={{0,0,0,0,2}};static const unsigned char zero[16]={0};
     if(!e||!w||!a||wpr_current!=s||s->depth!=1||s->rng_previous||w->errors||a->errors||a->complete||world_action_current!=a||
        a->parent||a->depth!=1||a->stage!=2||a->thread!=e->thread||a->before.version!=10||a->before.program_hash!=WORLD_FIND_SHAPE||
-       (a->before.end-a->before.begin)/8!=234||a->before.chance||a->before.vtable!=(uintptr_t)(image+0x2c0cdd0)||
-       a->before.action!=(uintptr_t)(image+0xbe0ba0)||!wpr_selected(s)||
+       (a->before.end-a->before.begin)/8!=234||a->before.chance||a->before.vtable!=(uintptr_t)(X4P(0x2c0cdd0))||
+       a->before.action!=(uintptr_t)(X4P(0xbe0ba0))||!wpr_selected(s)||
        memcmp(&w->branch[0],&branch,sizeof(branch))||memcmp(&w->radius_branch[0],&branch,sizeof(branch))||
        w->calls[0]!=1||w->calls[1]||w->calls[2]!=1||w->calls[3]!=1||w->samples!=1||
        w->arguments[3]||w->radius_optional||memcmp(w->base[0],zero,16)||!p||p!=&w->sample[0]||p->source!=1||
@@ -91,7 +91,7 @@ static int wpr_input(wp_scope *s,wp_sample *p,unsigned mode) {
        (wp_control()&0xffc0)!=0x1f80||wp_x87()!=0x27f)return 0;
     if(p->slot>UINTPTR_MAX-0x188||(p->slot&15)!=8||p->slot<p->stack_limit||p->slot+0x188>p->stack_base)return 0;
     if(!wpr_read((void*)(p->slot+0x78),e->maximum[after],16)||!wpr_read((void*)(p->slot+0x178),e->scratch[after],16)||
-       !wpr_read(image+0x38edec0,&e->math[after][0],4)||!wpr_read(image+0x2f3f220,&e->math[after][1],4))return 0;
+       !wpr_read(X4P(0x38edec0),&e->math[after][0],4)||!wpr_read(X4P(0x2f3f220),&e->math[after][1],4))return 0;
     const unsigned char *maximum=e->maximum[after],*scratch=e->scratch[after],*minimum=p->minimum[numeric_after],*difference=p->difference[numeric_after];
     if(wp_d(maximum)!=5||wp_d(maximum+8)!=0x47435000||wp_d(scratch)||wp_q(scratch+8)||
        wp_d(minimum)||wp_q(minimum+8)||wp_d(difference)!=5||wp_d(difference+8)!=0x47435000||
@@ -178,7 +178,7 @@ static void wpr_finish(wp_scope *s,unsigned abnormal) {
                 memcmp(w->branch,w->branch+1,sizeof(wp_branch))||memcmp(w->radius_branch,w->radius_branch+1,sizeof(wp_branch)))e->errors|=WPR_POST;
             if(w){e->scoped_after=w->outer[1].q[18];memcpy(e->output,w->output,16);}
             unsigned math[2]={0};world_find_identity identity;
-            if(!wpr_read(image+0x38edec0,math,4)||!wpr_read(image+0x2f3f220,math+1,4)||memcmp(math,e->math[0],sizeof(math))||
+            if(!wpr_read(X4P(0x38edec0),math,4)||!wpr_read(X4P(0x2f3f220),math+1,4)||memcmp(math,e->math[0],sizeof(math))||
                !s->parent||!world_find_identity_stable(wpr_read,s->parent->before.context,s->parent->before.exec,&identity)||
                memcmp(&identity,&e->identity[0],sizeof(identity))||!wpr_dependency(NULL)||
                boot_phase!=2||stats.issued||!wpr_bound()||wp_rng_begin!=wpr_begin||wp_rng_sample!=wpr_sample||wp_rng_finish!=wpr_finish||world_find_extra_conflict!=wpr_conflict||

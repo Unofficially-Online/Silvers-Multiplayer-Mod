@@ -18,9 +18,9 @@ static const world_action_pin world_values_pin_list[]={
 static int world_values_pins(void) {
     if(!world_action_pins()) return 0;
     for(unsigned i=0;i<sizeof(world_values_pin_list)/sizeof(*world_values_pin_list);i++) {
-        const world_action_pin *p=&world_values_pin_list[i];if(!hash_ok(image+p->rva,p->size,p->sha)) return 0;
+        const world_action_pin *p=&world_values_pin_list[i];if(!hash_ok(X4P(p->rva),p->size,p->sha)) return 0;
     }
-    uintptr_t target=0;return read_local(image+0x2c0f3c8+0x18,&target,8)&&target==(uintptr_t)(image+0xb87a30);
+    uintptr_t target=0;return read_local(X4P(0x2c0f3c8)+0x18,&target,8)&&target==(uintptr_t)(X4P(0xb87a30));
 }
 static unsigned world_values_entry(unsigned index) {return index?WORLD_VALUES_CANDIDATE:WORLD_VALUES_ASSIGN;}
 typedef BOOL (WINAPI *world_values_protect_fn)(LPVOID,SIZE_T,DWORD,PDWORD);
@@ -30,7 +30,7 @@ static unsigned world_values_pending(unsigned flush) {
 }
 static void world_values_patch_failed(unsigned reason) {InterlockedOr(&world_values_patch_errors,(LONG)reason);InterlockedIncrement64(&world_values_patch_failures);InterlockedIncrement64(&world_values_failures);}
 static int world_values_repair_with(unsigned index,world_values_protect_fn protect,world_values_flush_fn flush) {
-    world_values_patch_state *state=&world_values_patch_states[index];unsigned char *entry=image+world_values_entry(index);DWORD ignored;
+    world_values_patch_state *state=&world_values_patch_states[index];unsigned char *entry=X4P(world_values_entry(index));DWORD ignored;
     if(state->protection_pending) {
         if(protect(entry,8,state->protection,&ignored)) state->protection_pending=0;else world_values_patch_failed(WV_PATCH_REPAIR_PROTECTION);
     }
@@ -43,7 +43,7 @@ static int world_values_repair(unsigned index) {return world_values_repair_with(
 static world_values_swap_result world_values_swap_with(unsigned index,uint64_t expected,uint64_t value,
                                                         world_values_protect_fn protect,world_values_flush_fn flush) {
     world_values_swap_result result={0};world_values_patch_state *state=&world_values_patch_states[index];
-    DWORD old,ignored;unsigned char *entry=image+world_values_entry(index);
+    DWORD old,ignored;unsigned char *entry=X4P(world_values_entry(index));
     if(!protect(entry,8,PAGE_EXECUTE_READWRITE,&old)) {world_values_patch_failed(WV_PATCH_OPEN);return result;}
     /* Preserve the original permission obligation across rollback/retries. A
      * failed prior restoration must not turn temporary RWX into our new target. */
@@ -77,9 +77,9 @@ static int world_values_prepare(void) {
     const unsigned char prefix[5]={0x48,0x89,0x5c,0x24,0x10};
     for(unsigned i=0;i<2;i++) {
         unsigned entry=world_values_entry(i),offset=3584+i*64;
-        intptr_t distance=(intptr_t)(thunk+offset+32)-(intptr_t)(image+entry+5);
+        intptr_t distance=(intptr_t)(thunk+offset+32)-(intptr_t)(X4P(entry)+5);
         if(distance<INT32_MIN||distance>INT32_MAX||!thunk_slot_ready(offset)||
-           !read_local(image+entry,&world_values_original[i],8)||memcmp(&world_values_original[i],prefix,5)) return 0;
+           !read_local(X4P(entry),&world_values_original[i],8)||memcmp(&world_values_original[i],prefix,5)) return 0;
         world_values_patched[i]=world_values_original[i];unsigned char *patch=(unsigned char*)&world_values_patched[i];
         patch[0]=0xe9;int32_t relative=(int32_t)distance;memcpy(patch+1,&relative,4);
     }
@@ -121,7 +121,7 @@ static int world_values_configure_using(int (*pins)(void),int (*prepare)(void),w
         ok=ok&&world_values_bound()&&world_values_enabled&&world_values_sites==3&&!world_values_failures&&!world_values_dropped&&
             world_action_started&&world_action_enabled&&!world_action_closing&&!world_action_failures&&!world_action_dropped&&
             world_action_unknown_callback==world_values_unknown_capture&&!world_values_patch_failures&&!world_values_pending(0)&&!world_values_pending(1);
-        for(unsigned i=0;ok&&i<2;i++) {uint64_t actual;ok=read_local(image+world_values_entry(i),&actual,8)&&actual==world_values_patched[i]&&thunk_slot_ready(3584+i*64);}
+        for(unsigned i=0;ok&&i<2;i++) {uint64_t actual;ok=read_local(X4P(world_values_entry(i)),&actual,8)&&actual==world_values_patched[i]&&thunk_slot_ready(3584+i*64);}
     } else {
         ok=ok&&boot_mode&&!boot_phase&&!stats.issued&&world_action_started&&world_action_enabled&&
             !world_action_closing&&pins()&&prepare();

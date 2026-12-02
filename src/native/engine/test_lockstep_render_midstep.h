@@ -121,21 +121,21 @@ static void test_rmid_presents(void) {
 /* The main loop's wait call on fake image memory: the displacement into our page and back, by CAS. */
 static void test_rmid_site(void) {
     test_rmid_reset_state();
-    unsigned char saved[16];memcpy(saved,image+((RMID_WAIT_SITE+2)&~15u),16);
-    int32_t d=rmid_disp_to(image+RMID_WAIT_IAT);image[RMID_WAIT_SITE]=0xff;image[RMID_WAIT_SITE+1]=0x15;memcpy(image+RMID_WAIT_SITE+2,&d,4);
+    unsigned char saved[16];memcpy(saved,X4P(((RMID_WAIT_SITE+2)&~15u)),16);
+    int32_t d=rmid_disp_to(X4P(RMID_WAIT_IAT));X4P(RMID_WAIT_SITE)[0]=0xff;X4P(RMID_WAIT_SITE+1)[0]=0x15;memcpy(X4P(RMID_WAIT_SITE)+2,&d,4);
     DWORD saved_main=main_thread;main_thread=GetCurrentThreadId();
     assert(rmid_site_state()==0);
     rmid_pins_checked=-1;assert(!rmid_install() && rmid_failed);test_rmid_reset_state();   /* pins first */
     rmid_pins_checked=1;rmid_armed=1;
     assert(rmid_install() && rmid_installed && rmid_site_state()==1 && rmid_active && *(void**)rmid_page==(void*)rmid_wait && rmid_check());
     assert(rmid_install());                                            /* once */
-    int32_t now;memcpy(&now,image+RMID_WAIT_SITE+2,4);assert(image+RMID_WAIT_SITE+6+now==rmid_page);
+    int32_t now;memcpy(&now,X4P(RMID_WAIT_SITE)+2,4);assert(X4P(RMID_WAIT_SITE)+6+now==rmid_page);
     rmid_restore();assert(!rmid_installed && rmid_restored && rmid_site_state()==0 && !rmid_active);
     /* A foreign displacement: the check fails, the restore leaves it. */
     assert(rmid_install());int32_t foreign=d+64;assert(rmid_site_swap(rmid_disp_to(rmid_page),foreign) && !rmid_check() && rmid_failed);
     rmid_restore();assert(rmid_site_state()==-1 && !rmid_restored);
-    memcpy(image+RMID_WAIT_SITE+2,&d,4);
-    memcpy(image+((RMID_WAIT_SITE+2)&~15u),saved,16);main_thread=saved_main;test_rmid_reset_state();
+    memcpy(X4P(RMID_WAIT_SITE)+2,&d,4);
+    memcpy(X4P(((RMID_WAIT_SITE+2)&~15u)),saved,16);main_thread=saved_main;test_rmid_reset_state();
 }
 static DWORD WINAPI test_rmid_main(void *arg) {
     HANDLE sem=(HANDLE)arg;main_thread=GetCurrentThreadId();InterlockedExchange(&test_rmid_main_ready,1);
@@ -148,18 +148,18 @@ static DWORD WINAPI test_rmid_main(void *arg) {
 }
 static void test_rmid_engine(HANDLE sem) {
     memset(test_rmid_frame,0,sizeof(test_rmid_frame));test_rmid_frame[RMID_FRAME_RENDER]=1;
-    *(unsigned char**)(image+RMID_FRAME)=test_rmid_frame;*(uint32_t*)(image+RMID_GFX_FLAGS)=0;*(void**)(image+RMID_MOVEWORKER)=test_rmid_frame;
-    *(void**)(image+RMID_STREAMLINE)=NULL;*(void**)(image+RMID_FRAMEGEN)=NULL;image[RMID_THROTTLE]=0;*(void**)(image+RMID_UNIVERSE)=NULL;
-    *(HANDLE*)(image+RMID_SEM_DONE)=sem;*(int32_t*)(image+RMID_LIST_INDEX)=0;*(void**)(image+RMID_VIDEO)=NULL;
+    *(unsigned char**)(X4P(RMID_FRAME))=test_rmid_frame;*(uint32_t*)(X4P(RMID_GFX_FLAGS))=0;*(void**)(X4P(RMID_MOVEWORKER))=test_rmid_frame;
+    *(void**)(X4P(RMID_STREAMLINE))=NULL;*(void**)(X4P(RMID_FRAMEGEN))=NULL;X4P(RMID_THROTTLE)[0]=0;*(void**)(X4P(RMID_UNIVERSE))=NULL;
+    *(HANDLE*)(X4P(RMID_SEM_DONE))=sem;*(int32_t*)(X4P(RMID_LIST_INDEX))=0;*(void**)(X4P(RMID_VIDEO))=NULL;
     memset(test_rmid_table,0,sizeof(test_rmid_table));test_rmid_vtable[1]=(void*)test_rmid_slot10;test_rmid_object[0]=test_rmid_vtable;
-    test_rmid_table[RF_RENDER_SLOT]=test_rmid_object;*(void***)(image+TABLE_RVA)=test_rmid_table;
-    memset(image+RMID_SCRATCH,0x5a,RMID_SCRATCH_BYTES);
+    test_rmid_table[RF_RENDER_SLOT]=test_rmid_object;*(void***)(X4P(TABLE_RVA))=test_rmid_table;
+    memset(X4P(RMID_SCRATCH),0x5a,RMID_SCRATCH_BYTES);
     rmid_fn.flush=test_rmid_flush;rmid_fn.reset=test_rmid_reset;rmid_fn.destroy=test_rmid_destroy;rmid_fn.prepass=test_rmid_destroy;
     rmid_fn.begin=test_rmid_begin;rmid_fn.draw=test_rmid_draw;rmid_fn.present=test_rmid_present_fn;
 }
 static void test_rmid_engine_done(void) {
-    *(void**)(image+RMID_FRAME)=NULL;*(void**)(image+RMID_MOVEWORKER)=NULL;*(HANDLE*)(image+RMID_SEM_DONE)=NULL;*(void**)(image+TABLE_RVA)=NULL;
-    *(int32_t*)(image+RMID_LIST_INDEX)=0;memset(image+RMID_SCRATCH,0,RMID_SCRATCH_BYTES);memset(&rmid_fn,0,sizeof(rmid_fn));
+    *(void**)(X4P(RMID_FRAME))=NULL;*(void**)(X4P(RMID_MOVEWORKER))=NULL;*(HANDLE*)(X4P(RMID_SEM_DONE))=NULL;*(void**)(X4P(TABLE_RVA))=NULL;
+    *(int32_t*)(X4P(RMID_LIST_INDEX))=0;memset(X4P(RMID_SCRATCH),0,RMID_SCRATCH_BYTES);memset(&rmid_fn,0,sizeof(rmid_fn));
 }
 /* The handshake with two threads: parked main thread, the frame drawn, the flip, the draw at its due time. */
 static void test_rmid_handshake(void) {
@@ -176,9 +176,9 @@ static void test_rmid_handshake(void) {
     rmid_after_join();assert(rmid_steps==1 && !strcmp(rmid_skip,"once"));   /* one per step */
     /* Render-only frames not ready / a pending graphics change / Streamline: skipped. */
     stats.issued=42;InterlockedExchange(&rf_ready_flag,0);rmid_after_join();assert(rmid_skip_ready==1);InterlockedExchange(&rf_ready_flag,1);
-    stats.issued=43;*(uint32_t*)(image+RMID_GFX_FLAGS)=RMID_GFX_PENDING;rmid_after_join();assert(rmid_skip_gfx==1);*(uint32_t*)(image+RMID_GFX_FLAGS)=0;
+    stats.issued=43;*(uint32_t*)(X4P(RMID_GFX_FLAGS))=RMID_GFX_PENDING;rmid_after_join();assert(rmid_skip_gfx==1);*(uint32_t*)(X4P(RMID_GFX_FLAGS))=0;
     static unsigned char helper[0x40],inner[8]={1,0,0,1,1};*(unsigned char**)(helper+0x30)=inner;   /* Reflex / DLSS-G paths */
-    stats.issued=44;*(void**)(image+RMID_STREAMLINE)=helper;rmid_after_join();assert(rmid_skip_streamline==1);*(void**)(image+RMID_STREAMLINE)=NULL;
+    stats.issued=44;*(void**)(X4P(RMID_STREAMLINE))=helper;rmid_after_join();assert(rmid_skip_streamline==1);*(void**)(X4P(RMID_STREAMLINE))=NULL;
     /* Adaptive: a stall step (45 ms of its own work, over 1.25 x the 33.3 ms tick), or the last second's steps at 28.2 per second. */
     InterlockedExchange64(&rmid_busy_us,45000);InterlockedExchange64(&rmid_busy_mean_us,30000);rmid_estimate=rf_freq()*24/10000;
     stats.issued=144;rmid_step_start=rf_qpc();rmid_after_join();
@@ -196,8 +196,8 @@ static void test_rmid_handshake(void) {
     rmid_after_join();
     assert(test_rmid_slot10_calls==1 && test_rmid_issued_seen==45 && test_rmid_open_seen==1 && test_rmid_rf_seen==1 && stats.issued==46);
     assert(!rmid_open && !rf_frame_open && rmid_frames==1 && rmid_flips==1 && test_rmid_flushes==1 && test_rmid_resets==1 && test_rmid_destroys==0);
-    assert(test_rmid_reset_arg==image+RMID_LISTS && *(int32_t*)(image+RMID_LIST_INDEX)==1 && !*(uint32_t*)(test_rmid_frame+RMID_FRAME_FLAG));
-    for(unsigned i=0;i<RMID_SCRATCH_BYTES;i++) assert(!image[RMID_SCRATCH+i]);
+    assert(test_rmid_reset_arg==X4P(RMID_LISTS) && *(int32_t*)(X4P(RMID_LIST_INDEX))==1 && !*(uint32_t*)(test_rmid_frame+RMID_FRAME_FLAG));
+    for(unsigned i=0;i<RMID_SCRATCH_BYTES;i++) assert(!X4P(RMID_SCRATCH+i)[0]);
     assert(fabs(rmid_s-0.5)<0.05 && rmid_mw_us>0 && !strcmp(rmid_stage,"running"));
     /* The step ends before the draw is due: the draw first, at its due time, then g_semSimDone to the main loop. */
     assert(ReleaseSemaphore(sem,1,NULL));
@@ -225,8 +225,8 @@ static int test_rmid_new_token(void *at,const void *index) {
 }
 static void test_rmid_streamline(void) {
     static __declspec(align(16)) unsigned char helper[0x40],state[0x1100];
-    memset(state,0,sizeof(state));*(unsigned char**)(helper+0x30)=state;*(void**)(image+RMID_STREAMLINE)=helper;
-    *(void**)(image+RMID_FRAMEGEN)=NULL;*(void**)(image+RMID_SL_NEW_TOKEN)=(void*)test_rmid_new_token;
+    memset(state,0,sizeof(state));*(unsigned char**)(helper+0x30)=state;*(void**)(X4P(RMID_STREAMLINE))=helper;
+    *(void**)(X4P(RMID_FRAMEGEN))=NULL;*(void**)(X4P(RMID_SL_NEW_TOKEN))=(void*)test_rmid_new_token;
     test_rmid_token_vtable[0]=(void*)test_rmid_token_first;test_rmid_token_object[0]=test_rmid_token_vtable;
     test_rmid_token_calls=test_rmid_token_virtual=0;rmid_tokens=rmid_token_errors=0;
     rmid_frame_token();assert(!test_rmid_token_calls && !rmid_tokens);                    /* off: nothing */
@@ -236,8 +236,8 @@ static void test_rmid_streamline(void) {
     state[3]=1;assert(!rmid_streamline_on());state[4]=1;assert(rmid_streamline_on());
     char out[2048];assert(rmid_status(out,sizeof(out)) && strstr(out,"sl=1110 tokens=2 token_errors=1"));
     state[0]=state[3]=state[4]=0;assert(!rmid_streamline_on());
-    static unsigned char fg[0x25e720];fg[RMID_FRAMEGEN_ON]=1;*(void**)(image+RMID_FRAMEGEN)=fg;assert(rmid_streamline_on());
-    *(void**)(image+RMID_FRAMEGEN)=NULL;*(void**)(image+RMID_STREAMLINE)=NULL;*(void**)(image+RMID_SL_NEW_TOKEN)=NULL;
+    static unsigned char fg[0x25e720];fg[RMID_FRAMEGEN_ON]=1;*(void**)(X4P(RMID_FRAMEGEN))=fg;assert(rmid_streamline_on());
+    *(void**)(X4P(RMID_FRAMEGEN))=NULL;*(void**)(X4P(RMID_STREAMLINE))=NULL;*(void**)(X4P(RMID_SL_NEW_TOKEN))=NULL;
     memset(rmid_sl_bytes,0,sizeof(rmid_sl_bytes));rmid_tokens=rmid_token_errors=0;
 }
 static void test_render_midstep(void) {
@@ -250,32 +250,32 @@ static void test_render_midstep_native_image(const char *path) {
     image=test_pmath_map(path);rmid_pins_checked=0;assert(rmid_pins());
     int32_t d;
     /* The main loop: frameInFlight, g_semSimDone, the 16 ms wait through the import slot, the timeout test. */
-    memcpy(&d,image+0x12ae882,4);assert(0x12ae887u+(uint32_t)d==0x31c20ccu);
-    memcpy(&d,image+0x12ae891,4);assert(0x12ae895u+(uint32_t)d==RMID_SEM_DONE && *(uint32_t*)(image+0x12ae88a)==16);
-    assert(image[RMID_WAIT_SITE]==0xff && image[RMID_WAIT_SITE+1]==0x15);memcpy(&d,image+RMID_WAIT_SITE+2,4);assert(RMID_WAIT_SITE+6u+(uint32_t)d==RMID_WAIT_IAT);
-    assert(*(uint32_t*)(image+0x12ae8a9)==0x102);
+    memcpy(&d,X4P(0x12ae882),4);assert(X4REL(0x12ae887u,d)==0x31c20ccu);
+    memcpy(&d,X4P(0x12ae891),4);assert(X4REL(0x12ae895u,d)==RMID_SEM_DONE && *(uint32_t*)(X4P(0x12ae88a))==16);
+    assert(X4P(RMID_WAIT_SITE)[0]==0xff && X4P(RMID_WAIT_SITE+1)[0]==0x15);memcpy(&d,X4P(RMID_WAIT_SITE)+2,4);assert(X4REL(RMID_WAIT_SITE+6u,d)==RMID_WAIT_IAT);
+    assert(*(uint32_t*)(X4P(0x12ae8a9))==0x102);
     /* FrameTick's part 3 and part 6, the calls the module replays and their data. */
     static const struct {unsigned at,target;} calls[]={{0xfa33b3u,RMID_FLUSH},{0xfa33d0u,RMID_RESET},{0xfa33eau,RMID_DESTROY},{0xfa344fu,RMID_BEGIN},
         {0xfa3459u,RMID_DRAW},{0xfa3467u,RMID_PRESENT},{0xef4673u,RMID_PREPASS}};
-    for(unsigned i=0;i<sizeof(calls)/sizeof(*calls);i++) {assert(image[calls[i].at]==0xe8);memcpy(&d,image+calls[i].at+1,4);assert(calls[i].at+5u+(uint32_t)d==calls[i].target);}
-    memcpy(&d,image+0xfa3393,4);assert(0xfa3397u+(uint32_t)d==RMID_FRAME && *(uint32_t*)(image+0xfa339a)==RMID_FRAME_FLAG);
-    assert(*(uint32_t*)(image+0xfa33a0)==RMID_FRAME_RENDER && *(uint32_t*)(image+0xfa33ad)==RMID_GFX_PENDING);
-    memcpy(&d,image+0xfa33a9,4);assert(0xfa33b1u+(uint32_t)d==RMID_GFX_FLAGS);
-    memcpy(&d,image+0xfa33bb,4);assert(0xfa33bfu+(uint32_t)d==RMID_LIST_INDEX && *(uint32_t*)(image+0xfa33c2)==RMID_LISTS_STRIDE);
-    memcpy(&d,image+0xfa33c9,4);assert(0xfa33cdu+(uint32_t)d==RMID_LISTS);
-    memcpy(&d,image+0xfa33df,4);assert(0xfa33e3u+(uint32_t)d==RMID_VIDEO && *(uint32_t*)(image+0xfa33e6)==RMID_VIDEO_QUEUE);
-    memcpy(&d,image+0xfa343f,4);assert(0xfa3444u+(uint32_t)d==RMID_MOVEWORKER);
+    for(unsigned i=0;i<sizeof(calls)/sizeof(*calls);i++) {assert(X4P(calls[i].at)[0]==0xe8);memcpy(&d,X4P(calls[i].at)+1,4);assert(X4REL(calls[i].at+5u,d)==calls[i].target);}
+    memcpy(&d,X4P(0xfa3393),4);assert(X4REL(0xfa3397u,d)==RMID_FRAME && *(uint32_t*)(X4P(0xfa339a))==RMID_FRAME_FLAG);
+    assert(*(uint32_t*)(X4P(0xfa33a0))==RMID_FRAME_RENDER && *(uint32_t*)(X4P(0xfa33ad))==RMID_GFX_PENDING);
+    memcpy(&d,X4P(0xfa33a9),4);assert(X4REL(0xfa33b1u,d)==RMID_GFX_FLAGS);
+    memcpy(&d,X4P(0xfa33bb),4);assert(X4REL(0xfa33bfu,d)==RMID_LIST_INDEX && *(uint32_t*)(X4P(0xfa33c2))==RMID_LISTS_STRIDE);
+    memcpy(&d,X4P(0xfa33c9),4);assert(X4REL(0xfa33cdu,d)==RMID_LISTS);
+    memcpy(&d,X4P(0xfa33df),4);assert(X4REL(0xfa33e3u,d)==RMID_VIDEO && *(uint32_t*)(X4P(0xfa33e6))==RMID_VIDEO_QUEUE);
+    memcpy(&d,X4P(0xfa343f),4);assert(X4REL(0xfa3444u,d)==RMID_MOVEWORKER);
     /* The MoveWorker frame after its pathing kick: the game time sync, the scratch, the cameras. */
-    memcpy(&d,image+0xef461b,4);assert(0xef461fu+(uint32_t)d==0x14b8e20u);
-    memcpy(&d,image+0xef4625,4);assert(0xef4629u+(uint32_t)d==RMID_SCRATCH);
-    memcpy(&d,image+0xef4648,4);assert(0xef464cu+(uint32_t)d==RMID_UNIVERSE);
-    assert(*(uint32_t*)(image+0xef4654)==RMID_CAMERAS && *(uint32_t*)(image+0xef465b)==RMID_CAMERA_COUNT && image[0xef4662]==0x58);
+    memcpy(&d,X4P(0xef461b),4);assert(X4REL(0xef461fu,d)==0x14b8e20u);
+    memcpy(&d,X4P(0xef4625),4);assert(X4REL(0xef4629u,d)==RMID_SCRATCH);
+    memcpy(&d,X4P(0xef4648),4);assert(X4REL(0xef464cu,d)==RMID_UNIVERSE);
+    assert(*(uint32_t*)(X4P(0xef4654))==RMID_CAMERAS && *(uint32_t*)(X4P(0xef465b))==RMID_CAMERA_COUNT && X4P(0xef4662)[0]==0x58);
     /* FrameTick's start: Streamline's state, the new token at +0x38, the frame byte, then the Reflex / DLSS-G test (4, 3). */
-    memcpy(&d,image+0xfa2d9e,4);assert(0xfa2da2u+(uint32_t)d==RMID_STREAMLINE && image[0xfa2da5]==0x30);
-    assert(image[0xfa2dae]==RMID_SL_TOKEN);memcpy(&d,image+0xfa2db3,4);assert(0xfa2db7u+(uint32_t)d==RMID_SL_NEW_TOKEN);
-    assert(*(uint32_t*)(image+0xfa2de4)==RMID_SL_FRAME && image[0xfa2de8]==1);
-    assert(image[0xfa2dfb]==4 && image[0xfa2e01]==3);
-    image[0x12ae896]^=1;rmid_pins_checked=0;assert(!rmid_pins());image[0x12ae896]^=1;
+    memcpy(&d,X4P(0xfa2d9e),4);assert(X4REL(0xfa2da2u,d)==RMID_STREAMLINE && X4P(0xfa2da5)[0]==0x30);
+    assert(X4P(0xfa2dae)[0]==RMID_SL_TOKEN);memcpy(&d,X4P(0xfa2db3),4);assert(X4REL(0xfa2db7u,d)==RMID_SL_NEW_TOKEN);
+    assert(*(uint32_t*)(X4P(0xfa2de4))==RMID_SL_FRAME && X4P(0xfa2de8)[0]==1);
+    assert(X4P(0xfa2dfb)[0]==4 && X4P(0xfa2e01)[0]==3);
+    X4P(0x12ae896)[0]^=1;rmid_pins_checked=0;assert(!rmid_pins());X4P(0x12ae896)[0]^=1;
     assert(VirtualFree(image,0,MEM_RELEASE));image=prior;rmid_pins_checked=saved;
     puts("render midstep on X4.exe: the main loop's wait, FrameTick's flip and draw calls, the MoveWorker's camera pre-pass pinned");
 }

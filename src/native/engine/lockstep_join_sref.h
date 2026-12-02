@@ -44,7 +44,7 @@ static uint64_t join_sref_read[2],join_sref_set[2],join_sref_apart,join_sref_sho
 static int32_t join_sref_original[4],join_sref_patched[4];static unsigned char join_sref_taken[4];
 static void *(*join_sref_test[4])(void *,void *,void *);   /* tests replace the engine's four functions */
 static void *join_sref_call(unsigned i,void *a,void *b,void *c) {
-    return join_sref_test[i]?join_sref_test[i](a,b,c):((join_sref_fn)(void *)(image+join_sref_entry[i]))(a,b,c);
+    return join_sref_test[i]?join_sref_test[i](a,b,c):((join_sref_fn)(void *)(X4P(join_sref_entry[i])))(a,b,c);
 }
 static unsigned join_sref_bytes(unsigned kind) {return kind==JOIN_SREF_ROT?48u:16u;}
 /* The saver: one value a <ref> writer is given. */
@@ -82,7 +82,7 @@ static void join_sref_take(unsigned kind,void *out) {
 }
 static __attribute__((noinline)) void *join_sref_hook(void *a,void *b,void *c) {
     const uintptr_t ret=(uintptr_t)__builtin_return_address(0);unsigned i=0;
-    while(i<4u && ret!=(uintptr_t)image+join_sref_site[i]+5u) ++i;
+    while(i<4u && ret!=(uintptr_t)X4P(join_sref_site[i])+5u) ++i;
     if(i>=4u) return NULL;   /* no other call reaches the slot */
     if(i<2u) {join_sref_note(i?JOIN_SREF_POS:JOIN_SREF_ROT,a);return join_sref_call(i,a,b,c);}
     void *result=join_sref_call(i,a,b,c);
@@ -109,7 +109,7 @@ static const uint32_t join_sref_pin_size[4]={0x1dau,0xd2u,0x22bu,0x74u};
 static int join_sref_install(unsigned side) {
     if(!thunk || !thunk_slot_ready(JOIN_SREF_THUNK)) return 0;
     for(unsigned i=2u*side;i<2u*side+2u;i++) {
-        if(!hash_ok(image+join_sref_entry[i],join_sref_pin_size[i],join_sref_pin[i])) return 0;
+        if(!hash_ok(X4P(join_sref_entry[i]),join_sref_pin_size[i],join_sref_pin[i])) return 0;
         if(!join_precise_take(&join_sref_site[i],1u,join_sref_entry[i],JOIN_SREF_THUNK,&join_sref_original[i],&join_sref_patched[i],&join_sref_taken[i],0)) {
             join_precise_give(&join_sref_site[2u*side],2u,&join_sref_original[2u*side],&join_sref_patched[2u*side],&join_sref_taken[2u*side]);
             return 0;

@@ -28,7 +28,7 @@ static void test_rr_reset(int mode) {
 static void test_render_rng_camera(void) {
     static unsigned char universe[0x400],camera[0x900],other[0x900];
     uint64_t saved_issued=stats.issued;DWORD saved_ui=ui_thread;uint32_t mode=0;float fov=1.25f,value;
-    *(unsigned char**)(image+CAMERA_UNIVERSE)=universe;*(unsigned char**)(universe+CAMERA_PLAYER)=camera;
+    *(unsigned char**)(X4P(CAMERA_UNIVERSE))=universe;*(unsigned char**)(universe+CAMERA_PLAYER)=camera;
     memcpy(camera+CAMERA_FOV,&fov,4);memcpy(camera+CAMERA_MODE,&mode,4);
     stats.active=0;assert(!camera_perturb_apply(1) && !strcmp(camera_perturb_stage,"guard"));
     stats.active=1;ui_thread=GetCurrentThreadId();camera_perturb_verified=0;
@@ -58,7 +58,7 @@ static void test_render_rng_camera(void) {
     int n=camera_perturb_status(status,sizeof(status));assert(n>0 && n<(int)sizeof(status));
     camera_perturb_verified=camera_perturb_saved=camera_perturb_restored=0;camera_perturb_camera=NULL;
     camera_perturb_original=camera_perturb_written=0;camera_perturb_tick=camera_perturb_calls=camera_perturb_skipped=camera_perturb_failures=0;
-    camera_perturb_stage="idle";*(unsigned char**)(image+CAMERA_UNIVERSE)=NULL;stats.active=0;stats.issued=saved_issued;ui_thread=saved_ui;
+    camera_perturb_stage="idle";*(unsigned char**)(X4P(CAMERA_UNIVERSE))=NULL;stats.active=0;stats.issued=saved_issued;ui_thread=saved_ui;
     printf("camera FOV perturbation apply/skip/fail-closed/restore tests PASS\n");
 }
 static void test_render_rng(void) {
@@ -96,35 +96,35 @@ static void test_render_rng(void) {
     render_rng_execute(test_rr_original,&test_rr_calls,&word,&test_rr_inserts);
     assert(word==test_rr_steps(77,9) && render_rng_state==render && render_rng_exit==word && render_rng_entry==77 && render_rng_frame_steps==9);
     /* Entry install/restore by CAS; a foreign value is never overwritten. */
-    void *original=image+RENDER_RNG_MOVE,*client=image+RENDER_RNG_CLIENT,*camera=image+RENDER_RNG_CAMERA,*foreign=(void*)test_rr_original;
-    memcpy(image+RENDER_RNG_ENTRY,&original,8);memcpy(image+RENDER_RNG_CLIENT_ENTRY,&client,8);memcpy(image+RENDER_RNG_CAMERA_ENTRY,&camera,8);
+    void *original=X4P(RENDER_RNG_MOVE),*client=X4P(RENDER_RNG_CLIENT),*camera=X4P(RENDER_RNG_CAMERA),*foreign=(void*)test_rr_original;
+    memcpy(X4P(RENDER_RNG_ENTRY),&original,8);memcpy(X4P(RENDER_RNG_CLIENT_ENTRY),&client,8);memcpy(X4P(RENDER_RNG_CAMERA_ENTRY),&camera,8);
     assert(!render_rng_foreign_patch());
     assert(render_rng_swap(original,(void*)render_rng_move) && !render_rng_swap(original,NULL));
     render_rng_installed=1;InterlockedExchange(&render_rng_active,1);assert(render_rng_check());
-    memcpy(image+RENDER_RNG_CAMERA_ENTRY,&foreign,8); /* framediet's camera site */
+    memcpy(X4P(RENDER_RNG_CAMERA_ENTRY),&foreign,8); /* framediet's camera site */
     assert(!render_rng_check() && !strcmp(render_rng_stage,"foreign_patch") && render_rng_failures==1);
-    memcpy(image+RENDER_RNG_CAMERA_ENTRY,&camera,8);assert(!render_rng_check()); /* a counted failure stays */
-    render_rng_failures=0;memcpy(image+RENDER_RNG_CLIENT_ENTRY,&foreign,8);assert(!render_rng_check());
-    memcpy(image+RENDER_RNG_CLIENT_ENTRY,&client,8);render_rng_failures=0;
-    memcpy(image+RENDER_RNG_ENTRY,&foreign,8);assert(!render_rng_check() && !strcmp(render_rng_stage,"entry_changed"));
+    memcpy(X4P(RENDER_RNG_CAMERA_ENTRY),&camera,8);assert(!render_rng_check()); /* a counted failure stays */
+    render_rng_failures=0;memcpy(X4P(RENDER_RNG_CLIENT_ENTRY),&foreign,8);assert(!render_rng_check());
+    memcpy(X4P(RENDER_RNG_CLIENT_ENTRY),&client,8);render_rng_failures=0;
+    memcpy(X4P(RENDER_RNG_ENTRY),&foreign,8);assert(!render_rng_check() && !strcmp(render_rng_stage,"entry_changed"));
     render_rng_restore();
-    assert(!render_rng_active && render_rng_installed && !render_rng_restored && *(void**)(image+RENDER_RNG_ENTRY)==foreign);
-    void *wrapper=(void*)render_rng_move;memcpy(image+RENDER_RNG_ENTRY,&wrapper,8);render_rng_restore();
-    assert(render_rng_restored && !render_rng_installed && *(void**)(image+RENDER_RNG_ENTRY)==original);
+    assert(!render_rng_active && render_rng_installed && !render_rng_restored && *(void**)(X4P(RENDER_RNG_ENTRY))==foreign);
+    void *wrapper=(void*)render_rng_move;memcpy(X4P(RENDER_RNG_ENTRY),&wrapper,8);render_rng_restore();
+    assert(render_rng_restored && !render_rng_installed && *(void**)(X4P(RENDER_RNG_ENTRY))==original);
     /* finish() (any stop reason, 90 included) restores the entry; a foreign entry holds stats.restored at 0. */
-    memcpy(image+RENDER_RNG_ENTRY,&wrapper,8);render_rng_installed=1;render_rng_active=1;render_rng_restored=0;
+    memcpy(X4P(RENDER_RNG_ENTRY),&wrapper,8);render_rng_installed=1;render_rng_active=1;render_rng_restored=0;
     uint32_t saved_reason=stats.reason;stats.active=1;stats.restored=1;finish(90);
     assert(stats.reason==90 && !stats.active && stats.restored==1 && !render_rng_active && !render_rng_installed && render_rng_restored &&
-           *(void**)(image+RENDER_RNG_ENTRY)==original);
-    memcpy(image+RENDER_RNG_ENTRY,&foreign,8);render_rng_installed=1;render_rng_active=1;render_rng_restored=0;
+           *(void**)(X4P(RENDER_RNG_ENTRY))==original);
+    memcpy(X4P(RENDER_RNG_ENTRY),&foreign,8);render_rng_installed=1;render_rng_active=1;render_rng_restored=0;
     stats.active=1;stats.restored=1;finish(90);
-    assert(!stats.restored && render_rng_installed && !render_rng_restored && *(void**)(image+RENDER_RNG_ENTRY)==foreign);
-    render_rng_installed=0;render_rng_restored=1;memcpy(image+RENDER_RNG_ENTRY,&original,8);stats.reason=saved_reason;stats.restored=0;
+    assert(!stats.restored && render_rng_installed && !render_rng_restored && *(void**)(X4P(RENDER_RNG_ENTRY))==foreign);
+    render_rng_installed=0;render_rng_restored=1;memcpy(X4P(RENDER_RNG_ENTRY),&original,8);stats.reason=saved_reason;stats.restored=0;
     /* Arming refuses without an active gate, off the UI thread, for unknown modes and on unpinned bytes. */
     assert(!render_rng_arm(RENDER_RNG_SPLIT));
     stats.active=1;ui_thread=GetCurrentThreadId();stats.issued=0;
     assert(!render_rng_arm(RENDER_RNG_OFF) && !render_rng_arm(3) && !render_rng_arm(RENDER_RNG_SPLIT) && !render_rng_installed);
-    assert(*(void**)(image+RENDER_RNG_ENTRY)==original);stats.active=0;
+    assert(*(void**)(X4P(RENDER_RNG_ENTRY))==original);stats.active=0;
     char status[640];int n=render_rng_status(status,sizeof(status));
     assert(n>0 && strstr(status,"mode=observe armed=0 installed=0 frame=6 calls=") && strstr(status," restored=1 stage=entry_changed failures=1"));
     render_rng_frame=render_rng_calls=render_rng_frame_calls=render_rng_steps=render_rng_frame_steps=render_rng_unknown=UINT64_MAX-1;
@@ -134,7 +134,7 @@ static void test_render_rng(void) {
     assert(n+strlen("[X4LAN] NATIVE_GATE RENDER_RNG_SPLIT tick=18446744073709551615 \n")<2048);
     test_rr_reset(RENDER_RNG_OFF);render_rng_active=0;render_rng_installed=render_rng_restored=0;render_rng_stage="idle";
     render_rng_entry=render_rng_exit=render_rng_state=0;render_rng_frame_calls=render_rng_frame_steps=render_rng_frame_ids=0;
-    memset(image+RENDER_RNG_ENTRY,0,8);memset(image+RENDER_RNG_CLIENT_ENTRY,0,8);memset(image+RENDER_RNG_CAMERA_ENTRY,0,8);
+    memset(X4P(RENDER_RNG_ENTRY),0,8);memset(X4P(RENDER_RNG_CLIENT_ENTRY),0,8);memset(X4P(RENDER_RNG_CAMERA_ENTRY),0,8);
     stats.issued=saved_issued;ui_thread=saved_ui;
     printf("render RNG split step model/swap/exception/observe/CAS/foreign-patch/status tests PASS\n");
     test_render_rng_camera();
@@ -149,33 +149,33 @@ static void test_render_rng_native_image(const char *path) {
         assert(section.VirtualAddress<=nt.OptionalHeader.SizeOfImage && section.SizeOfRawData<=nt.OptionalHeader.SizeOfImage-section.VirtualAddress);
         if(section.SizeOfRawData) {
             assert(!fseek(file,section.PointerToRawData,SEEK_SET));
-            assert(fread(image+section.VirtualAddress,1,section.SizeOfRawData,file)==section.SizeOfRawData);
+            assert(fread((image+section.VirtualAddress),1,section.SizeOfRawData,file)==section.SizeOfRawData);
         }
         assert(!fseek(file,next,SEEK_SET));
     }
     fclose(file);
     assert(render_rng_pins());
     const unsigned tamper[]={RENDER_RNG_MOVE+0x69,RENDER_RNG_CLIENT+0x40,RENDER_RNG_CAMERA+0x1f,0x14ddcd0,0xcc64f,0xef46b3};
-    for(unsigned i=0;i<sizeof(tamper)/sizeof(*tamper);i++) {image[tamper[i]]^=1;assert(!render_rng_pins());image[tamper[i]]^=1;}
+    for(unsigned i=0;i<sizeof(tamper)/sizeof(*tamper);i++) {X4P(tamper[i])[0]^=1;assert(!render_rng_pins());X4P(tamper[i])[0]^=1;}
     /* Unrelocated entries hold the preferred-base addresses of the pinned functions. */
-    assert(*(uint64_t*)(image+RENDER_RNG_ENTRY)==0x140000000ULL+RENDER_RNG_MOVE);
-    assert(*(uint64_t*)(image+RENDER_RNG_CLIENT_ENTRY)==0x140000000ULL+RENDER_RNG_CLIENT);
-    assert(*(uint64_t*)(image+RENDER_RNG_CAMERA_ENTRY)==0x140000000ULL+RENDER_RNG_CAMERA);
+    assert(*(uint64_t*)(X4P(RENDER_RNG_ENTRY))==0x140000000ULL+x4_rva(RENDER_RNG_MOVE));
+    assert(*(uint64_t*)(X4P(RENDER_RNG_CLIENT_ENTRY))==0x140000000ULL+x4_rva(RENDER_RNG_CLIENT));
+    assert(*(uint64_t*)(X4P(RENDER_RNG_CAMERA_ENTRY))==0x140000000ULL+x4_rva(RENDER_RNG_CAMERA));
     /* FloatState's constants and rotation are the step model's. */
     static const unsigned char step_bytes[]={0x48,0xba,0x2d,0x7f,0x95,0x4c,0x2d,0xf4,0x51,0x58,0x48,0x0f,0xaf,0xc2,
         0x48,0xba,0x4f,0x81,0x67,0xf7,0x7e,0x7b,0x05,0x14,0x48,0x03,0xc2,0x48,0xc1,0xc8,0x1e,0x48,0x89,0x01};
-    assert(!memcmp(image+0x14ddcce,step_bytes,sizeof(step_bytes)));
+    assert(!memcmp(X4P(0x14ddcce),step_bytes,sizeof(step_bytes)));
     /* GameRender::Move walks the four render banks at VbiTable+0x110. */
-    int32_t rel;memcpy(&rel,image+0x121c202,4);assert(0x121c206+rel==TABLE_RVA);
-    assert(!memcmp(image+0x121c20b,"\x48\x81\xc3\x10\x01\x00\x00\xbf\x04\x00\x00\x00",12));
+    int32_t rel;memcpy(&rel,X4P(0x121c202),4);assert(X4REL(0x121c206,rel)==TABLE_RVA);
+    assert(!memcmp(X4P(0x121c20b),"\x48\x81\xc3\x10\x01\x00\x00\xbf\x04\x00\x00\x00",12));
     /* The pathing kick (path_release's call) precedes the VBI dispatch in MoveWorker::Run. */
-    assert(!memcmp(image+0xef4614,"\xff\x15",2) && !memcmp(image+0xef4681,"\x48\x8b\x3d",3));
-    memcpy(&rel,image+0xef4684,4);assert(0xef4688+rel==TABLE_RVA);
+    assert(!memcmp(X4P(0xef4614),"\xff\x15",2) && !memcmp(X4P(0xef4681),"\x48\x8b\x3d",3));
+    memcpy(&rel,X4P(0xef4684),4);assert(X4REL(0xef4688,rel)==TABLE_RVA);
     camera_perturb_verified=0;assert(camera_perturb_pins());
-    memcpy(&rel,image+0x2a8518,4);assert(0x2a851c+rel==CAMERA_UNIVERSE);
-    assert(!memcmp(image+0x2a852c,"\x48\x8b\x9b\xd0\x03\x00\x00",7) && !memcmp(image+0x2a855f,"\x8b\x83\x68\x08\x00\x00",6) &&
-           !memcmp(image+0x2a85a4,"\xf3\x0f\x11\x8b\x5c\x08\x00\x00",8));
-    image[0x2a85a8]^=1;camera_perturb_verified=0;assert(!camera_perturb_pins());image[0x2a85a8]^=1;camera_perturb_verified=0;
+    memcpy(&rel,X4P(0x2a8518),4);assert(X4REL(0x2a851c,rel)==CAMERA_UNIVERSE);
+    assert(!memcmp(X4P(0x2a852c),"\x48\x8b\x9b\xd0\x03\x00\x00",7) && !memcmp(X4P(0x2a855f),"\x8b\x83\x68\x08\x00\x00",6) &&
+           !memcmp(X4P(0x2a85a4),"\xf3\x0f\x11\x8b\x5c\x08\x00\x00",8));
+    X4P(0x2a85a8)[0]^=1;camera_perturb_verified=0;assert(!camera_perturb_pins());X4P(0x2a85a8)[0]^=1;camera_perturb_verified=0;
     assert(VirtualFree(image,0,MEM_RELEASE));image=prior;
     puts("render RNG split and camera perturbation native pins, entries, step constants and tamper refusals verified");
 }

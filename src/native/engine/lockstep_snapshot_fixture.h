@@ -78,8 +78,8 @@ static const char *snapshot_object_check="-";
 /* The macro's name (std::string at +0x20, length +0x30, capacity +0x38) is the fixture's ship macro. */
 static int snapshot_macro_is(unsigned char *macro,const char *expected) {
     void *vtable,*getter;uint64_t length,capacity;unsigned char *name=macro+0x20;char text[64];
-    if(!macro || !read_local(macro,&vtable,8) || vtable!=image+0x2ba5430 ||
-       !read_local((unsigned char*)vtable+18*8,&getter,8) || getter!=image+0xefb10 ||
+    if(!macro || !read_local(macro,&vtable,8) || vtable!=X4P(0x2ba5430) ||
+       !read_local((unsigned char*)vtable+18*8,&getter,8) || getter!=X4P(0xefb10) ||
        !read_local(macro+0x30,&length,8) || length!=strlen(expected) || length>=sizeof(text) ||
        !read_local(macro+0x38,&capacity,8) || capacity<length) return 0;
     if(capacity>=16 && (!read_local(name,&name,8) || !name)) return 0;
@@ -94,7 +94,7 @@ static int snapshot_object_actor(unsigned index,snapshot_find_fn find,void *map)
     else if(a->imports!=1 || !a->runtime || !object) check="imports";
     else if(find(map,a->runtime,4)!=object) check="find";
     else if(world_identity_lookup(a->runtime)!=a->saved || !read_local(object+8,&id,8) || id!=a->runtime) check="identity";
-    else if(!read_local(object,&vtable,8) || vtable!=image+0x2b7feb8) check="class";
+    else if(!read_local(object,&vtable,8) || vtable!=X4P(0x2b7feb8)) check="class";
     else if(!read_local(object+0x60,&macro,8) || !snapshot_macro_is(macro,expected)) check="macro";
     snapshot_object_check=check?check:"ok";return !check;
 }
@@ -108,7 +108,7 @@ static int snapshot_native_actor(unsigned index,snapshot_find_fn find,void *map,
     else if(!read_local(object+0x200,&controller,8)) check="controller_read";
     else if(!controller) check="controller_null";
     else if(!read_local(controller,&vtable,8)) check="vtable_read";
-    else if(vtable!=image+SNAPSHOT_NAV_VTABLE) check="vtable";
+    else if(vtable!=X4P(SNAPSHOT_NAV_VTABLE)) check="vtable";
     else if(!read_local(controller+0x28,&owner,8) || owner!=object) check="owner";
     else if(!read_local(controller+0x30,&slots,8) || !slots || (uintptr_t)slots<0xad0) check="slots";
     else if(!read_local(controller+0x40,&parameters,8) || parameters!=slots-0xad0) check="parameters";
@@ -116,7 +116,7 @@ static int snapshot_native_actor(unsigned index,snapshot_find_fn find,void *map,
     uintptr_t vt=(uintptr_t)vtable,base=(uintptr_t)image;
     snprintf(snapshot_check,sizeof(snapshot_check),"check=%s%s%s ctrl=%s ctrl_vt=%llx owner=%s slots=%s parameters=%s agent_owner=%s",
              check?check:"ok",check && !strcmp(check,"object")?":":"",check && !strcmp(check,"object")?snapshot_object_check:"",
-             controller?"set":"null",vt>=base && vt-base<0x6fa9000?(unsigned long long)(vt-base):0ULL,
+             controller?"set":"null",vt>=base && X4RB(base,vt)<0x6fa9000?(unsigned long long)(X4RB(base,vt)):0ULL,
              !owner?"-":owner==object?"object":"other",!slots?"-":(uintptr_t)slots<0xad0?"low":"set",
              !parameters?"-":slots && parameters==slots-0xad0?"agent":"other",!agent_owner?"-":agent_owner==object?"object":"other");
     if(check) return 0;
@@ -130,7 +130,7 @@ static unsigned snapshot_actor_view(unsigned index,snapshot_find_fn find,void *m
     if(strncmp(snapshot_check,"check=object",12)==0) return SNAPSHOT_VIEW_LOST;
     if(!read_local((unsigned char*)snapshot_actors[index].object+0x200,&controller,8)) return SNAPSHOT_VIEW_OTHER;
     if(!controller) return SNAPSHOT_VIEW_BARE;
-    return read_local(controller,&vtable,8) && vtable==image+SNAPSHOT_DRIFT_VTABLE?SNAPSHOT_VIEW_DRIFT:SNAPSHOT_VIEW_OTHER;
+    return read_local(controller,&vtable,8) && vtable==X4P(SNAPSHOT_DRIFT_VTABLE)?SNAPSHOT_VIEW_DRIFT:SNAPSHOT_VIEW_OTHER;
 }
 /* A session at its join capture (lockstep_join.h, main thread after step T): the twelve views, all 0 without a bound fixture. */
 static int snapshot_session_views(unsigned char out[12],snapshot_find_fn find,void *map) {
@@ -193,15 +193,15 @@ static int snapshot_flight_register_with(unsigned actor,unsigned char *slots,int
     snapshot_attempt_model=0;
     if(!model) {flight_samples[i].model=NULL;snapshot_flight_kinds[i]="none";return 1;}
     if(!read_local(model,&vtable,8) || !read_local((unsigned char*)model+0x10,&owner,8) || owner!=agent) return 0;
-    if((unsigned char*)vtable>=image && (unsigned char*)vtable<image+0x6fa9000) snapshot_attempt_model=(unsigned)((unsigned char*)vtable-image);
-    if(vtable==image+SPLINE_ENTRY-0x70) {
+    if((unsigned char*)vtable>=image && (unsigned char*)vtable<X4P(0x6fa9000)) snapshot_attempt_model=(unsigned)(X4R((unsigned char*)vtable));
+    if(vtable==X4P(SPLINE_ENTRY)-0x70) {
         uint32_t state[4];if(!spline_state(model,agent,state)) return 0;
         /* The snapshot can restore a spline model. It is already covered by
          * the spline hook; a later steering construction uses its existing
          * constructor hook. Do not replace or initialize another model type. */
         flight_samples[i].model=NULL;snapshot_flight_kinds[i]="spline";return 1;
     }
-    if(vtable!=image+FLIGHT_ENTRY-0x70) return 0;
+    if(vtable!=X4P(FLIGHT_ENTRY)-0x70) return 0;
     snapshot_flight_kinds[i]="steering";return flight_register_with(actor,slots,init);
 }
 static int snapshot_flight_register(unsigned actor,unsigned char *slots) {return snapshot_flight_register_with(actor,slots,1);}
@@ -220,7 +220,7 @@ static int snapshot_joiner_prepare(snapshot_find_fn find,void *map) {
         if(snapshot_dead[i] ? !snapshot_object_actor(i,find,map) : !snapshot_native_actor(i,find,map,&slots[i])) return 0;
     }
     snapshot_prepare_stage="joiner_radar_wait";snapshot_attempt_actor=0;
-    if(gravidar_initial && !gravidar_wait(*(void**)(image+0x6cf1650),1000)) return 0;
+    if(gravidar_initial && !gravidar_wait(*(void**)(X4P(0x6cf1650)),1000)) return 0;
     for(unsigned i=0;i<12;i++) {
         if(!slots[i]) continue;
         snapshot_attempt_actor=i+1;snapshot_prepare_stage="joiner_radar_registration";
@@ -240,27 +240,27 @@ static int snapshot_prepare(void) {
     snapshot_prepare_stage="guard";snapshot_attempt_tick=stats.issued;
     snapshot_attempt_ui=GetCurrentThreadId()==ui_thread;snapshot_attempt_main=GetCurrentThreadId()==main_thread;
     if(snapshot_bound!=12 || snapshot_failures || stats.issued!=base+1 || GetCurrentThreadId()!=ui_thread) return 0;
-    if(base) return snapshot_joiner_prepare((snapshot_find_fn)(image+0xced70),*(void**)(image+0x6cf1500));
+    if(base) return snapshot_joiner_prepare((snapshot_find_fn)(X4P(0xced70)),*(void**)(X4P(0x6cf1500)));
     if(!world_banks_read(&snapshot_prepared_banks)) return 0;
     void **tls=*(void***)((unsigned char*)NtCurrentTeb()+0x58);double time;
     snapshot_prepare_stage="tls";
     if(tls && tls[0]) {snapshot_attempt_view=*((unsigned char*)tls[0]+0x314);read_local((unsigned char*)tls[0]+0x300,&snapshot_attempt_time,8);}
     if(!tls || !tls[0] || *((unsigned char*)tls[0]+0x314)!=1 ||
        !read_local((unsigned char*)tls[0]+0x300,&time,8) || !isfinite(time)) return 0;
-    void *map=*(void**)(image+0x6cf1500);snapshot_find_fn find=(snapshot_find_fn)(image+0xced70);
+    void *map=*(void**)(X4P(0x6cf1500));snapshot_find_fn find=(snapshot_find_fn)(X4P(0xced70));
     unsigned char *slots[12];
     snapshot_prepare_stage="identity";
     for(unsigned i=0;i<12;i++) {snapshot_attempt_actor=i+1;if(!snapshot_native_actor(i,find,map,&slots[i])) return 0;}
     snapshot_prepare_stage="radar_wait";snapshot_attempt_actor=0;
-    if(gravidar_initial && !gravidar_wait(*(void**)(image+0x6cf1650),1000)) return 0;
+    if(gravidar_initial && !gravidar_wait(*(void**)(X4P(0x6cf1650)),1000)) return 0;
     for(unsigned i=0;i<12;i++) {
         snapshot_attempt_actor=i+1;snapshot_prepare_stage="radar_registration";
         if(gravidar_initial && !gravidar_register(i+1)) return 0;
         snapshot_prepare_stage="parameters";
         if(params_enabled) {
-            void *controller;unsigned write_index=*(unsigned*)(image+0x2f4b6f4);
+            void *controller;unsigned write_index=*(unsigned*)(X4P(0x2f4b6f4));
             if(write_index>1 || !read_local((unsigned char*)actor_components[i]+0x200,&controller,8) ||
-               !agent_identity(i,slots[i]-0xad0) || !params_once((params_fn)(image+0xea1e80),i+1,controller,slots[i]-0xad0+write_index*0x1a0)) return 0;
+               !agent_identity(i,slots[i]-0xad0) || !params_once((params_fn)(X4P(0xea1e80)),i+1,controller,slots[i]-0xad0+write_index*0x1a0)) return 0;
         }
         snapshot_prepare_stage="steering";
         if(flight_installed && !snapshot_flight_register(i+1,slots[i])) return 0;

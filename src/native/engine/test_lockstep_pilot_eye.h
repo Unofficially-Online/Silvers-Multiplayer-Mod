@@ -141,7 +141,7 @@ static void test_pilot_eye(void) {
         peye_leave();assert(!*(void**)(view+PEYE_VIEW_BLOCK));
         memcpy(view+PEYE_VIEW_BLOCK,&published,8);}
     /* Another movement controller: not wrapped, named, and the published pose left alone too (camera and HUD agree). */
-    {   unsigned char *other=test_peye_other_ctl,*fpc=test_peye_fpc;void *vt=image+0x1234;memcpy(other,&vt,8);memcpy(test_peye_p1+PEYE_MOVEMENT,&other,8);
+    {   unsigned char *other=test_peye_other_ctl,*fpc=test_peye_fpc;void *vt=X4P(0x1234);memcpy(other,&vt,8);memcpy(test_peye_p1+PEYE_MOVEMENT,&other,8);
         peye_enter(test_peye_p1,view,1,&s,test_peye_room1);assert(!peye_live && !peye_published && peye_other==1 && peye_other_vtable==0x1234);
         assert(!memcmp(view+PEYE_VIEW_BLOCK,&published,8));
         peye_leave();assert(*(void**)other==vt);memcpy(test_peye_p1+PEYE_MOVEMENT,&fpc,8);}
@@ -306,7 +306,7 @@ static void test_pilot_eye_flow(pslot_slot *s2,void (*ui_entry)(void*),uint64_t 
 static void test_pilot_eye_image(const char *path) {
     FILE *f=fopen(path,"rb");assert(f);IMAGE_DOS_HEADER dos;IMAGE_NT_HEADERS64 nt;IMAGE_SECTION_HEADER sections[32];
     assert(fread(&dos,1,sizeof(dos),f)==sizeof(dos) && dos.e_magic==IMAGE_DOS_SIGNATURE && !fseek(f,dos.e_lfanew,SEEK_SET));
-    assert(fread(&nt,1,sizeof(nt),f)==sizeof(nt) && nt.FileHeader.TimeDateStamp==0x6a1eaded && nt.FileHeader.NumberOfSections<=32);
+    assert(fread(&nt,1,sizeof(nt),f)==sizeof(nt) && x4_select_timestamp(nt.FileHeader.TimeDateStamp) && nt.FileHeader.NumberOfSections<=32);
     unsigned count=nt.FileHeader.NumberOfSections;
     assert(fread(sections,sizeof(*sections),count,f)==count);
     static unsigned char bytes[0x500];
@@ -320,19 +320,19 @@ static void test_pilot_eye_image(const char *path) {
         assert(!strcmp(text,name)); } while(0)
     /* 0x75d150: lea rdx,[the IsUIAnchor filter]; ecx = the control position; 0x884260 joins its group's filter. */
     {   int32_t rel;uint64_t vt;assert(test_pnat_file_bytes(f,sections,count,0x75d150,7,bytes) && bytes[0]==0x48 && bytes[1]==0x8d && bytes[2]==0x15);
-        memcpy(&rel,bytes+3,4);unsigned filter=0x75d157u+(unsigned)rel;assert(filter==0x2f60618u);
+        memcpy(&rel,bytes+3,4);unsigned filter=X4REL(0x75d157u,rel);assert(filter==0x2f60618u);
         assert(test_pnat_file_bytes(f,sections,count,filter,8,bytes));memcpy(&vt,bytes,8);
         TEST_PEYE_CLASS(vt,".?AVTemplateConnectionFilterByIsUIAnchor@U@@");}
     /* 716670 connects the player through 0x3d8420 at the room's player slot. */
     {   int32_t rel;uint64_t vt;assert(test_pnat_file_bytes(f,sections,count,0x71673b,15,bytes) && bytes[0]==0x48 && bytes[1]==0x8d && bytes[2]==0x15 && bytes[10]==0xe8);
-        memcpy(&rel,bytes+3,4);unsigned filter=0x716742u+(unsigned)rel;assert(filter==0x2f60e70u);
-        memcpy(&rel,bytes+11,4);assert(0x71674au+(unsigned)rel==0x3d8420u);
+        memcpy(&rel,bytes+3,4);unsigned filter=X4REL(0x716742u,rel);assert(filter==0x2f60e70u);
+        memcpy(&rel,bytes+11,4);assert(X4REL(0x71674au,rel)==0x3d8420u);
         assert(test_pnat_file_bytes(f,sections,count,filter,8,bytes));memcpy(&vt,bytes,8);
         TEST_PEYE_CLASS(vt,".?AVTemplateConnectionFilterByIsPlayerSlot@U@@");}
     /* The player's controller class and its 49 slots, slot 6 the pose. */
-    TEST_PEYE_CLASS(0x140000000ULL+PEYE_FPC_VTABLE,".?AVFirstPersonController@U@@");
+    TEST_PEYE_CLASS(0x140000000ULL+x4_rva(PEYE_FPC_VTABLE),".?AVFirstPersonController@U@@");
     assert(test_pnat_file_bytes(f,sections,count,PEYE_FPC_VTABLE,8*(PEYE_FPC_SLOTS+1),bytes));
-    {   uint64_t v;memcpy(&v,bytes+8*PEYE_POSE_SLOT,8);assert(v==0x140000000ULL+PEYE_FPC_POSE);
+    {   uint64_t v;memcpy(&v,bytes+8*PEYE_POSE_SLOT,8);assert(v==0x140000000ULL+x4_rva(PEYE_FPC_POSE));
         for(unsigned i=0;i<PEYE_FPC_SLOTS;i++) {memcpy(&v,bytes+8*i,8);assert(v>0x140001000ULL && v<0x141c00000ULL);}
         memcpy(&v,bytes+8*PEYE_FPC_SLOTS,8);assert(v<0x140001000ULL || v>=0x141c00000ULL);}
     /* Positional::vfunc648 asks the movement controller at +0x200, slot 6 (+0x30). */

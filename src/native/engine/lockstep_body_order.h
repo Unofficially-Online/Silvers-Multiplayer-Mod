@@ -69,23 +69,23 @@ static uint64_t border_frame_passes,border_frame_entries,border_frame_moved,bord
 static const char *border_stage="idle";
 static int border_fail(const char *why) {border_stage=why;InterlockedIncrement64(&border_failures);return 0;}
 static unsigned char *border_stub(unsigned i) {return border_stubs+0x20u*i;}
-static int32_t border_rel_to(unsigned i,const void *target) {return (int32_t)((intptr_t)target-(intptr_t)(image+border_calls[i].rva+5));}
+static int32_t border_rel_to(unsigned i,const void *target) {return (int32_t)((intptr_t)target-(intptr_t)(X4P(border_calls[i].rva)+5));}
 /* 0 original, 1 ours (its stub), -1 anything else. */
 static int border_call_state(unsigned i) {
-    unsigned char now[5];int32_t d;if(!read_local(image+border_calls[i].rva,now,5) || now[0]!=0xe8) return -1;
+    unsigned char now[5];int32_t d;if(!read_local(X4P(border_calls[i].rva),now,5) || now[0]!=0xe8) return -1;
     memcpy(&d,now+1,4);
-    if(d==border_rel_to(i,image+border_calls[i].target)) return 0;
+    if(d==border_rel_to(i,X4P(border_calls[i].target))) return 0;
     return border_stubs && d==border_rel_to(i,border_stub(i))?1:-1;
 }
 static int border_pins_ok(void) {
     static unsigned char copy[0x600];
     for(unsigned p=0;p<sizeof(border_pins)/sizeof(*border_pins);p++) {
         unsigned rva=border_pins[p].rva,size=border_pins[p].size;
-        if(size>sizeof(copy) || !read_local(image+rva,copy,size)) return 0;
+        if(size>sizeof(copy) || !read_local(X4P(rva),copy,size)) return 0;
         for(unsigned i=0;i<BORDER_CALLS;i++) {
             unsigned at=border_calls[i].rva;if(at<rva || at+5>rva+size) continue;
             if(border_call_state(i)<0) return 0;
-            int32_t d=border_rel_to(i,image+border_calls[i].target);memcpy(copy+(at-rva)+1,&d,4);
+            int32_t d=border_rel_to(i,X4P(border_calls[i].target));memcpy(copy+(at-rva)+1,&d,4);
         }
         if(!hash_ok(copy,size,border_pins[p].sha)) return 0;
     }
@@ -119,8 +119,8 @@ static void border_note(border_fn original,unsigned char *object,int create) {
     if(create) e->create=1;else e->remove=1;
     if(border_mode!=BORDER_SORT) original(object);
 }
-static void border_remove(void *object) {border_note((border_fn)(void *)(image+border_calls[1].target),object,0);}
-static void border_create(void *object) {border_note((border_fn)(void *)(image+border_calls[2].target),object,1);}
+static void border_remove(void *object) {border_note((border_fn)(void *)(X4P(border_calls[1].target)),object,0);}
+static void border_create(void *object) {border_note((border_fn)(void *)(X4P(border_calls[2].target)),object,1);}
 /* Objects without a portable key that this frame's MoveWorker created: their
  * place in the created identities' pending list (creation order). */
 static void border_rank_frame(border_entry *list,unsigned count) {
@@ -162,26 +162,26 @@ static void border_record(const border_entry *list,unsigned count) {
 static void border_flush_with(border_fn drop,border_fn create) {
     border_order(border_list,border_count);border_record(border_list,border_count);
     if(border_mode!=BORDER_SORT) return;
-    EnterCriticalSection((CRITICAL_SECTION *)(image+BORDER_LOCK));
+    EnterCriticalSection((CRITICAL_SECTION *)(X4P(BORDER_LOCK)));
     for(unsigned i=0;i<border_count;i++) {
         border_entry *e=&border_sorted[i];
         if(e->remove) drop(e->object);
         if(e->create) create(e->object);
     }
-    LeaveCriticalSection((CRITICAL_SECTION *)(image+BORDER_LOCK));
+    LeaveCriticalSection((CRITICAL_SECTION *)(X4P(BORDER_LOCK)));
     for(unsigned i=0;i<border_count;i++) if(border_sorted[i].held) border_release(border_sorted[i].object);
-    uint64_t queued=0;if(read_local(image+BORDER_SET_COUNT,&queued,8) && queued) ++border_reenqueued;
+    uint64_t queued=0;if(read_local(X4P(BORDER_SET_COUNT),&queued,8) && queued) ++border_reenqueued;
 }
 static void border_pass(void) {
-    border_pass_fn original=(border_pass_fn)(void *)(image+BORDER_PASS);
+    border_pass_fn original=(border_pass_fn)(void *)(X4P(BORDER_PASS));
     if(!border_live()) {++border_native;original();return;}
     if(border_tick!=stats.issued) {border_tick=stats.issued;border_frame_passes=border_frame_entries=border_frame_moved=0;memset(border_frame_kinds,0,sizeof(border_frame_kinds));}
     border_count=0;border_in_pass=1;original();border_in_pass=0;
     ++border_passes;++border_frame_passes;
-    if(border_count) border_flush_with((border_fn)(void *)(image+border_calls[1].target),(border_fn)(void *)(image+border_calls[2].target));
+    if(border_count) border_flush_with((border_fn)(void *)(X4P(border_calls[1].target)),(border_fn)(void *)(X4P(border_calls[2].target)));
 }
 static unsigned char *border_alloc_near(unsigned size) {
-    uintptr_t at=(uintptr_t)(image+border_calls[0].rva)&~(uintptr_t)65535;
+    uintptr_t at=(uintptr_t)(X4P(border_calls[0].rva))&~(uintptr_t)65535;
     for(uintptr_t distance=65536;distance<0x70000000;distance+=65536)
         for(int sign=-1;sign<=1;sign+=2) {
             uintptr_t candidate=sign<0?at-distance:at+distance;
@@ -189,7 +189,7 @@ static unsigned char *border_alloc_near(unsigned size) {
             if(!p) continue;
             int fits=1;
             for(unsigned i=0;fits && i<BORDER_CALLS;i++) {
-                intptr_t lo=(intptr_t)p-(intptr_t)(image+border_calls[i].rva+5),hi=(intptr_t)(p+size)-(intptr_t)(image+border_calls[i].rva+5);
+                intptr_t lo=(intptr_t)p-(intptr_t)(X4P(border_calls[i].rva)+5),hi=(intptr_t)(p+size)-(intptr_t)(X4P(border_calls[i].rva)+5);
                 fits=lo>=INT32_MIN && hi<=INT32_MAX;
             }
             if(fits) return p;
@@ -220,7 +220,7 @@ static int border_cas(unsigned i,int32_t expected,int32_t value) {
 static int border_unpatch(void) {
     for(unsigned i=0;i<BORDER_CALLS;i++) if(border_done&(1u<<i)) {
         int state=border_call_state(i);
-        if(state==1 && border_cas(i,border_rel_to(i,border_stub(i)),border_rel_to(i,image+border_calls[i].target))) border_done&=~(1u<<i);
+        if(state==1 && border_cas(i,border_rel_to(i,border_stub(i)),border_rel_to(i,X4P(border_calls[i].target)))) border_done&=~(1u<<i);
         else if(state==0) border_done&=~(1u<<i);
     }
     return !border_done;
@@ -240,7 +240,7 @@ static int border_arm(int mode) {
     border_rows=border_failures=0;border_passes=border_native=border_entries=border_moved=border_unordered=border_overflow=border_reenqueued=0;
     border_tick=UINT64_MAX;border_count=0;border_in_pass=0;border_restored=0;border_mode=mode;
     for(unsigned i=BORDER_CALLS;i-->0;) { /* the walk's calls first: they pass through until the pass call is ours */
-        if(!border_cas(i,border_rel_to(i,image+border_calls[i].target),border_rel_to(i,border_stub(i)))) {border_unpatch();border_stage="cas";return 0;}
+        if(!border_cas(i,border_rel_to(i,X4P(border_calls[i].target)),border_rel_to(i,border_stub(i)))) {border_unpatch();border_stage="cas";return 0;}
         border_done|=1u<<i;
     }
     border_installed=1;border_stage="armed";return 1;

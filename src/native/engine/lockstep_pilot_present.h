@@ -268,34 +268,34 @@ static void pres_foot_leave(unsigned char *p1,const pslot_slot *s) {
 }
 static int pres_pins(void) {
     if(!pres_pins_checked) {
-        int ok=!memcmp(image+PRES_REFILL_CALL,pres_refill_bytes,5);
+        int ok=!memcmp(X4P(PRES_REFILL_CALL),pres_refill_bytes,5);
         if(!ok) pin_failed_rva=PRES_REFILL_CALL;
-        if(ok && memcmp(image+PRES_PICK_CALL,pres_pick_bytes,5)) {ok=0;pin_failed_rva=PRES_PICK_CALL;}
+        if(ok && memcmp(X4P(PRES_PICK_CALL),pres_pick_bytes,5)) {ok=0;pin_failed_rva=PRES_PICK_CALL;}
         for(unsigned i=0;ok && i<PRES_PIN_COUNT;i++)
-            if(!(ok=hash_ok(image+pres_pin_table[i].rva,pres_pin_table[i].size,pres_pin_table[i].sha))) pin_failed_rva=pres_pin_table[i].rva;
-        if(ok && *(void**)(image+PRES_UI_ENTRY)!=(void*)(image+PRES_UI_MOVE)) {ok=0;pin_failed_rva=PRES_UI_ENTRY;}
-        if(ok && ((void**)(image+PEYE_FPC_VTABLE))[PEYE_POSE_SLOT]!=(void*)(image+PEYE_FPC_POSE)) {ok=0;pin_failed_rva=PEYE_FPC_VTABLE;}
+            if(!(ok=hash_ok(X4P(pres_pin_table[i].rva),pres_pin_table[i].size,pres_pin_table[i].sha))) pin_failed_rva=pres_pin_table[i].rva;
+        if(ok && *(void**)(X4P(PRES_UI_ENTRY))!=(void*)(X4P(PRES_UI_MOVE))) {ok=0;pin_failed_rva=PRES_UI_ENTRY;}
+        if(ok && ((void**)(X4P(PEYE_FPC_VTABLE)))[PEYE_POSE_SLOT]!=(void*)(X4P(PEYE_FPC_POSE))) {ok=0;pin_failed_rva=PEYE_FPC_VTABLE;}
         pres_pins_checked=ok?1:-1;
     }
     return pres_pins_checked==1;
 }
 /* The game plan's two handlers, pinned (every client: client 1 uses them too, pres_plan_canon). */
 static void pres_plan_bind(void) {
-    pres_plan_fn[0]=(void(*)(void*))(image+PRES_PLAN_COCKPIT);pres_plan_fn[1]=(void(*)(void*))(image+PRES_PLAN_FIRSTPERSON);
-    pres_plan_state=hash_ok(image+PRES_PLAN_COCKPIT,PRES_PLAN_SIZE,PRES_PLAN_COCKPIT_SHA) &&
-                    hash_ok(image+PRES_PLAN_FIRSTPERSON,PRES_PLAN_SIZE,PRES_PLAN_FIRSTPERSON_SHA)?1:-1;
+    pres_plan_fn[0]=(void(*)(void*))(X4P(PRES_PLAN_COCKPIT));pres_plan_fn[1]=(void(*)(void*))(X4P(PRES_PLAN_FIRSTPERSON));
+    pres_plan_state=hash_ok(X4P(PRES_PLAN_COCKPIT),PRES_PLAN_SIZE,PRES_PLAN_COCKPIT_SHA) &&
+                    hash_ok(X4P(PRES_PLAN_FIRSTPERSON),PRES_PLAN_SIZE,PRES_PLAN_FIRSTPERSON_SHA)?1:-1;
 }
 static void pres_use_image(void) {
-    pres_fn.ui_move=(void(*)(void*))(image+PRES_UI_MOVE);pres_fn.refill=(void(*)(void*))(image+PRES_REFILL);
-    pres_fn.anchors=(void(*)(void*))(image+PRES_UI_ANCHORS);
-    pres_fn.occupied=(uint64_t(*)(void))(image+PRES_OCCUPIED);pres_fn.controlled=(uint64_t(*)(void))(image+PRES_CONTROLLED);
-    pres_fn.zone=(uint64_t(*)(void))(image+PRES_ZONE);
-    pres_fn.ancestor=(void**(*)(void*,void**,int,char))(image+PRES_ANCESTOR);
-    pres_fn.pick=(void(*)(void*))(image+PRES_PICK);pres_fn.click=(void(*)(void*))(image+PRES_CLICK);
+    pres_fn.ui_move=(void(*)(void*))(X4P(PRES_UI_MOVE));pres_fn.refill=(void(*)(void*))(X4P(PRES_REFILL));
+    pres_fn.anchors=(void(*)(void*))(X4P(PRES_UI_ANCHORS));
+    pres_fn.occupied=(uint64_t(*)(void))(X4P(PRES_OCCUPIED));pres_fn.controlled=(uint64_t(*)(void))(X4P(PRES_CONTROLLED));
+    pres_fn.zone=(uint64_t(*)(void))(X4P(PRES_ZONE));
+    pres_fn.ancestor=(void**(*)(void*,void**,int,char))(X4P(PRES_ANCESTOR));
+    pres_fn.pick=(void(*)(void*))(X4P(PRES_PICK));pres_fn.click=(void(*)(void*))(X4P(PRES_CLICK));
     pres_plan_bind();
-    peye_seat=(peye_seat_fn)(image+PEYE_SEAT);peye_fpc_pose=(peye_pose_fn)(image+PEYE_FPC_POSE);peye_fpc_stock=(void**)(image+PEYE_FPC_VTABLE);
+    peye_seat=(peye_seat_fn)(X4P(PEYE_SEAT));peye_fpc_pose=(peye_pose_fn)(X4P(PEYE_FPC_POSE));peye_fpc_stock=(void**)(X4P(PEYE_FPC_VTABLE));
     pres_foot_list_at=PRES_FOOT_LIST;pres_foot_floor_at=PRES_FOOT_FLOOR;pres_foot_inventory_at=PRES_FOOT_INVENTORY;
-    pres_sound_original=(void(*)(void*))(image+PRES_SOUND_MOVE);pres_listener_fn=(void(*)(void*,unsigned char))(image+PRES_LISTENER);
+    pres_sound_original=(void(*)(void*))(X4P(PRES_SOUND_MOVE));pres_listener_fn=(void(*)(void*,unsigned char))(X4P(PRES_LISTENER));
 }
 /* ---- the presentation scope ---- */
 static int pres_enter(void);static void pres_leave(void);
@@ -309,7 +309,7 @@ static int fpres_enter(unsigned slot);static void fpres_leave(void);
 static unsigned fpres_sim_slot;static void *fpres_sim_saved;
 static unsigned char *pres_plan_presenter(unsigned char *flag) {
     unsigned char *manager=NULL,*presenter=NULL;
-    if(!read_local(pnat_base+PRES_UI_MANAGER,&manager,8) || !manager || !read_local(manager+8,&presenter,8) || !presenter ||
+    if(!read_local(X4B(pnat_base,PRES_UI_MANAGER),&manager,8) || !manager || !read_local(manager+8,&presenter,8) || !presenter ||
        !read_local(presenter+PRES_PLAN_FLAG,flag,1)) return NULL;
     return presenter;
 }
@@ -368,7 +368,7 @@ static void pres_plan_home(void) {
 static void pres_plan_canon(void) {
     unsigned char flag=0,*presenter;int position=0,none=0;
     if(stats.slot!=1 || pres_plan_state!=1 || !pres_plan_fn[0] || !pres_plan_fn[1] || !pfoot_armed || pstk_scope_slot || !pslot_p1 || !pnat_base) return;
-    if(!read_local(pslot_p1+PEYE_POSITION,&position,4) || !read_local(pnat_base+PEYE_POSITION_NONE,&none,4)) return;
+    if(!read_local(pslot_p1+PEYE_POSITION,&position,4) || !read_local(X4B(pnat_base,PEYE_POSITION_NONE),&none,4)) return;
     const int walks=pfoot_state==PFOOT_WALKING && position==none,sits=(pfoot_state==PFOOT_SEATED || pfoot_state==PFOOT_DOCKED) && position!=none;
     if(!walks && !sits) return;
     if(!(presenter=pres_plan_presenter(&flag))) {InterlockedIncrement64(&pres_plan_unreadable);return;}
@@ -393,8 +393,8 @@ static int pres_enter(void) {
     /* The seat's ship went earlier in this frame (lockstep_pilot_death.h): the room may be gone, the next pass ends the seat. */
     if(pdeath_armed && s->seated && (!pdeath_find || pdeath_find(pdeath_map,s->runtime,4)!=s->ship)) {InterlockedIncrement64(&pres_skipped);return 0;}
     if(pres_open || pstk_scope_slot || GetCurrentThreadId()!=ui_thread || !s->seated || !p1 || !vpl_reentry_clear(pnat_base) ||
-       !read_local(pnat_base+VPL_UNIVERSE,&universe,8) || !universe || !read_local(universe+VPS_SINGLETON,&now,8) || now!=p1 ||
-       !read_local(pnat_base+PRES_VIEW_INDEX,&bank,4) || bank>1) {
+       !read_local(X4B(pnat_base,VPL_UNIVERSE),&universe,8) || !universe || !read_local(universe+VPS_SINGLETON,&now,8) || now!=p1 ||
+       !read_local(X4B(pnat_base,PRES_VIEW_INDEX),&bank,4) || bank>1) {
         InterlockedIncrement64(&pres_skipped);return 0;
     }
     for(unsigned i=0;i<VPL_REGION_COUNT;i++) {
@@ -407,8 +407,8 @@ static int pres_enter(void) {
         }
         if(!(PSLOT_CLASSES>>r->cls&1u)) continue;
         if(r->cls!=VPL_LOCAL) {
-            memcpy(pres_saved+n,(const void*)(pnat_base+r->offset),r->size);
-            memcpy((void*)(pnat_base+r->offset),s->store+n,r->size);
+            memcpy(pres_saved+n,(const void*)(X4B(pnat_base,r->offset)),r->size);
+            memcpy((void*)(X4B(pnat_base,r->offset)),s->store+n,r->size);
         }
         n+=r->size;
     }
@@ -435,7 +435,7 @@ static int pres_enter(void) {
     }
     pres_main_at=NULL;
     {   unsigned other=bank;
-        if(read_local(pnat_base+PRES_MAIN_INDEX,&other,4) && other<=1 && other!=bank) {
+        if(read_local(X4B(pnat_base,PRES_MAIN_INDEX),&other,4) && other<=1 && other!=bank) {
             pres_main_at=p1+PRES_VIEW_CACHE+other*PRES_VIEW_STRIDE;
             pres_main_parent_saved=*(unsigned char *volatile*)pres_main_at;*(unsigned char *volatile*)pres_main_at=pres_room;
             if(pres_room_is) {
@@ -500,10 +500,10 @@ static void pres_leave(void) {
         }
         if(!(PSLOT_CLASSES>>r->cls&1u)) continue;
         if(r->cls!=VPL_LOCAL) {
-            if(r->cls==VPL_SIM && memcmp((const void*)(pnat_base+r->offset),s->store+n,r->size)) {
+            if(r->cls==VPL_SIM && memcmp((const void*)(X4B(pnat_base,r->offset)),s->store+n,r->size)) {
                 InterlockedIncrement64(&pres_refused);pres_refused_region=r->name;
             }
-            memcpy((void*)(pnat_base+r->offset),pres_saved+n,r->size);
+            memcpy((void*)(X4B(pnat_base,r->offset)),pres_saved+n,r->size);
         }
         n+=r->size;
     }
@@ -521,7 +521,7 @@ static void pres_fault_describe(const EXCEPTION_POINTERS *info) {
     (void)at;
     for(unsigned frame=0;frame<PRES_CHAIN_MAX && n>0 && (size_t)n<sizeof(pres_fault_detail) && walk.Rip;frame++) {
         uintptr_t rip=(uintptr_t)walk.Rip;
-        int more=rip>=base && rip-base<VPL_IMAGE_SPAN?snprintf(pres_fault_detail+n,sizeof(pres_fault_detail)-(size_t)n,"%s%llx",frame?">":"",(unsigned long long)(rip-base)):
+        int more=rip>=base && X4RB(base,rip)<VPL_IMAGE_SPAN?snprintf(pres_fault_detail+n,sizeof(pres_fault_detail)-(size_t)n,"%s%llx",frame?">":"",(unsigned long long)(X4RB(base,rip))):
             snprintf(pres_fault_detail+n,sizeof(pres_fault_detail)-(size_t)n,"%s@%llx",frame?">":"",(unsigned long long)rip);
         if(more<0) break;
         n+=more;
@@ -539,7 +539,7 @@ static void pres_fault_describe(const EXCEPTION_POINTERS *info) {
 static int pres_fault_filter(EXCEPTION_POINTERS *info,const char *entry) {
     if(info->ExceptionRecord->ExceptionCode!=EXCEPTION_ACCESS_VIOLATION) return EXCEPTION_CONTINUE_SEARCH;
     uintptr_t at=(uintptr_t)info->ExceptionRecord->ExceptionAddress,base=(uintptr_t)image;
-    snprintf(pres_fault_text,sizeof(pres_fault_text),"%s_fault:%llx",entry,(unsigned long long)(at>=base && at-base<VPL_IMAGE_SPAN?at-base:at));
+    snprintf(pres_fault_text,sizeof(pres_fault_text),"%s_fault:%llx",entry,(unsigned long long)(at>=base && X4RB(base,at)<VPL_IMAGE_SPAN?X4RB(base,at):at));
     pres_fault_describe(info);
     return EXCEPTION_EXECUTE_HANDLER;
 }
@@ -602,8 +602,8 @@ static void pres_ui_move(void *self) {
  * listener/faults. */
 static volatile LONG64 pres_sound_scopes,pres_sound_plain,pres_sound_listener,pres_sound_faults;
 static int pres_sound_pins(void) {
-    return hash_ok(image+PRES_SOUND_MOVE,PRES_SOUND_MOVE_SIZE,PRES_SOUND_MOVE_SHA) && hash_ok(image+PRES_LISTENER,PRES_LISTENER_SIZE,PRES_LISTENER_SHA) &&
-        *(void**)(image+PRES_SOUND_ENTRY)==(void*)(image+PRES_SOUND_MOVE);
+    return hash_ok(X4P(PRES_SOUND_MOVE),PRES_SOUND_MOVE_SIZE,PRES_SOUND_MOVE_SHA) && hash_ok(X4P(PRES_LISTENER),PRES_LISTENER_SIZE,PRES_LISTENER_SHA) &&
+        *(void**)(X4P(PRES_SOUND_ENTRY))==(void*)(X4P(PRES_SOUND_MOVE));
 }
 static void pres_sound_move(void *self) {
     void (*const original)(void*)=pres_sound_original;
@@ -611,7 +611,7 @@ static void pres_sound_move(void *self) {
     InterlockedIncrement64(&pres_sound_scopes);
     unsigned char *manager=NULL,*room=NULL;
     volatile int have=0;uint64_t word=0,*volatile rng=NULL;
-    if(pres_listener_fn && read_local(pnat_base+PRES_SOUND_MANAGER,&manager,8) && manager && read_local(manager+PRES_LISTENER_ROOM,&room,8)) have=1;
+    if(pres_listener_fn && read_local(X4B(pnat_base,PRES_SOUND_MANAGER),&manager,8) && manager && read_local(manager+PRES_LISTENER_ROOM,&room,8)) have=1;
     __try {
         if(have) {rng=pres_rng_hold(&word);pres_listener_fn(pslot_p1,0);pres_rng_back(rng,word);rng=NULL;InterlockedIncrement64(&pres_sound_listener);}
         original(self);
@@ -627,15 +627,15 @@ static void pres_sound_move(void *self) {
 /* The entry ours (pres_start, client k >= 2 only) and X4's again (pres_unhook). The tick check reads installed. */
 static int pres_sound_install(void) {
     if(pres_sound_installed) return 1;
-    if(!pres_sound_original || !pnat_swap8(pnat_base+PRES_SOUND_ENTRY,(void*)pres_sound_original,(void*)pres_sound_move,1)) return 0;
+    if(!pres_sound_original || !pnat_swap8(X4B(pnat_base,PRES_SOUND_ENTRY),(void*)pres_sound_original,(void*)pres_sound_move,1)) return 0;
     pres_sound_installed=1;return 1;
 }
 static void pres_sound_uninstall(void) {
     if(!pres_sound_installed) return;
     pres_sound_installed=0;
-    if(!pnat_swap8(pnat_base+PRES_SOUND_ENTRY,(void*)pres_sound_move,(void*)pres_sound_original,1)) pres_sound_installed=1;   /* not ours: the check names it */
+    if(!pnat_swap8(X4B(pnat_base,PRES_SOUND_ENTRY),(void*)pres_sound_move,(void*)pres_sound_original,1)) pres_sound_installed=1;   /* not ours: the check names it */
 }
-static int pres_sound_intact(void) {return !pres_sound_installed || *(void*volatile*)(pnat_base+PRES_SOUND_ENTRY)==(void*)pres_sound_move;}
+static int pres_sound_intact(void) {return !pres_sound_installed || *(void*volatile*)(X4B(pnat_base,PRES_SOUND_ENTRY))==(void*)pres_sound_move;}
 static int pres_sound_status(char *out,size_t capacity) {
     const int n=snprintf(out,capacity," sound=%d/%d/%lld/%lld/%lld/%lld",pres_sound,pres_sound_installed,(long long)pres_sound_scopes,(long long)pres_sound_plain,
         (long long)pres_sound_listener,(long long)pres_sound_faults);
@@ -691,14 +691,14 @@ static int psnd_unwind(unsigned site,const unsigned char *stub,unsigned n,int at
 static int psnd_site_install(unsigned site,const unsigned char *original,unsigned size,unsigned offset,const unsigned char *load,unsigned load_size,
                              const void *fn,int out,int at_entry,const unsigned char *tail,unsigned tail_size,unsigned resume,unsigned char *patched) {
     DWORD old,ignored;unsigned char stub[PSND_STUB_ROOM];
-    if(!pslot_page || size<5 || size>8 || offset+PSND_STUB_ROOM>PVIEW_PAGE || memcmp(pnat_base+site,original,size) || ((site+size-1u)&~15u)!=(site&~15u)) return 0;
-    const unsigned n=psnd_stub(stub,sizeof(stub),load,load_size,fn,out,at_entry,tail,tail_size,pnat_base+resume);
+    if(!pslot_page || size<5 || size>8 || offset+PSND_STUB_ROOM>PVIEW_PAGE || memcmp(X4B(pnat_base,site),original,size) || ((site+size-1u)&~15u)!=(site&~15u)) return 0;
+    const unsigned n=psnd_stub(stub,sizeof(stub),load,load_size,fn,out,at_entry,tail,tail_size,X4B(pnat_base,resume));
     if(!n || !VirtualProtect(pslot_page,PVIEW_PAGE,PAGE_READWRITE,&old)) return 0;
     memset(pslot_page+offset,0xcc,PSND_STUB_ROOM);memcpy(pslot_page+offset,stub,n);
     if(!VirtualProtect(pslot_page,PVIEW_PAGE,PAGE_EXECUTE_READ,&ignored)) return 0;
     FlushInstructionCache(GetCurrentProcess(),pslot_page,PVIEW_PAGE);
     if(!psnd_unwind(site,pslot_page+offset,n,at_entry)) return 0;
-    const int32_t rel=(int32_t)((intptr_t)(pslot_page+offset)-(intptr_t)(pnat_base+site+5));
+    const int32_t rel=(int32_t)((intptr_t)(pslot_page+offset)-(intptr_t)(X4B(pnat_base,site)+5));
     patched[0]=0xe9;memcpy(patched+1,&rel,4);memset(patched+5,0x90,size-5);
     return pview_cas(site,original,patched,size);
 }
@@ -740,10 +740,11 @@ static const unsigned char pres_source_head[PRES_SOURCE_HEAD]={0x48,0x8b,0xc4,0x
 static int pres_source,pres_source_installed;
 static unsigned char pres_source_patched[PRES_SOURCE_HEAD];
 static volatile LONG64 pres_source_starts,pres_source_moved,pres_source_kept,pres_source_parked;
+static int pres_stop_pins(void);   /* the sound's stop, below: installed with the source */
 static int pres_source_pins(void) {
-    const int32_t rel=(int32_t)(PRES_SOURCE-PRES_SOURCE_SPEECH);
-    return hash_ok(image+PRES_SOURCE,PRES_SOURCE_SIZE,PRES_SOURCE_SHA) && !memcmp(image+PRES_SOURCE,pres_source_head,PRES_SOURCE_HEAD) &&
-        image[PRES_SOURCE_SPEECH-5u]==0xe8 && !memcmp(image+PRES_SOURCE_SPEECH-4u,&rel,4);
+    const int32_t rel=X4D(PRES_SOURCE,PRES_SOURCE_SPEECH);
+    return hash_ok(X4P(PRES_SOURCE),PRES_SOURCE_SIZE,PRES_SOURCE_SHA) && !memcmp(X4P(PRES_SOURCE),pres_source_head,PRES_SOURCE_HEAD) &&
+        X4P(PRES_SOURCE_SPEECH-5u)[0]==0xe8 && !memcmp(X4P(PRES_SOURCE_SPEECH)-4u,&rel,4) && pres_stop_pins();
 }
 /* The slot whose player this object is or lies below (its +0x70 parents): 2..N, 1 for X4's own player; 0 none. */
 static unsigned pres_source_slot(const unsigned char *object) {
@@ -763,7 +764,7 @@ static uintptr_t pres_source_rule(uintptr_t emitter,uintptr_t from) {
     if(!k) return emitter;
     if(k==1) {
         unsigned char *const own=pslots[pres_slot].player;
-        if(!own || !pres_active || !pslots[pres_slot].seated || pstk_scope_slot || pres_open || from==(uintptr_t)(pnat_base+PRES_SOURCE_SPEECH)) return emitter;
+        if(!own || !pres_active || !pslots[pres_slot].seated || pstk_scope_slot || pres_open || from==(uintptr_t)(X4B(pnat_base,PRES_SOURCE_SPEECH))) return emitter;
         InterlockedIncrement64(&pres_source_parked);
         return (uintptr_t)(own+0x30);
     }
@@ -773,21 +774,94 @@ static uintptr_t pres_source_rule(uintptr_t emitter,uintptr_t from) {
 }
 /* The stub's arguments: mov rcx,r9 (the emitter); mov rdx,[rsp+0xc8] (the return address: 0x40 of pushes, 0x88 of frame) */
 static const unsigned char pres_source_load[11]={0x4c,0x89,0xc9,0x48,0x8b,0x94,0x24,0xc8,0,0,0};
+/* ---- the sound's stop, for a source the rule above changed (with native_gate_sound_source) ----
+ * X4 stops a voice with its emitter: 0x14ef7b0 (voice, emitter, ...) takes the voice off the emitter's list only when the
+ * emitter is the voice's own (+0x80); a voice whose emitter is another is left playing (the function returns). The
+ * callers find the voice by the handle they kept at its start (U::Entity's eleven foot sounds, slot 951 the walking
+ * noise: handle +0x424, its stop slot 952 with the entity's +0x30) and hand their own emitter. A voice the rule above
+ * moved to X4's player (this client's own slot player's) or parked at this slot's player (slot 1's player's) was never
+ * stopped: a loop played on for good. 2 Dec, render_parity's --solo 2 run: client 2's walking noise (repeat -1,
+ * footstep_player_walking_noise_01, 2D at the listener) played through every reading of the foot spot after player 2's
+ * walk had ended, at gain 0.39, the spot 5.4 dB louder than player 1's. So the stop's entry goes through ours (its first
+ * instruction, mov [rsp+8],rbx, on a trampoline of this module's own near page): a stop whose emitter is not the voice's,
+ * with the voice's emitter the one the rule gave it in place of this one, gets the voice's own emitter. Every other stop
+ * as it came. Installed and removed with the sound's source; pinned with it; its entry checked every gate tick with it
+ * (221, why source_entry_lost). Status stop=calls/moved/parked (stops matched). */
+#define PRES_END 0x14ef7b0u              /* the voice's stop (voice, emitter, flag, flag) */
+#define PRES_END_SIZE 0x176u
+#define PRES_END_SHA "37f28726ffb93d2a12ecb51e3a5220fefba301fbdc8b11e8e688010c8b7f9d40"
+#define PRES_END_HEAD 5u
+#define PRES_END_JUMP 0x00u              /* on this module's own near page: jmp [rip] to pres_stop_own */
+#define PRES_END_TRAMPOLINE 0x20u        /* mov [rsp+8],rbx; then on at +5 */
+static const unsigned char pres_stop_head[PRES_END_HEAD]={0x48,0x89,0x5c,0x24,0x08};
+typedef void (*pres_stop_fn)(void *voice,uintptr_t emitter,uintptr_t flag,uintptr_t now);
+static unsigned char *pres_stop_page;
+static int pres_stop_installed;
+static unsigned char pres_stop_patched[PRES_END_HEAD];
+static volatile LONG64 pres_stop_calls,pres_stop_moved,pres_stop_parked;
+static pres_stop_fn pres_stop_test;   /* tests: X4's stop */
+static int pres_stop_pins(void) {
+    return hash_ok(X4P(PRES_END),PRES_END_SIZE,PRES_END_SHA) && !memcmp(X4P(PRES_END),pres_stop_head,PRES_END_HEAD) && !(PRES_END&15u) &&
+        !memcmp(X4P(PRES_END)+0x7d,"\x48\x8b\x83\x80\x00\x00\x00",7) && !memcmp(X4P(PRES_END)+0x8b,"\x48\x3b\xf0",3);   /* mov rax,[rbx+0x80]; cmp rsi,rax */
+}
+/* The emitter a stop goes on with: the voice's own when the rule above gave the voice that one in place of this one. */
+static uintptr_t pres_stop_rule(const unsigned char *voice,uintptr_t emitter) {
+    InterlockedIncrement64(&pres_stop_calls);
+    if(!pres_stop_installed || !pres_slot || !pslot_p1 || !voice || emitter<=0x30u) return emitter;
+    uintptr_t own=0;
+    if(!read_local(voice+0x80,&own,8) || !own || own==emitter) return emitter;
+    unsigned char *const player=pslots[pres_slot].player;
+    if(own==(uintptr_t)(pslot_p1+0x30) && pres_source_slot((const unsigned char*)(emitter-0x30u))==pres_slot) {InterlockedIncrement64(&pres_stop_moved);return own;}
+    if(player && own==(uintptr_t)(player+0x30) && pres_source_slot((const unsigned char*)(emitter-0x30u))==1) {InterlockedIncrement64(&pres_stop_parked);return own;}
+    return emitter;
+}
+static __attribute__((noinline)) void pres_stop_own(void *voice,uintptr_t emitter,uintptr_t flag,uintptr_t now) {
+    emitter=pres_stop_rule((const unsigned char*)voice,emitter);
+    (pres_stop_test?pres_stop_test:(pres_stop_fn)(void*)(pres_stop_page+PRES_END_TRAMPOLINE))(voice,emitter,flag,now);
+}
+static int pres_stop_install(void) {
+    DWORD old,ignored;
+    if(pres_stop_installed) return 1;
+    if(memcmp(X4B(pnat_base,PRES_END),pres_stop_head,PRES_END_HEAD)) return 0;
+    if(!pres_stop_page && !(pres_stop_page=pslot_alloc_page())) return 0;
+    if(!VirtualProtect(pres_stop_page,PVIEW_PAGE,PAGE_READWRITE,&old)) return 0;
+    memset(pres_stop_page,0xcc,0x40);
+    pview_abs_jump(pres_stop_page+PRES_END_JUMP,(void*)pres_stop_own);
+    memcpy(pres_stop_page+PRES_END_TRAMPOLINE,pres_stop_head,PRES_END_HEAD);
+    pview_abs_jump(pres_stop_page+PRES_END_TRAMPOLINE+PRES_END_HEAD,X4B(pnat_base,PRES_END)+PRES_END_HEAD);
+    if(!VirtualProtect(pres_stop_page,PVIEW_PAGE,PAGE_EXECUTE_READ,&ignored)) return 0;
+    FlushInstructionCache(GetCurrentProcess(),pres_stop_page,PVIEW_PAGE);
+    const int32_t rel=(int32_t)((intptr_t)(pres_stop_page+PRES_END_JUMP)-(intptr_t)(X4B(pnat_base,PRES_END)+5));
+    pres_stop_patched[0]=0xe9;memcpy(pres_stop_patched+1,&rel,4);
+    pres_stop_installed=1;   /* before the entry: a stop through it from here on is ours */
+    if(!pview_cas(PRES_END,pres_stop_head,pres_stop_patched,PRES_END_HEAD)) {pres_stop_installed=0;return 0;}
+    return 1;
+}
+static void pres_stop_uninstall(void) {
+    if(!pres_stop_installed) return;
+    if(pview_cas(PRES_END,pres_stop_patched,pres_stop_head,PRES_END_HEAD)) pres_stop_installed=0;   /* else not ours: the check names it */
+}
 static int pres_source_install(void) {
     if(pres_source_installed) return 1;
+    if(!pres_stop_install()) return 0;   /* the stop first: a voice the rule moves can always be stopped */
     if(!psnd_site_install(PRES_SOURCE,pres_source_head,PRES_SOURCE_HEAD,PRES_SOURCE_STUB,pres_source_load,sizeof(pres_source_load),(const void*)pres_source_rule,PSND_OUT_R9,1,
-                          pres_source_head,PRES_SOURCE_HEAD,PRES_SOURCE+PRES_SOURCE_HEAD,pres_source_patched)) return 0;
+                          pres_source_head,PRES_SOURCE_HEAD,PRES_SOURCE+PRES_SOURCE_HEAD,pres_source_patched)) {pres_stop_uninstall();return 0;}
     pres_source_installed=1;return 1;
 }
 static void pres_source_uninstall(void) {
-    if(!pres_source_installed) return;
-    pres_source_installed=0;   /* the rule answers X4's emitter from here on */
-    if(!pview_cas(PRES_SOURCE,pres_source_patched,pres_source_head,PRES_SOURCE_HEAD)) pres_source_installed=1;   /* not ours: the check names it */
+    if(pres_source_installed) {
+        pres_source_installed=0;   /* the rule answers X4's emitter from here on */
+        if(!pview_cas(PRES_SOURCE,pres_source_patched,pres_source_head,PRES_SOURCE_HEAD)) pres_source_installed=1;   /* not ours: the check names it */
+    }
+    pres_stop_uninstall();   /* the voices moved before still meet their stops: the stop's rule reads only the voice and the slots */
 }
-static int pres_source_intact(void) {return !pres_source_installed || !memcmp(pnat_base+PRES_SOURCE,pres_source_patched,PRES_SOURCE_HEAD);}
+static int pres_source_intact(void) {
+    return (!pres_source_installed || !memcmp(X4B(pnat_base,PRES_SOURCE),pres_source_patched,PRES_SOURCE_HEAD)) &&
+        (!pres_stop_installed || !memcmp(X4B(pnat_base,PRES_END),pres_stop_patched,PRES_END_HEAD));
+}
 static int pres_source_status(char *out,size_t capacity) {
-    const int n=snprintf(out,capacity," source=%d/%d/%lld/%lld/%lld/%lld",pres_source,pres_source_installed,(long long)pres_source_starts,(long long)pres_source_moved,
-        (long long)pres_source_kept,(long long)pres_source_parked);
+    const int n=snprintf(out,capacity," source=%d/%d/%lld/%lld/%lld/%lld stop=%d/%lld/%lld/%lld",pres_source,pres_source_installed,(long long)pres_source_starts,(long long)pres_source_moved,
+        (long long)pres_source_kept,(long long)pres_source_parked,pres_stop_installed,(long long)pres_stop_calls,(long long)pres_stop_moved,(long long)pres_stop_parked);
     return n>0 && (size_t)n<capacity?n:0;
 }
 /* ---- a sound's first play (native_gate_sound_play_scope, a session default; stop 223) ----
@@ -842,10 +916,10 @@ static int pres_play,pres_play_installed;
 static unsigned char pres_play_patched[PRES_PLAY_SIZE];
 static volatile LONG64 pres_play_starts,pres_play_deferred;
 static int pres_play_pins(void) {
-    return pres_source_pins() && !memcmp(image+PRES_PLAY_SITE,pres_play_head,PRES_PLAY_SIZE) && image[PRES_PLAY_CALL]==0xe8 &&
-        *(const int32_t*)(image+PRES_PLAY_CALL+1)==(int32_t)(PRES_PLAY_FN-PRES_PLAY_AFTER) &&
-        hash_ok(image+PRES_PLAY_FN,PRES_PLAY_FN_SIZE,PRES_PLAY_FN_SHA) && hash_ok(image+PRES_VOICE_UPDATE,PRES_VOICE_UPDATE_SIZE,PRES_VOICE_UPDATE_SHA) &&
-        hash_ok(image+PRES_VOICES,PRES_VOICES_SIZE,PRES_VOICES_SHA);
+    return pres_source_pins() && !memcmp(X4P(PRES_PLAY_SITE),pres_play_head,PRES_PLAY_SIZE) && X4P(PRES_PLAY_CALL)[0]==0xe8 &&
+        X4REL(PRES_PLAY_AFTER,*(const int32_t*)(X4P(PRES_PLAY_CALL)+1))==PRES_PLAY_FN &&
+        hash_ok(X4P(PRES_PLAY_FN),PRES_PLAY_FN_SIZE,PRES_PLAY_FN_SHA) && hash_ok(X4P(PRES_VOICE_UPDATE),PRES_VOICE_UPDATE_SIZE,PRES_VOICE_UPDATE_SHA) &&
+        hash_ok(X4P(PRES_VOICES),PRES_VOICES_SIZE,PRES_VOICES_SHA);
 }
 /* 1: X4 plays the voice now; 0: not now (its play bit clear, or X4's sound update in client k's scope plays it). */
 static uintptr_t pres_play_rule(const unsigned char *voice) {
@@ -868,15 +942,15 @@ static unsigned pres_play_stub(unsigned char *p,unsigned room,const void *fn,con
 static int pres_play_install(void) {
     DWORD old,ignored;unsigned char stub[PSND_STUB_ROOM];
     if(pres_play_installed) return 1;
-    if(!pslot_page || memcmp(pnat_base+PRES_PLAY_SITE,pres_play_head,PRES_PLAY_SIZE)) return 0;
-    const unsigned n=pres_play_stub(stub,sizeof(stub),(const void*)pres_play_rule,pnat_base+PRES_PLAY_CALL,pnat_base+PRES_PLAY_AFTER);
+    if(!pslot_page || memcmp(X4B(pnat_base,PRES_PLAY_SITE),pres_play_head,PRES_PLAY_SIZE)) return 0;
+    const unsigned n=pres_play_stub(stub,sizeof(stub),(const void*)pres_play_rule,X4B(pnat_base,PRES_PLAY_CALL),X4B(pnat_base,PRES_PLAY_AFTER));
     if(!n) return 0;
     if(!VirtualProtect(pslot_page,PVIEW_PAGE,PAGE_READWRITE,&old)) return 0;
     memset(pslot_page+PRES_PLAY_STUB,0xcc,PSND_STUB_ROOM);memcpy(pslot_page+PRES_PLAY_STUB,stub,n);
     if(!VirtualProtect(pslot_page,PVIEW_PAGE,PAGE_EXECUTE_READ,&ignored)) return 0;
     FlushInstructionCache(GetCurrentProcess(),pslot_page,PVIEW_PAGE);
     if(!psnd_unwind(PRES_PLAY_SITE,pslot_page+PRES_PLAY_STUB,n,0)) return 0;
-    const int32_t rel=(int32_t)((intptr_t)(pslot_page+PRES_PLAY_STUB)-(intptr_t)(pnat_base+PRES_PLAY_SITE+5));
+    const int32_t rel=(int32_t)((intptr_t)(pslot_page+PRES_PLAY_STUB)-(intptr_t)(X4B(pnat_base,PRES_PLAY_SITE)+5));
     pres_play_patched[0]=0xe9;memcpy(pres_play_patched+1,&rel,4);pres_play_patched[5]=pres_play_patched[6]=0x90;
     if(!pview_cas(PRES_PLAY_SITE,pres_play_head,pres_play_patched,PRES_PLAY_SIZE)) return 0;
     pres_play_installed=1;return 1;
@@ -886,7 +960,7 @@ static void pres_play_uninstall(void) {
     pres_play_installed=0;   /* the rule plays every voice at once from here on */
     if(!pview_cas(PRES_PLAY_SITE,pres_play_patched,pres_play_head,PRES_PLAY_SIZE)) pres_play_installed=1;   /* not ours: the check names it */
 }
-static int pres_play_intact(void) {return !pres_play_installed || !memcmp(pnat_base+PRES_PLAY_SITE,pres_play_patched,PRES_PLAY_SIZE);}
+static int pres_play_intact(void) {return !pres_play_installed || !memcmp(X4B(pnat_base,PRES_PLAY_SITE),pres_play_patched,PRES_PLAY_SIZE);}
 static int pres_play_status(char *out,size_t capacity) {
     const int n=snprintf(out,capacity," play=%d/%d/%lld/%lld",pres_play,pres_play_installed,(long long)pres_play_starts,(long long)pres_play_deferred);
     return n>0 && (size_t)n<capacity?n:0;
@@ -939,11 +1013,11 @@ static volatile LONG64 psctx_starts,psctx_stops,psctx_faults;
 static const char *psctx_why="-";
 static void *(*psctx_find)(uint64_t);   /* tests; NULL: X4's registry (0xced70) */
 static int psctx_pins(void) {
-    if(!hash_ok(image+PSCTX_ENTERED,PSCTX_ENTERED_SIZE,PSCTX_ENTERED_SHA) || !hash_ok(image+PSCTX_LEFT,PSCTX_LEFT_SIZE,PSCTX_LEFT_SHA) ||
-       !hash_ok(image+PSCTX_STOP_FN,PSCTX_STOP_FN_SIZE,PSCTX_STOP_FN_SHA) || !ss_pins()) return 0;   /* ss_pins: the start and its seven slots */
+    if(!hash_ok(X4P(PSCTX_ENTERED),PSCTX_ENTERED_SIZE,PSCTX_ENTERED_SHA) || !hash_ok(X4P(PSCTX_LEFT),PSCTX_LEFT_SIZE,PSCTX_LEFT_SHA) ||
+       !hash_ok(X4P(PSCTX_STOP_FN),PSCTX_STOP_FN_SIZE,PSCTX_STOP_FN_SHA) || !ss_pins()) return 0;   /* ss_pins: the start and its seven slots */
     for(unsigned i=0;i<SS_VTABLES;i++) {
         void *stop=NULL;
-        if(!read_local(image+ss_vtables[i]+PSCTX_STOP_SLOT,&stop,8) || stop!=(void*)(image+PSCTX_STOP_FN)) return 0;
+        if(!read_local(X4P(ss_vtables[i])+PSCTX_STOP_SLOT,&stop,8) || stop!=(void*)(X4P(PSCTX_STOP_FN))) return 0;
     }
     return 1;
 }
@@ -951,7 +1025,7 @@ static int psctx_pins(void) {
 static int psctx_is_ship(const unsigned char *p) {
     const unsigned char *vtable=NULL;
     if(!p || !read_local(p,&vtable,8) || !vtable) return 0;
-    for(unsigned i=0;i<SS_VTABLES;i++) if(vtable==pnat_base+ss_vtables[i]) return 1;
+    for(unsigned i=0;i<SS_VTABLES;i++) if(vtable==X4B(pnat_base,ss_vtables[i])) return 1;
     return 0;
 }
 /* The ship a component lies in, itself included; NULL when none (a room of a station). */
@@ -965,7 +1039,7 @@ static unsigned char *psctx_ship_of(unsigned char *p) {
 static void *psctx_lookup(uint64_t id) {
     void *map=NULL;
     if(psctx_find) return psctx_find(id);
-    return id && read_local(pnat_base+0x6cf1500,&map,8) && map?((void*(*)(void*,uint64_t,int))(pnat_base+0xced70))(map,id,4):NULL;
+    return id && read_local(X4B(pnat_base,0x6cf1500),&map,8) && map?((void*(*)(void*,uint64_t,int))(X4B(pnat_base,0xced70)))(map,id,4):NULL;
 }
 /* Slot 1143 or 1144 of a ship, as its camera handler calls it; no call on anything else (another class has other
  * functions there, or none). 0 on a fault (the module ends). */
@@ -973,12 +1047,12 @@ static int psctx_call(unsigned char *ship,int start) {
     psctx_list list;void **vtable=NULL;void *fn=NULL;uint32_t kind=0;
     memset(&list,0,sizeof(list));list.capacity=4;list.count=1;
     if(!psctx_is_ship(ship)) return 1;
-    if(!read_local(pnat_base+PSCTX_KIND,&kind,4) || !read_local(ship,&vtable,8) || !vtable ||
+    if(!read_local(X4B(pnat_base,PSCTX_KIND),&kind,4) || !read_local(ship,&vtable,8) || !vtable ||
        !read_local((unsigned char*)vtable+(start?PSCTX_START_SLOT:PSCTX_STOP_SLOT),&fn,8) || !fn) return 1;
     list.inline_[0]=kind;
     uint64_t word=0,*volatile rng=pres_rng_hold(&word);volatile int fault=0;
     __try {
-        if(start) ((psctx_start_fn)fn)(ship,&list,pnat_base+PSCTX_NAME,1);else ((psctx_stop_fn)fn)(ship,&list);
+        if(start) ((psctx_start_fn)fn)(ship,&list,X4B(pnat_base,PSCTX_NAME),1);else ((psctx_stop_fn)fn)(ship,&list);
     }
     __except(GetExceptionCode()==EXCEPTION_ACCESS_VIOLATION?EXCEPTION_EXECUTE_HANDLER:EXCEPTION_CONTINUE_SEARCH) {fault=1;}
     pres_rng_back(rng,word);
@@ -1035,8 +1109,8 @@ static void pres_refill_call(void *camera) {
 /* The click's pick was asked for (header, 9fe5ed): taken over from X4's own call, in the scope that is open. */
 static void pres_click_take(void *player) {
     uint32_t asked=0;
-    if(!pres_fn.click || !read_local(pnat_base+PRES_CLICK_ASKED,&asked,4) || !asked) return;
-    *(volatile uint32_t*)(pnat_base+PRES_CLICK_ASKED)=0;   /* as 9fe5e3 does before its call */
+    if(!pres_fn.click || !read_local(X4B(pnat_base,PRES_CLICK_ASKED),&asked,4) || !asked) return;
+    *(volatile uint32_t*)(X4B(pnat_base,PRES_CLICK_ASKED))=0;   /* as 9fe5e3 does before its call */
     InterlockedIncrement64(&pres_clicks);
     pres_fn.click(player);
 }
@@ -1075,7 +1149,7 @@ static int pres_anchor_placed(unsigned char *universe,const pslot_slot *s) {
 /* In the pass: X4 moved it back for slot 1's player. The caller is outside any scope. */
 static int pres_anchor_check(void) {
     pslot_slot *s=&pslots[pres_slot];unsigned char *universe=NULL;
-    if(!pres_hud || !read_local(pnat_base+VPL_UNIVERSE,&universe,8) || !universe || pres_anchor_placed(universe,s)) return 1;
+    if(!pres_hud || !read_local(X4B(pnat_base,VPL_UNIVERSE),&universe,8) || !universe || pres_anchor_placed(universe,s)) return 1;
     if(!pres_enter()) return 1;   /* the next pass */
     int fault=0;uint64_t word=0,*rng=pres_rng_hold(&word);
     __try {pres_fn.anchors(universe);InterlockedIncrement64(&pres_anchor_moves);pres_anchor_moved=1;}
@@ -1087,24 +1161,24 @@ static int pres_anchor_check(void) {
 /* ---- start and stop (frame thread, pass) ---- */
 static int pres_fail(const char *why) {pres_stage="failed";if(!strcmp(pres_why,"-")) pres_why=why;pres_failed=1;return 0;}
 static int pres_entry_swap(void *expected,void *value) {
-    return pnat_swap8(pnat_base+PRES_UI_ENTRY,expected,value,1);
+    return pnat_swap8(X4B(pnat_base,PRES_UI_ENTRY),expected,value,1);
 }
 /* A call in UniverseFrameUpdate re-pointed through the slots' near page. */
 static int pres_site_install(unsigned site,unsigned target,unsigned stub_offset,void *wrapper,unsigned char patched[5]) {
-    int32_t rel=(int32_t)((intptr_t)(pnat_base+target)-(intptr_t)(pnat_base+site+5));
+    int32_t rel=(int32_t)((intptr_t)(X4B(pnat_base,target))-(intptr_t)(X4B(pnat_base,site)+5));
     unsigned char original[5]={0xe8,0,0,0,0};memcpy(original+1,&rel,4);
-    if(memcmp(pnat_base+site,original,5) || !pslot_page) return 0;
+    if(memcmp(X4B(pnat_base,site),original,5) || !pslot_page) return 0;
     DWORD old,ignored;unsigned char *stub=pslot_page+stub_offset;
     if(!VirtualProtect(pslot_page,PVIEW_PAGE,PAGE_READWRITE,&old)) return 0;
     pview_abs_jump(stub,wrapper);
     if(!VirtualProtect(pslot_page,PVIEW_PAGE,PAGE_EXECUTE_READ,&ignored)) return 0;
     FlushInstructionCache(GetCurrentProcess(),pslot_page,PVIEW_PAGE);
-    rel=(int32_t)((intptr_t)stub-(intptr_t)(pnat_base+site+5));
+    rel=(int32_t)((intptr_t)stub-(intptr_t)(X4B(pnat_base,site)+5));
     patched[0]=0xe8;memcpy(patched+1,&rel,4);
     return pview_cas(site,original,patched,5);
 }
 static int pres_site_uninstall(unsigned site,unsigned target,const unsigned char patched[5]) {
-    int32_t rel=(int32_t)((intptr_t)(pnat_base+target)-(intptr_t)(pnat_base+site+5));
+    int32_t rel=(int32_t)((intptr_t)(X4B(pnat_base,target))-(intptr_t)(X4B(pnat_base,site)+5));
     unsigned char original[5]={0xe8,0,0,0,0};memcpy(original+1,&rel,4);
     return pview_cas(site,patched,original,5);
 }
@@ -1155,7 +1229,7 @@ static void pres_unhook(void) {
 static int pres_start(uint64_t tick) {
     pslot_slot *s=&pslots[pres_slot];unsigned char *universe=NULL;uint64_t want=0;
     if(!s->seated || !s->player) return pres_fail("slot_not_seated");
-    if(!read_local(pnat_base+VPL_UNIVERSE,&universe,8) || !universe || !read_local(universe+PRES_CAMERA,&pres_camera,8) || !pres_camera) return pres_fail("no_camera");
+    if(!read_local(X4B(pnat_base,VPL_UNIVERSE),&universe,8) || !universe || !read_local(universe+PRES_CAMERA,&pres_camera,8) || !pres_camera) return pres_fail("no_camera");
     if(!read_local(s->ship+PRES_ID,&want,8) || !want) return pres_fail("ship_id");
     pres_restored=0;
     if(!pres_entry_swap((void*)pres_fn.ui_move,(void*)pres_ui_move)) return pres_fail("ui_entry");
@@ -1195,7 +1269,7 @@ static void pres_anchor_home(void) {
     if(!pres_anchor_moved) return;
     uint64_t word=0,*rng=pres_rng_hold(&word);unsigned char *universe=NULL;
     pres_anchor_moved=0;
-    __try {if(read_local(pnat_base+VPL_UNIVERSE,&universe,8) && universe) pres_fn.anchors(universe);}
+    __try {if(read_local(X4B(pnat_base,VPL_UNIVERSE),&universe,8) && universe) pres_fn.anchors(universe);}
     __except(GetExceptionCode()==EXCEPTION_ACCESS_VIOLATION?EXCEPTION_EXECUTE_HANDLER:EXCEPTION_CONTINUE_SEARCH) {InterlockedIncrement64(&pres_faults);}
     pres_rng_back(rng,word);
 }
@@ -1230,9 +1304,9 @@ static int pres_pass(uint64_t tick) {
     if(begin<=pilot_stop && tick==begin) return pres_start(tick);
     if(tick>begin && tick<=pilot_stop) {
         if(pres_open) return pres_fail("scope_left_open");
-        if(*(void*volatile*)(pnat_base+PRES_UI_ENTRY)!=(void*)pres_ui_move) return pres_fail("ui_entry_lost");
-        if(memcmp(pnat_base+PRES_REFILL_CALL,pres_site_patched,5)) return pres_fail("refill_site_lost");
-        if(memcmp(pnat_base+PRES_PICK_CALL,pres_pick_patched,5)) return pres_fail("pick_site_lost");
+        if(*(void*volatile*)(X4B(pnat_base,PRES_UI_ENTRY))!=(void*)pres_ui_move) return pres_fail("ui_entry_lost");
+        if(memcmp(X4B(pnat_base,PRES_REFILL_CALL),pres_site_patched,5)) return pres_fail("refill_site_lost");
+        if(memcmp(X4B(pnat_base,PRES_PICK_CALL),pres_pick_patched,5)) return pres_fail("pick_site_lost");
         peye_update(&pslots[pres_slot]);
         if(!pres_anchor_check()) return pres_fail(pres_fault_text);
         pres_plan_follow(&pslots[pres_slot]);pres_plan_kick(&pslots[pres_slot],tick);
@@ -1284,7 +1358,7 @@ static const char *pres_diff_take(void) {
 }
 static int pres_status(char *out,size_t capacity) {
     int mode=-1;unsigned char *universe=NULL,*camera=NULL;
-    if(read_local(pnat_base+VPL_UNIVERSE,&universe,8) && universe && read_local(universe+PRES_CAMERA,&camera,8) && camera) read_local(camera+PRES_MODE,&mode,4);
+    if(read_local(X4B(pnat_base,VPL_UNIVERSE),&universe,8) && universe && read_local(universe+PRES_CAMERA,&camera,8) && camera) read_local(camera+PRES_MODE,&mode,4);
     int n=snprintf(out,capacity," present=%s present_why=%s present_slot=%u scopes=%lld ui=%lld render=%lld local=%lld refills=%lld picks=%lld skipped=%lld "
         "refused=%lld/%lld/%s targets=%lld/%llx faults=%lld camera_mode=%d asks=%llx/%llx/%llx hud=%d/%lld rng_moved=%lld walk_hud=%d/%lld plan=%d/%lld/%lld/%lld/%lld clicks=%lld foot=%lld/%lld",pres_stage,pres_why,pres_slot,(long long)pres_scopes,(long long)pres_ui,
         (long long)pres_render,(long long)pres_local,(long long)pres_refills,(long long)pres_picks,(long long)pres_skipped,(long long)pres_refused,(long long)pres_refused_player,

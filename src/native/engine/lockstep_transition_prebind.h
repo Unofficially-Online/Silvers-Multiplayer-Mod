@@ -40,8 +40,8 @@ static int transition_prebind_config(const char *run) {
     if(n<0 || (size_t)n>=sizeof(preimage) || !hash_ok(preimage,(ULONG)n,initial_state_digest)) return 0;
     int ok=0;AcquireSRWLockExclusive(&transition_lock);transition_prebind_ledger *p=&transition_prebind;
     if(!stats.active || !used || !image || !thunk || !boot_mode || GetCurrentThreadId()!=ui_thread ||
-       !read_local(image+WORD_RVA,&main_word,8) || main_word!=patched_word || transition_closing ||
-       !read_local(image+0x2c39488+0x198,&slot,8) || slot!=(uintptr_t)(image+0xd8dd00) ||
+       !read_local(X4P(WORD_RVA),&main_word,8) || main_word!=patched_word || transition_closing ||
+       !read_local(X4P(0x2c39488)+0x198,&slot,8) || slot!=(uintptr_t)(X4P(0xd8dd00)) ||
        boot_phase<0 || boot_phase>3 || stats.issued>120 || stats.slot!=1 || boot_options!=70377334178981ULL ||
        transition_saved_count!=1 || transition_saved_last!=120 ||
        strcmp(transition_saved_manifest,"2|00000000000ae79c/p/ship_arg_s_scout_01_a_macro/player") ||
@@ -50,7 +50,7 @@ static int transition_prebind_config(const char *run) {
         ok=transition_started && transition_enabled && transition_sites==7 && !transition_open &&
            p->image==(uintptr_t)image && p->thunk==(uintptr_t)thunk && p->started==boot_started &&
            p->port==remote_port && p->timeout==timeout_ms && !strcmp(p->run,run) && !strcmp(p->digest,initial_state_digest);
-        for(unsigned i=0;ok && i<3;i++) {uint64_t word=0;ok=read_local(image+transition_entries[i],&word,8) && word==transition_patched[i];}
+        for(unsigned i=0;ok && i<3;i++) {uint64_t word=0;ok=read_local(X4P(transition_entries[i]),&word,8) && word==transition_patched[i];}
         goto done;
     }
     if(boot_phase || stats.issued || transition_started || transition_saved_bound) goto done;
@@ -66,7 +66,7 @@ static void *transition_prebind_enqueue(transition_reader read,void *manager,uin
     AcquireSRWLockExclusive(&transition_lock);
     if(p->reserved && p->command==(uintptr_t)command) {transition_prebind_poison_locked(2);duplicate=1;}
     if(!transition_saved_bound && transition_saved_count==1 && runtime && transition_saved_watches[0].runtime==runtime &&
-       caller==(uintptr_t)(image+0xd8dd26)) {
+       caller==(uintptr_t)(X4P(0xd8dd26))) {
         candidate=1;w=transition_saved_watches[0];if(p->reserved) duplicate=1;
         transition_scope *scope=transition_tls==TLS_OUT_OF_INDEXES?NULL:TlsGetValue(transition_tls);
         transition_event *parent=scope?scope->event:NULL;
@@ -82,13 +82,13 @@ static void *transition_prebind_enqueue(transition_reader read,void *manager,uin
     if(!allowed) {InterlockedIncrement64(&transition_saved_queue_failures);return p;}
     transition_prebind_row row={0};transition_state again;transition_registry_identity registry;uintptr_t expected=0,slot=0;
     unsigned mode=0;int good=transition_model_copy_read(read,command,row.bytes,&mode)==1 && mode==0 &&
-        read(image+0x6cf21c8,&expected,8) && expected==(uintptr_t)manager &&
-        read(image+0x2c39488+0x198,&slot,8) && slot==(uintptr_t)(image+0xd8dd00) &&
+        read(X4P(0x6cf21c8),&expected,8) && expected==(uintptr_t)manager &&
+        read(X4P(0x2c39488)+0x198,&slot,8) && slot==(uintptr_t)(X4P(0xd8dd00)) &&
         transition_read_native((void*)w.object,NULL,w.saved,w.runtime,&row.state) &&
         row.state.controller_type==w.initial_type && w.initial_type==0x2c39488 && row.state.owns_agent==1 && row.state.player==1 &&
-        transition_saved_guard(&w,&row.state) && transition_registry_read(read,image+0x6cf1500,w.runtime,w.object,&row.registry) &&
+        transition_saved_guard(&w,&row.state) && transition_registry_read(read,X4P(0x6cf1500),w.runtime,w.object,&row.registry) &&
         transition_read_native((void*)w.object,NULL,w.saved,w.runtime,&again) && !memcmp(&row.state,&again,sizeof(again)) &&
-        transition_saved_guard(&w,&again) && transition_registry_read(read,image+0x6cf1500,w.runtime,w.object,&registry) &&
+        transition_saved_guard(&w,&again) && transition_registry_read(read,X4P(0x6cf1500),w.runtime,w.object,&registry) &&
         !memcmp(&row.registry,&registry,sizeof(registry));
     transition_event *e=transition_begin(TR_MODEL_ENQUEUE,caller);
     if(!e) good=0;

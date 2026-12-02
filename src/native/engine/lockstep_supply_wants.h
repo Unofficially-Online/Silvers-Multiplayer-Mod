@@ -49,7 +49,7 @@ static volatile LONG64 sw_rows,sw_failures;
 static uint64_t sw_from,sw_to,sw_calls;
 static const char *sw_stage="idle";
 static sw_fn sw_native=NULL; /* tests substitute */
-static int32_t sw_rel(unsigned i,const void *target) {return (int32_t)((intptr_t)target-(intptr_t)(image+sw_sites[i].site+5));}
+static int32_t sw_rel(unsigned i,const void *target) {return (int32_t)((intptr_t)target-(intptr_t)(X4P(sw_sites[i].site)+5));}
 /* The first MSVC std::string in the ware object (+0 .. +0x100) that reads as an identifier. */
 static void sw_ware_id_cap(const void *ware,char *out,size_t room) {
     strcpy(out,"?");if(!ware) return;
@@ -84,7 +84,7 @@ static void sw_note(unsigned site,const void *container,const unsigned char *lis
     InterlockedExchange64(&r->ready,index);
 }
 static __attribute__((noinline)) void *sw_call(unsigned site,void *container,void *list,uint64_t a3,uint64_t a4) {
-    sw_fn f=sw_native?sw_native:(sw_fn)(void *)(image+SW_TARGET);
+    sw_fn f=sw_native?sw_native:(sw_fn)(void *)(X4P(SW_TARGET));
     void *result=f(container,list,a3,a4);++sw_calls;
     sw_note(site,container,list,a3&0xff,a4&0xff);
     return result;
@@ -99,30 +99,30 @@ static void sw_write_stub(unsigned char *p,unsigned site) {
 }
 static int sw_stub_ok(const unsigned char *p,unsigned site) {unsigned char want[14];sw_write_stub(want,site);return p && !memcmp(p,want,14);}
 static int sw_state(unsigned i) {
-    unsigned char now[5];if(!read_local(image+sw_sites[i].site,now,5) || now[0]!=0xe8) return -1;
+    unsigned char now[5];if(!read_local(X4P(sw_sites[i].site),now,5) || now[0]!=0xe8) return -1;
     int32_t d;memcpy(&d,now+1,4);
-    if(d==sw_rel(i,image+SW_TARGET)) return 0;
+    if(d==sw_rel(i,X4P(SW_TARGET))) return 0;
     if(sw_page && d==sw_rel(i,sw_page+SW_STUB*i)) return 1;
     return -1;
 }
 static int sw_pins(void) {
     for(unsigned i=0;i<SW_SITES;i++) {
         unsigned char copy[0x20];
-        if(sw_state(i)<0 || !read_local(image+sw_sites[i].site-0x10,copy,sizeof(copy))) return 0;
-        int32_t d=sw_rel(i,image+SW_TARGET);memcpy(copy+0x11,&d,4);
+        if(sw_state(i)<0 || !read_local(X4P(sw_sites[i].site)-0x10,copy,sizeof(copy))) return 0;
+        int32_t d=sw_rel(i,X4P(SW_TARGET));memcpy(copy+0x11,&d,4);
         if(!hash_ok(copy,sizeof(copy),sw_sites[i].sha)) return 0;
     }
     return 1;
 }
 static unsigned char *sw_alloc_page(void) {
-    uintptr_t at=(uintptr_t)(image+0x300000u)&~(uintptr_t)65535;
+    uintptr_t at=(uintptr_t)(X4P(0x300000u))&~(uintptr_t)65535;
     for(uintptr_t distance=65536;distance<0x70000000;distance+=65536)
         for(int sign=-1;sign<=1;sign+=2) {
             uintptr_t candidate=sign<0?at-distance:at+distance;
             unsigned char *p=VirtualAlloc((void*)candidate,0x1000,MEM_RESERVE|MEM_COMMIT,PAGE_READWRITE);
             if(!p) continue;
             int ok=1;
-            for(unsigned i=0;i<SW_SITES && ok;i++) {intptr_t d=(intptr_t)p-(intptr_t)(image+sw_sites[i].site+5);ok=d>INT32_MIN+0x1000 && d<INT32_MAX-0x1000;}
+            for(unsigned i=0;i<SW_SITES && ok;i++) {intptr_t d=(intptr_t)p-(intptr_t)(X4P(sw_sites[i].site)+5);ok=d>INT32_MIN+0x1000 && d<INT32_MAX-0x1000;}
             if(ok) return p;
             VirtualFree(p,0,MEM_RELEASE);
         }
@@ -134,7 +134,7 @@ static int sw_cas(unsigned i,int32_t expected,int32_t value) {
 static void sw_restore(void) {
     if(!sw_installed) return;
     for(unsigned i=0;i<SW_SITES;i++)
-        if((sw_done>>i)&1u && sw_state(i)==1 && sw_cas(i,sw_rel(i,sw_page+SW_STUB*i),sw_rel(i,image+SW_TARGET))) sw_done&=~(1u<<i);
+        if((sw_done>>i)&1u && sw_state(i)==1 && sw_cas(i,sw_rel(i,sw_page+SW_STUB*i),sw_rel(i,X4P(SW_TARGET)))) sw_done&=~(1u<<i);
     if(!sw_done) {sw_installed=0;sw_restored=1;}
 }
 /* Before the first admitted frame, on the MoveWorker; a rerun with the same window is accepted. */
@@ -154,7 +154,7 @@ static int sw_arm(uint64_t from,uint64_t to) {
     FlushInstructionCache(GetCurrentProcess(),sw_page,0x1000);
     sw_from=from;sw_to=to;sw_rows=0;sw_calls=0;sw_failures=0;sw_restored=0;sw_installed=1;
     for(unsigned i=0;i<SW_SITES;i++) {
-        if(!sw_cas(i,sw_rel(i,image+SW_TARGET),sw_rel(i,sw_page+SW_STUB*i))) {sw_stage="cas";sw_restore();sw_installed=0;return 0;}
+        if(!sw_cas(i,sw_rel(i,X4P(SW_TARGET)),sw_rel(i,sw_page+SW_STUB*i))) {sw_stage="cas";sw_restore();sw_installed=0;return 0;}
         sw_done|=1u<<i;
     }
     sw_stage="armed";return 1;

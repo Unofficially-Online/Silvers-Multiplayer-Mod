@@ -24,14 +24,14 @@ static void test_travel_determinism(void) {
     }
     memset(batch,0,sizeof(batch));*(uint64_t*)(batch+8)=3;*(unsigned char**)(batch+0x10)=sentinel;
     *(unsigned char**)(sentinel+8)=ships[0].node;*(unsigned char**)(batch+0x18)=ships[0].node;
-    memset(payload,0,sizeof(payload));*(unsigned char**)payload=batch;*(void**)(payload+8)=image+TRAVEL_BATCH_JOB;
+    memset(payload,0,sizeof(payload));*(unsigned char**)payload=batch;*(void**)(payload+8)=X4P(TRAVEL_BATCH_JOB);
     test_tr_tls=tls;memset(tls,0,sizeof(tls));
     const uint64_t time=0x401c772015d867c4ULL,previous=0x401c660f04c756b3ULL,rng=0x1234567890abcdefULL;const uint32_t view=1;
     memcpy(tls+0x300,&time,8);memcpy(tls+0x328,&previous,8);memcpy(tls+0x314,&view,4);memcpy(tls+0x318,&rng,8);
     int saved_active=stats.active,saved_phase=boot_phase;uint64_t saved_issued=stats.issued;
     stats.active=1;boot_phase=3;stats.issued=5;InterlockedExchange(&travel_active,1);
     travel_tick=UINT64_MAX;travel_passes=travel_batches=0;test_tr_jobs=test_tr_queued=0;
-    #define TR_CALL(cb) travel_queue_impl(test_tr_queue,(void*)test_tr_job,image+TRAVEL_BATCH_JOB,tls,NULL,(void*)(cb),payload,1,0)
+    #define TR_CALL(cb) travel_queue_impl(test_tr_queue,(void*)test_tr_job,X4P(TRAVEL_BATCH_JOB),tls,NULL,(void*)(cb),payload,1,0)
     assert(TR_CALL(test_tr_job)==0 && test_tr_jobs==1 && !test_tr_queued && test_tr_seen_payload==payload);
     /* A JobThread context: no synced game time, published view, per-batch key. */
     assert(!test_tr_seen_time && !test_tr_seen_previous && !test_tr_seen_view &&
@@ -70,23 +70,23 @@ static void test_travel_determinism(void) {
     unsigned jobs=test_tr_jobs;
     assert(TR_CALL(test_tr_queue)==7 && test_tr_queued==1);
     *(uint64_t*)(payload+0x20)=1;assert(TR_CALL(test_tr_job)==7 && test_tr_queued==2);*(uint64_t*)(payload+0x20)=0;
-    *(void**)(payload+8)=NULL;assert(TR_CALL(test_tr_job)==7 && test_tr_queued==3);*(void**)(payload+8)=image+TRAVEL_BATCH_JOB;
+    *(void**)(payload+8)=NULL;assert(TR_CALL(test_tr_job)==7 && test_tr_queued==3);*(void**)(payload+8)=X4P(TRAVEL_BATCH_JOB);
     boot_phase=2;assert(TR_CALL(test_tr_job)==7 && test_tr_queued==4);boot_phase=3;
     InterlockedExchange(&travel_active,0);assert(TR_CALL(test_tr_job)==7 && test_tr_queued==5);InterlockedExchange(&travel_active,1);
     assert(test_tr_jobs==jobs && travel_forwarded==5 && !travel_failures);
     /* An unreadable batch refuses before the job runs; it is queued natively and counted. */
     *(unsigned char**)(batch+0x10)=NULL;assert(TR_CALL(test_tr_job)==7 && test_tr_jobs==jobs && travel_failures==1 && !strcmp(travel_stage,"batch"));
     *(unsigned char**)(batch+0x10)=sentinel;
-    assert(travel_queue_impl(test_tr_queue,(void*)test_tr_job,image+TRAVEL_BATCH_JOB,NULL,NULL,(void*)test_tr_job,payload,1,0)==7 &&
+    assert(travel_queue_impl(test_tr_queue,(void*)test_tr_job,X4P(TRAVEL_BATCH_JOB),NULL,NULL,(void*)test_tr_job,payload,1,0)==7 &&
            travel_failures==2 && !strcmp(travel_stage,"tls"));
     #undef TR_CALL
     /* Restoration only replaces words that still hold this patch. */
     travel_original[0]=0x1111;travel_original[1]=0x2222;travel_patched[0]=0x3333;travel_patched[1]=0x4444;
-    *(uint64_t*)(image+TRAVEL_SITE_A)=0x3333;*(uint64_t*)(image+TRAVEL_SITE_B)=0x5555;
+    *(uint64_t*)(X4P(TRAVEL_SITE_A))=0x3333;*(uint64_t*)(X4P(TRAVEL_SITE_B))=0x5555;
     travel_installed=1;travel_site_patched[0]=travel_site_patched[1]=1;travel_restore();
-    assert(travel_installed && !travel_restored && *(uint64_t*)(image+TRAVEL_SITE_A)==0x1111 && *(uint64_t*)(image+TRAVEL_SITE_B)==0x5555 && !travel_active);
-    *(uint64_t*)(image+TRAVEL_SITE_B)=0x4444;travel_restore();
-    assert(!travel_installed && travel_restored && *(uint64_t*)(image+TRAVEL_SITE_B)==0x2222 && travel_owned());
+    assert(travel_installed && !travel_restored && *(uint64_t*)(X4P(TRAVEL_SITE_A))==0x1111 && *(uint64_t*)(X4P(TRAVEL_SITE_B))==0x5555 && !travel_active);
+    *(uint64_t*)(X4P(TRAVEL_SITE_B))=0x4444;travel_restore();
+    assert(!travel_installed && travel_restored && *(uint64_t*)(X4P(TRAVEL_SITE_B))==0x2222 && travel_owned());
     assert(!travel_arm()); /* No active boot gate in this harness. */
     char status[2048];assert(travel_status(status,sizeof(status)) && strstr(status,"failures=2") && strstr(status," sum_pass_us=") &&
                              strstr(status," sum_post_tsnap_us=") && strstr(status," sum_post_routes_us="));

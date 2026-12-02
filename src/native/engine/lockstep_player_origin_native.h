@@ -46,19 +46,19 @@ typedef struct {
 } origin_player_view;
 static int origin_player_read(origin_player_view *out) {
     origin_player_view s={0};uintptr_t type;transition_registry_identity registry;
-    if(!read_local(image+0x3d198f8,&s.universe,8) ||
+    if(!read_local(X4P(0x3d198f8),&s.universe,8) ||
        !transition_read_offset(read_local,s.universe,0x230,&s.player,8) || s.player!=origin_player ||
-       !read_local((void*)s.player,&type,8) || type!=(uintptr_t)(image+0x2b329a8) ||
+       !read_local((void*)s.player,&type,8) || type!=(uintptr_t)(X4P(0x2b329a8)) ||
        !transition_read_offset(read_local,s.player,8,&s.runtime,8) || s.runtime!=origin_runtime ||
        world_identity_lookup(s.runtime)!=origin_player_saved ||
-       !transition_registry_read(read_local,image+0x6cf1500,s.runtime,s.player,&registry)) return 0;
+       !transition_registry_read(read_local,X4P(0x6cf1500),s.runtime,s.player,&registry)) return 0;
     uintptr_t object=s.player;
     for(unsigned i=0;i<16;i++) {
         if(!transition_read_offset(read_local,object,0x70,&object,8) || !object || object==s.player) return 0;
         for(unsigned j=0;j<i;j++) if(s.path[j]==object) return 0;
         s.path[i]=object;s.count=i+1;
         if(!transition_read_offset(read_local,object,8,&s.path_runtime[i],8) || !world_identity_lookup(s.path_runtime[i]) ||
-           !transition_registry_read(read_local,image+0x6cf1500,s.path_runtime[i],object,&registry)) return 0;
+           !transition_registry_read(read_local,X4P(0x6cf1500),s.path_runtime[i],object,&registry)) return 0;
         if(world_identity_lookup(s.path_runtime[i])==origin_ship_saved) {*out=s;return 1;}
     }
     return 0;
@@ -80,19 +80,19 @@ static int origin_clock(const void *teb,uint64_t *bits) {
 }
 static int origin_integrity(void) {
     unsigned __int128 word;uint64_t slot;
-    return read_local(image+PORIGIN_WORD,&word,16) && word==origin_patched_word &&
-        read_local(image+PORIGIN_SLOT,&slot,8) && slot==origin_patched_slot;
+    return read_local(X4P(PORIGIN_WORD),&word,16) && word==origin_patched_word &&
+        read_local(X4P(PORIGIN_SLOT),&slot,8) && slot==origin_patched_slot;
 }
 static int origin_capture(void *teb,unsigned stage,const porigin_arguments *a,porigin_sample *out) {
     unsigned char event[24],again[24];uintptr_t type;uint64_t counter,reference;uint64_t tick=stats.issued;
     if(!origin_window() || (GetCurrentThreadId()!=main_thread && GetCurrentThreadId()!=ui_thread) || !origin_integrity() ||
        !read_local(a->event,event,sizeof(event))) return 0;
     memcpy(&type,event,8);memcpy(&counter,event+8,8);memcpy(&reference,event+16,8);
-    if(type!=(uintptr_t)(image+0x2a85278) || (stage==PO_POST && (counter || reference)) ||
+    if(type!=(uintptr_t)(X4P(0x2a85278)) || (stage==PO_POST && (counter || reference)) ||
        !origin_identity(out) || !origin_clock(teb,&out->clock_bits) || !read_local(a->event,again,sizeof(again))) return 0;
     if(stage!=PO_AFTER) {
         uintptr_t controller_type;unsigned char player;
-        if(!read_local((void*)out->controller,&controller_type,8) || controller_type!=(uintptr_t)(image+0x2c39488) ||
+        if(!read_local((void*)out->controller,&controller_type,8) || controller_type!=(uintptr_t)(X4P(0x2c39488)) ||
            !transition_read_offset(read_local,out->binding.agent,0xf79,&player,1) || player!=1) return 0;
     }
     uintptr_t final_type;memcpy(&final_type,again,8);
@@ -103,7 +103,7 @@ static int origin_capture(void *teb,unsigned stage,const porigin_arguments *a,po
 }
 static uint64_t origin_observe_post(porigin_post_fn original,void *receiver,void *event,double due,unsigned char flags,
                                     uintptr_t caller,void *teb) {
-    int admitted=origin_enter();unsigned rva=caller>=(uintptr_t)image && caller<(uintptr_t)(image+0x6fa9000)?(unsigned)(caller-(uintptr_t)image):0;
+    int admitted=origin_enter();unsigned rva=caller>=(uintptr_t)image && caller<(uintptr_t)(X4P(0x6fa9000))?(unsigned)(X4R(caller)):0;
     uint64_t result=0;
     __try {result=porigin_observe_post(&origin_ledger,origin_capture,teb,original,receiver,event,due,flags,rva);}
     __finally {origin_leave(admitted,AbnormalTermination());}
@@ -111,18 +111,18 @@ static uint64_t origin_observe_post(porigin_post_fn original,void *receiver,void
 }
 static uint64_t origin_observe_delivery(porigin_delivery_fn original,void *event,void *receiver,void *source,double due,
                                         uintptr_t caller,void *teb) {
-    int admitted=origin_enter();unsigned rva=caller>=(uintptr_t)image && caller<(uintptr_t)(image+0x6fa9000)?(unsigned)(caller-(uintptr_t)image):0;
+    int admitted=origin_enter();unsigned rva=caller>=(uintptr_t)image && caller<(uintptr_t)(X4P(0x6fa9000))?(unsigned)(X4R(caller)):0;
     uint64_t result=0;
     __try {result=porigin_observe_delivery(&origin_ledger,origin_capture,teb,original,event,receiver,source,due,rva);}
     __finally {origin_leave(admitted,AbnormalTermination());}
     return result;
 }
 static uint64_t origin_post(void *receiver,void *event,double due,unsigned char flags) {
-    return origin_observe_post((porigin_post_fn)(image+0x99a3f0),receiver,event,due,flags,
+    return origin_observe_post((porigin_post_fn)(X4P(0x99a3f0)),receiver,event,due,flags,
         (uintptr_t)__builtin_return_address(0),NtCurrentTeb());
 }
 static uint64_t origin_delivery(void *event,void *receiver,void *source,double due) {
-    return origin_observe_delivery((porigin_delivery_fn)(image+0x152870),event,receiver,source,due,
+    return origin_observe_delivery((porigin_delivery_fn)(X4P(0x152870)),event,receiver,source,due,
         (uintptr_t)__builtin_return_address(0),NtCurrentTeb());
 }
 static void origin_transition_edge(uint64_t event) {
@@ -136,13 +136,13 @@ static int origin_encode(unsigned __int128 *original,unsigned __int128 *patched,
                          const unsigned char *stub) {
     static const unsigned char expected[16]={0x0f,0x58,0x15,0x09,0x2b,0xb1,0x02,0xe8,0xe4,0xe8,0x7e,0x00,0x48,0x8b,0x74,0x24};
     intptr_t distance=(intptr_t)stub-(intptr_t)(word+12);
-    if(memcmp(word,expected,16) || distance<INT32_MIN || distance>INT32_MAX) return 0;
+    if(memcmp(word,X4EXPECT(PORIGIN_WORD,expected,16),16) || distance<INT32_MIN || distance>INT32_MAX) return 0;
     memcpy(original,word,16);*patched=*original;int32_t relative=(int32_t)distance;
     memcpy((unsigned char*)patched+8,&relative,4);return 1;
 }
 /* changed=1 records ownership even if restoring page protection/flush fails. */
 static int origin_swap(unsigned site,int installing,int *changed) {
-    *changed=0;DWORD old,ignored;unsigned char *address=image+(site?PORIGIN_SLOT:PORIGIN_WORD);size_t length=site?8:16;
+    *changed=0;DWORD old,ignored;unsigned char *address=X4P((site?PORIGIN_SLOT:PORIGIN_WORD));size_t length=site?8:16;
     if(site>1 || !VirtualProtect(address,length,PAGE_EXECUTE_READWRITE,&old)) return 0;
     if(site) {
         uint64_t expected=installing?origin_original_slot:origin_patched_slot,value=installing?origin_patched_slot:origin_original_slot;
@@ -165,8 +165,8 @@ static int origin_prepare(void) {
     unsigned char stub[32];origin_emit(stub,(void*)origin_post);
     if(!IsProcessorFeaturePresent(PF_COMPARE_EXCHANGE128) || !origin_pins() || !transition_saved_pins() ||
        !thunk_bytes_match(PORIGIN_STUB,stub,sizeof(stub)) ||
-       !origin_encode(&origin_original_word,&origin_patched_word,image+PORIGIN_WORD,thunk+PORIGIN_STUB)) return 0;
-    origin_original_slot=(uint64_t)(uintptr_t)(image+0x152870);origin_patched_slot=(uint64_t)(uintptr_t)origin_delivery;return 1;
+       !origin_encode(&origin_original_word,&origin_patched_word,X4P(PORIGIN_WORD),thunk+PORIGIN_STUB)) return 0;
+    origin_original_slot=(uint64_t)(uintptr_t)(X4P(0x152870));origin_patched_slot=(uint64_t)(uintptr_t)origin_delivery;return 1;
 }
 static int origin_parse(const char *text,size_t length,uint64_t *player,uint64_t *ship,unsigned *first,unsigned *last) {
     if(!text || length<39 || length>43 || memchr(text,0,length) || text[0]!='1' || text[1]!='|' || text[18]!='|' || text[35]!='|') return 0;

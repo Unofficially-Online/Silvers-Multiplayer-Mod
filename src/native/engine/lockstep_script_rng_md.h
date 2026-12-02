@@ -41,7 +41,7 @@ static volatile LONG64 md_timed_calls[MD_TIMED_SITES],md_timed_foreign,md_timed_
 
 /* Index of the site whose return address this is, MD_TIMED_SITES if none. */
 static unsigned md_timed_site_of(uintptr_t back) {
-    for(unsigned i=0;i<MD_TIMED_SITES;i++) if(back==(uintptr_t)(image+md_timed_site[i]+5)) return i;
+    for(unsigned i=0;i<MD_TIMED_SITES;i++) if(back==(uintptr_t)(X4P(md_timed_site[i])+5)) return i;
     return MD_TIMED_SITES;
 }
 static void md_timed_run(uintptr_t back,script_rng_event_fn original,uint64_t *rng,void *cue) {
@@ -55,7 +55,7 @@ static void md_timed_run(uintptr_t back,script_rng_event_fn original,uint64_t *r
 }
 /* noinline: the return address is the native caller's (the thunk jumps). */
 static __attribute__((noinline)) void script_rng_md_check(void *cue) {
-    md_timed_run((uintptr_t)__builtin_return_address(0),(script_rng_event_fn)(image+MD_TIMED_CHECK),interrupt_rng(),cue);
+    md_timed_run((uintptr_t)__builtin_return_address(0),(script_rng_event_fn)(X4P(MD_TIMED_CHECK)),interrupt_rng(),cue);
 }
 /* The Linux gate defines its own pins, swap and call rewrite (linux/gate_script_rng.h). */
 #ifdef SCRIPT_RNG_OWN_PLATFORM
@@ -65,13 +65,13 @@ static int md_timed_prepare(unsigned i);
 #else
 /* The three callers and the callee, unpatched. */
 static int md_timed_pinned(void) {
-    return hash_ok(image+0x1121f80,394,"1a73fd8bd775643c09f921a2b0e956b23ff8d934f524067466f34b93d3e2b8d1") &&
-        hash_ok(image+0x111d090,710,"99e01e788a0b995d5e99f85a0cbfd835e190fd3199e625636b9445f97a78d3f7") &&
-        hash_ok(image+0x111e370,520,"d0662b4ba856fe88f7f78f5a188c19a929606a772b12a940022f841c6f007e5b") &&
-        hash_ok(image+MD_TIMED_CHECK,712,"5f9346c838fde113044bdca972ea8c18f13dadf33fb48dde50e69664ac5688d1");
+    return hash_ok(X4P(0x1121f80),394,"1a73fd8bd775643c09f921a2b0e956b23ff8d934f524067466f34b93d3e2b8d1") &&
+        hash_ok(X4P(0x111d090),710,"99e01e788a0b995d5e99f85a0cbfd835e190fd3199e625636b9445f97a78d3f7") &&
+        hash_ok(X4P(0x111e370),520,"d0662b4ba856fe88f7f78f5a188c19a929606a772b12a940022f841c6f007e5b") &&
+        hash_ok(X4P(MD_TIMED_CHECK),712,"5f9346c838fde113044bdca972ea8c18f13dadf33fb48dde50e69664ac5688d1");
 }
 static int md_timed_swap(unsigned i,unsigned __int128 expected,unsigned __int128 value) {
-    unsigned char *block=image+(md_timed_site[i]&~15u);DWORD old,ignored;
+    unsigned char *block=X4P((md_timed_site[i]&~15u));DWORD old,ignored;
     if(!VirtualProtect(block,16,PAGE_EXECUTE_READWRITE,&old)) return 0;
     unsigned __int128 actual=__sync_val_compare_and_swap((unsigned __int128*)block,expected,value);
     VirtualProtect(block,16,old,&ignored);FlushInstructionCache(GetCurrentProcess(),block,16);
@@ -80,10 +80,10 @@ static int md_timed_swap(unsigned i,unsigned __int128 expected,unsigned __int128
 /* Original and patched block of site i: E8 to 0x111c290 becomes E8 to the thunk. */
 static int md_timed_prepare(unsigned i) {
     uint32_t site=md_timed_site[i],at=site&15u;unsigned char bytes[16];int32_t rel;
-    if(at>11 || !read_local(image+(site&~15u),bytes,16) || bytes[at]!=0xe8) return 0;
+    if(at>11 || !read_local(X4P((site&~15u)),bytes,16) || bytes[at]!=0xe8) return 0;
     memcpy(&rel,bytes+at+1,4);
-    if((uintptr_t)(image+site+5)+(intptr_t)rel!=(uintptr_t)(image+MD_TIMED_CHECK)) return 0;
-    intptr_t distance=(intptr_t)(thunk+MD_TIMED_THUNK)-(intptr_t)(image+site+5);
+    if((uintptr_t)(X4P(site)+5)+(intptr_t)rel!=(uintptr_t)(X4P(MD_TIMED_CHECK))) return 0;
+    intptr_t distance=(intptr_t)(thunk+MD_TIMED_THUNK)-(intptr_t)(X4P(site)+5);
     if(distance<INT32_MIN || distance>INT32_MAX) return 0;
     memcpy(&md_timed_original[i],bytes,16);rel=(int32_t)distance;memcpy(bytes+at+1,&rel,4);memcpy(&md_timed_patched[i],bytes,16);
     return 1;
@@ -98,7 +98,7 @@ static int md_timed_unswap(void) {
 }
 static int md_timed_owned(void) {
     for(unsigned i=0;i<MD_TIMED_SITES;i++)
-        if(md_timed_installed[i] && memcmp(image+(md_timed_site[i]&~15u),&md_timed_patched[i],16)) return 0;
+        if(md_timed_installed[i] && memcmp(X4P((md_timed_site[i]&~15u)),&md_timed_patched[i],16)) return 0;
     return 1;
 }
 static unsigned md_timed_sites_installed(void) {

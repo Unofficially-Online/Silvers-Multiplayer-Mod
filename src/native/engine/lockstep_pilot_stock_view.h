@@ -34,6 +34,8 @@
 enum {PVIEW_JUMP=0,PVIEW_CALL=1};
 enum {PVIEW_FOV=0,PVIEW_ENGINE=1,PVIEW_SHIP=2,PVIEW_WEAPON=3,PVIEW_MISSILE=4};
 typedef struct {unsigned rva,length,kind,resume_a,resume_b;unsigned char original[7];} pview_site;
+/* A site's original bytes as the running build has them (lockstep_builds.h X4EXPECT). */
+#define PVIEW_ORIGINAL(s) ((const unsigned char *)X4EXPECT((s)->rva,(s)->original,7))
 static const pview_site pview_sites[PVIEW_SITES]={
     {0xd93052u,7,PVIEW_JUMP,0xd93087u,0,{0x48,0x8b,0x0d,0x9f,0x68,0xf8,0x02}},       /* mov rcx,[Universe] */
     {0x54efb5u,7,PVIEW_JUMP,0x54efd6u,0x54efdfu,{0x48,0x8b,0x05,0x3c,0xa9,0x7c,0x03}}, /* mov rax,[Universe] */
@@ -100,7 +102,7 @@ static uint64_t pview_slot_target;  /* the target selected on this client for it
 /* The capturing slot's view of this frame (capturing client, Lua, frame thread). */
 static int pview_sample(unsigned char *bits,float *fov,uint64_t *target) {
     unsigned char *universe=NULL,*camera=NULL,*player=pview_slot_player?pview_slot_player:pnat_player();int mode=0;uint64_t runtime=0;
-    if(!pview_fn.fov || !pview_fn.floating || !read_local(pnat_base+PNAT_UNIVERSE,&universe,8) || !universe ||
+    if(!pview_fn.fov || !pview_fn.floating || !read_local(X4B(pnat_base,PNAT_UNIVERSE),&universe,8) || !universe ||
        !read_local(universe+0x3d0,&camera,8) || (camera && !read_local(camera+0x868,&mode,4))) return 0;
     unsigned char cockpit=!camera || !mode;
     *fov=camera && !mode?pview_fn.fov(camera):1.0f;
@@ -147,7 +149,7 @@ __attribute__((unused)) static int vpl_external_view(unsigned k) {
     return k>=1 && k<=vpl_slot_count() && pview_of(k,&cockpit,&floating,&fov,&target) && !cockpit;
 }
 /* ---- the patches ---- */
-static int32_t pview_rel(unsigned from_rva,const void *target) {return (int32_t)((intptr_t)target-(intptr_t)(pnat_base+from_rva+5));}
+static int32_t pview_rel(unsigned from_rva,const void *target) {return (int32_t)((intptr_t)target-(intptr_t)(X4B(pnat_base,from_rva)+5));}
 static unsigned char *pview_tramp(unsigned site) {return pview_page+site*0x40u;}
 static unsigned pview_abs_jump(unsigned char *p,const void *target) {
     static const unsigned char jmp[6]={0xff,0x25,0,0,0,0};memcpy(p,jmp,6);memcpy(p+6,&target,8);return 14;
@@ -158,15 +160,15 @@ static void pview_write_tramp(unsigned site,unsigned char *p) {
     const pview_site *s=&pview_sites[site];unsigned n=0;memset(p,0xcc,0x40);
     if(site==PVIEW_FOV) {           /* xmm0 = factor; xmm11 *= f; xmm9 *= f; back to d93087 */
         static const unsigned char tail[12]={0xff,0xd0,0xf3,0x44,0x0f,0x59,0xd8,0xf3,0x44,0x0f,0x59,0xc8};
-        n+=pview_mov_rax(p+n,(void*)pview_fov_stub);memcpy(p+n,tail,12);n+=12;n+=pview_abs_jump(p+n,pnat_base+s->resume_a);
+        n+=pview_mov_rax(p+n,(void*)pview_fov_stub);memcpy(p+n,tail,12);n+=12;n+=pview_abs_jump(p+n,X4B(pnat_base,s->resume_a));
     } else if(site==PVIEW_ENGINE) { /* cockpit: multiply at 54efd6, else skip to 54efdf */
         static const unsigned char test[6]={0xff,0xd0,0x84,0xc0,0x74,0x0e};
         n+=pview_mov_rax(p+n,(void*)pview_cockpit_stub);memcpy(p+n,test,6);n+=6;
-        n+=pview_abs_jump(p+n,pnat_base+s->resume_a);n+=pview_abs_jump(p+n,pnat_base+s->resume_b);
+        n+=pview_abs_jump(p+n,X4B(pnat_base,s->resume_a));n+=pview_abs_jump(p+n,X4B(pnat_base,s->resume_b));
     } else if(site==PVIEW_SHIP) {   /* keep the Universe (rax) in rbx; external: return false (7d4eb5), else 7d4d93 */
         static const unsigned char save[3]={0x48,0x8b,0xd8},test[9]={0xff,0xd0,0x84,0xc0,0x48,0x8b,0xc3,0x74,0x0e};
         memcpy(p,save,3);n=3;n+=pview_mov_rax(p+n,(void*)pview_external_stub);memcpy(p+n,test,9);n+=9;
-        n+=pview_abs_jump(p+n,pnat_base+s->resume_a);n+=pview_abs_jump(p+n,pnat_base+s->resume_b);
+        n+=pview_abs_jump(p+n,X4B(pnat_base,s->resume_a));n+=pview_abs_jump(p+n,X4B(pnat_base,s->resume_b));
     } else {                        /* the call itself: jump to the stub, it returns to the caller */
         n+=pview_abs_jump(p,(void*)pview_floating_stub);
     }
@@ -186,7 +188,7 @@ static void pview_patched_bytes(unsigned site,unsigned char *out) {
 }
 /* One 16-byte CAS: every site lies inside one aligned block. */
 static int pview_cas(unsigned rva,const unsigned char *expected,const unsigned char *value,unsigned n) {
-    unsigned char *block=pnat_base+(rva&~15u);DWORD old,ignored;
+    unsigned char *block=X4B(pnat_base,(rva&~15u));DWORD old,ignored;
     if(((rva+n-1)&~15u)!=(rva&~15u) || !VirtualProtect(block,16,PAGE_EXECUTE_READWRITE,&old)) return 0;
     unsigned __int128 current,desired;memcpy(&current,(const void*)block,16);desired=current;
     int ok=!memcmp((unsigned char*)&current+(rva&15u),expected,n);
@@ -195,7 +197,7 @@ static int pview_cas(unsigned rva,const unsigned char *expected,const unsigned c
     return ok;
 }
 static unsigned char *pview_alloc_page(void) {
-    uintptr_t at=(uintptr_t)(pnat_base+0xd93052u)&~(uintptr_t)65535;
+    uintptr_t at=(uintptr_t)(X4B(pnat_base,0xd93052u))&~(uintptr_t)65535;
     for(uintptr_t distance=65536;distance<0x70000000;distance+=65536)
         for(int sign=-1;sign<=1;sign+=2) {
             uintptr_t candidate=sign<0?at-distance:at+distance;
@@ -203,7 +205,7 @@ static unsigned char *pview_alloc_page(void) {
             if(!p) continue;
             int reachable=1;
             for(unsigned i=0;i<PVIEW_SITES;i++) {
-                intptr_t d=(intptr_t)p-(intptr_t)(pnat_base+pview_sites[i].rva+5);
+                intptr_t d=(intptr_t)p-(intptr_t)(X4B(pnat_base,pview_sites[i].rva)+5);
                 if(d<=INT32_MIN+0x10000 || d>=INT32_MAX-0x10000) reachable=0;
             }
             if(reachable) return p;
@@ -217,8 +219,8 @@ static int pview_uninstall(void) {
         const pview_site *s=&pview_sites[i];unsigned char patched[7];
         if(!pview_page) break;
         pview_patched_bytes(i,patched);
-        if(!memcmp(pnat_base+s->rva,s->original,PVIEW_PATCH)) continue;
-        if(!pview_cas(s->rva,patched,s->original,PVIEW_PATCH)) ok=0;
+        if(!memcmp(X4B(pnat_base,s->rva),PVIEW_ORIGINAL(s),PVIEW_PATCH)) continue;
+        if(!pview_cas(s->rva,patched,PVIEW_ORIGINAL(s),PVIEW_PATCH)) ok=0;
     }
     if(ok) {pview_installed=0;for(unsigned i=0;i<PILOT_SLOTS;i++) InterlockedExchange64(&pview_state[i],0);}
     return ok;
@@ -226,7 +228,7 @@ static int pview_uninstall(void) {
 /* From the first pass of the session (frame thread, before the pass is released). */
 static int pview_install(void) {
     if(pview_installed) return 1;
-    for(unsigned i=0;i<PVIEW_SITES;i++) if(memcmp(pnat_base+pview_sites[i].rva,pview_sites[i].original,pview_sites[i].length)) return 0;
+    for(unsigned i=0;i<PVIEW_SITES;i++) if(memcmp(X4B(pnat_base,pview_sites[i].rva),PVIEW_ORIGINAL(&pview_sites[i]),pview_sites[i].length)) return 0;
     if(!pview_page) pview_page=pview_alloc_page();
     if(!pview_page) return 0;
     DWORD old,ignored;
@@ -239,7 +241,7 @@ static int pview_install(void) {
     pview_installed=1;
     for(unsigned i=0;i<PVIEW_SITES;i++) {
         unsigned char patched[7];pview_patched_bytes(i,patched);
-        if(!pview_cas(pview_sites[i].rva,pview_sites[i].original,patched,PVIEW_PATCH)) {pview_uninstall();pview_installed=0;return 0;}
+        if(!pview_cas(pview_sites[i].rva,PVIEW_ORIGINAL(&pview_sites[i]),patched,PVIEW_PATCH)) {pview_uninstall();pview_installed=0;return 0;}
     }
     return 1;
 }
@@ -247,7 +249,7 @@ static int pview_intact(void) {
     if(!pview_installed || !pview_page) return 0;
     for(unsigned i=0;i<PVIEW_SITES;i++) {
         unsigned char patched[7],tramp[0x40];pview_patched_bytes(i,patched);pview_write_tramp(i,tramp);
-        if(memcmp(pnat_base+pview_sites[i].rva,patched,PVIEW_PATCH) || memcmp(pview_tramp(i),tramp,0x40)) return 0;
+        if(memcmp(X4B(pnat_base,pview_sites[i].rva),patched,PVIEW_PATCH) || memcmp(pview_tramp(i),tramp,0x40)) return 0;
     }
     return 1;
 }

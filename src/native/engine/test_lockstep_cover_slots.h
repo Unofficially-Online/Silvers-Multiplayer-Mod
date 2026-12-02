@@ -28,7 +28,7 @@ static unsigned char tpcov_stance_can(void *ship) {(void)ship;return tpcov_stanc
 static void tpcov_stance_set(void *ship,void *stance) {tpcov_stance_ship=ship;tpcov_stance_value=stance;++tpcov_stance_sets;memcpy((unsigned char*)ship+PCOV_SHIP_STANCE,&stance,8);}
 static void tpcov_stance_off(void *ship) {tpcov_stance_ship=ship;++tpcov_stance_offs;memset((unsigned char*)ship+PCOV_SHIP_STANCE,0,8);}
 static void tpcov_notice(void *owner,int action,int state,int kind,void *data) {
-    assert(owner==(void*)tpcov_universe && kind==0x4d && data==(void*)(image+PCOV_NOTICE_DATA));
+    assert(owner==(void*)tpcov_universe && kind==0x4d && data==(void*)(X4P(PCOV_NOTICE_DATA)));
     ++tpcov_notices;tpcov_notice_action=(unsigned)action;tpcov_notice_state=(unsigned)state;
 }
 static unsigned char tpcov_has_cover(void *player) {return pcov_load((unsigned char*)player+PCOV_PLAYER_COVER)!=NULL;}
@@ -67,10 +67,10 @@ static void tpcov_blackboard(unsigned char *player,uint64_t key,int type,double 
 static void test_cover_slots(void) {
     const unsigned scope_was=pstk_scope_slot;unsigned char *const base_was=pcov_base;const pcov_fns fn_was=pcov_fn;
     unsigned char universe_was[8],key_was[8],owner_was[8];
-    memcpy(universe_was,image+PCOV_UNIVERSE,8);memcpy(key_was,image+PCOV_COOLDOWN_KEY,8);memcpy(owner_was,image+PCOV_NOTICE_OWNER,8);
+    memcpy(universe_was,X4P(PCOV_UNIVERSE),8);memcpy(key_was,X4P(PCOV_COOLDOWN_KEY),8);memcpy(owner_was,X4P(PCOV_NOTICE_OWNER),8);
     pcov_base=image;
-    {unsigned char *u=tpcov_universe;memcpy(image+PCOV_UNIVERSE,&u,8);memcpy(image+PCOV_NOTICE_OWNER,&u,8);}
-    {const uint64_t key=0x5151u;memcpy(image+PCOV_COOLDOWN_KEY,&key,8);}
+    {unsigned char *u=tpcov_universe;memcpy(X4P(PCOV_UNIVERSE),&u,8);memcpy(X4P(PCOV_NOTICE_OWNER),&u,8);}
+    {const uint64_t key=0x5151u;memcpy(X4P(PCOV_COOLDOWN_KEY),&key,8);}
     tpcov_player_vt[PCOV_SLOT_HAS_COVER]=(void*)tpcov_has_cover;tpcov_player_vt[PCOV_SLOT_COVER]=(void*)tpcov_cover_of;
     tpcov_player_vt[PCOV_SLOT_SET_COVER]=(void*)tpcov_player_set;
     tpcov_ship_vt[PCOV_SLOT_SET_COVER]=(void*)tpcov_ship_set;tpcov_ship_vt[PCOV_SLOT_COVERABLE]=(void*)tpcov_ship_coverable;
@@ -135,7 +135,7 @@ static void test_cover_slots(void) {
     /* The replay walk: X4's player handler restated, any other handler of the id called as it is. */
     {static pnat_node nodes[2];static unsigned char header_bytes[sizeof(pnat_node)];pnat_node *header=(pnat_node*)header_bytes;
      memset(header,0,sizeof(*header));memset(nodes,0,sizeof(nodes));
-     nodes[0].key=PCOV_KEY_COVER;nodes[0].handler=(void*)(image+PCOV_HANDLER);nodes[0].parent=header;header->left=&nodes[0];
+     nodes[0].key=PCOV_KEY_COVER;nodes[0].handler=(void*)(X4P(PCOV_HANDLER));nodes[0].parent=header;header->left=&nodes[0];
      unsigned char *const player=(unsigned char*)&tpcov_players[3],*const ship=(unsigned char*)&tpcov_ships[3];
      pstk_scope_slot=3;pcov_own_slot_test=3;tpcov_singleton(3);memset(player+PCOV_PLAYER_COVER,0,8);
      tpcov_ability_player=player;tpcov_ability_ship=ship;tpcov_ability_faction=tpcov_factions[2];
@@ -177,7 +177,7 @@ static void test_cover_slots(void) {
      char *p=longid;memcpy(f+0x10,&p,8);const uint64_t capacity=40;memcpy(f+0x28,&capacity,8);assert(pcov_faction_id(f)==longid);}
     char status[512];assert(pcov_status(status,sizeof(status))>0 && strstr(status,"installed=1"));
     pcov_installed=0;pcov_own_slot_test=0;pstk_scope_slot=scope_was;pcov_base=base_was;pcov_fn=fn_was;
-    memcpy(image+PCOV_UNIVERSE,universe_was,8);memcpy(image+PCOV_COOLDOWN_KEY,key_was,8);memcpy(image+PCOV_NOTICE_OWNER,owner_was,8);
+    memcpy(X4P(PCOV_UNIVERSE),universe_was,8);memcpy(X4P(PCOV_COOLDOWN_KEY),key_was,8);memcpy(X4P(PCOV_NOTICE_OWNER),owner_was,8);
     memset(pcov_last_state,0,sizeof(pcov_last_state));
     puts("cover slots tests (keys for slots 1, 2, 3 and 8, the notice per client, stances, the readers) PASS");
 }
@@ -185,7 +185,7 @@ static void test_cover_slots(void) {
 static void test_cover_slots_image(const char *path) {
     FILE *f=fopen(path,"rb");assert(f);IMAGE_DOS_HEADER dos;IMAGE_NT_HEADERS64 nt;IMAGE_SECTION_HEADER sections[32];
     assert(fread(&dos,1,sizeof(dos),f)==sizeof(dos) && dos.e_magic==IMAGE_DOS_SIGNATURE && !fseek(f,dos.e_lfanew,SEEK_SET));
-    assert(fread(&nt,1,sizeof(nt),f)==sizeof(nt) && nt.FileHeader.TimeDateStamp==0x6a1eaded && nt.FileHeader.NumberOfSections<=32);
+    assert(fread(&nt,1,sizeof(nt),f)==sizeof(nt) && x4_select_timestamp(nt.FileHeader.TimeDateStamp) && nt.FileHeader.NumberOfSections<=32);
     unsigned count=nt.FileHeader.NumberOfSections;
     assert(fread(sections,sizeof(*sections),count,f)==count);
     static unsigned char bytes[0xc00];
@@ -194,18 +194,18 @@ static void test_cover_slots_image(const char *path) {
                hash_ok(bytes,pcov_pins[i].size,pcov_pins[i].sha));
     for(unsigned i=0;i<PCOV_READS;i++) {
         assert(test_pnat_file_bytes(f,sections,count,pcov_reads[i].rva,pcov_reads[i].size,bytes) && hash_ok(bytes,pcov_reads[i].size,pcov_reads[i].sha));
-        assert(!memcmp(bytes,pcov_reads[i].head,pcov_reads[i].length) && pcov_reads[i].length>=5 && pcov_reads[i].length+14u<=0x20u);
+        assert(!memcmp(bytes,PCOV_HEAD(i),pcov_reads[i].length) && pcov_reads[i].length>=5 && pcov_reads[i].length+14u<=0x20u);
         assert(!(pcov_reads[i].rva&15u));   /* the five-byte jump inside one 16-byte block */
     }
     /* CanPlayerActivateCoverAbility's moved displacement is maybe_g_Universe's (0x3d198f8) */
-    {int32_t d=0;memcpy(&d,pcov_reads[PCOV_R_CAN].head+7,4);assert(pcov_reads[PCOV_R_CAN].rva+11u+(uint32_t)d==PCOV_UNIVERSE);}
+    {int32_t d=0;memcpy(&d,pcov_reads[PCOV_R_CAN].head+7,4);assert(X4REL(pcov_reads[PCOV_R_CAN].rva+11u,d)==PCOV_UNIVERSE);}
     /* the cases' calls: the occupied ship, the ability, the notice (twice for the cover, once for the stance), the stances */
     static const struct {unsigned rva,target;} calls[]={{0x71c2a5u,PCOV_OCCUPIED},{0x71c2bdu,PCOV_ABILITY},{0x71c30au,PCOV_NOTICE},
         {0x71c3a1u,PCOV_NOTICE},{0x71c3ecu,PCOV_OCCUPIED},{0x71c402u,PCOV_DEFAULTS},{0x71c41eu,PCOV_STANCE_CAN},{0x71c4aeu,PCOV_NOTICE},
         {0x71c4beu,PCOV_STANCE_SET},{0x71c4c5u,PCOV_STANCE_OFF}};
     for(unsigned i=0;i<sizeof(calls)/sizeof(*calls);i++) {
         assert(test_pnat_file_bytes(f,sections,count,calls[i].rva,5,bytes) && bytes[0]==0xe8);
-        int32_t r;memcpy(&r,bytes+1,4);assert(calls[i].rva+5u+(uint32_t)r==calls[i].target);
+        int32_t r;memcpy(&r,bytes+1,4);assert(X4REL(calls[i].rva+5u,r)==calls[i].target);
     }
     /* the player's last cover faction (+0x8a780) and the ship's stance (+0xbe8), as the cases read them */
     assert(test_pnat_file_bytes(f,sections,count,0x71c37bu,8,bytes) && !memcmp(bytes,"\x48\x83\xbe\x80\xa7\x08\x00\x00",8));

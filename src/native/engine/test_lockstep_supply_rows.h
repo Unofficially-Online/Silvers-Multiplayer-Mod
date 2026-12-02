@@ -26,14 +26,14 @@ static void test_supply_rows(void) {
     assert(!spr_arm() && !strcmp(spr_stage,"pins") && !spr_installed);
     stats.issued=1;assert(!spr_arm());stats.issued=0;boot_phase=2;assert(!spr_arm());boot_phase=0;
     unsigned char *saved_page=spr_page;spr_page=spr_alloc_page();assert(spr_page);
-    for(unsigned i=0;i<SPR_SITES;i++) {image[spr_sites[i].site]=0xe8;int32_t d=spr_rel(i,image+SPR_POST);memcpy(image+spr_sites[i].site+1,&d,4);assert(spr_state(i)==0);}
+    for(unsigned i=0;i<SPR_SITES;i++) {X4P(spr_sites[i].site)[0]=0xe8;int32_t d=spr_rel(i,X4P(SPR_POST));memcpy(X4P(spr_sites[i].site)+1,&d,4);assert(spr_state(i)==0);}
     DWORD old,ignored;assert(VirtualProtect(spr_page,0x1000,PAGE_READWRITE,&old));for(unsigned i=0;i<SPR_SITES;i++) spr_write_stub(spr_page+SPR_STUB*i,i);
     assert(VirtualProtect(spr_page,0x1000,PAGE_EXECUTE_READ,&ignored));
-    for(unsigned i=0;i<SPR_SITES;i++) {assert(spr_cas(i,spr_rel(i,image+SPR_POST),spr_rel(i,spr_page+SPR_STUB*i)) && spr_state(i)==1);spr_done|=1u<<i;}
+    for(unsigned i=0;i<SPR_SITES;i++) {assert(spr_cas(i,spr_rel(i,X4P(SPR_POST)),spr_rel(i,spr_page+SPR_STUB*i)) && spr_state(i)==1);spr_done|=1u<<i;}
     spr_installed=1;assert(spr_owned());
-    image[spr_sites[2].site+2]^=1;assert(spr_state(2)<0 && !spr_owned());image[spr_sites[2].site+2]^=1;assert(spr_owned());
+    X4P(spr_sites[2].site+2)[0]^=1;assert(spr_state(2)<0 && !spr_owned());X4P(spr_sites[2].site+2)[0]^=1;assert(spr_owned());
     spr_restore();assert(!spr_installed && spr_restored && !spr_done);
-    for(unsigned i=0;i<SPR_SITES;i++) {assert(spr_state(i)==0);memset(image+spr_sites[i].site,0,5);}
+    for(unsigned i=0;i<SPR_SITES;i++) {assert(spr_state(i)==0);memset(X4P(spr_sites[i].site),0,5);}
     VirtualFree(spr_page,0,MEM_RELEASE);spr_page=saved_page;
     spr_restored=0;spr_stage="idle";spr_native=NULL;VirtualFree(spr_ring,0,MEM_RELEASE);spr_ring=saved_ring;spr_rows=0;
     VirtualFree(world_identities,0,MEM_RELEASE);world_identities=prior;world_identity_count=prior_count;world_identity_sealed=prior_sealed;
@@ -50,7 +50,7 @@ static void test_supply_rows_native_image(const char *path) {
         IMAGE_SECTION_HEADER section;assert(fread(&section,1,sizeof(section),file)==sizeof(section));long next=ftell(file);
         if(section.SizeOfRawData) {
             assert(!fseek(file,section.PointerToRawData,SEEK_SET));
-            assert(fread(image+section.VirtualAddress,1,section.SizeOfRawData,file)==section.SizeOfRawData);
+            assert(fread((image+section.VirtualAddress),1,section.SizeOfRawData,file)==section.SizeOfRawData);
         }
         assert(!fseek(file,next,SEEK_SET));
     }
@@ -61,10 +61,10 @@ static void test_supply_rows_native_image(const char *path) {
      * with xmm2 = xmm6 (the game time read from TLS+0x300) right after. */
     static const uint32_t ctor_calls[SPR_SITES]={0x428a2fu,0x428c14u,0x428e08u,0x428fc4u},ctors[SPR_SITES]={0x9cd1f0u,0x9cd1f0u,0x9cd260u,0x9cd260u};
     for(unsigned i=0;i<SPR_SITES;i++) {
-        assert(spr_state(i)==0 && image[ctor_calls[i]]==0xe8 && ctor_calls[i]+5u+*(int32_t*)(image+ctor_calls[i]+1)==ctors[i]);
-        assert(!memcmp(image+spr_sites[i].site-9,"\x0f\x28\xd6",3));
+        assert(spr_state(i)==0 && X4P(ctor_calls[i])[0]==0xe8 && ctor_calls[i]+5u+*(int32_t*)(X4P(ctor_calls[i])+1)==ctors[i]);
+        assert(!memcmp(X4P(spr_sites[i].site)-9,"\x0f\x28\xd6",3));
     }
-    image[spr_sites[1].func+0x30]^=1;assert(!spr_pins());image[spr_sites[1].func+0x30]^=1;assert(spr_pins());
+    X4P(spr_sites[1].func+0x30)[0]^=1;assert(!spr_pins());X4P(spr_sites[1].func+0x30)[0]^=1;assert(spr_pins());
     spr_page=saved_page;
     assert(VirtualFree(image,0,MEM_RELEASE));image=prior;
     puts("supply wares post sites (added/removed) and their event constructors verified");

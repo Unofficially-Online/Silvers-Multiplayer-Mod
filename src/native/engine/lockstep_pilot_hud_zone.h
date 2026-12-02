@@ -79,9 +79,9 @@ static unsigned phz_last_scanners;
 static uint64_t phz_last_from,phz_last_to;
 static volatile LONG64 phz_passes,phz_rescans,phz_faults,phz_other,phz_nozone,phz_unreadable;
 static int phz_pins(void) {
-    for(unsigned i=0;i<PHZ_PIN_COUNT;i++) if(!hash_ok(image+phz_pin_table[i].rva,phz_pin_table[i].size,phz_pin_table[i].sha)) {pin_failed_rva=phz_pin_table[i].rva;return 0;}
-    for(unsigned i=0;i<PHZ_VTABLES;i++) if(((void *const*)(image+phz_vtables[i]))[PHZ_SCAN_SLOT]!=(void*)(image+PHZ_SCAN)) {pin_failed_rva=phz_vtables[i];return 0;}
-    phz_manager_at=(unsigned char**)(image+PHZ_MANAGER);phz_scan=image+PHZ_SCAN;
+    for(unsigned i=0;i<PHZ_PIN_COUNT;i++) if(!hash_ok(X4P(phz_pin_table[i].rva),phz_pin_table[i].size,phz_pin_table[i].sha)) {pin_failed_rva=phz_pin_table[i].rva;return 0;}
+    for(unsigned i=0;i<PHZ_VTABLES;i++) if(((void *const*)(X4P(phz_vtables[i])))[PHZ_SCAN_SLOT]!=(void*)(X4P(PHZ_SCAN))) {pin_failed_rva=phz_vtables[i];return 0;}
+    phz_manager_at=(unsigned char**)(X4P(PHZ_MANAGER));phz_scan=X4P(PHZ_SCAN);
     return 1;
 }
 typedef unsigned char (*phz_is_class_fn)(void *component,int klass);

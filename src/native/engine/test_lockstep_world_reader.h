@@ -20,7 +20,7 @@ static void *wcr_find(void *map,uint64_t runtime,unsigned mode) {
     return NULL;
 }
 static void wcr_object(unsigned char *object,unsigned vtable_rva,uint64_t runtime,void *parent,void *controller,unsigned attention) {
-    memset(object,0,0x300);*(void**)object=image+vtable_rva;*(uint64_t*)(object+8)=runtime;*(void**)(object+0x70)=parent;
+    memset(object,0,0x300);*(void**)object=X4P(vtable_rva);*(uint64_t*)(object+8)=runtime;*(void**)(object+0x70)=parent;
     *(unsigned*)(object+0x68)=runtime%5;object[0xd3]=(unsigned char)runtime;*(unsigned*)(object+0x1ec)=attention;
     *(void**)(object+0x200)=controller;*(double*)(object+0x280)=100.0;
 }
@@ -30,14 +30,14 @@ static void wcr_fixture(void) {
     memset(wcr_stranger,0,sizeof(wcr_stranger));*(uint64_t*)(wcr_stranger+8)=99999; /* runtime without a saved identity */
     wcr_object(wcr_zone,0x4100,2000,NULL,NULL,1);
     wcr_object(wcr_ship,0x4000,2001,wcr_zone,wcr_ship_controller,9);
-    *(void**)(wcr_ship+0x290)=wcr_shield;*(void**)(wcr_shield+0x90)=image+0x2b19700;*(void**)(wcr_shield+0x98)=wcr_shield;
+    *(void**)(wcr_ship+0x290)=wcr_shield;*(void**)(wcr_shield+0x90)=X4P(0x2b19700);*(void**)(wcr_shield+0x98)=wcr_shield;
     *(uintptr_t*)(wcr_shield+0x10)=8;*(uintptr_t*)(wcr_shield+0x18)=24;*(double*)(wcr_shield+0x68)=2.5;*(uint32_t*)(wcr_shield+0x28)=7;
-    *(void**)wcr_ship_controller=image+0x2a34b38;*(void**)(image+0x2a34b38+0x30)=image+0x10ba20;
+    *(void**)wcr_ship_controller=X4P(0x2a34b38);*(void**)(X4P(0x2a34b38)+0x30)=X4P(0x10ba20);
     for(unsigned i=0;i<16;i++) ((uint32_t*)(wcr_ship_controller+0x10))[i]=0x3f800000u+i;
     wcr_object(wcr_odd,0x4000,2002,wcr_zone,wcr_odd_controller,6);
-    *(void**)wcr_odd_controller=image+0x2a34c00;*(void**)(image+0x2a34c00+0x30)=image+0x123450; /* unknown getter: flags 8 */
+    *(void**)wcr_odd_controller=X4P(0x2a34c00);*(void**)(X4P(0x2a34c00)+0x30)=X4P(0x123450); /* unknown getter: flags 8 */
     wcr_object(wcr_nav_ship,0x4000,2003,wcr_zone,wcr_nav,9);
-    *(void**)wcr_nav=image+0x2c51158;*(void**)(wcr_nav+0x30)=wcr_slots;*(double*)(wcr_nav+0xc0)=10.5;*(double*)(wcr_nav+0xd0)=17.25;wcr_nav[0xd8]=1;
+    *(void**)wcr_nav=X4P(0x2c51158);*(void**)(wcr_nav+0x30)=wcr_slots;*(double*)(wcr_nav+0xc0)=10.5;*(double*)(wcr_nav+0xd0)=17.25;wcr_nav[0xd8]=1;
     for(unsigned p=0;p<2;p++) {
         unsigned char *bank=wcr_slots+p*0x1a0;
         for(unsigned i=0;i<24;i++) ((uint32_t*)bank)[i]=0x40000000u+p*100+i;
@@ -49,7 +49,7 @@ static void wcr_fixture(void) {
     unsigned char *objects[]={wcr_zone,wcr_ship,wcr_odd,wcr_nav_ship,wcr_static,wcr_orphan};
     wcr_count=0;for(unsigned i=0;i<6;i++) {wcr_objects[wcr_count]=objects[i];wcr_runtimes[wcr_count++]=*(uint64_t*)(objects[i]+8);}
     wcr_runtimes[wcr_count]=2006;wcr_objects[wcr_count++]=NULL; /* imported, never present */
-    *(uint32_t*)(image+0x38f4ee4)=0;*(uint32_t*)(image+0x2f4b6f4)=1;*(void**)(image+0x6cf1500)=wcr_stranger;
+    *(uint32_t*)(X4P(0x38f4ee4))=0;*(uint32_t*)(X4P(0x2f4b6f4))=1;*(void**)(X4P(0x6cf1500))=wcr_stranger;
 }
 static void wcr_reset(void) {
     for(unsigned i=0;i<world_hash_count;i++) {uint64_t runtime=world_hash_items[i].runtime,saved=world_hash_items[i].saved;
@@ -57,8 +57,8 @@ static void wcr_reset(void) {
     for(unsigned i=0;i<world_hash_watch_count;i++) {uint64_t saved=world_hash_watches[i].saved;
         memset(&world_hash_watches[i],0,sizeof(world_hash_watches[i]));world_hash_watches[i].saved=saved;}
     world_hash_scans=world_hash_tick=world_hash_failures=world_hash_failure_id=0;world_hash_changes=0;world_hash_schema=1;
-    world_class_count=2;world_classes[0]=(world_class_cache){(uintptr_t)(image+0x4000),3};world_classes[1]=(world_class_cache){(uintptr_t)(image+0x4100),0};
-    *(uint64_t*)(image+0x4200+0x11e0)=0; /* the unknown class's IsRealClass slot: not a verified stub */
+    world_class_count=2;world_classes[0]=(world_class_cache){(uintptr_t)(X4P(0x4000)),3};world_classes[1]=(world_class_cache){(uintptr_t)(X4P(0x4100)),0};
+    *(uint64_t*)(X4P(0x4200)+0x11e0)=0; /* the unknown class's IsRealClass slot: not a verified stub */
 }
 static void wcr_append(char *out,size_t capacity,const char *text) {
     size_t used=strlen(out),n=strlen(text);assert(used+n+2<capacity);memcpy(out+used,text,n);out[used+n]='\n';out[used+n+1]=0;
@@ -81,7 +81,7 @@ static void wcr_run(int (*reader)(const void *,void *,size_t),char *out,size_t c
     assert(world_hash_capture_with(3,1,wcr_find));wcr_collect(out,capacity);
     assert(world_hash_capture_with(4,1,wcr_find));wcr_collect(out,capacity); /* nothing changed: no page */
     /* FR28: WORLD_HEALTH reads the watched ship now, not at the capture; gone, it is present=0. */
-    char row[320];double now=12.5;memcpy(image+GAME_RVA,&now,8);world_health_find=wcr_find;
+    char row[320];double now=12.5;memcpy(X4P(GAME_RVA),&now,8);world_health_find=wcr_find;
     assert(world_health_row(0,4,row,sizeof(row)));wcr_append(out,capacity,row);
     *(double*)(wcr_ship+0x280)=98.5;assert(world_health_row(0,5,row,sizeof(row)) && strstr(row," present=1 ") && strstr(row," hull=4058a00000000000 "));
     unsigned char *ship=wcr_objects[1];wcr_objects[1]=NULL;
@@ -139,14 +139,14 @@ static void test_world_reader_equivalence(void) {
      * child. Re-parenting the anchor (another client's view) leaves every root as it was; without a universe both count. */
     {   static unsigned char universe[0x500];memset(universe,0,sizeof(universe));
         wcr_fixture();wcr_reset();*(void**)(wcr_orphan+0x70)=wcr_static;
-        *(void**)(universe+WORLD_CAMERA_ANCHOR)=wcr_static;*(void**)(image+WORLD_UNIVERSE)=universe;
+        *(void**)(universe+WORLD_CAMERA_ANCHOR)=wcr_static;*(void**)(X4P(WORLD_UNIVERSE))=universe;
         const uint64_t left=world_view_left;char state[384];
         assert(world_hash_capture_with(1,1,wcr_find) && strstr(world_hash_summary,"tick=1 objects=7 present=4 ") && world_view_left==left+2);
         strcpy(state,strchr(world_hash_state+strlen("WORLD_IMPORTED_1:"),':'));
         *(void**)(wcr_static+0x70)=wcr_ship;*(unsigned*)(wcr_static+0x1ec)=9;
         assert(world_hash_capture_with(2,1,wcr_find) && strstr(world_hash_summary,"tick=2 objects=7 present=4 changed=0 ") && world_view_left==left+4);
         assert(!strcmp(state,strchr(world_hash_state+strlen("WORLD_IMPORTED_1:"),':')));
-        *(void**)(image+WORLD_UNIVERSE)=NULL;
+        *(void**)(X4P(WORLD_UNIVERSE))=NULL;
         assert(world_hash_capture_with(3,1,wcr_find) && strstr(world_hash_summary,"tick=3 objects=7 present=6 changed=2 ") && world_view_left==left+4);
         assert(!world_view_anchor);
     }

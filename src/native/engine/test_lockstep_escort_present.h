@@ -30,17 +30,17 @@ static void test_escort_present_native_image(const char *path) {
     unsigned char *prior=image,*prior_base=pnat_base;
     image=test_pmath_map(path);pnat_base=image;
     assert(esc_pins());
-    image[ESC_REL+1]^=1;assert(!esc_pins());image[ESC_REL+1]^=1;
-    image[ESC_REL+0x80]^=1;assert(!esc_pins());image[ESC_REL+0x80]^=1;
-    image[ESC_MAP+0x100]^=1;assert(!esc_pins());image[ESC_MAP+0x100]^=1;
-    for(unsigned i=0;i<3;i++) {image[esc_rel_callers[i]+2]^=1;assert(!esc_pins());image[esc_rel_callers[i]+2]^=1;}
+    X4P(ESC_REL+1)[0]^=1;assert(!esc_pins());X4P(ESC_REL+1)[0]^=1;
+    X4P(ESC_REL+0x80)[0]^=1;assert(!esc_pins());X4P(ESC_REL+0x80)[0]^=1;
+    X4P(ESC_MAP+0x100)[0]^=1;assert(!esc_pins());X4P(ESC_MAP+0x100)[0]^=1;
+    for(unsigned i=0;i<3;i++) {X4P(esc_rel_callers[i]+2)[0]^=1;assert(!esc_pins());X4P(esc_rel_callers[i]+2)[0]^=1;}
     assert(esc_pins());
     /* the object in rcx at both calls: mov rcx,rbx before each (the first one ahead of a movzx ebp,al) */
     {static const uint32_t moves[ESC_SITES]={0xdb681du,0xdb6862u};
      static const unsigned char mov_rcx_rbx[3]={0x48,0x8b,0xcb};
-     for(unsigned i=0;i<ESC_SITES;i++) assert(!memcmp(image+moves[i],mov_rcx_rbx,3) && moves[i]<esc_map_sites[i] && esc_map_sites[i]-moves[i]<=6);}
+     for(unsigned i=0;i<ESC_SITES;i++) assert(!memcmp(X4P(moves[i]),mov_rcx_rbx,3) && moves[i]<esc_map_sites[i] && esc_map_sites[i]-moves[i]<=6);}
     /* The test asks "the player faction owns it and it is not the player's ship" (0x3e88d0) of the component in rcx. */
-    {int32_t rel;memcpy(&rel,image+0x8c7283u,4);assert(image[0x8c7282u]==0xe8 && 0x8c7287u+(uint32_t)rel==ESC_OWNED);}
+    {int32_t rel;memcpy(&rel,X4P(0x8c7283u),4);assert(X4P(0x8c7282u)[0]==0xe8 && X4REL(0x8c7287u,rel)==ESC_OWNED);}
     assert(ESC_REL_TRAMPOLINE>=ESC_REL_STUB+14 && ESC_REL_TRAMPOLINE+sizeof(esc_rel_head)+14<=ESC_MAP_STUB && ESC_MAP_STUB+14<=0x60);
     VirtualFree(image,0,MEM_RELEASE);image=prior;pnat_base=prior_base;
     printf("escort present: the pinned colour test and map colour of this build; tests PASS\n");

@@ -121,7 +121,7 @@ static int uiinv_claim_decide(unsigned index,const uint64_t *frame,uint64_t *ret
     /* A person's click on this client: the entity is the player the menus see (the presentation scope's singleton). */
     const unsigned char *player=NULL;uint64_t own=0;
     unsigned char *universe=NULL;
-    if(read_local(pnat_base+PNAT_UNIVERSE,&universe,8) && universe && read_local(universe+0x230,(void*)&player,8) && player) read_local(player+UIREP_ID,&own,8);
+    if(read_local(X4B(pnat_base,PNAT_UNIVERSE),&universe,8) && universe && read_local(universe+0x230,(void*)&player,8) && player) read_local(player+UIREP_ID,&own,8);
     if(!pnat_is_live() || !pstk_capturing) why="not_capturing";
     else if(pstk_capture_slot!=1 && !mpp_armed) why="needs_missions_per_player";
     else if(!own || entity!=own) why="not_the_player";

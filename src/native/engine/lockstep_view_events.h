@@ -46,7 +46,7 @@ static volatile LONG64 vev_dropped[VEV_KINDS],vev_passed;
 static int vev_kind(const unsigned char *event) {
     uintptr_t vt=0;
     if(!event || !vev_base || !read_local(event,&vt,8)) return -1;
-    for(unsigned i=0;i<VEV_KINDS;i++) if(vt==(uintptr_t)(vev_base+vev_sites[i].vtable)) return (int)i;
+    for(unsigned i=0;i<VEV_KINDS;i++) if(vt==(uintptr_t)(X4B(vev_base,vev_sites[i].vtable))) return (int)i;
     return -1;
 }
 static uintptr_t vev_post(unsigned char *source,unsigned char *event,double time,unsigned char immediate) {
@@ -59,14 +59,14 @@ static int vev_refuse(const char *why) {vev_why=why;return 0;}
 static int vev_arm(void) {
     if(vev_installed) {InterlockedExchange(&vev_on,1);return 1;}
     if(stats.issued || GetCurrentThreadId()!=ui_thread || !pnat_base) return 0;
-    if(!hash_ok(pnat_base+VEV_POST,VEV_POST_SIZE,VEV_POST_SHA)) return vev_refuse("post");
+    if(!hash_ok(X4B(pnat_base,VEV_POST),VEV_POST_SIZE,VEV_POST_SHA)) return vev_refuse("post");
     for(unsigned i=0;i<VEV_KINDS;i++) {
         uintptr_t slot0=0;
-        if(!hash_ok(pnat_base+vev_sites[i].site-VEV_PIN_BEFORE,VEV_PIN_SIZE,vev_sites[i].sha)) return vev_refuse("site");
-        if(!read_local(pnat_base+vev_sites[i].vtable,&slot0,8) || slot0!=(uintptr_t)(pnat_base+VEV_DTOR)) return vev_refuse("destructor");
+        if(!hash_ok(X4B(pnat_base,vev_sites[i].site)-VEV_PIN_BEFORE,VEV_PIN_SIZE,vev_sites[i].sha)) return vev_refuse("site");
+        if(!read_local(X4B(pnat_base,vev_sites[i].vtable),&slot0,8) || slot0!=(uintptr_t)(X4B(pnat_base,VEV_DTOR))) return vev_refuse("destructor");
     }
     if(!pslot_page && !(pslot_page=pslot_alloc_page())) return vev_refuse("page");
-    vev_base=pnat_base;vev_native_post=(vev_post_fn)(void *)(pnat_base+VEV_POST);vev_native_dtor=(vev_dtor_fn)(void *)(pnat_base+VEV_DTOR);
+    vev_base=pnat_base;vev_native_post=(vev_post_fn)(void *)(X4B(pnat_base,VEV_POST));vev_native_dtor=(vev_dtor_fn)(void *)(X4B(pnat_base,VEV_DTOR));
     for(unsigned i=0;i<VEV_KINDS;i++) {
         if(pres_site_install(vev_sites[i].site,VEV_POST,VEV_STUB,(void*)vev_post,vev_patched[i])) continue;
         while(i--) (void)pres_site_uninstall(vev_sites[i].site,VEV_POST,vev_patched[i]);

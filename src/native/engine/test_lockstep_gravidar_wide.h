@@ -42,7 +42,7 @@ static void test_gwide_world(void) {
     gwide_calls=gwide_kept=gwide_entries=gwide_flushes=gwide_direct=gwide_max=gwide_late=0;
 }
 static void test_gwide_scan(unsigned first,unsigned last) {
-    for(unsigned g=first;g<=last;g++) gwide_run((uintptr_t)(image+GWIDE_SITE+5),test_gwide_worker,test_gwide_wide(g));
+    for(unsigned g=first;g<=last;g++) gwide_run((uintptr_t)(X4P(GWIDE_SITE)+5),test_gwide_worker,test_gwide_wide(g));
 }
 static void test_gravidar_wide(void) {
     gwide_apply_override=test_gwide_native;test_gwide_world();InterlockedExchange(&gwide_active,1);
@@ -75,10 +75,10 @@ static void test_gravidar_wide(void) {
     test_gwide_scan(4,4);assert(gwide_failures==1 && !strcmp(gwide_stage,"stale") && !gwide_pending && test_gwide_calls==2 && test_gwide_log[1]==test_gwide_wide(4));
     test_gwide_world();test_gwide_scan(1,1);test_gwide_scan(1,1);assert(gwide_failures==1 && !strcmp(gwide_stage,"stale") && test_gwide_calls==1);
     /* A foreign return address or group: applied in place, failure. */
-    test_gwide_world();gwide_run((uintptr_t)(image+GWIDE_SITE+6),test_gwide_worker,test_gwide_wide(1));
+    test_gwide_world();gwide_run((uintptr_t)(X4P(GWIDE_SITE)+6),test_gwide_worker,test_gwide_wide(1));
     assert(gwide_failures==1 && !strcmp(gwide_stage,"return") && test_gwide_calls==1 && !gwide_pending);
     static unsigned char stray[0x100];memset(stray,0,sizeof(stray));
-    gwide_run((uintptr_t)(image+GWIDE_SITE+5),test_gwide_worker,stray+GWIDE_WIDE);assert(gwide_failures==2 && !strcmp(gwide_stage,"group") && test_gwide_calls==2);
+    gwide_run((uintptr_t)(X4P(GWIDE_SITE)+5),test_gwide_worker,stray+GWIDE_WIDE);assert(gwide_failures==2 && !strcmp(gwide_stage,"group") && test_gwide_calls==2);
     /* Overflow: the kept lists are flushed, then this one in place. */
     test_gwide_world();gwide_pending=GWIDE_PENDING;gwide_record=test_gwide_records;gwide_last=0;
     for(unsigned i=0;i<GWIDE_PENDING;i++) {gwide_lists[i]=test_gwide_wide(0);gwide_indices[i]=0;}
@@ -94,9 +94,9 @@ static void test_gravidar_wide(void) {
     InterlockedExchange(&gwide_active,1);test_gwide_world();test_gwide_scan(0,1);InterlockedExchange(&gwide_active,0);test_gwide_scan(4,4);
     assert(test_gwide_calls==2 && test_gwide_log[1]==test_gwide_wide(4) && !gwide_pending);
     /* The call site: prepare, swap, owned, restore; arming refusals. */
-    unsigned char *saved_thunk=thunk;thunk=image+0x6000000;
-    unsigned char *site=image+GWIDE_SITE,before[48];memcpy(before,site-16,48);memset(site-16,0x90,48);site[0]=0xe8;
-    int32_t rel=(int32_t)((intptr_t)(image+GWIDE_APPLY)-(intptr_t)(site+5));memcpy(site+1,&rel,4);
+    unsigned char *saved_thunk=thunk;thunk=X4P(0x6000000);
+    unsigned char *site=X4P(GWIDE_SITE),before[48];memcpy(before,site-16,48);memset(site-16,0x90,48);site[0]=0xe8;
+    int32_t rel=(int32_t)((intptr_t)(X4P(GWIDE_APPLY))-(intptr_t)(site+5));memcpy(site+1,&rel,4);
     gwide_armed=gwide_installed=gwide_restored=0;
     assert(gwide_prepare() && gwide_original_rel==rel && gwide_swap(gwide_original_rel,gwide_patched_rel));gwide_installed=1;gwide_armed=1;
     memcpy(&rel,site+1,4);assert(site[0]==0xe8 && site+5+rel==thunk+GWIDE_THUNK && gwide_owned() && !gwide_prepare());
@@ -177,7 +177,7 @@ static void test_gravidar_wide_sort(void) {
            world_identity_record(0x905,0x50) && world_identity_record(0x906,0x51));
     memset(test_gwide_worker,0,sizeof(test_gwide_worker));
     InitializeCriticalSection((CRITICAL_SECTION*)(test_gwide_worker+GWIDE_LIST_LOCK));InitializeCriticalSection((CRITICAL_SECTION*)(test_gwide_worker+GWIDE_READY_LOCK));
-    void *saved_worker;memcpy(&saved_worker,image+GWIDE_WORKER,8);void *worker=test_gwide_worker;memcpy(image+GWIDE_WORKER,&worker,8);
+    void *saved_worker;memcpy(&saved_worker,X4P(GWIDE_WORKER),8);void *worker=test_gwide_worker;memcpy(X4P(GWIDE_WORKER),&worker,8);
     test_gsort_world();gwide_inner=test_gsort_inner;gwide_failures=0;gwide_stage="armed";
     gwide_sorts=gwide_settles=gwide_sectors=gwide_moved=gwide_unmapped=gwide_order_hash=0;
     /* Off (or wide) and resets pass through untouched. */
@@ -226,7 +226,7 @@ static void test_gravidar_wide_sort(void) {
     gwide_armed=gwide_restored=0;gwide_mode=GWIDE_MODE_OFF;gwide_inner=NULL;gwide_failures=0;gwide_stage="idle";
     gwide_sorts=gwide_settles=gwide_sectors=gwide_moved=gwide_unmapped=gwide_order_hash=0;
     DeleteCriticalSection((CRITICAL_SECTION*)(test_gwide_worker+GWIDE_LIST_LOCK));DeleteCriticalSection((CRITICAL_SECTION*)(test_gwide_worker+GWIDE_READY_LOCK));
-    memset(test_gwide_worker,0,sizeof(test_gwide_worker));memcpy(image+GWIDE_WORKER,&saved_worker,8);
+    memset(test_gwide_worker,0,sizeof(test_gwide_worker));memcpy(X4P(GWIDE_WORKER),&saved_worker,8);
     VirtualFree(world_identities,0,MEM_RELEASE);world_identities=prior;world_identity_count=prior_count;world_identity_sealed=prior_sealed;
     printf("Gravidar sorted zone groups: pass-through/lock held/portable order/neighbours/settle/busy/changed/unsettled/collision/exception/restore tests PASS\n");
 }
@@ -244,27 +244,27 @@ static void test_gravidar_wide_native_image(const char *path) {
         assert(section.VirtualAddress<=nt.OptionalHeader.SizeOfImage && section.SizeOfRawData<=nt.OptionalHeader.SizeOfImage-section.VirtualAddress);
         if(section.SizeOfRawData) {
             assert(!fseek(file,section.PointerToRawData,SEEK_SET));
-            assert(fread(image+section.VirtualAddress,1,section.SizeOfRawData,file)==section.SizeOfRawData);
+            assert(fread((image+section.VirtualAddress),1,section.SizeOfRawData,file)==section.SizeOfRawData);
         }
         assert(!fseek(file,next,SEEK_SET));
     }
-    fclose(file);thunk=image+0x6f00000;
+    fclose(file);thunk=X4P(0x6f00000);
     assert(gwide_pinned() && gwide_prepare() && ((GWIDE_SITE+1)&63)<=60);
-    int32_t rel;memcpy(&rel,image+GWIDE_SITE+1,4);assert(image[GWIDE_SITE]==0xe8 && GWIDE_SITE+5+rel==GWIDE_APPLY);
+    int32_t rel;memcpy(&rel,X4P(GWIDE_SITE)+1,4);assert(X4P(GWIDE_SITE)[0]==0xe8 && X4REL(GWIDE_SITE+5,rel)==GWIDE_APPLY);
     /* lea r15,[r12-0x20] (r12 = group+0x28); mov rdx,r15 ... call near; lea rdx,[r12-8]; mov rcx,r13; call wide. */
-    assert(!memcmp(image+0x10b3bba,"\x4d\x8d\x7c\x24\xe0",5));
-    assert(!memcmp(image+0x10b3cd7,"\x49\x8b\xd7\x4c\x8b\xad\x90\x00\x00\x00\x49\x8b\xcd\xe8",14));
-    memcpy(&rel,image+0x10b3ce5,4);assert(0x10b3ce9+rel==GWIDE_APPLY);
-    assert(!memcmp(image+0x10b3ce9,"\x49\x8d\x54\x24\xf8\x49\x8b\xcd",8));
+    assert(!memcmp(X4P(0x10b3bba),"\x4d\x8d\x7c\x24\xe0",5));
+    assert(!memcmp(X4P(0x10b3cd7),"\x49\x8b\xd7\x4c\x8b\xad\x90\x00\x00\x00\x49\x8b\xcd\xe8",14));
+    memcpy(&rel,X4P(0x10b3ce5),4);assert(X4REL(0x10b3ce9,rel)==GWIDE_APPLY);
+    assert(!memcmp(X4P(0x10b3ce9),"\x49\x8d\x54\x24\xf8\x49\x8b\xcd",8));
     /* The group's done flag (+0x50) after its applies; 0x10b5410 calls slot 7 with r8 = the entry. */
-    assert(!memcmp(image+0x10b3d14,"\x41\xc6\x44\x24\x28\x01",6) && !memcmp(image+0x10b545c,"\x4c\x8b\xc7\x48\x8b\xce\xff\x50\x38",9));
-    assert(hash_ok(image+0x10cae90,0x5f,"45fbf6485a43a66d4a6db2c749662b3da0ef279a7d63d43e86f58459e4f55d0f"));
+    assert(!memcmp(X4P(0x10b3d14),"\x41\xc6\x44\x24\x28\x01",6) && !memcmp(X4P(0x10b545c),"\x4c\x8b\xc7\x48\x8b\xce\xff\x50\x38",9));
+    assert(hash_ok(X4P(0x10cae90),0x5f,"45fbf6485a43a66d4a6db2c749662b3da0ef279a7d63d43e86f58459e4f55d0f"));
     /* 'sort': Run, PublishResults and the lookup pinned; the pass's barrier enters the ready lock (rbx) after its wake-up wait. */
-    assert(gwide_sort_pinned() && !memcmp(image+0x10ae249,"\x48\x8b\xcb\xff\x15",5) && !memcmp(image+0x10ae230,"\x49\x8b\x8c\x24\xa8\x69\x00\x00",8));
-    image[GWIDE_PUBLISH+7]^=1;assert(!gwide_sort_pinned());image[GWIDE_PUBLISH+7]^=1;
+    assert(gwide_sort_pinned() && !memcmp(X4P(0x10ae249),"\x48\x8b\xcb\xff\x15",5) && !memcmp(X4P(0x10ae230),"\x49\x8b\x8c\x24\xa8\x69\x00\x00",8));
+    X4P(GWIDE_PUBLISH+7)[0]^=1;assert(!gwide_sort_pinned());X4P(GWIDE_PUBLISH+7)[0]^=1;
     const unsigned tampers[]={GWIDE_SCAN,GWIDE_SITE-1,GWIDE_SITE+5,GWIDE_SCAN_END-1,GWIDE_APPLY,GWIDE_APPLY+GWIDE_APPLY_SIZE-1};
-    for(unsigned i=0;i<sizeof(tampers)/sizeof(*tampers);i++) {image[tampers[i]]^=1;assert(!gwide_pinned());image[tampers[i]]^=1;}
-    image[GWIDE_SITE+1]^=1;assert(gwide_pinned() && !gwide_prepare());image[GWIDE_SITE+1]^=1;
+    for(unsigned i=0;i<sizeof(tampers)/sizeof(*tampers);i++) {X4P(tampers[i])[0]^=1;assert(!gwide_pinned());X4P(tampers[i])[0]^=1;}
+    X4P(GWIDE_SITE+1)[0]^=1;assert(gwide_pinned() && !gwide_prepare());X4P(GWIDE_SITE+1)[0]^=1;
     assert(VirtualFree(image,0,MEM_RELEASE));image=prior;thunk=prior_thunk;
     puts("Gravidar wide-list apply site, list arguments, group done flag, slot 7 result, pins and group lookup verified");
 }

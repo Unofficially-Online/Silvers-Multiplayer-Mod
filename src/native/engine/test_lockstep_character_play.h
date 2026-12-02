@@ -192,22 +192,22 @@ static void test_character_play(void) {
 
     /* The entry on the zero image: arming refusals, the swap, ownership, the tick check, restore (a foreign value stays). */
     cplay_installed=0;cplay_mode=CPLAY_OFF;stats.active=1;boot_mode=1;boot_phase=0;stats.issued=0;
-    void *native=image+CPLAY_PLAY;memcpy(image+CPLAY_SLOT,&native,8);void *vtable=image+CPLAY_VTABLE;memcpy(image+CPLAY_OBJECT,&vtable,8);
+    void *native=X4P(CPLAY_PLAY);memcpy(X4P(CPLAY_SLOT),&native,8);void *vtable=X4P(CPLAY_VTABLE);memcpy(X4P(CPLAY_OBJECT),&vtable,8);
     assert(!cplay_arm(CPLAY_OFF) && !strcmp(cplay_stage,"guard") && !cplay_arm(CPLAY_SYNC+1));
     stats.issued=1;assert(!cplay_arm(CPLAY_SYNC) && !strcmp(cplay_stage,"guard"));stats.issued=0;
     boot_phase=2;assert(!cplay_arm(CPLAY_SYNC));boot_phase=0;boot_mode=0;assert(!cplay_arm(CPLAY_SYNC));boot_mode=1;
     ui_thread=GetCurrentThreadId()+1;assert(!cplay_arm(CPLAY_SYNC));ui_thread=GetCurrentThreadId();
     assert(!cplay_arm(CPLAY_SYNC) && !strcmp(cplay_stage,"pins") && !cplay_installed); /* not the X4 image */
-    assert(cplay_object_ok() && cplay_swap(image+CPLAY_PLAY,(void *)cplay_play));cplay_installed=1;cplay_failures=0;cplay_mode=CPLAY_SYNC;
+    assert(cplay_object_ok() && cplay_swap(X4P(CPLAY_PLAY),(void *)cplay_play));cplay_installed=1;cplay_failures=0;cplay_mode=CPLAY_SYNC;
     /* A loading-UI reload reruns the arming: the same mode is accepted, another refused. */
-    assert(cplay_owned() && cplay_arm(CPLAY_SYNC)==1 && cplay_arm(CPLAY_OBSERVE)==0 && *(void **)(image+CPLAY_SLOT)==(void *)cplay_play);
+    assert(cplay_owned() && cplay_arm(CPLAY_SYNC)==1 && cplay_arm(CPLAY_OBSERVE)==0 && *(void **)(X4P(CPLAY_SLOT))==(void *)cplay_play);
     assert(!cplay_check() && !strcmp(cplay_stage,"block_changed"));cplay_failures=0; /* the zero image has no pinned bytes */
-    memset(image+CPLAY_OBJECT,0,8);assert(!cplay_object_ok());memcpy(image+CPLAY_OBJECT,&vtable,8);
-    void *other=image+0x10;memcpy(image+CPLAY_SLOT,&other,8);assert(!cplay_owned() && !cplay_check() && !strcmp(cplay_stage,"slot_changed"));
-    cplay_restore();assert(cplay_installed && *(void **)(image+CPLAY_SLOT)==other); /* a foreign value stays */
-    void *ours=(void *)cplay_play;memcpy(image+CPLAY_SLOT,&ours,8);
-    cplay_restore();assert(!cplay_installed && cplay_restored && *(void **)(image+CPLAY_SLOT)==(void *)(image+CPLAY_PLAY) && cplay_owned());
-    memset(image+CPLAY_SLOT,0,8);memset(image+CPLAY_OBJECT,0,8);
+    memset(X4P(CPLAY_OBJECT),0,8);assert(!cplay_object_ok());memcpy(X4P(CPLAY_OBJECT),&vtable,8);
+    void *other=X4P(0x10);memcpy(X4P(CPLAY_SLOT),&other,8);assert(!cplay_owned() && !cplay_check() && !strcmp(cplay_stage,"slot_changed"));
+    cplay_restore();assert(cplay_installed && *(void **)(X4P(CPLAY_SLOT))==other); /* a foreign value stays */
+    void *ours=(void *)cplay_play;memcpy(X4P(CPLAY_SLOT),&ours,8);
+    cplay_restore();assert(!cplay_installed && cplay_restored && *(void **)(X4P(CPLAY_SLOT))==(void *)(X4P(CPLAY_PLAY)) && cplay_owned());
+    memset(X4P(CPLAY_SLOT),0,8);memset(X4P(CPLAY_OBJECT),0,8);
     cplay_restored=0;cplay_failures=0;cplay_stage="idle";cplay_mode=CPLAY_OFF;
     stats.issued=saved_issued;ui_thread=saved_ui;stats.active=saved_active;boot_mode=saved_boot;boot_phase=saved_phase;
     printf("character play: observe/sync race, loads, keys, pass-through, fail-closed, entry swap and keep-alive tests PASS\n");
@@ -222,7 +222,7 @@ static void test_character_play_native_image(const char *path) {
         IMAGE_SECTION_HEADER section;assert(fread(&section,1,sizeof(section),file)==sizeof(section));long next=ftell(file);
         if(section.SizeOfRawData) {
             assert(!fseek(file,section.PointerToRawData,SEEK_SET));
-            assert(fread(image+section.VirtualAddress,1,section.SizeOfRawData,file)==section.SizeOfRawData);
+            assert(fread((image+section.VirtualAddress),1,section.SizeOfRawData,file)==section.SizeOfRawData);
         }
         assert(!fseek(file,next,SEEK_SET));
     }
@@ -230,37 +230,37 @@ static void test_character_play_native_image(const char *path) {
     assert(cplay_pins_ok());
     /* The vtable: slot 15 gets the asset, slot 17 plays (preferred-base pointers in the file); the static initializer
      * 0x8f090 gives the manager object 0x31bf8d0 this vtable. */
-    assert(*(uint64_t *)(image+CPLAY_VTABLE+15u*8u)==0x140000000ULL+CPLAY_LOOKUP && *(uint64_t *)(image+CPLAY_SLOT)==0x140000000ULL+CPLAY_PLAY);
-    assert(!memcmp(image+0x8f090,"\x48\x8d\x05",3) && 0x8f097u+*(int32_t *)(image+0x8f093)==CPLAY_VTABLE);
-    assert(!memcmp(image+0x8f09d,"\x48\x89\x05",3) && 0x8f0a4u+*(int32_t *)(image+0x8f0a0)==CPLAY_OBJECT);
+    assert(*(uint64_t *)(X4P(CPLAY_VTABLE)+15u*8u)==0x140000000ULL+x4_rva(CPLAY_LOOKUP) && *(uint64_t *)(X4P(CPLAY_SLOT))==0x140000000ULL+x4_rva(CPLAY_PLAY));
+    assert(!memcmp(X4P(0x8f090),"\x48\x8d\x05",3) && X4REL(0x8f097u,*(int32_t*)(X4P(0x8f093)))==CPLAY_VTABLE);
+    assert(!memcmp(X4P(0x8f09d),"\x48\x89\x05",3) && X4REL(0x8f0a4u,*(int32_t*)(X4P(0x8f0a0)))==CPLAY_OBJECT);
     /* Slot 17: motion (r8) kept in rbx; slot 15 (vtable +0x78) asked for the character (rdx) with r8b=0 and flags 1;
      * the play 0x12a4ab0 then gets the instance and the motion. */
-    assert(!memcmp(image+0x129fc8e,"\x49\x8b\xd8",3));
-    assert(!memcmp(image+0x129fc94,"\xc7\x44\x24\x28\x01\x00\x00\x00\xc6\x44\x24\x20\x00\x45\x33\xc9\x4c\x8b\xc2\x48\x8d\x54\x24\x70\xff\x50\x78",27));
-    assert(!memcmp(image+0x129fd29,"\x48\x8b\xd3\x48\x8b\xc8\xe8",7) && 0x129fd34u+*(int32_t *)(image+0x129fd30)==CPLAY_START);
+    assert(!memcmp(X4P(0x129fc8e),"\x49\x8b\xd8",3));
+    assert(!memcmp(X4P(0x129fc94),"\xc7\x44\x24\x28\x01\x00\x00\x00\xc6\x44\x24\x20\x00\x45\x33\xc9\x4c\x8b\xc2\x48\x8d\x54\x24\x70\xff\x50\x78",27));
+    assert(!memcmp(X4P(0x129fd29),"\x48\x8b\xd3\x48\x8b\xc8\xe8",7) && X4REL(0x129fd34u,*(int32_t*)(X4P(0x129fd30)))==CPLAY_START);
     /* Slot 15: GetAssetIntern(*0x391bd78, r8, r9b, flags). */
-    assert(!memcmp(image+0xe68976,"\x48\x8b\x0d",3) && 0xe6897du+*(int32_t *)(image+0xe68979)==SORDER_ASSET_MANAGER);
-    assert(!memcmp(image+0xe68986,"\x49\x8b\xc0",3) && !memcmp(image+0xe68990,"\x48\x8b\xd0\xe8",4) && 0xe68998u+*(int32_t *)(image+0xe68994)==SORDER_ASSET);
+    assert(!memcmp(X4P(0xe68976),"\x48\x8b\x0d",3) && X4REL(0xe6897du,*(int32_t*)(X4P(0xe68979)))==SORDER_ASSET_MANAGER);
+    assert(!memcmp(X4P(0xe68986),"\x49\x8b\xc0",3) && !memcmp(X4P(0xe68990),"\x48\x8b\xd0\xe8",4) && X4REL(0xe68998u,*(int32_t*)(X4P(0xe68994)))==SORDER_ASSET);
     /* The play: GetAssetIntern(*0x391bd78, motion, 0, 1); a resident motion's start offset is FloatState on TLS+0x318
      * (0x12a4caf); a missing one goes to the queue 0x12a4d20, which draws FloatState on TLS+0x318 too (0x12a4e76). */
-    assert(!memcmp(image+0x12a4acc,"\x48\x8b\xda",3) && !memcmp(image+0x12a4b7e,"\x41\xbe\x01\x00\x00\x00",6));
-    assert(!memcmp(image+0x12a4c1a,"\x45\x8b\xce\x45\x33\xc0\x48\x8b\xd3\x48\x8b\x0d",12) && 0x12a4c2au+*(int32_t *)(image+0x12a4c26)==SORDER_ASSET_MANAGER);
-    assert(image[0x12a4c2a]==0xe8 && 0x12a4c2fu+*(int32_t *)(image+0x12a4c2b)==SORDER_ASSET);
-    assert(!memcmp(image+0x12a4c96,"\xb9\x18\x03\x00\x00\x65\x48\x8b\x14\x25\x58\x00\x00\x00\x48\x03\x0a",17));
-    assert(image[0x12a4caf]==0xe8 && 0x12a4cb4u+*(int32_t *)(image+0x12a4cb0)==0x14ddc90u);
-    assert(image[0x12a4ce0]==0xe8 && 0x12a4ce5u+*(int32_t *)(image+0x12a4ce1)==CPLAY_QUEUED);
-    assert(!memcmp(image+0x12a4e62,"\x65\x48\x8b\x04\x25\x58\x00\x00\x00\xb9\x18\x03\x00\x00\x48\x8b\x38\x48\x03\xcf\xe8",21) &&
-           0x12a4e7bu+*(int32_t *)(image+0x12a4e77)==0x14ddc90u);
+    assert(!memcmp(X4P(0x12a4acc),"\x48\x8b\xda",3) && !memcmp(X4P(0x12a4b7e),"\x41\xbe\x01\x00\x00\x00",6));
+    assert(!memcmp(X4P(0x12a4c1a),"\x45\x8b\xce\x45\x33\xc0\x48\x8b\xd3\x48\x8b\x0d",12) && X4REL(0x12a4c2au,*(int32_t*)(X4P(0x12a4c26)))==SORDER_ASSET_MANAGER);
+    assert(X4P(0x12a4c2a)[0]==0xe8 && X4REL(0x12a4c2fu,*(int32_t*)(X4P(0x12a4c2b)))==SORDER_ASSET);
+    assert(!memcmp(X4P(0x12a4c96),"\xb9\x18\x03\x00\x00\x65\x48\x8b\x14\x25\x58\x00\x00\x00\x48\x03\x0a",17));
+    assert(X4P(0x12a4caf)[0]==0xe8 && X4REL(0x12a4cb4u,*(int32_t*)(X4P(0x12a4cb0)))==0x14ddc90u);
+    assert(X4P(0x12a4ce0)[0]==0xe8 && X4REL(0x12a4ce5u,*(int32_t*)(X4P(0x12a4ce1)))==CPLAY_QUEUED);
+    assert(!memcmp(X4P(0x12a4e62),"\x65\x48\x8b\x04\x25\x58\x00\x00\x00\xb9\x18\x03\x00\x00\x48\x8b\x38\x48\x03\xcf\xe8",21) &&
+           X4REL(0x12a4e7bu,*(int32_t*)(X4P(0x12a4e77)))==0x14ddc90u);
     /* GetAssetIntern during play: r8b=0 with the loading flag clear queues (|0x40) and returns NULL. */
-    assert(!memcmp(image+0x14bad02,"\x80\xbd\x60\x46\x10\x00\x00",7) && !memcmp(image+0x14bad10,"\x83\xcf\x40",3));
+    assert(!memcmp(X4P(0x14bad02),"\x80\xbd\x60\x46\x10\x00\x00",7) && !memcmp(X4P(0x14bad10),"\x83\xcf\x40",3));
     /* BodyClass's calls of slot 17 on the manager object: 0x37b6b0 (twice, mov r10,[vtable+0x88]) and StartSequenceAuto. */
-    assert(!memcmp(image+0x37bc69,"\x48\x8b\x05",3) && 0x37bc70u+*(int32_t *)(image+0x37bc6c)==CPLAY_OBJECT && !memcmp(image+0x37bc70,"\x4c\x8b\x90\x88\x00\x00\x00",7));
-    assert(!memcmp(image+0x37bcce,"\x48\x8d\x0d",3) && 0x37bcd5u+*(int32_t *)(image+0x37bcd1)==CPLAY_OBJECT && !memcmp(image+0x37bcd5,"\x41\xff\xd2",3));
-    assert(!memcmp(image+0x37bf59,"\x48\x8b\x05",3) && 0x37bf60u+*(int32_t *)(image+0x37bf5c)==CPLAY_OBJECT && !memcmp(image+0x37bf60,"\x4c\x8b\x90\x88\x00\x00\x00",7));
-    assert(!memcmp(image+0x37e924,"\x48\x8d\x0d",3) && 0x37e92bu+*(int32_t *)(image+0x37e927)==CPLAY_OBJECT && !memcmp(image+0x37e92b,"\xff\x90\x88\x00\x00\x00",6));
-    assert(!memcmp(image+0x37ef21,"\x48\x8d\x0d",3) && 0x37ef28u+*(int32_t *)(image+0x37ef24)==CPLAY_OBJECT && !memcmp(image+0x37ef28,"\xff\x90\x88\x00\x00\x00",6));
+    assert(!memcmp(X4P(0x37bc69),"\x48\x8b\x05",3) && X4REL(0x37bc70u,*(int32_t*)(X4P(0x37bc6c)))==CPLAY_OBJECT && !memcmp(X4P(0x37bc70),"\x4c\x8b\x90\x88\x00\x00\x00",7));
+    assert(!memcmp(X4P(0x37bcce),"\x48\x8d\x0d",3) && X4REL(0x37bcd5u,*(int32_t*)(X4P(0x37bcd1)))==CPLAY_OBJECT && !memcmp(X4P(0x37bcd5),"\x41\xff\xd2",3));
+    assert(!memcmp(X4P(0x37bf59),"\x48\x8b\x05",3) && X4REL(0x37bf60u,*(int32_t*)(X4P(0x37bf5c)))==CPLAY_OBJECT && !memcmp(X4P(0x37bf60),"\x4c\x8b\x90\x88\x00\x00\x00",7));
+    assert(!memcmp(X4P(0x37e924),"\x48\x8d\x0d",3) && X4REL(0x37e92bu,*(int32_t*)(X4P(0x37e927)))==CPLAY_OBJECT && !memcmp(X4P(0x37e92b),"\xff\x90\x88\x00\x00\x00",6));
+    assert(!memcmp(X4P(0x37ef21),"\x48\x8d\x0d",3) && X4REL(0x37ef28u,*(int32_t*)(X4P(0x37ef24)))==CPLAY_OBJECT && !memcmp(X4P(0x37ef28),"\xff\x90\x88\x00\x00\x00",6));
     for(unsigned i=0;i<sizeof(cplay_pins)/sizeof(*cplay_pins);i++) {
-        unsigned at=cplay_pins[i].rva+cplay_pins[i].size/2;image[at]^=1;assert(!cplay_pins_ok());image[at]^=1;
+        unsigned at=cplay_pins[i].rva+cplay_pins[i].size/2;X4P(at)[0]^=1;assert(!cplay_pins_ok());X4P(at)[0]^=1;
     }
     assert(cplay_pins_ok());
     assert(VirtualFree(image,0,MEM_RELEASE));image=prior;

@@ -188,7 +188,7 @@ static const char *ptele_take_rows(void) {
     return out;
 }
 static void ptele_x4(void *self,void *target,double time,void *room,void *place,unsigned char control,unsigned char posted,unsigned char bare) {
-    (ptele_original?ptele_original:(ptele_fn)(void*)(image+PTELE_HANDLER))(self,target,time,room,place,control,posted,bare);
+    (ptele_original?ptele_original:(ptele_fn)(void*)(X4P(PTELE_HANDLER)))(self,target,time,room,place,control,posted,bare);
 }
 /* X4's handler's own first test of the room (0x705346..): there, not flagged, and its vfunc 0x1398. */
 static int ptele_room_takes(unsigned char *room) {
@@ -334,7 +334,7 @@ static int ptele_undock_key(unsigned k) {
     InterlockedIncrement64(&ptele_keys);
     if(!ptele_armed || !ptele_installed || ptele_failed || !ptele_teleport_to || !ptele_may || !s->seated || !s->walking || !s->player ||
        pilot_slots[k-1].dead || !pnat_fn.time || !pnat_fn.time(&now)) {InterlockedIncrement64(&ptele_keys_none);return 1;}
-    if(read_local(pnat_base+PFSLOT_CONVERSATION,&conversation,8) && conversation && read_local(conversation+0x1a0,&state,4) && state!=1) {
+    if(read_local(X4B(pnat_base,PFSLOT_CONVERSATION),&conversation,8) && conversation && read_local(conversation+0x1a0,&state,4) && state!=1) {
         InterlockedIncrement64(&ptele_keys_busy);return 1;
     }
     unsigned char *container=ptele_container(pslot_at(s)),*ship=s->ship;
@@ -345,7 +345,7 @@ static int ptele_undock_key(unsigned k) {
         may=ptele_may(s->player,ship,0,1);
         if(may==1) {
             if((pstk_capture_slot?pstk_capture_slot:1u)==k && ptele_notice)   /* the notice: client k's own UI only */
-                ptele_notice(*(void**)(pnat_base+PTELE_NOTICE_OWNER),0xd3u,8u,0x4du,pnat_base+PTELE_NOTICE_DATA);
+                ptele_notice(*(void**)(X4B(pnat_base,PTELE_NOTICE_OWNER)),0xd3u,8u,0x4du,X4B(pnat_base,PTELE_NOTICE_DATA));
             (void)ptele_teleport_to(s->player,ship,0,1,0,1,now,NULL,NULL,0);
         }
     }
@@ -385,10 +385,10 @@ static void ptele_handler(void *self,void *target,double time,void *room,void *p
 }
 static int ptele_install(int on) {
     if(on && !ptele_installed) {
-        if(!script_rng_slot_swap(PTELE_ENTRY,image+PTELE_HANDLER,(void*)ptele_handler)) return 0;
+        if(!script_rng_slot_swap(PTELE_ENTRY,X4P(PTELE_HANDLER),(void*)ptele_handler)) return 0;
         ptele_installed=1;
     } else if(!on && ptele_installed) {
-        if(!script_rng_slot_swap(PTELE_ENTRY,(void*)ptele_handler,image+PTELE_HANDLER)) return 0;
+        if(!script_rng_slot_swap(PTELE_ENTRY,(void*)ptele_handler,X4P(PTELE_HANDLER))) return 0;
         ptele_installed=0;
     }
     return 1;
@@ -419,7 +419,7 @@ static int ptele_pass(uint64_t tick) {
         ptele_stage="released";return 1;
     }
     if(tick<take || tick>pilot_stop) return 1;
-    if(ptele_installed && *(void*volatile*)(image+PTELE_ENTRY)!=(void*)ptele_handler) return ptele_fail("teleport_entry_lost");
+    if(ptele_installed && *(void*volatile*)(X4P(PTELE_ENTRY))!=(void*)ptele_handler) return ptele_fail("teleport_entry_lost");
     for(unsigned k=2;k<=PILOT_SLOTS;k++) {
         const char *why=ptele_x4_took(k);
         if(why) {ptele_failed_slot=k;return ptele_fail(why);}
@@ -433,7 +433,7 @@ static void ptele_restore(void) {
     if(!ptele_install(0)) ptele_stage="entry_left";
     if(GetCurrentThreadId()!=ui_thread || pstk_scope_slot || !pnat_base) {ptele_stage="left";return;}
     unsigned char *universe=NULL,*own=NULL;
-    if(!read_local(pnat_base+VPL_UNIVERSE,&universe,8) || !universe) return;
+    if(!read_local(X4B(pnat_base,VPL_UNIVERSE),&universe,8) || !universe) return;
     if(pslot_p1) (void)read_local(pslot_p1+PFBODY_CAMERA,&own,8);
     for(unsigned k=2;k<=PILOT_SLOTS;k++) {
         pslot_slot *s=&pslots[k];unsigned char *camera=NULL,*now[2]={NULL,NULL};
@@ -463,24 +463,24 @@ static int ptele_pins(void) {
     if(!ptele_pins_checked) {
         int ok=1;
         for(unsigned i=0;ok && i<PTELE_PIN_COUNT;i++)
-            if(!(ok=hash_ok(image+ptele_pin_table[i].rva,ptele_pin_table[i].size,ptele_pin_table[i].sha))) pin_failed_rva=ptele_pin_table[i].rva;
+            if(!(ok=hash_ok(X4P(ptele_pin_table[i].rva),ptele_pin_table[i].size,ptele_pin_table[i].sha))) pin_failed_rva=ptele_pin_table[i].rva;
         /* The two vtable entries (absolute: relocated in the game, the file's base in a mapped copy). */
         static const struct {unsigned entry,target;} entries[]={{PTELE_ENTRY,PTELE_HANDLER},{PTELE_DISPATCH_SLOT,PTELE_DISPATCH}};
         for(unsigned i=0;ok && i<sizeof(entries)/sizeof(*entries);i++) {
-            uint64_t at=0;memcpy(&at,image+entries[i].entry,8);
-            if(!(ok=at==(uint64_t)(uintptr_t)(image+entries[i].target) || at==0x140000000ull+entries[i].target)) pin_failed_rva=entries[i].entry;
+            uint64_t at=0;memcpy(&at,X4P(entries[i].entry),8);
+            if(!(ok=at==(uint64_t)(uintptr_t)(X4P(entries[i].target)) || at==0x140000000ull+x4_rva(entries[i].target))) pin_failed_rva=entries[i].entry;
         }
         /* The fade's call at 0x713c3f returns to 0x713c44 (pvehk_fade's third site). */
-        if(ok && !(ok=image[0x713c3f]==0xe8 && (unsigned)(0x713c44u+*(const int32_t*)(image+0x713c40))==PVEHK_FADE && PVEHK_FADE_RET_TELEPORT==0x713c44u))
+        if(ok && !(ok=X4P(0x713c3f)[0]==0xe8 && X4REL(0x713c44u,*(const int32_t*)(X4P(0x713c40)))==PVEHK_FADE && PVEHK_FADE_RET_TELEPORT==0x713c44u))
             pin_failed_rva=0x713c3fu;
         ptele_pins_checked=ok?1:-1;
     }
     return ptele_pins_checked==1;
 }
 static void ptele_use_image(void) {
-    ptele_room_handler=(pfbody_room_fn)(image+PFBODY_ROOM_HANDLER);ptele_set_camera=(void(*)(void*))(image+PTELE_SET_CAMERA);
-    ptele_teleport_to=(ptele_teleport_fn)(image+PTELE_TELEPORT_TO);ptele_may=(ptele_may_fn)(image+PTELE_MAY_TELEPORT);
-    ptele_notice=(ptele_notice_fn)(image+PTELE_NOTICE);
+    ptele_room_handler=(pfbody_room_fn)(X4P(PFBODY_ROOM_HANDLER));ptele_set_camera=(void(*)(void*))(X4P(PTELE_SET_CAMERA));
+    ptele_teleport_to=(ptele_teleport_fn)(X4P(PTELE_TELEPORT_TO));ptele_may=(ptele_may_fn)(X4P(PTELE_MAY_TELEPORT));
+    ptele_notice=(ptele_notice_fn)(X4P(PTELE_NOTICE));
 }
 /* After gate.pilot_foot_slots and gate.pilot_foot_bodies, before the first tick; identical rerun 1. */
 static int ptele_arm_using(void) {

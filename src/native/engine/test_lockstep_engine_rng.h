@@ -22,7 +22,7 @@ static void test_engine_rng(void) {
     stats.issued=598;*(uint64_t*)(ship+8)=0x5b065;erng_run(test_erng_draw,&word,2.0f,ship);
     assert(test_erng_seen==lockstep_seed(ERNG_DOMAIN,598,0x78855,0,0,WORLD_KEY_SAVED) && erng_keyed==4);
     /* Unmapped ship: (tick, its class vtable); without a vtable in the image, no ship, or a loading frame: the thread's word. */
-    *(uint64_t*)(ship+8)=0x9898;void *vt=image+0x2b82440;memcpy(ship,&vt,8);word=0x4444;erng_run(test_erng_draw,&word,2.0f,ship);
+    *(uint64_t*)(ship+8)=0x9898;void *vt=X4P(0x2b82440);memcpy(ship,&vt,8);word=0x4444;erng_run(test_erng_draw,&word,2.0f,ship);
     assert(test_erng_seen==lockstep_seed(ERNG_DOMAIN,598,0,0x2b82440,1,WORLD_KEY_NONE) && word==0x4444 && erng_fallback==1 && !erng_unmapped);
     memset(ship,0,8);word=0x4444;erng_run(test_erng_draw,&word,2.0f,ship);
     assert(test_erng_seen==0x4444 && word==(0x4444^0x5555) && erng_unmapped==1);
@@ -48,16 +48,16 @@ static void test_engine_rng(void) {
     ui_thread=GetCurrentThreadId()+1;assert(!erng_arm());ui_thread=GetCurrentThreadId();
     /* Site CAS, ownership, restore on the plain image. */
     unsigned char *saved_page=erng_page;erng_page=erng_alloc_page();assert(erng_page);
-    image[ERNG_SITE]=0xe8;int32_t d=erng_rel(image+ERNG_DRAW);memcpy(image+ERNG_SITE+1,&d,4);
+    X4P(ERNG_SITE)[0]=0xe8;int32_t d=erng_rel(X4P(ERNG_DRAW));memcpy(X4P(ERNG_SITE)+1,&d,4);
     assert(erng_state()==0);
     DWORD old,ignored;assert(VirtualProtect(erng_page,0x1000,PAGE_READWRITE,&old));erng_write_trampoline(erng_page);
     assert(VirtualProtect(erng_page,0x1000,PAGE_EXECUTE_READ,&ignored));
-    assert(erng_cas(erng_rel(image+ERNG_DRAW),erng_rel(erng_page)) && erng_state()==1);
+    assert(erng_cas(erng_rel(X4P(ERNG_DRAW)),erng_rel(erng_page)) && erng_state()==1);
     erng_done=1;erng_installed=1;assert(erng_owned());
-    image[ERNG_SITE+2]^=1;assert(erng_state()<0 && !erng_owned());image[ERNG_SITE+2]^=1;assert(erng_owned());
+    X4P(ERNG_SITE+2)[0]^=1;assert(erng_state()<0 && !erng_owned());X4P(ERNG_SITE+2)[0]^=1;assert(erng_owned());
     char out[256];assert(erng_status(out,sizeof(out))>0 && strstr(out,"installed=1 ") && strstr(out," keyed=5 native=2 unmapped=2 fallback=2 ") && strstr(out," load=2"));
     erng_restore();assert(!erng_installed && erng_restored && !erng_done && erng_state()==0);
-    memset(image+ERNG_SITE,0,5);VirtualFree(erng_page,0,MEM_RELEASE);erng_page=saved_page;
+    memset(X4P(ERNG_SITE),0,5);VirtualFree(erng_page,0,MEM_RELEASE);erng_page=saved_page;
     erng_restored=0;erng_stage="idle";erng_keyed=erng_native=erng_unmapped=erng_fallback=erng_load=0;
     VirtualFree(world_identities,0,MEM_RELEASE);world_identities=prior;world_identity_count=prior_count;world_identity_sealed=prior_sealed;
     world_identity_installed=saved_ids;
@@ -73,7 +73,7 @@ static void test_engine_rng_native_image(const char *path) {
         IMAGE_SECTION_HEADER section;assert(fread(&section,1,sizeof(section),file)==sizeof(section));long next=ftell(file);
         if(section.SizeOfRawData) {
             assert(!fseek(file,section.PointerToRawData,SEEK_SET));
-            assert(fread(image+section.VirtualAddress,1,section.SizeOfRawData,file)==section.SizeOfRawData);
+            assert(fread((image+section.VirtualAddress),1,section.SizeOfRawData,file)==section.SizeOfRawData);
         }
         assert(!fseek(file,next,SEEK_SET));
     }
@@ -82,16 +82,16 @@ static void test_engine_rng_native_image(const char *path) {
     /* The draw site, its pins, and what the trampoline relies on: rsi holds the ship ([this+0x18], 0xea1e14) and
      * rcx the thread word (TLS+0x318), the reschedule adds 8.0 and the draw to the game time and posts the event. */
     assert(erng_state()==0 && erng_pins());
-    assert(!memcmp(image+0xea1e14,"\x48\x8b\x77\x18",4) && !memcmp(image+0xea1e33,"\xb9\x18\x03\x00\x00\x48\x03\xcf",8));
-    assert(!memcmp(image+0xea1e5f,"\xf2\x0f\x58\xd0",4) && image[0xea1e63]==0xe8 && 0xea1e68u+*(int32_t*)(image+0xea1e64)==0x99a3f0u);
+    assert(!memcmp(X4P(0xea1e14),"\x48\x8b\x77\x18",4) && !memcmp(X4P(0xea1e33),"\xb9\x18\x03\x00\x00\x48\x03\xcf",8));
+    assert(!memcmp(X4P(0xea1e5f),"\xf2\x0f\x58\xd0",4) && X4P(0xea1e63)[0]==0xe8 && X4REL(0xea1e68u,*(int32_t*)(X4P(0xea1e64)))==0x99a3f0u);
     /* The listener is OnUpdateEngineParameters in both vtables that carry it, and its refresh call is 0xea1e80. */
-    assert(*(uint64_t*)(image+0x2c50bd0)==0x140000000ULL+0xea1d70u && *(uint64_t*)(image+0x2c38f00)==0x140000000ULL+0xea1d70u);
-    assert(image[0xea1d9a]==0xe8 && 0xea1d9fu+*(int32_t*)(image+0xea1d9b)==0xea1e80u);
-    image[0xea1d80]^=1;assert(!erng_pins());image[0xea1d80]^=1;
-    image[0xea1e50]^=1;assert(!erng_pins());image[0xea1e50]^=1;
-    image[ERNG_DRAW+0x40]^=1;assert(!erng_pins());image[ERNG_DRAW+0x40]^=1;
+    assert(*(uint64_t*)(X4P(0x2c50bd0))==0x140000000ULL+x4_rva(0xea1d70u) && *(uint64_t*)(X4P(0x2c38f00))==0x140000000ULL+x4_rva(0xea1d70u));
+    assert(X4P(0xea1d9a)[0]==0xe8 && X4REL(0xea1d9fu,*(int32_t*)(X4P(0xea1d9b)))==0xea1e80u);
+    X4P(0xea1d80)[0]^=1;assert(!erng_pins());X4P(0xea1d80)[0]^=1;
+    X4P(0xea1e50)[0]^=1;assert(!erng_pins());X4P(0xea1e50)[0]^=1;
+    X4P(ERNG_DRAW+0x40)[0]^=1;assert(!erng_pins());X4P(ERNG_DRAW+0x40)[0]^=1;
     /* The refresh call routed by the motion watch does not change the pins. */
-    int32_t d;memcpy(&d,image+0xea1d9b,4);int32_t other=d+0x1000;memcpy(image+0xea1d9b,&other,4);assert(erng_pins());memcpy(image+0xea1d9b,&d,4);
+    int32_t d;memcpy(&d,X4P(0xea1d9b),4);int32_t other=d+0x1000;memcpy(X4P(0xea1d9b),&other,4);assert(erng_pins());memcpy(X4P(0xea1d9b),&d,4);
     assert(erng_pins());
     erng_page=saved_page;
     assert(VirtualFree(image,0,MEM_RELEASE));image=prior;

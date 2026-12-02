@@ -116,7 +116,7 @@ static void prng_assign_seen(unsigned route,uint64_t id) {
 }
 static prng_effect_fn prng_effect_original_test;
 static prng_combat_fn prng_combat_original_test;
-static uint32_t prng_site_of(uintptr_t back) {return back>=(uintptr_t)image && back<(uintptr_t)image+0x6fa9000u?(uint32_t)(back-(uintptr_t)image):0u;}
+static uint32_t prng_site_of(uintptr_t back) {return back>=(uintptr_t)image && back<(uintptr_t)X4P(0x6fa9000u)?(uint32_t)(X4R(back)):0u;}
 static uint64_t prng_effect_with(uintptr_t back,void *a1,void *a2,void *a3,void *a4,uint64_t a5,uint64_t a6,uint64_t a7,uint64_t a8,uint64_t a9,uint64_t a10) {
     const prng_effect_fn original=prng_effect_original_test?prng_effect_original_test:(prng_effect_fn)(void*)(prng_page+0x40);
     const int live=prng_live();
@@ -180,7 +180,7 @@ static int (*prng_unpicked_test)(void *);
 static int prng_combat_unpicked(void *player) {
     if(prng_unpicked_test) return prng_unpicked_test(player);
     uint64_t state=0,pick=1;int32_t mode=0;
-    if(!player || !read_local(image+PRNG_MUSIC_STATE,&state,8) || !state || !read_local((const void*)(uintptr_t)state,&mode,4)) return 0;
+    if(!player || !read_local(X4P(PRNG_MUSIC_STATE),&state,8) || !state || !read_local((const void*)(uintptr_t)state,&mode,4)) return 0;
     if((uint32_t)(mode-4)>1u) return 0;
     return read_local((const unsigned char*)player+PRNG_MUSIC_PICK,&pick,8) && !pick;
 }
@@ -195,7 +195,7 @@ static void prng_combat(void *player) {
 static const void *prng_handler(unsigned i) {return i==0?(const void*)prng_effect:(const void*)prng_combat;}
 static int prng_pins(void) {
     for(unsigned i=0;i<PRNG_ENTRIES;i++) {
-        if(memcmp(image+prng_entries[i].rva,prng_entries[i].bytes,prng_entries[i].head) || !hash_ok(image+prng_entries[i].rva,0x40,prng_entries[i].sha)) {
+        if(memcmp(X4P(prng_entries[i].rva),prng_entries[i].bytes,prng_entries[i].head) || !hash_ok(X4P(prng_entries[i].rva),0x40,prng_entries[i].sha)) {
             pin_failed_rva=prng_entries[i].rva;return 0;
         }
         if(((prng_entries[i].rva+4u)&~15u)!=(prng_entries[i].rva&~15u)) {pin_failed_rva=prng_entries[i].rva;return 0;}
@@ -203,14 +203,14 @@ static int prng_pins(void) {
     return 1;
 }
 static unsigned char *prng_alloc_page(void) {
-    const uintptr_t at=(uintptr_t)(image+prng_entries[0].rva)&~(uintptr_t)65535;
+    const uintptr_t at=(uintptr_t)(X4P(prng_entries[0].rva))&~(uintptr_t)65535;
     for(uintptr_t distance=65536;distance<0x70000000;distance+=65536)
         for(int sign=-1;sign<=1;sign+=2) {
             unsigned char *p=VirtualAlloc((void*)(sign<0?at-distance:at+distance),PRNG_PAGE,MEM_RESERVE|MEM_COMMIT,PAGE_READWRITE);
             if(!p) continue;
             int fits=1;
             for(unsigned i=0;i<PRNG_ENTRIES;i++) {
-                const intptr_t d=(intptr_t)p-(intptr_t)(image+prng_entries[i].rva+5);
+                const intptr_t d=(intptr_t)p-(intptr_t)(X4P(prng_entries[i].rva)+5);
                 if(!(d>INT32_MIN+0x10000 && d<INT32_MAX-0x10000)) fits=0;
             }
             if(fits) return p;
@@ -226,7 +226,7 @@ static void prng_write_page(void) {
     memset(prng_page,0xcc,0x100);
     for(unsigned i=0;i<PRNG_ENTRIES;i++) {
         prng_abs_jump(prng_page+0x20u*i,prng_handler(i));
-        unsigned char *t=prng_page+0x40u+0x40u*i;const void *back=image+prng_entries[i].rva+prng_entries[i].head;
+        unsigned char *t=prng_page+0x40u+0x40u*i;const void *back=X4P(prng_entries[i].rva)+prng_entries[i].head;
         memcpy(t,prng_entries[i].bytes,prng_entries[i].head);t+=prng_entries[i].head;
         t[0]=0xff;t[1]=0x25;memset(t+2,0,4);memcpy(t+6,&back,8);
     }
@@ -256,7 +256,7 @@ static int prng_arm_mode(unsigned swap) {
     prng_installed=1;   /* before the entries: a call that reaches a stub already takes its word */
     rid_assign_observer=prng_assign_seen;prng_rows=0;prng_ids_shared=prng_ids_local=0;memset(&prng_effect_ids,0,sizeof(prng_effect_ids));
     for(unsigned i=0;i<PRNG_ENTRIES;i++) {
-        const int32_t rel=(int32_t)((intptr_t)(prng_page+0x20u*i)-(intptr_t)(image+prng_entries[i].rva+5));
+        const int32_t rel=(int32_t)((intptr_t)(prng_page+0x20u*i)-(intptr_t)(X4P(prng_entries[i].rva)+5));
         prng_patched[i][0]=0xe9;memcpy(prng_patched[i]+1,&rel,4);
         if(!view_cas_bytes(prng_entries[i].rva,prng_entries[i].bytes,prng_patched[i],5)) {prng_uninstall();prng_installed=0;prng_why="entry";return 0;}
         prng_on|=1u<<i;
@@ -269,7 +269,7 @@ static int prng_check(void) {
     if(InterlockedCompareExchange64(&prng_failures,0,0)) {prng_check_why="exception";return 0;}
     for(unsigned i=0;i<PRNG_ENTRIES;i++) {
         unsigned char now[5];
-        if((prng_on&(1u<<i)) && (!read_local(image+prng_entries[i].rva,now,5) || memcmp(now,prng_patched[i],5))) {prng_check_why="entry_lost";return 0;}
+        if((prng_on&(1u<<i)) && (!read_local(X4P(prng_entries[i].rva),now,5) || memcmp(now,prng_patched[i],5))) {prng_check_why="entry_lost";return 0;}
     }
     return 1;
 }

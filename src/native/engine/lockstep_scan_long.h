@@ -53,11 +53,11 @@ static const char *scl_why="-";
 static int scl_pins(void) {
     if(!scl_pins_checked) {
         const double full=SCL_FULL;double image_full=0;
-        int ok=hash_ok(image+SCL_CAN,0x90u,"2eb08d5cc47cdc29ad342933f5c47ab21605ab6b31fc2e0c5d9f2248667715ae") &&
-            hash_ok(image+SCL_SEND,0x93u,"56e1ad500a4beba957d79395ec95dcbaa831def1660062760d16aa367a52936a") &&
-            hash_ok(image+0x731a50u,0x16du,"045954fd1375cab1b5cfcef9dd0596db36d3ec1e1a3575ad3d7da8f2475189d7") &&   /* the charge's start, as read */
-            hash_ok(image+0x712f19u,0x106u,"2675997c6a8f5bc14e0209df55657a00eacb1894fbd23048de5a5ab0c50e6d7d") &&   /* the per-frame power */
-            read_local(image+0x2cbe750u,&image_full,8) && image_full==full;
+        int ok=hash_ok(X4P(SCL_CAN),0x90u,"2eb08d5cc47cdc29ad342933f5c47ab21605ab6b31fc2e0c5d9f2248667715ae") &&
+            hash_ok(X4P(SCL_SEND),0x93u,"56e1ad500a4beba957d79395ec95dcbaa831def1660062760d16aa367a52936a") &&
+            hash_ok(X4P(0x731a50u),0x16du,"045954fd1375cab1b5cfcef9dd0596db36d3ec1e1a3575ad3d7da8f2475189d7") &&   /* the charge's start, as read */
+            hash_ok(X4P(0x712f19u),0x106u,"2675997c6a8f5bc14e0209df55657a00eacb1894fbd23048de5a5ab0c50e6d7d") &&   /* the per-frame power */
+            read_local(X4P(0x2cbe750u),&image_full,8) && image_full==full;
         scl_pins_checked=ok?1:-1;
     }
     return scl_pins_checked==1;
@@ -65,7 +65,7 @@ static int scl_pins(void) {
 /* X4's own test for "this player can scan now" (in control of the ship it sits in, the ship's scanner). */
 static int scl_may_start(unsigned char *player) {
     void *arg=NULL;
-    if(!scl_armed || !player || !scl_fn.can || !read_local(pnat_base+SCL_CAN_ARG,&arg,8)) return 0;
+    if(!scl_armed || !player || !scl_fn.can || !read_local(X4B(pnat_base,SCL_CAN_ARG),&arg,8)) return 0;
     return scl_fn.can(player,arg)!=0;
 }
 static int scl_mode_on(unsigned slot) {
@@ -75,7 +75,7 @@ static int scl_mode_on(unsigned slot) {
 /* The duration of a charge: between X4's bounds, by the tick and the slot (the same on every client). */
 static float scl_duration(unsigned k,uint64_t tick) {
     unsigned char *settings=NULL;float low=0,high=0;
-    if(!read_local(pnat_base+SCL_SETTINGS,&settings,8) || !settings || !read_local(settings+0x4d34,&low,4) || !read_local(settings+0x4d38,&high,4) ||
+    if(!read_local(X4B(pnat_base,SCL_SETTINGS),&settings,8) || !settings || !read_local(settings+0x4d34,&low,4) || !read_local(settings+0x4d38,&high,4) ||
        !(low>0.0f) || !(high>=low)) return 0.0f;
     uint64_t h=0xcbf29ce484222325ULL;
     for(unsigned i=0;i<8;i++) {h^=(tick>>(8*i))&0xffu;h*=0x100000001b3ULL;}
@@ -100,13 +100,13 @@ static int scl_frame_slot(unsigned k,double now) {
         const float duration=scl_duration(k,stats.issued);
         if(!(duration>0.0f)) {++scl_refused;scl_why="duration";return 1;}
         s->charging=1;s->start=now;s->duration=duration;player[SCL_CHARGING]=1;
-        if(k==1) {memcpy(pnat_base+SCL_START,&now,8);memcpy(pnat_base+SCL_DURATION,&duration,4);}
+        if(k==1) {memcpy(X4B(pnat_base,SCL_START),&now,8);memcpy(X4B(pnat_base,SCL_DURATION),&duration,4);}
         ++scl_starts;scl_last_tick=stats.issued;return 1;
     }
     if(!mode) {   /* the mode left while charging: the charge is gone, nothing is sent */
         const double none=-1.0;const float zero=0.0f;
         s->charging=0;player[SCL_CHARGING]=0;memcpy(player+SCL_POWER,&zero,4);
-        if(k==1) memcpy(pnat_base+SCL_START,&none,8);
+        if(k==1) memcpy(X4B(pnat_base,SCL_START),&none,8);
         ++scl_cancelled;return 1;
     }
     if(k>=2) {   /* slot 1's own update computes this from the two globals */
@@ -133,7 +133,7 @@ static int scl_arm(void) {
     if(!scl_pins()) {scl_why="pins";return 0;}
     memset(scl_slots,0,sizeof(scl_slots));
     scl_starts=scl_sends=scl_lost=scl_cancelled=scl_refused=scl_no_resource=scl_last_tick=0;scl_last_power=0.0f;
-    scl_fn.can=(unsigned char(*)(void*,void*))(image+SCL_CAN);scl_fn.send=(void(*)(void*))(image+SCL_SEND);
+    scl_fn.can=(unsigned char(*)(void*,void*))(X4P(SCL_CAN));scl_fn.send=(void(*)(void*))(X4P(SCL_SEND));
     scl_armed=1;scl_why="-";return 1;
 }
 static void scl_stop(void) {scl_armed=0;memset(scl_slots,0,sizeof(scl_slots));}

@@ -71,12 +71,12 @@ static void npc_exec_entry(npc_exec_fn selected,void *exec,uint64_t *rng,uint64_
 }
 static void npc_exec_run(void *exec) {
     uintptr_t ret=(uintptr_t)__builtin_return_address(0),base=(uintptr_t)image;
-    npc_exec_entry(npc_exec_selected,exec,interrupt_rng(),ret>=base && ret<base+0x6fa9000?ret-base:0);
+    npc_exec_entry(npc_exec_selected,exec,interrupt_rng(),ret>=base && ret<X4B(base,0x6fa9000)?X4RB(base,ret):0);
 }
 static int npc_exec_swap(uint64_t expected,uint64_t value) {
-    DWORD old,ignored;if(!VirtualProtect(image+NPC_EXEC_ENTRY,8,PAGE_EXECUTE_READWRITE,&old)) return 0;
-    uint64_t actual=(uint64_t)InterlockedCompareExchange64((volatile LONG64*)(image+NPC_EXEC_ENTRY),(LONG64)value,(LONG64)expected);
-    VirtualProtect(image+NPC_EXEC_ENTRY,8,old,&ignored);FlushInstructionCache(GetCurrentProcess(),image+NPC_EXEC_ENTRY,8);return actual==expected;
+    DWORD old,ignored;if(!VirtualProtect(X4P(NPC_EXEC_ENTRY),8,PAGE_EXECUTE_READWRITE,&old)) return 0;
+    uint64_t actual=(uint64_t)InterlockedCompareExchange64((volatile LONG64*)(X4P(NPC_EXEC_ENTRY)),(LONG64)value,(LONG64)expected);
+    VirtualProtect(X4P(NPC_EXEC_ENTRY),8,old,&ignored);FlushInstructionCache(GetCurrentProcess(),X4P(NPC_EXEC_ENTRY),8);return actual==expected;
 }
 static int npc_exec_restore(void) {
     if(!npc_exec_installed) return 1;
@@ -88,14 +88,14 @@ static int npc_exec_install(void) {
     /* Validate the complete original function, including the dispatch site now
      * occupied by our independently pinned observer. No foreign patch accepted. */
     unsigned char original[303];
-    if(!nested_action_installed || *(unsigned __int128*)(image+NESTED_ACTION_WORD)!=nested_action_patched ||
-       !read_local(image+NPC_EXEC_ENTRY,original,sizeof(original))) return 0;
+    if(!nested_action_installed || *(unsigned __int128*)(X4P(NESTED_ACTION_WORD))!=nested_action_patched ||
+       !read_local(X4P(NPC_EXEC_ENTRY),original,sizeof(original))) return 0;
     memcpy(original+(NESTED_ACTION_WORD-NPC_EXEC_ENTRY),&nested_action_original,16);
     if(!hash_ok(original,sizeof(original),"7509510d2582f326fb87c58a23b715d1f7499577bf681c67377347314e3aa759")) return 0;
-    intptr_t distance=(intptr_t)(thunk+1120)-(intptr_t)(image+NPC_EXEC_ENTRY+5);
+    intptr_t distance=(intptr_t)(thunk+1120)-(intptr_t)(X4P(NPC_EXEC_ENTRY)+5);
     if(distance<INT32_MIN || distance>INT32_MAX) return 0;
     if(!thunk_slot_ready(1088)) return 0;
-    memcpy(&npc_exec_original_word,image+NPC_EXEC_ENTRY,8);npc_exec_patched_word=npc_exec_original_word;
+    memcpy(&npc_exec_original_word,X4P(NPC_EXEC_ENTRY),8);npc_exec_patched_word=npc_exec_original_word;
     unsigned char *patch=(unsigned char*)&npc_exec_patched_word;patch[0]=0xe9;int32_t rel=(int32_t)distance;memcpy(patch+1,&rel,4);
     if(!npc_exec_swap(npc_exec_original_word,npc_exec_patched_word)) return 0;
     npc_exec_installed=1;npc_provenance_enabled=(boot_options&281474976710656ULL)!=0;return 1;

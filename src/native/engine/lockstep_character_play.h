@@ -212,7 +212,7 @@ static uint64_t cplay_play(void *self,uint64_t character,uint64_t motion,uint64_
                            uint64_t a9,uint64_t a10,uint64_t a11,uint64_t a12) {
     const cplay_args x={{a4,a5,a6,a7,a8,a9,a10,a11,a12}};
     const sorder_loader loader=sorder_native_loader();
-    return cplay_execute((cplay_fn)(void *)(image+CPLAY_PLAY),&loader,interrupt_rng(),self,character,motion,&x,CPLAY_WAIT_MS);
+    return cplay_execute((cplay_fn)(void *)(X4P(CPLAY_PLAY)),&loader,interrupt_rng(),self,character,motion,&x,CPLAY_WAIT_MS);
 }
 /* The instance lookup (slot 15, 0xe68970), 'sync' only (17 Nov). A body's first animation is not started through
  * slot 17 at all while its character has no instance: BodyClass asks slot 15 first (37af70, from 37b6b0) and leaves
@@ -228,7 +228,7 @@ static int cplay_lookup_installed;
 static volatile LONG64 cplay_lookup_absent,cplay_lookup_loaded;
 static uint64_t cplay_lookup_missed_key,cplay_lookup_missed_tick=UINT64_MAX;
 static void *cplay_lookup(void *self,void **out,uint64_t key,uint64_t a4,uint64_t a5,uint64_t a6) {
-    const cplay_lookup_fn original=(cplay_lookup_fn)(void *)(image+CPLAY_LOOKUP);
+    const cplay_lookup_fn original=(cplay_lookup_fn)(void *)(X4P(CPLAY_LOOKUP));
     void *result=original(self,out,key,a4,a5,a6);
     if(!out || *out || cplay_mode!=CPLAY_SYNC || !cplay_live()) return result;
     if(cplay_lookup_missed_tick==stats.issued && cplay_lookup_missed_key==key) return result;
@@ -265,27 +265,27 @@ static void cplay_keep_frame(uint64_t tick) {
 }
 /* native_gate_character_keep, before or after arming: 1 on. */
 static int cplay_keep(int on) {
-    cplay_keep_on=on!=0;if(!cplay_keep_get) cplay_keep_get=(cplay_get_fn)(void *)(image+CPLAY_GET_ASSET);
+    cplay_keep_on=on!=0;if(!cplay_keep_get) cplay_keep_get=(cplay_get_fn)(void *)(X4P(CPLAY_GET_ASSET));
     if(!on) {cplay_keep_count=cplay_keep_next=0;}
     return 1;
 }
 static void cplay_lookup_install(int on) {
     DWORD old,ignored;
-    void *from=on?(void *)(image+CPLAY_LOOKUP):(void *)cplay_lookup,*to=on?(void *)cplay_lookup:(void *)(image+CPLAY_LOOKUP);
-    if(on==cplay_lookup_installed || !VirtualProtect(image+CPLAY_LOOKUP_SLOT,8,PAGE_READWRITE,&old)) return;
-    if(InterlockedCompareExchangePointer((void *volatile *)(image+CPLAY_LOOKUP_SLOT),to,from)==from) cplay_lookup_installed=on;
-    VirtualProtect(image+CPLAY_LOOKUP_SLOT,8,old,&ignored);
+    void *from=on?(void *)(X4P(CPLAY_LOOKUP)):(void *)cplay_lookup,*to=on?(void *)cplay_lookup:(void *)(X4P(CPLAY_LOOKUP));
+    if(on==cplay_lookup_installed || !VirtualProtect(X4P(CPLAY_LOOKUP_SLOT),8,PAGE_READWRITE,&old)) return;
+    if(InterlockedCompareExchangePointer((void *volatile *)(X4P(CPLAY_LOOKUP_SLOT)),to,from)==from) cplay_lookup_installed=on;
+    VirtualProtect(X4P(CPLAY_LOOKUP_SLOT),8,old,&ignored);
 }
 static int cplay_pins_ok(void) {
-    for(unsigned i=0;i<sizeof(cplay_pins)/sizeof(*cplay_pins);i++) if(!hash_ok(image+cplay_pins[i].rva,cplay_pins[i].size,cplay_pins[i].sha)) return 0;
+    for(unsigned i=0;i<sizeof(cplay_pins)/sizeof(*cplay_pins);i++) if(!hash_ok(X4P(cplay_pins[i].rva),cplay_pins[i].size,cplay_pins[i].sha)) return 0;
     return 1;
 }
 /* The manager object still has SCharacterBaseClass's vtable (set by the static initializer 0x8f090). */
-static int cplay_object_ok(void) {void *vtable=NULL;return read_local(image+CPLAY_OBJECT,&vtable,8) && vtable==(void *)(image+CPLAY_VTABLE);}
+static int cplay_object_ok(void) {void *vtable=NULL;return read_local(X4P(CPLAY_OBJECT),&vtable,8) && vtable==(void *)(X4P(CPLAY_VTABLE));}
 static int cplay_swap(void *expected,void *value) {
-    DWORD old,ignored;if(!VirtualProtect(image+CPLAY_SLOT,8,PAGE_READWRITE,&old)) return 0;
-    void *actual=InterlockedCompareExchangePointer((void *volatile *)(image+CPLAY_SLOT),value,expected);
-    VirtualProtect(image+CPLAY_SLOT,8,old,&ignored);return actual==expected;
+    DWORD old,ignored;if(!VirtualProtect(X4P(CPLAY_SLOT),8,PAGE_READWRITE,&old)) return 0;
+    void *actual=InterlockedCompareExchangePointer((void *volatile *)(X4P(CPLAY_SLOT)),value,expected);
+    VirtualProtect(X4P(CPLAY_SLOT),8,old,&ignored);return actual==expected;
 }
 /* Before the first admitted frame, on the MoveWorker; an identical rerun after a loading-UI reload is accepted. */
 static int cplay_arm(int mode) {
@@ -295,18 +295,18 @@ static int cplay_arm(int mode) {
     }
     if(!cplay_pins_ok()) {cplay_stage="pins";return 0;}
     if(!cplay_object_ok()) {cplay_stage="object";return 0;}
-    if(*(void *volatile *)(image+CPLAY_SLOT)!=(void *)(image+CPLAY_PLAY)) {cplay_stage="slot";return 0;}
+    if(*(void *volatile *)(X4P(CPLAY_SLOT))!=(void *)(X4P(CPLAY_PLAY))) {cplay_stage="slot";return 0;}
     cplay_failures=cplay_rows=cplay_foreign=0;
     cplay_calls=cplay_frame_calls=cplay_native=cplay_resident=cplay_absent=cplay_invalid=cplay_loads=cplay_unloaded=0;
     cplay_load_us=cplay_load_max_us=cplay_keyed=cplay_declined=cplay_draws=cplay_uncounted=cplay_overflow=0;
     cplay_tick=UINT64_MAX;cplay_pair_count=0;cplay_caller_count=0;cplay_mode=mode;cplay_restored=0;
-    if(!cplay_swap(image+CPLAY_PLAY,(void *)cplay_play)) {cplay_stage="swap";cplay_mode=CPLAY_OFF;return 0;}
+    if(!cplay_swap(X4P(CPLAY_PLAY),(void *)cplay_play)) {cplay_stage="swap";cplay_mode=CPLAY_OFF;return 0;}
     cplay_installed=1;cplay_stage="armed";
     cplay_lookup_absent=cplay_lookup_loaded=0;cplay_lookup_missed_tick=UINT64_MAX;
     if(mode==CPLAY_SYNC) cplay_lookup_install(1);   /* not there (another value in the entry): the plays work as before */
     return 1;
 }
-static int cplay_owned(void) {return !cplay_installed || *(void *volatile *)(image+CPLAY_SLOT)==(void *)cplay_play;}
+static int cplay_owned(void) {return !cplay_installed || *(void *volatile *)(X4P(CPLAY_SLOT))==(void *)cplay_play;}
 /* Main-thread tick check; any failure stops the gate with reason 188. */
 static int cplay_check(void) {
     if(InterlockedCompareExchange64(&cplay_failures,0,0)) return 0;
@@ -316,7 +316,7 @@ static int cplay_check(void) {
 static void cplay_restore(void) {
     cplay_lookup_install(0);
     if(!cplay_installed) return;
-    if(cplay_swap((void *)cplay_play,image+CPLAY_PLAY)) {cplay_installed=0;cplay_restored=1;} /* a foreign value stays */
+    if(cplay_swap((void *)cplay_play,X4P(CPLAY_PLAY))) {cplay_installed=0;cplay_restored=1;} /* a foreign value stays */
 }
 static const char *cplay_mode_name(void) {return cplay_mode==CPLAY_SYNC?"sync":cplay_mode==CPLAY_OBSERVE?"observe":"off";}
 static int cplay_row_text(uint64_t index,char *out,size_t cap) {

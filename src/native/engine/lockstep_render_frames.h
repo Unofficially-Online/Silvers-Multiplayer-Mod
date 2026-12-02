@@ -100,7 +100,7 @@ static int rf_pins_checked;
 static int rf_pins(void) {
     if(!rf_pins_checked) {
         int ok=1;
-        for(unsigned i=0;ok && i<sizeof(rf_pin_table)/sizeof(*rf_pin_table);i++) ok=hash_ok(image+rf_pin_table[i].rva,rf_pin_table[i].size,rf_pin_table[i].sha);
+        for(unsigned i=0;ok && i<sizeof(rf_pin_table)/sizeof(*rf_pin_table);i++) ok=hash_ok(X4P(rf_pin_table[i].rva),rf_pin_table[i].size,rf_pin_table[i].sha);
         rf_pins_checked=ok?1:-1;
     }
     return rf_pins_checked==1;
@@ -118,7 +118,7 @@ static int rf_configure(double fps,int started) {
 /* The frame interval: the configured cap, and X4's own frame-rate limit when it is on. */
 static int64_t rf_frame_interval(void) {
     unsigned char enabled=0;uint32_t limit=0;unsigned fps=rf_fps;
-    if(read_local(image+RF_LIMIT_ENABLED,&enabled,1) && enabled && read_local(image+RF_LIMIT_FPS,&limit,4)) {
+    if(read_local(X4P(RF_LIMIT_ENABLED),&enabled,1) && enabled && read_local(X4P(RF_LIMIT_FPS),&limit,4)) {
         rf_x4_limit=limit?limit:60u;if(rf_x4_limit<fps) fps=rf_x4_limit;
     } else rf_x4_limit=0;
     if(!fps) fps=1;
@@ -140,7 +140,7 @@ static int rf_ready(void) {
 /* ---- the slot table ---- */
 static int rf_mask_apply(void) {
     unsigned char *table=NULL;int loading=1;
-    if(!read_local(image+TABLE_RVA,&table,8) || !table || !read_local(table+RF_LOADING,&loading,4) || loading) return rf_fail("table");
+    if(!read_local(X4P(TABLE_RVA),&table,8) || !table || !read_local(table+RF_LOADING,&loading,4) || loading) return rf_fail("table");
     if(!read_local(table,rf_saved,sizeof(rf_saved)) || !rf_saved[RF_RENDER_SLOT]) return rf_fail("render_slot");
     rf_table=table;rf_masked_count=0;rf_masked=1;
     for(unsigned i=0;i<RF_SLOTS;i++) {
@@ -188,13 +188,13 @@ static int rf_release_holds(int wait) {
 /* ---- the dt word for one FrameTick ---- */
 static int rf_dt_zero_set(void) {
     static const double zero=0.0;uint64_t z;memcpy(&z,&zero,8);
-    if((uint64_t)InterlockedCompareExchange64((volatile LONG64*)(image+RF_DT_WORD),(LONG64)z,(LONG64)fixed_dt_bits)!=fixed_dt_bits) return rf_fail("dt_word");
+    if((uint64_t)InterlockedCompareExchange64((volatile LONG64*)(X4P(RF_DT_WORD)),(LONG64)z,(LONG64)fixed_dt_bits)!=fixed_dt_bits) return rf_fail("dt_word");
     rf_dt_zero=1;return 1;
 }
 static int rf_dt_back(void) {
     if(!rf_dt_zero) return 1;
     static const double zero=0.0;uint64_t z;memcpy(&z,&zero,8);
-    if((uint64_t)InterlockedCompareExchange64((volatile LONG64*)(image+RF_DT_WORD),(LONG64)fixed_dt_bits,(LONG64)z)!=z) return rf_fail("dt_word_back");
+    if((uint64_t)InterlockedCompareExchange64((volatile LONG64*)(X4P(RF_DT_WORD)),(LONG64)fixed_dt_bits,(LONG64)z)!=z) return rf_fail("dt_word_back");
     rf_dt_zero=0;return 1;
 }
 /* Close the gap before a step (MoveWorker joined): holds back, then the table. */
@@ -216,7 +216,7 @@ static void rf_restore(void) {
 /* ---- MoveWorker side (forward-declared for path_release, mt_wait and the render wrapper) ---- */
 /* The pathing kick of a render-only frame: no pass, no join, none of the per-step work. */
 static BOOL rf_path_release(HANDLE semaphore,LONG count,LPLONG previous) {
-    unsigned char *manager=*(unsigned char**)(image+0x6cf21c8);
+    unsigned char *manager=*(unsigned char**)(X4P(0x6cf21c8));
     if(GetCurrentThreadId()!=ui_thread || !manager || count!=1 || previous || semaphore!=*(HANDLE*)(manager+0x18)) {
         rf_fail("pathing_kick");finish(RF_STOP_REASON);return ReleaseSemaphore(semaphore,count,previous);
     }
@@ -260,9 +260,9 @@ static int rf_after_frame(void) {
     rf_period_us=rf_us(period);rf_period_sum_us+=rf_period_us;if(rf_period_us>rf_period_max_us) rf_period_max_us=rf_period_us;
     rf_estimate=rf_estimate?(7*rf_estimate+period)/8:period;
     uint64_t game,real,unpaused;
-    memcpy(&game,image+GAME_RVA,8);memcpy(&real,image+REAL_RVA,8);memcpy(&unpaused,image+RF_UNPAUSED,8);
+    memcpy(&game,X4P(GAME_RVA),8);memcpy(&real,X4P(REAL_RVA),8);memcpy(&unpaused,X4P(RF_UNPAUSED),8);
     if(game!=rf_game_bits || real!=rf_real_bits || unpaused!=rf_unpaused_bits) return rf_fail("time_moved");
-    if(*(uint64_t*)(image+RF_DT_WORD)!=fixed_dt_bits) return rf_fail("dt_word");
+    if(*(uint64_t*)(X4P(RF_DT_WORD))!=fixed_dt_bits) return rf_fail("dt_word");
     if(!rf_mask_intact()) return rf_fail("table_changed");
     return 1;
 }
@@ -320,7 +320,7 @@ static unsigned rf_admit(tick_fn original,void *frame,unsigned char loading,char
         /* As the waits (lookahead_wait, adapt_wait): only while the step's permit is missing. With it held, the window's
          * later reports are in flight, not lost (a206r resent every one of them: 6,264 resends, 6,130 stale permits; a1d 337). */
         if(!rf_wire_held(want)) rf_wire_resend(ms);
-        double drift=fabs(*(double*)(image+GAME_RVA)-stats.game);
+        double drift=fabs(*(double*)(X4P(GAME_RVA))-stats.game);
         if(drift>stats.wait_game_delta) stats.wait_game_delta=drift;
         if(drift>0) return 5;
         int64_t now=rf_qpc(),at=0;int late=0;
@@ -343,7 +343,7 @@ static unsigned rf_boundary(tick_fn original,void *frame,unsigned char loading,c
     rf_interval=rf_frame_interval();
     if(!rf_estimate) rf_estimate=rf_interval/2; /* until the first frame is measured */
     rf_gap_started=GetTickCount64();rf_ft_begin=ft_begin;rf_gap_frames=0;
-    memcpy(&rf_game_bits,image+GAME_RVA,8);memcpy(&rf_real_bits,image+REAL_RVA,8);memcpy(&rf_unpaused_bits,image+RF_UNPAUSED,8);
+    memcpy(&rf_game_bits,X4P(GAME_RVA),8);memcpy(&rf_real_bits,X4P(REAL_RVA),8);memcpy(&rf_unpaused_bits,X4P(RF_UNPAUSED),8);
     unsigned reason=rf_admit(original,frame,loading,reply,capacity);
     if(reason==RF_STARTED) return reason;
     if(!rf_close_gap() && !reason) reason=RF_STOP_REASON;

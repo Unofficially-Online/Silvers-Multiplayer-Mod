@@ -24,15 +24,15 @@ static void test_created_class(unsigned vtable,unsigned index,const unsigned *cl
     static const unsigned char stub[36]={0x48,0x63,0xc2,0x48,0x8d,0x15,0,0,0,0,0x48,0x8b,0xc8,0x24,0x0f,0x48,0xc1,0xe9,0x04,0x02,0xc0,
         0x8b,0x14,0x8a,0x0f,0xb6,0xc8,0xd3,0xea,0xf6,0xc2,0x03,0x0f,0x95,0xc0,0xc3};
     unsigned code=TEST_CREATED_STUBS+index*64,bitmap=TEST_CREATED_BITMAPS+index*32;
-    memcpy(image+code,stub,sizeof(stub));int32_t relative=(int32_t)bitmap-(int32_t)(code+10);memcpy(image+code+6,&relative,4);
+    memcpy(X4P(code),stub,sizeof(stub));int32_t relative=(int32_t)bitmap-(int32_t)(code+10);memcpy(X4P(code)+6,&relative,4);
     uint32_t words[8]={0};for(unsigned i=0;i<count;i++) words[classes[i]/16]|=1u<<(2*(classes[i]%16));
-    memcpy(image+bitmap,words,sizeof(words));*(void**)(image+vtable+0x11e0)=image+code;
+    memcpy(X4P(bitmap),words,sizeof(words));*(void**)(X4P(vtable)+0x11e0)=X4P(code);
 }
 typedef struct {unsigned char object[0x100],macro[0x40];char name[96];} test_created_object;
 static void test_created_object_init(test_created_object *o,unsigned vtable,uint64_t runtime,const char *macro,const test_created_object *parent) {
-    memset(o,0,sizeof(*o));*(void**)o->object=image+vtable;*(uint64_t*)(o->object+8)=runtime;
+    memset(o,0,sizeof(*o));*(void**)o->object=X4P(vtable);*(uint64_t*)(o->object+8)=runtime;
     if(macro) {
-        strcpy(o->name,macro);*(void**)o->macro=image+0x2ba5430;*(uint64_t*)(o->macro+0x30)=strlen(macro);*(uint64_t*)(o->macro+0x38)=95;
+        strcpy(o->name,macro);*(void**)o->macro=X4P(0x2ba5430);*(uint64_t*)(o->macro+0x30)=strlen(macro);*(uint64_t*)(o->macro+0x38)=95;
         *(char**)(o->macro+0x20)=o->name;*(void**)(o->object+0x60)=o->macro;
     }
     if(parent) *(const void**)(o->object+0x70)=parent->object;
@@ -146,7 +146,7 @@ static void test_created_frames(void) {
     const unsigned zone[]={22,77,109},ship[]={22,35,36,73,77,91,112,117},weapon[]={22,36,77,107},effect[]={22,42,77};
     test_created_class(TEST_CREATED_VT_ZONE,0,zone,3);test_created_class(TEST_CREATED_VT_SHIP,1,ship,8);
     test_created_class(TEST_CREATED_VT_WEAPON,2,weapon,4);test_created_class(TEST_CREATED_VT_EFFECT,3,effect,3);
-    *(void**)(image+TEST_CREATED_VT_UI+0x11e0)=NULL;*(void**)(image+0x2ba5430+18*8)=image+0xefb10;
+    *(void**)(X4P(TEST_CREATED_VT_UI)+0x11e0)=NULL;*(void**)(X4P(0x2ba5430)+18*8)=X4P(0xefb10);
     memset(created_classes,0,sizeof(created_classes));
     world_identities=VirtualAlloc(NULL,sizeof(*world_identities)*WORLD_IDENTITY_CAPACITY,MEM_COMMIT|MEM_RESERVE,PAGE_READWRITE);
     assert(world_identities);world_identity_count=0;world_identity_sealed=0;
@@ -239,9 +239,9 @@ static void test_created_arm_refusals(void) {
 /* World capture on the pinned image copy: saved rows, then created rows; a
  * created parent reference is portable; a destroyed created row stays absent. */
 static void test_created_capture_image(void) {
-    uint64_t getter;memcpy(&getter,image+0x2ba5430+18*8,8);
-    if(getter>=0x140000000ULL) {uintptr_t rebased=(uintptr_t)image+(uintptr_t)(getter-0x140000000ULL);memcpy(image+0x2ba5430+18*8,&rebased,8);}
-    *(uint32_t*)(image+0x38f4ee4)=0;*(uint32_t*)(image+0x2f4b6f4)=1;*(void**)(image+0x6cf1500)=test_created_map;
+    uint64_t getter;memcpy(&getter,X4P(0x2ba5430)+18*8,8);
+    if(getter>=0x140000000ULL) {uintptr_t rebased=(uintptr_t)(image+(getter-0x140000000ULL));memcpy(X4P(0x2ba5430)+18*8,&rebased,8);}
+    *(uint32_t*)(X4P(0x38f4ee4))=0;*(uint32_t*)(X4P(0x2f4b6f4))=1;*(void**)(X4P(0x6cf1500))=test_created_map;
     world_identities=VirtualAlloc(NULL,sizeof(*world_identities)*WORLD_IDENTITY_CAPACITY,MEM_COMMIT|MEM_RESERVE,PAGE_READWRITE);
     assert(world_identities);world_identity_count=0;world_identity_sealed=0;assert(world_identity_record(100,0x77));
     test_created_reset();memset(created_classes,0,sizeof(created_classes));
@@ -368,32 +368,32 @@ static void test_created_native_image(const char *path) {
     FILE *file=fopen(path,"rb");assert(file);IMAGE_DOS_HEADER dos;IMAGE_NT_HEADERS64 nt;
     assert(fread(&dos,1,sizeof(dos),file)==sizeof(dos) && dos.e_magic==IMAGE_DOS_SIGNATURE && dos.e_lfanew>0 && dos.e_lfanew<4096);
     assert(!fseek(file,dos.e_lfanew,SEEK_SET) && fread(&nt,1,sizeof(nt),file)==sizeof(nt) && nt.OptionalHeader.SizeOfImage==0x6fa9000 &&
-           nt.FileHeader.TimeDateStamp==0x6a1eaded);
+           x4_select_timestamp(nt.FileHeader.TimeDateStamp));
     unsigned char *prior=image;image=VirtualAlloc(NULL,nt.OptionalHeader.SizeOfImage,MEM_COMMIT|MEM_RESERVE,PAGE_READWRITE);assert(image);
     for(unsigned i=0;i<nt.FileHeader.NumberOfSections;i++) {
         IMAGE_SECTION_HEADER section;assert(fread(&section,1,sizeof(section),file)==sizeof(section));long next=ftell(file);
         assert(section.VirtualAddress<=nt.OptionalHeader.SizeOfImage && section.SizeOfRawData<=nt.OptionalHeader.SizeOfImage-section.VirtualAddress);
         if(section.SizeOfRawData) {
             assert(!fseek(file,section.PointerToRawData,SEEK_SET));
-            assert(fread(image+section.VirtualAddress,1,section.SizeOfRawData,file)==section.SizeOfRawData);
+            assert(fread((image+section.VirtualAddress),1,section.SizeOfRawData,file)==section.SizeOfRawData);
         }
         assert(!fseek(file,next,SEEK_SET));
     }
     fclose(file);
     assert(created_pins());
     const unsigned tails[]={CREATED_ENTRY,CREATED_ENTRY+0xbf,CREATED_ENTRY+267,0xced70,0xced70+183};
-    for(unsigned i=0;i<sizeof(tails)/sizeof(*tails);i++) {image[tails[i]]^=1;assert(!created_pins());image[tails[i]]^=1;}
+    for(unsigned i=0;i<sizeof(tails)/sizeof(*tails);i++) {X4P(tails[i])[0]^=1;assert(!created_pins());X4P(tails[i])[0]^=1;}
     /* AssignNewID writes the returned ID to object+8 (mov [rsi+8],rdi) and
      * InsertAtSlot cc500 is its only call into the map. */
-    static const unsigned char store[4]={0x48,0x89,0x7e,0x08};assert(!memcmp(image+0xcc2df,store,4));
-    int32_t rel;memcpy(&rel,image+0xcc2ce,4);assert(0xcc2d2+rel==0xcc500);
+    static const unsigned char store[4]={0x48,0x89,0x7e,0x08};assert(!memcmp(X4P(0xcc2df),store,4));
+    int32_t rel;memcpy(&rel,X4P(0xcc2ce),4);assert(X4REL(0xcc2d2,rel)==0xcc500);
     /* Native class name table (16-byte {name, id} entries at 0x22c6790). */
     const struct {unsigned id;const char *name;} names[]={{22,"component"},{11,"bullet"},{32,"cutsceneanchor"},{42,"effectobject"},
         {46,"fogvolume"},{58,"holomap"},{61,"lensflare"},{97,"stardust"},{105,"uielement"},{36,"destructible"},{73,"object"},{77,"positional"}};
     for(unsigned i=0;i<sizeof(names)/sizeof(*names);i++) {
-        uint64_t pointer,id;memcpy(&pointer,image+0x22c6790+16*names[i].id,8);memcpy(&id,image+0x22c6790+16*names[i].id+8,8);
+        uint64_t pointer,id;memcpy(&pointer,X4P(0x22c6790)+16*names[i].id,8);memcpy(&id,X4P(0x22c6790)+16*names[i].id+8,8);
         assert(id==names[i].id && pointer>=0x140000000ULL && pointer-0x140000000ULL<0x6fa9000ULL &&
-               !strcmp((const char*)image+(pointer-0x140000000ULL),names[i].name));
+               !strcmp((const char*)(image+(pointer-0x140000000ULL)),names[i].name));
     }
     for(unsigned i=0;i<sizeof(created_excluded_classes)/sizeof(*created_excluded_classes);i++) {
         int listed=0;for(unsigned j=0;j<sizeof(names)/sizeof(*names);j++) listed|=names[j].id==created_excluded_classes[i];
@@ -403,14 +403,14 @@ static void test_created_native_image(const char *path) {
      * The file copy is not relocated: rebase the three vtable slots read. */
     const unsigned vtables[]={0x2a91750,0x2b99a88,0x2a2a8e8};
     for(unsigned i=0;i<3;i++) {
-        uint64_t slot;memcpy(&slot,image+vtables[i]+0x11e0,8);assert(slot>=0x140000000ULL && slot-0x140000000ULL<0x6fa9000ULL);
-        uintptr_t rebased=(uintptr_t)image+(uintptr_t)(slot-0x140000000ULL);memcpy(image+vtables[i]+0x11e0,&rebased,8);
+        uint64_t slot;memcpy(&slot,X4P(vtables[i])+0x11e0,8);assert(slot>=0x140000000ULL && slot-0x140000000ULL<0x6fa9000ULL);
+        uintptr_t rebased=(uintptr_t)(image+(slot-0x140000000ULL));memcpy(X4P(vtables[i])+0x11e0,&rebased,8);
     }
     uint32_t words[8];
-    assert(world_class_words((uintptr_t)(image+0x2a91750),words) && world_class_has(words,22) && !world_class_has(words,36));
-    assert(world_class_words((uintptr_t)(image+0x2b99a88),words) && world_class_has(words,22) && world_class_has(words,94) && !world_class_has(words,42));
+    assert(world_class_words((uintptr_t)(X4P(0x2a91750)),words) && world_class_has(words,22) && !world_class_has(words,36));
+    assert(world_class_words((uintptr_t)(X4P(0x2b99a88)),words) && world_class_has(words,22) && world_class_has(words,94) && !world_class_has(words,42));
     memset(created_classes,0,sizeof(created_classes));
-    assert(created_classify((uintptr_t)(image+0x2b99a88))==CREATED_KIND_COMPONENT && created_classify((uintptr_t)(image+0x2a2a8e8))==CREATED_KIND_OTHER);
+    assert(created_classify((uintptr_t)(X4P(0x2b99a88)))==CREATED_KIND_COMPONENT && created_classify((uintptr_t)(X4P(0x2a2a8e8)))==CREATED_KIND_OTHER);
     memset(created_classes,0,sizeof(created_classes));
     /* Install and restore on the private copy through a real sealed page. */
     unsigned char *prior_thunk=thunk;thunk=make_thunk();assert(thunk && thunk_slot_ready(CREATED_THUNK));
@@ -419,15 +419,15 @@ static void test_created_native_image(const char *path) {
     world_identities=VirtualAlloc(NULL,sizeof(*world_identities)*WORLD_IDENTITY_CAPACITY,MEM_COMMIT|MEM_RESERVE,PAGE_READWRITE);assert(world_identities);
     boot_phase=2;assert(!created_arm(1));boot_phase=0;
     assert(created_arm(1) && created_installed && created_armed && created_rows_armed && !created_recording);
-    int32_t jump;assert(image[CREATED_ENTRY]==0xe9 && !memcmp(image+CREATED_ENTRY+5,native+5,3));
-    memcpy(&jump,image+CREATED_ENTRY+1,4);assert(image+CREATED_ENTRY+5+jump==thunk+CREATED_THUNK+32);
-    void *continuation;memcpy(&continuation,thunk+CREATED_THUNK+5+6,8);assert(!memcmp(thunk+CREATED_THUNK,native,5) && continuation==image+CREATED_ENTRY+5);
+    int32_t jump;assert(X4P(CREATED_ENTRY)[0]==0xe9 && !memcmp(X4P(CREATED_ENTRY)+5,native+5,3));
+    memcpy(&jump,X4P(CREATED_ENTRY)+1,4);assert(X4P(CREATED_ENTRY)+5+jump==thunk+CREATED_THUNK+32);
+    void *continuation;memcpy(&continuation,thunk+CREATED_THUNK+5+6,8);assert(!memcmp(thunk+CREATED_THUNK,native,5) && continuation==X4P(CREATED_ENTRY)+5);
     void *target;memcpy(&target,thunk+CREATED_THUNK+32+6,8);assert(target==(void*)created_assign);
     assert(created_arm(1)); /* loading-UI reload accepts the installed owner */
     boot_phase=3;created_begin();assert(created_recording);
-    *(uint64_t*)(image+CREATED_ENTRY)^=1ULL<<56;created_restore();assert(!created_restored && created_installed && !created_recording);
-    *(uint64_t*)(image+CREATED_ENTRY)^=1ULL<<56;created_restore();
-    assert(created_restored && !created_installed && !memcmp(image+CREATED_ENTRY,native,8) && created_pins());
+    *(uint64_t*)(X4P(CREATED_ENTRY))^=1ULL<<56;created_restore();assert(!created_restored && created_installed && !created_recording);
+    *(uint64_t*)(X4P(CREATED_ENTRY))^=1ULL<<56;created_restore();
+    assert(created_restored && !created_installed && !memcmp(X4P(CREATED_ENTRY),native,8) && created_pins());
     created_armed=created_rows_armed=0;created_restored=0;created_original_word=created_patched_word=0;
     stats.active=0;boot_mode=0;boot_phase=0;world_identity_installed=0;
     VirtualFree(world_identities,0,MEM_RELEASE);world_identities=NULL;
@@ -446,7 +446,7 @@ static void test_world_dead_zone(void) {
     unsigned char *prior=image;static unsigned char fake_image[16];image=fake_image;
     int (*reader)(const void *,void *,size_t)=world_hash_reader;world_hash_reader=test_dz_read;
     static unsigned char zone[0x100];memset(zone,0,sizeof(zone));
-    const uintptr_t vt=(uintptr_t)image+WORLD_DEAD_ZONE_TYPE;memcpy(zone,&vt,8);const uint64_t id=0x1234;memcpy(zone+8,&id,8);
+    const uintptr_t vt=(uintptr_t)X4P(WORLD_DEAD_ZONE_TYPE);memcpy(zone,&vt,8);const uint64_t id=0x1234;memcpy(zone+8,&id,8);
     world_hash_item item;memset(&item,0,sizeof(item));item.runtime=id;item.saved=0x80023a93d1f705c6ull;
     world_hash_data data[WORLD_HASH_DOMAINS];memset(data,0,sizeof(data));
     const uint64_t dead=world_hash_dead_zones;

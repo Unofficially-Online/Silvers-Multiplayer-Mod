@@ -84,17 +84,17 @@ static void test_spawn_rng(void) {
     assert(!spawn_rng_armed && !spawn_rng_installed);
     /* Entry-word CAS, ownership and restoration in owned memory. */
     static const unsigned char entry[8]={0x48,0x89,0x5c,0x24,0x08,0x48,0x89,0x74};uint64_t original;
-    unsigned char saved[8];memcpy(saved,image+SPAWN_RNG_ENTRY,8);memcpy(image+SPAWN_RNG_ENTRY,entry,8);memcpy(&original,entry,8);
+    unsigned char saved[8];memcpy(saved,X4P(SPAWN_RNG_ENTRY),8);memcpy(X4P(SPAWN_RNG_ENTRY),entry,8);memcpy(&original,entry,8);
     spawn_rng_original_word=original;spawn_rng_patched_word=original;((unsigned char*)&spawn_rng_patched_word)[0]=0xe9;
     assert(spawn_rng_swap(original,spawn_rng_patched_word) && !spawn_rng_swap(original,spawn_rng_patched_word));
     spawn_rng_installed=1;spawn_rng_armed=1;assert(spawn_rng_owned());
-    image[SPAWN_RNG_ENTRY+7]^=1;assert(!spawn_rng_owned());
+    X4P(SPAWN_RNG_ENTRY+7)[0]^=1;assert(!spawn_rng_owned());
     spawn_rng_restore();assert(!spawn_rng_restored && spawn_rng_installed);
-    image[SPAWN_RNG_ENTRY+7]^=1;spawn_rng_restore();
-    assert(spawn_rng_restored && !spawn_rng_installed && !memcmp(image+SPAWN_RNG_ENTRY,entry,8) && spawn_rng_owned() && !spawn_rng_active);
+    X4P(SPAWN_RNG_ENTRY+7)[0]^=1;spawn_rng_restore();
+    assert(spawn_rng_restored && !spawn_rng_installed && !memcmp(X4P(SPAWN_RNG_ENTRY),entry,8) && spawn_rng_owned() && !spawn_rng_active);
     /* The creation trace refuses while the spawn option owns the entry. */
     spawn_rng_installed=1;assert(!creation_configure_using(CREATION_MANIFEST,sizeof(CREATION_MANIFEST)-1,creation_swap));spawn_rng_installed=0;
-    memcpy(image+SPAWN_RNG_ENTRY,saved,8);spawn_rng_armed=spawn_rng_restored=0;spawn_rng_original_word=spawn_rng_patched_word=0;
+    memcpy(X4P(SPAWN_RNG_ENTRY),saved,8);spawn_rng_armed=spawn_rng_restored=0;spawn_rng_original_word=spawn_rng_patched_word=0;
     spawn_rng_word=prior;stats.active=0;boot_mode=0;boot_phase=0;stats.issued=0;
     puts("spawn RNG: keyed/observed generator state, caller word restored (nesting, unwinding), null/unreadable kept, rows/status bounds, arm refusals and entry CAS PASS");
 }
@@ -109,7 +109,7 @@ static void test_spawn_rng_native_image(const char *path) {
         assert(section.VirtualAddress<=nt.OptionalHeader.SizeOfImage && section.SizeOfRawData<=nt.OptionalHeader.SizeOfImage-section.VirtualAddress);
         if(section.SizeOfRawData) {
             assert(!fseek(file,section.PointerToRawData,SEEK_SET));
-            assert(fread(image+section.VirtualAddress,1,section.SizeOfRawData,file)==section.SizeOfRawData);
+            assert(fread((image+section.VirtualAddress),1,section.SizeOfRawData,file)==section.SizeOfRawData);
         }
         assert(!fseek(file,next,SEEK_SET));
     }
@@ -117,19 +117,19 @@ static void test_spawn_rng_native_image(const char *path) {
     assert(spawn_rng_pins());
     int32_t rel;
     /* Generate keeps its 7th argument (the explicit state) in r15 and passes it to InitializeShip. */
-    assert(!memcmp(image+0xc841ea,"\x4c\x8b\xbd\xb0\x00\x00\x00",7) && !memcmp(image+0xc84502,"\x4c\x89\x7c\x24\x30",5));
-    assert(image[0xc8452c]==0xe8);memcpy(&rel,image+0xc8452d,4);assert(0xc84531+rel==0xc82060);
+    assert(!memcmp(X4P(0xc841ea),"\x4c\x8b\xbd\xb0\x00\x00\x00",7) && !memcmp(X4P(0xc84502),"\x4c\x89\x7c\x24\x30",5));
+    assert(X4P(0xc8452c)[0]==0xe8);memcpy(&rel,X4P(0xc8452d),4);assert(X4REL(0xc84531,rel)==0xc82060);
     /* InitializeShip generates the loadout with 0x50e4a0 (state not passed) ... */
-    assert(image[0xc82420]==0xe8);memcpy(&rel,image+0xc82421,4);assert(0xc82425+rel==0x50e4a0);
-    assert(image[0xc82467]==0xe8);memcpy(&rel,image+0xc82468,4);assert(0xc8246c+rel==0x50e4a0);
+    assert(X4P(0xc82420)[0]==0xe8);memcpy(&rel,X4P(0xc82421),4);assert(X4REL(0xc82425,rel)==0x50e4a0);
+    assert(X4P(0xc82467)[0]==0xe8);memcpy(&rel,X4P(0xc82468),4);assert(X4REL(0xc8246c,rel)==0x50e4a0);
     /* ... which draws from the calling thread's TLS word slot+0x318. */
-    assert(!memcmp(image+0x50e531,"\x41\xbc\x18\x03\x00\x00",6) && !memcmp(image+0x50e537,"\x65\x48\x8b\x04\x25\x58\x00\x00\x00",9) &&
-           !memcmp(image+0x50e543,"\x4d\x03\xe6",3));
+    assert(!memcmp(X4P(0x50e531),"\x41\xbc\x18\x03\x00\x00",6) && !memcmp(X4P(0x50e537),"\x65\x48\x8b\x04\x25\x58\x00\x00\x00",9) &&
+           !memcmp(X4P(0x50e543),"\x4d\x03\xe6",3));
     /* The job spawn passes job+0x528 (the per-job state) and steps it itself. */
-    assert(!memcmp(image+0xf06701,"\x49\x8b\x85\x28\x05\x00\x00",7) && !memcmp(image+0xf06708,"\x48\x89\x44\x24\x30",5));
-    assert(image[0xf06735]==0xe8);memcpy(&rel,image+0xf06736,4);assert(0xf0673a+rel==0xc841b0);
+    assert(!memcmp(X4P(0xf06701),"\x49\x8b\x85\x28\x05\x00\x00",7) && !memcmp(X4P(0xf06708),"\x48\x89\x44\x24\x30",5));
+    assert(X4P(0xf06735)[0]==0xe8);memcpy(&rel,X4P(0xf06736),4);assert(X4REL(0xf0673a,rel)==0xc841b0);
     /* JobDB seeds that state: FNV-1a of the job ID xor the seed argument. */
-    assert(!memcmp(image+0xef8fe7,"\x48\x33\x85\x90\x00\x00\x00\x48\x89\x02",10) && !memcmp(image+0xef90ed,"\x49\x89\x94\x24\x28\x05\x00\x00",8));
+    assert(!memcmp(X4P(0xef8fe7),"\x48\x33\x85\x90\x00\x00\x00\x48\x89\x02",10) && !memcmp(X4P(0xef90ed),"\x49\x89\x94\x24\x28\x05\x00\x00",8));
     VirtualFree(image,0,MEM_RELEASE);image=prior;
     puts("spawn RNG native image: Generate/InitializeShip/loadout pins, explicit state into InitializeShip, TLS-word loadout, job state per job PASS");
 }

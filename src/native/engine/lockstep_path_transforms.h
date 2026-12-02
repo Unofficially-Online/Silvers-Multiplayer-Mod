@@ -134,7 +134,7 @@ static const uint32_t *ptf_test_bank; /* tests only: the bank index */
 /* 1 when a link of x's live chain has another published parent than its live one. */
 static int ptf_published_differs(const unsigned char *x) {
     uint32_t bank=0;
-    if(ptf_test_bank) bank=*ptf_test_bank;else if(!read_local(image+PTF_PUBLISHED_BANK,&bank,4)) return 0;
+    if(ptf_test_bank) bank=*ptf_test_bank;else if(!read_local(X4P(PTF_PUBLISHED_BANK),&bank,4)) return 0;
     if(bank>1u) return 0;
     for(unsigned depth=0;x && depth<PTF_DEPTH;depth++) {
         unsigned char *live=NULL,*published=NULL;
@@ -198,11 +198,11 @@ static int ptf_chain(unsigned char *a,const unsigned char *b,unsigned char **obj
         if(is_object) {
             unsigned char *controller=NULL,*back=NULL;uintptr_t vt=0;
             if(read_local(link+PTF_CONTROLLER,&controller,8) && controller && read_local(controller,&vt,8)) {
-                if(pslot_canonical_vtable(vt)==(uintptr_t)(image+PTF_NAV_VTABLE) && read_local(controller+0x28,&back,8) && back==link) return -1;
+                if(pslot_canonical_vtable(vt)==(uintptr_t)(X4P(PTF_NAV_VTABLE)) && read_local(controller+0x28,&back,8) && back==link) return -1;
                 if(!*object) {
                     *object=link;
                     const unsigned char *v=(const unsigned char*)pslot_canonical_vtable(vt);
-                    *ctrl_vt=v>=image && v<image+0x6fa9000?(uint32_t)(v-image):0xffffffffu;
+                    *ctrl_vt=v>=image && v<X4P(0x6fa9000)?(uint32_t)(X4R(v)):0xffffffffu;
                 }
             } else if(!*object) *object=link;
         }
@@ -254,7 +254,7 @@ static void *ptf_dock_core(unsigned site,void *a,float *out,void *b,uint64_t fla
         *outcome=PTF_OUT_FAILURE;ptf_stage="pass_time";InterlockedIncrement64(&ptf_failures);return native(a,out,b,flag);
     }
     __declspec(align(16)) float sim[16];memcpy(sim,out,sizeof(sim));
-    void *from=a,*to=b;int ok=1;const ptf_walk_fn walk=ptf_walk_native?ptf_walk_native:(ptf_walk_fn)(void*)(image+PTF_WALK);
+    void *from=a,*to=b;int ok=1;const ptf_walk_fn walk=ptf_walk_native?ptf_walk_native:(ptf_walk_fn)(void*)(X4P(PTF_WALK));
     ++ptf_dock_depth;
     __try {walk(sim,NULL,&from,&to);} __except(EXCEPTION_EXECUTE_HANDLER) {ok=0;}
     --ptf_dock_depth;
@@ -395,7 +395,7 @@ static void ptf_dock_row(unsigned site,const unsigned char *a,const unsigned cha
     if(InterlockedIncrement64(&ptf_tick_rows)>(LONG64)PTF_ROWS_PER_TICK) {InterlockedIncrement64(&ptf_dropped);return;}
     unsigned char in[64];memset(in,0,sizeof(in));
     uint32_t bank=0;
-    if(ptf_test_read_bank) bank=*ptf_test_read_bank;else if(!read_local(image+PTF_BANK_INDEX,&bank,4)) bank=0xffu;
+    if(ptf_test_read_bank) bank=*ptf_test_read_bank;else if(!read_local(X4P(PTF_BANK_INDEX),&bank,4)) bank=0xffu;
     float p[4]={0},v[4]={0},r[3]={0};uint64_t pending=0,list[2]={0,0};
     (void)read_local(slot,p,16);
     if(bank<=1u) (void)read_local(agent+0xaa0+0x10u*bank,v,16);
@@ -486,7 +486,7 @@ static void ptf_gate_note(const unsigned char *model,double time,unsigned char c
     (void)read_local(agent+0xf5c,&f5c,1);
     unsigned char t[32],in[64];memset(t,0,sizeof(t));memset(in,0,sizeof(in));
     uint32_t bank=0;uint64_t pending=0,list[2]={0,0},dock=0;int32_t m68=0;double timer=0.0;
-    if(ptf_test_read_bank) bank=*ptf_test_read_bank;else if(!read_local(image+PTF_BANK_INDEX,&bank,4)) bank=0xffu;
+    if(ptf_test_read_bank) bank=*ptf_test_read_bank;else if(!read_local(X4P(PTF_BANK_INDEX),&bank,4)) bank=0xffu;
     t[0]=read_local(model+0x388,&pending,8) && pending;t[1]=f5c;(void)read_local(agent+0xac8,t+2,1);
     (void)read_local(model+0x68,&m68,4);t[3]=m68!=0;
     t[4]=read_local(model+0x360,list,16) && list[0]==list[1];
@@ -527,7 +527,7 @@ static void *ptf_call_using(unsigned site,void *a,float *out,void *b,uint64_t fl
        stats.issued<=ptf_window_to && out) {
         __declspec(align(16)) float m[16];memcpy(m,out,sizeof(m));
         uint32_t chain[16];memset(chain,0xff,sizeof(chain));void *frames[24];USHORT n=unwind_capture(1,24,frames,NULL);unsigned k=0;
-        for(USHORT j=0;j<n && k<8;j++) {const unsigned char *f=frames[j];if(f>=image && f<image+0x6fa9000) chain[k++]=(uint32_t)(f-image);}
+        for(USHORT j=0;j<n && k<8;j++) {const unsigned char *f=frames[j];if(f>=image && f<X4P(0x6fa9000)) chain[k++]=(uint32_t)(X4R(f));}
         ptf_row(site,a,b,NULL,cls,ptf_last_time,m,(const float*)chain,0,outcome+1u);
     }
     return result;
@@ -542,8 +542,8 @@ static int ptf_window(uint64_t from,uint64_t to) {
 static void *ptf_call(unsigned site,void *a,float *out,void *b,uint64_t flag) {
     void **slots=*(void***)((unsigned char*)NtCurrentTeb()+0x58);
     const unsigned char *tls=ptf_test_tls?ptf_test_tls:slots?(const unsigned char*)slots[0]:NULL;
-    return ptf_call_using(site,a,out,b,flag,path_thread_class(),tls,ptf_hier_native?ptf_hier_native:(ptf_hier_fn)(void*)(image+PTF_HIER),
-        ptf_gtr_native?ptf_gtr_native:(ptf_gtr_fn)(void*)(image+PTF_GTR),*(const unsigned char*const*)(image+PTF_MANAGER));
+    return ptf_call_using(site,a,out,b,flag,path_thread_class(),tls,ptf_hier_native?ptf_hier_native:(ptf_hier_fn)(void*)(X4P(PTF_HIER)),
+        ptf_gtr_native?ptf_gtr_native:(ptf_gtr_fn)(void*)(X4P(PTF_GTR)),*(const unsigned char*const*)(X4P(PTF_MANAGER)));
 }
 static void *ptf_hook0(void *a,float *out,void *b,uint64_t flag) {return ptf_call(0,a,out,b,flag);}
 static void *ptf_hook1(void *a,float *out,void *b,uint64_t flag) {return ptf_call(1,a,out,b,flag);}
@@ -565,19 +565,19 @@ static void ptf_write_code(unsigned char *p) {
         memcpy(p+0x10u*i,jump,6);memcpy(p+0x10u*i+6,&hook,8);
     }
 }
-static int32_t ptf_rel(unsigned i,const void *target) {return (int32_t)((intptr_t)target-(intptr_t)(image+ptf_sites[i].site+5));}
+static int32_t ptf_rel(unsigned i,const void *target) {return (int32_t)((intptr_t)target-(intptr_t)(X4P(ptf_sites[i].site)+5));}
 /* 0 original, 1 ours, -1 anything else. Read raw: read_local would show the view. */
 static int ptf_site_state(unsigned i) {
     unsigned char now[5];int32_t d;
-    memcpy(now,(const void*)(image+ptf_sites[i].site),5);
+    memcpy(now,(const void*)(X4P(ptf_sites[i].site)),5);
     if(now[0]!=0xe8) return -1;
     memcpy(&d,now+1,4);
-    if(d==ptf_rel(i,image+PTF_HIER)) return 0;
+    if(d==ptf_rel(i,X4P(PTF_HIER))) return 0;
     if(ptf_page && d==ptf_rel(i,ptf_page+0x10u*i)) return 1;
     return -1;
 }
 static unsigned char *ptf_alloc_page(void) {
-    uintptr_t at=(uintptr_t)(image+PTF_WALK)&~(uintptr_t)65535;
+    uintptr_t at=(uintptr_t)(X4P(PTF_WALK))&~(uintptr_t)65535;
     for(uintptr_t distance=65536;distance<0x70000000;distance+=65536)
         for(int sign=-1;sign<=1;sign+=2) {
             uintptr_t candidate=sign<0?at-distance:at+distance;
@@ -585,7 +585,7 @@ static unsigned char *ptf_alloc_page(void) {
             if(!p) continue;
             int reach=1;
             for(unsigned i=0;i<PTF_SITES;i++) {
-                intptr_t d=(intptr_t)p-(intptr_t)(image+ptf_sites[i].site+5);
+                intptr_t d=(intptr_t)p-(intptr_t)(X4P(ptf_sites[i].site)+5);
                 if(d<=INT32_MIN+0x10000 || d>=INT32_MAX-0x10000) reach=0;
             }
             if(reach) return p;
@@ -602,7 +602,7 @@ static int ptf_overlaps(const void *source,size_t bytes) {
     if(!*(volatile unsigned*)&ptf_done || !image || !source) return 0;
     const uintptr_t a=(uintptr_t)source,b=a+bytes;
     for(unsigned i=0;i<PTF_SITES;i++) {
-        const uintptr_t s=(uintptr_t)(image+ptf_sites[i].site+1);
+        const uintptr_t s=(uintptr_t)(X4P(ptf_sites[i].site)+1);
         if((ptf_done>>i)&1u && s<b && s+4>a) return 1;
     }
     return 0;
@@ -612,22 +612,22 @@ static void ptf_unpatch_copy(const void *source,void *copy,size_t bytes) {
     const uintptr_t a=(uintptr_t)source;
     for(unsigned i=0;i<PTF_SITES;i++) {
         if(!((ptf_done>>i)&1u)) continue;
-        const int32_t d=ptf_rel(i,image+PTF_HIER);unsigned char rel[4];memcpy(rel,&d,4);
-        const uintptr_t s=(uintptr_t)(image+ptf_sites[i].site+1);
+        const int32_t d=ptf_rel(i,X4P(PTF_HIER));unsigned char rel[4];memcpy(rel,&d,4);
+        const uintptr_t s=(uintptr_t)(X4P(ptf_sites[i].site)+1);
         for(unsigned k=0;k<4;k++) if(s+k>=a && s+k<a+bytes) ((unsigned char*)copy)[s+k-a]=rel[k];
     }
 }
 static int ptf_pinned(void) {
-    if(!hash_ok(image+PTF_HIER,PTF_HIER_SIZE,PTF_HIER_SHA) || !hash_ok(image+PTF_GTR,PTF_GTR_SIZE,PTF_GTR_SHA) ||
-       !hash_ok(image+PTF_WALK,PTF_WALK_SIZE,PTF_WALK_SHA)) return 0;
-    for(unsigned i=0;i<sizeof(ptf_pins)/sizeof(*ptf_pins);i++) if(!hash_ok(image+ptf_pins[i].rva,ptf_pins[i].size,ptf_pins[i].sha)) return 0;
+    if(!hash_ok(X4P(PTF_HIER),PTF_HIER_SIZE,PTF_HIER_SHA) || !hash_ok(X4P(PTF_GTR),PTF_GTR_SIZE,PTF_GTR_SHA) ||
+       !hash_ok(X4P(PTF_WALK),PTF_WALK_SIZE,PTF_WALK_SHA)) return 0;
+    for(unsigned i=0;i<sizeof(ptf_pins)/sizeof(*ptf_pins);i++) if(!hash_ok(X4P(ptf_pins[i].rva),ptf_pins[i].size,ptf_pins[i].sha)) return 0;
     return 1;
 }
 static void ptf_restore(void) {
     if(!ptf_installed) return;
     InterlockedExchange(&ptf_active,0);
     for(unsigned i=0;i<PTF_SITES;i++)
-        if((ptf_done>>i)&1u && ptf_site_state(i)==1 && ptf_site_cas(i,ptf_page+0x10u*i,image+PTF_HIER)) ptf_done&=~(1u<<i);
+        if((ptf_done>>i)&1u && ptf_site_state(i)==1 && ptf_site_cas(i,ptf_page+0x10u*i,X4P(PTF_HIER))) ptf_done&=~(1u<<i);
     if(!ptf_done) {ptf_installed=0;ptf_restored=1;ptf_stage="restored";}
     else ptf_stage="restore_foreign";
 }
@@ -648,7 +648,7 @@ static int ptf_arm(int mode) {
     FlushInstructionCache(GetCurrentProcess(),ptf_page,0x1000);
     ptf_mode=mode;ptf_installed=1;ptf_restored=0;ptf_done=0;InterlockedExchange(&ptf_active,1);
     for(unsigned i=0;i<PTF_SITES;i++) {
-        if(!ptf_site_cas(i,image+PTF_HIER,ptf_page+0x10u*i)) {ptf_restore();ptf_stage="cas";return 0;}
+        if(!ptf_site_cas(i,X4P(PTF_HIER),ptf_page+0x10u*i)) {ptf_restore();ptf_stage="cas";return 0;}
         ptf_done|=1u<<i;
     }
     ptf_stage="armed";return 1;

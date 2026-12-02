@@ -40,18 +40,18 @@ static void pbud_emit(unsigned char out[PBUD_SIZE],unsigned n,int32_t to_next,in
 /* ---- original-byte view (lockstep_gate.c fp_patch_view) ---- */
 static int pbud_overlaps(const void *source,size_t bytes) {
     if(!*(volatile LONG*)&pbud_any || !image || !source || !bytes) return 0;
-    const unsigned char *p=source,*at=image+PBUD_BLOCK;
+    const unsigned char *p=source,*at=X4P(PBUD_BLOCK);
     return p<at+PBUD_SIZE && p+bytes>at;
 }
 static void pbud_unpatch_copy(const void *source,void *copy,size_t bytes) {
     if(!pbud_overlaps(source,bytes)) return;
-    const unsigned char *p=source,*at=image+PBUD_BLOCK;
+    const unsigned char *p=source,*at=X4P(PBUD_BLOCK);
     size_t lo=at<p?(size_t)(p-at):0,hi=at+PBUD_SIZE>p+bytes?(size_t)(p+bytes-at):PBUD_SIZE;
     unsigned char *c=(unsigned char*)copy+(at+lo-p);
     if(!memcmp(c,pbud_ours+lo,hi-lo)) memcpy(c,pbud_original+lo,hi-lo);
 }
 static int pbud_block_clear(void) {
-    uintptr_t lo=(uintptr_t)(image+PBUD_BLOCK),hi=lo+PBUD_SIZE;
+    uintptr_t lo=(uintptr_t)(X4P(PBUD_BLOCK)),hi=lo+PBUD_SIZE;
     for(unsigned t=0;t<pmath_frozen_count;t++) {
         CONTEXT c;memset(&c,0,sizeof(c));c.ContextFlags=CONTEXT_CONTROL;
         if(!GetThreadContext(pmath_frozen[t],&c)) return 0;
@@ -64,7 +64,7 @@ static int pbud_switch(const unsigned char *from,const unsigned char *to) {
     for(unsigned attempt=0;attempt<200;attempt++) {
         if(!pmath_freeze()) return 0;
         if(!pbud_block_clear()) {pmath_thaw();++pbud_busy;Sleep(1);continue;}
-        unsigned char *at=image+PBUD_BLOCK;DWORD old,ignored;int ok=0;
+        unsigned char *at=X4P(PBUD_BLOCK);DWORD old,ignored;int ok=0;
         if(!memcmp(at,from,PBUD_SIZE) && VirtualProtect(at,PBUD_SIZE,PAGE_EXECUTE_READWRITE,&old)) {
             memcpy(at,to,PBUD_SIZE);
             ok=VirtualProtect(at,PBUD_SIZE,old,&ignored) && FlushInstructionCache(GetCurrentProcess(),at,PBUD_SIZE);
@@ -79,14 +79,14 @@ static int pbud_arm(unsigned n) {
     if(pbud_installed) return stats.active && n==pbud_n;
     if(!n || n>PBUD_MAX || !stats.active || !boot_mode || boot_phase || stats.issued || GetCurrentThreadId()!=ui_thread ||
        !path_installed || !(path_options&1)) {pbud_stage="state";return 0;}
-    if(!hash_ok(image+PBUD_BLOCK,PBUD_SIZE,PBUD_SHA)) {pbud_stage="pins";return 0;}
-    memcpy(pbud_original,image+PBUD_BLOCK,PBUD_SIZE);
-    pbud_emit(pbud_ours,n,(int32_t)(PBUD_NEXT-PBUD_BLOCK),(int32_t)(PBUD_CHEAP-PBUD_BLOCK));
+    if(!hash_ok(X4P(PBUD_BLOCK),PBUD_SIZE,PBUD_SHA)) {pbud_stage="pins";return 0;}
+    memcpy(pbud_original,X4P(PBUD_BLOCK),PBUD_SIZE);
+    pbud_emit(pbud_ours,n,X4D(PBUD_NEXT,PBUD_BLOCK),X4D(PBUD_CHEAP,PBUD_BLOCK));
     InterlockedExchange(&pbud_any,1);
     if(!pbud_switch(pbud_original,pbud_ours)) {InterlockedExchange(&pbud_any,0);pbud_stage="busy";return 0;}
     pbud_n=n;pbud_failures=0;pbud_restored=0;pbud_installed=1;pbud_stage="armed";return 1;
 }
-static int pbud_owned(void) {return !pbud_installed || !memcmp(image+PBUD_BLOCK,pbud_ours,PBUD_SIZE);}
+static int pbud_owned(void) {return !pbud_installed || !memcmp(X4P(PBUD_BLOCK),pbud_ours,PBUD_SIZE);}
 static int pbud_check(void) {
     if(InterlockedCompareExchange64(&pbud_failures,0,0)) return 0;
     if(!pbud_owned()) {pbud_stage="site_changed";InterlockedIncrement64(&pbud_failures);return 0;}

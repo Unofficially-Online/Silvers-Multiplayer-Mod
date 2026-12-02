@@ -14,11 +14,11 @@ static uint64_t getup_request_id(void) {return pgetup_request(&getup_ledger);}
  * Keep this additional contract out of ordinary paired modes. */
 static int getup_diagnostic_spline_owned(void) {
     void *entry=NULL;
-    return spline_installed && read_local(image+SPLINE_ENTRY,&entry,sizeof(entry)) && entry==(void*)spline_update;
+    return spline_installed && read_local(X4P(SPLINE_ENTRY),&entry,sizeof(entry)) && entry==(void*)spline_update;
 }
 static int getup_hooks_owned(void) {
     if(!origin_integrity() || !transition_enabled || transition_closing || transition_sites!=7) return 0;
-    for(unsigned i=0;i<3;i++) {uint64_t word;if(!read_local(image+transition_entries[i],&word,8) || word!=transition_patched[i]) return 0;}
+    for(unsigned i=0;i<3;i++) {uint64_t word;if(!read_local(X4P(transition_entries[i]),&word,8) || word!=transition_patched[i]) return 0;}
     return 1;
 }
 static int getup_configure_mode(const char *run,const char *contract) {

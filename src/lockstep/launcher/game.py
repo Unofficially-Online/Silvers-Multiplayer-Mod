@@ -15,9 +15,14 @@ import re
 import stat
 import zlib
 
-# X4 9.00 Windows (Steam build 23660954): the build the lockstep gate is pinned to.
-EXE_SIZE = 55412768
-EXE_SHA256 = '19750a6563889a970f434b5566eb396c6b2dc29ff814bd3e336f838176ad6891'
+from .x4_builds import BUILDS
+
+# The X4.exe builds the lockstep gate accepts (x4_builds.py, generated with the gate's table): X4 9.00 Windows (Steam
+# build 23660954) and its hotfix of 2 Dec 2026 (Steam build 27093066, X4 build 634655). Each is pinned by size and full
+# SHA-256 here, and by those, its PE timestamp and its per-site hashes in the gate.
+EXE_SIZE = BUILDS[0]['size']          # X4 9.00, the build the gate's sources name
+EXE_SHA256 = BUILDS[0]['sha256']
+EXE_SIZES = frozenset(b['size'] for b in BUILDS)
 APP_ID = '392160'
 MARKER = '.x4ls-view'
 
@@ -43,16 +48,59 @@ def find_install(steam=None):
     raise SystemExit('X4 Foundations not found in any Steam library; pass --game')
 
 
-def verify_exe(game):
-    exe = Path(game) / 'X4.exe'
-    if exe.stat().st_size != EXE_SIZE:
-        raise SystemExit(f'{exe} is not X4 9.00 (size {exe.stat().st_size}); the gate refuses other builds')
+def exe_build(exe):
+    """The BUILDS row of an X4.exe by size and full SHA-256, or None (any other build)."""
+    exe = Path(exe)
+    size = exe.stat().st_size
+    if size not in EXE_SIZES:
+        return None
     digest = hashlib.sha256()
     with exe.open('rb') as f:
         for block in iter(lambda: f.read(1 << 20), b''):
             digest.update(block)
-    if digest.hexdigest() != EXE_SHA256:
-        raise SystemExit(f'{exe} SHA-256 differs from the pinned X4 9.00 build')
+    return next((b for b in BUILDS if b['size'] == size and b['sha256'] == digest.hexdigest()), None)
+
+
+VERIFIED = {}   # install folder -> its BUILDS row, once verify_exe has read it
+
+
+def verify_exe(game):
+    """The installation's build (a BUILDS row); SystemExit for an X4.exe the gate refuses."""
+    exe = Path(game) / 'X4.exe'
+    build = exe_build(exe)
+    if build is None:
+        known = ', '.join(f"{b['name']} (Steam build {b['steam']})" for b in BUILDS)
+        raise SystemExit(f'{exe} is not an X4 build the gate accepts (size {exe.stat().st_size}; accepted: {known}); '
+                         'the gate refuses other builds')
+    VERIFIED[str(Path(game))] = build
+    return build
+
+
+def build_name(build):
+    """The name the version handshakes carry (lobby, netplay join, status): 'x4-<X4 build number>'."""
+    return f"x4-{build['number']}"
+
+
+# A launcher from before 2 Dec 2026 sends no X4 build: it ran X4 9.00 only.
+LEGACY_BUILD = build_name(BUILDS[0])
+
+
+def local_build():
+    """This PC's X4 build name for a handshake: the last installation verify_exe read; None before any."""
+    return build_name(list(VERIFIED.values())[-1]) if VERIFIED else None
+
+
+def build_refusal(own, theirs):
+    """Why a session of X4 build `own` refuses a player of X4 build `theirs` (None: the same build). Two builds play
+    together only once a mixed-build census has shown their simulation equal; until then every build is its own."""
+    theirs = theirs or LEGACY_BUILD
+    if not own or own == theirs:
+        return None
+    def label(name):
+        row = next((b for b in BUILDS if build_name(b) == name), None)
+        return f"{row['name']} (Steam build {row['steam']})" if row else str(name)[:40]
+    return (f'this game runs X4 {label(own)} and this PC X4 {label(theirs)}: every player needs the same X4 build '
+            '(let Steam update X4 on every PC, then join again)')
 
 
 def _junction(target, link):

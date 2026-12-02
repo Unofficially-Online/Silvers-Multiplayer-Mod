@@ -10,7 +10,7 @@ static void pilot_test_event(void *context) {
 }
 static void pilot_test_original(void *exec) {
     ++test_calls;test_rng+=7;unsigned char *e=exec;uintptr_t value=*(uintptr_t*)(e+0x40),context=value-0xa8;
-    uintptr_t previous=*(uintptr_t*)(image+NPC_PROVENANCE_CURRENT);*(uintptr_t*)(image+NPC_PROVENANCE_CURRENT)=(uintptr_t)exec;
+    uintptr_t previous=*(uintptr_t*)(X4P(NPC_PROVENANCE_CURRENT));*(uintptr_t*)(X4P(NPC_PROVENANCE_CURRENT))=(uintptr_t)exec;
     ++*(uint64_t*)(e+0x18);
     if(npc_pilot_current) assert(!npc_pilot_clear());
     if(pilot_test_nested) {pilot_test_nested=0;interrupt_event_observe(pilot_test_event,&test_rng,(void*)context,0);}
@@ -18,7 +18,7 @@ static void pilot_test_original(void *exec) {
     if(pilot_test_change==3) *(uintptr_t*)(e+0x40)+=8;
     if(pilot_test_change==4) assert(VirtualFree((void*)context,0,MEM_RELEASE));
     if(pilot_test_change==5) *(uintptr_t*)(context+0x120)=0;
-    *(uintptr_t*)(image+NPC_PROVENANCE_CURRENT)=previous;
+    *(uintptr_t*)(X4P(NPC_PROVENANCE_CURRENT))=previous;
 }
 static DWORD WINAPI pilot_test_thread(LPVOID exec) {
     assert(!npc_pilot_current);npc_exec_entry(pilot_test_original,exec,&test_rng,0x106e3fb);return 0;

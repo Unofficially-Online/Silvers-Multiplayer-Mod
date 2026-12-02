@@ -67,7 +67,7 @@ static int erng_frame(uint64_t *tick,uint64_t *stream) {
     return 0;
 }
 #ifndef ERNG_OWN_PLATFORM
-static int32_t erng_rel(const void *target) {return (int32_t)((intptr_t)target-(intptr_t)(image+ERNG_SITE+5));}
+static int32_t erng_rel(const void *target) {return (int32_t)((intptr_t)target-(intptr_t)(X4P(ERNG_SITE)+5));}
 /* The keyed draw (testable with any draw function). */
 static float erng_run(erng_draw_fn draw,uint64_t *word,float range,const void *ship) {
     uint64_t tick=0,stream=0;
@@ -76,8 +76,8 @@ static float erng_run(erng_draw_fn draw,uint64_t *word,float range,const void *s
     if(ship && read_local((const unsigned char*)ship+8,&runtime,8) && runtime) key=world_identity_key(runtime,&klass);
     if(!key) {
         void *vt=NULL;uintptr_t base=(uintptr_t)image;
-        if(ship && read_local(ship,&vt,8) && (uintptr_t)vt>=base && (uintptr_t)vt<base+0x6fa9000) {
-            uint64_t state=lockstep_seed(ERNG_DOMAIN,tick,0,(uint64_t)((uintptr_t)vt-base),1+stream,WORLD_KEY_NONE);++erng_fallback;
+        if(ship && read_local(ship,&vt,8) && (uintptr_t)vt>=base && (uintptr_t)vt<X4B(base,0x6fa9000)) {
+            uint64_t state=lockstep_seed(ERNG_DOMAIN,tick,0,(uint64_t)(X4RB(base,(uintptr_t)vt)),1+stream,WORLD_KEY_NONE);++erng_fallback;
             return draw(&state,range);
         }
         ++erng_unmapped;return draw(word,range);
@@ -86,7 +86,7 @@ static float erng_run(erng_draw_fn draw,uint64_t *word,float range,const void *s
     return draw(&state,range);
 }
 static float erng_draw(uint64_t *word,float range,void *ship) {
-    return erng_run((erng_draw_fn)(void *)(image+ERNG_DRAW),word,range,ship);
+    return erng_run((erng_draw_fn)(void *)(X4P(ERNG_DRAW)),word,range,ship);
 }
 /* mov r8, rsi; jmp [rip]; abs64 erng_draw */
 static void erng_write_trampoline(unsigned char *p) {
@@ -98,28 +98,28 @@ static int erng_trampoline_ok(const unsigned char *p) {
 }
 /* 0 original, 1 ours, -1 anything else. */
 static int erng_state(void) {
-    unsigned char now[5];if(!read_local(image+ERNG_SITE,now,5) || now[0]!=0xe8) return -1;
+    unsigned char now[5];if(!read_local(X4P(ERNG_SITE),now,5) || now[0]!=0xe8) return -1;
     int32_t d;memcpy(&d,now+1,4);
-    if(d==erng_rel(image+ERNG_DRAW)) return 0;
+    if(d==erng_rel(X4P(ERNG_DRAW))) return 0;
     if(erng_page && d==erng_rel(erng_page)) return 1;
     return -1;
 }
 static int erng_pins(void) {
     static unsigned char copy[0xd9];
-    if(erng_state()<0 || !hash_ok(image+0xea1d70,0x2a,"972959c3540466f2dce7bd97d07c4cfa3e74047b237c8a6b098d406062e1ade6") ||
-       !read_local(image+0xea1d9f,copy,0xd9)) return 0;
-    int32_t d=erng_rel(image+ERNG_DRAW);memcpy(copy+(ERNG_SITE-0xea1d9fu)+1,&d,4);
+    if(erng_state()<0 || !hash_ok(X4P(0xea1d70),0x2a,"972959c3540466f2dce7bd97d07c4cfa3e74047b237c8a6b098d406062e1ade6") ||
+       !read_local(X4P(0xea1d9f),copy,0xd9)) return 0;
+    int32_t d=erng_rel(X4P(ERNG_DRAW));memcpy(copy+(ERNG_SITE-0xea1d9fu)+1,&d,4);
     return hash_ok(copy,0xd9,"8a7377b01030ca412452d976698b4fa071b41c8a2e7af5598e025a6bbb917f76") &&
-           hash_ok(image+ERNG_DRAW,0x78,"584854a7bdbf956043c7756157888674152bd0ffc0a307c00f29537332e8780e");
+           hash_ok(X4P(ERNG_DRAW),0x78,"584854a7bdbf956043c7756157888674152bd0ffc0a307c00f29537332e8780e");
 }
 static unsigned char *erng_alloc_page(void) {
-    uintptr_t at=(uintptr_t)(image+ERNG_SITE)&~(uintptr_t)65535;
+    uintptr_t at=(uintptr_t)(X4P(ERNG_SITE))&~(uintptr_t)65535;
     for(uintptr_t distance=65536;distance<0x70000000;distance+=65536)
         for(int sign=-1;sign<=1;sign+=2) {
             uintptr_t candidate=sign<0?at-distance:at+distance;
             unsigned char *p=VirtualAlloc((void*)candidate,0x1000,MEM_RESERVE|MEM_COMMIT,PAGE_READWRITE);
             if(!p) continue;
-            intptr_t d=(intptr_t)p-(intptr_t)(image+ERNG_SITE+5);
+            intptr_t d=(intptr_t)p-(intptr_t)(X4P(ERNG_SITE)+5);
             if(d>INT32_MIN+0x1000 && d<INT32_MAX-0x1000) return p;
             VirtualFree(p,0,MEM_RELEASE);
         }
@@ -141,7 +141,7 @@ static int erng_arm(void) {
     if(!VirtualProtect(erng_page,0x1000,PAGE_EXECUTE_READ,&ignored)) {erng_stage="page";return 0;}
     FlushInstructionCache(GetCurrentProcess(),erng_page,0x1000);
     erng_keyed=erng_native=erng_unmapped=erng_fallback=erng_load=0;erng_failures=0;erng_restored=0;
-    if(!erng_cas(erng_rel(image+ERNG_DRAW),erng_rel(erng_page))) {erng_stage="cas";return 0;}
+    if(!erng_cas(erng_rel(X4P(ERNG_DRAW)),erng_rel(erng_page))) {erng_stage="cas";return 0;}
     erng_done=1;erng_installed=1;erng_stage="armed";return 1;
 }
 static int erng_owned(void) {return !erng_done || (erng_state()==1 && erng_trampoline_ok(erng_page));}
@@ -154,7 +154,7 @@ static int erng_check(void) {
 }
 static void erng_restore(void) {
     if(!erng_installed) return;
-    if(erng_done && erng_state()==1 && erng_cas(erng_rel(erng_page),erng_rel(image+ERNG_DRAW))) erng_done=0;
+    if(erng_done && erng_state()==1 && erng_cas(erng_rel(erng_page),erng_rel(X4P(ERNG_DRAW)))) erng_done=0;
     if(!erng_done) {erng_installed=0;erng_restored=1;}
 }
 #endif

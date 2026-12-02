@@ -141,16 +141,16 @@ static volatile LONG64 pwcam_aged,pwcam_age_faults;
 static int fpcb_pin_hash(const unsigned char *base,unsigned rva,unsigned size,const char *sha);   /* lockstep_fpc_base.h: 0xd83220 seen as X4 has it */
 static int pwcam_pins(void) {
     for(unsigned i=0;i<PWCAM_PIN_COUNT;i++) if(!fpcb_pin_hash(image,pwcam_pin_table[i].rva,pwcam_pin_table[i].size,pwcam_pin_table[i].sha)) {pin_failed_rva=pwcam_pin_table[i].rva;return 0;}
-    void *const *a=(void *const*)(image+PWCAM_UIANCHOR_VTABLE),*const *h=(void *const*)(image+PWCAM_HEAD_VTABLE),
-         *const *k=(void *const*)(image+PWCAM_SHAKE_VTABLE);
-    if(a[PWCAM_ISA_SLOT]!=(void*)(image+0x6f7d90u) || h[PWCAM_ISA_SLOT]!=(void*)(image+0x9778e0u) || k[PWCAM_ISA_SLOT]!=(void*)(image+PWCAM_SHAKE_ISA) ||
-       a[PWCAM_POSE_SLOT]!=(void*)(image+PWCAM_POSE_FN) || h[PWCAM_POSE_SLOT]!=(void*)(image+PWCAM_POSE_FN) ||
-       k[PWCAM_POSE_SLOT]!=(void*)(image+PWCAM_POSE_FN)) {pin_failed_rva=PWCAM_UIANCHOR_VTABLE;return 0;}
+    void *const *a=(void *const*)(X4P(PWCAM_UIANCHOR_VTABLE)),*const *h=(void *const*)(X4P(PWCAM_HEAD_VTABLE)),
+         *const *k=(void *const*)(X4P(PWCAM_SHAKE_VTABLE));
+    if(a[PWCAM_ISA_SLOT]!=(void*)(X4P(0x6f7d90u)) || h[PWCAM_ISA_SLOT]!=(void*)(X4P(0x9778e0u)) || k[PWCAM_ISA_SLOT]!=(void*)(X4P(PWCAM_SHAKE_ISA)) ||
+       a[PWCAM_POSE_SLOT]!=(void*)(X4P(PWCAM_POSE_FN)) || h[PWCAM_POSE_SLOT]!=(void*)(X4P(PWCAM_POSE_FN)) ||
+       k[PWCAM_POSE_SLOT]!=(void*)(X4P(PWCAM_POSE_FN))) {pin_failed_rva=PWCAM_UIANCHOR_VTABLE;return 0;}
     static const unsigned char never[]={0x32,0xc0,0xc3};
-    if(a[PWCAM_FINISHED_SLOT]!=(void*)(image+PWCAM_NEVER) || h[PWCAM_FINISHED_SLOT]!=(void*)(image+PWCAM_NEVER) ||
-       k[PWCAM_FINISHED_SLOT]!=(void*)(image+PWCAM_SHAKE_FINISHED) || memcmp(image+PWCAM_NEVER,never,sizeof(never))) {pin_failed_rva=PWCAM_SHAKE_VTABLE;return 0;}
-    pwcam_detach=(pwcam_detach_fn)(void*)(image+PWCAM_DETACH);
-    pwcam_vtables[0]=image+PWCAM_UIANCHOR_VTABLE;pwcam_vtables[1]=image+PWCAM_HEAD_VTABLE;pwcam_vtables[2]=image+PWCAM_SHAKE_VTABLE;
+    if(a[PWCAM_FINISHED_SLOT]!=(void*)(X4P(PWCAM_NEVER)) || h[PWCAM_FINISHED_SLOT]!=(void*)(X4P(PWCAM_NEVER)) ||
+       k[PWCAM_FINISHED_SLOT]!=(void*)(X4P(PWCAM_SHAKE_FINISHED)) || memcmp(X4P(PWCAM_NEVER),never,sizeof(never))) {pin_failed_rva=PWCAM_SHAKE_VTABLE;return 0;}
+    pwcam_detach=(pwcam_detach_fn)(void*)(X4P(PWCAM_DETACH));
+    pwcam_vtables[0]=X4P(PWCAM_UIANCHOR_VTABLE);pwcam_vtables[1]=X4P(PWCAM_HEAD_VTABLE);pwcam_vtables[2]=X4P(PWCAM_SHAKE_VTABLE);
     return 1;
 }
 /* The chain holds only what X4's stand-up takes off and effects' shakes; 0 with the first other vtable. *shake: a shaking
@@ -188,7 +188,7 @@ static void pwcam_enter(unsigned char *camera,const pslot_slot *s) {
     if(!head) return;   /* nothing to take off */
     if(!pwcam_seated_chain(head,&other,&shake,&longer)) {
         InterlockedIncrement64(&pwcam_other);
-        pwcam_other_vtable=other && image && (const unsigned char*)other>=image?(unsigned)((const unsigned char*)other-image):0;
+        pwcam_other_vtable=other && image && (const unsigned char*)other>=image?(unsigned)(X4R((const unsigned char*)other)):0;
         return;
     }
     const int whole=shake || longer;   /* a shake or a long chain on a seated chain: the whole chain off */

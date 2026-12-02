@@ -353,7 +353,7 @@ static void scw_xform_note(unsigned site,void *component,const void *out,void *s
     if(!space || !read_local((const unsigned char*)space+8,&sid,8)) sid=0;
     if(!out || !read_local(out,m,0x40)) memset(m,0,0x40);
     unsigned char b[0x60];int hb=0;void *vt=NULL;uintptr_t fn=0;
-    if(component && read_local(component,&vt,8) && vt && read_local((const unsigned char*)vt+0x14b0,&fn,8) && fn==(uintptr_t)(image+SCW_BOUNDS_GETTER) &&
+    if(component && read_local(component,&vt,8) && vt && read_local((const unsigned char*)vt+0x14b0,&fn,8) && fn==(uintptr_t)(X4P(SCW_BOUNDS_GETTER)) &&
        read_local((const unsigned char*)component+0xc90,b,0x30) && read_local((const unsigned char*)component+0xd20,b+0x30,0x30)) hb=1;
     char row[640];
     const int n=scw_xform_row(row,sizeof(row),tick,site,scw_cur_key,scw_cur_index,id?world_identity_portable(id):0,sid?world_identity_portable(sid):0,m,
@@ -361,7 +361,7 @@ static void scw_xform_note(unsigned site,void *component,const void *out,void *s
     if(n) {scw_append(row,n);InterlockedIncrement64(&scw_xform_rows);} else InterlockedIncrement64(&scw_dropped);
 }
 #define SCW_XFORM_HOOK(i) static __attribute__((noinline)) uint64_t scw_xform_hook##i(void *c,void *out,void *space,uint64_t a4,uint64_t a5,uint64_t a6) { \
-    const uint64_t r=((scw_xform_fn)(void*)(image+SCW_XFORM_FN))(c,out,space,a4,a5,a6);scw_xform_note(i,c,out,space);return r;}
+    const uint64_t r=((scw_xform_fn)(void*)(X4P(SCW_XFORM_FN)))(c,out,space,a4,a5,a6);scw_xform_note(i,c,out,space);return r;}
 SCW_XFORM_HOOK(0) SCW_XFORM_HOOK(1)
 static const void *scw_xform_hook(unsigned i) {return i?(const void*)scw_xform_hook1:(const void*)scw_xform_hook0;}
 static __attribute__((noinline)) uint64_t scw_hook(void *request,void *a2,void *a3,void *a4) {
@@ -416,20 +416,20 @@ static __attribute__((noinline)) void scw_steer_hook(void *job) {
 static void scw_code(unsigned char out[SCW_CODE]) {
     memset(out,0xcc,SCW_CODE);
     spo_jump_to(out+SCW_STUB,(const void*)scw_hook);
-    memcpy(out+SCW_TRAMP,scw_original,7);spo_jump_to(out+SCW_TRAMP+7,(const void*)(image+SCW_RESUME));
+    memcpy(out+SCW_TRAMP,scw_original,7);spo_jump_to(out+SCW_TRAMP+7,(const void*)(X4P(SCW_RESUME)));
     for(unsigned i=0;i<SCW_XFORM_SITES;i++) spo_jump_to(out+SCW_XFORM_STUB+0x20u*i,scw_xform_hook(i));
     spo_jump_to(out+SCW_STEER_STUB,(const void*)scw_steer_hook);
-    memcpy(out+SCW_STEER_TRAMP,scw_original,7);spo_jump_to(out+SCW_STEER_TRAMP+7,(const void*)(image+SCW_STEER_RESUME));
+    memcpy(out+SCW_STEER_TRAMP,scw_original,7);spo_jump_to(out+SCW_STEER_TRAMP+7,(const void*)(X4P(SCW_STEER_RESUME)));
 }
 static int scw_reach_one(const unsigned char *page,unsigned stub,unsigned entry) {
-    const intptr_t d=(intptr_t)(page+stub)-(intptr_t)(image+entry+5);
+    const intptr_t d=(intptr_t)(page+stub)-(intptr_t)(X4P(entry)+5);
     return d>INT32_MIN+0x2000 && d<INT32_MAX-0x2000;
 }
 static int scw_reach(const unsigned char *page) {
     return scw_reach_one(page,SCW_STUB,SCW_ENTRY) && scw_reach_one(page,SCW_STEER_STUB,SCW_STEER_ENTRY);
 }
 static unsigned char *scw_alloc_page(void) {
-    const uintptr_t at=(uintptr_t)(image+SCW_PAGE_ANCHOR)&~(uintptr_t)65535;
+    const uintptr_t at=(uintptr_t)(X4P(SCW_PAGE_ANCHOR))&~(uintptr_t)65535;
     for(uintptr_t distance=65536;distance<0x70000000;distance+=65536)
         for(int sign=-1;sign<=1;sign+=2) {
             const uintptr_t candidate=sign<0?at-distance:at+distance;
@@ -452,11 +452,11 @@ static int scw_page_ok(void) {unsigned char want[SCW_CODE];if(!scw_page) return 
 #define SCW_ENTRIES 2u
 static const unsigned scw_entries[SCW_ENTRIES]={SCW_ENTRY,SCW_STEER_ENTRY},scw_stubs[SCW_ENTRIES]={SCW_STUB,SCW_STEER_STUB};
 static void scw_patch_bytes_at(unsigned i,unsigned char out[7]) {
-    const int32_t rel=(int32_t)((intptr_t)(scw_page+scw_stubs[i])-(intptr_t)(image+scw_entries[i]+5));out[0]=0xe9;memcpy(out+1,&rel,4);out[5]=0xcc;out[6]=0xcc;
+    const int32_t rel=(int32_t)((intptr_t)(scw_page+scw_stubs[i])-(intptr_t)(X4P(scw_entries[i])+5));out[0]=0xe9;memcpy(out+1,&rel,4);out[5]=0xcc;out[6]=0xcc;
 }
 /* One entry: 0 the original, 1 ours, -1 anything else. */
 static int scw_entry_state(unsigned i) {
-    unsigned char now[7],ours[7];memcpy(now,(const void*)(image+scw_entries[i]),7);
+    unsigned char now[7],ours[7];memcpy(now,(const void*)(X4P(scw_entries[i])),7);
     if(!memcmp(now,scw_original,7)) return 0;
     if(scw_page && scw_reach(scw_page)) {scw_patch_bytes_at(i,ours);if(!memcmp(now,ours,7)) return 1;}
     return -1;
@@ -471,53 +471,53 @@ static int scw_state(void) {
  * qword [0x3d74980],1). */
 static int scw_loop_pins(void) {
     unsigned char a[7],b[5],c[6],e[8];int32_t d1,d2,d3;
-    if(!read_local(image+0x1099722,a,7) || !read_local(image+0x109976c,b,5) || !read_local(image+0x1099792,c,6) || !read_local(image+0x10997b3,e,8)) return 0;
+    if(!read_local(X4P(0x1099722),a,7) || !read_local(X4P(0x109976c),b,5) || !read_local(X4P(0x1099792),c,6) || !read_local(X4P(0x10997b3),e,8)) return 0;
     memcpy(&d1,a+3,4);memcpy(&d2,b+1,4);memcpy(&d3,e+3,4);
     static const unsigned char lea[3]={0x48,0x8d,0x0d},xchg[6]={0x87,0x83,0xa8,0x00,0x00,0x00},sub[3]={0x48,0x83,0x2d};
-    return !memcmp(a,lea,3) && 0x1099729u+(uint32_t)d1==SCW_QUEUE_LOCK && b[0]==0xe8 && 0x1099771u+(uint32_t)d2==SCW_ENTRY &&
-           !memcmp(c,xchg,6) && !memcmp(e,sub,3) && e[7]==1 && 0x10997bbu+(uint32_t)d3==SCW_QUEUE_COUNT;
+    return !memcmp(a,lea,3) && X4REL(0x1099729u,d1)==SCW_QUEUE_LOCK && b[0]==0xe8 && X4REL(0x1099771u,d2)==SCW_ENTRY &&
+           !memcmp(c,xchg,6) && !memcmp(e,sub,3) && e[7]==1 && X4REL(0x10997bbu,d3)==SCW_QUEUE_COUNT;
 }
 /* STEER_PHASE: the same loop's steering part: the lock it takes the front job under (0x1099807 lea rcx,[0x3d74998]), its call
  * of 0xecc6f0 (0x1099851), the publication (0x109985b xchg [rbx+0x58],eax) and only then the count's decrement (0x109986b sub
  * qword [0x3d74a08],1). */
 static int scw_steer_loop_pins(void) {
     unsigned char a[7],b[5],c[3],e[8];int32_t d1,d2,d3;
-    if(!read_local(image+0x1099807,a,7) || !read_local(image+0x1099851,b,5) || !read_local(image+0x109985b,c,3) || !read_local(image+0x109986b,e,8)) return 0;
+    if(!read_local(X4P(0x1099807),a,7) || !read_local(X4P(0x1099851),b,5) || !read_local(X4P(0x109985b),c,3) || !read_local(X4P(0x109986b),e,8)) return 0;
     memcpy(&d1,a+3,4);memcpy(&d2,b+1,4);memcpy(&d3,e+3,4);
     static const unsigned char lea[3]={0x48,0x8d,0x0d},xchg[3]={0x87,0x43,0x58},sub[3]={0x48,0x83,0x2d};
-    return !memcmp(a,lea,3) && 0x109980eu+(uint32_t)d1==SCW_STEER_LOCK && b[0]==0xe8 && 0x1099856u+(uint32_t)d2==SCW_STEER_ENTRY &&
-           !memcmp(c,xchg,3) && !memcmp(e,sub,3) && e[7]==1 && 0x1099873u+(uint32_t)d3==SCW_STEER_COUNT;
+    return !memcmp(a,lea,3) && X4REL(0x109980eu,d1)==SCW_STEER_LOCK && b[0]==0xe8 && X4REL(0x1099856u,d2)==SCW_STEER_ENTRY &&
+           !memcmp(c,xchg,3) && !memcmp(e,sub,3) && e[7]==1 && X4REL(0x1099873u,d3)==SCW_STEER_COUNT;
 }
 static int scw_pins(void) {
     static unsigned char body[SCW_SIZE];
-    if(!read_local(image+SCW_ENTRY,body,SCW_SIZE) || !hash_ok(body,SCW_SIZE,SCW_SHA) || memcmp(body,scw_original,7) || !scw_loop_pins()) return 0;
-    return read_local(image+SCW_STEER_ENTRY,body,SCW_SIZE) && hash_ok(body,SCW_SIZE,SCW_STEER_SHA) && !memcmp(body,scw_original,7) &&
+    if(!read_local(X4P(SCW_ENTRY),body,SCW_SIZE) || !hash_ok(body,SCW_SIZE,SCW_SHA) || memcmp(body,scw_original,7) || !scw_loop_pins()) return 0;
+    return read_local(X4P(SCW_STEER_ENTRY),body,SCW_SIZE) && hash_ok(body,SCW_SIZE,SCW_STEER_SHA) && !memcmp(body,scw_original,7) &&
            scw_steer_loop_pins();
 }
 /* The transform sites' rel32: the original (to 0x3dde10) and ours (to the site's stub). */
-static int32_t scw_xform_rel(unsigned i,const void *target) {return (int32_t)((intptr_t)target-(intptr_t)(image+scw_xform_sites[i]+5));}
+static int32_t scw_xform_rel(unsigned i,const void *target) {return (int32_t)((intptr_t)target-(intptr_t)(X4P(scw_xform_sites[i])+5));}
 static int scw_xform_state(unsigned i) {
-    unsigned char now[5];memcpy(now,(const void*)(image+scw_xform_sites[i]),5);
+    unsigned char now[5];memcpy(now,(const void*)(X4P(scw_xform_sites[i])),5);
     if(now[0]!=0xe8) return -1;
     int32_t d;memcpy(&d,now+1,4);
-    if(d==scw_xform_rel(i,image+SCW_XFORM_FN)) return 0;
+    if(d==scw_xform_rel(i,X4P(SCW_XFORM_FN))) return 0;
     if(scw_page && d==scw_xform_rel(i,scw_page+SCW_XFORM_STUB+0x20u*i)) return 1;
     return -1;
 }
 static int scw_xform_pins(void) {
     for(unsigned i=0;i<SCW_XFORM_SITES;i++) {
         unsigned char now[5];int32_t d;
-        if(!read_local(image+scw_xform_sites[i],now,5) || now[0]!=0xe8) return 0;
-        memcpy(&d,now+1,4);if(d!=scw_xform_rel(i,image+SCW_XFORM_FN)) return 0;
+        if(!read_local(X4P(scw_xform_sites[i]),now,5) || now[0]!=0xe8) return 0;
+        memcpy(&d,now+1,4);if(d!=scw_xform_rel(i,X4P(SCW_XFORM_FN))) return 0;
     }
     return 1;
 }
 static int scw_overlaps(const void *source,size_t bytes) {
     if(!*(volatile LONG*)&scw_any || !image || !source || !bytes) return 0;
     const uintptr_t a=(uintptr_t)source;
-    for(unsigned k=0;k<SCW_ENTRIES;k++) {const uintptr_t lo=(uintptr_t)(image+scw_entries[k]),hi=lo+7;if(a<hi && a+bytes>lo) return 1;}
+    for(unsigned k=0;k<SCW_ENTRIES;k++) {const uintptr_t lo=(uintptr_t)(X4P(scw_entries[k])),hi=lo+7;if(a<hi && a+bytes>lo) return 1;}
     if(scw_xform_on) for(unsigned i=0;i<SCW_XFORM_SITES;i++) {
-        const uintptr_t s=(uintptr_t)(image+scw_xform_sites[i]+1);
+        const uintptr_t s=(uintptr_t)(X4P(scw_xform_sites[i])+1);
         if(a<s+4 && a+bytes>s) return 1;
     }
     return 0;
@@ -526,11 +526,11 @@ static void scw_unpatch_copy(const void *source,void *copy,size_t bytes) {
     if(!scw_overlaps(source,bytes)) return;
     const uintptr_t a=(uintptr_t)source;
     for(unsigned k=0;k<SCW_ENTRIES;k++) {
-        const uintptr_t lo=(uintptr_t)(image+scw_entries[k]);
+        const uintptr_t lo=(uintptr_t)(X4P(scw_entries[k]));
         for(unsigned i=0;i<7;i++) if(lo+i>=a && lo+i<a+bytes) ((unsigned char*)copy)[lo+i-a]=scw_original[i];
     }
     if(scw_xform_on) for(unsigned i=0;i<SCW_XFORM_SITES;i++) {
-        const uintptr_t s=(uintptr_t)(image+scw_xform_sites[i]+1);const int32_t d=scw_xform_rel(i,image+SCW_XFORM_FN);unsigned char o[4];memcpy(o,&d,4);
+        const uintptr_t s=(uintptr_t)(X4P(scw_xform_sites[i])+1);const int32_t d=scw_xform_rel(i,X4P(SCW_XFORM_FN));unsigned char o[4];memcpy(o,&d,4);
         for(unsigned k=0;k<4;k++) if(s+k>=a && s+k<a+bytes) ((unsigned char*)copy)[s+k-a]=o[k];
     }
 }
@@ -540,12 +540,12 @@ static int scw_xform_switch(int install) {
         if(!pmath_freeze()) break;
         unsigned done=0;int ok=1;
         for(unsigned i=0;i<SCW_XFORM_SITES && ok;i++) {
-            const int32_t orig=scw_xform_rel(i,image+SCW_XFORM_FN),ours=scw_xform_rel(i,scw_page+SCW_XFORM_STUB+0x20u*i);
+            const int32_t orig=scw_xform_rel(i,X4P(SCW_XFORM_FN)),ours=scw_xform_rel(i,scw_page+SCW_XFORM_STUB+0x20u*i);
             unsigned char e[4],v[4];memcpy(e,install?&orig:&ours,4);memcpy(v,install?&ours:&orig,4);
             if(view_cas_bytes(scw_xform_sites[i]+1,e,v,4)) done|=1u<<i;else ok=0;
         }
         if(!ok) for(unsigned i=0;i<SCW_XFORM_SITES;i++) if(done&(1u<<i)) {   /* undo */
-            const int32_t orig=scw_xform_rel(i,image+SCW_XFORM_FN),ours=scw_xform_rel(i,scw_page+SCW_XFORM_STUB+0x20u*i);
+            const int32_t orig=scw_xform_rel(i,X4P(SCW_XFORM_FN)),ours=scw_xform_rel(i,scw_page+SCW_XFORM_STUB+0x20u*i);
             unsigned char e[4],v[4];memcpy(e,install?&ours:&orig,4);memcpy(v,install?&orig:&ours,4);view_cas_bytes(scw_xform_sites[i]+1,e,v,4);
         }
         pmath_thaw();
@@ -557,7 +557,7 @@ static int scw_window_clear(void) {
     for(unsigned i=0;i<pmath_frozen_count;i++) {
         CONTEXT c;memset(&c,0,sizeof(c));c.ContextFlags=CONTEXT_CONTROL;
         if(!GetThreadContext(pmath_frozen[i],&c)) return 0;
-        for(unsigned k=0;k<SCW_ENTRIES;k++) {const uintptr_t entry=(uintptr_t)(image+scw_entries[k]);if(c.Rip>entry && c.Rip<entry+7) return 0;}
+        for(unsigned k=0;k<SCW_ENTRIES;k++) {const uintptr_t entry=(uintptr_t)(X4P(scw_entries[k]));if(c.Rip>entry && c.Rip<entry+7) return 0;}
     }
     return 1;
 }
@@ -591,9 +591,9 @@ static int scw_install(void) {
     if(!scw_pins()) {scw_stage="pins";return 0;}
     if(scw_state()!=0) {scw_stage="entry";return 0;}
     {LARGE_INTEGER hz;QueryPerformanceFrequency(&hz);scw_qpc_hz=hz.QuadPart;}
-    scw_queue_lock=(CRITICAL_SECTION*)(image+SCW_QUEUE_LOCK);scw_queue_at=(const uint64_t*)(image+SCW_QUEUE_COUNT);
-    scw_steer_lock=(CRITICAL_SECTION*)(image+SCW_STEER_LOCK);scw_steer_at=(const uint64_t*)(image+SCW_STEER_COUNT);
-    scw_route_deque=(const uint64_t*)(image+SCW_ROUTE_DEQUE);scw_steer_deque=(const uint64_t*)(image+SCW_STEER_DEQUE);
+    scw_queue_lock=(CRITICAL_SECTION*)(X4P(SCW_QUEUE_LOCK));scw_queue_at=(const uint64_t*)(X4P(SCW_QUEUE_COUNT));
+    scw_steer_lock=(CRITICAL_SECTION*)(X4P(SCW_STEER_LOCK));scw_steer_at=(const uint64_t*)(X4P(SCW_STEER_COUNT));
+    scw_route_deque=(const uint64_t*)(X4P(SCW_ROUTE_DEQUE));scw_steer_deque=(const uint64_t*)(X4P(SCW_STEER_DEQUE));
     if(!scw_page) scw_page=scw_alloc_page();
     if(!scw_page || !scw_write_page() || !scw_page_ok()) {scw_stage="page";return 0;}
     scw_calls=scw_in_frame_calls=scw_rows=scw_dropped=scw_failures=0;scw_restored=0;

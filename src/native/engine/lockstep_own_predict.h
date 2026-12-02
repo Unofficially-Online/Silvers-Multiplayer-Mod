@@ -550,7 +550,7 @@ static int opred_store_offset(unsigned address,unsigned size) {
     return -1;
 }
 static int opred_bank_read(unsigned slot,unsigned address,void *out,unsigned size) {
-    if(slot==1) return pnat_base && read_local(pnat_base+address,out,size);
+    if(slot==1) return pnat_base && read_local(X4B(pnat_base,address),out,size);
     if(slot<2 || slot>PILOT_SLOTS || !pslots[slot].seated) return 0;
     int at=opred_store_offset(address,size);
     if(at<0 || (unsigned)at+size>VPL_BLOCK_MAX) return 0;
@@ -569,7 +569,7 @@ static int opred_controls(unsigned slot,double u[OPRED_CHANNELS],unsigned *fligh
  * its first 16 floats. */
 static int opred_view(unsigned char *object,unsigned char **parent,unsigned char *volatile **at,unsigned char **block,float pose[16]) {
     unsigned index=2;unsigned char *cached=NULL,*live=NULL,*b=NULL;
-    if(!object || !read_local(image+PREDICT_VIEW_INDEX,&index,4) || index>1) return 0;
+    if(!object || !read_local(X4P(PREDICT_VIEW_INDEX),&index,4) || index>1) return 0;
     unsigned char *vc=object+PREDICT_VIEW_CACHE+index*PREDICT_VIEW_STRIDE;
     if(!read_local(vc,&cached,8) || !read_local(object+0x70,&live,8) || !cached || cached!=live ||
        !read_local(vc+PREDICT_VIEW_BLOCK,&b,8) || !b || !read_local(b,pose,16*sizeof(float))) return 0;

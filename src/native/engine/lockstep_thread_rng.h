@@ -47,7 +47,7 @@ static int thread_rng_census(char *out,size_t capacity) {
         if(named) CloseHandle(named);
         if(count==512) {++skipped;continue;}
         uintptr_t s=(uintptr_t)start,base=(uintptr_t)image;
-        rows[count].start=s>=base && s<base+0x6fa9000?s-base:(1ULL<<63)|(s&0xffff);
+        rows[count].start=s>=base && s<X4B(base,0x6fa9000)?X4RB(base,s):(1ULL<<63)|(s&0xffff);
         rows[count].created=((uint64_t)created.dwHighDateTime<<32)|created.dwLowDateTime;
         rows[count].word=word;strcpy(rows[count].name,name);rows[count].id=entry.th32ThreadID;++count;
     }

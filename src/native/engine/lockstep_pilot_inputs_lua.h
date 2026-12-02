@@ -375,6 +375,16 @@ static int lua_ship_sound_context(lua_State *L) {
     if(ok) psctx=(int)on;
     p_lua_pushnumber(L,ok);return 1;
 }
+/* gate.ship_sound_open(on) (native_gate_ship_sound_open): the ship a player 2..N sits in is open to its pilot for the
+ * sound's occlusion, on every client (lockstep_ship_open.h). Installs at once with on; 1 = set (on: the pins hold and the
+ * six entries are X4's). */
+static int lua_ship_sound_open(lua_State *L) {
+    const double on=p_lua_tonumber(L,1);int ok=accept_ui() && (on==0.0 || on==1.0);
+    if(ok && sopen_installed) ok=on==1.0;                 /* an identical rerun after a UI reload */
+    else if(ok && on==1.0) ok=sopen_pins() && sopen_install();
+    if(ok) sopen_on=(int)on;
+    p_lua_pushnumber(L,ok);return 1;
+}
 /* gate.computer_forward(1) (native_gate_computer_forward): a slot's ship computer's autopilot signals also reach the cues
  * nobody owns on player 1's computer, in that slot's scope (lockstep_pilot_death.h). After gate.shared_listeners(1). */
 static int lua_computer_forward(lua_State *L) {p_lua_pushnumber(L,p_lua_tonumber(L,1)==1.0 && accept_ui() && pvehk_computer_arm());return 1;}
@@ -387,6 +397,7 @@ static int lua_player_sound_status(lua_State *L) {
     if(n>0 && (size_t)n<sizeof(out)) {const int more=pvehk_computer_status(out+n,sizeof(out)-(size_t)n);n=more?n+more:0;}
     if(n>0 && (size_t)n<sizeof(out)) {const int more=pres_play_status(out+n,sizeof(out)-(size_t)n);n=more?n+more:0;}
     if(n>0 && (size_t)n<sizeof(out)) {const int more=psctx_status(out+n,sizeof(out)-(size_t)n);n=more?n+more:0;}
+    if(n>0 && (size_t)n<sizeof(out)) {const int more=sopen_status(out+n,sizeof(out)-(size_t)n);n=more?n+more:0;}
     if(n>0 && (size_t)n+24<sizeof(out)) n+=snprintf(out+n,sizeof(out)-(size_t)n," context_why=%s",psctx_check_why);
     if(n>0 && (size_t)n<sizeof(out)) p_lua_pushlstring(L,out,(size_t)n);else p_lua_pushnil(L);return 1;
 }

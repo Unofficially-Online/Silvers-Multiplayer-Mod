@@ -281,14 +281,14 @@ static void test_pilot_native_controls(void) {
 }
 static int test_pnat_file_bytes(FILE *f,const IMAGE_SECTION_HEADER *sections,unsigned count,unsigned rva,unsigned size,unsigned char *out) {
     for(unsigned j=0;j<count;j++)
-        if(rva>=sections[j].VirtualAddress && rva+size<=sections[j].VirtualAddress+sections[j].SizeOfRawData)
-            return !fseek(f,(long)(sections[j].PointerToRawData+rva-sections[j].VirtualAddress),SEEK_SET) && fread(out,1,size,f)==size;
+        if(x4_rva(rva)>=sections[j].VirtualAddress && x4_rva(rva)+size<=sections[j].VirtualAddress+sections[j].SizeOfRawData)
+            return !fseek(f,(long)(sections[j].PointerToRawData+x4_rva(rva)-sections[j].VirtualAddress),SEEK_SET) && fread(out,1,size,f)==size;
     return 0;
 }
 static void test_pilot_native_controls_image(const char *path) {
     FILE *f=fopen(path,"rb");assert(f);IMAGE_DOS_HEADER dos;IMAGE_NT_HEADERS64 nt;IMAGE_SECTION_HEADER sections[32];
     assert(fread(&dos,1,sizeof(dos),f)==sizeof(dos) && dos.e_magic==IMAGE_DOS_SIGNATURE && !fseek(f,dos.e_lfanew,SEEK_SET));
-    assert(fread(&nt,1,sizeof(nt),f)==sizeof(nt) && nt.FileHeader.TimeDateStamp==0x6a1eaded && nt.FileHeader.NumberOfSections<=32);
+    assert(fread(&nt,1,sizeof(nt),f)==sizeof(nt) && x4_select_timestamp(nt.FileHeader.TimeDateStamp) && nt.FileHeader.NumberOfSections<=32);
     unsigned count=nt.FileHeader.NumberOfSections;
     assert(fread(sections,sizeof(*sections),count,f)==count);
     static unsigned char bytes[7300];
@@ -299,14 +299,14 @@ static void test_pilot_native_controls_image(const char *path) {
     }
     /* The bytes each patch expects, the trampoline's copy, the routed slots. */
     for(unsigned i=0;i<PNAT_PATCH_COUNT;i++)
-        assert(test_pnat_file_bytes(f,sections,count,pnat_patches[i].rva,16,bytes) && !memcmp(bytes,pnat_patches[i].expected,16));
+        assert(test_pnat_file_bytes(f,sections,count,pnat_patches[i].rva,16,bytes) && !memcmp(bytes,X4EXPECT(pnat_patches[i].rva,pnat_patches[i].expected,16),16));
     assert(test_pnat_file_bytes(f,sections,count,PNAT_CURSOR_RVA,18,bytes) && !memcmp(bytes,pnat_cursor_prologue,18) &&
            !memcmp((const void*)pnat_cursor_trampoline,bytes,18));
     uint64_t slot=0;
     for(unsigned i=0;i<PNAT_SLOTS_ROUTED;i++)
         assert(test_pnat_file_bytes(f,sections,count,PNAT_VTABLE+8*pnat_vf_slots[i],8,(unsigned char*)&slot) &&
-               slot==nt.OptionalHeader.ImageBase+pnat_vf_originals[i]);
-    assert(test_pnat_file_bytes(f,sections,count,PNAT_VTABLE+8*49,8,(unsigned char*)&slot) && slot==nt.OptionalHeader.ImageBase+0xd9bf70);
+               slot==nt.OptionalHeader.ImageBase+x4_rva(pnat_vf_originals[i]));
+    assert(test_pnat_file_bytes(f,sections,count,PNAT_VTABLE+8*49,8,(unsigned char*)&slot) && slot==nt.OptionalHeader.ImageBase+x4_rva(0xd9bf70));
     assert(test_pnat_file_bytes(f,sections,count,PNAT_PERSISTENT_NAME,24,bytes) && !memcmp(bytes,"persistentmousesteering",24));
     double lead=0;assert(test_pnat_file_bytes(f,sections,count,PNAT_LEAD,8,(unsigned char*)&lead) && lead==0.5);
     fclose(f);

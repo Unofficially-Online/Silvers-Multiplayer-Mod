@@ -46,7 +46,7 @@ static void test_impulse_diag(void) {
     /* The trampoline: the two relocated instructions, the jump back to +10; the unwind info of the 0xd8 allocation. */
     {unsigned char code[WAI_CODE];unsigned char *prior=wai_page;wai_page=(unsigned char*)code;wai_code(code);
      assert(code[WAI_STUB]==0xff && code[WAI_STUB+1]==0x25 && !memcmp(code+WAI_TRAMP,wai_relocated,10) && code[WAI_TRAMP+10]==0xff && code[WAI_TRAMP+11]==0x25);
-     const void *back;memcpy(&back,code+WAI_TRAMP+16,8);assert(back==(const void*)(image+WAI_RESUME));
+     const void *back;memcpy(&back,code+WAI_TRAMP+16,8);assert(back==(const void*)(X4P(WAI_RESUME)));
      const void *hook;memcpy(&hook,code+WAI_STUB+6,8);assert(hook==(const void*)wai_hook);
      assert(!memcmp(code+WAI_UNWIND,"\x01\x0a\x02\x00\x0a\x01\x1b\x00",8) && WAI_TRAMP+WAI_TRAMP_SIZE<=WAI_UNWIND && 0xd8/8==27);
      wai_page=prior;}
@@ -57,10 +57,10 @@ static void test_impulse_diag(void) {
 }
 static void test_impulse_diag_native_image(const char *path) {
     unsigned char *prior=image,*saved=wai_page;image=test_pmath_map(path);wai_page=NULL;
-    assert(wai_pins() && wai_state()==0 && !memcmp(image+WAI_ENTRY,wai_relocated,10));
-    image[WAI_ENTRY+0x18]^=1;assert(!wai_pins());image[WAI_ENTRY+0x18]^=1;
+    assert(wai_pins() && wai_state()==0 && !memcmp(X4P(WAI_ENTRY),wai_relocated,10));
+    X4P(WAI_ENTRY+0x18)[0]^=1;assert(!wai_pins());X4P(WAI_ENTRY+0x18)[0]^=1;
     /* the facts the capture reads: rcx+0x48 the motion properties, [rdx] the impulse, [r8] the point, rcx+0x10 the rotation */
-    assert(!memcmp(image+WAI_ENTRY+10,"\x4c\x8b\x49\x48\x4c\x8b\xd1",7));
+    assert(!memcmp(X4P(WAI_ENTRY)+10,"\x4c\x8b\x49\x48\x4c\x8b\xd1",7));
     const uint32_t sa=stats.active;const uint64_t si=stats.issued;const DWORD su=ui_thread;const int sb=boot_mode;
     stats.active=1;stats.issued=0;ui_thread=GetCurrentThreadId();boot_mode=0;
     assert(!wai_arm(0,3) && !strcmp(wai_stage,"window"));
@@ -68,10 +68,10 @@ static void test_impulse_diag_native_image(const char *path) {
     assert(wai_arm(27,28) && wai_installed && wai_state()==1 && wai_owned() && wai_check() && !strcmp(wai_stage,"armed"));
     assert(wai_arm(27,28) && wai_installed && !strcmp(wai_stage,"armed"));     /* again, same window: a reload, nothing changes */
     assert(!wai_arm(27,29) && !wai_arm(26,28) && wai_installed && wai_from==27 && wai_to==28 && !strcmp(wai_stage,"armed")); /* another window */
-    assert(wai_pins() && image[WAI_ENTRY]==0xe9);               /* the view keeps the pin */
+    assert(wai_pins() && X4P(WAI_ENTRY)[0]==0xe9);               /* the view keeps the pin */
     {DWORD64 base=0;assert(RtlLookupFunctionEntry((DWORD64)(uintptr_t)(wai_page+WAI_TRAMP+12),&base,NULL)==&wai_unwind_function);}
     {char out[300];assert(wai_status(out,sizeof(out))>0 && strstr(out," installed=1 restored=0 ") && strstr(out," stage=armed window=27:28"));}
-    {   unsigned char ours[5];memcpy(ours,image+WAI_ENTRY,5);unsigned char other[5]={0xe9,1,0,0,0};
+    {   unsigned char ours[5];memcpy(ours,X4P(WAI_ENTRY),5);unsigned char other[5]={0xe9,1,0,0,0};
         assert(view_cas_bytes(WAI_ENTRY,ours,other,5) && !wai_owned() && !wai_check() && !strcmp(wai_stage,"site_changed"));
         assert(view_cas_bytes(WAI_ENTRY,other,ours,5) && wai_owned() && !wai_check());wai_failures=0;assert(wai_check());
     }

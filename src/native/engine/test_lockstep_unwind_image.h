@@ -15,7 +15,7 @@ static void test_unwind_native_image(const char *path) {
     unsigned char *const prior_ll=ll_page,*const prior_oc=oc_page,*const prior_po=po_page,*const prior_patk=patk_page,*const prior_pview=pview_page,
                   *const prior_mpp=mpp_page,*const prior_pss=pss_page;
     image=test_pmath_map(path);pnat_base=image;
-    unsigned char *page=test_unwind_near_page(image+0x1000000u,0x4000);assert(page);
+    unsigned char *page=test_unwind_near_page(X4P(0x1000000u),0x4000);assert(page);
     const size_t room=0x4000;
     /* loadout order's detours, order canon's less stub, pick order's entries, pilot attack's decision */
     memset(page,0xcc,room);ll_page=page;ll_write_code();assert(ll_unwind());unwind_page_free(page,room);
@@ -35,21 +35,21 @@ static void test_unwind_native_image(const char *path) {
         memset(page,0xcc,room);
         for(unsigned i=0;i<sizeof(sites)/sizeof(*sites);i++) {
             unsigned char *at=page+i*PSND_STUB_ROOM;
-            const unsigned n=psnd_stub(at,PSND_STUB_ROOM,NULL,0,(const void*)pres_source_rule,PSND_OUT_NONE,sites[i].at_entry,NULL,0,image+sites[i].site+8);
+            const unsigned n=psnd_stub(at,PSND_STUB_ROOM,NULL,0,(const void*)pres_source_rule,PSND_OUT_NONE,sites[i].at_entry,NULL,0,X4P(sites[i].site)+8);
             assert(n && psnd_unwind(sites[i].site,at,n,sites[i].at_entry));
         }
         unsigned char *at=page+4*PSND_STUB_ROOM;unsigned n=mfs_leave_stub(at,PSND_STUB_ROOM);assert(n && psnd_unwind(MFS_LEAVE_SITE,at,n,0));
-        at=page+5*PSND_STUB_ROOM;n=pres_play_stub(at,PSND_STUB_ROOM,(const void*)pres_play_rule,image+PRES_PLAY_CALL,image+PRES_PLAY_AFTER);
+        at=page+5*PSND_STUB_ROOM;n=pres_play_stub(at,PSND_STUB_ROOM,(const void*)pres_play_rule,X4P(PRES_PLAY_CALL),X4P(PRES_PLAY_AFTER));
         assert(n && psnd_unwind(PRES_PLAY_SITE,at,n,0));
         unwind_page_free(page,room);
     }
     /* mission owners' schedule branch; the NPC speech deadline and ready stubs (the thunk page's) */
     memset(page,0xcc,room);mpp_page=page;mpp_sched_branch_stub(mpp_page+MPP_SCHED_STUBS);assert(mpp_sched_unwind());unwind_page_free(page,room);
     memset(page,0xcc,room);
-    assert(npc_deadline_stub(page,320,(void*)npc_deadline_route,image+0x563e93,image+0x563f71,image+0x563f58)==247 && npc_deadline_unwind(page));
-    assert(npc_ready_stub(page+0x200,320,(void*)npc_ready_observe,image+0x563fbc)==144 && npc_ready_unwind(page+0x200));
+    assert(npc_deadline_stub(page,320,(void*)npc_deadline_route,X4P(0x563e93),X4P(0x563f71),X4P(0x563f58))==247 && npc_deadline_unwind(page));
+    assert(npc_ready_stub(page+0x200,320,(void*)npc_ready_observe,X4P(0x563fbc))==144 && npc_ready_unwind(page+0x200));
     unwind_page_free(page,room);
-    static const char *const names[]={"loadout_order","order_canon","pick_order","pilot_attack","pilot_stock_view","slots page sound stub","player_settings",
+    static const char *const names[]={"loadout_order","order_canon","pick_order","pilot_attack","pilot_attack_boost","pilot_stock_view","slots page sound stub","player_settings",
                                       "mission_owners schedule","npc_deadline","npc_ready"};
     for(unsigned i=0;i<sizeof(names)/sizeof(*names);i++) if(test_unwind_checked(names[i])<=0) {printf("unwind: %s not checked\n",names[i]);assert(0);}
     VirtualFree(page,0,MEM_RELEASE);VirtualFree(image,0,MEM_RELEASE);

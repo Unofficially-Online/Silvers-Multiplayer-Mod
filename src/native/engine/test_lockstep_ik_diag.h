@@ -10,7 +10,7 @@ static void test_ik_diag(void) {
     void *p=container;memcpy(object+0x208,&p,8);p=skeleton;memcpy(container+0x48,&p,8);
     uintptr_t vec[2]={(uintptr_t)groups[0],(uintptr_t)groups[2]};memcpy(skeleton+0x10,vec,16);
     for(unsigned j=0;j<3;j++) {
-        const uintptr_t vbt=(uintptr_t)image+JOIN_IKV_VBT;memcpy(joints[j],&vbt,8);
+        const uintptr_t vbt=(uintptr_t)X4P(JOIN_IKV_VBT);memcpy(joints[j],&vbt,8);
         const float value=0.25f*(float)(j+1),rate=1.5f,target=-0.5f;const double time=38.5+j;
         memcpy(joints[j]+0x08,&value,4);memcpy(joints[j]+0x10,&time,8);memcpy(joints[j]+0x18,&rate,4);memcpy(joints[j]+0x1c,&target,4);
     }
@@ -18,9 +18,9 @@ static void test_ik_diag(void) {
     assert(!strcmp(ikd_text,"0,0,3e800000,4043400000000000,3fc00000,bf000000 0,1,3f000000,4043c00000000000,3fc00000,bf000000 "
                             "1,0,3f400000,4044400000000000,3fc00000,bf000000"));
     {unsigned char none[0x300];memset(none,0,sizeof(none));assert(ikd_joints(none)==0 && ikd_used==0);}  /* no container */
-    {const uintptr_t other=(uintptr_t)image+JOIN_IKV_VBT+8;memcpy(joints[1],&other,8);
+    {const uintptr_t other=(uintptr_t)X4P(JOIN_IKV_VBT)+8;memcpy(joints[1],&other,8);
      assert(ikd_joints(object)==-1 && join_ikv_why==4 && ikd_used==0);                                     /* refused before any text */
-     const uintptr_t vbt=(uintptr_t)image+JOIN_IKV_VBT;memcpy(joints[1],&vbt,8);}
+     const uintptr_t vbt=(uintptr_t)X4P(JOIN_IKV_VBT);memcpy(joints[1],&vbt,8);}
     assert(ikd_joints(object)==1 && ikd_used>0);
     printf("ik diag: the joints of a planted skeleton (group, index, value, time, rate, target), none, a foreign vbtable refused PASS\n");
 }
@@ -55,11 +55,11 @@ static void test_object_watch(void) {
     /* native_gate_weapon_check refusals (no X4 code here): an object that is no weapon or turret; a turret whose slots lie outside
      * the image. */
     {float frame[32];unsigned char arc=9;
-     *(uintptr_t*)object=(uintptr_t)(image+0x4000);assert(wchk_call(object,component,frame,&arc)==0 && arc==9);
-     *(uintptr_t*)object=(uintptr_t)(image+WCHK_TURRET_VT);
-     *(uintptr_t*)(image+WCHK_TURRET_VT+WCHK_FRAME_SLOT)=(uintptr_t)helper;*(uintptr_t*)(image+WCHK_TURRET_VT+WCHK_ARC_SLOT)=(uintptr_t)helper;
+     *(uintptr_t*)object=(uintptr_t)(X4P(0x4000));assert(wchk_call(object,component,frame,&arc)==0 && arc==9);
+     *(uintptr_t*)object=(uintptr_t)(X4P(WCHK_TURRET_VT));
+     *(uintptr_t*)(X4P(WCHK_TURRET_VT)+WCHK_FRAME_SLOT)=(uintptr_t)helper;*(uintptr_t*)(X4P(WCHK_TURRET_VT)+WCHK_ARC_SLOT)=(uintptr_t)helper;
      assert(wchk_call(object,component,frame,&arc)==0 && arc==9);
-     *(uintptr_t*)(image+WCHK_TURRET_VT+WCHK_FRAME_SLOT)=0;*(uintptr_t*)(image+WCHK_TURRET_VT+WCHK_ARC_SLOT)=0;*(uintptr_t*)object=0;}
+     *(uintptr_t*)(X4P(WCHK_TURRET_VT)+WCHK_FRAME_SLOT)=0;*(uintptr_t*)(X4P(WCHK_TURRET_VT)+WCHK_ARC_SLOT)=0;*(uintptr_t*)object=0;}
     VirtualFree(noaccess,0,MEM_RELEASE);
     VirtualFree(world_identities,0,MEM_RELEASE);world_identities=prior;world_identity_count=prior_count;world_identity_sealed=prior_sealed;
     printf("object watch: words as portable keys, addresses, values; through a pointer; refusals; weapon check refusals PASS\n");

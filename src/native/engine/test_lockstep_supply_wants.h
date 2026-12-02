@@ -47,14 +47,14 @@ static void test_supply_wants(void) {
     assert(!sw_arm(150,200) && !strcmp(sw_stage,"pins") && !sw_installed);
     /* Site CAS, ownership and restore on the plain image. */
     unsigned char *saved_page=sw_page;sw_page=sw_alloc_page();assert(sw_page);
-    for(unsigned i=0;i<SW_SITES;i++) {image[sw_sites[i].site]=0xe8;int32_t d=sw_rel(i,image+SW_TARGET);memcpy(image+sw_sites[i].site+1,&d,4);assert(sw_state(i)==0);}
+    for(unsigned i=0;i<SW_SITES;i++) {X4P(sw_sites[i].site)[0]=0xe8;int32_t d=sw_rel(i,X4P(SW_TARGET));memcpy(X4P(sw_sites[i].site)+1,&d,4);assert(sw_state(i)==0);}
     DWORD old,ignored;assert(VirtualProtect(sw_page,0x1000,PAGE_READWRITE,&old));for(unsigned i=0;i<SW_SITES;i++) sw_write_stub(sw_page+SW_STUB*i,i);
     assert(VirtualProtect(sw_page,0x1000,PAGE_EXECUTE_READ,&ignored));
-    for(unsigned i=0;i<SW_SITES;i++) {assert(sw_cas(i,sw_rel(i,image+SW_TARGET),sw_rel(i,sw_page+SW_STUB*i)) && sw_state(i)==1);sw_done|=1u<<i;}
+    for(unsigned i=0;i<SW_SITES;i++) {assert(sw_cas(i,sw_rel(i,X4P(SW_TARGET)),sw_rel(i,sw_page+SW_STUB*i)) && sw_state(i)==1);sw_done|=1u<<i;}
     sw_installed=1;assert(sw_owned());
-    image[sw_sites[1].site+2]^=1;assert(sw_state(1)<0 && !sw_owned());image[sw_sites[1].site+2]^=1;assert(sw_owned());
+    X4P(sw_sites[1].site+2)[0]^=1;assert(sw_state(1)<0 && !sw_owned());X4P(sw_sites[1].site+2)[0]^=1;assert(sw_owned());
     sw_restore();assert(!sw_installed && sw_restored && !sw_done);
-    for(unsigned i=0;i<SW_SITES;i++) {assert(sw_state(i)==0);memset(image+sw_sites[i].site,0,5);}
+    for(unsigned i=0;i<SW_SITES;i++) {assert(sw_state(i)==0);memset(X4P(sw_sites[i].site),0,5);}
     VirtualFree(sw_page,0,MEM_RELEASE);sw_page=saved_page;
     sw_restored=0;sw_stage="idle";sw_native=NULL;sw_from=sw_to=0;VirtualFree(sw_ring,0,MEM_RELEASE);sw_ring=saved_ring;sw_rows=0;
     VirtualFree(world_identities,0,MEM_RELEASE);world_identities=prior;world_identity_count=prior_count;world_identity_sealed=prior_sealed;
@@ -71,7 +71,7 @@ static void test_supply_wants_native_image(const char *path) {
         IMAGE_SECTION_HEADER section;assert(fread(&section,1,sizeof(section),file)==sizeof(section));long next=ftell(file);
         if(section.SizeOfRawData) {
             assert(!fseek(file,section.PointerToRawData,SEEK_SET));
-            assert(fread(image+section.VirtualAddress,1,section.SizeOfRawData,file)==section.SizeOfRawData);
+            assert(fread((image+section.VirtualAddress),1,section.SizeOfRawData,file)==section.SizeOfRawData);
         }
         assert(!fseek(file,next,SEEK_SET));
     }
@@ -79,12 +79,12 @@ static void test_supply_wants_native_image(const char *path) {
     unsigned char *saved_page=sw_page;sw_page=NULL;
     assert(sw_pins());
     /* The branch in UpdateTradeOffers: 0x42ae40's list count tested at 0x407df0, the cargo calls behind it at 0x407eb9 / 0x407f1f. */
-    assert(image[0x407deb]==0xe8 && 0x407df0u+*(int32_t*)(image+0x407dec)==0x42ae40u && !memcmp(image+0x407df0,"\x48\x83\x7d\x28\x00",5));
-    assert(image[0x407eb9]==0xe8 && 0x407ebeu+*(int32_t*)(image+0x407eba)==0x3fa8d0u && image[0x407f1f]==0xe8 && 0x407f24u+*(int32_t*)(image+0x407f20)==0x3fcd30u);
+    assert(X4P(0x407deb)[0]==0xe8 && X4REL(0x407df0u,*(int32_t*)(X4P(0x407dec)))==0x42ae40u && !memcmp(X4P(0x407df0),"\x48\x83\x7d\x28\x00",5));
+    assert(X4P(0x407eb9)[0]==0xe8 && X4REL(0x407ebeu,*(int32_t*)(X4P(0x407eba)))==0x3fa8d0u && X4P(0x407f1f)[0]==0xe8 && X4REL(0x407f24u,*(int32_t*)(X4P(0x407f20)))==0x3fcd30u);
     /* The list: inline capacity 2 from [0x2cc0910] = {2, 0}; entries decoded as above (0x42aef0..0x42af11). */
-    assert(*(uint64_t*)(image+0x2cc0910)==2 && !*(uint64_t*)(image+0x2cc0918));
-    assert(!memcmp(image+0x42aef0,"\x48\x8b\x1e\x48\x8b\xcb\x48\x33\xce",9) && !memcmp(image+0x42af0d,"\x0f\xba\xf3\x1f\x33\x5e\x08",7));
-    image[sw_sites[2].site-4]^=1;assert(!sw_pins());image[sw_sites[2].site-4]^=1;assert(sw_pins());
+    assert(*(uint64_t*)(X4P(0x2cc0910))==2 && !*(uint64_t*)(X4P(0x2cc0918)));
+    assert(!memcmp(X4P(0x42aef0),"\x48\x8b\x1e\x48\x8b\xcb\x48\x33\xce",9) && !memcmp(X4P(0x42af0d),"\x0f\xba\xf3\x1f\x33\x5e\x08",7));
+    X4P(sw_sites[2].site-4)[0]^=1;assert(!sw_pins());X4P(sw_sites[2].site-4)[0]^=1;assert(sw_pins());
     sw_page=saved_page;
     assert(VirtualFree(image,0,MEM_RELEASE));image=prior;
     puts("supply wants call sites, the UpdateTradeOffers branch and the list decoding verified");

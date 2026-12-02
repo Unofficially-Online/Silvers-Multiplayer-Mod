@@ -55,9 +55,9 @@ static void test_gravidar_posts(void) {
     assert(world_identity_record(0x7001,0x23a8c) && world_identity_record(0x7002,0x6dd4b) && world_identity_record(0x7003,0x6dd60) &&
            world_identity_record(0x7005,0x9fb3b) && world_identity_record(0x7004,0x6dd70) && world_identity_record(0x7006,0x9fb3c) &&
            world_identity_record(0x7007,0x9fb3d));
-    void *saved_map,*saved_worker;memcpy(&saved_map,image+GPOST_MAP,8);memcpy(&saved_worker,image+GPOST_WORKER,8);
-    void *fake=(void*)0x1234,*worker=test_gpost_worker;memcpy(image+GPOST_MAP,&fake,8);memcpy(image+GPOST_WORKER,&worker,8);
-    gpost_find_override=test_gpost_find;memset(&test_gpost_unmapped,0,sizeof(test_gpost_unmapped));*(void**)test_gpost_unmapped.bytes=image+0x2b7d738;
+    void *saved_map,*saved_worker;memcpy(&saved_map,X4P(GPOST_MAP),8);memcpy(&saved_worker,X4P(GPOST_WORKER),8);
+    void *fake=(void*)0x1234,*worker=test_gpost_worker;memcpy(X4P(GPOST_MAP),&fake,8);memcpy(X4P(GPOST_WORKER),&worker,8);
+    gpost_find_override=test_gpost_find;memset(&test_gpost_unmapped,0,sizeof(test_gpost_unmapped));*(void**)test_gpost_unmapped.bytes=X4P(0x2b7d738);
     test_gpost_world();
     test_gpost_unit_t *unit=&test_gpost_unit;memset(unit,0,sizeof(*unit));unsigned char *result=test_gpost_entries[4];
     /* Arming: the keyed apply armed, before the first admitted frame, on the MoveWorker. */
@@ -148,7 +148,7 @@ static void test_gravidar_posts(void) {
     gpost_restore();gpost_posts=0;test_gpost_times(unit,30.0,30.0);gpost_note(unit,result,0x23a8c,WORLD_KEY_SAVED);assert(!gpost_active && !gpost_posts);
     gpost_armed=0;gpost_rows=0;gpost_posts=gpost_changes=gpost_timers=gpost_dropped=gpost_unmapped=gpost_oversize=gpost_failures=gpost_digest=0;
     gpost_homeless=gpost_absent=0;gpost_find_override=NULL;
-    memcpy(image+GPOST_MAP,&saved_map,8);memcpy(image+GPOST_WORKER,&saved_worker,8);
+    memcpy(X4P(GPOST_MAP),&saved_map,8);memcpy(X4P(GPOST_WORKER),&saved_worker,8);
     memset(gpost_ring,0,sizeof(gpost_ring));
     VirtualFree(world_identities,0,MEM_RELEASE);world_identities=prior;world_identity_count=prior_count;world_identity_sealed=prior_sealed;
     stats.issued=saved_issued;ui_thread=saved_ui;stats.active=saved_active;boot_mode=saved_boot;boot_phase=saved_phase;
@@ -168,25 +168,25 @@ static void test_gravidar_posts_native_image(const char *path) {
         assert(section.VirtualAddress<=nt.OptionalHeader.SizeOfImage && section.SizeOfRawData<=nt.OptionalHeader.SizeOfImage-section.VirtualAddress);
         if(section.SizeOfRawData) {
             assert(!fseek(file,section.PointerToRawData,SEEK_SET));
-            assert(fread(image+section.VirtualAddress,1,section.SizeOfRawData,file)==section.SizeOfRawData);
+            assert(fread((image+section.VirtualAddress),1,section.SizeOfRawData,file)==section.SizeOfRawData);
         }
         assert(!fseek(file,next,SEEK_SET));
     }
     fclose(file);
-    assert(hash_ok(image+0x10acd70,0x8d6,"a1f8ae33a9b8c9494c231878651d7a146767b3a44b5fd94f651afcafc04ab6df"));
+    assert(hash_ok(X4P(0x10acd70),0x8d6,"a1f8ae33a9b8c9494c231878651d7a146767b3a44b5fd94f651afcafc04ab6df"));
     /* Swap of the unit's primary set (+0x68..+0x78) with the scan entry's (+0x10..+0x20). */
-    assert(!memcmp(image+0x10acf8e,"\x4d\x3b\xfe\x74\x2c\x49\x8b\x0f\x49\x8b\x06\x49\x89\x07\x49\x89\x0e\x49\x8b\x4f\x08\x49\x8b\x46\x08\x49\x89\x47\x08\x49\x89\x4e\x08\x49\x8b\x4f\x10\x49\x8b\x46\x10\x49\x89\x47\x10\x49\x89\x4e\x10",0x31));
+    assert(!memcmp(X4P(0x10acf8e),"\x4d\x3b\xfe\x74\x2c\x49\x8b\x0f\x49\x8b\x06\x49\x89\x07\x49\x89\x0e\x49\x8b\x4f\x08\x49\x8b\x46\x08\x49\x89\x47\x08\x49\x89\x4e\x08\x49\x8b\x4f\x10\x49\x8b\x46\x10\x49\x89\x47\x10\x49\x89\x4e\x10",0x31));
     /* +0xa8 = TLS time before the post decision; the post writes +0xb8 = TLS time last. */
-    assert(!memcmp(image+0x10ad31d,"\xb8\x00\x03\x00\x00\x48\x8b\x04\x38\x48\x89\x85\xa8\x00\x00\x00",0x10) && !memcmp(image+0x10ad540,"\x49\x8b\x04\x3e\x48\x8b\x8c\x24\xc0\x00\x00\x00\x48\x89\x81\xb8\x00\x00\x00",0x13));
-    assert(hash_ok(image+GPOST_FIND,184,"3209f7be0616de6d0ecc20ce3cfd82fd16d0524c09635d86995210598b0a5f36"));
+    assert(!memcmp(X4P(0x10ad31d),"\xb8\x00\x03\x00\x00\x48\x8b\x04\x38\x48\x89\x85\xa8\x00\x00\x00",0x10) && !memcmp(X4P(0x10ad540),"\x49\x8b\x04\x3e\x48\x8b\x8c\x24\xc0\x00\x00\x00\x48\x89\x81\xb8\x00\x00\x00",0x13));
+    assert(hash_ok(X4P(GPOST_FIND),184,"3209f7be0616de6d0ecc20ce3cfd82fd16d0524c09635d86995210598b0a5f36"));
     /* ActiveGravidarUnit slots 3/4/5: +0x5c == 0, +0xc4 != 0, range float +0xc0 (the entry's +0xbc.., +0xac). */
-    uint64_t base=nt.OptionalHeader.ImageBase,slots[6];memcpy(slots,image+0x2c67610,48);
+    uint64_t base=nt.OptionalHeader.ImageBase,slots[6];memcpy(slots,X4P(0x2c67610),48);
     assert(slots[3]-base==0x10abae0 && slots[4]-base==0x10abaf0 && slots[5]-base==0x10abb00);
-    assert(!memcmp(image+0x10abae0,"\x8b\x41\x5c",3) && !memcmp(image+0x10abaf0,"\x8b\x81\xc4\x00\x00\x00",6) &&
-           !memcmp(image+0x10abb00,"\xf3\x0f\x10\x81\xc0\x00\x00\x00",8));
+    assert(!memcmp(X4P(0x10abae0),"\x8b\x41\x5c",3) && !memcmp(X4P(0x10abaf0),"\x8b\x81\xc4\x00\x00\x00",6) &&
+           !memcmp(X4P(0x10abb00),"\xf3\x0f\x10\x81\xc0\x00\x00\x00",8));
     /* The entry builder (object, sector, position +0x70, size/range/factor/visibility +0xa8.., flags) and the pair check. */
-    assert(hash_ok(image+0x10caef0,432,"8657e0b3c52e73a90e4f756465d5a6fc9e956a7ae55debe3f77d8ac7dbec36f2"));
-    assert(hash_ok(image+0x10b4100,4863,"8b1702ac67fba19ece72ed8541a5d91e374f8c5873d8712e73004714c4a6c5dc"));
+    assert(hash_ok(X4P(0x10caef0),432,"8657e0b3c52e73a90e4f756465d5a6fc9e956a7ae55debe3f77d8ac7dbec36f2"));
+    assert(hash_ok(X4P(0x10b4100),4863,"8b1702ac67fba19ece72ed8541a5d91e374f8c5873d8712e73004714c4a6c5dc"));
     assert(VirtualFree(image,0,MEM_RELEASE));image=prior;
     puts("Gravidar posts native apply (set swap, scan and event times), unit slots, entry builder and pair check verified");
 }

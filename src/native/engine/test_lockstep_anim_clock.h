@@ -95,7 +95,7 @@ static void test_anim_clock(void) {
     {   static unsigned char *fake_image;unsigned char *saved_image=image;
         if(!fake_image) fake_image=VirtualAlloc(NULL,0x1170000,MEM_RESERVE,PAGE_NOACCESS);
         assert(fake_image);image=fake_image;
-        const uint64_t seq_fn=(uint64_t)(uintptr_t)(image+ANIMC_SEQ_SLOT6);
+        const uint64_t seq_fn=(uint64_t)(uintptr_t)(X4P(ANIMC_SEQ_SLOT6));
         /* The unit: its next state (key 0x77) at +0x30, two listeners waiting at +0x40..+0x48, each with its state at slot 0x11b0. */
         static uint64_t next_state[2]={0x77,0},other_state[2]={0x55,0};
         static void *listener_vt[0x11b0/8+1];static void *listeners[2][2];static void *waiting[2];
@@ -149,7 +149,7 @@ static void test_anim_clock(void) {
             /* the owner: the sequence [su+8] names runtime ID 0x6f203 at +0x58; the registry (the test's) gives a turret */
             static __declspec(align(16)) unsigned char owner_seq[0x60],turret[16],module[16];
             const uint64_t owner_id=0x6f203;memcpy(owner_seq+0x58,&owner_id,8);
-            void *turret_vt=image+0x2b6e910u,*module_vt=image+0x2b40000u,*seqp=owner_seq;
+            void *turret_vt=X4P(0x2b6e910u),*module_vt=X4P(0x2b40000u),*seqp=owner_seq;
             memcpy(turret,&turret_vt,8);memcpy(module,&module_vt,8);memcpy(su+8,&seqp,8);
             test_animc_owner=turret;animc_owner_test=test_animc_owner_find;
             memcpy(su+0x38,&d,8);
@@ -160,7 +160,7 @@ static void test_anim_clock(void) {
             assert(held->owner_vt==0x2b6e910u && held->first_key==gun_key && held->type_count==2 && held->types[0]==0x86 && held->passed==0);
             test_local=0;assert(!animc_local_hold(su,seq_fn,NULL));test_local=1;          /* the simulation's own sample */
             /* every weapon class holds; another owner, an owner the registry does not know or no owner ID: passed */
-            for(unsigned i=0;i<ANIMC_WEAPONS;i++) {void *vt=image+animc_weapon_vt[i];memcpy(turret,&vt,8);assert(animc_local_hold(su,seq_fn,NULL)==2);}
+            for(unsigned i=0;i<ANIMC_WEAPONS;i++) {void *vt=X4P(animc_weapon_vt[i]);memcpy(turret,&vt,8);assert(animc_local_hold(su,seq_fn,NULL)==2);}
             memcpy(turret,&turret_vt,8);
             test_animc_owner=module;assert(!animc_local_hold(su,seq_fn,NULL) && held->passed==1 && held->owner_vt==0x2b40000u);
             test_animc_owner=NULL;assert(!animc_local_hold(su,seq_fn,NULL) && held->passed==2 && held->owner_vt==0);
@@ -235,7 +235,7 @@ static void test_anim_clock_image(const char *path) {
         IMAGE_SECTION_HEADER section;assert(fread(&section,1,sizeof(section),file)==sizeof(section));long next=ftell(file);
         if(section.SizeOfRawData) {
             assert(!fseek(file,section.PointerToRawData,SEEK_SET));
-            assert(fread(image+section.VirtualAddress,1,section.SizeOfRawData,file)==section.SizeOfRawData);
+            assert(fread((image+section.VirtualAddress),1,section.SizeOfRawData,file)==section.SizeOfRawData);
         }
         assert(!fseek(file,next,SEEK_SET));
     }
@@ -243,44 +243,44 @@ static void test_anim_clock_image(const char *path) {
     assert(animc_pins());
     /* The call the site's arguments belong to (call [rax+0x30], the unit's slot 6) and the end of the walk in xmm1:
      * movsd xmm1,[rdi+8] (the start) at 0x1165f35, each stage's end moved into xmm1 at 0x1165f77. */
-    assert(!memcmp(image+0x1165f96,"\xff\x50\x30\x84\xc0",5) && !memcmp(image+0x1165f8e,"\x48\x8b\x01",3));
-    assert(!memcmp(image+0x1165f35,"\xf2\x0f\x10\x4f\x08",5) && !memcmp(image+0x1165f77,"\x0f\x28\xc8",3));
+    assert(!memcmp(X4P(0x1165f96),"\xff\x50\x30\x84\xc0",5) && !memcmp(X4P(0x1165f8e),"\x48\x8b\x01",3));
+    assert(!memcmp(X4P(0x1165f35),"\xf2\x0f\x10\x4f\x08",5) && !memcmp(X4P(0x1165f77),"\x0f\x28\xc8",3));
     /* rdi is the sequence for the whole sample (mov rdi,rcx at 0x1165eef, the callee-saved push at 0x1165ee5), and its cached
      * sample is read and stored there: the time compared at 0x1165f03 (subsd [rcx+0x68]) and stored only above it (comisd
      * [rdi+0x68]; jbe; movsd [rdi+0x68] at 0x1165fa8/0x1165fc1). */
-    assert(!memcmp(image+0x1165eef,"\x48\x8b\xf9",3) && !memcmp(image+0x1165ee5,"\x57",1) && !memcmp(image+0x1165f03,"\xf2\x0f\x5c\x41\x68",5));
-    assert(!memcmp(image+0x1165fa8,"\x66\x0f\x2f\x77\x68\x76",6) && !memcmp(image+0x1165fc1,"\x66\x0f\x2f\x77\x68\x76",6));
+    assert(!memcmp(X4P(0x1165eef),"\x48\x8b\xf9",3) && !memcmp(X4P(0x1165ee5),"\x57",1) && !memcmp(X4P(0x1165f03),"\xf2\x0f\x5c\x41\x68",5));
+    assert(!memcmp(X4P(0x1165fa8),"\x66\x0f\x2f\x77\x68\x76",6) && !memcmp(X4P(0x1165fc1),"\x66\x0f\x2f\x77\x68\x76",6));
     /* The places that take the thread's time: slot 6 reads TLS+0x300 for the stage count (0x1169fe2), the set-state for the
      * new stage (0x116a243 with the reset, 0x116a269 without), and the queue starts it there when every stage is over (0x11659cd). */
-    assert(!memcmp(image+0x1169fda,"\xb8\x00\x03\x00\x00",5) && !memcmp(image+0x1169fe2,"\xf2\x0f\x10\x0c\x38",5));
-    assert(!memcmp(image+0x116a264,"\xb8\x00\x03\x00\x00",5) && !memcmp(image+0x116a269,"\xf2\x0f\x10\x14\x30",5));
-    assert(!memcmp(image+0x11659cd,"\xf2\x0f\x11\x53\x08",5));
+    assert(!memcmp(X4P(0x1169fda),"\xb8\x00\x03\x00\x00",5) && !memcmp(X4P(0x1169fe2),"\xf2\x0f\x10\x0c\x38",5));
+    assert(!memcmp(X4P(0x116a264),"\xb8\x00\x03\x00\x00",5) && !memcmp(X4P(0x116a269),"\xf2\x0f\x10\x14\x30",5));
+    assert(!memcmp(X4P(0x11659cd),"\xf2\x0f\x11\x53\x08",5));
     /* The SequenceControlUnit's slot 6 is 0x1169f40 (vtable 0x2c80090, relocated absolute address, preferred base 0x140000000). */
-    assert(*(uint64_t*)(image+0x2c80090+0x30)==0x140000000ull+0x1169f40u);
+    assert(*(uint64_t*)(X4P(0x2c80090)+0x30)==0x140000000ull+x4_rva(0x1169f40u));
     /* Rule 'events' holds a unit whose owner is a weapon: the five primary vtables are those classes' (RTTI: the complete
      * object locator before the vtable, its type descriptor at +12, the name at +16). */
     {   static const char *const names[ANIMC_WEAPONS]={".?AVWeapon@U@@",".?AVTurret@U@@",".?AVMissileTurret@U@@",".?AVMissileLauncher@U@@",".?AVBombLauncher@U@@"};
         for(unsigned i=0;i<ANIMC_WEAPONS;i++) {
-            const uint64_t col=*(uint64_t*)(image+animc_weapon_vt[i]-8)-0x140000000ull;
-            const uint32_t td=*(uint32_t*)(image+col+12);
-            assert(*(uint32_t*)(image+col)==1 && *(uint32_t*)(image+col+4)==0 && !strcmp((const char*)image+td+16,names[i]));
+            const uint64_t col=*(uint64_t*)(X4P(animc_weapon_vt[i])-8)-0x140000000ull;
+            const uint32_t td=*(uint32_t*)(X4P(col)+12);
+            assert(*(uint32_t*)(X4P(col))==1 && *(uint32_t*)(X4P(col)+4)==0 && !strcmp((const char*)X4P(td)+16,names[i]));
         }
     }
     /* The hold's test of a waiting listener's state: 0x1169a90 asks each listener's slot 0x11b0 and compares the state's first
      * word with the new state's (cmp [r12],rcx); slot 6 takes the next state from [unit+0x30]. */
-    assert(!memcmp(image+0x1169b0a,"\xff\x90\xb0\x11\x00\x00",6) && !memcmp(image+0x1169b13,"\x49\x39\x0c\x24",4));
-    assert(!memcmp(image+0x1169f56,"\x4c\x8b\x41\x30",4));
+    assert(!memcmp(X4P(0x1169b0a),"\xff\x90\xb0\x11\x00\x00",6) && !memcmp(X4P(0x1169b13),"\x49\x39\x0c\x24",4));
+    assert(!memcmp(X4P(0x1169f56),"\x4c\x8b\x41\x30",4));
     /* Rule 'events' reads the unit's definition as the constructor stores it (mov rdi,r9; mov [r14+0x38],rdi) and walks it
      * ({begin, end} of state pointers, 0x11692d2), and each state's transitions as Attach does: {begin, end} at +0x30/+0x38,
      * 0x90 bytes each, the triggers at +0x58/+0x60 (none: taken at once), the event types at +0x70/+0x78. */
-    assert(!memcmp(image+0x1169202,"\x49\x8b\xf9",3) && !memcmp(image+0x1169251,"\x49\x89\x7e\x38",4));
-    assert(!memcmp(image+0x11692d2,"\x4d\x8b\x46\x38\x49\x8b\x08\x49\x8b\x50\x08",11));
-    assert(!memcmp(image+0x116a089,"\x48\x8b\x46\x28\x48\x8b\x48\x38\x4c\x8b\x68\x30",12));
-    assert(!memcmp(image+0x116a0b2,"\x4d\x8d\x7d\x78\x49\x8b\x47\xe8\x49\x39\x47\xe0",12));
-    assert(!memcmp(image+0x116a0cf,"\x4d\x8b\x37\x49\x8b\x7f\xf8",7) && !memcmp(image+0x116a141,"\x49\x81\xc5\x90\x00\x00\x00",7));
-    image[ANIMC_SITE]^=1;assert(!animc_pins());image[ANIMC_SITE]^=1;
+    assert(!memcmp(X4P(0x1169202),"\x49\x8b\xf9",3) && !memcmp(X4P(0x1169251),"\x49\x89\x7e\x38",4));
+    assert(!memcmp(X4P(0x11692d2),"\x4d\x8b\x46\x38\x49\x8b\x08\x49\x8b\x50\x08",11));
+    assert(!memcmp(X4P(0x116a089),"\x48\x8b\x46\x28\x48\x8b\x48\x38\x4c\x8b\x68\x30",12));
+    assert(!memcmp(X4P(0x116a0b2),"\x4d\x8d\x7d\x78\x49\x8b\x47\xe8\x49\x39\x47\xe0",12));
+    assert(!memcmp(X4P(0x116a0cf),"\x4d\x8b\x37\x49\x8b\x7f\xf8",7) && !memcmp(X4P(0x116a141),"\x49\x81\xc5\x90\x00\x00\x00",7));
+    X4P(ANIMC_SITE)[0]^=1;assert(!animc_pins());X4P(ANIMC_SITE)[0]^=1;
     assert(ANIMC_BACK==0x1165f96u+3u);   /* the return address the stub pushes is the one X4's call [rax+0x30] pushes */
-    image[0x1169f40+0x20]^=1;assert(!animc_pins());image[0x1169f40+0x20]^=1;
+    X4P(0x1169f40+0x20)[0]^=1;assert(!animc_pins());X4P(0x1169f40+0x20)[0]^=1;
     assert(VirtualFree(image,0,MEM_RELEASE));image=prior;
     puts("animation clock native site, pins, the unit's slot 6 and the time reads verified");
 }

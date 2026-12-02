@@ -29,7 +29,7 @@ static int weapon_actor(void *object,unsigned actor) {
 static int weapon_register(void *object,uint64_t id,unsigned actor,unsigned slot) {
     void *vtable;uint64_t actual;
     if(!actor_is_ship(actor) || slot<1 || slot>WEAPON_SLOTS || !id ||
-       !read_local(object,&vtable,8) || (vtable!=image+weapon_vtables[0] && vtable!=image+weapon_vtables[1]) ||
+       !read_local(object,&vtable,8) || (vtable!=X4P(weapon_vtables[0]) && vtable!=X4P(weapon_vtables[1])) ||
        !read_local((unsigned char*)object+8,&actual,8) || actual!=id || !weapon_actor(object,actor)) return 0;
     weapon_sample *s=&weapon_samples[actor-1][slot-1];
     if(s->object) return s->object==object && s->id==id;
@@ -54,7 +54,7 @@ static void weapon_execute(weapon_fn original,weapon_sample *s,unsigned actor,un
 }
 static void weapon_move(void *self) {
     registry_observe_chain(self,REGISTRY_WEAPON);
-    weapon_fn original=(weapon_fn)(image+WEAPON_MOVE);weapon_sample *s=NULL;unsigned actor=0,slot=0;
+    weapon_fn original=(weapon_fn)(X4P(WEAPON_MOVE));weapon_sample *s=NULL;unsigned actor=0,slot=0;
     if(stats.active && boot_phase==3 && GetCurrentThreadId()==ui_thread) {
         for(unsigned i=0;i<ACTOR_CAPACITY && !s;i++) for(unsigned j=0;j<WEAPON_SLOTS;j++) {
             weapon_sample *candidate=&weapon_samples[i][j];
@@ -76,27 +76,27 @@ static void weapon_move(void *self) {
 }
 static int weapon_swap(unsigned index,void *expected,void *value) {
     unsigned entry=weapon_entries[index];
-    DWORD old,ignored;if(!VirtualProtect(image+entry,8,PAGE_READWRITE,&old)) return 0;
-    void *actual=InterlockedCompareExchangePointer((void*volatile*)(image+entry),value,expected);
-    VirtualProtect(image+entry,8,old,&ignored);return actual==expected;
+    DWORD old,ignored;if(!VirtualProtect(X4P(entry),8,PAGE_READWRITE,&old)) return 0;
+    void *actual=InterlockedCompareExchangePointer((void*volatile*)(X4P(entry)),value,expected);
+    VirtualProtect(X4P(entry),8,old,&ignored);return actual==expected;
 }
 static int weapon_owned(void) {
-    for(unsigned i=0;i<2;i++) if((weapon_installed&(1<<i)) && *(void**)(image+weapon_entries[i])!=(void*)weapon_move) return 0;
+    for(unsigned i=0;i<2;i++) if((weapon_installed&(1<<i)) && *(void**)(X4P(weapon_entries[i]))!=(void*)weapon_move) return 0;
     return 1;
 }
 static void weapon_restore(void) {
     if(!weapon_installed) return;
     for(unsigned i=0;i<2;i++) if(weapon_installed&(1<<i)) {
-        if(weapon_swap(i,(void*)weapon_move,image+WEAPON_MOVE)) weapon_installed&=~(1<<i);
+        if(weapon_swap(i,(void*)weapon_move,X4P(WEAPON_MOVE))) weapon_installed&=~(1<<i);
     }
     weapon_restored=weapon_installed==0;
 }
 static int weapon_install(int seed) {
     if(!boot_mode || GetModuleHandleW(L"x4lan_fixedtick_64.dll") || GetModuleHandleW(L"x4mp_combat.dll") ||
-       !hash_ok(image+WEAPON_MOVE,32,"2f3c1a7982a384fd4036b3bbd5051f9bee25ce0946e9211136c7ddbfb1217993")) return 0;
-    for(unsigned i=0;i<2;i++) if(*(void**)(image+weapon_entries[i])!=image+WEAPON_MOVE) return 0;
+       !hash_ok(X4P(WEAPON_MOVE),32,"2f3c1a7982a384fd4036b3bbd5051f9bee25ce0946e9211136c7ddbfb1217993")) return 0;
+    for(unsigned i=0;i<2;i++) if(*(void**)(X4P(weapon_entries[i]))!=X4P(WEAPON_MOVE)) return 0;
     for(unsigned i=0;i<2;i++) {
-        if(!weapon_swap(i,image+WEAPON_MOVE,(void*)weapon_move)) {weapon_restore();return 0;}
+        if(!weapon_swap(i,X4P(WEAPON_MOVE),(void*)weapon_move)) {weapon_restore();return 0;}
         weapon_installed|=1<<i;
     }
     weapon_seeded=seed;return 1;

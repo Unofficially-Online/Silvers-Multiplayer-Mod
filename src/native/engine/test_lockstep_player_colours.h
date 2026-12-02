@@ -154,17 +154,17 @@ static void test_player_colours_native_image(const char *path) {
     assert(pcol_pins());
     const unsigned flips[]={PCOL_REL4+1,PCOL_REL4+0x60,PCOL_ELAPSED+2,PCOL_ELAPSED+0x30,PCOL_MAP+1,PCOL_MAP_RELATIONS+0x10,PCOL_MAP_RELATIONS+0xf0,
                             PCOL_ELAPSED_REG+4,PCOL_ELAPSED_NAME_REG+4};
-    for(unsigned i=0;i<sizeof(flips)/sizeof(flips[0]);i++) {image[flips[i]]^=1;assert(!pcol_pins());image[flips[i]]^=1;}
+    for(unsigned i=0;i<sizeof(flips)/sizeof(flips[0]);i++) {X4P(flips[i])[0]^=1;assert(!pcol_pins());X4P(flips[i])[0]^=1;}
     assert(pcol_pins());
     /* the answer's layout: status -1 at +0, value and LED zero at +4 (a qword), the boost flag at +0xc, the faction at +0x10 */
-    {static const unsigned char fill[]={0x4c,0x89,0x71,0x04,0x48,0xc7,0xc7,0xff,0xff,0xff,0xff,0x89,0x39};assert(!memcmp(image+0xb06656u,fill,sizeof(fill)));
-     static const unsigned char flag[]={0x44,0x88,0x71,0x0c};assert(!memcmp(image+0xb06666u,flag,4));
-     static const unsigned char faction[]={0x48,0x89,0x41,0x10};assert(!memcmp(image+0xb0666du,faction,4));}
+    {static const unsigned char fill[]={0x4c,0x89,0x71,0x04,0x48,0xc7,0xc7,0xff,0xff,0xff,0xff,0x89,0x39};assert(!memcmp(X4P(0xb06656u),fill,sizeof(fill)));
+     static const unsigned char flag[]={0x44,0x88,0x71,0x0c};assert(!memcmp(X4P(0xb06666u),flag,4));
+     static const unsigned char faction[]={0x48,0x89,0x41,0x10};assert(!memcmp(X4P(0xb0666du),faction,4));}
     /* the map colour writes its answer through rdx (r14) as 8 bytes: one of the palette's relation entries (r9 = rdi) */
-    {static const unsigned char store[]={0x49,0x89,0x06};assert(!memcmp(image+0xdb69dbu,store,3));
-     static const unsigned char hostile[]={0x48,0x8b,0x47,0x40};assert(!memcmp(image+0xdb69c6u,hostile,4));
-     static const unsigned char player_here[]={0x48,0x8b,0x47,0x78};assert(!memcmp(image+0xdb6915u,player_here,4));
-     static const unsigned char visitor_here[]={0x48,0x8b,0x87,0x88,0x00,0x00,0x00};assert(!memcmp(image+0xdb694du,visitor_here,7));}
+    {static const unsigned char store[]={0x49,0x89,0x06};assert(!memcmp(X4P(0xdb69dbu),store,3));
+     static const unsigned char hostile[]={0x48,0x8b,0x47,0x40};assert(!memcmp(X4P(0xdb69c6u),hostile,4));
+     static const unsigned char player_here[]={0x48,0x8b,0x47,0x78};assert(!memcmp(X4P(0xdb6915u),player_here,4));
+     static const unsigned char visitor_here[]={0x48,0x8b,0x87,0x88,0x00,0x00,0x00};assert(!memcmp(X4P(0xdb694du),visitor_here,7));}
     /* the page */
     assert(PCOL_REL4_TRAMPOLINE>=PCOL_REL4_STUB+14 && PCOL_ELAPSED_STUB>=PCOL_REL4_TRAMPOLINE+PCOL_REL4_HEAD+14 &&
            PCOL_ELAPSED_TRAMPOLINE>=PCOL_ELAPSED_STUB+14 && PCOL_MAP_STUB>=PCOL_ELAPSED_TRAMPOLINE+PCOL_ELAPSED_HEAD+14 &&
@@ -178,18 +178,18 @@ static void test_player_colours_native_image(const char *path) {
                    trampolines[3]={PCOL_REL4_TRAMPOLINE,PCOL_ELAPSED_TRAMPOLINE,PCOL_MAP_TRAMPOLINE},heads[3]={PCOL_REL4_HEAD,PCOL_ELAPSED_HEAD,PCOL_MAP_HEAD};
     const unsigned char *bytes[3]={pcol_rel4_head,pcol_elapsed_head,pcol_map_head};
     for(unsigned i=0;i<3;i++) {
-        int32_t rel;memcpy(&rel,image+rvas[i]+1,4);
-        assert(image[rvas[i]]==0xe9 && image+rvas[i]+5+rel==pcol_page+stubs[i]);
+        int32_t rel;memcpy(&rel,X4P(rvas[i])+1,4);
+        assert(X4P(rvas[i])[0]==0xe9 && X4P(rvas[i])+5+rel==pcol_page+stubs[i]);
         assert(!memcmp(pcol_page+trampolines[i],bytes[i],heads[i]) && pcol_page[trampolines[i]+heads[i]]==0xff && pcol_page[trampolines[i]+heads[i]+1]==0x25);
-        void *back;memcpy(&back,pcol_page+trampolines[i]+heads[i]+6,8);assert(back==image+rvas[i]+heads[i]);
+        void *back;memcpy(&back,pcol_page+trampolines[i]+heads[i]+6,8);assert(back==X4P(rvas[i])+heads[i]);
     }
     /* the other modules' pins see X4's bytes (escort present's over the same map colour); this module reads its own raw */
     assert(esc_pins() && !pcol_pins() && pcol_arm());
-    {unsigned char copy[16];memcpy(copy,image+PCOL_MAP,16);assert(copy[0]==0xe9);pcol_unpatch_copy(image+PCOL_MAP,copy,16);assert(!memcmp(copy,pcol_map_head,5));}
+    {unsigned char copy[16];memcpy(copy,X4P(PCOL_MAP),16);assert(copy[0]==0xe9);pcol_unpatch_copy(X4P(PCOL_MAP),copy,16);assert(!memcmp(copy,pcol_map_head,5));}
     pcol_restore();
     assert(!pcol_armed && !pcol_rel4_installed && !pcol_elapsed_installed && !pcol_map_installed);
-    for(unsigned i=0;i<3;i++) assert(!memcmp(image+rvas[i],bytes[i],heads[i]));
-    assert(pcol_pins() && !pcol_overlaps(image+PCOL_MAP,16));
+    for(unsigned i=0;i<3;i++) assert(!memcmp(X4P(rvas[i]),bytes[i],heads[i]));
+    assert(pcol_pins() && !pcol_overlaps(X4P(PCOL_MAP),16));
     memset(&pcol_lua,0,sizeof(pcol_lua));pcol_chunk_size=0;
     VirtualFree(pcol_page,0,MEM_RELEASE);VirtualFree(image,0,MEM_RELEASE);image=prior;pnat_base=prior_base;pcol_page=prior_page;
     printf("player colours: the pinned entries of this build, armed and restored on the image, the other pins unaffected; tests PASS\n");

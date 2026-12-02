@@ -49,7 +49,7 @@ MDP_WRAP(11)
 static const mdp_fn mdp_wrappers[MDP_ACTIONS]={mdp_wrap_0,mdp_wrap_1,mdp_wrap_2,mdp_wrap_3,mdp_wrap_4,mdp_wrap_5,mdp_wrap_6,mdp_wrap_7,
     mdp_wrap_8,mdp_wrap_9,mdp_wrap_10,mdp_wrap_11};
 static int mdp_slot_swap(unsigned i,void *expected,void *value) {
-    void **slot=(void **)(image+mdp_actions[i].vtable+MDP_SLOT);DWORD old,ignored;
+    void **slot=(void **)(X4P(mdp_actions[i].vtable)+MDP_SLOT);DWORD old,ignored;
     if(!VirtualProtect(slot,8,PAGE_READWRITE,&old)) return 0;
     void *actual=InterlockedCompareExchangePointer((PVOID volatile*)slot,value,expected);
     VirtualProtect(slot,8,old,&ignored);return actual==expected;
@@ -70,10 +70,10 @@ static int mdp_arm(void) {
     if(stats.issued || GetCurrentThreadId()!=ui_thread) {mdp_why="late_or_thread";return 0;}
     for(unsigned i=0;i<MDP_ACTIONS;i++) {
         void *now=NULL;
-        if(!read_local(image+mdp_actions[i].vtable+MDP_SLOT,&now,8) || now!=(void*)(image+mdp_actions[i].execute)) {mdp_why=mdp_actions[i].name;return 0;}
+        if(!read_local(X4P(mdp_actions[i].vtable)+MDP_SLOT,&now,8) || now!=(void*)(X4P(mdp_actions[i].execute))) {mdp_why=mdp_actions[i].name;return 0;}
     }
     for(unsigned i=0;i<MDP_ACTIONS;i++) {
-        mdp_original[i]=(mdp_fn)(image+mdp_actions[i].execute);
+        mdp_original[i]=(mdp_fn)(X4P(mdp_actions[i].execute));
         if(!mdp_slot_swap(i,(void*)mdp_original[i],(void*)mdp_wrappers[i])) {mdp_uninstall();mdp_why="swap";return 0;}
         mdp_installed[i]=1;
     }
@@ -114,10 +114,10 @@ static const unsigned char mdm_stock[5]={0xe8,0x96,0x2c,0xbf,0xff};     /* call 
 static const unsigned char mdm_patched[5]={0x31,0xc0,0x90,0x90,0x90};   /* xor eax,eax; nop x3 */
 static int mdm_armed;
 static const char *mdm_why="-";
-static int mdm_pin_image(void) {return hash_ok(image+MDM_PIN,64,MDM_PIN_SHA);}
+static int mdm_pin_image(void) {return hash_ok(X4P(MDM_PIN),64,MDM_PIN_SHA);}
 static int (*mdm_pin)(void)=mdm_pin_image;   /* tests replace it */
 static int mdm_write(const unsigned char *expected,const unsigned char *value) {
-    unsigned char *at=image+MDM_SITE;DWORD old,ignored;
+    unsigned char *at=X4P(MDM_SITE);DWORD old,ignored;
     if(memcmp(at,expected,5) || !VirtualProtect(at,5,PAGE_EXECUTE_READWRITE,&old)) return 0;
     memcpy(at,value,5);VirtualProtect(at,5,old,&ignored);FlushInstructionCache(GetCurrentProcess(),at,5);return 1;
 }
@@ -136,6 +136,6 @@ static void mdm_restore(void) {
 }
 static int mdm_status(char *out,size_t capacity) {
     /* Before the gate's start there is no image to read the site from (a status asked then crashed two clients, 11 Nov). */
-    int n=snprintf(out,capacity,"armed=%d site=%02x%02x why=%s",mdm_armed,image?image[MDM_SITE]:0u,image?image[MDM_SITE+1]:0u,mdm_why);
+    int n=snprintf(out,capacity,"armed=%d site=%02x%02x why=%s",mdm_armed,image?X4P(MDM_SITE)[0]:0u,image?X4P(MDM_SITE+1)[0]:0u,mdm_why);
     return n>0 && (size_t)n<capacity?n:0;
 }

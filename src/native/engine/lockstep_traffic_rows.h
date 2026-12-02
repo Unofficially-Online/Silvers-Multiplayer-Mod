@@ -130,7 +130,7 @@ static tq_arrive_fn tq_arrive_native; /* tests only */
 static volatile LONG64 tq_arrive_count;
 static void tq_arrive(void *ship,float *out,double time,void *space,unsigned char flag) {
     InterlockedIncrement64(&rc_stub_calls[TQ_ARRIVE_CALL]);
-    (tq_arrive_native?tq_arrive_native:(tq_arrive_fn)(void *)(image+rc_calls[TQ_ARRIVE_CALL].target))(ship,out,time,space,flag);
+    (tq_arrive_native?tq_arrive_native:(tq_arrive_fn)(void *)(X4P(rc_calls[TQ_ARRIVE_CALL].target)))(ship,out,time,space,flag);
     if(!rc_pick_rows_ticks || !ship || !out) return;
     const float *place=out-16;const float at=(float)time;
     const float delta[3]={place[0]-out[0],place[1]-out[1],place[2]-out[2]};uint32_t ab[3];
@@ -142,16 +142,16 @@ static void tq_arrive(void *ship,float *out,double time,void *space,unsigned cha
 static void tq_sim(void *network,void *zone) {
     InterlockedIncrement64(&rc_stub_calls[TQ_SIM_CALL]);
     tq_note(network,0x10du,&tq_outside_count); /* growth since the last count, before Zone::Move's own queue: outside */
-    (tq_sim_native?tq_sim_native:(tq_sim_fn)(void *)(image+rc_calls[TQ_SIM_CALL].target))(network,zone);
+    (tq_sim_native?tq_sim_native:(tq_sim_fn)(void *)(X4P(rc_calls[TQ_SIM_CALL].target)))(network,zone);
     tq_note(network,0x10cu,&tq_sim_count);
 }
 /* The camera 0x82f1e0 compares a view's +0x90 with: its two loads (cutscene manager +0xb0, else universe +0x3d0), as installed. */
 static void *tp_camera(void) {
     const int routed=rc_page && (rc_installed_groups&(1u<<RC_TRAFFIC_VIEWS));
-    unsigned char *manager=routed?rc_page+RC_MANAGER:*(unsigned char *volatile *)(image+RC_CUTSCENE),*universe;void *camera=NULL;
+    unsigned char *manager=routed?rc_page+RC_MANAGER:*(unsigned char *volatile *)(X4P(RC_CUTSCENE)),*universe;void *camera=NULL;
     if(manager) read_local(manager+0xb0,&camera,8);
     if(!camera) {
-        universe=routed?rc_page+RC_SHADOW:*(unsigned char *volatile *)(image+RC_UNIVERSE);
+        universe=routed?rc_page+RC_SHADOW:*(unsigned char *volatile *)(X4P(RC_UNIVERSE));
         if(universe) read_local(universe+0x3d0,&camera,8);
     }
     return camera;
@@ -194,7 +194,7 @@ static void tp_pass(void *network,void *zone) {
         unsigned char *objects[128];double times[128];unsigned n=0;
         if(tp_mode==TP_OBSERVE) {n=tq_objects(network,objects,128);for(unsigned k=0;k<n;k++) read_local(objects[k]+0xe8,&times[k],8);}
         tp_thread=GetCurrentThreadId();if(tp_mode==TP_OBSERVE) tp_hook_thread=tp_thread;
-        (tp_traffic_native?tp_traffic_native:(tp_traffic_fn)(void *)(image+TP_TRAFFIC))(network,zone,view);
+        (tp_traffic_native?tp_traffic_native:(tp_traffic_fn)(void *)(X4P(TP_TRAFFIC)))(network,zone,view);
         tp_thread=tp_hook_thread=0;InterlockedIncrement64(&tp_calls);
         for(unsigned k=0;k<n;k++) memcpy(objects[k]+0xe8,&times[k],8);
     }
@@ -254,7 +254,7 @@ static tp_switch_on_fn tp_switch_on_native;   /* tests only */
 static unsigned tp_switch_wait_ms=0u;   /* one try: the octrees are there at the restart (lockstep_nav_octree.h noct_join_native) */
 static volatile LONG64 tp_active_built,tp_active_unbuilt,tp_active_tries,tp_active_wait_ms;
 static int tp_switch_on_now(unsigned char *object) {
-    const tp_switch_on_fn on=tp_switch_on_native?tp_switch_on_native:(tp_switch_on_fn)(void *)(image+TP_SWITCH_ON);
+    const tp_switch_on_fn on=tp_switch_on_native?tp_switch_on_native:(tp_switch_on_fn)(void *)(X4P(TP_SWITCH_ON));
     const ULONGLONG start=GetTickCount64();unsigned char now=0;
     for(;;) {
         on(object);InterlockedIncrement64(&tp_active_tries);
@@ -360,10 +360,10 @@ static char tq_check(void *network,void *zone) {
         InterlockedIncrement64(&tp_quiet_checks);
         unsigned char *objects[128];const unsigned n=tq_objects(network,objects,128);int any=0;
         for(unsigned i=0;i<n && !any;i++) {unsigned char on=0;any=read_local(objects[i]+0x1d0,&on,1) && on;}
-        if(any) {(tp_network_off_native?tp_network_off_native:(tp_network_off_fn)(void *)(image+TP_NETWORK_OFF))(network);InterlockedIncrement64(&tp_quiet_offs);}
+        if(any) {(tp_network_off_native?tp_network_off_native:(tp_network_off_fn)(void *)(X4P(TP_NETWORK_OFF)))(network);InterlockedIncrement64(&tp_quiet_offs);}
         return 0;
     }
-    const char ready=(tq_check_native?tq_check_native:(tq_check_fn)(void *)(image+rc_calls[TQ_CHECK_CALL].target))(network);
+    const char ready=(tq_check_native?tq_check_native:(tq_check_fn)(void *)(X4P(rc_calls[TQ_CHECK_CALL].target)))(network);
     if(watched) {InterlockedIncrement64(&tp_watch_checks);if(ready) InterlockedIncrement64(&tp_watch_ready);tp_watch_note(3,(uint8_t)ready);}
     if(ready && (rc_installed_groups&(1u<<RC_TRAFFIC_PASS))) tp_pass(network,zone);
     return ready;
@@ -375,7 +375,7 @@ static void **tq_late(void *tree,void **out,void *record) {
     uint64_t id=0;if(record) read_local(record,&id,8);
     rc_pick_note_ab(0x10bu,tree?(unsigned char *)tree-0x290:NULL,RC_OBJ_R12_TRAFFIC,0,(uint32_t)id,ours?2:0,0);
     if(ours && tp_mode==TP_OBSERVE) {*out=tree;return out;}
-    return (tq_late_native?tq_late_native:(tq_late_fn)(void *)(image+rc_calls[TQ_LATE_CALL].target))(tree,out,record);
+    return (tq_late_native?tq_late_native:(tq_late_fn)(void *)(X4P(rc_calls[TQ_LATE_CALL].target)))(tree,out,record);
 }
 /* The jump at 0x8abf2d: the member's slot 9 as natively; a row when a tracked member not yet queued (entry == header) is queued. */
 static char tq_tracked(void *member,void *entry,void *header) {
@@ -391,11 +391,11 @@ static unsigned tq_early_stub_bytes(unsigned char *p) {
     static const unsigned char head[]={0x48,0x89,0xda, 0x4d,0x89,0xf0, 0x48,0xb8};
     static const unsigned char mid[]={0xff,0xd0, 0x84,0xc0, 0x74,0x0e, 0xff,0x25,0,0,0,0};
     static const unsigned char jump[]={0xff,0x25,0,0,0,0};
-    void *fn=(void *)tq_tracked,*yes=image+TQ_EARLY_TRACKED,*no=image+TQ_EARLY_UNTRACKED;unsigned n=0;
+    void *fn=(void *)tq_tracked,*yes=X4P(TQ_EARLY_TRACKED),*no=X4P(TQ_EARLY_UNTRACKED);unsigned n=0;
     memcpy(p+n,head,sizeof(head));n+=sizeof(head);memcpy(p+n,&fn,8);n+=8;memcpy(p+n,mid,sizeof(mid));n+=sizeof(mid);
     memcpy(p+n,&yes,8);n+=8;memcpy(p+n,jump,sizeof(jump));n+=sizeof(jump);memcpy(p+n,&no,8);n+=8;return n;
 }
-static void *tp_target(unsigned call) {return image+rc_calls[call].target;}
+static void *tp_target(unsigned call) {return X4P(rc_calls[call].target);}
 /* What a switch-on built (policy rows, diagnostic, in 'view'; written by rc_activate for an object that went from off to on):
  * site 113 the thread's RNG word (TLS+0x318) when the native switch-on returns, a= its low half, b= its high half;
  * site 117 a= the number of lanes (+0x230..+0x238, pointers), b= the number of member entries (+0x268..+0x270, 0x28 bytes
@@ -480,7 +480,7 @@ static unsigned tp_hook_stub_bytes(unsigned char *p) {
     static const unsigned char head[]={0x41,0x0f,0x28,0xd4, 0x48,0x8b,0xd6, 0x49,0xbb};
     static const unsigned char mid[]={0x45,0x8b,0x1b, 0x65,0x44,0x3b,0x1c,0x25,0x48,0,0,0, 0x74,0x0e, 0xff,0x25,0,0,0,0};
     static const unsigned char jump[]={0xff,0x25,0,0,0,0};
-    void *flag=(void *)&tp_hook_thread,*call=image+TP_HOOK_CALL,*after=image+TP_HOOK_AFTER;unsigned n=0;
+    void *flag=(void *)&tp_hook_thread,*call=X4P(TP_HOOK_CALL),*after=X4P(TP_HOOK_AFTER);unsigned n=0;
     memcpy(p+n,head,sizeof(head));n+=sizeof(head);memcpy(p+n,&flag,8);n+=8;memcpy(p+n,mid,sizeof(mid));n+=sizeof(mid);
     memcpy(p+n,&call,8);n+=8;memcpy(p+n,jump,sizeof(jump));n+=sizeof(jump);memcpy(p+n,&after,8);n+=8;return n;
 }

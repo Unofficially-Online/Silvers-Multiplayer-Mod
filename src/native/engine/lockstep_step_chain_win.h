@@ -160,32 +160,32 @@ typedef float (*stc_asin_fn)(float);
 typedef void (*stc_builder_fn)(void *,float,float,float);
 static void stc_approach(unsigned site,unsigned slot,float *angle,float target,float rate,float dt,float period) {
     const float in=*angle;
-    ((stc_approach_fn)(void*)(image+STC_HELPER))(angle,target,rate,dt,period);
+    ((stc_approach_fn)(void*)(X4P(STC_HELPER)))(angle,target,rate,dt,period);
     st_chain_call(site,slot,in,target,rate,dt,period,*angle);
 }
 static void stc_yaw(float *a,float t,float r,float dt,float p) {stc_approach(1,0,a,t,r,dt,p);}
 static void stc_pitch(float *a,float t,float r,float dt,float p) {stc_approach(3,1,a,t,r,dt,p);}
 static void stc_roll(float *a,float t,float r,float dt,float p) {stc_approach(4,2,a,t,r,dt,p);}
-static float stc_asin_cur(float x) {const float y=((stc_asin_fn)(void*)(image+STC_ASINF))(x);st_chain_call(0,3,x,0.0f,0.0f,0.0f,0.0f,y);return y;}
-static float stc_asin_target(float x) {const float y=((stc_asin_fn)(void*)(image+STC_ASINF))(x);st_chain_call(2,4,x,0.0f,0.0f,0.0f,0.0f,y);return y;}
+static float stc_asin_cur(float x) {const float y=((stc_asin_fn)(void*)(X4P(STC_ASINF)))(x);st_chain_call(0,3,x,0.0f,0.0f,0.0f,0.0f,y);return y;}
+static float stc_asin_target(float x) {const float y=((stc_asin_fn)(void*)(X4P(STC_ASINF)))(x);st_chain_call(2,4,x,0.0f,0.0f,0.0f,0.0f,y);return y;}
 static void stc_builder(void *bank,float yaw,float pitch,float roll) {
-    ((stc_builder_fn)(void*)(image+STC_BUILDER))(bank,yaw,pitch,roll);
+    ((stc_builder_fn)(void*)(X4P(STC_BUILDER)))(bank,yaw,pitch,roll);
     st_chain_builder(5,(const unsigned char*)bank+0x10,yaw,pitch,roll,NULL,NULL);
 }
-static uint64_t stc_fm_agent(void *f,void *out,uint64_t index,double time) {return st_fm_call(6,0,image+STC_FM,f,out,index,time);}
-static uint64_t stc_fm_other(void *f,void *out,uint64_t index,double time) {return st_fm_call(7,1,image+STC_FM,f,out,index,time);}
+static uint64_t stc_fm_agent(void *f,void *out,uint64_t index,double time) {return st_fm_call(6,0,X4P(STC_FM),f,out,index,time);}
+static uint64_t stc_fm_other(void *f,void *out,uint64_t index,double time) {return st_fm_call(7,1,X4P(STC_FM),f,out,index,time);}
 /* FR18: the converter with the agent in rcx (from the stub), the original called with the same six arguments. */
 typedef uint64_t (*stc_pt_fn)(void *,void *,void *,void *,void *,void *);
 typedef uint64_t (*stc_pt_math_fn)(void *,void *,void *,void *,uint64_t);
 static uint64_t stc_pt(void *agent,void *out,void *point,void *frame,void *a5,void *a6) {
     st_pt_ctx c;const int on=st_pt_begin(&c,8,0,agent,point,frame,a5,a6);
-    const uint64_t result=((stc_pt_fn)(void*)(image+STC_PT))(agent,out,point,frame,a5,a6);
+    const uint64_t result=((stc_pt_fn)(void*)(X4P(STC_PT)))(agent,out,point,frame,a5,a6);
     if(on) st_pt_end(&c,out,(uint32_t)(result&0xff));
     return result;
 }
 static uint64_t stc_pt_conv(void *out,void *velocity,void *ref,void *frame,uint64_t flag) {
     uint32_t *e;st_pt_conversion_begin(9,out,ref,frame,&e);
-    const uint64_t result=((stc_pt_math_fn)(void*)(image+STC_PT_MATH))(out,velocity,ref,frame,flag);
+    const uint64_t result=((stc_pt_math_fn)(void*)(X4P(STC_PT_MATH)))(out,velocity,ref,frame,flag);
     st_pt_conversion_end(e,out);
     return result;
 }
@@ -193,7 +193,7 @@ static uint64_t stc_pt_conv(void *out,void *velocity,void *ref,void *frame,uint6
 typedef void *(*stc_convert_fn)(void *,void *,void *);
 static void *stc_pt_frame(unsigned site,unsigned which,void *out,void *point,void *frame,void *agent) {
     st_pt_ctx c;const int on=st_pt_begin(&c,site,which,agent,point,frame,NULL,NULL);
-    void *result=((stc_convert_fn)(void*)(image+STC_PT_CONVERT))(out,point,frame);
+    void *result=((stc_convert_fn)(void*)(X4P(STC_PT_CONVERT)))(out,point,frame);
     if(on) st_pt_end(&c,out,1);
     return result;
 }
@@ -206,11 +206,11 @@ static void stc_stack(uint32_t *e) {
     void *frames[ST_PS_FRAMES];const unsigned n=unwind_capture(0,ST_PS_FRAMES,frames,NULL);e[7]=n;
     for(unsigned i=0;i<ST_PS_FRAMES;i++) {
         const uintptr_t f=i<n?(uintptr_t)frames[i]:0;
-        e[8+i]=i>=n?0xffffffffu:f>=(uintptr_t)image && f-(uintptr_t)image<0x6fa9000u?(uint32_t)(f-(uintptr_t)image):0xfffffffeu;
+        e[8+i]=i>=n?0xffffffffu:f>=(uintptr_t)image && X4R(f)<0x6fa9000u?(uint32_t)(X4R(f)):0xfffffffeu;
     }
 }
 /* FR21: the banking, and the wingmen's point calls (the original once, same arguments and result). */
-static float stc_hw_bank(void *hw,float t) {return st_hw_banking_call(STC_HW_SITE,image+STC_HW_BANK,hw,t);}
+static float stc_hw_bank(void *hw,float t) {return st_hw_banking_call(STC_HW_SITE,X4P(STC_HW_BANK),hw,t);}
 typedef uint64_t (*stc_any_fn)(void *,void *,void *,void *,void *,void *);
 /* The agent of site which's call (1 pc_add: rcx; 2 pc_add2: rdx; 3 pc_vec: rcx = the agent's current points vector
  * +0x6a8; 4..10 pc_clr: rcx) and the point it adds (pc_add, pc_vec: rdx, 0x90 bytes; pc_add2: r8, 0x40), or NULL. */
@@ -225,7 +225,7 @@ static const unsigned char *stc_pc_agent(unsigned which,void *a1,void *a2,void *
 }
 static uint64_t stc_point(unsigned site,unsigned which,void *a1,void *a2,void *a3,void *a4,void *a5,void *a6) {
     InterlockedIncrement64(&st_chain_hits[site]);
-    const stc_any_fn native=(stc_any_fn)(void*)(image+stc_sites[site].target);
+    const stc_any_fn native=(stc_any_fn)(void*)(X4P(stc_sites[site].target));
     const uint64_t tick=stats.issued;uint64_t key=0;int w=-1;const unsigned char *agent=NULL,*point=NULL;unsigned point_size=0;
     if(stats.active && boot_phase==3 && tick>=st_from && tick<=st_ticks) {
         agent=stc_pc_agent(which,a1,a2,a3,&point,&point_size);
@@ -257,14 +257,14 @@ STC_PC(16,1) STC_PC(17,2) STC_PC(18,3) STC_PC(19,4) STC_PC(20,5) STC_PC(21,6) ST
 typedef void *(*stc_copy_fn)(void *,const void *);
 static void *stc_oc_q(void *order_point,const void *point,uint64_t ship,uint64_t issuer) {
     InterlockedIncrement64(&st_chain_hits[STC_OC_Q_SITE]);
-    void *r=((stc_copy_fn)(void*)(image+stc_sites[STC_OC_Q_SITE].target))(order_point,point);
+    void *r=((stc_copy_fn)(void*)(X4P(stc_sites[STC_OC_Q_SITE].target)))(order_point,point);
     uint64_t key;const int w=st_oc_watched(ship,&key);
     if(w>=0) {uint32_t st[40];stc_stack(st);st_oc_note(w,key,0,(const unsigned char*)order_point,issuer,NULL,NULL,st+7,0);}
     return r;
 }
 static void *stc_oc_fm(void *order_point,const void *tmpl,uint64_t ship,const unsigned char *frame) {
     InterlockedIncrement64(&st_chain_hits[STC_OC_FM_SITE]);
-    void *r=((stc_copy_fn)(void*)(image+stc_sites[STC_OC_FM_SITE].target))(order_point,tmpl);
+    void *r=((stc_copy_fn)(void*)(X4P(stc_sites[STC_OC_FM_SITE].target)))(order_point,tmpl);
     uint64_t key;const int w=st_oc_watched(ship,&key);
     if(w>=0) {
         uint32_t st[40];stc_stack(st);const unsigned char *leader=NULL;
@@ -278,7 +278,7 @@ typedef uint64_t (*stc_setvar_fn)(void *,void *,void *,void *);
 static uint64_t stc_sp_set(unsigned site,unsigned which,void *var,void *ctx,void *name,void *value) {
     InterlockedIncrement64(&st_chain_hits[site]);
     st_sp_value(which,(const unsigned char*)ctx,(const unsigned char*)value);
-    return ((stc_setvar_fn)(void*)(image+stc_sites[site].target))(var,ctx,name,value);
+    return ((stc_setvar_fn)(void*)(X4P(stc_sites[site].target)))(var,ctx,name,value);
 }
 static uint64_t stc_sp_cv(void *a,void *b,void *c,void *d) {return stc_sp_set(STC_SP_CV_SITE,0,a,b,c,d);}
 static uint64_t stc_sp_gv(void *a,void *b,void *c,void *d) {return stc_sp_set(STC_SP_GV_SITE,1,a,b,c,d);}
@@ -287,7 +287,7 @@ static void stc_sp_tr(void *self,void *mat,double time,void *anc,uint64_t flag) 
     InterlockedIncrement64(&st_chain_hits[STC_SP_TR_SITE]);
     unsigned which;const unsigned char *ctx=st_sp_gate_open(&st_sp_gate_tr,stc_sp_tr_ret,1,&which);
     st_sp_tr_ctx c;const int on=ctx?st_sp_tr_begin(&c,ctx,self,mat,anc,time,(uint32_t)(flag&0xff)):0;
-    ((stc_tr_fn)(void*)(image+stc_sites[STC_SP_TR_SITE].target))(self,mat,time,anc,flag);
+    ((stc_tr_fn)(void*)(X4P(stc_sites[STC_SP_TR_SITE].target)))(self,mat,time,anc,flag);
     if(on) st_sp_tr_end(&c,mat,self);
 }
 typedef uint64_t (*stc_solver_fn)(void *,float *,float,float *,float,uint64_t,uint64_t,float *,float);
@@ -307,7 +307,7 @@ static uint64_t stc_sp_solver(void *boxes,float *p,float radius,float *dir,float
 typedef uint64_t (*stc_ps_fn)(void *,void *,void *,void *);
 static uint64_t stc_pathset(void *agent,void *desc,void *a3,void *a4) {
     InterlockedIncrement64(&st_chain_hits[STC_PS_SITE]);
-    const stc_ps_fn native=(stc_ps_fn)(void*)(image+STC_PS);
+    const stc_ps_fn native=(stc_ps_fn)(void*)(X4P(STC_PS));
     const uint64_t tick=stats.issued;uint64_t key=0;int w=-1;
     if(!stats.active || boot_phase!=3 || tick<st_from || tick>st_ticks || (w=st_agent_watched(agent,&key))<0) return native(agent,desc,a3,a4);
     uint32_t e[ST_PS_WORDS];memset(e,0,sizeof(e));
@@ -354,7 +354,7 @@ static void *stc_hook(unsigned i) {
     case 28: return (void*)stc_sp_cv;
     case 29: return (void*)stc_sp_gv;
     case 30: return (void*)stc_sp_tr;
-    default: return (void*)(image+stc_sites[i].target); /* FR25's gates go on to the original */
+    default: return (void*)(X4P(stc_sites[i].target)); /* FR25's gates go on to the original */
     }
 }
 /* Stub i at page+stc_stub(i): jmp [rip] -> its hook (FR18's converter: mov rcx,r15 first; FR20's four conversion
@@ -376,39 +376,39 @@ static void stc_write_code(unsigned char *p) {
     }
     /* FR25: the solver's entry stub and its trampoline (mov rax,rsp; mov [rax+0x18],rbx; jmp 0x14e4327). */
     static const unsigned char jump[6]={0xff,0x25,0,0,0,0};
-    void *hook=(void*)stc_sp_solver,*resume=image+STC_SP_SOLVER_RESUME;
+    void *hook=(void*)stc_sp_solver,*resume=X4P(STC_SP_SOLVER_RESUME);
     memcpy(p+STC_SP_ENTRY_STUB,jump,6);memcpy(p+STC_SP_ENTRY_STUB+6,&hook,8);
     memcpy(p+STC_SP_TRAMP,"\x48\x8b\xc4\x48\x89\x58\x18",7);memcpy(p+STC_SP_TRAMP+7,jump,6);memcpy(p+STC_SP_TRAMP+13,&resume,8);
 }
 /* FR25: the solver's entry: 0 original, 1 the jump to our stub, -1 anything else (raw bytes). */
 static void stc_sp_entry_jump(unsigned char out[5]) {
-    const int32_t d=(int32_t)((intptr_t)(stc_page+STC_SP_ENTRY_STUB)-(intptr_t)(image+STC_SP_SOLVER+5));out[0]=0xe9;memcpy(out+1,&d,4);
+    const int32_t d=(int32_t)((intptr_t)(stc_page+STC_SP_ENTRY_STUB)-(intptr_t)(X4P(STC_SP_SOLVER)+5));out[0]=0xe9;memcpy(out+1,&d,4);
 }
 static int stc_sp_entry_state(void) {
-    unsigned char now[5],ours[5];memcpy(now,(const void*)(image+STC_SP_SOLVER),5);
+    unsigned char now[5],ours[5];memcpy(now,(const void*)(X4P(STC_SP_SOLVER)),5);
     if(!memcmp(now,stc_sp_entry_original,5)) return 0;
     if(stc_page) {stc_sp_entry_jump(ours);if(!memcmp(now,ours,5)) return 1;}
     return -1;
 }
-static int32_t stc_rel(unsigned i,const void *target) {return (int32_t)((intptr_t)target-(intptr_t)(image+stc_sites[i].site+5));}
+static int32_t stc_rel(unsigned i,const void *target) {return (int32_t)((intptr_t)target-(intptr_t)(X4P(stc_sites[i].site)+5));}
 /* 0 original, 1 ours, -1 anything else. Read raw: read_local would show the view. */
 static int stc_site_state(unsigned i) {
     unsigned char now[5];int32_t d;
-    memcpy(now,(const void*)(image+stc_sites[i].site),5);
+    memcpy(now,(const void*)(X4P(stc_sites[i].site)),5);
     if(now[0]!=0xe8) return -1;
     memcpy(&d,now+1,4);
-    if(d==stc_rel(i,image+stc_sites[i].target)) return 0;
+    if(d==stc_rel(i,X4P(stc_sites[i].target))) return 0;
     if(stc_page && d==stc_rel(i,stc_page+stc_stub(i))) return 1;
     return -1;
 }
 static unsigned char *stc_alloc_page(void) {
-    uintptr_t at=(uintptr_t)(image+STC_BLOCK)&~(uintptr_t)65535;
+    uintptr_t at=(uintptr_t)(X4P(STC_BLOCK))&~(uintptr_t)65535;
     for(uintptr_t distance=65536;distance<0x70000000;distance+=65536)
         for(int sign=-1;sign<=1;sign+=2) {
             uintptr_t candidate=sign<0?at-distance:at+distance;
             unsigned char *p=VirtualAlloc((void*)candidate,0x1000,MEM_RESERVE|MEM_COMMIT,PAGE_READWRITE);
             if(!p) continue;
-            intptr_t d=(intptr_t)p-(intptr_t)(image+STC_BLOCK);
+            intptr_t d=(intptr_t)p-(intptr_t)(X4P(STC_BLOCK));
             if(d>INT32_MIN+0x10000 && d<INT32_MAX-0x10000) return p;
             VirtualFree(p,0,MEM_RELEASE);
         }
@@ -422,9 +422,9 @@ static int stc_site_cas(unsigned i,const void *expected,const void *value) {
 static int stc_overlaps(const void *source,size_t bytes) {
     if(!stc_done && !stc_sp_entry_done) return 0;
     const uintptr_t a=(uintptr_t)source,b=a+bytes;
-    if(stc_sp_entry_done && (uintptr_t)(image+STC_SP_SOLVER)<b && (uintptr_t)(image+STC_SP_SOLVER)+5>a) return 1;
+    if(stc_sp_entry_done && (uintptr_t)(X4P(STC_SP_SOLVER))<b && (uintptr_t)(X4P(STC_SP_SOLVER))+5>a) return 1;
     for(unsigned i=0;i<ST_CHAIN_SITE_COUNT;i++) {
-        const uintptr_t s=(uintptr_t)(image+stc_sites[i].site+1);
+        const uintptr_t s=(uintptr_t)(X4P(stc_sites[i].site)+1);
         if((stc_done>>i)&1u && s<b && s+4>a) return 1;
     }
     return 0;
@@ -433,13 +433,13 @@ static void stc_unpatch_copy(const void *source,void *copy,size_t bytes) {
     if(!stc_done && !stc_sp_entry_done) return;
     const uintptr_t a=(uintptr_t)source;
     if(stc_sp_entry_done) {
-        const uintptr_t s=(uintptr_t)(image+STC_SP_SOLVER);
+        const uintptr_t s=(uintptr_t)(X4P(STC_SP_SOLVER));
         for(unsigned k=0;k<5;k++) if(s+k>=a && s+k<a+bytes) ((unsigned char*)copy)[s+k-a]=stc_sp_entry_original[k];
     }
     for(unsigned i=0;i<ST_CHAIN_SITE_COUNT;i++) {
         if(!((stc_done>>i)&1u)) continue;
-        const int32_t d=stc_rel(i,image+stc_sites[i].target);unsigned char rel[4];memcpy(rel,&d,4);
-        const uintptr_t s=(uintptr_t)(image+stc_sites[i].site+1);
+        const int32_t d=stc_rel(i,X4P(stc_sites[i].target));unsigned char rel[4];memcpy(rel,&d,4);
+        const uintptr_t s=(uintptr_t)(X4P(stc_sites[i].site)+1);
         for(unsigned k=0;k<4;k++) if(s+k>=a && s+k<a+bytes) ((unsigned char*)copy)[s+k-a]=rel[k];
     }
 }
@@ -449,21 +449,21 @@ static void st_chain_restore(void) {
         if(view_cas_bytes(STC_SP_SOLVER,ours,stc_sp_entry_original,5)) stc_sp_entry_done=0;
     }
     for(unsigned i=0;i<ST_CHAIN_SITE_COUNT;i++)
-        if((stc_done>>i)&1u && stc_site_state(i)==1 && stc_site_cas(i,stc_page+stc_stub(i),image+stc_sites[i].target)) stc_done&=~(1ull<<i);
+        if((stc_done>>i)&1u && stc_site_state(i)==1 && stc_site_cas(i,stc_page+stc_stub(i),X4P(stc_sites[i].target))) stc_done&=~(1ull<<i);
     if(!stc_done && !stc_sp_entry_done) {st_chain_installed=0;st_chain_restored=1;st_chain_stage="restored";st_sp_gate_clear();}
 }
 /* With st_arm, before the entry swap: every site original, the pins, the page, then the six swaps. */
 static int st_chain_arm(void) {
     for(unsigned i=0;i<ST_CHAIN_SITE_COUNT;i++) if(stc_site_state(i)!=0) {st_chain_stage="pins";return 0;}
-    if(!hash_ok(image+STC_BLOCK,STC_BLOCK_SIZE,STC_BLOCK_SHA) || !hash_ok(image+STC_HELPER,STC_HELPER_SIZE,STC_HELPER_SHA) ||
-       !hash_ok(image+STC_FM,STC_FM_SIZE,STC_FM_SHA) || !hash_ok(image+STC_FM_WRAPPER,STC_FM_WRAPPER_SIZE,STC_FM_WRAPPER_SHA) ||
-       !hash_ok(image+STC_PT,STC_PT_SIZE,STC_PT_SHA) || !hash_ok(image+STC_PT_CONVERT,STC_PT_CONVERT_SIZE,STC_PT_CONVERT_SHA) ||
-       !hash_ok(image+STC_PT_CALLER,STC_PT_CALLER_SIZE,STC_PT_CALLER_SHA) ||
-       !hash_ok(image+STC_PT_CALLER2,STC_PT_CALLER2_SIZE,STC_PT_CALLER2_SHA) || !hash_ok(image+STC_HIER,STC_HIER_SIZE,STC_HIER_SHA) ||
-       !hash_ok(image+STC_PS,STC_PS_SIZE,STC_PS_SHA) || !hash_ok(image+STC_PS_CALLER,STC_PS_CALLER_SIZE,STC_PS_CALLER_SHA)) {st_chain_stage="pins";return 0;}
-    for(unsigned i=0;i<5u;i++) if(!hash_ok(image+stc_pc_pins[i].rva,stc_pc_pins[i].size,stc_pc_pins[i].sha)) {st_chain_stage="pins";return 0;}
-    for(unsigned i=0;i<4u;i++) if(!hash_ok(image+stc_oc_pins[i].rva,stc_oc_pins[i].size,stc_oc_pins[i].sha)) {st_chain_stage="pins";return 0;}
-    for(unsigned i=0;i<6u;i++) if(!hash_ok(image+stc_sp_pins[i].rva,stc_sp_pins[i].size,stc_sp_pins[i].sha)) {st_chain_stage="pins";return 0;}
+    if(!hash_ok(X4P(STC_BLOCK),STC_BLOCK_SIZE,STC_BLOCK_SHA) || !hash_ok(X4P(STC_HELPER),STC_HELPER_SIZE,STC_HELPER_SHA) ||
+       !hash_ok(X4P(STC_FM),STC_FM_SIZE,STC_FM_SHA) || !hash_ok(X4P(STC_FM_WRAPPER),STC_FM_WRAPPER_SIZE,STC_FM_WRAPPER_SHA) ||
+       !hash_ok(X4P(STC_PT),STC_PT_SIZE,STC_PT_SHA) || !hash_ok(X4P(STC_PT_CONVERT),STC_PT_CONVERT_SIZE,STC_PT_CONVERT_SHA) ||
+       !hash_ok(X4P(STC_PT_CALLER),STC_PT_CALLER_SIZE,STC_PT_CALLER_SHA) ||
+       !hash_ok(X4P(STC_PT_CALLER2),STC_PT_CALLER2_SIZE,STC_PT_CALLER2_SHA) || !hash_ok(X4P(STC_HIER),STC_HIER_SIZE,STC_HIER_SHA) ||
+       !hash_ok(X4P(STC_PS),STC_PS_SIZE,STC_PS_SHA) || !hash_ok(X4P(STC_PS_CALLER),STC_PS_CALLER_SIZE,STC_PS_CALLER_SHA)) {st_chain_stage="pins";return 0;}
+    for(unsigned i=0;i<5u;i++) if(!hash_ok(X4P(stc_pc_pins[i].rva),stc_pc_pins[i].size,stc_pc_pins[i].sha)) {st_chain_stage="pins";return 0;}
+    for(unsigned i=0;i<4u;i++) if(!hash_ok(X4P(stc_oc_pins[i].rva),stc_oc_pins[i].size,stc_oc_pins[i].sha)) {st_chain_stage="pins";return 0;}
+    for(unsigned i=0;i<6u;i++) if(!hash_ok(X4P(stc_sp_pins[i].rva),stc_sp_pins[i].size,stc_sp_pins[i].sha)) {st_chain_stage="pins";return 0;}
     if(stc_sp_entry_state()!=0) {st_chain_stage="pins";return 0;}
     if(!stc_page) stc_page=stc_alloc_page();
     if(!stc_page) {st_chain_stage="page";return 0;}
@@ -472,10 +472,10 @@ static int st_chain_arm(void) {
     if(!VirtualProtect(stc_page,0x1000,PAGE_EXECUTE_READ,&ignored)) {st_chain_stage="page";return 0;}
     FlushInstructionCache(GetCurrentProcess(),stc_page,0x1000);
     st_chain_installed=1;st_chain_restored=0;stc_done=0;
-    stc_sp_tr_ret[0]=(uintptr_t)(image+0xc6fb4du);stc_sp_gs_ret[0]=(uintptr_t)(image+0xc72e89u);stc_sp_gs_ret[1]=(uintptr_t)(image+0xc72f8eu);
+    stc_sp_tr_ret[0]=(uintptr_t)(X4P(0xc6fb4du));stc_sp_gs_ret[0]=(uintptr_t)(X4P(0xc72e89u));stc_sp_gs_ret[1]=(uintptr_t)(X4P(0xc72f8eu));
     st_sp_gate_clear();
     for(unsigned i=0;i<ST_CHAIN_SITE_COUNT;i++) {
-        if(!stc_site_cas(i,image+stc_sites[i].target,stc_page+stc_stub(i))) {st_chain_restore();st_chain_installed=stc_done!=0;st_chain_stage="cas";return 0;}
+        if(!stc_site_cas(i,X4P(stc_sites[i].target),stc_page+stc_stub(i))) {st_chain_restore();st_chain_installed=stc_done!=0;st_chain_stage="cas";return 0;}
         stc_done|=1ull<<i;
     }
     {unsigned char ours[5];stc_sp_entry_jump(ours);

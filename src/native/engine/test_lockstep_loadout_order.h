@@ -163,20 +163,20 @@ static void test_loadout_order(void) {
     assert(ll_window(0,0) && !ll_to);world_identity_installed=0;assert(!ll_arm(LL_CANONICAL) && !strcmp(ll_stage,"pins"));world_identity_installed=1;
     /* Site CAS, ownership and restore on the plain image. */
     unsigned char *saved_page=ll_page;ll_page=ll_alloc_page();assert(ll_page);
-    for(unsigned i=0;i<LL_CALLS;i++) {image[ll_calls[i].site]=0xe8;int32_t d=ll_call_rel(i,image+ll_calls[i].target);memcpy(image+ll_calls[i].site+1,&d,4);assert(ll_call_state(i)==0);}
-    for(unsigned j=0;j<LL_DETOURS;j++) {memcpy(image+ll_detours[j].site,ll_detours[j].orig,5);assert(ll_detour_state(j)==0);}
+    for(unsigned i=0;i<LL_CALLS;i++) {X4P(ll_calls[i].site)[0]=0xe8;int32_t d=ll_call_rel(i,X4P(ll_calls[i].target));memcpy(X4P(ll_calls[i].site)+1,&d,4);assert(ll_call_state(i)==0);}
+    for(unsigned j=0;j<LL_DETOURS;j++) {memcpy(X4P(ll_detours[j].site),ll_detours[j].orig,5);assert(ll_detour_state(j)==0);}
     assert(VirtualProtect(ll_page,0x1000,PAGE_READWRITE,&old));ll_write_code();assert(VirtualProtect(ll_page,0x1000,PAGE_EXECUTE_READ,&ignored));
-    for(unsigned i=0;i<LL_CALLS;i++) {assert(ll_call_cas(i,ll_call_rel(i,image+ll_calls[i].target),ll_call_rel(i,ll_page+LL_STUB*i)) && ll_call_state(i)==1);ll_done|=1u<<i;}
+    for(unsigned i=0;i<LL_CALLS;i++) {assert(ll_call_cas(i,ll_call_rel(i,X4P(ll_calls[i].target)),ll_call_rel(i,ll_page+LL_STUB*i)) && ll_call_state(i)==1);ll_done|=1u<<i;}
     for(unsigned j=0;j<LL_DETOURS;j++) {
         unsigned char patch[5]={0xe9};int32_t d=ll_detour_rel(j);memcpy(patch+1,&d,4);
         assert(view_cas_bytes(ll_detours[j].site,ll_detours[j].orig,patch,5) && ll_detour_state(j)==1);ll_done|=1u<<(LL_CALLS+j);
     }
     ll_installed=1;ll_mode=LL_CANONICAL;assert(ll_owned());
-    image[ll_calls[1].site+2]^=1;assert(ll_call_state(1)<0 && !ll_owned());image[ll_calls[1].site+2]^=1;assert(ll_owned());
-    image[ll_detours[1].site+2]^=1;assert(ll_detour_state(1)<0 && !ll_owned());image[ll_detours[1].site+2]^=1;assert(ll_owned());
+    X4P(ll_calls[1].site+2)[0]^=1;assert(ll_call_state(1)<0 && !ll_owned());X4P(ll_calls[1].site+2)[0]^=1;assert(ll_owned());
+    X4P(ll_detours[1].site+2)[0]^=1;assert(ll_detour_state(1)<0 && !ll_owned());X4P(ll_detours[1].site+2)[0]^=1;assert(ll_owned());
     ll_restore();assert(!ll_installed && ll_restored && !ll_done && ll_mode==LL_OFF);
-    for(unsigned i=0;i<LL_CALLS;i++) {assert(ll_call_state(i)==0);memset(image+ll_calls[i].site,0,5);}
-    for(unsigned j=0;j<LL_DETOURS;j++) {assert(ll_detour_state(j)==0);memset(image+ll_detours[j].site,0,5);}
+    for(unsigned i=0;i<LL_CALLS;i++) {assert(ll_call_state(i)==0);memset(X4P(ll_calls[i].site),0,5);}
+    for(unsigned j=0;j<LL_DETOURS;j++) {assert(ll_detour_state(j)==0);memset(X4P(ll_detours[j].site),0,5);}
     VirtualFree(ll_page,0,MEM_RELEASE);ll_page=saved_page;
     for(unsigned i=0;i<LL_CALLS;i++) ll_native[i]=NULL;
     ll_restored=0;ll_stage="idle";ll_from=ll_to=0;VirtualFree(ll_ring,0,MEM_RELEASE);ll_ring=saved_ring;ll_rows=0;ll_failures=0;
@@ -194,7 +194,7 @@ static void test_loadout_order_native_image(const char *path) {
         IMAGE_SECTION_HEADER section;assert(fread(&section,1,sizeof(section),file)==sizeof(section));long next=ftell(file);
         if(section.SizeOfRawData) {
             assert(!fseek(file,section.PointerToRawData,SEEK_SET));
-            assert(fread(image+section.VirtualAddress,1,section.SizeOfRawData,file)==section.SizeOfRawData);
+            assert(fread((image+section.VirtualAddress),1,section.SizeOfRawData,file)==section.SizeOfRawData);
         }
         assert(!fseek(file,next,SEEK_SET));
     }
@@ -202,20 +202,20 @@ static void test_loadout_order_native_image(const char *path) {
     unsigned char *saved_page=ll_page;ll_page=NULL;
     assert(ll_pins());
     /* The range 0x429ad0 hands every generator: {-1 (the container's level), 0 (no random fill)}. */
-    float range[2];memcpy(range,image+0x31be918,8);assert(range[0]==-1.0f && range[1]==0.0f);
-    assert(!memcmp(image+0x42a3a9,"\x4c\x8d\x35",3) && 0x42a3b0u+*(int32_t*)(image+0x42a3ac)==0x31be918u);
+    float range[2];memcpy(range,X4P(0x31be918),8);assert(range[0]==-1.0f && range[1]==0.0f);
+    assert(!memcmp(X4P(0x42a3a9),"\x4c\x8d\x35",3) && X4REL(0x42a3b0u,*(int32_t*)(X4P(0x42a3ac)))==0x31be918u);
     /* The rest loop in map order: quotient and rest (0x503356), first node (0x503362), the increment (0x503388). */
-    assert(!memcmp(image+0x503356,"\x33\xd2\x8b\xc3\xf7\xf1",6) && !memcmp(image+0x503362,"\x49\x8b\x4a\x20",4) && !memcmp(image+0x503388,"\xff\x41\x30",3));
-    assert(!memcmp(image+0x5043df,"\x33\xd2\x41\x8b\xc2\xf7\xf1",7) && !memcmp(image+0x5043e6,"\x49\x8b\x4b\x20",4) && !memcmp(image+0x50440b,"\xff\x41\x30",3));
+    assert(!memcmp(X4P(0x503356),"\x33\xd2\x8b\xc3\xf7\xf1",6) && !memcmp(X4P(0x503362),"\x49\x8b\x4a\x20",4) && !memcmp(X4P(0x503388),"\xff\x41\x30",3));
+    assert(!memcmp(X4P(0x5043df),"\x33\xd2\x41\x8b\xc2\xf7\xf1",7) && !memcmp(X4P(0x5043e6),"\x49\x8b\x4b\x20",4) && !memcmp(X4P(0x50440b),"\xff\x41\x30",3));
     /* After the loops only r11d / r10d and the frame are read. */
-    assert(!memcmp(image+0x5033e4,"\x8b\x5d\x67\x41\x2b\xdb",6) && !memcmp(image+0x504464,"\x8b\x45\x67\x41\x2b\xc2",6));
+    assert(!memcmp(X4P(0x5033e4),"\x8b\x5d\x67\x41\x2b\xdb",6) && !memcmp(X4P(0x504464),"\x8b\x45\x67\x41\x2b\xc2",6));
     /* The unit walk in 0x429ad0: first +0x20 (0x42a9bb), size +0x28 (0x42a9ad), end = the header (0x42abff), freed by chunks (0x42ac0f). */
-    assert(!memcmp(image+0x42a9bb,"\x48\x8b\x9d\x30\x03\x00\x00",7) && !memcmp(image+0x42a9ad,"\x48\x83\xbd\x38\x03\x00\x00\x00",8));
-    assert(!memcmp(image+0x42abff,"\x48\x8d\x85\x10\x03\x00\x00\x48\x3b\xd8",10) && !memcmp(image+0x42ac0f,"\x48\x8b\x9d\x50\x03\x00\x00",7));
+    assert(!memcmp(X4P(0x42a9bb),"\x48\x8b\x9d\x30\x03\x00\x00",7) && !memcmp(X4P(0x42a9ad),"\x48\x83\xbd\x38\x03\x00\x00\x00",8));
+    assert(!memcmp(X4P(0x42abff),"\x48\x8d\x85\x10\x03\x00\x00\x48\x3b\xd8",10) && !memcmp(X4P(0x42ac0f),"\x48\x8b\x9d\x50\x03\x00\x00",7));
     /* The stock: map at +0x510, count at +0x28 of the node (0x42ab14). */
-    assert(!memcmp(image+0x42aadd,"\x4d\x8d\x84\x24\x10\x05\x00\x00",8) && !memcmp(image+0x42ab14,"\x8b\x79\x28",3));
-    image[ll_detours[0].site+0x20]^=1;assert(!ll_pins());image[ll_detours[0].site+0x20]^=1;assert(ll_pins());
-    image[ll_calls[3].site-4]^=1;assert(!ll_pins());image[ll_calls[3].site-4]^=1;assert(ll_pins());
+    assert(!memcmp(X4P(0x42aadd),"\x4d\x8d\x84\x24\x10\x05\x00\x00",8) && !memcmp(X4P(0x42ab14),"\x8b\x79\x28",3));
+    X4P(ll_detours[0].site+0x20)[0]^=1;assert(!ll_pins());X4P(ll_detours[0].site+0x20)[0]^=1;assert(ll_pins());
+    X4P(ll_calls[3].site-4)[0]^=1;assert(!ll_pins());X4P(ll_calls[3].site-4)[0]^=1;assert(ll_pins());
     ll_page=saved_page;
     assert(VirtualFree(image,0,MEM_RELEASE));image=prior;
     puts("loadout order call sites, rest loops, unit walk and the range verified");

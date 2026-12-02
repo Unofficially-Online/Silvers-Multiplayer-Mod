@@ -255,7 +255,7 @@ static unsigned script_rng_locate(unsigned source,void *object,script_rng_identi
     *record=self+0x18; /* ScriptEventHandler event record: keyword, then typed values. */
     if(source==SR_STACK) {
         if(!script_rng_read(object,&vtable,8)) return SR_UNREADABLE;
-        if(vtable!=(uintptr_t)(image+SCRIPT_RNG_STACK_VT)) return SR_FOREIGN;
+        if(vtable!=(uintptr_t)(X4P(SCRIPT_RNG_STACK_VT))) return SR_FOREIGN;
         if(!script_rng_read((unsigned char*)object+0xc8,&id->local,8) || !id->local) return SR_UNREADABLE;
         id->kind=SCRIPT_RNG_AI;return SR_OK;
     }
@@ -264,7 +264,7 @@ static unsigned script_rng_locate(unsigned source,void *object,script_rng_identi
 static unsigned script_rng_ai(script_rng_identity *id) {
     uintptr_t context=id->local,vtable=0,entity=0,script=0;uint64_t runtime=0;unsigned char header[32];char text[96];
     if(!script_rng_read((void*)context,&vtable,8)) return SR_UNREADABLE;
-    if(vtable!=(uintptr_t)(image+SCRIPT_RNG_AI_VT)) return SR_FOREIGN;
+    if(vtable!=(uintptr_t)(X4P(SCRIPT_RNG_AI_VT))) return SR_FOREIGN;
     if(!script_rng_read((void*)(context+0x120),&entity,8) || !entity || !script_rng_read((void*)(entity+8),&runtime,8) || !runtime) return SR_UNREADABLE;
     int cache=script_rng_cache_usable() && script_rng_read((void*)(context+SCRIPT_RNG_CONTEXT_SCRIPT),&script,8) && script &&
         script_rng_read((void*)(script+0x10),header,sizeof(header));

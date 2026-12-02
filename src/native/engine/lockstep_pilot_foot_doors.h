@@ -121,19 +121,19 @@ static void pfdoor_install(int on) {
     if(on && !pfdoor_installed) {
         DWORD old,ignored;int32_t rel=0;
         if(!pnat_base || (!pslot_page && !(pslot_page=pslot_alloc_page()))) return;
-        if(!pftr_installed || !hash_ok(image+PFDOOR_PRESENT,PFDOOR_PRESENT_SIZE,PFDOOR_PRESENT_SHA) || !hash_ok(image+PFDOOR_PASS,PFDOOR_PASS_SIZE,PFDOOR_PASS_SHA) ||
-           !hash_ok(image+PFDOOR_ROOM,PFDOOR_ROOM_SIZE,PFDOOR_ROOM_SHA) || !hash_ok(image+PFDOOR_FILTER,PFDOOR_FILTER_SIZE,PFDOOR_FILTER_SHA) ||
-           memcmp(pnat_base+PFDOOR_PRESENT,pfdoor_head,sizeof(pfdoor_head))) return;
-        pfdoor_room=(pfdoor_room_fn)(image+PFDOOR_ROOM);pfdoor_filter=(pfdoor_filter_fn)(image+PFDOOR_FILTER);pfdoor_slot_at=pfdoor_slot_near;
+        if(!pftr_installed || !hash_ok(X4P(PFDOOR_PRESENT),PFDOOR_PRESENT_SIZE,PFDOOR_PRESENT_SHA) || !hash_ok(X4P(PFDOOR_PASS),PFDOOR_PASS_SIZE,PFDOOR_PASS_SHA) ||
+           !hash_ok(X4P(PFDOOR_ROOM),PFDOOR_ROOM_SIZE,PFDOOR_ROOM_SHA) || !hash_ok(X4P(PFDOOR_FILTER),PFDOOR_FILTER_SIZE,PFDOOR_FILTER_SHA) ||
+           memcmp(X4B(pnat_base,PFDOOR_PRESENT),pfdoor_head,sizeof(pfdoor_head))) return;
+        pfdoor_room=(pfdoor_room_fn)(X4P(PFDOOR_ROOM));pfdoor_filter=(pfdoor_filter_fn)(X4P(PFDOOR_FILTER));pfdoor_slot_at=pfdoor_slot_near;
         if(!VirtualProtect(pslot_page,PVIEW_PAGE,PAGE_READWRITE,&old)) return;
         pview_abs_jump(pslot_page+PFDOOR_STUB,(void*)pfdoor_present);
         memcpy(pslot_page+PFDOOR_TRAMPOLINE,pfdoor_head,sizeof(pfdoor_head));
-        pview_abs_jump(pslot_page+PFDOOR_TRAMPOLINE+sizeof(pfdoor_head),pnat_base+PFDOOR_PRESENT+sizeof(pfdoor_head));
+        pview_abs_jump(pslot_page+PFDOOR_TRAMPOLINE+sizeof(pfdoor_head),X4B(pnat_base,PFDOOR_PRESENT)+sizeof(pfdoor_head));
         if(!VirtualProtect(pslot_page,PVIEW_PAGE,PAGE_EXECUTE_READ,&ignored)) return;
         FlushInstructionCache(GetCurrentProcess(),pslot_page,PVIEW_PAGE);
         pfdoor_native=(pfdoor_present_fn)(void*)(pslot_page+PFDOOR_TRAMPOLINE);pfdoor_walker_of=pfdoor_walker;
         memset(&pfdoor_last,0,sizeof(pfdoor_last));pfdoor_asks=pfdoor_slot_asks=pfdoor_opened=pfdoor_other_room=pfdoor_far=0;
-        rel=(int32_t)((intptr_t)(pslot_page+PFDOOR_STUB)-(intptr_t)(pnat_base+PFDOOR_PRESENT+5));
+        rel=(int32_t)((intptr_t)(pslot_page+PFDOOR_STUB)-(intptr_t)(X4B(pnat_base,PFDOOR_PRESENT)+5));
         pfdoor_patched[0]=0xe9;memcpy(pfdoor_patched+1,&rel,4);
         if(!pview_cas(PFDOOR_PRESENT,pfdoor_head,pfdoor_patched,5)) return;
         pfdoor_installed=1;

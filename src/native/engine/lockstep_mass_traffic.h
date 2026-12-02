@@ -120,16 +120,16 @@ static void mt_pass_reset(mt_pass *p) {
     p->stalls=p->stall_ms=p->stall_tick=0;p->stall_rip=0;p->stall_depth=0;memset(p->stall_stack,0,sizeof(p->stall_stack));
 }
 static int32_t mt_disp_to(unsigned site,const void *target) {
-    return (int32_t)((intptr_t)target-(intptr_t)(image+site+6));
+    return (int32_t)((intptr_t)target-(intptr_t)(X4P(site)+6));
 }
 static int mt_disp_fits(unsigned site,const void *target) {
-    intptr_t d=(intptr_t)target-(intptr_t)(image+site+6);return d>=INT32_MIN && d<=INT32_MAX;
+    intptr_t d=(intptr_t)target-(intptr_t)(X4P(site)+6);return d>=INT32_MIN && d<=INT32_MAX;
 }
 /* 0 original (the IAT entry), 1 ours (our page slot), -1 anything else. */
 static int mt_site_state(unsigned i) {
-    unsigned char now[6];if(!read_local(image+mt_sites[i].rva,now,6) || now[0]!=0xff || now[1]!=0x15) return -1;
+    unsigned char now[6];if(!read_local(X4P(mt_sites[i].rva),now,6) || now[0]!=0xff || now[1]!=0x15) return -1;
     int32_t d;memcpy(&d,now+2,4);
-    if(d==mt_disp_to(mt_sites[i].rva,image+mt_sites[i].iat)) return 0;
+    if(d==mt_disp_to(mt_sites[i].rva,X4P(mt_sites[i].iat))) return 0;
     if(mt_page && d==mt_disp_to(mt_sites[i].rva,mt_page+8*i)) return 1;
     return -1;
 }
@@ -138,11 +138,11 @@ static int mt_pins_ok(void) {
     static unsigned char copy[0x200];
     for(unsigned p=0;p<MT_PINS;p++) {
         unsigned rva=mt_pins[p].rva,size=mt_pins[p].size;
-        if(size>sizeof(copy) || !read_local(image+rva,copy,size)) return 0;
+        if(size>sizeof(copy) || !read_local(X4P(rva),copy,size)) return 0;
         for(unsigned i=0;i<MT_SITES;i++) {
             unsigned at=mt_sites[i].rva;if(at<rva || at+6>rva+size) continue;
             if(mt_site_state(i)<0) return 0;
-            int32_t d=mt_disp_to(at,image+mt_sites[i].iat);memcpy(copy+(at-rva)+2,&d,4);
+            int32_t d=mt_disp_to(at,X4P(mt_sites[i].iat));memcpy(copy+(at-rva)+2,&d,4);
         }
         if(!rc_read_original(rva,copy,size) || !hash_ok(copy,size,mt_pins[p].sha)) return 0;
     }
@@ -151,7 +151,7 @@ static int mt_pins_ok(void) {
 /* One displacement (4 bytes inside one aligned 16-byte block) by CAS. */
 static int mt_cas_disp(unsigned site,int32_t expected,int32_t value) {
     unsigned at=site+2,block=at&~15u;if((at&15u)>12u) return 0;
-    unsigned char *p=image+block;DWORD old,ignored;
+    unsigned char *p=X4P(block);DWORD old,ignored;
     if(!VirtualProtect(p,16,PAGE_EXECUTE_READWRITE,&old)) return 0;
     unsigned __int128 current,desired;memcpy(&current,(const void*)p,16);desired=current;
     int ok=!memcmp((unsigned char*)&current+(at-block),&expected,4);
@@ -161,7 +161,7 @@ static int mt_cas_disp(unsigned site,int32_t expected,int32_t value) {
     return ok;
 }
 static unsigned char *mt_page_near(void) {
-    uintptr_t at=(uintptr_t)(image+MT_TRY_SITE)&~(uintptr_t)65535;
+    uintptr_t at=(uintptr_t)(X4P(MT_TRY_SITE))&~(uintptr_t)65535;
     for(uintptr_t distance=65536;distance<0x70000000;distance+=65536)
         for(int sign=-1;sign<=1;sign+=2) {
             uintptr_t candidate=sign<0?at-distance:at+distance;
@@ -180,7 +180,7 @@ static void mt_roll(void) {
 /* Zone::Move's TryEnterCriticalSection(&g_MassTrafficLock). */
 static BOOL WINAPI mt_try_enter(CRITICAL_SECTION *lock) {
     BOOL ok=TryEnterCriticalSection(lock);
-    if(lock==(CRITICAL_SECTION*)(image+MT_LOCK) && InterlockedCompareExchange(&mt_active,0,0) && mt_traffic.mode!=MT_OFF &&
+    if(lock==(CRITICAL_SECTION*)(X4P(MT_LOCK)) && InterlockedCompareExchange(&mt_active,0,0) && mt_traffic.mode!=MT_OFF &&
        (!boot_mode || boot_phase==3)) {
         mt_roll();InterlockedIncrement64(&mt_try_total);InterlockedIncrement64(&mt_frame_try);
         if(!ok) {
@@ -193,7 +193,7 @@ static BOOL WINAPI mt_try_enter(CRITICAL_SECTION *lock) {
 }
 /* The MoveWorker's frame-start WaitForSingleObject(g_semSimStart, INFINITE). */
 static DWORD WINAPI mt_wait(HANDLE handle,DWORD milliseconds) {
-    int counted=handle && handle==*(HANDLE volatile*)(image+MT_SEM_START);
+    int counted=handle && handle==*(HANDLE volatile*)(X4P(MT_SEM_START));
     if(counted) {gate_sim_end();rf_worker_end();InterlockedIncrement64(&mt_worker_waits);}
     DWORD result=WaitForSingleObject(handle,milliseconds);
     if(counted) InterlockedIncrement64(&mt_worker_wakes);
@@ -247,9 +247,9 @@ static int mt_rng_point(mt_pass *p,uint64_t tick) {
     if(sync) {p->seed=lockstep_seed(p->domain,tick,0,0,0,0);memcpy(p->slot+0x318,&p->seed,8);p->seeded=1;++p->seeds;}
     return 1;
 }
-static unsigned char *mt_task(const mt_pass *p) {return *(unsigned char*volatile*)(image+p->global);}
+static unsigned char *mt_task(const mt_pass *p) {return *(unsigned char*volatile*)(X4P(p->global));}
 static uint32_t mt_rva(uint64_t address) {
-    uintptr_t base=(uintptr_t)image;return address>=base && address-base<0x6fa9000?(uint32_t)(address-base):0xffffffffu;
+    uintptr_t base=(uintptr_t)image;return address>=base && X4RB(base,address)<0x6fa9000?(uint32_t)(X4RB(base,address)):0xffffffffu;
 }
 /* Where a slow pass thread is: RIP and the first image code addresses on its stack.
  * Between suspend and resume only GetThreadContext and ReadProcessMemory run. */
@@ -366,7 +366,7 @@ static int mt_stride_arm(unsigned n) {
 }
 static int mt_install_patches(void) {
     for(unsigned i=0;i<MT_SITES;i++) {
-        if(!mt_cas_disp(mt_sites[i].rva,mt_disp_to(mt_sites[i].rva,image+mt_sites[i].iat),mt_disp_to(mt_sites[i].rva,mt_page+8*i))) return 0;
+        if(!mt_cas_disp(mt_sites[i].rva,mt_disp_to(mt_sites[i].rva,X4P(mt_sites[i].iat)),mt_disp_to(mt_sites[i].rva,mt_page+8*i))) return 0;
         mt_site_done[i]=1;
     }
     return 1;
@@ -376,7 +376,7 @@ static int mt_remove_patches(void) {
     int all=1;
     for(unsigned i=0;i<MT_SITES;i++) if(mt_site_done[i]) {
         int state=mt_site_state(i);
-        if(state==1 && mt_cas_disp(mt_sites[i].rva,mt_disp_to(mt_sites[i].rva,mt_page+8*i),mt_disp_to(mt_sites[i].rva,image+mt_sites[i].iat))) mt_site_done[i]=0;
+        if(state==1 && mt_cas_disp(mt_sites[i].rva,mt_disp_to(mt_sites[i].rva,mt_page+8*i),mt_disp_to(mt_sites[i].rva,X4P(mt_sites[i].iat)))) mt_site_done[i]=0;
         else if(state==0) mt_site_done[i]=0;
         else all=0;
     }
@@ -433,7 +433,7 @@ static void mt_restore(void) {
  * update rewrites every frame from game and real time); "-" when there is no camera. */
 static uint64_t mt_camera_hash(uint32_t *mode) {
     unsigned char *universe=NULL,*camera=NULL,local[0x40];*mode=UINT32_MAX;
-    if(!read_local(image+0x3d198f8,&universe,8) || !universe || !read_local(universe+0x3d0,&camera,8) || !camera ||
+    if(!read_local(X4P(0x3d198f8),&universe,8) || !universe || !read_local(universe+0x3d0,&camera,8) || !camera ||
        !read_local(camera+0x590,local,sizeof(local)) || !read_local(camera+0x868,mode,4)) return 0;
     uint64_t h=0xcbf29ce484222325ULL;for(unsigned i=0;i<sizeof(local);i++) {h^=local[i];h*=0x100000001b3ULL;}
     return h;

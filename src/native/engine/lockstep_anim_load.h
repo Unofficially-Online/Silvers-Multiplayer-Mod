@@ -186,7 +186,7 @@ static void animld_note(char kind,unsigned char *set,uint64_t owner,int before,i
     ++animld_scopes[r.scope&7u];
     for(USHORT i=0,k=0;i<got && k<8;i++) {
         const uintptr_t f=(uintptr_t)frames[i];
-        if(f>=(uintptr_t)image && f<(uintptr_t)image+0x6fa9000u) r.frames[k++]=(uint32_t)(f-(uintptr_t)image);
+        if(f>=(uintptr_t)image && f<(uintptr_t)X4P(0x6fa9000u)) r.frames[k++]=(uint32_t)(X4R(f));
     }
     const LONG64 n=InterlockedIncrement64(&animld_rows)-1;animld_ring[(uint64_t)n%ANIMLD_RING]=r;
 }
@@ -204,7 +204,7 @@ static void *animld_make_with(animld_asset_fn original,void *manager,uint64_t ke
     return asset;
 }
 static void *animld_make(void *manager,uint64_t key,uint64_t a3,void *set) {
-    return animld_make_with(animld_asset_test?animld_asset_test:(animld_asset_fn)(void*)(image+ANIMLD_ASSET),manager,key,a3,(unsigned char*)set);
+    return animld_make_with(animld_asset_test?animld_asset_test:(animld_asset_fn)(void*)(X4P(ANIMLD_ASSET)),manager,key,a3,(unsigned char*)set);
 }
 /* The reader's load (0x1165340, entered for a timeline whose set is not loaded). rows: 0 when the instance init asks. */
 static int animld_read_core(animld_reader_fn original,unsigned char *timeline,int rows) {
@@ -250,7 +250,7 @@ static void *animld_init_with(animld_part_fn original,animld_reader_fn reader,vo
     return set;
 }
 static void *animld_init(void *part) {
-    return animld_init_with(animld_part_test?animld_part_test:(animld_part_fn)(void*)(image+ANIMLD_PART_SET),
+    return animld_init_with(animld_part_test?animld_part_test:(animld_part_fn)(void*)(X4P(ANIMLD_PART_SET)),
                             animld_reader_test?animld_reader_test:(animld_reader_fn)(void*)(animld_page+ANIMLD_TRAMPOLINE),part);
 }
 static int animld_read(void *timeline) {
@@ -258,26 +258,26 @@ static int animld_read(void *timeline) {
 }
 static int animld_pins(void) {
     unsigned char reader[ANIMLD_READER_SIZE],make[ANIMLD_MAKE_SIZE];
-    if(!read_local(image+ANIMLD_READER,reader,sizeof(reader)) || memcmp(reader,animld_head,sizeof(animld_head)) ||
+    if(!read_local(X4P(ANIMLD_READER),reader,sizeof(reader)) || memcmp(reader,animld_head,sizeof(animld_head)) ||
        !hash_ok(reader,sizeof(reader),ANIMLD_READER_SHA)) {pin_failed_rva=ANIMLD_READER;return 0;}
-    if(!read_local(image+ANIMLD_MAKE,make,sizeof(make)) || !hash_ok(make,sizeof(make),ANIMLD_MAKE_SHA)) {pin_failed_rva=ANIMLD_MAKE;return 0;}
-    if(!hash_ok(image+ANIMLD_INIT_FN,ANIMLD_INIT_SIZE,ANIMLD_INIT_SHA)) {pin_failed_rva=ANIMLD_INIT_FN;return 0;}
-    if(!hash_ok(image+ANIMLD_PART_SET,ANIMLD_PART_SET_SIZE,ANIMLD_PART_SET_SHA)) {pin_failed_rva=ANIMLD_PART_SET;return 0;}
+    if(!read_local(X4P(ANIMLD_MAKE),make,sizeof(make)) || !hash_ok(make,sizeof(make),ANIMLD_MAKE_SHA)) {pin_failed_rva=ANIMLD_MAKE;return 0;}
+    if(!hash_ok(X4P(ANIMLD_INIT_FN),ANIMLD_INIT_SIZE,ANIMLD_INIT_SHA)) {pin_failed_rva=ANIMLD_INIT_FN;return 0;}
+    if(!hash_ok(X4P(ANIMLD_PART_SET),ANIMLD_PART_SET_SIZE,ANIMLD_PART_SET_SHA)) {pin_failed_rva=ANIMLD_PART_SET;return 0;}
     for(unsigned i=0;i<sizeof(animld_pins_list)/sizeof(*animld_pins_list);i++)
-        if(!hash_ok(image+animld_pins_list[i].rva,animld_pins_list[i].size,animld_pins_list[i].sha)) {pin_failed_rva=animld_pins_list[i].rva;return 0;}
+        if(!hash_ok(X4P(animld_pins_list[i].rva),animld_pins_list[i].size,animld_pins_list[i].sha)) {pin_failed_rva=animld_pins_list[i].rva;return 0;}
     /* the entry's five bytes and the call's displacement each lie in one 16-byte block */
     if(((ANIMLD_READER+4u)&~15u)!=(ANIMLD_READER&~15u) || ((ANIMLD_MAKE_CALL+4u)&~15u)!=((ANIMLD_MAKE_CALL+1u)&~15u) ||
        ((ANIMLD_INIT_CALL+4u)&~15u)!=((ANIMLD_INIT_CALL+1u)&~15u)) {pin_failed_rva=ANIMLD_MAKE_CALL;return 0;}
     return 1;
 }
 static unsigned char *animld_alloc_page(void) {
-    const uintptr_t at=(uintptr_t)(image+ANIMLD_READER)&~(uintptr_t)65535;
+    const uintptr_t at=(uintptr_t)(X4P(ANIMLD_READER))&~(uintptr_t)65535;
     for(uintptr_t distance=65536;distance<0x70000000;distance+=65536)
         for(int sign=-1;sign<=1;sign+=2) {
             unsigned char *p=VirtualAlloc((void*)(sign<0?at-distance:at+distance),ANIMLD_PAGE,MEM_RESERVE|MEM_COMMIT,PAGE_READWRITE);
             if(!p) continue;
-            const intptr_t d1=(intptr_t)p-(intptr_t)(image+ANIMLD_READER+5),d2=(intptr_t)p-(intptr_t)(image+ANIMLD_MAKE_CALL+5),
-                           d3=(intptr_t)p-(intptr_t)(image+ANIMLD_INIT_CALL+5);
+            const intptr_t d1=(intptr_t)p-(intptr_t)(X4P(ANIMLD_READER)+5),d2=(intptr_t)p-(intptr_t)(X4P(ANIMLD_MAKE_CALL)+5),
+                           d3=(intptr_t)p-(intptr_t)(X4P(ANIMLD_INIT_CALL)+5);
             if(d1>INT32_MIN+0x10000 && d1<INT32_MAX-0x10000 && d2>INT32_MIN+0x10000 && d2<INT32_MAX-0x10000 &&
                d3>INT32_MIN+0x10000 && d3<INT32_MAX-0x10000) return p;
             VirtualFree(p,0,MEM_RELEASE);
@@ -288,18 +288,18 @@ static unsigned char *animld_alloc_page(void) {
 static void animld_abs_jump(unsigned char *p,const void *target) {p[0]=0x48;p[1]=0xb8;memcpy(p+2,&target,8);p[10]=0xff;p[11]=0xe0;}
 /* mov r9,rdi (the set being made); mov rax,imm64; jmp rax (15 bytes) */
 static void animld_make_stub(unsigned char *p,const void *target) {p[0]=0x49;p[1]=0x89;p[2]=0xf9;animld_abs_jump(p+3,target);}
-static int32_t animld_rel(unsigned from_rva,const void *target) {return (int32_t)((intptr_t)target-(intptr_t)(image+from_rva+5));}
+static int32_t animld_rel(unsigned from_rva,const void *target) {return (int32_t)((intptr_t)target-(intptr_t)(X4P(from_rva)+5));}
 /* A re-pointed call: 0 original, 1 ours (its stub), -1 anything else. */
 static int animld_site_state(unsigned call,unsigned target,unsigned stub) {
-    unsigned char now[5];int32_t d;if(!read_local(image+call,now,5) || now[0]!=0xe8) return -1;
+    unsigned char now[5];int32_t d;if(!read_local(X4P(call),now,5) || now[0]!=0xe8) return -1;
     memcpy(&d,now+1,4);
-    if(d==animld_rel(call,image+target)) return 0;
+    if(d==animld_rel(call,X4P(target))) return 0;
     return animld_page && d==animld_rel(call,animld_page+stub)?1:-1;
 }
 static int animld_call_state(void) {return animld_site_state(ANIMLD_MAKE_CALL,ANIMLD_ASSET,ANIMLD_MAKE_STUB);}
 static int animld_init_state(void) {return animld_site_state(ANIMLD_INIT_CALL,ANIMLD_PART_SET,ANIMLD_INIT_STUB);}
 static int animld_repoint(unsigned call,unsigned target,unsigned stub,int on) {
-    const int32_t from=animld_rel(call,image+target),to=animld_rel(call,animld_page+stub);
+    const int32_t from=animld_rel(call,X4P(target)),to=animld_rel(call,animld_page+stub);
     return on?view_cas_bytes(call+1u,(const unsigned char*)&from,(const unsigned char*)&to,4):view_cas_bytes(call+1u,(const unsigned char*)&to,(const unsigned char*)&from,4);
 }
 static int animld_install(void) {
@@ -312,7 +312,7 @@ static int animld_install(void) {
     animld_abs_jump(animld_page+ANIMLD_READER_STUB,(const void*)animld_read);
     memcpy(animld_page+ANIMLD_TRAMPOLINE,animld_head,sizeof(animld_head));
     {   /* jmp [rip+0]; dq reader+5 */
-        unsigned char *t=animld_page+ANIMLD_TRAMPOLINE+sizeof(animld_head);const void *back=image+ANIMLD_READER+sizeof(animld_head);
+        unsigned char *t=animld_page+ANIMLD_TRAMPOLINE+sizeof(animld_head);const void *back=X4P(ANIMLD_READER)+sizeof(animld_head);
         t[0]=0xff;t[1]=0x25;memset(t+2,0,4);memcpy(t+6,&back,8);
     }
     animld_make_stub(animld_page+ANIMLD_MAKE_STUB,(const void*)animld_make);
@@ -346,7 +346,7 @@ static int animld_check(void) {
     if(!animld_installed) return 1;
     if(InterlockedCompareExchange64(&animld_failures,0,0)) return 0;
     unsigned char now[5];
-    if(!read_local(image+ANIMLD_READER,now,5) || memcmp(now,animld_patched,5)) return animld_fail("entry_lost");
+    if(!read_local(X4P(ANIMLD_READER),now,5) || memcmp(now,animld_patched,5)) return animld_fail("entry_lost");
     if(animld_call_state()!=1) return animld_fail("site_lost");
     if(animld_init_state()!=1) return animld_fail("init_site_lost");
     return 1;

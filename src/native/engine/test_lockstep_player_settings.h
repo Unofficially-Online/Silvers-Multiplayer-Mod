@@ -306,34 +306,34 @@ static void test_player_settings_native_image(const char *path) {
     image=test_pmath_map(path);pnat_base=image;
     pss_pin_tab=pss_pin_table;pss_pin_count=PSS_PIN_COUNT;pss_pins_checked=0;assert(pss_pins());
     /* Every patched entry starts as pinned; the getters' copied first instructions are what X4 has. */
-    for(unsigned h=0;h<PSS_HOOKS;h++) assert(!memcmp(image+pss_hook_rva(h),pss_hook_orig(h),5));
-    for(unsigned i=0;i<PSS_ARGS;i++) assert(!memcmp(image+pss_args[i].rva,pss_args[i].bytes,pss_args[i].prologue));
+    for(unsigned h=0;h<PSS_HOOKS;h++) assert(!memcmp(X4P(pss_hook_rva(h)),pss_hook_orig(h),5));
+    for(unsigned i=0;i<PSS_ARGS;i++) assert(!memcmp(X4P(pss_args[i].rva),pss_args[i].bytes,pss_args[i].prologue));
     /* The offsets as X4's own code uses them (each inside a pinned body). */
     unsigned d=0;
-    memcpy(&d,image+0x70a737u+3,4);assert(d==0x6bb8u);memcpy(&d,image+0x70a760u+3,4);assert(d==0x6bc0u);      /* mov [rcx+paint],rdx; [rdi+last],rbx */
-    memcpy(&d,image+0x70a91au+3,4);assert(d==0x6bc8u);memcpy(&d,image+0x70a943u+3,4);assert(d==0x6bd0u);      /* clothing */
-    memcpy(&d,image+0x1b9680u+3,4);assert(d==0x8a6d0u);                                                        /* SetPlayerIllegalWare: add rcx,wares */
-    memcpy(&d,image+0x1dcf93u+4,4);assert(d==0x8a6acu);                                                        /* quantity, behind the level */
-    assert(image[0x154907u]==0x4d && image[0x154909u]==0x48 && image[0x15490au]==0x20 && image[0x15491cu]==0x28);   /* capacity +0x20, size +0x28 */
-    memcpy(&d,image+0x6d83f7u+3,4);assert(d==0x6bb8u);memcpy(&d,image+0x6d8420u+3,4);assert(d==0x7c0u);       /* the reader: the player's, the macro's */
-    memcpy(&d,image+0x6bf580u+3,4);assert(d==0x6bc8u);
-    assert(image[PSS_CLOTHING_GO]==0x4d && image[PSS_CLOTHING_GO+1]==0x85 && image[PSS_CLOTHING_GO+2]==0xc9);       /* test r9,r9 */
-    assert(!memcmp(image+PSS_CLOTHING_DEFAULT,"\x48\x8b\x4f\x60",4) && image[PSS_CLOTHING_STOCK]==0x57);           /* mov rcx,[rdi+0x60]; push rdi */
-    assert(!memcmp(image+0x6bf541u,"\x48\x8b\xda\x48\x8b\xf9",6));                                                 /* mov rbx,rdx; mov rdi,rcx */
-    memcpy(&d,image+0x8fa766u+3,4);assert(d==PSS_WARE_LIST);memcpy(&d,image+0x8fa7c8u+2,4);assert(d==PSS_WARE_FLAGS);
-    memcpy(&d,image+0x8fa7d5u+2,4);assert(d==PSS_WARE_LICENCE);
-    memcpy(&d,image+0x1b9750u+2,4);assert(d==8u*PSS_OWNER_SLOT);                                                 /* SetPlayerLogo: call [rax+0x1610] */
-    memcpy(&d,image+0x1b9771u+3,4);assert(d==PSS_FACTION_DATA);memcpy(&d,image+0x1b9778u+3,4);assert(d==PSS_LOGO_FILE);
-    memcpy(&d,image+PSS_OWNER_FN+3,4);assert(d==PSS_COVER);
+    memcpy(&d,X4P(0x70a737u)+3,4);assert(d==0x6bb8u);memcpy(&d,X4P(0x70a760u)+3,4);assert(d==0x6bc0u);      /* mov [rcx+paint],rdx; [rdi+last],rbx */
+    memcpy(&d,X4P(0x70a91au)+3,4);assert(d==0x6bc8u);memcpy(&d,X4P(0x70a943u)+3,4);assert(d==0x6bd0u);      /* clothing */
+    memcpy(&d,X4P(0x1b9680u)+3,4);assert(d==0x8a6d0u);                                                        /* SetPlayerIllegalWare: add rcx,wares */
+    memcpy(&d,X4P(0x1dcf93u)+4,4);assert(d==0x8a6acu);                                                        /* quantity, behind the level */
+    assert(X4P(0x154907u)[0]==0x4d && X4P(0x154909u)[0]==0x48 && X4P(0x15490au)[0]==0x20 && X4P(0x15491cu)[0]==0x28);   /* capacity +0x20, size +0x28 */
+    memcpy(&d,X4P(0x6d83f7u)+3,4);assert(d==0x6bb8u);memcpy(&d,X4P(0x6d8420u)+3,4);assert(d==0x7c0u);       /* the reader: the player's, the macro's */
+    memcpy(&d,X4P(0x6bf580u)+3,4);assert(d==0x6bc8u);
+    assert(X4P(PSS_CLOTHING_GO)[0]==0x4d && X4P(PSS_CLOTHING_GO+1)[0]==0x85 && X4P(PSS_CLOTHING_GO+2)[0]==0xc9);       /* test r9,r9 */
+    assert(!memcmp(X4P(PSS_CLOTHING_DEFAULT),"\x48\x8b\x4f\x60",4) && X4P(PSS_CLOTHING_STOCK)[0]==0x57);           /* mov rcx,[rdi+0x60]; push rdi */
+    assert(!memcmp(X4P(0x6bf541u),"\x48\x8b\xda\x48\x8b\xf9",6));                                                 /* mov rbx,rdx; mov rdi,rcx */
+    memcpy(&d,X4P(0x8fa766u)+3,4);assert(d==PSS_WARE_LIST);memcpy(&d,X4P(0x8fa7c8u)+2,4);assert(d==PSS_WARE_FLAGS);
+    memcpy(&d,X4P(0x8fa7d5u)+2,4);assert(d==PSS_WARE_LICENCE);
+    memcpy(&d,X4P(0x1b9750u)+2,4);assert(d==8u*PSS_OWNER_SLOT);                                                 /* SetPlayerLogo: call [rax+0x1610] */
+    memcpy(&d,X4P(0x1b9771u)+3,4);assert(d==PSS_FACTION_DATA);memcpy(&d,X4P(0x1b9778u)+3,4);assert(d==PSS_LOGO_FILE);
+    memcpy(&d,X4P(PSS_OWNER_FN)+3,4);assert(d==PSS_COVER);
     {   /* the calls the replaced bodies make: 0x7a93f0 and HasLicence at their pinned places */
-        int32_t rel=0;memcpy(&rel,image+0x6d841bu+1,4);assert(image[0x6d841bu]==0xe8 && 0x6d841bu+5u+(unsigned)rel==PSS_MACRO_PROPS);
-        memcpy(&rel,image+0x8fa7eau+1,4);assert(image[0x8fa7eau]==0xe8 && 0x8fa7eau+5u+(unsigned)rel==PSS_HAS_LICENCE);
-        memcpy(&rel,image+0x1b9696u+1,4);assert(image[0x1b9696u]==0xe8 && 0x1b9696u+5u+(unsigned)rel==PSS_PUSH_BACK);
+        int32_t rel=0;memcpy(&rel,X4P(0x6d841bu)+1,4);assert(X4P(0x6d841bu)[0]==0xe8 && X4REL(0x6d841bu+5u,rel)==PSS_MACRO_PROPS);
+        memcpy(&rel,X4P(0x8fa7eau)+1,4);assert(X4P(0x8fa7eau)[0]==0xe8 && X4REL(0x8fa7eau+5u,rel)==PSS_HAS_LICENCE);
+        memcpy(&rel,X4P(0x1b9696u)+1,4);assert(X4P(0x1b9696u)[0]==0xe8 && X4REL(0x1b9696u+5u,rel)==PSS_PUSH_BACK);
     }
     /* Tampered code refuses: a reader's body, a setter, the Player vtable's slot 706. */
-    image[PSS_PAINT_FN+0x40]^=1;pss_pins_checked=0;assert(!pss_pins() && pin_failed_rva==PSS_PAINT_FN);image[PSS_PAINT_FN+0x40]^=1;
-    image[0x1b96d0u+0x80]^=1;pss_pins_checked=0;assert(!pss_pins() && pin_failed_rva==0x1b96d0u);image[0x1b96d0u+0x80]^=1;
-    image[PSS_PLAYER_VTABLE+8u*PSS_OWNER_SLOT]^=8;pss_pins_checked=0;assert(!pss_pins() && pin_failed_rva==PSS_PLAYER_VTABLE);image[PSS_PLAYER_VTABLE+8u*PSS_OWNER_SLOT]^=8;
+    X4P(PSS_PAINT_FN+0x40)[0]^=1;pss_pins_checked=0;assert(!pss_pins() && pin_failed_rva==PSS_PAINT_FN);X4P(PSS_PAINT_FN+0x40)[0]^=1;
+    X4P(0x1b96d0u+0x80)[0]^=1;pss_pins_checked=0;assert(!pss_pins() && pin_failed_rva==0x1b96d0u);X4P(0x1b96d0u+0x80)[0]^=1;
+    X4P(PSS_PLAYER_VTABLE+8u*PSS_OWNER_SLOT)[0]^=8;pss_pins_checked=0;assert(!pss_pins() && pin_failed_rva==PSS_PLAYER_VTABLE);X4P(PSS_PLAYER_VTABLE+8u*PSS_OWNER_SLOT)[0]^=8;
     pss_pins_checked=0;assert(pss_pins());pss_pins_checked=0;
     VirtualFree(image,0,MEM_RELEASE);image=prior;pnat_base=prior_base;
     printf("Player settings verified on the pinned image: %u pinned functions, %u patched entries, the offsets and calls\n",(unsigned)PSS_PIN_COUNT,(unsigned)PSS_HOOKS);

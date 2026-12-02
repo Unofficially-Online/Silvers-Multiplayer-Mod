@@ -100,7 +100,7 @@ static int wpr_pins(void) {
     unsigned char bytes[4096];
     if(!world_find_pins()||!wp_pins_ok())return 0;
     for(unsigned i=0;i<sizeof(pins)/sizeof(*pins);i++){
-        const world_action_pin *p=&pins[i];if(p->size>sizeof(bytes)||!read_local(image+p->rva,bytes,p->size))return 0;
+        const world_action_pin *p=&pins[i];if(p->size>sizeof(bytes)||!read_local(X4P(p->rva),bytes,p->size))return 0;
         for(unsigned j=0;j<4;j++){const wp_patch *owned=&wp_patches[j];
             if(owned->owned&&owned->rva>=p->rva&&owned->rva+owned->size<=p->rva+p->size){
                 if(memcmp(bytes+owned->rva-p->rva,&owned->patched,owned->size))return 0;

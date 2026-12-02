@@ -40,8 +40,8 @@ static int ai_origin_begin(ai_origin_frame *frame,void *exec,uintptr_t caller) {
     if(!(boot_options&281474976710656ULL) || !stats.active || boot_phase!=3 || GetCurrentThreadId()!=ui_thread) return 0;
     memset(frame,0,sizeof(*frame));frame->previous=ai_origin_current;frame->exec=exec;
     unsigned __int128 word=0;
-    frame->valid=ai_installed && caller==(uintptr_t)(image+0x106e3fb) &&
-        read_local(image+AI_WORD,&word,16) && word==ai_patched_word && ai_origin_identity(exec,&frame->value,&frame->id);
+    frame->valid=ai_installed && caller==(uintptr_t)(X4P(0x106e3fb)) &&
+        read_local(X4P(AI_WORD),&word,16) && word==ai_patched_word && ai_origin_identity(exec,&frame->value,&frame->id);
     ai_origin_current=frame;return 1;
 }
 static void ai_origin_end(ai_origin_frame *frame,int entered) {
@@ -58,14 +58,14 @@ static uint64_t ai_origin_consume(void *exec) {
 }
 static void ai_call_original(ai_run_fn original,void *exec) {
     if(!(boot_options&281474976710656ULL) || !stats.active || boot_phase!=3 || GetCurrentThreadId()!=ui_thread ||
-       original!=(ai_run_fn)(image+AI_ORIGINAL) || !ai_origin_same(ai_origin_current,exec)) {original(exec);return;}
+       original!=(ai_run_fn)(X4P(AI_ORIGINAL)) || !ai_origin_same(ai_origin_current,exec)) {original(exec);return;}
     ai_origin_dispatch dispatch={ai_origin_dispatch_current,ai_origin_current,0};ai_origin_dispatch_current=&dispatch;
     original(exec);
     if(ai_origin_dispatch_current!=&dispatch || !dispatch.consumed) ++ai_failures;
     ai_origin_dispatch_current=dispatch.previous;
 }
 /* Pass this original-once adapter through any enclosing read-only observer. */
-static void ai_dispatch_original(void *exec) {ai_call_original((ai_run_fn)(image+AI_ORIGINAL),exec);}
+static void ai_dispatch_original(void *exec) {ai_call_original((ai_run_fn)(X4P(AI_ORIGINAL)),exec);}
 
 static unsigned ai_actor(void *context) {
     unsigned char *entity;
@@ -113,9 +113,9 @@ static void *world_trace_ai_owner(void *context) {
 }
 static void world_trace_ai_execute(ai_run_fn original,world_trace_event *event,void *owner,void *exec,void *context,uintptr_t caller) {
     if(event) {
-        if(caller!=(uintptr_t)(image+0x106e3fb) ||
+        if(caller!=(uintptr_t)(X4P(0x106e3fb)) ||
            !ai_script(context,event->script) || !read_local((unsigned char*)exec+0x18,&event->pc_before,8)) event->errors|=32;
-        else event->caller=(unsigned)(caller-(uintptr_t)image);
+        else event->caller=(unsigned)(X4R(caller));
     }
     original(exec);
     if(event) {
@@ -182,20 +182,20 @@ done:
     }
 }
 static int ai_swap(unsigned __int128 expected,unsigned __int128 value) {
-    DWORD old,ignored;if(!VirtualProtect(image+AI_WORD,16,PAGE_EXECUTE_READWRITE,&old)) return 0;
-    unsigned __int128 actual=__sync_val_compare_and_swap((unsigned __int128*)(image+AI_WORD),expected,value);
-    VirtualProtect(image+AI_WORD,16,old,&ignored);FlushInstructionCache(GetCurrentProcess(),image+AI_WORD,16);
+    DWORD old,ignored;if(!VirtualProtect(X4P(AI_WORD),16,PAGE_EXECUTE_READWRITE,&old)) return 0;
+    unsigned __int128 actual=__sync_val_compare_and_swap((unsigned __int128*)(X4P(AI_WORD)),expected,value);
+    VirtualProtect(X4P(AI_WORD),16,old,&ignored);FlushInstructionCache(GetCurrentProcess(),X4P(AI_WORD),16);
     return actual==expected;
 }
 static int ai_install(int seed) {
     if(!boot_mode || !IsProcessorFeaturePresent(PF_COMPARE_EXCHANGE128) ||
-       !hash_ok(image+0x106e3e0,48,"fad322a196c7bfa17c02d56cf2e0c1ff711a3e81dc61573d16314c19f8cfe20a") ||
-       !hash_ok(image+AI_ORIGINAL,303,"7509510d2582f326fb87c58a23b715d1f7499577bf681c67377347314e3aa759")) return 0;
+       !hash_ok(X4P(0x106e3e0),48,"fad322a196c7bfa17c02d56cf2e0c1ff711a3e81dc61573d16314c19f8cfe20a") ||
+       !hash_ok(X4P(AI_ORIGINAL),303,"7509510d2582f326fb87c58a23b715d1f7499577bf681c67377347314e3aa759")) return 0;
     unsigned char *stub=thunk+128;
     if(!thunk_slot_ready(128)) return 0;
-    intptr_t distance=(intptr_t)stub-(intptr_t)(image+0x106e3fb);
+    intptr_t distance=(intptr_t)stub-(intptr_t)(X4P(0x106e3fb));
     if(distance<INT32_MIN || distance>INT32_MAX) return 0;
-    memcpy(&ai_original_word,image+AI_WORD,16);ai_patched_word=ai_original_word;
+    memcpy(&ai_original_word,X4P(AI_WORD),16);ai_patched_word=ai_original_word;
     int32_t relative=(int32_t)distance;memcpy((unsigned char*)&ai_patched_word+7,&relative,4);
     if(!ai_swap(ai_original_word,ai_patched_word)) return 0;
     ai_seeded=seed;ai_installed=1;ai_full_layout_verified=1;return 1;

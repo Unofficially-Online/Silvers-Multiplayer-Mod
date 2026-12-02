@@ -26,7 +26,7 @@ static LONG CALLBACK bw_handler(EXCEPTION_POINTERS *e) {
     if(i>=0 && i<(LONG64)BW_ROWS) {
         bw_row *r=&bw_rows[i];uint32_t v=0;read_local((const void *)bw_addr[b],&v,4);
         const uintptr_t rip=(uintptr_t)c->Rip;
-        r->tick=stats.issued;r->thread=GetCurrentThreadId();r->rva=rip>=(uintptr_t)image && rip<(uintptr_t)image+0x6fa9000?(uint32_t)(rip-(uintptr_t)image):0xffffffffu;
+        r->tick=stats.issued;r->thread=GetCurrentThreadId();r->rva=rip>=(uintptr_t)image && rip<(uintptr_t)X4P(0x6fa9000)?(uint32_t)(X4R(rip)):0xffffffffu;
         r->bank=b;r->value=v;
     }
     c->Dr6=0;return EXCEPTION_CONTINUE_EXECUTION;

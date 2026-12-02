@@ -172,6 +172,27 @@ missiles. Only a hit on another player's ship is still decided by a claim (the p
 `HIT_CLAIMS_STATUS native_out=` (your hits on other ships) and `PILOT_FIRE_STATUS attacks=` (`slots=`: the attacks
 counted per player, `told=`: those the shared scripts heard) say what ran.
 
+**A ship you keep shooting turns hostile and fires back** (fixed 1 Dec after the 0.24.0 manual test: player 2 at a
+Terran Katana in Mars, the ship never turned hostile, never fired back). X4 weighs the player's aimed shot fully in the
+relation boost that turns the victim hostile (the victim's attacked-by handler, called by `change_relation_on_attack`),
+but only when the gun's controller is X4's player controller; any other shot of a player-owned ship counts as a stray
+shot, a hundredth of it. The fire lease puts its own controller on every player's guns (player 1's too), so every
+player's fire counted as stray. Now a gun the lease holds for the attacking player's ship counts as that player's aimed
+gun, the same answer on every client. `PILOT_FIRE_STATUS attacks=... boosts=` (X4's own yes, then per player) and
+`stray=` say how the attacks were weighed; `owner_calls=`/`owner_last=` count every player-owned attack X4 reported for
+the bail roll (`owner=`: those of a player's own ship). With own companies (factions mode; the manual test was one) a
+player's ship and fleet belong to that player's company, and X4 reports an attack for the bail roll only for the player
+faction's attackers: player 2..N never made a crew bail. Now an attacker of a player's own company counts as the
+player's (`company=` per player, `fleet=` the company's other ships, which go to their own player as player 1's fleet's
+go to player 1). The attack's scripts run with the attacking player's company as the player faction: the reputation
+an attack costs (`add_faction_relation faction.player`, which MD fixes to player 1's faction when it loads) and a ship
+the player claims with the suit's repair laser (`claim_ship faction.player`) are that company's (`relations=`,
+`claims=` per player). Action test `provoke` (`--mode factions --faction argon`, or coop; `--armed` for targets that
+fire back): each player shoots a Katana until it turns hostile, until its crew bails, then claims it with the suit.
+Live (2 Dec): coop, two clients, both players hostile, bailed and claimed, in sync; three clients, all three targets
+hostile and bailed, the same rows on every client; factions, both targets hostile and firing back, player 2's crew
+bailed, and (one X4) player 2's claim went to its own company.
+
 **Making a pilot bail, claiming the ship, going aboard** (24 Nov, every player): shoot a ship until its shields are
 down and its hull is below 75 %, and every 30 s while you keep hitting it X4 rolls whether its crew bails out (about
 one in three for a fighter against a corvette, the same chance as player 1's: the roll counts your own ship as the
@@ -2027,7 +2048,9 @@ python tools/dev/release_check.py story --gate-dll <dll> --players 2 --slots 2,1
 python tools/dev/release_check.py story --gate-dll <dll> --players 3 --slots 3 --locks
 # the chat's death lines: player 2 and player 1 killed by Xenon fighters, player 2 by the Tide in Avarice I
 python tools/dev/release_check.py death --gate-dll <dll> --players 2 --locks
-# all three; and the verdicts again from finished runs (no X4)
+# what player 2 and player 3 see of fixed spots against player 1's view (pictures, render statistics, audio)
+python tools/dev/release_check.py render --gate-dll <dll> --locks [--session2 <2p cadet session> --session3 <3p>]
+# all four; and the verdicts again from finished runs (no X4)
 python tools/dev/release_check.py all --candidate <dll> --baseline <dll>@<commit> --save ... --session ... --recipe ... --locks
 python tools/dev/release_check.py report perf|missions|satellite|story RUN [RUN ...] [--slot K]
 python tools/dev/release_check.py perf-logs BASE_CLIENT.log CAND_CLIENT.log [--base-run RUN --cand-run RUN]
@@ -2068,6 +2091,40 @@ python tools/dev/release_check.py perf-logs BASE_CLIENT.log CAND_CLIENT.log [--b
   A paused pair run keeps its line in `want-both.txt`: at the head it stands right behind the next line (that run goes
   first), and once the pause is lifted it is at the head again (27 Nov: the pause took the line out, and the run came
   back at the end of the queue).
+- **Render parity** (`render`, `tools/dev/render_parity.py`, 1 Dec). The user's player 2 saw a slightly darker scene,
+  ships not lit as they should be, less detail that grew up close and quieter weapons of other ships. The check plays
+  the same spots three times on the cadet start, music volume 0 on every client and the HUD off: run A with player 1
+  as the viewer (players 2..N 60 km to the side in the same sector), run B with player 2 at the same spots and poses on
+  the same ticks and player 1 60 km away, run C with player 3 (`--solo 3` of a three-player session inside the same
+  pair turn; `--three-clients` for three X4 on x4-a, x4-b, x4-d), and with `--runs A,B,R,C` a control run R (run A
+  again: what differs between two p1-views is the runs' own noise; every measure's noise is then at least twice its
+  control difference, and the control's own rows are reported as a check). Spots: open space in front of the trade station
+  IDJ-703, inside Sol's asteroid belt (Asteroid Belt sector SBC-161 at y -70 km: the region asteroidbelt_main with its
+  fog, nebula and asteroid fields), beside a Terran carrier made for the test (no pilot, at rest), a battle of Terran
+  and Xenon fighters ahead (the viewer's hull floored at 60%), on foot on a pad of IDJ-703. Each spot: the ship put by
+  `goto_obj` (the test placement, looking at its reference) and stopped, readings every second (op `rp_look`: the
+  viewer's pose and X4's own render statistics, `gate.render_stats`, lockstep_render_stats.h, read only), two shots of
+  three frames of every client's window by the showcase's capture path (ffmpeg gfxcapture of the window on display 3),
+  the audio level of every client's process from the Windows session meter (`tools/dev/audio_meter.py`; it reads the
+  game's stream before the session's mute, so the muted test clients are measured). The report compares p2-view
+  (run B, client 2) and p3-view (run C, client 3) with p1-view (run A, client 1) per spot: picture metrics
+  (luminance mean, contrast, p5/p50/p95, dark and bright shares, the middle's light and detail, the detail of the whole
+  picture), X4's render statistics (the LOD pick, the draw entry, the render queue's nodes, bodies queued, the zones'
+  render helper, the field render pass, effects tried, culled and made: X4 clears them every frame, so they are read
+  from outside each client's process a few hundred times a second, `tools/dev/render_stats_sampler.py`, read only;
+  per spot the samples' mean and each second's maximum), the asteroids within 20 km of the viewer's ship (op
+  `rp_field`) and the audio in dB; a
+  difference beyond its noise (`render_parity.NOISE`: a floor, a share of the value, doubled in the battle, and three
+  times the metric's spread inside each run) is a row, and the check FAILS on any row; a viewer's pose that differs
+  between the runs is a row too (the setup failed). Results: `.local/render-parity/results/render-<time>/` (report.txt,
+  rows.json, run-A/B/C.json with every reading, shots/, pairs/ with the two views side by side over their difference).
+  `render_parity.py report <results>` gives the verdict again without X4. Each X4 starts only with 12 GB free right
+  before it (the launcher's `X4LS_LAUNCH_MIN_FREE_GB`). Since 2 Dec: music, speech and interface volume 0 on every
+  client (each player's story calls and chimes come at its own moments); a sixth spot, the duet (the battle with every
+  other player 100 m beside the viewer, each client's level against client 1's at the same moments); at every reading
+  a census of the voices X4 plays (`gate.sound_census`, op `rp_sound`: name, gain, distance, curve, filter; the report
+  lists the loudest per spot and compares the class volumes); `--runs S1,SR,S2` plays player 1, player 1 again and
+  player 2 of a two-player session as the only X4 on x4-d (`--solo`, no pair turn), "What players 2..N hear" below.
 - **Disk.** No run starts with less than 8 GB free on the drive (`--min-free-gb`; it waits before taking its
   slots). After its verdict a run keeps `release-check-report.txt` (the verdict), the census records
   (`x4lan-census-*.txt`), the crash notes and the relay's summaries; its raw X4 logs, saves and relay journals are
@@ -3988,6 +4045,96 @@ presentation scope on client 2: the simulation itself made none), no reveal on e
 without the look), relations unchanged; npc2_h4n (the map open, never moved; before: 71 objects apart at 6,300 across 37
 sectors) in sync through 7,601 too, so that split was the same writer: an open map's own requests. Runs on one PC
 through the proof tree (this branch with contrib/ferrite-117-four merged, for the plans), the PC's queue and slot locks.
+
+## What players 2..N hear: the fights beside them, through an open cockpit, footsteps that end (2 Dec; one X4 on x4-d)
+
+The user's player 2 of 1 Dec: "weapons feel quieter from other ships", "audio feels a bit different". render_parity's
+audio rows of 1 Dec (render-20261201-223650) had the battle at -13.0 dB on client 1, -21.0 on client 2, -16.9 on client
+3 (the control -15.7), and clients 2 and 3 louder at the station. The test profiles' sound settings are the same on
+every client (X4LS_CLIENT_CONFIG, the same config.xml); the user's own player 2 had its own config apart until 1 Dec
+(docs/LAUNCHER.md "Changes made in multiplayer": volume 0.24 against 0.13, ambient 0.07 against 0.00).
+
+How it was found: `gate.sound_census` (lockstep_sound_census.h, read only) lists the voices X4 plays on a client, their
+gain, distance curve and the low-pass filter, and render_parity reads it at every reading (op `rp_sound`); the duet spot
+puts every player 100 m beside the viewer at one fight; `--runs S1,S2` plays the same plan with player 1 or player 2 as
+the only X4 on x4-d (`--solo`), SR is S1 again (the control). Four causes, the first three fixed:
+
+- **The effects of a fight near player 2 were not made.** EffectObject creation `0xd717a0` skips a short effect
+  farther from the camera than its visible distance, and the effects group answered that camera with view point 1's
+  stand-in, one stand-in per sector: an NPC fight 1-2 km from player 2, player 1 60 km away in the same sector, was
+  culled on every client (S2 on build c2: 25.0 of 25.7 creations a frame culled at the battle, player 1 at the same
+  spot 9.1 of 20.9), and the muzzle and impact sounds with them. Now an effect is judged from the latched view point
+  of its sector nearest to it (`rc_effect_nearest`, lockstep_region_camera.h; the same on every client: latched view
+  points, simulation transforms at the effect's own time). Status `REGION_CAMERA effect_policy=calls/own/stand-in/near/first`.
+  It replaces 0.24.1's rule of 1 Dec (`rc_effect_shared_sector`: while a seated player 2..N's ship was in view point
+  1's sector, every short effect there was made, also those far from every player; status `.../shared`): that one
+  made more effects than stock, and covered view point 1's sector only (not players 2 and 3 in a sector without
+  player 1, nor a player on foot).
+- **Player 2's own hull muffled everything outside.** X4 lowers and low-pass filters a sound by the transmissions of
+  the components between it and the listener's room; a ship and its cockpit are open (1.0) when ship slot 1147
+  (`0x7dcb00`) finds an entity at the pilot post, X4's player at slot 1's post. A slot player sits outside its ship's
+  tree, so player 2's ship was closed: client 2's battle voices were filtered at every reading, client 1's never.
+  `native_gate_ship_sound_open` (a session default, lockstep_ship_open.h) answers open for a seated slot's ship, X4's
+  answer for every other (status `PLAYER_SOUND open=on/installed/calls/slot_answers`; tick check 221 `open_slot_lost`).
+- **A walking noise that never ended.** X4 stops a voice (`0x14ef7b0`) only with the voice's own emitter; the sound's
+  source rule gives player 2's sounds X4's player's emitter, so their stops never matched, and the walking noise loop
+  (`footstep_player_walking_noise_01`, repeat -1, at the listener) played through the whole foot spot after player 2's
+  walk (client 2 5.4 dB louder there, gain 0.39). The stop's entry now continues with the voice's own emitter when
+  the rule had replaced it (status `PLAYER_SOUND ... stop=installed/calls/moved/parked`).
+- **Each player's story at its own moments** (not a fault): a call's lines, its chimes (ui_mission_objective,
+  comm_incoming_off) and a player's alerts come when that player's story or fight brings them, so render_parity sets
+  music, speech and interface volume to 0 on every client (CLIENT_SETTINGS); the census still lists those voices.
+
+Live, S1 against S2 (one X4 each on x4-d, the cadet start, 2 Dec; mean of each second's peak):
+
+| spot | build c2 (before) p1 / p2 | c6 (effects, open cockpit) p1 / p2 | c7/c8 (all three, interface 0) p1 / p2 |
+| --- | --- | --- | --- |
+| battle | -11.2 / -24.4 dB | -10.3 / -13.1 dB | -11.6 / -13.8 dB |
+| duet | -9.0 / -14.4 dB | -10.4 / -12.2 dB | -9.1 / -9.8 dB |
+| foot | -45.0 / -39.6 dB | -46.5 / -38.8 dB (the walking noise) | -45.8 / -46.8 dB |
+| station | -46.3 / -40.6 dB | -46.2 / -40.7 dB (player 2's story chimes) | -46.6 / -45.0 dB |
+| belt, carrier | -47.2 / -44.7, -47.5 / -47.5 dB | -46.9 / -44.8, -47.2 / -47.5 dB | -47.2 / -47.1, -47.5 / -47.6 dB |
+
+With c6 client 2's battle voices are no longer filtered (0 of 146 readings, before 143 of 143), the census's gain sum
+at the battle 2.44 against client 1's 2.60, the effects culled 5.0 of 26.4 a frame against 3.7 of 21.9. With c8 the
+walking noise is gone from client 2's foot readings (PLAYER_SOUND `stop=1/22723/1/0`: one moved voice's stop met) and
+no audio row is beyond the noise (3 dB; render-20261202-074746-c8solo, S1 of build c7, the same code; its control run
+SR got no readings: its X4 reached the start menu late beside three others, so the noise is the floor). The fights are
+the same script, not the same fight: the viewer's ship stands in it and the shots differ from run to run (run S1 of
+build c2, c6 and c7: -11.2, -10.3 and -11.6 dB, 77, 110 and 79 voices at the battle).
+
+The pair turn (render-20261202-040924-c8pair: A, B, R with two clients at 150 ms, C as `--solo 3`, S2; build c8).
+Run B (player 2 the viewer, both clients live) in sync through 5,380 ticks, its effect cull the same on both clients
+(`effect_policy=18431/0/0/8156/10211`: 8,156 effects judged from view point 2, 10,211 from view point 1); runs A and
+R split at tick 1052 and later at the census ticks exactly as the runs of 1 Dec without these changes did (the
+asteroid belt's split, contrib/ferrite-fields); C and S2 in sync. Audio (mean of each second's peak):
+
+| spot | p1 (A) | p1 again (R) | p2 (B) | p3 (C) | p2 alone (S2) |
+| --- | --- | --- | --- | --- | --- |
+| station | -46.3 | | -46.3 | -46.8 | -46.3 |
+| battle | -12.9 | -16.4 | -18.3 | -14.5 | -13.5 |
+| duet | -10.3 | -10.3 | -10.6 | -13.6 | -12.0 |
+| foot | -25.4 | -25.7 | -33.4 | -37.0 | -45.5 |
+
+The station is level for every view (1 Dec: p2 -38.6, p3 -34.8 against -46.4); the battle's control itself spreads
+3.5 dB (two runs of the same view: the fight is not the same twice), and every view lies inside twice that. The duet
+compares two clients at one fight at the same moments: client 2 beside client 1 -0.8 dB (run A) and -1.2 dB (R), the
+voices heard by both at +0.1 dB (median gain). In run B the meter read nothing from client 1 at any spot (its census
+lists the duet's voices: 167 heard by both clients, -0.1 dB), so B's own duet check failed on the meter. Open: the foot
+spot is louder in the pair runs than alone (a terran_s_01 ship's timeline sounds 225-243 m from the docked ship, ship
+blowouts near the pad), and client 1 there 8 dB louder than client 2; the test does not pin where the walk back ends
+(the place on foot varies), so it is not yet known whether this is the listener's place or the sound.
+
+After the merge with contrib/ferrite-p2-all (the nearest view point replacing 0.24.1's shared-sector rule; render
+-20261202-094136-m1pair, A and B at 150 ms): run B in sync through 5,380 ticks, `effect_policy=16750/0/0/7191/9495` on
+both clients; its duet client 2 beside client 1 +0.2 dB (-10.8 against -10.9), 156 voices heard by both at -0.1 dB;
+run A's 1052 split as before. The Windows meter read nothing from either client in that run A (as from client 1 in the
+earlier run B), while their censuses list the voices (A's duet: 76 heard by both, +0.1 dB): one run in two or three
+loses a client's session to the meter, so a -100 dB view is the meter, not the game.
+
+Not covered: the Linux gate has none of the three (a mixed session keeps the old sound for players 2..N there);
+sounds of player 1 heard on client 2 stay silent (parked), as player 2's are on client 1; the occlusion through a
+slot player's own station rooms on foot was not measured.
 
 ## Another player's ship in the menus: greyed out (1 Dec; two clients on one PC)
 

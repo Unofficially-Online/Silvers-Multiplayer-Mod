@@ -39,11 +39,11 @@ static void rejection_reattach_reads(void) {
     /* A local mode ack does not attest foreign engine bytes. The unchanged
        configuration check still rejects them, with no extra preliminary read. */
     reset_state();rotation_reject_mode=1;rotation_reject_boot=rotation_boot;
-    unsigned char byte=image[ROTATION_TAIL_WORD];protect_page(ROTATION_TAIL_WORD,PAGE_READWRITE);
-    image[ROTATION_TAIL_WORD]^=1;protect_page(ROTATION_TAIL_WORD,PAGE_EXECUTE_READ);
+    unsigned char byte=X4P(ROTATION_TAIL_WORD)[0];protect_page(ROTATION_TAIL_WORD,PAGE_READWRITE);
+    X4P(ROTATION_TAIL_WORD)[0]^=1;protect_page(ROTATION_TAIL_WORD,PAGE_EXECUTE_READ);
     test_read_count=0;test_read_enabled=1;TEST(rotation_rejection_enable(1) && !test_read_count);
     TEST(!reattach());test_read_enabled=0;TEST(test_read_count==24 && rotation_failure==ROTATION_E_CONFIG);
-    protect_page(ROTATION_TAIL_WORD,PAGE_READWRITE);image[ROTATION_TAIL_WORD]=byte;protect_page(ROTATION_TAIL_WORD,PAGE_EXECUTE_READ);
+    protect_page(ROTATION_TAIL_WORD,PAGE_READWRITE);X4P(ROTATION_TAIL_WORD)[0]=byte;protect_page(ROTATION_TAIL_WORD,PAGE_EXECUTE_READ);
     rotation_native_restore();
 }
 static void rejection_read_failures(void) {
@@ -53,8 +53,8 @@ static void rejection_read_failures(void) {
     unsigned total=0,stages=0,first_replay_read=UINT32_MAX;test_read_entry baseline[4096];unsigned count=0;
     for(unsigned fail=0;fail<=total;fail++) for(unsigned enabled=0;enabled<2;enabled++) {
         reset_state();rotation_reject_mode=(LONG)enabled;
-        TEST(rotation_load_enter((uintptr_t)(image+ROTATION_LOAD_SITE+5),(uintptr_t)(image+ROTATION_GAME_THIS)));
-        test_manager[0x89]=1;*(unsigned*)(image+ROTATION_APP_FLAGS_RVA)=4;
+        TEST(rotation_load_enter((uintptr_t)(X4P(ROTATION_LOAD_SITE)+5),(uintptr_t)(X4P(ROTATION_GAME_THIS))));
+        test_manager[0x89]=1;*(unsigned*)(X4P(ROTATION_APP_FLAGS_RVA))=4;
         current_agent=cohort_agents;current_movement=cohort_xml;
         test_read_count=0;test_fail_at=fail?fail-1:UINT32_MAX;test_read_enabled=1;
         TEST(call_role(0,current_agent)==tail_result && original_tails==1 && rotation_tail_returns==1);
@@ -85,8 +85,8 @@ static void rejection_read_failures(void) {
     /* Actual selected wrapper: original has returned before a foreign
        exception crosses the unlocked replay reader. No engine runs here. */
     TEST(first_replay_read!=UINT32_MAX);reset_state();rotation_reject_mode=1;
-    TEST(rotation_load_enter((uintptr_t)(image+ROTATION_LOAD_SITE+5),(uintptr_t)(image+ROTATION_GAME_THIS)));
-    test_manager[0x89]=1;*(unsigned*)(image+ROTATION_APP_FLAGS_RVA)=4;
+    TEST(rotation_load_enter((uintptr_t)(X4P(ROTATION_LOAD_SITE)+5),(uintptr_t)(X4P(ROTATION_GAME_THIS))));
+    test_manager[0x89]=1;*(unsigned*)(X4P(ROTATION_APP_FLAGS_RVA))=4;
     current_agent=cohort_agents;current_movement=cohort_xml;
     test_read_count=0;test_throw_at=first_replay_read;test_read_enabled=1;int caught=0;
     __try {(void)call_role(0,current_agent);} __except(EXCEPTION_EXECUTE_HANDLER){caught=1;}
@@ -109,8 +109,8 @@ static void rejection_lifetimes(void) {
     const unsigned expected[]={RP_ROLE_DUPLICATE,RP_INDEX_JOIN,RP_INDEX_JOIN,RP_LIFETIME_CLASS,RP_BANK_DUPLICATE};
     for(unsigned which=0;which<5;which++) {
         reset_state();rotation_reject_mode=1;
-        TEST(rotation_load_enter((uintptr_t)(image+ROTATION_LOAD_SITE+5),(uintptr_t)(image+ROTATION_GAME_THIS)));
-        test_manager[0x89]=1;*(unsigned*)(image+ROTATION_APP_FLAGS_RVA)=4;
+        TEST(rotation_load_enter((uintptr_t)(X4P(ROTATION_LOAD_SITE)+5),(uintptr_t)(X4P(ROTATION_GAME_THIS))));
+        test_manager[0x89]=1;*(unsigned*)(X4P(ROTATION_APP_FLAGS_RVA))=4;
         current_agent=cohort_agents;current_movement=cohort_xml;
         TEST(call_role(0,current_agent)==tail_result && !rotation_failure);
         unsigned role=1;char cls[16];memcpy(cls,cohort_xml+0x20,16);uint64_t length=*(uint64_t*)(cohort_xml+0x30);
@@ -118,11 +118,11 @@ static void rejection_lifetimes(void) {
         if(which==1)current_movement+=0xc00;
         if(which==2)current_agent+=0x1100;
         if(which==3){memcpy(cohort_xml+0x20,"player",7);*(uint64_t*)(cohort_xml+0x30)=6;}
-        if(which==4){*(unsigned*)(image+0x38f4ee4)=1;*(unsigned*)(image+0x2f4b6f4)=0;}
+        if(which==4){*(unsigned*)(X4P(0x38f4ee4))=1;*(unsigned*)(X4P(0x2f4b6f4))=0;}
         uintptr_t result;
         if(which==4) {
             typedef uintptr_t (*entry_fn)(void *,void *,void *,void *);
-            result=((entry_fn)(image+0xe870ef))(current_agent+0xae0,test_xml,current_agent,current_movement);
+            result=((entry_fn)(X4P(0xe870ef)))(current_agent+0xae0,test_xml,current_agent,current_movement);
         }else result=call_role(role,current_agent);
         TEST(result==tail_result && original_tails==2 && rotation_failure==ROTATION_E_INPUT);
         TEST(rotation_reject_first.stage==RR_LIFETIME && rotation_reject_first.predicate==expected[which]);

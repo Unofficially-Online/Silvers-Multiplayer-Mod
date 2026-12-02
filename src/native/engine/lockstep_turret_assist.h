@@ -55,7 +55,7 @@ static void *(*tast_find_test)(uint64_t id);                         /* tests: i
 static void *tast_find(uint64_t id) {
     void *map=NULL;
     if(tast_find_test) return id?tast_find_test(id):NULL;
-    return id && read_local(image+TAST_MAP,&map,8) && map?tast_fn.find(map,id,4):NULL;
+    return id && read_local(X4P(TAST_MAP),&map,8) && map?tast_fn.find(map,id,4):NULL;
 }
 /* The slot 2..N whose seat's ship holds the turret (itself or up to TAST_DEPTH parents up), 0 none. */
 static unsigned tast_slot_of(unsigned char *turret) {
@@ -90,23 +90,23 @@ static void tast_write_trampoline(unsigned char *p) {
     memcpy(p,code,9);memcpy(p+9,&t,8);
 }
 static void tast_original(unsigned char out[5]) {
-    const int32_t rel=(int32_t)((intptr_t)(image+TAST_PLAYER_TARGET)-(intptr_t)(image+TAST_SITE+5));out[0]=0xe8;memcpy(out+1,&rel,4);
+    const int32_t rel=(int32_t)((intptr_t)(X4P(TAST_PLAYER_TARGET))-(intptr_t)(X4P(TAST_SITE)+5));out[0]=0xe8;memcpy(out+1,&rel,4);
 }
 static int tast_pins(void) {
     for(unsigned i=0;i<sizeof(tast_pins_list)/sizeof(*tast_pins_list);i++)
-        if(!hash_ok(image+tast_pins_list[i].rva,tast_pins_list[i].size,tast_pins_list[i].sha)) {pin_failed_rva=tast_pins_list[i].rva;return 0;}
+        if(!hash_ok(X4P(tast_pins_list[i].rva),tast_pins_list[i].size,tast_pins_list[i].sha)) {pin_failed_rva=tast_pins_list[i].rva;return 0;}
     unsigned char want[5],now[5];tast_original(want);
-    if(!read_local(image+TAST_SITE,now,5) || memcmp(now,want,5)) {pin_failed_rva=TAST_SITE;return 0;}
-    tast_fn.target=(tast_out_fn)(void*)(image+TAST_PLAYER_TARGET);tast_fn.find=(tast_find_fn)(void*)(image+TAST_FIND);
+    if(!read_local(X4P(TAST_SITE),now,5) || memcmp(now,want,5)) {pin_failed_rva=TAST_SITE;return 0;}
+    tast_fn.target=(tast_out_fn)(void*)(X4P(TAST_PLAYER_TARGET));tast_fn.find=(tast_find_fn)(void*)(X4P(TAST_FIND));
     return 1;
 }
 static unsigned char *tast_alloc_page(void) {
-    uintptr_t at=(uintptr_t)(image+TAST_SITE)&~(uintptr_t)65535;
+    uintptr_t at=(uintptr_t)(X4P(TAST_SITE))&~(uintptr_t)65535;
     for(uintptr_t distance=65536;distance<0x70000000;distance+=65536)
         for(int sign=-1;sign<=1;sign+=2) {
             unsigned char *p=VirtualAlloc((void*)(sign<0?at-distance:at+distance),TAST_PAGE,MEM_RESERVE|MEM_COMMIT,PAGE_READWRITE);
             if(!p) continue;
-            const intptr_t d=(intptr_t)p-(intptr_t)(image+TAST_SITE+5);
+            const intptr_t d=(intptr_t)p-(intptr_t)(X4P(TAST_SITE)+5);
             if(d>INT32_MIN+0x10000 && d<INT32_MAX-0x10000) return p;
             VirtualFree(p,0,MEM_RELEASE);
         }
@@ -123,7 +123,7 @@ static int tast_install(void) {
     if(!VirtualProtect(tast_page,TAST_PAGE,PAGE_EXECUTE_READ,&ignored)) {tast_why="page";return 0;}
     FlushInstructionCache(GetCurrentProcess(),tast_page,TAST_PAGE);
     unsigned char original[5];tast_original(original);
-    const int32_t rel=(int32_t)((intptr_t)tast_page-(intptr_t)(image+TAST_SITE+5));
+    const int32_t rel=(int32_t)((intptr_t)tast_page-(intptr_t)(X4P(TAST_SITE)+5));
     tast_patched[0]=0xe8;memcpy(tast_patched+1,&rel,4);
     tast_installed=1;   /* before the site: an update that reaches it already answers */
     if(!view_cas_bytes(TAST_SITE,original,tast_patched,5)) {tast_installed=0;tast_why="site";return 0;}
@@ -139,7 +139,7 @@ static void tast_uninstall(void) {
 static int tast_check(void) {
     if(!tast_installed) return 1;
     unsigned char now[5];
-    if(read_local(image+TAST_SITE,now,5) && !memcmp(now,tast_patched,5)) return 1;
+    if(read_local(X4P(TAST_SITE),now,5) && !memcmp(now,tast_patched,5)) return 1;
     if(!strcmp(tast_check_why,"-")) tast_check_why="site_lost";
     return 0;
 }

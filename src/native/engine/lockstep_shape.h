@@ -60,7 +60,7 @@ static int shape_extra_role(unsigned dock,unsigned char *record,unsigned *which)
        !read_local(object+8,&id,8) || id!=shape_dock_ids[dock] ||
        !read_local(record+0x10,&xbody,8) || !xbody || !read_local(xbody+8,&body_id,4) || body_id==0xffffffffu ||
        !read_local(record+0x18,&scene,8) || !scene) return 0;
-    for(unsigned i=0;i<3;i++) if(read_local(image+scene_rvas[i],&known,8) && scene==known) {
+    for(unsigned i=0;i<3;i++) if(read_local(X4P(scene_rvas[i]),&known,8) && scene==known) {
         if(scene_role!=3) return 0;
         scene_role=i;
     }
@@ -108,7 +108,7 @@ static shape_lifetime *shape_lifetime_observe(unsigned actor,unsigned which,void
 static int shape_bind_dock(unsigned slot,unsigned char *anchor,unsigned char *object) {
     void *type;uint64_t id,anchor_id;unsigned char *parent=object;
     if(slot<1 || slot>2 || !anchor || !object || anchor==object ||
-       !read_local(object,&type,8) || type!=image+0x2adbdc0 ||
+       !read_local(object,&type,8) || type!=X4P(0x2adbdc0) ||
        !read_local(object+8,&id,8) || !id || !read_local(anchor+8,&anchor_id,8) || !anchor_id) return 0;
     unsigned i=slot-1;
     for(unsigned depth=0;depth<16 && parent!=anchor;depth++)
@@ -198,24 +198,24 @@ static void shape_move(void *record,unsigned char flag) {
     if(lifetime) lifetime->initialized=s->initialized;
 }
 static int shape_swap(uint64_t expected,uint64_t value) {
-    DWORD old,ignored;if(!VirtualProtect(image+SHAPE_ENTRY,8,PAGE_EXECUTE_READWRITE,&old)) return 0;
-    uint64_t actual=(uint64_t)InterlockedCompareExchange64((volatile LONG64*)(image+SHAPE_ENTRY),(LONG64)value,(LONG64)expected);
-    VirtualProtect(image+SHAPE_ENTRY,8,old,&ignored);FlushInstructionCache(GetCurrentProcess(),image+SHAPE_ENTRY,8);return actual==expected;
+    DWORD old,ignored;if(!VirtualProtect(X4P(SHAPE_ENTRY),8,PAGE_EXECUTE_READWRITE,&old)) return 0;
+    uint64_t actual=(uint64_t)InterlockedCompareExchange64((volatile LONG64*)(X4P(SHAPE_ENTRY)),(LONG64)value,(LONG64)expected);
+    VirtualProtect(X4P(SHAPE_ENTRY),8,old,&ignored);FlushInstructionCache(GetCurrentProcess(),X4P(SHAPE_ENTRY),8);return actual==expected;
 }
 static int shape_install(int seed,int initial,int docking,int full) {
     if(full && !docking) return 0;
     if(!boot_mode || GetModuleHandleW(L"x4lan_fixedtick_64.dll") ||
-       !hash_ok(image+SHAPE_ENTRY,32,"95c3e58aa23320b393d50359ccc7f572d401e805e81855895fb46480cb988232")) return 0;
-    if(!hash_ok(image+0xc0010,227,"6ef0773000f2b5a6c8b881e0906902b68212df148ba99bb8ba6f6708062b4eb4") ||
-       !hash_ok(image+0xcc220,268,"5ead430da168fdfe1f4dfb0eb328b7dd6b04cf1dc6a5ee56ea3bcfb133916bd2")) return 0;
+       !hash_ok(X4P(SHAPE_ENTRY),32,"95c3e58aa23320b393d50359ccc7f572d401e805e81855895fb46480cb988232")) return 0;
+    if(!hash_ok(X4P(0xc0010),227,"6ef0773000f2b5a6c8b881e0906902b68212df148ba99bb8ba6f6708062b4eb4") ||
+       !hash_ok(X4P(0xcc220),268,"5ead430da168fdfe1f4dfb0eb328b7dd6b04cf1dc6a5ee56ea3bcfb133916bd2")) return 0;
     if(docking && (!seed || !initial ||
-       !hash_ok(image+SHAPE_ENTRY,138,"8278ac79100ba088a0d26da942aefbfc9254e98b84c8c44d3807726250460321") ||
-       !hash_ok(image+0xc2c00,904,"ce34f4bbe700f06364ec545aaa2fe9e7be198c751ad0ed0e06239ecf0b56cdf4") ||
-       !hash_ok(image+0xc2810,996,"af541073310dc1a7ac2e0d773dd87c041c76021abbda46e9b6309e1ef4d4aee9"))) return 0;
-    intptr_t distance=(intptr_t)(thunk+416)-(intptr_t)(image+SHAPE_ENTRY+5);
+       !hash_ok(X4P(SHAPE_ENTRY),138,"8278ac79100ba088a0d26da942aefbfc9254e98b84c8c44d3807726250460321") ||
+       !hash_ok(X4P(0xc2c00),904,"ce34f4bbe700f06364ec545aaa2fe9e7be198c751ad0ed0e06239ecf0b56cdf4") ||
+       !hash_ok(X4P(0xc2810),996,"af541073310dc1a7ac2e0d773dd87c041c76021abbda46e9b6309e1ef4d4aee9"))) return 0;
+    intptr_t distance=(intptr_t)(thunk+416)-(intptr_t)(X4P(SHAPE_ENTRY)+5);
     if(distance<INT32_MIN || distance>INT32_MAX) return 0;
     if(!thunk_slot_ready(384)) return 0;
-    memcpy(&shape_original_word,image+SHAPE_ENTRY,8);shape_patched_word=shape_original_word;
+    memcpy(&shape_original_word,X4P(SHAPE_ENTRY),8);shape_patched_word=shape_original_word;
     unsigned char *patch=(unsigned char*)&shape_patched_word;patch[0]=0xe9;int32_t rel=(int32_t)distance;memcpy(patch+1,&rel,4);
     if(!shape_swap(shape_original_word,shape_patched_word)) return 0;
     shape_seeded=seed;shape_initial=initial;shape_docking=docking;shape_dock_full=full;shape_installed=1;return 1;

@@ -78,19 +78,19 @@ static void spawn_rng_end(spawn_rng_scope *s,int normal) {
 #ifndef SPAWN_RNG_OWN_PLATFORM
 static int spawn_rng_pins(void) {
     static const unsigned char entry[8]={0x48,0x89,0x5c,0x24,0x08,0x48,0x89,0x74};
-    return hash_ok(image+SPAWN_RNG_ENTRY,1090,"ed86616b763698739cd1635d6de0e430f804971eb10f63e9c1ae78e856b7cb5e") &&
-        hash_ok(image+0xc82060,3073,"fbfd2881e3e95f5225c74c2646046cf2ca3b7f27f9c9f3f77fb3e37becdf78ba") &&
-        hash_ok(image+0x50e4a0,4119,"bb77fd0b832098a6478588b40f756ee84ab6c6a9af321826c742900ae428761c") &&
-        !memcmp(image+SPAWN_RNG_ENTRY,entry,sizeof(entry));
+    return hash_ok(X4P(SPAWN_RNG_ENTRY),1090,"ed86616b763698739cd1635d6de0e430f804971eb10f63e9c1ae78e856b7cb5e") &&
+        hash_ok(X4P(0xc82060),3073,"fbfd2881e3e95f5225c74c2646046cf2ca3b7f27f9c9f3f77fb3e37becdf78ba") &&
+        hash_ok(X4P(0x50e4a0),4119,"bb77fd0b832098a6478588b40f756ee84ab6c6a9af321826c742900ae428761c") &&
+        !memcmp(X4P(SPAWN_RNG_ENTRY),entry,sizeof(entry));
 }
 static int spawn_rng_swap(uint64_t expected,uint64_t value) {
-    DWORD old,ignored;if(!VirtualProtect(image+SPAWN_RNG_ENTRY,8,PAGE_EXECUTE_READWRITE,&old)) return 0;
-    uint64_t actual=(uint64_t)InterlockedCompareExchange64((volatile LONG64*)(image+SPAWN_RNG_ENTRY),(LONG64)value,(LONG64)expected);
-    VirtualProtect(image+SPAWN_RNG_ENTRY,8,old,&ignored);FlushInstructionCache(GetCurrentProcess(),image+SPAWN_RNG_ENTRY,8);
+    DWORD old,ignored;if(!VirtualProtect(X4P(SPAWN_RNG_ENTRY),8,PAGE_EXECUTE_READWRITE,&old)) return 0;
+    uint64_t actual=(uint64_t)InterlockedCompareExchange64((volatile LONG64*)(X4P(SPAWN_RNG_ENTRY)),(LONG64)value,(LONG64)expected);
+    VirtualProtect(X4P(SPAWN_RNG_ENTRY),8,old,&ignored);FlushInstructionCache(GetCurrentProcess(),X4P(SPAWN_RNG_ENTRY),8);
     return actual==expected;
 }
 static int spawn_rng_owned(void) {
-    return !spawn_rng_installed || *(volatile uint64_t*)(image+SPAWN_RNG_ENTRY)==spawn_rng_patched_word;
+    return !spawn_rng_installed || *(volatile uint64_t*)(X4P(SPAWN_RNG_ENTRY))==spawn_rng_patched_word;
 }
 static volatile LONG creation_started; /* lockstep_creation_trace.h: the other owner of this entry */
 /* Armed before loading, so the load's job spawns are covered; a loading-UI
@@ -100,9 +100,9 @@ static int spawn_rng_arm(int mode) {
     if(spawn_rng_armed) return stats.active && spawn_rng_installed && spawn_rng_mode==mode;
     if(!stats.active || !boot_mode || boot_phase || stats.issued || GetCurrentThreadId()!=ui_thread || !thunk ||
        InterlockedCompareExchange(&creation_started,0,0) || !spawn_rng_pins() || !thunk_slot_ready(SPAWN_RNG_THUNK)) return 0;
-    intptr_t distance=(intptr_t)(thunk+SPAWN_RNG_THUNK+32)-(intptr_t)(image+SPAWN_RNG_ENTRY+5);
+    intptr_t distance=(intptr_t)(thunk+SPAWN_RNG_THUNK+32)-(intptr_t)(X4P(SPAWN_RNG_ENTRY)+5);
     if(distance<INT32_MIN || distance>INT32_MAX) return 0;
-    memcpy(&spawn_rng_original_word,image+SPAWN_RNG_ENTRY,8);spawn_rng_patched_word=spawn_rng_original_word;
+    memcpy(&spawn_rng_original_word,X4P(SPAWN_RNG_ENTRY),8);spawn_rng_patched_word=spawn_rng_original_word;
     unsigned char *patch=(unsigned char*)&spawn_rng_patched_word;int32_t rel=(int32_t)distance;patch[0]=0xe9;memcpy(patch+1,&rel,4);
     spawn_rng_mode=mode;
     if(!spawn_rng_swap(spawn_rng_original_word,spawn_rng_patched_word)) return 0;

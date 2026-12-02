@@ -55,24 +55,24 @@ static void test_ship_sound(void) {
     assert(!ss_arm(SS_SPLIT) && !strcmp(ss_stage,"pins") && !ss_installed);
     /* Ownership and restore on hand-set slots. */
     void *saved_slots[SS_VTABLES];
-    for(unsigned i=0;i<SS_VTABLES;i++) {memcpy(&saved_slots[i],image+ss_vtables[i]+SS_SLOT,8);*(void**)(image+ss_vtables[i]+SS_SLOT)=(void*)ss_wrapper;ss_swapped[i]=1;}
+    for(unsigned i=0;i<SS_VTABLES;i++) {memcpy(&saved_slots[i],X4P(ss_vtables[i])+SS_SLOT,8);*(void**)(X4P(ss_vtables[i])+SS_SLOT)=(void*)ss_wrapper;ss_swapped[i]=1;}
     ss_installed=1;ss_active=1;assert(ss_owned());
-    *(void**)(image+ss_vtables[3]+SS_SLOT)=(void*)test_ss_original;assert(!ss_owned() && !ss_check() && !strcmp(ss_stage,"slot_changed"));
+    *(void**)(X4P(ss_vtables[3])+SS_SLOT)=(void*)test_ss_original;assert(!ss_owned() && !ss_check() && !strcmp(ss_stage,"slot_changed"));
     ss_failures=0;ss_restore();
-    assert(ss_installed && !ss_restored && !ss_active && *(void**)(image+ss_vtables[0]+SS_SLOT)==image+SS_TARGET &&
-           *(void**)(image+ss_vtables[3]+SS_SLOT)==(void*)test_ss_original && ss_swapped[3] && !ss_swapped[0]);
-    *(void**)(image+ss_vtables[3]+SS_SLOT)=(void*)ss_wrapper;ss_restore();
+    assert(ss_installed && !ss_restored && !ss_active && *(void**)(X4P(ss_vtables[0])+SS_SLOT)==X4P(SS_TARGET) &&
+           *(void**)(X4P(ss_vtables[3])+SS_SLOT)==(void*)test_ss_original && ss_swapped[3] && !ss_swapped[0]);
+    *(void**)(X4P(ss_vtables[3])+SS_SLOT)=(void*)ss_wrapper;ss_restore();
     assert(!ss_installed && ss_restored);
-    for(unsigned i=0;i<SS_VTABLES;i++) assert(*(void**)(image+ss_vtables[i]+SS_SLOT)==image+SS_TARGET);
+    for(unsigned i=0;i<SS_VTABLES;i++) assert(*(void**)(X4P(ss_vtables[i])+SS_SLOT)==X4P(SS_TARGET));
     /* finish() gives the slots back. */
-    for(unsigned i=0;i<SS_VTABLES;i++) {*(void**)(image+ss_vtables[i]+SS_SLOT)=(void*)ss_wrapper;ss_swapped[i]=1;}
+    for(unsigned i=0;i<SS_VTABLES;i++) {*(void**)(X4P(ss_vtables[i])+SS_SLOT)=(void*)ss_wrapper;ss_swapped[i]=1;}
     ss_installed=1;ss_active=1;ss_restored=0;uint32_t saved_reason=stats.reason;stats.active=1;stats.restored=1;finish(SS_STOP_REASON);
-    assert(stats.reason==SS_STOP_REASON && !ss_installed && ss_restored && *(void**)(image+ss_vtables[6]+SS_SLOT)==image+SS_TARGET);
+    assert(stats.reason==SS_STOP_REASON && !ss_installed && ss_restored && *(void**)(X4P(ss_vtables[6])+SS_SLOT)==X4P(SS_TARGET));
     /* Status bounds at the widest values. */
     ss_calls=ss_drew=ss_draws=ss_unknown=ss_foreign=ss_failures=INT64_MAX;ss_tick=stats.issued=UINT64_MAX-1;
     ss_frame_calls=ss_frame_drew=ss_frame_draws=UINT64_MAX;ss_stage="block_changed";ss_mode=SS_OBSERVE;
     n=ss_status(status,sizeof(status));assert(n>0 && n+strlen("[X4LAN] NATIVE_GATE SHIP_SOUND_RNG tick=18446744073709551615 \n")<512);
-    for(unsigned i=0;i<SS_VTABLES;i++) memcpy(image+ss_vtables[i]+SS_SLOT,&saved_slots[i],8);
+    for(unsigned i=0;i<SS_VTABLES;i++) memcpy(X4P(ss_vtables[i])+SS_SLOT,&saved_slots[i],8);
     test_ss_reset();
     stats.issued=saved_issued;ui_thread=saved_ui;stats.active=saved_active;boot_mode=saved_boot;boot_phase=saved_phase;
     stats.reason=saved_reason;stats.restored=0;
@@ -90,35 +90,35 @@ static void test_ship_sound_native_image(const char *path) {
         assert(section.VirtualAddress<=nt.OptionalHeader.SizeOfImage && section.SizeOfRawData<=nt.OptionalHeader.SizeOfImage-section.VirtualAddress);
         if(section.SizeOfRawData) {
             assert(!fseek(file,section.PointerToRawData,SEEK_SET));
-            assert(fread(image+section.VirtualAddress,1,section.SizeOfRawData,file)==section.SizeOfRawData);
+            assert(fread((image+section.VirtualAddress),1,section.SizeOfRawData,file)==section.SizeOfRawData);
         }
         assert(!fseek(file,next,SEEK_SET));
     }
     fclose(file);
     /* The file holds preferred-base pointers: slot 1143 of each ship-family vtable, and slot 1144 the stop. */
     for(unsigned i=0;i<SS_VTABLES;i++) {
-        assert(*(uint64_t*)(image+ss_vtables[i]+SS_SLOT)==nt.OptionalHeader.ImageBase+SS_TARGET);
-        assert(*(uint64_t*)(image+ss_vtables[i]+SS_SLOT+8)==nt.OptionalHeader.ImageBase+0x7c8c60u);
-        *(void**)(image+ss_vtables[i]+SS_SLOT)=image+SS_TARGET;
+        assert(*(uint64_t*)(X4P(ss_vtables[i])+SS_SLOT)==nt.OptionalHeader.ImageBase+x4_rva(SS_TARGET));
+        assert(*(uint64_t*)(X4P(ss_vtables[i])+SS_SLOT+8)==nt.OptionalHeader.ImageBase+x4_rva(0x7c8c60u));
+        *(void**)(X4P(ss_vtables[i])+SS_SLOT)=X4P(SS_TARGET);
     }
     assert(ss_pins());
     /* The start ends in ret at 0x7c8c57 and runs the XSfx start 0x3e7ee0; the stop jumps to 0x3e8100. */
-    assert(image[SS_TARGET+SS_BODY-1]==0xc3);
-    int32_t rel;memcpy(&rel,image+0x7c8c38,4);assert(image[0x7c8c37]==0xe8 && 0x7c8c3c+rel==0x3e7ee0);
-    memcpy(&rel,image+0x7c8c68,4);assert(image[0x7c8c67]==0xe9 && 0x7c8c6c+rel==0x3e8100);
-    image[SS_TARGET+0x40]^=1;assert(!ss_pins());image[SS_TARGET+0x40]^=1;
-    *(void**)(image+ss_vtables[5]+SS_SLOT)=image+SS_TARGET+1;assert(!ss_pins());*(void**)(image+ss_vtables[5]+SS_SLOT)=image+SS_TARGET;
+    assert(X4P(SS_TARGET+SS_BODY-1)[0]==0xc3);
+    int32_t rel;memcpy(&rel,X4P(0x7c8c38),4);assert(X4P(0x7c8c37)[0]==0xe8 && X4REL(0x7c8c3c,rel)==0x3e7ee0);
+    memcpy(&rel,X4P(0x7c8c68),4);assert(X4P(0x7c8c67)[0]==0xe9 && X4REL(0x7c8c6c,rel)==0x3e8100);
+    X4P(SS_TARGET+0x40)[0]^=1;assert(!ss_pins());X4P(SS_TARGET+0x40)[0]^=1;
+    *(void**)(X4P(ss_vtables[5])+SS_SLOT)=X4P(SS_TARGET)+1;assert(!ss_pins());*(void**)(X4P(ss_vtables[5])+SS_SLOT)=X4P(SS_TARGET);
     uint64_t saved_issued=stats.issued;DWORD saved_ui=ui_thread;uint32_t saved_active=stats.active;int saved_boot=boot_mode,saved_phase=boot_phase;
     test_ss_reset();stats.active=1;boot_mode=1;boot_phase=0;stats.issued=0;ui_thread=GetCurrentThreadId();
     assert(ss_arm(SS_SPLIT) && ss_installed && ss_owned() && ss_check() && ss_arm(SS_SPLIT) && !ss_arm(SS_OBSERVE));
-    for(unsigned i=0;i<SS_VTABLES;i++) assert(*(void**)(image+ss_vtables[i]+SS_SLOT)==(void*)ss_wrapper);
-    image[SS_TARGET+0x10]^=1;assert(!ss_check() && !strcmp(ss_stage,"block_changed"));image[SS_TARGET+0x10]^=1;ss_failures=0;
+    for(unsigned i=0;i<SS_VTABLES;i++) assert(*(void**)(X4P(ss_vtables[i])+SS_SLOT)==(void*)ss_wrapper);
+    X4P(SS_TARGET+0x10)[0]^=1;assert(!ss_check() && !strcmp(ss_stage,"block_changed"));X4P(SS_TARGET+0x10)[0]^=1;ss_failures=0;
     ss_restore();assert(ss_restored && !ss_installed);
-    for(unsigned i=0;i<SS_VTABLES;i++) assert(*(void**)(image+ss_vtables[i]+SS_SLOT)==image+SS_TARGET);
+    for(unsigned i=0;i<SS_VTABLES;i++) assert(*(void**)(X4P(ss_vtables[i])+SS_SLOT)==X4P(SS_TARGET));
     /* A foreign slot refuses arming and leaves the others untouched. */
-    *(void**)(image+ss_vtables[2]+SS_SLOT)=image+SS_TARGET+0x10;test_ss_reset();
+    *(void**)(X4P(ss_vtables[2])+SS_SLOT)=X4P(SS_TARGET)+0x10;test_ss_reset();
     assert(!ss_arm(SS_SPLIT) && !strcmp(ss_stage,"pins"));
-    for(unsigned i=0;i<SS_VTABLES;i++) if(i!=2) assert(*(void**)(image+ss_vtables[i]+SS_SLOT)==image+SS_TARGET);
+    for(unsigned i=0;i<SS_VTABLES;i++) if(i!=2) assert(*(void**)(X4P(ss_vtables[i])+SS_SLOT)==X4P(SS_TARGET));
     test_ss_reset();
     stats.issued=saved_issued;ui_thread=saved_ui;stats.active=saved_active;boot_mode=saved_boot;boot_phase=saved_phase;
     assert(VirtualFree(image,0,MEM_RELEASE));image=prior;

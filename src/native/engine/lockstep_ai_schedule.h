@@ -144,13 +144,13 @@ static unsigned char *ai_sched_find_teb(void) {
 static int ai_sched_frame_ok(void) {
     uint64_t frame[2];
     return ai_sched_entry && read_local((void*)ai_sched_entry,frame,sizeof(frame)) &&
-        frame[0]==(uint64_t)(uintptr_t)(image+AI_SCHED_RETURN) && frame[1]==(uint64_t)(uintptr_t)ai_sched_worker;
+        frame[0]==(uint64_t)(uintptr_t)(X4P(AI_SCHED_RETURN)) && frame[1]==(uint64_t)(uintptr_t)ai_sched_worker;
 }
 /* The worker must be the one bound first; the frame is found once and then
  * re-checked, so a recreated thread or worker fails closed. */
 static int ai_sched_bind(void) {
-    unsigned char *worker=*(unsigned char**)(image+AI_SCHED_WORKER);void *vtable=NULL;
-    if(!worker || !read_local(worker,&vtable,8) || vtable!=image+AI_SCHED_VTABLE) {ai_sched_stage="worker";return 0;}
+    unsigned char *worker=*(unsigned char**)(X4P(AI_SCHED_WORKER));void *vtable=NULL;
+    if(!worker || !read_local(worker,&vtable,8) || vtable!=X4P(AI_SCHED_VTABLE)) {ai_sched_stage="worker";return 0;}
     if(ai_sched_worker) {
         if(worker!=ai_sched_worker || !ai_sched_frame_ok()) {ai_sched_stage="frame_moved";return 0;}
         return 1;
@@ -161,7 +161,7 @@ static int ai_sched_bind(void) {
     }
     uintptr_t low=base-limit>AI_SCHED_WINDOW?base-AI_SCHED_WINDOW:limit;
     if(!read_local((void*)low,ai_sched_window,base-low) ||
-       !ai_sched_scan(ai_sched_window,(base-low)/8,low,limit,(uint64_t)(uintptr_t)(image+AI_SCHED_RETURN),(uint64_t)(uintptr_t)worker,&entry)) {
+       !ai_sched_scan(ai_sched_window,(base-low)/8,low,limit,(uint64_t)(uintptr_t)(X4P(AI_SCHED_RETURN)),(uint64_t)(uintptr_t)worker,&entry)) {
         ai_sched_stage="frame";return 0;
     }
     ai_sched_worker=worker;ai_sched_entry=entry;ai_sched_slot=(volatile uint64_t*)(entry-AI_SCHED_CURSOR);++ai_sched_binds;
@@ -303,8 +303,8 @@ static int ai_sched_macro(const unsigned char *component,char out[96]);
  * +0x20, an MSVC string): lower-case identifier characters only. */
 static int ai_sched_macro(const unsigned char *component,char out[96]) {
     unsigned char *macro=NULL;void *vtable=NULL,*getter=NULL;uint64_t length=0,capacity=0;const unsigned char *data;
-    if(!read_local(component+0x60,&macro,8) || !macro || !read_local(macro,&vtable,8) || vtable!=image+0x2ba5430 ||
-       !read_local((unsigned char*)vtable+18*8,&getter,8) || getter!=image+0xefb10 ||
+    if(!read_local(component+0x60,&macro,8) || !macro || !read_local(macro,&vtable,8) || vtable!=X4P(0x2ba5430) ||
+       !read_local((unsigned char*)vtable+18*8,&getter,8) || getter!=X4P(0xefb10) ||
        !read_local(macro+0x30,&length,8) || !length || length>=96 || !read_local(macro+0x38,&capacity,8) || capacity<length) return 0;
     data=macro+0x20;
     if(capacity>=16 && (!read_local(data,&data,8) || !data)) return 0;
@@ -333,7 +333,7 @@ static int ai_sched_fallback_key(const unsigned char *sector,uint64_t runtime,ui
     if(ai_sched_order_fallback+ai_sched_order_unmapped<AI_SCHED_NOTES && *note<sizeof(ai_sched_fallback_note)) {
         int n=snprintf(ai_sched_fallback_note+*note,sizeof(ai_sched_fallback_note)-*note,
             " [runtime=%llx vt=%llx macro=%s parent=%llx/%llx key=%016llx]",(unsigned long long)runtime,
-            (unsigned long long)(vtable>=(uintptr_t)image?vtable-(uintptr_t)image:vtable),macro,(unsigned long long)parent_runtime,
+            (unsigned long long)(vtable>=(uintptr_t)image?X4R(vtable):vtable),macro,(unsigned long long)parent_runtime,
             (unsigned long long)parent_key,(unsigned long long)(ok?*key:0));
         if(n>0) *note=*note+(size_t)n<sizeof(ai_sched_fallback_note)?*note+(size_t)n:sizeof(ai_sched_fallback_note)-1;
     }
@@ -409,7 +409,7 @@ static int ai_sched_publish_with(ai_sched_publish_fn native,void *worker,unsigne
     return ok;
 }
 static void ai_sched_publish(void *worker,unsigned char reset) {
-    if(!ai_sched_publish_with((ai_sched_publish_fn)(image+AI_SCHED_PUBLISH),worker,reset)) InterlockedIncrement64(&ai_sched_failures);
+    if(!ai_sched_publish_with((ai_sched_publish_fn)(X4P(AI_SCHED_PUBLISH)),worker,reset)) InterlockedIncrement64(&ai_sched_failures);
 }
 /* Idle worker only: the address order and the player's index come back
  * before any publish, Init or reset can see the vector. 1 restored (or
@@ -469,13 +469,13 @@ static int ai_sched_pins(void) {return 1;} /* the gate's site pins, checked at s
  * address-ordered insertion and its enable-and-kick tail (no kick while the
  * ready byte is 0), and the publish (ready lock, ready test, kick). */
 static int ai_sched_pins(void) {
-    return hash_ok(image+AI_SCHED_RUN,4688,"d7c4d4cafbec8c8de0fd0cf68f2331452aadb35870f1817a57b05bd59421c29c") &&
-        hash_ok(image+0x10b12c0,317,"89362a2325ff0149e2e41e08628ad92eb2405e592c3dfc6f3e3e148667399daa") &&
-        hash_ok(image+0x10b0233,221,"428a43fc4b9f8340dda82ecc8350f8de5bf5a9342c24b3807f887312ce254e9e") &&
-        hash_ok(image+0xefb10,5,"a8adead0a89e8bcc0f6079669194e35b31c483df478a1515e46c55a9cf74fb51") &&
-        hash_ok(image+AI_SCHED_TRAMPOLINE,125,"cc0621b1d70386cded5da0181270d6ac97940f66e3c6f068b12fe62fc7093ba9") &&
-        hash_ok(image+0x10b34c0,96,"061fd637db836b4c611e1a3d5c91c4994d739cdcdf4076864a09585341b3754a") &&
-        hash_ok(image+0x10b0fd0,84,"def46a64a906241ae9d43a461a99eaed6a13a6ab8aead15c9b9341f775d12cc9");
+    return hash_ok(X4P(AI_SCHED_RUN),4688,"d7c4d4cafbec8c8de0fd0cf68f2331452aadb35870f1817a57b05bd59421c29c") &&
+        hash_ok(X4P(0x10b12c0),317,"89362a2325ff0149e2e41e08628ad92eb2405e592c3dfc6f3e3e148667399daa") &&
+        hash_ok(X4P(0x10b0233),221,"428a43fc4b9f8340dda82ecc8350f8de5bf5a9342c24b3807f887312ce254e9e") &&
+        hash_ok(X4P(0xefb10),5,"a8adead0a89e8bcc0f6079669194e35b31c483df478a1515e46c55a9cf74fb51") &&
+        hash_ok(X4P(AI_SCHED_TRAMPOLINE),125,"cc0621b1d70386cded5da0181270d6ac97940f66e3c6f068b12fe62fc7093ba9") &&
+        hash_ok(X4P(0x10b34c0),96,"061fd637db836b4c611e1a3d5c91c4994d739cdcdf4076864a09585341b3754a") &&
+        hash_ok(X4P(0x10b0fd0),84,"def46a64a906241ae9d43a461a99eaed6a13a6ab8aead15c9b9341f775d12cc9");
 }
 #endif
 static int ai_sched_arm(unsigned mask) {

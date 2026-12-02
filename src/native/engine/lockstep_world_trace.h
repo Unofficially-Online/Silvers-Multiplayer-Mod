@@ -43,13 +43,13 @@ static int tsnap_unpatched_hash(unsigned rva,ULONG length,const char *expected);
 static int world_trace_layout_pins(void) {
     /* Complete contiguous functions: model selection/allocation, Linear ctor,
      * Linear Update, and enclosing Agent Update. No new entry is patched. */
-    return hash_ok(image+0xe87cf0,1124,"c9d5c8e4b36b4814dc9bf479faa0c8921aeaf4904465cb827f4f4a0634779f5b") &&
-        hash_ok(image+0xeb1a10,735,"6692d3e753b9a9d481c7321f77aae910a1213c4826d562c21e0fdffdae64078d") &&
-        hash_ok(image+0xeb27c0,5212,"7920e6e4ff99bf0d0c348eeab202b0a21f5e9d69c4005ba75d302eac7ea0c8a4") &&
+    return hash_ok(X4P(0xe87cf0),1124,"c9d5c8e4b36b4814dc9bf479faa0c8921aeaf4904465cb827f4f4a0634779f5b") &&
+        hash_ok(X4P(0xeb1a10),735,"6692d3e753b9a9d481c7321f77aae910a1213c4826d562c21e0fdffdae64078d") &&
+        hash_ok(X4P(0xeb27c0),5212,"7920e6e4ff99bf0d0c348eeab202b0a21f5e9d69c4005ba75d302eac7ea0c8a4") &&
         /* Agent Update, seen without the travel-snapshot one-byte read patch. */
         tsnap_unpatched_hash(0xe8f250,10613,"ae0d8b729a39a75f83b1c3d783585f587de1cc2e5eff846620f2f0c482504f52") &&
-        hash_ok(image+0xe8dfc0,4180,"3ceb3030f466a8d7346de9359a97b67e0fc1098593d0ed14188b434527b2306c") &&
-        hash_ok(image+0xe8d850,1892,"e32a6ed0c9172b1d4c28fdc3880a0b1aff3b7678e96e9d47fa0c0b765f6efa79");
+        hash_ok(X4P(0xe8dfc0),4180,"3ceb3030f466a8d7346de9359a97b67e0fc1098593d0ed14188b434527b2306c") &&
+        hash_ok(X4P(0xe8d850),1892,"e32a6ed0c9172b1d4c28fdc3880a0b1aff3b7678e96e9d47fa0c0b765f6efa79");
 }
 
 static int world_trace_queue_copy(int (*reader)(const void *,void *,size_t),const void *header,
@@ -69,8 +69,8 @@ static int world_trace_queue_copy(int (*reader)(const void *,void *,size_t),cons
     for(unsigned i=0;i<count;i++) {
         unsigned char *command=s->queue[queue]+i*WORLD_TRACE_COMMAND_BYTES;uintptr_t vtable;uint64_t runtime,saved;
         memcpy(&vtable,command,8);memcpy(&runtime,command+0x10,8);
-        if(vtable<(uintptr_t)image || vtable>=(uintptr_t)(image+0x6fa9000)) return 0;
-        unsigned rva=(unsigned)(vtable-(uintptr_t)image);saved=runtime?world_identity_lookup(runtime):0;
+        if(vtable<(uintptr_t)image || vtable>=(uintptr_t)(X4P(0x6fa9000))) return 0;
+        unsigned rva=(unsigned)(X4R(vtable));saved=runtime?world_identity_lookup(runtime):0;
         memcpy(s->queue_refs[queue]+i*12,&rva,4);memcpy(s->queue_refs[queue]+i*12+4,&saved,8);
         if(runtime && !saved) ++s->queue_unknown_refs;
     }
@@ -78,14 +78,14 @@ static int world_trace_queue_copy(int (*reader)(const void *,void *,size_t),cons
 }
 
 static int world_trace_banks(uint32_t *read,uint32_t *write) {
-    return read_local(image+0x38f4ee4,read,4) && read_local(image+0x2f4b6f4,write,4) &&
+    return read_local(X4P(0x38f4ee4),read,4) && read_local(X4P(0x2f4b6f4),write,4) &&
         *read<=1 && *write<=1 && *read+*write==1;
 }
 static int world_trace_identity(world_trace_watch *w) {
     uint64_t id;unsigned char *controller,*slots,*owner,*agent;void *vtable;
     return read_local(w->object+8,&id,8) && id==w->runtime &&
         read_local(w->object+0x200,&controller,8) && controller==w->controller &&
-        read_local(controller,&vtable,8) && vtable==image+0x2c51158 &&
+        read_local(controller,&vtable,8) && vtable==X4P(0x2c51158) &&
         read_local(controller+0x28,&owner,8) && owner==w->object &&
         read_local(controller+0x30,&slots,8) && slots==w->agent+0xad0 &&
         read_local(controller+0x40,&agent,8) && agent==w->agent &&
@@ -105,10 +105,10 @@ static int world_trace_capture(world_trace_event *e,world_trace_snapshot *s) {
        !read_local(w->agent+0xf10,&model,8)) return 0;
     s->stage=4;if(model) {
         if(!read_local(model,&vtable,8) || !read_local(model+0x10,&owner,8) || owner!=w->agent) return 0;
-        s->model_rva=(unsigned)(vtable-(uintptr_t)image);
-        if(vtable==(uintptr_t)(image+0x2c4e9c8)) s->model_length=0x3a0;
-        else if(vtable==(uintptr_t)(image+0x2c4f480)) s->model_length=0x4b0;
-        else if(vtable==(uintptr_t)(image+0x2c4f610)) s->model_length=0x270;
+        s->model_rva=(unsigned)(X4R(vtable));
+        if(vtable==(uintptr_t)(X4P(0x2c4e9c8))) s->model_length=0x3a0;
+        else if(vtable==(uintptr_t)(X4P(0x2c4f480))) s->model_length=0x4b0;
+        else if(vtable==(uintptr_t)(X4P(0x2c4f610))) s->model_length=0x270;
         else return 0; /* Unsupported model cannot silently count as coverage. */
         if((e->kind==WT_STEERING || e->kind==WT_SPLINE) && model!=e->self) return 0;
         if(!read_local(model,s->model,s->model_length)) return 0;
@@ -127,7 +127,7 @@ static int world_trace_capture(world_trace_event *e,world_trace_snapshot *s) {
        !read_local((unsigned char*)e->tls+0x314,&s->tls_view,4) ||
        !read_local((unsigned char*)e->tls+0x318,&s->rng,8)) return 0;
     /* Local wall-clock budget evidence is not a deterministic comparison key. */
-    s->stage=7;if(!read_local(image+0x6cf21c8,&manager,8) || !manager ||
+    s->stage=7;if(!read_local(X4P(0x6cf21c8),&manager,8) || !manager ||
        !read_local(manager+0x1f8,s->manager,40) || !read_local(manager+0x84,s->manager+40,8)) return 0;
     s->stage=8;if(!world_trace_banks(&s->read_end,&s->write_end) ||
         s->read!=s->read_end || s->write!=s->write_end || !world_trace_identity(w)) return 0;

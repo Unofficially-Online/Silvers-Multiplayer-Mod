@@ -316,26 +316,26 @@ static void test_ui_guard_native_image(const char *path) {
     for(unsigned i=0;i<UIGUARD_ENTRIES;i++) {
         const uiguard_entry *e=&uiguard_table[i];
         if(e->kind==UIGUARD_FFI) {assert(test_uiguard_export(image,dir,e->name)==e->rva);++ffi;}
-        if(e->tail) assert(image[e->rva]==0xe9);
-        if(e->jcc_len==2) assert((image[e->rva+e->jcc_at]&0xf0)==0x70 && e->rva+e->jcc_at+2u+(int8_t)image[e->rva+e->jcc_at+1]==e->jcc_target);
+        if(e->tail) assert(X4P(e->rva)[0]==0xe9);
+        if(e->jcc_len==2) assert((X4P(e->rva+e->jcc_at)[0]&0xf0)==0x70 && e->rva+e->jcc_at+2u+(int8_t)X4P(e->rva+e->jcc_at+1)[0]==e->jcc_target);
     }
     assert(ffi>200);
     /* A whole install on the real bytes (no family armed: every entry), every patch at its stub, and back. */
     uirep_families=0;uiguard_groups=UIGUARD_ALL_GROUPS;uiguard_installed=0;uiguard_region=NULL;memset(uiguard_on,0,sizeof(uiguard_on));
     assert(uiguard_install() && uiguard_intact() && uiguard_installed_count()==UIGUARD_ENTRIES);
     for(unsigned i=0;i<UIGUARD_ENTRIES;i++) {
-        int32_t rel=0;memcpy(&rel,image+uiguard_table[i].rva+1,4);
-        assert(image[uiguard_table[i].rva]==0xe9 && image+uiguard_table[i].rva+5+rel==uiguard_stride(i)+UIGUARD_STUB && uiguard_stride(i)[UIGUARD_STUB]==0x41);
+        int32_t rel=0;memcpy(&rel,X4P(uiguard_table[i].rva)+1,4);
+        assert(X4P(uiguard_table[i].rva)[0]==0xe9 && X4P(uiguard_table[i].rva)+5+rel==uiguard_stride(i)+UIGUARD_STUB && uiguard_stride(i)[UIGUARD_STUB]==0x41);
     }
     uiguard_uninstall();assert(!uiguard_installed && uiguard_restored);
-    for(unsigned i=0;i<UIGUARD_ENTRIES;i++) assert(!memcmp(image+uiguard_table[i].rva,uiguard_table[i].bytes,uiguard_table[i].prefix));
+    for(unsigned i=0;i<UIGUARD_ENTRIES;i++) assert(!memcmp(X4P(uiguard_table[i].rva),UIGUARD_BYTES(&uiguard_table[i]),uiguard_table[i].prefix));
     /* With the replay's families armed, what they hook is left to them. */
     uirep_families=UIREP_FAMILIES;assert(uiguard_install());
     for(unsigned h=0;h<UIREP_HOOKS;h++) for(unsigned i=0;i<UIGUARD_ENTRIES;i++) if(uiguard_table[i].rva==uirep_hooks[h].rva) assert(!uiguard_on[i]);
     uiguard_uninstall();assert(uiguard_restored);
     {unsigned k=0;while(uiguard_table[k].pin<=uiguard_table[k].prefix) ++k;   /* a byte behind the prefix, inside the pin */
-     image[uiguard_table[k].rva+uiguard_table[k].prefix]^=1;uiguard_pins_checked=0;assert(!uiguard_pins() && pin_failed_rva==uiguard_table[k].rva);
-     image[uiguard_table[k].rva+uiguard_table[k].prefix]^=1;uiguard_pins_checked=0;assert(uiguard_pins());}
+     X4P(uiguard_table[k].rva+uiguard_table[k].prefix)[0]^=1;uiguard_pins_checked=0;assert(!uiguard_pins() && pin_failed_rva==uiguard_table[k].rva);
+     X4P(uiguard_table[k].rva+uiguard_table[k].prefix)[0]^=1;uiguard_pins_checked=0;assert(uiguard_pins());}
     if(uiguard_region) {VirtualFree(uiguard_region,0,MEM_RELEASE);uiguard_region=NULL;}
     uiguard_groups=0;uirep_families=saved_families;uirep_armed=saved_armed;
     VirtualFree(image,0,MEM_RELEASE);

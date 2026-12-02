@@ -41,12 +41,12 @@ static void test_rad_bank(const rdisp_xf *mz,const rdisp_xf *ship) {
 static void test_rad_radar(uint64_t focus) {
     memset(test_rad_camera,0,sizeof(test_rad_camera));memset(test_rad_controller,0,sizeof(test_rad_controller));
     memset(test_rad_holomap,0,sizeof(test_rad_holomap));memset(test_rad_behavior,0,sizeof(test_rad_behavior));
-    *(unsigned char**)test_rad_controller=image+RRADAR_CONTROLLER_VT;*(unsigned char**)(test_rad_controller+RRADAR_HOLOMAP)=test_rad_holomap;
+    *(unsigned char**)test_rad_controller=X4P(RRADAR_CONTROLLER_VT);*(unsigned char**)(test_rad_controller+RRADAR_HOLOMAP)=test_rad_holomap;
     float of[16];test_rd_floats(&test_rad_o,of);memcpy(test_rad_controller+RRADAR_OFFSET,of,64);
-    *(unsigned char**)test_rad_holomap=image+RRADAR_HOLOMAP_VT;*(unsigned char**)(test_rad_holomap+RRADAR_BEHAVIOR)=test_rad_behavior;
+    *(unsigned char**)test_rad_holomap=X4P(RRADAR_HOLOMAP_VT);*(unsigned char**)(test_rad_holomap+RRADAR_BEHAVIOR)=test_rad_behavior;
     *(uint64_t*)(test_rad_holomap+RRADAR_FOCUS)=focus;
     float c[4]={(float)test_rad_centre[0],(float)test_rad_centre[1],(float)test_rad_centre[2],0};memcpy(test_rad_holomap+RRADAR_CENTRE,c,16);
-    *(unsigned char**)test_rad_behavior=image+RRADAR_BEHAVIOR_VT;
+    *(unsigned char**)test_rad_behavior=X4P(RRADAR_BEHAVIOR_VT);
     *(unsigned char**)(test_rad_camera+RRADAR_CONTROLLER)=test_rad_controller;
     memset(test_rad_camera+RDISP_EYE,0x44,RDISP_EYE_BYTES);
     *(unsigned char**)(test_rd_universe+RDISP_CAMERA_LIST)=test_rd_camera;*(unsigned char**)(test_rd_universe+RDISP_CAMERA_LIST+8)=test_rad_camera;
@@ -175,8 +175,8 @@ static void test_render_radar(void) {
     test_rad_slot10(0);assert(rradar_frame_miss==1 && !rradar_written);
     test_rad_sim(&s,0,NULL);test_rad_keep(before);
     /* Not a radar (another controller's vtable): never looked at. */
-    *(unsigned char**)test_rad_controller=image+0x1234;test_rad_slot10(0);assert(rradar_found==2 && !rradar_written);
-    *(unsigned char**)test_rad_controller=image+RRADAR_CONTROLLER_VT;
+    *(unsigned char**)test_rad_controller=X4P(0x1234);test_rad_slot10(0);assert(rradar_found==2 && !rradar_written);
+    *(unsigned char**)test_rad_controller=X4P(RRADAR_CONTROLLER_VT);
     /* A camera anchored in the own ship, re-hung by rdisp_others first: the zone's entry still ends at X4's camera for the
      * drawn heading, the camera's entry in the ship consistent with it through the drawn ship; both leaves restore. */
     test_rad_reset(RRADAR_ROTATE);test_rd_cut_counters();test_rad_sim(&s,0,&s);test_rad_keep(before);test_rad_slot10(0);
@@ -231,7 +231,7 @@ static void test_render_radar(void) {
     test_rd_reset(RDISP_OFF,RDISP_OFF);rdisp_armed=0;rdisp_active=0;rdisp_stage="off";
     memset(test_rd_universe,0,sizeof(test_rd_universe));
     rdisp_is_a_override=NULL;rf_ready_flag=0;rf_gap_first=rf_interval=rf_estimate=rf_frame_start=0;
-    *(unsigned char**)(image+RDISP_UNIVERSE)=NULL;*(uint32_t*)(image+RDISP_VIEW_INDEX)=0;
+    *(unsigned char**)(X4P(RDISP_UNIVERSE))=NULL;*(uint32_t*)(X4P(RDISP_VIEW_INDEX))=0;
     gate_tick_hz=saved_hz;rf_fps=saved_fps;render_rng_mode=saved_mode;stats.issued=saved_issued;stats.active=0;
     render_rng_calls=render_rng_steps=render_rng_unknown=render_rng_ids=0;render_rng_frame=UINT64_MAX;rf_slot10_r_us=rf_slot10_step_us=rf_slot10_r_calls=0;
     puts("render radar: the radar camera of the universe's list turned to the drawn heading in slot 10 and put back bit for bit "
@@ -243,16 +243,16 @@ static void test_render_radar_native_image(const char *path) {
     image=test_pmath_map(path);rradar_pins_checked=0;assert(rradar_pins());
     /* The controller's transform: the holomap +0x90, its behavior +0x2c0 and focus +0x2e0, Find, the reference (behavior +0x68),
      * the centre +0x320, the axis test (behavior +0xc0), atan2 and sincos of the heading, the offset +0xa0..+0xd0. */
-    assert(!memcmp(image+0xda1fa6,"\x48\x8b\x81\x90\x00\x00\x00",7) && !memcmp(image+0xda1fad,"\x48\x8b\x88\xc0\x02\x00\x00",7));
-    assert(!memcmp(image+0xda1fd5,"\x48\x8b\x90\xe0\x02\x00\x00",7) && image[0xda1ff2]==0xe8 && 0xda1ff7u+*(int32_t*)(image+0xda1ff3)==0xced70u);
-    assert(!memcmp(image+0xda2028,"\x41\xff\x51\x68",4) && !memcmp(image+0xda2092,"\x0f\x10\x80\x20\x03\x00\x00",7));
-    assert(!memcmp(image+0xda20ad,"\xff\x90\xc0\x00\x00\x00",6) && 0xda20eau+*(int32_t*)(image+0xda20e6)==0x1a1a398u && 0xda20fcu+*(int32_t*)(image+0xda20f8)==0x1750210u);
-    assert(!memcmp(image+0xda21b6,"\x0f\x10\x8b\xa0\x00\x00\x00",7) && !memcmp(image+0xda21d1,"\x0f\x10\xa3\xd0\x00\x00\x00",7));
+    assert(!memcmp(X4P(0xda1fa6),"\x48\x8b\x81\x90\x00\x00\x00",7) && !memcmp(X4P(0xda1fad),"\x48\x8b\x88\xc0\x02\x00\x00",7));
+    assert(!memcmp(X4P(0xda1fd5),"\x48\x8b\x90\xe0\x02\x00\x00",7) && X4P(0xda1ff2)[0]==0xe8 && X4REL(0xda1ff7u,*(int32_t*)(X4P(0xda1ff3)))==0xced70u);
+    assert(!memcmp(X4P(0xda2028),"\x41\xff\x51\x68",4) && !memcmp(X4P(0xda2092),"\x0f\x10\x80\x20\x03\x00\x00",7));
+    assert(!memcmp(X4P(0xda20ad),"\xff\x90\xc0\x00\x00\x00",6) && X4REL(0xda20eau,*(int32_t*)(X4P(0xda20e6)))==0x1a1a398u && X4REL(0xda20fcu,*(int32_t*)(X4P(0xda20f8)))==0x1750210u);
+    assert(!memcmp(X4P(0xda21b6),"\x0f\x10\x8b\xa0\x00\x00\x00",7) && !memcmp(X4P(0xda21d1),"\x0f\x10\xa3\xd0\x00\x00\x00",7));
     /* The axis X4's default branch keeps: (0, -1, 0). */
-    {float axis[4];memcpy(axis,image+0x2cc0d40,16);assert(axis[0]==0.0f && axis[1]==-1.0f && axis[2]==0.0f);}
-    image[0xda1fae]^=1;rradar_pins_checked=0;assert(!rradar_pins());image[0xda1fae]^=1;
-    unsigned char *slot=*(unsigned char**)(image+RRADAR_CONTROLLER_VT+49u*8u);*(unsigned char**)(image+RRADAR_CONTROLLER_VT+49u*8u)=image+0x1234;
-    rradar_pins_checked=0;assert(!rradar_pins());*(unsigned char**)(image+RRADAR_CONTROLLER_VT+49u*8u)=slot;rradar_pins_checked=0;assert(rradar_pins());
+    {float axis[4];memcpy(axis,X4P(0x2cc0d40),16);assert(axis[0]==0.0f && axis[1]==-1.0f && axis[2]==0.0f);}
+    X4P(0xda1fae)[0]^=1;rradar_pins_checked=0;assert(!rradar_pins());X4P(0xda1fae)[0]^=1;
+    unsigned char *slot=*(unsigned char**)(X4P(RRADAR_CONTROLLER_VT)+49u*8u);*(unsigned char**)(X4P(RRADAR_CONTROLLER_VT)+49u*8u)=X4P(0x1234);
+    rradar_pins_checked=0;assert(!rradar_pins());*(unsigned char**)(X4P(RRADAR_CONTROLLER_VT)+49u*8u)=slot;rradar_pins_checked=0;assert(rradar_pins());
     assert(VirtualFree(image,0,MEM_RELEASE));image=prior;rradar_pins_checked=saved;
     puts("render radar on X4.exe: the controller's transform, GetOffset, the behavior's reference and axis test pinned with their layouts and vtable slots");
 }

@@ -29,12 +29,12 @@ static uint64_t camera_perturb_calls,camera_perturb_skipped,camera_perturb_tick,
 static const char *camera_perturb_stage="idle";
 static int camera_perturb_pins(void) {
     /* Lua::SetFOVOption: g_Universe+0x3d0 player camera, mode +0x868, FOV +0x85c. */
-    if(!camera_perturb_verified) camera_perturb_verified=hash_ok(image+0x2a8515,0x97,"cd4b345f7b749277f93056a7534e49dd45aa567aec0d6880bbd62e8d422f0ffd");
+    if(!camera_perturb_verified) camera_perturb_verified=hash_ok(X4P(0x2a8515),0x97,"cd4b345f7b749277f93056a7534e49dd45aa567aec0d6880bbd62e8d422f0ffd");
     return camera_perturb_verified;
 }
 static unsigned char *camera_perturb_player(void) {
     unsigned char *universe=NULL,*camera=NULL;
-    return read_local(image+CAMERA_UNIVERSE,&universe,8) && universe && read_local(universe+CAMERA_PLAYER,&camera,8)?camera:NULL;
+    return read_local(X4P(CAMERA_UNIVERSE),&universe,8) && universe && read_local(universe+CAMERA_PLAYER,&camera,8)?camera:NULL;
 }
 static int camera_perturb_fail(const char *why) {camera_perturb_stage=why;++camera_perturb_failures;return 0;}
 static int camera_perturb_apply(uint64_t tick) {

@@ -61,7 +61,7 @@ static int gravidar_snapshot_contacts(gravidar_sample *s,void *unit,void *result
 static unsigned gravidar_kept;
 static int gravidar_initialize_unit_with(unsigned actor,void *unit,double time,int keep) {
     void *vtable;uint64_t id;
-    if(!actor_is_ship(actor) || !isfinite(time) || !read_local(unit,&vtable,8) || vtable!=image+0x2c67610 ||
+    if(!actor_is_ship(actor) || !isfinite(time) || !read_local(unit,&vtable,8) || vtable!=X4P(0x2c67610) ||
        !read_local((unsigned char*)unit+8,&id,8) || !id || id!=actor_ids[actor-1]) return 0;
     if(gravidar_initialized[actor-1]) return gravidar_initialized[actor-1]==unit;
     if(keep) {gravidar_initialized[actor-1]=unit;++gravidar_kept;return 1;}
@@ -75,7 +75,7 @@ static int gravidar_initialize_unit_with(unsigned actor,void *unit,double time,i
 __attribute__((unused)) static int gravidar_initialize_unit(unsigned actor,void *unit,double time) {return gravidar_initialize_unit_with(actor,unit,time,0);}  /* tests */
 static int gravidar_register_with(unsigned actor,int keep) {
     if(!gravidar_initial || gravidar_initialized[actor-1]) return 1;
-    void *worker=*(void**)(image+0x6cf1650);void **tls=*(void***)((unsigned char*)NtCurrentTeb()+0x58);
+    void *worker=*(void**)(X4P(0x6cf1650));void **tls=*(void***)((unsigned char*)NtCurrentTeb()+0x58);
     double time;if(!worker || !tls || !tls[0] || GetCurrentThreadId()!=ui_thread ||
         !read_local((unsigned char*)tls[0]+0x300,&time,8) || !isfinite(time)) return 0;
     unsigned char *w=worker;
@@ -86,7 +86,7 @@ static int gravidar_register_with(unsigned actor,int keep) {
     uint64_t id=actor_ids[actor-1];CRITICAL_SECTION *bucket=(CRITICAL_SECTION*)(w+0x88+(id&255)*0x28);
     EnterCriticalSection(bucket);
     typedef void *(*lookup_fn)(void *,uint64_t);
-    void *unit=((lookup_fn)(image+0x10b2dc0))(worker,id);
+    void *unit=((lookup_fn)(X4P(0x10b2dc0)))(worker,id);
     int ok=unit && gravidar_initialize_unit_with(actor,unit,time,keep);
     LeaveCriticalSection(bucket);return ok;
 }
@@ -98,7 +98,7 @@ static int gravidar_wait(void *worker,unsigned timeout) {
     unsigned char *w=worker;void *vtable;uint32_t running,enabled;ULONGLONG started=GetTickCount64();int waited=0;
     LARGE_INTEGER since;QueryPerformanceCounter(&since);
     for(int first=1;;first=0) {
-        if(!read_local(w,&vtable,8) || vtable!=image+0x2c68860 ||
+        if(!read_local(w,&vtable,8) || vtable!=X4P(0x2c68860) ||
            !read_local(w+0x40,&running,4) || running!=2 || !read_local(w+0x44,&enabled,4) || enabled!=1) return 0;
         if(first || *(volatile unsigned char*)(w+0x6988)) {
             EnterCriticalSection((CRITICAL_SECTION*)(w+0x6960));
@@ -154,8 +154,8 @@ static int gravidar_thread_prepare(void) {
     /* The worker reported ready: its thread is idle, so its TLS copies can be written. */
     if(gravidar_key_all && gravidar_thread_rng) *gravidar_thread_rng=lockstep_seed(0x4752415646524d45ULL,stats.issued,0,0,0,0);
     if(gravidar_time_sync) {
-        CRITICAL_SECTION *lock=(CRITICAL_SECTION*)(image+GRAVIDAR_TIME_LOCK);double now,before;
-        EnterCriticalSection(lock);now=*(double*)(image+GRAVIDAR_TIME_GLOBAL);LeaveCriticalSection(lock);
+        CRITICAL_SECTION *lock=(CRITICAL_SECTION*)(X4P(GRAVIDAR_TIME_LOCK));double now,before;
+        EnterCriticalSection(lock);now=*(double*)(X4P(GRAVIDAR_TIME_GLOBAL));LeaveCriticalSection(lock);
         memcpy(&before,gravidar_thread_slot+0x300,8);
         if(!isfinite(now) || now<before) {InterlockedIncrement64(&gravidar_time_failures);return 0;}
         if(before!=now) ++gravidar_time_stale;
@@ -230,7 +230,7 @@ static uint64_t gravidar_boot_skipped,gravidar_boot_resets,gravidar_boot_drains;
  * posted load-time scan events partially before or after tick 1. Wait for the
  * worker to go idle once, when boot phase 3 is entered, before frame 1 runs. */
 static int gravidar_boot_drain(void) {
-    void *worker=*(void**)(image+0x6cf1650);
+    void *worker=*(void**)(X4P(0x6cf1650));
     if(!worker) return 0;
     int ok=gravidar_wait(worker,5000);if(ok) ++gravidar_boot_drains;
     return ok;
@@ -248,7 +248,7 @@ static void gravidar_defer(void *worker,unsigned char reset) {
         if(!reset) {++gravidar_boot_skipped;return;}
         ++gravidar_boot_resets;
     }
-    ((gravidar_publish_fn)(image+GRAVIDAR_PUBLISH))(worker,reset);
+    ((gravidar_publish_fn)(X4P(GRAVIDAR_PUBLISH)))(worker,reset);
 }
 static unsigned gravidar_actor(void *unit) {
     uint64_t id,actual;
@@ -427,7 +427,7 @@ static int gravidar_key_arm(void) {
 }
 static int gravidar_time_arm(void) {
     if(!stats.active || !boot_mode || boot_phase || stats.issued || GetCurrentThreadId()!=ui_thread) return gravidar_time_sync!=0;
-    if(!hash_ok(image+0x14b8e20,101,"e416f11fb3a8d1f3d6c4e40995a2f57582064bd6e68539f636f96c2f3b6c3020")) return 0;
+    if(!hash_ok(X4P(0x14b8e20),101,"e416f11fb3a8d1f3d6c4e40995a2f57582064bd6e68539f636f96c2f3b6c3020")) return 0;
     InterlockedExchange(&gravidar_time_sync,1);return 1;
 }
 static int gravidar_key_status(char *out,size_t capacity) {
@@ -441,7 +441,7 @@ static int gravidar_key_status(char *out,size_t capacity) {
 static void gravidar_unit(void *unit,void *queue,void *result) {
     uint64_t registry_runtime;
     if(registry_is_observing() && read_local((unsigned char*)unit+8,&registry_runtime,8)) registry_observe_runtime(registry_runtime,REGISTRY_GRAVIDAR);
-    gravidar_unit_fn original=(gravidar_unit_fn)(image+GRAVIDAR_UNIT_APPLY);
+    gravidar_unit_fn original=(gravidar_unit_fn)(X4P(GRAVIDAR_UNIT_APPLY));
     unsigned actor=gravidar_in_frame?gravidar_actor(unit):0;
     if(!actor) {
         if(gravidar_key_all && gravidar_in_frame && stats.active && boot_phase==3) gravidar_key_unit(original,unit,queue,result);
@@ -466,35 +466,35 @@ static void gravidar_unit(void *unit,void *queue,void *result) {
         InterlockedIncrement64(&gravidar_failures);
 }
 static int gravidar_swap(uint64_t expected,uint64_t value) {
-    DWORD old,ignored;if(!VirtualProtect(image+GRAVIDAR_WORD,8,PAGE_EXECUTE_READWRITE,&old)) return 0;
-    uint64_t actual=(uint64_t)InterlockedCompareExchange64((volatile LONG64*)(image+GRAVIDAR_WORD),(LONG64)value,(LONG64)expected);
-    VirtualProtect(image+GRAVIDAR_WORD,8,old,&ignored);FlushInstructionCache(GetCurrentProcess(),image+GRAVIDAR_WORD,8);return actual==expected;
+    DWORD old,ignored;if(!VirtualProtect(X4P(GRAVIDAR_WORD),8,PAGE_EXECUTE_READWRITE,&old)) return 0;
+    uint64_t actual=(uint64_t)InterlockedCompareExchange64((volatile LONG64*)(X4P(GRAVIDAR_WORD)),(LONG64)value,(LONG64)expected);
+    VirtualProtect(X4P(GRAVIDAR_WORD),8,old,&ignored);FlushInstructionCache(GetCurrentProcess(),X4P(GRAVIDAR_WORD),8);return actual==expected;
 }
 static int gravidar_unit_swap(void *expected,void *value) {
-    DWORD old,ignored;if(!VirtualProtect(image+GRAVIDAR_UNIT_ENTRY,8,PAGE_READWRITE,&old)) return 0;
-    void *actual=InterlockedCompareExchangePointer((PVOID volatile*)(image+GRAVIDAR_UNIT_ENTRY),value,expected);
-    VirtualProtect(image+GRAVIDAR_UNIT_ENTRY,8,old,&ignored);return actual==expected;
+    DWORD old,ignored;if(!VirtualProtect(X4P(GRAVIDAR_UNIT_ENTRY),8,PAGE_READWRITE,&old)) return 0;
+    void *actual=InterlockedCompareExchangePointer((PVOID volatile*)(X4P(GRAVIDAR_UNIT_ENTRY)),value,expected);
+    VirtualProtect(X4P(GRAVIDAR_UNIT_ENTRY),8,old,&ignored);return actual==expected;
 }
 static void gravidar_restore(void) {
     int owned=gravidar_installed || gravidar_unit_installed;
     if(gravidar_installed && gravidar_swap(gravidar_patched_word,gravidar_original_word)) gravidar_installed=0;
-    if(gravidar_unit_installed && gravidar_unit_swap((void*)gravidar_unit,image+GRAVIDAR_UNIT_APPLY)) gravidar_unit_installed=0;
+    if(gravidar_unit_installed && gravidar_unit_swap((void*)gravidar_unit,X4P(GRAVIDAR_UNIT_APPLY))) gravidar_unit_installed=0;
     if(owned) gravidar_restored=!gravidar_installed && !gravidar_unit_installed;
 }
 static int gravidar_install(int seed,int initial) {
     if(!boot_mode || !(path_options&1) || !radar_installed || (initial && !seed) ||
-       (initial && !hash_ok(image+0x10b2dc0,181,"43ced4fa9f55c0b96d47b6f3252a10fe3fcf3c7d6b9d95042f242ff9d9671840")) ||
-       !hash_ok(image+0xef45d0,32,"4aa7f759764741aba58f7f43083af1205437074ae9821d0793d99e20c735e1f8") ||
-       !hash_ok(image+GRAVIDAR_PUBLISH,317,"89362a2325ff0149e2e41e08628ad92eb2405e592c3dfc6f3e3e148667399daa") ||
-       !hash_ok(image+0x10ae0e0,4686,"7fdbcc2998badaec41dea9b363938be23b24be94c881eb74c203cfd899be342c") ||
-       !hash_ok(image+GRAVIDAR_UNIT_APPLY,2262,"a1f8ae33a9b8c9494c231878651d7a146767b3a44b5fd94f651afcafc04ab6df")) return 0;
-    intptr_t distance=(intptr_t)(thunk+704)-(intptr_t)(image+0xef45de);
+       (initial && !hash_ok(X4P(0x10b2dc0),181,"43ced4fa9f55c0b96d47b6f3252a10fe3fcf3c7d6b9d95042f242ff9d9671840")) ||
+       !hash_ok(X4P(0xef45d0),32,"4aa7f759764741aba58f7f43083af1205437074ae9821d0793d99e20c735e1f8") ||
+       !hash_ok(X4P(GRAVIDAR_PUBLISH),317,"89362a2325ff0149e2e41e08628ad92eb2405e592c3dfc6f3e3e148667399daa") ||
+       !hash_ok(X4P(0x10ae0e0),4686,"7fdbcc2998badaec41dea9b363938be23b24be94c881eb74c203cfd899be342c") ||
+       !hash_ok(X4P(GRAVIDAR_UNIT_APPLY),2262,"a1f8ae33a9b8c9494c231878651d7a146767b3a44b5fd94f651afcafc04ab6df")) return 0;
+    intptr_t distance=(intptr_t)(thunk+704)-(intptr_t)(X4P(0xef45de));
     if(distance<INT32_MIN || distance>INT32_MAX) return 0;
     if(!thunk_slot_ready(704)) return 0;
-    memcpy(&gravidar_original_word,image+GRAVIDAR_WORD,8);gravidar_patched_word=gravidar_original_word;
+    memcpy(&gravidar_original_word,X4P(GRAVIDAR_WORD),8);gravidar_patched_word=gravidar_original_word;
     int32_t relative=(int32_t)distance;memcpy((unsigned char*)&gravidar_patched_word+2,&relative,4);
     if(!gravidar_swap(gravidar_original_word,gravidar_patched_word)) return 0;
     gravidar_installed=1;
-    if(!gravidar_unit_swap(image+GRAVIDAR_UNIT_APPLY,(void*)gravidar_unit)) {gravidar_restore();return 0;}
+    if(!gravidar_unit_swap(X4P(GRAVIDAR_UNIT_APPLY),(void*)gravidar_unit)) {gravidar_restore();return 0;}
     gravidar_seeded=seed;gravidar_initial=initial;gravidar_unit_installed=1;return 1;
 }

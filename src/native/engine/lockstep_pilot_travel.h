@@ -124,7 +124,7 @@ static int ptrv_activity(unsigned k) {
 static uintptr_t ptrv_call(unsigned i,void *ship,double duration) {
     const ptrv_site *s=&ptrv_sites[i];
     if(ptrv_target_test) return ptrv_target_test(s->kind,ship,duration);
-    return ((ptrv_fn)(void*)(image+s->target))(ship,duration);
+    return ((ptrv_fn)(void*)(X4P(s->target)))(ship,duration);
 }
 /* Slot k's scope for X4's routine (as lockstep_pilot_death.h's place forward opens it): 1 opened. */
 static int ptrv_enter(unsigned k) {
@@ -175,7 +175,7 @@ static uintptr_t ptrv_rule(unsigned i,unsigned char *ship,double duration) {
          * activity it stops the drive itself for any other ship. */
         if(kind==PTRV_KIND_DISRUPT && before!=UIREP_ACTIVITY_TRAVEL) {
             InterlockedIncrement64(&ptrv_stops);
-            if(ptrv_target_test) ptrv_target_test(PTRV_KIND_STOP,ship,0.0);else ((ptrv_fn)(void*)(image+PTRV_STOP))(ship,0.0);
+            if(ptrv_target_test) ptrv_target_test(PTRV_KIND_STOP,ship,0.0);else ((ptrv_fn)(void*)(X4P(PTRV_STOP)))(ship,0.0);
         }
     }
     __finally {uirep_travel_defer=0;uirep_travel_held=NULL;ptrv_leave(k);}
@@ -193,7 +193,7 @@ static int ptrv_due_now(double time) {
     if(ptrv_post_test) return time<=0.0;
     void **slots=*(void***)((unsigned char*)NtCurrentTeb()+0x58);
     if(!slots || !slots[0] || !read_local((unsigned char*)slots[0]+0x300,&now,8)) return 0;
-    read_local(image+PTRV_POST_EPSILON,&epsilon,8);
+    read_local(X4P(PTRV_POST_EPSILON),&epsilon,8);
     return time<now+epsilon;
 }
 static uintptr_t ptrv_post_rule(unsigned i,unsigned char *source,unsigned char *event,double time,unsigned char immediate) {
@@ -204,7 +204,7 @@ static uintptr_t ptrv_post_rule(unsigned i,unsigned char *source,unsigned char *
        source==pslots[pstk_scope_slot].player && GetCurrentThreadId()==ui_thread && ptrv_due_now(time) && read_local(event,copy,size))
         k=pstk_scope_slot;
     const uintptr_t answer=ptrv_post_test?ptrv_post_test(source,event,time,immediate):
-        ((uintptr_t(*)(void*,void*,double,unsigned char))(void*)(image+PTRV_POST_NOW))(source,event,time,immediate);
+        ((uintptr_t(*)(void*,void*,double,unsigned char))(void*)(X4P(PTRV_POST_NOW)))(source,event,time,immediate);
     if(k) {
         InterlockedIncrement64(&ptrv_told);
         if(ptrv_tell_test) ptrv_tell_test(k,copy,time);else pvehk_forward(k,copy,time);
@@ -226,25 +226,25 @@ static unsigned ptrv_length(unsigned i) {return ptrv_sites[i].op==PTRV_OP_JCC?6u
 /* The site's bytes aimed at `to`: X4's (its routine) or ours (the site's trampoline). */
 static void ptrv_bytes(unsigned i,const unsigned char *to,unsigned char out[6]) {
     const ptrv_site *s=&ptrv_sites[i];const unsigned n=ptrv_length(i);
-    const int32_t rel=(int32_t)((intptr_t)to-(intptr_t)(image+s->site+n));
+    const int32_t rel=(int32_t)((intptr_t)to-(intptr_t)(X4P(s->site)+n));
     if(s->op==PTRV_OP_JCC) {out[0]=0x0f;out[1]=0x84;memcpy(out+2,&rel,4);}
     else {out[0]=s->op==PTRV_OP_CALL?0xe8:0xe9;memcpy(out+1,&rel,4);out[5]=0;}
 }
-static void ptrv_original(unsigned i,unsigned char out[6]) {ptrv_bytes(i,image+ptrv_sites[i].target,out);}
+static void ptrv_original(unsigned i,unsigned char out[6]) {ptrv_bytes(i,X4P(ptrv_sites[i].target),out);}
 /* jmp [rip]; abs64 rule */
 static void ptrv_write_trampoline(unsigned char *p,unsigned i) {p[0]=0xff;p[1]=0x25;memset(p+2,0,4);memcpy(p+6,&ptrv_rules[i],8);}
 static int ptrv_pins(void) {
     for(unsigned i=0;i<sizeof(ptrv_fn_pins)/sizeof(*ptrv_fn_pins);i++)
-        if(!hash_ok(image+ptrv_fn_pins[i].rva,ptrv_fn_pins[i].size,ptrv_fn_pins[i].sha)) {pin_failed_rva=ptrv_fn_pins[i].rva;return 0;}
+        if(!hash_ok(X4P(ptrv_fn_pins[i].rva),ptrv_fn_pins[i].size,ptrv_fn_pins[i].sha)) {pin_failed_rva=ptrv_fn_pins[i].rva;return 0;}
     for(unsigned i=0;i<PTRV_SITES;i++) {
         const ptrv_site *s=&ptrv_sites[i];unsigned char want[6],now[6];const unsigned n=ptrv_length(i);ptrv_original(i,want);
-        if(s->block>s->site || s->site+n>s->block+s->block_size || !hash_ok(image+s->block,s->block_size,s->block_sha) ||
-           !read_local(image+s->site,now,n) || memcmp(now,want,n)) {pin_failed_rva=s->site;return 0;}
+        if(s->block>s->site || s->site+n>s->block+s->block_size || !hash_ok(X4P(s->block),s->block_size,s->block_sha) ||
+           !read_local(X4P(s->site),now,n) || memcmp(now,want,n)) {pin_failed_rva=s->site;return 0;}
     }
     return 1;
 }
 static unsigned char *ptrv_alloc_page(void) {
-    uintptr_t at=(uintptr_t)(image+0x900000u)&~(uintptr_t)65535;
+    uintptr_t at=(uintptr_t)(X4P(0x900000u))&~(uintptr_t)65535;
     for(uintptr_t distance=65536;distance<0x60000000;distance+=65536)
         for(int sign=-1;sign<=1;sign+=2) {
             uintptr_t candidate=sign<0?at-distance:at+distance;
@@ -252,7 +252,7 @@ static unsigned char *ptrv_alloc_page(void) {
             if(!p) continue;
             int reachable=1;
             for(unsigned i=0;i<PTRV_SITES;i++) {
-                intptr_t d=(intptr_t)p-(intptr_t)(image+ptrv_sites[i].site+6);
+                intptr_t d=(intptr_t)p-(intptr_t)(X4P(ptrv_sites[i].site)+6);
                 if(d<=INT32_MIN+0x10000 || d>=INT32_MAX-0x10000) reachable=0;
             }
             if(reachable) return p;
@@ -293,7 +293,7 @@ static int ptrv_check(void) {
     if(!ptrv_installed) return 1;
     for(unsigned i=0;i<PTRV_SITES;i++) {
         unsigned char now[6];
-        if(!read_local(image+ptrv_sites[i].site,now,ptrv_length(i)) || memcmp(now,ptrv_patched[i],ptrv_length(i))) {
+        if(!read_local(X4P(ptrv_sites[i].site),now,ptrv_length(i)) || memcmp(now,ptrv_patched[i],ptrv_length(i))) {
             if(!strcmp(ptrv_check_why,"-")) ptrv_check_why="site_lost";
             return 0;
         }

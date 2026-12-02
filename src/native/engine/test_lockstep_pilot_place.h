@@ -42,7 +42,7 @@ static unsigned tpp_tells;static unsigned char *tpp_told_player;static unsigned 
 static void tpp_tell(unsigned char *player,const unsigned char *event) {tpp_told_player=player;memcpy(tpp_told,event,0x28);++tpp_tells;tpp_tell_seq=++tpp_seq;}
 /* A static cue (its definition is itself) of a script with this name, waiting. */
 static unsigned char *tpp_cue(unsigned char *at,uint64_t id,unsigned char *script) {
-    const uintptr_t vt=(uintptr_t)image+SCRIPT_RNG_CUE_VT,self=(uintptr_t)at;const uint32_t waiting=MPP_STATE_WAITING;
+    const uintptr_t vt=(uintptr_t)X4P(SCRIPT_RNG_CUE_VT),self=(uintptr_t)at;const uint32_t waiting=MPP_STATE_WAITING;
     memset(at,0,0x200);memcpy(at,&vt,8);memcpy(at+MPP_CUE_ID,&id,8);memcpy(at+CUE_PATH_DEF,&self,8);memcpy(at+MPP_CUE_STATE,&waiting,4);
     memcpy(at+CUE_PATH_SCRIPT,&script,8);return at;
 }
@@ -56,7 +56,7 @@ static void test_pilot_place(void) {
     pslot_slot kept[PILOT_SLOTS+1];memcpy(kept,pslots,sizeof(kept));
     unsigned char *const base=pnat_base,*const first=pslot_p1;const unsigned scope_was=pstk_scope_slot;const DWORD ui_was=ui_thread;
     const int on_was=pvehk_forward_on,more_was=pvehk_events_more,armed_was=mpp_armed;void *slot_was=NULL;
-    memcpy(&slot_was,image+SCRIPT_RNG_CUE_VT+0x20,8);
+    memcpy(&slot_was,X4P(SCRIPT_RNG_CUE_VT)+0x20,8);
     pnat_base=image;ui_thread=GetCurrentThreadId();pvehk_forward_on=1;pvehk_place_installed=1;pvehk_events_more=0;
     mpp_armed=1;mpp_count=0;mpp_once_count=0;mpp_depth=0;mpp_depth1=0;mpp_first_count=0;mpp_notices_on=0;mpp_generating=0;
     memset(mpp_active,0,sizeof(mpp_active));mpp_active_open=0;mpp_story_slot=0;
@@ -66,16 +66,16 @@ static void test_pilot_place(void) {
     tpp_script(scripts[0],"Story_Plot");tpp_script(scripts[1],"Guidance");
     unsigned char *const plot=tpp_cue(cues[0],0x7100,scripts[0]),*const manager=tpp_cue(cues[1],0x7101,scripts[1]),
                   *const owned=tpp_cue(cues[2],0x7102,scripts[0]),*const instancing=tpp_cue(cues[3],0x7103,scripts[0]);
-    {const uintptr_t vt=(uintptr_t)image+SCRIPT_RNG_CUE_VT;const uint64_t id=0x7200;memset(made,0,sizeof(made));memcpy(made,&vt,8);memcpy(made+MPP_CUE_ID,&id,8);}
+    {const uintptr_t vt=(uintptr_t)X4P(SCRIPT_RNG_CUE_VT);const uint64_t id=0x7200;memset(made,0,sizeof(made));memcpy(made,&vt,8);memcpy(made+MPP_CUE_ID,&id,8);}
     mpp_claim_id(4,0x7102);   /* a mission slot 4 accepted */
     tpp_listeners[0]=plot;tpp_listeners[1]=manager;tpp_listeners[2]=owned;tpp_listeners[3]=instancing;
     {void *b0=tpp_listeners,*b1=tpp_listeners+4;memcpy(tpp_entry+8,&b0,8);memcpy(tpp_entry+0x10,&b1,8);}
-    {void *fn=(void*)tpp_listener;memcpy(image+SCRIPT_RNG_CUE_VT+0x20,&fn,8);}
+    {void *fn=(void*)tpp_listener;memcpy(X4P(SCRIPT_RNG_CUE_VT)+0x20,&fn,8);}
     pvehk_forward_lookup_test=tpp_lookup;pvehk_forward_owner_test=NULL;pvehk_place_post_test=tpp_post;
-    {void *vt=image+PVEHK_EVENT_SECTOR;const uint64_t was=0x6001,is=0x6002;memset(event,0,sizeof(event));memcpy(event,&vt,8);memcpy(event+0x18,&was,8);memcpy(event+0x20,&is,8);}
-    {void *vt=image+PVEHK_EVENT_SECTOR+0x40;memset(other_event,0,sizeof(other_event));memcpy(other_event,&vt,8);}
+    {void *vt=X4P(PVEHK_EVENT_SECTOR);const uint64_t was=0x6001,is=0x6002;memset(event,0,sizeof(event));memcpy(event,&vt,8);memcpy(event+0x18,&was,8);memcpy(event+0x20,&is,8);}
+    {void *vt=X4P(PVEHK_EVENT_SECTOR)+0x40;memset(other_event,0,sizeof(other_event));memcpy(other_event,&vt,8);}
     /* The forward's event type comes from the event's vtable slot 1 (X4's); a planted one answers 0x55. */
-    void *type_was=NULL;memcpy(&type_was,image+PVEHK_EVENT_SECTOR+8,8);{void *fn=(void*)tpp_type;memcpy(image+PVEHK_EVENT_SECTOR+8,&fn,8);}
+    void *type_was=NULL;memcpy(&type_was,X4P(PVEHK_EVENT_SECTOR)+8,8);{void *fn=(void*)tpp_type;memcpy(X4P(PVEHK_EVENT_SECTOR)+8,&fn,8);}
     assert(pvehk_place_kind(event)==1 && !pvehk_place_kind(other_event) && !pvehk_place_kind(NULL));
     pvehk_place_seen=pvehk_place_own=pvehk_place_body=pvehk_place_forwarded=pvehk_place_unscoped=pvehk_place_denied=0;
     mpp_place_frames=mpp_place_claims=mpp_place_released=mpp_place_denials=0;
@@ -147,7 +147,7 @@ static void test_pilot_place(void) {
         mpp_claim_id(3,0x7103);assert(!mpp_frame_enter(instancing) && mpp_owner_of(0x7103)==3);}   /* not a first player's: stays */
     {char text[2048];assert(pvehk_place_status(text,sizeof(text))>0 && !strcmp(text," place=1/8/4/2/4/2/4"));
      assert(mpp_status(text,sizeof(text))>0 && strstr(text," place=5/1/1/4"));}
-    memcpy(image+PVEHK_EVENT_SECTOR+8,&type_was,8);memcpy(image+SCRIPT_RNG_CUE_VT+0x20,&slot_was,8);
+    memcpy(X4P(PVEHK_EVENT_SECTOR)+8,&type_was,8);memcpy(X4P(SCRIPT_RNG_CUE_VT)+0x20,&slot_was,8);
     pvehk_forward_lookup_test=NULL;pvehk_place_post_test=NULL;pvehk_place_installed=0;pvehk_forward_on=on_was;pvehk_events_more=more_was;
     memcpy(pslots,kept,sizeof(kept));pnat_base=base;pslot_p1=first;pstk_scope_slot=scope_was;ui_thread=ui_was;
     mpp_count=0;mpp_once_count=0;mpp_armed=armed_was;mpp_depth=0;
@@ -160,35 +160,35 @@ static void test_pilot_place(void) {
 static void test_pilot_place_native_image(const char *path) {
     unsigned char *const prior=image,*const base=pnat_base,*const page=pslot_page;const int on=pvehk_forward_on;
     image=test_pmath_map(path);pnat_base=image;
-    assert(hash_ok(image+PVEHK_PLACE_PIN,PVEHK_PLACE_PIN_SIZE,PVEHK_PLACE_PIN_SHA));
+    assert(hash_ok(X4P(PVEHK_PLACE_PIN),PVEHK_PLACE_PIN_SIZE,PVEHK_PLACE_PIN_SHA));
     for(unsigned i=0;i<PVEHK_PLACE_SITES;i++) {
-        const unsigned s=pvehk_place_sites[i];int32_t rel;memcpy(&rel,image+s+1,4);
-        assert(image[s]==0xe8 && s+5u+(uint32_t)rel==PVEHK_EVENT_POST_NOW && ((s+4u)&~15u)==(s&~15u) && s>=PVEHK_PLACE_PIN && s+5u<=PVEHK_PLACE_PIN+PVEHK_PLACE_PIN_SIZE);
+        const unsigned s=pvehk_place_sites[i];int32_t rel;memcpy(&rel,X4P(s)+1,4);
+        assert(X4P(s)[0]==0xe8 && X4REL(s+5u,rel)==PVEHK_EVENT_POST_NOW && ((s+4u)&~15u)==(s&~15u) && s>=PVEHK_PLACE_PIN && s+5u<=PVEHK_PLACE_PIN+PVEHK_PLACE_PIN_SIZE);
     }
     /* each post's event: built from the event's vtable (lea rax/rcx, its vtable) in the lines before it */
     {   static const unsigned vt_at[PVEHK_PLACE_SITES]={0x6cf12eu,0x6cf1bdu,0x6cf26cu,0x6cef2eu,0x6cefbdu,0x6cf06cu,0x6cedb8u,0x6cee80u};
         static const unsigned vt_is[PVEHK_PLACE_SITES]={PVEHK_EVENT_CLUSTER,PVEHK_EVENT_SECTOR,PVEHK_EVENT_ZONE,PVEHK_EVENT_CLUSTER,PVEHK_EVENT_SECTOR,PVEHK_EVENT_ZONE,PVEHK_EVENT_SECTOR,PVEHK_EVENT_ZONE};
         for(unsigned i=0;i<PVEHK_PLACE_SITES;i++) {
-            int32_t rel;assert(image[vt_at[i]]==0x48 && image[vt_at[i]+1]==0x8d);memcpy(&rel,image+vt_at[i]+3,4);
-            assert(vt_at[i]+7u+(uint32_t)rel==vt_is[i] && vt_at[i]<pvehk_place_sites[i] && pvehk_place_sites[i]-vt_at[i]<0x80u);
+            int32_t rel;assert(X4P(vt_at[i])[0]==0x48 && X4P(vt_at[i]+1)[0]==0x8d);memcpy(&rel,X4P(vt_at[i])+3,4);
+            assert(X4REL(vt_at[i]+7u,rel)==vt_is[i] && vt_at[i]<pvehk_place_sites[i] && pvehk_place_sites[i]-vt_at[i]<0x80u);
         }
     }
     {   static const char *const names[3]={".?AVChangedSectorEvent@U@@",".?AVChangedZoneEvent@U@@",".?AVChangedClusterEvent@U@@"};
         static const unsigned vts[3]={PVEHK_EVENT_SECTOR,PVEHK_EVENT_ZONE,PVEHK_EVENT_CLUSTER};
         for(unsigned i=0;i<3;i++) {
-            unsigned char *col=NULL;memcpy(&col,image+vts[i]-8,8);uint32_t td=0;memcpy(&td,col+12,4);
-            assert(!strcmp((const char*)image+td+16,names[i]));
+            unsigned char *col=NULL;memcpy(&col,X4P(vts[i])-8,8);uint32_t td=0;memcpy(&td,col+12,4);
+            assert(!strcmp((const char*)X4P(td)+16,names[i]));
         }
     }
     pvehk_place_installed=0;pvehk_forward_on=1;pslot_page=pslot_alloc_page();assert(pslot_page);
-    unsigned char before[PVEHK_PLACE_PIN_SIZE];memcpy(before,image+PVEHK_PLACE_PIN,sizeof(before));
+    unsigned char before[PVEHK_PLACE_PIN_SIZE];memcpy(before,X4P(PVEHK_PLACE_PIN),sizeof(before));
     pvehk_place_install();assert(pvehk_place_installed);
     for(unsigned i=0;i<PVEHK_PLACE_SITES;i++) {
-        int32_t rel;memcpy(&rel,image+pvehk_place_sites[i]+1,4);assert(image+pvehk_place_sites[i]+5+rel==pslot_page+PVEHK_PLACE_STUB);
+        int32_t rel;memcpy(&rel,X4P(pvehk_place_sites[i])+1,4);assert(X4P(pvehk_place_sites[i])+5+rel==pslot_page+PVEHK_PLACE_STUB);
     }
     {void *to=NULL;memcpy(&to,pslot_page+PVEHK_PLACE_STUB+6,8);assert(to==(void*)pvehk_place_post);}
-    pvehk_place_restore();assert(!pvehk_place_installed && !memcmp(before,image+PVEHK_PLACE_PIN,sizeof(before)));
-    image[PVEHK_PLACE_PIN+0x10]^=1;pvehk_place_install();assert(!pvehk_place_installed);image[PVEHK_PLACE_PIN+0x10]^=1;   /* another build: X4's posts */
+    pvehk_place_restore();assert(!pvehk_place_installed && !memcmp(before,X4P(PVEHK_PLACE_PIN),sizeof(before)));
+    X4P(PVEHK_PLACE_PIN+0x10)[0]^=1;pvehk_place_install();assert(!pvehk_place_installed);X4P(PVEHK_PLACE_PIN+0x10)[0]^=1;   /* another build: X4's posts */
     VirtualFree(pslot_page,0,MEM_RELEASE);pslot_page=page;pvehk_forward_on=on;pnat_base=base;image=prior;
     printf("pinned native image place events verified (the eight posts and their events, installed and back)\n");
 }

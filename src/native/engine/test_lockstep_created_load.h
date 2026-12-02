@@ -36,7 +36,7 @@ static void test_created_load(void) {
     const unsigned zone[]={22,77,109},ship[]={22,35,36,73,77,91,112,117},weapon[]={22,36,77,107},effect[]={22,42,77};
     test_created_class(TEST_CREATED_VT_ZONE,0,zone,3);test_created_class(TEST_CREATED_VT_SHIP,1,ship,8);
     test_created_class(TEST_CREATED_VT_WEAPON,2,weapon,4);test_created_class(TEST_CREATED_VT_EFFECT,3,effect,3);
-    *(void**)(image+TEST_CREATED_VT_UI+0x11e0)=NULL;*(void**)(image+0x2ba5430+18*8)=image+0xefb10;
+    *(void**)(X4P(TEST_CREATED_VT_UI)+0x11e0)=NULL;*(void**)(X4P(0x2ba5430)+18*8)=X4P(0xefb10);
     memset(created_classes,0,sizeof(created_classes));created_allocate(0);
     world_identity_entry *prior=world_identities;LONG64 prior_count=world_identity_count;
     world_identities=VirtualAlloc(NULL,sizeof(*world_identities)*WORLD_IDENTITY_CAPACITY,MEM_COMMIT|MEM_RESERVE,PAGE_READWRITE);

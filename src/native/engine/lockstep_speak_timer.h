@@ -66,7 +66,7 @@ static volatile LONG64 speak_timer_failures;
 static const char *speak_timer_stage="idle";
 static int speak_timer_block_ok(void) {
     unsigned char copy[SPEAK_TIMER_BLOCK_SIZE];uint16_t site;
-    if(!read_local(image+SPEAK_TIMER_BLOCK,copy,sizeof(copy))) return 0;
+    if(!read_local(X4P(SPEAK_TIMER_BLOCK),copy,sizeof(copy))) return 0;
     memcpy(&site,copy+(SPEAK_TIMER_SITE-SPEAK_TIMER_BLOCK),2);
     if(site!=SPEAK_TIMER_ORIGINAL && site!=SPEAK_TIMER_PATCHED) return 0;
     site=SPEAK_TIMER_ORIGINAL;memcpy(copy+(SPEAK_TIMER_SITE-SPEAK_TIMER_BLOCK),&site,2);
@@ -82,7 +82,7 @@ static int speak_timer_block_ok(void) {
 static struct {unsigned rva;unsigned char original[5],patched[5];int on;} speak_timer_sites[SPEAK_TIMER_SITES];
 static int speak_timer_range_ok(unsigned rva,unsigned size,const char *sha) {
     unsigned char copy[0x600];
-    if(size>sizeof(copy) || !read_local(image+rva,copy,size)) return 0;
+    if(size>sizeof(copy) || !read_local(X4P(rva),copy,size)) return 0;
     for(unsigned i=0;i<SPEAK_TIMER_SITES;i++) {
         const unsigned at=speak_timer_sites[i].rva;
         if(speak_timer_sites[i].on && at>=rva && at+5u<=rva+size && !memcmp(copy+(at-rva),speak_timer_sites[i].patched,5))
@@ -92,7 +92,7 @@ static int speak_timer_range_ok(unsigned rva,unsigned size,const char *sha) {
 }
 static int speak_lipsync_block_ok(void) {
     unsigned char copy[SPEAK_LIPSYNC_BLOCK_SIZE];uint16_t site;
-    if(!read_local(image+SPEAK_LIPSYNC_BLOCK,copy,sizeof(copy))) return 0;
+    if(!read_local(X4P(SPEAK_LIPSYNC_BLOCK),copy,sizeof(copy))) return 0;
     memcpy(&site,copy+(SPEAK_LIPSYNC_SITE-SPEAK_LIPSYNC_BLOCK),2);
     if(site!=SPEAK_LIPSYNC_ORIGINAL && site!=SPEAK_LIPSYNC_PATCHED) return 0;
     site=SPEAK_LIPSYNC_ORIGINAL;memcpy(copy+(SPEAK_LIPSYNC_SITE-SPEAK_LIPSYNC_BLOCK),&site,2);
@@ -104,18 +104,18 @@ static int speak_timer_pins(void) {
         speak_timer_range_ok(0x563e90u,0x120u,"6f0439b83aa9f3e49fb13aa9f9d95a8addcbe2da5e5abec96cb851fe4b67e9bb") &&
         speak_timer_range_ok(0x563fc0u,0x383u,"b1adad699b2f404f4143a80a1c78c96a20767d62515294a19861fc8e2c3dae79") &&
         speak_timer_range_ok(0x5625a0u,0x523u,"2d2a5cc8133bdd0e89c19a847d072d1b1894dddc66493137a82c18faaffa2c7a") &&
-        hash_ok(image+0x1263650u,0xc3u,"f7cf46737b50cff9608a6a90e7fb2c4a68f92cf75da5d95c5ece5863be8ff04e");
+        hash_ok(X4P(0x1263650u),0xc3u,"f7cf46737b50cff9608a6a90e7fb2c4a68f92cf75da5d95c5ece5863be8ff04e");
 }
-static uint16_t speak_timer_site(void) {uint16_t v=0;read_local(image+SPEAK_TIMER_SITE,&v,2);return v;}
+static uint16_t speak_timer_site(void) {uint16_t v=0;read_local(X4P(SPEAK_TIMER_SITE),&v,2);return v;}
 static int speak_site_swap(uint32_t at,uint16_t expected,uint16_t value) {
-    DWORD old,ignored;if(!VirtualProtect(image+at,2,PAGE_EXECUTE_READWRITE,&old)) return 0;
-    uint16_t actual=(uint16_t)InterlockedCompareExchange16((volatile SHORT*)(image+at),(SHORT)value,(SHORT)expected);
-    VirtualProtect(image+at,2,old,&ignored);FlushInstructionCache(GetCurrentProcess(),image+at,2);
+    DWORD old,ignored;if(!VirtualProtect(X4P(at),2,PAGE_EXECUTE_READWRITE,&old)) return 0;
+    uint16_t actual=(uint16_t)InterlockedCompareExchange16((volatile SHORT*)(X4P(at)),(SHORT)value,(SHORT)expected);
+    VirtualProtect(X4P(at),2,old,&ignored);FlushInstructionCache(GetCurrentProcess(),X4P(at),2);
     return actual==expected;
 }
 static int speak_timer_swap(uint16_t expected,uint16_t value) {return speak_site_swap(SPEAK_TIMER_SITE,expected,value);}
-static uint16_t speak_mute_site(void) {uint16_t v=0;read_local(image+SPEAK_MUTE_SITE,&v,2);return v;}
-static uint16_t speak_lipsync_site(void) {uint16_t v=0;read_local(image+SPEAK_LIPSYNC_SITE,&v,2);return v;}
+static uint16_t speak_mute_site(void) {uint16_t v=0;read_local(X4P(SPEAK_MUTE_SITE),&v,2);return v;}
+static uint16_t speak_lipsync_site(void) {uint16_t v=0;read_local(X4P(SPEAK_LIPSYNC_SITE),&v,2);return v;}
 static int speak_timer_arm(void) {
     if(speak_timer_installed) return stats.active!=0; /* Identical rerun after a loading-UI reload. */
     if(!stats.active || (boot_mode && boot_phase) || stats.issued || GetCurrentThreadId()!=ui_thread) return 0;

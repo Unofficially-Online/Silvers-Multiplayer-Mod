@@ -36,7 +36,7 @@ static unsigned test_paim_own_slot(void) {return test_paim_own;}
 static int test_paim_dot_seen=-1;
 static unsigned char test_paim_dot_predicate(void *weapon) {
     unsigned char *controller=NULL;memcpy(&controller,(unsigned char*)weapon+PFIRE_CONTROLLER,8);
-    test_paim_dot_seen=controller?paim_player_answer(controller,(uintptr_t)(image+PAIM_DOT_ASK_RETURN)):0;
+    test_paim_dot_seen=controller?paim_player_answer(controller,(uintptr_t)(X4P(PAIM_DOT_ASK_RETURN))):0;
     return (unsigned char)test_paim_dot_seen;
 }
 /* A world for the cone, the lock and the track: objects at positions in the asked frame (and in the zone, the same
@@ -159,8 +159,8 @@ static void test_pilot_aim(void) {
     const paim_manual_fn saved_player=paim_player_original,saved_dot=paim_dot_original;
     const paim_float_fn saved_reach=paim_reach_original,saved_distance=paim_distance_original;
     const int saved_assist=paim_assist_on;
-    pnat_base=image;memcpy(saved_config_word,image+PAIM_RANGE_SCALE,8);memcpy(saved_mode_words,image+PAIM_ASSIST_OTHER,8);
-    {void *config=test_paim_config;memcpy(image+PAIM_RANGE_SCALE,&config,8);}
+    pnat_base=image;memcpy(saved_config_word,X4P(PAIM_RANGE_SCALE),8);memcpy(saved_mode_words,X4P(PAIM_ASSIST_OTHER),8);
+    {void *config=test_paim_config;memcpy(X4P(PAIM_RANGE_SCALE),&config,8);}
     {const float cone=cosf(10.0f*3.14159265f/180.0f),minimum=50.0f;memcpy(test_paim_config+PAIM_CONE,&cone,4);memcpy(test_paim_config+PAIM_MIN_DISTANCE,&minimum,4);}
     test_paim_vtable[PAIM_LARGE_SLOT/8]=(void*)test_paim_large;test_paim_large_value=0;test_paim_class_data[PAIM_CLASS_FLAG]=1;
     memset(test_paim_macro_data,0,sizeof(test_paim_macro_data));
@@ -192,7 +192,7 @@ static void test_pilot_aim(void) {
     f2->tick=f3->tick=f4->tick=50;f2->r.flags=f3->r.flags=f4->r.flags=PSTK_FLAG_AIM;f2->r.steer=f3->r.steer=f4->r.steer=both;
     f2->r.aim[0]=50.0f;f2->r.aim[2]=1000.0f;f3->r.aim[0]=2500.0f;f3->r.aim[2]=3000.0f;f4->r.aim[1]=-5000.0f;f4->r.aim[2]=100.0f;
 #define TEST_PAIM_GUN(c,g) paim_aim(c,first,second,test_paim_space,g,NULL,0.0f,0.0f,0,1,0,0,1)
-    void *out=NULL;const uintptr_t turn=(uintptr_t)(image+PAIM_TURN_RETURN);
+    void *out=NULL;const uintptr_t turn=(uintptr_t)(X4P(PAIM_TURN_RETURN));
     /* Several slots aiming in one tick, interleaved: each with its own player's cone, target and lock. */
     {   const LONG64 hits=paim_cone_hits,misses=paim_cone_misses,assisted=paim_assisted,answers=paim_target_answers;const unsigned calls=test_paim_original_calls;
         const uint64_t points3=paim_slot_points[2],cones2=paim_slot_cones[1],cones4=paim_slot_cones[3],locks2=paim_slot_locks[1],locks4=paim_slot_locks[3];
@@ -217,7 +217,7 @@ static void test_pilot_aim(void) {
                paim_slot_locks[3]==locks4+2);
         assert(!paim_target_for && !paim_target);
         /* Slot 18 at any other call: X4's answer (the range gate 813f17, another controller, another thread). */
-        out=(void*)1;assert(paim_via_answer(c2a,&out,NULL,(uintptr_t)(image+0x813f17u))==&out && !out);
+        out=(void*)1;assert(paim_via_answer(c2a,&out,NULL,(uintptr_t)(X4P(0x813f17u)))==&out && !out);
         assert(TEST_PAIM_GUN(c2a,gun2)==1);
         out=(void*)1;assert(paim_via_answer(c4a,&out,NULL,turn)==&out && !out);
         ui_thread=saved_thread+1;out=(void*)1;assert(paim_via_answer(c2a,&out,NULL,turn)==&out && !out);ui_thread=GetCurrentThreadId();
@@ -305,9 +305,9 @@ static void test_pilot_aim(void) {
         out=(void*)1;assert(paim_via_answer(c2a,&out,NULL,turn)==&out && !out);              /* no target, no velocity */
         test_paim_targets[2]=ship2;assert(TEST_PAIM_GUN(c2a,gun2)==1 && first[0]==50.0f);test_paim_targets[2]=target_x;
         paim_assist_on=0;assert(TEST_PAIM_GUN(c2a,gun2)==1 && first[0]==50.0f);paim_assist_on=1;
-        {void *none=NULL;memcpy(image+PAIM_RANGE_SCALE,&none,8);}
+        {void *none=NULL;memcpy(X4P(PAIM_RANGE_SCALE),&none,8);}
         assert(TEST_PAIM_GUN(c2a,gun2)==1 && first[0]==50.0f && paim_config_unread==unread+1);
-        {void *config=test_paim_config;memcpy(image+PAIM_RANGE_SCALE,&config,8);}
+        {void *config=test_paim_config;memcpy(X4P(PAIM_RANGE_SCALE),&config,8);}
         assert(test_paim_original_calls==calls);}
     /* X4's cone at its edge (cos 10 degrees): 9.9 degrees in, 10.1 out; a NaN point: -1, out. */
     {   const float in=1000.0f*tanf(9.9f*3.14159265f/180.0f),beyond=1000.0f*tanf(10.1f*3.14159265f/180.0f);float cosine=0.0f;
@@ -321,11 +321,11 @@ static void test_pilot_aim(void) {
     /* The capture: X4's aim assist decision as the player's own (mode 1; 2 only without mouse steering; 3: the other word). */
     {   assert(paim_assist_rule(1,0,1) && paim_assist_rule(1,0,0) && !paim_assist_rule(2,0,1) && paim_assist_rule(2,0,0) && !paim_assist_rule(0,1,0));
         assert(paim_assist_rule(3,1,1) && !paim_assist_rule(3,2,1) && paim_assist_rule(3,2,0) && !paim_assist_rule(3,0,0));
-        uint32_t words[2]={1u,3u};memcpy(image+PAIM_ASSIST_OTHER,words,8);   /* the image's own: 3 at 0x2f4b9c4, 1 at 0x2f4b9c0 */
+        uint32_t words[2]={1u,3u};memcpy(X4P(PAIM_ASSIST_OTHER),words,8);   /* the image's own: 3 at 0x2f4b9c4, 1 at 0x2f4b9c0 */
         assert(paim_assist_wanted(1) && paim_assist_wanted(0));
-        words[0]=2u;memcpy(image+PAIM_ASSIST_OTHER,words,8);assert(!paim_assist_wanted(1) && paim_assist_wanted(0));
-        words[0]=0u;memcpy(image+PAIM_ASSIST_OTHER,words,8);assert(!paim_assist_wanted(0));
-        memcpy(image+PAIM_ASSIST_OTHER,saved_mode_words,8);}
+        words[0]=2u;memcpy(X4P(PAIM_ASSIST_OTHER),words,8);assert(!paim_assist_wanted(1) && paim_assist_wanted(0));
+        words[0]=0u;memcpy(X4P(PAIM_ASSIST_OTHER),words,8);assert(!paim_assist_wanted(0));
+        memcpy(X4P(PAIM_ASSIST_OTHER),saved_mode_words,8);}
     /* The track (the capturing client of slot 3, manual aim): target Y crosses at 30 m per tick, the delay is 3 ticks; a
      * point on Y turns by Y's motion over the delay as seen from the ship (2.58 degrees at 2 km). */
     {   const LONG64 tracked=paim_tracked,wide=paim_track_far,fresh=paim_track_fresh;float aim[3]={0.0f,0.0f,100000.0f};
@@ -369,9 +369,9 @@ static void test_pilot_aim(void) {
         pfire_slots[1].guns[0].object=w2;pfire_slots[2].guns[0].object=w3;
         {void *c=c2a;memcpy(w2+PFIRE_CONTROLLER,&c,8);c=c3a;memcpy(w3+PFIRE_CONTROLLER,&c,8);}
         paim_own_slot_override=test_paim_own_slot;paim_gun_range_override=test_paim_range;paim_dot_original=test_paim_dot_predicate;
-        const uintptr_t render=(uintptr_t)(image+PAIM_DOT_RENDER),render2=(uintptr_t)(image+PAIM_DOT_RENDER2),move=(uintptr_t)(image+0x814772u);
-        const uintptr_t at_target=(uintptr_t)(image+PAIM_DOT_TARGET_RETURN),at_colour=(uintptr_t)(image+PAIM_DOT_COLOUR_RETURN),
-            at_reach=(uintptr_t)(image+PAIM_DOT_REACH_RETURN),lead=(uintptr_t)(image+PAIM_HUD_LEAD_RETURN),ask=(uintptr_t)(image+PAIM_DOT_ASK_RETURN);
+        const uintptr_t render=(uintptr_t)(X4P(PAIM_DOT_RENDER)),render2=(uintptr_t)(X4P(PAIM_DOT_RENDER2)),move=(uintptr_t)(X4P(0x814772u));
+        const uintptr_t at_target=(uintptr_t)(X4P(PAIM_DOT_TARGET_RETURN)),at_colour=(uintptr_t)(X4P(PAIM_DOT_COLOUR_RETURN)),
+            at_reach=(uintptr_t)(X4P(PAIM_DOT_REACH_RETURN)),lead=(uintptr_t)(X4P(PAIM_HUD_LEAD_RETURN)),ask=(uintptr_t)(X4P(PAIM_DOT_ASK_RETURN));
         const LONG64 asks=paim_dot_asks,shown=paim_dot_shown,elsewhere=paim_dot_elsewhere,leads=paim_hud_leads,distances=paim_dot_distances;
         test_paim_own=2;
         assert(paim_dot_answer(w2,render)==1 && test_paim_dot_seen==1 && !paim_dot_for);          /* its own gun: X4's yes */
@@ -382,7 +382,7 @@ static void test_pilot_aim(void) {
         paim_armed=0;assert(!paim_dot_answer(w2,render));paim_armed=1;
         assert(paim_dot_asks==asks+2);
         /* slot 16: no outside the predicate's call; yes at the HUD's lead marker for a leased gun; no for the AI's */
-        assert(!paim_player_answer(c2a,ask) && !paim_player_answer(c2a,(uintptr_t)(image+0x813519u)));
+        assert(!paim_player_answer(c2a,ask) && !paim_player_answer(c2a,(uintptr_t)(X4P(0x813519u))));
         assert(paim_player_answer(c2a,lead)==1 && paim_player_answer(c3a,lead)==1 && !paim_player_answer(c3,lead) && paim_hud_leads==leads+2);
         ui_thread=saved_thread+1;assert(!paim_player_answer(c2a,lead));ui_thread=GetCurrentThreadId();
         /* the distances: slot 13 the target's (X4's squared distance, mode 1, from the gun), slot 11 the range */
@@ -392,7 +392,7 @@ static void test_pilot_aim(void) {
         assert(paim_dot_distances==distances+3);
         assert(paim_distance_answer(c2a,1,at_reach)==1.0f && paim_distance_answer(c2a,0,at_target)==1.0f);   /* not its site */
         assert(paim_distance_answer(c3a,1,at_target)==1.0f && paim_distance_answer(c3,1,at_target)==1.0f);   /* not its own gun */
-        assert(paim_distance_answer(c2a,1,(uintptr_t)(image+0x816000u))==1.0f && paim_dot_distances==distances+3);
+        assert(paim_distance_answer(c2a,1,(uintptr_t)(X4P(0x816000u)))==1.0f && paim_dot_distances==distances+3);
         test_paim_targets[2]=NULL;assert(paim_distance_answer(c2a,1,at_target)==PAIM_DOT_FAR);test_paim_targets[2]=target_x;   /* no target */
         test_paim_distance2=NAN;assert(paim_distance_answer(c2a,1,at_target)==PAIM_DOT_FAR);
         /* client 3: its own gun has the dot, at its target's distance; slot 2's has none */
@@ -406,7 +406,7 @@ static void test_pilot_aim(void) {
     paim_reach_original=saved_reach;paim_distance_original=saved_distance;
     paim_original=test_paim_original;paim_target_original=saved_target;paim_via_original=saved_via;paim_target_override=NULL;paim_assist_on=saved_assist;
     paim_manual_original=saved_manual;paim_lock_original=saved_lock;paim_range_override=0;paim_assist_override=0;paim_fn=saved_fn;pfire_now=saved_now;
-    memcpy(image+PAIM_RANGE_SCALE,saved_config_word,8);pnat_base=saved_base;pilot_delay=saved_delay;
+    memcpy(X4P(PAIM_RANGE_SCALE),saved_config_word,8);pnat_base=saved_base;pilot_delay=saved_delay;
     opred_armed=saved_opred_armed;opred_mode=saved_opred_mode;opred_others=saved_opred_others;memcpy(&opred_slots[1],saved_opred,3*sizeof(opred_slot));free(saved_opred);
     pslots[2].player=saved_players[2];pslots[3].player=saved_players[3];pslots[4].player=saved_players[4];pslots[1].player=saved_players[1];
     memset(paim_locks,0,sizeof(paim_locks));memset(&paim_track_last,0,sizeof(paim_track_last));paim_turn_for=NULL;paim_turn_target=NULL;

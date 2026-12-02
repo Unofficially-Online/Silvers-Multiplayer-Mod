@@ -26,7 +26,7 @@ static void test_np_reset(void) {
 }
 /* The flags the authority test reads (image) and the ship's +0xd1. */
 static void test_np_flags(uint64_t autopilot,unsigned char flight,unsigned char highway,unsigned char *ship,unsigned char own) {
-    memcpy(image+NAV_PLAYER_AUTOPILOT,&autopilot,8);image[NAV_PLAYER_FLIGHT]=flight;image[NAV_PLAYER_HIGHWAY]=highway;
+    memcpy(X4P(NAV_PLAYER_AUTOPILOT),&autopilot,8);X4P(NAV_PLAYER_FLIGHT)[0]=flight;X4P(NAV_PLAYER_HIGHWAY)[0]=highway;
     if(ship) ship[NAV_PLAYER_OWN]=own;
 }
 /* vfunc33's authority test, re-stated: each way into the Agent branch, the native
@@ -92,7 +92,7 @@ static void test_nav_player(void) {
     assert(nav_player_admitted==1 && nav_player_manual==1 && !nav_player_parked && !nav_player_unscoped && !nav_player_drawn && !nav_probe_pins &&
            !nav_cadence_total[1].calls && test_np_seen_due==7.96 && !test_np_assist_calls);
     nav_cadence_active=0;nav_probe_armed=0;nav_player_admitted=nav_player_manual=0;nav_player_tick=UINT64_MAX;--nav_player_calls;--test_np_original_calls;
-    uint64_t autopilot=1;memcpy(image+NAV_PLAYER_AUTOPILOT,&autopilot,8);
+    uint64_t autopilot=1;memcpy(X4P(NAV_PLAYER_AUTOPILOT),&autopilot,8);
     /* Admitted with the cadence inactive: counted, but nothing read and no row. */
     nav_player_run(test_np_original,test_nc_controller,5.0,&word);
     assert(test_np_original_calls==4 && nav_player_admitted==1 && nav_player_unscoped==1 && nav_player_drawn==1 && !nav_cadence_rows);
@@ -141,26 +141,26 @@ static void test_nav_player(void) {
     ui_thread=GetCurrentThreadId();boot_phase=1;assert(!nav_player_arm());boot_phase=0;
     assert(!nav_player_arm() && !strcmp(nav_player_stage,"pins") && !nav_player_installed); /* zero image: unpinned */
     /* Ownership, tick check and restore on a hand-set entry. */
-    void *saved_entry;memcpy(&saved_entry,image+NAV_PLAYER_ENTRY,8);
-    *(void**)(image+NAV_PLAYER_ENTRY)=(void*)nav_player_move;nav_player_installed=1;assert(nav_player_owned());
+    void *saved_entry;memcpy(&saved_entry,X4P(NAV_PLAYER_ENTRY),8);
+    *(void**)(X4P(NAV_PLAYER_ENTRY))=(void*)nav_player_move;nav_player_installed=1;assert(nav_player_owned());
     assert(!nav_player_check() && !strcmp(nav_player_stage,"block_changed") && nav_player_failures==1);
-    nav_player_failures=0;*(void**)(image+NAV_PLAYER_ENTRY)=(void*)test_np_original;assert(!nav_player_owned());
+    nav_player_failures=0;*(void**)(X4P(NAV_PLAYER_ENTRY))=(void*)test_np_original;assert(!nav_player_owned());
     assert(!nav_player_check() && !strcmp(nav_player_stage,"entry_changed"));
-    nav_player_restore();assert(nav_player_installed && !nav_player_restored && *(void**)(image+NAV_PLAYER_ENTRY)==(void*)test_np_original);
-    *(void**)(image+NAV_PLAYER_ENTRY)=(void*)nav_player_move;nav_player_restore();
-    assert(!nav_player_installed && nav_player_restored && *(void**)(image+NAV_PLAYER_ENTRY)==image+NAV_PLAYER_MOVE);
+    nav_player_restore();assert(nav_player_installed && !nav_player_restored && *(void**)(X4P(NAV_PLAYER_ENTRY))==(void*)test_np_original);
+    *(void**)(X4P(NAV_PLAYER_ENTRY))=(void*)nav_player_move;nav_player_restore();
+    assert(!nav_player_installed && nav_player_restored && *(void**)(X4P(NAV_PLAYER_ENTRY))==X4P(NAV_PLAYER_MOVE));
     /* finish() gives the entry back and counts it in stats.restored. */
-    *(void**)(image+NAV_PLAYER_ENTRY)=(void*)nav_player_move;nav_player_installed=1;nav_player_restored=0;nav_cadence_installed=0;
+    *(void**)(X4P(NAV_PLAYER_ENTRY))=(void*)nav_player_move;nav_player_installed=1;nav_player_restored=0;nav_cadence_installed=0;
     uint32_t saved_reason=stats.reason;stats.active=1;stats.restored=1;finish(95);
-    assert(stats.reason==95 && !nav_player_installed && nav_player_restored && *(void**)(image+NAV_PLAYER_ENTRY)==image+NAV_PLAYER_MOVE);
-    *(void**)(image+NAV_PLAYER_ENTRY)=(void*)test_np_original;nav_player_installed=1;nav_player_restored=0;stats.active=1;stats.restored=1;finish(95);
+    assert(stats.reason==95 && !nav_player_installed && nav_player_restored && *(void**)(X4P(NAV_PLAYER_ENTRY))==X4P(NAV_PLAYER_MOVE));
+    *(void**)(X4P(NAV_PLAYER_ENTRY))=(void*)test_np_original;nav_player_installed=1;nav_player_restored=0;stats.active=1;stats.restored=1;finish(95);
     assert(!stats.restored && nav_player_installed && !nav_player_restored);
     /* Status bounds at the widest values. */
     nav_player_calls=nav_player_failures=INT64_MAX;nav_player_tick=stats.issued=UINT64_MAX-1;
     nav_player_admitted=nav_player_manual=nav_player_scoped=nav_player_unscoped=nav_player_drawn=nav_player_rows=nav_player_unmapped=nav_player_frame_admitted=UINT64_MAX;
     nav_player_stage="foreign_module";n=nav_player_status(status,sizeof(status));
     assert(n>0 && n+strlen("[X4LAN] NATIVE_GATE NAV_PLAYER tick=18446744073709551615 \n")<512);
-    memcpy(image+NAV_PLAYER_ENTRY,&saved_entry,8);memset(image+NAV_PLAYER_AUTOPILOT,0,8);test_np_reset();nav_player_assist_override=NULL;test_nc_reset();nav_probe_armed=0;nav_cadence_rows=0;
+    memcpy(X4P(NAV_PLAYER_ENTRY),&saved_entry,8);memset(X4P(NAV_PLAYER_AUTOPILOT),0,8);test_np_reset();nav_player_assist_override=NULL;test_nc_reset();nav_probe_armed=0;nav_cadence_rows=0;
     memset(nav_probe_table,0,sizeof(nav_probe_table));nav_probe_count=0;nav_probe_pins=nav_probe_inits=nav_probe_unmapped=nav_probe_first=0;
     memset(nav_cadence_seen,0,sizeof(nav_cadence_seen));memset(test_nc_controller,0,sizeof(test_nc_controller));memset(test_nc_probe,0,sizeof(test_nc_probe));
     VirtualFree(world_identities,0,MEM_RELEASE);world_identities=prior;world_identity_count=prior_count;world_identity_sealed=prior_sealed;
@@ -181,81 +181,81 @@ static void test_nav_player_native_image(const char *path) {
         assert(section.VirtualAddress<=nt.OptionalHeader.SizeOfImage && section.SizeOfRawData<=nt.OptionalHeader.SizeOfImage-section.VirtualAddress);
         if(section.SizeOfRawData) {
             assert(!fseek(file,section.PointerToRawData,SEEK_SET));
-            assert(fread(image+section.VirtualAddress,1,section.SizeOfRawData,file)==section.SizeOfRawData);
+            assert(fread((image+section.VirtualAddress),1,section.SizeOfRawData,file)==section.SizeOfRawData);
         }
         assert(!fseek(file,next,SEEK_SET));
     }
     fclose(file);
     /* The file holds preferred-base pointers: slot 33 of both controller vtables. */
     assert(NAV_PLAYER_ENTRY==0x2c39488u+33u*8u && NAV_ENTRY==0x2c51158u+33u*8u);
-    assert(*(uint64_t*)(image+NAV_PLAYER_ENTRY)==nt.OptionalHeader.ImageBase+NAV_PLAYER_MOVE);
-    assert(*(uint64_t*)(image+NAV_ENTRY)==nt.OptionalHeader.ImageBase+NAV_MOVE);
-    *(void**)(image+NAV_PLAYER_ENTRY)=image+NAV_PLAYER_MOVE;
+    assert(*(uint64_t*)(X4P(NAV_PLAYER_ENTRY))==nt.OptionalHeader.ImageBase+x4_rva(NAV_PLAYER_MOVE));
+    assert(*(uint64_t*)(X4P(NAV_ENTRY))==nt.OptionalHeader.ImageBase+x4_rva(NAV_MOVE));
+    *(void**)(X4P(NAV_PLAYER_ENTRY))=X4P(NAV_PLAYER_MOVE);
     assert(nav_player_pins());
     /* movaps xmm7,xmm1 ends the pinned prologue; the autopilot test reads 0x2f4b7d8
      * and jumps to the Agent branch, whose call passes xmm7 and this to 0xea77f0. */
-    assert(!memcmp(image+NAV_PLAYER_MOVE+NAV_PLAYER_HEAD-3,"\x0f\x28\xf9",3));
-    int32_t rel;memcpy(&rel,image+NAV_PLAYER_BRANCH+3,4);assert(NAV_PLAYER_BRANCH+7+rel==NAV_PLAYER_AUTOPILOT);
-    assert(!memcmp(image+0xd97f39,"\x45\x33\xff",3)); /* xor r15d,r15d (no later write before 0xd981bb): the flag is compared with 0 */
-    memcpy(&rel,image+NAV_PLAYER_BRANCH+9,4);assert(NAV_PLAYER_BRANCH+13+rel==NAV_PLAYER_CALL);
-    memcpy(&rel,image+NAV_PLAYER_CALL+7,4);assert(image[NAV_PLAYER_CALL+6]==0xe8 && NAV_PLAYER_CALL+11+rel==NAV_MOVE);
+    assert(!memcmp(X4P(NAV_PLAYER_MOVE)+NAV_PLAYER_HEAD-3,"\x0f\x28\xf9",3));
+    int32_t rel;memcpy(&rel,X4P(NAV_PLAYER_BRANCH)+3,4);assert(X4REL(NAV_PLAYER_BRANCH+7,rel)==NAV_PLAYER_AUTOPILOT);
+    assert(!memcmp(X4P(0xd97f39),"\x45\x33\xff",3)); /* xor r15d,r15d (no later write before 0xd981bb): the flag is compared with 0 */
+    memcpy(&rel,X4P(NAV_PLAYER_BRANCH)+9,4);assert(X4REL(NAV_PLAYER_BRANCH+13,rel)==NAV_PLAYER_CALL);
+    memcpy(&rel,X4P(NAV_PLAYER_CALL)+7,4);assert(X4P(NAV_PLAYER_CALL+6)[0]==0xe8 && X4REL(NAV_PLAYER_CALL+11,rel)==NAV_MOVE);
     /* The rest of the authority test follows the autopilot branch: flight control, the assist slot (edx 0), the
      * highway, the ship's +0xd1; both Agent exits are the direct call's block. */
     assert(NAV_PLAYER_TESTS==NAV_PLAYER_BRANCH+13);
-    memcpy(&rel,image+NAV_PLAYER_TESTS+3,4);assert(NAV_PLAYER_TESTS+7+rel==NAV_PLAYER_FLIGHT);
-    assert(!memcmp(image+NAV_PLAYER_TESTS+12,"\x33\xd2",2) && !memcmp(image+NAV_PLAYER_TESTS+17,"\xff\x90",2));
-    uint32_t slot;memcpy(&slot,image+NAV_PLAYER_TESTS+19,4);assert(slot==NAV_PLAYER_ASSIST_SLOT*8u);
-    assert(*(uint64_t*)(image+0x2c39488u+NAV_PLAYER_ASSIST_SLOT*8u)==nt.OptionalHeader.ImageBase+0xd9bf70u);
-    memcpy(&rel,image+NAV_PLAYER_TESTS+30,4);assert(NAV_PLAYER_TESTS+34+rel==NAV_PLAYER_HIGHWAY);
-    memcpy(&rel,image+NAV_PLAYER_TESTS+36,4);assert(NAV_PLAYER_TESTS+40+rel==NAV_PLAYER_CALL);
-    assert(!memcmp(image+NAV_PLAYER_TESTS+40,"\x48\x8b\x46\x28\x44\x38\xb8",7));
-    uint32_t own;memcpy(&own,image+NAV_PLAYER_TESTS+47,4);assert(own==NAV_PLAYER_OWN);
-    memcpy(&rel,image+NAV_PLAYER_TESTS+53,4);assert(NAV_PLAYER_TESTS+57+rel==NAV_PLAYER_CALL);
+    memcpy(&rel,X4P(NAV_PLAYER_TESTS)+3,4);assert(X4REL(NAV_PLAYER_TESTS+7,rel)==NAV_PLAYER_FLIGHT);
+    assert(!memcmp(X4P(NAV_PLAYER_TESTS)+12,"\x33\xd2",2) && !memcmp(X4P(NAV_PLAYER_TESTS)+17,"\xff\x90",2));
+    uint32_t slot;memcpy(&slot,X4P(NAV_PLAYER_TESTS)+19,4);assert(slot==NAV_PLAYER_ASSIST_SLOT*8u);
+    assert(*(uint64_t*)(X4P(0x2c39488u)+NAV_PLAYER_ASSIST_SLOT*8u)==nt.OptionalHeader.ImageBase+x4_rva(0xd9bf70u));
+    memcpy(&rel,X4P(NAV_PLAYER_TESTS)+30,4);assert(X4REL(NAV_PLAYER_TESTS+34,rel)==NAV_PLAYER_HIGHWAY);
+    memcpy(&rel,X4P(NAV_PLAYER_TESTS)+36,4);assert(X4REL(NAV_PLAYER_TESTS+40,rel)==NAV_PLAYER_CALL);
+    assert(!memcmp(X4P(NAV_PLAYER_TESTS)+40,"\x48\x8b\x46\x28\x44\x38\xb8",7));
+    uint32_t own;memcpy(&own,X4P(NAV_PLAYER_TESTS)+47,4);assert(own==NAV_PLAYER_OWN);
+    memcpy(&rel,X4P(NAV_PLAYER_TESTS)+53,4);assert(X4REL(NAV_PLAYER_TESTS+57,rel)==NAV_PLAYER_CALL);
     /* PlayerController::GetTransform 0xd8a680 makes the same test before it reads the Agent banks (0xd8b3bc ->
      * 0xea5a90): autopilot 0xd8a69b, flight control 0xd8a6c0, assist 0xd8a6ce, highway 0xd8a6e1, +0xd1 0xd8a6f2. */
-    memcpy(&rel,image+0xd8a69bu+3,4);assert(0xd8a69bu+8+rel==NAV_PLAYER_AUTOPILOT);
-    memcpy(&rel,image+0xd8a6c0u+2,4);assert(0xd8a6c0u+7+rel==NAV_PLAYER_FLIGHT);
-    memcpy(&slot,image+0xd8a6ceu+2,4);assert(image[0xd8a6ceu]==0xff && image[0xd8a6ceu+1]==0x90 && slot==NAV_PLAYER_ASSIST_SLOT*8u);
-    memcpy(&rel,image+0xd8a6e1u+2,4);assert(0xd8a6e1u+7+rel==NAV_PLAYER_HIGHWAY);
-    memcpy(&own,image+0xd8a6f2u+2,4);assert(own==NAV_PLAYER_OWN);
-    memcpy(&rel,image+0xd8b3ceu+1,4);assert(image[0xd8b3ceu]==0xe8 && 0xd8b3ceu+5+rel==0xea5a90u);
+    memcpy(&rel,X4P(0xd8a69bu)+3,4);assert(X4REL(0xd8a69bu+8,rel)==NAV_PLAYER_AUTOPILOT);
+    memcpy(&rel,X4P(0xd8a6c0u)+2,4);assert(X4REL(0xd8a6c0u+7,rel)==NAV_PLAYER_FLIGHT);
+    memcpy(&slot,X4P(0xd8a6ceu)+2,4);assert(X4P(0xd8a6ceu)[0]==0xff && X4P(0xd8a6ceu+1)[0]==0x90 && slot==NAV_PLAYER_ASSIST_SLOT*8u);
+    memcpy(&rel,X4P(0xd8a6e1u)+2,4);assert(X4REL(0xd8a6e1u+7,rel)==NAV_PLAYER_HIGHWAY);
+    memcpy(&own,X4P(0xd8a6f2u)+2,4);assert(own==NAV_PLAYER_OWN);
+    memcpy(&rel,X4P(0xd8b3ceu)+1,4);assert(X4P(0xd8b3ceu)[0]==0xe8 && X4REL(0xd8b3ceu+5,rel)==0xea5a90u);
     /* path_det's players (lockstep_path_determinism.h path_det_admits, its pins): the PlayerController vtable the walk
      * admits is the one 0xd83ae0 stores after the transfer constructor 0xea4c00 (lea rip-relative), its slot 6 is the
      * transform reader 0xd8a680 above, GetTransformImpl refreshes first (0xea5af0 -> RefreshFromPathingState 0xea2a20),
      * the release 0x450380 builds the NavigationController with 0xea4c00, and 0xea4c00 copies the stamp +0xc0 and the
      * cursor +0xc8 from its source controller. */
     assert(path_det_pins());
-    assert(*(uint64_t*)(image+PATH_DET_PLAYER_VTABLE+6u*8u)==nt.OptionalHeader.ImageBase+0xd8a680u &&
-           *(uint64_t*)(image+PATH_DET_PLAYER_VTABLE+34u*8u)==nt.OptionalHeader.ImageBase+0xd98e50u);
+    assert(*(uint64_t*)(X4P(PATH_DET_PLAYER_VTABLE)+6u*8u)==nt.OptionalHeader.ImageBase+x4_rva(0xd8a680u) &&
+           *(uint64_t*)(X4P(PATH_DET_PLAYER_VTABLE)+34u*8u)==nt.OptionalHeader.ImageBase+x4_rva(0xd98e50u));
     {
         int found=0;
         for(unsigned at=0xd83ae0u;at<0xd83ae0u+761u-7u && !found;at++)
-            if(image[at]==0x48 && image[at+1]==0x8d) {memcpy(&rel,image+at+3,4);if(at+7u+(unsigned)rel==PATH_DET_PLAYER_VTABLE) found=1;}
+            if(X4P(at)[0]==0x48 && X4P(at+1)[0]==0x8d) {memcpy(&rel,X4P(at)+3,4);if(X4REL(at+7u,rel)==PATH_DET_PLAYER_VTABLE) found=1;}
         assert(found);
-        memcpy(&rel,image+0xea5af0u+1,4);assert(image[0xea5af0u]==0xe8 && 0xea5af0u+5+rel==PATH_DET_REFRESH);
+        memcpy(&rel,X4P(0xea5af0u)+1,4);assert(X4P(0xea5af0u)[0]==0xe8 && X4REL(0xea5af0u+5,rel)==PATH_DET_REFRESH);
         found=0;
         for(unsigned at=0x450380u;at<0x450380u+1110u-5u;at++)
-            if(image[at]==0xe8) {memcpy(&rel,image+at+1,4);if(at+5u+(unsigned)rel==0xea4c00u) ++found;}
+            if(X4P(at)[0]==0xe8) {memcpy(&rel,X4P(at)+1,4);if(X4REL(at+5u,rel)==0xea4c00u) ++found;}
         assert(found==1);
         /* 0xea4d56: mov rax,[rdi+0xc0]; mov [rbx+0xc0],rax; mov eax,[rdi+0xc8]; mov [rbx+0xc8],eax (rdi the source, rbx the
          * new controller); 0xea4d0a writes the byte +0x58 only (mov byte [rbx+0x58],1): +0x59..+0x5f stay as the heap left them */
-        assert(!memcmp(image+0xea4d56u,"\x48\x8b\x87\xc0\x00\x00\x00\x48\x89\x83\xc0\x00\x00\x00\x8b\x87\xc8\x00\x00\x00\x89\x83\xc8\x00\x00\x00",26));
-        assert(!memcmp(image+0xea4d0au,"\xc6\x43\x58\x01",4));
+        assert(!memcmp(X4P(0xea4d56u),"\x48\x8b\x87\xc0\x00\x00\x00\x48\x89\x83\xc0\x00\x00\x00\x8b\x87\xc8\x00\x00\x00\x89\x83\xc8\x00\x00\x00",26));
+        assert(!memcmp(X4P(0xea4d0au),"\xc6\x43\x58\x01",4));
     }
     const unsigned tampers[]={NAV_PLAYER_MOVE,NAV_PLAYER_MOVE+NAV_PLAYER_HEAD-1,NAV_PLAYER_BRANCH,NAV_PLAYER_BRANCH+12,NAV_PLAYER_TESTS,
         NAV_PLAYER_TESTS+19,NAV_PLAYER_TESTS+56,NAV_PLAYER_CALL,NAV_PLAYER_CALL+10};
-    for(unsigned i=0;i<sizeof(tampers)/sizeof(*tampers);i++) {image[tampers[i]]^=1;assert(!nav_player_pins());image[tampers[i]]^=1;}
+    for(unsigned i=0;i<sizeof(tampers)/sizeof(*tampers);i++) {X4P(tampers[i])[0]^=1;assert(!nav_player_pins());X4P(tampers[i])[0]^=1;}
     assert(nav_player_pins());
     /* Full arm and restore on the copy: only the entry changes; a foreign owner refuses. */
     uint64_t saved_issued=stats.issued;DWORD saved_ui=ui_thread;uint32_t saved_active=stats.active;int saved_boot=boot_mode,saved_phase=boot_phase;
     test_np_reset();stats.active=1;boot_mode=1;boot_phase=0;stats.issued=0;ui_thread=GetCurrentThreadId();nav_cadence_installed=1;
-    *(void**)(image+NAV_PLAYER_ENTRY)=(void*)test_np_original;assert(!nav_player_arm() && !strcmp(nav_player_stage,"entry"));
-    *(void**)(image+NAV_PLAYER_ENTRY)=image+NAV_PLAYER_MOVE;
-    assert(nav_player_arm() && nav_player_installed && *(void**)(image+NAV_PLAYER_ENTRY)==(void*)nav_player_move && nav_player_owned());
+    *(void**)(X4P(NAV_PLAYER_ENTRY))=(void*)test_np_original;assert(!nav_player_arm() && !strcmp(nav_player_stage,"entry"));
+    *(void**)(X4P(NAV_PLAYER_ENTRY))=X4P(NAV_PLAYER_MOVE);
+    assert(nav_player_arm() && nav_player_installed && *(void**)(X4P(NAV_PLAYER_ENTRY))==(void*)nav_player_move && nav_player_owned());
     assert(nav_player_arm() && nav_player_check());
-    image[NAV_PLAYER_CALL+7]^=1;assert(!nav_player_check() && !strcmp(nav_player_stage,"block_changed"));image[NAV_PLAYER_CALL+7]^=1;
+    X4P(NAV_PLAYER_CALL+7)[0]^=1;assert(!nav_player_check() && !strcmp(nav_player_stage,"block_changed"));X4P(NAV_PLAYER_CALL+7)[0]^=1;
     nav_player_failures=0;assert(nav_player_check());
-    nav_player_restore();assert(nav_player_restored && !nav_player_installed && *(void**)(image+NAV_PLAYER_ENTRY)==image+NAV_PLAYER_MOVE);
+    nav_player_restore();assert(nav_player_restored && !nav_player_installed && *(void**)(X4P(NAV_PLAYER_ENTRY))==X4P(NAV_PLAYER_MOVE));
     test_np_reset();nav_player_assist_override=NULL;nav_cadence_installed=0;
     stats.issued=saved_issued;ui_thread=saved_ui;stats.active=saved_active;boot_mode=saved_boot;boot_phase=saved_phase;
     assert(VirtualFree(image,0,MEM_RELEASE));image=prior;
@@ -315,13 +315,13 @@ static void test_nav_params_init(void) {
         memset(nav_params_table,0,sizeof(nav_params_table));nav_params_count=0;nav_params_inits=0;
         test_np_reset();nav_cadence_active=1;nav_cadence_rows=0;
         *(uint64_t*)(ship+8)=0x6161;test_nc_controller[0xd8]=1;v=client?8.6583:8.2762;memcpy(test_nc_controller+0xd0,&v,8);
-        stats.active=1;boot_phase=3;stats.issued=1;uint64_t autopilot=1;memcpy(image+NAV_PLAYER_AUTOPILOT,&autopilot,8);
+        stats.active=1;boot_phase=3;stats.issued=1;uint64_t autopilot=1;memcpy(X4P(NAV_PLAYER_AUTOPILOT),&autopilot,8);
         nav_player_run(test_np_params_original,test_nc_controller,7.1,NULL);
         assert(test_np_seen_params==7.1-1.0/60.0 && nav_params_inits==1);
         stats.issued=2;nav_player_run(test_np_params_original,test_nc_controller,7.1+1.0/60.0,NULL);
         memcpy(&after[client],test_nc_controller+0xd0,8);
     }
-    assert(after[0]==after[1] && after[0]==7.1+1.25);memset(image+NAV_PLAYER_AUTOPILOT,0,8);
+    assert(after[0]==after[1] && after[0]==7.1+1.25);memset(X4P(NAV_PLAYER_AUTOPILOT),0,8);
     /* L1 (fight start, script pilot): the parked controls take the Agent branch without the autopilot from tick 28.
      * Before 1 Nov those calls passed through: each client built its parameters at its own loading deadline. Now
      * both build in the first parked frame and agree on every later deadline; the manual calls before it leave the

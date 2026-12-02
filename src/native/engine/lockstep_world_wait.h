@@ -92,7 +92,7 @@ static int world_wait_owner(void *self,void *exec,void *value,world_wait_guard *
     if(!self || !exec || g->exec>UINTPTR_MAX-0x40 || g->value!=g->exec+0x38 ||
        !read_local(value,&g->tag,4) || g->tag!=0x66 || !read_local((unsigned char*)value+8,&payload,8) || payload<0xa8) return 0;
     g->context=payload-0xa8;
-    if(!read_local((void*)g->context,&g->context_vtable,8) || g->context_vtable!=(uintptr_t)(image+0x2c6a270) ||
+    if(!read_local((void*)g->context,&g->context_vtable,8) || g->context_vtable!=(uintptr_t)(X4P(0x2c6a270)) ||
        !read_local((void*)(g->context+8),&g->lifetime,8) || !g->lifetime ||
        !read_local((void*)(g->context+0x120),&g->entity,8) || !g->entity ||
        !read_local((void*)(g->entity+8),&g->runtime,8) || !g->runtime) return 0;
@@ -125,7 +125,7 @@ static int world_wait_expression(const world_wait_guard *g,const world_wait_sele
     memcpy(&mode,g->expression+8,4);memcpy(&distribution,g->expression+12,4);memcpy(&draws,g->expression+16,4);
     memcpy(&seed,g->expression+0x38,4);memcpy(&basis,g->expression+0x48,4);memcpy(&timeout,g->timeout,4);
     uint64_t minimum,maximum;
-    return g->vtable==(uintptr_t)(image+WORLD_WAIT_VTABLE) && g->blocking==1 && g->since<=s->version &&
+    return g->vtable==(uintptr_t)(X4P(WORLD_WAIT_VTABLE)) && g->blocking==1 && g->since<=s->version &&
         mode==2 && distribution==1 && draws==1 && !seed && !basis && !timeout && !g->listeners &&
         world_wait_numeric(g->expression+0x18,&minimum) && world_wait_numeric(g->expression+0x28,&maximum) &&
         minimum==s->minimum && maximum==s->maximum;
@@ -155,7 +155,7 @@ static int world_wait_phase(world_queue_phase_sample *s,void *tls) {
 static unsigned char world_wait_observe_with_tls(world_wait_fn original,void *self,void *exec,void *value,uintptr_t caller,void *tls,void *(*current_tls)(void)) {
     int admitted=world_wait_admit();world_wait_event *event=NULL;world_wait_guard shallow;
     if(admitted) {
-        if(caller!=(uintptr_t)(image+WORLD_WAIT_CALLER)) InterlockedIncrement64(&world_wait_foreign_calls);
+        if(caller!=(uintptr_t)(X4P(WORLD_WAIT_CALLER))) InterlockedIncrement64(&world_wait_foreign_calls);
         else {
             InterlockedIncrement64(&world_wait_import_calls);unsigned selected=0;
             int readable=world_wait_owner(self,exec,value,&shallow);world_wait_guard owner_again;
@@ -219,9 +219,9 @@ static unsigned char world_wait_restore_call(void *self,void *exec,void *value) 
     return world_wait_observe((world_wait_fn)(thunk+2752),self,exec,value,(uintptr_t)__builtin_return_address(0),world_queue_tls());
 }
 static int world_wait_swap(uint64_t expected,uint64_t value) {
-    DWORD old,ignored;if(!VirtualProtect(image+WORLD_WAIT_ENTRY,8,PAGE_EXECUTE_READWRITE,&old)) return 0;
-    uint64_t actual=(uint64_t)InterlockedCompareExchange64((volatile LONG64*)(image+WORLD_WAIT_ENTRY),(LONG64)value,(LONG64)expected);
-    VirtualProtect(image+WORLD_WAIT_ENTRY,8,old,&ignored);FlushInstructionCache(GetCurrentProcess(),image+WORLD_WAIT_ENTRY,8);return actual==expected;
+    DWORD old,ignored;if(!VirtualProtect(X4P(WORLD_WAIT_ENTRY),8,PAGE_EXECUTE_READWRITE,&old)) return 0;
+    uint64_t actual=(uint64_t)InterlockedCompareExchange64((volatile LONG64*)(X4P(WORLD_WAIT_ENTRY)),(LONG64)value,(LONG64)expected);
+    VirtualProtect(X4P(WORLD_WAIT_ENTRY),8,old,&ignored);FlushInstructionCache(GetCurrentProcess(),X4P(WORLD_WAIT_ENTRY),8);return actual==expected;
 }
 static void world_wait_restore(void) {
     AcquireSRWLockExclusive(&world_wait_lock);world_wait_restoring=1;world_wait_enabled=0;
@@ -238,11 +238,11 @@ static void world_wait_build_thunk(unsigned char stub[64],unsigned char *entry,v
 /* make_thunk owns an unpublished RW allocation here. No engine entry points
  * to this page yet. Disabled Wait observation does not depend on its pins. */
 static void world_wait_prepare_thunk(unsigned char *page) {
-    world_wait_build_thunk(page+2752,image+WORLD_WAIT_ENTRY,(void*)world_wait_restore_call);
+    world_wait_build_thunk(page+2752,X4P(WORLD_WAIT_ENTRY),(void*)world_wait_restore_call);
 }
 static int world_wait_thunk_matches(void) {
     unsigned char expected[64],actual[64];MEMORY_BASIC_INFORMATION info;
-    world_wait_build_thunk(expected,image+WORLD_WAIT_ENTRY,(void*)world_wait_restore_call);
+    world_wait_build_thunk(expected,X4P(WORLD_WAIT_ENTRY),(void*)world_wait_restore_call);
     if(!thunk || !VirtualQuery(thunk+2752,&info,sizeof(info)) || info.State!=MEM_COMMIT || info.Protect!=PAGE_EXECUTE_READ ||
        (uintptr_t)info.BaseAddress>(uintptr_t)(thunk+2752) ||
        (uintptr_t)(thunk+2816)-(uintptr_t)info.BaseAddress>info.RegionSize) return 0;
@@ -261,15 +261,15 @@ static int world_wait_configure(const char *text,size_t length) {
     if(world_wait_started) {
         AcquireSRWLockShared(&world_wait_lock);
         uint64_t entry=0;int same=world_wait_installed && world_wait_enabled && strlen(world_wait_manifest)==length && !memcmp(text,world_wait_manifest,length) &&
-            world_wait_thunk_matches() && read_local(image+WORLD_WAIT_ENTRY,&entry,8) && entry==world_wait_patched;
+            world_wait_thunk_matches() && read_local(X4P(WORLD_WAIT_ENTRY),&entry,8) && entry==world_wait_patched;
         ReleaseSRWLockShared(&world_wait_lock);return same;
     }
     /* An entry already installed (native_gate_ai_wait_rng armed first) is never re-read as original. */
     if(!stats.active || !boot_mode || boot_phase || stats.issued || GetCurrentThreadId()!=ui_thread || world_wait_installed ||
        !world_identity_installed || !world_trace_early || pdec_active() || !world_wait_pins() || !world_wait_thunk_matches()) return 0;
-    intptr_t distance=(intptr_t)(thunk+2784)-(intptr_t)(image+WORLD_WAIT_ENTRY+5);
+    intptr_t distance=(intptr_t)(thunk+2784)-(intptr_t)(X4P(WORLD_WAIT_ENTRY)+5);
     if(distance<INT32_MIN || distance>INT32_MAX) return 0;
-    memcpy(&world_wait_original,image+WORLD_WAIT_ENTRY,8);world_wait_patched=world_wait_original;
+    memcpy(&world_wait_original,X4P(WORLD_WAIT_ENTRY),8);world_wait_patched=world_wait_original;
     int32_t relative=(int32_t)distance;((unsigned char*)&world_wait_patched)[0]=0xe9;memcpy((unsigned char*)&world_wait_patched+1,&relative,4);
     /* Publish immutable manifest/admission and the hook under the restoration
      * lock. A concurrent STOP cannot miss a not-yet-published installed bit. */
@@ -287,7 +287,7 @@ static int world_wait_rng_configure(const char *text,size_t length) {
     if(!world_wait_rng_parse(text,length,parsed,snapshot,&schema)) return 0;
     AcquireSRWLockExclusive(&world_wait_lock);uint64_t entry=0;
     int ok=stats.active&&!ai_wait_armed&&world_wait_enabled&&!world_wait_restoring&&world_wait_installed&&world_wait_thunk_matches()&&
-        read_local(image+WORLD_WAIT_ENTRY,&entry,8)&&entry==world_wait_patched;
+        read_local(X4P(WORLD_WAIT_ENTRY),&entry,8)&&entry==world_wait_patched;
     if(world_wait_rng_started) {
         ok=ok&&strlen(world_wait_rng_manifest)==length&&!memcmp(world_wait_rng_manifest,text,length);
     } else {

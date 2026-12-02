@@ -21,7 +21,7 @@ static void test_transition_rows(void) {
     assert(world_identity_record(0x7b0001,0x8bddc) && world_identity_record(0x7b0002,0xac854) && world_identity_record(0x7b0010,0x1fd20));
     test_trr_reset();
     static unsigned char gate[0x40],event[0x40],event2[0x40],tls[0x320];
-    *(void**)gate=image+0xd9f000;*(uint64_t*)(gate+8)=0x7b0010;
+    *(void**)gate=X4P(0xd9f000);*(uint64_t*)(gate+8)=0x7b0010;
     *(uint64_t*)(event+0x18)=0x7b0001;event[0x20]=1;*(uint64_t*)(event2+0x18)=0x7b0002;
     double now=33.25;memcpy(tls+0x300,&now,8);
     /* Inactive or not admitted: straight through, no row. */
@@ -53,20 +53,20 @@ static void test_transition_rows(void) {
     world_identity_installed=0;assert(!trr_arm() && !strcmp(trr_stage,"needs"));world_identity_installed=1;
     assert(!trr_arm() && !strcmp(trr_stage,"pins") && !trr_installed && !trr_active);
     /* Ownership and restore on a hand-set entry. */
-    void *saved_entry;memcpy(&saved_entry,image+TRR_ENTRY,8);
-    *(void**)(image+TRR_ENTRY)=(void*)trr_dispatch;trr_installed=1;trr_active=1;assert(trr_owned() && trr_arm());
-    *(void**)(image+TRR_ENTRY)=(void*)test_trr_original;assert(!trr_owned() && !trr_check() && !strcmp(trr_stage,"entry_changed"));
-    trr_failures=0;trr_restore();assert(trr_installed && !trr_restored && !trr_active && *(void**)(image+TRR_ENTRY)==(void*)test_trr_original);
-    *(void**)(image+TRR_ENTRY)=(void*)trr_dispatch;trr_restore();assert(!trr_installed && trr_restored && *(void**)(image+TRR_ENTRY)==image+TRR_DISPATCH);
+    void *saved_entry;memcpy(&saved_entry,X4P(TRR_ENTRY),8);
+    *(void**)(X4P(TRR_ENTRY))=(void*)trr_dispatch;trr_installed=1;trr_active=1;assert(trr_owned() && trr_arm());
+    *(void**)(X4P(TRR_ENTRY))=(void*)test_trr_original;assert(!trr_owned() && !trr_check() && !strcmp(trr_stage,"entry_changed"));
+    trr_failures=0;trr_restore();assert(trr_installed && !trr_restored && !trr_active && *(void**)(X4P(TRR_ENTRY))==(void*)test_trr_original);
+    *(void**)(X4P(TRR_ENTRY))=(void*)trr_dispatch;trr_restore();assert(!trr_installed && trr_restored && *(void**)(X4P(TRR_ENTRY))==X4P(TRR_DISPATCH));
     /* finish() gives the entry back. */
-    *(void**)(image+TRR_ENTRY)=(void*)trr_dispatch;trr_installed=1;trr_active=1;trr_restored=0;uint32_t saved_reason=stats.reason;stats.active=1;stats.restored=1;
-    finish(TRR_STOP_REASON);assert(stats.reason==TRR_STOP_REASON && !trr_installed && trr_restored && *(void**)(image+TRR_ENTRY)==image+TRR_DISPATCH);
+    *(void**)(X4P(TRR_ENTRY))=(void*)trr_dispatch;trr_installed=1;trr_active=1;trr_restored=0;uint32_t saved_reason=stats.reason;stats.active=1;stats.restored=1;
+    finish(TRR_STOP_REASON);assert(stats.reason==TRR_STOP_REASON && !trr_installed && trr_restored && *(void**)(X4P(TRR_ENTRY))==X4P(TRR_DISPATCH));
     /* Status and rows at the widest values. */
     trr_installed=1;trr_calls=trr_rows=trr_failures=INT64_MAX;trr_stage="block_changed";
     n=trr_status(status,sizeof(status));assert(n>0 && n+strlen("[X4LAN] NATIVE_GATE TRANSITION_ROWS_STOP \n")<256);
     trr_rows=1;trr_ring[0]=(trr_row_t){UINT64_MAX,UINT64_MAX,UINT64_MAX,UINT64_MAX,UINT64_MAX,UINT32_MAX,UINT32_MAX,WORLD_KEY_CREATED,WORLD_KEY_SAVED,255,1};
     n=trr_row(0,row,sizeof(row));assert(n>0 && n+strlen("[X4LAN] NATIVE_GATE TRANSITION_ROW \n")<384);
-    memcpy(image+TRR_ENTRY,&saved_entry,8);test_trr_reset();memset(trr_ring,0,sizeof(trr_ring));
+    memcpy(X4P(TRR_ENTRY),&saved_entry,8);test_trr_reset();memset(trr_ring,0,sizeof(trr_ring));
     VirtualFree(world_identities,0,MEM_RELEASE);world_identities=prior;world_identity_count=prior_count;world_identity_sealed=prior_sealed;
     world_identity_installed=saved_installed;
     stats.issued=saved_issued;ui_thread=saved_ui;stats.active=saved_active;boot_mode=saved_boot;boot_phase=saved_phase;
@@ -85,32 +85,32 @@ static void test_transition_rows_native_image(const char *path) {
         assert(section.VirtualAddress<=nt.OptionalHeader.SizeOfImage && section.SizeOfRawData<=nt.OptionalHeader.SizeOfImage-section.VirtualAddress);
         if(section.SizeOfRawData) {
             assert(!fseek(file,section.PointerToRawData,SEEK_SET));
-            assert(fread(image+section.VirtualAddress,1,section.SizeOfRawData,file)==section.SizeOfRawData);
+            assert(fread((image+section.VirtualAddress),1,section.SizeOfRawData,file)==section.SizeOfRawData);
         }
         assert(!fseek(file,next,SEEK_SET));
     }
     fclose(file);
     uint64_t base=nt.OptionalHeader.ImageBase;
     /* The file holds preferred-base pointers: slot 2 of the vtable whose locator names U::TransitionEvent. */
-    assert(*(uint64_t*)(image+TRR_ENTRY)==base+TRR_DISPATCH && TRR_ENTRY-0x2ba9f90u==2u*8u);
-    uint64_t locator=*(uint64_t*)(image+0x2ba9f90u-8u)-base;uint32_t type=*(uint32_t*)(image+locator+12);
-    assert(!strcmp((const char*)image+type+16,".?AVTransitionEvent@U@@"));
+    assert(*(uint64_t*)(X4P(TRR_ENTRY))==base+TRR_DISPATCH && TRR_ENTRY-0x2ba9f90u==2u*8u);
+    uint64_t locator=*(uint64_t*)(X4P(0x2ba9f90u)-8u)-base;uint32_t type=*(uint32_t*)(X4P(locator)+12);
+    assert(!strcmp((const char*)X4P(type)+16,".?AVTransitionEvent@U@@"));
     /* The listener's slot 29 (+0xe8) gets the object found by +0x18 and the flag +0x20; slot 29 of the highway entry gate posts the warp. */
-    assert(!memcmp(image+0x9abe50,"\x44\x0f\xb6\x71\x20\x49\x8b\xf0\x48\x8b\x51\x18",12) && !memcmp(image+0x9abe69,"\x48\x8b\xa8\xe8\x00\x00\x00",7) &&
-           !memcmp(image+0x9abeb5,"\xff\xd5",2));
-    locator=*(uint64_t*)(image+0x2c34050u-8u)-base;type=*(uint32_t*)(image+locator+12);
-    assert(!strcmp((const char*)image+type+16,".?AVHighwayEntryGate@U@@") && *(uint64_t*)(image+0x2c34050u+29u*8u)==base+0xd9fb50u);
-    *(void**)(image+TRR_ENTRY)=image+TRR_DISPATCH;assert(trr_pins());
-    image[TRR_DISPATCH+0x30]^=1;assert(!trr_pins());image[TRR_DISPATCH+0x30]^=1;
+    assert(!memcmp(X4P(0x9abe50),"\x44\x0f\xb6\x71\x20\x49\x8b\xf0\x48\x8b\x51\x18",12) && !memcmp(X4P(0x9abe69),"\x48\x8b\xa8\xe8\x00\x00\x00",7) &&
+           !memcmp(X4P(0x9abeb5),"\xff\xd5",2));
+    locator=*(uint64_t*)(X4P(0x2c34050u)-8u)-base;type=*(uint32_t*)(X4P(locator)+12);
+    assert(!strcmp((const char*)X4P(type)+16,".?AVHighwayEntryGate@U@@") && *(uint64_t*)(X4P(0x2c34050u)+29u*8u)==base+0xd9fb50u);
+    *(void**)(X4P(TRR_ENTRY))=X4P(TRR_DISPATCH);assert(trr_pins());
+    X4P(TRR_DISPATCH+0x30)[0]^=1;assert(!trr_pins());X4P(TRR_DISPATCH+0x30)[0]^=1;
     uint64_t saved_issued=stats.issued;DWORD saved_ui=ui_thread;uint32_t saved_active=stats.active;int saved_boot=boot_mode,saved_phase=boot_phase;
     int saved_installed=world_identity_installed;
     test_trr_reset();stats.active=1;boot_mode=1;boot_phase=0;stats.issued=0;ui_thread=GetCurrentThreadId();world_identity_installed=1;
-    assert(trr_arm() && trr_installed && trr_owned() && trr_check() && trr_arm() && *(void**)(image+TRR_ENTRY)==(void*)trr_dispatch);
-    image[TRR_DISPATCH+0x10]^=1;assert(!trr_check() && !strcmp(trr_stage,"block_changed"));image[TRR_DISPATCH+0x10]^=1;trr_failures=0;
-    trr_restore();assert(trr_restored && !trr_installed && *(void**)(image+TRR_ENTRY)==image+TRR_DISPATCH);
+    assert(trr_arm() && trr_installed && trr_owned() && trr_check() && trr_arm() && *(void**)(X4P(TRR_ENTRY))==(void*)trr_dispatch);
+    X4P(TRR_DISPATCH+0x10)[0]^=1;assert(!trr_check() && !strcmp(trr_stage,"block_changed"));X4P(TRR_DISPATCH+0x10)[0]^=1;trr_failures=0;
+    trr_restore();assert(trr_restored && !trr_installed && *(void**)(X4P(TRR_ENTRY))==X4P(TRR_DISPATCH));
     /* A foreign entry refuses arming and stays. */
-    *(void**)(image+TRR_ENTRY)=image+TRR_DISPATCH+0x10;test_trr_reset();
-    assert(!trr_arm() && !strcmp(trr_stage,"entry") && *(void**)(image+TRR_ENTRY)==image+TRR_DISPATCH+0x10 && !trr_active);
+    *(void**)(X4P(TRR_ENTRY))=X4P(TRR_DISPATCH)+0x10;test_trr_reset();
+    assert(!trr_arm() && !strcmp(trr_stage,"entry") && *(void**)(X4P(TRR_ENTRY))==X4P(TRR_DISPATCH)+0x10 && !trr_active);
     test_trr_reset();world_identity_installed=saved_installed;
     stats.issued=saved_issued;ui_thread=saved_ui;stats.active=saved_active;boot_mode=saved_boot;boot_phase=saved_phase;
     assert(VirtualFree(image,0,MEM_RELEASE));image=prior;

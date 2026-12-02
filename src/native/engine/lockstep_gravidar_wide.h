@@ -156,7 +156,7 @@ static const unsigned char *gwide_entry_home(const unsigned char *worker,const u
     }
     return NULL;
 }
-static gwide_apply_fn gwide_native(void) {return gwide_apply_override?gwide_apply_override:(gwide_apply_fn)(void *)(image+GWIDE_APPLY);}
+static gwide_apply_fn gwide_native(void) {return gwide_apply_override?gwide_apply_override:(gwide_apply_fn)(void *)(X4P(GWIDE_APPLY));}
 #endif
 static void gwide_fail(const char *stage) {gwide_stage=stage;InterlockedIncrement64(&gwide_failures);}
 #ifndef GWIDE_OWN_PLATFORM
@@ -183,7 +183,7 @@ static void gwide_run(uintptr_t ret,void *worker,void *list) {
     }
     DWORD error=GetLastError();++gwide_calls;
     unsigned char *group=(unsigned char*)list-GWIDE_WIDE;uintptr_t groups[2]={0,0},entries[2]={0,0};unsigned index=0;
-    int native=ret==(uintptr_t)(image+GWIDE_SITE+5);
+    int native=ret==(uintptr_t)(X4P(GWIDE_SITE)+5);
     const unsigned char *record=native?gwide_record_of((const unsigned char*)worker,group,groups,&index):NULL;
     const char *why=!native?"return":!record?"group":!gwide_vector(list,GWIDE_ENTRY,GWIDE_GROUPS_MAX*16u,entries)?"list":
         gwide_pending && (record!=gwide_record || index<=gwide_last)?"stale":NULL;
@@ -215,33 +215,33 @@ static __attribute__((noinline)) void gwide_apply(void *worker,void *list) {
 }
 /* 'sort': Run (the barrier), PublishResults and the address lookup that the restored order serves. */
 static int gwide_sort_pinned(void) {
-    return hash_ok(image+GWIDE_RUN,4686,"7fdbcc2998badaec41dea9b363938be23b24be94c881eb74c203cfd899be342c") &&
-        hash_ok(image+GWIDE_PUBLISH,317,"89362a2325ff0149e2e41e08628ad92eb2405e592c3dfc6f3e3e148667399daa") &&
-        hash_ok(image+GWIDE_LOWER_BOUND,0x5f,"45fbf6485a43a66d4a6db2c749662b3da0ef279a7d63d43e86f58459e4f55d0f");
+    return hash_ok(X4P(GWIDE_RUN),4686,"7fdbcc2998badaec41dea9b363938be23b24be94c881eb74c203cfd899be342c") &&
+        hash_ok(X4P(GWIDE_PUBLISH),317,"89362a2325ff0149e2e41e08628ad92eb2405e592c3dfc6f3e3e148667399daa") &&
+        hash_ok(X4P(GWIDE_LOWER_BOUND),0x5f,"45fbf6485a43a66d4a6db2c749662b3da0ef279a7d63d43e86f58459e4f55d0f");
 }
 static int gwide_pinned(void) {
-    return hash_ok(image+GWIDE_SCAN,GWIDE_SITE-GWIDE_SCAN,GWIDE_HEAD_SHA) &&
-        hash_ok(image+GWIDE_SITE+5,GWIDE_SCAN_END-GWIDE_SITE-5,GWIDE_TAIL_SHA) && hash_ok(image+GWIDE_APPLY,GWIDE_APPLY_SIZE,GWIDE_APPLY_SHA);
+    return hash_ok(X4P(GWIDE_SCAN),GWIDE_SITE-GWIDE_SCAN,GWIDE_HEAD_SHA) &&
+        hash_ok(X4P(GWIDE_SITE)+5,GWIDE_SCAN_END-GWIDE_SITE-5,GWIDE_TAIL_SHA) && hash_ok(X4P(GWIDE_APPLY),GWIDE_APPLY_SIZE,GWIDE_APPLY_SHA);
 }
 /* The rel32 at site+1 sits inside one 64-byte line: one locked CAS. */
 static int gwide_swap(int32_t expected,int32_t value) {
-    unsigned char *rel=image+GWIDE_SITE+1;DWORD old,ignored;
+    unsigned char *rel=X4P(GWIDE_SITE)+1;DWORD old,ignored;
     if(((uintptr_t)rel&63)>60 || !VirtualProtect(rel,4,PAGE_EXECUTE_READWRITE,&old)) return 0;
     int32_t actual=(int32_t)InterlockedCompareExchange((volatile LONG*)rel,(LONG)value,(LONG)expected);
-    VirtualProtect(rel,4,old,&ignored);FlushInstructionCache(GetCurrentProcess(),image+GWIDE_SITE,5);
+    VirtualProtect(rel,4,old,&ignored);FlushInstructionCache(GetCurrentProcess(),X4P(GWIDE_SITE),5);
     return actual==expected;
 }
 static int gwide_prepare(void) {
     unsigned char call[5];int32_t rel;
-    if(!read_local(image+GWIDE_SITE,call,5) || call[0]!=0xe8) return 0;
-    memcpy(&rel,call+1,4);if((uintptr_t)(image+GWIDE_SITE+5)+(intptr_t)rel!=(uintptr_t)(image+GWIDE_APPLY)) return 0;
-    intptr_t distance=(intptr_t)(thunk+GWIDE_THUNK)-(intptr_t)(image+GWIDE_SITE+5);
+    if(!read_local(X4P(GWIDE_SITE),call,5) || call[0]!=0xe8) return 0;
+    memcpy(&rel,call+1,4);if((uintptr_t)(X4P(GWIDE_SITE)+5)+(intptr_t)rel!=(uintptr_t)(X4P(GWIDE_APPLY))) return 0;
+    intptr_t distance=(intptr_t)(thunk+GWIDE_THUNK)-(intptr_t)(X4P(GWIDE_SITE)+5);
     if(distance<INT32_MIN || distance>INT32_MAX) return 0;
     gwide_original_rel=rel;gwide_patched_rel=(int32_t)distance;return 1;
 }
 static int gwide_owned(void) {
     int32_t rel=0;if(!gwide_installed) return 1;
-    memcpy(&rel,image+GWIDE_SITE+1,4);return rel==gwide_patched_rel;
+    memcpy(&rel,X4P(GWIDE_SITE)+1,4);return rel==gwide_patched_rel;
 }
 #endif
 /* 'sort': the zone groups of every sector entry in portable order for the gated
@@ -323,7 +323,7 @@ static int gwide_sort_apply(unsigned char *w) {
     return ok;
 }
 static void gwide_publish(void *worker,unsigned char reset) {
-    gwide_publish_fn inner=gwide_inner?gwide_inner:(gwide_publish_fn)(void *)(image+GWIDE_PUBLISH);
+    gwide_publish_fn inner=gwide_inner?gwide_inner:(gwide_publish_fn)(void *)(X4P(GWIDE_PUBLISH));
     if(gwide_mode!=GWIDE_MODE_SORT || !InterlockedCompareExchange(&gwide_active,0,0) || gwide_permuted || reset) {
         if(gwide_permuted) gwide_fail("sort_unsettled");
         inner(worker,reset);return;
@@ -359,7 +359,7 @@ static int gwide_settle_worker(unsigned char *w) {
 /* MoveWorker, after the gated Gravidar frame joined its pass (before the AI schedule's settle). */
 static int gwide_settle(void) {
     if(!gwide_permuted) return 1;
-    unsigned char *w=NULL;read_local(image+GWIDE_WORKER,&w,8);
+    unsigned char *w=NULL;read_local(X4P(GWIDE_WORKER),&w,8);
     int state=w?gwide_settle_worker(w):-1;
     if(state==1) return 1;
     if(!state) gwide_stage="sort_busy";
@@ -392,7 +392,7 @@ static void gwide_restore(void) {
     InterlockedExchange(&gwide_active,0);
     if(gwide_installed && gwide_swap(gwide_patched_rel,gwide_original_rel)) gwide_installed=0;
     /* A pass may still run on the permuted groups: wait for it (bounded). */
-    unsigned char *w=NULL;read_local(image+GWIDE_WORKER,&w,8);
+    unsigned char *w=NULL;read_local(X4P(GWIDE_WORKER),&w,8);
     for(ULONGLONG started=GetTickCount64();w && gwide_permuted;Sleep(1)) {
         if(gwide_settle_worker(w)<0 || GetTickCount64()-started>=5000) break;
     }
