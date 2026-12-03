@@ -198,7 +198,7 @@ static void test_cover_slots_image(const char *path) {
         assert(!(pcov_reads[i].rva&15u));   /* the five-byte jump inside one 16-byte block */
     }
     /* CanPlayerActivateCoverAbility's moved displacement is maybe_g_Universe's (0x3d198f8) */
-    {int32_t d=0;memcpy(&d,pcov_reads[PCOV_R_CAN].head+7,4);assert(X4REL(pcov_reads[PCOV_R_CAN].rva+11u,d)==PCOV_UNIVERSE);}
+    {int32_t d=0;memcpy(&d,PCOV_HEAD(PCOV_R_CAN)+7,4);assert(X4REL(pcov_reads[PCOV_R_CAN].rva+11u,d)==PCOV_UNIVERSE);}
     /* the cases' calls: the occupied ship, the ability, the notice (twice for the cover, once for the stance), the stances */
     static const struct {unsigned rva,target;} calls[]={{0x71c2a5u,PCOV_OCCUPIED},{0x71c2bdu,PCOV_ABILITY},{0x71c30au,PCOV_NOTICE},
         {0x71c3a1u,PCOV_NOTICE},{0x71c3ecu,PCOV_OCCUPIED},{0x71c402u,PCOV_DEFAULTS},{0x71c41eu,PCOV_STANCE_CAN},{0x71c4aeu,PCOV_NOTICE},

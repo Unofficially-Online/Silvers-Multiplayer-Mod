@@ -465,7 +465,7 @@ static void test_view_ui(void) {
     ui_thread=GetCurrentThreadId()+1;assert(!view_ui_arm(VIEW_UI_BLOCK));ui_thread=GetCurrentThreadId();
     view_stage="idle";assert(!view_ui_arm(VIEW_UI_BLOCK) && !view_ui_mode && !strcmp(view_stage,"ui_camera")); /* zero image */
     memcpy(X4P(VIEW_CAMERA_LO),"\x48\x89\x54\x24\x10\x48\x89\x4c\x24\x08",10);X4P(VIEW_CAMERA_HI-1)[0]=0xc3;
-    {int32_t rel=(int32_t)(VIEW_CAMERA_LO-(VIEW_CAMERA_DTOR_CALL+5));X4P(VIEW_CAMERA_DTOR_CALL)[0]=0xe8;memcpy(X4P(VIEW_CAMERA_DTOR_CALL)+1,&rel,4);}
+    {int32_t rel=X4D(VIEW_CAMERA_LO,VIEW_CAMERA_DTOR_CALL+5);X4P(VIEW_CAMERA_DTOR_CALL)[0]=0xe8;memcpy(X4P(VIEW_CAMERA_DTOR_CALL)+1,&rel,4);}
     assert(view_ui_camera_ok());
     X4P(VIEW_CAMERA_HI-1)[0]=0xcc;assert(!view_ui_camera_ok());X4P(VIEW_CAMERA_HI-1)[0]=0xc3;
     X4P(VIEW_CAMERA_DTOR_CALL+1)[0]^=1;assert(!view_ui_camera_ok());X4P(VIEW_CAMERA_DTOR_CALL+1)[0]^=1;

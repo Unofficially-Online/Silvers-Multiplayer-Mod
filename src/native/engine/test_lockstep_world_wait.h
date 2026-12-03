@@ -26,6 +26,7 @@ static void test_ww_copy_rva(unsigned char *bytes,size_t size,unsigned rva,void 
 }
 static void test_ww_image(unsigned char prefix[8]) {
     if(!test_wq_image_path) return;
+    const unsigned wq_was=test_wq_build_enter();
     FILE *file=fopen(test_wq_image_path,"rb");assert(file && !fseek(file,0,SEEK_END));long size=ftell(file);
     assert(size>0 && size<512*1024*1024 && !fseek(file,0,SEEK_SET));unsigned char *bytes=malloc((size_t)size);
     assert(bytes && fread(bytes,1,(size_t)size,file)==(size_t)size);fclose(file);assert(hash_ok(bytes,(ULONG)size,EXE_SHA));
@@ -46,6 +47,7 @@ static void test_ww_image(unsigned char prefix[8]) {
     }
     VirtualFree(image,0,MEM_RELEASE);image=saved_image;dt_installed=saved_dt;free(bytes);
     puts("world Wait full image pins and exact import/vtable/entry verified");
+    x4_build=wq_was;
 }
 static void test_ww_prepare_nonvolatiles(unsigned char *code) {
     /* Fourth ABI argument supplies callee; first three remain unmodified.

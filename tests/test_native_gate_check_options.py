@@ -925,6 +925,16 @@ class SimulationCameraOptionTests(unittest.TestCase):
         self.assertEqual(len(self.failures(BASE+local+script+mask+on, key)), 1)
         self.assertEqual(len(self.failures(BASE+local+script+mask+timed+"X4LAN_CONFIG.native_gate_guidance_local = 1\n", key)), 1)
 
+    def test_tempzone_local_needs_the_local_lists(self):
+        key = 'native_gate_tempzone_local'
+        local = "X4LAN_CONFIG.native_gate_runtime_ids_local = true\n"
+        on = "X4LAN_CONFIG.native_gate_tempzone_local = true\n"
+        self.assertEqual(self.failures(BASE+local+on, key), [])
+        self.assertEqual(self.failures(BASE+"X4LAN_CONFIG.native_gate_tempzone_local = false\n", key), [])
+        self.assertEqual(self.failures(BASE, key), [])
+        self.assertEqual(len(self.failures(BASE+on, key)), 1)
+        self.assertEqual(len(self.failures(BASE+local+"X4LAN_CONFIG.native_gate_tempzone_local = 1\n", key)), 1)
+
     def test_highway_speed_needs_view_points_a_pass_join_and_identities(self):
         key = 'native_gate_highway_speed'
         view = "X4LAN_CONFIG.native_gate_view_points = 'players'\n"

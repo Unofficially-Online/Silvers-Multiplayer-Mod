@@ -543,6 +543,60 @@ K.PLAYER_PALETTE={
  {name='lavender',r=195,g=170,b=255},{name='teal',r=0,g=160,b=120},{name='indigo',r=95,g=100,b=255},{name='raspberry',r=200,g=40,b=110}}
 K.PLAYER_TINT=0.30
 K.PLAYER_COLOURS_MAX=64   -- objects in the set (the gate's PCOL_MAX)
+-- A course to a place in space, as X4 shows it (native_gate_tempzone_local, lockstep_tempzone_local.h). With the module,
+-- GetZoneAt in this client's own menus answers the sector itself where no zone holds the place (no temporary zone is made
+-- for one client), so the menus' Plot course puts the course on the sector with the offset. The menus ask whether the
+-- course is the object clicked (IsSameComponent(GetActiveGuidanceMissionComponent(), object): plotCourse removes the
+-- course then, and the interact menu's entry reads "Remove course"); in X4 a course to a place is on its temporary zone,
+-- never the sector clicked, so a second Plot course in that sector moves it. Here a course one of the two plotCourse
+-- functions put on a sector through GetZoneAt's answer (the module's count moved during that call) is not that sector to
+-- the menus: GetActiveGuidanceMissionComponent answers nil for it while it is the course; any other course, and that
+-- one once another plotCourse (to a station, the sector itself, Remove course) replaced it, as X4 has it. The guidance
+-- itself, the HUD, the map and the autopilot are X4's. p: env (the menus' globals), menus(), gate, log or nil. Returns
+-- the state {hidden, marks, wrapped={}} with wrap() (every frame until both menus are wrapped; the global once).
+function K.course_menus(p)
+ local env,gate=p.env,p.gate
+ local C={hidden=0,marks=0,wrapped={},mark=nil}
+ local function course() local seq,sector=gate.tempzone_local_course();return seq,sector end
+ local function id64(c)
+  local ok,v=pcall(env.ConvertIDTo64Bit,c)
+  return ok and tonumber(v) or nil
+ end
+ local function wrap_plot(menu)
+  local orig=menu.plotCourse
+  if type(orig)~='function' then return false end
+  menu.plotCourse=function(...)
+   local before=course()
+   local results=(function(...) return {n=select('#',...),...} end)(pcall(orig,...))
+   local after,sector=course()
+   if after~=before then C.mark=sector;C.marks=C.marks+1 else C.mark=nil end
+   if not results[1] then error(results[2],0) end
+   return unpack(results,2,results.n)
+  end
+  return true
+ end
+ function C.wrap()
+  if not C.global and type(env.GetActiveGuidanceMissionComponent)=='function' and gate.tempzone_local_course then
+   local stock=env.GetActiveGuidanceMissionComponent
+   C.stock=stock;K.course_stock=stock   -- the core's own looks read X4's answer
+   env.GetActiveGuidanceMissionComponent=function(...)
+    local c=stock(...)
+    if c and C.mark and id64(c)==C.mark then C.hidden=C.hidden+1;return nil end
+    if not c then C.mark=nil end
+    return c
+   end
+   C.global=true
+  end
+  if C.wrapped.InteractMenu and C.wrapped.MapMenu then return end
+  for _,menu in ipairs(p.menus and p.menus() or {}) do
+   if type(menu)=='table' and (menu.name=='InteractMenu' or menu.name=='MapMenu') and not C.wrapped[menu.name] and wrap_plot(menu) then
+    C.wrapped[menu.name]=true
+    if p.log then p.log('COURSE_MENUS_WRAPPED menu='..menu.name) end
+   end
+  end
+ end
+ return C
+end
 -- The 16 colours {r,g,b} in code order: the palette (default K.PLAYER_PALETTE), then its tints.
 function K.player_colour_list(palette)
  palette=palette or K.PLAYER_PALETTE
@@ -792,6 +846,8 @@ function K.session(p)
   local ok,text=pcall(decimal,id)
   return ok and p.slot_ships()[text]~=nil
  end
+ -- A course to a place in space in the stock menus (K.course_menus, native_gate_tempzone_local).
+ if p.course_menus and p.menus then S.course_menus=K.course_menus{env=env,menus=p.menus,gate=gate,log=log} end
  -- Another player's ship in the stock menus (K.other_ship_menus): greyed out on this client, read-only in the map.
  if p.slot_ships and p.own_slot and p.menus then
   S.other_ship=K.other_ship_menus{env=env,menus=p.menus,log=log,other=function(id)
@@ -1659,6 +1715,7 @@ function K.session(p)
   S.tick=tick
   if S.wrap_hire_menus then S.wrap_hire_menus() end   -- the conversation family's hire scope, once each menu exists
   if S.other_ship then S.other_ship.wrap() end   -- another player's ship greyed out in the menus, once each menu exists
+  if S.course_menus then S.course_menus.wrap() end   -- Plot course to a place: the menus' toggle as X4 has it
   S.apply(tick)
   protect(tick)
   run_script(tick)
@@ -1690,7 +1747,7 @@ end
 -- read; per slot), so in the canonical frame client k's toggle read slot 1's autopilot (off), took the start branch for
 -- slot 1's player and answered false before any capture: player k's autopilot stayed on. The docked menu's button and
 -- the map's Shift+A (C.ToggleAutoPilot(false)) run in client k's presentation scope and stop slot k's (live, rk16).
-K.SCOPED={interact_on=true,interact_rows=true,interact_click=true,company_look=true,fleet_look=true,build_look=true,account=true,ap_toggle=true,seat_take=true,hud_weapons=true,cover_ui=true,cover_button=true,stance_set=true,place=true,suit_to=true,dock_named=true,panel_find=true,hack_yes=true,inv_total=true,trader_pick=true,trader_look=true,itemtrader_buy=true,foot_where=true,transport_list=true,transport_to=true,transport_named=true,target_slot=true,target_obj=true,target_none=true,target_home=true,dock_home=true,suit_home=true,guidance_slot=true,guidance_end=true,guidance_set=true,guidance_look=true,inv_read=true,inv_drop=true,inv_research_seen=true,inv_research_hqs=true,toplevel_tab=true,menu_back=true,escort_colour=true,escort_select=true,escort_map=true,aim_look=true,crosshair_look=true}
+K.SCOPED={interact_on=true,interact_rows=true,interact_click=true,company_look=true,fleet_look=true,build_look=true,account=true,ap_toggle=true,seat_take=true,hud_weapons=true,cover_ui=true,cover_button=true,stance_set=true,place=true,suit_to=true,dock_named=true,panel_find=true,hack_yes=true,inv_total=true,trader_pick=true,trader_look=true,itemtrader_buy=true,foot_where=true,transport_list=true,transport_to=true,transport_named=true,target_slot=true,target_obj=true,target_none=true,target_home=true,dock_home=true,suit_home=true,guidance_slot=true,guidance_end=true,guidance_set=true,guidance_look=true,guidance_pos=true,course_look=true,inv_read=true,inv_drop=true,inv_research_seen=true,inv_research_hqs=true,toplevel_tab=true,menu_back=true,escort_colour=true,escort_select=true,escort_map=true,aim_look=true,crosshair_look=true}
 -- The factions company_look reads its relations to (an own company's relations come from its own start).
 K.COMPANY_FACTIONS={'argon','antigone','hatikvah','teladi','ministry','paranid','holyorder','alliance','split','freesplit','terran','pioneers','boron','scaleplate','xenon','khaak'}
 -- own_look reads this client's player as its own screens show it: in the probe's canonical frame X4's player is slot
@@ -2774,6 +2831,77 @@ function K.script(plan,start,tools)
     pcall(ffi.cdef,'typedef struct { float x; float y; float z; float yaw; float pitch; float roll; } UIPosRot;')
     pcall(ffi.cdef,'void SetGuidance(UniverseID componentid, UIPosRot offset);')
     tools.C.SetGuidance(tools.saved_id(e[3]),ffi.new('UIPosRot',0));return 'set' end
+  -- {tick,'guidance_pos',WHERE,X,Y,Z}: Plot course to a place in space, as a right-click on empty space of the map or
+  -- the HUD does (the interact menu's "Plot course" there: InteractMenu.plotCourse(sector, offset), which asks
+  -- GetZoneAt(sector, offset) for the zone at that place and sets the guidance on that zone; the stock function itself
+  -- when the menu is loaded, else its two calls). WHERE: 'own' (X/Y/Z metres from this player's ship in its sector's
+  -- frame), a saved object (from it, in its sector's frame), 'sector:SAVED' (from that sector's centre) or 'beyond:GATE'
+  -- (from the gate a saved gate leads to, in that other sector's frame). The place is kept for course_look. Answers
+  -- 'via=menu|calls sector=ID at=X/Y/Z'.
+  elseif op=='guidance_pos' then call=function()
+    for _,line in ipairs({'typedef struct { float x; float y; float z; float yaw; float pitch; float roll; } UIPosRot;',
+      'void SetGuidance(UniverseID componentid, UIPosRot offset);','UniverseID GetZoneAt(UniverseID sectorid, UIPosRot* uioffset);',
+      'UIPosRot GetObjectPositionInSector(UniverseID objectid);','UniverseID GetPlayerOccupiedShipID(void);',
+      'UniverseID GetContextByClass(UniverseID componentid, const char* classname, bool includeself);'}) do pcall(ffi.cdef,line) end
+    local where,sector,base=e[3],nil,{x=0,y=0,z=0}
+    if type(where)=='string' and where:match('^at:') then
+      -- 'at:SAVED': the course to a point X/Y/Z metres off that object in its own frame, SetGuidance(object, offset) as
+      -- a mission's or the map's course near an object (no GetZoneAt); the kept place ignores the object's rotation
+      local object=tools.saved_id(where:sub(4))
+      sector=tools.C.GetContextByClass(object,'sector',false)
+      local p=tools.C.GetObjectPositionInSector(object)
+      K.course_place={sector=tostring(sector):gsub('ULL$',''),x=p.x+(tonumber(e[4]) or 0),y=p.y+(tonumber(e[5]) or 0),z=p.z+(tonumber(e[6]) or 0)}
+      tools.C.SetGuidance(object,ffi.new('UIPosRot',{tonumber(e[4]) or 0,tonumber(e[5]) or 0,tonumber(e[6]) or 0,0,0,0}))
+      return string.format('via=near sector=%s off=%s',K.course_place.sector,where:sub(4))
+    end
+    if type(where)=='string' and where:match('^sector:') then sector=tools.saved_id(where:sub(8))
+    else
+      local from
+      if where=='own' then from=tools.C.GetPlayerOccupiedShipID()
+      elseif type(where)=='string' and where:match('^beyond:') then
+        local destination=tools.env.GetComponentData(tools.saved_lua(where:sub(8)),'destination')
+        if not destination then return 'no_destination' end
+        from=tools.env.ConvertIDTo64Bit(destination)
+      else from=tools.saved_id(where) end
+      sector=tools.C.GetContextByClass(from,'sector',false)
+      local p=tools.C.GetObjectPositionInSector(from);base={x=p.x,y=p.y,z=p.z}
+    end
+    if not sector or tostring(sector)=='0' or tostring(sector)=='0ULL' then return 'no_sector' end
+    local at={x=base.x+(tonumber(e[4]) or 0),y=base.y+(tonumber(e[5]) or 0),z=base.z+(tonumber(e[6]) or 0)}
+    K.course_place={sector=tostring(sector):gsub('ULL$',''),x=at.x,y=at.y,z=at.z}
+    local offset=ffi.new('UIPosRot',{at.x,at.y,at.z,0,0,0})
+    local menu=tools.menu('InteractMenu')
+    local via='calls'
+    if menu and type(menu.plotCourse)=='function' then menu.plotCourse(sector,offset);via='menu'
+    else tools.C.SetGuidance(tools.C.GetZoneAt(sector,offset),offset) end
+    return string.format('via=%s sector=%s at=%.0f/%.0f/%.0f',via,K.course_place.sector,at.x,at.y,at.z) end
+  -- Read only, {tick,'course_look'}: this client's course as its HUD has it: the guidance's target (its ID, class and
+  -- macro: a temporary zone's is 'tempzone'), whether the autopilot flies, and the ship's distance to the place the last
+  -- guidance_pos plotted (in that sector's frame; 'other' while the ship is in another sector).
+  elseif op=='course_look' then call=function()
+    for _,line in ipairs({'bool IsAutoPilotActive(void);','UIPosRot GetObjectPositionInSector(UniverseID objectid);',
+      'UniverseID GetPlayerOccupiedShipID(void);','UniverseID GetContextByClass(UniverseID componentid, const char* classname, bool includeself);'}) do pcall(ffi.cdef,line) end
+    local env=tools.env
+    local active=K.course_stock or env.GetActiveGuidanceMissionComponent
+    local target=active and active()
+    local text='guidance=none'
+    if target and tostring(target)~='0' then
+      local id=tostring(ConvertStringTo64Bit(tostring(target)))
+      local macro=env.GetComponentData(target,'macro')
+      local class=env.IsComponentClass(target,'zone') and 'zone' or env.IsComponentClass(target,'sector') and 'sector' or 'object'
+      text=string.format('guidance=%s class=%s macro=%s',id,class,tostring(macro))
+    end
+    local ship=tools.C.GetPlayerOccupiedShipID()
+    local place=K.course_place
+    if place and tostring(ship)~='0' and tostring(ship)~='0ULL' then
+      local sector=tostring(tools.C.GetContextByClass(ship,'sector',false)):gsub('ULL$','')
+      if sector~=place.sector then text=text..' distance=other'
+      else
+        local p=tools.C.GetObjectPositionInSector(ship)
+        text=text..' distance='..math.floor(math.sqrt((p.x-place.x)^2+(p.y-place.y)^2+(p.z-place.z)^2))
+      end
+    end
+    return text..' autopilot='..tostring(tools.C.IsAutoPilotActive()) end
   elseif op=='guidance_look' then call=function()
     pcall(ffi.cdef,'bool IsAutoPilotActive(void);')
     local target=tools.env.GetActiveGuidanceMissionComponent and tools.env.GetActiveGuidanceMissionComponent()

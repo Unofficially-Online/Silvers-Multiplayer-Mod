@@ -734,7 +734,7 @@ static void test_nav_mesh_native_image(const char *path) {
     fclose(file);
     for(unsigned i=0;i<NMESH_SITES;i++) assert(nmesh_site_state(i)==0);
     assert(nmesh_pins_ok());
-    #define TNM_RIP(at,len) ((unsigned)((at)+(len)+*(int32_t*)(X4P((at))+(len)-4)))
+    #define TNM_RIP(at,len) ((unsigned)X4REL((at)+(len),*(int32_t*)(X4P((at))+(len)-4)))
     /* 'sim' poses. The gather's link (site 9): rcx the component [r15], r8 the object [r14], r9 0, rdx its matrix; skipped for
      * the object itself. Its animated part (site 10): 0x74ccb0(component [r15], part) and the answer read as three
      * axis rows and the translation at +0x30. 0x74ccb0 answers the published bank (+0x110 + 0x80 i, i by TLS+0x314) or +0xf0. */
@@ -798,7 +798,7 @@ static void test_nav_mesh_native_image(const char *path) {
     /* 'async'. The six build sites are calls to the gather, the publish, the tile and PostEventDeferred (site states 0 above).
      * Both builds test appStateFlags & 8 first; the world reset sets it (0x9ec215) before its cache clear 0x1088360 takes the
      * build lock +0x30 (EnterCriticalSection's import 0x1bc1408), which the rebuild takes at its start too. */
-    #define TNM_RIP_IMM(at) ((unsigned)((at)+7+*(int32_t*)(X4P((at))+2)))
+    #define TNM_RIP_IMM(at) ((unsigned)X4REL((at)+7,*(int32_t*)(X4P((at))+2)))
     assert(!memcmp(X4P(0x108adfe),"\xf6\x05",2) && X4P(0x108ae04)[0]==8 && TNM_RIP_IMM(0x108adfe)==NMESH_APP_FLAGS);
     assert(!memcmp(X4P(0x108bbd5),"\xf6\x05",2) && X4P(0x108bbdb)[0]==8 && TNM_RIP_IMM(0x108bbd5)==NMESH_APP_FLAGS);
     assert(!memcmp(X4P(0x9ec215),"\x89\x15",2) && TNM_RIP(0x9ec215,6)==NMESH_APP_FLAGS);

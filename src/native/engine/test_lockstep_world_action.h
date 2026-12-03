@@ -51,6 +51,7 @@ static void test_wa_call(void) {
 static DWORD WINAPI test_wa_worker(void *unused) {(void)unused;ui_thread=GetCurrentThreadId();test_wa_call();return 0;}
 static void test_wa_image(const char *manifest) {
     if(!test_wq_image_path) return;
+    const unsigned wq_was=test_wq_build_enter();
     FILE *f=fopen(test_wq_image_path,"rb");assert(f&&!fseek(f,0,SEEK_END));long size=ftell(f);assert(size>0&&!fseek(f,0,SEEK_SET));
     unsigned char *bytes=malloc((size_t)size);assert(bytes&&fread(bytes,1,(size_t)size,f)==(size_t)size);fclose(f);assert(hash_ok(bytes,(ULONG)size,EXE_SHA));
     unsigned char *saved_image=image;int saved_dt=dt_installed;image=VirtualAlloc(NULL,0x6fa9000,MEM_RESERVE|MEM_COMMIT,PAGE_READWRITE);assert(image);dt_installed=0;
@@ -63,7 +64,7 @@ static void test_wa_image(const char *manifest) {
         const world_action_pin *p=&world_values_pin_list[i];test_ww_copy_rva(bytes,(size_t)size,p->rva,X4P(p->rva),p->size);
     }
     uint64_t component_target;test_ww_copy_rva(bytes,(size_t)size,0x2c0f3c8+0x18,&component_target,8);
-    assert(component_target==0x140b87a30ULL);*(void**)(X4P(0x2c0f3c8)+0x18)=X4P(0xb87a30);
+    assert(component_target==0x140000000ULL+x4_rva(0xb87a30));*(void**)(X4P(0x2c0f3c8)+0x18)=X4P(0xb87a30);
     const unsigned types[]={0x2c0cc88,0x2c0cdd0,0x2c0fb30},targets[]={0xbe2320,0xbe0ba0,0xb77830};
     for(unsigned i=0;i<3;i++) {
         uint64_t target;test_ww_copy_rva(bytes,(size_t)size,types[i]+0x18,&target,8);assert(target==0x140000000ULL+x4_rva(targets[i]));
@@ -98,6 +99,7 @@ static void test_wa_image(const char *manifest) {
     nested_action_original=saved_nested_original;nested_action_patched=saved_nested_patched;nested_action_installed=saved_nested;
     VirtualFree(image,0,MEM_RELEASE);image=saved_image;dt_installed=saved_dt;free(bytes);
     puts("world Action exact image pins, owned dispatch reconstruction and immutable configuration PASS");
+    x4_build=wq_was;
 }
 #include "test_lockstep_world_values.h"
 static void test_world_action(void) {

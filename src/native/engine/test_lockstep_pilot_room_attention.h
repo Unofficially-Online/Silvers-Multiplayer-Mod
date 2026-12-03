@@ -170,18 +170,18 @@ static void test_pilot_room_attention_image(const char *path) {
         assert(entry==0x140000000ULL+x4_rva(PRAT_ROOM_COMPUTE));
     }
     /* The hooks on a copy of the bytes and the entries: in, intact, out; a foreign entry and another build refused. */
-    {   const size_t span=(size_t)SCRIPT_RNG_AI_VT+0x1000u;
+    {   const size_t span=(size_t)nt.OptionalHeader.SizeOfImage;
         unsigned char *region=VirtualAlloc(NULL,span,MEM_RESERVE|MEM_COMMIT,PAGE_READWRITE);
         unsigned char *const saved_base=pnat_base;
         const int saved_on=prat_on;
         void *entry=NULL;
         unsigned failed=1;
         assert(region);
-        assert(test_pnat_file_bytes(f,sections,count,PRAT_ROOM_COMPUTE,PRAT_ROOM_COMPUTE_SIZE,region+PRAT_ROOM_COMPUTE));
-        assert(test_pnat_file_bytes(f,sections,count,PRAT_SET_ATTENTION,PRAT_SET_ATTENTION_SIZE,region+PRAT_SET_ATTENTION));
-        entry=region+PRAT_ROOM_COMPUTE;
+        assert(test_pnat_file_bytes(f,sections,count,PRAT_ROOM_COMPUTE,PRAT_ROOM_COMPUTE_SIZE,X4B(region,PRAT_ROOM_COMPUTE)));
+        assert(test_pnat_file_bytes(f,sections,count,PRAT_SET_ATTENTION,PRAT_SET_ATTENTION_SIZE,X4B(region,PRAT_SET_ATTENTION)));
+        entry=X4B(region,PRAT_ROOM_COMPUTE);
         for(unsigned i=0;i<PRAT_VTABLES;i++) {
-            memcpy(region+prat_vtables[i]+8u*PRAT_SLOT,&entry,8);
+            memcpy(X4B(region,prat_vtables[i])+8u*PRAT_SLOT,&entry,8);
         }
         pnat_base=region;
         prat_on=1;
@@ -190,14 +190,14 @@ static void test_pilot_room_attention_image(const char *path) {
         prat_install();
         assert(prat_installed && !strcmp(prat_why,"-") && prat_intact());
         for(unsigned i=0;i<PRAT_VTABLES;i++) {
-            memcpy(&entry,region+prat_vtables[i]+8u*PRAT_SLOT,8);
+            memcpy(&entry,X4B(region,prat_vtables[i])+8u*PRAT_SLOT,8);
             assert(entry==(void*)prat_room_attention);
         }
         assert(prat_arm_check(region,&failed));                                                  /* a reloaded UI asks again */
         assert(prat_restore() && !prat_installed);
         for(unsigned i=0;i<PRAT_VTABLES;i++) {
-            memcpy(&entry,region+prat_vtables[i]+8u*PRAT_SLOT,8);
-            assert(entry==region+PRAT_ROOM_COMPUTE);
+            memcpy(&entry,X4B(region,prat_vtables[i])+8u*PRAT_SLOT,8);
+            assert(entry==X4B(region,PRAT_ROOM_COMPUTE));
         }
         /* view points' own patches in both functions (its g_Universe load, its call of slot 703) read as X4's bytes;
          * anything else there refused. */
@@ -213,28 +213,28 @@ static void test_pilot_room_attention_image(const char *path) {
             view_page=X4P(0x10000u);
             view_site_bytes(site,1,load);
             view_call_bytes(1,call);
-            memcpy(keep_load,region+0x76e572u+3,4);
-            memcpy(keep_call,region+VIEW_CALL,6);
-            memcpy(region+0x76e572u+3,load,4);
-            memcpy(region+VIEW_CALL,call,6);
+            memcpy(keep_load,X4B(region,0x76e572u)+3,4);
+            memcpy(keep_call,X4B(region,VIEW_CALL),6);
+            memcpy(X4B(region,0x76e572u)+3,load,4);
+            memcpy(X4B(region,VIEW_CALL),call,6);
             assert(prat_arm_check(region,&failed) && !failed);
-            region[0x76e572u+3]^=0x40;
+            X4B(region,0x76e572u)[3]^=0x40;
             assert(!prat_arm_check(region,&failed) && failed==PRAT_ROOM_COMPUTE);
-            memcpy(region+0x76e572u+3,keep_load,4);
-            region[VIEW_CALL+2]^=0x40;
+            memcpy(X4B(region,0x76e572u)+3,keep_load,4);
+            X4B(region,VIEW_CALL)[2]^=0x40;
             assert(!prat_arm_check(region,&failed) && failed==PRAT_SET_ATTENTION);
-            memcpy(region+VIEW_CALL,keep_call,6);
+            memcpy(X4B(region,VIEW_CALL),keep_call,6);
             view_page=saved_page;
             assert(prat_arm_check(region,&failed) && !failed);}
-        entry=region+PRAT_SET_ATTENTION;                                                          /* a foreign entry */
-        memcpy(region+prat_vtables[2]+8u*PRAT_SLOT,&entry,8);
+        entry=X4B(region,PRAT_SET_ATTENTION);                                                          /* a foreign entry */
+        memcpy(X4B(region,prat_vtables[2])+8u*PRAT_SLOT,&entry,8);
         assert(!prat_arm_check(region,&failed) && failed==prat_vtables[2]+8u*PRAT_SLOT);
-        entry=region+PRAT_ROOM_COMPUTE;
-        memcpy(region+prat_vtables[2]+8u*PRAT_SLOT,&entry,8);
-        region[PRAT_SET_ATTENTION+0x30]^=1;                                                       /* another build */
+        entry=X4B(region,PRAT_ROOM_COMPUTE);
+        memcpy(X4B(region,prat_vtables[2])+8u*PRAT_SLOT,&entry,8);
+        X4B(region,PRAT_SET_ATTENTION)[0x30]^=1;                                                       /* another build */
         assert(!prat_arm_check(region,&failed) && failed==PRAT_SET_ATTENTION);
-        region[PRAT_SET_ATTENTION+0x30]^=1;
-        region[PRAT_ROOM_COMPUTE+0x30]^=1;
+        X4B(region,PRAT_SET_ATTENTION)[0x30]^=1;
+        X4B(region,PRAT_ROOM_COMPUTE)[0x30]^=1;
         assert(!prat_arm_check(region,&failed) && failed==PRAT_ROOM_COMPUTE);
         prat_why="-";
         prat_on=saved_on;

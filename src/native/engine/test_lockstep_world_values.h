@@ -242,6 +242,7 @@ static uintptr_t test_wv_abi_target(void *a,void *b,void *c,void *d) {
 }
 static void test_wv_actual_abi(void) {
     if(!test_wq_image_path) return;
+    const unsigned wq_was=test_wq_build_enter();
     FILE *f=fopen(test_wq_image_path,"rb");assert(f&&!fseek(f,0,SEEK_END));long length=ftell(f);assert(length>0&&!fseek(f,0,SEEK_SET));
     unsigned char *bytes=malloc((size_t)length);assert(bytes&&fread(bytes,1,(size_t)length,f)==(size_t)length);fclose(f);assert(hash_ok(bytes,(ULONG)length,EXE_SHA));
     unsigned char *page=VirtualAlloc(NULL,8192,MEM_COMMIT|MEM_RESERVE,PAGE_READWRITE);assert(page);
@@ -256,7 +257,7 @@ static void test_wv_actual_abi(void) {
     DWORD old;assert(VirtualProtect(page,8192,PAGE_EXECUTE_READ,&old));FlushInstructionCache(GetCurrentProcess(),page,8192);
     unsigned char *prior=thunk,*prior_image=image;thunk=page;world_values_enabled=0;world_values_sites=0;test_wv_abi_calls=0;
     for(unsigned i=0;i<2;i++) for(unsigned stop=0;stop<2;stop++) {
-        unsigned char *entry=page+4096+i*128;image=(unsigned char*)((uintptr_t)entry-world_values_entry(i));
+        unsigned char *entry=page+4096+i*128;image=(unsigned char*)((uintptr_t)entry-x4_rva(world_values_entry(i)));
         memcpy(&world_values_original[i],entry,8);world_values_patched[i]=world_values_original[i];
         unsigned char *patch=(unsigned char*)&world_values_patched[i];patch[0]=0xe9;
         int32_t distance=(int32_t)((page+3584+i*64+32)-(entry+5));memcpy(patch+1,&distance,4);
@@ -270,6 +271,7 @@ static void test_wv_actual_abi(void) {
     }
     assert(test_wv_abi_calls==4);thunk=prior;image=prior_image;VirtualFree(page,0,MEM_RELEASE);free(bytes);test_wv_abi_stop=0;
     puts("world Value/candidate actual-image prefix replay, owned CAS, four arguments, fullRAX and restore-inside-original PASS");
+    x4_build=wq_was;
 }
 static void test_wv_row_bounds(void) {
     world_values_event e;memset(&e,0xff,sizeof(e));e.kind=1;e.before.count=e.after.count=WORLD_VALUES_CANDIDATES;

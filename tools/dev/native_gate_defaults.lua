@@ -341,6 +341,10 @@ D.ON={
  {'native_gate_fpc_base',true,'','the player position the simulation reads is its seat on every client, not the camera of each client (a fighter radio line started on one client only)'},
  {'native_gate_foot_avatars',true,'native_gate_missions_per_player native_gate_pilot_foot_slots','players see each other on foot: a figure stands where each walking player is'},
  {'native_gate_guidance_local',true,'native_gate_pilot_present native_gate_runtime_ids_local native_gate_script_rng native_gate_md_timed_rng','a client own guidance takes local runtime IDs'},
+ -- A course to a place in empty space (the map's or the HUD's right-click, Plot course) made a temporary zone on the
+ -- plotting client alone (GetZoneAt), and the map's and the course's own route displays made and stamped zones there too:
+ -- the showcase's 4-client take of 2 Dec parted at tick 491 on such courses.
+ {'native_gate_tempzone_local',true,'native_gate_runtime_ids_local','a course to a place in space is plotted on the sector itself: no temporary zone is made and no zone use stamped for one client display (the map, a course and its route); the flight makes its zones on every client alike'},
  {'native_gate_render_fps',60,'native_gate_lookahead native_gate_tick_hz native_gate_snapshot_sha native_gate_serial_pathing native_gate_radar_serial native_gate_render_rng_split native_gate_mass_traffic=sync native_gate_region_pass=sync native_gate_runtime_ids_local','render-only frames between the steps, up to 60 per second'},
  {'native_gate_render_midstep',true,'native_gate_render_fps','one more frame drawn in each step, after its pathing join: about twice the frames shown at the 30 Hz tick in a busy scene (display only)'},
  {'native_gate_render_camera','extrapolate','native_gate_render_fps','the camera moves in the render-only frames'},

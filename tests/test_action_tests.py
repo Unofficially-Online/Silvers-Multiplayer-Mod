@@ -3,6 +3,7 @@ wallet, trade_look).
 
 Synthetic: the Lua runs under LuaJIT with a mocked world, the report reads made-up log rows. What the real game does
 with a scenario is shown by a live run of `action_tests.py run`, not here."""
+import argparse
 import re
 import sys
 import tempfile
@@ -201,6 +202,83 @@ class ChainTests(unittest.TestCase):
                                 '2 guidance_look true guidance=NLN-075/stidaa distance=12345 autopilot=false', '3 guidance_end true ffi',
                                 '4 guidance_look true guidance=none autopilot=false'])
         self.assertEqual(values(g.calls), ['set:idaa:0/0', 'end'])
+
+    def test_the_course_pos_ops_plot_a_place_by_the_interact_menu_and_read_the_course(self):
+        """guidance_pos: the stock InteractMenu.plotCourse(sector, offset in the sector's frame) where a right-click on empty
+        space ends (the place from the own ship, a saved object, a sector's centre, or past a gate); 'at:' the course near an
+        object, SetGuidance(object, offset) as the showcase's guidance_near; course_look the target and the distance to the
+        place (X4's own answer, not the menus' wrapper: K.course_stock)."""
+        lua, g = self.client()
+        lua.execute('''TARGET=nil;AP=true;PLOTS={};SHIP=nil
+          ConvertStringTo64Bit=ConvertStringTo64Bit or function(s) return s end
+          local menu={name='InteractMenu',plotCourse=function(object,offset) PLOTS[#PLOTS+1]=tostring(object)..':'..offset.x..'/'..offset.y..'/'..offset.z;TARGET=object end}
+          tools.menu=function(name) if name=='InteractMenu' then return menu end end
+          tools.C.GetPlayerOccupiedShipID=function() return SHIP or 'ship7' end
+          tools.C.GetContextByClass=function(id,class) return id=='idsec' and 'idsec' or (id=='lua72d_dest' and 'sector9' or 'sector5') end
+          tools.C.GetObjectPositionInSector=function(id) if id=='ship7' then return {x=100,y=0,z=-50} end return {x=1000,y=2000,z=3000} end
+          tools.C.SetGuidance=function(id,offset) calls[#calls+1]='set:'..tostring(id)..':'..offset.x..'/'..offset.z;TARGET=id end
+          tools.C.IsAutoPilotActive=function() return AP end
+          tools.env.GetComponentData=function(c,key) if key=='destination' then return c..'_dest' end;if key=='macro' then return 'tempzone' end end
+          tools.env.ConvertIDTo64Bit=function(c) return c end
+          tools.env.IsComponentClass=function(c,class) return class=='sector' end
+          tools.env.GetActiveGuidanceMissionComponent=function() return 'hidden' end
+          X4LAN_UI_REPLAY_CORE.course_stock=function() return TARGET end
+          rows=run({{0,'course_look'},{1,'guidance_pos','own',20000,30000,0},{2,'course_look'},{3,'guidance_pos','beyond:72d',6000,0,6000},
+            {4,'guidance_pos','sector:sec',1,2,3},{5,'guidance_pos','aa',-3000,0,0},{6,'guidance_pos','at:bb',-4000,0,3000},{7,'course_look'}},8)
+          X4LAN_UI_REPLAY_CORE.course_stock=nil''')
+        self.assertEqual(values(g.PLOTS), ['sector5:20100/30000/-50', 'sector9:7000/2000/9000', 'idsec:1/2/3', 'sector5:-2000/2000/3000'])
+        rows = values(g.rows)
+        self.assertEqual(rows[0], '0 course_look true guidance=none autopilot=true')
+        self.assertEqual(rows[1], '1 guidance_pos true via=menu sector=sector5 at=20100/30000/-50')
+        self.assertEqual(rows[2], '2 course_look true guidance=sector5 class=sector macro=tempzone distance=36055 autopilot=true')
+        self.assertEqual(rows[3], '3 guidance_pos true via=menu sector=sector9 at=7000/2000/9000')
+        self.assertEqual(rows[4], '4 guidance_pos true via=menu sector=idsec at=1/2/3')
+        self.assertEqual(rows[6], '6 guidance_pos true via=near sector=sector5 off=bb')
+        self.assertEqual(values(g.calls), ['set:idbb:-4000/3000'])
+        self.assertEqual(rows[7], '7 course_look true guidance=idbb class=sector macro=tempzone distance=7086 autopilot=true')
+        # Without the interact menu: the same two calls the stock function makes (GetZoneAt, then SetGuidance on its answer)
+        lua.execute('''tools.menu=function() return nil end
+          tools.C.GetZoneAt=function(sector,offset) calls[#calls+1]='zoneat:'..tostring(sector)..':'..offset.x;return 'zone1' end
+          calls={};rows=run({{0,'guidance_pos','own',1,2,3}},1)''')
+        self.assertEqual(values(g.rows), ['0 guidance_pos true via=calls sector=sector5 at=101/2/-47'])
+        self.assertEqual(values(g.calls), ['zoneat:sector5:101', 'set:zone1:101/-47'])
+
+    def test_the_course_pos_plan_flies_each_leg_player_2_first(self):
+        a = SimpleNamespace(second=2400, legs='abcn', only=None, map_ticks=150)
+        plans = action_tests.CoursePos.plan(a)
+        self.assertEqual(len(plans), 2)
+        starts = {k: next(e[0] for e in plans[k - 1] if e[1] == 'chain') for k in (1, 2)}
+        self.assertEqual(starts, {1: 2460, 2: 60})
+        steps = next(e[3] for e in plans[1] if e[1] == 'chain')
+        names = [s[0] for s in steps]
+        self.assertEqual(names[:13], ['before', 'plot_a', 'plotted_a', 'autopilot_a', 'flying_a', 'map_a', 'map_wait_a', 'map_seen_a',
+                                      'map_close_a', 'arrived_a', 'after_a', 'stop_a', 'rest_a'])
+        self.assertEqual(next(s for s in steps if s[0] == 'map_wait_a'), ('map_wait_a', 'wait', 150))
+        self.assertEqual([s for s in steps if s[0].startswith('plot_')],
+                         [('plot_a', 'op', 'guidance_pos', 'own', -20000, 30000, 0), ('plot_b', 'op', 'guidance_pos', action_tests.Trade.BUY, -3000, 0, 0),
+                          ('plot_c', 'op', 'guidance_pos', 'beyond:000000000000072d', -6000, 30000, -6000),
+                          ('plot_n', 'op', 'guidance_pos', 'at:' + action_tests.Trade.SELL, 4000, 0, 3000)])
+        self.assertEqual(next(s for s in steps if s[0] == 'arrived_c')[4], 9000)
+        # leg e: deep open space off the player's own ship; the default legs leave out c (an unknown sector: no autopilot)
+        a = SimpleNamespace(second=2400, legs='e', only=None, map_ticks=0)
+        plans = action_tests.CoursePos.plan(a)
+        self.assertEqual([s for e in plans[0] if e[1] == 'chain' for s in e[3] if s[0] == 'plot_e'],
+                         [('plot_e', 'op', 'guidance_pos', 'own', -50000, -40000, 60000)])
+        self.assertEqual([s for e in plans[1] if e[1] == 'chain' for s in e[3] if s[0] == 'plot_e'],
+                         [('plot_e', 'op', 'guidance_pos', 'own', 50000, -40000, -60000)])
+        parser = argparse.ArgumentParser()
+        action_tests.CoursePos.options(parser)
+        self.assertEqual(parser.parse_args([]).legs, 'aebn')
+        # one leg, in the order given; one player only
+        a = SimpleNamespace(second=2400, legs='na', only=2, map_ticks=0)
+        plans = action_tests.CoursePos.plan(a)
+        self.assertEqual(plans[0], [])
+        steps = next(e[3] for e in plans[1] if e[1] == 'chain')
+        self.assertEqual([s[0] for s in steps if s[0].startswith('plot_')], ['plot_n', 'plot_a'])
+        self.assertFalse([s for s in steps if s[0].startswith('map_')])   # --map-ticks 0: the map never opened
+        # the census every 300 ticks with its records; created objects and runtime ID rows
+        self.assertIn('native_gate_world_hash_stride=300', action_tests.CoursePos.sets)
+        self.assertIn('native_gate_world_record=16', action_tests.CoursePos.sets)
 
     def test_the_ai_dock_option_swaps_every_chains_dock_station_step(self):
         plan = [[(30, 'dock_kit', 1), (60, 'chain', 100, [('dock', 'until', '^docked', 'dock_station', 'aa', 9000, False, False, True, 0),

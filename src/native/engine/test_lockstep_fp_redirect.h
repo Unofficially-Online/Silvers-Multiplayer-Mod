@@ -1207,7 +1207,7 @@ static void test_fp_redirect_native_image(const char *path) {
     X4P(FR_SZ_GETTER+4)[0]^=1;assert(!fr_pins() && !fr_sz_pins_ok());X4P(FR_SZ_GETTER+4)[0]^=1;
     assert(fr_sz_pins_ok() && fr_pins() && !memcmp(X4P(FR_SZ_SITE),fr_sz_original,5) && FR_SZ_SITE==FR_SZ_BLOCK+3);
     {   int32_t d;memcpy(&d,fr_sz_original+1,4);assert(X4REL(FR_SZ_SITE+5,d)==FR_SZ_GETTER && 0xd0043bu+0x1fbe4ddu==FR_AFF_TWO);
-        uint32_t c;memcpy(&c,X4P(0xd0bdf0u)+4*(0x4b1u-3),4);assert(c==0xd08b64u);
+        uint32_t c;memcpy(&c,X4P(0xd0bdf0u)+4*(0x4b1u-3),4);assert(x4_rva900(c)==0xd08b64u);
         assert(X4P(0xd08ba1)[0]==0xe9);memcpy(&d,X4P(0xd08ba2),4);assert(X4REL(0xd08ba6u,d)==FR_SZ_BLOCK);
         assert(X4P(0xd08bc6)[0]==0xe9);memcpy(&d,X4P(0xd08bc7),4);assert(X4REL(0xd08bcbu,d)==FR_SZ_SITE+5);
         assert(X4P(0xd00426)[0]==0xe8 && 0xd00426u+5==FR_SZ_BLOCK);

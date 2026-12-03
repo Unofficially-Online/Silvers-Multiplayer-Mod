@@ -67,6 +67,11 @@ static void test_patk_native_image(const char *path) {
     assert(fread(&nt,1,sizeof(nt),f)==sizeof(nt) && x4_select_timestamp(nt.FileHeader.TimeDateStamp) && nt.FileHeader.NumberOfSections<=32);
     assert(fread(sections,sizeof(*sections),nt.FileHeader.NumberOfSections,f)==nt.FileHeader.NumberOfSections);
     static unsigned char bytes[0x800];
+    #define TEST_PATK_READ_RAW(at,size) do { unsigned offset_=0;const unsigned at_=(unsigned)(at); \
+        for(unsigned j_=0;j_<nt.FileHeader.NumberOfSections;j_++) \
+            if(at_>=sections[j_].VirtualAddress && at_+(size)<=sections[j_].VirtualAddress+sections[j_].SizeOfRawData) \
+                offset_=sections[j_].PointerToRawData+at_-sections[j_].VirtualAddress; \
+        assert(offset_ && !fseek(f,(long)offset_,SEEK_SET) && fread(bytes,1,(size),f)==(size)); } while(0)
     #define TEST_PATK_READ(rva,size) do { unsigned offset_=0; \
         for(unsigned j_=0;j_<nt.FileHeader.NumberOfSections;j_++) \
             if(x4_rva((rva))>=sections[j_].VirtualAddress && x4_rva((rva))+(size)<=sections[j_].VirtualAddress+sections[j_].SizeOfRawData) \
@@ -135,8 +140,8 @@ static void test_patk_native_image(const char *path) {
      assert(!memcmp(q+5,(const unsigned char[9]){0x48,0x8b,0x01,0xff,0x90,0x80,0,0,0},9) && q[14]==0x84 && q[15]==0xc0 && q[16]==0x75 &&
             0x520641u+q[17]==PATK_BOOST_FULL);}
     TEST_PATK_READ(0x520665u,9);assert(bytes[0]==0xf3 && bytes[1]==0x44 && bytes[2]==0x0f && bytes[3]==0x10 && bytes[4]==0x05);
-    {int32_t rel;memcpy(&rel,bytes+5,4);float w;TEST_PATK_READ(X4REL(0x52066eu,rel),4);memcpy(&w,bytes,4);assert(w>0.0099f && w<0.0101f);}
-    TEST_PATK_READ(0x5204f9u,9);assert(bytes[0]==0xf3 && bytes[1]==0x44 && bytes[2]==0x0f && bytes[3]==0x10 && bytes[4]==0x05);{int32_t rel;memcpy(&rel,bytes+5,4);float w;TEST_PATK_READ(X4REL(0x520502u,rel),4);memcpy(&w,bytes,4);assert(w==1.0f);}
+    {int32_t rel;memcpy(&rel,bytes+5,4);float w;TEST_PATK_READ_RAW(x4_rva(0x52066eu)+rel,4);memcpy(&w,bytes,4);assert(w>0.0099f && w<0.0101f);}
+    TEST_PATK_READ(0x5204f9u,9);assert(bytes[0]==0xf3 && bytes[1]==0x44 && bytes[2]==0x0f && bytes[3]==0x10 && bytes[4]==0x05);{int32_t rel;memcpy(&rel,bytes+5,4);float w;TEST_PATK_READ_RAW(x4_rva(0x520502u)+rel,4);memcpy(&w,bytes,4);assert(w==1.0f);}
     /* The controller classes' "the player's": PlayerShootController yes (0x9c980: mov al,1), Mindless (the lease's) and the
      * bomb launcher's no (0xb38c0: xor al,al). */
     {static const struct {unsigned vtable,target;unsigned char first;} answers[]={{PFIRE_PLAYER_VTABLE,0x9c980u,0xb0},
@@ -202,10 +207,10 @@ static void test_pilot_attack(void) {
     DWORD protection;assert(VirtualProtect(X4P(0x520000u),0x1000,PAGE_EXECUTE_READWRITE,&protection));
     assert(VirtualProtect(X4P(PATK_POST),16,PAGE_EXECUTE_READWRITE,&protection));thunk_absolute_jump(X4P(PATK_POST),(void*)test_patk_native_post);
     assert(VirtualProtect(X4P(0x6d0000u),0x1000,PAGE_EXECUTE_READWRITE,&protection));
-    {int32_t rel=(int32_t)(PATK_POST-(PATK_OWNER_SITE+5));X4P(PATK_OWNER_SITE)[0]=0xe8;memcpy(X4P(PATK_OWNER_SITE)+1,&rel,4);}
+    {int32_t rel=X4D(PATK_POST,PATK_OWNER_SITE+5);X4P(PATK_OWNER_SITE)[0]=0xe8;memcpy(X4P(PATK_OWNER_SITE)+1,&rel,4);}
     memcpy(X4P(PATK_SITE),patk_site_original,10);memcpy(X4P(PATK_BOOST_SITE),patk_boost_original,7);memcpy(X4P(PATK_OWNER_CALL),patk_owner_call_original,6);
     memcpy(X4P(PATK_REL_ADD_SITE),patk_rel_add_original,5);memcpy(X4P(PATK_REL_SET_SITE),patk_rel_set_original,5);memcpy(X4P(PATK_CLAIM_SITE),patk_claim_original,6);memcpy(X4P(PATK_CLAIM_PILOT_SITE),patk_claim_pilot_original,10);
-    {int32_t rel=(int32_t)(PATK_POST-(PATK_POST_SITE+5));X4P(PATK_POST_SITE)[0]=0xe8;memcpy(X4P(PATK_POST_SITE)+1,&rel,4);}
+    {int32_t rel=X4D(PATK_POST,PATK_POST_SITE+5);X4P(PATK_POST_SITE)[0]=0xe8;memcpy(X4P(PATK_POST_SITE)+1,&rel,4);}
     patk_installed=patk_done=patk_restored=0;patk_stage="off";
     patk_pins_checked=0;assert(!patk_arm() && patk_pins_checked==-1 && !strcmp(patk_stage,"pins") && !patk_installed);
     patk_pins_checked=1;X4P(PATK_SITE+3)[0]^=1;assert(!patk_arm() && !strcmp(patk_stage,"pins"));X4P(PATK_SITE+3)[0]^=1;

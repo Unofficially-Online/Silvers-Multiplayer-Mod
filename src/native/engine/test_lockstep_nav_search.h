@@ -73,7 +73,7 @@ static void test_nav_search_native_image(const char *path) {
             assert(slot_value==navs_page+(k?NAVS_STUB_STEP:NAVS_STUB_START));
             assert(!memcmp(navs_page+(k?NAVS_STUB_STEP:NAVS_STUB_START),k?"\x48\x89\xda":"\x48\x89\xea",3));
             void *fn;memcpy(&fn,navs_page+(k?NAVS_STUB_STEP:NAVS_STUB_START)+3+6,8);assert(fn==(k?(void*)navs_step:(void*)navs_start));
-            unsigned char viewed[6];assert(read_local(X4P(site),viewed,6));int32_t v;memcpy(&v,viewed+2,4);assert(site+6u+(uint32_t)v==NAVS_QPC_SLOT);
+            unsigned char viewed[6];assert(read_local(X4P(site),viewed,6));int32_t v;memcpy(&v,viewed+2,4);assert(X4REL(site+6u,v)==NAVS_QPC_SLOT);
         }
     }
     assert(navs_arm("steps",0) && !navs_arm("observe",0) && !navs_arm("steps",5));   /* the setup's repeat: the same only */

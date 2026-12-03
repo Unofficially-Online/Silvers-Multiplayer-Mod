@@ -38,6 +38,10 @@ static void test_world_queue_phase(unsigned char *tls) {
     *(uintptr_t*)(X4P(TABLE_RVA))=saved_table;
 }
 static const char *test_wq_image_path;
+/* The image tests read the file of the image argument with that image's build; the synthetic tests around them keep
+ * 9.00's layout (main sets x4_build back to 0 after the native block). */
+static unsigned test_wq_image_build;
+static unsigned test_wq_build_enter(void) {const unsigned was=x4_build;x4_build=test_wq_image_build;return was;}
 static HANDLE test_wq_entered,test_wq_release;
 static void *test_wq_manager,*test_wq_agent,*test_wq_record;
 static uint64_t test_wq_runtime;
@@ -162,6 +166,7 @@ static void test_wq_abi_enqueue(void *manager,uint64_t runtime,void *command) {
 static void test_wq_abi_append(void *agent,void *record) {assert(agent==test_wq_agent && record==test_wq_record);++test_wq_calls;}
 static void test_wq_image_prefixes(unsigned char prefixes[3][6]) {
     if(!test_wq_image_path) return;
+    const unsigned wq_was=test_wq_build_enter();
     FILE *file=fopen(test_wq_image_path,"rb");assert(file);assert(!fseek(file,0,SEEK_END));long length=ftell(file);
     assert(length>0 && length<512*1024*1024 && !fseek(file,0,SEEK_SET));
     unsigned char *bytes=malloc((size_t)length);assert(bytes && fread(bytes,1,(size_t)length,file)==(size_t)length);fclose(file);
@@ -178,7 +183,7 @@ static void test_wq_image_prefixes(unsigned char prefixes[3][6]) {
             IMAGE_SECTION_HEADER *s=&sections[j];unsigned rva=phase_rvas[i];
             if(x4_rva(rva)<s->VirtualAddress || x4_rva(rva)-s->VirtualAddress+phase_sizes[i]>s->SizeOfRawData) continue;
             size_t offset=s->PointerToRawData+x4_rva(rva)-s->VirtualAddress;assert(offset+phase_sizes[i]<=(size_t)length);
-            memcpy(phase_image+rva,bytes+offset,phase_sizes[i]);found=1;break;
+            memcpy(X4B(phase_image,rva),bytes+offset,phase_sizes[i]);found=1;break;
         }
         assert(found);
     }
@@ -219,6 +224,7 @@ static void test_wq_image_prefixes(unsigned char prefixes[3][6]) {
     assert(!memcmp(forward,"\x48\x83\xec\x28\x48\x8b\x01\xff\x50\x08\x48\x83\xc4\x28\xc3",15));
     assert(!memcmp(forward+16,"\x01\x04\x01\x00\x04\x42\x00\x00",8));
     free(bytes);puts("world queue actual-image phase pins/owned-dt reconstruction and both ABI prefix variants verified");
+    x4_build=wq_was;
 }
 static DWORD WINAPI test_wq_restore_thread(void *unused) {
     (void)unused;unsigned char tls[0x320]={0};assert(world_queue_admit());

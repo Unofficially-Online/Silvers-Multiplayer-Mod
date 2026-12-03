@@ -387,7 +387,7 @@ static void test_ui_faction_native_image(const char *path) {
     for(unsigned c=0;c<UIFAC_CLAIMS;c++) {
         const uiguard_entry *e=NULL;
         for(unsigned i=0;i<UIGUARD_ENTRIES;i++) if(uiguard_table[i].kind==UIGUARD_FFI && !strcmp(uiguard_table[i].name,uifac_claims[c].name)) e=&uiguard_table[i];
-        assert(e && test_uiguard_export(image,dir,e->name)==e->rva && !e->covered && e->checkonly<0 && e->ret==UIGUARD_RET_ZERO);
+        assert(e && test_uiguard_export(image,dir,e->name)==x4_rva(e->rva) && !e->covered && e->checkonly<0 && e->ret==UIGUARD_RET_ZERO);
         assert(e->group==UIGUARD_G_FACTION || e->group==UIGUARD_G_FLEET || e->group==UIGUARD_G_TRADE ||
             (e->group==UIGUARD_G_CONFLICT && !strcmp(e->name,"SetRelationBoostToFaction")));   /* "Mark as hostile" */
         for(unsigned i=0;uifac_claims[c].spec[i];i++) if(uifac_claims[c].spec[i]=='I') assert(uifac_claims[c].subject==(signed char)i);   /* the only component is the subject */

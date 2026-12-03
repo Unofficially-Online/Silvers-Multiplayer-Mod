@@ -114,8 +114,8 @@ static void test_pilot_fire(void) {
     /* The arm installs the player-attack decision too (lockstep_pilot_attack.h): refused with it (fail closed). */
     DWORD site_protection;assert(VirtualProtect(X4P(PATK_SITE),16,PAGE_EXECUTE_READWRITE,&site_protection));
     memcpy(X4P(PATK_SITE),patk_site_original,10);
-    {int32_t rel=(int32_t)(PATK_POST-(PATK_POST_SITE+5));X4P(PATK_POST_SITE)[0]=0xe8;memcpy(X4P(PATK_POST_SITE)+1,&rel,4);}
-    {int32_t rel=(int32_t)(PATK_POST-(PATK_OWNER_SITE+5));X4P(PATK_OWNER_SITE)[0]=0xe8;memcpy(X4P(PATK_OWNER_SITE)+1,&rel,4);}
+    {int32_t rel=X4D(PATK_POST,PATK_POST_SITE+5);X4P(PATK_POST_SITE)[0]=0xe8;memcpy(X4P(PATK_POST_SITE)+1,&rel,4);}
+    {int32_t rel=X4D(PATK_POST,PATK_OWNER_SITE+5);X4P(PATK_OWNER_SITE)[0]=0xe8;memcpy(X4P(PATK_OWNER_SITE)+1,&rel,4);}
     memcpy(X4P(PATK_BOOST_SITE),patk_boost_original,7);   /* the relation boost's question (same page as the site: writable above) */
     memcpy(X4P(PATK_OWNER_CALL),patk_owner_call_original,6);   /* vfunc126's owner call */
     memcpy(X4P(PATK_REL_ADD_SITE),patk_rel_add_original,5);memcpy(X4P(PATK_REL_SET_SITE),patk_rel_set_original,5);   /* the relation calls */

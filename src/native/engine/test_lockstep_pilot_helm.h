@@ -231,8 +231,8 @@ static void test_pilot_helm_image(const char *path) {
     unsigned char *const mapped=test_pmath_map(path),*const saved=image;
     image=mapped;phelm_pins_checked=0;
     assert(phelm_pins());
-    #define THELM_CALL(at) (mapped[at]==0xe8?(unsigned)((at)+5u+*(const int32_t*)(mapped+(at)+1)):0u)
-    #define THELM_RIP(at,len) ((unsigned)((at)+(len)+*(const int32_t*)(mapped+(at)+(len)-4)))
+    #define THELM_CALL(at) (X4B(mapped,at)[0]==0xe8?(unsigned)X4REL((at)+5u,*(const int32_t*)(X4B(mapped,at)+1)):0u)
+    #define THELM_RIP(at,len) ((unsigned)X4REL((at)+(len),*(const int32_t*)(X4B(mapped,(at)+(len)-4))))
     /* the click: the occupant of the type the action holds (+0x18), the pilot's refusal tests, the NPC class, the post */
     assert(THELM_CALL(0x35b92d)==PHELM_OCCUPANT && THELM_CALL(0x35b9c4)==PHELM_ROOM_OCCUPANT && !memcmp(X4B(mapped,0x35b9d5),"\x41\x83\x7d\x18\x07",5) &&
            THELM_CALL(0x35ba26)==PHELM_OTHER_POST);

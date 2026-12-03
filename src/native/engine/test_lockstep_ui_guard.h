@@ -315,7 +315,7 @@ static void test_ui_guard_native_image(const char *path) {
     unsigned ffi=0,dir=test_uiguard_export_dir(path);assert(dir);
     for(unsigned i=0;i<UIGUARD_ENTRIES;i++) {
         const uiguard_entry *e=&uiguard_table[i];
-        if(e->kind==UIGUARD_FFI) {assert(test_uiguard_export(image,dir,e->name)==e->rva);++ffi;}
+        if(e->kind==UIGUARD_FFI) {assert(test_uiguard_export(image,dir,e->name)==x4_rva(e->rva));++ffi;}
         if(e->tail) assert(X4P(e->rva)[0]==0xe9);
         if(e->jcc_len==2) assert((X4P(e->rva+e->jcc_at)[0]&0xf0)==0x70 && e->rva+e->jcc_at+2u+(int8_t)X4P(e->rva+e->jcc_at+1)[0]==e->jcc_target);
     }

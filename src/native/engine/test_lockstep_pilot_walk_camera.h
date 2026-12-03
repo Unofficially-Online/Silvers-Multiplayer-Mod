@@ -244,7 +244,7 @@ static void test_pilot_walk_camera_image(const char *path) {
     for(unsigned i=0;i<PWCAM_PIN_COUNT;i++)
         assert(test_pnat_file_bytes(f,sections,count,pwcam_pin_table[i].rva,pwcam_pin_table[i].size,bytes) && hash_ok(bytes,pwcam_pin_table[i].size,pwcam_pin_table[i].sha));
     /* the two vtables: their class names (the column object's type descriptor), IsOfClass and the pose */
-    #define TEST_PWCAM_CLASS(vt_va,name) do { uint64_t col_va=0;unsigned td=0;char text[64];         assert(test_pnat_file_bytes(f,sections,count,(unsigned)((vt_va)-0x140000000ULL)-8,8,bytes));memcpy(&col_va,bytes,8);         assert(test_pnat_file_bytes(f,sections,count,(unsigned)(col_va-0x140000000ULL)+12,4,bytes));memcpy(&td,bytes,4);         assert(test_pnat_file_bytes(f,sections,count,td+16,sizeof(text),(unsigned char*)text));text[sizeof(text)-1]=0;         assert(!strcmp(text,name)); } while(0)
+    #define TEST_PWCAM_CLASS(vt_va,name) do { uint64_t col_va=0;unsigned td=0;char text[64];         assert(test_pnat_file_raw(f,sections,count,(unsigned)((vt_va)-0x140000000ULL)-8,8,bytes));memcpy(&col_va,bytes,8);         assert(test_pnat_file_raw(f,sections,count,(unsigned)(col_va-0x140000000ULL)+12,4,bytes));memcpy(&td,bytes,4);         assert(test_pnat_file_raw(f,sections,count,td+16,sizeof(text),(unsigned char*)text));text[sizeof(text)-1]=0;         assert(!strcmp(text,name)); } while(0)
     TEST_PWCAM_CLASS(0x140000000ULL+x4_rva(PWCAM_UIANCHOR_VTABLE),".?AVUIAnchorCameraMovementController@U@@");
     TEST_PWCAM_CLASS(0x140000000ULL+x4_rva(PWCAM_HEAD_VTABLE),".?AVCockpitHeadCameraMovementController@U@@");
     TEST_PWCAM_CLASS(0x140000000ULL+x4_rva(PWCAM_SHAKE_VTABLE),".?AVShakingCameraMovementController@U@@");

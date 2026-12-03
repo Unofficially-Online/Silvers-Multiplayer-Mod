@@ -361,7 +361,7 @@ static void test_step_chain_native_image(const char *path) {
       assert(VirtualProtect(X4P((ST_SG_FN&~0xfffu)),0x1000,PAGE_EXECUTE_READWRITE,&old));
       assert(st_sg_arm() && st_sg_installed && *(void**)(X4P(ST_SG_SLOT))==(void*)st_settarget && st_sg_native==fn);
       unsigned char sg_code[15]={0x48,0x83,0xec,0x28,0xff,0x15,0,0,0,0,0x48,0x83,0xc4,0x28,0xc3};
-      const int32_t disp=(int32_t)(ST_SG_SLOT-(ST_SG_FN+0x31+10));memcpy(sg_code+6,&disp,4);memcpy(X4P(ST_SG_FN)+0x31,sg_code,15);
+      const int32_t disp=X4D(ST_SG_SLOT,ST_SG_FN+0x31+10);memcpy(sg_code+6,&disp,4);memcpy(X4P(ST_SG_FN)+0x31,sg_code,15);
       FlushInstructionCache(GetCurrentProcess(),X4P(ST_SG_FN),0x60);
       typedef void (*tsg_fn)(void *,const void *,void *,void *);const tsg_fn set=(tsg_fn)(void*)(X4P(ST_SG_FN)+0x31);
       static __declspec(align(16)) unsigned char sg_models[2][0x200];

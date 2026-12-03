@@ -92,14 +92,14 @@ static void test_transition_rows_native_image(const char *path) {
     fclose(file);
     uint64_t base=nt.OptionalHeader.ImageBase;
     /* The file holds preferred-base pointers: slot 2 of the vtable whose locator names U::TransitionEvent. */
-    assert(*(uint64_t*)(X4P(TRR_ENTRY))==base+TRR_DISPATCH && TRR_ENTRY-0x2ba9f90u==2u*8u);
-    uint64_t locator=*(uint64_t*)(X4P(0x2ba9f90u)-8u)-base;uint32_t type=*(uint32_t*)(X4P(locator)+12);
-    assert(!strcmp((const char*)X4P(type)+16,".?AVTransitionEvent@U@@"));
+    assert(*(uint64_t*)(X4P(TRR_ENTRY))==base+x4_rva(TRR_DISPATCH) && TRR_ENTRY-0x2ba9f90u==2u*8u);
+    uint64_t locator=*(uint64_t*)(X4P(0x2ba9f90u)-8u)-base;uint32_t type=*(uint32_t*)(image+locator+12);
+    assert(!strcmp((const char*)(image+type)+16,".?AVTransitionEvent@U@@"));
     /* The listener's slot 29 (+0xe8) gets the object found by +0x18 and the flag +0x20; slot 29 of the highway entry gate posts the warp. */
     assert(!memcmp(X4P(0x9abe50),"\x44\x0f\xb6\x71\x20\x49\x8b\xf0\x48\x8b\x51\x18",12) && !memcmp(X4P(0x9abe69),"\x48\x8b\xa8\xe8\x00\x00\x00",7) &&
            !memcmp(X4P(0x9abeb5),"\xff\xd5",2));
-    locator=*(uint64_t*)(X4P(0x2c34050u)-8u)-base;type=*(uint32_t*)(X4P(locator)+12);
-    assert(!strcmp((const char*)X4P(type)+16,".?AVHighwayEntryGate@U@@") && *(uint64_t*)(X4P(0x2c34050u)+29u*8u)==base+0xd9fb50u);
+    locator=*(uint64_t*)(X4P(0x2c34050u)-8u)-base;type=*(uint32_t*)(image+locator+12);
+    assert(!strcmp((const char*)(image+type)+16,".?AVHighwayEntryGate@U@@") && *(uint64_t*)(X4P(0x2c34050u)+29u*8u)==base+x4_rva(0xd9fb50u));
     *(void**)(X4P(TRR_ENTRY))=X4P(TRR_DISPATCH);assert(trr_pins());
     X4P(TRR_DISPATCH+0x30)[0]^=1;assert(!trr_pins());X4P(TRR_DISPATCH+0x30)[0]^=1;
     uint64_t saved_issued=stats.issued;DWORD saved_ui=ui_thread;uint32_t saved_active=stats.active;int saved_boot=boot_mode,saved_phase=boot_phase;

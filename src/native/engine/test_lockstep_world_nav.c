@@ -252,21 +252,21 @@ static void exact_image(const char *path) {
     }
     for(unsigned i=0;i<sizeof(world_nav_pins)/sizeof(*world_nav_pins);i++) {
         unsigned offsets[]={world_nav_pins[i].rva,world_nav_pins[i].rva+world_nav_pins[i].length-1};
-        for(unsigned j=0;j<2;j++) {mapped[offsets[j]]^=1;TEST(!world_nav_layout_pins());mapped[offsets[j]]^=1;}
+        for(unsigned j=0;j<2;j++) {X4B(mapped,offsets[j])[0]^=1;TEST(!world_nav_layout_pins());X4B(mapped,offsets[j])[0]^=1;}
     }
     /* Verify compatibility with existing immutable thunks on an owned PE copy.
      * These synthetic entry words are never executed or installed into X4. */
     unsigned char *old_thunk=thunk;thunk=make_thunk();TEST(thunk);
     unsigned char prefixes[2][8];const unsigned dispatch[]={2848,3360};
     for(unsigned i=0;i<2;i++) {
-        memcpy(prefixes[i],mapped+entries[i],8);
-        intptr_t distance=(intptr_t)(thunk+dispatch[i])-(intptr_t)(mapped+entries[i]+5);
+        memcpy(prefixes[i],X4B(mapped,entries[i]),8);
+        intptr_t distance=(intptr_t)(thunk+dispatch[i])-(intptr_t)(X4B(mapped,entries[i])+5);
         TEST(distance>=INT32_MIN && distance<=INT32_MAX);int32_t relative=(int32_t)distance;
-        mapped[entries[i]]=0xe9;memcpy(mapped+entries[i]+1,&relative,4);
+        X4B(mapped,entries[i])[0]=0xe9;memcpy(X4B(mapped,entries[i])+1,&relative,4);
     }
     TEST(world_nav_layout_pins());
     for(unsigned i=0;i<2;i++) {mapped[entries[i]+1]^=1;TEST(!world_nav_layout_pins());mapped[entries[i]+1]^=1;}
-    for(unsigned i=0;i<2;i++) memcpy(mapped+entries[i],prefixes[i],8);
+    for(unsigned i=0;i<2;i++) memcpy(X4B(mapped,entries[i]),prefixes[i],8);
     thunk=old_thunk;
     TEST(world_nav_layout_pins());production_census();reader_parity();image=saved;VirtualFree(mapped,0,MEM_RELEASE);free(file);
 }

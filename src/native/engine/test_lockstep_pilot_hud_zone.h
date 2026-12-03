@@ -110,9 +110,9 @@ static void test_pilot_hud_zone_image(const char *path) {
         ".?AVFastObjectSource@ICom@UI@@",".?AVPlayerCapShipSource@ICom@UI@@"};
     for(unsigned i=0;i<PHZ_VTABLES;i++) {
         uint64_t col_va=0,v=0;unsigned td=0;char text[64];
-        assert(test_pnat_file_bytes(f,sections,count,phz_vtables[i]-8,8,bytes));memcpy(&col_va,bytes,8);
-        assert(test_pnat_file_bytes(f,sections,count,(unsigned)(col_va-0x140000000ULL)+12,4,bytes));memcpy(&td,bytes,4);
-        assert(test_pnat_file_bytes(f,sections,count,td+16,sizeof(text),(unsigned char*)text));text[sizeof(text)-1]=0;
+        assert(test_pnat_file_raw(f,sections,count,x4_rva(phz_vtables[i])-8,8,bytes));memcpy(&col_va,bytes,8);
+        assert(test_pnat_file_raw(f,sections,count,(unsigned)(col_va-0x140000000ULL)+12,4,bytes));memcpy(&td,bytes,4);
+        assert(test_pnat_file_raw(f,sections,count,td+16,sizeof(text),(unsigned char*)text));text[sizeof(text)-1]=0;
         assert(!strcmp(text,names[i]));
         assert(test_pnat_file_bytes(f,sections,count,phz_vtables[i]+8u*569u,16,bytes));
         memcpy(&v,bytes,8);assert(v==0x140000000ULL+x4_rva(0xad8f00u));memcpy(&v,bytes+8,8);assert(v==0x140000000ULL+x4_rva(PHZ_SCAN));

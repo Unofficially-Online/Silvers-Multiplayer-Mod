@@ -471,32 +471,32 @@ static void test_pilot_aim_native_image(const char *path) {
     const unsigned char *view=MapViewOfFile(mapping,FILE_MAP_READ,0,0,0);
     assert(view);
     for(unsigned i=0;i<sizeof(paim_pins_list)/sizeof(*paim_pins_list);i++)
-        assert(hash_ok(view+paim_pins_list[i].rva,paim_pins_list[i].size,paim_pins_list[i].sha));
+        assert(hash_ok(X4B(view,paim_pins_list[i].rva),paim_pins_list[i].size,paim_pins_list[i].sha));
     uint64_t entry=0,base=0;const IMAGE_DOS_HEADER *dos=(const void*)view;const IMAGE_NT_HEADERS64 *nt=(const void*)(view+dos->e_lfanew);
-    base=nt->OptionalHeader.ImageBase;memcpy(&entry,view+PFIRE_MINDLESS_VTABLE+PAIM_VTABLE_SLOT,8);
+    base=nt->OptionalHeader.ImageBase;memcpy(&entry,X4B(view,PFIRE_MINDLESS_VTABLE)+PAIM_VTABLE_SLOT,8);
     /* mapped as an image without relocation applied at its preferred base or at the view: the entry is one of the two */
-    assert(entry==base+PAIM_MINDLESS_AIM || entry==(uint64_t)(uintptr_t)view+PAIM_MINDLESS_AIM);
+    assert(entry==base+x4_rva(PAIM_MINDLESS_AIM) || entry==(uint64_t)(uintptr_t)X4B(view,PAIM_MINDLESS_AIM));
     for(unsigned i=0;i<PAIM_ENTRIES;i++) {
-        memcpy(&entry,view+paim_entries[i].vtable+paim_entries[i].slot,8);
-        assert(entry==base+paim_entries[i].target || entry==(uint64_t)(uintptr_t)view+paim_entries[i].target);
+        memcpy(&entry,X4B(view,paim_entries[i].vtable)+paim_entries[i].slot,8);
+        assert(entry==base+x4_rva(paim_entries[i].target) || entry==(uint64_t)(uintptr_t)X4B(view,paim_entries[i].target));
     }
     /* the call sites whose return addresses the dots and the HUD's lead answer at */
     static const unsigned char slot16_call[6]={0xff,0x90,0x80,0x00,0x00,0x00},dot_call[6]={0xff,0x90,0x88,0x20,0x00,0x00},
         slot13_call[3]={0xff,0x50,0x68},slot11_call[3]={0xff,0x50,0x58};
-    assert(!memcmp(view+PAIM_DOT_ASK_RETURN-6u,slot16_call,6) && !memcmp(view+PAIM_HUD_LEAD_RETURN-6u,slot16_call,6));
-    assert(!memcmp(view+PAIM_DOT_RENDER-6u,dot_call,6) && !memcmp(view+PAIM_DOT_RENDER2-6u,dot_call,6));
-    assert(!memcmp(view+PAIM_DOT_TARGET_RETURN-3u,slot13_call,3) && !memcmp(view+PAIM_DOT_COLOUR_RETURN-3u,slot13_call,3));
-    assert(!memcmp(view+PAIM_DOT_REACH_RETURN-3u,slot11_call,3));
+    assert(!memcmp(X4B(view,PAIM_DOT_ASK_RETURN)-6u,slot16_call,6) && !memcmp(X4B(view,PAIM_HUD_LEAD_RETURN)-6u,slot16_call,6));
+    assert(!memcmp(X4B(view,PAIM_DOT_RENDER)-6u,dot_call,6) && !memcmp(X4B(view,PAIM_DOT_RENDER2)-6u,dot_call,6));
+    assert(!memcmp(X4B(view,PAIM_DOT_TARGET_RETURN)-3u,slot13_call,3) && !memcmp(X4B(view,PAIM_DOT_COLOUR_RETURN)-3u,slot13_call,3));
+    assert(!memcmp(X4B(view,PAIM_DOT_REACH_RETURN)-3u,slot11_call,3));
     /* X4's player controller says yes in slot 16 (what the dots and the HUD's lead get from ours) */
-    memcpy(&entry,view+PFIRE_PLAYER_VTABLE+PAIM_PLAYER_SLOT,8);assert(entry==base+PAIM_YES || entry==(uint64_t)(uintptr_t)view+PAIM_YES);
-    memcpy(&entry,view+PFIRE_MINDLESS_VTABLE+0x90u,8);   /* slot 18: slot 17's answer */
-    assert(entry==base+PAIM_TARGET_VIA || entry==(uint64_t)(uintptr_t)view+PAIM_TARGET_VIA);
+    memcpy(&entry,X4B(view,PFIRE_PLAYER_VTABLE)+PAIM_PLAYER_SLOT,8);assert(entry==base+x4_rva(PAIM_YES) || entry==(uint64_t)(uintptr_t)X4B(view,PAIM_YES));
+    memcpy(&entry,X4B(view,PFIRE_MINDLESS_VTABLE)+0x90u,8);   /* slot 18: slot 17's answer */
+    assert(entry==base+x4_rva(PAIM_TARGET_VIA) || entry==(uint64_t)(uintptr_t)X4B(view,PAIM_TARGET_VIA));
     static const unsigned char via_call[6]={0xff,0x90,0x90,0x00,0x00,0x00},lock_call[6]={0xff,0x90,0x10,0x01,0x00,0x00};
-    assert(!memcmp(view+PAIM_TURN_RETURN-6u,via_call,6));   /* 8141ef: call [rax+0x90], returning to 8141f5 */
-    assert(!memcmp(view+0xb02552u,lock_call,6));            /* GetAimAssistState: call [rax+0x110] */
-    float threshold=0.0f;memcpy(&threshold,view+0x2cbe5d4u,4);assert(threshold==1.0f);   /* 7e89ee: the clamp at 1 */
-    memcpy(&threshold,view+0x2cbf01cu,4);assert(threshold==-1.0f);                        /* 7e8a02: ...and at -1 */
-    memcpy(&threshold,view+0x22f1330u,4);assert(threshold==PAIM_EPSILON);                 /* 7e8953: the epsilon */
+    assert(!memcmp(X4B(view,PAIM_TURN_RETURN)-6u,via_call,6));   /* 8141ef: call [rax+0x90], returning to 8141f5 */
+    assert(!memcmp(X4B(view,0xb02552u),lock_call,6));            /* GetAimAssistState: call [rax+0x110] */
+    float threshold=0.0f;memcpy(&threshold,X4B(view,0x2cbe5d4u),4);assert(threshold==1.0f);   /* 7e89ee: the clamp at 1 */
+    memcpy(&threshold,X4B(view,0x2cbf01cu),4);assert(threshold==-1.0f);                        /* 7e8a02: ...and at -1 */
+    memcpy(&threshold,X4B(view,0x22f1330u),4);assert(threshold==PAIM_EPSILON);                 /* 7e8953: the epsilon */
     UnmapViewOfFile(view);CloseHandle(mapping);CloseHandle(file);
     puts("pilot aim: pinned image (Mindless aim, manual aim predicate, player aim, cone and lock helpers, vtable slots 11/13/15/16/17/18/21/34, "
          "U::Weapon's dot predicate, the gimbal turn's slot 18 call, the HUD's slot 34 call, the dots' and the HUD lead's calls) PASS");

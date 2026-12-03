@@ -181,7 +181,7 @@ static void test_gravidar_posts_native_image(const char *path) {
     assert(hash_ok(X4P(GPOST_FIND),184,"3209f7be0616de6d0ecc20ce3cfd82fd16d0524c09635d86995210598b0a5f36"));
     /* ActiveGravidarUnit slots 3/4/5: +0x5c == 0, +0xc4 != 0, range float +0xc0 (the entry's +0xbc.., +0xac). */
     uint64_t base=nt.OptionalHeader.ImageBase,slots[6];memcpy(slots,X4P(0x2c67610),48);
-    assert(slots[3]-base==0x10abae0 && slots[4]-base==0x10abaf0 && slots[5]-base==0x10abb00);
+    assert(x4_rva900(slots[3]-base)==0x10abae0 && x4_rva900(slots[4]-base)==0x10abaf0 && x4_rva900(slots[5]-base)==0x10abb00);
     assert(!memcmp(X4P(0x10abae0),"\x8b\x41\x5c",3) && !memcmp(X4P(0x10abaf0),"\x8b\x81\xc4\x00\x00\x00",6) &&
            !memcmp(X4P(0x10abb00),"\xf3\x0f\x10\x81\xc0\x00\x00\x00",8));
     /* The entry builder (object, sector, position +0x70, size/range/factor/visibility +0xa8.., flags) and the pair check. */

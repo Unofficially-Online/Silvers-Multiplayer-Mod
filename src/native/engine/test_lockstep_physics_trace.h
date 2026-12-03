@@ -248,7 +248,7 @@ static void test_physics_trace(void) {
     assert(!ptrace_arm(PTRACE_ROW_TICKS_MAX+1));stats.issued=1;assert(!ptrace_arm(30));stats.issued=0;
     boot_phase=2;assert(!ptrace_arm(30));boot_phase=0;ui_thread=GetCurrentThreadId()+1;assert(!ptrace_arm(30));ui_thread=GetCurrentThreadId();
     /* Call site and vtable slots: swap, ownership, restore (the plain image's original bytes). */
-    unsigned char call[5]={0xe8};int32_t rel=(int32_t)(PTRACE_UPDATE-(PTRACE_CALL+5));memcpy(call+1,&rel,4);memcpy(X4P(PTRACE_CALL),call,5);
+    unsigned char call[5]={0xe8};int32_t rel=X4D(PTRACE_UPDATE,PTRACE_CALL+5);memcpy(call+1,&rel,4);memcpy(X4P(PTRACE_CALL),call,5);
     for(unsigned i=0;i<PTRACE_SLOTS;i++) *(void**)(X4P(ptrace_slots[i]))=X4P(ptrace_targets[i]);
     if(!ptrace_stub) ptrace_stub=ptrace_alloc_near(PTRACE_CALL,PTRACE_STUB_SIZE);
     assert(ptrace_stub && ptrace_write_stub() && ptrace_stub_owned() && ptrace_call_state()==0);

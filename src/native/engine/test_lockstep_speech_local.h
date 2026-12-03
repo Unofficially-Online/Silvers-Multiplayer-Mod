@@ -244,32 +244,32 @@ static void test_speech_pick_native_image(const char *path) {
     fclose(file);
     assert(spl_pick_pins(at));
     /* the set's first node and its end are the picker's own two operands */
-    int32_t rel=0;memcpy(&rel,at+SPL_PICK+3,4);assert((uint32_t)(X4REL(SPL_PICK+7u,rel))==SPL_PICK_BEGIN);
-    memcpy(&rel,at+SPL_PICK+10,4);assert((uint32_t)(X4REL(SPL_PICK+14u,rel))==SPL_PICK_END);
-    at[SPL_PICK+0x30]^=0x10;assert(!spl_pick_pins(at));at[SPL_PICK+0x30]^=0x10;
-    at[SPL_PICK+1]^=0x01;assert(!spl_pick_pins(at));at[SPL_PICK+1]^=0x01;assert(spl_pick_pins(at));
+    int32_t rel=0;memcpy(&rel,X4B(at,SPL_PICK)+3,4);assert((uint32_t)(X4REL(SPL_PICK+7u,rel))==SPL_PICK_BEGIN);
+    memcpy(&rel,X4B(at,SPL_PICK)+10,4);assert((uint32_t)(X4REL(SPL_PICK+14u,rel))==SPL_PICK_END);
+    X4B(at,SPL_PICK)[0x30]^=0x10;assert(!spl_pick_pins(at));X4B(at,SPL_PICK)[0x30]^=0x10;
+    X4B(at,SPL_PICK)[1]^=0x01;assert(!spl_pick_pins(at));X4B(at,SPL_PICK)[1]^=0x01;assert(spl_pick_pins(at));
     assert(((SPL_PICK+4u)&~15u)==(SPL_PICK&~15u));   /* the patched five bytes lie in one 16-byte block */
     /* The request's cut (spl_cut): the walk, its successor block with the call, 0x562ba0 pinned; the call's target; the
      * acceptance spl_cut_accepts restates, read from the walk's own bytes; ours at the site still passes, a change refuses. */
     assert(spl_cut_pins(at) && ((SPL_CUT_SITE+4u)&~15u)==(SPL_CUT_SITE&~15u));   /* one 16-byte block for the CAS */
-    int32_t cut_rel=0;memcpy(&cut_rel,at+SPL_CUT_SITE+1,4);assert(at[SPL_CUT_SITE]==0xe8 && SPL_CUT_SITE+5u+(uint32_t)cut_rel==SPL_CUT);
-    assert(!memcmp(at+0x56220a,"\xba\xff\xff\xff\x7f\x49\x8b\xc9",8));                 /* mov edx,0x7fffffff; mov rcx,r9 */
-    assert(!memcmp(at+0x5620a1,"\x4d\x8b\x48\x20\x4d\x3b\xcd",7));                     /* r9 = node+0x20; the requester (r13) left out */
-    assert(!memcmp(at+0x5620aa,"\x41\x38\x79\x5e",4) && !memcmp(at+0x5620b0,"\x41\x39\x79\x10",4));   /* +0x5e clear, a state */
-    assert(!memcmp(at+0x5620b6,"\x49\x8b\x49\x40",4) && !memcmp(at+0x5620bd,"\x49\x2b\x49\x38",4) && !memcmp(at+0x5620d2,"\x41\x8b\x41\x50",4));
-    {unsigned char saved[5];memcpy(saved,at+SPL_CUT_SITE,5);at[SPL_CUT_SITE+1]^=0x55;assert(spl_cut_pins(at));memcpy(at+SPL_CUT_SITE,saved,5);}
-    at[SPL_CUT_WALK+0x10]^=0x01;assert(!spl_cut_pins(at));at[SPL_CUT_WALK+0x10]^=0x01;
-    at[SPL_CUT_NEXT+2]^=0x01;assert(!spl_cut_pins(at));at[SPL_CUT_NEXT+2]^=0x01;
-    at[SPL_CUT+0x20]^=0x01;assert(!spl_cut_pins(at));at[SPL_CUT+0x20]^=0x01;assert(spl_cut_pins(at));
+    int32_t cut_rel=0;memcpy(&cut_rel,X4B(at,SPL_CUT_SITE)+1,4);assert(X4B(at,SPL_CUT_SITE)[0]==0xe8 && X4REL(SPL_CUT_SITE+5u,cut_rel)==SPL_CUT);
+    assert(!memcmp(X4B(at,0x56220a),"\xba\xff\xff\xff\x7f\x49\x8b\xc9",8));                 /* mov edx,0x7fffffff; mov rcx,r9 */
+    assert(!memcmp(X4B(at,0x5620a1),"\x4d\x8b\x48\x20\x4d\x3b\xcd",7));                     /* r9 = node+0x20; the requester (r13) left out */
+    assert(!memcmp(X4B(at,0x5620aa),"\x41\x38\x79\x5e",4) && !memcmp(X4B(at,0x5620b0),"\x41\x39\x79\x10",4));   /* +0x5e clear, a state */
+    assert(!memcmp(X4B(at,0x5620b6),"\x49\x8b\x49\x40",4) && !memcmp(X4B(at,0x5620bd),"\x49\x2b\x49\x38",4) && !memcmp(X4B(at,0x5620d2),"\x41\x8b\x41\x50",4));
+    {unsigned char saved[5];memcpy(saved,X4B(at,SPL_CUT_SITE),5);X4B(at,SPL_CUT_SITE)[1]^=0x55;assert(spl_cut_pins(at));memcpy(X4B(at,SPL_CUT_SITE),saved,5);}
+    X4B(at,SPL_CUT_WALK)[0x10]^=0x01;assert(!spl_cut_pins(at));X4B(at,SPL_CUT_WALK)[0x10]^=0x01;
+    X4B(at,SPL_CUT_NEXT)[2]^=0x01;assert(!spl_cut_pins(at));X4B(at,SPL_CUT_NEXT)[2]^=0x01;
+    X4B(at,SPL_CUT)[0x20]^=0x01;assert(!spl_cut_pins(at));X4B(at,SPL_CUT)[0x20]^=0x01;assert(spl_cut_pins(at));
     /* The first walk (#88): pinned; the site is X4's state-7 test in one 16-byte block; X4's compare and jl after it, the jl
      * to the refusal path that also takes the higher-priority case of a request to an NPC; the step after the site's je. */
-    assert(spl_first_pins(at) && ((SPL_FIRST_SITE+4u)&~15u)==(SPL_FIRST_SITE&~15u) && !memcmp(at+SPL_FIRST_SITE,spl_first_head,5));
-    assert(at[SPL_FIRST_SITE+5]==(unsigned char)(SPL_FIRST_NEXT-(SPL_FIRST_SITE+6u)));                 /* je 0x562040 */
-    assert(!memcmp(at+0x56202e,"\x45\x3b\x59\x58",4) && at[SPL_FIRST_COMPARE]==0x0f && at[SPL_FIRST_COMPARE+1]==0x8c);
-    {int32_t jl=0;memcpy(&jl,at+SPL_FIRST_COMPARE+2,4);assert(SPL_FIRST_COMPARE+6u+(uint32_t)jl==0x561e87u);}
-    assert(!memcmp(at+SPL_FIRST_NEXT,"\x48\x8b\x41\x10",4));                                           /* mov rax,[rcx+0x10] */
-    assert(!memcmp(at+0x561ff0,"\x4c\x8b\x49\x20",4) && !memcmp(at+0x561ff4,"\x45\x8b\x51\x10",4));   /* r9 the line, r10d its state */
-    at[SPL_FIRST_WALK+0x40]^=0x01;assert(!spl_first_pins(at));at[SPL_FIRST_WALK+0x40]^=0x01;assert(spl_first_pins(at));
+    assert(spl_first_pins(at) && ((SPL_FIRST_SITE+4u)&~15u)==(SPL_FIRST_SITE&~15u) && !memcmp(X4B(at,SPL_FIRST_SITE),spl_first_head,5));
+    assert(X4B(at,SPL_FIRST_SITE)[5]==(unsigned char)(SPL_FIRST_NEXT-(SPL_FIRST_SITE+6u)));                 /* je 0x562040 */
+    assert(!memcmp(X4B(at,0x56202e),"\x45\x3b\x59\x58",4) && X4B(at,SPL_FIRST_COMPARE)[0]==0x0f && X4B(at,SPL_FIRST_COMPARE)[1]==0x8c);
+    {int32_t jl=0;memcpy(&jl,X4B(at,SPL_FIRST_COMPARE)+2,4);assert(X4REL(SPL_FIRST_COMPARE+6u,jl)==0x561e87u);}
+    assert(!memcmp(X4B(at,SPL_FIRST_NEXT),"\x48\x8b\x41\x10",4));                                           /* mov rax,[rcx+0x10] */
+    assert(!memcmp(X4B(at,0x561ff0),"\x4c\x8b\x49\x20",4) && !memcmp(X4B(at,0x561ff4),"\x45\x8b\x51\x10",4));   /* r9 the line, r10d its state */
+    X4B(at,SPL_FIRST_WALK)[0x40]^=0x01;assert(!spl_first_pins(at));X4B(at,SPL_FIRST_WALK)[0x40]^=0x01;assert(spl_first_pins(at));
     VirtualFree(at,0,MEM_RELEASE);
     printf("speech pick native image: the subtitle picker and its two set operands pinned; tests PASS\n");
 }

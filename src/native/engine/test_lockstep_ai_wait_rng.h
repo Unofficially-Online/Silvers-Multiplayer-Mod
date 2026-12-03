@@ -61,6 +61,7 @@ static void test_aw_build(void) {
  * Wait Reattach body that re-evaluates the duration from the saved start. */
 static void test_aw_native_image(void) {
     if(!test_wq_image_path) return;
+    const unsigned wq_was=test_wq_build_enter();
     FILE *file=fopen(test_wq_image_path,"rb");assert(file && !fseek(file,0,SEEK_END));long size=ftell(file);
     assert(size>0 && size<512*1024*1024 && !fseek(file,0,SEEK_SET));unsigned char *bytes=malloc((size_t)size);
     assert(bytes && fread(bytes,1,(size_t)size,file)==(size_t)size);fclose(file);
@@ -80,6 +81,7 @@ static void test_aw_native_image(void) {
     test_ww_copy_rva(bytes,(size_t)size,WORLD_WAIT_VTABLE,vtable,sizeof(vtable));
     assert(vtable[1]==0x140000000ULL+x4_rva(0x1062a50) && vtable[5]==0x140000000ULL+x4_rva(WORLD_WAIT_ENTRY));
     free(bytes);puts("AI Wait load-time call site and Reattach duration path in the X4 image PASS");
+    x4_build=wq_was;
 }
 static void test_ai_wait(void) {
     test_aw_native_image();

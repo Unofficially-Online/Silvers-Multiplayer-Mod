@@ -270,9 +270,9 @@ static void test_warp_rng_native_image(const char *path) {
     fclose(file);
     uint64_t base=nt.OptionalHeader.ImageBase;
     /* The file holds preferred-base pointers: slot 2 of the vtable whose locator names U::WarpEvent. */
-    assert(*(uint64_t*)(X4P(WR_ENTRY))==base+WR_DISPATCH && WR_ENTRY-0x2baa8c0u==2u*8u);
-    uint64_t locator=*(uint64_t*)(X4P(0x2baa8c0u)-8u)-base;uint32_t type=*(uint32_t*)(X4P(locator)+12);
-    assert(!strcmp((const char*)X4P(type)+16,".?AVWarpEvent@U@@"));
+    assert(*(uint64_t*)(X4P(WR_ENTRY))==base+x4_rva(WR_DISPATCH) && WR_ENTRY-0x2baa8c0u==2u*8u);
+    uint64_t locator=*(uint64_t*)(X4P(0x2baa8c0u)-8u)-base;uint32_t type=*(uint32_t*)(image+locator+12);
+    assert(!strcmp((const char*)(image+type)+16,".?AVWarpEvent@U@@"));
     *(void**)(X4P(WR_ENTRY))=X4P(WR_DISPATCH);assert(wr_pins());
     /* Dispatch: target space ID +0x18, record +0x28, then the listener's slot 23 (+0xb8) by call rbp. */
     assert(!memcmp(X4P(0x9aa2c9),"\x4c\x8b\x69\x20\x48\x8b\x51\x18",8) && !memcmp(X4P(0x9aa2d8),"\x48\x8b\xa8\xb8\x00\x00\x00",7) &&

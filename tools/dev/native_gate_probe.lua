@@ -4370,6 +4370,7 @@ function pilot_view.arm_ui_replay(slot,window)
   -- the test console's file of this client (native_gate_ui_replay_console: a path with %d for the slot), and what its chunk gets
   console=type(cfg.native_gate_ui_replay_console)=='string' and function() local chunk=loadfile(string.format(cfg.native_gate_ui_replay_console,slot));if chunk then return chunk() end end or nil,console_tools=tools,
   mpp=cfg.native_gate_missions_per_player==true,   -- slots 2+ capture the events and missions families, applied in their own scope
+  course_menus=cfg.native_gate_tempzone_local==true and gate.tempzone_local_course and true or nil,   -- Plot course to a place (K.course_menus)
   conv_slots=cfg.native_gate_conversation_slots==true,   -- a conversation belongs to the slot that started it (lockstep_conversation_owner.h)
   -- Generic mission offers for slots 2+ (lockstep_mission_owners.h 'offers'): first 15 s into the window, then every 3
   -- minutes, the slots 3 s apart. native_gate_missions_per_player_offers = false leaves the offers to slot 1's sector.
@@ -9148,6 +9149,7 @@ local function frame()
   if cfg.native_gate_script_rng then drain_script_rng();log('SCRIPT_RNG_STOP '..tostring(gate.script_rng_status())) end
   if cfg.native_gate_md_timed_rng then log('MD_TIMED_RNG_STOP '..tostring(gate.md_timed_rng_status())) end
   if cfg.native_gate_guidance_local then log('GUIDANCE_LOCAL_STOP '..tostring(gate.guidance_local_status())) end
+  if cfg.native_gate_tempzone_local and gate.tempzone_local_status then log('TEMPZONE_LOCAL_STOP '..tostring(gate.tempzone_local_status())) end
   if cfg.native_gate_ui_guard and gate.ui_guard_status then log('UI_GUARD_STOP '..tostring(gate.ui_guard_status())) end
   if cfg.native_gate_boot_hold then log('BOOT_HOLD_STOP '..tostring(gate.boot_hold_status())) end
   if cfg.native_gate_md_resume_rng then drain_md_resume();log('MD_RESUME_RNG_STOP '..tostring(gate.md_resume_rng_status())) end
@@ -9275,6 +9277,15 @@ local function frame()
     type(mask)=='number' and mask%4>=2 and cfg.native_gate_md_timed_rng==true and gate.guidance_local and gate.guidance_local_status and
     gate.guidance_local()==1,'guidance local refused '..tostring(gate.guidance_local_status and gate.guidance_local_status()))
    log('GUIDANCE_LOCAL_ARMED '..tostring(gate.guidance_local_status()))
+  end
+  -- A temporary zone is the simulation's (lockstep_tempzone_local.h): no zone is made and no zone's use stamped for this
+  -- client's own display (the menus' GetZoneAt for a course to a place, the map's route preview and route display, a
+  -- client's own course route, the build plot placement); GetZoneAt answers the sector itself there, and the course goes
+  -- on the sector with the offset. Needs the local lists; before the load. A session default.
+  if cfg.native_gate_tempzone_local then
+   assert(cfg.native_gate_tempzone_local==true and cfg.native_gate_runtime_ids_local==true and gate.tempzone_local and
+    gate.tempzone_local_status and gate.tempzone_local(1)==1,'tempzone local refused '..tostring(gate.tempzone_local_status and gate.tempzone_local_status()))
+   log('TEMPZONE_LOCAL_ARMED '..tostring(gate.tempzone_local_status()))
   end
   -- Hot join: the package is verified and the import mapping armed before the join save loads.
   if join_joiner then
@@ -9413,6 +9424,7 @@ local function frame()
    ticklog.status('RUNTIME_IDS_UI_ELEMENTS',tick,gate.runtime_ids_ui_elements_status,'runtime ids ui elements status unavailable')
   end
   if cfg.native_gate_guidance_local then ticklog.status('GUIDANCE_LOCAL',tick,gate.guidance_local_status,'guidance local status unavailable') end
+  if cfg.native_gate_tempzone_local then ticklog.status('TEMPZONE_LOCAL',tick,gate.tempzone_local_status,'tempzone local status unavailable') end
   if tick==1 then log('RUNTIME_IDS_MAP '..assert(gate.runtime_ids_map_row(),'runtime ids map unavailable')) end
   local every=cfg.native_gate_runtime_ids_caller_stride
   if (every and tick%every==0 or not every and ticklog.slow_due(tick)) or (tick==1 and cfg.native_gate_runtime_ids_callers) then

@@ -58,8 +58,10 @@ static void test_world_unknown_identity(void) {
     f->image=VirtualAlloc(NULL,0x6fa9000,MEM_RESERVE|MEM_COMMIT,PAGE_READWRITE);assert(f->image);
     if(test_wq_image_path) {
         FILE *file=fopen(test_wq_image_path,"rb");assert(file&&!fseek(file,0,SEEK_END));long length=ftell(file);assert(length>0&&!fseek(file,0,SEEK_SET));
-        unsigned char *raw=malloc((size_t)length);assert(raw&&fread(raw,1,(size_t)length,file)==(size_t)length&&!fclose(file));assert(hash_ok(raw,(ULONG)length,EXE_SHA));
-        test_ww_copy_rva(raw,(size_t)length,0x34e4e0,f->image+0x60000,36);free(raw);f->stub_loaded=1;
+        unsigned char *raw=malloc((size_t)length);assert(raw&&fread(raw,1,(size_t)length,file)==(size_t)length&&!fclose(file));
+        {const unsigned wq_was=test_wq_build_enter();assert(hash_ok(raw,(ULONG)length,EXE_SHA));x4_build=wq_was;}
+        const unsigned wq_was=test_wq_build_enter();test_ww_copy_rva(raw,(size_t)length,0x34e4e0,f->image+0x60000,36);x4_build=wq_was;
+        free(raw);f->stub_loaded=1;
     }
     wui_result r;test_wui_init(f);test_wui_capture(f,&r);
     assert(!r.error&&!r.stopped&&r.before.script.d[3]==7&&r.before.script.d[5]==1&&r.before.script.d[6]==WUI_END_SAVED);

@@ -792,9 +792,9 @@ static unsigned test_uirep_chain(unsigned char *mapped,unsigned resume,const uin
         RtlVirtualUnwind(UNW_FLAG_NHANDLER,module,probe.Rip,fn,&probe,&handler,&frame,NULL);
         uint64_t *slot=(uint64_t*)(uintptr_t)(probe.Rsp-8);
         assert(slot>=test_uirep_stack && slot<test_uirep_stack+0x4000-0x200);
-        *slot=(uint64_t)(uintptr_t)(mapped+returns[i]);
+        *slot=(uint64_t)(uintptr_t)(X4B(mapped,returns[i]));
         probe=c;RtlVirtualUnwind(UNW_FLAG_NHANDLER,module,probe.Rip,fn,&probe,&handler,&frame,NULL);
-        assert(probe.Rip==(DWORD64)(uintptr_t)(mapped+returns[i]));
+        assert(probe.Rip==(DWORD64)(uintptr_t)(X4B(mapped,returns[i])));
         c=probe;
     }
     return uirep_route_unwind(&start,mapped,frames,capacity);

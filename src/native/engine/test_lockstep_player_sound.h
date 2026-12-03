@@ -582,7 +582,7 @@ static void test_player_sound_present(unsigned char *region,unsigned char *p1,un
 }
 
 /* ---- the real image ---- */
-static uint32_t tpsnd_call_target(const unsigned char *at,uint32_t rva) {int32_t rel;memcpy(&rel,at+rva+1,4);return X4REL(rva+5u,rel);}
+static uint32_t tpsnd_call_target(const unsigned char *at,uint32_t rva) {int32_t rel;memcpy(&rel,X4B(at,rva)+1,4);return X4REL(rva+5u,rel);}
 static void test_player_sound_native_image(const char *path) {
     unsigned char *prior=image;
     image=test_pmath_map(path);
@@ -682,11 +682,12 @@ static void test_player_sound_native_image(const char *path) {
     /* A station is no ship: U::Station (its RTTI) has X4's empty function (ret 0) as its camera handlers, and 1143 slots
      * in, behind its vtable, lies 0x34fe40 (mov rcx,[rcx+0x30]; call 0x7ad890: the live fault of 26 Nov, stop 223). */
     {   const uint32_t station=0x2b764d8u;unsigned char *col=NULL;void *entered=NULL,*left=NULL,*behind=NULL;
-        memcpy(&col,X4P(station)-8,8);uint32_t td=0;memcpy(&td,col+12,4);assert(!strcmp((const char*)X4P(td)+16,".?AVStation@U@@"));
+        memcpy(&col,X4P(station)-8,8);uint32_t td=0;memcpy(&td,col+12,4);assert(!strcmp((const char*)image+td+16,".?AVStation@U@@"));
         for(unsigned i=0;i<SS_VTABLES;i++) assert(ss_vtables[i]!=station);
         memcpy(&entered,X4P(station)+366u*8u,8);memcpy(&left,X4P(station)+367u*8u,8);memcpy(&behind,X4P(station)+PSCTX_START_SLOT,8);
         assert(entered==(void*)(X4P(0x963b0u)) && left==entered && !memcmp(X4P(0x963b0),"\xc2\x00\x00",3));
-        assert(behind==(void*)(X4P(0x34fe40u)) && !memcmp(X4P(0x34fe44),"\x48\x8b\x49\x30\xe8",5) && tpsnd_call_target(image,0x34fe48)==0x7ad890u);}
+        {   const unsigned char *next=NULL;memcpy(&next,X4P(station)+1131u*8u,8);assert(*(const uint32_t*)next==1u);}   /* its 1131 slots end at the next table's locator */
+        assert(x4_build || (behind==(void*)(X4P(0x34fe40u)) && !memcmp(X4P(0x34fe44),"\x48\x8b\x49\x30\xe8",5) && tpsnd_call_target(image,0x34fe48)==0x7ad890u));}   /* 9.00's neighbour */
     X4P(PSCTX_LEFT+5)[0]^=0x01;assert(!psctx_pins());X4P(PSCTX_LEFT+5)[0]^=0x01;
     image=prior;
     printf("pinned native image player sound verified (the sound update and its listener, the placement's anchor, the sound start, the autopilot posts, the animated shot)\n");

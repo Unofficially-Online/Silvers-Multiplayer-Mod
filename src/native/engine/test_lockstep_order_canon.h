@@ -155,7 +155,7 @@ static void test_order_canon_native_image(const char *path) {
     assert(oc_pins());
     /* The comparator's dispatch: types 0x47 and 0x50 reach the unsigned compare; its epilogue reads al only. */
     for(int type=OC_TYPE_WARE;type;type=type==OC_TYPE_WARE?OC_TYPE_MACRO:0) {
-        unsigned char k=X4P(0xccab14+type)[0];assert(*(uint32_t*)(X4P(0xccaad8)+4u*k)==OC_LESS_SITE);
+        unsigned char k=X4P(0xccab14+type)[0];assert(x4_rva900(*(uint32_t*)(X4P(0xccaad8)+4u*k))==OC_LESS_SITE);
     }
     assert(!memcmp(X4P(OC_LESS_BACK),"\x48\x8b\x5c\x24\x60\x48\x8b\x74\x24\x68\x48\x83\xc4\x50\x5f\xc3",16));
     /* A ware script value becomes the ware (FindTradeOffer collects type 0x47 as wares), a macro value comes from the macro database. */

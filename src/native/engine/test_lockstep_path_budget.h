@@ -72,7 +72,7 @@ static void test_path_budget_native_image(const char *path) {
         memcpy(&d,X4P(0xeaee67)+2,4);memcpy(X4P(0xeaee67)+6+d,&enter,8);
         memcpy(&d,X4P(0xeaee9e)+2,4);memcpy(X4P(0xeaee9e)+6+d,&leave,8);
     }
-    *(volatile LONG*)(X4P(0xeaecf2)+0x2eca41e)=5; /* the pass gate is open, no waiter to wake */
+    *(volatile LONG*)(X4P(0xeaecf2)+*(int32_t*)(X4P(0xeaecf2)-4))=5; /* the pass gate (the instruction's own target) is open, no waiter to wake */
     static unsigned char manager[0x400];memset(manager,0,sizeof(manager));
     InitializeCriticalSection((CRITICAL_SECTION*)(manager+0x1d0));
     *(float*)(manager+0x1f8)=0.25f;*(double*)(manager+0x200)=7.5;

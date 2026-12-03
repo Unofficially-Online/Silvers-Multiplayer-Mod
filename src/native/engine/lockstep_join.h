@@ -2364,8 +2364,9 @@ static char join_pins_why[24]="-";
 static unsigned join_patched;                /* hooks of ours the last live check found */
 static char join_patched_text[80]="-";
 static const WCHAR *join_exe_override;       /* tests: the executable file to read instead of this process's */
-/* rva..rva+size of the executable file, through its own section table. */
-static int join_pristine_native(unsigned rva,unsigned size,unsigned char *out) {
+/* rva..rva+size of the executable file, through its own section table (rva a 9.00 RVA: read at the running build's). */
+static int join_pristine_native(unsigned rva900,unsigned size,unsigned char *out) {
+    const unsigned rva=(unsigned)x4_rva(rva900);
     WCHAR path[32768];const WCHAR *name=join_exe_override;
     if(!name) {DWORD n=GetModuleFileNameW(NULL,path,32768);if(!n || n>=32768) return 0;name=path;}
     HANDLE f=CreateFileW(name,GENERIC_READ,FILE_SHARE_READ,NULL,OPEN_EXISTING,FILE_ATTRIBUTE_NORMAL,NULL);
@@ -2410,7 +2411,7 @@ static int join_pins_pristine(void) {
         const join_pin *pin=&join_pin_table[i];char hex[65];
         if(!join_pristine[i] && !(join_pristine[i]=malloc(pin->size))) {snprintf(join_pins_why,sizeof(join_pins_why),"memory");join_pins_state=-1;return 0;}
         if(!join_pristine_read(pin->rva,pin->size,join_pristine[i])) {snprintf(join_pins_why,sizeof(join_pins_why),"file");join_pins_state=-1;return 0;}
-        if(!digest_hex(join_pristine[i],pin->size,hex) || strcmp(hex,pin->sha)) {
+        if(!digest_hex(join_pristine[i],pin->size,hex) || strcmp(hex,x4_pin_sha(x4_rva(pin->rva),pin->size,pin->sha))) {
             snprintf(join_pins_why,sizeof(join_pins_why),"%x",pin->rva);join_pins_state=-1;return 0;
         }
     }
@@ -2460,9 +2461,10 @@ static int join_pins_check(char *why,size_t capacity) {
         const join_pin *pin=&join_pin_table[i];
         for(unsigned off=0;off<pin->size;) {
             unsigned at=pin->rva+off,start=0,end=0;
-            if(X4P(at)[0]==join_pristine[i][off]) {++off;continue;}
+            const unsigned char now=X4P(pin->rva)[off];   /* the range as read from the file: from the pin's own start */
+            if(now==join_pristine[i][off]) {++off;continue;}
             /* Unchanged since the arming (a patch of ours installed before it, file pins checked): kept, counted. */
-            if(join_armed_bytes[i] && X4P(at)[0]==join_armed_bytes[i][off]) {++join_armed_kept;++off;continue;}
+            if(join_armed_bytes[i] && now==join_armed_bytes[i][off]) {++join_armed_kept;++off;continue;}
             if(!(join_hook_at(at,&start,&end) || join_data_patch_at(at,&start,&end)) || end<=at) {snprintf(why,capacity,"patch:%x",at);return 0;}
             int n=snprintf(text+used,sizeof(text)-used,"%s%x",found?",":"",start);
             if(n>0 && used+(size_t)n<sizeof(text)) used+=(size_t)n;

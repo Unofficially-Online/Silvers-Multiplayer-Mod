@@ -45,12 +45,12 @@ static void test_view_events(void) {
 static unsigned char *test_pmath_map(const char *path);   /* test_lockstep_portable_math.h */
 static void test_view_events_native_image(const char *path) {
     unsigned char *const m=test_pmath_map(path);
-    assert(hash_ok(m+VEV_POST,VEV_POST_SIZE,VEV_POST_SHA));
+    assert(hash_ok(X4B(m,VEV_POST),VEV_POST_SIZE,VEV_POST_SHA));
     for(unsigned i=0;i<VEV_KINDS;i++) {
         int32_t rel;uintptr_t slot0;
-        assert(hash_ok(m+vev_sites[i].site-VEV_PIN_BEFORE,VEV_PIN_SIZE,vev_sites[i].sha));
-        assert(m[vev_sites[i].site]==0xe8);memcpy(&rel,m+vev_sites[i].site+1,4);assert(X4REL(vev_sites[i].site+5u,rel)==VEV_POST);
-        memcpy(&slot0,m+vev_sites[i].vtable,8);assert(slot0==(uintptr_t)(m+VEV_DTOR));
+        assert(hash_ok(X4B(m,vev_sites[i].site)-VEV_PIN_BEFORE,VEV_PIN_SIZE,vev_sites[i].sha));
+        assert(X4B(m,vev_sites[i].site)[0]==0xe8);memcpy(&rel,X4B(m,vev_sites[i].site)+1,4);assert(X4REL(vev_sites[i].site+5u,rel)==VEV_POST);
+        memcpy(&slot0,X4B(m,vev_sites[i].vtable),8);assert(slot0==(uintptr_t)(X4B(m,VEV_DTOR)));
     }
     VirtualFree(m,0,MEM_RELEASE);
     puts("view events native image: PostEvent, the four sites' windows and calls, the four vtables' destructor PASS");

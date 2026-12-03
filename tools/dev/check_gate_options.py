@@ -98,6 +98,7 @@ PROBE_OPTIONS = {
     'native_gate_zone_pending': (('true',), (), None),
     'native_gate_anim_listeners': (('true', 'scopes'), (), None),
     'native_gate_undock_screen': (('true',), (), None),
+    'native_gate_tempzone_local': (('true',), ('native_gate_runtime_ids_local',), None),
     'native_gate_pilot_chair': (('true',), (), None),
     'native_gate_pilot_helm': (('true',), (), None),
     'native_gate_pfslot_seed': (('true',), (), None),

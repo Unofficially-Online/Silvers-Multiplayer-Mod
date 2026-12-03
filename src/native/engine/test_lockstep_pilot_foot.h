@@ -672,10 +672,10 @@ static void test_pilot_foot_image(const char *path) {
      assert(at==UIRH_ORIGINAL && X4REL(UIRH_JUMP+7u,rel)==0xab1c40u && hash_ok(X4P(UIRH_PIN),UIRH_PIN_SIZE,UIRH_PIN_SHA));
      memcpy(&rel,X4P(0x9fe75cu),4);assert(X4P(0x9fe75a)[0]==0x80 && X4P(0x9fe75b)[0]==0x3d && X4REL(0x9fe761u,rel)==UIRH_FLAG);}
     /* RIP-relative targets read in the code the pins hold. */
-    #define TPF_RIP(at,len) ((unsigned)((at)+(len)+*(int32_t*)(mapped+(at)+(len)-4)))
+    #define TPF_RIP(at,len) ((unsigned)X4REL((at)+(len),*(int32_t*)(X4B(mapped,(at)+(len)-4))))
     assert(X4B(mapped,0x9ed389)[0]==0x48 && X4B(mapped,0x9ed38a)[0]==0x8d && TPF_RIP(0x9ed389,7)==PFOOT_CONTEXT_RVA);          /* lea rax,d7d6c0: the vector push */
     assert(X4B(mapped,0x9ed395)[0]==0x48 && TPF_RIP(0x9ed395,7)==0x6cf1560u && X4B(mapped,0x9ed3a0)[0]==0x48 && X4B(mapped,0x9ed3a3)[0]==0x10);   /* the input object's +0x10 */
-    assert(mapped[0x9ed2e4-0x0f]==0x4c && TPF_RIP(0x9ed2d5,7)==PFOOT_STATE_HANDLER && *(uint32_t*)(X4B(mapped,0x9ed2dc)+1)==0x23u);   /* FP_WALK -> d7d3b0 */
+    assert(X4B(mapped,0x9ed2e4-0x0f)[0]==0x4c && TPF_RIP(0x9ed2d5,7)==PFOOT_STATE_HANDLER && *(uint32_t*)(X4B(mapped,0x9ed2dc)+1)==0x23u);   /* FP_WALK -> d7d3b0 */
     assert(TPF_RIP(0x9ed339,7)==PFOOT_RANGE_HANDLER && *(uint32_t*)(X4B(mapped,0x9ed340)+1)==0xfu);   /* FP_WALK range -> d7d5c0 */
     assert(X4B(mapped,0xd7d6c4)[0]==0x83 && X4B(mapped,0xd7d6c5)[0]==0xf9 && X4B(mapped,0xd7d6c6)[0]==0x0d);          /* cmp ecx,0xd */
     assert(TPF_RIP(0xd7d6e4,6)==PFOOT_ACTIVE);                                                   /* mov [0x38f4e7d],dl */
@@ -684,7 +684,7 @@ static void test_pilot_foot_image(const char *path) {
     /* The double-tap clock (report 14): case 0x1a (jump table d7d540/d7d574) is d7d48f; a press calls e9f90 (d7d4aa), which
      * reads the real time 0x6b60e40 between EnterCriticalSection and LeaveCriticalSection of 0x6b60e10; the old press time
      * plus 0.4 (0x2cbe7c0) against the new one sets 0x38f4e79. */
-    assert(*(uint32_t*)(X4B(mapped,0xd7d540)+4*X4B(mapped,0xd7d574)[0])==0xd7d48fu && X4B(mapped,0xd7d4aa)[0]==0xe8 &&
+    assert(x4_rva900(*(uint32_t*)(X4B(mapped,0xd7d540)+4*X4B(mapped,0xd7d574)[0]))==0xd7d48fu && X4B(mapped,0xd7d4aa)[0]==0xe8 &&
            (unsigned)(X4REL(0xd7d4af,*(int32_t*)(X4B(mapped,0xd7d4ab))))==0xe9f90u);
     assert(TPF_RIP(0xd7d4af,8)==PFOOT_TAP_TIME && TPF_RIP(0xd7d4c3,8)==0x2cbe7c0u && *(double*)(X4B(mapped,0x2cbe7c0))==0.4 && TPF_RIP(0xd7d4da,6)==0x38f4e79u);
     assert(TPF_RIP(0xe9f99,7)==PFOOT_TIME_LOCK && TPF_RIP(0xe9fa6,8)==PFOOT_REAL_TIME && TPF_RIP(0xe9fae,7)==PFOOT_TIME_LOCK &&
@@ -700,8 +700,8 @@ static void test_pilot_foot_image(const char *path) {
     /* K1: d81d20 requests FIRST_PERSON (0xd) for the FPC requester (5) and marks 0x38f4e7c; d81ce0 clears it; d9cc30
      * withdraws SPACE (8) for the PlayerController requester (6, lea r8d,[rdx-2]); d7c530 (every FPC) pushes d7d6c0. */
     assert(*(uint32_t*)(X4B(mapped,0xd81d59)+4)==PFOOT_CONTEXT && *(uint32_t*)(X4B(mapped,0xd81d61)+5)==5u);
-    assert(X4B(mapped,0xd81e5a)[0]==0xc6 && mapped[0xd81e5a+6]==1 && (unsigned)(0xd81e5a+7+*(int32_t*)(X4B(mapped,0xd81e5a)+2))==PFOOT_FP_REQUESTED);
-    assert(X4B(mapped,0xd81d11)[0]==0xc6 && mapped[0xd81d11+6]==0 && (unsigned)(0xd81d11+7+*(int32_t*)(X4B(mapped,0xd81d11)+2))==PFOOT_FP_REQUESTED);
+    assert(X4B(mapped,0xd81e5a)[0]==0xc6 && X4B(mapped,0xd81e5a)[6]==1 && (unsigned)X4REL(0xd81e5a+7,*(int32_t*)(X4B(mapped,0xd81e5a)+2))==PFOOT_FP_REQUESTED);
+    assert(X4B(mapped,0xd81d11)[0]==0xc6 && X4B(mapped,0xd81d11)[6]==0 && (unsigned)X4REL(0xd81d11+7,*(int32_t*)(X4B(mapped,0xd81d11)+2))==PFOOT_FP_REQUESTED);
     assert(X4B(mapped,0xd9cc6a)[0]==0xba && *(uint32_t*)(X4B(mapped,0xd9cc6b))==8u && X4B(mapped,0xd9cc7d)[0]==0x44 && X4B(mapped,0xd9cc7e)[0]==0x8d && X4B(mapped,0xd9cc7f)[0]==0x42 && X4B(mapped,0xd9cc80)[0]==0xfe);
     assert(X4B(mapped,0xd7c7ed)[0]==0x48 && X4B(mapped,0xd7c7ee)[0]==0x8d && TPF_RIP(0xd7c7ed,7)==PFOOT_CONTEXT_RVA);
     /* Bodies (lockstep_pilot_foot_body.h): 3d8420 pinned, 716670's lea/call pair, the filter object's vtable. */
@@ -714,8 +714,8 @@ static void test_pilot_foot_image(const char *path) {
      * Player a camera only when +0x4e8 is NULL (703051/703058 -> 71a560 at 70308e), which sets Universe+0x3d0 (71a744) and,
      * through 97df60, +0x3c8 (97df82). ~PlayerController (d84730) drops a head controller only from the camera at +0x3d0
      * (d849e3 -> d89840, d89855): with P_k's camera there, slot 1's own camera kept one bound to its freed controller (df2). */
-    #define TPB_CALL(at) (mapped[at]==0xe8?(unsigned)((at)+5u+*(int32_t*)(mapped+(at)+1)):0u)
-    #define TPB_IS(at,...) (!memcmp(mapped+(at),(const unsigned char[]){__VA_ARGS__},sizeof((const unsigned char[]){__VA_ARGS__})))
+    #define TPB_CALL(at) (X4B(mapped,at)[0]==0xe8?(unsigned)X4REL((at)+5u,*(int32_t*)(X4B(mapped,at)+1)):0u)
+    #define TPB_IS(at,...) (!memcmp(X4B(mapped,at),(const unsigned char[]){__VA_ARGS__},sizeof((const unsigned char[]){__VA_ARGS__})))
     assert(TPB_IS(0x3d8489,0xba,0x15,0,0,0) && TPB_CALL(0x3d848e)==0x3d8240u && TPB_IS(0x3d8252,0x83,0xfa,0x15) &&
            TPB_IS(0x3d8324,0xff,0x90,0x80,0x13,0,0) && *(uint64_t*)(X4B(mapped,VPS_PLAYER_VTABLE)+0x1380)==0x140000000ull+x4_rva(0x702f40u));
     assert(TPB_CALL(0x70312a)==0x553660u && TPB_CALL(0x553785)==0x748790u && TPB_CALL(0x74896b)==0x3d7010u);
@@ -733,10 +733,10 @@ static void test_pilot_foot_image(const char *path) {
      * the control position none; 70eee0 (9fc670 first, d7c230, vfunc829 with replace 1); the first update at +0x80 and
      * its context ask d81d20 returning at once when 0x38f4e7c is set and 0x38f4e80 clear; the seat flag +0x2e0 from
      * d7d2e0, which compares the control position with 0x6d113d0; 717c30 asking 716d80 and the FPC (5a3da0). */
-    #define TPF_CALL(at) (mapped[at]==0xe8?(unsigned)((at)+5u+*(int32_t*)(mapped+(at)+1)):0u)
-    #define TPF_RIP8(at) ((unsigned)((at)+7u+*(int32_t*)(mapped+(at)+2)))
+    #define TPF_CALL(at) (X4B(mapped,at)[0]==0xe8?(unsigned)X4REL((at)+5u,*(int32_t*)(X4B(mapped,at)+1)):0u)
+    #define TPF_RIP8(at) ((unsigned)X4REL((at)+7u,*(int32_t*)(X4B(mapped,(at)+2))))
     pfslot_pins_checked=0;assert(pfslot_pins());pfslot_pins_checked=0;
-    assert(TPF_RIP(0x706cd6,7)==PFSLOT_CONVERSATION && X4B(mapped,0x706cdd)[0]==0x83 && *(uint32_t*)(X4B(mapped,0x706cdd)+2)==0x1a0 && mapped[0x706cdd+6]==1);
+    assert(TPF_RIP(0x706cd6,7)==PFSLOT_CONVERSATION && X4B(mapped,0x706cdd)[0]==0x83 && *(uint32_t*)(X4B(mapped,0x706cdd)+2)==0x1a0 && X4B(mapped,0x706cdd)[6]==1);
     assert(TPF_CALL(0x706ccd)==PFSLOT_MAY_STAND && TPF_CALL(0x706cee)==0x716e20u && X4B(mapped,0x706ce9)[0]==0xb2 && X4B(mapped,0x706cea)[0]==1);
     assert(TPF_CALL(0x7172e1)==PFSLOT_CONN_TYPE && TPF_CALL(0x717303)==PFSLOT_SHIP_CONN && TPF_CALL(0x717322)==PFSLOT_DOCK_CONN &&
            TPF_CALL(0x7173a3)==PFSLOT_PLACE && TPF_CALL(0x717391)==0x7176f0u);

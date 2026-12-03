@@ -86,6 +86,11 @@ Scenarios (the snapshot is the two-player one: both ships side by side in a sect
           player 1 (as X4's manager does on a sector change and every ten minutes) and for player 2 (the session's
           slot offers), then removes it and the offers are made again. A course is its client's own: the offers must
           read the same active mission on every client (manual 0.24.0 game of 1 Dec: desync at 5891), the census equal.
+  course_pos each player plots courses to places in space as a right-click on empty space does (the interact menu's
+          plotCourse: GetZoneAt, then SetGuidance) and flies each by Shift+A: open space far off the stations, a place
+          inside a station's zone, a place past a gate, and a point off a station (SetGuidance with an offset); player 2
+          first. The census every 300 ticks must stay equal (showcase take of 2 Dec: a course to a point off a station
+          parted four clients at tick 491).
   aim_target each player flies to three of the snapshot's Xenon fighters in turn, targets each, fires at it with a
           manual aim on it, a manual aim beside it and the aim assist alone, then targets the other player's ship and
           clears its target. The guns' aims are in the receipt (lockstep_pilot_aim.h): an aim that differs between the
@@ -3088,6 +3093,103 @@ class CourseOffers:
                   'client %d: the offers were made at %s: %s' % (k, ', '.join(str(t) for t, _ in CourseOffers.OFFERS), ran or 'never'))
 
 
+# ---- a course to a place in empty space ------------------------------------------------------------------------------
+class CoursePos:
+    """Each player plots courses to places in space, as a right-click on empty space of the map or the HUD does (the
+    interact menu's "Plot course": InteractMenu.plotCourse(sector, offset) asks GetZoneAt for the zone at the place,
+    which makes a temporary zone where there is none, and sets the guidance on that zone), and flies each by Shift+A:
+    a place far off the stations (no zone there), one near a station (inside the station's zone) and one in the sector
+    beyond a gate. Player 2 first, player 1 --second ticks later: whose course parted the clients shows on its own.
+    A course is its client's own (its display); the world, the census and the runtime IDs must stay equal."""
+    name = 'course_pos'
+    minutes = 12
+    marks = ('plotted_a', 'map_seen_a', 'after_a', 'map_seen_c', 'after_c', 'map_seen_n')
+    # (leg, where, x, y, z): the place's sector and its offset (lockstep tools op guidance_pos). Each player its own places.
+    #  a: open space 30 km above and 20 km beside the player's own ship (Argon Prime: no zone there in the snapshot)
+    #  b: 3 km off a station of the sector (inside its zone: X4's own zone, nothing made)
+    #  c: 30 km above the gate a gate of the sector leads to (another sector). The snapshot's player knows no sector but
+    #     Argon Prime, and X4's autopilot flies known paths only: it says "engaged" and at once "disengaged" (stock), so
+    #     leg c checks the plot and the census, not the flight. Not in the default legs.
+    #  e: deep open space 60-90 km off the player's own ship, far from every zone (GetZoneAt finds nothing: the sector)
+    #  n: 4-5 km off a station in the station's own frame, SetGuidance(station, offset) with no GetZoneAt (the showcase's
+    #     guidance_near of 2 Dec, which parted a 4-client take at tick 491)
+    LEGS = {1: (('a', 'own', 20000, 30000, 0), ('b', Trade.SELL, 3000, 0, 0), ('c', 'beyond:000000000000072d', 6000, 30000, 6000),
+                ('n', 'at:' + Trade.BUY, -4000, 0, 3000), ('e', 'own', -50000, -40000, 60000)),
+            2: (('a', 'own', -20000, 30000, 0), ('b', Trade.BUY, -3000, 0, 0), ('c', 'beyond:000000000000072d', -6000, 30000, -6000),
+                ('n', 'at:' + Trade.SELL, 4000, 0, 3000), ('e', 'own', 50000, -40000, -60000))}
+    FLY = {'a': 3000, 'b': 3000, 'c': 9000, 'n': 3000, 'e': 4000}   # ticks a leg's flight may take before the chain goes on
+    LIMIT = 16000
+    # census every 300 ticks (one record each, the last 16 kept: tools/dev/census_record_diff.py names a split's objects),
+    # the digest's parts every tick, created objects and the runtime IDs by caller (the per-object pages are off: --no-pages)
+    sets = ('native_gate_world_hash_stride=300', 'native_gate_world_hash_spread=false', 'native_gate_world_record=16',
+            'native_gate_created_rows=true', 'native_gate_runtime_ids_rows=true')
+
+    @staticmethod
+    def options(s):
+        s.add_argument('--second', type=int, default=2400, help="ticks after player 2's chain that player 1's starts")
+        s.add_argument('--legs', default='aebn', help='which legs each player flies, in this order (a, b, c, e, n)')
+        s.add_argument('--only', type=int, choices=PLAYERS, help='only this player plots and flies')
+        s.add_argument('--map-ticks', type=int, default=150, help='ticks the map stays open in each flight (0: never opened)')
+
+    @staticmethod
+    def chain(k, a):
+        steps = [('before', 'op', 'course_look')]
+        legs = {x[0]: x for x in CoursePos.LEGS[k]}
+        for leg, where, x, y, z in (legs[x] for x in a.legs if x in legs):
+            steps += [
+                ('plot_' + leg, 'op', 'guidance_pos', where, x, y, z),                     # Plot course to that place
+                ('plotted_' + leg, 'poll', '^guidance=[0-9]', 5, 300, 'course_look'),
+                ('autopilot_' + leg, 'op', 'ap_toggle'),                                  # Shift+A
+                ('flying_' + leg, 'poll', 'autopilot=true', 5, 300, 'course_look'),
+            ] + ([
+                # the map open for a while in flight: X4 draws the course's route there (the route display's own zones)
+                ('map_' + leg, 'op', 'menu_open', 'MapMenu'),
+                ('map_wait_' + leg, 'wait', a.map_ticks),
+                ('map_seen_' + leg, 'op', 'course_look'),
+                ('map_close_' + leg, 'op', 'menu_close', 'MapMenu'),
+            ] if a.map_ticks else []) + [
+                # X4's guidance ends by itself within a kilometre of the place (FlyToPosition's NearComponent)
+                ('arrived_' + leg, 'try', '^guidance=none', 30, CoursePos.FLY[leg], 'course_look'),
+                ('after_' + leg, 'op', 'course_look'),
+                ('stop_' + leg, 'op', 'ap_stop'),
+                ('rest_' + leg, 'wait', 60),
+            ]
+        return steps
+
+    @staticmethod
+    def watch(a):
+        return [('ship_look', 1), ('ship_look', 2)]
+
+    @staticmethod
+    def plan(a):
+        start = {2: 60, 1: 60 + a.second}
+        return [[(start[k], 'chain', CoursePos.LIMIT, CoursePos.chain(k, a))] if not a.only or a.only == k else [] for k in PLAYERS]
+
+    @staticmethod
+    def report(check, clients, a):
+        for k in PLAYERS:
+            if a.only and a.only != k:
+                continue
+            c = clients[k]
+            for leg, where, x, y, z in CoursePos.LEGS[k]:
+                if leg not in a.legs:
+                    continue
+                plot, plotted, flying, after = (last_answer(c, x + '_' + leg) for x in ('plot', 'plotted', 'flying', 'after'))
+                check('plotted', bool(plotted), 'player %d leg %s (%s %+d/%+d/%+d): %s; %s' % (
+                    k, leg, where, x, y, z, plot['text'] if plot else shown(c, 'plot_' + leg), plotted['text'] if plotted else shown(c, 'plotted_' + leg)))
+                check('flying', bool(flying), 'player %d leg %s: Shift+A flies the course: %s' % (k, leg, flying['text'] if flying else shown(c, 'flying_' + leg)))
+                arrived = last_answer(c, 'arrived_' + leg, 'guidance=none')
+                check.note('arrival', 'player %d leg %s: %s' % (k, leg, 'the course ended by itself at tick %d' % arrived['tick'] if arrived else
+                           'still on at the look (%s)' % (after['text'] if after else '?')))
+
+    @staticmethod
+    def logs_report(check, logs, a):
+        # what lockstep_tempzone_local.h did on each client (native_gate_tempzone_local): its last status row
+        for k, path in zip(PLAYERS, logs):
+            rows = [x for x in rig.read_lines(Path(path)) if 'NATIVE_GATE TEMPZONE_LOCAL ' in x or 'NATIVE_GATE TEMPZONE_LOCAL_STOP' in x]
+            check.note('tempzones', 'client %d: %s' % (k, rows[-1].split('TEMPZONE_LOCAL', 1)[1].strip()[:300] if rows else 'no status row (module off)'))
+
+
 # ---- targets and the aim assist ----------------------------------------------------------------------------------------
 class AimTarget:
     """Each player targets three Xenon fighters in turn and fires at each with a manual aim on it, beside it and the aim
@@ -4328,7 +4430,7 @@ class MapTravel:
             check('travel', bool(held(c, 'travel_off', 'activity=none ')), 'player %d: travel mode off by its key at the end' % k)
 
 
-SCENARIOS = {s.name: s for s in (Trade, Orders, Orders2, Crew, ShipBuy, Refit, RefitOrder, Repair, Wing, ShipSell, CrewMove, FleetTrade, Deploy, Rules, Systems, Settings, Storage, Exchange, Hostile, TradeLoop, Claim, Mining, WingSet, Routines, DockPair, MapOpen, Guidance, CourseOffers, AimTarget, Interact, Reps, ItemTrader, Hack, Rooms, Accelerator, Modes, OtherShipMenus, Highway, NearTurn, NearCap, MapTravel, Explore, Provoke)}
+SCENARIOS = {s.name: s for s in (Trade, Orders, Orders2, Crew, ShipBuy, Refit, RefitOrder, Repair, Wing, ShipSell, CrewMove, FleetTrade, Deploy, Rules, Systems, Settings, Storage, Exchange, Hostile, TradeLoop, Claim, Mining, WingSet, Routines, DockPair, MapOpen, Guidance, CourseOffers, CoursePos, AimTarget, Interact, Reps, ItemTrader, Hack, Rooms, Accelerator, Modes, OtherShipMenus, Highway, NearTurn, NearCap, MapTravel, Explore, Provoke)}
 
 
 def ai_docks(plan):
@@ -4476,7 +4578,7 @@ def run(scenario, args):
     before = set((ROOT / '.local/runs').glob('2*')) if (ROOT / '.local/runs').exists() else set()
     command = [sys.executable, str(ROOT / 'tools/x4ls.py'), 'play', '--clients', '2', '--overlay', str(overlay), '--snapshot', str(args.snapshot),
                '--size', args.size, '--never-focus']
-    for name in ('display', 'tile_skip', 'lanes'):
+    for name in ('display', 'tile_skip', 'lanes', 'game'):
         if getattr(args, name) is not None:
             command += ['--' + name.replace('_', '-'), str(getattr(args, name))]
     host_log = open(work / 'host.log', 'w', encoding='utf-8')
@@ -4572,6 +4674,7 @@ def main(argv=None):
                 one.add_argument('--size', default='1280x720')
                 one.add_argument('--first-profile', type=int, help='X4LS_FIRST_PROFILE: beside another session, use other profiles')
                 one.add_argument('--lanes', help='where this run keeps its client views (beside another session: a folder of its own)')
+                one.add_argument('--game', help="the X4 installation the views link (x4ls play --game; default: Steam's)")
                 one.add_argument('--display', type=int)
                 one.add_argument('--tile-skip', type=int)
                 one.add_argument('--set', action='append', default=[], metavar='native_gate_KEY=LUA_VALUE')

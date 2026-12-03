@@ -250,7 +250,7 @@ static void test_ui_trade_native_image(const char *path) {
     unsigned dir=test_uiguard_export_dir(path);assert(dir);
     for(unsigned i=0;i<UITRADE_HOOKS;i++) {
         const uiguard_entry *e=uitrade_entry[i];
-        assert(e && e->kind==UIGUARD_FFI && test_uiguard_export(image,dir,e->name)==e->rva && (e->covered&UIREP_FAMILY_TRADE) && e->group==UIGUARD_G_TRADE);
+        assert(e && e->kind==UIGUARD_FFI && test_uiguard_export(image,dir,e->name)==x4_rva(e->rva) && (e->covered&UIREP_FAMILY_TRADE) && e->group==UIGUARD_G_TRADE);
     }
     for(unsigned i=0;i<UITRADE_LUA_NAMES;i++) {const uiguard_entry *e=uitrade_lookup(uitrade_lua_names[i],UIGUARD_LUA);assert(e && (e->covered&UIREP_FAMILY_TRADE) && !test_uiguard_export(image,dir,e->name));}
     /* What the family does not take stays the guard's alone. */

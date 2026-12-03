@@ -110,10 +110,10 @@ static void test_conversation_owner(void) {
 static void test_conversation_owner_native_image(const char *path) {
     unsigned char *mapped=test_pmath_map(path);
     assert(cvo_pins(mapped,(uintptr_t)mapped));
-    {unsigned char copy[8];memcpy(copy,mapped+cvo_events[0].vtable+16,8);mapped[cvo_events[0].vtable+16]^=1;assert(!cvo_pins(mapped,(uintptr_t)mapped));
-     memcpy(mapped+cvo_events[0].vtable+16,copy,8);}
+    {unsigned char copy[8];memcpy(copy,X4B(mapped,cvo_events[0].vtable)+16,8);X4B(mapped,cvo_events[0].vtable)[16]^=1;assert(!cvo_pins(mapped,(uintptr_t)mapped));
+     memcpy(X4B(mapped,cvo_events[0].vtable)+16,copy,8);}
     assert(cvo_pins(mapped,(uintptr_t)mapped));
     assert(cvo_screen_pins(mapped,(uintptr_t)mapped));   /* the conversation branch's menu call, the holder, the dialog listener's slot */
-    {unsigned char keep=mapped[CVO_MENU_CALL+2];mapped[CVO_MENU_CALL+2]^=1;assert(!cvo_screen_pins(mapped,(uintptr_t)mapped));mapped[CVO_MENU_CALL+2]=keep;}
+    {unsigned char keep=X4B(mapped,CVO_MENU_CALL)[2];X4B(mapped,CVO_MENU_CALL)[2]^=1;assert(!cvo_screen_pins(mapped,(uintptr_t)mapped));X4B(mapped,CVO_MENU_CALL)[2]=keep;}
     printf("pinned native image conversation owner verified (the four conversation events' vtables: type and dispatch; the owner's screen: the dialog listener's slot, the menu call)\n");
 }

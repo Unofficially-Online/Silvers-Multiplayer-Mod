@@ -63,7 +63,7 @@ static void test_undock_screen_native_image(const char *path) {
     fclose(file);
     assert(udscr_pins(at));
     static const uint32_t touched[4]={UDSCR_UNDOCK_PIN+7u,UDSCR_UNDOCKED_PIN+0x30u,UDSCR_UNDOCKED_NAME+6u,UDSCR_RAISE+2u};
-    for(unsigned i=0;i<4;i++) {at[touched[i]]^=0x20;assert(!udscr_pins(at));at[touched[i]]^=0x20;}
+    for(unsigned i=0;i<4;i++) {X4B(at,touched[i])[0]^=0x20;assert(!udscr_pins(at));X4B(at,touched[i])[0]^=0x20;}
     assert(udscr_pins(at));
     VirtualFree(at,0,MEM_RELEASE);
     printf("undock screen native image: the raise, both sites and both names pinned; tests PASS\n");

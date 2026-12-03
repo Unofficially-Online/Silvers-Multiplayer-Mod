@@ -602,7 +602,7 @@ class SessionTests(unittest.TestCase):
                                 'UI_REPLAY_SCRIPT tick=42 op=target_none ok=true result=nil scope=1',
                                 'UI_REPLAY_SCRIPT tick=43 op=target_slot ok=true result=false scope=0',
                                 'UI_REPLAY_SCRIPT tick=50 op=target_slot ok=true result=false scope=0'])
-        self.assertEqual(dict(g.X4LAN_UI_REPLAY_CORE.SCOPED), {'interact_on': True, 'interact_rows': True, 'interact_click': True, 'company_look': True, 'fleet_look': True, 'build_look': True, 'account': True, 'ap_toggle': True, 'seat_take': True, 'hud_weapons': True, 'target_slot': True, 'target_obj': True, 'target_none': True, 'target_home': True, 'dock_home': True, 'suit_home': True, 'suit_to': True, 'dock_named': True, 'guidance_slot': True, 'guidance_end': True, 'guidance_set': True, 'guidance_look': True, 'inv_read': True, 'inv_drop': True,
+        self.assertEqual(dict(g.X4LAN_UI_REPLAY_CORE.SCOPED), {'interact_on': True, 'interact_rows': True, 'interact_click': True, 'company_look': True, 'fleet_look': True, 'build_look': True, 'account': True, 'ap_toggle': True, 'seat_take': True, 'hud_weapons': True, 'target_slot': True, 'target_obj': True, 'target_none': True, 'target_home': True, 'dock_home': True, 'suit_home': True, 'suit_to': True, 'dock_named': True, 'guidance_slot': True, 'guidance_end': True, 'guidance_set': True, 'guidance_look': True, 'guidance_pos': True, 'course_look': True, 'inv_read': True, 'inv_drop': True,
                                                                   'foot_where': True, 'transport_list': True, 'transport_to': True, 'transport_named': True, 'inv_research_seen': True, 'inv_research_hqs': True,
                                                                   # the shops' and the control panels' clicks (reps, itemtrader, hack)
                                                                   'trader_pick': True, 'trader_look': True, 'itemtrader_buy': True, 'inv_total': True,
@@ -1869,6 +1869,76 @@ class OtherShipMenuTests(unittest.TestCase):
             self.assertIsNotNone(body, name)
             self.assertRegex(body.group(1), r'GetComponentData\([^)]*"isplayerowned"', name)
         self.assertNotIn('local GetComponentData', mapt)
+
+
+COURSE_MENUS = r"""
+  SEQ=0;LAST=0;ACTIVE=nil;ENDED=0
+  cgate={tempzone_local_course=function() return SEQ,LAST end}
+  cenv={ConvertIDTo64Bit=function(c) return c end,GetActiveGuidanceMissionComponent=function() return ACTIVE end}
+  -- the stock plotCourse of both menus, as menu_interactmenu.lua / menu_map.lua have it: Remove course when the course is
+  -- the object clicked, else GetZoneAt for a place in a sector (the module's answer: the sector, its count moved) and
+  -- SetGuidance on what it answered
+  local function plot(object,offset)
+    if cenv.GetActiveGuidanceMissionComponent()==object then ACTIVE=nil;ENDED=ENDED+1;return end
+    if offset and SECTORS[object] then if not ZONED then SEQ=SEQ+1;LAST=object end end
+    ACTIVE=offset and SECTORS[object] and ZONED or object
+  end
+  SECTORS={[729]=true,[900]=true};ZONED=nil
+  IMC={name='InteractMenu',plotCourse=plot};MMC={name='MapMenu',plotCourse=plot}
+  CM=X4LAN_UI_REPLAY_CORE.course_menus{env=cenv,menus=function() return {IMC,MMC} end,gate=cgate,log=log}
+"""
+
+
+class CourseMenuTests(unittest.TestCase):
+    """A course to a place in space in the stock menus (K.course_menus, native_gate_tempzone_local): a course the menus'
+    plotCourse put on the sector through the module's GetZoneAt answer is never the clicked sector to them (X4 keeps such
+    a course on its temporary zone), so a second Plot course in that sector moves it. Mocked menus and gate: the wrapping
+    and the answers, not the game (the scenario course_pos runs it live)."""
+
+    def arm(self):
+        lua, g = client()
+        lua.execute(COURSE_MENUS)
+        lua.execute('CM.wrap()')
+        return lua, g
+
+    def test_a_second_place_in_the_same_sector_moves_the_course(self):
+        lua, g = self.arm()
+        self.assertEqual((g.CM.wrapped.InteractMenu, g.CM.wrapped.MapMenu), (True, True))
+        lua.execute('IMC.plotCourse(729,{x=1})')                       # a place in sector 729: the course on the sector
+        self.assertEqual((g.ACTIVE, g.SEQ, g.CM.mark, g.CM.marks), (729, 1, 729, 1))
+        self.assertIsNone(lua.eval('cenv.GetActiveGuidanceMissionComponent()'))   # the menus: not the sector itself
+        self.assertEqual(lua.eval('CM.stock()'), 729)                    # X4's own answer, for the core's looks
+        lua.execute('MMC.plotCourse(729,{x=2})')                       # again in that sector, from the map: moved, not removed
+        self.assertEqual((g.ACTIVE, g.ENDED, g.SEQ, g.CM.mark), (729, 0, 2, 729))
+        self.assertTrue(any('COURSE_MENUS_WRAPPED menu=MapMenu' in row for row in values(g.logs)))
+
+    def test_other_courses_are_x4s_answer(self):
+        lua, g = self.arm()
+        lua.execute('IMC.plotCourse(729,{x=1})')
+        lua.execute('IMC.plotCourse(5001,nil)')                        # a station: the mark goes, the course is X4's
+        self.assertEqual((g.ACTIVE, g.CM.mark), (5001, None))
+        self.assertEqual(lua.eval('cenv.GetActiveGuidanceMissionComponent()'), 5001)
+        lua.execute('IMC.plotCourse(5001,nil)')                        # the same station again: Remove course, as in X4
+        self.assertEqual((g.ACTIVE, g.ENDED), (None, 1))
+        lua.execute('IMC.plotCourse(729,{x=1});IMC.plotCourse(729,nil)')   # the sector itself after a place in it: a course to
+        self.assertEqual((g.ACTIVE, g.CM.mark), (729, None))               # the sector, which is the sector to the menus
+        self.assertEqual(lua.eval('cenv.GetActiveGuidanceMissionComponent()'), 729)
+        lua.execute('IMC.plotCourse(729,nil)')
+        self.assertEqual((g.ACTIVE, g.ENDED), (None, 2))
+        lua.execute('ZONED=4444;IMC.plotCourse(900,{x=3})')              # a place inside a zone: X4's zone, nothing marked
+        self.assertEqual((g.ACTIVE, g.SEQ, g.CM.mark), (4444, 2, None))
+        lua.execute('ZONED=nil;IMC.plotCourse(900,{x=3});ACTIVE=nil')      # the course over: the mark goes at the next answer
+        self.assertIsNone(lua.eval('cenv.GetActiveGuidanceMissionComponent()'))
+        self.assertIsNone(g.CM.mark)
+        self.assertEqual(g.CM.hidden, 2)   # the place courses asked about: once before the station, once before the sector
+
+    def test_an_error_of_the_stock_function_goes_through(self):
+        lua, g = self.arm()
+        lua.execute("IMC2={name='InteractMenu',plotCourse=function() error('boom') end}")
+        lua.execute("CM2=X4LAN_UI_REPLAY_CORE.course_menus{env={ConvertIDTo64Bit=function(c) return c end},menus=function() return {IMC2} end,gate=cgate};CM2.wrap()")
+        lua.execute("ok,err=pcall(IMC2.plotCourse,729,{x=1})")
+        self.assertEqual(g.ok, False)
+        self.assertIn('boom', g.err)
 
 
 class OptionTests(unittest.TestCase):

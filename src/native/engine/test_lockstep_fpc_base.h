@@ -51,20 +51,20 @@ static void test_fpc_base(void) {
  * is rip-relative to VPL_UNIVERSE), its three callers, and the seat function. */
 static void test_fpc_base_native_image(const char *path) {
     unsigned char *const m=test_pmath_map(path);
-    assert(hash_ok(m+FPCB_FN,FPCB_SIZE,FPCB_SHA) && !memcmp(m+FPCB_FN,fpcb_head,sizeof(fpcb_head)));
+    assert(hash_ok(X4B(m,FPCB_FN),FPCB_SIZE,FPCB_SHA) && !memcmp(X4B(m,FPCB_FN),fpcb_head,sizeof(fpcb_head)));
     {static const unsigned char load[3]={0x48,0x8b,0x05};int32_t rel;
-     assert(!memcmp(m+FPCB_FN+4,load,3));memcpy(&rel,m+FPCB_FN+7,4);assert(X4REL(FPCB_RESUME,rel)==VPL_UNIVERSE && FPCB_FN+11u==FPCB_RESUME);}
+     assert(!memcmp(X4B(m,FPCB_FN)+4,load,3));memcpy(&rel,X4B(m,FPCB_FN)+7,4);assert(X4REL(FPCB_RESUME,rel)==VPL_UNIVERSE && FPCB_FN+11u==FPCB_RESUME);}
     static const uint32_t sites[3]={0x9fa1dbu,0xd7ceafu,0xd813beu};
-    for(unsigned i=0;i<3;i++) {int32_t rel;assert(m[sites[i]]==0xe8);memcpy(&rel,m+sites[i]+1,4);assert(X4REL(sites[i]+5u,rel)==FPCB_FN);}
-    assert(hash_ok(m+FPCB_SEAT,FPCB_SEAT_SIZE,FPCB_SEAT_SHA));
+    for(unsigned i=0;i<3;i++) {int32_t rel;assert(X4B(m,sites[i])[0]==0xe8);memcpy(&rel,X4B(m,sites[i])+1,4);assert(X4REL(sites[i]+5u,rel)==FPCB_FN);}
+    assert(hash_ok(X4B(m,FPCB_SEAT),FPCB_SEAT_SIZE,FPCB_SEAT_SHA));
     /* With the hook in, the other modules' pins of 0xd83220 (foot slots, walk and seat cameras) still see X4's bytes. */
     {   unsigned char *const base=pnat_base;const int installed=fpcb_installed;unsigned char head[5];
         static const unsigned char jump[5]={0xe9,0x11,0x22,0x33,0x44};
-        memcpy(head,m+FPCB_FN,5);memcpy(m+FPCB_FN,jump,5);pnat_base=m;fpcb_installed=1;
-        assert(!hash_ok(m+FPCB_FN,FPCB_SIZE,FPCB_SHA) && fpcb_pin_hash(m,FPCB_FN,FPCB_SIZE,FPCB_SHA));
+        memcpy(head,X4B(m,FPCB_FN),5);memcpy(X4B(m,FPCB_FN),jump,5);pnat_base=m;fpcb_installed=1;
+        assert(!hash_ok(X4B(m,FPCB_FN),FPCB_SIZE,FPCB_SHA) && fpcb_pin_hash(m,FPCB_FN,FPCB_SIZE,FPCB_SHA));
         assert(fpcb_pin_hash(m,FPCB_SEAT,FPCB_SEAT_SIZE,FPCB_SEAT_SHA) && !fpcb_pin_hash(m,FPCB_FN,FPCB_SIZE,FPCB_SEAT_SHA));
         fpcb_installed=0;assert(!fpcb_pin_hash(m,FPCB_FN,FPCB_SIZE,FPCB_SHA));
-        memcpy(m+FPCB_FN,head,5);pnat_base=base;fpcb_installed=installed;
+        memcpy(X4B(m,FPCB_FN),head,5);pnat_base=base;fpcb_installed=installed;
     }
     VirtualFree(m,0,MEM_RELEASE);
     puts("fpc base native image: the copy's pin and its two first instructions, its three callers, the seat function's pin, the other pins of the copy through the hook PASS");

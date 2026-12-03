@@ -190,16 +190,16 @@ static void test_pilot_aim_present_native_image(const char *path) {
     const unsigned char *view=MapViewOfFile(mapping,FILE_MAP_READ,0,0,0);
     assert(view);
     for(unsigned i=0;i<sizeof(paimp_pins_list)/sizeof(*paimp_pins_list);i++)
-        assert(hash_ok(view+paimp_pins_list[i].rva,paimp_pins_list[i].size,paimp_pins_list[i].sha));
+        assert(hash_ok(X4B(view,paimp_pins_list[i].rva),paimp_pins_list[i].size,paimp_pins_list[i].sha));
     const IMAGE_DOS_HEADER *dos=(const void*)view;const IMAGE_NT_HEADERS64 *nt=(const void*)(view+dos->e_lfanew);
     const uint64_t base=nt->OptionalHeader.ImageBase;uint64_t entry=0;int32_t offset=0,rel=0;
-    memcpy(&entry,view+PAIMP_VALUE_VTABLE+PAIMP_VALUE_SLOT,8);
-    assert(entry==base+PAIMP_VALUE_THUNK || entry==(uint64_t)(uintptr_t)view+PAIMP_VALUE_THUNK);
-    memcpy(&offset,view+PAIMP_VBT_OFFSET,4);assert(offset==(int32_t)PAIMP_VALUE_AT);
-    assert(view[0x81d7aau]==0xe8);memcpy(&rel,view+0x81d7abu,4);assert(X4REL(0x81d7afu,rel)==PAIMP_MUZZLE);   /* 81d700: the dot's muzzle frame */
-    assert(view[0x4de5c5u]==0xe8);memcpy(&rel,view+0x4de5c6u,4);assert(X4REL(0x4de5cau,rel)==PAIMP_LEAD);     /* the HUD's lead (4de590) */
+    memcpy(&entry,X4B(view,PAIMP_VALUE_VTABLE)+PAIMP_VALUE_SLOT,8);
+    assert(entry==base+x4_rva(PAIMP_VALUE_THUNK) || entry==(uint64_t)(uintptr_t)X4B(view,PAIMP_VALUE_THUNK));
+    memcpy(&offset,X4B(view,PAIMP_VBT_OFFSET),4);assert(offset==(int32_t)PAIMP_VALUE_AT);
+    assert(X4B(view,0x81d7aau)[0]==0xe8);memcpy(&rel,X4B(view,0x81d7abu),4);assert(X4REL(0x81d7afu,rel)==PAIMP_MUZZLE);   /* 81d700: the dot's muzzle frame */
+    assert(X4B(view,0x4de5c5u)[0]==0xe8);memcpy(&rel,X4B(view,0x4de5c6u),4);assert(X4REL(0x4de5cau,rel)==PAIMP_LEAD);     /* the HUD's lead (4de590) */
     static const unsigned char state_call[6]={0xff,0x90,0x10,0x01,0x00,0x00};
-    assert(!memcmp(view+PAIMP_STATE_RETURN-6u,state_call,6));
+    assert(!memcmp(X4B(view,PAIMP_STATE_RETURN)-6u,state_call,6));
     UnmapViewOfFile(view);CloseHandle(mapping);CloseHandle(file);
     puts("pilot aim present: pinned image (the value slot and its thunk, the bone transform, the weapon frame, the muzzle frame, the HUD's "
          "lead and the icon's slot 34 call) PASS");

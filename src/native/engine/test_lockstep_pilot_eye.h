@@ -314,9 +314,9 @@ static void test_pilot_eye_image(const char *path) {
     assert(test_pnat_file_bytes(f,sections,count,PEYE_FPC_POSE,PEYE_FPC_POSE_SIZE,bytes) && hash_ok(bytes,PEYE_FPC_POSE_SIZE,"b1214c17c25e0ce8060da52b5d4a69159dfd89d74975f6bffd3092ec5f77ae8c"));
     /* A static filter object's class, from its vtable's column object. */
     #define TEST_PEYE_CLASS(vt_va,name) do { uint64_t col_va=0;unsigned td=0;char text[64]; \
-        assert(test_pnat_file_bytes(f,sections,count,(unsigned)((vt_va)-0x140000000ULL)-8,8,bytes));memcpy(&col_va,bytes,8); \
-        assert(test_pnat_file_bytes(f,sections,count,(unsigned)(col_va-0x140000000ULL)+12,4,bytes));memcpy(&td,bytes,4); \
-        assert(test_pnat_file_bytes(f,sections,count,td+16,sizeof(text),(unsigned char*)text));text[sizeof(text)-1]=0; \
+        assert(test_pnat_file_raw(f,sections,count,(unsigned)((vt_va)-0x140000000ULL)-8,8,bytes));memcpy(&col_va,bytes,8); \
+        assert(test_pnat_file_raw(f,sections,count,(unsigned)(col_va-0x140000000ULL)+12,4,bytes));memcpy(&td,bytes,4); \
+        assert(test_pnat_file_raw(f,sections,count,td+16,sizeof(text),(unsigned char*)text));text[sizeof(text)-1]=0; \
         assert(!strcmp(text,name)); } while(0)
     /* 0x75d150: lea rdx,[the IsUIAnchor filter]; ecx = the control position; 0x884260 joins its group's filter. */
     {   int32_t rel;uint64_t vt;assert(test_pnat_file_bytes(f,sections,count,0x75d150,7,bytes) && bytes[0]==0x48 && bytes[1]==0x8d && bytes[2]==0x15);

@@ -535,8 +535,8 @@ static void test_pilot_teleport_image(const char *path) {
     unsigned char *const mapped=test_pmath_map(path),*const saved=image;
     image=mapped;ptele_pins_checked=0;
     assert(ptele_pins());
-    #define TPT_CALL(at) ((unsigned)((at)+5u+*(const int32_t*)(mapped+(at)+1)))
-    #define TPT_RIP(at,len) ((unsigned)((at)+(len)+*(const int32_t*)(mapped+(at)+(len)-4)))
+    #define TPT_CALL(at) ((unsigned)X4REL((at)+5u,*(const int32_t*)(X4B(mapped,at)+1)))
+    #define TPT_RIP(at,len) ((unsigned)X4REL((at)+(len),*(const int32_t*)(X4B(mapped,(at)+(len)-4))))
     /* The decision: rbx is zero from 0x711952 (xor ebx,ebx); the room and the offset are rbx, the fourth argument r8b 0. */
     assert(X4B(mapped,0x711952)[0]==0x33 && X4B(mapped,0x711953)[0]==0xdb);
     assert(!memcmp(X4B(mapped,0x7136b9),"\x48\x89\x5c\x24\x40\x48\x89\x5c\x24\x38",10) && !memcmp(X4B(mapped,0x7136d6),"\x45\x33\xc0",3));

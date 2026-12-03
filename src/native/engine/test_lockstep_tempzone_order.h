@@ -616,7 +616,7 @@ static void test_tempzone_order_native_image(const char *path) {
     const unsigned refs[][2]={{0xe91054,TZ_FLAG},{0xe91063,TZ_LOCK},{0xe911c6,TZ_ZONE},{0xe911d7,TZ_FLAG},{0xe8905f,TZ_FLAG},{0xe890ec,TZ_ZONE},
         {0xeae860,TZ_FLAG},{0xeae878,TZ_ZONE},{0x69ed7c,TZ_VIEW},{0x785bc1,TZ_VIEW}};
     for(unsigned i=0;i<sizeof(refs)/sizeof(*refs);i++) {
-        unsigned at=refs[i][0],length=X4P(at)[0]==0x48?7:6;assert(at+length+*(int32_t*)(X4P(at)+length-4)==refs[i][1]);
+        unsigned at=refs[i][0],length=X4P(at)[0]==0x48?7:6;assert(X4REL(at+length,*(int32_t*)(X4P(at)+length-4))==refs[i][1]);
     }
     assert(X4P(0xeae884)[0]==0xe8 && X4REL(0xeae889,*(int32_t*)(X4P(0xeae885)))==TZ_ACTIVE);
     /* The lookup and the creator: create=1 calls 0x7877d0, which posts deferred with the TLS game time (TLS+0x300). */

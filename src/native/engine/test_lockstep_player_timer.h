@@ -103,9 +103,9 @@ static void test_player_timer_native_image(const char *path) {
     fclose(file);
     uint64_t base=nt.OptionalHeader.ImageBase;
     /* The file holds preferred-base pointers: slot 674 of the vtable whose locator names U::Player. */
-    assert(*(uint64_t*)(X4P(PT_ENTRY))==base+PT_MOVE && PT_ENTRY-0x2b329a8u==674u*8u);
-    uint64_t locator=*(uint64_t*)(X4P(0x2b329a8u)-8u)-base;uint32_t type=*(uint32_t*)(X4P(locator)+12);
-    assert(!strcmp((const char*)X4P(type)+16,".?AVPlayer@U@@"));
+    assert(*(uint64_t*)(X4P(PT_ENTRY))==base+x4_rva(PT_MOVE) && PT_ENTRY-0x2b329a8u==674u*8u);
+    uint64_t locator=*(uint64_t*)(X4P(0x2b329a8u)-8u)-base;uint32_t type=*(uint32_t*)(image+locator+12);
+    assert(!strcmp((const char*)(image+type)+16,".?AVPlayer@U@@"));
     /* Positional::Move calls it as [vtable+0x1510] with the child alone. */
     assert(!memcmp(X4P(0x748650),"\xff\x90\x10\x15\x00\x00",6));
     *(void**)(X4P(PT_ENTRY))=X4P(PT_MOVE);assert(pt_pins());

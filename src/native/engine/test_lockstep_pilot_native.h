@@ -279,6 +279,13 @@ static void test_pilot_native_controls(void) {
     pnat_base=saved_image_base;pnat_fn=saved_fns;VirtualFree(region,0,MEM_RELEASE);
     printf("pilot native controls routers/trampoline/patches/dispatch/handlers/space/cursor/requests/schedule/restore tests PASS\n");
 }
+/* By the running build's own RVA (one read from the image: a locator, a type descriptor). */
+static int test_pnat_file_raw(FILE *f,const IMAGE_SECTION_HEADER *sections,unsigned count,unsigned rva,unsigned size,unsigned char *out) {
+    for(unsigned j=0;j<count;j++)
+        if(rva>=sections[j].VirtualAddress && rva+size<=sections[j].VirtualAddress+sections[j].SizeOfRawData)
+            return !fseek(f,(long)(sections[j].PointerToRawData+rva-sections[j].VirtualAddress),SEEK_SET) && fread(out,1,size,f)==size;
+    return 0;
+}
 static int test_pnat_file_bytes(FILE *f,const IMAGE_SECTION_HEADER *sections,unsigned count,unsigned rva,unsigned size,unsigned char *out) {
     for(unsigned j=0;j<count;j++)
         if(x4_rva(rva)>=sections[j].VirtualAddress && x4_rva(rva)+size<=sections[j].VirtualAddress+sections[j].SizeOfRawData)
