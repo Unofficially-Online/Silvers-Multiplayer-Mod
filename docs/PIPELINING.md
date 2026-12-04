@@ -285,7 +285,7 @@ without the step boundary.
    (sim+pre) must not grow by more than slot 10's cost.
 4. An A/B of the pathing wait with the key on (`join_wait_us`, `span_us`): slot 10 must not slow the pathing pass.
 
-## The UI between the steps (1 Dec, after the user's 0.24 test; the boxes built, the UI pass planned)
+## The UI between the steps (1 Dec, after the user's 0.24 test; the boxes built 1 Dec, the map and menus 2 Dec)
 
 What the user saw at about 60 fps with the midstep frame: the HUD's square boxes, the map's icons and camera, and the
 map's drag and zoom moved at the step rate (about 29 Hz, uneven when steps are busy). The extra frames run slot 10 only
@@ -294,6 +294,88 @@ map's drag and zoom moved at the step rate (about 29 Hz, uneven when steps are b
 Built: `lockstep_hud_boxes.h` (native_gate_hud_boxes, a default). In every slot 10 call the target system's boxes go to
 that frame's projections (its own script's placement, re-run for the positions only, in its own Lua; HUD_BOXES status).
 It covers the flight HUD's boxes and icons, not the menus or the map.
+
+Built (2 Dec): `lockstep_ui_frames.h`, `native_gate_ui_frames` (a session default; `'observe'` measures only; stop
+reason 244). What the plan above assumed and the binary says otherwise:
+- The map's camera does not move in slot 6. The map is a U::HoloMap (0x2c2cee0), a scene AddHoloMap hangs into the
+  player's room, moved by the world tree in slot 3 (HoloMap slot 674, 0xe18f30): the pan from the cursor (0xe1d030),
+  the map keys and the zoom target (0xe1d810), the camera's damped approach to its targets (0xe1e230), then its
+  children. Its time step is X4's real time (0x6b60e40) against holomap+0x2c8, and FrameTick advances real time by the
+  fixed step only: nothing between two steps. The map camera (U::HoloMapCameraMovementController 0x2c3fba0) reads the
+  holomap's centre, rotation and distance; its view bank is refilled in slot 3 (0x9799f0) like every listed camera's.
+  StartPanMap, StopPanMap and ZoomMap (the Lua's mouse and wheel events, slot 6) only set the grab point and targets.
+- The cursor needs no input pass: X4's window procedure (0x12aea30, main thread) writes XIn::Mouse's position (+0x248,
+  +0x24c) at each mouse message, so it is current in every frame. Buttons and the wheel become events in slot 4
+  (XIn::Base::Move 0xdcc80), which also dispatches the flight contexts and feeds the stock capture: it stays the step's.
+- The gate's probe is the UI's onUpdate: a second slot 6 per step would run its per-step frame twice.
+
+So in a render-only or midstep frame, while X4's own test says a fullscreen menu is displayed (0x8cd710; the map is
+one) or a map camera is listed, at the entry of slot 10's wrapper (after the camera pre-pass, before any display swap),
+with the thread's word on the render stream:
+1. each map camera's holomap runs X4's own Move to the frame's display time (base + s T, s = rmid_s or the render-only
+   frames' 'gap' clock), by setting +0x2c8 for the call and to the frame's time after it, so every step still adds up to
+   one step of the map's motion; in the view scope (rid_scope: local runtime IDs, the view's attention answers). Then its
+   bank is refilled by X4's 0x9799f0 into the READ bank, which this frame's slot 10 draws;
+2. while a fullscreen menu is displayed (never for a HUD map), slot 6 runs through its own entry (the gate's wrappers: presentation scope, own-predict's HUD scope, the UI replay's
+   depth) with `gate.ui_frames_extra()` = 1: the probe's onUpdate then runs the chat's box only and returns before the
+   menu block, the notices and its frame (records, captures, census, digest).
+The audit of what runs in slot 6 per call: the UI replay's captures go to the queue the next step's probe frame takes
+(`uirep_take` stamps the tick it takes them in); the UI guard refuses per call; the UI's allocations take the ui list
+(UI::CUIController::Move's body on the stack; the probe's flag is not set); evaluations are blocked (view_ui slot 6, the
+view scope for the map); ui_lazy blocks the UI's lazy container queries per call (Lua or the map's display sites on the
+stack) and the map's refresh of shown ships (0xdcaa00) always; ui_holds never reaches the traffic network; the HUD zone and
+gate-transit passes (pres_ui_move) and own-predict's HUD scope are presentation, undone at the entry's return. Not run:
+slots 3 and 4. A click, a key or a wheel step reaches the UI at the next step (at most one step later than X4 would);
+what follows the cursor (the drag, hover, sliders) and what a step only starts (the zoom's and pan's approach, the menus'
+wall-clock animations) moves in every frame. The map's icons keep the step's view caches (BuildCache is slot 3's): they
+stay where the world is while the camera moves over them.
+
+Measured in every slot 10 call, also with `'observe'` (the A/B's other side): UI_FRAMES `map=` frames with a map camera
+per kind (step/render/mid), `moved=` those whose drawn map picture changed, `age_us=` the age of the map picture at its
+draw (this step's slot 3, or the extra frame's own refill), `menu_steps`/`passes` (UI updates), and per status window
+`map_fps_x10`, `ui_fps_x10`, `win_age_us`.
+
+The live A/B: `tools/dev/action_tests.py run mapdrag` (one client opens the map, a thread of the run drags across it by
+window messages to that client alone, the plan zooms it by the map's own wheel handlers, ten minutes; then the player
+information menu with the pointer over it; window captures of that client by gfxcapture), once with
+`--set "native_gate_ui_frames='observe'"` and once with the default.
+
+The budget (from the first live ON run): the map's Lua made the UI pass 5 to 6.5 ms. Inside the midstep that is the step's
+own MoveWorker time: with the pass in every midstep the steps fell behind (27.8 a second), the midstep's rule skipped more
+than half of them and fewer frames were shown (1.48 per step against 1.93; the map's window updates 33 a second against
+52). The map's own part costs 10 to 13 us. So a midstep runs slot 6 only when the last step's own busy time, its slot 10,
+the pass's moving-mean cost and 1 ms fit one tick and the steps are not behind (`skips=budget`); it always runs the map's
+part. Render-only frames (idle time) run both.
+
+Measured (2 Dec, two clients on this PC at 150 ms, the pinned 9.00 install, action test mapdrag on client 2: ten minutes
+of window-message drags and wheel steps on the map, then 90 s of the player information menu; DLL b925b88c for the observe and
+full-pass runs, b7e2c6d6 for the budget run; the observe run on the Steam 9.00 install before its update, the other two on
+the pinned copy C:/x4-900-pinned):
+
+| | observe (before) | full pass in every extra frame | budget rule (built) |
+| --- | --- | --- | --- |
+| map picture changes per second (gate, median of 2 s windows while it moved) | 29.1 | 39.5 | 59.9 |
+| map picture age at the draw (median) | 22.5 ms | 12.5 ms | 7.4 ms |
+| map area changes per second (window capture of its hexes, 20 s) | 29.5 of 52 updates | 33.0 of 33 | 55.9 of 56 |
+| frames shown per step, map phase (RENDER_PRESENT) | 1.93 | 1.48 | 2.00 |
+| present interval p50 / mean | 17.0 / 18.5 ms | 20.5 / 25.2 ms | 17.0 / 16.7 ms |
+| midstep frames drawn / steps | 18,015 / 23,958 | 11,044 / 24,078 | 23,527 / 24,078 |
+| UI updates per second, information menu | 28.9 | 28.9 | 34.8 |
+| UI pass cost (mean) / map part | - | 5.6 ms / 12 us | 4.9 ms / 10 us |
+| speed (x real time) | 0.89 | 0.87 | 0.93 |
+| census | 23,919 ticks equal, 13 world captures | 24,018, 13 | 24,045, 13 |
+
+Extra frames that drew a changed map picture: none before (only step frames: 15,656 of 18,095); with the budget rule
+17,597 of 17,840 midsteps and 76 of 154 render-only frames. The render word took no draw from any pass (rng_steps=0).
+The speed differences are within what other runs on the shared PC cause (the observe run shared it with another X4).
+The menu's UI gain is small: its Lua (about 5 ms) fits few busy steps' budgets; a menu in a light scene, and every
+render-only frame, gets the pass.
+
+Both X4 builds (3 Dec, after the merge of 0.25.1 and the port to `lockstep_builds.h`, DLL 3cd33d00; the same mapdrag
+at 150 ms): the pinned 9.00: the map 59.9 changes a second (median), 7.4 ms old at the draw, the map area 56.2 a second
+in the window capture, UI updates 45.5 a second, 0.92x real time, census equal at all 23,993 ticks (13 world captures);
+the Steam hotfix 634655 (X4_BUILD unmapped=0): 59.8 a second, 7.5 ms, 55.1 in the capture, UI 43.0 a second, 0.91x,
+census equal at all 24,122 ticks (13 captures).
 
 Plan for the map and the fullscreen menus (not built):
 - While a fullscreen menu or the map is open (the menu state the gate already reads), run slot 6 in the extra frames
@@ -312,3 +394,50 @@ Plan for the map and the fullscreen menus (not built):
 - Proofs: two clients at 150 ms with the map open on one, dragged and zoomed for 10 minutes, census and digests equal,
   UI_GUARD and UI_REPLAY counters against a run without it; the map's camera and icon motion per frame (from window
   captures) against vanilla.
+
+## The frames as shown: RENDER_PACE, and the display clock (3 Dec)
+
+**RENDER_PACE** (`lockstep_render_display.h`, a status row whenever `native_gate_render_fps` is on; display measurement only)
+pairs every slot 10 call's drawn time D = N + s (steps) with the present that shows it (`rmid_present_mark`): a midstep's
+frame with a midstep present, any other with the next FrameTick's present, in drawing order (a cancelled midstep's frame is
+dropped and counted). Per shown frame: the drawn advance a = D_k - D_(k-1), the real interval i = (P_k - P_(k-1)) / T, and the
+drawn speed a / i (1: the picture moves with real time; a game at 0.85x real time shows 0.85 when smooth). An interval over
+250 ms (a save, a load) or a jump starts anew. Per status window (`w_*`) and since the start: frames, the mean interval, the
+advance's mean, p10/p50/p90 and standard deviation, the speed's p10/p50/p90, the judder rms (a - i), stalls, and per frame
+kind how late its real present came against the clock's estimate (`late_us` step/render/mid). `RENDER_DISPLAY judder_x1000`
+(24 Nov) takes the presentations from the plan and is cumulative from the load, which one periodic save dominates.
+`tools/dev/render_pace.py LOG first last` pools the windows of a tick range; the spread reported below is the
+median over the windows of (p90 - p10) / p50 of the drawn speed.
+
+**The clocks** (`native_gate_render_clock`, `lockstep_render_display.h`). 'gap' (the default): s anchored at each step: the
+step's own frame at 0, its midstep at 0.5, render-only frames by their start. When the step keeps the tick that follows the
+paced cadence exactly; when the game is behind real time the midstep is skipped (its adaptive rule) and every frame is a step
+frame, so the drawn time advances one whole step a picture whatever the time between pictures. 'steady' (24 Nov) runs one
+clock at the tick rate and pins at the clamp when the game runs slower than real time. 'smooth' (3 Dec, `rdisp_smooth`, opt-in):
+one clock at the steps' measured rate (rmid_period), each frame advanced by its presentation's interval from the previous one
+and pulled toward N + 0.5 by 0.04 of the difference (two frames a step settle at 0.25/0.75, the advance 0.5 within 1% at any
+step rate); its presentations are estimates (`rdisp_present_smooth`: a midstep's due time, a step's picture at the next pace
+deadline or the next frame's start) corrected per frame kind by the measured lateness (RENDER_PACE late_us). 'auto' (opt-in):
+gap while the last second's mean step period is within 105% of the tick (back under 102%), smooth while it is over.
+
+**Measured (3 Dec, this PC, 150 ms; drawn speed per window p10/p50/p90 and (p90 - p10) / p50; `tools/dev/render_pace.py`):**
+
+| take | clock | speed p10/p50/p90 | spread | judder rms (steps) |
+| --- | --- | --- | --- | --- |
+| solo battle, paced (29.7-29.9 steps/s, two frames a step), b3 'pass' | gap | 0.953/1.015/1.046 | 0.095 | 0.089 |
+| the same, another run | smooth (b3, estimates as rdisp_present_at) | 0.828/0.984/1.171 | 0.349 | 0.114 |
+| the same, another run | smooth + late_us calibration (b4) | 0.765/0.984/1.171 | 0.418 | 0.125 |
+| two clients, the battle, behind (22.5 steps/s, one frame a step), b1 | gap (both) | 0.640/0.765/0.859 and 0.609/0.765/0.984 | 0.29 / 0.32 | 0.43 / 0.44 |
+| the proof (proof-b6, full plan) battle scene, behind (25.1 steps/s), client 1 / client 2 | auto (= smooth here) / gap | 0.703/0.921/1.078 / 0.734/0.953/1.046 | 0.317 / 0.327 | 0.29 / 0.31 |
+
+No clock drew more evenly than gap. When the step keeps the tick, gap's half steps already match the presents (spread 0.1);
+the smooth clock's presentations are estimates made in slot 10, before the main thread's gate work, permit and pace hold decide
+when the picture is actually presented, and their errors (a midstep's timer lateness, the mass traffic join on every other
+tick: pre_us 4.5 against 2 ms) put more jitter into the drawn advance than they take out; a per-kind mean correction
+(late_us) does not remove it. Behind real time both give the same spread: the drawn advance can follow the steps' measured
+rate, but each picture's present still waits for its own step's end, and that is what varies. So 'gap' stays the default and
+'smooth'/'auto' stay opt-in A/B clocks. What would make the pictures even is evenly spaced presents (holding a step's
+present to a cadence a frame behind, the 'small presentation buffer'), which moves when FrameTick presents and was not built.
+In the proof's quiet and wharf scenes the two clients differ by role, not by clock (client 1, the one with spare time,
+drew 7% more render-only frames, whose offsets clamp at the gap's end: stalls 8.6% against 1.7%), so a same-take A/B of
+two clients compares like with like only where neither waits for the other.

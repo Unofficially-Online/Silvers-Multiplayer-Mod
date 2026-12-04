@@ -26,6 +26,11 @@ static unsigned gate_tick_hz=GATE_TICK_HZ_DEFAULT;
 static int gate_tick_pace;
 static int gate_tick_hz_valid(unsigned hz) {return hz==60u || hz==40u || hz==30u || hz==20u;}
 static double gate_tick_dt(void) {return 1.0/(double)gate_tick_hz;}
+/* SETA (lockstep_seta.h, Windows gate): the speed factor of the step the simulation runs now, 1 without SETA. FrameTick
+ * advances game time by dt * speed, so a step's game time is gate_step_dt(); the real time and the step clock stay
+ * gate_tick_dt(). With speed 1 both are the same bits. */
+static __attribute__((unused)) double gate_step_speed=1.0;
+static __attribute__((unused)) double gate_step_dt(void) {return gate_tick_dt()*gate_step_speed;}
 /* Before the start only; afterwards (a reloaded UI state) only the same values pass. */
 static int gate_tick_configure(double hz,double pace,int started) {
     if(!isfinite(hz) || floor(hz)!=hz || hz<1 || hz>1000 || !gate_tick_hz_valid((unsigned)hz) || (pace!=0 && pace!=1)) return 0;
@@ -44,9 +49,27 @@ static __attribute__((unused)) void gate_sim_end(void) {
     QueryPerformanceCounter(&now);QueryPerformanceFrequency(&f);
     gate_sim_us=f.QuadPart?(uint64_t)((now.QuadPart-gate_sim_started.QuadPart)*1000000/f.QuadPart):0;gate_sim_started.QuadPart=0;
 }
-typedef struct {int64_t origin;uint64_t count,rebases;} gate_pace_state;
+typedef struct {int64_t origin;uint64_t count,rebases,slips;int64_t slipped;} gate_pace_state;
 static gate_pace_state gate_pace;
 static uint64_t gate_pace_us,gate_pace_sum_us;
+/* The next step's inputs first held (performance counter), 0 unknown: set by the render-only gap (lockstep_render_frames.h). */
+static int64_t gate_pace_inputs_at;
+#define GATE_PACE_SLIP_CUSHION_US 2000
+/* The inputs' phase (3 Dec, relay forwarding): each client's origin is its first frame, when the first permit reached it, so
+ * a client nearer the relay starts up to a one-way trip ahead of a far one. Under the permits the lag covered that; with
+ * forwarding the shorter lag does not, and the near client waited at the gate before nearly every step (the live pair at
+ * 200 ms: 1,311 late frames in 3,000 steps against 159, its turn jerk 66 against 1.8 rms). When the next step's inputs
+ * were first held after its deadline, the origin moves once by the difference plus a 2 ms cushion: the clock takes the
+ * inputs' phase and keeps the rate. A frame that was late through the game's own work (the inputs held in time) still
+ * catches up, and further than the catch-up limit the deadline re-bases as before. Pure, in the counter's unit. */
+static int gate_pace_slip(gate_pace_state *p,int64_t inputs_at,int64_t freq,unsigned hz) {
+    if(!p->origin || !inputs_at || !hz) return 0;
+    const int64_t deadline=p->origin+(int64_t)(p->count+1)*freq/(int64_t)hz;
+    if(inputs_at<=deadline || inputs_at-deadline>freq*GATE_PACE_CATCHUP_MS/1000) return 0;
+    const int64_t slip=inputs_at-deadline+freq*GATE_PACE_SLIP_CUSHION_US/1000000;
+    p->origin+=slip;++p->slips;p->slipped+=slip;
+    return 1;
+}
 /* The time to hold until, or 0: the first frame sets the origin, and a frame more than
  * the catch-up limit late sets it again. Pure, in the performance counter's unit. */
 static int64_t gate_pace_deadline(gate_pace_state *p,int64_t now,int64_t freq,unsigned hz) {
@@ -115,6 +138,7 @@ static void gate_pace_wait(void) {
     gate_pace_us=0;
     if(!gate_tick_pace) return;
     LARGE_INTEGER now,start,f;QueryPerformanceFrequency(&f);QueryPerformanceCounter(&now);start=now;
+    if(gate_pace_inputs_at) {gate_pace_slip(&gate_pace,gate_pace_inputs_at,f.QuadPart,gate_tick_hz);gate_pace_inputs_at=0;}
     int64_t deadline=gate_pace_deadline(&gate_pace,now.QuadPart,f.QuadPart,gate_tick_hz);
     if(!deadline) return;
     while(now.QuadPart<deadline) {

@@ -103,6 +103,10 @@ local function new_cell(row, index)
   function cell:createEditBox(properties) create('editbox', properties) return self end
   function cell:createDropDown(options, properties) create('dropdown', properties) self.options = options return self end
   function cell:setTextProperties(properties) strict('textproperty', 'dropdown text', properties) return self end
+  function cell:setText2Properties(properties)   -- X4's dropdown (and button) text on the right
+    if self.type ~= 'dropdown' then fail('setText2Properties on a ' .. self.type) end
+    strict('textproperty', 'dropdown text2', properties) self.text2_properties = properties return self
+  end
   function cell:createStatusBar(properties) create('statusbar', properties) return self end
   return cell
 end

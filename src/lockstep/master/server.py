@@ -42,6 +42,7 @@ from ..launcher import session
 API_VERSION = 1
 AUTH_HEADER = 'X-X4MP-Auth'
 SHA_HEADER = 'X-X4MP-Sha256'
+LOG_TOKEN_HEADER = 'X-X4MP-Log-Token'
 LIST_MAX = 100                    # public games in one answer
 PREFIX = re.compile(r'(?:/[A-Za-z0-9._~-]+)*')
 LOOPBACK_PEERS = ('127.0.0.1', '::1', '::ffff:127.0.0.1')
@@ -142,6 +143,9 @@ class Master:
         self.report_rates = RateLimiter(limits.reports_per_hour / 3600.0, limits.reports_burst,
                                         limits.global_reports_per_hour / 3600.0, max(limits.reports_burst,
                                                                                      limits.global_reports_per_hour / 10))
+        self.log_rates = RateLimiter(limits.log_parts_per_hour / 3600.0, limits.log_parts_burst,
+                                     limits.global_log_parts_per_hour / 3600.0,
+                                     max(limits.log_parts_burst, limits.global_log_parts_per_hour / 10))
         self.reports = None        # reports.ReportStore, made at start (data/reports survives restarts)
         first, last = options.relay_ports
         self.pool = relays.RelayPool(first, last, options.bind, limits.relays_max)
@@ -927,12 +931,13 @@ class Master:
         return {'tcp': reached, 'ip': ip}
 
     def api_report(self, handler, route, query):
-        """POST /api/v1/reports?game=&release=&slot=&kind=&names=&note=: a player's problem report (a zip, at most 20
-        MiB, its SHA-256 in X-X4MP-Sha256). Answers its code; the other players of that game learn that one came
-        (api_game_reports), never the code."""
+        """POST /api/v1/reports?game=&release=&slot=&kind=&names=&note=[&part=&tick=]: a player's problem report (a
+        zip, at most 20 MiB, its SHA-256 in X-X4MP-Sha256; part and tick: a desync report's part and the first desync
+        step). Answers its code; the other players of that game learn that one came (api_game_reports), never the code."""
         length = handler.body_length(required=True)
         try:
             game_id, release, slot, kind, note, names, auto = reports.parse_query(query)
+            extra = reports.parse_extra(query)
         except reports.ReportError as error:
             raise ApiError(error.status, error.code, error.why) from None
         expect_sha = handler.headers.get(SHA_HEADER, '').strip().lower()
@@ -952,7 +957,7 @@ class Master:
                 relay_dir = game.relay.run_dir
         try:
             meta = store.store(handler.rfile, length, expect_sha, game_id, release, slot, kind, note, names, relay_dir,
-                               auto=auto)
+                               auto=auto, extra=extra)
         except reports.ReportError as error:
             raise ApiError(error.status, error.code, error.why) from None
         finally:
@@ -961,8 +966,31 @@ class Master:
         if game is not None:
             with self.lock:
                 game.touch()   # the players' lobby polls hear of it at once
-        return {'code': meta.code, 'size': meta.size, 'others': [row for row in store.recent(game_id)
-                                                                 if row['slot'] != slot] if game_id else []}
+        return {'code': meta.code, 'size': meta.size, 'log_token': meta.log_token,
+                'others': [row for row in store.recent(game_id) if row['slot'] != slot] if game_id else []}
+
+    def api_report_log(self, handler, route, query):
+        """POST /api/v1/reports/<code>/log?name=&index=&count=&bytes=&sha256=[&mode=&start=&end=&raw=&lines=]: one part of a
+        report's whole X4 log (report.pack_log's xz, at most 8 MiB a part; its SHA-256 in X-X4MP-Sha256, the report's
+        log_token in X-X4MP-Log-Token). The master puts the parts together (reports.ReportStore.store_log_part).
+        Answers {code, name, index, have, count, complete}."""
+        length = handler.body_length(required=True)
+        expect_sha = handler.headers.get(SHA_HEADER, '').strip().lower()
+        if not files.SHA256.fullmatch(expect_sha):
+            raise ApiError(400, 'bad_sha256', f'the header {SHA_HEADER} must carry the SHA-256 of the bytes')
+        if not self.log_rates.allow(handler.ip):
+            raise ApiError(429, 'rate_limited', 'too many parts of logs from your address; try again later')
+        try:
+            part = self.reports.check_log_part(route.group('code'), handler.headers.get(LOG_TOKEN_HEADER, ''), length,
+                                               query)
+        except reports.ReportError as error:
+            raise ApiError(error.status, error.code, error.why) from None
+        try:
+            return self.reports.store_log_part(part, handler.rfile, length, expect_sha)
+        except reports.ReportError as error:
+            raise ApiError(error.status, error.code, error.why) from None
+        finally:
+            handler.body_left = 0
 
     def api_game_reports(self, handler, route, query):
         """GET /api/v1/reports/game/<id>: which slots of that game sent a report in the last day (no codes)."""
@@ -1135,6 +1163,7 @@ ROUTES = (
     ('DELETE', re.compile(r'/api/v1/games/(?P<game>[^/]+)'), 'delete'),
     ('POST', re.compile(r'/api/v1/probe'), 'probe'),
     ('POST', re.compile(r'/api/v1/reports'), 'report'),
+    ('POST', re.compile(r'/api/v1/reports/(?P<code>R-[A-Z0-9]{4})/log'), 'report_log'),
     ('GET', re.compile(r'/api/v1/reports/game/(?P<game>[^/]+)'), 'game_reports'),
     ('GET', re.compile(r'/'), 'page'),
 )

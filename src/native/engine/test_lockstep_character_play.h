@@ -59,6 +59,15 @@ static uint64_t *test_cp_keep_asked;static unsigned *test_cp_keep_n;
 static uint64_t test_cp_keep_get(void *manager,uint64_t key,uint32_t flag,uint32_t arg) {
     assert(manager==test_cp_manager && !flag && arg==1);if(*test_cp_keep_n<8) test_cp_keep_asked[(*test_cp_keep_n)++]=key;return 0;
 }
+/* U::NPC slot 619 as the near rule's wrapper calls it: the body build asks slot 15 for the character. */
+static void *test_cp_act_self;static uint64_t test_cp_act_calls;
+static uint64_t test_cp_activate_original(void *self,uint64_t a2,uint64_t a3,uint64_t a4,uint64_t a5,uint64_t a6,uint64_t a7,uint64_t a8) {
+    assert(self==test_cp_act_self && a2==2 && a3==3 && a4==4 && a5==5 && a6==6 && a7==7 && a8==8 && cplay_activating==self);
+    ++test_cp_act_calls;
+    void *out=(void *)(uintptr_t)1;
+    assert(cplay_lookup(test_cp_self,&out,TEST_CP_CHARACTER,0,0,1)==(void *)&out && !out);   /* far: none, X4 not asked */
+    return 0x77;
+}
 static void test_cp_resident(int character,int motion) {
     void *a=character?(void *)(uintptr_t)0x1000:NULL,*b=motion?(void *)(uintptr_t)0x2000:NULL;
     memcpy(test_cp_entries[0],&a,8);memcpy(test_cp_entries[1],&b,8);
@@ -79,7 +88,7 @@ static void test_character_play(void) {
     memcpy(test_cp_manager+(SORDER_ENTRY_TABLE+5u)*24u,&table5,8);memcpy(test_cp_manager+(SORDER_ENTRY_TABLE+6u)*24u,&table6,8);
     const sorder_loader loader={test_cp_queue,test_cp_manager,&test_cp_lock,test_cp_done,(const unsigned char *)test_cp_limits};
     const uint64_t frame=0x2e818130e22bee84ULL; /* frame 22's word before the play (any value) */
-    char text[400];
+    char text[1024];
 
     /* 'observe': the race as the census saw it. Client A finds the character resident and draws; client C's loader is
      * not done: slot 17 returns 0, no draw. The two frame words part by one draw (classes A and B, or B and C). */
@@ -185,6 +194,52 @@ static void test_character_play(void) {
         assert(cplay_keep(0) && !cplay_keep_on && !cplay_keep_count);
         cplay_keep_get=saved_get;cplay_keep_touches=cplay_keep_dropped=0;cplay_keep_last=UINT64_MAX;
     }
+    /* native_gate_character_play_noload (measurement): absent keys stay absent and nothing is queued; the play is still keyed. */
+    {   test_cp_reset(CPLAY_SYNC);test_cp_resident(0,0);cplay_noload=1;uint64_t w1=frame;stats.issued=60;
+        test_cp_call(&loader,&w1,TEST_CP_CHARACTER,TEST_CP_MOTION,1000);
+        assert(!cplay_loads && cplay_absent==2 && cplay_keyed==1 && !test_cp_queue_calls && test_cp_calls==1);
+        cplay_noload=0;test_cp_reset(CPLAY_SYNC);
+    }
+    /* native_gate_character_near: the asking body's level is the first own level (+0xd1, +0x1ec) of its +0x70 chain, a
+     * player's body counts as near; at the rule's level or above a play loads and runs as before, below it is declined
+     * without running (also when this client holds the character) and the lookup answers none without asking X4. */
+    {   static __attribute__((aligned(16))) unsigned char npc[0x200],room[0x200],zone[0x200];
+        memset(npc,0,sizeof(npc));memset(room,0,sizeof(room));memset(zone,0,sizeof(zone));
+        unsigned char *up=room;memcpy(npc+0x70,&up,8);up=zone;memcpy(room+0x70,&up,8);
+        int lv=7;zone[0xd1]=1;memcpy(zone+0x1ec,&lv,4);
+        bclk_inside=0;bclk_self=NULL;assert(cplay_asker_level()==CPLAY_LEVEL_NONE);
+        bclk_inside=1;bclk_self=npc;bclk_site=0;assert(cplay_asker_level()==7);
+        lv=10;npc[0xd1]=1;memcpy(npc+0x1ec,&lv,4);assert(cplay_asker_level()==10);
+        bclk_site=MRNG_PLAYER;assert(cplay_asker_level()==CPLAY_LEVEL_PLAYER);bclk_site=0;
+        unsigned char *entry=X4P(CPLAY_NPC_VTABLE)+CPLAY_ACTIVATE_SLOT;void *act=X4P(CPLAY_ACTIVATE);memcpy(entry,&act,8);
+        void *played=(void *)cplay_play;memcpy(X4P(CPLAY_SLOT),&played,8);   /* slot 17 ours, so ownership is the entry's alone */
+        assert(!cplay_near_set(12.0) && !cplay_near_set(-1.0) && cplay_near_set(9.0) && cplay_near==9);
+        assert(cplay_activate_installed && *(void **)entry==(void *)cplay_activate && cplay_owned());
+        test_cp_reset(CPLAY_SYNC);test_cp_resident(0,0);test_cp_delay=1;test_cp_fill=1;uint64_t w2=frame;stats.issued=70;
+        test_cp_call(&loader,&w2,TEST_CP_CHARACTER,TEST_CP_MOTION,1000);
+        assert(cplay_loads==2 && test_cp_calls==1 && cplay_keyed==1 && !cplay_near_masked_plays);
+        npc[0xd1]=0;assert(cplay_asker_level()==7);
+        test_cp_reset(CPLAY_SYNC);test_cp_resident(1,1);w2=frame;stats.issued=71;
+        assert(test_cp_call(&loader,&w2,TEST_CP_CHARACTER,TEST_CP_MOTION,1000)==0);
+        assert(!test_cp_calls && !test_cp_queue_calls && !cplay_keyed && cplay_near_masked_plays==1 && cplay_declined==1 && w2==frame);
+        assert(cplay_row_text((uint64_t)cplay_rows-1,text,sizeof(text)) && strstr(text," result=4 ") && strstr(text," level=7"));
+        void *out=(void *)(uintptr_t)1;
+        assert(cplay_lookup(test_cp_self,&out,TEST_CP_CHARACTER,0,0,1)==(void *)&out && !out && cplay_near_masked_lookups==1);
+        assert(cplay_status(status,sizeof(status)) && strstr(status," near=9:1:1 activate=1:0:0 absent=0,0,0,0,0,0,0,0,0,0,0,0,0 "));
+        /* An NPC's activation (slot 619, outside any Move): the wrapper notes it as the asking body for the call, passes
+         * every argument on and its result back, and puts the outer note back; its level (7) is below the rule's. */
+        bclk_inside=0;bclk_self=NULL;test_cp_act_self=npc;cplay_activate_override=test_cp_activate_original;
+        assert(cplay_activate(npc,2,3,4,5,6,7,8)==0x77 && test_cp_act_calls==1 && !cplay_activating && cplay_activations==1 && cplay_near_masked_lookups==2);
+        cplay_activate_override=NULL;test_cp_act_self=NULL;
+        /* the activation's own level (10: an interior holding a player) while Moves keep the rule's 9 */
+        assert(!cplay_near_activation_set(12.0) && cplay_near_activation_set(10.0) && !cplay_level_far(9));
+        cplay_activating=npc;assert(cplay_level_far(9) && !cplay_level_far(10));cplay_activating=NULL;
+        assert(cplay_near_activation_set(0.0) && !cplay_near_activation);
+        *(void **)entry=X4P(0x10);assert(!cplay_owned());*(void **)entry=(void *)cplay_activate;   /* someone else's value: not owned */
+        assert(cplay_near_set(0.0) && !cplay_near && !cplay_activate_installed && *(void **)entry==act);
+        memset(entry,0,8);memset(X4P(CPLAY_SLOT),0,8);cplay_activations=0;
+        cplay_near_masked_plays=cplay_near_masked_lookups=0;test_cp_reset(CPLAY_SYNC);test_cp_resident(0,0);
+    }
     /* Rows evicted from the ring. */
     cplay_rows=CPLAY_RING+3;assert(cplay_row_text(1,text,sizeof(text)) && !strcmp(text,"index=1 evicted=1") && !cplay_row_text(CPLAY_RING+3,text,sizeof(text)));
     cplay_rows=0;
@@ -259,6 +314,12 @@ static void test_character_play_native_image(const char *path) {
     assert(!memcmp(X4P(0x37bf59),"\x48\x8b\x05",3) && X4REL(0x37bf60u,*(int32_t*)(X4P(0x37bf5c)))==CPLAY_OBJECT && !memcmp(X4P(0x37bf60),"\x4c\x8b\x90\x88\x00\x00\x00",7));
     assert(!memcmp(X4P(0x37e924),"\x48\x8d\x0d",3) && X4REL(0x37e92bu,*(int32_t*)(X4P(0x37e927)))==CPLAY_OBJECT && !memcmp(X4P(0x37e92b),"\xff\x90\x88\x00\x00\x00",6));
     assert(!memcmp(X4P(0x37ef21),"\x48\x8d\x0d",3) && X4REL(0x37ef28u,*(int32_t*)(X4P(0x37ef24)))==CPLAY_OBJECT && !memcmp(X4P(0x37ef28),"\xff\x90\x88\x00\x00\x00",6));
+    /* The near rule's activation entry: U::NPC's slot 619 (+0x1358) is 0x6bf470, Positional's slot 701 calls slot 619 at
+     * 0x753981, and 0x6bf470 builds the body at +0x4e0 (0x383cd0), which asks slot 15 through 0x37af70 (0x37b01c). */
+    assert(*(uint64_t *)(X4P(CPLAY_NPC_VTABLE)+CPLAY_ACTIVATE_SLOT)==0x140000000ULL+x4_rva(CPLAY_ACTIVATE));
+    assert(!memcmp(X4P(0x75397c),"\x33\xd2\x48\x8b\xcf\xff\x90\x58\x13\x00\x00",11));
+    assert(!memcmp(X4P(0x6bf4b7),"\x48\x8d\x8b\xe0\x04\x00\x00",7) && X4P(0x6bf4cb)[0]==0xe8 && X4REL(0x6bf4d0u,*(int32_t*)(X4P(0x6bf4cc)))==0x383cd0u);
+    assert(!memcmp(X4P(0x37b01c),"\xff\x50\x78",3));
     for(unsigned i=0;i<sizeof(cplay_pins)/sizeof(*cplay_pins);i++) {
         unsigned at=cplay_pins[i].rva+cplay_pins[i].size/2;X4P(at)[0]^=1;assert(!cplay_pins_ok());X4P(at)[0]^=1;
     }

@@ -631,18 +631,41 @@ end
 -- Problem reports (docs/NETPLAY.md): the launcher's state says the game went out of step, or another player sent a
 -- report: one line each in this client's chat, pointing at the in-session page's Send report.
 M.reported={}
+-- A desync: the launcher sends the desync report itself (trouble.report 'sending', then 'sent' with its code, or 'later'
+-- when the server did not take it now); one line once that is known. Without the automatic report ('off', or a launcher
+-- of an older release that names none) the line asks for Send report.
+M.DESYNC_WAIT_S=90    -- a report still 'sending' this long after the desync: the line is written without its code
+function M.desync_line(trouble,now)
+ local step=tostring(trouble.tick)
+ if trouble.report=='sent' and type(trouble.code)=='string' and trouble.code~='' then
+  return 'Out of sync at step '..step..' - a report was sent (code '..trouble.code..'). Tell us this code.'
+ elseif trouble.report=='later' then
+  return 'Out of sync at step '..step..' - a report was made; it is sent after the game.'
+ elseif trouble.report=='sending' then
+  M.desync_seen=M.desync_seen or now
+  if now and M.desync_seen and now-M.desync_seen<M.DESYNC_WAIT_S then return nil end
+  return 'Out of sync at step '..step..' - a report is being sent.'
+ end
+ return 'The game went out of step at step '..step..'. Please send a report: Escape, Multiplayer session, Send report.'
+end
 function M.report_news(state)
  local trouble=state.trouble
  if type(trouble)=='table' and trouble.kind=='desync' and not M.desync_told then
-  M.desync_told=true
-  M.notice('The game went out of step at step '..tostring(trouble.tick)..'. Please send a report: Escape, Multiplayer session, Send report.','text_warning','report')
+  local now=type(getElapsedTime)=='function' and getElapsedTime() or nil
+  local line=M.desync_line(trouble,now)
+  if line then
+   M.desync_told=true
+   M.notice(line,'text_warning','report')
+  end
  end
  if type(state.reports_others)=='table' then
   for _,row in ipairs(state.reports_others) do
    local k=type(row)=='table' and tonumber(row.slot)
    if k and k~=M.slot and not M.reported[k] then
     M.reported[k]=true
-    M.notice(name_of(k)..' sent a problem report. Send yours too? Escape, Multiplayer session, Send report.','text_warning','report')
+    local own=type(trouble)=='table' and (trouble.report=='sent' or trouble.report=='later' or trouble.report=='sending')
+    M.notice(name_of(k)..(own and ' sent a problem report too.' or ' sent a problem report. Send yours too? Escape, Multiplayer session, Send report.'),
+     own and 'text_lowlight' or 'text_warning','report')
    end
   end
  end

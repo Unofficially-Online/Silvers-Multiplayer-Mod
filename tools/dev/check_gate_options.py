@@ -77,6 +77,7 @@ PROBE_OPTIONS = {
     'native_gate_pilot_travel': (('true',), (), None),
     'native_gate_faction_discover': (('true',), (), None),
     'native_gate_ship_bodies': (('true',), (), None),
+    'native_gate_gate_sweep': (('true',), (), None),
     'native_gate_turret_assist': (('true',), (), None),
     'native_gate_hud_weapons': (('true',), (), None),
     'native_gate_anim_clock': (('true', 'ends', 'next', 'events'), (), None),
@@ -146,6 +147,7 @@ PROBE_REQUIRES_ALL = {
     'native_gate_actor_rng_all': (('true',), ('native_gate_world_identities', 'native_gate_agent_rng', 'native_gate_ship_rng')),
     'native_gate_actor_rng_ml': (('true',), ('native_gate_actor_rng_all',)),   # lockstep_ship.h ship_ml_*
     'native_gate_hazard_check': (('true',), ('native_gate_player_timer',)),   # lockstep_hazard_check.h: the timer's Move wrapper
+    'native_gate_mission_waypoint': (('true',), ('native_gate_missions_per_player',)),   # lockstep_mission_waypoint.h: armed after it
     'native_gate_solver_init': (('true', 'measure', 'cross', 'verify'), ()),   # lockstep_solver_init.h: the 2,299 pinned allocations
     'native_gate_created_load': (('true',), ('native_gate_world_identities', 'native_gate_created_identities')),
     'native_gate_gravidar_deadlines': (('true',), ('native_gate_world_identities', 'native_gate_gravidar_time_sync')),
@@ -731,18 +733,19 @@ def render_display_rules(config_text, enabled):
         if not armed:
             failures.append(dict(rule='native_gate_render_display_rows needs native_gate_render_camera or native_gate_render_motion',
                                  bits=['native_gate_render_camera', 'native_gate_render_motion']))
-    # native_gate_render_clock (lockstep_render_display.h): 'gap' (absent) or 'steady', on top of native_gate_render_fps.
+    # native_gate_render_clock (lockstep_render_display.h): 'gap' (absent), 'auto', 'smooth' or 'steady', on top of native_gate_render_fps.
     clock = lua_value(config_text, 'native_gate_render_clock')
     if clock is not None and clock not in ('nil', "'gap'", '"gap"'):
-        if clock not in ("'steady'", '"steady"'):
-            failures.append(dict(rule="native_gate_render_clock must be 'gap' or 'steady'", bits=[clock]))
+        if clock not in ("'steady'", '"steady"', "'smooth'", '"smooth"', "'auto'", '"auto"'):
+            failures.append(dict(rule="native_gate_render_clock must be 'auto', 'gap', 'smooth' or 'steady'", bits=[clock]))
         if fps is None or fps in ('false', 'nil'):
             failures.append(dict(rule='native_gate_render_clock needs native_gate_render_fps', bits=['native_gate_render_fps']))
-    # native_gate_render_radar (lockstep_render_radar.h): true, 'rotate' or 'observe', on the render RNG split's wrapper.
+    # native_gate_render_radar (lockstep_render_radar.h): true, 'rotate', 'rotate_sim' (0.25.1's model, an A/B) or 'observe',
+    # on the render RNG split's wrapper.
     radar = lua_value(config_text, 'native_gate_render_radar')
     if radar is not None and radar not in ('false', 'nil'):
-        if radar not in ('true', "'rotate'", '"rotate"', "'observe'", '"observe"'):
-            failures.append(dict(rule="native_gate_render_radar must be true, 'rotate' or 'observe'", bits=[radar]))
+        if radar not in ('true', "'rotate'", '"rotate"', "'rotate_sim'", '"rotate_sim"', "'observe'", '"observe"'):
+            failures.append(dict(rule="native_gate_render_radar must be true, 'rotate', 'rotate_sim' or 'observe'", bits=[radar]))
         if 'native_gate_render_rng_split' not in enabled:
             failures.append(dict(rule='native_gate_render_radar needs native_gate_render_rng_split', bits=['native_gate_render_rng_split']))
     # native_gate_render_shots (lockstep_render_shots.h): true, 'lead', 'motion' or 'probe', on top of stage 3 and the bullet Move wrapper.
@@ -780,6 +783,13 @@ def render_display_rules(config_text, enabled):
             failures.append(dict(rule='native_gate_render_midstep must be true', bits=[midstep]))
         if fps is None or fps in ('false', 'nil'):
             failures.append(dict(rule='native_gate_render_midstep needs native_gate_render_fps', bits=['native_gate_render_fps']))
+    # native_gate_ui_frames (lockstep_ui_frames.h): true or 'observe', on top of native_gate_render_fps (its extra frames).
+    ui_frames = lua_value(config_text, 'native_gate_ui_frames')
+    if ui_frames is not None and ui_frames not in ('false', 'nil'):
+        if ui_frames not in ('true', "'observe'", '"observe"'):
+            failures.append(dict(rule="native_gate_ui_frames must be true or 'observe'", bits=[ui_frames]))
+        if fps is None or fps in ('false', 'nil'):
+            failures.append(dict(rule='native_gate_ui_frames needs native_gate_render_fps', bits=['native_gate_render_fps']))
     return failures
 
 

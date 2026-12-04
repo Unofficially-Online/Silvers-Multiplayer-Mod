@@ -4,6 +4,7 @@ Raw runtime/pointer fields only join records within one process. A separate
 portable view must use saved identity; raw queue/world failures are retained.
 """
 import re
+from x4_rva_map import RVA   # a 9.00 RVA at the running build's place (X4LAN_NATIVE_IMAGE)
 from native_transition_manifest import configured as configured_manifest
 
 FIELDS=set('event kind tick enter leave parent thread boot caller errors arg extra queue enqueue queue_errors queue_valid transfer publication old new result old_owns active0 active1 s0 s1'.split())
@@ -189,7 +190,7 @@ def separate_receipts(events,watches,tickets,stop,errors):
         try:
             q=events[ticket['enqueue']];e=events[ticket['dispatch']];raw=bytes.fromhex(ticket['before'])
             good=(ticket['state']==3 and not ticket['raw_world_coverage'] and 0<=ticket['mode']<=6 and
-                  ticket['before']==ticket['after'] and int.from_bytes(raw[:8],'little')==ticket['image']+0x2c51c38 and
+                  ticket['before']==ticket['after'] and int.from_bytes(raw[:8],'little')==ticket['image']+RVA(0x2c51c38) and
                   ticket['image']>=0x10000 and ticket['image']%0x10000==0 and
                   int.from_bytes(raw[8:12],'little')==ticket['mode'] and ticket['command']>=0x10000 and
                   q['kind']==4 and e['kind']==5 and e['caller']==0xeacf66 and q['leave']<e['enter'] and

@@ -4,6 +4,8 @@
     py -3.12 tools/dev/fetch_reports.py --ssh root@MASTER get R-7KQ2 [R-...]
     py -3.12 tools/dev/fetch_reports.py --ssh root@MASTER game 0123456789abcdef
     py -3.12 tools/dev/fetch_reports.py show .local/reports/R-7KQ2
+    py -3.12 tools/dev/fetch_reports.py census .local/reports/R-7KQ2 .local/reports/R-9XWZ [--x4 X4.exe]
+    py -3.12 tools/dev/fetch_reports.py machine .local/reports/R-7KQ2 .local/reports/R-9XWZ
 
 The master keeps every report under <data>/reports/<date>/<code>/ (report.zip, meta.json, relay/ when it relayed the
 game) and one row per report in <data>/reports/index.jsonl; a relay-mode game's own relay files are kept there as
@@ -12,13 +14,26 @@ and the folders with ssh (--ssh, or the environment variable X4MP_REPORTS_SSH; n
 
 get and game download into .local/reports/<code>/ (report.zip unpacked into files/, the relay files into relay/) and
 print a one-screen summary of each: the release, the game and slot, why it was sent, the note, the players, the first
-desync tick and the digest parts that differ there, the stop reasons, and the first lines of errors.log."""
+desync tick and the digest parts that differ there, the stop reasons, and the first lines of errors.log.
+
+A desync report (kind desync, part 1 and 2, sent by every player's launcher while the game runs) and any report made
+during a game hold the census records of the player's X4 (x4lan-census-*.txt, the captures around the first differing
+step). game (and census, for fetched folders) puts each slot's records of all its reports together in
+.local/reports/game-<id>/slot<k>/ and compares every slot with the lowest one (tools/dev/census_record_diff.py): the
+first capture the players' census differs at, its roots, and the objects that differ.
+
+Every report has machine.json (src/lockstep/launcher/machine.py: the PC, its OS, X4 and the mod, the session profile's
+settings, the game's network and session). game (and machine, for fetched folders) prints every slot's side by side
+on one screen, '*' at what differs (CPU vendor, threads, X4's workers, effect distance, ...)."""
 import argparse
+import importlib.util
 import io
 import json
+import lzma
 import os
 from pathlib import Path
 import re
+import shutil
 import subprocess
 import sys
 import tarfile
@@ -82,11 +97,26 @@ def matching(rows, date='', release='', desyncs=False, auto=None, game=''):
     return out
 
 
-def row_line(row):
+def split_logs(rows):
+    """(the report rows, {code: [its whole logs' rows]}): the master adds a row of kind 'log' once a report's whole X4
+    log has arrived (its bytes count as the report's)."""
+    logs = {}
+    for row in rows:
+        if row.get('kind') == 'log':
+            logs.setdefault(row['code'], []).append(row)
+    return [row for row in rows if row.get('kind') != 'log'], logs
+
+
+def row_line(row, logs=()):
     note = f'  "{row["note"][:50]}"' if row.get('note') else ''
+    if logs:
+        note = f'  + whole log{"s" if len(logs) > 1 else ""} {sum(int(log.get("size") or 0) for log in logs) >> 20} MiB' + note
     extra = ''
     if row.get('kind') == 'relay':
         extra = f'  step {row.get("step")}, desync {row.get("desync")}, first {row.get("first_mismatch")}'
+    elif row.get('part') or row.get('tick') is not None:
+        extra = (f'  part {row.get("part")}' if row.get('part') else '') + \
+            (f'  desync step {row.get("tick")}' if row.get('tick') is not None else '')
     return (f'{row.get("date", "?")}  {row["code"]:<19} {row.get("kind", "?"):<8} {"auto" if row.get("auto") else "hand":<4} '
             f'game {row.get("game") or "-":<16} slot {row.get("slot", 0)}  {row.get("release", "?")}  '
             f'{int(row.get("size") or 0) >> 10} KiB{extra}{note}')
@@ -110,6 +140,7 @@ def download(target, row, out_root, data=DATA, run=subprocess.run):
             dest.write_bytes(tar.extractfile(member).read())
     folder = out / code
     unpack(folder)
+    unpack_relay(folder)
     return folder
 
 
@@ -127,6 +158,109 @@ def unpack(folder):
             target = dest.joinpath(*parts)
             target.parent.mkdir(parents=True, exist_ok=True)
             target.write_bytes(z.read(info))
+
+
+def unpack_relay(folder):
+    """The master keeps a large relay file xz-compressed (relay/<name>.xz): unpacked beside it."""
+    for path in sorted((Path(folder) / 'relay').glob('*.xz')):
+        target = path.with_suffix('')
+        if not target.exists():
+            with lzma.open(path) as source, target.open('wb') as sink:
+                shutil.copyfileobj(source, sink, 1 << 20)
+
+
+def unpack_logs(folder):
+    """The whole X4 logs that came after the report's zip (logs/<name>.xz, put together by the master from their
+    parts) unpacked into whole/<name without .xz>: {name: meta.json's info plus 'path'}. A log whose parts did not all
+    arrive is not in meta.json: its parts are counted under 'parts'."""
+    folder = Path(folder)
+    meta = read_json(folder / 'meta.json') or {}
+    found = {}
+    for name, info in sorted((meta.get('logs') or {}).items()):
+        parts = Path(name).parts
+        source = folder / 'logs' / name
+        if not isinstance(info, dict) or not name.endswith('.xz') or '..' in parts or name.startswith('/') \
+                or not source.is_file():
+            continue
+        target = folder / 'whole' / name[:-3]
+        if not target.exists():
+            target.parent.mkdir(parents=True, exist_ok=True)
+            with lzma.open(source) as packed, target.open('wb') as sink:
+                shutil.copyfileobj(packed, sink, 1 << 20)
+        found[name] = {**info, 'path': target}
+    return found
+
+
+def unfinished_logs(folder):
+    """The logs of which only some parts arrived: {name: parts here}."""
+    found = {}
+    logs = Path(folder) / 'logs'
+    for path in sorted(logs.rglob('*.part*')) if logs.is_dir() else []:
+        name = str(path.relative_to(logs).as_posix()).rsplit('.part', 1)[0]
+        found[name] = found.get(name, 0) + 1
+    return found
+
+
+def log_client(name):
+    """clientK of a whole log's name (live/clientK/engine-output.log.xz, runs/<game>/clientK/engine-output.log.xz)."""
+    parts = name.split('/')
+    return parts[-2] if len(parts) >= 2 else ''
+
+
+def join_logs(folder, fetch, out=print, depth=0):
+    """A whole log that goes on from an earlier report of the game (start > 0: a desync report's part 2 had the X4 log
+    up to there) is joined with that report's log, so whole/<name> holds the log from its first byte. fetch(code): the
+    folder of an earlier report (report.json's follows), fetched when needed, or None. Returns {name: info} as
+    unpack_logs, each joined one with 'joined' (the codes its earlier bytes came from)."""
+    folder = Path(folder)
+    logs = unpack_logs(folder)
+    inside = read_json(folder / 'files' / 'report.json') or {}
+    for name, info in logs.items():
+        start = int(info.get('start') or 0)
+        if not start or info.get('joined') or depth > 4:
+            continue
+        before = None
+        for code in reversed([str(code) for code in inside.get('follows') or () if CODE.fullmatch(str(code))]):
+            other = fetch(code)
+            if other is None:
+                continue
+            for other_name, other_info in join_logs(other, fetch, out, depth + 1).items():
+                if log_client(other_name) == log_client(name) and int(other_info.get('end') or -1) == start \
+                        and not int(other_info.get('start') or 0):
+                    before = (code, other_info)
+                    break
+            if before:
+                break
+        if before is None:
+            out(f'whole log {name}: starts at byte {start}; the earlier part (a report it follows) is not here')
+            continue
+        code, other_info = before
+        joined = info['path'].with_name(info['path'].name + '.joined')
+        with joined.open('wb') as sink:
+            for path in (other_info['path'], info['path']):
+                with path.open('rb') as source:
+                    shutil.copyfileobj(source, sink, 1 << 20)
+        os.replace(joined, info['path'])
+        info.update(joined=[code], start=0, raw=int(other_info.get('raw') or 0) + int(info.get('raw') or 0),
+                    lines=int(other_info.get('lines') or 0) + int(info.get('lines') or 0))
+        meta = read_json(folder / 'meta.json') or {}
+        meta.setdefault('logs', {}).setdefault(name, {}).update(joined=[code], start=0, raw=info['raw'],
+                                                                 lines=info['lines'])
+        (folder / 'meta.json').write_text(json.dumps(meta, indent=2) + '\n', encoding='utf-8')
+    return logs
+
+
+def logs_summary(folder, out=print):
+    """The report's whole X4 logs, one line each."""
+    for name, info in unpack_logs(folder).items():
+        joined = f', joined with {", ".join(info["joined"])} (from byte 0)' if info.get('joined') else \
+            f', from byte {info.get("start")}' if info.get('start') else ''
+        mode = {'rows': ' -- too large: the gate\'s rows only', 'status': ' -- too large: the gate\'s status rows only',
+                'status-cut': ' -- too large: the gate\'s status rows, cut'}.get(info.get('mode'), '')
+        out(f'whole log {name[:-3]}: {int(info.get("raw") or 0) / 1e6:.1f} MB raw, {info.get("lines", "?")} lines, '
+            f'{int(info.get("bytes") or 0) / 1e6:.1f} MB xz{joined}{mode}  -> {info["path"]}')
+    for name, have in unfinished_logs(folder).items():
+        out(f'whole log {name}: only {have} part(s) arrived (the sender may still be sending)')
 
 
 def read_json(path):
@@ -171,6 +305,17 @@ def summary(folder, out=print):
         out(f'note: {meta.get("note") or inside.get("note")}')
     if inside.get('scrubbed'):
         out('taken out: ' + ', '.join(f'{key} {value}' for key, value in sorted(inside['scrubbed'].items())))
+    if inside.get('part') or inside.get('desync_tick') is not None:
+        desync = inside.get('desync') if isinstance(inside.get('desync'), dict) else {}
+        out(f'desync report part {inside.get("part") or "-"}: first differing step {inside.get("desync_tick")}, seen by '
+            f'{inside.get("source") or "?"}' + (f', follows {", ".join(inside["follows"])}' if inside.get('follows') else '')
+            + (f', sync view {inside["sync_view"]}' if inside.get('sync_view') else ''))
+        for name, window in sorted((desync.get('window') or {}).items()):
+            if isinstance(window, dict):
+                out(f'  log window {name}: steps {window.get("first")}..{window.get("last")}')
+    records = census_in(folder)
+    if records:
+        out('census records: ' + ', '.join(f'step {tick}' for tick in sorted(records)))
     summaries = sorted(files.glob('runs/*/summary.json')) if files.is_dir() else []
     for path in summaries:
         data = read_json(path) or {}
@@ -209,6 +354,219 @@ def summary(folder, out=print):
         out(f'crash: {path.read_text(encoding="utf-8", errors="replace").strip()[:200]}')
     if inside.get('left_out'):
         out(f'left out: {", ".join(entry["name"] for entry in inside["left_out"][:6])}')
+    logs_summary(folder, out)
+
+
+CENSUS_HEAD = re.compile(r'WORLD_RECORD_1 tick=(\d+) ')
+
+
+def census_in(folder):
+    """{tick: path} of the census records in a fetched report folder (files/**/x4lan-census-*.txt; the first of a
+    tick, by name)."""
+    found = {}
+    files = Path(folder) / 'files'
+    for path in sorted(files.rglob('x4lan-census-*.txt')) if files.is_dir() else []:
+        try:
+            with path.open('r', encoding='ascii', errors='replace') as handle:
+                match = CENSUS_HEAD.match(handle.readline())
+        except OSError:
+            continue
+        if match:
+            found.setdefault(int(match.group(1)), path)
+    return found
+
+
+def folder_slot(folder):
+    meta = read_json(Path(folder) / 'meta.json') or {}
+    inside = read_json(Path(folder) / 'files' / 'report.json') or {}
+    slot = meta.get('slot', inside.get('slot'))
+    return int(slot) if isinstance(slot, int) or str(slot or '').isdigit() else 0
+
+
+def census_sides(folders, out_root):
+    """Every slot's census records of these report folders together: {slot: out_root/slot<k>} (a record of one tick
+    once per slot, whichever report brought it)."""
+    sides = {}
+    for folder in folders:
+        slot = folder_slot(folder)
+        for tick, path in census_in(folder).items():
+            dest = Path(out_root) / f'slot{slot}'
+            dest.mkdir(parents=True, exist_ok=True)
+            target = dest / f'x4lan-census-t{tick}.txt'
+            if not target.exists():
+                target.write_bytes(path.read_bytes())
+            sides[slot] = dest
+    return sides
+
+
+def census_tool():
+    spec = importlib.util.spec_from_file_location('census_record_diff', ROOT / 'tools/dev/census_record_diff.py')
+    module = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(module)
+    return module
+
+
+def compare_sides(sides, out=print, x4=None, limit=12):
+    """Each slot against the lowest: the captures both have, and at the first one that differs its roots and objects
+    (census_record_diff.compare). Returns {slot: first differing tick or None}."""
+    tool = census_tool()
+    slots = sorted(sides)
+    if len(slots) < 2:
+        out(f'census: the records of {len(slots)} slot(s) only: {", ".join(map(str, slots)) or "none"} (need two)')
+        return {}
+    first, found = slots[0], {}
+    for other in slots[1:]:
+        try:
+            report = tool.compare(sides[first], sides[other])
+        except ValueError as error:
+            out(f'census slot {first} vs slot {other}: {error}')
+            continue
+        ticks = [entry['tick'] for entry in report]
+        split = next((entry for entry in report if not entry['equal']), None)
+        found[other] = split['tick'] if split else None
+        out(f'census slot {first} vs slot {other}: captures in both {ticks or "none"}; '
+            + ('equal at every one' if split is None and ticks else 'no capture in both' if not ticks else
+               f'first differing capture {split["tick"]} ({"exact: the one before agreed" if split["exact"] else "no equal capture before it in both"}), '
+               f'roots {", ".join(split["roots"]) or "-"}, {len(split["objects"])} object(s)'))
+        if split is not None:
+            names = tool.class_names(x4, {o[2] for o in split['objects'][:limit]}) if x4 else {}
+            for saved, side, kind, parent, domains in split['objects'][:limit]:
+                out(f'  {saved} {names.get(kind, kind)} parent {parent} {"/".join(domains)}'
+                    + ('' if side == 'both' else f' (changed on slot {first if side == "a" else other} only)'))
+    return found
+
+
+def pick(data, *path):
+    """data[path...], or None."""
+    for key in path:
+        if isinstance(data, dict):
+            data = data.get(key)
+        elif isinstance(data, list) and isinstance(key, int) and -len(data) <= key < len(data):
+            data = data[key]
+        else:
+            return None
+    return data
+
+
+def joined(*values, sep=' / '):
+    shown = ['-' if value is None else str(value) for value in values]
+    return None if all(value == '-' for value in shown) else sep.join(shown)
+
+
+def primary_display(data):
+    displays = [d for d in pick(data, 'hardware', 'displays') or [] if isinstance(d, dict)]
+    main = next((d for d in displays if d.get('primary')), displays[0] if displays else None)
+    return None if main is None else f'{main.get("width")}x{main.get("height")}@{main.get("refresh_hz")} ({len(displays)})'
+
+
+def features(data):
+    found = pick(data, 'hardware', 'cpu', 'features')
+    if not isinstance(found, dict):
+        return None
+    return ' '.join(name for name in ('sse4_2', 'avx', 'avx2', 'avx512f', 'fma3') if found.get(name)) or 'none'
+
+
+def rtt(data):
+    status = pick(data, 'network', 'relay_status', 'rtt_p90_ms')
+    if isinstance(status, dict) and status:
+        return 'p90 ' + ' '.join(f's{slot}={round(value)}' for slot, value in sorted(status.items())
+                                 if isinstance(value, (int, float)))
+    planned = pick(data, 'network', 'planned_ping_ms')
+    return None if planned is None else f'planned {planned}'
+
+
+# (label, how to read it of a machine.json): the rows of the side-by-side, in order
+MACHINE_ROWS = (
+    ('CPU', lambda d: pick(d, 'hardware', 'cpu', 'brand')),
+    ('CPU vendor', lambda d: pick(d, 'hardware', 'cpu', 'vendor')),
+    ('family/model/stepping', lambda d: joined(*(pick(d, 'hardware', 'cpu', name) for name in ('family', 'model', 'stepping')), sep='/')),
+    ('cores / threads', lambda d: joined(pick(d, 'hardware', 'cpu', 'physical_cores'), pick(d, 'hardware', 'cpu', 'logical_cpus'))),
+    ('X4 workers (layout)', lambda d: joined(pick(d, 'hardware', 'cpu', 'x4_native_workers'),
+                                             pick(d, 'x4', 'log', 'worker_layout', 'layout'), sep=' ')),
+    ('CPU features', features),
+    ('RAM MB', lambda d: pick(d, 'hardware', 'memory', 'total_mb')),
+    ('RAM free MB (at the report)', lambda d: pick(d, 'hardware', 'memory_now', 'available_mb')),
+    ('page file MB', lambda d: pick(d, 'hardware', 'memory', 'page_file_mb')),
+    ('GPU', lambda d: pick(d, 'hardware', 'gpus', 0, 'name')),
+    ('GPU driver (VRAM MB)', lambda d: joined(pick(d, 'hardware', 'gpus', 0, 'driver'), pick(d, 'hardware', 'gpus', 0, 'vram_mb'), sep=' ')),
+    ('display (count)', primary_display),
+    ('OS', lambda d: joined(pick(d, 'os', 'name'), pick(d, 'os', 'build'), sep=' ')),
+    ('Wine / kernel', lambda d: joined(pick(d, 'os', 'wine'), pick(d, 'os', 'kernel'))),
+    ('locale (decimal)', lambda d: joined(pick(d, 'os', 'locale', 'name'), pick(d, 'os', 'locale', 'decimal'), sep=' ')),
+    ('UTC offset min', lambda d: pick(d, 'os', 'utc_offset_min')),
+    ('X4 build', lambda d: pick(d, 'x4', 'log', 'x4_version') or pick(d, 'x4', 'exe_build', 'number')),
+    ('Steam build', lambda d: pick(d, 'x4', 'steam_build')),
+    ('DLCs', lambda d: ' '.join(f'{k.replace("ego_dlc_", "")}={v}' for k, v in sorted((pick(d, 'x4', 'dlcs') or {}).items())) or None),
+    ('other extensions', lambda d: None if pick(d, 'x4', 'extensions') is None else len(pick(d, 'x4', 'extensions'))),
+    ('release', lambda d: pick(d, 'mod', 'release')),
+    ('gate sha256', lambda d: (pick(d, 'mod', 'gate_sha256') or '')[:16] or None),
+    ('defaults appl/expl/off/skip', lambda d: joined(*(pick(d, 'mod', 'defaults', name) for name in ('applied', 'explicit', 'off', 'skipped')), sep='/')),
+    ('defaults digest', lambda d: (pick(d, 'mod', 'defaults', 'stack_digest') or '')[:16] or None),
+    ('resolution', lambda d: joined(pick(d, 'settings', 'config', 'res_width'), pick(d, 'settings', 'config', 'res_height'), sep='x')),
+    *((f'config {tag}', (lambda tag: lambda d: pick(d, 'settings', 'config', tag))(tag))
+      for tag in ('effectdistance', 'lodfactor', 'chardensity', 'trafficdensity', 'gfxquality', 'shadows', 'ssao',
+                  'texturequality', 'antialiasing', 'presentmode', 'frameratelimit', 'frameratetarget', 'nosound')),
+    ('path', lambda d: pick(d, 'network', 'path')),
+    ('delay k / pilot', lambda d: joined(pick(d, 'network', 'client', 'last', 'k') or pick(d, 'network', 'relay_status', 'k'),
+                                         pick(d, 'network', 'client', 'last', 'pilot_delay'))),
+    ('input delay ms', lambda d: pick(d, 'network', 'input_delay_ms')),
+    ('RTT ms', rtt),
+    ('resends / dup / stale', lambda d: joined(*(pick(d, 'network', 'client', 'last', name) for name in ('resends', 'duplicates', 'stale')))),
+    ('peer links', lambda d: pick(d, 'network', 'peer_links')),
+    ('start', lambda d: pick(d, 'session', 'start')),
+    ('players / role', lambda d: joined(pick(d, 'session', 'players'), pick(d, 'session', 'role'))),
+    ('universe', lambda d: pick(d, 'session', 'universe') or 'full'),
+)
+
+
+def machine_of(folder):
+    """A fetched report's machine.json (files/machine.json), or None."""
+    data = read_json(Path(folder) / 'files' / 'machine.json')
+    return data if isinstance(data, dict) else None
+
+
+def cell(value, width):
+    text = '-' if value is None else str(value)
+    return text if len(text) <= width else text[:width - 1] + '~'
+
+
+def machine_table(folders, out=print, width=118):
+    """Every slot's machine.json side by side (a slot's newest report that has one), '*' at the rows that differ: the
+    rows of MACHINE_ROWS, then every other config.xml setting that differs. Returns the labels that differ."""
+    slots = {}
+    for folder in folders:
+        data = machine_of(folder)
+        if data is not None:
+            slots[folder_slot(folder)] = (Path(folder).name, data)
+    if not slots:
+        out('machine: no machine.json in these reports (sent by a release without it, or not made)')
+        return []
+    order = sorted(slots)
+    rows = []
+    for label, read in MACHINE_ROWS:
+        try:
+            rows.append((label, [read(slots[slot][1]) for slot in order]))
+        except (TypeError, ValueError, AttributeError):
+            rows.append((label, [None] * len(order)))
+    shown = {label.split(' ', 1)[1] for label, _ in rows if label.startswith('config ')} | {'res_width', 'res_height'}
+    others = sorted({tag for slot in order for tag in (pick(slots[slot][1], 'settings', 'config') or {})} - shown)
+    for tag in others:
+        values = [pick(slots[slot][1], 'settings', 'config', tag) for slot in order]
+        if len({json.dumps(value) for value in values}) > 1:
+            rows.append((f'config {tag}', values))
+    label_width = 30
+    column = max(12, min(40, (width - label_width - 2) // len(order) - 1))
+    out(f'machine.json side by side ({"* = differs" if len(order) > 1 else "one slot"}):')
+    out(f'  {"":<{label_width}}' + ' '.join(cell(f'slot {slot} {slots[slot][0]}', column).ljust(column) for slot in order))
+    differ = []
+    for label, values in rows:
+        mark = '*' if len(order) > 1 and len({json.dumps(value, default=str) for value in values}) > 1 else ' '
+        if mark == '*':
+            differ.append(label)
+        out(f'{mark} {label:<{label_width}}' + ' '.join(cell(value, column).ljust(column) for value in values).rstrip())
+    if differ:
+        out(f'differs: {", ".join(differ)}')
+    return differ
 
 
 def main(argv=None, run=subprocess.run, out=print):
@@ -232,18 +590,32 @@ def main(argv=None, run=subprocess.run, out=print):
     game.add_argument('game_id')
     show = sub.add_parser('show', help='the summary of a fetched report folder')
     show.add_argument('folder')
+    census = sub.add_parser('census', help="compare the census records of fetched report folders, slot by slot")
+    census.add_argument('folders', nargs='+')
+    machine = sub.add_parser('machine', help="every slot's machine.json of fetched report folders, side by side")
+    machine.add_argument('folders', nargs='+')
+    for command in (game, census):
+        command.add_argument('--x4', default=None, help='X4.exe: name the object types (census_record_diff --x4)')
     args = parser.parse_args(argv)
     if args.command == 'show':
         summary(args.folder, out)
         return 0
+    if args.command == 'machine':
+        machine_table([Path(folder) for folder in args.folders], out)
+        return 0
+    if args.command == 'census':
+        folders = [Path(folder) for folder in args.folders]
+        name = '-'.join(sorted({folder.name for folder in folders}))[:80]
+        compare_sides(census_sides(folders, Path(args.out) / f'census-{name}'), out, args.x4)
+        return 0
     if not args.ssh:
         parser.error('--ssh USER@MASTER (or the environment variable X4MP_REPORTS_SSH)')
-    rows = index_rows(args.ssh, args.data, run)
+    rows, logs = split_logs(index_rows(args.ssh, args.data, run))
     if args.command == 'list':
         auto = True if args.auto else False if args.manual else None
         found = matching(rows, args.date, args.release, args.desyncs, auto, args.game)
         for row in found[-args.last:]:
-            out(row_line(row))
+            out(row_line(row, logs.get(row['code'], ())))
         out(f'{len(found)} of {len(rows)} rows')
         return 0
     if args.command == 'get':
@@ -258,10 +630,29 @@ def main(argv=None, run=subprocess.run, out=print):
         found = matching(rows, game=args.game_id)
         out(f'game {args.game_id}: {len(found)} report(s) and relay files: '
             + ', '.join(f'{row["code"]} (slot {row.get("slot")}, {row.get("kind")})' for row in found))
+    folders = []
+    fetched = {}
+
+    def fetch(code):
+        """An earlier report of the same game (a whole log goes on from its log): fetched once."""
+        if code not in fetched:
+            row = next((row for row in rows if row['code'] == code), None)
+            fetched[code] = download(args.ssh, row, args.out, args.data, run) if row is not None else None
+        return fetched[code]
     for row in found:
-        folder = download(args.ssh, row, args.out, args.data, run)
+        fetched[row['code']] = download(args.ssh, row, args.out, args.data, run)
+    for row in found:
+        folder = fetched[row['code']]
+        join_logs(folder, fetch, out)
+        folders.append(folder)
         out('')
         summary(folder, out)
+    if args.command == 'game' and folders:   # the players' PCs and both sides of the game's census, side by side
+        out('')
+        machine_table([f for f in folders if not f.name.startswith('G-')], out)
+        out('')
+        compare_sides(census_sides([f for f in folders if not f.name.startswith('G-')],
+                                   Path(args.out) / f'game-{args.game_id}'), out, args.x4)
     return 0 if found else 1
 
 

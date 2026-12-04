@@ -518,7 +518,9 @@ static void uirep_use_image(void) {
 static int uirep_fail(const char *why) {uirep_stage_name="failed";if(!strcmp(uirep_why,"-")) uirep_why=why;uirep_failed=1;return 0;}
 /* ---- capture ---- */
 static int uirep_local_phase(void) {
-    return GetCurrentThreadId()==ui_thread && (uirep_ui_depth>0 || uirep_dispatch_depth>0 || pres_open || render_rng_in_slot);
+    if(GetCurrentThreadId()!=ui_thread || !(uirep_ui_depth>0 || uirep_dispatch_depth>0 || pres_open || render_rng_in_slot)) return 0;
+    if(InterlockedCompareExchange(&hitn_apply_depth,0,0)) {++hitn_apply_stock;return 0;}   /* the claims' damage: the simulation's (lockstep_hit_native.h) */
+    return 1;
 }
 static int uirep_capture_now(void) {return !InterlockedCompareExchange(&uirep_replaying,0,0) && !uirep_stopped && uirep_local_phase();}
 static void uirep_note_refusal(const char *what,const char *why) {
@@ -586,13 +588,44 @@ static uint64_t uirep_get_ref(const unsigned char *in,uint32_t *check) {
 /* ---- travel: the two functions every activity start and stop ends in ---- */
 static int uirep_activity_valid(unsigned slot,int activity,int stop) {
     if(activity==UIREP_ACTIVITY_TRAVEL) return 1;
-    /* SETA starts for nobody: one game speed for every player (lockstep_pilot_stock.h, TOGGLE_SETA_MODE refused) */
-    if(activity==UIREP_ACTIVITY_SETA && !stop) return 0;
-    /* slots 2+: the adapter below has travel, the long-range scan with lockstep_scan_long.h, the scan mode with lockstep_scan_mode.h */
-    if(slot>=2) return (activity==2 && scl_armed) || (activity==3 && scm_armed);
+    /* SETA starts only with lockstep_seta.h (every player asks, the gate sets the one game speed); else for nobody */
+    if(activity==UIREP_ACTIVITY_SETA && !stop && !seta_armed) return 0;
+    /* slots 2+: the adapter below has travel, the long-range scan with lockstep_scan_long.h, the scan mode with
+     * lockstep_scan_mode.h, SETA with lockstep_seta.h */
+    if(slot>=2) return (activity==2 && scl_armed) || (activity==3 && scm_armed) || (activity==UIREP_ACTIVITY_SETA && seta_armed);
     return activity>=(stop?0:1) && activity<=UIREP_ACTIVITY_MAX;
 }
+/* Diagnostics (3 Dec, apxtalk: one player's travel stopped by another's hits): the last activity starts and stops this
+ * client captured (c) or let X4 run at once outside the replay (s), with the scope slot and the image return addresses
+ * above the hook, in UI_REPLAY_STATUS act=tick:c|s:op*16+activity:scope:frames;... (only what fits). */
+#define UIREP_ACT_FRAMES 8u
+#define UIREP_ACT_ROWS 4u
+typedef struct {uint64_t tick;unsigned what,scope,count;char kind;uint32_t frames[UIREP_ACT_FRAMES];} uirep_act_row;
+static uirep_act_row uirep_act_rows[UIREP_ACT_ROWS];
+static unsigned uirep_act_head;
+static unsigned uirep_route_unwind(CONTEXT *c,const unsigned char *base,uint32_t *frames,unsigned capacity);
+static void uirep_act_note(char kind,unsigned op,int activity) {
+    uirep_act_row *r=&uirep_act_rows[uirep_act_head++%UIREP_ACT_ROWS];
+    r->tick=stats.issued;r->kind=kind;r->what=op*16u+(unsigned)(activity&15);r->scope=pstk_scope_slot;r->count=0;
+    if(!pnat_base) return;
+    __try {CONTEXT c;RtlCaptureContext(&c);r->count=uirep_route_unwind(&c,pnat_base,r->frames,UIREP_ACT_FRAMES);}
+    __except(GetExceptionCode()==EXCEPTION_ACCESS_VIOLATION?EXCEPTION_EXECUTE_HANDLER:EXCEPTION_CONTINUE_SEARCH) {r->count=0;}
+}
+static int uirep_act_text(char *out,size_t capacity) {
+    int n=0;const unsigned first=uirep_act_head>UIREP_ACT_ROWS?uirep_act_head-UIREP_ACT_ROWS:0;
+    for(unsigned i=first;i<uirep_act_head && n>=0 && (size_t)n<capacity;i++) {
+        const uirep_act_row *r=&uirep_act_rows[i%UIREP_ACT_ROWS];
+        int more=snprintf(out+n,capacity-(size_t)n,"%s%llu:%c:%x:%u:",i==first?" act=":";",(unsigned long long)r->tick,r->kind,r->what,r->scope);
+        if(more<0) return 0;
+        n+=more;
+        for(unsigned j=0;j<r->count && j<UIREP_ACT_FRAMES && (size_t)n<capacity;j++) {
+            more=snprintf(out+n,capacity-(size_t)n,"%s%x",j?",":"",r->frames[j]);if(more<0) return 0;n+=more;
+        }
+    }
+    return n>0 && (size_t)n<capacity?n:0;
+}
 static void uirep_activity_capture(unsigned op,int activity,unsigned char flag) {
+    uirep_act_note('c',op,activity);
     if(!uirep_activity_valid(stats.slot,activity,op==UIREP_OP_ACTIVITY_STOP)) {uirep_note_refusal(uirep_op_name(op),"activity");return;}
     unsigned char data[2]={(unsigned char)activity,flag!=0};
     uirep_push(op,data,2);
@@ -672,6 +705,12 @@ static void uirep_adapter_start(pslot_slot *s,int activity) {
         uirep_set_activity(s,activity);scm_ship[s-pslots]=s->runtime;
         InterlockedIncrement64(&uirep_scope_start);++scm_starts;return;
     }
+    if(activity==UIREP_ACTIVITY_SETA && seta_armed) {   /* md/modes.xml's SETA: in control position, SETA available */
+        if(!seta_may_start(s->player)) {InterlockedIncrement64(&uirep_unavailable);return;}
+        if(current) uirep_set_activity(s,0);
+        uirep_set_activity(s,activity);
+        InterlockedIncrement64(&uirep_scope_start);return;
+    }
     if(activity!=UIREP_ACTIVITY_TRAVEL) {InterlockedIncrement64(&uirep_scope_refused);return;}
     const int driving=uirep_drive_active(s->ship);
     if(!uirep_fn.can_travel(s->ship) && !driving) {InterlockedIncrement64(&uirep_unavailable);return;}
@@ -708,12 +747,14 @@ static void uirep_activity_start(void *a,int activity,unsigned char flag) {
     pslot_slot *s=uirep_scope_of_thread();
     if(s) {uirep_adapter_start(s,activity);return;}
     if(uirep_capture_now()) {uirep_activity_capture(UIREP_OP_ACTIVITY_START,activity,flag);return;}
+    if(!InterlockedCompareExchange(&uirep_replaying,0,0)) uirep_act_note('s',UIREP_OP_ACTIVITY_START,activity);
     InterlockedIncrement64(&uirep_passed);uirep_fn.start(a,activity,flag);
 }
 static void uirep_activity_stop(void *a,int activity,unsigned char flag) {
     pslot_slot *s=uirep_scope_of_thread();
     if(s) {uirep_adapter_stop(s,activity);return;}
     if(uirep_capture_now()) {uirep_activity_capture(UIREP_OP_ACTIVITY_STOP,activity,flag);return;}
+    if(!InterlockedCompareExchange(&uirep_replaying,0,0)) uirep_act_note('s',UIREP_OP_ACTIVITY_STOP,activity);
     InterlockedIncrement64(&uirep_passed);uirep_fn.stop(a,activity,flag);
 }
 
@@ -1612,6 +1653,10 @@ static int uirep_status(char *out,size_t capacity) {
     }
     if(n>0 && (size_t)n<capacity) n+=uics_status(out+n,capacity-(size_t)n);   /* lockstep_ui_compslot.h */
     if(n>0 && (size_t)n<capacity && uirh_armed) n+=uirh_status(out+n,capacity-(size_t)n);   /* lockstep_ui_reload_hold.h */
+    if(n>0 && (size_t)n<capacity) {   /* the last activity starts/stops' callers (diagnostics), when they fit */
+        char act[UIREP_ACT_ROWS*(48+9*UIREP_ACT_FRAMES)];const int more=uirep_act_text(act,sizeof(act));
+        if(more>0 && (size_t)n+(size_t)more<capacity) {memcpy(out+n,act,(size_t)more+1);n+=more;}
+    }
     return n>0 && (size_t)n<capacity?n:0;
 }
 /* The UI guard: containment for what no armed family replays yet (native_gate_ui_guard, default off). */
@@ -1627,6 +1672,7 @@ static int uirep_status(char *out,size_t capacity) {
 #include "lockstep_md_presentation.h"   /* what an owned cue shows (help, notifications, menus, music): on its owner's client only */
 #include "lockstep_md_media.h"          /* a mission's picture on the target monitor: started by the simulation, shown by its owner */
 #include "lockstep_md_fullscreen.h"     /* a mission's full-screen cutscene: presented on its owner's screen only */
+#include "lockstep_conversation_cancel.h" /* a menu opened on one client cancels nobody else's conversation */
 #include "lockstep_conversation_owner.h" /* a conversation belongs to the slot that started it */
 /* The trade family of the replay (native_gate_ui_replay lists trade, default off). */
 #include "lockstep_ui_trade.h"

@@ -3,6 +3,8 @@ static unsigned test_mdp_ran[MDP_ACTIONS];
 #define TEST_MDP_STOCK(i) static void test_mdp_stock_##i(void *node,void *exec,void *frame) {(void)node;(void)exec;(void)frame;++test_mdp_ran[i];}
 TEST_MDP_STOCK(0) TEST_MDP_STOCK(1) TEST_MDP_STOCK(2) TEST_MDP_STOCK(3) TEST_MDP_STOCK(4) TEST_MDP_STOCK(5) TEST_MDP_STOCK(6) TEST_MDP_STOCK(7)
 TEST_MDP_STOCK(8) TEST_MDP_STOCK(9) TEST_MDP_STOCK(10) TEST_MDP_STOCK(11)
+static void *test_mdp_cancelled;static unsigned test_mdp_cancels;
+static unsigned char test_mdp_cancel(void *manager,unsigned char force) {assert(!force);test_mdp_cancelled=manager;++test_mdp_cancels;return 1;}
 static void test_md_presentation(void) {
     static const mdp_fn stock[MDP_ACTIONS]={test_mdp_stock_0,test_mdp_stock_1,test_mdp_stock_2,test_mdp_stock_3,test_mdp_stock_4,test_mdp_stock_5,
         test_mdp_stock_6,test_mdp_stock_7,test_mdp_stock_8,test_mdp_stock_9,test_mdp_stock_10,test_mdp_stock_11};
@@ -52,7 +54,31 @@ static void test_md_presentation(void) {
     stats.slot=2;mdp_wrappers[11](NULL,NULL,NULL);assert(test_mdp_ran[11]==2 && mdp_skips[11]==1);
     mpp_depth1=0;mdp_wrappers[11](NULL,NULL,NULL);assert(test_mdp_ran[11]==3 && mdp_skips[11]==1);   /* nobody's frame again */
     pstk_scope_slot=2;mpp_depth=1;stats.slot=1;
-    {char status[512];assert(mdp_status(status,sizeof(status))>0 && strstr(status,"armed=1 installed=12/12 ") && strstr(status,"skipped=4 "));}
+    {char status[512];assert(mdp_status(status,sizeof(status))>0 && strstr(status,"armed=1 installed=12/12 ") && strstr(status,"skipped=4 menu=0:0:0 "));}
+    /* open_menu and a running conversation (the menu rule; the zero image has no pins, so it is switched on by hand): the
+     * cancel X4's open_menu makes is decided alike on every client from the conversation's owner and the cue's slot. */
+    {   static __attribute__((aligned(16))) unsigned char node[16],manager[0x200];uint64_t set_was,manager_was;
+        memcpy(&set_was,X4P(CONV_SET),8);memcpy(&manager_was,X4P(CONV_MANAGER),8);
+        const uint64_t set=1;unsigned char *const m=manager;memcpy(X4P(CONV_SET),&set,8);memcpy(X4P(CONV_MANAGER),&m,8);
+        uint32_t type=0x123;memcpy(node+8,&type,4);int state=4;memcpy(manager+0x1a0,&state,4);
+        const int cvo_armed_was=cvo_armed;const unsigned cvo_owner_was=cvo_owner;cvo_armed=1;cvo_owner=1;
+        mdp_menu_on=1;conv_cancel_override=test_mdp_cancel;mdp_menu_kept=mdp_menu_cancelled=0;memset(test_mdp_ran,0,sizeof(test_mdp_ran));
+        pstk_scope_slot=2;mpp_depth=1;   /* the cue is slot 2's (player 2 docked) */
+        stats.slot=2;mdp_wrappers[6](node,NULL,NULL);stats.slot=1;mdp_wrappers[6](node,NULL,NULL);
+        assert(!test_mdp_ran[6] && !test_mdp_cancels && mdp_menu_kept==2);   /* player 1's conversation: no client cancels it */
+        cvo_owner=0;stats.slot=2;mdp_wrappers[6](node,NULL,NULL);assert(!test_mdp_ran[6] && mdp_menu_kept==3);   /* nobody's: slot 1's */
+        cvo_owner=2;stats.slot=2;mdp_wrappers[6](node,NULL,NULL);assert(test_mdp_ran[6]==1 && !test_mdp_cancels);   /* player 2's: client 2 runs it */
+        stats.slot=1;mdp_wrappers[6](node,NULL,NULL);
+        assert(test_mdp_ran[6]==1 && test_mdp_cancels==1 && test_mdp_cancelled==manager && mdp_menu_cancelled==1);   /* client 1 cancels it as X4 does */
+        state=1;memcpy(manager+0x1a0,&state,4);cvo_owner=1;stats.slot=2;mdp_wrappers[6](node,NULL,NULL);assert(test_mdp_ran[6]==2);   /* idle: as before */
+        state=4;memcpy(manager+0x1a0,&state,4);type=MDP_CONV_MENU;memcpy(node+8,&type,4);
+        mdp_wrappers[6](node,NULL,NULL);assert(test_mdp_ran[6]==3 && mdp_menu_kept==3);   /* the conversation's own menu: as before */
+        type=0x123;memcpy(node+8,&type,4);mpp_depth=0;pstk_scope_slot=0;stats.slot=1;
+        mdp_wrappers[6](node,NULL,NULL);assert(test_mdp_ran[6]==4 && mdp_menu_kept==3 && test_mdp_cancels==1);   /* nobody's frame: as before */
+        {char status[512];assert(mdp_status(status,sizeof(status))>0 && strstr(status," menu=1:3:1 "));}
+        memcpy(X4P(CONV_SET),&set_was,8);memcpy(X4P(CONV_MANAGER),&manager_was,8);cvo_armed=cvo_armed_was;cvo_owner=cvo_owner_was;
+        mdp_menu_on=0;conv_cancel_override=NULL;mdp_menu_kept=mdp_menu_cancelled=0;test_mdp_cancels=0;pstk_scope_slot=2;mpp_depth=1;stats.slot=1;
+    }
     /* The end: every slot holds what it held; a slot somebody else changed stays and is named. */
     for(unsigned i=0;i<MDP_ACTIONS;i++) mdp_original[i]=(mdp_fn)(X4P(mdp_actions[i].execute));
     mdp_restore();assert(!mdp_armed);
@@ -98,6 +124,18 @@ static void test_md_presentation_native_image(const char *path) {
         assert(now==(void*)(X4P(mdp_actions[i].execute)));   /* the map is relocated: the slot points into it */
     }
     assert(x4_build || hash_ok(X4P(mdp_actions[11].execute),0x180,"eab827dc4650bbcf905ce9a7790a0315ccb5d3dd6a78af9d35005a5df6487ce6"));   /* 9.00's bytes */   /* play_sound as read */
+    /* The menu rule's pins and facts: the cancel branch reads [CONV_SET] and [CONV_MANAGER] and calls the cancel. */
+    assert(hash_ok(X4P(0xbf4500u),0xa5u,"50719254f93854ed58cc683d48d1b6d107daaec95d89d8c4cd797cf6434c5184") &&
+           hash_ok(X4P(CONV_CANCEL),0x39u,"6d038913cf8196f7f29a81d9d48b47383522540c37cf4f13a60a692525a36e62"));
+    assert(X4REL(0xbf4583u,*(int32_t *)(X4P(0xbf457eu)))==CONV_SET && X4REL(0xbf458cu,*(int32_t *)(X4P(0xbf4588u)))==CONV_MANAGER);
+    assert(X4P(0xbf459cu)[0]==0xe8 && X4REL(0xbf45a1u,*(int32_t *)(X4P(0xbf459du)))==CONV_CANCEL);
+    /* ...and the menu by name (lockstep_pilot_death.h): 0x8c8550 and the 'map' branch of 0x8c85f0 read the same two words
+     * and call the same cancel. */
+    assert(X4REL(0x8c8567u,*(int32_t *)(X4P(0x8c8562u)))==CONV_SET && X4REL(0x8c8579u,*(int32_t *)(X4P(0x8c8575u)))==CONV_MANAGER);
+    assert(X4P(0x8c858eu)[0]==0xe8 && X4REL(0x8c8593u,*(int32_t *)(X4P(0x8c858fu)))==CONV_CANCEL);
+    assert(X4REL(0x8c86c8u,*(int32_t *)(X4P(0x8c86c3u)))==CONV_SET && X4REL(0x8c86d5u,*(int32_t *)(X4P(0x8c86d1u)))==CONV_MANAGER);
+    assert(X4P(0x8c86e9u)[0]==0xe8 && X4REL(0x8c86eeu,*(int32_t *)(X4P(0x8c86eau)))==CONV_CANCEL);
+    assert(X4P(0x8c8527u)[0]==0xe8 && X4REL(0x8c852cu,*(int32_t *)(X4P(0x8c8528u)))==0x8c85f0u);   /* the seating's menu by name reaches it */
     image=prior;
     printf("pinned native image md presentation verified (twelve action vtables, the full-screen menu property's call)\n");
 }

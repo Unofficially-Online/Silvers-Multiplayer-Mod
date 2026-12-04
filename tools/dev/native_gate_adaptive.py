@@ -17,7 +17,7 @@ import hmac
 import math
 import struct
 
-from native_gate_relay import Barrier, blob_valid, canonical, LOOKAHEAD_MAX, STATE_MAX
+from native_gate_relay import Barrier, blob_valid, canonical, LOOKAHEAD_MAX, STATE_MAX, step_mismatch
 
 VERSION = 5
 PILOT_DELAY_MAX = 30     # PILOT_DELAY_MAX in src/native/engine/lockstep_pilot_inputs.h
@@ -150,7 +150,7 @@ class AdaptiveBarrier(Barrier):
                  clients=2, remote=False, kmax=4, kmin=1, tick_hz=60, target_hz=None, samples=8, margin_ms=10.0,
                  measure_seconds=5.0, measure_ping_ms=20.0, session_ping_ms=200.0, changes=False, decrease=False,
                  headroom=0, interval_seconds=2.0, settle=3, stall_report_ms=1000.0, stall_drop_ms=0.0, slack=0,
-                 pilot_max=PILOT_DELAY_MAX, raise_settle=1):
+                 pilot_max=PILOT_DELAY_MAX, raise_settle=1, forward=False):
         if type(kmax) is not int or not 1 <= kmax <= LOOKAHEAD_MAX:
             raise ValueError('adaptive window maximum must be 1..8')
         if type(kmin) is not int or not 1 <= kmin <= kmax:
@@ -182,6 +182,11 @@ class AdaptiveBarrier(Barrier):
         self.measure_ping, self.session_ping = measure_ping_ms/1000.0, session_ping_ms/1000.0
         self.changes, self.decrease, self.headroom = changes, decrease, headroom
         self.slack, self.pilot_max = slack, pilot_max
+        # Forwarding (extension 2, docs/LOCKSTEP-NSLOT-WIRE.txt FORWARDING): every report's sealed proposal goes on at once to
+        # the other clients (NGFWD); a client runs a tick on them up to forward_window() ticks past its newest permit, so its
+        # input lag only covers the players' pair latency through the relay, not its own round trip.
+        self.forward, self.forwarded = bool(forward), 0
+        self.fwd_on = set()                   # slots whose client said it runs on forwarded copies (NGFWDON|5|<token>|<slot>|1 with its tick 0)
         # Hysteresis for raises: k goes up only after raise_settle policy intervals in a row wanted it (one ping
         # wobble is no reason; lowering already waits `settle` intervals and is off with pilot records).
         if type(raise_settle) is not int or not 1 <= raise_settle <= 30:
@@ -215,6 +220,23 @@ class AdaptiveBarrier(Barrier):
     def permitted(self):
         return min(self.limit, self.next_permit-1)
 
+    def forward_window(self):
+        """m: how far past its newest permit a forwarding client may run (and report): the rest of the 8-tick window above
+        the plan's k (the client's rings hold k+1+m <= LOOKAHEAD_MAX+1 reports). 0 without forwarding or before the plan."""
+        if not self.forward or not self.schedule.entries or not set(self.active()) <= self.fwd_on:
+            return 0
+        return max(0, LOOKAHEAD_MAX-(self.schedule.entries[0][1]-1))
+
+    def forward_out(self, slot, tick, blob):
+        """NGFWD|5|<token>|<to>|<from>|<tick>|<blob>: slot's sealed proposal of tick for every other client still in the session
+        (never a dropped slot's from its drop on: no client may hold what the permits will call empty)."""
+        if not self.forward_window() or self.failed or self.done or (slot in self.dropped and tick >= self.dropped[slot]):
+            return []
+        out = [(self.peers[t], f'NGFWD|5|{self.token}|{t}|{slot}|{tick}|{blob}'.encode('ascii'))
+               for t in self.active() if t != slot and t in self.peers]
+        self.forwarded += len(out)
+        return out
+
     def receive(self, data, address, now):
         if len(data) > STATE_MAX[3] or (address[0] != '127.0.0.1' and not self.remote):
             return []
@@ -224,6 +246,12 @@ class AdaptiveBarrier(Barrier):
                 return []
             if f[0] == 'NGPONG':
                 return self.pong(f, address, now)
+            if f[0] == 'NGFWDON':
+                # NGFWDON|5|<token>|<slot>|1: from the slot's report address; counts only before the plan.
+                if len(f) == 5 and f[1] == '5' and f[4] == '1' and canonical(f[3]) and int(f[3]) in self.slots and self.peers.get(int(f[3])) == address:
+                    if not self.schedule.entries:
+                        self.fwd_on.add(int(f[3]))
+                return []
             if f[0] != 'NGSTATE' or f[1] not in ('1', '2', '3', '4', '5'):
                 return []
             version = int(f[1])
@@ -242,7 +270,7 @@ class AdaptiveBarrier(Barrier):
             if len(f) != 11 or f[8] != str(self.clients) or not blob_valid(f[10]) or not all(canonical(v) for v in (f[3], f[4], f[9])):
                 return []
             slot, tick, epoch = int(f[3]), int(f[4]), int(f[9])
-            if slot not in self.slots or not 0 <= tick <= self.limit or tick > self.permitted() or epoch > ENTRIES_MAX:
+            if slot not in self.slots or not 0 <= tick <= self.limit or tick > self.permitted()+self.forward_window() or epoch > ENTRIES_MAX:
                 return []
             if any(len(value) != size or any(c not in HEX for c in value) for value, size in ((f[5], 16), (f[6], 16), (f[7], 64))):
                 return []
@@ -264,13 +292,16 @@ class AdaptiveBarrier(Barrier):
                 rows[slot] = row
                 self.epochs[slot] = max(self.epochs[slot], epoch)
             self.arrivals.setdefault(tick, now)
+            self.slot_arrivals.setdefault(tick, {}).setdefault(slot, now)
             if self.failed or self.done:
                 return [(address, self.packet('NGSTOP', slot, tick))]
             if tick == 0 and self.measure_from is None and len(rows) == len(self.active()):
                 self.measure_from = now
+            # Forwarding: the proposal goes on at once, again with every resend (the copy that reached a client may be lost).
+            forwards = self.forward_out(slot, tick, rows[slot]['blob']) if rows.get(slot) == row else []
             if tick <= self.released:
-                return [(address, self.packet('NGGO', slot, permit)) for permit in self.released_by.get(tick, ())]
-            return self.advance(now)
+                return forwards+[(address, self.packet('NGGO', slot, permit)) for permit in self.released_by.get(tick, ())]
+            return forwards+self.advance(now)
         except (ValueError, UnicodeError, OverflowError, struct.error):
             return []
 
@@ -367,8 +398,7 @@ class AdaptiveBarrier(Barrier):
         rows, first = self.states[tick], slots[0]
         if tick > 0:
             for s in slots:
-                delta = rows[s]['game']-self.states[tick-1][s]['game']
-                if abs(delta-1/self.tick_hz) > 1e-8:
+                if step_mismatch(rows[s], self.states[tick-1][s], self.tick_hz, not self.relative_real):
                     self.failed = f'native_dt_mismatch_player_{s}_tick_{tick}'
         differing = [s for s in slots if rows[s]['digest'] != rows[first]['digest']]
         self.note_compared(tick, rows, slots)
@@ -418,29 +448,49 @@ class AdaptiveBarrier(Barrier):
         need = max(0.0, (rtt+self.margin_ms+self.frame_ms)/target_ms-1)
         return max(self.kmin, min(self.kmax, math.ceil(need-1e-9)))
 
+    def slack_needed(self, k, upper):
+        """The slack only where a raise is likely: the slowest p90 round trip at the upper end of its samples' ranges within
+        half a step of what window k covers (3 Dec: a 192 ms plan of k=7 covered 223 ms, every later round trip stayed under
+        220, and the slack tick was 33 ms of input delay for nothing). Unknown: needed. Forwarding: never (no raises)."""
+        if upper is None:
+            return True
+        covered = (k+1)*1000.0/self.target_hz-self.margin_ms-self.frame_ms
+        return upper > covered-self.frame_ms/2
+
+    def pair_trip(self):
+        """Forwarding: the slowest pair's path, one client's proposal to the relay and on to the other (ms): half of each
+        one's p90 round trip; None without two measured clients."""
+        p90 = {s: percentile(v, .9) for s in self.active() for v in (self.rtt.values(s),) if v}
+        pairs = [(p90[i]+p90[j])/2 for i in p90 for j in p90 if i < j]
+        return max(pairs) if pairs else None
+
     def plan(self, now):
         rtt = self.round_trip()
-        k = self.wanted_k(rtt)
-        pilot = self.plan_pilot(k)
+        # Forwarding only when every client runs on copies: one that does not needs its own round trip covered.
+        pair = self.pair_trip() if self.forward and set(self.active()) <= self.fwd_on else None
+        k = self.wanted_k(rtt if pair is None else pair)
+        pilot = self.plan_pilot(k, self.round_trip(which='upper'))
         self.schedule.add(0, k+1, pilot, self.kmax)
         self.plan_at = now
         self.next_policy = now+self.interval
         self.announced.append({'epoch': 1, 'at': round(now, 6), 'released': -1, 'permitted': 0, 'start': 0, 'lag': k+1,
-                               'k': k, 'pilot': pilot, 'rtt_ms': round(rtt, 3)})
+                               'k': k, 'pilot': pilot, 'rtt_ms': round(rtt, 3), **({'pair_ms': round(pair, 3)} if pair is not None else {})})
         rows = ' '.join(f's{s}={self.rtt.summary(s)["p90"]}' for s in self.active())
+        fwd = f' forward={self.forward_window()} pair_ms={pair:.3f}' if pair is not None else ''
         self.notices.append(f'NATIVE_GATE PLAN epoch=1 k={k} lag={k+1} pilot_delay={pilot} rtt_p90_ms={rtt:.3f} {rows} '
-                            f'measure_ms={1000*(now-self.measure_from):.0f}')
+                            f'measure_ms={1000*(now-self.measure_from):.0f}'+fwd)
 
-    def plan_pilot(self, k):
+    def plan_pilot(self, k, upper=None):
         """The plan's pilot delay for window k: k+2+headroom, plus the slack when the link needs more than the smallest
         window (an internet game: room to raise k later without a lower pilot delay), within the pilot maximum (never
         below k+2). A LAN plan (k = kmin) has no slack: it keeps the fixed window's delay."""
-        pilot = k+2+self.headroom+(self.slack if k > self.kmin else 0)
+        pilot = k+2+self.headroom+(self.slack if k > self.kmin and not self.forward and self.slack_needed(k, upper) else 0)
         return max(k+2, min(pilot, self.pilot_max))
 
     def policy(self, now):
-        """Opt-in changes during the session: one entry in flight, acknowledged by every client first."""
-        if not self.changes or self.failed or self.done or self.plan_at is None or now < self.next_policy:
+        """Opt-in changes during the session: one entry in flight, acknowledged by every client first. Never while the
+        clients run on forwarded copies: they may be m ticks past the permits that would announce it."""
+        if not self.changes or self.failed or self.done or self.plan_at is None or now < self.next_policy or self.forward_window():
             return
         since, self.next_policy = now-self.interval, now+self.interval
         epoch = len(self.schedule)
@@ -553,7 +603,8 @@ class AdaptiveBarrier(Barrier):
                 'announced': self.announced, 'rtt_ms': {s: self.rtt.summary(s) for s in self.slots},
                 'acknowledged': dict(self.epochs), 'stalls': self.stalls, 'dropped': dict(self.dropped),
                 'pongs': self.pongs, 'late_pongs': self.late_pongs,
-                'gap_permits': sum(1 for source, _, _ in self.meta.values() if source is None)}
+                'gap_permits': sum(1 for source, _, _ in self.meta.values() if source is None),
+                'forward': self.forward_window() if self.forward else None, 'forwarded': self.forwarded}
 
     def sync_extra(self):
         entry = self.schedule.entries[-1] if self.schedule.entries else None
@@ -574,3 +625,85 @@ class AdaptiveBarrier(Barrier):
         summary['adaptive'] = self.adaptive_summary()
         summary['permits'] = {t: {'source': m[0], 'epoch': m[1], 'mask': m[2]} for t, m in self.meta.items()}
         return summary
+
+
+class JournalReplayBarrier(AdaptiveBarrier):
+    """Test only (native_gate_relay.py --adaptive --replay-journal FILE --replay-plan K:PILOT): rerun a recorded protocol 5
+    session from its own start. Every permit carries the journal's proposals of its source tick for every slot (the recorded
+    players' inputs), not the proposals of the clients that run now; the clients take them because X4 runs with
+    X4LAN_REPLAY_INPUTS=1 (lockstep_adaptive.h adapt_replay: the own-slot comparison is skipped). The plan is the recorded one
+    (window k, pilot delay) instead of a measured one, so every input applies at its recorded tick. Each complete tick is also
+    compared with the journal's digests of the same slots: REPLAY_DIFFERS names the first tick at which a client's digest is
+    not the recorded one (the rerun left the recorded session), REPLAY_EQUAL_TO the last tick it still was, every 1800 ticks.
+    Clients compare with each other as in any session (DESYNC)."""
+
+    def __init__(self, token, journal, plan, absent=(), **kw):
+        # never forwarding (extension 2): the permits carry the journal's proposals, and a forwarded copy would hold the live
+        # one of its sender, so a client running on it would stop (114) at the permit
+        super().__init__(token, **dict(kw, forward=False))
+        # absent: slots no client plays in this replay (--replay-absent): their proposals still come from the journal and
+        # every permit carries them as recorded (no drop mask), but no report of theirs is awaited or compared.
+        self.absent = frozenset(absent)
+        if not self.absent < set(self.slots):
+            raise ValueError('replay absent slots must be slots of the session and leave one played')
+        k, pilot = plan
+        if type(k) is not int or type(pilot) is not int or not 1 <= k <= self.kmax or not k+2 <= pilot <= PILOT_DELAY_MAX:
+            raise ValueError('replay plan must be K:PILOT with 1 <= K <= the window maximum and K+2 <= PILOT <= 30')
+        self.journal, self.replay_plan = journal, (k, pilot)
+        self.replay_first = {}                # slot -> first tick whose digest is not the journal's
+        self.replay_checked = -1
+        self.replay_missing = 0               # permits whose source tick the journal does not hold (empty blobs)
+
+    def active(self, tick=None):
+        return tuple(s for s in super().active(tick) if s not in self.absent)
+
+    def measured(self, now):
+        return self.measure_from is not None  # no round trips: the plan is the recorded one
+
+    def plan(self, now):
+        k, pilot = self.replay_plan
+        self.schedule.add(0, k+1, pilot, self.kmax)
+        self.plan_at = now
+        self.next_policy = now+self.interval
+        self.announced.append({'epoch': 1, 'at': round(now, 6), 'released': -1, 'permitted': 0, 'start': 0, 'lag': k+1,
+                               'k': k, 'pilot': pilot, 'rtt_ms': 0.0, 'replay': True})
+        self.notices.append(f'NATIVE_GATE PLAN epoch=1 k={k} lag={k+1} pilot_delay={pilot} replay=journal')
+
+    def policy(self, now):
+        return                                # the recorded plan stays
+
+    def packet(self, kind, slot, tick):
+        if kind != 'NGGO':
+            return super().packet(kind, slot, tick)
+        source, epoch, mask = self.meta[tick]
+        if source is None:
+            blobs = ['']*self.clients
+        else:
+            recorded = self.journal.get(source)
+            if recorded is None:
+                self.replay_missing += 1
+                recorded = {}
+            blobs = [recorded[s].get('blob', '') if s in recorded and not (mask >> (s-1)) & 1 else '' for s in self.slots]
+        return (f'NGGO|5|{self.token}|{slot}|{tick}|{"-" if source is None else source}|{epoch}|{self.schedule.text(epoch-1)}|'
+                f'{mask:02x}|'+'|'.join(blobs)).encode('ascii')
+
+    def check(self, tick):
+        super().check(tick)
+        rows, recorded = self.states[tick], self.journal.get(tick, {})
+        for s in self.active(tick):
+            if s in self.replay_first or s not in recorded:
+                continue
+            if rows[s]['digest'] != recorded[s].get('digest'):
+                self.replay_first[s] = tick
+                self.notices.append(f'NATIVE_GATE REPLAY_DIFFERS tick={tick} slot={s} journal={recorded[s].get("digest", "")[:16]} '
+                                    f'now={rows[s]["digest"][:16]}')
+        self.replay_checked = tick
+        if tick and tick % 1800 == 0:
+            equal = ','.join(f'{s}:{self.replay_first.get(s, "-")}' for s in self.slots)
+            self.notices.append(f'NATIVE_GATE REPLAY_STATUS tick={tick} first_differs={equal} missing={self.replay_missing}')
+
+    def summary(self):
+        out = super().summary()
+        out['replay'] = {'plan': list(self.replay_plan), 'first_differs': {str(s): t for s, t in self.replay_first.items()},
+                         'checked': self.replay_checked, 'missing': self.replay_missing}
+        return out

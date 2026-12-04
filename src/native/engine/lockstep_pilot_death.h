@@ -356,7 +356,38 @@ static void pvehk_fade_restore(void) {
  * callers are told apart by the return address; from the seating's sites the menu opens on the client whose own slot
  * the seating runs for (outside any scope: slot 1; inside slot k's scope: slot k) and nowhere else; every other
  * caller (a person's key, the UI's own) passes. The menu system is no part of the simulation. Pinned; else X4's own.
- * Status menu=installed/shown/left out. */
+ * Status menu=installed/shown/left out.
+ * The conversation of now (3 Dec, the wharf action test crew, 2 clients at 150 ms, in 0.25.1 too): opening a menu by
+ * name first cancels a running conversation (0x8c82f0 -> 0x8c85f0, whose branches call ConversationManager::
+ * CancelConversation 0x1179b10 (manager, 0) when [0x38f0a68] is set and the manager [0x38f0a60] is not idle (+0x1a0 != 1),
+ * directly or through 0x8c8550, and open the menu only when that answers 1). That cancel is simulation, and the menu
+ * opened on one client: player 2 docked at tick 3,093 while player 1 hired in a conversation, X4 seated player 2 and
+ * opened "DockedMenu" on client 2 alone, which ended player 1's conversation there ('Next section: g_cancel') and on no
+ * other client; the clients parted at the conversation's mission state. So at a seating site with a conversation
+ * running, every client decides alike from the conversation's owner o (lockstep_conversation_owner.h; nobody: slot 1)
+ * and the seated slot k:
+ *   o != k  the menu opens on no client and nothing is cancelled (a seat change of player k never ends another
+ *           player's conversation; X4's own answer when the cancel fails is not to open the menu);
+ *   o == k  every client cancels it first, here (CancelConversation(manager, 0)), and client k opens the menu.
+ * Pinned (the cancel's head); else as before. Status seatconv=kept/cancelled. */
+#define CONV_SET 0x38f0a68u            /* set while the conversation system is up */
+#define CONV_MANAGER 0x38f0a60u        /* Conv::ConversationManager*; its state at +0x1a0, 1 = idle */
+#define CONV_CANCEL 0x1179b10u         /* ConversationManager::CancelConversation(manager, force) */
+#define CONV_CANCEL_SIZE 0x39u
+#define CONV_CANCEL_SHA "6d038913cf8196f7f29a81d9d48b47383522540c37cf4f13a60a692525a36e62"
+typedef unsigned char (*conv_cancel_fn)(void *manager,unsigned char force);
+static conv_cancel_fn conv_cancel_override;   /* tests only */
+static unsigned cvo_owner_now(void);           /* lockstep_conversation_owner.h: the conversation's owner, 0 nobody */
+/* The conversation manager when a conversation runs (what a menu's open would cancel), else NULL. */
+static unsigned char *conv_running(const unsigned char *base) {
+    uint64_t set=0;unsigned char *manager=NULL;int state=0;
+    if(!base || !read_local(X4B(base,CONV_SET),&set,8) || !set || !read_local(X4B(base,CONV_MANAGER),&manager,8) || !manager) return NULL;
+    return read_local(manager+0x1a0,&state,4) && state!=1?manager:NULL;
+}
+static unsigned char conv_cancel(const unsigned char *base,void *manager) {
+    const conv_cancel_fn cancel=conv_cancel_override?conv_cancel_override:(conv_cancel_fn)(void *)(X4B(base,CONV_CANCEL));
+    return cancel(manager,0);
+}
 #define PVEHK_MENU 0x8c82f0u
 #define PVEHK_MENU_SIZE 0x25bu
 #define PVEHK_MENU_SHA "7e901a2b3eebe35935bc5f456df7841eb55647ac1656b89ccc70f6a5601610f5"
@@ -365,8 +396,9 @@ static void pvehk_fade_restore(void) {
 static const unsigned char pvehk_menu_head[5]={0x48,0x89,0x5c,0x24,0x08};   /* mov [rsp+8],rbx */
 typedef void (*pvehk_menu_fn)(void *name);
 static int pvehk_menu_installed,pvehk_menu_site_test=-1;   /* tests: 1 the call is from a seating site, 0 it is not */
+static int pvehk_menu_conv;                                 /* the conversation rule: the cancel's pin held at the install */
 static unsigned char pvehk_menu_patched[5];
-static volatile LONG64 pvehk_menus_shown,pvehk_menus_kept;
+static volatile LONG64 pvehk_menus_shown,pvehk_menus_kept,pvehk_menu_conv_kept,pvehk_menu_conv_cancelled;
 static pvehk_menu_fn pvehk_menu_original;   /* tests: in place of the trampoline */
 __attribute__((noinline)) static void pvehk_menu(void *name) {
     const uintptr_t ret=X4RB(pnat_base,(uintptr_t)__builtin_return_address(0));
@@ -375,6 +407,12 @@ __attribute__((noinline)) static void pvehk_menu(void *name) {
     pvehk_menu_fn original=pvehk_menu_original?pvehk_menu_original:(pvehk_menu_fn)(void*)(pslot_page+PVEHK_MENU_TRAMPOLINE);
     if(site) {
         const unsigned running=pstk_scope_slot?pstk_scope_slot:1u,own=pstk_capture_slot?pstk_capture_slot:1u;
+        unsigned char *const manager=pvehk_menu_conv?conv_running(pnat_base):NULL;
+        if(manager) {
+            const unsigned owner=cvo_owner_now()?cvo_owner_now():1u;
+            if(owner!=running) {InterlockedIncrement64(&pvehk_menu_conv_kept);InterlockedIncrement64(&pvehk_menus_kept);return;}
+            conv_cancel(pnat_base,manager);InterlockedIncrement64(&pvehk_menu_conv_cancelled);
+        }
         if(running!=own) {InterlockedIncrement64(&pvehk_menus_kept);return;}
         InterlockedIncrement64(&pvehk_menus_shown);
     }
@@ -392,6 +430,7 @@ static void pvehk_menu_install(void) {
     FlushInstructionCache(GetCurrentProcess(),pslot_page,PVIEW_PAGE);
     rel=(int32_t)((intptr_t)(pslot_page+PVEHK_MENU_STUB)-(intptr_t)(X4B(pnat_base,PVEHK_MENU)+5));
     pvehk_menu_patched[0]=0xe9;memcpy(pvehk_menu_patched+1,&rel,4);
+    pvehk_menu_conv=hash_ok(X4B(pnat_base,CONV_CANCEL),CONV_CANCEL_SIZE,CONV_CANCEL_SHA);
     if(pview_cas(PVEHK_MENU,pvehk_menu_head,pvehk_menu_patched,5)) pvehk_menu_installed=1;
 }
 static void pvehk_menu_restore(void) {
@@ -649,6 +688,7 @@ static int pvehk_fwd_once(void **vtable) {
 static int pvehk_forward_on;
 static volatile LONG64 pvehk_forward_events,pvehk_forward_calls,pvehk_forward_owned,pvehk_forward_over;
 static unsigned pvehk_forward_slot;   /* the slot whose event is being handed to player 1's listeners now, else 0 (lockstep_mission_owners.h's notices) */
+static unsigned pvehk_place1_open;    /* X4's own place post on player 1 runs now (pvehk_place_post; lockstep_mission_owners.h's place trees) */
 static unsigned mpp_slot_of(const unsigned char *cue);   /* lockstep_mission_owners.h */
 static int mpp_script_is_first(const unsigned char *cue);   /* ...a plot the others have copies of: player 1's own */
 static int rsch_event_private(unsigned k,unsigned type);    /* lockstep_research_owner.h: a notice about slot k's faction's own library */
@@ -656,6 +696,7 @@ static int rsch_event_private(unsigned k,unsigned type);    /* lockstep_research
  * state, the call's frame rule and the claim of a static cue it made fire */
 static int mpp_place_denied(const unsigned char *cue);static uint32_t mpp_cue_state(const unsigned char *cue);
 static void mpp_place_call(unsigned k,const unsigned char *cue);static void mpp_place_fired(unsigned k,const unsigned char *cue,uint32_t before);
+static void mpp_once_check(const unsigned char *cue);
 static int pvehk_place_mode;   /* the forward hands over a place event of slot k's player now (pvehk_place_forward) */
 static volatile LONG64 pvehk_place_denied;
 /* tests: in place of X4's lookup (then no registration check) and of the cue's owner */
@@ -700,6 +741,10 @@ static void pvehk_forward_from(unsigned k,unsigned char *first,unsigned char *ow
             if(!cue || (!pvehk_forward_lookup_test &&
                         !((unsigned char(*)(void*,void*,unsigned))(void*)(X4B(pnat_base,PVEHK_FWD_LISTENS)))(first,cue,type))) continue;
             if(!read_local(cue,&cv,8) || cv!=(void**)(void*)(X4B(pnat_base,SCRIPT_RNG_CUE_VT))) continue;   /* the engine's own listeners stay player 1's */
+            /* a first player's claim of a static cue that waits again goes here too: its next frame would release it
+             * (mpp_once_check), but an owned cue is never called here, so another player's event never reached it (a
+             * world trigger player 1 fired and its script reset: lockstep_mission_owners.h, place trees) */
+            if(!pvehk_forward_owner_test) mpp_once_check(cue);
             if(pvehk_forward_owner_test?pvehk_forward_owner_test(cue):mpp_slot_of(cue) || mpp_script_is_first(cue)) {
                 InterlockedIncrement64(&pvehk_forward_owned);continue;
             }
@@ -1408,11 +1453,22 @@ static unsigned pvehk_place_note(unsigned char *source,unsigned char *event,doub
     }
     return 0;
 }
+/* Player 1's own place post (X4's, on player 1's object, outside every scope, on the frame thread): what it starts in the
+ * scripts nobody owns is player 1's (lockstep_mission_owners.h, place trees). Status place1=posts. */
+static volatile LONG64 pvehk_place1_posts;
+static int pvehk_place1(const unsigned char *source,const unsigned char *event) {
+    if(!pvehk_place_installed || !pvehk_forward_on || !source || source!=pslot_p1 || pstk_scope_slot || GetCurrentThreadId()!=ui_thread ||
+       !pvehk_place_kind(event)) return 0;
+    InterlockedIncrement64(&pvehk_place1_posts);return 1;
+}
 static uintptr_t pvehk_place_post(unsigned char *source,unsigned char *event,double time,unsigned char immediate) {
     _Alignas(16) unsigned char copy[PVEHK_EVENT_SIZE];
     const unsigned k=pvehk_place_note(source,event,time,copy);
+    const int own1=pvehk_place1(source,event);
+    if(own1) ++pvehk_place1_open;
     const uintptr_t answer=pvehk_place_post_test?pvehk_place_post_test(source,event,time,immediate):
         ((uintptr_t(*)(void*,void*,double,unsigned char))(void*)(X4B(pnat_base,PVEHK_EVENT_POST_NOW)))(source,event,time,immediate);
+    if(own1 && pvehk_place1_open) --pvehk_place1_open;
     if(k) pvehk_place_own_note(k,copy,time);
     return answer;
 }
@@ -1432,8 +1488,8 @@ static void pvehk_place_restore(void) {
     for(unsigned i=0;i<PVEHK_PLACE_SITES;i++) if(!pres_site_uninstall(pvehk_place_sites[i],PVEHK_EVENT_POST_NOW,pvehk_place_patched[i])) pvehk_place_installed=1;
 }
 static int pvehk_place_status(char *out,size_t capacity) {
-    const int n=snprintf(out,capacity," place=%d/%lld/%lld/%lld/%lld/%lld/%lld",pvehk_place_installed,(long long)pvehk_place_seen,(long long)pvehk_place_own,
-        (long long)pvehk_place_body,(long long)pvehk_place_forwarded,(long long)pvehk_place_unscoped,(long long)pvehk_place_denied);
+    const int n=snprintf(out,capacity," place=%d/%lld/%lld/%lld/%lld/%lld/%lld place1=%lld",pvehk_place_installed,(long long)pvehk_place_seen,(long long)pvehk_place_own,
+        (long long)pvehk_place_body,(long long)pvehk_place_forwarded,(long long)pvehk_place_unscoped,(long long)pvehk_place_denied,(long long)pvehk_place1_posts);
     return n>0 && (size_t)n<capacity?n:0;
 }
 static void pvehk_event_post(unsigned char *player,unsigned vtable,uint64_t was,uint64_t is,double now) {
@@ -2263,8 +2319,9 @@ static int pdeath_status(char *out,size_t capacity) {
                                               (long long)pvehk_enters_unscoped,(long long)pvehk_board_others);
     if(n>0 && (size_t)n<capacity) n+=snprintf(out+n,capacity-(size_t)n," fade=%d/%lld/%lld",pvehk_fade_installed,
                                               (long long)pvehk_fades_shown,(long long)pvehk_fades_kept);
-    if(n>0 && (size_t)n<capacity) n+=snprintf(out+n,capacity-(size_t)n," menu=%d/%lld/%lld",pvehk_menu_installed,
-                                              (long long)pvehk_menus_shown,(long long)pvehk_menus_kept);
+    if(n>0 && (size_t)n<capacity) n+=snprintf(out+n,capacity-(size_t)n," menu=%d/%lld/%lld seatconv=%d/%lld/%lld",pvehk_menu_installed,
+                                              (long long)pvehk_menus_shown,(long long)pvehk_menus_kept,pvehk_menu_conv,
+                                              (long long)pvehk_menu_conv_kept,(long long)pvehk_menu_conv_cancelled);
     if(n>0 && (size_t)n<capacity) n+=snprintf(out+n,capacity-(size_t)n," events=%d/%lld/%d/%lld deliver=%lld/%lld/%lld/%lld kill=%d/%lld leak=%d/%lld did=%d/%d/%lld seen=",pvehk_events_on,(long long)pvehk_events_posted,pvehk_events_more,(long long)pvehk_events_unscoped,
                                               (long long)pvehk_delivered_scoped,(long long)pvehk_delivered_plain,(long long)pvehk_delivered_inside,(long long)pvehk_delivered_unseated,
                                               pvehk_did_sites[PVEHK_DID_KILL].installed,(long long)pvehk_did_sites[PVEHK_DID_KILL].told,

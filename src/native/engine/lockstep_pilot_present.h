@@ -841,14 +841,79 @@ static void pres_stop_uninstall(void) {
     if(!pres_stop_installed) return;
     if(pview_cas(PRES_END,pres_stop_patched,pres_stop_head,PRES_END_HEAD)) pres_stop_installed=0;   /* else not ours: the check names it */
 }
+/* ---- player 1's enemy warning on clients 2..N (with native_gate_sound_source; 3 Dec) ----
+ * X4 plays its "enemy nearby" alert (libraries/parameters.xml enemywarning/nearby: ui_notification_player_alert_07, a 2D
+ * sound) from the ObjectEnteredPlayerView handler 0x6d1130 for X4's own player, slot 1 on every client: 0x7075d0 tests the
+ * player's cooldown (+0x69a0) and the relation, reads its ship's Gravidar contacts, starts the sound at 0x707b68 (call
+ * 0x14e8ec0, no emitter) when at most one filtered contact is left, then sets the cooldown. So client k heard player 1's
+ * alert for a hostile near player 1, wherever player 2 was (live 3 Dec, two clients at 150 ms: the alert started on both
+ * clients one step apart; the 0.25.1 report "the hostile-contact sound repeats"). On client k that one call goes to a stub
+ * of ours that counts it and returns: the start's value is not used (0x707b6d overwrites rax), and everything before and
+ * after it runs as on client 1, the cooldown included; the start's own draws are the sound system's words
+ * (native_gate_sound_rng 'split'), never the simulation's. Client k gets no alert for its own player (X4 makes none).
+ * Pinned: the call's opcode and rel32 to the sound start, and the getter call 0x7076d0 (0x707da0) of the same function;
+ * a mismatch leaves the call as X4 has it (warn=-1), the rest of the sound's source unaffected. Status warn=installed/dropped. */
+#define PRES_WARN_CALL 0x707b68u          /* in 0x7075d0: call 0x14e8ec0, the enemy warning's sound start */
+#define PRES_WARN_RET 0x707b6du
+#define PRES_WARN_GETTER_CALL 0x7076d0u   /* in 0x7075d0: call 0x707da0, the "enemywarning_nearby" sound */
+#define PRES_WARN_GETTER 0x707da0u
+#define PRES_WARN_STUB_BYTES 9u           /* lock inc qword [rip+d]; ret */
+static int pres_warn_installed,pres_warn_refused;
+static unsigned char *pres_warn_page;
+static volatile LONG64 *pres_warn_count;  /* on a near data page: the stub counts the starts it took */
+static unsigned char pres_warn_original[5],pres_warn_patched[5];
+static int pres_warn_pins(void) {
+    const unsigned char *call=X4P(PRES_WARN_CALL),*get=X4P(PRES_WARN_GETTER_CALL);
+    const int32_t rel=X4D(PRES_SOURCE,PRES_WARN_RET),grel=X4D(PRES_WARN_GETTER,PRES_WARN_GETTER_CALL+5u);
+    return call[0]==0xe8 && !memcmp(call+1,&rel,4) && get[0]==0xe8 && !memcmp(get+1,&grel,4) &&
+        (PRES_WARN_CALL&~15u)==((PRES_WARN_CALL+4u)&~15u);   /* one 16-byte block: one compare-and-swap */
+}
+/* The stub at `at`: lock inc qword [counter]; ret (a leaf: no frame, no call, no unwind entry needed). */
+static int pres_warn_stub(unsigned char *at,volatile LONG64 *counter) {
+    const intptr_t d=(intptr_t)counter-(intptr_t)(at+8);
+    if(d<INT32_MIN || d>INT32_MAX) return 0;
+    const int32_t rel=(int32_t)d;
+    at[0]=0xf0;at[1]=0x48;at[2]=0xff;at[3]=0x05;memcpy(at+4,&rel,4);at[8]=0xc3;
+    return 1;
+}
+static uint64_t pres_warn_dropped(void) {return pres_warn_count?(uint64_t)*pres_warn_count:0;}
+static int pres_warn_install(void) {
+    DWORD old,ignored;
+    if(pres_warn_installed) return 1;
+    if(!pres_warn_pins()) {pres_warn_refused=1;return 0;}
+    if(!pres_warn_page && !(pres_warn_page=pslot_alloc_page())) return 0;
+    if(!pres_warn_count) {
+        unsigned char *data=pslot_alloc_page();
+        if(!data) return 0;
+        pres_warn_count=(volatile LONG64*)(void*)data;*pres_warn_count=0;
+    }
+    if(!VirtualProtect(pres_warn_page,PVIEW_PAGE,PAGE_READWRITE,&old)) return 0;
+    memset(pres_warn_page,0xcc,0x40);
+    if(!pres_warn_stub(pres_warn_page,pres_warn_count)) return 0;
+    if(!VirtualProtect(pres_warn_page,PVIEW_PAGE,PAGE_EXECUTE_READ,&ignored)) return 0;
+    FlushInstructionCache(GetCurrentProcess(),pres_warn_page,PVIEW_PAGE);
+    unsigned char *site=X4B(pnat_base,PRES_WARN_CALL);
+    const intptr_t d=(intptr_t)pres_warn_page-(intptr_t)(site+5);
+    if(d<INT32_MIN || d>INT32_MAX) return 0;
+    const int32_t rel=(int32_t)d;
+    memcpy(pres_warn_original,site,5);pres_warn_patched[0]=0xe8;memcpy(pres_warn_patched+1,&rel,4);
+    if(!pview_cas(PRES_WARN_CALL,pres_warn_original,pres_warn_patched,5)) return 0;
+    pres_warn_installed=1;return 1;
+}
+static void pres_warn_uninstall(void) {
+    if(pres_warn_installed && pview_cas(PRES_WARN_CALL,pres_warn_patched,pres_warn_original,5)) pres_warn_installed=0;   /* else not ours: the check names it */
+}
 static int pres_source_install(void) {
     if(pres_source_installed) return 1;
     if(!pres_stop_install()) return 0;   /* the stop first: a voice the rule moves can always be stopped */
     if(!psnd_site_install(PRES_SOURCE,pres_source_head,PRES_SOURCE_HEAD,PRES_SOURCE_STUB,pres_source_load,sizeof(pres_source_load),(const void*)pres_source_rule,PSND_OUT_R9,1,
                           pres_source_head,PRES_SOURCE_HEAD,PRES_SOURCE+PRES_SOURCE_HEAD,pres_source_patched)) {pres_stop_uninstall();return 0;}
-    pres_source_installed=1;return 1;
+    pres_source_installed=1;
+    pres_warn_install();   /* player 1's enemy warning: not on this client (warn= in the status; a refusal leaves it as X4's) */
+    return 1;
 }
 static void pres_source_uninstall(void) {
+    pres_warn_uninstall();
     if(pres_source_installed) {
         pres_source_installed=0;   /* the rule answers X4's emitter from here on */
         if(!pview_cas(PRES_SOURCE,pres_source_patched,pres_source_head,PRES_SOURCE_HEAD)) pres_source_installed=1;   /* not ours: the check names it */
@@ -857,11 +922,13 @@ static void pres_source_uninstall(void) {
 }
 static int pres_source_intact(void) {
     return (!pres_source_installed || !memcmp(X4B(pnat_base,PRES_SOURCE),pres_source_patched,PRES_SOURCE_HEAD)) &&
-        (!pres_stop_installed || !memcmp(X4B(pnat_base,PRES_END),pres_stop_patched,PRES_END_HEAD));
+        (!pres_stop_installed || !memcmp(X4B(pnat_base,PRES_END),pres_stop_patched,PRES_END_HEAD)) &&
+        (!pres_warn_installed || !memcmp(X4B(pnat_base,PRES_WARN_CALL),pres_warn_patched,5));
 }
 static int pres_source_status(char *out,size_t capacity) {
-    const int n=snprintf(out,capacity," source=%d/%d/%lld/%lld/%lld/%lld stop=%d/%lld/%lld/%lld",pres_source,pres_source_installed,(long long)pres_source_starts,(long long)pres_source_moved,
-        (long long)pres_source_kept,(long long)pres_source_parked,pres_stop_installed,(long long)pres_stop_calls,(long long)pres_stop_moved,(long long)pres_stop_parked);
+    const int n=snprintf(out,capacity," source=%d/%d/%lld/%lld/%lld/%lld stop=%d/%lld/%lld/%lld warn=%d/%llu",pres_source,pres_source_installed,(long long)pres_source_starts,(long long)pres_source_moved,
+        (long long)pres_source_kept,(long long)pres_source_parked,pres_stop_installed,(long long)pres_stop_calls,(long long)pres_stop_moved,(long long)pres_stop_parked,
+        pres_warn_refused?-1:pres_warn_installed,(unsigned long long)pres_warn_dropped());
     return n>0 && (size_t)n<capacity?n:0;
 }
 /* ---- a sound's first play (native_gate_sound_play_scope, a session default; stop 223) ----

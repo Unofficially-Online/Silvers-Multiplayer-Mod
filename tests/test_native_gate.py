@@ -146,6 +146,31 @@ class NativeBarrierTests(unittest.TestCase):
             with self.assertRaises(ValueError):
                 module.Barrier(TOKEN, tick_hz=bad)
 
+    def test_seta_steps_pass_and_the_real_step_still_catches_another_rate(self):
+        """SETA (lockstep_seta.h): a step advances the game time by dt * speed, speed 1..6, the real time by dt. The relay
+        takes any such game step (the ramp's too) as long as every client's game time is equal; above 6x, below 1x or a
+        real step of another rate stops the session."""
+        for relative in (False, True):
+            b = module.Barrier(TOKEN, relative_real=relative, tick_hz=30)
+            game, real = 7.0, 3.0
+            def send(slot, tick, g, r):
+                return b.receive(f"NGSTATE|1|{TOKEN}|{slot}|{tick}|{struct.pack('>d', g).hex()}|{struct.pack('>d', r+slot*(10 if relative else 0)).hex()}|{'b'*64}".encode(),
+                                 ('127.0.0.1', 10000+slot), tick)
+            for tick, speed in enumerate((1, 1, 1.5, 3.7, 6, 6, 6, 4.2, 1), 0):
+                if tick:
+                    game, real = game+speed/30, real+1/30
+                send(1, tick, game, real);send(2, tick, game, real)
+            self.assertIsNone(b.failed, relative)
+            game, real = game+6.5/30, real+1/30
+            send(1, 9, game, real);send(2, 9, game, real)
+            self.assertRegex(b.failed or '', r'^native_dt_mismatch_player_[12]_tick_9$', relative)
+        # Every client at 60 Hz under a 30 Hz relay: a 2/30 game step is a SETA step, the real step is not.
+        b = module.Barrier(TOKEN, tick_hz=60)
+        self.send(b, 1, 0, 0);self.send(b, 2, 0, 0)
+        self.send(b, 1, 1, 1, delta=1/30-1/60);self.send(b, 2, 1, 1, delta=1/30-1/60)
+        self.assertRegex(b.failed or '', r'^native_dt_mismatch_player_[12]_tick_1$')
+        self.assertEqual(module.SETA_FACTOR_MAX, 6.0)
+
     def test_actual_state_mismatch_stops_both(self):
         b = module.Barrier(TOKEN)
         self.send(b, 1, 0, 0)

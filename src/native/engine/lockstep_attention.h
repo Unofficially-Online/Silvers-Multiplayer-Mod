@@ -19,7 +19,7 @@ static void attention_execute(attention_fn original,attention_sample *s,unsigned
     unsigned char *object=self;uint64_t saved=rng?*rng:0;s->initialized=0;
     memcpy(&s->due_before,object+0x2e0,8);memcpy(&s->level_before,object+0x1ec,4);
     if(attention_initial && !attention_initialized[actor-1]) {
-        *(double*)(object+0x2e0)=time-gate_tick_dt();attention_initialized[actor-1]=1;s->initialized=1;++attention_inits;
+        *(double*)(object+0x2e0)=time-gate_step_dt();attention_initialized[actor-1]=1;s->initialized=1;++attention_inits;
     }
     const int restore_rng=attention_seeded && rng;
     __try {
@@ -92,7 +92,7 @@ static void attention_all_apply(attention_fn original,void *self,uint64_t *rng,d
     if(first<0) {attention_all_stage="table";++attention_failures;original(self);return;}
     ++attention_all_calls;++attention_all_frame_calls;
     if(first) {
-        double now=time-gate_tick_dt();memcpy(object+ATTENTION_DUE,&now,8);++attention_all_inits;++attention_all_frame_inits;
+        double now=time-gate_step_dt();memcpy(object+ATTENTION_DUE,&now,8);++attention_all_inits;++attention_all_frame_inits;
         if(!attention_all_first) attention_all_first=stats.issued;
     }
     uint64_t saved=*rng;

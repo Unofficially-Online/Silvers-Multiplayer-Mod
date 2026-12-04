@@ -120,6 +120,8 @@ static unsigned char pfslot_site_patched[5];
 static uint64_t pfslot_update_tick;
 static const char *pfslot_stage="off",*pfslot_why="-";
 static volatile LONG64 pfslot_hook_calls,pfslot_late,pfslot_getups_claimed,pfslot_dying_skips;
+static void vsc_fpc_rescene(unsigned char *fpc);   /* lockstep_view_scenes.h: an FPC's character into its zone's scene */
+static int rc_read_original(unsigned rva,unsigned char *copy,unsigned size);   /* lockstep_region_camera.h: its patches as X4's */
 static const struct {unsigned rva,size;const char *sha;} pfslot_pin_table[]={
     {0x716d80u,0xa0,"799f73503d1970523fe2e4f5e9d49765d5f064ee1075a5165a386c928d13d1db"},    /* may stand up */
     {0x70eee0u,0xc5,"cbfda6c137772e7a8e953f36f47af499bd3fcf7ec7e6a208c1024f7377810e39"},    /* the FPC unless the singleton has one */
@@ -703,6 +705,7 @@ static int pfslot_stand(unsigned k,double now,int place,int *placed) {
     __try {
         pfslot_fn.make_fpc(s->player);fpc=pfslot_fpc_of(s->player);
         if(fpc) {
+            vsc_fpc_rescene(fpc);   /* a character made in an earlier walk: into this sector's scene (lockstep_view_scenes.h) */
             if(!fpc[PFSLOT_FPC_READY]) pfslot_fn.pose(fpc,pose,now,1);
             if(place) {pfslot_settle(fpc);pfslot_seed(s,fpc);at=pfslot_place(s);}   /* X4's seated FPC: own pose, base (above) */
         }
@@ -781,7 +784,7 @@ static void pfslot_update_walkers(void) {
         /* Its ship died earlier in this frame (lockstep_pilot_death.h): its room, the walk's frame, is being killed. */
         if(pslot_ship_dying(&pslots[k])) {InterlockedIncrement64(&pfslot_dying_skips);continue;}
         if(!pslot_enter(k)) {pfslot_async("slot_update_scope");return;}
-        __try {pfslot_fn.update(f->fpc);}
+        __try {vsc_fpc_rescene(f->fpc);pfslot_fn.update(f->fpc);}
         __except(GetExceptionCode()==EXCEPTION_ACCESS_VIOLATION?EXCEPTION_EXECUTE_HANDLER:EXCEPTION_CONTINUE_SEARCH) {fault=1;}
         int left=pslot_leave(k);
         InterlockedIncrement64(&f->updates);
@@ -791,6 +794,7 @@ static void pfslot_update_walkers(void) {
 }
 /* The call at 9fe604: X4's update of the singleton's FPC, then every walking slot's in its scope. */
 static void pfslot_update(void *fpc) {
+    if(pslot_frame_thread() && !pstk_scope_slot) vsc_fpc_rescene(fpc);   /* X4's own FPC: its character in its zone's scene */
     pfslot_fn.update(fpc);
     InterlockedIncrement64(&pfslot_hook_calls);
     if(!pslot_frame_thread() || pstk_scope_slot) {pfslot_async("slot_update_outside_frame");return;}
@@ -918,6 +922,12 @@ static int pfslot_pins(void) {
         for(unsigned i=0;ok && i<PFSLOT_PIN_COUNT;i++) {
             if(pfslot_pin_table[i].sha[0]=='-') ok=!memcmp(X4P(pfslot_pin_table[i].rva),X4EXPECT(pfslot_pin_table[i].rva,pfslot_handler_bytes,sizeof(pfslot_handler_bytes)),
                                                                  sizeof(pfslot_handler_bytes));
+            else if(pfslot_pin_table[i].rva==PFSLOT_FPC_UPDATE) {
+                /* the walking update holds the view scenes' frame jump once that group is in (lockstep_view_scenes.h): as X4's */
+                static unsigned char copy[0x1a6f];const unsigned size=pfslot_pin_table[i].size;
+                ok=size<=sizeof(copy) && read_local(X4P(PFSLOT_FPC_UPDATE),copy,size) && rc_read_original(PFSLOT_FPC_UPDATE,copy,size) &&
+                   hash_ok(copy,size,pfslot_pin_table[i].sha);
+            }
             else ok=fpcb_pin_hash(image,pfslot_pin_table[i].rva,pfslot_pin_table[i].size,pfslot_pin_table[i].sha);
             if(!ok) pin_failed_rva=pfslot_pin_table[i].rva;
         }

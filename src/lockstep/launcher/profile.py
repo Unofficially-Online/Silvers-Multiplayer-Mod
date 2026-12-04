@@ -15,9 +15,13 @@ import shutil
 
 from . import game
 
-ALL_PROFILES = (45850, 45851, 45853, 45854, 45855, 45856, 45857, 45858)
+ALL_PROFILES = (45850, 45851, 45853, 45854, 45855, 45856, 45857, 45858, 45859, 45860, 45861, 45862,
+                45863, 45864, 45865, 45866, 45867, 45868, 45869, 45870)
 # A second session on the same PC beside a running one takes its profiles from further down the list: the environment
-# variable X4LS_FIRST_PROFILE is the index its client 1 starts at (2: clients 1 and 2 use 45853 and 45854).
+# variable X4LS_FIRST_PROFILE is the index its client 1 starts at (2: clients 1 and 2 use 45853 and 45854). 45859..45862
+# (indexes 8..11) and 45863..45870 (12..19, 3 Dec) are for a test PC that runs many clients at once
+# (docs/LAUNCHER.md "other Windows PCs"). Another session's X4 counts as a launcher client by any launcher profile id
+# (ownsettings.ours: 45800..45899), not only these: a slot added later never stops an older checkout's sessions.
 FIRST_PROFILE = max(0, min(len(ALL_PROFILES) - 1, int(os.environ.get('X4LS_FIRST_PROFILE', '0') or 0)))
 PROFILES = ALL_PROFILES[FIRST_PROFILE:] + ALL_PROFILES[:FIRST_PROFILE]
 CAPTURE_PROFILE = 45841  # tools/dev/native_gate_snapshot.lua only saves inside .../45841/save
@@ -224,6 +228,7 @@ def prepare(profile, extension_ids, width=1280, height=720, snapshot=None, root=
     (path / 'save').mkdir(parents=True)
     (path / 'config.xml').write_text(with_settings(config_xml(width, height, fast, borderless), settings))
     last_note = ''
+    ownsettings.last_held = []
     if source:
         last_note = ownsettings.apply(path, source, kept, settings)
     elif own is not None:

@@ -119,6 +119,52 @@ default, display only): a bullet is drawn where its last two steps put it at the
 the guns of your drawn ship, and the radar turns with the heading you see. `RENDER_SHOTS` and `RENDER_RADAR` in the
 client log say what ran.
 
+**The radar while you turn (3 Dec, 0.25.1's known bug "radar icons pop and jiggle").** Until 0.25.1 the radar turned to
+the heading you see only in the frames where X4's radar camera had been made from the same moment as your ship's
+published pose; in the others (35 to 70% of the frames while turning) it stayed at X4's own heading, so in a turn the
+whole radar swung between two headings from frame to frame and every icon with it. Now the radar camera's own heading is
+read from X4's entry itself (`RENDER_RADAR lag=`), and every frame turns it to the heading you see
+(`native_gate_render_radar='rotate_sim'` is the 0.25.1 behaviour, for an A/B). Live A/B on 3 Dec (two clients at 150 ms,
+the Xenon battle beside both players, both turning by the stick; verdicts summed over the yaw phases): 0.25.1's model
+left 74% of the frames at X4's heading, now 0% (both clients, in sync, 7,240 steps each run). While the ship pitches
+through the vertical about half the frames still keep X4's own entry (its heading is not defined there). `HUD_BOXES links=` counts the HUD's
+target elements that appear, vanish and come back within 60 frames; `tools/dev/radar_capture.py` measures the radar's
+icons from pictures of a test window (appear, vanish, blinks, jitter, reversals).
+
+**The enemy-nearby alert is player 1's (3 Dec).** X4 sounds its "enemy nearby" alert (ui_notification_player_alert_07)
+when a hostile enters the view of X4's own player, which is player 1 on every PC; in 0.25.1 players 2 and up heard
+player 1's alerts, for hostiles they could not see, wherever they were (live: the alert started on both clients one step
+apart). With `native_gate_sound_source` (a default) clients 2..N no longer start that one sound; everything else of the
+alert (its cooldown) runs as on player 1's PC, so the game stays the same (`warn=installed/dropped` in the PILOT_INPUTS
+present row). X4 makes no alert for players 2 and up themselves yet. `native_gate_sound_watch = {'sound id', ...}`
+counts the starts of any sound on a client (`SOUND_WATCH` rows, and `SOUND_WATCH_NEW` for every sound the first time).
+
+**Each player's autopilot notices and mode tint are its own (3 Dec, the 0.25.1 two-PC game: "if player 1 engages
+autopilot it breaks it for player 2", "the orange UI effect doesn't appear for player 2 when they engage travel mode").**
+The host's log of that game shows no change of player 2's autopilot, travel or speed at any of player 1's autopilot
+starts; what player 2 saw was player 1's: at tick 24561 player 1's autopilot failed four ticks after its start (X4's
+"Target is invalid. Deactivating autopilot.", line 10002:925), and that notification, which X4's autopilot script
+(aiscripts/move.autopilot.xml) shows, appeared on every screen. A notification, help text, menu, sound or picture that
+a player's own AI scripts show (its ship computer's autopilot, its ship's crew) now shows on that player's own PC only, as
+its missions' already did (`ai_show=` in MISSIONS_PER_PLAYER). And a player 2 and up gets the cockpit tint X4 gives player
+1 for its modes: orange while its travel drive is on, cyan for the long-range scan, magenta for the scan mode, on its own
+screen only (`UI_MODE_TINT` rows; `gate.mode_tint_look()`); X4's pulse while the travel drive charges is not copied (the
+tint is steady from the start). "Travel mode keeps canceling" and "the combat tag of player 1 affects player 2" were one
+cause: hits on a player's ship are applied from the probe's Lua (hit claims) in a local phase of the UI thread, so X4's
+travel disruption of the hit player's ship ("stop the player's travel") was taken for this client's own key, and client 2
+sent it as player 2's. Live run 20261203-144919: player 1 fought two Xenon in the Asteroid Belt while player 2's
+autopilot travelled in Argon Prime, and each of player 1's hits (ticks 7263..7272) ended player 2's travel. The claims'
+damage now runs as the simulation's on every client (`apply_stock=` in HIT_CLAIMS_STATUS): the hit player's travel ends,
+nobody else's. The other way round it was a bump: X4 asks the controller of a ship that touches something what to do
+(PlayerController slot 22), and its answer for a hard contact disrupts the travel of the universe player's ship, which
+for a player 2's ship outside its scope was player 1's (live run 20261203-162448: player 2's ship bumped its autopilot's
+target at 7996 and player 1's travel, in another cluster, ended at 7999); player 2's own travel went on. That question
+now runs in the touching player's own scope (`contact=` in PILOT_INPUTS): its own travel ends, as X4 does for player 1.
+`tools/dev/action_tests.py run apxtalk` checks four halves, two side by side and two in other clusters:
+one player flies on its autopilot in travel while the other engages and stops its own, starts one on a ship that then
+leaves the world, travels, scans and fights two Xenon fighters. A holder's travel that ends within 20 km of its own
+target is X4's approach (the drive stops about 10 km out) and is noted, not failed.
+
 **On foot** (27 Nov, the showcase's walk on a dock looked stuttery) another player's figure is drawn at that player's
 own place, half a metre behind its eye, moving with the picture in every frame (`render_foot` 'follow', on by default,
 display only), and while you walk your camera goes on along your walk in the frames between two steps (your HUD and the
@@ -203,10 +249,16 @@ controls (player 1 lands on foot inside and walks to the seat). `PILOT_FIRE_STAT
 
 **Avoid:**
 
-- SETA (time acceleration) is off in a session, for every player alike (since 1 Dec; before, the host's SETA key ran
-  for both players and everyone else's was refused). The session's game runs one fixed step per tick for everybody,
-  and one player's SETA would set the game speed of all. The key, and the map's SETA hotkey, do nothing but an info
-  line ("no SETA in a session"). (The Pause key is refused since 11 Nov, see above.)
+- (The Pause key is refused since 11 Nov, see above.)
+
+**SETA when everybody presses it** (3 Dec, `lockstep_seta.h`, [SETA.md](SETA.md)): each player presses X4's own SETA
+key (J; the map's SETA hotkey and the docked menu work too) and needs X4's SETA device, as in single player. The game
+runs at X4's 6x for everybody while every player in the session has SETA on; the chat box and the info line say
+`SETA: waiting for Mara, Tobi` until then, `SETA 6x` when it runs. Any player who turns it off, or whom X4 interrupts
+(hit, under fire, out of the seat), ends it for everybody at once (`SETA stopped: Mara was hit`); the others stay asking
+and only wait for that player to press it again. The step clock stays 30 steps a second; each step advances 0.2 s of
+game time instead of 1/30 s. Mixed Windows/Linux sessions have it off. Before 3 Dec SETA was off for everybody (1 Dec;
+before that the host's key ran for both players).
 
 **Flight modes are each player's own** (fixed 1 Dec, 0.23.0 report): the travel drive, scan mode and long-range scan
 of player 1 tinted player 2's cockpit and HUD and played player 1's mode sounds on player 2's PC (md/modes.xml runs on
@@ -3502,6 +3554,59 @@ Proof (28 Nov, build ld17 = a40a9a9c, this branch merged with the release line p
 - Not this class: the showcase take mine0 still parts at 348 (24 objects given bodies on one client when they connect
   into a zone after player 1's cross-sector warp; a shared ID each).
 
+### The player who stays where player 1 left: a station's floor and hull (3 Dec; user report on 0.25.1)
+
+The user's internet game on 0.25.1 (Steam hotfix build): "player 2 is falling through the station", then "station
+collision as well". Host log: player 1 jumped from the Asteroid Belt to Getsu Fune (another cluster) at tick 13580
+while player 2 stayed; the view scenes' status went `assigns 1->2, pins 0` with `rebases` unchanged. Player 2 docked
+there, stood up at 14896 and stepped onto the dock at 15173 (room 0x6dce4): its place fell 1,900 m in 20 s and X4 put
+it back in its ship, four times by 17142. The same happened in Mars at 8180. Both clients agreed throughout: the fall
+was the simulation's, not a picture.
+
+- **Cause, scene A not pinned under 'latch'.** With `native_gate_view_scenes_anchor='latch'` (28 Nov) X4's camera call
+  for A, where the pin used to be decided, is skipped, and vsc_anchors pinned A only after vsc_latch_home had already
+  given the sector view point 1 left a table scene (a new sector of view point 2): "tabled", so never a pin. Every body
+  made in that sector before (the station, the ships around) stayed in A, which went with player 1 to a sector of
+  another cluster without a rebase; whatever got a body there afterwards (player 2's ship after a zone change, player 2's
+  walking character) was in the new scene, which holds no station. Now the pin is decided before the table, at the
+  latch and at slot 943's question for view point 1's new sector (its ship's re-parent): `pin:<latch>/<ask>/..`.
+- **Scene A's anchor late for the ships that arrive.** The same 'latch' change left A's anchor where it was until the
+  latch also when nobody stayed behind, so the ships re-bodied inside player 1's re-parent (its own, and another
+  player's arriving in the same tick) were made in the old anchor's frame, which the latch's move into another cluster
+  does not rebase (the gates agent, 3 Dec: both players teleported into the Asteroid Belt at one tick, no jump gate
+  trigger for either). Now A moves to player 1's new zone at that question, as X4's camera call did inside the same
+  re-parent in 'native': `pin:../../<moved>`.
+- **The walking frame.** X4's FirstPersonController makes its character (a JPH::CharacterVirtual) in the scene of its
+  zone but moves it in the frame of scene A's anchor (0xd7fd81 in the walking update, 0xd82c72 in the placement): right
+  for X4's one player, wrong for any walker in a table scene, player 1 included while A is pinned elsewhere. Both reads
+  now take the character's own scene (two jumps of the view_scenes group), and before each walking update the character
+  is moved into the scene its zone answers now (an FPC lives from walk to walk): `fpc:<moved>/<inner body>/<no scene>`.
+- Test: `tools/dev/action_tests.py run apart` (and `--swap`, `--together`, and `rooms --apart`): one player leaves for a
+  station of another cluster, the other stays (`--together`: both are put there at one tick, on opposite sides); each flies at its station's centre (must stop at the hull), docks, walks out and must
+  stay on the floor for 20 s. Script op `obj_dist SAVED` (distance to an object's centre, speed, hull, shield).
+  The flight goes through one of the station's big modules (the save's module offsets): a station's centre can be empty
+  space (CZF-533's modules all sit 1.2 km and more above it, and a flight at the centre passed through with nobody away).
+
+Proof (3 Dec, branch contrib/ferrite-p2fall 3e6faba2 on p2-all cf6970f7, two clients on one PC at 150 ms; 9.00 = the
+pinned install, hotfix = Steam 634655 with X4_BUILD unmapped=0):
+- `apart` (player 1 to BBD-972 in cluster_08, player 2 stays at CZF-533), 9.00 and hotfix alike: A pinned to player 2's
+  sector at player 1's question (`pin:0/1/0`, `a:2/1/..`), player 1's sector a table scene; player 2's ship stopped at
+  CZF-533's pier 1,973 m from its centre, as in the same-sector baseline (nobody away: 1,973 m); player 2 stood on the
+  dock floor at 1.67-1.69 m for 20 s, player 1 on BBD-972's; in sync (5,681 and 5,652 ticks, 3 captures each).
+- `apart --swap` (9.00): player 1 stays (1,290 m at CZF-533's dock area, as in the baseline), player 2 alone in its table
+  scene hit BBD-972's pier and turned aside 1,224 m from its centre; both floors held; in sync.
+- `apart --together` (9.00, hotfix with `--dock2`) and `--together --back` (9.00): A's anchor moved at the question
+  (`pin:0/0/1`, back `0/0/2`); every floor held; on the hotfix both ships stopped at BBD-972's hull; all in sync.
+- `rooms --apart` (9.00 and hotfix): player 1 in the other cluster docked, walked to the transporter and travelled to the
+  Security Office; player 2 stood on CZF-533's dock floor the whole run (222-224 rows at 1.67-1.69 m), its guided walk to
+  the transporter stuck as in the same scenario before this change (a rig fault at that bay); in sync (11,206 and
+  11,149 ticks). The hotfix run's runtime ID word was a tick apart at 47 ticks (equal totals, world equal): two station
+  NPCs' meet-and-greet (NPC::Move 0x6c5690 -> 'meetandgreet' -> md.NPC_UseCases) a tick later on client 2, the station
+  people's class, not this change.
+- Not done: the 0.25.1 gate as a live control (it refuses the newer probe's ui_frames); the user's host log is the
+  failure's record. Open from the gates agent: a jump gate pass after both players were teleported back into the sector
+  they had left through it.
+
 ## Interior nav meshes: no rebuild on one client alone, the gather from simulation poses (27 Nov; two clients on one PC)
 
 The showcase's take crisis1 (snapshot 005, player 2 in the Argon frigate `0xa214c`, at rest in its cockpit during X4's
@@ -3818,6 +3923,66 @@ Gains, the laptop alone, solo, the rk9 save with the perf flight, seven path hel
   X4 1.81 -> 1.92 cores.
 - With two clients on the laptop (G3 against F3, both keys on against path_parallel alone): 27.7 -> 28.8 ticks/s.
 Not run yet: a hot join, the Linux gate (Windows-only), a session between two PCs.
+
+## The Gravidar pass beside the pathing pass alone: 'pass' (3 Dec; a session default for a day, opt-in again)
+
+Opt-in again since the evening of 3 Dec (`native_gate_defaults.lua` D.EXCLUDED): the 4-player battle capture (save_009,
+plan4, 3 PC clients + the laptop, 150 ms, the defaults with 'pass'; perf4r run 20261203-110451) split with it. The laptop's
+digest parted at 3600; the three PC clients then parted from one another between ticks 4160 and 4220 (their RUNTIME_IDS,
+CREATED_IDENTITIES, GRAVIDAR_KEY and SCRIPT_RNG digests at once; the 5400 census 840 ships apart in motion in the two
+battle zones; 1800 and 3600 equal). Three PC clients parting three ways is no input of one client: something inside each
+client ran differently. Open: the same capture with it off as the control, then the race (the unlocked active-source vector
+below is the first suspect: whether the pathing pass changes an attention).
+
+Where a battle step goes (two clients on this PC at 150 ms, the perf battle: `tools/dev/perf_stats.py overlay --plan battle`,
+62 ships around both players, ticks 1,500..6,200; DLL c22a336d): the MoveWorker's step was 39.4 ms. Of it, `path_release`
+took 10.5 ms: the gated Gravidar pass 5.1 ms (`TRAVEL_DETERMINISM sum_pre_gravidar_us`), the parallel pathing pass 4.2 ms
+(`sum_join_wait_us`; its walk 0.65 ms, its tasks 2.4 ms on eight threads), the navigation stamps 0.85 ms. Then slot 10 (X4's
+render lists, `FRAME_TIMING slot10_us`) 4.7 ms and the probe 1.9 ms; X4's own simulation the rest. The main thread's gate
+work before each FrameTick (`pre_us`) was 5.0 ms on the ticks that join the mass traffic and region passes. Fifteen path
+helpers instead of seven changed nothing (the pass 2.44 against 2.43 ms) and the JobThreads spun 0.9 to 1.0 cores instead of
+0.47. The Gravidar pass was the largest serial part.
+
+`native_gate_gravidar_overlap` ('early' since 3 Dec, also `true`: the 28 Nov opt-in) ran it beside the pathing pass, published
+where the gated frame publishes it. Same plan, same DLL, one turn: 22.5 -> 25.5 steps per second (game 0.75x -> 0.85x),
+MoveWorker step 39.4 -> 34.7 ms, `path_release` 10.5 -> 6.3 ms (the Gravidar part 5.1 -> 0.8 ms, its join after the pathing
+join 0.4 ms), 1.77 -> 1.95 cores, both clients in sync. It had stayed out of the defaults because 3 PC clients of the 4-player
+battle capture split with it at tick 826 (30 Nov, 0 ms; the rid part; physics contact counts parted between ticks 740 and
+800: run 20261130-130302 in X4-Multiplayer-parallel-lanes), and a 4-player cross-PC run with both keys split at 3600.
+
+'early' runs the Gravidar pass beside more than the pathing pass: the MoveWorker's pre-release modules (the pilot table, fire
+triggers, cutscene readiness, virtual players, command order, the tempzone slot park) and the route calculator's first phase.
+X4's GravidarListener (attention changes above 7, 0x10ad730) appends to the Gravidar's active-source vector (0x10b10a0, +0x48)
+without a lock, and the Gravidar thread reads that vector in its pass: a module that changes an attention there races it.
+'pass' (`lockstep_gravidar.h` GRAVIDAR_OVERLAP_PASS) publishes after all of them and after the route drain, right before the
+pathing release, so the pass runs beside the pathing pass alone; the join stays right after the pathing join. The previous
+pass's events reach the queue after the pre-release modules' instead of before them: the same on every client with the same
+value, so it is one value for every client of a session (a default), and a mixed Windows/Linux session keeps it off
+(`MIXED_PLATFORM_WINDOWS_SETS`: the Linux gate has no twin and publishes where the serial pass does).
+
+Proofs (DLLs from contrib/ferrite-perf4, built by tools/dev/build_native_gate.py with --test; rigs in X4-Multiplayer-perf4/.local/try):
+- The 3-player battle capture (30 Nov's plan: save_009, slot 4's waves on slot 2, census every 300 ticks, digest parts every
+  tick), 3 PC clients at 150 ms, 2,400 ticks each, one turn (perf4r runs 20261203-051713 and -052119): 'pass' in sync, all 9
+  censuses equal, every tick kicked and joined in mode pass on all three; 'early' in sync too. The 30 Nov split did not come
+  back, so this turn does not tell the two modes apart; it shows 'pass' holding where 'early' once split.
+- The default, two clients on this PC at 150 ms (x4-a+x4-b, the pinned 9.00 install), the whole perf_stats plan: quiet,
+  the Argon wharf, the 62-ship battle (`perf_stats.py overlay --plan full`, overlay proof-b6, DLL f2b17b8d = the final C
+  sources; 'pass' armed on both, every tick kicked and joined), run perf4r 20261203-052538: 19,300 ticks (10.7 game minutes),
+  0 digest mismatches at the relay, all 11 census captures (1, 1,800 .. 18,000) equal. (Client 2 drew with the gap display
+  clock, client 1 with 'auto': display only, the same simulation.)
+
+Gains:
+- Same turn, same plan, same DLL (the battle, two clients, 150 ms): serial 22.5 steps per second, beside the pathing pass
+  ('early': the same overlap, published a little earlier) 25.5 (+13%), MoveWorker step 39.4 -> 34.7 ms (`path_release` 10.5 -> 6.3 ms), shown frames 26.6 -> 29.0 fps, X4 1.77 -> 1.95
+  cores (perf4r runs 20261203-034456 and -035218).
+- The proof's battle scene ('pass'): `path_release` 7.2 ms (Gravidar 1.0 ms at the publish, the join after the pathing pass
+  0.5 ms) of a 35.3 ms step, 25.1 steps per second; quiet 30.0, the wharf 27.3. The 2 Dec measurement of the release (serial,
+  `perf_stats`, the same plan) had quiet 30.0, wharf 28.4, battle 25.1: tonight's PC carried two to three other agents'
+  builds and X4 runs, and the serial pair battle of the same night ran 22.5, so only the same-turn A/B above compares.
+- Solo (one X4 on x4-d, the battle, 'pass'): 29.4-29.9 steps per second (the 30 Hz tick), `path_release` 5.9 ms.
+
+Open: the 4-player cross-PC run of 30 Nov that split at 3600 with both keys ('early' and the parallel pathing) has not been
+repeated with 'pass'; a hot join with it on; the Linux twin (none: mixed sessions keep it off).
 
 ## Another player's fire turned the UI: an effect's camera shake on the chain (29-30 Nov; three clients on one PC)
 
@@ -4174,6 +4339,95 @@ found the target case open (X4's menu.componentSlot is an ffi struct, the check 
 20261201-215351 passed every check for both players: 67 and 69 of 74/76 entries greyed on the other player's ship (Info,
 guidance, target, view, live stream open), 81 of 88 with it selected, 0 on the own fleet ship, the other ship without a
 commander after the greyed Assign ran anyway, in sync at all 2,020 ticks. The map's read-only tabs were not checked live.
+
+## A plotted course and the navigator's line: player.activemissionwaypoint per client (3 Dec; a live game)
+
+Live game of 0.25.1 (terran1, factions, continued from the 1 Dec save c1-t36000; player 2 over the internet, 220 ms):
+split at 5314, a step digest, not a census tick. The census at 5400 was equal on both clients (all four roots). What
+parted was the shared runtime-ID word: client 2 took four more IDs at 5313 (RUNTIME_IDS next= 0x19f224 against
+0x19f220 at 5360). At 5313 client 2 alone ran an MD frame of player.entity's `event_object_signalled` (nine
+listeners: Modes, three Notifications, NPC_UseCases.UseCaseManager.UseCase), one extra AI-script run (SCRIPT_RNG
+exec+2 range+2 raise+1 between 5300 and 5360, equal before) and FindUseCaseActors (the caller rows). Player 1 had
+flown on autopilot through a gate into player 2's sector at 5280.
+
+- **The reader.** move.autopilot's navigator handler: `event_object_changed_attention` of a gate of `$gates` turning
+  inzone, if `event.object == player.activemissionwaypoint`; its NPCUseCase_NavApproachJumpGate signals player.entity
+  'npc_usecase'. The only AI reader of the property (md/conversations.xml's "Way to" is the other).
+- **Why per client [F, 9.00].** The property (0xcd7f85 in Scripts::EvaluateKeywordProperty) reads the manager's active
+  mission's guidance record (0x5ea3c0: the entry's +0x420, the waypoint's ID at +0x120, found by 0x153100). X4's guidance update 0x113cbd0
+  writes that record for whatever X4's active mission is at the moment (its timer at manager +0x30, its event
+  listeners, SetActiveMission). Between the frames X4's active mission is a client's display
+  (lockstep_mission_owners.h, 'active'): player 1's own course on client 1 (MISSIONS_PER_PLAYER course=b11c1; player 1
+  had plotted it at 2233 from the interact menu), slot 1's simulation mission on every other client (a1=b0b83). So
+  b0b83's record was fresh on client 2 and stale on client 1; inside the autopilot's frame both read b0b83's record
+  (the a1 rule), and the gate matched on client 2 only.
+- **The fix (`lockstep_mission_waypoint.h`, armed with missions per player, a session default).** In a script frame
+  the property answers from the simulation, for the frame's player (slot k in slot k's scope, else slot 1): the
+  waypoint of that player's simulation active mission from that player's position, computed by the gate with X4's own
+  update steps (the entry's targets copied, 0x11461c0, the copy freed) in the slots' pass every 30 ticks and whenever
+  the slot's active mission changed, the same on every client. X4's own record stays for the HUD and the map (the
+  local course). Status: MISSIONS_PER_PLAYER `waypoint=installed/answered/native/none/refreshes/refused/why`.
+
+Tested: the gate build's synthetic test (test_lockstep_mission_waypoint.h: the frame rule, the answer, the pass's
+schedule, X4's record of slot 1's mission different on two clients and the answer the same) and the pins on the 9.00
+image. The live check is the game's own journal replayed (docs/LAUNCHER.md "Journal replay") with player 1's course
+plotted on client 1 at 2233 as in the game.
+
+## A kill's reward and a world scene for the player they belong to (3 Dec; two clients on one PC)
+
+Two live reports of 3 Dec on 0.25.1 (Steam hotfix 634655, a Terran Cadet game over the internet):
+
+- **"audio when killing a criminal doesn't show".** Player 2, in the Asteroid Belt, shot and destroyed a criminal mass
+  traffic ship (DOA-003, owner `criminal`); player 1 was in Getsu Fune. The kill itself reached the game as player 2's
+  (`kill=1/1`, Notifications' KilledObjects and IllegalActivity.PlayerKills ran as slot 2's frames), but what X4 says and
+  shows about it did not: the attacked pilot's line (Notifications.PlayerOwnedShipAttacks) was asked in slot 2's scope
+  by a frame that named no player's ship, so it was nobody's and followed the same-sector rule: said on player 1's
+  client, muted on player 2's. The reward (IllegalActivity: AccumulateRewards, then 45 s later ReputationTrigger, the
+  rewarding NPC's thanks on the monitor and the payment) runs from a deferred signal and a timed check, frames of
+  nobody's: the thanks go to "the player", player 1, and the bounty's money notice (event_player_money_updated on
+  player 1's object) with its sound `ui_mon_eve_money_up` was player 1's.
+- **"hyperion cutscene from player 1 also goes to player 2".** md.Story_Hyperion is a world story nobody owns; its
+  sighting starts at player 1's own sector change (Hyperion_Sighting_Triggers, X4's own post on player 1's object),
+  which fires its sibling Hyperion_Sighting_Start with signal_cue_instantly; the sibling's sub-cues show the call, the
+  Cryptid Huntress' lines and, after the accept, the full-screen scene 'OrbitIndefinitelySlower'. None of it was
+  anybody's, and a cutscene made in nobody's frame is shown on every client (MD_FULLSCREEN seen=3 owned=0).
+
+The fixes (contrib/ferrite-killaudio, on p2-all cf6970f7):
+
+- **Notices in a player's own scope** (lockstep_mission_owners.h `mpp_notice_slot`): a frame of a notice script
+  (Notifications, NPC_UseCases, Modes) whose event names no player's ship is the player's whose scope it runs in
+  (status `notices=.../scoped/param`); outside every scope the event's parameter decides when it is a player's ship or
+  player (event_player_owned_attacked_object's attacker: player 1's shot).
+- **The reward for its earner** (tools/dev/native_gate_quiet_notifications.xml): AccumulateRewards keeps the earner on
+  the rewarding NPC, and ReputationTrigger hands the stock use case to that player's own relay, md/x4lan_slot_p<k>.xml
+  (tools/dev/native_gate_defaults.py `slot_relay_md`; slot k's by its name, `gate.mpp_first`, armed by the probe:
+  SLOT_RELAYS_ARMED). The use case, its call, its lines, the callback's payment and the money notice are then player
+  k's (rows REWARD_RELAY, SLOT_RELAY). Without the relay's answer the stock signal runs.
+- **Player 1's own place events and place trees** (lockstep_pilot_death.h `pvehk_place1`, lockstep_mission_owners.h):
+  X4's place posts on player 1's object (the same eight sites as players 2..N's) make the frames of the cues nobody
+  owns that they run player 1's; inside a place tree (player 1's, or a forwarded one of slot k) a static cue nobody owns
+  that fires is claimed for that player until it waits again (status `placetree=p1frames/watched/claims/full`,
+  `place1=posts`). A first player's claim of a cue that waits again also goes in the forward now, so the other players'
+  events reach a world trigger again after its script reset it.
+
+Proof (gate build-ka1, sha256 49a70797; tools/dev/action_tests.py, two clients at 150 ms on one PC, x4-a):
+
+- `bounty`, pinned 9.00 (run 20261203-151031) and the Steam hotfix 634655 (run 20261203-152427, `X4_BUILD unmapped=0`):
+  all checks pass, in sync at all 7,486 / 7,562 ticks (4 whole-world captures each). The police licence fixture
+  (Argon), player 1 kills a criminal XS in Argon Prime, player 2 one in The Reach (cluster_07, warped there first: another
+  cluster than player 1's). Player 2's kill: KilledObjects and PlayerKills slot 2's on both clients; the reward through
+  X4LAN_SlotP2 (`SLOT_RELAY slot=2`, `REWARD_RELAY relayed=1`); the police representative's thanks requested with
+  owner=2, `SPEECH_START muted=0` on client 2 and `muted=1` on client 1; the money notice (PlayerMoneyTransfer)
+  slot 2's frame on both clients, shown on client 2 only; MD_MEDIA `ui=1/0/0/0/1/1` on each client (its own player's
+  call shown, the other's hidden). Player 1's the same way round (owner=1, heard on client 1, muted on client 2).
+- `scene`, 9.00 (run 20261203-151636) and the hotfix (run 20261203-153041): all checks pass, in sync. Player 1 warped
+  into Second Contact II Flashpoint (cluster_13), then player 2 into The Reach (cluster_07): each scene's frame is its
+  player's (`PLACETREE_SCENE player=` that player in the delayed sub-cue), MD_FULLSCREEN seen +2 owned +2, and each
+  client presented one scene (its own player's) and hid one (`shown` +1, `hidden` +1).
+- Not covered live: the attacked pilot's line itself (the fixture's criminal ships come without a pilot; the frame is
+  the attacker's: `MPP_NOTICE ... PlayerOwnedShipAttacks` slot=1 for player 1's shot by its parameter, slot=2 for
+  player 2's in its scope). Open: X4's own events of player 1 that name nobody (its money notice after a reward, its
+  kill frames) are frames of nobody's as before; in coop the wallet is one, so its money notice shows on every client.
 
 ## Not yet
 

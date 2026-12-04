@@ -65,14 +65,17 @@ def pong_all(b, out, now):
         b.receive(f'NGPONG|5|{TOKEN}|{slot}|{nonce}|0'.encode(), address(slot), now)
 
 
-def measured_barrier(clients=2, rtt=0.0, polls=10, **kw):
-    """A barrier whose tick 0 reports are in and whose plan is made after polls pings per slot of round trip rtt (s)."""
+def measured_barrier(clients=2, rtt=0.0, polls=10, hello=False, **kw):
+    """A barrier whose tick 0 reports are in and whose plan is made after polls pings per slot of round trip rtt (s);
+    hello: every client also said NGFWDON (forwarding)."""
     kw.setdefault('hold_tick', 10**6)
     kw.setdefault('tick_hz', 30)
     b = adaptive.AdaptiveBarrier(TOKEN, clients=clients, **kw)
     now = 0.0
     for s in range(1, clients+1):
         b.receive(state(s, 0, clients=clients), address(s), now)
+        if hello:
+            b.receive(f'NGFWDON|5|{TOKEN}|{s}|1'.encode(), address(s), now)
     out = []
     for _ in range(polls):
         pings = b.poll(now)
@@ -199,6 +202,12 @@ class AdaptiveBarrierTests(unittest.TestCase):
         self.assertEqual(again, [(address(1), f'NGGO|5|{TOKEN}|1|5|2|1|0:3:4|00|0102|0202'.encode())])
         self.assertTrue(relay.permit_carries_inputs(again[0][1]))
         self.assertFalse(relay.permit_carries_inputs(f'NGGO|5|{TOKEN}|1|1|-|1|0:3:4|00||'.encode()))
+        # Each slot's first report of a tick is timed (a resent one keeps the first time): which client a release waited for.
+        b.receive(state(2, 4, blob='0204', epoch=1), address(2), now+.25)
+        b.receive(state(2, 4, blob='0204', epoch=1), address(2), now+.5)
+        arrived = b.summary()['arrived']
+        self.assertEqual(arrived[2], {1: round(now, 6), 2: round(now, 6)})
+        self.assertEqual(arrived[4], {2: round(now+.25, 6)})
 
     def test_agreement_is_enforced_fail_closed(self):
         cases = {'epoch ahead of the schedule': (state(1, 1, epoch=2), 'adaptive_epoch_slot_1_tick_1'),
@@ -254,6 +263,55 @@ class AdaptiveBarrierTests(unittest.TestCase):
                 adaptive.AdaptiveBarrier(TOKEN, **kw)
 
 
+class JournalReplayTests(unittest.TestCase):
+    """--replay-journal: the recorded plan, the journal's proposals in every permit, the digests against the journal."""
+    def journal(self):
+        return {0: {1: {'blob': '', 'digest': 'a'*64}, 2: {'blob': '', 'digest': 'a'*64}},
+                1: {1: {'blob': '4d01', 'digest': 'b'*64}, 2: {'blob': '4d02', 'digest': 'c'*64}}}
+
+    def test_plan_permits_and_digests(self):
+        b = adaptive.JournalReplayBarrier(TOKEN, self.journal(), (2, 5), ticks=20, clients=2, kmax=8, tick_hz=30, observe=True)
+        out = b.receive(state(1, 0, digest='a'*64), ('127.0.0.1', 1), 0.0)
+        out += b.receive(state(2, 0, digest='a'*64), ('127.0.0.1', 2), 0.0)
+        out += b.advance(1.0)
+        self.assertIsNone(b.failed)
+        self.assertEqual(b.schedule.entries, [(0, 3, 5)])
+        self.assertIn('NATIVE_GATE PLAN epoch=1 k=2 lag=3 pilot_delay=5 replay=journal', b.notices)
+        # tick 1: the clients' own proposals differ from the journal's; the permit carries the journal's
+        out = b.receive(state(1, 1, blob='ffff', epoch=1, digest='b'*64), ('127.0.0.1', 1), 1.1)
+        out += b.receive(state(2, 1, epoch=1, digest='b'*64), ('127.0.0.1', 2), 1.1)
+        permits = sorted({packet.decode() for _, packet in out})
+        self.assertEqual([p.split('|', 3)[3] for p in permits], ['1|4|1|1|0:3:5|00|4d01|4d02', '2|4|1|1|0:3:5|00|4d01|4d02'])
+        self.assertEqual(b.replay_first, {2: 1})
+        self.assertTrue(any(n.startswith('NATIVE_GATE REPLAY_DIFFERS tick=1 slot=2') for n in b.notices))
+        self.assertEqual(b.summary()['replay']['first_differs'], {'2': 1})
+
+    def test_a_replay_never_forwards(self):
+        """The launcher's default relay options carry --adaptive-forward; a replay's permits are the journal's, so no copies."""
+        b = adaptive.JournalReplayBarrier(TOKEN, self.journal(), (2, 5), ticks=20, clients=2, kmax=8, tick_hz=30, forward=True)
+        self.assertFalse(b.forward)
+        self.assertEqual(b.forward_window(), 0)
+
+    def test_an_absent_slot_is_served_and_not_awaited(self):
+        b = adaptive.JournalReplayBarrier(TOKEN, self.journal(), (2, 5), absent=(1,), ticks=20, clients=2, kmax=8, tick_hz=30,
+                                          observe=True)
+        out = b.receive(state(2, 0, digest='a'*64), ('127.0.0.1', 2), 0.0)
+        out += b.advance(1.0)
+        self.assertIsNone(b.failed)
+        out = b.receive(state(2, 1, epoch=1, digest='c'*64), ('127.0.0.1', 2), 1.1)
+        permits = sorted({packet.decode() for _, packet in out})
+        self.assertEqual([p.split('|', 3)[3] for p in permits], ['2|4|1|1|0:3:5|00|4d01|4d02'])   # slot 1's recorded blob too
+        self.assertEqual(b.replay_first, {})                                                    # slot 2 equal to its journal row
+        with self.assertRaises(ValueError):
+            adaptive.JournalReplayBarrier(TOKEN, self.journal(), (2, 5), absent=(1, 2), ticks=20, clients=2, kmax=8, tick_hz=30)
+
+    def test_plan_bounds(self):
+        with self.assertRaises(ValueError):
+            adaptive.JournalReplayBarrier(TOKEN, self.journal(), (2, 3), ticks=20, clients=2, kmax=8, tick_hz=30)
+        with self.assertRaises(ValueError):
+            adaptive.JournalReplayBarrier(TOKEN, self.journal(), (9, 12), ticks=20, clients=2, kmax=8, tick_hz=30)
+
+
 class Client:
     """One native client of lockstep_adaptive.h: window, schedule, quiet ticks, pongs, inputs."""
 
@@ -268,6 +326,11 @@ class Client:
         self.pending = []                                     # generic inputs not yet proposed
         self.starts, self.applied, self.sources = {}, {}, {}
         self.staged_orders, self.staged_pilot = {}, {}
+        # Forwarding (lockstep_adaptive.h): the relay's copies of the other clients' proposals by proposal tick, the ticks run
+        # on them (their source and inputs, checked against their permits), and F, the newest tick whose permit and every
+        # earlier one this client holds or checked.
+        self.fwd, self.ran, self.confirmed, self.final = {}, {}, set(), 0
+        self.fwd_runs = self.fwd_checked = 0
 
     def fail(self, reason):
         self.stopped = self.stopped or reason
@@ -304,6 +367,8 @@ class Client:
         for old in [t for t in self.sent if t < c-self.kmax]:
             del self.sent[old]
         self.sim.to_relay(self.slot, packet, now)
+        if c == 0 and self.sim.forward:
+            self.sim.to_relay(self.slot, f'NGFWDON|5|{TOKEN}|{self.slot}|1'.encode(), now)
         self.drain(now)
         self.try_run(now)
 
@@ -326,8 +391,24 @@ class Client:
             return
         if f[0] in ('NGSTOP', 'NGDROP'):
             return self.fail(f[0])
+        if f[0] == 'NGFWD':
+            if self.sim.forward:
+                sender, source, blob = int(f[4]), int(f[5]), f[6]
+                have = self.fwd.setdefault(source, {})
+                if sender in have and have[sender] != blob:
+                    return self.fail('forward_twice')
+                have[sender] = blob
+                if self.waiting is not None:
+                    self.try_run(now)
+            return
         tick = int(f[4])
         if tick <= self.completed:
+            if self.sim.forward and tick in self.ran:      # a tick run on forwarded copies: its permit must name the same
+                source = None if f[5] == '-' else int(f[5])
+                if (source, tuple(f[9:])) != self.ran.pop(tick):
+                    return self.fail('forward_differs')
+                self.fwd_checked += 1
+                self.confirm(tick)
             return
         if tick > self.completed+1+self.kmax:
             return self.fail('ahead')
@@ -354,10 +435,44 @@ class Client:
         if self.waiting is not None:
             self.try_run(now)
 
+    def confirm(self, tick):
+        self.confirmed.add(tick)
+        while self.final+1 in self.confirmed:
+            self.final += 1
+            self.confirmed.discard(self.final)
+
+    def forward_ready(self, want):
+        """The inputs of want from forwarded copies (own proposal from its own report), or None: a fixed plan, want the apply
+        tick of the next source, at most m = 8-k past F, every other active slot's copy held."""
+        if not self.sim.forward or len(self.schedule) != 1 or self.schedule.apply(self.cursor) != want:
+            return None
+        lag = self.schedule.entries[0][1]
+        if want > self.final+relay.LOOKAHEAD_MAX-(lag-1) or self.cursor not in self.sealed:
+            return None
+        have, blobs = self.fwd.get(self.cursor, {}), []
+        for s in range(1, self.sim.n+1):
+            if s == self.slot:
+                blobs.append(self.sealed[self.cursor])
+            elif self.mask >> (s-1) & 1:
+                blobs.append('')
+            elif s in have:
+                blobs.append(have[s])
+            else:
+                return None
+        return blobs
+
     def try_run(self, now):
         if self.stopped or self.running:
             return
         want = self.completed+1
+        if want not in self.held and (forwarded := self.forward_ready(want)) is not None:
+            source = self.cursor
+            self.held[want] = (source, 1, self.mask, forwarded)
+            self.ran[want] = (source, tuple(forwarded))
+            self.fwd_runs += 1
+            self.fwd.pop(source, None)
+        elif want in self.held:
+            self.confirm(want)
         if want not in self.held:
             if self.waiting is None:
                 self.waiting = now
@@ -427,6 +542,7 @@ class AdaptiveSession:
         self.crash, self.digest, self.timeout = crash or {}, digest or (lambda s, t: 'b'*64), timeout
         barrier.setdefault('hold_tick', 10**9)
         barrier.setdefault('tick_hz', 30)
+        self.forward = barrier.get('forward', False)
         self.barrier = adaptive.AdaptiveBarrier(TOKEN, ticks=ticks, clients=clients, kmax=kmax, **barrier)
         self.clients = {s: Client(self, s, kmax) for s in range(1, clients+1)}
         self.events, self.sequence, self.late = [], 0, []
@@ -523,6 +639,81 @@ class AdaptiveSimulationTests(unittest.TestCase):
             self.assertGreater(sim.rate(), 29.5, (rtt_ms, sim.rate()))
             self.assert_exact(sim)
             self.assertEqual({c.stopped for c in sim.clients.values()}, {'NGSTOP'})
+
+    def test_forwarding_halves_the_input_lag_of_a_relay_at_one_player(self):
+        # The 3 Dec internet game: the relay on player 1's PC, player 2 about 200 ms round trip away. Without forwarding every
+        # proposal makes its sender's round trip before its permit: k=7 (lag 8). With it a proposal only goes from its sender
+        # through the relay to the other player (100 ms): k=4, and the clients run on the forwarded copies up to 8-k ticks
+        # past their permits, which still come and confirm every one. Same rate, same inputs on both, the lag nearly halved.
+        up = lambda s, now: .0002 if s == 1 else .1
+        results = {}
+        for forward in (False, True):
+            sim = AdaptiveSession(ticks=600, kmax=8, up=up, down=up, forward=forward).run()
+            self.assertEqual(sim.barrier.summary()['verdict'], 'pass', forward)
+            self.assertEqual({c.stopped for c in sim.clients.values()}, {'NGSTOP'}, forward)
+            self.assert_exact(sim)
+            k = sim.barrier.schedule.entries[0][1]-1
+            results[forward] = (k, sim.rate(1), sim.rate(2), [c.fwd_runs for c in sim.clients.values()],
+                                [c.fwd_checked for c in sim.clients.values()])
+        self.assertEqual(results[False][0], 7)
+        self.assertEqual(results[True][0], 4)
+        for forward in (False, True):
+            self.assertGreater(results[forward][1], 29.5, results)
+            self.assertGreater(results[forward][2], 29.5, results)
+        self.assertEqual(results[False][3], [0, 0])
+        runs, checked = results[True][3], results[True][4]
+        self.assertGreater(runs[1], 500, results)     # the far player starts nearly every tick on the forwarded copies
+        self.assertTrue(all(c >= r-12 for r, c in zip(runs, checked)), results)   # and their permits confirm them
+        # (the player beside the relay mostly has its permit first: its partner's report reaches the relay one way earlier)
+        summary = sim.barrier.summary()['adaptive']
+        self.assertEqual(summary['forward'], 4)
+        self.assertGreater(summary['forwarded'], 1000)
+
+    def test_forwarding_keeps_inputs_exact_under_jitter_and_loss(self):
+        rng = random.Random(7)
+        up = lambda s, now: (.0002 if s == 1 else .08)+rng.random()*.03
+        sim = AdaptiveSession(ticks=500, kmax=8, up=up, down=up, loss=.02, seed=3, forward=True).run()
+        self.assertEqual(sim.barrier.summary()['verdict'], 'pass')
+        self.assert_exact(sim)
+        self.assertEqual([c.stopped for c in sim.clients.values()], ['NGSTOP', 'NGSTOP'])
+
+    def test_slack_only_near_the_planned_limit(self):
+        # The 3 Dec game: k=7 covers 223 ms. Round trips up to 200 ms at the samples' upper end leave the slack out (pilot
+        # 9 = 300 ms); 215 ms is within half a step of the limit: the slack stays for a raise (pilot 10). Forwarding: none.
+        b = adaptive.AdaptiveBarrier(TOKEN, clients=2, kmax=8, tick_hz=30, slack=1, pilot_max=10)
+        self.assertEqual(b.plan_pilot(7, 200.0), 9)
+        self.assertEqual(b.plan_pilot(7, 215.0), 10)
+        self.assertEqual(b.plan_pilot(7, None), 10)
+        self.assertEqual(b.plan_pilot(1, 10.0), 3)                      # a LAN plan never had one
+        f = adaptive.AdaptiveBarrier(TOKEN, clients=2, kmax=8, tick_hz=30, slack=1, pilot_max=10, forward=True)
+        self.assertEqual(f.plan_pilot(4, 215.0), 6)
+
+    def test_forwarding_takes_reports_past_the_permits_and_makes_no_changes(self):
+        # A client that did not say NGFWDON before the plan keeps the session on round trips: no window, nothing forwarded.
+        b, out, now = measured_barrier(rtt=.05, kmax=8, forward=True)
+        self.assertEqual(b.forward_window(), 0)
+        b.receive(state(1, 1, blob='0101', epoch=1), address(1), now)
+        self.assertFalse([p for _, p in b.receive(state(1, 2, blob='0102', epoch=1), address(1), now) if p.startswith(b'NGFWD')])
+        b, out, now = measured_barrier(rtt=.05, kmax=8, forward=True, hello=True)   # k = 2: m = 6
+        self.assertEqual(b.forward_window(), 6)
+        for s in (1, 2):
+            b.receive(state(s, 1, blob=f'{s:02x}01', epoch=1), address(s), now)
+        out = b.receive(state(1, 2, blob='0102', epoch=1), address(1), now)
+        self.assertIn((address(2), f'NGFWD|5|{TOKEN}|2|1|2|0102'.encode()), out)
+        self.assertNotIn(address(1), [a for a, p in out if p.startswith(b'NGFWD')])
+        # A report up to m ticks past the newest permit is taken (and forwarded); one beyond is not.
+        top = b.permitted()+b.forward_window()
+        for t in range(3, top+1):
+            b.receive(state(1, t, blob='', epoch=1), address(1), now)
+        self.assertIn(1, b.states.get(top, {}))
+        self.assertEqual(b.receive(state(1, top+1, blob='', epoch=1), address(1), now), [])
+        # With session changes on as well (the launcher's netplay options), the plan stays while the clients forward.
+        b, out, now = measured_barrier(rtt=.05, kmax=8, forward=True, hello=True, changes=True)
+        b.rtt.add(1, now, 400.0, 0.0)
+        b.rtt.add(2, now, 400.0, 0.0)
+        b.next_policy = now
+        b.policy(now+1)
+        self.assertEqual(len(b.schedule), 1)
 
     def test_fixed_window_falls_behind_where_the_plan_does_not(self):
         # Protocol 4 with today's people window (k=1, delay 3) against the plan, 100 ms round trip.

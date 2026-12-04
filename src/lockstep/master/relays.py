@@ -159,7 +159,8 @@ def relay_command(settings, port, token, run_dir, bind, addresses, allow_file, s
                            ticks=settings.ticks, tick_hz=settings.tick_hz, lookahead=settings.lookahead, play=True,
                            adaptive=settings.adaptive,
                            stall_drop_ms=1000 * stall_drop_s, port=port,
-                           remote_slots=tuple(range(1, settings.players + 1)), bind=bind, allow_from=tuple(addresses))
+                           remote_slots=tuple(range(1, settings.players + 1)), bind=bind, allow_from=tuple(addresses),
+                           net_delay_ms=session.explicit_net_delay_ms())   # a test of a master on one PC (as x4ls serve)
     command = session.relay_command(play, port, token, Path(run_dir))
     command += ['--allow-file', str(allow_file)]
     if settings.open_slots:

@@ -137,7 +137,10 @@ MIXED_PLATFORM_WINDOWS_SETS = ('native_gate_actor_rng_ml=false',  # the Linux al
                                'native_gate_present_rng=false',   # no Linux twin of lockstep_present_rng.h
                                'native_gate_nav_search=false',    # no Linux twin of lockstep_nav_search.h
                                'native_gate_hazard_check=false',  # no Linux twin of lockstep_hazard_check.h
+                               'native_gate_seta=false',          # no Linux twin of lockstep_seta.h: the Linux gate keeps speed 1
+                               'native_gate_mission_waypoint=false',  # no Linux twin of lockstep_mission_waypoint.h
                                'native_gate_ship_bodies=false',   # no Linux twin of lockstep_ship_bodies.h
+                               'native_gate_gate_sweep=false',    # no Linux twin of lockstep_gate_sweep.h
                                'native_gate_faction_discover=false',  # no Linux twin (lockstep_faction_present.h fpres_discover)
                                # No Linux twin either; it only chooses the threads (the simulation of the inline mode
                                # exactly), so it is off here because the Linux gate cannot arm it, not to keep the two sides

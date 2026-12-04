@@ -36,7 +36,7 @@ static void origin_test_load(void) {
     const unsigned slots[]={0x2a85278,0x2a85280,0x2a85288,0x2b329c8,0x2b33a70,0x2abd728,0x2b45558};
     const unsigned targets[]={0xf04b0,0x152860,0x152870,0x998700,0x706cc0,0x3508e0,0x35b8a0};
     for(unsigned i=0;i<7;i++) {assert(*(uint64_t*)(X4P(slots[i]))==0x140000000ULL+x4_rva(targets[i]));*(void**)(X4P(slots[i]))=X4P(targets[i]);}
-    assert(origin_pins());assert(!memcmp(X4P(PORIGIN_WORD),origin_test_word,16));
+    assert(origin_pins());assert(!memcmp(X4P(PORIGIN_WORD),X4EXPECT(PORIGIN_WORD,origin_test_word,16),16));
     memcpy(origin_test_call,X4P(0x1abb07),sizeof(origin_test_call));memcpy(origin_test_adapter,X4P(0x998700),sizeof(origin_test_adapter));
     memcpy(origin_test_dispatch,X4P(0x152870),sizeof(origin_test_dispatch));memcpy(origin_test_indirect,X4P(0x99c5ad),sizeof(origin_test_indirect));
     assert(!memcmp(origin_test_indirect,(unsigned char[]){0xff,0x50,0x20},3));origin_test_actual=1;
@@ -65,7 +65,7 @@ static void origin_test_reset(void) {
     memset(origin_test_event,0,4096);*(void**)origin_test_event=X4P(0x2a85278);
     memset(native_tls,0,sizeof(native_tls));native_tls[0x10]=1;*(double*)(native_tls+0x300)=31.5;
     origin_test_tls_pointer=(uintptr_t)native_tls;*(void**)(origin_test_teb+0x58)=&origin_test_tls_pointer;
-    memcpy(X4P(PORIGIN_WORD),origin_test_word,16);*(void**)(X4P(PORIGIN_SLOT))=X4P(0x152870);
+    memcpy(X4P(PORIGIN_WORD),X4EXPECT(PORIGIN_WORD,origin_test_word,16),16);*(void**)(X4P(PORIGIN_SLOT))=X4P(0x152870);
     if(origin_test_actual) {memcpy(X4P(0x1abb07),origin_test_call,31);memcpy(X4P(0x998700),origin_test_adapter,24);memcpy(X4P(0x152870),origin_test_dispatch,19);}
     origin_test_posts=origin_test_deliveries=origin_test_immediate=origin_test_blocked=origin_test_block_delivery=0;
     origin_test_raise_post=origin_test_raise_delivery=0;
@@ -125,7 +125,7 @@ static void origin_test_executable(void) {
     /* Test nearstub must itself lie within rel32 of the owned image. Use a
      * private image subpage, never modify the published production thunk. */
     origin_emit(X4P(0x5000000),(void*)origin_test_post_wrapper);
-    memcpy(X4P(PORIGIN_WORD),origin_test_word,16); /* owned synthetic site only */
+    memcpy(X4P(PORIGIN_WORD),X4EXPECT(PORIGIN_WORD,origin_test_word,16),16); /* owned synthetic site only */
     assert(origin_encode(&origin_original_word,&origin_patched_word,X4P(PORIGIN_WORD),X4P(0x5000000)));
     memcpy(X4P(PORIGIN_WORD),&origin_patched_word,16);origin_patched_slot=(uint64_t)(uintptr_t)origin_test_delivery_wrapper;
     *(uint64_t*)(X4P(PORIGIN_SLOT))=origin_patched_slot;
@@ -158,7 +158,7 @@ static void test_origin_forwarding(void) {
         assert(origin_ledger.tickets[0].controller_after==(uintptr_t)next_controller && !world_trace_watch_count && !world_queue_count);
         origin_test_api_setup();assert(lua_player_origin_ticket(NULL)==1 && origin_test_nil==1 && !origin_ticket_rows);
         origin_restore();assert(!origin_sites && porigin_complete(&origin_ledger) && !origin_restore_open && origin_calls==origin_returns);
-        assert(!memcmp(X4P(PORIGIN_WORD),origin_test_word,16) && *(void**)(X4P(PORIGIN_SLOT))==X4P(0x152870));
+        assert(!memcmp(X4P(PORIGIN_WORD),X4EXPECT(PORIGIN_WORD,origin_test_word,16),16) && *(void**)(X4P(PORIGIN_SLOT))==X4P(0x152870));
         const char *export_path=getenv("X4LAN_ORIGIN_TEST_LOG");
         if(!immediate && export_path) {origin_test_export=fopen(export_path,"w");assert(origin_test_export);}
         assert(lua_player_origin_ticket(NULL)==1 && origin_ticket_rows==1 && strstr(origin_test_text,"due=403e028f5c28f5c3"));

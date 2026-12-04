@@ -217,14 +217,21 @@ function UI.icon(row, col, icon, color_name, tip)
   return cell
 end
 
--- A dropdown of X4's choices ({id, text, icon, displayremoveoption}); on_choose gets the chosen id.
+-- A dropdown of X4's choices ({id, text, icon, displayremoveoption}); on_choose gets the chosen id. A choice's text2 is
+-- drawn on its right (as X4's own dropdowns with a price or a state beside the name).
 function UI.dropdown(row, col, span, choices, current, on_choose, active, tip)
   local cell = UI.cell(row, col, span)
   local properties = {active = active ~= false, startOption = current, textOverride = ''}
   if type(tip) == 'string' and tip ~= '' then
     properties.mouseOverText = tip
   end
-  cell:createDropDown(choices, properties):setTextProperties({halign = 'left'})
+  local dropdown = cell:createDropDown(choices, properties):setTextProperties({halign = 'left'})
+  for _, choice in ipairs(choices) do
+    if choice.text2 ~= nil then
+      dropdown:setText2Properties({halign = 'right', x = 5, fontsize = 9, color = UI.color('text_lowlight')})
+      break
+    end
+  end
   cell.handlers.onDropDownConfirmed = function(_, id)
     pcall(on_choose, id)
   end
@@ -397,8 +404,19 @@ function UI.report_notices(state)
   end
   local trouble = state.trouble
   if type(trouble) == 'table' and trouble.kind == 'desync' then
-    out[#out + 1] = {'The game went out of step at step ' .. tostring(trouble.tick) .. ' (a desync). A report helps us fix it.',
-      'text_warning'}
+    local step = tostring(trouble.tick)
+    if trouble.report == 'sent' and type(trouble.code) == 'string' and trouble.code ~= '' then
+      out[#out + 1] = {'Out of sync at step ' .. step .. ' (a desync). A report was sent automatically: code ' .. trouble.code ..
+        '. Tell us this code.', 'text_warning'}
+    elseif trouble.report == 'sending' then
+      out[#out + 1] = {'Out of sync at step ' .. step .. ' (a desync). A report is being sent automatically.', 'text_warning'}
+    elseif trouble.report == 'later' then
+      out[#out + 1] = {'Out of sync at step ' .. step .. ' (a desync). A report was made; it is sent after the game.',
+        'text_warning'}
+    else
+      out[#out + 1] = {'The game went out of step at step ' .. step .. ' (a desync). A report helps us fix it.',
+        'text_warning'}
+    end
   end
   if type(state.reports_others) == 'table' and #state.reports_others > 0 then
     local who = {}
@@ -489,9 +507,9 @@ end
 
 -- The in-session "Multiplayer session" page (native_gate_probe.lua's mp_menu) into the table X4 made for it: the status
 -- line, the join code with Copy, the players, the connection, the playing time, Leave with its question. info: slot,
--- clients, active() (the gate runs), left, minutes (the game time as text, a function), relay (its address, for the
--- mouse-over), lobby (the state table), copy(), copied() (Copy pressed in the last 2 s), leave(), confirming (Leave was
--- pressed once), confirm(bool).
+-- clients, active() (the gate runs), left, minutes (the game time as text, a function), lobby (the state table), copy(),
+-- copied() (Copy pressed in the last 2 s), leave(), confirming (Leave was pressed once), confirm(bool). No address is
+-- drawn on this page except behind the sync section's Show (info.sync.address, off by default).
 -- info.ended ({title, text, paused}, the session's end: docs/MULTIPLAYER-PAGE.md, "When the session ends"): the page
 -- says what happened and that the game is paused, with Back to the Multiplayer page (info.to_page, a lobby's session) and
 -- Quit X4 (info.quit) instead of the session's rows.
@@ -603,8 +621,9 @@ function UI.save_rows(ftable, cols, info)
 end
 
 -- The session page's "Sync & network" section (the probe's info.sync from ui/native_gate_syncview.lua: lines() ->
--- {label, text, color, slot}, overlay() and toggle()): the relay's verdict, the step, the digests, the speed, the
--- network and the players, read again four times a second while the page is open; and the overlay's switch.
+-- {label, text, color, slot}, overlay() and toggle(); address(), address_shown(), show_address(on)): the relay's verdict,
+-- the step, the digests, the speed, the connection's kind and the players, read again four times a second while the page
+-- is open; the overlay's switch; and the address behind its own Show (off by default, never in the lines or the box).
 -- Presentation only (docs/NETPLAY.md "Sync view").
 UI.SYNC_KEY = 'Ctrl+Shift+S'
 function UI.sync_rows(ftable, cols, sync)
@@ -639,6 +658,18 @@ function UI.sync_rows(ftable, cols, sync)
       return (type(sync.overlay) == 'function' and sync.overlay()) and ('Hide (' .. UI.SYNC_KEY .. ')') or
         ('Show (' .. UI.SYNC_KEY .. ')')
     end, function() sync.toggle() end, true, 'Show or hide the sync box on the HUD (' .. UI.SYNC_KEY .. ' in the game)')
+  end
+  -- The relay's address, for a support request only: hidden until Show is pressed on this page (off at every start), and
+  -- never in the lines above or in the HUD box, so a video or stream of the game does not show the host's address.
+  if type(sync.address) == 'function' and type(sync.address_shown) == 'function' and type(sync.show_address) == 'function' then
+    local row = ftable:addRow({id = 'x4lan_mp_address'}, {})
+    UI.text(row, 2, 1, 'Address', 'label', {color = 'text_lowlight'},
+      'The address this game sends to, for a support request. Hidden by default: a video or stream would show it.')
+    -- one button over the value columns (live 3 Dec: a button in the last column alone was too narrow for its word)
+    UI.button(row, 3, 3, function()
+      return sync.address_shown() and (tostring(sync.address() or '-') .. '   (Hide)') or 'Hidden (Show)'
+    end, function() sync.show_address(not sync.address_shown()) end, true,
+      'Show the address for a support request; hide it again before a video or stream')
   end
 end
 
@@ -697,7 +728,8 @@ function UI.session_page(ftable, info)
   local connection, details, ping, ping_ms = UI.connection(state.network)
   UI.section(ftable, cols, 'Connection', nil, 2)
   row = ftable:addRow(false, {interactive = false})
-  UI.text(row, 2, 1, connection or 'Relay', 'label', nil, (details and (details .. ' ') or '') .. tostring(info.relay or ''))
+  -- no address here (0.25.1 had the relay's in this mouse-over): only the sync section's Show has it
+  UI.text(row, 2, 1, connection or 'Relay', 'label', nil, details)
   UI.text(row, 3, 3, ping or '', 'label', {halign = 'right', color = UI.ping_color(ping_ms)})
   row = ftable:addRow(false, {interactive = false})
   UI.text(row, 2, 1, 'Playing for', 'label', {color = 'text_lowlight'})
@@ -746,7 +778,7 @@ local MAX_STARTS_SHOWN = 20               -- the Start dropdown's options at mos
 -- form: what the player chose or typed on the page; it outlives redraws (X4 draws the page anew for every state).
 -- form.start: the start chosen in the Start dropdown (a gamestart id of state.host_starts); nil: the state's default.
 local form = {public = false, players = MIN_PLAYERS, open = 0, name = '', code = '', start = nil, company = 'shared',
-  report_note = '', report_names = false}
+  report_note = '', report_names = false, saves = {}}
 -- The form's Company: one company the players share (coop) or a company of each player's own (factions mode); HOST's
 -- last field company=shared|own (netplay.parse_host).
 local COMPANY_CHOICES = {
@@ -1399,55 +1431,189 @@ local function start_row(rows)
 end
 
 -- Continue a game: the saved games of this PC (state.saved_games, the launcher's savedgames.page_rows: one row per game,
--- its newest save). Continue sends CONTINUE|<public>|<save id>|<name> (the Host form's Visibility, and its Game name or
--- the saved game's); the players and the start are the save's, every player comes back to the slot of its chat name.
+-- newest game first, with the time of its newest save beside its name). Each game's saves are a dropdown (its row's
+-- list, newest first: autosaves, named saves, milestones, each with its players, the game time played and when it was
+-- saved); the newest is chosen until the player picks another (form.saves, by the game's id). Continue sends
+-- CONTINUE|<public>|<save id>|<name> for the chosen save (the Host form's Visibility, and its Game name or the saved
+-- game's); the players and the start are the save's, every player comes back to the slot of its chat name.
+-- (One table for the save choice's parts: the main chunk is at LuaJIT's 200 locals.)
 local MAX_SAVED_SHOWN = 8
 local MODE_NAMES = {coop = 'Shared company', factions = 'Own companies'}
+local SAVES = {
+  MAX_SHOWN = 16,                         -- a game's saves in its dropdown (savedgames.SAVES_MAX)
+  -- a save's option in one line of the Host form's width (about 60 characters at 1080p): its kind, name and players on
+  -- the left, at most LINE bytes less its right text (played, when; drawn smaller); the plain one: PLAIN bytes in all
+  LINE = 62,
+  PLAIN = 100,
+  KINDS = {periodic = 'Autosave', player = 'Saved', milestone = 'Milestone'},
+  TIP = 'The save the game continues from: its newest, an earlier autosave, a named save or a milestone',
+  WHEN_TIP = 'When this game was last saved',
+}
+lobby.saves = SAVES
+function SAVES.id_ok(id)
+  return type(id) == 'string' and #id == 16 and id:match('^%x+$') ~= nil
+end
 local function saved_games()
   local list = type(lobby.state.saved_games) == 'table' and lobby.state.saved_games or {}
   local out = {}
   for _, game in ipairs(list) do
-    if type(game) == 'table' and type(game.id) == 'string' and #game.id == 16 and game.id:match('^%x+$') and #out < MAX_SAVED_SHOWN then
+    if type(game) == 'table' and SAVES.id_ok(game.id) and #out < MAX_SAVED_SHOWN then
       out[#out + 1] = game
     end
   end
   return out
 end
 lobby.saved_games = saved_games
+-- A game's saves to choose from (its row's list); a row without one (a launcher before 3 Dec): its own save alone.
+function SAVES.of(game)
+  local out = {}
+  if type(game.list) == 'table' then
+    for _, save in ipairs(game.list) do
+      if type(save) == 'table' and SAVES.id_ok(save.id) and #out < SAVES.MAX_SHOWN then
+        out[#out + 1] = save
+      end
+    end
+  end
+  if #out == 0 then
+    out[1] = game
+  end
+  return out
+end
+function SAVES.key(game)
+  return (type(game.game) == 'string' and game.game ~= '') and game.game or game.id
+end
+-- The save chosen in the game's dropdown, else (none chosen, or the list no longer has it) the game's newest.
+function SAVES.chosen(game)
+  local saves = SAVES.of(game)
+  local picked = form.saves[SAVES.key(game)]
+  for _, save in ipairs(saves) do
+    if save.id == picked then
+      return save
+    end
+  end
+  return saves[1]
+end
+function SAVES.choose(game, id)
+  for _, save in ipairs(SAVES.of(game)) do
+    if save.id == id then
+      form.saves[SAVES.key(game)] = id
+      return true
+    end
+  end
+  return false
+end
+-- When a save was made: the launcher's "Today 12:08" (savedgames.when_text), else its date.
+function SAVES.when(save)
+  local when = field(save.when, 24)
+  return when ~= '' and when or field(save.date, 20)
+end
+function SAVES.players(save)
+  local names = field(save.names, 160)
+  return names ~= '' and names or (tostring(tonumber(save.players) or '?') .. ' players')
+end
+-- "Autosave", "Saved: Before the gate", "Milestone: cadet part 1".
+function SAVES.kind_name(save)
+  local kind = SAVES.KINDS[save.kind] or SAVES.KINDS.periodic
+  local name = field(save.save, 80)
+  if name == '' or name == kind then
+    return kind
+  end
+  return kind .. ': ' .. name
+end
+function SAVES.shortened(text, max_bytes)
+  if #text <= max_bytes then
+    return text
+  end
+  return field(text, max_bytes - 3) .. '...'
+end
 local function saved_title(game)
   local name = field(game.name, MAX_NAME_BYTES)
   return name ~= '' and name or DEFAULT_GAME_NAME
 end
-local function saved_line(game)
+-- The chosen save (or the one given) of a game in one line: its start, company, players, game time and when it was saved.
+local function saved_line(game, save)
+  save = save or SAVES.chosen(game)
   local parts = {}
   local start = game_start_name(game.start)
   if start then
     parts[#parts + 1] = start
   end
   parts[#parts + 1] = MODE_NAMES[game.mode] or MODE_NAMES.coop
-  local names = field(game.names, 160)
-  parts[#parts + 1] = names ~= '' and names or (tostring(tonumber(game.players) or '?') .. ' players')
-  if type(game.played) == 'string' and game.played ~= '' then
-    parts[#parts + 1] = 'played ' .. field(game.played, 12)
+  parts[#parts + 1] = SAVES.players(save)
+  if type(save.played) == 'string' and save.played ~= '' then
+    parts[#parts + 1] = 'played ' .. field(save.played, 12)
   end
-  local saved = field(game.save, 80)
-  parts[#parts + 1] = 'saved ' .. field(game.date, 20) .. (saved ~= '' and (' (' .. saved .. ')') or '')
+  local saved = field(save.save, 80)
+  parts[#parts + 1] = 'saved ' .. field(save.date, 20) .. (saved ~= '' and (' (' .. saved .. ')') or '')
   return table.concat(parts, ' · ')
 end
 lobby.saved_line = saved_line
-local function continue_game(game)
+-- The dropdown's options, one per save: kind and name with the players on the left, the game time played and when it was
+-- saved on the right (text2); plain: all of it in one text (the options menu's rows draw no text2).
+-- The players of a save in an option: their names, or "2 players" when no slot has one (X4's "Player 1, Player 2"
+-- says no more than the count).
+function SAVES.players_short(save)
+  local names = SAVES.players(save)
+  local count = tostring(tonumber(save.players) or '?') .. ' players'
+  for part in (names .. ','):gmatch('%s*([^,]*),') do
+    if not part:match('^Player %d+$') then
+      return names, count
+    end
+  end
+  return count, count
+end
+-- An option's left text in max_bytes: kind and name, then the players; names that do not fit become their count, and
+-- then the save's name is cut.
+function SAVES.option_left(save, max_bytes)
+  local kind, sep = SAVES.kind_name(save), ' · '
+  local names, count = SAVES.players_short(save)
+  if #kind + #sep + #names <= max_bytes then
+    return kind .. sep .. names
+  end
+  if #kind + #sep + #count <= max_bytes or #names > #count then
+    names = count
+  end
+  return SAVES.shortened(kind, math.max(12, max_bytes - #sep - #names)) .. sep .. names
+end
+-- The dropdown's options, one per save: kind and name with the players on the left, the game time played and when it was
+-- saved on the right (text2); plain: all of it in one text (the options menu's rows draw no text2). Each option's
+-- mouse-over has the whole save (saved_line).
+function SAVES.choices(game, plain)
+  local choices = {}
+  for _, save in ipairs(SAVES.of(game)) do
+    local played = field(save.played, 12)
+    local right = (played ~= '' and ('played ' .. played .. ' · ') or '') .. SAVES.when(save)
+    local choice = {id = save.id, icon = '', displayremoveoption = false,
+      mouseovertext = SAVES.kind_name(save) .. ': ' .. saved_line(game, save)}
+    if plain then
+      choice.text = SAVES.option_left(save, SAVES.PLAIN - #right - 4) .. ' · ' .. right
+    else
+      choice.text, choice.text2 = SAVES.option_left(save, SAVES.LINE - #right), right
+    end
+    choices[#choices + 1] = choice
+  end
+  return choices
+end
+-- The note of the chosen save (the host's own name is another slot's there), else the game's.
+function SAVES.note(game, save)
+  local text = (type(save.note) == 'string' and save.note ~= '') and save.note or game.note
+  return type(text) == 'string' and field(text, 200) or ''
+end
+local function continue_game(game, save)
   if not free() then
     return
   end
+  save = save or SAVES.chosen(game)
+  local id = SAVES.id_ok(save.id) and save.id or game.id
   local name = field(form.name, MAX_NAME_BYTES)
   if name == '' then
     name = field(game.name, MAX_NAME_BYTES)
   end
-  request('CONTINUE|' .. (form.public and '1' or '0') .. '|' .. game.id .. '|' .. name)
+  request('CONTINUE|' .. (form.public and '1' or '0') .. '|' .. id .. '|' .. name)
 end
 lobby.continue_game = continue_game
-local CONTINUE_TIP = 'Host this game again from its newest save: every player comes back to the ship and company of '
-  .. 'their chat name; a player who does not come stays parked'
+local CONTINUE_TIP = 'Host this game again from the save chosen below: every player comes back to the ship and company '
+  .. 'of their chat name; a player who does not come stays parked'
 
 local function continue_rows(rows)
   local list = saved_games()
@@ -1456,10 +1622,26 @@ local function continue_rows(rows)
   end
   rows[#rows + 1] = header('Continue a game')
   for index, game in ipairs(list) do
-    rows[#rows + 1] = button('x4lan_lobby_continue' .. index, saved_title(game) .. ': ' .. saved_line(game), 'Continue',
-      function() continue_game(game) end, free, CONTINUE_TIP)
-    if type(game.note) == 'string' and game.note ~= '' then
-      rows[#rows + 1] = info('x4lan_lobby_continue_note' .. index, field(game.note, 200))
+    local save = SAVES.chosen(game)
+    rows[#rows + 1] = button('x4lan_lobby_continue' .. index, saved_title(game) .. ' (' .. SAVES.when(SAVES.of(game)[1])
+      .. '): ' .. SAVES.kind_name(save) .. ', ' .. saved_line(game, save), 'Continue', function() continue_game(game) end,
+      free, CONTINUE_TIP)
+    if #SAVES.of(game) > 1 then
+      rows[#rows + 1] = {id = 'x4lan_lobby_continue_save' .. index, name = 'Save', valuetype = 'dropdown',
+        value = function()
+          return SAVES.choices(game, true), SAVES.chosen(game).id
+        end,
+        -- X4 calls this with the dropdown's choice; selecting the row itself calls it without one.
+        callback = function(_, choice)
+          if SAVES.choose(game, choice) then
+            lobby.redraw_next = true   -- the Continue row names the chosen save
+          end
+        end,
+        selectable = free, mouseOverText = SAVES.TIP}
+    end
+    local note_text = SAVES.note(game, save)
+    if note_text ~= '' then
+      rows[#rows + 1] = info('x4lan_lobby_continue_note' .. index, note_text)
     end
   end
 end
@@ -2445,20 +2627,31 @@ local function forms_table(form_table, width)
     action_error('x4lan_lobby_host'))
   local saved = lobby.saved_games()
   if #saved > 0 then
+    local SAVES = lobby.saves
     form_table:addEmptyRow(UI.SECTION / 2)
     UI.section(form_table, cols, 'Continue a game')
     for index, game in ipairs(saved) do
+      local saves = SAVES.of(game)
+      local save = SAVES.chosen(game)
       row = form_table:addRow({id = 'x4lan_lobby_continue' .. index}, {})
       local title = field(game.name, MAX_NAME_BYTES)
-      UI.text(row, 1, 3, title ~= '' and title or DEFAULT_GAME_NAME, free() and 'strong' or 'inactive')
+      UI.text(row, 1, 2, title ~= '' and title or DEFAULT_GAME_NAME, free() and 'strong' or 'inactive')
+      UI.text(row, 3, 1, SAVES.when(saves[1]), free() and 'strong' or 'inactive', {halign = 'right'}, SAVES.WHEN_TIP)
       UI.button(row, 4, 1, 'Continue', function() lobby.continue_game(game) end, free(),
-        'Host this game again (Visibility and Game name above): every player comes back to their own ship and company',
-        action_error('x4lan_lobby_continue'))
+        'Host this game again from the save chosen below (Visibility and Game name above): every player comes back to '
+          .. 'their own ship and company', action_error('x4lan_lobby_continue'))
+      row = form_table:addRow({id = 'x4lan_lobby_continue_save' .. index}, {})
+      UI.dropdown(row, 1, cols, SAVES.choices(game), save.id, function(id)
+        if SAVES.choose(game, id) then
+          lobby.redraw_next = true   -- the line under it and the note follow the chosen save
+        end
+      end, free() and #saves > 1, SAVES.TIP)
       row = form_table:addRow(false, {})
-      UI.text(row, 1, cols, lobby.saved_line(game), 'info')
-      if type(game.note) == 'string' and game.note ~= '' then
+      UI.text(row, 1, cols, lobby.saved_line(game, save), 'info')
+      local note_text = SAVES.note(game, save)
+      if note_text ~= '' then
         row = form_table:addRow(false, {})
-        UI.text(row, 1, cols, field(game.note, 200), 'warning')
+        UI.text(row, 1, cols, note_text, 'warning')
       end
     end
   end
@@ -2851,9 +3044,10 @@ function native.game_view(options, frame, head)
     UI.text(row, 2, 4, state.host and ((invite and 'The invite code' or 'The code') .. ' is on your clipboard. Send it to the other players.')
       or 'Others can join this game with this code.', 'info')
     local game = type(state.game) == 'table' and state.game or {}
+    -- no address on the page (a stream would show it): LAN players find the game in their list or use the code
     if state.host and type(game.address) == 'string' and game.address:match('^[%d%.]+$') then
       row = head:addRow(false, {})
-      UI.text(row, 2, 4, 'Players on your network can also join with the address ' .. game.address .. '.', 'info')
+      UI.text(row, 2, 4, 'Players on your network also find this game in their list of games on the network.', 'info')
     end
   end
   if type(state.players) == 'table' and #state.players > 0 then

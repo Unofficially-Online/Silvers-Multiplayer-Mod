@@ -53,6 +53,30 @@ class Menu(unittest.TestCase):
             self.assertTrue(other.is_dir())
 
 
+class HelperIdle(unittest.TestCase):
+    def test_the_idle_refresh_never_turns_a_join_back_to_idle(self):
+        """The run loop's idle view (every 3 s, the server's status) and the page's Join on a pipe thread: a Join
+        answered while the view is made stays a Join (the check and the change were two steps; the Join went back to
+        idle and X4 never closed for it)."""
+        with tempfile.TemporaryDirectory() as tmp:
+            helper = steamplay.Helper(fake_kit(Path(tmp) / 'kit'), 'snapshot/save_009.xml.gz', prefix='x4mp-test-none',
+                                      log=lambda text: None, start=lambda: (0, ''), running=lambda: True)
+            view = helper.idle_view
+
+            def joined_meanwhile():
+                helper.answer('join')   # the page's Join, answered on a pipe thread while the view is made
+                return view()
+            helper.idle_view = joined_meanwhile
+            helper.refresh_idle()
+            self.assertEqual(helper.phase, 'restart')
+            self.assertIs(helper.wanted, True)
+            self.assertIn('X4 closes now', helper.answer('state'))
+            helper.idle_view = view
+            helper.server = {'running': True}
+            helper.refresh_idle()   # while a Join is under way the view is not touched
+            self.assertEqual(helper.phase, 'restart')
+
+
 @unittest.skipUnless(os.name == 'nt', 'named pipes: Windows')
 class Helper(unittest.TestCase):
     def setUp(self):
@@ -66,6 +90,10 @@ class Helper(unittest.TestCase):
                                        start=self.start, running=lambda: self.x4_open[0])
         self.thread = threading.Thread(target=self.helper.run, daemon=True)
         self.thread.start()
+        # The helper has only just started: wait until every pipe of it is made (the condition, not a time). The page
+        # tries a failed open again at once, so a Join before the helper's -join pipe existed was lost (3 Dec: the page
+        # test failed so in full suites on a busy PC: "cannot open ...-join: No such file", the phase stayed idle).
+        self.wait(lambda: steamplay.serving(self.prefix, steamplay.Helper.NAMES), seconds=60)
 
     def tearDown(self):
         steamplay.ask(self.prefix, 'stop', timeout=1)
@@ -82,7 +110,7 @@ class Helper(unittest.TestCase):
         self.assertIsNotNone(text, 'no helper answered')
         return text
 
-    def wait(self, what, seconds=5):
+    def wait(self, what, seconds=30):   # the condition; seconds only bound a failure
         end = time.time() + seconds
         while time.time() < end:
             if what():

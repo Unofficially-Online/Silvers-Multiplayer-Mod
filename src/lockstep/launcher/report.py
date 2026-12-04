@@ -3,9 +3,10 @@
 
 What goes in (collect): the helper's logs (helper.log, helper-lobby.log) and the newest one or two game folders of
 .local/runs (launcher.log, summary.json, desync-status.json, desyncs.log, errors.log, relay.log, native-barrier.json,
-each client's X4 log and crash note), and while a session runs the X4 log it writes now. Only text logs and small JSON:
-never a save (.xml.gz, .xml), never the session's files (netplay/, saves/, installed/ with the session's config), never
-anything of the player's own X4 profile. A long log keeps its start and its end; the zip stops at REPORT_MAX.
+each client's X4 log and crash note), and while a session runs the X4 log it writes now and its census records (those
+around a desync step first, then the newest: Sources.census). Only text logs and small JSON: never a save (.xml.gz,
+.xml), never the session's files (netplay/, saves/, installed/ with the session's config), never anything of the
+player's own X4 profile. A long log keeps its start and its end; the zip stops at REPORT_MAX.
 
 What is taken out (Scrubber) before anything is written into the zip: the Windows user name (in paths and alone), the
 PC's name, public IP addresses other than the master's (each becomes ip-1, ip-2, ... so that one address stays one
@@ -16,11 +17,20 @@ report.json in the zip says what it holds: the release, the game id and slot (so
 players link together), what prompted it, the player's note, and every file with its size and what was cut.
 
 Sending (send): the zip goes to the master (POST /api/v1/reports), which answers a short code (R-7KQ2) the player
-pastes to us. Without an answer from the master the zip is saved on the Desktop and Explorer shows it."""
+pastes to us. Without an answer from the master the zip is saved on the Desktop and Explorer shows it.
+
+While a session runs, a report also takes the census records of the running X4 (the profile's x4lan-census-*.txt: the
+objects each census capture changed, tools/dev/census_record_diff.py), which x4ls copies into the game folder only at the
+end. At a desync (netplay.Flow.trouble_desync) every player's launcher sends a desync report of its own at once, in two
+small parts (collect_desync): the census records around the first differing step and the X4 log's rows around it, then
+the census captures after it; the report at the game's end leaves out what they sent."""
 from dataclasses import dataclass, field
+import glob
+import hashlib
 import io
 import ipaddress
 import json
+import lzma
 import os
 from pathlib import Path
 import platform
@@ -191,6 +201,13 @@ class Sources:
     runs: Path
     current: Path | None = None
     live: tuple = ()
+    census: tuple = ()                 # (arcname prefix, profile folder, since): a running X4's census records (live/)
+    desync_tick: int | None = None     # the game's first desync: the census records and a log window around it first
+    census_skip: frozenset = frozenset()   # census ticks a desync report of this game sent (the game-end report skips them)
+    window_sent: bool = False          # a desync report sent the log window around the desync (not again at the end)
+    log_from: tuple = ()               # (client folder, byte): where the whole X4 log goes on (a desync report sent the rest)
+    ips: tuple = ()                    # (kind, address, pseudonym): the names an earlier report of the game gave
+    machine: dict | None = None        # machine.report_files' context: profile (the session profile), log (its X4 log)
 
 
 @dataclass
@@ -208,10 +225,27 @@ class Manifest:
             parts.append('the helper log')
         if self.runs:
             parts.append(f'{len(self.runs)} game folder' + ('s' if len(self.runs) != 1 else ''))
-        if any(entry['name'].startswith('live/') for entry in self.files):
+        if any(entry['name'].startswith('live/') and entry['name'].endswith('.log') for entry in self.files):
             parts.append("this game's X4 log")
+        census = sum(1 for entry in self.files if Path(entry['name']).name.startswith('x4lan-census-'))
+        if census:
+            parts.append(f'{census} census record' + ('s' if census != 1 else ''))
         what = ', '.join(parts) if parts else 'the report note'
         return f'{what}: {len(self.files)} files, {self.zip_bytes / MIB:.1f} MB'
+
+
+LIVE_CENSUS_KEPT = 3                 # census records of a running game in a report (about 2 MB of text each, ~1 MB zipped)
+
+
+def newest_census_records(folder, count=LIVE_CENSUS_KEPT):
+    """The newest census records of a running X4's profile (x4lan-census-<k>.txt, native_gate_world_record: k is the
+    capture's number modulo the records kept, so the newest are the newest written), newest first."""
+    try:
+        found = [path for path in Path(folder).glob('x4lan-census-*.txt') if path.is_file()]
+        found.sort(key=lambda path: path.stat().st_mtime, reverse=True)
+    except OSError:
+        return []
+    return found[:count]
 
 
 def newest_runs(runs, count=RUNS_KEPT, current=None):
@@ -260,15 +294,15 @@ def run_files(run):
     return sorted(chosen, key=rank)
 
 
-def read_text(path, budget):
-    """(text, cut): the file as text; a long one keeps its first FILE_HEAD bytes and its end up to FILE_MAX."""
+def read_text(path, budget, file_max=FILE_MAX, file_head=FILE_HEAD):
+    """(text, cut): the file as text; a long one keeps its first file_head bytes and its end up to file_max."""
     size = path.stat().st_size
-    limit = min(FILE_MAX, max(0, budget))
+    limit = min(file_max, max(0, budget))
     with path.open('rb') as handle:
         if size <= limit:
             data = handle.read(limit)
             return data.decode('utf-8', 'replace'), False
-        head = handle.read(min(FILE_HEAD, limit // 2))
+        head = handle.read(min(file_head, limit // 2))
         tail_size = max(0, limit - len(head))
         handle.seek(max(len(head), size - tail_size))
         tail = handle.read(tail_size)
@@ -333,37 +367,229 @@ class ZipWriter:
         self.handle.close()
 
 
-def collect(sources, out_zip, meta, scrubber, cap=REPORT_MAX, runs_kept=RUNS_KEPT):
-    """Write the report zip `out_zip` from `sources`, every text through `scrubber`; meta: the report.json fields
-    (release, game, slot, kind, note). Returns the Manifest."""
-    manifest = Manifest()
-    writer = ZipWriter(out_zip, cap)
-    reserve = 64 * 1024   # report.json is written last
-    budget = [RAW_MAX]
+# ---- census records (native_gate_world_record, lockstep_world_hash.h; tools/dev/census_record_diff.py) ----
+CENSUS_HEAD = re.compile(rb'WORLD_RECORD_1 tick=(\d+) objects=\d+ changed=\d+ rows=(\d+) state=\S+\n')
+CENSUS_ROW = 120                  # bytes per object row (WORLD_RECORD_ROW: fixed width, newline included)
+CENSUS_BEFORE = 2                 # a desync report takes the last records before the first differing step ...
+CENSUS_AFTER = 2                  # ... and the first ones at or after it (the capture that names the split, and the next)
 
-    def add_file(name, path, kind=None):
+
+def census_record(path):
+    """(tick, complete) of a census record file, or None when it is none. complete: its size is the header's rows of
+    fixed width (a record the gate's writer thread is still writing is not)."""
+    try:
+        path = Path(path)
+        size = path.stat().st_size
+        with path.open('rb') as handle:
+            head = handle.read(512)
+    except OSError:
+        return None
+    match = CENSUS_HEAD.match(head)
+    if not match:
+        return None
+    return int(match.group(1)), size == match.end() + int(match.group(2)) * CENSUS_ROW
+
+
+def census_files(folder, since=0.0):
+    """[(tick, path, complete)] of the census records in a profile or client folder, by tick; a file older than `since`
+    (a game before this one in the same profile) is not listed."""
+    out = []
+    try:
+        paths = sorted(Path(folder).glob('x4lan-census-*.txt'))
+    except OSError:
+        return out
+    for path in paths:
+        try:
+            if since and path.stat().st_mtime < since:
+                continue
+        except OSError:
+            continue
+        found = census_record(path)
+        if found is not None:
+            out.append((found[0], path, found[1]))
+    return sorted(out, key=lambda item: item[0])
+
+
+def pick_census(records, tick, sent=(), before=CENSUS_BEFORE, after=CENSUS_AFTER):
+    """The complete records around the desync step `tick` not sent yet: the last `before` before it (the census agreed
+    there, so census_record_diff can name the split exactly) and the first `after` at or after it."""
+    whole = [item for item in records if item[2]]
+    earlier = [item for item in whole if item[0] < tick][-before:] if before else []
+    later = [item for item in whole if item[0] >= tick][:after]
+    return [item for item in earlier + later if item[0] not in set(sent)]
+
+
+# ---- a window of a long X4 log around one step ----
+TICK_FIELD = re.compile(rb'\btick=(\d{1,9})\b')
+WINDOW_BLOCK = 64 * 1024
+WINDOW_MAX = 6 * MIB              # the rows around the desync step (an X4 log of a session grows by up to ~10 MB a minute)
+WINDOW_HEAD = 256 * 1024          # ... and the log's start (the boot, the session's config and defaults)
+WINDOW_MARK = '\n[... X4 Online report: {what} ...]\n'
+
+
+def block_tick(handle, offset, block=WINDOW_BLOCK):
+    """The median step (tick=N fields) of the log's block at offset, or None when it names none."""
+    handle.seek(offset)
+    ticks = sorted(int(value) for value in TICK_FIELD.findall(handle.read(block)))
+    return ticks[len(ticks) // 2] if ticks else None
+
+
+def offset_of_tick(handle, size, tick, block=WINDOW_BLOCK):
+    """The offset of the first block whose rows are at step `tick` or later (a binary search on the rows' tick=
+    fields; a block without any counts as earlier: the load's rows come first)."""
+    low, high = 0, size
+    while high - low > block:
+        middle = (low + high) // 2
+        found = block_tick(handle, middle, block)
+        if found is None or found < tick:
+            low = middle
+        else:
+            high = middle
+    return low
+
+
+def log_window(path, tick, budget=WINDOW_MAX, head=WINDOW_HEAD, block=WINDOW_BLOCK):
+    """(text, info): the start of an X4 log and the rows around step `tick` (40 % of `budget` before it), whole lines
+    only. info: {size, start, end, first, last} (offsets and the steps of the window's first and last rows)."""
+    path = Path(path)
+    size = path.stat().st_size
+    with path.open('rb') as handle:
+        if size <= head + budget:
+            data = handle.read(size)
+            ticks = TICK_FIELD.findall(data)
+            return data.decode('utf-8', 'replace'), {'size': size, 'start': 0, 'end': size, 'whole': True,
+                                                      'first': int(ticks[0]) if ticks else None,
+                                                      'last': int(ticks[-1]) if ticks else None}
+        at = offset_of_tick(handle, size, tick, block)
+        start = max(head, at - int(budget * 0.4))
+        end = min(size, start + budget)
+        start = max(head, end - budget)
+        handle.seek(start)
+        data = handle.read(end - start)
+        handle.seek(0)
+        top = handle.read(head)
+    if start > head:   # whole lines: from the first line start after `start`
+        cut = data.find(b'\n')
+        if cut >= 0:
+            data = data[cut + 1:]
+            start += cut + 1
+    cut = data.rfind(b'\n')
+    data = data[:cut + 1] if cut >= 0 else data
+    top = top[:top.rfind(b'\n') + 1] or top
+    ticks = TICK_FIELD.findall(data)
+    info = {'size': size, 'start': start, 'end': start + len(data), 'first': int(ticks[0]) if ticks else None,
+            'last': int(ticks[-1]) if ticks else None}
+    text = (top.decode('utf-8', 'replace')
+            + WINDOW_MARK.format(what=f'{start - len(top)} bytes left out; the rows around step {tick} follow '
+                                      f'(steps {info["first"]}..{info["last"]})')
+            + data.decode('utf-8', 'replace')
+            + (WINDOW_MARK.format(what=f'{size - info["end"]} bytes after this left out') if info['end'] < size else ''))
+    return text, info
+
+
+class Bundle:
+    """One report zip being written: every text through the scrubber, the cap kept, the manifest kept up."""
+
+    def __init__(self, out_zip, scrubber, cap=REPORT_MAX):
+        self.manifest = Manifest()
+        self.writer = ZipWriter(out_zip, cap)
+        self.scrubber = scrubber
+        self.cap = cap
+        self.reserve = 64 * 1024   # report.json is written last
+        self.budget = RAW_MAX
+        self.out = Path(out_zip)
+
+    def add_text(self, name, text, cut=False):
+        self.budget -= len(text)
+        clean = self.scrubber.apply(text)
+        if self.writer.add(name, clean, self.reserve):
+            self.manifest.files.append({'name': name, 'size': len(clean.encode('utf-8')), 'cut': cut})
+            return True
+        self.manifest.left_out.append({'name': name, 'why': f'the report is full ({self.cap >> 20} MB)'})
+        return False
+
+    def add_file(self, name, path, kind=None, file_max=FILE_MAX, file_head=FILE_HEAD):
         try:
             if kind == 'barrier':
                 text, cut = reduced_barrier(path)
                 if text is None:
-                    manifest.left_out.append({'name': name, 'why': 'too large to read'})
-                    return
+                    self.manifest.left_out.append({'name': name, 'why': 'too large to read'})
+                    return False
             else:
-                text, cut = read_text(path, budget[0])
+                text, cut = read_text(path, self.budget, file_max, file_head)
         except OSError as error:
-            manifest.left_out.append({'name': name, 'why': f'not readable ({type(error).__name__})'})
-            return
-        budget[0] -= len(text)
-        clean = scrubber.apply(text)
-        if writer.add(name, clean, reserve):
-            manifest.files.append({'name': name, 'size': len(clean.encode('utf-8')), 'cut': cut})
-        else:
-            manifest.left_out.append({'name': name, 'why': f'the report is full ({cap >> 20} MB)'})
+            self.manifest.left_out.append({'name': name, 'why': f'not readable ({type(error).__name__})'})
+            return False
+        return self.add_text(name, text, cut)
 
+    def add_window(self, name, path, tick, budget=WINDOW_MAX):
+        """The log's rows around step `tick` (log_window); its info, or None."""
+        try:
+            text, info = log_window(path, tick, min(budget, max(0, self.budget)))
+        except OSError as error:
+            self.manifest.left_out.append({'name': name, 'why': f'not readable ({type(error).__name__})'})
+            return None
+        return info if self.add_text(name, text, not info.get('whole')) else None
+
+    def add_census(self, name, path):
+        """A census record whole (census_record_diff reads every row), or not at all."""
+        try:
+            text = Path(path).read_text(encoding='utf-8', errors='replace')
+        except OSError as error:
+            self.manifest.left_out.append({'name': name, 'why': f'not readable ({type(error).__name__})'})
+            return False
+        return self.add_text(name, text)
+
+    def finish(self, meta, extra=None):
+        manifest = self.manifest
+        manifest.scrubbed = dict(self.scrubber.counts)
+        report = {'kind': 'x4online-report', 'version': 1, 'made': time.strftime('%Y-%m-%dT%H:%M:%SZ', time.gmtime()),
+                  **meta, 'names_included': self.scrubber.names, 'scrubbed': manifest.scrubbed, 'files': manifest.files,
+                  'left_out': manifest.left_out, 'runs': manifest.runs, **(extra or {}),
+                  'system': {'os': platform.platform(terse=True), 'python': sys.version.split()[0]}}
+        self.writer.zip.writestr('report.json', json.dumps(report, indent=1, ensure_ascii=False, default=str))
+        self.writer.close()
+        manifest.zip_bytes = self.out.stat().st_size
+        return manifest
+
+
+def census_name(prefix, tick):
+    """The zip name of a census record: by its capture's step (census_record_diff keys records by their header, and
+    the files of two parts never share a name)."""
+    return f'{prefix}/x4lan-census-t{tick}.txt'
+
+
+def ordered_census(records, tick):
+    """A live report's census records: those around the desync first (pick_census), then the newest; complete only."""
+    whole = [item for item in records if item[2]]
+    first = pick_census(whole, tick) if tick is not None else []
+    rest = sorted((item for item in whole if item not in first), key=lambda item: -item[0])
+    return first + rest
+
+
+def add_machine(bundle, sources, meta):
+    """machine.json and the session profile's settings files (machine.report_files: the PC's facts cached at the
+    lobby's or helper's start, this game's from cheap files), first: a full report still has them."""
+    try:
+        from . import machine
+        for name, text in machine.report_files(sources, meta, bundle.scrubber):
+            bundle.add_text(name, text)
+    except (Exception, SystemExit) as error:   # noqa: BLE001 - the report goes out without them
+        bundle.manifest.left_out.append({'name': 'machine.json', 'why': f'not made ({type(error).__name__})'})
+
+
+def collect(sources, out_zip, meta, scrubber, cap=REPORT_MAX, runs_kept=RUNS_KEPT):
+    """Write the report zip `out_zip` from `sources`, every text through `scrubber`; meta: the report.json fields
+    (release, game, slot, kind, note). Returns the Manifest."""
+    bundle = Bundle(out_zip, scrubber, cap)
+    manifest = bundle.manifest
+    add_machine(bundle, sources, meta)
     local = Path(sources.local)
+    tick = sources.desync_tick if isinstance(sources.desync_tick, int) else None
     for name in ('helper.log', 'helper-lobby.log'):
         if (local / name).is_file():
-            add_file(name, local / name)
+            bundle.add_file(name, local / name)
+    current = Path(sources.current).resolve() if sources.current is not None else None
     for path, run in ((path, run) for run in newest_runs(sources.runs, runs_kept, sources.current)
                       for path in run_files(run)):
         relative = path.relative_to(run).as_posix()
@@ -372,22 +598,70 @@ def collect(sources, out_zip, meta, scrubber, cap=REPORT_MAX, runs_kept=RUNS_KEP
             continue
         if run.name not in manifest.runs:
             manifest.runs.append(run.name)
-        add_file(f'runs/{run.name}/{relative}', path, 'barrier' if path.name == 'native-barrier.json' else None)
+        this_game = current is not None and run.resolve() == current
+        if path.name.startswith('x4lan-census-') and this_game and sources.census_skip:
+            found = census_record(path)
+            if found is not None and found[0] in sources.census_skip:
+                manifest.left_out.append({'name': f'runs/{run.name}/{relative}',
+                                          'why': f'census of step {found[0]}: sent with the desync report'})
+                continue
+        bundle.add_file(f'runs/{run.name}/{relative}', path, 'barrier' if path.name == 'native-barrier.json' else None)
+        if (path.name == 'engine-output.log' and this_game and tick is not None and not sources.window_sent
+                and path.stat().st_size > FILE_MAX):   # the cut keeps the start and the end: the desync's rows too
+            bundle.add_window(f'runs/{run.name}/{Path(relative).parent.as_posix()}/engine-output-desync.log', path, tick)
     for name, path in sources.live:
         path = Path(path)
         if path.is_file():
-            add_file(f'live/{name}', path)
+            bundle.add_file(f'live/{name}', path)
+            if name.endswith('engine-output.log') and tick is not None and path.stat().st_size > FILE_MAX:
+                bundle.add_window(f'live/{name[:-len("engine-output.log")]}engine-output-desync.log', path, tick)
+    for prefix, folder, since in sources.census:   # a running X4's census records (x4ls copies them only at the end)
+        for record_tick, path, _complete in ordered_census(census_files(folder, since), tick):
+            bundle.add_census(census_name(f'live/{prefix}', record_tick), path)
     if not manifest.runs:
         manifest.runs = []
-    manifest.scrubbed = dict(scrubber.counts)
-    report = {'kind': 'x4online-report', 'version': 1, 'made': time.strftime('%Y-%m-%dT%H:%M:%SZ', time.gmtime()),
-              **meta, 'names_included': scrubber.names, 'scrubbed': manifest.scrubbed, 'files': manifest.files,
-              'left_out': manifest.left_out, 'runs': manifest.runs,
-              'system': {'os': platform.platform(terse=True), 'python': sys.version.split()[0]}}
-    writer.zip.writestr('report.json', json.dumps(report, indent=1, ensure_ascii=False))
-    writer.close()
-    manifest.zip_bytes = Path(out_zip).stat().st_size
-    return manifest
+    return bundle.finish(meta)
+
+
+DESYNC_PART_MAX = 8 * MIB         # one part of a desync report (sent while the game runs, throttled)
+DESYNC_FILE_MAX = 2 * MIB         # ... a game folder's text file in it keeps at most this much (its end)
+DESYNC_RUN_FILES = ('desync-status.json', 'desyncs.log', 'errors.log', 'launcher.log', 'relay.log', 'native-barrier.json')
+
+
+def collect_desync(sources, out_zip, meta, scrubber, tick, part=1, sent=(), window_at=None, cap=DESYNC_PART_MAX):
+    """One part of a desync report (docs/NETPLAY.md "Problem reports"), made while the game runs: the game folder's
+    small files (the relay's status and notices when this PC runs the relay, the launcher's log), the running X4's log
+    around step `window_at` (default `tick`: the first differing step) with the log's start, its crash note, and the
+    census records around `tick` that `sent` (ticks) does not hold yet (pick_census). The chat never. Returns
+    (Manifest, {census: {prefix: [ticks]}, window: {name: info}})."""
+    bundle = Bundle(out_zip, scrubber, cap)
+    manifest = bundle.manifest
+    add_machine(bundle, sources, meta)
+    info = {'census': {}, 'window': {}}
+    run = Path(sources.current) if sources.current is not None else None
+    if run is not None and run.is_dir():
+        manifest.runs.append(run.name)
+        for name in DESYNC_RUN_FILES:
+            path = run / name
+            if path.is_file():
+                bundle.add_file(f'runs/{run.name}/{name}', path, 'barrier' if name == 'native-barrier.json' else None,
+                                file_max=DESYNC_FILE_MAX, file_head=64 * 1024)
+    for prefix, folder, since in sources.census:
+        picked = pick_census(census_files(folder, since), tick, sent)
+        for record_tick, path, _complete in picked:
+            if bundle.add_census(census_name(f'live/{prefix}', record_tick), path):
+                info['census'].setdefault(prefix, []).append(record_tick)
+    for name, path in sources.live:
+        path = Path(path)
+        if not path.is_file():
+            continue
+        if name.endswith('engine-output.log'):
+            found = bundle.add_window(f'live/{name}', path, tick if window_at is None else window_at)
+            if found is not None:
+                info['window'][name] = found
+        else:
+            bundle.add_file(f'live/{name}', path, file_max=DESYNC_FILE_MAX, file_head=64 * 1024)
+    return bundle.finish({**meta, 'part': part, 'desync_tick': tick}, {'desync': info}), info
 
 
 # ---- the game a report belongs to ----
@@ -453,6 +727,20 @@ def show_in_explorer(path):
         subprocess.Popen(['explorer', f'/select,{path}'], creationflags=getattr(subprocess, 'CREATE_NO_WINDOW', 0))
 
 
+def send_with(master, path, meta, names=False, auto=False, rate=None):
+    """master.send_report for a report's meta: the desync's step and the part (a desync report) go along when known
+    (a master of an older release ignores them); rate: bytes a second at most (an upload while a game runs)."""
+    more = {}
+    extra = {name: meta[key] for key, name in (('part', 'part'), ('desync_tick', 'tick'))
+             if isinstance(meta.get(key), int) and not isinstance(meta.get(key), bool)}
+    if extra:
+        more['extra'] = extra
+    if rate:
+        more['rate'] = rate
+    return master.send_report(path, meta.get('game', ''), meta.get('release', ''), meta.get('slot', 0),
+                              meta.get('kind', 'ended'), meta.get('note', ''), names, auto=auto, **more)
+
+
 @dataclass
 class Outcome:
     state: str                 # 'sent', 'saved', 'failed'
@@ -461,6 +749,7 @@ class Outcome:
     why: str = ''
     manifest: Manifest | None = None
     others: list = field(default_factory=list)
+    token: str = ''            # the master's log_token: the whole X4 log goes after the zip (queue_logs)
 
 
 def make_and_send(sources, meta, names=False, master=None, master_url='', work=None, log=print,
@@ -480,12 +769,12 @@ def make_and_send(sources, meta, names=False, master=None, master_url='', work=N
     why = 'no X4 Online server is configured'
     if master is not None:
         try:
-            answer = master.send_report(zip_path, meta.get('game', ''), meta.get('release', ''), meta.get('slot', 0),
-                                        meta.get('kind', 'manual'), meta.get('note', ''), names)
+            answer = send_with(master, zip_path, {'kind': 'manual', **meta}, names)
             code = str(answer.get('code') or '')
             log(f'report: sent as {code}')
             zip_path.unlink(missing_ok=True)
-            return Outcome('sent', code=code, manifest=manifest, others=list(answer.get('others') or []))
+            return Outcome('sent', code=code, manifest=manifest, others=list(answer.get('others') or []),
+                           token=answer.get('log_token') if isinstance(answer.get('log_token'), str) else '')
         except errors as error:
             why = str(getattr(error, 'why', '') or error)[:160]
             log(f'report: the server did not take it: {why}')
@@ -548,23 +837,338 @@ def queue_folder(folder):
     return Path(folder) / QUEUE
 
 
-def queue_report(sources, meta, master_url='', log=print):
-    """An auto report into the queue (.local/reports/queue/<time>-<kind>.zip and its .json): made now, while the game
-    folder is fresh, sent by send_queue when nobody plays. The chat never goes into an auto report."""
-    folder = queue_folder(sources.local)
+def queue_path(folder, kind):
+    """A new zip name in the queue: the time first (the queue is sent oldest first), then the kind and this process
+    (two launchers of one PC queue at the same second at a desync)."""
     folder.mkdir(parents=True, exist_ok=True)
     stamp = time.strftime('%Y%m%d-%H%M%S')
-    kind = meta.get('kind') if meta.get('kind') in AUTO_KINDS else 'ended'
-    zip_path = folder / f'{stamp}-{kind}.zip'
+    zip_path = folder / f'{stamp}-{kind}-{os.getpid()}.zip'
     number = 1
-    while zip_path.exists():
+    while any(zip_path.with_suffix(suffix).exists() for suffix in ('.zip', '.sending', MAKING)):
         number += 1
-        zip_path = folder / f'{stamp}-{kind}-{number}.zip'
-    scrubber = this_pc_scrubber(keep_ips=master_addresses(master_url), names=False)
-    manifest = collect(sources, zip_path, {**meta, 'kind': kind, 'auto': True}, scrubber)
-    entry = {'meta': {**meta, 'kind': kind}, 'made': time.time(), 'tries': 0, 'next_at': 0, 'what': manifest.summary()}
+        zip_path = folder / f'{stamp}-{kind}-{os.getpid()}-{number}.zip'
+    return zip_path
+
+
+def write_entry(zip_path, entry):
     zip_path.with_suffix('.json').write_text(json.dumps(entry, indent=1) + '\n', encoding='utf-8')
-    log(f'report: auto report {zip_path.name} queued ({manifest.summary()})')
+
+
+# A queued report is made as <name>.making and becomes <name>.zip only after its <name>.json is written: the helper and
+# every lobby of this PC send the queue (send_queue), and one that met a .zip without its .json dropped a report still
+# being collected (run ar3, 3 Dec: each of two lobbies on one PC dropped the other's game-end report while it was made;
+# on Windows the open file survived the delete, elsewhere it would be gone).
+MAKING = '.making'
+MAKING_STALE_S = 3600     # a .making file this old is a collect that died with its process: deleted
+MAKING_GRACE_S = 120      # a .zip without its .json this young may be an older release's writer at work: left alone
+
+
+def make_queued(zip_path, make):
+    """make(path) collects into <name>.making and returns (entry, result); the entry is written, then the zip is
+    renamed into the queue. Returns result."""
+    making = zip_path.with_suffix(MAKING)
+    try:
+        entry, result = make(making)
+        write_entry(zip_path, entry)
+        os.replace(making, zip_path)
+    except BaseException:
+        making.unlink(missing_ok=True)
+        drop(zip_path)
+        raise
+    return result
+
+
+# ---- the whole X4 log of a report (docs/NETPLAY.md "Problem reports", "The whole log") ----
+# A report's zip keeps a long X4 log's start, its end and the rows around a desync. The whole log goes beside it:
+# scrubbed as the zip, xz-compressed and sent after the zip in parts of LOG_PART_MAX to the report's code
+# (masterclient.send_log_part), which the master puts together again. The 30600 case of 3 Dec stalled on a friend's
+# report whose log had lost its middle: the EVENT_RNG rows where that client fell behind.
+LOG_PRESET = 1                 # xz -1: 13.9x at 64 MB/s on a real 55-minute log of 359 MB (gzip -9: 8.3x at 43 MB/s, xz -3:
+                               # 14.8x at 16 MB/s); the scrubbing before it takes ~7 MB/s
+LOG_PACK_MAX = 64 * MIB        # a packed log at most; past it the log is packed again with the gate's rows only
+LOG_PART_MAX = 8 * MIB         # one upload
+LOG_BLOCK = 256 * 1024         # read, scrubbed and compressed at a time (the launcher's other threads run in between)
+LOG_PAUSE_S = 0.005            # ... and a breath after each block
+LOG_RATIO_LOW = 8              # a log larger than this many times the cap may pass it: packed with its rows at once
+LOG_RATE = 128 * 1024          # bytes a second for the parts, as the desync report's parts
+GATE_ROW = '[X4LAN]'           # every row the gate and the probe write (EVENT_RNG, WORLD_HASH, WORKER_LAYOUT, X4_BUILD, ...)
+STATUS_ROWS = ('EVENT_RNG', 'WORLD_HASH', 'WORKER_LAYOUT', 'X4_BUILD', 'DESYNC', 'SYNCVIEW', 'STOP', 'SESSION',
+               'CRASH', 'ARMED')   # the gate's status rows: kept when even all its rows pass the cap (a lab log)
+LOG_NAME = 'engine-output.log'
+
+
+def gate_row(line):
+    return GATE_ROW in line
+
+
+def status_row(line):
+    return GATE_ROW in line and any(tag in line for tag in STATUS_ROWS)
+
+
+def pack_log(src, out, scrubber, start=0, end=None, cap=LOG_PACK_MAX, block=LOG_BLOCK, pause=LOG_PAUSE_S):
+    """The X4 log `src` from byte `start` (a line's start) to `end` (default: its size now, as X4 may still write it;
+    a last line without its end is left for later) scrubbed and xz-compressed into `out`, in blocks with a breath
+    between them (the scrubbing holds Python's lock: a small block keeps the launcher's other threads going). Past
+    `cap` compressed bytes only the gate's rows are kept (mode 'rows'); when even those pass the cap, its status rows
+    (STATUS_ROWS: EVENT_RNG, WORLD_HASH, WORKER_LAYOUT, X4_BUILD, desync and stop rows; mode 'status', 'status-cut'
+    should they pass it too: they stop there, a block past it). The report's zip keeps the log's start, its end and
+    the window around a desync. A log that may pass the cap is packed full and with its rows at once (one read); a
+    smaller one is read again in the rare case it does. Returns {mode, start, end, raw, bytes, sha256, lines}: end is
+    where the next part of this log starts."""
+    src, out = Path(src), Path(out)
+    size = src.stat().st_size
+    end = size if end is None else min(end, size)
+    rows_out = out.with_name(out.name + '.rows')
+    both = end - start > cap * LOG_RATIO_LOW
+    try:
+        full, rows = _pack(src, out, rows_out if both else None, scrubber, start, end, cap, block, pause)
+        if full is None and rows is None:
+            full, rows = _pack(src, None, rows_out, scrubber, start, end, cap, block, pause)
+        if full is not None:
+            rows_out.unlink(missing_ok=True)
+            full['mode'] = 'full'
+            return full
+        mode = 'rows'
+        if rows.pop('cut'):
+            _full, rows = _pack(src, None, rows_out, scrubber, start, end, cap, block, pause, keep=status_row)
+            mode = 'status-cut' if rows.pop('cut') else 'status'
+        os.replace(rows_out, out)
+        rows['mode'] = mode
+        return rows
+    except BaseException:
+        rows_out.unlink(missing_ok=True)
+        raise
+
+
+class _Stream:
+    """One xz output of pack_log: its compressor, SHA-256 and size; over once past the cap."""
+
+    def __init__(self, path, cap):
+        self.path, self.cap = path, cap
+        self.sink = path.open('wb')
+        self.compressor = lzma.LZMACompressor(format=lzma.FORMAT_XZ, preset=LOG_PRESET)
+        self.digest = hashlib.sha256()
+        self.bytes = self.lines = 0
+        self.end = None
+        self.over = False
+
+    def add(self, data, lines, end):
+        """A block in (what the compressor took is written, so the xz stays whole); over: past the cap now."""
+        packed = self.compressor.compress(data) if data else b''
+        self.sink.write(packed)
+        self.digest.update(packed)
+        self.bytes += len(packed)
+        self.lines += lines
+        self.end = end
+        self.over = self.bytes > self.cap
+
+    def close(self, start):
+        tail = self.compressor.flush()
+        self.sink.write(tail)
+        self.sink.close()
+        self.digest.update(tail)
+        self.bytes += len(tail)
+        end = start if self.end is None else self.end
+        return {'start': start, 'end': end, 'raw': end - start, 'bytes': self.bytes, 'sha256': self.digest.hexdigest(),
+                'lines': self.lines, 'cut': self.over}
+
+
+def _pack(src, full_path, rows_path, scrubber, start, end, cap, block, pause, keep=gate_row):
+    """pack_log's pass: (full info, or None when it passed the cap or was not asked; info of the rows keep() takes, or
+    None)."""
+    full = _Stream(full_path, cap) if full_path is not None else None
+    rows = _Stream(rows_path, cap) if rows_path is not None else None
+    try:
+        position, rest = start, b''
+        with src.open('rb') as handle:
+            handle.seek(start)
+            while position < end and (full is not None and not full.over or rows is not None and not rows.over):
+                data = handle.read(min(block, end - position))
+                if not data:
+                    break
+                position += len(data)
+                data = rest + data
+                last = data.rfind(b'\n')
+                if last < 0:
+                    rest = data
+                    continue
+                chunk, rest = data[:last + 1], data[last + 1:]
+                done = position - len(rest)
+                raw = chunk.decode('utf-8', 'replace')
+                if full is not None and not full.over:
+                    text = scrubber.apply(raw)
+                    full.add(text.encode('utf-8'), chunk.count(b'\n'), done)
+                else:   # the rows only: picked first, then scrubbed (far less to scrub)
+                    text = scrubber.apply(''.join(line for line in raw.splitlines(keepends=True) if keep(line)))
+                if rows is not None and not rows.over:
+                    kept = [line for line in text.splitlines(keepends=True) if keep(line)]
+                    rows.add(''.join(kept).encode('utf-8'), len(kept), done)
+                if pause:
+                    time.sleep(pause)
+        full_info = full.close(start) if full is not None else None
+        rows_info = rows.close(start) if rows is not None else None
+    except BaseException:
+        for stream in (full, rows):
+            if stream is not None:
+                stream.sink.close()
+                stream.path.unlink(missing_ok=True)
+        raise
+    if full_info is not None and (full_info.pop('cut') or full_info['bytes'] > cap):   # (xz holds some back)
+        full_path.unlink(missing_ok=True)
+        full_info = None
+    return full_info, rows_info
+
+
+def report_logs(sources, starts=None):
+    """The whole X4 logs a report takes: [(name, path, start)]: the running X4's log (live/clientK/engine-output.log)
+    and the X4 logs of the current game folder (or the newest one when no game runs), each from the byte `starts`
+    names for its client folder (clientK: what a desync report of this game sent already)."""
+    starts = dict(starts or {})
+    out, seen = [], set()
+    for name, path in sources.live:
+        if name.endswith('/' + LOG_NAME) and Path(path).is_file():
+            client = name.split('/')[0]
+            out.append((f'live/{name}', Path(path), int(starts.get(client, 0))))
+            seen.add(client)
+    newest = newest_runs(sources.runs, 1, sources.current)
+    for path in sorted(newest[0].glob(f'client*/{LOG_NAME}')) if newest else ():
+        client = path.parent.name
+        if client not in seen:
+            out.append((f'runs/{newest[0].name}/{client}/{LOG_NAME}', path, int(starts.get(client, 0))))
+    return [(name, path, start) for name, path, start in out if path.stat().st_size > start]
+
+
+LOG_HEAD = 4096   # a log's first bytes: the same log when it is packed later (an X4 started again writes a new one)
+
+
+def log_head(path):
+    with Path(path).open('rb') as handle:
+        return hashlib.sha256(handle.read(LOG_HEAD)).hexdigest()
+
+
+def pending_logs(logs):
+    """report_logs' logs as an entry's 'logs', packed when they are sent (pack_entry_logs): up to their size now, and
+    only while their start is the same (log_head)."""
+    out = []
+    for name, path, start in logs:
+        try:
+            out.append({'name': name + '.xz', 'src': str(path), 'start': start, 'upto': Path(path).stat().st_size,
+                        'head': log_head(path), 'sent': []})
+        except OSError:
+            continue
+    return out
+
+
+def seeded(scrubber, ips):
+    """The scrubber with the address pseudonyms an earlier report (or the zip) gave: one address keeps its name in every
+    report of a game and in its whole log."""
+    scrubber.ips.update(((str(kind), str(address)), str(name)) for kind, address, name in ips or ())
+    return scrubber
+
+
+def scrubbed_ips(scrubber):
+    """The zip's address pseudonyms (ip-1 ...) for its whole logs (pack_entry_logs): one address keeps its name. Kept in
+    the queue's .json on this PC only."""
+    return [[kind, address, name] for (kind, address), name in scrubber.ips.items()]
+
+
+def log_file(zip_path, k):
+    return zip_path.with_name(f'{zip_path.stem}.log{k}.xz')
+
+
+def pack_entry_logs(path, entry, log=print):
+    """The entry's logs not packed yet, packed beside its zip (<stem>.log<k>.xz) at this thread's priority. A log whose
+    file is gone is left out. Returns True when one was packed (the entry changed)."""
+    changed = False
+    keep = entry.get('keep_ips') or ()
+    for k, item in enumerate(entry.get('logs') or ()):
+        if item.get('file') or item.get('gone'):
+            continue
+        target = log_file(path, k)
+        scrubber = seeded(this_pc_scrubber(keep_ips=set(keep), names=bool(entry.get('names'))), entry.get('ips'))
+        began = time.time()
+        try:
+            if item.get('head') and (log_head(item['src']) != item['head']
+                                     or Path(item['src']).stat().st_size < int(item.get('upto') or 0)):
+                raise OSError('the log was written again since')
+            info = pack_log(item['src'], target, scrubber, start=int(item.get('start') or 0), end=item.get('upto'))
+        except OSError as error:
+            log(f'report: the log {item["name"]} was not packed ({error}): left out')
+            item['gone'] = str(error)[:160]
+            target.unlink(missing_ok=True)
+            changed = True
+            continue
+        item.update(info, file=target.name, parts=max(1, -(-info['bytes'] // LOG_PART_MAX)))
+        entry['ips'] = scrubbed_ips(scrubber)   # with the log's own addresses: the next report of the game names them so
+        for key in ('src', 'upto', 'head'):
+            item.pop(key, None)
+        changed = True
+        log(f'report: the log {item["name"]} packed: {info["raw"] / MIB:.1f} MB -> {info["bytes"] / MIB:.1f} MB '
+            f'({info["mode"]}, {item["parts"]} part(s), {time.time() - began:.0f} s)')
+    return changed
+
+
+def logs_left(entry):
+    return [item for item in entry.get('logs') or () if not item.get('gone') and not item.get('done')]
+
+
+def queue_report(sources, meta, master_url='', log=print, logs=None):
+    """An auto report into the queue (.local/reports/queue/<time>-<kind>-<pid>.zip and its .json): made now, while the
+    game folder is fresh, sent by send_queue when nobody plays. The chat never goes into an auto report. logs:
+    report_logs' logs (default: those of sources), packed and sent after the zip."""
+    kind = meta.get('kind') if meta.get('kind') in AUTO_KINDS else 'ended'
+    zip_path = queue_path(queue_folder(sources.local), kind)
+    keep = master_addresses(master_url)
+    scrubber = seeded(this_pc_scrubber(keep_ips=keep, names=False), sources.ips)
+    logs = report_logs(sources, dict(sources.log_from)) if logs is None else logs
+
+    def make(path):
+        manifest = collect(sources, path, {**meta, 'kind': kind, 'auto': True}, scrubber)
+        return {'meta': {**meta, 'kind': kind}, 'made': time.time(), 'tries': 0, 'next_at': 0,
+                'what': manifest.summary(), 'keep_ips': sorted(keep), 'logs': pending_logs(logs),
+                'ips': scrubbed_ips(scrubber)}, manifest
+    manifest = make_queued(zip_path, make)
+    log(f'report: auto report {zip_path.name} queued ({manifest.summary()}'
+        + (f'; the whole X4 log{"s" if len(logs) > 1 else ""} after it' if logs else '') + ')')
+    return zip_path
+
+
+def queue_desync(sources, meta, tick, part=1, sent=(), window_at=None, master_url='', log=print, logs=()):
+    """One part of a desync report into the queue (collect_desync), to be sent at once (send_entry with a rate) while
+    the game runs; one the master does not take now waits in the queue as any auto report. logs: report_logs' logs,
+    packed now (pack_entry_logs) and sent after the zip. Returns (zip path, entry, info)."""
+    zip_path = queue_path(queue_folder(sources.local), 'desync')
+    keep = master_addresses(master_url)
+    scrubber = seeded(this_pc_scrubber(keep_ips=keep, names=False), sources.ips)
+    meta = {**meta, 'kind': 'desync', 'part': part, 'desync_tick': tick}
+    entry = {}
+
+    def make(path):
+        manifest, info = collect_desync(sources, path, {**meta, 'auto': True}, scrubber, tick, part, sent, window_at)
+        entry.update({'meta': meta, 'made': time.time(), 'tries': 0, 'next_at': 0, 'what': manifest.summary(),
+                      'live': True, 'census': info['census'], 'keep_ips': sorted(keep), 'logs': pending_logs(logs),
+                      'ips': scrubbed_ips(scrubber)})
+        pack_entry_logs(path.with_suffix('.zip'), entry, log)
+        return entry, (manifest, info)
+    manifest, info = make_queued(zip_path, make)
+    log(f'report: desync report part {part} {zip_path.name} queued ({manifest.summary()}; census '
+        + (', '.join(f'{prefix} {ticks}' for prefix, ticks in sorted(info['census'].items())) or 'none') + ')')
+    return zip_path, entry, info
+
+
+def queue_logs(local, code, token, meta, logs, names=False, master_url='', log=print):
+    """The whole logs of a report sent already (Send report): a queue entry with the code and no zip to send (an
+    empty zip holds its place), so the queue sends them as any auto report's. Returns its path."""
+    zip_path = queue_path(queue_folder(local), 'logs')
+
+    def make(path):
+        with zipfile.ZipFile(path, 'w'):
+            pass
+        return {'meta': meta, 'made': time.time(), 'tries': 0, 'next_at': 0, 'what': f'the whole log of {code}',
+                'code': code, 'log_token': token, 'manual': True, 'names': bool(names),
+                'keep_ips': sorted(master_addresses(master_url)), 'logs': pending_logs(logs)}, None
+    make_queued(zip_path, make)
+    log(f'report: the whole X4 log{"s" if len(logs) > 1 else ""} of {code} queued')
     return zip_path
 
 
@@ -580,6 +1184,9 @@ def queued(folder, now=None):
         for claim in queue_folder(folder).glob('*.sending'):
             if now - claim.stat().st_mtime > CLAIM_STALE_S:
                 os.replace(claim, claim.with_suffix('.zip'))
+        for making in queue_folder(folder).glob('*' + MAKING):
+            if now - making.stat().st_mtime > MAKING_STALE_S:
+                drop(making)
     except OSError:
         pass
     try:
@@ -595,62 +1202,157 @@ def queued(folder, now=None):
     return out
 
 
+def young(path, now):
+    """A .zip without its .json this young may still be written (by an older release's writer): left alone."""
+    try:
+        return now - path.stat().st_mtime < MAKING_GRACE_S
+    except OSError:
+        return True
+
+
 def drop(path):
-    for gone in (path, path.with_suffix('.json')):
+    """A queued report gone: its zip (or claim), its .json and its packed logs."""
+    path = Path(path)
+    for gone in (path, path.with_suffix('.json'), *path.parent.glob(glob.escape(path.stem) + '.log*.xz')):
         try:
             gone.unlink()
         except OSError:
             pass
 
 
-def send_queue(folder, master, log=print, now=None, errors=(OSError,), may_send=lambda: True):
-    """Every queued auto report that is due goes to `master` (a MasterClient, or None: nothing is sent); one the master
-    does not take waits RETRY_S and is tried again, one older than QUEUE_KEEP_S is dropped. Returns the sent
-    [(code, entry)]. may_send() is asked before each one (False: a game started; the rest waits)."""
+FINAL_CODES = ('too_large', 'bad_request', 'not_zip')   # the master will never take such a report
+LOG_FINAL_CODES = FINAL_CODES + ('bad_log', 'not_found', 'forbidden')   # ... nor this part of a log
+WAIT_ALL_CODES = ('unreachable', 'rate_limited', 'server_full')   # the rest of the queue waits as well
+
+
+def send_entry(path, entry, master, log=print, now=None, errors=(OSError,), rate=None, logs=True, log_rate=LOG_RATE,
+               may_go=lambda: True, on_sent=None):
+    """One queued report to `master`: its zip (unless an earlier call sent it: entry['code']), then with logs=True its
+    whole logs (packed now if they are not yet, sent in parts at log_rate while may_go()). Answers ('sent', code) (the
+    zip went now; on_sent(code) heard it at once), ('done', code) (only logs were left and they went), ('pending',
+    code) (logs are left: may_go() said no, or logs=False), ('dropped', why), ('wait', error code, why) (it stays
+    queued and is tried again after RETRY_S) or ('busy', '') (another process of this PC sends it now)."""
+    now = now or time.time()
+    meta = entry.get('meta') or {}
+    claim = path.with_suffix('.sending')
+    try:
+        os.rename(path, claim)   # this process sends it (another one that tries now does not find it)
+        os.utime(claim)
+    except OSError:
+        return ('busy', '')
+    stage, sent_now = 'zip', False
+    try:
+        if not entry.get('code'):
+            answer = send_with(master, claim, meta, bool(entry.get('names')), auto=not entry.get('manual'), rate=rate)
+            entry['code'] = str(answer.get('code') or '')
+            entry['log_token'] = answer.get('log_token') if isinstance(answer.get('log_token'), str) else ''
+            sent_now = True
+            log(f'report: auto report {path.name} sent as {entry["code"]}')
+            write_entry(path, entry)
+            if on_sent is not None:
+                on_sent(entry['code'])
+        code = entry['code']
+        if logs_left(entry) and not entry.get('log_token'):
+            log(f'report: the server takes no whole logs (an older release): {code} goes without them')
+            for item in logs_left(entry):
+                item['gone'] = 'the server takes no logs'
+        stage = 'log'
+        if logs:
+            send_entry_logs(claim, path, entry, master, log, log_rate, may_go)
+    except errors as error:
+        why = str(getattr(error, 'why', '') or error)[:160]
+        code = getattr(error, 'code', '')
+        if stage == 'zip' and code in FINAL_CODES:
+            log(f'report: auto report {path.name} refused ({why}): dropped')
+            drop(claim)
+            return ('dropped', why)
+        try:
+            os.rename(claim, path)
+        except OSError:
+            pass
+        tries = int(entry.get('tries') or 0) + 1
+        entry.update(tries=tries, next_at=now + RETRY_S[min(tries, len(RETRY_S)) - 1], why=why)
+        try:
+            write_entry(path, entry)
+        except OSError:
+            pass
+        log(f'report: auto report {path.name} not sent ({why}); try {tries + 1} later')
+        if sent_now:
+            return ('sent', entry['code'])
+        return ('wait', code, why)
+    if not logs_left(entry):
+        drop(claim)
+        return ('sent' if sent_now else 'done', code)
+    try:
+        os.rename(claim, path)
+    except OSError:
+        pass
+    write_entry(path, entry)
+    return ('sent' if sent_now else 'pending', code)
+
+
+def send_entry_logs(claim, path, entry, master, log, rate, may_go):
+    """The entry's whole logs in parts (send_entry): packed first when they are not yet; each part sent is noted in the
+    entry (a later call goes on from there). True: none left. A part the master will never take leaves its log out."""
+    if pack_entry_logs(path, entry, log):
+        write_entry(path, entry)
+    code, token = entry['code'], entry.get('log_token') or ''
+    for item in logs_left(entry):
+        source = claim.parent / item['file']
+        for index in range(int(item['parts'])):
+            if index in item['sent']:
+                continue
+            if not may_go():
+                return False
+            offset = index * LOG_PART_MAX
+            try:
+                master.send_log_part(code, token, item['name'], index, int(item['parts']), source, offset,
+                                     min(LOG_PART_MAX, int(item['bytes']) - offset), int(item['bytes']),
+                                     item['sha256'], info={key: item.get(key) for key in ('mode', 'start', 'end', 'raw',
+                                                                                         'lines')}, rate=rate)
+            except Exception as error:
+                if getattr(error, 'code', '') in LOG_FINAL_CODES:
+                    log(f'report: the log {item["name"]} of {code} was refused ({getattr(error, "why", error)}): '
+                        'left out')
+                    item['gone'] = str(getattr(error, 'why', '') or error)[:160]
+                    write_entry(path, entry)
+                    break
+                raise
+            item['sent'].append(index)
+            write_entry(path, entry)
+            os.utime(claim)   # still sending (not a claim that died: CLAIM_STALE_S)
+        else:
+            item['done'] = True
+            write_entry(path, entry)
+            log(f'report: the whole log {item["name"]} of {code} sent ({item["parts"]} part(s), '
+                f'{int(item["bytes"]) / MIB:.1f} MB, {item["mode"]})')
+    return not logs_left(entry)
+
+
+def send_queue(folder, master, log=print, now=None, errors=(OSError,), may_send=lambda: True, logs=True,
+               only=lambda entry: True):
+    """Every queued report that is due goes to `master` (a MasterClient, or None: nothing is sent), its whole logs
+    after it (logs=False: they wait); one the master does not take waits RETRY_S and is tried again, one older than
+    QUEUE_KEEP_S is dropped. Returns the reports sent [(code, entry)]. may_send() is asked before each one and before
+    each part of a log (False: a game started; the rest waits); only(entry): which entries go."""
     now = now or time.time()
     sent = []
     for path, entry in queued(folder):
+        if entry is None and young(path, now):
+            continue
         if entry is None or now - float(entry.get('made') or 0) > QUEUE_KEEP_S:
             log(f'report: auto report {path.name} dropped ({"no description" if entry is None else "older than 7 days"})')
             drop(path)
             continue
-        if master is None or now < float(entry.get('next_at') or 0) or not may_send():
+        if master is None or now < float(entry.get('next_at') or 0) or not may_send() or not only(entry):
             continue
-        meta = entry.get('meta') or {}
-        claim = path.with_suffix('.sending')
-        try:
-            os.rename(path, claim)   # this process sends it (another one that tries now does not find it)
-            os.utime(claim)
-        except OSError:
+        if entry.get('code') and not logs:
             continue
-        try:
-            answer = master.send_report(claim, meta.get('game', ''), meta.get('release', ''), meta.get('slot', 0),
-                                        meta.get('kind', 'ended'), meta.get('note', ''), False, auto=True)
-        except errors as error:
-            why = str(getattr(error, 'why', '') or error)[:160]
-            code = getattr(error, 'code', '')
-            if code in ('too_large', 'bad_request', 'not_zip'):   # the master will never take it
-                log(f'report: auto report {path.name} refused ({why}): dropped')
-                drop(claim)
-                continue
-            try:
-                os.rename(claim, path)
-            except OSError:
-                pass
-            tries = int(entry.get('tries') or 0) + 1
-            entry.update(tries=tries, next_at=now + RETRY_S[min(tries, len(RETRY_S)) - 1], why=why)
-            try:
-                path.with_suffix('.json').write_text(json.dumps(entry, indent=1) + '\n', encoding='utf-8')
-            except OSError:
-                pass
-            log(f'report: auto report {path.name} not sent ({why}); try {tries + 1} later')
-            if code in ('unreachable', 'rate_limited', 'server_full'):
-                break   # the rest waits as well
-            continue
-        code = str(answer.get('code') or '')
-        log(f'report: auto report {path.name} sent as {code}')
-        drop(claim)
-        sent.append((code, entry))
+        outcome = send_entry(path, entry, master, log, now, errors, logs=logs, may_go=may_send)
+        if outcome[0] == 'sent':
+            sent.append((outcome[1], entry))
+        elif outcome[0] == 'wait' and outcome[1] in WAIT_ALL_CODES:
+            break
     return sent
 
 

@@ -48,6 +48,24 @@ What it does there, and why:
   clock is read from X4's memory (TimerBase, X4 9.00), the frames by PresentMon (--presentmon: the official console
   build of GameTechDev/PresentMon, run over the elevated ssh session); `perf --plan still` is the mod's run of the same
   situation (the release check's flight plan left empty).
+
+Other test PCs (--machine NAME --slot SLOT[,SLOT...], 3 Dec):
+- The laptop is the built-in machine 'laptop'. Any other comes from ~/.x4mp/machines.json on this PC (kept out of the
+  repository: machine and account names), e.g.
+      {"big": {"host": "user@host", "game": "C:\\\\x4-900-pinned", "python": "C:\\\\...\\\\python.exe", "shared": true,
+               "onedrive": "leave", "memory_floor_gb": 5,
+               "slots": {"big-a": {"profiles": "45850,45851"}, "big-b": {"profiles": "45853,45854"}}}}
+  game: the X4 folder there (passed as --game to x4ls, X4LS_RELCHECK_GAME to the release check); python: the interpreter
+  the venv is made from (where `python` there is only the Store's alias); onedrive and memory_floor_gb: the defaults of
+  --onedrive and --memory-floor-gb there.
+- A machine with slots (shared: true) runs one job per slot at the same time. A slot is a lock folder
+  C:/x4ls-locks/<slot> on this PC, its disposable profiles and its own lanes there (default C:\\x4ls-lanes-<slot>);
+  --slot a,b takes both locks for a run of more clients (their profiles must follow each other in the launcher's list:
+  the clients take them in that order, the first slot's lanes). Each x4ls play there picks a free relay port by itself.
+- On a shared machine the X4 of other slots' jobs (under an x4ls-lanes folder) are no reason to wait; every other X4
+  is. The free-memory check (--min-free-gb-per-x4 per X4 of the job) and the watchdog hold for every job alike.
+- Every job's X4 are muted in the Windows mixer there (--sound keeps them audible): a watcher beside the driver, in
+  the desktop session, mutes the audio sessions of the X4 under the job's lanes; nothing in the game changes.
 """
 import argparse
 import base64
@@ -91,12 +109,31 @@ VENV = 'venv-bench'
 TASK_PREFIX = 'x4mp-laptoprun-'
 SSH_OPTS = ['-o', 'LogLevel=ERROR', '-o', 'BatchMode=yes', '-o', 'ConnectTimeout=20', '-o', 'ServerAliveInterval=30']
 # release_check's launcher index of a profile id (profile.ALL_PROFILES order): X4LS_FIRST_PROFILE of client 1
-ALL_PROFILES = (45850, 45851, 45853, 45854, 45855, 45856, 45857, 45858)
+ALL_PROFILES = (45850, 45851, 45853, 45854, 45855, 45856, 45857, 45858, 45859, 45860, 45861, 45862,
+                45863, 45864, 45865, 45866, 45867, 45868, 45869, 45870)
+TREE_PROFILES = re.compile(r'^ALL_PROFILES\s*=\s*\(([\d,\s]+)\)', re.M)   # a pushed tree's src/lockstep/launcher/profile.py
 COUNTERS = ('\\Memory\\Available MBytes', '\\Memory\\Page Reads/sec', '\\Processor Information(_Total)\\% Processor Performance',
             '\\Processor Information(_Total)\\% Processor Time', '\\Processor Information(_Total)\\Processor Frequency')
 GPU_QUERY = 'timestamp,name,pstate,clocks.gr,clocks.mem,power.draw,temperature.gpu,utilization.gpu,memory.used'
 OVERLAYS = {'961cc777-2547-4f9d-8174-7d86181b8a7a': 'best power efficiency', '00000000-0000-0000-0000-000000000000': 'balanced',
             'ded574b5-45a0-4f42-8737-46345c09c238': 'best performance'}
+MACHINES_FILE = Path.home() / '.x4mp' / 'machines.json'
+MACHINE_DEFAULTS = {'host': '', 'root': REMOTE_ROOT, 'lanes': LANES, 'profiles': PROFILES, 'game': '', 'python': '',
+                    'shared': False, 'onedrive': 'stop', 'memory_floor_gb': 1.0, 'lock': 'laptop', 'slots': {},
+                    'client_config': '', 'size': '', 'gpu_memory_mb': 0, 'vram_limit_gb': 0, 'vram_per_x4_gb': 2.5,
+                    'vram_full_gb': 4.5}
+# 'client_config': X4 settings every test client there gets (X4LS_CLIENT_CONFIG for clients 1..12, x4ls play and the
+# release check): render-only ones (ownsettings.SESSION_CONFIG names those the simulation reads; never one of them), to
+# fit more X4 into the PC's video memory. 'size': the window of x4ls play/join/lobby there unless the command names one.
+# 'gpu_memory_mb': X4LS_GPU_MEMORY_MB (X4's -gpumemorybudget) for every test client there, in trees whose launcher has
+# it. 'vram_limit_gb': a job waits until the video memory in use, with every running X4 counted at least at
+# 'vram_per_x4_gb' (an older tree's X4, without the budget, at 'vram_full_gb') and the job's own X4 added, stays within it.
+SIZE_COMMANDS = ('play', 'join', 'lobby')
+CLIENT_CONFIG_MAX = 12
+# x4ls commands that take --game (a machine's game folder is added to them unless the command names one), and those that
+# take --lanes (an x4ls job's lanes are added the same way: the slot's, so its X4 are its own by path)
+GAME_COMMANDS = ('doctor', 'session', 'play', 'join', 'lobby', 'starts', 'new-session', 'resume', 'snapshot', 'host')
+LANES_COMMANDS = ('session', 'play', 'join', 'lobby', 'new-session', 'resume', 'snapshot', 'host')
 
 
 def log(text):
@@ -164,22 +201,297 @@ def encoded(script):
     return base64.b64encode(script.encode('utf-16-le')).decode('ascii')
 
 
-def profile_index(profile):
+def machine_config(name, text=None, laptop_host=None):
+    """A test PC's settings: MACHINE_DEFAULTS, for 'laptop' its host ($X4MP_LAPTOP_HOST or ~/.x4mp/laptop_host.txt), then
+    the machine's entry of ~/.x4mp/machines.json (text: that file's content, for tests). Another name needs an entry."""
+    cfg = dict(MACHINE_DEFAULTS, slots={})
+    if name == 'laptop':
+        cfg['host'] = _laptop_host() if laptop_host is None else laptop_host
+    if text is None:
+        try:
+            text = MACHINES_FILE.read_text(encoding='utf-8')
+        except OSError:
+            text = ''
+    entries = json.loads(text) if text.strip() else {}
+    if name != 'laptop' and name not in entries:
+        raise SystemExit('laptop_run: no machine %r in %s (known: %s)' % (name, MACHINES_FILE, ', '.join(['laptop'] + sorted(entries))))
+    cfg.update(entries.get(name) or {})
+    return cfg
+
+
+def parse_profiles(value):
+    """Profile ids of '45850,45851' or a list."""
+    if isinstance(value, str):
+        return tuple(int(p) for p in value.split(',') if p.strip())
+    return tuple(int(p) for p in value)
+
+
+def slot_settings(cfg, slots, job=True):
+    """(lock folder names, profiles, lanes) of a job on slots of a machine ('a' or 'a,b'). Slots taken together must hold
+    profiles that follow each other in the launcher's list (the clients take them in that order); the lanes are the first
+    slot's (default C:\\x4ls-lanes-<slot>). No slot: the machine's own lock, profiles and lanes; a machine with slots
+    needs --slot for a job (job=False: push, doctor, state, stop take none: ([], (), None))."""
+    names = [s.strip() for s in (slots or '').split(',') if s.strip()]
+    if not names:
+        if cfg.get('slots'):
+            if not job:
+                return [], (), None
+            raise SystemExit('this machine has slots: name one or more with --slot (%s)' % ', '.join(sorted(cfg['slots'])))
+        return [cfg['lock']], parse_profiles(cfg['profiles']), cfg['lanes']
+    unknown = [n for n in names if n not in (cfg.get('slots') or {})]
+    if unknown:
+        raise SystemExit('no slot %s on this machine (slots: %s)' % (', '.join(unknown), ', '.join(sorted(cfg.get('slots') or {})) or 'none'))
+    profiles = ()
+    for n in names:
+        profiles += parse_profiles(cfg['slots'][n]['profiles'])
+    for a, b in zip(profiles, profiles[1:]):
+        if profile_index(b) != profile_index(a) + 1:
+            raise ValueError('slots %s: profiles %s do not follow each other in the launcher list %s' % (names, profiles, ALL_PROFILES))
+    lanes = cfg['slots'][names[0]].get('lanes') or 'C:\\x4ls-lanes-%s' % names[0]
+    return names, profiles, lanes
+
+
+def with_game(argv, game, lanes=None):
+    """An x4ls command line with --game added (a GAME_COMMANDS command that names none, when the machine has a game) and
+    --lanes (a LANES_COMMANDS command that names none, when lanes are given)."""
+    argv = list(argv)
+    for option, value, commands in (('--game', game, GAME_COMMANDS), ('--lanes', lanes, LANES_COMMANDS)):
+        if value and argv and argv[0] in commands and option not in argv:
+            at = argv.index('--') if '--' in argv else len(argv)      # before the relay's own arguments
+            argv[at:at] = [option, value]
+    return argv
+
+
+def profile_index(profile, order=None):
     """X4LS_FIRST_PROFILE (the launcher's index) of a disposable profile id."""
-    if profile not in ALL_PROFILES:
-        raise ValueError('%s is no disposable launcher profile (%s)' % (profile, ', '.join(map(str, ALL_PROFILES))))
-    return ALL_PROFILES.index(profile)
+    order = order or ALL_PROFILES
+    if profile not in order:
+        raise ValueError('%s is no disposable launcher profile (%s)' % (profile, ', '.join(map(str, order))))
+    return order.index(profile)
 
 
-def first_profile_for(profiles, solo=None):
+def first_profile_for(profiles, solo=None, order=None):
     """X4LS_FIRST_PROFILE so that client 1 (or client `solo` of a --solo run) takes profiles[0], and a pair takes
-    profiles[0] and the next id of the launcher's list, which must be profiles[1]."""
-    index = profile_index(profiles[0])
+    profiles[0] and the next id of the launcher's list, which must be profiles[1]. order: the launcher list of the tree
+    that runs (the driver's recheck, tree_first_profile); default this runner's."""
+    order = order or ALL_PROFILES
+    index = profile_index(profiles[0], order)
     if solo:
-        return (index - (solo - 1)) % len(ALL_PROFILES)
-    if len(profiles) > 1 and ALL_PROFILES[(index + 1) % len(ALL_PROFILES)] != profiles[1]:
-        raise ValueError('profiles %s are not neighbours in the launcher list %s' % (profiles, ALL_PROFILES))
+        return (index - (solo - 1)) % len(order)
+    if any(order[(index + i) % len(order)] != p for i, p in enumerate(profiles)):
+        raise ValueError('profiles %s do not follow each other in the launcher list %s' % (profiles, order))
     return index
+
+
+def tree_profile_list(text):
+    """The launcher's ALL_PROFILES in the text of a tree's src/lockstep/launcher/profile.py; None when it has none."""
+    found = TREE_PROFILES.search(text or '')
+    return tuple(int(x) for x in re.findall(r'\d+', found.group(1))) if found else None
+
+
+def tree_first_profile(profiles, solo, text):
+    """The driver's recheck, in the pushed tree: X4LS_FIRST_PROFILE against that tree's own launcher list. A tree whose
+    launcher lacks one of the job's profiles (an older tree on a slot of a longer list) is refused: its launcher would
+    clamp the index and take another slot's profiles; one with a shorter list wraps a --solo run over its own length."""
+    order = tree_profile_list(text)
+    if not order:
+        raise SystemExit("the tree's launcher has no ALL_PROFILES (src/lockstep/launcher/profile.py)")
+    missing = [p for p in profiles if p not in order]
+    if missing:
+        raise SystemExit("this tree's launcher has no profile %s (its list: %s): this slot needs a tree with the longer "
+                         'list (merge contrib/ferrite-testpc)' % (', '.join(map(str, missing)), ', '.join(map(str, order))))
+    return first_profile_for(profiles, solo, order), len(order)
+
+
+PROBE = 'ui/native_gate_probe.lua'
+PROBE_TABLE = re.compile(r"local disposable=\{([^}]*)\}")
+
+
+def probe_profiles(overlay, profiles):
+    """The driver, before a job whose overlay is a pushed copy there: the gate's probe in a session overlay lists the
+    disposable profiles it runs in (an overlay built before 45859..45862 refuses them: 'native gate outside test
+    profile'). Missing ids of the job's profiles are added to that copy's list and its manifest sum renewed (the
+    launcher's verify_overlay compares every file with it; no client compares it with another's). Returns the ids added."""
+    overlay = Path(overlay)
+    probe, manifest_path = overlay / PROBE, overlay / 'x4lane-manifest.json'
+    if not probe.is_file() or not manifest_path.is_file():
+        return []
+    text = probe.read_bytes().decode('utf-8')
+    table = PROBE_TABLE.search(text)
+    if not table:
+        return []
+    listed = re.findall(r"\['(\d+)'\]=true", table.group(1))
+    added = [str(p) for p in profiles if str(p) not in listed]
+    if not added:
+        return []
+    body = table.group(1) + ''.join(",['%s']=true" % p for p in added)
+    data = text[:table.start(1)] + body + text[table.end(1):]
+    probe.write_bytes(data.encode('utf-8'))
+    manifest = json.loads(manifest_path.read_text(encoding='utf-8'))
+    key = next((k for k in manifest if k.replace('\\', '/') == PROBE), PROBE)
+    manifest[key] = hashlib.sha256(probe.read_bytes()).hexdigest()
+    manifest_path.write_text(json.dumps(manifest, indent=2), encoding='utf-8')
+    return added
+
+
+def session_config_keys(root=None):
+    """ownsettings.SESSION_CONFIG of this checkout (the X4 settings the simulation reads; empty when it cannot be loaded)."""
+    import importlib.util
+    path = Path(root or Path(__file__).resolve().parents[2]) / 'src' / 'lockstep' / 'launcher' / 'ownsettings.py'
+    try:
+        spec = importlib.util.spec_from_file_location('x4mp_ownsettings_keys', path)
+        module = importlib.util.module_from_spec(spec)
+        spec.loader.exec_module(module)
+        return frozenset(module.SESSION_CONFIG) | frozenset(module.FORCED)
+    except Exception:      # noqa: BLE001  (an older checkout, a moved file: no check then)
+        return frozenset()
+
+
+def client_config_env(cfg, env, keys=None):
+    """env with X4LS_CLIENT_CONFIG giving clients 1..CLIENT_CONFIG_MAX the machine's client_config and X4LS_GPU_MEMORY_MB
+    its gpu_memory_mb, each unless the job names its own. A setting the simulation reads (keys: ownsettings.SESSION_CONFIG) is refused: one client with another value
+    would desync (or change what X4 runs, as nosound does)."""
+    env = dict(env or {})
+    if cfg.get('gpu_memory_mb') and 'X4LS_GPU_MEMORY_MB' not in env:
+        env['X4LS_GPU_MEMORY_MB'] = str(int(cfg['gpu_memory_mb']))
+    settings = (cfg.get('client_config') or '').strip().strip(',')
+    if not settings or 'X4LS_CLIENT_CONFIG' in env:
+        return env
+    names = [pair.partition('=')[0].strip() for pair in settings.split(',')]
+    banned = sorted(set(names) & set(session_config_keys() if keys is None else keys))
+    if banned:
+        raise SystemExit("the machine's client_config sets %s, which the simulation reads (ownsettings.SESSION_CONFIG)"
+                         % ', '.join(banned))
+    return dict(env, X4LS_CLIENT_CONFIG=';'.join('%d:%s' % (k, settings) for k in range(1, CLIENT_CONFIG_MAX + 1)))
+
+
+def vram_need(facts, clients, limit_gb, per_x4_gb, job_per_x4_gb):
+    """Why a job of `clients` X4 must wait for video memory there, or None: what is in use, with each running X4 counted
+    at least at per_x4_gb (one still loading has not reached its share yet), plus job_per_x4_gb for each X4 the job
+    starts, must stay within limit_gb. No counters (facts without vram_gb): no wait."""
+    used = facts.get('vram_gb')
+    if used is None:
+        return None
+    per_pid = facts.get('vram_pid') or {}
+    running = [str(x.get('pid')) for x in facts.get('x4') or []]
+    x4_now = sum(float(per_pid.get(pid) or 0) for pid in running)
+    x4_counted = sum(max(float(per_pid.get(pid) or 0), per_x4_gb) for pid in running)
+    projected = used - x4_now + x4_counted + clients * job_per_x4_gb
+    if projected <= limit_gb:
+        return None
+    return ('video memory: %.1f GB in use (%d X4 counted at %.1f GB or more), %d more X4 at %.1f GB would make %.1f GB, '
+            'above %.1f GB' % (used, len(running), per_x4_gb, clients, job_per_x4_gb, projected, limit_gb))
+
+
+LAUNCHER_HOOK = r'''"""laptop_run's driver (sitecustomize on the job's PYTHONPATH): an X4 beside with any launcher profile id
+(45800..45899, ownsettings.ours) is a launcher client for this job's x4ls, whatever the pushed tree's own list holds. An
+older tree's other_clients() counts only its own ALL_PROFILES: 3 Dec, X4 on 45863/45864 (slots added later) stopped
+every older tree's play with "X4 is running; close it first". Loaded by every Python the job starts; changes nothing
+else (an X4 without -personalfolderid, a person's own game, still stops the start)."""
+import importlib.machinery
+import re
+import subprocess
+import sys
+
+TARGET = 'lockstep.launcher.session'
+
+
+def ours(text):
+    return str(text).isdigit() and 45800 <= int(text) <= 45899
+
+
+def commands():
+    """{pid: command line} of every running X4."""
+    out = subprocess.run(['powershell', '-NoProfile', '-Command',
+                          "Get-CimInstance Win32_Process -Filter \"Name='X4.exe'\" | ForEach-Object { '{0}|{1}' -f $_.ProcessId, $_.CommandLine }"],
+                         capture_output=True, text=True, timeout=120, creationflags=getattr(subprocess, 'CREATE_NO_WINDOW', 0)).stdout
+    found = {}
+    for line in out.splitlines():
+        pid, _, command = line.partition('|')
+        if pid.strip().isdigit():
+            found[int(pid)] = command
+    return found
+
+
+def widen(module):
+    original = getattr(module, 'other_clients', None)
+    if original is None or getattr(original, 'x4mp_widened', False):
+        return
+
+    def other_clients(*args, **kwargs):
+        found = original(*args, **kwargs)
+        if all(client for _, client in found):
+            return found
+        lines = commands()
+        widened = []
+        for pid, client in found:
+            match = re.search(r'-personalfolderid\s+(\d+)', lines.get(pid, ''))
+            widened.append((pid, bool(client or (match and ours(match.group(1))))))
+        return widened
+
+    other_clients.x4mp_widened = True
+    module.other_clients = other_clients
+
+
+class Finder:
+    @classmethod
+    def find_spec(cls, name, path=None, target=None):
+        if name != TARGET:
+            return None
+        spec = importlib.machinery.PathFinder.find_spec(name, path, target)
+        if spec is None or spec.loader is None or not hasattr(spec.loader, 'exec_module'):
+            return spec
+        run = spec.loader.exec_module
+
+        def exec_module(module):
+            run(module)
+            widen(module)
+
+        spec.loader.exec_module = exec_module
+        return spec
+
+
+if TARGET in sys.modules:
+    widen(sys.modules[TARGET])
+if not any(getattr(f, '__name__', '') == 'Finder' and getattr(f, '__module__', '') == __name__ for f in sys.meta_path):
+    sys.meta_path.insert(0, Finder)
+'''
+
+
+def install_launcher_hook(folder, load=True):
+    """The driver: LAUNCHER_HOOK as folder/sitecustomize.py, on PYTHONPATH for every Python the job starts (x4ls, the
+    release check's x4ls) and, with load, loaded into the driver itself (the release check runs in it). Returns the
+    folder."""
+    import importlib.util
+    folder = Path(folder)
+    folder.mkdir(parents=True, exist_ok=True)
+    (folder / 'sitecustomize.py').write_text(LAUNCHER_HOOK, encoding='utf-8')
+    os.environ['PYTHONPATH'] = os.pathsep.join(x for x in (str(folder), os.environ.get('PYTHONPATH')) if x)
+    if not load:
+        return folder
+    spec = importlib.util.spec_from_file_location('x4mp_launcher_hook', folder / 'sitecustomize.py')
+    module = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(module)
+    return folder
+
+
+def beside_env(cfg, env):
+    """env with X4LS_BESIDE=1 on a shared machine: x4ls play refuses other X4 on the PC unless its first profile index is
+    above 0 or it is told they are another session's (slot pc2-a, index 0, failed whenever another slot ran); the slot
+    locks keep every job's profiles apart."""
+    env = dict(env or {})
+    if cfg.get('shared'):
+        env.setdefault('X4LS_BESIDE', '1')
+    return env
+
+
+def with_size(argv, size):
+    """argv with --size SIZE for x4ls play/join/lobby when the command names none (a machine's 'size')."""
+    argv = list(argv)
+    if size and argv and argv[0] in SIZE_COMMANDS and '--size' not in argv:
+        at = argv.index('--') if '--' in argv else len(argv)
+        argv[at:at] = ['--size', size]
+    return argv
 
 
 def task_xml(command, arguments, user, description, hours=6, priority=4):
@@ -280,6 +592,19 @@ def play_argv(overlay, snapshot, lanes, display, solo=None, clients=None, size='
 
 
 SMALL_MB = 8
+# Variables of X4 itself that x4ls --env may set besides X4LS_*: the journal replay's switch (X4 inherits the launcher's environment).
+X4_ENV = ('X4LAN_REPLAY_INPUTS',)
+
+
+def env_items(items):
+    """{key: value} of x4ls --env KEY=VALUE items: X4LS_* or one of X4_ENV, anything else refused."""
+    env = {}
+    for item in items:
+        key, sep, value = item.partition('=')
+        if not sep or not (key.startswith('X4LS_') or key in X4_ENV):
+            raise SystemExit('--env takes X4LS_NAME=VALUE or %s, not %r' % (' or '.join(k + '=...' for k in sorted(X4_ENV)), item))
+        env[key] = value
+    return env
 
 
 def file_listing(text):
@@ -297,7 +622,7 @@ def small_files(files, limit_mb):
     return [rel for rel, size in sorted(files.items()) if size <= limit_mb * 2 ** 20]
 
 
-RUN_DIR = re.compile(r'([A-Za-z]:\\[^\s"\']*?\\\.local\\runs\\\d{8}-\d{6})')
+RUN_DIR = re.compile(r'([A-Za-z]:\\[^\s"\']*?\\\.local\\runs\\\d{8}-\d{6}(?:-[A-Za-z0-9_.]+)?)')    # x4ls join: <time>-join<k>
 
 
 def run_dirs(text):
@@ -318,11 +643,26 @@ def primary_display(monitors):
     return 0
 
 
-def foreign_x4(processes, mine):
+def foreign_x4(processes, mine, shared=False):
     """The X4 processes whose command line names none of `mine` (this job's lanes or tree): a person's game or another
-    agent's run."""
+    agent's run. On a shared machine (one job per slot) an X4 under an x4ls-lanes folder is another slot's job: not
+    foreign."""
     marks = [str(m).replace('/', '\\').lower() for m in mine]
-    return [p for p in processes or [] if not any(m in (p.get('cmd') or '').replace('/', '\\').lower() for m in marks)]
+    out = []
+    for p in processes or []:
+        cmd = (p.get('cmd') or '').replace('/', '\\').lower()
+        if any(m in cmd for m in marks) or (shared and '\\x4ls-lanes' in cmd):
+            continue
+        out.append(p)
+    return out
+
+
+def tree_busy(drivers, base):
+    """The running job drivers there that run from this pushed tree (<root>\\<name>): x4ls keeps one session record per
+    tree (.local\\x4ls\\session.json), so a second session from it at the same time is refused ('a previous session is
+    still recorded'). Two slots at once push the commit under two names."""
+    mark = str(base).replace('/', '\\').rstrip('\\').lower() + '\\'
+    return [d for d in drivers or [] if mark in (d.get('cmd') or '').replace('/', '\\').lower()]
 
 
 def memory_need(free_gb, clients, per_x4):
@@ -572,11 +912,12 @@ def profile_table(name, profile):
 
 
 class Lock:
-    """C:/x4ls-locks/laptop on this PC: one user of the laptop at a time (mkdir + owner.txt, removed after). A lock whose
-    owner.txt starts with this runner's name is its own (taken by hand or by an outer run): used, and left in place."""
+    """C:/x4ls-locks/laptop on this PC (or a slot's folder, C:/x4ls-locks/<slot>): one user of the laptop (the slot) at a
+    time (mkdir + owner.txt, removed after). A lock whose owner.txt starts with this runner's name is its own (taken by
+    hand or by an outer run): used, and left in place."""
 
-    def __init__(self, name, what, root=LOCKS, poll=30, say=log):
-        self.name, self.what, self.dir, self.poll, self.say = name, what, Path(root) / 'laptop', poll, say
+    def __init__(self, name, what, root=LOCKS, poll=30, say=log, folder='laptop'):
+        self.name, self.what, self.dir, self.poll, self.say = name, what, Path(root) / folder, poll, say
         self.took = False
 
     def owner(self):
@@ -606,7 +947,7 @@ class Lock:
                 self.say('lock %s held by: %s (waiting)' % (self.dir, owner))
                 said = owner
             if deadline and time.time() > deadline:
-                raise TimeoutError('the laptop is held: %s' % owner)
+                raise TimeoutError('%s is held: %s' % (self.dir.name, owner))
             time.sleep(self.poll)
 
     def release(self):
@@ -713,11 +1054,19 @@ $p = [System.Windows.Forms.SystemInformation]::PowerStatus
 $o = Get-ItemProperty 'HKLM:\SYSTEM\CurrentControlSet\Control\Power\User\PowerSchemes' -ErrorAction SilentlyContinue
 $x4 = @(Get-CimInstance Win32_Process -Filter "Name='X4.exe'" | ForEach-Object { @{pid = $_.ProcessId; cmd = $_.CommandLine} })
 $od = @(Get-CimInstance Win32_Process -Filter "Name='OneDrive.exe'" | ForEach-Object { @{pid = $_.ProcessId; exe = $_.ExecutablePath} })
+$drv = @(Get-CimInstance Win32_Process -Filter "Name='python.exe'" | Where-Object { $_.CommandLine -match 'laptop_run\.py.* remote ' } | ForEach-Object { @{pid = $_.ProcessId; cmd = $_.CommandLine} })
 $user = (Get-CimInstance Win32_ComputerSystem).UserName
-@{free_gb = [math]::Round($os.FreePhysicalMemory / 1MB, 2); total_gb = [math]::Round($os.TotalVisibleMemorySize / 1MB, 2);
+$vram = $null; $vpid = @{}
+try {
+  $vram = [math]::Round((((Get-Counter '\GPU Adapter Memory(*)\Dedicated Usage' -ErrorAction Stop).CounterSamples | Measure-Object CookedValue -Sum).Sum) / 1GB, 2)
+  $ids = @($x4 | ForEach-Object { [string]$_.pid })
+  foreach ($s in (Get-Counter '\GPU Process Memory(*)\Dedicated Usage' -ErrorAction Stop).CounterSamples) {
+    if ($s.InstanceName -match '^pid_(\d+)_' -and $ids -contains $matches[1]) { $vpid[$matches[1]] = [math]::Round($vpid[$matches[1]] + $s.CookedValue / 1GB, 3) } }
+} catch {}
+@{vram_gb = $vram; vram_pid = $vpid; free_gb = [math]::Round($os.FreePhysicalMemory / 1MB, 2); total_gb = [math]::Round($os.TotalVisibleMemorySize / 1MB, 2);
   power_line = "$($p.PowerLineStatus)"; battery_pct = [int]($p.BatteryLifePercent * 100);
   plan = ((powercfg /getactivescheme) | Out-String).Trim(); overlay_ac = "$($o.ActiveOverlayAcPowerScheme)"; overlay_dc = "$($o.ActiveOverlayDcPowerScheme)";
-  x4 = $x4; onedrive = $od; user = $user; whoami = (whoami)} | ConvertTo-Json -Compress -Depth 4
+  x4 = $x4; onedrive = $od; drivers = $drv; user = $user; whoami = (whoami)} | ConvertTo-Json -Compress -Depth 4
 '''
 
 STATE_PS = r'''
@@ -793,6 +1142,105 @@ def session_probe(args):
     Path(args.out).write_text(json.dumps({'idle_s': idle, 'monitors': monitors, 'front': title.value,
                                           'session': os.environ.get('SESSIONNAME')}), encoding='utf-8')
     return 0
+
+
+# ---------------------------------------------------------------------------------------------------------------------
+# The job's X4 muted (the user, 28 Nov: test clients silent). The Windows mixer's session of each X4 under the job's
+# folders is muted; X4 itself plays on unchanged (its own sound option would change speech timing, which the gate checks).
+MUTE_PS = r'''param([string]$Marks, [int]$Parent)
+$ErrorActionPreference = 'Stop'
+Add-Type -TypeDefinition @'
+using System;
+using System.Runtime.InteropServices;
+namespace X4mpMute {
+  [Guid("BCDE0395-E52F-467C-8E3D-C4579291692E"), ComImport] class MMDeviceEnumeratorCo {}
+  [Guid("A95664D2-9614-4F35-A746-DE8DB63617E6"), InterfaceType(ComInterfaceType.InterfaceIsIUnknown)]
+  interface IMMDeviceEnumerator {
+    int EnumAudioEndpoints(int dataFlow, int stateMask, out IMMDeviceCollection devices);
+    int GetDefaultAudioEndpoint(int dataFlow, int role, out IMMDevice device);
+  }
+  [Guid("0BD7A1BE-7A1A-44DB-8397-CC5392387B5E"), InterfaceType(ComInterfaceType.InterfaceIsIUnknown)]
+  interface IMMDeviceCollection { int GetCount(out int count); int Item(int index, out IMMDevice device); }
+  [Guid("D666063F-1587-4E43-81F1-B948E807363F"), InterfaceType(ComInterfaceType.InterfaceIsIUnknown)]
+  interface IMMDevice {
+    int Activate(ref Guid iid, int clsCtx, IntPtr activationParams, [MarshalAs(UnmanagedType.IUnknown)] out object iface);
+  }
+  [Guid("77AA99A0-1BD6-484F-8BC7-2C654C9A9B6F"), InterfaceType(ComInterfaceType.InterfaceIsIUnknown)]
+  interface IAudioSessionManager2 {
+    int GetAudioSessionControl(IntPtr a, int b, IntPtr c);
+    int GetSimpleAudioVolume(IntPtr a, int b, IntPtr c);
+    int GetSessionEnumerator(out IAudioSessionEnumerator e);
+  }
+  [Guid("E2F5BB11-0570-40CA-ACDD-3AA01277DEE8"), InterfaceType(ComInterfaceType.InterfaceIsIUnknown)]
+  interface IAudioSessionEnumerator { int GetCount(out int count); int GetSession(int i, out IAudioSessionControl2 s); }
+  [Guid("bfb7ff88-7239-4fc9-8fa2-07c950be9c6d"), InterfaceType(ComInterfaceType.InterfaceIsIUnknown)]
+  interface IAudioSessionControl2 {
+    int GetState(out int s); int GetDisplayName(IntPtr p); int SetDisplayName(IntPtr a, IntPtr b);
+    int GetIconPath(IntPtr p); int SetIconPath(IntPtr a, IntPtr b); int GetGroupingParam(IntPtr p);
+    int SetGroupingParam(IntPtr a, IntPtr b); int RegisterAudioSessionNotification(IntPtr p);
+    int UnregisterAudioSessionNotification(IntPtr p); int GetSessionIdentifier(IntPtr p);
+    int GetSessionInstanceIdentifier(IntPtr p); int GetProcessId(out uint pid);
+  }
+  [Guid("87CE5498-68D6-44E5-9215-6DA47EF883D8"), InterfaceType(ComInterfaceType.InterfaceIsIUnknown)]
+  interface ISimpleAudioVolume {
+    int SetMasterVolume(float v, IntPtr ctx); int GetMasterVolume(out float v);
+    int SetMute(bool m, IntPtr ctx); int GetMute(out bool m);
+  }
+  public static class Mixer {
+    public static int MuteProcesses(uint[] pids) {
+      var set = new System.Collections.Generic.HashSet<uint>(pids);
+      var en = (IMMDeviceEnumerator)(new MMDeviceEnumeratorCo());
+      IMMDeviceCollection devs; en.EnumAudioEndpoints(0, 1, out devs);
+      int n; devs.GetCount(out n); int muted = 0;
+      for (int d = 0; d < n; d++) {
+        IMMDevice dev; devs.Item(d, out dev);
+        Guid iid = typeof(IAudioSessionManager2).GUID; object o;
+        dev.Activate(ref iid, 23, IntPtr.Zero, out o);
+        var mgr = (IAudioSessionManager2)o; IAudioSessionEnumerator se; mgr.GetSessionEnumerator(out se);
+        int c; se.GetCount(out c);
+        for (int i = 0; i < c; i++) {
+          IAudioSessionControl2 s; se.GetSession(i, out s); uint pid; s.GetProcessId(out pid);
+          if (!set.Contains(pid)) continue;
+          var v = (ISimpleAudioVolume)s; bool m; v.GetMute(out m);
+          if (!m) { v.SetMute(true, IntPtr.Zero); muted++; }
+        }
+      }
+      return muted;
+    }
+  }
+}
+'@
+$folders = @($Marks.Split(';') | Where-Object { $_ } | ForEach-Object { $_.TrimEnd('\') + '\' })
+while ($true) {
+  if ($Parent -and -not (Get-Process -Id $Parent -ErrorAction SilentlyContinue)) { break }
+  try {
+    $pids = @(Get-CimInstance Win32_Process -Filter "Name='X4.exe'" | Where-Object {
+      $c = (($_.ExecutablePath + ' ' + $_.CommandLine) -replace '/', '\').ToLower(); @($folders | Where-Object { $c.Contains($_) }).Count -gt 0
+    } | ForEach-Object { [uint32]$_.ProcessId })
+    if ($pids.Count -gt 0) { $m = [X4mpMute.Mixer]::MuteProcesses($pids); if ($m -gt 0) { "$(Get-Date -Format HH:mm:ss) muted $m audio session(s) of $($pids.Count) X4" } }
+  } catch { "$(Get-Date -Format HH:mm:ss) error: $($_.Exception.Message)" }
+  Start-Sleep -Seconds 3
+}
+'''
+
+
+def mute_marks(marks):
+    """The mute watcher's -Marks: the job's folders, lowercase with backslashes, by ';'."""
+    return ';'.join(str(m).replace('/', '\\').rstrip('\\').lower() for m in marks if m)
+
+
+def start_mute(job, marks):
+    """(There, beside the driver, in the desktop session: the audio sessions are the session's.) The watcher; None when
+    the job has no folder to watch."""
+    if not mute_marks(marks):
+        return None
+    (job / 'samples').mkdir(parents=True, exist_ok=True)
+    script = job / 'mute.ps1'
+    script.write_text(MUTE_PS, encoding='utf-8-sig')
+    out = open(job / 'samples' / 'mute.log', 'a', encoding='utf-8')
+    return subprocess.Popen(['powershell', '-NoProfile', '-NonInteractive', '-ExecutionPolicy', 'Bypass', '-File', str(script),
+                             '-Marks', mute_marks(marks), '-Parent', str(os.getpid())], stdout=out, stderr=subprocess.STDOUT,
+                            creationflags=0x08000000)       # CREATE_NO_WINDOW
 
 
 # ---------------------------------------------------------------------------------------------------------------------
@@ -1303,9 +1751,38 @@ def remote_main(args):
     samplers = Samplers(job / 'samples', floor_gb=spec.get('memory_floor_gb') or 0.0, marks=spec.get('marks') or ()).start()
     (job / 'samples' / 'clock.json').write_text(json.dumps(clock_pair()), encoding='utf-8')
     code = 2
+    mute = None
     try:
+        if not spec.get('sound'):
+            mute = start_mute(job, spec.get('marks') or ())
+            if mute:
+                print('driver: mute watcher pid %d for X4 under %s' % (mute.pid, mute_marks(spec.get('marks') or ())))
         os.chdir(spec['tree'])
+        if spec.get('first') is not None:
+            text = (Path(spec['tree']) / 'src' / 'lockstep' / 'launcher' / 'profile.py').read_text(encoding='utf-8', errors='replace')
+            first, length = tree_first_profile(spec['profiles'], spec['first'].get('solo'), text)
+            if spec['kind'] == 'release_check' and '--first-profile' in spec['argv']:
+                spec['argv'][spec['argv'].index('--first-profile') + 1] = str(first)
+            else:
+                spec.setdefault('env', {})['X4LS_FIRST_PROFILE'] = str(first)
+            print("driver: first profile index %d in this tree's launcher list of %d (profiles %s)"
+                  % (first, length, ','.join(map(str, spec['profiles']))))
+        if spec.get('first') is not None and '--overlay' in spec['argv']:
+            overlay = Path(spec['argv'][spec['argv'].index('--overlay') + 1])
+            if overlay.resolve().is_relative_to(Path(spec['tree']).resolve().parents[1]):    # a copy this tool pushed
+                added = probe_profiles(overlay, spec['profiles'])
+                if added:
+                    print("driver: the overlay's gate probe now also lists profile %s (%s)" % (', '.join(added), overlay / PROBE))
+        if spec.get('env', {}).get('X4LS_GPU_MEMORY_MB'):
+            launcher = (Path(spec['tree']) / 'src' / 'lockstep' / 'launcher' / 'session.py').read_text(encoding='utf-8', errors='replace')
+            print('driver: X4LS_GPU_MEMORY_MB %s%s' % (spec['env']['X4LS_GPU_MEMORY_MB'], '' if 'X4LS_GPU_MEMORY_MB' in launcher else
+                  " (this tree's launcher does not pass it on: its X4 take the card's whole budget; merge contrib/ferrite-testpc)"))
+        if spec.get('env', {}).get('X4LS_CLIENT_CONFIG'):
+            print('driver: X4LS_CLIENT_CONFIG %s' % spec['env']['X4LS_CLIENT_CONFIG'].split(';')[0].partition(':')[2])
         os.environ.update(spec.get('env') or {})
+        if spec['kind'] in ('x4ls', 'release_check'):
+            print('driver: launcher hook %s (an X4 beside on any launcher profile is a launcher client)'
+                  % install_launcher_hook(job / 'pyhook'))
         if spec['kind'] == 'release_check':
             sys.path.insert(0, str(Path(spec['tree']) / 'tools/dev'))
             import release_check as rc
@@ -1327,6 +1804,8 @@ def remote_main(args):
         traceback.print_exc()
     finally:
         samplers.stop()
+        if mute is not None:
+            mute.terminate()
         print(time.strftime('%H:%M:%S ') + 'driver: done, exit %s' % code)
         (job / 'done').write_text(json.dumps({'code': code, 'ended': time.strftime('%Y-%m-%d %H:%M:%S')}), encoding='utf-8')
     return code
@@ -1395,12 +1874,14 @@ class Laptop:
 
     def ensure_python(self):
         venv = win(self.args.root, VENV)
+        base = self.args.cfg.get('python') or 'python'      # a machine's own interpreter where `python` is the Store's alias
         # 'Continue': a native command's stderr (the failed import) is no terminating error then (Windows PowerShell 5.1)
         out = self.r.ps('$ErrorActionPreference = "Continue"; $v = %s; '
-                        'if (-not (Test-Path (Join-Path $v "Scripts\\python.exe"))) { & python -m venv $v; if ($LASTEXITCODE) { throw "venv" } }; '
+                        'if (-not (Test-Path (Join-Path $v "Scripts\\python.exe"))) { & %s -m venv $v; if ($LASTEXITCODE) { throw "venv" } }; '
                         '$py = Join-Path $v "Scripts\\python.exe"; & $py -c "import psutil" 2>$null; '
                         'if ($LASTEXITCODE) { & $py -m pip install --disable-pip-version-check -q psutil 2>&1 | Out-String }; '
-                        '& $py -c "import sys, psutil; print(sys.version.split()[0], psutil.__version__)"' % ps_literal(venv), timeout=900, check=False)
+                        '& $py -c "import sys, psutil; print(sys.version.split()[0], psutil.__version__)"' % (ps_literal(venv), ps_literal(base)),
+                        timeout=900, check=False)
         log('python there (%s): %s' % (venv, out.strip().splitlines()[-1] if out.strip() else 'no answer'))
 
     # -- state
@@ -1485,13 +1966,19 @@ class Laptop:
         a = self.args
         facts = self.facts()
         mine = [a.lanes, self.base]
-        foreign = foreign_x4([{'pid': x.get('pid'), 'cmd': x.get('cmd')} for x in facts.get('x4') or []], mine)
+        foreign = foreign_x4([{'pid': x.get('pid'), 'cmd': x.get('cmd')} for x in facts.get('x4') or []], mine,
+                             shared=bool(a.cfg.get('shared')))
         why = []
         if foreign:
             why.append('X4 there that is not this job\'s: %s' % ', '.join('pid %s %s' % (p['pid'], (p['cmd'] or '')[:80]) for p in foreign))
         need = memory_need(facts.get('free_gb') or 0, clients, a.min_free_gb_per_x4)
         if need:
             why.append(need)
+        if a.cfg.get('vram_limit_gb'):
+            need = vram_need(facts, clients, a.cfg['vram_limit_gb'], a.cfg.get('vram_per_x4_gb') or 0,
+                             getattr(self, 'vram_job_gb', None) or a.cfg.get('vram_per_x4_gb') or 0)
+            if need:
+                why.append(need)
         if (LOCKS / 'USER-PLAYING.txt').exists():
             probe = self.probe()
             if probe is None or probe['idle_s'] < a.idle_s:
@@ -1536,11 +2023,20 @@ class Laptop:
     def job(self, kind, argv, clients, label, env=None, extra=None):
         a = self.args
         stamp = time.strftime('%Y%m%d-%H%M%S')
-        name = '%s-%s%s' % (label, stamp, a.tag or '')
+        slots = '-'.join(a.locks) if a.cfg.get('slots') else ''
+        name = '%s-%s%s%s' % (label, stamp, '-' + slots if slots else '', a.tag or '')
         job_dir = win(self.base, 'jobs', name)
         local = Path(a.out or ROOT / '.local/laptop-runs') / a.name / name
-        lock = Lock(a.lock_name, a.lock_what or '%s %s on the laptop, lanes %s' % (label, a.name, a.lanes))
-        lock.acquire()
+        what = a.lock_what or '%s %s on %s, lanes %s, profiles %s' % (label, a.name, 'the laptop' if a.machine == 'laptop' else
+                                                                       'machine ' + a.machine, a.lanes, ','.join(map(str, a.profiles)))
+        locks = []
+        try:
+            for folder in a.locks:            # in slot order (their profiles in a row), so two runs never wait on each other
+                locks.append(Lock(a.lock_name, what, folder=folder).acquire())
+        except BaseException:
+            for lock in reversed(locks):
+                lock.release()
+            raise
         task = TASK_PREFIX + name
         onedrive = []
         started, pm = False, None
@@ -1551,6 +2047,15 @@ class Laptop:
                 self.r.ps('Stop-Process -Id %s -Force' % ','.join(str(p['pid']) for p in onedrive), check=False)
                 log('OneDrive stopped for the run (pid %s)' % ','.join(str(p['pid']) for p in onedrive))
                 time.sleep(5)
+            if a.cfg.get('vram_limit_gb'):
+                capped = a.cfg.get('gpu_memory_mb') and not getattr(a, 'full_render', False) and self.r.ps(
+                    "if (Select-String -LiteralPath %s -Pattern 'X4LS_GPU_MEMORY_MB' -Quiet) { 'yes' }"
+                    % ps_literal(win(self.base, 'repo', 'src', 'lockstep', 'launcher', 'session.py')), check=False).strip() == 'yes'
+                self.vram_job_gb = a.cfg.get('vram_per_x4_gb') if capped else a.cfg.get('vram_full_gb')
+            busy = tree_busy(self.facts().get('drivers'), self.base)
+            if busy:
+                raise SystemExit('the tree %s runs another job there (driver pid %s): x4ls keeps one session per tree; push the '
+                                 'commit under another --name for a second slot' % (self.base, ', '.join(str(d['pid']) for d in busy)))
             facts = self.wait_ready(clients)
             log('laptop: power %s, battery %s%%, mode AC %s / DC %s, free %.1f of %.1f GB, plan %s' % (
                 facts.get('power_line'), facts.get('battery_pct'), overlay_name(facts.get('overlay_ac')), overlay_name(facts.get('overlay_dc')),
@@ -1559,7 +2064,8 @@ class Laptop:
             tool = win(self.base, 'laptop_run.py')
             self.put_tool(tool)
             spec = {'kind': kind, 'tree': win(self.base, 'repo'), 'argv': argv, 'profiles': list(a.profiles), 'env': env or {},
-                    'memory_floor_gb': a.memory_floor_gb, 'marks': [a.lanes] + list((extra or {}).get('marks', []))}
+                    'memory_floor_gb': a.memory_floor_gb, 'marks': [a.lanes] + list((extra or {}).get('marks', [])),
+                    'sound': bool(getattr(a, 'sound', False))}
             spec.update({k: v for k, v in (extra or {}).items() if k != 'marks'})
             with fresh_folder() as tmp:
                 (Path(tmp) / 'job.json').write_text(json.dumps(spec, indent=1), encoding='utf-8')
@@ -1574,6 +2080,7 @@ class Laptop:
                 code = self.wait(job_dir, a.timeout_min * 60)
             finally:
                 self.presentmon_stop(pm)
+            started = False                   # the job is over there: a failed fetch stops nothing
             local.mkdir(parents=True, exist_ok=True)
             self.fetch(job_dir, local)
             log('job %s: exit %s; fetched to %s' % (name, code, local))
@@ -1595,7 +2102,8 @@ class Laptop:
                     log('OneDrive started again')
                 finally:
                     self.delete_task(TASK_PREFIX + 'onedrive-' + stamp)
-            lock.release()
+            for lock in reversed(locks):
+                lock.release()
 
     def wait(self, job_dir, limit):
         started, seen = time.time(), 0
@@ -1640,10 +2148,20 @@ class Laptop:
 
     def stop(self):
         marks = [m for m in (self.base, self.args.lanes) if m]
+        if self.args.cfg.get('shared'):
+            # another slot's job may run from the same tree: only this slot's lanes and its jobs' folders (named by the slot)
+            if not self.args.locks:
+                raise SystemExit('on a shared machine stop needs --slot')
+            marks = [self.args.lanes, win(self.base, 'jobs') + '\\*-' + '-'.join(self.args.locks) + '*']
         script = ('$marks = @(%s); Get-CimInstance Win32_Process | Where-Object { $c = $_.CommandLine; $c -and ($marks | Where-Object { $c -like ("*" + $_ + "*") }) } | '
                   'ForEach-Object { "stop pid " + $_.ProcessId + " " + $_.Name; Stop-Process -Id $_.ProcessId -Force -ErrorAction SilentlyContinue }'
                   % ', '.join(ps_literal(m) for m in marks))
         print(self.r.ps(script, check=False).rstrip())
+        # the stopped session is still recorded in the tree (x4ls refuses the next one there until x4ls clean): clean it,
+        # unless another job runs from the same tree
+        if not tree_busy(self.facts().get('drivers'), self.base):
+            print(self.r.ssh('cd /d %s && %s tools\\x4ls.py clean' % (cmd_arg(win(self.base, 'repo')), cmd_arg(self.python)),
+                             check=False).rstrip())
 
 
 def frame_lines(folder):
@@ -1739,35 +2257,64 @@ def summary_lines(folders):
     return out
 
 
+def resolve_machine(args, text=None):
+    """The machine's and the slot's settings into the arguments the caller left out (text: machines.json, for tests)."""
+    cfg = args.cfg = machine_config(args.machine, text)
+    args.locks, profiles, lanes = slot_settings(cfg, getattr(args, 'slot', None), job=hasattr(args, 'profiles'))
+    args.host = args.host or cfg['host']
+    args.root = args.root or cfg['root']
+    args.lanes_default = lanes
+    if args.lanes is None:
+        args.lanes = lanes
+    if hasattr(args, 'profiles'):
+        args.profiles = parse_profiles(args.profiles) if args.profiles else profiles
+    if getattr(args, 'onedrive', 'x') is None:
+        args.onedrive = cfg['onedrive']
+    if hasattr(args, 'memory_floor_gb') and args.memory_floor_gb is None:
+        args.memory_floor_gb = float(cfg['memory_floor_gb'])
+    args.game = getattr(args, 'game', None) or cfg.get('game') or ''
+    return args
+
+
 def main(argv=None):
     parser = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     sub = parser.add_subparsers(dest='command', required=True)
 
     def common(p, name=True):
-        p.add_argument('--host', default=HOST)
-        p.add_argument('--root', default=REMOTE_ROOT, help='the workspace there (default %s)' % REMOTE_ROOT)
+        p.add_argument('--machine', default='laptop',
+                       help="the test PC: 'laptop' (default) or a machine of ~/.x4mp/machines.json (see the head of this file)")
+        p.add_argument('--slot', help="a machine's slot(s) for the job (a,b for more clients): its lock C:/x4ls-locks/<slot>, "
+                                      'profiles and lanes')
+        p.add_argument('--host', help="the ssh target (default the machine's)")
+        p.add_argument('--game', help="the X4 folder there (default the machine's 'game'; e.g. another build's copy)")
+        p.add_argument('--root', help='the workspace there (default the machine\'s, else %s)' % REMOTE_ROOT)
         p.add_argument('--remote-python', help='the Python there (default <root>\\%s\\Scripts\\python.exe, with psutil)' % VENV)
-        p.add_argument('--lanes', default=LANES, help='the game views there (default %s)' % LANES)
+        p.add_argument('--lanes', help="the game views there (default the slot's, else the machine's, else %s)" % LANES)
         if name:
             p.add_argument('--name', required=True, help='the release line folder there: <root>\\<name>')
 
     def job_options(p):
-        p.add_argument('--profiles', default=','.join(map(str, PROFILES)), help='disposable profiles there (default %s)' % ','.join(map(str, PROFILES)))
+        p.add_argument('--profiles', help="disposable profiles there (default the slot's, else the machine's, else %s)"
+                                          % ','.join(map(str, PROFILES)))
+        p.add_argument('--sound', action='store_true', help="leave the job's X4 audible (default: muted in the Windows mixer there)")
+        p.add_argument('--full-render', action='store_true',
+                       help="plain test clients' X4 settings (default: the machine's client_config, render settings turned down)")
         p.add_argument('--display', type=int, help='the monitor there (default: the primary one, from the session probe)')
         p.add_argument('--tag', default='', help='a name part of the job (and of a perf run\'s sessions)')
         p.add_argument('--timeout-min', type=float, default=90)
         p.add_argument('--wait-min', type=float, default=120, help='how long a job waits for the laptop to be ready')
         p.add_argument('--min-free-gb-per-x4', type=float, default=12.0, help='free memory a job needs per X4 (default 12)')
         p.add_argument('--idle-s', type=float, default=600, help='while USER-PLAYING.txt exists: the user idle this long')
-        p.add_argument('--onedrive', choices=('stop', 'leave'), default='stop')
+        p.add_argument('--onedrive', choices=('stop', 'leave'), help="default the machine's (the laptop: stop)")
         p.add_argument('--lock-name', default='X4-Multiplayer-%s' % ROOT.name.split('-')[-1])
         p.add_argument('--lock-what', default='')
         p.add_argument('--out', type=Path, help='local folder of fetched jobs (default .local/laptop-runs)')
         p.add_argument('--fetch-max-mb', type=int, default=400)
         p.add_argument('--poll-s', type=float, default=45, help='how often the job is looked at there (default 45 s)')
         p.add_argument('--presentmon', help='PresentMon 2 console build there (official GameTechDev release): frames of every X4.exe')
-        p.add_argument('--memory-floor-gb', type=float, default=1.0,
-                       help="the job's X4 are stopped when available memory there stays below this for 15 s (default 1; 0: off)")
+        p.add_argument('--memory-floor-gb', type=float,
+                       help="the job's X4 are stopped when available memory there stays below this for 3 s (default the "
+                            "machine's, the laptop 1; 0: off)")
 
     p = sub.add_parser('state', help="the laptop's power, clocks, memory, programs and user")
     common(p, name=False)
@@ -1805,7 +2352,8 @@ def main(argv=None):
     job_options(p)
     p.add_argument('--clients', type=int, default=1, help='the X4 it starts there (for the memory check; default 1)')
     p.add_argument('--env', action='append', default=[], metavar='KEY=VALUE',
-                   help='an X4LS_* variable for the command there (repeatable), e.g. X4LS_OWN_PROFILE=C:/x4mp/own')
+                   help='an X4LS_* variable for the command there (repeatable), e.g. X4LS_OWN_PROFILE=C:/x4mp/own; also '
+                        'X4LAN_REPLAY_INPUTS=1 for a journal replay (docs/LAUNCHER.md): X4 inherits it')
     p.add_argument('extra', nargs='+', help='the x4ls command and its arguments (after --)')
     p = sub.add_parser('vanilla', help='plain X4 there for comparison: no extension of ours, no gate (see vanilla_main)')
     common(p)
@@ -1838,15 +2386,15 @@ def main(argv=None):
         for line in summary_lines(args.folders):
             print(line)
         return 0
-    if hasattr(args, 'profiles') and isinstance(args.profiles, str):
-        args.profiles = tuple(int(p) for p in args.profiles.split(',') if p)
+    resolve_machine(args)
     laptop = Laptop(args)
     if args.command == 'state':
         return laptop.state()
     if args.command == 'push':
         return laptop.push()
     if args.command == 'doctor':
-        print(laptop.r.ssh('cd /d %s && %s tools\\x4ls.py doctor' % (win(laptop.base, 'repo'), laptop.python), timeout=300, check=False).rstrip())
+        doctor = ' '.join(cmd_arg(x) for x in with_game(['doctor'], args.game))
+        print(laptop.r.ssh('cd /d %s && %s tools\\x4ls.py %s' % (win(laptop.base, 'repo'), laptop.python, doctor), timeout=300, check=False).rstrip())
         return 0
     if args.command == 'stop':
         laptop.stop()
@@ -1856,16 +2404,29 @@ def main(argv=None):
         probe = laptop.probe()
         display = primary_display(probe['monitors']) if probe else 0
         log('display there: %s (the primary monitor)' % (display or 'none named'))
-    if args.command in ('perf', 'play') and args.lanes == LANES:
+    clients = 2 if args.command == 'perf' and not args.solo else 1 if getattr(args, 'solo', None) else getattr(args, 'clients', 1)
+    if args.command in ('play', 'x4ls', 'perf') and clients > len(args.profiles):
+        raise SystemExit('%d X4 need %d profiles, the job has %s: take more slots (--slot a,b) or name --profiles'
+                         % (clients, clients, ','.join(map(str, args.profiles))))
+    takes_lanes = args.command in ('perf', 'play') or (args.command == 'x4ls' and args.extra[0] in LANES_COMMANDS
+                                                        and '--lanes' not in args.extra)
+    if takes_lanes and args.lanes == args.lanes_default:
         args.lanes = laptop.free_lanes(args.lanes)   # the default only: lanes named by the caller are used as given
     if args.command == 'x4ls':
         env = {'X4LS_FIRST_PROFILE': str(first_profile_for(args.profiles))}
-        for item in args.env:
-            key, sep, value = item.partition('=')
-            if not sep or not key.startswith('X4LS_'):
-                raise SystemExit('--env takes X4LS_NAME=VALUE, not %r' % item)
-            env[key] = value
-        return laptop.job('x4ls', list(args.extra), args.clients, 'x4ls-%s' % args.extra[0], env=env)
+        env.update(env_items(args.env))
+        # the driver rechecks the index against the pushed tree's launcher list, unless the caller named it
+        first = None if any(item.startswith('X4LS_FIRST_PROFILE=') for item in args.env) else {'solo': None}
+        if not args.full_render:
+            env = client_config_env(args.cfg, env)
+        env = beside_env(args.cfg, env)
+        argv = with_size(with_game(args.extra, args.game, args.lanes), args.cfg.get('size'))
+        if args.cfg.get('shared') and argv[0] == 'join' and '--same-pc' not in argv:
+            # other slots' X4 run there: x4ls join refuses any running X4 without it (it then keeps its own state file and
+            # frees the instance mutex of X4 beside it, as play does)
+            at = argv.index('--') if '--' in argv else len(argv)
+            argv[at:at] = ['--same-pc']
+        return laptop.job('x4ls', argv, args.clients, 'x4ls-%s' % args.extra[0], env=env, extra={'first': first} if first else None)
     if args.command == 'vanilla':
         view = args.view or 'C:\\x4ls-lanes-vanilla-%s\\c1' % time.strftime('%Y%m%d-%H%M%S')
         extra = {'snapshot': args.snapshot, 'profile': args.profile, 'view': view, 'minutes': args.minutes, 'settle_s': args.settle_s,
@@ -1881,12 +2442,20 @@ def main(argv=None):
         argv = perf_argv(laptop.base, win(laptop.base, 'dll', 'x4lan_gate_64.dll'), save_file, args.minutes, first, args.lanes, display,
                          solo=args.solo, tag=args.tag, keep_logs=True, size=args.size, session=session, recipe=recipe, extra=args.extra)
         clients = 1 if args.solo else 2
+        env = {'X4LS_RELCHECK_GAME': args.game} if args.game else {}
+        if not args.full_render:
+            env = client_config_env(args.cfg, env)
         return laptop.job('release_check', argv, clients, 'perf-%s' % ('s%d' % args.solo if args.solo else 'pair'),
-                          extra={'plan': args.plan})
+                          env=env, extra={'plan': args.plan, 'first': {'solo': args.solo}})
     first = first_profile_for(args.profiles, args.solo)
-    argv = play_argv(args.overlay, args.snapshot, args.lanes, display, solo=args.solo, clients=args.clients, size=args.size, extra=args.extra)
+    argv = with_game(play_argv(args.overlay, args.snapshot, args.lanes, display, solo=args.solo, clients=args.clients, size=args.size,
+                               extra=args.extra), args.game)
+    env = {'X4LS_FIRST_PROFILE': str(first)}
+    if not args.full_render:
+        env = client_config_env(args.cfg, env)
+    env = beside_env(args.cfg, env)
     return laptop.job('x4ls', argv, 1 if args.solo else args.clients, 'play-%s' % ('s%d' % args.solo if args.solo else '%dc' % args.clients),
-                      env={'X4LS_FIRST_PROFILE': str(first)})
+                      env=env, extra={'first': {'solo': args.solo}})
 
 
 if __name__ == '__main__':

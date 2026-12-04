@@ -8,7 +8,7 @@ typedef struct {int kind;thb_table *table;double num;const char *text;int tag;} 
 struct thb_table {const char *keys[8];thb_value values[8];unsigned n;};
 static struct {
     thb_value stack[32];int top;thb_table *env;const char *upnames[4];thb_value upvalues[4];unsigned ups;
-    int load_fails,chunk_fails,call_fails,refs;double results[6];unsigned loads,chunk_runs,calls;
+    int load_fails,chunk_fails,call_fails,refs;double results[9];unsigned loads,chunk_runs,calls;
 } thb;
 static thb_value *thb_at(int index) {int at=index<0?thb.top+1+index:index;assert(at>=1 && at<=thb.top);return &thb.stack[at-1];}
 static void thb_push(thb_value v) {assert(thb.top<32);thb.stack[thb.top++]=v;}
@@ -42,9 +42,9 @@ static int thb_pcall(lua_State *L,int args,int results,int handler) {
         if(thb.chunk_fails) {thb_value e={THB_STR,NULL,0,"x4lan_hud_boxes:2: attempt to index a nil value",0};thb_push(e);return 2;}
         thb_put(thb.env,"X4LAN_BOXES",thb_boxes_fn);thb_value one={THB_NUM,NULL,1,NULL,0};thb_put(thb.env,HBOX_MARKER,one);return 0;
     }
-    assert(tag==2 && results==6);++thb.calls;
+    assert(tag==2 && results==9);++thb.calls;
     if(thb.call_fails) {thb_value e={THB_STR,NULL,0,"x4lan_hud_boxes:9: bad argument",0};thb_push(e);return 2;}
-    for(unsigned i=0;i<6;i++) {thb_value v={THB_NUM,NULL,thb.results[i],NULL,0};thb_push(v);}
+    for(unsigned i=0;i<9;i++) {thb_value v={THB_NUM,NULL,thb.results[i],NULL,0};thb_push(v);}
     return 0;
 }
 static const char *thb_tolstring(lua_State *L,int index,size_t *n) {(void)L;const char *t=thb_at(index)->text;if(n) *n=t?strlen(t):0;return t;}
@@ -89,6 +89,7 @@ static void test_hud_boxes(void) {
     stats.issued=101;hbox_note(L);assert(hbox_injected==1 && thb.loads==1 && hbox_seen_tick==101);   /* later calls: seen */
     /* Frames: called with the drawn state in place; the stats noted. */
     thb.results[0]=3;thb.results[1]=45;thb.results[2]=30;thb.results[3]=1;thb.results[4]=4;thb.results[5]=2;
+    thb.results[6]=5;thb.results[7]=2;thb.results[8]=1;
     hbox_frame();assert(hbox_calls==1 && thb.calls==1 && hbox_moved==3 && hbox_max==30 && hbox_moves_big==1 && thb.top==0);
     stats.issued=102;hbox_frame();assert(hbox_calls==2);                                  /* seen in the last step: still live */
     stats.issued=103;hbox_frame();assert(hbox_calls==2 && hbox_stale==1);                 /* not seen for two steps: not called */
@@ -98,14 +99,15 @@ static void test_hud_boxes(void) {
     /* A failing call turns it off for the session (the step's placement stays X4's). */
     thb.call_fails=1;hbox_frame();assert(hbox_off && !strcmp(hbox_why,"call") && strstr(hbox_error,"bad argument") && thb.top==0);
     thb.call_fails=0;hbox_frame();assert(hbox_calls==2 && thb.calls==3);
-    char out[512];assert(hbox_status(out,sizeof(out))>0 && strstr(out,"off=1 why=call") && strstr(out," moved=6 ") && strstr(out," jitter=2/2/2"));
+    char out[512];assert(hbox_status(out,sizeof(out))>0 && strstr(out,"off=1 why=call") && strstr(out," moved=6 ") && strstr(out," jitter=2/2/2") &&
+           strstr(out," links=10/4/2"));
     /* A chunk that fails: off at once, nothing kept. */
     hbox_restore();assert(hbox_arm(chunk,strlen(chunk),&why));memset(&env,0,sizeof(env));t.table=&config;thb_put(&env,"config",t);
     thb.chunk_fails=1;hbox_note(L);assert(hbox_off && !strcmp(hbox_why,"chunk") && hbox_ref==HBOX_NOREF && thb.top==0);
     hbox_restore();assert(!hbox_armed && hbox_ref==HBOX_NOREF);
     memset(&hbox_lua,0,sizeof(hbox_lua));pcol_lua=saved_pcol;pcol_armed=saved_armed;pcol_elapsed_installed=saved_installed;uirh_patched=saved_uirh;
     ui_thread=saved_ui;stats.issued=saved_issued;
-    hbox_injected=hbox_notes=hbox_frames=hbox_calls=hbox_thread=hbox_stale=hbox_unheld=hbox_moved=hbox_moves_big=hbox_jitter_n=0;hbox_sum=hbox_max=hbox_last_max=hbox_jitter_sq=hbox_jitter_max=0;
+    hbox_injected=hbox_notes=hbox_frames=hbox_calls=hbox_thread=hbox_stale=hbox_unheld=hbox_moved=hbox_moves_big=hbox_jitter_n=hbox_links_up=hbox_links_down=hbox_links_back=0;hbox_sum=hbox_max=hbox_last_max=hbox_jitter_sq=hbox_jitter_max=0;
     hbox_off=0;hbox_why="-";hbox_error[0]=0;
     puts("hud boxes target system find/inject once/registry/frame conditions/failures tests PASS");
 }

@@ -331,6 +331,23 @@ class SessionStart(unittest.TestCase):
                                         arm_at=1800000000, overlay=self.overlay, snapshot=self.snapshot, mode='relay')
         self.assertEqual(netlobby.start_relay(self.options, no_relay, self.run_dir, record, lambda: None, print), (None, None))
 
+    def test_x4_starts_after_other_sessions_clients_gave_up_the_instance_mutex(self):
+        """3 Dec: a lobby X4 (a page preview) started beside other sessions' launcher clients said "Game is already
+        running" and quit: one of them held X4's instance mutex. The lobby frees it in them first, as a play client's
+        start does (session.release_beside; never in an X4 that is not a launcher client)."""
+        calls = []
+
+        class Proc:
+            pid = 5151
+
+            def __init__(self, command, **kwargs):
+                calls.append('popen')
+        game = netlobby.LobbyGame(self.options, self.folder.path / 'x4', self.folder.path / 'view', 1, self.run_dir,
+                                  {'views': []}, lambda: None, lambda text: None)
+        with mock.patch.object(netlobby.game, 'create_view', lambda install, view: None),                 mock.patch.object(netlobby, 'install_page_only', lambda *a, **k: (self.folder.path / 'ext', [])),                 mock.patch.object(netlobby.profile, 'prepare', lambda *a, **k: None),                 mock.patch.object(netlobby.game, 'dlc_ids', lambda view: []),                 mock.patch.object(netlobby.session, 'client_command', lambda *a: ['X4.exe']),                 mock.patch.object(netlobby.session, 'full_speed', lambda proc: None),                 mock.patch.object(netlobby.session, 'release_beside', lambda own, log: calls.append(('beside', set(own)))),                 mock.patch.object(netlobby.subprocess, 'Popen', Proc):
+            game.launch(netlobby.Form())
+        self.assertEqual(calls, [('beside', set()), 'popen'])
+
     def test_the_config_is_written_before_the_page_hears_session(self):
         game = FakeGame(self.folder.path / 'game')
         game.form = netlobby.Form(self.overlay, self.snapshot, 2)

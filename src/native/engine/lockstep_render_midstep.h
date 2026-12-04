@@ -144,12 +144,12 @@ static const char *rmid_stage="off",*rmid_why="-",*rmid_skip="-";
 /* MoveWorker side */
 static uint64_t rmid_tick=UINT64_MAX;                     /* the step of the last midstep (one per step) */
 static int64_t rmid_step_start;                           /* the step's FrameTick start (main thread, before the release) */
-static volatile LONG64 rmid_period;                       /* the steps' period, a moving mean (QPC units; main thread writes) */
+/* rmid_period (the steps' period, a moving mean, QPC units; the main thread writes): lockstep_gate.c, read by the display clock. */
 static int64_t rmid_due,rmid_estimate;                    /* the draw's due time; the MoveWorker's cost (moving mean) */
 static uint64_t rmid_steps,rmid_frames,rmid_cancels;
 static uint64_t rmid_skip_ready,rmid_skip_join,rmid_skip_busy,rmid_skip_streamline,rmid_skip_throttle,rmid_skip_gfx,rmid_skip_late,rmid_skip_off;
 /* adaptive: the steps' own busy time (main thread writes at the step's start), the midstep's cost in the step (MoveWorker) */
-static volatile LONG64 rmid_busy_us,rmid_busy_mean_us,rmid_step_mid_us,rmid_window_mean_us;
+static volatile LONG64 rmid_busy_us,rmid_busy_mean_us,rmid_step_mid_us;   /* rmid_window_mean_us: lockstep_gate.c (the display clock reads it) */
 static uint64_t rmid_skip_budget,rmid_skip_behind,rmid_predict_us,rmid_busy_notes;
 static uint64_t rmid_window[RMID_RATE_MAX],rmid_window_sum_us;   /* the last second's step periods (main thread) */
 static unsigned rmid_window_n,rmid_window_at,rmid_window_size;
@@ -285,6 +285,7 @@ static void rmid_present_mark(int kind) {
     if(rmid_last_present) rmid_interval_note(rf_us(now-rmid_last_present));
     rmid_last_present=now;
     ReleaseSRWLockExclusive(&rmid_present_lock);
+    rpace_present(kind==RMID_PRESENT_MID,now);   /* lockstep_render_display.h: the drawn time this present shows */
 }
 /* Adaptive: one step's own busy time (us) from its period, the idle holds before the next FrameTick (the pace hold and the
  * relay permit wait) and the midstep's MoveWorker cost in it; the last value and a moving mean (1/4). Main thread. */

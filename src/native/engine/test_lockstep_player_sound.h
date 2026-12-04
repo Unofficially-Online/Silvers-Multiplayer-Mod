@@ -603,6 +603,15 @@ static void test_player_sound_native_image(const char *path) {
     assert(!memcmp(X4P(0x14f1c51),"\x48\x8b\x01\x4c\x8b\x58\x28",7));                                          /* the update calls the emitter's slot 5 */
     /* The sound start: pinned, its first seven bytes in one block, the emitter in r9; a call's line hands its r12 there. */
     assert(pres_source_pins() && !(PRES_SOURCE&15u) && !memcmp(X4P(PRES_SOURCE)+7,"\x4c\x89\x48\x20",4));
+    /* Player 1's enemy warning (3 Dec): in 0x7075d0 the getter of "enemywarning_nearby" and, later, the sound start whose
+     * call clients 2..N take (one block, its value unused: the next instruction writes rax); the stub counts and returns. */
+    assert(pres_warn_pins() && tpsnd_call_target(image,PRES_WARN_CALL)==PRES_SOURCE && tpsnd_call_target(image,PRES_WARN_GETTER_CALL)==PRES_WARN_GETTER);
+    X4P(PRES_WARN_CALL+2)[0]^=1;assert(!pres_warn_pins());X4P(PRES_WARN_CALL+2)[0]^=1;assert(pres_warn_pins());
+    {   unsigned char *code=VirtualAlloc(NULL,4096,MEM_RESERVE|MEM_COMMIT,PAGE_READWRITE);DWORD old;
+        volatile LONG64 *counter=(volatile LONG64*)(void*)(code+0x800);*counter=0;
+        assert(code && pres_warn_stub(code,counter) && VirtualProtect(code,4096,PAGE_EXECUTE_READWRITE,&old));
+        void (*stub)(void)=(void (*)(void))(void*)code;stub();stub();stub();assert(*counter==3);
+        VirtualFree(code,0,MEM_RELEASE);}
     /* The stop: the walking noise's start (U::Entity slot 951) keeps its handle at +0x424 and hands the entity's +0x30 as
      * the emitter; its stop (slot 952) finds the voice by that handle and calls 0x14ef7b0 with the same +0x30; the stop
      * goes on only with the voice's own emitter (mov rax,[rbx+0x80]; cmp rsi,rax; jne). Tamper: refused. */

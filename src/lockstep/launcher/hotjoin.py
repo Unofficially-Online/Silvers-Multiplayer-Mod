@@ -212,6 +212,7 @@ class HotJoinOptions:
     window: int | None = None  # the game's measured fixed window (its host's join line, the master's start); None: the overlay's
     running: object = None    # an X4 that already runs plays the slot (session.join_running; netlobby.InPlaceJoin): an
                               # early join only, and session.NotInPlace before anything changed when it cannot take it
+    client_hook: object = None   # every line of the joiner's X4 log (session.Options.client_hook: the desync report)
 
 
 def request(host, port, token, slot, wait_s=600, log=print, sock=None, interval=1.0, nonce=None):
@@ -467,7 +468,8 @@ def early_join(o, slot, recipe, log=print):
                                             game=o.game, lanes=o.lanes, runs=o.runs, state=o.state, startup=o.startup,
                                             steam_fix=o.steam_fix, timeout=o.timeout, close_when_over=o.close_when_over,
                                             player_closes=o.player_closes, tick_hz=None, run_dir=folder, same_pc=o.same_pc, display=o.display, focus=o.focus,
-                                            never_focus=o.never_focus, tile_skip=o.tile_skip, window=o.window), log)
+                                            never_focus=o.never_focus, tile_skip=o.tile_skip, window=o.window,
+                                            client_hook=o.client_hook), log)
 
 
 def hot_join(o, log=print):
@@ -528,4 +530,5 @@ def hot_join(o, log=print):
                                             game=o.game, lanes=o.lanes, runs=o.runs, state=o.state, startup=o.startup,
                                             steam_fix=o.steam_fix, timeout=o.timeout, close_when_over=o.close_when_over,
                                             player_closes=o.player_closes, tick_hz=None, run_dir=folder, same_pc=o.same_pc, display=o.display, focus=o.focus,
-                                            never_focus=o.never_focus, tile_skip=o.tile_skip, window=o.window), log)
+                                            never_focus=o.never_focus, tile_skip=o.tile_skip, window=o.window,
+                                            client_hook=o.client_hook), log)

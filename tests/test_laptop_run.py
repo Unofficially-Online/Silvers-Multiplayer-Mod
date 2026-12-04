@@ -7,6 +7,7 @@ import subprocess
 import sys
 import tempfile
 import unittest
+from unittest import mock
 import xml.etree.ElementTree as ET
 from pathlib import Path
 
@@ -31,10 +32,35 @@ class Paths(unittest.TestCase):
 
 class Profiles(unittest.TestCase):
     def test_solo_client_takes_the_first_profile(self):
-        # the launcher: client k takes ALL_PROFILES[(first + k - 1) % 8]
+        # the launcher: client k takes ALL_PROFILES[(first + k - 1) % len(ALL_PROFILES)]
         for solo in (1, 2, 3):
             first = lr.first_profile_for((45850, 45851), solo)
-            self.assertEqual(lr.ALL_PROFILES[(first + solo - 1) % 8], 45850)
+            self.assertEqual(lr.ALL_PROFILES[(first + solo - 1) % len(lr.ALL_PROFILES)], 45850)
+
+    def test_the_runner_and_the_launcher_list_the_same_profiles(self):
+        launcher = (Path(lr.__file__).resolve().parents[2] / 'src/lockstep/launcher/profile.py').read_text(encoding='utf-8')
+        self.assertEqual(lr.tree_profile_list(launcher), lr.ALL_PROFILES)
+        release = (Path(lr.__file__).resolve().parent / 'release_check.py').read_text(encoding='utf-8')
+        self.assertEqual(lr.tree_profile_list(release.replace('PROFILE_IDS =', 'ALL_PROFILES =')), lr.ALL_PROFILES)
+
+    def test_the_driver_rechecks_against_the_trees_list(self):
+        old = 'x = 1\nALL_PROFILES = (45850, 45851, 45853, 45854, 45855, 45856, 45857, 45858)\n'
+        new = 'ALL_PROFILES = (45850, 45851, 45853, 45854, 45855, 45856, 45857, 45858, 45859, 45860, 45861, 45862)\n'
+        self.assertEqual(lr.tree_profile_list(old), (45850, 45851, 45853, 45854, 45855, 45856, 45857, 45858))
+        self.assertIsNone(lr.tree_profile_list('nothing here'))
+        self.assertEqual(lr.tree_first_profile((45857, 45858), None, old), (6, 8))
+        self.assertEqual(lr.tree_first_profile((45861, 45862), None, new), (10, 12))
+        # a solo client 3 on the first profile wraps over the tree's own length: 8 in an older tree, 12 in a newer one
+        self.assertEqual(lr.tree_first_profile((45850, 45851), 3, old), (6, 8))
+        self.assertEqual(lr.tree_first_profile((45850, 45851), 3, new), (10, 12))
+        # an older tree on a slot of the longer list: refused (its launcher would clamp the index onto another slot)
+        with self.assertRaises(SystemExit) as refused:
+            lr.tree_first_profile((45859, 45860), None, old)
+        self.assertIn('45859, 45860', str(refused.exception))
+        with self.assertRaises(SystemExit):
+            lr.tree_first_profile((45850, 45851), None, 'no list')
+        with self.assertRaises(ValueError):
+            lr.first_profile_for((45850, 45851, 45854))     # three that do not follow each other
 
     def test_pair_takes_neighbours(self):
         self.assertEqual(lr.first_profile_for((45850, 45851)), 0)
@@ -140,6 +166,10 @@ class Parsers(unittest.TestCase):
         self.assertEqual(lr.run_dirs(text), ['C:\\x4mp\\rk22\\repo\\.local\\runs\\20261128-150102',
                                              'C:\\x4mp\\rk22\\repo\\.local\\runs\\20261128-151000'])
         self.assertEqual(lr.run_dirs('no runs'), [])
+        # x4ls join names its run folder <time>-join<k> (3 Dec: a fetch of the bare time failed)
+        self.assertEqual(lr.run_dirs('played: C:\\x4mp\\t\\repo\\.local\\runs\\20261203-163035-join2\n'
+                                     '"run_dir": "C:\\x4mp\\t\\repo\\.local\\runs\\20261203-163035-join2",'),
+                         ['C:\\x4mp\\t\\repo\\.local\\runs\\20261203-163035-join2'])
 
     def test_primary_display(self):
         self.assertEqual(lr.primary_display([{'device': '\\\\.\\DISPLAY2', 'primary': False}, {'device': '\\\\.\\DISPLAY1', 'primary': True}]), 1)
@@ -489,6 +519,213 @@ class LockTests(unittest.TestCase):
             lr.Lock('X4-Multiplayer-ab', 'x', root=tmp).acquire()
             with self.assertRaises(TimeoutError):
                 lr.Lock('X4-Multiplayer-a', 'y', root=tmp, poll=0.01, say=lambda s: None).acquire(deadline=0.0001)
+
+
+MACHINES = json.dumps({'big': {'host': 'u@big', 'game': 'C:\\x4-900-pinned', 'shared': True, 'onedrive': 'leave', 'memory_floor_gb': 5,
+                               'slots': {'big-a': {'profiles': '45850,45851'}, 'big-b': {'profiles': '45853,45854'},
+                                         'big-c': {'profiles': '45855,45856', 'lanes': 'D:\\lanes-c'}}}})
+
+
+class Machines(unittest.TestCase):
+    def test_client_config_for_every_client(self):
+        cfg = {'client_config': 'texturequality=low,ssao=0'}
+        env = lr.client_config_env(cfg, {'X4LS_FIRST_PROFILE': '8'}, keys={'nosound'})
+        self.assertEqual(env['X4LS_FIRST_PROFILE'], '8')
+        parts = env['X4LS_CLIENT_CONFIG'].split(';')
+        self.assertEqual(len(parts), lr.CLIENT_CONFIG_MAX)
+        self.assertEqual(parts[0], '1:texturequality=low,ssao=0')
+        self.assertEqual(parts[-1], '12:texturequality=low,ssao=0')
+        # the launcher's own parser reads it for every client
+        sys.path.insert(0, str(ROOT / 'src'))
+        from lockstep.launcher import profile
+        self.assertEqual(profile.client_settings(env['X4LS_CLIENT_CONFIG'], 11), [('texturequality', 'low'), ('ssao', '0')])
+        # the job's own X4LS_CLIENT_CONFIG wins; no client_config: nothing added
+        self.assertEqual(lr.client_config_env(cfg, {'X4LS_CLIENT_CONFIG': '2:gamma=1.1'})['X4LS_CLIENT_CONFIG'], '2:gamma=1.1')
+        self.assertEqual(lr.client_config_env({}, {'A': '1'}), {'A': '1'})
+
+    def test_probe_profiles_widens_a_pushed_overlay(self):
+        sys.path.insert(0, str(ROOT / 'src'))
+        from lockstep.launcher import extension
+        import hashlib
+        with tempfile.TemporaryDirectory() as tmp:
+            overlay = Path(tmp) / 'overlay'
+            (overlay / 'ui').mkdir(parents=True)
+            probe = overlay / 'ui' / 'native_gate_probe.lua'
+            probe.write_bytes(b"local a=1\r\nlocal disposable={['45841']=true,['45858']=true}\r\nassert(disposable[p])\r\n")
+            (overlay / 'ui.xml.files').write_text('x', encoding='utf-8')
+            (overlay / 'ui' / 'config.lua.append').write_text('y', encoding='utf-8')
+            sums = {str(p.relative_to(overlay)).replace('\\', '/'): hashlib.sha256(p.read_bytes()).hexdigest()
+                    for p in overlay.rglob('*') if p.is_file()}
+            (overlay / 'x4lane-manifest.json').write_text(json.dumps(sums), encoding='utf-8')
+            extension.verify_overlay(overlay)
+            self.assertEqual(lr.probe_profiles(overlay, (45858, 45859, 45860)), ['45859', '45860'])
+            self.assertEqual(probe.read_bytes(), b"local a=1\r\nlocal disposable={['45841']=true,['45858']=true,['45859']=true,"
+                                                 b"['45860']=true}\r\nassert(disposable[p])\r\n")
+            extension.verify_overlay(overlay)                           # the manifest follows
+            self.assertEqual(lr.probe_profiles(overlay, (45859, 45860)), [])      # already listed: untouched
+            self.assertEqual(lr.probe_profiles(Path(tmp) / 'none', (45859,)), [])
+
+    def test_gpu_memory_budget_for_every_client(self):
+        cfg = {'gpu_memory_mb': 1536}
+        self.assertEqual(lr.client_config_env(cfg, {})['X4LS_GPU_MEMORY_MB'], '1536')
+        self.assertEqual(lr.client_config_env(cfg, {'X4LS_GPU_MEMORY_MB': '2:2048'})['X4LS_GPU_MEMORY_MB'], '2:2048')
+        self.assertNotIn('X4LS_GPU_MEMORY_MB', lr.client_config_env({}, {}))
+
+    def test_env_items_take_x4ls_names_and_the_replay_switch(self):
+        self.assertEqual(lr.env_items(['X4LS_OWN_PROFILE=C:/x4mp/own', 'X4LAN_REPLAY_INPUTS=1']),
+                         {'X4LS_OWN_PROFILE': 'C:/x4mp/own', 'X4LAN_REPLAY_INPUTS': '1'})
+        for item in ('PATH=C:/x', 'X4LS_NO_VALUE', 'X4LAN_OTHER=1'):
+            with self.assertRaises(SystemExit):
+                lr.env_items([item])
+
+    def test_vram_need(self):
+        facts = {'vram_gb': 14.5, 'vram_pid': {'1': 3.0, '2': 0.5}, 'x4': [{'pid': 1}, {'pid': 2}]}
+        # 14.5 in use, of which 3.5 by the two X4; counted at 3.0 and 2.0 (the one still loading at its share): 16.0,
+        # plus two X4 at 2.0: 20.0
+        self.assertIsNone(lr.vram_need(facts, 2, 20.0, 2.0, 2.0))
+        why = lr.vram_need(facts, 2, 19.9, 2.0, 2.0)
+        self.assertIn('20.0 GB', why)
+        self.assertIn('above 19.9 GB', why)
+        self.assertIsNotNone(lr.vram_need(facts, 2, 20.0, 2.0, 4.5))      # an older tree's X4 count as whole ones
+        self.assertIsNone(lr.vram_need({'x4': [{'pid': 1}]}, 8, 1.0, 2.0, 2.0))   # no counters there: no wait
+
+    def test_client_config_refuses_what_the_simulation_reads(self):
+        keys = lr.session_config_keys()
+        self.assertIn('nosound', keys)
+        self.assertIn('effectdistance', keys)
+        self.assertNotIn('texturequality', keys)
+        for setting in ('nosound=true', 'effectdistance=0.1', 'autosave=true'):
+            with self.assertRaises(SystemExit):
+                lr.client_config_env({'client_config': 'texturequality=low,' + setting}, {})
+
+    def test_the_launcher_hook_widens_an_older_trees_other_clients(self):
+        # 3 Dec: X4 on 45863/45864 (slots added later) stopped every older tree's play ("X4 is running; close it
+        # first"). The driver's sitecustomize makes any launcher profile id a launcher client in the tree's session
+        # module when it is imported; tried here on a stand-in package (the real module of this process stays as it is).
+        import importlib.util
+        with tempfile.TemporaryDirectory() as tmp:
+            hook_dir = Path(tmp) / 'pyhook'
+            with mock.patch.dict(lr.os.environ, {'PYTHONPATH': 'C:/older'}):
+                self.assertEqual(lr.install_launcher_hook(hook_dir, load=False), hook_dir)
+                self.assertEqual(lr.os.environ['PYTHONPATH'], str(hook_dir) + lr.os.pathsep + 'C:/older')
+            spec = importlib.util.spec_from_file_location('x4mp_hook_under_test', hook_dir / 'sitecustomize.py')
+            hook = importlib.util.module_from_spec(spec)
+            spec.loader.exec_module(hook)
+            try:
+                hook.TARGET = 'x4mpstandin.launcher.session'
+                hook.commands = lambda: {1: r'"C:\x4ls-lanes-pc2-g\c1\X4.exe" -personalfolderid 45863 -skipintro',
+                                         2: r'"C:\Steam\X4.exe"', 3: '"X4.exe" -personalfolderid 12345'}
+                package = Path(tmp) / 'pkg' / 'x4mpstandin' / 'launcher'
+                package.mkdir(parents=True)
+                (package.parent / '__init__.py').write_text('', encoding='utf-8')
+                (package / '__init__.py').write_text('', encoding='utf-8')
+                (package / 'session.py').write_text(
+                    'def other_clients(timeout=None):\n    return [(1, False), (2, False), (3, False), (4, True)]\n\n\n'
+                    'def play():\n    return other_clients()\n', encoding='utf-8')
+                sys.path.insert(0, str(Path(tmp) / 'pkg'))
+                import x4mpstandin.launcher.session as standin
+                expect = [(1, True), (2, False), (3, False), (4, True)]   # 45863: ours; a plain X4 and 12345: not
+                self.assertEqual(standin.other_clients(), expect)
+                self.assertEqual(standin.play(), expect)                 # the module's own callers see it too
+                hook.widen(standin)                                      # once only
+                self.assertEqual(standin.other_clients(), expect)
+            finally:
+                sys.meta_path[:] = [f for f in sys.meta_path if getattr(f, '__module__', '') != 'x4mp_hook_under_test']
+                sys.path[:] = [p for p in sys.path if p != str(Path(tmp) / 'pkg')]
+                for name in [n for n in sys.modules if n.startswith('x4mpstandin')]:
+                    del sys.modules[name]
+
+    def test_beside_on_a_shared_machine(self):
+        self.assertEqual(lr.beside_env({'shared': True}, {'A': '1'}), {'A': '1', 'X4LS_BESIDE': '1'})
+        self.assertEqual(lr.beside_env({'shared': True}, {'X4LS_BESIDE': '0'}), {'X4LS_BESIDE': '0'})
+        self.assertEqual(lr.beside_env({}, {'A': '1'}), {'A': '1'})
+
+    def test_with_size(self):
+        self.assertEqual(lr.with_size(['play', '--clients', '2'], '960x540'), ['play', '--clients', '2', '--size', '960x540'])
+        self.assertEqual(lr.with_size(['join', '--relay', 'r', '--', 'x'], '960x540'), ['join', '--relay', 'r', '--size', '960x540', '--', 'x'])
+        self.assertEqual(lr.with_size(['play', '--size', '1280x720'], '960x540'), ['play', '--size', '1280x720'])
+        self.assertEqual(lr.with_size(['doctor'], '960x540'), ['doctor'])
+        self.assertEqual(lr.with_size(['play'], ''), ['play'])
+
+    """--machine/--slot (3 Dec): the laptop built in, other test PCs from ~/.x4mp/machines.json, slots as locks."""
+
+    def test_the_laptop_is_built_in(self):
+        cfg = lr.machine_config('laptop', text='', laptop_host='me@laptop')
+        self.assertEqual((cfg['host'], cfg['lanes'], cfg['profiles'], cfg['onedrive'], cfg['shared']),
+                         ('me@laptop', lr.LANES, lr.PROFILES, 'stop', False))
+        self.assertEqual(lr.slot_settings(cfg, None), (['laptop'], lr.PROFILES, lr.LANES))
+
+    def test_another_machine_needs_an_entry(self):
+        with self.assertRaises(SystemExit):
+            lr.machine_config('nowhere', text=MACHINES)
+        cfg = lr.machine_config('big', text=MACHINES)
+        self.assertEqual((cfg['host'], cfg['root'], cfg['game'], cfg['onedrive'], cfg['memory_floor_gb']),
+                         ('u@big', lr.REMOTE_ROOT, 'C:\\x4-900-pinned', 'leave', 5))
+
+    def test_slots_lock_profile_and_lanes(self):
+        cfg = lr.machine_config('big', text=MACHINES)
+        self.assertEqual(lr.slot_settings(cfg, 'big-a'), (['big-a'], (45850, 45851), 'C:\\x4ls-lanes-big-a'))
+        self.assertEqual(lr.slot_settings(cfg, 'big-c'), (['big-c'], (45855, 45856), 'D:\\lanes-c'))
+        # two slots: their profiles in a row, the first slot's lanes
+        self.assertEqual(lr.slot_settings(cfg, 'big-a,big-b'), (['big-a', 'big-b'], (45850, 45851, 45853, 45854), 'C:\\x4ls-lanes-big-a'))
+        self.assertEqual(lr.first_profile_for(lr.slot_settings(cfg, 'big-b,big-c')[1]), 2)
+        with self.assertRaises(ValueError):
+            lr.slot_settings(cfg, 'big-b,big-a')                 # not in the launcher's order
+        with self.assertRaises(ValueError):
+            lr.slot_settings(cfg, 'big-a,big-c')                 # a gap (45853, 45854 between)
+        with self.assertRaises(SystemExit):
+            lr.slot_settings(cfg, 'big-z')
+        with self.assertRaises(SystemExit):
+            lr.slot_settings(cfg, None)                          # a job on a machine with slots names one
+        self.assertEqual(lr.slot_settings(cfg, None, job=False), ([], (), None))
+
+    def test_resolve_fills_what_the_caller_left_out(self):
+        import argparse
+        args = argparse.Namespace(machine='big', slot='big-b', host=None, root=None, lanes=None, profiles=None, onedrive=None,
+                                  memory_floor_gb=None)
+        lr.resolve_machine(args, text=MACHINES)
+        self.assertEqual((args.host, args.lanes, args.profiles, args.onedrive, args.memory_floor_gb, args.locks, args.game),
+                         ('u@big', 'C:\\x4ls-lanes-big-b', (45853, 45854), 'leave', 5.0, ['big-b'], 'C:\\x4-900-pinned'))
+        args = argparse.Namespace(machine='big', slot='big-b', host='x@y', root=None, lanes='C:\\mine', profiles='45855,45856',
+                                  onedrive='stop', memory_floor_gb=2.0)
+        lr.resolve_machine(args, text=MACHINES)
+        self.assertEqual((args.host, args.lanes, args.profiles, args.onedrive, args.memory_floor_gb), ('x@y', 'C:\\mine', (45855, 45856), 'stop', 2.0))
+        args = argparse.Namespace(machine='big', slot='big-a', host=None, root=None, lanes=None, game='C:\\x4-hotfix-634655')
+        self.assertEqual(lr.resolve_machine(args, text=MACHINES).game, 'C:\\x4-hotfix-634655')    # --game names another build
+        args = argparse.Namespace(machine='big', host=None, root=None, lanes=None)            # push, doctor: no slot
+        lr.resolve_machine(args, text=MACHINES)
+        self.assertEqual(args.locks, [])
+
+    def test_with_game(self):
+        self.assertEqual(lr.with_game(['play', '--clients', '2'], 'C:\\g'), ['play', '--clients', '2', '--game', 'C:\\g'])
+        self.assertEqual(lr.with_game(['play', '--game', 'D:\\x', '--clients', '2'], 'C:\\g'), ['play', '--game', 'D:\\x', '--clients', '2'])
+        self.assertEqual(lr.with_game(['play', '--clients', '2', '--', '--latency-jitter-ms', '80'], 'C:\\g'),
+                         ['play', '--clients', '2', '--game', 'C:\\g', '--', '--latency-jitter-ms', '80'])
+        self.assertEqual(lr.with_game(['clean'], 'C:\\g'), ['clean'])
+        self.assertEqual(lr.with_game(['play'], ''), ['play'])
+        self.assertEqual(lr.with_game(['join', '--slot', '2'], 'C:\\g', 'C:\\l'), ['join', '--slot', '2', '--game', 'C:\\g', '--lanes', 'C:\\l'])
+        self.assertEqual(lr.with_game(['join', '--lanes', 'D:\\l'], '', 'C:\\l'), ['join', '--lanes', 'D:\\l'])
+        self.assertEqual(lr.with_game(['doctor'], 'C:\\g', 'C:\\l'), ['doctor', '--game', 'C:\\g'])
+
+    def test_a_shared_machine_tolerates_other_slots(self):
+        procs = [{'pid': 1, 'cmd': '"C:\\x4ls-lanes-big-a\\c1\\X4.exe"'}, {'pid': 2, 'cmd': '"C:\\x4ls-lanes-big-b\\c2\\X4.exe"'},
+                 {'pid': 3, 'cmd': '"C:\\x4-900-pinned\\X4.exe"'}]
+        self.assertEqual([p['pid'] for p in lr.foreign_x4(procs, ['C:\\x4ls-lanes-big-a'])], [2, 3])
+        self.assertEqual([p['pid'] for p in lr.foreign_x4(procs, ['C:\\x4ls-lanes-big-a'], shared=True)], [3])
+
+    def test_tree_busy_names_the_drivers_of_this_tree(self):
+        drivers = [{'pid': 1, 'cmd': 'C:\\x4mp\\venv-bench\\Scripts\\python.exe -u C:\\x4mp\\rk22\\laptop_run.py remote --job C:\\x4mp\\rk22\\jobs\\a'},
+                   {'pid': 2, 'cmd': 'C:\\x4mp\\venv-bench\\Scripts\\python.exe -u C:\\x4mp\\rk22-b\\laptop_run.py remote --job C:\\x4mp\\rk22-b\\jobs\\b'}]
+        self.assertEqual([d['pid'] for d in lr.tree_busy(drivers, 'C:\\x4mp\\rk22')], [1])
+        self.assertEqual(lr.tree_busy(drivers, 'C:/x4mp/rk23'), [])
+        self.assertEqual(lr.tree_busy(None, 'C:\\x4mp\\rk22'), [])
+        self.assertIn('laptop_run\\.py.* remote ', lr.FACTS_PS)
+
+    def test_mute_marks_and_script(self):
+        self.assertEqual(lr.mute_marks(['C:/x4ls-lanes-big-a/', None, 'C:\\X4MP\\n']), 'c:\\x4ls-lanes-big-a;c:\\x4mp\\n')
+        self.assertIn('SetMute(true', lr.MUTE_PS)
+        self.assertIn('$Parent', lr.MUTE_PS)                # it ends with its driver
+        self.assertNotIn('SetMasterVolume(0', lr.MUTE_PS)   # muted, not turned down
 
 
 class Driver(unittest.TestCase):

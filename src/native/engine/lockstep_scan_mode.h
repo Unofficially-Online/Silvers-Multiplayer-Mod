@@ -112,7 +112,7 @@ static int scm_scan_step(unsigned char *player,double now) {
     memcpy(player+SCM_TARGET,&none_target,8);on=scm_fn.can(player,target,0);memcpy(player+SCM_TARGET,&target,8);
     if(on) {
         const double none=-1.0;
-        progress+=(float)(gate_tick_dt()*SCM_RATE);
+        progress+=(float)(gate_step_dt()*SCM_RATE);   /* the step's game time (SETA: lockstep_seta.h) */
         memcpy(player+SCM_PROGRESS,&progress,4);memcpy(player+SCM_GRACE,&none,8);
         if(progress>=1.0f) {scm_fn.finish(player,target,level);++scm_scan_finished;}
         return 1;

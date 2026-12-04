@@ -253,7 +253,7 @@ static void test_nav_octree_agreed(void) {
     assert(world_identities);world_identity_count=0;world_identity_sealed=0;
     assert(world_identity_record(0xa01,0x300) && world_identity_record(0xa02,0x100) && world_identity_record(0xa03,0x200) &&
            world_identity_record(0xa05,0x500) && world_identity_record(0xb01,0x700) && world_identity_record(0xb02,0x600) &&
-           world_identity_record(0xa06,0x800));
+           world_identity_record(0xa06,0x800) && world_identity_record(0xb03,0x900));
     stats.active=1;boot_phase=3;ui_thread=GetCurrentThreadId();wire_version=3;wire_clients=3;
     memset(test_nd_cache,0,sizeof(test_nd_cache));InitializeCriticalSection((CRITICAL_SECTION *)(test_nd_cache+0x30));
     InitializeCriticalSection((CRITICAL_SECTION *)(test_nd_cache+0x2e0));
@@ -334,6 +334,25 @@ static void test_nav_octree_agreed(void) {
     /* Nobody plays: refused. Bits above the clients are ignored. */
     assert(!noct_agree_text(34,3,",,",7u,receipt,sizeof(receipt)) && noct_agree_text(34,3,",,",0xfffffff8u,receipt,sizeof(receipt)));
     assert(noct_status(status,sizeof(status)) && strstr(status," silent=0 "));
+    /* Journal replay (adapt_replay, test only): the journal's reports agree an index before this client built it. Outside a
+     * replay it shows unbuilt and stays hidden for good (0xb02 at 34: shown, not published); replaying, the join builds it
+     * inline first and it shows. */
+    {
+        static test_nd_object b3={NULL,0xb03};char replay_status[2048];
+        const uint64_t published=noct_published;
+        stats.issued=34;assert(noct_join_with(test_nd_cache,test_nd_build,34,1000) && noct_published==published && noct_shown_index==7);
+        noct_request_with(test_nd_request,test_nd_cache,0xb03,0);
+        stats.issued=35;assert(noct_join_with(test_nd_cache,test_nd_build,35,1000) && noct_next_index==8 && noct_entry(7)->key==0xb03*2);
+        assert(noct_agree_text(36,3,"0800000000000000000000000000000000000000,0800000000000000000000000000000000000000,"
+                                    "0800000000000000000000000000000000000000",0,receipt,sizeof(receipt)) && noct_agreed_total==8);
+        const unsigned builds=test_nd_builds;adapt_replay=1;
+        stats.issued=36;assert(noct_join_with(test_nd_cache,test_nd_build,36,1000) && test_nd_builds==builds+1);
+        assert(noct_replay_inline==1 && !noct_replay_unbuilt && noct_published==published+1 && noct_shown_index==8);
+        stats.issued=37;assert(test_nd_lookup(&b3,0,0)==*test_nd_slot(0xb03*2));
+        assert(noct_status(replay_status,sizeof(replay_status)) && strstr(replay_status," replay_inline=1:0:"));
+        adapt_replay=0;noct_replay_inline=noct_replay_unbuilt=noct_replay_inline_us=0;
+        assert(noct_status(replay_status,sizeof(replay_status)) && !strstr(replay_status,"replay_inline="));
+    }
     /* The gate's mask: slots the relay stands in for at the blobs' proposal tick (tick-1-k). Slot 3 dropped from proposal
      * 40, slot 8 absent (never handed over), slot 2 playing: tick 41 (k=0) carries proposal 40. */
     {

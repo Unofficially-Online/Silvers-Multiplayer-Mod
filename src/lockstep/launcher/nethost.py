@@ -611,7 +611,8 @@ def drop_in_session_line(game, players):
 
 def lan_lines(game, lobby_host, full=False):
     names = ', '.join(f'player {slot}' for slot in sorted(lobby_host.players)) or 'nobody yet'
-    lines = [f'Hosting on {game["address"]} (UDP {lobby_host.port}, TCP {lobby_host.port + 1}).',
+    # no address on the page (a video or stream shows it): the invite code carries it, the log keeps it
+    lines = [f'Hosting on the local network (UDP {lobby_host.port}, TCP {lobby_host.port + 1}).',
              f'Invite code (on the clipboard): {game["invite"]}',
              f'Joined: {names} ({len(lobby_host.players) + 1} of {lobby_host.clients}).',
              'Every player is ready: Start the game when you are.' if full else

@@ -84,6 +84,8 @@ static uint64_t rf_game_bits,rf_real_bits,rf_unpaused_bits;
 static ULONGLONG rf_gap_started;
 static LARGE_INTEGER rf_ft_begin;
 static int64_t rf_last_start,rf_estimate,rf_frame_start,rf_interval,rf_gap_first; /* rf_gap_first: the gap's first render-only frame (lockstep_render_display.h) */
+static int64_t rf_inputs_at;   /* the first look that held the step's permit after one that did not (the pacer's phase, gate_pace_slip) */
+static int rf_inputs_missing;
 static volatile LONG rf_ready_flag; /* the last boundary's rf_ready() (read in slot 10) */
 static uint64_t rf_steps,rf_frames,rf_gap_frames,rf_last_gap,rf_max_gap,rf_hist[5],rf_late,rf_late_us_max,rf_not_ready,rf_holds;
 static uint64_t rf_period_us,rf_period_sum_us,rf_period_max_us,rf_main_us,rf_main_sum_us,rf_mw_us,rf_mw_frames,rf_slot10_r_us,rf_slot10_step_us,rf_slot10_r_calls;
@@ -325,8 +327,10 @@ static unsigned rf_admit(tick_fn original,void *frame,unsigned char loading,char
         if(drift>0) return 5;
         int64_t now=rf_qpc(),at=0;int late=0;
         rf_plan_in in={rf_wire_held(want),now,rf_due(now),rf_last_start,rf_interval,rf_estimate+(int64_t)RF_MARGIN_US*rf_freq()/1000000};
+        /* Only a permit the gap waited for sets the phase: one held at the first look was in time, however late the look. */
+        if(!in.held) rf_inputs_missing=1;else if(rf_inputs_missing && !rf_inputs_at) rf_inputs_at=now;
         int plan=rf_plan(&in,&at,&late);
-        if(plan==RF_PLAN_STEP) return rf_wire_take(want);
+        if(plan==RF_PLAN_STEP) {gate_pace_inputs_at=rf_inputs_at;return rf_wire_take(want);}
         if(at>now) {rf_poll(at);continue;}
         return rf_render(original,frame,loading,late,at+in.estimate-in.due);
     }
@@ -342,7 +346,7 @@ static unsigned rf_boundary(tick_fn original,void *frame,unsigned char loading,c
     lookahead_send_new(stats.completed,GetTickCount64());
     rf_interval=rf_frame_interval();
     if(!rf_estimate) rf_estimate=rf_interval/2; /* until the first frame is measured */
-    rf_gap_started=GetTickCount64();rf_ft_begin=ft_begin;rf_gap_frames=0;
+    rf_gap_started=GetTickCount64();rf_ft_begin=ft_begin;rf_gap_frames=0;rf_inputs_at=0;rf_inputs_missing=0;
     memcpy(&rf_game_bits,X4P(GAME_RVA),8);memcpy(&rf_real_bits,X4P(REAL_RVA),8);memcpy(&rf_unpaused_bits,X4P(RF_UNPAUSED),8);
     unsigned reason=rf_admit(original,frame,loading,reply,capacity);
     if(reason==RF_STARTED) return reason;

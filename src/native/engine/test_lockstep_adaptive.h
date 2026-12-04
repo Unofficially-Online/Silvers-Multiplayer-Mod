@@ -281,6 +281,63 @@ static void test_adaptive_socket(void) {
     closesocket(connection);closesocket(ad_relay);ad_relay=INVALID_SOCKET;connection=saved_connection;timeout_ms=saved_timeout;
     WSACleanup();*(double*)(X4P(GAME_RVA))=saved_game;stats.completed=stats.issued=0;adapt_reset();lookahead_reset();
 }
+/* Forwarding: a tick runs on the relay's copies when its permit has not come (at most m = 8-k past F), its permit then
+ * confirms it or stops the session; two different copies stop it; a client without forwarding ignores the copies. */
+static void ad_fwd(unsigned from,uint64_t source,const char *blob) {
+    char text[GATE_PERMIT_MAX];int n=snprintf(text,sizeof(text),"NGFWD|5|%s|2|%u|%llu|%s",AD_TOKEN,from,(unsigned long long)source,blob);
+    assert(n>0 && !adapt_fwd_receive(text,(size_t)n));
+}
+static void ad_seal(uint64_t c,const char *own) {
+    char packet[GATE_STATE_MAX];snprintf(packet,sizeof(packet),"NGSTATE|5|%s|2|%llu|x",AD_TOKEN,(unsigned long long)c);
+    assert(lookahead_seal(c,packet,strlen(packet),own));
+}
+static void test_adaptive_forward(void) {
+    strcpy(secret,AD_TOKEN);stats.slot=2;wire_version=3;wire_clients=3;wire_adaptive=1;adapt_kmax=8;wire_lookahead=8;
+    adapt_reset();lookahead_reset();stats.completed=0;stats.issued=0;adapt_forward=1;
+    char text[GATE_PERMIT_MAX];const char *none[]={"","",""};
+    const adapt_entry plan={0,3,4};   /* k = 2: m = 6 */
+    ad_seal(0,"0b");
+    ad_permit_text(text,sizeof(text),2,1,1,0,1,&plan,0,none);assert(!ad_receive(text) && adapt_take(1)==1);
+    assert(adapt_fwd_window()==6 && adapt_final==1);
+    stats.completed=1;ad_seal(1,"0c");
+    ad_permit_text(text,sizeof(text),2,2,1,0,1,&plan,0,none);assert(!ad_receive(text) && adapt_take(2)==1 && adapt_final==2);
+    /* Tick 3 (source 0) without its permit: not before both other slots' copies are in. */
+    stats.completed=2;ad_seal(2,"");
+    assert(!adapt_held(3) && !adapt_take(3));
+    ad_fwd(1,0,"01");assert(!adapt_take(3));
+    ad_fwd(3,0,"");ad_fwd(3,0,"");assert(adapt_fwd_dupes==1 && adapt_held(3));
+    ad_fwd(2,1,"ff");assert(adapt_fwd_received==2);                       /* a copy of its own slot: ignored */
+    assert(adapt_take(3)==1 && adapt_fwd_runs==1 && adapt_source==0 && adapt_cursor==1 &&
+           !strcmp(blob_inputs[0],"01") && !strcmp(blob_inputs[1],"0b") && !blob_inputs[2][0] && adapt_final==2);
+    /* Its permit confirms it (F moves on); a copy for a consumed source is stale. */
+    stats.completed=3;ad_seal(3,"0d");
+    const char *tick0[]={"01","0b",""};
+    ad_permit_text(text,sizeof(text),2,3,0,0,1,&plan,0,tick0);assert(!ad_receive(text) && adapt_fwd_checked==1 && adapt_final==3);
+    assert(!ad_receive(text) && adapt_stale==1);                          /* again: an ordinary stale copy */
+    ad_fwd(1,0,"01");assert(adapt_fwd_stale==1);
+    /* Tick 4 on copies, then a permit naming other inputs for it: stop 114. */
+    ad_fwd(1,1,"02");ad_fwd(3,1,"");assert(adapt_take(4)==1 && adapt_fwd_runs==2);
+    stats.completed=4;ad_seal(4,"");
+    const char *other[]={"03","0c",""};
+    ad_permit_text(text,sizeof(text),2,4,0,1,1,&plan,0,other);assert(ad_receive(text)==ADAPT_STOP_FORWARD && !strcmp(adapt_why,"forward_differs"));
+    /* Two different copies of one proposal: stop 115. */
+    char twice[GATE_PERMIT_MAX];int n=snprintf(twice,sizeof(twice),"NGFWD|5|%s|2|1|2|05",AD_TOKEN);
+    ad_fwd(1,2,"04");assert(adapt_fwd_receive(twice,(size_t)n)==ADAPT_STOP_FORWARD_TWICE);
+    /* The window: no tick more than m past F runs on copies. */
+    adapt_reset();lookahead_reset();adapt_forward=1;adapt_entries[0]=plan;adapt_epoch=1;adapt_final=0;adapt_cursor=4;
+    stats.completed=6;for(uint64_t c=0;c<=6;c++) ad_seal(c,"");
+    ad_fwd(1,4,"");ad_fwd(3,4,"");assert(!adapt_held(7) && !adapt_take(7));   /* 7 > F + 6 */
+    adapt_final=1;assert(adapt_held(7) && adapt_take(7)==1);
+    /* A schedule change (two entries) or no forwarding: the copies are not used. */
+    adapt_reset();lookahead_reset();adapt_forward=0;adapt_entries[0]=plan;adapt_epoch=1;stats.completed=2;
+    for(uint64_t c=0;c<=2;c++) ad_seal(c,"");
+    ad_fwd(1,0,"01");assert(!adapt_fwd_received && !adapt_take(3));
+    adapt_forward=1;ad_fwd(1,0,"01");ad_fwd(3,0,"");adapt_entries[1]=(adapt_entry){20,4,4};adapt_epoch=2;assert(!adapt_take(3));
+    adapt_epoch=1;assert(adapt_take(3)==1);
+    char status[512];assert(adapt_status(status,sizeof(status))>0 && strstr(status," forward=6 ") && strstr(status," fwd_runs=1 "));
+    adapt_forward=0;adapt_reset();lookahead_reset();stats.completed=0;
+    printf("adaptive forwarding: copies, window, permit check (114), twice (115), off and changes PASS\n");
+}
 static void test_adaptive_lua(void) {
     assert(!used && wire_version==2 && !wire_lookahead && !wire_adaptive);
     assert(!adapt_configure(2));                                            /* protocol 2 has no window */
@@ -323,6 +380,7 @@ static void test_adaptive_lua(void) {
     char status[512];assert(adapt_status(status,sizeof(status)) && strstr(status,"adaptive kmax=2 epoch=0 k=-1"));
 }
 static void test_adaptive(void) {
+    test_adaptive_forward();
     gate_stats saved=stats;char saved_secret[sizeof(secret)];memcpy(saved_secret,secret,sizeof(secret));
     test_adaptive_schedule();test_adaptive_permits();test_adaptive_walk();test_adaptive_pilot();test_adaptive_socket();
     stats=saved;memcpy(secret,saved_secret,sizeof(secret));

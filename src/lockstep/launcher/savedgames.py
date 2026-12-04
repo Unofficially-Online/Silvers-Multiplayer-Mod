@@ -8,7 +8,9 @@ every run folder: no copy is made, a save is where its session put it.
 
 - A **game** is the line of sessions one save continues another in: the sidecar's 'game' (saves.game_of: a new id for a
   session that started from a new-game session, the id of the save it was continued from otherwise; milestone.py writes
-  it into a continued session's session.json). The page lists one row per game, its newest save.
+  it into a continued session's session.json). The page lists one row per game with its saves to choose from (the
+  newest first and chosen by default; 'list' in its row): its autosaves, named saves and milestones. Continue hosts the
+  chosen one: an older autosave from before a desync, a named save, a milestone.
 - **Names:** each slot's chat name as the save knew it (the probe's SAVE_SLOT rows, 'names' in the sidecar). A continued
   game gives every returning player its own slot by it: the host registers one key per named slot (name_key, a hash:
   no name goes to the master), the joiner sends its own name's key, and the master or the host's LAN lobby gives it that
@@ -16,6 +18,7 @@ every run folder: no copy is made, a save is where its session put it.
 - **Keeping the last few:** tidy() deletes a game's older autosaves beyond KEEP_AUTOSAVES (its named saves and milestones
   stay), across the runs of that game.
 """
+import datetime
 import hashlib
 import html
 import json
@@ -25,6 +28,7 @@ import time
 
 KEEP_AUTOSAVES = 3
 ROWS_MAX = 12                 # games the page's state carries (the newest)
+SAVES_MAX = 16                # saves per game the page's state carries (the newest; x4ls saved-games --all lists all)
 SAVE_ID = re.compile(r'[0-9a-f]{16}')
 GAME_ID = re.compile(r'[0-9a-f]{16}')
 NAME_BYTES = 40
@@ -134,15 +138,45 @@ def games(runs):
 
 
 def find(runs, save_id):
-    """The save of this id (the first 16 hex digits of its SHA-256), or None."""
+    """The save of this id (the first 16 hex digits of its SHA-256: any save of a game, as the page's choice or
+    x4ls saved-games --all names it), else the newest save of the game of this id (its 'game' id); None for neither."""
     if not isinstance(save_id, str) or not SAVE_ID.fullmatch(save_id):
         return None
-    return next((e for e in scan(runs) if e['id'] == save_id), None)
+    saves = scan(runs)
+    return (next((e for e in saves if e['id'] == save_id), None)
+            or next((e for e in saves if e['game'] == save_id), None))
+
+
+def game_of(runs, any_id):
+    """The game (as games() lists it) of a game id or of the id of any of its saves; None for neither."""
+    if not isinstance(any_id, str) or not any_id:
+        return None
+    for game in games(runs):
+        if game['id'] == any_id or any(s['id'] == any_id for s in game['saves']):
+            return game
+    return None
 
 
 def played_text(seconds):
     hours, rest = divmod(max(0, int(seconds)), 3600)
     return f'{hours}:{rest // 60:02d}'
+
+
+MONTHS = ('Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec')
+
+
+def when_text(saved_at, now=None):
+    """When a save was made, as the page shows it beside a game and in its list: "Today 12:08", "Yesterday 19:33",
+    "1 Dec 19:33", "28 Nov 2025 19:33" (this PC's local time; English month names whatever the locale)."""
+    day = datetime.date.fromtimestamp(saved_at)
+    today = datetime.date.fromtimestamp(time.time() if now is None else now)
+    clock = time.strftime('%H:%M', time.localtime(saved_at))
+    if day == today:
+        return f'Today {clock}'
+    if (today - day).days == 1:
+        return f'Yesterday {clock}'
+    text = f'{day.day} {MONTHS[day.month - 1]}'
+    return f'{text} {clock}' if day.year == today.year else f'{text} {day.year} {clock}'
 
 
 def match_note(names, own_name, players):
@@ -160,17 +194,36 @@ def match_note(names, own_name, players):
             + f'; let player 1 host it to get your own ship back.')
 
 
-def page_rows(runs, own_name='', limit=ROWS_MAX):
-    """The state's saved_games: one row per game (its newest save) for the page's "Continue a game"."""
+def players_text(e):
+    """A save's players by their chat names, in slot order ("Ana, Tobi"; "Player K" for a slot without one)."""
+    names = e['names']
+    return clean(', '.join(names.get(k) or f'Player {k}' for k in range(1, e['players'] + 1)), 160)
+
+
+def save_row(e, own_name='', now=None):
+    """One save as the page offers it in its game's list (and x4ls saved-games --all prints it): the id CONTINUE takes,
+    its kind (periodic: an autosave, player: a named save, milestone), its name, its players, when it was saved (date:
+    2026-12-01 21:40; when: "Today 21:40", when_text), the game time played until it, and the note of match_note for
+    this save's names."""
+    return {'id': e['id'], 'kind': e['kind'], 'save': clean(e['label'], 80), 'players': e['players'],
+            'names': players_text(e), 'date': time.strftime('%Y-%m-%d %H:%M', time.localtime(e['saved_at'])),
+            'when': when_text(e['saved_at'], now), 'played': played_text(e['played_s']),
+            'note': match_note(e['names'], own_name, e['players'])}
+
+
+def page_rows(runs, own_name='', limit=ROWS_MAX, saves_limit=SAVES_MAX, now=None):
+    """The state's saved_games for the page's "Continue a game": one row per game, newest game first. The row's own
+    fields are its newest save's (id, save, kind, players, names, date, played, note: what the page shows and continues
+    without a choice); 'game' is the game's id, 'saves' how many saves it has, 'list' its saves to choose from, newest
+    first (save_row; at most saves_limit, None: all). The games come newest first by their newest save, so tonight's
+    game is above an older one of the same name; its 'when' is the one the page shows beside the game's name."""
     rows = []
     for game in games(runs)[:limit]:
         e = game['newest']
-        names = e['names']
-        players = ', '.join(names.get(k) or f'Player {k}' for k in range(1, e['players'] + 1))
-        rows.append({'id': e['id'], 'name': clean(game['name']), 'save': clean(e['label'], 80), 'kind': e['kind'],
-                     'start': e['start'], 'mode': e['mode'], 'players': e['players'], 'names': clean(players, 160),
-                     'date': time.strftime('%Y-%m-%d %H:%M', time.localtime(e['saved_at'])), 'played': played_text(e['played_s']),
-                     'saves': len(game['saves']), 'note': match_note(names, own_name, e['players'])})
+        row = save_row(e, own_name, now)
+        row.update(name=clean(game['name']), game=game['id'], start=e['start'], mode=e['mode'], saves=len(game['saves']),
+                   list=[save_row(s, own_name, now) for s in game['saves'][:saves_limit]])
+        rows.append(row)
     return rows
 
 

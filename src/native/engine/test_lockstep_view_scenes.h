@@ -49,6 +49,12 @@ static void test_vsc_anchor_noref(void *scene,void **zone,unsigned char rebase) 
 static void *test_vsc_steps[8];static double test_vsc_step_time;static unsigned test_vsc_step_count;
 static void test_vsc_step(void *scene,double time) {test_vsc_steps[test_vsc_step_count++%8u]=scene;test_vsc_step_time=time;}
 static void *test_vsc_native_answer;static unsigned test_vsc_native_calls;
+/* A fresh table: three scenes of our own (B, C, D), no sector, nothing pinned; A is `a`. */
+static void test_vsc_fresh(void *a) {
+    static __declspec(align(16)) unsigned char scenes[3][0x80];memset(scenes,0,sizeof(scenes));
+    memset(vsc_entries,0,sizeof(vsc_entries));for(unsigned k=0;k<3;k++) vsc_entries[k].scene=scenes[k];
+    memset(&vsc_a,0,sizeof(vsc_a));vsc_a.scene=a;vsc_view_forget();
+}
 static void *test_vsc_native(void *zone) {(void)zone;++test_vsc_native_calls;return test_vsc_native_answer;}
 static void test_view_scenes(void) {
     const int saved_latch=vsc_anchor_latch;vsc_anchor_latch=0;   /* X4's camera call for A first ('native'); 'latch' at the end */
@@ -331,11 +337,122 @@ static void test_view_scenes(void) {
         char text[512];vsc_status(text,sizeof(text));assert(strstr(text,",anchor:latch/"));
         InterlockedExchange(&vsc_active,0);
     }
+    /* 'latch', the latch's order (3 Dec): view point 1 leaves a sector another view point stays in. The latch pins A to
+     * that sector BEFORE the table is built, so the sector does not get a table scene while its bodies are in A, and
+     * view point 1's new sector gets one instead. (Before: the table took the sector first, "tabled", never a pin.) */
+    {   static __declspec(align(16)) unsigned char latch_a[0x80];memset(latch_a,0,sizeof(latch_a));
+        test_vsc_fresh(latch_a);test_vsc_world();test_vsc_views(0,1,2,3);vsc_anchor_latch=1;InterlockedExchange(&vsc_active,1);
+        test_vsc_place(2,0);                                                                   /* ship 2 with view point 1 in sector 0 */
+        {void *anchor=test_vsc_zones[0];memcpy(latch_a+0x40,&anchor,8);}
+        vsc_latch_home(300,test_vsc_sectors[0]);vsc_anchors();
+        assert(!vsc_a.sector && vsc_entries[0].sector==test_vsc_sectors[1] && vsc_entries[1].sector==test_vsc_sectors[3]);
+        const uint64_t pins=vsc_pins,latched=vsc_pins_latch,asked=vsc_pins_ask,assigns=vsc_assigns;
+        test_vsc_place(0,4);vsc_latch_home(301,test_vsc_sectors[4]);                          /* view point 1 to sector 4 (cluster 1) */
+        assert(vsc_a.sector==test_vsc_sectors[0] && vsc_a.point==test_vsc_ships[2] && vsc_a.view==2);
+        assert(vsc_pins==pins+1 && vsc_pins_latch==latched+1 && vsc_pins_ask==asked);
+        for(unsigned k=0;k<VSC_ENTRIES;k++) assert(vsc_entries[k].sector!=test_vsc_sectors[0]);   /* the stayer's sector: A's, no table scene */
+        assert(vsc_entries[2].sector==test_vsc_sectors[4] && vsc_entries[2].view==0 && vsc_assigns==assigns+1);   /* view point 1's: a table scene */
+        {const unsigned calls=test_vsc_anchor_calls;vsc_anchors();
+         assert(*(void**)(latch_a+0x40)==test_vsc_zones[0] && *(void**)((unsigned char*)vsc_entries[2].scene+0x40)==test_vsc_zones[4] && test_vsc_anchor_calls==calls+1);}
+        test_vsc_native_answer=latch_a;assert(vsc_zone_scene(test_vsc_zones[0])==latch_a && vsc_zone_scene(test_vsc_zones[4])==vsc_entries[2].scene);
+        vsc_latch_home(302,test_vsc_sectors[4]);assert(vsc_pins_latch==latched+1 && vsc_a.sector==test_vsc_sectors[0]);   /* nothing new */
+        /* Slot 943's question first (view point 1's ship at its re-parent, before the latch): pinned there, its sector's table
+         * scene at once (lazy); the latch after it finds nothing left to do. Not in a presentation scope; not for a sector
+         * view point 1 is not in; not while A is pinned already. */
+        test_vsc_fresh(latch_a);
+        test_vsc_place(0,0);test_vsc_place(2,0);{void *anchor=test_vsc_zones[0];memcpy(latch_a+0x40,&anchor,8);}
+        vsc_latch_home(310,test_vsc_sectors[0]);vsc_anchors();assert(!vsc_a.sector);
+        const uint64_t lazy=vsc_lazy,pins2=vsc_pins_ask;
+        test_vsc_place(0,4);
+        InterlockedExchange(&pres_open,1);assert(vsc_zone_scene(test_vsc_zones[4])==latch_a && !vsc_a.sector);InterlockedExchange(&pres_open,0);
+        {void *const s=vsc_zone_scene(test_vsc_zones[4]);
+         assert(s && s!=latch_a && vsc_a.sector==test_vsc_sectors[0] && vsc_a.point==test_vsc_ships[2] && vsc_pins_ask==pins2+1 && vsc_lazy==lazy+1);
+         assert(*(void**)((unsigned char*)s+0x40)==test_vsc_zones[4]);
+         vsc_latch_home(311,test_vsc_sectors[4]);vsc_anchors();
+         assert(vsc_a.sector==test_vsc_sectors[0] && vsc_zone_scene(test_vsc_zones[4])==s && vsc_pins_latch==latched+1 && vsc_pins_ask==pins2+1);
+         for(unsigned k=0;k<VSC_ENTRIES;k++) assert(vsc_entries[k].sector!=test_vsc_sectors[0]);}
+        /* View point 1 not in the asked sector (a slot's question in its own scope, for its new sector): no pin. */
+        test_vsc_fresh(latch_a);
+        test_vsc_place(0,0);test_vsc_place(2,0);{void *anchor=test_vsc_zones[0];memcpy(latch_a+0x40,&anchor,8);}
+        vsc_latch_home(320,test_vsc_sectors[0]);
+        test_vsc_place(2,4);assert(vsc_zone_scene(test_vsc_zones[4])==latch_a && !vsc_a.sector && vsc_pins_ask==pins2+1);
+        /* Nobody stays (both ships to sector 4 in one tick, view point 1's question first): no pin, A's anchor moves to view
+         * point 1's new zone at the question, before that body is made; the latch after it moves nothing more. */
+        test_vsc_fresh(latch_a);
+        test_vsc_place(0,0);test_vsc_place(2,0);{void *anchor=test_vsc_zones[0];memcpy(latch_a+0x40,&anchor,8);}
+        vsc_latch_home(330,test_vsc_sectors[0]);vsc_anchors();
+        {const uint64_t moved=vsc_anchor_ask;const unsigned calls=test_vsc_anchor_calls;
+         test_vsc_place(0,4);test_vsc_place(2,4);
+         assert(vsc_zone_scene(test_vsc_zones[4])==latch_a && !vsc_a.sector && vsc_pins_ask==pins2+1);
+         assert(*(void**)(latch_a+0x40)==test_vsc_zones[4] && vsc_anchor_ask==moved+1 && test_vsc_anchor_calls==calls+1 && !test_vsc_anchor_rebase);
+         assert(vsc_zone_scene(test_vsc_zones[4])==latch_a && vsc_anchor_ask==moved+1);      /* there already: nothing */
+         vsc_latch_home(331,test_vsc_sectors[4]);vsc_anchors();
+         assert(test_vsc_anchor_calls==calls+1 && !vsc_a.sector);
+         for(unsigned k=0;k<VSC_ENTRIES;k++) assert(vsc_entries[k].sector!=test_vsc_sectors[4]);}
+        /* 'native' keeps X4's camera call as the place of the pin: the latch pins nothing. */
+        test_vsc_place(2,0);test_vsc_place(0,4);vsc_anchor_latch=0;vsc_latch_home(321,test_vsc_sectors[4]);
+        assert(!vsc_a.sector && vsc_pins_latch==latched+1);vsc_anchor_latch=1;
+        test_vsc_native_answer=NULL;InterlockedExchange(&vsc_active,0);
+    }
+    /* The pure lookup and the FPC's character (vsc_scene_of, vsc_fpc_rescene): the table, pinned A or X4's A; the character
+     * moved into its zone's scene (the wrapper's scene and the character's system), not with an inner body, not without a
+     * scene, nothing when it is there already or the group is not active. */
+    {   static __declspec(align(16)) unsigned char fa[0x80],fpc[0x300],wrapper[0x30],holder[0x28],character[0x190];
+        memset(fa,0,sizeof(fa));test_vsc_fresh(fa);
+        test_vsc_world();test_vsc_views(0,1,2,3);vsc_anchor_latch=1;InterlockedExchange(&vsc_active,1);vsc_armed=1;
+        vsc_latch_home(400,test_vsc_sectors[0]);
+        unsigned char *const sb=vsc_entries[0].scene;assert(vsc_entries[0].sector==test_vsc_sectors[1]);
+        void *const sys_a=(void*)0xa5a50000,*const sys_b=(void*)0xb5b50000;memcpy(fa+0x20,&sys_a,8);memcpy(sb+0x20,&sys_b,8);
+        test_vsc_native_answer=fa;
+        assert(vsc_scene_of(test_vsc_zones[1])==sb && vsc_scene_of(test_vsc_zones[0])==fa && !vsc_scene_of(NULL));
+        test_vsc_native_answer=sb;assert(!vsc_scene_of(test_vsc_zones[4]));test_vsc_native_answer=fa;          /* X4's B: none */
+        vsc_a.sector=test_vsc_sectors[0];assert(vsc_scene_of(test_vsc_zones[0])==fa && !vsc_scene_of(test_vsc_zones[4]));
+        vsc_a.sector=NULL;
+        /* An FPC of ship 1's player (sector 1: scene B), its character made in A. */
+        memset(fpc,0,sizeof(fpc));memset(wrapper,0,sizeof(wrapper));memset(holder,0,sizeof(holder));memset(character,0,sizeof(character));
+        {void *p=test_vsc_ships[1],*w=wrapper,*h=holder,*c=character,*s=fa;
+         memcpy(fpc+0x70,&p,8);fpc[0x81]=1;memcpy(fpc+0x270,&w,8);memcpy(wrapper,&h,8);memcpy(wrapper+8,&s,8);memcpy(holder+8,&c,8);
+         memcpy(character+0x18,&sys_a,8);*(uint32_t*)(character+0x180)=UINT32_MAX;}
+        const LONG64 moved=vsc_fpc_moved,inner=vsc_fpc_inner,none=vsc_fpc_none;
+        vsc_fpc_rescene(fpc);
+        assert(*(void**)(wrapper+8)==sb && *(void**)(character+0x18)==sys_b && vsc_fpc_moved==moved+1);
+        vsc_fpc_rescene(fpc);assert(vsc_fpc_moved==moved+1);                                    /* there already */
+        test_vsc_place(1,0);*(uint32_t*)(character+0x180)=7u;vsc_fpc_rescene(fpc);             /* an inner body: left where it is */
+        assert(*(void**)(wrapper+8)==sb && *(void**)(character+0x18)==sys_b && vsc_fpc_inner==inner+1);
+        *(uint32_t*)(character+0x180)=UINT32_MAX;vsc_fpc_rescene(fpc);
+        assert(*(void**)(wrapper+8)==fa && *(void**)(character+0x18)==sys_a && vsc_fpc_moved==moved+2);
+        test_vsc_place(1,4);test_vsc_native_answer=NULL;vsc_fpc_rescene(fpc);                  /* no scene for sector 4: counted, kept */
+        assert(*(void**)(wrapper+8)==fa && vsc_fpc_none==none+1);
+        test_vsc_place(1,1);fpc[0x81]=0;vsc_fpc_rescene(fpc);assert(*(void**)(wrapper+8)==fa);fpc[0x81]=1;   /* no character yet */
+        InterlockedExchange(&vsc_active,0);vsc_fpc_rescene(fpc);assert(*(void**)(wrapper+8)==fa);InterlockedExchange(&vsc_active,1);
+        vsc_fpc_rescene(NULL);
+        /* The frame stub, run: rsi = the FPC; rbx = its character's scene, A's global when it has none (or no scene). */
+        {
+            unsigned char *code=VirtualAlloc(NULL,0x1000,MEM_COMMIT|MEM_RESERVE,PAGE_EXECUTE_READWRITE);assert(code);
+            unsigned char *const stub=code+0x100,*const back=code+0x200;
+            static const unsigned char entry[]={0x53,0x56,0x48,0x89,0xce,0xe9};                      /* push rbx; push rsi; mov rsi,rcx; jmp stub */
+            static const unsigned char tail[]={0x48,0x89,0xd8,0x5e,0x5b,0xc3};                       /* mov rax,rbx; pop rsi; pop rbx; ret */
+            memcpy(code,entry,sizeof(entry));int32_t rel=(int32_t)(stub-(code+sizeof(entry)+4));memcpy(code+sizeof(entry),&rel,4);
+            memcpy(back,tail,sizeof(tail));
+            const unsigned n=vsc_fpc_frame_stub_bytes(stub,back);assert(n==48u && n<=0x80u);
+            FlushInstructionCache(GetCurrentProcess(),code,0x1000);
+            void *(*run)(void *)=(void *(*)(void *))(void *)code;
+            void *saved_a=NULL;memcpy(&saved_a,X4P(VSC_SCENE_A),8);{void *g=(void*)0x6a6a6a00;memcpy(X4P(VSC_SCENE_A),&g,8);}
+            assert(run(fpc)==fa);
+            {void *s=sb;memcpy(wrapper+8,&s,8);}assert(run(fpc)==sb);
+            {void *s=NULL;memcpy(wrapper+8,&s,8);}assert(run(fpc)==(void*)0x6a6a6a00);
+            {void *w=NULL;memcpy(fpc+0x270,&w,8);}assert(run(fpc)==(void*)0x6a6a6a00);
+            memcpy(X4P(VSC_SCENE_A),&saved_a,8);assert(VirtualFree(code,0,MEM_RELEASE));
+        }
+        char text[512];vsc_status(text,sizeof(text));assert(strstr(text,",pin:") && strstr(text,",fpc:"));
+        test_vsc_native_answer=NULL;InterlockedExchange(&vsc_active,0);vsc_armed=0;
+    }
     vsc_anchor_latch=saved_latch;vsc_anchor_camera=vsc_anchor_home=0;
     vsc_ctor_native=NULL;vsc_anchor_native=NULL;vsc_step_native=NULL;vsc_zone_native=NULL;vsc_highway_native=NULL;rid_allocate_native=NULL;
     memset(vsc_entries,0,sizeof(vsc_entries));memset((void *)vsc_extra,0,sizeof(vsc_extra));vsc_created=vsc_armed=vsc_installed=0;vsc_active=0;rc_failures=0;
     vsc_steps=vsc_moves=vsc_rebases=vsc_assigns=vsc_releases=vsc_early=vsc_blocked_ticks=vsc_follows=vsc_pre=0;vsc_blocked_now=0;vsc_view_forget();
     memset(&vsc_a,0,sizeof(vsc_a));vsc_pins=vsc_unpins=vsc_lazy=vsc_keeps=vsc_anchor_skips=0;
+    vsc_pins_latch=vsc_pins_ask=vsc_anchor_ask=0;vsc_fpc_moved=vsc_fpc_inner=vsc_fpc_none=0;
     memcpy(view_points,saved_points,sizeof(saved_points));memcpy(view_ids,saved_ids,sizeof(saved_ids));view_count=saved_count;rc_view_sector58=saved_home;memcpy(X4P(VSC_SCENE_B),&saved_b,8);
     printf("view scenes table/anchors/slot 943/steps/create/stop tests PASS\n");
 }

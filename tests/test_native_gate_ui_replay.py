@@ -602,7 +602,7 @@ class SessionTests(unittest.TestCase):
                                 'UI_REPLAY_SCRIPT tick=42 op=target_none ok=true result=nil scope=1',
                                 'UI_REPLAY_SCRIPT tick=43 op=target_slot ok=true result=false scope=0',
                                 'UI_REPLAY_SCRIPT tick=50 op=target_slot ok=true result=false scope=0'])
-        self.assertEqual(dict(g.X4LAN_UI_REPLAY_CORE.SCOPED), {'interact_on': True, 'interact_rows': True, 'interact_click': True, 'company_look': True, 'fleet_look': True, 'build_look': True, 'account': True, 'ap_toggle': True, 'seat_take': True, 'hud_weapons': True, 'target_slot': True, 'target_obj': True, 'target_none': True, 'target_home': True, 'dock_home': True, 'suit_home': True, 'suit_to': True, 'dock_named': True, 'guidance_slot': True, 'guidance_end': True, 'guidance_set': True, 'guidance_look': True, 'guidance_pos': True, 'course_look': True, 'inv_read': True, 'inv_drop': True,
+        self.assertEqual(dict(g.X4LAN_UI_REPLAY_CORE.SCOPED), {'obj_dist': True, 'interact_on': True, 'interact_rows': True, 'interact_click': True, 'company_look': True, 'fleet_look': True, 'build_look': True, 'account': True, 'ap_toggle': True, 'seat_take': True, 'hud_weapons': True, 'target_slot': True, 'target_obj': True, 'target_none': True, 'target_home': True, 'dock_home': True, 'suit_home': True, 'suit_to': True, 'dock_named': True, 'guidance_slot': True, 'guidance_end': True, 'guidance_set': True, 'guidance_look': True, 'guidance_pos': True, 'course_look': True, 'inv_read': True, 'inv_drop': True,
                                                                   'foot_where': True, 'transport_list': True, 'transport_to': True, 'transport_named': True, 'inv_research_seen': True, 'inv_research_hqs': True,
                                                                   # the shops' and the control panels' clicks (reps, itemtrader, hack)
                                                                   'trader_pick': True, 'trader_look': True, 'itemtrader_buy': True, 'inv_total': True,
@@ -620,7 +620,7 @@ class SessionTests(unittest.TestCase):
                                                                   # the cover's reading and clicks of this client's own docked menu
                                                                   'cover_ui': True, 'cover_button': True, 'stance_set': True,
                                                                   # the mission sweep's look at this client's own player
-                                                                  'own_look': True, 'mode_look': True})
+                                                                  'own_look': True, 'mode_look': True, 'seta_look': True, 'seta_set': True, 'ap_named': True})
 
     def test_the_autopilot_toggle_runs_where_the_huds_click_runs(self):
         """rk15 (25 Nov): client 2's ap_toggle ran in the probe's canonical frame, where ToggleAutoPilot reads slot 1's
@@ -787,6 +787,28 @@ class SessionTests(unittest.TestCase):
         rows = [line for line in values(g.logs) if 'UI_MODE_SOUND' in line]
         self.assertEqual(rows[0], 'UI_MODE_SOUND tick=3 slot=2 activity=0>1 sound=ui_modes_travel_on played=true')
         self.assertEqual(len(rows), 5)          # client 1 plays none: md/modes.xml plays player 1's; slot 3 one
+
+    def test_a_player_2_tints_its_own_cockpit_for_its_own_modes_only(self):
+        """0.25.1 report (3 Dec): "the orange UI effect doesn't appear for player 2 when they engage travel mode"."""
+        lua, g = client()
+        lua.execute('''
+          tints={}
+          env.PlaySound=function(name) end
+          gate.mode_tint=function(a) tints[#tints+1]=a;return 1 end
+          column='0/0,0/0'
+          gate.ui_replay_frame=function() return 'PUIREP_1:x|'..column end
+          S=new_session({own_slot=2})
+          S.frame(1);column='1/0,0/0';S.frame(2);column='1/0,1/0';S.frame(3);column='0/0,3/0';S.frame(4);column='0/0,4/0';S.frame(5)
+          column='0/0,0/0';S.frame(6)
+          mine=#tints
+          one=new_session({own_slot=1})
+          column='0/0,0/0';one.frame(1);column='1/0,1/0';one.frame(2);column='0/0,0/0';one.frame(3)
+        ''')
+        # player 1's travel is not player 2's; player 2's travel, its scan (the colour changes), SETA (no mode: X4's reset), none
+        self.assertEqual(values(g.tints), [1, 3, 0])
+        self.assertEqual(g.mine, 3)             # client 1 tints nothing itself: md/modes.xml does player 1's
+        rows = [line for line in values(g.logs) if 'UI_MODE_TINT' in line]
+        self.assertEqual(rows[0], 'UI_MODE_TINT tick=3 slot=2 activity=0>1 tint=1 done=true')
 
     def test_the_fleet_is_owned_once_and_its_queue_joins_the_receipt(self):
         lua, g = client()
@@ -1359,7 +1381,7 @@ class PlayerColoursTests(unittest.TestCase):
           ATTR[gone]['position.x']=1 ATTR[off]['position.x']=2
           PROJ={[1]={130,46,true,40,30},[2]={nil,nil,false},[3]={0,0,true,10,10},[4]={0,0,false}}
           ICON={[2]={-4,0,true},[4]={0,0,false}}
-          TS={ipairs=ipairs,type=type,
+          TS={ipairs=ipairs,pairs=pairs,tostring=tostring,type=type,
             config={maxRectangleScreenSize=500,rectangleSizeCorrection=2,
               targetBracketElements={{element='ul',positionid='upperleft',xDir=-1,yDir=1},{element='lr',positionid='lowerright',xDir=1,yDir=-1}}},
             GetUIElementRectangleScreenPosition=function(pos,min,max) local p=PROJ[pos] return p[1],p[2],0.5,p[3],p[4],p[5] end,
@@ -1397,6 +1419,19 @@ class PlayerColoursTests(unittest.TestCase):
         """)
         self.assertEqual(tuple(lua.eval('J1')[i] for i in (1, 2, 3)), (0, 0, 0))     # one motion seen: no change yet
         self.assertEqual(tuple(lua.eval('J2')[i] for i in (1, 2, 3)), (1, 100, 10))  # 20 after 10: a jitter of 10
+        # the target elements by object (a measurement of icons that pop): got, lost, and got back soon after
+        lua.execute("""
+          local list=TS.X4LAN_BOX_PRIVATE.targetElements
+          list[1].componentID=1001 list[2].componentID=1002 list[3].componentID=1003
+          local a={TS.X4LAN_BOXES()} L1={a[7],a[8],a[9]}
+          list[2].connected=false local b={TS.X4LAN_BOXES()} L2={b[7],b[8],b[9]}
+          list[2].connected=true local c={TS.X4LAN_BOXES()} L3={c[7],c[8],c[9]}
+          local d={TS.X4LAN_BOXES()} L4={d[7],d[8],d[9]}
+        """)
+        self.assertEqual(tuple(lua.eval('L1')[i] for i in (1, 2, 3)), (2, 0, 0))   # 1001 and 1002 (1003 is not connected)
+        self.assertEqual(tuple(lua.eval('L2')[i] for i in (1, 2, 3)), (0, 1, 0))   # 1002 lost its element
+        self.assertEqual(tuple(lua.eval('L3')[i] for i in (1, 2, 3)), (1, 0, 1))   # and got it back a call later: a pop
+        self.assertEqual(tuple(lua.eval('L4')[i] for i in (1, 2, 3)), (0, 0, 0))
         # the worldspace (VR) mode: nothing
         lua.execute("TS.X4LAN_BOX_PRIVATE.useWorldSpacePositions=true SETS=0 N2=TS.X4LAN_BOXES()")
         self.assertEqual((lua.eval('N2'), lua.eval('SETS')), (0, 0))

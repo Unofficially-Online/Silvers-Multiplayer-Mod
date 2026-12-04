@@ -129,11 +129,55 @@ def create_view(game, view, junction=_junction):
     for dlc in sorted((game / 'extensions').glob('ego_dlc_*')) if (game / 'extensions').is_dir() else []:
         if dlc.is_dir() and dlc.name not in NOT_IN_VIEWS:
             junction(dlc, extensions / dlc.name)
+    for source in extra_sources(game):
+        if not (source / 'content.xml').is_file():
+            raise SystemExit(f'{EXTRA_ENV}: {source} has no content.xml')
+        junction(source, extensions / source.name)
     return view
 
 
+# Test only (SWI test, 3 Dec 2026): third-party content extensions a test session runs beside the official DLCs, named by
+# their folder under the installation's extensions/ (X4LS_EXTRA_EXTENSIONS=starwarsmod_m1) or by an absolute path to the
+# folder, and the test universe of X4LS_UNIVERSE (universe.py: x4ls --universe tiny|small). Each view links them and each
+# profile enables them by their content.xml id. Every client of a session must name the same ones. Unset: none, as
+# before (third-party mods of the installation are never linked).
+EXTRA_ENV = 'X4LS_EXTRA_EXTENSIONS'
+
+
+def extra_sources(game):
+    """The extra extension folders (absolute paths) for an installation: X4LS_EXTRA_EXTENSIONS's, then the test
+    universe's (X4LS_UNIVERSE), each once."""
+    from . import universe
+    out = []
+    for name in [n.strip() for n in os.environ.get(EXTRA_ENV, '').split(',') if n.strip()] + universe.folders():
+        path = Path(name) if os.path.isabs(name) else Path(game) / 'extensions' / name
+        if path not in out:
+            out.append(path)
+    return out
+
+
+def extra_folders():
+    """The folder names the extra extensions have in a view's extensions/ (extra_sources' last parts)."""
+    from . import universe
+    names = [n.strip() for n in os.environ.get(EXTRA_ENV, '').split(',') if n.strip()] + universe.folders()
+    return list(dict.fromkeys(Path(n).name for n in names))
+
+
+def extension_id(folder):
+    """The id attribute of an extension's content.xml (X4 names an extension by it in a profile's content.xml)."""
+    with open(Path(folder) / 'content.xml', 'rb') as content:
+        head = content.read(_CONTENT_HEAD_BYTES).decode('utf-8', 'replace')
+    tag = re.search(r'<content\b[^>]*>', head)
+    return (_attributes(tag.group(0)).get('id') if tag else None) or Path(folder).name
+
+
 def dlc_ids(view):
-    return sorted(p.name for p in (Path(view) / 'extensions').glob('ego_dlc_*') if p.name not in NOT_IN_VIEWS)
+    """The extension ids a client's profile enables: the official DLCs of its view, then the extra ones (EXTRA_ENV)."""
+    ids = sorted(p.name for p in (Path(view) / 'extensions').glob('ego_dlc_*') if p.name not in NOT_IN_VIEWS)
+    for folder in extra_folders():   # its content.xml id, and its folder name when that differs (SWI: 'SW Interworlds',
+        if (Path(view) / 'extensions' / folder / 'content.xml').is_file():   # starwarsmod_m1): an id X4 does not know is ignored
+            ids += list(dict.fromkeys([extension_id(Path(view) / 'extensions' / folder), folder]))
+    return ids
 
 
 # Official extensions no client runs, whatever the PC has installed (each view leaves them out and each profile turns them
@@ -178,10 +222,8 @@ def installed_dlcs(game):
     return found
 
 
-def save_dlcs(save):
-    """{DLC id: version} of the official DLCs a save was made with: the <patch> rows of its <patches> header before the
-    <history> X4 keeps there (a DLC once used and later disabled is only in the history). None when the file is not an
-    X4 save (gzip or plain XML) or has no <patches> header in its first MB."""
+def save_head(save):
+    """The first MB of an X4 save (gzip or plain XML) as text, or None when the file is no X4 save."""
     save = Path(save)
     try:
         with open(save, 'rb') as raw:
@@ -191,8 +233,16 @@ def save_dlcs(save):
             head = source.read(_SAVE_HEAD_CHARS).decode('utf-8', 'replace')
     except (OSError, EOFError, zlib.error):
         return None
-    start = head.find('<patches')
-    if '<savegame' not in head[:4096] or start < 0:
+    return head if '<savegame' in head[:4096] else None
+
+
+def save_dlcs(save):
+    """{DLC id: version} of the official DLCs a save was made with: the <patch> rows of its <patches> header before the
+    <history> X4 keeps there (a DLC once used and later disabled is only in the history). None when the file is not an
+    X4 save (gzip or plain XML) or has no <patches> header in its first MB."""
+    head = save_head(save)
+    start = head.find('<patches') if head else -1
+    if start < 0:
         return None
     end = min(i for i in (head.find('<history', start), head.find('</patches>', start), len(head)) if i >= 0)
     rows = {}

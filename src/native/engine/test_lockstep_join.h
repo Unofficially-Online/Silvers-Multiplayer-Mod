@@ -5,7 +5,7 @@
  * into a differently loaded synthetic world (other addresses, list orders, tree order, vectors, heap, counter), the
  * refusal diagnostics, the identity mapping, the stand-in proposal rule, and the pins and layouts on the X4 9.00 image.
  * No engine code runs: the tree's insert and erase are a plain binary search tree with the engine's node layout. */
-#define TJ_GOLDEN "8a131bb3434b9055a6d1cc244f1421994e66b69d71094cad6ffb2395e4c48715"   /* version 13 (JOBE .. HWCF; 12: SPLM .. GRAVQ) */
+#define TJ_GOLDEN "9dce781e7f5b06ebcf405ac16b4db1422f77f6b029117dff1aaffb0546fd25ef"   /* version 13 (JOBE .. HWCF; 12: SPLM .. GRAVQ); a BCLK note with the observed bit (3 Dec) */
 static uint64_t tj_bits(double v) {uint64_t b;memcpy(&b,&v,8);return b;}
 static uint32_t tj_f32(float v) {uint32_t b;memcpy(&b,&v,4);return b;}
 /* ---- a synthetic AI director ---- */
@@ -513,7 +513,7 @@ static void test_join_golden(void) {
     defr[0].seller=0x2002ull;defr[0].buyer=0x2005ull;defr[0].partner=0x2002ull;defr[0].amount=500;defr[0].flags=JOIN_DEFR_TRADE;
     defr[1].portable=0x2005ull;defr[1].cls=JOIN_DEFR_RETURN;defr[1].index=1;defr[1].time=0x406a22e402bb0bb2ull;defr[1].word=0x20db55294400ull;defr[1].flags=JOIN_DEFR_UNIT;
     t.defr=defr;t.ndefr=2;
-    static join_bclk_rec bclk[2]={{0x2001ull,0,0xee000001u,17u,0x4069800000000000ull,0x4011800000000000ull},
+    static join_bclk_rec bclk[2]={{0x2001ull,0,0xee000001u,17u|0x80000000u,0x4069800000000000ull,0x4011800000000000ull},   /* an observed note */
                                   {0x2005ull,6100u,0x07000002u,900u,0x4069700000000000ull,0xbff0000000000000ull}};
     t.bclk=bclk;t.nbclk=2;
     static join_hwcf_rec hwcf[3]={{0x2001ull,0,2,0x3f2f68c8u},{0x2001ull,1,2,0x3f800000u},{0x2005ull,0,0,0u}};
@@ -4039,22 +4039,25 @@ static void test_join_bclk(void) {
     /* the session: a running note and a spent one (a play without a control), where the clock's own insert puts them */
     bclk_entry_t *run=bclk_entry(0x2001u,bclk_motion_key(0x00007f07ee000001ull),1),*spent=bclk_entry(0x2005u,0x07000002u,1);
     run->start=204.0;run->whole=4.375;spent->start=203.5;spent->whole=-1.0;spent->over_tick=6100u;
+    run->observed=1;run->seen=1.5;   /* a note the clock took from X4's answers (native_gate_body_clock_observe) */
     const uint32_t rs=(uint32_t)(run-bclk_entries),ss=(uint32_t)(spent-bclk_entries),lo=rs<ss?rs:ss,hi=rs<ss?ss:rs;
     const uint32_t other=(hi+1u)&(BCLK_ENTRIES-1u);
-    bclk_entries[other]=(bclk_entry_t){0x2006u,0,0x07000003u,0u,1.0,2.0};   /* not used: left out */
+    bclk_entries[other]=(bclk_entry_t){0x2006u,0,0x07000003u,0u,1.0,2.0,0u,0.0};   /* not used: left out */
     join_tables t;memset(&t,0,sizeof(t));t.version=JOIN_PACKAGE_VERSION;
     join_capture_bclk(&t);
-    assert(rs!=ss && t.nbclk==2 && t.bclk[0].slot==lo && t.bclk[1].slot==hi);
-    {const join_bclk_rec *r=t.bclk[0].slot==rs?&t.bclk[0]:&t.bclk[1],*q=r==&t.bclk[0]?&t.bclk[1]:&t.bclk[0];
+    assert(rs!=ss && t.nbclk==2 && (t.bclk[0].slot&~JOIN_BCLK_OBSERVED)==lo && (t.bclk[1].slot&~JOIN_BCLK_OBSERVED)==hi);
+    {const join_bclk_rec *r=(t.bclk[0].slot&~JOIN_BCLK_OBSERVED)==rs?&t.bclk[0]:&t.bclk[1],*q=r==&t.bclk[0]?&t.bclk[1]:&t.bclk[0];
+     assert(r->slot==(rs|JOIN_BCLK_OBSERVED) && q->slot==ss);
      assert(r->id==0x2001u && !r->over_tick && r->motion==0x07000001u && join_double(r->start)==204.0 && join_double(r->whole)==4.375);
      assert(q->id==0x2005u && q->over_tick==6100u && q->motion==0x07000002u && join_double(q->whole)==-1.0);}
     /* the joiner: one note of its own, in a slot of its own */
     const uint32_t mine=(hi+2u)&(BCLK_ENTRIES-1u);
-    memset(bclk_entries,0,sizeof(bclk_entries));bclk_entries[mine]=(bclk_entry_t){0x2001u,0,0x07000001u,1u,210.0,6.0};
+    memset(bclk_entries,0,sizeof(bclk_entries));bclk_entries[mine]=(bclk_entry_t){0x2001u,0,0x07000001u,1u,210.0,6.0,0u,0.0};
     join_bclk_on=0;join_admit_bclk(&t);assert(bclk_entries[mine].used && !bclk_entries[rs].used && !join_bclk_written);
     join_bclk_on=1;join_admit_bclk(&t);
     assert(join_bclk_written==2 && join_bclk_own==1 && !bclk_entries[mine].used && bclk_entries[rs].used && bclk_entries[rs].id==0x2001u &&
            bclk_entries[rs].start==204.0 && bclk_entries[rs].whole==4.375 && bclk_entries[ss].over_tick==6100u && bclk_entries[ss].motion==0x07000002u);
+    assert(bclk_entries[rs].observed && isinf(bclk_entries[rs].seen) && !bclk_entries[ss].observed);   /* observed, never refined on the joiner */
     {char status[8192];assert(join_status(status,sizeof(status)) && strstr(status," bclk=1:2:1 "));}
     /* the joiner's person asks inside its Move: the session's note answers */
     {double (*now)(void)=bclk_now_override;LONG on=bclk_clock_on;DWORD thread=ui_thread;

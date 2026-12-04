@@ -6,6 +6,7 @@ import math
 from pathlib import Path
 import re
 import struct
+from x4_rva_map import RVA   # a 9.00 RVA at the running build's place (X4LAN_NATIVE_IMAGE)
 
 PARTS = [set(s.split()) for s in (
     'event part selected errors stage thread ui boot tick enter leave parent depth children unobserved_children id name version slot program_hash type action chance rng_before rng_after pc_before pc_after flags_before flags_after',
@@ -164,8 +165,8 @@ def evidence(text, expected, errors, label='action'):
             fail(phase['tag'] != 0x66 or phase['frame'] != phase['exec']+0x38 or phase['current'] != phase['exec'] or
                  not all(phase[k] for k in ('node', 'exec', 'context', 'lifetime', 'entity', 'runtime', 'script', 'program', 'begin', 'table')), f'event {ordinal}: invalid identity')
             fail(phase['end'] <= phase['begin'] or (phase['end']-phase['begin'])%8 or not e['slot'] < (phase['end']-phase['begin'])//8 <= 4096, f'event {ordinal}: invalid vector bound')
-            base = phase['vtable']-e['type']
-            fail(base != phase['target']-e['action'] or base < 0x10000 or base%0x10000 or base+IMAGE_SIZE > 0xffffffffffffffff,
+            base = phase['vtable']-RVA(e['type'])
+            fail(base != phase['target']-RVA(e['action']) or base < 0x10000 or base%0x10000 or base+IMAGE_SIZE > 0xffffffffffffffff,
                  f'event {ordinal}: inconsistent module RVAs')
             fail(any(phase[k] < 0x10000 for k in ('node','exec','frame','current','context','entity','script','program','begin','end','vtable','target','table')),
                  f'event {ordinal}: invalid native pointer range')

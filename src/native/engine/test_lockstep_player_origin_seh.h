@@ -12,8 +12,8 @@ static void origin_test_register_unwind(void) {
     const unsigned char post[]={1,0,6,0,0,0x64,9,0,0,0x34,8,0,0,0x52,0,0x70};
     const unsigned char delivery[]={1,0,1,0,0,0x42,0,0}; /* SUB RSP,28 */
     memcpy(X4P(0x5000300),post,sizeof(post));memcpy(X4P(0x5000320),delivery,sizeof(delivery));
-    origin_test_unwind[0]=(RUNTIME_FUNCTION){0x1abb07,0x1abb26,0x5000300};
-    origin_test_unwind[1]=(RUNTIME_FUNCTION){0x99c5ad,0x99c5b5,0x5000320};
+    origin_test_unwind[0]=(RUNTIME_FUNCTION){(DWORD)x4_rva(0x1abb07),(DWORD)x4_rva(0x1abb26),(DWORD)x4_rva(0x5000300)};   /* image RVAs: the running build's */
+    origin_test_unwind[1]=(RUNTIME_FUNCTION){(DWORD)x4_rva(0x99c5ad),(DWORD)x4_rva(0x99c5b5),(DWORD)x4_rva(0x5000320)};
     assert(RtlAddFunctionTable(origin_test_unwind,2,(DWORD64)(uintptr_t)image));
     DWORD64 base=0;assert(RtlLookupFunctionEntry((DWORD64)(uintptr_t)(X4P(0x1abb0c)),&base,NULL)==&origin_test_unwind[0]);
     assert(base==(DWORD64)(uintptr_t)image);

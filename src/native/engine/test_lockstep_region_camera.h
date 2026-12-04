@@ -190,8 +190,7 @@ static void test_rc_pages(void) {
     if(!rc_page) rc_page=rc_alloc_near(RC_PAGE_SIZE,PAGE_READWRITE);
     if(!rc_stubs) rc_stubs=rc_alloc_near(RC_STUB_SIZE,PAGE_EXECUTE_READ);
     assert(rc_page && rc_stubs);
-    memset(rc_page,0,RC_PAGE_SIZE);void *manager=rc_page+RC_MANAGER,*shadow=rc_page+RC_SHADOW,*manager2=rc_page+RC_MANAGER2;
-    memcpy(rc_page,&manager,8);memcpy(rc_page+8,&shadow,8);memcpy(rc_page+16,&manager2,8);assert(rc_write_stubs() && rc_stubs_owned());
+    memset(rc_page,0,RC_PAGE_SIZE);rc_page_slots();assert(rc_page_slots_ok() && rc_write_stubs() && rc_stubs_owned());
 }
 static void test_region_camera(void) {
     uint64_t saved_issued=stats.issued;DWORD saved_ui=ui_thread;uint32_t saved_active=stats.active;int saved_boot=boot_mode,saved_phase=boot_phase;
@@ -255,6 +254,15 @@ static void test_region_camera(void) {
     assert(rc_owned());
     *rc_manager_camera()=rc_page+0x10;assert(!rc_owned());*rc_manager_camera()=NULL;assert(rc_owned());
     void *wrong=rc_page;memcpy(rc_page+8,&wrong,8);assert(!rc_owned());void *shadow=rc_page+RC_SHADOW;memcpy(rc_page+8,&shadow,8);
+    /* The settings stand-in: its slot and the session's effect distance (a player's own value never reaches the cull). */
+    memcpy(rc_page+24,&wrong,8);assert(!rc_owned());rc_page_slots();assert(rc_owned());
+    {
+        const float own=0.3f;memcpy(rc_page+RC_SETTINGS_SHADOW+0x24,&own,4);assert(!rc_owned());rc_page_slots();assert(rc_owned());
+        unsigned site=RC_SITES;for(unsigned i=0;i<RC_SITES;i++) if(rc_sites[i].slot==RC_SLOT_SETTINGS) site=i;
+        assert(site<RC_SITES && rc_sites[site].group==RC_EFFECTS && !rc_sites[site].object && rc_site_target(site)==RC_SETTINGS);
+        int32_t d;memcpy(&d,X4P(rc_sites[site].rva)+3,4);const unsigned char *settings=*(unsigned char *const *)(X4P(rc_sites[site].rva)+7+d);
+        float distance=0;memcpy(&distance,settings+0x24,4);assert(settings==rc_page+RC_SETTINGS_SHADOW && distance==RC_EFFECT_DISTANCE);
+    }
     X4P(rc_sites[5].rva+1)[0]^=0x40;assert(rc_site_state(5)<0 && !rc_owned());
     assert(!rc_remove_patches() && rc_site_done[5] && !rc_site_done[0] && !rc_call_done[0]);
     X4P(rc_sites[5].rva+1)[0]^=0x40;
@@ -308,7 +316,7 @@ static void test_region_camera(void) {
         X4P(rc_calls[i].rva+2)[0]^=1;assert(!rc_arm(rc_calls[i].group) && !strcmp(rc_stage,"site"));X4P(rc_calls[i].rva+2)[0]^=1;
     }
     for(unsigned i=0;i<RC_JUMPS;i++) {
-        rc_armed_groups=rc_jumps[i].group==RC_TRAFFIC_PASS?1u<<RC_TRAFFIC_ROWS:0;X4P(rc_jumps[i].rva+3)[0]^=1;assert(!rc_arm(rc_jumps[i].group) && !strcmp(rc_stage,"site"));X4P(rc_jumps[i].rva+3)[0]^=1;
+        rc_armed_groups=rc_jumps[i].group==RC_TRAFFIC_PASS?1u<<RC_TRAFFIC_ROWS:rc_jumps[i].group==RC_VIEW_SCENES?1u<<RC_SCENES:0;X4P(rc_jumps[i].rva+3)[0]^=1;assert(!rc_arm(rc_jumps[i].group) && !strcmp(rc_stage,"site"));X4P(rc_jumps[i].rva+3)[0]^=1;
     }
     rc_armed_groups=0;
     /* Frames: values first, then the lazy install of every armed group (fields and traffic here). */
@@ -1624,6 +1632,12 @@ static void test_region_camera_native_image(const char *path) {
     assert(!memcmp(X4P(0x9fcbd1),"\x48\x8b\x89\xb0\x00\x00\x00",7) && X4P(0xd723e8)[0]==0xe8 && X4REL(0xd723ed,*(int32_t*)(X4P(0xd723e9)))==0x9fcb90 &&
            !memcmp(X4P(0xd7241f),X4EXPECT(0xd7241f,"\xff\x05\x03\xd9\xd6\x05\xff\x05\x01\xd9\xd6\x05",12),12) &&
            X4REL(0xd72425u,*(int32_t*)(X4P(0xd72421)))==RC_EFFECT_ATTEMPTS && X4REL(0xd7242bu,*(int32_t*)(X4P(0xd72427)))==RC_EFFECT_CULLS);
+    /* The effect's visible distance (header, Effect distance): 0xd715e0 loads the settings (mov rax, [0x6cf1910]), 0xd715fe
+     * reads the effect distance (movss xmm7, [rax+0x24]) and scales it (* 4900, + 100) or a named effect's own; X4's loader
+     * gives a profile without the setting 0.5 (mov dword [rax+0x24], 0x3f000000 at 0x121efbd). */
+    assert(!memcmp(X4P(0xd715e0),"\x48\x8b\x05",3) && X4REL(0xd715e7u,*(int32_t*)(X4P(0xd715e3)))==RC_SETTINGS &&
+           !memcmp(X4P(0xd715fe),"\xf3\x0f\x10\x78\x24",5) && !memcmp(X4P(0x121efbd),"\xc7\x40\x24\x00\x00\x00\x3f",7) &&
+           X4REL(0x121efbdu,*(int32_t*)(X4P(0x121efb9)))==RC_SETTINGS && RC_EFFECT_DISTANCE==0.5f);
     /* 0x979ef0's bank layout and GetOffset's anchor, +0x778, mode table and local PosRot. */
     assert(!memcmp(X4P(0x979f20),"\x48\x69\xd8\xb0\x02\x00\x00",7) && !memcmp(X4P(0x979f2a),"\x4c\x8d\x4b\x40",4) &&
            !memcmp(X4P(0x979f2e),"\x49\x83\xb9\x80\x02\x00\x00\x08",8) && !memcmp(X4P(0x979f4c),"\x49\x8b\x89\x90\x02\x00\x00",7) &&

@@ -46,7 +46,7 @@ BASE = 'base'
 # Stock extensions in load order (alphabetical: none of them edits another's start).
 STOCK_EXTENSIONS = ('ego_dlc_boron', 'ego_dlc_mini_01', 'ego_dlc_mini_02', 'ego_dlc_pirate', 'ego_dlc_split',
                     'ego_dlc_terran', 'ego_dlc_timelines')
-MAIN_GALAXY = 'xu_ep2_universe_macro'
+MAIN_GALAXY = os.environ.get('X4LS_MAIN_GALAXY') or 'xu_ep2_universe_macro'   # test only: a total conversion's galaxy (SWI: swi_galaxy_macro)
 CLASSES = ('a', 'b', 'c', '-')
 # Tags of starts that are not a game in the shared universe (gamestart tags="...").
 REFUSED_TAGS = {'tutorial': 'tutorial', 'nosave': 'no saving (tutorial/hub/designer)', 'timelineshub': 'Timelines hub',
@@ -160,11 +160,18 @@ def _steps(sel):
 def select(root, sel):
     """Nodes of a (stock subset) diff selector: element steps with [@a='v'], [n] and comment()[. = 'text'],
     a final @attribute. Returns (nodes, attribute or None)."""
-    steps = _steps(sel)
-    name, preds = steps[0]
-    if name != root.tag or preds:
-        return [], None
-    nodes, attribute = [root], None
+    if sel.startswith('//'):   # '//name...': every element of that name (a total conversion's whole-file replace: //gamestarts)
+        steps = _steps(sel[1:])
+        name, preds = steps[0]
+        if preds or name.startswith('@') or name == 'comment()':
+            raise CatalogError(f'diff selector {sel!r} is not supported')
+        nodes, attribute = [n for n in root.iter(name)], None
+    else:
+        steps = _steps(sel)
+        name, preds = steps[0]
+        if name != root.tag or preds:
+            return [], None
+        nodes, attribute = [root], None
     for index, (name, preds) in enumerate(steps[1:], 1):
         if name.startswith('@'):
             if index != len(steps) - 1 or preds:
@@ -228,6 +235,14 @@ def apply_diff(root, diff, source='diff'):
             continue
         if op.tag == 'remove':
             parents[node].remove(node)
+        elif op.tag == 'replace' and node is root:   # the whole file (//gamestarts): the root keeps its identity
+            new = [c for c in children if isinstance(c.tag, str)]
+            if len(new) != 1 or new[0].tag != root.tag:
+                raise CatalogError(f'{source}: replace {sel!r} of the root needs one <{root.tag}>')
+            root.clear()
+            root.attrib.update(new[0].attrib)
+            root.text = new[0].text
+            root.extend(list(new[0]))
         elif op.tag == 'replace':
             parent = parents[node]
             at = list(parent).index(node)

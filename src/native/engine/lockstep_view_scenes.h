@@ -81,6 +81,33 @@
  * observe battle on present_rng 'effect' at 2,086 (the target views at 2,045). With 'latch' X4's camera call for A is skipped
  * (anchor_camera=) and the latch anchors A at view point 1's zone, as it anchors the table's scenes at theirs: the same zone
  * at the same tick on every client, whatever each client's camera shows.
+ *
+ * The pin under 'latch' (3 Dec, live: player 2 fell through a station's floor and flew through its hull). With X4's camera
+ * call skipped, the pin was left to vsc_anchors, which runs after vsc_latch_home: by then the sector view point 1 had left
+ * was already the table's (a new sector of view point 2), "tabled" held and A was never pinned. The table gave that sector
+ * a fresh scene while every body made there before (the station, the ships around) stayed in A, which went with view
+ * point 1 to a sector of another cluster without a rebase: in the sector's own scene the station had no floor and no hull
+ * (host log of a 0.25.1 session: player 1 to Getsu Fune at 13580, assigns 1->2, pins 0; player 2 stepped onto the dock at
+ * 15173 and fell 1,900 m). Now the pin is decided where it is deterministic, before the table is built:
+ *  - at the latch (vsc_latch_home, first): view point 1's sector is not A's anchor sector any more and another latched
+ *    view point is still in that sector, which the table does not hold: A is pinned to it (pin:<latch>/..);
+ *  - at slot 943's question for view point 1's new sector (its ship's bodies at the re-parent, a frame before the latch;
+ *    the simulation's question, never a presentation scope's): the same rule, then that sector gets a table scene at once
+ *    (lazy=), as X4's camera call and the lazy answer did in 'native' (pin:../<ask>/..). When nobody stays, A's anchor
+ *    moves to view point 1's new zone at that question (pin:../../<moved>), so the ships re-bodied in that re-parent are
+ *    made in the new frame, as X4's camera call made them in 'native' (a move into another cluster is not rebased).
+ *
+ * The walking player's frame (3 Dec). X4's FirstPersonController makes its character (JPH::CharacterVirtual, through
+ * 0xc3080, kept at FPC+0x270) once, in the scene slot 943 answers for the player's zone (0xd7cf00; the scene at wrapper+8,
+ * its PhysicsSystem scene+0x20 at character+0x18), but moves it in the frame of scene A's anchor: the walking update
+ * (0xd7fd81) and the placement (0xd82c72) read g_PhysicsSceneA and take the room's transform relative to A+0x40. For X4's
+ * one player A is always its zone's scene; for a player whose sector has a table scene (or view point 1 while A is pinned)
+ * the character stood in one scene at the coordinates of another's anchor. Both reads go through a stub (rc_jumps, this
+ * group: vsc_fpc_frame_stub_bytes) that takes the character's own scene, A when there is none. And before each walking
+ * update the character is moved into the scene its owner's zone answers now (vsc_fpc_rescene: the wrapper's scene and the
+ * character's system; X4 sets the character's position from the FPC's pose in every update, 0xc4820), since an FPC
+ * outlives the scene it was made in (a slot keeps its FPC from walk to walk, across sectors). Status fpc:<moved>/<inner
+ * body, not moved>/<no scene>.
  * Not here: a sector that has A because view point 1 was alone in it, which another view point
  * then enters and view point 1 leaves in the same tick. Traffic and highway parameters still
  * answer for two sectors (uncovered= in the status). */
@@ -116,6 +143,8 @@ static vsc_entry_t vsc_a;
 static uint64_t vsc_pins,vsc_unpins,vsc_lazy,vsc_keeps,vsc_anchor_skips;
 static int vsc_anchor_latch=1;   /* native_gate_view_scenes_anchor: 1 'latch' (A on the latch), 0 'native' (X4's camera call) */
 static uint64_t vsc_anchor_camera,vsc_anchor_home;
+static uint64_t vsc_pins_latch,vsc_pins_ask,vsc_anchor_ask;   /* 'latch': A pinned at the latch, at slot 943's question; A moved at it (head) */
+static volatile LONG64 vsc_fpc_moved,vsc_fpc_inner,vsc_fpc_none;   /* vsc_fpc_rescene (head) */
 /* Which entry served each view point's sector at the last latch (-1 none), and whose view point that was. */
 static int vsc_view_entry[VIEW_MAX];
 static uint64_t vsc_view_id[VIEW_MAX];
@@ -154,11 +183,15 @@ static int vsc_free(const vsc_entry_t *e,uint64_t tick) {
     return vsc_empty(e->scene)?2:0;
 }
 /* The table for this frame, from the latched view points; home is view point 1's sector (A's). */
+static int vsc_a_pin_from(void *scene,void *next);
 static void vsc_latch_home(uint64_t tick,void *const home) {
     void *points[VIEW_MAX],*sectors[VIEW_MAX],*own[VIEW_MAX];
     memset(points,0,sizeof(points));memset(sectors,0,sizeof(sectors));memset(own,0,sizeof(own));
     for(unsigned k=0;k<VSC_ENTRIES;k++) vsc_entries[k].point=NULL;
     vsc_a.point=NULL;
+    /* 'latch': view point 1 is no longer in A's anchor sector and another view point stays there: A is pinned to that
+     * sector before the table is built, as X4's camera call would have been met in 'native' (head). */
+    if(vsc_anchor_latch && vsc_a.scene && !vsc_a.sector && home && vsc_a_pin_from(vsc_a.scene,home)) ++vsc_pins_latch;
     /* View point 1's sector is X4's own A's, unless the table holds that sector (it had a scene before view point 1
      * came) or A is pinned to another sector (then view point 1's needs a table scene like any other). */
     int home_native=home!=NULL;
@@ -227,11 +260,11 @@ static void vsc_anchor(vsc_entry_t *e) {
     if(!InterlockedDecrement(count)) rc_fail("scene_anchor_ref");
     ++vsc_moves;vsc_rebases+=rebase;
 }
-/* A is about to go to the zone `zone` (another sector than its anchor's): when another latched view point is still in
+/* A is about to go to the sector `next` (another sector than its anchor's): when another latched view point is still in
  * the anchor's sector, whose bodies are in A (the table does not hold that sector), A is pinned to it instead (1). */
-static int vsc_a_pin(void *scene,void *zone) {
+static int vsc_a_pin_from(void *scene,void *next) {
     unsigned char *const now=*(unsigned char *volatile *)((unsigned char*)scene+0x40);
-    void *const was=now?rc_ancestor(now,0x58):NULL,*const next=zone?rc_ancestor(zone,0x58):NULL;
+    void *const was=now?rc_ancestor(now,0x58):NULL;
     int tabled=0;
     for(unsigned k=0;was && k<VSC_ENTRIES;k++) tabled|=vsc_entries[k].sector==was;
     for(unsigned i=1;was && next && was!=next && !tabled && i<view_count && i<VIEW_MAX;i++) {
@@ -241,6 +274,7 @@ static int vsc_a_pin(void *scene,void *zone) {
     }
     return 0;
 }
+static int vsc_a_pin(void *scene,void *zone) {return vsc_a_pin_from(scene,zone?rc_ancestor(zone,0x58):NULL);}
 /* The anchors of every held scene, pinned A's too; with 'latch' A at view point 1's zone while it is not pinned (and
  * pinned instead, by X4's camera call's rule, when view point 1 leaves a sector another view point stays in). */
 static void vsc_anchors(void) {
@@ -307,6 +341,25 @@ static void *vsc_lazy_scene(void *sector) {
     }
     return NULL;
 }
+/* 'latch', A not pinned, X4 answers A for `sector`: when that is view point 1's sector now and A's anchor is still in the
+ * sector it came from, where another view point stays, A is pinned there (the question of view point 1's ship at its
+ * re-parent, before the latch; head). Not in a client's own presentation scope. */
+static int vsc_a_pin_ask(void *sector) {
+    if(!vsc_anchor_latch || vsc_a.sector || !vsc_a.scene || !sector || InterlockedCompareExchange(&pres_open,0,0) || !view_count ||
+       !vsc_read_ok(view_points[0],view_ids[0]) || rc_ancestor(view_points[0],0x58)!=sector) return 0;
+    if(vsc_a_pin_from(vsc_a.scene,sector)) {++vsc_pins_ask;return 1;}
+    /* Nobody stays where A is anchored: A goes to view point 1's new zone now, before the body this question is for is
+     * made, as X4's camera call did inside the same re-parent in 'native'. Waiting for the latch made that body (view
+     * point 1's ship, and any other ship arriving with it in the same tick) in the old anchor's frame, which the latch's
+     * move into another cluster does not rebase (gates agent, 3 Dec: two ships teleported into one sector at the same
+     * tick, no jump gate trigger for either). */
+    unsigned char *const now=*(unsigned char *volatile *)((unsigned char*)vsc_a.scene+0x40);
+    if(now && rc_ancestor(now,0x58)!=sector) {
+        vsc_entry_t home;memset(&home,0,sizeof(home));home.scene=vsc_a.scene;home.point=view_points[0];
+        const uint64_t moves=vsc_moves;vsc_anchor(&home);vsc_anchor_ask+=vsc_moves-moves;
+    }
+    return 0;
+}
 /* Slot 943: the table, pinned A, then the native answer; a native B the table does not hold is no scene, and a
  * native A while A is pinned to another sector is a table scene made now, or none. */
 static void *vsc_answer(void *zone,vsc_zone_fn native) {
@@ -317,8 +370,56 @@ static void *vsc_answer(void *zone,vsc_zone_fn native) {
     if(sector && pinned==sector) return vsc_a.scene;
     void *scene=native(zone);
     if(scene==vsc_entries[0].scene) return NULL;
+    if(scene && !pinned && scene==vsc_a.scene && vsc_a_pin_ask(sector)) return vsc_lazy_scene(sector);
     if(scene && pinned && scene==vsc_a.scene) return sector?vsc_lazy_scene(sector):NULL;
     return scene;
+}
+/* The scene slot 943 answers for a zone, without changing the table (no pin, no lazy scene): the table, pinned A, X4's
+ * own A or nothing (vsc_fpc_rescene). */
+static void *vsc_scene_of(void *zone) {
+    void *const sector=zone?rc_ancestor(zone,0x58):NULL;
+    if(!sector) return NULL;
+    for(unsigned k=0;k<VSC_ENTRIES;k++) if(vsc_entries[k].sector==sector) return vsc_entries[k].scene;
+    if(vsc_a.sector) return vsc_a.sector==sector?vsc_a.scene:NULL;
+    void *const scene=(vsc_zone_native?vsc_zone_native:(vsc_zone_fn)(void *)(X4P(VSC_ZONE)))(zone);
+    return scene && scene==vsc_a.scene?scene:NULL;
+}
+/* Before a walking update (lockstep_pilot_foot_slots.h, X4's own FPC and each walking slot's in its scope): the FPC's
+ * character into the scene its player's zone answers now, when it was made in another (head). The character is
+ * X4's JPH::CharacterVirtual behind the wrapper at FPC+0x270 ([wrapper]+8; 0xc3080, 0x13fbbc0): its PhysicsSystem at +0x18
+ * (the scene's, scene+0x20), its inner body ID at +0x180 (-1: none; X4's settings give it no inner body shape, else
+ * it stays where it is: counted). Its position comes from the FPC's pose in the update itself (0xc4820). */
+#define VSC_FPC_OWNER 0x70u
+#define VSC_FPC_MADE 0x81u
+#define VSC_FPC_CHARACTER 0x270u
+#define VSC_CV_SYSTEM 0x18u
+#define VSC_CV_INNER 0x180u
+#define VSC_SCENE_SYSTEM 0x20u
+static void vsc_fpc_rescene(unsigned char *fpc) {
+    unsigned char made=0,*owner=NULL,*wrapper=NULL,*holder=NULL,*character=NULL,*now=NULL,*system=NULL;uint32_t inner=0;
+    if(!fpc || !vsc_armed || !InterlockedCompareExchange(&vsc_active,0,0) || !read_local(fpc+VSC_FPC_MADE,&made,1) || !made ||
+       !read_local(fpc+VSC_FPC_CHARACTER,&wrapper,8) || !wrapper || !read_local(fpc+VSC_FPC_OWNER,&owner,8) || !owner) return;
+    unsigned char *const zone=rc_ancestor(owner,0x6d),*const scene=vsc_scene_of(zone);
+    if(!read_local(wrapper+8,&now,8) || now==scene) return;
+    if(!scene || !read_local(scene+VSC_SCENE_SYSTEM,&system,8) || !system || !read_local(wrapper,&holder,8) || !holder ||
+       !read_local(holder+8,&character,8) || !character) {InterlockedIncrement64(&vsc_fpc_none);return;}
+    if(!read_local(character+VSC_CV_INNER,&inner,4) || inner!=UINT32_MAX) {InterlockedIncrement64(&vsc_fpc_inner);return;}
+    memcpy(character+VSC_CV_SYSTEM,&system,8);memcpy(wrapper+8,&scene,8);
+    InterlockedIncrement64(&vsc_fpc_moved);
+}
+/* The walking update's and the placement's read of g_PhysicsSceneA (mov rbx,[rip -> 0x38f0748], rsi = the FPC in both
+ * functions): the scene of the FPC's character instead, A when it has none (head). No call, no stack: resumes at the
+ * instruction after the read (test rbx,rbx). */
+static unsigned vsc_fpc_frame_stub_bytes(unsigned char *p,const void *resume) {
+    static const unsigned char head[]={0x48,0x8b,0x9e,0x70,0x02,0x00,0x00,   /* mov rbx,[rsi+0x270]  the character's wrapper */
+                                       0x48,0x85,0xdb,0x74,0x09,             /* test rbx,rbx; jz A */
+                                       0x48,0x8b,0x5b,0x08,                  /* mov rbx,[rbx+8]      its scene */
+                                       0x48,0x85,0xdb,0x75,0x0d,             /* test rbx,rbx; jnz back */
+                                       0x48,0xbb};                           /* A: mov rbx,&g_PhysicsSceneA */
+    static const unsigned char load[]={0x48,0x8b,0x1b,0xff,0x25,0,0,0,0};   /* mov rbx,[rbx]; back: jmp [rip] */
+    void *const a=X4P(VSC_SCENE_A);unsigned n=0;
+    memcpy(p+n,head,sizeof(head));n+=sizeof(head);memcpy(p+n,&a,8);n+=8;memcpy(p+n,load,sizeof(load));n+=sizeof(load);
+    memcpy(p+n,&resume,8);n+=8;return n;
 }
 static void *vsc_zone_scene(void *zone) {return vsc_answer(zone,vsc_zone_native?vsc_zone_native:(vsc_zone_fn)(void *)(X4P(VSC_ZONE)));}
 static void *vsc_highway_scene(void *zone) {return vsc_answer(zone,vsc_highway_native?vsc_highway_native:(vsc_zone_fn)(void *)(X4P(VSC_HIGHWAY)));}
@@ -358,11 +459,12 @@ static void vsc_status(char *out,size_t capacity) {
         void *zone=NULL;anchors[k]=0;
         if(vsc_entries[k].scene && read_local((unsigned char*)vsc_entries[k].scene+0x40,&zone,8) && zone) read_local((unsigned char*)zone+8,&anchors[k],8);
     }
-    snprintf(out,capacity,"%d,slots:%u/%u/%u,anchors:%llx/%llx/%llx,steps:%llu,moves:%llu,rebases:%llu,assigns:%llu,releases:%llu,early:%llu,blocked:%llu/%u,follows:%llu,pre:%llu,a:%u/%llu/%llu/%llu/%llu/%llu,anchor:%s/%llu/%llu",(int)vsc_active,
+    snprintf(out,capacity,"%d,slots:%u/%u/%u,anchors:%llx/%llx/%llx,steps:%llu,moves:%llu,rebases:%llu,assigns:%llu,releases:%llu,early:%llu,blocked:%llu/%u,follows:%llu,pre:%llu,a:%u/%llu/%llu/%llu/%llu/%llu,anchor:%s/%llu/%llu,pin:%llu/%llu/%llu,fpc:%lld/%lld/%lld",(int)vsc_active,
         vsc_entries[0].sector?vsc_entries[0].view+1u:0u,vsc_entries[1].sector?vsc_entries[1].view+1u:0u,vsc_entries[2].sector?vsc_entries[2].view+1u:0u,
         (unsigned long long)anchors[0],(unsigned long long)anchors[1],(unsigned long long)anchors[2],(unsigned long long)vsc_steps,(unsigned long long)vsc_moves,
         (unsigned long long)vsc_rebases,(unsigned long long)vsc_assigns,(unsigned long long)vsc_releases,(unsigned long long)vsc_early,(unsigned long long)vsc_blocked_ticks,vsc_blocked_now,
         (unsigned long long)vsc_follows,(unsigned long long)vsc_pre,vsc_a.sector?vsc_a.view+1u:0u,(unsigned long long)vsc_pins,(unsigned long long)vsc_unpins,
         (unsigned long long)vsc_lazy,(unsigned long long)vsc_keeps,(unsigned long long)vsc_anchor_skips,vsc_anchor_latch?"latch":"native",
-        (unsigned long long)vsc_anchor_camera,(unsigned long long)vsc_anchor_home);
+        (unsigned long long)vsc_anchor_camera,(unsigned long long)vsc_anchor_home,(unsigned long long)vsc_pins_latch,(unsigned long long)vsc_pins_ask,(unsigned long long)vsc_anchor_ask,
+        (long long)vsc_fpc_moved,(long long)vsc_fpc_inner,(long long)vsc_fpc_none);
 }

@@ -200,6 +200,39 @@ class SteamHost(Case):
                          [kit.sessions / netkit.host_session_key(kit, 2, 'coop', netkit.HOST_SESSION_START) / 'overlay'])
         self.assertEqual(self.restarts(self.helper_logs, logs), 1)
 
+    def test_the_game_just_played_is_on_the_page_when_it_is_back(self):
+        """3 Dec: after a game in the multiplayer profile the Steam page still listed the saved games of the helper's
+        start, without the game just played; its Continue then went to an older game of the same name. The helper reads
+        the list again when the game ends (and at every BROWSE)."""
+        from test_launcher_savedgames import write_save
+        kit = netkit.Kit(fakes.release_kit(self.root / 'kit'))
+        fakes.host_session(kit.root, 2)
+        runs = self.root / 'saved-runs'
+        write_save(runs, '20261201-190132-lobby1', 'periodic', 'c1-t36000', 36000, mode='factions', collected='2026-12-01 19:33:25',
+                   game={'id': 'cf1bfe4569293e33', 'name': 'X4 game', 'played_ticks': 36000, 'tick_hz': 30})
+        with mock.patch.object(steamplay.HelperBackend, 'saved_games_folder', lambda backend: runs):
+            helper = self.helper(kit)
+            listed = lambda: [row['game'] for row in helper.flow.state.view()[3].get('saved_games') or []]   # noqa: E731
+            self.assertTrue(fakes.wait_for(lambda: listed() == ['cf1bfe4569293e33']), listed())
+            played = []
+
+            def game_played(request):   # x4ls lobby --request: the game runs and saves into the kit's runs folder
+                self.started_requests.append(request)
+                played.append(write_save(runs, '20261203-114533-lobby1', 'player', 'The_Void-t32852', 32852,
+                                          collected='2026-12-03 12:08:30',
+                                          game={'id': 'e534818231f7ac3e', 'name': 'X4 game', 'played_ticks': 32852,
+                                                'tick_hz': 30}))
+                return 0, ''
+            helper.start = game_played
+            self.hand_over(helper, 'HOST|0|2|X4 game')
+            self.assertEqual(len(played), 1)
+            self.assertEqual(listed(), ['e534818231f7ac3e', 'cf1bfe4569293e33'])   # tonight's game first, at once
+            write_save(runs, '20261203-114533-lobby1', 'periodic', 'c1-t40000', 40000, collected='2026-12-03 13:00:00',
+                       game={'id': 'ababababababab12', 'name': 'Elsewhere', 'played_ticks': 40000, 'tick_hz': 30})
+            helper.flow.request('BROWSE')   # a game saved since (another launcher of the kit): listed at the next BROWSE
+            self.assertTrue(fakes.wait_for(lambda: listed()[:1] == ['ababababababab12']), listed())
+            helper.flow.cancel()
+
     def test_the_pages_start_is_the_sessions_and_a_story_start_gives_every_player_its_story(self):
         cadet = 'x4ep1_gamestart_terran1'
         kit = netkit.Kit(fakes.release_kit(self.root / 'kit'))

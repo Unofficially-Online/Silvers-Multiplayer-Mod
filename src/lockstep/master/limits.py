@@ -48,9 +48,12 @@ class MasterLimits:
     idle_end: int = 420                    # serve's: a relay without a step for this long is over (the load takes minutes)
     idle_left: int = 60                    # ... once it has stepped: every player has left
     reports_per_hour: float = 12           # problem reports per IP (the automatic ones after each game, and by hand)
-    reports_burst: float = 4
+    reports_burst: float = 8               # a desync: 2 parts and the game's end per player, two players behind one address
     global_reports_per_hour: float = 240   # ... for the whole server
-    reports_bytes_max: int = 4 << 30       # every stored report together (data/reports; kept across restarts)
+    reports_bytes_max: int = 12 << 30      # every stored report together, their whole logs too (data/reports; kept across restarts)
+    log_parts_per_hour: float = 64         # parts of whole X4 logs per IP (8 MiB each: two players' 2 h logs, twice)
+    log_parts_burst: float = 32
+    global_log_parts_per_hour: float = 1200
 
 
 class TokenBucket:

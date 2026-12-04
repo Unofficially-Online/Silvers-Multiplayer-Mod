@@ -64,10 +64,20 @@
  *           steps): the ship or its parent changed (respawn, docking, undocking, a zone or highway
  *           change), a step 50 m off the ship's own velocity (teleport), an unreadable pose, a dead
  *           slot; counted by cause;
- *   lead    h_eff moves towards its target by half a step per step: 0 above 1200 m/s (travel drive,
- *           highways; back below 800 m/s) and while the predicted lead exceeds 300 m or 0.6 rad,
- *           else h. The cockpit camera hangs under the ship and follows D, which never jumps except
- *           at a snap or a reset.
+ *   lead    h_eff moves towards its target by half a step per step: 0 above 8000 m/s (superhighways;
+ *           back below 6000 m/s), while the full prediction's position is over 300 m off constant
+ *           velocity (the model is lost) or its turn over 0.6 rad, else h. The cockpit camera hangs
+ *           under the ship and follows D, which never jumps except at a snap or a reset.
+ *   reach   (3 Dec, travel drive) the position part of the lead may be long: 730 m at 2,200 m/s and a
+ *           10-tick delay. Until then the lead stopped above 1200 m/s and beyond 300 m of lead, so in
+ *           travel drive the own ship was drawn where it was simulated and every turn showed the whole
+ *           input delay (a 0.25.1 internet game, 333 ms: the lead 0 in 66 % of the ticks, the user:
+ *           'piloting latency feels really bad'). Now the turn always leads; the position leads
+ *           freely while no station, build storage or L/XL ship of the camera zone's children (the
+ *           render display's last step sample) lies within its class's reach plus the lead of the
+ *           simulated ship, else (or when that is not known: another zone, a partial sample) it is
+ *           capped at 300 m. The cap follows the lead while free and moves by half a step of the
+ *           ship's own motion per step (at least 5 m), so it comes and goes without a jump.
  * Measured (logged, never hashed): for each prediction made at T, when T+h is simulated, the position
  * and angle error of the model, of constant velocity, of no prediction (S(T)) and of the displayed
  * pose (when h_eff was h); every tick the lead |D - S(T)|; snaps and resets by cause.
@@ -124,9 +134,12 @@
 #define OPRED_TELEPORT 50.0         /* m off the previous step's velocity ... */
 #define OPRED_TELEPORT_STEPS 1.5    /* ... plus this many steps of the ship's own motion (a highway at 10 km/s: 360 m a step) */
 #define OPRED_STALE_MOTION 1.0      /* m per step: a sample that holds the previous one while the ship moved this much is stale */
-#define OPRED_SPEED_SUSPEND 1200.0  /* m/s */
-#define OPRED_SPEED_RESUME 800.0
-#define OPRED_LEAD_POSITION 300.0   /* m */
+#define OPRED_SPEED_SUSPEND 8000.0  /* m/s: superhighways (travel drive leads, 3 Dec) */
+#define OPRED_SPEED_RESUME 6000.0
+#define OPRED_LEAD_POSITION 300.0   /* m: the model off constant velocity beyond this: no lead; near large objects the position lead's cap */
+#define OPRED_CAP_STEP_MIN 5.0      /* m per step: the cap's least move */
+#define OPRED_TRUST_POSITION 50.0   /* m: a prediction that came due further off (plus 15 % of the lead) stops the lead for 2h steps */
+#define OPRED_TRUST_LEAD 0.15
 #define OPRED_LEAD_ANGLE 0.6        /* rad */
 #define OPRED_RAMP 0.5              /* horizon change per step */
 #define OPRED_SAME_POSITION 0.01    /* m: slot 10 finds the sampled block */
@@ -181,6 +194,9 @@ typedef struct {
     float shown[12],sim_floats[12],prev_floats[12];unsigned prev_valid;uint64_t display_tick;
     opred_stat pos[PREDICT_KINDS],ang[PREDICT_KINDS],lead_pos,lead_ang;
     double last_pos,last_ang,lead_now_pos,lead_now_ang;
+    double cap;                     /* the position lead's cap (m), lead plus a step while free */
+    uint64_t capped,clear[3];       /* steps the cap shortened the drawn lead; clearance answers: unknown, near, clear */
+    uint64_t distrust_until,distrusts,distrusted;   /* the lead waits until this tick after a prediction that came due far off */
     uint64_t samples,predictions,checked,resets[OPRED_RESETS],snaps,bounded,suspends,missing,missing_now,actions,edges,nonfinite;
     uint64_t stale;                 /* samples that held the previous step's pose while the ship moved (continued instead) */
     /* The own ship's drawn step per presented frame (slot 10, not the HUD's): frames, frames that stood still while the ship
@@ -582,10 +598,28 @@ static int opred_same(const float block[16],const float xyz[12]) {
     return deviation[0]<=OPRED_SAME_POSITION && deviation[1]<=OPRED_SAME_ROTATION;
 }
 
+/* ---- the position lead's cap ('reach' in the header) ---- */
+/* The next cap: free, it follows the lead (a step above it, so the lead is not shortened); near, it comes down to
+ * OPRED_LEAD_POSITION; either way by half a step of the ship's own motion per step, OPRED_CAP_STEP_MIN at least. */
+static double opred_cap_step(double cap,double lead,int free,double step) {
+    double move=0.5*(isfinite(step) && step>0?step:0.0);if(move<OPRED_CAP_STEP_MIN) move=OPRED_CAP_STEP_MIN;
+    if(!isfinite(cap)) cap=OPRED_LEAD_POSITION;
+    if(free) {double top=(isfinite(lead) && lead>0?lead:0.0)+move;cap+=move;if(cap>top) cap=top;if(cap<OPRED_LEAD_POSITION) cap=OPRED_LEAD_POSITION;}
+    else {cap-=move;if(cap<OPRED_LEAD_POSITION) cap=OPRED_LEAD_POSITION;}
+    return cap;
+}
+/* The shown pose's position at most cap from the simulated one (the turn untouched); 1 when it was shortened. */
+static int opred_cap_apply(predict_pose *shown,const predict_pose *sim,double cap) {
+    double d[3],n=0;for(unsigned i=0;i<3;i++) {d[i]=shown->p[i]-sim->p[i];n+=d[i]*d[i];}
+    n=sqrt(n);
+    if(!(n>cap) || !isfinite(cap) || cap<0) return 0;
+    const double k=cap/n;for(unsigned i=0;i<3;i++) shown->p[i]=sim->p[i]+d[i]*k;
+    return 1;
+}
 /* ---- the per-tick step of one slot ---- */
 static void opred_reset(opred_slot *p,unsigned cause) {
     memset(p->ring,0,sizeof(p->ring));memset(&p->correction,0,sizeof(p->correction));
-    p->have_end=0;p->h_eff=0;p->ready=0;p->prev_valid=0;p->suspended=0;
+    p->have_end=0;p->h_eff=0;p->ready=0;p->prev_valid=0;p->suspended=0;p->cap=OPRED_LEAD_POSITION;p->distrust_until=0;
     if(cause<OPRED_RESETS) ++p->resets[cause];
 }
 /* Fold the records applied since the last tick into the held controls (a gap over the ring
@@ -687,16 +721,33 @@ static void opred_slot_frame(unsigned index,uint64_t tick) {
     p->rate_mask=0;
     for(unsigned i=0;model && i<OPRED_AXES;i++) if(opred_rate_use(&p->rate[i])) {p->rate_mask|=1u<<i;++p->rate[i].used;}
     ++p->predictions;
-    /* The lead's target: none at travel speeds (hysteresis) or beyond the lead bounds. */
+    /* The lead's target: none at superhighway speeds (hysteresis), with the model off constant velocity or a turn beyond the bound. */
     if(!p->suspended && speed>OPRED_SPEED_SUSPEND) {p->suspended=1;++p->suspends;}
     else if(p->suspended && speed<OPRED_SPEED_RESUME) p->suspended=0;
-    int bounded=predict_distance(&full,&pose)>OPRED_LEAD_POSITION || predict_angle(full.r,pose.r)>OPRED_LEAD_ANGLE;
+    int bounded=predict_distance(&full,&dead)>OPRED_LEAD_POSITION || predict_angle(full.r,pose.r)>OPRED_LEAD_ANGLE;
+    /* Trust (3 Dec, the travel tests): what no model of the controls foresees (a collision, the travel drive's engage and
+     * stop) makes a prediction miss by up to its whole lead. Under the old 1,200 m/s suspension that stayed small; with the
+     * lead kept at speed one miss near the start's stations reached 312 m and 1.5 rad (the stock-script scenario at 800 m/s:
+     * 3 snaps, the drawn turn's jerk 4 -> 50 rms). A prediction that came due this tick further off than
+     * OPRED_TRUST_POSITION plus 15 % of the lead stops the lead for 2h steps (it ramps down and back as ever). */
+    if(p->checked_now && p->last_pos>OPRED_TRUST_POSITION+OPRED_TRUST_LEAD*predict_distance(&full,&pose)) {
+        if(tick>=p->distrust_until) ++p->distrusts;
+        p->distrust_until=tick+2u*h;
+    }
+    if(tick<p->distrust_until) {bounded=1;++p->distrusted;}
     if(bounded) ++p->bounded;
     double target=p->suspended || bounded?0.0:(double)h,previous=p->h_eff,h_eff=previous;
     if(h_eff<target) {h_eff+=OPRED_RAMP;if(h_eff>target) h_eff=target;}
     else if(h_eff>target) {h_eff-=OPRED_RAMP;if(h_eff<target) h_eff=target;}
     double dv_end[OPRED_AXES];
     opred_run(p,path,&pose,now->rates,dv_now,uu,h,h_eff,&shown,rates_end,dv_end,NULL,&p->nonfinite);
+    {   /* The position lead's cap near large objects ('reach' above). */
+        const double lead=predict_distance(&shown,&pose);
+        const int clear=rdisp_clear_of(parent,s->object,pose.p,lead);
+        ++p->clear[clear<0?0:clear?2:1];
+        p->cap=opred_cap_step(p->cap,lead,clear>0,speed*PREDICT_DT);
+        if(opred_cap_apply(&shown,&pose,p->cap)) ++p->capped;
+    }
     /* The previous display path continued to this tick's end time, on the newest command. */
     if(p->have_end) {
         double steps=1.0+h_eff-previous;if(steps<0) steps=0;
@@ -978,9 +1029,11 @@ static int opred_status(char *out,size_t capacity) {
         const opred_slot *p=&opred_slots[i];int more;
         if(!p->enabled) continue;
         more=snprintf(out+n,capacity-(size_t)n," s%u: own=%u samples=%llu predictions=%llu checked=%llu h_eff=%.2g snaps=%llu bounded=%llu suspends=%llu "
-            "missing=%llu actions=%llu edges=%llu nonfinite=%llu stale=%llu ",i+1,p->own,(unsigned long long)p->samples,(unsigned long long)p->predictions,
+            "missing=%llu actions=%llu edges=%llu nonfinite=%llu stale=%llu cap=%.0f capped=%llu clear=%llu/%llu/%llu distrusts=%llu/%llu ",i+1,p->own,(unsigned long long)p->samples,(unsigned long long)p->predictions,
             (unsigned long long)p->checked,p->h_eff,(unsigned long long)p->snaps,(unsigned long long)p->bounded,(unsigned long long)p->suspends,
-            (unsigned long long)p->missing,(unsigned long long)p->actions,(unsigned long long)p->edges,(unsigned long long)p->nonfinite,(unsigned long long)p->stale);
+            (unsigned long long)p->missing,(unsigned long long)p->actions,(unsigned long long)p->edges,(unsigned long long)p->nonfinite,(unsigned long long)p->stale,
+            p->cap,(unsigned long long)p->capped,(unsigned long long)p->clear[0],(unsigned long long)p->clear[1],(unsigned long long)p->clear[2],
+            (unsigned long long)p->distrusts,(unsigned long long)p->distrusted);
         if(more<0) return 0;
         n+=more;
         if(p->own && n>0 && (size_t)n<capacity) {

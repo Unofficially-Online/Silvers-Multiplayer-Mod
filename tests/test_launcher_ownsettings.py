@@ -115,31 +115,100 @@ class OwnSettingsTest(unittest.TestCase):
         self.prepare()
         self.assertEqual(self.snapshot(), before)
 
-    def test_own_values_always_win_and_multiplayer_only_settings_stay(self):
-        path = self.prepare()
-        # X4 rewrites config.xml at every start (and the player may change things there): a later time, other values
-        config = (path / 'config.xml').read_text(encoding='utf-8').replace('<res_width>2560<', '<res_width>3840<')
-        config = config.replace('<volumemusic>0.3<', '<volumemusic>0.75<')
-        config = config.replace('</root>', '<stardustintensity>0.2</stardustintensity><effectdistance>0.1</effectdistance></root>')
+    def play_and_change(self, path, config_edits=(), inputmap=None, extra=''):
+        """What a multiplayer game leaves: X4 rewrites config.xml (numbers as X4 writes them, settings the import did
+        not write filled in), the player's edits in X4's options."""
+        config = (path / 'config.xml').read_text(encoding='utf-8').replace('<volumemusic>0.3<', '<volumemusic>0.30<')
+        for old, new in config_edits:
+            assert old in config, old
+            config = config.replace(old, new)
+        config = config.replace('</root>', '<globallightscale>1.0</globallightscale>' + extra + '</root>')
         (path / 'config.xml').write_text(config, encoding='utf-8')
-        (path / 'inputmap.xml').write_text(OWN_INPUTMAP.replace('F9', 'F10'), encoding='utf-8')
-        later = time.time() + 600
-        for name in ('config.xml', 'inputmap.xml'):
-            os.utime(path / name, (later, later))
+        if inputmap is not None:
+            (path / 'inputmap.xml').write_text(inputmap, encoding='utf-8')
+
+    def test_settings_changed_in_multiplayer_stay(self):
+        path = self.prepare()
+        self.play_and_change(path, [('<res_width>2560<', '<res_width>1920<'), ('<volumemusic>0.30<', '<volumemusic>0.75<')],
+                             OWN_INPUTMAP.replace('F9', 'F10'), '<stardustintensity>0.2</stardustintensity>')
         path = self.prepare()
         got = values(path / 'config.xml')
-        self.assertEqual(got['res_width'], '2560')               # the own profile's value, however new the other file
-        self.assertEqual(got['volumemusic'], '0.3')
+        self.assertEqual(got['res_width'], '1920')               # changed in multiplayer: kept
+        self.assertEqual(got['volumemusic'], '0.75')
+        self.assertEqual(got['gamma'], '1.2')                    # not changed there: the own profile's
         self.assertEqual(got['stardustintensity'], '0.2')        # only the multiplayer config has it: it stays
-        self.assertNotIn('effectdistance', got)                 # a session key, whatever the source
-        self.assertIn('F9', (path / 'inputmap.xml').read_text(encoding='utf-8'))
-        self.assertIn('more from the multiplayer profile', profile.last_note)
-        # an inputmap only the multiplayer profile has (the own profile has none) stays
+        self.assertIn('F10', (path / 'inputmap.xml').read_text(encoding='utf-8'))
+        self.assertIn('2 changed in multiplayer', profile.last_note)
+        self.assertIn('inputmap.xml (changed in multiplayer)', profile.last_note)
+        # the next game changes nothing: the overrides stay (X4 rewrote the file again)
+        self.play_and_change(path)
+        path = self.prepare()
+        got = values(path / 'config.xml')
+        self.assertEqual((got['res_width'], got['volumemusic']), ('1920', '0.75'))
+        self.assertIn('F10', (path / 'inputmap.xml').read_text(encoding='utf-8'))
+        overrides = json.loads((path / ownsettings.OVERRIDES).read_text(encoding='utf-8'))
+        self.assertEqual(sorted(overrides['config']), ['res_width', 'volumemusic'])
+
+    def test_a_newer_single_player_change_wins_and_ends_the_override(self):
+        path = self.prepare()
+        self.play_and_change(path, [('<res_width>2560<', '<res_width>1920<'), ('<volumemusic>0.30<', '<volumemusic>0.75<')],
+                             OWN_INPUTMAP.replace('F9', 'F10'))
+        # then the player changes the resolution and a key in single player (the music volume stays as it was there)
+        (self.own / 'config.xml').write_text(OWN_CONFIG.replace('<res_width>2560<', '<res_width>3440<'), encoding='utf-8')
+        (self.own / 'inputmap.xml').write_text(OWN_INPUTMAP.replace('F9', 'F11'), encoding='utf-8')
+        path = self.prepare()
+        got = values(path / 'config.xml')
+        self.assertEqual(got['res_width'], '3440')               # single player's newer change
+        self.assertEqual(got['volumemusic'], '0.75')             # still the multiplayer change
+        self.assertIn('F11', (path / 'inputmap.xml').read_text(encoding='utf-8'))
+        self.assertIn('single player changed since: res_width', profile.last_note)
+        path = self.prepare()                                     # the ended override does not come back
+        self.assertEqual(values(path / 'config.xml')['res_width'], '3440')
+
+    def test_x4s_own_rewrite_is_no_change(self):
+        path = self.prepare()
+        self.play_and_change(path)                               # 0.3 written back as 0.30, globallightscale filled in
+        path = self.prepare()
+        self.assertNotIn('changed in multiplayer', profile.last_note)
+        self.assertEqual(json.loads((path / ownsettings.OVERRIDES).read_text(encoding='utf-8'))['config'], {})
+        (self.own / 'config.xml').write_text(OWN_CONFIG.replace('<volumemusic>0.3<', '<volumemusic>0.1<'), encoding='utf-8')
+        self.assertEqual(values(self.prepare() / 'config.xml')['volumemusic'], '0.1')
+
+    def test_enforced_settings_stay_the_sessions(self):
+        path = self.prepare()
+        self.play_and_change(path, [('<autosave>false<', '<autosave>true<'), ('<stopshipinmenu>false<', '<stopshipinmenu>true<')],
+                             extra='<autoroll>true</autoroll><gamespeed>4</gamespeed>')
+        path = self.prepare()
+        got = values(path / 'config.xml')
+        self.assertEqual((got['autosave'], got['stopshipinmenu']), ('false', 'false'))
+        self.assertNotIn('autoroll', got)
+        self.assertNotIn('gamespeed', got)
+        self.assertIn('kept the same for every player (not changed): autosave, stopshipinmenu', profile.last_note)
+        self.assertEqual(ownsettings.last_held, ['autosave', 'stopshipinmenu'])
+
+    def test_held_notice_names_x4s_options(self):
+        self.assertIsNone(ownsettings.held_notice([]))
+        text = ownsettings.held_notice(['autoroll', 'gamespeed'])
+        self.assertIn('Auto roll, Game speed', text)
+        self.assertIn('the same for every player', text)
+        profile.prepare(profile.PROFILES[0], ['x'], root=self.root)      # a start without the import clears it
+        self.assertEqual(ownsettings.last_held, [])
+
+    def test_overrides_belong_to_their_own_profile(self):
+        path = self.prepare()
+        self.play_and_change(path, [('<res_width>2560<', '<res_width>1920<')])
+        other = self.tmp / 'own' / '555'
+        other.mkdir()
+        (other / 'config.xml').write_text(OWN_CONFIG, encoding='utf-8')
+        path = profile.prepare(profile.PROFILES[0], ['x'], root=self.root, own=other)
+        self.assertEqual(values(path / 'config.xml')['res_width'], '2560')
+
+    def test_an_inputmap_only_the_multiplayer_profile_has_stays(self):
+        path = self.prepare()
         (path / 'inputmap.xml').write_text(OWN_INPUTMAP.replace('F9', 'F10'), encoding='utf-8')
         (self.own / 'inputmap.xml').unlink()
         path = self.prepare()
         self.assertIn('F10', (path / 'inputmap.xml').read_text(encoding='utf-8'))
-        self.assertIn('inputmap.xml (multiplayer profile)', profile.last_note)
 
     def test_a_test_lanes_profile_is_not_carried(self):
         path = profile.prepare(profile.PROFILES[0], ['x'], root=self.root)        # a test client's start: no import
@@ -264,7 +333,7 @@ class PrivacyNoticeTests(OwnSettingsTest):
         # X4 upgrades a config without configversion at every start, and its last step sets the flag again: named now,
         # with the session value the upgrade gives a fresh profile (every player's the same, the upgrade run or not)
         self.assertEqual(values(third / 'config.xml').get('configversion'), '5')
-        self.assertEqual(values(third / 'config.xml').get('effectdistance'), '0.30')
+        self.assertEqual(values(third / 'config.xml').get('effectdistance'), '0.50')   # X4's own (not the 0.30 of 0.25.1)
         self.assertEqual(self.stamp(third)['privacy'], 'acknowledged')
         self.assertIn('privacy notice acknowledged before', profile.last_note)
         fourth = self.prepare()                                         # and from then on

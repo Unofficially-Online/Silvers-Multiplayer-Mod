@@ -14,7 +14,9 @@ There is no listing of reports over HTTP. The only question anyone may ask is wh
 sent one in the last day), so that the other players of that game are offered to send theirs; it names no code. The
 sender's address is not stored. Reports survive a restart of the master (games do not)."""
 from dataclasses import dataclass
+import hashlib
 import json
+import lzma
 import os
 from pathlib import Path
 import re
@@ -37,8 +39,9 @@ RELEASE = re.compile(r'[0-9a-z][0-9a-z._-]{0,63}')
 ZIP_MAGIC = (b'PK\x03\x04', b'PK\x05\x06')   # a zip with files, an empty zip
 RECENT_S = 24 * 3600                # GET .../reports/game/<id> names the reports of the last day
 AUTO_KEEP_S = 30 * 86400            # an automatic report is kept 30 days ...
-AUTO_BYTES_MAX = 2 << 30            # ... and all of them together at most this much (the oldest go first)
-RELAY_FILES = {'desync-status.json': 1 * MIB, 'native-barrier.json': 32 * MIB, 'relay.log': 8 * MIB}
+AUTO_BYTES_MAX = 8 << 30            # ... and all of them together at most this much (the oldest go first; whole logs: ~50 MB a game)
+RELAY_FILES = {'desync-status.json': 1 * MIB, 'native-barrier.json': 256 * MIB, 'relay.log': 64 * MIB}
+RELAY_PACK_OVER = 4 * MIB          # a relay file larger than this is kept xz-compressed (<name>.xz)
 
 
 class ReportError(Exception):
@@ -63,12 +66,20 @@ class ReportMeta:
     size: int
     sha256: str
     date: str
+    part: int = 0                  # a desync report's part (1: at the desync, 2: the census after it); 0: a whole report
+    tick: int | None = None        # the game's first desync step the sender knew of
+    log_token: str = ''            # the sender's key for the parts of its whole log (meta.json only, never the index)
 
     def row(self):
-        return {'code': self.code, 'at': round(self.at), 'date': self.date, 'game': self.game, 'release': self.release,
-                'slot': self.slot, 'kind': self.kind, 'note': self.note, 'names': self.names, 'auto': self.auto,
-                'size': self.size,
-                'sha256': self.sha256}
+        row = {'code': self.code, 'at': round(self.at), 'date': self.date, 'game': self.game, 'release': self.release,
+               'slot': self.slot, 'kind': self.kind, 'note': self.note, 'names': self.names, 'auto': self.auto,
+               'size': self.size,
+               'sha256': self.sha256}
+        if self.part:
+            row['part'] = self.part
+        if self.tick is not None:
+            row['tick'] = self.tick
+        return row
 
 
 def clean_note(text):
@@ -103,6 +114,60 @@ def parse_query(query):
     return game, release, int(slot_text), kind, clean_note(one('note')), names == '1', auto == '1'
 
 
+def parse_extra(query):
+    """{part, tick} of a desync report's upload (optional; a launcher of an older release sends neither): part 1..9,
+    tick the first desync step; ReportError 400 for a bad one."""
+    out = {}
+    for key, top in (('part', 9), ('tick', 10 ** 9)):
+        values = query.get(key)
+        if not values:
+            continue
+        text = str(values[0]).strip()
+        value = int(text) if text.isdigit() and len(text) <= 10 else -1
+        if value > top or value < (1 if key == 'part' else 0):
+            raise ReportError(400, 'bad_request', f'{key}: a whole number up to {top}')
+        out[key] = value
+    return out
+
+
+LOG_PART_MAX = 8 * MIB + 64 * 1024   # one part of a report's whole X4 log (the launcher sends at most 8 MiB)
+LOG_MAX = 96 * MIB                   # one whole log, xz (the launcher packs at most 64 MiB, a little more after the flush)
+LOGS_MAX = 256 * MIB                 # every whole log of one report (a test rig's report has each client's)
+LOG_PARTS_MAX = 16
+LOG_NAME = re.compile(r'(?:live|runs/[0-9A-Za-z_-][0-9A-Za-z_.-]{0,79})/client[1-9][0-9]?/engine-output\.log\.xz')
+LOG_MODES = ('full', 'rows', 'status', 'status-cut')
+
+
+def parse_log_query(query):
+    """(name, index, count, bytes, sha256, info) of a part of a whole log (POST /reports/<code>/log), or ReportError.
+    info: what the launcher says of the log (mode, start, end, raw, lines), kept in meta.json."""
+    def one(key):
+        values = query.get(key) or ['']
+        return str(values[0])
+
+    def number(key, low, high):
+        text = one(key)
+        if not text.isdigit() or not low <= int(text) <= high:
+            raise ReportError(400, 'bad_request', f'{key} must be a number from {low} to {high}')
+        return int(text)
+    name = one('name')
+    if not LOG_NAME.fullmatch(name) or '..' in name:
+        raise ReportError(400, 'bad_request', 'name is a client X4 log (live/clientK/engine-output.log.xz, ...)')
+    count = number('count', 1, LOG_PARTS_MAX)
+    index = number('index', 0, count - 1)
+    total = number('bytes', 1, LOG_MAX)
+    whole_sha = one('sha256').lower()
+    if not re.fullmatch(r'[0-9a-f]{64}', whole_sha):
+        raise ReportError(400, 'bad_request', 'sha256 is the whole log\'s SHA-256')
+    info = {}
+    if one('mode') in LOG_MODES:
+        info['mode'] = one('mode')
+    for key in ('start', 'end', 'raw', 'lines'):
+        if one(key).isdigit() and len(one(key)) <= 13:
+            info[key] = int(one(key))
+    return name, index, count, total, whole_sha, info
+
+
 class ReportStore:
     """The reports folder: new codes, stored uploads, the index, and which slots of a game sent one lately."""
 
@@ -117,6 +182,7 @@ class ReportStore:
         self.log = log
         self.lock = threading.Lock()
         self.codes = set()
+        self.dates = {}            # code -> its date folder
         self.by_game = {}          # game id -> [(time, slot, kind)] of the last day
         self.used = 0
         self.uploading = 0
@@ -142,10 +208,12 @@ class ReportStore:
             if not isinstance(row, dict) or not isinstance(row.get('code'), str):
                 continue
             self.codes.add(row['code'])
+            if row.get('date'):
+                self.dates.setdefault(row['code'], str(row['date']))
             self.rows.append(row)
             self.used += int(row.get('size') or 0)
             at = float(row.get('at') or 0)
-            if row.get('game') and row.get('kind') != 'relay' and now - at < RECENT_S:
+            if row.get('game') and row.get('kind') not in ('relay', 'log') and now - at < RECENT_S:
                 self.by_game.setdefault(row['game'], []).append((at, int(row.get('slot') or 0), str(row.get('kind') or '')))
 
     def new_code(self):
@@ -171,7 +239,8 @@ class ReportStore:
         with self.lock:
             self.uploading = max(0, self.uploading - length)
 
-    def store(self, stream, length, expect_sha, game, release, slot, kind, note, names, relay_dir=None, auto=False):
+    def store(self, stream, length, expect_sha, game, release, slot, kind, note, names, relay_dir=None, auto=False,
+              extra=None):
         """Read the upload (reserve() first), keep it under a new code; returns its ReportMeta."""
         partial = self.folder / '.incoming'
         try:
@@ -191,18 +260,23 @@ class ReportStore:
             target.mkdir(parents=True, exist_ok=False)
             os.replace(path, target / 'report.zip')
             meta = ReportMeta(code=code, at=now, game=game, release=release, slot=slot, kind=kind, note=note,
-                              names=names, auto=auto, size=length, sha256=expect_sha, date=date)
-            (target / 'meta.json').write_text(json.dumps(meta.row(), indent=2) + '\n', encoding='utf-8')
+                              names=names, auto=auto, size=length, sha256=expect_sha, date=date,
+                              part=int((extra or {}).get('part') or 0), tick=(extra or {}).get('tick'),
+                              log_token=secrets.token_hex(16))
+            (target / 'meta.json').write_text(json.dumps({**meta.row(), 'log_token': meta.log_token}, indent=2) + '\n',
+                                              encoding='utf-8')
             if relay_dir is not None:
                 self.copy_relay(Path(relay_dir), target / 'relay')
             with self.lock:
                 with self.index_file.open('a', encoding='utf-8') as index:
                     index.write(json.dumps(meta.row(), separators=(',', ':')) + '\n')
                 self.rows.append(meta.row())
+                self.dates[code] = date
                 self.used += length
                 if game:
                     self.by_game.setdefault(game, []).append((now, slot, kind))
             self.log(f'master: report {code} stored ({length >> 10} KiB, game {game or "-"}, slot {slot}, {kind}'
+                     + (f' part {meta.part}' if meta.part else '') + (f' step {meta.tick}' if meta.tick is not None else '')
                      + (', auto)' if auto else ')'))
             return meta
         finally:
@@ -211,7 +285,8 @@ class ReportStore:
     @staticmethod
     def copy_relay(source, dest):
         """The master's relay files of the reported game (relay-mode games): what the relay saw, beside the player's
-        view. Each file is capped (relay.log: its last part)."""
+        view. Each file is capped (RELAY_FILES; relay.log: its last part; a larger native-barrier.json is left out) and
+        one over RELAY_PACK_OVER is kept xz-compressed as <name>.xz."""
         if not source.is_dir():
             return
         dest.mkdir(parents=True, exist_ok=True)
@@ -219,14 +294,107 @@ class ReportStore:
             path = source / name
             try:
                 size = path.stat().st_size
-                if size <= cap:
-                    shutil.copyfile(path, dest / name)
-                elif name.endswith('.log'):
-                    with path.open('rb') as handle:
+                if size > cap and not name.endswith('.log'):
+                    continue
+                with path.open('rb') as handle:
+                    head = b''
+                    if size > cap:
                         handle.seek(size - cap)
-                        (dest / name).write_bytes(b'[... the first part is left out ...]\n' + handle.read(cap))
+                        head = b'[... the first part is left out ...]\n'
+                    if min(size, cap) > RELAY_PACK_OVER:
+                        with lzma.open(dest / (name + '.xz'), 'wb', preset=1) as out:
+                            out.write(head)
+                            shutil.copyfileobj(handle, out, 1 << 20)
+                    else:
+                        (dest / name).write_bytes(head + handle.read())
             except OSError:
                 continue
+
+    def folder_of(self, code):
+        """The folder of a stored report (R-XXXX), or None."""
+        if not CODE.fullmatch(code or ''):
+            return None
+        with self.lock:
+            date = self.dates.get(code)
+        folder = self.folder / date / code if date else None
+        return folder if folder is not None and (folder / 'meta.json').is_file() else None
+
+    def check_log_part(self, code, token, length, query):
+        """A part of a report's whole X4 log (POST /reports/<code>/log, report.pack_log's xz in parts) checked before
+        its bytes are read, and room reserved for it: what store_log_part takes, or ReportError."""
+        name, index, count, total, whole_sha, info = parse_log_query(query)
+        target = self.folder_of(code)
+        if target is None:
+            raise ReportError(404, 'not_found', 'no such report')
+        meta = json.loads((target / 'meta.json').read_text(encoding='utf-8'))
+        if not meta.get('log_token') or not secrets.compare_digest(str(meta['log_token']), str(token or '')):
+            raise ReportError(403, 'forbidden', 'only the sender of a report adds its log')
+        if not 0 < length <= LOG_PART_MAX:
+            raise ReportError(413, 'too_large', f'a part of a log has at most {LOG_PART_MAX >> 10} KiB')
+        logs = meta.get('logs') or {}
+        done = bool((logs.get(name) or {}).get('complete'))
+        if not done and sum(int(item.get('bytes') or 0) for item in logs.values()) + total > LOGS_MAX:
+            raise ReportError(413, 'too_large', f'the logs of a report have at most {LOGS_MAX >> 20} MiB')
+        with self.lock:
+            if self.used + self.uploading + length > self.bytes_max:
+                raise ReportError(503, 'server_full', 'the server keeps no more reports now')
+            self.uploading += length
+        return {'code': code, 'target': target, 'name': name, 'index': index, 'count': count, 'total': total,
+                'sha256': whole_sha, 'info': info, 'done': done, 'length': length}
+
+    def store_log_part(self, part, stream, length, expect_sha):
+        """The part check_log_part let in: kept as <report>/logs/<name>.part<i>; once every part is there they become
+        <name> (checked against the whole log's size and SHA-256), meta.json's 'logs' names it and the index has a row
+        of kind 'log' (its bytes count as the report's). Answers {code, name, index, have, count, complete}."""
+        code, target, name, index, count = part['code'], part['target'], part['name'], part['index'], part['count']
+        total, whole_sha, info = part['total'], part['sha256'], part['info']
+        try:
+            try:
+                path = files.receive(stream, length, self.folder / '.incoming', expect_sha)
+            except files.UploadError as error:
+                raise ReportError(error.status, error.code, error.why) from None
+            folder = target / 'logs'
+            piece = folder / f'{name}.part{index}'
+            piece.parent.mkdir(parents=True, exist_ok=True)
+            os.replace(path, piece)
+        finally:
+            self.release(length)
+        if part['done']:
+            (folder / f'{name}.part{index}').unlink(missing_ok=True)
+            return {'code': code, 'name': name, 'index': index, 'have': count, 'count': count, 'complete': True}
+        parts = [folder / f'{name}.part{number}' for number in range(count)]
+        have = sum(path.is_file() for path in parts)
+        if have < count:
+            return {'code': code, 'name': name, 'index': index, 'have': have, 'count': count, 'complete': False}
+        whole = folder / name
+        digest, size = hashlib.sha256(), 0
+        with whole.open('wb') as out:
+            for path in parts:
+                data = path.read_bytes()
+                out.write(data)
+                digest.update(data)
+                size += len(data)
+        for path in parts:
+            path.unlink(missing_ok=True)
+        if size != total or digest.hexdigest() != whole_sha:
+            whole.unlink(missing_ok=True)
+            raise ReportError(400, 'bad_log', 'the parts do not make the log')
+        now = self.clock()
+        with self.lock:
+            meta = json.loads((target / 'meta.json').read_text(encoding='utf-8'))
+            meta.setdefault('logs', {})[name] = {'bytes': total, 'sha256': whole_sha, 'parts': count, **info}
+            meta['logs'][name]['complete'] = True
+            (target / 'meta.json').write_text(json.dumps(meta, indent=2) + '\n', encoding='utf-8')
+            row = {'code': code, 'at': round(now), 'date': meta.get('date', ''), 'game': meta.get('game', ''),
+                   'release': meta.get('release', ''), 'slot': meta.get('slot', 0), 'kind': 'log', 'log': name,
+                   'auto': bool(meta.get('auto')), 'size': total, 'sha256': whole_sha}
+            with self.index_file.open('a', encoding='utf-8') as index_out:
+                index_out.write(json.dumps(row, separators=(',', ':')) + '\n')
+            self.rows.append(row)
+            self.used += total
+        self.log(f'master: report {code}: its whole log {name} ({total >> 10} KiB in {count} part(s), '
+                 f'{info.get("mode", "?")})')
+        return {'code': code, 'name': name, 'index': index, 'have': count, 'count': count, 'complete': True}
 
     def recent(self, game):
         """The reports of a game in the last day: [{slot, kind, age_s}] (no codes), oldest first."""
@@ -266,8 +434,10 @@ class ReportStore:
             if not gone:
                 return 0
             codes = {row['code'] for row in gone}
+            self.used -= sum(int(row.get('size') or 0) for row in self.rows if row['code'] in codes)   # its logs too
             self.rows = [row for row in self.rows if row['code'] not in codes]
-            self.used -= sum(int(row.get('size') or 0) for row in gone)
+            for code in codes:
+                self.dates.pop(code, None)
             part = self.index_file.with_name('index.jsonl.part')
             with part.open('w', encoding='utf-8') as index:
                 for row in self.rows:
@@ -277,8 +447,8 @@ class ReportStore:
             folder = self.folder / str(row.get('date') or '') / row['code']
             if (CODE.fullmatch(row['code']) or RELAY_CODE.fullmatch(row['code'])) and folder.is_dir():
                 shutil.rmtree(folder, ignore_errors=True)
-        self.log(f'master: {len(gone)} automatic report(s) pruned')
-        return len(gone)
+        self.log(f'master: {len(codes)} automatic report(s) pruned')
+        return len(codes)
 
     def keep_relay(self, game_id, release, relay_dir, players=0, step=None, status=None):
         """A relay-mode game is over: the master's own relay files (relay.log, native-barrier.json, desync-status.json,

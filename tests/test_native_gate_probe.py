@@ -35,6 +35,45 @@ class SnapshotProbeTests(unittest.TestCase):
             self.assertEqual(self.lua.globals().reports,1)
             self.assertIn(f'WORLD_IMPORTED_{version}:1',self.lua.globals().hashed_data)
 
+    def test_seta_tells_every_player_who_it_waits_for_that_it_runs_and_who_stopped_it(self):
+        """lockstep_seta.h: each tick the probe reads the session's SETA (gate.seta_state) and says each change in the chat
+        box and the info line: waiting for whom (again every 300 ticks), running, off by whom, stopped by whom and why."""
+        self.lua.execute('''
+          local gate=package.loadlib('gate')()
+          seta={1,0,3,0,0,0,0,0,100.0,0}
+          gate.seta_state=function() return unpack(seta) end
+          gate.seta_status=function() return 'armed=1' end
+          X4LAN_CHAT={started=true,notices={},section={name_of=function(k) return ({'Mara','Tobi','Ren'})[k] end}}
+          X4LAN_CHAT.notice=function(text,color,kind) X4LAN_CHAT.notices[#X4LAN_CHAT.notices+1]=text end
+          state.boot_phase=3;state.issued=1;is_menu=false
+        ''')
+        self.lua.execute(SOURCE)
+        self.lua.execute('X4LAN_SETA_VIEW.armed=true')
+        def tick(t, values):
+            self.lua.execute('seta={%s};state.issued=%d;update()' % (values, t))
+        tick(1, '1,0,3,0,0,0,0,0,100.0,0')            # nobody asks: nothing to say
+        tick(2, '1,0,3,1,0,0,0,0,100.0,0')            # Mara asks
+        tick(3, '1,0,3,1,0,0,0,0,100.1,0')            # still waiting: said once
+        tick(303, '1,0,3,1,0,0,0,0,110.0,0')          # 300 ticks later: again
+        tick(304, '1.2,1,3,3,0,0,0,0,110.1,0')        # Tobi asks too: running
+        tick(305, '6,1,3,3,0,0,0,0,111.0,0')
+        tick(400, '1,0,3,1,2,2,10,399,130.0,0')       # Tobi under fire: stopped, Mara still asks, Tobi held
+        tick(401, '1,0,3,0,0,2,10,399,130.0,0')       # Mara turns hers off, Tobi's was ended: idle
+        tick(402, '1.1,1,3,3,0,2,10,399,130.1,0')     # both ask again: running
+        tick(403, '1,0,3,1,0,2,10,399,130.2,0')       # Tobi turns his off: Mara waits for him
+        tick(500, '6,1,3,3,0,2,10,399,140.0,0')       # both ask: running
+        tick(501, '6,1,3,3,0,2,12,501,140.2,0')       # one X4 check ends both requests in this frame (12: the one player controller)
+        tick(502, '1,0,3,0,0,2,12,501,140.3,0')       # the next step sees both off: one line naming both, no 'stopped asking'
+        notices = list(self.lua.globals().X4LAN_CHAT.notices.values())
+        self.assertEqual(notices, ['SETA: waiting for Tobi', 'SETA: waiting for Tobi', 'SETA 6x', 'SETA stopped: Tobi is under fire',
+                                   'SETA: waiting for Tobi', 'SETA off: Mara stopped asking', 'SETA 6x',
+                                   'SETA off: Tobi stopped asking - waiting for Tobi', 'SETA 6x', 'SETA stopped: Tobi was moved (Mara too)'])
+        self.assertIn('SETA_NOTICE tick=502 text=SETA stopped: Tobi was moved (Mara too)', chr(10).join(self.lua.globals().logs.values()))
+        logs = chr(10).join(self.lua.globals().logs.values())
+        self.assertIn('SETA_STATE tick=304 state=run speed=1.2000 engaged=1 present=3 requests=3 veto=0 waiting=0 game=110.100000', logs)
+        self.assertIn('SETA_NOTICE tick=400 text=SETA stopped: Tobi is under fire', logs)
+        self.assertEqual(self.lua.eval('X4LAN_SETA_VIEW.names(7)'), 'Mara, Tobi and Ren')
+
     def test_play_mode_keeps_the_world_digest_and_skips_the_pages(self):
         self.lua.execute('''
           X4LAN_CONFIG.native_gate_world_hash_stride=1
@@ -252,6 +291,28 @@ class SnapshotProbeTests(unittest.TestCase):
             self.assertEqual(self.lua.globals().overlap_calls, expect)
             lines = list(self.lua.globals().logs.values())
             self.assertEqual(any('GRAVIDAR_OVERLAP_ARMED' in line for line in lines), bool(expect))
+            self.assertFalse(any('CONFIG_REFUSED' in line for line in lines))
+
+    def test_gravidar_overlap_modes(self):
+        # lockstep_gravidar.h: true is 'early'; 'pass' publishes right before the pathing release; the test key takes a mode.
+        for config, slot, expect in (("X4LAN_CONFIG.native_gate_gravidar_overlap='pass'", 'p2', 'pass'),
+                                     ('X4LAN_CONFIG.native_gate_gravidar_overlap=true', 'p1', 'early'),
+                                     ("X4LAN_CONFIG.native_gate_gravidar_overlap_test={2,'pass'}", 'p2', 'pass'),
+                                     ("X4LAN_CONFIG.native_gate_gravidar_overlap='pass';X4LAN_CONFIG.native_gate_gravidar_overlap_test={1,false}", 'p1', None)):
+            self.setUp()
+            self.lua.execute('''
+              X4LAN_CONFIG.native_gate_serial_pathing=true
+              X4LAN_CONFIG.native_gate_radar_serial=true
+              %s
+              X4LAN_CONFIG.slot='%s'
+              local gate=package.loadlib('gate')();overlap_mode='none'
+              gate.gravidar_overlap=function(mode) overlap_mode=mode;return 1 end
+              gate.gravidar_overlap_status=function() return 'armed=2 mode=pass pending=0 kicks=0' end
+            ''' % (config, slot))
+            self.lua.execute(SOURCE);self.lua.execute('update();update();update()')
+            self.assertEqual(self.lua.globals().overlap_mode, expect or 'none', config)
+            lines = list(self.lua.globals().logs.values())
+            self.assertEqual(any(('GRAVIDAR_OVERLAP_ARMED mode=%s' % expect) in line for line in lines), bool(expect), config)
             self.assertFalse(any('CONFIG_REFUSED' in line for line in lines))
 
     def test_path_parallel_refuses_without_travel_determinism(self):
@@ -6439,6 +6500,21 @@ class StatusStrideTests(unittest.TestCase):
                 self.setUp();self.lua.execute('X4LAN_CONFIG.native_gate_trace_window='+value)
                 with self.assertRaises(LuaError):self.lua.execute(SOURCE)
                 self.assertEqual(self.lua.globals().loads,0);self.assertEqual(self.lua.globals().boots,0)
+
+    def test_memory_rows_every_n_ticks_with_lua_and_gate_memory(self):
+        """MEMORY rows (lockstep_mem_count.h): every native_gate_memory_rows ticks (one game minute when absent), written at
+        once also on held ticks, with the UI Lua state's memory and the gate's status; none with false or an older gate."""
+        extra='gate.memory_status=function() return "private=7 ws=6 heap=5 tick="..state.issued end;'
+        lines=self.run_ticks(9,extra+'X4LAN_CONFIG.native_gate_memory_rows=4;X4LAN_CONFIG.native_gate_status_stride=60')
+        rows=[line for line in lines if 'NATIVE_GATE MEMORY ' in line]
+        self.assertEqual(self.ticks(rows,'MEMORY'),[4,8])
+        self.assertRegex(rows[0],r'MEMORY tick=4 lua_kb=\d+ private=7 ws=6 heap=5 tick=4$')
+        self.setUp()
+        self.assertEqual(self.ticks(self.run_ticks(9,extra),'MEMORY'),[])   # absent: every 1800 ticks
+        self.setUp()
+        self.assertEqual(self.ticks(self.run_ticks(3,extra+'X4LAN_CONFIG.native_gate_memory_rows=false'),'MEMORY'),[])
+        self.setUp()
+        self.assertEqual(self.ticks(self.run_ticks(8,'X4LAN_CONFIG.native_gate_memory_rows=4'),'MEMORY'),[])   # no memory_status
 
     def test_stride_one_writes_every_tick_and_off_is_the_default(self):
         lines=self.run_ticks(4,'X4LAN_CONFIG.native_gate_status_stride=1')

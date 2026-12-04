@@ -166,7 +166,7 @@ static uint64_t nav_controller_key(const unsigned char *controller,unsigned *kla
 #define NAV_CREATED_TICK_LIMIT 0x7fffffULL
 static uint64_t nav_created_tick(uint64_t key) {return (key>>NAV_CREATED_TICK_SHIFT)&NAV_CREATED_TICK_LIMIT;}
 static void nav_probe_apply(const unsigned char *controller,double time) {
-    unsigned char *probe=NULL,*ship=NULL,on=0;double due=0,now=time-gate_tick_dt();
+    unsigned char *probe=NULL,*ship=NULL,on=0;double due=0,now=time-gate_step_dt();
     if(!isfinite(time) || !read_local(controller+NAV_F_PROBE,&probe,8) || !probe || !read_local(probe+0x3e8,&on,1) ||
        !read_local(probe+0x3e0,&due,8)) return;
     if(nav_probe_tick!=stats.issued) {nav_probe_tick=stats.issued;nav_probe_frame_pins=nav_probe_frame_inits=0;}
@@ -220,7 +220,7 @@ static unsigned nav_params_count;
 static int nav_params_armed;
 static uint64_t nav_params_pins,nav_params_inits,nav_params_unmapped,nav_params_created,nav_params_first,nav_params_tick=UINT64_MAX,nav_params_frame_pins,nav_params_frame_inits;
 static void nav_params_apply(const unsigned char *controller,double time) {
-    unsigned char on=0;double due=0,now=time-gate_tick_dt();
+    unsigned char on=0;double due=0,now=time-gate_step_dt();
     if(!isfinite(time) || !read_local(controller+0xd8,&on,1) || !read_local(controller+0xd0,&due,8)) return;
     if(nav_params_tick!=stats.issued) {nav_params_tick=stats.issued;nav_params_frame_pins=nav_params_frame_inits=0;}
     unsigned klass;uint64_t key=nav_controller_key(controller,&klass);

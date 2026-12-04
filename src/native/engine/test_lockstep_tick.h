@@ -18,6 +18,16 @@ static void test_tick(void) {
     assert(!gate_pace_deadline(&p,5000+f*3/30,f,30) && p.count==2);                /* 33 ms late: no hold */
     assert(gate_pace_deadline(&p,5000+f*3/30,f,30)==5000+f*3/30 || p.count==3);
     assert(!gate_pace_deadline(&p,5000+f*10,f,30) && p.rebases==1 && p.origin==5000+f*10 && !p.count);
+    /* The inputs' phase: inputs first held 10 ms after the next deadline move the origin by 12 ms once (the 2 ms cushion);
+     * held in time, or not known, nothing moves; further off than the catch-up limit the re-base is the deadline's. */
+    {
+        const int64_t o=p.origin,next=o+f/30;
+        assert(!gate_pace_slip(&p,next-f/1000,f,30) && !gate_pace_slip(&p,0,f,30) && p.origin==o && !p.slips);
+        assert(gate_pace_slip(&p,next+f/100,f,30) && p.origin==o+f/100+f*GATE_PACE_SLIP_CUSHION_US/1000000 && p.slips==1);
+        assert(gate_pace_deadline(&p,next+f/100,f,30)==next+f/100+f*GATE_PACE_SLIP_CUSHION_US/1000000 && p.count==1);
+        assert(!gate_pace_slip(&p,p.origin+2*f/30+f,f,30) && p.slips==1);
+        gate_pace_state none={0};assert(!gate_pace_slip(&none,5000,f,30) && !none.origin);
+    }
     /* A real hold: 7 frames at 60 Hz take at least 6/60 s, each frame cheap. */
     assert(gate_tick_configure(60,1,0));memset(&gate_pace,0,sizeof(gate_pace));gate_pace_sum_us=0;
     LARGE_INTEGER a,b,q;QueryPerformanceFrequency(&q);QueryPerformanceCounter(&a);

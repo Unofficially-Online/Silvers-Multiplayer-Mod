@@ -16,7 +16,7 @@ import subprocess
 import sys
 import time
 
-from . import chatlog, extension, game, instance, profile, steam
+from . import chatlog, extension, game, instance, ownsettings, profile, steam
 from . import saves as periodic
 
 ROOT = Path(__file__).resolve().parents[3]
@@ -98,6 +98,9 @@ class Options:
     # join and its file service hands the join files out on the relay's port number (TCP).
     open_slots: tuple = ()
     relay_hook: object = None  # monitor_play hands it every relay log line (hotjoin.HostJoins.line)
+    # monitor_play hands it (client k, line) for every line of its clients' X4 logs (netlobby: netplay.Flow.client_line,
+    # the sync view's SYNCVIEW_OUT row starts the automatic desync report at once on every player's PC)
+    client_hook: object = None
     # One X4 for one player (x4ls play --solo K): only client K starts; the relay stands in for every other slot from tick 0
     # (relay --stand-in, the protocol 4 drop mask), so their players sit idle and neutral in every world (solo_check).
     solo: int | None = None
@@ -141,6 +144,7 @@ class JoinOptions:
     never_focus: bool = False    # with focus False: for the whole session (a scripted client beside a person at work)
     tile_skip: int = 0           # the window's cell on the tiling grid (other sessions' windows hold the cells before it)
     running: object = None       # the slot is played by an X4 that already runs (join_running): no X4 starts
+    client_hook: object = None   # as Options.client_hook (every line of this client's X4 log)
 
 
 class NotInPlace(SystemExit):
@@ -174,7 +178,9 @@ def x4_running():
 
 
 def other_clients(timeout=None):
-    """Running X4 processes as (pid, is a launcher client): one whose command line names a disposable profile.
+    """Running X4 processes as (pid, is a launcher client): one whose command line names a launcher profile, any id of
+    ownsettings.ours (45800..45899), not only this checkout's ALL_PROFILES: on a test PC another checkout's slots may use
+    ids added after this one (3 Dec: X4 on 45863/45864 stopped every older checkout's play with "X4 is running").
     timeout: seconds for PowerShell's answer (subprocess.TimeoutExpired after them); None waits as long as it takes."""
     out = subprocess.run(['powershell', '-NoProfile', '-Command',
                           "Get-CimInstance Win32_Process -Filter \"Name='X4.exe'\" | ForEach-Object { '{0}|{1}' -f $_.ProcessId, $_.CommandLine }"],
@@ -185,7 +191,7 @@ def other_clients(timeout=None):
         pid, _, command = line.partition('|')
         if pid.strip().isdigit():
             match = re.search(r'-personalfolderid\s+(\d+)', command)
-            found.append((int(pid), bool(match) and int(match.group(1)) in profile.ALL_PROFILES))
+            found.append((int(pid), bool(match) and ownsettings.ours(match.group(1))))
     return found
 
 
@@ -250,6 +256,18 @@ def play_settings(overlay, clients=2):
 ADAPTIVE_KMAX = 8            # the relay's --lookahead: k=8 covers about a 250 ms round trip at 30 Hz
 ADAPTIVE_SLACK = 1           # pilot delay ticks above k+2 for an internet link (plan k > 1): room to raise k mid-session
 ADAPTIVE_PILOT_MAX = 10      # the own-ship prediction's horizon cap (probe: native_gate_own_predict_horizon 10)
+# Relay forwarding (protocol 5 extension 2, docs/LOCKSTEP-NSLOT-WIRE.txt FORWARDING): every proposal goes on to the other
+# players at once and the input lag covers the slowest pair of players through the relay, not each one's round trip.
+# On by default (3 Dec: in sync live with 2 clients at 150 and 200 ms and with 3 players on three PCs); X4LS_ADAPTIVE_FORWARD=0
+# turns it off (relay and clients). A client of an older release never says NGFWDON: the relay then plans as before.
+
+
+def forward_switch(environ):
+    """Relay forwarding for this launcher's sessions: on unless X4LS_ADAPTIVE_FORWARD=0."""
+    return environ.get('X4LS_ADAPTIVE_FORWARD', '1') != '0'
+
+
+ADAPTIVE_FORWARD = forward_switch(os.environ)
 # Overlay settings that need a fixed window (the probe refuses them with native_gate_lookahead = 'adaptive', or they are
 # protocol 3/4 only: hot join, wire crypto, peer links), and a mixed Windows/Linux session (no protocol 5 in the Linux gate).
 FIXED_WINDOW_KEYS = ('native_gate_lookahead', 'native_gate_lookahead_max', 'native_gate_pilot_delay',
@@ -330,20 +348,23 @@ def measured_window_ok(overlay):
 def adaptive_tail():
     """The client config lines of an adaptive session (after the overlay's own, so they win)."""
     return (f"X4LAN_CONFIG.native_gate_lookahead = 'adaptive'\n"
-            f'X4LAN_CONFIG.native_gate_lookahead_max = {ADAPTIVE_KMAX}\n')
+            f'X4LAN_CONFIG.native_gate_lookahead_max = {ADAPTIVE_KMAX}\n'
+            + ('X4LAN_CONFIG.native_gate_adaptive_forward = true\n' if ADAPTIVE_FORWARD else ''))
 
 
 def adaptive_relay_args():
     """The relay's protocol 5 options of an adaptive session: the plan at tick 0, raises during the session (pilot records
     refuse lowering), and the slack only where the link needs more than the LAN window."""
-    return ['--lookahead', str(ADAPTIVE_KMAX), '--adaptive', '--adaptive-changes', '--adaptive-raise-settle', '2',
-            '--adaptive-slack', str(ADAPTIVE_SLACK), '--adaptive-pilot-max', str(ADAPTIVE_PILOT_MAX)]
+    return (['--lookahead', str(ADAPTIVE_KMAX), '--adaptive', '--adaptive-changes', '--adaptive-raise-settle', '2',
+             '--adaptive-slack', str(ADAPTIVE_SLACK), '--adaptive-pilot-max', str(ADAPTIVE_PILOT_MAX)]
+            + (['--adaptive-forward'] if ADAPTIVE_FORWARD else []))
 
 
 # Test rigs (user, 1 Dec): every live multi-client test on one PC plays as over the internet, at a 150 ms round trip
 # emulated by the relay (--latency-ms: half before a datagram is read, half before the answer leaves). x4ls play and
 # x4ls session take --net-delay MS, or X4LS_NET_DELAY_MS=MS; 0 only when asked. A solo client and a session with players
-# on other PCs (a real network) get none unless asked. The netplay paths (host, join, lobby, serve, the master) never.
+# on other PCs (a real network) get none unless asked. The netplay paths (host, join, lobby, the master) never; x4ls serve
+# only when X4LS_NET_DELAY_MS is set (a test of a kit's server with every client on one PC: explicit_net_delay_ms).
 NET_DELAY_DEFAULT_MS = 150
 
 
@@ -366,6 +387,32 @@ def net_delay_ms(o):
     if not 0 <= value <= 2000:
         raise SystemExit(f'the emulated round trip must be 0..2000 ms, not {value:g}')
     return value
+
+
+def explicit_net_delay_ms():
+    """X4LS_NET_DELAY_MS when it is set, else None: x4ls serve takes no default delay (its players are on a real network),
+    only this explicit one, for a test of a kit's server with every client on one PC."""
+    text = os.environ.get('X4LS_NET_DELAY_MS', '').strip()
+    if not text:
+        return None
+    try:
+        value = float(text)
+    except ValueError:
+        raise SystemExit(f'X4LS_NET_DELAY_MS must be a number of milliseconds, not {text!r}') from None
+    if not 0 <= value <= 2000:
+        raise SystemExit(f'the emulated round trip must be 0..2000 ms, not {value:g}')
+    return value or None
+
+
+def replay_absent(relay_args):
+    """Journal replay (test only, docs/LAUNCHER.md): the slots of `--replay-absent K[,K]` among the relay arguments after `--`;
+    the relay serves them from the journal, so no client starts for them."""
+    args = list(relay_args)
+    for i, a in enumerate(args):
+        value = args[i + 1] if a == '--replay-absent' and i + 1 < len(args) else a.partition('=')[2] if a.startswith('--replay-absent=') else None
+        if value is not None:
+            return {int(v) for v in value.split(',') if v.strip()}
+    return set()
 
 
 def relay_command(o, port, token, run):
@@ -393,6 +440,9 @@ def relay_command(o, port, token, run):
         cmd += ['--stall-drop-ms', f'{o.stall_drop_ms:g}']
     if o.net_delay_ms:
         cmd += ['--latency-ms', f'{o.net_delay_ms:g}']   # a test rig's emulated round trip (net_delay_ms)
+    if o.net_delay_ms and os.environ.get('X4LS_NET_DELAY_SLOTS'):
+        # Test rigs: some slots' own round trip (S=MS,...: e.g. 1=0,2=200, the relay on player 1's PC; forwarding's test).
+        cmd += ['--latency-slot-ms', os.environ['X4LS_NET_DELAY_SLOTS']]
     if o.remote_slots or (o.open_slots and o.bind != '127.0.0.1'):
         # the host's own clients send to the bound address, so it is one of the allowed sources too
         cmd += ['--bind', o.bind, '--allow-from', ','.join(dict.fromkeys((*o.allow_from, o.bind)))]
@@ -467,7 +517,24 @@ def client_tail(arm_at=None, checkpoint_at=None, relay_host=None, adaptive=False
         tail += adaptive_tail()
     elif window:
         tail += window_tail(window)
-    return tail
+    return tail + test_desync_tail()
+
+
+TEST_DESYNC = re.compile(r'([1-8]):(\d{1,7})(:world)?')
+
+
+def test_desync_tail(text=None):
+    """Test only: X4LS_TEST_DESYNC='K:T' (or 'K:T:world') forces a desync on client K from step T
+    (native_gate_test_desync, docs/NETPLAY.md "The desync report"); every client of the session gets the same line and
+    only client K acts on it. '' without it."""
+    text = (os.environ.get('X4LS_TEST_DESYNC', '') if text is None else text).strip()
+    if not text:
+        return ''
+    found = TEST_DESYNC.fullmatch(text)
+    if not found:
+        raise SystemExit(f"X4LS_TEST_DESYNC must be 'slot:step' or 'slot:step:world', not {text!r}")
+    world = ', world = true' if found.group(3) else ''
+    return f'X4LAN_CONFIG.native_gate_test_desync = {{slot = {found.group(1)}, tick = {found.group(2)}{world}}}\n'
 
 
 def remote_config(host, port, token, slot, clients, arm_at, adaptive=False, window=None):
@@ -508,8 +575,31 @@ def client_command(view, profile_id, k, seed=SESSION_SEED):
     # -seed: X4's session seed; JobDB seeds every job's generator at import from job ID xor this seed
     # (lockstep_spawn_rng.h), so without one each client spawns different job ships from tick 0.
     # -nocputhrottle: background client windows keep full speed.
+    budget = gpu_memory_mb(os.environ.get('X4LS_GPU_MEMORY_MB'), k)
     return [str(view / 'X4.exe'), '-personalfolderid', str(profile_id), '-skipintro', '-noworkshopsync',
-            '-nocputhrottle', f'-seed:{seed}', '-debug', 'scripts', '-logfile', f'x4ls-c{k}.log']
+            '-nocputhrottle', f'-seed:{seed}', '-debug', 'scripts',
+            *(['-gpumemorybudget', str(budget)] if budget else []), '-logfile', f'x4ls-c{k}.log']
+
+
+def gpu_memory_mb(spec, k):
+    """X4LS_GPU_MEMORY_MB (test only): X4's -gpumemorybudget in MB for client k, from 'MB' (every client) or
+    'K:MB,K2:MB'. X4 keeps its video memory (texture and buffer pools) within this budget; without it the budget is the
+    card's local heap less a reserve (X4 9.00 0x141013f4b..0x141013f94; the option's parser 0x14122263b multiplies the
+    value by 1024 twice), so every X4 on a 32 GB card holds 3.4..4.4 GB. A PC that runs many test clients at once sets it
+    lower. Render only: a capped client and an uncapped one keep equal census records (docs/LAUNCHER.md, 3 Dec).
+    None when unset."""
+    text = (spec or '').strip()
+    if not text:
+        return None
+    if re.fullmatch(r'\d+', text):
+        return int(text) or None
+    for part in text.split(','):
+        head, _, value = part.partition(':')
+        if not (head.strip().isdigit() and value.strip().isdigit()):
+            raise SystemExit(f'X4LS_GPU_MEMORY_MB: bad value {spec!r} (MB, or K:MB,K2:MB)')
+        if int(head) == k:
+            return int(value) or None
+    return None
 
 
 def kill(pid):
@@ -846,7 +936,11 @@ def run(o: Options, log=print):
     lanes = Path(o.lanes) if o.lanes else Path(os.path.splitdrive(str(install))[0] + '\\x4ls-lanes')
     run_dir = o.runs / time.strftime('%Y%m%d-%H%M%S')
     run_dir.mkdir(parents=True)
-    local = [o.solo] if o.solo is not None else [k for k in range(1, o.clients + 1) if k not in remote and k not in opened]
+    absent = replay_absent(o.relay_args)
+    local = [o.solo] if o.solo is not None else [k for k in range(1, o.clients + 1)
+                                                if k not in remote and k not in opened and k not in absent]
+    if not local:
+        raise SystemExit('--replay-absent leaves no client to start')
     port, token = o.port or free_udp_port(o.bind if opened else None), secrets.token_hex(16)
     state = {'run': str(run_dir), 'views': [], 'pids': [], 'relay_pid': None}
     save_state(o, state)
@@ -1022,7 +1116,8 @@ def join(o: JoinOptions, log=print):
     play = Options(clients=o.clients, overlay=o.overlay, snapshot=o.snapshot, tick_hz=o.tick_hz, width=o.width,
                    height=o.height, timeout=o.timeout, play=True, close_when_over=o.close_when_over,
                    ended_waits=o.player_closes,
-                   display=o.display, focus=o.focus, never_focus=o.never_focus and not o.focus, tile_skip=o.tile_skip)
+                   display=o.display, focus=o.focus, never_focus=o.never_focus and not o.focus, tile_skip=o.tile_skip,
+                   client_hook=o.client_hook)
     import threading
     placed, started = threading.Event(), []
     if play.display or not play.focus:
@@ -1103,7 +1198,7 @@ def join_running(o: JoinOptions, log=print):
     run_dir.mkdir(parents=True, exist_ok=True)
     play = Options(clients=o.clients, overlay=o.overlay, snapshot=o.snapshot, tick_hz=o.tick_hz, width=o.width,
                    height=o.height, timeout=o.timeout, play=True, close_when_over=o.close_when_over,
-                   ended_waits=o.player_closes)
+                   ended_waits=o.player_closes, client_hook=o.client_hook)
     log(f'client {o.slot}: the running X4 pid {running.proc.pid} (profile {running.profile_id}) plays it, relay '
         f'{host}:{port}; it waits in its start menu for the join files')
     running.started()
@@ -1364,6 +1459,11 @@ def monitor_play(o, run_dir, relay, clients, log):
                     for line in tails[k].lines():
                         keeper.line(k, line, save_folders[k])
                         chat.line(k, line)
+                        if o.client_hook:
+                            try:
+                                o.client_hook(k, line)
+                            except Exception as error:   # noqa: BLE001 - a watcher's failure never ends the session
+                                log(f'client {k}: the line watcher failed: {type(error).__name__}: {error}')
                         if FAIL.search(line):
                             errors.write(f'{stamp} client{k} {line}\n')
                             errors.flush()

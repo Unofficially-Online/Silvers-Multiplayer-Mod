@@ -542,7 +542,7 @@ static void test_rd_clock(void) {
     rdisp_judder_note(2900,9,0.5,unit);assert(rdisp_judder_n==4);   /* not after the previous presentation: not counted */
     rdisp_judder_note(4000,20,0.0,unit);assert(rdisp_judder_n==4); /* N jumped */
     /* Arming: 'gap' or 'steady' before the start, the same after. */
-    assert(rdisp_clock_of("gap",3)==RDISP_CLOCK_GAP && rdisp_clock_of("steady",6)==RDISP_CLOCK_STEADY && rdisp_clock_of("smooth",6)<0 && rdisp_clock_of(NULL,0)<0);
+    assert(rdisp_clock_of("gap",3)==RDISP_CLOCK_GAP && rdisp_clock_of("steady",6)==RDISP_CLOCK_STEADY && rdisp_clock_of("jitter",6)<0 && rdisp_clock_of(NULL,0)<0);
     assert(rdisp_clock_arm(RDISP_CLOCK_GAP,0) && rdisp_clock_mode==RDISP_CLOCK_GAP && !rdisp_clock_arm(-1,0));
     assert(rdisp_clock_arm(RDISP_CLOCK_STEADY,0) && rdisp_clock_arm(RDISP_CLOCK_STEADY,1) && !rdisp_clock_arm(RDISP_CLOCK_GAP,1));
     /* Through the render wrapper: in 'steady' a step frame is drawn at the clock's offset too (a reset puts it at 0.5). */
@@ -560,8 +560,119 @@ static void test_rd_clock(void) {
     gate_tick_hz=saved_hz;rf_fps=saved_fps;render_rng_mode=saved_mode;stats.issued=saved_issued;stats.active=0;
     render_rng_calls=render_rng_steps=render_rng_unknown=render_rng_ids=0;render_rng_frame=UINT64_MAX;rf_slot10_r_us=rf_slot10_step_us=rf_slot10_r_calls=0;
 }
+/* RENDER_PACE: drawn times paired with the presents that show them (a midstep's with a midstep present, any other with a
+ * FrameTick's), the advance and the drawn speed per shown frame; a cancelled midstep dropped, a present without a frame
+ * unpaired, a long gap and a jump started anew, a full queue, the window reset by the status. */
+static void test_rd_pace_reset(void) {
+    memset(&rpace_all,0,sizeof(rpace_all));memset(&rpace_win,0,sizeof(rpace_win));rpace_head=rpace_count=0;rpace_have_last=0;
+    rpace_dropped=rpace_unpaired=rpace_gaps=rpace_overflow=0;
+    for(unsigned k=0;k<RPACE_KINDS;k++) {rpace_late[k]=0;rpace_late_n[k]=0;}
+}
+static void test_rd_pace(void) {
+    unsigned saved_hz=gate_tick_hz;gate_tick_hz=30;
+    const int64_t step=rf_freq()/30;
+    test_rd_pace_reset();
+    rpace_present(0,1000);assert(rpace_unpaired==1 && !rpace_have_last);   /* nothing drawn yet */
+    /* Step frame N at 0 and the midstep at 0.5, shown half a step apart: every advance 0.5, the speed 1. */
+    int64_t p=1000*step;
+    for(unsigned k=0;k<40;k++) {
+        rpace_drawn(100.0+k,RPACE_KIND_STEP,0);rpace_present(0,p);p+=step/2;
+        rpace_drawn(100.5+k,RPACE_KIND_MID,0);rpace_present(1,p);p+=step/2;
+    }
+    assert(rpace_all.n==79 && rpace_win.n==79 && !rpace_dropped && rpace_unpaired==1 && !rpace_all.stalls && !rpace_gaps);
+    assert(rpace_pct(rpace_all.hist_a,rpace_all.n,100)==515 && rpace_pct(rpace_all.hist_a,rpace_all.n,900)==515);
+    assert(rpace_pct(rpace_all.hist_r,rpace_all.n,100)==1015 && rpace_pct(rpace_all.hist_r,rpace_all.n,900)==1015);
+    assert(fabs(rpace_all.sum_j2)<1e-6);
+    /* A cancelled midstep: its frame waits until the next FrameTick present drops it; that present shows a whole step. */
+    rpace_drawn(140.0,RPACE_KIND_STEP,0);rpace_present(0,p);p+=step/2;
+    rpace_drawn(140.5,RPACE_KIND_MID,0);rpace_drawn(141.0,RPACE_KIND_STEP,0);rpace_present(0,p);p+=step/2;
+    assert(rpace_dropped==1 && rpace_all.n==81 && fabs(rpace_last_d-141.0)<1e-12);
+    /* The same drawn time twice (a stall): advance 0. */
+    rpace_drawn(141.0,RPACE_KIND_STEP,0);rpace_present(0,p);p+=step/2;
+    assert(rpace_all.n==82 && rpace_all.stalls==1);
+    /* A present over RPACE_GAP_MS later (a save) and a jump of the drawn time: no sample, started anew. */
+    p+=rf_freq();rpace_drawn(142.0,RPACE_KIND_STEP,0);rpace_present(0,p);assert(rpace_gaps==1 && rpace_all.n==82);
+    p+=step/2;rpace_drawn(160.0,RPACE_KIND_STEP,0);rpace_present(0,p);assert(rpace_gaps==2 && rpace_all.n==82);
+    p+=step/2;rpace_drawn(160.5,RPACE_KIND_MID,0);rpace_present(1,p);assert(rpace_all.n==83);
+    /* A full queue drops its oldest frame. */
+    for(unsigned k=0;k<RPACE_QUEUE+1;k++) rpace_drawn(170.0+k,RPACE_KIND_STEP,0);
+    assert(rpace_overflow==1 && rpace_count==RPACE_QUEUE);
+    char text[1024];assert(rpace_status(text,sizeof(text)) && strstr(text,"clock=gap dropped=1 unpaired=1 gaps=2 overflow=1 auto=0/0/0/0 late_us=0/0/0 n=83 ") &&
+                           strstr(text," w_n=83 ") && strstr(text," adv_x1000=515/515/515 ") && strlen(text)<700);
+    assert(rpace_status(text,sizeof(text)) && strstr(text," n=83 ") && strstr(text," w_n=0 "));   /* the window starts anew */
+    /* The calibration: each kind's real presents against its estimates, a moving mean (the first sets it), a late one over a
+     * tenth of a second ignored, frames without an estimate not counted. */
+    test_rd_pace_reset();
+    const int64_t ms=rf_freq()/1000;p=5000*step;
+    rpace_drawn(10.0,RPACE_KIND_STEP,p-2*ms);rpace_present(0,p);assert(rpace_late_of(RPACE_KIND_STEP)==2*ms);
+    p+=step/2;rpace_drawn(10.5,RPACE_KIND_MID,p-3*ms);rpace_present(1,p);assert(rpace_late_of(RPACE_KIND_MID)==3*ms);
+    p+=step/2;rpace_drawn(11.0,RPACE_KIND_STEP,p-10*ms);rpace_present(0,p);assert(rpace_late_of(RPACE_KIND_STEP)==2*ms+(8*ms)/8);
+    p+=step/2;rpace_drawn(11.5,RPACE_KIND_RENDER,p-ms);rpace_present(0,p);assert(rpace_late_of(RPACE_KIND_RENDER)==ms);
+    p+=step/2;rpace_drawn(12.0,RPACE_KIND_STEP,p-200*ms);rpace_present(0,p);assert(rpace_late_of(RPACE_KIND_STEP)==3*ms);
+    p+=step/2;rpace_drawn(12.5,RPACE_KIND_MID,0);rpace_present(1,p);assert(rpace_late_of(RPACE_KIND_MID)==3*ms && rpace_late_n[RPACE_KIND_MID]==1);
+    assert(rpace_late_of(-1)==0 && rpace_late_of(RPACE_KINDS)==0);
+    assert(rpace_status(text,sizeof(text)) && strstr(text," late_us=3000/1000/3000 "));
+    test_rd_pace_reset();gate_tick_hz=saved_hz;
+}
+/* The smooth clock (native_gate_render_clock 'smooth'): it runs at the measured step period, not the tick: steps 1.2 ticks
+ * apart (a game behind real time) with two frames a step settle at an advance of half a step a frame (within 3%), where
+ * 'steady' would pin at the clamp; a late step clamps at 1 and the clock comes back; N jumping resets; arming. */
+static void test_rd_smooth(void) {
+    const int64_t step=1000000,period=6*step/5;
+    rdisp_clock_valid=0;rdisp_clock_resets=0;
+    assert(rdisp_smooth(0,5,0,0)==0.0);
+    double s=rdisp_smooth(10*step,5,step,period);assert(s==RDISP_CLOCK_TARGET && rdisp_clock_resets==1);
+    int64_t p=10*step;uint64_t n=5;double prev=-1,low=9,high=-9;
+    for(unsigned k=1;k<=400;k++) {
+        p+=period/2;if(!(k&1)) ++n;s=rdisp_smooth(p,n,step,period);
+        if(k>300) {const double d=(double)n+s-prev;if(d<low) low=d;if(d>high) high=d;}
+        prev=(double)n+s;
+    }
+    assert(low>0.485 && high<0.515 && rdisp_clock_resets==1 && s>0.2 && s<0.3);
+    /* the same cadence with the tick as the unit (no period yet, or an implausible one) runs at the tick */
+    assert(rdisp_smooth(p+period/2,n,step,0)>s);
+    /* a late step: the same N for three frames reaches the clamp, the step's arrival comes back inside */
+    p+=period;for(unsigned k=0;k<3;k++) {p+=period/2;s=rdisp_smooth(p,n,step,period);}
+    assert(s==1.0);
+    p+=period/2;++n;s=rdisp_smooth(p,n,step,period);assert(s>0.4 && s<0.6 && rdisp_clock_resets==1);
+    /* N jumped (a stall, a join): anew at the target */
+    p+=period/2;n+=10;s=rdisp_smooth(p,n,step,period);assert(s==RDISP_CLOCK_TARGET && rdisp_clock_resets==2);
+    /* arming and the status name */
+    assert(rdisp_clock_of("smooth",6)==RDISP_CLOCK_SMOOTH && rdisp_clock_arm(RDISP_CLOCK_SMOOTH,0) && rdisp_clock_mode==RDISP_CLOCK_SMOOTH);
+    assert(rdisp_clock_arm(RDISP_CLOCK_SMOOTH,1) && !rdisp_clock_arm(RDISP_CLOCK_GAP,1) && !strcmp(rdisp_clock_names[rdisp_clock_mode],"smooth"));
+    rdisp_clock_mode=RDISP_CLOCK_GAP;rdisp_clock_valid=0;rdisp_clock_resets=0;
+    /* Its presentations: a step's picture at the next step's pace deadline when no render-only frame fits before it, else the
+     * next frame's start; without a deadline the next frame's start; a render-only frame and a midstep as rdisp_present_at. */
+    unsigned saved_hz=gate_tick_hz;const gate_pace_state saved_pace=gate_pace;
+    const int64_t saved_last=rf_last_start,saved_interval=rf_interval,saved_estimate=rf_estimate,saved_start=rf_frame_start;
+    const int saved_render=rdisp_render_frame;const LONG saved_mid=rmid_open;const int64_t saved_present=rmid_present;
+    gate_tick_hz=30;const int64_t f=rf_freq(),tick=f/30,ms=f/1000,now=rf_qpc();
+    rdisp_render_frame=0;rmid_open=0;rf_interval=f/60;rf_estimate=2*ms;
+    gate_pace.origin=now;gate_pace.count=0;                 /* the next step's deadline: now + a tick */
+    rf_last_start=now-ms;                                   /* a render-only frame (2 ms) fits before it: the next start */
+    assert(rdisp_present_smooth()==rf_last_start+rf_interval);
+    rf_last_start=now+tick-rf_interval+ms;                  /* the next start a ms after the deadline: the step's FrameTick */
+    assert(rdisp_present_smooth()==now+tick);
+    gate_pace.origin=0;                                     /* no deadline (behind): the next start */
+    assert(rdisp_present_smooth()==now+tick+ms);
+    rdisp_render_frame=1;rf_frame_start=now;assert(rdisp_present_smooth()==now+rf_interval);
+    rmid_open=1;rmid_present=now+5*ms;assert(rdisp_present_smooth()==now+5*ms);
+    gate_tick_hz=saved_hz;gate_pace=saved_pace;rf_last_start=saved_last;rf_interval=saved_interval;rf_estimate=saved_estimate;
+    rf_frame_start=saved_start;rdisp_render_frame=saved_render;rmid_open=saved_mid;rmid_present=saved_present;
+    /* 'auto': behind over 105% of the tick, on time again under 102% (hysteresis), no data or no tick: on time; following. */
+    rdisp_auto_behind=0;rdisp_auto_switches=0;
+    assert(!rdisp_auto_is_behind(34000,30) && !rdisp_auto_is_behind(34900,30) && rdisp_auto_is_behind(35100,30) && rdisp_auto_switches==1);
+    assert(rdisp_auto_is_behind(34100,30) && !rdisp_auto_is_behind(33900,30) && rdisp_auto_switches==2);
+    assert(rdisp_auto_is_behind(40000,30) && !rdisp_auto_is_behind(0,30) && rdisp_auto_switches==4 && !rdisp_auto_is_behind(40000,0));
+    rdisp_clock_valid=0;rdisp_smooth_p=0;rdisp_smooth_follow(1000,7,0.5);
+    assert(rdisp_clock_valid && rdisp_clock_n==7 && rdisp_smooth_d==7.5 && rdisp_smooth_p==1000);
+    rdisp_smooth_follow(900,8,0.0);assert(rdisp_smooth_d==8.0 && rdisp_smooth_p==1000);   /* an earlier estimate keeps the later one */
+    {const double s2=rdisp_smooth(1000+500000,8,1000000,1000000);assert(fabs(s2-0.5)<1e-9);}   /* continues: +0.5, error 0 */
+    assert(rdisp_clock_of("auto",4)==RDISP_CLOCK_AUTO && rdisp_clock_arm(RDISP_CLOCK_AUTO,0) && rdisp_clock_mode==RDISP_CLOCK_AUTO);
+    rdisp_clock_mode=RDISP_CLOCK_GAP;rdisp_clock_valid=0;rdisp_clock_resets=0;rdisp_auto_behind=0;rdisp_auto_switches=0;rdisp_smooth_p=0;
+}
 static void test_render_display(void) {
-    test_rd_math();test_rd_offset();test_rd_arm();test_rd_boot_point();test_rd_flow();test_rd_follow();test_rd_others();test_rd_clock();
+    test_rd_math();test_rd_offset();test_rd_arm();test_rd_boot_point();test_rd_flow();test_rd_follow();test_rd_others();test_rd_clock();test_rd_smooth();test_rd_pace();
     puts("render display: pose arithmetic, display offset, arming (through the Lua binding before the start, image NULL: no engine "
          "read; pins on the first tick), the boot point (no camera, empty bank), extrapolate and interpolate on fake engine memory "
          "through the render wrapper (objects swapped and restored, the camera bank following camera and own ship, predictor swap and "

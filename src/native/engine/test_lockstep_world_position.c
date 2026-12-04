@@ -86,7 +86,7 @@ static void reset(void){
     *(unsigned*)(bank+24)=0x00010001;*(unsigned*)(bank+28)=0x00550000;
     *(void**)(X4P(0x30000)-8)=X4P(0x40000);*(void**)(X4P(0x30000)+0x11e0)=X4P(0x60000);
     const unsigned col[]={1,0,0,0x50000,0x50080,0x40000};memcpy(X4P(0x40000),col,24);strcpy((char*)X4P(0x50010),".?AVZone@U@@");
-    *(int32_t*)(X4P(0x60006))=0x70000-0x6000a;memset(X4P(0x70000),0,32);*(unsigned*)(X4P(0x70004))=2u<<(2*(22%16));
+    *(int32_t*)(X4P(0x60006))=X4D(0x70000,0x6000a);memset(X4P(0x70000),0,32);*(unsigned*)(X4P(0x70004))=2u<<(2*(22%16));
 }
 static void run(void){CHECK(wp_outer_observe(outer,node+0x28,output,exec_state+0x38,NULL,(uintptr_t)(X4P(0xbe0bd1)),test_read,test_tls)==(uintptr_t)output);}
 static void load_image(const char *path){
@@ -175,7 +175,7 @@ static void production_frame_tests(void){
     CHECK(VirtualProtect(X4P(WP_SAMPLER),0x1000,PAGE_READWRITE,&old));
     size_t size=(size_t)(wp_test_frame_end-wp_test_range);CHECK(size<0x1000&&wp_test_radius-wp_test_range==0xd60);
     memcpy(X4P(0xc58da0),wp_test_range,size);*(void**)(X4P(0xc58da0)+(wp_test_rng-wp_test_range))=tls+0x318;
-    *(int32_t*)(X4P(0xc5994d))=WP_SAMPLER-0xc59951;
+    *(int32_t*)(X4P(0xc5994d))=X4D(WP_SAMPLER,0xc59951);
     const unsigned char prefix[]={0x48,0x89,0x6c,0x24,0x10};memcpy(X4P(WP_SAMPLER),prefix,5);
     thunk_absolute_jump(X4P(WP_SAMPLER)+5,(void*)sampler);
     /* Register real unwind descriptions for the authored seven-push/0x100
@@ -184,7 +184,7 @@ static void production_frame_tests(void){
     for(unsigned i=0;i<2;i++){DWORD64 base=0;PRUNTIME_FUNCTION f=RtlLookupFunctionEntry((DWORD64)starts[i],&base,NULL);CHECK(f);
         unsigned char *u=(unsigned char*)(base+f->UnwindData);CHECK((u[0]&0xf8)==0&&u[2]<24);
         unsigned n=4+((u[2]+1)&~1u)*2;memcpy(X4P(0x81000)+i*64,u,n);
-        functions[i]=(RUNTIME_FUNCTION){rvas[i],rvas[i]+f->EndAddress-f->BeginAddress,0x81000+i*64};}
+        functions[i]=(RUNTIME_FUNCTION){(DWORD)x4_rva(rvas[i]),(DWORD)x4_rva(rvas[i])+f->EndAddress-f->BeginAddress,(DWORD)x4_rva(0x81000)+i*64};   /* image RVAs: the running build's */}
     CHECK(RtlAddFunctionTable(functions,2,(DWORD64)image));
     CHECK(VirtualProtect(X4P(0xc58000),0x2000,PAGE_EXECUTE_READ,&old));CHECK(VirtualProtect(X4P(WP_SAMPLER),0x1000,PAGE_EXECUTE_READ,&old));
     wp_patch *p=&wp_patches[3];p->owned=p->protection_pending=p->flush_pending=0;p->original=0;memcpy(&p->original,X4P(WP_SAMPLER),8);p->patched=p->original;
@@ -202,15 +202,15 @@ static void production_optional_frame_tests(void){
     DWORD old;CHECK(VirtualProtect(X4P(WP_OUTER),0x500,PAGE_READWRITE,&old));CHECK(VirtualProtect(X4P(0xbe0bb0),0x40,PAGE_READWRITE,&old));
     CHECK(VirtualProtect(X4P(0xc59b00),32,PAGE_READWRITE,&old));
     size_t size=(size_t)(wp_test_optional_end-wp_test_optional_outer);CHECK(size<0x500);
-    memcpy(X4P(WP_OUTER),wp_test_optional_outer,size);*(int32_t*)(X4P(0xc6fb6b))=0xc59b00-0xc6fb6f;
+    memcpy(X4P(WP_OUTER),wp_test_optional_outer,size);*(int32_t*)(X4P(0xc6fb6b))=X4D(0xc59b00,0xc6fb6f);
     thunk_absolute_jump(X4P(0xc59b00),(void*)radius);
     memset(X4P(0xbe0bb0),0x90,0x40);const unsigned char begin[]={0x48,0x83,0xec,0x28},end[]={0x48,0x83,0xc4,0x28,0xc3};
-    memcpy(X4P(0xbe0bb0),begin,4);X4P(0xbe0bcc)[0]=0xe8;*(int32_t*)(X4P(0xbe0bcd))=WP_OUTER-0xbe0bd1;memcpy(X4P(0xbe0bd1),end,5);
+    memcpy(X4P(0xbe0bb0),begin,4);X4P(0xbe0bcc)[0]=0xe8;*(int32_t*)(X4P(0xbe0bcd))=X4D(WP_OUTER,0xbe0bd1);memcpy(X4P(0xbe0bd1),end,5);
     const unsigned char caller_unwind[]={1,4,1,0,4,0x42,0,0};memcpy(X4P(0x81200),caller_unwind,8);
     DWORD64 base=0;PRUNTIME_FUNCTION f=RtlLookupFunctionEntry((DWORD64)wp_test_optional_outer,&base,NULL);CHECK(f);
     unsigned char *u=(unsigned char*)(base+f->UnwindData);CHECK((u[0]&0xf8)==0&&u[2]<28);
     unsigned n=4+((u[2]+1)&~1u)*2;memcpy(X4P(0x81240),u,n);
-    RUNTIME_FUNCTION functions[2]={{0xbe0bb0,0xbe0bd6,0x81200},{WP_OUTER,WP_OUTER+(DWORD)size,0x81240}};
+    RUNTIME_FUNCTION functions[2]={{(DWORD)x4_rva(0xbe0bb0),(DWORD)x4_rva(0xbe0bd6),(DWORD)x4_rva(0x81200)},{(DWORD)x4_rva(WP_OUTER),(DWORD)x4_rva(WP_OUTER)+(DWORD)size,(DWORD)x4_rva(0x81240)}};
     CHECK(RtlAddFunctionTable(functions,2,(DWORD64)image));
     CHECK(VirtualProtect(X4P(WP_OUTER),0x500,PAGE_EXECUTE_READ,&old));CHECK(VirtualProtect(X4P(0xbe0bb0),0x40,PAGE_EXECUTE_READ,&old));CHECK(VirtualProtect(X4P(0xc59b00),32,PAGE_EXECUTE_READ,&old));
     CHECK(thunk_slot_ready(3776)&&thunk_slot_ready(3872));
@@ -250,9 +250,9 @@ static void production_forward_tests(void){
     /* Authored callers retain the selected native CALL addresses, so the real
      * CAS displacement and fifth stack argument are exercised together. */
     memset(X4P(0xc6fb30),0x90,0x50);const unsigned char transform_caller[]={0x48,0x83,0xec,0x38,0x8a,0x44,0x24,0x60,0x88,0x44,0x24,0x20};memcpy(X4P(0xc6fb30),transform_caller,sizeof(transform_caller));
-    X4P(0xc6fb48)[0]=0xe8;*(int32_t*)(X4P(0xc6fb49))=0x3db8a0-0xc6fb4d;
+    X4P(0xc6fb48)[0]=0xe8;*(int32_t*)(X4P(0xc6fb49))=X4D(0x3db8a0,0xc6fb4d);
     const unsigned char transform_end[]={0x48,0x83,0xc4,0x38,0xc3};memcpy(X4P(0xc6fb4d),transform_end,5);
-    const unsigned char radius_caller[]={0x48,0x83,0xec,0x28};memcpy(X4P(0xc6fb60),radius_caller,4);X4P(0xc6fb6a)[0]=0xe8;*(int32_t*)(X4P(0xc6fb6b))=0xc59b00-0xc6fb6f;
+    const unsigned char radius_caller[]={0x48,0x83,0xec,0x28};memcpy(X4P(0xc6fb60),radius_caller,4);X4P(0xc6fb6a)[0]=0xe8;*(int32_t*)(X4P(0xc6fb6b))=X4D(0xc59b00,0xc6fb6f);
     const unsigned char radius_end[]={0x48,0x83,0xc4,0x28,0xc3};memcpy(X4P(0xc6fb6f),radius_end,5);
     for(unsigned i=0;i<5;i++)CHECK(VirtualProtect(X4P(rvas[i]),128,PAGE_EXECUTE_READ,&old));
     CHECK(wp_prepare());for(unsigned i=0;i<4;i++){CHECK(wp_swap(i,wp_patches[i].original,wp_patches[i].patched).ok);wp_patches[i].owned=1;}
@@ -322,7 +322,8 @@ static void patch_tests(void){
     puts("position exact pins/owned CAS/readonly reattach/STOP install/32 cleanup-debt cases pass");
 }
 int main(int argc,char **argv){
-    CHECK(argc==2||argc==3);load_image(argv[1]);world_identities=calloc(WORLD_IDENTITY_CAPACITY,sizeof(*world_identities));CHECK(world_identities);
+    CHECK(argc==2||argc==3);x4_select_file(argv[1]);   /* the build of the image the native checks read (lockstep_builds.h) */
+    load_image(argv[1]);world_identities=calloc(WORLD_IDENTITY_CAPACITY,sizeof(*world_identities));CHECK(world_identities);
     CHECK(world_identity_record(0x100,0x9d3a4));CHECK(world_identity_record((1ULL<<25)|1,0x3fd));CHECK(world_identity_record((1ULL<<25)|2,0x3fc));
     for(unsigned ref=0;ref<2;ref++){with_reference=ref;reset();run();wp_event *e=&wp_events[0];
         printf("position supported ref=%u reads=%u bytes=%u errors=%u\n",ref,e->reads,e->bytes,e->errors);

@@ -42,6 +42,12 @@ static void test_gravidar_overlap(void) {
     /* A worker that stopped running: the kick refuses before it publishes. */
     running=1;memcpy(worker+0x40,&running,4);assert(!gravidar_kick(test_gov_publish,worker,1000) && test_gov_publishes==3 && !gravidar_pending);
     char status[320];assert(gravidar_overlap_status(status,sizeof(status)) && strstr(status,"kicks=2 joins=2") && strstr(status,"idle=1"));
+    /* The modes: 'early' (also no text) and 'pass'; anything else refused. */
+    assert(gravidar_overlap_mode_of(NULL,0)==GRAVIDAR_OVERLAP_EARLY && gravidar_overlap_mode_of("early",5)==GRAVIDAR_OVERLAP_EARLY);
+    assert(gravidar_overlap_mode_of("pass",4)==GRAVIDAR_OVERLAP_PASS && gravidar_overlap_mode_of("late",4)==GRAVIDAR_OVERLAP_OFF);
+    assert(!gravidar_overlap_arm(GRAVIDAR_OVERLAP_OFF) && !gravidar_overlap_arm(7));
+    {const LONG saved=gravidar_overlap;gravidar_overlap=GRAVIDAR_OVERLAP_PASS;
+     assert(gravidar_overlap_status(status,sizeof(status)) && strstr(status,"armed=2 mode=pass "));gravidar_overlap=saved;}
     DeleteCriticalSection((CRITICAL_SECTION*)(worker+0x6960));
     gravidar_key_all=saved_key;gravidar_time_sync=saved_sync;gravidar_overlap_kicks=gravidar_overlap_joins=gravidar_overlap_idle=0;
     gravidar_frames=gravidar_waits=gravidar_timeouts=0;gravidar_overlap_wait_us=gravidar_overlap_sum_wait_us=0;   /* the later frame test counts from 0 */

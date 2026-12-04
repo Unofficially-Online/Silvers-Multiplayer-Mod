@@ -218,47 +218,11 @@ def release_player_mutex(log=print, clients=None, release=None):
     return found, freed
 
 
-class Pipes:
-    """Named pipes that answer every open with a text: `answer(name)` gives it; the open itself is the message."""
-    def __init__(self, prefix, names, answer, instances=2):
-        self.prefix, self.answer, self.closing, self.names = prefix, answer, False, tuple(names)
-        self.threads = [threading.Thread(target=self.serve, args=(name,), daemon=True) for name in names for _ in range(instances)]
-        for thread in self.threads:
-            thread.start()
-
-    def serve(self, name):
-        import _winapi
-        while not self.closing:
-            try:
-                handle = _winapi.CreateNamedPipe(PREFIX + self.prefix + '-' + name, _winapi.PIPE_ACCESS_DUPLEX, 0,
-                                                 _winapi.PIPE_UNLIMITED_INSTANCES, 65536, 65536, 0, _winapi.NULL)
-            except OSError:
-                time.sleep(0.5)
-                continue
-            try:
-                try:
-                    _winapi.ConnectNamedPipe(handle, _winapi.NULL)
-                except OSError as error:
-                    if error.winerror != 535:   # 535: the client was there before we waited
-                        continue
-                try:
-                    _winapi.WriteFile(handle, self.answer(name).encode('utf-8'))
-                    ctypes.windll.kernel32.FlushFileBuffers(ctypes.c_void_p(int(handle)))
-                except OSError:
-                    pass
-            finally:
-                _winapi.CloseHandle(handle)
-
-
-    def close(self):
-        """End the threads: each one waits for an open, so every pipe is opened until none is left."""
-        self.closing = True
-        for name in self.names:
-            for _ in range(len(self.threads)):
-                if ask(self.prefix, name, timeout=0) is None:
-                    break
-        for thread in self.threads:
-            thread.join(2)
+def serving(prefix, names):
+    """True when every one of the pipes <prefix>-<name> has an instance listening now: a helper that has just started
+    has made them all (tests wait on this before the page's first open; the page's open of a name not made yet fails)."""
+    wait = ctypes.windll.kernel32.WaitNamedPipeW
+    return all(wait(PREFIX + prefix + '-' + name, 1) for name in names)
 
 
 def ask(prefix, name, timeout=3):
@@ -284,6 +248,8 @@ def x4_running():
 
 
 class Helper:
+    NAMES = ('state', 'join', 'stop', *(f'join{k}' for k in range(2, 9)))   # its pipes: <prefix>-<name>
+
     def __init__(self, kit, snapshot, prefix=PIPE, log=None, start=None, running=x4_running, status=None):
         self.kit, self.snapshot, self.prefix = Path(kit), snapshot, prefix
         self.recipe = json.loads((self.kit / 'overlay' / 'play-recipe.json').read_text(encoding='utf-8'))
@@ -330,6 +296,15 @@ class Helper:
         with self.lock:
             if (phase, lines, fields) != (self.phase, self.lines, getattr(self, 'fields', None)):
                 self.stamp, self.phase, self.lines, self.fields = self.stamp + 1, phase, lines, fields
+
+    def refresh_idle(self):
+        """The idle view again (the server's status may have changed), only while the page still is idle: the check and
+        the change are one step under the lock, as answer() turns idle into restart under it. (They were two steps: a
+        Join answered between them was turned back to idle, and X4 never closed for it.)"""
+        lines, fields = self.idle_view()
+        with self.lock:
+            if self.phase == 'idle' and not self.wanted and (lines, fields) != (self.lines, getattr(self, 'fields', None)):
+                self.stamp, self.lines, self.fields = self.stamp + 1, lines, fields
 
     def answer(self, name):
         """A pipe was opened: `name` is the request. Never waits: X4's menu reads this in its frame."""
@@ -388,7 +363,10 @@ class Helper:
         self.show('idle')
 
     def run(self):
-        pipes = Pipes(self.prefix, ('state', 'join', 'stop', *(f'join{k}' for k in range(2, 9))), self.answer)
+        # TextPipes: a listening instance of every name at all times (each makes its next one before it answers). The
+        # page tries a failed open again at once, without waiting; with the old pipes (made again after the answer) an
+        # open could find none and the request was lost.
+        pipes = TextPipes(self.prefix, self.answer, self.NAMES, log=self.log)
         self.log(f'helper ready (pid {os.getpid()}, kit {self.kit})')
         asked = 0.0
         try:
@@ -404,8 +382,7 @@ class Helper:
                     except Exception as error:   # the page still works without it
                         self.server = None
                         self.log(f'the server status could not be read: {error}')
-                    if self.phase == 'idle' and not self.wanted:
-                        self.show('idle')
+                    self.refresh_idle()
                 time.sleep(0.2)
         finally:
             pipes.close()
@@ -764,6 +741,9 @@ def main(kit, snapshot=None, argv=None):
         install = game.find_install()
         changed = install_menu(kit / 'steam-menu', install, identity)
         helper.log(f'menu extension {"installed" if changed else "up to date"} in {install}')
+        if isinstance(helper, NetHelper):   # the PC's facts for problem reports (machine.json), in the background
+            from . import netlobby
+            netlobby.start_machine_facts(helper.local, helper.kit, install, helper.log)
     except (SystemExit, OSError) as error:
         helper.log(f'menu extension not installed: {error}')
         say('The Multiplayer entry could not be put into X4:\n\n' + str(error), error=True, title=identity.title)
@@ -1396,6 +1376,10 @@ class NetHelper:
                 self.mirrored = None
                 self.flow_stamp = None   # the next answer is the flow's again: a new stamp
         self.log(f'the game ended with code {code}')
+        # The game's saves are in the kit's runs folder now: the page lists them (Continue a game) once it is back. The
+        # list was read when the helper started; without this the game just played was missing from it, and Continue
+        # went to an older game of the same name (3 Dec: tonight's "X4 game" was not listed, the one of 1 Dec was).
+        self.flow.show_saved_games()
         if code:
             self.log(text[-3000:])
             say('The multiplayer game did not start, or ended with a problem.\n\n' + text[-1200:]

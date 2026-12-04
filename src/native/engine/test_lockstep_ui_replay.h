@@ -172,6 +172,16 @@ static void test_ui_replay(void) {
     uirep_ui_depth=1;uirep_activity_start(NULL,1,0);assert(test_uirep_count('S')==1 && uirep_queue_count==1 && uirep_captured==1);uirep_ui_depth=0;
     uirep_dispatch_depth=1;uirep_activity_stop(NULL,1,1);assert(test_uirep_count('E')==0 && uirep_queue_count==2);uirep_dispatch_depth=0;
     InterlockedExchange(&render_rng_in_slot,1);uirep_activity_stop(NULL,1,1);assert(uirep_queue_count==3);InterlockedExchange(&render_rng_in_slot,0);
+    /* The hit claims' damage (lockstep_hit_native.h) in a local phase: the simulation's travel disruption, stock at once and never
+     * this client's own (apxtalk 20261203-144919: player 1's hits stopped player 2's travel). */
+    {const LONG64 passed=uirep_passed;const uint64_t stock=hitn_apply_stock;
+     InterlockedExchange(&render_rng_in_slot,1);InterlockedExchange(&hitn_apply_depth,1);uirep_activity_stop(NULL,1,1);
+     assert(uirep_queue_count==3 && test_uirep_count('E')==1 && uirep_passed==passed+1 && hitn_apply_stock==stock+1);
+     InterlockedExchange(&hitn_apply_depth,0);InterlockedExchange(&render_rng_in_slot,0);}
+    /* the diagnostics' last activity calls: captured (c) and X4's at once (s), op*16+activity, the scope slot */
+    {char text[UIREP_ACT_ROWS*(48+9*UIREP_ACT_FRAMES)];assert(uirep_act_text(text,sizeof(text))>0 && !strncmp(text," act=",5) &&
+     strstr(text,"100:c:21:0:") && strstr(text,"100:s:21:0:"));
+     assert(!uirep_act_text(text,12));}   /* too small: nothing */
     InterlockedExchange(&pres_open,1);uirep_activity_start(NULL,4,0);assert(uirep_queue_count==3 && uirep_refused==1);InterlockedExchange(&pres_open,0); /* SETA on slot 2 */
     {char text[256];assert(uirep_refusals_text(text,sizeof(text)) && !strcmp(text,"100:activity_start:activity"));}
     /* The UI's Move is a local phase for its whole length. */

@@ -93,6 +93,18 @@ class SidesTests(unittest.TestCase):
         o.adaptive = False
         self.assertIn('--lookahead 1', ' '.join(session.relay_command(o, 47000, 'b' * 32, Path('run'))))
 
+    def test_forwarding_is_on_by_default(self):
+        """Relay forwarding (protocol 5 extension 2) unless X4LS_ADAPTIVE_FORWARD=0: the relay's --adaptive-forward and the
+        clients' native_gate_adaptive_forward always together."""
+        self.assertTrue(session.forward_switch({}))
+        self.assertTrue(session.forward_switch({'X4LS_ADAPTIVE_FORWARD': '1'}))
+        self.assertFalse(session.forward_switch({'X4LS_ADAPTIVE_FORWARD': '0'}))
+        self.assertEqual(session.ADAPTIVE_FORWARD, session.forward_switch(os.environ))
+        for on in (True, False):
+            with mock.patch.object(session, 'ADAPTIVE_FORWARD', on):
+                self.assertEqual('--adaptive-forward' in session.adaptive_relay_args(), on)
+                self.assertEqual('X4LAN_CONFIG.native_gate_adaptive_forward = true' in session.adaptive_tail(), on)
+
     def test_the_clients_config_takes_the_window_after_the_overlays(self):
         tail = session.client_tail(123, relay_host='127.0.0.1', adaptive=True)
         self.assertIn("X4LAN_CONFIG.native_gate_lookahead = 'adaptive'", tail)
@@ -134,6 +146,22 @@ class NetDelayTests(unittest.TestCase):
                 session.net_delay_ms(self.options())
             with self.assertRaises(SystemExit):
                 session.net_delay_ms(self.options(net_delay_ms=5000))
+
+    def test_a_kits_server_only_when_asked(self):
+        """x4ls serve (a kit's server, its players on a real network): no default, X4LS_NET_DELAY_MS only (a one-PC rig)."""
+        with mock.patch.dict(os.environ):
+            os.environ.pop('X4LS_NET_DELAY_MS', None)
+            self.assertIsNone(session.explicit_net_delay_ms())
+            os.environ['X4LS_NET_DELAY_MS'] = '150'
+            self.assertEqual(session.explicit_net_delay_ms(), 150)
+            os.environ['X4LS_NET_DELAY_MS'] = '0'
+            self.assertIsNone(session.explicit_net_delay_ms())
+            for bad in ('fast', '5000'):
+                os.environ['X4LS_NET_DELAY_MS'] = bad
+                with self.assertRaises(SystemExit):
+                    session.explicit_net_delay_ms()
+        serve = (Path(__file__).resolve().parents[1] / 'src/lockstep/launcher/serve.py').read_text(encoding='utf-8')
+        self.assertIn('net_delay_ms=session.explicit_net_delay_ms()', serve)
 
     def test_the_relay_gets_it_only_when_resolved(self):
         text = ' '.join(session.relay_command(self.options(net_delay_ms=150), 47000, 'b' * 32, Path('run')))

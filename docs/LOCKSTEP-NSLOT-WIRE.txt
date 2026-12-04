@@ -420,6 +420,41 @@ Peer links (B6; lockstep_wire_crypto.h, x4c_peer_* in the library):
   wc_seal/wc_open, wc_record_sign/verify and wc_permit_sign/verify are the
   single-record primitives behind all of the above.
 
+FORWARDING: EXTENSION 2 OVER PROTOCOL 5 (3 DECEMBER 2026, ON BY DEFAULT)
+Why: under protocol 5 every client's own proposal makes the relay round trip before the permit that carries it comes
+back, so the input lag covers each player's whole round trip: the relay on player 1's PC and player 2 at 182..200 ms
+(the 0.25.1 internet game of 3 Dec) gave k=7, a 333 ms pilot delay, for both. With forwarding the relay sends every
+report's proposal on to the other clients at once and a client runs a tick on those copies (its own proposal from its own
+report) before the permit: a proposal only travels from its sender through the relay to the others. P = max(f,
+(p+f)/(k+1), (r+f)/(k+m+1)) as for peer links (p the slowest pair through the relay, r the slowest round trip), with no
+second socket and no address handed out. Simulated (tests/test_native_gate_adaptive.py, the real relay): that game's link,
+k=7 -> 4 (pilot delay 10 -> 6 ticks), 30 steps/s both ways, every input exact, the far player 599 of 600 ticks on copies.
+Switch: relay --adaptive-forward, client native_gate_adaptive_forward = true (gate.adaptive_forward(1) after
+gate.lookahead_adaptive); the launcher sets both by default, X4LS_ADAPTIVE_FORWARD=0 leaves both out.
+Messages (protocol 5 relay port):
+  NGFWDON|5|<token>|<slot>|1        client -> relay with its tick 0 report (and every resend of it): this client runs on
+                                    copies. The relay plans from the pairs only when every client said so before the
+                                    plan; otherwise as plain protocol 5 (k from each round trip), nothing forwarded.
+  NGFWD|5|<token>|<to>|<from>|<tick>|<blob>   relay -> every other client still in the session, at the report's first
+                                    arrival and again with each resend of it; never a dropped slot's from its drop on.
+Plan: k = the window for the slowest pair's path, half of each one's p90 round trip summed ((r_i + r_j)/2 + margin +
+frame); no slack (no raises: the relay makes no schedule change while forwarding); m = 8 - k. The relay takes reports up
+to m ticks past its newest permit.
+Client rules (lockstep_adaptive.h): with one schedule entry, a tick T whose permit is not held runs on copies when T is
+the apply tick of the next source c (T = c + lag), T <= F + m (F: the newest tick whose permit, and every earlier one, it
+took or matched) and it holds every other active slot's copy of c (a dropped slot's input is empty). The permit of such
+a tick is still checked when it comes: other inputs, another source or mask stop the session (114); two different copies
+of one proposal stop it too (115). Gap ticks (the first lag-1 of a session) and a second schedule entry run on permits only.
+Drops stay exact: the relay drops a slot from the first report it never received, which it can never have forwarded.
+Status (gate.adaptive_status): forward= (m, -1 off) final= fwd_runs= fwd_checked= fwd_received= fwd_dupes= fwd_stale=;
+the relay's report adds "forward" (m or null) and "forwarded" (copies sent), its PLAN line forward= and pair_ms=.
+Phase (lockstep_tick.h gate_pace_slip): each client's pace origin is its first frame, when the first permit reached it,
+so the client beside the relay starts a one-way trip ahead of a far one. The permits' lag covered that; the shorter
+forwarding lag does not, and in the first live pair (200 ms) the near client waited at the gate before most steps
+(1,311 late render frames in 3,000 steps against 159; its drawn turn jerked). When a step's inputs are first held after
+its pace deadline (the render-only gap waited for them), the origin moves once by the difference plus 2 ms; the rate
+stays 1/hz. FRAME_TIMING: pace_slips= pace_slipped_us= pace_rebases=.
+
 PEER LINKS: EXTENSION 1 OVER PROTOCOL 4 (1 NOVEMBER 2026, OPT-IN)
 Why: with the relay alone, every client's own report makes the relay round
 trip before the permit that carries it comes back, so the round trip r to the

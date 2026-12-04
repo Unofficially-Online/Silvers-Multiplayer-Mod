@@ -138,12 +138,15 @@ static void render_rng_execute(render_rng_fn original,void *self,volatile uint64
     if(inserts) {uint64_t added=*inserts-ids;render_rng_ids+=added;render_rng_frame_ids+=added;}
     render_rng_stage="done";
 }
+/* The map and the fullscreen menus in an extra frame, and the measurement of every call (lockstep_ui_frames.h). */
+static void uif_frame(volatile uint64_t *word);
 static void render_rng_move(void *self) {
     render_rng_fn original=(render_rng_fn)(X4P(RENDER_RNG_MOVE));
     if(!InterlockedCompareExchange(&render_rng_active,0,0)) {original(self);return;}
     void **slots=*(void***)((unsigned char*)NtCurrentTeb()+0x58);
     unsigned char *tls=slots?(unsigned char*)slots[0]:NULL;
     if(!tls || *(volatile uint32_t*)(tls+0x314)!=1) {++render_rng_foreign;original(self);return;}
+    uif_frame((volatile uint64_t*)(tls+0x318));
     unsigned char *map=*(unsigned char*volatile*)(X4P(RENDER_RNG_ID_MAP));
     render_rng_execute(original,self,(volatile uint64_t*)(tls+0x318),map?(volatile uint64_t*)(map+0x38):NULL);
 }

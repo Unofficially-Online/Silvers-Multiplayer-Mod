@@ -254,6 +254,9 @@ def main(argv=None):
     lb.add_argument('--auto', default='', metavar='host|join|start|CODE',
                     help='test: host, join the server, take the first free start of its running game, or join with this '
                          'invite code, without a click in the menu')
+    lb.add_argument('--auto-start', action='store_true',
+                    help='test: a hosted game starts by itself once every player has joined (as x4ls host), without the '
+                         "host's Start; the page still chooses what is hosted")
     lb.add_argument('--display', type=int, help='netplay: the X4 window goes to this monitor (as x4ls play --display)')
     lb.add_argument('--page-preview', type=Path, metavar='STATES.json',
                     help='test: X4 shows the Multiplayer page alone with these states in turn (no flow, no network; '
@@ -274,7 +277,7 @@ def main(argv=None):
 
     netcli.add_parsers(sub)
 
-    st = sub.add_parser('starts', help="the game's starts: which can be the session's (slot 1) and which a player's own")
+    st = starts_parser = sub.add_parser('starts', help="the game's starts: which can be the session's (slot 1) and which a player's own")
     st.add_argument('--game', type=Path)
     st.add_argument('--all', action='store_true', help='also list the refused starts (tutorials, tests, Timelines)')
 
@@ -376,7 +379,18 @@ def main(argv=None):
     f = sub.add_parser('steam-fix', help='register the running Steam pid so direct X4 starts can reach Steam')
     f.add_argument('--restore', action='store_true', help='put back the value recorded by steam-fix')
 
+    universe_help = ("test only: run in a test universe of X4's galaxy with fewer clusters (tests/fixtures/universes, "
+                     "tools/dev/small_universe.py; never in a kit). A session from a save runs that save's universe "
+                     "without it (src/lockstep/launcher/universe.py)")
+    for parser in (s, pl, j, starts_parser, ns, rs, co, n, t):
+        parser.add_argument('--universe', choices=('full', 'tiny', 'small'), help=universe_help)
     args = p.parse_args(argv)
+    from . import universe
+    universe.choose(getattr(args, 'universe', None))
+    if args.command in ('session', 'play', 'join') and getattr(args, 'snapshot', None):
+        universe.follow_save(args.snapshot)
+    elif args.command in ('resume', 'continue') and (getattr(args, 'save', None) or getattr(args, 'milestone', None)):
+        universe.follow_save(getattr(args, 'save', None) or args.milestone)
     if hasattr(sys.stdout, 'reconfigure'):
         sys.stdout.reconfigure(line_buffering=True)  # progress lines reach a redirected log as they happen
     state = session.ROOT / '.local/x4ls'
@@ -480,7 +494,8 @@ def main(argv=None):
                                               base_start=args.base_start, mode=args.mode, page_first=args.page_first,
                                               single_player_mark=args.single_player_mark, display=args.display,
                                               page_preview=args.page_preview, shots=args.shots,
-                                              preview_pipe=args.preview_pipe, chat_name=args.chat_name))
+                                              preview_pipe=args.preview_pipe, chat_name=args.chat_name,
+                                              auto_start=args.auto_start))
         print(json.dumps(result, indent=2, default=str))
         return 0 if result['outcome'] in ('played', 'closed', 'preview') else 1
     if args.command == 'join' and args.starts:

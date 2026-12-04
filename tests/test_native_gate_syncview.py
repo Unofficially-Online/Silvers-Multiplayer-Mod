@@ -77,6 +77,46 @@ class SyncView(unittest.TestCase):
         self.assertEqual(self.texts()[0], 'SYNC: no word from the relay for 9 s')
         self.assertIsNone(self.M.parse('nonsense'))
 
+    def test_the_first_differing_step_is_logged_once_for_the_launcher(self):
+        self.g.logged = self.lua.table()
+        self.lua.execute("DebugError = function(text) logged[#logged + 1] = text end")
+        self.g.sync_text = TOKEN_FREE + '1195|0|-|0|1:3fa9c1d2,2:3fa9c1d2||-|-'
+        self.M.read()
+        self.g.sync_text = TOKEN_FREE + '1300|7|1251|1|2:77aa0011,1:3fa9c1d2||-|-'
+        self.M.read()
+        self.M.read()
+        self.g.sync_text = TOKEN_FREE + '1400|7|1251|0|1:3fa9c1d2,2:3fa9c1d2||-|-'   # in sync again: the same first step
+        self.M.read()
+        rows = [row for row in lua_list(self.g.logged) if 'SYNCVIEW_OUT' in row]
+        self.assertEqual(rows, ['[X4LAN] SYNCVIEW_OUT first=1251 compared=1300 mismatches=7 diverged=true '
+                                'digests=1:3fa9c1d2,2:77aa0011'])
+        # the launcher's reader of that row (netplay.SYNCVIEW_OUT)
+        sys.path.insert(0, str(ROOT / 'src'))
+        from lockstep.launcher import netplay
+        found = netplay.SYNCVIEW_OUT.search('[=ERROR=] ' + rows[0])
+        self.assertEqual(found.groups(), ('1251', '1300', '7', 'true', '1:3fa9c1d2,2:77aa0011'))
+
+    def test_the_network_line_names_the_connection_never_an_address(self):
+        """0.25.1: without the lobby's state (the session page not opened yet) the line was 'relay <the relay's IPv4>'."""
+        self.lua.execute("X4LAN_SYNCVIEW.start{cfg = {native_gate_tick_hz = 30, native_gate_relay_host = '198.51.100.23', "
+                         "port = 47000}, gate = gate, slot = 2, clients = 2}")
+        self.g.sync_text = TOKEN_FREE + '1195|0|-|0|1:3fa9c1d2,2:3fa9c1d2|1:38,2:41|2|4'
+        texts = self.texts()
+        self.assertIn('window k 2   input delay 4 steps   relay', texts)
+        self.assertFalse([t for t in texts if '198.51' in t or '47000' in t], texts)
+        self.assertEqual(self.M.address(), '198.51.100.23:47000')   # only for the session page's Show
+        mode = self.M.mode_text
+        self.assertEqual(mode(None), 'relay')
+        self.assertEqual(mode(self.lua.eval("{mode = 'direct', mapping = 'upnp'}")), 'direct')
+        self.assertEqual(mode(self.lua.eval("{mode = 'lan'}")), 'LAN')
+        self.assertEqual(mode(self.lua.eval("{mode = 'relay', region = 'eu-west'}")), 'relay (eu-west)')
+        for region in ('203.0.113.5', '10.0.0.5:47000', 'host.example.org', 'x' * 40):   # anything like an address: dropped
+            self.assertEqual(mode(self.lua.eval("{mode = 'relay', region = %r}" % region)), 'relay', region)
+        self.lua.execute("X4LAN_SYNCVIEW.network = function() return {mode = 'direct', ping_ms = 30} end")
+        self.assertIn('window k 2   input delay 4 steps   direct', self.texts())
+        self.lua.execute("X4LAN_SYNCVIEW.network = function() error('the lobby state broke') end")
+        self.assertIn('window k 2   input delay 4 steps   relay', self.texts())
+
     def test_speed_and_frames_per_second(self):
         self.g.sync_text = TOKEN_FREE + '1195|0|-|0|1:aa,2:aa||-|-'
         self.g.clock = 10

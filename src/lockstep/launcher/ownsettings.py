@@ -17,12 +17,21 @@ settings, else the numeric folder under Documents\\Egosoft\\X4 (the shell's Docu
 %USERPROFILE%\\OneDrive\\Documents) with the newest settings file that is not one of ours. X4LS_OWN_PROFILE=DIR names it;
 X4LS_OWN_SETTINGS=0 turns the import off.
 
-Changes made in the multiplayer profile: the profile is wiped at each start. The own profile's values always come over
-(per setting of config.xml, per file of inputmap*.xml); what the previous multiplayer profile holds is kept only where
-the own profile has nothing: a config.xml setting the own file lacks, an inputmap file the own profile lacks (STAMP
-ties that profile to the same own profile). Until 1 Dec the newer file won as a whole, and X4 rewrites config.xml at
-every start, so after the first game the whole own config stopped coming over (a player 2's volumes, 1 Dec).
-SESSION_CONFIG and FORCED hold whatever the source.
+Changes made in multiplayer (OVERRIDES, 3 Dec; a player's 0.25.1 report "editing settings doesn't save"): the
+profile is wiped at each start, and until then the own profile's values always won, so an option changed in X4's menu
+inside a multiplayer game was gone at the next start. Now the STAMP records what this import wrote (each config.xml
+setting, each inputmap file's digest) and what the own profile held then. At the next start, before the wipe, every
+setting the multiplayer config holds with another value than the import wrote was changed in multiplayer (by the
+player in X4's options; X4 itself writes the same values back, compared as numbers where they are numbers), and so is
+an inputmap file whose bytes differ from what was written. Such a change becomes an override, kept in the multiplayer
+profile only (OVERRIDES, with the own profile's value at that time), and wins over the import at every start:
+- until the player changes the same setting (the same inputmap file) in single player: the own profile's value no
+  longer matches the one the override was made against, so the newer single-player change wins and the override is
+  dropped. File times say nothing here (X4 rewrites config.xml at every start), so "newer" is this change test;
+- never for SESSION_CONFIG, FORCED or SESSION_PARAMS: those stay the session's, and a change to one of them in a
+  multiplayer game is noted (held) for the launcher's log and the multiplayer page's notice.
+A setting the own config lacks but the multiplayer config has also stays (as before). Nothing is ever written to the
+player's own profile.
 """
 import hashlib
 import json
@@ -33,6 +42,9 @@ from pathlib import Path
 from xml.etree import ElementTree
 
 STAMP = 'x4ls-own-settings.json'
+OVERRIDES = 'x4ls-mp-settings.json'      # settings changed in multiplayer (module notes); in the multiplayer profile only
+OVERRIDE_MAP = 'x4ls-mp-%s'              # an inputmap file changed in multiplayer, kept beside it under this name
+STATE_KEY = '@state'          # remember()'s entry for the STAMP and OVERRIDES as they were (no settings file is named so)
 PRIVACY_KEY = '@privacy'      # remember()'s entry for the STAMP's privacy state (no settings file is named so)
 CONFIG = 'config.xml'
 INPUTMAP = re.compile(r'(?i)inputmap[\w\-]*\.xml')
@@ -54,9 +66,12 @@ MAX_BYTES = 4 << 20        # an own settings file larger than this is not a sett
 # (configversion 5 or more, no flag). Never acknowledged for a player.
 PRIVACY_FLAG = 'privacypolicychanged'
 PRIVACY_BUILD = 634655          # the first X4 build with the notice
-# An acknowledged player's profile on a build with the notice: no config upgrade, and the session setting the upgrade
-# would have written into the launcher's base config (it migrates the absent effectdistance, X4's 0.7, to 0.30).
-ACKNOWLEDGED_CONFIG = [('configversion', '5'), ('effectdistance', '0.30')]
+# An acknowledged player's profile on a build with the notice: no config upgrade, and the session value a profile whose
+# upgrade ran holds: effectdistance 0.50, X4's own for a profile without it (the loader's 0.5 at 0x121efbd; live on the
+# hotfix, 3 Dec: a launcher profile after the upgrade). Until 0.25.1 this named 0.30: an acknowledged player's effects
+# were culled nearer than every other player's (the desync of game 1c48af2a; lockstep_region_camera.h 'Effect
+# distance', where the gate now gives the simulation 0.5 whatever the setting).
+ACKNOWLEDGED_CONFIG = [('configversion', '5'), ('effectdistance', '0.50')]
 
 SESSION_CONFIG = frozenset({
     # the session's own settings
@@ -86,6 +101,29 @@ FORCED = {'autosave': 'false', 'uisafemode': 'false', 'stopshipinmenu': 'false'}
 # The other inverted axes (yaw, pitch, throttle, strafe, on foot), the sensitivities and the dead zone do not.
 SESSION_PARAMS = frozenset({'stick_steering_adaptive', 'mouse_steering_adaptive', 'yaw_into_roll',
                             'invert_steering_roll', 'invert_mouse_roll', 'invert_direct_mouse_steering_roll'})
+
+
+last_held = []   # the enforced settings the player changed in the last multiplayer game (apply()), for the page's notice
+
+
+# The names X4's options menu gives the enforced settings a player can change there (the page's notice).
+HELD_NAMES = {'autosave': 'Autosave', 'autosaveintervalfactor': 'Autosave interval', 'uisafemode': 'Protected UI mode',
+              'effectdistance': 'Effect distance', 'chardensity': 'Character density', 'trafficdensity': 'Traffic density',
+              'gamespeed': 'Game speed', 'nosound': 'Sound off', 'speaktargetname': 'Speak target name', 'autoroll': 'Auto roll',
+              'stopshipinmenu': 'Stop ship in menus', 'aimassist': 'Aim assist', 'collisionassist': 'Collision avoidance',
+              'toggleboost2': 'Toggle boost', 'forceshootatcursor': 'Shoot at the cursor', 'emergencyeject': 'Emergency eject',
+              'togglemouselook': 'Toggle mouse look', 'gamepadmode': 'Gamepad mode', 'improvedcontrollermode': 'Controller mode',
+              'fpusecameraforward': 'First person: camera forward', 'orderqueue': 'Order queue'}
+
+
+def held_notice(held=None):
+    """The page's line for enforced settings the player changed in the last multiplayer game, or None."""
+    held = last_held if held is None else held
+    if not held:
+        return None
+    names = ', '.join(HELD_NAMES.get(tag, tag) for tag in held)
+    return (f'Not kept from your last game: {names}. Multiplayer keeps these the same for every player; '
+            'your other option changes made in a game are kept.')
 
 
 def enabled():
@@ -198,6 +236,20 @@ def remember(folder, own):
             kept[name] = read_limited(path)
         except (OSError, ValueError):
             pass
+    overrides = {}
+    try:
+        overrides = json.loads((folder / OVERRIDES).read_text(encoding='utf-8'))
+    except (OSError, ValueError):
+        pass
+    if not isinstance(overrides, dict) or overrides.get('own') != source_key(own):
+        overrides = {}
+    maps = {}
+    for name in (overrides.get('inputmap') or {}):
+        try:
+            maps[name] = read_limited(folder / (OVERRIDE_MAP % name))
+        except (OSError, ValueError):
+            pass
+    kept[STATE_KEY] = {'stamp': stamp, 'overrides': overrides, 'maps': maps}
     return kept
 
 
@@ -281,6 +333,65 @@ def notice_build(build=None):
         return False
 
 
+def config_values(data):
+    """{tag: text} of a config.xml's plain elements (no attributes, no children); {} for no file or one that does not
+    parse."""
+    if not data:
+        return {}
+    try:
+        return {tag: (el.text or '').strip() for tag, el in config_elements(data) if not len(el) and not el.attrib}
+    except ValueError:
+        return {}
+
+
+def same_value(a, b):
+    """Two config values alike: equal text, or equal numbers (X4 writes 0.3 back as 0.30)."""
+    if a is None or b is None:
+        return a is b
+    if a == b:
+        return True
+    try:
+        return float(a) == float(b)
+    except ValueError:
+        return a.lower() == b.lower()
+
+
+def digest(data):
+    return hashlib.sha256(data).hexdigest()[:16] if data is not None else None
+
+
+def enforced(tag):
+    return tag in SESSION_CONFIG or tag in FORCED
+
+
+def multiplayer_changes(state, kept_config, kept_maps):
+    """The overrides after the last game: (config {tag: {'value', 'own'}}, inputmap {name: own digest}, held [tags]).
+    Earlier overrides stay; a setting the last game's multiplayer config holds with another value than the import
+    wrote is a new one ('own': the own profile's value then); an enforced setting changed there is only held."""
+    stamp, earlier = state.get('stamp') or {}, state.get('overrides') or {}
+    config = {tag: dict(o) for tag, o in (earlier.get('config') or {}).items()
+              if isinstance(o, dict) and 'value' in o and not enforced(tag)}
+    maps = {name: own for name, own in (earlier.get('inputmap') or {}).items() if name in kept_maps}
+    held = []
+    wrote, own_then = stamp.get('wrote'), stamp.get('own_values') or {}
+    if isinstance(wrote, dict) and kept_config:
+        for tag, value in config_values(kept_config).items():
+            if same_value(value, wrote.get(tag)) or tag == PRIVACY_FLAG:
+                continue
+            if enforced(tag):
+                if tag in wrote:
+                    held.append(tag)
+                continue
+            if tag not in wrote and tag not in config:
+                continue        # X4 filled in a setting the import did not write: X4's own default, not a change
+            config[tag] = {'value': value, 'own': own_then.get(tag)}
+    for name, entry in (stamp.get('inputmaps') or {}).items():
+        data = kept_maps.get(name) if name in kept_maps else None
+        if isinstance(entry, dict) and data is not None and digest(data) != entry.get('wrote'):
+            maps[name] = entry.get('own')
+    return config, maps, sorted(held)
+
+
 def merge_inputmap(data):
     """An inputmap file's bytes with SESSION_PARAMS taken out (X4's default then); ValueError when it is not one."""
     try:
@@ -305,8 +416,14 @@ def apply(folder, own, kept=None, extra=(), build=None):
     from . import profile
     folder, own, kept = Path(folder), Path(own), dict(kept or {})
     previous = kept.pop(PRIVACY_KEY, None)
+    state = kept.pop(STATE_KEY, None) or {}
     sources = settings_files(own)
     notes, record = [], {'written': None, 'own': source_key(own), 'files': {}}
+    # what the last multiplayer game changed (and what it held), the multiplayer copies of changed inputmap files
+    kept_maps = {name: data for name, data in kept.items() if name != CONFIG}
+    for name, data in (state.get('maps') or {}).items():
+        kept_maps.setdefault(name, data)
+    changed, changed_maps, held = multiplayer_changes(state, kept.get(CONFIG), kept_maps)
     own_config = None
     if CONFIG in sources:
         try:
@@ -314,6 +431,11 @@ def apply(folder, own, kept=None, extra=(), build=None):
         except (OSError, ValueError):
             own_config = None
     privacy = privacy_state(own_config, kept.get(CONFIG), previous)
+    own_values = {tag: value for tag, value in config_values(own_config).items() if not enforced(tag)}
+    # an override wins while the own profile still has the value it was made against; a newer single-player change
+    # of the same setting wins over it (and ends it)
+    overrides = {tag: o for tag, o in changed.items() if same_value(own_values.get(tag), o.get('own'))}
+    dropped = sorted(set(changed) - set(overrides))
     if notice_build(build):
         record['privacy'] = privacy
         if privacy == 'shown':
@@ -321,13 +443,13 @@ def apply(folder, own, kept=None, extra=(), build=None):
         else:
             # X4 upgrades a config without configversion at every start, and the hotfix's last step sets the flag again
             # (0x121d250): an acknowledged player's profile names the version, and what the upgrade gives every fresh
-            # profile's session settings comes with it (effectdistance 0.30: absent, X4's 0.7 is migrated so), so its
-            # session values are those of a player whose upgrade ran (and of X4 9.00's profiles)
+            # profile's session settings comes with it (effectdistance 0.50, ACKNOWLEDGED_CONFIG), so its session
+            # values are those of a player whose upgrade ran (and of X4 9.00's profiles)
             extra = ACKNOWLEDGED_CONFIG + list(extra)
         notes.append(f'privacy notice {"due (X4 shows it until OK)" if privacy == "shown" else "acknowledged before"}')
     elif previous:
         record['privacy'] = previous  # a build without the notice keeps what the player did
-    for name in sorted(set(sources) | set(kept)):
+    for name in sorted(set(sources) | set(kept) | set(changed_maps)):
         try:
             if name == CONFIG:
                 if name in sources:
@@ -337,11 +459,23 @@ def apply(folder, own, kept=None, extra=(), build=None):
                 else:
                     text, tags, carried = merge_config((folder / CONFIG).read_text(encoding='utf-8'), kept[name])
                     source = 'multiplayer profile'
+                text = profile.with_settings(text, [(tag, o['value']) for tag, o in sorted(overrides.items())])
                 (folder / CONFIG).write_text(profile.with_settings(text, extra), encoding='utf-8')
+                if overrides:
+                    source += f', {len(overrides)} changed in multiplayer'
                 notes.append(f'{CONFIG} ({len(tags)} settings, {source})')
             else:
-                data, source = (read_limited(sources[name]), 'own profile') if name in sources else (kept[name], 'multiplayer profile')
-                (folder / sources[name].name if name in sources else folder / name).write_bytes(merge_inputmap(data))
+                own_digest = digest(read_limited(sources[name])) if name in sources else None
+                if name in changed_maps and changed_maps[name] == own_digest and name in kept_maps:
+                    data, source = kept_maps[name], 'changed in multiplayer'
+                    record.setdefault('map_overrides', {})[name] = own_digest
+                elif name in sources:
+                    data, source = read_limited(sources[name]), 'own profile'
+                else:
+                    data, source = kept[name], 'multiplayer profile'
+                data = merge_inputmap(data)
+                (folder / sources[name].name if name in sources else folder / name).write_bytes(data)
+                record.setdefault('inputmaps', {})[name] = {'wrote': digest(data), 'own': own_digest}
                 notes.append(f'{name} ({source})')
             record['files'][name] = source
         except (OSError, ValueError) as error:
@@ -350,5 +484,18 @@ def apply(folder, own, kept=None, extra=(), build=None):
         (folder / CONFIG).write_text(profile.with_settings((folder / CONFIG).read_text(encoding='utf-8'), [(PRIVACY_FLAG, 'true')]),
                                      encoding='utf-8')
     record['written'] = time.time()
+    record['wrote'] = config_values((folder / CONFIG).read_bytes()) if (folder / CONFIG).is_file() else {}
+    record['own_values'] = own_values
     (folder / STAMP).write_text(json.dumps(record, indent=1) + '\n', encoding='utf-8')
+    map_overrides = record.pop('map_overrides', {})
+    (folder / OVERRIDES).write_text(json.dumps({'own': record['own'], 'config': overrides, 'inputmap': map_overrides},
+                                               indent=1, sort_keys=True) + '\n', encoding='utf-8')
+    for name in map_overrides:
+        (folder / (OVERRIDE_MAP % name)).write_bytes(kept_maps[name])
+    if dropped:
+        notes.append('single player changed since: ' + ', '.join(dropped))
+    if held:
+        notes.append('kept the same for every player (not changed): ' + ', '.join(held))
+    global last_held
+    last_held = held
     return 'own settings: ' + (', '.join(notes) if notes else 'none found')

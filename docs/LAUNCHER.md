@@ -19,6 +19,7 @@ disposable profile.
 | `lobby ... --server-file server.json` | The same with a kit's server: the page has **Join** only, the relay runs on the server, and the run folder is sent there when the game is over |
 | `lobby [--kit DIR] [--master URL \| --no-master] [--request TEXT]` | Netplay (every kit without a server; docs/NETPLAY.md): Host a game, Join with a code or an address, the public and LAN lists; a release kit needs no `--overlay`/`--snapshot` |
 | `lobby --page-preview STATES.json [--shots DIR] [--display N]` | Test: X4 shows the Multiplayer page alone with each state of the file in turn (no flow, no network; `tools/dev/page_preview_states.json` has every phase but `session`), below normal priority and without taking the focus, a picture of the window per state into DIR, then closes. `--preview-pipe`: the page reads the states through named pipes of its own (prefix `x4mp-preview`) as a Steam-started page does from its helper, and its requests are logged; `tools/dev/page_preview_steam.json` has the Steam path's states and the in-session page. `--display N` also puts a normal lobby's window on that monitor |
+| `lobby ... --auto-start` | Test: a game hosted from this lobby (its `--request`, or what its page chose) starts by itself once every player has joined, as `x4ls host` does; without it the host's **Start** starts it (`tools/dev/netplay_live_check.py game` passes it) |
 | `host --players N [--name NAME] [--public]` | `lobby` with Host already chosen: the game at the master server (else on the LAN), its code on the clipboard |
 | `join --code CODE \| --address HOST[:PORT] \| --game-id ID` | `lobby` with that join already chosen (a join code, a long invite code, an address of the LAN, a VLAN or a VPN, a game of the public list) |
 | `games [--lan] [--json]` | The master server's public games (and with `--lan` the games announced on the LAN); no X4 |
@@ -30,8 +31,9 @@ disposable profile.
 | `continue --save SAVE --gate-dll DLL --out NEW [--overlay FIRST] [--minutes M]` | A new session from any save of a session, every player as saved (see "Milestones" below): a periodic save `RUN/saves/c<K>-t<T>.xml.gz`, a person's save `RUN/saves/player/<name>-t<T>.xml.gz` or a milestone save `RUN/saves/milestones/<story>-M<n>-slot<k>.xml.gz` (`--milestone` is the same), with its `.json` beside it; no X4 runs, the save is used as it is; then `play --overlay NEW/overlay --snapshot NEW/session-save.xml.gz`. `resume --continue --save FILE` is the same |
 | `continue --save SAVE --session SESSION.json --overlay FIRST ...` | The same for a save without a sidecar (a periodic save of a build before 25 Nov): the session.json and a folder with the play recipe stand in for it; slots 2..N from their saved player objects, the stories claimed again by their scripts' names |
 | `host --milestone SAVE [--name NAME] [--public]` | Netplay: host the game continued from that save (any kind with its sidecar; `continue` makes the session once, kept in the kit's `sessions/continue-r-<save>-<gate>`); joiners download it as any hosted session. A save without a sidecar: `--session SESSION.json --overlay-recipe DIR` as for `continue`. Every player's ship starts at rest; `--keep-flight` keeps the saved travel, speed and autopilot (also for `continue`) |
-| `host --continue SAVE_ID [--name NAME] [--public]` | Netplay: host a saved game of this PC (the page's **Continue a game**, request `CONTINUE\|<public>\|<save id>\|<name>`; "Saved games" below): every player as saved, each returning player in the slot of its chat name |
+| `host --continue SAVE_ID [--name NAME] [--public]` | Netplay: host a saved game of this PC from that save (the page's **Continue a game** and the save chosen there, request `CONTINUE\|<public>\|<save id>\|<name>`; "Saved games" below): any save's id (`saved-games --all`), or a game's id for its newest save; every player as saved, each returning player in the slot of its chat name |
 | `saved-games [--runs DIR] [--json]` | This PC's saved multiplayer games, one line per game (its newest save): the id `host --continue` takes, date, name, save, players and their names, mode, start, time played |
+| `saved-games --all \| --game ID` | Every save of every game (`--game`: of that game; its id or any of its saves' ids) under its game's line: id, date, kind (autosave, saved, milestone), time played, name, players; `--json` carries each game's saves as `list` |
 | `lobby/host/join ... --chat-name NAME` | This player's chat name for the session (`native_gate_chat_name`; default: the name the multiplayer profile kept from `/name`); a continued game gives a returning player the slot of its name |
 | `triage RUN [--steam-fix]` | Reruns a diverged session with diagnostic windows over the 300 ticks before its first mismatch and writes `RUN-triage.txt`; `--report-only RERUN` only reports |
 | `clean` | Stops processes and removes views left behind by a crashed session |
@@ -164,6 +166,30 @@ overlay and snapshot are the session's own (`x4ls new-session` or `tools/build_p
   `@X4LANE_PORT@ / TOKEN / SLOT / CLIENTS@` filled in per client. The overlay's
   manifest is checked first.
 
+## Test universes with fewer sectors (`--universe tiny|small`, `X4LS_UNIVERSE`; test only)
+
+A test session can run in X4's own galaxy with most clusters taken out, so each X4 needs less memory and less work per
+step. `tests/fixtures/universes/x4mp_universe_tiny` (10 of the 127 clusters) and `x4mp_universe_small` (28) are
+extensions of our own XML: a diff of X4's galaxy macro that removes the other clusters and every jump gate or accelerator
+link with an end outside the kept ones (`tools/dev/small_universe.py` makes them from the installed game and lists the
+clusters and what needs each; `--check` compares). The galaxy keeps its name, so every stock start is unchanged and the
+404 god.xml stations and 1093 jobs that place themselves in `xu_ep2_universe_macro` come for the kept clusters.
+
+- `x4ls snapshot` / `new-session ... --universe small` captures in it; the save names the extension in its `<patches>`
+  header (`save="1"`), and `x4ls play`, `session`, `join`, `resume` and `continue` run a save's universe by themselves
+  (a contradicting `--universe` is refused). `X4LS_UNIVERSE=small` in the environment does the same for tools that start
+  x4ls (the release check keeps its sessions per universe, `.local/release-check/sessions-small`).
+- Far-apart players (the standing rule: every live test has a phase with the players in different clusters): tiny keeps
+  Sol and Argon Prime, which no gate joins in it. `x4ls new-session --base-start x4ep1_gamestart_terran1 --start
+  2=custom_creative --omit 2=world --universe tiny` puts player 1 in Mars and player 2 in Argon Prime;
+  `--start 2=x4ep1_gamestart_discover` puts player 2 in Sacred Relic.
+- new-session refuses a start or a hull outside the universe. A view links the extension from the checkout and the
+  profile enables it, as `X4LS_EXTRA_EXTENSIONS` does for a mod (which now also takes an absolute folder path).
+- Never in a kit: `tests/` is left out of every release kit, so a kit has the full galaxy only.
+- What it cannot stand in for (the release check keeps one full-galaxy pass): the economy at full scale, anything a story
+  or plot needs outside the kept clusters, flights across the map, the map's full extent and cost, the memory and step
+  time of the whole universe, and earlier sessions' saves (a full-galaxy save loads only in the full galaxy).
+
 ## Own settings (1 Dec)
 
 A player's X4 runs in a launcher profile, so it used to start with X4's default window, graphics, sound and key
@@ -203,7 +229,11 @@ capture X4.
   the session's: `SpawnEffect`'s placement `0xd71340` makes an effect's visible distance from it
   (`(100 + 4900 * effectdistance)` times the effect's own), and EffectObject creation `0xd717a0` skips an effect
   farther from the camera than that: effect objects are the simulation's (component IDs, RNG draws;
-  `lockstep_region_camera.h` 'effects'), so a different value is a desync. A player whose own `lodfactor` is below
+  `lockstep_region_camera.h` 'effects'), so a different value is a desync (game 1c48af2a, 3 Dec: a player at 0.30
+  against the host's 0.50 split at tick 30600). The options menu writes it at any time (the slider, a graphics
+  preset, restoring the defaults), so since 3 Dec the gate's effects group gives the simulation's cull 0.5 whatever
+  the setting (`lockstep_region_camera.h` 'Effect distance'; status `effect_distance=simulation/own`); the player's
+  value stays in X4's settings and reaches nothing of the simulation. A player whose own `lodfactor` is below
   0.5 saw more detail in multiplayer until 1 Dec, not less; what thins out on player 2..N's screen far from player 1
   in one sector is the simulation's camera-centred content, which the session anchors at a view point
   (`lockstep_region_camera.h`): asteroid and debris fields around view point 1 only (one region holder), short-lived
@@ -211,14 +241,25 @@ capture X4.
   judged from the view point of its sector nearest to it, on every client alike: the shots, impacts and explosions of
   a fight beside player 2 are made, and heard), mass traffic and highways answered for view point 1 when both players
   share a sector.
-- **Changes made in multiplayer.** The profile is wiped at each start. The own profile's values always come over: per
-  setting of `config.xml`, per file of `inputmap*.xml`. What the previous multiplayer profile holds is kept only where
-  the own profile has nothing: a `config.xml` setting the own file lacks, an inputmap file the own profile lacks
-  (`x4ls-own-settings.json` ties it to the same own profile; a profile a test client used has none and is never
-  carried). So settings are made in single player. Until 1 Dec the newer file won as a whole; X4 rewrites `config.xml`
-  at every start, so after a player's first game the multiplayer file was always the newer one and nothing of the own
-  config came over again (the user's player 2 of 1 Dec: volume 0.24 against the own 0.13, ambient 0.07 against 0.00,
-  3840x2160 against 2560x1440).
+- **Changes made in multiplayer (3 Dec).** An option changed in X4's options menu inside a multiplayer game stays
+  for the next games. The profile is wiped at each start, so the launcher keeps its own record in the multiplayer
+  profile, never in the player's: `x4ls-own-settings.json` holds what this start wrote (each `config.xml` setting, each
+  inputmap file's digest) and what the own profile held then; `x4ls-mp-settings.json` holds the overrides (with
+  `x4ls-mp-inputmap.xml` for a changed inputmap file). At the next start, before the wipe, a setting the multiplayer
+  `config.xml` holds with another value than the one written was changed in that game (X4 itself writes the same values
+  back: compared as numbers where they are numbers, and a setting X4 fills in that the start did not write is X4's
+  default, not a change); an inputmap file whose bytes differ from the ones written likewise. Such a change becomes an
+  override and wins over the import at every start, until the player changes the same setting (the same inputmap file)
+  in single player: then the own profile's value no longer matches the one the override was made against, the newer
+  single-player change wins and the override ends. File times cannot tell which is newer (X4 rewrites `config.xml` at
+  every start). The rest comes from the own profile as before; a setting only the multiplayer config has stays.
+  Overrides belong to one own profile (another player's or source's start ignores them).
+  The session's settings stay enforced whatever was changed in a game (`SESSION_CONFIG`, `FORCED`, `SESSION_PARAMS`);
+  a change to one of them is logged ("kept the same for every player (not changed): ...") and the multiplayer page says
+  so under its first lines, with X4's names for them (`ownsettings.held_notice`).
+  Until 3 Dec the own profile's value always won, so a change made in a game was gone at the next start (a player's
+  0.25.1 report: "editing settings doesn't save"); until 1 Dec the newer file won as a whole, so after the first game
+  nothing of the own config came over (volume 0.24 against the own 0.13, 3840x2160 against 2560x1440).
 - **Test hook.** `X4LS_TEST_OWN_PROFILE=DIR` (or `K=DIR;K2=DIR2`) gives `x4ls play` test clients an own profile, to
   check that imported settings keep a session in sync.
 - **Probe (1 Dec).** The stock control path fingerprints the user options it reads into the per-tick receipt
@@ -277,6 +318,103 @@ Check an overlay offline before a launch: `python tools/dev/gate_preflight.py <o
 runs the probe's arming under LuaJIT with a permissive fake gate and reports the first
 refused option.
 
+## Test clients on other Windows PCs (`tools/dev/laptop_run.py`, test only)
+
+`tools/dev/laptop_run.py` runs `x4ls` and the release check on another Windows PC over ssh: it pushes a tree (a git
+archive of a commit), a gate DLL and a session, starts the job in that PC's desktop session through a one-off scheduled
+task, waits, and fetches the run folders back (its head comment lists every command). The laptop is built in
+(`--machine laptop`, its ssh target from `X4MP_LAPTOP_HOST` or `~/.x4mp/laptop_host.txt`). Any other PC is an entry of
+`~/.x4mp/machines.json` on this PC, which stays out of the repository (machine and account names):
+
+```json
+{"rig": {"host": "user@host", "game": "C:\\x4-900-pinned", "python": "C:\\Users\\<user>\\AppData\\Local\\Programs\\Python\\Python313\\python.exe",
+         "shared": true, "onedrive": "leave", "memory_floor_gb": 5,
+         "gpu_memory_mb": 2048, "vram_limit_gb": 28, "vram_per_x4_gb": 2.1, "vram_full_gb": 3.5,
+         "client_config": "texturequality=low,gfxquality=0,shaderquality=0,shadows=0,softshadows=false,ssao=0,glow=0,uiglow=0,distortion=false,ssr=false,chromaticaberration=false,volumetric=0,pom=off,envmapprobes=low",
+         "slots": {"rig-a": {"profiles": "45850,45851"}, "rig-b": {"profiles": "45853,45854"},
+                   "rig-c": {"profiles": "45855,45856"}, "rig-d": {"profiles": "45857,45858"},
+                   "rig-e": {"profiles": "45859,45860"}, "rig-f": {"profiles": "45861,45862"}}}}
+```
+
+- **`game`** is the X4 folder there: `--game` for every x4ls command that takes one, `X4LS_RELCHECK_GAME` for the
+  release check; the runner's own `--game DIR` picks another folder there for one command (another build's copy).
+  **`python`** is the interpreter the runner's venv (`<root>\venv-bench`, with psutil) is made from, for a
+  PC where `python` is only the Microsoft Store's alias. **`onedrive`** and **`memory_floor_gb`** are that PC's defaults of
+  `--onedrive` (stop OneDrive for a job and start it again after: only where the profiles' Documents folder is in
+  OneDrive) and of `--memory-floor-gb` (the watchdog stops the job's X4 when available memory stays below it).
+- **Slots** (`shared: true`): one job per slot at the same time. A slot is a lock folder `C:/x4ls-locks/<slot>` on
+  this PC (mkdir + owner.txt, removed after the job), two of the launcher's disposable profiles and its own lanes there
+  (`C:\x4ls-lanes-<slot>`). `--slot a,b` takes both locks for a run of three or four clients; the slots' profiles must
+  follow each other in the launcher's list, and the clients take them in that order. Every `x4ls play` picks a free relay
+  port by itself, so sessions beside each other never share one. On a shared PC the X4 of other slots' jobs (under an
+  `x4ls-lanes` folder) are no reason to wait, any other X4 is; each job checks `--min-free-gb-per-x4` (12 GB) per X4 it
+  starts, and `stop --slot S` stops only that slot's lanes and jobs.
+- **One running job per pushed tree.** x4ls keeps one session record per checkout (`.local\x4ls\session.json`), so a
+  second session from the same tree while one runs is refused ("a previous session is still recorded"). The runner
+  refuses such a job at once; two slots at the same time push the commit under two `--name`s. `x4ls join` refuses any
+  running X4 on its PC; on a shared PC the runner adds `--same-pc` (its own state file, and the instance mutex of X4
+  beside it released, as `play` does).
+- **Video memory (twelve clients on one PC).** X4 keeps its video memory within a budget that is, by default, the
+  card's local heap less a reserve (X4 9.00 0x141013f4b..0x141013f94), so on a 32 GB card each test client held 3.4 to
+  4.4 GB whatever its texture settings (render settings turned down alone saved 15%), and about nine fitted.
+  `gpu_memory_mb` gives every client X4's own `-gpumemorybudget` (MB; its parser at 0x14122263b multiplies by 1024
+  twice) through `X4LS_GPU_MEMORY_MB` (test only, `MB` or `K:MB,...`); a client then holds about that: 2048 MB held
+  2.04 GB, 1536 MB 1.37 GB (and once stalled past the relay's 15 s bound at its first tick). `client_config` turns the
+  render settings down for every client (`X4LS_CLIENT_CONFIG`); a setting of `ownsettings.SESSION_CONFIG` (what the
+  simulation reads: effect distance, densities, sound, flight options, ...) is refused. `vram_limit_gb` makes a job
+  wait, as free memory does, until the video memory in use plus its own X4 stays within the limit. `--full-render`
+  leaves a job's clients as on any other PC. Render only: a client with both against one without kept every census
+  record equal (below).
+- **Slots past the eight first profiles** take the launcher's profiles 45859..45862 (indexes 8..11, 3 Dec). The driver
+  rechecks a job's first profile against the pushed tree's own list and refuses a tree that lacks them; the gate's probe
+  in a session overlay built before lists only the eight older ones, so the driver adds the slot's ids to the pushed
+  copy's probe list (and renews that file's manifest sum: the launcher compares each file with it, no client compares
+  it with another's). `stop` also runs `x4ls clean` in the tree.
+- **Muted.** The job's driver runs a watcher beside it in the desktop session that mutes the Windows mixer sessions of
+  every X4 under the job's lanes (`--sound` leaves them audible). X4's own sound option stays as it is (it changes speech
+  timing, which the gate checks).
+- **Setting a PC up** (3 Dec, a second test PC: Ryzen 9 7950X with 16 cores, 128 GB, Radeon AI PRO R9700, Windows 11 Home):
+  1. OpenSSH server with key login, the account logged on at the desktop (jobs run there), no sleep or hibernation,
+     no power saving on the network adapter.
+  2. The X4 files, copied from this PC: `tar -cf - . | ssh <host> "tar -xf - -C C:/x4-900-pinned"` from inside the folder
+     (Windows tar follows the pinned folder's junctions into the Steam install, so the copy holds real folders: 5,984
+     files, 37.7 GiB, about 100 MB/s on 1 Gbit Ethernet); X4.exe's size and SHA-256 and every file's size compared with
+     this PC's. The DLCs come along in `extensions` (boron, mini_01, mini_02, pirate, split, terran, timelines). No Steam
+     install of X4 is needed there. One folder per build: the pinned 9.00 folder (the machine's `game`) and a copy of
+     the Steam folder of the 2 Dec hotfix (X4 build 634655), chosen per job with `--game <folder>`.
+  3. Steam running in the desktop session, logged on to an account that owns X4 and the DLCs, in **offline mode**:
+     with Steam closed (`steam.exe -shutdown`), `"WantsOfflineMode" "1"` (and `"SkipOfflineModeWarning" "1"`) for the
+     account in `C:\Program Files (x86)\Steam\config\loginusers.vdf`, then Steam started again (`-silent`, through a
+     one-off scheduled task in the desktop session). An account online on two PCs has one game session: an X4 started on
+     one would take it from the other's game.
+  4. `laptop_run.py push --machine NAME --name TREE --commit C [--save SESSION_FOLDER] [--dll DLL]` makes the venv, then
+     `laptop_run.py doctor --machine NAME --name TREE` runs `x4ls doctor --game <game>` there.
+- **A session across this PC and that one.** The host on this PC runs the relay and slot 1:
+  `x4ls play --overlay O --snapshot S --clients 2 --remote-slots 2 --bind <this PC's address> --allow-from <the other
+  PC's> --port P --net-delay 150` (with remote slots the emulated delay is off unless named). The other PC joins with the
+  line it prints: `laptop_run.py x4ls --machine NAME --slot S --name TREE --clients 1 -- join --relay ... --token ...
+  --slot 2 --clients 2 --arm-at ... --overlay <its copy> --snapshot <its copy> --close-when-over` (the runner adds
+  `--game` and the slot's `--lanes`; slot 2 takes the slot's second profile). Both trees at the session's commit. Both
+  PCs load at the agreed UTC second, so their clocks must agree within a few seconds.
+- **Proven on the second test PC (3 Dec, tiny universe, players in Mars and Argon Prime, X4 9.00, 150 ms round trip).**
+  Two clients there in one slot: 21,640 ticks (12 game minutes) at 0.99x real time, no desync tick, error or drop, and
+  all 16 world census records the clients kept (ticks 12,600 to 21,600, about 76,000 objects) byte-equal. One client
+  here and one there: the same length and result, at 0.87x (this PC was running other sessions), every census record
+  equal across the two PCs. One X4 of the tiny universe takes about 5 GB working set (10.5 GB private) there; from
+  108 GB available with none, six X4 of three jobs at once left 79 GB, and the CPU stays mostly idle (about 1.8 cores
+  per X4 of 16), so all four slots (eight clients, the launcher's eight profiles) fit at once.
+- **Twelve clients (3 Dec, the same session).** Video memory was the limit at about nine uncapped X4 (32 GB card). One
+  client turned down (render settings, 960x540) beside one on defaults: 9,000 ticks in sync, all 15 census records
+  equal, 3.70 against 4.37 GB. With `-gpumemorybudget` as well, 2048 and 1536 MB, beside an uncapped client while
+  eleven X4 ran on the PC: 9,000 ticks each in sync, all 15 records equal, at 0.82x and 0.79x. The slots on the new
+  profiles with the runner's defaults (every client at 2048 MB and turned down), two sessions at once beside other
+  jobs: 21,640 ticks each at 0.95x, no desync tick, error or drop, all 16 records equal; each X4 held 2.03 to 2.04 GB
+  throughout, against 2.7 to 3.4 GB for uncapped ones beside them. Eleven X4 at once (seven uncapped): 28.5 to 30.2 GB
+  of video memory, 47 to 51 GB of memory free, the processor 51 to 68% (88% for a moment while one loaded). Eight X4
+  with seven capped: 18.5 GB. Twelve capped come to about 25.5 GB of 32, about 60 GB of 127 in working sets, and the
+  processor near 70%: all six slots fit at once, and sessions there ran at 0.8x to 0.96x real time while others ran.
+  The window size is left as the job names it: under a budget it changes little, and click tests depend on it.
+
 ## Overlays
 
 Build one with the existing builders, for example the two-human sandbox:
@@ -300,7 +438,9 @@ DESYNC, RESYNC, CLOCK_SPLIT, STALL and DROP notices) and `clientK/x4lan-crash.tx
 after a crash. Every session client also keeps the census record of its last eight
 world captures, `clientK/x4lan-census-<k>.txt` (`native_gate_world_record`): after a
 world split, `python tools/dev/census_record_diff.py RUN/client1 RUN/client2 --x4 X4.exe`
-names the objects that differ at the first differing capture and in which domains.
+names the objects that differ at the first differing capture and in which domains. A problem report made while the
+game runs takes them from the profile, and at a desync every player's launcher sends the records around it at once
+(docs/NETPLAY.md "Problem reports", "The desync report").
 
 ## Soak profile and determinism findings (1 November 2026)
 
@@ -640,13 +780,27 @@ pilots). Switches: `--window`, `--play-mode`, `--no-pace`, `--long`, `--world-sc
     `{id, name, played_ticks}` from its save, so its saves stay that game's; no player names in session.json, which every
     joiner and the master get).
   - **The list.** `savedgames.games(runs)` reads every sidecar under the runs folder (`*/saves/c*-t*.json`, `player/`,
-    `milestones/`), one game per `game.id` (older saves: one per run), newest first; a save whose file is gone or whose
-    session had open slots is left out. The page's state `saved_games` (sticky; read at the start and after every
-    session) has per game its newest save: `{id (16 hex of the save's SHA-256), name, save, kind, start, mode, players,
-    names, date, played, saves, note}`; the page shows "Continue a game" under the Host form: the name, then "start ·
-    Shared company/Own companies · Ana, Tobi · played 3:05 · saved <date> (<save>)" and **Continue** (the Host form's
-    Visibility and Game name; an empty name keeps the saved one). Each game keeps its newest 3 autosaves across its runs
-    (`tidy`); named saves and milestones stay.
+    `milestones/`), one game per `game.id` (older saves: one per run), newest first by its newest save; a save whose
+    file is gone or whose session had open slots is left out. The page's state `saved_games` (sticky; read at the
+    start, after every session, at every BROWSE, and in the Steam helper when a game in the multiplayer profile ends)
+    has per game its newest save's fields `{id (16 hex of the save's SHA-256), save, kind, players, names, date, when,
+    played, note}` and the game's `{game (its id), name, start, mode, saves (how many)}`, and `list`: its saves to
+    choose from, newest first (at most `SAVES_MAX` 16 in the state), each `{id, kind, save, players, names, date, when,
+    played, note}` (`when`: "Today 12:08", "Yesterday 19:33", "1 Dec 19:33"). Each game keeps its newest 3 autosaves
+    across its runs (`tidy`); named saves and milestones stay.
+  - **Choosing the save (3 Dec).** The page shows "Continue a game" under the Host form, newest game first: per game its
+    name with the time of its newest save on the right and **Continue**, a dropdown of its saves (kind and name with the
+    players on the left: "Autosave · Ana, Tobi", "Saved: Before the gate · 2 players", "Milestone: ..."; the game time
+    played and when it was saved on the right; the whole save as each option's mouse-over; greyed when the game has one
+    save), and one line for the chosen save: "start · Shared company/Own companies · Ana, Tobi · played 3:05 · saved
+    <date> (<save>)". The newest is chosen until the player picks another; the choice stays while that save is listed.
+    **Continue** sends the chosen save's id (the Host form's Visibility and Game name; an empty name keeps the saved
+    one): an earlier autosave from before a desync, a named save or a milestone continues as the newest would, its own
+    players back in their slots by their names. Two games of one name (two "X4 game"s) stand apart by that time, their
+    start, company and players. Until 3 Dec the Steam helper read the list only when it started: after a game played
+    through it the page did not list that game, and its Continue went to an older game of the same name (the user's
+    3 Dec evening: the 1 Dec "X4 game" continued instead of that evening's); the helper now reads it again when the
+    game ends.
   - **Hosting it.** `CONTINUE|<public>|<id>|<name>`: `nethost.HostJob.prepare_continue` -> the backend's
     `continue_session` -> `netkit.milestone_session` (x4ls continue, kept in the kit's sessions); the Steam helper makes it
     the same way beside the page (`ContinueHandOver`), then X4 restarts once into `x4ls lobby --request CONTINUE|...`.
@@ -690,6 +844,28 @@ pilots). Switches: `--window`, `--play-mode`, `--no-pace`, `--long`, `--world-sc
   return chains, UI lazy calls) and created rows over the 300 ticks before the first
   mismatch, rerun, and report the first differing tick of each row family. On the 35,700 run
   it names the drone pilots' character macros directly.
+- **Journal replay of a live game (test only).** A played game cannot be rerun by triage (its inputs are people's).
+  Its relay's input journal (`RUN/native-inputs.jsonl`) holds every proposal of every slot, so a two-client session from
+  the game's own start save can take them instead: `x4ls play --overlay COPY --snapshot START --clients 2 --net-delay 0
+  --ticks T -- --replay-journal RUN/native-inputs.jsonl --replay-plan K:PILOT` with `X4LAN_REPLAY_INPUTS=1` in the
+  environment (X4 inherits it; the gate then takes its own slot's blob from the permit instead of stopping 56). The relay
+  (`JournalReplayBarrier`) serves the recorded plan (the relay log's `PLAN k=.. pilot_delay=..`) and every permit with the
+  journal's proposals, and compares each step's digest with the recorded one: `REPLAY_DIFFERS tick=.. slot=..` names the
+  first step a client leaves the live game, `REPLAY_STATUS` every 1800 ticks. The overlay copy is the game's kit overlay
+  (the session folder of the kit) with diagnostic rows appended to `ui/config.lua.append` and its `x4lane-manifest.json`
+  written again; `tools/dev/journal_replay.py prepare RUN SESSION OUT [--dll DLL] [--set LINE]` makes that copy (the
+  originals are only read) and prints the play line with the recorded plan. One slot alone: `-- ... --replay-absent 1`
+  serves slot 1's proposals from the journal without a client for it (no report of its awaited) and x4ls play starts
+  only the other clients, so one X4 replays slot 2 (`X4LS_FIRST_PROFILE` picks its profile). What the people saw (an open
+  map, their camera) is not replayed: a split that comes from a local view may not come back. A client's own pilot and
+  stock records are taken from the journal too (no echo check while replaying). Its own nav octree reports come from the
+  journal as well, so an index can be agreed before this client's build of it is done (live, a client reports only what
+  it built): while replaying, the agreed join first builds such a record inline (NAV_OCTREE status
+  `replay_inline=builds:unbuilt:us`). Before that (3 Dec), a slow builder left the octree hidden for good and the replay
+  parted on its own: game 1c48af2a at tick 81 (the next lookup and its index were missing on client 2), game f29100d1 at
+  3392 in two of three runs with two X4s on one PC. A person's local action can be put back by the overlay's probe (the
+  5314 replay set player 1's course with SetGuidance at the tick of the live game's interact menu click,
+  `X4LAN_REPLAY_LOCAL`).
 - **Earliest divergence is far before the digest.** `tools/dev/census_first_status.py`
   compares every module's status line between the clients. On the seed snapshot
   with the full profile (ui_lazy 'block', UI made no queries in the soak), real

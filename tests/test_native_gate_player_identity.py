@@ -747,8 +747,15 @@ class MdScriptTests(unittest.TestCase):
         branch = ("/mdscript/cues/cue[@name='Init']/cues/cue[@name='BettyNotifications']/actions/do_elseif[@value=\"event.param == "
                   "'%s'\"]/do_if/%s")
         cooldowns = (('entering_hazardous_region', 'LastHazardRegionTime'), ('entering_atmosphere', 'LastAtmosphereTime'))
-        self.assertEqual([(e.tag, e.get('sel')) for e in notes[5:]],
+        self.assertEqual([(e.tag, e.get('sel')) for e in notes[5:9]],
                          [('replace', branch % (signal, part)) for signal, _ in cooldowns for part in ('@value', 'set_value/@name')])
+        # ...and hands a kill's reward to the player who earned it (3 Dec): the booking keeps its earner, the trigger hands
+        # the use case to that player's relay, the stock signal stays the fallback (tests/test_native_gate_kill_reward.py)
+        illegal = "/mdscript/cues/cue[@name='Init']/cues/cue[@name='IllegalActivity']/cues/cue[@name='%s']"
+        use = (illegal % 'ReputationTriggerStart') + "/cues/cue[@name='ReputationTrigger']/actions/do_if/do_if/signal_cue_instantly[@cue='md.NPC_UseCases.UseCase']"
+        self.assertEqual([(e.tag, e.get('sel'), e.get('pos'), e.get('type')) for e in notes[9:]],
+                         [('add', (illegal % 'AccumulateRewards') + "/actions/do_if[@value='$faction and $object']", 'prepend', None),
+                          ('add', use, 'before', None), ('add', use, None, '@chance'), ('add', '/mdscript/cues', None, None)])
         for (signal, var), (value, name) in zip(cooldowns, zip(notes[5::2], notes[6::2])):
             self.assertEqual(name.text, 'player.entity.$X4LAN_' + var)
             self.assertEqual(value.text.count('player.entity.$X4LAN_' + var), 2)

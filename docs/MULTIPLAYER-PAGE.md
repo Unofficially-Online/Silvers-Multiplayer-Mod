@@ -283,8 +283,9 @@ Standard width, one column.
 
 - **Join code** (`code`): big, monospace, Copy (`COPY`). A LAN invite code (40 characters, `invite`) is not drawn: the
   row says "Invite code" with Copy and "The invite code is on your clipboard."; its text is the mouse-over. Hosting on
-  the LAN without a master adds "Players on your network can also join with the address 192.168.1.20" (from
-  `game.address`, below).
+  the LAN without a master adds "Players on your network also find this game in their list of games on the network."
+  (when `game.address` is set). No page draws an address (3 Dec: a video or stream of the page would show it); the
+  invite code's mouse-over is the LAN game's join code.
 - **Players** (`players`): one row per slot. A status icon and its word: Ready (`icon_positive` tick, `text_positive`),
   Getting ready (`order_wait`, `text_inprogress`), Joins later (drop-in slots, `text_inactive`), Open (`text_inactive`,
   a free slot of the common load). The player's own row in `text_player_current` with "You"; the host marked "Host".
@@ -555,11 +556,19 @@ two behaviours of its own: Try again (the last HOST or join request sent again) 
 
 ## Saved games (1 Dec)
 
-- **Continue a game** (the start view, under the Host form; rows only with `saved_games` in the state): per saved game
-  its name in bold with **Continue**, then one info line "start · Shared company/Own companies · Ana, Tobi · played
-  3:05 · saved 2026-12-01 21:40 (Before the gate)", and the row's `note` in the warning colour when the host's own
-  name is another slot's. Continue sends `CONTINUE|<Visibility>|<id>|<Game name, else the saved name>`. The rows of a
-  menu without X4's frame: one button row per game and the note as a text row.
+- **Continue a game** (the start view, under the Host form; rows only with `saved_games` in the state), newest game
+  first: per saved game its name in bold, the time of its newest save on the right ("Today 12:08", the row's `when`)
+  and **Continue**; under it a dropdown of the game's saves (its `list`, newest first, the newest chosen): kind and name
+  with the players on the left ("Autosave · Ana, Tobi", "Saved: Before the gate · 2 players", "Milestone: ..."; what
+  does not fit the form's width is cut, the players' names to their count first), the game time played and when it was
+  saved on the right (X4's dropdown text2, smaller, in the low-light colour), the whole save as the option's
+  mouse-over; greyed out for a game with one save. Then one info line for the chosen save "start · Shared company/Own
+  companies · Ana, Tobi · played 3:05 · saved 2026-12-01 21:40 (Before the gate)", and its `note` (else the row's) in the
+  warning colour when the host's own name is another slot's. The choice (`form.saves`, by the game's id) outlives
+  redraws and new states while that save is listed. Continue sends `CONTINUE|<Visibility>|<chosen save's id>|<Game
+  name, else the saved name>`. The rows of a menu without X4's frame: per game a button row (name, time of the newest
+  save, the chosen save's line), a **Save** dropdown row (one text per option) when it has more than one save, and the
+  note as a text row. Preview state `idle-saved-games` (two games named "X4 game" and a named game).
 - **Save** (the in-session page, between Players and Connection, when the probe has `ticklog.save_status`): a name box
   and **Save game**, the status line under it ("Saving the game on every player's PC...", "Saved (name).", "The game
   could not be saved; try again in a moment."), and **Autosave** as a dropdown (Off, every 5/10/15/30/60 minutes) that

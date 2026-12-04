@@ -77,6 +77,7 @@ static void test_pslot_upkeep(void *controller,double now) {
 static void test_pslot_environment(void *controller,void *a,void *b) {assert(a==(void*)1 && b==(void*)2);test_pslot_log('E',controller);}
 static void test_pslot_owner(void *controller,void *a,void *b,void *c) {assert(a==(void*)1 && b==(void*)2 && c==(void*)3);test_pslot_log('O',controller);}
 static void test_pslot_change(void *controller,void *a,void *b,char c) {assert(a==(void*)1 && b==(void*)2 && c==4);test_pslot_log('G',controller);}
+static void test_pslot_contact(void *controller,void *contact,void *out) {assert(contact==(void*)5 && out==(void*)6);test_pslot_log('C',controller);}
 static DWORD WINAPI test_pslot_foreign_thread(LPVOID controller) {
     void **vt=*(void***)controller;((void(*)(void*,double))vt[33])(controller,100.0);return 0;
 }
@@ -878,6 +879,21 @@ static void test_pilot_slots(void) {
     assert(test_pslot_calls[0].what=='K' && test_pslot_calls[0].singleton==p2 && test_pslot_calls[1].what=='o' && test_pslot_calls[1].singleton==p2);
     assert(test_pslot_calls[2].what=='E' && test_pslot_calls[2].singleton==p2 && test_pslot_calls[3].what=='O' && test_pslot_calls[4].what=='G' &&
            test_pslot_calls[4].singleton==p2 && s2->upkeep==1 && s2->environment==2 && s2->owner==1 && test_pslot_singleton()==p1);
+    /* Slot 22, a contact of C_2's ship (X4's contact pass, outside every scope): in slot 2's scope, where X4's player is P_2
+     * (its ship's travel disrupt ends P_2's travel, not player 1's); in its own scope as it is; off the frame thread X4's
+     * call as it is, counted. */
+    {   void *stock22=pslot_getter_orig[22];const LONG64 scoped=pslot_contact_scoped,plain=pslot_contact_plain;
+        pslot_getter_orig[22]=(void*)test_pslot_contact;test_pslot_call_count=0;
+        ((void(*)(void*,void*,void*))vt[22])(test_pslot_c2,(void*)5,(void*)6);
+        assert(vt[22]==(void*)pslot_vf22 && test_pslot_call_count==1 && test_pslot_calls[0].what=='C' && test_pslot_calls[0].object==test_pslot_c2 &&
+               test_pslot_calls[0].singleton==p2 && pslot_contact_scoped==scoped+1 && pslot_contact_plain==plain && test_pslot_singleton()==p1 &&
+               !pstk_scope_slot && pslot_hash()==canonical);
+        assert(pslot_enter(2));((void(*)(void*,void*,void*))vt[22])(test_pslot_c2,(void*)5,(void*)6);assert(pslot_leave(2));
+        assert(test_pslot_call_count==2 && test_pslot_calls[1].singleton==p2 && pslot_contact_scoped==scoped+1 && pslot_contact_plain==plain);
+        const DWORD frame=ui_thread;const LONG64 refused=s2->refused;ui_thread=GetCurrentThreadId()+1u;
+        ((void(*)(void*,void*,void*))vt[22])(test_pslot_c2,(void*)5,(void*)6);ui_thread=frame;
+        assert(test_pslot_call_count==3 && test_pslot_calls[2].singleton==p1 && pslot_contact_plain==plain+1 && s2->refused==refused+1 && !pslot_failed);
+        s2->refused=refused;pslot_getter_orig[22]=stock22;}
     test_pslot_call_count=0;
     test_pslot_route(test_pslot_c2,6);test_pslot_route(test_pslot_c2,7);test_pslot_route(test_pslot_c2,10);
     assert(test_pslot_call_count==3 && test_pslot_count('a')==3 && pslot_route_hits[0]==2 && pslot_route_hits[1]==1 && pslot_route_hits[2]==1);

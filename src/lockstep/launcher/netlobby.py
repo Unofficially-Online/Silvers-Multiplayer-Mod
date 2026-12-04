@@ -43,6 +43,7 @@ import sys
 import threading
 import time
 
+from . import ownsettings
 from . import extension, game, hoststarts, instance, lobby, netkit, netplay, netprep, profile, session, steam
 
 PUMP_S = 0.2
@@ -363,6 +364,10 @@ class LobbyGame:
         if profile.last_note:
             self.log(f'lobby: {profile.last_note}')
         preview = bool(getattr(self.o, 'page_preview', None))
+        # as before a play client's start: another session's launcher client may hold X4's instance mutex (one started
+        # a moment ago, or one whose launcher keeps it), and X4 would then say "Game is already running" and quit (3 Dec:
+        # a page preview beside other sessions' clients)
+        session.release_beside({self.proc.pid} if getattr(self, 'proc', None) is not None else set(), self.log)
         proc = subprocess.Popen(session.client_command(self.view, self.profile_id, self.lane, form.seed()),
                                 cwd=self.view, env=steam.client_environment(),
                                 startupinfo=session.no_activate_startup() if preview else None)
@@ -546,6 +551,16 @@ def preview_loop(o, lobby_game, log, states, served, shoot, wait):
     return result
 
 
+def start_machine_facts(local, kit, install, log):
+    """The PC's facts for problem reports (machine.json), collected now in the background at the lowest priority
+    when the cache in .local is a day old or made for another X4 or release (machine.refresh_soon)."""
+    from . import machine
+    try:
+        machine.refresh_soon(Path(local), install, kit.release, kit.gate_dll, log)
+    except (Exception, SystemExit) as error:   # noqa: BLE001 - reports go out without the PC's facts
+        log(f'report: the PC facts for reports not started ({type(error).__name__})')
+
+
 class LobbyBackend(netplay.Backend):
     """netplay's backend in x4ls lobby: sessions are made and installed here, in this lane's X4."""
 
@@ -559,6 +574,7 @@ class LobbyBackend(netplay.Backend):
         self.flow = None              # the flow this backend serves (run_once): the page's lines for a session made alone
         self.notice = None            # a test's stand-in for steamplay.Notice
         self.close_notice_s = None    # how long the page says why X4 closes (steamplay.CLOSE_NOTICE_S)
+        self.started_at = time.time()   # census records older than this lobby belong to an earlier game (report_sources)
 
     def kit_session(self):
         if self.own is None:
@@ -620,17 +636,27 @@ class LobbyBackend(netplay.Backend):
 
     def report_sources(self):
         """Send report: the checkout's .local (the helper's logs), the runs, this lobby's game folder first, and while
-        X4 runs its log and crash note as they are now (profile.collect copies them only at the end)."""
+        X4 runs its log, its crash note and its census records as they are now (profile.collect copies them only at the
+        end): a report sent during the game names the objects of a split (census_record_diff.py) only with both players'
+        records of the captures around it (3 Dec, R-MKM7/R-XDV7 had none). report.collect picks them by step
+        (Sources.census: around the desync step when there is one, else the newest)."""
         from . import report
-        live = []
+        live, census = [], []
         game_ = self.game
+        try:   # machine.json's settings: this lane's disposable profile (its config.xml)
+            machine = {'profile': profile.profile_dir(game_.profile_id)}
+        except (SystemExit, OSError):
+            machine = {}
         if game_.proc is not None and game_.proc.poll() is None:
             folder = profile.profile_dir(game_.profile_id)
             live = [(f'client{game_.lane}/engine-output.log', game_.log_path),
                     (f'client{game_.lane}/x4lan-crash.txt', folder / 'x4lan-crash.txt')]
+            census = [(f'client{game_.lane}', folder, self.started_at)]
+            machine['log'] = game_.log_path
         # .local is the runs folder's parent (repo/.local/runs in a release, where helper.log is; a test's own folder)
         runs = Path(self.o.runs)
-        return report.Sources(local=runs.parent, runs=runs, current=self.run_dir, live=tuple(live))
+        return report.Sources(local=runs.parent, runs=runs, current=self.run_dir, live=tuple(live), census=tuple(census),
+                              machine=machine)
 
     def idle_lines(self):
         own = self.kit_session()
@@ -639,6 +665,9 @@ class LobbyBackend(netplay.Backend):
             recipe = own.recipe
             lines.append(f'{own.players} players, {recipe.get("mode", "coop")}, {recipe.get("minutes", "?")} minutes.')
         lines.append(netplay.IDLE_LINES[0])
+        held = ownsettings.held_notice()
+        if held:
+            lines.append(held)
         if not self.o.master_url:
             lines.append('No master server for this kit: games on the LAN, by invite code or by address.')
         return lines
@@ -918,6 +947,7 @@ def run_once(o, log=print):
     if kit.kind == 'release':   # an upgrade's installer set the sessions of the release before aside (host-*.kept)
         netkit.restore_kept_sessions(kit, log)
     backend = LobbyBackend(o, kit, lobby_game, run_dir, log)
+    start_machine_facts(Path(o.runs).parent, kit, install, log)
     config = netplay.FlowConfig(kit=kit, release=kit.release, master_url=o.master_url, port=o.port, advertise=o.bind,
                                 load_wait=o.load_wait, mode=o.mode or netkit.HOST_SESSION_MODE,
                                 base_start=o.base_start or netkit.HOST_SESSION_START,
@@ -1009,6 +1039,7 @@ def start_relay(o, start, run_dir, record, save_record, log):
     play.bind = '0.0.0.0'
     play.allow_from = tuple(dict.fromkeys(('127.0.0.1', *plan.allow_from)))
     play.stand_in = tuple(getattr(start, 'stand_in', ()) or ())   # a continued game's missing players: their ships stay parked
+    play.net_delay_ms = session.explicit_net_delay_ms()   # a test rig's emulated round trip only (X4LS_NET_DELAY_MS)
     command = session.relay_command(play, plan.port, plan.token, run_dir) + ['--allow-file', str(plan.allow_file)]
     relay_log = (run_dir / 'relay.log').open('w')
     relay = subprocess.Popen(command, cwd=session.ROOT, stdout=relay_log, stderr=subprocess.STDOUT)
@@ -1046,6 +1077,9 @@ def play_session(o, flow, lobby_game, start, relay, run_dir, log):
         f'loads in {start.arm_at - int(time.time())} s')
     play = play_options(o, start)
     play.saved_game = {'name': str(flow.session_info.get('game_name') or '')}   # its saves' sidecars name the game
+    # a desync seen by this client (its sync view's row) or by this PC's relay: the desync report at once
+    play.client_hook = flow.client_line
+    play.relay_hook = flow.relay_line
     result = session.monitor_play(play, run_dir, relay, [(o.lane, lobby_game.profile_id, lobby_game.proc)], log)
     result.update(slot=start.slot, relay=f'{start.relay_host}:{start.port}', mode=start.mode)
     return result
@@ -1096,7 +1130,8 @@ def late_join(o, flow, lobby_game, start, log):
                                       state=session.ROOT / '.local/x4ls-join' if same_pc else o.state,
                                       steam_fix=o.steam_fix, timeout=o.timeout, close_when_over=o.close_when_over,
                                       player_closes=getattr(o, 'player_closes', False),
-                                      same_pc=same_pc, running=running if in_place else None)
+                                      same_pc=same_pc, running=running if in_place else None,
+                                      client_hook=flow.client_line)
     try:
         if running is not None:
             try:

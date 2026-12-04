@@ -28,6 +28,11 @@ MOCKS = '''
   gate.character_play_row=function(i) local row=play_rows[i];play_rows[i]=nil;return row end
 '''
 
+NEAR_MOCKS = '''
+  gate.character_near=function(n) order[#order+1]='near:'..tostring(n);return near_native or 1 end
+  gate.character_near_activation=function(n) order[#order+1]='activation:'..tostring(n);return 1 end
+'''
+
 
 class CharacterPlayProbeTests(unittest.TestCase):
     setUp = probe.SnapshotProbeTests.setUp
@@ -69,6 +74,47 @@ class CharacterPlayProbeTests(unittest.TestCase):
                 self.assertEqual(self.lua.globals().loads, 0)
                 self.assertTrue(any('character play refused' in line for line in self.lua.globals().logs.values()), config)
 
+    def test_near_rule_arms_after_the_play(self):
+        self.lua.execute("X4LAN_CONFIG.native_gate_character_play='sync';X4LAN_CONFIG.native_gate_character_near=9;"
+                         "X4LAN_CONFIG.native_gate_character_near_activation=10" + MOCKS + NEAR_MOCKS)
+        self.lua.execute(probe.SOURCE);self.lua.execute('update();update();update()')
+        self.assertEqual(self.lua.globals().loads, 1)
+        self.assertEqual(list(self.lua.globals().order.values())[:3], ['play:sync', 'near:9', 'activation:10'])
+        self.assertTrue(any(line.endswith('CHARACTER_NEAR_ARMED level=9 activation=10') for line in self.lua.globals().logs.values()))
+
+    def test_near_rule_refused_is_loud(self):
+        self.lua.execute("X4LAN_CONFIG.native_gate_character_play='sync';X4LAN_CONFIG.native_gate_character_near=9;near_native=0" + MOCKS + NEAR_MOCKS)
+        self.lua.execute(probe.SOURCE);self.lua.execute('update();update();update()')
+        self.assertEqual(self.lua.globals().loads, 0)
+        self.assertTrue(any('character near refused' in line for line in self.lua.globals().logs.values()))
+
+    def body_clock_session(self, extra):
+        self.lua.execute("X4LAN_CONFIG.native_gate_character_play='sync';X4LAN_CONFIG.native_gate_move_rng=true;"
+                         "X4LAN_CONFIG.native_gate_body_clock=true;" + extra + MOCKS + '''
+  gate.move_rng=function(on) order[#order+1]='move:'..tostring(on);return 1 end
+  gate.move_rng_status=function() return 'installed=1' end
+  gate.body_clock=function(on) order[#order+1]='clock:'..tostring(on);return 1 end
+  gate.body_clock_observe=function(on) order[#order+1]='observe:'..tostring(on);return observe_native or 1 end
+''')
+        self.lua.execute(probe.SOURCE);self.lua.execute('update();update();update()')
+        return list(self.lua.globals().order.values()), list(self.lua.globals().logs.values())
+
+    def test_body_clock_observe_arms_after_the_clock(self):
+        order, logs = self.body_clock_session('X4LAN_CONFIG.native_gate_body_clock_observe=true')
+        self.assertEqual(self.lua.globals().loads, 1)
+        self.assertLess(order.index('clock:1'), order.index('observe:1'))
+        self.assertTrue(any(line.endswith('BODY_CLOCK_ARMED observe') for line in logs))
+
+    def test_body_clock_observe_refused_is_loud(self):
+        order, logs = self.body_clock_session('X4LAN_CONFIG.native_gate_body_clock_observe=true;observe_native=0')
+        self.assertEqual(self.lua.globals().loads, 0)
+        self.assertTrue(any('body clock observe refused' in line for line in logs))
+
+    def test_body_clock_without_observe(self):
+        order, logs = self.body_clock_session('')
+        self.assertNotIn('observe:1', order)
+        self.assertTrue(any(line.endswith('BODY_CLOCK_ARMED') for line in logs))
+
 
 class CharacterPlayOptionTests(unittest.TestCase):
     BASE = 'X4LAN_CONFIG.native_gate_snapshot_sha = "%s"\n' % ('a'*64)
@@ -86,6 +132,12 @@ class CharacterPlayOptionTests(unittest.TestCase):
     def test_session_default_is_sync(self):
         on = {k: v for k, v, _, _ in defaults.TABLE['on']}
         self.assertEqual(on['native_gate_character_play'], "'sync'")
+
+    def test_session_defaults_of_the_near_rule(self):
+        on = {k: (v, needs) for k, v, needs, _ in defaults.TABLE['on']}
+        self.assertEqual(on['native_gate_character_near'][0], '9')
+        self.assertIn('native_gate_view_points=players', on['native_gate_character_near'][1])
+        self.assertEqual(on['native_gate_character_near_activation'], ('10', ('native_gate_character_near',)))
 
 
 class MirrorTests(unittest.TestCase):

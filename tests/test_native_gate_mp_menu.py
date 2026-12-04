@@ -150,6 +150,33 @@ class MpMenu(unittest.TestCase):
         logs = [g.logs[i] for i in range(1, len(g.logs) + 1)]
         self.assertTrue(any(t.startswith('MP_MENU_DRAW_ERROR x4lan_mp_copy') for t in logs), logs)
 
+    def test_the_sound_watch_counts_each_start_of_a_listed_sound(self):
+        """native_gate_sound_watch (diagnostic, read only): a SOUND_WATCH row when a listed sound starts to play, not
+        again while that voice plays on; gate.sound_census every 6 frames; other sounds are not counted."""
+        lua, *_ = self.run_block(cfg_extra="""
+cfg.native_gate_sound_watch = {'ui_notification_player_alert_07'}
+ticklog = {write = function(text) logs[#logs+1] = text end}
+census = ''
+gate.sound_census = function(max) return census end
+""")
+        g = lua.globals()
+        alert = 'n=2 play=2 s2=1 s3=1 bad=0 cls=- v=ui_notification_player_alert_07:2:0:0:0:1:-1:1:0:1:0:-1:1'
+        other = 'n=1 play=1 s2=1 s3=0 bad=0 cls=- v=engine_loop:3:1:0:5a1:1:-1:1:0:1:0:30:0.5'
+
+        def frames(text, n):
+            g.census = text
+            for _ in range(n):
+                g.X4LAN_SOUND_WATCH.update()
+        frames(other, 12)
+        frames(alert, 24)    # one start, playing on over four samples
+        frames(other, 12)
+        frames(alert, 6)     # a second start
+        rows = [r for r in (g.logs[i] for i in range(1, len(g.logs) + 1)) if r.startswith('SOUND_WATCH ')]
+        self.assertEqual([r.split(' start=')[1] for r in rows],
+                         ['ui_notification_player_alert_07 emitter=0 n=1', 'ui_notification_player_alert_07 emitter=0 n=2'])
+        self.assertTrue(any(r.startswith('SOUND_WATCH_STATUS tick=1830 ui_notification_player_alert_07=') for r in
+                            (g.logs[i] for i in range(1, len(g.logs) + 1))))
+
     def test_the_onupdate_handler_runs_the_menu_tick(self):
         handler = PROBE[END:PROBE.index('\nend)\n', END)]
         self.assertIn('pcall(mp_menu.tick)', handler)
@@ -178,7 +205,7 @@ class MpMenu(unittest.TestCase):
         self.assertEqual(rows[0].name(), 'You are player 2 of 2')
         self.assertEqual(line(2), 'Step 1830 (game time 1:01)')
         self.assertTrue(line(3).startswith('In the session'))
-        self.assertEqual(line(4), 'Relay 127.0.0.1:47000')
+        self.assertEqual(line(4), 'Connection: relay')   # the connection's kind, never the relay's address
         g.menu.displayOptions(g.menu.currentOption)   # a refresh draws the page again
         self.assertEqual(len(g.drawn), 7)
         g.menu.submenuHandler('multiplayer')   # the stock page itself is unchanged

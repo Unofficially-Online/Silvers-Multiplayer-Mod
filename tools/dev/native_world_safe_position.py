@@ -1,6 +1,7 @@
 """Passive selected GetSafePos candidate evidence. No avoidance/RNG correction."""
 import re
 import struct
+from x4_rva_map import RVA   # a 9.00 RVA at the running build's place (X4LAN_NATIVE_IMAGE)
 from native_world_position import (decode as decode_position, Reader, GQ, GD, require, finite,
     numeric, obj, valid_object, class_signature, flatten_numbers, json_safe, rng_step)
 
@@ -37,14 +38,14 @@ def validate(e,actions,values):
     require(e['schema']==2 and not any(e[k] for k in ('errors','abnormal','foreign','children','parent')),'failed native safe position receipt')
     require(e['calls']==e['returns']==[1,0,1,1] and e['samples']==1,'missing/extra candidate/radius/sampler original')
     require(e['depth']==1 and 0<e['enter']<e['leave'] and e['thread']==pe['thread'] and 0<e['reads']<=256 and 0<e['bytes']<=8192,'safe position bounds/thread')
-    base=before['vtable']-0x2c0cc88
+    base=before['vtable']-RVA(0x2c0cc88)
     require(base>=0x10000 and base%0x10000==0 and e['image']==base,'safe position module base')
-    require(e['caller']==base+0xc72905 and e['descriptor']==before['node']+0x28 and e['frame']==before['frame'] and
+    require(e['caller']==base+RVA(0xc72905) and e['descriptor']==before['node']+0x28 and e['frame']==before['frame'] and
         e['optional']>=0x10000 and e['result']==e['output'],'safe position native arguments')
     require(e['caller_witness'][0]==e['caller_witness'][1],'changed native caller frame')
     w=e['caller_witness'][0];t=w['slot']
     require(t%16==8 and 0<w['stack_limit']<=t<=(1<<64)-0x290 and t+0x290<=w['stack_base'],'caller frame bounds/alignment')
-    require(w['caller']==base+0xc72905 and w['parent_return']==base+0xbe2382 and w['frame']==e['frame'] and
+    require(w['caller']==base+RVA(0xc72905) and w['parent_return']==base+RVA(0xbe2382) and w['frame']==e['frame'] and
         w['reference']==e['optional'] and e['output']==t+0xc8,'caller frame provenance')
     require(e['passed_reference'][0]==e['passed_reference'][1],'changed passed-reference identity')
     reference=obj(e['passed_reference'][0])
@@ -61,7 +62,7 @@ def validate(e,actions,values):
     s=e['samplers'][0]
     require(all(v==0 for unused_sample in e['samplers'][1:] for v in flatten_numbers(unused_sample)),'extra sampler bytes')
     require(s['source']==1 and e['tls']>=0x10000 and s['rng']==e['tls']+0x318 and s['normal']==1 and not s['abnormal'],'sampler original/TLS source')
-    require(s['caller']==base+0xc59951 and s['parent_return']==base+0xc59b2f and s['descriptor']==e['range'] and s['frame']==e['frame'],'sampler scope')
+    require(s['caller']==base+RVA(0xc59951) and s['parent_return']==base+RVA(0xc59b2f) and s['descriptor']==e['range'] and s['frame']==e['frame'],'sampler scope')
     require(s['slot']%16==8 and 0<s['stack_limit']<=s['slot']<=(1<<64)-0x158 and s['slot']+0x158<=s['stack_base'],'sampler stack bounds')
     require((s['stack_limit'],s['stack_base'])==(w['stack_limit'],w['stack_base']),'sampler/outer TIB interval differs')
     require(s['minimum'][0]==s['minimum'][1] and s['difference'][0]==s['difference'][1],'evaluated sampler Values changed')

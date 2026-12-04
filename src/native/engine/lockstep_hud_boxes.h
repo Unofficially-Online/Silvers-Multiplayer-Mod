@@ -25,7 +25,8 @@
  * of that Lua state notes the step it was seen in.
  * A frame calls it only on the UI thread, while UI reloads are held (lockstep_ui_reload_hold.h: the Lua state cannot end in
  * the session) and while the state was seen in this or the last step. A chunk or a call that fails turns the module off for
- * the session (why=chunk / why=call; X4's own placement once a step stays). Status HUD_BOXES. */
+ * the session (why=chunk / why=call; X4's own placement once a step stays). Status HUD_BOXES; its links=up/down/back count the
+ * objects that got a target element, lost theirs, and got it back within 60 calls (a measurement of icons that pop). */
 #define HBOX_MARKER "X4LAN_HBOX"
 #define HBOX_CHUNK_MAX 8192u
 #define HBOX_REGISTRY (-10000)            /* LUA_REGISTRYINDEX (Lua 5.1) */
@@ -39,6 +40,7 @@ static int hbox_armed,hbox_off,hbox_ref=HBOX_NOREF;
 static lua_State *hbox_L;
 static uint64_t hbox_seen_tick,hbox_injected,hbox_notes,hbox_frames,hbox_calls,hbox_thread,hbox_stale,hbox_unheld,hbox_moved,hbox_moves_big;
 static double hbox_sum,hbox_max,hbox_last_max,hbox_jitter_sq,hbox_jitter_max;static uint64_t hbox_jitter_n;
+static uint64_t hbox_links_up,hbox_links_down,hbox_links_back;   /* the HUD's target elements by object: got, lost, back soon */
 static char hbox_chunk[HBOX_CHUNK_MAX];static size_t hbox_chunk_size;
 static const char *hbox_why="-";static char hbox_error[96];
 static int hbox_lua_api(void) {
@@ -109,9 +111,13 @@ static void hbox_frame(void) {
     if(stats.issued>hbox_seen_tick+1) {++hbox_stale;return;}
     lua_State *L=hbox_L;const int top=pcol_lua.gettop(L);
     pcol_lua.rawgeti(L,HBOX_REGISTRY,hbox_ref);
-    if(pcol_lua.pcall(L,0,6,0)) {hbox_fail("call",L);pcol_lua.settop(L,top);return;}
-    const double n=hbox_lua.tonumber(L,-6),sum=hbox_lua.tonumber(L,-5),max=hbox_lua.tonumber(L,-4);
-    const double jn=hbox_lua.tonumber(L,-3),jsq=hbox_lua.tonumber(L,-2),jmax=hbox_lua.tonumber(L,-1);
+    if(pcol_lua.pcall(L,0,9,0)) {hbox_fail("call",L);pcol_lua.settop(L,top);return;}
+    const double n=hbox_lua.tonumber(L,-9),sum=hbox_lua.tonumber(L,-8),max=hbox_lua.tonumber(L,-7);
+    const double jn=hbox_lua.tonumber(L,-6),jsq=hbox_lua.tonumber(L,-5),jmax=hbox_lua.tonumber(L,-4);
+    const double up=hbox_lua.tonumber(L,-3),down=hbox_lua.tonumber(L,-2),back=hbox_lua.tonumber(L,-1);
+    if(isfinite(up) && up>0) hbox_links_up+=(uint64_t)up;
+    if(isfinite(down) && down>0) hbox_links_down+=(uint64_t)down;
+    if(isfinite(back) && back>0) hbox_links_back+=(uint64_t)back;
     pcol_lua.settop(L,top);
     ++hbox_calls;
     if(isfinite(n) && n>0) hbox_moved+=(uint64_t)n;
@@ -132,11 +138,12 @@ static int hbox_arm(const char *chunk,size_t size,const char **why) {
 static void hbox_restore(void) {hbox_armed=0;hbox_ref=HBOX_NOREF;hbox_L=NULL;}
 static int hbox_status(char *out,size_t cap) {
     return snprintf(out,cap,"armed=%d off=%d why=%s error=%s injected=%llu notes=%llu seen=%llu frames=%llu calls=%llu thread=%llu stale=%llu "
-        "unheld=%llu moved=%llu move_mean=%.3g move_max=%.3g move_last_max=%.3g big=%llu jitter=%llu/%.3g/%.3g",hbox_armed,hbox_off,hbox_why,hbox_error[0]?hbox_error:"-",
+        "unheld=%llu moved=%llu move_mean=%.3g move_max=%.3g move_last_max=%.3g big=%llu jitter=%llu/%.3g/%.3g links=%llu/%llu/%llu",hbox_armed,hbox_off,hbox_why,hbox_error[0]?hbox_error:"-",
         (unsigned long long)hbox_injected,(unsigned long long)hbox_notes,(unsigned long long)hbox_seen_tick,(unsigned long long)hbox_frames,
         (unsigned long long)hbox_calls,(unsigned long long)hbox_thread,(unsigned long long)hbox_stale,(unsigned long long)hbox_unheld,
         (unsigned long long)hbox_moved,hbox_moved?hbox_sum/(double)hbox_moved:0.0,hbox_max,hbox_last_max,(unsigned long long)hbox_moves_big,
-        (unsigned long long)hbox_jitter_n,hbox_jitter_n?sqrt(hbox_jitter_sq/(double)hbox_jitter_n):0.0,hbox_jitter_max);
+        (unsigned long long)hbox_jitter_n,hbox_jitter_n?sqrt(hbox_jitter_sq/(double)hbox_jitter_n):0.0,hbox_jitter_max,
+        (unsigned long long)hbox_links_up,(unsigned long long)hbox_links_down,(unsigned long long)hbox_links_back);
 }
 static int lua_hud_boxes(lua_State *L) {
     size_t size=0;const char *chunk=p_lua_tolstring(L,2,&size),*why="ui";

@@ -2,6 +2,7 @@
 import math
 import re
 import struct
+from x4_rva_map import RVA   # a 9.00 RVA at the running build's place (X4LAN_NATIVE_IMAGE)
 from native_world_unknown_identity import obj, valid_object, text as object_text
 
 WIRE_SIZE, ROW_BYTES, ROWS = 5320, 256, 21
@@ -120,9 +121,9 @@ def validate(e, actions, values, intervention=None):
     require(branch['space_tag'] or not transformed, 'forbidden transform for absent space expression')
     require(0 < e['reads'] <= 256 and 0 < e['bytes'] <= 8192 and 1 <= e['depth'] <= 4 and 0 < e['enter'] < e['leave'], 'position bounds')
     require(pe['stage'] == 2 and pe['type'] == 0x2c0cdd0 and pe['action'] == 0xbe0ba0 and e['thread'] == pe['thread'], 'parent Action class/thread')
-    base = before['vtable']-0x2c0cdd0
+    base = before['vtable']-RVA(0x2c0cdd0)
     require(e['image'] == base and base >= 0x10000 and base % 0x10000 == 0, 'position module base')
-    require(e['caller'] == base+0xbe0bd1 and e['descriptor'] == before['node']+0x28 and e['frame'] == before['frame'] and
+    require(e['caller'] == base+RVA(0xbe0bd1) and e['descriptor'] == before['node']+0x28 and e['frame'] == before['frame'] and
             e['output'] >= 0x10000 and e['result'] == e['output'] and not e['optional'], 'outer argument/result join')
     def zero(*items):return all(v==0 for item in items for v in flatten_numbers(item))
     if transformed:
@@ -142,7 +143,7 @@ def validate(e, actions, values, intervention=None):
         require(sampled,'unwitnessed null space without radius')
         w=e['radius_witness'];t=w['slot']
         require(t%16==8 and 0<w['stack_limit']<=t<=(1<<64)-0x140 and t+0x140<=w['stack_base'], 'radius witness stack bounds/alignment')
-        require(w['caller']==base+0xc6fb6f and w['resolver_output']==t+0x138 and w['parent_return'] and
+        require(w['caller']==base+RVA(0xc6fb6f) and w['resolver_output']==t+0x138 and w['parent_return'] and
                 w['resolved_before']==w['resolved_after']==0, 'native evaluated-null space witness')
         require(all(w[k]==e['samplers'][0][k] for k in ('stack_limit','stack_base')), 'radius/sampler TIB identity mismatch')
     else:require(zero(e['radius_witness']), 'unused radius witness is not zero')
@@ -176,7 +177,7 @@ def validate(e, actions, values, intervention=None):
     s = e['samplers'][0];sampler_steps=direction_steps=0
     if sampled:
         require(s['source'] == 1 and e['tls'] >= 0x10000 and s['rng'] == e['tls']+0x318 and s['normal'] == 1 and not s['abnormal'], 'sampler TLS/return')
-        require(s['caller'] == base+0xc59951 and s['parent_return'] == base+0xc59b2f and s['descriptor'] == e['range'] and s['frame'] == e['frame'], 'sampler scope join')
+        require(s['caller'] == base+RVA(0xc59951) and s['parent_return'] == base+RVA(0xc59b2f) and s['descriptor'] == e['range'] and s['frame'] == e['frame'], 'sampler scope join')
         require(s['slot']%16==8 and 0 < s['stack_limit'] <= s['slot'] <= (1<<64)-0x158 and s['slot']+0x158 <= s['stack_base'], 'sampler stack bounds/alignment')
         require(s['minimum'][0] == s['minimum'][1] and s['difference'][0] == s['difference'][1], 'evaluated range Value changed')
         numeric(s['minimum'][0]); numeric(s['difference'][0])

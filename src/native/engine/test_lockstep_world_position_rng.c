@@ -186,12 +186,12 @@ static void rng_real_frames(void){
     CHECK(VirtualProtect(X4P(0xc58000),0x2000,PAGE_READWRITE,&old));CHECK(VirtualProtect(X4P(WP_SAMPLER),0x1000,PAGE_READWRITE,&old));
     size_t size=(size_t)(wpr_test_frame_end-wpr_test_range);CHECK(size<0x1000&&wpr_test_radius-wpr_test_range==0xd60);
     memcpy(X4P(0xc58da0),wpr_test_range,size);*(void**)(X4P(0xc58da0)+(wpr_test_rng-wpr_test_range))=tls+0x318;
-    *(void**)(X4P(0xc58da0)+(wpr_test_result_sink-wpr_test_range))=&wpr_actual_scratch;*(int32_t*)(X4P(0xc5994d))=WP_SAMPLER-0xc59951;
+    *(void**)(X4P(0xc58da0)+(wpr_test_result_sink-wpr_test_range))=&wpr_actual_scratch;*(int32_t*)(X4P(0xc5994d))=X4D(WP_SAMPLER,0xc59951);
     const unsigned char prefix[]={0x48,0x89,0x6c,0x24,0x10};memcpy(X4P(WP_SAMPLER),prefix,5);thunk_absolute_jump(X4P(WP_SAMPLER)+5,(void*)rng_sample_native);
     RUNTIME_FUNCTION functions[2];unsigned char *starts[]={wpr_test_range,wpr_test_radius};unsigned rvas[]={0xc58da0,0xc59b00};
     for(unsigned i=0;i<2;i++){DWORD64 base=0;PRUNTIME_FUNCTION f=RtlLookupFunctionEntry((DWORD64)starts[i],&base,NULL);CHECK(f);
         unsigned char *u=(unsigned char*)(base+f->UnwindData);CHECK((u[0]&0xf8)==0&&u[2]<24);unsigned n=4+((u[2]+1)&~1u)*2;
-        memcpy(X4P(0x81000)+i*64,u,n);functions[i]=(RUNTIME_FUNCTION){rvas[i],rvas[i]+f->EndAddress-f->BeginAddress,0x81000+i*64};}
+        memcpy(X4P(0x81000)+i*64,u,n);functions[i]=(RUNTIME_FUNCTION){(DWORD)x4_rva(rvas[i]),(DWORD)x4_rva(rvas[i])+f->EndAddress-f->BeginAddress,(DWORD)x4_rva(0x81000)+i*64};}
     CHECK(RtlAddFunctionTable(functions,2,(DWORD64)image));
     CHECK(VirtualProtect(X4P(0xc58000),0x2000,PAGE_EXECUTE_READ,&old));CHECK(VirtualProtect(X4P(WP_SAMPLER),0x1000,PAGE_EXECUTE_READ,&old));
     wp_patch *p=&wp_patches[3];p->owned=p->protection_pending=p->flush_pending=0;p->original=0;memcpy(&p->original,X4P(WP_SAMPLER),8);p->patched=p->original;

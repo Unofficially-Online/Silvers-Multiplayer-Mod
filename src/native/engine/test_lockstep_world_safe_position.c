@@ -52,7 +52,7 @@ static void gps_copy_frame(unsigned i,unsigned rva,unsigned char *start,unsigned
     DWORD64 base=0;PRUNTIME_FUNCTION f=RtlLookupFunctionEntry((DWORD64)start,&base,NULL);CHECK(f);
     unsigned char *u=(unsigned char*)(base+f->UnwindData);CHECK((u[0]&0xf8)==0&&u[2]<32);
     unsigned bytes=4+((u[2]+1)&~1u)*2;memcpy(X4P(0x82000)+i*80,u,bytes);
-    gps_functions[i]=(RUNTIME_FUNCTION){rva,rva+f->EndAddress-f->BeginAddress,0x82000+i*80};
+    gps_functions[i]=(RUNTIME_FUNCTION){(DWORD)x4_rva(rva),(DWORD)x4_rva(rva)+f->EndAddress-f->BeginAddress,(DWORD)x4_rva(0x82000)+i*80};   /* image RVAs: the running build's */
 }
 static void gps_prepare_owned(void){
     DWORD old;const unsigned pages[]={0xbe2000,0xc72000,0xc58000,0xc6f000,0x14dd000};
@@ -63,10 +63,10 @@ static void gps_prepare_owned(void){
     gps_copy_frame(3,WP_OUTER,gps_test_outer,gps_test_outer_data_end);
     gps_copy_frame(4,0xc72380,gps_test_evaluator,gps_test_evaluator_end);
     CHECK(RtlAddFunctionTable(gps_functions,5,(DWORD64)image));
-    *(int32_t*)(X4P(0xbe237e))=0xc72380-0xbe2382;
-    *(int32_t*)(X4P(0xc72901))=WP_OUTER-0xc72905;
-    *(int32_t*)(X4P(0xc6fb6b))=0xc59b00-0xc6fb6f;
-    *(int32_t*)(X4P(0xc5994d))=WP_SAMPLER-0xc59951;
+    *(int32_t*)(X4P(0xbe237e))=X4D(0xc72380,0xbe2382);
+    *(int32_t*)(X4P(0xc72901))=X4D(WP_OUTER,0xc72905);
+    *(int32_t*)(X4P(0xc6fb6b))=X4D(0xc59b00,0xc6fb6f);
+    *(int32_t*)(X4P(0xc5994d))=X4D(WP_SAMPLER,0xc59951);
     *(void**)(X4P(0xc58da0)+(wp_test_rng-wp_test_range))=tls+0x318;
     *(void**)(X4P(WP_OUTER)+(gps_test_enter-gps_test_outer))=gps_owned_enter;
     *(void**)(X4P(WP_OUTER)+(gps_test_finish-gps_test_outer))=gps_owned_finish;

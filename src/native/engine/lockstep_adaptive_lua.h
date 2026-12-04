@@ -6,6 +6,13 @@ static int lua_lookahead_adaptive(lua_State *L) {
     p_lua_pushnumber(L,isfinite(k) && floor(k)==k && k>=1 && k<=GATE_LOOKAHEAD_MAX && p_lua_rawseti && adapt_configure((unsigned)k));
     return 1;
 }
+/* gate.adaptive_forward(on): run on the relay's forwarded copies (extension 2); after gate.lookahead_adaptive, before
+ * gate.start/gate.boot; once started only the same value returns 1. */
+static int lua_adaptive_forward(lua_State *L) {
+    double on=p_lua_tonumber(L,1);
+    p_lua_pushnumber(L,(on==0 || on==1) && adapt_forward_configure(on==1));
+    return 1;
+}
 static int lua_adaptive_status(lua_State *L) {
     char out[512];int n=adapt_status(out,sizeof(out));
     if(n) p_lua_pushlstring(L,out,(size_t)n);else p_lua_pushnil(L);

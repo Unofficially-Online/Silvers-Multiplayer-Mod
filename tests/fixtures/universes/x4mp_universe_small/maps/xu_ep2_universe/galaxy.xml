@@ -1,0 +1,264 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- X4 Online test universe "small" (tools/dev/small_universe.py; test only): X4's own galaxy with these
+     28 clusters, every other cluster and every link with an end outside them removed.
+       1  Grand Exchange: x4ep1_gamestart_scientist, the players tool's example sector
+       4  Nopileos' Fortune: a sector of the identity tool's stock save
+       6  Black Hole Sun: beside Windfall IV
+       7  The Reach: beside Argon Prime
+      13  Second Contact: beside Argon Prime
+      14  Argon Prime: custom_creative (snapshot 005, the action tests' two-player snapshot), the identity tool's stock sector
+      22  Pious Mists: beside Sacred Relic
+      23  Sacred Relic: x4ep1_gamestart_discover
+      29  Hatikvah's Choice: beside Argon Prime
+      31  Heretic's End: perf_stats' quiet sector
+      47  Trinity Sanctum: x4ep1_gamestart_fight
+      48  Getsu Fune: the far side of the Asteroid Belt's jump gate
+     100  Sol, Asteroid Belt: the cadet story; its jump gate to Getsu Fune (release check explore, gates/accelerators)
+     101  Sol, Mars: x4ep1_gamestart_terran1 (the cadet start of the release check, action tests, mission matrix)
+     102  Sol, Venus: the release check story flight (STORY_SECTOR), the cadet story
+     104  Sol, Earth and The Moon: the cadet story and the Terran story
+     106  Sol, Mercury: beside Venus
+     107  Sol, Jupiter: beside the Asteroid Belt, the Yaki story
+     108  Sol, Saturn: the Yaki story
+     109  Sol, Uranus: the Yaki story
+     110  Sol, Neptune: the Yaki story
+     112  Savage Spur: beside Getsu Fune, the Yaki story, a sector of the identity tool's stock save
+     408  Thuruk's Demise: a sector of the identity tool's stock save
+     421  Fires of Defeat: x4ep1_gamestart_split2
+     500  Avarice I, IV, V: the release check death test (the Tide)
+     502  Windfall III The Hoard: the gate between Windfall IV and Avarice
+     503  Windfall IV Aurora's Dream: x4ep1_gamestart_pirate1, the release check death test (Xenon stages)
+     709  Cardinal's Domain: beside Sacred Relic
+-->
+<diff>
+  <remove sel="/macros/macro[@name='XU_EP2_universe_macro']/connections/connection[@name='Cluster_02_connection']" silent="true" />
+  <remove sel="/macros/macro[@name='XU_EP2_universe_macro']/connections/connection[@name='Cluster_03_connection']" silent="true" />
+  <remove sel="/macros/macro[@name='XU_EP2_universe_macro']/connections/connection[@name='Cluster_05_connection']" silent="true" />
+  <remove sel="/macros/macro[@name='XU_EP2_universe_macro']/connections/connection[@name='Cluster_08_connection']" silent="true" />
+  <remove sel="/macros/macro[@name='XU_EP2_universe_macro']/connections/connection[@name='Cluster_09_connection']" silent="true" />
+  <remove sel="/macros/macro[@name='XU_EP2_universe_macro']/connections/connection[@name='Cluster_10_connection']" silent="true" />
+  <remove sel="/macros/macro[@name='XU_EP2_universe_macro']/connections/connection[@name='Cluster_11_connection']" silent="true" />
+  <remove sel="/macros/macro[@name='XU_EP2_universe_macro']/connections/connection[@name='Cluster_12_connection']" silent="true" />
+  <remove sel="/macros/macro[@name='XU_EP2_universe_macro']/connections/connection[@name='Cluster_15_connection']" silent="true" />
+  <remove sel="/macros/macro[@name='XU_EP2_universe_macro']/connections/connection[@name='Cluster_16_connection']" silent="true" />
+  <remove sel="/macros/macro[@name='XU_EP2_universe_macro']/connections/connection[@name='Cluster_17_connection']" silent="true" />
+  <remove sel="/macros/macro[@name='XU_EP2_universe_macro']/connections/connection[@name='Cluster_18_connection']" silent="true" />
+  <remove sel="/macros/macro[@name='XU_EP2_universe_macro']/connections/connection[@name='Cluster_19_connection']" silent="true" />
+  <remove sel="/macros/macro[@name='XU_EP2_universe_macro']/connections/connection[@name='Cluster_20_connection']" silent="true" />
+  <remove sel="/macros/macro[@name='XU_EP2_universe_macro']/connections/connection[@name='Cluster_21_connection']" silent="true" />
+  <remove sel="/macros/macro[@name='XU_EP2_universe_macro']/connections/connection[@name='Cluster_24_connection']" silent="true" />
+  <remove sel="/macros/macro[@name='XU_EP2_universe_macro']/connections/connection[@name='Cluster_25_connection']" silent="true" />
+  <remove sel="/macros/macro[@name='XU_EP2_universe_macro']/connections/connection[@name='Cluster_26_connection']" silent="true" />
+  <remove sel="/macros/macro[@name='XU_EP2_universe_macro']/connections/connection[@name='Cluster_27_connection']" silent="true" />
+  <remove sel="/macros/macro[@name='XU_EP2_universe_macro']/connections/connection[@name='Cluster_28_connection']" silent="true" />
+  <remove sel="/macros/macro[@name='XU_EP2_universe_macro']/connections/connection[@name='Cluster_30_connection']" silent="true" />
+  <remove sel="/macros/macro[@name='XU_EP2_universe_macro']/connections/connection[@name='Cluster_32_connection']" silent="true" />
+  <remove sel="/macros/macro[@name='XU_EP2_universe_macro']/connections/connection[@name='Cluster_33_connection']" silent="true" />
+  <remove sel="/macros/macro[@name='XU_EP2_universe_macro']/connections/connection[@name='Cluster_34_connection']" silent="true" />
+  <remove sel="/macros/macro[@name='XU_EP2_universe_macro']/connections/connection[@name='Cluster_35_connection']" silent="true" />
+  <remove sel="/macros/macro[@name='XU_EP2_universe_macro']/connections/connection[@name='Cluster_36_connection']" silent="true" />
+  <remove sel="/macros/macro[@name='XU_EP2_universe_macro']/connections/connection[@name='Cluster_37_connection']" silent="true" />
+  <remove sel="/macros/macro[@name='XU_EP2_universe_macro']/connections/connection[@name='Cluster_38_connection']" silent="true" />
+  <remove sel="/macros/macro[@name='XU_EP2_universe_macro']/connections/connection[@name='Cluster_39_connection']" silent="true" />
+  <remove sel="/macros/macro[@name='XU_EP2_universe_macro']/connections/connection[@name='Cluster_40_connection']" silent="true" />
+  <remove sel="/macros/macro[@name='XU_EP2_universe_macro']/connections/connection[@name='Cluster_41_connection']" silent="true" />
+  <remove sel="/macros/macro[@name='XU_EP2_universe_macro']/connections/connection[@name='Cluster_42_connection']" silent="true" />
+  <remove sel="/macros/macro[@name='XU_EP2_universe_macro']/connections/connection[@name='Cluster_43_connection']" silent="true" />
+  <remove sel="/macros/macro[@name='XU_EP2_universe_macro']/connections/connection[@name='Cluster_44_connection']" silent="true" />
+  <remove sel="/macros/macro[@name='XU_EP2_universe_macro']/connections/connection[@name='Cluster_45_connection']" silent="true" />
+  <remove sel="/macros/macro[@name='XU_EP2_universe_macro']/connections/connection[@name='Cluster_46_connection']" silent="true" />
+  <remove sel="/macros/macro[@name='XU_EP2_universe_macro']/connections/connection[@name='Cluster_49_connection']" silent="true" />
+  <remove sel="/macros/macro[@name='XU_EP2_universe_macro']/connections/connection[@name='Cluster_50_connection']" silent="true" />
+  <remove sel="/macros/macro[@name='XU_EP2_universe_macro']/connections/connection[@name='Cluster_111_connection']" silent="true" />
+  <remove sel="/macros/macro[@name='XU_EP2_universe_macro']/connections/connection[@name='Cluster_113_connection']" silent="true" />
+  <remove sel="/macros/macro[@name='XU_EP2_universe_macro']/connections/connection[@name='Cluster_114_connection']" silent="true" />
+  <remove sel="/macros/macro[@name='XU_EP2_universe_macro']/connections/connection[@name='Cluster_115_connection']" silent="true" />
+  <remove sel="/macros/macro[@name='XU_EP2_universe_macro']/connections/connection[@name='Cluster_116_connection']" silent="true" />
+  <remove sel="/macros/macro[@name='XU_EP2_universe_macro']/connections/connection[@name='Cluster_400_connection']" silent="true" />
+  <remove sel="/macros/macro[@name='XU_EP2_universe_macro']/connections/connection[@name='Cluster_401_connection']" silent="true" />
+  <remove sel="/macros/macro[@name='XU_EP2_universe_macro']/connections/connection[@name='Cluster_402_connection']" silent="true" />
+  <remove sel="/macros/macro[@name='XU_EP2_universe_macro']/connections/connection[@name='Cluster_403_connection']" silent="true" />
+  <remove sel="/macros/macro[@name='XU_EP2_universe_macro']/connections/connection[@name='Cluster_404_connection']" silent="true" />
+  <remove sel="/macros/macro[@name='XU_EP2_universe_macro']/connections/connection[@name='Cluster_405_connection']" silent="true" />
+  <remove sel="/macros/macro[@name='XU_EP2_universe_macro']/connections/connection[@name='Cluster_406_connection']" silent="true" />
+  <remove sel="/macros/macro[@name='XU_EP2_universe_macro']/connections/connection[@name='Cluster_407_connection']" silent="true" />
+  <remove sel="/macros/macro[@name='XU_EP2_universe_macro']/connections/connection[@name='Cluster_409_connection']" silent="true" />
+  <remove sel="/macros/macro[@name='XU_EP2_universe_macro']/connections/connection[@name='Cluster_410_connection']" silent="true" />
+  <remove sel="/macros/macro[@name='XU_EP2_universe_macro']/connections/connection[@name='Cluster_411_connection']" silent="true" />
+  <remove sel="/macros/macro[@name='XU_EP2_universe_macro']/connections/connection[@name='Cluster_412_connection']" silent="true" />
+  <remove sel="/macros/macro[@name='XU_EP2_universe_macro']/connections/connection[@name='Cluster_413_connection']" silent="true" />
+  <remove sel="/macros/macro[@name='XU_EP2_universe_macro']/connections/connection[@name='Cluster_414_connection']" silent="true" />
+  <remove sel="/macros/macro[@name='XU_EP2_universe_macro']/connections/connection[@name='Cluster_415_connection']" silent="true" />
+  <remove sel="/macros/macro[@name='XU_EP2_universe_macro']/connections/connection[@name='Cluster_416_connection']" silent="true" />
+  <remove sel="/macros/macro[@name='XU_EP2_universe_macro']/connections/connection[@name='Cluster_417_connection']" silent="true" />
+  <remove sel="/macros/macro[@name='XU_EP2_universe_macro']/connections/connection[@name='Cluster_418_connection']" silent="true" />
+  <remove sel="/macros/macro[@name='XU_EP2_universe_macro']/connections/connection[@name='Cluster_419_connection']" silent="true" />
+  <remove sel="/macros/macro[@name='XU_EP2_universe_macro']/connections/connection[@name='Cluster_420_connection']" silent="true" />
+  <remove sel="/macros/macro[@name='XU_EP2_universe_macro']/connections/connection[@name='Cluster_422_connection']" silent="true" />
+  <remove sel="/macros/macro[@name='XU_EP2_universe_macro']/connections/connection[@name='Cluster_423_connection']" silent="true" />
+  <remove sel="/macros/macro[@name='XU_EP2_universe_macro']/connections/connection[@name='Cluster_424_connection']" silent="true" />
+  <remove sel="/macros/macro[@name='XU_EP2_universe_macro']/connections/connection[@name='Cluster_425_connection']" silent="true" />
+  <remove sel="/macros/macro[@name='XU_EP2_universe_macro']/connections/connection[@name='Cluster_501_connection']" silent="true" />
+  <remove sel="/macros/macro[@name='XU_EP2_universe_macro']/connections/connection[@name='Cluster_504_connection']" silent="true" />
+  <remove sel="/macros/macro[@name='XU_EP2_universe_macro']/connections/connection[@name='Cluster_601_connection']" silent="true" />
+  <remove sel="/macros/macro[@name='XU_EP2_universe_macro']/connections/connection[@name='Cluster_602_connection']" silent="true" />
+  <remove sel="/macros/macro[@name='XU_EP2_universe_macro']/connections/connection[@name='Cluster_603_connection']" silent="true" />
+  <remove sel="/macros/macro[@name='XU_EP2_universe_macro']/connections/connection[@name='Cluster_604_connection']" silent="true" />
+  <remove sel="/macros/macro[@name='XU_EP2_universe_macro']/connections/connection[@name='Cluster_605_connection']" silent="true" />
+  <remove sel="/macros/macro[@name='XU_EP2_universe_macro']/connections/connection[@name='Cluster_606_connection']" silent="true" />
+  <remove sel="/macros/macro[@name='XU_EP2_universe_macro']/connections/connection[@name='Cluster_607_connection']" silent="true" />
+  <remove sel="/macros/macro[@name='XU_EP2_universe_macro']/connections/connection[@name='Cluster_608_connection']" silent="true" />
+  <remove sel="/macros/macro[@name='XU_EP2_universe_macro']/connections/connection[@name='Cluster_609_connection']" silent="true" />
+  <remove sel="/macros/macro[@name='XU_EP2_universe_macro']/connections/connection[@name='Cluster_701_connection']" silent="true" />
+  <remove sel="/macros/macro[@name='XU_EP2_universe_macro']/connections/connection[@name='Cluster_702_connection']" silent="true" />
+  <remove sel="/macros/macro[@name='XU_EP2_universe_macro']/connections/connection[@name='Cluster_703_connection']" silent="true" />
+  <remove sel="/macros/macro[@name='XU_EP2_universe_macro']/connections/connection[@name='Cluster_704_connection']" silent="true" />
+  <remove sel="/macros/macro[@name='XU_EP2_universe_macro']/connections/connection[@name='Cluster_705_connection']" silent="true" />
+  <remove sel="/macros/macro[@name='XU_EP2_universe_macro']/connections/connection[@name='Cluster_706_connection']" silent="true" />
+  <remove sel="/macros/macro[@name='XU_EP2_universe_macro']/connections/connection[@name='Cluster_708_connection']" silent="true" />
+  <remove sel="/macros/macro[@name='XU_EP2_universe_macro']/connections/connection[@name='Cluster_710_connection']" silent="true" />
+  <remove sel="/macros/macro[@name='XU_EP2_universe_macro']/connections/connection[@name='Cluster_711_connection']" silent="true" />
+  <remove sel="/macros/macro[@name='XU_EP2_universe_macro']/connections/connection[@name='Cluster_712_connection']" silent="true" />
+  <remove sel="/macros/macro[@name='XU_EP2_universe_macro']/connections/connection[@name='Cluster_713_connection']" silent="true" />
+  <remove sel="/macros/macro[@name='XU_EP2_universe_macro']/connections/connection[@name='Cluster_714_connection']" silent="true" />
+  <remove sel="/macros/macro[@name='XU_EP2_universe_macro']/connections/connection[@name='Cluster_715_connection']" silent="true" />
+  <remove sel="/macros/macro[@name='XU_EP2_universe_macro']/connections/connection[@name='Cluster_720_connection']" silent="true" />
+  <remove sel="/macros/macro[@name='XU_EP2_universe_macro']/connections/connection[@name='Cluster_721_connection']" silent="true" />
+  <remove sel="/macros/macro[@name='XU_EP2_universe_macro']/connections/connection[@name='Cluster_722_connection']" silent="true" />
+  <remove sel="/macros/macro[@name='XU_EP2_universe_macro']/connections/connection[@name='Cluster_723_connection']" silent="true" />
+  <remove sel="/macros/macro[@name='XU_EP2_universe_macro']/connections/connection[@name='Cluster_724_connection']" silent="true" />
+  <remove sel="/macros/macro[@name='XU_EP2_universe_macro']/connections/connection[@name='Cluster_725_connection']" silent="true" />
+  <remove sel="/macros/macro[@name='XU_EP2_universe_macro']/connections/connection[@name='Cluster_730_connection']" silent="true" />
+  <remove sel="/macros/macro[@name='XU_EP2_universe_macro']/connections/connection[@name='Cluster_740_connection']" silent="true" />
+  <remove sel="/macros/macro[@name='XU_EP2_universe_macro']/connections/connection[@name='ClusterGate001To002']" silent="true" />
+  <remove sel="/macros/macro[@name='XU_EP2_universe_macro']/connections/connection[@name='ClusterGate001To005']" silent="true" />
+  <remove sel="/macros/macro[@name='XU_EP2_universe_macro']/connections/connection[@name='ClusterGate002To003']" silent="true" />
+  <remove sel="/macros/macro[@name='XU_EP2_universe_macro']/connections/connection[@name='ClusterGate002To008']" silent="true" />
+  <remove sel="/macros/macro[@name='XU_EP2_universe_macro']/connections/connection[@name='ClusterGate003To009']" silent="true" />
+  <remove sel="/macros/macro[@name='XU_EP2_universe_macro']/connections/connection[@name='ClusterGate003To039']" silent="true" />
+  <remove sel="/macros/macro[@name='XU_EP2_universe_macro']/connections/connection[@name='ClusterGate005To725']" silent="true" />
+  <remove sel="/macros/macro[@name='XU_EP2_universe_macro']/connections/connection[@name='ClusterGate006To725']" silent="true" />
+  <remove sel="/macros/macro[@name='XU_EP2_universe_macro']/connections/connection[@name='ClusterGate008To029']" silent="true" />
+  <remove sel="/macros/macro[@name='XU_EP2_universe_macro']/connections/connection[@name='ClusterGate008To034']" silent="true" />
+  <remove sel="/macros/macro[@name='XU_EP2_universe_macro']/connections/connection[@name='ClusterGate008To044']" silent="true" />
+  <remove sel="/macros/macro[@name='XU_EP2_universe_macro']/connections/connection[@name='ClusterGate008To704']" silent="true" />
+  <remove sel="/macros/macro[@name='XU_EP2_universe_macro']/connections/connection[@name='ClusterGate009To018']" silent="true" />
+  <remove sel="/macros/macro[@name='XU_EP2_universe_macro']/connections/connection[@name='ClusterGate009To034']" silent="true" />
+  <remove sel="/macros/macro[@name='XU_EP2_universe_macro']/connections/connection[@name='ClusterGate009to015']" silent="true" />
+  <remove sel="/macros/macro[@name='XU_EP2_universe_macro']/connections/connection[@name='ClusterGate010To018']" silent="true" />
+  <remove sel="/macros/macro[@name='XU_EP2_universe_macro']/connections/connection[@name='ClusterGate010To022']" silent="true" />
+  <remove sel="/macros/macro[@name='XU_EP2_universe_macro']/connections/connection[@name='ClusterGate011To022']" silent="true" />
+  <remove sel="/macros/macro[@name='XU_EP2_universe_macro']/connections/connection[@name='ClusterGate011To024']" silent="true" />
+  <remove sel="/macros/macro[@name='XU_EP2_universe_macro']/connections/connection[@name='ClusterGate012To013']" silent="true" />
+  <remove sel="/macros/macro[@name='XU_EP2_universe_macro']/connections/connection[@name='ClusterGate012To024']" silent="true" />
+  <remove sel="/macros/macro[@name='XU_EP2_universe_macro']/connections/connection[@name='ClusterGate013To027']" silent="true" />
+  <remove sel="/macros/macro[@name='XU_EP2_universe_macro']/connections/connection[@name='ClusterGate013To040']" silent="true" />
+  <remove sel="/macros/macro[@name='XU_EP2_universe_macro']/connections/connection[@name='ClusterGate015To016']" silent="true" />
+  <remove sel="/macros/macro[@name='XU_EP2_universe_macro']/connections/connection[@name='ClusterGate016To017']" silent="true" />
+  <remove sel="/macros/macro[@name='XU_EP2_universe_macro']/connections/connection[@name='ClusterGate018To019']" silent="true" />
+  <remove sel="/macros/macro[@name='XU_EP2_universe_macro']/connections/connection[@name='ClusterGate018To047']" silent="true" />
+  <remove sel="/macros/macro[@name='XU_EP2_universe_macro']/connections/connection[@name='ClusterGate019To020']" silent="true" />
+  <remove sel="/macros/macro[@name='XU_EP2_universe_macro']/connections/connection[@name='ClusterGate019To042']" silent="true" />
+  <remove sel="/macros/macro[@name='XU_EP2_universe_macro']/connections/connection[@name='ClusterGate020To021']" silent="true" />
+  <remove sel="/macros/macro[@name='XU_EP2_universe_macro']/connections/connection[@name='ClusterGate020To050']" silent="true" />
+  <remove sel="/macros/macro[@name='XU_EP2_universe_macro']/connections/connection[@name='ClusterGate021To050']" silent="true" />
+  <remove sel="/macros/macro[@name='XU_EP2_universe_macro']/connections/connection[@name='ClusterGate022To037']" silent="true" />
+  <remove sel="/macros/macro[@name='XU_EP2_universe_macro']/connections/connection[@name='ClusterGate022To038']" silent="true" />
+  <remove sel="/macros/macro[@name='XU_EP2_universe_macro']/connections/connection[@name='ClusterGate024To025']" silent="true" />
+  <remove sel="/macros/macro[@name='XU_EP2_universe_macro']/connections/connection[@name='ClusterGate024To036']" silent="true" />
+  <remove sel="/macros/macro[@name='XU_EP2_universe_macro']/connections/connection[@name='ClusterGate024To725']" silent="true" />
+  <remove sel="/macros/macro[@name='XU_EP2_universe_macro']/connections/connection[@name='ClusterGate025To026']" silent="true" />
+  <remove sel="/macros/macro[@name='XU_EP2_universe_macro']/connections/connection[@name='ClusterGate026To049']" silent="true" />
+  <remove sel="/macros/macro[@name='XU_EP2_universe_macro']/connections/connection[@name='ClusterGate027To028']" silent="true" />
+  <remove sel="/macros/macro[@name='XU_EP2_universe_macro']/connections/connection[@name='ClusterGate027To048']" silent="true" />
+  <remove sel="/macros/macro[@name='XU_EP2_universe_macro']/connections/connection[@name='ClusterGate027To049']" silent="true" />
+  <remove sel="/macros/macro[@name='XU_EP2_universe_macro']/connections/connection[@name='ClusterGate029To030']" silent="true" />
+  <remove sel="/macros/macro[@name='XU_EP2_universe_macro']/connections/connection[@name='ClusterGate029To032']" silent="true" />
+  <remove sel="/macros/macro[@name='XU_EP2_universe_macro']/connections/connection[@name='ClusterGate030To031']" silent="true" />
+  <remove sel="/macros/macro[@name='XU_EP2_universe_macro']/connections/connection[@name='ClusterGate030To046']" silent="true" />
+  <remove sel="/macros/macro[@name='XU_EP2_universe_macro']/connections/connection[@name='ClusterGate031To601b']" silent="true" />
+  <remove sel="/macros/macro[@name='XU_EP2_universe_macro']/connections/connection[@name='ClusterGate032To033']" silent="true" />
+  <remove sel="/macros/macro[@name='XU_EP2_universe_macro']/connections/connection[@name='ClusterGate032To708']" silent="true" />
+  <remove sel="/macros/macro[@name='XU_EP2_universe_macro']/connections/connection[@name='ClusterGate035To036']" silent="true" />
+  <remove sel="/macros/macro[@name='XU_EP2_universe_macro']/connections/connection[@name='ClusterGate037To038']" silent="true" />
+  <remove sel="/macros/macro[@name='XU_EP2_universe_macro']/connections/connection[@name='ClusterGate040To041']" silent="true" />
+  <remove sel="/macros/macro[@name='XU_EP2_universe_macro']/connections/connection[@name='ClusterGate042To043']" silent="true" />
+  <remove sel="/macros/macro[@name='XU_EP2_universe_macro']/connections/connection[@name='ClusterGate044To045']" silent="true" />
+  <remove sel="/macros/macro[@name='XU_EP2_universe_macro']/connections/connection[@name='ClusterGate110To111']" silent="true" />
+  <remove sel="/macros/macro[@name='XU_EP2_universe_macro']/connections/connection[@name='ClusterGate110To115']" silent="true" />
+  <remove sel="/macros/macro[@name='XU_EP2_universe_macro']/connections/connection[@name='ClusterGate111To116']" silent="true" />
+  <remove sel="/macros/macro[@name='XU_EP2_universe_macro']/connections/connection[@name='ClusterGate112To033']" silent="true" />
+  <remove sel="/macros/macro[@name='XU_EP2_universe_macro']/connections/connection[@name='ClusterGate113To028']" silent="true" />
+  <remove sel="/macros/macro[@name='XU_EP2_universe_macro']/connections/connection[@name='ClusterGate113To114']" silent="true" />
+  <remove sel="/macros/macro[@name='XU_EP2_universe_macro']/connections/connection[@name='ClusterGate114To115']" silent="true" />
+  <remove sel="/macros/macro[@name='XU_EP2_universe_macro']/connections/connection[@name='ClusterGate400To401']" silent="true" />
+  <remove sel="/macros/macro[@name='XU_EP2_universe_macro']/connections/connection[@name='ClusterGate400To403']" silent="true" />
+  <remove sel="/macros/macro[@name='XU_EP2_universe_macro']/connections/connection[@name='ClusterGate401To032']" silent="true" />
+  <remove sel="/macros/macro[@name='XU_EP2_universe_macro']/connections/connection[@name='ClusterGate401To402']" silent="true" />
+  <remove sel="/macros/macro[@name='XU_EP2_universe_macro']/connections/connection[@name='ClusterGate401To418']" silent="true" />
+  <remove sel="/macros/macro[@name='XU_EP2_universe_macro']/connections/connection[@name='ClusterGate402To414']" silent="true" />
+  <remove sel="/macros/macro[@name='XU_EP2_universe_macro']/connections/connection[@name='ClusterGate403To031']" silent="true" />
+  <remove sel="/macros/macro[@name='XU_EP2_universe_macro']/connections/connection[@name='ClusterGate403To422']" silent="true" />
+  <remove sel="/macros/macro[@name='XU_EP2_universe_macro']/connections/connection[@name='ClusterGate404To406']" silent="true" />
+  <remove sel="/macros/macro[@name='XU_EP2_universe_macro']/connections/connection[@name='ClusterGate404To415']" silent="true" />
+  <remove sel="/macros/macro[@name='XU_EP2_universe_macro']/connections/connection[@name='ClusterGate404To418']" silent="true" />
+  <remove sel="/macros/macro[@name='XU_EP2_universe_macro']/connections/connection[@name='ClusterGate405To406']" silent="true" />
+  <remove sel="/macros/macro[@name='XU_EP2_universe_macro']/connections/connection[@name='ClusterGate405To419']" silent="true" />
+  <remove sel="/macros/macro[@name='XU_EP2_universe_macro']/connections/connection[@name='ClusterGate406To417']" silent="true" />
+  <remove sel="/macros/macro[@name='XU_EP2_universe_macro']/connections/connection[@name='ClusterGate407To016']" silent="true" />
+  <remove sel="/macros/macro[@name='XU_EP2_universe_macro']/connections/connection[@name='ClusterGate407To408']" silent="true" />
+  <remove sel="/macros/macro[@name='XU_EP2_universe_macro']/connections/connection[@name='ClusterGate407To409']" silent="true" />
+  <remove sel="/macros/macro[@name='XU_EP2_universe_macro']/connections/connection[@name='ClusterGate407To421']" silent="true" />
+  <remove sel="/macros/macro[@name='XU_EP2_universe_macro']/connections/connection[@name='ClusterGate408To015']" silent="true" />
+  <remove sel="/macros/macro[@name='XU_EP2_universe_macro']/connections/connection[@name='ClusterGate409To410']" silent="true" />
+  <remove sel="/macros/macro[@name='XU_EP2_universe_macro']/connections/connection[@name='ClusterGate409To421']" silent="true" />
+  <remove sel="/macros/macro[@name='XU_EP2_universe_macro']/connections/connection[@name='ClusterGate410To411']" silent="true" />
+  <remove sel="/macros/macro[@name='XU_EP2_universe_macro']/connections/connection[@name='ClusterGate410To412']" silent="true" />
+  <remove sel="/macros/macro[@name='XU_EP2_universe_macro']/connections/connection[@name='ClusterGate411To425']" silent="true" />
+  <remove sel="/macros/macro[@name='XU_EP2_universe_macro']/connections/connection[@name='ClusterGate412To413']" silent="true" />
+  <remove sel="/macros/macro[@name='XU_EP2_universe_macro']/connections/connection[@name='ClusterGate414To415']" silent="true" />
+  <remove sel="/macros/macro[@name='XU_EP2_universe_macro']/connections/connection[@name='ClusterGate416To417']" silent="true" />
+  <remove sel="/macros/macro[@name='XU_EP2_universe_macro']/connections/connection[@name='ClusterGate416To420']" silent="true" />
+  <remove sel="/macros/macro[@name='XU_EP2_universe_macro']/connections/connection[@name='ClusterGate418To419']" silent="true" />
+  <remove sel="/macros/macro[@name='XU_EP2_universe_macro']/connections/connection[@name='ClusterGate419To420']" silent="true" />
+  <remove sel="/macros/macro[@name='XU_EP2_universe_macro']/connections/connection[@name='ClusterGate420To034']" silent="true" />
+  <remove sel="/macros/macro[@name='XU_EP2_universe_macro']/connections/connection[@name='ClusterGate420To421']" silent="true" />
+  <remove sel="/macros/macro[@name='XU_EP2_universe_macro']/connections/connection[@name='ClusterGate421To017']" silent="true" />
+  <remove sel="/macros/macro[@name='XU_EP2_universe_macro']/connections/connection[@name='ClusterGate422To423']" silent="true" />
+  <remove sel="/macros/macro[@name='XU_EP2_universe_macro']/connections/connection[@name='ClusterGate423To424']" silent="true" />
+  <remove sel="/macros/macro[@name='XU_EP2_universe_macro']/connections/connection[@name='ClusterGate501To002']" silent="true" />
+  <remove sel="/macros/macro[@name='XU_EP2_universe_macro']/connections/connection[@name='ClusterGate501To008']" silent="true" />
+  <remove sel="/macros/macro[@name='XU_EP2_universe_macro']/connections/connection[@name='ClusterGate501To502']" silent="true" />
+  <remove sel="/macros/macro[@name='XU_EP2_universe_macro']/connections/connection[@name='ClusterGate601To602']" silent="true" />
+  <remove sel="/macros/macro[@name='XU_EP2_universe_macro']/connections/connection[@name='ClusterGate602To603']" silent="true" />
+  <remove sel="/macros/macro[@name='XU_EP2_universe_macro']/connections/connection[@name='ClusterGate603To604']" silent="true" />
+  <remove sel="/macros/macro[@name='XU_EP2_universe_macro']/connections/connection[@name='ClusterGate603To605']" silent="true" />
+  <remove sel="/macros/macro[@name='XU_EP2_universe_macro']/connections/connection[@name='ClusterGate604To048']" silent="true" />
+  <remove sel="/macros/macro[@name='XU_EP2_universe_macro']/connections/connection[@name='ClusterGate605To606']" silent="true" />
+  <remove sel="/macros/macro[@name='XU_EP2_universe_macro']/connections/connection[@name='ClusterGate606To607']" silent="true" />
+  <remove sel="/macros/macro[@name='XU_EP2_universe_macro']/connections/connection[@name='ClusterGate607To608']" silent="true" />
+  <remove sel="/macros/macro[@name='XU_EP2_universe_macro']/connections/connection[@name='ClusterGate607To609']" silent="true" />
+  <remove sel="/macros/macro[@name='XU_EP2_universe_macro']/connections/connection[@name='ClusterGate608To609']" silent="true" />
+  <remove sel="/macros/macro[@name='XU_EP2_universe_macro']/connections/connection[@name='ClusterGate608To721']" silent="true" />
+  <remove sel="/macros/macro[@name='XU_EP2_universe_macro']/connections/connection[@name='ClusterGate701To015']" silent="true" />
+  <remove sel="/macros/macro[@name='XU_EP2_universe_macro']/connections/connection[@name='ClusterGate701To702']" silent="true" />
+  <remove sel="/macros/macro[@name='XU_EP2_universe_macro']/connections/connection[@name='ClusterGate702To703']" silent="true" />
+  <remove sel="/macros/macro[@name='XU_EP2_universe_macro']/connections/connection[@name='ClusterGate705To706']" silent="true" />
+  <remove sel="/macros/macro[@name='XU_EP2_universe_macro']/connections/connection[@name='ClusterGate706To014']" silent="true" />
+  <remove sel="/macros/macro[@name='XU_EP2_universe_macro']/connections/connection[@name='ClusterGate710To709']" silent="true" />
+  <remove sel="/macros/macro[@name='XU_EP2_universe_macro']/connections/connection[@name='ClusterGate710To711']" silent="true" />
+  <remove sel="/macros/macro[@name='XU_EP2_universe_macro']/connections/connection[@name='ClusterGate711To712']" silent="true" />
+  <remove sel="/macros/macro[@name='XU_EP2_universe_macro']/connections/connection[@name='ClusterGate712To713']" silent="true" />
+  <remove sel="/macros/macro[@name='XU_EP2_universe_macro']/connections/connection[@name='ClusterGate713To039']" silent="true" />
+  <remove sel="/macros/macro[@name='XU_EP2_universe_macro']/connections/connection[@name='ClusterGate714To036']" silent="true" />
+  <remove sel="/macros/macro[@name='XU_EP2_universe_macro']/connections/connection[@name='ClusterGate715To026']" silent="true" />
+  <remove sel="/macros/macro[@name='XU_EP2_universe_macro']/connections/connection[@name='ClusterGate720To049']" silent="true" />
+  <remove sel="/macros/macro[@name='XU_EP2_universe_macro']/connections/connection[@name='ClusterGate720To721']" silent="true" />
+  <remove sel="/macros/macro[@name='XU_EP2_universe_macro']/connections/connection[@name='ClusterGate720To722']" silent="true" />
+  <remove sel="/macros/macro[@name='XU_EP2_universe_macro']/connections/connection[@name='ClusterGate722To723']" silent="true" />
+  <remove sel="/macros/macro[@name='XU_EP2_universe_macro']/connections/connection[@name='ClusterGate722To724']" silent="true" />
+  <remove sel="/macros/macro[@name='XU_EP2_universe_macro']/connections/connection[@name='ClusterGate723To709']" silent="true" />
+  <remove sel="/macros/macro[@name='XU_EP2_universe_macro']/connections/connection[@name='ClusterGate724To115']" silent="true" />
+  <remove sel="/macros/macro[@name='XU_EP2_universe_macro']/connections/connection[@name='ClusterGate730To720']" silent="true" />
+  <remove sel="/macros/macro[@name='XU_EP2_universe_macro']/connections/connection[@name='ClusterGate740To725']" silent="true" />
+</diff>

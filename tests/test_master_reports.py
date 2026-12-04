@@ -67,7 +67,7 @@ class ReportApi(MasterCase):
         self.assertEqual(list((self.data / 'reports').glob('*/R-*')), [])
 
     def test_the_rate_limit_per_address(self):
-        for _ in range(4):
+        for _ in range(int(MasterLimits().reports_burst)):   # 8: a desync's two parts and the game's end, two players
             self.assertEqual(self.post(a_zip(), ip=HOST_IP).status, 200)
         self.assertError(self.post(a_zip(), ip=HOST_IP), 429, 'rate_limited')
         self.assertEqual(self.post(a_zip(), ip=OTHER_IP).status, 200)    # another address is not held back
@@ -92,6 +92,29 @@ class ReportApi(MasterCase):
             with self.assertRaises(masterclient.MasterError) as refused:
                 client.send_report(path, '', 'Not A Release', 0, 'manual')
             self.assertEqual(refused.exception.code, 'bad_request')
+
+    def test_a_desync_reports_part_and_step_throttled(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            path = Path(tmp) / 'r.zip'
+            path.write_bytes(a_zip('x' * 40_000))
+            client = masterclient.MasterClient(f'http://127.0.0.1:{self.port}')
+            started = time.monotonic()
+            answer = client.send_report(path, '0123456789abcdef', RELEASE, 2, 'desync', auto=True,
+                                        extra={'part': 1, 'tick': 5891}, rate=64 * 1024)
+            self.assertGreater(time.monotonic() - started, path.stat().st_size / (64 * 1024) * 0.8)   # throttled
+            folder = next((self.data / 'reports').glob(f'*/{answer["code"]}'))
+            self.assertEqual(folder.joinpath('report.zip').read_bytes(), path.read_bytes())
+            meta = json.loads((folder / 'meta.json').read_text())
+            self.assertEqual((meta['kind'], meta['part'], meta['tick'], meta['slot']), ('desync', 1, 5891, 2))
+            row = json.loads((self.data / 'reports' / 'index.jsonl').read_text().splitlines()[-1])
+            self.assertEqual((row['part'], row['tick']), (1, 5891))
+            plain = client.send_report(path, '', RELEASE, 0, 'manual')      # no part, no step: neither field
+            meta = json.loads(next((self.data / 'reports').glob(f'*/{plain["code"]}/meta.json')).read_text())
+            self.assertNotIn('part', meta)
+            self.assertNotIn('tick', meta)
+        self.assertError(self.post(a_zip(), f'release={RELEASE}&kind=desync&part=0'), 400, 'bad_request')
+        self.assertError(self.post(a_zip(), f'release={RELEASE}&kind=desync&part=x'), 400, 'bad_request')
+        self.assertError(self.post(a_zip(), f'release={RELEASE}&kind=desync&tick=-5'), 400, 'bad_request')
 
 
 class StoreTests(unittest.TestCase):

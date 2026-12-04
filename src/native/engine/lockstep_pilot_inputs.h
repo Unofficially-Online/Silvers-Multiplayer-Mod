@@ -448,6 +448,7 @@ static int pilot_resolve(pilot_slot *s,pilot_find_fn find,void *map,const void *
 }
 /* Staging from the wire: the record's own capture tick plus the agreed delay
  * gives its single apply tick, which must still be ahead of every pass. */
+static int adapt_replay;   /* lockstep_adaptive.h: a journal replay (test only) */
 static int pilot_stage_record(unsigned slot,const unsigned char bytes[PILOT_RECORD_BYTES],uint64_t now) {
     pilot_record r;
     if(!pilot_armed || pilot_source!=PILOT_SOURCE_WIRE || slot<1 || slot>pilot_slot_count || (pilot_stock_slots>>(slot-1)&1u) ||
@@ -459,7 +460,7 @@ static int pilot_stage_record(unsigned slot,const unsigned char bytes[PILOT_RECO
     if(!pilot_slot_present(slot,capture)) {pilot_stage="absent_record";return 0;}   /* a stand-in row carries none */
     if(slot==stats.slot) for(unsigned i=0;i<PILOT_LOCAL_RING;i++) {
         pilot_local *l=&pilot_locals[i];
-        if(l->used && l->capture==capture && memcmp(l->bytes,bytes,PILOT_RECORD_BYTES)) {pilot_stage="echo_mismatch";return 0;}
+        if(!adapt_replay && l->used && l->capture==capture && memcmp(l->bytes,bytes,PILOT_RECORD_BYTES)) {pilot_stage="echo_mismatch";return 0;}
     }
     pilot_staged *e=&pilot_ring[apply%PILOT_RING];unsigned bit=1u<<(slot-1);
     if(e->tick!=apply) {

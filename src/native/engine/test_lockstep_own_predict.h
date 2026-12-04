@@ -374,13 +374,50 @@ static void test_opred_observe(void) {
     for(uint64_t T=1241;T<1250;T++) topr_tick(T);
     assert(own->snaps==snaps+1); /* the drift is predicted from then on */
     topr.kick[0][1]=-topr.v[0][1];for(uint64_t T=1250;T<1260;T++) topr_tick(T);
-    /* Travel speed: the lead ramps down by half a step per step, and back below the resume speed. */
-    topr.push[0]=40.0;uint64_t T=1260;
-    while(opred_slots[0].h_eff>0 && T<1400) {double h=own->h_eff;topr_tick(T++);assert(own->h_eff==h || fabs(h-own->h_eff-OPRED_RAMP)<1e-12 || own->h_eff==0);}
+    /* Travel drive (3 Dec): the lead stays on at travel speed. Its position part is capped at OPRED_LEAD_POSITION while the
+     * camera zone's large objects are not known to be clear (no render display sample: unknown), free with a sample of this
+     * zone that holds none near, capped again (down by half a step of motion per step) with a station within its reach. */
+    rdisp_items_valid=0;rdisp_zone=NULL;
+    topr.push[0]=80.0;uint64_t T=1260;
+    while(sqrt(predict_dot3(topr.v[0],topr.v[0]))<7000.0 && T<1500) topr_tick(T++);
+    topr.push[0]=3.0;for(unsigned i=0;i<10;i++) topr_tick(T++);   /* about 7 km/s: a 3-step lead of ~350 m at the rig's 60 Hz */
+    assert(!own->suspends && !own->suspended && own->h_eff==3.0 && !own->resets[OPRED_RESET_JUMP]);
+    const uint64_t capped0=own->capped;topr_tick(T++);
+    assert(own->capped==capped0+1 && fabs(own->cap-OPRED_LEAD_POSITION)<1e-9 && own->clear[0]>0);
+    assert(own->lead_now_pos<OPRED_LEAD_POSITION+1.0);                     /* shown: the cap, the turn untouched */
+    rdisp_items_valid=1;rdisp_items_partial=0;rdisp_zone=own->parent;rdisp_item_count[rdisp_gen]=0;
+    for(unsigned i=0;i<10;i++) topr_tick(T++);
+    const uint64_t capped1=own->capped;topr_tick(T++);
+    assert(own->capped==capped1 && own->clear[2]>=11 && own->lead_now_pos>330.0);   /* free: the whole lead */
+    uintptr_t station=(uintptr_t)X4P(0x2b764d8u);rdisp_item *it=&rdisp_items[rdisp_gen][0];memset(it,0,sizeof(*it));
+    it->object=(unsigned char*)&station;for(unsigned k=0;k<3;k++) it->pose[k]=(float)own->sim.p[k];it->pose[0]+=8000.0f;
+    rdisp_item_count[rdisp_gen]=1;
+    const double before=own->cap;topr_tick(T++);
+    assert(own->clear[1]==1 && own->cap<before && before-own->cap<0.5*7200.0*PREDICT_DT+1.0);   /* comes down by half a step at most */
+    for(unsigned i=0;i<10;i++) topr_tick(T++);
+    /* back at the cap; the drawn lead above it only by what is left of the correction (the cap's jump decays over tau) */
+    assert(fabs(own->cap-OPRED_LEAD_POSITION)<1e-9 && own->h_eff==3.0 &&
+           own->lead_now_pos<OPRED_LEAD_POSITION+sqrt(predict_dot3(own->correction.p,own->correction.p))+1.0);
+    rdisp_items_valid=0;rdisp_item_count[rdisp_gen]=0;rdisp_zone=NULL;
+    /* Trust: the speed drops by 3 km/s for one step and comes back, which no model foresees (as the travel drive's stop and
+     * engage): the prediction made in the slow step comes due 150 m short (over 50 m plus 15 % of the 350 m lead), the
+     * lead waits 2h steps and ramps down; then it comes back. Forward, not sideways: above 8 km/s the lead is suspended. */
+    const uint64_t distrusts0=own->distrusts;
+    topr.kick[0][2]=-3000.0;topr_tick(T++);
+    topr.kick[0][2]=3000.0;
+    for(unsigned i=0;i<5;i++) topr_tick(T++);
+    assert(own->distrusts==distrusts0+1 && own->h_eff<3.0 && !own->resets[OPRED_RESET_JUMP]);
+    for(unsigned i=0;i<24;i++) topr_tick(T++);
+    assert(own->h_eff==3.0 && own->distrusts==distrusts0+1);
+    printf("own predict travel: lead kept at 7 km/s, capped %llu steps, clearance unknown/near/clear %llu/%llu/%llu PASS\n",
+           (unsigned long long)own->capped,(unsigned long long)own->clear[0],(unsigned long long)own->clear[1],(unsigned long long)own->clear[2]);
+    /* Superhighway speed: the lead ramps down by half a step per step, and back below the resume speed. */
+    topr.push[0]=80.0;
+    while(opred_slots[0].h_eff>0 && T<1800) {double h=own->h_eff;topr_tick(T++);assert(own->h_eff==h || fabs(h-own->h_eff-OPRED_RAMP)<1e-12 || own->h_eff==0);}
     assert(own->suspends==1 && own->suspended && own->h_eff==0 && !own->resets[OPRED_RESET_JUMP]);
     topr_tick(T++);assert(fabs(own->lead_now_pos-sqrt(predict_dot3(own->correction.p,own->correction.p)))<1e-3); /* shown = S(T) plus what is left of C */
     topr.push[0]=-60.0;
-    while(sqrt(predict_dot3(topr.v[0],topr.v[0]))>200.0 && T<1500) topr_tick(T++);
+    while(sqrt(predict_dot3(topr.v[0],topr.v[0]))>200.0 && T<2100) topr_tick(T++);
     topr.push[0]=0;for(unsigned i=0;i<8;i++) topr_tick(T++);
     assert(!own->suspended && own->h_eff==3.0);
     /* Reset causes: a teleport, a parent change (docking, a zone change), an unreadable pose, a new ship, a dead slot. */

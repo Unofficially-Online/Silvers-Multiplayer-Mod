@@ -2016,7 +2016,8 @@ static int join_package_parse(const unsigned char *data,size_t size,join_tables 
     }
     if(version>=13) for(uint32_t i=0;i<t->nbclk;i++) {   /* BCLK: a person's note, in slot order, each slot in the table */
         const join_bclk_rec *r=&t->bclk[i];
-        if(!r->id || r->slot>=BCLK_ENTRIES || (i && r[-1].slot>=r->slot)) {*why="bclk_shape";return 0;}
+        const uint32_t slot=r->slot&0x7fffffffu;   /* the top bit: an observed note (lockstep_join_world.h) */
+        if(!r->id || slot>=BCLK_ENTRIES || (i && (r[-1].slot&0x7fffffffu)>=slot)) {*why="bclk_shape";return 0;}
     }
     if(version>=13 && !join_hwcf_shape(t->hwcf,t->nhwcf)) {*why="hwcf_shape";return 0;}
     if(version>=13) for(uint32_t i=0;i<t->ndefr;i++) {   /* DEFR: in list order; a trade's arrival or a unit's return, nothing else set */
@@ -2930,6 +2931,8 @@ static void join_boundary(uint64_t completed) {
     if(unsupported) t.flags|=1u;
     {char why[48];if(!join_pins_check(why,sizeof(why))) {join_tables_free(&t);join_fail_cap(JOIN_WHY_CAPTURE,why);return;}}
     if(*(volatile int *)(X4P(JOIN_SAVE_COUNTDOWN))) {join_tables_free(&t);join_fail_cap(JOIN_WHY_BUSY,"engine_save_pending");return;}
+    /* SETA (lockstep_seta.h): the speed and its ramp are no part of a package; a joiner starts at rest, so the session must be */
+    if(seta_armed && !seta_at_rest()) {join_tables_free(&t);join_fail_cap(JOIN_WHY_BUSY,"seta");return;}
     {char why[48];if(join_orders_pending(why,sizeof(why))) {join_tables_free(&t);join_fail_cap(JOIN_WHY_BUSY,why);return;}}
     join_cap.possible=(unsigned)((join_possible_fn)(X4P(JOIN_SAVE_POSSIBLE)))(X4P(JOIN_SAVE_GAME),0);
     if(join_cap.possible!=1) {join_tables_free(&t);join_fail_cap(JOIN_WHY_NOT_POSSIBLE,"is_saving_possible");return;}

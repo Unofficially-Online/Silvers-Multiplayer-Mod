@@ -3,12 +3,14 @@ AUTOREPORT and REPORTNOTICE requests, the state the page draws (report, reports_
 report_last), the game a report links to, automatic reports after a game (on by default, opt-out, never during play,
 offline retry). A fake master and a fake backend; the logs are made up in a temporary folder."""
 import json
+import lzma
 import sys
 import tempfile
 import threading
 import time
 import types
 import unittest
+import zipfile
 from pathlib import Path
 from unittest import mock
 
@@ -16,7 +18,8 @@ ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT / 'src'))
 sys.path.insert(0, str(ROOT / 'tests'))
 from lockstep.launcher import netplay, report  # noqa: E402
-from test_report import make_local  # noqa: E402
+from test_report import make_local, write  # noqa: E402
+from test_report_desync import write_census, x4_log  # noqa: E402
 
 RELEASE = 'aaaaaaaaaaaa-bbbbbbbbbbbb'
 GAME = '0123456789abcdef'
@@ -35,8 +38,18 @@ class Master:
     def __init__(self):
         self.up = True
         self.sent = []
+        self.more = []          # per sent report: its extra (part, tick), rate, the zip's names and report.json
         self.reports = []
+        self.logs = {}          # (code, name) -> {index: bytes}, and the log's info under 'info'
         self.lock = threading.Lock()
+
+    def whole_log(self, code, name):
+        """The log a report's parts make, unpacked (None: not every part arrived)."""
+        parts = self.logs.get((code, name)) or {}
+        info = parts.get('info') or {}
+        if len([key for key in parts if key != 'info']) != info.get('count'):
+            return None
+        return lzma.decompress(b''.join(parts[index] for index in range(info['count']))).decode('utf-8')
 
     def module(self):
         master = self
@@ -50,13 +63,32 @@ class Master:
                     raise MasterError('unreachable', 'no answer')
                 return {'version': 1}
 
-            def send_report(self, path, game_id, release, slot, kind, note='', names=False, auto=False):
+            def send_report(self, path, game_id, release, slot, kind, note='', names=False, auto=False, extra=None,
+                            rate=None):
                 if not master.up:
                     raise MasterError('unreachable', 'no answer')
+                with zipfile.ZipFile(path) as z:
+                    inside = sorted(z.namelist())
+                    about = json.loads(z.read('report.json'))
                 with master.lock:
                     master.sent.append({'game': game_id, 'slot': slot, 'kind': kind, 'note': note, 'names': names,
                                         'auto': auto, 'release': release})
-                    return {'code': f'R-AB{len(master.sent):02d}', 'size': Path(path).stat().st_size, 'others': []}
+                    master.more.append({'extra': extra, 'rate': rate, 'files': inside, 'report': about})
+                    return {'code': f'R-AB{len(master.sent):02d}', 'size': Path(path).stat().st_size, 'others': [],
+                            'log_token': 'k' * 32}
+
+            def send_log_part(self, code, token, name, index, count, path, offset, length, total, sha256, info=None,
+                              rate=None):
+                if not master.up:
+                    raise MasterError('unreachable', 'no answer')
+                with Path(path).open('rb') as handle:
+                    handle.seek(offset)
+                    data = handle.read(length)
+                with master.lock:
+                    parts = master.logs.setdefault((code, name), {})
+                    parts[index] = data
+                    parts['info'] = {**(info or {}), 'count': count, 'rate': rate, 'token': token}
+                return {'code': code, 'name': name, 'index': index}
 
             def game_reports(self, game_id):
                 return list(master.reports) if game_id == GAME else []
@@ -91,9 +123,10 @@ def wait_for(predicate, timeout=10):
     return False
 
 
-class FlowReports(unittest.TestCase):
+class FlowCase(unittest.TestCase):
     def setUp(self):
-        self.tmp = tempfile.TemporaryDirectory()
+        # the flow's senders run in threads of their own: one may still write when a test ends
+        self.tmp = tempfile.TemporaryDirectory(ignore_cleanup_errors=True)
         self.root = Path(self.tmp.name)
         self.local = make_local(self.root, runs=2)
         self.master = Master()
@@ -106,6 +139,12 @@ class FlowReports(unittest.TestCase):
         self.addCleanup(shown.stop)
         mock.patch.object(netplay.Flow, 'REPORT_POLL_S', 0.05).start()
         mock.patch.object(netplay.Flow, 'AUTO_SEND_POLL_S', 0.05).start()
+        # the lowest thread priority of the senders (report.low_priority) starves them on a busy test PC
+        mock.patch.object(report, 'low_priority', lambda: None).start()
+        mock.patch.object(netplay.Flow, 'DESYNC_SETTLE_S', 0.05).start()
+        mock.patch.object(netplay.Flow, 'DESYNC_POLL_S', 0.05).start()
+        mock.patch.object(netplay.Flow, 'DESYNC_AFTER_WAIT_S', 1.0).start()
+        mock.patch.object(netplay.Flow, 'DESYNC_RETRY_S', 0.05).start()
         self.addCleanup(mock.patch.stopall)
 
     def tearDown(self):
@@ -122,6 +161,8 @@ class FlowReports(unittest.TestCase):
     def fields(self, flow):
         return flow.state.view()[3]
 
+
+class FlowReports(FlowCase):
     def test_the_requests(self):
         self.assertEqual(netplay.parse_request('REPORT|1|ended|it froze | twice'),
                          netplay.Request('REPORT', on=True, about='ended', text='it froze | twice'))
@@ -186,7 +227,11 @@ class FlowReports(unittest.TestCase):
         run = self.local / 'runs' / '20261202-120000-lobby1'
         flow.session_running(run_dir=run, tick=lambda: 0)
         flow.check_local_desync(every=0)
-        self.assertEqual(self.fields(flow)['trouble'], {'kind': 'desync', 'tick': 229})
+        self.assertEqual(self.fields(flow)['trouble'], {'kind': 'desync', 'tick': 229, 'report': 'sending'})
+        self.assertTrue(wait_for(lambda: self.fields(flow)['trouble'].get('report') == 'sent'))
+        flow.relay_line('NATIVE_GATE DESYNC tick=240 slots=2 first=229 mismatches=4')   # the same desync: no second
+        self.assertTrue(flow.desync_job.idle.wait(5))
+        self.assertEqual(len(self.master.sent), 1)
 
     # ---- automatic reports ----
     def test_the_notice_once_per_release_and_the_setting(self):
@@ -210,7 +255,7 @@ class FlowReports(unittest.TestCase):
         self.assertEqual(self.master.sent[0]['kind'], 'crash')   # the made-up folder has a crash note
         self.assertTrue(self.master.sent[0]['auto'])
         self.assertEqual(self.fields(flow)['report_last'], {'code': 'R-AB01', 'kind': 'crash', 'auto': True})
-        self.assertEqual(report.queued(self.local), [])
+        self.assertTrue(wait_for(lambda: report.queued(self.local) == []))   # its whole X4 log went after it
         self.assertEqual(self.fields(self.flow())['report_last']['code'], 'R-AB01')   # after X4 started again
 
     def test_turned_off_nothing_is_made_or_sent(self):
@@ -246,6 +291,210 @@ class FlowReports(unittest.TestCase):
         self.assertTrue(wait_for(lambda: self.master.sent))
         time.sleep(0.3)
         self.assertEqual([sent['kind'] for sent in self.master.sent], ['error'])
+
+
+
+class DesyncBackend(Backend):
+    """A lobby's backend while its X4 runs: the game folder, the X4 log being written and the profile's census."""
+    def __init__(self, local, slot):
+        super().__init__(local)
+        self.slot = slot
+        self.run = local / 'runs' / f'20261203-130000-lobby{slot}'
+        self.profile = local.parent / f'4585{slot}'
+        write(self.run / 'launcher.log', f'lobby: player {slot} of 2\n')
+        write(self.run / 'chat.log', 'tick 5 Mara: hello\n')
+        self.log = x4_log(self.profile / f'x4ls-c{slot}.log', 400, per_tick=3)
+        self.running = True
+
+    def report_sources(self):
+        live = census = ()
+        if self.running:
+            live = ((f'client{self.slot}/engine-output.log', self.log),)
+            census = ((f'client{self.slot}', self.profile, 0.0),)
+        return report.Sources(local=self.local, runs=self.local / 'runs', current=self.run, live=live, census=census)
+
+    def census(self, tick, k, motion='3'):
+        write_census(self.profile, k, tick, [(0x72b, 0x729, ('1', '2', motion, '4'))])
+
+    def game_ended(self):
+        """x4ls copies the profile's files into the game folder (profile.collect) once X4 is closed."""
+        self.running = False
+        client = self.run / f'client{self.slot}'
+        for path in self.profile.glob('x4lan-census-*.txt'):
+            write(client / path.name, path.read_bytes(), binary=True)
+        write(client / 'engine-output.log', self.log.read_bytes(), binary=True)
+        write(self.run / 'summary.json', json.dumps({'outcome': 'played', 'first_desync': 5000}))
+
+
+SYNC_OUT = '[=ERROR=] [X4LAN] SYNCVIEW_OUT first=5000 compared=5002 mismatches=3 diverged=true digests=1:3fa9c1d2,2:77aa0011'
+
+
+class DesyncReports(FlowCase):
+    """The automatic desync report (docs/NETPLAY.md "Problem reports"): every player's launcher sends one at once, in
+    two parts while the game runs, and the game-end report after them without what they sent."""
+
+    def player(self, slot, root=None):
+        local = make_local(root or self.root / f'pc{slot}', runs=0)
+        backend = DesyncBackend(local, slot)
+        flow = self.flow(backend)
+        flow.game_seen(GAME, slot, 2, 'relay')
+        flow.session_running(run_dir=backend.run, tick=lambda: 5002)
+        backend.census(1800, 0)
+        backend.census(3600, 1)
+        return flow, backend
+
+    def test_seen_by_this_client_it_is_sent_at_once_then_the_census_after_it(self):
+        flow, backend = self.player(2)
+        flow.client_line(2, '[=ERROR=] [X4LAN] SYNCVIEW_STATUS frames=10')            # not the row: nothing
+        self.assertNotIn('trouble', self.fields(flow))
+        flow.client_line(2, SYNC_OUT)
+        self.assertEqual(self.fields(flow)['trouble'], {'kind': 'desync', 'tick': 5000, 'report': 'sending'})
+        self.assertTrue(wait_for(lambda: self.fields(flow)['trouble'].get('report') == 'sent'))
+        self.assertEqual(self.fields(flow)['trouble'], {'kind': 'desync', 'tick': 5000, 'report': 'sent', 'code': 'R-AB01'})
+        self.assertEqual(self.fields(flow)['report_last'], {'code': 'R-AB01', 'kind': 'desync', 'auto': True})
+        first, more = self.master.sent[0], self.master.more[0]
+        self.assertEqual((first['game'], first['slot'], first['kind'], first['auto']), (GAME, 2, 'desync', True))
+        self.assertEqual((more['extra'], more['rate']), ({'part': 1, 'tick': 5000}, netplay.Flow.DESYNC_RATE))
+        self.assertIn('live/client2/x4lan-census-t1800.txt', more['files'])
+        self.assertIn('live/client2/x4lan-census-t3600.txt', more['files'])
+        self.assertIn('live/client2/engine-output.log', more['files'])
+        self.assertNotIn('runs/20261203-130000-lobby2/chat.log', more['files'])        # never the chat
+        self.assertEqual(more['report']['sync_view']['mismatches'], 3)
+        self.assertEqual(more['report']['source'], 'client')
+        flow.request('COPYREPORT')
+        self.assertEqual(self.backend.clipboard, 'R-AB01')
+        flow.lobby_news({'desync': {'tick': 5000, 'mismatches': 9}})                   # the master's word: the same one
+        flow.client_line(2, SYNC_OUT.replace('5000', '5100'))
+        backend.census(5400, 2, motion='7')                                            # the captures after the desync
+        backend.census(7200, 3, motion='7')
+        self.assertTrue(wait_for(lambda: len(self.master.sent) == 2))
+        second = self.master.more[1]
+        self.assertEqual(second['extra'], {'part': 2, 'tick': 5000})
+        self.assertEqual(second['report']['follows'], ['R-AB01'])
+        census = [name for name in second['files'] if 'census' in name]
+        self.assertEqual(census, ['live/client2/x4lan-census-t5400.txt', 'live/client2/x4lan-census-t7200.txt'])
+        self.assertTrue(flow.desync_job.idle.wait(5))
+        # the game's end: its report as before, without the census and the log window the parts sent
+        flow.end_session({'outcome': 'played'})
+        backend.game_ended()
+        flow.game_over({'outcome': 'played', 'first_desync': 5000}, backend.run)
+        self.assertTrue(wait_for(lambda: len(self.master.sent) == 3))
+        final, more = self.master.sent[2], self.master.more[2]
+        self.assertEqual((final['kind'], more['extra']), ('desync', {'tick': 5000}))
+        self.assertEqual(more['report']['follows'], ['R-AB01', 'R-AB02'])
+        self.assertFalse([name for name in more['files'] if 'census' in name])          # every one was sent before
+        self.assertIn('runs/20261203-130000-lobby2/client2/engine-output.log', more['files'])
+        self.assertTrue(wait_for(lambda: report.queued(backend.local) == []))   # its whole log went after it
+        self.assertEqual(len(self.master.sent), 3)
+
+    def test_both_players_send_theirs_linked_to_the_game(self):
+        one, _b1 = self.player(1)
+        two, _b2 = self.player(2)
+        one.relay_line('NATIVE_GATE DESYNC tick=5000 slots=2 first=5000 mismatches=1')   # the host's own relay
+        two.client_line(2, SYNC_OUT)                                                      # the joiner's sync view
+        self.assertTrue(wait_for(lambda: len(self.master.sent) >= 2))
+        firsts = sorted((sent['slot'], sent['game'], sent['kind'], more['extra']['part'])
+                        for sent, more in zip(self.master.sent, self.master.more))
+        self.assertEqual(firsts[:2], [(1, GAME, 'desync', 1), (2, GAME, 'desync', 1)])
+        for flow in (one, two):
+            self.assertTrue(wait_for(lambda: flow.state.view()[3]['trouble'].get('report') == 'sent'))
+            self.assertTrue(flow.desync_job.idle.wait(5))
+
+    def test_turned_off_nothing_is_sent_and_the_page_asks(self):
+        flow, _backend = self.player(2)
+        flow.request('AUTOREPORT|0')
+        flow.client_line(2, SYNC_OUT)
+        self.assertEqual(self.fields(flow)['trouble'], {'kind': 'desync', 'tick': 5000})
+        time.sleep(0.3)
+        self.assertEqual(self.master.sent, [])
+        self.assertIsNone(flow.desync_job)
+
+    def test_not_after_the_game(self):
+        flow, _backend = self.player(2)
+        flow.end_session({'outcome': 'played'})
+        flow.lobby_news({'desync': {'tick': 5000, 'mismatches': 4}})                    # heard after the game
+        self.assertEqual(self.fields(flow)['trouble'], {'kind': 'desync', 'tick': 5000})
+        self.assertIsNone(flow.desync_job)
+
+    def test_the_game_ends_before_part_one_the_game_end_report_has_it(self):
+        mock.patch.object(netplay.Flow, 'DESYNC_SETTLE_S', 5.0).start()
+        flow, backend = self.player(2)
+        flow.client_line(2, SYNC_OUT)
+        flow.end_session({'outcome': 'played'})
+        backend.game_ended()
+        flow.game_over({'outcome': 'played', 'first_desync': 5000}, backend.run)
+        self.assertTrue(wait_for(lambda: self.master.sent))
+        time.sleep(0.2)
+        self.assertEqual(len(self.master.sent), 1)
+        more = self.master.more[0]
+        self.assertEqual((self.master.sent[0]['kind'], more['extra']), ('desync', {'tick': 5000}))
+        self.assertIn('runs/20261203-130000-lobby2/client2/x4lan-census-0.txt', more['files'])
+        self.assertEqual(flow.desync_job.state, 'final')
+
+    def test_the_master_does_not_take_it_now_it_waits_in_the_queue(self):
+        flow, backend = self.player(2)
+        self.master.up = False
+        flow.client_line(2, SYNC_OUT)
+        self.assertTrue(wait_for(lambda: self.fields(flow)['trouble'].get('report') == 'later'))
+        self.assertEqual(len(report.queued(backend.local)), 1)
+        self.master.up = True
+        flow.end_session({'outcome': 'played'})
+        backend.game_ended()
+        flow.game_over({'outcome': 'played', 'first_desync': 5000}, backend.run)
+        self.assertTrue(wait_for(lambda: len(self.master.sent) == 2, timeout=15))   # part 1 from the queue, the end's
+        parts = sorted((more['extra'] or {}).get('part', 0) for more in self.master.more)
+        self.assertEqual(parts, [0, 1])
+
+    def test_the_whole_x4_log_part_two_has_it_so_far_the_game_end_report_the_rest(self):
+        flow, backend = self.player(2)
+        flow.client_line(2, SYNC_OUT)
+        self.assertTrue(wait_for(lambda: len(self.master.sent) == 1))
+        backend.census(5400, 2, motion='7')
+        backend.census(7200, 3, motion='7')
+        self.assertTrue(wait_for(lambda: len(self.master.sent) == 2))
+        self.assertTrue(flow.desync_job.idle.wait(10))
+        live = self.master.whole_log('R-AB02', 'live/client2/engine-output.log.xz')
+        self.assertIsNotNone(live)                                                       # part 2: the log so far
+        self.assertIsNone(self.master.logs.get(('R-AB01', 'live/client2/engine-output.log.xz')))   # part 1: none
+        info = self.master.logs[('R-AB02', 'live/client2/engine-output.log.xz')]['info']
+        self.assertEqual((info['start'], info['rate'], info['token']), (0, netplay.Flow.DESYNC_RATE, 'k' * 32))
+        with backend.log.open('a', encoding='utf-8', newline='') as more:                # X4 writes on
+            more.write('[=ERROR=] [X4LAN] NATIVE_GATE EVENT_RNG tick=30600 seed=7\nlast row\n')
+        flow.end_session({'outcome': 'played'})
+        backend.game_ended()
+        flow.game_over({'outcome': 'played', 'first_desync': 5000}, backend.run)
+        name = 'runs/20261203-130000-lobby2/client2/engine-output.log.xz'
+        self.assertTrue(wait_for(lambda: self.master.whole_log('R-AB03', name) is not None))
+        rest = self.master.whole_log('R-AB03', name)
+        self.assertEqual(self.master.logs[('R-AB03', name)]['info']['start'], info['end'])   # where part 2 stopped
+        self.assertTrue(rest.endswith('EVENT_RNG tick=30600 seed=7\nlast row\n'))
+        whole = report.Scrubber()
+        self.assertEqual(live + rest, whole.apply(backend.log.read_bytes().decode('utf-8')))   # nothing lost, nothing twice
+        self.assertTrue(wait_for(lambda: report.queued(backend.local) == []))
+
+    def test_turned_off_the_game_end_sends_nothing_a_report_by_hand_its_whole_log(self):
+        flow, backend = self.player(2)
+        flow.request('AUTOREPORT|0')
+        flow.request('REPORT|0|session|it split')
+        self.assertTrue(wait_for(lambda: self.fields(flow)['report'].get('state') == 'sent'))
+        self.assertTrue(wait_for(lambda: self.master.whole_log('R-AB01', 'live/client2/engine-output.log.xz')))
+        flow.end_session({'outcome': 'played'})
+        backend.game_ended()
+        flow.game_over({'outcome': 'played'}, backend.run)
+        time.sleep(0.5)
+        self.assertEqual(len(self.master.sent), 1)
+        self.assertEqual(list(self.master.logs), [('R-AB01', 'live/client2/engine-output.log.xz')])
+        self.assertEqual(report.queued(backend.local), [])
+
+    def test_a_report_by_hand_during_the_game_has_the_census(self):
+        flow, _backend = self.player(2)
+        flow.request('AUTOREPORT|0')
+        flow.request('REPORT|0|session|it split')
+        self.assertTrue(wait_for(lambda: self.fields(flow)['report'].get('state') == 'sent'))
+        files = self.master.more[0]['files']
+        self.assertIn('live/client2/x4lan-census-t1800.txt', files)
+        self.assertIn('live/client2/x4lan-census-t3600.txt', files)
+        self.assertIn('2 census records', self.fields(flow)['report']['what'])
 
 
 if __name__ == '__main__':

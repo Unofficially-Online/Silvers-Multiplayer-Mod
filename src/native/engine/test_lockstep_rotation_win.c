@@ -157,9 +157,9 @@ static void owned_unwind(void) {
     const unsigned char load_info[8]={1,14,1,0,4,0x42,0,0};
     const unsigned char role_info[12]={1,13,3,0,7,0x42,3,0xd0,1,0x70,0,0};
     memcpy(X4P(0x1000),load_info,8);memcpy(X4P(0x1010),role_info,sizeof(role_info));
-    test_unwind[0]=(RUNTIME_FUNCTION){ROTATION_LOAD_SITE-14,ROTATION_LOAD_SITE+10,0x1000};
-    test_unwind[1]=(RUNTIME_FUNCTION){0xe86d06,0xe86d20,0x1010};
-    test_unwind[2]=(RUNTIME_FUNCTION){0xe870ef,0xe87109,0x1010};
+    test_unwind[0]=(RUNTIME_FUNCTION){(DWORD)x4_rva(ROTATION_LOAD_SITE-14),(DWORD)x4_rva(ROTATION_LOAD_SITE+10),0x1000};   /* image RVAs: the running build's */
+    test_unwind[1]=(RUNTIME_FUNCTION){(DWORD)x4_rva(0xe86d06),(DWORD)x4_rva(0xe86d20),0x1010};
+    test_unwind[2]=(RUNTIME_FUNCTION){(DWORD)x4_rva(0xe870ef),(DWORD)x4_rva(0xe87109),0x1010};
     TEST(RtlAddFunctionTable(test_unwind,3,(DWORD64)(uintptr_t)image));
 }
 static void cohort_setup(void) {
@@ -506,14 +506,14 @@ static void exact_app_guard(void) {
     TEST(X4P(0x9ee7e5)[0]==0x8b && X4P(0x9ee7e6)[0]==0xc1 &&
         X4P(0x9ee7e7)[0]==0x83 && X4P(0x9ee7e8)[0]==0xe0);
     int32_t displacement;memcpy(&displacement,X4P(0x9ee7e1),4);
-    uintptr_t flags_rva=(uintptr_t)((int64_t)0x9ee7e5+displacement);
+    uintptr_t flags_rva=(uintptr_t)X4REL(0x9ee7e5u,displacement);   /* the 9.00 RVA of the running build's target */
     unsigned mask=X4P(0x9ee7e9)[0];TEST(mask==4 && flags_rva==0x6adf9fc);
     /* The exact configuration reader stores the "adapter" result separately. */
     TEST(hash_ok(X4P(0x121df00),10488,
         "a982fff5d501af6a57117bea1bfcedf85404658b63f8ab14c1d212a4de63d726"));
     TEST(X4P(0x121dfca)[0]==0x89 && X4P(0x121dfcb)[0]==0x05);
     memcpy(&displacement,X4P(0x121dfcc),4);
-    uintptr_t adapter_rva=(uintptr_t)((int64_t)0x121dfd0+displacement);
+    uintptr_t adapter_rva=(uintptr_t)X4REL(0x121dfd0u,displacement);
     TEST(adapter_rva==flags_rva+4 && !strcmp((const char*)X4P(0x2a75e18),"adapter"));
 
     /* Owned identities satisfy the other production guard predicates. Both
@@ -561,13 +561,13 @@ static void exact_image(const char *path) {
     TEST(!memcmp(X4B(mapped,0xe86bd2),retained_movement,sizeof retained_movement));
     TEST(!memcmp(X4B(mapped,0xe86bd5),retained_agent,sizeof retained_agent));
     for(unsigned role=0;role<2;role++) {
-        unsigned call=role?0xe870fc:0xe86d13;int32_t d;memcpy(&d,mapped+call+1,4);
-        TEST(mapped[call]==0xe8 && X4REL(call+5,d)==0x47f730);
+        unsigned call=role?0xe870fc:0xe86d13;int32_t d;memcpy(&d,X4B(mapped,call)+1,4);
+        TEST(X4B(mapped,call)[0]==0xe8 && X4REL(call+5,d)==0x47f730);
     }
     X4B(mapped,ROTATION_TAIL_TARGET)[0]^=1;TEST(!rotation_code_pins());X4B(mapped,ROTATION_TAIL_TARGET)[0]^=1;
     for(unsigned i=0;i<2;i++) {
         unsigned site=i?ROTATION_TAIL_SITE:ROTATION_LOAD_SITE,target=i?ROTATION_TAIL_TARGET:ROTATION_LOAD_TARGET;
-        int32_t d;memcpy(&d,mapped+site+1,4);TEST(site+5+d==target);
+        int32_t d;memcpy(&d,X4B(mapped,site)+1,4);TEST(X4REL(site+5,d)==target);
         TEST(rotation_patches[i].displacement+4<=16);
     }
     /* Exercise the real initial config/file/hash/CAS path on a private PE copy.

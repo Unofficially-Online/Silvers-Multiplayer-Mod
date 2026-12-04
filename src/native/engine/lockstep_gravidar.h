@@ -67,7 +67,7 @@ static int gravidar_initialize_unit_with(unsigned actor,void *unit,double time,i
     if(keep) {gravidar_initialized[actor-1]=unit;++gravidar_kept;return 1;}
     EnterCriticalSection((CRITICAL_SECTION*)((unsigned char*)unit+0x18));
     memcpy(gravidar_initial_before[actor-1],(unsigned char*)unit+0xa8,24);
-    double times[3]={time-gate_tick_dt(),time-gate_tick_dt(),time};
+    double times[3]={time-gate_step_dt(),time-gate_step_dt(),time};
     memcpy((unsigned char*)unit+0xa8,times,24);memcpy(gravidar_initial_after[actor-1],times,24);
     LeaveCriticalSection((CRITICAL_SECTION*)((unsigned char*)unit+0x18));
     gravidar_initialized[actor-1]=unit;++gravidar_inits;return 1;
@@ -190,6 +190,13 @@ static int gravidar_frame(gravidar_publish_fn original,void *worker,unsigned tim
  * list (spliced at the next publish), and reads the published view caches; the pathing pass writes agents and its batch
  * lists. Whether any of them reads what another writes is what the mixed sessions test (one client overlapped, the other
  * not: the same simulation if nothing is shared). Status GRAVIDAR_OVERLAP. */
+/* Two places for the publish. 'early' (1, the opt-in of 28 Nov): where the gated frame publishes, so the pass also runs beside
+ * the MoveWorker's pre-release modules (pilot table, fire triggers, cutscene readiness, command order, the tempzone slot park)
+ * and the route calculator's first phase; 3 PC clients of the 4-player battle capture split with it at tick 826 (30 Nov).
+ * 'pass' (2, 3 Dec): after all of those, right before the pathing pass is released, so the pass runs beside the pathing
+ * pass alone (the previous pass's events then reach the queue after the pre-release modules' instead of before them: the
+ * same on every client with the same mode). Both join right after the pathing join. */
+enum {GRAVIDAR_OVERLAP_OFF,GRAVIDAR_OVERLAP_EARLY,GRAVIDAR_OVERLAP_PASS};
 static volatile LONG gravidar_overlap;
 static int gravidar_pending;   /* a kicked pass not joined yet (MoveWorker) */
 static uint64_t gravidar_overlap_kicks,gravidar_overlap_joins,gravidar_overlap_wait_us,gravidar_overlap_sum_wait_us,gravidar_overlap_idle;
@@ -215,13 +222,21 @@ static int gravidar_join(void *worker,unsigned timeout) {
     gravidar_pending=0;InterlockedExchange(&gravidar_in_frame,0);++gravidar_overlap_joins;
     return ok;
 }
-static int gravidar_overlap_arm(void) {
-    if(!gravidar_installed || !stats.active || stats.issued) return 0;
-    InterlockedExchange(&gravidar_overlap,1);return 1;
+/* 'early' or 'pass' (a NULL text: 'early', the key's first meaning); 0 for anything else. */
+static int gravidar_overlap_mode_of(const char *text,size_t length) {
+    if(!text) return GRAVIDAR_OVERLAP_EARLY;
+    if(length==5 && !memcmp(text,"early",5)) return GRAVIDAR_OVERLAP_EARLY;
+    if(length==4 && !memcmp(text,"pass",4)) return GRAVIDAR_OVERLAP_PASS;
+    return GRAVIDAR_OVERLAP_OFF;
+}
+static int gravidar_overlap_arm(int mode) {
+    if((mode!=GRAVIDAR_OVERLAP_EARLY && mode!=GRAVIDAR_OVERLAP_PASS) || !gravidar_installed || !stats.active || stats.issued) return 0;
+    InterlockedExchange(&gravidar_overlap,mode);return 1;
 }
 static int gravidar_overlap_status(char *out,size_t capacity) {
-    int n=snprintf(out,capacity,"armed=%ld pending=%d kicks=%llu joins=%llu wait_us=%llu sum_wait_us=%llu idle=%llu",
-        gravidar_overlap,gravidar_pending,(unsigned long long)gravidar_overlap_kicks,(unsigned long long)gravidar_overlap_joins,
+    const LONG mode=InterlockedCompareExchange(&gravidar_overlap,0,0);
+    int n=snprintf(out,capacity,"armed=%ld mode=%s pending=%d kicks=%llu joins=%llu wait_us=%llu sum_wait_us=%llu idle=%llu",
+        mode,mode==GRAVIDAR_OVERLAP_PASS?"pass":mode==GRAVIDAR_OVERLAP_EARLY?"early":"off",gravidar_pending,(unsigned long long)gravidar_overlap_kicks,(unsigned long long)gravidar_overlap_joins,
         (unsigned long long)gravidar_overlap_wait_us,(unsigned long long)gravidar_overlap_sum_wait_us,(unsigned long long)gravidar_overlap_idle);
     return n>0 && (size_t)n<capacity?n:0;
 }

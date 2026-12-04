@@ -66,8 +66,10 @@ def add_parsers(sub):
     host.add_argument('--keep-flight', action='store_true', dest='milestone_keep_flight',
                       help="with --milestone: the players' ships fly on as saved (travel drive, speed, autopilot); default: at rest")
     host.add_argument('--continue', dest='continue_save', metavar='SAVE_ID',
-                      help="the game continues from this PC's saved game (x4ls saved-games lists them; the page's Continue a "
-                           'game): every player as saved, each back in the slot of its chat name')
+                      help="the game continues from this save of this PC's saved games (the page's Continue a game): the id "
+                           "of any save (x4ls saved-games --all lists every save; a game's line in x4ls saved-games is its "
+                           "newest save), or a game's id for its newest save; every player as saved, each back in the slot "
+                           'of its chat name')
     host.add_argument('--drop-in', type=int, default=0, metavar='M',
                       help="M more slots, joined while the game runs (on the master server's relay; players + M <= 8)")
     host.add_argument('--name', default='', help='the game\'s name in the public list (at most 40 bytes)')
@@ -76,6 +78,9 @@ def add_parsers(sub):
     add_lobby_options(host)
     saved = sub.add_parser('saved-games', help="this PC's saved multiplayer games (the page's Continue a game); no X4")
     saved.add_argument('--runs', type=Path, help='the runs folder (default: the kit\'s .local/runs)')
+    saved.add_argument('--all', action='store_true', help='every save of every game (autosaves, named saves, milestones), '
+                                                          'each with the id host --continue takes')
+    saved.add_argument('--game', metavar='ID', help='every save of this game: its id, or the id of any of its saves')
     saved.add_argument('--json', action='store_true')
     games = sub.add_parser('games', help='list the public games of the master server (and the LAN\'s with --lan); no X4')
     games.add_argument('--kit', type=Path)
@@ -186,17 +191,36 @@ def list_games(kit, master_url, lan=False, net=None, log=print):
     return rows
 
 
+SAVE_KIND_WORDS = {'periodic': 'autosave', 'player': 'saved', 'milestone': 'milestone'}
+
+
 def run_saved_games(args):
-    """x4ls saved-games: one line per saved game (its newest save first), as the page lists them."""
+    """x4ls saved-games: one line per saved game (its newest save first), as the page lists them; --all: every save of
+    every game under its game's line, each with the id host --continue takes; --game ID: every save of that game (its
+    id, or the id of any of its saves). --json: the rows, each with its saves ('list', all of them)."""
     from . import savedgames, session
     runs = args.runs or session.ROOT / '.local/runs'
-    rows = savedgames.page_rows(runs, limit=200)
+    wanted = getattr(args, 'game', None)
+    every = getattr(args, 'all', False) or bool(wanted)
+    rows = savedgames.page_rows(runs, limit=200, saves_limit=None)
+    if wanted:
+        rows = [row for row in rows if row['game'] == wanted or any(save['id'] == wanted for save in row['list'])]
+        if not rows:
+            print(f'no saved game {wanted} in {runs}')
+            return 1
     if args.json:
         print(json.dumps(rows, indent=1))
         return 0
     for row in rows:
-        print(f"{row['id']}  {row['date']}  {row['name']}: {row['save']}, {row['players']} players ({row['names']}), "
-              f"{row['mode']}, {row['start']}, played {row['played']}, {row['saves']} save(s)")
+        if not every:
+            print(f"{row['id']}  {row['date']}  {row['name']}: {row['save']}, {row['players']} players ({row['names']}), "
+                  f"{row['mode']}, {row['start']}, played {row['played']}, {row['saves']} save(s)")
+            continue
+        print(f"{row['name']}: game {row['game']}, {row['mode']}, {row['start']}, last saved {row['date']}, "
+              f"{row['saves']} save(s)")
+        for save in row['list']:
+            kind = SAVE_KIND_WORDS.get(save['kind'], save['kind'])
+            print(f"  {save['id']}  {save['date']}  {kind:9}  played {save['played']:>5}  {save['save']} ({save['names']})")
     if not rows:
         print(f'no saved games in {runs}')
     return 0

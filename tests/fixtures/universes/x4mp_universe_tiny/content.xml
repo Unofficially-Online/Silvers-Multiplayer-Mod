@@ -1,0 +1,10 @@
+<?xml version="1.0" encoding="utf-8"?>
+<content id="x4mp_universe_tiny" name="X4 Online test universe: tiny" description="Test only (X4 Online developers): X4's galaxy with 10 clusters, for test sessions that need less memory. Never for a game of people." author="X4 Online" version="100" date="2026-12-03" save="1" enabled="0">
+  <dependency id="ego_dlc_boron" optional="true" />
+  <dependency id="ego_dlc_mini_01" optional="true" />
+  <dependency id="ego_dlc_mini_02" optional="true" />
+  <dependency id="ego_dlc_pirate" optional="true" />
+  <dependency id="ego_dlc_split" optional="true" />
+  <dependency id="ego_dlc_terran" optional="true" />
+  <dependency id="ego_dlc_timelines" optional="true" />
+</content>

@@ -33,6 +33,7 @@ static void set_seed_flags(void) {
         death_seeded=attention_seeded=gravidar_seeded=interrupt_seeded=1;
 }
 static void load_image(const char *path) {
+    CHECK(x4_select_file(path));   /* the build of the image the native checks read (lockstep_builds.h) */
     FILE *file=fopen(path,"rb");CHECK(file&&!fseek(file,0,SEEK_END));long size=ftell(file);CHECK(size>0&&!fseek(file,0,SEEK_SET));
     unsigned char *bytes=malloc((size_t)size);CHECK(bytes&&fread(bytes,1,(size_t)size,file)==(size_t)size);fclose(file);
     CHECK(hash_ok(bytes,(ULONG)size,EXE_SHA));IMAGE_DOS_HEADER *dos=(void*)bytes;IMAGE_NT_HEADERS64 *nt=(void*)(bytes+dos->e_lfanew);

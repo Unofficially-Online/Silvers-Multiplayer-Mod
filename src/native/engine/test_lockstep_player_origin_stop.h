@@ -31,7 +31,7 @@ static DWORD WINAPI origin_test_open_worker(void *mode) {
 }
 static void test_origin_stop(void) {
     origin_test_reset();assert(!origin_configure_transaction(origin_test_token,strlen(origin_test_token),origin_test_prepare,origin_test_fail_second));
-    assert(origin_started && origin_closing && !origin_sites && !memcmp(X4P(PORIGIN_WORD),origin_test_word,16));
+    assert(origin_started && origin_closing && !origin_sites && !memcmp(X4P(PORIGIN_WORD),X4EXPECT(PORIGIN_WORD,origin_test_word,16),16));
     for(origin_test_pause=0;origin_test_pause<=2;origin_test_pause++) {
         origin_test_reset();origin_test_swaps=origin_test_prepares=origin_test_locked=0;
         origin_test_entered=CreateEvent(NULL,TRUE,FALSE,NULL);origin_test_resume=CreateEvent(NULL,TRUE,FALSE,NULL);
@@ -44,7 +44,7 @@ static void test_origin_stop(void) {
         assert(WaitForSingleObject(origin_test_stop_done,0)==WAIT_TIMEOUT && origin_test_swaps==origin_test_pause);
         assert(SetEvent(origin_test_resume));assert(WaitForSingleObject(installer,5000)==WAIT_OBJECT_0 && WaitForSingleObject(stopper,5000)==WAIT_OBJECT_0);
         assert(!origin_test_config_result && !origin_sites && origin_closing && origin_test_prepares==1);
-        assert(!memcmp(X4P(PORIGIN_WORD),origin_test_word,16) && *(void**)(X4P(PORIGIN_SLOT))==X4P(0x152870));
+        assert(!memcmp(X4P(PORIGIN_WORD),X4EXPECT(PORIGIN_WORD,origin_test_word,16),16) && *(void**)(X4P(PORIGIN_SLOT))==X4P(0x152870));
         stats.active=1;ui_thread=GetCurrentThreadId();assert(!origin_configure_transaction(origin_test_token,strlen(origin_test_token),origin_test_pause_prepare,origin_test_pause_swap));
         assert(origin_test_prepares==1);CloseHandle(installer);CloseHandle(stopper);CloseHandle(origin_test_entered);CloseHandle(origin_test_resume);
         CloseHandle(origin_test_stop_requested);CloseHandle(origin_test_stop_done);

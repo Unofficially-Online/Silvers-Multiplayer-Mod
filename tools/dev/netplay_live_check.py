@@ -17,7 +17,18 @@
       lane 1 hosts with the page's request (HOST|... or CONTINUE|...) as --names' first name (--chat-name), lanes 2..N
       join its code one after another in --join-order, each with its name, each waiting until the master gave the one
       before it its slot. Ends once the relay has stepped --ticks (or a mismatch, or a timeout) and prints the master's
-      slots, the relay's verdict and the host's run folder (its saves: x4ls saved-games --runs KIT/repo/.local/runs).
+      slots, the relay's verdict and the host's run folder (its saves: x4ls saved-games --all --runs KIT/repo/.local/runs).
+      The host's game starts by itself once every player is in (x4ls lobby --auto-start). --request page: lane 1 opens
+      on its Multiplayer page without a request, and what it hosts is chosen there (a click: the saved game and save of
+      Continue a game); the joiners follow its code as before. --game DIR: every lane's X4 install (default Steam's).
+
+      --after-desync S (the desync report's live proof, docs/NETPLAY.md "The desync report"; force one with
+      X4LS_TEST_DESYNC=K:T[:world] in the environment): the game goes on S seconds after the relay's first mismatch, then
+      every X4 of --lanes is closed and the lobbies end the game as a player's would (their game-end reports); the local
+      master's reports are then listed by slot, kind, part and step with the census records each holds, and the slots'
+      census compared (fetch_reports.py census). Passes when every player sent part 1 of the desync report while the game
+      ran, with census records before the split. X4LS_NET_DELAY_MS=150 gives the host's relay (and the master's) the
+      round trip of the PC rule.
 
   python tools/dev/netplay_live_check.py first-host --kit KIT --lanes DIR [--display 3] [--ticks 3000] [--seconds 900]
       A fresh release kit's first game (0.24: no session shipped): the first game prepared in the background
@@ -185,7 +196,7 @@ def game(args):
     port = free_port()
     master_url = f'http://127.0.0.1:{port}'
     python = sys.executable
-    env = dict(os.environ)
+    env = dict(os.environ, X4LS_OWN_SETTINGS='0')   # test X4s keep the launcher's fixed settings, never the own profile's
     procs, started = [], time.time()
     result = {'run': str(work), 'slots': {}, 'verdict': None}
 
@@ -201,7 +212,7 @@ def game(args):
 
     try:
         procs.append(start([python, str(ROOT / 'tools' / 'x4ls.py'), 'master', '--bind', '127.0.0.1', '--http-port', str(port),
-                            '--echo-port', str(free_port()), '--relay-ports', '47294-47297', '--data', str(work / 'master')],
+                            '--echo-port', str(free_port()), '--relay-ports', args.master_relay_ports, '--data', str(work / 'master')],
                            work / 'master.log', env))
         time.sleep(3)
         command, host_kit = x4ls(1)
@@ -211,9 +222,15 @@ def game(args):
             result['verdict'] = 'no_room'
             return 1
         common = ['--master', master_url, '--lanes', str(args.lanes), '--close-when-over']
-        procs.append(start([*command, 'lobby', '--kit', str(host_kit), '--lane', '1', '--request', args.request,
+        if args.game:
+            common += ['--game', str(args.game)]
+        # the request, or with 'page' the host's own page chooses (opened by itself); either way the full game starts
+        # without the host's Start (--auto-start: without it a --request lobby waits for a Start on the page)
+        chosen = ['--show'] if args.request.strip().lower() == 'page' else ['--request', args.request]
+        procs.append(start([*command, 'lobby', '--kit', str(host_kit), '--lane', '1', *chosen, '--auto-start',
                             '--chat-name', names[0], '--port', str(args.port), '--state-mirror', str(mirror),
                             '--display', str(args.display), *common], work / 'host.log', env))
+        print(f'host: lane 1 started ({work})', file=sys.stderr, flush=True)
         code, deadline = None, time.time() + args.join_wait
         while code is None and time.time() < deadline:
             time.sleep(3)
@@ -254,10 +271,15 @@ def game(args):
             tile()
             run = newest_run(runs, started)
             status = {}
+            relayed = sorted((work / 'master').rglob('desync-status.json'), key=lambda p: p.stat().st_mtime)
             if run is not None and (run / 'desync-status.json').is_file():
+                source = run / 'desync-status.json'               # a direct game: the host's relay
+            else:
+                source = relayed[-1] if relayed else None         # relay mode: the master's
+            if source is not None:
                 try:
-                    status = json.loads((run / 'desync-status.json').read_text())
-                except ValueError:
+                    status = json.loads(source.read_text())
+                except (OSError, ValueError):
                     status = {}
             result.update(host_run=str(run) if run else None, tick=status.get('tick'), mismatches=status.get('mismatches'),
                           first_mismatch=status.get('first_mismatch'))
@@ -267,6 +289,12 @@ def game(args):
                 if time.time() > first[1]:
                     result['speed'] = round((tick - first[0]) / (time.time() - first[1]) / args.tick_hz, 3)
             if status.get('first_mismatch') is not None:
+                if args.after_desync:
+                    seen = result.setdefault('desync_seen_at', time.time())
+                    if time.time() < seen + args.after_desync and any(proc.poll() is None for proc in procs[1:]):
+                        continue
+                    result['verdict'] = 'diverged'
+                    return desync_reports(args, work, procs, result)
                 result['verdict'] = 'diverged'
                 return 1
             if (status.get('tick') or 0) >= args.ticks:
@@ -286,6 +314,54 @@ def game(args):
         for proc in reversed(procs):
             if proc.poll() is None:
                 session.kill(proc.pid)
+
+
+def desync_reports(args, work, procs, result):
+    """The desync report's live proof after a forced desync: every X4 of --lanes closed (each lobby then ends its game
+    and sends its game-end report), then the local master's reports by slot, and the slots' census compared."""
+    import importlib.util
+    import zipfile
+    for pid in own_x4(args.lanes):
+        session.kill(pid)
+    deadline = time.time() + args.end_wait
+    while time.time() < deadline and any(proc.poll() is None for proc in procs[1:]):
+        time.sleep(3)
+    result['lobbies_ended'] = all(proc.poll() is not None for proc in procs[1:])
+    time.sleep(5)
+    index = work / 'master' / 'reports' / 'index.jsonl'
+    rows = [json.loads(line) for line in index.read_text(encoding='utf-8').splitlines()] if index.is_file() else []
+    spec = importlib.util.spec_from_file_location('fetch_reports', ROOT / 'tools/dev/fetch_reports.py')
+    fetch = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(fetch)
+    reports, folders = [], []
+    for row in rows:
+        if not str(row.get('code', '')).startswith('R-') or row.get('kind') == 'log':   # a report's whole log: below
+            continue
+        folder = work / 'master' / 'reports' / str(row.get('date')) / row['code']
+        fetch.unpack(folder)
+        inside = fetch.read_json(folder / 'files' / 'report.json') or {}
+        with zipfile.ZipFile(folder / 'report.zip') as z:
+            names = z.namelist()
+        reports.append({'code': row['code'], 'slot': row.get('slot'), 'kind': row.get('kind'), 'part': row.get('part'),
+                        'tick': row.get('tick'), 'auto': row.get('auto'), 'game': row.get('game'), 'kib': row.get('size', 0) >> 10,
+                        'census': sorted(fetch.census_in(folder)), 'follows': inside.get('follows'),
+                        'source': inside.get('source'), 'files': len(names),
+                        'window': {k: [v.get('first'), v.get('last')] for k, v in
+                                   ((inside.get('desync') or {}).get('window') or {}).items()},
+                        'relay_files': sorted(p.name for p in (folder / 'relay').glob('*')) if (folder / 'relay').is_dir() else [],
+                        'logs': {name: [info.get('mode'), info.get('start'), info.get('end'), info.get('bytes')]
+                                 for name, info in ((fetch.read_json(folder / 'meta.json') or {}).get('logs') or {}).items()}})
+        folders.append(folder)
+    result['reports'] = reports
+    lines = []
+    found = fetch.compare_sides(fetch.census_sides(folders, work / 'census-sides'), lines.append)
+    result['census_compare'] = lines
+    result['census_first_split'] = found
+    slots = {row['slot'] for row in reports}
+    firsts = {row['slot'] for row in reports if row['kind'] == 'desync' and row['part'] == 1 and row['census']}
+    games = {row['game'] for row in reports}
+    result['pass'] = bool(len(slots) >= 2 and firsts == slots and len(games) == 1)
+    return 0 if result['pass'] else 1
 
 
 def prepare(args):
@@ -428,7 +504,9 @@ def main(argv=None):
     g.add_argument('--kit', type=Path, required=True)
     g.add_argument('--joiner-kit', type=Path, action='append', help='lane 2.. kits in order (default: --kit)')
     g.add_argument('--lanes', type=Path, required=True)
-    g.add_argument('--request', required=True, help='the host page\'s request: HOST|... or CONTINUE|...')
+    g.add_argument('--request', required=True, help="the host page's request: HOST|... or CONTINUE|...; page: chosen on "
+                                                    "the host's page (a click)")
+    g.add_argument('--game', type=Path, help="every lane's X4 install (default: Steam's)")
     g.add_argument('--names', required=True, help='every lane\'s chat name, lane 1 (the host) first')
     g.add_argument('--join-order', default='', help='the joining lanes in order (default 2..N)')
     g.add_argument('--ticks', type=int, default=27000, help='the relay\'s step to reach (30 Hz: 27,000 = 15 minutes)')
@@ -440,6 +518,10 @@ def main(argv=None):
     g.add_argument('--max-x4', type=int, default=4, help='X4s on this PC at most, every owner\'s')
     g.add_argument('--join-wait', type=int, default=900, help='seconds for the code and for each join')
     g.add_argument('--timeout', type=int, default=3600)
+    g.add_argument('--after-desync', type=int, default=0,
+                   help='seconds the game goes on after the first mismatch, then the desync reports are checked')
+    g.add_argument('--end-wait', type=int, default=240, help='seconds for the lobbies to end the game after X4 closed')
+    g.add_argument('--master-relay-ports', default='47294-47297', help="the local master's relay ports (relay mode)")
     for name in ('first-host', 'prepare'):
         f = sub.add_parser(name)
         f.add_argument('--kit', type=Path, required=True)

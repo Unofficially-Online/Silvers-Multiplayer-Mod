@@ -248,7 +248,7 @@ static void exact_image(const char *path) {
     unsigned char *saved=image;image=mapped;TEST(world_nav_layout_pins());
     const unsigned entries[]={0xea4c00,0xe85360};
     for(unsigned i=0;i<2;i++) for(unsigned byte=0;byte<8;byte++) {
-        mapped[entries[i]+byte]^=1;TEST(!world_nav_layout_pins());mapped[entries[i]+byte]^=1;
+        X4B(mapped,entries[i])[byte]^=1;TEST(!world_nav_layout_pins());X4B(mapped,entries[i])[byte]^=1;
     }
     for(unsigned i=0;i<sizeof(world_nav_pins)/sizeof(*world_nav_pins);i++) {
         unsigned offsets[]={world_nav_pins[i].rva,world_nav_pins[i].rva+world_nav_pins[i].length-1};
@@ -265,7 +265,7 @@ static void exact_image(const char *path) {
         X4B(mapped,entries[i])[0]=0xe9;memcpy(X4B(mapped,entries[i])+1,&relative,4);
     }
     TEST(world_nav_layout_pins());
-    for(unsigned i=0;i<2;i++) {mapped[entries[i]+1]^=1;TEST(!world_nav_layout_pins());mapped[entries[i]+1]^=1;}
+    for(unsigned i=0;i<2;i++) {X4B(mapped,entries[i])[1]^=1;TEST(!world_nav_layout_pins());X4B(mapped,entries[i])[1]^=1;}
     for(unsigned i=0;i<2;i++) memcpy(X4B(mapped,entries[i]),prefixes[i],8);
     thunk=old_thunk;
     TEST(world_nav_layout_pins());production_census();reader_parity();image=saved;VirtualFree(mapped,0,MEM_RELEASE);free(file);

@@ -1,12 +1,14 @@
 """Send report (src/lockstep/launcher/report.py, docs/NETPLAY.md "Problem reports"): what the collector takes, what it
 takes out, the caps, the automatic queue (retry, drop, opt-out). Offline: made-up logs in a temporary folder."""
 import json
+import os
 import sys
 import tempfile
 import time
 import unittest
 import zipfile
 from pathlib import Path
+from unittest import mock
 
 ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT / 'src'))
@@ -187,6 +189,21 @@ class Collector(unittest.TestCase):
         self.assertIn('live/client1/engine-output.log', names(out))
         self.assertIn("this game's X4 log", manifest.summary())
 
+    def test_the_newest_census_records_of_a_running_game(self):
+        profile = self.root / 'profile'
+        for k, age in ((0, 30), (1, 0), (2, 400), (3, 300), (4, 200)):
+            path = write(profile / f'x4lan-census-{k}.txt', f'WORLD_RECORD_1 tick={k}\n')
+            stamp = time.time() - age
+            os.utime(path, (stamp, stamp))
+        newest = report.newest_census_records(profile)
+        self.assertEqual([path.name for path in newest], ['x4lan-census-1.txt', 'x4lan-census-0.txt', 'x4lan-census-4.txt'])
+        self.assertEqual(report.newest_census_records(self.root / 'nowhere'), [])
+        sources = report.Sources(local=self.local, runs=self.local / 'runs',
+                                 live=tuple((f'client1/{path.name}', path) for path in newest))
+        out = self.root / 'r.zip'
+        report.collect(sources, out, {}, self.scrubber())
+        self.assertIn('live/client1/x4lan-census-1.txt', names(out))
+
     def test_the_note(self):
         self.assertEqual(report.clean_note('two\nlines\x00 and\ttabs'), 'two lines and tabs')
         self.assertEqual(len(report.clean_note('ä' * 200).encode('utf-8')), 150)
@@ -264,7 +281,7 @@ class Queue(unittest.TestCase):
 
     def test_queued_then_sent_and_gone(self):
         path = self.queue('desync')
-        self.assertTrue(path.name.endswith('-desync.zip'))
+        self.assertRegex(path.name, r'^\d{8}-\d{6}-desync-\d+\.zip$')   # the time, the kind, this process
         meta = json.loads(read(path, 'report.json'))
         self.assertTrue(meta['auto'])
         self.assertFalse(meta['names_included'])   # an auto report never takes the chat
@@ -301,6 +318,47 @@ class Queue(unittest.TestCase):
         report.send_queue(self.local, FakeClient(fail=MasterError('too_large', 'big')), errors=(MasterError,),
                           log=self.logs.append)
         self.assertEqual(report.queued(self.local), [])
+
+    def test_a_report_being_made_is_not_in_the_queue(self):
+        # run ar3 (3 Dec): two lobbies of one PC each dropped the other's game-end report while it was collected (a .zip
+        # without its .json); now it is <name>.making until its .json is written
+        seen = []
+        real = report.collect
+
+        def collect(sources, out_zip, meta, scrubber, **kw):
+            seen.append((Path(out_zip).suffix, report.queued(self.local),
+                         report.send_queue(self.local, FakeClient(), log=self.logs.append)))
+            return real(sources, out_zip, meta, scrubber, **kw)
+        with mock.patch.object(report, 'collect', collect):
+            path = self.queue()
+        self.assertEqual(seen, [('.making', [], [])])
+        self.assertFalse(any('dropped' in line for line in self.logs))
+        (queued_path, entry), = report.queued(self.local)
+        self.assertEqual((queued_path, entry['meta']['kind']), (path, 'ended'))
+        self.assertFalse(path.with_suffix(report.MAKING).exists())
+
+    def test_a_failed_collect_leaves_nothing(self):
+        with mock.patch.object(report, 'collect', side_effect=OSError('disk full')):
+            with self.assertRaises(OSError):
+                self.queue()
+        self.assertEqual(sorted(p.name for p in report.queue_folder(self.local).iterdir()), [])
+
+    def test_a_zip_without_its_description_waits_then_goes(self):
+        folder = report.queue_folder(self.local)
+        folder.mkdir(parents=True)
+        orphan = folder / '20261203-171045-ended-1.zip'
+        orphan.write_bytes(b'PK\x05\x06' + bytes(18))
+        report.send_queue(self.local, FakeClient(), log=self.logs.append)
+        self.assertTrue(orphan.exists())                                    # an older writer may be at work
+        report.send_queue(self.local, FakeClient(), now=time.time() + report.MAKING_GRACE_S + 5, log=self.logs.append)
+        self.assertFalse(orphan.exists())
+        self.assertTrue(any('no description' in line for line in self.logs))
+        making = folder / '20261203-171046-ended-1.making'
+        making.write_bytes(b'')
+        report.queued(self.local)
+        self.assertTrue(making.exists())
+        report.queued(self.local, now=time.time() + report.MAKING_STALE_S + 5)   # its process died
+        self.assertFalse(making.exists())
 
     def test_another_process_sending_it_holds_it(self):
         path = self.queue()

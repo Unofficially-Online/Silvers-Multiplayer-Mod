@@ -21,6 +21,6 @@ static int lua_sha256(lua_State *L) {
     if(data && digest_hex(data,length,out)) p_lua_pushlstring(L,out,64);else p_lua_pushnil(L);return 1;
 }
 static int lua_frame_timing(lua_State *L) {
-    char out[352];int n=accept_ui()?frame_timing_status(out,sizeof(out)):0;
+    char out[1024];int n=accept_ui()?frame_timing_status(out,sizeof(out)):0;
     if(n) p_lua_pushlstring(L,out,(size_t)n);else p_lua_pushnil(L);return 1;
 }

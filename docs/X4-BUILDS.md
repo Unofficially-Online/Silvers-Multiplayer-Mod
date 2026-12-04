@@ -84,6 +84,26 @@ python tools/dev/x4_build_table.py --base <9.00 X4.exe> --build <hotfix X4.exe> 
     --name "9.00 hotfix 634655" --number 634655 --steam 27093066 --write --report .local/x4-build-table.txt
 ```
 
+## Tests on either image
+
+`tools/dev/build_native_gate.py --test --native-image <X4.exe>` runs on both builds: the test programs select the
+image's build (`x4_select_file`) and read their copies of it through the same macros as the gate:
+
+- `X4B(copy, rva)` for a byte of a copy laid out as the image, `X4REL(end, rel)` for the 9.00 target of a rel32 read
+  from it, `X4D(target, end)` for a rel32 a test writes, `x4_rva900()` for a jump table entry, `X4EXPECT` for a byte
+  literal that moved, and the build's own RVAs (`x4_rva`) for `RUNTIME_FUNCTION` entries a test registers. A raw file
+  read by an RVA the image itself holds (a locator, a type descriptor) takes it as it is (`test_pnat_file_raw`).
+- `test_lockstep_gate.c` sets the build back to 9.00 after its native block: the synthetic tests below build 9.00's
+  layout. The tests that read the image file again (`test_wq_image_path`) take the image's build for that while
+  (`test_wq_build_enter`).
+- The evidence checkers compare raw pointers of the running image with `image + RVA(<9.00 RVA>)`
+  (`tools/dev/x4_rva_map.py`, the build table's rows for the image named by `X4LAN_NATIVE_IMAGE`; the builder sets
+  it). Exported RVAs (`X4R`) stay 9.00 RVAs on every build.
+
+The join's own file check (`join_pins_pristine`) reads X4.exe at the running build's RVAs and takes the build's hash
+(`x4_pin_sha` keyed by the running RVA); before 3e8beb9b it read 9.00 RVAs and refused every hot join and every
+periodic save on the hotfix (`pins:<rva>`).
+
 ## Sessions across builds
 
 Two builds never play together for now:
@@ -102,7 +122,8 @@ digest entry) can make it an opt-in.
 
 X4 shows the notice in the start menu while the user config holds `privacypolicychanged = true`, and its OK button
 removes the flag. X4 upgrades a config whose `configversion` is below 5 or missing when it loads it (0x121d250 on the
-hotfix): the steps migrate graphics settings, `effectdistance` (the absent value, 0.7, becomes 0.30) and `aimassist`,
+hotfix): the steps migrate graphics settings, `effectdistance` and `aimassist` (a profile without `effectdistance`
+comes out with X4's 0.50: the loader's value, live on the hotfix on 3 Dec),
 and the hotfix's last step sets `privacypolicychanged = true`. A launcher profile carries no `configversion`, so the
 upgrade runs at every start on both builds, the same on every client, and on the hotfix it would show the notice at
 every start. The launcher therefore decides it per player (`ownsettings.privacy_state`, on the hotfix only):
@@ -112,8 +133,10 @@ every start. The launcher therefore decides it per player (`ownsettings.privacy_
 - **Acknowledged:** the next start finds the previous multiplayer config without the flag (X4's OK removed it), or the
   player's own X4 config already has `configversion` 5 or more and no flag (the notice was read in the single-player
   game). From then on the STAMP keeps `privacy: acknowledged`, and the profile names `configversion = 5` (no upgrade,
-  so no flag) with `effectdistance = 0.30`, the session value the upgrade gives every fresh profile: a player whose
-  upgrade ran and one whose did not hold the same session settings. The own-settings import and the session's
+  so no flag) with `effectdistance = 0.50`, the session value the upgrade gives every fresh profile: a player whose
+  upgrade ran and one whose did not hold the same session settings. Until 0.25.1 this named 0.30, which no upgraded
+  profile holds: an acknowledged player culled effects nearer than the others, the desync of game 1c48af2a (3 Dec;
+  `lockstep_region_camera.h` 'Effect distance', where the gate now gives the simulation 0.5 whatever a profile says). The own-settings import and the session's
   values are written on top as at every start. Live (2 Dec): the first start showed the notice and the test rig
   pressed OK; the next start showed only X4's modified-game notice.
 - Never acknowledged for a player.

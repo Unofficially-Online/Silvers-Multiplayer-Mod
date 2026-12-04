@@ -14,7 +14,7 @@ The flow talks to the network through package 2's modules (masterclient, nat, ne
 used and replaced by fakes in the tests, and to its X4 through a backend: make and install the session, the clipboard.
 It never runs what another player sent: a joiner gets the session's data and builds its overlay here, with its own
 release (netkit.py)."""
-from dataclasses import dataclass
+from dataclasses import dataclass, field, replace
 import importlib
 import json
 import os
@@ -51,6 +51,32 @@ SIMPLE_REQUESTS = ('BROWSE', 'START', 'READY', 'CANCEL', 'COPY', 'LEAVE', 'JOIN'
 REPORT_KINDS = ('manual', 'error', 'ended', 'desync', 'session')
 REPORT_NOTE_MAX_BYTES = 150
 AUTO_REPORTS_VARIABLE = 'X4MP_AUTO_REPORTS'   # 0: no automatic reports in this launcher (test rigs), whatever the page says
+# The sync view's row for the relay's first differing step in this client's X4 log (native_gate_syncview.lua M.note_out):
+# every player's launcher hears of a desync within seconds this way, a joiner's too (Flow.client_line).
+SYNCVIEW_OUT = re.compile(r'SYNCVIEW_OUT first=(\d+)(?: compared=(\S+))?(?: mismatches=(\d+))?(?: diverged=(\w+))?'
+                          r'(?: digests=(\S+))?')
+# The host's own relay (direct and LAN games): its DESYNC notice in relay.log (session.monitor_play's relay_hook).
+RELAY_DESYNC = re.compile(r'NATIVE_GATE DESYNC tick=(\d+) .*?first=(\d+)')
+
+
+@dataclass
+class DesyncJob:
+    """The automatic desync report of one game on this PC (Flow.desync_main): its parts' codes, the census records
+    they took, whether the log window around the desync went with them."""
+    tick: int
+    source: str
+    game: dict
+    row: dict = field(default_factory=dict)          # the SYNCVIEW_OUT row's fields (compared, mismatches, digests)
+    seen_at: float = 0.0
+    codes: list = field(default_factory=list)        # the codes of the parts the master took
+    queued: list = field(default_factory=list)       # the parts made (queue names), sent or waiting
+    census_sent: set = field(default_factory=set)    # the census ticks the parts took
+    window_sent: bool = False
+    log_sent: dict = field(default_factory=dict)     # client folder -> byte: the whole X4 log a part took up to there
+    ips: list = field(default_factory=list)          # the address pseudonyms the parts gave (the game-end report's too)
+    state: str = 'waiting'                           # waiting, part1, sent, later, final, off
+    cancel: threading.Event = field(default_factory=threading.Event)   # the game ended: no part made from now on
+    idle: threading.Event = field(default_factory=threading.Event)     # no part is being made or sent
 # OPENLOG: the page's "Open log folder" (the folder of the launcher's log opens in Explorer: the backend's open_log).
 # Requests about how this PC's Steam starts X4 (steamlib.py): STEAMPLAY|1 / STEAMPLAY|0 (the page's switch "Steam's Play
 # starts X4 Online"), STEAMRESTART (Steam closes and starts again, so the switch takes effect now), SINGLEPLAYER (X4
@@ -991,7 +1017,8 @@ def resolve_ipv4(host):
         address = entry[4][0]
         if session.IPV4.fullmatch(address):
             return address
-    raise JobFailed(f'The relay address {host[:60]} has no IPv4 address this PC can use.')
+    # no address in the page's line (a video or stream shows it)
+    raise JobFailed('The relay\'s address has no IPv4 address this PC can use.')
 
 
 def checked_start(start):
@@ -1060,6 +1087,7 @@ class Flow:
         self.others_reported = {}         # slot -> why, of the game_now
         self.desync_tick = None
         self.local_desync_at = 0.0
+        self.desync_job = None            # the automatic desync report of the game running now (DesyncJob)
         self.report_watching = None       # the game id the master is asked about now (report_watch)
         self.load_recent_game()
         self.start_auto_reports()
@@ -1245,6 +1273,9 @@ class Flow:
         if request.kind == 'BROWSE':
             self.state.set('browsing', ('Looking for games...',))
             job = BrowseJob(self, request)
+            # the page's start view (its first BROWSE, Refresh): the saved games are read again too, so that a game
+            # played since (in another X4, with another launcher of this kit) is listed with its newest saves
+            threading.Thread(target=self.show_saved_games, name='netplay-saved-games', daemon=True).start()
         elif request.kind in ('HOST', 'CONTINUE'):
             from . import nethost
             self.state.set('preparing', ('Getting the session ready...',))
@@ -1469,6 +1500,9 @@ class Flow:
         if (self.game_now or {}).get('game_id') != game_id:
             self.others_reported = {}
             self.desync_tick = None
+            if self.desync_job is not None:
+                self.desync_job.cancel.set()
+                self.desync_job = None
             self.state.stick(reports_others=None, trouble=None)
         self.game_now = {'game_id': game_id, 'slot': int(slot or 0), 'players': players, 'mode': mode, 'at': time.time()}
         self.log(f'netplay: game_id={game_id} slot={slot} (reports link to it)')
@@ -1499,13 +1533,37 @@ class Flow:
         if isinstance(first, int):
             self.trouble_desync(first)
 
-    def trouble_desync(self, tick):
-        """The game went out of step at `tick`: the page and the chat offer Send report (state field trouble)."""
-        if self.desync_tick is not None:
+    def client_line(self, k, line):
+        """Every line of this PC's X4 log while the session runs (session.monitor_play's client_hook): the sync view's
+        SYNCVIEW_OUT row is the relay's first differing step, seen by this client."""
+        if 'SYNCVIEW_OUT ' not in line:
             return
-        self.desync_tick = tick
-        self.log(f'netplay: the relay saw a desync at step {tick}: the page offers Send report')
-        self.state.stick(trouble={'kind': 'desync', 'tick': tick})
+        found = SYNCVIEW_OUT.search(line)
+        if found:
+            row = {'client': k, 'compared': found.group(2), 'mismatches': int(found.group(3) or 0),
+                   'diverged': found.group(4) == 'true', 'digests': found.group(5)}
+            self.trouble_desync(int(found.group(1)), source='client', row=row)
+
+    def relay_line(self, line):
+        """Every line of this PC's relay log (a direct or LAN game's host): its DESYNC notice names the first step."""
+        if 'NATIVE_GATE DESYNC ' not in line:
+            return
+        found = RELAY_DESYNC.search(line)
+        if found:
+            self.trouble_desync(int(found.group(2)), source='relay')
+
+    def trouble_desync(self, tick, source='master', row=None):
+        """The game went out of step at `tick` (seen by this client's sync view, this PC's relay or the master's): the
+        page and the chat say so (state field trouble), and while the game runs the automatic desync report is made and
+        sent at once (start_desync_report; without it the page and the chat offer Send report)."""
+        with self.lock:
+            if self.desync_tick is not None:
+                return
+            self.desync_tick = tick
+        job = self.start_desync_report(tick, source, row)
+        self.log(f'netplay: the desync at step {tick} was seen ({source}): '
+                 + ('the desync report is made and sent now' if job is not None else 'the page offers Send report'))
+        self.state.stick(trouble={'kind': 'desync', 'tick': tick, **({'report': 'sending'} if job is not None else {})})
 
     def others_seen(self, rows):
         """The master's list of a game's reports: the other players' (not this PC's slot) as state field
@@ -1577,6 +1635,8 @@ class Flow:
             if sources is None:
                 result = {'state': 'failed', 'why': 'This X4 cannot make a report here: open the log folder instead.'}
             else:
+                if isinstance(self.desync_tick, int):   # the census records and the log rows around the desync first
+                    sources = replace(sources, desync_tick=self.desync_tick)
                 game = self.game_now or {}
                 meta = {'release': self.config.release, 'game': game.get('game_id') or '', 'slot': game.get('slot') or 0,
                         'kind': request.about or 'manual', 'note': report.clean_note(request.text),
@@ -1587,6 +1647,8 @@ class Flow:
                                                master_url=self.config.master_url or '', log=self.log,
                                                errors=master_error_types(self.net))
                 result = self.report_result(outcome)
+                if outcome.state == 'sent':
+                    self.send_whole_logs(sources, meta, outcome, request.on)
         except Exception as error:   # noqa: BLE001 - the page must hear of it
             import traceback
             self.log(f'netplay: the report failed: {type(error).__name__}: {error}\n' + traceback.format_exc()[-1500:])
@@ -1595,6 +1657,27 @@ class Flow:
             with self.lock:
                 self.report_busy = False
         self.state.stick(report=result)
+
+    def send_whole_logs(self, sources, meta, outcome, names):
+        """Send report's whole X4 logs (the running X4's, or the last game's), after its zip: queued with its code and
+        sent now in a thread of their own at report.LOG_RATE; what does not go now goes with the queue."""
+        from . import report
+        logs = report.report_logs(sources)
+        if not logs or not outcome.token:
+            return
+        path = report.queue_logs(sources.local, outcome.code, outcome.token, {**meta, 'kind': 'manual'}, logs,
+                                 names=names, master_url=self.config.master_url or '', log=self.log)
+
+        def send():
+            report.low_priority()
+            try:
+                entry = json.loads(path.with_suffix('.json').read_text(encoding='utf-8'))
+                master, _note = self.master()
+                if master is not None:
+                    report.send_entry(path, entry, master, self.log, errors=master_error_types(self.net))
+            except Exception as error:   # noqa: BLE001 - the queue keeps it
+                self.log(f'netplay: the whole log of {outcome.code} waits in the queue ({type(error).__name__}: {error})')
+        threading.Thread(target=send, name='netplay-report-logs', daemon=True).start()
 
     def report_result(self, outcome):
         """The page's state field report for a report.Outcome."""
@@ -1686,6 +1769,14 @@ class Flow:
         meta = {'release': self.config.release, 'game': game.get('game_id') or '', 'slot': game.get('slot') or 0,
                 'kind': kind, 'note': '', 'phase': self.state.phase, 'desync_tick': self.desync_tick,
                 'others_reported': sorted(self.others_reported)}
+        job = self.desync_job
+        if job is not None and job.queued:   # the desync report's parts: not sent twice (the census, the log window)
+            meta['follows'] = list(job.codes)
+            sources = replace(sources, desync_tick=job.tick, census_skip=frozenset(job.census_sent),
+                              window_sent=job.window_sent, log_from=tuple(sorted(job.log_sent.items())),
+                              ips=tuple(map(tuple, job.ips)))
+        elif isinstance(self.desync_tick, int):
+            sources = replace(sources, desync_tick=self.desync_tick)
 
         def make():
             report.low_priority()
@@ -1703,14 +1794,168 @@ class Flow:
     def game_over(self, result, run_dir=None):
         """The backend: a session ended and its folder is complete (summary.json, the X4 logs)."""
         from . import report
+        job = self.desync_job
+        if job is not None:   # no part of the desync report from now on; one being made or sent is waited for
+            job.cancel.set()
+            if not job.idle.wait(self.DESYNC_FINAL_WAIT_S):
+                self.log('netplay: a part of the desync report is still being sent; the game-end report goes on')
         kind = report.game_end_kind(result, run_dir)
         queued = self.auto_report(kind, wait=True)
         self.log(f'netplay: the game ended ({kind}): automatic report ' + ('queued' if queued else 'off'))
-        if queued:   # sent now: this launcher may end in a moment (a queued one goes with the next start)
-            try:
-                self.send_auto_queue()
+        if queued:   # the zip now: this launcher may end in a moment (what is left goes with the next start); the whole
+            try:     # X4 log after it from the sender thread (minutes at report.LOG_RATE)
+                self.send_auto_queue(logs=False)
             except Exception as error:   # noqa: BLE001 - the queue keeps it
                 self.log(f'netplay: automatic reports: {type(error).__name__}: {error}')
+            self.auto_wake.set()
+
+    # the desync report (docs/NETPLAY.md "Problem reports"): every player's launcher sends its own at the game's first
+    # desync while the game runs, in two parts (report.collect_desync), throttled and at the lowest thread priority
+    DESYNC_SETTLE_S = 5.0          # after the desync is seen: the census record of that step, the log rows after it
+    DESYNC_AFTER_WAIT_S = 420      # part 2 waits this long at most for the census captures after the desync
+    DESYNC_POLL_S = 5.0            # ... looking this often
+    DESYNC_RETRY_S = 45.0          # a part the master did not take is tried once more after this, then left to the queue
+    DESYNC_RATE = 128 * 1024       # bytes a second: the upload beside the running game
+    DESYNC_FINAL_WAIT_S = 90.0     # the game's end waits this long at most for a part being made or sent
+
+    def start_desync_report(self, tick, source, row=None):
+        """The desync report's job (DesyncJob, desync_main in a thread), or None: automatic reports are off, this
+        backend makes no reports, no game runs on this PC now (the game-end report has it), or one runs already."""
+        settings = getattr(self, 'report_settings', None)
+        if not settings or not settings['auto'] or self.report_folder() is None:
+            return None
+        if not self.session_started.is_set() or self.session_over.is_set():
+            return None
+        with self.lock:
+            if self.desync_job is not None:
+                return None
+            job = DesyncJob(tick=tick, source=source, game=dict(self.game_now or {}), row=dict(row or {}),
+                            seen_at=time.time())
+            job.idle.set()
+            self.desync_job = job
+        threading.Thread(target=self.desync_main, args=(job,), name='netplay-desync-report', daemon=True).start()
+        return job
+
+    def desync_meta(self, job):
+        game = job.game
+        return {'release': self.config.release, 'game': game.get('game_id') or '', 'slot': game.get('slot') or 0,
+                'note': '', 'phase': 'session', 'source': job.source, 'seen_at': round(job.seen_at, 3),
+                'sync_view': job.row, 'others_reported': sorted(self.others_reported)}
+
+    def desync_sources(self, job):
+        sources = self.report_sources()
+        return replace(sources, desync_tick=job.tick, ips=tuple(map(tuple, job.ips))) if sources is not None else None
+
+    def desync_part(self, job, part, window_at=None, follows=(), logs=False):
+        """One part made into the queue and sent now (throttled); a part the master does not take now is tried once
+        more, then waits in the queue (sent after the game). logs: the whole X4 log written so far goes after the zip
+        (packed now, sent in parts while the game runs; the game-end report goes on from where it stops). ('sent',
+        code) or ('later', why) or None (nothing new)."""
+        from . import report
+        sources = self.desync_sources(job)
+        if sources is None:
+            return None
+        meta = {**self.desync_meta(job), **({'follows': list(follows)} if follows else {})}
+        job.idle.clear()
+        try:
+            whole = report.report_logs(sources) if logs else ()
+            path, entry, info = report.queue_desync(sources, meta, job.tick, part, sorted(job.census_sent), window_at,
+                                                    self.config.master_url or '', log=self.log, logs=whole)
+            job.queued.append(path.name)
+            job.ips = list(entry.get('ips') or job.ips)
+            for item in entry.get('logs') or ():
+                if item.get('file'):   # live/clientK/engine-output.log.xz: the game-end report goes on from its end
+                    job.log_sent[item['name'].split('/')[1]] = int(item['end'])
+            for ticks in info['census'].values():
+                job.census_sent.update(ticks)
+            job.window_sent = job.window_sent or bool(info['window'])
+            for attempt in range(2):
+                master, _note = self.master()
+                if master is None:
+                    return ('later', 'no master server answers')
+                outcome = report.send_entry(path, entry, master, self.log, errors=master_error_types(self.net),
+                                            rate=self.DESYNC_RATE, log_rate=self.DESYNC_RATE,
+                                            may_go=lambda: not job.cancel.is_set())
+                if outcome[0] in ('sent', 'pending'):
+                    return ('sent', outcome[1])
+                if outcome[0] != 'wait' or attempt or job.cancel.wait(self.DESYNC_RETRY_S):
+                    return ('later', outcome[-1])
+            return ('later', '')
+        finally:
+            job.idle.set()
+
+    def desync_main(self, job):
+        """Part 1 a few seconds after the desync (the census records before it and at it, the log around it); part 2
+        once the census captures after it are written (or DESYNC_AFTER_WAIT_S passed). The game's end (job.cancel)
+        stops what is not made yet: the game-end report then has it."""
+        from . import report
+        report.low_priority()
+        try:
+            if job.cancel.wait(self.DESYNC_SETTLE_S) or self.session_over.is_set():
+                job.state = 'final'
+                self.log('netplay: the game ended before the desync report was made: the game-end report has it')
+                return
+            job.state = 'part1'
+            outcome = self.desync_part(job, 1)
+            if outcome is None:
+                job.state = 'off'
+                self.state.stick(trouble={'kind': 'desync', 'tick': job.tick})
+                return
+            if outcome[0] == 'sent':
+                self.desync_sent(job, outcome[1])
+            else:
+                job.state = 'later'
+                self.log(f'netplay: desync report part 1 not sent now ({outcome[1]}): it waits in the queue')
+                self.state.stick(trouble={'kind': 'desync', 'tick': job.tick, 'report': 'later'})
+            census = self.census_after(job)
+            if census is None:
+                return
+            follows = list(job.codes)
+            outcome = self.desync_part(job, 2, window_at=min(census) if census else None, follows=follows, logs=True)
+            if outcome is not None and outcome[0] == 'sent':
+                job.codes.append(outcome[1])
+                self.log(f'netplay: desync report part 2 sent as {outcome[1]} (census of steps {sorted(census)}, the '
+                         'whole X4 log so far)')
+        except Exception as error:   # noqa: BLE001 - a desync report never disturbs the game
+            import traceback
+            self.log(f'netplay: the desync report failed: {type(error).__name__}: {error}\n' + traceback.format_exc()[-1500:])
+            if job.state in ('waiting', 'part1'):
+                self.state.stick(trouble={'kind': 'desync', 'tick': job.tick})
+        finally:
+            job.idle.set()
+
+    def census_after(self, job):
+        """The census ticks after the desync that part 2 takes, once CENSUS_AFTER of them (with those part 1 had) are
+        written or DESYNC_AFTER_WAIT_S passed: [ticks] (maybe none: part 2 still takes the whole X4 log so far), or
+        None (the game ended: the game-end report has the rest)."""
+        from . import report
+        deadline = time.time() + self.DESYNC_AFTER_WAIT_S
+        while True:
+            sources = self.desync_sources(job)
+            found = set()
+            for _prefix, folder, since in (sources.census if sources is not None else ()):
+                found.update(tick for tick, _path, complete in report.census_files(folder, since)
+                             if complete and tick >= job.tick)
+            had = {tick for tick in job.census_sent if tick >= job.tick}
+            new = sorted(found - job.census_sent)[:max(0, report.CENSUS_AFTER - len(had))]
+            if len(had) + len(new) >= report.CENSUS_AFTER or time.time() >= deadline:
+                return new   # none new: part 2 still takes the whole X4 log
+            if job.cancel.wait(self.DESYNC_POLL_S) or self.session_over.is_set():
+                return None
+
+    def desync_sent(self, job, code):
+        """Part 1 went to the master: its code for the page, the chat line and COPYREPORT."""
+        from . import report
+        job.codes.append(code)
+        job.state = 'sent'
+        self.log(f'netplay: desync report part 1 sent as {code} (step {job.tick}, census {sorted(job.census_sent)})')
+        self.state.stick(trouble={'kind': 'desync', 'tick': job.tick, 'report': 'sent', 'code': code},
+                         report_last={'code': code, 'kind': 'desync', 'auto': True})
+        if not self.report_code:
+            self.report_code = code   # COPYREPORT copies it; the others' reports no longer ask for one
+        self.report_settings['last'] = {'code': code, 'kind': 'desync', 'game': job.game.get('game_id') or '',
+                                        'at': time.time()}
+        report.save_settings(self.report_folder(), self.report_settings)
 
     def auto_sender(self):
         report_module = __import__(f'{__package__}.report', fromlist=['report'])
@@ -1723,21 +1968,24 @@ class Flow:
             except Exception as error:   # noqa: BLE001 - the sender lives on
                 self.log(f'netplay: automatic reports: {type(error).__name__}: {error}')
 
-    def send_auto_queue(self):
-        """The queue to the master once nobody plays (also queued reports of an earlier start; a player who turned
-        it off sends nothing, the queue waits and is dropped after a week)."""
+    def send_auto_queue(self, logs=True):
+        """The queue to the master once nobody plays (also queued reports of an earlier start), each report's whole X4
+        log after it (logs=False: only the zips now). A player who turned it off sends nothing automatic: the queue
+        waits and is dropped after a week; the whole log of a report sent by hand still goes."""
         from . import report
         folder = self.report_folder()
         if folder is None or not report.queued(folder) or self.playing() or self.auto_sending:
             return []
-        if not self.report_settings['auto']:
+        auto = self.report_settings['auto']
+        if not auto and not any(entry and entry.get('manual') for _path, entry in report.queued(folder)):
             report.send_queue(folder, None, log=self.log)   # only the drop of old ones
             return []
         self.auto_sending = True
         try:
             master, _note = self.master()
             sent = report.send_queue(folder, master, log=self.log, errors=master_error_types(self.net),
-                                     may_send=lambda: not self.playing() and self.report_settings['auto'])
+                                     may_send=lambda: not self.playing() and (self.report_settings['auto'] or not auto),
+                                     logs=logs, only=lambda entry: auto or bool(entry.get('manual')))
         finally:
             self.auto_sending = False
         if sent:

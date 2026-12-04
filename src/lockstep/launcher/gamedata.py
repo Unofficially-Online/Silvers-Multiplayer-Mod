@@ -22,10 +22,10 @@ STAMP = 'catalogs.json'
 
 def catalogs(game):
     """[(extension directory name, catalog path)] in the order X4 reads them: base, then each stock extension."""
+    from .game import extra_sources   # test only: third-party content extensions after the DLCs (X4LS_EXTRA_EXTENSIONS)
     game = Path(game)
     out = [('base', cat) for cat in sorted(game.glob('[0-9][0-9].cat'))]
-    for ext in STOCK_EXTENSIONS:
-        folder = game / 'extensions' / ext
+    for ext, folder in [(e, game / 'extensions' / e) for e in STOCK_EXTENSIONS] + [(f.name, f) for f in extra_sources(game)]:
         if not folder.is_dir():
             continue
         out += [('base', cat) for cat in sorted(folder.glob('subst_[0-9][0-9].cat'))]

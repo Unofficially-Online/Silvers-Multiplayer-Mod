@@ -131,6 +131,16 @@ static uint64_t hitn_casts,hitn_foreign,hitn_keyed,hitn_unkeyed,hitn_full,hitn_s
     hitn_admit_refused,hitn_resolved,hitn_applied,hitn_frames,hitn_receipt,hitn_last_tick;
 static volatile LONG64 hitn_failures;
 static const char *hitn_stage="off";
+/* Inside the claims' resolution (every client, the same tick, the same claims): the simulation's own work, although the probe's
+ * Lua calls it on the UI thread in a local phase. What the damage does there is X4's for the ship's owner, never this client's
+ * own action: apxtalk live run 20261203-144919 (2 clients, 150 ms, pinned 9.00, half C): player 1 fought two Xenon in the
+ * Asteroid Belt while player 2 flew its autopilot in travel in Argon Prime, 83 km from its target. Each claimed hit on
+ * player 1's ship (ticks 7263..7272) ran X4's travel disruption (the damage 0x51f7f0 -> 0x6d9600: the player's ship -> stop
+ * the activity travel); the UI replay took the stop for this client's own (uirep_local_phase), so client 2 sent it as player
+ * 2's: player 2's travel stopped twice at 2 km/s ("combat tag of player 1 affects player 2", "travel mode keeps canceling").
+ * lockstep_ui_replay.h's local phase is closed while this is set: such calls run stock at once, on every client alike. */
+static volatile LONG hitn_apply_depth;
+static uint64_t hitn_apply_stock;   /* UI replay hooks reached inside (uirep_local_phase) */
 /* Test seams (NULL/0 = the engine): registry lookup, TLS game time, RNG word. */
 static hitn_find_fn hitn_find_override;
 static double hitn_now_override;
@@ -570,7 +580,10 @@ static int hitn_resolve(uint64_t tick,char *out,size_t capacity) {
     hitn_world_context context={.tick=tick,.now=hitn_now()};
     hit_world world={&context,hitn_world_projectile,hitn_world_target,hitn_world_slot_ship,hitn_world_apply};
     hit_outcome outcomes[HIT_STAGED_MAX];uint64_t receipt=0;
-    unsigned n=hit_resolve(&world,tick,pilot_slot_count,pilot_delay,wire_lookahead,hitn_policy,outcomes,HIT_STAGED_MAX,&receipt);
+    InterlockedIncrement(&hitn_apply_depth);
+    unsigned n=0;
+    __try {n=hit_resolve(&world,tick,pilot_slot_count,pilot_delay,wire_lookahead,hitn_policy,outcomes,HIT_STAGED_MAX,&receipt);}
+    __finally {InterlockedDecrement(&hitn_apply_depth);}
     hitn_resolved+=n;hitn_receipt+=receipt;hitn_last_tick=tick;++hitn_frames;
     int length=snprintf(out,capacity,"HITS_1:%llu:%u:%016llx",(unsigned long long)tick,n,(unsigned long long)receipt);
     for(unsigned i=0;length>0 && (size_t)length<capacity && i<n;i++)
@@ -593,7 +606,7 @@ static int hitn_status(char *out,size_t capacity) {
         (unsigned long long)hitn_receipt,(unsigned long long)hit_stage_overflow,hitn_queue_count,(unsigned long long)hitn_queue_expired);
     for(unsigned r=0;n>0 && (size_t)n<capacity && r<HIT_RESULTS;r++)
         n+=snprintf(out+n,capacity-(size_t)n," %s=%llu",hit_result_names[r],(unsigned long long)hit_counts[r]);
-    if(n>0 && (size_t)n<capacity) n+=snprintf(out+n,capacity-(size_t)n," restored=%d stage=%s failures=%lld",hitn_restored,hitn_stage,
-        (long long)hitn_failures);
+    if(n>0 && (size_t)n<capacity) n+=snprintf(out+n,capacity-(size_t)n," restored=%d stage=%s failures=%lld apply_stock=%llu",hitn_restored,hitn_stage,
+        (long long)hitn_failures,(unsigned long long)hitn_apply_stock);
     return n>0 && (size_t)n<capacity?n:0;
 }

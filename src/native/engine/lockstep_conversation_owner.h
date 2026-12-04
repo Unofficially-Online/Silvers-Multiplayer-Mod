@@ -215,7 +215,7 @@ static int cvo_screen_intact(void) {
     return (!cvo_dialog_installed || *(void**)(X4P(CVO_DIALOG_VTABLE)+8u*CVO_DIALOG_SLOT)==(void*)cvo_dialog_start) &&
            (!cvo_menu_installed || *cvo_menu_slot_at==(void*)cvo_menu_open);
 }
-static void cvo_restore(void) {cvo_screen_restore();cvo_restore_at(image);cvo_armed=0;}
+static void cvo_restore(void) {cvc_restore();cvo_screen_restore();cvo_restore_at(image);cvo_armed=0;}
 static int uimis_conv_state(int *state,int *current);
 static int cvo_arm(void) {
     if(cvo_armed) return 1;
@@ -229,12 +229,13 @@ static int cvo_arm(void) {
     cvo_state=uimis_conv_state;cvo_owner=0;cvo_owner_tick=0;cvo_owner_left_idle=0;
     cvo_taken=cvo_busy=cvo_released=cvo_expired=cvo_dispatches=cvo_scoped=cvo_inside=cvo_unscoped=cvo_leave_failed=cvo_refused=0;
     cvo_dialogs_shown=cvo_dialogs_hidden=cvo_menus_shown=cvo_menus_hidden=0;
+    cvc_install();   /* a menu opened on one client cancels nobody else's conversation (lockstep_conversation_cancel.h) */
     cvo_why="-";cvo_armed=1;return 1;
 }
 /* 1 while the four dispatch slots are ours (asked once per tick with the frame). */
 static int cvo_check(void) {
     if(!cvo_armed) return 1;
-    if(cvo_installed && cvo_intact_at(image) && cvo_screen_intact()) return 1;
+    if(cvo_installed && cvo_intact_at(image) && cvo_screen_intact() && cvc_intact()) return 1;
     cvo_why="slot_changed";return 0;
 }
 /* Hot join: "v1|owner:tick:left_idle". */
@@ -252,11 +253,12 @@ static int cvo_join_restore(const char *text,size_t length) {
 static int cvo_status(char *out,size_t cap) {
     int state=-1,current=0;if(cvo_state) cvo_state(&state,&current);
     int n=snprintf(out,cap,"armed=%d why=%s owner=%u since=%llu left_idle=%d manager=%d.%d taken=%lld busy=%lld released=%lld expired=%lld refused=%lld "
-        "dispatches=%lld scoped=%lld inside=%lld unscoped=%lld leave_failed=%lld screen=%d:%s dialogs=%lld/%lld menus=%lld/%lld menu_vtable=%llx",
+        "dispatches=%lld scoped=%lld inside=%lld unscoped=%lld leave_failed=%lld screen=%d:%s dialogs=%lld/%lld menus=%lld/%lld menu_vtable=%llx cancel=%d/%lld/%lld/%lld:%s",
         cvo_armed,cvo_why,cvo_owner,(unsigned long long)cvo_owner_tick,cvo_owner_left_idle,
         state,current,(long long)cvo_taken,(long long)cvo_busy,(long long)cvo_released,(long long)cvo_expired,(long long)cvo_refused,
         (long long)cvo_dispatches,(long long)cvo_scoped,(long long)cvo_inside,(long long)cvo_unscoped,(long long)cvo_leave_failed,
         cvo_dialog_installed,cvo_menu_installed?"menu":"menu_absent",(long long)cvo_dialogs_shown,(long long)cvo_dialogs_hidden,
-        (long long)cvo_menus_shown,(long long)cvo_menus_hidden,(unsigned long long)cvo_menu_vtable_rva);
+        (long long)cvo_menus_shown,(long long)cvo_menus_hidden,(unsigned long long)cvo_menu_vtable_rva,
+        cvc_installed,(long long)cvc_kept,(long long)cvc_refused,(long long)cvc_passed,cvc_why);
     return n>0 && (size_t)n<cap?n:0;
 }

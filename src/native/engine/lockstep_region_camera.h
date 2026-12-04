@@ -196,6 +196,17 @@
  * seated player 2..N's ship was there) is replaced by this one: it made every short effect of that sector, also
  * those far from every player, and covered view point 1's sector only (not players 2 and 3 in a sector without
  * player 1, nor a player on foot).
+ * Effect distance (with the effects group, 3 Dec): the cull's visible distance is the player's "Effect distance"
+ * setting (X4's settings object [0x6cf1910], +0x24, 0.0..1.0): 0xd715e0 loads the settings and 0xd715fe reads it, as
+ * (100 + 4900 * setting) x the effect's own, or a named effect's distance x setting, kept on the effect (+0x80/+0x84);
+ * nothing else of X4 reads that field. A player whose setting differed culled other effects, and an effect that is
+ * created draws placement RNG inside a due event's delivery (lockstep_event_rng.h): the live desync of game
+ * 1c48af2a (0.25.1, 3 Dec) is one player with 0.30 against the host's 0.50 (121 fewer drawing deliveries by tick
+ * 27920, the first census split at 30600). The options menu writes the field at any time (the slider, a graphics
+ * preset, restoring the defaults), so a launcher-side value cannot hold it. Now the site loads the page's fourth slot,
+ * a settings stand-in whose +0x24 is RC_EFFECT_DISTANCE (0.5, X4's value for a profile without the setting): the
+ * simulation creates every client's effects at that one level, the player's own value stays in X4's settings (menu,
+ * config) and no longer reaches the simulation. Status effect_distance=simulation/own.
  * Policy rows (native_gate_viewpoint_policy_rows = ticks, diagnostic): one row
  * per policy decision while the tick is within the limit: tick, site (the
  * rc_sites index, 0x100 + call index for the camera-cluster/active-camera
@@ -560,8 +571,13 @@ enum {RC_REGION,RC_FIELDS,RC_TRAFFIC,RC_EFFECTS,RC_EFFECT_ROWS,RC_HIGHWAY,RC_SCE
       RC_MINING,RC_XS,RC_PROBE,RC_HIGHWAY_ROWS,RC_HIGHWAY_SPEED,RC_SOUND,RC_VIEW_SCENES,RC_FIELD_FILL,RC_TRAFFIC_VIEWS,RC_TRAFFIC_ROWS,RC_TRAFFIC_PASS,RC_GROUPS};
 /* The object a policy site's thunk reads: none, r12 (component), r12 (mass traffic object: its zone), rdi (component). */
 enum {RC_OBJ_NONE,RC_OBJ_R12,RC_OBJ_R12_TRAFFIC,RC_OBJ_RDI};
-enum {RC_SLOT_MANAGER,RC_SLOT_UNIVERSE,RC_SLOT_MANAGER2};
-#define RC_SITES 25u
+enum {RC_SLOT_MANAGER,RC_SLOT_UNIVERSE,RC_SLOT_MANAGER2,RC_SLOT_SETTINGS};
+/* The effects' visible distance (header, Effect distance): X4's detail settings object (+0x24 the player's effect
+ * distance, 0.0..1.0) and the session's stand-in for it on the page, which the page's fourth slot points at. */
+#define RC_SETTINGS 0x6cf1910u
+#define RC_SETTINGS_SHADOW 0x40u
+#define RC_EFFECT_DISTANCE 0.5f   /* X4's own value for a profile without the setting (0x121efb7), every client's */
+#define RC_SITES 26u
 #define RC_CALLS 57u
 #define RC_FILL_AREA_CALL 42u      /* 0xee6d32 in the refresh 0xee6a80: 0x78a690, a node's resource area */
 #define RC_FILL_REFRESH_CALL 43u   /* 0xeeb98a in the render pass 0xeeb650: the refresh 0xee6a80 */
@@ -575,14 +591,14 @@ enum {RC_SLOT_MANAGER,RC_SLOT_UNIVERSE,RC_SLOT_MANAGER2};
 #define RC_XS_DISTANCE_CALL 21u   /* 0x7e541e: GetCachedDistanceSqToCamera 0x3e40a0(ship) */
 #define RC_PROBE_CALL 22u         /* 22 the Crystal pass (group mining), 23..31 highway scene anchor walks, 32/33 booster, 34 Zone::vfunc921 */
 #define RC_PROBE_SITES 13u
-#define RC_JUMPS 6u
+#define RC_JUMPS 8u
 #define RC_SHAPE_UPDATE_CALL 18u   /* 0xbffb7 in Body_UpdateShape 0xbff80: 0xc2c00(holder, owner, force) */
 #define RC_SHAPE_INTERVAL_CALL 19u /* 0xc2dac in 0xc2c00: 0xc2810(holder, owner), the next refresh's interval */
 #define RC_ACTIVATE_CALL 14u    /* 0x82ee9e, 0x831a54, 0x831ab9: 0x8aacb0 (switch a traffic object on); then 0x8ad25d */
 #define RC_COLLECT_CALL 17u     /* 0x8ad25d in 0x8ad220: 0x8afaf0, the zone's objects with cached waypoints */
 #define RC_ZONE_TEST_CALL 12u   /* 0x83f26f in 0x83ef20: 0x3e35d0, component vs camera (view caches) */
 #define RC_LANE_CAMERA_CALL 13u /* 0x8ab419 in 0x8ab1e0: 0x979ef0, the camera in the frame zone (view caches) */
-#define RC_PINS 99u
+#define RC_PINS 113u
 #define RC_THUNK_SITES 10u
 #define RC_CONTEXT_CALL 11u /* index of SetParent's 0x97dff0 call in rc_calls */
 #define RC_EFFECT_ROW_RING 65536u
@@ -614,7 +630,8 @@ static const rc_site_t rc_sites[RC_SITES]={
     {0x6ce5ccu,{0x48,0x8b,0x05},RC_SLOT_UNIVERSE,RC_CONTEXT,RC_OBJ_NONE},
     {0xeec6f0u,{0x48,0x8b,0x05},RC_SLOT_UNIVERSE,RC_FIELD_FILL,RC_OBJ_NONE},
     {0x82f224u,{0x48,0x8b,0x05},RC_SLOT_MANAGER,RC_TRAFFIC_VIEWS,RC_OBJ_NONE},
-    {0x82f23cu,{0x48,0x8b,0x05},RC_SLOT_UNIVERSE,RC_TRAFFIC_VIEWS,RC_OBJ_NONE}};
+    {0x82f23cu,{0x48,0x8b,0x05},RC_SLOT_UNIVERSE,RC_TRAFFIC_VIEWS,RC_OBJ_NONE},
+    {0xd715e0u,{0x48,0x8b,0x05},RC_SLOT_SETTINGS,RC_EFFECTS,RC_OBJ_NONE}};   /* the effect's visible distance: the settings (rax, +0x24 at 0xd715fe) */
 typedef struct {unsigned rva,target;unsigned char group,move[3];} rc_call_t;
 /* e8 call sites (rva of the e8) and their original targets; stub i replaces call i.
  * move: three bytes the stub runs before its jump (the policy's object into a
@@ -657,7 +674,10 @@ static const rc_jump_t rc_jumps[RC_JUMPS]={
     {0xeb0f19u,0xeb0f22u,{0x48,0x8b,0x48,0x08,0x48,0x89,0x4c},RC_HIGHWAY_SPEED}, /* vfunc14: mov rcx,[rax+8]; mov [rsp+0x38],rcx (the wobble's state) */
     {0xeb1092u,0xeb1099u,{0x48,0x8b,0x51,0x08,0x48,0x85,0xd2},RC_HIGHWAY_SPEED}, /* vfunc14: mov rdx,[rcx+8]; test rdx,rdx (the bump's seed) */
     {0x8abf2du,0x8abf34u,{0xff,0x50,0x48,0x84,0xc0,0x75,0x12},RC_TRAFFIC_ROWS}, /* 0x8aba40: call [rax+0x48]; test al,al; jne 0x8abf46 */
-    {0x8abd6fu,0x8abd76u,{0x41,0x0f,0x28,0xd4,0x48,0x8b,0xd6},RC_TRAFFIC_PASS}}; /* 0x8aba40: movaps xmm2,xmm12; mov rdx,rsi (the hook's args) */
+    {0x8abd6fu,0x8abd76u,{0x41,0x0f,0x28,0xd4,0x48,0x8b,0xd6},RC_TRAFFIC_PASS}, /* 0x8aba40: movaps xmm2,xmm12; mov rdx,rsi (the hook's args) */
+    {0xd7fd81u,0xd7fd88u,{0x48,0x8b,0x1d,0xc0,0x09,0xb7,0x02},RC_VIEW_SCENES},   /* FPC walking update 0xd7f8d0: mov rbx,[rip -> g_PhysicsSceneA] */
+    {0xd82c72u,0xd82c79u,{0x48,0x8b,0x1d,0xcf,0xda,0xb6,0x02},RC_VIEW_SCENES}};  /* FPC placement 0xd828f0: the same (lockstep_view_scenes.h) */
+#define RC_FPC_FRAME_JUMP 6u   /* the first of the two FPC frame jumps (view scenes) */
 static const struct {unsigned rva,size;unsigned char group;const char *sha;} rc_pins[RC_PINS]={
     {0xeea8a0u,0x458u,RC_REGION,"a21ec75c7a77b3202a3e8e43885de755ae239eb90cee363e97c9f495ddc47d4a"},
     {0x9fcc10u,0x80u,RC_REGION,"5a7c74eb919c300afe6fb1455c89d109549804af962026b85c257f3629f4d601"},
@@ -684,6 +704,7 @@ static const struct {unsigned rva,size;unsigned char group;const char *sha;} rc_
     {0x9fcb90u,0x80u,RC_POLICY,"e0732e11627447b08a4a04d3685c43021e2e9ea46c2c43ad4e224d43ae85e73f"},
     {0x97a300u,0x3dcu,RC_POLICY,"f494c5a2d068a5be0bdf2897a6def0ad99b378c609919e47a7fdc8452374950d"},
     {0x97a300u,0x3dcu,RC_EFFECTS,"f494c5a2d068a5be0bdf2897a6def0ad99b378c609919e47a7fdc8452374950d"},
+    {0xd715e0u,0x17au,RC_EFFECTS,"b1bb4b38c3be77c113ed61a9521f417d23f9c8b74c1086d151988afaff5efcc9"}, /* visible distance: settings +0x24 only, rax dead after */
     {0xd74a62u,0x6eu,RC_EFFECT_ROWS,"9fe08a4b063b13010791612d3b4fb5fe657f441b070e602a1841edc586a3f496"},
     {0xd73060u,0xb0u,RC_EFFECT_ROWS,"08300420ff6118795721ed295170e9850dfd0075be3c4ecc8e6028f3d2c1927f"},
     {0x5f4a40u,0x64bu,RC_HIGHWAY,"e7f21cbee34e028483e8f2c1b6c252b28c84b81ce35bf561aabf318ad663e03b"},
@@ -739,6 +760,23 @@ static const struct {unsigned rva,size;unsigned char group;const char *sha;} rc_
     {0xbd410u,0x6aau,RC_VIEW_SCENES,"91da8ccfc069e2f2abea63c27479494f0b3a4b3f6401f7817cba8005dbf65e54"},
     {0x9fe480u,0x20u,RC_VIEW_SCENES,"fef2667c24ebedc2aa16a74bf208af697eecb9bd0083774824537f9b9c6898c2"},
     {0x97e4c1u,0x4fu,RC_VIEW_SCENES,"783f08eb44fd13b2fcceeb04f5c74478e59390d30c4cbf98221ac982a423f9df"},
+    /* The FPC's frame and its character (lockstep_view_scenes.h): rsi the FPC at both reads of scene A, the room's
+     * transform to A's anchor after them; the character made once (+0x81) in the scene of the zone's slot 943 into
+     * wrapper+8, kept at +0x270; the wrapper's holder +0 -> the JPH::CharacterVirtual (+8), its PhysicsSystem at +0x18
+     * (scene+0x20), no inner body (settings +0x98 zero, ID +0x180 -1); the update sets its position from the pose. */
+    {0xd7fd72u,0x5au,RC_VIEW_SCENES,"37fdb2de02e4486f607a9e79da7b53c0034103300005b3d4dea36963584ab41b"},
+    {0xd82c6au,0x4fu,RC_VIEW_SCENES,"9d5f1c60dd72bbf23d7969af8cdf685dc535a7afe1f03f913f6abd6650b0ba95"},
+    {0xd7cfa3u,0x12u,RC_VIEW_SCENES,"7f7e2638208af8ff40ba11fcf03cee09bee9559c95188e61abcba1001bed5bd5"},
+    {0xd7d253u,0x47u,RC_VIEW_SCENES,"2b0cb28eadedaca5ae7eab8fe8aa9ebd8a7a7005bf5907a0317d5a4347c92ab0"},
+    {0xd7fba8u,0x11u,RC_VIEW_SCENES,"68cd7f5f25b16003b3de711cca8c8ee9e801beff5080120d6ddee4183b9feba9"},
+    {0xc30a9u,0x29u,RC_VIEW_SCENES,"5c4f995dd9aa83426318f3553e45bd52b0c922c1e2865ffe12d612a56ee34db6"},
+    {0xc3722u,0x69u,RC_VIEW_SCENES,"3f8d25337b26618dd6b5fb40a461f341f77c1f6e49438be4ef9eb8c2250a82a5"},
+    {0xc38d0u,0x3cu,RC_VIEW_SCENES,"a7c69b9e5c9ea85e8fd73108621d3824c68ab79db392de3f31dbe67a86f7bb53"},
+    {0x148a930u,0x2fu,RC_VIEW_SCENES,"d0d92d27c268d9d56afa5cd720bedc1e5dd9baba7d980e7051f5d3c8019fe158"},
+    {0x13fbd06u,0x33u,RC_VIEW_SCENES,"bb2d24ea9d1105f5ca208bc9c79002c65c4113d34063c1cc053384dcbc87fa96"},
+    {0xc39d0u,0xebu,RC_VIEW_SCENES,"edd474b968eb877a07034a04bdfa9c319b201eca89dcd168cf283cd496a85b0f"},
+    {0xc4820u,0x4bu,RC_VIEW_SCENES,"a846c584832540f3e79693c70d1f2503dd03ef83415e74620dd465a764028d35"},
+    {0xd80958u,0x1fu,RC_VIEW_SCENES,"b24a454d3d12b174c7e33d60b07974f78fae5fd6707e8d00183a907777cbd66a"},
     {0x14ddc90u,0x78u,RC_SOUND,"584854a7bdbf956043c7756157888674152bd0ffc0a307c00f29537332e8780e"},
     /* field_fill: the render pass's node walk and insert, what the fill calls instead of it. */
     {0xeeb980u,0x6f0u,RC_FIELD_FILL,"3f550be6f495c5d159f1ffcf11cdac17968c26fa646663b26b4749cb6b2f2ea4"},
@@ -801,8 +839,25 @@ static int rc_fail(const char *why) {rc_stage=why;InterlockedIncrement64(&rc_fai
 static int32_t rc_disp_to(unsigned site,const void *target) {return (int32_t)((intptr_t)target-(intptr_t)(X4P(site)+7));}
 static int32_t rc_rel_to(unsigned call,const void *target) {return (int32_t)((intptr_t)target-(intptr_t)(X4P(call)+5));}
 static int rc_reach(intptr_t d) {return d>=INT32_MIN && d<=INT32_MAX;}
-static unsigned rc_site_target(unsigned i) {return rc_sites[i].slot==RC_SLOT_UNIVERSE?RC_UNIVERSE:RC_CUTSCENE;}
+static unsigned rc_site_target(unsigned i) {return rc_sites[i].slot==RC_SLOT_UNIVERSE?RC_UNIVERSE:rc_sites[i].slot==RC_SLOT_SETTINGS?RC_SETTINGS:RC_CUTSCENE;}
 static unsigned char *rc_slot(unsigned i) {return rc_page+8u*rc_sites[i].slot;}
+/* The page's slots (the stand-in managers, the shadow universe, the settings stand-in) and the settings stand-in's
+ * effect distance (header, Effect distance); rc_page_slots_ok: all of them as written. */
+static void rc_page_slots(void) {
+    void *slots[4]={rc_page+RC_MANAGER,rc_page+RC_SHADOW,rc_page+RC_MANAGER2,rc_page+RC_SETTINGS_SHADOW};
+    const float distance=RC_EFFECT_DISTANCE;memcpy(rc_page,slots,sizeof(slots));memcpy(rc_page+RC_SETTINGS_SHADOW+0x24,&distance,4);
+}
+static int rc_page_slots_ok(void) {
+    void *slots[4];float distance=0;memcpy(slots,rc_page,sizeof(slots));memcpy(&distance,rc_page+RC_SETTINGS_SHADOW+0x24,4);
+    return slots[0]==rc_page+RC_MANAGER && slots[1]==rc_page+RC_SHADOW && slots[2]==rc_page+RC_MANAGER2 &&
+           slots[3]==rc_page+RC_SETTINGS_SHADOW && distance==RC_EFFECT_DISTANCE;
+}
+/* The player's own effect distance (X4's settings +0x24), for the status; -1 when unreadable. */
+static float rc_own_effect_distance(void) {
+    void *settings=NULL;float own=-1.0f;
+    if(!read_local(X4P(RC_SETTINGS),&settings,8) || !settings || !read_local((unsigned char *)settings+0x24,&own,4) || !isfinite(own)) return -1.0f;
+    return own;
+}
 static unsigned char *rc_stub(unsigned i) {return rc_stubs+0x20u*i;}
 /* The thunk of policy site i (sites with an object, in table order); NULL for others. */
 static unsigned char *rc_thunk(unsigned i) {
@@ -1475,7 +1530,9 @@ static unsigned rc_hw_bump_stub_bytes(unsigned char *p,const void *resume) {
     return rc_hw_seed_thunk(p,head,sizeof(head),tail,sizeof(tail),resume);
 }
 #include "lockstep_traffic_rows.h"
+static unsigned vsc_fpc_frame_stub_bytes(unsigned char *p,const void *resume);   /* lockstep_view_scenes.h */
 static unsigned rc_jump_stub_bytes(unsigned i,unsigned char *p,const void *resume) {
+    if(rc_jumps[i].group==RC_VIEW_SCENES) return vsc_fpc_frame_stub_bytes(p,resume);
     if(rc_jumps[i].rva==TQ_EARLY_SITE) return tq_early_stub_bytes(p);
     if(rc_jumps[i].rva==TP_HOOK_SITE) return tp_hook_stub_bytes(p);
     if(rc_jumps[i].rva==0xeb0a2cu) return rc_hw_speed_stub_bytes(p,resume);
@@ -1979,7 +2036,7 @@ static int rc_write_stubs(void) {
 }
 /* The unwind entries of the stubs that call (lockstep_unwind.h): the policy thunks (called by the site: rax..r11 and the
  * flags pushed, 0x88 below), the jump thunks (in their function's frame: sub rsp,0x20 or 0x30 first; the traffic rows'
- * early one moves nothing; the traffic pass hook only jumps). */
+ * early one moves nothing; the traffic pass hook and the view scenes' FPC frame stubs only jump). */
 static int rc_unwind(void) {
     static const unwind_op_t policy_ops[9]={UNWIND_PUSH(1,UW_RAX),UNWIND_PUSH(2,UW_RCX),UNWIND_PUSH(3,UW_RDX),UNWIND_PUSH(5,UW_R8),UNWIND_PUSH(7,UW_R9),
                                        UNWIND_PUSH(9,UW_R10),UNWIND_PUSH(11,UW_R11),UNWIND_ALLOC(12,8),UNWIND_ALLOC(19,0x88)};
@@ -1987,7 +2044,7 @@ static int rc_unwind(void) {
     for(unsigned i=0;i<RC_SITES;i++) if(rc_sites[i].object && !unwind_stub_add("region_camera thunk",rc_thunk(i),RC_THUNK_SIZE,0,policy_ops,9)) return 0;
     for(unsigned i=0;i<RC_JUMPS;i++) {
         const unsigned rva=rc_jumps[i].rva;
-        if(rva==TP_HOOK_SITE) continue;
+        if(rva==TP_HOOK_SITE || rc_jumps[i].group==RC_VIEW_SCENES) continue;   /* only jumps: no call returns into them */
         const int highway=rva==0xeb0a2cu || rva==0xeb0f19u || rva==0xeb1092u;
         if(!unwind_stub_add(rva==TQ_EARLY_SITE?"traffic_rows early":"region_camera jump",rc_jump_stub(i),0x80,rva,rva==TQ_EARLY_SITE?NULL:highway?low30:low20,
                             rva==TQ_EARLY_SITE?0u:1u)) return 0;
@@ -2032,8 +2089,7 @@ static int rc_arm(int group) {
     if(!rc_page || !rc_stubs) {rc_stage="page";return 0;}
     if(!rc_armed_groups) {
         memset(rc_page,0,RC_PAGE_SIZE);
-        void *manager=rc_page+RC_MANAGER,*shadow=rc_page+RC_SHADOW,*manager2=rc_page+RC_MANAGER2;rc_policy=0;
-        memcpy(rc_page,&manager,8);memcpy(rc_page+8,&shadow,8);memcpy(rc_page+16,&manager2,8);
+        rc_policy=0;rc_page_slots();
         if(!rc_write_stubs()) {rc_stage="stubs";return 0;}
         if(!rc_unwind()) {rc_stage="unwind";return 0;}
         rc_next=0;rc_updates=rc_native_frames=rc_viewpoint_id=rc_viewpoint_key=rc_install_tick=rc_install_waits=0;rc_tick=UINT64_MAX;rc_failures=0;rc_restored=0;
@@ -2213,9 +2269,7 @@ static int rc_owned(void) {
     for(unsigned i=0;i<RC_SITES;i++) if(rc_site_done[i] && rc_site_state(i)!=rc_site_ours(i)) return 0;
     for(unsigned i=0;i<RC_CALLS;i++) if(rc_call_done[i] && rc_call_state(i)!=1) return 0;
     for(unsigned i=0;i<RC_JUMPS;i++) if(rc_jump_done[i] && rc_jump_state(i)!=1) return 0;
-    void *slots[3];memcpy(slots,rc_page,24);
-    if(slots[0]!=rc_page+RC_MANAGER || slots[1]!=rc_page+RC_SHADOW || slots[2]!=rc_page+RC_MANAGER2) return 0;
-    if(!rc_stubs_owned() || !vsc_owned()) return 0;
+    if(!rc_page_slots_ok() || !rc_stubs_owned() || !vsc_owned()) return 0;
     void *camera=*rc_manager_camera(),*camera2=*rc_manager2_camera();
     for(unsigned k=2;k<VIEW_MAX;k++) {
         void *ck=*rc_k_manager_camera(k);
@@ -2274,7 +2328,7 @@ static void rc_restore(void) {
     rc_restored=1;rc_installed=0;rc_armed_groups=0;vsc_armed=0;view_before_refresh=NULL;
 }
 static int rc_status(char *out,size_t capacity) {
-    char groups[288]="-",installed[288]="-",site_picks[240]="-",scenes[220]="0",fill[120]="off",rows[120]="off",pass[320];tp_status(pass,sizeof(pass));int a=0,b=0,c=0;uint32_t attempts=0,culls=0;
+    char groups[288]="-",installed[288]="-",site_picks[240]="-",scenes[300]="0",fill[120]="off",rows[120]="off",pass[320];tp_status(pass,sizeof(pass));int a=0,b=0,c=0;uint32_t attempts=0,culls=0;
     if(vsc_armed) vsc_status(scenes,sizeof(scenes));
     if(rc_armed_groups&(1u<<RC_TRAFFIC_ROWS)) snprintf(rows,sizeof(rows),"early:%llu,late:%llu,sim:%llu,outside:%llu",
         (unsigned long long)tq_early_count,(unsigned long long)tq_late_count,(unsigned long long)tq_sim_count,(unsigned long long)tq_outside_count);
@@ -2321,9 +2375,12 @@ static int rc_status(char *out,size_t capacity) {
     if(n>0 && (size_t)n<capacity) {
         char early[24]="-";
         if(rc_early_tick!=UINT64_MAX) snprintf(early,sizeof(early),"%llu",(unsigned long long)rc_early_tick);
-        const int more=snprintf(out+n,capacity-(size_t)n," effect_policy=%llu/%llu/%llu/%llu/%llu sound_early=%s/%llu",(unsigned long long)rc_stub_calls[RC_EFFECT_CAMERA_CALL],
+        const float own_distance=rc_own_effect_distance();
+        const int more=snprintf(out+n,capacity-(size_t)n," effect_policy=%llu/%llu/%llu/%llu/%llu sound_early=%s/%llu effect_distance=%.2f/%.2f",
+            (unsigned long long)rc_stub_calls[RC_EFFECT_CAMERA_CALL],
             (unsigned long long)rc_effect_policy_own,(unsigned long long)rc_effect_policy_standin,(unsigned long long)rc_effect_policy_near,
-            (unsigned long long)rc_effect_policy_first,early,(unsigned long long)rc_early_waits);
+            (unsigned long long)rc_effect_policy_first,early,(unsigned long long)rc_early_waits,
+            (double)(rc_installed_groups&(1u<<RC_EFFECTS)?RC_EFFECT_DISTANCE:own_distance),(double)own_distance);
         n=more>0 && (size_t)(n+more)<capacity?n+more:-1;
     }
     return n>0 && (size_t)n<capacity?n:0;

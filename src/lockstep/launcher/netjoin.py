@@ -373,12 +373,14 @@ class JoinJob(netplay.Job):
         here: (socket, its lines, game, files), or None when the host's game is the master's and was joined by its code."""
         self.invite_token = target.token   # an invite code's; a public game's host sends its own
         first = target.addresses[0]
-        self.show('joining', f'Joining {first[0]}...')
+        # no address on the page's lines (a video or stream shows them; the log keeps it): 0.25.1 showed the host's
+        self.show('joining', 'Joining the host\'s game...')
         timeout = ONE_ADDRESS_TIMEOUT_S if len(target.addresses) == 1 else netlan.CONNECT_TIMEOUT_S
         try:
             sock, address, tcp_port = netlan.connect_first(target.addresses, timeout, self.flow.log)
         except OSError as error:
-            raise netplay.JobFailed(f'Could not reach the host at {first[0]}:{first[1]}.', str(error)[:netplay.LINE_MAX_CHARS]) from None
+            self.flow.log(f'netplay: could not reach {first[0]}:{first[1]}: {error}')
+            raise netplay.JobFailed('Could not reach the host.', str(error)[:netplay.LINE_MAX_CHARS]) from None
         self.on_end(sock.close)
         self.on_end(lambda: self.lan_leaving(sock))
         hello = {'join': 1, 'release': self.config.release, 'kit': self.config.kit.kit_id, 'token': target.token or None,
@@ -389,9 +391,9 @@ class JoinJob(netplay.Job):
         try:
             lines, answer = netlan.ask(sock, hello, ANSWER_WAIT_S)
         except OSError as error:
-            raise netplay.JobFailed(f'The host at {address} did not answer.', str(error)) from None
+            raise netplay.JobFailed('The host did not answer.', str(error)) from None
         if not isinstance(answer, dict):
-            raise netplay.JobFailed(f'The host at {address} did not answer.')
+            raise netplay.JobFailed('The host did not answer.')
         if not answer.get('ok'):
             self.refused(answer, sock, address, tcp_port)
             return None
@@ -479,7 +481,7 @@ class JoinJob(netplay.Job):
             if command is not None and command.kind == 'LEAVE':
                 raise netplay.Cancelled()
             here = len(players) or '?'
-            self.show('waiting', f'Joined {game["address"]} as player {game["slot"]} of {files.players}.',
+            self.show('waiting', f'Joined the host\'s game as player {game["slot"]} of {files.players}.',
                       f'{here} of {files.players} players are here.', waiting_line(players, files.players),
                       host=False, network=game['network'], players=players, slot=game['slot'])
             self.sleep(LOOP_S)
@@ -523,10 +525,11 @@ def waiting_line(players, present):
 
 
 def session_line(start):
+    """The session's connection on the page, never an address (0.25.1 showed the host's public address in direct mode)."""
     if start.mode == 'lan':
-        return f'On the local network: the host\'s relay at {start.relay_host}.'
+        return 'On the local network: through the host\'s relay.'
     if start.mode == 'direct':
-        return f'Direct to the host ({start.relay_host}).'
+        return 'Direct to the host.'
     return 'Through the master server\'s relay.'
 
 

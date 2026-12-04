@@ -175,6 +175,46 @@ def ship_cover_slots(out):
         path = Path(out) / 'md' / f'x4lan_cover_p{k}.xml'
         path.parent.mkdir(parents=True, exist_ok=True)
         path.write_text(cover_slot_md(k), encoding='utf-8')
+    ship_slot_relays(out)
+
+
+# Each player's own relay (lockstep_mission_owners.h mpp_first by name, native_gate_missions_per_player): X4LAN_SlotP<k>
+# for slots 1..8, slot k's own by its name (the probe names it with gate.mpp_first(name, k) before the first tick). A
+# cue it signals instantly runs inside a frame of slot k's: in slot k's scope (slot 1: none), what it says, shows and
+# plays is client k's, and a root instance it makes is slot k's. md/notifications.xml's kill reward goes to the player
+# who earned it this way (native_gate_quiet_notifications.xml: the station's thanks, the bounty and its money notice).
+SLOT_RELAYS = tuple(range(1, 9))
+
+
+def slot_relay_md(k):
+    """md/x4lan_slot_p<k>.xml: Relay hears [player, cue, param, answer table]; inside its frame (slot k's) it signals the
+    cue with the param when that player is slot k's and is player.entity there (a frame of a slot without a player is
+    refused its scope and sees player 1: it does nothing), and sets the table's $done for the caller's fallback."""
+    return f"""<?xml version="1.0" encoding="utf-8"?>
+<!-- Player {k}'s own relay (tools/dev/native_gate_defaults.py slot_relay_md; lockstep_mission_owners.h). Its frames are slot
+     {k}'s by the script's name: a cue it signals runs as player {k}'s, its lines and notices on that player's client. -->
+<mdscript name="X4LAN_SlotP{k}" xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance" xsi:noNamespaceSchemaLocation="md.xsd">
+ <cues>
+  <cue name="Relay" instantiate="true">
+   <conditions><event_cue_signalled/></conditions>
+   <actions>
+    <do_if value="typeof event.param == datatype.list and event.param.count ge 4 and @global.$X4LAN_Players.{{{k}}} == player.entity and event.param.{{1}} == player.entity and @event.param.{{2}}.exists">
+     <debug_text text="'[X4LAN] SLOT_RELAY slot={k} player=%s cue=%s time=%s'.[player.entity, event.param.{{2}}, player.age]"/>
+     <set_value name="event.param.{{4}}.$done" exact="true"/>
+     <signal_cue_instantly cue="event.param.{{2}}" param="event.param.{{3}}"/>
+    </do_if>
+   </actions>
+  </cue>
+ </cues>
+</mdscript>
+"""
+
+
+def ship_slot_relays(out):
+    for k in SLOT_RELAYS:
+        path = Path(out) / 'md' / f'x4lan_slot_p{k}.xml'
+        path.parent.mkdir(parents=True, exist_ok=True)
+        path.write_text(slot_relay_md(k), encoding='utf-8')
 
 
 TABLE = load()

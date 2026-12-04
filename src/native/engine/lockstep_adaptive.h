@@ -22,7 +22,15 @@
  * client was dropped, 194 a schedule change its armed wire pilot records cannot follow (they keep
  * the plan's delay: no quiet ticks, no lag above pilot-1). 102/103/56 as in protocol 4. Default off.
  * Platform-neutral like lockstep_lookahead.h; ADAPT_WITH_PILOT (lockstep_gate.c) adds the pilot
- * delay adoption. */
+ * delay adoption.
+ * Forwarding (extension 2, gate.adaptive_forward(1), relay --adaptive-forward; docs/LOCKSTEP-NSLOT-WIRE.txt FORWARDING):
+ * the client says so with NGFWDON|5|<token>|<slot>|1 beside its tick 0 report; a relay that forwards then plans the lag
+ * from the slowest pair of players through it, not from each one's round trip, and sends every report's proposal on at
+ * once: NGFWD|5|<token>|<to>|<from>|<tick>|<blob>. With a fixed plan (one entry) a client whose next tick's permit has
+ * not come runs that tick on the copies (its own proposal from its own report) when the tick is the apply tick of the
+ * next source and at most m = 8-k ticks past F, the newest tick whose permit (and every earlier one) arrived. The
+ * permits still come and confirm every such tick: one that names other inputs stops the session (114), and so do two
+ * different copies of one proposal (115). Gap ticks, a schedule change and a dropped slot's ticks run on permits only. */
 #define LOCKSTEP_ADAPTIVE 1
 #define ADAPT_ENTRIES 32u
 #define ADAPT_STOP_PLAN 190u
@@ -31,6 +39,9 @@
 #define ADAPT_STOP_DROPPED 193u
 #define ADAPT_STOP_PILOT 194u
 #define ADAPT_PILOT_MAX 30u /* PILOT_DELAY_MAX */
+#define ADAPT_STOP_FORWARD 114u        /* a tick run on forwarded copies: its permit names other inputs */
+#define ADAPT_STOP_FORWARD_TWICE 115u  /* two different forwarded copies of one proposal */
+#define ADAPT_FWD_RING 32u
 typedef struct {uint64_t start;unsigned lag,pilot;} adapt_entry;
 typedef struct {
     uint64_t tick,source;int used,gap;unsigned epoch,mask;adapt_entry entry;
@@ -45,13 +56,87 @@ static uint64_t adapt_source;int adapt_source_set; /* the last taken permit's pr
 static adapt_permit adapt_permits[LOOKAHEAD_RING];
 static char adapt_scratch[GATE_CLIENTS_MAX][GATE_BLOB_HEX_MAX+1];
 static LARGE_INTEGER adapt_empty;        /* when the socket was last found empty */
+/* Forwarding: the copies by proposal tick (have: bit per slot), the ticks run on them (checked against their permits), F. */
+typedef struct {uint64_t source;unsigned have,used;char blobs[GATE_CLIENTS_MAX][GATE_BLOB_HEX_MAX+1];} adapt_fwd;
+typedef struct {uint64_t tick,source;unsigned used,mask;char blobs[GATE_CLIENTS_MAX][GATE_BLOB_HEX_MAX+1];} adapt_run;
+static int adapt_forward;                /* gate.adaptive_forward(1) */
+static adapt_fwd adapt_fwds[ADAPT_FWD_RING];
+static adapt_run adapt_runs[LOOKAHEAD_RING];
+static uint64_t adapt_conf[LOOKAHEAD_RING]; /* tick+1 of a confirmed tick (its permit taken or matched) */
+static uint64_t adapt_final;             /* F */
+static uint64_t adapt_fwd_runs,adapt_fwd_checked,adapt_fwd_received,adapt_fwd_dupes,adapt_fwd_stale,adapt_fwd_hellos;
 static uint64_t adapt_pings,adapt_gaps,adapt_ready,adapt_idle,adapt_resends,adapt_stale,adapt_duplicates,adapt_ahead_max;
 static const char *adapt_why="none";
+/* Journal replay (test only, OFF unless the environment of X4 has X4LAN_REPLAY_INPUTS=1; tools/dev/native_gate_relay.py
+ * --replay-journal): the relay serves every slot's proposals from a recorded session's input journal, so this client's own
+ * slot in a permit is the recorded player's proposal, not what this client sealed. The own-slot comparison (stop 56) is
+ * skipped and the permit's blob applies; replay_own counts the permits whose own blob differed. Read once, at configure. */
+static int adapt_replay;static uint64_t adapt_replay_own;
 static void adapt_reset(void) {
     memset(adapt_entries,0,sizeof(adapt_entries));memset(adapt_permits,0,sizeof(adapt_permits));
     adapt_epoch=adapt_mask=0;adapt_cursor=adapt_source=0;adapt_source_set=0;
     adapt_pings=adapt_gaps=adapt_ready=adapt_idle=adapt_resends=adapt_stale=adapt_duplicates=adapt_ahead_max=0;
     adapt_why="none";QueryPerformanceCounter(&adapt_empty);
+    memset(adapt_fwds,0,sizeof(adapt_fwds));memset(adapt_runs,0,sizeof(adapt_runs));memset(adapt_conf,0,sizeof(adapt_conf));
+    adapt_final=0;adapt_fwd_runs=adapt_fwd_checked=adapt_fwd_received=adapt_fwd_dupes=adapt_fwd_stale=adapt_fwd_hellos=0;
+}
+/* ---- forwarding ---- */
+static void adapt_confirm(uint64_t tick) {
+    if(tick<=adapt_final) return;
+    adapt_conf[tick%LOOKAHEAD_RING]=tick+1;
+    while(adapt_conf[(adapt_final+1)%LOOKAHEAD_RING]==adapt_final+2) ++adapt_final;
+}
+/* m: how far past F a tick may run on copies (the relay takes reports that far past its newest permit). */
+static uint64_t adapt_fwd_window(void) {
+    if(!adapt_forward || adapt_epoch!=1) return 0;
+    const unsigned k=adapt_entries[0].lag-1;
+    return k<GATE_LOOKAHEAD_MAX?GATE_LOOKAHEAD_MAX-k:0;
+}
+/* Whether tick want can run on copies now; out (when given): its inputs in slot order. */
+static int adapt_fwd_ready(uint64_t want,char out[][GATE_BLOB_HEX_MAX+1]) {
+    const uint64_t m=adapt_fwd_window(),c=adapt_cursor;
+    if(!m || c+adapt_entries[0].lag!=want || want>adapt_final+m) return 0;
+    const lookahead_report *r=&lookahead_reports[c%LOOKAHEAD_RING];
+    const adapt_fwd *f=&adapt_fwds[c%ADAPT_FWD_RING];
+    if(!r->used || r->tick!=c) return 0;
+    for(unsigned i=0;i<wire_clients;i++) {
+        const char *b;
+        if(i+1==stats.slot) b=r->blob;
+        else if(adapt_mask>>i&1u) b="";
+        else if(f->used && f->source==c && (f->have>>i&1u)) b=f->blobs[i];
+        else return 0;
+        if(out) memcpy(out[i],b,strlen(b)+1);
+    }
+    return 1;
+}
+/* NGFWD|5|<token>|<own slot>|<from>|<tick>|<blob>: 0 kept or ignored, else the stop reason. */
+static unsigned adapt_fwd_receive(const char *reply,size_t length) {
+    char head[64];uint64_t from=0,source=0;size_t at,n;
+    int h=snprintf(head,sizeof(head),"NGFWD|5|%s|%u|",secret,stats.slot);
+    if(h<=0 || (size_t)h>=sizeof(head) || length<=(size_t)h || memcmp(reply,head,(size_t)h)) return 0;
+    at=(size_t)h;
+    if(!(n=lookahead_decimal(reply+at,length-at,&from))) return 0;
+    at+=n;if(at>=length || reply[at++]!='|' || !(n=lookahead_decimal(reply+at,length-at,&source))) return 0;
+    at+=n;if(at>=length || reply[at++]!='|') return 0;
+    const char *blob=reply+at;const size_t size=length-at;
+    if(!adapt_forward || !from || from>wire_clients || from==stats.slot || !gate_blob_span(blob,size)) return 0;
+    if(source<adapt_cursor || source>=adapt_cursor+ADAPT_FWD_RING) {++adapt_fwd_stale;return 0;}
+    adapt_fwd *f=&adapt_fwds[source%ADAPT_FWD_RING];
+    if(!f->used || f->source!=source) {f->used=1;f->source=source;f->have=0;}
+    const unsigned bit=1u<<(from-1);
+    if(f->have&bit) {
+        if(strlen(f->blobs[from-1])!=size || memcmp(f->blobs[from-1],blob,size)) {adapt_why="forward_twice";return ADAPT_STOP_FORWARD_TWICE;}
+        ++adapt_fwd_dupes;return 0;
+    }
+    memcpy(f->blobs[from-1],blob,size);f->blobs[from-1][size]=0;f->have|=bit;++adapt_fwd_received;
+    return 0;
+}
+/* NGFWDON|5|<token>|<slot>|1 beside the tick 0 report (a forwarding relay plans from the pairs only when every client said so). */
+static void adapt_fwd_hello(void) {
+    char hello[96];
+    if(!adapt_forward) return;
+    int n=snprintf(hello,sizeof(hello),"NGFWDON|5|%s|%u|1",secret,stats.slot);
+    if(n>0 && (size_t)n<sizeof(hello)) {gate_wire_send(hello,(size_t)n);++adapt_fwd_hellos;}
 }
 /* ---- the schedule (tools/dev/native_gate_adaptive.py Schedule) ---- */
 static unsigned adapt_lag(uint64_t c) {
@@ -144,19 +229,26 @@ static unsigned adapt_permit_receive(const char *reply,size_t length,uint64_t co
     at+=n;if(at>=length || reply[at++]!='|' || !(n=adapt_hex2(reply+at,length-at,&mask))) return 0;
     at+=n;
     if(at>=length || reply[at]!='|' || lag>GATE_LOOKAHEAD_MAX+1 || pilot>ADAPT_PILOT_MAX || epoch>ADAPT_ENTRIES) return 0;
-    if(tick<=completed) {++adapt_stale;return 0;}
-    if(tick-completed>1+adapt_kmax) {adapt_why="ahead";return LOOKAHEAD_STOP_AHEAD;}
+    const adapt_run *ran=&adapt_runs[tick%LOOKAHEAD_RING];
+    const int late=tick<=completed && adapt_forward && ran->used && ran->tick==tick;   /* a tick run on copies: checked below */
+    if(tick<=completed && !late) {++adapt_stale;return 0;}
+    if(!late && tick-completed>1+adapt_kmax) {adapt_why="ahead";return LOOKAHEAD_STOP_AHEAD;}
     const char *own="";
     if(!gap) {
         const lookahead_report *r=&lookahead_reports[source%LOOKAHEAD_RING];
         if(source>=tick || source>completed || tick-source>adapt_kmax+1 || !r->used || r->tick!=source) {adapt_why="source_window";return LOOKAHEAD_STOP_AHEAD;}
         own=r->blob;
+        if(adapt_replay) own=gate_proposal_any;
     }
     char prefix[160];
     if(at>=sizeof(prefix)) return 0;
     memcpy(prefix,reply,at);prefix[at]=0;
     int ok=gate_permit_blobs(reply,length,prefix,stats.slot,wire_clients,own,adapt_scratch);
     if(ok<0) {adapt_why="own_proposal";return 56;}
+    if(ok>0 && adapt_replay && !gap) {
+        const lookahead_report *r=&lookahead_reports[source%LOOKAHEAD_RING];
+        if(strcmp(adapt_scratch[stats.slot-1],r->blob)) ++adapt_replay_own;
+    }
     if(!ok) return 0;
     if(mask>>wire_clients) return 0;
     if(mask>>(stats.slot-1)&1u) {adapt_why="dropped";return ADAPT_STOP_DROPPED;}
@@ -168,6 +260,13 @@ static unsigned adapt_permit_receive(const char *reply,size_t length,uint64_t co
     else {
         const adapt_entry *held=&adapt_entries[epoch-1];
         if(held->start!=e.start || held->lag!=e.lag || held->pilot!=e.pilot) {adapt_why="entry_copy";return ADAPT_STOP_PLAN;}
+    }
+    if(late) {   /* the permit of a tick run on forwarded copies: the same source and inputs, or the session stops */
+        int same=!gap && ran->source==source && ran->mask==mask;
+        for(unsigned i=0;same && i<wire_clients;i++) same=!strcmp(ran->blobs[i],adapt_scratch[i]);
+        if(!same) {adapt_why="forward_differs";return ADAPT_STOP_FORWARD;}
+        adapt_runs[tick%LOOKAHEAD_RING].used=0;++adapt_fwd_checked;adapt_confirm(tick);
+        return 0;
     }
     adapt_permit *p=&adapt_permits[tick%LOOKAHEAD_RING];
     if(p->used && p->tick==tick) {
@@ -185,6 +284,17 @@ static unsigned adapt_permit_receive(const char *reply,size_t length,uint64_t co
 /* The held permit for tick, checked against the schedule: 1 taken (s.inputs), 0 not held, else stop reason+1. */
 static unsigned adapt_take(uint64_t tick) {
     adapt_permit *p=&adapt_permits[tick%LOOKAHEAD_RING];
+    if((!p->used || p->tick!=tick) && adapt_fwd_ready(tick,NULL)) {   /* no permit yet: the forwarded copies */
+        adapt_run *r=&adapt_runs[tick%LOOKAHEAD_RING];
+        adapt_fwd_ready(tick,r->blobs);
+        r->tick=tick;r->source=adapt_cursor;r->mask=adapt_mask;r->used=1;
+        for(unsigned i=0;i<wire_clients;i++) memcpy(blob_inputs[i],r->blobs[i],strlen(r->blobs[i])+1);
+        adapt_fwds[adapt_cursor%ADAPT_FWD_RING].used=0;
+        adapt_source=adapt_cursor;adapt_source_set=1;
+        wire_lookahead=adapt_lag(adapt_cursor)-1;
+        adapt_cursor=adapt_next_source(adapt_cursor);
+        ++adapt_fwd_runs;return 1;
+    }
     if(!p->used || p->tick!=tick) return 0;
     if(!adapt_epoch) {adapt_why="no_plan";return ADAPT_STOP_PLAN+1;}
     uint64_t apply=adapt_cursor+adapt_lag(adapt_cursor);
@@ -201,7 +311,7 @@ static unsigned adapt_take(uint64_t tick) {
         wire_lookahead=adapt_lag(adapt_cursor)-1; /* hit claims reconstruct the source as T-1-k */
         adapt_cursor=adapt_next_source(adapt_cursor);
     }
-    p->used=0;return 1;
+    p->used=0;adapt_confirm(tick);return 1;
 }
 /* ---- datagrams ---- */
 static int adapt_matches(const char *reply,size_t length,const char *kind,uint64_t *value) {
@@ -218,6 +328,7 @@ static unsigned adapt_datagram(char *reply,int count,uint64_t held_us) {
     if((size_t)count!=strlen(reply)) return 0;
     if(sync_view_receive(reply,(size_t)count)) return 0;   /* the relay's sync view: presentation only */
     if(adapt_matches(reply,(size_t)count,"NGSTOP",&value)) return value<=stats.completed?1u:0u;
+    if(!strncmp(reply,"NGFWD|5|",8)) return adapt_fwd_receive(reply,(size_t)count);
     if(adapt_matches(reply,(size_t)count,"NGDROP",&value)) {adapt_why="dropped";return ADAPT_STOP_DROPPED;}
     if(adapt_matches(reply,(size_t)count,"NGPING",&value)) {
         char pong[128];
@@ -245,7 +356,7 @@ static unsigned adapt_drain(char *reply,size_t capacity) {
 static void adapt_resend(uint64_t completed,ULONGLONG now) {
     for(uint64_t t=completed>adapt_kmax?completed-adapt_kmax:0;t<=completed;t++) {
         lookahead_report *r=&lookahead_reports[t%LOOKAHEAD_RING];
-        if(r->used && r->tick==t && now-r->sent>=LOOKAHEAD_RESEND_MS) {lookahead_send(r,now);++adapt_resends;}
+        if(r->used && r->tick==t && now-r->sent>=LOOKAHEAD_RESEND_MS) {lookahead_send(r,now);++adapt_resends;if(!t) adapt_fwd_hello();}
     }
 }
 /* 0: the permit for completed+1 is taken; otherwise the stop reason. */
@@ -278,7 +389,7 @@ static unsigned adapt_wait(char *reply,size_t capacity) {
 }
 /* Whether the permit for tick is held (the render-only frames' plan, lockstep_render_frames.h). */
 static int adapt_held(uint64_t tick) {
-    const adapt_permit *p=&adapt_permits[tick%LOOKAHEAD_RING];return p->used && p->tick==tick;
+    const adapt_permit *p=&adapt_permits[tick%LOOKAHEAD_RING];return (p->used && p->tick==tick) || adapt_fwd_ready(tick,NULL);
 }
 /* A proposal at a quiet tick stops the session before it is sealed (192); 0 otherwise. */
 static unsigned adapt_quiet_check(void) {
@@ -291,7 +402,14 @@ static unsigned adapt_frame(const char *packet,size_t length,char *reply,size_t 
     if(quiet) return quiet;
     if(!lookahead_seal(stats.completed,packet,length,blob_proposal)) return 56;
     lookahead_send_new(stats.completed,GetTickCount64());
+    if(!stats.completed) adapt_fwd_hello();
     return adapt_wait(reply,capacity);
+}
+/* gate.adaptive_forward(on) after gate.lookahead_adaptive, before start/boot; once started only the same value. */
+static int adapt_forward_configure(int on) {
+    if(used) return wire_adaptive && adapt_forward==(on!=0);
+    if(!wire_adaptive) return 0;
+    adapt_forward=on!=0;return 1;
 }
 /* Protocol 5 (0 keeps protocols 2-4): after x4gate_wire(3,N), before start/boot; once started only the same maximum. */
 static int adapt_configure(unsigned kmax) {
@@ -299,14 +417,21 @@ static int adapt_configure(unsigned kmax) {
     if(used) return valid && wire_adaptive && kmax==adapt_kmax;
     if(!valid) return 0;
     /* Until the plan, the window maximum bounds every check that reads the window (pilot_delay_covers). */
-    wire_adaptive=1;adapt_kmax=kmax;wire_lookahead=kmax;return 1;
+    wire_adaptive=1;adapt_kmax=kmax;wire_lookahead=kmax;
+    char replay[8]={0};
+    adapt_replay=GetEnvironmentVariableA("X4LAN_REPLAY_INPUTS",replay,sizeof(replay))==1 && replay[0]=='1';
+    return 1;
 }
 static int adapt_status(char *out,size_t capacity) {
     const adapt_entry *e=adapt_epoch?&adapt_entries[adapt_epoch-1]:NULL;
     int n=snprintf(out,capacity,"adaptive kmax=%u epoch=%u k=%d lag=%u pilot=%u start=%llu cursor=%llu mask=%02x gaps=%llu pings=%llu ready=%llu "
-        "ahead_max=%llu idle=%llu resends=%llu stale=%llu duplicates=%llu why=%s",adapt_kmax,adapt_epoch,e?(int)e->lag-1:-1,e?e->lag:0u,
+        "ahead_max=%llu idle=%llu resends=%llu stale=%llu duplicates=%llu forward=%d final=%llu fwd_runs=%llu fwd_checked=%llu "
+        "fwd_received=%llu fwd_dupes=%llu fwd_stale=%llu why=%s replay=%d/%llu",adapt_kmax,adapt_epoch,e?(int)e->lag-1:-1,e?e->lag:0u,
         e?e->pilot:0u,(unsigned long long)(e?e->start:0),(unsigned long long)adapt_cursor,adapt_mask,(unsigned long long)adapt_gaps,
         (unsigned long long)adapt_pings,(unsigned long long)adapt_ready,(unsigned long long)adapt_ahead_max,(unsigned long long)adapt_idle,
-        (unsigned long long)adapt_resends,(unsigned long long)adapt_stale,(unsigned long long)adapt_duplicates,adapt_why);
+        (unsigned long long)adapt_resends,(unsigned long long)adapt_stale,(unsigned long long)adapt_duplicates,adapt_forward?(int)adapt_fwd_window():-1,
+        (unsigned long long)adapt_final,(unsigned long long)adapt_fwd_runs,(unsigned long long)adapt_fwd_checked,(unsigned long long)adapt_fwd_received,
+        (unsigned long long)adapt_fwd_dupes,(unsigned long long)adapt_fwd_stale,adapt_why,
+        adapt_replay,(unsigned long long)adapt_replay_own);
     return n>0 && (size_t)n<capacity?n:0;
 }

@@ -130,7 +130,7 @@ static void shape_execute(shape_fn original,shape_sample *s,unsigned actor,unsig
          * recycles an address. This key is only local lifetime bookkeeping;
          * native IDs never enter the random stream or portable state hash. */
         if(shape_initial && !shape_holder_seen(actor,holder,holder_id)) {
-            *(double*)(holder+0x28)=time-gate_tick_dt();
+            *(double*)(holder+0x28)=time-gate_step_dt();
             s->initialized=1;++shape_inits;
             ++s->init_total;s->last_init=stats.issued;
         }
@@ -142,7 +142,7 @@ static void shape_execute(shape_fn original,shape_sample *s,unsigned actor,unsig
          * bounds. Optional fixture cadence removes those scheduling inputs;
          * native child transforms/shape updates still run normally once. */
         if(shape_dock_full && actor_is_dock(actor)) {
-            *(double*)(holder+0x28)=time-gate_tick_dt();s->forced=1;++shape_forced_refreshes;
+            *(double*)(holder+0x28)=time-gate_step_dt();s->forced=1;++shape_forced_refreshes;
         }
     }
     const int restore_rng=shape_seeded && rng;

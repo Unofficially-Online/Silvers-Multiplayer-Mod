@@ -16,7 +16,7 @@ static void nav_execute(nav_fn original,nav_sample *s,unsigned actor,uint64_t *r
     uint64_t saved=rng?*rng:0;memcpy(&s->deadline_before,(unsigned char*)self+0xd0,8);
     s->initialized=0;
     if(nav_initial_refresh && !nav_initialized[actor-1]) {
-        *(double*)((unsigned char*)self+0xd0)=time-gate_tick_dt();
+        *(double*)((unsigned char*)self+0xd0)=time-gate_step_dt();
         nav_initialized[actor-1]=1;++nav_inits;s->initialized=1;
     }
     const int restore_rng=nav_seeded && rng;

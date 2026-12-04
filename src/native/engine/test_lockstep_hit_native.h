@@ -40,9 +40,11 @@ static uintptr_t test_hitn_cast(void *system,unsigned char *result,const float *
     }
     return 0;
 }
+static unsigned test_hitn_apply_seen,test_hitn_local_seen;
 static void test_hitn_onhit(void *bullet,void *target,const float *info,const float *normal,double time) {
     ++test_hitn_onhits;test_hitn_hit_bullet=bullet;test_hitn_hit_target=target;memcpy(test_hitn_info,info,64);memcpy(test_hitn_normal,normal,16);
     test_hitn_onhit_time=time;test_hitn_word_seen=test_hitn_word;
+    test_hitn_apply_seen=(unsigned)hitn_apply_depth;test_hitn_local_seen=(unsigned)uirep_local_phase();
     if(test_hitn_throw) RaiseException(0xe0525233,0,0,NULL);
 }
 static void test_hitn_cancel(void *bullet,unsigned code) {assert(bullet==test_hitn_hit_bullet);++test_hitn_cancels;test_hitn_cancel_code=code;}
@@ -236,7 +238,13 @@ static void test_hit_native(void) {
     assert(hitn_admit(1,payload,(unsigned)length,11) && hitn_admitted==2 && !hitn_admit(3,payload,(unsigned)length,11) && hitn_admit_refused==1);
     unsigned char broken[8]={3,1,2,3};assert(!hitn_admit(1,broken,sizeof(broken),11) && hitn_admit_refused==2);
     char receipt[4096];test_hitn_word=0x1234;unsigned onhits=test_hitn_onhits;
+    /* Resolved in a local phase of the UI thread (the probe's Lua): the claims' damage is the simulation's, the UI replay's
+     * local phase closed while it runs (apxtalk 20261203-144919: player 1's hits stopped player 2's travel on client 2). */
+    const DWORD ui_saved=ui_thread;ui_thread=GetCurrentThreadId();InterlockedExchange(&render_rng_in_slot,1);
+    const uint64_t stock_before=hitn_apply_stock;assert(uirep_local_phase() && hitn_apply_stock==stock_before);
     assert(hitn_resolve(11,receipt,sizeof(receipt)) && !strncmp(receipt,"HITS_1:11:1:",12) && strstr(receipt,"/applied"));
+    assert(test_hitn_apply_seen==1 && !test_hitn_local_seen && !hitn_apply_depth && hitn_apply_stock==stock_before+1 && uirep_local_phase());
+    InterlockedExchange(&render_rng_in_slot,0);ui_thread=ui_saved;
     assert(test_hitn_onhits==onhits+1 && test_hitn_hit_bullet==b1.object && test_hitn_hit_target==own.object && test_hitn_word==0x1234 &&
            test_hitn_word_seen==lockstep_seed(HIT_DOMAIN,11,decoded[0].projectile,0x5001,1,0x494e4a));
     assert(test_hitn_info[0]==0 && test_hitn_info[2]==-5.0f && test_hitn_info[4]==1.0f && test_hitn_info[9]==1.0f && test_hitn_info[14]==1.0f);
@@ -301,10 +309,11 @@ static void test_hit_native(void) {
     stats.issued=31;assert(hitn_admit(1,payload,(unsigned)length,31));
     test_hitn_throw=1;test_hitn_word=0x77;int caught=0;
     __try {hitn_resolve(31,receipt,sizeof(receipt));} __except(EXCEPTION_EXECUTE_HANDLER) {caught=1;}
-    test_hitn_throw=0;assert(caught && test_hitn_word==0x77 && hitn_failures==1 && !hitn_check());
+    test_hitn_throw=0;assert(caught && test_hitn_word==0x77 && hitn_failures==1 && !hitn_check() && !hitn_apply_depth);
     hitn_failures=0;assert(hitn_check());
     /* A changed call block or handler stops the gate; restore puts the bytes back. */
     char status[2048];assert(hitn_status(status,sizeof(status)) && strstr(status,"armed=1 installed=1") && strstr(status," applied=2") &&
+                             strstr(status," apply_stock=") &&
                              strstr(status,"policy=shooter"));
     X4P(HITN_BLOCK+12)[0]^=1;assert(!hitn_check() && !strcmp(hitn_stage,"site_changed"));X4P(HITN_BLOCK+12)[0]^=1;hitn_failures=0;
     hitn_restore();assert(!hitn_installed && hitn_restored && !memcmp(X4P(HITN_BLOCK),hitn_block_original,16) && !hitn_live);

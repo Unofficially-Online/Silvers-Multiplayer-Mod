@@ -55,3 +55,20 @@ class ReleaseBeside(unittest.TestCase):
 
 if __name__ == '__main__':
     unittest.main()
+
+
+class OtherClients(unittest.TestCase):
+    def test_any_launcher_profile_is_a_launcher_client(self):
+        # 3 Dec: X4 on profiles 45863/45864 (a slot added after this checkout's list) stopped every older checkout's
+        # play with "X4 is running; close it first". Any launcher profile id (45800..45899) counts; a plain X4 (no
+        # -personalfolderid) or one in another folder id never does.
+        listing = '\n'.join([
+            r'101|"C:\x4ls-lanes-pc2-a\c1\X4.exe" -personalfolderid 45850 -skipintro',
+            r'102|"C:\x4ls-lanes-pc2-g\c1\X4.exe" -personalfolderid 45863 -skipintro',
+            r'103|"C:\x4ls-lanes-x\c1\X4.exe" -personalfolderid 45899',
+            r'104|"C:\Steam\steamapps\common\X4 Foundations\X4.exe"',
+            r'105|"C:\other\X4.exe" -personalfolderid 12345',
+            ''])
+        done = mock.Mock(stdout=listing)
+        with mock.patch.object(session.subprocess, 'run', return_value=done):
+            self.assertEqual(session.other_clients(), [(101, True), (102, True), (103, True), (104, False), (105, False)])

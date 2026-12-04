@@ -470,6 +470,39 @@ class Page(unittest.TestCase):
         self.assertEqual(len(self.requests(g)), before)
         self.assertFalse(any('ERROR' in t for t in self.logs(g)), self.logs(g))
 
+    def test_continue_a_game_rows_choose_the_save(self):
+        """The rows of a menu without X4's frame: per saved game its Continue row (name, newest save's time, the chosen
+        save) and a Save dropdown row with every save; Continue sends the chosen one."""
+        import json
+        import sys
+        sys.path.insert(0, str(ROOT / 'src'))
+        from lockstep.launcher import lobby as launcher_lobby
+        states = json.loads((ROOT / 'tools/dev/page_preview_states.json').read_text(encoding='utf-8'))
+        row = next(r for r in states if r['name'] == 'idle-saved-games')
+        fields = {k: v for k, v in row.items() if k not in ('name', 'phase', 'lines')}
+        lua, g = self.start()
+        self.state(lua, '(function() ' + launcher_lobby.state_text(1, 'idle', row['lines'], **fields) + ' end)()')
+        self.open(g)
+        first = self.row(g, 'x4lan_lobby_continue1')
+        self.assertEqual(first.name, 'X4 game (Today 12:08): Saved: The_Void, terran1 · Shared company · Player 1, Player 2 · '
+                                     'played 0:18 · saved 2026-12-03 12:08 (The_Void)')   # no table of starts here: the id
+        picker = self.row(g, 'x4lan_lobby_continue_save3')
+        choices, current = picker.value()
+        options = [choices[i] for i in range(1, len(choices) + 1)]
+        self.assertEqual(current, '0b64f7efb5c9bfa2')
+        self.assertEqual(options[1].text, 'Autosave · 2 players · played 0:10 · 1 Dec 19:22')
+        self.assertIsNone(options[1].text2)
+        picker.callback('x4lan_lobby_continue_save3', '6ad259f6f154f860')
+        self.assertTrue(g.X4LAN_LOBBY.redraw_next)
+        self.open(g)
+        self.assertEqual(self.row(g, 'x4lan_lobby_continue_save3').value()[1], '6ad259f6f154f860')
+        self.assertIn('played 0:10 · saved 2026-12-01 19:22 (Autosave)', self.row(g, 'x4lan_lobby_continue3').name)
+        self.row(g, 'x4lan_lobby_continue3').callback()
+        self.assertEqual(self.requests(g)[-1], 'CONTINUE|0|6ad259f6f154f860|X4 game')
+        self.row(g, 'x4lan_lobby_continue1').callback()
+        self.assertEqual(self.requests(g)[-1], 'CONTINUE|0|dc0ef418260250da|X4 game')
+        self.assertFalse(any('ERROR' in t for t in self.logs(g)), self.logs(g))
+
     def test_drop_in_joins_are_off_in_this_version(self):
         """0.24.1: a drop-in session made by the release diverged for the joiner from T+1 (k=6 and k=1). The Host form's
         drop-in choice stays at 0, greyed out with its note; HOST and CONTINUE never carry drop-in slots; one switch

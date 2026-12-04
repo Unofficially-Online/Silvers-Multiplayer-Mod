@@ -100,6 +100,10 @@ from pathlib import Path
 ROOT = Path(__file__).resolve().parents[2]
 DEV = ROOT / 'tools/dev'
 WORK = ROOT / '.local/release-check'
+# The sessions this check makes and reuses: one folder per galaxy (X4LS_UNIVERSE, x4ls --universe: a test universe's
+# sessions are its own; a save of one galaxy never loads in another, src/lockstep/launcher/universe.py).
+SESSIONS = WORK / ('sessions' + (('-' + os.environ['X4LS_UNIVERSE'].strip().lower())
+                                 if os.environ.get('X4LS_UNIVERSE', '').strip().lower() not in ('', 'full') else ''))
 # Every wait of this tool has a time limit (CI, 30 Nov: a wait for a lock whose owner it could not see hung the Linux job
 # for 33 minutes); a wait that runs out stops the run with its reason instead of hanging.
 LOCK_WAIT_LIMIT = 12 * 3600        # the PC's slots (C:/x4ls-locks) and another run of the same tree: the queue can be long
@@ -398,8 +402,9 @@ def perf_logs(args):
 # three-client run takes x4-a, x4-b and x4-c (index 4: 45855..45857). While USER-PLAYING.txt exists the user plays: x4-c and
 # x4-d are closed (their profiles sit beside the user's), one --solo X4 at a time, no run of several clients.
 LOCKS = Path(os.environ.get('X4LS_LOCKS', 'C:/x4ls-locks'))
-# profile.ALL_PROFILES = 45850,45851,45853,45854,45855,45856,45857,45858; client K uses index FIRST+K-1 (mod 8).
-PROFILE_IDS = (45850, 45851, 45853, 45854, 45855, 45856, 45857, 45858)
+# profile.ALL_PROFILES (the same ids, the same order); client K uses index FIRST+K-1 (mod its length).
+PROFILE_IDS = (45850, 45851, 45853, 45854, 45855, 45856, 45857, 45858, 45859, 45860, 45861, 45862,
+               45863, 45864, 45865, 45866, 45867, 45868, 45869, 45870)
 LOCK_INDEX = {'x4-a': 4, 'x4-b': 6, 'x4-c': 0, 'x4-d': 2}
 PAIRS = ((('x4-a', 'x4-b'), 4), (('x4-c', 'x4-d'), 0))
 THREE = (('x4-a', 'x4-b', 'x4-c'), 4)
@@ -408,17 +413,17 @@ CLIENTS_FIRST = 4          # two or three clients on 45855.. (x4-a + x4-b [+ x4-
 
 def solo_first_profile(lock, slot):
     """X4LS_FIRST_PROFILE for `x4ls play --solo slot` so that client `slot` takes that lock's first profile."""
-    return (LOCK_INDEX[lock] - (slot - 1)) % 8
+    return (LOCK_INDEX[lock] - (slot - 1)) % len(PROFILE_IDS)
 
 
 def profile_of(first, slot):
     """The profile id client `slot` takes with X4LS_FIRST_PROFILE=first."""
-    return PROFILE_IDS[(first + slot - 1) % 8]
+    return PROFILE_IDS[(first + slot - 1) % len(PROFILE_IDS)]
 
 
 def lock_profiles(locks):
     """The profiles the held locks own (each lock its index and the next)."""
-    return {PROFILE_IDS[(LOCK_INDEX[l] + i) % 8] for l in locks for i in (0, 1)}
+    return {PROFILE_IDS[(LOCK_INDEX[l] + i) % len(PROFILE_IDS)] for l in locks for i in (0, 1)}
 
 
 USER_PRIORITY = 'PRIORITY (user)'              # PROFILES.txt: the user's priority (the coordinator's notes)
@@ -2039,7 +2044,7 @@ class Runner:
             allowed = None
             if lock:
                 index = self.locks.index
-                first = (index - (solo - 1)) % 8 if solo else index
+                first = (index - (solo - 1)) % len(PROFILE_IDS) if solo else index
                 allowed = lock_profiles(self.locks.held)
             else:
                 first = self.args.first_profile
@@ -2160,7 +2165,7 @@ def cmd_perf(args):
     sessions = {}
     for tag, dll, repo, extra in variants:
         sha = file_sha(dll)[:8]
-        sessions[tag] = continue_session(repo, dll, args.save, WORK / 'sessions' / ('perf-%s-%s-%s-%dm%s' % (tag, sha, Path(args.save).stem.split('.')[0],
+        sessions[tag] = continue_session(repo, dll, args.save, SESSIONS / ('perf-%s-%s-%s-%dm%s' % (tag, sha, Path(args.save).stem.split('.')[0],
                                          args.minutes, ('-s%d' % args.solo if args.solo else '') + args.tag)), args.minutes, sets + list(extra),
                                          session=args.session, recipe=args.recipe)
     profiles = {}
@@ -2319,7 +2324,7 @@ def cmd_missions(args):
     aim = has_op(repo, 'aim_look')
     plan = lua(plans_for(players, lambda k: own + (range_plan(k, players) if aim and not args.solo else []), slots))
     sets = ['native_gate_ui_replay_script=' + plan, 'native_gate_own_throttle_rows=1'] + list(args.set)
-    overlay, snapshot = continue_session(repo, dll, args.save, WORK / 'sessions' / ('missions-%s-%s-%dm%s' % (
+    overlay, snapshot = continue_session(repo, dll, args.save, SESSIONS / ('missions-%s-%s-%dm%s' % (
         file_sha(dll)[:8], Path(args.save).stem.split('.')[0], args.minutes, ('-s%d' % args.solo if args.solo else '') + args.tag)),
         args.minutes, sets, session=args.session, recipe=args.recipe)
     run = runner.play(repo, overlay, snapshot, 'missions-%s' % time.strftime('%Y%m%d-%H%M%S'), clients=None if args.solo else players,
@@ -2354,7 +2359,7 @@ def cmd_satellite(args):
     if getattr(args, 'hosted', None):   # a session made elsewhere: a hosted game's (the Host form's Start, x4ls host)
         session = hosted_session(args.hosted, args.players)
     else:
-        session = WORK / 'sessions' / ('cadet-%dp-%s' % (args.players, (commit or 'here')[:8]))
+        session = SESSIONS / ('cadet-%dp-%s' % (args.players, (commit or 'here')[:8]))
     if not (session / 'session.json').exists():
         runner.held('one', lambda lock: fresh_session(repo, dll, args.players, session, args.minutes, display=args.display,
                                                        lanes=args.lanes))
@@ -2375,7 +2380,7 @@ def cmd_satellite(args):
     else:
         plan = lua(plans_for(args.players, satellite_plan(end, 10 if args.census_every and has_op(repo, 'rc_ship') else None), slots))
     sets = ['native_gate_ui_replay_script=' + plan] + census_sets(args.census_every) + list(args.set)
-    overlay = session_overlay(repo, session, dll, WORK / 'sessions' / ('%s-%s-%s-%dm%s' % (session.name, args.plan, file_sha(dll)[:8], args.minutes,
+    overlay = session_overlay(repo, session, dll, SESSIONS / ('%s-%s-%s-%dm%s' % (session.name, args.plan, file_sha(dll)[:8], args.minutes,
                               ('-s%d' % args.solo if args.solo else '') + args.tag)), args.players, args.minutes, sets)
     slots = [args.solo] if args.solo else list(range(1, args.players + 1))
     run = runner.play(repo, overlay, session / 'session-save.xml.gz', '%s-%dp-%s' % (args.plan, args.players, time.strftime('%Y%m%d-%H%M%S')),
@@ -2575,7 +2580,7 @@ def cmd_story(args):
         for slot in [int(k) for k in str(args.slots).split(',') if k.strip()]:
             plan = lua(story_plans(players, slot, end, args.to_sector, after_cadet=True))
             sets = ['native_gate_ui_replay_script=' + plan] + census_sets(args.census_every) + list(args.set)
-            overlay, snapshot = continue_session(repo, dll, args.save, WORK / 'sessions' / ('story-%s-%s-s%d-%dm%s' % (
+            overlay, snapshot = continue_session(repo, dll, args.save, SESSIONS / ('story-%s-%s-s%d-%dm%s' % (
                 file_sha(dll)[:8], Path(args.save).stem.split('.')[0], slot, args.minutes, args.tag)), args.minutes, sets)
             run = runner.play(repo, overlay, snapshot, 'story-cont-s%d-%s' % (slot, time.strftime('%Y%m%d-%H%M%S')),
                               clients=players, timeout=int(args.minutes * 60 * 3 + 900))
@@ -2586,7 +2591,7 @@ def cmd_story(args):
     if getattr(args, 'hosted', None):
         session = hosted_session(args.hosted, args.players)
     else:
-        session = WORK / 'sessions' / ('cadet-%dp-%s-%s' % (args.players, args.mode, (commit or 'here')[:8]))
+        session = SESSIONS / ('cadet-%dp-%s-%s' % (args.players, args.mode, (commit or 'here')[:8]))
     if not (session / 'session.json').exists():
         runner.held('one', lambda lock: fresh_session(repo, dll, args.players, session, args.minutes, display=args.display,
                                                        lanes=args.lanes, mode=args.mode))
@@ -2596,7 +2601,7 @@ def cmd_story(args):
             raise SystemExit('--slots %s: slots of 1..%d' % (args.slots, args.players))
         plan = lua(story_plans(args.players, slot, end, args.to_sector))
         sets = ['native_gate_ui_replay_script=' + plan] + census_sets(args.census_every) + list(args.set)
-        overlay = session_overlay(repo, session, dll, WORK / 'sessions' / ('%s-story-s%d-%s-%dm%s' % (
+        overlay = session_overlay(repo, session, dll, SESSIONS / ('%s-story-s%d-%s-%dm%s' % (
             session.name, slot, file_sha(dll)[:8], args.minutes, args.tag)), args.players, args.minutes, sets, mode=args.mode)
         run = runner.play(repo, overlay, session / 'session-save.xml.gz', 'story-%dp-s%d-%s' % (args.players, slot, time.strftime('%Y%m%d-%H%M%S')),
                           clients=args.players, timeout=int(args.minutes * 60 * 3 + 900))
@@ -2962,7 +2967,7 @@ def cmd_explore(args):
     runner = Runner(args)
     dll, commit = parse_dll(args.gate_dll)
     repo = checkout(commit)
-    session = WORK / 'sessions' / ('cadet-2p-%s' % (commit or 'here')[:8])
+    session = SESSIONS / ('cadet-2p-%s' % (commit or 'here')[:8])
     name = 'explore-%s' % time.strftime('%Y%m%d-%H%M%S')
     out = WORK / 'results' / name
     out.mkdir(parents=True, exist_ok=True)
@@ -2998,7 +3003,7 @@ def cmd_colours(args):
         runner.locks.three = CHAT_THREE
     dll, commit = parse_dll(args.gate_dll)
     repo = checkout(commit)
-    session = WORK / 'sessions' / ('cadet-%dp-%s' % (args.players, (commit or 'here')[:8]))
+    session = SESSIONS / ('cadet-%dp-%s' % (args.players, (commit or 'here')[:8]))
     name = 'colours-%dp-%s' % (args.players, time.strftime('%Y%m%d-%H%M%S'))
     shots = WORK / 'results' / name
     shots.mkdir(parents=True, exist_ok=True)
@@ -3008,7 +3013,7 @@ def cmd_colours(args):
             fresh_session(repo, dll, args.players, session, args.minutes, display=args.display, lanes=args.lanes)
         plan = lua([colours_plan(k, args.players) for k in range(1, args.players + 1)])
         sets = ['native_gate_ui_replay_script=' + plan] + census_sets(args.census_every) + list(args.set)
-        overlay = session_overlay(repo, session, dll, WORK / 'sessions' / ('%s-colours-%s-%dm%s' % (session.name, file_sha(dll)[:8], args.minutes,
+        overlay = session_overlay(repo, session, dll, SESSIONS / ('%s-colours-%s-%dm%s' % (session.name, file_sha(dll)[:8], args.minutes,
                                                                                                    args.tag)), args.players, args.minutes, sets)
         if lock:
             first, allowed = runner.locks.index, lock_profiles(runner.locks.held)
@@ -3083,7 +3088,7 @@ def cmd_companies(args):
     dll, commit = parse_dll(args.gate_dll)
     repo = checkout(commit)
     starts = ''.join('-%s' % x.replace('x4ep1_gamestart_', '').replace('=', '') for x in args.start)
-    session = WORK / 'sessions' / ('companies-%s-%dp%s-%s' % (args.mode, args.players, starts, (commit or 'here')[:8]))
+    session = SESSIONS / ('companies-%s-%dp%s-%s' % (args.mode, args.players, starts, (commit or 'here')[:8]))
     name = 'companies-%dp-%s' % (args.players, time.strftime('%Y%m%d-%H%M%S'))
     end = int(args.minutes * 60 * 30)
 
@@ -3093,7 +3098,7 @@ def cmd_companies(args):
                           base_start=args.base_start, mode=args.mode, omit=[x for x in args.omit.split(',') if x], starts=args.start)
         plan = lua([companies_plan(k, args.players, end) for k in range(1, args.players + 1)])
         sets = ['native_gate_ui_replay_script=' + plan] + census_sets(args.census_every) + list(args.set)
-        overlay = session_overlay(repo, session, dll, WORK / 'sessions' / ('%s-run-%s-%dm%s' % (session.name, file_sha(dll)[:8], args.minutes,
+        overlay = session_overlay(repo, session, dll, SESSIONS / ('%s-run-%s-%dm%s' % (session.name, file_sha(dll)[:8], args.minutes,
                                                                                            args.tag)), args.players, args.minutes, sets, mode=args.mode)
         if lock:
             first, allowed = runner.locks.index, lock_profiles(runner.locks.held)
@@ -3118,7 +3123,7 @@ def cmd_chat(args):
         runner.locks.three = CHAT_THREE
     dll, commit = parse_dll(args.gate_dll)
     repo = checkout(commit)
-    session = WORK / 'sessions' / ('cadet-%dp-%s' % (args.players, (commit or 'here')[:8]))
+    session = SESSIONS / ('cadet-%dp-%s' % (args.players, (commit or 'here')[:8]))
     name = 'chat-%dp-%s' % (args.players, time.strftime('%Y%m%d-%H%M%S'))
     shots = WORK / 'results' / name
     shots.mkdir(parents=True, exist_ok=True)
@@ -3129,7 +3134,7 @@ def cmd_chat(args):
         plan = lua([chat_plan(k, args.players) for k in range(1, args.players + 1)])
         sets = (['native_gate_ui_replay_script=' + plan, "native_gate_mp_menu_test={slot='p2',tick=%d}" % (40 + CHAT_MENU_AT)] +
                 census_sets(args.census_every) + list(args.set))
-        overlay = session_overlay(repo, session, dll, WORK / 'sessions' / ('%s-chat-%s-%dm%s' % (session.name, file_sha(dll)[:8], args.minutes,
+        overlay = session_overlay(repo, session, dll, SESSIONS / ('%s-chat-%s-%dm%s' % (session.name, file_sha(dll)[:8], args.minutes,
                                                                                              args.tag)), args.players, args.minutes, sets)
         if lock:
             first, allowed = runner.locks.index, lock_profiles(runner.locks.held)
@@ -3297,7 +3302,7 @@ def cmd_death(args):
     runner = Runner(args)
     dll, commit = parse_dll(args.gate_dll)
     repo = checkout(commit)
-    session = WORK / 'sessions' / ('cadet-%dp-%s' % (args.players, (commit or 'here')[:8]))
+    session = SESSIONS / ('cadet-%dp-%s' % (args.players, (commit or 'here')[:8]))
     name = 'death-%dp-%s' % (args.players, time.strftime('%Y%m%d-%H%M%S'))
     shots = WORK / 'results' / name
     shots.mkdir(parents=True, exist_ok=True)
@@ -3307,7 +3312,7 @@ def cmd_death(args):
             fresh_session(repo, dll, args.players, session, args.minutes, display=args.display, lanes=args.lanes)
         plan = lua([death_plan(k, args.players) for k in range(1, args.players + 1)])
         sets = ['native_gate_ui_replay_script=' + plan] + census_sets(args.census_every) + list(args.set)
-        overlay = session_overlay(repo, session, dll, WORK / 'sessions' / ('%s-death-%s-%dm%s' % (session.name, file_sha(dll)[:8], args.minutes,
+        overlay = session_overlay(repo, session, dll, SESSIONS / ('%s-death-%s-%dm%s' % (session.name, file_sha(dll)[:8], args.minutes,
                                                                                               args.tag)), args.players, args.minutes, sets)
         if lock:
             first, allowed = runner.locks.index, lock_profiles(runner.locks.held)

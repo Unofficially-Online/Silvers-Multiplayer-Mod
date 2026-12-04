@@ -437,6 +437,8 @@ DEFR_ARRIVED, DEFR_RETURN = 0x2baab60, 0x2ba7788   # TradeCargoArrivedEvent (fla
 BCLK = struct.Struct('<QQIIQQ')   # BCLK: a body clock note: person, over tick, motion key, slot, start and whole time (bits)
 assert BCLK.size == 40
 BCLK_ENTRIES = 4096
+BCLK_OBSERVED = 0x80000000   # the slot word's top bit: a note the body clock took from X4's answers (native_gate_body_clock_observe)
+BCLK_SLOT = 0x7fffffff
 HWCF = struct.Struct('<QHHI')   # HWCF: a highway's access point: highway, index, the list's count, fraction (float bits)
 assert HWCF.size == 16
 HWCF_MAX = 256
@@ -1136,7 +1138,7 @@ def read_package(data):
     if version >= 13 and any(r[0] not in (1, 2) or r[1] or (r[0] == 2 and any(r[2][16:])) for r in sections.get('sref', [])):
         raise JoinError('sref_shape')   # SREF: a rotation or a position, a position's rest 0
     bclk = sections.get('bclk', [])   # BCLK: a person's note, in slot order, each slot in the table
-    if version >= 13 and any(not r[0] or r[3] >= BCLK_ENTRIES or (i and bclk[i-1][3] >= r[3]) for i, r in enumerate(bclk)):
+    if version >= 13 and any(not r[0] or r[3] & BCLK_SLOT >= BCLK_ENTRIES or (i and bclk[i-1][3] & BCLK_SLOT >= r[3] & BCLK_SLOT) for i, r in enumerate(bclk)):
         raise JoinError('bclk_shape')
     if version >= 13 and not hwcf_shape(sections.get('hwcf', [])):
         raise JoinError('hwcf_shape')

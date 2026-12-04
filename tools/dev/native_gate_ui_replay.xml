@@ -144,6 +144,83 @@
        scripted run can shoot it as a person would (target_named, aim_fire). Rows: FRIENDLY_SETUP, then every second for
        three minutes FRIENDLY_WATCH when something changed (hull, shield, the relation of the ship and of its faction to
        faction.player), and FRIENDLY_ATTACKED for its first attackers (who, how, whose). -->
+  <!-- Test fixture (canonical by its UI event; kill rewards, 3 Dec: tools/dev/action_tests.py bounty): the players'
+       faction gets the police licence of the police of the ship's zone; X4 then rewards a kill of that police's enemies
+       (md/notifications.xml IllegalActivity: the representative's thanks and the bounty). -->
+  <cue name="Licence" instantiate="true" namespace="this">
+   <conditions><event_ui_triggered screen="'X4LAN_UiReplay'" control="'Licence'"/></conditions>
+   <actions>
+    <set_value name="$police" exact="@event.param3.$ship.zone.policefaction"/>
+    <do_if value="not $police">
+     <set_value name="$police" exact="@event.param3.$ship.sector.owner.policefaction"/>
+    </do_if>
+    <do_if value="$police">
+     <add_licence faction="faction.player" licencefaction="$police" type="police"/>
+    </do_if>
+    <debug_text text="'[X4LAN] LICENCE_SET police=%s has=%s lawnpc=%s time=%s'.[@$police.id, @faction.player.haslicence.{$police.licence.police}, @$police.representative, player.age]"/>
+   </actions>
+  </cue>
+  <!-- Test fixture (canonical by its UI event; a world scene per player, 3 Dec: tools/dev/action_tests.py scene): a world
+       tree of md.Story_Hyperion's sighting's shape. Armed by the UI event (on 1), its static trigger hears the player's
+       sector change on player.entity (player 1's object at the arming, as a world script's listener is) and starts its
+       static sibling by signal_cue_instantly; the sibling's sub-cue plays a full-screen scene (the sighting's
+       'OrbitIndefinitelySlower', not on the monitor) 2 s later in a frame of its own and stops it 6 s on. The UI event
+       with on 0 makes the trigger and the sibling wait again, in a frame of nobody's. Nothing of it listens before the
+       UI event. Rows PLACETREE_*. -->
+  <cue name="PlaceTree" namespace="this">
+   <conditions>
+    <event_ui_triggered screen="'X4LAN_UiReplay'" control="'PlaceTree'"/>
+    <check_value value="event.param3.$on == 1"/>
+   </conditions>
+   <actions><debug_text text="'[X4LAN] PLACETREE_ARMED player=%s time=%s'.[player.entity, player.age]"/></actions>
+   <cues>
+    <cue name="PlaceTreeReset" instantiate="true">
+     <conditions>
+      <event_ui_triggered screen="'X4LAN_UiReplay'" control="'PlaceTree'"/>
+      <check_value value="event.param3.$on == 0"/>
+     </conditions>
+     <actions>
+      <reset_cue cue="PlaceTreeTrigger"/>
+      <reset_cue cue="PlaceTreeScene"/>
+      <debug_text text="'[X4LAN] PLACETREE_RESET player=%s time=%s'.[player.entity, player.age]"/>
+     </actions>
+    </cue>
+    <cue name="PlaceTreeTrigger">
+     <conditions><event_object_changed_sector object="player.entity"/></conditions>
+     <actions>
+      <debug_text text="'[X4LAN] PLACETREE_TRIGGER player=%s sector=%s time=%s'.[player.entity, @event.param.knownname, player.age]"/>
+      <signal_cue_instantly cue="PlaceTreeScene" param="player.entity"/>
+     </actions>
+    </cue>
+    <cue name="PlaceTreeScene">
+     <conditions><event_cue_signalled/></conditions>
+     <actions>
+      <set_value name="$Who" exact="event.param"/>
+      <debug_text text="'[X4LAN] PLACETREE_SIGNALLED who=%s player=%s time=%s'.[$Who, player.entity, player.age]"/>
+     </actions>
+     <cues>
+      <cue name="PlaceTreeShow">
+       <delay exact="2s"/>
+       <actions>
+        <debug_text text="'[X4LAN] PLACETREE_SCENE player=%s who=%s ship=%s time=%s'.[player.entity, @$Who, @player.occupiedship.idcode, player.age]"/>
+        <play_cutscene key="'OrbitIndefinitelySlower'" targetmonitor="false" result="$Cut" abortable="true">
+         <param name="targetobject" object="player.occupiedship"/>
+        </play_cutscene>
+       </actions>
+       <cues>
+        <cue name="PlaceTreeShowEnd">
+         <delay exact="6s"/>
+         <actions>
+          <stop_cutscene cutscene="$Cut"/>
+          <debug_text text="'[X4LAN] PLACETREE_SCENE_END player=%s time=%s'.[player.entity, player.age]"/>
+         </actions>
+        </cue>
+       </cues>
+      </cue>
+     </cues>
+    </cue>
+   </cues>
+  </cue>
   <cue name="Friendly" instantiate="true" namespace="this">
    <conditions><event_ui_triggered screen="'X4LAN_UiReplay'" control="'Friendly'"/></conditions>
    <actions>
@@ -645,6 +722,21 @@
     </do_else>
    </actions>
   </cue>
+  <!-- Test only (script op destroy_named, a UI event: one ship gone on every client): the ship leaves the world without
+       an explosion, as a target an autopilot flies to may (action test apxtalk: the autopilot's "Target is invalid"). -->
+  <cue name="Destroy" instantiate="true">
+   <conditions><event_ui_triggered screen="'X4LAN_UiReplay'" control="'Destroy'"/></conditions>
+   <actions>
+    <set_value name="$ship" exact="event.param3.$ship"/>
+    <do_if value="@$ship.exists and $ship.isclass.ship">
+     <debug_text text="'[X4LAN] UI_REPLAY_DESTROY ship=%s time=%s'.[$ship.idcode, player.age]"/>
+     <destroy_object object="$ship" explosion="false"/>
+    </do_if>
+    <do_else>
+     <debug_text text="'[X4LAN] UI_REPLAY_DESTROY_REFUSED time=%s'.[player.age]"/>
+    </do_else>
+   </actions>
+  </cue>
   <!-- Test only (script op dock_kit, in every client's plan at the same tick): X4's docking computer on a slot's ship, so
        a scripted run can dock at a station through X4's own docking (the ship flies the approach itself once the
        station grants the request). -->
@@ -765,6 +857,29 @@
     </do_if>
     <do_else>
      <debug_text text="'[X4LAN] UI_REPLAY_DOCK_WARP_REFUSED slot=%s ship=%s dock=%s docked=%s time=%s'.[event.param3.$slot, @$Ship.idcode, @$Dock, @$Ship.dock, player.age]"/>
+    </do_else>
+   </actions>
+  </cue>
+  <!-- Test fixture (script op sector_warp, canonical: in every client's plan at the same tick): slot SLOT's ship into
+       another sector at a place, at rest (players far apart: other clusters, other physics scenes and attention). -->
+  <cue name="SectorWarp" instantiate="true">
+   <conditions><event_ui_triggered screen="'X4LAN_UiReplay'" control="'SectorWarp'"/></conditions>
+   <actions>
+    <set_value name="$Ship" exact="event.param3.$ship"/>
+    <set_value name="$Sector" exact="null"/>
+    <do_if value="@macro.{event.param3.$sector}">
+     <find_sector name="$Sector" macro="macro.{event.param3.$sector}"/>
+    </do_if>
+    <do_if value="@$Ship.isoperational and @$Sector.isclass.sector">
+     <set_value name="$From" exact="$Ship.sector.macro.id"/>
+     <warp object="$Ship" sector="$Sector">
+      <position x="(event.param3.$x)m" y="(event.param3.$y)m" z="(event.param3.$z)m"/>
+      <rotation yaw="0deg" pitch="0deg" roll="0deg"/>
+     </warp>
+     <debug_text text="'[X4LAN] UI_REPLAY_SECTOR_WARP slot=%s ship=%s from=%s to=%s time=%s'.[event.param3.$slot, $Ship.idcode, $From, $Sector.macro.id, player.age]"/>
+    </do_if>
+    <do_else>
+     <debug_text text="'[X4LAN] UI_REPLAY_SECTOR_WARP_REFUSED slot=%s ship=%s sector=%s time=%s'.[event.param3.$slot, @$Ship.idcode, event.param3.$sector, player.age]"/>
     </do_else>
    </actions>
   </cue>

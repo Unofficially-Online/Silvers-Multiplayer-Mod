@@ -16,6 +16,8 @@ static unsigned tpp_calls,tpp_call_scope[8],tpp_call_place[8],tpp_call_shown[8];
 static unsigned tpp_seq,tpp_call_seq[8],tpp_post_seq,tpp_tell_seq;static void *tpp_call_event[8];static unsigned char tpp_call_bytes[8][0x28];
 static unsigned char *tpp_fire;          /* the cue the listener makes fire (state 1 -> 3) */
 static unsigned char *tpp_instance;      /* ...or a root instance it makes */
+static unsigned char *tpp_nested;        /* ...and a static cue the firing one signals instantly (a frame inside its frame), which fires too */
+static unsigned tpp_nested_shown,tpp_nested_scope;
 static unsigned char *tpp_lookup(void *source,unsigned type) {(void)source;(void)type;return tpp_entry;}
 static unsigned tpp_type(void *event) {(void)event;return 0x55u;}
 static void tpp_listener(void *cue,void *source,double now,unsigned type,void *event) {
@@ -27,9 +29,26 @@ static void tpp_listener(void *cue,void *source,double now,unsigned type,void *e
         tpp_call_place[tpp_calls]=mpp_place_slot;tpp_call_shown[tpp_calls]=mpp_show_slot();
     }
     ++tpp_calls;
-    if(cue==tpp_fire) {const uint32_t complete=MPP_STATE_COMPLETE;memcpy((unsigned char*)cue+MPP_CUE_STATE,&complete,4);}
+    if(cue==tpp_fire) {
+        const uint32_t complete=MPP_STATE_COMPLETE;memcpy((unsigned char*)cue+MPP_CUE_STATE,&complete,4);
+        if(tpp_nested) {
+            const unsigned inner=mpp_frame_enter(tpp_nested);
+            tpp_nested_shown=mpp_show_slot();tpp_nested_scope=pstk_scope_slot;
+            const uint32_t active=MPP_STATE_ACTIVE;memcpy(tpp_nested+MPP_CUE_STATE,&active,4);
+            mpp_frame_leave(inner);
+        }
+    }
     if(tpp_instance) mpp_created_root(tpp_instance);
     mpp_frame_leave(code);
+}
+/* X4's own post on player 1's object: its delivery to every listener of player 1's object, owned or not (here the four). */
+static unsigned tpp_deliveries,tpp_deliver_open;
+static uintptr_t tpp_deliver(void *source,void *event,double time,unsigned char immediate) {
+    assert(time==4.5 && immediate==1);++tpp_deliveries;
+    const unsigned open=pvehk_place1_open;tpp_deliver_open=open;
+    for(unsigned i=0;i<4;i++) tpp_listener(tpp_listeners[i],source,time,0x55u,event);
+    assert(pvehk_place1_open==open);
+    return 0x77;
 }
 static unsigned char *tpp_objects[8];static unsigned tpp_object_count;
 static int tpp_is_object(const unsigned char *c) {for(unsigned i=0;i<tpp_object_count;i++) if(tpp_objects[i]==c) return 1;return 0;}
@@ -145,8 +164,58 @@ static void test_pilot_place(void) {
         memcpy(plot+MPP_CUE_STATE,&waiting,4);
         assert(!mpp_frame_enter(plot) && !mpp_owner_of(0x7100) && !mpp_once_count && mpp_place_released==1);
         mpp_claim_id(3,0x7103);assert(!mpp_frame_enter(instancing) && mpp_owner_of(0x7103)==3);}   /* not a first player's: stays */
-    {char text[2048];assert(pvehk_place_status(text,sizeof(text))>0 && !strcmp(text," place=1/8/4/2/4/2/4"));
+    {char text[2048];assert(pvehk_place_status(text,sizeof(text))>0 && !strcmp(text," place=1/8/4/2/4/2/4 place1=0"));
      assert(mpp_status(text,sizeof(text))>0 && strstr(text," place=5/1/1/4"));}
+    /* Player 1's own place post (X4's, on player 1's object, outside every scope; 3 Dec, the Hyperion sighting): the frames
+     * of the cues nobody owns that its delivery runs are slot 1's (no scope, shown on client 1); the static cue that fires
+     * there is slot 1's until it waits again, and so is a static cue nobody owns that fires in a frame such a frame starts
+     * (the trigger's instant signal to its sibling). The client's guidance (denied) and slot 4's mission are as before; a
+     * cue that heard and did not fire stays nobody's; after the post no tree is open. */
+    {   static _Alignas(16) unsigned char sibs[2][0x200];
+        unsigned char *const sibling=tpp_cue(sibs[0],0x7104,scripts[0]),*const sibling2=tpp_cue(sibs[1],0x7105,scripts[0]);
+        const uint32_t waiting=MPP_STATE_WAITING;
+        memcpy(plot+MPP_CUE_STATE,&waiting,4);memcpy(instancing+MPP_CUE_STATE,&waiting,4);
+        mpp_count=0;mpp_once_count=0;mpp_claim_id(4,0x7102);mpp_depth=mpp_depth1=0;
+        pvehk_place1_posts=0;mpp_place1_frames=mpp_tree_watched=mpp_tree_claims=mpp_tree_full=0;mpp_place_claims=0;
+        pvehk_place_post_test=tpp_deliver;tpp_deliveries=0;
+        tpp_calls=0;tpp_fire=plot;tpp_nested=sibling;tpp_instance=NULL;tpp_nested_shown=tpp_nested_scope=99;pstk_scope_slot=0;
+        assert(pvehk_place_post(players[TPP_P1],event,4.5,1)==0x77 && tpp_deliveries==1 && pvehk_place1_posts==1 && tpp_deliver_open==1);
+        assert(!pvehk_place1_open && !mpp_tree_slot && !mpp_tree_roots && !mpp_tree_top && !mpp_depth1 && !mpp_depth && !pstk_scope_slot);
+        assert(tpp_calls==4 && tpp_call_cue[0]==plot && tpp_call_cue[1]==manager && tpp_call_cue[2]==owned && tpp_call_cue[3]==instancing);
+        assert(tpp_call_shown[0]==1 && tpp_call_scope[0]==0 && !tpp_call_shown[1] && !tpp_call_shown[2] && tpp_call_shown[3]==1);
+        assert(tpp_nested_shown==1 && !tpp_nested_scope);
+        assert(mpp_owner_of(0x7100)==1 && mpp_owner_of(0x7104)==1 && !mpp_owner_of(0x7103) && !mpp_owner_of(0x7101) && mpp_owner_of(0x7102)==4);
+        for(unsigned i=0;i<mpp_count;i++) if(mpp_owners[i].cue==0x7100 || mpp_owners[i].cue==0x7104) assert(mpp_owners[i].slot==(1u|MPP_SLOT_ONCE));
+        assert(mpp_place1_frames==2 && mpp_tree_watched==3 && mpp_tree_claims==2 && mpp_once_count==2 && !mpp_tree_full && !mpp_place_claims);
+        /* not on the frame thread, inside a scope, another event: X4's post alone, nothing is player 1's */
+        {const LONG64 posts=pvehk_place1_posts;memcpy(instancing+MPP_CUE_STATE,&waiting,4);tpp_fire=instancing;tpp_nested=NULL;
+         ui_thread=GetCurrentThreadId()+1;tpp_calls=0;pvehk_place_post(players[TPP_P1],event,4.5,1);ui_thread=GetCurrentThreadId();
+         assert(pvehk_place1_posts==posts && !mpp_owner_of(0x7103) && tpp_call_shown[3]==0 && !tpp_deliver_open);
+         memcpy(instancing+MPP_CUE_STATE,&waiting,4);pvehk_place_post_test=tpp_post;
+         pstk_scope_slot=3;pvehk_place_post(players[TPP_P1],event,4.5,1);pvehk_place_post(players[TPP_P1],other_event,4.5,1);pstk_scope_slot=0;
+         assert(pvehk_place1_posts==posts && !mpp_owner_of(0x7103));}
+        /* slot 2's forwarded place event: a static cue its root frame signals instantly and that fires is slot 2's too
+         * (the root's own cue: mpp_place_fired, as before) */
+        pslots[2].player=players[2];memcpy(instancing+MPP_CUE_STATE,&waiting,4);
+        pvehk_place_post_test=tpp_post;tpp_calls=0;tpp_fire=instancing;tpp_nested=sibling2;tpp_nested_shown=tpp_nested_scope=99;pstk_scope_slot=2;
+        pvehk_place_post(players[2],event,4.5,1);
+        assert(tpp_calls==1 && tpp_call_cue[0]==instancing && tpp_nested_shown==2 && tpp_nested_scope==2);
+        assert(mpp_owner_of(0x7103)==2 && mpp_owner_of(0x7105)==2 && mpp_place_claims==1 && mpp_tree_claims==3 && !mpp_tree_slot && !pvehk_place1_open);
+        for(unsigned i=0;i<mpp_count;i++) if(mpp_owners[i].cue==0x7105) assert(mpp_owners[i].slot==(2u|MPP_SLOT_ONCE));
+        /* the sibling waits again: its claim goes at its next frame, as every first player's */
+        pstk_scope_slot=0;pslots[2].player=NULL;memcpy(sibling+MPP_CUE_STATE,&waiting,4);
+        {const LONG64 released=mpp_place_released;assert(!mpp_frame_enter(sibling) && !mpp_owner_of(0x7104) && mpp_place_released==released+1);}
+        /* player 1's trigger waits again (its script reset it): slot 2's forwarded event lets player 1's claim go before
+         * it looks for owners, so the trigger hears player 2 too, and fired it is slot 2's */
+        pslots[2].player=players[2];memcpy(plot+MPP_CUE_STATE,&waiting,4);
+        pvehk_place_post_test=tpp_post;tpp_calls=0;tpp_fire=plot;tpp_nested=NULL;pstk_scope_slot=2;
+        {const LONG64 released=mpp_place_released;pvehk_place_post(players[2],event,4.5,1);
+         assert(tpp_calls==1 && tpp_call_cue[0]==plot && tpp_call_shown[0]==2 && mpp_owner_of(0x7100)==2 && mpp_place_released==released+1);}
+        pstk_scope_slot=0;pslots[2].player=NULL;
+        {char text[2048];assert(pvehk_place_status(text,sizeof(text))>0 && strstr(text," place1=1"));
+         assert(mpp_status(text,sizeof(text))>0 && strstr(text," placetree=2/4/3/0"));}
+        tpp_fire=NULL;tpp_nested=NULL;pvehk_place1_posts=0;mpp_place1_frames=mpp_tree_watched=mpp_tree_claims=mpp_tree_full=0;
+    }
     memcpy(X4P(PVEHK_EVENT_SECTOR)+8,&type_was,8);memcpy(X4P(SCRIPT_RNG_CUE_VT)+0x20,&slot_was,8);
     pvehk_forward_lookup_test=NULL;pvehk_place_post_test=NULL;pvehk_place_installed=0;pvehk_forward_on=on_was;pvehk_events_more=more_was;
     memcpy(pslots,kept,sizeof(kept));pnat_base=base;pslot_p1=first;pstk_scope_slot=scope_was;ui_thread=ui_was;

@@ -30,6 +30,21 @@ LOOKAHEAD_MAX = 8
 PEER_VERSION = 1
 # native_gate_tick_hz (src/native/engine/lockstep_tick.h).
 TICK_RATES = (60, 40, 30, 20)
+# SETA (src/native/engine/lockstep_seta.h, docs/SETA.md): a step advances the game time by dt * speed, speed 1 .. 6 (X4's
+# own SETA factor); the real time always by dt. Every client's game time stays equal (the clock check below).
+SETA_FACTOR_MAX = 6.0
+
+
+def step_mismatch(row, before, tick_hz, real=True):
+    """A slot's step from row `before` (tick-1) to `row` against the session's rate: the game step between 1/hz and
+    SETA_FACTOR_MAX/hz, and (real=True: the absolute real clock) the real step exactly 1/hz, so a client at another tick
+    rate parts there whatever its speed. --relative-real (every session) checks each slot's elapsed real time against
+    tick/hz instead (the clock check), which catches the same; a stand-in row (a dropped or joining slot: the relay
+    carries another slot's clock) has no real step of its own."""
+    dt = 1/tick_hz
+    if not dt-1e-8 <= row['game']-before['game'] <= SETA_FACTOR_MAX*dt+1e-8:
+        return True
+    return real and not (row.get('standin') or before.get('standin')) and abs(row['real']-before['real']-dt) > 1e-8
 HEX = frozenset('0123456789abcdef')
 # Observe mode: while digests keep differing, repeat the DESYNC notice at most
 # once per this many ticks (a real desync usually differs on every later tick).
@@ -159,6 +174,9 @@ class Barrier:
         self.token, self.limit = token, ticks
         self.hold_tick, self.hold_seconds, self.compare = hold_tick, hold_seconds, compare
         self.peers, self.states, self.arrivals = {}, {}, {}
+        # When each slot's report of a tick first arrived (relay time, as released_at): which client a slow release waited
+        # for, and how early each input reached the relay (native-barrier.json 'arrived', native-inputs.jsonl).
+        self.slot_arrivals = {}
         self.released, self.failed, self.done = -1, None, False
         # Timestamps from time.perf_counter: time.monotonic is the 15.6 ms tick on Windows
         # before Python 3.13, which made every frame period a multiple of it.
@@ -242,6 +260,7 @@ class Barrier:
             else:
                 rows[slot] = row
             self.arrivals.setdefault(tick, now)
+            self.slot_arrivals.setdefault(tick, {}).setdefault(slot, now)
             if self.failed or self.done:
                 return [(address, self.packet('NGSTOP', slot, tick))]
             if tick <= self.released:
@@ -348,8 +367,7 @@ class Barrier:
         split = None
         if tick > 0:
             for s in self.slots:
-                delta = rows[s]['game']-self.states[tick-1][s]['game']
-                if abs(delta-1/self.tick_hz) > 1e-8:
+                if step_mismatch(rows[s], self.states[tick-1][s], self.tick_hz, not self.relative_real):
                     split = split or f'native_dt_mismatch_player_{s}_tick_{tick}'
                     if not self.keep_going:
                         self.failed = f'native_dt_mismatch_player_{s}_tick_{tick}'
@@ -462,6 +480,7 @@ class Barrier:
                 'digest_mismatch_slots': self.mismatch_slots,
                 # Wall-clock monotonic seconds when each tick was released: frame cost.
                 'released_at': {tick: round(at, 6) for tick, at in self.released_at.items()},
+                'arrived': {tick: {s: round(at, 6) for s, at in rows.items()} for tick, rows in self.slot_arrivals.items()},
                 'hold_seconds': self.released_at.get(self.hold_tick, 0)-self.arrivals.get(self.hold_tick, 0),
                 'states': self.states,
                 'live_inputs': self.live_inputs.rows if self.live_inputs else None,
@@ -619,15 +638,19 @@ class LinkDelay:
     the spike's extra round trip while a spike lasts (every period seconds from the start, for its
     duration). With jitter datagrams may overtake each other, as on the internet.
     """
-    def __init__(self, round_trip_ms=0.0, jitter_ms=0.0, spike=None, seed=None, start=0.0, loss=0.0):
+    def __init__(self, round_trip_ms=0.0, jitter_ms=0.0, spike=None, seed=None, start=0.0, loss=0.0, slots=None, slot_of=None):
         self.half, self.jitter = round_trip_ms/2000.0, jitter_ms/2000.0
+        # --latency-slot-ms: a round trip of its own per slot (an address the barrier has not tied to a slot yet: the default),
+        # e.g. the relay on player 1's PC and player 2 far away (forwarding's live test).
+        self.slot_half = {s: ms/2000.0 for s, ms in (slots or {}).items()}
+        self.slot_of = slot_of
         self.spike, self.start = spike, start
         self.loss = loss                  # --latency-loss: each datagram and direction is lost with this probability
         self.random = random.Random(seed)
         self.lost = 0
 
     def __bool__(self):
-        return bool(self.half or self.jitter or self.spike or self.loss)
+        return bool(self.half or self.jitter or self.spike or self.loss or self.slot_half)
 
     def dropped(self):
         if self.loss and self.random.random() < self.loss:
@@ -635,8 +658,9 @@ class LinkDelay:
             return True
         return False
 
-    def __call__(self, now):
-        delay = self.half+(self.random.uniform(0, self.jitter) if self.jitter else 0.0)
+    def __call__(self, now, address=None):
+        slot = self.slot_of(address) if self.slot_half and self.slot_of and address is not None else None
+        delay = self.slot_half.get(slot, self.half)+(self.random.uniform(0, self.jitter) if self.jitter else 0.0)
         if self.spike:
             period, duration, extra = self.spike
             if (now-self.start) % period < duration/1000.0:
@@ -739,6 +763,9 @@ def main():
     p.add_argument('--latency-spike', type=str, default='', metavar='PERIOD_S,DURATION_MS,EXTRA_MS',
                    help='test only: every PERIOD_S seconds from the start, for DURATION_MS, the round trip grows by EXTRA_MS')
     p.add_argument('--latency-seed', type=int, default=None, help='test only: seed of the jitter draws')
+    p.add_argument('--latency-slot-ms', type=str, default='', metavar='S=MS[,S=MS]',
+                   help='test only: an emulated round trip of their own for these slots instead of --latency-ms (e.g. 1=0,2=200: the relay on '
+                   'the PC of player 1, player 2 far away)')
     adaptive = p.add_argument_group('protocol 5 (adaptive window, tools/dev/native_gate_adaptive.py)')
     adaptive.add_argument('--adaptive', action='store_true',
                           help='measure every client round trip at tick 0 and choose the window k (1..--lookahead) and the pilot '
@@ -765,6 +792,17 @@ def main():
     adaptive.add_argument('--adaptive-decrease', action='store_true',
                           help='with --adaptive-changes: also lower it again (quiet ticks; refused by clients with pilot records)')
     adaptive.add_argument('--adaptive-interval', type=float, default=2, metavar='S', help='session policy interval (default 2)')
+    adaptive.add_argument('--replay-journal', type=Path, metavar='FILE',
+                          help='test only: serve every slot from this recorded input journal (native-inputs.jsonl of a protocol 5 '
+                               'session, run again from its start; X4 needs X4LAN_REPLAY_INPUTS=1) and compare the digests with it')
+    adaptive.add_argument('--replay-absent', default='', metavar='K[,K...]',
+                          help='with --replay-journal: slots no client plays (served from the journal, never awaited)')
+    adaptive.add_argument('--replay-plan', default='', metavar='K:PILOT',
+                          help="with --replay-journal: the recorded plan (the relay log's PLAN k and pilot_delay)")
+    adaptive.add_argument('--adaptive-forward', action='store_true',
+                          help='forward the proposal of every report to the other clients at once (NGFWD): clients run up to 8-k ticks '
+                          'past their permits on them, and the plan covers the slowest pair of players instead of the round '
+                          'trip of each (docs/LOCKSTEP-NSLOT-WIRE.txt FORWARDING); no --adaptive-changes with it')
     adaptive.add_argument('--stall-report-ms', type=float, default=1000, metavar='MS',
                           help='report a client the others have waited for this long (default 1000)')
     adaptive.add_argument('--stall-drop-ms', type=float, default=0, metavar='MS',
@@ -852,6 +890,11 @@ def main():
     if args.peer_window is not None and (not args.lookahead or not 0 <= args.peer_window <= LOOKAHEAD_MAX-args.lookahead):
         p.error('--peer-window needs --lookahead K >= 1 and 0 <= M <= 8-K')
     if not 0 <= args.latency_ms <= 2000: p.error('--latency-ms must be 0..2000')
+    try:
+        for item in (i for i in args.latency_slot_ms.split(',') if i.strip()):
+            k, eq, v = item.partition('=')
+            if not eq or not 1 <= int(k) <= args.clients or not 0 <= float(v) <= 2000: raise ValueError(item)
+    except ValueError: p.error('--latency-slot-ms must be S=MS[,S=MS] with slots 1..clients and 0..2000 ms')
     if args.rendezvous_port and (not 1024 <= args.rendezvous_port <= 65534 or args.port in (args.rendezvous_port, args.rendezvous_port+1)):
         p.error('--rendezvous-port P needs 1024..65534 and P, P+1 apart from --port')
     if not 0 <= args.latency_jitter_ms <= 2000: p.error('--latency-jitter-ms must be 0..2000')
@@ -900,9 +943,24 @@ def main():
         if not args.lookahead: p.error('--adaptive needs --lookahead K, the largest window the relay may choose')
         if args.live_inputs: p.error('--adaptive needs protocol 5; --live-inputs needs protocol 2')
         sys.path.insert(0, str(Path(__file__).resolve().parent))
-        from native_gate_adaptive import AdaptiveBarrier
+        from native_gate_adaptive import AdaptiveBarrier, JournalReplayBarrier
+        replay = {}
+        if args.replay_journal:
+            from native_gate_join import load_journal
+            try:
+                k, pilot = (int(v) for v in args.replay_plan.split(':'))
+            except ValueError:
+                p.error('--replay-journal needs --replay-plan K:PILOT')
+            replay = {'journal': load_journal(args.replay_journal), 'plan': (k, pilot),
+                      'absent': [int(v) for v in args.replay_absent.split(',') if v.strip()]}
+            print(f'NATIVE_GATE RELAY REPLAY journal={args.replay_journal.name} ticks={len(replay["journal"])} plan={k}:{pilot}', flush=True)
+            if args.adaptive_forward:   # the permits carry the journal's proposals, never the live ones a forwarded copy holds
+                print('NATIVE_GATE RELAY REPLAY forward=off (a replay serves the journal: no forwarded copies)', flush=True)
+        elif args.replay_plan:
+            p.error('--replay-plan needs --replay-journal')
         try:
-            barrier = AdaptiveBarrier(args.token, args.ticks, args.hold_tick, args.hold_seconds, relative_real=args.relative_real,
+            barrier = (JournalReplayBarrier if replay else AdaptiveBarrier)(args.token, **replay, ticks=args.ticks, hold_tick=args.hold_tick,
+                                      hold_seconds=args.hold_seconds, relative_real=args.relative_real,
                                       observe=args.observe, clients=args.clients, remote=bool(allowed), kmax=args.lookahead,
                                       kmin=args.adaptive_min, tick_hz=args.tick_hz, target_hz=args.adaptive_target_hz,
                                       samples=args.adaptive_samples, margin_ms=args.adaptive_margin_ms,
@@ -910,7 +968,8 @@ def main():
                                       decrease=args.adaptive_decrease, headroom=args.adaptive_headroom,
                                       interval_seconds=args.adaptive_interval, stall_report_ms=args.stall_report_ms,
                                       stall_drop_ms=args.stall_drop_ms, slack=args.adaptive_slack,
-                                      pilot_max=args.adaptive_pilot_max, raise_settle=args.adaptive_raise_settle)
+                                      pilot_max=args.adaptive_pilot_max, raise_settle=args.adaptive_raise_settle,
+                                      forward=args.adaptive_forward)
         except ValueError as error: p.error(f'--adaptive: {error}')
     elif args.join:
         sys.path.insert(0, str(Path(__file__).resolve().parent))
@@ -983,10 +1042,15 @@ def main():
     journaled = -1
     checkpoint = 60 if journal else 1
     # --latency-ms (and jitter, spikes): datagrams wait in each direction, ordered by their due time.
+    slot_ms = {int(k): float(v) for k, _, v in (item.partition('=') for item in args.latency_slot_ms.split(',') if item.strip())}
+
+    def slot_of(address):
+        return next((s for s, a in getattr(barrier, 'peers', {}).items() if a == address), None)
     delay = LinkDelay(args.latency_ms, args.latency_jitter_ms, spike, args.latency_seed, time.perf_counter(),
-                      loss=args.latency_loss/100.0)
+                      loss=args.latency_loss/100.0, slots=slot_ms, slot_of=slot_of)
     inbound, outbound, order = [], [], 0
     if args.latency_ms: print(f'NATIVE_GATE RELAY LATENCY round_trip_ms={args.latency_ms:g}', flush=True)
+    if slot_ms: print('NATIVE_GATE RELAY LATENCY_SLOTS '+' '.join(f's{k}={v:g}' for k, v in sorted(slot_ms.items())), flush=True)
     if args.latency_jitter_ms or spike:
         print(f'NATIVE_GATE RELAY JITTER jitter_ms={args.latency_jitter_ms:g} spike={args.latency_spike or "none"}', flush=True)
     if args.latency_loss: print(f'NATIVE_GATE RELAY LOSS percent={args.latency_loss:g}', flush=True)
@@ -1001,7 +1065,7 @@ def main():
         if delay.dropped():
             return
         order += 1
-        heapq.heappush(outbound, (time.perf_counter()+delay(time.perf_counter()), order, packet, dest))
+        heapq.heappush(outbound, (time.perf_counter()+delay(time.perf_counter(), dest), order, packet, dest))
     try:
         while True:
             if delay or poll:
@@ -1034,7 +1098,7 @@ def main():
             if delay:
                 if data is not None and not delay.dropped():
                     order += 1
-                    heapq.heappush(inbound, (time.perf_counter()+delay(time.perf_counter()), order, data, address))
+                    heapq.heappush(inbound, (time.perf_counter()+delay(time.perf_counter(), address), order, data, address))
                 data = None
                 if inbound and inbound[0][0] <= time.perf_counter():
                     _, _, data, address = heapq.heappop(inbound)
@@ -1062,7 +1126,8 @@ def main():
                 permit_carries_inputs(packet) for _,packet in replies)
             if journal and barrier.released > journaled:
                 for tick in range(journaled+1, barrier.released+1):
-                    line = {'tick': tick, 'released_at': round(barrier.released_at.get(tick, 0), 6), 'rows': barrier.states.get(tick, {})}
+                    line = {'tick': tick, 'released_at': round(barrier.released_at.get(tick, 0), 6), 'rows': barrier.states.get(tick, {}),
+                            'arrived': {s: round(at, 6) for s, at in barrier.slot_arrivals.get(tick, {}).items()}}
                     if wire: line['sigs'] = wire.journal_sigs(tick)  # every released record stays verifiable
                     journal.write(json.dumps(line, separators=(',', ':'))+'\n')
                 journal.flush()

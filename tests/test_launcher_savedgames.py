@@ -65,6 +65,75 @@ class SavedGamesTests(unittest.TestCase):
         self.assertIsNone(savedgames.find(self.runs, 'f' * 16))
         self.assertIsNone(savedgames.find(self.runs, 'not an id'))
 
+    def test_every_save_of_a_game_is_offered_newest_first_and_any_one_can_be_continued(self):
+        game = {'id': 'a' * 16, 'name': 'Friday coop', 'played_ticks': 0, 'tick_hz': 30}
+        names = {'1': 'Ana', '2': 'Tobi'}
+        milestone_save = write_save(self.runs, 'r1', 'milestone', 'story-M1-slot2', 4000, names, dict(game, played_ticks=4000),
+                                    collected='2026-12-01 20:05:00')
+        write_save(self.runs, 'r1', 'periodic', 'c1-t18000', 18000, names, dict(game, played_ticks=18000),
+                   collected='2026-12-01 20:30:00')
+        named = write_save(self.runs, 'r1', 'player', 'Before_the_gate-t25000', 25000, names, dict(game, played_ticks=25000),
+                           collected='2026-12-01 20:34:00')
+        older = write_save(self.runs, 'r2', 'periodic', 'c1-t9000', 9000, {'1': 'Ana', '2': 'Lior'},
+                           dict(game, played_ticks=36000), collected='2026-12-02 21:30:00')
+        newest = write_save(self.runs, 'r2', 'periodic', 'c1-t18000', 18000, {'1': 'Ana', '2': 'Lior'},
+                            dict(game, played_ticks=45000), collected='2026-12-02 21:40:00')
+        now = time.mktime(time.strptime('2026-12-02 23:00:00', '%Y-%m-%d %H:%M:%S'))
+        rows = savedgames.page_rows(self.runs, now=now)
+        self.assertEqual(len(rows), 1)
+        row = rows[0]
+        sha = lambda path: hashlib.sha256(path.read_bytes()).hexdigest()[:16]   # noqa: E731
+        self.assertEqual((row['id'], row['game'], row['saves'], row['when']), (sha(newest), 'a' * 16, 5, 'Today 21:40'))
+        listed = row['list']
+        self.assertEqual([s['id'] for s in listed][:2], [sha(newest), sha(older)])
+        self.assertEqual([(s['kind'], s['save'], s['played'], s['when']) for s in listed],
+                         [('periodic', 'Autosave', '0:25', 'Today 21:40'), ('periodic', 'Autosave', '0:20', 'Today 21:30'),
+                          ('player', 'Before_the_gate', '0:13', 'Yesterday 20:34'),
+                          ('periodic', 'Autosave', '0:10', 'Yesterday 20:30'),
+                          ('milestone', 'Chapter 1', '0:02', 'Yesterday 20:05')])
+        self.assertEqual((listed[0]['names'], listed[2]['names'], listed[2]['date']), ('Ana, Lior', 'Ana, Tobi', '2026-12-01 20:34'))
+        self.assertEqual(len(savedgames.page_rows(self.runs, saves_limit=2)[0]['list']), 2)   # the state carries the newest
+        # any listed save is continued as itself; the game's id is its newest save (host --continue GAME_ID)
+        self.assertEqual(savedgames.find(self.runs, sha(older))['save'], older)
+        self.assertEqual(savedgames.find(self.runs, sha(named))['save'], named)
+        self.assertEqual(savedgames.find(self.runs, sha(milestone_save))['kind'], 'milestone')
+        self.assertEqual(savedgames.find(self.runs, 'a' * 16)['save'], newest)
+        self.assertEqual(savedgames.slot_keys(savedgames.find(self.runs, sha(named))), {'2': savedgames.name_key('Tobi')})
+        self.assertEqual(savedgames.slot_keys(savedgames.find(self.runs, sha(older))), {'2': savedgames.name_key('Lior')})
+        self.assertEqual(savedgames.game_of(self.runs, sha(named))['id'], 'a' * 16)
+        self.assertEqual(savedgames.game_of(self.runs, 'a' * 16)['id'], 'a' * 16)
+        self.assertIsNone(savedgames.game_of(self.runs, 'f' * 16))
+
+    def test_two_games_of_one_name_newest_first_each_with_its_own_saves(self):
+        """3 Dec: tonight's "X4 game" (an autosave and a named save) above the "X4 game" of 1 Dec, each with its start,
+        company and time (the player continued the 1 Dec one when tonight's was missing from the page's list)."""
+        tonight = {'id': 'e534818231f7ac3e', 'name': 'X4 game', 'played_ticks': 18000, 'tick_hz': 30}
+        before = {'id': 'cf1bfe4569293e33', 'name': 'X4 game', 'played_ticks': 36000, 'tick_hz': 30}
+        write_save(self.runs, '20261201-190132-lobby1', 'periodic', 'c1-t36000', 36000, game=before, mode='factions',
+                   start='x4ep1_gamestart_terran1', collected='2026-12-01 19:33:25')
+        write_save(self.runs, '20261201-190132-lobby1', 'milestone', 'terran_cadet-M1-slot2', 7518,
+                   game=dict(before, played_ticks=7518), mode='factions', start='x4ep1_gamestart_terran1',
+                   collected='2026-12-01 19:16:31')
+        write_save(self.runs, '20261203-114533-lobby1', 'periodic', 'c1-t18000', 18000, game=tonight,
+                   start='x4ep1_gamestart_terran1', collected='2026-12-03 11:59:12')
+        write_save(self.runs, '20261203-114533-lobby1', 'player', 'The_Void-t32852', 32852,
+                   game=dict(tonight, played_ticks=32852), start='x4ep1_gamestart_terran1', collected='2026-12-03 12:08:30')
+        now = time.mktime(time.strptime('2026-12-03 12:11:00', '%Y-%m-%d %H:%M:%S'))
+        rows = savedgames.page_rows(self.runs, now=now)
+        self.assertEqual([(r['name'], r['game'], r['mode'], r['when'], r['saves']) for r in rows],
+                         [('X4 game', 'e534818231f7ac3e', 'coop', 'Today 12:08', 2),
+                          ('X4 game', 'cf1bfe4569293e33', 'factions', '1 Dec 19:33', 2)])
+        self.assertEqual([(s['kind'], s['save']) for s in rows[0]['list']], [('player', 'The_Void'), ('periodic', 'Autosave')])
+        self.assertEqual([s['kind'] for s in rows[1]['list']], ['periodic', 'milestone'])
+
+    def test_when_a_save_was_made_in_words(self):
+        now = time.mktime(time.strptime('2026-12-03 12:00:00', '%Y-%m-%d %H:%M:%S'))
+        at = lambda text: time.mktime(time.strptime(text, '%Y-%m-%d %H:%M'))   # noqa: E731
+        self.assertEqual(savedgames.when_text(at('2026-12-03 00:05'), now), 'Today 00:05')
+        self.assertEqual(savedgames.when_text(at('2026-12-02 23:59'), now), 'Yesterday 23:59')
+        self.assertEqual(savedgames.when_text(at('2026-12-01 19:33'), now), '1 Dec 19:33')
+        self.assertEqual(savedgames.when_text(at('2025-11-28 08:00'), now), '28 Nov 2025 08:00')
+
     def test_what_cannot_be_continued_is_not_listed(self):
         write_save(self.runs, 'r1', 'periodic', 'c1-t600', 600, open_slots=(3,), players=3)   # a drop-in game's
         gone = write_save(self.runs, 'r2', 'periodic', 'c1-t900', 900)
@@ -242,7 +311,104 @@ class SlotMatchTests(unittest.TestCase):
         self.assertEqual(host.slot_for({}), 2)
 
 
+class CommandTests(unittest.TestCase):
+    """x4ls saved-games (--all, --game, --json) and x4ls host --continue with any save's id."""
+    def setUp(self):
+        self.dir = tempfile.TemporaryDirectory()
+        self.addCleanup(self.dir.cleanup)
+        self.runs = Path(self.dir.name) / 'runs'
+        game = {'id': 'a' * 16, 'name': 'Friday coop', 'played_ticks': 18000, 'tick_hz': 30}
+        self.older = write_save(self.runs, 'r1', 'periodic', 'c1-t18000', 18000, {'1': 'Ana', '2': 'Tobi'}, game,
+                                collected='2026-12-01 20:00:00')
+        self.newest = write_save(self.runs, 'r1', 'player', 'Before_the_gate-t20000', 20000, {'1': 'Ana', '2': 'Tobi'},
+                                 dict(game, played_ticks=20000), collected='2026-12-01 20:10:00')
+        write_save(self.runs, 'r2', 'periodic', 'c1-t600', 600, game={'id': 'b' * 16, 'name': 'Other', 'played_ticks': 600,
+                                                                      'tick_hz': 30}, collected='2026-11-30 09:00:00')
+
+    def run_command(self, *argv):
+        from lockstep.launcher import __main__ as x4ls
+        import contextlib
+        import io
+        out = io.StringIO()
+        with contextlib.redirect_stdout(out):
+            code = x4ls.main(['saved-games', '--runs', str(self.runs), *argv])
+        return code, out.getvalue()
+
+    def sha(self, path):
+        return hashlib.sha256(path.read_bytes()).hexdigest()[:16]
+
+    def test_one_line_per_game_as_before(self):
+        code, text = self.run_command()
+        self.assertEqual(code, 0)
+        lines = text.splitlines()
+        self.assertEqual(len(lines), 2)
+        self.assertTrue(lines[0].startswith(self.sha(self.newest) + '  2026-12-01 20:10  Friday coop: Before_the_gate'), lines[0])
+        self.assertNotIn(self.sha(self.older), text)
+
+    def test_every_save_with_all_and_one_game_with_game(self):
+        code, text = self.run_command('--all')
+        self.assertEqual(code, 0)
+        self.assertIn('Friday coop: game ' + 'a' * 16, text)
+        self.assertIn(f'  {self.sha(self.older)}  2026-12-01 20:00  autosave   played  0:10  Autosave (Ana, Tobi)', text)
+        self.assertIn(f'  {self.sha(self.newest)}  2026-12-01 20:10  saved      played  0:11  Before_the_gate (Ana, Tobi)', text)
+        self.assertIn('Other: game ' + 'b' * 16, text)
+        for wanted in ('a' * 16, self.sha(self.older)):   # the game's id, or the id of any of its saves
+            code, text = self.run_command('--game', wanted)
+            self.assertEqual(code, 0)
+            self.assertIn(self.sha(self.older), text)
+            self.assertNotIn('Other', text)
+        code, text = self.run_command('--game', 'f' * 16)
+        self.assertEqual(code, 1)
+        code, text = self.run_command('--game', 'a' * 16, '--json')
+        rows = json.loads(text)
+        self.assertEqual([s['id'] for s in rows[0]['list']], [self.sha(self.newest), self.sha(self.older)])
+
+    def test_host_continue_takes_any_saves_id(self):
+        import argparse
+        from lockstep.launcher import netcli
+        parser = argparse.ArgumentParser(prog='x4ls')
+        netcli.add_parsers(parser.add_subparsers(dest='command'))
+        args = parser.parse_args(['host', '--continue', self.sha(self.older), '--name', 'Friday'])
+        self.assertEqual(netcli.host_request(args), f'CONTINUE|0|{self.sha(self.older)}|Friday')
+        args = parser.parse_args(['host', '--continue', 'a' * 16, '--public'])   # a game's id: its newest save
+        self.assertEqual(netcli.host_request(args), 'CONTINUE|1|' + 'a' * 16 + '|')
+        self.assertEqual(savedgames.find(self.runs, 'a' * 16)['save'], self.newest)
+        with self.assertRaises(SystemExit):
+            netcli.host_request(parser.parse_args(['host', '--continue', 'Friday']))
+
+
 class FlowTests(unittest.TestCase):
+    def test_a_continue_of_an_older_save_hosts_that_save_with_its_players_slots(self):
+        runs = Path(tempfile.mkdtemp())
+        self.addCleanup(lambda: __import__('shutil').rmtree(runs, ignore_errors=True))
+        game = {'id': 'a' * 16, 'name': 'Friday', 'played_ticks': 9000, 'tick_hz': 30}
+        older = write_save(runs, 'r1', 'periodic', 'c1-t9000', 9000, {'1': 'Ana', '2': 'Tobi'}, game,
+                           collected='2026-12-01 20:00:00')
+        write_save(runs, 'r2', 'periodic', 'c1-t18000', 18000, {'1': 'Ana', '2': 'Lior'}, dict(game, played_ticks=27000),
+                   collected='2026-12-01 21:00:00')
+        made = []
+
+        class Backend(netplay.Backend):
+            def saved_games_folder(self):
+                return runs
+
+            def continue_session(self, saved, progress, cancelled):
+                made.append(saved)
+                return 'files'
+
+        flow = netplay.Flow.__new__(netplay.Flow)
+        flow.backend, flow.state, flow.log = Backend(), netplay.State(), lambda *_: None
+        older_id = hashlib.sha256(older.read_bytes()).hexdigest()[:16]
+        job = nethost.HostJob(flow, netplay.parse_request(f'CONTINUE|0|{older_id}|'))
+        job.progress = lambda *_: None
+        self.assertEqual(job.prepare_continue(), 'files')
+        self.assertEqual(made[0]['save'], older)                                  # the save asked for, not the newest
+        self.assertEqual(job.slot_keys(), {'2': savedgames.name_key('Tobi')})     # its players' slots
+        job = nethost.HostJob(flow, netplay.parse_request('CONTINUE|0|' + 'f' * 16 + '|'))
+        with self.assertRaises(netplay.JobFailed):
+            job.prepare_continue()
+
+
     def test_the_state_lists_the_saved_games_and_the_name_key_is_the_backends_name(self):
         runs = Path(tempfile.mkdtemp())
         self.addCleanup(lambda: __import__('shutil').rmtree(runs, ignore_errors=True))

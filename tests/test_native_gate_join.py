@@ -469,12 +469,12 @@ def golden_v13():
             join.SEC_DKEY: [(0x2002, 0x3001), (0x2002, 0x3002)],
             join.SEC_DEFR: [(0x2002, join.DEFR_ARRIVED, 0, 0x406a1fb0cf87d87f, 0x406961d2f1a9fab1, 0, 0x2002, 0x2005, 0x2002, 500, 1),
                             (0x2005, join.DEFR_RETURN, 1, 0x406a22e402bb0bb2, 0, 0x20db55294400, 0, 0, 0, 0, 2)],
-            join.SEC_BCLK: [(0x2001, 0, 0xee000001, 17, 0x4069800000000000, 0x4011800000000000),
+            join.SEC_BCLK: [(0x2001, 0, 0xee000001, 17 | join.BCLK_OBSERVED, 0x4069800000000000, 0x4011800000000000),
                             (0x2005, 6100, 0x07000002, 900, 0x4069700000000000, 0xbff0000000000000)],
             join.SEC_HWCF: [(0x2001, 0, 2, 0x3f2f68c8), (0x2001, 1, 2, 0x3f800000), (0x2005, 0, 0, 0)]}
 
 
-GOLDEN_SHA = '8a131bb3434b9055a6d1cc244f1421994e66b69d71094cad6ffb2395e4c48715'
+GOLDEN_SHA = '9dce781e7f5b06ebcf405ac16b4db1422f77f6b029117dff1aaffb0546fd25ef'   # 3 Dec: a BCLK note with the observed bit
 GOLDEN_SHA_V12 = '67459b50e3057be54939b69aae43c7fc8ba426523b78274f70eb2702beaff7ef'   # a version 12 package (before JOBE)
 GOLDEN_SHA_V11 = 'f0874152607c013ff72febfbf675b20f64b391fb5a9d431795bd302fc0964e7f'   # a version 11 package (before SPLM..GRAVP)
 GOLDEN_SHA_V10 = '1a324e00b49dbc814f757c26ad28741675b7d8e0b9df120c63d52594724e27bd'   # a version 10 package (before GRAV, GRAVC, GRAVS)

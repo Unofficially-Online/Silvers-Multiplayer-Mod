@@ -745,6 +745,32 @@ static void *pslot_vf53(void *controller,void *out) {
     if(k && !pslot_leave(k)) pslot_async("dock_reference_leave");
     return answer;
 }
+/* Slot 22 (d8cf10): a contact of the controller's ship. X4's contact pass (U::UniverseFrameUpdate 0x9fe48b -> 0xba600 ->
+ * 0xbfb00, after slot 23's yes at 0xbfc54; the simulation, outside every scope) asks the ship's controller for its
+ * answer (the out block at r8: the two vectors 0xbfc86 writes back to the contact). PlayerController's answer is X4's own
+ * player's [F 9.00, read in the image]: the flight bank (autopilot target 0x2f4b7d8, flight control 0x2f4b828, assist
+ * through slot 49), and for a hard enough contact the universe player's ship (0x9f7a40) gets 0x6d8660, 0x6d8960 and the
+ * travel disrupt 0x6d9600 at 0xd8d570 (lockstep_pilot_travel.h site 10), which stops the player's travel activity.
+ * For C_k outside its scope that player was X4's own, player 1: live apxtalk run 20261203-162448, player 2's autopilot
+ * ended at its target at 7996 and its ship bumped it (three slot-22 calls between 7820 and 8420, PILOT_STOCK_CALLERS
+ * 22:bfc86); player 1, travelling on its own key in another cluster, left its travel at 7999. Run 20261203-173747 (the
+ * UI_REPLAY_STATUS act= rows): at 2361/2362 player 2's ship bumped its target and two stock StopPlayerActivity(travel)
+ * calls ran in no scope from 0xd8d575 (player 1 in its long-range scan then: nothing stopped). And player 2's own travel
+ * was never disrupted by its collisions. "Travel mode keeps canceling" (0.25.1 two-PC game of 3 Dec).
+ * For C_k it runs inside slot k's scope, as slots 51..53: X4's player there is P_k, its ship slot k's, its bank slot k's
+ * (the disrupt ends P_k's travel through the adapter, site 10 inside the scope). A scope that cannot open (another one is
+ * open, another thread) leaves X4's call as it is, counted. Status contact=scoped/plain. */
+static volatile LONG64 pslot_contact_scoped,pslot_contact_plain;
+static void pslot_vf22(void *controller,void *contact,void *out) {
+    const unsigned k=pslot_of(controller);
+    unsigned entered=0;
+    if(k && !pslot_in_own_scope(k)) {
+        entered=pslot_enter(k)?k:0;
+        InterlockedIncrement64(entered?&pslot_contact_scoped:&pslot_contact_plain);
+    }
+    __try {((void(*)(void*,void*,void*))pslot_getter_orig[22])(controller,contact,out);}
+    __finally {if(entered && !pslot_leave(entered)) pslot_async("contact_leave");}
+}
 /* d8dd50 (pnat's authority patch): C_k outside its own scope answers from its
  * snapshot; the canonical controller from its own while a slot scope is open. */
 static int pslot_authority(void *controller,unsigned char *answer) {
@@ -1008,6 +1034,7 @@ static int pslot_seat_ship(unsigned k,unsigned char *ship) {
     s->vt.slots[33]=(void*)pslot_vf33;s->vt.slots[34]=(void*)pslot_vf34;s->vt.slots[35]=(void*)pslot_vf35;s->vt.slots[36]=(void*)pslot_vf36;
     s->vt.slots[49]=(void*)pslot_vf49;s->vt.slots[50]=(void*)pslot_vf50;s->vt.slots[14]=(void*)pslot_vf14;s->vt.slots[23]=(void*)pslot_vf23;
     s->vt.slots[51]=(void*)pslot_vf51;s->vt.slots[52]=(void*)pslot_vf52;s->vt.slots[53]=(void*)pslot_vf53;   /* the docking's questions */
+    s->vt.slots[22]=(void*)pslot_vf22;   /* a contact of its ship */
     pslot_set_routes(s,0);
     if(untaken) {   /* no controller: the seat as the docked seat leaves it */
         s->seated=1;s->released=0;s->docked=1;s->dock_checked=1;InterlockedIncrement64(&pslot_untaken_seats);
@@ -1217,6 +1244,7 @@ static int prat_restore(void);
 static int prat_intact(void);
 static void prat_reset(void);
 static void prat_pass(void);
+static void amw_pass(uint64_t tick);   /* lockstep_mission_waypoint.h */
 static int prat_status(char *out,size_t capacity,int n);
 static int pslot_hook_install(void) {
     if(pslot_hook_installed) return 1;
@@ -1438,6 +1466,7 @@ static int pslot_pass(uint64_t tick) {
         if(!pslot_enroll_late(tick,take)) return 0;
         pslot_callers_drain();if(!pslot_check(tick)) return 0;
         prat_pass();   /* a seated slot's room below inroom: X4 recomputes it (lockstep_pilot_room_attention.h) */
+        amw_pass(tick);   /* every player's mission waypoint from its simulation active mission (lockstep_mission_waypoint.h) */
         pslot_stage="live";return 1;
     }
     if(tick==pilot_stop+1) return pslot_release_all();
@@ -1541,11 +1570,12 @@ static int pslot_status(char *out,size_t capacity) {
             if(more<0) return 0;
             n+=more;}
     }
-    {   int more=n>0 && (size_t)n<capacity?snprintf(out+n,capacity-(size_t)n," upd=%016llx/%016llx/%llu lookup=%d/%lld takeflag=%d hud=%d/%lld/%lld/%lld/%lld ctl_end=%d/%lld/%lld dockq=%lld/%lld ctl_inside=%lld",(unsigned long long)pslot_hook_now,
+    {   int more=n>0 && (size_t)n<capacity?snprintf(out+n,capacity-(size_t)n," upd=%016llx/%016llx/%llu lookup=%d/%lld takeflag=%d hud=%d/%lld/%lld/%lld/%lld ctl_end=%d/%lld/%lld dockq=%lld/%lld contact=%lld/%lld ctl_inside=%lld",(unsigned long long)pslot_hook_now,
             (unsigned long long)pslot_pass_now,(unsigned long long)pslot_pass_tick,pslot_lookup_installed,(long long)pslot_lookup_empty,
             pslot_flag_installed,phud_installed,(long long)phud_seen,(long long)phud_kept,(long long)phud_delivered,(long long)phud_faults,
             pslot_ctl_end_installed,(long long)pslot_ctl_ends_scoped,(long long)pslot_ctl_ends_plain,
-            (long long)pslot_dockq_scoped,(long long)pslot_dockq_plain,(long long)pslot_ctl_ends_inside):-1;
+            (long long)pslot_dockq_scoped,(long long)pslot_dockq_plain,(long long)pslot_contact_scoped,(long long)pslot_contact_plain,
+            (long long)pslot_ctl_ends_inside):-1;
         if(more<0) return 0;
         n+=more;}
     {   /* failed leaves / the last one's check ('-' passed) / its slot / for a parent check: the parent's ID and the seat's; seats

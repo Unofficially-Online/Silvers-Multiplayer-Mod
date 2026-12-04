@@ -726,6 +726,36 @@ class HudTests(unittest.TestCase):
             'The game went out of step at step 229. Please send a report: Escape, Multiplayer session, Send report.',
             'Vex sent a problem report. Send yours too? Escape, Multiplayer session, Send report.'])
 
+    def test_the_automatic_desync_report_line_carries_its_code(self):
+        def lines_after(states, clock=None):
+            x = FakeX4(self, slot=2, cfg={'native_gate_tick_hz': 30, 'lobby': {'session': True}, 'native_gate_chat': {'hint': False}})
+            state = './extensions/x4_lan_lab/lobby/state.lua'
+            if clock is not None:
+                x.run(f'function getElapsedTime() return {clock[0]} end')
+            for index, text in enumerate(states):
+                if clock is not None:
+                    x.run(f'function getElapsedTime() return {clock[index]} end')
+                x.g.files[state] = text
+                x.run('X4LAN_CHAT.poll_lobby()')
+            texts = x.lua.eval('''(function() local o={} for _,l in ipairs(X4LAN_CHAT.lines) do
+              local s={} for _,p in ipairs(l.segments) do s[#s+1]=p[1] end o[#o+1]=table.concat(s) end return o end)()''')
+            return [t for t in items(texts) if 'step' in t or 'report' in t]
+        sending = "return {stamp=1, players={{slot=1},{slot=2}}, trouble={kind='desync', tick=5891, report='sending'}}"
+        sent = ("return {stamp=2, players={{slot=1},{slot=2}}, trouble={kind='desync', tick=5891, report='sent', code='R-7KQ2'}, "
+                "reports_others={{slot=1, kind='desync'}}}")
+        # sending: no line yet; sent: the one line with the code (once), and the host's report without "send yours"
+        self.assertEqual(lines_after([sending, sending, sent, sent], clock=[10, 11, 15, 16]), [
+            'Out of sync at step 5891 - a report was sent (code R-7KQ2). Tell us this code.',
+            'Player 1 sent a problem report too.'])
+        later = "return {stamp=1, players={{slot=1},{slot=2}}, trouble={kind='desync', tick=5891, report='later'}}"
+        self.assertEqual(lines_after([later]), ['Out of sync at step 5891 - a report was made; it is sent after the game.'])
+        # a report that hangs: after DESYNC_WAIT_S the line comes without its code
+        self.assertEqual(lines_after([sending, sending], clock=[10, 200]), ['Out of sync at step 5891 - a report is being sent.'])
+        # automatic reports off (or an older launcher): the line asks for Send report as before
+        off = "return {stamp=1, players={{slot=1},{slot=2}}, trouble={kind='desync', tick=5891}}"
+        self.assertEqual(lines_after([off]), [
+            'The game went out of step at step 5891. Please send a report: Escape, Multiplayer session, Send report.'])
+
     def test_system_lines_joined_left_dropped_and_the_end(self):
         x = FakeX4(self, slot=1, cfg={'native_gate_tick_hz': 30, 'lobby': {'session': True}, 'native_gate_chat': {'hint': False}})
         state = './extensions/x4_lan_lab/lobby/state.lua'

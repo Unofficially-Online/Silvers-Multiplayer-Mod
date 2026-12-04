@@ -380,6 +380,9 @@ Modules (define, owner):
   111 HITN_STOP_REASON          lockstep_hit_native.h
   112 PFIRE_STOP_REASON         lockstep_pilot_fire.h
   113 PNAT_STOP_REASON          lockstep_pilot_native.h
+  114 ADAPT_STOP_FORWARD        lockstep_adaptive.h (protocol 5 forwarding: a tick run on the relay's forwarded copies, its
+                                permit names other inputs)
+  115 ADAPT_STOP_FORWARD_TWICE  lockstep_adaptive.h (two different forwarded copies of one proposal)
   120 SPEECH_TIME_STOP_REASON   lockstep_npc_deadline.h
   121 GDL_STOP_REASON           lockstep_gravidar_deadlines.h
   130 RID_STOP_REASON           lockstep_runtime_ids.h (and lockstep_guidance_local.h, stages guidance_*)
@@ -574,6 +577,8 @@ Modules (define, owner):
   228 SBODY_STOP_REASON         lockstep_ship_bodies.h (native_gate_ship_bodies, a default: Ship slot 876's two "too far"
                                 exits ask whether a player 2..N is within 250 km of the ship; one of its two sites no longer
                                 ours: site_lost. The arming refuses: late, pins, page, site; status SHIP_BODIES)
+  229 GSW_STOP_REASON          lockstep_gate_sweep.h (native_gate_gate_sweep, a default: Gate slots 674 and 1068 (vtable
+                                entries) no longer ours: entry_lost. The arming refuses: late, pins, entry; status GATE_SWEEP)
   230 RRADAR_STOP_REASON         lockstep_render_radar.h (native_gate_render_radar, a default: the HUD radar's camera
                                 turned with the drawn own ship inside slot 10; whys pins, nested; a foreign write
                                 into X4's radar bank is counted, not a stop)
@@ -612,6 +617,14 @@ Modules (define, owner):
                                 batches (batches), no TLS block on a worker (tls), a batch whose members changed during its pass
                                 (batch_changed): failures; a pass the walk cannot lay out runs inline (inline=, no stop). The
                                 pins refuse the arming: pins, wait_site; status PATH_PARALLEL)
+  243 SETA_STOP_REASON          lockstep_seta.h (native_gate_seta, a default: SETA for every player, the speed word the gate
+                                writes at each step boundary; one of its six call sites no longer ours (site_lost), reduced
+                                speed mode on (reduced_speed), player 1's interruption without the UI replay's activity stop
+                                (no_activity_stop). The pins refuse the arming: pins; status SETA)
+  244 UIF_STOP_REASON           lockstep_ui_frames.h (native_gate_ui_frames, a default: the map and the fullscreen menus in
+                                every drawn frame; an extra frame's UI pass entered while one is open (nested). Pins that do
+                                not match leave the module off (why=pins), a fault in a holomap's Move turns the map part off
+                                (why=map_fault); status UI_FRAMES)
   246 PCOV_STOP_REASON          lockstep_cover_slots.h (native_gate_cover_slots, a default: every player's cover and ship
                                 stance; one of the four reader entries (GetObjectCoverAbilityFaction, IsPlayerCoverable,
                                 CanPlayerActivateCoverAbility, GetPlayerCoverFaction) no longer jumps to its page; why
@@ -668,7 +681,7 @@ Modules (define, owner):
                                 specification (AddCacheSpecification 0x3d5180) a client's map or radar asks for in a
                                 client-local scope is not added; the hooked entry lost. The arming refuses: mode, late,
                                 no_image, pins, page, protect, entry; status MAP_SPECS)
-  free: 109, 114-119, 122-129, 147-149, 227, 229, 232, 233, 235, 243-245.
+  free: 109, 116-119, 122-129, 147-149, 227, 232, 233, 235, 243, 245.
 Not stop reasons although named *_STOP*: PSLOT_STOP_WAIT (a wait count),
 PFIRE_STOP, PNAT_STOP_IN_MENU, PNAT_FULL_STOP (flags, 0).
 Renumbered on 1 November 2026 (integration): region camera 130 -> 165, speak

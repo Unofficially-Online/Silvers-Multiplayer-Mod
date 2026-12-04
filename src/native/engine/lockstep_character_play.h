@@ -61,7 +61,7 @@ enum {CPLAY_ABSENT=0,CPLAY_RESIDENT=1,CPLAY_INVALID=2};
 /* Slot 17: this, character, motion and nine more (bytes, a float and two doubles on the stack), passed on bit for bit. */
 typedef uint64_t (*cplay_fn)(void *,uint64_t,uint64_t,uint64_t,uint64_t,uint64_t,uint64_t,uint64_t,uint64_t,uint64_t,uint64_t,uint64_t);
 typedef struct {uint64_t a[9];} cplay_args;
-typedef struct {uint64_t tick,character,motion,caller,seed,exit;uint32_t ordinal,pair,draws,load_us;uint8_t before[2],loaded[2],result,mode;} cplay_row;
+typedef struct {uint64_t tick,character,motion,caller,seed,exit;uint32_t ordinal,pair,draws,load_us;uint8_t before[2],loaded[2],result,mode;int8_t level;uint8_t scope;uint32_t from[6];uint64_t npc;} cplay_row;
 static const struct {unsigned rva,size;const char *sha;} cplay_pins[]={
     {CPLAY_PLAY,0xe4u,"ef572ffd5f74eb3c328d1c9ab4de373165a58ce7fa59c024250458d91fd6ddc2"},    /* slot 17 */
     {CPLAY_LOOKUP,0x50u,"e014eab00533d7099da2cb730006f9ca889ee83f32726b5a21f322dd72a13197"},  /* slot 15 */
@@ -69,8 +69,114 @@ static const struct {unsigned rva,size;const char *sha;} cplay_pins[]={
     {CPLAY_QUEUED,0x1cbu,"cb4105d004949042030dc096830562f44b7beb4f2117fb68746aa6e2b02fd814"}, /* the play's queue */
     {0x14bab90u,0x246u,"252b92d6ae56a121c5f2ff3c64296a212541a4b8e647bbbd41450e557a4e4e7d"},  /* GetAssetIntern */
     {0x14bb1d0u,0x158u,"3d8ea0dfd151fa903d557af2356a2483deb04dd2d075de83f51c067733d201c4"},  /* the load queue */
-    {0x14dc750u,0x1d0u,"c955b702b116e56312397c65147b13ed9420c56507e809875b0ff523a643b479"}}; /* XLib::AssetLoadThread's loop */
+    {0x14dc750u,0x1d0u,"c955b702b116e56312397c65147b13ed9420c56507e809875b0ff523a643b479"},  /* XLib::AssetLoadThread's loop */
+    {0x6bf470u,0x40u,"97b8675ca90268f91a671d5de918f2d80709ad7c78922fe6812ffa5e78c3b5e1"}};  /* U::NPC slot 619 (the near rule) */
 static int cplay_installed,cplay_restored,cplay_mode;
+/* native_gate_character_play_noload (measurement only, 2 Dec): 'sync' keys the plays' words but loads nothing (the
+ * memory A/B of the sync loads against the keyed words; not deterministic: a test of one client). */
+static int cplay_noload;
+/* Near rule (native_gate_character_near = N and native_gate_character_near_activation = A, 3 Dec; 0: off; session
+ * defaults 9 and 10). The 2 Dec solo flights (memgrow fly) ended about 1 GB of private bytes higher with the
+ * synchronous character loads than without them, and the 4-player map hour grew 0.2 GB a game minute a client while
+ * the players flew (0.016 parked). Where the loads came from (3 Dec, solo flights on 9.00, private at tick 5400):
+ * all 281 of a flight were a station person's ACTIVATION (slot 619, below), at attention 9, none from its Moves; with
+ * no synchronous load at all (native_gate_character_play_noload) X4's own loads made all 186 asked characters
+ * resident as well, and the flight still ended 1 GB lower (11.99 against 13.04 GB): the cost is a body built WITH its
+ * character at activation, for every person of every station a player passes, not the characters themselves.
+ * 'Near' is X4's own attention level (+0x1ec, 1..11) of the asking body: the NPC whose activation or Move
+ * (lockstep_move_rng.h bclk_self) runs on this thread, its own level or that of the first object of its +0x70 chain
+ * that has its own level (+0xd1). Attention comes from every player's view point on every client
+ * (lockstep_view_points.h: the shadow universe evaluates each slot's ship; 10 an interior holding a player, 9 a player
+ * within the nearby radius, 8 a player's zone, 7 within the zone's size + 50 km, 6 else), so it is the same on every
+ * client at every tick. A body below the rule's level (A for an activation, N for a Move or a play): the lookup (slot
+ * 15) answers none without asking X4 (no load, no request, its expiry not moved on) and a play (slot 17) is declined
+ * without running, on every client alike, whatever this client holds; at the level or above, a player's body, or a
+ * play or lookup outside an NPC's activation and a body's Move: as before (sync loads). So a person is built without
+ * its character unless a player is in its interior, and gets it in its first Move near a player (9), as X4 does when
+ * its loader has not finished the character at the activation. A character no near body asks for is not asked for
+ * any more, so X4's own expiry unloads it (character keep: motions only, below). Live (flyNB, A 10, N 9): 11.85 GB
+ * at tick 5400 against 13.04 with the rule off, 169 plays as without synchronous loads (the people still animate),
+ * the memory falling again once the stations are passed. Status near=N:masked_lookups:masked_plays
+ * activate=installed:calls:A, and per asker level (index 0: no body, 1..12: level 0..11) absent= and resident=. */
+static int cplay_near,cplay_near_activation;
+static uint64_t cplay_near_masked_lookups,cplay_near_masked_plays,cplay_level_absent[13],cplay_level_resident[13],cplay_scope_absent[VIEW_UI_SCOPES];
+#define CPLAY_LEVEL_NONE (-1)
+#define CPLAY_LEVEL_PLAYER 12
+/* The activation path (3 Dec, run flyM3: all 281 synchronous character loads of a solo flight, none in a Move):
+ * SetAttention 0x3d5660 stores an object's new level (+0x1ec, 0x3d56eb) and calls its slot 701 (0x3d5740); Positional's
+ * slot 701 0x753480 calls slot 619 (+0x1358, 0x753981) of an object that turns active (IsActiveAtAttention: 7 or more,
+ * so a zone near a player, not the player); U::NPC's slot 619 0x6bf470 builds the person's body (BodyClass at +0x4e0,
+ * 0x383cd0), which asks slot 15 for its character (0x37af70, 0x37b01c). Seventeen other callers of slot 619 run the
+ * same body build. While the near rule is armed U::NPC's entry +0x1358 points at cplay_activate: it notes the NPC as
+ * this thread's asking body for the call (an activation inside a Move is the innermost), so the lookup and the play
+ * judge that NPC's level. Data only (one vtable entry, CAS); off the simulation thread the original runs unnoted. */
+#define CPLAY_ACTIVATE 0x6bf470u
+#define CPLAY_NPC_VTABLE 0x2b38a48u
+#define CPLAY_ACTIVATE_SLOT 0x1358u
+typedef uint64_t (*cplay_activate_fn)(void *,uint64_t,uint64_t,uint64_t,uint64_t,uint64_t,uint64_t,uint64_t);
+static __thread void *cplay_activating;
+static int cplay_activate_installed;
+static uint64_t cplay_activations;
+static cplay_activate_fn cplay_activate_override;   /* tests only */
+static uint64_t cplay_activate(void *self,uint64_t a2,uint64_t a3,uint64_t a4,uint64_t a5,uint64_t a6,uint64_t a7,uint64_t a8) {
+    const cplay_activate_fn original=cplay_activate_override?cplay_activate_override:(cplay_activate_fn)(void *)(X4P(CPLAY_ACTIVATE));
+    if(GetCurrentThreadId()!=ui_thread) return original(self,a2,a3,a4,a5,a6,a7,a8);
+    void *const outer=cplay_activating;cplay_activating=self;++cplay_activations;
+    volatile uint64_t result=0;
+    __try {result=original(self,a2,a3,a4,a5,a6,a7,a8);}
+    __finally {cplay_activating=outer;}
+    return result;
+}
+static void cplay_activate_install(int on) {
+    unsigned char *slot=X4P(CPLAY_NPC_VTABLE)+CPLAY_ACTIVATE_SLOT;DWORD old,ignored;
+    void *from=on?(void *)(X4P(CPLAY_ACTIVATE)):(void *)cplay_activate,*to=on?(void *)cplay_activate:(void *)(X4P(CPLAY_ACTIVATE));
+    if(on==cplay_activate_installed || !VirtualProtect(slot,8,PAGE_READWRITE,&old)) return;
+    if(InterlockedCompareExchangePointer((void *volatile *)slot,to,from)==from) cplay_activate_installed=on;
+    VirtualProtect(slot,8,old,&ignored);
+}
+/* The asking body's portable ID for the rows (0: none or no portable ID): the activating NPC, else the moving body. */
+static uint64_t cplay_asker_id(void) {
+    if(cplay_activating) {
+        uint64_t runtime=0;unsigned klass=0;
+        return read_local((unsigned char *)cplay_activating+8,&runtime,8) && runtime?world_identity_key(runtime,&klass):0;
+    }
+    return bclk_inside?bclk_npc:0;
+}
+/* The asking body's attention level: CPLAY_LEVEL_NONE outside an NPC's activation and outside a body's Move (or
+ * unreadable), CPLAY_LEVEL_PLAYER for a player's body in its Move, else 0..11. */
+static int cplay_asker_level(void) {
+    unsigned char *object=cplay_activating;
+    if(!object) {
+        if(!bclk_inside || !bclk_self) return CPLAY_LEVEL_NONE;
+        if(bclk_site==MRNG_PLAYER) return CPLAY_LEVEL_PLAYER;
+        object=bclk_self;
+    }
+    for(unsigned depth=0;object && depth<8;depth++) {
+        unsigned char own=0;int level=0;
+        if(!read_local(object+0xd1,&own,1)) return CPLAY_LEVEL_NONE;
+        if(own) {
+            if(!read_local(object+0x1ec,&level,4) || level<0 || level>11) return CPLAY_LEVEL_NONE;
+            return level;
+        }
+        if(!read_local(object+0x70,&object,8)) return CPLAY_LEVEL_NONE;
+    }
+    return CPLAY_LEVEL_NONE;
+}
+/* An NPC's activation is judged by cplay_near_activation (when set), its Moves and plays by cplay_near. */
+static int cplay_level_far(int level) {
+    const int rule=cplay_activating && cplay_near_activation>0?cplay_near_activation:cplay_near;
+    return rule>0 && level>=0 && level<=11 && level<rule;
+}
+static unsigned cplay_level_index(int level) {return level==CPLAY_LEVEL_PLAYER?12u:level<0?0u:(unsigned)level+1u;}
+/* With noload: the distinct characters a lookup found absent, and how many of them X4's own (asynchronous) load made
+ * resident later (checked every 30 ticks between steps). Status noload=asked:resident_later. */
+#define CPLAY_NOLOAD_KEYS 2048u
+static uint64_t cplay_noload_keys[CPLAY_NOLOAD_KEYS];static uint8_t cplay_noload_seen[CPLAY_NOLOAD_KEYS];
+static unsigned cplay_noload_count,cplay_noload_resident;static uint64_t cplay_noload_last=UINT64_MAX;
+static void cplay_noload_add(uint64_t key) {
+    for(unsigned i=0;i<cplay_noload_count;i++) if(cplay_noload_keys[i]==key) return;
+    if(cplay_noload_count<CPLAY_NOLOAD_KEYS) cplay_noload_keys[cplay_noload_count++]=key;
+}
 static volatile LONG64 cplay_failures,cplay_rows,cplay_foreign;
 static uint64_t cplay_calls,cplay_frame_calls,cplay_native,cplay_resident,cplay_absent,cplay_invalid,cplay_loads,cplay_unloaded,
     cplay_load_us,cplay_load_max_us,cplay_keyed,cplay_declined,cplay_draws,cplay_uncounted,cplay_overflow,cplay_tick=UINT64_MAX;
@@ -136,7 +242,7 @@ static int cplay_residency(const sorder_loader *loader,uint64_t key) {
     return asset?CPLAY_RESIDENT:CPLAY_ABSENT;
 }
 /* The engine's synchronous load of key, bounded: 1 resident afterwards, 0 ended without it, -1 failed (stops the gate). */
-static int cplay_load(const sorder_loader *loader,uint64_t key,unsigned timeout_ms,uint32_t *spent_us) {
+static int cplay_load(const sorder_loader *loader,uint64_t key,unsigned timeout_ms,uint32_t *spent_us,int keep) {
     if(!loader->queue || !loader->lock || !loader->done) return cplay_fail("loader")-1;
     LARGE_INTEGER start,now,frequency;QueryPerformanceCounter(&start);QueryPerformanceFrequency(&frequency);
     EnterCriticalSection(loader->lock);
@@ -148,7 +254,7 @@ static int cplay_load(const sorder_loader *loader,uint64_t key,unsigned timeout_
     if(waited!=WAIT_OBJECT_0) return cplay_fail(waited==WAIT_TIMEOUT?"sync_timeout":"sync_queue")-1;
     int after=cplay_residency(loader,key);
     if(after<0) return cplay_fail("asset_entry")-1;
-    if(after==CPLAY_RESIDENT) {++cplay_loads;cplay_keep_add(key);return 1;}
+    if(after==CPLAY_RESIDENT) {++cplay_loads;if(keep) cplay_keep_add(key);return 1;}
     ++cplay_unloaded;return 0;
 }
 /* How many calls with this character and motion came before in this tick (the key's ordinal). */
@@ -170,6 +276,13 @@ static uint64_t cplay_execute(cplay_fn original,const sorder_loader *loader,uint
     if(cplay_tick!=stats.issued) {cplay_tick=stats.issued;cplay_frame_calls=0;cplay_pair_count=0;cplay_caller_count=0;}
     cplay_row r;memset(&r,0,sizeof(r));
     r.tick=stats.issued;r.character=character;r.motion=motion;r.mode=(uint8_t)cplay_mode;
+    const int level=cplay_asker_level();r.level=(int8_t)level;r.npc=cplay_asker_id();
+    if(cplay_mode==CPLAY_SYNC && cplay_level_far(level)) {   /* far from every player: declined on every client, nothing run */
+        r.ordinal=(uint32_t)cplay_frame_calls;r.result=4;++cplay_calls;++cplay_frame_calls;++cplay_near_masked_plays;++cplay_declined;
+        bclk_played(self,character,motion,0,1);
+        LONG64 at=InterlockedIncrement64(&cplay_rows)-1;cplay_ring[(uint64_t)at%CPLAY_RING]=r;
+        return 0;
+    }
     r.ordinal=(uint32_t)cplay_frame_calls;r.pair=cplay_pair(character,motion);++cplay_calls;++cplay_frame_calls;
     const uint64_t keys[2]={character,motion};
     for(unsigned i=0;i<2;i++) {
@@ -177,8 +290,8 @@ static uint64_t cplay_execute(cplay_fn original,const sorder_loader *loader,uint
         if(state<0) {cplay_fail("asset_entry");return CPLAY_ORIGINAL;}
         r.before[i]=(uint8_t)state;
         if(state==CPLAY_RESIDENT) ++cplay_resident;else if(state==CPLAY_ABSENT) ++cplay_absent;else ++cplay_invalid;
-        if(state==CPLAY_ABSENT && cplay_mode==CPLAY_SYNC) {
-            uint32_t us=0;int got=cplay_load(loader,keys[i],timeout_ms,&us);
+        if(state==CPLAY_ABSENT && cplay_mode==CPLAY_SYNC && !cplay_noload) {
+            uint32_t us=0;int got=cplay_load(loader,keys[i],timeout_ms,&us,i==1 || !cplay_near);   /* near rule: motions (keys[1]) only */
             r.load_us+=us;
             if(got<0) return CPLAY_ORIGINAL; /* the gate stops at the tick check */
             r.loaded[i]=got?1:2;
@@ -229,17 +342,26 @@ static volatile LONG64 cplay_lookup_absent,cplay_lookup_loaded;
 static uint64_t cplay_lookup_missed_key,cplay_lookup_missed_tick=UINT64_MAX;
 static void *cplay_lookup(void *self,void **out,uint64_t key,uint64_t a4,uint64_t a5,uint64_t a6) {
     const cplay_lookup_fn original=(cplay_lookup_fn)(void *)(X4P(CPLAY_LOOKUP));
+    const int live=out && cplay_mode==CPLAY_SYNC && cplay_live(),level=live?cplay_asker_level():CPLAY_LEVEL_NONE;
+    if(live && cplay_level_far(level)) {*out=NULL;++cplay_near_masked_lookups;return (void *)out;}   /* none, on every client */
     void *result=original(self,out,key,a4,a5,a6);
+    if(live && *out) ++cplay_level_resident[cplay_level_index(level)];
     if(!out || *out || cplay_mode!=CPLAY_SYNC || !cplay_live()) return result;
+    if(cplay_noload) {cplay_noload_add(key);return result;}
     if(cplay_lookup_missed_tick==stats.issued && cplay_lookup_missed_key==key) return result;
     const sorder_loader loader=sorder_native_loader();
     if(cplay_residency(&loader,key)!=CPLAY_ABSENT) return result;
     uint32_t us=0;
-    InterlockedIncrement64(&cplay_lookup_absent);
-    const int got=cplay_load(&loader,key,CPLAY_WAIT_MS,&us);
+    InterlockedIncrement64(&cplay_lookup_absent);++cplay_level_absent[cplay_level_index(level)];
+    const int got=cplay_load(&loader,key,CPLAY_WAIT_MS,&us,!cplay_near);
     {   /* a row for the lookup's load too (motion 0, result 2 loaded / 3 not), so every sync load and its time is on record */
         cplay_row r;memset(&r,0,sizeof(r));r.tick=stats.issued;r.character=key;r.mode=(uint8_t)cplay_mode;r.load_us=us;
-        r.before[0]=CPLAY_ABSENT;r.before[1]=CPLAY_INVALID;r.loaded[0]=got>0?1:2;r.result=got>0?2:3;r.ordinal=UINT32_MAX;
+        r.before[0]=CPLAY_ABSENT;r.before[1]=CPLAY_INVALID;r.loaded[0]=got>0?1:2;r.result=got>0?2:3;r.ordinal=UINT32_MAX;r.level=(int8_t)level;r.npc=cplay_asker_id();
+        {   /* who asked (measurement): the client-local scope and the innermost image return addresses (9.00 RVAs) */
+            uint32_t frames[16];const unsigned n=view_ui_stack(frames,16);const unsigned scope=view_ui_scope();
+            r.scope=(uint8_t)scope;if(scope<VIEW_UI_SCOPES) ++cplay_scope_absent[scope];
+            for(unsigned i=0;i<n && i<6;i++) r.from[i]=frames[i];
+        }
         LONG64 at=InterlockedIncrement64(&cplay_rows)-1;cplay_ring[(uint64_t)at%CPLAY_RING]=r;
     }
     if(got>0) {InterlockedIncrement64(&cplay_lookup_loaded);return original(self,out,key,a4,a5,a6);}
@@ -260,8 +382,28 @@ static void cplay_keep_frame_with(const sorder_loader *loader,uint64_t tick) {
     }
 }
 static void cplay_keep_frame(uint64_t tick) {
+    if(cplay_noload && cplay_noload_count && (cplay_noload_last==UINT64_MAX || tick>=cplay_noload_last+CPLAY_KEEP_TICKS)) {
+        cplay_noload_last=tick;const sorder_loader loader=sorder_native_loader();
+        for(unsigned i=0;i<cplay_noload_count;i++)
+            if(!cplay_noload_seen[i] && cplay_residency(&loader,cplay_noload_keys[i])==CPLAY_RESIDENT) {cplay_noload_seen[i]=1;++cplay_noload_resident;}
+    }
     if(!cplay_keep_on || !cplay_keep_count) return;
     const sorder_loader loader=sorder_native_loader();cplay_keep_frame_with(&loader,tick);
+}
+/* native_gate_character_near_activation: the level an NPC's activation needs for its character (0: cplay_near's). */
+static int cplay_near_activation_set(double level) {
+    if(!(level>=0.0 && level<=11.0)) return 0;
+    cplay_near_activation=(int)level;return 1;
+}
+/* native_gate_character_near: the attention level a body needs for a character (0: no rule). */
+static int cplay_near_set(double level) {
+    if(!(level>=0.0 && level<=11.0)) return 0;
+    cplay_near=(int)level;
+    if(cplay_installed && cplay_mode==CPLAY_SYNC) {   /* armed already: the activation entry now (else at the arm) */
+        cplay_activate_install(cplay_near>0);
+        if(cplay_near>0 && !cplay_activate_installed) {cplay_near=0;return 0;}
+    }
+    return 1;
 }
 /* native_gate_character_keep, before or after arming: 1 on. */
 static int cplay_keep(int on) {
@@ -304,9 +446,13 @@ static int cplay_arm(int mode) {
     cplay_installed=1;cplay_stage="armed";
     cplay_lookup_absent=cplay_lookup_loaded=0;cplay_lookup_missed_tick=UINT64_MAX;
     if(mode==CPLAY_SYNC) cplay_lookup_install(1);   /* not there (another value in the entry): the plays work as before */
+    if(mode==CPLAY_SYNC && cplay_near>0) {cplay_activate_install(1);if(!cplay_activate_installed) cplay_near=0;}
     return 1;
 }
-static int cplay_owned(void) {return !cplay_installed || *(void *volatile *)(X4P(CPLAY_SLOT))==(void *)cplay_play;}
+static int cplay_owned(void) {
+    if(cplay_activate_installed && *(void *volatile *)(X4P(CPLAY_NPC_VTABLE)+CPLAY_ACTIVATE_SLOT)!=(void *)cplay_activate) return 0;
+    return !cplay_installed || *(void *volatile *)(X4P(CPLAY_SLOT))==(void *)cplay_play;
+}
 /* Main-thread tick check; any failure stops the gate with reason 188. */
 static int cplay_check(void) {
     if(InterlockedCompareExchange64(&cplay_failures,0,0)) return 0;
@@ -314,6 +460,7 @@ static int cplay_check(void) {
     return why?cplay_fail(why):1;
 }
 static void cplay_restore(void) {
+    cplay_activate_install(0);
     cplay_lookup_install(0);
     if(!cplay_installed) return;
     if(cplay_swap((void *)cplay_play,X4P(CPLAY_PLAY))) {cplay_installed=0;cplay_restored=1;} /* a foreign value stays */
@@ -327,22 +474,33 @@ static int cplay_row_text(uint64_t index,char *out,size_t cap) {
     const cplay_row *r=&cplay_ring[index%CPLAY_RING];
     static const char state[3]={'a','r','i'},load[3]={'-','l','u'};
     n=snprintf(out,cap,"index=%llu tick=%llu mode=%s ordinal=%u pair=%u character=%016llx motion=%016llx before=%c%c loaded=%c%c load_us=%u "
-        "result=%u caller=%016llx seed=%016llx exit=%016llx draws=%lld",(unsigned long long)index,(unsigned long long)r->tick,
+        "result=%u caller=%016llx seed=%016llx exit=%016llx draws=%lld level=%d scope=%u from=%x,%x,%x,%x,%x,%x npc=%016llx",(unsigned long long)index,(unsigned long long)r->tick,
         r->mode==CPLAY_SYNC?"sync":"observe",r->ordinal,r->pair,(unsigned long long)r->character,(unsigned long long)r->motion,
         state[r->before[0]%3],state[r->before[1]%3],load[r->loaded[0]%3],load[r->loaded[1]%3],r->load_us,r->result,
-        (unsigned long long)r->caller,(unsigned long long)r->seed,(unsigned long long)r->exit,r->draws==UINT32_MAX?-1LL:(long long)r->draws);
+        (unsigned long long)r->caller,(unsigned long long)r->seed,(unsigned long long)r->exit,r->draws==UINT32_MAX?-1LL:(long long)r->draws,r->level,
+        r->scope,r->from[0],r->from[1],r->from[2],r->from[3],r->from[4],r->from[5],(unsigned long long)r->npc);
     return n>0 && (size_t)n<cap?n:0;
 }
+static void cplay_levels_text(const uint64_t *v,char *out,size_t cap) {
+    size_t at=0;out[0]=0;
+    for(unsigned i=0;i<13 && at<cap;i++) {int n=snprintf(out+at,cap-at,i?",%llu":"%llu",(unsigned long long)v[i]);if(n<0) break;at+=(size_t)n;}
+}
 static int cplay_status(char *out,size_t cap) {
+    char absent[280],resident[280];cplay_levels_text(cplay_level_absent,absent,sizeof(absent));cplay_levels_text(cplay_level_resident,resident,sizeof(resident));
     int n=snprintf(out,cap,"mode=%s installed=%d frame=%llu calls=%llu frame_calls=%llu native=%llu foreign=%lld resident=%llu absent=%llu "
         "invalid=%llu loads=%llu unloaded=%llu load_us=%llu max_load_us=%llu keyed=%llu declined=%llu draws=%llu uncounted=%llu overflow=%llu "
-        "rows=%lld restored=%d stage=%s failures=%lld lookup=%d/%lld/%lld keep=%d:%u:%llu:%llu",cplay_mode_name(),cplay_installed,(unsigned long long)stats.issued,
+        "rows=%lld restored=%d stage=%s failures=%lld lookup=%d/%lld/%lld keep=%d:%u:%llu:%llu noload=%u:%u near=%d:%llu:%llu activate=%d:%llu:%d absent=%s resident=%s absent_scope=%llu,%llu,%llu,%llu,%llu,%llu,%llu",cplay_mode_name(),cplay_installed,(unsigned long long)stats.issued,
         (unsigned long long)cplay_calls,(unsigned long long)(cplay_tick==stats.issued?cplay_frame_calls:0),(unsigned long long)cplay_native,
         (long long)cplay_foreign,(unsigned long long)cplay_resident,(unsigned long long)cplay_absent,(unsigned long long)cplay_invalid,
         (unsigned long long)cplay_loads,(unsigned long long)cplay_unloaded,(unsigned long long)cplay_load_us,(unsigned long long)cplay_load_max_us,
         (unsigned long long)cplay_keyed,(unsigned long long)cplay_declined,(unsigned long long)cplay_draws,(unsigned long long)cplay_uncounted,
         (unsigned long long)cplay_overflow,(long long)cplay_rows,cplay_restored,cplay_stage,(long long)cplay_failures,
         cplay_lookup_installed,(long long)cplay_lookup_absent,(long long)cplay_lookup_loaded,cplay_keep_on,cplay_keep_count,
-        (unsigned long long)cplay_keep_touches,(unsigned long long)cplay_keep_dropped);
+        (unsigned long long)cplay_keep_touches,(unsigned long long)cplay_keep_dropped,cplay_noload_count,cplay_noload_resident,
+        cplay_near,(unsigned long long)cplay_near_masked_lookups,(unsigned long long)cplay_near_masked_plays,cplay_activate_installed,
+        (unsigned long long)cplay_activations,cplay_near_activation,absent,resident,
+        (unsigned long long)cplay_scope_absent[0],(unsigned long long)cplay_scope_absent[1],(unsigned long long)cplay_scope_absent[2],
+        (unsigned long long)cplay_scope_absent[3],(unsigned long long)cplay_scope_absent[4],(unsigned long long)cplay_scope_absent[5],
+        (unsigned long long)cplay_scope_absent[6]);
     return n>0 && (size_t)n<cap?n:0;
 }

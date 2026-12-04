@@ -70,7 +70,7 @@ static void test_conversation_owner(void) {
         cvo_owner=2;cvo_restore_at(region);assert(!cvo_installed && !cvo_owner && cvo_pins(region,(uintptr_t)region));
         {uintptr_t bad=1;memcpy(region+cvo_events[3].vtable+8,&bad,8);assert(!cvo_pins(region,(uintptr_t)region));}
     }
-    {char text[512];cvo_owner=2;cvo_owner_tick=77;assert(cvo_status(text,sizeof(text))>0 && strstr(text,"armed=1") && strstr(text,"owner=2 since=77") && strstr(text,"dispatches=6"));}
+    {char text[768];cvo_owner=2;cvo_owner_tick=77;assert(cvo_status(text,sizeof(text))>0 && strstr(text,"armed=1") && strstr(text,"owner=2 since=77") && strstr(text,"dispatches=6"));}
     /* the event check the capture (gate.ui_missions_push) and the apply ask: slot 2's start passes with owners armed, not
      * without (the first live run, crew --conversations of 19 Nov, was refused at the push: it asked for slot 1 alone);
      * the answer to a ship's question too, with owners (it takes the conversation that follows for its slot), not without */
@@ -116,4 +116,52 @@ static void test_conversation_owner_native_image(const char *path) {
     assert(cvo_screen_pins(mapped,(uintptr_t)mapped));   /* the conversation branch's menu call, the holder, the dialog listener's slot */
     {unsigned char keep=X4B(mapped,CVO_MENU_CALL)[2];X4B(mapped,CVO_MENU_CALL)[2]^=1;assert(!cvo_screen_pins(mapped,(uintptr_t)mapped));X4B(mapped,CVO_MENU_CALL)[2]=keep;}
     printf("pinned native image conversation owner verified (the four conversation events' vtables: type and dispatch; the owner's screen: the dialog listener's slot, the menu call)\n");
+}
+
+/* lockstep_conversation_cancel.h: a menu open's cancel of the conversation of now, decided from its owner and this
+ * client's slot; any other caller is X4's own. */
+static unsigned test_cvc_calls;static void *test_cvc_manager;
+static unsigned char test_cvc_original(void *manager,unsigned char force) {assert(!force);test_cvc_manager=manager;++test_cvc_calls;return 1;}
+static void test_conversation_cancel(void) {
+    const uint32_t active_was=stats.active,slot_was=stats.slot;const DWORD ui_was=ui_thread;
+    const int armed_was=cvo_armed;const unsigned owner_was=cvo_owner;unsigned char manager[0x200]={0};
+    stats.active=1;ui_thread=GetCurrentThreadId();cvo_armed=1;cvc_original_test=test_cvc_original;cvc_kept=cvc_refused=cvc_passed=0;
+    /* player 1 talks; player 2's client opens the map (Lua OpenMenu) or a menu by name: the menu opens, nothing cancelled */
+    cvo_owner=1;stats.slot=2;
+    for(unsigned i=0;i<CVC_SITES;i++) assert(cvc_rule(cvc_sites[i])==1 && cvc_dispatch(cvc_sites[i],manager,0)==1);
+    assert(cvc_kept==CVC_SITES && !test_cvc_calls);
+    /* ...player 1's own client: refused, nothing cancelled, the menu not opened */
+    stats.slot=1;assert(cvc_dispatch(0x2d4863u,manager,0)==0 && cvc_refused==1 && !test_cvc_calls);
+    /* nobody's conversation (MD's): slot 1's */
+    cvo_owner=0;assert(cvc_rule(0x8c8593u)==0);stats.slot=3;assert(cvc_rule(0x8c8593u)==1);
+    cvo_owner=3;assert(cvc_rule(0x8c86eeu)==0);   /* slot 3's own */
+    /* any other caller, another thread, a stopped session: X4's own cancel */
+    assert(cvc_dispatch(0xbf45a1u,manager,0)==1 && test_cvc_calls==1 && test_cvc_manager==manager && cvc_passed==1);   /* MD open_menu */
+    assert(cvc_rule(0x2d4864u)==-1 && cvc_rule(0x2d4862u)==-1);
+    ui_thread=GetCurrentThreadId()+1;assert(cvc_rule(0x2d4863u)==-1);ui_thread=GetCurrentThreadId();
+    stats.active=0;assert(cvc_rule(0x2d4863u)==-1);stats.active=1;
+    /* the synthetic image: no pins, nothing installed, the status says so */
+    assert(!cvc_installed && !cvc_install() && !strcmp(cvc_why,"pins") && cvc_intact());
+    {char text[768];assert(cvo_status(text,sizeof(text))>0 && strstr(text," cancel=0/5/1/1:pins"));}
+    cvc_original_test=NULL;cvc_kept=cvc_refused=cvc_passed=0;test_cvc_calls=0;cvc_why="off";
+    stats.active=active_was;stats.slot=slot_was;ui_thread=ui_was;cvo_armed=armed_was;cvo_owner=owner_was;
+    printf("conversation cancel: another player's menu keeps the conversation, the owner's own refused, X4's other callers "
+           "pass PASS\n");
+}
+/* The real image: the entry's pin, each site a call of the entry; installed on the mapped image, the entry runs through
+ * the trampoline (a manager that is not idle, no force, nothing to end: X4 answers 0 at once) and is restored. */
+static void test_conversation_cancel_native_image(const char *path) {
+    unsigned char *const prior=image;const uint32_t active_was=stats.active;
+    image=test_pmath_map(path);
+    assert(cvc_pins());
+    for(unsigned i=0;i<CVC_SITES;i++) {X4P(cvc_sites[i]-5u)[0]^=1;assert(!cvc_pins());X4P(cvc_sites[i]-5u)[0]^=1;}
+    assert(cvc_pins() && cvc_install() && cvc_installed && cvc_intact() && X4P(CVC_ENTRY)[0]==0xe9);
+    {   static unsigned char manager[0x200];int state=4;memcpy(manager+0x1a0,&state,4);manager[0x1a7]=0;
+        stats.active=0;cvc_passed=0;
+        assert(((cvc_fn)(void *)X4P(CVC_ENTRY))(manager,0)==0 && cvc_passed==1);   /* stub, our rule (not a site), trampoline, X4 */
+        stats.active=active_was;}
+    X4P(CVC_ENTRY+1)[0]^=1;assert(!cvc_intact());X4P(CVC_ENTRY+1)[0]^=1;
+    cvc_restore();assert(!cvc_installed && !memcmp(X4P(CVC_ENTRY),cvc_head,CVC_HEAD) && cvc_pins());
+    cvc_passed=0;cvc_why="off";image=prior;
+    printf("pinned native image conversation cancel verified (the entry, five menu-open sites; hooked, run through the trampoline, restored)\n");
 }

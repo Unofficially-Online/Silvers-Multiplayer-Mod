@@ -634,14 +634,39 @@ end
 -- worldspace (VR) mode. Returns the elements moved, the sum and the largest move (screen units): how far the step's
 -- placement was off the drawn ship in this frame; then the screen jitter of the biggest box on screen (the nearest large
 -- ship: the change of its per-frame screen motion from one frame to the next, X4LAN_BOX_LAST keeps the last two): its
--- count, sum of squares and largest (screen units). Its last line is the marker the gate looks for.
+-- count, sum of squares and largest (screen units). Then the HUD's target elements by their objects (a measurement, 3 Dec: the
+-- 0.25.1 report 'icons pop in and out'): objects that got an element since the last call, objects that lost theirs, and
+-- of the first those that had lost it within K.HUD_BOX_BACK_FRAMES calls (dropped and shown again: a pop). Its last line is
+-- the marker the gate looks for.
+K.HUD_BOX_BACK_FRAMES=60
 function K.hud_boxes_chunk()
- return [==[
+ return (([==[
 local P=X4LAN_BOX_PRIVATE
 local LAST={te=nil,x=nil,y=nil,dx=nil,dy=nil}
 X4LAN_BOX_LAST=LAST
+local LINK={frame=0,on={},gone={}}
+X4LAN_BOX_LINK=LINK
+local function links()
+ LINK.frame=LINK.frame+1
+ local now,ups,downs,backs={},0,0,0
+ for _,te in ipairs(P.targetElements) do
+  if te.connected and te.componentID then now[tostring(te.componentID)]=true end
+ end
+ for id in pairs(now) do
+  if not LINK.on[id] then
+   ups=ups+1
+   local g=LINK.gone[id]
+   if g and LINK.frame-g<=BACK then backs=backs+1 end
+   LINK.gone[id]=nil
+  end
+ end
+ for id in pairs(LINK.on) do if not now[id] then downs=downs+1;LINK.gone[id]=LINK.frame end end
+ LINK.on=now
+ if LINK.frame%600==0 then for id,g in pairs(LINK.gone) do if LINK.frame-g>BACK then LINK.gone[id]=nil end end end
+ return ups,downs,backs
+end
 X4LAN_BOXES=function()
- if type(P)~='table' or P.useWorldSpacePositions or type(P.targetElements)~='table' then return 0,0,0,0,0,0 end
+ if type(P)~='table' or P.useWorldSpacePositions or type(P.targetElements)~='table' then return 0,0,0,0,0,0,0,0,0 end
  local n,sum,max=0,0,0
  local big,bx,by,barea=nil,nil,nil,0
  local maxsize=config.maxRectangleScreenSize
@@ -691,9 +716,10 @@ X4LAN_BOXES=function()
   LAST.dx,LAST.dy=nil,nil
  end
  LAST.te,LAST.x,LAST.y=big,bx,by
- return n,sum,max,jn,jsq,jmax
+ local ups,downs,backs=links()
+ return n,sum,max,jn,jsq,jmax,ups,downs,backs
 end
-X4LAN_HBOX=1]==]
+X4LAN_HBOX=1]==]):gsub('BACK',tostring(K.HUD_BOX_BACK_FRAMES)))
 end
 function K.player_colour_chunk(list)
  local lines={'local rc=config.relationColor local base=rc[6]',
@@ -1709,6 +1735,13 @@ function K.session(p)
     log('UI_MODE_SOUND tick='..tick..' slot='..k..' activity='..was..'>'..now..' sound='..sound..' played='..tostring(ok and true or false))
    end
   end
+  -- ...and its cockpit tint (3 Dec, "the orange UI effect doesn't appear for player 2"): the mode's colour, or X4's reset
+  -- when its last mode ends (lockstep_mode_tint.h; this client's screen only). Row UI_MODE_TINT.
+  local tint=K.MODE_SOUNDS[now] and now or (K.MODE_SOUNDS[was] and 0 or nil)
+  if tint and gate.mode_tint then
+   local ok,done=pcall(gate.mode_tint,tint)
+   log('UI_MODE_TINT tick='..tick..' slot='..k..' activity='..was..'>'..now..' tint='..tint..' done='..tostring(ok and done==1))
+  end
  end
  -- The module's part of the probe's frame; the receipt joins the pilot receipt.
  function S.frame(tick)
@@ -1730,7 +1763,7 @@ function K.session(p)
   local receipt=assert(gate.ui_replay_frame(),'ui replay receipt unavailable')
   -- Every slot's activity and soft target as they change: what the receipt hashes, readable.
   local slots=receipt:match('|(.*)$')
-  if slots and slots~=S.slots then S.slots=slots;log('UI_REPLAY_SLOTS tick='..tick..' '..slots);S.mode_sounds(tick,slots) end
+  if slots and slots~=S.slots then S.slots=slots;K.slots_now=slots;log('UI_REPLAY_SLOTS tick='..tick..' '..slots);S.mode_sounds(tick,slots) end
   local extra=''
   for _,part in ipairs(S.extras) do extra=extra..part(tick) end   -- another core's receipt
   return receipt..fleet_rows(tick)..missions_frame(tick)..(S.trade and S.trade.frame(tick) or '')..extra
@@ -1747,7 +1780,7 @@ end
 -- read; per slot), so in the canonical frame client k's toggle read slot 1's autopilot (off), took the start branch for
 -- slot 1's player and answered false before any capture: player k's autopilot stayed on. The docked menu's button and
 -- the map's Shift+A (C.ToggleAutoPilot(false)) run in client k's presentation scope and stop slot k's (live, rk16).
-K.SCOPED={interact_on=true,interact_rows=true,interact_click=true,company_look=true,fleet_look=true,build_look=true,account=true,ap_toggle=true,seat_take=true,hud_weapons=true,cover_ui=true,cover_button=true,stance_set=true,place=true,suit_to=true,dock_named=true,panel_find=true,hack_yes=true,inv_total=true,trader_pick=true,trader_look=true,itemtrader_buy=true,foot_where=true,transport_list=true,transport_to=true,transport_named=true,target_slot=true,target_obj=true,target_none=true,target_home=true,dock_home=true,suit_home=true,guidance_slot=true,guidance_end=true,guidance_set=true,guidance_look=true,guidance_pos=true,course_look=true,inv_read=true,inv_drop=true,inv_research_seen=true,inv_research_hqs=true,toplevel_tab=true,menu_back=true,escort_colour=true,escort_select=true,escort_map=true,aim_look=true,crosshair_look=true}
+K.SCOPED={obj_dist=true,interact_on=true,interact_rows=true,interact_click=true,company_look=true,fleet_look=true,build_look=true,account=true,ap_toggle=true,seat_take=true,hud_weapons=true,cover_ui=true,cover_button=true,stance_set=true,place=true,suit_to=true,dock_named=true,panel_find=true,hack_yes=true,inv_total=true,trader_pick=true,trader_look=true,itemtrader_buy=true,foot_where=true,transport_list=true,transport_to=true,transport_named=true,target_slot=true,target_obj=true,target_none=true,target_home=true,dock_home=true,suit_home=true,guidance_slot=true,guidance_end=true,guidance_set=true,guidance_look=true,guidance_pos=true,course_look=true,inv_read=true,inv_drop=true,inv_research_seen=true,inv_research_hqs=true,toplevel_tab=true,menu_back=true,escort_colour=true,escort_select=true,escort_map=true,aim_look=true,crosshair_look=true}
 -- The factions company_look reads its relations to (an own company's relations come from its own start).
 K.COMPANY_FACTIONS={'argon','antigone','hatikvah','teladi','ministry','paranid','holyorder','alliance','split','freesplit','terran','pioneers','boron','scaleplate','xenon','khaak'}
 -- own_look reads this client's player as its own screens show it: in the probe's canonical frame X4's player is slot
@@ -1758,6 +1791,11 @@ for _,name in ipairs({'own_look'}) do K.SCOPED[name]=true end
 -- the activity (travel, scan, scan_longrange, seta, none: GetPlayerActivity), the autopilot (IsAutoPilotActive, the
 -- HUD's assist_autopilot icon) and flight assist. tools/dev/action_tests.py scenario modes reads it for every player.
 K.SCOPED.mode_look=true
+-- ap_named (3 Dec, action test apxtalk): the autopilot of this client's own player, as ap_toggle
+K.SCOPED.ap_named=true
+-- seta_look (read only, K.SCOPED): the session's SETA (lockstep_seta.h) and this client's own activity as its HUD reads it.
+K.SCOPED.seta_look=true
+K.SCOPED.seta_set=true
 -- The stock calls of the station overview and the station menu's trade settings, by what their names hold.
 function K.station_call(what)
  local name=tostring(what):match('^[%w_]+') or ''
@@ -1768,9 +1806,11 @@ function K.station_call(what)
 end
 -- A canonical op is the probe's own call, not a person's click: a test fixture that every client's plan holds at the same
 -- tick (MD runs it on every client alike, nothing is captured).
-K.CANONICAL={cover_look=true,cover_blow=true,cover_trigger=true,panel_look=true,refit_why=true,dock_approach=true,dock_warp=true,station_blueprints=true,mis_fixture=true,mt_offer=true,gm_limit=true,slot_kill=true,slot_airlock=true,launch_stock=true,hold_stock=true,hull_set=true,marines_stock=true,abandon=true,dock_kit=true,wallet=true,probe_far=true,groups_look=true,escort_look=true,escort_front=true,inv_seed=true,inv_look=true,inv_join_state=true,inv_join_give=true,transporter_find=true,tide=true}
+K.CANONICAL={sector_warp=true,cover_look=true,cover_blow=true,cover_trigger=true,panel_look=true,refit_why=true,dock_approach=true,dock_warp=true,station_blueprints=true,mis_fixture=true,mt_offer=true,gm_limit=true,slot_kill=true,slot_airlock=true,launch_stock=true,hold_stock=true,hull_set=true,marines_stock=true,abandon=true,dock_kit=true,wallet=true,probe_far=true,groups_look=true,escort_look=true,escort_front=true,inv_seed=true,inv_look=true,inv_join_state=true,inv_join_give=true,transporter_find=true,tide=true}
 -- the mission sweep's and the mission bot's ops (tools/dev/mission_sweep.py, native_gate_mission_bot.lua)
 for _,name in ipairs({'gm_force','god','offers_gen'}) do K.CANONICAL[name]=true end
+-- the kill reward's and the world scene's fixtures (tools/dev/action_tests.py bounty, scene)
+for _,name in ipairs({'police_licence','place_tree'}) do K.CANONICAL[name]=true end
 -- Refused entries the stock HUD calls by itself, not on a person's action: logged, no info line. AddKnownItem: the
 -- encyclopedia entry the HUD adds for whatever comes into view (45 refusals and their info lines in a playtest of 9 Nov).
 K.GUARD_QUIET={AddKnownItem=true}
@@ -2775,6 +2815,32 @@ function K.script(plan,start,tools)
   if op=='travel' then call=function() tools.C.StartPlayerActivity('travel');return 'ffi' end
   elseif op=='travel_stop' then call=function() tools.C.StopPlayerActivity('travel');return 'ffi' end
   elseif op=='travel_key' then call=function() return tools.gate.pilot_stock_inject('action',0x12f,0) end
+  -- This client's SETA key ({tick,'seta_key'}: ask, the next one stop asking; lockstep_seta.h), as travel_key.
+  elseif op=='seta_key' then call=function() return tools.gate.pilot_stock_inject('action',0xe1,0) end
+  -- This client's player asks for SETA or stops asking ({tick,'seta_set',1|0}): the key only when its own activity is not
+  -- already that (an interruption or the travel drive may have ended the request). Scoped: its own HUD's activity.
+  elseif op=='seta_set' then call=function()
+    local ok,activity=pcall(function() return tools.env.GetPlayerActivity() end)
+    local on=ok and activity=='seta'
+    if (e[3]==1)==on then return 'kept activity='..tostring(activity) end
+    return 'key='..tostring(tools.gate.pilot_stock_inject('action',0xe1,0))..' activity='..tostring(activity) end
+  -- Read-only: the session's SETA as the gate decided it for this step and this client's own activity ({tick,'seta_look'}):
+  -- the speed, running, the present / asking / held slots (masks), the last interruption (slot:reason@tick), the game time.
+  elseif op=='seta_look' then call=function()
+    local speed,engaged,present,requests,veto,last_slot,last_reason,last_tick,game,fast=tools.gate.seta_state()
+    local ok,activity=pcall(function() return tools.env.GetPlayerActivity() end)
+    -- this client's own ship's sector (own, as the activity: the report compares the rest between the clients)
+    local okS,sector=pcall(function()
+      local env=tools.env
+      local ship=env.ConvertStringToLuaID(tostring(tools.C.GetPlayerOccupiedShipID()))
+      local s=ship and env.GetContextByClass(ship,'sector',false)
+      return s and tostring(env.GetComponentData(s,'macro')) or 'none' end)
+    pcall(ffi.cdef,'bool IsAutoPilotActive(void);')
+    local okA,ap=pcall(function() return tools.C.IsAutoPilotActive() end)
+    return string.format('activity=%s speed=%.4f engaged=%s present=%s requests=%s veto=%s last=%s:%s@%s game=%.6f fast=%.3f sector=%s autopilot=%s',
+     ok and tostring(activity) or 'err',speed or -1,tostring(engaged),tostring(present),tostring(requests),tostring(veto),
+     tostring(last_slot),tostring(last_reason),tostring(last_tick),game or -1,fast or -1,okS and tostring(sector) or 'err',
+     okA and tostring(ap) or 'err') end
   -- This client's scan mode key ({tick,'scan_key'}: on, the next one off), as travel_key.
   elseif op=='scan_key' then call=function() return tools.gate.pilot_stock_inject('action',0x130,0) end
   -- This client's player starts the deep scan of its target ({tick,'scan_start'}), through the call the UI's scan
@@ -2821,6 +2887,21 @@ function K.script(plan,start,tools)
   -- The autopilot to any saved object, as the map's "Autopilot" on a station (e.g. to get within docking range first).
   elseif op=='ap_obj' then call=function() return tools.env.StartAutoPilot(tools.saved_lua(e[3])) end
   elseif op=='ap_stop' then call=function() return tools.env.StopAutoPilot() end
+  -- {tick,'ap_named',NAME[,OWNER]}: the autopilot to the ship of that name and owner (terran), as the map's "Autopilot"
+  -- on it (scoped, K.SCOPED: this client's own player). {tick,'destroy_named',NAME[,OWNER]}: test only (MD Destroy, a UI
+  -- event of this client's): that ship leaves the world (an autopilot's target gone: its "Target is invalid").
+  -- Read only: {tick,'named_look',NAME[,OWNER]}: 'found' once that ship exists, else 'no_ship' (a scenario waiting for a
+  -- ship another player's input makes: its runtime ID is shared some ticks after it appears, apxtalk run 20261203-184440).
+  elseif op=='ap_named' or op=='destroy_named' or op=='named_look' then call=function()
+    for _,object in ipairs(tools.env.GetContainedObjectsByOwner(e[4] or 'terran') or {}) do
+     if tools.env.GetComponentData(object,'name')==e[3] then
+      if op=='named_look' then return 'found' end
+      if op=='destroy_named' then tools.env.AddUITriggeredEvent('X4LAN_UiReplay','Destroy',{ship=object});return 'lua' end
+      local started=tools.env.StartAutoPilot(object)   -- X4's Lua answers nothing
+      return 'started '..tostring(started)
+     end
+    end
+    return 'no_ship' end
   -- The HUD's and the map's toggle (menu_docked.lua buttonAutoPilot, menu_map.lua Shift+A), scoped (K.SCOPED).
   elseif op=='ap_toggle' then call=function() return tools.C.ToggleAutoPilot(false) end
   -- Plot course (the map's menu.plotCourse: SetGuidance with no offset) to a saved object for this client's own
@@ -3179,6 +3260,12 @@ function K.script(plan,start,tools)
     end
   -- Where this client's player is: tools.foot_where() (the probe's text: the player's room and place in it).
   elseif op=='foot_where' then call=function() return tools.foot_where() end
+  -- {tick,'effect_distance',V}: this client's own "Effect distance" as the options menu's slider sets it
+  -- (menu.callbackGfxEffectDistance: SetGfxQualityOption(0), SetEffectDistanceOption(V)), read back. A player's local
+  -- setting, never captured: the simulation must not see it (lockstep_region_camera.h 'Effect distance').
+  elseif op=='effect_distance' then call=function()
+    SetGfxQualityOption(0);SetEffectDistanceOption(e[3])
+    return string.format('effect_distance=%.2f',GetEffectDistanceOption()) end
   elseif op=='undock' then call=function() return ffi.string(tools.C.UndockPlayerShip(false)) end
   -- Read only: X4's answer to "may this client's player undock now" ({tick,'undock_check'}: 'granted', or why not,
   -- e.g. 'tradecomputerbusy' for some seconds after a docked trade), as the dock menu asks before it offers the button.
@@ -3311,6 +3398,14 @@ function K.script(plan,start,tools)
   -- {tick,'menu_open',MENU}: that stock menu on this client's screen as its hotkey opens it (OpenMenu with the plain
   -- parameter; 'MapMenu': the map); {tick,'menu_close',MENU}: closed as Escape closes it (Helper.closeMenu).
   elseif op=='menu_open' then call=function() tools.env.OpenMenu(e[3],{0,0,true},nil);return 'opened' end
+  -- {tick,'menus_shown'}: read only: the names of the menus on this client's screen ('none': no menu), e.g. what a key
+  -- posted to this client's window opened.
+  elseif op=='menus_shown' then call=function()
+    local names={}
+    for _,menu in ipairs(tools.env.Menus or {}) do
+     if type(menu)=='table' and menu.shown then names[#names+1]=tostring(menu.name) end
+    end
+    return 'shown='..(#names>0 and table.concat(names,',') or 'none')..' ' end
   elseif op=='menu_close' then call=function()
     local menu=tools.menu(e[3])
     if not menu then return 'no_menu' end
@@ -3685,6 +3780,10 @@ function K.script(plan,start,tools)
   -- Test fixture (MD DockWarp, canonical): {tick,'dock_warp',SLOT[,UP[,AHEAD]]}: that slot's ship UP metres (30) over the
   -- dock it was assigned and AHEAD metres (0) along the dock's z, facing along it, at rest, as if a person had flown
   -- it there (within the docking computer's reach; X4's own check then lands it).
+  -- Test fixture (MD SectorWarp, canonical): {tick,'sector_warp',SLOT,SECTOR_MACRO[,X,Y,Z]}: that slot's ship into that
+  -- sector at X,Y,Z metres (0), at rest: the players far apart (other clusters) for a test.
+  elseif op=='sector_warp' then call=function()
+    tools.env.AddUITriggeredEvent('X4LAN_UiReplay','SectorWarp',{ship=tools.slot_lua(e[3]),slot=e[3],sector=e[4],x=e[5] or 0,y=e[6] or 0,z=e[7] or 0});return 'lua' end
   elseif op=='dock_warp' then call=function()
     tools.env.AddUITriggeredEvent('X4LAN_UiReplay','DockWarp',{ship=tools.slot_lua(e[3]),slot=e[3],up=e[4] or 30,ahead=e[5] or 0});return 'lua' end
   -- Test cheat (MD God, canonical): {tick,'god',SLOT}: that slot's ship cannot lose its hull (X4's own minimum hull, 100 %).
@@ -3693,6 +3792,15 @@ function K.script(plan,start,tools)
   elseif op=='hull_set' then call=function()
     local lua=type(e[3])=='number' and tools.slot_lua(e[3]) or tools.saved_lua(e[3])
     tools.env.AddUITriggeredEvent('X4LAN_UiReplay','Hull',{ship=lua,percent=e[4]});return 'lua' end
+  -- Test fixture (MD Licence, canonical: in every client's plan at the same tick; kill rewards, 3 Dec):
+  -- {tick,'police_licence',SLOT}: the players' faction gets the police licence of the police of slot SLOT's ship's zone
+  -- (X4 then rewards a kill of that police's enemies: md/notifications.xml IllegalActivity). Row LICENCE_SET.
+  elseif op=='police_licence' then call=function()
+    tools.env.AddUITriggeredEvent('X4LAN_UiReplay','Licence',{ship=tools.slot_lua(e[3])});return 'lua' end
+  -- Test fixture (MD PlaceTree, canonical; a world scene per player, 3 Dec): {tick,'place_tree',1} arms the fixture's
+  -- world tree of the Hyperion sighting's shape, {tick,'place_tree',0} makes it wait again. Rows PLACETREE_*.
+  elseif op=='place_tree' then call=function()
+    tools.env.AddUITriggeredEvent('X4LAN_UiReplay','PlaceTree',{on=(e[3]==1 or e[3]==true) and 1 or 0});return 'lua' end
   -- Test only (MD Friendly, canonical: in every client's plan at the same tick; friendly fire, 24 Nov):
   -- {tick,'friendly',SLOT,NAME[,FACTION[,MACRO[,METRES[,PILOT[,SHIELD[,HULL[,HOLD[,FLOOR[,SIDE[,RESPONSE[,UNARMED[,SKILL]]]]]]]]]]]]}: a ship of FACTION (terran)
   -- with its pilot (PILOT 0: none, it stays put; SHIELD 0: its shield down at the start; HULL: its hull percentage; HOLD 1: its
@@ -3731,7 +3839,7 @@ function K.script(plan,start,tools)
     if e[7] and e[7]~=3000 then t.d=e[7] end
     if e[8] and e[8]~=2 then t.c=e[8] end
     if e[9]==1 then t.u=1 end
-    if e[10] then t.w=short(e[10]) end
+    if e[10] and e[10]~='' then t.w=short(e[10]) end   -- '': no warp (a FLOOR after it)
     if e[11] then t.k=e[11] end
     if e[12] and e[12]~='patrol' then t.o=e[12] end
     tools.env.AddUITriggeredEvent('X4LAN_UiReplay','Hostile',t);return 'lua' end
@@ -3972,8 +4080,15 @@ function K.script(plan,start,tools)
     local st=tools.gate.md_presentation_status and tostring(tools.gate.md_presentation_status()) or ''
     local skips={}
     for n in (st:match('by=(%S+)') or ''):gmatch('%d+') do skips[#skips+1]=n end
+    -- the cockpit tint as this client draws it (lockstep_mode_tint.h: tint=1 when coloured) and the notifications its MD
+    -- presentation left out (show_notification, the 6th: another player's, e.g. its autopilot's refusals)
+    local look=tools.gate.mode_tint_look and tostring(tools.gate.mode_tint_look()) or ''
     return 'activity='..(ok and tostring(activity) or 'err')..' autopilot='..(okA and tostring(ap) or 'err')..' assist='..(okF and tostring(fa) or 'err')..
-      ' tint_skipped='..(skips[8] or '-')..' sound_skipped='..(skips[12] or '-') end
+      ' tint_skipped='..(skips[8] or '-')..' sound_skipped='..(skips[12] or '-')..' note_skipped='..(skips[6] or '-')..
+      ' tint='..(look:match('tint=(%d)') or '-')..' rgb='..(look:match('rgb=(%S+)') or '-') end
+  -- Read only: {tick,'slot_look'}: every slot's activity/target/autopilot/... as the receipt's column has them now
+  -- (UI_REPLAY_SLOTS; the same on every client), e.g. a scenario waiting for another player's travel drive.
+  elseif op=='slot_look' then call=function() return 'slots='..tostring(K.slots_now or '-') end
   elseif op=='settings_look' then call=function() return tools.settings_look() end
   -- Test only (MD Marines and Abandoned, canonical): {tick,'marines_stock',SHIP,N}: N marines join that ship's crew;
   -- {tick,'abandon',SHIP,NAME[,METRES]}: an ownerless scout without a pilot, called NAME, appears METRES from that ship.
@@ -4353,6 +4468,18 @@ function K.script(plan,start,tools)
     return 'goto '..tostring(e[3]) end
   -- Test only, read only (scoped: this client's own player): {tick,'place'}: the sector and zone its ship is in now (the
   -- zone may be a highway), the position in the sector and the speed; under 'every', the course of a transition.
+  -- Test only, read only (scoped: this client's own player): {tick,'obj_dist',SAVED}: how far this player's ship is from
+  -- the saved object's centre (X4's GetDistanceBetween) and its speed: a ship flown at a station's centre that stops short
+  -- of it hit the hull; one that comes within a few metres of it flew through (scenario apart, 3 Dec).
+  elseif op=='obj_dist' then call=function()
+    pcall(ffi.cdef,'float GetDistanceBetween(UniverseID component1id, UniverseID component2id);')
+    local env=tools.env
+    local id=tools.C.GetPlayerOccupiedShipID()
+    local ship=env.ConvertStringToLuaID(tostring(id))
+    if not ship or tostring(ship)=='ID: 0' then return 'ship=none' end
+    local ok,d=pcall(tools.C.GetDistanceBetween,id,tools.saved_id(e[3]))
+    return string.format('d=%s speed=%s hull=%s shield=%s',ok and string.format('%.0f',d) or 'err',tostring(math.floor(tonumber(env.GetComponentData(ship,'speed')) or -1)),
+      tostring(env.GetComponentData(ship,'hullpercent')),tostring(env.GetComponentData(ship,'shieldpercent'))) end
   elseif op=='place' then call=function()
     local env=tools.env
     local ship=env.ConvertStringToLuaID(tostring(tools.C.GetPlayerOccupiedShipID()))

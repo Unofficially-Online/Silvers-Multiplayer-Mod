@@ -757,3 +757,46 @@ static void test_pdeath_cause(void) {
     printf("pilot death cause: a slot ship's KillEvent noted with X4's method and killer (UI thread, own kill, armed), the dead ship "
            "found after the pass PASS\n");
 }
+
+/* The seating's menu and the conversation of now (lockstep_pilot_death.h pvehk_menu): a seat change of slot k with another
+ * player's conversation running opens no menu on any client and cancels nothing; with slot k's own conversation every
+ * client cancels it and client k opens the menu; without a conversation, or from another caller, as before. */
+static unsigned test_pvmc_opened,test_pvmc_cancels;static void *test_pvmc_cancelled;
+static void test_pvmc_original(void *name) {(void)name;++test_pvmc_opened;}
+static unsigned char test_pvmc_cancel(void *manager,unsigned char force) {assert(!force);test_pvmc_cancelled=manager;++test_pvmc_cancels;return 1;}
+static void test_pvehk_menu_conversation(void) {
+    unsigned char *const base_was=pnat_base;const unsigned scope_was=pstk_scope_slot,capture_was=pstk_capture_slot;
+    const int cvo_armed_was=cvo_armed,conv_was=pvehk_menu_conv;const unsigned cvo_owner_was=cvo_owner;
+    static __attribute__((aligned(16))) unsigned char manager[0x200];uint64_t set_was,manager_was;
+    pnat_base=image;
+    memcpy(&set_was,X4B(pnat_base,CONV_SET),8);memcpy(&manager_was,X4B(pnat_base,CONV_MANAGER),8);
+    const uint64_t set=1;unsigned char *const m=manager;memcpy(X4B(pnat_base,CONV_SET),&set,8);memcpy(X4B(pnat_base,CONV_MANAGER),&m,8);
+    int state=4;memcpy(manager+0x1a0,&state,4);
+    pvehk_menu_original=test_pvmc_original;conv_cancel_override=test_pvmc_cancel;pvehk_menu_site_test=1;pvehk_menu_conv=1;
+    pvehk_menus_shown=pvehk_menus_kept=pvehk_menu_conv_kept=pvehk_menu_conv_cancelled=0;
+    cvo_armed=1;cvo_owner=1;
+    /* Player 2 is seated (slot 2's scope) while player 1 talks: no client opens the menu, nobody cancels. */
+    pstk_scope_slot=2;pstk_capture_slot=2;pvehk_menu(NULL);pstk_capture_slot=1;pvehk_menu(NULL);
+    assert(!test_pvmc_opened && !test_pvmc_cancels && pvehk_menu_conv_kept==2 && pvehk_menus_kept==2);
+    cvo_owner=0;pstk_capture_slot=2;pvehk_menu(NULL);assert(!test_pvmc_opened && pvehk_menu_conv_kept==3);   /* nobody's: slot 1's */
+    /* Player 2's own conversation: every client cancels it, client 2 opens the menu. */
+    cvo_owner=2;pstk_capture_slot=2;pvehk_menu(NULL);
+    assert(test_pvmc_opened==1 && test_pvmc_cancels==1 && test_pvmc_cancelled==manager && pvehk_menus_shown==1);
+    pstk_capture_slot=1;pvehk_menu(NULL);assert(test_pvmc_opened==1 && test_pvmc_cancels==2 && pvehk_menu_conv_cancelled==2);
+    /* Player 1 seated outside any scope during its own conversation (nobody's: slot 1's). */
+    cvo_owner=0;pstk_scope_slot=0;pstk_capture_slot=0;pvehk_menu(NULL);assert(test_pvmc_opened==2 && test_pvmc_cancels==3);
+    /* Idle manager, the rule off, another caller: as before. */
+    state=1;memcpy(manager+0x1a0,&state,4);cvo_owner=1;pstk_scope_slot=2;pstk_capture_slot=2;pvehk_menu(NULL);
+    assert(test_pvmc_opened==3 && test_pvmc_cancels==3);
+    state=4;memcpy(manager+0x1a0,&state,4);pvehk_menu_conv=0;pvehk_menu(NULL);assert(test_pvmc_opened==4 && test_pvmc_cancels==3);
+    pvehk_menu_conv=1;pvehk_menu_site_test=0;pvehk_menu(NULL);assert(test_pvmc_opened==5 && test_pvmc_cancels==3);
+    {uint64_t none=0;pvehk_menu_site_test=1;memcpy(X4B(pnat_base,CONV_SET),&none,8);pvehk_menu(NULL);
+     assert(test_pvmc_opened==6 && test_pvmc_cancels==3);}   /* the conversation system not up */
+    assert(pvehk_menu_conv_kept==3 && pvehk_menu_conv_cancelled==3);
+    memcpy(X4B(pnat_base,CONV_SET),&set_was,8);memcpy(X4B(pnat_base,CONV_MANAGER),&manager_was,8);
+    pvehk_menu_original=NULL;conv_cancel_override=NULL;pvehk_menu_site_test=-1;pvehk_menu_conv=conv_was;
+    pvehk_menus_shown=pvehk_menus_kept=pvehk_menu_conv_kept=pvehk_menu_conv_cancelled=0;
+    cvo_armed=cvo_armed_was;cvo_owner=cvo_owner_was;pstk_scope_slot=scope_was;pstk_capture_slot=capture_was;pnat_base=base_was;
+    printf("seating menu and conversation: another player's conversation kept on every client, the seated player's own "
+           "cancelled on every client, else as before PASS\n");
+}

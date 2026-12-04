@@ -29,10 +29,28 @@ ROWS = [
 ]
 
 
-def report_zip():
+def machine_json(vendor, threads, effects, workers):
+    return {'schema': 1, 'hardware': {'cpu': {'brand': f'{vendor} CPU', 'vendor': vendor, 'physical_cores': threads // 2,
+                                              'logical_cpus': threads, 'x4_native_workers': workers,
+                                              'features': {'avx2': True, 'fma3': True}},
+                                      'memory': {'total_mb': 32768}, 'gpus': [{'name': 'GPU', 'driver': '1.0'}]},
+            'os': {'name': 'Windows 11', 'build': '26200.1'},
+            'x4': {'log': {'x4_version': '9.00 (634655)'}, 'dlcs': {'ego_dlc_boron': '900'}, 'extensions': []},
+            'mod': {'release': 'r1', 'gate_sha256': 'ab' * 32},
+            'settings': {'config': {'effectdistance': effects, 'lodfactor': '1.0', 'res_width': '1920',
+                                    'res_height': '1080', 'gamma': '1.0' if vendor == 'AuthenticAMD' else '1.2'}},
+            'network': {'path': 'relay'}, 'session': {'players': 2, 'start': 'x4ep1_gamestart_discover'}}
+
+
+MACHINES = {'R-AAAA': machine_json('AuthenticAMD', 32, '1.0', 30), 'R-BBBB': machine_json('GenuineIntel', 16, '0.50', 14)}
+
+
+def report_zip(machine=None):
     buffer = io.BytesIO()
     with zipfile.ZipFile(buffer, 'w') as z:
         z.writestr('report.json', json.dumps({'release': 'r1', 'game': GAME, 'slot': 1, 'scrubbed': {'ip': 2}}))
+        if machine is not None:
+            z.writestr('machine.json', json.dumps(machine))
         z.writestr('runs/20261201-120000-lobby1/summary.json', json.dumps(
             {'outcome': 'played', 'slot': 1, 'mode': 'relay', 'tick': 300, 'first_desync': 1, 'desync_ticks': 229,
              'stopped': {'client1': 104}}))
@@ -65,9 +83,9 @@ class FakeSsh:
         if command.startswith('cat '):
             out = ''.join(json.dumps(row) + '\n' for row in ROWS).encode() + b'not json\n'
         elif ' -cf - R-AAAA' in command:
-            out = folder_tar('R-AAAA', {'report.zip': report_zip(), 'meta.json': json.dumps(ROWS[0]).encode()})
+            out = folder_tar('R-AAAA', {'report.zip': report_zip(MACHINES['R-AAAA']), 'meta.json': json.dumps(ROWS[0]).encode()})
         elif ' -cf - R-BBBB' in command:
-            out = folder_tar('R-BBBB', {'report.zip': report_zip(), 'meta.json': json.dumps(ROWS[1]).encode()})
+            out = folder_tar('R-BBBB', {'report.zip': report_zip(MACHINES['R-BBBB']), 'meta.json': json.dumps(ROWS[1]).encode()})
         elif f' -cf - G-{GAME}' in command:
             barrier = {'first_digest_mismatch': 1, 'states': {'1': {'1': {'digest': 'aa', 'world': 5, 'blob': 'x'},
                                                                     '2': {'digest': 'bb', 'world': 5, 'blob': 'y'}}}}
@@ -123,6 +141,29 @@ class FetchReports(unittest.TestCase):
         self.assertNotIn('world:', text)                     # equal parts are not listed
         self.assertIn('desync-status.json: tick 229, desync True, first 1', text)
         self.assertTrue((Path(self.tmp.name) / f'G-{GAME}' / 'native-barrier.json').is_file())
+
+    def test_the_players_pcs_side_by_side(self):
+        self.assertEqual(self.main('game', GAME), 0)
+        text = '\n'.join(self.out)
+        self.assertIn('machine.json side by side (* = differs):', text)
+        rows = {line[2:32].strip(): line for line in self.out if line[:1] in ('*', ' ') and len(line) > 32}
+        for label in ('CPU vendor', 'cores / threads', 'X4 workers (layout)', 'config effectdistance', 'config gamma'):
+            self.assertTrue(rows[label].startswith('* '), label)        # differs
+        for label in ('X4 build', 'release', 'config lodfactor', 'resolution', 'DLCs'):
+            self.assertTrue(rows[label].startswith('  '), label)        # the same
+        self.assertIn('AuthenticAMD', rows['CPU vendor'])
+        self.assertIn('GenuineIntel', rows['CPU vendor'])
+        self.assertIn('16 / 32', rows['cores / threads'])
+        self.assertIn('differs: CPU, CPU vendor, cores / threads, X4 workers (layout), config effectdistance', text)
+        self.assertLess(text.index('machine.json side by side'), text.index('census:'))
+        self.out.clear()                                                 # the machine command, of fetched folders
+        folders = [str(Path(self.tmp.name) / code) for code in ('R-AAAA', 'R-BBBB')]
+        self.assertEqual(fetch.main(['machine', *folders], out=self.out.append), 0)
+        self.assertEqual(self.out[0], 'machine.json side by side (* = differs):')
+        self.assertTrue(all(len(line) <= 120 for line in self.out[:-1]))
+        self.out.clear()
+        fetch.main(['machine', str(Path(self.tmp.name))], out=self.out.append)
+        self.assertIn('no machine.json', self.out[0])
 
     def test_ssh_is_needed(self):
         with self.assertRaises(SystemExit):

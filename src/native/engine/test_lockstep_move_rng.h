@@ -6,8 +6,11 @@ static void test_mrng_original(void *self) {
     (void)self;test_mrng_seen=*test_mrng_word;
     for(unsigned i=0;i<test_mrng_draws;i++) {uint64_t s=*test_mrng_word*0x5851f42d4c957f2dULL+0x14057b7ef767814fULL;*test_mrng_word=(s>>30)|(s<<34);}
 }
-static double test_bclk_time;
+static double test_bclk_time,test_bclk_x4_elapsed,test_bclk_x4_remaining;
 static double test_bclk_now(void) {return test_bclk_time;}
+static double test_bclk_x4(unsigned which,void *self,uint64_t character,uint64_t motion) {
+    (void)self;(void)character;(void)motion;return which==1?test_bclk_x4_remaining:test_bclk_x4_elapsed;
+}
 static void test_move_rng(void) {
     const uint64_t saved_issued=stats.issued;const DWORD saved_ui=ui_thread;const uint32_t saved_active=stats.active;const int saved_phase=boot_phase;
     unsigned char object[16];memset(object,0,sizeof(object));
@@ -51,6 +54,35 @@ static void test_move_rng(void) {
         e->whole=0.8333;bclk_inside=0;assert(!bclk_clock(0x0000000700000021ULL,&elapsed,&whole));   /* outside a Move */
         bclk_inside=1;bclk_clock_on=0;assert(!bclk_clock(0x0000000700000021ULL,&elapsed,&whole));   /* off */
         bclk_inside=0;bclk_npc=0;bclk_now_override=NULL;memset(bclk_entries,0,sizeof(bclk_entries));bclk_answers=0;
+    }
+    /* An animation without a noted play (native_gate_body_clock_observe): its first ask in the body's Move takes a note
+     * from X4's answers, a forward step of X4's elapsed corrects the start (a stale first sight on a client that steps it
+     * rarely), and once over by this clock it stays over until X4 starts it again; a noted play's note is left alone. */
+    {   double elapsed=0,whole=0;const uint64_t m=0x0000000700000010ULL,character=0x0000000400001234ULL;
+        bclk_now_override=test_bclk_now;bclk_x4_override=test_bclk_x4;memset(bclk_entries,0,sizeof(bclk_entries));
+        bclk_answers=bclk_observed=bclk_refined=0;bclk_clock_on=1;bclk_observe_on=1;bclk_inside=1;bclk_npc=0x91;ui_thread=GetCurrentThreadId();
+        stats.issued=800;test_bclk_time=20.0333;test_bclk_x4_elapsed=0.0;test_bclk_x4_remaining=3.4812;   /* stale: started at 20.0 */
+        bclk_observe(NULL,character,m);assert(bclk_observed==1);
+        assert(bclk_clock(m,&elapsed,&whole) && fabs(elapsed)<1e-9 && fabs(whole-3.4812)<1e-9);
+        stats.issued=801;test_bclk_time=20.0667;bclk_observe(NULL,character,m);assert(!bclk_refined);   /* X4 has not stepped: runs on */
+        assert(bclk_clock(m,&elapsed,&whole) && fabs(elapsed-(20.0667-20.0333))<1e-9);
+        stats.issued=802;test_bclk_time=20.1;test_bclk_x4_elapsed=0.1;bclk_observe(NULL,character,m);assert(bclk_refined==1);   /* exact step */
+        assert(bclk_clock(m,&elapsed,&whole) && fabs(elapsed-0.1)<1e-9);
+        stats.issued=900;test_bclk_time=23.5;test_bclk_x4_elapsed=3.5;bclk_observe(NULL,character,m);
+        assert(bclk_clock(m,&elapsed,&whole) && elapsed>=whole);
+        stats.issued=901;test_bclk_time=23.5333;bclk_observe(NULL,character,m);assert(bclk_clock(m,&elapsed,&whole) && elapsed==whole && bclk_observed==1);
+        stats.issued=902;test_bclk_time=23.5667;test_bclk_x4_elapsed=0.0333;bclk_observe(NULL,character,m);   /* X4 restarts it: still over */
+        assert(bclk_observed==1 && bclk_clock(m,&elapsed,&whole) && elapsed==whole);
+        bclk_played(NULL,character,m,0,1);assert(!bclk_entry(0x91,bclk_motion_key(m),0)->observed);   /* a play notes it (declined: X4) */
+        assert(!bclk_clock(m,&elapsed,&whole));
+        bclk_entry_t *noted=bclk_entry(0x91,bclk_motion_key(0x0000000700000011ULL),1);noted->start=23.0;noted->whole=1.0;
+        bclk_observe(NULL,character,0x0000000700000011ULL);assert(!noted->observed && noted->start==23.0 && bclk_observed==1);   /* a noted play */
+        bclk_observe_on=0;bclk_observe(NULL,character,0x0000000700000012ULL);
+        assert(!bclk_clock(0x0000000700000012ULL,&elapsed,&whole) && bclk_observed==1);   /* off: X4 answers */
+        bclk_inside=0;bclk_observe_on=1;bclk_observe(NULL,character,0x0000000700000013ULL);assert(bclk_observed==1);   /* outside a Move */
+        {char status[512];assert(mrng_status(status,sizeof(status))>0 && strstr(status," observed=1/1/2"));}
+        bclk_observe_on=0;bclk_clock_on=0;bclk_inside=0;bclk_npc=0;bclk_x4_override=NULL;bclk_now_override=NULL;
+        memset(bclk_entries,0,sizeof(bclk_entries));bclk_answers=bclk_observed=bclk_refined=0;stats.issued=501;
     }
     /* A play outside its body's Move: the asks inside a Move name the character's body (key: its 24-bit index and type byte);
      * a play in the simulation's own scope elsewhere is that body's, one in a client's own scope (sim 0) is nobody's; a

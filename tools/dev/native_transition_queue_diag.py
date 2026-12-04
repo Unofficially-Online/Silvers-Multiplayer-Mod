@@ -1,6 +1,7 @@
 """Copied prebind queue observations; never accepted tickets or authority."""
 import hashlib
 import re
+from x4_rva_map import RVA   # a 9.00 RVA at the running build's place (X4LAN_NATIVE_IMAGE)
 
 PREFIX='NATIVE_GATE PLAYER_TRANSITION_QUEUE_DIAG'
 SUFFIX='|PLAYER_TRANSITION_QUEUE_DIAG_1'
@@ -44,7 +45,7 @@ def fields(raw,expected):
 def decode_valid(r,image):
     first=bytes.fromhex(r['first']);second=bytes.fromhex(r['second']);zero=bytes(16)
     if (not r['reads']&1 and r['type']) or (not r['reads']&2 and first!=zero) or (not r['reads']&4 and second!=zero):return False
-    d=r['decode'];expected=image+0x2c51c38
+    d=r['decode'];expected=image+RVA(0x2c51c38)
     if r['selection']!=1:return d==0 and r['reads']==0 and r['type']==0 and first==second==zero
     masks={1:7,2:1,3:0,4:1,5:1,6:3,7:7,8:7,9:7}
     if masks.get(d)!=r['reads']:return False
@@ -126,7 +127,7 @@ def evidence(log,config,transitions):
                     r['bound_agent']!=(w['agent'] if r['bound'] else 0)):raise ValueError('imported identity snapshot')
                 if r['kind']==1:
                     if r['agent'] or r['object'] or r['recipient_reads'] or not r['manager'] or r['manager_reads']!=1 or r['manager_match']!=1:raise ValueError('enqueue receiver')
-                elif (r['caller']!=image+0xeacf66 or r['manager'] or r['manager_reads'] or r['manager_match'] or
+                elif (r['caller']!=image+RVA(0xeacf66) or r['manager'] or r['manager_reads'] or r['manager_match'] or
                       r['recipient_reads']!=2 or r['object']!=r['imported_object'] or r['agent']!=w['agent']):raise ValueError('dispatch receiver')
                 if r['parent']:
                     parent=events[r['parent']]

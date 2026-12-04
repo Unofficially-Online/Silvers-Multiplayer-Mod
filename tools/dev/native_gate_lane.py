@@ -20,7 +20,8 @@ if any(arg=='--getup-diagnostic-config' or arg.startswith('--getup-diagnostic-co
     _policy_bytes=_policy_path.read_bytes();exec(compile(_policy_bytes,str(_policy_path),'exec'),_policy.__dict__)
     sys.modules['x4lan_getup_source_only']=_policy;_policy.remember(_policy_path,_policy_bytes);_policy.install();_policy.record_script(__file__)
 
-PROFILES = {'45850', '45851', '45853', '45854', '45855', '45856', '45857', '45858'}
+PROFILES = {'45850', '45851', '45853', '45854', '45855', '45856', '45857', '45858', '45859', '45860', '45861', '45862',
+            '45863', '45864', '45865', '45866', '45867', '45868', '45869', '45870'}
 SLOT = 'save_009'
 
 

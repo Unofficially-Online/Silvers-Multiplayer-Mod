@@ -6,6 +6,7 @@ import re
 import sys
 import tempfile
 import unittest
+from unittest import mock
 
 ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT / 'src'))
@@ -254,10 +255,24 @@ class Session(unittest.TestCase):
         self.assertIsNone(session.FAIL.search('[X4LAN] NATIVE_GATE ERROR DEFAULT_SKIPPED key=native_gate_render_fps'))
         self.assertTrue(session.FAIL.search('[X4LAN] NATIVE_GATE ERROR CONFIG_REFUSED native_gate_x'))
         self.assertTrue(session.FAIL.search('[X4LAN] NATIVE_GATE ERROR frame: attempt to index nil'))
-        args = session.client_command(Path('v'), 45851, 2)
+        with mock.patch.dict(os.environ, {'X4LS_GPU_MEMORY_MB': ''}):
+            args = session.client_command(Path('v'), 45851, 2)
         self.assertEqual(args[1:3], ['-personalfolderid', '45851'])
         self.assertIn(f'-seed:{session.SESSION_SEED}', args)
         self.assertTrue(re.fullmatch(r'x4ls-c2\.log', args[-1]))
+        self.assertNotIn('-gpumemorybudget', args)
+
+    def test_gpu_memory_budget(self):
+        # X4LS_GPU_MEMORY_MB (test only): -gpumemorybudget MB for every client, or per client
+        with mock.patch.dict(os.environ, {'X4LS_GPU_MEMORY_MB': '1536'}):
+            args = session.client_command(Path('v'), 45851, 2)
+        self.assertEqual(args[args.index('-gpumemorybudget') + 1], '1536')
+        self.assertEqual(args[-2:], ['-logfile', 'x4ls-c2.log'])
+        self.assertEqual([session.gpu_memory_mb('2:1536,3:2048', k) for k in (1, 2, 3)], [None, 1536, 2048])
+        self.assertIsNone(session.gpu_memory_mb('0', 1))
+        self.assertIsNone(session.gpu_memory_mb(None, 1))
+        with self.assertRaises(SystemExit):
+            session.gpu_memory_mb('lots', 1)
 
     def test_full_speed_opts_a_client_out_of_power_throttling(self):
         import subprocess
@@ -374,13 +389,24 @@ class Play(unittest.TestCase):
                 script.pop(0)()
             keep = session.time.sleep, profile.documents, session.tile
             session.time.sleep, profile.documents, session.tile = sleep, (lambda: docs), (lambda *a: 2)
+            hooked, relayed = [], []
+
+            def client_hook(k, line):   # the launcher's watcher (netplay.Flow.client_line); one that fails is logged
+                hooked.append((k, line))
+                if len(hooked) == 1:
+                    raise ValueError('a watcher bug')
             try:
-                o = session.Options(clients=2, overlay=Path(tmp), tick_hz=30, play=True)
+                o = session.Options(clients=2, overlay=Path(tmp), tick_hz=30, play=True, client_hook=client_hook,
+                                    relay_hook=relayed.append)
                 result = session.monitor_play(o, run_dir, None, clients, said.append)
             finally:
                 session.time.sleep, profile.documents, session.tile = keep
             self.assertEqual(result['outcome'], 'played')
             self.assertEqual(result['ended'], 'every X4 window closed')
+            self.assertIn((2, '[X4LAN] NATIVE_GATE STOP tick=120 reason=91 restored=1'), hooked)
+            self.assertEqual(len([line for k, line in hooked if k == 1]), 3)     # every line of each client
+            self.assertIn('NATIVE_GATE DESYNC tick=90 slots=2 first=90 mismatches=1', relayed)
+            self.assertTrue(any('the line watcher failed: ValueError: a watcher bug' in s for s in said))
             self.assertEqual((result['errors'], result['stopped'], result['exited']),
                              (3, {"client1": 1, "client2": 91}, {'client1': 0, 'client2': 3}))
             text = (run_dir / 'errors.log').read_text()

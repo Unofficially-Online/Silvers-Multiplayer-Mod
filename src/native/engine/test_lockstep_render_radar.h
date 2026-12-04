@@ -86,7 +86,7 @@ static void test_rad_unpresent(void) {
 static void test_rad_counters(void) {
     rradar_calls=rradar_idle=rradar_found=rradar_no_focus=rradar_table=rradar_frame_miss=rradar_level=rradar_identity=0;
     rradar_yaw=rradar_full_model=rradar_miss=rradar_rehung=rradar_written=rradar_restores=rradar_eye=rradar_foreign=0;
-    rradar_cached=rradar_full=rradar_nested=0;rradar_residual_last=rradar_residual_max=rradar_centre_err_max=rradar_d_last=rradar_d_max=0;
+    rradar_cached=rradar_full=rradar_nested=rradar_lag=0;rradar_lag_max=0;rradar_residual_last=rradar_residual_max=rradar_centre_err_max=rradar_d_last=rradar_d_max=0;
     memset(&rradar_d,0,sizeof(rradar_d));memset(&rradar_seen,0,sizeof(rradar_seen));
 }
 static void test_rad_reset(int mode) {
@@ -155,6 +155,28 @@ static void test_render_radar(void) {
         test_rd_floats(&mz,f);memcpy(test_rad_entry(1),f,64);test_rad_keep(before);
         test_rad_slot10(0);assert(rradar_miss==1 && !rradar_written && rradar_residual_last>RRADAR_MODEL_TOL && test_rad_bank_is(before));
         assert(!memcmp(test_rad_seen[1],before[1],64));
+    }
+    /* A lagged refill (3 Dec, the 0.25.1 jiggle): the entry made from a heading 0.1 rad off S's. It is the yaw model of its
+     * own heading (lag=) and turns to the drawn heading as a matching one does, 0.5 rad off too (the predictor's lead). */
+    {
+        rdisp_xf lagged,mz;double yl[9];
+        test_rad_reset(RRADAR_ROTATE);test_rad_sim(&s,0,NULL);
+        test_rad_pose(&lagged,0.1,0.2,0,100,0,50);assert(rradar_heading(&lagged,yl));test_rad_model(yl,&mz);test_rad_bank(&mz,NULL);
+        test_rad_keep(before);test_rad_slot10(0);
+        assert(rradar_yaw==1 && rradar_lag==1 && !rradar_miss && rradar_written==1 && rradar_lag_max>0.05 && rradar_lag_max<0.15);
+        assert(test_rad_saw_model(yd,0,NULL) && test_rad_bank_is(before) && rradar_centre_err_max<1e-3);
+        test_rad_pose(&lagged,0.1,0.8,0,100,0,50);assert(rradar_heading(&lagged,yl));test_rad_model(yl,&mz);test_rad_bank(&mz,NULL);
+        test_rad_keep(before);test_rad_slot10(0);
+        assert(!rradar_miss && rradar_lag==2 && rradar_written==2 && rradar_lag_max>0.45 && test_rad_saw_model(yd,0,NULL) && test_rad_bank_is(before));
+        char text[1600];assert(rradar_status(text,sizeof(text)) && strstr(text," lag=2/"));
+        /* rotate_sim (0.25.1's model, an A/B): the lagged entry is a miss there, nothing written. */
+        assert(rradar_mode_of("rotate_sim",10)==RRADAR_ROTATE_SIM && rradar_arm(RRADAR_ROTATE_SIM,0) && rradar_mode==RRADAR_ROTATE && !rradar_lag_on);
+        assert(rradar_arm(RRADAR_ROTATE_SIM,1) && !rradar_arm(RRADAR_ROTATE,1));
+        test_rad_reset(RRADAR_ROTATE);rradar_lag_on=0;test_rad_pose(&lagged,0.1,0.2,0,100,0,50);assert(rradar_heading(&lagged,yl));
+        test_rad_model(yl,&mz);test_rad_bank(&mz,NULL);test_rad_keep(before);test_rad_slot10(0);
+        assert(rradar_miss==1 && !rradar_lag && !rradar_written && test_rad_bank_is(before));
+        assert(rradar_status(text,sizeof(text)) && strstr(text,"mode=rotate_sim "));
+        rradar_lag_on=1;rradar_armed=1;rradar_pending=0;rradar_active=1;
     }
     /* The full model (the behavior's other axis: the ship's whole rotation): the bank of R_S, drawn R_D. */
     test_rad_reset(RRADAR_ROTATE);test_rad_sim(&s,1,NULL);test_rad_keep(before);test_rad_slot10(0);

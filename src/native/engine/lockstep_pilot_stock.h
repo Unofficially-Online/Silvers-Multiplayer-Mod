@@ -169,10 +169,13 @@ static uint64_t scm_starts,scm_stops,scm_unavailable,scm_left,scm_ship[PILOT_SLO
 static int scm_frame_slot(unsigned k,double now);
 static int scm_scan_step(unsigned char *player,double now);
 static void uirep_target_sweep(const unsigned char *player);   /* lockstep_ui_replay.h: a soft target that left the world */
-/* 0xe1 TOGGLE_SETA_MODE is refused for every slot (below), player 1 too: the gate's game step is fixed (one tick, one
- * step), SETA's ramp 0x72dac0 reads real time, and one player's SETA would set the speed of everybody's game. Before
- * 1 Dec it was replayed for slot 1 alone (md/modes.xml Mode_SETA on every client) and refused for 2..N: the host's SETA
- * ran for both players (0.23.0 report). */
+/* 0xe1 TOGGLE_SETA_MODE is refused for every slot (below), player 1 too, unless SETA for every player is armed
+ * (lockstep_seta.h, native_gate_seta): X4's SETA ramp 0x72dac0 reads real time, and one player's SETA would set the
+ * speed of everybody's game. Before 1 Dec it was replayed for slot 1 alone (md/modes.xml Mode_SETA on every client) and
+ * refused for 2..N: the host's SETA ran for both players (0.23.0 report). With lockstep_seta.h the key rides the record
+ * for every slot like the travel key; the activity is each player's request and the gate sets the speed. */
+static int seta_armed;   /* lockstep_seta.h */
+static int seta_may_start(const unsigned char *player);   /* lockstep_seta.h: md/modes.xml's test for slots 2..N */
 static const uint16_t pstk_replay_actions[]={0x7b,0x12f,0x131,0xdd,0x105,0x148};
 static const uint16_t pstk_replay_states[]={2,3,4,5,6,7,8,9,0xd,0xe,0xf,0x10,0x11,0x12,0x13,0x5a,0x70,0x71,0x72,0x73,0x74,0x75,0x76,0x77,0x50,0x85};
 static const uint16_t pstk_replay_ranges[]={1,2,3,4,5,6,0xa};
@@ -250,6 +253,8 @@ static unsigned pstk_verdict(unsigned kind,int id) {
     if(kind==PSTK_ACTION && (uirep_families&UIREP_FAMILY_AUTOPILOT) && id==0xb3) return PSTK_LOCAL;
     /* The scan mode's key (lockstep_scan_mode.h): it rides the record into X4's mode handler like the travel key. */
     if(kind==PSTK_ACTION && id==0x130 && scm_armed && (uirep_families&UIREP_FAMILY_TRAVEL)) return PSTK_REPLAY;
+    /* The SETA key (lockstep_seta.h): the same, into the handler's SETA case (0xd86eb9: stop when the activity is 4). */
+    if(kind==PSTK_ACTION && id==0xe1 && seta_armed && (uirep_families&UIREP_FAMILY_TRAVEL)) return PSTK_REPLAY;
     /* The scan key on a target: the client's own UI action handles it; its start of the scan is captured (StartScan). */
     if(kind==PSTK_ACTION && id==0x147 && scm_scan_on && (uirep_families&UIREP_FAMILY_FLIGHT)) return PSTK_LOCAL;
     if(kind==PSTK_ACTION) return pstk_listed(pstk_replay_actions,PSTK_COUNT(pstk_replay_actions),id)?PSTK_REPLAY:
@@ -273,7 +278,8 @@ static unsigned pstk_verdict_slot(unsigned kind,int id,unsigned slot) {
     if(slot>=2 && v==PSTK_REPLAY && pfoot_armed && pfoot_id(kind,id) && !pfslot_armed) return PSTK_REFUSE;
     if(slot>=2 && v==PSTK_REPLAY && kind==PSTK_ACTION && pstk_listed(pstk_slot_refused_actions,PSTK_COUNT(pstk_slot_refused_actions),id) &&
        !(id==0x12f && (uirep_families&UIREP_FAMILY_TRAVEL)) && /* travel: the UI replay's adapter acts on the slot's player */
-       !(id==0x131 && scl_armed && (uirep_families&UIREP_FAMILY_TRAVEL)))   /* long-range scan: the same adapter, lockstep_scan_long.h */
+       !(id==0x131 && scl_armed && (uirep_families&UIREP_FAMILY_TRAVEL)) &&   /* long-range scan: the same adapter, lockstep_scan_long.h */
+       !(id==0xe1 && seta_armed && (uirep_families&UIREP_FAMILY_TRAVEL)))     /* SETA: the same adapter, lockstep_seta.h */
         return PSTK_REFUSE;
     return v;
 }
@@ -436,6 +442,7 @@ static int pstk_capture(uint64_t tick,unsigned char out[PSTK_BYTES_MAX],unsigned
 }
 /* Staging from the wire (every client): the capture tick plus the agreed delay is the
  * one apply tick, still ahead of every pass, never before the capture window. */
+static int adapt_replay;   /* lockstep_adaptive.h: a journal replay (test only) */
 static int pstk_stage(unsigned slot,const unsigned char *bytes,unsigned length,uint64_t now) {
     pstk_record r;
     if(!pstk_slot_mask || slot<1 || slot>PILOT_SLOTS || !(pstk_slot_mask>>(slot-1)&1u) || !pstk_decode(bytes,length,&r) ||
@@ -445,7 +452,7 @@ static int pstk_stage(unsigned slot,const unsigned char *bytes,unsigned length,u
     uint64_t capture=now-back,apply=capture+pilot_delay;
     if(!capture || capture<pstk_capture_start || apply<=now || apply>=now+PSTK_RING) return 0;
     if(!pilot_slot_present(slot,capture)) return 0;   /* an absent slot's row is a stand-in: never a record (hot join) */
-    if(pstk_capturing && slot==pstk_capture_slot) for(unsigned i=0;i<PSTK_RING;i++) {
+    if(pstk_capturing && slot==pstk_capture_slot && !adapt_replay) for(unsigned i=0;i<PSTK_RING;i++) {   /* journal replay: the recorded player's */
         pstk_local *l=&pstk_locals[i];
         if(l->used && l->capture==capture && (l->length!=length || memcmp(l->bytes,bytes,length))) return 0; /* echo mismatch */
     }

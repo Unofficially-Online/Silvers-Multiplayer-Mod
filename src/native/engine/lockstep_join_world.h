@@ -6343,7 +6343,10 @@ static void join_admit_door(const join_tables *s,const join_tables *mine) {
  * asset index), the slot follows from them and the table's own order, so the saver records every note the table holds with
  * its slot, and the joiner's admission replaces its table with them: an animation running at T ends at the session's tick,
  * and the next play (its pick and start offset keyed by the tick and the person) is the session's. Status
- * bclk=on:written:own (own: notes the joiner held before, dropped) bclk_cap=notes. */
+ * bclk=on:written:own (own: notes the joiner held before, dropped) bclk_cap=notes. A note the clock took from X4's answers
+ * (native_gate_body_clock_observe, an animation without a noted play) carries JOIN_BCLK_OBSERVED in its slot word; the
+ * joiner keeps it observed (over once spent) and never refines it (its X4 played the animation anew at its load). */
+#define JOIN_BCLK_OBSERVED 0x80000000u
 static int join_bclk_on;
 static uint64_t join_bclk_written,join_bclk_own;
 static void join_capture_bclk(join_tables *t) {
@@ -6351,7 +6354,7 @@ static void join_capture_bclk(join_tables *t) {
     for(uint32_t i=0;i<BCLK_ENTRIES;i++) {
         const bclk_entry_t *e=&bclk_entries[i];join_bclk_rec r;
         if(!e->used || !e->id) continue;
-        memset(&r,0,sizeof(r));r.id=e->id;r.over_tick=e->over_tick;r.motion=e->motion;r.slot=i;
+        memset(&r,0,sizeof(r));r.id=e->id;r.over_tick=e->over_tick;r.motion=e->motion;r.slot=i|(e->observed?JOIN_BCLK_OBSERVED:0u);
         memcpy(&r.start,&e->start,8);memcpy(&r.whole,&e->whole,8);
         if(!JOIN_PUSH(t->bclk,t->nbclk,cap,r)) return;
     }
@@ -6362,8 +6365,9 @@ static void join_admit_bclk(const join_tables *s) {
     for(uint32_t i=0;i<BCLK_ENTRIES;i++) if(bclk_entries[i].used) ++join_bclk_own;
     memset(bclk_entries,0,sizeof(bclk_entries));
     for(uint32_t i=0;i<s->nbclk;i++) {   /* slots below BCLK_ENTRIES, each once: the package's shape check */
-        const join_bclk_rec *r=&s->bclk[i];bclk_entry_t *e=&bclk_entries[r->slot];
+        const join_bclk_rec *r=&s->bclk[i];bclk_entry_t *e=&bclk_entries[r->slot&~JOIN_BCLK_OBSERVED];
         e->id=r->id;e->over_tick=r->over_tick;e->motion=r->motion;e->used=1;memcpy(&e->start,&r->start,8);memcpy(&e->whole,&r->whole,8);
+        e->observed=(r->slot&JOIN_BCLK_OBSERVED)!=0;e->seen=e->observed?INFINITY:0.0;
         ++join_bclk_written;
     }
 }

@@ -17,9 +17,11 @@ the JSON body field the API table names.
 """
 import hashlib
 import http.client
+import io
 import json
 import os
 import ssl
+import time
 import urllib.error
 import urllib.parse
 import urllib.request
@@ -41,8 +43,33 @@ CHUNK = 64 * 1024
 USER_AGENT = 'x4mp-launcher/1'
 AUTH_HEADER = 'X-X4MP-Auth'
 SHA256_HEADER = 'X-X4MP-Sha256'
+LOG_TOKEN_HEADER = 'X-X4MP-Log-Token'   # a report's log_token: only its sender adds the parts of its whole log
 HTTP_PARTIAL = 206
 HTTP_RANGE_NOT_SATISFIABLE = 416
+
+
+class Throttled:
+    """A file read at most `rate` bytes a second, in small blocks (http.client sends a file body by reading it): an
+    upload beside a running game keeps the player's line free."""
+
+    def __init__(self, handle, rate, clock=time.monotonic, sleep=time.sleep):
+        self.handle = handle
+        self.rate = max(1024, int(rate))
+        self.clock = clock
+        self.sleep = sleep
+        self.started = None
+        self.done = 0
+
+    def read(self, size=-1):
+        if self.started is None:
+            self.started = self.clock()
+        block = max(1024, self.rate // 8)
+        data = self.handle.read(block if size is None or size < 0 else min(size, block))
+        self.done += len(data)
+        wait = self.started + self.done / self.rate - self.clock()
+        if wait > 0:
+            self.sleep(wait)
+        return data
 
 
 class MasterError(Exception):
@@ -284,16 +311,24 @@ class MasterClient:
             raise MasterError('upload_mismatch', 'the server stored other bytes than were sent', response.status)
         return answer
 
-    def send_report(self, path, game_id, release, slot, kind, note='', names=False, auto=False, timeout=120):
+    def send_report(self, path, game_id, release, slot, kind, note='', names=False, auto=False, timeout=120,
+                    extra=None, rate=None):
         """A problem report (lockstep.launcher.report's zip) to POST /reports: {code, size, others}. The game id links
-        the reports of one game's players; others: the slots of that game that sent one already."""
+        the reports of one game's players; others: the slots of that game that sent one already. extra: a desync
+        report's {part, tick} (a master of an older release ignores them); rate: at most this many bytes a second (a
+        desync report sent while the game runs must not take the player's line)."""
         path = Path(path)
         size = path.stat().st_size
         digest = _file_sha256(path)
         query = {'game': game_id or '', 'release': release, 'slot': int(slot or 0), 'kind': kind,
                  'names': '1' if names else '0', 'note': note or '', 'auto': '1' if auto else '0'}
+        for key in ('part', 'tick'):
+            value = (extra or {}).get(key)
+            if isinstance(value, int) and not isinstance(value, bool) and value >= 0:
+                query[key] = value
         headers = {'Content-Type': 'application/zip', 'Content-Length': str(size), SHA256_HEADER: digest}
-        with path.open('rb') as handle:
+        with path.open('rb') as raw_handle:
+            handle = Throttled(raw_handle, rate) if rate else raw_handle
             request = self._request('POST', '/reports', query=query, headers=headers, data=handle)
             response = self._open(request, timeout)
             try:
@@ -304,6 +339,34 @@ class MasterClient:
         answer = self._answer(response.status, raw)
         if not isinstance(answer.get('code'), str) or answer.get('size') != size:
             raise MasterError('bad_answer', 'the server did not confirm the report', response.status)
+        return answer
+
+    def send_log_part(self, code, token, name, index, count, path, offset, length, total, sha256, info=None, rate=None,
+                      timeout=120):
+        """One part of a report's whole X4 log (report.pack_log's xz: bytes offset..offset+length of `path`) to POST
+        /reports/<code>/log: {code, name, index, have, count, complete}. token: the report's log_token (its answer);
+        info: the log's mode, start, end, raw and lines, kept by the master; rate: at most this many bytes a second."""
+        with Path(path).open('rb') as handle:
+            handle.seek(offset)
+            data = handle.read(length)
+        query = {'name': name, 'index': int(index), 'count': int(count), 'bytes': int(total), 'sha256': sha256}
+        for key, value in (info or {}).items():
+            if isinstance(value, (int, str)) and not isinstance(value, bool):
+                query[key] = value
+        headers = {'Content-Type': 'application/octet-stream', 'Content-Length': str(len(data)),
+                   SHA256_HEADER: hashlib.sha256(data).hexdigest(), LOG_TOKEN_HEADER: token}
+        source = io.BytesIO(data)
+        request = self._request('POST', f'/reports/{_segment(code)}/log', query=query, headers=headers,
+                                data=Throttled(source, rate) if rate else source)
+        response = self._open(request, timeout)
+        try:
+            with response:
+                raw = response.read(ANSWER_MAX + 1)
+        except (OSError, http.client.HTTPException) as error:
+            raise MasterError('unreachable', str(error), 0) from error
+        answer = self._answer(response.status, raw)
+        if answer.get('index') != int(index) or answer.get('name') != name:
+            raise MasterError('bad_answer', 'the server did not confirm the part of the log', response.status)
         return answer
 
     def game_reports(self, game_id):

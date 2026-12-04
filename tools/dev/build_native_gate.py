@@ -65,6 +65,8 @@ def main():
 
 def build(args, p):
     if args.native_image and not args.test:p.error('--native-image requires --test')
+    if args.native_image:   # the evidence checkers map 9.00 RVAs to this image's build (tools/dev/x4_rva_map.py)
+        os.environ['X4LAN_NATIVE_IMAGE'] = str(args.native_image.resolve())
     compiler = compiler_path(args.zig)
     out = ROOT/'.local/native-lockstep/build'
     out.mkdir(parents=True, exist_ok=True)

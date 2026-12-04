@@ -43,6 +43,8 @@ static void test_nmesh_record(uint64_t id) {
     double t;memcpy(&t,test_nmesh_tls_block+NMESH_TLS_TIME,8);
     LONG at=InterlockedIncrement(&test_nmesh_built_count)-1;test_nmesh_built[at%64]=id;test_nmesh_built_time[at%64]=t;
 }
+/* The objects X4 has (nmesh_exists): every test ID but 0x9f0..0x9ff, the menu's torn-down scene. */
+static int test_nmesh_exists(uint64_t id) {return (id&0xff0u)!=0x9f0u;}
 static unsigned char test_nmesh_fake_busy(void *cache,uint64_t id) {
     assert(cache==test_nmesh_cache);
     if((LONG)id==InterlockedCompareExchange(&test_nmesh_busy_id,0,0)) return 1;
@@ -222,6 +224,24 @@ static void test_nav_mesh(void) {
     test_nmesh_reset();assert(nmesh_join_with(test_nmesh_cache,20,10.0,1000));
     test_nmesh_request(0x203,1);test_nmesh_request(0x202,0);test_nmesh_request(0x201,0);
     assert(nmesh_join_with(test_nmesh_cache,21,10.5,2000) && test_nmesh_built_count==3 && nmesh_frame_text(text,sizeof(text)) && !strcmp(text,first));
+    /* Builds of objects X4 no longer has (the start menu's scene after the load: X4's build finds no object by the ID) leave the
+     * receipt: a client that also built two such IDs at that join has the receipt of one that built none (SWI test, 3 Dec
+     * 2026: client 2's seven menu IDs at ticks 0 and 9 parted the receipt from tick 1); a join with only those keeps it as it
+     * was; they are counted (gone=). Objects that exist fold as before, keyed or not (these are all unkeyed). */
+    nmesh_exists=test_nmesh_exists;
+    test_nmesh_reset();assert(nmesh_join_with(test_nmesh_cache,20,10.0,1000));
+    test_nmesh_request(0x9f1,0);test_nmesh_request(0x201,0);test_nmesh_request(0x202,0);test_nmesh_request(0x9f2,1);test_nmesh_request(0x203,1);
+    assert(nmesh_join_with(test_nmesh_cache,21,10.5,2000) && test_nmesh_built_count==5 && nmesh_join_builds==5 && nmesh_gone==2 &&
+           nmesh_unkeyed==5 && nmesh_receipt_builds==3 && nmesh_frame_text(text,sizeof(text)) && !strcmp(text,first));
+    test_nmesh_request(0x9f3,0);
+    assert(nmesh_join_with(test_nmesh_cache,22,11.0,2000) && test_nmesh_built_count==6 && nmesh_gone==3 && nmesh_receipt_builds==3 &&
+           nmesh_frame_text(text,sizeof(text)) && !strcmp(text,first));
+    {char status[2048];assert(nmesh_status(status,sizeof(status)) && strstr(status," unkeyed=6 gone=3 "));}
+    /* A build of an object that exists still parts the receipt when it is another join's on another client. */
+    test_nmesh_request(0x204,0);
+    assert(nmesh_join_with(test_nmesh_cache,23,11.5,2000) && test_nmesh_built_count==7 && nmesh_gone==3 && nmesh_receipt_builds==4 &&
+           nmesh_frame_text(text,sizeof(text)) && strcmp(text,first));
+    nmesh_exists=NULL;
     /* Another join for the same set is another receipt. */
     test_nmesh_reset();assert(nmesh_join_with(test_nmesh_cache,20,10.0,1000));
     test_nmesh_request(0x201,0);test_nmesh_request(0x202,0);test_nmesh_request(0x203,1);
@@ -240,7 +260,7 @@ static void test_nav_mesh(void) {
     assert(!nmesh_join_with(test_nmesh_cache,33,12.5,30) && !strcmp(nmesh_stage,"join_timeout") && nmesh_failures==1 && !nmesh_closed);
     assert(!nmesh_join_with(test_nmesh_cache,34,13.0,30));   /* failed: no further joins */
     InterlockedExchange(&test_nmesh_slow,0);test_nmesh_settle();assert(test_nmesh_built_count==3 && !nmesh_free_builds);   /* it began in the join */
-    char status[1024];assert(nmesh_status(status,sizeof(status)) && strstr(status,"mode=sync installed=1 ") && strstr(status," join_builds=3 free_builds=0 ") &&
+    char status[2048];assert(nmesh_status(status,sizeof(status)) && strstr(status,"mode=sync installed=1 ") && strstr(status," join_builds=3 free_builds=0 ") &&
                              strstr(status," stage=join_timeout failures=1"));
     /* A deferred build whose join fails does not wait for a join that never comes: with the builds open it runs natively. */
     nmesh_failures=0;nmesh_stage="armed";assert(nmesh_join_with(test_nmesh_cache,40,15.0,2000) && nmesh_closed);

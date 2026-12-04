@@ -345,8 +345,8 @@ earlier session in such a log made a joiner leave its new game about 20 s after 
 place keeps its log and its reader: a request counts once.
 
 Requests (text, at most 200 bytes of UTF-8):
-`CONTINUE|<public 0/1>|<save id>|<name>` (1 Dec: a saved game of this PC, the state's `saved_games` rows; LAUNCHER.md
-"Saved games") ·
+`CONTINUE|<public 0/1>|<save id>|<name>` (1 Dec: a saved game of this PC, the state's `saved_games` rows; since 3 Dec
+the save chosen in the game's list, any of its saves, else a game's id for its newest save; LAUNCHER.md "Saved games") ·
 `HOST|<public 0/1>|<players 2..8>[+<drop-in slots>]|<name>[|<start>]` (with drop-in slots: players 1..7, together at
 most 8; "Drop-in games"; `<start>`: the gamestart id every player starts in, "The start of a hosted game"; without it the
 launcher's default start) · `JOINCODE|<code>` · `JOIN` (code from the clipboard: a join code or a
@@ -968,6 +968,15 @@ simulation, the wire or the declared state reads it.
   this PC's; steps per second against the target and frames per second (measured over a second); the window, the input
   delay and the connection (relay, direct, LAN, region from the lobby's state); every player with its slot, its chat
   name in its slot's colour and its round trip; the session's uptime and the release.
+- **No address on screen (3 Dec, 0.25.1's bug).** The Network line names the connection's kind only (relay, direct,
+  LAN, and a relay site's region when it is a plain name: `M.mode_text`). 0.25.1 showed `relay <the relay's IPv4>`
+  whenever it had no lobby state, which was always in the HUD box until the session page had been opened once, and the
+  page's connection mouse-over had the relay's address: in a direct game the host's public address, on a stream. The
+  probe now hands the sync view the lobby's network from the start (`mp_menu.network`, the state read at most every
+  30 s while the page is closed). The address is on the session page only, in the sync section's "Address" row behind
+  its own Show (off at every start, `MP_MENU_ADDRESS shown=` rows), never in the lines the box draws. The in-session
+  fallback rows say "Connection: <kind>", the relay-address refusal's info line has no address (the log row keeps it),
+  and the launcher's page lines (joining, joined, hosting on the LAN, a joiner's session line, errors) name no address.
 - The overlay is its own frame on layer 1, X4's help text layer (over the top bar and context menus on 2, the chat on
   3 and the menus on 4..6; a help text takes the layer while it shows and the box comes back after), with the player's
   controls and the HUD kept, never the focus. Not layer 2 (0.24.1): X4's TopLevelMenu, the HUD's top bar, holds layer 2
@@ -1217,7 +1226,10 @@ folders: by hand with **Send report**, and automatically after every game (on by
 **What a report holds** (`src/lockstep/launcher/report.py`, `collect`): `.local/helper.log`, `helper-lobby.log`, the
 newest two game folders of `.local/runs` (the session running now first: `launcher.log`, `summary.json`,
 `desync-status.json`, `desyncs.log`, `errors.log`, `relay.log`, `native-barrier.json`, each client's X4 log and
-`x4lan-crash.txt`), and while a session runs the X4 log as it is now. Only `.log`, `.txt` and `.json`; never a save
+`x4lan-crash.txt` and census records `x4lan-census-*.txt`), and while a session runs the X4 log as it is now and the
+running X4's census records (`live/client<k>/x4lan-census-t<step>.txt`, from the profile: x4ls copies them into the game
+folder only at the end; a report by hand during a game had none before 3 Dec, and a desync could not be pinned without
+them). Only `.log`, `.txt` and `.json`; never a save
 (`.xml.gz`), never `netplay/` (the session's files), `saves/`, `installed/` (the session's config with its relay token),
 never anything of the player's own X4 profile. A text file over 6 MB keeps its first 1 MB and its end; a
 `native-barrier.json` over 2 MB keeps the rows around the first desync; the zip stops at 20 MB (the least useful files
@@ -1229,6 +1241,48 @@ alone), the PC's name, Steam ids, e-mail addresses, relay tokens, and every publ
 becomes `ip-1`, `ip-2`, ... so that one address stays one name; LAN and loopback addresses stay). The players' chat
 (`chat.log`, and the names and lines of the chat rows in the X4 logs) goes in only when the player sets "Chat names:
 included"; an automatic report never has it.
+
+**What a report says about the PC** (3 Dec, `src/lockstep/launcher/machine.py`). Every report, by hand, at a game's end
+and each desync part, starts with `machine.json` and the session profile's settings, so that two players' PCs can be
+compared (`tools/dev/fetch_reports.py game <id>` and `machine <folders>` print them side by side and mark what
+differs). The PC's facts are collected once when the helper or the lobby starts, in a thread at the lowest priority,
+into `.local/machine.json`, and again when that is a day old or the X4 folder, the release or the gate changed
+(`X4MP_MACHINE_INFO=0` turns this off): registry and Win32 calls (no WMI), CPUID in a child Python; nothing of it runs
+during play. A report reads only that cache and cheap files: the game folder, the head and end of the X4 log, the
+session profile's `config.xml`. The fields:
+
+- `schema`, `made` (when the report was made), `collected` (when the PC's facts were; `missing` says why there are
+  none, as in a report sent before the first collection ended).
+- `hardware.cpu`: `brand`, `vendor`, `family`, `model`, `stepping`, `physical_cores`, `logical_cpus`,
+  `x4_native_workers` (the gate's `WORKER_LAYOUT` row: the workers X4 counted), `features` (`sse4_1`, `sse4_2`, `avx`,
+  `avx2`, `avx512f`, `fma3`, and their `source`: `cpuid`, `windows` or `proc`);
+  `hardware.memory`: `total_mb`, `available_mb`, `commit_limit_mb`, `page_file_mb`, and `memory_now.available_mb` when
+  the report was made; `hardware.gpus[]`: `name`, `vendor`, `driver`, `driver_date`, `vram_mb`;
+  `hardware.displays[]`: `width`, `height`, `refresh_hz`, `bits`, `primary`, `adapter` (the GPU's name).
+- `os`: `system`, `name`, `edition`, `version`, `build` (Windows), or `name` and `kernel` (Linux), `wine`, `host`,
+  `kernel`, `proton` under Proton; `locale` (`name`, `decimal`, `thousands`), `utc_offset_min` (the offset only, no
+  time zone name), `python`.
+- `x4`: `found`, `exe_build` (the X4.exe build the gate knows: name, number, Steam build), `exe_size`, `steam_build` (the
+  appmanifest's), `steam_library`, `dlcs` (id: version), `extensions[]` (`id`, `name`, `version`, `enabled` of each other
+  extension in the X4 folder), `log` (the X4 log's `X4_BUILD` row, X4's version, the gamestart, `WORKER_LAYOUT`).
+- `mod`: `release`, `gate_sha256`, `defaults` (the gate's `DEFAULTS` row: version, applied, explicit, off, skipped,
+  their keys, the stack digest).
+- `settings`: `config` (every setting of the session profile's `config.xml`), `session_config` (the ones the session
+  sets, `ownsettings.SESSION_CONFIG`), `files`; the file itself as `settings/config.xml`, and `settings/inputmap*.xml`
+  when under 64 KB (`left_out` names a larger one). Only of a launcher's disposable profile (458xx), never of the
+  player's own X4 profile.
+- `network`: `relay_status` (the relay's `k`, `pilot_delay`, `lookahead`, `adaptive`, `epoch`, `stalls`, `dropped`,
+  `clock_splits`, `rtt_p90_ms` per slot, `tick`; the host only), `relay_plan` (its first and last `PLAN` row), `rtt_ms`
+  per slot (n, min, p50, p90, max) and `jitter_ms` (p90 - p50), `pongs`, `late_pongs`, `path` (direct, relay, lan),
+  `forwarding` (whose relay forwards the steps), `input_delay_ms`, `planned_ping_ms`, `client` (this X4's
+  `ADAPTIVE_PLAN` and last `ADAPTIVE_SCHEDULE`: k, pilot delay, kmax, pings, resends, stale, duplicates, gaps),
+  `peer_links`.
+- `session`: `game_id`, `slot`, `players`, `role` (host or join), `start`, `universe`.
+
+Never in it: serial numbers, UUIDs, MAC addresses, hardware, device or PNP ids (the GPU's registry key is read for its
+name, driver and memory only), monitor names, disk names, IP addresses, the user's or the PC's name, the user folder's
+path, the X4 folder's path, the Steam account. Every text goes through the Scrubber above and a MAC pattern, keys that
+name an identifier are dropped, and the zip's Scrubber runs over it once more.
 
 **The page.** Requests: `REPORT|<names 0/1>|<why>|<note>` (why: `manual`, `error`, `ended`, `desync`, `session`; the
 note at most 150 bytes), `COPYREPORT`, `AUTOREPORT|<0/1>`, `REPORTNOTICE`. The Problem report section (a note box,
@@ -1252,29 +1306,116 @@ relay runs (direct, LAN) reads its `desync-status.json` for the desync line.
 kind `crash`, `desync`, `stop`, `error` or `ended` from the result) and after a failed host or join (at most one in 10
 minutes), the same bundle without the chat is made into `.local/reports/queue/` at the lowest thread priority. A
 sender sends the queue when nobody plays on this PC (this flow's session, or the Steam helper's mirrored lobby), every
-5 minutes and at once after a game; a report the master does not take waits 5 min, 15 min, 1 h, then 4 h between
+5 minutes and at once after a game (the desync report's parts alone go while the game runs, throttled: below); a report
+the master does not take waits 5 min, 15 min, 1 h, then 4 h between
 tries, and one older than 7 days is dropped. A file being sent is renamed `.sending`, so the helper and a lobby on the
-same PC never send one twice. The setting "Send logs automatically" (on by default; `.local/report-settings.json`)
+same PC never send one twice; a report being made is `.making` and becomes `.zip` only after its `.json` is written, so
+no sender drops one half made (a `.zip` without its `.json` is dropped only after 2 minutes). The setting "Send logs automatically" (on by default; `.local/report-settings.json`)
 is on the Multiplayer page; off, nothing is made or sent but by Send report. A developer's test rig sets the
 environment variable `X4MP_AUTO_REPORTS=0` (that launcher sends nothing by itself, whatever the setting). The first start of every release shows
 the line "X4 Online sends its game logs (no saves, no personal data) to the developers after each game, to fix bugs"
 with OK and Turn off. The last automatic report's code stays on the page ("Last game's logs: R-...").
 
+**The desync report (3 Dec).** At a game's first desync every player's launcher sends a report of its own at once,
+while the game runs, the joiner's as well as the host's (no Send report needed; "Send logs automatically" off: nothing,
+the page and the chat ask for Send report as before).
+- *Seen within seconds on every PC.* The sync view (`native_gate_syncview.lua` `M.note_out`, on in every session) writes
+  `SYNCVIEW_OUT first=<step> compared=.. mismatches=.. diverged=.. digests=<slot:hex,..>` once when the relay's NGSYNC
+  names a first differing step; the launcher reads its own X4's log (`session.Options.client_hook` -> `Flow.client_line`,
+  also for drop-in joins). The host's relay (`relay_hook` -> `Flow.relay_line`: its DESYNC notice), its
+  `desync-status.json` and the master's lobby answer (`desync`) start the same report; whichever comes first, one report
+  per player per game (`Flow.trouble_desync`). Not when no game runs here (the game-end report has it).
+- *Two small parts* (`report.collect_desync`, `Flow.desync_main`, kind `desync`, the query's `part` and `tick`): part 1
+  five seconds after the desync is seen: the census records before the first differing step (the last two: the census
+  agreed there) and any at or after it already written, the X4 log's start (256 KB) and its rows around that step (6 MB,
+  40 % before it: `report.log_window`, a binary search on the rows' `tick=` fields, so a log of hundreds of MB costs a few
+  reads), the crash note, the game folder's small files (`launcher.log`, and on the host `desync-status.json`,
+  `desyncs.log`, `relay.log`, `native-barrier.json` reduced to the rows around the first mismatch), the sync view's row
+  and how it was seen (`desync` in `report.json`). Part 2 once the next two census captures after the step are written
+  (at most 7 minutes): those records and the log around the first of them (`follows`: part 1's code). The census keeps
+  only its last 8 captures, so a game that runs on for minutes after a split would have lost them by its end. Each part
+  is at most 8 MB (about 1.5 MB in practice) and goes through the queue: made at the lowest thread priority, uploaded at
+  128 KB/s at most (`masterclient.Throttled`), tried once more after 45 s, else sent after the game like any auto report.
+- *Shown to the players.* State field `trouble = {kind = 'desync', tick, report = 'sending'|'sent'|'later', code}`; the
+  chat writes one line once the code is known: "Out of sync at step 5891 - a report was sent (code R-7KQ2). Tell us this
+  code." (`later`: "a report was made; it is sent after the game"; still sending after 90 s: without the code). The
+  session page's notice says the same; COPYREPORT copies that code; the others' reports no longer ask "send yours too".
+- *No duplicates.* The game-end report is sent as before, with `follows` (the parts' codes) and without the census
+  records and the log window the parts took (`Sources.census_skip`, `window_sent`); a game that ends before part 1 is
+  made sends only the game-end report, which then has the census around the step and the log window
+  (`engine-output-desync.log`). One report per player per desync and game: part 1, part 2 when the census after it came,
+  and the game's end.
+- *The analyst gets both sides.* Every part carries the game id; `fetch_reports.py game <id>` fetches them all, puts each
+  slot's census records together (`.local/reports/game-<id>/slot<k>/`) and runs `census_record_diff` slot against slot:
+  the first capture the census differs at (exact when the one before agreed), its roots and the objects
+  (`fetch_reports.py census <folders>` does the same for fetched folders). `list` shows `part` and the desync step.
+- *A forced desync for tests:* `native_gate_test_desync = {slot = K, tick = T, world = true}` (D.EXCLUDED, never a
+  default): client K's declared digest carries one more field from step T on; `world` also signals MtGoto on client K
+  only at T with a negative distance (its player ship is put 300 m from slot K's ship and an ownerless scout is made
+  between them, there and nowhere else: the scout is a real census split; a player-flown ship's own motion is not in the
+  census, so the warp alone leaves every capture equal).
+
+**The whole X4 log (3 Dec).** The zip keeps a long X4 log's start, its end and the rows around a desync; the 30600 case
+stalled on a friend's report whose log had lost its middle, the EVENT_RNG rows where that client fell behind. So every
+report now sends the whole X4 log after its zip (`report.pack_log`, `send_entry`):
+- *What.* The game's X4 log of this PC: the running X4's (`live/client<k>/engine-output.log`) or, after the game, the
+  game folder's copy (`runs/<game>/client<k>/engine-output.log`, the same bytes). The automatic desync report's part 2
+  has it from its first byte to the moment part 2 is made; the game-end report goes on from there (`start` > 0,
+  `follows`), so nothing goes twice. A report by hand has the whole log as it is then.
+- *Scrubbed as the zip* (the same `Scrubber`; an address keeps its `ip-N` name in the zip, in the log and in the next
+  report of the game: the names travel in the queue's `.json` on this PC only; no chat in automatic reports).
+- *Compressed* with xz preset 1 (`LOG_PRESET`): a real 55-minute session's log of 359 MB became 25.8 MB (13.9x; gzip -9 8.3x, xz -3
+  14.8x at a quarter of the speed). Read, scrubbed and compressed in 256 KB blocks at the lowest thread priority
+  (about 5 MB/s; that log takes about 70 s), the last line X4 is still writing left for later.
+- *Capped.* At most 64 MB compressed (`LOG_PACK_MAX`, a log of about 900 MB): past it the log is packed again with the
+  gate's rows only (every row with `[X4LAN]`: EVENT_RNG, WORLD_HASH, WORKER_LAYOUT, X4_BUILD, the probe's; mode `rows`;
+  a player's session of about 4 h still fits); should even those pass the cap (a lab log with every probe on: the 1.8 GB
+  lx13a log has 2.56 million of them), its status rows only (`STATUS_ROWS`: EVENT_RNG, WORLD_HASH, WORKER_LAYOUT,
+  X4_BUILD, DESYNC, SYNCVIEW, STOP, SESSION, CRASH, ARMED; mode `status`; `status-cut` if those too pass it: they stop
+  there). The zip still has the log's start, its end and the window around the desync. A log larger than 8 times the
+  cap is packed full and with its rows in one read.
+- *Sent in parts* of 8 MB (`LOG_PART_MAX`) to `POST /api/v1/reports/<code>/log` with the `log_token` the master gave
+  for that report (`masterclient.send_log_part`), at 128 KB/s (`LOG_RATE`; the desync part's own rate while the game
+  runs), each part noted in the queue's `.json`, so a part the master did not take, a launcher closed or a game started
+  (no part goes while a game runs on this PC, but the desync report's own) goes on with the next part later. The zip is
+  sent first and on its own (a game's end sends its zip at once, the log follows from the sender), so a report never
+  waits for its log. Packed files are `<queue name>.log<k>.xz` beside the zip; a queued log that is not packed yet is
+  packed only while its first 4 KB are the same (an X4 started again writes a new one). A master of an older release
+  answers no `log_token`: the report goes without its log.
+- *Opt-out.* "Send logs automatically" off (or `X4MP_AUTO_REPORTS=0`): nothing automatic is made or sent; the whole log
+  of a report sent by hand still goes after it (the same queue, its entry marked `manual`).
+
 **The master** (`src/lockstep/master/reports.py`): `POST /api/v1/reports?release=&game=&slot=&kind=&names=&auto=&note=`
-with the zip as the body (its SHA-256 in `X-X4MP-Sha256`, at most 20 MiB, a zip's first bytes), 12 an hour per address
-(a burst of 4) and 240 an hour for everyone; answers `{code, size, others}`. Stored as
+with the zip as the body (its SHA-256 in `X-X4MP-Sha256`, at most 20 MiB, a zip's first bytes), and for a desync report
+`&part=<1..9>&tick=<first desync step>` (kept in `meta.json` and the index; an older master ignores them), 12 an hour per
+address (a burst of 8: a desync's two parts and the game-end report of two players behind one address) and 240 an hour
+for everyone; answers `{code, size, others, log_token}`. A report's whole log comes in parts: `POST
+/api/v1/reports/<code>/log?name=&index=&count=&bytes=&sha256=[&mode=&start=&end=&raw=&lines=]` (the part's SHA-256 in
+`X-X4MP-Sha256`, the report's `log_token` in `X-X4MP-Log-Token`: only its sender adds to it; a part at most 8 MiB + 64
+KiB, at most 16 parts and 96 MiB a log, 256 MiB of logs a report; `name` is `live/client<k>/engine-output.log.xz` or
+`runs/<game>/client<k>/engine-output.log.xz`), 64 parts an hour per address (a burst of 32) and 1200 for everyone, apart
+from the reports' limit; answers `{code, name, index, have, count, complete}`. The parts are kept as
+`logs/<name>.part<i>`; with the last one they become `logs/<name>` (checked against the whole log's size and SHA-256),
+`meta.json`'s `logs` names it (bytes, parts, mode, start, end) and the index has a row of kind `log` (its bytes count as
+the report's; not a report of its own). Stored as
 `<data>/reports/<date>/<code>/report.zip` and `meta.json` (no sender address), one row in `<data>/reports/index.jsonl`;
 the master's own relay files of that game go beside it (`relay/`). Every relay-mode game's relay files
-(`relay.log`, `native-barrier.json`, `desync-status.json`, capped) are also kept after the game as `G-<game id>`,
-whether or not anybody sent a report (the games folder is deleted with the game). Automatic reports and relay files
-are pruned after 30 days or when they take more than 2 GiB together, oldest first; reports sent by hand are kept; all
-reports together stop at 4 GiB. Nothing lists reports over HTTP; `GET /api/v1/reports/game/<id>` names only slots and
+(`relay.log`, `native-barrier.json`, `desync-status.json`) are also kept after the game as `G-<game id>`,
+whether or not anybody sent a report (the games folder is deleted with the game). Their caps (3 Dec; were 8 and 32 MiB):
+`relay.log` its last 64 MiB, `native-barrier.json` up to 256 MiB (a larger one is left out), `desync-status.json` 1
+MiB; a file over 4 MiB is kept xz-compressed (`<name>.xz`; fetch_reports unpacks it). Automatic reports (their logs with
+them) and relay files are pruned after 30 days or when they take more than 8 GiB together, oldest first; reports sent by
+hand are kept; all reports together stop at 12 GiB. Nothing lists reports over HTTP; `GET /api/v1/reports/game/<id>` names only slots and
 kinds of the last day.
 
 **Reading them:** `py -3.12 tools/dev/fetch_reports.py --ssh root@<master> list [--date D] [--release R] [--desyncs]
 [--auto|--manual] [--game ID]`, `get R-7KQ2`, `game <game id>` (every report of that game and its relay files), `show
 <folder>`: unpacked into `.local/reports/<code>/` with a summary (release, game, slot, why, note, the runs' outcomes and
-stops, the first desync tick and the digest parts that differ there, `errors.log`'s first lines, crash notes).
+stops, the first desync tick and the digest parts that differ there, `errors.log`'s first lines, crash notes). The
+whole X4 logs are unpacked into `whole/<name>` (`whole/runs/<game>/client<k>/engine-output.log`); a game-end report's
+log that goes on from a desync part's is joined with it (that report is fetched too), so `whole/` holds the log from its
+first byte; the summary names each log, its size, lines and mode, and a log whose parts did not all arrive. `list` shows
+`+ whole log N MiB` beside a report that has one.
 
 ## Live runs
 

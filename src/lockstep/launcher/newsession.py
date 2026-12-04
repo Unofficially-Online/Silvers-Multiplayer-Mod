@@ -35,7 +35,7 @@ def catalog(game_dir=None, cache=None, log=print):
     gamestarts, _ = tools()
     install = Path(game_dir) if game_dir else game.find_install()
     root = gamedata.unpack(install, cache or gamedata.default_cache(), log)
-    return gamestarts.Catalog(root, root)
+    return gamestarts.Catalog(root, root, tuple(game.extra_folders()))
 
 
 def starts(game_dir=None, cache=None, show_all=False, log=print):
@@ -125,6 +125,15 @@ def new_session(o, log=print):
             session_start.add_plots(spec, o.plots, gamedata.unpack(install, o.cache or gamedata.default_cache(), log))
     except session_start.SessionError as error:
         raise SystemExit(f'refused: {error}') from None
+    from . import universe
+    for k, slot in sorted(spec['slots'].items()):   # a test universe (x4ls --universe): every start's place must be in it
+        why = universe.refusal(slot['hull'].get('zone') or slot['hull'].get('sector'))
+        if why:
+            raise SystemExit(f'refused: slot {k}: {why}')
+    why = universe.refusal(((cat.record(o.base_start)['player'].get('location') or {}).get('zone')
+                            or (cat.record(o.base_start)['player'].get('location') or {}).get('sector')))
+    if why:
+        raise SystemExit(f'refused: the base start {o.base_start}: {why}')
     out.mkdir(parents=True)
     (out / 'spec.json').write_text(json.dumps(spec, indent=1, sort_keys=True) + '\n', encoding='utf-8')
     for e in spec.get('first_plots') or []:
@@ -145,6 +154,13 @@ def new_session(o, log=print):
         registered = session_start.register(spec, save)
     except session_start.SessionError as error:
         raise SystemExit(f'the captured save is refused: {error}') from None
+    from . import universe
+    made_in = universe.of_save(save)   # the test universe the capture ran in (universe.py; None: the full galaxy)
+    if made_in != universe.current():
+        raise SystemExit(f"the capture ran in the {made_in or 'full'} galaxy, not the {universe.current() or 'full'} one asked for")
+    if made_in:
+        registered['universe'] = made_in
+        log(f'test universe {made_in}: every client of this session runs it (the save names it)')
     (out / 'session.json').write_text(json.dumps(registered, indent=1, sort_keys=True) + '\n', encoding='utf-8')
     cmd = [sys.executable, str(ROOT / 'tools/build_play_overlay.py'), '--snapshot', str(save), '--gate-dll', str(o.gate_dll),
            '--out', str(out / 'overlay'), '--players', str(o.players), '--mode', o.mode, '--minutes', repr(o.minutes),

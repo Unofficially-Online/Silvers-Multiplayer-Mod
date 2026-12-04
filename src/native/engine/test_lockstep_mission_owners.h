@@ -75,7 +75,9 @@ static void test_mission_owners(void) {
         memcpy(contexts[1],&avt,8);v=(uintptr_t)players[0];memcpy(contexts[1]+MPP_AI_ENTITY,&v,8);
         memcpy(contexts[2],&avt,8);v=(uintptr_t)entities[1];memcpy(contexts[2]+MPP_AI_ENTITY,&v,8);
         memcpy(contexts[3],&cvt,8);v=(uintptr_t)entities[0];memcpy(contexts[3]+MPP_AI_ENTITY,&v,8);   /* not an AI context */
-        mpp_ai_frames=mpp_ai_entered=mpp_ai_inside=mpp_ai_conflicts=mpp_ai_refused=0;
+        const DWORD ui_was=ui_thread;unsigned char *const p1_was=pslot_p1;ui_thread=GetCurrentThreadId();
+        const int a1_was=mpp_a1_open;mpp_a1_open=1;   /* the frame thread now: slot 1's active mission swap is not this test's */
+        mpp_ai_frames=mpp_ai_entered=mpp_ai_inside=mpp_ai_conflicts=mpp_ai_refused=0;mpp_ai_show_frames=mpp_ai_show1_frames=0;
         mpp_ai_on=1;assert(!mpp_ai_slot_of((uintptr_t)contexts[0]) && !mpp_ai_frame_enter((uintptr_t)contexts[0]) && !mpp_ai_frames);   /* no slot has a player */
         pslots[2].player=players[0];
         assert(mpp_ai_slot_of((uintptr_t)contexts[0])==2 && mpp_ai_slot_of((uintptr_t)contexts[1])==2);
@@ -83,11 +85,24 @@ static void test_mission_owners(void) {
         mpp_ai_on=0;assert(!mpp_ai_frame_enter((uintptr_t)contexts[0]) && !mpp_ai_frames);                    /* switched off */
         mpp_ai_on=1;mpp_armed=0;assert(!mpp_ai_frame_enter((uintptr_t)contexts[0]) && !mpp_ai_frames);mpp_armed=1;   /* not armed */
         {const unsigned depth=mpp_depth;
-         pstk_scope_slot=2;{unsigned c=mpp_ai_frame_enter((uintptr_t)contexts[0]);assert(!c && mpp_ai_inside==1 && mpp_depth==depth);mpp_frame_leave(c);}   /* inside its scope: not an owned frame */
+         /* inside its scope: not an owned frame, but what it shows is slot 2's (3 Dec: player 1's autopilot notices) */
+         pstk_scope_slot=2;assert(!mpp_show_slot());
+         {unsigned c=mpp_ai_frame_enter((uintptr_t)contexts[0]);assert(c==(MPP_FRAME_AI_SHOW|(2u<<MPP_FRAME_AI_SHOW_SHIFT)) && mpp_ai_inside==1 && mpp_depth==depth);
+          assert(mpp_show_slot()==2 && mpp_ai_show_depth[2]==1 && mpp_ai_show_frames==1);mpp_frame_leave(c);assert(!mpp_show_slot() && !mpp_ai_show_depth[2]);}
          pstk_scope_slot=3;assert(!mpp_ai_frame_enter((uintptr_t)contexts[1]) && mpp_ai_conflicts==1);            /* another slot's scope */
          pstk_scope_slot=0;pslots[2].length=0;                                                                    /* no store to enter: as before, counted */
          assert(!mpp_ai_frame_enter((uintptr_t)contexts[0]) && mpp_ai_refused==1 && !mpp_ai_entered && !pstk_scope_slot && mpp_depth==depth);}
         assert(!mpp_ai_frame_enter((uintptr_t)contexts[2]) && mpp_ai_frames==3);                               /* slot 1's computer */
+        /* ...with X4's own player known: slot 1's own AI frame shows on client 1 only (no scope; not a slot 2..N frame) */
+        pslot_p1=players[1];
+        {unsigned c=mpp_ai_frame_enter((uintptr_t)contexts[2]);assert(c==(MPP_FRAME_AI_SHOW|(1u<<MPP_FRAME_AI_SHOW_SHIFT)) && mpp_ai_frames==3);
+         assert(mpp_show_slot()==1 && mpp_ai_show1_frames==1);
+         pstk_scope_slot=2;assert(!mpp_show_slot());pstk_scope_slot=0;   /* another slot's scope inside it: not slot 1's show */
+         mpp_frame_leave(c);assert(!mpp_show_slot() && !mpp_ai_show_depth[1]);}
+        pstk_scope_slot=2;assert(!mpp_ai_frame_enter((uintptr_t)contexts[2]) && mpp_ai_show1_frames==1);pstk_scope_slot=0;   /* inside a scope: no */
+        {const DWORD t=ui_thread;ui_thread=t+1;assert(!mpp_ai_frame_enter((uintptr_t)contexts[2]) && mpp_ai_show1_frames==1);ui_thread=t;}   /* another thread */
+        assert(!mpp_ai_frame_enter((uintptr_t)contexts[3]) && mpp_ai_show1_frames==1);   /* not an AI context */
+        pslot_p1=p1_was;
         {char text[1024];assert(mpp_status(text,sizeof(text))>0 && strstr(text," ai=1/3/0/1/1/1/0"));}
         /* aboard the ship a slot 2..N sits in (its defence computer: the turret script): that slot's, through the
            entity's room or straight from the ship, for slots 2 and 3; not while that slot walks or is not seated;
@@ -110,15 +125,16 @@ static void test_mission_owners(void) {
             pslots[2].walking=1;assert(!mpp_ai_slot_of((uintptr_t)ctx[0]));pslots[2].walking=0;
             pslots[3].seated=0;assert(!mpp_ai_slot_of((uintptr_t)ctx[1]));pslots[3].seated=1;
             {const unsigned depth=mpp_depth;mpp_ai_frames=mpp_ai_entered=mpp_ai_inside=mpp_ai_conflicts=mpp_ai_refused=0;
-             pstk_scope_slot=3;{unsigned c=mpp_ai_frame_enter((uintptr_t)ctx[1]);assert(!c && mpp_ai_inside==1 && mpp_depth==depth);mpp_frame_leave(c);}
+             pstk_scope_slot=3;{unsigned c=mpp_ai_frame_enter((uintptr_t)ctx[1]);assert(c==(MPP_FRAME_AI_SHOW|(3u<<MPP_FRAME_AI_SHOW_SHIFT)) && mpp_ai_inside==1 && mpp_depth==depth);
+              assert(mpp_show_slot()==3);mpp_frame_leave(c);assert(!mpp_show_slot());}
              pstk_scope_slot=2;assert(!mpp_ai_frame_enter((uintptr_t)ctx[1]) && mpp_ai_conflicts==1);   /* slot 3's crew inside slot 2's scope */
              pstk_scope_slot=0;}
             pslots[2].ship=ship2;pslots[2].seated=seated2;pslots[2].walking=walking2;
             pslots[3].player=player3;pslots[3].ship=ship3;pslots[3].seated=seated3;pslots[3].walking=walking3;
             mpp_ai_aboard=0;
         }
-        pslots[2].length=length;pslots[2].player=NULL;mpp_ai_on=0;
-        mpp_ai_frames=mpp_ai_entered=mpp_ai_inside=mpp_ai_conflicts=mpp_ai_refused=0;
+        pslots[2].length=length;pslots[2].player=NULL;mpp_ai_on=0;ui_thread=ui_was;mpp_a1_open=a1_was;
+        mpp_ai_frames=mpp_ai_entered=mpp_ai_inside=mpp_ai_conflicts=mpp_ai_refused=0;mpp_ai_show_frames=mpp_ai_show1_frames=0;
     }
     /* the calls' scope */
     mpp_calls=mpp_call_refused=0;
@@ -573,6 +589,34 @@ static void test_mission_owners(void) {
         {static char rows[MPP_NOTICE_ROWS*160+16];mpp_notice_rows_read=mpp_notice_rows_written>MPP_NOTICE_ROWS?mpp_notice_rows_written-MPP_NOTICE_ROWS:0u;
          assert(mpp_notice_rows_text(rows,sizeof(rows))>0 && strstr(rows,"MPP_NOTICE tick=") && strstr(rows," slot=1 scope=0 ") &&
                 strstr(rows," slot=2 scope=2 ") && strstr(rows," slot=2 scope=3 ") && !mpp_notice_rows_text(rows,sizeof(rows)));}
+        /* an event that names no player's ship (no component, or an object of nobody's) inside slot 2's own scope is slot 2's
+         * (3 Dec: a player 2's shot at a criminal, the attacked pilot's line to it); outside every scope and in another
+         * script as before; one that names player 1 in slot 2's scope (not the forward) stays as it is */
+        mpp_notice_scoped=0;
+        kind=2;memcpy(cue+MPP_EVENT_OBJECT_KIND,&kind,4);pstk_scope_slot=2;
+        {const unsigned c=mpp_frame_enter(cue);assert(c==(MPP_FRAME_OWNED|MPP_FRAME_NOTICE) && mpp_show_slot()==2 && mpp_notice_open==2 && mpp_notice_scoped==1);
+         mpp_created_root(made);assert(mpp_owner_of(0x5550003)==2);mpp_frame_leave(c);assert(!mpp_depth && !mpp_notice_open);}
+        TMO_EVENT(cue,0x7003);{const unsigned c=mpp_frame_enter(cue);assert(c==(MPP_FRAME_OWNED|MPP_FRAME_NOTICE) && mpp_notice_scoped==2);mpp_frame_leave(c);}
+        assert(!mpp_frame_enter(foreign) && mpp_notice_scoped==2);
+        TMO_EVENT(cue,0x7011);assert(!mpp_frame_enter(cue) && mpp_notice_scoped==2);
+        pstk_scope_slot=0;kind=2;memcpy(cue+MPP_EVENT_OBJECT_KIND,&kind,4);assert(!mpp_frame_enter(cue) && mpp_notice_scoped==2);
+        pstk_scope_slot=3;TMO_EVENT(cue,0x7003);{const unsigned c=mpp_frame_enter(cue);assert(c==(MPP_FRAME_OWNED|MPP_FRAME_NOTICE) && mpp_show_slot()==3);mpp_frame_leave(c);}
+        /* the object names nobody and the parameter (the record's next value) a player's ship: that player's (an attack by a
+         * player's ship, event_player_owned_attacked_object's attacker); player 1's outside every scope, slot 2's in its
+         * scope; a parameter of nobody's or not a component: as before */
+        mpp_notice_param=0;
+        {uint32_t pk=MPP_VALUE_COMPONENT;uint64_t pv=0x7001;memcpy(cue+MPP_EVENT_PARAM_KIND,&pk,4);memcpy(cue+MPP_EVENT_PARAM,&pv,8);}
+        pstk_scope_slot=0;
+        {const unsigned c=mpp_frame_enter(cue);assert(c==(MPP_FRAME_OWNED1|MPP_FRAME_NOTICE) && mpp_show_slot()==1 && mpp_notice_param==1);mpp_frame_leave(c);}
+        {uint64_t pv=0x7012;memcpy(cue+MPP_EVENT_PARAM,&pv,8);}pstk_scope_slot=2;
+        {const unsigned c=mpp_frame_enter(cue);assert(c==(MPP_FRAME_OWNED|MPP_FRAME_NOTICE) && mpp_show_slot()==2 && mpp_notice_param==2 && mpp_notice_scoped==3);mpp_frame_leave(c);}
+        {uint64_t pv=0x7003;memcpy(cue+MPP_EVENT_PARAM,&pv,8);}pstk_scope_slot=0;assert(!mpp_frame_enter(cue) && mpp_notice_param==2);
+        {uint32_t pk=2;uint64_t pv=0x7001;memcpy(cue+MPP_EVENT_PARAM_KIND,&pk,4);memcpy(cue+MPP_EVENT_PARAM,&pv,8);}assert(!mpp_frame_enter(cue) && mpp_notice_param==2);
+        TMO_EVENT(cue,0x7002);{uint32_t pk=MPP_VALUE_COMPONENT;memcpy(cue+MPP_EVENT_PARAM_KIND,&pk,4);}pstk_scope_slot=2;   /* the object first */
+        {const unsigned c=mpp_frame_enter(cue);assert(c==(MPP_FRAME_OWNED|MPP_FRAME_NOTICE) && mpp_notice_param==2);mpp_frame_leave(c);}
+        memset(cue+MPP_EVENT_PARAM_KIND,0,0x10);
+        {char text[2048];assert(mpp_status(text,sizeof(text))>0 && strstr(text," notices=1/") && strstr(text,"/3/2 place=") && strstr(text," placetree="));}
+        pstk_scope_slot=0;mpp_notice_scoped=mpp_notice_param=0;
 #undef TMO_EVENT
         memcpy(pilot_slots,slots_was,sizeof(pilot_slots));pslots[2].ship=ship_was;pslot_p1=p1_was;ui_thread=thread_was;
         script_rng_current=current_was;mpp_notices_on=0;mpp_count=0;mpp_depth=mpp_depth1=0;pstk_scope_slot=scope;

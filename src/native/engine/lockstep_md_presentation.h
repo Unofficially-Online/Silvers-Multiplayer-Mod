@@ -39,7 +39,42 @@ static int mdp_foreign(void) {
     const unsigned k=mpp_show_slot();
     return k && k!=stats.slot;
 }
+/* open_menu and the conversation of now (3 Dec, the wharf action test crew, 2 clients at 150 ms: in every run player 1's
+ * hire conversation ended at tick 3,093 on client 2 only, 'Next section: g_cancel', and the clients parted there, with the
+ * character near rule and without it; 0.25.1 has it). Scripts::OpenMenuAction (0xbf4320) opening any menu but the
+ * conversation's own (its node type +8 not 0x7f0) first cancels a running conversation: with [0x38f0a68] set and the
+ * manager [0x38f0a60] not idle (+0x1a0 != 1) it calls ConversationManager::CancelConversation 0x1179b10 (manager, 0)
+ * (0xbf457b..0xbf459c) and opens the menu only when that answers 1 (as the menu by name: lockstep_pilot_death.h). Player 2 docked at 3,093: the cue
+ * Notifications.Init.OnDocked is slot 2's, its open_menu ran on client 2 alone (the rule above), and so did the cancel of
+ * player 1's conversation, simulation state. Here the cancel is decided alike on every client from the menu, the
+ * conversation's owner (lockstep_conversation_owner.h; none: slot 1) and the cue's slot k:
+ *   - a conversation of another slot than k: the action runs on no client (nobody's conversation is cancelled by
+ *     player k's menu; X4's own answer when the cancel fails is not to open the menu);
+ *   - a conversation of slot k: client k runs the action (cancel, then menu); every other client cancels it as the
+ *     action does (CancelConversation(manager, 0)) and shows nothing;
+ *   - no running conversation, the conversation's own menu, a frame nobody owns: as before.
+ * Pins: the branch 0xbf4500..0xbf45a5 and the cancel's head; else the menu rule is off (status menu=0) and open_menu
+ * runs by the rule above. Status menu=on:kept:cancelled. */
+#define MDP_OPEN_MENU 6u
+#define MDP_CONV_MENU 0x7f0u
+static int mdp_menu_on;
+static volatile LONG64 mdp_menu_kept,mdp_menu_cancelled;
+/* The manager open_menu would cancel (its branch for this node, a conversation running: lockstep_pilot_death.h), or NULL. */
+static unsigned char *mdp_menu_cancels(const void *node) {
+    uint32_t type=0;
+    if(!read_local((const unsigned char *)node+8,&type,4) || type==MDP_CONV_MENU) return NULL;
+    return conv_running(image);
+}
 static void mdp_run(unsigned i,void *node,void *exec,void *frame) {
+    if(i==MDP_OPEN_MENU && mdp_menu_on && mdp_armed && stats.active && GetCurrentThreadId()==ui_thread) {
+        const unsigned k=mpp_show_slot();
+        unsigned char *manager=k?mdp_menu_cancels(node):NULL;
+        if(manager) {
+            const unsigned owner=cvo_owner_now()?cvo_owner_now():1u;
+            if(owner!=k) {InterlockedIncrement64(&mdp_menu_kept);InterlockedIncrement64(&mdp_skips[i]);return;}
+            if(k!=stats.slot) {conv_cancel(image,manager);InterlockedIncrement64(&mdp_menu_cancelled);InterlockedIncrement64(&mdp_skips[i]);return;}
+        }
+    }
     if(mdp_foreign()) {InterlockedIncrement64(&mdp_skips[i]);return;}
     InterlockedIncrement64(&mdp_runs);mdp_original[i](node,exec,frame);
 }
@@ -77,7 +112,11 @@ static int mdp_arm(void) {
         if(!mdp_slot_swap(i,(void*)mdp_original[i],(void*)mdp_wrappers[i])) {mdp_uninstall();mdp_why="swap";return 0;}
         mdp_installed[i]=1;
     }
-    mdp_runs=0;memset((void*)mdp_skips,0,sizeof(mdp_skips));mdp_armed=1;mdp_why="-";return 1;
+    mdp_runs=0;memset((void*)mdp_skips,0,sizeof(mdp_skips));mdp_armed=1;mdp_why="-";
+    mdp_menu_kept=mdp_menu_cancelled=0;
+    mdp_menu_on=hash_ok(X4P(0xbf4500u),0xa5u,"50719254f93854ed58cc683d48d1b6d107daaec95d89d8c4cd797cf6434c5184") &&
+                hash_ok(X4P(CONV_CANCEL),CONV_CANCEL_SIZE,CONV_CANCEL_SHA);
+    return 1;
 }
 /* The session's end: the stock functions back in their slots. */
 static void mdp_restore(void) {
@@ -88,7 +127,8 @@ static void mdp_restore(void) {
 static int mdp_status(char *out,size_t capacity) {
     unsigned installed=0;long long skipped=0;
     for(unsigned i=0;i<MDP_ACTIONS;i++) {installed+=mdp_installed[i]!=0;skipped+=(long long)mdp_skips[i];}
-    int n=snprintf(out,capacity,"armed=%d installed=%u/%u ran=%lld skipped=%lld why=%s by=",mdp_armed,installed,MDP_ACTIONS,(long long)mdp_runs,skipped,mdp_why);
+    int n=snprintf(out,capacity,"armed=%d installed=%u/%u ran=%lld skipped=%lld menu=%d:%lld:%lld why=%s by=",mdp_armed,installed,MDP_ACTIONS,
+                   (long long)mdp_runs,skipped,mdp_menu_on,(long long)mdp_menu_kept,(long long)mdp_menu_cancelled,mdp_why);
     for(unsigned i=0;n>0 && (size_t)n<capacity && i<MDP_ACTIONS;i++)
         n+=snprintf(out+n,capacity-(size_t)n,"%s%lld",i?"/":"",(long long)mdp_skips[i]);
     return n>0 && (size_t)n<capacity?n:0;

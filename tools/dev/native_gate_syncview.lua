@@ -7,14 +7,14 @@
 --   IN SYNC  step 12 345 (compared 12 340)   or   OUT OF SYNC since step 12 001  (mismatches 3)
 --   digests  1:3fa9c1d2  2:3fa9c1d2   (every client's short world digest of the compared step, from the relay)
 --   game 06:51.2   steps/s 30.0 / 30   fps 58
---   window k 2  pilot 4   relay | direct | LAN (region)
+--   window k 2  pilot 4   relay | direct | LAN (region)   (the connection's kind, never an address: M.mode_text)
 --   players: slot, name in the slot's colour, ping
 --   uptime 06:52   X4 Online 0.24.0 (gate 1a2b3c4d)
 -- The box is off by default; native_gate_sync_view = {overlay = true} shows it from the start (showcase, streaming).
 -- The verdict is the relay's: it compares every client's digest of every step. A relay of an older release sends no
 -- sync view: "sync unknown (older relay)". Rows: SYNCVIEW_START, SYNCVIEW_SHOWN, SYNCVIEW_TOGGLE, SYNCVIEW_FRAME_ERROR,
 -- SYNCVIEW_STATUS (once a minute: frames, fps, the FFI's ctype table (M.ffi_lib), who holds the box's layer),
--- SYNCVIEW_YIELD (a menu needs the box's frame).
+-- SYNCVIEW_YIELD (a menu needs the box's frame), SYNCVIEW_OUT (once: the relay's first differing step, M.note_out).
 X4LAN_SYNCVIEW = X4LAN_SYNCVIEW or {}
 local M = X4LAN_SYNCVIEW
 
@@ -199,6 +199,25 @@ local function game_time()
   return nil
 end
 
+-- The relay's first differing step, once per value: the row SYNCVIEW_OUT first=<step> compared=<step> mismatches=<n>
+-- diverged=<true|false> digests=<slot:hex,...>. The launcher reads it in this client's log (session.monitor_play's
+-- client_hook, netplay.Flow.client_line) and makes the automatic desync report on every player's PC within seconds of
+-- the split, a joiner's too (docs/NETPLAY.md "Problem reports"). A log row only: nothing else reads it.
+function M.note_out(sync)
+  if type(sync) ~= 'table' or type(sync.first) ~= 'number' or M.out_first == sync.first then
+    return
+  end
+  M.out_first = sync.first
+  local digests = {}
+  for slot, hex in pairs(sync.digests or {}) do
+    digests[#digests + 1] = tostring(slot) .. ':' .. tostring(hex)
+  end
+  table.sort(digests)
+  log(string.format('SYNCVIEW_OUT first=%d compared=%s mismatches=%d diverged=%s digests=%s', sync.first,
+    tostring(sync.compared or '-'), tonumber(sync.mismatches) or 0, tostring(sync.diverged == true),
+    #digests > 0 and table.concat(digests, ',') or '-'))
+end
+
 function M.read()
   local t = M.now()
   local s = status()
@@ -217,6 +236,7 @@ function M.read()
     M.rate_at, M.rate_step, M.rate_frames = t, step, M.frames
   end
   view.sync = M.parse(text)
+  M.note_out(view.sync)
   view.step, view.game, view.slot, view.clients = step, game_time(), M.slot, M.clients
   view.target = tonumber(M.cfg.native_gate_tick_hz) or 60
   view.uptime = t - (M.started_at or t)
@@ -231,15 +251,41 @@ function M.read()
     names[slot] = ok and type(name) == 'string' and name or ('Player ' .. slot)
   end
   view.names = names
-  local network = type(M.network) == 'function' and M.network() or nil
-  if type(network) == 'table' then
-    local modes = {direct = 'direct', relay = 'relay', lan = 'LAN'}
-    view.mode = (modes[network.mode] or tostring(network.mode or 'relay')) .. (network.region and (' (' .. tostring(network.region) .. ')') or '')
-  else
-    view.mode = M.cfg.native_gate_relay_host and ('relay ' .. tostring(M.cfg.native_gate_relay_host)) or 'relay'
+  local okn, network = false, nil
+  if type(M.network) == 'function' then
+    okn, network = pcall(M.network)
   end
+  view.mode = M.mode_text(okn and network or nil)
   M.view = view
   return view
+end
+
+-- The connection in words, NEVER an address (0.25.1 showed the relay's IP here, so a stream of the box or the page showed
+-- the host's address): relay / direct / LAN from the lobby's state (M.network, the probe's), and the relay site's region
+-- when it is a plain name. Without a lobby's state (a test rig): 'relay'. The address is on the session page only, behind
+-- its own "Show" that is off by default (native_gate_lobby.lua UI.sync_rows, M.address), never in M.lines.
+M.MODES = {direct = 'direct', relay = 'relay', lan = 'LAN'}
+function M.mode_text(network)
+  if type(network) ~= 'table' then
+    return 'relay'
+  end
+  local text = M.MODES[network.mode] or 'relay'
+  local region = type(network.region) == 'string' and network.region or nil
+  -- a region is a short name ('eu', 'us-east'); anything with a digit run, a dot or a colon could be an address
+  if region and #region <= 24 and region:match('^%a[%w _%-]*$') and not region:find('%d%d') then
+    text = text .. ' (' .. region .. ')'
+  end
+  return text
+end
+
+-- The relay's address as this PC sends to it (HOST:PORT), for the session page's "Show" only (support); nil without one.
+function M.address()
+  local cfg = M.cfg or {}
+  local host = cfg.native_gate_relay_host or cfg.host
+  if host == nil then
+    return nil
+  end
+  return tostring(host) .. ':' .. tostring(cfg.port or '?')
 end
 
 -- ---- the overlay --------------------------------------------------------------------------------------------------

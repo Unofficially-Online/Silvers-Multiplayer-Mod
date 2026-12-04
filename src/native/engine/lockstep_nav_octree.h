@@ -964,6 +964,48 @@ static int noct_agree_text(uint64_t tick,unsigned clients,const char *payloads,u
     LeaveCriticalSection(&noct_lock);
     return n>0 && (size_t)n<cap?n:0;
 }
+/* Journal replay (test only, lockstep_adaptive.h adapt_replay): a client's own reports come from the journal, so an index can
+ * be agreed before this client's build of it is done (game 1c48af2a, 3 Dec: client 2's build of the L transporter 0x770c7 ended at
+ * tick 82, its index was agreed at 80; the record stayed hidden for good, the ship's next lookup (0x23526) never came and the
+ * input receipt parted at 81). In a played game a client's own report tells only what it has built. So while replaying, an agreed
+ * index whose record is still requested is built here first, inline, as the 'deadline' join builds a due record. */
+static int adapt_replay;   /* lockstep_adaptive.h */
+static uint64_t noct_replay_inline,noct_replay_unbuilt,noct_replay_inline_us;
+static void noct_replay_build(unsigned char *cache,noct_build_fn build,uint64_t tick) {
+    static uint64_t keys[NOCT_DUE_MAX],gens[NOCT_DUE_MAX];unsigned n=0;
+    EnterCriticalSection(&noct_lock);
+    for(uint64_t i=noct_shown_index;i<noct_next_index && n<NOCT_DUE_MAX;i++) {
+        const noct_order_entry *e=noct_entry(i);if(!e->agreed || e->shown) continue;
+        const noct_record *r=noct_find(e->key);
+        if(r && r->gen==e->gen && r->state==NOCT_R_REQUESTED) {keys[n]=e->key;gens[n]=e->gen;n++;}
+    }
+    LeaveCriticalSection(&noct_lock);
+    for(unsigned k=0;k<n;k++) {
+        CRITICAL_SECTION *serial=(CRITICAL_SECTION *)(cache+0x30);
+        EnterCriticalSection(serial);
+        EnterCriticalSection(&noct_lock);
+        noct_record *r=noct_find(keys[k]);const int due=r && r->gen==gens[k] && r->state==NOCT_R_REQUESTED;
+        if(due) noct_ctx=(noct_context){keys[k],gens[k],noct_serial,noct_serial,1,1,0,NULL};
+        LeaveCriticalSection(&noct_lock);
+        if(due) {
+            LARGE_INTEGER t0,t1,frequency;QueryPerformanceCounter(&t0);
+            const uint8_t built=build(cache,keys[k]>>1,(uint32_t)(keys[k]&1));
+            QueryPerformanceCounter(&t1);QueryPerformanceFrequency(&frequency);const uint64_t us=noct_us(t0,t1,frequency);
+            EnterCriticalSection(&noct_lock);
+            r=noct_find(keys[k]);
+            if(r && r->gen==gens[k]) {
+                if(r->state==NOCT_R_REQUESTED && built) {r->state=NOCT_R_NOOP;r->octree=noct_ctx.existing;}
+                if(r->state==NOCT_R_REQUESTED) ++noct_replay_unbuilt;
+                r->us=us;r->inlined=1;
+            }
+            ++noct_replay_inline;noct_replay_inline_us+=us;
+            noct_ctx.valid=0;
+            LeaveCriticalSection(&noct_lock);
+        }
+        LeaveCriticalSection(serial);
+    }
+    (void)tick;
+}
 /* 'agreed' join of tick D: indices for the frame's new records, then every agreed index shows. */
 static int noct_agreed_join(unsigned char *cache,uint64_t tick) {
     EnterCriticalSection(&noct_lock);
@@ -1157,7 +1199,7 @@ static int noct_join_with(unsigned char *cache,noct_build_fn build,uint64_t tick
     }
     if(noct_mode>=NOCT_DEADLINE) {EnterCriticalSection(&noct_lock);noct_look_flush(tick);LeaveCriticalSection(&noct_lock);}
     int ok=noct_mode==NOCT_SYNC?noct_drain(cache,timeout_ms,1,NULL):noct_mode==NOCT_DEADLINE?noct_deadline_join(cache,build,tick,timeout_ms):
-           noct_agreed_join(cache,tick);
+           (adapt_replay?(noct_replay_build(cache,build,tick),noct_agreed_join(cache,tick)):noct_agreed_join(cache,tick));
     QueryPerformanceCounter(&t1);QueryPerformanceFrequency(&frequency);uint64_t us=noct_us(t0,t1,frequency);
     if(!ok) return 0;
     /* max_join_us is the hitch of the frames: the one-time first drain is drain_us. */
@@ -1432,6 +1474,11 @@ static int noct_status(char *out,size_t cap) {
         const int m=snprintf(out+n,cap-(size_t)n," join_native=%llu:%llu:%llu:%llu",(unsigned long long)noct_join_native_records,
                              (unsigned long long)noct_join_waited_ms,(unsigned long long)noct_join_wait_left,
                              (unsigned long long)noct_join_shown_added);
+        n=m>0 && (size_t)(n+m)<cap?n+m:n;
+    }
+    if(adapt_replay && n>0 && (size_t)n<cap) {   /* journal replay only */
+        const int m=snprintf(out+n,cap-(size_t)n," replay_inline=%llu:%llu:%llu",(unsigned long long)noct_replay_inline,
+                             (unsigned long long)noct_replay_unbuilt,(unsigned long long)noct_replay_inline_us);
         n=m>0 && (size_t)(n+m)<cap?n+m:n;
     }
     if(noct_lock_ready) LeaveCriticalSection(&noct_lock);

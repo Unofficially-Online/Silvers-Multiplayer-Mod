@@ -904,7 +904,8 @@ def lobby_run(o: LobbyOptions, log=print):
         session.wait_for_log(profile.profile_dir(profile_id) / f'x4ls-c{o.lane}.log', 'Entering startmenu', proc, 240)
         log(f'lobby: released {instance.release_instance_mutex(proc.pid)} instance mutex handle(s)')
         idle = (f'{clients} players, {recipe.get("mode", "coop")}, {recipe.get("minutes", "?"):g} minutes',
-                f'Server {server[0]}. Choose Join: the game loads when {clients} players are here.' if server
+                # no address on the page (a video or stream shows it): the kit's server.json has it
+                f'The kit\'s server. Choose Join: the game loads when {clients} players are here.' if server
                 else 'Host a game, or copy the host\'s invite code and join.')
         show('idle', *idle)
         game_log = profile.profile_dir(profile_id) / f'x4ls-c{o.lane}.log'
@@ -961,7 +962,7 @@ def lobby_run(o: LobbyOptions, log=print):
                 try:
                     host = Host(address, o.port, token, clients, kit, log)
                 except OSError as error:
-                    show('idle', *idle, f'Cannot host on {address}:{o.port + 1}: {error}')
+                    show('idle', *idle, f'Cannot host: TCP port {o.port + 1} ({error}).')   # no address on the page: a stream shows it
                     continue
                 note = invite(address, o.port, token)
                 if typed:
@@ -973,7 +974,7 @@ def lobby_run(o: LobbyOptions, log=print):
                     show('idle', *idle, "No invite code on the clipboard (it starts with X4MP-). Copy the host's code, then press Join.")
                     continue
                 address, port, token = code
-                show('joining', f'Joining {address}...')
+                show('joining', f'Joining {"the server" if server else "the host"}...')
                 answer = None
                 try:
                     sock = socket.create_connection((address, port + 1), timeout=8)
@@ -988,7 +989,7 @@ def lobby_run(o: LobbyOptions, log=print):
                     if answer is None:
                         raise OSError('no answer')
                 except OSError as error:
-                    show('idle', *idle, f'Could not reach {"the server" if server else "the host"} at {address}:{port + 1} ({error}).')
+                    show('idle', *idle, f'Could not reach {"the server" if server else "the host"} ({error}).')
                     log(f'lobby: could not join {address}:{port + 1}: {error}')
                     continue
                 if isinstance(answer, dict) and answer.get('ok') and 'running' in answer:
@@ -1004,12 +1005,12 @@ def lobby_run(o: LobbyOptions, log=print):
                     log(f'lobby: refused: {why}')
                     continue
                 peer = (lines, address, port, token, int(answer['slot']), int(answer['clients']))
-                show('joined', f'Joined {address} as player {peer[4]} of {peer[5]}.', 'Waiting for the other players...')
+                show('joined', f'Joined {"the server" if server else "the host"} as player {peer[4]} of {peer[5]}.', 'Waiting for the other players...')
                 log(f'lobby: joined {address} as player {peer[4]}')
             if host:
                 full = host.poll()
                 names = ', '.join(f'player {k}' for k in sorted(host.players)) or 'nobody yet'
-                show('hosting', f'Hosting on {host.address} (UDP {o.port}, TCP {o.port + 1}).',
+                show('hosting', f'Hosting on this PC (UDP {o.port}, TCP {o.port + 1}).',
                      f'Invite code (on the clipboard): {note}', f'Joined: {names} ({len(host.players) + 1} of {clients}).',
                      'The game loads when every player has joined.', invite=note)
                 if full:
@@ -1037,7 +1038,7 @@ def lobby_run(o: LobbyOptions, log=print):
                     elif start:
                         chosen = (int(start['slot']), peer[3], int(start['port']), int(start['arm_at']), str(start['host']))
                     elif isinstance(message, dict) and 'here' in message:
-                        show('joined', f'Joined {peer[1]} as player {peer[4]} of {peer[5]}.',
+                        show('joined', f'Joined {"the server" if server else "the host"} as player {peer[4]} of {peer[5]}.',
                              f'{int(message["here"])} of {peer[5]} players are here. The game loads when everyone has joined.')
                 if chosen is None and lines.closed:
                     peer = None

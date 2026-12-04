@@ -216,8 +216,11 @@ static LONG CALLBACK rc_fault_inject(EXCEPTION_POINTERS *p) {
 static void rc_native_faults(void) {
     const unsigned char unwind[]={1,5,2,0,5,0x34,1,0};
     CHECK(hash_ok(X4P(0xced70),184,"3209f7be0616de6d0ecc20ce3cfd82fd16d0524c09635d86995210598b0a5f36"));
-    CHECK(!memcmp(X4P(0x2d86450),unwind,sizeof(unwind)));
-    RUNTIME_FUNCTION entry={0xced70,0xcee28,0x2d86450};
+    /* Find's own .pdata entry and unwind info, where the running build has them (9.00: 0x2d86450). */
+    uint32_t info=0;const RUNTIME_FUNCTION *pdata=(const RUNTIME_FUNCTION*)(image+unwind_pdata_rva_now());
+    for(uint32_t i=0;i<unwind_pdata_size_now()/sizeof(RUNTIME_FUNCTION);i++) if(pdata[i].BeginAddress==(DWORD)x4_rva(0xced70)) {info=pdata[i].UnwindData;break;}
+    CHECK(info && !memcmp(image+info,unwind,sizeof(unwind)) && (x4_build || info==0x2d86450u));
+    RUNTIME_FUNCTION entry={(DWORD)x4_rva(0xced70),(DWORD)x4_rva(0xcee28),info};
     CHECK(RtlAddFunctionTable(&entry,1,(DWORD64)(uintptr_t)image));
     DWORD protection;CHECK(VirtualProtect(X4P(0xce000),4096,PAGE_EXECUTE_READWRITE,&protection));
     void *handler=AddVectoredExceptionHandler(1,rc_fault_inject);CHECK(handler);

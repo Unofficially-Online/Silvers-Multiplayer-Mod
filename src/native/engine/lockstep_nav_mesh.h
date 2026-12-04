@@ -343,11 +343,24 @@ static volatile LONG64 nmesh_rows,nmesh_failures;
 static uint64_t nmesh_generated,nmesh_regenerated,nmesh_join_builds,nmesh_free_builds,nmesh_waited,nmesh_deferrals,nmesh_held_deferred,
                 nmesh_joins,nmesh_join_passes,nmesh_join_us,nmesh_max_join_us,nmesh_build_us,nmesh_max_build_us,nmesh_last_pending,
                 nmesh_max_pending,nmesh_tls_set,nmesh_tls_inits,nmesh_tls_missing,nmesh_receipt_builds,nmesh_unkeyed,nmesh_gated,
-                nmesh_pre_gate,nmesh_released;
+                nmesh_pre_gate,nmesh_released,nmesh_gone;
 static uint64_t nmesh_async_builds,nmesh_async_inline,nmesh_stalls,nmesh_stall_us,nmesh_max_stall_us,nmesh_gather_total_us,nmesh_max_gather_us,
                 nmesh_merged,nmesh_merges,nmesh_tiles_swapped,nmesh_tiles_dropped,nmesh_tiles_skipped,nmesh_tiles_failed,nmesh_max_k,
                 nmesh_flushed,nmesh_resets,nmesh_wait_us;
 static uint64_t nmesh_receipt=0xcbf29ce484222325ull;
+/* A build of an object X4 no longer has (the receipt leaves it out): the menu's world. A client that loads the session save
+ * while its cache thread still holds IDs of the start menu's scene (asked for there, the objects torn down by the load) builds
+ * them at its first joins as no-ops: X4's build finds no object by that ID. Another client, whose thread had come round
+ * before the load, has none. Folded, they parted the receipt from tick 1 for the whole session while the world, the runtime
+ * IDs and the census stayed equal (SWI test 3 Dec 2026, run 20261203-042207: client 2 built seven such IDs at ticks 0 and
+ * 9, client 1 none; all 168 keyed builds equal). So at the join that closes a build, an ID with no object in X4's component
+ * map (lockstep_join_world.h join_object, the lookup X4's own build makes) is counted (gone=) and left out of the fold and of
+ * the hot join's terms. A build of an object that exists, keyed or not, folds as before: the world is the same on every
+ * client at a join, so whether its object exists is too. NULL (tests, before arming): every build folds. */
+typedef int (*nmesh_exists_fn)(uint64_t id);
+static nmesh_exists_fn nmesh_exists;
+static unsigned char *join_object(uint64_t runtime);   /* lockstep_join_world.h */
+static int nmesh_exists_native(uint64_t id) {return join_object(id)!=NULL;}
 /* Hot join (lockstep_join.h NMESH): every build term the receipt folded, sorted, each once (every client), and a joiner's
  * catch-up: the session's terms, each left out of the fold once at the joiner's joins up to nmesh_skip_until. A joiner's load
  * builds the helpers the session built long before (j1-141: the session's sixteen at ticks 1..3 and 366, the joiner's twelve
@@ -372,6 +385,7 @@ static void nmesh_calls_native(void) {
     nmesh_tile_ref_call=(nmesh_tile_ref_fn)(void *)(X4P(NMESH_TILE_REF));nmesh_tile_remove_call=(nmesh_tile_remove_fn)(void *)(X4P(NMESH_TILE_REMOVE));
     nmesh_tile_add_call=(nmesh_tile_add_fn)(void *)(X4P(NMESH_TILE_ADD));nmesh_free_call=(nmesh_free_fn)(void *)(X4P(NMESH_FREE));
     nmesh_delete_call=(nmesh_delete_fn)(void *)(X4P(NMESH_DELETE));nmesh_app_flags=X4P(NMESH_APP_FLAGS);
+    nmesh_exists=nmesh_exists_native;
 }
 static int nmesh_gated_mode(void) {return nmesh_mode==NMESH_SYNC || nmesh_mode==NMESH_ASYNC;}
 /* 'sim' poses: the gather hand-over (the cache's thread posts, the join's thread runs it) and what it counted. */
@@ -1144,6 +1158,7 @@ static int nmesh_join_with(unsigned char *cache,uint64_t tick,double now,unsigne
         for(unsigned i=0;i<nmesh_join_count;i++) {
             unsigned klass=WORLD_KEY_NONE;uint64_t key=world_identity_key(nmesh_join_ids[i],&klass);
             if(klass==WORLD_KEY_NONE) ++nmesh_unkeyed;
+            if(nmesh_exists && !nmesh_exists(nmesh_join_ids[i])) {++nmesh_gone;continue;}   /* no object: the menu's (above) */
             const uint64_t term=nmesh_fnv(nmesh_fnv(nmesh_fnv(0xcbf29ce484222325ull,key),klass),nmesh_join_kinds[i]);
             nmesh_known_add(term);
             if(tick<=nmesh_skip_until) {   /* a hot joiner's catch-up build of a helper the session had (lockstep_join.h NMESH) */
@@ -1403,7 +1418,7 @@ static void nmesh_reset_counters(void) {
     nmesh_time=0;nmesh_join_count=0;nmesh_rows=nmesh_failures=0;nmesh_tstate=NS_NATIVE;
     nmesh_generated=nmesh_regenerated=nmesh_join_builds=nmesh_free_builds=nmesh_waited=nmesh_deferrals=nmesh_held_deferred=0;
     nmesh_joins=nmesh_join_passes=nmesh_join_us=nmesh_max_join_us=nmesh_build_us=nmesh_max_build_us=nmesh_last_pending=nmesh_max_pending=0;
-    nmesh_tls_set=nmesh_tls_inits=nmesh_tls_missing=nmesh_receipt_builds=nmesh_unkeyed=nmesh_gated=nmesh_pre_gate=nmesh_released=0;
+    nmesh_tls_set=nmesh_tls_inits=nmesh_tls_missing=nmesh_receipt_builds=nmesh_unkeyed=nmesh_gated=nmesh_pre_gate=nmesh_released=nmesh_gone=0;
     nmesh_async_builds=nmesh_async_inline=nmesh_stalls=nmesh_stall_us=nmesh_max_stall_us=nmesh_gather_total_us=nmesh_max_gather_us=0;
     nmesh_merged=nmesh_merges=nmesh_tiles_swapped=nmesh_tiles_dropped=nmesh_tiles_skipped=nmesh_tiles_failed=nmesh_max_k=nmesh_flushed=nmesh_resets=nmesh_wait_us=0;
     nmesh_win_on=0;nmesh_win_from=nmesh_win_until=0;
@@ -1543,7 +1558,7 @@ static int nmesh_status(char *out,size_t cap) {
     int n=snprintf(out,cap,"mode=%s installed=%d frame=%llu generated=%llu regenerated=%llu join_builds=%llu free_builds=%llu waited=%llu "
         "gate=%s gated=%llu pre_gate=%llu deferrals=%llu held_deferred=%llu held=%d closed=%d joins=%llu join_passes=%llu join_us=%llu "
         "max_join_us=%llu build_us=%llu max_build_us=%llu last_pending=%llu max_pending=%llu tls_set=%llu tls_inits=%llu tls_missing=%llu "
-        "receipt=%llu/%016llx unkeyed=%llu released=%llu rows=%lld restored=%d thread=%s async=%llu:%llu release=%llu stalls=%llu:%llu:%llu "
+        "receipt=%llu/%016llx unkeyed=%llu gone=%llu released=%llu rows=%lld restored=%d thread=%s async=%llu:%llu release=%llu stalls=%llu:%llu:%llu "
         "gather_us=%llu:%llu merged=%llu:%llu tiles=%llu:%llu:%llu max_k=%llu wait_us=%llu flushed=%llu window=%d:%llu:%llu resets=%llu "
         "model=%u:%u:%u:%u:%u:%u:%u:%u:%u/%08x pose=%s:%llu:%llu:%llu:%llu:%llu watch=%d:%lld:%lld "
         "release_mode=%s agreed=%llu:%llu:%llu waiting=%llu capped=%llu flushed_agreed=%llu unheard=%llu admissions=%llu reports=%llu silent=%x "
@@ -1556,7 +1571,7 @@ static int nmesh_status(char *out,size_t cap) {
         (unsigned long long)nmesh_max_build_us,(unsigned long long)nmesh_last_pending,(unsigned long long)nmesh_max_pending,
         (unsigned long long)nmesh_tls_set,(unsigned long long)nmesh_tls_inits,(unsigned long long)nmesh_tls_missing,
         (unsigned long long)nmesh_receipt_builds,(unsigned long long)nmesh_receipt,(unsigned long long)nmesh_unkeyed,
-        (unsigned long long)nmesh_released,(long long)nmesh_rows,nmesh_restored,nmesh_tstate_name(),
+        (unsigned long long)nmesh_gone,(unsigned long long)nmesh_released,(long long)nmesh_rows,nmesh_restored,nmesh_tstate_name(),
         (unsigned long long)nmesh_async_builds,(unsigned long long)nmesh_async_inline,(unsigned long long)(nmesh_b.active?nmesh_b.release:0),
         (unsigned long long)nmesh_stalls,(unsigned long long)nmesh_stall_us,(unsigned long long)nmesh_max_stall_us,
         (unsigned long long)nmesh_gather_total_us,(unsigned long long)nmesh_max_gather_us,(unsigned long long)nmesh_merges,

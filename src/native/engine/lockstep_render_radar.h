@@ -32,6 +32,18 @@
  * Status RENDER_RADAR (gate.render_radar_status): it names the camera (list index, pointers, the anchor's vtable, the chain's
  * vtables, where the zone sits) and counts the model's verdicts, its residual, the centre against holomap+0x320 and the turn
  * per frame (d_mrad), so 'observe' measures exactly what 'rotate' would write.
+ * The lagged refill (3 Dec, the 0.25.1 report 'radar icons pop in and out and jiggle'): the refill makes the entry from the
+ * ship's transform at its own moment in slot 3, and the published block S is not always of that moment. Live (solo, release
+ * gate, a ship at rest in a fight): model=5649/0/8311, so 60% of the calls missed the yaw model by 0.02 rad and were left at
+ * the refill's heading while the others turned to the drawn one. Ahead in a turn (the predictor leads by up to 9 steps at
+ * 150 ms) the radar then swung between the two headings from frame to frame and every icon with it. So the yaw frame is now
+ * also read from the entry itself, F_R = O.r^-1 R_Z: when F_R is a turn about the vertical, the entry is X4's yaw model of
+ * the refill's own heading (lag=, its largest angle to S's), and the call turns it to the drawn heading as any other:
+ * c = t_Z - O.t F_R, M_Z' = O.r Y(psi_D) about c, which is X4's camera for D whatever heading the refill had. Live (two
+ * clients at 150 ms, turning): with a bound of 0.35 rad on that angle the yaw phases still missed 53% (74% before), and the
+ * largest accepted angle sat at the bound: the refill and S are up to the predictor's lead apart there; so no bound. A
+ * frame that is not a turn about the vertical stays a miss (another camera, X4's full branch, which still needs S's).
+ * native_gate_render_radar = 'rotate_sim' is the model before this (S only), for an A/B.
  * Pins (the gate's first tick; a mismatch stops the gate, 230 why=pins): rdisp's, the transform 0xda1f50, GetOffset 0x97a300,
  * vfunc13 0xdf9f10 and vfunc24 0xdfa040 (.pdata extents), and the vtable slots that lead to them. Nested entry: 230. */
 #define RRADAR_STOP_REASON 230u
@@ -48,13 +60,13 @@
 #define RRADAR_CHAIN_SHOWN 6u
 #define RRADAR_MODEL_TOL 2e-3
 #define RRADAR_IMAGE_SIZE 0x6fa9000u
-enum {RRADAR_OFF,RRADAR_ROTATE,RRADAR_OBSERVE};
+enum {RRADAR_OFF,RRADAR_ROTATE,RRADAR_OBSERVE,RRADAR_ROTATE_SIM};   /* rotate_sim: 0.25.1's model (no lagged refill), A/B */
 enum {RRADAR_MODEL_NONE,RRADAR_MODEL_YAW,RRADAR_MODEL_FULL};
 typedef struct {
     unsigned char *camera,*entries;unsigned count;int eye;
     unsigned char saved[RDISP_CHAIN_MAX][64],written[RDISP_CHAIN_MAX][64],eye_bytes[RDISP_EYE_BYTES];
 } rradar_camera;
-static int rradar_mode,rradar_armed,rradar_pending,rradar_pins_checked,rradar_restored=1;
+static int rradar_mode,rradar_armed,rradar_pending,rradar_pins_checked,rradar_restored=1,rradar_lag_on=1;
 static volatile LONG rradar_active;
 static volatile LONG64 rradar_failures;
 static volatile int rradar_open;
@@ -69,7 +81,8 @@ static struct {
 } rradar_seen;
 static uint64_t rradar_calls,rradar_idle,rradar_found,rradar_no_focus,rradar_table,rradar_frame_miss,rradar_level,rradar_identity;
 static uint64_t rradar_yaw,rradar_full_model,rradar_miss,rradar_rehung,rradar_written,rradar_restores,rradar_eye,rradar_foreign;
-static uint64_t rradar_cached,rradar_full,rradar_nested;
+static uint64_t rradar_cached,rradar_full,rradar_nested,rradar_lag;
+static double rradar_lag_max;
 static double rradar_residual_last,rradar_residual_max,rradar_centre_err_max,rradar_d_last,rradar_d_max;
 static rdisp_stat rradar_d;
 static const struct {unsigned rva,size;const char *sha;} rradar_pin_table[]={
@@ -108,6 +121,18 @@ static int rradar_heading(const rdisp_xf *x,double y[9]) {
     if(!(n>1e-3)) return 0;
     fx/=n;fz/=n;
     y[0]=fz;y[1]=0;y[2]=-fx;y[3]=0;y[4]=1;y[5]=0;y[6]=fx;y[7]=0;y[8]=fz;
+    return 1;
+}
+/* A frame that is a turn about the vertical (the rows of rradar_heading's Y(psi)) within RRADAR_MODEL_TOL; out: that Y made
+ * exact from its heading. */
+static int rradar_yaw_frame(const double f[9],double out[9]) {
+    const double t=RRADAR_MODEL_TOL;
+    if(!(fabs(f[1])<=t && fabs(f[3])<=t && fabs(f[5])<=t && fabs(f[7])<=t && fabs(f[4]-1.0)<=t && fabs(f[0]-f[8])<=t && fabs(f[2]+f[6])<=t))
+        return 0;
+    double fz=(f[0]+f[8])/2,fx=(f[6]-f[2])/2,n=sqrt(fx*fx+fz*fz);
+    if(!(fabs(n-1.0)<=t)) return 0;
+    fx/=n;fz/=n;
+    out[0]=fz;out[1]=0;out[2]=-fx;out[3]=0;out[4]=1;out[5]=0;out[6]=fx;out[7]=0;out[8]=fz;
     return 1;
 }
 static void rradar_tmul(const double a[9],const double b[9],double out[9]) { /* a^T b */
@@ -191,6 +216,17 @@ static int rradar_enter(void) {
         if(rradar_heading(&s,ys) && rradar_heading(&d,yd)) {
             predict_mul(o.r,ys,pred);residual=rradar_diff(pred,mz.r);
             if(residual<=RRADAR_MODEL_TOL) {model=RRADAR_MODEL_YAW;memcpy(fs,ys,sizeof(fs));memcpy(fd,yd,sizeof(fd));}
+            else if(rradar_lag_on) {   /* a lagged refill: the entry's own yaw frame F_R = O.r^-1 R_Z, near S's heading */
+                rdisp_xf oinv;double fr[9],yr[9],lag;
+                if(rdisp_inverse(&o,&oinv)) {
+                    predict_mul(oinv.r,mz.r,fr);
+                    if(rradar_yaw_frame(fr,yr)) {
+                        lag=predict_angle(yr,ys);
+                        model=RRADAR_MODEL_YAW;memcpy(fs,yr,sizeof(fs));memcpy(fd,yd,sizeof(fd));
+                        ++rradar_lag;if(lag>rradar_lag_max) rradar_lag_max=lag;
+                    }
+                }
+            }
         } else ++rradar_level;
         if(!model) {
             double full;predict_mul(o.r,s.r,pred);full=rradar_diff(pred,mz.r);
@@ -254,16 +290,21 @@ static int rradar_mode_of(const char *text,size_t length) {
     if(!text) return RRADAR_OFF;
     if(length==6 && !memcmp(text,"rotate",6)) return RRADAR_ROTATE;
     if(length==7 && !memcmp(text,"observe",7)) return RRADAR_OBSERVE;
+    if(length==10 && !memcmp(text,"rotate_sim",10)) return RRADAR_ROTATE_SIM;
     return RRADAR_OFF;
 }
-static const char *rradar_mode_name(int mode) {return mode==RRADAR_ROTATE?"rotate":mode==RRADAR_OBSERVE?"observe":"off";}
+static const char *rradar_mode_name(int mode) {
+    return mode==RRADAR_ROTATE?(rradar_lag_on?"rotate":"rotate_sim"):mode==RRADAR_OBSERVE?"observe":"off";
+}
 /* gate.render_radar(mode): before the start; afterwards the same value only. Reads no engine memory (image may be NULL in
  * the probe's arming pass); the gate's first tick checks the pins and activates it (rradar_check). */
 static int rradar_arm(int mode,int started) {
-    if(mode!=RRADAR_ROTATE && mode!=RRADAR_OBSERVE) return 0;
-    if(started) return rradar_armed && rradar_mode==mode;
+    if(mode!=RRADAR_ROTATE && mode!=RRADAR_OBSERVE && mode!=RRADAR_ROTATE_SIM) return 0;
+    const int lag=mode!=RRADAR_ROTATE_SIM;
+    if(mode==RRADAR_ROTATE_SIM) mode=RRADAR_ROTATE;
+    if(started) return rradar_armed && rradar_mode==mode && rradar_lag_on==lag;
     if(rradar_pins_checked<0) {rradar_stage="refused";return 0;}
-    rradar_mode=mode;rradar_armed=1;rradar_pending=1;rradar_restored=1;rradar_stage="pending";rradar_why="-";rradar_failures=0;
+    rradar_mode=mode;rradar_lag_on=lag;rradar_armed=1;rradar_pending=1;rradar_restored=1;rradar_stage="pending";rradar_why="-";rradar_failures=0;
     InterlockedExchange(&rradar_active,0);return 1;
 }
 static int rradar_check(void) {
@@ -291,7 +332,7 @@ static int rradar_status(char *out,size_t capacity) {
         "mode=%s armed=%d active=%ld stage=%s why=%s calls=%llu idle=%llu found=%llu no_focus=%llu table=%llu frame_miss=%llu level=%llu "
         "model=%llu/%llu/%llu residual=%.3g/%.3g centre_err=%.3g identity=%llu rehung=%llu written=%llu restores=%llu eye=%llu foreign=%llu "
         "cached=%llu full=%llu nested=%llu d_mrad=%.3f/%.3f/%.3f d_n=%llu failures=%lld restored=%d "
-        "camera=%u:%llx anchor=%llx:%x holomap=%llx focus=%llx ship=%llx zone=%llx@%u count=%u chain=%s model_last=%s",
+        "camera=%u:%llx anchor=%llx:%x holomap=%llx focus=%llx ship=%llx zone=%llx@%u count=%u chain=%s model_last=%s lag=%llu/%.3g",
         rradar_mode_name(rradar_mode),rradar_armed,rradar_active,rradar_stage,rradar_why,(unsigned long long)rradar_calls,(unsigned long long)rradar_idle,
         (unsigned long long)rradar_found,(unsigned long long)rradar_no_focus,(unsigned long long)rradar_table,(unsigned long long)rradar_frame_miss,
         (unsigned long long)rradar_level,(unsigned long long)rradar_yaw,(unsigned long long)rradar_full_model,(unsigned long long)rradar_miss,
@@ -302,6 +343,7 @@ static int rradar_status(char *out,size_t capacity) {
         rradar_seen.index,(unsigned long long)(uintptr_t)rradar_seen.camera,(unsigned long long)(uintptr_t)rradar_seen.anchor,rradar_seen.anchor_vt,
         (unsigned long long)(uintptr_t)rradar_seen.holomap,(unsigned long long)rradar_seen.focus,(unsigned long long)(uintptr_t)rradar_seen.ship,
         (unsigned long long)(uintptr_t)rradar_seen.zone,rradar_seen.zone_at,rradar_seen.count,chain,
-        rradar_seen.model==RRADAR_MODEL_YAW?"yaw":rradar_seen.model==RRADAR_MODEL_FULL?"full":"none");
+        rradar_seen.model==RRADAR_MODEL_YAW?"yaw":rradar_seen.model==RRADAR_MODEL_FULL?"full":"none",
+        (unsigned long long)rradar_lag,rradar_lag_max);
     return n>0 && (size_t)n<capacity?n:0;
 }

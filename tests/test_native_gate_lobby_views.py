@@ -104,6 +104,7 @@ class Views(unittest.TestCase):
             'idle': ['Games', 'Public', 'On your network', 'Join with a code', 'Host a game', 'Steam', "Steam's Play starts X4 Online"],
             'browsing-games': ['Friday coop', '1 / 2', 'Other version', 'Full', '2 / 4 · running', 'Living room', '41 ms'],
             'idle-host-starts': ['Start', 'Visibility', 'Players', 'Drop-in slots'],
+            'idle-saved-games': ['Continue a game', 'X4 game', 'Today 12:08', 'Friday coop', 'Yesterday 22:40', '1 Dec 19:33'],
             'preparing-host': ['Getting ready', 'Make the game', 'Put it online for the others', '35 %'],
             'preparing-join-download': ['Find the game', 'Download the game', 'Prepare the game files', '40 %'],
             'hosting-direct': ['Join code', 'K7QX-3FNA', 'Players', 'Player 1', 'Host · You', 'Ready', 'Getting ready',
@@ -257,6 +258,82 @@ class Views(unittest.TestCase):
         drawn.press('Continue')
         self.assertEqual(self.requests(g)[-1], 'CONTINUE|1|0123456789abcdef|Saturday')
 
+    def test_continue_a_game_offers_every_save_of_a_game_and_continues_the_chosen_one(self):
+        """The start view's Continue a game with each game's saves (preview idle-saved-games: tonight's "X4 game" above the
+        one of 1 Dec, each with the time of its newest save): a dropdown per game, newest chosen; the chosen save's line
+        and Continue follow the choice, which outlives a new state and goes back to the newest when its save is gone."""
+        lua, g = self.start(extra=MODULES)
+        row = preview('idle-saved-games')
+        drawn = self.show(lua, g, state_of(row))
+        self.clean(g)
+        texts = drawn.texts()
+        self.assertEqual([t for t in texts if t in ('X4 game', 'Friday coop')], ['X4 game', 'Friday coop', 'X4 game'])
+        self.assertEqual([t for t in texts if t in ('Today 12:08', 'Yesterday 22:40', '1 Dec 19:33')],
+                         ['Today 12:08', 'Yesterday 22:40', '1 Dec 19:33'])    # each game's last save beside its name
+
+        def save_dropdowns(drawn):
+            return [c for c in drawn.of_type('dropdown') if fake.lua_list(c.options)
+                    and len(str(fake.lua_list(c.options)[0].id)) == 16]
+        dropdowns = save_dropdowns(drawn)
+        self.assertEqual(len(dropdowns), 3)
+        tonight, friday, before = dropdowns
+        options = fake.lua_list(before.options)
+        self.assertEqual([o.id for o in options], ['0b64f7efb5c9bfa2', '6ad259f6f154f860', '0cc9c9d917ed141b', 'a1124097a4231776'])
+        # kind, name and players on the left ("2 players" for slots without names), played and when on the right; what
+        # does not fit the form's width is cut (the names to their count first), the option's mouse-over has it all
+        self.assertEqual([(o.text, o.text2) for o in options[:3]],
+                         [('Autosave · 2 players', 'played 0:20 · 1 Dec 19:33'),
+                          ('Autosave · 2 players', 'played 0:10 · 1 Dec 19:22'),
+                          ('Milestone: cadet com... · 2 players', 'played 0:06 · 1 Dec 19:18')])
+        self.assertIn('cadet complete: the distress call (25,000 Cr)', options[2].mouseovertext)
+        self.assertIn('Player 1, Player 2 · played 0:06 · saved 2026-12-01 19:18', options[2].mouseovertext)
+        self.assertEqual([(o.text, o.text2) for o in fake.lua_list(friday.options)][2:5],
+                         [('Autosave · Ana, Tobi, Lior', 'played 5:45 · Yesterday 22:20'),
+                          ('Saved: Before th... · 3 players', 'played 4:37 · Yesterday 21:12'),
+                          ('Milestone: Fight ch... · Ana, Tobi', 'played 1:30 · 28 Nov 20:05')])
+        self.assertEqual([o.text for o in fake.lua_list(tonight.options)], ['Saved: The_Void · 2 players', 'Autosave · 2 players'])
+        for dropdown, newest in zip(dropdowns, ('dc0ef418260250da', '0123456789abcdef', '0b64f7efb5c9bfa2')):
+            props = g.props_of(dropdown.properties)
+            self.assertEqual((props.startOption, bool(props.active)), (newest, True))
+        self.assertIsNotNone(tonight.text2_properties)   # the time on the right, as X4's own dropdowns with a price
+        self.assertIn('played 0:18 · saved 2026-12-03 12:08 (The_Void)', ' | '.join(texts))
+
+        def continues(drawn):
+            return [c for c in drawn.of_type('button') if str(c.label) == 'Continue']
+        continues(drawn)[0].handlers.onClick()
+        self.assertEqual(self.requests(g)[-1], 'CONTINUE|0|dc0ef418260250da|X4 game')      # the newest by default
+        # the 1 Dec game's earlier autosave: chosen, the page drawn again with its line, Continue sends it
+        before.handlers.onDropDownConfirmed(None, '6ad259f6f154f860')
+        self.assertTrue(g.X4LAN_LOBBY.redraw_next)
+        drawn = self.show(lua, g, state_of(row))
+        self.clean(g)
+        self.assertEqual(g.props_of(save_dropdowns(drawn)[2].properties).startOption, '6ad259f6f154f860')
+        self.assertIn('played 0:10 · saved 2026-12-01 19:22 (Autosave)', ' | '.join(drawn.texts()))
+        continues(drawn)[2].handlers.onClick()
+        self.assertEqual(self.requests(g)[-1], 'CONTINUE|0|6ad259f6f154f860|X4 game')
+        continues(drawn)[0].handlers.onClick()                                              # the other games keep theirs
+        self.assertEqual(self.requests(g)[-1], 'CONTINUE|0|dc0ef418260250da|X4 game')
+        save_dropdowns(drawn)[1].handlers.onDropDownConfirmed(None, 'ffffffffffffffff')     # not one of its saves
+        continues(drawn)[1].handlers.onClick()
+        self.assertEqual(self.requests(g)[-1], 'CONTINUE|0|0123456789abcdef|Friday coop')
+        # a new state keeps the choice while the save is listed; without it, the newest again
+        drawn = self.show(lua, g, state_of(row, 2))
+        continues(drawn)[2].handlers.onClick()
+        self.assertEqual(self.requests(g)[-1], 'CONTINUE|0|6ad259f6f154f860|X4 game')
+        gone = json.loads(json.dumps(row))
+        gone['saved_games'][2]['list'] = [s for s in gone['saved_games'][2]['list'] if s['id'] != '6ad259f6f154f860']
+        drawn = self.show(lua, g, state_of(gone, 3))
+        self.clean(g)
+        continues(drawn)[2].handlers.onClick()
+        self.assertEqual(self.requests(g)[-1], 'CONTINUE|0|0b64f7efb5c9bfa2|X4 game')
+        # a game with one save: its dropdown shows it, greyed out (nothing to choose)
+        single = json.loads(json.dumps(row))
+        single['saved_games'] = [dict(single['saved_games'][0], list=single['saved_games'][0]['list'][:1])]
+        drawn = self.show(lua, g, state_of(single, 4))
+        self.clean(g)
+        props = g.props_of(save_dropdowns(drawn)[0].properties)
+        self.assertEqual((props.startOption, bool(props.active)), ('dc0ef418260250da', False))
+
     def test_steam_and_single_player(self):
         lua, g = self.start("{netplay = true, single = true}")
         drawn = self.show(lua, g, state_of(preview('idle')))
@@ -352,7 +429,9 @@ function ReadText(page, line) if page == 1021 and line == 7 then return 'Der Kam
         self.clean(g)
         self.assertFalse([t for t in drawn.texts() if 'X4MP-' in t])
         self.assertTrue([t for t in drawn.tips() if t.startswith('X4MP-192.168.1.20')])
-        self.assertIn('Players on your network can also join with the address 192.168.1.20.', drawn.texts())
+        # no address drawn (a stream shows the page); the invite code itself is the LAN game's join code
+        self.assertIn('Players on your network also find this game in their list of games on the network.', drawn.texts())
+        self.assertFalse([t for t in drawn.texts() if '192.168.1.20' in t])
         drawn.press('Copy')
         self.assertEqual(self.requests(g), ['COPY'])
 
@@ -602,7 +681,8 @@ class SessionPage(unittest.TestCase):
             self.assertIn(text, texts)
         for word in ('Relay 127.0.0.1', 'Step 1830', 'desyncs.log'):   # mouse-overs now
             self.assertFalse([t for t in texts if word in t])
-        self.assertTrue([t for t in drawn.tips() if 'Relay 127.0.0.1:47000' in t])
+        # no address anywhere on the page, not even in a mouse-over (0.25.1 had the relay's in the connection's)
+        self.assertFalse([t for t in texts + drawn.tips() if '127.0.0.1' in t or '47000' in t])
         drawn.press('Copy')
         self.assertIn('Copied', drawn.buttons())
         drawn.press('Leave the game')                         # asks first
@@ -696,6 +776,49 @@ class SessionPage(unittest.TestCase):
         drawn.press('Show (Ctrl+Shift+S)')
         self.assertTrue(g.X4LAN_SYNCVIEW.on)
 
+    def test_the_relays_address_is_hidden_until_show_and_never_in_the_box(self):
+        """0.25.1 showed the relay's address (the host's, in a direct game) in the sync view's Network line, in the HUD box
+        (whenever the session page had not been opened yet) and in the page's connection mouse-over: a stream showed it.
+        Now: the connection's kind (relay / direct / LAN) from the lobby's state, also before the page was opened; the
+        address only on the page, behind its own Show (off by default); never in the box's lines."""
+        lua = LuaRuntime()
+        lua.execute(SESSION + fake.WIDGETS + fake.MENU + '\nmenu.isStartmenu = false\n')
+        lua.execute("X4LAN_CONFIG = {lobby = {files = {}, session = true}}")
+        lua.execute(LOBBY)
+        lua.execute((ROOT / 'tools/dev/native_gate_syncview.lua').read_text(encoding='utf-8'))
+        g = lua.globals()
+        g.files['./extensions/x4_lan_lab/lobby/state.lua'] = launcher_lobby.state_text(
+            3, 'session', [], code='K7QX-3FNA', network={'mode': 'direct', 'mapping': 'upnp', 'ping_ms': 38})
+        lua.execute("""cfg = {slot = 'p2', native_gate_tick_hz = 30, native_gate_relay_host = '203.0.113.77', host = '127.0.0.1',
+                 port = 47000, lobby = {files = {}, session = true}}
+          gate.sync_view = function() return 'age_ms=300 count=4 refused=0 view=600|0|-|0|1:3fa9c1d2,2:3fa9c1d2|1:38,2:41|2|4' end
+          X4LAN_SYNCVIEW.start{cfg = cfg, gate = gate, slot = 2, clients = 2, release = 'X4 Online 0.25.2'}""")
+        install = lua.execute(MP_BLOCK + '\nreturn mp_menu.install')
+        sv = g.X4LAN_SYNCVIEW
+
+        def box():   # the HUD box's lines (Ctrl+Shift+S): the same lines as the section
+            return [str(row.text) for row in fake.lua_list(sv.lines(sv.read()))]
+
+        # the box before the page was ever opened: the lobby's connection kind, no address
+        self.assertIn('window k 2   input delay 4 steps   direct', box())
+        self.assertFalse([t for t in box() if '203.0.113' in t or '47000' in t])
+        install()
+        g.menu.submenuHandler('x4lan_mp')
+        drawn = fake.Drawn(lua, g)
+        self.assertEqual(fake.lua_list(g.widget_errors), [])
+        everything = drawn.texts() + drawn.tips() + list(drawn.buttons())
+        self.assertFalse([t for t in everything if '203.0.113' in t or '47000' in t], everything)
+        self.assertIn('Address', drawn.texts())
+        self.assertIn('Hidden (Show)', drawn.buttons())
+        drawn.press('Hidden (Show)')
+        drawn = fake.Drawn(lua, g)
+        self.assertIn('203.0.113.77:47000   (Hide)', drawn.buttons())   # shown on the page, for a support request
+        self.assertFalse([t for t in box() if '203.0.113' in t or '47000' in t])   # never in the box
+        self.assertIn('MP_MENU_ADDRESS shown=true', fake.lua_list(g.logs))
+        drawn.press('203.0.113.77:47000   (Hide)')
+        drawn = fake.Drawn(lua, g)
+        self.assertFalse([t for t in drawn.texts() + drawn.tips() + list(drawn.buttons()) if '203.0.113' in t])
+
     def test_the_ended_view_of_a_probe_error(self):
         lua = LuaRuntime()
         lua.execute(SESSION + fake.WIDGETS + fake.MENU + '\nmenu.isStartmenu = false\n')
@@ -777,6 +900,23 @@ class ReportViews(unittest.TestCase):
         self.clean(g)
         drawn.press('Send report')
         self.assertEqual(self.requests(g), ['REPORT|0|error|'])
+
+    def test_the_desync_notice_names_the_automatic_reports_code(self):
+        lua = LuaRuntime()
+        lua.execute(SESSION + fake.WIDGETS + fake.MENU + '\nmenu.isStartmenu = false\n')
+        lua.execute("X4LAN_CONFIG = {lobby = {files = {}, session = true}}")
+        lua.execute(LOBBY)
+        notices = lua.eval('X4LAN_MP_UI.report_notices')
+        cases = {('sent', 'R-7KQ2'): 'Out of sync at step 5891 (a desync). A report was sent automatically: code R-7KQ2. '
+                                     'Tell us this code.',
+                 ('sending', None): 'Out of sync at step 5891 (a desync). A report is being sent automatically.',
+                 ('later', None): 'Out of sync at step 5891 (a desync). A report was made; it is sent after the game.',
+                 (None, None): 'The game went out of step at step 5891 (a desync). A report helps us fix it.'}
+        for (state, code), text in cases.items():
+            trouble = lua.table_from({'kind': 'desync', 'tick': 5891, **({'report': state} if state else {}),
+                                      **({'code': code} if code else {})})
+            out = notices(lua.table_from({'trouble': trouble}))
+            self.assertEqual(out[1][1], text)
 
     def test_the_session_page_and_its_ended_view_send_a_report(self):
         lua = LuaRuntime()

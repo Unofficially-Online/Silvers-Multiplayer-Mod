@@ -15,12 +15,17 @@ static uint64_t ft_us(LARGE_INTEGER a,LARGE_INTEGER b) {
     static LARGE_INTEGER f;if(!f.QuadPart) QueryPerformanceFrequency(&f);
     return f.QuadPart?(uint64_t)((b.QuadPart-a.QuadPart)*1000000/f.QuadPart):0;
 }
+static uint64_t ft_us_count(int64_t count) {
+    static LARGE_INTEGER f;if(!f.QuadPart) QueryPerformanceFrequency(&f);
+    return f.QuadPart && count>0?(uint64_t)(count*1000000/f.QuadPart):0;
+}
 static int frame_timing_status(char *out,size_t capacity) {
     int n=snprintf(out,capacity,"frames=%llu wait_us=%llu frame_us=%llu outside_us=%llu sum_wait_us=%llu sum_frame_us=%llu sum_outside_us=%llu"
-        " pre_us=%llu created_us=%llu join_us=%llu sum_pre_us=%llu reads=%llu pace_us=%llu sum_pace_us=%llu sim_us=%llu",
+        " pre_us=%llu created_us=%llu join_us=%llu sum_pre_us=%llu reads=%llu pace_us=%llu sum_pace_us=%llu pace_slips=%llu pace_slipped_us=%llu pace_rebases=%llu sim_us=%llu",
         (unsigned long long)ft_frames,(unsigned long long)ft_wait,(unsigned long long)ft_frame,(unsigned long long)ft_outside,
         (unsigned long long)ft_sum_wait,(unsigned long long)ft_sum_frame,(unsigned long long)ft_sum_outside,
         (unsigned long long)ft_pre,(unsigned long long)ft_created,(unsigned long long)ft_join,(unsigned long long)ft_sum_pre,
-        (unsigned long long)ft_reads,(unsigned long long)gate_pace_us,(unsigned long long)gate_pace_sum_us,(unsigned long long)gate_sim_us);
+        (unsigned long long)ft_reads,(unsigned long long)gate_pace_us,(unsigned long long)gate_pace_sum_us,(unsigned long long)gate_pace.slips,
+        (unsigned long long)ft_us_count(gate_pace.slipped),(unsigned long long)gate_pace.rebases,(unsigned long long)gate_sim_us);
     return n>0 && (size_t)n<capacity?n:0;
 }
