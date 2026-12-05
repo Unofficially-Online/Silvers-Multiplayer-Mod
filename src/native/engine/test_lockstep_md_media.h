@@ -286,7 +286,7 @@ static void test_md_media_native_image(const char *path) {
     assert(X4P(MDV_CONV_SITE)[0]==0xe8 && (MDV_CONV_SITE&~15u)==((MDV_CONV_SITE+4u)&~15u));
     memcpy(&rel,X4P(MDV_CONV_SITE)+1,4);assert(X4REL(MDV_CONV_SITE+5u,rel)==MDV_ADD);
     {static const unsigned char rcx_note[3]={0x49,0x8b,0xcc};assert(!memcmp(X4P(MDV_CONV_SITE)-3u,rcx_note,3));}
-    image=prior;
+    VirtualFree(image,0,MEM_RELEASE);image=prior;
     for(unsigned i=0;i<MDV_UI;i++) assert((mdv_ui[i].rva&15u)==0);   /* an entry's six bytes inside one 16-byte block */
     printf("pinned native image md media verified (the action, the UI's four functions, the manager's start and stop, the notification's routines)\n");
 }

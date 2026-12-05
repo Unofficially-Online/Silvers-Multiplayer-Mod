@@ -227,6 +227,11 @@ static void test_nav_player_native_image(const char *path) {
     assert(path_det_pins());
     assert(*(uint64_t*)(X4P(PATH_DET_PLAYER_VTABLE)+6u*8u)==nt.OptionalHeader.ImageBase+x4_rva(0xd8a680u) &&
            *(uint64_t*)(X4P(PATH_DET_PLAYER_VTABLE)+34u*8u)==nt.OptionalHeader.ImageBase+x4_rva(0xd98e50u));
+    /* ...and the walk admits that vtable in this image's build, the NavigationController's too (the hotfix moves the two by
+     * -504 and -4568: nav_vtable plus the 9.00 distance, the rule until 4 Dec, was 4064 bytes off there). */
+    assert(path_det_admits(X4P(PATH_DET_PLAYER_VTABLE),X4P(PATH_DET_NAV_VTABLE)) &&
+           path_det_admits(X4P(PATH_DET_NAV_VTABLE),X4P(PATH_DET_NAV_VTABLE)) &&
+           !path_det_admits(X4P(PATH_DET_PLAYER_VTABLE)+8u,X4P(PATH_DET_NAV_VTABLE)));
     {
         int found=0;
         for(unsigned at=0xd83ae0u;at<0xd83ae0u+761u-7u && !found;at++)

@@ -21,27 +21,80 @@ MONOCYPHER_SOURCES = [str(MONOCYPHER/'src/monocypher.c'), str(MONOCYPHER/'src/op
 # the old strictly serial build.
 POOL = None
 PENDING = {}
+# With --test every test program runs and the failures are listed together at the end (exit code 1): FAILURES is that
+# list, FAILED_OUTPUTS the outputs whose compile failed (a program among them is not run, and its stale file from an
+# earlier build is removed before the compile, so no older build can answer). A plain build stops at the first error.
+FAILURES = None
+FAILED_OUTPUTS = set()
+
+
+def fail(what, error=RuntimeError):
+    if FAILURES is None:
+        raise error(what)
+    FAILURES.append(what)
+    print(f'TEST FAILURE: {what}', flush=True)
+
+
+def label(cmd):
+    names = [Path(str(a)).name for a in cmd[1:] if str(a).endswith(('.exe', '.py', '.dll'))]
+    return ' '.join([Path(str(cmd[0])).name]+names[:2])
 
 
 def compile_(cmd, **kw):
     target = str(cmd[cmd.index('-o')+1])
+    if FAILURES is not None:
+        kw = dict(kw, check=False)   # looked at in compiled()
+        try:
+            Path(target).unlink(missing_ok=True)
+        except OSError:
+            pass   # held open: the compile cannot write it either, and fails
     if POOL is None:
-        subprocess.run(cmd, **kw)
+        compiled(target, subprocess.run(cmd, **kw))
         return
     PENDING[target] = POOL.submit(subprocess.run, cmd, **kw)
 
 
+def compiled(target, result):
+    if FAILURES is not None and result.returncode and target not in FAILED_OUTPUTS:
+        FAILED_OUTPUTS.add(target)
+        fail(f'compile of {Path(target).name} exited {result.returncode}')
+
+
+def wait_for(target):
+    future = PENDING.get(target)
+    if future is not None:
+        compiled(target, future.result())
+
+
 def run(cmd, **kw):
     for arg in cmd:
-        future = PENDING.get(str(arg))
-        if future is not None:
-            future.result()
-    return subprocess.run(cmd, **kw)
+        wait_for(str(arg))
+    if FAILURES is None:
+        return subprocess.run(cmd, **kw)
+    if any(str(arg) in FAILED_OUTPUTS for arg in cmd):
+        fail(f'{label(cmd)} not run: its compile failed')
+        return subprocess.CompletedProcess(cmd, 1, '', '')
+    check = kw.pop('check', False)
+    result = subprocess.run(cmd, **kw)
+    if check and result.returncode:
+        fail(f'{label(cmd)} exited {result.returncode}')
+    return result
+
+
+def checked(result, what):
+    """A result whose output is looked at: its failure noted, true when it passed."""
+    if result.returncode:
+        print(result.stdout+result.stderr)
+        if FAILURES is None:
+            result.check_returncode()
+        fail(f'{what} exited {result.returncode}')
+        return False
+    return True
 
 
 def wait_all():
-    for future in list(PENDING.values()):
-        future.result()
+    for target in list(PENDING):
+        wait_for(target)
 
 
 def main():
@@ -64,7 +117,9 @@ def main():
 
 
 def build(args, p):
+    global FAILURES
     if args.native_image and not args.test:p.error('--native-image requires --test')
+    FAILURES = [] if args.test else None
     if args.native_image:   # the evidence checkers map 9.00 RVAs to this image's build (tools/dev/x4_rva_map.py)
         os.environ['X4LAN_NATIVE_IMAGE'] = str(args.native_image.resolve())
     compiler = compiler_path(args.zig)
@@ -147,24 +202,24 @@ def build(args, p):
                 'd.registry_creation_test.argtypes=[ctypes.c_char_p]; sys.exit(d.registry_creation_test(sys.argv[2].encode()))',
                 str(out/'test_registry_creation.dll'),str(args.native_image.resolve())],capture_output=True,text=True)
             (out/'registry-creation-test.txt').write_text(result.stdout+result.stderr)
-            if result.returncode:print(result.stdout+result.stderr);result.check_returncode()
-            print(result.stdout.rstrip().splitlines()[-1])
-            run([sys.executable,'-B',str(ROOT/'tests/test_native_registry_creation.py'),
-                            '--native-output',str(out/'registry-creation-test.txt')],check=True)
+            if checked(result,'registry_creation_test'):
+                print(result.stdout.rstrip().splitlines()[-1])
+                run([sys.executable,'-B',str(ROOT/'tests/test_native_registry_creation.py'),
+                                '--native-output',str(out/'registry-creation-test.txt')],check=True)
             control=run([sys.executable,'-B','-c','import ctypes,sys; ctypes.CDLL(sys.argv[1]).registry_creation_force_fail()',
                 str(out/'test_registry_creation.dll')],capture_output=True,text=True)
-            if control.returncode!=97:raise RuntimeError('provisional registry active-CHECK control did not fail')
+            if control.returncode!=97:fail('provisional registry active-CHECK control did not fail')
         compile_(common+['-shared',str(source/'test_lockstep_creation_load.c'),'-lbcrypt','-lws2_32',
                               '-o',str(out/'test_creation_load.dll')],check=True)
         if args.native_image:
             result=run([sys.executable,'-B',str(ROOT/'tests/test_native_creation_load.py'),'--native-dll',
                 str(out/'test_creation_load.dll'),str(args.native_image.resolve())],capture_output=True,text=True)
             (out/'creation-load-test.txt').write_text(result.stdout+result.stderr)
-            if result.returncode:print(result.stdout+result.stderr);result.check_returncode()
-            print(result.stdout.rstrip().splitlines()[-1])
+            if checked(result,'test_native_creation_load.py'):
+                print(result.stdout.rstrip().splitlines()[-1])
             control=run([sys.executable,'-B','-c','import ctypes,sys; ctypes.CDLL(sys.argv[1]).creation_load_force_fail()',
                 str(out/'test_creation_load.dll')],capture_output=True,text=True)
-            if control.returncode!=97:raise RuntimeError('construction Load active-CHECK control did not fail')
+            if control.returncode!=97:fail('construction Load active-CHECK control did not fail')
         compile_(common+[str(source/'test_lockstep_actor_unwind.c'), '-lbcrypt', '-lws2_32',
                               '-o', str(out/'test_actor_unwind.exe')], check=True)
         run([str(out/'test_actor_unwind.exe')], check=True)
@@ -210,12 +265,17 @@ def build(args, p):
             compile_(common+[str(source/'test_lockstep_world_golden.c'), '-lbcrypt', '-lws2_32',
                                   '-o', str(out/'test_world_golden.exe')], check=True)
             golden=out/'world-golden.txt'
-            run([str(out/'test_world_golden.exe'),str(args.native_image.resolve()),str(golden)],check=True)
             # A Windows checkout (core.autocrlf) turns the file's line ends into CRLF.
-            if golden.read_bytes()!=(source/'linux/test_gate_world_golden.txt').read_bytes().replace(b'\r\n',b'\n'):
-                raise SystemExit('Windows world hash text differs from linux/test_gate_world_golden.txt')
+            if (run([str(out/'test_world_golden.exe'),str(args.native_image.resolve()),str(golden)],check=True).returncode==0 and
+                golden.read_bytes()!=(source/'linux/test_gate_world_golden.txt').read_bytes().replace(b'\r\n',b'\n')):
+                fail('Windows world hash text differs from linux/test_gate_world_golden.txt',SystemExit)
     wait_all()
     print(out/'x4lan_gate_64.dll')
+    if FAILURES:
+        print(f'{len(FAILURES)} test failure(s):')
+        for what in FAILURES:
+            print(f'  {what}')
+        raise SystemExit(1)
 
 
 if __name__ == '__main__':

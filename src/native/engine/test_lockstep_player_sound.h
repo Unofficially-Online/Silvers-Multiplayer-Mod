@@ -862,6 +862,6 @@ static void test_player_sound_native_image(const char *path) {
         {   const unsigned char *next=NULL;memcpy(&next,X4P(station)+1131u*8u,8);assert(*(const uint32_t*)next==1u);}   /* its 1131 slots end at the next table's locator */
         assert(x4_build || (behind==(void*)(X4P(0x34fe40u)) && !memcmp(X4P(0x34fe44),"\x48\x8b\x49\x30\xe8",5) && tpsnd_call_target(image,0x34fe48)==0x7ad890u));}   /* 9.00's neighbour */
     X4P(PSCTX_LEFT+5)[0]^=0x01;assert(!psctx_pins());X4P(PSCTX_LEFT+5)[0]^=0x01;
-    image=prior;
+    VirtualFree(image,0,MEM_RELEASE);image=prior;
     printf("pinned native image player sound verified (the sound update and its listener, the placement's anchor, the sound start, the autopilot posts, the animated shot)\n");
 }

@@ -59,5 +59,6 @@ static void test_pilot_foot_doors_native_image(const char *path) {
     }
     {unsigned char keep=X4B(mapped,PFDOOR_PRESENT)[0x20];X4B(mapped,PFDOOR_PRESENT)[0x20]^=1;
      assert(!hash_ok(X4B(mapped,PFDOOR_PRESENT),PFDOOR_PRESENT_SIZE,PFDOOR_PRESENT_SHA));X4B(mapped,PFDOOR_PRESENT)[0x20]=keep;}
+    VirtualFree(mapped,0,MEM_RELEASE);
     printf("pinned native image pilot foot doors verified (the presence test 0x739e30 and its entry, the trigger pass 0x73a0f0 and its four calls)\n");
 }

@@ -224,3 +224,126 @@ static void test_path_det_restamp(void) {
     printf("path determinism restamp: a controller refreshed before the walk by a reader at its own time gets the walk's "
            "stamp (off: the stamps hash parts, on: equal, counted restamped, the early read still counted current) PASS\n");
 }
+/* The hotfix's players (lockstep_path_determinism.h top): a player's controller under its two lazy reader orders, on every
+ * build the gate accepts. One step: [client A only: its own view's zone update, before the walk, at the step's time or at
+ * another thread's] -> the walk (the pre-swap bank, the step's time) -> the swap (the bank of the step's pass becomes the
+ * read bank) -> the player's update (after the swap, the step's time). Client B has no reader before the walk. Each refresh
+ * of the player's controller is logged as (time, pass of the bank it took): what its waypoint events are posted with. The
+ * clients start from the same state in opposite physical bank phases. */
+#define TEST_PDP_STEPS 12u
+typedef struct {double t;int pass;} test_pdp_take;
+static test_pdp_take test_pdp_log[2][TEST_PDP_STEPS*2u];
+static unsigned test_pdp_taken[2],test_pdp_client_index;
+static int test_pdp_pass[2];                /* the pass whose data each physical bank holds */
+static unsigned char *test_pdp_player;      /* the player's controller: only its refreshes are logged */
+static void test_pdp_refresh(void *controller) {   /* 0xea2a20's stamp rule, as test_pd_refresh */
+    unsigned char *c=controller;double now,last;memcpy(&now,test_pd_tls+0x300,8);memcpy(&last,c+0xc0,8);
+    if(!(now>last) || *(uint32_t*)(c+0xc8)==test_pd_bank) return;
+    memcpy(c+0xc0,&now,8);*(uint32_t*)(c+0xc8)=test_pd_bank;
+    unsigned *n=&test_pdp_taken[test_pdp_client_index];
+    if(c==test_pdp_player) {assert(*n<TEST_PDP_STEPS*2u);test_pdp_log[test_pdp_client_index][*n].t=now;test_pdp_log[test_pdp_client_index][*n].pass=test_pdp_pass[test_pd_bank];++*n;}
+}
+static void test_pdp_read(unsigned char *c,double at) {
+    double held;memcpy(&held,test_pd_tls+0x300,8);memcpy(test_pd_tls+0x300,&at,8);test_pdp_refresh(c);memcpy(test_pd_tls+0x300,&held,8);
+}
+/* early: 0 none (client B), 1 at the step's time (client 1's zone update in apend3), 2 at another thread's (half a step
+ * earlier). Returns the last walk's stamps hash; *stale the walk's stale count. */
+static uint64_t test_pdp_client(test_pd_ship *ships,unsigned char *manager,unsigned char *tls,const unsigned char *vtable,
+                                unsigned client,int early,uint32_t phase,uint64_t *stale) {
+    for(unsigned i=0;i<2;i++) {double loaded=10.0;memcpy(ships[i].controller+0xc0,&loaded,8);*(uint32_t*)(ships[i].controller+0xc8)=phase^1u;}
+    *(const unsigned char**)(ships[0].controller)=X4P(PATH_DET_NAV_VTABLE);*(const unsigned char**)(ships[1].controller)=vtable;
+    test_pd_tls=tls;test_pd_bank=phase;test_pdp_pass[phase]=0;test_pdp_pass[phase^1u]=-1;
+    test_pdp_client_index=client;test_pdp_taken[client]=0;test_pdp_player=ships[1].controller;
+    path_det_seq_valid=path_det_items_valid=0;path_det_stale=path_det_current=path_det_restamped=0;
+    for(unsigned f=1;f<=TEST_PDP_STEPS;f++) {
+        const double t=10.0+0.25*f,previous=t-0.25;memcpy(tls+0x300,&previous,8);   /* the walk's thread: the last step's time */
+        if(early) test_pdp_read(ships[1].controller,early==1?t:t-0.125);              /* the zone update of the player's own view */
+        test_pd_now=t;
+        assert(path_det_refresh_frame(test_pdp_refresh,test_pd_sync,manager,tls,X4P(PATH_DET_NAV_VTABLE),&test_pd_bank));
+        assert(!memcmp(tls+0x300,&previous,8));
+        test_pd_bank^=1u;test_pdp_pass[test_pd_bank]=(int)f;                         /* the swap: pass f's bank is read */
+        test_pdp_read(ships[1].controller,t);                                         /* the player's update (0x9fe2d7) */
+    }
+    *stale=path_det_stale;return path_det_stamp_hash;
+}
+static void test_path_det_player_orders(void) {
+    static test_pd_ship ships[2];static unsigned char manager[0x220],batch[0x20],sentinel[0x18],tls[0x400];
+    memset(manager,0,sizeof(manager));memset(batch,0,sizeof(batch));memset(sentinel,0,sizeof(sentinel));memset(tls,0,sizeof(tls));
+    *(uint64_t*)(batch+8)=2;*(unsigned char**)(batch+0x10)=sentinel;*(unsigned char**)(sentinel+8)=ships[0].node;
+    const uint64_t ids[2]={10,20};   /* an NPC's NavigationController, then the player's */
+    for(unsigned i=0;i<2;i++) test_pd_link(&ships[i],ids[i],sentinel,i+1<2?ships[i+1].node:sentinel);
+    *(unsigned char**)(manager+0x180)=batch;*(unsigned char**)(manager+0x188)=batch+0x20;
+    world_identity_entry *identities=calloc(WORLD_IDENTITY_CAPACITY,sizeof(*identities));assert(identities);
+    world_identity_entry *prior=world_identities;LONG64 prior_count=world_identity_count;world_identities=identities;world_identity_count=0;
+    for(unsigned i=0;i<2;i++) assert(world_identity_record(ids[i],1000-ids[i]));
+    const unsigned saved_build=x4_build;const LONG saved_restamp=path_det_restamp;const LONG saved_unmapped=x4_unmapped;
+    int hotfix_seen=0;
+    for(unsigned b=0;b<X4_BUILDS;b++) {
+        x4_build=b;
+        /* The rule until 4 Dec (nav_vtable plus the 9.00 distance) is the PlayerController's vtable on 9.00 only. */
+        const uintptr_t old_rule=(uintptr_t)X4P(PATH_DET_NAV_VTABLE)-PATH_DET_NAV_VTABLE+PATH_DET_PLAYER_VTABLE;
+        if(!b) assert(old_rule==(uintptr_t)X4P(PATH_DET_PLAYER_VTABLE));
+        if(x4_builds[b].number==634655u) {assert(old_rule==(uintptr_t)X4P(PATH_DET_PLAYER_VTABLE)+4064u);hotfix_seen=1;}
+        assert(old_rule==(uintptr_t)X4P(PATH_DET_PLAYER_VTABLE) || !path_det_admits((const unsigned char*)old_rule,X4P(PATH_DET_NAV_VTABLE)));
+        const unsigned char *player=X4P(PATH_DET_PLAYER_VTABLE),*copy=(const unsigned char*)&pslots[2].vt.slots[0],*other=X4P(0x2c39500);
+        assert(path_det_admits(player,X4P(PATH_DET_NAV_VTABLE)) && path_det_admits(copy,X4P(PATH_DET_NAV_VTABLE)) &&
+               !path_det_admits(other,X4P(PATH_DET_NAV_VTABLE)));
+        for(unsigned restamp=0;restamp<2;restamp++) {
+            path_det_restamp=(LONG)restamp;
+            /* Walked (slot 1's PlayerController, a slot's copy): both clients take pass f-1's bank at step f (client A's
+             * order), the stamps hash is equal, nothing is stale; client A's zone-update read is counted current. */
+            const unsigned char *walked[2]={player,copy};
+            for(unsigned w=0;w<2;w++) {
+                uint64_t stale_a,stale_b;
+                const uint64_t ha=test_pdp_client(ships,manager,tls,walked[w],0,1,0,&stale_a);
+                const uint64_t current_a=path_det_current;assert(path_det_players_last==1);
+                const uint64_t hb=test_pdp_client(ships,manager,tls,walked[w],1,0,1,&stale_b);
+                assert(ha==hb && !stale_a && !stale_b && current_a==TEST_PDP_STEPS && !path_det_current);
+                assert(test_pdp_taken[0]==TEST_PDP_STEPS && test_pdp_taken[1]==TEST_PDP_STEPS);
+                for(unsigned i=0;i<TEST_PDP_STEPS;i++) {
+                    const double t=10.0+0.25*(i+1);
+                    assert(test_pdp_log[0][i].t==t && test_pdp_log[0][i].pass==(int)i && test_pdp_log[1][i].t==t && test_pdp_log[1][i].pass==(int)i);
+                }
+            }
+            /* Skipped (every player's controller on the hotfix until 4 Dec): A's zone update takes pass f-1 at step f; B's
+             * update after the swap takes pass f at step f, a step earlier (its first step finds the one-bit cursor naming
+             * the new read bank: pass 1 is lost, as in X4). The stamps hash does not see it: the player is not in it. */
+            {
+                uint64_t stale_a,stale_b;
+                const uint64_t ha=test_pdp_client(ships,manager,tls,other,0,1,0,&stale_a);assert(path_det_players_last==0);
+                const uint64_t hb=test_pdp_client(ships,manager,tls,other,1,0,1,&stale_b);
+                assert(ha==hb && !stale_a && !stale_b && test_pdp_taken[0]==TEST_PDP_STEPS && test_pdp_taken[1]==TEST_PDP_STEPS-1);
+                for(unsigned i=0;i<TEST_PDP_STEPS;i++) assert(test_pdp_log[0][i].t==10.0+0.25*(i+1) && test_pdp_log[0][i].pass==(int)i);
+                for(unsigned i=0;i+1<TEST_PDP_STEPS;i++) assert(test_pdp_log[1][i].t==10.0+0.25*(i+2) && test_pdp_log[1][i].pass==(int)i+2);
+            }
+            /* With the restamp (native_gate_nav_walk_stamp): A's zone update at another thread's time, half a step early.
+             * On: the walk's stamp blocks the update after the swap, both take the same passes, equal hashes (the take keeps
+             * the reader's time: the restamp covers the stamp only). Off: the reader's older stamp lets A's update after the
+             * swap take the next pass too, and from then on A takes each pass a step earlier, B's skipped order; parted. */
+            {
+                uint64_t stale_a,stale_b;
+                const uint64_t ha=test_pdp_client(ships,manager,tls,player,0,2,0,&stale_a);
+                const uint64_t restamped=path_det_restamped,current_a=path_det_current;
+                const uint64_t hb=test_pdp_client(ships,manager,tls,player,1,0,1,&stale_b);
+                assert(!stale_a && !stale_b && current_a==TEST_PDP_STEPS && test_pdp_taken[1]==TEST_PDP_STEPS);
+                for(unsigned i=0;i<TEST_PDP_STEPS;i++) assert(test_pdp_log[1][i].t==10.0+0.25*(i+1) && test_pdp_log[1][i].pass==(int)i);
+                if(restamp) {
+                    assert(ha==hb && restamped==TEST_PDP_STEPS && test_pdp_taken[0]==TEST_PDP_STEPS);
+                    for(unsigned i=0;i<TEST_PDP_STEPS;i++) assert(test_pdp_log[0][i].t==10.0+0.25*(i+1)-0.125 && test_pdp_log[0][i].pass==(int)i);
+                } else {
+                    assert(ha!=hb && !restamped && test_pdp_taken[0]==TEST_PDP_STEPS+1);
+                    assert(test_pdp_log[0][0].t==10.125 && !test_pdp_log[0][0].pass);
+                    for(unsigned i=1;i<=TEST_PDP_STEPS;i++) assert(test_pdp_log[0][i].t==10.0+0.25*i && test_pdp_log[0][i].pass==(int)i);
+                }
+            }
+        }
+    }
+    assert(hotfix_seen && x4_unmapped==saved_unmapped);   /* every RVA asked for is in each build's table */
+    x4_build=saved_build;path_det_restamp=saved_restamp;
+    world_identities=prior;world_identity_count=prior_count;free(identities);path_det_seq_valid=path_det_items_valid=0;
+    char status[1024],players[64];snprintf(players,sizeof(players)," players=%u/%llu",path_det_players_last,(unsigned long long)path_det_players_total);
+    assert(path_det_players_last==1 && path_det_players_total && path_det_status(status,sizeof(status)) && strstr(status,players));
+    printf("path determinism players: a player's controller is walked on every build (hotfix: the 9.00 distance was 4064 "
+           "bytes off); walked, a reader before the walk and one after the swap take the same passes at the same steps; "
+           "skipped, the client without the early reader takes each pass a step earlier; the restamp keeps the stamps equal PASS\n");
+}

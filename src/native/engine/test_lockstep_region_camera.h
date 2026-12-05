@@ -237,6 +237,7 @@ static void test_rc_reset(void) {
     rc_next=0;rc_updates=rc_native_frames=rc_viewpoint_id=rc_viewpoint_key=rc_install_tick=rc_install_waits=0;rc_tick=UINT64_MAX;rc_failures=0;rc_stage="idle";
     rc_view_zone=rc_view_sector=NULL;for(unsigned i=0;i<RC_CALLS;i++) rc_stub_calls[i]=0;
     rc_context_skipped=0;rc_context_native=NULL;rc_early_tick=UINT64_MAX;rc_early_waits=0;
+    rc_gone=0;rc_universe=NULL;   /* a new session's world */
 }
 /* A fresh page and stub page as rc_arm prepares them (the plain image has no pinned code). */
 static void test_rc_pages(void) {
@@ -464,6 +465,37 @@ static void test_region_camera(void) {
     assert(rc_frame(9) && !*rc_manager_camera() && *rc_shadow_player()==live_player && *rc_shadow_camera()==live_camera && rc_native_frames==1 && !rc_viewpoint_id && !rc_viewpoint_key);
     *(uint64_t*)(test_rc_object+8)=0x5ca73;view_count=0;stats.issued=10;assert(rc_frame(10) && !*rc_manager_camera() && rc_native_frames==2);
     view_count=1;stats.issued=11;assert(rc_frame(11) && *rc_manager_camera()==a);
+    /* The world going (appStateFlags & 8 while X4's teardown runs: Exit to main menu): at the first look the stand-ins go
+     * off (no camera, the shadow universe with X4's own player and camera) and every stub read is X4's; the frame latches
+     * none; with the flag down again (the teardown returned) the world is still gone. g_Universe no longer the latched
+     * universe is gone as well, the flag never seen. A new install (rc_arm) starts again. */
+    {
+        uint32_t *flags=(uint32_t*)(X4P(MT_APP_FLAGS));const uint32_t kept=*flags;
+        const LONG64 offs=rc_gone_offs,asks=rc_gone_asks;const uint64_t natives=rc_native_frames,updates=rc_updates,tick=rc_tick;
+        assert(rc_universe==(void*)universe && rc_standin(rc_manager_camera())==a && rc_gone_offs==offs && rc_gone_asks==asks && !rc_gone);
+        *flags=kept|MT_TEARDOWN;
+        assert(!rc_standin(rc_manager_camera()) && rc_gone && rc_gone_offs==offs+1 && rc_gone_asks==asks+1);
+        assert(!*rc_manager_camera() && !*rc_manager2_camera() && *rc_shadow_player()==live_player && *rc_shadow_camera()==live_camera);
+        assert(!rc_two_sectors() && !rc_standin(rc_manager2_camera()) && rc_gone_offs==offs+1 && rc_gone_asks==asks+2+(rc_policy?1:0));
+        for(unsigned k=2;k<VIEW_MAX;k++) assert(!*rc_k_manager_camera(k));
+        stats.issued=12;assert(rc_frame(12) && !*rc_manager_camera() && *rc_shadow_player()==live_player && rc_native_frames==natives+1);
+        *flags=kept;
+        stats.issued=13;assert(rc_frame(13) && !*rc_manager_camera() && !rc_standin(rc_manager_camera()) && rc_native_frames==natives+2);
+        rc_teardown_watch();assert(rc_gone && rc_gone_offs==offs+1);
+        char gone[3072];assert(rc_status(gone,sizeof(gone))>0 && strstr(gone," gone=1/"));
+        /* g_Universe another (the flag never seen): gone as well. */
+        static __declspec(align(16)) unsigned char universe2[0x400];void *player2=(void*)0x3333,*camera2=(void*)0x4444;
+        memset(universe2,0,sizeof(universe2));memcpy(universe2+0x230,&player2,8);memcpy(universe2+0x3d0,&camera2,8);
+        InterlockedExchange(&rc_gone,0);stats.issued=14;assert(rc_frame(14) && *rc_manager_camera()==b && rc_standin(rc_manager_camera())==b);
+        *(void**)(X4P(RC_UNIVERSE))=universe2;
+        assert(!rc_standin(rc_manager_camera()) && rc_gone && rc_gone_offs==offs+2 && *rc_shadow_player()==player2 && *rc_shadow_camera()==camera2);
+        *(void**)(X4P(RC_UNIVERSE))=universe;
+        assert(!rc_standin(rc_manager_camera()));   /* kept: not the universe that decides once gone */
+        /* A new install's world (rc_arm with nothing installed clears it; here by hand). */
+        InterlockedExchange(&rc_gone,0);rc_universe=NULL;
+        stats.issued=15;assert(rc_frame(15) && *rc_manager_camera()==a && rc_universe==(void*)universe && rc_standin(rc_manager_camera())==a);
+        rc_native_frames=natives;rc_updates=updates;rc_tick=tick;stats.issued=11;   /* the frames above as if not run (the rows below) */
+    }
     /* Guards: the admitted tick on the MoveWorker only; a failure stops at the next check. */
     assert(rc_owned());
     assert(!rc_frame(10) && rc_failures==1 && !strcmp(rc_stage,"frame_guard") && !rc_check());
@@ -1797,6 +1829,15 @@ static void test_rc_field_stores(void) {
     char status[3072];rc_armed_groups=1u<<RC_REGION;
     rc_fs_owner[1]=test_rs_vp2;assert(rc_status(status,sizeof(status))>0 && strstr(status," field_stores=stores:1/1,passes:") && strstr(status,",failed:0,relisted:"));
     rc_fs_owner[1]=NULL;
+    /* The stop once the world went (Exit to main menu): no X4 unload of an extra store (X4's fatal check, 5 Dec), counted
+     * as abandoned=; with the world still there the unloads as before. */
+    {   rc_fs_owner[1]=test_rs_vp2;const unsigned unloads=test_fs_unload_calls;const LONG64 left=rc_fs_abandoned;
+        const int installed=rc_installed;rc_installed=1;InterlockedExchange(&rc_gone,1);rc_field_stores=1;
+        rc_fs_stop();assert(test_fs_unload_calls==unloads && rc_fs_abandoned==left+1 && !rc_field_stores && rc_fs_owner[1]==test_rs_vp2);
+        rc_field_stores=1;assert(rc_status(status,sizeof(status))>0 && strstr(status,",abandoned:"));
+        InterlockedExchange(&rc_gone,0);rc_universe=NULL;
+        rc_fs_stop();assert(test_fs_unload_calls==unloads+1 && rc_fs_abandoned==left+1 && !rc_fs_owner[1] && !rc_field_stores);
+        rc_installed=installed;rc_field_stores=1;rc_fs_abandoned=left;}
     rc_field_stores=0;assert(rc_status(status,sizeof(status))>0 && strstr(status," field_stores=off"));rc_armed_groups=0;
     /* Cleanup. */
     DeleteCriticalSection((CRITICAL_SECTION *)(manager+0x30));DeleteCriticalSection((CRITICAL_SECTION *)(manager+0xc8));rc_fs_insert_test=NULL;

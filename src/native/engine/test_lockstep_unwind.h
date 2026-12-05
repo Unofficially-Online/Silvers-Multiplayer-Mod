@@ -185,7 +185,10 @@ static void test_unwind_lookup(void) {
 static void test_unwind(void) {
     test_unwind_lookup();
     unsigned char *prior=image;const uint32_t prior_rva=unwind_pdata_rva,prior_size=unwind_pdata_size;
-    unsigned char *fake=VirtualAlloc(NULL,0x20000,MEM_RESERVE|MEM_COMMIT,PAGE_EXECUTE_READWRITE);assert(fake);
+    /* the image and its stub page 1 MB past it in one reservation made here, so the page never depends on what earlier
+     * tests left in the address space */
+    unsigned char *const span=VirtualAlloc(NULL,0x130000,MEM_RESERVE,PAGE_EXECUTE_READWRITE);assert(span);
+    unsigned char *fake=VirtualAlloc(span,0x20000,MEM_COMMIT,PAGE_EXECUTE_READWRITE);assert(fake==span);
     memset(fake,0xcc,0x8000);
     unsigned n;int32_t rel;
     /* F at 0x1000 */
@@ -226,10 +229,7 @@ static void test_unwind(void) {
      assert(codes[1]==0x34 && codes[2]==0x08 && codes[5]==0x52 && codes[7]==0x70);
      assert(!unwind_frame_codes(fake,0x5000,codes,32,&slots,&frame,&root));}
     /* the stub page near the image */
-    unsigned char *page=NULL;
-    for(uintptr_t d=0x100000;!page && d<0x40000000;d+=0x10000) {
-        page=VirtualAlloc(fake+0x20000+d,0x1000,MEM_RESERVE|MEM_COMMIT,PAGE_EXECUTE_READWRITE);
-    }
+    unsigned char *page=VirtualAlloc(fake+0x120000,0x1000,MEM_COMMIT,PAGE_EXECUTE_READWRITE);
     assert(page);memset(page,0xcc,0x1000);
     /* S1 at 0x000 (from F's 0x1005, F's frame as it is): mov rax,handler; call rax; jmp [rip] -> F's 0x1040 */
     n=test_unwind_call_handler(page,0);const unsigned s1_ret=n;n=test_unwind_jmp_rip(page,n,fake+0x1040);const unsigned s1_size=n;
@@ -287,7 +287,7 @@ static void test_unwind(void) {
     unwind_page_free(page,0x1000);assert(!e1->added && !e2->added && !e3->added);
     {DWORD64 b=0;assert(!RtlLookupFunctionEntry((DWORD64)(uintptr_t)page,&b,NULL));}
     assert(RtlDeleteFunctionTable(table));
-    VirtualFree(page,0,MEM_RELEASE);VirtualFree(fake,0,MEM_RELEASE);
+    VirtualFree(span,0,MEM_RELEASE);   /* the image and the page */
     image=prior;unwind_pdata_rva=prior_rva;unwind_pdata_size=prior_size;unwind_why="-";
     printf("unwind: walks through jumped-to and called stubs reach their caller with entries, stop at the page without; "
            "RtlCaptureStackBackTrace %s at the page; frame codes flattened over a chain; refusals PASS\n",old_blind?"stops":"DOES NOT STOP");

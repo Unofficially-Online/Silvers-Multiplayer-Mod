@@ -566,7 +566,7 @@ static void test_pilot_teleport_image(const char *path) {
     #undef TPT_RIP
     /* Another build: a changed byte of the decision refuses the arming. */
     {X4B(mapped,0x7136d6)[0]^=1;ptele_pins_checked=0;assert(!ptele_pins() && pin_failed_rva==0x713600u);X4B(mapped,0x7136d6)[0]^=1;}
-    ptele_pins_checked=0;image=saved;
+    ptele_pins_checked=0;image=saved;VirtualFree(mapped,0,MEM_RELEASE);
     printf("pinned native image pilot teleport verified (vfunc76 0x7052f0 at 0x2b32c08, the dispatch 0x9b1f80, TeleportTo's room and offset "
            "none, no draw, the bridge transporter's tags, bit 40 = trigger_invalid_character_position, the fade 0x713c3f, UNDOCK on foot 0x71b190)\n");
 }

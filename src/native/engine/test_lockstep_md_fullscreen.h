@@ -240,7 +240,7 @@ static void test_md_fullscreen_native_image(const char *path) {
      }}
     assert(X4P(MFS_RAISE_SITE)[0]==0xe8 && (MFS_RAISE_SITE&~15u)==((MFS_RAISE_SITE+4u)&~15u));
     memcpy(&rel,X4P(MFS_RAISE_SITE)+1,4);assert(X4REL(MFS_RAISE_SITE+5u,rel)==MFS_RAISE);
-    image=prior;
+    VirtualFree(image,0,MEM_RELEASE);image=prior;
     printf("pinned native image md fullscreen verified (the presentation and its end, the listener's camera, the cameras' tree and classes, the keys' registrations and the UI event's call)\n");
 }
 /* The cutscene's keys through the stock record: the verdict, the record's checks, this client's dispatch (the id's

@@ -49,14 +49,15 @@ static void test_solver_init(void) {
     /* a fake image: the allocator stand-in at X4's allocator, the constructor stand-in at the solver's constructor; at
      * the Agent solver's site its allocation call, 'mov rcx, rax', an inline store, nops, the constructor call and an
      * epilogue; an entry before it gives the frame X4's code has (the fifth argument at [rsp+0x20] at the allocation) */
-    unsigned char *fake=VirtualAlloc(NULL,0x2000000u,MEM_COMMIT|MEM_RESERVE,PAGE_EXECUTE_READWRITE);assert(fake);
+    /* the image and the stub page 48 MB into it in one reservation made here, so the page never depends on what earlier
+     * tests left in the address space */
+    unsigned char *const span=VirtualAlloc(NULL,0x3000000u+SINIT_PAGE_BYTES,MEM_RESERVE,PAGE_EXECUTE_READWRITE);assert(span);
+    unsigned char *fake=VirtualAlloc(span,0x2000000u,MEM_COMMIT,PAGE_EXECUTE_READWRITE);assert(fake==span);
     unsigned char *saved_image=image,*saved_page=sinit_page;image=fake;sinit_test_image=fake;sinit_test_ctor=tsi_test_ctor;
     tsi_jump(fake+SINIT_ALLOCATOR,(void *)tsi_alloc);tsi_jump(fake+SINIT_SOLVER,(void *)tsi_ctor);
     const int s=sinit_find(0xe9603cu);assert(s>=0 && sinit_sites[s].size==SINIT_SOLVER_BYTES && sinit_sites[s].alloc==0xe96023u);
     const uint32_t alloc=sinit_sites[s].alloc,call=sinit_sites[s].call;
-    sinit_page=NULL;
-    for(uintptr_t at=((uintptr_t)fake+0x3000000u)&~(uintptr_t)0xffff;!sinit_page && at<(uintptr_t)fake+0x40000000u;at+=0x10000)
-        sinit_page=VirtualAlloc((void *)at,SINIT_PAGE_BYTES,MEM_RESERVE|MEM_COMMIT,PAGE_EXECUTE_READWRITE);
+    sinit_page=VirtualAlloc(fake+0x3000000u,SINIT_PAGE_BYTES,MEM_COMMIT,PAGE_EXECUTE_READWRITE);
     assert(sinit_page);sinit_write_page(sinit_page,sinit_page);
     assert(sinit_page_owned());
     {const unsigned char *t=sinit_thunk((unsigned)s);uint32_t k;int32_t d;memcpy(&k,t+2,4);memcpy(&d,t+7,4);
@@ -194,8 +195,8 @@ static void test_solver_init(void) {
     {DWORD o;unsigned char *t=sinit_thunk(7);const unsigned char b=t[2];assert(VirtualProtect(sinit_page,SINIT_PAGE_BYTES,PAGE_EXECUTE_READWRITE,&o));
      t[2]^=1;assert(!sinit_page_owned());t[2]=b;assert(sinit_page_owned());}
     sinit_installed[s]=0;sinit_installed[p]=0;sinit_armed=0;sinit_mode=SINIT_OFF;sinit_fill_byte=0;
-    VirtualFree(sinit_page,0,MEM_RELEASE);sinit_page=saved_page;image=saved_image;sinit_test_image=NULL;sinit_test_ctor=NULL;
-    _aligned_free(block);_aligned_free(other);VirtualFree(fake,0,MEM_RELEASE);
+    sinit_page=saved_page;image=saved_image;sinit_test_image=NULL;sinit_test_ctor=NULL;
+    _aligned_free(block);_aligned_free(other);VirtualFree(span,0,MEM_RELEASE);   /* the image and the page */
     printf("solver init: %u sites sorted and found, their allocations inside their windows; a site run as X4 runs it (its "
            "allocation through its thunk and the allocation stub, the allocator's five arguments kept) gets its block back "
            "filled (zero, measure, cross by slot; verify none) before X4's own inline store, which stays; another size is "

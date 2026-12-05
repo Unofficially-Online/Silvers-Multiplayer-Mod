@@ -65,17 +65,18 @@ static void test_input_feedback(void) {
                strstr(rows," slot=1 kind=held ") && strstr(rows," slot=3 kind=held site=0 caller=0 line=99 text=2 voice=1 state=2 drew=0") &&
                strstr(rows," slot=0 kind=passed ") && strstr(rows," line=8 text=2 voice=2 state=2 drew=1") && !ifb_rows_text(rows,sizeof(rows)));
         char status[160];assert(ifb_status(status,sizeof(status))>0 && strstr(status," feedback=0/3/6/2/2/1 intact=1 why="));}
-    /* the pins on a synthetic image: the worker's head, its tests and the three entries' calls; any byte off refuses */
-    {   const size_t size=0x1260000;unsigned char *region=VirtualAlloc(NULL,size,MEM_RESERVE|MEM_COMMIT,PAGE_READWRITE);assert(region);
+    /* the pins on a synthetic image: the worker's head, its tests and the three entries' calls; any byte off refuses
+     * (laid out at the selected build's RVAs through X4B, where ifb_pins_at reads) */
+    {   const size_t size=x4_rva(IFB_WORKER)+0x10000u;unsigned char *region=VirtualAlloc(NULL,size,MEM_RESERVE|MEM_COMMIT,PAGE_READWRITE);assert(region);
         assert(!ifb_pins_at(region));
-        memcpy(region+IFB_WORKER,ifb_head,IFB_HEAD_SIZE);
-        for(unsigned i=0;i<sizeof(ifb_tests)/sizeof(ifb_tests[0]);i++) memcpy(region+ifb_tests[i].rva,ifb_tests[i].bytes,ifb_tests[i].n);
+        memcpy(X4B(region,IFB_WORKER),ifb_head,IFB_HEAD_SIZE);
+        for(unsigned i=0;i<sizeof(ifb_tests)/sizeof(ifb_tests[0]);i++) memcpy(X4B(region,ifb_tests[i].rva),ifb_tests[i].bytes,ifb_tests[i].n);
         assert(!ifb_pins_at(region));
-        for(unsigned i=0;i<3;i++) {const int32_t rel=(int32_t)(IFB_WORKER-(ifb_entry_calls[i]+5u));region[ifb_entry_calls[i]]=0xe8;memcpy(region+ifb_entry_calls[i]+1,&rel,4);}
+        for(unsigned i=0;i<3;i++) {const int32_t rel=X4D(IFB_WORKER,ifb_entry_calls[i]+5u);*X4B(region,ifb_entry_calls[i])=0xe8;memcpy(X4B(region,ifb_entry_calls[i])+1,&rel,4);}
         assert(ifb_pins_at(region));
-        region[ifb_tests[2].rva+3]=3;assert(!ifb_pins_at(region));region[ifb_tests[2].rva+3]=2;
-        region[IFB_WORKER+0x28]^=1;assert(!ifb_pins_at(region));region[IFB_WORKER+0x28]^=1;
-        {const int32_t rel=(int32_t)(IFB_WORKER+16u-(ifb_entry_calls[1]+5u));memcpy(region+ifb_entry_calls[1]+1,&rel,4);assert(!ifb_pins_at(region));}
+        X4B(region,ifb_tests[2].rva)[3]=3;assert(!ifb_pins_at(region));X4B(region,ifb_tests[2].rva)[3]=2;
+        X4B(region,IFB_WORKER)[0x28]^=1;assert(!ifb_pins_at(region));X4B(region,IFB_WORKER)[0x28]^=1;
+        {const int32_t rel=X4D(IFB_WORKER,ifb_entry_calls[1]+5u)+16;memcpy(X4B(region,ifb_entry_calls[1])+1,&rel,4);assert(!ifb_pins_at(region));}
         VirtualFree(region,0,MEM_RELEASE);}
     ifb_original_test=NULL;ifb_owner_test=NULL;ifb_word_test=NULL;ifb_rows_written=ifb_rows_read=0;spl_input_owner=0;
     stats.active=saved_active;stats.slot=saved_slot;ui_thread=saved_ui;stats.issued=saved_issued;pstk_scope_slot=saved_scope;mpp_depth=depth;mpp_depth1=depth1;
@@ -90,14 +91,16 @@ static void test_input_feedback_image(const char *path) {
     assert(fread(&dos,1,sizeof(dos),f)==sizeof(dos) && dos.e_magic==IMAGE_DOS_SIGNATURE && !fseek(f,dos.e_lfanew,SEEK_SET));
     assert(fread(&nt,1,sizeof(nt),f)==sizeof(nt) && x4_select_timestamp(nt.FileHeader.TimeDateStamp) && nt.FileHeader.NumberOfSections<=32);
     const unsigned count=nt.FileHeader.NumberOfSections;assert(fread(sections,sizeof(*sections),count,f)==count);
-    const size_t size=0x1260000;unsigned char *region=VirtualAlloc(NULL,size,MEM_RESERVE|MEM_COMMIT,PAGE_READWRITE);assert(region);
-    assert(test_pnat_file_bytes(f,sections,count,IFB_WORKER,0x400,region+IFB_WORKER));   /* the worker, its tests inside */
-    assert(test_pnat_file_bytes(f,sections,count,0x1257950u,0x350,region+0x1257950u));   /* the three entries */
+    /* laid out as the image's build (X4B: the copy at the build's RVA, where ifb_pins_at reads it; the hotfix's are
+     * 0x170 later), with room past the last read */
+    const size_t size=x4_rva(IFB_WORKER)+0x10000u;unsigned char *region=VirtualAlloc(NULL,size,MEM_RESERVE|MEM_COMMIT,PAGE_READWRITE);assert(region);
+    assert(test_pnat_file_bytes(f,sections,count,IFB_WORKER,0x400,X4B(region,IFB_WORKER)));   /* the worker, its tests inside */
+    assert(test_pnat_file_bytes(f,sections,count,0x1257950u,0x350,X4B(region,0x1257950u)));   /* the three entries */
     assert(ifb_pins_at(region));
     /* the voice part: the universe's player (0x3d198f8 +0x230), its speaker 0x703ac0, Speak 0x55c750 with page 0x4f0a */
     {   static const struct {unsigned site,target;} calls[]={{0x1258016u,0x703ac0u},{0x1258055u,0x55c750u}};
-        for(unsigned i=0;i<2;i++) {int32_t rel;assert(region[calls[i].site]==0xe8);memcpy(&rel,region+calls[i].site+1,4);assert(X4REL(calls[i].site+5u,rel)==calls[i].target);}
-        static const unsigned char page[5]={0xba,0x0a,0x4f,0x00,0x00};assert(!memcmp(region+0x1258050u,page,5));}
+        for(unsigned i=0;i<2;i++) {int32_t rel;assert(*X4B(region,calls[i].site)==0xe8);memcpy(&rel,X4B(region,calls[i].site)+1,4);assert(X4REL(calls[i].site+5u,rel)==calls[i].target);}
+        static const unsigned char page[5]={0xba,0x0a,0x4f,0x00,0x00};assert(!memcmp(X4B(region,0x1258050u),page,5));}
     VirtualFree(region,0,MEM_RELEASE);fclose(f);
     printf("pinned native image input feedback verified (the worker's head and tests, three entries, its speaker and Speak calls)\n");
 }

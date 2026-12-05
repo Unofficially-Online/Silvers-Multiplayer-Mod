@@ -38,6 +38,21 @@
  * The census' timing root parted at the first capture after (6,600) for good. The controller's +0x58 word that differed is
  * a bool and seven bytes of padding (0xea4d0a stores the byte only): not state. Walked, a player's stamp is the step's own
  * on every client, every later reader in that step finds it current, and the stand-up hands the same stamp on everywhere.
+ * The hotfix's players (4 Dec, terran_full --trips, Steam hotfix 634655, 3 clients): player 1's autopilot to the satellite
+ * ended at 6236 on client 1 and 6235 on clients 2 and 3 (DESYNC 6235), again with ae1bdaf4e (contrib/ferrite-apend, a
+ * separate player list). path_det_admits took the PlayerController's vtable as nav_vtable plus the 9.00 distance; the
+ * hotfix moves the two by -504 and -4568, so on the hotfix no player's controller was ever admitted. [F: every hotfix run's
+ * PATH_DETERMINISM: skipped grows by one per seated player per tick (apend3: 1 a tick to 35, 3 after, 18435 at 6200, equal
+ * to ae1bdaf4e's players-invalid count; apxtalk's pair: 9.00 skipped=0, hotfix 21604 at 10820 with 2 clients); every 9.00
+ * run skipped=0 stale=0.] So the players were in their batches all along, skipped. Their lazy order [F: apend3
+ * NAV_REFRESH rows of player 1's controller 3db61, 6200..6240, one refresh a step on each client at the walk's own time]:
+ * on client 1 its own view's zone update (0x843cd6, after ProcessDueEvents) reads the same bank as the walk, so it is
+ * before the swap, like the walk; on clients 2 and 3 the first reader is the player's update after the swap (0x9fe2d7 ->
+ * 0x6dcb18 -> 0x74625c), which reads the other bank: the next pass's. Clients 2 and 3 took each pass's waypoint one step
+ * earlier than client 1 (ApproachingWaypointEvent, 0xea2b5f, with the reader's time; move.autopilot's stop one step
+ * earlier). Walked, every client takes the pre-swap bank in the walk at the step's time (client 1's order); a reader
+ * after the swap at that time finds the stamp current, one before the walk at another thread's time is restamped
+ * (native_gate_nav_walk_stamp). Counted: players (the last walk's admitted PlayerControllers, and the sum).
  */
 #include <stdlib.h>
 /* The Linux gate (linux/gate_path.h) defines these for its executable and its own
@@ -72,7 +87,11 @@
 enum {PATH_DET_REFRESH_BIT=1,PATH_DET_BUDGET_BIT=2};
 /* What the walk stamps: an exact NavigationController, and a player's controller (U::PlayerController, whose first 0xe0 bytes
  * are its NavigationController half; a slot's private copy of its vtable reads as the PlayerController's). The player's
- * vtable is taken against the same image as nav_vtable (tests pass their own). */
+ * vtable is taken against the same image as nav_vtable (tests pass their own), each RVA through the build map on its own:
+ * a later build moves each data object by its own delta (Steam hotfix 634655: the NavigationController's vtable -504, the
+ * PlayerController's -4568), so the player's is not nav_vtable plus the 9.00 distance. Until 4 Dec it was: on the hotfix
+ * that address was 4064 bytes past the real vtable, no player's controller was ever admitted, and each stayed lazy (the
+ * file's top, "The hotfix's players"). */
 #ifndef PATH_DET_OWN_PLATFORM
 #define PATH_DET_CANONICAL_VTABLE(v) pslot_canonical_vtable(v)
 #else
@@ -81,7 +100,7 @@ enum {PATH_DET_REFRESH_BIT=1,PATH_DET_BUDGET_BIT=2};
 static int path_det_admits(const unsigned char *vtable,const unsigned char *nav_vtable) {
     if(vtable==nav_vtable) return 1;
 #ifdef PATH_DET_PLAYER_VTABLE
-    const uintptr_t player=(uintptr_t)nav_vtable-(uintptr_t)PATH_DET_NAV_VTABLE+(uintptr_t)PATH_DET_PLAYER_VTABLE;
+    const uintptr_t player=(uintptr_t)nav_vtable-(uintptr_t)x4_rva(PATH_DET_NAV_VTABLE)+(uintptr_t)x4_rva(PATH_DET_PLAYER_VTABLE);
     return vtable && PATH_DET_CANONICAL_VTABLE((uintptr_t)vtable)==player;
 #else
     return 0;
@@ -98,6 +117,10 @@ static unsigned char *path_det_budget_manager;
 static int path_det_budget_applied,path_det_budget_restored;
 static uint64_t path_det_frames,path_det_stamped,path_det_current,path_det_stale,path_det_skipped,path_det_budget_frames;
 static uint64_t path_det_order_hash,path_det_stamp_hash,path_det_last_time,path_det_unmapped,path_det_created;
+/* Players' controllers admitted (a PlayerController or a slot's copy): in the last walk (its traversal), in the last
+ * stamping frame, and summed over the stamping frames (status players=last/sum, Windows). */
+static unsigned path_det_walk_players,path_det_players_last;
+static uint64_t path_det_players_total;
 /* native_gate_nav_walk_stamp (path_det_restamp, a session default): a controller the walk finds already current (a
  * reader refreshed it between the bank flip and the walk, at its own thread's time) gets the walk's stamp, the frame's
  * own game time, as if the walk had refreshed it. The user's 60 Hz game of 4 Dec (two players far apart) parted at the
@@ -238,7 +261,7 @@ static uint64_t path_det_saved(const path_det_member *e,unsigned gen,const unsig
  * The admission reads are the same every frame; *same reports that every
  * member, link and runtime ID matches the previous walk exactly. */
 static int path_det_walk(unsigned char *manager,const unsigned char *nav_vtable,uint64_t *skipped,uint64_t *unmapped,uint64_t *created,int *same) {
-    unsigned k=0;uint64_t skip=0,missing=0,made=0;int ok=1,unchanged=path_det_seq_valid && manager==path_det_seq_manager;
+    unsigned k=0,players=0;uint64_t skip=0,missing=0,made=0;int ok=1,unchanged=path_det_seq_valid && manager==path_det_seq_manager;
     unsigned previous=path_det_seq_valid?path_det_seq_count:0;uint64_t walk=0x57414c4b4f524445ULL;
     path_det_id_epoch(&path_det_id_table,&path_det_id_count,&path_det_id_created,&path_det_gen);
     __try {
@@ -263,7 +286,7 @@ static int path_det_walk(unsigned char *manager,const unsigned char *nav_vtable,
                     if(agent && (object=*(unsigned char**)(agent+PATH_DET_AGENT_OWNER)) && (controller=*(unsigned char**)(object+0x200)) &&
                        path_det_admits(*(const unsigned char**)controller,nav_vtable) && *(unsigned char**)(controller+PATH_DET_NAV_OWNER)==object &&
                        *(unsigned char**)(controller+PATH_DET_NAV_AGENT)==agent && *(unsigned char**)(controller+PATH_DET_NAV_SLOTS)==agent+PATH_DET_AGENT_SLOTS &&
-                       (id=*(uint64_t*)(object+8))) admitted=1;
+                       (id=*(uint64_t*)(object+8))) {admitted=1;if(*(const unsigned char**)controller!=nav_vtable) ++players;}
                     path_det_member *e=&path_det_seq[k];
                     uint64_t saved=0;unsigned klass=WORLD_KEY_NONE;
                     if(admitted) {
@@ -284,7 +307,7 @@ static int path_det_walk(unsigned char *manager,const unsigned char *nav_vtable,
         }
     } __except(EXCEPTION_EXECUTE_HANDLER) {ok=0;}
     if(k!=previous) unchanged=0;
-    path_det_seq_count=ok?k:0;path_det_seq_valid=ok;path_det_seq_manager=manager;path_det_walk_hash=walk;
+    path_det_seq_count=ok?k:0;path_det_seq_valid=ok;path_det_seq_manager=manager;path_det_walk_hash=walk;path_det_walk_players=ok?players:0;
     *skipped=skip;*unmapped=missing;*created=made;*same=ok && unchanged;return ok;
 }
 /* Same items in the same order as collecting from scratch: rebuilt and sorted
@@ -363,6 +386,7 @@ static int path_det_refresh_frame(path_det_refresh_fn refresh,path_det_sync_fn s
                 }
             }
             path_det_stamped+=stamped;path_det_current+=current;path_det_stale+=stale;path_det_skipped+=skipped;path_det_restamped+=restamped;
+            path_det_players_last=path_det_walk_players;path_det_players_total+=path_det_walk_players;
             path_det_order_hash=order;path_det_stamp_hash=stamp;memcpy(&path_det_last_time,&now,8);
             path_det_last_count=count;path_det_last_bank=bank;++path_det_frames;path_det_stage="done";ok=1;
         }
@@ -462,5 +486,11 @@ static int path_det_status(char *out,size_t capacity) {
         (unsigned long long)path_det_rebuilds,(unsigned long long)path_det_lookups,(unsigned long long)path_det_id_hits,
         (unsigned long long)path_det_created,(unsigned long long)path_det_walk_hash,path_det_restamp,(unsigned long long)path_det_restamped,
         path_det_early_every,path_det_early_count,(unsigned long long)path_det_early_calls,(unsigned long long)path_det_early_refreshed);
+#ifndef PATH_DET_OWN_PLATFORM
+    if(n>0 && (size_t)n<capacity) {   /* the players walked (the file's top, "The hotfix's players"), whole or not at all */
+        const int m=snprintf(out+n,capacity-(size_t)n," players=%u/%llu",path_det_players_last,(unsigned long long)path_det_players_total);
+        if(m>0 && (size_t)m<capacity-(size_t)n) n+=m;else out[n]=0;
+    }
+#endif
     return n>0 && (size_t)n<capacity?n:0;
 }

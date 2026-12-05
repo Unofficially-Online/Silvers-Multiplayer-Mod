@@ -115,6 +115,7 @@ static void test_conversation_owner_native_image(const char *path) {
     assert(cvo_pins(mapped,(uintptr_t)mapped));
     assert(cvo_screen_pins(mapped,(uintptr_t)mapped));   /* the conversation branch's menu call, the holder, the dialog listener's slot */
     {unsigned char keep=X4B(mapped,CVO_MENU_CALL)[2];X4B(mapped,CVO_MENU_CALL)[2]^=1;assert(!cvo_screen_pins(mapped,(uintptr_t)mapped));X4B(mapped,CVO_MENU_CALL)[2]=keep;}
+    VirtualFree(mapped,0,MEM_RELEASE);
     printf("pinned native image conversation owner verified (the four conversation events' vtables: type and dispatch; the owner's screen: the dialog listener's slot, the menu call)\n");
 }
 
@@ -162,6 +163,6 @@ static void test_conversation_cancel_native_image(const char *path) {
         stats.active=active_was;}
     X4P(CVC_ENTRY+1)[0]^=1;assert(!cvc_intact());X4P(CVC_ENTRY+1)[0]^=1;
     cvc_restore();assert(!cvc_installed && !memcmp(X4P(CVC_ENTRY),cvc_head,CVC_HEAD) && cvc_pins());
-    cvc_passed=0;cvc_why="off";image=prior;
+    cvc_passed=0;cvc_why="off";VirtualFree(image,0,MEM_RELEASE);image=prior;
     printf("pinned native image conversation cancel verified (the entry, five menu-open sites; hooked, run through the trampoline, restored)\n");
 }

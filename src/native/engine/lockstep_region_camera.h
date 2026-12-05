@@ -1135,6 +1135,36 @@ static void *volatile *rc_shadow_player(void) {return (void *volatile *)(rc_page
 static void *volatile *rc_shadow_camera(void) {return (void *volatile *)(rc_page+RC_SHADOW+0x3d0);}
 static void *volatile *rc_manager2_camera(void) {return (void *volatile *)(rc_page+RC_MANAGER2+0xb0);}
 static void *volatile *rc_k_manager_camera(unsigned k) {return (void *volatile *)(rc_page+rc_k_manager[k]+0xb0);}
+/* The world going or gone: X4's teardown under way (appStateFlags & 8, set by 0x122b360 and 0x9ec1d0 while they run and
+ * cleared when they return; lockstep_mass_traffic.h MT_TEARDOWN), or g_Universe no longer the universe the stand-ins were
+ * latched in. From the first sight on (rc_gone, kept until the next install) no stand-in answers: every stub asks X4, and
+ * the shadow universes hold X4's own player and camera again (rc_standins_off, once). 5 Dec, three 'leave' runs on rc3
+ * (with and without pageprot): the leaver's Exit to main menu; after the teardown had returned, X4's camera update
+ * 0x9fdef0 asked 0x9f9da0 at 0x9fe2e0 through the stub, whose stand-in camera still held the view point the teardown had
+ * freed (rc_controllable_of: a handled fault in read_local, rc_ancestor), and that X4 ended with 574 instead of reaching
+ * the start menu. The flag alone is not enough (it is down again by then), hence the universe and the latch: the main
+ * thread's frame wait looks every 16 ms while a frame runs (rc_teardown_watch, lockstep_render_midstep.h), every stub read
+ * and every frame look as well. Before an install (a joiner's own load) nothing is kept. */
+static volatile LONG rc_gone;                    /* the world went: the stand-ins are off until the next install */
+static void *volatile rc_universe;               /* g_Universe when the stand-ins were first latched (rc_frame_body) */
+static volatile LONG64 rc_gone_asks,rc_gone_offs;   /* stub reads answered by X4 since; times the stand-ins went off */
+static void rc_standins_off(void);
+static int rc_world_gone(void) {
+    if(InterlockedCompareExchange(&rc_gone,0,0)) return 1;
+    if(!rc_installed) return 0;
+    void *const latched=rc_universe,*const now=image?*(void *volatile *)(X4P(RC_UNIVERSE)):NULL;
+    if(!mt_world_going() && (!latched || now==latched)) return 0;
+    if(!InterlockedExchange(&rc_gone,1)) {InterlockedIncrement64(&rc_gone_offs);rc_standins_off();}
+    return 1;
+}
+/* The main thread's frame wait (lockstep_render_midstep.h rmid_wait): a teardown seen while it runs. */
+static void rc_teardown_watch(void) {if(rc_installed && rc_page) rc_world_gone();}
+/* A stand-in camera as the stubs read it: none once the world went. */
+static void *rc_standin(void *volatile *slot) {
+    if(!rc_page) return NULL;
+    if(rc_world_gone()) {InterlockedIncrement64(&rc_gone_asks);return NULL;}
+    return *slot;
+}
 /* Stand-ins 2..7 (k): the first view point of each sector neither view point 1 nor 2 is in, slot order, while
  * native_gate_viewpoint_standins allows (rc_standins_max, 2..VIEW_MAX); rc_more of them are set. */
 static unsigned rc_standins_max=2u,rc_standins_armed,rc_k_next[VIEW_MAX];
@@ -1150,7 +1180,7 @@ static DWORD rc_fv_thread;       /* the thread of the Field::vfunc10 in progress
 static __declspec(align(16)) float rc_fv_camera[4]; /* its camera offset (0x97a300 at 0xedc629) */
 static void **rc_camera_zone(void *unused,void **out) {
     InterlockedIncrement64(&rc_stub_calls[0]);
-    if(*rc_manager_camera()) {
+    if(rc_standin(rc_manager_camera())) {
         void *zone=rc_view_zone,*other=NULL;
         rc_fv_thread=GetCurrentThreadId();memset(rc_fv_camera,0,sizeof(rc_fv_camera));rc_fv_highway=0;
         /* 'views': view point 1 in a highway (X4 keeps no field object then) and another view point outside one: that one's
@@ -1168,7 +1198,7 @@ static void **rc_camera_sector(void *unused,void **out,void *object) {
     InterlockedIncrement64(&rc_stub_calls[1]);const int k=rc_object_k(object,RC_OBJ_R12);
     if(rc_policy && rc_pick_rows_ticks && object) rc_pick_note(0x101u,object,RC_OBJ_R12,k);
     if(k) {*out=rc_k_cluster_of((unsigned)k);return out;}
-    if(*rc_manager_camera()) {*out=rc_view_sector;return out;}
+    if(rc_standin(rc_manager_camera())) {*out=rc_view_sector;return out;}
     return ((void **(*)(void *,void **))(void *)(X4P(rc_calls[1].target)))(unused,out);
 }
 /* 0x9f9da0(unused, out) for the viewpoint: its class-0x75 ancestor (itself
@@ -1181,7 +1211,7 @@ static int rc_is_class(void *object,int klass) {
     return object && read_local(object,&vtable,8) && vtable && read_local((unsigned char*)vtable+0x11e8,&is_class,8) && is_class && is_class(object,klass);
 }
 /* Viewpoint 2 is latched in a sector other than viewpoint 1's. */
-static int rc_two_sectors(void) {return rc_policy && *rc_manager2_camera() && rc_vp2_sector && rc_vp2_sector!=rc_view_sector58;}
+static int rc_two_sectors(void) {return rc_policy && rc_standin(rc_manager2_camera()) && rc_vp2_sector && rc_vp2_sector!=rc_view_sector58;}
 /* The controllable of a stand-in camera, as 0x9f9da0 finds it from its anchor. */
 static unsigned char *rc_controllable_of(void *camera) {
     void *viewpoint=NULL;read_local((unsigned char*)camera+0x770,&viewpoint,8);
@@ -1197,7 +1227,7 @@ static unsigned char *rc_controllable_of(void *camera) {
 }
 static void rc_hw_others(void *first);
 static void **rc_controllable(unsigned call,void *unused,void **out) {
-    InterlockedIncrement64(&rc_stub_calls[call]);void *camera=*rc_manager_camera();
+    InterlockedIncrement64(&rc_stub_calls[call]);void *camera=rc_standin(rc_manager_camera());
     /* every further stand-in's highway, before X4's block sets view point 1's ('every player's highway frame' above) */
     if(camera && call==4u && rc_two_sectors()) rc_hw_others(camera);
     if(!camera) return ((void **(*)(void *,void **))(void *)(X4P(rc_calls[call].target)))(unused,out);
@@ -1271,7 +1301,7 @@ static void *rc_effect_camera(void *unused,void *out,unsigned char *frame,unsign
         if(frame && rc_effect_own_ship(owner)) {memcpy(out,frame-0x80,16);InterlockedIncrement64(&rc_effect_policy_own);return out;}
         if(rc_effect_nearest(out,frame,owner)) return out;
         const int k=rc_object_k(owner,RC_OBJ_R12);
-        void *camera=k==1?*rc_manager2_camera():k>1?*rc_k_manager_camera((unsigned)k):NULL;
+        void *camera=k==1?rc_standin(rc_manager2_camera()):k>1?rc_standin(rc_k_manager_camera((unsigned)k)):NULL;
         if(camera) {
             __attribute__((aligned(16))) unsigned char posrot[0x40];
             memset(posrot,0,0x10);memcpy(posrot+0x10,X4P(RC_EFFECT_POSROT),0x30);
@@ -1284,22 +1314,22 @@ static void *rc_effect_camera(void *unused,void *out,unsigned char *frame,unsign
     return (rc_effect_native?rc_effect_native:(void *(*)(void *,void *,void *,void *))(void *)(X4P(rc_calls[RC_EFFECT_CAMERA_CALL].target)))(unused,out,frame,owner);
 }
 static void *rc_active_camera(void *object) {
-    InterlockedIncrement64(&rc_stub_calls[2]);void *camera=*rc_manager_camera();
+    InterlockedIncrement64(&rc_stub_calls[2]);void *camera=rc_standin(rc_manager_camera());
     const int k=camera?rc_object_k(object,RC_OBJ_R12_TRAFFIC):0;
     if(rc_policy && rc_pick_rows_ticks && object) rc_pick_note(0x102u,object,RC_OBJ_R12_TRAFFIC,k);
-    if(k) return k==1?*rc_manager2_camera():*rc_k_manager_camera((unsigned)k);
+    if(k) return k==1?rc_standin(rc_manager2_camera()):rc_standin(rc_k_manager_camera((unsigned)k));
     return camera?camera:((void *(*)(void))(void *)(X4P(rc_calls[2].target)))();
 }
 /* The scene choice's active-camera calls: viewpoint 2 while its stand-in is set. */
 static void **rc_scene_ancestor(unsigned call,void *unused,void **out,void *volatile *answer) {
     InterlockedIncrement64(&rc_stub_calls[call]);
-    if(*rc_manager2_camera()) {*out=*answer;return out;}
+    if(rc_standin(rc_manager2_camera())) {*out=*answer;return out;}
     return ((void **(*)(void *,void **))(void *)(X4P(rc_calls[call].target)))(unused,out);
 }
 static void **rc_scene_sector6(void *unused,void **out) {return rc_scene_ancestor(6,unused,out,&rc_vp2_sector);}
 static void **rc_scene_zone7(void *unused,void **out) {return rc_scene_ancestor(7,unused,out,&rc_vp2_zone);}
 static void *rc_scene_active8(void) {
-    InterlockedIncrement64(&rc_stub_calls[8]);void *camera=*rc_manager2_camera();
+    InterlockedIncrement64(&rc_stub_calls[8]);void *camera=rc_standin(rc_manager2_camera());
     return camera?camera:((void *(*)(void))(void *)(X4P(rc_calls[8].target)))();
 }
 static void **rc_scene_sector9(void *unused,void **out) {return rc_scene_ancestor(9,unused,out,&rc_vp2_sector);}
@@ -1445,7 +1475,7 @@ static volatile DWORD rc_pose_thread; /* the MoveWorker (the latch's thread) */
 /* worker 1: the MoveWorker at its frame's end; 0: another thread with the MoveWorker parked and no pass running
  * (lockstep_join_passes.h before its kicks). running: a pass runs (no copy, the one published stays). */
 static int rc_pose_latch(int worker,int running) {
-    if(!rc_installed) return 0;
+    if(!rc_installed || rc_world_gone()) return 0;   /* the world went: its view points too (5 Dec: read after the teardown) */
     if(running) {InterlockedIncrement64(&mt_pose_skips);return 0;}
     if(worker) rc_pose_thread=GetCurrentThreadId();
     const LONG published=rc_pose_side,side=published<0?0:published^1;
@@ -1611,7 +1641,7 @@ static void **rc_rsim_ancestor(unsigned which,void *object,void **out,unsigned c
     const unsigned call=which?RC_RSIM_CLUSTER_CALL:RC_RSIM_SECTOR_CALL;const int klass=which?0xf:0x58;
     InterlockedIncrement64(&rc_stub_calls[call]);
     void *const extra=which?NULL:rc_rsim_view;
-    if(!rc_rsim || !object || !*rc_manager_camera()) {
+    if(!rc_rsim || !object || !rc_standin(rc_manager_camera())) {
         if(!which) rc_rsim_object=object;
         rc_rsim_ancestor_fn native=rc_rsim_ancestor_native[which]?rc_rsim_ancestor_native[which]:(rc_rsim_ancestor_fn)(void *)(X4P(rc_calls[call].target));
         return native(object,out,self);
@@ -1638,7 +1668,7 @@ static volatile LONG64 rc_rsim_effects;
 static float rc_rsim_distance(void *object,float *point,void *space,uint32_t flag,uint64_t e,float f) {
     InterlockedIncrement64(&rc_stub_calls[RC_RSIM_EFFECT_CALL]);
     rc_rsim_distance_fn native=rc_rsim_distance_native?rc_rsim_distance_native:(rc_rsim_distance_fn)(void *)(X4P(rc_calls[RC_RSIM_EFFECT_CALL].target));
-    if(!rc_rsim || !object || !point || !space || flag!=1u || f!=0.0f || !*rc_manager_camera()) return native(object,point,space,flag,e,f);
+    if(!rc_rsim || !object || !point || !space || flag!=1u || f!=0.0f || !rc_standin(rc_manager_camera())) return native(object,point,space,flag,e,f);
     __declspec(align(16)) float m[16];rc_gtr(object,m,rc_thread_time(),space);
     const float dx=m[0]-point[0],dy=m[1]-point[1],dz=m[2]-point[2],d=dx*dx+dy*dy+dz*dz;
     const float cached=native(object,point,space,flag,e,f),gap=sqrtf(fabsf(d))-sqrtf(fabsf(cached));
@@ -1666,7 +1696,7 @@ static uint32_t rc_rsim_zone_view(void *zone) {
 /* 0: X4's test; 1: untested (not attached); else the zone's live sector. */
 static uintptr_t rc_rsim_zone_sector(void *zone) {
     InterlockedIncrement64(&rc_rsim_zone_calls);
-    if(!rc_rsim || !zone || !*rc_manager_camera()) return 0;
+    if(!rc_rsim || !zone || !rc_standin(rc_manager_camera())) return 0;
     unsigned char *const live=tz_live_sector((const unsigned char *)zone);
     const int tested=(rc_rsim_zone_view(zone)&0x10000u)!=0;
     if(tested!=(live!=NULL) || (tested && rc_cached_ancestor(zone,0x58,0)!=(void *)live)) InterlockedIncrement64(&rc_rsim_zones);
@@ -1675,7 +1705,7 @@ static uintptr_t rc_rsim_zone_sector(void *zone) {
 /* 0: X4's test; 1: the generation goes on (attached); 2: left (not attached). */
 static unsigned rc_rsim_zone_kept(void *zone) {
     InterlockedIncrement64(&rc_rsim_zone_calls);
-    if(!rc_rsim || !zone || !*rc_manager_camera()) return 0;
+    if(!rc_rsim || !zone || !rc_standin(rc_manager_camera())) return 0;
     const int live=tz_live_sector((const unsigned char *)zone)!=NULL;
     if(((rc_rsim_zone_view(zone)&0x40000u)!=0)==live) InterlockedIncrement64(&rc_rsim_zones);
     return live?1u:2u;
@@ -1717,7 +1747,7 @@ static float *rc_rsim_position(void *unused,float *out,void *cluster) {
     InterlockedIncrement64(&rc_stub_calls[RC_RSIM_POSITION_CALL]);
     rc_rsim_position_fn native=rc_rsim_position_native?rc_rsim_position_native:(rc_rsim_position_fn)(void *)(X4P(rc_calls[RC_RSIM_POSITION_CALL].target));
     void *const view=rc_rsim_object;
-    if(!rc_rsim || !cluster || !view || !*rc_manager_camera()) return native(unused,out,cluster);
+    if(!rc_rsim || !cluster || !view || !rc_standin(rc_manager_camera())) return native(unused,out,cluster);
     __declspec(align(16)) float m[16];rc_gtr(view,m,rc_thread_time(),cluster);
     if(!rc_rsim_view) {
         __declspec(align(16)) float cached[4]={0,0,0,0};native(unused,cached,cluster);
@@ -2222,7 +2252,7 @@ static void rc_hw_others(void *first) {
     if(own) done[n++]=own;
     const unsigned count=2u+(unsigned)rc_more;
     for(unsigned k=1;k<count && k<VIEW_MAX;k++) {
-        void *camera=k==1?*rc_manager2_camera():*rc_k_manager_camera(k);
+        void *camera=k==1?rc_standin(rc_manager2_camera()):rc_standin(rc_k_manager_camera(k));
         if(!camera) continue;
         InterlockedIncrement64(&rc_hw_others_asked);
         unsigned char *controllable=rc_controllable_of(camera),*highway=rc_hw_highway_of(controllable);
@@ -2466,7 +2496,7 @@ static int rc_effect_views;
 static volatile LONG64 rc_ev_calls,rc_ev_moved;
 static float rc_ev_distance(void *object,float *point,void *space,uint32_t flag,uint64_t e,float f,void **sector) {
     float best=rc_rsim_distance(object,point,space,flag,e,f);
-    if(!rc_effect_views || !rc_rsim || !sector || !point || !space || flag!=1u || f!=0.0f || !*rc_manager_camera() || !view_latched) return best;
+    if(!rc_effect_views || !rc_rsim || !sector || !point || !space || flag!=1u || f!=0.0f || !rc_standin(rc_manager_camera()) || !view_latched) return best;
     InterlockedIncrement64(&rc_ev_calls);
     void *const cluster=rc_ancestor(space,0xf);void *chosen=NULL;
     if(!cluster) return best;
@@ -2845,6 +2875,7 @@ static void rc_fs_removed(void *manager) {
     }
     native(manager);
 }
+static volatile LONG64 rc_fs_abandoned;   /* stops after the world went: the extra stores left to X4's teardown */
 static void rc_fs_unload(unsigned i) {
     rc_fs_store_fn unload=rc_fs_unload_test?rc_fs_unload_test:(rc_fs_store_fn)(void *)(X4P(RC_FS_STORE_UNLOAD));
     if(i && i<VIEW_MAX && rc_fs_store[i] && rc_fs_owner[i]) {unload(rc_fs_store[i]);rc_fs_owner[i]=NULL;InterlockedIncrement64(&rc_fs_unloads);}
@@ -2906,7 +2937,7 @@ static void rc_fs_pass(void *store) {
     InterlockedIncrement64(&rc_stub_calls[RC_FS_RUN_CALL]);
     rc_fs_store_fn native=rc_fs_pass_test?rc_fs_pass_test:(rc_fs_store_fn)(void *)(X4P(rc_calls[RC_FS_RUN_CALL].target));
     rc_fs_current=0;rc_fs_cluster_id=0;
-    if(!rc_field_stores || !rc_rsim || !*rc_manager_camera()) {native(store);return;}
+    if(!rc_field_stores || !rc_rsim || !rc_standin(rc_manager_camera())) {native(store);return;}
     const int reader=rc_fs_reader;
     if(reader) rc_fs_read(1);
     rc_fs_table();
@@ -2926,6 +2957,15 @@ static void rc_fs_pass(void *store) {
 }
 /* At the stop (passes idle): every extra store unloaded, its entries out of the active list. */
 static void rc_fs_unload_all(void) {for(unsigned i=1;i<VIEW_MAX;i++) rc_fs_unload(i);}
+/* The stop's end of the field stores. Once the world went (Exit to main menu) X4 frees its stores with the world, and its
+ * unload (0xeeb530) of an extra store resets entries whose zones went with it: X4's own fatal check ends the process (5 Dec,
+ * 'leave': from this stop on the main thread, 0xeeb530 > 0xee5eb0 > 0x85e170 > CrashRpt's exception 0xcce17002, X4 gone
+ * with code 574 a few seconds later, every run). The extra stores stay as they are then (status abandoned=). */
+static void rc_fs_stop(void) {
+    if(!rc_world_gone()) rc_fs_unload_all();
+    else InterlockedIncrement64(&rc_fs_abandoned);
+    rc_field_stores=0;rc_fs_reader=0;
+}
 #include "lockstep_view_scenes.h"
 static int rc_install_group(unsigned g) {
     for(unsigned i=0;i<RC_SITES;i++) if(rc_sites[i].group==g) {
@@ -3114,6 +3154,7 @@ static int rc_arm(int group) {
     if(group==RC_FIELD_STORES) rc_field_stores=1;
     if(group==RC_EFFECT_VIEWS) rc_effect_views=1;
     if(group==RC_VIEW_SCENES) {vsc_armed=1;view_before_refresh=vsc_before_refresh;view_refresh_hold=vsc_refresh_hold;}
+    if(!rc_installed) {InterlockedExchange(&rc_gone,0);rc_universe=NULL;}   /* a new session's world */
     rc_armed_groups|=1u<<group;rc_mode=RC_VIEW;rc_installed=1;rc_stage="armed";return 1;
 }
 /* native_gate_viewpoint_standins: how many view points the policy answers for (2..VIEW_MAX), before the first frame. */
@@ -3139,6 +3180,8 @@ static int rc_frame_body(uint64_t tick,int full) {
         viewpoint=view_points[0];
         if(!read_local((unsigned char*)viewpoint+8,&id,8) || id!=view_ids[0]) {viewpoint=NULL;id=0;}
     }
+    if(viewpoint && rc_world_gone()) {viewpoint=NULL;id=0;}   /* the world went: no stand-in latched */
+    if(viewpoint && !rc_universe) rc_universe=*(void *volatile *)(X4P(RC_UNIVERSE));   /* the world the stand-ins are of */
     if(!viewpoint) {
         unsigned char *universe=*(unsigned char*volatile*)(X4P(RC_UNIVERSE));void *player=NULL,*camera=NULL;
         if(universe) {read_local(universe+0x230,&player,8);read_local(universe+0x3d0,&camera,8);}
@@ -3307,28 +3350,33 @@ static int rc_check(void) {
     if(why) rc_stop=RC_STOP_REASON;
     return why?rc_fail(why):1;
 }
+/* Every stand-in off: no stand-in camera, the shadow universes with X4's own player and camera (the stop, and a world
+ * teardown's first sight in rc_world_gone). */
+static void rc_standins_off(void) {
+    InterlockedExchange(&rc_pose_side,-1);   /* every pose ask to X4 (the copy's view points went with the world) */
+    if(!rc_page) return;
+    unsigned char *universe=*(unsigned char*volatile*)(X4P(RC_UNIVERSE));void *player=NULL,*camera=NULL;
+    if(universe) {read_local(universe+0x230,&player,8);read_local(universe+0x3d0,&camera,8);}
+    InterlockedExchangePointer(rc_manager_camera(),NULL);InterlockedExchangePointer(rc_manager2_camera(),NULL);
+    InterlockedExchangePointer(rc_shadow_player(),player);InterlockedExchangePointer(rc_shadow_camera(),camera);
+    InterlockedExchangePointer((void *volatile *)(rc_page+RC_SHADOW2+0x230),player);
+    InterlockedExchangePointer((void *volatile *)(rc_page+RC_SHADOW2+0x3d0),camera);
+    InterlockedExchange(&rc_more,0);
+    for(unsigned k=2;k<VIEW_MAX;k++) {
+        InterlockedExchangePointer(rc_k_manager_camera(k),NULL);
+        InterlockedExchangePointer((void *volatile *)(rc_page+rc_k_shadow[k]+0x230),player);
+        InterlockedExchangePointer((void *volatile *)(rc_page+rc_k_shadow[k]+0x3d0),camera);
+    }
+}
 static void rc_restore(void) {
     if(!rc_installed) return;
     rc_pose_reset();   /* every ask to X4 again */
     InterlockedExchange(&vsc_active,0); /* no more steps of C and D, whatever the patches do next */
     InterlockedExchange(&rc_shape_count,-1);
-    if(rc_page) {
-        unsigned char *universe=*(unsigned char*volatile*)(X4P(RC_UNIVERSE));void *player=NULL,*camera=NULL;
-        if(universe) {read_local(universe+0x230,&player,8);read_local(universe+0x3d0,&camera,8);}
-        InterlockedExchangePointer(rc_manager_camera(),NULL);InterlockedExchangePointer(rc_manager2_camera(),NULL);
-        InterlockedExchangePointer(rc_shadow_player(),player);InterlockedExchangePointer(rc_shadow_camera(),camera);
-        InterlockedExchangePointer((void *volatile *)(rc_page+RC_SHADOW2+0x230),player);
-        InterlockedExchangePointer((void *volatile *)(rc_page+RC_SHADOW2+0x3d0),camera);
-        InterlockedExchange(&rc_more,0);
-        for(unsigned k=2;k<VIEW_MAX;k++) {
-            InterlockedExchangePointer(rc_k_manager_camera(k),NULL);
-            InterlockedExchangePointer((void *volatile *)(rc_page+rc_k_shadow[k]+0x230),player);
-            InterlockedExchangePointer((void *volatile *)(rc_page+rc_k_shadow[k]+0x3d0),camera);
-        }
-    }
+    rc_standins_off();
     if(rc_patched) {
         if(!rc_passes_idle()) {rc_stage="restore_busy";return;}
-        if(rc_field_stores) {rc_fs_unload_all();rc_field_stores=0;rc_fs_reader=0;}
+        if(rc_field_stores) rc_fs_stop();
         if(!rc_remove_patches()) return;
         rc_patched=0;
     }
@@ -3406,9 +3454,11 @@ static int rc_status(char *out,size_t capacity) {
             int at=snprintf(stores,sizeof(stores),"stores:%u/%llu,passes:%llu,skips:%llu,returns:%llu,unloads:%llu,failed:%llu,relisted:%llu",held,
                 (unsigned long long)rc_fs_made,(unsigned long long)rc_fs_passes,(unsigned long long)rc_fs_skips,(unsigned long long)rc_fs_returns,
                 (unsigned long long)rc_fs_unloads,(unsigned long long)rc_fs_failed,(unsigned long long)rc_fs_relisted);
-            if(rc_fs_reader && at>0 && (size_t)at<sizeof(stores)) snprintf(stores+at,sizeof(stores)-(size_t)at,",reader:%llu/%llu",(unsigned long long)rc_fs_reader_passes,(unsigned long long)rc_fs_reader_yields);
+            if(rc_fs_reader && at>0 && (size_t)at<sizeof(stores)) at+=snprintf(stores+at,sizeof(stores)-(size_t)at,",reader:%llu/%llu",(unsigned long long)rc_fs_reader_passes,(unsigned long long)rc_fs_reader_yields);
+            if(rc_fs_abandoned && at>0 && (size_t)at<sizeof(stores)) snprintf(stores+at,sizeof(stores)-(size_t)at,",abandoned:%llu",(unsigned long long)rc_fs_abandoned);
         }
-        const int more=snprintf(out+n,capacity-(size_t)n," region_sim=%s field_views=%s field_stores=%s",rsim,views,stores);
+        const int more=snprintf(out+n,capacity-(size_t)n," region_sim=%s field_views=%s field_stores=%s gone=%lld/%lld",rsim,views,stores,
+                                (long long)rc_gone_offs,(long long)rc_gone_asks);   /* the world went (stand-ins off); stub reads X4 answered since */
         n=more>0 && (size_t)(n+more)<capacity?n+more:-1;
     }
     return n>0 && (size_t)n<capacity?n:0;

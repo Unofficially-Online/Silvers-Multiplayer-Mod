@@ -335,6 +335,6 @@ static void test_pilot_place_native_image(const char *path) {
     {void *to=NULL;memcpy(&to,pslot_page+PVEHK_PLACE_STUB+6,8);assert(to==(void*)pvehk_place_post);}
     pvehk_place_restore();assert(!pvehk_place_installed && !memcmp(before,X4P(PVEHK_PLACE_PIN),sizeof(before)));
     X4P(PVEHK_PLACE_PIN+0x10)[0]^=1;pvehk_place_install();assert(!pvehk_place_installed);X4P(PVEHK_PLACE_PIN+0x10)[0]^=1;   /* another build: X4's posts */
-    VirtualFree(pslot_page,0,MEM_RELEASE);pslot_page=page;pvehk_forward_on=on;pnat_base=base;image=prior;
+    VirtualFree(pslot_page,0,MEM_RELEASE);pslot_page=page;pvehk_forward_on=on;pnat_base=base;VirtualFree(image,0,MEM_RELEASE);image=prior;
     printf("pinned native image place events verified (the eight posts and their events, installed and back)\n");
 }

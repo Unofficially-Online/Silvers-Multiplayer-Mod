@@ -85,6 +85,6 @@ static void test_mission_waypoint_native_image(const char *path) {
     unsigned char *prior=image;
     image=test_pmath_map(path);
     assert(amw_pins());
-    image=prior;
+    VirtualFree(image,0,MEM_RELEASE);image=prior;
     printf("pinned native image mission waypoint verified (the property's call, the record reader, the update's steps)\n");
 }

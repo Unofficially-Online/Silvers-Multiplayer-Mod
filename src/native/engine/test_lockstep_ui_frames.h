@@ -235,6 +235,6 @@ static void test_ui_frames_native_image(const char *path) {
     /* The cursor the holomap reads (XIn::Mouse x/y) is written by X4's window procedure on the main thread. */
     static const unsigned char cursor[]={0x89,0x8b,0x48,0x02,0x00,0x00,0x89,0x93,0x4c,0x02,0x00,0x00};
     assert(!memcmp(X4P(0x12aeb01),cursor,sizeof(cursor)));
-    image=prior;uif_pins_checked=saved;uif_fn=saved_fn;uif_stage=saved_stage;uif_why=saved_why;
+    VirtualFree(image,0,MEM_RELEASE);image=prior;uif_pins_checked=saved;uif_fn=saved_fn;uif_stage=saved_stage;uif_why=saved_why;
     printf("pinned native image ui frames verified (the fullscreen test, the holomap's Move and its time, the refill and the bank, the camera list, the cursor)\n");
 }

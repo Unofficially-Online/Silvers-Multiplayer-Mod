@@ -156,6 +156,6 @@ static void test_offer_discovery_native_image(const char *path) {
         ofd_depth=0;}
     X4P(OFD_FN+1)[0]^=1;assert(!ofd_intact());X4P(OFD_FN+1)[0]^=1;
     ofd_restore();assert(!ofd_installed && !memcmp(X4P(OFD_FN),ofd_head,OFD_HEAD) && ofd_pins());
-    ofd_asked=ofd_own=0;ofd_why="off";image=prior;
+    ofd_asked=ofd_own=0;ofd_why="off";VirtualFree(image,0,MEM_RELEASE);image=prior;
     printf("pinned native image offer discovery verified (the routine, its predicates and the add; hooked, both paths run, restored)\n");
 }

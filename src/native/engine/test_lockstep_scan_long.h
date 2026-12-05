@@ -96,6 +96,6 @@ static void test_scan_long_native_image(const char *path) {
     {const unsigned char *at=X4P(0x71c8de);   /* state 0x19's branch: the test, activity 2, then start or send */
      int32_t rel=0;memcpy(&rel,at+0x72+1,4);assert(at[0x72]==0xe8 && X4REL(0x71c950u+5u,rel)==0x731a50u);
      memcpy(&rel,at+0x79+1,4);assert(at[0x79]==0xe8 && X4REL(0x71c957u+5u,rel)==SCL_SEND);}
-    image=prior;scl_pins_checked=pins_was;
+    VirtualFree(image,0,MEM_RELEASE);image=prior;scl_pins_checked=pins_was;
     printf("pinned native image scan long verified (can-scan test, charge start, per-frame power, send, the 0.2 s constant)\n");
 }

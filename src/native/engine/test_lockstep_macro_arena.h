@@ -127,7 +127,12 @@ static void test_macro_arena(void) {
     ma_installed=0;stats.active=1;boot_mode=1;boot_phase=0;stats.issued=0;
     assert(!ma_arm() && !strcmp(ma_stage,"pins") && !ma_installed);
     boot_phase=1;assert(!ma_arm());boot_phase=0;
-    /* Site CAS, ownership, and a restore that keeps the free route. */
+    /* Site CAS, ownership, and a restore that keeps the free route; on a zero image of the test's own with the 128 KB
+     * after it free (its reservation made larger, then remade at the image's size), so ma_alloc_page has a page in reach
+     * whatever earlier tests left in the address space. */
+    unsigned char *const shared_image=image;
+    {unsigned char *const span=VirtualAlloc(NULL,0x6fa9000u+0x20000u,MEM_RESERVE,PAGE_NOACCESS);assert(span && VirtualFree(span,0,MEM_RELEASE));
+     image=VirtualAlloc(span,0x6fa9000u,MEM_RESERVE|MEM_COMMIT,PAGE_READWRITE);assert(image==span);}
     unsigned char *saved_page=ma_page;ma_page=ma_alloc_page();assert(ma_page);
     for(unsigned i=0;i<MA_SITES;i++) {X4P(ma_sites[i].site)[0]=0xe8;int32_t d=ma_rel(i,X4P(ma_sites[i].target));memcpy(X4P(ma_sites[i].site)+1,&d,4);assert(ma_state(i)==0);}
     assert(VirtualProtect(ma_page,0x1000,PAGE_READWRITE,&old));for(unsigned i=0;i<MA_SITES;i++) ma_write_stub(ma_page+MA_STUB*i,i);assert(VirtualProtect(ma_page,0x1000,PAGE_EXECUTE_READ,&ignored));
@@ -143,6 +148,7 @@ static void test_macro_arena(void) {
     for(unsigned i=0;i<MA_SITES;i++) memset(X4P(ma_sites[i].site),0,5);
     ma_done=0;ma_free_kept=0;ma_restored=0;
     VirtualFree(ma_page,0,MEM_RELEASE);ma_page=saved_page;
+    assert(VirtualFree(image,0,MEM_RELEASE));image=shared_image;
     assert(ma_status(out,sizeof(out))>0 && strstr(out," base=") && strstr(out," unique=") && strstr(out," free_kept=0 "));
     ma_attr=NULL;ma_native_alloc=NULL;ma_native_free=NULL;ma_stage="idle";ma_rows=0;ma_failures=0;
     VirtualFree(ma_audit_entries,0,MEM_RELEASE);ma_audit_entries=saved_audit;VirtualFree(ma_ring,0,MEM_RELEASE);ma_ring=saved_ring;

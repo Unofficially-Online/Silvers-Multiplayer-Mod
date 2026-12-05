@@ -130,6 +130,6 @@ static void test_scan_mode_native_image(const char *path) {
      at=X4P(0x735032u);assert(at[0]==0x89 && at[1]==0x86 && !memcmp(at+2,"\x7c\xa6\x08\x00",4));
      at=X4P(0x73504du);assert(at[0]==0x48 && at[1]==0x89 && at[2]==0x86 && !memcmp(at+3,"\x80\xa6\x08\x00",4));
      at=X4P(0x735057u);assert(at[0]==0x89 && at[1]==0xae && !memcmp(at+2,"\x78\xa6\x08\x00",4));}
-    image=prior;scm_pins_checked=pins_was;scm_scan_pins_checked=scan_pins_was;
+    VirtualFree(image,0,MEM_RELEASE);image=prior;scm_pins_checked=pins_was;scm_scan_pins_checked=scan_pins_was;
     printf("pinned native image scan mode verified (the key's case of the mode handler, its start and stop; the scan block, its two branches, can-scan, abort, finish, the start's fields)\n");
 }

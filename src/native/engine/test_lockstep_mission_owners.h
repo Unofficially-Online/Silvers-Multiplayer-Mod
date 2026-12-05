@@ -637,6 +637,6 @@ static void test_mission_owners_native_image(const char *path) {
     /* the other two callers pass a parent instance in r8 (mov r8,rbp / mov r8,rdi): nested instances, not hooked */
     {static const unsigned char rbp[3]={0x4c,0x8b,0xc5},rdi[3]={0x4c,0x8b,0xc7};
      assert(!memcmp(X4P(0x111dc7au),rbp,3) && X4P(0x111dc84u)[0]==0xe8 && !memcmp(X4P(0x1114b98u),rdi,3) && X4P(0x1114ba1u)[0]==0xe8);}
-    image=prior;
+    VirtualFree(image,0,MEM_RELEASE);image=prior;
     printf("pinned native image mission owners verified (the cue instance constructor, its two root calls)\n");
 }

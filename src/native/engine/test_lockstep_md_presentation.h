@@ -136,6 +136,6 @@ static void test_md_presentation_native_image(const char *path) {
     assert(X4REL(0x8c86c8u,*(int32_t *)(X4P(0x8c86c3u)))==CONV_SET && X4REL(0x8c86d5u,*(int32_t *)(X4P(0x8c86d1u)))==CONV_MANAGER);
     assert(X4P(0x8c86e9u)[0]==0xe8 && X4REL(0x8c86eeu,*(int32_t *)(X4P(0x8c86eau)))==CONV_CANCEL);
     assert(X4P(0x8c8527u)[0]==0xe8 && X4REL(0x8c852cu,*(int32_t *)(X4P(0x8c8528u)))==0x8c85f0u);   /* the seating's menu by name reaches it */
-    image=prior;
+    VirtualFree(image,0,MEM_RELEASE);image=prior;
     printf("pinned native image md presentation verified (thirteen action vtables, the full-screen menu property's call)\n");
 }

@@ -184,6 +184,6 @@ static void test_seta_native_image(const char *path) {
     {const unsigned char *at=X4P(0x72d215u);int32_t one=0;memcpy(&one,at+1,4);assert(at[0]==0xb8 && one==1);}     /* no SETA */
     {const unsigned char *at=X4P(SETA_ADVANCE);int32_t rel=0;memcpy(&rel,at+3+4,4);   /* mulsd xmm0,[speed] */
      assert(at[3]==0xf2 && at[4]==0x0f && at[5]==0x59 && test_seta_rip(SETA_ADVANCE+11u,rel)==X4P(SPEED_RVA));}
-    seta_pins_checked=pins_was;image=prior;
+    seta_pins_checked=pins_was;VirtualFree(image,0,MEM_RELEASE);image=prior;
     printf("seta native image: pins, the six call sites, MD's check=1, X4's 6.0 / 2.5 s / 0.5 s, reasons 1 and 4, FrameTick's dt * speed PASS\n");
 }

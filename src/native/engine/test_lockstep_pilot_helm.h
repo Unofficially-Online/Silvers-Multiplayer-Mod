@@ -254,7 +254,7 @@ static void test_pilot_helm_image(const char *path) {
     assert(THELM_CALL(0x7055e1)==PHELM_AT_WORK && THELM_CALL(0x7055ff)==0x716670u);
     #undef THELM_CALL
     #undef THELM_RIP
-    phelm_pins_checked=0;image=saved;
+    phelm_pins_checked=0;image=saved;VirtualFree(mapped,0,MEM_RELEASE);
     printf("pinned native image pilot helm verified (the click 0x35b8a0: occupant, refusals, class 0x48, signal_leavechair posted immediate; "
            "the stand-up 0x716e20: signal_pilotreturntochair; 456160 kind 7; 8d3f60 pilot = 7; the teleport's test 44f2d0) PASS\n");
 }

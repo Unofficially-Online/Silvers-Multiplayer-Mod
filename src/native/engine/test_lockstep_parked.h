@@ -61,6 +61,6 @@ static void test_park_native_image(const char *path) {
     memcpy(&rel,at+56,4);assert(at[55]==0xe8 && X4REL(0xfa3489u,rel)==0xfa4030u);
     /* the first test of the flag (uploads, the render list buffer's clear and flip) is not the module's: je 0xfa33dc */
     {const unsigned char *first=X4P(0xfa339eu);assert(!memcmp(first,"\x80\xbf\xe4\x01\x00\x00\x00\x74",8));}
-    park_pins_checked=pins_was;image=prior;
+    park_pins_checked=pins_was;VirtualFree(image,0,MEM_RELEASE);image=prior;
     printf("parked host native image: the pin, the render flag's test, je over begin / draw / present, X4's path without a picture PASS\n");
 }

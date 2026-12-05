@@ -582,7 +582,10 @@ static DWORD rmid_ms_until(int64_t at,DWORD cap) {
  * the truth; the ready event only wakes this thread (a wake with nothing to do waits again). */
 static DWORD WINAPI rmid_wait(HANDLE handle,DWORD ms) {
     HANDLE done=*(HANDLE*)(X4P(RMID_SEM_DONE));
-    if(GetCurrentThreadId()==main_thread) mt_teardown_watch();   /* a world teardown inside a frame with held passes (lockstep_mass_traffic.h) */
+    if(GetCurrentThreadId()==main_thread) {
+        mt_teardown_watch();   /* a world teardown inside a frame with held passes (lockstep_mass_traffic.h) */
+        rc_teardown_watch();   /* and the region camera's stand-ins off before X4 frees the world (lockstep_region_camera.h) */
+    }
     if(handle!=done || GetCurrentThreadId()!=main_thread || !rmid_ready_event) {++rmid_wait_foreign;return WaitForSingleObject(handle,ms);}
     ++rmid_waits;
     const ULONGLONG entered=GetTickCount64();

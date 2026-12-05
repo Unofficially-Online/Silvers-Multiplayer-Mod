@@ -1983,7 +1983,7 @@ static int lua_path_determinism_early(lua_State *L) {
         floor(every)==every && floor(count)==count && path_det_early_arm((unsigned)every,(unsigned)count));return 1;
 }
 static int lua_path_determinism_status(lua_State *L) {
-    char out[800];int n=accept_ui()?path_det_status(out,sizeof(out)):0;
+    char out[1024];int n=accept_ui()?path_det_status(out,sizeof(out)):0;
     if(n) p_lua_pushlstring(L,out,(size_t)n);else p_lua_pushnil(L);return 1;
 }
 static int lua_travel_determinism(lua_State *L) {p_lua_pushnumber(L,travel_arm());return 1;}

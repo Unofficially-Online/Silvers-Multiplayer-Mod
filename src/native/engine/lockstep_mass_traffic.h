@@ -341,6 +341,11 @@ static int mt_unhold(mt_pass *p) {
  * flag is up (appStateFlags & 8, set first by 0x9ec1d0; lockstep_nav_mesh.h NMESH_APP_FLAGS). */
 #define MT_APP_FLAGS 0x6adf9fcu
 #define MT_TEARDOWN 8u
+/* A world teardown under way (the flag 0x9ec1d0 sets first; lockstep_crash_note.h, lockstep_region_camera.h). */
+static int mt_world_going(void) {
+    uint32_t flags=0;
+    return image && read_local(X4P(MT_APP_FLAGS),&flags,sizeof(flags)) && (flags&MT_TEARDOWN);
+}
 static void mt_teardown_watch(void) {
     if(!mt_traffic.held && !mt_region.held) return;
     uint32_t flags=0;

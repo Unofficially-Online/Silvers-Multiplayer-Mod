@@ -159,6 +159,6 @@ static void test_view_cameras_native_image(const char *path) {
     assert(!memcmp(X4P(0x10d5f0fu),"\x48\x8b\xd9",3));                       /* the shot's end: mov rbx,rcx */
     assert(!memcmp(X4P(0x10d7fe8u),"\x4d\x8b\x6e\x50",4) && !memcmp(X4P(0x10d7ff1u),"\x4d\x8b\x6d\x70",4));   /* [[shot+0x50]+0x70]: the cutscene */
     assert(view_trigger_match(VCAM_SITE_SHOT)==7 && view_trigger_match(VCAM_SITE_END)==5);
-    image=prior;vcam_pins_checked=pins_was;
+    VirtualFree(image,0,MEM_RELEASE);image=prior;vcam_pins_checked=pins_was;
     printf("pinned native image view cameras verified (camera position, shot update and end, the cutscene camera's slot 1)\n");
 }

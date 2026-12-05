@@ -1306,6 +1306,7 @@ int main(int argc,char **argv) {
     test_world_action();
     test_path_determinism();
     test_path_det_restamp();
+    test_path_det_player_orders();
     test_travel_determinism();
     test_path_parallel();
     test_gravidar_overlap();

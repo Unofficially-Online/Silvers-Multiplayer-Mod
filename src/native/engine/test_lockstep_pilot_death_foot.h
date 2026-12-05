@@ -402,7 +402,7 @@ static void test_pilot_death_foot_block(unsigned char *region,unsigned char *inp
     assert(!f->walking && f->lost==1 && !s->walking && !s->seated && s->released && !*(void**)(p2+0x70) && test_pfslot_fpc[PFSLOT_FPC_SEAT]==1 &&
            !p2[PFOOT_PLAYER_FLAG] && !f->bank[0x3d] && !pfslot_own_walking() && pfoot_own_seated());
     assert(pfslot_pass(96) && !pfslot_failed && pfbody_guard(96) && pfbody_pass(96,1));
-    {char row[512];assert(pdeath_status(row,sizeof(row)) && strstr(row," d2=1/1/1/95/lost") && strstr(row," losses=1"));}
+    {char row[1024];assert(pdeath_status(row,sizeof(row)) && strstr(row," d2=1/1/1/95/lost") && strstr(row," losses=1"));}
     {char row[1024];assert(pfslot_status(row,sizeof(row)) && strstr(row," dying_skips=1") && strstr(row," fs2=0/1/0/1/0/0/0/1/0/1"));}
     {   LONG64 getups=f->getups;test_pdf_frame(100,1,PFOOT_GET_UP);assert(pslot_replay(100) && f->getups==getups && !pfslot_claim_ok(2));}
     /* 115, 130: the respawn seats it in a new ship (the stranded mark gone), and it gets up again from the FPC it kept. */
@@ -633,7 +633,7 @@ static void test_pilot_death_foot_block(unsigned char *region,unsigned char *inp
     assert(pdeath_pass(150,NULL) && test_pdf_events("lost:1") && d1->lost && d1->losses==1 && !d1->deaths && !pilot_slots[0].dead && !(pdeath_dead&1u) &&
            !pnat_ship && pfoot_state==PFOOT_WALKING);
     assert(pdeath_pass(151,NULL) && test_pdf_events(NULL) && d1->losses==1 && pfoot_check(151,NULL,&pnat_controller,pnat_ship,0,0)==1);
-    {char row[512];assert(pdeath_status(row,sizeof(row)) && strstr(row," d1=0/0/0/0/lost") && strstr(row," losses=2"));}
+    {char row[1024];assert(pdeath_status(row,sizeof(row)) && strstr(row," d1=0/0/0/0/lost") && strstr(row," losses=2"));}
     /* X4 killing its player on foot (the walk led it into what died): its game over never runs; the session stops (163). */
     {   void (*guard)(void)=(void(*)(void))(pslot_page+PDEATH_STUB);guard();
         assert(pdeath_game_overs==1 && pdeath_failed && pnat_failed && pilot_stop_reason()==PDEATH_STOP_REASON && !pdeath_pass(152,NULL) &&
