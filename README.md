@@ -1,88 +1,85 @@
-# X4 Online: deterministic lockstep multiplayer for X4: Foundations
+# X4 Online
 
-Every player runs the whole X4 universe from the same starting snapshot. Only
-player inputs travel over the network. An opt-in native gate makes the
-simulation deterministic (fixed tick, keyed random streams, fixed engine
-ordering), and a relay compares a SHA-256 digest of every client's state each
-tick, so any divergence is caught on the tick it happens.
+Unofficial co-op multiplayer for **X4: Foundations** (Windows, Steam).
 
-Free for noncommercial use under the [PolyForm Noncommercial License 1.0.0](LICENSE.md);
-see [licensing](LICENSING.md) and [notices](NOTICE.txt). This is source-available
-software with a noncommercial restriction, not an OSI open-source project.
+Every player runs the whole X4 universe on their own PC. Only player inputs travel over the network, and every
+client checks every game step against the others, so the games stay identical. You fly your own ship, take your
+own missions and story, and meet the other players anywhere in the universe.
 
-## Status
+> This is an unofficial fan project. It is not affiliated with, endorsed, or supported by Egosoft. Use at your own
+> risk. X4: Foundations and the X-Universe are trademarks of Egosoft.
 
-- **Works on one PC:** 2 to 4 clients have held 13 to 20 minutes with zero differing
-  objects across about 543,000 compared objects ([census](reports/LOCKSTEP-CENSUS-20261028.txt)).
-  Both players fly their own ships and see each other. The 2-hour soak profile
-  (`src/lockstep/profiles/soak.lua`) has held up to 55.7 game minutes (100,200 ticks, seed
-  2222222). On three seeds the remaining splits come from the agents' pathing
-  ([findings](docs/LAUNCHER.md)). Two player identities with their own factions and
-  relayed orders held 20 minutes.
-- **Player actions:** a guard counts, blocks or relays every game write the UI makes,
-  so one client's click happens on every client at the same tick
-  ([players](docs/PLAYERS.md)).
-- **Joining a running game:** a third client loads the session's save at tick T and
-  replays to the session. In native tests on one PC with the join defaults it stays
-  census-equal to the end of each test: 58 s after a join made before the pilot window
-  starts ([hot join](reports/LOCKSTEP-HOTJOIN-20261101.txt)), and 25 s after a join
-  inside the pilot window, which still needs the opt-in `native_gate_join_in_window`
-  ([in window](reports/LOCKSTEP-JOIN-IN-WINDOW-20261104.txt)). Not yet tested across PCs.
-- **Pinned builds:** X4 9.00 Windows (Steam build 23660954) and its hotfix of 2 Dec 2026
-  (Steam build 27093066, X4 build 634655). The gate verifies the exact `X4.exe` of either
-  (size, PE timestamp, SHA-256, per-site hashes) and refuses anything else; the sources name
-  9.00 addresses and a generated per-build table maps them ([builds](docs/X4-BUILDS.md)). Two
-  builds do not play together. It patches only process memory at runtime, never files on disk
-  ([engine instrumentation](docs/ENGINE-INSTRUMENTATION.txt)).
+## Playing
 
-The earlier "replica" design (host-authoritative NPC copies, packages 7.0 to 7.5)
-was retired in November 2026. It is preserved at the Git tag `legacy/replica-7.5`.
+1. Download the latest installer from [Releases](../../releases) and run it. It is unsigned, so Windows SmartScreen
+   may warn: choose **More info → Run anyway**. No administrator rights are needed.
+2. Start **X4 Online** from the desktop or Start menu, or start X4 from Steam as usual and open **Multiplayer** in
+   the main menu.
+3. One player hosts, the others join with a join code.
 
-**Logs:** a release sends each game's logs to the developers after the game, to fix bugs (text logs only, no
-saves, personal data taken out; on by default, "Send logs automatically" on the Multiplayer page turns it off), and
-"Send report" sends them at once with a code to quote ([problem reports](docs/NETPLAY.md#problem-reports-1-dec)).
+**Everyone must use the same release of X4 Online and the same X4 build.** Supported: X4 9.00 and the Steam update
+of 2 December 2026. The mod checks the exact `X4.exe` and refuses anything else. You need the DLCs the host's game
+uses.
 
-## Quick start (developers, Windows)
+Your normal X4 saves and settings are not touched: multiplayer games run in their own profiles.
+
+### Known limits
+
+- Arriving in big asteroid fields can still cause a short pause.
+- Big battles run slower than real time on slower PCs; the game runs at the speed of the slowest player.
+- Joining a game that is already running works but can still go out of sync; joining before the host starts is
+  safest.
+- Some content X4 only creates around its first player (some station crowds, encounters) is not yet there for
+  the other players.
+
+### Logs
+
+After each game, a release sends that game's text logs to the developers to help fix bugs: no saves, personal data
+removed. Turn it off with **Send logs automatically** on the Multiplayer page. **Send report** sends them
+immediately with a code you can quote. Details: [problem reports](docs/NETPLAY.md#problem-reports-1-dec).
+
+## How it works
+
+A small native library (the "gate") is loaded into X4 at runtime. It makes the simulation deterministic: a fixed
+step, keyed random numbers, fixed ordering of engine work. Before each step it asks a relay for permission. The
+relay releases step *t* only when every client has reported step *t − 1* with the same state digest, so any
+difference is caught on the step it happens. Player input sampled at step *t* is applied on every client a few
+steps later, and menu actions (orders, docking, trading and so on) travel as inputs too.
+
+The gate patches only the running game's memory, never files on disk, and only for the exact X4 builds it knows.
+More: [architecture](docs/ARCHITECTURE.md), [players](docs/PLAYERS.md), [netplay](docs/NETPLAY.md),
+[X4 builds](docs/X4-BUILDS.md).
+
+## Developers
+
+Windows, Python 3.12, Zig 0.15.2, and a Steam copy of X4.
 
 ```
 python tools/dev/bootstrap.py                    # .venv with the LuaJIT test runtime
-.venv\Scripts\python tools/dev/check.py          # Python/Lua suite (full suite targets Linux/WSL)
-python tools/dev/build_native_gate.py --zig <zig 0.15.2> --test --native-image <X4.exe>
-python tools/x4ls.py doctor                      # installation, pinned exe, Steam
+.venv\Scripts\python tools/dev/check.py          # Python and Lua tests
+python tools/dev/build_native_gate.py --zig <zig> --test --native-image <X4.exe>
+python tools/x4ls.py doctor                      # checks the installation, X4.exe and Steam
 python tools/x4ls.py snapshot --out .local/snapshots/start.xml.gz
 python tools/x4ls.py session --clients 2 --overlay <built overlay> --snapshot <save>
 ```
 
-`x4ls` starts every client windowed, each from its own game view and its own
-disposable profile, so your normal saves and settings are never touched. See
-the [launcher guide](docs/LAUNCHER.md) for overlays, Steam, and cleanup.
+`x4ls` starts every client windowed, each with its own game view and disposable profile. See the
+[launcher guide](docs/LAUNCHER.md).
 
-Linux developers can run isolated simulation comparisons with the
-[local Linux validation workflow](docs/LINUX-VALIDATION.md). This is a separate
-test harness; the Windows player and UI feature set has not been ported by that workflow.
-
-## Layout
-
-| Path | What |
+| Path | Contents |
 |---|---|
-| `src/native/engine/` | The native gate (`lockstep_gate.c` plus headers), its C tests, and the Linux gate port in `linux/` |
-| `src/native/portable_math/` | Bit-exact math shared by the Windows and Linux gates |
-| `src/lockstep/launcher/` | `x4ls`: sessions, snapshots, game views, profiles |
-| `src/lockstep/base/` | What every client extension carries: SHA-256 helper, player-faction data, transport DLL |
-| `src/rust/x4mp-agent/` | Linux fixed-tick agent used by the Linux gate work |
-| `tools/dev/native_gate_*` | In-game probe (Lua), MD fixtures, overlay builders, relay, desync watcher |
-| `tools/dev/census_*`, `compare_native_world*` | Desync analysis of session logs |
-| `tools/build_soak_overlay.py`, `tools/soak_campaign.py` | Soak overlays (profile, players, UI guard) and unattended multi-seed soaks |
-| `tools/dev/checkpoint_diff.py`, `save_diff.py`, `ui_export_census.py`, `probe_globals_check.py` | Checkpoint diffs (world part), element-by-element save diffs (join), the UI write census, the probe's static globals check |
-| `tests/` | Python/LuaJIT tests (the in-game Lua runs under LuaJIT with a mocked engine) |
-| `docs/` | Architecture, launcher, wire protocol, sandbox, scenarios |
-| `reports/` | Lockstep evidence: census, piloting, UI replay, cross-platform |
+| `src/native/engine/` | The gate (`lockstep_gate.c` and headers) and its C tests |
+| `src/native/portable_math/` | Bit-exact math used by the gate |
+| `src/lockstep/launcher/` | `x4ls`: sessions, snapshots, game views, profiles, netplay |
+| `src/lockstep/base/` | Files every client extension carries |
+| `tools/dev/` | In-game probe (Lua), MD fixtures, overlay builders, relay, desync tools, test scenarios |
+| `tests/` | Python and LuaJIT tests (the in-game Lua runs under LuaJIT with a mocked engine) |
+| `docs/` | Design notes and guides |
+| `reports/` | Older test evidence |
 
-## Architecture in one paragraph
+## License
 
-The gate DLL is loaded by the probe Lua inside X4. Before each simulation frame
-it asks the relay for a permit. The relay releases tick *t* only when every
-client has reported tick *t − 1* with the same state digest. Player inputs
-sampled at tick *t* are applied at *t + 3* on every client ("pilot by wire"), and
-menu actions such as autopilot, docking and orders are replayed as inputs ("UI
-replay"). More in [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md).
+Free for noncommercial use under the [PolyForm Noncommercial License 1.0.0](LICENSE.md). See
+[licensing](LICENSING.md) and [notices](NOTICE.txt). This is source-available software with a noncommercial
+restriction, not an OSI open-source project. The repository contains no Egosoft game files; you need your own copy
+of X4.
