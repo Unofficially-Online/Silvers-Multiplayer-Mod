@@ -133,10 +133,28 @@ static void test_exact_reciprocal(void) {
         assert(sample_read(heap,outside,w->length+2) && !memcmp(outside,heap,w->length+2));
         assert(read_local(X4P(FP_VIEW_IMAGE_SPAN)-1,outside,1));
     }
+    /* The views' span from real headers (this program's): its code, inside the image; none without headers (the synthetic
+     * image keeps the whole image, as above). */
+    {   uint32_t lo=0,hi=0,lo2=0,hi2=0;const unsigned char *self=(const unsigned char*)GetModuleHandleW(NULL);
+        const unsigned char *code=(const unsigned char*)(void*)test_exact_reciprocal;
+        assert(fp_view_exec_span(self,&lo,&hi) && lo>=0x1000u && hi>lo && code>=self+lo && code<self+hi);
+        unsigned char zero[256];memset(zero,0,sizeof(zero));
+        assert(!fp_view_exec_span(zero,&lo2,&hi2) && !fp_view_exec_span(NULL,&lo2,&hi2));
+    }
     /* hash_ok hashes the view: the digest of the original bytes passes over the patched ones. */
     unsigned char want[64];memcpy(want,X4P(w->rva)-1,w->length+2);for(unsigned k=0;k<w->length;k++) want[1+k]=(unsigned char)(0x10+k);
     char hex[65];assert(digest_hex(want,w->length+2,hex) && hash_ok(X4P(w->rva)-1,w->length+2,hex));
     xrcp_patched[5]=0;assert(!hash_ok(X4P(w->rva)-1,w->length+2,hex));
+    /* hash_ok keeps a passed pin's bytes: the same bytes pass again without hashing; other bytes are hashed, and fail. */
+    {   unsigned char pin[200];for(unsigned k=0;k<sizeof(pin);k++) pin[k]=(unsigned char)(k*7u+3u);
+        char digest[65],other[65];assert(digest_hex(pin,sizeof(pin),digest));
+        const LONG64 hashed=hash_hashed,kept=hash_kept_hits;
+        assert(hash_ok(pin,sizeof(pin),digest) && hash_hashed==hashed+1 && hash_kept_hits==kept);
+        assert(hash_ok(pin,sizeof(pin),digest) && hash_hashed==hashed+1 && hash_kept_hits==kept+1);
+        pin[100]^=1u;assert(!hash_ok(pin,sizeof(pin),digest) && hash_hashed==hashed+2 && hash_kept_hits==kept+1);
+        pin[100]^=1u;assert(hash_ok(pin,sizeof(pin),digest) && hash_hashed==hashed+2 && hash_kept_hits==kept+2);
+        memcpy(other,digest,65);other[0]=other[0]=='0'?'1':'0';assert(!hash_ok(pin,sizeof(pin),other) && hash_hashed==hashed+3);
+    }
     InterlockedExchange(&xrcp_any,0);memcpy(X4P(w->rva)-1,bytes,w->length+2);memcpy(xrcp_original[5],saved,sizeof(saved));
     /* Arm refusals: state, then the pins of the synthetic image. */
     stats.active=1;stats.issued=0;boot_mode=1;boot_phase=0;ui_thread=GetCurrentThreadId();

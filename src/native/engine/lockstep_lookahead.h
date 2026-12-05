@@ -225,13 +225,13 @@ static unsigned lookahead_wait(char *reply,size_t capacity) {
         if(wcg.stop) return wcg.stop;
         blocked=1;
         if(peer_socket!=INVALID_SOCKET) { /* peer links: wake on either socket */
-            int ready=peer_block(25,&reason);
+            swatch_wait();int ready=peer_block(25,&reason);swatch_waited();   /* lockstep_step_watch.h: the relay's wait */
             if(reason) return reason;
             if(ready<0) return 8;
             if(!ready) ++lookahead_idle;
             continue;
         }
-        int count=gate_wire_recv(reply,(int)capacity-1);
+        swatch_wait();int count=gate_wire_recv(reply,(int)capacity-1);swatch_waited();
         if(count<0) {
             int error=WSAGetLastError();
             if(error!=WSAETIMEDOUT&&error!=WSAEWOULDBLOCK) return 8;

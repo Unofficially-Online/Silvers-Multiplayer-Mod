@@ -88,6 +88,17 @@ static void *view_points[VIEW_MAX],*view_previous[VIEW_MAX],*view_previous_zone[
  * too, so the sector it left drops in this frame as X4's own player's does (its chain is no longer the view
  * point's; zones recompute themselves only up to a second later). Counted: sector_moves=. */
 static void (*view_before_refresh)(uint64_t tick);
+/* The latch's refresh held (4 Dec; lockstep_view_scenes.h sets the function when its group is armed): 1 while the scenes'
+ * zone slot is not ours yet. The group goes in at the gate's join point after the first admitted frame, whose latch
+ * ran inside that frame: its refresh raised everything around players 2..N, each object asked X4's own slot for its
+ * scene, got none (not X4's player's sector) and made no body, and kept none for as long as its level stayed. After a
+ * continue that leaves players 2..N away from player 1 (live s1/s2: the cadet's satellites in cluster_101 took no hit
+ * from the suits' repair lasers in six and in eight minutes, even with player 1 beside them from 6000 on; the scenes'
+ * pre: count 0 until long after). Held, the refresh is owed and the first latch that finds the slot ours makes it,
+ * with the first latch's own refresh of the live player object (refresh_holds= in the scenes' status). */
+static int (*view_refresh_hold)(void);
+static unsigned view_refresh_owed;   /* 1: a refresh owed; 2: the first latch's own part with it */
+static uint64_t view_refresh_holds;
 static uint64_t view_previous_zone_id[VIEW_MAX],view_sector_moves;
 static unsigned view_count,view_previous_count,view_latched,view_source; /* source: 0 none, 1 slots, 2 player object, 3 occupied ship */
 static unsigned view_suits;   /* dead slots' spacesuits in the latched set (view_dead_suit) */
@@ -144,12 +155,18 @@ static int view_disp_fits(unsigned rva,unsigned length,const unsigned char *targ
 }
 /* Write n bytes at rva through CAS of each aligned 16-byte block they touch;
  * every touched byte must hold 'expected' first. Blocks already rewritten are
- * put back when a later block fails. */
+ * put back when a later block fails. Bytes across two blocks are no single write: another thread can run the
+ * code between the two CASes (4 Dec: a call's displacement torn at the nav mesh's restore; lockstep_nav_mesh.h
+ * nmesh_split_cas writes such a call safely). A span inside one page is made writable once, so the blocks at
+ * least follow back to back. */
 static int view_cas_bytes(unsigned rva,const unsigned char *expected,const unsigned char *value,unsigned n) {
     unsigned first=rva&~15u,last=(rva+n-1)&~15u,done=0;
+    DWORD span_old=0,span_ignored;
+    const int span=last!=first && ((uintptr_t)X4P(first)>>12)==((uintptr_t)X4P(last)>>12) &&
+                   VirtualProtect(X4P(first),last+16-first,PAGE_EXECUTE_READWRITE,&span_old)!=0;
     for(unsigned block=first;block<=last;block+=16) {
-        unsigned char *p=X4P(block);DWORD old,ignored;
-        int ok=VirtualProtect(p,16,PAGE_EXECUTE_READWRITE,&old)!=0;
+        unsigned char *p=X4P(block);DWORD old=PAGE_EXECUTE_READWRITE,ignored;
+        int ok=span || VirtualProtect(p,16,PAGE_EXECUTE_READWRITE,&old)!=0;
         if(ok) {
             unsigned __int128 current,desired;memcpy(&current,(const void*)p,16);desired=current;
             for(unsigned i=0;i<16;i++) {
@@ -158,7 +175,7 @@ static int view_cas_bytes(unsigned rva,const unsigned char *expected,const unsig
                 ((unsigned char*)&desired)[i]=value[at-rva];
             }
             if(ok) ok=__sync_val_compare_and_swap((unsigned __int128*)p,current,desired)==current;
-            VirtualProtect(p,16,old,&ignored);FlushInstructionCache(GetCurrentProcess(),p,16);
+            if(!span) {VirtualProtect(p,16,old,&ignored);FlushInstructionCache(GetCurrentProcess(),p,16);}
         }
         if(!ok) {
             for(unsigned back=first;back<block;back+=16) {
@@ -168,10 +185,12 @@ static int view_cas_bytes(unsigned rva,const unsigned char *expected,const unsig
                 __sync_val_compare_and_swap((unsigned __int128*)q,c2,d2);
                 VirtualProtect(q,16,o2,&i2);FlushInstructionCache(GetCurrentProcess(),q,16);
             }
+            if(span) {VirtualProtect(X4P(first),last+16-first,span_old,&span_ignored);FlushInstructionCache(GetCurrentProcess(),X4P(first),last+16-first);}
             return 0;
         }
         ++done;
     }
+    if(span) {VirtualProtect(X4P(first),last+16-first,span_old,&span_ignored);FlushInstructionCache(GetCurrentProcess(),X4P(first),last+16-first);}
     return done==((last-first)/16+1);
 }
 static void view_site_bytes(unsigned i,int patched,unsigned char out[4]) {
@@ -748,7 +767,7 @@ static int view_arm(int mode) {
     view_latched=view_count=view_previous_count=view_source=0;view_suits=0;view_restored=0;view_foreign=0;view_depth=0;
     memset(view_points,0,sizeof(view_points));memset(view_previous,0,sizeof(view_previous));memset(view_previous_zone,0,sizeof(view_previous_zone));
     memset(view_previous_zone_id,0,sizeof(view_previous_zone_id));view_sector_moves=0;view_point_floors=0;
-    view_connect_calls=view_connect_raises=0;
+    view_connect_calls=view_connect_raises=0;view_refresh_owed=0;view_refresh_holds=0;
     view_mode=mode;InterlockedExchange(&view_active,1);
     if(!view_install_patches()) {InterlockedExchange(&view_active,0);view_remove_patches();view_stage="cas";return 0;}
     view_patched=1;view_installed=1;view_stage="armed";return 1;
@@ -952,6 +971,27 @@ static int view_source_arm(const char *name) {
 #define VIEW_MASK_ALL ((1u<<PILOT_SLOTS)-1u)
 static unsigned view_slot_mask=VIEW_MASK_ALL;
 static uint64_t view_masked;
+/* A slot nobody is at is no view point (native_gate_view_present, a session default; the rule and its reasons:
+ * lockstep_pilot_inputs.h pilot_slot_someone). The latch leaves such a slot out as it leaves a masked or a dead one out,
+ * so everything that follows the list (the attention, the scenes, the field stores, the bodies, the stand-in cameras)
+ * follows it; the latch that first leaves it out recomputes its ship's chain as a former view point's (the sector it was
+ * alone in falls to the low universe), and the latch that takes it in again (a handover) raises it as a new one's.
+ * players mode only; before the first admitted frame, on the MoveWorker; 1 'left' (the dropped slots only) or 2 'all'
+ * (the open slots too). Status: present= (the option's mode) nobody=<mask of the slots left out at the last
+ * latch>/<slots left out, summed over latches>. */
+static uint64_t view_nobody;
+static unsigned view_nobody_mask;
+static unsigned char view_slots[VIEW_MAX];   /* the pilot slot of each latched view point (1: also X4's player object without slots) */
+static int view_present_arm(double mode) {
+    if(!view_installed || view_mode!=VIEW_PLAYERS || stats.issued || GetCurrentThreadId()!=ui_thread || (mode!=0 && mode!=1 && mode!=2)) return 0;
+    pilot_view_present=(int)mode;view_nobody=0;view_nobody_mask=0;return 1;
+}
+/* The latched view point of pilot slot `slot` as an index of the list, -1 none: a slot left out (dead, masked, nobody
+ * at it) moves the later ones up, so an index is not a slot. */
+static int view_index_of_slot(unsigned slot) {
+    for(unsigned i=0;view_latched && i<view_count && i<VIEW_MAX;i++) if(view_slots[i]==slot) return (int)i;
+    return -1;
+}
 static int view_mask_arm(double mask) {
     if(!view_installed || view_mode!=VIEW_PLAYERS || stats.issued || GetCurrentThreadId()!=ui_thread ||
        !isfinite(mask) || mask<0 || mask>VIEW_MASK_ALL || floor(mask)!=mask) return 0;
@@ -1044,7 +1084,8 @@ static unsigned char *view_dead_suit(unsigned k,uint64_t *runtime) {
  * without the attention refresh a change brings, which the session made long before; the latch at T+1 then finds the same
  * view points, as the session's does. */
 static int view_frame_latch(uint64_t tick,int refresh) {
-    void *points[VIEW_MAX];uint64_t ids[VIEW_MAX];unsigned n=0,source=0,suits=0;const int first=!view_latched;
+    void *points[VIEW_MAX];uint64_t ids[VIEW_MAX];unsigned n=0,source=0,suits=0,nobody=0;const int first=!view_latched;
+    unsigned char slots[VIEW_MAX];memset(slots,0,sizeof(slots));
     /* Hybrid sectors: the split starts at this latch (every client alike); another client's owned slot is
      * no view point here, this client's own owned slot is, and evaluates only inside its sector. */
     const int hybrid_start=hyb_latch_begin(tick);int own_index=-1;
@@ -1052,12 +1093,13 @@ static int view_frame_latch(uint64_t tick,int refresh) {
         source=1;
         for(unsigned i=0;i<pilot_slot_count && i<VIEW_MAX;i++) {
             pilot_slot *s=&pilot_slots[i];uint64_t id=0,want=s->runtime;unsigned char *object=s->resolved?s->object:NULL,*suit=NULL;
+            if(!pilot_slot_someone(i+1,tick)) {++view_nobody;nobody|=1u<<i;continue;}   /* native_gate_view_present */
             if(!object && !(object=suit=view_dead_suit(i+1,&want))) continue;
             if(!((view_slot_mask>>i)&1u)) {++view_masked;continue;}
             if(hyb_latch_skip(i)) continue;
             if(!read_local(object+8,&id,8) || id!=want) {++view_unreadable;continue;}
             if(hyb_latch_own(i)) own_index=(int)n;
-            points[n]=object;ids[n]=id;++n;suits+=suit!=NULL;
+            points[n]=object;ids[n]=id;slots[n]=(unsigned char)(i+1);++n;suits+=suit!=NULL;
         }
     } else {
         unsigned char *universe=*(unsigned char*volatile*)(X4P(VIEW_UNIVERSE));void *p=NULL;uint64_t id=0;
@@ -1067,7 +1109,7 @@ static int view_frame_latch(uint64_t tick,int refresh) {
             if(ship) {p=ship;source=3;} else ++view_ship_misses;
         }
         if(p && !(view_slot_mask&1u)) {++view_masked;p=NULL;}
-        if(p && read_local((unsigned char*)p+8,&id,8)) {points[0]=p;ids[0]=id;n=1;}
+        if(p && read_local((unsigned char*)p+8,&id,8)) {points[0]=p;ids[0]=id;slots[0]=1;n=1;}
     }
     int changed=!view_latched || n!=view_count || hybrid_start;
     void *zones[VIEW_MAX],*left[VIEW_MAX];uint64_t zone_ids[VIEW_MAX];
@@ -1087,14 +1129,19 @@ static int view_frame_latch(uint64_t tick,int refresh) {
         view_previous_count=view_count;
     }
     memcpy(view_points,points,sizeof(points));memcpy(view_ids,ids,sizeof(ids));view_count=n;view_source=source;view_suits=suits;
+    memcpy(view_slots,slots,sizeof(slots));view_nobody_mask=nobody;
     memcpy(view_previous_zone,zones,sizeof(zones));memcpy(view_previous_zone_id,zone_ids,sizeof(zone_ids));view_latched=1;++view_latches;
     hyb_view_index_set(own_index); /* before the refreshes: they evaluate with the split */
-    if(refresh && changed && view_mode==VIEW_PLAYERS) {
+    const unsigned owed=view_refresh_owed;
+    if(refresh && (changed || owed) && view_mode==VIEW_PLAYERS && view_refresh_hold && view_refresh_hold()) {
+        view_refresh_owed=1u|(first?2u:owed&2u);++view_refresh_holds;
+    } else if(refresh && (changed || owed) && view_mode==VIEW_PLAYERS) {
+        view_refresh_owed=0;
         if(view_before_refresh) { /* the scenes' table first, then the sectors the view points left */
             view_before_refresh(tick);
             for(unsigned i=0;i<n;i++) if(left[i]) {++view_sector_moves;view_refresh_chain(left[i]);}
         }
-        if(first && view_slot_mask!=VIEW_MASK_ALL) { /* the live player object answered before this latch */
+        if((first || (owed&2u)) && view_slot_mask!=VIEW_MASK_ALL) { /* the live player object answered before this latch */
             unsigned char *universe=*(unsigned char*volatile*)(X4P(VIEW_UNIVERSE));void *p=NULL;
             if(universe && read_local(universe+0x230,&p,8) && p) view_refresh_chain(p);
         }
@@ -1126,7 +1173,7 @@ static int view_status(char *out,size_t capacity) {
     int n=snprintf(out,capacity,"mode=%s armed=%ld installed=%d frame=%llu source=%s viewpoints=%u ids=%s calls=%llu evaluations=%llu "
         "levels=%s differ=%llu total_calls=%llu total_evaluations=%llu total_differ=%llu first_differ=%llu refreshes=%llu latches=%llu "
         "unreadable=%llu foreign=%lld restored=%d stage=%s failures=%lld triggers=%s:%llu/%llu/%llu/%llu/%llu blocked=%llu "
-        "source_mode=%s ship_misses=%llu cutscene=%llu/%llu/%llu/%llu callers=%s callers_other=%llu ui=%s:%llu/%llu/%llu/%llu/%llu/%llu ui_blocked=%llu ui_local=%llu mask=%x masked=%llu sector_moves=%llu phantoms=%u/%u moves=%llu gone=%llu point_floor=%llu connect=%d/%lld/%lld suits=%u",
+        "source_mode=%s ship_misses=%llu cutscene=%llu/%llu/%llu/%llu callers=%s callers_other=%llu ui=%s:%llu/%llu/%llu/%llu/%llu/%llu ui_blocked=%llu ui_local=%llu mask=%x masked=%llu sector_moves=%llu phantoms=%u/%u moves=%llu gone=%llu point_floor=%llu connect=%d/%lld/%lld suits=%u present=%d nobody=%x/%llu",
         view_mode==VIEW_PLAYERS?"players":view_mode==VIEW_OBSERVE?"observe":"off",view_active,view_installed,
         (unsigned long long)(view_tick==UINT64_MAX?0:view_tick),view_source==1?"slots":view_source==2?"player":view_source==3?"ship":"none",view_count,
         view_count?ids:"-",(unsigned long long)(fresh?view_frame_calls:0),(unsigned long long)(fresh?view_frame_evaluations:0),levels,
@@ -1144,6 +1191,7 @@ static int view_status(char *out,size_t capacity) {
         (unsigned long long)view_ui_counts[VIEW_UI_RENDER],(unsigned long long)view_ui_counts[VIEW_UI_SLOT6],(unsigned long long)view_ui_counts[VIEW_UI_CAMERA],
         (unsigned long long)view_ui_blocked,(unsigned long long)view_ui_local,view_slot_mask,(unsigned long long)view_masked,(unsigned long long)view_sector_moves,
         view_extra_count,view_extra_players,(unsigned long long)view_extra_moves,(unsigned long long)view_extra_gone,(unsigned long long)view_point_floors,
-        view_connect_done,(long long)view_connect_raises,(long long)view_connect_calls,view_suits);
+        view_connect_done,(long long)view_connect_raises,(long long)view_connect_calls,view_suits,
+        pilot_view_present,view_nobody_mask,(unsigned long long)view_nobody);
     return n>0 && (size_t)n<capacity?n:0;
 }

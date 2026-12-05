@@ -61,15 +61,16 @@ class DropBarrierTests(unittest.TestCase):
 
     def test_a_stalled_client_is_reported_then_dropped_and_named_in_later_permits(self):
         b = make()
+        b.wall = lambda: 1796383925.1239   # the notices' wall clock (at=, UTC)
         run_ticks(b, range(0, 5), 0.0)
         out = send(b, 1, 5, 1.0, '0105')+send(b, 2, 5, 1.0, '0205')
         self.assertEqual(out, [])                                  # tick 5 waits for slot 3
         self.assertEqual(b.poll(1.5), [])
         self.assertEqual(b.poll(2.1), [])
-        self.assertEqual(b.take_notices(), ['NATIVE_GATE STALL slot=3 tick=5 waited_ms=1100'])
+        self.assertEqual(b.take_notices(), ['NATIVE_GATE STALL slot=3 tick=5 waited_ms=1100 at=2026-12-04T11:32:05.123Z'])
         got = decoded(b.poll(4.1))
         self.assertEqual(got[0], (3, f'NGDROP|4|{TOKEN}|3|5'))
-        self.assertEqual(b.take_notices(), ['NATIVE_GATE DROP slot=3 tick=5 waited_ms=3100 remaining=1,2'])
+        self.assertEqual(b.take_notices(), ['NATIVE_GATE DROP slot=3 tick=5 waited_ms=3100 remaining=1,2 at=2026-12-04T11:32:05.123Z'])
         # Tick 5 released: the permit for 7 carries tick 5's proposals with slot 3's stand-in (empty) and the mask.
         self.assertEqual(got[1:], [(s, f'NGGO|4|{TOKEN}|{s}|7|1/04|0105|0205|') for s in (1, 2)])
         self.assertTrue(b.states[5][3]['standin'] and b.states[5][3]['blob'] == '')
@@ -86,6 +87,12 @@ class DropBarrierTests(unittest.TestCase):
         summary = b.summary()['drop']
         self.assertEqual([d['slot'] for d in summary['drops']], [3])
         self.assertEqual(summary['stalls'][0]['slot'], 3)
+        self.assertEqual((summary['stalls'][0]['at'], summary['drops'][0]['at']), ('2026-12-04T11:32:05.123Z',)*2)
+
+    def test_the_wall_clock_text_is_utc_to_the_millisecond(self):
+        self.assertEqual(relay.wall_text(0), '1970-01-01T00:00:00.000Z')
+        self.assertEqual(relay.wall_text(1796383925.9996), '2026-12-04T11:32:05.999Z')   # cut, never rounded into the next second
+        self.assertRegex(relay.wall_text(relay.Barrier.wall()), r'^\d{4}-\d\d-\d\dT\d\d:\d\d:\d\d\.\d{3}Z$')
 
     def test_slot_1_can_be_dropped_and_the_reference_is_the_lowest_live_slot(self):
         b = make()

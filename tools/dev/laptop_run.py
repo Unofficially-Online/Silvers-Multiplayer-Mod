@@ -625,6 +625,49 @@ def small_files(files, limit_mb):
 RUN_DIR = re.compile(r'([A-Za-z]:\\[^\s"\']*?\\\.local\\runs\\\d{8}-\d{6}(?:-[A-Za-z0-9_.]+)?)')    # x4ls join: <time>-join<k>
 
 
+CLIENT_PROFILE = re.compile(r'client (\d+): pid \d+, profile (\d+)\b')    # x4ls play: 'client 2: pid 12544, profile 45851, view ...'
+
+
+def client_profiles(text):
+    """[(k, profile)] of a job's clients as its output names them, in client order; none named: the X4 never started."""
+    found = {}
+    for m in CLIENT_PROFILE.finditer(text or ''):
+        found.setdefault(int(m.group(1)), int(m.group(2)))
+    return sorted(found.items())
+
+
+def rescue_script(job_dir, runs, clients, docs=None):
+    """PowerShell there, after a job stopped from here (its X4 and its session's python gone): each client's log from its
+    disposable profile into the job's run folder, the newest under `runs` made since `job_dir` was, as the session's own
+    end does (profile.collect: x4ls-c<k>.log as client<k>\\engine-output.log, the crash note, the census records). The
+    stopped python never got there, and the next job on the same profiles writes over them (4 Dec: an empbomb run over its
+    15 minutes lost its three clients' logs). Copies only. Its lines (the run folder first) go to the job's out.log too,
+    so the fetch after it takes that run. `docs`: the profiles' folder (default the X4 one of the Documents there)."""
+    where = ps_literal(docs) if docs else "(Join-Path ([Environment]::GetFolderPath('MyDocuments')) 'Egosoft\\X4')"
+    pairs = ', '.join("'%d:%d'" % (k, p) for k, p in clients)
+    return ('$job = %s; $runs = %s; $docs = %s; $out = @()\n'
+            '$t0 = (Get-Item -LiteralPath $job).CreationTime\n'
+            '$run = $null\n'
+            'if (Test-Path -LiteralPath $runs) { $run = Get-ChildItem -LiteralPath $runs -Directory | '
+            'Where-Object { $_.CreationTime -ge $t0 } | Sort-Object CreationTime | Select-Object -Last 1 }\n'
+            'if (-not $run) { $out += "rescue: no run folder made since the job started" } else {\n'
+            '  $out += "rescue: run " + $run.FullName\n'
+            '  foreach ($c in @(%s)) {\n'
+            "    $k, $prof = $c.Split(':'); $p = Join-Path $docs $prof; $d = Join-Path $run.FullName ('client' + $k); $got = @()\n"
+            '    New-Item -ItemType Directory -Force -Path $d | Out-Null\n'
+            "    $log = Join-Path $p ('x4ls-c' + $k + '.log')\n"
+            '    try { if (Test-Path -LiteralPath $log) { Copy-Item -LiteralPath $log -Destination (Join-Path $d "engine-output.log") -Force; '
+            '$got += "engine-output.log " + (Get-Item -LiteralPath $log).Length + " bytes" } } catch { $got += "the log failed: " + $_.Exception.Message }\n'
+            '    foreach ($f in @(Get-ChildItem -LiteralPath $p -File -ErrorAction SilentlyContinue | '
+            'Where-Object { $_.Name -eq "x4lan-crash.txt" -or $_.Name -like "x4lan-census-*.txt" })) {\n'
+            '      try { Copy-Item -LiteralPath $f.FullName -Destination (Join-Path $d $f.Name) -Force; $got += $f.Name } catch { $got += $f.Name + " failed" } }\n'
+            '    $out += "rescue: client" + $k + " (profile " + $prof + "): " + $(if ($got) { $got -join ", " } else { "nothing there" })\n'
+            '  }\n'
+            '}\n'
+            'try { Add-Content -LiteralPath (Join-Path $job "out.log") -Value $out } catch { }\n'
+            '$out' % (ps_literal(job_dir), ps_literal(runs), where, pairs))
+
+
 def run_dirs(text):
     """The run folders a job's output names (release_check: 'run C:\\...\\.local\\runs\\<time> (490 s)'), in order, once."""
     out = []
@@ -2076,6 +2119,7 @@ class Laptop:
                 pm = self.presentmon_start(job_dir, a.timeout_min * 60)
             self.run_task(task, command, arguments, 'laptop_run %s (%s)' % (name, a.lock_name), hours=max(1, int(a.timeout_min / 60) + 1))
             started = True
+            self.job_text = ''
             try:
                 code = self.wait(job_dir, a.timeout_min * 60)
             finally:
@@ -2090,7 +2134,13 @@ class Laptop:
         except BaseException:
             if started:
                 log('stopping the job\'s processes there (by its tree and lanes path)')
-                self.stop()
+                self.stop(job_dir)
+                try:                          # the job folder and the run the rescue named (its small files)
+                    local.mkdir(parents=True, exist_ok=True)
+                    self.fetch(job_dir, local)
+                    log('job %s: stopped; fetched to %s' % (name, local))
+                except Exception as e:
+                    log('job %s: the fetch after the stop failed: %s' % (name, e))
             raise
         finally:
             self.delete_task(task)
@@ -2117,6 +2167,7 @@ class Laptop:
                     done = json.loads(line[7:])
                     continue
                 print('  | ' + line, flush=True)
+                self.job_text = getattr(self, 'job_text', '') + line + '\n'   # the clients' profiles (rescue_logs)
                 seen += 1
             if done is not None:
                 return done.get('code')
@@ -2146,7 +2197,15 @@ class Laptop:
             log('run %s: %d MB there, over --fetch-max-mb %d: its %d files up to %d MB each fetched, the raw logs stay there' % (
                 run, mb, max_mb, len(small), SMALL_MB))
 
-    def stop(self):
+    def rescue_logs(self, job_dir):
+        """A stopped job's clients' logs into its run folder, before anything uses their profiles again (rescue_script)."""
+        clients = client_profiles(getattr(self, 'job_text', ''))
+        if clients:
+            print(self.r.ps(rescue_script(job_dir, win(self.base, 'repo', '.local', 'runs'), clients), check=False).rstrip())
+
+    def stop(self, job_dir=None):
+        """This job's processes there (by its tree and lanes path); with the job's folder, its clients' logs rescued
+        (rescue_logs) once they are gone; then x4ls clean."""
         marks = [m for m in (self.base, self.args.lanes) if m]
         if self.args.cfg.get('shared'):
             # another slot's job may run from the same tree: only this slot's lanes and its jobs' folders (named by the slot)
@@ -2157,6 +2216,8 @@ class Laptop:
                   'ForEach-Object { "stop pid " + $_.ProcessId + " " + $_.Name; Stop-Process -Id $_.ProcessId -Force -ErrorAction SilentlyContinue }'
                   % ', '.join(ps_literal(m) for m in marks))
         print(self.r.ps(script, check=False).rstrip())
+        if job_dir:
+            self.rescue_logs(job_dir)
         # the stopped session is still recorded in the tree (x4ls refuses the next one there until x4ls clean): clean it,
         # unless another job runs from the same tree
         if not tree_busy(self.facts().get('drivers'), self.base):

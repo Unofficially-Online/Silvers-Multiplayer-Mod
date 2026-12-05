@@ -55,8 +55,14 @@
  *         Client k's contexts follow (K1, lockstep_pilot_foot.h: pfoot_own_walking).
  *   K2-9  client k's eye: the presented pose is P_k's FPC pose (lockstep_pilot_eye.h, stage 'walk').
  *   K2-10 the receipt: '|W<k>:<walking>:<hash>' per stock slot k: its bank and its FPC's pose at the pass.
- * Slot k's GET_UP while walking sits it back down (the take in scope k as at its seat, the control position back,
- * the seat flag 1, the bank's active flag 0): the walk back to the seat through the pick is not replayed (W7).
+ * Slot k's click on a seat of its own ship while it walks (lockstep_ui_compslot.h 'seat': the menu's or the crosshair's
+ * control position action, recorded as GET_UP with the value PFOOT_SEAT_CLICK) sits it back down (the take in scope k
+ * as at its seat, the control position back, the seat flag 1, the bank's active flag 0): the walk back to the seat
+ * through the pick is not replayed (W7). The get-up key while it walks does nothing, as for X4's own player (716e20
+ * withdraws GET_UP_ACTION at the stand-up: the key reaches no handler until the player sits again); counted ignored
+ * and walk_keys. Until 4 Dec the key toggled: a walking slot 2..N pressing it sat down where player 1 stayed standing
+ * (the trigger audit run of 4 Dec, three clients: players 2 and 3 back in their seats, their next suit_out refused).
+ * A seat click that finds the slot seated (a key's stand-up in the same delay) does nothing either.
  * The chair's animation at the sit-down and the stand-up: native_gate_pilot_chair, below (pfslot_chair).
  * Not here: MD's player.entity for slot k (no room events), its own contexts on other clients (none), seeing P_k (its
  * body: lockstep_pilot_foot_body.h parks every body while anyone is off its seat), the ship's NPC pilot that 716e20
@@ -722,11 +728,18 @@ static int pfslot_stand(unsigned k,double now,int place,int *placed) {
     if(placed) *placed=at;
     return 1;
 }
-static int pfslot_get_up(unsigned k,double now) {
+static volatile LONG64 pfslot_walk_keys,pfslot_seat_clicks;   /* the key while walking (nothing), seat clicks (header) */
+static int pfslot_get_up(unsigned k,double now,uint32_t value) {
     pslot_slot *s=k>=2 && k<=PILOT_SLOTS?&pslots[k]:NULL;pfslot_slot *f=s?&pfslots[k]:NULL;
     if(!s || !pfslot_armed || pstk_scope_slot!=k || !pslot_frame_thread()) return pfslot_fail("slot_scope");
+    if(value && value!=PFOOT_SEAT_CLICK) return pfslot_fail("slot_getup_value");
     InterlockedIncrement64(&f->getups);
-    if(f->walking) return pfslot_sit_down(k);
+    if(value) {   /* its click on its own seat: the sit-down while it walks, nothing seated */
+        InterlockedIncrement64(&pfslot_seat_clicks);
+        if(f->walking) return pfslot_sit_down(k);
+        InterlockedIncrement64(&f->ignored);return 1;
+    }
+    if(f->walking) {InterlockedIncrement64(&f->ignored);InterlockedIncrement64(&pfslot_walk_keys);return 1;}   /* as X4's own player: nothing */
     if(!s->seated || (!s->controller && !s->docked) || pilot_slots[k-1].dead) {InterlockedIncrement64(&f->ignored);return 1;}
     unsigned char may=0,*conversation=NULL;int fault=0,state=0;
     /* K2-2: as the GetUpEvent's handler asks (706cc0): the conversation manager idle, then 716d80. */
@@ -820,12 +833,13 @@ static int pfslot_own_walking(void) {
 static int pfslot_claim_ok(unsigned k) {
     return pfslot_armed && k>=2 && k<=PILOT_SLOTS && pslots[k].seated && (pslots[k].controller || pslots[k].docked) && !pfslots[k].walking && !pilot_slots[k-1].dead;
 }
-/* A seated slot's GET_UP in this tick's records (lockstep_pilot_foot_body.h parks the bodies before any stand-up). */
+/* A seated slot's GET_UP key in this tick's records (lockstep_pilot_foot_body.h parks the bodies before any stand-up; a
+ * seat click stands nobody up). */
 static int pfslot_getup_due(uint64_t tick) {
     for(unsigned k=2;pfslot_armed && k<=PILOT_SLOTS;k++) {
         const pstk_slot_frame *frame=&pstk_slot_frames[k-1];
         if(frame->tick!=tick || pfslots[k].walking || !pslots[k].seated) continue;
-        for(unsigned i=0;i<frame->r.count;i++) if(frame->r.events[i].kind==PSTK_ACTION && frame->r.events[i].id==PFOOT_GET_UP) return 1;
+        for(unsigned i=0;i<frame->r.count;i++) if(frame->r.events[i].kind==PSTK_ACTION && frame->r.events[i].id==PFOOT_GET_UP && !frame->r.events[i].value) return 1;
     }
     return 0;
 }
@@ -956,7 +970,7 @@ static int pfslot_arm_using(void) {
     if(!pfslot_fn.may_stand || !pfslot_fn.make_fpc || !pfslot_fn.update || !pfslot_fn.pose || !pfslot_fn.place || !pfslot_fn.conn_type ||
        !pfslot_fn.ship_conn || !pfslot_fn.dock_conn || !pfslot_fn.place_tagged || !pfslot_fn.ship_record || !pfslot_fn.dock_record ||
        !pfslot_fn.tag_has) return pstk_arm_refuse("foot_slots_functions");
-    memset(pfslots,0,sizeof(pfslots));pfslot_dying_skips=0;pfslot_seeded=pfslot_unseeded=pfslot_settled=0;
+    memset(pfslots,0,sizeof(pfslots));pfslot_dying_skips=0;pfslot_seeded=pfslot_unseeded=pfslot_settled=0;pfslot_walk_keys=pfslot_seat_clicks=0;
     pfslot_failed=0;pfslot_hook_installed=0;pfslot_update_tick=0;pfslot_stage="armed";pfslot_why="-";pfslot_armed=1;return 1;
 }
 static int pfslot_arm(void) {
@@ -1028,9 +1042,9 @@ static int pchair_status(char *out,size_t capacity) {
     return n>0 && (size_t)n<capacity?n:0;
 }
 static int pfslot_status(char *out,size_t capacity) {
-    int n=snprintf(out,capacity," foot_slots=%s foot_slots_why=%s foot_slots_hook=%d/%lld/%lld claimed=%lld dying_skips=%lld stand_seed=%lld/%lld/%lld/%d/%d",pfslot_stage,pfslot_why,
+    int n=snprintf(out,capacity," foot_slots=%s foot_slots_why=%s foot_slots_hook=%d/%lld/%lld claimed=%lld dying_skips=%lld stand_seed=%lld/%lld/%lld/%d/%d seat_clicks=%lld walk_keys=%lld",pfslot_stage,pfslot_why,
         pfslot_hook_installed,(long long)pfslot_hook_calls,(long long)pfslot_late,(long long)pfslot_getups_claimed,(long long)pfslot_dying_skips,
-        (long long)pfslot_seeded,(long long)pfslot_unseeded,(long long)pfslot_settled,pfslot_settle_on,pfslot_seed_on);
+        (long long)pfslot_seeded,(long long)pfslot_unseeded,(long long)pfslot_settled,pfslot_settle_on,pfslot_seed_on,(long long)pfslot_seat_clicks,(long long)pfslot_walk_keys);
     {   unsigned docked=0;   /* docked seats (mask) / takes after an undocking / sit-downs and get-ups in a docked ship */
         for(unsigned k=2;k<=PILOT_SLOTS;k++) if(pslots[k].seated && pslots[k].docked) docked|=1u<<(k-1);
         int more=n>0 && (size_t)n<capacity?snprintf(out+n,capacity-(size_t)n," docked=%x/%lld/%lld/%lld dock_inside=%lld reseat=%lld/%lld docked_seats=%lld",docked,(long long)pfslot_dock_takes,

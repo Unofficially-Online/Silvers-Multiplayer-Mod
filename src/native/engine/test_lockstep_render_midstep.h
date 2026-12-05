@@ -30,7 +30,7 @@ static void test_rmid_reset_state(void) {
     rmid_waits=rmid_wait_ready=rmid_wait_done=rmid_wait_timeout=rmid_wait_foreign=0;
     memset(rmid_presents,0,sizeof(rmid_presents));memset(rmid_hist,0,sizeof(rmid_hist));memset(rmid_hist_win,0,sizeof(rmid_hist_win));
     rmid_interval_max_us=rmid_interval_win_max_us=rmid_interval_n=rmid_interval_win_n=rmid_interval_sum_us=rmid_interval_win_sum_us=0;
-    rmid_win_steps=rmid_win_frames=rmid_step_period_sum_us=rmid_step_period_n=rmid_step_period_max_us=0;rmid_last_present=rmid_last_step_start=0;rmid_period=0;
+    rmid_win_steps=rmid_win_frames=rmid_step_period_sum_us=rmid_step_period_n=rmid_step_period_max_us=0;rmid_last_present=rmid_last_step_start=0;rmid_period=0;InterlockedExchange64(&rmid_unit,0);
     test_rmid_slot10_calls=test_rmid_flushes=test_rmid_resets=test_rmid_destroys=test_rmid_begins=test_rmid_draws_seen=test_rmid_presents_seen=0;
     rmid_busy_us=rmid_busy_mean_us=rmid_step_mid_us=rmid_window_mean_us=0;rmid_skip_budget=rmid_skip_behind=rmid_predict_us=rmid_busy_notes=0;
     memset(rmid_window,0,sizeof(rmid_window));rmid_window_sum_us=0;rmid_window_n=rmid_window_at=rmid_window_size=0;
@@ -70,7 +70,7 @@ static void test_rmid_adaptive(void) {
     rmid_step_begin(t0);assert(!rmid_busy_notes);                                     /* the first step: no period yet */
     gate_pace_us=3000;ft_wait=1000;rmid_step_mid_us=2500;
     rmid_step_begin(t0+f*33/1000);assert(rmid_busy_notes==1 && rmid_busy_us==26500 && rmid_step_mid_us==0 && rmid_window_n==1);
-    rmid_step_mid_us=777;rmid_step_begin(t0+f*33/1000+3*f/30);
+    rmid_step_mid_us=777;rmid_step_begin(t0+f*33/1000+9*f/30);
     assert(rmid_busy_notes==1 && rmid_busy_us==26500 && rmid_step_mid_us==0 && rmid_window_n==1);   /* a stall: no note, the midstep cleared */
     gate_tick_hz=saved_hz;gate_pace_us=saved_pace;ft_wait=saved_wait;test_rmid_reset_state();
 }
@@ -85,6 +85,7 @@ static void test_rmid_config(void) {
 static void test_rmid_plan(void) {
     unsigned saved_hz=gate_tick_hz;int64_t saved_interval=rf_interval;
     const int64_t f=rf_freq(),ms=f/1000,t0=1000*f;gate_tick_hz=30;rf_interval=f/60;
+    InterlockedExchange64(&rmid_busy_mean_us,0);rf_last_gap=0;   /* no light step, no gap before it: the pacing's own cases are test_lockstep_render_smooth.h's */
     /* After a 12 ms join with a 2 ms estimate: drawn one frame interval after the step's FrameTick, half a step on. */
     rmid_step_start=t0;rmid_estimate=2*ms;assert(rmid_due_plan(t0+12*ms) && rmid_due==t0+f/60 && fabs(rmid_s-0.5)<1e-4 && rmid_present==rmid_due);
     /* A long join: as soon as the frame is ready, its offset after that. */
@@ -166,7 +167,7 @@ static void test_rmid_handshake(void) {
     HANDLE sem=CreateSemaphoreW(NULL,0,4,NULL);assert(sem);
     DWORD saved_ui=ui_thread,saved_main=main_thread;unsigned saved_hz=gate_tick_hz,saved_fps=rf_fps;int saved_phase=boot_phase;
     uint64_t saved_issued=stats.issued;uint32_t saved_active=stats.active;int64_t saved_interval=rf_interval;LONG saved_ready=rf_ready_flag;
-    test_rmid_reset_state();test_rmid_engine(sem);
+    test_rmid_reset_state();test_rmid_engine(sem);rf_last_gap=0;
     if(!rmid_ready_event) rmid_ready_event=CreateEventW(NULL,FALSE,FALSE,NULL);
     if(!rmid_flipped_event) rmid_flipped_event=CreateEventW(NULL,FALSE,FALSE,NULL);
     ui_thread=GetCurrentThreadId();gate_tick_hz=30;rf_fps=60;boot_phase=3;stats.active=1;stats.issued=41;rf_interval=rf_freq()/60;

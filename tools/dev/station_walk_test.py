@@ -9,8 +9,8 @@ STATION about 118 km away):
   walk    both ships fly to the station at the same time by X4's autopilot, ask for a dock as the station menu does and
           are docked by X4 (the test installs X4's docking computer and takes the NPC pilot out of the hulls, as a
           session's player hulls have none). Player 2 gets up in its docked ship, walks and turns; player 1 gets up a
-          little later, so both are on foot together; then player 2 sits down, undocks and flies off by hand while
-          player 1 is still on foot.
+          little later, so both are on foot together; then player 2 sits down (it looks for its seat and clicks it,
+          as a person does: op seat_look), undocks and flies off by hand while player 1 is still on foot.
   meet    both dock and get up, each walks out of its ship onto the dock (backwards: a small ship is left through its
           rear), player 1 takes a few steps towards player 2, and player 2 walks the 40 m across the dock up to
           player 1 (the script op foot_meet steers by where the figures are). The pictures at the end show, on each
@@ -65,7 +65,7 @@ from pathlib import Path
 ROOT = Path(__file__).resolve().parents[2]
 ctypes_error = ctypes.ArgumentError
 STATION = '00000000000434b1'      # the Argon factory of the two-player snapshot
-GET_UP = 0x115                     # INPUT_ACTION_GET_UP: up from the seat, and down again for a player 2..N on foot
+GET_UP = 0x115                     # INPUT_ACTION_GET_UP: up from the seat (on foot nothing, for every player)
 # input states: FP_MOVE_FORWARD 0x1a, BACKWARD, TURN_LEFT, TURN_RIGHT, LOOK_UP, LOOK_DOWN, STRAFE_LEFT, STRAFE_RIGHT (seen live, 16 Nov)
 WALK, BACK, TURN_LEFT, TURN_RIGHT, LOOK_UP, LOOK_DOWN, STRAFE_LEFT, STRAFE_RIGHT, ACCELERATE = 26, 27, 28, 29, 30, 31, 32, 33, 13
 JUMP = 36                          # INPUT_STATE_FP_JUMP (0x24): X4 jumps while it is held and the player stands
@@ -100,9 +100,9 @@ SCENARIOS = {
             (1300, 'foot_where'), (2700, 'foot_where')],
         2: [(60, 'foot_where'), (150, 'input', 'action', GET_UP, 0), (270, 'foot_where'), (300, 'input', 'state', BACK, 1),
             (330, 'input', 'state', BACK, 0), (360, 'input', 'state', TURN_RIGHT, 1), (367, 'input', 'state', TURN_RIGHT, 0),
-            (500, 'foot_where'), (1300, 'input', 'action', GET_UP, 0), (1400, 'foot_where'), (1500, 'undock'),
-            (1900, 'input', 'state', ACCELERATE, 1), (1990, 'input', 'state', ACCELERATE, 0), (2200, 'foot_where')],
-        'up': {1: (1000, 1300), 2: (270, 500)}, 'undocks': {2: 2200}, 'last': {1: 2700, 2: 2200},
+            (500, 'foot_where'), (1300, 'seat_look', 600), (1950, 'foot_where'), (2000, 'undock'),
+            (2400, 'input', 'state', ACCELERATE, 1), (2490, 'input', 'state', ACCELERATE, 0), (2700, 'foot_where')],
+        'up': {1: (1000, 1300), 2: (270, 500)}, 'undocks': {2: 2700}, 'last': {1: 2700, 2: 2700},
     },
     # Both leave their ships (a docked small ship is left by walking backwards, out of its rear), player 1 takes a few
     # steps towards player 2 and stops, player 2 walks across the dock up to player 1 (the op foot_meet steers).

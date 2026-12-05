@@ -335,6 +335,13 @@ static void test_crash_note(void) {
         assert(lines==CRASH_NOTE_FIRST && crash_note_vectored);
         lines=0;for(const char *c=back;(c=strstr(c,"CRASH_FIRST_CHANCE_OUTSIDE tick=1599 code=c0000005 at="));c++) ++lines;
         assert(lines==CRASH_NOTE_FIRST);
+        /* The quiet thread (the step watch's walk): not counted, no line; another thread is not quiet. */
+        crash_note_outside_count=0;test_crash_record.ExceptionAddress=(void*)(uintptr_t)0x10;
+        crash_note_quiet=(LONG)GetCurrentThreadId();
+        assert(crash_note_first_chance(&info)==EXCEPTION_CONTINUE_SEARCH && !crash_note_outside_count);
+        crash_note_quiet=(LONG)GetCurrentThreadId()+4;
+        assert(crash_note_first_chance(&info)==EXCEPTION_CONTINUE_SEARCH && crash_note_outside_count==1);
+        crash_note_quiet=0;
         image=saved_image;test_crash_record.ExceptionAddress=saved_address;crash_note_first_count=crash_note_outside_count=0;}
     SetUnhandledExceptionFilter(kept);crash_note_armed=0;crash_note_entered=0;crash_note_previous=NULL;crash_note_path[0][0]=0;
     /* Through Lua, where the probe arms it: right after loading the gate, before gate.start names the UI thread
@@ -1720,6 +1727,11 @@ static void test_pilot_slots_arming_order(const char *path) {
     cr_pins_checked=0;assert(cr_pins() && X4P(CR_SITE)[0]==0x0f && X4P(CR_SITE+1)[0]==0x85 && X4P(CR_SITE-7)[0]==0x80);
     /* Ship death: the stock path it relies on, the call the guard re-points. */
     pdeath_pins_checked=0;assert(pdeath_pins());
+    /* The suit's kit (psuit_*, lockstep_pilot_death.h): the eject's own operands read from the image (the ware filter
+     * "equipment" and its test, the bomb tag, the empty connection's macro, the weapons' walk mask). */
+    psuit_use_image();
+    assert(X4R(psuit_fn.filter)==0x2f61200u && X4R(psuit_fn.bomb_tag)==0x39867d0u && X4R(psuit_fn.empty)==0x6cf17b8u &&
+           X4R(psuit_fn.mask)==0x391be0du && (void*)psuit_fn.fill==(void*)X4P(0x8eff70) && (void*)psuit_fn.ammo==(void*)X4P(0x81e0d0));
     {   int32_t call;memcpy(&call,X4P(PDEATH_GAME_OVER_CALL)+1,4);
         assert(X4P(PDEATH_GAME_OVER_CALL)[0]==0xe8 && X4P(PDEATH_GAME_OVER_CALL)+5+call==X4P(PDEATH_GAME_OVER));
         assert(((PDEATH_GAME_OVER_CALL+4)&~15u)==(PDEATH_GAME_OVER_CALL&~15u));}

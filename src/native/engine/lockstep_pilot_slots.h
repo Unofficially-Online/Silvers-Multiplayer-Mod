@@ -1245,6 +1245,7 @@ static int prat_intact(void);
 static void prat_reset(void);
 static void prat_pass(void);
 static void amw_pass(uint64_t tick);   /* lockstep_mission_waypoint.h */
+static void ofd_pass(uint64_t tick);   /* lockstep_offer_discovery.h */
 static int prat_status(char *out,size_t capacity,int n);
 static int pslot_hook_install(void) {
     if(pslot_hook_installed) return 1;
@@ -1467,6 +1468,7 @@ static int pslot_pass(uint64_t tick) {
         pslot_callers_drain();if(!pslot_check(tick)) return 0;
         prat_pass();   /* a seated slot's room below inroom: X4 recomputes it (lockstep_pilot_room_attention.h) */
         amw_pass(tick);   /* every player's mission waypoint from its simulation active mission (lockstep_mission_waypoint.h) */
+        ofd_pass(tick);   /* every player's mission offers discovered, the same on every client (lockstep_offer_discovery.h) */
         pslot_stage="live";return 1;
     }
     if(tick==pilot_stop+1) return pslot_release_all();

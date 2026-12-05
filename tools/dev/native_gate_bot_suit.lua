@@ -38,10 +38,11 @@
 --          left to other rules and is not taken again by this bot). A job given up for want of its tool in the
 --          suit (no launcher) first gives the job's items, goes home and gets out again, once: X4 makes slot 1's
 --          suit from the inventory
---   seat   aboard and walking: a slot 2..N presses the get-up key again, which sits a walking slot down; slot 1
---          looks for its seat and clicks it (M.suit_seat_look, native_gate_bot_suit_seat.lua: the turn key until
---          X4's crosshair names a control position of the own ship, then the click as this client's own input),
---          M.SUIT_TRIES looks, then it gives up with a row and stays on foot
+--   seat   aboard and walking: every slot looks for its seat and clicks it, as a person does (M.suit_seat_look,
+--          native_gate_bot_suit_seat.lua: the turn key until X4's crosshair names a control position of the own
+--          ship, then the click as this client's own input; for a slot 2..N lockstep_ui_compslot.h makes the click
+--          its sit-down), M.SUIT_TRIES looks, then it gives up with a row and stays on foot. The get-up key does
+--          nothing on foot, for player 1 (X4) as for players 2..N (lockstep_pilot_foot_slots.h)
 -- The jobs, by X4's objective type (the objective reader's ctx.objective_type) and the target's class:
 --   repair  objective repair (or the mission's 'repair' word) on a satellite or a data leak: the repair laser
 --   out     objective usespacesuit: into the suit only (the next step says what for)
@@ -1009,21 +1010,6 @@ function STAGES.home(ctx)
   (off and ' ' .. off or '') .. flown_words
 end
 
--- Aboard and walking, a slot 2..N: the get-up key again, which sits a walking slot down (lockstep_pilot_foot_slots.h).
-local function seat_by_key(ctx)
- local state = ctx.state
- if not due(state, M.SUIT_GETUP_READINGS) then
-  return 'seat wait'
- end
- if state.suit_tries >= M.SUIT_TRIES then
-  M.suit_end(ctx)
-  return 'seat still_walking tries=' .. M.SUIT_TRIES
- end
- state.suit_tries = state.suit_tries + 1
- key(ctx, M.SUIT_ACTION_GET_UP)
- return 'seat getup try=' .. state.suit_tries
-end
-
 -- The ship slot 1 walks in (digits): its container when that is a ship, else the ship the suit left.
 local function walking_ship(ctx)
  local ok, container = pcall(ctx.C.GetPlayerContainerID)
@@ -1040,8 +1026,10 @@ local function walking_ship(ctx)
  return nil
 end
 
--- Aboard and walking, slot 1: a look for the seat and its click (M.suit_seat_look); a click that leaves the player on
--- foot after M.SUIT_SEAT_WAIT_READINGS readings passes that connection over at the next look; M.SUIT_TRIES looks.
+-- Aboard and walking, any slot: the interact menu's seat action (M.suit_seat_menu), again after
+-- M.SUIT_SEAT_WAIT_READINGS readings while the player is still on foot (a ship's NPC pilot in the chair leaves at the
+-- first click); with no seat found that way, a look for the seat and its click (M.suit_seat_look), where a click that
+-- leaves the player on foot passes that connection over at the next look; M.SUIT_TRIES tries.
 local function seat_by_look(ctx)
  local state = ctx.state
  local look = state.suit_seat_look
@@ -1068,6 +1056,11 @@ local function seat_by_look(ctx)
   return 'seat no_ship stays_on_foot'
  end
  state.suit_tries = state.suit_tries + 1
+ local seat = M.suit_seat_menu(ctx, ship)
+ if seat then
+  state.suit_seat_clicked = state.suit_count
+  return 'seat menu ship=' .. ship .. ' connection=' .. tostring(seat.connection) .. ' try=' .. state.suit_tries
+ end
  M.suit_seat_start(ctx, ship, state.suit_seat_passed)
  return 'seat look ship=' .. ship .. ' try=' .. state.suit_tries
 end
@@ -1083,9 +1076,6 @@ function STAGES.seat(ctx)
   local how = state.suit_seat_clicked and ' by_click' or ''
   M.suit_end(ctx)
   return 'seated' .. how
- end
- if tonumber(ctx.tools.own_slot or 1) ~= 1 then
-  return seat_by_key(ctx)
  end
  return seat_by_look(ctx)
 end

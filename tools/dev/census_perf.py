@@ -17,6 +17,7 @@ import statistics
 from pathlib import Path
 
 from census_clients import client_slots
+from relay_hitches import release_times
 
 
 def stride(run):
@@ -32,8 +33,7 @@ def tick_hz(run):
 
 
 def analyse(run):
-    b = json.loads((run/'native-barrier.json').read_text())
-    at = {int(k): v for k, v in (b.get('released_at') or {}).items()}
+    at = release_times(run)   # the full report's, else the input journal's (a light checkpoint)
     ticks = sorted(at)
     every = stride(run)
     frames, captures = [], []

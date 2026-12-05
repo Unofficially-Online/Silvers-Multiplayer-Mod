@@ -115,6 +115,7 @@ static unsigned pstk_slot;                      /* 1: the slot flown through the
 static unsigned pstk_capture_slot;              /* the slot this client records (1 in slot-1 mode) */
 static unsigned pstk_slot_mask;                 /* bit s-1: slot s is flown through the stock path */
 static unsigned pstk_scope_slot;                /* 2..N inside a slot scope (lockstep_pilot_slots.h), else 0 */
+static volatile LONG pstk_replay_phase;         /* 1 while the gate's frame replays this step's records (lockstep_pilot_native.h) */
 static pstk_record pstk_build;                  /* the tick being captured */
 static float pstk_cursor_live[3];
 static int pstk_cursor_live_set,pstk_local_active=-1;
@@ -159,7 +160,7 @@ static volatile LONG64 pstk_aim_calls,pstk_aim_replaced,pstk_aim_neutral,pstk_ai
 #include "lockstep_pilot_stock_view.h"
 #include "lockstep_pilot_foot.h"   /* slot 1 on foot: its ids and the FIRST_PERSON edge (native_gate_pilot_foot) */
 /* Slots 2..N on foot (lockstep_pilot_foot_slots.h, native_gate_pilot_foot_slots). */
-static int pfslot_get_up(unsigned k,double now);static int pfslot_frame_text(char *out,size_t capacity);static int pfslot_status(char *out,size_t capacity);
+static int pfslot_get_up(unsigned k,double now,uint32_t value);static int pfslot_frame_text(char *out,size_t capacity);static int pfslot_status(char *out,size_t capacity);
 static void phud_edge(unsigned slot,unsigned char active,double now);   /* lockstep_pilot_slots.h */
 static int pvehk_home_key(unsigned k,unsigned id);   /* lockstep_pilot_death.h: in its suit GET_UP is void (1), the dock keys are X4's (0) */
 /* lockstep_scan_mode.h (native_gate_scan_mode): the scan mode for every slot; scm_ship: the ship a slot's mode was
@@ -232,6 +233,8 @@ static void mfs_key_apply(int id);
 /* lockstep_cover_slots.h (native_gate_cover_slots): TOGGLE_COVER and TOGGLE_STANCE ride the record; their replay runs X4's
  * two cases of the player handler for the replayed slot's player, its notice on that slot's own client only. */
 static int pcov_key_replayed(unsigned kind,int id);
+/* lockstep_pilot_inputs_lua.h: the container magnet's key, replayed for another slot, without this client's notice. */
+static int pmag_key_walk(void *handler,unsigned kind,int id,uint32_t value);
 static void pcov_key_walk(unsigned char *header,unsigned kind,int id,uint32_t value);
 static unsigned pstk_verdict(unsigned kind,int id) {
     if(mfs_key_replayed(kind,id)) return PSTK_REPLAY;
@@ -286,6 +289,7 @@ static unsigned pstk_verdict_slot(unsigned kind,int id,unsigned slot) {
 static int pstk_slot_record_ok(const pstk_record *r,unsigned slot) {
     for(unsigned i=0;i<r->count;i++) {
         if(r->events[i].kind==PSTK_SPACE && slot>=2 && r->events[i].id!=8) return 0;   /* FIRST_PERSON: slot 1's only */
+        if(r->events[i].kind==PSTK_ACTION && r->events[i].value && (slot<2 || !pfslot_armed)) return 0;   /* the seat click: slots 2..N only */
         if(r->events[i].kind!=PSTK_SPACE && pstk_verdict_slot(r->events[i].kind,r->events[i].id,slot)!=PSTK_REPLAY) return 0;
     }
     return slot<2 || !(r->flags&PSTK_FLAG_AIM) || paim_armed;   /* slots 2..N aim with lockstep_pilot_aim.h only */
@@ -307,8 +311,8 @@ static int pstk_handler_ok(const void *handler) {
  * lockstep_pilot_aim.h (zero without the aim flag) | 29 view bits (1 cockpit, 2 floating),
  * 30..33 FOV factor float32, 34..41 soft target u64 (portable ID, 1 = unportable,
  * 0 = none; all zero without the view flag) | 42 event count n (0..31) | then n
- * events of 6 bytes: u16 kind<<14|id (id < 512), u32 value (action 0, state and
- * SPACE 0|1, range float32 bits, finite). */
+ * events of 6 bytes: u16 kind<<14|id (id < 512), u32 value (action 0, but GET_UP 0 the key or
+ * PFOOT_SEAT_CLICK a slot 2..N's click on its own seat; state and SPACE 0|1, range float32 bits, finite). */
 static unsigned pstk_encode(const pstk_record *r,unsigned char *out) {
     out[0]=PSTK_VERSION;out[1]=r->flags;out[2]=(unsigned char)r->capture16;out[3]=(unsigned char)(r->capture16>>8);
     for(unsigned i=0;i<3;i++) {uint32_t v;memcpy(&v,&r->cursor[i],4);for(unsigned b=0;b<4;b++) out[4+4*i+b]=(unsigned char)(v>>(8*b));}
@@ -346,7 +350,7 @@ static int pstk_decode(const unsigned char *in,unsigned length,pstk_record *r) {
         for(unsigned b=0;b<4;b++) v|=(uint32_t)e[2+b]<<(8*b);
         pstk_event *x=&r->events[i];x->kind=(unsigned char)(head>>14);x->id=(uint16_t)(head&0x3fff);x->value=v;
         if(x->id>=512) return 0;
-        if(x->kind==PSTK_ACTION && v) return 0;
+        if(x->kind==PSTK_ACTION && v && (x->id!=PFOOT_GET_UP || v!=PFOOT_SEAT_CLICK)) return 0;
         if((x->kind==PSTK_STATE || x->kind==PSTK_SPACE) && v>1) return 0;
         if(x->kind==PSTK_SPACE && x->id!=8 && !(pfoot_armed && x->id==PFOOT_CONTEXT)) return 0;
         if(x->kind==PSTK_RANGE) {float f;memcpy(&f,&v,4);if(!isfinite(f)) return 0;}
@@ -512,6 +516,7 @@ static void pstk_replay_walk(unsigned char *header,unsigned kind,int id,uint32_t
         pnat_node *next=pnat_next(n);
         if(pfoot_replay_skips(kind,id,n->handler)) {}
         else if(pfoot_replay_clock(kind,n->handler)) pfoot_replay_state(n->handler,id,(unsigned char)value);
+        else if(pmag_key_walk(n->handler,kind,id,value)) {}   /* another player's magnet key: X4's case without the notice */
         else pstk_call(n->handler,kind,id,value);
         n=next;
     }
@@ -956,7 +961,9 @@ static int pstk_slot_replay(unsigned k,double now) {
         pstk_event *x=&f->r.events[i];
         if(x->kind==PSTK_SPACE) pstk_space_replay_slot(k,(unsigned char)x->value,now);
         else if(x->kind==PSTK_ACTION && pvehk_home_key(k,x->id)) {}   /* this module's: GET_UP in its suit (void), a walking slot's dock key */
-        else if(pfslot_armed && x->kind==PSTK_ACTION && x->id==PFOOT_GET_UP) {if(!pfslot_get_up(k,now)) return 0;}   /* never 71bac0 for P_k */
+        else if(x->kind==PSTK_ACTION && x->id==PFOOT_GET_UP && (pfslot_armed || x->value)) {   /* never 71bac0 for P_k */
+            if(!pfslot_get_up(k,now,x->value)) return 0;   /* the key, or (PFOOT_SEAT_CLICK) its click on its own seat */
+        }
         else {pstk_replay_walk(map+0x40*x->kind,x->kind,x->id,x->value);pstk_hold(k,x);}
     }
     InterlockedExchangeAdd64(&pstk_replayed,(LONG64)f->r.count);

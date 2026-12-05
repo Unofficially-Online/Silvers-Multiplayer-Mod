@@ -77,6 +77,16 @@ a save that lacks it. The joiner checks this after the session download and befo
 Nothing is checked when the save has no `<patches>` header or the backend cannot name its installation (the joiner's
 log says `netplay: DLC check skipped: ...`; otherwise `netplay: DLC check: the host's game ..., this PC ...`).
 
+The host's own X4 and every client x4ls starts from a save (`x4ls play`, `x4ls join`, a lobby X4 that takes a session)
+run the DLCs that save was made with (`game.leave_out_for`): an installed DLC the save does not use is left out of the
+view (`<save> was made without ...: this session's X4 leave them out`), and a lobby X4 that runs it starts again for
+that session, as X4 fixes its DLCs at its start. A save that uses a DLC this PC does not run (not installed, or left out
+by `X4LS_DLC_OFF`) is refused by `x4ls play` and `x4ls join`; a lobby X4 notes it in its log (a joiner's DLC check
+above refuses it). 4 Dec 2026: a continue of a game saved with
+`X4LS_DLC_OFF=ego_dlc_mini_01,ego_dlc_mini_02`, loaded where both are installed, made their sectors at the load; a
+Paranid station being built there had 47, 39 or 27 of its modules' turrets and shields at the first step, so the
+three clients were apart from tick 1 (only the `world` digest part).
+
 Ventures (`ego_dlc_ventures`, X4's online seasons) is in no client's game: views leave it out, each profile's
 content.xml turns it off and neither DLC set counts it (`game.NOT_IN_VIEWS`). X4 names it in a save's `<history>`
 only, never in `<patches>`, so no check could see that a host ran it, and only some PCs have it. 1 Dec 2026: two
@@ -671,7 +681,15 @@ Backends:
   master for a code) is said on that page and X4 stays. Then the helper says `restart` (with `quit_after`, the seconds
   the page shows why), the page quits X4, and the helper runs `x4ls lobby --kit KIT --request <text> --show
   --close-when-over --state-mirror repo/.local/helper-state.lua`, whose job finds everything in place (no capture, no
-  download, no build) and starts X4 with the session. A join is resolved in the helper (JOIN reads the clipboard
+  download, no build) and starts X4 with the session. With `--show` the page opens by itself once (every lobby
+  start, also a story session's restart for its load order): at the first poll that finds X4's options menu, and on
+  `session` too, before the session's config replaces the page's, so an X4 whose first state read is already
+  `session` shows the join's state until the load instead of X4's main menu (3 Dec). The session's config is written
+  only once the lane's X4 log has the page's first row (`LOBBY READY`, or `LOBBY SESSION_FILES` when that UI state
+  already had the session's), at most until 5 s before the load second (`netlobby.wait_for_page`): live 3 Dec a
+  joiner's X4, started again with the session's overlay, logged `Entering startmenu`, the start came a second later,
+  and X4's first UI state read the session's config: no page, X4's main menu until the load. A join is resolved in
+  the helper (JOIN reads the clipboard
   there, JOINLAN becomes the row's code or its addresses as `JOINCODE|ip:port,ip:port`), since the lobby process has
   neither. While that game runs the helper answers `state` with the mirrored state and ignores requests. Every answer
   has the next stamp of the helper's own count when the state changed (it was the larger of the helper's and the
@@ -1303,7 +1321,8 @@ writes one line for it (and one for a desync) pointing at Escape, Multiplayer se
 relay runs (direct, LAN) reads its `desync-status.json` for the desync line.
 
 **Automatic reports.** After every game (`netlobby.run_once`, once `finish` has written the folder: `Flow.game_over`,
-kind `crash`, `desync`, `stop`, `error` or `ended` from the result) and after a failed host or join (at most one in 10
+kind `crash`, `desync`, `stop`, `error` or `ended` from the result; `crash` needs a crash note that tells of one: an X4
+exit other than 0, or a line other than `CRASH_FIRST_CHANCE*`, which X4 or a guarded gate read may have handled, and the step watch's `STEP_HANG*`) and after a failed host or join (at most one in 10
 minutes), the same bundle without the chat is made into `.local/reports/queue/` at the lowest thread priority. A
 sender sends the queue when nobody plays on this PC (this flow's session, or the Steam helper's mirrored lobby), every
 5 minutes and at once after a game (the desync report's parts alone go while the game runs, throttled: below); a report
@@ -1416,6 +1435,87 @@ whole X4 logs are unpacked into `whole/<name>` (`whole/runs/<game>/client<k>/eng
 log that goes on from a desync part's is joined with it (that report is fetched too), so `whole/` holds the log from its
 first byte; the summary names each log, its size, lines and mode, and a log whose parts did not all arrive. `list` shows
 `+ whole log N MiB` beside a report that has one.
+
+## Hitches (3 Dec)
+
+In lockstep every player waits for the slowest report of each step, so any pause anywhere freezes everyone. The
+3-player games of 3 Dec (0.25.2, relay mode) froze for 0.4 to 4.2 s every minute, at the same second of the minute
+(21:21:35 = 4.2 s). Every slot's report of the next step was read by the relay within 1 ms of the others after each gap.
+That was the relay itself: with an input journal (`--input-journal`, every launcher session) it rewrote its whole report
+(`native-barrier.json`: every tick's states, release times, arrivals and permits, indented by the pure-Python JSON
+encoder) every 60 s inside its receive loop. The report grew with the game (54 MB at tick 44,000) and so did the freeze.
+
+**The relay's report since 0.25.3** (`tools/dev/native_gate_relay.py`): while a journaled game runs, a light checkpoint
+every 10 s (`REPORT_LIGHT_S`) with the verdict, the mismatch fields (the first 1000 mismatch ticks and their count),
+`common_tick_count`, the states of the 3 ticks around the first desync and of the last 3 released ticks, the adaptive
+plan without its per-tick permits, and `checkpoint: {light: true, released, left_out}`. Its size does not grow with the
+game. The input journal holds every released tick. The full report (as before, unindented above 20,000 ticks) is written
+once at the end: at done or failure, and also when the relay is stopped by SIGTERM (the master's `RelayGame.stop`
+sends SIGTERM and waits up to 30 s before it kills). A report write of 100 ms or more prints `NATIVE_GATE RELAY BUSY
+what=report light=0|1 ms=N released=T`. Readers of the report that count ticks use `common_tick_count` (session.py);
+`tools/dev/relay_hitches.py` refuses a light checkpoint and asks for the journal.
+
+**Who held the steps: relay.log rows** (`PaceWatch`):
+- `NATIVE_GATE HITCH tick=T gap_ms=G kind=K held_by=S late=1:+ms,2:+ms,...` for a release 500 ms or more after the one
+  before. `late` is each slot's report time after that earlier release; `held_by` lists the slots late by most of the
+  gap, latest first. Kinds:
+  - `relay`: the relay was busy (a timed write), or the late reports were read within 5 ms of each other after the gap.
+  - `every`: every slot was late: every PC paused at the same tick (a save).
+  - `slot`: those PCs were late, the others on time.
+  - `drop`: released without slots that stopped answering (`--stall-drop-ms`).
+  - `hold`: no slot was late (the start hold).
+- `NATIVE_GATE PACE ticks=N from=T steps_per_s=R p50_ms= p90_ms= p99_ms= max_ms= slips=A/B held=1:MS/N,...` once a
+  minute. Slips are intervals over 50 and 100 ms. For each slot, held is the time the releases waited for its report
+  after every other one (MS) over N releases. A slow PC shows as one slot's held time growing.
+
+**After a game:** `py -3.12 tools/dev/relay_hitches.py <G-folder|relay folder|native-inputs.jsonl[.gz]> --log
+1=<slot 1 engine-output.log> ... [--anchor TICK=HH:MM:SS]` prints the same rows for any game, including one whose relay
+had none. For each hitch it adds what the slots' X4 logs say: a save of that tick (`PERIODIC_SAVE`, `MILESTONE_SAVE`,
+`PLAYER_SAVE` with its ms) and the held slot's step busy time (`RENDER_MIDSTEP busy_us`). It also adds the relay's STALL
+and RELAY BUSY rows. For an old relay (no RELAY BUSY rows), a one-slot hitch in step with its 60 s writes is marked as
+that write.
+
+**Where a client froze (4 Dec):** the relay's `STALL` and `DROP` notices end with `at=`, the relay's wall clock in UTC
+(`2026-12-04T11:32:05.123Z`), also in `native-barrier.json` (`stalls`, `drops`). On the client the step watch
+(`native_gate_step_watch`, on by default: 2000 ms; `lockstep_step_watch.h`) writes `STEP_HANG` lines into
+`x4lan-crash.txt` and the X4 log when X4 holds the main thread 2 s or longer while the gate runs (a step, a drawn frame
+or X4's main loop, never the gate's own relay wait): the tick, `at=` in the same form, where (`frame`: X4's frame;
+`loop`: X4's main loop between frames; `gate`: the gate's own code, such as a periodic save), X4's teardown flag and
+held passes, memory (`ws_mb`, `commit_mb`, `faults=+`, the machine's `avail_mb`), I/O and CPU since just before the
+stretch (a thread that waits adds no CPU), and the main and UI threads' stacks (9.00 RVAs, module+offset; `>fault`
+ends a stack whose walk met a stale frame). Lines at 1, 2, 4, 8, 16 and 32 times the threshold, then `STEP_HANG_END`
+with the length; at most 64 hangs per X4 are written. They are written by a thread of the gate's own (the Lua UI runs
+on the hung threads) and are no crash for the automatic reports. Expected ones, live 4 Dec: every periodic save is a
+`where=gate` hang of 3 to 5 s (`psave_boundary` in the main stack); a player's Exit to main menu is `teardown=1`,
+4 to 5 s; the first step after a load can be a `where=loop` of about 2 s.
+
+**What else froze the 3 Dec games (not fixed by this):**
+- Saves: X4's own save (360 MB of XML, 32 MB gzipped) took 2.9 to 3.5 s on every PC at the same tick. Affected: the
+  periodic save every 18,000 ticks, the milestone saves and a player's own save. Lead: X4's uncompressed-save option
+  with the gzip done after it, off the step.
+- One slow PC: with every PC's step cost near the 33 ms of a 30 Hz tick, the slowest PC sets the pace. Late in game 2
+  the step cost on one PC was 46 to 64 ms, so the game ran at 17 to 20 steps/s and every client's frames followed.
+
+**Live (3 Dec evening, 9c058cf6):**
+- A local 2-client relay-mode game at 150 ms (players apart from tick 8000) ran 10,738 ticks. Through the whole game
+  there was no `RELAY BUSY` row and no `kind=relay` hitch. `native-barrier.json` stayed a 4.1 KB light checkpoint while
+  the journal grew to 6.4 MB. The game stayed in sync (10,677 common ticks), and the PACE and HITCH rows came as above.
+  The test PC ran short of memory: its watchdog stopped both X4, so no save tick was reached, and x4ls on Windows kills
+  its relay without SIGTERM.
+- A private drop-in game through the production master's relay ran 11,360 ticks: a host plus one hot join at
+  T=6003. While it ran, the master's relay folder held a light checkpoint of 2 to 3 KB. When the game ended, the
+  master's SIGTERM made the relay write its full report (`RELAY BUSY what=report light=0 ms=167`). The master kept
+  that full report in the game's G- folder.
+
+**The save stall, measured offline (not in X4):** take the 306 MB XML of a real save and deflate it on one thread at
+zlib level 6: 2.9 s (25 MB). At level 1 it takes 1.1 s (37 MB). Writing the raw file with fsync takes 0.24 s, and
+SHA-256 of the raw file 0.13 s. So nearly all of the 3 s in-step save is the compression.
+
+X4's `compresssaves` setting cannot just be turned off for a session: the hot-join capture uses the same X4 save, and a
+joiner would then fetch about 360 MB instead of about 32 MB. The way forward is a gate-side switch of the compression
+byte around the periodic, milestone and player saves only. The launcher would then gzip the collected `.xml` at low
+priority, off the step. The sidecar must keep the gate's hash of the `.xml` beside the hash of the `.gz` it ends up
+holding.
 
 ## Live runs
 

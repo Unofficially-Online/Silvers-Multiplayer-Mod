@@ -23,21 +23,41 @@
  * upvalue named 'private' holding the target element list is the onUpdate: that table goes into the environment as
  * X4LAN_BOX_PRIVATE, the chunk runs there once, and X4LAN_BOXES is kept in the Lua registry. Every later getElapsedTime call
  * of that Lua state notes the step it was seen in.
- * A frame calls it only on the UI thread, while UI reloads are held (lockstep_ui_reload_hold.h: the Lua state cannot end in
- * the session) and while the state was seen in this or the last step. A chunk or a call that fails turns the module off for
- * the session (why=chunk / why=call; X4's own placement once a step stays). Status HUD_BOXES; its links=up/down/back count the
- * objects that got a target element, lost theirs, and got it back within 60 calls (a measurement of icons that pop). */
+ * A frame calls it only on the UI thread, while UI reloads are held (lockstep_ui_reload_hold.h) and while the state was seen
+ * in this or the last step. A chunk or a call that fails turns the module off for the session (why=chunk / why=call; X4's own
+ * placement once a step stays). Status HUD_BOXES; its links=up/down/back count the objects that got a target element, lost
+ * theirs, and got it back within 60 calls (a measurement of icons that pop).
+ *
+ * The state's end. Held reloads are not the only end of that Lua state: X4 makes every Anark Lua state with luaL_newstate
+ * and ends it with lua_close (its one call, 13a003f, beside getElapsedTime's module), and leaving the game (the Escape
+ * menu's Exit to main menu or Quit: QuitModule / QuitGame, then the menu's cleanup asks Unpause) ends the target system's
+ * presentation and its state while frames still run. Live, 3 Dec (0.25.2, a player 2 leaving the game): 'Unpause
+ * blocked', then the next frame's hbox_frame called lua_gettop on the closed state's unmapped memory and X4 ended with
+ * 0xC0000005 (CRASH_FIRST_CHANCE_OUTSIDE lua51_64.dll+4c3b0 < hbox_frame < pres_render_call, outside any presentation
+ * scope: no handler). So the injection also leaves a sentinel in the state's registry (HBOX_SENTINEL): a userdata whose
+ * metatable's __gc forgets the state (hbox_L, the reference) when the generation it carries is the current one; lua_close
+ * runs every such finalizer before it frees anything, on the thread that closes it (X4's UI thread, the frames' own). A
+ * later injection (a new arm in the same state) replaces it, and the old one's __gc, whenever it runs, is not the current
+ * generation. The gate is pinned in the process (start_gate), so the finalizer's code outlives every state. Status closed=:
+ * how many states ended under the module. Before every call the frame also reads the state's head (read_local): a state
+ * gone without its finalizer (never seen) turns the module off (why=gone) instead of a call into freed memory. */
 #define HBOX_MARKER "X4LAN_HBOX"
+#define HBOX_SENTINEL "X4LAN_HBOX_STATE"
 #define HBOX_CHUNK_MAX 8192u
 #define HBOX_REGISTRY (-10000)            /* LUA_REGISTRYINDEX (Lua 5.1) */
 #define HBOX_NOREF (-2)
 #define HBOX_TFUNCTION 6
+#define HBOX_STATE_HEAD 0x30u             /* LuaJIT's lua_State up to its top (GC64: base +0x20, top +0x28): what gettop reads */
 static struct {
     const char *(*getupvalue)(lua_State *,int,int);void (*setfield)(lua_State *,int,const char *);int (*ref)(lua_State *,int);
     double (*tonumber)(lua_State *,int);
+    void *(*newuserdata)(lua_State *,size_t);void (*createtable)(lua_State *,int,int);void (*pushcclosure)(lua_State *,int (*)(lua_State *),int);
+    int (*setmetatable)(lua_State *,int);void *(*touserdata)(lua_State *,int);int (*cpcall)(lua_State *,int (*)(lua_State *),void *);
 } hbox_lua;
 static int hbox_armed,hbox_off,hbox_ref=HBOX_NOREF;
 static lua_State *hbox_L;
+static uint64_t hbox_generation;   /* the sentinel of the current state carries this */
+static uint64_t hbox_closed,hbox_gone;
 static uint64_t hbox_seen_tick,hbox_injected,hbox_notes,hbox_frames,hbox_calls,hbox_thread,hbox_stale,hbox_unheld,hbox_moved,hbox_moves_big;
 static double hbox_sum,hbox_max,hbox_last_max,hbox_jitter_sq,hbox_jitter_max;static uint64_t hbox_jitter_n;
 static uint64_t hbox_links_up,hbox_links_down,hbox_links_back;   /* the HUD's target elements by object: got, lost, back soon */
@@ -50,8 +70,29 @@ static int hbox_lua_api(void) {
     __typeof__(hbox_lua) api;
 #define HBOX_RESOLVE(field,name) api.field=(void*)GetProcAddress(runtime,name);if(!api.field) return 0
     HBOX_RESOLVE(getupvalue,"lua_getupvalue");HBOX_RESOLVE(setfield,"lua_setfield");HBOX_RESOLVE(ref,"luaL_ref");HBOX_RESOLVE(tonumber,"lua_tonumber");
+    HBOX_RESOLVE(newuserdata,"lua_newuserdata");HBOX_RESOLVE(createtable,"lua_createtable");HBOX_RESOLVE(pushcclosure,"lua_pushcclosure");
+    HBOX_RESOLVE(setmetatable,"lua_setmetatable");HBOX_RESOLVE(touserdata,"lua_touserdata");HBOX_RESOLVE(cpcall,"lua_cpcall");
 #undef HBOX_RESOLVE
     hbox_lua=api;return 1;
+}
+/* The sentinel's __gc: the state it lives in is ending (lua_close) or it was replaced. Only the current one forgets. */
+static int hbox_sentinel_gc(lua_State *L) {
+    const uint64_t *mark=(const uint64_t*)hbox_lua.touserdata(L,1);
+    if(mark && *mark==hbox_generation && hbox_L) {hbox_L=NULL;hbox_ref=HBOX_NOREF;++hbox_closed;}
+    return 0;
+}
+/* Under lua_cpcall (an allocation that fails is an error there, not a jump out of the hook): the userdata with its
+ * generation, its metatable with __gc, kept in the registry under HBOX_SENTINEL (a former one there becomes garbage). */
+static int hbox_sentinel_make(lua_State *L) {
+    const uint64_t *generation=(const uint64_t*)hbox_lua.touserdata(L,1);
+    uint64_t *mark=(uint64_t*)hbox_lua.newuserdata(L,sizeof(uint64_t));   /* 2 */
+    *mark=generation?*generation:0;
+    hbox_lua.createtable(L,0,1);                                           /* 3: its metatable */
+    hbox_lua.pushcclosure(L,hbox_sentinel_gc,0);
+    hbox_lua.setfield(L,3,"__gc");
+    hbox_lua.setmetatable(L,2);
+    hbox_lua.setfield(L,HBOX_REGISTRY,HBOX_SENTINEL);                    /* pops the userdata */
+    return 0;
 }
 static void hbox_fail(const char *why,lua_State *L) {
     size_t n=0;const char *text=pcol_lua.tolstring?pcol_lua.tolstring(L,-1,&n):NULL;
@@ -99,9 +140,14 @@ static void hbox_note(lua_State *L) {
     hbox_ref=hbox_lua.ref(L,HBOX_REGISTRY);           /* pops the function */
     pcol_lua.settop(L,top);
     if(hbox_ref<0) {hbox_ref=HBOX_NOREF;hbox_off=1;hbox_why="ref";return;}
+    /* the state's end forgets it (above); without the sentinel the state is never kept */
+    uint64_t generation=hbox_generation+1;
+    if(hbox_lua.cpcall(L,hbox_sentinel_make,&generation)) {hbox_fail("sentinel",L);hbox_ref=HBOX_NOREF;pcol_lua.settop(L,top);return;}
+    pcol_lua.settop(L,top);
+    hbox_generation=generation;
     hbox_L=L;hbox_seen_tick=stats.issued;++hbox_injected;hbox_why="-";
 }
-static int hbox_ui_held(void) {return uirh_patched;}   /* lockstep_ui_reload_hold.h: the Lua state cannot end now */
+static int hbox_ui_held(void) {return uirh_patched;}   /* lockstep_ui_reload_hold.h: no reload of the UI now */
 /* One slot 10 call (pres_render_call, before X4's own): every box to this frame's projection. */
 static void hbox_frame(void) {
     if(!hbox_armed || hbox_off || hbox_ref==HBOX_NOREF || !hbox_L) return;
@@ -109,7 +155,9 @@ static void hbox_frame(void) {
     if(GetCurrentThreadId()!=ui_thread) {++hbox_thread;return;}
     if(!hbox_ui_held()) {++hbox_unheld;return;}
     if(stats.issued>hbox_seen_tick+1) {++hbox_stale;return;}
-    lua_State *L=hbox_L;const int top=pcol_lua.gettop(L);
+    lua_State *L=hbox_L;unsigned char head[HBOX_STATE_HEAD];
+    if(!read_local(L,head,sizeof(head))) {++hbox_gone;hbox_L=NULL;hbox_ref=HBOX_NOREF;hbox_off=1;hbox_why="gone";return;}
+    const int top=pcol_lua.gettop(L);
     pcol_lua.rawgeti(L,HBOX_REGISTRY,hbox_ref);
     if(pcol_lua.pcall(L,0,9,0)) {hbox_fail("call",L);pcol_lua.settop(L,top);return;}
     const double n=hbox_lua.tonumber(L,-9),sum=hbox_lua.tonumber(L,-8),max=hbox_lua.tonumber(L,-7);
@@ -137,9 +185,9 @@ static int hbox_arm(const char *chunk,size_t size,const char **why) {
 }
 static void hbox_restore(void) {hbox_armed=0;hbox_ref=HBOX_NOREF;hbox_L=NULL;}
 static int hbox_status(char *out,size_t cap) {
-    return snprintf(out,cap,"armed=%d off=%d why=%s error=%s injected=%llu notes=%llu seen=%llu frames=%llu calls=%llu thread=%llu stale=%llu "
+    return snprintf(out,cap,"armed=%d off=%d why=%s error=%s injected=%llu closed=%llu gone=%llu notes=%llu seen=%llu frames=%llu calls=%llu thread=%llu stale=%llu "
         "unheld=%llu moved=%llu move_mean=%.3g move_max=%.3g move_last_max=%.3g big=%llu jitter=%llu/%.3g/%.3g links=%llu/%llu/%llu",hbox_armed,hbox_off,hbox_why,hbox_error[0]?hbox_error:"-",
-        (unsigned long long)hbox_injected,(unsigned long long)hbox_notes,(unsigned long long)hbox_seen_tick,(unsigned long long)hbox_frames,
+        (unsigned long long)hbox_injected,(unsigned long long)hbox_closed,(unsigned long long)hbox_gone,(unsigned long long)hbox_notes,(unsigned long long)hbox_seen_tick,(unsigned long long)hbox_frames,
         (unsigned long long)hbox_calls,(unsigned long long)hbox_thread,(unsigned long long)hbox_stale,(unsigned long long)hbox_unheld,
         (unsigned long long)hbox_moved,hbox_moved?hbox_sum/(double)hbox_moved:0.0,hbox_max,hbox_last_max,(unsigned long long)hbox_moves_big,
         (unsigned long long)hbox_jitter_n,hbox_jitter_n?sqrt(hbox_jitter_sq/(double)hbox_jitter_n):0.0,hbox_jitter_max,

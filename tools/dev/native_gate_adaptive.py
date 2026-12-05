@@ -17,7 +17,7 @@ import hmac
 import math
 import struct
 
-from native_gate_relay import Barrier, blob_valid, canonical, LOOKAHEAD_MAX, STATE_MAX, step_mismatch
+from native_gate_relay import Barrier, blob_valid, canonical, LOOKAHEAD_MAX, settled_count, STATE_MAX, step_mismatch
 
 VERSION = 5
 PILOT_DELAY_MAX = 30     # PILOT_DELAY_MAX in src/native/engine/lockstep_pilot_inputs.h
@@ -547,13 +547,14 @@ class AdaptiveBarrier(Barrier):
         for s in missing:
             if waited >= self.stall_report and (s, tick) not in self.stall_seen:
                 self.stall_seen.add((s, tick))
-                self.stalls.append({'slot': s, 'tick': tick, 'reported_ms': round(1000*waited, 1)})
-                self.notices.append(f'NATIVE_GATE STALL slot={s} tick={tick} waited_ms={1000*waited:.0f}')
+                at = self.wall_at()   # UTC (native_gate_relay.Barrier.wall)
+                self.stalls.append({'slot': s, 'tick': tick, 'reported_ms': round(1000*waited, 1), 'at': at})
+                self.notices.append(f'NATIVE_GATE STALL slot={s} tick={tick} waited_ms={1000*waited:.0f} at={at}')
         if self.stall_drop and waited >= self.stall_drop and tick > 0 and self.schedule.entries:
             for s in missing:
                 self.dropped[s] = tick
                 self.notices.append(f'NATIVE_GATE DROP slot={s} tick={tick} waited_ms={1000*waited:.0f} '
-                                    f'remaining={",".join(map(str, self.active())) or "none"}')
+                                    f'remaining={",".join(map(str, self.active())) or "none"} at={self.wall_at()}')
             if not self.active():
                 self.failed = f'adaptive_all_dropped_tick_{tick}'
                 return []
@@ -595,7 +596,10 @@ class AdaptiveBarrier(Barrier):
         return out
 
     # ---- reports ----------------------------------------------------------------------------------
-    def adaptive_summary(self):
+    def adaptive_summary(self, light=False):
+        # light: counted once per settled tick (relay.settled_count), not over the whole game at each checkpoint
+        gaps = (settled_count(self, '_gap_counted', self.meta, lambda m: m[0] is None, self.released) if light else
+                sum(1 for source, _, _ in self.meta.values() if source is None))
         return {'protocol': VERSION, 'kmin': self.kmin, 'kmax': self.kmax, 'target_hz': self.target_hz, 'margin_ms': self.margin_ms,
                 'headroom': self.headroom, 'slack': self.slack, 'pilot_max': self.pilot_max, 'changes': self.changes,
             'decrease': self.decrease,
@@ -603,7 +607,7 @@ class AdaptiveBarrier(Barrier):
                 'announced': self.announced, 'rtt_ms': {s: self.rtt.summary(s) for s in self.slots},
                 'acknowledged': dict(self.epochs), 'stalls': self.stalls, 'dropped': dict(self.dropped),
                 'pongs': self.pongs, 'late_pongs': self.late_pongs,
-                'gap_permits': sum(1 for source, _, _ in self.meta.values() if source is None),
+                'gap_permits': gaps,
                 'forward': self.forward_window() if self.forward else None, 'forwarded': self.forwarded}
 
     def sync_extra(self):
@@ -620,10 +624,11 @@ class AdaptiveBarrier(Barrier):
                        'rtt_p90_ms': {s: self.rtt.summary(s).get('p90') for s in self.slots}})
         return status
 
-    def summary(self):
-        summary = super().summary()
-        summary['adaptive'] = self.adaptive_summary()
-        summary['permits'] = {t: {'source': m[0], 'epoch': m[1], 'mask': m[2]} for t, m in self.meta.items()}
+    def summary(self, light=False):
+        summary = super().summary(light)
+        summary['adaptive'] = self.adaptive_summary(light)
+        if not light:   # one row per permit: the journal's lines hold the same (epoch, source) per tick
+            summary['permits'] = {t: {'source': m[0], 'epoch': m[1], 'mask': m[2]} for t, m in self.meta.items()}
         return summary
 
 
@@ -702,8 +707,8 @@ class JournalReplayBarrier(AdaptiveBarrier):
             equal = ','.join(f'{s}:{self.replay_first.get(s, "-")}' for s in self.slots)
             self.notices.append(f'NATIVE_GATE REPLAY_STATUS tick={tick} first_differs={equal} missing={self.replay_missing}')
 
-    def summary(self):
-        out = super().summary()
+    def summary(self, light=False):
+        out = super().summary(light)
         out['replay'] = {'plan': list(self.replay_plan), 'first_differs': {str(s): t for s, t in self.replay_first.items()},
                          'checked': self.replay_checked, 'missing': self.replay_missing}
         return out

@@ -312,9 +312,191 @@ static void mt_ready_set(mt_pass *p,unsigned char value) {
     EnterCriticalSection(lock);task[p->ready]=value;LeaveCriticalSection(lock);
 }
 static void mt_hold(mt_pass *p) {if(p->mode==MT_SYNC && mt_task(p)) {mt_ready_set(p,0);p->held=1;}}
+/* region_pass_start (below): the region byte is held although the stride would have left it set for this frame. */
+static int mt_region_own_only;
+/* A held byte back as the pass's own park gives it (traffic Run 0x8c07a7, region Run 0xef317f): under the lock the
+ * ready byte, and for a waiter (the word at ready+8) the done event at ready+0x10. X4's world teardown 0x9ec1d0 (Exit
+ * to main menu, a load) waits for each task that way: ready 0 means a pass runs, so it resets the done event, sets the
+ * waiter word and waits without a limit for the park. A held task has ready 0, its thread parked and no kick to come. */
+#define MT_WAITER 8u
+#define MT_DONE 0x10u
+static uint64_t mt_teardown_gives;
 static int mt_unhold(mt_pass *p) {
     if(!p->held) return 0;
-    mt_ready_set(p,1);p->held=0;return 1;
+    p->held=0;if(p==&mt_region) mt_region_own_only=0;
+    unsigned char *task=mt_task(p);
+    if(!task) return 1;
+    CRITICAL_SECTION *lock=(CRITICAL_SECTION*)(task+p->lock);
+    EnterCriticalSection(lock);
+    task[p->ready]=1;
+    LONG waiter;memcpy(&waiter,task+p->ready+MT_WAITER,sizeof(waiter));
+    if(waiter) {HANDLE done;memcpy(&done,task+p->ready+MT_DONE,sizeof(done));if(done) SetEvent(done);}
+    LeaveCriticalSection(lock);
+    return 1;
+}
+/* The world's teardown inside a held frame (3 Dec: a client's Exit to main menu at stride 2 hung X4 for good: the
+ * region manager at ready 0, waiter 1, its thread parked, appStateFlags 0x28). The teardown runs in a MoveWorker slot,
+ * and the gate tick that gives a held byte back waits for that frame to end. So the main thread's frame wait
+ * (lockstep_render_midstep.h rmid_wait, every 16 ms while a frame runs) gives the held bytes back once the teardown's
+ * flag is up (appStateFlags & 8, set first by 0x9ec1d0; lockstep_nav_mesh.h NMESH_APP_FLAGS). */
+#define MT_APP_FLAGS 0x6adf9fcu
+#define MT_TEARDOWN 8u
+static void mt_teardown_watch(void) {
+    if(!mt_traffic.held && !mt_region.held) return;
+    uint32_t flags=0;
+    if(!read_local(X4P(MT_APP_FLAGS),&flags,sizeof(flags)) || !(flags&MT_TEARDOWN)) return;
+    if(mt_unhold(&mt_traffic)+mt_unhold(&mt_region)) ++mt_teardown_gives;
+}
+/* lockstep_tempzone_order.h's record (native_gate_tempzone_record): is a region cell request now part of the synced
+ * pass, the MoveWorker parked in its frame-start wait until the gate tick has joined the pass (nothing writes the
+ * simulation meanwhile)? 1 yes; 0 no (the region pass not synced, or another thread than the region's); 2 the region
+ * thread's synced pass, but the MoveWorker was not parked within MT_RECORD_WAIT_US, or a world teardown is under way.
+ * The MoveWorker kicks the region pass at its frame's end and parks right after; the pass's first cells could come
+ * before it was counted parked (the user's test of 4 Dec: 3-4 % of the requests, not the same ones on the two clients),
+ * so the region thread waits for the park here: every request of a synced pass is a synced request on every client.
+ * No cycle: the MoveWorker does not wait for the region pass on its way to the park (the gate tick joins the pass
+ * after the park); a world teardown does (0x9ec1d0 in a MoveWorker slot), hence its flag. */
+#define MT_RECORD_WAIT_US 20000u
+static _Thread_local int mt_region_self=-1;        /* this thread is the RegionManager (by its X4 name); -1 not asked */
+static volatile LONG64 mt_record_waits,mt_record_wait_max_us;
+static int mt_on_region_thread(void) {
+    if(mt_region_self<0) {
+        typedef LONG (WINAPI *name_fn)(HANDLE,PWSTR *);
+        name_fn describe=(name_fn)(void *)GetProcAddress(GetModuleHandleW(L"kernel32.dll"),"GetThreadDescription");
+        PWSTR name=NULL;
+        mt_region_self=describe && describe(GetCurrentThread(),&name)>=0 && name && !wcscmp(name,mt_region.thread);
+        if(name) LocalFree(name);
+    }
+    return mt_region_self;
+}
+static int mt_region_synced_now(void) {
+    if(!InterlockedCompareExchange(&mt_active,0,0) || mt_region.mode!=MT_SYNC) return 0;
+    if(mt_worker_parked()) return 1;
+    if(!mt_on_region_thread()) return 0;
+    LARGE_INTEGER frequency,t0,t;
+    QueryPerformanceFrequency(&frequency);QueryPerformanceCounter(&t0);
+    for(;;) {
+        uint32_t flags=0;
+        if(read_local(X4P(MT_APP_FLAGS),&flags,sizeof(flags)) && (flags&MT_TEARDOWN)) return 2;
+        QueryPerformanceCounter(&t);
+        const LONG64 us=frequency.QuadPart?(LONG64)((t.QuadPart-t0.QuadPart)*1000000/frequency.QuadPart):(LONG64)MT_RECORD_WAIT_US;
+        if(mt_worker_parked()) {
+            InterlockedIncrement64(&mt_record_waits);
+            if(us>InterlockedCompareExchange64(&mt_record_wait_max_us,0,0)) InterlockedExchange64(&mt_record_wait_max_us,us);
+            return 1;
+        }
+        if(us>=(LONG64)MT_RECORD_WAIT_US) return 2;
+        SwitchToThread();
+    }
+}
+static void mt_record_wait_stats(LONG64 *waits,LONG64 *max_us) {
+    *waits=InterlockedCompareExchange64(&mt_record_waits,0,0);*max_us=InterlockedCompareExchange64(&mt_record_wait_max_us,0,0);
+}
+/* The region pass started by the join (native_gate_region_pass_start, 4 Dec; gate.region_pass_start()).
+ * Two live games of 4 Dec (two clients on one PC, one with and one without the region reader) showed clients running
+ * different numbers of region passes: with the stride at 2 every client runs 30 in 60 ticks, and windows had 31 or 32 on
+ * one client against 30 on the other (the field stores' pass count, REGION_CAMERA field_stores=...,passes:). Bot runs never
+ * showed it. A pass that one client alone runs sees the world at another moment than everybody's pass of that tick, and
+ * what it generates (cells, their temp zones) is then found on one client and made on the other: the zone-made-twice
+ * class (lockstep_tempzone_order.h other_same, 18 and 27 Nov) at its source.
+ * X4 starts a pass in one way: the ready byte from 1 to 0 under the task's lock and the wake event for the parked
+ * thread (the MoveWorker's frame tail 0xef47d4; the resume 0x8d3e30 of the world's load and teardown does the same).
+ * Any frame's tail does it while the byte is 1, and between the join and the stride frame's tail the byte was 1: a tail
+ * that ran in between (an extra frame of any kind) started a pass there, then the stride frame's tail a second one.
+ * With this option the byte is 0 from one join to the next, in every frame (the stride's own hold, kept on), so no tail
+ * and no resume starts a pass; the join itself starts the pass of its tick, with X4's conditions (the task has work
+ * +0xf8 or +0xfc, it is not suspended +0x144), the MoveWorker parked, before the traffic pass is waited for (the two
+ * overlap as before), and waits for it as before. It runs where the frame tail's pass ran: after frame T, before
+ * FrameTick T+1, with the same seed, game time and view bank; it only starts a moment later (the main thread's work
+ * before the join no longer runs beside it). The ticks are the stride's, the same on every client.
+ * A pass that began while the byte was held (the byte 1 again or the thread not parked at the next join) is counted and
+ * loud (REGION_PASS started_outside=, outside_tick=): it must not happen. A byte given back by the teardown watch or the
+ * render-only frames' release is no longer held, and the join takes what it finds, as at the first join.
+ * Code that asked the byte whether a pass can run (the region camera's installs, rc_passes_idle) asks mt_pass_idle: the
+ * byte set, or held here in a frame where the stride had left it set; so those installs keep their ticks. */
+#define MT_REGION_WORK 0xf8u          /* the stores' pass has work (0xef2e83: set once, some frames after the world's start) */
+#define MT_REGION_REMOVALS 0xfcu      /* regions to take out (0xef2e90 clears it) */
+#define MT_REGION_SUSPENDED 0x144u    /* 0xef32b0 counts up, 0x8d3e30 down: the world's load and teardown */
+#define MT_REGION_PARKED 0x158u       /* the thread waits for its wake event */
+#define MT_REGION_WAKE 0x160u
+static int mt_region_own;
+static uint64_t mt_region_starts,mt_region_outside,mt_region_outside_tick;
+static void (*mt_region_start_test)(unsigned char *task);   /* tests only: after the wake, in place of the region thread */
+static void mt_region_start(uint64_t tick) {
+    mt_pass *const p=&mt_region;unsigned char *const task=mt_task(p);
+    if(!task || !p->held) return;                   /* not held: the first join, or the byte was given back */
+    int32_t work=0,removals=0,suspended=0,parked=0;HANDLE wake=NULL;int started=0;
+    CRITICAL_SECTION *lock=(CRITICAL_SECTION*)(task+p->lock);
+    EnterCriticalSection(lock);
+    memcpy(&parked,task+MT_REGION_PARKED,sizeof(parked));
+    if(task[p->ready] || !parked) {
+        /* Held means the byte 0 and the thread parked: a pass began without the join. Joined as it stands. */
+        p->held=0;mt_region_own_only=0;++mt_region_outside;mt_region_outside_tick=tick;
+        LeaveCriticalSection(lock);return;
+    }
+    memcpy(&work,task+MT_REGION_WORK,sizeof(work));memcpy(&removals,task+MT_REGION_REMOVALS,sizeof(removals));
+    memcpy(&suspended,task+MT_REGION_SUSPENDED,sizeof(suspended));memcpy(&wake,task+MT_REGION_WAKE,sizeof(wake));
+    if((mt_stride<=1 || !(tick%mt_stride)) && (work || removals) && !suspended) {
+        p->held=0;mt_region_own_only=0;started=1;++mt_region_starts;   /* the byte stays 0: a pass runs, as after X4's own kick */
+        if(wake) SetEvent(wake);
+    }
+    LeaveCriticalSection(lock);
+    if(started && mt_region_start_test) mt_region_start_test(task);
+}
+/* No pass of p runs and none can start before the next join. */
+static int mt_pass_idle(mt_pass *p,unsigned char *task) {return (p==&mt_region && mt_region_own_only) || mt_ready(p,task);}
+/* Before the first admitted frame, after the region pass's mode. */
+static int mt_region_own_arm(void) {
+    if(mt_region_own) return 1;
+    if(mt_region.mode!=MT_SYNC || stats.issued || !stats.active || GetCurrentThreadId()!=ui_thread) return 0;
+    mt_region_own=1;return 1;
+}
+/* X4 quits inside a held frame (4 Dec, a live game: both X4 windows closed, one X4 stayed alive without a window until
+ * it was stopped). Closing the window (WM_CLOSE 0x12af067: DestroyWindow; its WM_DESTROY: PostQuitMessage), Alt+F4 or
+ * Quit end X4's main loop at the WM_QUIT (0x12ae9de), a frame in flight or not. The shutdown 0x1226980 then clears
+ * g_MoveWorker's running byte (+0x30), releases g_semSimStart and waits for the MoveWorker's thread without a limit
+ * (0x1226a0a). The MoveWorker's exit path (0xef4897) sets appStateFlags & 8 and tears the world down (0xef4940 ->
+ * 0x8d2b80 -> 0x9ec1d0), which waits for each task's park: a pass the stride held has none to come (no gate tick follows
+ * the main loop), and the main loop's frame wait that gives it back for Exit to main menu (rmid_wait) never runs again.
+ * So that wait is ours too: 16 ms waits, and between them mt_teardown_watch. Optional: where the call is not the
+ * expected one (its bytes from 0x12269f4: cmp [rsp+0x80],STILL_ACTIVE; jne; mov edx,INFINITE; mov rcx,[rbx+0x20];
+ * call [WaitForSingleObject]) mass traffic runs without it (quit_site=0). A give there writes EXIT_NOTE what=pass_given
+ * to the crash note (no gate row follows the main loop); the quit itself is no crash. */
+#define MT_QUIT_SITE 0x1226a0au
+#define MT_QUIT_SHAPE 0x12269f4u
+#define MT_QUIT_SLICE_MS 16u
+static const unsigned char mt_quit_shape[24]={0x81,0xbc,0x24,0x80,0,0,0,0x03,0x01,0,0,0x75,0x0f,0xba,0xff,0xff,0xff,0xff,
+                                              0x48,0x8b,0x4b,0x20,0xff,0x15};
+static int mt_quit_done;   /* the site holds our displacement */
+static uint64_t mt_quit_waits,mt_quit_gives;
+/* 0 the original call (the IAT entry), 1 ours (the page's slot after the shared sites'), -1 anything else. */
+static int mt_quit_state(void) {
+    unsigned char now[sizeof(mt_quit_shape)+4];
+    if(!read_local(X4P(MT_QUIT_SHAPE),now,sizeof(now)) || memcmp(now,mt_quit_shape,sizeof(mt_quit_shape))) return -1;
+    int32_t d;memcpy(&d,now+sizeof(mt_quit_shape),4);
+    if(d==mt_disp_to(MT_QUIT_SITE,X4P(MT_WAIT_IAT))) return 0;
+    if(mt_page && d==mt_disp_to(MT_QUIT_SITE,mt_page+8*MT_SITES)) return 1;
+    return -1;
+}
+/* The shutdown's WaitForSingleObject(the MoveWorker's thread, INFINITE). Another thread's call passes through. */
+static DWORD WINAPI mt_quit_wait(HANDLE handle,DWORD milliseconds) {
+    if(GetCurrentThreadId()!=main_thread) return WaitForSingleObject(handle,milliseconds);
+    ++mt_quit_waits;const uint64_t gave=mt_teardown_gives;const ULONGLONG start=GetTickCount64();DWORD result;
+    for(;;) {
+        mt_teardown_watch();
+        const ULONGLONG spent=GetTickCount64()-start;DWORD slice=MT_QUIT_SLICE_MS;
+        if(milliseconds!=INFINITE) slice=spent>=milliseconds?0u:milliseconds-spent<slice?(DWORD)(milliseconds-spent):slice;
+        result=WaitForSingleObject(handle,slice);
+        if(result!=WAIT_TIMEOUT || !slice) break;
+    }
+    if(mt_teardown_gives!=gave) {
+        mt_quit_gives+=mt_teardown_gives-gave;char line[256];
+        const int n=snprintf(line,sizeof(line),"[X4LAN] NATIVE_GATE EXIT_NOTE what=pass_given tick=%llu gives=%llu waited_ms=%llu stride=%u "
+            "result=%lu\r\n",(unsigned long long)stats.issued,(unsigned long long)(mt_teardown_gives-gave),
+            (unsigned long long)(GetTickCount64()-start),mt_stride,(unsigned long)result);
+        if(n>0 && (size_t)n<sizeof(line)) crash_note_write(line,n);
+    }
+    return result;
 }
 /* Gate tick, main thread (MoveWorker joined, before FrameTick). 0 fails closed. */
 static void (*mt_join_watch)(uint64_t tick);   /* diagnostic (lockstep_traffic_rows.h): a watched traffic object after the join */
@@ -348,11 +530,16 @@ static int mt_join(uint64_t tick,unsigned timeout_ms) {
         SwitchToThread();
     }
     int parked=mt_worker_parked();
+    const int own=mt_region_own && parked && mt_region.mode==MT_SYNC;
+    /* region_pass_start: this tick's region pass starts here (a started pass is no longer held; one not due stays held). */
+    if(own) mt_region_start(tick);
     /* A held frame had no pass: the bytes back, and the joins below find them idle. */
     if(mt_unhold(&mt_traffic)+mt_unhold(&mt_region)) ++mt_stride_skips;
     if(!mt_join_pass(&mt_traffic,tick,timeout_ms,parked) || !mt_join_pass(&mt_region,tick,mt_region.timeout_ms,parked)) return 0;
     /* The next frame ends at tick+1: hold its kicks unless that tick is on the stride. */
     if(mt_stride>1 && parked && (tick+1)%mt_stride) {mt_hold(&mt_traffic);mt_hold(&mt_region);}
+    /* region_pass_start: the region byte held in every frame; the next join starts the pass. */
+    if(own && !mt_region.held) {mt_hold(&mt_region);mt_region_own_only=mt_region.held;}
     /* ... and the traffic kick of a frame in a join's quiet window (mt_quiet_at). */
     if(parked && mt_quiet(tick+1) && !mt_traffic.held) {mt_hold(&mt_traffic);++mt_quiet_holds;}
     return 1;
@@ -382,6 +569,70 @@ static int mt_remove_patches(void) {
     }
     return all;
 }
+/* The quit site, after the shared sites (their page); 0 leaves it X4's. */
+static int mt_quit_install(void) {
+    if(mt_quit_done) return 1;
+    if(!mt_page || !mt_disp_fits(MT_QUIT_SITE,mt_page+8*MT_SITES) || mt_quit_state()!=0) return 0;
+    void *entry=(void*)mt_quit_wait;memcpy(mt_page+8*MT_SITES,&entry,sizeof(entry));
+    if(!mt_cas_disp(MT_QUIT_SITE,mt_disp_to(MT_QUIT_SITE,X4P(MT_WAIT_IAT)),mt_disp_to(MT_QUIT_SITE,mt_page+8*MT_SITES))) return 0;
+    mt_quit_done=1;return 1;
+}
+/* Back to X4's call by CAS (a foreign value stays). A wait in progress keeps its duty. */
+static void mt_quit_remove(void) {
+    if(!mt_quit_done) return;
+    const int state=mt_quit_state();
+    if(state==0 || (state==1 && mt_cas_disp(MT_QUIT_SITE,mt_disp_to(MT_QUIT_SITE,mt_page+8*MT_SITES),
+                                             mt_disp_to(MT_QUIT_SITE,X4P(MT_WAIT_IAT))))) mt_quit_done=0;
+}
+/* The view points' poses for the pass threads (4 Dec: crash 7664, 0xe7bc20 on the MassTrafficUpdateTask thread inside
+ * rc_zone_test's GetTransformRelativeTo of view point 2). U::PlayerController's pose at a time (vfunc 6, 0xd8a680) takes no
+ * lock: every ask that misses inserts into its time-keyed map (+0x2a0, 0xe7bc20; cleared whole by 0xe4d8b0), and between
+ * set times it blends with the asking thread's own clock (TLS+0x300 minus TLS+0x328). The traffic and region threads are
+ * kicked together and both asked view points (lockstep_region_camera.h rc_gtr). The MoveWorker's
+ * ReleaseSemaphore(g_semSimDone, 1, NULL) at the end of its frame (0xef4771), its last call before the traffic and region
+ * kicks (0xef4777, 0xef47d4), now copies every latched view point's pose first (rc_pose_latch), at the MoveWorker's game
+ * time, which the passes sync to (0x14b8e20 at 0x8c083c), and only while no pass runs (a running pass is not kicked again
+ * and keeps the copy it started with; a held one runs nothing). The pass threads answer from the copy. The site by CAS
+ * through its own slot of the page; pose_site=0 in REGION_PASS: not installed, the hooks ask X4 as before. */
+#define MT_POSE_SITE 0xef4771u
+#define MT_SEM_DONE 0x3d79108u    /* g_semSimDone */
+#define MT_RELEASE_IAT 0x1bc14d8u /* ReleaseSemaphore */
+#define MT_POSE_SLOT (MT_SITES+1u) /* MT_SITES: the quit site's */
+static int mt_pose_done;
+static volatile LONG64 mt_pose_latches,mt_pose_skips,mt_pose_hits,mt_pose_composed,mt_pose_native,mt_pose_other_time,mt_pose_stale;
+static int rc_pose_latch(int worker,int running); /* lockstep_region_camera.h */
+/* 0 original, 1 ours, -1 anything else: xor r8d,r8d; lea edx,[r8+1]; mov rcx,[g_semSimDone]; call [ReleaseSemaphore]. */
+static int mt_pose_state(void) {
+    unsigned char now[20];int32_t sem,d;
+    if(!read_local(X4P(MT_POSE_SITE-14u),now,sizeof(now)) || memcmp(now,"\x45\x33\xc0\x41\x8d\x50\x01\x48\x8b\x0d",10) ||
+       now[14]!=0xff || now[15]!=0x15) return -1;
+    memcpy(&sem,now+10,4);memcpy(&d,now+16,4);
+    if(X4REL(MT_POSE_SITE,sem)!=MT_SEM_DONE) return -1;
+    if(d==mt_disp_to(MT_POSE_SITE,X4P(MT_RELEASE_IAT))) return 0;
+    if(mt_page && d==mt_disp_to(MT_POSE_SITE,mt_page+8*MT_POSE_SLOT)) return 1;
+    return -1;
+}
+/* A pass that runs now: its ready byte clear and not held by the stride. */
+static int mt_pass_running(const mt_pass *p) {unsigned char *task=mt_task(p);return task && !p->held && !mt_ready(p,task);}
+static BOOL WINAPI mt_pose_release(HANDLE handle,LONG count,LONG *previous) {
+    if(handle && handle==*(HANDLE volatile*)(X4P(MT_SEM_DONE)) && InterlockedCompareExchange(&mt_active,0,0))
+        rc_pose_latch(1,mt_pass_running(&mt_traffic) || mt_pass_running(&mt_region));
+    return ReleaseSemaphore(handle,count,previous);
+}
+static int mt_pose_install(void) {
+    if(mt_pose_done) return 1;
+    if(!mt_page || !mt_disp_fits(MT_POSE_SITE,mt_page+8*MT_POSE_SLOT) || mt_pose_state()!=0) return 0;
+    void *entry=(void*)mt_pose_release;memcpy(mt_page+8*MT_POSE_SLOT,&entry,sizeof(entry));
+    if(!mt_cas_disp(MT_POSE_SITE,mt_disp_to(MT_POSE_SITE,X4P(MT_RELEASE_IAT)),mt_disp_to(MT_POSE_SITE,mt_page+8*MT_POSE_SLOT))) return 0;
+    mt_pose_done=1;return 1;
+}
+/* Back to X4's call by CAS (a foreign value stays). */
+static void mt_pose_remove(void) {
+    if(!mt_pose_done) return;
+    const int state=mt_pose_state();
+    if(state==0 || (state==1 && mt_cas_disp(MT_POSE_SITE,mt_disp_to(MT_POSE_SITE,mt_page+8*MT_POSE_SLOT),
+                                             mt_disp_to(MT_POSE_SITE,X4P(MT_RELEASE_IAT))))) mt_pose_done=0;
+}
 /* The shared patches, once, for whichever pass is armed first. */
 static int mt_install(void) {
     if(mt_installed) return 1;
@@ -393,6 +644,8 @@ static int mt_install(void) {
     mt_frame=UINT64_MAX;mt_first_skip=0;mt_restored=0;mt_failures=0;
     mt_try_total=mt_try_failed=mt_frame_try=mt_frame_failed=0;
     if(!mt_install_patches()) {mt_remove_patches();mt_stage="cas";return 0;}
+    mt_quit_install();
+    mt_pose_install();
     InterlockedExchange(&mt_active,1);
     mt_patched=1;mt_installed=1;mt_stage="armed";return 1;
 }
@@ -414,13 +667,15 @@ static int mt_owned(void) {
 /* Main-thread tick check; any failure stops the gate with reason 100. */
 static int mt_check(void) {
     if(InterlockedCompareExchange64(&mt_failures,0,0)) return 0;
-    const char *why=!mt_owned()?"site_changed":!mt_pins_ok()?"block_changed":NULL;
+    const char *why=!mt_owned()?"site_changed":mt_pose_done && mt_pose_state()!=1?"pose_site_changed":!mt_pins_ok()?"block_changed":NULL;
     if(why) return mt_fail(why);
     return 1;
 }
 static void mt_restore(void) {
     InterlockedExchange(&mt_active,0);
     mt_unhold(&mt_traffic);mt_unhold(&mt_region);
+    mt_quit_remove();
+    mt_pose_remove();
     if(!mt_installed) return;
     if(mt_patched) {
         if(!mt_remove_patches()) return;
@@ -457,19 +712,27 @@ static int mt_status(char *out,size_t capacity) {
     if(camera) snprintf(camera_text,sizeof(camera_text),"%u:%016llx",camera_mode,(unsigned long long)camera);else strcpy(camera_text,"-");
     if(!mt_pass_text(&mt_traffic,pass,sizeof(pass))) return 0;
     int n=snprintf(out,capacity,"mode=%s armed=%ld installed=%d frame=%llu tries=%lld skips=%lld total_tries=%lld total_skips=%lld first_skip=%llu %s "
-        "worker=%lld/%lld camera=%s restored=%d stage=%s failures=%lld stride=%u stride_skips=%llu",
+        "worker=%lld/%lld camera=%s restored=%d stage=%s failures=%lld stride=%u stride_skips=%llu teardown_gives=%llu "
+        "quit_site=%d quit_waits=%llu quit_gives=%llu player_gone=%s/%lld/%lld",
         mt_mode_name(mt_traffic.mode),(long)mt_active,mt_installed,
         (unsigned long long)(mt_frame==UINT64_MAX?0:mt_frame),(long long)mt_frame_try,(long long)mt_frame_failed,
         (long long)mt_try_total,(long long)mt_try_failed,(unsigned long long)mt_first_skip,pass,
-        (long long)mt_worker_waits,(long long)mt_worker_wakes,camera_text,mt_restored,mt_stage,(long long)mt_failures,mt_stride,(unsigned long long)mt_stride_skips);
+        (long long)mt_worker_waits,(long long)mt_worker_wakes,camera_text,mt_restored,mt_stage,(long long)mt_failures,mt_stride,(unsigned long long)mt_stride_skips,
+        (unsigned long long)mt_teardown_gives,mt_quit_done,(unsigned long long)mt_quit_waits,(unsigned long long)mt_quit_gives,
+        pgone_stage,(long long)pgone_passed,(long long)pgone_skipped);   /* lockstep_player_gone.h: its stage, calls passed/skipped */
     return n>0 && (size_t)n<capacity?n:0;
 }
 static int mt_region_status(char *out,size_t capacity) {
     uint32_t camera_mode;uint64_t camera=mt_camera_hash(&camera_mode);char camera_text[40],pass[512];
     if(camera) snprintf(camera_text,sizeof(camera_text),"%u:%016llx",camera_mode,(unsigned long long)camera);else strcpy(camera_text,"-");
     if(!mt_pass_text(&mt_region,pass,sizeof(pass))) return 0;
-    int n=snprintf(out,capacity,"mode=%s armed=%ld installed=%d %s worker=%lld/%lld camera=%s restored=%d stage=%s failures=%lld",
+    int n=snprintf(out,capacity,"mode=%s armed=%ld installed=%d %s worker=%lld/%lld camera=%s restored=%d stage=%s failures=%lld "
+        "pose_site=%d pose=%lld/%lld/%lld/%lld/%lld/%lld/%lld start=%s starts=%llu started_outside=%llu outside_tick=%llu",
         mt_mode_name(mt_region.mode),(long)mt_active,mt_installed,pass,(long long)mt_worker_waits,(long long)mt_worker_wakes,
-        camera_text,mt_restored,mt_stage,(long long)mt_failures);
+        camera_text,mt_restored,mt_stage,(long long)mt_failures,mt_pose_done,
+        (long long)mt_pose_latches,(long long)mt_pose_skips,(long long)mt_pose_hits,(long long)mt_pose_composed,   /* latches/skips/hits/composed */
+        (long long)mt_pose_native,(long long)mt_pose_other_time,(long long)mt_pose_stale,                         /* /native/other_time/stale */
+        mt_region_own?"join":"frame",(unsigned long long)mt_region_starts,
+        (unsigned long long)mt_region_outside,(unsigned long long)mt_region_outside_tick);
     return n>0 && (size_t)n<capacity?n:0;
 }

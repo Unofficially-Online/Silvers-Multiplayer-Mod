@@ -227,6 +227,9 @@ class HostWithMaster(FlowCase):
         self.assertIsNone(netlan.check_in([('127.0.0.1', self.port + 1)], game['game_id'], 7))   # not a player: refused
         self.assertEqual(start.relay.allow_file.read_text().split(), ['127.0.0.1'])
         self.wait_phase(host, 'loading')                           # config.lua is not written yet: not 'session'
+        seconds = self.fields(host)['load_in']                     # the page counts these on after 'session'
+        self.assertIsInstance(seconds, int)
+        self.assertTrue(host.state.lines[0].startswith(f'The game loads in {seconds} s: you are player 1 of 2'), host.state.lines)
         host.request('CANCEL')                                     # too late to take the game away: a leave
         time.sleep(0.5)
         self.assertIn(game['game_id'], master.games)
@@ -322,6 +325,11 @@ class HostOnTheLan(FlowCase):
         self.assertEqual(joiner.backend.installed[0].overlay, start.overlay)
         save = start.snapshot.read_bytes()
         self.assertEqual(save, host.backend.host_files.snapshot.read_bytes())
+        self.wait_phase(joiner, 'loading')                         # the joiner's countdown has its seconds too
+        seconds = self.fields(joiner)['load_in']
+        self.assertIsInstance(seconds, int)
+        self.assertTrue(joiner.state.lines[0].startswith(f'The game loads in {seconds} s: you are player 2 of 2'),
+                        joiner.state.lines)
 
     def test_a_private_lan_game_needs_the_invite_codes_token(self):
         host = self.flow('host', fakes.network(None), master_url=None, host_files=self.session_files(2))

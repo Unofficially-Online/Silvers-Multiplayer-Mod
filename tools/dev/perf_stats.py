@@ -35,6 +35,7 @@ HERE = Path(__file__).resolve().parent
 ROOT = HERE.parents[1]
 sys.path[:0] = [str(ROOT / 'src'), str(HERE)]
 import release_check as rc          # noqa: E402
+import relay_hitches                 # noqa: E402
 import laptop_run as lr             # noqa: E402
 
 FRAME_PTR_RVA, FRAME_COUNT = 0x6cf1578, 0x238
@@ -432,8 +433,7 @@ def report_modded(result):
     use_plan(result.get('plan', 'full'))
     run = Path(result['run'])
     descs, rows = load_samples(result['samples'])
-    barrier = json.loads((run / 'native-barrier.json').read_text())
-    at = {int(k): v for k, v in (barrier.get('released_at') or {}).items()}
+    at = relay_hitches.release_times(run)   # the full report's, else the input journal's (a light checkpoint)
     logs = rc.client_logs(run)
     out = []
     pids = sorted({r['pid'] for r in rows})

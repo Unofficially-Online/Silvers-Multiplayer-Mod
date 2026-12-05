@@ -35,7 +35,7 @@
 #define SPROF_MODULES 512u
 #define SPROF_DEPTH 48u
 #define SPROF_INNER 4096u /* power of two */
-#define SPROF_TOP 48u
+#define SPROF_TOP 64u
 #define SPROF_SITE 0x80000000u
 typedef struct {uintptr_t base,end;const RUNTIME_FUNCTION *table;DWORD count;} sprof_module;
 typedef struct {uint32_t rva;const char *label;uint64_t count,step;} sprof_mark;
@@ -62,7 +62,26 @@ static sprof_mark sprof_marks[]={
     {0xb3bad0u,"ui_move",0,0},             /* VBI slot 6: UI::CUIController::Move */
     {0x122bfc0u,"render_cameras",0,0},     /* VBI slot 10: GameClient render bank, every camera */
     {0xf0b870u,"job_engine",0,0},          /* VBI slot 11: U::JobEngine */
-    {0x10b12c0u,"gravidar_publish",0,0}};  /* the Gravidar publish the gate runs before the pathing release (lockstep_gravidar.h) */
+    {0x10b12c0u,"gravidar_publish",0,0},   /* the Gravidar publish the gate runs before the pathing release (lockstep_gravidar.h) */
+    /* The region thread's pass (native_gate_sample_profile_thread = 'region'; lockstep_region_camera.h field_stores). */
+    {0xef30b0u,"region_run",0,0},          /* U::Regions::RegionManager::Run: the whole pass */
+    {0xef2e90u,"region_removed",0,0},      /* Run's removed fields */
+    {0xeea8a0u,"region_store_pass",0,0},   /* one store's window around its view point: what leaves, what is generated */
+    {0xee7290u,"region_generate",0,0},     /* one cell's content */
+    {0xeed4c0u,"region_exclude",0,0},      /* a big object's exclusion of the smaller levels' cells */
+    {0xee5eb0u,"region_entry_reset",0,0},  /* a cell given up */
+    {0xeeb530u,"region_store_unload",0,0}, /* a store unloaded (a new holder) */
+    {0x785db0u,"region_cell_zone",0,0},   /* the cell's zone found or made */
+    /* 3 Dec (the step's serial chain by subsystem): the rest of UniverseFrameUpdate's own phases and the script engine. */
+    {0x99bb50u,"due_events",0,0},          /* U::EventSystem_ProcessDueEvents: due events and their listeners (MD cues too) */
+    {0x99a3f0u,"post_event",0,0},          /* U::EventSource::PostEvent: an event delivered at once */
+    {0xb58bb0u,"script_exec",0,0},         /* the script interpreter's ExecState run (AI scripts, MD actions) */
+    {0x3b8280u,"cluster_move",0,0},        /* U::Cluster slot 674: a cluster's Move */
+    {0x784230u,"sector_move",0,0},         /* U::Sector::Move: a sector's own pass and its zones */
+    {0xeac170u,"wait_swap",0,0},           /* WaitAndSwapBuffers: the pathing orders and the bank flip */
+    {0x3d4a80u,"build_cache",0,0},         /* U::Component::BuildCache: the view cache build */
+    {0xef41e0u,"publish_views",0,0},       /* PublishComponentViewCache */
+    {0x1092e80u,"release_list",0,0}};      /* the release list (zero-reference entries) */
 #define SPROF_MARKS (sizeof(sprof_marks)/sizeof(*sprof_marks))
 static sprof_module sprof_modules[SPROF_MODULES];
 static unsigned sprof_module_count,sprof_x4=UINT_MAX,sprof_self=UINT_MAX;
@@ -83,6 +102,11 @@ typedef LONG (NTAPI *sprof_query_fn)(HANDLE,int,PVOID,ULONG,PULONG);
 static sprof_query_fn sprof_query;
 static DWORD sprof_target_id;
 static volatile uint64_t sprof_retargets;
+/* Another thread than the MoveWorker (native_gate_sample_profile_thread = 'region' | 'traffic', set after the arm): the
+ * thread of one of the two passes the gate joins (lockstep_mass_traffic.h), sampled at all times; its step= counts are the
+ * samples taken while its pass ran (the task's ready byte clear), which is the time the gate tick's join waits for.
+ * The function answers the thread's id (0: not known yet, no sample) and whether its pass runs. */
+static DWORD (*volatile sprof_other)(int *busy);
 /* Follow ui_thread: snapshot boot adopts the in-game MoveWorker as ui_thread at the first
  * admitted frame (accept_ui), after the probe armed on the loading thread. On the sampler
  * thread, with nothing suspended: a handle and the TEB (ThreadBasicInformation) of the new id. */
@@ -192,8 +216,10 @@ static void sprof_inner_add(uint32_t key,int step) {sprof_count_add(sprof_inner,
 #define SPROF_GATE_CALLS 0x80000000u
 static sprof_count sprof_gate[SPROF_GATE],sprof_gate_top[SPROF_TOP];
 static unsigned sprof_gate_top_count;
-/* gatecaller: when the sample's leaf is a gate function (it calls nothing: memcpy, a hash), the gate function that called
- * it, keyed (leaf index << 24) | caller rva: who copies. Leaves are numbered as they come (at most 255). */
+/* gatecaller: the innermost gate function of the sample (a leaf that calls nothing: memcpy, a hash; or one that waits or
+ * calls into the system: a stack walk's RtlVirtualUnwind) and the first gate function of another start that called it,
+ * then that caller and its own caller (a sample counts in two rows), keyed (callee's index << 24) | caller rva: who
+ * copies, who walks, and for whom. Callees are numbered as they come (at most 255); rows show them as leaf=. */
 static sprof_count sprof_gate_caller[SPROF_GATE],sprof_gate_caller_top[SPROF_TOP];
 static unsigned sprof_gate_caller_top_count;
 static uint32_t sprof_leaves[256];static unsigned sprof_leaf_count;
@@ -201,6 +227,9 @@ static unsigned sprof_leaf_index(uint32_t rva) {
     for(unsigned i=0;i<sprof_leaf_count;i++) if(sprof_leaves[i]==rva) return i;
     if(sprof_leaf_count<255) {sprof_leaves[sprof_leaf_count]=rva;return sprof_leaf_count++;}
     return 255;
+}
+static uint32_t sprof_rva900(uint32_t rva) {
+    const size_t r=x4_rva900(rva);return r==X4_NO_RVA || r>=SPROF_SITE?0u:(uint32_t)r;
 }
 /* After the thread runs again: classify and count one sample (*seen: its marks, *innermost: its inner key, 0: none). */
 static void sprof_tally(const uintptr_t *pcs,unsigned n,int why,int step,uint64_t *out_seen,uint32_t *innermost) {
@@ -220,14 +249,17 @@ static void sprof_tally(const uintptr_t *pcs,unsigned n,int why,int step,uint64_
             const RUNTIME_FUNCTION *f=sprof_entry(g,i?pcs[i]-1:pcs[i]);
             const uint32_t owner=f?sprof_owner(g,f):(uint32_t)(pcs[i]-g->base);
             sprof_count_add(sprof_gate,SPROF_GATE,(owner&~SPROF_GATE_CALLS)|(i?SPROF_GATE_CALLS:0u),step);
-            if(!i) for(unsigned j=i+1;j<n;j++) {   /* a gate leaf: its first gate caller of another function */
+            /* the innermost gate function: its first gate caller of another function, and that one's (two rows: a helper
+             * such as read_local or unwind_capture shows who called it) */
+            uint32_t callee=owner;unsigned pairs=0;
+            for(unsigned j=i+1;j<n && pairs<2;j++) {
                 if(pcs[j]>=x4->base && pcs[j]<x4->end) break;
                 if(pcs[j]<g->base || pcs[j]>=g->end) continue;
                 const RUNTIME_FUNCTION *cf=sprof_entry(g,pcs[j]-1);
                 const uint32_t caller=cf?sprof_owner(g,cf):(uint32_t)(pcs[j]-g->base);
-                if(caller==owner) continue;
-                sprof_count_add(sprof_gate_caller,SPROF_GATE,(sprof_leaf_index(owner)<<24)|(caller&0xffffffu),step);
-                break;
+                if(caller==callee) continue;
+                sprof_count_add(sprof_gate_caller,SPROF_GATE,(sprof_leaf_index(callee)<<24)|(caller&0xffffffu),step);
+                callee=caller;++pairs;
             }
             break;
         }
@@ -236,8 +268,11 @@ static void sprof_tally(const uintptr_t *pcs,unsigned n,int why,int step,uint64_
     for(unsigned i=0;i<n;i++) {
         if(pcs[i]<x4->base || pcs[i]>=x4->end) continue;
         const RUNTIME_FUNCTION *f=sprof_entry(x4,i?pcs[i]-1:pcs[i]);
-        const uint32_t owner=f?sprof_owner(x4,f):0;
-        if(!inner) {inner=1;*innermost=i?SPROF_SITE|(uint32_t)(pcs[i]-x4->base):owner;sprof_inner_add(*innermost,step);}
+        /* The marks and the rows name X4 9.00 RVAs: a later build's addresses go through its map (lockstep_builds.h;
+         * before 4 Dec the hotfix's own RVAs were compared with the 9.00 marks, and only the functions in front of the
+         * first moved one, physics_step, ever counted). Code the 9.00 image has no counterpart of counts as rva 0. */
+        const uint32_t owner=f?sprof_rva900(sprof_owner(x4,f)):0;
+        if(!inner) {inner=1;*innermost=i?SPROF_SITE|sprof_rva900((uint32_t)(pcs[i]-x4->base)):owner;sprof_inner_add(*innermost,step);}
         if(owner) for(unsigned k=0;k<SPROF_MARKS && k<64;k++) if(sprof_marks[k].rva==owner) seen|=1ULL<<k;
     }
     for(unsigned k=0;k<SPROF_MARKS && k<64;k++) if((seen>>k)&1u) {++sprof_marks[k].count;if(step) ++sprof_marks[k].step;}
@@ -312,13 +347,13 @@ static int sprof_spike_row(char *out,size_t capacity) {
     return n>0 && (size_t)n<capacity?n:0;
 }
 /* One sample of the target thread. */
-static void sprof_sample(void) {
+static void sprof_sample(int busy) {
     LARGE_INTEGER a,b,f;QueryPerformanceCounter(&a);
     if(SuspendThread(sprof_target)==(DWORD)-1) {++sprof_failed;return;}
     unsigned n=0;int why=0,step=0;uint64_t started=0;
     memset(&sprof_context,0,sizeof(sprof_context));sprof_context.ContextFlags=CONTEXT_FULL;
     if(GetThreadContext(sprof_target,&sprof_context)) {
-        started=(uint64_t)gate_sim_started.QuadPart;step=started!=0;
+        started=(uint64_t)gate_sim_started.QuadPart;step=busy<0?started!=0:busy;
         __try {
             const uintptr_t lo=*(volatile uintptr_t *)(sprof_teb+0x10),hi=*(volatile uintptr_t *)(sprof_teb+0x08); /* NT_TIB StackLimit, StackBase */
             n=sprof_walk(&sprof_context,lo,hi,sprof_pcs,SPROF_DEPTH,&why);
@@ -344,8 +379,11 @@ static DWORD WINAPI sprof_main(LPVOID unused) {
         DWORD w=timer?WaitForMultipleObjects(2,waits,FALSE,1000):WaitForSingleObject(sprof_stop_event,sprof_period_ms);
         if(w==WAIT_OBJECT_0 || w==WAIT_FAILED) break;
         if(!InterlockedCompareExchange((volatile LONG *)&stats.active,0,0) || !stats.issued) continue;
-        if(!sprof_follow(ui_thread)) {++sprof_failed;continue;}
-        sprof_sample();
+        DWORD id=ui_thread;int busy=-1;
+        DWORD (*const other)(int *)=sprof_other;
+        if(other && !(id=other(&busy))) continue;   /* that pass's thread has not been seen yet */
+        if(!sprof_follow(id)) {++sprof_failed;continue;}
+        sprof_sample(busy);
     }
     if(timer) CloseHandle(timer);
     return 0;

@@ -455,10 +455,22 @@ static int rdisp_sample_items(unsigned bank) {
     return 1;
 }
 /* ---- the frame's display offset ---- */
+/* The time one step's motion is spread over (QPC units). 'classic': the tick. 'even' / 'frames': the steps' measured period
+ * while the session runs below the tick rate (rmid_unit: a fast mean, lockstep_render_midstep.h; more than 2% over the
+ * tick, at most RF_PERIOD_TICKS ticks). With the tick as the unit a session at 15 steps a second drew the whole step's
+ * motion in the first half of each period and stood still in the second: every extra frame after it showed the same
+ * picture (a fast PC waiting for a slow one draws most of its frames there). Pure but for the two words it reads. */
+static int64_t rdisp_unit(int64_t step) {
+    if(rf_pacing==RF_PACING_CLASSIC || step<=0) return step;
+    const int64_t unit=InterlockedCompareExchange64(&rmid_unit,0,0);
+    if(unit<=step+step/50) return step;
+    return unit<RF_PERIOD_TICKS*step?unit:RF_PERIOD_TICKS*step;
+}
 static double rdisp_time_offset(void) {
-    int64_t step=gate_tick_hz?rf_freq()/(int64_t)gate_tick_hz:0,ahead=rf_interval>rf_estimate?rf_interval:rf_estimate;
+    int64_t step=gate_tick_hz?rf_freq()/(int64_t)gate_tick_hz:0;
     if(step<=0) return 0;
-    double s=(double)(rf_frame_start+ahead-rf_gap_first)/(double)step;
+    step=rdisp_unit(step);
+    double s=(double)(rf_present_estimate()-rf_gap_first)/(double)step;   /* lockstep_render_frames.h: when this picture is shown */
     return s<0?0:s>1?1:s;
 }
 /* ---- the display clock (native_gate_render_clock) and its judder ----
@@ -488,8 +500,7 @@ static double rdisp_judder_last_d,rdisp_judder_sum2,rdisp_judder_max;
 /* This frame's presentation (performance counter). */
 static int64_t rdisp_present_at(void) {
     if(InterlockedCompareExchange(&rmid_open,0,0)) return rmid_present;   /* a midstep frame: its draw's due time */
-    const int64_t ahead=rf_interval>rf_estimate?rf_interval:rf_estimate;
-    if(rdisp_render_frame) return rf_frame_start+ahead;
+    if(rdisp_render_frame) return rf_present_estimate();
     const int64_t now=rf_qpc(),next=rf_last_start+rf_interval;   /* a step's picture: the next frame's start */
     return next>now?next:now;
 }
@@ -500,8 +511,7 @@ static int64_t rdisp_present_at(void) {
  * present does not: a paced solo battle drew speed p10/p90 0.73/1.27 against gap's 0.95/1.05.) */
 static int64_t rdisp_present_smooth(void) {
     if(InterlockedCompareExchange(&rmid_open,0,0)) return rmid_present;
-    const int64_t ahead=rf_interval>rf_estimate?rf_interval:rf_estimate;
-    if(rdisp_render_frame) return rf_frame_start+ahead;
+    if(rdisp_render_frame) return rf_present_estimate();
     const int64_t now=rf_qpc(),due=gate_tick_hz?gate_pace_peek(&gate_pace,now,rf_freq(),(unsigned)gate_tick_hz):0;
     int64_t next=rf_last_start+rf_interval;if(next<now) next=now;
     return due>now && next+rf_estimate>due?due:next;

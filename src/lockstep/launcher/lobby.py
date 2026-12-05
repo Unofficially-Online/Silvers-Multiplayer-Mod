@@ -817,7 +817,8 @@ def run(o: LobbyOptions, log=print):
     same_pc = session.x4_running()   # another player's X4 on this PC (a second window)
     return join_running(o.overlay, o.server_file, slot=int(result['slot']), log=log, width=o.width, height=o.height, game=o.game,
                         lanes=o.lanes, steam_fix=o.steam_fix, timeout=o.timeout, close_when_over=o.close_when_over,
-                        same_pc=same_pc, **({'state': session.ROOT / '.local/x4ls-join'} if same_pc else {}))
+                        same_pc=same_pc, own_settings=own_settings(o),
+                        **({'state': session.ROOT / '.local/x4ls-join'} if same_pc else {}))
 
 
 def own_settings(o):
@@ -842,6 +843,7 @@ def lobby_run(o: LobbyOptions, log=print):
     extension.verify_overlay(o.overlay)
     install = Path(o.game) if o.game else game.find_install()
     game.verify_exe(install)
+    leave = game.leave_out_for(o.snapshot, install) if o.snapshot else ()   # the DLCs the session's save was made with
     lookahead, tick_hz, last = session.play_settings(o.overlay, clients)
     if not last or not lookahead:
         raise SystemExit('the overlay has no pilot window or no lookahead: build it with tools/build_play_overlay.py')
@@ -868,7 +870,7 @@ def lobby_run(o: LobbyOptions, log=print):
     play = session.Options(clients=clients, overlay=o.overlay, snapshot=o.snapshot, ticks=last + session.PLAY_TAIL_TICKS, tick_hz=tick_hz,
                            lookahead=lookahead, timeout=o.timeout, width=o.width, height=o.height, play=True,
                            stall_drop_ms=1000 * o.stall_drop, close_when_over=o.close_when_over, port=o.port,
-                           adaptive=session.adaptive_window(o.overlay))
+                           adaptive=session.adaptive_window(o.overlay), own_window=own_settings(o) is not None)
     o.state.mkdir(parents=True, exist_ok=True)
     record = {'run': str(run_dir), 'views': [str(view)], 'pids': [], 'relay_pid': None, 'launcher': os.getpid()}
     state_file.write_text(json.dumps(record, indent=2) + '\n')
@@ -877,7 +879,7 @@ def lobby_run(o: LobbyOptions, log=print):
     game_id, slot = '', 0   # a server's game: the salt of its token (the server files this launcher's logs under it)
     drop_in = False         # ... and whether it takes more players while it runs
     try:
-        game.create_view(install, view)
+        game.create_view(install, view, leave_out=leave)
         target, files = install_lobby(o.overlay, view / 'extensions', clients, profile_id, o.show, bool(server))
         box = target / 'lobby'
 

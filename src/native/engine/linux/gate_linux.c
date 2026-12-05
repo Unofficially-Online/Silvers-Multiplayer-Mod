@@ -725,6 +725,9 @@ static int closed_window(void) {return 0;} /* no cheap SDL quit check from this 
 static __attribute__((unused)) int read_local(const void *source,void *dest,size_t bytes) {
     return gate_read_local(source,dest,bytes);
 }
+/* The step watch's relay-wait marks (lockstep_step_watch.h, Windows only so far): nothing here. */
+static inline void swatch_wait(void) {}
+static inline void swatch_waited(void) {}
 #include "lockstep_lookahead.h"
 /* Protocol 2/3 permit wait, as the inline loop of the Windows gate_tick. 0: the
  * permit for completed+1 arrived; otherwise the stop reason. */

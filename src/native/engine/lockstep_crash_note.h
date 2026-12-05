@@ -27,6 +27,11 @@ static char crash_note_line[2048],crash_note_first_line[2048];
 static volatile LONG crash_note_first_count,crash_note_outside_count,crash_note_gate_count;
 #define CRASH_NOTE_GATE 2u
 static PVOID crash_note_vectored;
+/* The thread id whose access violations are expected and handled by its own __try, no first-chance line (the step
+ * watch's stack walk, lockstep_step_watch.h: live 4 Dec, RtlVirtualUnwind read through a stale frame pointer of a running
+ * thread, CRASH_FIRST_CHANCE_OUTSIDE at ntdll.dll+20191). Those would use up the outside budget that is kept for a real
+ * crash; an exception the thread does not handle still reaches crash_note_filter. 0: none. */
+static volatile LONG crash_note_quiet;
 static void crash_note_where(uintptr_t at,char *out,size_t capacity) {
     uintptr_t base=(uintptr_t)image;HMODULE module=NULL;WCHAR name[MAX_PATH];
     if(base && at>=base && X4RB(base,at)<VPL_IMAGE_SPAN) {snprintf(out,capacity,"%llx",(unsigned long long)(X4RB(base,at)));return;}
@@ -83,6 +88,8 @@ static LONG WINAPI crash_note_filter(EXCEPTION_POINTERS *info) {
 static LONG WINAPI crash_note_first_chance(EXCEPTION_POINTERS *info) {
     const EXCEPTION_RECORD *e=info?info->ExceptionRecord:NULL;uintptr_t base=(uintptr_t)image,at=e?(uintptr_t)e->ExceptionAddress:0;
     if(!e || e->ExceptionCode!=EXCEPTION_ACCESS_VIOLATION || !InterlockedCompareExchange(&crash_note_armed,0,0) || !base) return EXCEPTION_CONTINUE_SEARCH;
+    const LONG quiet=InterlockedCompareExchange(&crash_note_quiet,0,0);
+    if(quiet && (DWORD)quiet==GetCurrentThreadId()) return EXCEPTION_CONTINUE_SEARCH;
     const int inside=at>=base && X4RB(base,at)<VPL_IMAGE_SPAN;int own=0;
     if(!inside) {
         HMODULE mine=NULL,theirs=NULL;const DWORD how=GET_MODULE_HANDLE_EX_FLAG_FROM_ADDRESS|GET_MODULE_HANDLE_EX_FLAG_UNCHANGED_REFCOUNT;

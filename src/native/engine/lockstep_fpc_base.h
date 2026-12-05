@@ -28,13 +28,32 @@
  * UIAnchorCameraMovementController made at the seat, lockstep_pilot_eye.h), so the same pose on every client whatever its
  * camera does. Inside a presentation scope the player's parent and control position are slot k's for the length of the
  * scope; the canonical ones are taken (lockstep_pilot_present.h). The simulation RNG word is held around the call.
- * Anything else, and a seat 0x75d110 does not find, goes to X4's copy unchanged (another player's controller, the
- * canonical player on foot: its base still follows the local camera, open).
+ *
+ * Players 2..N (seen 3 Dec: an internet game of three players, relay, split at 10,805 for good). Slot k's player gets a
+ * FirstPersonController of its own at its first stand-up (lockstep_pilot_foot_slots.h pfslot_stand) and keeps it in every
+ * seat after (X4 keeps one FPC per player). In a seat with its body in the world tree (lockstep_pilot_foot_body.h), X4's
+ * per-object driver 0x748120 runs that controller's vfunc 33 (0xd81340) every tick outside any scope, and 0xd7d2e0 asks
+ * the universe's player there, player 1, who sits: so 0xd813be copied this client's camera into slot k's base every
+ * tick, and the rule above (the canonical controller only) passed it to X4's copy. In that game FPC_BASE original= grew by
+ * one a tick from 8,203 (slot 3 in its suit after its first stand-up) and by two from 8,843 (slot 2 too), on all three
+ * clients alike. Client 1's camera sat at player 1's cockpit seat, clients 2 and 3 at their own slots' suits (one model):
+ * slot 3's player, the origin of its aim assist cone (lockstep_pilot_aim.h paim_cone, folded into the pilot receipt's
+ * PFIRE_1 part), stood elsewhere on client 1. Slot 3 held a target from 10,803 to 10,835 in its suit: cone cosine 0.8936
+ * on client 1, 0.8946 on clients 2 and 3, PFIRE_1 apart at 10,805 and every other part of the digest equal.
+ * Here, for a controller that is slot k's player's (its movement controller, or the one its stand-up made): at its seat
+ * (seated, not walking, its parent the seat's ship, room or the ship's cockpit room) its base is the seat's UI anchor,
+ * 0x75d110(ship, out, parent, slot k's control position), else of the seat's own target where the ship answers none (an L
+ * or XL bridge: pfslot_seat_lookup, as the eye and the stand-up's seed ask it). Off its seat (walking: its base is not
+ * read then), at a seat neither answers, or after a fault, slot k's base stays as it is. A slot's controller never gets
+ * this client's camera; the same simulation state answers the same seat on every client.
+ * Anything else goes to X4's copy unchanged: a controller of no player, and the canonical player on foot or at a seat
+ * 0x75d110 does not find for its ship (a bridge: its base still follows the local camera there, open).
  * What it costs: player 1's entity stays at its seat in an external view (stock X4 moves it with the camera there); the
  * camera itself, its view and the HUD are untouched.
  * 'observe' counts the same calls and lets them through. Fail closed: the entry and the seat function are pinned and
  * checked at the arm; the hook every gate tick (lost: stop reason 247) and restored at stop.
- * Status FPC_BASE installed= on= mode= calls= p1= seated= original= why=. */
+ * Status FPC_BASE installed= on= mode= calls= p1= seated= original= slots= slot_seated= slot_target= kept= why=
+ * (slots: calls for a slot's controller; slot_target: of those seated, by the seat's own target; kept: left as they were). */
 #define FPCB_FN 0xd83220u
 #define FPCB_SIZE 0xfdu
 #define FPCB_SHA "53a8b16b72bb867d2eb6a54d59ea18a15bd1c623533de2237c6418a550c10582"
@@ -56,36 +75,85 @@ static const unsigned char fpcb_head[5]={0x48,0x83,0xec,0x28,0x48};   /* sub rsp
 static unsigned char fpcb_patched[5];
 static unsigned char *fpcb_page;
 static int fpcb_installed,fpcb_mode;static const char *fpcb_why="-";
-static volatile LONG64 fpcb_calls,fpcb_p1,fpcb_seated,fpcb_original;
+static volatile LONG64 fpcb_calls,fpcb_p1,fpcb_seated,fpcb_original,fpcb_slots,fpcb_slot_seated,fpcb_slot_target,fpcb_kept;
 static fpcb_seat_fn fpcb_seat;
 static fpcb_fn fpcb_original_test;               /* tests: X4's function */
+static void *(*fpcb_target_of)(const pslot_slot *s)=peye_seat_target;   /* the seat's own target (lockstep_pilot_eye.h); tests: theirs */
 /* The canonical player's parent and control position as the simulation has them (a presentation scope holds slot k's). */
 static int fpcb_canonical_place(unsigned char *p1,unsigned char **parent,int *position) {
     if(InterlockedCompareExchange(&pres_open,0,0)) {*parent=pres_parent_saved;memcpy(position,&pres_position_saved,4);return *parent!=NULL;}
     return read_local(p1+FPCB_PARENT,parent,8) && *parent && read_local(p1+FPCB_POSITION,position,4);
 }
-/* 1: the canonical player's FPC got its seat as its base. */
+/* 0x75d110 of `component`: the seat's UI anchor relative to `parent` for `position`, into base (identity first); 1 found
+ * and finite. The caller holds the simulation RNG word. */
+static int fpcb_anchor(void *component,float *base,void *parent,const int *position) {
+    unsigned char found=0;int fault=0;
+    memset(base,0,64);base[4]=base[9]=base[14]=1.0f;
+    __try {found=fpcb_seat(component,base,parent,position);}
+    __except(GetExceptionCode()==EXCEPTION_ACCESS_VIOLATION?EXCEPTION_EXECUTE_HANDLER:EXCEPTION_CONTINUE_SEARCH) {fault=1;}
+    if(fault || !found) return 0;
+    for(unsigned i=0;i<16;i++) if(!isfinite(base[i])) return 0;
+    return 1;
+}
+/* The slot k (2..N) whose player's controller this is (its movement controller, or the one its stand-up made); 0: none. */
+static unsigned fpcb_slot_of(const unsigned char *fpc) {
+    for(unsigned k=2;fpc && k<=PILOT_SLOTS;k++) {
+        const pslot_slot *s=&pslots[k];unsigned char *ctl=NULL;
+        if(s->player && (pfslots[k].fpc==fpc || (read_local(s->player+FPCB_MOVEMENT,&ctl,8) && ctl==fpc))) return k;
+    }
+    return 0;
+}
+static void *fpcb_target(const pslot_slot *s) {
+    void *target=NULL;
+    if(!fpcb_target_of) return NULL;
+    __try {target=fpcb_target_of(s);}
+    __except(GetExceptionCode()==EXCEPTION_ACCESS_VIOLATION?EXCEPTION_EXECUTE_HANDLER:EXCEPTION_CONTINUE_SEARCH) {target=NULL;}
+    return target;
+}
+/* Slot k's controller: 1 its seat's UI anchor is its base, -1 its base stays (off its seat, no seat, a fault), 0 X4's
+ * copy (observe). Never this client's camera when on. */
+static int fpcb_slot_base(unsigned char *fpc,unsigned k) {
+    const pslot_slot *s=&pslots[k];unsigned char *parent=NULL,*cockpit=NULL;int position=0,found=0,target=0;
+    InterlockedIncrement64(&fpcb_slots);
+    if(fpcb_mode!=FPCB_ON || !fpcb_seat) return 0;
+    if(!s->seated || s->walking || !s->ship || !read_local(s->player+FPCB_PARENT,&parent,8) || !parent ||
+       !read_local(s->player+FPCB_POSITION,&position,4)) return -1;
+    if(!read_local(s->ship+PSLOT_ROOM,&cockpit,8)) cockpit=NULL;
+    if(parent!=s->ship && parent!=s->room && parent!=cockpit) return -1;   /* not at its seat */
+    __attribute__((aligned(16))) float base[16];
+    uint64_t word=0,*rng=pres_rng_hold(&word);
+    found=fpcb_anchor(s->ship,base,parent,&position);
+    if(!found) {   /* the seat's own target (an L or XL bridge) */
+        void *at=fpcb_target(s);
+        if(at && at!=(void*)s->ship) {found=fpcb_anchor(at,base,parent,&position);target=found;}
+    }
+    pres_rng_back(rng,word);
+    if(!found) return -1;
+    memcpy(fpc+FPCB_BASE,base,64);InterlockedIncrement64(&fpcb_slot_seated);
+    if(target) InterlockedIncrement64(&fpcb_slot_target);
+    return 1;
+}
+/* 1: the FPC got its seat as its base (the canonical player's or slot k's); -1: a slot's, kept; 0: X4's copy. */
 static int fpcb_seat_base(unsigned char *fpc) {
     unsigned char *p1=pslot_p1,*ctl=NULL,*ship=pilot_slots[0].object,*parent=NULL,*cockpit=NULL;int position=0;
     InterlockedIncrement64(&fpcb_calls);
-    if(!p1 || !fpc || !read_local(p1+FPCB_MOVEMENT,&ctl,8) || ctl!=fpc) return 0;
+    if(!p1 || !fpc || !read_local(p1+FPCB_MOVEMENT,&ctl,8) || ctl!=fpc) {const unsigned k=fpcb_slot_of(fpc);return k?fpcb_slot_base(fpc,k):0;}
     InterlockedIncrement64(&fpcb_p1);
     if(fpcb_mode!=FPCB_ON || !fpcb_seat || !ship || !fpcb_canonical_place(p1,&parent,&position)) return 0;
     if(!read_local(ship+PSLOT_ROOM,&cockpit,8)) cockpit=NULL;
     if(parent!=ship && parent!=cockpit) return 0;                  /* not at its seat (on foot, docked elsewhere) */
-    __attribute__((aligned(16))) float base[16];unsigned char found=0;int fault=0;
-    memset(base,0,sizeof(base));base[4]=base[9]=base[14]=1.0f;
+    __attribute__((aligned(16))) float base[16];
     uint64_t word=0,*rng=pres_rng_hold(&word);
-    __try {found=fpcb_seat(ship,base,parent,&position);}
-    __except(GetExceptionCode()==EXCEPTION_ACCESS_VIOLATION?EXCEPTION_EXECUTE_HANDLER:EXCEPTION_CONTINUE_SEARCH) {fault=1;}
+    const int found=fpcb_anchor(ship,base,parent,&position);
     pres_rng_back(rng,word);
-    if(fault || !found) return 0;
-    for(unsigned i=0;i<16;i++) if(!isfinite(base[i])) return 0;
+    if(!found) return 0;
     memcpy(fpc+FPCB_BASE,base,64);InterlockedIncrement64(&fpcb_seated);
     return 1;
 }
 static __attribute__((noinline)) void fpcb_copy(unsigned char *fpc) {
-    if(fpcb_seat_base(fpc)) return;
+    const int seat=fpcb_seat_base(fpc);
+    if(seat>0) return;
+    if(seat<0) {InterlockedIncrement64(&fpcb_kept);return;}
     InterlockedIncrement64(&fpcb_original);
     fpcb_fn original=fpcb_original_test?fpcb_original_test:(fpcb_fn)(void *)(fpcb_page+FPCB_TRAMPOLINE);
     original(fpc);
@@ -131,8 +199,9 @@ static void fpcb_restore(void) {
     fpcb_mode=FPCB_OFF;
 }
 static int fpcb_status(char *out,size_t capacity) {
-    const int n=snprintf(out,capacity,"installed=%d on=%d mode=%s calls=%lld p1=%lld seated=%lld original=%lld why=%s",fpcb_installed,
-        fpcb_mode!=FPCB_OFF,fpcb_mode==FPCB_ON?"on":fpcb_mode==FPCB_OBSERVE?"observe":"off",(long long)fpcb_calls,(long long)fpcb_p1,
-        (long long)fpcb_seated,(long long)fpcb_original,fpcb_why);
+    const int n=snprintf(out,capacity,"installed=%d on=%d mode=%s calls=%lld p1=%lld seated=%lld original=%lld slots=%lld slot_seated=%lld "
+        "slot_target=%lld kept=%lld why=%s",fpcb_installed,fpcb_mode!=FPCB_OFF,fpcb_mode==FPCB_ON?"on":fpcb_mode==FPCB_OBSERVE?"observe":"off",
+        (long long)fpcb_calls,(long long)fpcb_p1,(long long)fpcb_seated,(long long)fpcb_original,(long long)fpcb_slots,
+        (long long)fpcb_slot_seated,(long long)fpcb_slot_target,(long long)fpcb_kept,fpcb_why);
     return n>0 && (size_t)n<capacity?n:0;
 }

@@ -31,7 +31,8 @@
  *  - Each held scene is anchored like A: the zone of the first view point in its sector, by
  *    the same call with the same rule (rebase when the old and new anchor share a cluster).
  *  - Slot 943 of U::Zone and U::Highway (data CAS, no thunk) answers from the table first,
- *    then natively, and a native B that the table does not hold is no scene.
+ *    then natively; no native scene, or a native B that the table does not hold, is a table
+ *    scene made at once when a view point is in that sector (below), else no scene.
  *  - UniverseFrameUpdate's step of B (0x9fe48b) goes through a stub that also steps C and D.
  *
  * Stop: rc_restore clears vsc_active first, so a stub still in place steps nothing more and
@@ -108,6 +109,20 @@
  * character's system; X4 sets the character's position from the FPC's pose in every update, 0xc4820), since an FPC
  * outlives the scene it was made in (a slot keeps its FPC from walk to walk, across sectors). Status fpc:<moved>/<inner
  * body, not moved>/<no scene>.
+ * A view point's arrival before the latch (3 Dec, the gates agent's round trip: player 1 flew through the Asteroid Belt's
+ * jump gate CUN-724 with no jump; player 2 had arrived there 45 ticks before it, beside the gate; --solo 1 passed).
+ * A view point's re-parent raises its new zone's chain at once (lockstep_view_points.h view_connect_attention, 28 Nov:
+ * X4's own rule for its player, widened to every view point), and with the zone everything under it whose level rises,
+ * all before the latch gives that sector its table scene. Each such object asked slot 943 then; X4 answered no scene
+ * (the sector is neither its player's nor its camera's) and so did we, so it made no body and kept none for as long as
+ * its level stayed: a ship gets its bodies again at its next frame (Ship slot 674 at attention 9), a gate does not
+ * (body_look, action test gatesnear --look, 2 clients, 150 ms, 9.00: CUN-724 had no record +0x260, +0x268 or trigger
+ * +0x410 from player 2's arrival at 2416 to past 2594 while both ships were in the sector's scene C; player 1 crossed
+ * the gate's plane then; by 4830 a later level change had given the gate its bodies). The latch's refresh does not ask
+ * again: the zone's level no longer changes. Alone, player 1 is X4's own player, whose sector X4 answers with A.
+ * Now no native scene, or a native B the table does not hold, makes the sector's table scene at once (vsc_lazy_scene, as
+ * for a pinned A: a view point in the sector, a free scene, not in a presentation scope; lazyb=B/none in the status),
+ * the scene the latch then keeps for it. (A first fix on X4's B alone did nothing in this case: lazyb stayed 0.)
  * Not here: a sector that has A because view point 1 was alone in it, which another view point
  * then enters and view point 1 leaves in the same tick. Traffic and highway parameters still
  * answer for two sectors (uncovered= in the status). */
@@ -144,6 +159,7 @@ static uint64_t vsc_pins,vsc_unpins,vsc_lazy,vsc_keeps,vsc_anchor_skips;
 static int vsc_anchor_latch=1;   /* native_gate_view_scenes_anchor: 1 'latch' (A on the latch), 0 'native' (X4's camera call) */
 static uint64_t vsc_anchor_camera,vsc_anchor_home;
 static uint64_t vsc_pins_latch,vsc_pins_ask,vsc_anchor_ask;   /* 'latch': A pinned at the latch, at slot 943's question; A moved at it (head) */
+static uint64_t vsc_lazy_b,vsc_lazy_none;   /* table scenes made at X4's B / no-scene answer for a sector the table did not hold yet (head) */
 static volatile LONG64 vsc_fpc_moved,vsc_fpc_inner,vsc_fpc_none;   /* vsc_fpc_rescene (head) */
 /* Which entry served each view point's sector at the last latch (-1 none), and whose view point that was. */
 static int vsc_view_entry[VIEW_MAX];
@@ -298,6 +314,10 @@ static int vsc_frame(uint64_t tick) {
     vsc_anchors();
     return 1;
 }
+/* The view points' latch holds its refresh while the zone slot is not ours (lockstep_view_points.h view_refresh_hold): the
+ * group goes in at the gate's join point after the first admitted frame, and that frame's latch came first. A hot joiner
+ * keeps its own way: its admission latches without a refresh and installs the group there (lockstep_join_passes.h). */
+static int vsc_refresh_hold(void) {return vsc_armed && !vsc_installed && !join_tick_base();}
 /* The view points' latch, before its attention refresh (header): the table and the anchors for the view points it
  * just latched. Not before the scenes exist (the first frame's creation stays vsc_frame's) and not without view
  * point 1, whose sector is A's. */
@@ -369,7 +389,13 @@ static void *vsc_answer(void *zone,vsc_zone_fn native) {
     void *const pinned=vsc_a.sector;
     if(sector && pinned==sector) return vsc_a.scene;
     void *scene=native(zone);
-    if(scene==vsc_entries[0].scene) return NULL;
+    /* No scene from X4, or its B, for a sector the table does not hold yet: a table scene now when a view point is in it
+     * (head: a view point's re-parent raises its new zone's chain, and everything under it, before the latch), else none. */
+    if(!scene || scene==vsc_entries[0].scene) {
+        void *const made=sector?vsc_lazy_scene(sector):NULL;
+        if(made) {if(scene) ++vsc_lazy_b;else ++vsc_lazy_none;}
+        return made;
+    }
     if(scene && !pinned && scene==vsc_a.scene && vsc_a_pin_ask(sector)) return vsc_lazy_scene(sector);
     if(scene && pinned && scene==vsc_a.scene) return sector?vsc_lazy_scene(sector):NULL;
     return scene;
@@ -459,12 +485,12 @@ static void vsc_status(char *out,size_t capacity) {
         void *zone=NULL;anchors[k]=0;
         if(vsc_entries[k].scene && read_local((unsigned char*)vsc_entries[k].scene+0x40,&zone,8) && zone) read_local((unsigned char*)zone+8,&anchors[k],8);
     }
-    snprintf(out,capacity,"%d,slots:%u/%u/%u,anchors:%llx/%llx/%llx,steps:%llu,moves:%llu,rebases:%llu,assigns:%llu,releases:%llu,early:%llu,blocked:%llu/%u,follows:%llu,pre:%llu,a:%u/%llu/%llu/%llu/%llu/%llu,anchor:%s/%llu/%llu,pin:%llu/%llu/%llu,fpc:%lld/%lld/%lld",(int)vsc_active,
+    snprintf(out,capacity,"%d,slots:%u/%u/%u,anchors:%llx/%llx/%llx,steps:%llu,moves:%llu,rebases:%llu,assigns:%llu,releases:%llu,early:%llu,blocked:%llu/%u,follows:%llu,pre:%llu/%llu,a:%u/%llu/%llu/%llu/%llu/%llu,anchor:%s/%llu/%llu,pin:%llu/%llu/%llu,fpc:%lld/%lld/%lld,lazyb:%llu/%llu",(int)vsc_active,
         vsc_entries[0].sector?vsc_entries[0].view+1u:0u,vsc_entries[1].sector?vsc_entries[1].view+1u:0u,vsc_entries[2].sector?vsc_entries[2].view+1u:0u,
         (unsigned long long)anchors[0],(unsigned long long)anchors[1],(unsigned long long)anchors[2],(unsigned long long)vsc_steps,(unsigned long long)vsc_moves,
         (unsigned long long)vsc_rebases,(unsigned long long)vsc_assigns,(unsigned long long)vsc_releases,(unsigned long long)vsc_early,(unsigned long long)vsc_blocked_ticks,vsc_blocked_now,
-        (unsigned long long)vsc_follows,(unsigned long long)vsc_pre,vsc_a.sector?vsc_a.view+1u:0u,(unsigned long long)vsc_pins,(unsigned long long)vsc_unpins,
+        (unsigned long long)vsc_follows,(unsigned long long)vsc_pre,(unsigned long long)view_refresh_holds,vsc_a.sector?vsc_a.view+1u:0u,(unsigned long long)vsc_pins,(unsigned long long)vsc_unpins,
         (unsigned long long)vsc_lazy,(unsigned long long)vsc_keeps,(unsigned long long)vsc_anchor_skips,vsc_anchor_latch?"latch":"native",
         (unsigned long long)vsc_anchor_camera,(unsigned long long)vsc_anchor_home,(unsigned long long)vsc_pins_latch,(unsigned long long)vsc_pins_ask,(unsigned long long)vsc_anchor_ask,
-        (long long)vsc_fpc_moved,(long long)vsc_fpc_inner,(long long)vsc_fpc_none);
+        (long long)vsc_fpc_moved,(long long)vsc_fpc_inner,(long long)vsc_fpc_none,(unsigned long long)vsc_lazy_b,(unsigned long long)vsc_lazy_none);
 }

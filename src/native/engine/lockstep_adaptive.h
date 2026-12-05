@@ -377,7 +377,7 @@ static unsigned adapt_wait(char *reply,size_t capacity) {
         adapt_resend(stats.completed,now);
         blocked=1;
         /* The queue was just found empty: what this receive returns arrived while it blocked (held 0). */
-        int count=recv(connection,reply,(int)capacity-1,0);
+        swatch_wait();int count=recv(connection,reply,(int)capacity-1,0);swatch_waited();   /* lockstep_step_watch.h: the relay's wait */
         if(count<0) {
             int error=WSAGetLastError();
             if(error!=WSAETIMEDOUT&&error!=WSAEWOULDBLOCK) return 8;

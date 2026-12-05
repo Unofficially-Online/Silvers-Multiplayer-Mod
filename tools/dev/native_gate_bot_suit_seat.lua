@@ -1,15 +1,16 @@
--- Slot 1's sit-down after a suit trip, for the mission bot's suit rule (tools/dev/native_gate_bot_suit.lua): functions
--- only, no rule. Back aboard, X4's own player stands in the ship; the get-up key sits only a walking slot 2..N down
--- (lockstep_pilot_foot_slots.h pfslot_get_up). A person sits down by looking at the pilot seat and clicking it, and so
--- does the bot: it turns on the spot a step at a time with the walking turn key (recorded, replayed on every client in
--- this player's scope, as the foot walks are), reads X4's crosshair after each step, and when the crosshair names a
--- control position of its own ship (GetCompSlotControlPosition on the crosshair's component and connection) it clicks
--- (TARGETMOUSE_SELECT as this client's own input, gate.pilot_stock_local, as K.transporter_ui clicks the booth button:
--- X4's handler then runs the seat's U::ControlPositionAction, which lockstep_ui_compslot.h allows for slot 1 and
--- captures as 'slot 1's seat at the apply'). A full turn without the seat tilts the view down a little (pulses of the
--- FP_PITCH axis) and turns again; after the last turn the view is tilted back up and the look ends.
--- The look needs every tick: the rule hands it to the bot as its flights are handed over (ctx.state.docker); its rows
--- are the bot's 'MT_BOT dock suit_seat ...' rows. Everything but the keys and the click only reads.
+-- A player's sit-down after a suit trip, for the mission bot's suit rule (tools/dev/native_gate_bot_suit.lua):
+-- functions only, no rule. Back aboard, the player stands in the ship; the get-up key does nothing on foot (X4 for
+-- player 1, lockstep_pilot_foot_slots.h pfslot_get_up for players 2..N). A person sits down by looking at the pilot
+-- seat and clicking it, and so does the bot: it turns on the spot a step at a time with the walking turn key (recorded,
+-- replayed on every client in this player's scope, as the foot walks are), reads X4's crosshair after each step, and
+-- when the crosshair names a control position of its own ship (GetCompSlotControlPosition on the crosshair's component
+-- and connection) it clicks (TARGETMOUSE_SELECT as this client's own input, gate.pilot_stock_local, as K.transporter_ui
+-- clicks the booth button: X4's handler then runs the seat's U::ControlPositionAction, which lockstep_ui_compslot.h
+-- allows for slot 1 and captures as 'slot 1's seat at the apply', and for a slot 2..N on its own ship's seat records as
+-- its sit-down). A full turn without the seat tilts the view down a little (pulses of the FP_PITCH axis) and turns
+-- again; after the last turn the view is tilted back up and the look ends. The look needs every tick: the rule hands it
+-- to the bot as its flights are handed over (ctx.state.docker); its rows are the bot's 'MT_BOT dock suit_seat ...'
+-- rows. Everything but the keys and the click only reads.
 local M = X4LAN_MISSION_BOT
 local ffi = require('ffi')
 
@@ -268,6 +269,32 @@ function M.suit_seat_look(ctx, ship, passed)
  end
 
  return look
+end
+
+-- The interact menu's way to the seat, a person's other way (the chair's "Take Command of Ship"): the slot of the
+-- player's cockpit, room or ship that X4 names a pilot's control position for, and its seat action (M.ship_seat,
+-- native_gate_bot_ship_find.lua), performed as the menu performs it (PerformCompSlotPlayerAction: slot 1's seat at the
+-- apply, a slot 2..N's own seat its sit-down, lockstep_ui_compslot.h). A seat its ship's NPC pilot holds takes a second
+-- click: the first sends the NPC away and the player stays on foot (X4's ControlPositionAction; lockstep_pilot_helm.h
+-- for players 2..N). Live 4 Dec (two clients, 150 ms): player 1 seated by one click, player 2's click recorded and
+-- replayed on both clients, its ship's NPC sent away. The look above needs no such slot but does not turn far enough:
+-- one tick of the turn key turned the view about 0.016 rad (four full "turns" 1.3 rad, the same run). Returns the seat
+-- performed on, or nil (no seat found, the module not loaded, or X4 refused the call).
+function M.suit_seat_menu(ctx, ship)
+ if type(M.ship_seat) ~= 'function' then
+  return nil
+ end
+ local ok, seat = pcall(M.ship_seat, ctx, ship)
+ if not ok or not seat then
+  return nil
+ end
+ local done = pcall(function()
+  return ctx.C.PerformCompSlotPlayerAction(seat.slot, seat.id)
+ end)
+ if not done then
+  return nil
+ end
+ return seat
 end
 
 -- Hands a look to the bot's per-tick slot (as the suit's flights: ctx.state.docker). Returns the look.

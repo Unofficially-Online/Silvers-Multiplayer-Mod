@@ -96,6 +96,151 @@ static void test_pilot_hud_zone(void) {
     InterlockedExchange(&pres_open,saved_open);pslot_p1=saved_p1;phz_manager_at=saved_at;phz_scan=saved_scan;phz_on=saved_on;phz_reset();
     printf("pilot hud zone: the zone scanners on slot k's zone in its scope (slots 2, 3, 8), X4's outside rescan put right, other sources, not started, another player, no zone, off, fault tests PASS\n");
 }
+/* The scanners' event handlers (slots 114 changedzone, 118 changedhighwaysection), the 3 Dec report: on client k (slots 2,
+ * 3, 8) an event outside the scope runs no rescan (deferred) and the next scope pass takes slot k's zone; a deferred
+ * section event rescans slot k's highway, at most once per PHZ_SECTION_PASSES passes, and nothing outside a highway; on
+ * client 1 (and with another player in the manager) a section event outside a highway runs nothing, any other event runs
+ * X4's handler with its arguments; every handler call holds the RNG word; the install is all or none and is undone. */
+static unsigned tphz_zone_calls,tphz_section_calls;
+static void *tphz_ev_args[4];
+static double tphz_ev_time;
+static uint64_t tphz_rng_value;
+static uint64_t *tphz_rng(void) {return &tphz_rng_value;}
+static void tphz_zone_original(void *listener,void *sender,double time,void *zone,void *old_zone) {
+    tphz_zone_calls++;tphz_ev_args[0]=listener;tphz_ev_args[1]=sender;tphz_ev_args[2]=zone;tphz_ev_args[3]=old_zone;tphz_ev_time=time;tphz_rng_value+=7;
+}
+static void tphz_section_original(void *listener,void *sender,double time) {
+    tphz_section_calls++;tphz_ev_args[0]=listener;tphz_ev_args[1]=sender;tphz_ev_time=time;tphz_rng_value+=5;
+}
+static unsigned char tphz_is_highway(void *component,int klass) {(void)component;return klass==PHZ_ZONE_CLASS || klass==PHZ_HIGHWAY_CLASS;}
+static void test_pilot_hud_zone_events(void) {
+    static unsigned char manager[0x100],p1[0x300],other[0x300],rooms[4][0x300],ships[4][0x300],zones[4][0x300],highway[0x300],sector[0x300];
+    static unsigned char node[0x60],scanners[3][0x60];
+    static void *component_vt[0x11f0/8+1],*highway_vt[0x11f0/8+1],*scan_vt[PHZ_SCAN_SLOT+1],*event_vt[PHZ_VTABLES][PHZ_SECTION_SLOT+1];
+    static unsigned char *vector[3];
+    unsigned char *const saved_p1=pslot_p1,**const saved_at=phz_manager_at;const void *const saved_scan=phz_scan;
+    const int saved_on=phz_on,saved_installed=phz_events_installed;const LONG saved_open=pres_open;
+    void **saved_vtables[PHZ_VTABLES];memcpy(saved_vtables,phz_event_vtables,sizeof(saved_vtables));
+    void *const saved_zone_original=phz_zone_original,*const saved_section_original=phz_section_original;uint64_t *(*const saved_rng)(void)=phz_rng_word;
+    memset(component_vt,0,sizeof(component_vt));component_vt[PHZ_IS_CLASS/8]=(void*)tphz_is_class;
+    memset(highway_vt,0,sizeof(highway_vt));highway_vt[PHZ_IS_CLASS/8]=(void*)tphz_is_highway;
+    scan_vt[PHZ_SCAN_SLOT]=(void*)tphz_scan;
+    void *cvt=component_vt,*hvt=highway_vt,*svt=scan_vt,*none=NULL;
+    #define TPHZ_PUT(buffer,offset,value) do {void *v_=(void*)(value);memcpy((unsigned char*)(buffer)+(offset),&v_,8);} while(0)
+    #define TPHZ_HELD(i) tphz_held(scanners[i])
+    /* zones 0 (slot 1's) and 1..3 (the slots'), a highway; all in one sector; rooms 0..3 in ships 0..3 in zones 0..3 */
+    for(unsigned i=0;i<4;i++) {memcpy(zones[i],&cvt,8);zones[i][TPHZ_CLASS]=PHZ_ZONE_CLASS;TPHZ_PUT(zones[i],PHZ_PARENT,sector);uint64_t id=0x3d400u+i;memcpy(zones[i]+PHZ_ID,&id,8);}
+    memcpy(highway,&hvt,8);TPHZ_PUT(highway,PHZ_PARENT,sector);{uint64_t id=0x5f000u;memcpy(highway+PHZ_ID,&id,8);}
+    memcpy(sector,&cvt,8);sector[TPHZ_CLASS]=0x58;TPHZ_PUT(sector,PHZ_PARENT,none);
+    for(unsigned i=0;i<4;i++) {
+        memcpy(rooms[i],&cvt,8);rooms[i][TPHZ_CLASS]=0x54;TPHZ_PUT(rooms[i],PHZ_PARENT,ships[i]);
+        memcpy(ships[i],&cvt,8);ships[i][TPHZ_CLASS]=0x49;TPHZ_PUT(ships[i],PHZ_PARENT,zones[i]);
+    }
+    memcpy(p1,&cvt,8);p1[TPHZ_CLASS]=0x2e;TPHZ_PUT(p1,PHZ_PARENT,rooms[0]);
+    memcpy(other,&cvt,8);other[TPHZ_CLASS]=0x2e;TPHZ_PUT(other,PHZ_PARENT,rooms[1]);
+    /* the manager: X4's player, one node with the three scanners (all started, all on slot 1's zone) */
+    memset(manager,0,sizeof(manager));tphz_manager=manager;TPHZ_PUT(manager,PHZ_MANAGER_PLAYER,p1);
+    memset(node,0,sizeof(node));
+    TPHZ_PUT(manager,PHZ_MAP_HEADER+PHZ_NODE_LEFT,node);TPHZ_PUT(manager,PHZ_MAP_FIRST,node);TPHZ_PUT(node,PHZ_NODE_PARENT,manager+PHZ_MAP_HEADER);
+    for(unsigned i=0;i<3;i++) {vector[i]=scanners[i];memset(scanners[i],0,sizeof(scanners[i]));memcpy(scanners[i],&svt,8);scanners[i][PHZ_STARTED]=1;TPHZ_PUT(scanners[i],PHZ_ZONE,zones[0]);}
+    TPHZ_PUT(node,PHZ_NODE_BEGIN,&vector[0]);TPHZ_PUT(node,PHZ_NODE_END,&vector[3]);
+    unsigned char *manager_at=manager;
+    pslot_p1=p1;phz_manager_at=&manager_at;phz_scan=(const void*)tphz_scan;phz_events_installed=0;
+    /* the vtables as X4 has them: slots 114 and 118 X4's handler (here one per slot) */
+    for(unsigned i=0;i<PHZ_VTABLES;i++) {
+        memset(event_vt[i],0,sizeof(event_vt[i]));event_vt[i][PHZ_ZONE_SLOT]=(void*)tphz_zone_original;event_vt[i][PHZ_SECTION_SLOT]=(void*)tphz_section_original;
+        phz_event_vtables[i]=event_vt[i];
+    }
+    phz_zone_original=(void*)tphz_zone_original;phz_section_original=(void*)tphz_section_original;phz_rng_word=tphz_rng;
+    /* the install: all or none (a slot not X4's: refused, every slot back) */
+    event_vt[2][PHZ_SECTION_SLOT]=(void*)tphz_scan;
+    assert(!phz_events_install() && !phz_events_installed);
+    for(unsigned i=0;i<PHZ_VTABLES;i++) assert(event_vt[i][PHZ_ZONE_SLOT]==(void*)tphz_zone_original && (i==2 || event_vt[i][PHZ_SECTION_SLOT]==(void*)tphz_section_original));
+    event_vt[2][PHZ_SECTION_SLOT]=(void*)tphz_section_original;
+    assert(phz_events_install() && phz_events_installed && phz_events_intact() && phz_events_install());
+    for(unsigned i=0;i<PHZ_VTABLES;i++) assert(event_vt[i][PHZ_ZONE_SLOT]==(void*)phz_on_zone && event_vt[i][PHZ_SECTION_SLOT]==(void*)phz_on_section);
+    phz_on=1;phz_reset();
+    #define TPHZ_ZONE_EVENT(listener) ((phz_zone_fn)event_vt[1][PHZ_ZONE_SLOT])((listener),p1,12.5,zones[1],zones[0])
+    #define TPHZ_SECTION_EVENT(listener) ((phz_section_fn)event_vt[3][PHZ_SECTION_SLOT])((listener),p1,13.5)
+    const unsigned slots[3]={2,3,8};
+    for(unsigned j=0;j<3;j++) {
+        const unsigned room=1+j;(void)slots[j];   /* slot k's room in its own ship and zone */
+        phz_reset();                              /* this client's counters from 0, no forced rescan yet */
+        /* client k outside its scope: neither event runs X4's rescan, the RNG word untouched */
+        InterlockedExchange(&pres_open,0);tphz_zone_calls=tphz_section_calls=0;tphz_rng_value=0x1234;
+        const LONG64 deferred=phz_ev_deferred;
+        TPHZ_ZONE_EVENT(scanners[0]);TPHZ_SECTION_EVENT(scanners[1]);
+        assert(!tphz_zone_calls && !tphz_section_calls && tphz_rng_value==0x1234 && phz_ev_deferred==deferred+2);
+        assert(phz_deferred==(PHZ_DEFER_ZONE|PHZ_DEFER_SECTION));
+        /* the scope pass: slot k's zone (not a highway), the section event dropped, no forced rescan */
+        InterlockedExchange(&pres_open,1);TPHZ_PUT(p1,PHZ_PARENT,rooms[room]);
+        {   const LONG64 rescans=phz_rescans,forced=phz_ev_forced;tphz_calls=0;phz_scope_pass();
+            assert(tphz_calls==3 && phz_rescans==rescans+3 && phz_ev_forced==forced && !phz_deferred);
+            for(unsigned i=0;i<3;i++) assert(TPHZ_HELD(i)==zones[room]);}
+        /* a section event again: slot k not in a highway, so the next pass rescans nothing */
+        InterlockedExchange(&pres_open,0);TPHZ_PUT(p1,PHZ_PARENT,rooms[0]);TPHZ_SECTION_EVENT(scanners[2]);
+        assert(!tphz_section_calls && phz_deferred==PHZ_DEFER_SECTION);
+        InterlockedExchange(&pres_open,1);TPHZ_PUT(p1,PHZ_PARENT,rooms[room]);
+        tphz_calls=0;phz_scope_pass();assert(!tphz_calls && !phz_deferred);
+        /* slot k's ship in a highway: the pass takes the highway; a section event then rescans all three, once per interval */
+        TPHZ_PUT(ships[room],PHZ_PARENT,highway);tphz_calls=0;phz_scope_pass();
+        assert(tphz_calls==3 && TPHZ_HELD(0)==highway && phz_last_to==0x5f000u);
+        tphz_calls=0;phz_scope_pass();assert(!tphz_calls);                       /* no event: nothing */
+        InterlockedExchange(&pres_open,0);TPHZ_PUT(p1,PHZ_PARENT,rooms[0]);TPHZ_SECTION_EVENT(scanners[0]);
+        InterlockedExchange(&pres_open,1);TPHZ_PUT(p1,PHZ_PARENT,rooms[room]);
+        {   const LONG64 forced=phz_ev_forced;tphz_calls=0;phz_scope_pass();
+            assert(tphz_calls==3 && phz_ev_forced==forced+1 && !phz_deferred && TPHZ_HELD(2)==highway);
+            /* the next event right after: kept for later, forced again PHZ_SECTION_PASSES passes after the last */
+            const LONG64 at=phz_passes;
+            InterlockedExchange(&pres_open,0);TPHZ_PUT(p1,PHZ_PARENT,rooms[0]);TPHZ_SECTION_EVENT(scanners[0]);
+            InterlockedExchange(&pres_open,1);TPHZ_PUT(p1,PHZ_PARENT,rooms[room]);
+            unsigned waited=0;
+            for(tphz_calls=0;!tphz_calls && waited<2u*PHZ_SECTION_PASSES;waited++) {
+                phz_scope_pass();
+                if(!tphz_calls) assert(phz_deferred==PHZ_DEFER_SECTION);
+            }
+            assert(tphz_calls==3 && phz_passes==at+(LONG64)PHZ_SECTION_PASSES && phz_ev_forced==forced+2 && !phz_deferred);}
+        /* back out of the highway; the scope closes with X4's player in slot 1's room */
+        TPHZ_PUT(ships[room],PHZ_PARENT,zones[room]);TPHZ_PUT(p1,PHZ_PARENT,rooms[0]);InterlockedExchange(&pres_open,0);
+        for(unsigned i=0;i<3;i++) TPHZ_PUT(scanners[i],PHZ_ZONE,zones[0]);
+    }
+    /* client k inside its scope: X4's handler runs (the walk finds slot k's zone there), its RNG draw held */
+    {   InterlockedExchange(&pres_open,1);TPHZ_PUT(p1,PHZ_PARENT,rooms[2]);tphz_zone_calls=0;tphz_rng_value=0x55;
+        const LONG64 moved=phz_ev_rng;TPHZ_ZONE_EVENT(scanners[1]);
+        assert(tphz_zone_calls==1 && tphz_ev_args[0]==scanners[1] && tphz_ev_args[1]==p1 && tphz_ev_args[2]==zones[1] && tphz_ev_args[3]==zones[0]);
+        assert(tphz_ev_time==12.5 && tphz_rng_value==0x55 && phz_ev_rng==moved+1 && !phz_deferred);
+        TPHZ_PUT(p1,PHZ_PARENT,rooms[0]);InterlockedExchange(&pres_open,0);}
+    /* client k with another player in the manager: as client 1 (below) */
+    {   TPHZ_PUT(manager,PHZ_MANAGER_PLAYER,other);tphz_zone_calls=tphz_section_calls=0;
+        const LONG64 skipped=phz_ev_skipped;TPHZ_SECTION_EVENT(scanners[0]);TPHZ_ZONE_EVENT(scanners[0]);
+        assert(!tphz_section_calls && tphz_zone_calls==1 && phz_ev_skipped==skipped+1 && !phz_deferred);
+        TPHZ_PUT(manager,PHZ_MANAGER_PLAYER,p1);}
+    /* client 1: X4's handlers, a section event only in a highway, every call's RNG draw held */
+    phz_on=0;
+    {   tphz_zone_calls=tphz_section_calls=0;tphz_rng_value=9;
+        const LONG64 skipped=phz_ev_skipped,moved=phz_ev_rng,deferred=phz_ev_deferred;
+        TPHZ_ZONE_EVENT(scanners[2]);
+        assert(tphz_zone_calls==1 && tphz_ev_args[0]==scanners[2] && tphz_ev_args[2]==zones[1] && tphz_ev_args[3]==zones[0] && tphz_rng_value==9 && phz_ev_rng==moved+1);
+        TPHZ_SECTION_EVENT(scanners[2]);assert(!tphz_section_calls && phz_ev_skipped==skipped+1);           /* player 1 in zone 0 */
+        TPHZ_PUT(ships[0],PHZ_PARENT,highway);TPHZ_SECTION_EVENT(scanners[2]);                             /* player 1 in a highway */
+        assert(tphz_section_calls==1 && tphz_ev_args[0]==scanners[2] && tphz_ev_args[1]==p1 && tphz_ev_time==13.5 && tphz_rng_value==9 && phz_ev_rng==moved+2);
+        TPHZ_PUT(ships[0],PHZ_PARENT,zones[0]);
+        TPHZ_PUT(p1,PHZ_PARENT,sector);TPHZ_SECTION_EVENT(scanners[2]);assert(tphz_section_calls==2);     /* no zone: X4's */
+        TPHZ_PUT(p1,PHZ_PARENT,rooms[0]);
+        assert(phz_ev_deferred==deferred && !phz_deferred);}
+    {char row[200];assert(phz_status(row,sizeof(row)) && strstr(row," hud_events=1/"));}
+    /* the uninstall: X4's handlers back */
+    phz_events_uninstall();assert(!phz_events_installed && phz_events_intact());
+    for(unsigned i=0;i<PHZ_VTABLES;i++) assert(event_vt[i][PHZ_ZONE_SLOT]==(void*)tphz_zone_original && event_vt[i][PHZ_SECTION_SLOT]==(void*)tphz_section_original);
+    #undef TPHZ_SECTION_EVENT
+    #undef TPHZ_ZONE_EVENT
+    #undef TPHZ_HELD
+    #undef TPHZ_PUT
+    InterlockedExchange(&pres_open,saved_open);pslot_p1=saved_p1;phz_manager_at=saved_at;phz_scan=saved_scan;phz_on=saved_on;
+    memcpy(phz_event_vtables,saved_vtables,sizeof(saved_vtables));phz_events_installed=saved_installed;
+    phz_zone_original=saved_zone_original;phz_section_original=saved_section_original;phz_rng_word=saved_rng;phz_reset();
+    printf("pilot hud zone events: X4's rescans from events deferred on client k outside its scope (slots 2, 3, 8), its highway rescanned once per interval, nothing outside a highway, client 1's section events only in a highway, the RNG held, install all or none PASS\n");
+}
 static void test_pilot_hud_zone_image(const char *path) {
     FILE *f=fopen(path,"rb");assert(f);IMAGE_DOS_HEADER dos;IMAGE_NT_HEADERS64 nt;IMAGE_SECTION_HEADER sections[32];
     assert(fread(&dos,1,sizeof(dos),f)==sizeof(dos) && dos.e_magic==IMAGE_DOS_SIGNATURE && !fseek(f,dos.e_lfanew,SEEK_SET));
@@ -116,7 +261,25 @@ static void test_pilot_hud_zone_image(const char *path) {
         assert(!strcmp(text,names[i]));
         assert(test_pnat_file_bytes(f,sections,count,phz_vtables[i]+8u*569u,16,bytes));
         memcpy(&v,bytes,8);assert(v==0x140000000ULL+x4_rva(0xad8f00u));memcpy(&v,bytes+8,8);assert(v==0x140000000ULL+x4_rva(PHZ_SCAN));
+        /* slots 114 (changedzone) and 118 (changedhighwaysection): the handler 0xad92e0 */
+        assert(test_pnat_file_bytes(f,sections,count,phz_vtables[i]+8u*PHZ_ZONE_SLOT,8,bytes));memcpy(&v,bytes,8);assert(v==0x140000000ULL+x4_rva(PHZ_EVENT));
+        assert(test_pnat_file_bytes(f,sections,count,phz_vtables[i]+8u*PHZ_SECTION_SLOT,8,bytes));memcpy(&v,bytes,8);assert(v==0x140000000ULL+x4_rva(PHZ_EVENT));
     }
+    /* the two events: U::ChangedHighwaySectionEvent (vtable 0x2b18578: slot 1 its id 0x4b, slot 2 the dispatch 0x5be230 to +0x3b0)
+     * and U::ChangedZoneEvent (vtable 0x2ba9a88: slot 1 its id 0x57, slot 2 the dispatch 0x9b5020 reading +0x390) */
+    {   static const struct {unsigned vtable,id_fn,dispatch;unsigned char id;} events[]={{0x2b18578u,0x5be220u,PHZ_SECTION_DISPATCH,0x4b},{0x2ba9a88u,0x6a0e00u,0x9b5020u,0x57}};
+        for(unsigned i=0;i<2;i++) {
+            uint64_t v=0;const unsigned char ret[6]={0xb8,events[i].id,0,0,0,0xc3};
+            assert(test_pnat_file_bytes(f,sections,count,events[i].vtable+8u,16,bytes));
+            memcpy(&v,bytes,8);assert(v==0x140000000ULL+x4_rva(events[i].id_fn));memcpy(&v,bytes+8,8);assert(v==0x140000000ULL+x4_rva(events[i].dispatch));
+            assert(test_pnat_file_bytes(f,sections,count,events[i].id_fn,6,bytes) && !memcmp(bytes,ret,6));
+        }}
+    /* the handler: movaps xmm1, xmm2 and jmp the rescan; the dispatches' slots */
+    {   int32_t r=0;assert(test_pnat_file_bytes(f,sections,count,PHZ_EVENT,8,bytes) && bytes[0]==0x0f && bytes[1]==0x28 && bytes[2]==0xca && bytes[3]==0xe9);
+        memcpy(&r,bytes+4,4);assert(X4REL(PHZ_EVENT+8u,r)==0xad8f30u);}
+    {   static const unsigned char section_jump[7]={0x48,0xff,0xa0,0xb0,0x03,0,0},zone_load[7]={0x4c,0x8b,0xb8,0x90,0x03,0,0};
+        assert(test_pnat_file_bytes(f,sections,count,0x5be23cu,7,bytes) && !memcmp(bytes,section_jump,7));
+        assert(test_pnat_file_bytes(f,sections,count,0x9b505au,7,bytes) && !memcmp(bytes,zone_load,7));}
     /* rip-relative loads of the manager: the rescan, slot 570, and the UI controller's copy of [0x6cf2788] */
     #define TPHZ_RIP(site,len,target) do {int32_t r_;assert(test_pnat_file_bytes(f,sections,count,(site),(len),bytes));memcpy(&r_,bytes+(len)-4,4); \
         assert(X4REL((unsigned)((site)+(len)),r_)==(unsigned)(target));} while(0)
@@ -136,5 +299,5 @@ static void test_pilot_hud_zone_image(const char *path) {
     for(unsigned i=0;i<sizeof(sites)/sizeof(*sites);i++)
         assert(test_pnat_file_bytes(f,sections,count,sites[i].rva,sites[i].size,bytes) && !memcmp(bytes,sites[i].code,sites[i].size));
     fclose(f);
-    printf("pilot hud zone image: pins, the four scanner classes' slots 569/570, the manager's loads and offsets PASS\n");
+    printf("pilot hud zone image: pins, the four scanner classes' slots 569/570 and 114/118, the two events' dispatch, the manager's loads and offsets PASS\n");
 }

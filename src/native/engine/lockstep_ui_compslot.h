@@ -32,9 +32,10 @@
  *             airlock and the control position (X4's own player; lockstep_pilot_death.h adopts the vehicle X4 puts it
  *             into). Every other class and every other slot is refused, its class named in the status (last=).
  *   seat      slots 2..N, walking: the control position of a seat in the slot's own ship is not performed (X4 would seat
- *             its own player, slot 1's). The click becomes the slot's GET_UP in its stock record, which is its sit-down
- *             while it walks (lockstep_pilot_foot_slots.h pfslot_get_up); no event of this module. A seat of another
- *             ship stays refused.
+ *             its own player, slot 1's). The click becomes the slot's GET_UP with the value PFOOT_SEAT_CLICK in its stock
+ *             record, which is its sit-down while it walks (lockstep_pilot_foot_slots.h pfslot_get_up; the get-up key
+ *             itself, value 0, does nothing while it walks, as for X4's own player); no event of this module. A seat of
+ *             another ship stays refused.
  *   airlock   slots 2..N, walking: the airlock of the slot's own ship is captured as an event of this module and at the
  *             apply never performed (X4's event would eject its own player): the death module takes the slot out into a
  *             spacesuit of its own (lockstep_pilot_death.h pvehk_*, needs native_gate_pilot_death_suit).
@@ -288,12 +289,14 @@ static int uics_refuse(unsigned index,uint64_t *ret) {
     InterlockedIncrement64(&uics_refused);*ret=0;
     return index<uiguard_count && uiguard_selected(&uiguard_tab[index])?0:1;
 }
+/* Slot k's click on its own seat into its stock record (header, seat): GET_UP marked as the seat's, never the key. */
+static int uics_seat_record(void) {return pnat_is_live() && pstk_record_event(PSTK_ACTION,PFOOT_GET_UP,PFOOT_SEAT_CLICK);}
 /* What a peeked action of this client's slot becomes: slot k's own seat its sit-down, an allowed class the event. `ok` is
  * the caller's answer for "done" (the export's true; the Lua function's no results). */
 static int uics_capture(unsigned index,uint64_t *ret,uint64_t ok,uint64_t component_id,const char *name,size_t length,unsigned action,uint32_t klass) {
     uics_last=klass;
     if(pstk_capture_slot>=2 && uics_slot_seat(pstk_capture_slot,klass,uirep_component(component_id))) {
-        if(!pnat_is_live() || !pstk_record_event(0u,PFOOT_GET_UP,0u)) return uics_refuse(index,ret);
+        if(!uics_seat_record()) return uics_refuse(index,ret);
         InterlockedIncrement64(&uics_seat_clicks);*ret=ok;return 1;
     }
     if(!uics_verdict(pstk_capture_slot,klass)) return uics_refuse(index,ret);

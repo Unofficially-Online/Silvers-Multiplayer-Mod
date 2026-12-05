@@ -743,6 +743,37 @@ class CaptureScriptTests(unittest.TestCase):
         self.assertIsNone(lua.globals().saved)
         self.assertTrue(any('ERROR' in line and 'native saving unavailable' in line for line in lua.globals().logs.values()))
 
+    def test_the_save_wait_says_x4s_reason(self):
+        """4 Dec 2026, a host's capture of the Terran cadet start: 180 s without a save and no row said why. The rows
+        now carry X4's own reason (what its options menu says on Save), whether a conversation runs and the queued
+        notifications; a new reason is said again. Synthetic: X4's functions stood in."""
+        lua = self.capture()
+        g = lua.globals()
+        lua.execute("""reason='conversationactive'
+          local C=require('ffi').C
+          C.GetSaveInquiryReason=function() return reason end
+          C.IsConversationActive=function() return reason=='conversationactive' end
+          C.GetNumNotifications=function() return 2 end
+          IsSavingPossible=function() return false end;update();update();now=20;update()""")
+        rows = [line for line in g.logs.values() if 'NATIVE_SNAPSHOT' in line]
+        self.assertTrue(any('SAVE_WAIT' in r and 'reason=conversationactive conversation=true notifications=2' in r for r in rows), rows)
+        self.assertFalse(any('SAVE_REFUSED' in r for r in rows))       # the same reason: said once
+        lua.execute("reason='interactivenotification';now=25;update();now=200;update()")
+        rows = [line for line in g.logs.values() if 'NATIVE_SNAPSHOT' in line]
+        self.assertTrue(any('SAVE_REFUSED time=25 reason=interactivenotification conversation=false' in r for r in rows), rows)
+        self.assertTrue(any('ERROR' in r and 'native saving unavailable (reason=interactivenotification' in r for r in rows), rows)
+        # an X4 without those functions: the wait goes on as before, the reason unknown
+        lua = self.capture()
+        lua.execute('IsSavingPossible=function() return false end;update();update()')
+        rows = [line for line in lua.globals().logs.values() if 'SAVE_WAIT' in line]
+        self.assertTrue(rows and rows[0].endswith('reason=? conversation=? notifications=?'), rows)
+        # a test's shorter wait (X4LS_TEST_CAPTURE_SAVE_WAIT): the refusal ends the capture after that many game seconds
+        lua = self.capture('X4LAN_CONFIG.native_gate_snapshot_save_wait=5')
+        lua.execute('IsSavingPossible=function() return false end;update();update();now=14.5;update()')
+        self.assertFalse(any('ERROR' in line for line in lua.globals().logs.values()))
+        lua.execute('now=15.5;update()')                               # SAVE_WAIT at second 10
+        self.assertTrue(any('ERROR' in line and 'native saving unavailable' in line for line in lua.globals().logs.values()))
+
     def test_a_failed_or_missing_hull_stops_the_capture_loudly(self):
         lua = self.capture('X4LAN_CONFIG.native_gate_snapshot_hulls=2')
         lua.execute("update();callbacks['X4LAN_SessionHulls.Ready'](nil,-1);update();update()")

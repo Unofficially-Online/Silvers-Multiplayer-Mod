@@ -754,6 +754,10 @@ function UI.session_page(ftable, info)
 end
 
 if lobby_config.session then   -- after the load: the session is on, no menu
+  -- This UI state was built with the session's config: the game loaded, or X4 is back in its start menu after it (X4's
+  -- own Exit to the main menu). There the probe's page is the Multiplayer entry (native_gate_probe.lua,
+  -- mp_menu_back_at_start): this X4 holds the gate, and the next game needs it started again.
+  X4LAN_LOBBY_AFTER_LOAD = true
   run_files()
   return
 end
@@ -1069,7 +1073,8 @@ local function whole(number)
   return math.floor(number + 0.5)
 end
 
--- state.network as one line: 'Connection: direct (UPnP), ping 38 ms'.
+-- state.network as one line: 'Connection: direct (UPnP), ping 38 ms'; before the game starts (the way is chosen then)
+-- 'Connection: ready, ping 38 ms'.
 local function network_line(network)
   if type(network) ~= 'table' then
     return nil
@@ -1087,7 +1092,7 @@ local function network_line(network)
   if not how and not ping then
     return nil
   end
-  local text = 'Connection: ' .. (how or 'being set up')
+  local text = 'Connection: ' .. (how or 'ready')
   if ping then
     text = text .. ', ping ' .. whole(ping) .. ' ms'
   end
@@ -2836,6 +2841,26 @@ end
 local PROGRESS_STATUS = {preparing = 'Getting the game ready', joining = 'Joining the game', loading = 'Loading the game',
   session = 'Starting the game'}
 
+-- The seconds to the common load, counted on by the page itself. The launcher's 'loading' states say them (load_in, with
+-- the line "The game loads in N s: ..."), a new state each second; but on 'session' the page runs the session's files
+-- and reads no state any more, so the line it drew last stood still until the load (seen live 4 Dec).
+-- The last 'loading' line is kept with X4's clock at its arrival (apply_state), and the status line counts its seconds
+-- down from there, through 'session' too, to 0.
+local function load_countdown()
+  if not lobby.load_line then
+    return nil
+  end
+  return function()
+    local text, seconds, got = lobby.load_line, lobby.load_in, lobby.load_got
+    if not text then
+      return ''
+    end
+    local left = math.max(0, math.ceil(seconds - (now() - got)))
+    return (text:gsub('loads in %d+ s', 'loads in ' .. left .. ' s', 1))
+  end
+end
+native.load_countdown = load_countdown
+
 local function cancel_text()
   local current = phase()
   if current == 'loading' or current == 'session' then
@@ -2847,7 +2872,8 @@ end
 function native.progress_view(options, frame, head)
   local current = phase()
   local first = line(1)
-  local status = current == 'loading' and first ~= '' and first or moving(PROGRESS_STATUS[current] or 'Working')
+  local status = (current == 'loading' or current == 'session') and load_countdown()
+    or current == 'loading' and first ~= '' and first or moving(PROGRESS_STATUS[current] or 'Working')
   status_row(head, status)
   restarted_row(head)
   UI.section(head, 5, 'Getting ready', nil, 2)
@@ -3540,7 +3566,11 @@ local function first_browse()
   request('BROWSE')
 end
 
--- lobby.show (x4ls lobby --show, a test switch): the page opens by itself once, as if Multiplayer had been chosen.
+-- lobby.show (x4ls lobby --show; the Steam helper's lobby always): the page opens by itself once, as if Multiplayer had
+-- been chosen. Tried at every poll until it has opened, not only when a new state comes: the options menu may be
+-- registered after the first state was read. And on 'session' too, before the session's config replaces the page's:
+-- an X4 that starts with the session already installed (a story session's restart for its load order, a first start
+-- straight into a join) may read 'session' first, and until 0.25.2 showed X4's plain main menu until the load (3 Dec).
 local function show_once(state)
   if not lobby_config.show or lobby.shown or not lobby.installed or state.phase == 'starting' then
     return
@@ -3578,10 +3608,18 @@ end
 local function apply_state(state)
   local changed = state.phase ~= lobby.state.phase
   lobby.state = state
+  local load_in = tonumber(state.load_in)   -- the countdown's start (load_countdown); kept through 'session'
+  if state.phase == 'loading' and load_in and type(state.lines) == 'table' and state.lines[1] then
+    lobby.load_line, lobby.load_in, lobby.load_got = tostring(state.lines[1]), load_in, now()
+  elseif state.phase ~= 'loading' and state.phase ~= 'session' then
+    lobby.load_line, lobby.load_in, lobby.load_got = nil, nil, nil
+  end
   if changed then
     note('PHASE ' .. tostring(state.phase))
   end
   if state.phase == 'session' and not PIPE then
+    pcall(try_install)   -- the menu, if it came this frame: the page shows the join's state until the game loads
+    show_once(state)
     start_session()
     return
   end
@@ -3651,6 +3689,7 @@ local function update()
       return
     end
   end
+  show_once(lobby.state)   -- the menu was not there yet when this state came: the page opens now, not at the next one
   pcall(first_browse)
 end
 lobby.update = update

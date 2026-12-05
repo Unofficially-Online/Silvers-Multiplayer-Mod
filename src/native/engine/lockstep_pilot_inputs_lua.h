@@ -416,10 +416,14 @@ static int lua_cutscene_ready_row(lua_State *L) {
 /* gate.crash_note(note path, debug log path or nil): an unhandled exception writes one CRASH line
  * there before X4's own crash handling (lockstep_crash_note.h). 1, or 0 for a bad path. The probe
  * arms it as soon as the gate is loaded, before gate.start names the UI thread: it is process-wide
- * and binds to no thread, so it does not ask accept_ui (which refuses before the start). */
+ * and binds to no thread, so it does not ask accept_ui (which refuses before the start). With it the
+ * player-gone guard (lockstep_player_gone.h), once X4 is verified: here after a gate start (a UI reload),
+ * else at the start; its refusal leaves X4's calls and the note as they are. */
 static int lua_crash_note(lua_State *L) {
     const char *note=p_lua_tolstring(L,1,NULL),*log=p_lua_tolstring(L,2,NULL);
-    p_lua_pushnumber(L,crash_note_arm(note,log));return 1;
+    const int armed=crash_note_arm(note,log);
+    if(armed) pgone_install();
+    p_lua_pushnumber(L,armed);return 1;
 }
 /* gate.arm_early(file path, arm second): the launcher's earlier common second to load at. A snapshot session's clients
  * wait in the start menu for one agreed UTC second (native_gate_arm_at), budgeted before any of them is started. When
@@ -658,6 +662,19 @@ static int lua_pilot_death_out(lua_State *L) {
                        pvehk_ask((unsigned)slot,stats.issued));
     return 1;
 }
+/* gate.pilot_suit_wares(slot): what X4's eject would build slot 2..N's spacesuit from (lockstep_pilot_death.h psuit_wares):
+ * the suit macro of the slot's own player and "ware:count,..." by ware id (the wares tagged equipment it holds, the suit's
+ * built-in engine), or nil and why. Read only; the probe hands it to MD's Suit cue with the event. */
+static int lua_pilot_suit_wares(lua_State *L) {
+    double slot=p_lua_tonumber(L,1);psuit_list l;char text[PSUIT_WARES*(PSUIT_ID+12)];
+    if(!accept_ui() || !pdeath_armed || !isfinite(slot) || floor(slot)!=slot || slot<2 || slot>PILOT_SLOTS) {
+        p_lua_pushnil(L);p_lua_pushlstring(L,"slot",4);return 2;
+    }
+    if(!psuit_wares((unsigned)slot,&l)) {p_lua_pushnil(L);p_lua_pushlstring(L,l.why,strlen(l.why));return 2;}
+    const size_t n=psuit_text(&l,text,sizeof(text));
+    if(l.n && !n) {p_lua_pushnil(L);p_lua_pushlstring(L,"text",4);return 2;}
+    p_lua_pushlstring(L,l.macro,strlen(l.macro));p_lua_pushlstring(L,text,n);return 2;
+}
 static int lua_pilot_death_status(lua_State *L) {
     char out[2048];int n=accept_ui() && pdeath_armed?pdeath_status(out,sizeof(out)):0;
     if(n) p_lua_pushlstring(L,out,(size_t)n);else p_lua_pushnil(L);return 1;
@@ -746,6 +763,92 @@ static int lua_pilot_stock_local(lua_State *L) {
         ok=bits<=1 || k==PSTK_RANGE?pstk_local_press(k,(unsigned)id,bits):0;
     }
     p_lua_pushnumber(L,ok);return 1;
+}
+/* gate.pilot_magnet(): a test reading of every player's container magnet, nothing written: 'K=F.S' for slot 1 (X4's own
+ * player) and every slot 2..N with a player object, comma separated. F: Player+0x8a68c, X4's flag that SetLootMagnet
+ * 0x735d80 sets (the LOOTMAGNET state's case of the player's input handler 0x71c640, replayed in the slot's scope) and
+ * that U::Player's update 0x7113e0 tests at 0x713248 before the pull 0x735e80; S: 1 while its loop sound (+0x8a690)
+ * plays. nil when SetLootMagnet's head is not the known one (another layout: nothing is read). */
+#define PMAG_SET 0x735d80u
+#define PMAG_FLAG 0x8a68cu
+#define PMAG_SOUND 0x8a690u
+static const unsigned char pmag_set_head[18]={0x40,0x53,0x48,0x81,0xec,0x80,0x00,0x00,0x00,0x48,0x8b,0xd9,0x38,0x91,0x8c,0xa6,0x08,0x00};
+static int pmag_text(char *out,size_t capacity) {
+    unsigned char head[sizeof(pmag_set_head)];
+    if(!pnat_base || !read_local(X4B(pnat_base,PMAG_SET),head,sizeof(head)) || memcmp(head,pmag_set_head,sizeof(head))) return 0;
+    int n=0;
+    for(unsigned k=1;k<=PILOT_SLOTS && n>=0 && (size_t)n<capacity;k++) {
+        const unsigned char *player=k==1?pslot_p1:pslots[k].player;
+        unsigned char flag=0;uint32_t sound=0;
+        if(!player || !read_local(player+PMAG_FLAG,&flag,1) || !read_local(player+PMAG_SOUND,&sound,4)) continue;
+        n+=snprintf(out+n,capacity-(size_t)n,"%s%u=%u.%u",n?",":"",k,(unsigned)flag,sound?1u:0u);
+    }
+    return n>0 && (size_t)n<capacity?n:0;
+}
+/* The magnet key's replay for another slot (pstk_replay_walk). X4's case of the player's input handler 0x71c640 for
+ * INPUT_STATE_LOOTMAGNET (0x71c79e) is SetLootMagnet(the universe's player, value), then the input feedback 0x1257a20 on
+ * this PC's screen: the ticker "Container Magnet activated" / "deactivated" and its voice. In slot k's scope the
+ * universe's player is P_k, so the flag was always the slot's own; the feedback was every client's: each player saw and
+ * heard the others' magnet go on and off (the 3 Dec three-player game: "Container Magnet deactivated" on a client whose
+ * player held its key, player 2's and 3's keys near each other, the host far away). SetLootMagnet itself starts the
+ * magnet's loop sound on the player's sound source (+0x30) when the flag goes on and stops it when it goes off: on
+ * another client that hum was the other player's too. Another slot's key (slot 1: no scope, on a client of slot 2..N;
+ * slot k: its scope, on any other client) now sets only the flag that SetLootMagnet would have set on the same player
+ * (what Player::Move's pull reads, 0x713248): no hum here. A hum of that player's that already plays here (none in a
+ * session: X4's case never ran for it on this client) is stopped by SetLootMagnet itself. Then X4's input feedback with
+ * the case's own arguments (the manager [0x6cf1890], 0x50, 2 on / 0x14 off, 0x4d, 0.0), which lockstep_input_feedback.h
+ * answers for the key's player: no ticker on this client, the voice line queued on every client (simulation state) and
+ * heard on the key's own client. This client's own key runs X4's handler as before. Pins (else X4's handler, counted
+ * plain): the case's movzx edx,bl; mov rcx,r8, its call of SetLootMagnet and its call of the feedback, SetLootMagnet's
+ * head (the flag's offset). Status in gate.pilot_magnet(): notices=own/kept/plain. */
+#define PMAG_HANDLER 0x71c640u
+#define PMAG_STATE 0x50
+#define PMAG_CASE 0x71c79eu
+#define PMAG_CASE_CALL 0x71c7a4u
+#define PMAG_FEEDBACK_CALL 0x71c7d1u
+#define PMAG_FEEDBACK 0x1257a20u
+#define PMAG_MANAGER 0x6cf1890u
+typedef void (*pmag_feedback_fn)(void *manager,int id,int state,int kind,void *unused,float value);
+static void (*pmag_feedback_test)(int state);   /* tests: in place of X4's feedback */
+static const unsigned char pmag_case_head[6]={0x0f,0xb6,0xd3,0x49,0x8b,0xc8};   /* movzx edx,bl; mov rcx,r8 */
+static volatile LONG64 pmag_own,pmag_kept,pmag_plain;
+static int pmag_pins_state;   /* 0 not yet checked, 1 held, -1 refused */
+static uint32_t pmag_call_target(unsigned site) {
+    unsigned char b[5];int32_t rel;
+    if(!read_local(X4B(pnat_base,site),b,5) || b[0]!=0xe8) return 0;
+    memcpy(&rel,b+1,4);return X4REL(site+5u,rel);
+}
+static int pmag_pins(void) {
+    if(pmag_pins_state) return pmag_pins_state>0;
+    unsigned char head[sizeof(pmag_set_head)],kase[sizeof(pmag_case_head)];
+    const int ok=pnat_base && read_local(X4B(pnat_base,PMAG_SET),head,sizeof(head)) && !memcmp(head,pmag_set_head,sizeof(head)) &&
+        read_local(X4B(pnat_base,PMAG_CASE),kase,sizeof(kase)) && !memcmp(kase,pmag_case_head,sizeof(kase)) &&
+        pmag_call_target(PMAG_CASE_CALL)==PMAG_SET && pmag_call_target(PMAG_FEEDBACK_CALL)==PMAG_FEEDBACK;
+    pmag_pins_state=ok?1:-1;return ok;
+}
+/* 1 when the key was another slot's and its flag was set here (no hum, X4's feedback for that slot); 0: the caller runs
+ * X4's handler. */
+static int pmag_key_walk(void *handler,unsigned kind,int id,uint32_t value) {
+    if(kind!=PSTK_STATE || id!=PMAG_STATE || value>1 || !pnat_base || handler!=(void*)X4B(pnat_base,PMAG_HANDLER)) return 0;
+    const unsigned slot=pstk_scope_slot?pstk_scope_slot:1u,own=pstk_capture_slot?pstk_capture_slot:1u;
+    if(slot==own) {InterlockedIncrement64(&pmag_own);return 0;}
+    unsigned char *universe=NULL,*player=NULL;
+    if(!pmag_pins() || !read_local(X4B(pnat_base,VPL_UNIVERSE),&universe,8) || !universe ||
+       !read_local(universe+VPS_SINGLETON,&player,8) || !player) {InterlockedIncrement64(&pmag_plain);return 0;}
+    uint32_t hum=0;
+    if(!value && read_local(player+PMAG_SOUND,&hum,4) && hum) ((void(*)(void*,unsigned char))(void*)X4B(pnat_base,PMAG_SET))(player,0);
+    else *(volatile unsigned char*)(player+PMAG_FLAG)=(unsigned char)value;
+    void *manager=NULL;   /* X4's feedback call of the case (0x71c7a9..0x71c7d1), for the key's player */
+    if(pmag_feedback_test) pmag_feedback_test(value?2:0x14);
+    else if(read_local(X4B(pnat_base,PMAG_MANAGER),&manager,8) && manager)
+        ((pmag_feedback_fn)(void*)X4B(pnat_base,PMAG_FEEDBACK))(manager,PMAG_STATE,value?2:0x14,0x4d,NULL,0.0f);
+    InterlockedIncrement64(&pmag_kept);return 1;
+}
+static int lua_pilot_magnet(lua_State *L) {
+    char out[192];int n=accept_ui()?pmag_text(out,sizeof(out)):0;
+    if(n) {const int m=snprintf(out+n,sizeof(out)-(size_t)n," notices=%lld/%lld/%lld",(long long)pmag_own,(long long)pmag_kept,(long long)pmag_plain);
+           n=m>0 && (size_t)(n+m)<sizeof(out)?n+m:0;}
+    if(n) p_lua_pushlstring(L,out,(size_t)n);else p_lua_pushnil(L);return 1;
 }
 /* gate.pilot_stock_frame(): PSTOCK_1:tick:events:record hash:flight:settings for the digest,
  * then |Sk:events:record hash:flight for every stock slot k of 2..N. */

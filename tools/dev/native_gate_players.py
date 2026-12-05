@@ -81,6 +81,7 @@ MAX_PLAYERS = 8   # the pilot modules' slots (PILOT_SLOTS, lockstep_pilot_inputs
 import check_gate_options as gate_options          # noqa: E402
 import native_gate_session_start as session_start  # noqa: E402  (a session from a stock start, per-player starts)
 import native_gate_milestones as milestones        # noqa: E402  (story milestones: their saves, a continued session)
+import native_gate_player_refs as player_refs      # noqa: E402  (a continued session's player references)
 
 ROOT = Path(__file__).resolve().parents[2]
 HEADER = '-- Lockstep players (tools/dev/native_gate_players.py); reports/LOCKSTEP-PLAYER-IDENTITY-20261029.txt'
@@ -144,7 +145,7 @@ UI_REPLAY_OP_FAMILY = {'missile': 'missiles', 'travel': 'travel', 'travel_stop':
                        'quickdock': 'dock', 'dock_at': 'dock', 'undock': 'dock', 'wgroup': 'weapons', 'wkey': 'weapons', 'aim_fire': 'weapons', 'aim_look': 'weapons',
                        'flight_assist': 'flight', 'turret_mode': 'flight', 'turret_missile': 'flight', 'drones': 'flight', 'drone_mode': 'flight', 'launch': 'flight', 'launch_stock': 'flight', 'probe_far': 'flight', 'groups_look': 'flight', 'escort_look': 'flight', 'escort_target': 'target', 'escort_colour': 'target', 'escort_front': 'flight', 'escort_select': 'target', 'escort_map': 'target', 'turrets_mode': 'flight', 'turrets_armed': 'flight', 'drones_armed': 'flight',
                        'drop_cargo': 'flight',
-                       'mis_fixture': 'missions', 'mt_offer': 'missions', 'mt_accept': 'events', 'offers_list': 'missions', 'offer_accept_n': 'events', 'offer_accept_next': 'events', 'mis_new': 'missions', 'mis_look': 'missions', 'offer_accept_named': 'events', 'mis_goto': 'events', 'goto_slot': 'events', 'ui_ping': 'events', 'mis_target': 'target', 'account': 'missions', 'mis_list': 'missions', 'mis_abort_new': 'missions', 'gm_limit': 'missions', 'slot_kill': 'events', 'slot_airlock': 'events', 'ui_reload': 'events', 'briefing': 'missions', 'briefing_stop': 'missions', 'briefing_button': 'missions',
+                       'mis_fixture': 'missions', 'mt_offer': 'missions', 'mt_accept': 'events', 'offers_list': 'missions', 'offer_accept_n': 'events', 'offer_accept_next': 'events', 'offer_accept_other': 'events', 'mis_unmark': 'missions', 'mis_new': 'missions', 'mis_look': 'missions', 'offer_accept_named': 'events', 'mis_goto': 'events', 'goto_slot': 'events', 'ui_ping': 'events', 'mis_target': 'target', 'account': 'missions', 'mis_list': 'missions', 'mis_abort_new': 'missions', 'gm_limit': 'missions', 'slot_kill': 'events', 'slot_airlock': 'events', 'ui_reload': 'events', 'briefing': 'missions', 'briefing_stop': 'missions', 'briefing_button': 'missions',
                        'offer_accept': 'events', 'mis_active': 'missions', 'mis_none': 'missions', 'mis_abort': 'missions',
                        'conv_start': 'conversation', 'dialog': 'conversation', 'dialog_native': 'conversation',
                        'hire_talk': 'conversation', 'hire_confirm': 'conversation'}
@@ -874,6 +875,8 @@ def build_overlay(args):
         (out/milestones.MD_FILE).parent.mkdir(parents=True, exist_ok=True)
         (out/milestones.MD_FILE).write_text(milestones.milestones_md(milestone_rows, milestones.story_roots(milestone_session),
                                                                      milestone_session['players']), encoding='utf-8')
+        # a continued session: the MD that points the saved references to players 2..N at their new player objects
+        player_refs.write_md(out, milestone_session)
     if args.gate_dll:
         shutil.copy2(args.gate_dll, out/'native/x4lan_gate_64.dll')
     if args.probe:

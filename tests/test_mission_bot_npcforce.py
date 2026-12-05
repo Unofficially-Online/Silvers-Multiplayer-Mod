@@ -7,6 +7,7 @@ the rows, not the game); the MD checks read the file (and, with X4LAN_MD_XSD=1, 
 None of it is evidence of the game's behaviour: the sweep's own runs are."""
 import importlib.util
 import os
+import sys
 from pathlib import Path
 import re
 import unittest
@@ -18,7 +19,9 @@ from mission_bot_harness import base, bot, calls
 ROOT = Path(__file__).resolve().parents[1]
 MD = ROOT / 'tools/dev/native_gate_bot_npcforce.xml'
 X4RE = Path(os.environ.get('X4LAN_X4RE', ROOT.parent / 'x4-re'))
-GAMEDATA = Path(os.environ.get('X4LAN_GAMEDATA', ROOT / '.local/x4ls/gamedata'))
+sys.path.insert(0, str(ROOT / 'src'))
+from lockstep.launcher.gamedata import current as gamedata_tree  # noqa: E402  (the cache's tree)
+GAMEDATA = gamedata_tree(Path(os.environ.get('X4LAN_GAMEDATA', ROOT / '.local/x4ls/gamedata')))
 
 # The client (4242) of the offer stands on station 4000; the player's ship is 555 (the harness's world). W.dock_at: the
 # station the ship is docked at (0: in space); W.offer: the client's $MissionOfferState.

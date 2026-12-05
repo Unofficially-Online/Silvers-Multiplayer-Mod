@@ -183,8 +183,103 @@ class OwnSettingsTest(unittest.TestCase):
         self.assertEqual((got['autosave'], got['stopshipinmenu']), ('false', 'false'))
         self.assertNotIn('autoroll', got)
         self.assertNotIn('gamespeed', got)
-        self.assertIn('kept the same for every player (not changed): autosave, stopshipinmenu', profile.last_note)
-        self.assertEqual(ownsettings.last_held, ['autosave', 'stopshipinmenu'])
+        # autoroll and gamespeed: the import did not write them, X4 does not fill them in, so the player set them
+        self.assertIn('kept the same for every player (not changed): autoroll, autosave, gamespeed, stopshipinmenu',
+                      profile.last_note)
+        self.assertEqual(ownsettings.last_held, ['autoroll', 'autosave', 'gamespeed', 'stopshipinmenu'])
+
+    def test_session_settings_x4_fills_in_are_not_the_players(self):
+        path = self.prepare()
+        self.play_and_change(path, extra='<aimassist>1</aimassist><configversion>5</configversion><effectdistance>0.5</effectdistance>')
+        self.prepare()
+        self.assertEqual(ownsettings.last_held, [])              # X4's config upgrade writes these (0x121d130)
+
+    def test_a_session_param_changed_in_multiplayer_is_said_not_dropped_in_silence(self):
+        """3 Dec 2026, a player's changed settings did not stick: the player turned adaptive mouse steering off in a
+        game, X4 added its line to inputmap.xml, and every start took it out again without a word (the log even said
+        'changed in multiplayer'). It stays the session's (the replayed control path reads it), and now says so."""
+        path = self.prepare()
+        deadzone = '    <param name="deadzone" value="20"/>\n'
+        self.play_and_change(path, inputmap=OWN_INPUTMAP.replace(
+            deadzone, deadzone + '    <param name="mouse_steering_adaptive" value="false"/>\n'))
+        path = self.prepare()
+        got = (path / 'inputmap.xml').read_text(encoding='utf-8')
+        self.assertNotIn('mouse_steering_adaptive', got)
+        self.assertEqual(got, OWN_INPUTMAP)
+        self.assertIn('inputmap.xml (own profile)', profile.last_note)            # nothing else changed there
+        self.assertIn('kept the same for every player (not changed): mouse_steering_adaptive', profile.last_note)
+        self.assertIn('Adaptive mouse steering', ownsettings.held_notice())
+        self.play_and_change(path)                                               # the next game leaves it alone
+        self.prepare()
+        self.assertEqual(ownsettings.last_held, [])
+
+    def test_inputmap_settings_are_kept_per_setting(self):
+        """The newest change of each inputmap setting wins, from either profile: a param and a key changed in a game,
+        another param changed in single player after, then the key changed in single player too."""
+        path = self.prepare()
+        self.play_and_change(path, inputmap=OWN_INPUTMAP.replace('"deadzone" value="20"', '"deadzone" value="15"')
+                             .replace('F9', 'F10').replace('  </config>', '    <param name="invert_fp_yaw" value="true"/>\n  </config>'))
+        (self.own / 'inputmap.xml').write_text(OWN_INPUTMAP.replace('value="0.80"', 'value="0.60"'), encoding='utf-8')
+        path = self.prepare()
+        got = ownsettings.map_params((path / 'inputmap.xml').read_bytes())
+        self.assertEqual(got['deadzone'], '15')                       # changed in the game
+        self.assertEqual(got['invert_fp_yaw'], 'true')                # only the game's file has it
+        self.assertEqual(got['sensitivity_fp_mouse_yaw'], '0.60')     # changed in single player after
+        self.assertEqual(got['invert_steering_pitch'], 'true')
+        self.assertIn('F10', (path / 'inputmap.xml').read_text(encoding='utf-8'))   # the own file's keys did not change
+        self.assertIn('inputmap.xml (changed in multiplayer, 2 settings changed in multiplayer)', profile.last_note)
+        self.play_and_change(path)
+        (self.own / 'inputmap.xml').write_text(OWN_INPUTMAP.replace('value="0.80"', 'value="0.60"').replace('F9', 'F11'),
+                                               encoding='utf-8')
+        path = self.prepare()
+        text = (path / 'inputmap.xml').read_text(encoding='utf-8')
+        self.assertIn('F11', text)                                    # the key: single player's newer change
+        self.assertNotIn('F10', text)
+        got = ownsettings.map_params(text.encode())
+        self.assertEqual((got['deadzone'], got['sensitivity_fp_mouse_yaw']), ('15', '0.60'))   # the params as they were
+        self.assertIn('single player changed since: inputmap.xml', profile.last_note)
+        (self.own / 'inputmap.xml').write_text(OWN_INPUTMAP.replace('"deadzone" value="20"', '"deadzone" value="25"'),
+                                               encoding='utf-8')
+        got = ownsettings.map_params((self.prepare() / 'inputmap.xml').read_bytes())
+        self.assertEqual(got['deadzone'], '25')                       # single player's newer dead zone
+        self.assertIn('single player changed since: inputmap.xml deadzone', profile.last_note)
+
+    def test_a_0_25_2_profile_keeps_its_changes(self):
+        """The record of 0.25.2 (an inputmap file kept whole while the own one is unchanged) becomes per setting."""
+        path = self.prepare()
+        mp = (OWN_INPUTMAP.replace('F9', 'F10').replace('"deadzone" value="20"', '"deadzone" value="15"')
+              .replace('  </config>', '    <param name="mouse_steering_adaptive" value="false"/>\n  </config>'))
+        stamp = json.loads((path / ownsettings.STAMP).read_text(encoding='utf-8'))
+        own_digest = ownsettings.digest((self.own / 'inputmap.xml').read_bytes())
+        stamp['inputmaps'] = {'inputmap.xml': {'wrote': 'feedfeedfeedfeed', 'own': own_digest}}
+        (path / ownsettings.STAMP).write_text(json.dumps(stamp), encoding='utf-8')
+        (path / ownsettings.OVERRIDES).write_text(json.dumps({'own': stamp['own'], 'config': {},
+                                                              'inputmap': {'inputmap.xml': own_digest}}), encoding='utf-8')
+        (path / 'inputmap.xml').write_text(mp, encoding='utf-8')
+        (path / (ownsettings.OVERRIDE_MAP % 'inputmap.xml')).write_text(mp, encoding='utf-8')
+        path = self.prepare()
+        text = (path / 'inputmap.xml').read_text(encoding='utf-8')
+        self.assertIn('F10', text)
+        self.assertEqual(ownsettings.map_params(text.encode())['deadzone'], '15')
+        self.assertNotIn('mouse_steering_adaptive', text)
+        self.assertEqual(ownsettings.last_held, ['mouse_steering_adaptive'])
+        overrides = json.loads((path / ownsettings.OVERRIDES).read_text(encoding='utf-8'))
+        self.assertEqual(list(overrides['bindings']), ['inputmap.xml'])
+        self.assertEqual(overrides['params']['inputmap.xml']['deadzone']['value'], '15')
+        self.play_and_change(path)
+        text = (self.prepare() / 'inputmap.xml').read_text(encoding='utf-8')       # and from then on in the new form
+        self.assertIn('F10', text)
+        self.assertEqual(ownsettings.map_params(text.encode())['deadzone'], '15')
+
+    def test_set_params_keeps_x4s_layout(self):
+        crlf = OWN_INPUTMAP.replace('\n', '\r\n').encode()
+        out = ownsettings.set_params(crlf, [('deadzone', '5'), ('invert_fp_yaw', 'true')])
+        self.assertIn(b'    <param name="deadzone" value="5"/>\r\n', out)
+        self.assertIn(b'    <param name="invert_fp_yaw" value="true"/>\r\n  </config>', out)
+        self.assertNotIn(b'\r\r', out)
+        self.assertEqual(ownsettings.map_params(out)['invert_fp_yaw'], 'true')
+        self.assertEqual(ownsettings.bindings_digest(out), ownsettings.bindings_digest(crlf))   # params are not bindings
+        self.assertEqual(ownsettings.set_params(b'<inputmap/>', [('deadzone', '5')]), b'<inputmap/>')
 
     def test_held_notice_names_x4s_options(self):
         self.assertIsNone(ownsettings.held_notice([]))
@@ -228,6 +323,71 @@ class OwnSettingsTest(unittest.TestCase):
         path = profile.prepare(profile.PROFILES[0], ['x'], root=self.root, own=other)   # ...but this start's source differs
         self.assertEqual(values(path / 'config.xml')['res_width'], '1024')
         self.assertNotIn(str(other), (path / ownsettings.STAMP).read_text(encoding='utf-8'))
+
+    def test_the_window_is_the_own_x4s(self):
+        """3 Dec 2026 (a player with three displays): his own config said fullscreen and no resolution (X4's default:
+        the display's own) and the multiplayer X4 came up fullscreen at the launcher's 1280x720. A window setting the
+        own config lacks now has X4's default, as in his own X4; the display (adapter, gpu) comes over."""
+        (self.own / 'config.xml').write_text('<?xml version="1.0"?>\n<root><fullscreen>true</fullscreen><adapter>2</adapter>'
+                                             '<gpu>1</gpu><autogpu>false</autogpu><gamma>1.2</gamma></root>\n',
+                                             encoding='utf-8')
+        got = values(self.prepare() / 'config.xml')
+        self.assertEqual((got['fullscreen'], got['adapter'], got['gpu'], got['autogpu']), ('true', '2', '1', 'false'))
+        for key in ownsettings.BASE_WINDOW - {'fullscreen'}:
+            self.assertNotIn(key, got, key)                            # X4's default: the display's size, its modes
+        self.assertEqual((got['autosave'], got['uisafemode'], got['stopshipinmenu']), ('false', 'false', 'false'))
+
+    def test_the_base_window_kept_from_0_25_2_is_not_carried(self):
+        """0.25.2 wrote the base's 1280x720 under the own fullscreen; the next start found them in the multiplayer
+        config, unchanged, and carried them as settings only the multiplayer profile had. Not any more."""
+        (self.own / 'config.xml').write_text('<root><fullscreen>true</fullscreen><gamma>1.2</gamma></root>', encoding='utf-8')
+        path = self.prepare()
+        stale = {'res_width': '1280', 'res_height': '720', 'borderless': 'false', 'vsync': 'false', 'antialiasing': '0',
+                 'confinemouse': 'false'}
+        stamp = json.loads((path / ownsettings.STAMP).read_text(encoding='utf-8'))
+        stamp['wrote'].update(stale)
+        (path / ownsettings.STAMP).write_text(json.dumps(stamp), encoding='utf-8')
+        (path / 'config.xml').write_text(profile.with_settings((path / 'config.xml').read_text(encoding='utf-8'),
+                                                               sorted(stale.items())), encoding='utf-8')
+        got = values(self.prepare() / 'config.xml')
+        for key in stale:
+            self.assertNotIn(key, got, key)
+        self.assertEqual(got['fullscreen'], 'true')
+        self.assertNotIn('more from the multiplayer profile', profile.last_note)
+
+    def test_a_window_set_in_a_game_stays(self):
+        """The player picks borderless and a resolution in X4's options in a game: both stay (borderless the own config
+        has: an override; the resolution it lacks: kept from the multiplayer config)."""
+        (self.own / 'config.xml').write_text('<root><fullscreen>true</fullscreen><borderless>false</borderless></root>',
+                                             encoding='utf-8')
+        path = self.prepare()
+        self.play_and_change(path, extra='<res_width>1920</res_width><res_height>1080</res_height>')
+        config = (path / 'config.xml').read_text(encoding='utf-8').replace('<fullscreen>true<', '<fullscreen>false<')
+        (path / 'config.xml').write_text(config.replace('<borderless>false<', '<borderless>true<'), encoding='utf-8')
+        got = values(self.prepare() / 'config.xml')
+        self.assertEqual((got['fullscreen'], got['borderless'], got['res_width'], got['res_height']),
+                         ('false', 'true', '1920', '1080'))
+        self.play_and_change(self.prepare())                           # and at the start after
+        got = values(self.prepare() / 'config.xml')
+        self.assertEqual((got['borderless'], got['res_width']), ('true', '1920'))
+
+    def test_a_test_clients_window_stays_the_launchers(self):
+        path = profile.prepare(profile.PROFILES[0], ['x'], 960, 540, root=self.root, borderless=True)
+        got = values(path / 'config.xml')
+        self.assertEqual((got['res_width'], got['res_height'], got['borderless'], got['fullscreen']), ('960', '540', 'true', 'false'))
+
+    def test_a_players_window_is_never_moved(self):
+        from lockstep.launcher import session
+        test = session.Options(clients=2, overlay=Path('o'))
+        self.assertIsNone(session.window_move(test, 10, False))
+        self.assertEqual(session.window_move(test, 21, False), 'grid')          # test windows: onto the grid, once
+        self.assertIsNone(session.window_move(test, 25, True))
+        shown = session.Options(clients=2, overlay=Path('o'), display=3)
+        self.assertEqual(session.window_move(shown, 1, False), 'display')
+        player = session.Options(clients=2, overlay=Path('o'), own_window=True)
+        self.assertEqual([session.window_move(player, age, False) for age in (1, 21, 60, 600)], [None] * 4)
+        self.assertTrue(session.JoinOptions(relay='1.2.3.4:5', token='0' * 32, slot=2, clients=2, arm_at=None,
+                                            overlay=Path('o'), snapshot=None, own_settings=profile.FIND_OWN).own_settings)
 
     def test_broken_own_config_keeps_the_launchers(self):
         (self.own / 'config.xml').write_text('<root><res_width>1', encoding='utf-8')

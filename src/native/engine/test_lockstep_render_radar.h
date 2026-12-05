@@ -86,7 +86,8 @@ static void test_rad_unpresent(void) {
 static void test_rad_counters(void) {
     rradar_calls=rradar_idle=rradar_found=rradar_no_focus=rradar_table=rradar_frame_miss=rradar_level=rradar_identity=0;
     rradar_yaw=rradar_full_model=rradar_miss=rradar_rehung=rradar_written=rradar_restores=rradar_eye=rradar_foreign=0;
-    rradar_cached=rradar_full=rradar_nested=rradar_lag=0;rradar_lag_max=0;rradar_residual_last=rradar_residual_max=rradar_centre_err_max=rradar_d_last=rradar_d_max=0;
+    rradar_cached=rradar_full=rradar_nested=rradar_lag=rradar_refill=rradar_other=rradar_big=0;rradar_lag_max=rradar_other_max=rradar_big_max=0;
+    rradar_residual_last=rradar_residual_max=rradar_centre_err_max=rradar_d_last=rradar_d_max=0;
     memset(&rradar_d,0,sizeof(rradar_d));memset(&rradar_seen,0,sizeof(rradar_seen));
 }
 static void test_rad_reset(int mode) {
@@ -156,27 +157,63 @@ static void test_render_radar(void) {
         test_rad_slot10(0);assert(rradar_miss==1 && !rradar_written && rradar_residual_last>RRADAR_MODEL_TOL && test_rad_bank_is(before));
         assert(!memcmp(test_rad_seen[1],before[1],64));
     }
-    /* A lagged refill (3 Dec, the 0.25.1 jiggle): the entry made from a heading 0.1 rad off S's. It is the yaw model of its
-     * own heading (lag=) and turns to the drawn heading as a matching one does, 0.5 rad off too (the predictor's lead). */
+    /* A lagged refill (3 Dec, the 0.25.1 jiggle): the refill made the entry (in the ship and in the zone, the radar's chain
+     * through the ship) from the ship 0.1 rad off S. It is the yaw model of that pose S_R = M_ship^-1 M_Z (lag=) and turns
+     * to the drawn heading as a matching one does; 0.5 rad off too (a refill a few steps from S in a fast turn). */
     {
         rdisp_xf lagged,mz;double yl[9];
         test_rad_reset(RRADAR_ROTATE);test_rad_sim(&s,0,NULL);
-        test_rad_pose(&lagged,0.1,0.2,0,100,0,50);assert(rradar_heading(&lagged,yl));test_rad_model(yl,&mz);test_rad_bank(&mz,NULL);
+        test_rad_pose(&lagged,0.1,0.2,0,100,0,50);assert(rradar_heading(&lagged,yl));test_rad_model(yl,&mz);test_rad_bank(&mz,&lagged);
         test_rad_keep(before);test_rad_slot10(0);
-        assert(rradar_yaw==1 && rradar_lag==1 && !rradar_miss && rradar_written==1 && rradar_lag_max>0.05 && rradar_lag_max<0.15);
-        assert(test_rad_saw_model(yd,0,NULL) && test_rad_bank_is(before) && rradar_centre_err_max<1e-3);
-        test_rad_pose(&lagged,0.1,0.8,0,100,0,50);assert(rradar_heading(&lagged,yl));test_rad_model(yl,&mz);test_rad_bank(&mz,NULL);
+        assert(rradar_yaw==1 && rradar_refill==1 && rradar_lag==1 && !rradar_miss && rradar_written==1 && rradar_lag_max>0.05 && rradar_lag_max<0.15);
+        assert(test_rad_saw_model(yd,1,&d) && test_rad_bank_is(before) && rradar_centre_err_max<1e-3 && !rradar_other && !rradar_big);
+        test_rad_pose(&lagged,0.1,0.8,0,100,0,50);assert(rradar_heading(&lagged,yl));test_rad_model(yl,&mz);test_rad_bank(&mz,&lagged);
         test_rad_keep(before);test_rad_slot10(0);
-        assert(!rradar_miss && rradar_lag==2 && rradar_written==2 && rradar_lag_max>0.45 && test_rad_saw_model(yd,0,NULL) && test_rad_bank_is(before));
-        char text[1600];assert(rradar_status(text,sizeof(text)) && strstr(text," lag=2/"));
-        /* rotate_sim (0.25.1's model, an A/B): the lagged entry is a miss there, nothing written. */
+        assert(!rradar_miss && rradar_lag==2 && rradar_written==2 && rradar_lag_max>0.45 && test_rad_saw_model(yd,1,&d) && test_rad_bank_is(before));
+        char text[1600];assert(rradar_status(text,sizeof(text)) && strstr(text," lag=2/") && strstr(text," refill=2 other=0/0 big=0/0"));
+        /* Without the ship's entry the refill's pose is not known: S's model only, the lagged entry a miss (other=). */
+        test_rad_reset(RRADAR_ROTATE);test_rad_pose(&lagged,0.1,0.2,0,100,0,50);
+        assert(rradar_heading(&lagged,yl));test_rad_model(yl,&mz);test_rad_bank(&mz,NULL);test_rad_keep(before);test_rad_slot10(0);
+        assert(rradar_miss==1 && !rradar_refill && !rradar_written && rradar_other==1 && test_rad_bank_is(before));
+        /* rotate_sim (0.25.1's model, an A/B): S only, the lagged entry in the ship is a miss there, nothing written. */
         assert(rradar_mode_of("rotate_sim",10)==RRADAR_ROTATE_SIM && rradar_arm(RRADAR_ROTATE_SIM,0) && rradar_mode==RRADAR_ROTATE && !rradar_lag_on);
         assert(rradar_arm(RRADAR_ROTATE_SIM,1) && !rradar_arm(RRADAR_ROTATE,1));
-        test_rad_reset(RRADAR_ROTATE);rradar_lag_on=0;test_rad_pose(&lagged,0.1,0.2,0,100,0,50);assert(rradar_heading(&lagged,yl));
-        test_rad_model(yl,&mz);test_rad_bank(&mz,NULL);test_rad_keep(before);test_rad_slot10(0);
-        assert(rradar_miss==1 && !rradar_lag && !rradar_written && test_rad_bank_is(before));
+        test_rad_reset(RRADAR_ROTATE);rradar_lag_on=0;
+        test_rad_bank(&mz,&lagged);test_rad_keep(before);test_rad_slot10(0);
+        assert(rradar_miss==1 && !rradar_lag && !rradar_refill && !rradar_written && test_rad_bank_is(before));
         assert(rradar_status(text,sizeof(text)) && strstr(text,"mode=rotate_sim "));
         rradar_lag_on=1;rradar_armed=1;rradar_pending=0;rradar_active=1;
+    }
+    /* The refill's own pose near the vertical (nose up 89 degrees) and the drawn ship just past it: its heading is pi away,
+     * though the ship turned 0.04 rad. More than RRADAR_TURN_MAX is never written (big=): the radar stays X4's own. */
+    {
+        rdisp_xf up,past;
+        test_rad_pose(&up,-1.55,0,0,100,0,50);test_rad_pose(&past,-1.59,0,0,100,1,50);
+        test_rad_unpresent();test_rad_present(2,&past);test_rad_reset(RRADAR_ROTATE);test_rad_sim(&up,0,&up);test_rad_keep(before);
+        test_rad_slot10(0);
+        assert(rradar_yaw==1 && rradar_big==1 && rradar_big_max>3.1 && !rradar_written && !rradar_d.n && test_rad_bank_is(before));
+        assert(rradar_rehung==1 && !rradar_restores && !memcmp(test_rad_seen[1],before[1],64));   /* X4's own, rdisp's re-hang above the ship */
+        test_rad_unpresent();test_rad_present(2,&d);
+    }
+    /* Slot 2..N's radar (3 Dec, 0.25.2 live, client 3: "the front is the back"). X4 makes the camera from the focus's heading,
+     * but the holomap it hangs in turns with the ship (it is levelled for X4's player, slot 1 on every PC): the camera in the
+     * ship is X4's model camera C, in the zone C S. For a level ship that entry's own frame O.r^-1 R_Z is again a turn about
+     * the vertical (twice the heading), and 0.25.2 turned it to the drawn heading: the whole radar by the ship's heading,
+     * about 180 degrees at 2.9 rad (RENDER_RADAR d_mrad = the ship's sector yaw in every written frame). The refill's own
+     * pose of the ship (its entries in the ship and in the zone) says the entry is no model of it: nothing written, other=. */
+    {
+        rdisp_xf s3,d3,c3,mz3;double y3[9];float f[16];
+        test_rad_pose(&s3,0,2.9,0,100,0,50);test_rad_pose(&d3,0,2.93,0,101,0,50);assert(rradar_heading(&s3,y3));
+        test_rad_unpresent();test_rad_present(2,&d3);test_rad_reset(RRADAR_ROTATE);
+        test_rd_floats(&s3,f);memcpy(test_rd_blocks[TRD_SHIP],f,64);
+        test_rad_model(y3,&c3);rdisp_compose(&c3,&s3,&mz3);test_rad_bank(&mz3,&s3);test_rad_keep(before);
+        test_rad_slot10(0);
+        assert(rradar_miss==1 && !rradar_yaw && !rradar_written && test_rad_bank_is(before) && !memcmp(test_rad_seen[1],before[1],64));
+        assert(rradar_other==1 && rradar_other_max>2.8 && rradar_other_max<3.0);
+        /* The same with the zone-anchored bank (no ship entry): S's model only, a miss too. */
+        test_rad_reset(RRADAR_ROTATE);test_rad_bank(&mz3,NULL);test_rad_keep(before);test_rad_slot10(0);
+        assert(rradar_miss==1 && !rradar_written && test_rad_bank_is(before) && rradar_other==1);
+        test_rad_unpresent();test_rad_present(2,&d);
     }
     /* The full model (the behavior's other axis: the ship's whole rotation): the bank of R_S, drawn R_D. */
     test_rad_reset(RRADAR_ROTATE);test_rad_sim(&s,1,NULL);test_rad_keep(before);test_rad_slot10(0);

@@ -76,10 +76,12 @@ class CommandCheckpointTests(unittest.TestCase):
                     lines=[json.loads(line) for line in journal.read_text().splitlines()]
                     self.assertEqual(lines[-1]['tick'],tick)
                     self.assertEqual([lines[-1]['rows'][str(s)]['blob'] for s in (1,2)],blobs)
-                    written.append(json.loads(report.read_text())['common_ticks'])
+                    written.append(json.loads(report.read_text()))
                 self.assertEqual([line['tick'] for line in lines],[0,1,2])
-                # The full report is a checkpoint (written at the first report, then every 60 s), not per release.
-                self.assertEqual(written,[[]]*3)
+                # The report is a light checkpoint (written at the first report, then every REPORT_LIGHT_S), not per
+                # release: no per-tick history, whose rewrite grew with the game (docs/NETPLAY.md "Hitches").
+                self.assertEqual([saved['checkpoint']['light'] for saved in written],[True]*3)
+                self.assertTrue(all('common_ticks' not in saved and 'released_at' not in saved for saved in written))
                 # The last tick stops everyone and writes the full report.
                 clock=struct.pack('>d',3/60).hex()
                 for slot,peer in enumerate(sockets,1):

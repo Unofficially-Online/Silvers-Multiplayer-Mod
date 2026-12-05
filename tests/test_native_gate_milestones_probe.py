@@ -334,7 +334,8 @@ class MilestoneProbeTests(unittest.TestCase):
         self.assertEqual(list(self.lua.globals().claims.values()), [])
         self.to(32)
         self.assertEqual(list(self.lua.globals().claims.values()), ['2:1615001', '2:1615002', '1:77', '2:1615538'])
-        self.assertTrue(self.rows('SAVE_OWNERS restored name=terran_cadet-M1-slot2 heard=4 of=4 claimed=4 refused=0 unreadable=0 at=32 armed=1 owners=3'))
+        self.assertTrue(self.rows('SAVE_OWNERS restored name=terran_cadet-M1-slot2 heard=4 of=4 claimed=4 refused=0 unreadable=0 missions=0/0 '
+                                  'ask_failed=0 mission_claimed=0 mission_refused=0 mission_unowned=0 at=32 armed=1 owners=3'))
         self.to(48)
         self.assertEqual(list(self.lua.globals().added.values()), ['weapon_x=2'])
         self.assertTrue(self.rows('CONTINUE_INVENTORY name=terran_cadet-M1-slot2 tick=48 slot=2 wares=1 applied=1 now=weapon_x=2'))
@@ -348,8 +349,42 @@ class MilestoneProbeTests(unittest.TestCase):
                          "events['X4LAN_Milestones.Owner2'](nil,1615001);events['X4LAN_Milestones.OwnersEnd'](nil,3)")
         self.to(32)
         self.assertEqual(list(self.lua.globals().claims.values()), ['2:1615001'])
-        self.assertTrue(self.rows('SAVE_OWNERS restored name=c1-t3600 heard=3 of=3 claimed=1 refused=0 unreadable=2 at=32'))
+        self.assertTrue(self.rows('SAVE_OWNERS restored name=c1-t3600 heard=3 of=3 claimed=1 refused=0 unreadable=2 missions=0/0'))
         self.assertFalse(self.rows('ERROR'))
+
+    def test_the_missions_of_the_list_are_matched_by_the_md_and_claimed_for_their_saved_owners(self):
+        # 3 Dec, 0.25.2: both continues of the user's three-player game claimed none of the saved owners (every saved cue
+        # reached Lua as its bare name); the missions players 2..N had taken from the shared scripts were nobody's. The
+        # probe asks the MD for each mission of the list by its ID; the MD answers with the slot of the saved cue (or its
+        # nearest saved ancestor), and the mission is claimed for that slot at tick 32 with the other claims.
+        self.lua.execute("X4LAN_CONFIG.native_gate_continue={name='c1-t36000'};"
+                         "GetNumMissions=function() return 4 end;"
+                         "GetMissionDetails=function(i) return ({734453,707152,734984,0})[i],'m','',0,'',({'plot','upkeep_hirenpc','plot','plot'})[i] end")
+        self.start()
+        self.to(2)
+        # the asks (no UI replay in this stand-in: each signal is said as failed, the IDs are kept for the answers)
+        self.assertTrue(self.rows('SAVE_OWNERS match name=c1-t36000 asked=3 failed=3 at=2'))
+        self.lua.execute("events['X4LAN_Milestones.OwnersEnd'](nil,0);"
+                         "events['X4LAN_Milestones.Match'](nil,'3:2');events['X4LAN_Milestones.Match'](nil,'1:0');"
+                         "events['X4LAN_Milestones.Match'](nil,'2:3')")
+        self.to(31)
+        self.assertEqual(list(self.lua.globals().claims.values()), [])
+        self.to(32)
+        # in the order of the asks; slot 0 (no saved owner: player 1's own plot) is left as it is
+        self.assertEqual(list(self.lua.globals().claims.values()), ['3:707152', '2:734984'])
+        [row] = self.rows('SAVE_OWNERS_FAILED restored name=c1-t36000')
+        self.assertIn('missions=3/3 ask_failed=3 mission_claimed=2 mission_refused=0 mission_unowned=1 at=32', row)
+        self.assertIn('missions_first=2:3:707152:1,3:2:734984:1', row)
+        # a claim the gate refuses, or an answer missing, is loud too
+        self.setUp()
+        self.lua.execute("X4LAN_CONFIG.native_gate_continue={name='c1-t36000'};GetNumMissions=function() return 1 end;"
+                         "GetMissionDetails=function(i) return 734984,'m','',0,'','plot' end")
+        self.start()
+        self.to(2)
+        self.lua.execute("events['X4LAN_Milestones.OwnersEnd'](nil,0)")
+        self.to(32)
+        self.assertTrue(self.rows('ERROR SAVE_OWNERS_FAILED restored name=c1-t36000 heard=0 of=0 claimed=0 refused=0 unreadable=0 '
+                                  'missions=1/0 ask_failed=1'))
 
     def test_a_continued_session_says_when_owners_are_missing(self):
         self.lua.execute("X4LAN_CONFIG.native_gate_continue={name='terran_cadet-M1-slot2'}")

@@ -46,10 +46,10 @@
 --            (HackPanelAction asks the question within 4 m); it answers the question's Yes in the panel's room.
 --            Progress that leaves the objective short of its maximum: the next panel.
 --   home     the errand over and the mission elsewhere: the transporter back to the ship (its cockpit, else the
---            room the player stepped out into), the walk to where it stood up, then the seat: a slot 2..N presses
---            GET_UP (on foot it is that slot's sit-down, as its seat's click is), slot 1 turns on the spot until X4's
---            crosshair is on an action of its own ship that is not its airlock nor its transporter, then clicks (as
---            the room tests click the transporter booth). No seat after M.FOOT_SEAT_TRIES looks: once more after the
+--            room the player stepped out into), the walk to where it stood up, then the seat: every slot turns on
+--            the spot until X4's crosshair is on an action of its own ship that is not its airlock nor its
+--            transporter, then clicks (as the room tests click the transporter booth; GET_UP does nothing on foot,
+--            for player 1 as for players 2..N). No seat after M.FOOT_SEAT_TRIES looks: once more after the
 --            transporter to the ship's cockpit, then a give-up row (foot_home_gave_up_seat).
 -- Feedback: each phase has its tries; a way that does not get on is followed by the next (comm, then in person; a
 -- pad, then the next; the panel named, then the others), and an errand that cannot be done is given up with a row
@@ -86,7 +86,7 @@ local M=X4LAN_MISSION_BOT
 local ffi=require('ffi')
 
 M.FOOT_ORDER=150
-M.FOOT_KEY_GET_UP=0x115          -- INPUT_ACTION_GET_UP: up from the seat; on foot a slot 2..N's sit-down
+M.FOOT_KEY_GET_UP=0x115          -- INPUT_ACTION_GET_UP: up from the seat (on foot nothing, for every slot)
 M.FOOT_KEY_BACK=27               -- FP_MOVE_BACKWARD
 M.FOOT_KEY_TURN_RIGHT=29         -- FP_TURN_RIGHT (X4 turns 0.2333 rad a tick on foot)
 M.FOOT_AXIS_PITCH=0xe            -- FP_PITCH, an axis: above 0 looks down
@@ -104,6 +104,7 @@ M.FOOT_WALK_TRIES=2              -- walks up to a person
 M.FOOT_TALK_TRIES=2              -- talks with one person
 M.FOOT_HACK_TRIES=2              -- hacks of the panel the objective names
 M.FOOT_SEAT_TRIES=3
+M.FOOT_SEAT_MENU_WAIT=5          -- readings after the interact menu's seat action before the next try
 M.FOOT_ROOM_WAIT=5               -- readings for the room of the person or of the panel to be named
 M.FOOT_COMM_PATIENCE=3           -- readings after rule npc's comm talk ended, the objective where it was
 M.FOOT_DIALOG_PATIENCE=15        -- readings a dialog may stay the same (no driver moved it on) before it ends
@@ -1491,6 +1492,10 @@ function PHASE.seat(ctx,errand)
  if not is_walking(ctx) then
   return finish(ctx,errand,'seated')
  end
+ if (errand.seat_menu_wait or 0)>0 then
+  errand.seat_menu_wait=errand.seat_menu_wait-1
+  return 'seat wait_sit'
+ end
  local drove=take_drive(ctx,'seat')
  local passed=ctx.state.foot_seat_passed or {}
  ctx.state.foot_seat_passed=passed
@@ -1501,11 +1506,14 @@ function PHASE.seat(ctx,errand)
  if count>M.FOOT_SEAT_TRIES then
   return seat_not_found(ctx,errand,count-1)
  end
- if own_slot(ctx)>=2 then
-  ctx.tools.gate.pilot_stock_inject('action',M.FOOT_KEY_GET_UP,0)
-  return 'seat by getup try='..count
- end
  local ship=foot_ship(ctx)
+ -- the interact menu's seat action first (M.suit_seat_menu, native_gate_bot_suit_seat.lua): its next try clicks again
+ -- while the player is still on foot (a ship's NPC pilot in the chair leaves at the first click)
+ local seat=M.suit_seat_menu and M.suit_seat_menu(ctx,ship) or nil
+ if seat then
+  errand.seat_menu_wait=M.FOOT_SEAT_MENU_WAIT
+  return 'seat menu connection='..tostring(seat.connection)..' try='..count
+ end
  for connection in pairs(ship_keypads(ctx,ship)) do
   passed[connection]=true
  end

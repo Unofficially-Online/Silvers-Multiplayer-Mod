@@ -329,6 +329,37 @@ static int unwind_return_plausible(const unwind_entry_t *e,DWORD64 rip) {
     if(before[0]==0xff && before[1]==0x94) return 1;                                     /* call [base+index+d32] (sib) */
     return 0;
 }
+/* ---- X4's frames without ntdll's module lookup ---- */
+/* Most frames of a walk are X4's: its function table is searched here (the same rule as RtlLookupFunctionEntry: the entry
+ * whose [BeginAddress, EndAddress) holds the RVA), without ntdll first finding the module and taking its lock (~18% of a
+ * 30-frame walk offline, 3 Dec; the walks were 1.6 ms of the MoveWorker's 33 ms step in the 2-client battle). Only the
+ * image with headers that name the running build's table (unwind_image_table); a pc of the image no entry holds, and
+ * every pc elsewhere (the gate's stub pages, other modules), still goes to RtlLookupFunctionEntry. */
+static const RUNTIME_FUNCTION *unwind_table_find(const RUNTIME_FUNCTION *t,unsigned count,uint32_t rva) {
+    unsigned lo=0,hi=count;
+    while(lo<hi) {const unsigned mid=lo+(hi-lo)/2;if(t[mid].EndAddress<=rva) lo=mid+1;else hi=mid;}
+    return lo<count && t[lo].BeginAddress<=rva?&t[lo]:NULL;
+}
+static volatile LONG unwind_x4_state;   /* 0 not looked at, 1 ready, 2 none (no headers: a test's region), 3 being looked at */
+static const RUNTIME_FUNCTION *unwind_x4_table;static unsigned unwind_x4_count;static DWORD64 unwind_x4_base,unwind_x4_span;
+static void unwind_x4_prepare(void) {
+    if(InterlockedCompareExchange(&unwind_x4_state,3,0)!=0) return;
+    IMAGE_DOS_HEADER dos;IMAGE_NT_HEADERS64 nt;unsigned count=0;const unsigned char *base=image;const RUNTIME_FUNCTION *t=NULL;
+    if(base && read_local(base,&dos,sizeof(dos)) && dos.e_magic==IMAGE_DOS_SIGNATURE && read_local(base+dos.e_lfanew,&nt,sizeof(nt)) &&
+       nt.Signature==IMAGE_NT_SIGNATURE && (t=unwind_image_table(base,&count))!=NULL && count) {
+        unwind_x4_table=t;unwind_x4_count=count;unwind_x4_base=(DWORD64)(uintptr_t)base;unwind_x4_span=nt.OptionalHeader.SizeOfImage;
+        MemoryBarrier();InterlockedExchange(&unwind_x4_state,1);
+    } else InterlockedExchange(&unwind_x4_state,2);
+}
+static PRUNTIME_FUNCTION unwind_lookup(DWORD64 pc,DWORD64 *base) {
+    LONG state=*(volatile LONG*)&unwind_x4_state;
+    if(!state) {unwind_x4_prepare();state=*(volatile LONG*)&unwind_x4_state;}
+    if(state==1 && pc-unwind_x4_base<unwind_x4_span && unwind_x4_base==(DWORD64)(uintptr_t)image) {   /* tests swap image */
+        const RUNTIME_FUNCTION *f=unwind_table_find(unwind_x4_table,unwind_x4_count,(uint32_t)(pc-unwind_x4_base));
+        if(f) {*base=unwind_x4_base;return (PRUNTIME_FUNCTION)(uintptr_t)f;}
+    }
+    return RtlLookupFunctionEntry(pc,base,NULL);
+}
 /* ---- the walk ---- */
 /* RtlCaptureStackBackTrace's contract (frames[0] = the caller's return address into its own function, after skip frames)
  * through the registered stub pages. */
@@ -341,7 +372,7 @@ static __attribute__((noinline)) USHORT unwind_capture(ULONG skip,ULONG capacity
     InterlockedIncrement64(&unwind_captures);
     __try {
         for(unsigned depth=0;n<capacity && depth<UNWIND_DEPTH+skip;depth++) {
-            DWORD64 base=0;PRUNTIME_FUNCTION f=RtlLookupFunctionEntry(c.Rip,&base,NULL);
+            DWORD64 base=0;PRUNTIME_FUNCTION f=unwind_lookup(c.Rip,&base);
             if(!f) break;
             const DWORD64 sp=c.Rsp;PVOID data=NULL;DWORD64 establisher=0;
             RtlVirtualUnwind(UNW_FLAG_NHANDLER,base,c.Rip,f,&c,&data,&establisher,NULL);

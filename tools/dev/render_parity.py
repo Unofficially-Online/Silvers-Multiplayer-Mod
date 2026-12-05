@@ -589,8 +589,8 @@ RUNS = {'A': (1, 2), 'B': (2, 2), 'C': (3, 3), 'R': (1, 2),   # run: (viewer, pl
 SOLO_RUNS = ('S1', 'S2', 'SR')                                # SR: S1 again (the solo runs' control)
 
 
-def make_overlay(repo, session, dll, players, viewer, ids, tag=''):
-    sets = ['native_gate_ui_replay_script=' + rc.lua(plans(viewer, players, ids))]
+def make_overlay(repo, session, dll, players, viewer, ids, tag='', extra=()):
+    sets = ['native_gate_ui_replay_script=' + rc.lua(plans(viewer, players, ids))] + list(extra)
     name = '%s-rparity-v%d-%s%s' % (Path(session).name, viewer, rc.file_sha(dll)[:8], tag)
     out = rc.session_overlay(repo, session, dll, WORK / 'overlays' / name, players, MINUTES, sets)
     no_hints(out)
@@ -807,7 +807,7 @@ def run_one(args, which, session, dll, repo, results, locks):
     viewer, players = RUNS[which]
     solo = viewer if (which == 'C' and not args.three_clients) or which in SOLO_RUNS else None
     ids = codes_to_ids(Path(session) / 'session-save.xml.gz')
-    overlay = make_overlay(repo, session, dll, players, viewer, ids, args.tag)
+    overlay = make_overlay(repo, session, dll, players, viewer, ids, args.tag, getattr(args, 'set', None) or ())
     name = 'rparity-%s-%s' % (which, time.strftime('%Y%m%d-%H%M%S'))
     slots = [solo] if solo else list(range(1, players + 1))
     if locks:
@@ -1224,6 +1224,8 @@ def add_run_args(p):
     p.add_argument('--first-profile', type=int, help='without --locks: X4LS_FIRST_PROFILE of the profiles this run may use')
     p.add_argument('--keep-logs', action='store_true')
     p.add_argument('--tag', default='')
+    p.add_argument('--set', action='append', default=[], help="another overlay setting for every run (build_play_overlay's --set "
+                   "KEY=LUA, e.g. native_gate_field_stores=true): an option the session defaults leave off")
 
 
 def main(argv=None):

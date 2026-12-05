@@ -250,7 +250,8 @@ UI_LUA_RELAYING = false
 function Pause() pauses = pauses + 1; relaying[#relaying+1] = UI_LUA_RELAYING; paused = true end
 function OpenMenu(name, param) menus_opened[#menus_opened+1] = name..':'..tostring(param); options.shown = true; options.submenuHandler(param) end
 function QuitGame() quits = (quits or 0) + 1 end
-local fakeffi = {cdef = function() end, C = {IsGamePaused = function() return paused end, IsStartmenu = function() return startmenu end}}
+local fakeffi = {cdef = function() end, C = {IsGamePaused = function() return paused end, IsStartmenu = function() return startmenu end,
+                                         GetCurrentUTCDataTime = function() return utcnow end}}
 local real_require = require
 require = function(name) if name == 'ffi' then return fakeffi end return real_require(name) end
 X4LAN_NATIVE_GATE_DEFAULTS = {notice = function(text) notices[#notices+1] = text end}
@@ -322,6 +323,50 @@ class SessionEnd(unittest.TestCase):
         self.assertIn('SESSION_LEAVE slot=p2 to=quit', self.logs(g))
         rows['x4lan_mp_page'].callback()
         self.assertIn('SESSION_LEAVE slot=p2 to=page', self.logs(g))
+
+    def test_back_in_the_start_menu_after_the_game_the_entry_leads_back_to_the_page(self):
+        """3 Dec 2026: a player left the game by X4's own Exit to the main menu; the UI state X4 built there runs the
+        session's config (the lobby's session branch: X4LAN_LOBBY_AFTER_LOAD) and its main menu had no Multiplayer entry.
+        It has one now, the page's ended view: Back to the Multiplayer page (X4 starts again on it) and Quit X4."""
+        setup = SETUP.replace("isStartmenu=false", "isStartmenu=true")
+        lua, install, state, end_tick = self.run_block("; cfg.lobby = {files = {}, session = true}; X4LAN_LOBBY_AFTER_LOAD = true"
+                                                       "; cfg.native_gate_arm_at = 1000; utcnow = 1600", setup=setup)
+        g = lua.globals()
+        g.startmenu = True
+        install()
+        g.menu.displayOptions('main')
+        entries = [g.drawn[i] for i in range(1, len(g.drawn) + 1)]
+        self.assertEqual([e.id for e in entries], ['continue', 'multiplayer', 'line', 'x4lan_mp', 'settings', 'quit'])
+        self.assertEqual(entries[3].name, 'Multiplayer')
+        self.assertIsNone(state.ended)                       # nothing is said or done before the player opens it
+        g.menu.submenuHandler('x4lan_mp')
+        rows = [g.drawn[i] for i in range(1, len(g.drawn) + 1)]
+        self.assertEqual([r.id for r in rows][:6], ['header', 'header', 'header', 'line', 'x4lan_mp_page', 'x4lan_mp_quit'])
+        self.assertEqual([r.name for r in rows[:3]], ['Your multiplayer game is over in this X4.',
+                                                      'A new game needs X4 started again in its multiplayer profile.',
+                                                      'Back to the Multiplayer page does that now.'])
+        self.assertFalse([t for t in self.logs(g) if t.startswith('SESSION_ENDED')])   # no second end, no LEAVE
+        self.assertEqual(len(g.requests), 0)
+        end_tick()
+        self.assertEqual(g.pauses, 0)                         # no game to pause here
+        rows[4].callback()
+        self.assertIn('SESSION_LEAVE slot=p2 to=page', self.logs(g))
+        self.assertEqual(g.quits, 1)
+
+    def test_the_start_menu_before_the_load_and_test_clients_get_no_entry(self):
+        setup = SETUP.replace("isStartmenu=false", "isStartmenu=true")
+        for extra in ("; cfg.lobby = {files = {}, session = true}",   # the page's own UI state, the probe waiting to load
+                      "; X4LAN_LOBBY_AFTER_LOAD = true",             # no lobby: a test client
+                      # the session's config at X4's first start menu (the join was made before X4 got there, live check
+                      # 3 Dec 2026): before the load second the game is still to come, no entry that says it is over
+                      "; cfg.lobby = {files = {}, session = true}; X4LAN_LOBBY_AFTER_LOAD = true"
+                      "; cfg.native_gate_arm_at = 1000; utcnow = 990"):
+            lua, install, state, end_tick = self.run_block(extra, setup=setup)
+            g = lua.globals()
+            install()
+            g.menu.displayOptions('main')
+            self.assertEqual([g.drawn[i].id for i in range(1, len(g.drawn) + 1)],
+                             ['continue', 'multiplayer', 'line', 'settings', 'quit'], extra)
 
     def test_not_in_the_start_menu_and_without_the_page_the_info_line_again(self):
         lua, install, state, end_tick = self.run_block()

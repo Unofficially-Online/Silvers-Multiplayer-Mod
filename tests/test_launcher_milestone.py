@@ -3,6 +3,7 @@ Synthetic: log rows, saves in X4's line shape and sidecars written here; the ove
 import gzip
 import hashlib
 import json
+import os
 from pathlib import Path
 import shutil
 import sys
@@ -109,9 +110,11 @@ class CollectorTests(unittest.TestCase):
         self.assertEqual(saves.overlay_context(root / 'missing'), {})
 
 
-def save_text(players, p1_in_ship=True, slot2_owner='player', flying=False):
+def save_text(players, p1_in_ship=True, slot2_owner='player', flying=False, slot2_suit=False, left='[0x3ce11]'):
     """A session save in X4's line shape: slot 1's scout with X4's player (named), slot 2's fighter with its player. flying:
-    slot 1's ship on the ship computer's autopilot at speed, slot 2's in travel mode with boost (as rk8's c3-t18000 had it)."""
+    slot 1's ship on the ship computer's autopilot at speed, slot 2's in travel mode with boost (as rk8's c3-t18000 had it).
+    slot2_suit: slot 2's player out in its spacesuit [0x1968fd] beside its fighter, which drifts empty (as the cadet
+    milestone of 3 Dec 2026 had players 2 and 3 at the satellites); left: the player object's lastcontrolled (None: none)."""
     p1 = ('<component class="player" macro="character_player_discover_macro" connection="room" name="{1021,402}" owner="player" '
           'id="[0x69539]">\n<inventory>\n<ware ware="weapon_gen_spacesuit_repairlaser_01_mk1"/>\n</inventory>\n'
           + ('<autopilot nextchecktime="66.47" target="[0x5]"/>\n' if flying else '') + '</component>\n')
@@ -145,20 +148,37 @@ def save_text(players, p1_in_ship=True, slot2_owner='player', flying=False):
         lines += p1.splitlines()
     lines += ['</connection>', '</connections>', '</component>', '</connection>', '</connections>', '</component>',
               f'<component class="ship_s" macro="ship_ter_s_fighter_01_a_macro" owner="{slot2_owner}" id="[0x3ce11]">',
-              '<movement forceposition="0" player="1" class="player">', '<targetpoints>', '<targetpoint refobject="[0x3db66]" behavior="playerautopilot2">',
-              '<offset>', '</offset>', '</targetpoint>', '</targetpoints>', '<flightcontrolmodel type="spline"/>', '</movement>',
+              *(['<movement forceposition="0" class="navigation">', '<velocity>', '<linear z="-41.5"/>', '</velocity>', '</movement>']
+                if slot2_suit else
+                ['<movement forceposition="0" player="1" class="player">', '<targetpoints>',
+                 '<targetpoint refobject="[0x3db66]" behavior="playerautopilot2">', '<offset>', '</offset>', '</targetpoint>',
+                 '</targetpoints>', '<flightcontrolmodel type="spline"/>', '</movement>']),
               '<offset>', '<position x="1" z="2"/>', '</offset>'] + flight2 + ['<connections>'] + engine2 + [
               '<connection connection="con_cockpit">', '<component class="cockpit" macro="cockpit_gen_virtual_01_macro" id="[0x3ce18]">',
               '<connections>', '<connection connection="player">']
-    if players >= 2:
-        lines += ['<component class="player" macro="character_player_discover_macro" connection="room" code="JOR-849" owner="player" id="[0x160455]">',
-                  '<inventory>', '<ware ware="software_scannerobjectmk3"/>', '<ware ware="weapon_x" amount="3"/>', '</inventory>',
-                  '<blueprints>', '<blueprint ware="module_ter_pier_01"/>', '</blueprints>', '<research>',
-                  '<research ware="research_radioreceiver" method="research"/>', '</research>',
-                  '<connections>', '<connection connection="computer">', '<component class="computer" macro="computer" id="[0x160456]">',
-                  '<inventory>', '<ware ware="not_the_players"/>', '</inventory>', '</component>', '</connection>', '</connections>',
-                  '</component>']
+    last = f' lastcontrolled="{left}"' if slot2_suit and left else ''
+    p2 = [f'<component class="player" macro="character_player_discover_macro" connection="room" code="JOR-849" owner="player"{last} id="[0x160455]">',
+          '<inventory>', '<ware ware="software_scannerobjectmk3"/>', '<ware ware="weapon_x" amount="3"/>', '</inventory>',
+          '<blueprints>', '<blueprint ware="module_ter_pier_01"/>', '</blueprints>', '<research>',
+          '<research ware="research_radioreceiver" method="research"/>', '</research>',
+          '<connections>', '<connection connection="computer">', '<component class="computer" macro="computer" id="[0x160456]">',
+          '<inventory>', '<ware ware="not_the_players"/>', '</inventory>', '</component>', '</connection>', '</connections>',
+          '</component>'] if players >= 2 else []
+    if not slot2_suit:
+        lines += p2
     lines += ['</connection>', '</connections>', '</component>', '</connection>', '</connections>', '</component>']
+    if slot2_suit:
+        lines += ['<component class="spacesuit" macro="ship_arg_xs_spacesuit_01_a_macro" connection="space" owner="player" '
+                  'oxygenstarttime="315.867" id="[0x1968fd]">',
+                  '<movement refobject="[0x3ce11]" player="1" class="player">', '<refoffset>', '<position x="301.039" y="7.705"/>',
+                  '</refoffset>', '<velocity>', '<linear x="-0.971912" y="-2.1005"/>', '</velocity>', '<targetpoints/>', '</movement>',
+                  '<offset>', '<position x="303.732" y="-4.261" z="-7.088"/>', '</offset>', '<connections>',
+                  '<connection connection="con_cockpit" macro="con_cockpit">',
+                  '<component class="cockpit" macro="cockpit_gen_xs_spacesuit_macro" connection="ship" id="[0x1968fe]">',
+                  '<connections>', '<connection connection="player">'] + p2 + [
+                  '</connection>', '</connections>', '</component>', '</connection>', '<connection connection="con_engine_01">',
+                  '<component class="engine" macro="engine_gen_spacesuit_01_mk1_macro" connection="spacesuit" id="[0x1968ff]">',
+                  '</component>', '</connection>', '</connections>', '</component>']
     if not p1_in_ship:
         lines += ['<component class="station" macro="station_macro" owner="argon" id="[0x77]">'] + p1.splitlines() + ['</component>']
     lines += ['</connection>', '</connections>', '</component>'] * 4 + ['</universe>', '<md>',
@@ -177,6 +197,23 @@ FIRST = {'format': 'X4LAN_SESSION_1', 'base_start': 'x4ep1_gamestart_discover', 
                          'ship': 'ship_ter_s_fighter_01_a_macro', 'world_omitted': [], 'story': None,
                          'plots': [{'id': 'story', 'script': 'GS_Terran1', 'copy': 'GS_Terran1_P2', 'cue': 'Start', 'slot': 2}],
                          'kit': {'slot': 2, 'gamestart': 'x4ep1_gamestart_terran1', 'money': 15000, 'omitted': []}}}}
+# Own text in the shape of the Terran cadet start script (not the game's file): one step that waits in md.LIB_Generic's
+# approach library on the player's object (its default player.entity).
+CADET_STEPS = '''<?xml version="1.0" encoding="utf-8"?>
+<mdscript name="GS_Terran1" xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance" xsi:noNamespaceSchemaLocation="md.xsd">
+ <cues>
+  <cue name="Start" namespace="this" module="x4ep1_gamestart_terran1">
+   <conditions><event_cue_completed cue="md.Setup_Gamestarts.X4ep1_Gamestart_Terran_Shared"/></conditions>
+   <cues>
+    <cue name="Ch2_2_Approach_TraderWreck_Ref" ref="md.LIB_Generic.ApproachObject_Handler">
+     <param name="ApproachTarget" value="$TraderWreck"/>
+    </cue>
+   </cues>
+  </cue>
+ </cues>
+</mdscript>
+'''
+CADET = {'extension': 'ego_dlc_terran', 'file': 'gs_terran1.xml', 'script': 'GS_Terran1', 'cue': 'Start'}
 RECIPE = {'kind': 'x4ls-play-recipe', 'version': 1, 'role': 'session', 'players': 2, 'mode': 'coop', 'minutes': 40.0, 'set': [],
           'open': [], 'join_mode': 'report', 'lua_block': 'Pause,Unpause,SaveGame', 'full_logs': False, 'gate_dll_sha': 'c' * 64,
           'save_every': 10.0}
@@ -204,7 +241,7 @@ class ContinueTests(unittest.TestCase):
         (self.root / f'milestones/{NAME}.json').write_text(json.dumps(data))
         return path
 
-    def prepare(self, path, **options):
+    def prepare(self, path, log=None, **options):
         calls = []
 
         def run(cmd, **_):
@@ -212,7 +249,7 @@ class ContinueTests(unittest.TestCase):
             return mock.Mock(returncode=0, stdout='', stderr='')
         with mock.patch.object(milestone.subprocess, 'run', run):
             result = milestone.prepare(milestone.ContinueOptions(milestone=path, gate_dll=self.root / 'gate.dll', out=self.root / 'new',
-                                                                 **options), log=lambda *_: None)
+                                                                 **options), log=log or (lambda *_: None))
         return result, calls
 
     def test_every_player_continues_as_saved(self):
@@ -238,6 +275,7 @@ class ContinueTests(unittest.TestCase):
         self.assertEqual((block['format'], block['name'], block['tick']), ('X4LAN_CONTINUE_1', NAME, 541))
         self.assertEqual(block['slots'], {'2': {'inventory': [{'ware': 'weapon_x', 'amount': 4}],   # the probe's row wins
                                                 'active': [2, 'plot']}})                           # its active mission again
+        self.assertNotIn('refs', block)                               # no script held a player in a cue: nothing to repoint
         self.assertEqual(session['snapshot']['sha256'], hashlib.sha256((self.root / 'new/session-save.xml.gz').read_bytes()).hexdigest())
         cmd = calls[0]
         self.assertEqual(cmd[cmd.index('--session') + 1], str(self.root / 'new/session.json'))
@@ -290,6 +328,74 @@ class ContinueTests(unittest.TestCase):
                                                'blueprints': ['module_ter_pier_01'], 'research': ['research_radioreceiver']})
         self.assertEqual(json.loads((self.root / 'new/session.json').read_text())['hulls'], {'2': '000000000003ce11'})
 
+    def test_the_references_to_the_players_are_repointed(self):
+        # User request 4 Dec: every mission's reference to a player points at that mission's own player after a continue.
+        # Slot 2's story copy holds its own player object (taken out: its new one, by the session's MD) and player 1's
+        # ship (written anew in the copy: slot 2's ship); tools/dev/native_gate_player_refs.py has the cases.
+        story = ['<script id="314" name="GS_Terran1_P2">', '<cue id="20" name="Start" state="complete">', '<vars>',
+                 '<value name="$Player" type="component" value="[0x160455]"/>',
+                 '<value name="$CurrentPlayerShip" type="component" value="[0x69534]"/>', '</vars>', '</cue>', '</script>']
+        text = save_text(2).replace('<md>\n', '<refs type="list">\n<ref id="40"/>\n</refs>\n<md>\n' + '\n'.join(story) + '\n')
+        logs = []
+        result, calls = self.prepare(self.milestone(text), log=logs.append)
+        self.assertEqual(result['outcome'], 'ready')
+        with gzip.open(self.root / 'new/session-save.xml.gz', 'rt') as f:
+            copy = f.read()
+        doc = ET.fromstring(copy)
+        self.assertIn('<value name="$CurrentPlayerShip" type="component" value="[0x3ce11]"/>', copy)
+        self.assertEqual([v.get('name') for v in doc.find('md').find('vars')], ['$X4LAN_RefCues', '$X4LAN_RefSlots', '$X4LAN_RefVars',
+                                                                               '$X4LAN_RefWant', '$X4LAN_RefShips'])
+        refs = json.loads((self.root / 'new/session.json').read_text())['continue']['refs']
+        self.assertEqual((refs['vars'], refs['slots'], refs['entries'], refs['ships']), (['$Player', '$CurrentPlayerShip'], [2], 2, 0))
+        rows = (self.root / 'new/player-refs.txt').read_text().splitlines()
+        self.assertEqual(rows[-1], 'PLAYER_REFS findings=2 other:save=1 removed:md=1 own=0 ours=0')
+        self.assertTrue(any(line.startswith('player references: PLAYER_REFS findings=2') for line in logs), logs)
+
+    SUIT_ROWS = {'1': {'player': '0000000000069539', 'ship': '0000000000069534', 'walking': False, 'inventory': None, 'research': []},
+                 '2': {'player': '0000000000160455', 'ship': '00000000001968fd', 'walking': False,   # the probe's row: the suit
+                       'inventory': [{'ware': 'weapon_gen_spacesuit_repairlaser_01_mk1', 'amount': 1}], 'research': [],
+                       'active': [4, 'plot']}}
+
+    def test_a_player_out_in_the_spacesuit_sits_in_the_ship_it_left_again(self):
+        # live 3 Dec 2026 (0.25.2): "slot 2: ship 00000000001968fd is not a ship of the save (spacesuit)", a cadet milestone
+        # saved while player 2 repaired a satellite in his suit (synthetic save of that shape, no X4)
+        result, _ = self.prepare(self.milestone(save_text(2, slot2_suit=True), slots=self.SUIT_ROWS))
+        self.assertEqual(result['outcome'], 'ready')
+        session = json.loads((self.root / 'new/session.json').read_text())
+        self.assertEqual(session['hulls'], {'2': '000000000003ce11'})          # the ship the suit left (lastcontrolled)
+        self.assertEqual((session['slots']['2']['ship'], session['slots']['2']['sector']),
+                         ('ship_ter_s_fighter_01_a_macro', 'cluster_23_sector001_macro'))
+        self.assertEqual(session['continue']['slots']['2'],
+                         {'inventory': [{'ware': 'weapon_gen_spacesuit_repairlaser_01_mk1', 'amount': 1}], 'active': [4, 'plot']})
+        with gzip.open(self.root / 'new/session-save.xml.gz', 'rt') as f:
+            text = f.read()
+        ET.fromstring(text)
+        self.assertEqual(text.count('<component class="player"'), 1)         # player 2 taken out of the suit
+        self.assertNotIn('0x160456', text)
+        self.assertIn('id="[0x1968fd]"', text)                               # the suit stays (the save names it elsewhere)...
+        self.assertIn('<position x="303.732" y="-4.261" z="-7.088"/>', text)  # ...at its place...
+        self.assertNotIn('refobject="[0x3ce11]" player="1"', text)           # ...with no PlayerController and nobody in it
+        self.assertNotIn('-0.971912', text)
+        self.assertEqual(text.count('class="player">'), 1)                   # X4's own player's ship keeps its own
+        self.assertNotIn('<linear z="-41.5"/>', text)                         # the ship it left starts at rest
+        self.assertIn('<movement forceposition="0" class="navigation">', text)
+        state = json.loads((self.root / 'new/continued-from.json').read_text())
+        self.assertEqual(state['slots']['2']['suit'], '00000000001968fd')
+        self.assertIn('000000000003ce11', state['flight']['ships'])
+
+    def test_a_suit_without_its_ship_falls_back_to_the_start_ship_or_is_refused(self):
+        # no lastcontrolled: the slot's ship of the session's start, when it is in the save and the players'
+        first = dict(json.loads(json.dumps(FIRST)), hulls={'2': '000000000003ce11'})
+        self.prepare(self.milestone(save_text(2, slot2_suit=True, left=None), slots=self.SUIT_ROWS, session=first))
+        self.assertEqual(json.loads((self.root / 'new/session.json').read_text())['hulls'], {'2': '000000000003ce11'})
+        # neither: the ship it left is X4's own player's (another slot's) and the start's ship is not in the save
+        self.setUp()
+        with self.assertRaisesRegex(SystemExit, 'slot 2: player 2 was out in the spacesuit 00000000001968fd'):
+            self.prepare(self.milestone(save_text(2, slot2_suit=True, left='[0x69534]'), slots=self.SUIT_ROWS))
+        self.setUp()
+        with self.assertRaisesRegex(SystemExit, 'out in the spacesuit'):
+            self.prepare(self.milestone(save_text(2, slot2_suit=True, left=None), slots=self.SUIT_ROWS))
+
     def test_a_periodic_save_with_its_sidecar_continues(self):
         """x4ls play writes a sidecar beside every periodic save (the rows the probe wrote when it armed): x4ls continue --save."""
         runs = self.root / 'run/saves'
@@ -333,6 +439,70 @@ class ContinueTests(unittest.TestCase):
         session = json.loads((self.root / 'new/session.json').read_text())
         self.assertEqual((session['hulls'], session['continue']['name'], session['continue']['tick']), ({'2': '000000000003ce11'}, 'c3-t18000', 18000))
         self.assertEqual(session['continue']['slots']['2']['inventory'], [{'ware': 'software_scannerobjectmk3', 'amount': 1}, {'ware': 'weapon_x', 'amount': 3}])
+
+    def test_story_copies_made_before_give_their_waiting_steps_the_players_new_objects(self):
+        """3 Dec, 0.25.2 (three players on the cadet start, continued from a save): slot 3's copy waited in "fly to the
+        wreck" (LIB_Generic.ApproachObject_Handler on player.entity) at the save; the continue took slot 3's player object
+        out, and the step watched an object that was gone. The continue makes a session's entries of before 3 Dec again
+        with the copy's step watch (native_gate_plot_copies.watched), from this PC's game data (synthetic here)."""
+        _, _, _, session_start = milestone.tools()
+        copies = session_start.plot_copies
+        data = self.root / 'gamedata'
+        (data / 'ego_dlc_terran/md').mkdir(parents=True)
+        (data / 'ego_dlc_terran/md/gs_terran1.xml').write_text(CADET_STEPS, encoding='utf-8')
+        [new] = copies.story_entries(CADET, 'x4ep1_gamestart_terran1', 2, data)
+        old = {k: v for k, v in new.items() if k != 'watch'}   # as a launcher before 3 Dec made it
+        tree, _ = copies.stock_tree(data, CADET)
+        old['sha256'] = copies.sha256_text(copies.copy_text(tree, 'GS_Terran1', 'Start', 2, None, None, 'x4ep1_gamestart_terran1'))
+        self.assertNotEqual(old['sha256'], new['sha256'])
+        first = json.loads(json.dumps(FIRST))
+        first['slots']['2']['plots'] = [old]
+        path = self.milestone(session=first)
+        said = []
+        self.prepare(path, log=said.append, gamedata=data)
+        session = json.loads((self.root / 'new/session.json').read_text())
+        self.assertEqual(session['slots']['2']['plots'], [new])
+        self.assertIn('X4LAN_StepWatch', copies.generate(session['slots']['2']['plots'], data)[new['target']])
+        self.assertTrue(any(line.startswith('story copies: GS_Terran1_P2 made again with the step watch') for line in said), said)
+        # game data that does not make the session's own copy (none here): the entry as it was, and said so
+        shutil.rmtree(self.root / 'new')
+        said.clear()
+        self.prepare(path, log=said.append, gamedata=self.root / 'no-gamedata')
+        self.assertEqual(json.loads((self.root / 'new/session.json').read_text())['slots']['2']['plots'], [old])
+        self.assertTrue(any(line.startswith('story copies: GS_Terran1_P2: ') and line.endswith('kept as made (a step that waited '
+                                                                                                 'at the save keeps the old player object)')
+                            for line in said), said)
+        # without a folder given: the launcher's cache as the clients left it, else unpacked from the installed game
+        shutil.rmtree(self.root / 'new')
+        (data / 'catalogs.json').write_text('[]')
+        with mock.patch.dict(os.environ, {'X4LS_GAMEDATA': str(data)}):
+            self.prepare(path)
+        self.assertEqual(json.loads((self.root / 'new/session.json').read_text())['slots']['2']['plots'], [new])
+        said.clear()
+        with mock.patch.dict(os.environ, {'X4LS_GAMEDATA': str(self.root / 'no-gamedata')}),                 mock.patch('lockstep.launcher.game.find_install', side_effect=SystemExit('no X4 here')):
+            self.assertIsNone(milestone.game_data_root(log=said.append))
+        self.assertEqual(said, ['story copies: no game data on this PC (no X4 here)'])
+        # a session's entries made since 3 Dec need nothing (and no game data); nor do entries that are no copies' at all
+        for plots in ([new], FIRST['slots']['2']['plots']):
+            shutil.rmtree(self.root / 'new')
+            first['slots']['2']['plots'] = plots
+            said.clear()
+            with mock.patch.object(milestone, 'game_data_root', side_effect=AssertionError('game data asked')):
+                self.prepare(self.milestone(session=first), log=said.append)
+            self.assertEqual(json.loads((self.root / 'new/session.json').read_text())['slots']['2']['plots'], plots)
+            self.assertFalse(any(line.startswith('story copies') and 'made again' in line for line in said), said)
+        # the watch's first form (a session made earlier on 3 Dec, whose steps kept another player's object): made again
+        # in the form of now, which renews those steps too
+        tree, _ = copies.stock_tree(data, CADET)
+        one = dict(new, watch=1, sha256=copies.sha256_text(copies.copy_text(tree, 'GS_Terran1', 'Start', 2, None, None,
+                                                                           'x4ep1_gamestart_terran1', None, 1)))
+        self.assertNotEqual(one['sha256'], new['sha256'])
+        shutil.rmtree(self.root / 'new')
+        first['slots']['2']['plots'] = [one]
+        said.clear()
+        self.prepare(self.milestone(session=first), log=said.append, gamedata=data)
+        self.assertEqual(json.loads((self.root / 'new/session.json').read_text())['slots']['2']['plots'], [new], said)
+        self.assertTrue(any(line.startswith('story copies: GS_Terran1_P2 made again with the step watch') for line in said), said)
 
     def test_what_cannot_continue_is_refused(self):
         with self.assertRaisesRegex(SystemExit, 'not in a ship'):
@@ -381,6 +551,8 @@ class HostTests(unittest.TestCase):
             files = netkit.milestone_session(kit, save, 2, prepare=prepare)
             self.assertEqual((files.players, files.snapshot.name), (2, 'session-save.xml.gz'))
             self.assertTrue(files.overlay.parent.name.startswith('continue-r-'))   # the ships at rest
+            # ...with story copies that give their waiting steps the players' new objects (a session made before is not taken)
+            self.assertTrue(files.overlay.parent.name.endswith(f'-{netkit.CONTINUE_COPIES}'))
             self.assertFalse(made[0].keep_flight)
             again = netkit.milestone_session(kit, save, 2, prepare=prepare)
             self.assertEqual((len(made), again.overlay), (1, files.overlay))

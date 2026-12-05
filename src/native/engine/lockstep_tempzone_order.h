@@ -378,11 +378,303 @@ static void tz_pending_clear(void) {
     tz_pending_leave();
     for(unsigned i=0;i<n;i++) tz_release_ref(&gone[i]);
 }
+/* native_gate_tempzone_record (4 Dec, ON by default with 'order'): the region pass's cell zones decided from a record that
+ * is the same on every client at every step, never from the published view.
+ *
+ * Why (third time of this class; the user's live game of 4 Dec, run 20261204-160125): the rid digest part apart from tick
+ * 14437 for good, right after a view point changed sector (VIEW_POINTS sector_moves 29 -> 30 between 14420 and 14480);
+ * TEMPZONE_ORDER other_creates and other_same equal on both clients, other_made 963 against 964, and the extra runtime
+ * IDs the creator 0x7877d0 on the region thread and its AddTempZoneEvent's objects on the MoveWorker. other_same (18 Nov)
+ * caught the same cell asked twice before its zone was active; this one was a cell whose centre lay in a zone that one
+ * client's published view showed active and the other's did not yet: X4's lookup 0x785b90 found it on one client and
+ * FUN_140785db0 made a new zone on the other. The bank the lookup reads (g_ComponentViewCacheIndex, a thread without the
+ * view flag TLS+0x314) is the one the main thread last published (0xef41e0); whether that publish came before or after
+ * a cell's lookup in the synced region pass is thread timing (render frames, the view cache writers, the region pass
+ * as one reader with native_gate_region_reader or one per cell without it), and it differs between PCs.
+ *
+ * The record (a create=1 request of code off the MoveWorker and the main thread: the region generation 0xee7290 at
+ * 0xee7c7a, the image's only such caller). During the synced region pass (native_gate_region_pass 'sync': the
+ * MoveWorker parked in its frame-start wait, tz_record_synced) the answer is, in this order:
+ *   1. the zone the simulation has at the cell centre: U::Sector::FindZoneAt 0x7858e0 (the sector's live index +0xa8,
+ *      the live containment test, the stock lookup's choice among zones: priority, then distance; it stamps the zone's
+ *      use 0x8439d0 with the thread's game time as the stock lookup does for a zone it finds), taken when it is of a kind
+ *      the stock lookup takes (IsClass 0x6d, not 0x33) and in this sector in the simulation (tz_live_sector: its live
+ *      parent the sector, not destroyed), with a reference for the caller as the lookup gives one;
+ *   2. else a zone the region made for this sector and this exact cell centre that is not in its sector yet (made, its
+ *      AddTempZoneEvent not run): that zone, with a reference for the caller (a second generation of the cell before the
+ *      event: other_same, as since 18 Nov);
+ *   3. else a new zone: X4's creator 0x7877d0 called as FUN_140785db0 calls it (the cell centre with the identity
+ *      rotation), without the lookup on the published view; recorded with a reference of the record's own.
+ * Every input is the simulation at that step: the live index and parents (written by the MoveWorker only, parked), the
+ * record (filled by step 3, emptied of zones in their sector or destroyed only by a synced request and by the sweep on
+ * the MoveWorker before every pathing pass, a fixed point of the step) and the region pass's own requests in its own
+ * order. No client reads a published bank, so no thread timing changes an answer, whatever the region reader, the view
+ * cache writers or the render frames do.
+ * The region thread waits for the MoveWorker's park before its request (lockstep_mass_traffic.h mt_region_synced_now:
+ * the MoveWorker kicks the pass at its frame's end and parks right after; the user's test of 4 Dec found 3-4 % of the
+ * requests ahead of the park, not the same ones on two clients). A park not seen within 20 ms (or a world teardown)
+ * counts rec_timeout= and is logged as a TEMPZONE_ROW kind=timeout; the probe writes an ERROR row for every one. Other
+ * requests outside the synced pass (another thread, native_gate_region_pass not 'sync') count rec_unsynced= (kind=
+ * unsynced; the first one's tick and stack in unsynced_at=). Both take the old way: the record answers a cell it holds
+ * (any state), else X4's own lookup and creator; such a request is not deterministic, and these rows say it happened.
+ * Fails closed (stop reason 144, stage record_*): a request without a readable sector ID or position, a creator that
+ * made no zone, a record without room (TZ_RECORD_CAP). Status: record= rec_live= (step 1) rec_kinds= (FindZoneAt's zone
+ * of a skipped kind or not in the sector: not taken) other_same= (step 2) other_made= (step 3) rec_held= rec_max=
+ * rec_dropped= rec_unsynced=. */
+#define TZ_RECORD_CAP 4096u               /* zones in flight: mine1 made 55 cells in one pass */
+#define TZ_RECORD_LIMIT (TZ_RECORD_CAP*3u/4u)
+typedef struct {uint64_t sector;uint32_t position[3];uint32_t pad;int64_t zone;} tz_record_t;
+static tz_record_t tz_records[TZ_RECORD_CAP];
+static volatile LONG tz_record_lock;
+static int tz_record;
+static unsigned tz_rec_held,tz_rec_max;
+static volatile LONG64 tz_rec_live,tz_rec_kinds,tz_rec_dropped,tz_rec_unsynced,tz_rec_sweeps,tz_rec_timeout;
+static uint64_t tz_timeout_tick;   /* the last request whose park was not seen in time */
+static int (*tz_record_synced_override)(void);   /* tests only: in place of the MoveWorker's park (1, 0, 2 timeout) */
+typedef int64_t *(*tz_create_fn)(void *sector,int64_t *out,const void *transform);
+static tz_create_fn tz_create_override;           /* tests only: in place of the creator 0x7877d0 */
+#define TZ_UNSYNCED_FRAMES 10u
+static uint32_t tz_unsynced_stack[TZ_UNSYNCED_FRAMES];   /* the first unsynced request's image return addresses */
+static unsigned tz_unsynced_depth;
+static uint64_t tz_unsynced_tick;
+#ifndef TZ_OWN_PLATFORM
+static int mt_region_synced_now(void);            /* lockstep_mass_traffic.h: 1 synced (the MoveWorker parked), 2 timeout */
+static void mt_record_wait_stats(LONG64 *waits,LONG64 *max_us);
+static int tz_record_platform_synced(void) {return mt_region_synced_now();}
+static void tz_record_platform_waits(LONG64 *waits,LONG64 *max_us) {mt_record_wait_stats(waits,max_us);}
+static tz_create_fn tz_record_platform_create(void) {return (tz_create_fn)(X4P(TZ_CREATE));}
+/* FindZoneAt pinned (the creator, IsClass's caller and the rest are tz_pins'). */
+static int tz_record_platform_ready(void) {return tz_live_pins();}
+/* The image return addresses on this thread's stack (who asked outside the synced pass). */
+static unsigned tz_record_platform_stack(uint32_t *out,unsigned n) {
+    void *frames[48];
+    unsigned got=RtlCaptureStackBackTrace(1,48,frames,NULL),k=0;
+    for(unsigned i=0;i<got && k<n;i++) {
+        const uintptr_t at=(uintptr_t)frames[i];
+        if(at>=(uintptr_t)image && X4R(at)<0x6fa9000u) out[k++]=(uint32_t)X4R(at);
+    }
+    return k;
+}
+#else
+static int tz_record_platform_synced(void);
+static void tz_record_platform_waits(LONG64 *waits,LONG64 *max_us);
+static tz_create_fn tz_record_platform_create(void);
+static int tz_record_platform_ready(void);
+static unsigned tz_record_platform_stack(uint32_t *out,unsigned n);
+#endif
+static int tz_record_synced(void) {return tz_record_synced_override?tz_record_synced_override():tz_record_platform_synced();}
+static void tz_record_enter(void) {while(InterlockedCompareExchange(&tz_record_lock,1,0)) {}}
+static void tz_record_leave(void) {InterlockedExchange(&tz_record_lock,0);}
+static void tz_record_fail(const char *why) {tz_stage=why;InterlockedIncrement64(&tz_failures);}
+static unsigned tz_record_home(uint64_t sector,const uint32_t position[3]) {
+    uint64_t h=lockstep_mix(sector^0x58344c545a524543ULL);   /* "X4LTZREC" */
+    h=lockstep_mix(h^((uint64_t)position[0]<<32|position[1]));
+    h=lockstep_mix(h^position[2]);
+    return (unsigned)(h&(TZ_RECORD_CAP-1u));
+}
+/* Under the lock: the slot of (sector, position), or the empty slot that ends its probe (UINT_MAX: the table is full). */
+static unsigned tz_record_slot(uint64_t sector,const uint32_t position[3],int *found) {
+    unsigned i=tz_record_home(sector,position);
+    *found=0;
+    for(unsigned n=0;n<TZ_RECORD_CAP;n++,i=(i+1u)&(TZ_RECORD_CAP-1u)) {
+        const tz_record_t *r=&tz_records[i];
+        if(!r->zone) return i;
+        if(r->sector==sector && !memcmp(r->position,position,12)) {*found=1;return i;}
+    }
+    return UINT_MAX;
+}
+/* Under the lock: the entry at i out, the entries after it shifted back (linear probing without tombstones); its zone
+ * (the record's reference) goes to *gone for a release outside the lock. */
+static void tz_record_remove_at(unsigned i,int64_t *gone) {
+    *gone=tz_records[i].zone;
+    unsigned j=i;
+    for(;;) {
+        j=(j+1u)&(TZ_RECORD_CAP-1u);
+        if(!tz_records[j].zone) break;
+        const unsigned k=tz_record_home(tz_records[j].sector,tz_records[j].position);
+        const int stays=i<=j?(i<k && k<=j):(i<k || k<=j);
+        if(stays) continue;
+        tz_records[i]=tz_records[j];
+        i=j;
+    }
+    memset(&tz_records[i],0,sizeof(tz_records[i]));
+    if(tz_rec_held) --tz_rec_held;
+}
+static int tz_destroyed(const unsigned char *zone) {
+    uint32_t flags=0;
+    return !zone || !read_local(zone+TZ_COMPONENT_FLAGS,&flags,4) || (flags&TZ_DESTROYED);
+}
+/* The record's zone of (sector, position) with a reference for the caller, 0 when none. synced: an entry whose zone is
+ * in its sector or destroyed leaves the record (the live index answers for it from now on) and none is given. */
+static int64_t tz_record_take(uint64_t sector,const uint32_t position[3],void *sector_object,int synced) {
+    int64_t zone=0,gone=0;
+    int found=0;
+    tz_record_enter();
+    const unsigned i=tz_record_slot(sector,position,&found);
+    if(found) {
+        unsigned char *z=(unsigned char*)tz_records[i].zone;
+        if(tz_destroyed(z) || (synced && tz_live_sector(z)==sector_object)) {
+            tz_record_remove_at(i,&gone);
+            InterlockedIncrement64(&tz_rec_dropped);
+        }
+        else {
+            tz_addref(z);
+            zone=(int64_t)z;
+        }
+    }
+    tz_record_leave();
+    if(gone) tz_release_ref(&gone);
+    return zone;
+}
+/* A zone the region made, with a reference of the record's own; 0: no room (the caller fails closed). */
+static int tz_record_add(uint64_t sector,const uint32_t position[3],int64_t zone) {
+    int found=0,ok=1;
+    int64_t gone=0;
+    tz_record_enter();
+    unsigned i=tz_record_slot(sector,position,&found);
+    if(found) {gone=tz_records[i].zone;tz_records[i].zone=0;}   /* a zone of a request outside the pass: the newest wins */
+    if(i==UINT_MAX || (!found && tz_rec_held>=TZ_RECORD_LIMIT)) ok=0;
+    else {
+        tz_addref((unsigned char*)zone);
+        tz_records[i].sector=sector;
+        memcpy(tz_records[i].position,position,12);
+        tz_records[i].zone=zone;
+        if(!found && ++tz_rec_held>tz_rec_max) tz_rec_max=tz_rec_held;
+    }
+    tz_record_leave();
+    if(gone) tz_release_ref(&gone);
+    return ok;
+}
+/* MoveWorker before every pathing pass (a fixed point of the step), and at the stop with all=1: the zones that are in
+ * their sector (the live index answers for them) or destroyed leave the record with its reference. */
+static void tz_record_sweep(int all) {
+    int64_t gone[64];
+    if(!tz_rec_held) return;
+    InterlockedIncrement64(&tz_rec_sweeps);
+    for(;;) {
+        unsigned n=0;
+        tz_record_enter();
+        for(unsigned i=0;i<TZ_RECORD_CAP && n<64u;) {
+            unsigned char *z=(unsigned char*)tz_records[i].zone;
+            if(z && (all || tz_destroyed(z) || tz_live_sector(z))) {
+                tz_record_remove_at(i,&gone[n++]);   /* the next entry may have moved into i: look at i again */
+                if(!all) InterlockedIncrement64(&tz_rec_dropped);
+                continue;
+            }
+            ++i;
+        }
+        tz_record_leave();
+        for(unsigned i=0;i<n;i++) tz_release_ref(&gone[i]);
+        if(n<64u) return;
+    }
+}
+static void tz_record_clear(void) {tz_record_sweep(1);}
+static void tz_record_reset(void) {
+    tz_record=0;tz_rec_held=tz_rec_max=0;tz_rec_live=tz_rec_kinds=tz_rec_dropped=tz_rec_unsynced=tz_rec_sweeps=tz_rec_timeout=0;
+    tz_unsynced_depth=0;tz_unsynced_tick=0;tz_timeout_tick=0;memset(tz_unsynced_stack,0,sizeof(tz_unsynced_stack));
+}
+/* Step 1: the sector's live zone at the position, of a kind the stock lookup takes and in this sector; no reference. */
+static int64_t tz_record_live_zone(void *sector,const void *position) {
+    tz_zone_at_fn zone_at=tz_zone_at();
+    float at[4] __attribute__((aligned(16)));   /* an aligned copy, as the native callers pass a vector */
+    int64_t found=0;
+    if(!zone_at) {tz_record_fail("record_zone_at");return 0;}
+    memcpy(at,position,sizeof(at));
+    zone_at(sector,&found,at);
+    if(!found) return 0;
+    if(tz_live_sector((const unsigned char*)found)!=sector || !tz_zone_kind_ok((unsigned char*)found)) {
+        InterlockedIncrement64(&tz_rec_kinds);
+        return 0;
+    }
+    return found;
+}
+/* Step 3: FUN_140785db0's create (0x785df6..0x785e3a): the position with the identity rotation, the creator's zone. */
+static int64_t tz_record_make(void *sector,const void *position) {
+    float transform[16] __attribute__((aligned(16)))={0,0,0,0, 1,0,0,0, 0,1,0,0, 0,0,1,0};
+    int64_t made=0;
+    tz_create_fn create=tz_create_override?tz_create_override:tz_record_platform_create();
+    memcpy(transform,position,16);
+    create(sector,&made,transform);
+    return made;
+}
+static void tz_record_row(uint8_t kind,void *sector,const void *position,uint32_t site,int64_t zone,unsigned thread) {
+    tz_observe_row(kind,sector,position,site,zone,thread);
+}
+enum {TZ_ROW_UNSYNCED=TZ_ROW_COVERED+1,TZ_ROW_TIMEOUT};
+/* A create=1 request of other code with the record on ('order'); out is the caller's empty return slot. */
+static int64_t *tz_record_run(tz_find_fn original,uintptr_t ret,void *sector,int64_t *out,const void *position,unsigned thread) {
+    uint64_t runtime=0;
+    uint32_t at[3];
+    const uint32_t site=tz_site(ret);
+    InterlockedIncrement64(&tz_other_creates);
+    if(!out || !sector || !read_local((unsigned char*)sector+8,&runtime,8) || !runtime || !read_local(position,at,12)) {
+        tz_record_fail("record_key");
+        return original(sector,out,position,1);
+    }
+    const int synced=tz_record_synced();
+    if(synced!=1) {
+        /* outside the synced pass, or the park not seen in time: the record's zone (any state), else X4's own answer;
+         * counted and logged (the first unsynced one's stack kept for the status: who asked) */
+        const uint8_t kind=synced==2?TZ_ROW_TIMEOUT:TZ_ROW_UNSYNCED;
+        if(synced==2) {InterlockedIncrement64(&tz_rec_timeout);tz_timeout_tick=stats.issued;}
+        else if(InterlockedIncrement64(&tz_rec_unsynced)==1) {
+            tz_unsynced_tick=stats.issued;
+            tz_unsynced_depth=tz_record_platform_stack(tz_unsynced_stack,TZ_UNSYNCED_FRAMES);
+        }
+        int64_t held=tz_record_take(runtime,at,sector,0);
+        if(held) {
+            *out=held;
+            InterlockedIncrement64(&tz_other_same);
+            tz_record_row(kind,sector,position,site,held,thread);
+            return out;
+        }
+        int64_t *result=original(sector,out,position,1);
+        int64_t zone=0;
+        read_local(out,&zone,8);
+        if(zone && !tz_active_view((const unsigned char*)zone)) {
+            InterlockedIncrement64(&tz_other_made);if(thread==PATH_THREAD_PASS) InterlockedIncrement64(&tz_other_in_pass);
+            if(!tz_record_add(runtime,at,zone)) tz_record_fail("record_full");
+        }
+        tz_record_row(kind,sector,position,site,zone,thread);
+        return result;
+    }
+    /* 1. the simulation's zone at the cell centre */
+    int64_t live=tz_record_live_zone(sector,position);
+    if(live) {
+        tz_addref((unsigned char*)live);   /* the reference the stock lookup gives (0x785d89..0x785d95) */
+        *out=live;
+        InterlockedIncrement64(&tz_rec_live);
+        return out;
+    }
+    /* 2. the zone the region made for this cell, not in its sector yet */
+    int64_t held=tz_record_take(runtime,at,sector,1);
+    if(held) {
+        *out=held;
+        InterlockedIncrement64(&tz_other_same);
+        return out;
+    }
+    /* 3. a new zone, recorded */
+    int64_t made=tz_record_make(sector,position);
+    *out=made;
+    if(!made) {tz_record_fail("record_create");return out;}
+    InterlockedIncrement64(&tz_other_made);if(thread==PATH_THREAD_PASS) InterlockedIncrement64(&tz_other_in_pass);
+    tz_record_row(TZ_ROW_OTHER,sector,position,site,made,thread);
+    if(!tz_record_add(runtime,at,made)) tz_record_fail("record_full");
+    return out;
+}
 static int tz_request_site(uint32_t site) {return site==TZ_PATH_CREATE || site==TZ_PATH_FIND || site==TZ_SWITCH_CREATE || site==TZ_SWITCH_FIND;}
 /* Every call of FUN_140785db0 while armed; ret is the caller's return address. */
 static int64_t *tz_find_run(tz_find_fn original,uintptr_t ret,void *sector,int64_t *out,const void *position,unsigned char create) {
     if(create && InterlockedCompareExchange(&tz_active,0,0) && !tz_request_site(tz_site(ret))) {
         const unsigned asking=path_thread_class();
+        /* native_gate_tempzone_record: the whole request is the record's (its own last error kept) */
+        if(asking!=PATH_THREAD_MOVEWORKER && asking!=PATH_THREAD_MAIN && tz_record && tz_mode==TZ_ORDER) {
+            DWORD error=GetLastError();
+            tz_last_ret=ret;
+            int64_t *answer=tz_record_run(original,ret,sector,out,position,asking);
+            SetLastError(error);
+            return answer;
+        }
         /* out is the caller's empty return slot (X4's lookup constructs it): written, never read. */
         if(asking!=PATH_THREAD_MOVEWORKER && asking!=PATH_THREAD_MAIN && tz_pending_take(sector,position,out)) {
             InterlockedIncrement64(&tz_other_creates);InterlockedIncrement64(&tz_other_same);tz_last_ret=ret;return out;
@@ -438,6 +730,7 @@ static int tz_arm(int mode,unsigned options) {
     tz_passes=tz_blocks=tz_opens=tz_cleared=tz_granted=tz_stored=tz_found=tz_waits=tz_overflow=tz_requests=tz_max=tz_drew=tz_unmapped=tz_gone=0;
     tz_blocked=tz_open=0;
     tz_live_reset();   /* a new install starts without 'live'; tz_live_arm follows when the session asks for it */
+    tz_record_clear();tz_record_reset();   /* and without the record; tz_record_arm likewise */
     memcpy(&tz_original_word,X4P(TZ_FIND),8);tz_patched_word=tz_original_word;
     unsigned char *patch=(unsigned char*)&tz_patched_word;patch[0]=0xe9;int32_t rel=(int32_t)distance;memcpy(patch+1,&rel,4);
     tz_mode=mode;InterlockedExchange(&tz_active,1);
@@ -470,6 +763,29 @@ static int tz_live_arm(void) {
     return 1;
 }
 #endif
+/* native_gate_tempzone_record: right after tz_arm in 'order', on the same thread and before the first admitted frame
+ * (lua gate.tempzone_record()). Needs FindZoneAt pinned and, at every request, the region pass synced. */
+static int tz_record_arm(void) {
+    if(tz_record) {
+        return stats.active;   /* identical rerun after a loading-UI reload */
+    }
+    if(!stats.active || stats.issued || GetCurrentThreadId()!=ui_thread) {
+        tz_stage="record_late";
+        return 0;
+    }
+    if(!tz_installed || tz_mode!=TZ_ORDER) {
+        tz_stage="record_needs_order";
+        return 0;
+    }
+    if(!tz_record_platform_ready() || (!tz_create_override && !tz_record_platform_create())) {
+        tz_stage="record_pins";
+        return 0;
+    }
+    tz_record_clear();
+    tz_record_reset();
+    tz_record=1;
+    return 1;
+}
 /* MoveWorker, the pathing thread idle, right before the pass is released. */
 static int tz_before_release(void) {
     if(!tz_installed || !InterlockedCompareExchange(&tz_active,0,0)) {
@@ -477,6 +793,9 @@ static int tz_before_release(void) {
     }
     InterlockedExchange64(&tz_noted,0);
     ++tz_passes;
+    if(tz_record) {
+        tz_record_sweep(0);   /* a fixed point of every step: zones now in their sector or destroyed leave the record */
+    }
     if(tz_mode!=TZ_ORDER) {
         return 1;
     }
@@ -775,6 +1094,8 @@ static int tz_check(void) {
 static void tz_restore(void) {
     InterlockedExchange(&tz_active,0);
     tz_pending_clear();
+    tz_record_clear();   /* the record's zones give their references back */
+    tz_record=0;
     tz_unpark(); /* a slot changed meanwhile stays as it is */
     if(!tz_installed) return;
     if(!tz_swap(tz_patched_word,tz_original_word)) return; /* a foreign value stays */
@@ -783,7 +1104,7 @@ static void tz_restore(void) {
 #endif
 static const char *tz_kind_name(uint8_t kind) {
     return kind==TZ_ROW_GRANT?"grant":kind==TZ_ROW_WAIT?"wait":kind==TZ_ROW_CREATE?"create":kind==TZ_ROW_OTHER?"other":
-        kind==TZ_ROW_COVERED?"covered":"?";
+        kind==TZ_ROW_COVERED?"covered":kind==TZ_ROW_UNSYNCED?"unsynced":kind==TZ_ROW_TIMEOUT?"timeout":"?";
 }
 static int tz_row(uint64_t index,char *out,size_t cap) {
     LONG64 count=InterlockedCompareExchange64(&tz_rows,0,0);int n;
@@ -811,5 +1132,23 @@ static int tz_status(char *out,size_t capacity) {
         (long long)tz_rows,tz_restored,tz_stage,(long long)tz_failures,(long long)tz_other_same,(long long)tz_pending_evicted,
         tz_live,(unsigned long long)tz_live_checks,(unsigned long long)tz_live_covered,(unsigned long long)tz_live_kinds,
         (unsigned long long)tz_live_early);
-    return n>0 && (size_t)n<capacity?n:0;
+    if(n<=0 || (size_t)n>=capacity) return 0;
+    /* native_gate_tempzone_record; unsynced_at= the first request outside the synced region pass: tick and stack;
+     * rec_waits= the region thread's requests that waited for the MoveWorker's park, rec_wait_max_us= the longest wait */
+    LONG64 waits=0,wait_max_us=0;
+    tz_record_platform_waits(&waits,&wait_max_us);
+    char stack[TZ_UNSYNCED_FRAMES*9+1]="-";
+    for(unsigned i=0,at=0;i<tz_unsynced_depth && i<TZ_UNSYNCED_FRAMES;i++) {
+        const int w=snprintf(stack+at,sizeof(stack)-at,"%s%x",i?",":"",tz_unsynced_stack[i]);
+        if(w<=0 || (size_t)w>=sizeof(stack)-at) break;
+        at+=(unsigned)w;
+    }
+    const int more=snprintf(out+n,capacity-(size_t)n," record=%d rec_live=%lld rec_kinds=%lld rec_held=%u rec_max=%u rec_dropped=%lld "
+        "rec_sweeps=%lld rec_unsynced=%lld unsynced_at=%llu:%s rec_timeout=%lld timeout_at=%llu rec_waits=%lld rec_wait_max_us=%lld",
+        tz_record,(long long)tz_rec_live,(long long)tz_rec_kinds,tz_rec_held,tz_rec_max,(long long)tz_rec_dropped,
+        (long long)tz_rec_sweeps,(long long)tz_rec_unsynced,(unsigned long long)tz_unsynced_tick,stack,(long long)tz_rec_timeout,
+        (unsigned long long)tz_timeout_tick,(long long)waits,(long long)wait_max_us);
+    if(more<=0 || (size_t)(n+more)>=capacity) return 0;
+    n+=more;
+    return n;
 }

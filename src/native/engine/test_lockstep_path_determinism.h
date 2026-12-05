@@ -158,3 +158,69 @@ static void test_path_determinism(void) {
     }
     printf("path determinism order/admission/players/TLS bracket/stamp/budget owner tests PASS\n");
 }
+/* native_gate_nav_walk_stamp (path_det_restamp): the 12600 split on synthetic controllers. Three batched ships; on one
+ * client a reader refreshes ship 20 between the bank flip and the walk, at its own time (5.75: the walk's is 6.0), with
+ * the same bank. Off: that client's walk finds ship 20 current and leaves the reader's stamp, the stamps hash parts.
+ * On: the walk writes its own stamp there too, both clients equal; the current count still tells the early read. */
+static unsigned test_pd_slot;
+static unsigned test_pd_early_slot(void) {return test_pd_slot;}
+static uint64_t test_pd_restamp_client(test_pd_ship *ships,unsigned char *manager,unsigned char *tls,int early,double *stamp20) {
+    for(unsigned i=0;i<3;i++) {double loaded=1.0;memcpy(ships[i].controller+0xc0,&loaded,8);*(uint32_t*)(ships[i].controller+0xc8)=0;}
+    path_det_seq_valid=0;path_det_items_valid=0;test_pd_tls=tls;
+    double before=5.0;memcpy(tls+0x300,&before,8);test_pd_bank=1;
+    if(early) {double at=5.75;memcpy(tls+0x300,&at,8);test_pd_refresh(ships[1].controller);memcpy(tls+0x300,&before,8);}
+    test_pd_now=6.0;test_pd_calls=0;path_det_current=path_det_restamped=0;
+    assert(path_det_refresh_frame(test_pd_refresh,test_pd_sync,manager,tls,X4P(PATH_DET_NAV_VTABLE),&test_pd_bank));
+    memcpy(stamp20,ships[1].controller+0xc0,8);assert(*(uint32_t*)(ships[1].controller+0xc8)==1);
+    return path_det_stamp_hash;
+}
+static void test_path_det_restamp(void) {
+    static test_pd_ship ships[3];static unsigned char manager[0x220],batch[0x20],sentinel[0x18],tls[0x400];
+    memset(manager,0,sizeof(manager));memset(batch,0,sizeof(batch));memset(sentinel,0,sizeof(sentinel));memset(tls,0,sizeof(tls));
+    *(uint64_t*)(batch+8)=3;*(unsigned char**)(batch+0x10)=sentinel;*(unsigned char**)(sentinel+8)=ships[0].node;
+    const uint64_t ids[3]={10,20,30};
+    for(unsigned i=0;i<3;i++) test_pd_link(&ships[i],ids[i],sentinel,i+1<3?ships[i+1].node:sentinel);
+    *(unsigned char**)(manager+0x180)=batch;*(unsigned char**)(manager+0x188)=batch+0x20;
+    world_identity_entry *identities=calloc(WORLD_IDENTITY_CAPACITY,sizeof(*identities));assert(identities);
+    world_identity_entry *prior=world_identities;LONG64 prior_count=world_identity_count;world_identities=identities;world_identity_count=0;
+    for(unsigned i=0;i<3;i++) assert(world_identity_record(ids[i],1000-ids[i]));
+    const LONG saved=path_det_restamp;double s;
+    path_det_restamp=0;
+    const uint64_t plain=test_pd_restamp_client(ships,manager,tls,0,&s);assert(s==6.0 && path_det_current==0);
+    const uint64_t early=test_pd_restamp_client(ships,manager,tls,1,&s);
+    assert(s==5.75 && path_det_current==1 && !path_det_restamped && early!=plain);   /* the reader's stamp stays: parted */
+    path_det_restamp=1;
+    const uint64_t a=test_pd_restamp_client(ships,manager,tls,0,&s);assert(s==6.0 && !path_det_restamped && a==plain);
+    const uint64_t b=test_pd_restamp_client(ships,manager,tls,1,&s);
+    assert(s==6.0 && path_det_current==1 && path_det_restamped==1 && b==plain);       /* the walk's stamp: equal */
+    {char status[800];assert(path_det_status(status,sizeof(status)) && strstr(status," restamp=1 restamped=1 early=0:0 "));}
+    /* The test switch: client 1 (slot 1) refreshes the first controller before the walk every tick; client 2 does not. */
+    path_det_early_slot_test=test_pd_early_slot;path_det_early_every=1;path_det_early_count=1;const uint64_t issued_before=stats.issued;stats.issued=7;
+    for(unsigned on=0;on<2;on++) {
+        path_det_restamp=on;uint64_t h[2];double st[2];
+        for(unsigned slot=1;slot<=2;slot++) {
+            test_pd_slot=slot;path_det_early_calls=path_det_early_refreshed=0;
+            for(unsigned i=0;i<3;i++) {double loaded=1.0;memcpy(ships[i].controller+0xc0,&loaded,8);*(uint32_t*)(ships[i].controller+0xc8)=0;}
+            path_det_seq_valid=0;path_det_items_valid=0;double before=5.0;memcpy(tls+0x300,&before,8);test_pd_bank=1;test_pd_now=6.0;
+            test_pd_calls=0;path_det_current=path_det_restamped=0;
+            assert(path_det_refresh_frame(test_pd_refresh,test_pd_sync,manager,tls,X4P(PATH_DET_NAV_VTABLE),&test_pd_bank));
+            memcpy(&st[slot-1],path_det_items[0].controller+0xc0,8);h[slot-1]=path_det_stamp_hash;   /* the walk's first: the early one */
+            assert(slot==1?path_det_early_calls==1 && path_det_early_refreshed==1 && path_det_current==1:!path_det_early_calls && !path_det_current);
+            assert(!memcmp(tls+0x300,&before,8));
+        }
+        if(!on) assert(st[0]==nextafter(5.0,INFINITY) && st[1]==6.0 && h[0]!=h[1]);   /* parted */
+        else assert(st[0]==6.0 && st[1]==6.0 && h[0]==h[1]);                          /* the walk's stamp: equal */
+    }
+    path_det_early_slot_test=NULL;path_det_early_every=path_det_early_count=0;stats.issued=issued_before;
+    /* Arming: after the walk is armed (bit 1), before the first admitted frame, on the UI thread. */
+    path_det_restamp=0;const LONG armed=path_det_armed;const unsigned mask=path_det_mask;
+    path_det_armed=0;assert(!path_det_restamp_arm() && !path_det_restamp);
+    path_det_armed=1;path_det_mask=PATH_DET_BUDGET_BIT;assert(!path_det_restamp_arm());
+    path_det_mask=PATH_DET_REFRESH_BIT;const DWORD ui_saved=ui_thread;const int active=stats.active;const uint64_t issued=stats.issued;
+    ui_thread=GetCurrentThreadId();stats.active=1;stats.issued=1;assert(!path_det_restamp_arm());
+    stats.issued=0;assert(path_det_restamp_arm() && path_det_restamp && path_det_restamp_arm());
+    ui_thread=ui_saved;stats.active=active;stats.issued=issued;path_det_armed=armed;path_det_mask=mask;path_det_restamp=saved;
+    world_identities=prior;world_identity_count=prior_count;free(identities);path_det_seq_valid=0;path_det_items_valid=0;
+    printf("path determinism restamp: a controller refreshed before the walk by a reader at its own time gets the walk's "
+           "stamp (off: the stamps hash parts, on: equal, counted restamped, the early read still counted current) PASS\n");
+}

@@ -135,6 +135,7 @@ class StandInBarrierTests(unittest.TestCase):
     def test_two_played_slots_and_a_later_drop_keep_the_mask_growing(self):
         # Stand-in slot 1 from tick 0, slots 2 and 3 played; slot 3 stalls at tick 5 and is dropped: the mask grows from 01 to 05.
         b = make((1,), stall_drop_ms=3000)
+        b.wall = lambda: 0.0
         gate = GateModel(2, 3, 1)
         for t in range(0, 5):
             for s in (2, 3):
@@ -143,10 +144,10 @@ class StandInBarrierTests(unittest.TestCase):
                         gate.take(packet)
         b.receive(state(2, 5, '0205'), addr(2), 1.0)
         self.assertEqual(b.poll(2.5), [])
-        self.assertEqual(b.take_notices(), ['NATIVE_GATE STALL slot=3 tick=5 waited_ms=1500'])
+        self.assertEqual(b.take_notices(), ['NATIVE_GATE STALL slot=3 tick=5 waited_ms=1500 at=1970-01-01T00:00:00.000Z'])
         out = b.poll(4.5)
         self.assertEqual(out[0], (addr(3), f'NGDROP|4|{TOKEN}|3|5'.encode()))
-        self.assertEqual(b.take_notices(), ['NATIVE_GATE DROP slot=3 tick=5 waited_ms=3500 remaining=2'])
+        self.assertEqual(b.take_notices(), ['NATIVE_GATE DROP slot=3 tick=5 waited_ms=3500 remaining=2 at=1970-01-01T00:00:00.000Z'])
         for t in range(6, 41):
             out += b.receive(state(2, t, f'02{t:02x}'), addr(2), 5.0)
         for a, packet in out:

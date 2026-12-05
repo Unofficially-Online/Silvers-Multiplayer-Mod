@@ -166,6 +166,31 @@ static int pilot_slot_silent(unsigned slot,uint64_t tick,unsigned delay) {
 }
 /* Slot's ship takes part from tick t (seat, body, death, guns): always, or for an absent slot from its enrollment. */
 static int pilot_slot_enrolled(unsigned slot,uint64_t tick) {return !pilot_slot_absent(slot) || tick>=pilot_enroll[slot-1];}
+/* A slot somebody is at (native_gate_view_present, a session default; 4 Dec). Until then every slot whose ship exists was
+ * a view point for the whole session (lockstep_view_points.h), and a seated slot's room inroom
+ * (lockstep_pilot_room_attention.h): an open slot nobody had joined kept its start's surroundings at a player's
+ * attention on every PC, and so did a player who had quit or was dropped, around wherever its ship went on flying,
+ * with a field store, a physics scene and bodies of its own. X4 keeps high attention around its one player, who is
+ * always there; a slot nobody is at has no player, so nothing is held for it:
+ *   slot 1: always somebody's (X4's own player object is in every world, and the lists' first view point is its ship);
+ *   a dropped slot (protocol 4 and 5): nobody's from the tick its records stop (the proposal tick c its drop carries,
+ *     plus the delay: pilot_slot_silent's rule, so no client has passed that tick when the permit names the drop);
+ *   an absent slot (an open slot, or a rejoinable one after its ABORT): somebody's from PILOT_HANDOVER_LEAD ticks before
+ *     its handover H (HANDOVER(k, H) is applied at least that long before H on every client and in the joiner's
+ *     catch-up; its player is built at H-2 and seated at H-1, so its surroundings are up before that) until its ABORT
+ *     is applied.
+ * Every input is session state that changes at the same tick on every client; a joiner takes the absent slots' state at
+ * T (pilot_absent_restore) and the session's attention levels with its side tables.
+ * pilot_view_present: 0 (the option off) every slot; 1 ('left') the dropped slots' rule only, the absent slots as
+ * before; 2 ('all') both. */
+static int pilot_view_present;
+static int pilot_slot_someone(unsigned slot,uint64_t tick) {
+    if(!pilot_view_present || slot<=1 || slot>PILOT_SLOTS) return 1;
+    if(tick>=pilot_delay && pilot_slot_dropped(slot,tick-pilot_delay)) return 0;
+    if(pilot_view_present<2 || !pilot_slot_absent(slot)) return 1;
+    const unsigned i=slot-1;
+    return pilot_from[i]!=UINT64_MAX && pilot_until[i]==UINT64_MAX && tick+PILOT_HANDOVER_LEAD>=pilot_from[i];
+}
 /* gate.pilot_absent(mask, rejoin): before the first tick (an identical rerun after a UI reload answers 1 at any tick).
  * rejoin, a subset of mask: the slots present from the start (rows their own from 0, enrolled at 0). */
 static int pilot_absent_arm2(unsigned mask,unsigned rejoin) {

@@ -45,6 +45,25 @@ static int lua_render_clock(lua_State *L) {
     size_t length=0;const char *mode=p_lua_tolstring(L,1,&length);
     p_lua_pushnumber(L,rdisp_clock_arm(rdisp_clock_of(mode,length),used));return 1;
 }
+/* gate.render_pacing(mode[, background fps[, display Hz]]) 'even' | 'classic' | 'frames' (lockstep_render_frames.h): how
+ * the extra frames are placed and capped; the second argument is the cap while the window is not the foreground one (0:
+ * the gate's), the third a test's display (0: the real one). */
+static int lua_render_pacing(lua_State *L) {
+    size_t length=0;const char *mode=p_lua_tolstring(L,1,&length);const double background=p_lua_tonumber(L,2),display=p_lua_tonumber(L,3);
+    const int m=!mode?-1:length==4 && !memcmp(mode,"even",4)?RF_PACING_EVEN:length==7 && !memcmp(mode,"classic",7)?RF_PACING_CLASSIC:
+        length==6 && !memcmp(mode,"frames",6)?RF_PACING_FRAMES:-1;
+    p_lua_pushnumber(L,m>=0 && rf_pacing_arm(m,background,display,used));return 1;
+}
+/* gate.render_smooth(on), gate.render_smooth_status(part) (lockstep_render_smooth.h, a diagnostic: reads only). */
+static int lua_render_smooth(lua_State *L) {
+    const double on=p_lua_tonumber(L,1);
+    p_lua_pushnumber(L,(on==0 || on==1) && rsm_arm((int)on));return 1;
+}
+static int lua_render_smooth_status(lua_State *L) {
+    char out[1024];const double part=p_lua_tonumber(L,1);
+    int n=accept_ui() && part>=0 && part<=RSM_CATS && floor(part)==part?rsm_status(out,sizeof(out),(unsigned)part):0;
+    if(n) p_lua_pushlstring(L,out,(size_t)n);else p_lua_pushnil(L);return 1;
+}
 /* gate.render_foot(mode) 'move' | 'observe', gate.render_foot_rows(), gate.render_foot_figure(slot, id),
  * gate.render_foot_status(), gate.render_foot_row(cursor) (lockstep_render_foot.h). */
 static int lua_render_foot(lua_State *L) {

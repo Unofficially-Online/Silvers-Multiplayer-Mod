@@ -122,12 +122,33 @@ client log say what ran.
 **The radar while you turn (3 Dec, 0.25.1's known bug "radar icons pop and jiggle").** Until 0.25.1 the radar turned to
 the heading you see only in the frames where X4's radar camera had been made from the same moment as your ship's
 published pose; in the others (35 to 70% of the frames while turning) it stayed at X4's own heading, so in a turn the
-whole radar swung between two headings from frame to frame and every icon with it. Now the radar camera's own heading is
-read from X4's entry itself (`RENDER_RADAR lag=`), and every frame turns it to the heading you see
-(`native_gate_render_radar='rotate_sim'` is the 0.25.1 behaviour, for an A/B). Live A/B on 3 Dec (two clients at 150 ms,
-the Xenon battle beside both players, both turning by the stick; verdicts summed over the yaw phases): 0.25.1's model
-left 74% of the frames at X4's heading, now 0% (both clients, in sync, 7,240 steps each run). While the ship pitches
-through the vertical about half the frames still keep X4's own entry (its heading is not defined there). `HUD_BOXES links=` counts the HUD's
+whole radar swung between two headings from frame to frame and every icon with it. Now the radar camera is checked
+against the ship's pose X4's refill itself used, read from the camera's entries in the ship and in the zone
+(`RENDER_RADAR lag=` counts the frames where that pose is not the published one), and every frame turns it to the heading
+you see (`native_gate_render_radar='rotate_sim'` is the 0.25.1 behaviour, for an A/B). Live A/B on 3 Dec (two clients at
+150 ms, the Xenon battle beside both players, both turning by the stick; verdicts summed over the yaw phases; 0.25.2's
+check, which read the heading from X4's entry alone): 0.25.1's model left 74% of the frames at X4's heading, 0.25.2 0%
+(both clients, in sync, 7,240 steps each run); on client 2 those frames were most likely the turn by the whole heading
+described below, not a fix (its run is not kept, to be checked again live). While the
+ship pitches through the vertical about half the frames still keep X4's own entry (its heading is not defined there).
+
+**The flipped radar of players 2 and up (3 Dec, 0.25.2).** In 0.25.2 the radar of players 2 and up could turn by their
+ship's whole heading, up to half a turn ("the front is the back", icons squashed), whenever the ship flew level, and for
+good on a long level flight such as after an accelerator. On their PCs X4 draws its radar from a holomap that is not
+levelled for their ship (X4 levels it for its own player, which is player 1), so X4's own radar picture is right but its
+camera is no turn about the vertical of their ship; 0.25.2 took any such turn for a late X4 refill. Now X4's camera must be
+the model of the ship's pose the refill itself used (read from the camera's entries in the ship and in the zone), or it is
+left alone (`RENDER_RADAR other=`: the frames 0.25.2 turned, and the largest angle), and no frame turns the radar camera
+by more than 0.5 rad (`big=`). Players 2 and up therefore see X4's own radar, a few steps behind the drawn heading in a turn,
+as in 0.25.1. Until the fixed build, a slight roll or pitch (a few degrees) makes 0.25.2 leave the radar alone.
+Live check (`action_tests.py run radar --clients 3`, hotfix, 150 ms, players apart): player 3 level near half a turn from
+player 1, in every view, with the radar separate, off and integrated, then level after Mars' accelerator; in sync to tick
+7472. Client 3: `other=2368/3.14` (what 0.25.2 would have turned), 318 frames turned by at most 0.11 rad, `big=0`, and in
+the pictures the radar's axes match the heading; client 2 never turned. Every client's model verdicts followed player 1's
+heading: a hard yaw of player 1 sent the radar model to a miss on all three clients alike (also on client 1:
+`other=254/3.13`), so 0.25.2 turned player 1's radar too when it flew level away from its start heading, and the lead
+correction now holds mainly while player 1's heading is about 0 (elsewhere X4's own radar, as in 0.25.1).
+`HUD_BOXES links=` counts the HUD's
 target elements that appear, vanish and come back within 60 frames; `tools/dev/radar_capture.py` measures the radar's
 icons from pictures of a test window (appear, vanish, blinks, jitter, reversals).
 
@@ -164,6 +185,56 @@ now runs in the touching player's own scope (`contact=` in PILOT_INPUTS): its ow
 one player flies on its autopilot in travel while the other engages and stops its own, starts one on a ship that then
 leaves the world, travels, scans and fights two Xenon fighters. A holder's travel that ends within 20 km of its own
 target is X4's approach (the drive stops about 10 km out) and is noted, not failed.
+
+**The autopilot's bar is each player's own (3 Dec, a three-player game: pressing autopilot seemed to turn on the
+other players' autopilots and the other way round, and player 2's ended at once with messages to the others).** No player's
+autopilot was toggled by another player: in client 3's log every start and stop was applied to the slot that pressed
+it (player 3's autopilot ran from tick 25477 to 26401 on its own two presses, player 2's twice for about 2 and 3
+seconds). What crossed was X4's bar "Autopilot Activated (Shift+A)" at the bottom of the screen: X4 shows it from the
+autopilot's start and hides it from its stop, and both run on every PC for every player, so player 2's starts showed it
+on player 3's screen and player 2's stops took it off player 3's screen while player 3's autopilot flew on, and player
+3's start showed it on player 2's screen over no autopilot of player 2's. Each PC now shows and hides the bar for its
+own player only (`bar=installed/shown/hidden/kept` in PLAYER_SOUND's `computer=`; `kept` counts the other players' left
+out). Player 2's two short autopilots were each ended by a stop from player 2's own PC (a key or button that toggles
+the autopilot, Backspace's stop or full reverse); UI_REPLAY_STATUS `act=` now lists the callers of each autopilot start
+(`a:51`) and stop (`a:52`) a PC sends, so the next log names the key. `apxtalk` checks the bar on every PC;
+`apxtalk --clients 3` has player 3 act (halves A, C) and player 2 act (B, D) while the other two fly their courses.
+Live, 3 Dec, three clients at 150 ms, halves C and D (three clusters in D), on X4 9.00 and on the hotfix 634655: 0
+failures, in sync at all ~9,400 ticks, no holder's autopilot or activity changed at another player's start or stop;
+bars 1/2/2/12 on client 1 (it only held), 1/3/3/10 on clients 2 and 3.
+
+**Another player's autopilot no longer takes your flight input (4 Dec, the same games: another player's autopilot
+took control of a player's ship and turned its mouse steering off).** The bar was not all. X4's autopilot start
+releases the player's flight control and its stop takes it back, and both also set a switch of the PC's own input (is
+the player's flight input on): mouse steering works only while it is on. Each player's start and stop run on every PC,
+so another player's start switched your flight input off (your mouse steering dead while you flew by hand) and their
+stop switched it on again, under your own autopilot too. In the first game player 3 pressed the mouse steering key
+right after each of player 2's starts and stops; in the second player 2 kept holding mouse steering right after player
+3's start. Each PC now keeps its switch through another player's start and stop (PLAYER_SOUND `hold=installed/own/
+kept/steer input=...`). `apsteer` checks it: three players turn their mouse steering on, one at a time plots a course
+and presses Shift+A, holds the autopilot and presses it again while the other two steer by hand, side by side and then
+in three clusters; every PC reads its own mouse steering (X4's IsMouseSteeringActive) and its switch. Live (3 clients,
+150 ms, side by side and then in three clusters): without the fix the steering players' switch went off in 10 of 10
+rounds of another player's autopilot; with it in none, on 9.00 and on the hotfix build, the world in sync (only the
+pilot rows of 2 ticks at the run's end differ).
+
+**Shift+A on a course to empty space works again (4 Dec, the user's hand test found that Shift+A did
+nothing on a course to empty space).** Player 1 had plotted a course to a place in empty space; X4 put the course on a
+temporary zone the simulation had made there, and the other PCs had no name for that zone (it was not in the save and
+not made by a player), so each Shift+A was refused before it reached the game (48 times). Such a target is now sent as
+its sector and the place in it, which X4's autopilot flies the same way, on every PC alike. A target that still cannot be
+sent is refused loudly, with why: `UI_REPLAY_REFUSED_NATIVE tick:AutopilotStart:unmapped:no_portable/id=.../class=zone/
+macro=tempzone/sector=...` (also `null`, `no_runtime_id`, `rotated`); `UI_REPLAY_STATUS ... ap_place=placed/rotated/
+unnamed last_ap=...` counts the targets sent as a place. `aptargets` checks it: player 1 plots a course to a station, a
+ship, a gate, a highway entry, a place off a station (a mission's kind of guidance), open space, a place in its own
+temporary zone and an asteroid, player 2 far away to a place in its own temporary zone and open space, and each presses
+Shift+A. Live (2 clients, 150 ms, players in two clusters, 9.00): the station, ship, gate, place off a station, open
+space and both temporary-zone legs start the autopilot, seen on the other PC too, with no refusal; player 2's open-space
+course lay on a temporary zone without a name, it was sent as its place (0 m from the plotted one: X4's
+GetPositionalOffset in the sector; GetObjectPositionInSector answers 0 for a zone, which had sent an earlier build's
+course 120 km off) and the ship flew towards it; the clients agreed at every tick. Open: the highway entry (Shift+A goes
+through, X4's own autopilot start runs on it in the step and no autopilot starts; not yet compared with X4 without the
+mod), an asteroid (none was found within 30 km of the test place) and a real mission's guidance.
 
 **On foot** (27 Nov, the showcase's walk on a dock looked stuttery) another player's figure is drawn at that player's
 own place, half a metre behind its eye, moving with the picture in every frame (`render_foot` 'follow', on by default,
@@ -411,7 +482,8 @@ at 7 captures. Screenshots: `.local/release-check/results/death-2p-*` of the bra
 | A client's clock or step splits | nothing | runs on | `desyncs.log`: `CLOCK_SPLIT` |
 | An action the session does not share | an info line | runs on | `errors.log` |
 | A probe error or a gate stop on one client | "the session stopped - ..." on that client, which then plays on alone | the others wait up to 15 s (`--stall-drop`), then the relay drops it and they go on; its ship stops answering | `errors.log` (`ERROR`, `STOP reason=N`), `desyncs.log` (`STALL`, `DROP`) |
-| An X4 window is closed or X4 crashes | - | as above | `errors.log` (`X4 exited`), `clientK/x4lan-crash.txt` after a crash |
+| An X4 window is closed or X4 crashes | - | as above | `errors.log` (`X4 exited`), `clientK/x4lan-crash.txt` after a crash (`EXIT_NOTE` lines there tell what the gate did at the quit; no crash) |
+| One client's X4 freezes 2 s or longer | the others wait; after 15 s as above | as above when it lasts | `desyncs.log` (`STALL`, `DROP`, each with `at=` UTC), `clientK/x4lan-crash.txt` (`STEP_HANG` lines: where, stacks, memory, I/O, CPU) |
 
 Nothing in this table ends the session for the clients that are still in it. In smoke play-sB (8 Nov), client 2's
 X4 was killed at tick 2017; the relay reported the stall at 2031 and dropped it 15 s later, and client 1 played on to
@@ -781,7 +853,9 @@ desyncs go to `desyncs.log`.
 ## Choosing the starts (built 8 Nov; run through x4ls on one PC)
 
 `python tools/x4ls.py starts` lists the game's starts from this PC's own game files, read-only and unpacked into
-`.local/x4ls/gamedata`. For each it says whether it can be the session's start (slot 1, `session-base`) and
+`.local/x4ls/gamedata` (one tree per set of catalogs, `.local/x4ls/gamedata/<key>/`, each unpacked beside its place
+and renamed in whole: `src/lockstep/launcher/gamedata.py`; `--gamedata` of the mission tools takes the cache folder or a
+tree). For each it says whether it can be the session's start (slot 1, `session-base`) and
 whether it can be a player's own start (slots 2..N, `player-start`), with the reasons when not.
 
 ```
@@ -1748,6 +1822,26 @@ them. With rk8, in a fresh session, player 2 targeted ships fine.
   and the shared ID counter equal, so the game world does not change; two runs with it on: equal too. On the screen
   the ships around player 2 had boxes at the start with and without the fix (the two players' zones are neighbours
   there); far from player 1 the solo run's ship crossed empty space, so the boxes there are still to be seen in play.
+- **Report 3 Dec (0.25.2, a three-player game, as player 3): no station boxes.** X4 also rebuilds those lists when its
+  player changes zone and whenever a highway's section changes, and it sends that highway event to player 1 for EVERY
+  highway near any player (stock X4 only has the player's own highway there). So while some player rode a highway,
+  every PC of players 2..8 rebuilt its lists around player 1, and the fix above put them back one frame later: every
+  box of the HUD was removed and made again, up to 40 times in 60 frames. The user's log (player 3): the HUD made no
+  new box at all from tick 42,920 to the end of the game. Now (`native_gate_pilot_present_hud_zone` arms it on every
+  PC): on the PC of player 2..8 these events no longer rebuild the lists outside that player's own view (the next
+  frame checks the zone as before; a highway event while that player rides a highway rebuilds its own lists at most
+  twice a second); on every PC a highway event while the player is not in a highway rebuilds nothing; X4's own
+  rebuilds keep the game's random numbers unchanged on every PC alike. Status `hud_events=installed/zone/section/
+  deferred/skipped/forced/rng` beside `hud_zone`. Test: `tools/dev/action_tests.py run hudboxes` (player 1 rides a
+  local highway in Argon Prime, player 2, with `--clients 3` also player 3, waits at a station in another cluster).
+- Live (3 Dec, a second test PC, two X4 of the 9.00 hotfix build, 150 ms round trip, `hudboxes --no-pages`, 6 game
+  minutes; player 1 on the local highway of Argon Prime from tick 2,071 to the end, player 2 2.5 km from IDJ-703 in
+  Mars): with the fix, client 2 deferred all 267 events (45 zone, 222 section), its scanners rescanned 0 times after
+  its placement, 5 target elements at the end; in sync over all 10,844 ticks, 0.65x real time. The release gate as
+  control, same run: client 2 rescanned 240 times (each event rescanned to player 1's zone, the scope pass back),
+  6 target elements at the end; the runtime ID word differed from tick 6,216, then the navigation mesh and the world
+  (one run: whether those rescans caused it is not shown). Neither run showed missing boxes on client 2 (the user's
+  game had them after 40 minutes; these ran 6): that the boxes now stay is still to be seen in play.
 
 ### Gates, accelerators and superhighways for players 2..N (built 25 Nov, after rk11)
 
@@ -1783,6 +1877,40 @@ with both players in one game.
   Live 1 Dec (`action_tests.py run highway`, Terran Cadet session, two clients at 150 ms, both players through
   cluster_104's superhighway by hand, about 150 ticks inside): player 2 rode it with no reset (the 0.24 log: one every
   second tick), player 1 with 12 (at the entry and the exit), no stale sample seen, in sync at every tick.
+- **Riding a highway still stuttered with players in three sectors** (the user's 0.25.2 game, 3 Dec, as player 3: riding
+  the highways stuttered a lot, and highway ships flashed in the map). A highway's frame is its spline position at its
+  parameter, and the ships in it are placed relative to that frame. X4 moves the frame of its player's highway with the
+  player in every frame. With players in other sectors the gate gave that one update per frame to the players by turns
+  (`lockstep_region_camera.h`), so each player's highway frame stood still for one or two ticks and then jumped two or
+  three steps of the ride (1-1.4 km at 11-14 km/s) along the tube, and every ship in it jumped back as much inside the
+  highway while it flew on smoothly in the sector. The own-ship prediction, which works in the ship's parent's frame,
+  took each jump for a teleport: the user's log has exactly one reset per turn (200 per 600 ticks with three players in
+  three sectors, for both riding players; 1-1.5 steps short of what the 0.24.1 test allows), and each reset drew the
+  next step frames 0, 1 and 2 steps apart (30 % of the frames stood still). The display's motion between steps drew the
+  highway's other ships across the same jumps. The 0.24 report (one reset every second tick) was the same cause with two
+  sectors. **Now** every player's highway frame moves in every frame, as X4 moves its one player's: X4's own update of
+  view point 1's highway, and before it the same update for each other sector's player (simulation, the same on every
+  PC; status REGION_CAMERA `highway_others=set/asked`). Live (3 Dec, `action_tests.py localhw`, 2 clients, hotfix 634655,
+  150 ms, the players on the local highway ring from two clusters, Argon Prime and Second Contact, apart for the whole
+  ride): with the 0.25.2 gate 2024 and 2017 jump resets and 29 % and 32 % of the frames still; with the fix 0 and 1 reset
+  (the move to the gate) and 0 of 6333 and 1 of 5607 frames still; in sync 5731 ticks. The HUD's m/s of player 2 matched
+  the speed flown in both runs (median 1.14 and X4's own player's 1.06 of the chord speed between place answers) while
+  each rode a highway of its own. The wrong speed shows with two players in ONE highway (`localhw --entry
+  1:29d0 --entry 2:29d0@cluster_14_sector001 --delay 2:300`, run 20261203-225126): the second one in is the scene's
+  traffic (lockstep_highway_players.h, as X4 treats every other ship in its player's highway), and its HUD read 0 m/s
+  for the whole ride while it flew about 11.5 km/s; after player 1 rode on into the next sector, player 2 stayed at
+  the highway's end (z 120001) for the rest of the run. Both show with the 0.25.2 gate too (its control run of the
+  same ride), so they belong to the highway players (the second player now rides as X4's player: contrib/ferrite-
+  p2fall af0093dc0). That 3 Dec run with the fix also parted at tick 2834: Argon fighters attacking player 2 ran
+  their attack and target-selection cues two ticks apart on the two clients (the runtime-ID part first; positions,
+  the highway frame counters and the world capture at 1800 alike). It did not come back on 4 Dec: the same build
+  (dbc3ad171) in sync to tick 5800, the fix merged with p2-all 37af33c0d in sync three times (5770 and 5822 ticks
+  on this PC, 10844 on the second test PC with the highway parameter rows from 1700 and the four fighters' motion
+  digests every tick, both alike on both clients), the 0.25.2 gate twice (10844) and the same tree without the fix
+  once (5808). So the split is not the fix's: a rare one, still open. Static reading [F, X4.exe 9.00]: the HUD's GetPlayerSpeed takes the ship's controller velocity
+  (0x7463a0); for traffic that is a HighwayShipController (0xda15e0), whose velocity is the scene player's or 0, not
+  the highway's speed at the ship (the tangent mapping X4 gives its player). A map at its default zoom on the own ship
+  moved as smoothly with either gate (no highway traffic in view), so the map's flashing ships are not reproduced yet.
 - **"Entering <sector>".** The ship computer says and shows "Entering <sector>" ("Entering system" between systems)
   two seconds after each sector change; player 2 never had it. X4's script waits those two seconds in a copy that the
   player's next sector change cancels, and for player 2 the gate handed the change to the shared scripts before X4's
@@ -2177,6 +2305,53 @@ python tools/dev/release_check.py perf-logs BASE_CLIENT.log CAND_CLIENT.log [--b
   a census of the voices X4 plays (`gate.sound_census`, op `rp_sound`: name, gain, distance, curve, filter; the report
   lists the loudest per spot and compares the class volumes); `--runs S1,SR,S2` plays player 1, player 1 again and
   player 2 of a two-player session as the only X4 on x4-d (`--solo`, no pair turn), "What players 2..N hear" below.
+- **Asteroid fields around every player: ON by default since 4 Dec** (2 Dec, lockstep_region_camera.h;
+  `native_gate_region_camera='sim'`, `native_gate_field_fill='views'`, `native_gate_field_stores=true`). The first
+  render parity run (render-20261201-223650) found player 2 at the belt spot with 0 asteroid objects within 20 km
+  against player 1's 7, and runs A and R (player 1 to the belt) parted at tick 1052. X4 keeps one region store, a
+  window of cells around one camera (view point 1's stand-in), and its region pass read that camera's sector,
+  cluster and position from the published view caches. 'sim' takes them from the simulation (and EffectField's
+  distance of player 1 to its random point), 'views' makes field objects near every player and keeps what is near
+  any of them, field_stores gives every further player a region store of X4's own generated around its ship by the
+  same pass (a cell two stores hold is generated once, by the first). Live 2 Dec, all three on (render parity
+  A,B,R,C at 150 ms, render-20261202-113014-fields): player 2 (run B) and player 3 (run C) at the belt have 7
+  asteroid objects within 20 km like player 1 (was 0), B census equal at 1800 and 3600, B and C in sync; BUT the
+  belt is no longer drawn for them: player 2's and player 3's picture there is stars only (lum 2.4 against player
+  1's 9.9; on 1 Dec it was 9.9 with the same rocks and dust as player 1's), field pass 6 and 10 per frame against
+  86 (1 Dec: 33 and 27); and runs A and R still part at tick 1052, now on every tick after it (1 Dec: that tick,
+  then from 3600). So the defaults stay 'view', 'view' and off. Why the belt was not drawn (found the same day):
+  render parity puts the other players 60 km to the viewer's side in the same sector, so on 1 Dec X4's one store
+  (around player 1) held the belt's big cells near player 2 (the dust and big rocks it drew) but none of the small
+  asteroid cells. X4's store unload (0xeeb530, at a new holder) resets its own entries and then empties the one
+  active list (the manager's +0xa0) that every store's entries are on; in run B player 2's store made the belt at
+  tick 1000 and X4's store unloaded at 1005 when player 1 came into that cluster, so player 2's entries left the
+  list for good (the generation adds an entry only when it gets its zone): 164 cells a frame against 379 in run A,
+  where player 2 moved second, and nothing of player 2's store filled or drawn. The render pass (0xeeb650) walks that
+  one list for every client, so no per-client render change is needed: field_stores now lists the extra stores'
+  zoned entries again after X4's pass (status relisted=; a3ea1a13). The tick-1052 split is the same two belt
+  asteroids made at tick 1051 on client 2 and 1052 on client 1 (census 3600: U::Asteroid 80041b0c../80041b96..
+  against 80041c2d../80041c54.., the keys of 1 Dec) with the pass's inputs equal (region_sim moved 0, TEMPZONE
+  other_same 6 on both; 1 Dec 133 against 6); with the stores client 1 also counts one more created identity, two
+  runtime IDs and three REGION_RNG draws from between 1040 and 1100. Its next candidate, region_sim (armed with
+  region 'sim'): 0xee7290 (an entry's generation) reads its cell zone's published view cache twice, flag 0x10000 at
+  the bank's +0x11c (0xee799f: connected, then the cached parents to its sector, the entry reset when that is not the
+  pass's; not published: kept untested) and flag 0x40000 (0xee7df4: removed, no generation); two jumps answer both
+  from the simulation (lockstep_tempzone_order.h tz_live_sector: attached to its sector and not destroyed; not
+  attached is X4's untested), status region_sim ...,zones:N/calls where X4's answer would have differed. Both wait
+  for a live render parity run (`render_parity.py run --set
+  native_gate_region_camera='sim' --set native_gate_field_fill='views' --set native_gate_field_stores=true`;
+  `X4LS_PLAY_GAME=C:/x4-900-pinned` for the pinned 9.00 install). The 9.00 addresses of this work are one table,
+  `RC_FA_TABLE` in lockstep_region_camera.h.
+  Live 4 Dec (the user's 3 Dec report: asteroids missing for players 2..N in belts and in Getsu Fune; `action_tests.py
+  run getsu`, two X4 of the 9.00 hotfix build on one PC, 150 ms round trip, 0.83x real time, the three options on):
+  player 2 put inside Getsu Fune's region (region_cluster_48_sector_001) with player 1 in Mars, then player 1 at the
+  same spot and pose after player 2 had gone back to Mars. Player 2's screen showed the asteroids and the dust there,
+  and player 1's later picture from the same pose showed the same rocks in the same places; both clients in sync over
+  all 5,634 ticks (world, records and inputs; 3 captures of the whole world). So the three options are the defaults
+  now. Not run again: render parity's Sol belt spot and its A/R pair (the tick-1052 split of 2 Dec). Getsu Fune's
+  region has asteroid, debris, object and volumetric fog fields only (no effect or cloud field), so its "effects" are
+  the fog of these stores and the audio region's ambient sound; EffectField and VolumetricCloudField elsewhere still
+  take player 1's sector and distance.
 - **Disk.** No run starts with less than 8 GB free on the drive (`--min-free-gb`; it waits before taking its
   slots). After its verdict a run keeps `release-check-report.txt` (the verdict), the census records
   (`x4lan-census-*.txt`), the crash notes and the relay's summaries; its raw X4 logs, saves and relay journals are
@@ -2630,7 +2805,9 @@ In the integration branch since 17 Nov. Run with scripted input, not by people.
   ship. Before, the session stopped when X4 took a player's ship for the docking. Both players can do it at the same
   time and end on neighbouring pads. Each client gets its own "docked" menu; the other players keep flying.
 - **Getting up and out.** Get up from the docked menu or with the key. A small ship is left through its rear: turn
-  round and walk out, or walk backwards. A player 2..N who walked sits down again with the get-up key.
+  round and walk out, or walk backwards. A player 2..N who walked sits down again by clicking its seat, as player 1
+  does. Since 4 Dec the get-up key does nothing on foot, for every player (X4 does nothing for player 1; before, the
+  key sat a player 2..N down wherever it stood).
 - **Undocking.** Every player undocks from its seat (the docked menu's Undock) and has its controls again when X4
   lets the ship go, about ten seconds later.
 - **Seeing each other.** X4 draws no body for a player on foot (not even when another player's own object stands
@@ -2645,7 +2822,8 @@ In the integration branch since 17 Nov. Run with scripted input, not by people.
 - **Known faults.**
   - Rooms (17 Nov). A player 2..N who walks out of its ship is now in the station's rooms as player 1 is: X4's
     scripts see it there and hear the change of room and of ship/station. Before, it stayed counted in its cockpit.
-    Sitting down is still the get-up key from anywhere on the dock (the player is put back in its seat).
+    Until 4 Dec sitting down was the get-up key from anywhere on the dock (the player was put back in its seat); now
+    a player 2..N goes back into its ship (on foot or by the transporter) and clicks its seat, as player 1 does.
   - The transporter for a player 2..N: since 21 Nov it moves players 2..N between a station's rooms, run with two
     scripted clients (scenario `rooms` of `tools/dev/action_tests.py`, below). The menu's "Travel to" of a walking
     player 2..N is taken like player 1's, and the gate puts that player at the target with X4's own routines.
@@ -3983,6 +4161,37 @@ Gains:
 
 Open: the 4-player cross-PC run of 30 Nov that split at 3600 with both keys ('early' and the parallel pathing) has not been
 repeated with 'pass'; a hot join with it on; the Linux twin (none: mixed sessions keep it off).
+
+## The Gravidar pass beside the pathing pass, read as at its publish: 'shadow' (4 Dec; a session default)
+
+`native_gate_gravidar_overlap = 'shadow'` (`lockstep_gravidar_shadow.h`, in `native_gate_defaults.lua` D.ON) publishes the
+gated Gravidar pass under the MoveWorker's lock right before the pathing release and joins it after the pathing join, as
+'after' and 'pass' do. 'pass' let the pass read live while the pathing pass wrote, and split the 4-player battle capture
+(above). 'shadow' gives the pass's radar refresh what the serial order ('after': the pass after the pathing pass) gives it.
+
+What the pass reads, from the 9.00 code: the refresh 0xeaf660 looks a unit up at 0xeaf85b (0x10b2dc0, the bucket lock held)
+and reads it only through slot 2, its lock +0x18, its time +0xa8 and the contacts copy 0x10ac970 (+0x68/+0x70). It writes
+nothing to the unit and keeps no pointer to it. An active unit (vtable 0x2c67610) is written by the pass's own slot 7
+(`gravidar_unit`) and replaced by the maker 0x10b2aa0 at 0x10b2c99 (the create path, a message to the worker follows).
+So, between the publish and the pathing join:
+- the refresh's lookup goes to a stand-in unit (per thread: the active vtable, the ID, the lock, the time and contacts of a
+  copy); the copy is made at the unit's first read, or before its first write (slot 7), or before the maker replaces it (then
+  the old unit is pinned as the ID's unit for the rest of the window and not read again);
+- the copies live in a side table keyed by (ID, unit), emptied at the next window; a copy that cannot be made stops the gate
+  (reason 62).
+
+Proofs (live, DLL 3831c42b8; 150 ms; the second test PC):
+- The 4-player battle capture (save_009, plan4, the capture where 'pass' split at 3600 and 4160-4220 and perf6's 'unit' at
+  5983), 4 clients, all 'shadow', 9.00, 6,599 ticks (radarpar u4sh, run 20261204-210126): in sync, the censuses of 1800, 3600
+  and 5400 equal, 0 digest mismatches; 2,420,442 shadowed lookups on every client, 0 failures, no replace inside a window.
+  The same capture with the overlap off stayed in sync too (perf6 u4off).
+- Mixed with the serial order: 3 clients on the hotfix 634655, far apart (player 3 inside Getsu Fune's region field), clients
+  1 and 3 'shadow', client 2 'after', 8,999 ticks (radarpar mx3, run 20261204-211705): in sync, the 5 censuses (1800 .. 9000)
+  equal. The Gravidar wait of a step: 3.6 ms on the 'after' client, 0.32-0.34 ms on the 'shadow' clients.
+
+Every client of a session takes the same value (where the previous pass's events reach the queue moves with it); a mixed
+Windows/Linux session keeps it off (`MIXED_PLATFORM_WINDOWS_SETS`). Open: the steps-per-second A/B (off vs 'shadow', the
+same slots back to back; deferred until after 0.25.3-rc2); a hot join with it on; the 4-player cross-PC run.
 
 ## Another player's fire turned the UI: an effect's camera shake on the chain (29-30 Nov; three clients on one PC)
 

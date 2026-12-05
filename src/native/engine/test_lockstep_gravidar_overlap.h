@@ -45,7 +45,20 @@ static void test_gravidar_overlap(void) {
     /* The modes: 'early' (also no text) and 'pass'; anything else refused. */
     assert(gravidar_overlap_mode_of(NULL,0)==GRAVIDAR_OVERLAP_EARLY && gravidar_overlap_mode_of("early",5)==GRAVIDAR_OVERLAP_EARLY);
     assert(gravidar_overlap_mode_of("pass",4)==GRAVIDAR_OVERLAP_PASS && gravidar_overlap_mode_of("late",4)==GRAVIDAR_OVERLAP_OFF);
+    assert(gravidar_overlap_mode_of("before",6)==GRAVIDAR_OVERLAP_BEFORE && gravidar_overlap_mode_of("after",5)==GRAVIDAR_OVERLAP_AFTER);
     assert(!gravidar_overlap_arm(GRAVIDAR_OVERLAP_OFF) && !gravidar_overlap_arm(7));
+    /* 'before': kicked and joined at once (the pass done when it returns). */
+    running=2;memcpy(worker+0x40,&running,4);
+    assert(gravidar_pass_kick(GRAVIDAR_OVERLAP_BEFORE,test_gov_publish,worker,1000) && !gravidar_pending && test_gov_done==4 && !gravidar_held);
+    assert(WaitForSingleObject(test_gov_thread,5000)==WAIT_OBJECT_0);CloseHandle(test_gov_thread);
+    /* 'after': kicked with the worker lock held, so the pass cannot set its ready byte until the hold ends. */
+    assert(gravidar_pass_kick(GRAVIDAR_OVERLAP_AFTER,test_gov_publish,worker,1000) && gravidar_pending && gravidar_held);
+    Sleep(80);assert(test_gov_done==4);
+    gravidar_hold_end();assert(!gravidar_held && gravidar_join(worker,1000) && test_gov_done==5 && !gravidar_pending);
+    assert(WaitForSingleObject(test_gov_thread,5000)==WAIT_OBJECT_0);CloseHandle(test_gov_thread);
+    /* 'after' on a worker that stopped: refused, nothing held. */
+    running=1;memcpy(worker+0x40,&running,4);assert(!gravidar_pass_kick(GRAVIDAR_OVERLAP_AFTER,test_gov_publish,worker,1000) && !gravidar_held);
+    running=2;memcpy(worker+0x40,&running,4);
     {const LONG saved=gravidar_overlap;gravidar_overlap=GRAVIDAR_OVERLAP_PASS;
      assert(gravidar_overlap_status(status,sizeof(status)) && strstr(status,"armed=2 mode=pass "));gravidar_overlap=saved;}
     DeleteCriticalSection((CRITICAL_SECTION*)(worker+0x6960));

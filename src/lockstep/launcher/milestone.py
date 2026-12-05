@@ -16,7 +16,8 @@ that save into a session that goes on from there, so a playthrough is not played
   2. the session (session.json): the first session's registration with this save, no fixture, slot 1 in the ship the
      save has X4's player in, slot k in the ship the milestone's row names (its saved occupied ship; the ship it sat in
      when it was on foot), no kits (money, standing, the shared library and every mission's state are in the save), and
-     a 'continue' block: the slots' saved inventory and, with factions, their research and blueprints;
+     a 'continue' block: the slots' saved inventory and, with factions, their research and blueprints. A slot out in
+     its spacesuit at the save (its row names the suit) sits in the ship the suit left again (SUIT);
   3. the play overlay from the first session's recipe (tools/build_play_overlay.py --session): its stories' files and
      copies as before, but no story begins again; the probe gives the missions back (native_gate_continue: the MD's
      saved owner table and the session's story roots, claimed for their slots at tick 32; right after the claims each
@@ -28,7 +29,15 @@ What cannot be kept (the gate's own state, not in an X4 save; rebuilt as said):
   - the slots' player objects 2..N themselves: new ones at the take, as in every session, seated in their saved ships
     (a slot on foot at the save sits in its ship again); their inventory, research and blueprints come back, their
     encyclopedia and map knowledge of their own (coop shares the player faction's anyway) and the values scripts kept on
-    them do not (the Terran stories keep none: they read player.entity each time);
+    them do not. What a script kept OF them points at nothing after the load: the stories' library steps that watch
+    the player's object (md.LIB_Generic.ApproachObject_Handler's default player.entity: "fly to the wreck") keep it.
+    A slot's story copies made since 3 Dec give such a step the slot's new player object once the probe has named it
+    (native_gate_plot_copies.py 'watch', step_watch); the copies of a session made before get that here (watch_copies) when
+    this PC's game data makes the session's own copies (3 Dec, 0.25.2 three-player continue: player 3's cadet story
+    waited for an object that was gone and never left "fly to the wreck"). Every other reference of the save to a player
+    that is not its mission's own current player (offers' and missions' owners, a story copy's frames before the take
+    that kept player 1's ship, a wingmate's leader pilot) is named in OUT/player-refs.txt and repointed: in the copy, or
+    by the session's MD once the new objects are named (player_refs; tools/dev/native_gate_player_refs.py);
   - the mission owner table: rebuilt from the MD lists the probe filled before the save and from the session's story
     roots; the frames of an owned cue before tick 32 run as nobody's (as any story before its begin);
   - the active mission of each player 2..N as an ID (the gate's own: a save holds the manager's, slot 1's): the save's
@@ -37,6 +46,7 @@ What cannot be kept (the gate's own state, not in an X4 save; rebuilt as said):
   - in factions mode the relation steps between the slots' factions are set again from the recipe (neutral unless named);
   - the gate's per-tick state (clocks, RNG words, caches): a new session from tick 0, as every session from a save.
 """
+from collections import Counter
 from dataclasses import dataclass, field
 import copy
 import gzip
@@ -53,7 +63,7 @@ DEV = ROOT / 'tools/dev'
 SESSION_SAVE = 'session-save.xml.gz'
 SESSION_JSON = 'session.json'
 COMPONENT = re.compile(rb'^\s*<component\b([^>]*)>')
-ATTR = re.compile(rb'\b(class|id|macro|owner|name)="([^"]*)"')
+ATTR = re.compile(rb'\b(class|id|macro|owner|name|lastcontrolled)="([^"]*)"')
 SAVED = re.compile(r'\[0x([0-9a-f]{1,16})\]')
 # Our MD scripts whose state belongs to one session start and must begin again in a continued one: the identity setup's
 # step counter (X4LAN_PlayerIdentity State.$ordinal; a continued session's step 1 was refused as refused_md_sequence and
@@ -84,10 +94,29 @@ REST_ELEMENTS = (b'velocity', b'acceleration')
 TRAVEL = re.compile(rb'^\s*<travel\b[^>]*/>\s*$')
 TRAVEL_ATTR = re.compile(rb'\s+travel="[^"]*"')
 TARGET_ATTR = re.compile(rb'\s+target="[^"]*"')
+# A player out in a spacesuit at the save (X4's suit: class spacesuit, the player object inside it; live 3 Dec 2026, a
+# cadet milestone saved while players 2 and 3 repaired the satellites in their suits, "slot 2: ship ... is not a ship of
+# the save (spacesuit)"). X4 names the ship the suit left on the player object (lastcontrolled="[0x...]", the ship the
+# suit's movement is relative to): the continued session seats the slot there again, as X4 does with its own player
+# who comes home (it removes the suit then). The suit itself stays in the copy, which many places of the save name (the
+# players' groups, the story's $suit, MD keys), at its place and without its player movement (no PlayerController
+# with nobody in it), as every vessel but X4's own player's.
+SUIT = 'spacesuit'
+
+
+def _vessel(cls):
+    """A component class a player sits in and flies: a ship or a spacesuit."""
+    return cls == SUIT or (cls or '').startswith('ship_')
 
 
 class ContinueError(SystemExit):
     """A milestone save that cannot be continued as asked (the text says why)."""
+
+
+def tools_refs():
+    sys.path.insert(0, str(DEV))
+    import native_gate_player_refs
+    return native_gate_player_refs
 
 
 def tools():
@@ -112,6 +141,7 @@ class ContinueOptions:
     keep_player: str | None = None   # the saved ID of X4's own player when neither the sidecar nor a name tells
     session: Path | None = None      # a save without a sidecar: the session.json of the session that saved it
     keep_flight: bool = False        # keep the ships' saved flight (travel, speed, autopilot); default: every one at rest
+    gamedata: Path | None = None     # this PC's unpacked game data for the story copies (default: game_data_root)
 
 
 def sha256(path):
@@ -232,15 +262,20 @@ class _Sink:
             self.held = None
 
 
-def one_player(save, out, keep=None, rest=None, report=None):
+def one_player(save, out, keep=None, rest=None, report=None, edits=None):
     """Copies a session's save with X4's own player only; returns (kept saved ID, {removed saved ID: state}). keep: the
     saved ID of X4's own player; else the one player object with a name (the game start names X4's own player, the gate's
     have none). X4 writes one element per line, so a component is its line through the matching </component>; each
-    removed player's ancestor ship is noted ('ship', its saved ID) with its own state (player_state). Every ship but X4's own
-    player's loses its player movement (PLAYER_MOVEMENT); our MD scripts in FRESH_SCRIPTS lose their state.
+    removed player's ancestor ship is noted ('ship', its saved ID) with its own state (player_state), and for one out in its
+    spacesuit the ship the suit left ('home': its lastcontrolled; SUIT). Every ship and suit but X4's own player's loses its
+    player movement (PLAYER_MOVEMENT); our MD scripts in FRESH_SCRIPTS lose their state.
     rest: None keeps the saved flight; else saved ship IDs (the slots' rows) that start at rest with the ship every player
-    object sits in (REST_ELEMENTS ...). report (a dict) gets the counts of what was stopped."""
-    found, stack, ships = [], [], {}
+    object sits in and every suit's home (REST_ELEMENTS ...). report (a dict) gets the counts of what was stopped. edits:
+    {source line number: edit} of the player references' repoint (tools/dev/native_gate_player_refs.py plan; lines of the
+    pools, the MD and its values, which the copy writes as they are otherwise): every one must be written."""
+    edits = dict(edits or {})
+    refs = tools_refs() if edits else None
+    found, stack, ships, vessels, homes = [], [], {}, {}, {}
     with gzip.open(save, 'rb') as source:
         for line in source:
             text = line.strip()
@@ -250,6 +285,9 @@ def one_player(save, out, keep=None, rest=None, report=None):
                 if a.get('class') == 'player':
                     found.append((_saved(a.get('id')), 'name' in a))
                     ships[found[-1][0]] = next((sid for c, sid in reversed(stack) if (c or '').startswith('ship_')), None)
+                    vessels[found[-1][0]] = next(((c, sid) for c, sid in reversed(stack) if _vessel(c)), (None, None))
+                    if vessels[found[-1][0]][0] == SUIT and _saved(a.get('lastcontrolled')):
+                        homes[found[-1][0]] = _saved(a.get('lastcontrolled'))
                 if not text.endswith(b'/>'):
                     stack.append((a.get('class'), _saved(a.get('id'))))
             elif text.startswith(b'</component>') and stack:
@@ -268,9 +306,10 @@ def one_player(save, out, keep=None, rest=None, report=None):
     if keep not in [saved for saved, _ in found]:
         raise ContinueError(f'{save}: no player object {keep}')
     own_ship = ships.get(keep)
+    own_vessel = vessels.get(keep, (None, None))[1]
     resting = set()
     if rest is not None:
-        resting = {s for s in ships.values() if s} | {f'{int(s, 16):016x}' for s in rest if s}
+        resting = {s for s in ships.values() if s} | {f'{int(s, 16):016x}' for s in rest if s} | set(homes.values())
     counts = {'ships': sorted(resting), 'still': 0, 'travel': 0, 'effects': 0, 'boost': 0, 'autopilot': 0}
 
     def ship_of(stack):   # the innermost ship this line is in
@@ -281,9 +320,11 @@ def one_player(save, out, keep=None, rest=None, report=None):
 
     removed, stack, taking, fresh, moving = {}, [], None, False, False
     still, blank, dropping, drop_close, pending, connection = None, None, 0, False, None, None
+    number = 0
     with gzip.open(save, 'rb') as source, gzip.open(out, 'wb', compresslevel=5) as target:
         sink = _Sink(target) if resting else target
         for line in source:
+            number += 1
             text = line.strip()
             if fresh:
                 fresh = not text.startswith(b'</script>')
@@ -333,7 +374,7 @@ def one_player(save, out, keep=None, rest=None, report=None):
                         continue
             if text.startswith(b'<movement'):
                 movement = PLAYER_MOVEMENT.match(line)
-                if movement and stack and (stack[-1][0] or '').startswith('ship_') and stack[-1][1] != own_ship:
+                if movement and stack and _vessel(stack[-1][0]) and stack[-1][1] != own_vessel:
                     moving = not movement.group(1)
                     continue
                 if resting_ship(stack) and taking is None and not text.endswith(b'/>'):
@@ -371,7 +412,7 @@ def one_player(save, out, keep=None, rest=None, report=None):
                 elif text.startswith(b'</component>'):
                     taking['depth'] -= 1
                     if not taking['depth']:
-                        removed[taking['id']] = dict(player_state(taking['lines']), ship=taking['ship'])
+                        removed[taking['id']] = dict(player_state(taking['lines']), ship=taking['ship'], home=homes.get(taking['id']))
                         taking = None
                 continue
             m = COMPONENT.match(line)
@@ -381,16 +422,21 @@ def one_player(save, out, keep=None, rest=None, report=None):
                     ship = next((s for c, s in reversed(stack) if (c or '').startswith('ship_')), None)
                     taking = {'id': _saved(a.get('id')), 'ship': ship, 'depth': 0 if text.endswith(b'/>') else 1, 'lines': [line]}
                     if not taking['depth']:
-                        removed[taking['id']] = dict(player_state(taking['lines']), ship=ship)
+                        removed[taking['id']] = dict(player_state(taking['lines']), ship=ship, home=homes.get(taking['id']))
                         taking = None
                     continue
                 if not text.endswith(b'/>'):
                     stack.append((a.get('class'), _saved(a.get('id'))))
             elif text.startswith(b'</component>') and stack:
                 stack.pop()
+            if number in edits:
+                sink.write(refs.rewrite(line, edits.pop(number)))
+                continue
             sink.write(line)
         if resting:
             sink.close()
+    if edits:
+        raise ContinueError(f'{save}: {len(edits)} edit(s) of the player references not written (lines {sorted(edits)[:5]})')
     if taking is not None:
         raise ContinueError(f'{save}: a player object does not end (not a whole save?)')
     if pending is not None or dropping or blank is not None or still is not None:
@@ -428,6 +474,17 @@ def slot_state(k, sidecar, removed, mode, slots=()):
     return ship, state
 
 
+def suit_home(k, saved, first, components, taken):
+    """The ship slot k, out in its spacesuit at the save, sits in again: the ship the suit left (its saved player object's
+    'home', SUIT), else the slot's ship at the session's start (first['hulls']); one of the save, the players', no other
+    slot's. None when neither is."""
+    for ship in (saved.get('home'), (first.get('hulls') or {}).get(str(k))):
+        got = components.get(ship) if ship else None
+        if got and (got['class'] or '').startswith('ship_') and got['owner'] in ('player', f'x4lan_player{k}') and ship not in taken:
+            return ship
+    return None
+
+
 def continue_session(sidecar, first, save, header, removed, components):
     """session.json of the continued session (native_gate_session_start.session_of checks it)."""
     _, milestones, _, _ = tools()
@@ -440,6 +497,14 @@ def continue_session(sidecar, first, save, header, removed, components):
         if not ship:
             raise ContinueError(f'slot {k}: the milestone names no ship for it (no SAVE_SLOT row and no saved player object)')
         got = components.get(ship)
+        if got is not None and got['class'] == SUIT:   # out in the spacesuit at the save: in the ship it left again
+            saved = removed.get(player_of(k, sidecar, removed, [int(j) for j in keys]) or '') or {}
+            home = suit_home(k, saved, first, components, {header['player']['ship'], *hulls.values()})
+            if home is None:
+                raise ContinueError(f'slot {k}: player {k} was out in the spacesuit {ship} at this save, and neither the ship '
+                                    "the suit left nor the slot's ship of the session's start is a ship of the players there")
+            state['suit'] = ship
+            ship, got = home, components[home]
         if got is None or not (got['class'] or '').startswith('ship_'):
             raise ContinueError(f'slot {k}: ship {ship} is not a ship of the save ({got and got["class"]})')
         if got['owner'] not in ('player', f'x4lan_player{k}'):
@@ -462,6 +527,89 @@ def continue_session(sidecar, first, save, header, removed, components):
                 'player_macro': header['player']['macro'], 'player_sector': header['player']['sector'], 'fixture': [],
                 'fixture_form': 'none', 'hulls': hulls, 'continue': block, 'saved_game': saved_game_of(sidecar)})
     return out, slots_state
+
+
+def game_data_root(log=print):
+    """This PC's unpacked game data for the story copies: the launcher's cache as the clients left it (they unpack their
+    view's catalogs into it, extension.plot_copies), else unpacked now from the installed game. None: neither."""
+    from . import game, gamedata
+    cache = gamedata.default_cache()
+    if (cache / gamedata.STAMP).is_file():
+        return cache
+    try:
+        return gamedata.unpack(game.find_install(), cache, log=log)
+    except (SystemExit, OSError, ValueError) as error:
+        log(f'story copies: no game data on this PC ({error})')
+        return None
+
+
+def watch_copies(session, root, log=print):
+    """The slots' story copies of a session made before 3 Dec (or with the watch's first form), made again with the cue
+    that looks after their waiting library steps in its form of now (native_gate_plot_copies.watched; changed in place),
+    which gives such a step the slot's new player object: this continue takes the
+    slots' player objects out of the save, and a step that watched one waits for an object that is gone. Only from game
+    data that makes the session's own copies (root: its folder, or a function giving it, asked only when an entry is
+    to be made again); an entry it cannot make so stays as it was, and that is said. Returns (entries changed, entries
+    kept as they were)."""
+    _, _, _, session_start = tools()
+    copies = session_start.plot_copies
+    changed, kept = [], []
+    for key in sorted(session.get('slots') or {}, key=int):
+        plots = session['slots'][key].get('plots') or []
+        for i, e in enumerate(plots):
+            try:
+                if isinstance(e, dict) and e.get('watch') == copies.WATCH:
+                    continue
+                copies.check_entry(e)
+                if callable(root):
+                    root = root()
+                if root is None:
+                    raise copies.PlotError('no game data on this PC')
+                plots[i] = copies.watched(e, root)
+                changed.append(plots[i]['copy'])
+            except (copies.PlotError, OSError, ValueError) as error:
+                kept.append(f"{e.get('copy') if isinstance(e, dict) else e}: {error}")
+    if changed:
+        log(f"story copies: {', '.join(changed)} made again with the step watch (their waiting steps get the players' new "
+            "objects)")
+    for why in kept:
+        log(f'story copies: {why}; kept as made (a step that waited at the save keeps the old player object)')
+    return changed, kept
+
+
+def player_refs(save, sidecar, first, keep, out, log=print):
+    """The continue's repoint of what scripts keep of the players (tools/dev/native_gate_player_refs.py): every reference
+    of the save that is not its holder's own current player object, one row each in OUT/player-refs.txt; returns
+    {'keep': X4's own player object (16 hex digits) as the scan found it or None, 'edits': one_player's edits, 'block':
+    the session's refs block or None}. A save the repoint cannot edit continues without it (said in the log)."""
+    refs = tools_refs()
+    _, milestones, _, _ = tools()
+    rows = sidecar.get('slots') or {}
+    objects = refs.objects_of(rows)
+    s = refs.scan(save, objects)
+    wanted = int(keep, 16) if keep else None
+    if wanted not in s.players:
+        wanted = s.players[0] if len(s.players) == 1 else None
+    if wanted is None:
+        log("player references: X4's own player object is not named by the sidecar; not repointed")
+        return {'keep': None, 'edits': {}, 'block': None}
+    removed = {o for o in s.players if o != wanted}
+    findings, counts = refs.judge(s, objects, removed, milestones.script_owners(first.get('slots')), wanted)
+    try:
+        p = refs.plan(s, findings, objects, wanted)
+    except refs.RefsError as error:
+        log(f'player references: NOT repointed ({error}); {len(findings)} finding(s) stay')
+        p = None
+    lines = [refs.row(f) for f in findings]
+    by = Counter(f'{f.why}:{f.fix}' for f in findings)
+    lines.append(f"PLAYER_REFS findings={len(findings)} " + ' '.join(f'{k}={v}' for k, v in sorted(by.items()))
+                 + f" own={counts['own']} ours={counts['ours']}")
+    (Path(out) / 'player-refs.txt').write_text(''.join(line + '\n' for line in lines), encoding='utf-8')
+    log(f'player references: {lines[-1]}' + (f"; repointed in the copy {p.counts['save']}, by the session's MD {p.counts['md']} "
+                                             f"(variables {', '.join(p.vars) or '-'}), protected ships signalled "
+                                             f"{len(p.ships)} ({p.counts['signal']} reference(s)); named only "
+                                             f"{p.counts['none'] + p.counts['unsupported']} (player-refs.txt)" if p else ''))
+    return {'keep': f'{wanted:016x}', 'edits': p.edits if p else {}, 'block': refs.block(p) if p and (p.entries or p.ships) else None}
 
 
 def saved_game_of(sidecar):
@@ -510,10 +658,11 @@ def prepare(o, log=print):
     log(f"continue: {sidecar['name']} ({sidecar.get('title') or '-'}), tick {sidecar['tick']}, {save.stat().st_size / 1e6:.1f} MB")
     rest = None if o.keep_flight else [((sidecar.get('slots') or {}).get(str(k)) or {}).get('ship') for k in range(1, first['players'] + 1)]
     flight = {}
+    refs = player_refs(save, sidecar, first, keep, out, log)
     try:
-        kept, removed = one_player(save, prepared, keep, rest, flight)
+        kept, removed = one_player(save, prepared, refs['keep'] or keep, rest, flight, refs['edits'])
     except ContinueError:
-        if keep and not o.keep_player:   # the row's ID is not in the file: try X4's own by its name
+        if keep and not o.keep_player and not refs['keep']:   # the row's ID is not in the file: try X4's own by its name
             kept, removed = one_player(save, prepared, None, rest, flight)
         else:
             raise
@@ -532,8 +681,15 @@ def prepare(o, log=print):
         raise ContinueError(f"{save}: a save of {header['start']}, the session's base start is {first['base_start']}")
     ships = [s for s in (((sidecar.get('slots') or {}).get(str(k)) or {}).get('ship') for k in range(2, first['players'] + 1)) if s]
     ships += [v['ship'] for v in removed.values() if v.get('ship')]
+    ships += [v['home'] for v in removed.values() if v.get('home')] + list((first.get('hulls') or {}).values())   # suits' ships
     components = session_start.components(prepared, sorted(set(ships)))
     session, states = continue_session(sidecar, first, prepared, header, removed, components)
+    if refs['block'] is not None:
+        session['continue']['refs'] = refs['block']
+        milestones.check_continue(session['continue'])
+    if any(not (isinstance(e, dict) and e.get('watch') == session_start.plot_copies.WATCH)
+           for slot in (session.get('slots') or {}).values() for e in slot.get('plots') or []):
+        watch_copies(session, o.gamedata or (lambda: game_data_root(log)), log)
     (out / SESSION_JSON).write_text(json.dumps(session, indent=1, sort_keys=True) + '\n', encoding='utf-8')
     (out / 'continued-from.json').write_text(json.dumps({'milestone': str(save.resolve()), 'sidecar': str(sidecar_of(save).resolve()),
                                                          'name': sidecar['name'], 'sha256': sidecar['sha256'], 'kept_player': kept,
@@ -547,6 +703,7 @@ def prepare(o, log=print):
     for key, state in sorted(states.items(), key=lambda kv: int(kv[0])):
         log(f"slot {key}: ship {session['hulls'][key]} ({session['slots'][key]['ship']} in {session['slots'][key]['sector']}), "
             f"{len(state['inventory'])} ware(s) back" + (', was on foot: seated again' if state['walking'] else '')
+            + (f", was out in its spacesuit {state['suit']}: seated in the ship again" if state.get('suit') else '')
             + ('' if state['player_saved'] else ', its player object was not in the save (on foot: parked)'))
     cmd = [sys.executable, str(ROOT / 'tools/build_play_overlay.py')] + \
         resume.overlay_command(recipe, prepared, out / SESSION_JSON, o.gate_dll, out / 'overlay', o.minutes, o.sets, o.save_every,

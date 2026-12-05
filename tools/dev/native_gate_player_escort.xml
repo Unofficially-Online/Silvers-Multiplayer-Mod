@@ -28,6 +28,12 @@
      cancelled by the story) leaves it on: the probe of that player's client draws a listed ship that still exists in
      the player's colour, and only there. A list on the player's entity, set at the same ticks on every client, and
      nothing of the ship's owner, relations or orders.
+     A continued game (x4ls continue) makes players 2..N's player objects new at the take: an order that was running at
+     the save still holds the old one as its leader pilot and escorted player, both gone after the load (the user's
+     continue of 3 Dec: player 3's wingmate flew loose and was not player 3's escort on the HUD). The continue's MD
+     (tools/dev/native_gate_player_refs.py, md/x4lan_player_refs.xml) signals the protected ship x4lan_player_repoint once
+     the new players are named, and the order starts over at its label start, as the stock handler does for a new pilot,
+     so it takes both from the player groups again.
      Our own clauses only; the stock script is patched in memory by X4's own diff loading, never on disk. -->
 <diff>
  <replace sel="//do_if[@value='@$target.pilot']/@value">@$target.pilot or @player.entity.$X4LAN_Pilots.{$target}</replace>
@@ -105,5 +111,15 @@
   <do_if value="@$X4LAN_Escorted.$X4LAN_Escorts.indexof.{this.ship}">
    <remove_value name="$X4LAN_Escorted.$X4LAN_Escorts.{$X4LAN_Escorted.$X4LAN_Escorts.indexof.{this.ship}}"/>
   </do_if>
+ </add>
+ <add sel="/aiscript/interrupts">
+  <handler>
+   <conditions>
+    <event_object_signalled object="$target" param="'x4lan_player_repoint'"/>
+   </conditions>
+   <actions>
+    <abort_called_scripts resume="start"/>
+   </actions>
+  </handler>
  </add>
 </diff>

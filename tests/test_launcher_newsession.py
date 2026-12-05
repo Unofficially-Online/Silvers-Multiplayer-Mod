@@ -1,6 +1,6 @@
 """x4ls starts / new-session, offline: the game data unpacked from catalog pairs (gamedata.py) gives the start catalog the
 same rows as the extracted layout, a later catalog and an extension's subst catalog win, unsafe paths are refused, the
-cache is reused while the catalogs are unchanged; new-session refuses an unusable start before anything is captured."""
+cache's tree is reused while the catalogs are unchanged; new-session refuses an unusable start before anything is captured."""
 import importlib.util
 from pathlib import Path
 import sys
@@ -47,26 +47,28 @@ class GameDataTests(unittest.TestCase):
         with tempfile.TemporaryDirectory() as d:
             game, cache = fake_game(Path(d) / 'game'), Path(d) / 'cache'
             lines = []
-            self.assertEqual(gamedata.unpack(game, cache, lines.append), cache)
+            tree = gamedata.unpack(game, cache, lines.append)
+            self.assertEqual(tree.parent, cache)                               # the tree of these catalogs in the cache
             self.assertEqual(len(lines), 1)
-            self.assertEqual((cache / 'base/md/gs_alpha.xml').read_text(encoding='utf-8'), stock.GS_ALPHA)   # the later catalog wins
-            self.assertFalse((cache / 'base/ui').exists())                     # only libraries/ and md/
-            self.assertFalse((cache / 'not_stock').exists())                   # only stock extensions
-            self.assertEqual((cache / 'base/libraries/god.xml').read_text(encoding='utf-8'), stock.GOD)   # no _sig catalog
-            unpacked = gamestarts.Catalog(cache, cache).rows()
+            self.assertEqual((tree / 'base/md/gs_alpha.xml').read_text(encoding='utf-8'), stock.GS_ALPHA)   # the later catalog wins
+            self.assertFalse((tree / 'base/ui').exists())                      # only libraries/ and md/
+            self.assertFalse((tree / 'not_stock').exists())                    # only stock extensions
+            self.assertEqual((tree / 'base/libraries/god.xml').read_text(encoding='utf-8'), stock.GOD)   # no _sig catalog
+            unpacked = gamestarts.Catalog(tree, tree).rows()
             expected = stock.catalog_in(Path(d) / 'layout').rows()
             self.assertEqual([(r['id'], r['class'], bool(r['base']), bool(r['per_player'])) for r in unpacked],
                              [(r['id'], r['class'], bool(r['base']), bool(r['per_player'])) for r in expected])
-            # Unchanged catalogs: the cache is used as it is.
-            (cache / 'base/md/marker.xml').write_text('kept')
-            gamedata.unpack(game, cache, lines.append)
-            self.assertTrue((cache / 'base/md/marker.xml').exists())
+            # Unchanged catalogs: the tree is used as it is.
+            (tree / 'base/md/marker.xml').write_text('kept')
+            self.assertEqual(gamedata.unpack(game, cache, lines.append), tree)
+            self.assertTrue((tree / 'base/md/marker.xml').exists())
             self.assertEqual(len(lines), 1)
-            # An extension's subst catalog replaces a base file; a changed catalog unpacks again.
+            # An extension's subst catalog replaces a base file; a changed catalog unpacks a new tree.
             pack(game / 'extensions/ego_dlc_split/subst_01.cat', [('md/gs_station.xml', '<mdscript name="Subst"/>')])
-            gamedata.unpack(game, cache, lines.append)
-            self.assertFalse((cache / 'base/md/marker.xml').exists())
-            self.assertEqual((cache / 'base/md/gs_station.xml').read_text(encoding='utf-8'), '<mdscript name="Subst"/>')
+            changed = gamedata.unpack(game, cache, lines.append)
+            self.assertNotEqual(changed, tree)
+            self.assertFalse((changed / 'base/md/marker.xml').exists())
+            self.assertEqual((changed / 'base/md/gs_station.xml').read_text(encoding='utf-8'), '<mdscript name="Subst"/>')
 
     def test_refusals(self):
         with tempfile.TemporaryDirectory() as d:
@@ -164,6 +166,45 @@ class CaptureFailTests(unittest.TestCase):
         self.assertTrue(session.capture_failed(mod + chr(10) + other))
         self.assertTrue(session.capture_failed("[X4LAN] SESSION_HULL_FAILED slot=2 place=zone001 found=0"))
         self.assertFalse(session.capture_failed("[X4LAN] NATIVE_SNAPSHOT SAVE_REQUEST time=7.1"))
+
+    def test_a_capture_x4_refused_to_save_is_made_again(self):
+        """4 Dec 2026: a host's capture of the Terran cadet start got no save from X4 for 180 s and the host had no game;
+        the next capture of the same start saved at second 17. Such a capture is made again with a fresh X4, up to
+        CAPTURE_TRIES; any other failure stands at once. Synthetic: capture_once stood in."""
+        from lockstep.launcher import session
+        said = []
+        for outcomes, result, calls in ((['refused', 'saved'], 'saved', 2), (['failed'], 'failed', 1),
+                                        (['refused'] * 3, 'failed', 3), (['timeout'], 'timeout', 1)):
+            with mock.patch.object(session, 'capture_once', side_effect=list(outcomes)) as once:
+                self.assertEqual(session.capture_snapshot('out.xml.gz', 'x4ep1_gamestart_terran1', log=said.append), result)
+            self.assertEqual(once.call_count, calls)
+        self.assertEqual(session.CAPTURE_TRIES, 3)
+        self.assertIn('X4 allowed the capture no save (capture 1 of 3): a fresh capture X4 starts', said)
+        # a live test's shorter wait (X4LS_TEST_CAPTURE_SAVE_WAIT), in the capture's config; none without it
+        with mock.patch.dict('os.environ', {'X4LS_TEST_CAPTURE_SAVE_WAIT': '4'}):
+            self.assertEqual(session.capture_save_wait_tail(), 'X4LAN_CONFIG.native_gate_snapshot_save_wait = 4\n')
+        with mock.patch.dict('os.environ', {'X4LS_TEST_CAPTURE_SAVE_WAIT': '0'}), self.assertRaises(SystemExit):
+            session.capture_save_wait_tail()
+        with mock.patch.dict('os.environ', {}, clear=False):
+            import os
+            os.environ.pop('X4LS_TEST_CAPTURE_SAVE_WAIT', None)
+            self.assertEqual(session.capture_save_wait_tail(), '')
+
+    def test_the_capture_says_x4s_save_wait_as_it_comes(self):
+        from lockstep.launcher import session
+        said = []
+        text = ("[=ERROR=] 7.10 [X4LAN] NATIVE_SNAPSHOT SAVE_WAIT time=7.1 reason=conversationactive conversation=true "
+                "notifications=0\n[=ERROR=] 9.00 [X4LAN] NATIVE_SNAPSHOT HULLS_READY count=1\n"
+                "[=ERROR=] 37.1 [X4LAN] NATIVE_SNAPSHOT WAIT stage=save_possible time=37.1 X4 allows no save yet: reason=")
+        seen = session.say_capture_rows(text, 0, said.append)
+        self.assertEqual(said, ['capture: SAVE_WAIT time=7.1 reason=conversationactive conversation=true notifications=0'])
+        self.assertEqual(seen, 2)                                  # the last line is still being written
+        text += "conversationactive conversation=true notifications=0\n"
+        seen = session.say_capture_rows(text, seen, said.append)
+        self.assertEqual(said[-1], 'capture: WAIT stage=save_possible time=37.1 X4 allows no save yet: '
+                                   'reason=conversationactive conversation=true notifications=0')
+        self.assertEqual((seen, len(said)), (3, 2))
+        self.assertEqual(session.say_capture_rows(text, seen, said.append), 3)   # nothing said twice
 
     def test_the_lane_tools_fail_pattern_agrees(self):
         import re

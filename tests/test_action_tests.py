@@ -4,6 +4,7 @@ wallet, trade_look).
 Synthetic: the Lua runs under LuaJIT with a mocked world, the report reads made-up log rows. What the real game does
 with a scenario is shown by a live run of `action_tests.py run`, not here."""
 import argparse
+import json
 import re
 import sys
 import tempfile
@@ -65,12 +66,21 @@ class WindowEndTests(unittest.TestCase):
 
     def test_a_session_that_ran_its_window_closes_without_a_failure(self):
         self.assertEqual(action_tests.window_end_stops(self.STOPS, 'NATIVE_GATE tick=12640 failure=none done=True'), [])
+        # 150 ms: the clients ran four released ticks past the relay's last report
+        self.assertEqual(action_tests.window_end_stops(self.STOPS, 'NATIVE_GATE tick=12637 failure=none done=True'), [])
+
+    def test_a_client_a_few_ticks_past_the_relays_last_row_at_150_ms_closes_without_a_failure(self):
+        late = [self.STOPS[0].replace('completed=12641', 'completed=12644')] + self.STOPS[1:]
+        self.assertEqual(action_tests.window_end_stops(late, 'NATIVE_GATE tick=12640 failure=none done=True'), [])
+        far = [self.STOPS[0].replace('completed=12641', 'completed=12700')] + self.STOPS[1:]
+        self.assertEqual(action_tests.window_end_stops(far, 'NATIVE_GATE tick=12640 failure=none done=True'), far)
 
     def test_a_stop_before_the_window_end_stays_and_so_does_a_stop_when_the_relay_did_not_finish(self):
         early = ['NATIVE_GATE STOP slot=p2 completed=700 reason=7 restored=1'] + self.STOPS
         self.assertEqual(action_tests.window_end_stops(early, 'NATIVE_GATE tick=12640 failure=none done=True'), early[:1])
         self.assertEqual(action_tests.window_end_stops(self.STOPS, 'NATIVE_GATE tick=12640 failure=none done=False'), self.STOPS)
         self.assertEqual(action_tests.window_end_stops(self.STOPS, 'NATIVE_GATE tick=9000 failure=none done=True'), self.STOPS)
+        self.assertEqual(action_tests.window_end_stops(self.STOPS, 'NATIVE_GATE tick=12600 failure=none done=True'), self.STOPS)
 
 
 class ChainTests(unittest.TestCase):
@@ -302,11 +312,15 @@ class ChainTests(unittest.TestCase):
             ('dock', 'until', '^docked', 'ai_dock_station', 'aa', 9000), ('rest', 'wait', 3), ('dock2', 'until', '^docked', 'ai_dock_station', 'bb', 3000)])]])
         import contextlib
         import io
-        for name in action_tests.SCENARIOS:
-            out = io.StringIO()
-            with contextlib.redirect_stdout(out):
-                action_tests.main(['plan', name, '--ai-dock'])
-            self.assertNotRegex(out.getvalue(), r"'dock_station'", name)
+        before = len(action_tests.PLAYERS)
+        try:
+            for name in action_tests.SCENARIOS:
+                out = io.StringIO()
+                with contextlib.redirect_stdout(out):
+                    action_tests.main(['plan', name, '--ai-dock'])    # sets the players to the scenario's --clients default
+                self.assertNotRegex(out.getvalue(), r"'dock_station'", name)
+        finally:
+            action_tests.set_players(before)     # highway_laps plans 3 clients by default: not into the tests after this one
 
     def test_a_point_of_one_frame_is_mapped_into_a_rotated_frame(self):
         lua, g = self.client()
@@ -465,6 +479,158 @@ class ChainTests(unittest.TestCase):
             self.assertIn(row, md)
         self.assertIn('<get_docking_approach_pos dock="$Dock" ship="$Ship" position="$Pos" rotation="$Rot"/>', md)
         self.assertIn("<raise_lua_event name=\"'X4LAN_UiReplay.DockApproach'\"", md)
+
+    # A world for the highway legs: a route of three sectors; the autopilot to an object (StartAutoPilot) flies the ship
+    # towards that object's sector while the player sits: 40 ticks, the sector's highway 60 ticks (STUCK: for ever), 40
+    # more and the jump on; in the object's sector the autopilot ends 20 ticks after. StopAutoPilot stops it, the stop key
+    # stops the ship, the steering states turn it, GET_UP stands the player up (on foot it does nothing), the seat's look
+    # (the bot's suit_seat_look, here a stand-in that clicks at its fifth step) sits it down. Hops: H2 and B2 are in the
+    # second sector, H3 in the third, B1 in the first.
+    LEGS_WORLD = r'''
+      ROUTE={'cluster_14_sector001_macro','cluster_29_sector001_macro','cluster_10_sector001_macro'}
+      POS,GOAL,P,AP,SEATED,HW,YAW,SPEED,STEER,STUCK,KEYS,courses=1,1,0,false,true,false,0.5,300,false,false,{},{}
+      gate.pilot_stock_local=function(kind,id,v) KEYS[#KEYS+1]='local:'..kind..':'..id;return 1 end
+      gate.pilot_stock_inject=function(kind,id,v) KEYS[#KEYS+1]=kind..':'..id..':'..v
+        if kind=='state' then STEER=(v==1) elseif id==0x7b then SPEED=0 elseif id==0x115 then SEATED=false end;return 1 end
+      X4LAN_MISSION_BOT=X4LAN_MISSION_BOT or {}
+      X4LAN_MISSION_BOT.suit_seat_look=function(ctx,ship,passed)
+        KEYS[#KEYS+1]='look:'..ship
+        local look={done=false}
+        function look.step(n)
+          if n>=5 and not SEATED then look.done,look.result,look.how,look.seat=true,'clicked','local',{connection='con_seat'};SEATED=true
+            return 'suit_seat clicked how=local' end
+        end
+        function look.release() end
+        return look
+      end
+      tools.C.GetPlayerID=function() return 1 end
+      tools.C.GetContextByClass=function() return 77 end
+      SECT={luaH2=2,luaH3=3,luaB2=2,luaB1=1}
+      tools.env.StartAutoPilot=function(x) KEYS[#KEYS+1]='ap:'..tostring(x);if SECT[x] then AP,GOAL=true,SECT[x] end end
+      tools.env.StopAutoPilot=function() KEYS[#KEYS+1]='ap_stop';AP=false end
+      gate.highway_players_status=function() return 'installed=1 recorded=5 released=0 stale=3 live=1 entries=2/16 table_full=0 why=- check=ok' end
+      tools.C.GetPlayerOccupiedShipID=function() return SEATED and 77 or 0 end
+      tools.C.IsAutoPilotActive=function() return AP end
+      tools.C.CanPlayerStandUp=function() return not HW end
+      tools.C.GetUp=function() return false end
+      tools.C.GetObjectPositionInSector=function() return {yaw=YAW,pitch=0.1} end
+      tools.env.ConvertStringToLuaID=function(s) return 'ship'..s end
+      tools.env.GetContextByClass=function(x,class) if class=='sector' then return SECT[x] and 'sec'..SECT[x] or 'sector' end
+        return HW and 'highway' or nil end
+      tools.env.GetComponentData=function(x,key) if key=='speed' then return SPEED end
+        if x=='sector' then return ROUTE[POS] end;local n=tostring(x):match('^sec(%d)$');if n then return ROUTE[tonumber(n)] end
+        return 'highway01_cluster_macro' end
+      tools.env.GetPlayerSpeed=function() return 0.5,0.5,HW and 4200 or SPEED end
+      function world()
+        if STEER then YAW=YAW+0.02 end
+        if not (AP and SEATED) then return end
+        if POS==GOAL then P=P+1;if P>=20 then AP,P=false,0 end;return end
+        P=P+1;SPEED=300
+        HW=P>=40 and (P<100 or STUCK)
+        if HW then SPEED=4000 end
+        if P>=140 and not HW then POS,P=POS+(GOAL>POS and 1 or -1),0 end
+      end
+      function drive(plan,ticks)
+        local by=X4LAN_UI_REPLAY_CORE.script(plan,0,tools)
+        local rows={}
+        for t=0,ticks do
+          world()
+          for _,e in ipairs(by[t] or {}) do
+            local ok,result=pcall(e.call)
+            if not (e.quiet and ok and result==nil) then rows[#rows+1]=t..' '..tostring(e.op)..' '..tostring(ok)..' '..tostring(result) end
+          end
+        end
+        return rows
+      end
+    '''
+
+    def test_the_highway_legs_ride_check_the_controls_after_each_exit_and_turn_at_each_end(self):
+        lua, g = self.client()
+        lua.execute(self.LEGS_WORLD)
+        lua.execute('''rows=drive({{5,'chain',6000,{{'legs','until','^legs_end','highway_legs',{'H2','H3'},
+          {'B2','B1'},2,5000}}}},6000)''')
+        text = '\n'.join(values(g.rows))
+        self.assertIn('step=legs n=1 at=1 ok=true leg n=1 hops=2; hop n=1 h=1 to=H2 dest=cluster_29_sector001_macro', text)
+        self.assertIn('hop n=1 h=2 to=H3 dest=cluster_10_sector001_macro', text)
+        # a ride in every sector on the way, each to an exit, the HUD's number in it and the table's status at the exit
+        self.assertEqual(len(re.findall(r'ok=true ride n=\d+ leg=\d highway=highway01_cluster_macro', text)), 4, text)
+        self.assertRegex(text, r'exit n=1 leg=1 rode=\d+ hud=4200/4200 speed=4000 bad=0 hwp=1/2/0/3/5')
+        # the last exit of a leg: X4's autopilot back on and at its end before the check's last reading (it counts)
+        self.assertIn('check n=2 turn=0.600 drift=0.000 speed=0/0 can_stand=1 stood=1 sat=1 ap=1 ok=true', text)
+        # after each exit: the stick turned the nose (30 ticks at 0.02), stood up, sat down, the autopilot on again
+        checks = re.findall(r'check n=(\d) turn=(\S+) drift=(\S+) speed=(\S+) can_stand=1 stood=1 sat=1 ap=1 ok=true', text)
+        self.assertEqual([c[0] for c in checks], ['1', '2', '3', '4'], text)
+        self.assertTrue(all(abs(float(c[1]) - 0.6) < 0.05 and float(c[2]) == 0 for c in checks), checks)
+        self.assertTrue(all(c[3].split('/')[1] == '0' for c in checks), checks)          # the stop key stopped the ship
+        self.assertIn('arrived n=1 rides=2 sector=cluster_10_sector001_macro; leg n=2 hops=2; hop n=2 h=1 to=B2 dest=cluster_29_sector001_macro', text)
+        self.assertRegex(text, r'legs_end ok=true legs=2/2 rides=4 exits=4 checks=4/4 hwp=1/2/0/3/5')
+        starts = [x for x in values(g.KEYS) if x.startswith('ap:')]
+        self.assertEqual(list(dict.fromkeys(starts)), ['ap:luaH2', 'ap:luaH3', 'ap:luaB2', 'ap:luaB1'])   # the hops in order
+        self.assertEqual(values(g.KEYS).count('ap_stop'), 4)        # the autopilot stopped after each exit
+        keys = values(g.KEYS)
+        self.assertEqual(keys.count('action:277:0'), 4)            # GET_UP: up after each of the four exits
+        self.assertEqual(keys.count('look:77'), 4)                 # and down by the seat's look and click
+        self.assertEqual(keys.count('state:4:1'), 4)
+        # ...and the report's reader takes the rows apart
+        with tempfile.TemporaryDirectory() as tmp:
+            log = Path(tmp)/'c.log'
+            log.write_text('\n'.join('[X4LAN] NATIVE_GATE UI_REPLAY_SCRIPT tick=%s op=%s ok=%s result=%s scope=1' % tuple(r.split(' ', 3)) for r in values(g.rows)))
+            r = action_tests.HighwayLaps.rows(action_tests.parse(log))
+        self.assertEqual((len(r['ride']), len(r['exit']), len(r['check']), len(r['arrived']), len(r['leg'])), (4, 4, 4, 1, 2))
+        self.assertEqual(r['end'][1]['legs'], '2/2')
+
+    def test_the_seat_look_sits_a_player_down_as_a_person_does_for_any_slot(self):
+        # seat_look: the bot's look for the seat and its click, the same op for player 1 and players 2..8 (the get-up
+        # key does nothing on foot); its end row is the chain step's answer
+        lua, g = self.client()
+        lua.execute(self.LEGS_WORLD)
+        lua.execute('''SEATED=false
+          rows=drive({{5,'chain',300,{{'sit','until','^seat_look result=','seat_look',200},{'after','op','foot_where'}}}},300)''')
+        text = '\n'.join(values(g.rows))
+        self.assertIn('step=sit n=1 at=1 ok=true seat_look start ship=77', text)
+        self.assertIn('step=sit n=1 at=6 ok=true seat_look result=clicked how=local seat=con_seat after=5 reads=none:0,other:0,not_seat:0,not_possible:0,seat:0 seen=- poses=- | suit_seat clicked how=local', text)
+        self.assertIn('step=after n=2 ', text)
+        self.assertIn('chain_end ok=true steps=2/2', text)
+        self.assertEqual(lua.eval('SEATED'), True)
+        self.assertNotIn('action:277:0', values(g.KEYS))
+        # a look that never clicks ends at the op's ticks, its keys let go; no bot module: the op says so at once
+        lua.execute('''X4LAN_MISSION_BOT.suit_seat_look=function() local l={done=false};function l.step() end
+            function l.release() KEYS[#KEYS+1]='released' end;return l end
+          rows=drive({{5,'chain',300,{{'sit','until','^seat_look result=','seat_look',50}}}},300)''')
+        text = '\n'.join(values(g.rows))
+        self.assertIn('seat_look result=limit how=nil seat=- after=50', text)
+        self.assertIn('released', values(g.KEYS))
+        lua.execute('''X4LAN_MISSION_BOT.suit_seat_look=nil
+          rows=drive({{5,'seat_look',20}},30)''')
+        self.assertIn('5 seat_look true seat_look result=none why=no_bot', values(g.rows))
+
+    def test_the_highway_legs_end_at_their_time_with_the_rides_so_far(self):
+        lua, g = self.client()
+        lua.execute(self.LEGS_WORLD)
+        lua.execute('''rows=drive({{5,'chain',1300,{{'legs','until','^legs_end','highway_legs',{'H2','H3'},
+          {'B2','B1'},2,1200}}}},1300)''')
+        text = '\n'.join(values(g.rows))
+        self.assertRegex(text, r'legs_end ok=true legs=0/2 rides=2 exits=2 checks=2/2 why=time hwp=')
+
+    def test_a_hop_whose_autopilot_never_starts_ends_the_legs_and_names_it(self):
+        lua, g = self.client()
+        lua.execute(self.LEGS_WORLD)
+        lua.execute('''rows=drive({{5,'chain',1200,{{'legs','until','^legs_end','highway_legs',{'X9'},{'B1'},2,1100}}}},1200)''')
+        text = '\n'.join(values(g.rows))
+        self.assertRegex(text, r'legs_end ok=false legs=0/2 rides=0 exits=0 checks=0/0 why=autopilot hop=1 to=X9 hwp=')
+        self.assertEqual(values(g.KEYS).count('ap:luaX9'), 4)       # started again every 150 ticks, 600 at the most
+
+    def test_a_highway_ride_that_never_ends_is_stuck(self):
+        lua, g = self.client()
+        lua.execute(self.LEGS_WORLD)
+        lua.execute('''STUCK=true;X4LAN_UI_REPLAY_CORE.HWL_RIDE_MAX=300
+          rows=drive({{5,'chain',3000,{{'legs','until','^legs_end','highway_legs',{'H2','H3'},
+          {'B2','B1'},2,2500}}}},3000)''')
+        text = '\n'.join(values(g.rows))
+        self.assertRegex(text, r'legs_end ok=false legs=0/2 rides=1 exits=0 checks=0/0 why=stuck ride=1 rode=301 '
+                               r'highway=highway01_cluster_macro sector=cluster_14_sector001_macro hwp=')
+        self.assertIn('chain_end ok=true steps=1/1', text)
+        lua.execute('X4LAN_UI_REPLAY_CORE.HWL_RIDE_MAX=3600')
 
     def test_a_step_that_never_answers_ends_the_chain_and_says_which(self):
         lua, g = self.client()
@@ -888,10 +1054,12 @@ class ChainTests(unittest.TestCase):
             self.assertEqual(fixtures[0], fixtures[1], name)          # a fixture runs on every client at the same tick
             for plan in plans:
                 chains = [e for e in plan if e[1] == 'chain']
-                self.assertEqual(len(chains), 1, name)
-                names = [step[0] for step in chains[0][3]]
+                # one chain a client; apsteer: one a round, each at its own tick (the rounds line up on every client)
+                self.assertEqual(len(chains), 1, name) if name != 'apsteer' else self.assertGreater(len(chains), 1, name)
+                names = [step[0] for chain in chains for step in chain[3]]
                 self.assertEqual(len(names), len(set(names)), '%s: a step name twice' % name)
-                self.assertLessEqual(chains[0][0] + chains[0][2], (scenario.minutes * 60 + 420) * 30, name)
+                for chain in chains:
+                    self.assertLessEqual(chain[0] + chain[2], (scenario.minutes * 60 + 420) * 30, name)
                 # the plan is one the core takes: every op known, no fixture inside a chain
                 lua.execute('X4LAN_UI_REPLAY_CORE.script(%s,0,tools)' % rig.lua(plan))
 
@@ -1054,6 +1222,57 @@ class ReportTests(unittest.TestCase):
         self.assertIn("own       FAIL player 1's client kept its dock menu closed while the other player used its own (shown=true", text)
         self.assertIn("own       ok   player 2's client kept its dock menu closed while the other player used its own (watched 1200 ticks)", text)
 
+    def test_the_getupkey_report_wants_the_key_on_foot_to_do_nothing_for_every_player(self):
+        import contextlib
+        import io
+
+        def where(k, occupied):
+            return 'player=%d container=%d occupied=%d controlled=%d room=9' % (k, 500 + k, occupied, occupied)
+
+        def steps(k, toggled):
+            ship, suit = 500 + k, 700 + k
+            return [('up', where(k, 0)), ('still_up', where(k, ship if toggled else 0)),
+                    ('sit_down', 'seat_look result=clicked how=local seat=con_seat after=40 | suit_seat clicked how=local'
+                     if k != 3 else 'seat_look result=no_seat how=nil seat=- after=1328'),
+                    ('sit_menu', 'seat_menu result=performed answer=true ship=%d connection=connection19' % ship if k == 3 else 'seat_menu result=seated'),
+                    ('sit_menu2', 'seat_menu result=performed answer=true ship=%d connection=connection19' % ship if k == 3 else 'seat_menu result=seated'),
+                    ('sit_menu3', 'seat_menu result=seated'),
+                    ('seated', where(k, ship)), ('up2', where(k, 0)), ('suit', 'zone=1'), ('in_suit', where(k, suit)),
+                    ('back', where(k, ship))]
+
+        def run(toggled=(), keys=4):
+            with tempfile.TemporaryDirectory() as tmp:
+                paths = []
+                for k in (1, 2, 3):
+                    lines = rows_of(steps(k, k in toggled), k)
+                    lines.append('[X4LAN] NATIVE_GATE PILOT_STOCK_STATUS stock=replay foot_slots=walking stand_seed=1/0/0/1/1 seat_clicks=2 walk_keys=%d' % keys)
+                    path = Path(tmp)/('c%d.log' % k)
+                    path.write_text('\n'.join(lines), encoding='utf-8')
+                    paths.append(path)
+                clients = {k: action_tests.parse(path) for k, path in zip((1, 2, 3), paths)}
+                check = action_tests.Checks()
+                out = io.StringIO()
+                action_tests.set_players(3)
+                try:
+                    with contextlib.redirect_stdout(out):
+                        action_tests.GetUpKey.report(check, clients, SimpleNamespace(clients=3))
+                        action_tests.GetUpKey.logs_report(check, paths, SimpleNamespace(clients=3))
+                finally:
+                    action_tests.set_players(2)
+                return check.failed, out.getvalue()
+
+        n, text = run()
+        self.assertEqual(n, 0, text)
+        self.assertIn('key_on_foot ok   player 3: the key again while standing, still on foot: occupied=0', text)
+        self.assertIn('suit      ok   player 2: out in its suit (occupied=702', text)
+        self.assertIn('sat       ok   player 3: sat down by the seat (menu x2)', text)   # an NPC pilot in the chair: two clicks
+        self.assertIn('walk_keys ok   every client the same: 4 presses of players 2..N on foot ignored and at least 2 seat clicks', text)
+        self.assertIn('sat       ok   player 2: sat down by the seat (click)', text)
+        n, text = run(toggled=(2, 3), keys=2)      # the trigger audit of 4 Dec: the key sat players 2 and 3 down
+        self.assertEqual(n, 3, text)
+        self.assertIn('key_on_foot FAIL player 2: the key again while standing, still on foot: occupied=502', text)
+        self.assertIn('key_on_foot ok   player 1:', text)
+
     def test_the_apart_report_wants_the_hull_and_the_floor_for_each_player(self):
         import contextlib
         import io
@@ -1145,7 +1364,7 @@ class ReportTests(unittest.TestCase):
             tinted = travel or (leak and k == 1 and 3500 + 720 <= t <= 3500 + 940)
             return look % ('travel' if travel else 'none', 'false', 1 if skipped else 0, 1 if tinted else 0, orange if tinted else none)
 
-        def run(cross=False, leak=False, sound=False, near=False, shield=False):
+        def run(cross=False, leak=False, sound=False, near=False, shield=False, bar=(1, 3, 3, 4)):
             with tempfile.TemporaryDirectory() as tmp:
                 paths = []
                 for k in (1, 2):
@@ -1169,6 +1388,8 @@ class ReportTests(unittest.TestCase):
                         lines.append('[X4LAN] NATIVE_GATE SOUND_WATCH tick=%d start=ui_modes_scan_long_on emitter=0 n=2' % (500 + 1100))
                     lines += ['[X4LAN] NATIVE_GATE UI_REPLAY_SCRIPT tick=%d op=ship_look ok=true result=ship=%d at=1/2/3' % (t, s) for t in (340, 640) for s in (1, 2)]
                     lines += ['[X4LAN] NATIVE_GATE DIGEST_PARTS tick=%d hash=%d world=aa records=bb inputs=cc rid=dd' % (t, t) for t in (1, 2, 1799, 1800)]
+                    if bar:    # the autopilot bar: installed, shown, hidden, the other player's left out
+                        lines.append('[X4LAN] NATIVE_GATE PLAYER_SOUND tick=5990 why=- installed=1 computer=1/1/4/2/0/111/0/0 bar=%d/%d/%d/%d' % bar)
                     path = Path(tmp)/('c%d.log' % k)
                     path.write_text('\n'.join(lines), encoding='utf-8')
                     paths.append(path)
@@ -1184,6 +1405,14 @@ class ReportTests(unittest.TestCase):
         self.assertIn("tint_own  ok   half B: player 2's travel drive: its own cockpit orange at tick 4440", text)
         self.assertIn("combat_travel ok   half A: player 2's travel drive at player 1's combat start (tick 550): on", text)
         self.assertIn("combat    ok   half A: player 1 in combat (ticks 550..750): player 2's activity/autopilot unchanged", text)
+        self.assertIn("bar       ok   client 2's autopilot bar: installed, shown 3, hidden 3, the other player's left out 4", text)
+        # every player's autopilot start and stop on every screen (game 8cbc0e33a79f2857): nothing left out
+        n, text = run(bar=(1, 7, 7, 0))
+        self.assertEqual(n, 2, text)
+        self.assertIn("bar       FAIL client 1's autopilot bar: installed, shown 7, hidden 7, the other player's left out 0", text)
+        n, text = run(bar=None)
+        self.assertEqual(n, 0, text)
+        self.assertIn("bar       note client 1's autopilot bar: no status row", text)
         # player 1's autopilot start took player 2's travel down (the report), during player 1's combat too
         n, text = run(cross=True)
         self.assertEqual(n, 3, text)          # its travel down at the stop and back at the next start; the combat
@@ -1208,6 +1437,206 @@ class ReportTests(unittest.TestCase):
         n, text = run(sound=True)
         self.assertEqual(n, 1, text)
         self.assertIn("lrs_sound FAIL half A: player 1's long-range scan (ticks 1570..1960): client 2 started ui_modes_scan_long_on@1600", text)
+
+    def test_the_apxtalk_plan_with_three_players_lets_players_3_and_2_act_while_the_other_two_hold(self):
+        """0.25.2 three-player game of 3 Dec: player 3's autopilot bar came and went with player 2's starts and stops."""
+        S = action_tests.ApXTalk
+        try:
+            action_tests.set_players(3)
+            a = SimpleNamespace(halves='ABCD', metres=20000, clients=3, minutes=None)
+            self.assertEqual(S.length(a), 12)
+            self.assertEqual(S.watch(a), [('ship_look', 1), ('ship_look', 2), ('ship_look', 3)])
+            chains = {k: [e for e in client if e[1] == 'chain'][0] for k, client in zip((1, 2, 3), S.plan(a))}
+            self.assertEqual({k: c[2] for k, c in chains.items()}, {1: 21440, 2: 21440, 3: 21440})
+            names = {k: [s[0] for s in c[3]] for k, c in chains.items()}
+            for k in (1, 2, 3):
+                self.assertEqual(len(names[k]), len(set(names[k])), k)
+            self.assertEqual([n for n in names[1] if n.endswith('_h_meet')], ['A_h_meet', 'B_h_meet', 'C_h_meet', 'D_h_meet'])
+            self.assertNotIn('A_ap_key2', names[1])
+            self.assertIn('A_ap_key2', names[3])
+            self.assertIn('C_warp', names[3])
+            self.assertIn('D_warp', names[2])
+            steps = {s[0]: s for s in chains[2][3]}
+            self.assertEqual(steps['B_holder_travel3'][2], '^slots=[^,]*,[^,]*,1/[^/]*/1/')
+            self.assertEqual(steps['B_holder_travel1'][2], '^slots=1/[^/]*/1/')
+            self.assertEqual(steps['D_hold_fixture3'][3:5], (3, 'HOLDD 3'))
+            action_tests.set_players(2)
+            b = SimpleNamespace(halves='ABCD', metres=20000, clients=2, minutes=None)
+            self.assertEqual(S.length(b), 10)
+            steps = {s[0]: s for s in [e for e in S.plan(b)[0] if e[1] == 'chain'][0][3]}
+            self.assertEqual(steps['A_holder_travel'][2], '^slots=[^,]*,1/[^/]*/1/')
+        finally:
+            action_tests.set_players(2)
+
+    def test_the_apsteer_plan_has_each_player_press_while_the_others_fly_by_hand_near_and_far(self):
+        """4 Dec, the three-player games reopened: another player's autopilot took the local player's flight input (its
+        mouse steering). Each round one player presses Shift+A (its own dispatch) on a plotted course, the others hold a
+        steering axis; three rounds side by side, the warp, three rounds far apart; every client reads its own steering."""
+        S = action_tests.ApSteer
+        try:
+            action_tests.set_players(3)
+            a = SimpleNamespace(rounds='S2,S3,S1,F2,F3,F1', clients=3, minutes=None)
+            self.assertEqual(S.rounds(a), [('S', 2, 300), ('S', 3, 1200), ('S', 1, 2100), ('F', 2, 3150), ('F', 3, 4050), ('F', 1, 4950)])
+            self.assertEqual(S.warp_tick(a), 3000)
+            self.assertEqual(S.length(a), 6)
+            plan = S.plan(a)
+            self.assertEqual(len(plan), 3)
+            for k, client in zip((1, 2, 3), plan):
+                self.assertEqual(client[0], (100, 'every', 5, 10640, [('steer_look',)]))
+                chains = [e for e in client if e[1] == 'chain']
+                warps = [c for c in chains if c[3][0][0] == 'warp']
+                self.assertEqual(len(warps), 0 if k == 1 else 1, k)
+                if warps:
+                    self.assertEqual((warps[0][0], warps[0][3][0][3], warps[0][3][0][10]), (3000, k, S.WARPS[k]))
+                rounds = [c for c in chains if c[3][0][0] != 'warp']
+                self.assertEqual([c[0] for c in rounds], [300, 1200, 2100, 3150, 4050, 4950])
+                for c, (phase, presser, _) in zip(rounds, S.rounds(a)):
+                    steps = {x[0]: x for x in c[3]}
+                    p = '%s%d_' % (phase, presser)
+                    self.assertEqual(steps[p + 'steer'][2:], ('steer_set', 1))
+                    if k == presser:
+                        self.assertEqual(steps[p + 'ap'][2:], ('input_local', 'action', 0xb3, 0))
+                        self.assertEqual(steps[p + 'ap_key2'][2:], ('input_local', 'action', 0xb3, 0))
+                        self.assertEqual(steps[p + 'plot'][3], S.TARGETS[k])
+                        self.assertNotIn(p + 'hand', steps)
+                    else:
+                        self.assertEqual(steps[p + 'hand'][2:], ('input', 'range', 1, S.YAW))
+                        self.assertNotIn(p + 'ap', steps)
+            b = SimpleNamespace(rounds='F3', clients=3, minutes=None)
+            self.assertEqual(S.rounds(b), [('F', 3, 450)])
+            self.assertEqual(S.warp_tick(b), 300)
+        finally:
+            action_tests.set_players(2)
+
+    def test_the_apsteer_report_fails_a_client_whose_own_mouse_steering_another_players_autopilot_took(self):
+        """The report reads each client's own steer_look rows around the presser's start and stop (the slot column)."""
+        import contextlib
+        import io
+        S = action_tests.ApSteer
+        try:
+            action_tests.set_players(3)
+            a = SimpleNamespace(rounds='S2', clients=3, minutes=None)
+            # the slot column: player 2's autopilot on at 500, off at 800 (slot k: activity/target/autopilot/...)
+            col = lambda ap2: 'none/0/0/0.0/f1.111,none/0/%s/0.0/f1.111,none/0/0/0.0/f1.111' % ap2
+            slot_rows = [(310, col(0)), (500, col(1)), (800, col(0))]
+            def looks(k, lose):
+                out = []
+                for t in range(400, 1000, 5):
+                    own_ap = k == 2 and 500 <= t < 800
+                    off = own_ap or (lose and 500 <= t < 800)
+                    out.append((t, True, 'steer=%s autopilot=%s assist=true activity=none input=1.1.0.0.0.%d.1 hold=1/2/4/0 ' % (
+                        'false' if off else 'true', 'true' if own_ap else 'false', 0 if off else 1)))
+                return out
+            def client(k, lose):
+                steps = {'S2_where': [{'tick': 300, 'ok': True, 'text': 'sector=cluster_14_sector001_macro zone=z'}]}
+                if k == 2:
+                    steps['S2_ap_on'] = [{'tick': 498, 'ok': True, 'text': 'steer=false autopilot=true '}]
+                    steps['S2_ap_off'] = [{'tick': 798, 'ok': True, 'text': 'steer=true autopilot=false '}]
+                return {'steps': steps, 'ops': {'steer_look': looks(k, lose)}, 'slot_rows': slot_rows, 'hold': (1, 2, 4, 0)}
+            for lose, fails in ((False, 0), (True, 1)):
+                clients = {k: client(k, lose and k == 3) for k in (1, 2, 3)}
+                check = action_tests.Checks()
+                with contextlib.redirect_stdout(io.StringIO()) as out:
+                    S.report(check, clients, a)
+                self.assertEqual(check.failed, fails, out.getvalue())
+                if lose:
+                    self.assertIn("own_steer FAIL round S2: client 3's own mouse steering", out.getvalue())
+                self.assertIn('own       ok   round S2: client 2 (the presser)', out.getvalue())
+        finally:
+            action_tests.set_players(2)
+
+    def test_the_aptargets_plan_has_each_player_press_shift_a_on_every_kind_of_target_far_apart(self):
+        """4 Dec, the user's hand test: Shift+A on a course to a temporary zone without a portable ID did nothing. Each
+        player plots a course to each kind of target and presses Shift+A through its own dispatch; player 1 then warps to
+        the Asteroid Belt (a temporary zone of its own, an asteroid), player 2 is in cluster_31 the whole time."""
+        S = action_tests.ApTargets
+        a = SimpleNamespace(legs='st,sh,gt,hw,ms,op,tz,as', minutes=None)
+        plans = S.plan(a)
+        self.assertEqual(len(plans), 2)
+        for k, plan in zip((1, 2), plans):
+            finds = [e for e in plan if e[1] == 'asteroid_find']
+            self.assertEqual([e[0] for e in finds], list(S.FIND))       # every client's plan, the same ticks
+            self.assertTrue(all(e[2:] == (1, 30000) for e in finds))
+            chain = [e for e in plan if e[1] == 'chain']
+            self.assertEqual(len(chain), 1)
+            self.assertEqual(chain[0][0], S.START[k])
+            steps = chain[0][3]
+            names = [x[0] for x in steps]
+            legs = [x[0][:-3] for x in steps if x[0].endswith('_ap')]
+            self.assertEqual(legs, ['st', 'sh', 'gt', 'hw', 'ms', 'op', 'tz', 'as'] if k == 1 else ['tz', 'op'])
+            for leg in legs:
+                by = {x[0]: x for x in steps}
+                self.assertEqual(by[leg + '_ap'][2:], ('input_local', 'action', 0xb3, 0))
+                self.assertEqual(by[leg + '_ap2'][2:], ('input_local', 'action', 0xb3, 0))
+                self.assertLess(names.index(leg + '_plot'), names.index(leg + '_ap'))
+            warp = steps[names.index('warp')]
+            self.assertEqual((warp[3], warp[10]), (k, S.WARPS[k]))
+            # player 1 warps after its Argon Prime legs, before the temporary zone and the asteroid; player 2 first
+            self.assertLess(names.index('warp'), names.index('tz_plot'))
+            if k == 1:
+                self.assertLess(names.index('op_rest'), names.index('warp'))
+                self.assertEqual(steps[names.index('as_plot')][2:], ('guidance_asteroid',))
+                self.assertEqual(steps[names.index('st_plot')][2:], ('guidance_set', action_tests.Trade.SELL))
+        b = SimpleNamespace(legs='tz', minutes=None)
+        self.assertEqual([x[0][:-3] for x in S.chain(1, b) if x[0].endswith('_ap')], ['tz'])
+
+    def test_the_aptargets_report_reads_each_start_the_slot_column_and_the_refusals(self):
+        import contextlib
+        import io
+        S = action_tests.ApTargets
+        a = SimpleNamespace(legs='st,tz', minutes=None)
+        def client(k, started):
+            steps = {}
+            for n, leg in enumerate(('st', 'tz') if k == 1 else ('tz',)):
+                t = 400 + 600 * n
+                cls = 'object macro=station_gen_factory_base_01_macro' if leg == 'st' else 'zone macro=tempzone'
+                steps[leg + '_plotted'] = [{'tick': t, 'ok': True, 'text': 'guidance=%d class=%s autopilot=false' % (1000 + n, cls)}]
+                on = started or leg == 'st'
+                steps[leg + '_on'] = [{'tick': t + 40, 'ok': True, 'text': 'guidance=1 autopilot=true' if on else 'gave_up'}]
+            return {'steps': steps, 'ops': {}, 'slot_rows': [(300, 'none/0/0,none/0/0'), (441, 'none/0/1,none/0/0'), (560, 'none/0/0,none/0/0'),
+                                                            (1041, 'none/0/1,none/0/0'), (1160, 'none/0/0,none/0/0')]}
+        for started, fails in ((True, 0), (False, 1)):
+            clients = {1: client(1, started), 2: client(2, True)}
+            clients[2]['steps'] = {}   # player 2's legs not run here: the slot column alone
+            check = action_tests.Checks()
+            with contextlib.redirect_stdout(io.StringIO()) as out:
+                S.report(check, clients, SimpleNamespace(legs='st,tz', minutes=None) if started else a)
+            text = out.getvalue()
+            self.assertEqual(check.failed, fails + 1, text)          # player 2's own plot is missing in this fake: one failure
+            self.assertIn("player 1 st: its autopilot on in client 2's slot column", text)
+            if not started:
+                self.assertIn('started   FAIL player 1 tz (place in its own temporary zone, guidance=1001 class=zone macro=tempzone): Shift+A started nothing', text)
+        # the refusal rows: the reason and the target after it; a temporary zone unmapped fails, a null target does not
+        with tempfile.TemporaryDirectory() as tmp:
+            logs = []
+            plot = '[X4LAN] NATIVE_GATE UI_REPLAY_SCRIPT tick=%d op=chain ok=true result=step=%s_plot n=17 at=367 ok=true via=menu sector=230972 at=%s scope=1'
+            for k, rows in ((1, ['[X4LAN] NATIVE_GATE UI_REPLAY_REFUSED_NATIVE tick=12410 12409:AutopilotStart:unmapped:no_portable/id=1a2b/'
+                                 'class=zone/macro=tempzone/sector=none,12409:RequestDockAt:unmapped:gone/id=9',
+                                 plot % (12200, 'tz', '1/2/53'),
+                                 '[X4LAN] NATIVE_GATE UI_REPLAY_STATUS tick=12480 ui_replay=1 ap_place=3/0/1 last_ap=12300:no_portable/id=1a2c/class=zone/'
+                                 'macro=tempzone/sector=729/at=1/2/3 queue=0']),
+                            (2, ['[X4LAN] NATIVE_GATE UI_REPLAY_REFUSED_NATIVE tick=500 499:AutopilotStart:unmapped:null',
+                                 '[X4LAN] UI_REPLAY_NEAR_ASTEROID slot=1 ship=ABC-123 sector=cluster_100_sector001_macro found=4',
+                                 plot % (540, 'op', '81169/30043/-55928'),
+                                 # the 17:37 run: the zone's own place missing (GetObjectPositionInSector answered 0 for it)
+                                 '[X4LAN] NATIVE_GATE UI_REPLAY_STATUS tick=600 ui_replay=1 ap_place=1/0/0 last_ap=561:no_portable/id=16323d/class=zone/'
+                                 'macro=tempzone/sector=3863c/at=-14831/-1957/8072 queue=0'])):
+                path = Path(tmp) / ('c%d.log' % k)
+                path.write_text('\n'.join(rows) + '\n', encoding='utf-8')
+                logs.append(str(path))
+            self.assertEqual(S.refusals(logs[0]), [(12409, 'AutopilotStart', 'unmapped', 'no_portable/id=1a2b/class=zone/macro=tempzone/sector=none'),
+                                                   (12409, 'RequestDockAt', 'unmapped', 'gone/id=9')])
+            check = action_tests.Checks()
+            with contextlib.redirect_stdout(io.StringIO()) as out:
+                S.logs_report(check, logs, a)
+            text = out.getvalue()
+            self.assertEqual(check.failed, 2, text)
+            self.assertIn('unmapped  FAIL client 1: 1 AutopilotStart refusal(s), 1 unmapped', text)
+            self.assertIn('client 1: ap_place (placed/rotated/unnamed) 3/0/1, last 12300:no_portable/id=1a2c', text)
+            self.assertIn('place     ok   client 1 tick 12300: tz sent as its sector and place 1/2/3, plotted 1/2/53 (50 m apart)', text)
+            self.assertIn('place     FAIL client 2 tick 561: op sent as its sector and place -14831/-1957/8072, plotted 81169/30043/-55928 '
+                          '(119733 m apart)', text)
+            self.assertIn('client 2: slot=1 ship=ABC-123 sector=cluster_100_sector001_macro found=4', text)
 
     def test_the_modes_report_reads_each_players_own_hud_and_the_others_screen(self):
         import contextlib
@@ -1425,6 +1854,139 @@ class ReportTests(unittest.TestCase):
         self.assertIn('no_reset  FAIL client 2: own-ship jump resets 560', text)
         self.assertEqual(n, 4, text)
 
+    def test_the_highway_laps_report_wants_every_exit_the_controls_a_sane_hud_the_table_and_no_stall(self):
+        """Three clients: players 2 and 3 ride, player 1 waits far away. Each rider's legs step: rides, exits, the checks
+        after them, the HUD's speed and the highway players' table at each exit, the laps; the stop rows; the relay's
+        stall rows and the clients' long steps."""
+        import contextlib
+        import io
+
+        def legs_rows(k, rides, bad=None):
+            rows, t = [(150, 'leg n=1 to=0000000000000879 dest=cluster_10_sector001_macro')], 200
+            for n in range(1, rides + 1):
+                hud = '0/0' if bad == 'hud' and n == 3 else '3900/5200'
+                hwp = '1/2/1/%d/%d' % (n, 2 * n) if bad == 'full' and n == 5 else '1/2/0/%d/%d' % (n, 2 * n)
+                rows += [(t, 'ride n=%d leg=1 highway=highway01_cluster_10_sector001_macro sector=cluster_10_sector001_macro' % n),
+                         (t + 600, 'exit n=%d leg=1 rode=600 hud=%s speed=5100 bad=0 hwp=%s' % (n, hud, hwp))]
+                if bad == 'stuck' and n == rides:
+                    rows[-1] = (t + 3700, 'legs_end ok=false legs=1/8 rides=%d exits=%d checks=%d/%d why=stuck ride=%d rode=3601 '
+                                'highway=highway01_cluster_10_sector001_macro sector=cluster_10_sector001_macro hwp=1/3/0/1/9' % (n, n - 1, n - 1, n - 1, n))
+                    return rows
+                ok = 'false' if bad == 'stand' and n == 2 else 'true'
+                rows.append((t + 1020, 'check n=%d turn=0.840 drift=0.002 speed=410/12 can_stand=1 stood=%d sat=1 ap=1 ok=%s' % (
+                    n, 0 if ok == 'false' else 1, ok)))
+                if n == rides // 2:
+                    rows.append((t + 1100, 'arrived n=1 rides=%d sector=cluster_10_sector001_macro; leg n=2 to=0000000000000733 dest=cluster_14_sector001_macro' % n))
+                t += 1200
+            rows.append((t, 'legs_end ok=true legs=2/2 rides=%d exits=%d checks=%d/%d hwp=0/3/0/9/%d' % (rides, rides, rides, rides, 2 * rides)))
+            return rows
+
+        def run(bad=None, stall=None):
+            with tempfile.TemporaryDirectory() as tmp:
+                paths = []
+                for k in (1, 2, 3):
+                    steps = ([('away', 90, 'sector=cluster_01_sector001_macro zone=z highway=nil pos=12000,2000,12000 speed=0')] if k == 1 else
+                             [('placed', 140, 'sector=cluster_14_sector001_macro zone=z highway=nil pos=0,0,0 speed=0')] +
+                             [('legs', t, text) for t, text in legs_rows(k, 10 if k == 2 else 8, bad if k == 3 else None)])
+                    lines = ['[X4LAN] NATIVE_GATE UI_REPLAY_SCRIPT tick=%d op=chain ok=true result=step=%s n=%d at=%d ok=true %s scope=1' %
+                             (t, name, n, t, text) for n, (name, t, text) in enumerate(steps, 1)]
+                    lines.append('[X4LAN] NATIVE_GATE UI_REPLAY_SCRIPT tick=20000 op=chain ok=true result=chain_end ok=true steps=5/5 scope=1')
+                    lines += ['[X4LAN] NATIVE_GATE DIGEST_PARTS tick=%d hash=%d world=aa records=bb inputs=cc rid=dd' % (t, t) for t in (1, 2, 1799, 1800)]
+                    lines.append('[X4LAN] NATIVE_GATE SAMPLE_SPIKE_ARMED ms=1000')
+                    lines.append('[X4LAN] NATIVE_GATE HIGHWAY_PLAYERS_STOP installed=1 calls=9/9/9 follow=0 players=40 ids=40 recorded=18 '
+                                 'released=0 stale=16 live=0 entries=3/16 table_full=%d no_highway=0 why=- check=ok' % (1 if bad == 'full' else 0))
+                    if stall == 'spike' and k == 2:
+                        lines.append('[X4LAN] NATIVE_GATE SAMPLE_SPIKE tick=5400 dur_us=1350000 samples=135 lost=0 marks=')
+                    path = Path(tmp)/('c%d.log' % k)
+                    path.write_text('\n'.join(lines), encoding='utf-8')
+                    paths.append(path)
+                (Path(tmp)/'relay.log').write_text('NATIVE_GATE STALL slot=2 tick=0 waited_ms=1001\n' +
+                                                   ('NATIVE_GATE STALL slot=3 tick=6120 waited_ms=1240\n' if stall == 'relay' else '') +
+                                                   'NATIVE_GATE tick=20000 failure=none done=False\n', encoding='utf-8')
+                out = io.StringIO()
+                action_tests.set_players(3)
+                try:
+                    with contextlib.redirect_stdout(out):
+                        n = action_tests.report(action_tests.HighwayLaps, paths, Path(tmp), SimpleNamespace(clients=3, laps=4))
+                finally:
+                    action_tests.set_players(2)
+                return n, out.getvalue()
+
+        n, text = run()
+        self.assertEqual(n, 0, text)
+        self.assertIn('apart     ok   player 1 away from the chain: sector=cluster_01_sector001_macro', text)
+        self.assertIn('exits     ok   player 3: 8 rides, 8 exits', text)
+        self.assertIn('laps      ok   player 2: 1 laps (2 legs)', text)
+        self.assertIn("hud       ok   player 2: the HUD's speed in every ride a number between 100 m/s and 100 km/s (highest 5200)", text)
+        self.assertIn('rides     note rides of all players: 18 (more than', text)
+        self.assertIn('no_stall  ok   no client a second behind the others and no step of a second or more after tick 60', text)
+        n, text = run(bad='stuck')          # the 3 Dec failure: a ride without an exit
+        self.assertIn('exits     FAIL player 3: 8 rides, 7 exits: stuck ride=8 rode=3601', text)
+        self.assertIn('laps      FAIL player 3: 0 laps (1 legs)', text)
+        n, text = run(bad='full')
+        self.assertIn("table     FAIL player 3: the highway players' table at every exit", text)
+        self.assertIn("table_end FAIL client 1: the highway players' stop row", text)
+        n, text = run(bad='hud')
+        self.assertIn("hud       FAIL player 3: the HUD's speed in every ride a number between 100 m/s and 100 km/s (first not: exit n=3", text)
+        n, text = run(bad='stand')
+        self.assertIn('controls  FAIL player 3: after 7 of 8 exits', text)
+        n, text = run(stall='relay')
+        self.assertIn('no_stall  FAIL 1 relay rows, 0 steps of 1 s or more; first: NATIVE_GATE STALL slot=3 tick=6120 waited_ms=1240', text)
+        n, text = run(stall='spike')
+        self.assertIn('no_stall  FAIL 0 relay rows, 1 steps of 1 s or more; first: client 2 tick 5400 1.4 s', text)
+        self.assertEqual(n, 1, text)
+
+    def test_the_highway_laps_reference_puts_x4s_own_player_on_player_2s_route(self):
+        """--p1-rides: player 1 starts at player 2's gate and rides its hops, player 2 player 3's; nobody is sent away."""
+        L = action_tests.HighwayLaps
+        a = SimpleNamespace(minutes=20, laps=1, p1_rides=True)
+        action_tests.set_players(2)
+        plans = L.plan(a)
+        self.assertFalse([e for plan in plans for e in plan if e[1] == 'sector_warp'], plans)
+        for k, route in ((1, 2), (2, 3)):
+            steps = dict((s[0], s) for s in plans[k - 1][0][3])
+            self.assertEqual(steps['to_start'][3], L.ROUTES[route][0])
+            self.assertEqual(steps['legs'][4:6], (L.ROUTES[route][2], L.ROUTES[route][3]))
+        a.p1_rides = False            # the default: player 1 away, player 2 on its own route
+        plans = L.plan(a)
+        self.assertEqual(plans[0][0][1:3], ('sector_warp', 1))
+        self.assertEqual(plans[0][1][3][0][0], 'away')
+        self.assertEqual(dict((s[0], s) for s in plans[1][1][3])['to_start'][3], L.ROUTES[2][0])
+
+    def test_the_hudboxes_report_wants_the_events_deferred_no_rescans_and_the_boxes_kept(self):
+        import contextlib
+        import io
+
+        def run(fixed):
+            with tempfile.TemporaryDirectory() as tmp:
+                paths = []
+                for k in (1, 2):
+                    lines = []
+                    for t, rescans, deferred, links in ((900, 3, 0, (100, 90, 5)), (3000, 6 if fixed else 300, 40, (160, 120, 7) if fixed else (400, 398, 200))):
+                        events = ' hud_events=1/2/%d/%d/0/%d/0' % (deferred, deferred, deferred // 40) if fixed else ''
+                        lines.append('[X4LAN] NATIVE_GATE PILOT_INPUTS tick=%d armed=1 present=presenting hud_zone=%d/%d/%d/3/0/0/0/3e71c>1c7bb%s sound=1'
+                                     % (t, 1 if k > 1 else 0, t, rescans if k > 1 else 0, events))
+                        lines.append('[X4LAN] NATIVE_GATE HUD_BOXES tick=%d armed=1 off=0 calls=9 links=%d/%d/%d' % ((t,) + links))
+                    path = Path(tmp)/('c%d.log' % k)
+                    path.write_text('\n'.join(lines), encoding='utf-8')
+                    paths.append(path)
+                check = action_tests.Checks()
+                out = io.StringIO()
+                with contextlib.redirect_stdout(out):
+                    action_tests.HudBoxes.logs_report(check, paths, SimpleNamespace())
+                return check.failed, out.getvalue()
+
+        action_tests.set_players(2)
+        failed, text = run(fixed=True)
+        self.assertEqual(failed, 0, text)
+        self.assertIn('client 2, ticks 900..3000: rescans 3, events zone 0, section 40, deferred 40, skipped 0, forced 1, rng 0, '
+                      'target elements got/lost/back 60/30/2, present at the end 40', text)
+        failed, text = run(fixed=False)            # 0.25.2: no hud_events, a rescan per section, the elements made again
+        self.assertIn('events_deferred FAIL client 2', text)
+        self.assertIn('no_churn  FAIL client 2: the zone scanners rescanned 297 times', text)
+        self.assertIn('boxes_kept FAIL client 2: target elements lost and back within 60 calls 195', text)
+        self.assertEqual(failed, 3, text)
+
     def test_the_map_travel_report_wants_travel_and_speed_kept_through_the_map(self):
         import contextlib
         import io
@@ -1596,6 +2158,35 @@ class MapDragTests(unittest.TestCase):
             action_tests.MapDrag.logs_report(check, logs, self.args(who=1))
             self.assertIn('no UI_FRAMES row', out[0][1])
 
+    def test_the_leave_report_reads_the_state_end_and_the_teardown_give(self):
+        rows = ['[Init   ] 0.00 Entering startmenu in 9.00 (611726)',
+                '[=ERROR=] 9.0 [X4LAN] NATIVE_GATE HUD_BOXES tick=1500 armed=1 injected=1 calls=900 closed=0 gone=0',
+                '[Init   ] 0.00 Entering startmenu in 9.00 (611726)',
+                '[=ERROR=] 0.1 [X4LAN] NATIVE_GATE HUD_BOXES_EARLIER armed=1 injected=1 calls=901 closed=1 gone=0 notes=0',
+                '[=ERROR=] 0.1 [X4LAN] NATIVE_GATE MASS_TRAFFIC_EARLIER mode=sync armed=0 failures=0 stride=2 stride_skips=776 teardown_gives=1']
+        with tempfile.TemporaryDirectory() as tmp:
+            logs = [Path(tmp) / 'c1' / 'x4.log', Path(tmp) / 'c2' / 'x4.log']
+            for log in logs:
+                log.parent.mkdir()
+            logs[0].write_text('', encoding='utf-8')
+            logs[1].write_text('\n'.join(rows) + '\n', encoding='utf-8')
+            results, notes = {}, {}
+
+            class Record(action_tests.Checks):
+                def __call__(self, name, ok, detail):
+                    results[name] = (ok, detail)
+                def note(self, name, detail):
+                    notes[name] = detail
+            action_tests.Leave.run_report(Record(), logs, None, self.args())
+            self.assertTrue(results['boxes_2'][0] and results['no_crash_2'][0] and results['menu_up_2'][0] and results['state_end_2'][0])
+            self.assertEqual(notes['teardown_2'], "player 2's exit met a held pass: stride=2 stride_skips=776 teardown_gives=1")
+            # a teardown on a frame without a held pass: no row, no note
+            logs[1].write_text('\n'.join(rows[:-1]) + '\n', encoding='utf-8')
+            results.clear();notes.clear()
+            action_tests.Leave.run_report(Record(), logs, None, self.args())
+            self.assertTrue(results['state_end_2'][0])
+            self.assertNotIn('teardown_2', notes)
+
 if __name__ == '__main__':
     unittest.main()
 
@@ -1627,3 +2218,73 @@ class OtherShipMenusReportTests(unittest.TestCase):
                   own_rows='rows=2 greyed=1 main/info:grey')}) if not ok]
         self.assertEqual(failed, ['unchanged', 'own'])
         self.assertIn(action_tests.OtherShipMenus, action_tests.SCENARIOS.values())
+
+
+class CloseTests(unittest.TestCase):
+    """action_tests.py close: the plan, and the verdict on a synthetic close.json and crash notes (no X4; the live run is
+    the proof)."""
+
+    @staticmethod
+    def args(**more):
+        values = dict(how='syscommand', after=6.0, first=2, station='00000000000434b1', minutes=None)
+        values.update(more)
+        return SimpleNamespace(**values)
+
+    def test_the_plan_puts_player_1_away_and_player_2_on_foot_with_its_views(self):
+        plan = action_tests.Close.plan(self.args())
+        self.assertEqual(len(plan), 2)
+        self.assertEqual(plan[0][:3], plan[1][:3])      # fixtures and the warp: canonical, in every plan
+        warp = [e for e in plan[0] if e[1] == 'sector_warp']
+        self.assertEqual([(e[0], e[2], e[3]) for e in warp], [(300, 1, 'cluster_15_sector001_macro')])
+        chain = plan[1][-1][3]
+        names = [s[0] for s in chain]
+        self.assertEqual(names[:8], ['dock', 'settle', 'up', 'up_wait', 'back_on', 'back', 'back_off', 'out'])
+        self.assertEqual(names.count('info_up_1') + names.count('trade_up_3'), 2)
+        self.assertNotIn('trade_close_3', names)        # the last trade view stays open at the close
+        self.assertEqual(names[-1], 'end_look')
+
+    def test_the_report_wants_both_x4_gone_in_time_and_no_crash_line(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            run = Path(tmp)
+            logs = [run / 'c1' / 'x4.log', run / 'c2' / 'x4.log']
+            for log in logs:
+                log.parent.mkdir()
+                log.write_text('[=ERROR=] 9.0 [X4LAN] NATIVE_GATE STOP slot=1 completed=7000 reason=6 x\n', encoding='utf-8')
+            (logs[1].parent / 'x4lan-crash.txt').write_text(
+                '[X4LAN] NATIVE_GATE EXIT_NOTE what=player_gone tick=7002 site=727533 objects=3 skipped=1 thread=42\r\n', encoding='utf-8')
+            close = {'how': 'syscommand', 'after': 6.0, 'order': [2, 1],
+                     'clients': {'2': {'pid': 1, 'posted': 1.0, 'relay_tick': 7000, 'ended': 3.5, 'code': 0, 'seconds': 2.5},
+                                 '1': {'pid': 2, 'posted': 7.0, 'relay_tick': 7004, 'ended': 9.0, 'code': 0, 'seconds': 2.0}}}
+            (run / 'close.json').write_text(json.dumps(close), encoding='utf-8')
+            results, notes = {}, {}
+
+            class Record(action_tests.Checks):
+                def __call__(self, name, ok, detail):
+                    results[name] = (ok, detail)
+
+                def note(self, name, detail):
+                    notes[name] = detail
+            action_tests.Close.run_report(Record(), logs, run, self.args())
+            self.assertTrue(all(results[k][0] for k in ('exit_1', 'exit_2', 'no_crash_1', 'no_crash_2')), results)
+            self.assertIn('what=player_gone', notes['exit_notes_2'])
+            self.assertIn('reason=6', notes['stop_1'])
+            # an X4 still alive (its minidump), one that ended with an access violation, and a crash line
+            close['clients']['1'] = {'pid': 2, 'posted': 7.0, 'relay_tick': 7004, 'dump': 'written', 'ended': None}
+            close['clients']['2'].update(code=0xC0000005)
+            (run / 'close.json').write_text(json.dumps(close), encoding='utf-8')
+            (logs[0].parent / 'x4lan-crash.txt').write_text('[X4LAN] NATIVE_GATE CRASH tick=7004 code=c0000005 at=X4.exe+719f77\r\n',
+                                                          encoding='utf-8')
+            results.clear()
+            action_tests.Close.run_report(Record(), logs, run, self.args())
+            self.assertFalse(results['exit_1'][0] or results['exit_2'][0] or results['no_crash_1'][0])
+            self.assertIn('minidump written', results['exit_1'][1])
+            self.assertIn('0xc0000005', results['exit_2'][1])
+            (run / 'close.json').unlink()
+            results.clear()
+            action_tests.Close.run_report(Record(), logs, run, self.args())
+            self.assertFalse(results['closed'][0])
+
+    def test_stops_the_closes_make_are_expected_and_others_are_not(self):
+        stops = ['NATIVE_GATE STOP slot=1 completed=7000 reason=6 x', 'NATIVE_GATE STOP slot=1 completed=500 reason=3 x']
+        kept = [x for x in stops if not any(re.search(p, x) for p in action_tests.Close.EXPECTED_STOPS)]
+        self.assertEqual(kept, stops[1:])

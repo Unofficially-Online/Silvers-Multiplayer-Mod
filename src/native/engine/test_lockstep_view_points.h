@@ -27,6 +27,9 @@ static int test_vp_is_a(void *object,int cls) {
 /* The scenes' function as the latch calls it: when, and how many refreshes had run by then. */
 static unsigned test_vp_before_calls,test_vp_before_refreshed;static uint64_t test_vp_before_tick;
 static void test_vp_before(uint64_t tick) {++test_vp_before_calls;test_vp_before_tick=tick;test_vp_before_refreshed=test_vp_refreshed;}
+/* The refresh hold as the scenes' group answers it (1: its zone slot not ours yet). */
+static int test_vp_hold_on;
+static int test_vp_hold(void) {return test_vp_hold_on;}
 static void test_vp_set_attention(void *object,int level) {assert(level==1);if(test_vp_refreshed<16) test_vp_refresh_log[test_vp_refreshed]=object;++test_vp_refreshed;}
 static DWORD WINAPI test_vp_foreign(LPVOID object) {return (DWORD)view_attention(object);}
 static void test_vp_objects(void) {
@@ -629,6 +632,21 @@ static void test_view_mask(void) {
     view_latched=0;view_count=0;test_vp_refreshed=0;view_slot_mask=0;
     stats.issued=7;assert(view_frame(7) && view_count==0 && view_masked==4 && test_vp_refreshed==1 && test_vp_refresh_log[0]==&test_vp_zone2);
     assert(view_attention(&test_vp_zone)==2);
+    /* The refresh held (4 Dec: the scenes' zone slot not ours yet at the first admitted frame's latch): the first latch
+     * refreshes nothing and owes it with its own part (mask 0: the player object's chain); the first latch the hold lets
+     * through pays it, the scenes' function first, though nothing changed, and only once. */
+    {
+        const unsigned long long masked=view_masked;
+        view_latched=0;view_count=0;test_vp_refreshed=0;view_refresh_owed=0;view_refresh_holds=0;test_vp_before_calls=0;
+        view_before_refresh=test_vp_before;view_refresh_hold=test_vp_hold;test_vp_hold_on=1;
+        assert(view_frame(7) && view_latched && !test_vp_refreshed && !test_vp_before_calls && view_refresh_owed==3u && view_refresh_holds==1);
+        assert(view_frame(7) && !test_vp_refreshed && view_refresh_owed==3u && view_refresh_holds==2);    /* still held */
+        test_vp_hold_on=0;
+        assert(view_frame(7) && test_vp_before_calls==1 && !test_vp_before_refreshed && test_vp_refreshed==1);
+        assert(test_vp_refresh_log[0]==&test_vp_zone2 && !view_refresh_owed && view_refresh_holds==2);
+        assert(view_frame(7) && test_vp_refreshed==1 && test_vp_before_calls==1);                       /* paid */
+        view_before_refresh=NULL;view_refresh_hold=NULL;view_masked=masked;
+    }
     /* All slots (the default): both, and no extra refresh of the player object at the first latch. */
     view_latched=0;view_count=0;test_vp_refreshed=0;view_slot_mask=VIEW_MASK_ALL;
     stats.issued=8;assert(view_frame(8) && view_count==2 && view_masked==4 && test_vp_refreshed==2+1);
@@ -651,6 +669,92 @@ static void *test_vv_lookup(uint64_t saved,uint64_t *runtime) {
     test_vp_object *o=saved==0xa1?&test_vp_a:saved==0xb1?&test_vp_b:saved==0xc1?&test_vp_inner:NULL;
     if(!o || saved==test_vv_gone[0] || saved==test_vv_gone[1]) return NULL;
     *runtime=o->id;return o;
+}
+/* native_gate_view_present (synthetic): the rule by slot state (pilot_slot_someone), the latch that leaves a slot nobody
+ * is at out and takes it in again, the refreshes that brings, the slot of each index, the status. */
+static void test_view_present(void) {
+    uint64_t saved_issued=stats.issued;DWORD saved_ui=ui_thread;uint32_t saved_active=stats.active;
+    unsigned saved_pilots=pilot_slot_count,saved_delay=pilot_delay,saved_absent=pilot_absent,saved_rejoin=pilot_rejoin,saved_dropped=pilot_dropped;
+    uint64_t saved_from[PILOT_SLOTS],saved_until[PILOT_SLOTS],saved_enroll[PILOT_SLOTS],saved_drop[PILOT_SLOTS];
+    memcpy(saved_from,pilot_from,sizeof(saved_from));memcpy(saved_until,pilot_until,sizeof(saved_until));
+    memcpy(saved_enroll,pilot_enroll,sizeof(saved_enroll));memcpy(saved_drop,pilot_drop_from,sizeof(saved_drop));
+    int saved_trigger=view_trigger_mode,saved_ui_mode=view_ui_mode,saved_rows=view_rows_armed;
+    view_trigger_mode=VIEW_TRIGGER_OFF;view_ui_mode=VIEW_UI_OFF;view_rows_armed=0;
+    if(!view_page) view_page=view_page_near();assert(view_page);
+    if(!view_lock_ready) {InitializeCriticalSection(&view_lock);view_lock_ready=1;}
+    test_vp_objects();test_vp_reset();ui_thread=GetCurrentThreadId();stats.active=1;stats.issued=0;
+    /* Arming: installed, players mode, before the first admitted frame, on the MoveWorker, 0 or 1. */
+    assert(!pilot_view_present);
+    view_mode=VIEW_PLAYERS;view_installed=0;assert(!view_present_arm(1));view_installed=1;
+    view_mode=VIEW_OBSERVE;assert(!view_present_arm(1));view_mode=VIEW_PLAYERS;
+    stats.issued=3;assert(!view_present_arm(1));stats.issued=0;
+    ui_thread=GetCurrentThreadId()+1;assert(!view_present_arm(1));ui_thread=GetCurrentThreadId();
+    assert(!view_present_arm(3) && !view_present_arm(-1) && !view_present_arm(0.5) && !view_present_arm(NAN) && !pilot_view_present);
+    /* The rule. Off: every slot. */
+    pilot_delay=4;pilot_absent=0;pilot_rejoin=0;pilot_dropped=0;memset(pilot_drop_from,0,sizeof(pilot_drop_from));
+    for(unsigned i=0;i<PILOT_SLOTS;i++) {pilot_from[i]=pilot_enroll[i]=UINT64_MAX;pilot_until[i]=UINT64_MAX;}
+    pilot_absent=4;                                             /* slot 3 is an open slot */
+    assert(pilot_slot_someone(3,100) && pilot_slot_someone(2,100) && pilot_slot_someone(1,100));
+    /* 'left' (1): an open slot stays as before, a dropped slot is nobody's from c+delay. */
+    assert(view_present_arm(1) && pilot_view_present==1 && pilot_slot_someone(3,100));
+    pilot_drop_note(2u,40);assert(pilot_slot_someone(2,43) && !pilot_slot_someone(2,44));
+    pilot_dropped=0;memset(pilot_drop_from,0,sizeof(pilot_drop_from));
+    assert(view_present_arm(0) && !pilot_view_present && view_present_arm(2) && pilot_view_present==2);
+    /* 'all' (2): slot 1 always; a present slot; an open slot not before its handover's lead; nobody after its ABORT; again
+     * with the next handover. */
+    assert(pilot_slot_someone(1,100) && pilot_slot_someone(2,100) && !pilot_slot_someone(3,100) && pilot_slot_someone(0,100) && pilot_slot_someone(PILOT_SLOTS+1,100));
+    assert(pilot_handover_apply(3,200,150) && pilot_from[2]==200);
+    assert(!pilot_slot_someone(3,150) && !pilot_slot_someone(3,200-PILOT_HANDOVER_LEAD-1) && pilot_slot_someone(3,200-PILOT_HANDOVER_LEAD) &&
+           pilot_slot_someone(3,200) && pilot_slot_someone(3,5000));
+    assert(pilot_abort_apply(3,300,2) && pilot_until[2]==297 && !pilot_slot_someone(3,300) && !pilot_slot_someone(3,250));
+    assert(pilot_handover_apply(3,400,320) && !pilot_slot_someone(3,396) && pilot_slot_someone(3,397));
+    /* A dropped slot (the permit's mask with proposal tick c): nobody's from c+delay, slot 1 stays. */
+    pilot_drop_note(2u|1u,500);
+    assert(pilot_slot_someone(2,503) && !pilot_slot_someone(2,504) && !pilot_slot_someone(2,9000) && pilot_slot_someone(1,9000));
+    pilot_dropped=0;memset(pilot_drop_from,0,sizeof(pilot_drop_from));
+    /* The latch. The fixture's levels go by the view point (a: 9, b: 7, another: 4, none: 2). Slots 1 (b), 2 (a) and
+     * 3 (the player object as a third ship, in zone2) resolved; slot 3 open and not handed over. */
+    pilot_from[2]=pilot_enroll[2]=UINT64_MAX;pilot_until[2]=UINT64_MAX;
+    view_active=1;view_set_attention_override=test_vp_set_attention;test_vp_refreshed=0;view_latched=0;view_count=0;
+    pilot_slot_count=3;memset(pilot_slots,0,sizeof(pilot_slots));
+    pilot_slots[0].resolved=1;pilot_slots[0].object=(unsigned char*)&test_vp_b;pilot_slots[0].runtime=test_vp_b.id;
+    pilot_slots[1].resolved=1;pilot_slots[1].object=(unsigned char*)&test_vp_a;pilot_slots[1].runtime=test_vp_a.id;
+    pilot_slots[2].resolved=1;pilot_slots[2].object=(unsigned char*)&test_vp_player;pilot_slots[2].runtime=test_vp_player.id;
+    test_vp_player.parent=&test_vp_zone2;
+    stats.issued=10;assert(view_frame(10) && view_count==2 && view_points[0]==&test_vp_b && view_points[1]==&test_vp_a);
+    assert(view_slots[0]==1 && view_slots[1]==2 && view_index_of_slot(1)==0 && view_index_of_slot(2)==1 && view_index_of_slot(3)<0 && view_index_of_slot(0)<0);
+    assert(view_nobody==1 && view_nobody_mask==4 && view_attention(&test_vp_zone2)==9);
+    char status[2048];assert(view_status(status,sizeof(status))>0 && strstr(status," present=2 nobody=4/1"));
+    /* Its handover H=20: in the list from H-lead, with the refresh a changed list brings (its zone's chain among it). */
+    assert(pilot_handover_apply(3,20,12));
+    unsigned before=test_vp_refreshed;
+    stats.issued=16;assert(view_frame(16) && view_count==2 && test_vp_refreshed==before && view_nobody==2);
+    stats.issued=17;assert(view_frame(17) && view_count==3 && view_points[2]==&test_vp_player && view_slots[2]==3 && view_index_of_slot(3)==2);
+    assert(view_nobody==2 && !view_nobody_mask);
+    {   int saw=0;for(unsigned i=before;i<test_vp_refreshed && i<16;i++) saw|=test_vp_refresh_log[i]==&test_vp_zone2;
+        assert(test_vp_refreshed>before && saw); }
+    /* Slot 2 (a) dropped at c=30 (delay 4): out of the list at 34, slot 3 moves up; a's chain is recomputed as a former
+     * view point's, and nothing takes a's level any more (b's 7, never a's 9). */
+    pilot_drop_note(2u,30);
+    test_vp_refreshed=0;
+    stats.issued=33;assert(view_frame(33) && view_count==3 && !test_vp_refreshed && view_attention(&test_vp_zone)==9);
+    stats.issued=34;assert(view_frame(34) && view_count==2 && view_points[0]==&test_vp_b && view_points[1]==&test_vp_player);
+    assert(view_slots[0]==1 && view_slots[1]==3 && view_index_of_slot(2)<0 && view_index_of_slot(3)==1 && view_nobody_mask==2);
+    {   int saw=0;for(unsigned i=0;i<test_vp_refreshed && i<16;i++) saw|=test_vp_refresh_log[i]==&test_vp_a;
+        assert(test_vp_refreshed && saw); }
+    assert(view_attention(&test_vp_zone)==7);
+    stats.issued=35;before=test_vp_refreshed;assert(view_frame(35) && view_count==2 && test_vp_refreshed==before);   /* unchanged: no refresh */
+    /* Off again (a session without the option): every resolved slot, as before. */
+    pilot_view_present=0;stats.issued=36;assert(view_frame(36) && view_count==3 && !view_nobody_mask);
+    view_set_attention_override=NULL;view_active=0;view_latched=0;view_count=0;view_nobody=0;view_nobody_mask=0;memset(view_slots,0,sizeof(view_slots));
+    pilot_slot_count=saved_pilots;memset(pilot_slots,0,sizeof(pilot_slots));test_vp_objects();test_vp_reset();
+    pilot_delay=saved_delay;pilot_absent=saved_absent;pilot_rejoin=saved_rejoin;pilot_dropped=saved_dropped;
+    memcpy(pilot_from,saved_from,sizeof(saved_from));memcpy(pilot_until,saved_until,sizeof(saved_until));
+    memcpy(pilot_enroll,saved_enroll,sizeof(saved_enroll));memcpy(pilot_drop_from,saved_drop,sizeof(saved_drop));
+    view_trigger_mode=saved_trigger;view_ui_mode=saved_ui_mode;view_rows_armed=saved_rows;
+    stats.issued=saved_issued;ui_thread=saved_ui;stats.active=saved_active;*(void**)(X4P(VIEW_UNIVERSE))=NULL;
+    VirtualFree(view_page,0,MEM_RELEASE);view_page=NULL;
+    printf("view present tests PASS\n");
 }
 static void test_view_phantoms(void) {
     uint64_t saved_issued=stats.issued;DWORD saved_ui=ui_thread;uint32_t saved_active=stats.active;

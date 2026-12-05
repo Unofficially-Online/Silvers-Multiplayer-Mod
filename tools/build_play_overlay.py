@@ -139,13 +139,18 @@ MIXED_PLATFORM_WINDOWS_SETS = ('native_gate_actor_rng_ml=false',  # the Linux al
                                'native_gate_hazard_check=false',  # no Linux twin of lockstep_hazard_check.h
                                'native_gate_seta=false',          # no Linux twin of lockstep_seta.h: the Linux gate keeps speed 1
                                'native_gate_mission_waypoint=false',  # no Linux twin of lockstep_mission_waypoint.h
+                               'native_gate_offer_discovery=false',  # no Linux twin of lockstep_offer_discovery.h
+                               'native_gate_shared_chains=false',  # no Linux twin (lockstep_pilot_death.h chains)
                                'native_gate_ship_bodies=false',   # no Linux twin of lockstep_ship_bodies.h
                                'native_gate_gate_sweep=false',    # no Linux twin of lockstep_gate_sweep.h
                                'native_gate_faction_discover=false',  # no Linux twin (lockstep_faction_present.h fpres_discover)
                                # No Linux twin either; it only chooses the threads (the simulation of the inline mode
                                # exactly), so it is off here because the Linux gate cannot arm it, not to keep the two sides
                                # equal. A mixed run with it on the Windows side only: native_gate_path_parallel_test = {slot, ...}.
-                               'native_gate_path_parallel=false')
+                               'native_gate_path_parallel=false',
+                               # The Gravidar pass beside the pathing pass ('shadow') moves where its events reach the queue: the
+                               # Linux gate (no twin) runs it where the serial pass does, so the Windows side must too.
+                               'native_gate_gravidar_overlap=false')
 NL = chr(10)
 
 

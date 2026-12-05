@@ -30,6 +30,9 @@
       ran, with census records before the split. X4LS_NET_DELAY_MS=150 gives the host's relay (and the master's) the
       round trip of the PC rule.
 
+      --show: every lane's lobby also gets --show, as the Steam helper starts it (the page opens by itself: in a joiner
+      of a story session after its X4 restarted for the session's files, the lobby X4's log has LOBBY SHOW true).
+
   python tools/dev/netplay_live_check.py first-host --kit KIT --lanes DIR [--display 3] [--ticks 3000] [--seconds 900]
       A fresh release kit's first game (0.24: no session shipped): the first game prepared in the background
       (netprep.Preparer, run by the kit's own code: this tool's copy in KIT/repo, mode prepare), a public 2-player game
@@ -226,7 +229,7 @@ def game(args):
             common += ['--game', str(args.game)]
         # the request, or with 'page' the host's own page chooses (opened by itself); either way the full game starts
         # without the host's Start (--auto-start: without it a --request lobby waits for a Start on the page)
-        chosen = ['--show'] if args.request.strip().lower() == 'page' else ['--request', args.request]
+        chosen = ['--show'] if args.request.strip().lower() == 'page' else ['--request', args.request] + (['--show'] if args.show else [])
         procs.append(start([*command, 'lobby', '--kit', str(host_kit), '--lane', '1', *chosen, '--auto-start',
                             '--chat-name', names[0], '--port', str(args.port), '--state-mirror', str(mirror),
                             '--display', str(args.display), *common], work / 'host.log', env))
@@ -249,6 +252,7 @@ def game(args):
                 return 1
             before = len(JOINED.findall((work / 'master.log').read_text(encoding='utf-8', errors='replace')))
             procs.append(start([*command, 'lobby', '--kit', str(kit), '--lane', str(lane), '--request', f'JOINCODE|{code}',
+                                *(['--show'] if args.show else []),
                                 '--chat-name', names[lane - 1], '--display', str(args.display), *common],
                                work / f'join{lane}.log', env))
             deadline = time.time() + args.join_wait
@@ -522,6 +526,9 @@ def main(argv=None):
                    help='seconds the game goes on after the first mismatch, then the desync reports are checked')
     g.add_argument('--end-wait', type=int, default=240, help='seconds for the lobbies to end the game after X4 closed')
     g.add_argument('--master-relay-ports', default='47294-47297', help="the local master's relay ports (relay mode)")
+    g.add_argument('--show', action='store_true',
+                   help="every lane's lobby with --show besides its request, as the Steam helper starts it: the page opens "
+                        "by itself, also in an X4 restarted for a story session's files (the lobby X4 logs SHOW)")
     for name in ('first-host', 'prepare'):
         f = sub.add_parser(name)
         f.add_argument('--kit', type=Path, required=True)

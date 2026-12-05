@@ -165,6 +165,19 @@ class FetchReports(unittest.TestCase):
         fetch.main(['machine', str(Path(self.tmp.name))], out=self.out.append)
         self.assertIn('no machine.json', self.out[0])
 
+    def test_the_gpu_is_the_displays(self):
+        """A PC whose first display adapter is the CPU's integrated one shows the card that drives its display."""
+        data = {'hardware': {'gpus': [{'name': 'iGPU', 'driver': '1', 'vram_mb': 512},
+                                      {'name': 'Card A', 'driver': '2', 'vram_mb': 32768},
+                                      {'name': 'Card B', 'driver': '3', 'vram_mb': 16384}],
+                             'displays': [{'primary': False, 'adapter': 'Card A'}, {'primary': True, 'adapter': 'Card B'}]}}
+        rows = dict(fetch.MACHINE_ROWS)
+        self.assertEqual(rows['GPU'](data), 'Card B')
+        self.assertEqual(rows['GPU driver (VRAM MB)'](data), '3 16384')
+        del data['hardware']['displays']                    # no display named: the one with the most memory
+        self.assertEqual(rows['GPU'](data), 'Card A')
+        self.assertIsNone(rows['GPU']({'hardware': {}}))
+
     def test_ssh_is_needed(self):
         with self.assertRaises(SystemExit):
             fetch.main(['--ssh', '', 'list'], run=self.ssh, out=self.out.append)

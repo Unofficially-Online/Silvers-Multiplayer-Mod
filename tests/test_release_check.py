@@ -1217,6 +1217,39 @@ class ScriptOps(unittest.TestCase):
         self.assertEqual(look['own'], ['Terran_Cadet'])
         self.assertEqual(look['distance'], 4000)
 
+    def test_missions_name_every_mission_with_its_owner_step_and_objective(self):
+        # all players' missions (the stock list), three at a time from the one asked: a continued game's against its save
+        self.assertEqual(self.L.eval("RC.missions(tools,1)"),
+                         'n=3 from=1 [1:11/2:plot:2/2:Terran_Cadet:Fly_to_the_satellite,2:7/1:plot:2/2:Old_Job:other,3:12/0:plot:2/2:Patrol:other]')
+        self.assertEqual(self.L.eval("RC.missions(tools,3)"), 'n=3 from=3 [3:12/0:plot:2/2:Patrol:other]')
+        self.assertEqual(self.L.eval("RC.missions(tools,9)"), 'n=3 from=9 []')
+        self.L.execute("missions[2].name='A: very long name of a mission'")
+        self.assertIn(',2:7/1:plot:2/2:A__very_long_name_of:', self.L.eval("RC.missions(tools,1)"))
+        self.L.execute("for i=1,30 do missions[#missions+1]={id='ID: '..(100+i),name=string.rep('Job ',9),owner=0} end;"
+                       "state.objective=string.rep('Fly to the satellite ',9)")
+        self.assertLess(len(self.L.eval("RC.missions(tools,1)")), 420)   # one X4 log line
+
+    def test_state_reads_the_targets_hull(self):
+        # a repair objective's progress: the hull of the active mission's target (a suit that fires and repairs nothing)
+        self.L.execute("env.GetComponentData=function(id,key) if key=='hullpercent' and id=='L55' then return 20 end return nil end")
+        text = self.L.eval('RC.state(tools)')
+        self.assertIn('active=11 target=55 ', text)
+        self.assertTrue(text.endswith(' th=20'), text)
+        self.L.execute("state.target='0'")
+        self.assertTrue(self.L.eval('RC.state(tools)').endswith(' th=-'))
+
+    def test_body_reads_the_physics_bodies_of_the_target_and_the_own_ship(self):
+        # 4 Dec: a repair laser that fires at a satellite without a body repairs nothing; gate.body_look's text, as is
+        self.L.execute("tools.gate.body_look=function(id) return 'body:'..tostring(id) end")
+        self.assertRegex(self.L.eval('RC.body(tools)'), r'^target=55 t\[body:55\] ship\[body:\d+\]$')
+        self.L.execute("state.target='0'")
+        self.assertRegex(self.L.eval('RC.body(tools)'), r'^target=0 t\[-\] ship\[')
+        self.L.execute("tools.gate.body_look=nil")
+        self.assertEqual(self.L.eval('RC.body(tools)'), 'body_look=none')
+        # a script op of this player's client (live s3 stopped at 'unknown ui replay script op rc_body': the table missed it)
+        self.assertTrue(self.L.eval('RC.SCRIPT_OPS.rc_body and RC.SCOPED.rc_body and true or false'))
+        self.assertEqual(self.L.eval("type(RC.script_call({1,'rc_body'},tools))"), 'function')
+
     def test_lua_ids_and_long_lists(self):
         self.L.execute("for i=1,30 do missions[#missions+1]={id='ID: '..(100+i),name='Job '..i,owner=0} end")
         text = self.L.eval('RC.look(tools)')
@@ -1391,6 +1424,16 @@ class ScriptOps(unittest.TestCase):
         self.assertEqual(self.L.eval("RC.mm(tools,'open')"), 'opened')
         self.assertEqual(self.L.eval('calls[1]'), 'open:MapMenu:mission')
 
+
+
+class GameFolder(unittest.TestCase):
+    """x4ls play's --game from X4LS_PLAY_GAME (2 Dec: the pinned 9.00 install after Steam's update)."""
+    def test_from_the_environment(self):
+        self.assertEqual(rc.game_args({'X4LS_PLAY_GAME': 'C:/x4-900-pinned'}), ['--game', 'C:/x4-900-pinned'])
+        self.assertEqual(rc.game_args({'X4LS_PLAY_GAME': ''}), [])
+        self.assertEqual(rc.game_args({}), [])
+        with mock.patch.dict(os.environ, {'X4LS_PLAY_GAME': 'D:/x4'}):
+            self.assertEqual(rc.game_args(), ['--game', 'D:/x4'])
 
 if __name__ == '__main__':
     unittest.main()

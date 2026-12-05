@@ -16,6 +16,7 @@ static unsigned tpp_calls,tpp_call_scope[8],tpp_call_place[8],tpp_call_shown[8];
 static unsigned tpp_seq,tpp_call_seq[8],tpp_post_seq,tpp_tell_seq;static void *tpp_call_event[8];static unsigned char tpp_call_bytes[8][0x28];
 static unsigned char *tpp_fire;          /* the cue the listener makes fire (state 1 -> 3) */
 static unsigned char *tpp_instance;      /* ...or a root instance it makes */
+static unsigned char *tpp_instance_cue;  /* ...only in this cue's frame (NULL: in every one) */
 static unsigned char *tpp_nested;        /* ...and a static cue the firing one signals instantly (a frame inside its frame), which fires too */
 static unsigned tpp_nested_shown,tpp_nested_scope;
 static unsigned char *tpp_lookup(void *source,unsigned type) {(void)source;(void)type;return tpp_entry;}
@@ -38,7 +39,7 @@ static void tpp_listener(void *cue,void *source,double now,unsigned type,void *e
             mpp_frame_leave(inner);
         }
     }
-    if(tpp_instance) mpp_created_root(tpp_instance);
+    if(tpp_instance && (!tpp_instance_cue || cue==tpp_instance_cue)) mpp_created_root(tpp_instance);
     mpp_frame_leave(code);
 }
 /* X4's own post on player 1's object: its delivery to every listener of player 1's object, owned or not (here the four). */
@@ -223,6 +224,82 @@ static void test_pilot_place(void) {
     pvehk_place_seen=pvehk_place_own=pvehk_place_body=pvehk_place_forwarded=pvehk_place_unscoped=pvehk_place_denied=0;
     mpp_place_frames=mpp_place_claims=mpp_place_released=mpp_place_denials=0;
     printf("pilot place events: slots 2, 3 and 8 heard by the scripts nobody owns in their scopes, the first player's claims, the body post, the join line; tests PASS\n");
+}
+/* Chains (lockstep_pilot_death.h pvehk_forward_from, native_gate_shared_chains), slots 3 and 8, planted cues: an event of
+ * slot k's player that is not a place event, handed to the cues of player 1's object nobody owns inside slot k's scope.
+ * Without chains (as before): the frame is in slot k's scope and nothing it starts is anybody's, so a step it starts
+ * later binds player 1 (the trigger audit of 4 Dec, gap B). With chains: the call's frame is slot k's (shown on client
+ * k), a static cue it makes fire is slot k's until it waits again, a static cue that frame signals instantly and that
+ * fires too, and a root instance it makes is slot k's; a denied script's cue (one player space, a client's guidance)
+ * still hears the event but what it starts stays nobody's; an owned cue (slot 4's mission, a cue slot 3's chain took)
+ * is not handed the event. */
+static void test_shared_chains(void) {
+    _Alignas(16) static unsigned char cues[5][0x200],scripts[2][0x80],players[PILOT_SLOTS+1][0x100],made[2][0x200],event[0x28];
+    pslot_slot kept[PILOT_SLOTS+1];memcpy(kept,pslots,sizeof(kept));
+    unsigned char *const base=pnat_base,*const first=pslot_p1;const unsigned scope_was=pstk_scope_slot;const DWORD ui_was=ui_thread;
+    const int on_was=pvehk_forward_on,more_was=pvehk_events_more,armed_was=mpp_armed,chains_was=pvehk_chains_on;void *slot_was=NULL,*type_was=NULL;
+    memcpy(&slot_was,X4P(SCRIPT_RNG_CUE_VT)+0x20,8);memcpy(&type_was,X4P(PVEHK_EVENT_SECTOR)+8,8);
+    pnat_base=image;ui_thread=GetCurrentThreadId();pvehk_forward_on=1;pvehk_events_more=0;pvehk_place_mode=0;pvehk_chains_on=0;
+    mpp_armed=1;mpp_count=0;mpp_once_count=0;mpp_depth=0;mpp_depth1=0;mpp_first_count=0;mpp_notices_on=0;mpp_generating=0;
+    memset(mpp_active,0,sizeof(mpp_active));mpp_active_open=0;mpp_story_slot=0;
+    memset(mpp_place_scripts_denied,0,sizeof(mpp_place_scripts_denied));memset(mpp_place_scripts_allowed,0,sizeof(mpp_place_scripts_allowed));
+    for(unsigned k=0;k<=PILOT_SLOTS;k++) memset(&pslots[k],0,sizeof(pslots[k]));
+    pslot_p1=players[TPP_P1];pslots[3].player=players[3];pslots[8].player=players[8];
+    tpp_script(scripts[0],"Story_Plot");tpp_script(scripts[1],"Guidance");
+    unsigned char *const plot=tpp_cue(cues[0],0x7300,scripts[0]),*const manager=tpp_cue(cues[1],0x7301,scripts[1]),
+                  *const owned=tpp_cue(cues[2],0x7302,scripts[0]),*const instancing=tpp_cue(cues[3],0x7303,scripts[0]),
+                  *const sibling=tpp_cue(cues[4],0x7304,scripts[0]);
+    for(unsigned i=0;i<2;i++) {const uintptr_t vt=(uintptr_t)X4P(SCRIPT_RNG_CUE_VT);const uint64_t id=0x7400+i;memset(made[i],0,0x200);memcpy(made[i],&vt,8);memcpy(made[i]+MPP_CUE_ID,&id,8);}
+    mpp_claim_id(4,0x7302);   /* a mission slot 4 accepted */
+    tpp_listeners[0]=plot;tpp_listeners[1]=manager;tpp_listeners[2]=owned;tpp_listeners[3]=instancing;
+    {void *b0=tpp_listeners,*b1=tpp_listeners+4;memcpy(tpp_entry+8,&b0,8);memcpy(tpp_entry+0x10,&b1,8);}
+    {void *fn=(void*)tpp_listener;memcpy(X4P(SCRIPT_RNG_CUE_VT)+0x20,&fn,8);}
+    {void *fn=(void*)tpp_type;memcpy(X4P(PVEHK_EVENT_SECTOR)+8,&fn,8);}
+    pvehk_forward_lookup_test=tpp_lookup;pvehk_forward_owner_test=NULL;
+    /* an event of the slot's player (a planted one: the forward reads its type from its vtable; not a place event here,
+     * pvehk_place_mode is off): both forms, player 1's object and the slot's player, so each cue is called twice */
+    {void *vt=X4P(PVEHK_EVENT_SECTOR);memset(event,0,sizeof(event));memcpy(event,&vt,8);}
+    mpp_place_frames=mpp_place_claims=mpp_tree_watched=mpp_tree_claims=mpp_tree_full=0;pvehk_chain_calls=0;
+    const uint32_t waiting=MPP_STATE_WAITING;
+    /* without chains, slot 3: heard in slot 3's scope, nothing it starts is slot 3's */
+    tpp_calls=0;tpp_fire=plot;tpp_nested=sibling;tpp_instance=made[0];tpp_instance_cue=NULL;pstk_scope_slot=3;
+    pvehk_forward(3,event,4.5);
+    assert(tpp_calls==6 && tpp_call_cue[0]==plot && tpp_call_cue[2]==manager && tpp_call_cue[4]==instancing);
+    for(unsigned i=0;i<6;i++) assert(tpp_call_scope[i]==3 && !tpp_call_place[i] && !tpp_call_shown[i]);
+    assert(!mpp_owner_of(0x7300) && !mpp_owner_of(0x7304) && !mpp_owner_of(0x7400) && mpp_count==1 && !pvehk_chain_calls && !mpp_place_frames);
+    memcpy(plot+MPP_CUE_STATE,&waiting,4);memcpy(sibling+MPP_CUE_STATE,&waiting,4);
+    /* with chains, slot 3: the plot's and the instancing cue's frames are slot 3's, the guidance's is not */
+    pvehk_chains_on=1;tpp_calls=0;pvehk_forward(3,event,4.5);
+    assert(tpp_calls==6 && pvehk_chain_calls==2 && !mpp_place_slot && !mpp_place_cue && !mpp_tree_slot && !mpp_tree_top && !mpp_depth && pstk_scope_slot==3);
+    assert(tpp_call_place[0]==3 && tpp_call_shown[0]==3 && tpp_call_place[1]==3 && !tpp_call_place[2] && !tpp_call_shown[2] && !tpp_call_place[3]);
+    assert(tpp_call_place[4]==3 && tpp_call_shown[4]==3 && tpp_call_place[5]==3);
+    /* the plot fired: slot 3's until it waits again; the sibling it signalled instantly fired: slot 3's too; the instance
+     * made in the plot's frame is slot 3's (a plain claim); the instancing cue heard and did not fire: nobody's */
+    assert(mpp_owner_of(0x7300)==3 && mpp_owner_of(0x7304)==3 && mpp_owner_of(0x7400)==3 && !mpp_owner_of(0x7303) && !mpp_owner_of(0x7301));
+    for(unsigned i=0;i<mpp_count;i++) {
+        if(mpp_owners[i].cue==0x7300 || mpp_owners[i].cue==0x7304) assert(mpp_owners[i].slot==(3u|MPP_SLOT_ONCE));
+        if(mpp_owners[i].cue==0x7400) assert(mpp_owners[i].slot==3u);
+    }
+    assert(mpp_place_claims==1 && mpp_tree_claims==1 && mpp_once_count==2);
+    /* slot 8: the plot is slot 3's now (not handed the event); an instance made in the guidance's frame stays nobody's,
+     * one made in the instancing cue's frame is slot 8's */
+    tpp_calls=0;tpp_fire=NULL;tpp_nested=NULL;tpp_instance=made[1];tpp_instance_cue=manager;pstk_scope_slot=8;
+    pvehk_forward(8,event,4.5);
+    assert(tpp_calls==4 && tpp_call_cue[0]==manager && tpp_call_cue[2]==instancing && !tpp_call_place[0] && tpp_call_place[2]==8 && tpp_call_shown[2]==8);
+    assert(!mpp_owner_of(0x7401) && mpp_owner_of(0x7300)==3);
+    tpp_calls=0;tpp_instance_cue=instancing;pvehk_forward(8,event,4.5);
+    assert(tpp_calls==4 && mpp_owner_of(0x7401)==8 && pvehk_chain_calls==4);
+    {char text[2048];assert(mpp_status(text,sizeof(text))>0 && strstr(text," chains=1/4"));}
+    /* another slot's scope open: nothing handed over */
+    tpp_calls=0;pstk_scope_slot=2;pvehk_forward(8,event,4.5);assert(!tpp_calls);
+    tpp_instance=NULL;tpp_instance_cue=NULL;tpp_fire=NULL;tpp_nested=NULL;
+    memcpy(X4P(PVEHK_EVENT_SECTOR)+8,&type_was,8);memcpy(X4P(SCRIPT_RNG_CUE_VT)+0x20,&slot_was,8);
+    pvehk_forward_lookup_test=NULL;pvehk_forward_on=on_was;pvehk_events_more=more_was;pvehk_chains_on=chains_was;pvehk_chain_calls=0;
+    memcpy(pslots,kept,sizeof(kept));pnat_base=base;pslot_p1=first;pstk_scope_slot=scope_was;ui_thread=ui_was;
+    mpp_count=0;mpp_once_count=0;mpp_armed=armed_was;mpp_depth=0;
+    mpp_place_frames=mpp_place_claims=mpp_place_released=mpp_place_denials=0;mpp_tree_watched=mpp_tree_claims=mpp_tree_full=0;
+    printf("shared chains: what slot 3's and slot 8's forwarded events start in a script nobody owns is theirs (frames, fired "
+           "static cues, instances); a denied script's is not; tests PASS\n");
 }
 /* The pinned image: the eight posts are PostEvent calls in one block each, behind the three events' builders; the
  * vtables are the three events'; installed and taken back on a copy of the image. */

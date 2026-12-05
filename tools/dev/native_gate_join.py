@@ -1938,9 +1938,10 @@ class JoinBarrier(_barrier_base()):
         for s in missing:
             if waited >= self.stall_report and (s, tick) not in self.stall_seen:
                 self.stall_seen.add((s, tick))
-                self.stalls.append({'slot': s, 'tick': tick, 'reported_ms': round(1000*waited, 1)})
+                at = self.wall_at()   # UTC (native_gate_relay.Barrier.wall)
+                self.stalls.append({'slot': s, 'tick': tick, 'reported_ms': round(1000*waited, 1), 'at': at})
                 self.notices.append(f'NATIVE_GATE STALL slot={s} tick={tick} waited_ms={1000*waited:.0f}'
-                                    f'{"" if self.droppable(s) else " droppable=0"}')
+                                    f'{"" if self.droppable(s) else " droppable=0"} at={at}')
         if waited < self.stall_drop:
             return []
         out, dropped = [], False
@@ -1963,7 +1964,7 @@ class JoinBarrier(_barrier_base()):
         """Slot's rows are stand-ins from tick, the first it did not report; that row carries ABORT(slot, dropped)."""
         ref = min(s for s in self.slots if s not in self.standing(tick) and s != slot)
         self.dropped[slot] = tick
-        record = {'slot': slot, 'tick': tick, 'waited_ms': round(1000*waited, 1)}
+        record = {'slot': slot, 'tick': tick, 'waited_ms': round(1000*waited, 1), 'at': self.wall_at()}
         base = self.states.get(0, {})
         if slot in base and ref in base and base[slot]['real'] != base[ref]['real']:
             # --relative-real compares each slot's real time since its tick 0: the stand-ins and a rejoiner carry the
@@ -1986,7 +1987,7 @@ class JoinBarrier(_barrier_base()):
             self.schedule(slot, encode_record(OP_ABORT, slot, tick, reason=REASON_CODES['dropped']), tick)
         self.drops.append(record)
         self.notices.append(f'NATIVE_GATE DROP slot={slot} tick={tick} waited_ms={1000*waited:.0f} '
-                            f'remaining={",".join(str(s) for s in self.slots if s not in self.absent)}')
+                            f'remaining={",".join(str(s) for s in self.slots if s not in self.absent)} at={record["at"]}')
         return [(address, self.drop_packet(slot))] if address is not None and self.version == 4 else []
 
     def take_notices(self):
@@ -2014,8 +2015,8 @@ class JoinBarrier(_barrier_base()):
             self.join.start(now)
         return [(address, message('NGJOINSTATE', self.token, *self.join.answer()))]
 
-    def summary(self):
-        out = super().summary()
+    def summary(self, light=False):
+        out = super().summary(light)
         out['join'] = [{'slot': j.slot, 'state': j.state, 'failure': j.failure, 'save_tick': j.save_tick, 'saver': j.saver,
                         'saved': j.saved, 'handover': j.handover, 'joiner_tick': j.joiner_tick, 'joiner_rate': round(j.rate(), 2),
                         **({'diagnostic': 'join_observe', 'digest_mismatches': j.digest_mismatches,

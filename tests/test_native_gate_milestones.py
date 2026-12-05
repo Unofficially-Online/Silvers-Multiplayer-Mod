@@ -149,7 +149,7 @@ class WatchTests(unittest.TestCase):
         self.assertEqual(cue.find('actions/raise_lua_event').get('name'), f"'X4LAN_Milestones.Reached{index}'")
         self.assertEqual(cue.find('actions/raise_lua_event').get('param'), 'player.age')
         self.assertEqual(set(cues) - {f"{r['story']}_M{r['n']}_S{r['slot']}" for r in rows},
-                         {'OwnersReset', 'Owner1', 'Owner2', 'OwnersDump', 'SaveRequest'})
+                         {'OwnersReset', 'Owner1', 'Owner2', 'OwnersDump', 'OwnersMatch', 'SaveRequest'})
         ask = cues['SaveRequest']
         self.assertEqual((ask.find('conditions/event_ui_triggered').get('screen'), ask.find('conditions/event_ui_triggered').get('control')),
                          ("'X4LAN_Saves'", "'Request'"))
@@ -165,6 +165,27 @@ class WatchTests(unittest.TestCase):
         self.assertEqual(alive.find('do_if').get('value'), 'typeof md.$X4LAN_Owners.{$i} == datatype.cue')
         self.assertEqual(alive.find('do_if/raise_lua_event').get('param'), "'%s'.[md.$X4LAN_Owners.{$i}]")
         self.assertEqual(alive.find('do_else/raise_lua_event').get('param'), 'md.$X4LAN_Owners.{$i}')
+        # a mission the probe names by its ID (Lua gives MD a cue so): the slot of the saved cue it is, or of its nearest
+        # saved ancestor (up to the gate's depth), else 0, with the ask's number
+        match = cues['OwnersMatch']
+        self.assertEqual(match.get('instantiate'), 'true')
+        self.assertEqual((match.find('conditions/event_object_signalled').get('object'),
+                          match.find('conditions/event_object_signalled').get('param')), ('player.galaxy', "'x4lan_owners_match'"))
+        actions = match.find('actions')
+        self.assertEqual([(a.tag, a.get('name'), a.get('exact')) for a in actions.findall('set_value')],
+                         [('set_value', '$cue', 'event.param2'), ('set_value', '$slot', '0')])
+        have = actions.find('do_if')
+        self.assertEqual(have.get('value'), 'md.$X4LAN_Owners? and md.$X4LAN_OwnerSlots? and typeof $cue == datatype.cue')
+        up = have.find('do_all')
+        self.assertEqual((up.get('exact'), up.get('counter')), ('24', '$up'))
+        step = up.find('do_if')
+        self.assertEqual(step.get('value'), '$slot == 0 and typeof $cue == datatype.cue')
+        self.assertEqual(step.find('set_value').attrib, {'name': '$at', 'exact': 'md.$X4LAN_Owners.indexof.{$cue}'})
+        self.assertEqual(step.find('do_if').get('value'), '$at gt 0')
+        self.assertEqual(step.find('do_if/set_value').attrib, {'name': '$slot', 'exact': '@md.$X4LAN_OwnerSlots.{$at}'})
+        self.assertEqual(step.find('do_else/set_value').attrib, {'name': '$cue', 'exact': '$cue.parent'})
+        self.assertEqual(actions.find('raise_lua_event').attrib, {'name': "'X4LAN_Milestones.Match'", 'param': "'%s:%s'.[event.param3, $slot]"})
+        self.assertEqual(list(actions)[-1].tag, 'raise_lua_event')   # answered for every ask, matched or not
 
     def test_config_lines(self):
         rows = milestones.watches(session({'2': {'story': STORY}}))

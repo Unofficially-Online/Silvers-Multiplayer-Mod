@@ -147,6 +147,170 @@ static void test_hazard_click_rules(void) {
     pslots[2]=kept2;pslots[3]=kept3;pslots[8]=kept8;pvehk_sound_test=NULL;hzc_moving=moving_was;pvehk_clicks_moved=moved;pvehk_clicks_kept=kept;
     printf("hazard click: slots 2, 3 and 8 play their warning click from their own player, player 1's Move and none keep X4's, every argument through; tests PASS\n");
 }
+/* The autopilot's bar (3 Dec, game 8cbc0e33a79f2857: every player's autopilot start showed "Autopilot Activated" on
+ * every screen, every stop took it off every screen). X4's call of the UI controller's slot, at the offset X4's own call
+ * names, is made when the bar is this client's player's: slot k's scope on client k, no scope on slot 1's client, the
+ * presentation scope; another player's is left out, counted. Clients 3, 1 and 8; then the two sites on a region of the
+ * image's shape. Synthetic: a UI controller of ours, no X4. */
+static unsigned tpbar_calls[2];static void *tpbar_ui;
+static void tpbar_show(void *ui) {++tpbar_calls[0];tpbar_ui=ui;}
+static void tpbar_hide(void *ui) {++tpbar_calls[1];tpbar_ui=ui;}
+static void test_autopilot_bar(void) {
+    static void *vt[0x60];static void *ui[1];void *holder=ui;ui[0]=vt;
+    vt[0x2a0/8]=(void*)tpbar_show;vt[0x88/8]=(void*)tpbar_hide;
+    const unsigned capture_was=pstk_capture_slot,scope_was=pstk_scope_slot;const LONG pres_was=pres_open;const DWORD thread_was=ui_thread;
+    ui_thread=GetCurrentThreadId();pvehk_bar_show_disp=0x2a0;pvehk_bar_hide_disp=0x88;pvehk_bar_installed=1;
+    pvehk_bar_shown=pvehk_bar_hidden=pvehk_bar_kept=0;tpbar_calls[0]=tpbar_calls[1]=0;InterlockedExchange(&pres_open,0);
+    /* client 3: its own start and stop in slot 3's scope; slot 2's (its scope) and slot 1's (no scope) left out */
+    pstk_capture_slot=3;pstk_scope_slot=3;pvehk_bar_show(&holder);pvehk_bar_hide(&holder);
+    assert(tpbar_calls[0]==1 && tpbar_calls[1]==1 && tpbar_ui==ui);
+    pstk_scope_slot=2;pvehk_bar_show(&holder);pvehk_bar_hide(&holder);
+    pstk_scope_slot=0;pvehk_bar_show(&holder);pvehk_bar_hide(&holder);
+    assert(tpbar_calls[0]==1 && tpbar_calls[1]==1 && pvehk_bar_kept==4);
+    /* ...in its presentation scope: its own view */
+    InterlockedExchange(&pres_open,1);pvehk_bar_show(&holder);InterlockedExchange(&pres_open,0);assert(tpbar_calls[0]==2);
+    /* client 1 (slot 1 recorded, or nothing recorded): its own outside every scope, slot 3's not */
+    pstk_capture_slot=1;pstk_scope_slot=0;pvehk_bar_hide(&holder);assert(tpbar_calls[1]==2);
+    pstk_capture_slot=0;pvehk_bar_show(&holder);assert(tpbar_calls[0]==3);
+    pstk_scope_slot=3;pvehk_bar_show(&holder);assert(tpbar_calls[0]==3 && pvehk_bar_kept==5);
+    /* client 8: slot 8's own, slot 3's not */
+    pstk_capture_slot=8;pstk_scope_slot=8;pvehk_bar_hide(&holder);pstk_scope_slot=3;pvehk_bar_hide(&holder);
+    assert(tpbar_calls[1]==3 && pvehk_bar_kept==6);
+    /* off the UI thread or not installed: X4's call as it was; no UI controller: no call (X4's je) */
+    ui_thread=GetCurrentThreadId()+1u;pvehk_bar_show(&holder);ui_thread=GetCurrentThreadId();
+    pvehk_bar_installed=0;pvehk_bar_show(&holder);pvehk_bar_installed=1;
+    void *none=NULL;pvehk_bar_show(&none);pvehk_bar_hide(&none);
+    assert(tpbar_calls[0]==5 && tpbar_calls[1]==3 && pvehk_bar_shown==5 && pvehk_bar_hidden==3 && pvehk_bar_kept==6);
+    pvehk_bar_installed=0;pvehk_bar_shown=pvehk_bar_hidden=pvehk_bar_kept=0;
+    /* The sites: `mov rcx,[rcx]; test rcx,rcx; je` before X4's call becomes a call of the stub (a jump to the wrapper)
+     * and a short jump past X4's call; X4's displacement read; the check names a lost site; both back by CAS. A site
+     * not as X4 shipped it (another call): nothing of ours stays. Not armed: nothing. */
+    {   unsigned char *const block=VirtualAlloc(NULL,0x20000,MEM_COMMIT|MEM_RESERVE,PAGE_READWRITE);assert(block);
+        unsigned char *const region=block-0xd9c000u,*const npage=block+0x10000;   /* the RVAs 0xd9c000.. in the first 64 KiB */
+        unsigned char *const base_was=pnat_base,*const page_was=pslot_page;
+        static const unsigned char show[17]={0x48,0x8b,0x09,0x48,0x85,0xc9,0x74,0x09,0x48,0x8b,0x01,0xff,0x90,0xa0,0x02,0x00,0x00};
+        static const unsigned char hide[17]={0x48,0x8b,0x09,0x48,0x85,0xc9,0x74,0x09,0x48,0x8b,0x01,0xff,0x90,0x88,0x00,0x00,0x00};
+        pnat_base=region;pslot_page=npage;
+        memcpy(region+PVEHK_BAR_SHOW,show,sizeof(show));memcpy(region+PVEHK_BAR_HIDE,hide,sizeof(hide));
+        pvehk_bar_pins_ok=0;pvehk_bar_install();assert(!pvehk_bar_installed && !memcmp(region+PVEHK_BAR_SHOW,show,sizeof(show)));
+        pvehk_bar_show_disp=pvehk_bar_hide_disp=0;pvehk_bar_pins_ok=1;pvehk_bar_install();
+        assert(pvehk_bar_installed && pvehk_bar_show_disp==0x2a0 && pvehk_bar_hide_disp==0x88 && pvehk_bar_intact());
+        const unsigned sites[2]={PVEHK_BAR_SHOW,PVEHK_BAR_HIDE},stubs[2]={PVEHK_BAR_SHOW_STUB,PVEHK_BAR_HIDE_STUB};
+        void *const wrappers[2]={(void*)pvehk_bar_show,(void*)pvehk_bar_hide};
+        for(unsigned i=0;i<2;i++) {
+            unsigned char *const at=region+sites[i];int32_t rel;memcpy(&rel,at+1,4);void *to=NULL;memcpy(&to,npage+stubs[i]+6,8);
+            assert(at[0]==0xe8 && at+5+rel==npage+stubs[i] && to==wrappers[i] && !memcmp(npage+stubs[i],"\xff\x25\x00\x00\x00\x00",6));
+            assert(at[5]==0xeb && at+7+at[6]==at+PVEHK_BAR_PAST && at[7]==0x09 && !memcmp(at+8,i?hide+8:show+8,9));   /* past X4's call; the call as it was */
+        }
+        region[PVEHK_BAR_HIDE+6]^=1;assert(!pvehk_bar_intact());region[PVEHK_BAR_HIDE+6]^=1;assert(pvehk_bar_intact());
+        assert(pvehk_bar_restore() && !pvehk_bar_installed && !memcmp(region+PVEHK_BAR_SHOW,show,sizeof(show)) && !memcmp(region+PVEHK_BAR_HIDE,hide,sizeof(hide)));
+        region[PVEHK_BAR_HIDE+PVEHK_BAR_CALL+1]=0x50;pvehk_bar_install();
+        assert(!pvehk_bar_installed && !memcmp(region+PVEHK_BAR_SHOW,show,sizeof(show)) && region[PVEHK_BAR_HIDE]==0x48);
+        assert(pvehk_bar_restore());   /* nothing installed: nothing to give back */
+        pvehk_bar_pins_ok=0;pnat_base=base_was;pslot_page=page_was;VirtualFree(block,0,MEM_RELEASE);}
+    pstk_capture_slot=capture_was;pstk_scope_slot=scope_was;InterlockedExchange(&pres_open,pres_was);ui_thread=thread_was;
+    printf("autopilot bar: each client shows and hides its own player's bar only (clients 1, 3 and 8; the presentation scope its own), another player's left out and counted; the two sites a call of the stub and a jump past X4's call, back by CAS; tests PASS\n");
+}
+/* The autopilot's hold on the flight input (4 Dec, game e14dd4a7fe73d4a2: player 2's autopilot start switched player 3's
+ * own flight input off on player 3's PC, its mouse steering dead; its stop switched it on). X4's release and take run
+ * as they were; another player's (not this client's slot's scope) leave this client's +0x9062 and +0x9064 as found and
+ * count a steering byte they changed; this client's own player's keep X4's writes. Clients 3, 1 and 8; then the two
+ * sites on a region of the image's shape. Synthetic: an input object and two routines of ours, no X4. */
+static unsigned char tphold_input[0x9100];static void *tphold_controller;static unsigned tphold_calls[3];static unsigned char tphold_flight,tphold_steer,tphold_authority;
+static uint64_t tphold_release(void *controller) {++tphold_calls[0];tphold_controller=controller;tphold_input[0x9064]=0;tphold_input[0x9062]=0;
+    if(tphold_steer) tphold_input[0x9056]=0;
+    return 0x1234;}
+static uint64_t tphold_take(void *controller,unsigned char flight) {++tphold_calls[1];tphold_controller=controller;tphold_flight=flight;
+    tphold_input[0x9062]=1;if(flight) tphold_input[0x9064]=1;
+    return 0x5678;}
+static unsigned char tphold_authority_of(void *controller) {++tphold_calls[2];tphold_controller=controller;return tphold_authority;}
+static void tphold_set(unsigned char f,unsigned char g) {tphold_input[0x9062]=f;tphold_input[0x9064]=g;}
+static void test_autopilot_hold(void) {
+    const unsigned capture_was=pstk_capture_slot,scope_was=pstk_scope_slot;const LONG pres_was=pres_open;const DWORD thread_was=ui_thread;
+    unsigned char *const input_was=pnat_input;uint64_t (*const release_was)(void*)=pvehk_hold_release_fn;uint64_t (*const take_was)(void*,unsigned char)=pvehk_hold_take_fn;
+    unsigned char (*const authority_was)(void*)=pvehk_hold_authority_fn;
+    memset(tphold_input,0,sizeof(tphold_input));pnat_input=tphold_input;ui_thread=GetCurrentThreadId();InterlockedExchange(&pres_open,0);
+    pvehk_hold_release_fn=tphold_release;pvehk_hold_take_fn=tphold_take;pvehk_hold_authority_fn=tphold_authority_of;
+    pvehk_hold_installed=1;pvehk_hold_own=pvehk_hold_kept=pvehk_hold_steer=0;
+    void *const ship=(void*)0x5150;tphold_input[0x9056]=1;
+    /* client 3 flying by hand (its flight input on): slot 2's start and stop in slot 2's scope leave it on, slot 1's
+     * (no scope) too; X4's own routines ran every time, with their arguments */
+    pstk_capture_slot=3;tphold_set(1,1);
+    pstk_scope_slot=2;assert(pvehk_hold_release(ship)==0x1234);
+    assert(tphold_input[0x9062]==1 && tphold_input[0x9064]==1 && tphold_calls[0]==1 && tphold_controller==ship);
+    pvehk_hold_take(ship,1);assert(tphold_input[0x9062]==1 && tphold_input[0x9064]==1 && tphold_calls[1]==1 && tphold_flight==1);
+    pstk_scope_slot=0;pvehk_hold_release(ship);assert(tphold_input[0x9062]==1 && tphold_input[0x9064]==1);
+    /* ...its own autopilot on (slot 3's scope): X4's release switches its flight input off; slot 2's stop leaves it off */
+    pstk_scope_slot=3;pvehk_hold_release(ship);assert(!tphold_input[0x9062] && !tphold_input[0x9064]);
+    pstk_scope_slot=2;pvehk_hold_take(ship,1);assert(!tphold_input[0x9062] && !tphold_input[0x9064] && tphold_calls[1]==2);
+    /* ...its own stop: on again (X4's take) */
+    pstk_scope_slot=3;pvehk_hold_take(ship,1);assert(tphold_input[0x9062]==1 && tphold_input[0x9064]==1);
+    assert(pvehk_hold_own==2 && pvehk_hold_kept==4 && !pvehk_hold_steer);
+    /* ...its presentation scope is its own view: X4's writes */
+    InterlockedExchange(&pres_open,1);pstk_scope_slot=0;pvehk_hold_release(ship);InterlockedExchange(&pres_open,0);
+    assert(!tphold_input[0x9062] && pvehk_hold_own==3);
+    /* client 1 (slot 1 recorded, or nothing recorded): its own outside every scope; slot 3's and slot 8's not */
+    pstk_capture_slot=1;tphold_set(1,1);pstk_scope_slot=3;pvehk_hold_release(ship);assert(tphold_input[0x9062]==1 && tphold_input[0x9064]==1);
+    pstk_scope_slot=0;pvehk_hold_release(ship);assert(!tphold_input[0x9062] && !tphold_input[0x9064]);
+    pstk_scope_slot=8;pvehk_hold_take(ship,1);assert(!tphold_input[0x9062]);
+    pstk_capture_slot=0;pstk_scope_slot=0;pvehk_hold_take(ship,0);assert(tphold_input[0x9062]==1 && !tphold_input[0x9064] && tphold_flight==0);
+    /* client 8: slot 8's own, slot 3's not */
+    pstk_capture_slot=8;tphold_set(1,1);pstk_scope_slot=3;pvehk_hold_release(ship);assert(tphold_input[0x9062]==1);
+    pstk_scope_slot=8;pvehk_hold_release(ship);assert(!tphold_input[0x9062]);
+    assert(pvehk_hold_own==6 && pvehk_hold_kept==7 && !pvehk_hold_steer);
+    /* the stop's stub: X4's authority test, its answer the take's argument, the take's answer back (client 8, slot 3's stop) */
+    tphold_set(1,1);tphold_authority=0;pstk_scope_slot=3;tphold_controller=NULL;assert(pvehk_hold_stop(ship)==0x5678);
+    assert(tphold_calls[2]==1 && tphold_calls[1]==6 && tphold_flight==0 && tphold_controller==ship && tphold_input[0x9062]==1 && pvehk_hold_kept==8);
+    tphold_set(0,0);tphold_authority=1;pstk_scope_slot=8;(void)pvehk_hold_stop(ship);
+    assert(tphold_calls[2]==2 && tphold_flight==1 && tphold_input[0x9062]==1 && tphold_input[0x9064]==1 && pvehk_hold_own==7);
+    /* a steering byte another player's routine changed: counted (not put back: X4 changes them with the cursor's calls) */
+    tphold_set(1,1);tphold_input[0x9056]=1;tphold_steer=1;pstk_scope_slot=2;pvehk_hold_release(ship);tphold_steer=0;
+    assert(tphold_input[0x9062]==1 && !tphold_input[0x9056] && pvehk_hold_steer==1 && pvehk_hold_kept==9);
+    /* the status: this client's bytes */
+    {char text[40];tphold_input[0x9053]=1;tphold_input[0x9056]=1;tphold_input[0x9058]=0;assert(pvehk_input_text(text,sizeof(text)) && !strcmp(text,"1.1.0.0.0.1.1"));
+     pnat_input=NULL;assert(pvehk_input_text(text,sizeof(text)) && !strcmp(text,"-"));pnat_input=tphold_input;}
+    /* no input object, off the UI thread, or not installed: X4's call alone */
+    tphold_set(1,1);pnat_input=NULL;pvehk_hold_release(ship);pnat_input=tphold_input;assert(!tphold_input[0x9062]);
+    tphold_set(1,1);ui_thread=GetCurrentThreadId()+1u;pvehk_hold_release(ship);ui_thread=GetCurrentThreadId();assert(!tphold_input[0x9062]);
+    tphold_set(1,1);pvehk_hold_installed=0;pvehk_hold_release(ship);pvehk_hold_installed=1;assert(!tphold_input[0x9062]);
+    assert(tphold_calls[0]==12 && tphold_calls[1]==7 && pvehk_hold_own==10 && pvehk_hold_kept==9);
+    pvehk_hold_installed=0;pvehk_hold_own=pvehk_hold_kept=pvehk_hold_steer=0;
+    /* The sites: X4's call of the release becomes a call of its stub; the stop's authority test, its two moves and the
+     * take's call a call of the other stub and a short jump past the take; the check names a lost site; both back by
+     * CAS. A site that is not X4's (another call): nothing of ours stays. */
+    {   unsigned char *const block=VirtualAlloc(NULL,0x20000,MEM_COMMIT|MEM_RESERVE,PAGE_READWRITE);assert(block);
+        unsigned char *const region=block-0xd80000u,*const npage=block+0x1f000;   /* the RVAs 0xd80000.. in the first 124 KiB */
+        unsigned char *const base_was=pnat_base,*const page_was=pslot_page;
+        pnat_base=region;pslot_page=npage;
+        unsigned char release[5],stop[16];int32_t rel;
+        rel=(int32_t)(PVEHK_HOLD_RELEASE_FN-(PVEHK_HOLD_RELEASE+5u));release[0]=0xe8;memcpy(release+1,&rel,4);
+        rel=(int32_t)(PVEHK_HOLD_AUTHORITY_FN-(PVEHK_HOLD_STOP+5u));stop[0]=0xe8;memcpy(stop+1,&rel,4);memcpy(stop+5,pvehk_hold_stop_middle,6);
+        rel=(int32_t)(PVEHK_HOLD_TAKE_FN-(PVEHK_HOLD_STOP+PVEHK_HOLD_TAKE_CALL+5u));stop[11]=0xe8;memcpy(stop+12,&rel,4);
+        memcpy(region+PVEHK_HOLD_RELEASE,release,5);memcpy(region+PVEHK_HOLD_STOP,stop,16);
+        pvehk_hold_install();
+        assert(pvehk_hold_installed && pvehk_hold_intact() && pvehk_hold_release_fn==(uint64_t(*)(void*))(region+PVEHK_HOLD_RELEASE_FN) &&
+               pvehk_hold_take_fn==(uint64_t(*)(void*,unsigned char))(region+PVEHK_HOLD_TAKE_FN) &&
+               pvehk_hold_authority_fn==(unsigned char(*)(void*))(region+PVEHK_HOLD_AUTHORITY_FN));
+        const unsigned sites[2]={PVEHK_HOLD_RELEASE,PVEHK_HOLD_STOP},stubs[2]={PVEHK_HOLD_RELEASE_STUB,PVEHK_HOLD_TAKE_STUB};
+        void *const wrappers[2]={(void*)pvehk_hold_release,(void*)pvehk_hold_stop};
+        for(unsigned i=0;i<2;i++) {
+            unsigned char *const at=region+sites[i];memcpy(&rel,at+1,4);void *to=NULL;memcpy(&to,npage+stubs[i]+6,8);
+            assert(at[0]==0xe8 && at+5+rel==npage+stubs[i] && to==wrappers[i] && !memcmp(npage+stubs[i],"\xff\x25\x00\x00\x00\x00",6));
+        }
+        {   unsigned char *const at=region+PVEHK_HOLD_STOP;   /* jmp short to the instruction after the take; the rest as it was */
+            assert(at[5]==0xeb && at+7+at[6]==region+0xd9cc11u && !memcmp(at+7,stop+7,9));}
+        region[PVEHK_HOLD_STOP+5]^=1;assert(!pvehk_hold_intact() && !pvehk_bar_intact());region[PVEHK_HOLD_STOP+5]^=1;assert(pvehk_hold_intact());
+        assert(pvehk_hold_restore() && !pvehk_hold_installed && !memcmp(region+PVEHK_HOLD_RELEASE,release,5) && !memcmp(region+PVEHK_HOLD_STOP,stop,16));
+        region[PVEHK_HOLD_STOP+PVEHK_HOLD_TAKE_CALL+1]^=0x10;pvehk_hold_install();   /* the take's call not X4's: the release's given back too */
+        assert(!pvehk_hold_installed && !memcmp(region+PVEHK_HOLD_RELEASE,release,5) && region[PVEHK_HOLD_STOP+5]==0x0f);
+        region[PVEHK_HOLD_STOP+PVEHK_HOLD_TAKE_CALL+1]^=0x10;region[PVEHK_HOLD_STOP+6]=0x00;pvehk_hold_install();   /* not movzx edx,al */
+        assert(!pvehk_hold_installed && !memcmp(region+PVEHK_HOLD_RELEASE,release,5));
+        assert(pvehk_hold_restore());   /* nothing installed: nothing to give back */
+        pnat_base=base_was;pslot_page=page_was;VirtualFree(block,0,MEM_RELEASE);}
+    pvehk_hold_release_fn=release_was;pvehk_hold_take_fn=take_was;pvehk_hold_authority_fn=authority_was;pnat_input=input_was;
+    pstk_capture_slot=capture_was;pstk_scope_slot=scope_was;InterlockedExchange(&pres_open,pres_was);ui_thread=thread_was;
+    printf("autopilot hold: another player's autopilot start and stop leave this client's flight input switch as found, its own player's take X4's (clients 1, 3 and 8; the presentation scope its own); the stop's authority answer handed to the take; a steering byte changed counted; the release's call and the stop's sequence a call of a stub, back by CAS; tests PASS\n");
+}
 static void *tpstop_voice;static uintptr_t tpstop_seen[3];
 static void tpstop_x4(void *voice,uintptr_t emitter,uintptr_t flag,uintptr_t now) {tpstop_voice=voice;tpstop_seen[0]=emitter;tpstop_seen[1]=flag;tpstop_seen[2]=now;}
 static void test_player_sound_rules(void) {
@@ -260,7 +424,7 @@ static void test_player_sound_rules(void) {
         assert(pvehk_computer_slot_by_id(0x9102)==3);
         pslots[3].seated=0;assert(!pvehk_computer_slot_by_id(0x9102));pslots[3].seated=1;
         pvehk_computer_installed=0;assert(!mpp_slot_by_id(0x9101) && !mpp_slot_by_id(0x9100));
-        char status[128];assert(pvehk_computer_status(status,sizeof(status))>0 && !strcmp(status," computer=1/0/7/3/1/000/0/0"));
+        char status[160];assert(pvehk_computer_status(status,sizeof(status))>0 && !strncmp(status," computer=1/0/7/3/1/000/0/0 bar=0/0/0/0 hold=0/0/0/0 input=",59));
         pvehk_forward_lookup_test=NULL;pvehk_forward_owner_test=NULL;pvehk_forward_on=on_was;pvehk_computer_fn=NULL;pvehk_computer_on=0;
         memcpy(X4P(SCRIPT_RNG_CUE_VT)+0x20,&slot_was,8);pvehk_computer_seen=pvehk_computer_forwarded=pvehk_computer_unscoped=0;}
     /* The sites on a region of the image's shape: each one ours by CAS, the stub on the near page, the tick check names

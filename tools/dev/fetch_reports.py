@@ -351,7 +351,17 @@ def summary(folder, out=print):
             for line in lines[:8]:
                 out(f'  {line[:150]}')
     for path in sorted(files.glob('**/x4lan-crash.txt')) if files.is_dir() else []:
-        out(f'crash: {path.read_text(encoding="utf-8", errors="replace").strip()[:200]}')
+        lines = [line for line in path.read_text(encoding='utf-8', errors='replace').splitlines() if line.strip()]
+        # the step watch's lines (STEP_HANG) and what the gate did at the world's teardown or the quit (EXIT_NOTE): no crash
+        crash = [line for line in lines if 'NATIVE_GATE STEP_HANG' not in line and 'NATIVE_GATE EXIT_NOTE' not in line]
+        notes = [line for line in lines if 'NATIVE_GATE EXIT_NOTE ' in line]
+        hangs = [line for line in lines if 'NATIVE_GATE STEP_HANG ' in line]   # the step watch's (lockstep_step_watch.h)
+        if crash:
+            out(f'crash: {chr(10).join(crash).strip()[:200]}')
+        if hangs:
+            out(f'hang: {len(hangs)} STEP_HANG line(s), first: {hangs[0].split("NATIVE_GATE ", 1)[-1][:200]}')
+        if notes:
+            out(f'exit: {len(notes)} EXIT_NOTE line(s), first: {notes[0].split("NATIVE_GATE ", 1)[-1][:200]}')
     if inside.get('left_out'):
         out(f'left out: {", ".join(entry["name"] for entry in inside["left_out"][:6])}')
     logs_summary(folder, out)
@@ -459,6 +469,20 @@ def primary_display(data):
     return None if main is None else f'{main.get("width")}x{main.get("height")}@{main.get("refresh_hz")} ({len(displays)})'
 
 
+def display_gpu(data):
+    """The GPU that drives the main display (X4 renders on it): the adapter named by the main display, else the one
+    with the most memory. The registry's first adapter can be a CPU's integrated one (a 512 MB iGPU shown for a PC
+    whose display and X4 run on a discrete card)."""
+    gpus = [g for g in pick(data, 'hardware', 'gpus') or [] if isinstance(g, dict)]
+    displays = [d for d in pick(data, 'hardware', 'displays') or [] if isinstance(d, dict)]
+    main = next((d for d in displays if d.get('primary')), displays[0] if displays else None)
+    adapter = (main or {}).get('adapter')
+    named = [g for g in gpus if adapter and g.get('name') == adapter]
+    if named:
+        return named[0]
+    return max(gpus, key=lambda g: g.get('vram_mb') if isinstance(g.get('vram_mb'), int) else -1, default=None)
+
+
 def features(data):
     found = pick(data, 'hardware', 'cpu', 'features')
     if not isinstance(found, dict):
@@ -487,8 +511,8 @@ MACHINE_ROWS = (
     ('RAM MB', lambda d: pick(d, 'hardware', 'memory', 'total_mb')),
     ('RAM free MB (at the report)', lambda d: pick(d, 'hardware', 'memory_now', 'available_mb')),
     ('page file MB', lambda d: pick(d, 'hardware', 'memory', 'page_file_mb')),
-    ('GPU', lambda d: pick(d, 'hardware', 'gpus', 0, 'name')),
-    ('GPU driver (VRAM MB)', lambda d: joined(pick(d, 'hardware', 'gpus', 0, 'driver'), pick(d, 'hardware', 'gpus', 0, 'vram_mb'), sep=' ')),
+    ('GPU', lambda d: pick(display_gpu(d), 'name')),
+    ('GPU driver (VRAM MB)', lambda d: joined(pick(display_gpu(d), 'driver'), pick(display_gpu(d), 'vram_mb'), sep=' ')),
     ('display (count)', primary_display),
     ('OS', lambda d: joined(pick(d, 'os', 'name'), pick(d, 'os', 'build'), sep=' ')),
     ('Wine / kernel', lambda d: joined(pick(d, 'os', 'wine'), pick(d, 'os', 'kernel'))),

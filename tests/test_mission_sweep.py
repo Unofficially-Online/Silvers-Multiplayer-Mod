@@ -188,6 +188,17 @@ class ScriptOpTests(unittest.TestCase):
         self.assertEqual(lua.eval('run(3)'), 'none')
 
 
+    def test_mis_unmark_makes_a_mission_held_before_new_again_for_the_bot(self):
+        # the proof of a continue (4 Dec): the bot plays a generic mission the player took before the save
+        lua, g = self.compile("{{1,'offers_mark'},{2,'mis_unmark','Deploy'},{3,'mis_new'},{4,'mis_unmark','Deploy'}}")
+        lua.execute('''OFFERS={}
+                       MISSIONS={{id='10',name='Essential Work',maintype='plot'},{id='11',name='Deploy Satellites',maintype='generic'}}''')
+        self.assertEqual(lua.eval('run(1)'), 'n=0')
+        self.assertEqual(lua.eval('run(2)'), 'unmarked=1 11:Deploy_Satellites')
+        self.assertEqual(lua.eval('run(3)'), 'new=1 Deploy_Satellites')
+        self.assertEqual(lua.eval('run(4)'), 'unmarked=0 ')
+
+
 class BotTests(unittest.TestCase):
     """The mission bot's answers to what the mission asks, with mocked exports (one reading every 10 ticks). WORLD is
     the mocked game: the mission's types, its objective, its target (id 777), the player's ship (id 555)."""

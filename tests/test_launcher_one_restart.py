@@ -446,6 +446,18 @@ class MultiplayerProfile(Case):
         self.assertTrue(any('in place' in line for line in logs))
         self.assertEqual(self.restarts(logs), 0)
 
+    def test_a_save_made_without_a_dlc_this_x4_runs_starts_it_again(self):
+        """X4 fixes the DLCs it runs at its start: a session whose save was made without one of them (live 4 Dec 2026: a
+        game saved with X4LS_DLC_OFF minis) needs an X4 whose view leaves it out (game.leave_out_for), not this one."""
+        kit = netkit.Kit(fakes.release_kit(self.root / 'kit'))
+        fakes.host_session(kit.root, 2)
+        fakes.host_session(kit.root, 3)
+        game, backend, logs = self.page(kit)
+        with mock.patch.object(netlobby.game, 'leave_out_for', lambda save, install, log=print: ('ego_dlc_mini_01',)):
+            backend.install_session(netkit.cached_session(kit, 3), lambda done: None)
+        self.assertEqual(len(game.launched), 2)
+        self.assertTrue(any('other DLCs than this X4 runs' in line for line in logs))
+
     def test_other_scripts_and_another_seed_are_taken_in_place(self):
         """MD, AI scripts and libraries are read at every load, the seed is told: only patch paths X4 did not have at its
         start (and a story's load order) still start it again (reports/INPLACE-STUDY-20261126.txt 2.1, 3)."""

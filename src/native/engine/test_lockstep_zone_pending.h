@@ -70,6 +70,8 @@ static void test_near_page(void) {
     NEAR_STUB("speech finish",SPL_FINISH_STUB,0x20);NEAR_STUB("speech finish trampoline",SPL_FINISH_TRAMPOLINE,0x20);
     NEAR_STUB("speech cut",SPL_CUT_STUB,0x20);NEAR_STUB("speech first walk",SPL_FIRST_STUB,SPL_FIRST_STUB_SIZE);
     NEAR_STUB("computer hazard",PVEHK_COMPUTER_HAZARD_STUB,PSND_STUB_ROOM);NEAR_STUB("computer atmosphere",PVEHK_COMPUTER_ATMOSPHERE_STUB,0x20);NEAR_STUB("hazard click",PVEHK_HAZARD_CLICK_STUB,0x20);
+    NEAR_STUB("autopilot bar show",PVEHK_BAR_SHOW_STUB,0x20);NEAR_STUB("autopilot bar hide",PVEHK_BAR_HIDE_STUB,0x20);
+    NEAR_STUB("autopilot hold release",PVEHK_HOLD_RELEASE_STUB,0x20);NEAR_STUB("autopilot hold take",PVEHK_HOLD_TAKE_STUB,0x20);
     #undef NEAR_STUB
     for(unsigned i=0;i<n;i++) {
         assert(used[i].at+used[i].size<=PVIEW_PAGE);

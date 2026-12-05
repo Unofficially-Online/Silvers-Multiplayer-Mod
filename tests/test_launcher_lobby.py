@@ -496,6 +496,65 @@ class Game(unittest.TestCase):
         self.assertFalse(any('ERROR' in t for t in logs), logs)
         self.assertEqual(sum('STATE_UNREAD' in t for t in logs), 1, logs)   # the half-written state, said once
 
+    def notes(self, g, mark):
+        return [g.logs[i] for i in range(1, len(g.logs) + 1) if mark in g.logs[i]]
+
+    def test_a_restarted_x4_opens_the_page_when_it_first_reads_session(self):
+        """3 Dec 2026: a story session's restart (its load order) brought X4 up with the session installed; the launcher
+        said 'session' before the page read its first state, and X4 showed its plain main menu until the load. The page
+        opens on 'session' too (--show, the Steam helper's lobby), with the session's state, and the session runs."""
+        (self.ext / 'ui/config.lua').write_text('X4LAN_CONFIG = {enabled = false}\nX4LAN_CONFIG.slot = "p3"\nX4LAN_CONFIG.token = "t3"\n'
+                                                'X4LAN_CONFIG.lobby = {files = ' + self.FILES + ', session = true}\n')
+        self.state(7, 'session', 'You are player 3 of 3.', 'Through the master server\'s relay.', slot=3, arm_at=1796348767)
+        lua, g = self.start('X4LAN_CONFIG = {lobby = {files = ' + self.FILES + ', show = true}}')
+        self.frames(g)
+        self.assertEqual(g.menu.currentOption, 'x4lan_lobby')                  # the page is open
+        self.assertEqual(len(self.notes(g, 'LOBBY SHOW true')), 1)
+        self.assertTrue(self.notes(g, 'LOBBY PAGE phase=session'))             # drawn with the join's state
+        rows = [g.drawn[i] for i in range(1, len(g.drawn) + 1)]
+        self.assertEqual(rows[0].name(), 'You are player 3 of 3.')
+        self.assertEqual((g.PROBE_RAN, g.DEFAULTS_RAN), ('p3', 't3'))          # and the session's files ran
+        self.assertFalse(self.notes(g, 'ERROR'))
+
+    def test_the_page_opens_once_the_menu_is_there_without_a_new_state(self):
+        """The first state came before X4 registered its options menu, and nothing changed after (a joiner waiting for
+        the others): the page opens at the next poll once the menu is there, not only at the next new state."""
+        self.state(3, 'waiting', 'Joined the game as player 2 of 3.', '2 of 3 players here, 2 ready.')
+        lua, g = self.start('X4LAN_CONFIG = {lobby = {files = ' + self.FILES + ', show = true}}\nMenus = {{name = "MapMenu"}}\n')
+        self.frames(g)
+        self.assertFalse(self.notes(g, 'LOBBY SHOW'))                         # no menu yet: nothing to open
+        lua.execute('Menus[2] = menu')                                         # X4 registered it
+        self.frames(g)
+        self.assertEqual(g.menu.currentOption, 'x4lan_lobby')
+        self.assertEqual(len(self.notes(g, 'LOBBY SHOW true')), 1)
+        self.assertTrue(self.notes(g, 'LOBBY PAGE phase=waiting'))
+
+    def test_the_page_opens_once_only(self):
+        """The player left the page after it opened by itself: neither a poll nor the session's start opens it again."""
+        self.state(1, 'idle', '2 players, coop')
+        lua, g = self.start('X4LAN_CONFIG = {lobby = {files = ' + self.FILES + ', show = true}}')
+        self.frames(g)
+        self.assertEqual(g.menu.currentOption, 'x4lan_lobby')
+        g.menu.displayOptions('main')                                          # the player goes back to the main menu
+        self.frames(g, 60)
+        (self.ext / 'ui/config.lua').write_text('X4LAN_CONFIG = {enabled = false}\nX4LAN_CONFIG.slot = "p2"\n'
+                                                'X4LAN_CONFIG.lobby = {files = ' + self.FILES + ', session = true}\n')
+        self.state(2, 'session', 'You are player 2 of 2.')
+        self.frames(g)
+        self.assertEqual(g.menu.currentOption, 'main')
+        self.assertEqual(len(self.notes(g, 'LOBBY SHOW')), 1)
+        self.assertEqual(g.PROBE_RAN, 'p2')
+
+    def test_without_show_the_page_waits_for_the_player(self):
+        self.state(1, 'session', 'You are player 2 of 2.')
+        (self.ext / 'ui/config.lua').write_text('X4LAN_CONFIG = {enabled = false}\nX4LAN_CONFIG.slot = "p2"\n'
+                                                'X4LAN_CONFIG.lobby = {files = ' + self.FILES + ', session = true}\n')
+        lua, g = self.start('X4LAN_CONFIG = {lobby = {files = ' + self.FILES + '}}')
+        self.frames(g)
+        self.assertIsNone(g.menu.currentOption)
+        self.assertFalse(self.notes(g, 'LOBBY SHOW'))
+        self.assertEqual(g.PROBE_RAN, 'p2')
+
     def test_a_kit_with_a_server_has_join_only(self):
         lua, g = self.start('X4LAN_CONFIG = {lobby = {server = true, files = ' + self.FILES + '}}')
         self.frames(g, 1)
@@ -518,6 +577,7 @@ class Game(unittest.TestCase):
         self.assertEqual((g.PROBE_RAN, g.DEFAULTS_RAN), ('p1', 't9'))
         self.assertIsNone(g.scripts.onUpdate)                  # no menu, no polling
         self.assertIsNone(g.X4LAN_LOBBY)
+        self.assertTrue(g.X4LAN_LOBBY_AFTER_LOAD)              # the probe's page is the entry if X4 goes back to its start menu
 
     def test_without_a_lobby_config_nothing_happens(self):
         lua, g = self.start('X4LAN_CONFIG = {enabled = false}')

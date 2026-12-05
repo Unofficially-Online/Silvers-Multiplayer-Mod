@@ -735,6 +735,47 @@ static void test_nav_mesh_async(void) {
            "agreed release (reports, silent slots, a stale report, a late build, the cap, the window), "
            "merge/tile filter, model parse, snapshot hash PASS\n");
 }
+/* Split call sites (nmesh_split_cas): threads call through site 0 while its displacement goes back and forth between two
+ * targets 16 MB apart (all four bytes differ). Every call must reach one of them: either torn displacement lands on a page
+ * that is not executable (the test dies there), and before the fix one did (4 Dec, u4b client 3 at the gate's stop). */
+static volatile LONG test_nsplit_stop;
+static volatile LONG64 test_nsplit_calls[3];
+static DWORD WINAPI test_nsplit_caller(LPVOID unused) {
+    (void)unused;int (*call)(void)=(int(*)(void))(void *)X4P(nmesh_sites[0].rva);
+    while(!InterlockedCompareExchange(&test_nsplit_stop,0,0)) {const int r=call();InterlockedIncrement64(&test_nsplit_calls[r==1?0:r==2?1:2]);}
+    return 0;
+}
+static void test_nav_mesh_split(void) {
+    unsigned split=0;for(unsigned i=0;i<NMESH_SITES;i++) if(nmesh_split(i)) split|=1u<<i;
+    assert(split==((1u<<0)|(1u<<9)));   /* 9.00: the generate's call (0x108793c) and the gather's link (0x1088c5d) */
+    const unsigned site=nmesh_sites[0].rva,a=0x108bb90u,b=0x2090040u;
+    const int32_t ra=(int32_t)(a-(site+5)),rb=(int32_t)(b-(site+5));
+    const unsigned torn[2]={site+5u+(((uint32_t)ra&0xffffffu)|((uint32_t)rb&0xff000000u)),site+5u+(((uint32_t)rb&0xffffffu)|((uint32_t)ra&0xff000000u))};
+    for(unsigned t=0;t<2;t++) assert(torn[t]!=a && torn[t]!=b && (torn[t]>>12)!=(site>>12) && (torn[t]>>12)!=(a>>12) && (torn[t]>>12)!=(b>>12));
+    DWORD old;unsigned char saved[3][0x1000];const unsigned pages[3]={site&~0xfffu,a&~0xfffu,b&~0xfffu};
+    for(unsigned p=0;p<3;p++) {memcpy(saved[p],X4P(pages[p]),0x1000);assert(VirtualProtect(X4P(pages[p]),0x1000,PAGE_EXECUTE_READWRITE,&old));}
+    static const unsigned char one[6]={0xb8,1,0,0,0,0xc3},two[6]={0xb8,2,0,0,0,0xc3};   /* mov eax,n; ret */
+    memcpy(X4P(a),one,6);memcpy(X4P(b),two,6);
+    X4P(site)[0]=0xe8;memcpy(X4P(site+1),&ra,4);X4P(site+5)[0]=0xc3;   /* call a; ret */
+    FlushInstructionCache(GetCurrentProcess(),X4P(site&~0xfffu),0x1000);
+    /* refusals: a site that does not hold the expected call, a site that fits one block, an equal rewrite */
+    assert(!nmesh_split_cas(0,rb,ra) && !memcmp(X4P(site+1),&ra,4) && X4P(site)[0]==0xe8);
+    assert(!nmesh_split_cas(1,0,0) && nmesh_split_cas(0,ra,ra));
+    X4P(site)[0]=0xe9;assert(!nmesh_split_cas(0,ra,rb));X4P(site)[0]=0xe8;
+    assert(((int(*)(void))(void *)X4P(site))()==1);
+    InterlockedExchange(&test_nsplit_stop,0);for(unsigned k=0;k<3;k++) test_nsplit_calls[k]=0;
+    HANDLE callers[3];for(unsigned k=0;k<3;k++) assert((callers[k]=CreateThread(NULL,0,test_nsplit_caller,NULL,0,NULL))!=NULL);
+    for(int round=0;round<400;round++) {
+        assert(nmesh_cas(0,ra,rb));   /* by nmesh_split_cas */
+        assert(nmesh_cas(0,rb,ra));
+    }
+    InterlockedExchange(&test_nsplit_stop,1);
+    for(unsigned k=0;k<3;k++) {assert(WaitForSingleObject(callers[k],5000)==WAIT_OBJECT_0);CloseHandle(callers[k]);}
+    assert(test_nsplit_calls[2]==0 && test_nsplit_calls[0]>0 && test_nsplit_calls[1]>0);
+    assert(X4P(site)[0]==0xe8 && !memcmp(X4P(site+1),&ra,4));
+    for(unsigned p=0;p<3;p++) {memcpy(X4P(pages[p]),saved[p],0x1000);assert(VirtualProtect(X4P(pages[p]),0x1000,PAGE_READWRITE,&old));}
+    printf("nav mesh split call site rewrite (%lld + %lld calls through it) PASS\n",(long long)test_nsplit_calls[0],(long long)test_nsplit_calls[1]);
+}
 /* The facts on the pinned image: the cache thread's loop and its three calls, the sizes it tests, the singleton, the
  * request and its debounce, the frame update and where it runs, the build's time and post, the events' dispatch, the
  * NPC slots event, the run flag and the shutdown. */

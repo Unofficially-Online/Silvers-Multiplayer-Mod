@@ -19,6 +19,9 @@ static uint32_t test_sprof_start(const void *fn,uintptr_t base) {
 }
 static void test_sample_profile(void) {
     const uintptr_t self=(uintptr_t)GetModuleHandleW(NULL);
+    /* The test executable stands in for X4 9.00: its RVAs are not mapped (x4_rva900) whatever build the native checks
+     * selected; restored at the end. */
+    const unsigned saved_build=x4_build;x4_build=0;
     /* Tables: every loaded module, sorted, the test executable standing in for X4. */
     assert(sprof_tables((const unsigned char *)self) && sprof_module_count>=3 && sprof_x4!=UINT_MAX && sprof_modules[sprof_x4].base==self);
     for(unsigned i=1;i<sprof_module_count;i++) assert(sprof_modules[i-1].end<=sprof_modules[i].base);
@@ -62,9 +65,12 @@ static void test_sample_profile(void) {
     while(!test_sprof_worker_teb) Sleep(1);
     Sleep(20);
     sprof_target=worker;sprof_teb=test_sprof_worker_teb;
-    for(unsigned i=0;i<40;i++) {sprof_sample();Sleep(1);}
+    for(unsigned i=0;i<40;i++) {sprof_sample(-1);Sleep(1);}
+    assert(sprof_samples==40 && !sprof_step);
+    /* Another thread's samples (native_gate_sample_profile_thread): step= counts those taken while its pass ran. */
+    for(unsigned i=0;i<4;i++) {sprof_sample(i<3);Sleep(1);}
     InterlockedExchange(&test_sprof_run,0);WaitForSingleObject(worker,5000);CloseHandle(worker);sprof_target=NULL;sprof_teb=NULL;
-    assert(sprof_samples==40 && sprof_walked==40 && !sprof_faults && !sprof_failed && !sprof_unwalked && !sprof_step);
+    assert(sprof_samples==44 && sprof_walked==44 && !sprof_faults && !sprof_failed && !sprof_unwalked && sprof_step==3);
     assert(sprof_leaf_x4>=36 && sprof_pause_us>0 && sprof_pause_max_us>0 && sprof_frames>=40*3);
     assert(sprof_marks[0].count>=36 && sprof_marks[1].count>=36 && !sprof_marks[2].count);
     {   const uint32_t leaf_rva=(uint32_t)((uintptr_t)(void *)test_sprof_leaf-self);
@@ -87,7 +93,7 @@ static void test_sample_profile(void) {
     /* Tally: a leaf in kernel32 under an X4 return address is a site; unknown and empty samples. */
     {   uint64_t before=sprof_leaf_other,site_count=0;const uint32_t site=(uint32_t)((uintptr_t)(void *)test_sprof_mid+5-self);
         uintptr_t pcs[2]={k32,(uintptr_t)(void *)test_sprof_mid+5};uint64_t seen;uint32_t inner;sprof_tally(pcs,2,0,1,&seen,&inner);
-        assert(sprof_leaf_other==before+1 && sprof_step==1 && sprof_marks[0].count==0 && !seen);
+        assert(sprof_leaf_other==before+1 && sprof_step==4 && sprof_marks[0].count==0 && !seen);
         for(unsigned i=0;i<SPROF_INNER;i++) if(sprof_inner[i].key==(SPROF_SITE|site)) site_count=sprof_inner[i].count;
         assert(site_count==1);
         uintptr_t lost[1]={0x1000};before=sprof_leaf_unknown;sprof_tally(lost,1,2,0,&seen,&inner);assert(sprof_leaf_unknown==before+1);
@@ -176,4 +182,5 @@ static void test_sample_profile(void) {
     for(unsigned k=0;k<SPROF_MARKS;k++) sprof_marks[k].count=sprof_marks[k].step=0;
     ui_thread=saved_ui;stats.issued=saved_issued;stats.active=saved_active;gate_sim_started.QuadPart=saved_sim;
     printf("sample profile tables/lookups/chains/live walk/bounds/tally/rows/overflow/status/arm/follow/restore tests PASS\n");
+    x4_build=saved_build;
 }

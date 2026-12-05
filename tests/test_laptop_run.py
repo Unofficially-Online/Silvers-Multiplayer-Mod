@@ -754,5 +754,108 @@ class Driver(unittest.TestCase):
                          ['repo', 'overlay', 'snapshot', 'lane', 'name', 'first_profile', 'clients', 'solo', 'log', 'timeout', 'allowed', 'until'])
 
 
+
+class Rescue(unittest.TestCase):
+    """A job stopped from here (over its time, or interrupted): its clients' logs from their profiles into its run folder
+    before the profiles are used again (4 Dec: an empbomb run over its 15 minutes lost all three clients' logs)."""
+    OUT = ('21:07:10 driver: x4ls in C:\\x4mp\\t\\repo, session None\n'
+           'client 1: own X4 settings (X4LS_CLIENT_CONFIG, test) texturequality=low\n'
+           'client 1: pid 8396, profile 45850, view C:\\x4ls-lanes-pc2-a\\c1\n'
+           'client 1: released 1 instance mutex handle(s)\n'
+           'client 2: pid 12544, profile 45851, view C:\\x4ls-lanes-pc2-a\\c2\n'
+           'client 3: pid 2080, profile 45853, view C:\\x4ls-lanes-pc2-a\\c3\n'
+           'tick 9651 (game 5.4 min, 0.43x real time), in sync\n')
+
+    def test_the_clients_profiles_are_read_from_the_jobs_output(self):
+        self.assertEqual(lr.client_profiles(self.OUT), [(1, 45850), (2, 45851), (3, 45853)])
+        self.assertEqual(lr.client_profiles('play: 3 clients, relay ticks 14441\n'), [])   # no X4 started: nothing to rescue
+        self.assertEqual(lr.client_profiles(''), [])
+
+    def test_the_script_copies_only_and_names_the_run_in_the_jobs_output(self):
+        text = lr.rescue_script('C:\\x4mp\\t\\jobs\\j', 'C:\\x4mp\\t\\repo\\.local\\runs', [(1, 45850), (3, 45853)])
+        self.assertIn("$job = 'C:\\x4mp\\t\\jobs\\j'; $runs = 'C:\\x4mp\\t\\repo\\.local\\runs'", text)
+        self.assertIn("@('1:45850', '3:45853')", text)
+        self.assertIn("('x4ls-c' + $k + '.log')", text)
+        self.assertIn('"engine-output.log"', text)
+        self.assertIn('Add-Content -LiteralPath (Join-Path $job "out.log")', text)
+        self.assertIn("GetFolderPath('MyDocuments')", text)
+        self.assertNotIn('Remove-Item', text)
+        self.assertNotIn('Move-Item', text)
+
+    @unittest.skipUnless(sys.platform == 'win32', 'PowerShell')
+    def test_the_script_in_powershell_on_synthetic_profiles(self):
+        """The script as the test PC runs it, on folders of this test only (never a real X4 profile): the newest run since
+        the job's folder gets each client's log as engine-output.log, the crash note and census records; an older run and
+        another profile's files are left alone; the lines go to the job's out.log."""
+        import os
+        import time
+        with tempfile.TemporaryDirectory() as tmp:
+            tmp = Path(tmp)
+            docs, runs = tmp / 'profiles', tmp / 'repo' / '.local' / 'runs'   # the tree's runs, as the fetch reads them
+            (runs / '20261204-200000').mkdir(parents=True)            # an older run
+            old = time.time() - 3600
+            os.utime(runs / '20261204-200000', (old, old))
+            time.sleep(0.05)
+            job = tmp / 'jobs' / 'j'
+            job.mkdir(parents=True)
+            (job / 'out.log').write_text('started\n', encoding='utf-8')
+            time.sleep(0.05)
+            run = runs / '20261204-210711'
+            run.mkdir()
+            for k, prof in ((1, 45850), (2, 45851)):
+                (docs / str(prof)).mkdir(parents=True)
+                (docs / str(prof) / ('x4ls-c%d.log' % k)).write_text('client %d log\n' % k, encoding='utf-8')
+            (docs / '45850' / 'x4lan-census-0.txt').write_text('census\n', encoding='utf-8')
+            (docs / '45851' / 'x4lan-crash.txt').write_text('CRASH\n', encoding='utf-8')
+            (docs / '45851' / 'x4ls-c7.log').write_text('another lane\n', encoding='utf-8')
+            (docs / '45853').mkdir()                                   # client 3: no log written
+            script = lr.rescue_script(str(job), str(runs), [(1, 45850), (2, 45851), (3, 45853)], docs=str(docs))
+            script = "$ErrorActionPreference = 'Stop'\n" + script
+            out = subprocess.run(['powershell', '-NoProfile', '-NonInteractive', '-ExecutionPolicy', 'Bypass', '-EncodedCommand',
+                                  base64.b64encode(script.encode('utf-16-le')).decode('ascii')],
+                                 capture_output=True, text=True, timeout=120)
+            self.assertEqual(out.returncode, 0, out.stderr)
+            self.assertIn('rescue: run ' + str(run), out.stdout)
+            self.assertEqual((run / 'client1' / 'engine-output.log').read_text(encoding='utf-8'), 'client 1 log\n')
+            self.assertEqual((run / 'client2' / 'engine-output.log').read_text(encoding='utf-8'), 'client 2 log\n')
+            self.assertTrue((run / 'client1' / 'x4lan-census-0.txt').is_file())
+            self.assertTrue((run / 'client2' / 'x4lan-crash.txt').is_file())
+            self.assertFalse((run / 'client2' / 'x4ls-c7.log').exists())
+            self.assertFalse((run / 'client3' / 'engine-output.log').exists())
+            self.assertIn('rescue: client3 (profile 45853): nothing there', out.stdout)
+            self.assertEqual(list((runs / '20261204-200000').iterdir()), [])
+            self.assertTrue((docs / '45850' / 'x4ls-c1.log').is_file())   # copies only
+            self.assertEqual(lr.run_dirs((job / 'out.log').read_text(encoding='utf-8')), [str(run)])
+
+    def test_a_stop_with_the_job_folder_rescues_after_the_processes_and_before_the_clean(self):
+        calls = []
+
+        class R:
+            @staticmethod
+            def ps(script, **k):
+                calls.append('rescue' if 'rescue:' in script else 'stop' if 'Stop-Process' in script else 'ps')
+                return ''
+
+            @staticmethod
+            def ssh(command, **k):
+                calls.append('clean' if 'x4ls.py clean' in command else 'ssh')
+                return ''
+
+        laptop = object.__new__(lr.Laptop)
+        laptop.args = mock.Mock(cfg={}, lanes='C:\\x4ls-lanes-pc2-a', locks=['pc2-a'])
+        laptop.base, laptop.python, laptop.r = 'C:\\x4mp\\t', 'py', R
+        laptop.facts = lambda: {'drivers': []}
+        laptop.job_text = self.OUT
+        laptop.stop('C:\\x4mp\\t\\jobs\\j')
+        self.assertEqual(calls, ['stop', 'rescue', 'clean'])
+        calls.clear()
+        laptop.stop()                                                  # the stop command: no job, nothing to rescue
+        self.assertEqual(calls, ['stop', 'clean'])
+        calls.clear()
+        laptop.job_text = 'play: 3 clients\n'                          # stopped before its X4 started
+        laptop.stop('C:\\x4mp\\t\\jobs\\j')
+        self.assertEqual(calls, ['stop', 'clean'])
+
+
 if __name__ == '__main__':
     unittest.main()

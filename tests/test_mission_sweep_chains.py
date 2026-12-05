@@ -10,6 +10,7 @@ against the stock md.xsd (X4LAN_X4RE, about two minutes to compile).
 import importlib.util
 import json
 import os
+import sys
 from pathlib import Path
 import re
 import tempfile
@@ -21,7 +22,9 @@ from lupa.luajit21 import LuaRuntime
 
 ROOT = Path(__file__).resolve().parents[1]
 DEV = ROOT / 'tools/dev'
-GAMEDATA = Path(os.environ.get('X4LAN_GAMEDATA', ROOT / '.local/x4ls/gamedata'))
+sys.path.insert(0, str(ROOT / 'src'))
+from lockstep.launcher.gamedata import current as gamedata_tree  # noqa: E402  (the cache's tree)
+GAMEDATA = gamedata_tree(Path(os.environ.get('X4LAN_GAMEDATA', ROOT / '.local/x4ls/gamedata')))
 X4RE = Path(os.environ.get('X4LAN_X4RE', ROOT.parent / 'x4-re'))
 
 

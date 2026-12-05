@@ -723,6 +723,412 @@ class StoryCopyTests(unittest.TestCase):
                 type(self).schema = schema
                 for name, text in files.items():
                     self.assertTrue(schema.validate(etree.fromstring(text.encode('utf-8'))), (name, schema.error_log))
+            # the steps the stories wait in are looked after (3 Dec): "fly to the wreck" gets the slot's new player object
+            # after a continue, and its wreck, gone without the library noticing, would take the library's failure path
+            steps, left = copies.library_steps(copies.stock_tree(root, copies.plot_of(story))[0])
+            self.assertIn(copies.Step('Ch2_2_Approach_TraderWreck_Ref', 'ApproachObject', True, False, True), steps)
+            self.assertIn(copies.Step('Ch2_2_Approach_TraderWreck_Ref', 'ApproachTarget', False, False, True), steps)
+            self.assertEqual(left, [])
+            watch = cadet.find(f"cues/cue[@name='Start']/cues/cue[@name='{copies.WATCH_CUE}']")
+            self.assertIn('Ch2_2_Approach_TraderWreck_Ref.state == cuestate.complete and (not @Ch2_2_Approach_TraderWreck_Ref'
+                          '.$ApproachObject.exists or (@Ch2_2_Approach_TraderWreck_Ref.$ApproachObject != player.entity and '
+                          '@global.$X4LAN_Players.indexof.{@Ch2_2_Approach_TraderWreck_Ref.$ApproachObject}))',
+                          [c.get('value') for c in watch.find('conditions/check_any')])
+            self.assertIsNotNone(plot.find(f"cues/cue[@name='Start']/cues/cue[@name='{copies.WATCH_CUE}']"))
+            # what the copies hold of objects they did not make, and that nothing looks after, is the known list: a new
+            # one (a game update, a change of the copies) fails here until it is looked at; no copy reads another
+            # player's script
+            copied = {story['script'], yaki['script']}
+            rows = {e['script']: copies.held_objects(ET.fromstring(files[e['target']].split('-->', 1)[1]), copied)
+                    for e in (story, yaki)}
+            self.assertEqual([r for held in rows.values() for r in held if r.kind == 'script'], [])
+            loose = {(script, r.kind, r.cue, r.what) for script, held in rows.items() for r in copies.unguarded(held)}
+            self.assertEqual(loose - KNOWN_UNGUARDED, set(), 'new unguarded holds: look at them (step watch, KNOWN_UNGUARDED)')
+            self.assertEqual(KNOWN_UNGUARDED - loose, set(), 'holds gone or guarded now: take them off KNOWN_UNGUARDED')
+
+
+# What the stock cadet story and Story_Yaki hold that the step watch does not look after (9.00 with the DLCs of the
+# release check; test_the_stock_cadet_story_and_story_yaki). The cadet start's own story: nothing. Story_Yaki: listeners
+# on the world's stations, ships and fleets it finds or is given (a listener of player 1's stock script holds the same),
+# and one library step under an instantiating cue (its running instance has no name the watch could use). Each is the
+# stock script's own way; what a player of a copy meets there is a live test's (after the RESUME: the players at each
+# objective at different times and in different orders).
+KNOWN_UNGUARDED = {
+    ('Story_Yaki', 'listener', 'Secret_Service_Station_Dock_Destroyed', '$SecretServiceStationDockingAreas'),
+    ('Story_Yaki', 'listener', 'Secret_Service_Station_Destroyed', '$SecretServiceStation'),
+    ('Story_Yaki', 'listener', 'Disable_Current_Cover_Handler_v2', '$CoverShip'),
+    ('Story_Yaki', 'listener', 'Disable_Current_Cover_Handler', '$CoverShip'),
+    ('Story_Yaki', 'listener', 'Wingmate_Station_Dock_Destroyed', '$WingmateDespawnStationDock'),
+    ('Story_Yaki', 'listener', 'Ch1_Escort_Ship_Or_Station_Destroyed_Before_Departure', '$EscortShipDockStation'),
+    ('Story_Yaki', 'listener', 'Ch3_4_Wave_1_Defeated', '$OutpostAttackWave_1'),
+    ('Story_Yaki', 'listener', 'Ch3_4_Wave_2_Defeated', '$OutpostAttackWave_2'),
+    ('Story_Yaki', 'listener', 'Ch5_Equipment_Dock_Destroyed', '$TerranEquipmentDock'),
+    ('Story_Yaki', 'listener', 'Ch5_Equipment_Dock_Destroyed', '$TerranEquipmentDockDockingAreas'),
+    ('Story_Yaki', 'step', 'Ch5_1_Approach_EquipmentDock_Ref.ApproachObject', 'player.entity'),
+    ('Story_Yaki', 'step', 'Ch5_1_Approach_EquipmentDock_Ref.ApproachTarget', '$TerranEquipmentDock'),
+    ('Story_Yaki', 'listener', 'Target_Destroyed', '$TerranFleetAttackTarget'),
+    ('Story_Yaki', 'listener', 'Xenon_Shipyard_Destroyed', '$XenonShipyards'),
+    ('Story_Yaki', 'listener', 'Deactivate_Xenon_Horde_Replenishment', '$EarthXenonHordeCommander'),
+    ('Story_Yaki', 'listener', 'Deactivate_Xenon_Horde_Replenishment', '$TerranTarget'),
+}
+
+
+# ------------------------------------------------------------- the steps a copy waits in, looked after (3 Dec)
+
+# Own text in the shape of a start script whose steps wait in md.LIB_Generic's libraries (not the game's files): a step
+# watching the player's object by the library's default and its own wreck, one naming player.entity, one watching other
+# objects, one location step on another object (a library without a failure cue), one library step under an
+# instantiating cue, one inside a library of the script, and a library step of another kind.
+GS_STEPS = '''<?xml version="1.0" encoding="utf-8"?>
+<mdscript name="GS_Terran1" xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance" xsi:noNamespaceSchemaLocation="md.xsd">
+  <cues>
+    <cue name="Start" namespace="this" module="x4ep1_gamestart_terran1" version="3">
+      <conditions>
+        <event_cue_completed cue="md.Setup_Gamestarts.X4ep1_Gamestart_Terran_Shared"/>
+      </conditions>
+      <actions>
+        <set_value name="$MissionCue" exact="this"/>
+        <find_station name="$Gate" space="player.sector"/>
+      </actions>
+      <cues>
+        <cue name="Ch2_2_Rescue">
+          <conditions><event_cue_signalled/></conditions>
+          <actions><create_object name="$TraderWreck" macro="macro.wreck_macro" sector="player.sector"/></actions>
+          <cues>
+            <cue name="Ch2_2_Approach_TraderWreck_Ref" ref="md.LIB_Generic.ApproachObject_Handler">
+              <param name="ApproachTarget"    value="$TraderWreck"/>
+              <param name="ApproachDistance"  value="2km"/>
+              <param name="SuccessSignalCue"  value="Ch2_2_Clean_Up"/>
+              <param name="FailureSignalCue"  value="Ch2_2_Rescue_Failed"/>
+            </cue>
+            <cue name="Ch2_2_Clean_Up">
+              <conditions><event_cue_signalled/></conditions>
+              <actions><signal_cue cue="md.GS_Terran1.Ch2_3_Fight"/></actions>
+            </cue>
+            <cue name="Ch2_2_Rescue_Failed">
+              <conditions><event_cue_signalled/></conditions>
+              <actions><destroy_object object="$TraderWreck"/></actions>
+            </cue>
+          </cues>
+        </cue>
+        <cue name="Ch1_2_Approach_Ref" ref="md.LIB_Generic.ApproachLocation_Handler">
+          <param name="ApproachObject"    value="player.entity"/>
+          <param name="ApproachSector"    value="$Sector"/>
+        </cue>
+        <cue name="Escort_Approach_Ref" ref="md.LIB_Generic.ApproachObject_Handler">
+          <param name="ApproachObject"    value="$EscortShip"/>
+          <param name="ApproachTarget"    value="$Gate"/>
+        </cue>
+        <cue name="Escort_Location_Ref" ref="md.LIB_Generic.ApproachLocation_Handler">
+          <param name="ApproachObject"    value="$EscortShip"/>
+          <param name="ApproachSector"    value="$Sector"/>
+        </cue>
+        <cue name="Gate_Destroyed">
+          <conditions><event_object_destroyed object="$Gate"/></conditions>
+          <actions><destroy_object object="$Gate"/></actions>
+        </cue>
+        <cue name="Ch2_3_Fight">
+          <conditions><event_cue_signalled/></conditions>
+          <cues>
+            <cue name="Sector_Ref" ref="md.LIB_Generic.ReachedSector">
+              <param name="TargetSector"    value="$Sector"/>
+            </cue>
+          </cues>
+        </cue>
+        <cue name="Each_Station" instantiate="true">
+          <conditions><event_cue_signalled/></conditions>
+          <cues>
+            <cue name="Each_Station_Approach_Ref" ref="md.LIB_Generic.ApproachObject_Handler">
+              <param name="ApproachTarget"    value="event.param"/>
+            </cue>
+          </cues>
+        </cue>
+        <library name="Approach_Again">
+          <cues>
+            <cue name="Again_Ref" ref="md.LIB_Generic.ApproachObject_Handler">
+              <param name="ApproachTarget"  value="$Again"/>
+            </cue>
+          </cues>
+        </library>
+        <cue name="Speak_Ref" ref="md.LIB_Dialog.Speak_Actor">
+          <param name="Actor"               value="$WingmateActor"/>
+        </cue>
+      </cues>
+    </cue>
+    <cue name="PatchSVCourtRelations" module="x4ep1_gamestart_terran1">
+      <conditions><event_game_loaded/></conditions>
+      <actions><set_faction_relation faction="faction.player" otherfaction="faction.court" value="0.1"/></actions>
+    </cue>
+  </cues>
+</mdscript>
+'''
+Step = copies.Step
+STEPS = [Step('Ch2_2_Approach_TraderWreck_Ref', 'ApproachObject', True, False, True),   # the player's: the approach reads it
+         Step('Ch2_2_Approach_TraderWreck_Ref', 'ApproachTarget', False, False, True),  # its own wreck
+         Step('Ch1_2_Approach_Ref', 'ApproachObject', True, True, False),               # a sector event's: begins again
+         Step('Escort_Approach_Ref', 'ApproachObject', False, False, True),
+         Step('Escort_Approach_Ref', 'ApproachTarget', False, False, True),
+         Step('Escort_Location_Ref', 'ApproachObject', False, False, False),            # no failure cue in that library
+         Step('Sector_Ref', 'TargetObject', True, True, True)]
+
+
+def steps_data(folder, text=GS_STEPS):
+    root = Path(folder) / 'steps'
+    (root / 'ego_dlc_terran/md').mkdir(parents=True)
+    (root / 'ego_dlc_terran/md/gs_terran1.xml').write_text(text, encoding='utf-8')
+    return root
+
+
+def made_before(e, root, watch=None):
+    """The entry as a launcher before made it: no 'watch' (before 3 Dec) or an older form of it, the hash of that copy."""
+    old = {k: v for k, v in e.items() if k != 'watch'}
+    if watch is not None:
+        old['watch'] = watch
+    tree, _ = copies.stock_tree(root, copies.plot_of(old))
+    old['sha256'] = copies.sha256_text(copies.copy_text(tree, old['script'], old['cue'], old['slot'], old.get('faction'), None,
+                                                        old.get('module'), old.get('links'), watch))
+    return old
+
+
+class StepWatchTests(unittest.TestCase):
+    """A step a story waits in (md.LIB_Generic's approach and sector libraries) keeps the objects it was given and notices
+    a loss only by an event. A continued game takes players 2..N's player objects out of the save
+    (src/lockstep/launcher/milestone.py), and a copy's step that waited on one watched an object that was gone (3 Dec,
+    0.25.2: player 3's cadet story stuck at "fly to the wreck", Component 0x0 at the load, $ApproachObject.sector every
+    2 s); a target can go without the step noticing too. Synthetic scripts (own text); that X4 renews or fails the steps
+    so, as each player, is a live run's (a continue with players at a step; a step's target gone)."""
+
+    def setUp(self):
+        self.dir = tempfile.TemporaryDirectory()
+        self.addCleanup(self.dir.cleanup)
+        self.root = steps_data(self.dir.name)
+
+    def test_the_steps_and_the_objects_they_watch(self):
+        tree, _ = copies.stock_tree(self.root, CADET)
+        steps, left = copies.library_steps(tree)
+        self.assertEqual(steps, STEPS)   # defaults, player.entity named, other objects; not another library's step
+        self.assertEqual(left, [('Each_Station_Approach_Ref', 'instantiated'), ('Again_Ref', 'in_library')])
+        twice = GS_STEPS.replace('<cue name="Ch2_3_Fight">', '<cue name="Sector_Ref"><cues/></cue><cue name="Ch2_3_Fight">')
+        steps, left = copies.library_steps(ET.fromstring(twice.encode()))
+        self.assertEqual((steps, left[0]), (STEPS[:-1], ('Sector_Ref', 'name')))   # a name the script uses twice names no step
+        none = GS_STEPS.replace('<param name="ApproachTarget"    value="$Gate"/>', '<param name="ApproachTarget"    value="null"/>')
+        self.assertNotIn(STEPS[4], copies.library_steps(ET.fromstring(none.encode()))[0])   # a null object watches nothing
+
+    def test_a_slots_copy_looks_after_its_steps(self):
+        for k in (2, 3, 8):
+            with self.subTest(slot=k):
+                [story] = copies.story_entries(CADET, T1, k, self.root)
+                self.assertEqual(story['watch'], copies.WATCH)
+                text = copies.generate([story], self.root)[story['target']]
+                cadet = ET.fromstring(text.split('-->', 1)[1])
+                self.assertEqual([c.get('name') for c in cadet.find('cues')], ['Start'])
+                start = cadet.find("cues/cue[@name='Start']")
+                # under the root cue (its frames are the slot's: the root cue's claim, a continued game's script name), last
+                watch = start.find('cues')[-1]
+                self.assertEqual(watch.attrib, {'name': 'X4LAN_StepWatch', 'instantiate': 'true', 'checkinterval': '3s'})
+                self.assertEqual(len(cadet.findall(".//cue[@name='X4LAN_StepWatch']")), 1)
+                # only in a frame of the slot's own player, once the probe named it (never as player 1, never before the take)
+                guard, wake = list(watch.find('conditions'))
+                self.assertEqual(guard.get('value'), f'player.entity.exists and @global.$X4LAN_Players.{{{k}}} == player.entity')
+                self.assertEqual(wake.tag, 'check_any')
+                wakes, actions = [c.get('value') for c in wake], list(watch.find('actions'))
+                for s in STEPS:
+                    gone = f'{s.cue}.state == cuestate.complete and not @{s.cue}.${s.param}.exists'
+                    held = f'@{s.cue}.${s.param}'
+                    moved = (f'{s.cue}.state == cuestate.complete and (not {held}.exists or ({held} != player.entity and '
+                             f'@global.$X4LAN_Players.indexof.{{{held}}}))')
+                    row = f"'[X4LAN] %s slot={k} script=GS_Terran1_P{k} cue={s.cue} param={s.param} "
+                    if s.player:
+                        # the player's object made new, or another player's (a frame before the slot's take ran as
+                        # player 1's): the slot's current one at once (a step waiting for an event on it begins again,
+                        # the stock scripts' set_value + reset_cue)
+                        self.assertIn(moved, wakes)
+                        self.assertNotIn(gone, wakes)
+                        [act] = [a for a in actions if a.get('value') == moved]
+                        self.assertEqual([a.tag for a in act], ['debug_text', 'set_value'] + ['reset_cue'] * s.reset)
+                        self.assertTrue(act[0].get('text').startswith(row % 'PLAYER_REPOINT'))
+                        self.assertEqual(act[1].attrib, {'name': f'{s.cue}.${s.param}', 'exact': 'player.entity'})
+                        if s.reset:
+                            self.assertEqual(act[2].attrib, {'cue': s.cue})
+                        continue
+                    # another object: counted while gone, the library's own failure path at the third check, once
+                    count = f'{s.cue}.$X4LAN_Lost_{s.param}'
+                    counting = f'({gone}) and (not @{count} or @{count} lt 3)'
+                    back = f'not ({gone}) and @{count}'
+                    self.assertIn(counting, wakes)
+                    self.assertIn(back, wakes)
+                    [act] = [a for a in actions if a.get('value') == counting]
+                    more, first, lost = list(act)
+                    self.assertEqual((more.tag, more.get('value'), more[0].attrib),
+                                     ('do_if', f'@{count}', {'name': count, 'exact': f'{count} + 1'}))
+                    self.assertEqual((first.tag, first[0].attrib), ('do_else', {'name': count, 'exact': '1'}))
+                    self.assertEqual(lost.get('value'), f'{count} == 3')
+                    self.assertTrue(lost[0].get('text').startswith(row % 'STEP_LOST'))
+                    if s.failure:
+                        fail = lost[1]
+                        self.assertEqual(fail.get('value'), f'@{s.cue}.$FailureSignalCue')
+                        self.assertEqual([(a.tag, a.attrib) for a in fail], [('signal_cue', {'cue': f'{s.cue}.$FailureSignalCue'}),
+                                                                             ('cancel_cue', {'cue': s.cue})])
+                    else:
+                        self.assertEqual(len(lost), 1)   # named only: that library has no failure path
+                    [drop] = [a for a in actions if a.get('value') == back]
+                    self.assertEqual([(a.tag, a.attrib) for a in drop], [('remove_value', {'name': count})])
+                self.assertEqual(len(actions), sum(1 if s.player else 2 for s in STEPS))
+                # the steps themselves as the stock script has them; the copy's own wreck, its own name
+                ref = start.find(".//cue[@name='Ch2_2_Approach_TraderWreck_Ref']")
+                self.assertEqual([p.get('name') for p in ref], ['ApproachTarget', 'ApproachDistance', 'SuccessSignalCue', 'FailureSignalCue'])
+                self.assertEqual(start.find(".//cue[@name='Ch2_2_Rescue']/actions/create_object").get('name'), '$TraderWreck')
+                self.assertEqual(start.find(".//cue[@name='Ch2_2_Clean_Up']/actions/signal_cue").get('cue'), f'md.GS_Terran1_P{k}.Ch2_3_Fight')
+                self.assertEqual(copies.slot_plots({str(k): {'plots': [story]}})[k][0]['watch'], 2)
+                if os.environ.get('X4LAN_MD_SCHEMA') == '1' and etree is not None and MD_XSD.is_file():
+                    schema = getattr(type(self), 'schema', None) or etree.XMLSchema(etree.parse(str(MD_XSD)))
+                    type(self).schema = schema
+                    self.assertTrue(schema.validate(etree.fromstring(text.encode('utf-8'))), schema.error_log)
+
+    def test_a_copy_without_such_steps_is_as_before(self):
+        root = game_data(self.dir.name)   # the synthetic headquarters plot: no library step
+        e = copies.entry('hq', 2, root)
+        self.assertEqual(e['watch'], copies.WATCH)
+        self.assertEqual(e['sha256'], made_before(e, root)['sha256'])
+        self.assertNotIn('X4LAN_StepWatch', copies.generate([e], root)[e['target']])
+
+    def test_an_entry_made_before_is_copied_as_before_and_a_continue_makes_it_again(self):
+        [new] = copies.story_entries(CADET, T1, 3, self.root)
+        self.assertEqual(new['watch'], 2)
+        # the first form of the watch (3 Dec): copied as it was made, its player steps renewed when their object is gone
+        # only; a continue makes it again in the form of now
+        first = made_before(new, self.root, 1)
+        self.assertNotEqual(first['sha256'], new['sha256'])
+        text = copies.generate([first], self.root)[first['target']]
+        self.assertIn("Ch2_2_Approach_TraderWreck_Ref.state == cuestate.complete and not "
+                      "@Ch2_2_Approach_TraderWreck_Ref.$ApproachObject.exists", text)
+        self.assertNotIn('$X4LAN_Players.indexof', text)
+        self.assertEqual(copies.watched(first, self.root), new)
+        with self.assertRaisesRegex(copies.PlotError, 'another launcher version'):
+            copies.watched(dict(first, sha256=new['sha256']), self.root)
+        old = made_before(new, self.root)
+        self.assertNotEqual(old['sha256'], new['sha256'])
+        # a session made before keeps its copies (and their hashes) on a launcher with the watch...
+        self.assertNotIn('X4LAN_StepWatch', copies.generate([old], self.root)[old['target']])
+        with self.assertRaisesRegex(copies.PlotError, 'another launcher version'):
+            copies.generate([dict(old, watch=copies.WATCH)], self.root)
+        # ...and x4ls continue makes its entry as it is made now, from this PC's game data
+        self.assertEqual(copies.watched(old, self.root), new)
+        self.assertIs(copies.watched(new, self.root), new)
+        self.assertIn('X4LAN_StepWatch', copies.generate([copies.watched(old, self.root)], self.root)[new['target']])
+        # only when that game data makes the session's own copy
+        with self.assertRaisesRegex(copies.PlotError, 'another launcher version'):
+            copies.watched(dict(old, sha256='0' * 64), self.root)
+        other = steps_data(Path(self.dir.name) / 'other', GS_STEPS.replace('2km', '3km'))
+        with self.assertRaisesRegex(copies.PlotError, "game files are not the session's"):
+            copies.watched(old, other)
+        with self.assertRaises(copies.PlotError):
+            copies.watched(old, Path(self.dir.name) / 'none')
+        for bad in (3, 'yes', True, 0, 1.0):
+            with self.subTest(watch=bad), self.assertRaises(copies.PlotError):
+                copies.check_entry(dict(new, watch=bad))
+
+    def test_a_script_with_a_cue_of_the_watchs_name_is_refused(self):
+        root = steps_data(Path(self.dir.name) / 'named', GS_STEPS.replace('"Ch2_3_Fight"', '"X4LAN_StepWatch"').replace(
+            'md.GS_Terran1.Ch2_3_Fight', 'md.GS_Terran1.X4LAN_StepWatch'))
+        with self.assertRaisesRegex(copies.PlotError, 'has a cue X4LAN_StepWatch of its own'):
+            copies.story_entries(CADET, T1, 2, root)
+
+
+# Own text: what a script can hold of objects (held_objects).
+HOLDS = '''<mdscript name="Story_Test">
+  <cues>
+    <cue name="Start" namespace="this">
+      <actions>
+        <create_ship name="$Trader" macro="macro.ship_macro" zone="player.zone"/>
+        <find_object_component groupname="$TraderEngines" object="$Trader" class="class.engine" multiple="true"/>
+        <create_ship name="$Escort" macro="macro.ship_macro" zone="player.zone"/>
+        <add_to_group groupname="$Squad" object="$Escort"/>
+        <find_station name="$Station" space="player.sector"/>
+        <set_value name="$Picked" exact="md.Story_Other.Start.$Ship"/>
+      </actions>
+      <cues>
+        <cue name="Trader_Lost"><conditions><event_object_destroyed object="$Trader"/></conditions></cue>
+        <cue name="Squad_Lost"><conditions><event_object_destroyed group="$Squad"/></conditions></cue>
+        <cue name="Station_Lost"><conditions><event_object_destroyed object="$Station"/></conditions></cue>
+        <cue name="Player_Lost"><conditions><event_object_destroyed object="player.entity"/></conditions></cue>
+        <cue name="Shared_Lost"><conditions><event_object_destroyed object="md.Story_Shared.Start.$Ship"/></conditions></cue>
+        <cue name="Clean_Up">
+          <conditions><event_cue_signalled/></conditions>
+          <actions>
+            <destroy_group group="$TraderEngines"/>
+            <destroy_object object="$Station"/>
+            <destroy_object object="$Picked"/>
+            <destroy_object object="event.param"/>
+            <signal_cue cue="md.Story_Other.Start"/>
+          </actions>
+        </cue>
+        <cue name="Fly_Ref" ref="md.LIB_Generic.ApproachObject_Handler">
+          <param name="ApproachTarget" value="$Station"/>
+        </cue>
+        <cue name="Each" instantiate="true">
+          <conditions><event_cue_signalled/></conditions>
+          <cues>
+            <cue name="Each_Ref" ref="md.LIB_Generic.ApproachObject_Handler">
+              <param name="ApproachTarget" value="global.$Target"/>
+            </cue>
+          </cues>
+        </cue>
+      </cues>
+    </cue>
+  </cues>
+</mdscript>'''
+
+
+class HeldObjectsTests(unittest.TestCase):
+    """What a copy holds of objects it did not make (held_objects, a lint over the copies: the tests keep the real
+    stories' list, test_the_stock_cadet_story_and_story_yaki). Synthetic scripts (own text)."""
+
+    def setUp(self):
+        self.dir = tempfile.TemporaryDirectory()
+        self.addCleanup(self.dir.cleanup)
+
+    def test_what_a_script_holds_and_what_looks_after_it(self):
+        H = copies.Held
+        rows = copies.held_objects(ET.fromstring(HOLDS), copied={'Story_Other'})
+        self.assertEqual(rows, [
+            H('script', 'Start', 'md.Story_Other.', 'script', ''),     # another player's copy, read by its stock name
+            H('listener', 'Trader_Lost', '$Trader', 'own', ''),
+            H('listener', 'Squad_Lost', '$Squad', 'own', ''),          # a group the script fills with its own
+            H('listener', 'Station_Lost', '$Station', 'found', ''),
+            H('listener', 'Player_Lost', 'player.entity', 'player', ''),
+            H('listener', 'Shared_Lost', 'md.Story_Shared.Start.$Ship', 'shared', ''),
+            H('destroy', 'Clean_Up', '$TraderEngines', 'own', ''),     # parts found in its own trader
+            H('destroy', 'Clean_Up', '$Station', 'found', ''),
+            H('destroy', 'Clean_Up', '$Picked', 'other', ''),
+            H('destroy', 'Clean_Up', 'event.param', 'event', ''),
+            H('script', 'Clean_Up', 'md.Story_Other.', 'script', ''),
+            H('step', 'Fly_Ref.ApproachObject', 'player.entity', 'player', 'watch'),
+            H('step', 'Fly_Ref.ApproachTarget', '$Station', 'found', 'watch'),
+            H('step', 'Each_Ref.ApproachObject', 'player.entity', 'player', ''),   # an instance's: no name to watch it by
+            H('step', 'Each_Ref.ApproachTarget', 'global.$Target', 'shared', '')])
+        self.assertEqual([(r.kind, r.cue, r.what) for r in copies.unguarded(rows)], [
+            ('script', 'Start', 'md.Story_Other.'), ('listener', 'Station_Lost', '$Station'),
+            ('listener', 'Player_Lost', 'player.entity'), ('listener', 'Shared_Lost', 'md.Story_Shared.Start.$Ship'),
+            ('destroy', 'Clean_Up', '$Station'), ('destroy', 'Clean_Up', '$Picked'), ('script', 'Clean_Up', 'md.Story_Other.'),
+            ('step', 'Each_Ref.ApproachObject', 'player.entity'), ('step', 'Each_Ref.ApproachTarget', 'global.$Target')])
+
+    def test_the_synthetic_cadet_set_holds_nothing_unguarded_and_reads_no_other_players_script(self):
+        root = terran_data(self.dir.name).scripts
+        story, yaki = copies.story_entries(CADET, T1, 2, root, None, copies.follow_on(T1))
+        files = copies.generate([story, yaki], root)
+        for e in (story, yaki):
+            rows = copies.held_objects(ET.fromstring(files[e['target']].split('-->', 1)[1]), {story['script'], yaki['script']})
+            self.assertEqual([r for r in rows if r.kind == 'script'], [])
+            self.assertEqual(copies.unguarded(rows), [])
+
+    def test_the_held_report_of_a_session(self):
+        root = steps_data(self.dir.name)
+        [story] = copies.story_entries(CADET, T1, 2, root)
+        lines = copies.held_report([story], root)
+        self.assertIn('  GS_Terran1_P2 step Ch2_2_Approach_TraderWreck_Ref.ApproachTarget $TraderWreck own watch', lines)
+        self.assertIn('! GS_Terran1_P2 listener Gate_Destroyed $Gate found -', lines)
+        self.assertIn('! GS_Terran1_P2 destroy Gate_Destroyed $Gate found -', lines)
 
 
 if __name__ == '__main__':

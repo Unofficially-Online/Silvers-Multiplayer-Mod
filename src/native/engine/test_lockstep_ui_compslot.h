@@ -108,6 +108,12 @@ static void test_ui_compslot(void) {
         assert(uics_slot_seat(2,UICS_CLASS_CONTROL,seat) && !uics_slot_seat(2,UICS_CLASS_AIRLOCK,seat) && !uics_slot_seat(2,UICS_CLASS_CONTROL,other) &&
                !uics_slot_seat(1,UICS_CLASS_CONTROL,seat));
         pfslots[2].walking=0;assert(!uics_slot_seat(2,UICS_CLASS_CONTROL,seat));
+        /* the seat's click in the slot's record: GET_UP marked PFOOT_SEAT_CLICK (the key itself does nothing on foot) */
+        {   const LONG live=pnat_live;const pstk_record build=pstk_build;memset(&pstk_build,0,sizeof(pstk_build));
+            pnat_live=0;assert(!uics_seat_record() && !pstk_build.count);
+            pnat_live=1;assert(uics_seat_record() && pstk_build.count==1 && pstk_build.events[0].kind==PSTK_ACTION &&
+                               pstk_build.events[0].id==PFOOT_GET_UP && pstk_build.events[0].value==PFOOT_SEAT_CLICK);
+            pnat_live=live;pstk_build=build;}
         /* the airlock of the own ship: only while the slot may leave (alive, walking, the death module with its suit) */
         {   const int darmed=pdeath_armed,dsuit=pdeath_suit,seated=pslots[2].seated,pwalking=pslots[2].walking;const unsigned count=pilot_slot_count,dead=pilot_slots[1].dead;
             const pdeath_slot was=pdeath_slots[1];

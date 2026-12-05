@@ -118,8 +118,10 @@ static void test_gravidar_wide(void) {
     gwide_armed=gwide_installed=gwide_restored=INT32_MIN;gwide_calls=gwide_kept=gwide_entries=gwide_flushes=gwide_direct=gwide_max=gwide_late=UINT64_MAX;
     gwide_pending=UINT_MAX;gwide_failures=INT64_MIN;gwide_stage="sort_neighbours";InterlockedExchange(&gwide_active,(LONG)(-2147483647-1));
     gwide_sorts=gwide_settles=gwide_sectors=gwide_moved=gwide_unmapped=gwide_order_hash=UINT64_MAX;gwide_permuted=INT32_MIN;gwide_mode=GWIDE_MODE_WIDE;
+    gwide_unnamed_now=gwide_sort_qpc=gwide_step_qpc_max=UINT64_MAX;
     char status[640];int n=gwide_status(status,sizeof(status));assert(n>0 && n+strlen("[X4LAN] NATIVE_GATE GRAVIDAR_WIDE_STOP \n")<640);
     gwide_sorts=gwide_settles=gwide_sectors=gwide_moved=gwide_unmapped=gwide_order_hash=0;gwide_permuted=0;gwide_mode=GWIDE_MODE_OFF;
+    gwide_unnamed_now=gwide_sort_qpc=gwide_step_qpc_max=0;
     gwide_armed=gwide_installed=gwide_restored=0;InterlockedExchange(&gwide_active,0);test_gwide_world();gwide_stage="idle";gwide_apply_override=NULL;
     printf("Gravidar wide-list applies: kept/flushed in order/empty in place/sector entries/stale/foreign/exception/stop/call site/arming/status tests PASS\n");
 }
@@ -188,6 +190,9 @@ static void test_gravidar_wide_sort(void) {
     /* The publish: A becomes 1,0,3,2 (saved 60, 77, 7b, then the unmapped 902) with indices remapped; B and C stay. */
     gwide_publish(worker,0);
     assert(test_gsort_inner_calls==4 && gwide_permuted && gwide_sorts==1 && gwide_sectors==1 && gwide_moved==4 && gwide_unmapped==1 && !gwide_failures);
+    /* The unnamed zone is a level of this sort and a sum, under names the degraded watch does not take ('unmapped' it would). */
+    {char row[640];assert(gwide_unnamed_now==1 && gwide_status(row,sizeof(row))>0 && strstr(row," unnamed=1 order=") && strstr(row," unnamed_now=1 sort_us=") &&
+        strchr(strstr(row," sort_us="),'/') && !strstr(row,"unmapped"));}
     assert(test_gsort_zone(0)==test_gsort_zones[1] && test_gsort_zone(1)==test_gsort_zones[0] && test_gsort_zone(2)==test_gsort_zones[3] &&
            test_gsort_zone(3)==test_gsort_zones[2] && test_gsort_zone(5)==test_gsort_zones[4] && test_gsort_zone(6)==test_gsort_zones[5]);
     assert(*(uintptr_t*)(test_gsort_groups+GWIDE_NEAR)==0x1001 && *(uintptr_t*)(test_gsort_groups+3*GWIDE_GROUP+GWIDE_NEAR)==0x1002);

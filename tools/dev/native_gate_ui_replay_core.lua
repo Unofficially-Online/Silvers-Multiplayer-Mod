@@ -1085,6 +1085,15 @@ function K.session(p)
    local claimed=''
    if p.mpp and name=='SignalObject' and args[2]=='accept' and args[3]~=nil then   -- slot 1's too: its menus' lists
     local okd,text=pcall(decimal,args[3])
+    -- Personal missions: an offer another player owns (its slot's generation made it, or that player took it) is not this
+    -- slot's to take. Its menus never list it (S.own_offer), so only a stale or scripted accept names it; that accept is
+    -- refused before any scope or call, on every client (the owner table is the same everywhere). Live r1b (4 Dec): slot 3's
+    -- test accept took slot 2's Mine Disposal offer at the same tick as slot 2's own accept, and the later claim won.
+    local owner=okd and gate.mpp_owner and tonumber(gate.mpp_owner(text)) or 0
+    if owner~=0 and owner~=slot then
+     S.offers_refused=(S.offers_refused or 0)+1
+     return false,'offer_of_slot_'..owner..' SignalObject('..tostring(args[1])..',accept)'
+    end
     claimed=' claim='..tostring(okd and gate.mpp_claim(slot,text)==1)
    end
    if slot~=1 and gate.mpp_scope(slot)~=1 then gate.ui_replay_fail('mpp_scope');return false,'mpp_scope' end
@@ -1339,11 +1348,13 @@ function K.session(p)
   p.local_mark(1)
   return ok,result
  end
- function S.galaxy_signal(signal,value)
+ function S.galaxy_signal(signal,value,value2)
   local galaxy=p.galaxy or (p.offers and p.offers.galaxy)
   if not galaxy then return 'no_galaxy' end
   S.replaying=true;gate.ui_replay_bypass(1)
-  local ok,why_not=pcall(function() stock.SignalObject(galaxy(),signal,value) end)
+  local ok,why_not=pcall(function()
+   if value2==nil then stock.SignalObject(galaxy(),signal,value) else stock.SignalObject(galaxy(),signal,value,value2) end
+  end)
   gate.ui_replay_bypass(0);S.replaying=false
   return ok and 'signalled' or 'error:'..tostring(why_not)
  end
@@ -1780,13 +1791,15 @@ end
 -- read; per slot), so in the canonical frame client k's toggle read slot 1's autopilot (off), took the start branch for
 -- slot 1's player and answered false before any capture: player k's autopilot stayed on. The docked menu's button and
 -- the map's Shift+A (C.ToggleAutoPilot(false)) run in client k's presentation scope and stop slot k's (live, rk16).
-K.SCOPED={obj_dist=true,interact_on=true,interact_rows=true,interact_click=true,company_look=true,fleet_look=true,build_look=true,account=true,ap_toggle=true,seat_take=true,hud_weapons=true,cover_ui=true,cover_button=true,stance_set=true,place=true,suit_to=true,dock_named=true,panel_find=true,hack_yes=true,inv_total=true,trader_pick=true,trader_look=true,itemtrader_buy=true,foot_where=true,transport_list=true,transport_to=true,transport_named=true,target_slot=true,target_obj=true,target_none=true,target_home=true,dock_home=true,suit_home=true,guidance_slot=true,guidance_end=true,guidance_set=true,guidance_look=true,guidance_pos=true,course_look=true,inv_read=true,inv_drop=true,inv_research_seen=true,inv_research_hqs=true,toplevel_tab=true,menu_back=true,escort_colour=true,escort_select=true,escort_map=true,aim_look=true,crosshair_look=true}
+K.SCOPED={obj_dist=true,body_look=true,interact_on=true,interact_rows=true,interact_click=true,company_look=true,fleet_look=true,build_look=true,account=true,ap_toggle=true,seat_take=true,hud_weapons=true,cover_ui=true,cover_button=true,stance_set=true,place=true,suit_to=true,dock_named=true,panel_find=true,hack_yes=true,inv_total=true,trader_pick=true,trader_look=true,itemtrader_buy=true,itemtrader_sell=true,suit_launcher=true,bombs_look=true,foot_where=true,transport_list=true,transport_to=true,transport_named=true,target_slot=true,target_obj=true,target_none=true,target_home=true,dock_home=true,suit_home=true,guidance_slot=true,guidance_end=true,guidance_set=true,guidance_look=true,guidance_pos=true,guidance_asteroid=true,course_look=true,inv_read=true,inv_drop=true,inv_research_seen=true,inv_research_hqs=true,toplevel_tab=true,menu_back=true,escort_colour=true,escort_select=true,escort_map=true,aim_look=true,crosshair_look=true,highway_legs=true,seat_look=true,seat_menu=true}
 -- The factions company_look reads its relations to (an own company's relations come from its own start).
 K.COMPANY_FACTIONS={'argon','antigone','hatikvah','teladi','ministry','paranid','holyorder','alliance','split','freesplit','terran','pioneers','boron','scaleplate','xenon','khaak'}
 -- own_look reads this client's player as its own screens show it: in the probe's canonical frame X4's player is slot
 -- 1's on every client (live, 23 Nov: every start as player 2 looked at player 1's ship and sector).
 -- the mission sweep's and the mission bot's ops (tools/dev/mission_sweep.py, native_gate_mission_bot.lua)
 for _,name in ipairs({'own_look'}) do K.SCOPED[name]=true end
+-- own_station and drops_look (4 Dec, action tests empire and magnet): this client's own player's station and drops
+for _,name in ipairs({'own_station','drops_look'}) do K.SCOPED[name]=true end
 -- mode_look (read only, K.SCOPED): this client's own flight modes as its HUD reads them, in its presentation scope:
 -- the activity (travel, scan, scan_longrange, seta, none: GetPlayerActivity), the autopilot (IsAutoPilotActive, the
 -- HUD's assist_autopilot icon) and flight assist. tools/dev/action_tests.py scenario modes reads it for every player.
@@ -1796,6 +1809,45 @@ K.SCOPED.ap_named=true
 -- seta_look (read only, K.SCOPED): the session's SETA (lockstep_seta.h) and this client's own activity as its HUD reads it.
 K.SCOPED.seta_look=true
 K.SCOPED.seta_set=true
+-- steer_look and steer_set (read only but the autopilot's answer, K.SCOPED; 4 Dec, action test apsteer): this client's own
+-- player's autopilot is read in its presentation scope, as mode_look; the input object is this client's anyway.
+K.SCOPED.steer_look=true
+K.SCOPED.steer_set=true
+-- The player station nearest this client's player's ship (the scripts' account and assign ops, scenario empire): one in
+-- the ship's own sector first, then any. Returns its Lua ID and whether it is in that sector, or nil.
+function K.own_station(tools)
+ local env=tools.env
+ pcall(ffi.cdef,'float GetDistanceBetween(UniverseID component1id, UniverseID component2id);')
+ local ship=tools.C.GetPlayerOccupiedShipID()
+ local shiplua=env.ConvertStringToLuaID(tostring(ship))
+ local sector=shiplua and env.GetContextByClass(shiplua,'sector',false)
+ local best,bestsame,bestd
+ for _,station in ipairs(env.GetContainedStationsByOwner('player',nil,true) or {}) do
+  local same=sector~=nil and env.IsSameComponent(env.GetContextByClass(station,'sector',false),sector) and true or false
+  local ok,d=pcall(tools.C.GetDistanceBetween,ship,env.ConvertIDTo64Bit(station))
+  d=ok and tonumber(d) or 1e30
+  if not best or (same and not bestsame) or (same==bestsame and d<bestd) then best,bestsame,bestd=station,same,d end
+ end
+ return best,bestsame
+end
+-- A station's account as the accounts page reads it, and its subordinates: 'CODE/money=N/subs=N'.
+function K.station_money(tools,station)
+ local env=tools.env
+ local code=env.GetComponentData(station,'idcode')
+ local money=env.GetAccountData(station,'money') or 0
+ local subs=env.GetSubordinates(station)
+ return string.format('%s/money=%.0f/subs=%d',tostring(code),tonumber(money) or -1,type(subs)=='table' and #subs or 0)
+end
+-- The accounts page's estimate of a station (menu.accountSetEstimate): its production money, supply and trade ware budgets.
+function K.station_estimate(tools,station)
+ for _,line in ipairs({'int64_t GetSupplyBudget(UniverseID containerid);','int64_t GetTradeWareBudget(UniverseID containerid);'}) do pcall(ffi.cdef,line) end
+ local ok,value=pcall(function()
+  local id=tools.env.ConvertIDTo64Bit(station)
+  local production=tools.env.GetComponentData(station,'productionmoney') or 0
+  return production+tonumber(tools.C.GetSupplyBudget(id))/100+tonumber(tools.C.GetTradeWareBudget(id))/100
+ end)
+ return ok and string.format('%.0f',value) or 'err'
+end
 -- The stock calls of the station overview and the station menu's trade settings, by what their names hold.
 function K.station_call(what)
  local name=tostring(what):match('^[%w_]+') or ''
@@ -1806,7 +1858,7 @@ function K.station_call(what)
 end
 -- A canonical op is the probe's own call, not a person's click: a test fixture that every client's plan holds at the same
 -- tick (MD runs it on every client alike, nothing is captured).
-K.CANONICAL={sector_warp=true,cover_look=true,cover_blow=true,cover_trigger=true,panel_look=true,refit_why=true,dock_approach=true,dock_warp=true,station_blueprints=true,mis_fixture=true,mt_offer=true,gm_limit=true,slot_kill=true,slot_airlock=true,launch_stock=true,hold_stock=true,hull_set=true,marines_stock=true,abandon=true,dock_kit=true,wallet=true,probe_far=true,groups_look=true,escort_look=true,escort_front=true,inv_seed=true,inv_look=true,inv_join_state=true,inv_join_give=true,transporter_find=true,tide=true}
+K.CANONICAL={asteroid_find=true,sector_warp=true,cover_look=true,cover_blow=true,cover_trigger=true,panel_look=true,refit_why=true,dock_approach=true,dock_warp=true,station_blueprints=true,mis_fixture=true,mt_offer=true,gm_limit=true,slot_kill=true,slot_airlock=true,launch_stock=true,hold_stock=true,hull_set=true,marines_stock=true,abandon=true,dock_kit=true,wallet=true,probe_far=true,groups_look=true,escort_look=true,escort_front=true,inv_seed=true,inv_look=true,inv_join_state=true,inv_join_give=true,transporter_find=true,tide=true}
 -- the mission sweep's and the mission bot's ops (tools/dev/mission_sweep.py, native_gate_mission_bot.lua)
 for _,name in ipairs({'gm_force','god','offers_gen'}) do K.CANONICAL[name]=true end
 -- the kill reward's and the world scene's fixtures (tools/dev/action_tests.py bounty, scene)
@@ -1902,8 +1954,10 @@ function K.mission_tools(C,env)
   end
   error('ui replay script: no mission offer named '..name)
  end
- -- Every offer this client's menus list, in the lists' order: {id, name, type, faction, actor}.
- function T.offers()
+ -- Every offer this client's menus list, in the lists' order: {id, name, type, faction, actor}. With missions per player
+ -- the menus list this client's own slot's offers and nobody's (T.own: the session's S.own_offer, set by the probe), so
+ -- these do too; all=true: X4's whole list, another player's offers included (a test of the accept's refusal only).
+ function T.offers(all)
   local out={}
   for _,bbs in ipairs({true,false}) do
    local n=tonumber(C.GetNumCurrentMissionOffers(bbs)) or 0
@@ -1912,8 +1966,10 @@ function K.mission_tools(C,env)
     n=tonumber(C.GetCurrentMissionOffers(list,n,bbs))
     for i=0,n-1 do
      local id=(tostring(list[i]):gsub('ULL$',''))
-     local d={env.GetMissionOfferDetails(env.ConvertStringToLuaID(id))}
-     out[#out+1]={id=id,name=tostring(d[1]),kind=tostring(d[5])..'/'..tostring(d[6]),faction=tostring(d[8]),actor=d[22]}
+     if all or not T.own or T.own(list[i]) then   -- the 64-bit ID, as the map's list hands it to the session's filter
+      local d={env.GetMissionOfferDetails(env.ConvertStringToLuaID(id))}
+      out[#out+1]={id=id,name=tostring(d[1]),kind=tostring(d[5])..'/'..tostring(d[6]),faction=tostring(d[8]),actor=d[22]}
+     end
     end
    end
   end
@@ -2792,6 +2848,265 @@ function K.chain(tools,steps,limit)
  end
  return C
 end
+-- Highway laps (scenario highway_laps of tools/dev/action_tests.py; the live 0.25.2 game of 3 Dec: players 2 and 3 rode
+-- the highways of the gate chain Argon Prime .. True Sight in opposite directions and, after 16 rides between them, each
+-- stopped at its next highway's start, handed to the highway's scene as traffic: no steering, no stand-up). This client's
+-- own player flies legs between the two far ends of a chain of sectors, hop by hop as a person does with the map's
+-- "Autopilot" on an object (StartAutoPilot, op ap_obj): each hop's target is the next sector's gate onward, so X4's
+-- autopilot jumps one gate and crosses that sector, taking its local highway. (Plot course + Shift+A from the script did
+-- not start the autopilot of players 2 and 3 on the live runs of 3 Dec 22:45 and 23:03: GUIDANCE_LOCAL md=0 route=0; the
+-- autopilot to an object one gate on is the gates scenarios' proven way.) At every exit from a highway: the autopilot
+-- off (StopAutoPilot), the stop key, the stick (K.HWL_STEER held K.HWL_STEER_TICKS: the nose turns), the stand-up
+-- (GET_UP: the player leaves the seat), the sit-down (the seat's look and click, K.seat_look, as a person and the mission
+-- bot sit down: GET_UP does nothing on foot, for player 1 as for players 2..N), the autopilot to the hop's target again.
+-- One row per event, each a chain answer:
+--   leg n=L hops=H                                    a leg begins (with its first hop's row)
+--   hop n=L h=I to=SAVED dest=MACRO                   a hop begins: the autopilot to SAVED, in sector MACRO
+--   ride n=R leg=L highway=MACRO sector=MACRO         the ship is in a highway
+--   exit n=R leg=L rode=TICKS hud=MIN/MAX speed=MAX bad=N hwp=LIVE/ENTRIES/FULL/STALE/RECORDED
+--                                                     the ride's HUD speed (X4's GetPlayerSpeed, the speed bar's number,
+--                                                     m/s; bad: a reading not finite or over K.HWL_HUD_MAX), the ship's
+--                                                     own top speed, the highway players' table (gate status)
+--   check n=R turn=RAD drift=RAD speed=S0/S1 can_stand=0|1 stood=0|1 sat=0|1 ap=0|1 ok=true|false
+--                                                     after the exit: how far the stick turned the nose (yaw + pitch) and
+--                                                     how far it turned by itself over as long, the speed at the stop key
+--                                                     and 88 ticks later, X4's CanPlayerStandUp, stood up, sat down again,
+--                                                     the autopilot back on (seen on within 120 ticks of its start)
+--   ap_again n=L h=I k=K                              the autopilot was off on the way: started again
+--   arrived n=L rides=R sector=MACRO                  the leg's end: its last hop's sector reached (or passed), autopilot off
+--   legs_end ok=true|false legs=A/N rides=R exits=E checks=OK/C[ why=WHY] hwp=...   (the step's pattern '^legs_end')
+-- WHY: stuck (in one highway over K.HWL_RIDE_MAX ticks: the failure of 3 Dec), sit_down, not_seated, autopilot,
+-- time (the op's ticks ran out before the legs: ok when every ride so far ended in an exit and every check passed).
+K.HWL_RIDE_MAX=7200              -- ticks in one highway that count as stuck (the chain's local highways: 10..90 s a ride)
+K.HWL_STEER={4,2}                -- steering states held together (the stock record's digital steering: native_gate_bot_station.lua)
+K.HWL_STEER_TICKS=30
+K.HWL_KEYS={stop=0x7b,get_up=0x115}
+-- A person's sit-down on foot, for any slot: the mission bot's look for the seat (X4LAN_MISSION_BOT.suit_seat_look,
+-- native_gate_bot_suit_seat.lua: the walking turn key until X4's crosshair names a control position of the player's own
+-- ship, then the click as this client's own input, which lockstep_ui_compslot.h makes slot 1's seat or a slot 2..N's
+-- sit-down). The get-up key does nothing on foot, for player 1 (X4) as for players 2..N (lockstep_pilot_foot_slots.h).
+-- Returns the look ({step(n) -> row or nil, done, result 'clicked'|'no_seat', seat, how, release}) and the ship's digits,
+-- or nil and why ('no_bot': the bot's module is not loaded; 'no_ship': the player stands in no ship).
+function K.seat_look(tools)
+ local M=X4LAN_MISSION_BOT
+ if not (M and M.suit_seat_look) then return nil,'no_bot' end
+ pcall(ffi.cdef,'UniverseID GetPlayerID(void);')
+ pcall(ffi.cdef,'UniverseID GetContextByClass(UniverseID componentid, const char* classname, bool includeself);')
+ local C=tools.C
+ local function plain(v) return (tostring(v):gsub('ULL$','')) end
+ local ok,ship=pcall(function() return C.GetContextByClass(C.GetPlayerID(),'ship',false) end)
+ if not ok or tonumber(ship)==0 then return nil,'no_ship' end
+ return M.suit_seat_look({C=C,env=tools.env,tools=tools,state={},plain=plain},plain(ship),{}),plain(ship)
+end
+-- Read only, for the seat_look op's result row: what X4's crosshair names now, classed by the first of the look's tests
+-- (X4LAN_MISSION_BOT.suit_seat_in_view) it fails: 'none' (no message), 'other' (another ship's or no ship's),
+-- 'not_seat' (no control position), 'not_possible' (X4 calls the action impossible), else 'seat'; and the thing's
+-- 'name@component/connection' (nil for none).
+function K.seat_read(tools,ship)
+ local C,env=tools.C,tools.env
+ local ok,m=pcall(function() return C.GetCurrentCrosshairMessage() end)
+ local id=ok and m and tonumber(m.messageID) or 0
+ if id==0 then return 'none' end
+ local okd,d=pcall(function() return C.GetMessageDetails3(id) end)
+ if not okd or d==nil then return 'other','?' end
+ local comp=tostring(d.componentID):gsub('ULL$','')
+ local conn=d.connectionName~=nil and ffi.string(d.connectionName) or ''
+ local okn,name,possible=pcall(env.GetActionInfo,id)
+ local what=(okn and tostring(name) or '?')..'@'..comp..'/'..conn
+ local oks,owner=pcall(function() return C.GetContextByClass(d.componentID,'ship',true) end)
+ if not oks or (tostring(owner):gsub('ULL$',''))~=ship then return 'other',what end
+ local okp,position=pcall(function() return C.GetCompSlotControlPosition(d.componentID,conn) end)
+ if okp and (position==nil or ffi.string(position)=='') then return 'not_seat',what end
+ if not okn or not (possible==true or tostring(possible)=='true') then return 'not_possible',what..':'..tostring(possible) end
+ return 'seat',what
+end
+-- A person's other way to the seat, for any slot: the interact menu's "Take Command of Ship" (the mission bot's
+-- M.ship_seat, native_gate_bot_ship_find.lua: the slot of the player's cockpit, room or ship that X4 names a control
+-- position for, and its seat action), performed as the menu performs it (PerformCompSlotPlayerAction: slot 1's seat at
+-- the apply, a slot 2..N's own seat its sit-down, lockstep_ui_compslot.h). Seated already: nothing. The row names the
+-- slot X4 answered for (connection, control position, action type, X4's "possible").
+function K.seat_menu(tools)
+ local M=X4LAN_MISSION_BOT
+ if not (M and M.ship_seat) then return 'seat_menu result=none why=no_bot' end
+ pcall(ffi.cdef,'UniverseID GetPlayerOccupiedShipID(void);')
+ pcall(ffi.cdef,'UniverseID GetPlayerID(void);')
+ pcall(ffi.cdef,'UniverseID GetContextByClass(UniverseID componentid, const char* classname, bool includeself);')
+ local C,env=tools.C,tools.env
+ local ok,occupied=pcall(function() return C.GetPlayerOccupiedShipID() end)
+ if ok and tonumber(occupied)~=0 then return 'seat_menu result=seated' end
+ local function plain(v) return tostring(v):match('(%d+)') or '0' end
+ local oks,ship=pcall(function() return C.GetContextByClass(C.GetPlayerID(),'ship',false) end)
+ if not oks or tonumber(ship)==0 then return 'seat_menu result=none why=no_ship' end
+ local ctx={C=C,env=env,tools=tools,plain=plain,u64=function(id) return ffi.new('UniverseID',env.ConvertStringTo64Bit(plain(id))) end,
+  word=function(v) return (tostring(v):gsub('%s+','_')) end}
+ local okf,seat=pcall(M.ship_seat,ctx,plain(ship))
+ if not okf then return 'seat_menu result=none why=error '..tostring(seat) end
+ if not seat then return 'seat_menu result=none why=no_seat ship='..plain(ship) end
+ local okp,done=pcall(function() return C.PerformCompSlotPlayerAction(seat.slot,seat.id) end)
+ return 'seat_menu result='..(okp and 'performed' or 'error')..' answer='..tostring(done)..' ship='..plain(ship)..' connection='..
+  tostring(seat.connection)..' position='..ctx.word(seat.position)..' action='..ctx.word(seat.type)..' possible='..tostring(seat.possible)
+end
+K.HWL_HUD_MAX=100000             -- m/s: a HUD speed above it is not a speed (the speed bar shows 'c' from 1% of light)
+K.HWL_ARRIVED=30                 -- ticks with the autopilot off in (or after) the hop's sector that end the hop
+K.HWL_IDLE=150                   -- ticks with the autopilot off on the way before it starts again; at most K.HWL_AGAIN times a hop
+K.HWL_AGAIN=6
+K.HWL_GO=600                     -- ticks from a hop's start to its autopilot at the most (started again every K.HWL_IDLE)
+function K.highway_legs(tools,targets,legs,ticks)
+ for _,line in ipairs({'typedef struct { float x; float y; float z; float yaw; float pitch; float roll; } UIPosRot;',
+   'UIPosRot GetObjectPositionInSector(UniverseID objectid);',
+   'UniverseID GetPlayerOccupiedShipID(void);','bool IsAutoPilotActive(void);','bool CanPlayerStandUp(void);','bool GetUp(void);'}) do
+  pcall(ffi.cdef,line)
+ end
+ local env,C,gate=tools.env,tools.C,tools.gate
+ local S={leg=0,rides=0,exits=0,checks=0,good=0,arrived=0,phase='go',k=0,done=false}
+ local deadline=(ticks or 0)-600
+ local function id_text(id) return (tostring(id):gsub('ULL$','')) end
+ local function seated() local ok,id=pcall(C.GetPlayerOccupiedShipID);return ok and tonumber(id)~=0 or false end
+ local function where()
+  local ok,id=pcall(C.GetPlayerOccupiedShipID)
+  if not ok or tonumber(id)==0 then return {seated=false,ap=false} end
+  local ship=env.ConvertStringToLuaID(id_text(id))
+  local sector,highway=env.GetContextByClass(ship,'sector',false),env.GetContextByClass(ship,'highway',false)
+  local p=C.GetObjectPositionInSector(id)
+  local okA,ap=pcall(C.IsAutoPilotActive)
+  return {seated=true,sector=sector and tostring(env.GetComponentData(sector,'macro')):lower() or 'none',
+   highway=highway and tostring(env.GetComponentData(highway,'macro')) or nil,yaw=p.yaw,pitch=p.pitch,
+   speed=tonumber(env.GetComponentData(ship,'speed')) or -1,ap=okA and ap==true}
+ end
+ local function hud()
+  local ok,_,_,persecond=pcall(env.GetPlayerSpeed)
+  return ok and tonumber(persecond) or nil
+ end
+ local function hwp()
+  local ok,st=pcall(function() return ' '..tostring(gate.highway_players_status()) end)
+  if not ok then return '-' end
+  local function f(pattern) return st:match(pattern) or '-' end
+  return f(' live=(%d+)')..'/'..f(' entries=(%d+)')..'/'..(st:match(' table_full=(%d+)') or f(' full=(%d+)'))..'/'..f(' stale=(%d+)')..'/'..f(' recorded=(%d+)')
+ end
+ local function key(name,on) pcall(gate.pilot_stock_inject,'action',K.HWL_KEYS[name],on or 0) end
+ local function ap_on() pcall(env.StartAutoPilot,tools.saved_lua(S.target)) end   -- the map's "Autopilot" on the hop's target
+ local function ap_off() pcall(env.StopAutoPilot) end
+ local function sector_of(saved)
+  local ok,macro=pcall(function() return env.GetComponentData(env.GetContextByClass(tools.saved_lua(saved),'sector',false),'macro') end)
+  return ok and macro and tostring(macro):lower() or 'unknown'
+ end
+ local function steer(value) for _,s in ipairs(K.HWL_STEER) do pcall(gate.pilot_stock_inject,'state',s,value) end end
+ local function angle(a,b) return math.abs((a-b+math.pi)%(2*math.pi)-math.pi) end
+ local function finish(ok,why)
+  S.done=true
+  return string.format('legs_end ok=%s legs=%d/%d rides=%d exits=%d checks=%d/%d%s hwp=%s',tostring(ok),S.arrived,legs,S.rides,S.exits,
+   S.good,S.checks,why and ' why='..why or '',hwp())
+ end
+ local function next_hop()
+  S.hop=S.hop+1
+  S.target=S.list[S.hop]
+  S.dest=sector_of(S.target)
+  S.phase,S.k,S.again,S.idle,S.still,S.seen,S.pressed=('go'),0,0,0,0,false,false
+  return string.format('hop n=%d h=%d to=%s dest=%s',S.leg,S.hop,S.target,S.dest)
+ end
+ local function begin_leg()
+  S.leg=S.leg+1
+  S.list,S.hop=targets[(S.leg-1)%2+1],0
+  return string.format('leg n=%d hops=%d; ',S.leg,#S.list)..next_hop()
+ end
+ local L={}
+ function L.start() return begin_leg() end
+ function L.step()
+  if S.done then return nil end
+  S.i,S.k=(S.i or 0)+1,S.k+1
+  local i=S.i
+  local k=S.k
+  if S.phase=='go' then              -- a hop: the autopilot to its target, again if X4 has not taken it
+   local ap=where().ap
+   if ap and S.pressed then S.phase,S.k='fly',0;return nil end
+   if not ap and (not S.pressed or k-S.pressed>=K.HWL_IDLE) then ap_on();S.pressed=k end
+   if k>=K.HWL_GO then return finish(false,'autopilot hop='..S.hop..' to='..tostring(S.target)) end
+   return nil
+  elseif S.phase=='fly' then
+   local w=where()
+   if not w.seated then return finish(false,'not_seated') end
+   if w.highway then
+    S.rides=S.rides+1
+    S.ride={n=S.rides,at=i,bad=0,smax=0,macro=w.highway}
+    S.phase,S.k='ride',0
+    return string.format('ride n=%d leg=%d highway=%s sector=%s',S.rides,S.leg,w.highway,w.sector)
+   end
+   if w.sector==S.dest then S.seen=true end
+   if not w.ap and S.seen then
+    S.still=S.still+1
+    if S.still>=K.HWL_ARRIVED then
+     if S.hop<#S.list then return next_hop() end
+     S.arrived=S.arrived+1
+     if S.arrived>=legs then return finish(true) end
+     local row=string.format('arrived n=%d rides=%d sector=%s',S.leg,S.rides,w.sector)
+     return row..'; '..begin_leg()
+    end
+   elseif not w.ap then
+    S.idle=S.idle+1
+    if S.idle>=K.HWL_IDLE then
+     S.idle,S.again=0,S.again+1
+     if S.again>K.HWL_AGAIN then return finish(false,'autopilot hop='..S.hop..' to='..tostring(S.target)) end
+     ap_on()
+     return string.format('ap_again n=%d h=%d k=%d',S.leg,S.hop,S.again)
+    end
+   else S.idle,S.still=0,0 end
+   if i>=deadline then return finish(S.rides>0 and S.exits==S.rides and S.good==S.checks,'time') end
+   return nil
+  elseif S.phase=='ride' then
+   local w,r=where(),S.ride
+   if k%5==0 and w.highway then      -- the HUD's number while in the highway (the exit's own tick reads the speed after it)
+    local h=hud()
+    if h==nil or h~=h or math.abs(h)>K.HWL_HUD_MAX then r.bad=r.bad+1
+    else r.lo,r.hi=math.min(r.lo or h,h),math.max(r.hi or h,h) end
+    if w.speed>r.smax then r.smax=w.speed end
+   end
+   if not w.highway then
+    S.exits=S.exits+1
+    S.phase,S.k,S.c='check',0,{}
+    return string.format('exit n=%d leg=%d rode=%d hud=%.0f/%.0f speed=%.0f bad=%d hwp=%s',r.n,S.leg,k,r.lo or -1,r.hi or -1,r.smax,r.bad,hwp())
+   end
+   if k>K.HWL_RIDE_MAX then return finish(false,string.format('stuck ride=%d rode=%d highway=%s sector=%s',r.n,k,r.macro,w.sector)) end
+   return nil
+  elseif S.phase=='check' then       -- after an exit: the person's controls, one after the other
+   local c=S.c
+   if c.look and not c.look.done then  -- the seat's look holds the count at 160 until it has clicked (or found none)
+    c.n=(c.n or 0)+1;c.look.step(c.n);S.k=160
+    return nil
+   end
+   if k==10 then if where().ap then ap_off() end
+   elseif k==12 then key('stop');c.s0=where().speed
+   elseif k==40 then local w=where();if w.ap then ap_off() end;c.h0={w.yaw or 0,w.pitch or 0}
+   elseif k==55 then local w=where();c.h1={w.yaw or 0,w.pitch or 0};steer(1)
+   elseif k==55+K.HWL_STEER_TICKS then steer(0)
+   elseif k==100 then
+    local w=where();c.h2={w.yaw or 0,w.pitch or 0};c.s1=w.speed
+    local ok,can=pcall(C.CanPlayerStandUp);c.can=ok and can==true
+    key('get_up')
+   elseif k==160 then c.stood=not seated();if c.stood then c.look=K.seat_look(tools) end   -- the sit-down: the seat's click
+   elseif k==300 then
+    c.sat=seated()
+    if not c.sat then S.checks=S.checks+1;return finish(false,'sit_down') end
+    ap_on()
+   elseif k>300 and k<420 then       -- the autopilot back on (seen once: after the last exit of a hop it may arrive at once)
+    if where().ap then c.ap=true elseif k==360 then ap_on() end
+   elseif k==420 then
+    c.ap=c.ap or where().ap
+    local turn=angle(c.h2[1],c.h1[1])+angle(c.h2[2],c.h1[2])
+    local drift=(angle(c.h1[1],c.h0[1])+angle(c.h1[2],c.h0[2]))*3
+    local good=turn>=0.05 and turn>2*drift and c.stood and c.sat and c.ap
+    S.checks=S.checks+1
+    if good then S.good=S.good+1 end
+    S.phase,S.k,S.idle,S.still='fly',0,0,0
+    local function b(x) return x and 1 or 0 end
+    return string.format('check n=%d turn=%.3f drift=%.3f speed=%.0f/%.0f can_stand=%d stood=%d sat=%d ap=%d ok=%s',S.ride.n,turn,drift,
+     c.s0 or -1,c.s1 or -1,b(c.can),b(c.stood),b(c.sat),b(c.ap),tostring(good))
+   end
+   return nil
+  end
+  return nil
+ end
+ return L
+end
 -- Named script actions for runs without people; arguments are saved IDs or slots, resolved when they run.
 -- plan: list of {tick, op, ...}, ticks relative to the pilot window start.
 -- The station fixtures' module blueprints (the MD cue StationKit names the same wares for the player faction).
@@ -2868,6 +3183,27 @@ function K.script(plan,start,tools)
     local target=tools.C.GetSofttarget2().softtargetID
     return 'assist='..tostring(tools.C.GetAimAssistState())..' mouse='..tostring(tools.C.IsMouseSteeringActive())..
       ' target='..tostring(target)..' in_range='..tostring(target~=0 and tools.C.IsTargetInPlayerWeaponRange(target)) end
+  -- Test only, this client's own HUD (scenario radar, 3 Dec): {tick,'radar_display',MODE}: the HUD radar as the options
+  -- menu's "Radar display" sets it (gameoptions callbackGameRadar): 'off', 'separate' or 'integrated' (display only).
+  -- Read only: {tick,'radar_look'}: that setting and the gate's render_radar counters now (lockstep_render_radar.h).
+  elseif op=='radar_display' then call=function()
+    for _,line in ipairs({'void SetHUDRadarActive(bool setting);','void SetHUDRadarSeparate(bool setting);'}) do pcall(ffi.cdef,line) end
+    local mode=tostring(e[3])
+    if mode=='off' then tools.C.SetHUDRadarActive(false)
+    elseif mode=='separate' then tools.C.SetHUDRadarActive(true);tools.C.SetHUDRadarSeparate(true)
+    elseif mode=='integrated' then tools.C.SetHUDRadarActive(true);tools.C.SetHUDRadarSeparate(false)
+    else return 'mode='..mode..' unknown' end
+    return 'radar='..mode end
+  elseif op=='radar_look' then call=function()
+    for _,line in ipairs({'bool IsHUDRadarActive(void);','bool GetHUDSeparateRadar(void);'}) do pcall(ffi.cdef,line) end
+    local status=tostring(tools.gate.render_radar_status and tools.gate.render_radar_status() or '')
+    local parts={'active='..tostring(tools.C.IsHUDRadarActive()),'separate='..tostring(tools.C.GetHUDSeparateRadar())}
+    for _,key in ipairs({'mode','stage','why','calls','idle','found','no_focus','level','model','written','restores','other','big','refill','lag',
+                         'identity','rehung','d_mrad','zone','count','failures','model_last'}) do
+      local value=status:match('^'..key..'=(%S+)') or status:match(' '..key..'=(%S+)')
+      if value then parts[#parts+1]=key..'='..value end
+    end
+    return table.concat(parts,' ') end
   elseif op=='input' then call=function() return tools.gate.pilot_stock_inject(e[3],e[4],e[5]) end
   -- {tick,'input_local',KIND,ID,VALUE}: the same as this client's own key or mouse (pstk_local_press: X4's handler on
   -- this client, then the record as a person's input is captured), for presentation ids such as the camera's look.
@@ -2983,6 +3319,23 @@ function K.script(plan,start,tools)
       end
     end
     return text..' autopilot='..tostring(tools.C.IsAutoPilotActive()) end
+  -- Test only (MD NearAsteroid, canonical): {tick,'asteroid_find',SLOT[,METRES]}: the asteroid nearest that slot's ship
+  -- within METRES (20000) in its sector, kept on every client for guidance_asteroid (row UI_REPLAY_NEAR_ASTEROID).
+  -- {tick,'guidance_asteroid'} (scoped): Plot course to the asteroid found for this client's own slot (SetGuidance, no
+  -- offset, as guidance_set); 'none' until one was found.
+  elseif op=='asteroid_find' then call=function()
+    K.asteroids=K.asteroids or {}
+    if not K.asteroid_events then
+      K.asteroid_events=true
+      for k=1,8 do RegisterEvent('X4LAN_UiReplay.Asteroid'..k,function(_,object) K.asteroids[k]=ConvertIDTo64Bit(object) end) end
+    end
+    tools.env.AddUITriggeredEvent('X4LAN_UiReplay','NearAsteroid',{ship=tools.slot_lua(e[3]),slot=e[3],m=tonumber(e[4]) or 20000});return 'lua' end
+  elseif op=='guidance_asteroid' then call=function()
+    pcall(ffi.cdef,'typedef struct { float x; float y; float z; float yaw; float pitch; float roll; } UIPosRot;')
+    pcall(ffi.cdef,'void SetGuidance(UniverseID componentid, UIPosRot offset);')
+    local asteroid=K.asteroids and K.asteroids[tonumber(tools.own_slot)]
+    if not asteroid then return 'none' end
+    tools.C.SetGuidance(asteroid,ffi.new('UIPosRot',0));return 'set id='..tostring(asteroid):gsub('ULL$','') end
   elseif op=='guidance_look' then call=function()
     pcall(ffi.cdef,'bool IsAutoPilotActive(void);')
     local target=tools.env.GetActiveGuidanceMissionComponent and tools.env.GetActiveGuidanceMissionComponent()
@@ -3127,6 +3480,89 @@ function K.script(plan,start,tools)
   --    the player's near it (cue StationReady).
   elseif op=='station_ready' then call=function()
     tools.env.AddUITriggeredEvent('X4LAN_UiReplay','StationReady',{ship=tools.slot_lua(e[3]),east=e[4] or 0});return 'lua' end
+  -- Player Information's Account Management (menu_playerinfo mode 'accounts'; 4 Dec, action test empire), in the open
+  -- PlayerInfoMenu of this client, on the player station nearest this client's player's ship (K.own_station: one in its
+  -- own sector first), as a person's slider and buttons:
+  --  {tick,'account_move',AMOUNT}: that station row's slider at AMOUNT credits (to the player; negative: into the
+  --    station), then Confirm (menu.buttonAccountConfirm: SetMaxBudget, SetMinBudget, TransferMoneyToPlayer or
+  --    TransferPlayerMoneyTo, the trade family's calls). Answers 'confirmed station=CODE amount=N'.
+  --  {tick,'account_estimate'}: that row's "Accept Estimate" (menu.buttonAccountToEstimate), then Confirm.
+  --  {tick,'own_station'}: read only: that station, whether it is in the ship's sector, its account as the accounts page
+  --    reads it, its subordinates, the menu's estimate, and the account of the player.
+  --  {tick,'stations_money'}: read only, the same on every client: every player station's code, account, subordinates.
+  elseif op=='account_move' or op=='account_estimate' then call=function()
+    local menu=tools.menu('PlayerInfoMenu')
+    if not menu or not menu.shown then return 'no_menu' end
+    if menu.mode~='accounts' then return 'mode='..tostring(menu.mode) end
+    local station=K.own_station(tools)
+    if not station then return 'no_station' end
+    local listed
+    for _,s in ipairs(type(menu.accountData)=='table' and menu.accountData.stations or {}) do
+     if tools.env.IsSameComponent(s,station) then listed=s end
+    end
+    if not listed then return 'not_listed' end
+    if op=='account_move' then
+     local _,index=menu.findAccountTransaction(listed)
+     if index then menu.accountData.transactions[index].amount=e[3] else table.insert(menu.accountData.transactions,{station=listed,amount=e[3]}) end
+    else
+     menu.buttonAccountToEstimate(listed)
+    end
+    local amount=menu.findAccountTransaction(listed)
+    menu.buttonAccountConfirm()
+    return 'confirmed station='..tostring(tools.env.GetComponentData(listed,'idcode'))..' amount='..string.format('%.0f',tonumber(amount) or 0) end
+  -- The research menu (ResearchMenu, the HQ's research: X4's own menu on this client's screen, menu_open first):
+  --  {tick,'research_look'}: read only: 'modules=N free=BOOL running=WARE:STATE,... done=N/M first=WARE' (the HQs' research
+  --    modules, whether one is free, what each researches, the techs researched of the menu's tree, the first the menu
+  --    would start now: not researched, not running, its column's precursors done, a free module);
+  --  {tick,'research_start'}: that first tech's Start button (menu.buttonStartResearch: X4's StartResearch on the free
+  --    module); 'started=WARE module=ID', 'none' when the menu offers nothing.
+  elseif op=='research_look' or op=='research_start' then call=function()
+    local menu=tools.menu('ResearchMenu')
+    if not menu or not menu.shown then return 'no_menu' end
+    local env=tools.env
+    local running={}
+    for _,module in ipairs(menu.researchmodules or {}) do
+     local data=env.GetProductionModuleData(env.ConvertStringTo64Bit(tostring(module)))
+     running[#running+1]=tostring(data and data.blueprintware or '-')..':'..tostring(data and data.state or '-')
+    end
+    local first,done,total
+    done,total=0,0
+    for mainIdx,main in ipairs(menu.techtree or {}) do
+     for col,column in ipairs(main) do
+      for _,entry in ipairs(column) do
+       total=total+1
+       if entry.completed then done=done+1
+       elseif not first and not (menu.currentResearch or {})[entry.tech] and menu.isResearchAvailable(entry.tech,mainIdx,col) then first=entry end
+      end
+     end
+    end
+    if op=='research_start' then
+     if not first then return 'none' end
+     local module=menu.availableresearchmodule
+     local update=menu.updateExpandedNode
+     if not menu.expandedNode then menu.updateExpandedNode=function() end end   -- the button of a node that is not open
+     local ok,err=pcall(menu.buttonStartResearch,first)
+     menu.updateExpandedNode=update
+     if not ok then return 'error='..tostring(err):sub(1,80) end
+     return 'started='..first.tech..' module='..(tostring(env.ConvertStringTo64Bit(tostring(module))):gsub('ULL$',''))
+    end
+    return string.format('modules=%d free=%s running=%s done=%d/%d first=%s',#(menu.researchmodules or {}),tostring(menu.availableresearchmodule~=nil),
+     #running>0 and table.concat(running,',') or '-',done,total,first and first.tech or '-') end
+  -- Read only: {tick,'magnet_look'}: every player's container magnet as the gate reads it (gate.pilot_magnet:
+  -- 'K=F.S,...', F X4's flag of slot K's player, S its loop sound playing); 'no_method' on a gate without it.
+  elseif op=='magnet_look' then call=function()
+    if not tools.gate.pilot_magnet then return 'no_method' end
+    return tostring(tools.gate.pilot_magnet() or 'unread') end
+  elseif op=='own_station' then call=function()
+    local station,same=K.own_station(tools)
+    if not station then return 'station=none' end
+    return 'station='..K.station_money(tools,station)..' id='..(tostring(tools.env.ConvertIDTo64Bit(station)):gsub('ULL$',''))..' same='..tostring(same)..
+     ' estimate='..K.station_estimate(tools,station)..string.format(' player=%.0f',tonumber(tools.env.GetPlayerMoney()) or -1) end
+  elseif op=='stations_money' then call=function()
+    local rows={}
+    for _,station in ipairs(tools.env.GetContainedStationsByOwner('player',nil,true) or {}) do rows[#rows+1]=K.station_money(tools,station) end
+    table.sort(rows)
+    return 'stations='..#rows..(#rows>0 and ' '..table.concat(rows,' ') or '') end
   -- Read only: what a player's ship carries: {tick,'cargo'[,WARE[,SLOT]]} (this client's own without a slot). The row
   -- begins with that ware's amount ('amount=N ware=WARE', 0 when the ship has none), then every ware, then the account.
   elseif op=='cargo' then call=function()
@@ -3164,6 +3600,59 @@ function K.script(plan,start,tools)
      by[at+i]=by[at+i] or {};by[at+i][#by[at+i]+1]={op=op,quiet=true,call=function()
       if i==limit then walk.release();return 'ends' end
       return walk.step(i) end}
+    end
+  -- Test only (scoped: this client's own player): {tick,'highway_legs',{OUT_SAVED,...},{BACK_SAVED,...},LEGS,TICKS}:
+  -- K.highway_legs, LEGS legs by X4's autopilot, alternately along the hops OUT (saved objects, each one gate on from the
+  -- one before) and BACK, the person's controls tried after every highway exit, in at most TICKS ticks (default 18000).
+  -- A chain step: {NAME,'until','^legs_end','highway_legs',...}.
+  elseif op=='highway_legs' then
+    local ticks=e[6] or 18000
+    local legs=K.highway_legs(tools,{e[3],e[4]},e[5] or 2,ticks)
+    call=legs.start
+    local function tick() return legs.step() end
+    for i=1,ticks do
+     by[at+i]=by[at+i] or {};by[at+i][#by[at+i]+1]={op=op,quiet=true,scoped=true,call=tick}
+    end
+  -- Test only: {tick,'seat_look'[,TICKS]}: this client's player, on foot in its ship, sits down as a person does: it
+  -- looks for its seat and clicks it (K.seat_look; the same for every slot). Rows: 'seat_look start ship=DIGITS' (or
+  -- 'seat_look result=none why=WHY'), the look's own rows, then 'seat_look result=clicked|no_seat|limit how=.. seat=..
+  -- after=N' (TICKS: the op's ticks, default 2400). Run it as a chain's 'until' step on '^seat_look result='.
+  -- Test only: {tick,'seat_menu'}: this client's player, on foot in its ship, takes its seat by the interact menu's
+  -- action (K.seat_menu); seated already: nothing. One row: 'seat_menu result=performed|seated|none|error ...'.
+  elseif op=='seat_menu' then call=function() return K.seat_menu(tools) end
+  elseif op=='seat_look' then
+    local ticks,look,n,ship=e[3] or 2400,nil,0,nil
+    local reads,seen,order,poses={},{},{},{}   -- the crosshair at each of the look's reads (K.seat_read), for the result row
+    call=function()
+      look,ship=K.seat_look(tools)
+      return look and 'seat_look start ship='..tostring(ship) or 'seat_look result=none why='..tostring(ship)
+    end
+    local function tick()
+      if not look or look.done then return nil end
+      n=n+1
+      if look.stage=='look' then
+        local class,what=K.seat_read(tools,ship)
+        reads[class]=(reads[class] or 0)+1
+        if what and not seen[what] and #order<8 then seen[what]=true;order[#order+1]=class..'='..what end
+        -- where the player stands in its ship and its facing, at each turn's first read (the gate's own transform)
+        if look.turns~=reads.turn and tools.gate.pilot_foot_place and tools.own_slot then
+          reads.turn=look.turns
+          local ok,x,y,z,fx,fz=pcall(tools.gate.pilot_foot_place,tonumber(tools.own_slot),tonumber(ship))
+          poses[#poses+1]=ok and x and fx and string.format('%.1f/%.1f/%.1f@%.2f',x,y,z,math.atan2(fx,fz)) or 'none'
+        end
+      end
+      local row=look.step(n)
+      if not look.done and n>=ticks then look.release();look.done=true;look.result='limit' end
+      if look.done then
+        local counts={}
+        for _,class in ipairs({'none','other','not_seat','not_possible','seat'}) do counts[#counts+1]=class..':'..(reads[class] or 0) end
+        return 'seat_look result='..tostring(look.result)..' how='..tostring(look.how)..' seat='..(look.seat and look.seat.connection or '-')..
+          ' after='..n..' reads='..table.concat(counts,',')..' seen='..(#order>0 and table.concat(order,';') or '-')..' poses='..(#poses>0 and table.concat(poses,',') or '-')..(row and ' | '..row or '')
+      end
+      return row
+    end
+    for i=1,ticks do
+     by[at+i]=by[at+i] or {};by[at+i][#by[at+i]+1]={op=op,quiet=true,scoped=true,call=tick}
     end
   -- The room tests. Test only, read only, canonical (in every client's plan at the same ticks): {tick,'transporter_find',
   -- SLOT}: MD finds the transporters around that slot's walking player (TransporterFind) and tells every UI.
@@ -3272,6 +3761,57 @@ function K.script(plan,start,tools)
   elseif op=='undock_check' then call=function() return ffi.string(tools.C.UndockPlayerShip(true)) end
   elseif op=='wgroup' then call=function() return tools.C.SetDefensibleActiveWeaponGroup(tools.slot_id(tools.own_slot),e[3]==1,e[4]) end
   elseif op=='wkey' then call=function() return tools.gate.pilot_stock_inject('action',e[3],0) end
+  -- The spacesuit's bomb launcher as a person sets it in the suit's ship menu (menu_docked.lua's weapon rows): this
+  -- client's own suit ({tick,'suit_launcher'[,GROUP[,AMMO]]}): the launcher into primary group GROUP (4) and that group
+  -- the active one (SetWeaponGroup, SetDefensibleActiveWeaponGroup), its bombs AMMO (the EMP bomb's macro,
+  -- SetAmmoOfWeapon): the UI replay's weapons family, replayed in the player's scope. Answers the launcher, the group,
+  -- the ammunition and how many bombs of it the player holds. {tick,'bombs_look'[,METRES]} (read only): the bombs (class
+  -- bomb) within METRES (500) of this client's player, by owner: how many and the nearest's distance.
+  elseif op=='suit_launcher' then call=function()
+    for _,line in ipairs({'size_t GetNumUpgradeSlots(UniverseID destructibleid, const char* macroname, const char* upgradetypename);',
+      'UniverseID GetUpgradeSlotCurrentComponent(UniverseID destructibleid, const char* upgradetypename, size_t slot);',
+      'void SetDefensibleActiveWeaponGroup(UniverseID defensibleid, bool primary, uint32_t groupidx);',
+      'void SetWeaponGroup(UniverseID defensibleid, UniverseID weaponid, bool primary, uint32_t groupidx, bool value);',
+      'const char* GetCurrentAmmoOfWeapon(UniverseID weaponid);','bool SetAmmoOfWeapon(UniverseID weaponid, const char* newammomacro);',
+      'bool IsComponentClass(UniverseID componentid, const char* classname);'}) do pcall(ffi.cdef,line) end
+    local C=tools.C
+    local suit=C.GetPlayerOccupiedShipID()
+    if suit==0 then return 'no_suit' end
+    local launcher
+    for i=1,tonumber(C.GetNumUpgradeSlots(suit,'','weapon')) do
+     local w=C.GetUpgradeSlotCurrentComponent(suit,'weapon',i)
+     if w~=0 and C.IsComponentClass(w,'bomblauncher') then launcher=w end
+    end
+    if not launcher then return 'no_launcher' end
+    local group,ammo=e[3] or 4,e[4] or 'bomb_player_limpet_emp_01_mk1_macro'
+    C.SetWeaponGroup(suit,launcher,true,group,true)
+    C.SetDefensibleActiveWeaponGroup(suit,true,group)
+    local set=C.SetAmmoOfWeapon(launcher,ammo)
+    local item=(tools.env.GetPlayerInventory() or {})[(ammo:gsub('_macro$',''))]
+    return 'launcher='..(tostring(launcher):gsub('ULL$',''))..' group='..group..' set='..tostring(set)..' ammo='..ffi.string(C.GetCurrentAmmoOfWeapon(launcher))..
+           ' held='..tostring(item and item.amount or 0) end
+  elseif op=='bombs_look' then call=function()
+    pcall(ffi.cdef,'float GetDistanceBetween(UniverseID component1id, UniverseID component2id);')
+    local env,C=tools.env,tools.C
+    local me=C.GetPlayerOccupiedShipID()
+    if me==0 then me=C.GetPlayerID() end
+    local melua=env.ConvertStringToLuaID(tostring(me))
+    local sector=melua and env.GetContextByClass(melua,'sector',false)
+    if not sector then return 'sector=none' end
+    local parts,total,nearest={},0,nil
+    for _,owner in ipairs({'player','ownerless','xenon'}) do
+     local ok,objects=pcall(env.GetContainedObjectsByOwner,owner,sector)
+     local n=0
+     for _,obj in ipairs(ok and objects or {}) do
+      local id=env.ConvertIDTo64Bit(obj)
+      if C.IsComponentClass(id,'bomb') then
+       local d=C.GetDistanceBetween(id,me)
+       if d<=(e[3] or 500) then n=n+1;nearest=math.min(nearest or d,d) end
+      end
+     end
+     total=total+n;parts[#parts+1]=owner..'='..n
+    end
+    return string.format('bombs=%d nearest=%s %s',total,nearest and string.format('%.0f',nearest) or '-',table.concat(parts,' ')) end
   -- Guidance as the map's and the interact menu's "Set guidance" / "End guidance": the client's own, never captured
   -- (lockstep_guidance_local.h keeps what it runs in the simulation on local IDs with native_gate_guidance_local).
   elseif op=='guidance_slot' then call=function() tools.C.SetGuidance(tools.slot_id(e[3]),ffi.new('UIPosRot'));return 'ffi' end
@@ -3395,9 +3935,10 @@ function K.script(plan,start,tools)
     if dock and dock.shown and type(dock.buttonTrade)=='function' then dock.buttonTrade(false);return 'via=dock_menu' end
     tools.env.OpenMenu('MapMenu',{0,0,true,nil,nil,'tradecontext',{tools.saved_lua(e[3]),nil,false}},nil)
     return 'via=open_menu dock_menu='..tostring(dock and dock.shown and true or false) end
-  -- {tick,'menu_open',MENU}: that stock menu on this client's screen as its hotkey opens it (OpenMenu with the plain
-  -- parameter; 'MapMenu': the map); {tick,'menu_close',MENU}: closed as Escape closes it (Helper.closeMenu).
-  elseif op=='menu_open' then call=function() tools.env.OpenMenu(e[3],{0,0,true},nil);return 'opened' end
+  -- {tick,'menu_open',MENU[,MODE]}: that stock menu on this client's screen as its hotkey opens it (OpenMenu with the plain
+  -- parameter; 'MapMenu': the map); MODE: the page the stock buttons open it on (the parameter's third value, e.g.
+  -- 'PlayerInfoMenu','empire'); {tick,'menu_close',MENU}: closed as Escape closes it (Helper.closeMenu).
+  elseif op=='menu_open' then call=function() tools.env.OpenMenu(e[3],{0,0,e[4]==nil and true or e[4]},nil);return 'opened' end
   -- {tick,'menus_shown'}: read only: the names of the menus on this client's screen ('none': no menu), e.g. what a key
   -- posted to this client's window opened.
   elseif op=='menus_shown' then call=function()
@@ -3612,7 +4153,9 @@ function K.script(plan,start,tools)
     if e[6] then tools.C.RemoveAllOrders2(id,false,false) end
     return 'order='..tostring(tools.env.CreateOrder(lua,e[4],params,false,false,false,nil,nil,nil,true)) end
   -- Wings, as the interact menu's "Assign as subordinate" and "Remove assignment" (SHIP, COMMANDER: saved IDs or slots):
-  --  {tick,'assign',SHIP,COMMANDER[,ASSIGNMENT[,GROUP]]}: buttonAssignCommander's calls for one selected ship: the
+  --  {tick,'assign',SHIP,COMMANDER[,ASSIGNMENT[,GROUP]]}: buttonAssignCommander's calls for one selected ship (COMMANDER
+  --    'own_station': the player station nearest this client's player, K.own_station; ASSIGNMENT 'trade', 'mining': a
+  --    station's "Trade for commander", "Mine for commander"): the
   --    order loop's reset, then the AssignCommander order with its parameters (menu.orderAssignCommander), enabled
   --    and moved to the front. ASSIGNMENT 'defence' (the default), 'attack', 'interception', ...; GROUP 1.
   --  {tick,'unassign',SHIP}: buttonRemoveAssignment's calls: RemoveCommander2, a default Wait, the planned default
@@ -3623,10 +4166,11 @@ function K.script(plan,start,tools)
     local lua=type(e[3])=='number' and tools.slot_lua(e[3]) or tools.saved_lua(e[3])
     if not tools.C.IsOrderSelectableFor('AssignCommander',id) then return 'not_selectable' end
     if not tools.env.GetComponentData(lua,'assignedpilot') then return 'no_pilot' end
+    local commander=type(e[4])=='number' and tools.slot_lua(e[4]) or e[4]=='own_station' and K.own_station(tools) or tools.saved_lua(e[4])
+    if not commander then return 'no_commander' end
     tools.C.ResetOrderLoop(id)
     local idx=tools.C.CreateOrder(id,'AssignCommander',false)
     if idx>0 then
-     local commander=type(e[4])=='number' and tools.slot_lua(e[4]) or tools.saved_lua(e[4])
      tools.env.SetOrderParam(lua,idx,1,nil,commander)
      tools.env.SetOrderParam(lua,idx,2,nil,e[5] or 'defence')
      tools.env.SetOrderParam(lua,idx,3,nil,e[6] or 1)
@@ -3876,17 +4420,20 @@ function K.script(plan,start,tools)
      parts[#parts+1]=text
     end
     return table.concat(parts,' ') end
-  -- Test only (this client's open map): {tick,'map_zoom',METRES}: the map's camera that far from this client's own ship,
-  -- centred on it (the map's own SetFocusMapComponent / SetMapTargetDistance), its first-open hint closed first.
+  -- Test only (this client's open map): {tick,'map_zoom',METRES[,SAVED]}: the map's camera that far from this client's
+  -- own ship (or the object of that saved ID), centred on it (the map's own SetFocusMapComponent /
+  -- SetMapTargetDistance), its first-open hint closed first.
   elseif op=='map_zoom' then call=function()
     local menu=tools.menu('MapMenu')
     if not menu or not menu.holomap or menu.holomap==0 then return 'no_map' end
     if menu.contextMenuMode and menu.closeContextMenu then pcall(menu.closeContextMenu) end
     for _,line in ipairs({'void SetFocusMapComponent(UniverseID holomapid, UniverseID componentid, bool resetplayerpan);',
       'void SetMapTargetDistance(UniverseID holomapid, float distance);','UniverseID GetPlayerObjectID(void);'}) do pcall(ffi.cdef,line) end
-    tools.C.SetFocusMapComponent(menu.holomap,tools.C.GetPlayerObjectID(),true)
+    local focus=e[4] and tools.saved_id(e[4]) or tools.C.GetPlayerObjectID()
+    if not focus or focus==0 then return 'no_object' end
+    tools.C.SetFocusMapComponent(menu.holomap,focus,true)
     tools.C.SetMapTargetDistance(menu.holomap,tonumber(e[3]) or 2000)
-    return 'zoom='..tostring(tonumber(e[3]) or 2000) end
+    return 'zoom='..tostring(tonumber(e[3]) or 2000)..(e[4] and ' on='..tostring(e[4]) or '') end
   -- Test only (MD TurretWatch / TurretLook, canonical by its UI event; turrets per player, 25 Nov):
   -- {tick,'turret_watch',SLOT[,SECONDS]}: count that slot ship's attacks by target and weapon kind (TURRET_WATCH rows);
   -- {tick,'turret_look',SLOT}: one TURRET_LOOK row of its turrets, modes, pilot and defence entity.
@@ -4070,6 +4617,26 @@ function K.script(plan,start,tools)
     local p=tools.C.GetObjectPositionInSector(tools.env.ConvertIDTo64Bit(ship))
     local function macro(x) return x and tostring(tools.env.GetComponentData(x,'macro')) or 'none' end
     return string.format('slot=%s sector=%s zone=%s at=%.0f/%.0f/%.0f',tostring(e[3]),macro(sector),macro(zone),p.x,p.y,p.z) end
+  -- {tick,'steer_look'}: this client's own flight input, read only (not compared): X4's IsMouseSteeringActive (the
+  -- crosshair's own question), its autopilot and flight assist, the input object's bytes and the autopilot hold's counts
+  -- (lockstep_pilot_death.h: PLAYER_SOUND input=a.m.n.d.x.f.g, hold=installed/own/kept/steer; '-' on a gate without them).
+  elseif op=='steer_look' then call=function()
+    pcall(ffi.cdef,'bool IsMouseSteeringActive(void);');pcall(ffi.cdef,'bool IsAutoPilotActive(void);');pcall(ffi.cdef,'bool IsFlightAssistActive(void);')
+    local okS,steer=pcall(function() return tools.C.IsMouseSteeringActive() end)
+    local okA,ap=pcall(function() return tools.C.IsAutoPilotActive() end)
+    local okF,fa=pcall(function() return tools.C.IsFlightAssistActive() end)
+    local ok,activity=pcall(function() return tools.env.GetPlayerActivity() end)
+    local status=tools.gate.player_sound_status and tostring(tools.gate.player_sound_status()) or ''
+    return string.format('steer=%s autopilot=%s assist=%s activity=%s input=%s hold=%s ',okS and tostring(steer) or '?',okA and tostring(ap) or '?',
+      okF and tostring(fa) or '?',ok and tostring(activity) or '?',status:match('input=(%S+)') or '-',status:match('hold=(%S+)') or '-') end
+  -- {tick,'steer_set',ON}: this client's mouse steering on (1) or off (0) by its own key (INPUT_ACTION_TOGGLEMOUSESTEERING
+  -- through this client's dispatch, gate.pilot_stock_local) when X4 does not show it so already.
+  elseif op=='steer_set' then call=function()
+    pcall(ffi.cdef,'bool IsMouseSteeringActive(void);')
+    local okS,steer=pcall(function() return tools.C.IsMouseSteeringActive() end)
+    if not okS then return 'steer_set unknown' end
+    if (steer and true or false)==(e[3]==1) then return 'steer_set as_it_was steer='..tostring(steer) end
+    return 'steer_set key='..tostring(tools.gate.pilot_stock_local('action',7,0))..' steer='..tostring(steer) end
   elseif op=='mode_look' then call=function()
     pcall(ffi.cdef,'bool IsAutoPilotActive(void);');pcall(ffi.cdef,'bool IsFlightAssistActive(void);')
     local ok,activity=pcall(function() return tools.env.GetPlayerActivity() end)
@@ -4218,6 +4785,28 @@ function K.script(plan,start,tools)
     local w=assert(s.weapons[e[4]],'ui replay script: no weapon '..tostring(e[4]))
     tools.C.SetWeaponGroup(s.id,w.id,e[5] and true or false,e[6],e[7] and true or false);return 'ffi' end
   elseif op=='drop_cargo' then call=function() return tostring(tools.C.DropCargo(tools.slot_id(tools.own_slot),e[3],e[4])) end
+  -- Read only: {tick,'drops_look'[,METRES]}: the ownerless drops (class collectable) in this client's player's sector
+  -- within METRES (5000) of its ship: how many, the nearest's distance (scenario magnet: the container magnet pulls them).
+  elseif op=='drops_look' then call=function()
+    for _,line in ipairs({'float GetDistanceBetween(UniverseID component1id, UniverseID component2id);','bool IsComponentClass(UniverseID componentid, const char* classname);'}) do pcall(ffi.cdef,line) end
+    local env=tools.env
+    local ship=tools.C.GetPlayerOccupiedShipID()
+    local shiplua=env.ConvertStringToLuaID(tostring(ship))
+    local sector=shiplua and env.GetContextByClass(shiplua,'sector',false)
+    if not sector then return 'sector=none' end
+    local count,nearest,by=0,nil,{}
+    for _,owner in ipairs({'ownerless','player'}) do
+     local ok,objects=pcall(env.GetContainedObjectsByOwner,owner,sector)
+     for _,object in ipairs(ok and type(objects)=='table' and objects or {}) do
+      local id=env.ConvertIDTo64Bit(object)
+      if tools.C.IsComponentClass(id,'collectable') or tools.C.IsComponentClass(id,'collectablewares') then
+       local fine,d=pcall(tools.C.GetDistanceBetween,ship,id)
+       d=fine and tonumber(d) or nil
+       if d and d<=(tonumber(e[3]) or 5000) then count=count+1;by[owner]=(by[owner] or 0)+1;nearest=(not nearest or d<nearest) and d or nearest end
+      end
+     end
+    end
+    return string.format('drops=%d nearest=%s ownerless=%d player=%d',count,nearest and string.format('%.0f',nearest) or '-',by.ownerless or 0,by.player or 0) end
   -- Test only (MD Stock, canonical: in every client's plan at the same tick): a slot's ship gets deployables to launch.
   elseif op=='launch_stock' then call=function()          -- (the ship: a slot or a saved ID)
     tools.env.AddUITriggeredEvent('X4LAN_UiReplay','Stock',{ship=type(e[3])=='number' and tools.slot_lua(e[3]) or tools.saved_lua(e[3]),macro=e[4],amount=e[5] or 1});return 'lua' end
@@ -4309,7 +4898,9 @@ function K.script(plan,start,tools)
   elseif op=='comm' then call=function() return tools.env.StartConversationFromMenu('default',tools.slot_lua(e[3])) end
   -- Missions and conversations (lockstep_ui_missions.h). mis_fixture: the test offer (MD native_gate_ui_replay.xml), canonical;
   -- the rest as the briefing menu, the map's mission list and the dialog call the stock entries.
-  elseif op=='mis_fixture' then call=function() tools.env.AddUITriggeredEvent('X4LAN_UiMissions','Fixture',{location=tools.slot_lua(e[3] or 1)});return 'lua' end
+  -- {tick,'mis_fixture',SLOT,'keep'}: the trigger audit's fixture (tools/dev/trigger_audit.py): the mission stays after its
+  -- player's zone changes, and its listeners (TRIG_AUDIT rows) and the global tree start.
+  elseif op=='mis_fixture' then call=function() tools.env.AddUITriggeredEvent('X4LAN_UiMissions','Fixture',{location=tools.slot_lua(e[3] or 1),keep=e[4]});return 'lua' end
   -- Mission type tests (MD MissionTest; tools/dev/mission_matrix.py writes the plans): mt_offer, canonical like
   -- mis_fixture, makes the test offer of type e[3] for slot e[4]; mt_accept, in that slot's plan, accepts it as the
   -- stock menus accept an offer.
@@ -4348,6 +4939,18 @@ function K.script(plan,start,tools)
       if not o.actor then return 'talk '..o.kind..' '..name end
       tools.env.SignalObject(o.actor,'accept',tools.env.ConvertStringToLuaID(o.id))
       return 'accepted '..o.kind..' '..o.faction..' '..name
+     end
+    end
+    return 'none' end
+  -- {tick,'offer_accept_other'} (test only, this client): accepts the first offer of X4's whole list that another player
+  -- owns (gate.mpp_owner), as a stale menu would; the replayed accept is refused on every client (UI_REPLAY_APPLIED
+  -- result=refused what=offer_of_slot_<k>) and the offer stays its owner's. Result: tried <owner> <type> <name>, or none.
+  elseif op=='offer_accept_other' then call=function()
+    for _,o in ipairs(tools.missions.offers(true)) do
+     local owner=tools.gate.mpp_owner and tonumber(tools.gate.mpp_owner(o.id)) or 0
+     if owner~=0 and owner~=(tools.own_slot or 1) and o.actor and not o.kind:find('^tutorial') then
+      tools.env.SignalObject(o.actor,'accept',tools.env.ConvertStringToLuaID(o.id))
+      return 'tried '..owner..' '..o.kind..' '..o.name:gsub('%s+','_')
      end
     end
     return 'none' end
@@ -4423,6 +5026,17 @@ function K.script(plan,start,tools)
      end
     end
     return 'none' end
+  -- {tick,'mis_unmark',TEXT} (test only, after offers_mark): this player's missions whose name holds TEXT (blanks as _)
+  -- count as new again, so the bot (op bot: the newest mission) plays one taken before a continue.
+  elseif op=='mis_unmark' then call=function()
+    local parts={}
+    for _,m in ipairs(tools.missions.missions_now()) do
+     local name=m.name:gsub('%s+','_')
+     if name:find(tostring(e[3]),1,true) and (tools.missions.before or {})[m.id] then
+      tools.missions.before[m.id]=nil;parts[#parts+1]=m.id..':'..name
+     end
+    end
+    return 'unmarked='..#parts..' '..table.concat(parts,' ') end
   elseif op=='mis_new' then call=function()
     local parts={}
     for _,m in ipairs(tools.missions.missions_now()) do
@@ -4480,6 +5094,14 @@ function K.script(plan,start,tools)
     local ok,d=pcall(tools.C.GetDistanceBetween,id,tools.saved_id(e[3]))
     return string.format('d=%s speed=%s hull=%s shield=%s',ok and string.format('%.0f',d) or 'err',tostring(math.floor(tonumber(env.GetComponentData(ship,'speed')) or -1)),
       tostring(env.GetComponentData(ship,'hullpercent')),tostring(env.GetComponentData(ship,'shieldpercent'))) end
+  -- Test only, read only (scoped: this client's own player): {tick,'body_look',SAVED}: the physics bodies of the saved object
+  -- (a gate's or an accelerator's trigger too) and of this player's ship as X4 keeps them: scene, its anchor zone, the body's
+  -- position and where a body made now would be (gate.body_look, lockstep_body_look.h; the gates agent's round trip, 3 Dec).
+  elseif op=='body_look' then call=function()
+    if not tools.gate.body_look then return 'body_look=none' end
+    local function n(v) if type(v)=='number' then return v end return tonumber((tostring(v):gsub('ULL$',''))) end
+    local ship=n(tools.C.GetPlayerOccupiedShipID())
+    return 'obj['..tostring(tools.gate.body_look(n(tools.saved_id(e[3]))))..'] ship['..tostring(ship and ship>0 and tools.gate.body_look(ship))..']' end
   elseif op=='place' then call=function()
     local env=tools.env
     local ship=env.ConvertStringToLuaID(tostring(tools.C.GetPlayerOccupiedShipID()))
@@ -4671,6 +5293,9 @@ function K.script(plan,start,tools)
   --     answers the person or 'nobody' with the types the station has.
   --   {tick,'itemtrader_buy',WHICH}: in the open InventoryTraderMenu one piece of the WHICH-th cheapest ware the trader
   --     holds and sells, then Confirm, as the amount slider and the button do.
+  --   {tick,'itemtrader_sell',WHICH}: in the open InventoryTraderMenu one piece of the WHICH-th cheapest ware of the
+  --     player's own inventory that the trader buys (droppable and IsWillingToBuyFromPlayer: the slider goes left),
+  --     then Confirm: X4's TransferMoneyToPlayer and TransferPlayerInventoryTo.
   elseif op=='npc_talk' then call=function()
     local env,seen=tools.env,{}
     for _,npc in ipairs(env.GetNPCs(tools.saved_id(e[3])) or {}) do
@@ -4695,6 +5320,25 @@ function K.script(plan,start,tools)
     local price=menu.totalprice
     menu.buttonConfirm()
     return 'bought ware='..w.ware..' price='..tostring(price)..' offers='..#offers end
+  elseif op=='itemtrader_sell' then call=function()
+    local menu=tools.menu('InventoryTraderMenu')
+    if not (menu and menu.shown) then return 'no_menu' end
+    pcall(tools.ffi.cdef,'bool IsWillingToBuyFromPlayer(UniverseID componentid, const char* warename);')
+    local offers,held={},{}
+    for _,w in ipairs(menu.tradewares or {}) do
+     local mine=(menu.playerinventory or {})[w.ware]
+     if mine and (mine.amount or 0)>0 then
+      held[#held+1]=w.ware
+      if tools.env.GetWareData(w.ware,'allowdrop') and tools.C.IsWillingToBuyFromPlayer(menu.trader,w.ware) then offers[#offers+1]=w end
+     end
+    end
+    table.sort(offers,function(a,b) if a.price~=b.price then return a.price<b.price end return a.ware<b.ware end)
+    local w=offers[e[3] or 1]
+    if not w then return 'nothing_to_sell held='..table.concat(held,',') end
+    menu.updateTradeData(w.ware,-1)
+    local price=menu.totalprice
+    menu.buttonConfirm()
+    return 'sold ware='..w.ware..' price='..tostring(price)..' offers='..#offers end
   -- A station's control panel (lockstep_ui_compslot.h hack; the panels of a room are connections of its macro, e.g. the
   -- Security Office's 'connection35' hack_all_turrets, 'connection38' hack_shieldgenerators, 'connection43'
   -- hack_watchdogs):
@@ -5625,10 +6269,11 @@ end
 --    objective the get-up waits until tick NOT_BEFORE ('did=wait_until T'): two players' repairs at once for a film
 --    (each player's chapter reaches the repair at its own time; 28 Nov: ticks 6340 and 6940). Off without it.
 --  {tick,'rc_state'} (scoped, read only): what decides Shift+A and the lead mark's range on this client, as X4 asks
---    them: 'ap=0|1 active=ID target=ID td=M soft=ID sd=M in_range=B pos=X,Y,Z group=P/D primary=N'. td: the
+--    them: 'ap=0|1 active=ID target=ID td=M soft=ID sd=M in_range=B pos=X,Y,Z group=P/D primary=N th=H'. td: the
 --    distance to the active mission's objective target; soft: the soft target, sd its distance (GetDistanceBetween),
 --    in_range X4's IsTargetInPlayerWeaponRange; pos: this ship's position in its sector (metres); group: the active
---    primary weapon group (the HUD's, and the ship's own); primary: the HUD's primary weapons.
+--    primary weapon group (the HUD's, and the ship's own); primary: the HUD's primary weapons; th: the target's hull
+--    in percent (a repair objective's progress).
 --  {tick,'rc_comm'} (scoped): Comm on a ship as the interact menu's Comm button does it (buttonComm: StartConversationFromMenu
 --    'default' with the ship's pilot and the ship; the conversation family captures it for any slot): the ship is the
 --    active mission's objective target (the story's escorted transport), its pilot the one who answers. 'comm ship=ID
@@ -5637,15 +6282,20 @@ end
 --  {tick,'rc_where'} (scoped, read only): where this client's own player is, as its map shows it: 'sector=MACRO
 --    known=0|1 owner=FACTION ship=0|1' (the occupied ship's sector, X4's IsKnownToPlayer of it, its owner; the story
 --    check: the sector a story step sends the player to is known on its map after the arrival).
-X4LAN_RELEASE_CHECK={SCRIPT_OPS={rc_look=true,rc_offers=true,rc_mm=true,rc_activate=true,rc_accept=true,rc_drive=true,rc_ship=true,rc_state=true,rc_watch=true,rc_where=true,rc_comm=true,rc_comm_end=true,rp_look=true,rp_goto=true,rp_field=true,rp_sound=true}}
+--  {tick,'rc_missions',FROM} (scoped, read only): every mission of X4's list (all players'), RC.MISSIONS_AT_ONCE from
+--    the FROM'th: 'n=N from=F [I:ID/OWNER:TYPE:STEP/STEPS:NAME:OBJECTIVE,...]' (OWNER the gate's slot, 0 nobody's; the
+--    step and objective as the briefing and HUD give them). A continued game's missions against the save's (a mission's
+--    ID is new after a load: they compare by owner, type, name and step).
+X4LAN_RELEASE_CHECK={SCRIPT_OPS={rc_missions=true,rc_look=true,rc_offers=true,rc_mm=true,rc_activate=true,rc_accept=true,rc_drive=true,rc_ship=true,rc_state=true,rc_watch=true,rc_where=true,rc_body=true,rc_comm=true,rc_comm_end=true,rp_look=true,rp_goto=true,rp_field=true,rp_sound=true}}
 local RC=X4LAN_RELEASE_CHECK
-RC.SCOPED={rc_look=true,rc_offers=true,rc_mm=true,rc_activate=true,rc_drive=true,rc_state=true,rc_watch=true,rc_where=true,rc_comm=true,rc_comm_end=true,rp_look=true,rp_sound=true}
+RC.SCOPED={rc_missions=true,rc_look=true,rc_offers=true,rc_mm=true,rc_activate=true,rc_drive=true,rc_state=true,rc_watch=true,rc_where=true,rc_body=true,rc_comm=true,rc_comm_end=true,rp_look=true,rp_sound=true}
 RC.SATELLITE='eq_arg_satellite_01_macro'
 RC.AUTOPILOT_KEY,RC.GET_UP_KEY=0xb3,0x115
 RC.FAR=900          -- metres: an objective further away than this is flown to by the autopilot
 RC.RETRY=240        -- ticks between two Shift+A while the autopilot stays off
 RC.NEAR,RC.NEAR_AT=480,300   -- metres: an objective the autopilot left further than NEAR, put NEAR_AT from it
 RC.LIST_MAX=10      -- entries of a list in one answer
+RC.MISSIONS_AT_ONCE=3   -- missions of one rc_missions answer (one X4 log line)
 RC.REPAIR_AT=12     -- metres from the repair target: the suit's repair laser reaches it there (live 25 Nov: at 40 m it did not)
 -- The suit at the repair objective is placed once and then held by its own controls (the user, 28 Nov: a suit that
 -- kept falling and was put back again and again). X4's "Use Spacesuit" pushes it out at 2 m/s and nothing brakes an
@@ -5921,6 +6571,19 @@ function RC.watch(tools,a,b,offset,tick,look)
  return string.format('did=place a=%s b=%s pa=%.0f/%.0f/%.0f pb=%.0f/%.0f/%.0f mid=%.0f/%.0f/%.0f spot=%.0f/%.0f/%.0f apart=%.0f',
   ta,tb,pa.x,pa.y,pa.z,pb.x,pb.y,pb.z,mx,my,mz,mx+ox,my+oy,mz+oz,math.sqrt((pa.x-pb.x)^2+(pa.y-pb.y)^2+(pa.z-pb.z)^2))
 end
+-- {tick,'rc_body'} (test only, read only): the physics bodies of the active mission's target and of this player's ship
+-- as X4 keeps them (gate.body_look: scene, anchor zone, body; "none" for a record that is not there). A beam that fires
+-- at an object without a body passes through it: 4 Dec, the suits' repair lasers after a continue left the satellites'
+-- hull at 20 % (as player 2's guns at a mine without a body, 17 Nov).
+function RC.body(tools)
+ local C=tools.C
+ if not tools.gate.body_look then return 'body_look=none' end
+ local function n(v) return tonumber((tostring(v):gsub('ULL$',''))) end
+ local target=RC.target(tools,decimal(C.GetActiveMissionID()))
+ local t,ship=n(target),n(C.GetPlayerOccupiedShipID())
+ return 'target='..tostring(target)..' t['..tostring(t and t>0 and tools.gate.body_look(t) or '-')..'] ship['..
+  tostring(ship and ship>0 and tools.gate.body_look(ship) or '-')..']'
+end
 function RC.drive(tools,text,tick,not_before)
  local d=RC.d or {phase='fly',ap_at=-1e9,step_at=0,fired=false}
  RC.d=d
@@ -6175,7 +6838,29 @@ function RC.state(tools)
  add('pos',function() return pos(ship) end)
  add('group',function() return tostring(C.GetActivePrimaryWeaponGroup())..'/'..(ship=='0' and '-' or tostring(C.GetDefensibleActiveWeaponGroup(id(ship),true))) end)
  add('primary',function() return tostring(tonumber(C.GetNumPrimaryWeapons())) end)
+ add('th',function() return target=='0' and '-' or tostring(env.GetComponentData(env.ConvertStringToLuaID(target),'hullpercent')) end)
  return table.concat(parts,' ')
+end
+function RC.missions(tools,from)
+ from=math.max(1,math.floor(tonumber(from) or 1))
+ local env=tools.env
+ local stock=env.X4LAN_UI_REPLAY_STOCK or {}
+ local objective=stock.GetMissionObjective or env.GetMissionObjective
+ local list=RC.stock(env)
+ local out={}
+ for i=from,math.min(#list,from+RC.MISSIONS_AT_ONCE-1) do
+  local m=list[i]
+  local objectives,current=m.details[12],m.details[13]
+  local ok,text=pcall(function() return (objective(m.index)) end)
+  text=ok and text and text~='' and word(text) or '-'
+  if text=='-' and type(objectives)=='table' then
+   for _,ob in ipairs(objectives) do if ob.step==current then text=word(ob.text) end end
+  end
+  local function part(v,n) return (word(v):gsub(':','_'):sub(1,n)) end
+  out[#out+1]=i..':'..m.id..'/'..RC.owner(tools,m.id)..':'..part(m.details[6] or '-',16)..':'..tostring(current or '-')..'/'..
+   (type(objectives)=='table' and #objectives or '-')..':'..part(m.name,20)..':'..part(text,40)
+ end
+ return 'n='..#list..' from='..from..' ['..table.concat(out,',')..']'
 end
 function RC.where(tools)
  local C,env=tools.C,tools.env
@@ -6201,6 +6886,7 @@ end
 function RC.script_call(e,tools)
  local op=e[2]
  if op=='rc_look' then return function() return RC.look(tools) end end
+ if op=='rc_missions' then return function() return RC.missions(tools,e[3]) end end
  if op=='rc_offers' then return function() return RC.offers(tools,e[3]) end end
  if op=='rc_mm' then return function() return RC.mm(tools,e[3]) end end
  if op=='rc_activate' then return function() return RC.activate(tools,e[3]) end end
@@ -6210,6 +6896,7 @@ function RC.script_call(e,tools)
  if op=='rc_ship' then return function() return RC.ship_state(tools) end end
  if op=='rc_state' then return function() return RC.state(tools) end end
  if op=='rc_where' then return function() return RC.where(tools) end end
+ if op=='rc_body' then return function() return RC.body(tools) end end
  if op=='rc_comm' then return function() return RC.comm(tools) end end
  if op=='rc_comm_end' then return function() tools.env.CancelConversation();return 'cancelled' end end
  if op=='rp_look' then return function() return RC.render_look(tools,e[3],e[4]) end end

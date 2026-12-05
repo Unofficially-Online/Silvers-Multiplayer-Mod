@@ -85,6 +85,46 @@ class OfferListTests(unittest.TestCase):
         self.assertEqual(listed(lua), ([101, 102], 'answered'))
 
 
+class ScriptedAcceptTests(unittest.TestCase):
+    """The scripted accepts (offer_accept_new, chain_take, the bots' tools.missions.offers) see what this client's menus
+    list: its own slot's offers and nobody's. Live r1b (4 Dec): client 3's offer_accept_new took slot 2's forced offer from
+    X4's whole list. offer_accept_other tries another player's on purpose (the accept's refusal is the replay's,
+    test_native_gate_ui_missions). Mocked exports; not the game's lists."""
+
+    def script(self, own_slot, plan):
+        lua = session(own_slot)
+        lua.execute(r'''
+          C.GetNumCurrentMissionOffers=function(bbs) return bbs and #OFFERS or 0 end
+          C.GetCurrentMissionOffers=function(buf,n,bbs) for i=0,n-1 do buf[i]=OFFERS[i+1] end return n end
+          env.ConvertStringToLuaID=function(s) return 'lua:'..s end
+          env.GetMissionOfferDetails=function(id) local n=id:sub(5)
+            return 'offer '..n,nil,nil,nil,'generic','destroy',nil,'argon',nil,nil,nil,nil,nil,nil,nil,nil,nil,nil,nil,nil,nil,'actor'..n end
+          env.GetNumMissions=function() return 0 end
+          signals={}
+          env.SignalObject=function(actor,name,value) signals[#signals+1]=actor..':'..name..':'..value end
+          tools={gate=gate,C=C,env=env,session=S,own_slot=%d,missions=X4LAN_UI_REPLAY_CORE.mission_tools(C,env)}
+          tools.missions.own=S.own_offer
+          by=X4LAN_UI_REPLAY_CORE.script(%s,0,tools)
+        ''' % (own_slot, plan))
+        return lua
+
+    def test_a_scripted_accept_takes_this_clients_own_new_offer(self):
+        for own, taken in ((3, 104), (2, 102), (1, 103)):
+            lua = self.script(own, "{{0,'offers_mark'},{1,'offer_accept_new'}}")
+            lua.execute("OFFERS={101};by[0][1].call();OFFERS={101,102,103,104}")
+            self.assertEqual(lua.eval('by[1][1].call()'), 'accepted generic/destroy argon offer_%d' % taken)
+            self.assertEqual(base.values(lua.eval('signals')), ['actor%d:accept:lua:%d' % (taken, taken)])
+            self.assertEqual(len(base.values(lua.eval('tools.missions.offers()'))), 2)        # own and nobody's
+            self.assertEqual(len(base.values(lua.eval('tools.missions.offers(true)'))), 4)    # X4's whole list
+
+    def test_offer_accept_other_tries_another_players_offer(self):
+        lua = self.script(3, "{{0,'offer_accept_other'}}")
+        self.assertEqual(lua.eval('by[0][1].call()'), 'tried 2 generic/destroy offer_102')
+        self.assertEqual(base.values(lua.eval('signals')), ['actor102:accept:lua:102'])
+        lua.execute('OWNERS={}')
+        self.assertEqual(lua.eval('by[0][1].call()'), 'none')
+
+
 class SweepJudgeTests(unittest.TestCase):
     """tools/dev/mission_sweep.py: every client looks at its offer list OFFERS_SHOWN ticks after each ask; a slot's
     offer listed on another client fails that slot's mission (#57)."""

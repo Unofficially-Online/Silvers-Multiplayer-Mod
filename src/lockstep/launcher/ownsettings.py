@@ -20,16 +20,21 @@ X4LS_OWN_SETTINGS=0 turns the import off.
 Changes made in multiplayer (OVERRIDES, 3 Dec; a player's 0.25.1 report "editing settings doesn't save"): the
 profile is wiped at each start, and until then the own profile's values always won, so an option changed in X4's menu
 inside a multiplayer game was gone at the next start. Now the STAMP records what this import wrote (each config.xml
-setting, each inputmap file's digest) and what the own profile held then. At the next start, before the wipe, every
-setting the multiplayer config holds with another value than the import wrote was changed in multiplayer (by the
-player in X4's options; X4 itself writes the same values back, compared as numbers where they are numbers), and so is
-an inputmap file whose bytes differ from what was written. Such a change becomes an override, kept in the multiplayer
-profile only (OVERRIDES, with the own profile's value at that time), and wins over the import at every start:
-- until the player changes the same setting (the same inputmap file) in single player: the own profile's value no
-  longer matches the one the override was made against, so the newer single-player change wins and the override is
-  dropped. File times say nothing here (X4 rewrites config.xml at every start), so "newer" is this change test;
+setting; per inputmap file each <param> value and a digest of the rest, its bindings) and what the own profile held
+then. At the next start, before the wipe, every setting the multiplayer files hold with another value than the import
+wrote was changed in multiplayer (by the player in X4's options; X4 itself writes the same values back, compared as
+numbers where they are numbers), and so are an inputmap file's bindings when they differ from what was written. Such a
+change becomes an override, kept in the multiplayer profile only (OVERRIDES, with the own profile's value at that time),
+and wins over the import at every start, per setting: the newest change of each setting wins, from either profile:
+- until the player changes the same setting (an inputmap param, a file's bindings) in single player: the own profile's
+  value no longer matches the one the override was made against, so the newer single-player change wins and the
+  override is dropped. File times say nothing here (X4 rewrites config.xml at every start), so "newer" is this change
+  test. A change of another setting leaves the override alone (until 4 Dec an inputmap file was one setting: a key
+  bound in single player dropped a sensitivity changed in multiplayer);
 - never for SESSION_CONFIG, FORCED or SESSION_PARAMS: those stay the session's, and a change to one of them in a
-  multiplayer game is noted (held) for the launcher's log and the multiplayer page's notice.
+  multiplayer game is noted (held) for the launcher's log and the multiplayer page's notice, also when the import did
+  not write it (a SESSION_PARAMS line X4 adds when the player turns the option over: until 4 Dec the import took it out
+  again in silence: on 3 Dec a player's changed settings did not stick, adaptive mouse steering).
 A setting the own config lacks but the multiplayer config has also stays (as before). Nothing is ever written to the
 player's own profile.
 """
@@ -43,7 +48,7 @@ from xml.etree import ElementTree
 
 STAMP = 'x4ls-own-settings.json'
 OVERRIDES = 'x4ls-mp-settings.json'      # settings changed in multiplayer (module notes); in the multiplayer profile only
-OVERRIDE_MAP = 'x4ls-mp-%s'              # an inputmap file changed in multiplayer, kept beside it under this name
+OVERRIDE_MAP = 'x4ls-mp-%s'              # an inputmap file whose bindings changed in multiplayer, kept under this name
 STATE_KEY = '@state'          # remember()'s entry for the STAMP and OVERRIDES as they were (no settings file is named so)
 PRIVACY_KEY = '@privacy'      # remember()'s entry for the STAMP's privacy state (no settings file is named so)
 CONFIG = 'config.xml'
@@ -94,6 +99,13 @@ SESSION_CONFIG = frozenset({
     'configversion', PRIVACY_FLAG,
 })
 FORCED = {'autosave': 'false', 'uisafemode': 'false', 'stopshipinmenu': 'false'}   # profile.config_xml: a menu keeps the ship flying
+# The launcher base's window settings (profile.config_xml: a test client's windowed 1280x720, no antialiasing, no vsync,
+# the mouse not confined). A player's import leaves them out: a setting the own config.xml lacks then has X4's default,
+# as in the player's own X4. Live 3 Dec 2026 (0.25.2): a player's own config said fullscreen and no resolution (X4's
+# default: the display's own, 2560x1440) and the multiplayer X4 came up fullscreen at the base's 1280x720 on that
+# display; switched to borderless in the game, the cursor no longer met what it clicked. X4 writes no res_width or
+# res_height until the player picks a resolution, so most own configs lack them.
+BASE_WINDOW = frozenset({'fullscreen', 'borderless', 'res_width', 'res_height', 'antialiasing', 'vsync', 'confinemouse'})
 
 # inputmap.xml <config><param name=...> entries that stay the session's (taken out: X4's default then). These enter the
 # stock control path's settings fingerprint (probes of 1 Dec, docs/LAUNCHER.md "Own settings"): adaptive steering, yaw
@@ -113,7 +125,15 @@ HELD_NAMES = {'autosave': 'Autosave', 'autosaveintervalfactor': 'Autosave interv
               'stopshipinmenu': 'Stop ship in menus', 'aimassist': 'Aim assist', 'collisionassist': 'Collision avoidance',
               'toggleboost2': 'Toggle boost', 'forceshootatcursor': 'Shoot at the cursor', 'emergencyeject': 'Emergency eject',
               'togglemouselook': 'Toggle mouse look', 'gamepadmode': 'Gamepad mode', 'improvedcontrollermode': 'Controller mode',
-              'fpusecameraforward': 'First person: camera forward', 'orderqueue': 'Order queue'}
+              'fpusecameraforward': 'First person: camera forward', 'orderqueue': 'Order queue',
+              # SESSION_PARAMS (inputmap.xml)
+              'mouse_steering_adaptive': 'Adaptive mouse steering', 'stick_steering_adaptive': 'Adaptive joystick steering',
+              'yaw_into_roll': 'Yaw into roll', 'invert_steering_roll': 'Invert roll',
+              'invert_mouse_roll': 'Invert mouse roll', 'invert_direct_mouse_steering_roll': 'Invert direct mouse steering roll'}
+# Session settings X4 writes into a config by itself (its upgrade of a config without configversion sets effectdistance
+# and aimassist; the notice flag): found in the multiplayer config without the import having written them, they are
+# X4's, not the player's change.
+X4_FILLS = frozenset({'configversion', PRIVACY_FLAG, 'effectdistance', 'aimassist'})
 
 
 def held_notice(held=None):
@@ -244,7 +264,7 @@ def remember(folder, own):
     if not isinstance(overrides, dict) or overrides.get('own') != source_key(own):
         overrides = {}
     maps = {}
-    for name in (overrides.get('inputmap') or {}):
+    for name in set(overrides.get('bindings') or {}) | set(overrides.get('inputmap') or {}):
         try:
             maps[name] = read_limited(folder / (OVERRIDE_MAP % name))
         except (OSError, ValueError):
@@ -264,17 +284,30 @@ def config_elements(data):
     return [(child.tag, child) for child in root if isinstance(child.tag, str)]
 
 
-def merge_config(base_text, own_data, kept_data=None):
+def merge_config(base_text, own_data, kept_data=None, player=False, stamp=None):
     """config.xml text: the launcher's base (profile.config_xml), then the previous multiplayer config's elements that the
     own profile does not have (kept_data: a setting made only in multiplayer stays), then every own element (the own
-    profile's value always wins), all but SESSION_CONFIG; FORCED last. Returns (text, [own tags], [kept tags])."""
+    profile's value always wins), all but SESSION_CONFIG; FORCED last. Returns (text, [own tags], [kept tags]).
+    player (own_data is the player's own config.xml): the base's BASE_WINDOW settings are left out (X4's default where
+    the own config has none), and so is a kept one that the last start (stamp: the STAMP) wrote from the base, unchanged
+    since: 0.25.2 wrote the base's 1280x720 under an own fullscreen. A start since writes none from the base, and its
+    STAMP names what came from the multiplayer config ('carried'): one the player set in a game stays."""
     base = config_elements(base_text.encode('utf-8'))
     own = [(tag, el) for tag, el in config_elements(own_data) if tag not in SESSION_CONFIG]
     mine = {tag for tag, _ in own}
+    stamp = stamp if isinstance(stamp, dict) else {}
+    wrote = stamp.get('wrote') if isinstance(stamp.get('wrote'), dict) else {}
+    from_game = set(stamp.get('carried') or ()) if 'carried' in stamp else None   # None: 0.25.2's stamp, without it
+    if player:
+        base = [(tag, el) for tag, el in base if tag not in BASE_WINDOW]
     kept = []
     if kept_data:
         try:
-            kept = [(tag, el) for tag, el in config_elements(kept_data) if tag not in SESSION_CONFIG and tag not in mine]
+            kept = [(tag, el) for tag, el in config_elements(kept_data) if tag not in SESSION_CONFIG and tag not in mine
+                    and not (player and tag in BASE_WINDOW and from_game is not None and tag not in from_game
+                             and tag in wrote)
+                    and not (player and tag in BASE_WINDOW and from_game is None
+                             and same_value((el.text or '').strip(), wrote.get(tag)))]
         except ValueError:
             kept = []
     order, values = [], {}
@@ -365,31 +398,129 @@ def enforced(tag):
 
 
 def multiplayer_changes(state, kept_config, kept_maps):
-    """The overrides after the last game: (config {tag: {'value', 'own'}}, inputmap {name: own digest}, held [tags]).
-    Earlier overrides stay; a setting the last game's multiplayer config holds with another value than the import
-    wrote is a new one ('own': the own profile's value then); an enforced setting changed there is only held."""
+    """The overrides after the last game: (config {tag: {'value', 'own'}}, bindings {inputmap name: the own bindings'
+    digest then}, params {inputmap name: {param: {'value', 'own'}}}, held [tags and params]). Earlier overrides stay; a
+    setting the last game's multiplayer files hold with another value than the import wrote is a new one ('own': the own
+    profile's value then); an enforced setting changed there is only held."""
     stamp, earlier = state.get('stamp') or {}, state.get('overrides') or {}
     config = {tag: dict(o) for tag, o in (earlier.get('config') or {}).items()
               if isinstance(o, dict) and 'value' in o and not enforced(tag)}
-    maps = {name: own for name, own in (earlier.get('inputmap') or {}).items() if name in kept_maps}
-    held = []
+    bindings = {name: own for name, own in (earlier.get('bindings') or {}).items() if name in kept_maps}
+    # 0.25.2's whole-file overrides: {name: the own file's digest then}; legacy_map() turns each into this start's form
+    legacy = {name: own for name, own in (earlier.get('inputmap') or {}).items() if name in kept_maps}
+    params = {name: {p: dict(o) for p, o in (entries or {}).items() if isinstance(o, dict) and 'value' in o
+                     and p not in SESSION_PARAMS}
+              for name, entries in (earlier.get('params') or {}).items() if isinstance(entries, dict)}
+    held = set()
     wrote, own_then = stamp.get('wrote'), stamp.get('own_values') or {}
     if isinstance(wrote, dict) and kept_config:
         for tag, value in config_values(kept_config).items():
             if same_value(value, wrote.get(tag)) or tag == PRIVACY_FLAG:
                 continue
             if enforced(tag):
-                if tag in wrote:
-                    held.append(tag)
+                if tag in wrote or tag not in X4_FILLS:
+                    held.add(tag)
                 continue
             if tag not in wrote and tag not in config:
                 continue        # X4 filled in a setting the import did not write: X4's own default, not a change
             config[tag] = {'value': value, 'own': own_then.get(tag)}
     for name, entry in (stamp.get('inputmaps') or {}).items():
         data = kept_maps.get(name) if name in kept_maps else None
-        if isinstance(entry, dict) and data is not None and digest(data) != entry.get('wrote'):
-            maps[name] = entry.get('own')
-    return config, maps, sorted(held)
+        if not isinstance(entry, dict) or data is None:
+            continue
+        found = map_params(data)
+        held.update(p for p in found if p in SESSION_PARAMS)    # the import never writes one: X4 added it
+        if 'params' not in entry:       # a 0.25.2 stamp: only the whole file's digest
+            if digest(data) != entry.get('wrote'):
+                legacy[name] = entry.get('own')
+            continue
+        wrote_params, own_params = entry.get('params') or {}, entry.get('own_params') or {}
+        for p, value in found.items():
+            if p in SESSION_PARAMS or same_value(value, wrote_params.get(p)):
+                continue
+            params.setdefault(name, {})[p] = {'value': value, 'own': own_params.get(p)}
+        if bindings_digest(data) != entry.get('bindings'):
+            bindings[name] = entry.get('own_bindings')
+    for name, own in legacy.items():
+        bindings.setdefault(name, {'file': own})
+    return config, bindings, {name: entries for name, entries in params.items() if entries}, sorted(held)
+
+
+PARAM = re.compile(rb'<param\s+name="([^"]*)"\s+value="([^"]*)"[^>]*/>')
+PARAM_LINE = rb'[ \t]*<param\s+name="%s"[^>]*/>[ \t]*(\r?\n)?'
+
+
+def map_params(data):
+    """{name: value} of an inputmap file's <config><param> entries (text as X4 wrote it)."""
+    return {m.group(1).decode('utf-8', 'replace'): m.group(2).decode('utf-8', 'replace') for m in PARAM.finditer(data or b'')}
+
+
+def bindings_digest(data):
+    """A digest of an inputmap file but its <param> lines: the bindings (and whatever else X4 keeps there)."""
+    return digest(re.sub(PARAM_LINE % rb'[^"]*', b'', data)) if data is not None else None
+
+
+def set_params(data, items):
+    """An inputmap file's bytes with each (param, value): its line's value replaced where it is, else a line added at the
+    end of <config> (X4's own layout: one param a line, indented two more than <config>)."""
+    for name, value in items:
+        key = re.escape(name.encode('utf-8'))
+        line = rb'(<param\s+name="' + key + rb'"\s+value=")[^"]*(")'
+        data, n = re.subn(line, lambda m: m.group(1) + value.encode('utf-8') + m.group(2), data, count=1)
+        if n:
+            continue
+        close = data.find(b'</config>')
+        if close < 0:
+            continue                    # no <config> to put it in: X4's default then
+        entry = b'<param name="' + name.encode('utf-8') + b'" value="' + value.encode('utf-8') + b'"/>'
+        start = data.rfind(b'\n', 0, close) + 1
+        indent = data[start:close]
+        if indent.strip(b' \t'):        # </config> after other text on its line
+            data = data[:close] + entry + data[close:]
+        else:
+            newline = b'\r\n' if data[:start].endswith(b'\r\n') else b'\n'
+            data = data[:start] + indent + b'  ' + entry + newline + data[start:]
+    return data
+
+
+def inputmap_for(name, sources, kept, kept_maps, bindings, params, bind_record, param_record, dropped, record):
+    """(source note, bytes) of one inputmap file for this start: the bindings the multiplayer copy's while its bindings
+    override holds (the own file's bindings unchanged since), else the own file's (else the multiplayer one's); each
+    param the own file's but where a param override holds; SESSION_PARAMS taken out. Fills the records."""
+    own_data = read_limited(sources[name]) if name in sources else None
+    own_digest, own_bindings = digest(own_data), bindings_digest(own_data)
+    own_params = {p: v for p, v in map_params(own_data).items() if p not in SESSION_PARAMS}
+    mp = kept_maps.get(name)
+    legacy = isinstance(bindings, dict)          # 0.25.2's whole-file override: {'file': the own file's digest then}
+    keep = mp is not None and bindings is not None and (
+        (bindings.get('file') == own_digest) if legacy else (bindings == own_bindings))
+    if bindings is not None and not keep:
+        dropped.append(name)
+    entries = dict(params or {})
+    if keep and legacy:     # that file's params were the override too: against the own file's values now
+        for p, value in map_params(mp).items():
+            if p not in SESSION_PARAMS and not same_value(value, own_params.get(p)):
+                entries.setdefault(p, {'value': value, 'own': own_params.get(p)})
+    holds = {p: o for p, o in entries.items() if same_value(own_params.get(p), o.get('own'))}
+    dropped.extend(f'{name} {p}' for p in sorted(set(entries) - set(holds)))
+    items = []
+    if keep:
+        base, source = mp, 'changed in multiplayer'
+        bind_record[name] = own_bindings
+        items = sorted(own_params.items())       # the own file's params over the copy's (one only the copy has stays)
+    elif own_data is not None:
+        base, source = own_data, 'own profile'
+    else:
+        base, source = kept[name] if name in kept else mp, 'multiplayer profile'
+    items += [(p, o['value']) for p, o in sorted(holds.items())]
+    if holds:
+        param_record[name] = holds
+        source += f', {len(holds)} {"setting" if len(holds) == 1 else "settings"} changed in multiplayer'
+    data = merge_inputmap(set_params(base, items))
+    record.setdefault('inputmaps', {})[name] = {
+        'wrote': digest(data), 'own': own_digest, 'params': map_params(data), 'bindings': bindings_digest(data),
+        'own_params': own_params, 'own_bindings': own_bindings}
+    return source, data
 
 
 def merge_inputmap(data):
@@ -423,7 +554,8 @@ def apply(folder, own, kept=None, extra=(), build=None):
     kept_maps = {name: data for name, data in kept.items() if name != CONFIG}
     for name, data in (state.get('maps') or {}).items():
         kept_maps.setdefault(name, data)
-    changed, changed_maps, held = multiplayer_changes(state, kept.get(CONFIG), kept_maps)
+    changed, changed_maps, changed_params, held = multiplayer_changes(state, kept.get(CONFIG), kept_maps)
+    bind_record, param_record, dropped_maps = {}, {}, []
     own_config = None
     if CONFIG in sources:
         try:
@@ -454,7 +586,8 @@ def apply(folder, own, kept=None, extra=(), build=None):
             if name == CONFIG:
                 if name in sources:
                     text, tags, carried = merge_config((folder / CONFIG).read_text(encoding='utf-8'), read_limited(sources[name]),
-                                                       kept.get(name))
+                                                       kept.get(name), player=True, stamp=state.get('stamp'))
+                    record['carried'] = carried
                     source = 'own profile' + (f', {len(carried)} more from the multiplayer profile' if carried else '')
                 else:
                     text, tags, carried = merge_config((folder / CONFIG).read_text(encoding='utf-8'), kept[name])
@@ -465,17 +598,9 @@ def apply(folder, own, kept=None, extra=(), build=None):
                     source += f', {len(overrides)} changed in multiplayer'
                 notes.append(f'{CONFIG} ({len(tags)} settings, {source})')
             else:
-                own_digest = digest(read_limited(sources[name])) if name in sources else None
-                if name in changed_maps and changed_maps[name] == own_digest and name in kept_maps:
-                    data, source = kept_maps[name], 'changed in multiplayer'
-                    record.setdefault('map_overrides', {})[name] = own_digest
-                elif name in sources:
-                    data, source = read_limited(sources[name]), 'own profile'
-                else:
-                    data, source = kept[name], 'multiplayer profile'
-                data = merge_inputmap(data)
+                source, data = inputmap_for(name, sources, kept, kept_maps, changed_maps.get(name), changed_params.get(name),
+                                            bind_record, param_record, dropped_maps, record)
                 (folder / sources[name].name if name in sources else folder / name).write_bytes(data)
-                record.setdefault('inputmaps', {})[name] = {'wrote': digest(data), 'own': own_digest}
                 notes.append(f'{name} ({source})')
             record['files'][name] = source
         except (OSError, ValueError) as error:
@@ -487,13 +612,12 @@ def apply(folder, own, kept=None, extra=(), build=None):
     record['wrote'] = config_values((folder / CONFIG).read_bytes()) if (folder / CONFIG).is_file() else {}
     record['own_values'] = own_values
     (folder / STAMP).write_text(json.dumps(record, indent=1) + '\n', encoding='utf-8')
-    map_overrides = record.pop('map_overrides', {})
-    (folder / OVERRIDES).write_text(json.dumps({'own': record['own'], 'config': overrides, 'inputmap': map_overrides},
-                                               indent=1, sort_keys=True) + '\n', encoding='utf-8')
-    for name in map_overrides:
+    (folder / OVERRIDES).write_text(json.dumps({'own': record['own'], 'config': overrides, 'bindings': bind_record,
+                                                'params': param_record}, indent=1, sort_keys=True) + '\n', encoding='utf-8')
+    for name in bind_record:
         (folder / (OVERRIDE_MAP % name)).write_bytes(kept_maps[name])
-    if dropped:
-        notes.append('single player changed since: ' + ', '.join(dropped))
+    if dropped or dropped_maps:
+        notes.append('single player changed since: ' + ', '.join(dropped + dropped_maps))
     if held:
         notes.append('kept the same for every player (not changed): ' + ', '.join(held))
     global last_held

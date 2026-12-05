@@ -2,12 +2,12 @@
 static unsigned test_mdp_ran[MDP_ACTIONS];
 #define TEST_MDP_STOCK(i) static void test_mdp_stock_##i(void *node,void *exec,void *frame) {(void)node;(void)exec;(void)frame;++test_mdp_ran[i];}
 TEST_MDP_STOCK(0) TEST_MDP_STOCK(1) TEST_MDP_STOCK(2) TEST_MDP_STOCK(3) TEST_MDP_STOCK(4) TEST_MDP_STOCK(5) TEST_MDP_STOCK(6) TEST_MDP_STOCK(7)
-TEST_MDP_STOCK(8) TEST_MDP_STOCK(9) TEST_MDP_STOCK(10) TEST_MDP_STOCK(11)
+TEST_MDP_STOCK(8) TEST_MDP_STOCK(9) TEST_MDP_STOCK(10) TEST_MDP_STOCK(11) TEST_MDP_STOCK(12)
 static void *test_mdp_cancelled;static unsigned test_mdp_cancels;
 static unsigned char test_mdp_cancel(void *manager,unsigned char force) {assert(!force);test_mdp_cancelled=manager;++test_mdp_cancels;return 1;}
 static void test_md_presentation(void) {
     static const mdp_fn stock[MDP_ACTIONS]={test_mdp_stock_0,test_mdp_stock_1,test_mdp_stock_2,test_mdp_stock_3,test_mdp_stock_4,test_mdp_stock_5,
-        test_mdp_stock_6,test_mdp_stock_7,test_mdp_stock_8,test_mdp_stock_9,test_mdp_stock_10,test_mdp_stock_11};
+        test_mdp_stock_6,test_mdp_stock_7,test_mdp_stock_8,test_mdp_stock_9,test_mdp_stock_10,test_mdp_stock_11,test_mdp_stock_12};
     const uint64_t issued_was=stats.issued;const DWORD ui_was=ui_thread;const uint32_t active_was=stats.active,slot_was=stats.slot;
     const unsigned scope_was=pstk_scope_slot,depth_was=mpp_depth,depth1_was=mpp_depth1;
     void *slot_was_at[MDP_ACTIONS];
@@ -54,7 +54,7 @@ static void test_md_presentation(void) {
     stats.slot=2;mdp_wrappers[11](NULL,NULL,NULL);assert(test_mdp_ran[11]==2 && mdp_skips[11]==1);
     mpp_depth1=0;mdp_wrappers[11](NULL,NULL,NULL);assert(test_mdp_ran[11]==3 && mdp_skips[11]==1);   /* nobody's frame again */
     pstk_scope_slot=2;mpp_depth=1;stats.slot=1;
-    {char status[512];assert(mdp_status(status,sizeof(status))>0 && strstr(status,"armed=1 installed=12/12 ") && strstr(status,"skipped=4 menu=0:0:0 "));}
+    {char status[512];assert(mdp_status(status,sizeof(status))>0 && strstr(status,"armed=1 installed=13/13 ") && strstr(status,"skipped=4 menu=0:0:0 "));}
     /* open_menu and a running conversation (the menu rule; the zero image has no pins, so it is switched on by hand): the
      * cancel X4's open_menu makes is decided alike on every client from the conversation's owner and the cue's slot. */
     {   static __attribute__((aligned(16))) unsigned char node[16],manager[0x200];uint64_t set_was,manager_was;
@@ -137,5 +137,5 @@ static void test_md_presentation_native_image(const char *path) {
     assert(X4P(0x8c86e9u)[0]==0xe8 && X4REL(0x8c86eeu,*(int32_t *)(X4P(0x8c86eau)))==CONV_CANCEL);
     assert(X4P(0x8c8527u)[0]==0xe8 && X4REL(0x8c852cu,*(int32_t *)(X4P(0x8c8528u)))==0x8c85f0u);   /* the seating's menu by name reaches it */
     image=prior;
-    printf("pinned native image md presentation verified (twelve action vtables, the full-screen menu property's call)\n");
+    printf("pinned native image md presentation verified (thirteen action vtables, the full-screen menu property's call)\n");
 }

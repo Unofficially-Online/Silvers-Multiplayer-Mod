@@ -40,7 +40,40 @@ Story_Yaki, and Story_Yaki waits for GS_Terran1's last step), and answers 'playe
 ('module'), the way 'faction.player' becomes the slot's faction: the stock Story_Yaki offers its first mission only
 when the game's start is the Terran cadet start and the player is in a Terran sector, and the game's start is the
 session base start, player 1's.
+
+Each copy looks after the steps it waits in ('watch', entries made since 3 Dec; step_watch, library_steps). Many steps
+of a story wait in a library of md.LIB_Generic (ApproachObject_Handler: "fly within 2 km of the wreck") that keeps the
+objects it was given, in the save too, and notices a loss only by an event (event_object_destroyed). Two ways such an
+object goes without the step noticing:
+- the player's own object (the library's default player.entity). A continued game (src/lockstep/launcher/milestone.py)
+  loads one player object only, X4's own (slot 1's); slots 2..N get new ones at the take, so a step of slot k's copy
+  that waited at the save watches an object that is gone (3 Dec, 0.25.2, three players on the cadet start continued
+  from a save: player 3's md.GS_Terran1_P3.Ch2_2_Approach_TraderWreck_Ref failed at the load with "Component 0x0 does
+  not exist any more", then "Property lookup failed: $ApproachObject.sector" every 2 s, and player 3's story never went
+  past "fly to the wreck"; the game before the continue had no such error). The wreck itself is each copy's own
+  ($TraderWreck of its own Ch2_Setup_Wreck), and kept.
+- another object (a target, a station of the world, one another script holds too) that went before the step's
+  listener was made, or without an event: the step waits for ever, where the library itself, at its start or its load
+  patch, takes its failure path for "an object that is no longer valid".
+So the copy carries one more cue under its root cue (WATCH_CUE; its frames are the slot's as every cue under the root
+cue is, by the root cue's claim in a new game and by the script's name in a continued one), checked every few seconds in
+the frame of the slot's player once the probe has named it (global.$X4LAN_Players, native_gate_player_groups): a
+running step whose player object is gone, or is another player's (watch form 2: a frame of the copy that ran before the
+slot's take in a continued game ran as player 1's), gets the player's current one (row PLAYER_REPOINT); a running step
+whose other
+object has been gone for LOST_CHECKS checks takes the library's own failure path, its failure cue signalled and the
+step cancelled, so the story's own failure handling follows as for player 1 (row STEP_LOST; a step without a failure
+cue is only named). Only static steps can be named so (a library step under an instantiating cue is left out). Entries
+without the field (sessions made before) are copied as before, so their copies keep their hashes; x4ls continue gives
+them the field when this PC's game data makes the same copy (watched).
+
+What a copy holds of objects it did not make, and which of them the watch looks after, is held_objects() (a lint: the
+tests compare the real stories' list with a known one, so a new unguarded hold fails; `held OVERLAY --gamedata DIR`
+prints a session's). A copy makes its own objects (each player's wreck is the copy's own); what it holds besides are
+the player's objects and the world's (stations, gates, ships it finds), which every player's script shares as player 1's
+stock script would.
 """
+import collections
 import hashlib
 import json
 from pathlib import Path
@@ -96,6 +129,31 @@ START = re.compile(r'[a-z][a-z0-9_]*')   # a gamestart id
 MODULE = re.compile(r'(?<![A-Za-z0-9_$.])player\.module(?![A-Za-z0-9_])')
 HEADER = ("<!-- Made on this PC by tools/dev/native_gate_plot_copies.py from the installed game's own files for one session: "
           "never in git, an overlay or a kit. -->\n")
+# The stock libraries a story waits in that keep watching objects given to them (md.LIB_Generic, 9.00), with those
+# objects: {library ref: {parameter: (default, reset)}}. Default player.entity: the player's own object unless the step
+# names another. reset, for the player's object made new: False, the library reads the object at every check
+# (ApproachObject_Handler's ApproachObject_Success_V4, every 2 s), so the new object is enough; True, it waits for an
+# event on the object (a sector change), whose listener was made on the old one, so the step begins again (reset_cue).
+# WAIT_FAILURE: the libraries with a failure cue (FailureSignalCue), which they signal when their object is destroyed
+# (ApproachObject_Handler also for "an object is no longer valid", at its start and its load patch); ApproachLocation_
+# Handler has none. LIB_Generic's one-shot finders with a player.entity default (FindNearest*, SectorDifficultyBalance,
+# RequestEntityDoNotScan) keep nothing and are not here.
+WAIT_LIBRARIES = {'md.LIB_Generic.ApproachObject_Handler': {'ApproachObject': ('player.entity', False), 'ApproachTarget': (None, False)},
+                  'md.LIB_Generic.ApproachLocation_Handler': {'ApproachObject': ('player.entity', True)},
+                  'md.LIB_Generic.ReachedSector': {'TargetObject': ('player.entity', True)},
+                  'md.LIB_Generic.LeftSector': {'TargetObject': ('player.entity', True)},
+                  'md.LIB_Generic.ReachedSameSector': {'TargetObject': (None, True), 'TargetObject2': ('player.entity', True)}}
+WAIT_FAILURE = frozenset({'md.LIB_Generic.ApproachObject_Handler', 'md.LIB_Generic.ReachedSector', 'md.LIB_Generic.LeftSector',
+                          'md.LIB_Generic.ReachedSameSector'})
+# The entries' 'watch' form (step_watch). 1 (3 Dec): a step's player object gone is the slot's current one. 2 (3 Dec,
+# later): also a step that holds another player's object (a frame of the slot's copy before the slot's take ran as player
+# 1's: the continue of the 0.25.2 game from its save "Mars", player 2's "fly to the wreck" began at tick 2 and watched
+# player 1, saved so). An entry keeps the form it was made with (its copies' hashes); a continue makes it again in WATCH.
+WATCH = 2
+WATCH_FORMS = (1, 2)
+WATCH_CUE = 'X4LAN_StepWatch'
+WATCH_INTERVAL = '3s'
+LOST_CHECKS = 3              # checks in a row a step's other object is gone before the step takes its failure path (~9 s)
 
 
 class PlotError(ValueError):
@@ -166,18 +224,217 @@ def check_links(links, script, slot):
     return dict(sorted(links.items()))
 
 
-def copy_text(tree, script, cue, slot, faction=None, sets=None, module=None, links=None):
+def watch_form(value):
+    """A 'watch' field as an entry may hold it: absent (None) or one of WATCH_FORMS, an int."""
+    return value is None or (type(value) is int and value in WATCH_FORMS)
+
+
+Step = collections.namedtuple('Step', 'cue param player reset failure')
+
+
+def step_cues(tree):
+    """({library step cue: why it cannot be named from the root cue, or None}, the parent map) of a script's cues that
+    wait in WAIT_LIBRARIES. Why: 'in_library' or 'instantiated' (its name is a template's, not the running step's),
+    'name' (the script uses the name twice)."""
+    parent = {child: up for up in tree.iter() for child in up}
+    counts = collections.Counter(c.get('name') for c in tree.iter('cue'))
+    out = {}
+    for c in tree.iter('cue'):
+        if (c.get('ref') or '') not in WAIT_LIBRARIES:
+            continue
+        name, up, why = c.get('name') or '', c, None
+        while up is not None and why is None:
+            if up.tag == 'library':
+                why = 'in_library'
+            elif up.tag == 'cue' and up.get('instantiate') == 'true':
+                why = 'instantiated'
+            up = parent.get(up)
+        if why is None and not (NAME.fullmatch(name) and counts[name] == 1):
+            why = 'name'
+        out[c] = why
+    return out, parent
+
+
+def library_steps(tree):
+    """The steps of a script that wait in WAIT_LIBRARIES with the objects they watch, in document order:
+    ([Step(ref cue name, parameter, player, reset, failure)], [(ref cue name, why it is left out)]). player: the
+    parameter is the player's own object (left to its player.entity default, or given so); reset: the step begins again
+    when that object is made new; failure: the library has a failure cue (WAIT_FAILURE). A parameter given as null, or
+    without a default and not given, watches nothing."""
+    steps, left = [], []
+    for c, why in step_cues(tree)[0].items():
+        name = c.get('name') or ''
+        if why:
+            left.append((name, why))
+            continue
+        given = {p.get('name'): (p.get('value') or '').strip() for p in c.findall('param')}
+        for param, (default, reset) in WAIT_LIBRARIES[c.get('ref')].items():
+            value = given.get(param, default)
+            if not value or value == 'null':
+                continue
+            player = value == 'player.entity'
+            steps.append(Step(name, param, player, reset and player, c.get('ref') in WAIT_FAILURE))
+    return steps, left
+
+
+def step_watch(steps, slot, script, form=WATCH):
+    """The cue a copy for `slot` carries under its root cue (WATCH_CUE), checked every WATCH_INTERVAL. It acts only in a
+    frame that runs as the slot's player, once the probe has named that player (global.$X4LAN_Players, the slot relays'
+    test): never as another player, never before the take. For each running step of `steps` (library_steps) whose
+    watched object no longer exists:
+    - the player's own object (a continued game made it new), or (form 2) another player's object (a frame of the copy
+      before the slot's take ran as player 1's, live 3 Dec: player 2's "fly to the wreck" began at tick 2 of a continued
+      game and watched player 1, who flew elsewhere, and kept it in the next save): the step watches the slot's current
+      one at once; a step
+      that waits for an event on it begins again (the stock scripts' own way of renewing a running library: gm_scan.xml's
+      patch of FlyTo_Ref sets the ref cue's variable, then resets it). Row PLAYER_REPOINT.
+    - another object: counted in the step's $X4LAN_Lost_<parameter>; at LOST_CHECKS checks in a row the step takes the
+      library's own path for an object that is no longer valid (ApproachObject_Handler's, at its start and its load
+      patch): its failure cue signalled, the step cancelled, and the story's own failure handling follows, as for player
+      1 when the object is destroyed. A step without a failure cue is left as it is. Row STEP_LOST, once per loss; the
+      count is dropped when the object or the step is back (the story renewed it) or the step ended."""
+    k = int(slot)
+    cue = ET.Element('cue', {'name': WATCH_CUE, 'instantiate': 'true', 'checkinterval': WATCH_INTERVAL})
+    conditions = ET.SubElement(cue, 'conditions')
+    ET.SubElement(conditions, 'check_value', {'value': f'player.entity.exists and @global.$X4LAN_Players.{{{k}}} == player.entity'})
+    wake = ET.SubElement(conditions, 'check_any')
+    actions = ET.SubElement(cue, 'actions')
+    for s in steps:
+        name, param = s.cue, s.param
+        gone = f'{name}.state == cuestate.complete and not @{name}.${param}.exists'
+        row = f"'[X4LAN] %s slot={k} script={script} cue={name} param={param} "
+        if s.player:
+            moved = gone if form == 1 else player_moved(name, param)
+            ET.SubElement(wake, 'check_value', {'value': moved})
+            act = ET.SubElement(actions, 'do_if', {'value': moved})
+            ET.SubElement(act, 'debug_text', {'text': (row % 'PLAYER_REPOINT') + f"was=%s now=%s time=%s'.[@{name}.${param}, "
+                                                                                 "player.entity, player.age]"})
+            ET.SubElement(act, 'set_value', {'name': f'{name}.${param}', 'exact': 'player.entity'})
+            if s.reset:
+                ET.SubElement(act, 'reset_cue', {'cue': name})
+            continue
+        count = f'{name}.$X4LAN_Lost_{param}'
+        counting = f'({gone}) and (not @{count} or @{count} lt {LOST_CHECKS})'
+        back = f'not ({gone}) and @{count}'
+        ET.SubElement(wake, 'check_value', {'value': counting})
+        ET.SubElement(wake, 'check_value', {'value': back})
+        act = ET.SubElement(actions, 'do_if', {'value': counting})
+        ET.SubElement(ET.SubElement(act, 'do_if', {'value': f'@{count}'}), 'set_value', {'name': count, 'exact': f'{count} + 1'})
+        ET.SubElement(ET.SubElement(act, 'do_else'), 'set_value', {'name': count, 'exact': '1'})
+        lost = ET.SubElement(act, 'do_if', {'value': f'{count} == {LOST_CHECKS}'})
+        failure = f'@{name}.$FailureSignalCue' if s.failure else 'null'
+        ET.SubElement(lost, 'debug_text', {'text': (row % 'STEP_LOST') + f"object=%s failure=%s time=%s'.[@{name}.${param}, "
+                                                                          f"{failure}, player.age]"})
+        if s.failure:
+            fail = ET.SubElement(lost, 'do_if', {'value': f'@{name}.$FailureSignalCue'})
+            ET.SubElement(fail, 'signal_cue', {'cue': f'{name}.$FailureSignalCue'})
+            ET.SubElement(fail, 'cancel_cue', {'cue': name})
+        ET.SubElement(ET.SubElement(actions, 'do_if', {'value': back}), 'remove_value', {'name': count})
+    return cue
+
+
+def player_moved(name, param):
+    """Form 2's test of a running step's player object: gone, or another player's (an entity of the session's players,
+    global.$X4LAN_Players, that is not this frame's player: the watch runs only as the slot's own)."""
+    held = f'@{name}.${param}'
+    return (f'{name}.state == cuestate.complete and (not {held}.exists or ({held} != player.entity and '
+            f'@global.$X4LAN_Players.indexof.{{{held}}}))')
+
+
+Held = collections.namedtuple('Held', 'kind cue what origin guard')
+VARIABLE = re.compile(r'@?(\$[A-Za-z_][A-Za-z0-9_]*)')
+
+
+def held_objects(tree, copied=()):
+    """What a script or copy holds of objects, in document order: [Held(kind, cue, what, origin, guard)] (a lint).
+    kind: 'step' (an object a WAIT_LIBRARIES step watches), 'listener' (event_object_destroyed's object or group),
+    'destroy' (destroy_object, destroy_group), 'script' (a value naming a script of `copied` by its stock name: the
+    stock names of the scripts the slot plays as copies, so another player's). origin: 'own' (made by the script:
+    create_*, or a group it fills with its own), 'player' (the player's object), 'event', 'found' (find_* in the script:
+    the world's), 'shared' (another script's value or a global), 'other' (a value from elsewhere: a library's result, an
+    expression). guard: 'watch' when step_watch looks after it (a static step), else ''."""
+    own, found = set(), set()
+    for el in tree.iter():
+        names = {VARIABLE.match(el.get(a) or '') for a in ('name', 'groupname')} - {None}
+        if el.tag.startswith('create_'):
+            own |= {m.group(1) for m in names}
+        elif el.tag.startswith('find_'):
+            found |= {m.group(1) for m in names}
+    for _ in range(4):   # a group filled with its own objects, parts found in its own objects (the engines of its trader)
+        for el in tree.iter():
+            into = VARIABLE.match(el.get('groupname') or el.get('name') or '')
+            source = [VARIABLE.match(el.get(a) or '') for a in (('object',) if el.tag == 'add_to_group' else
+                                                                ('object', 'space') if el.tag.startswith('find_') else ())]
+            if into and any(m and m.group(1) in own for m in source):
+                own.add(into.group(1))
+    found -= own
+    copied = set(copied)
+
+    def origin(what):
+        x = (what or '').strip().lstrip('@')
+        m = re.match(r'md\.([A-Za-z0-9_]+)\.', x)
+        if x.startswith('player.'):
+            return 'player'
+        if x.startswith('event.'):
+            return 'event'
+        if m:
+            return 'script' if m.group(1) in copied else 'shared'
+        if x.startswith('global.'):
+            return 'shared'
+        m = VARIABLE.fullmatch(x.split('.')[0]) if x.startswith('$') else None
+        if m:
+            return 'own' if m.group(1) in own else 'found' if m.group(1) in found else 'other'
+        return 'other'
+
+    steps, parent = step_cues(tree)
+    rows = []
+    for el in tree.iter():
+        up = parent.get(el)
+        while up is not None and up.tag != 'cue':
+            up = parent.get(up)
+        cue = (el if el.tag == 'cue' else up)
+        where = cue.get('name') if cue is not None else ''
+        if el in steps:
+            given = {p.get('name'): (p.get('value') or '').strip() for p in el.findall('param')}
+            for param, (default, _) in WAIT_LIBRARIES[el.get('ref')].items():
+                value = given.get(param, default)
+                if value and value != 'null':
+                    rows.append(Held('step', f'{where}.{param}', value, origin(value), '' if steps[el] else 'watch'))
+        elif el.tag == 'event_object_destroyed':
+            what = el.get('object') or el.get('group')
+            rows.append(Held('listener', where, what, origin(what), ''))
+        elif el.tag in ('destroy_object', 'destroy_group'):
+            what = el.get('object') or el.get('group')
+            rows.append(Held('destroy', where, what, origin(what), ''))
+        for value in el.attrib.values():
+            for m in re.finditer(r'md\.([A-Za-z0-9_]+)\.', value or ''):
+                if m.group(1) in copied:
+                    rows.append(Held('script', where, m.group(0), 'script', ''))
+    return rows
+
+
+def unguarded(rows):
+    """The holds of held_objects() nothing looks after: an object the copy did not make (or another player's script)
+    that a step, a listener or a destroy holds without the watch."""
+    return [r for r in rows if not r.guard and r.origin not in ('own', 'event')]
+
+
+def copy_text(tree, script, cue, slot, faction=None, sets=None, module=None, links=None, watch=None):
     """The copy of a stock script (its patched tree; changed in place) for one slot, as text; refuses another shape.
     faction: the slot's own faction (factions mode), written where the stock script names the player faction.
     sets: {variable: value} the copy's root cue sets instead of what the stock root cue sets them to (a plot's 'set').
     module: the slot's start: the copy's 'player.module' is that start's id (a test of the game's start answered as the
-    slot's). links: {stock script: the slot's copy}: the other scripts of the slot's copy set, named so in the copy."""
+    slot's). links: {stock script: the slot's copy}: the other scripts of the slot's copy set, named so in the copy.
+    watch: one of WATCH_FORMS: the copy looks after the steps it waits in (step_watch, in that form); None: as copies
+    were made before 3 Dec."""
     if faction is not None and not FACTION.fullmatch(faction):
         raise PlotError(f'copy for faction {faction!r}')
     if not (NAME.fullmatch(script or '') and NAME.fullmatch(cue or '') and type(slot) is int and 2 <= slot <= 8):
         raise PlotError(f'copy of {script!r}.{cue!r} for slot {slot!r}')
     if module is not None and not (isinstance(module, str) and START.fullmatch(module)):
         raise PlotError(f'copy answering player.module as {module!r}')
+    if not watch_form(watch):
+        raise PlotError(f'copy with watch form {watch!r}')
     links = check_links(links, script, slot)
     cues = tree.find('cues')
     if tree.tag != 'mdscript' or tree.get('name') != script or cues is None:
@@ -238,6 +495,16 @@ def copy_text(tree, script, cue, slot, faction=None, sets=None, module=None, lin
     for parent in tree.iter():
         for force in parent.findall('force'):
             parent.remove(force)
+    # The steps it waits in are looked after (step_watch; under the root cue, so its frames are the slot's). Nothing to
+    # watch: the copy is as before.
+    steps = library_steps(tree)[0] if watch else []
+    if steps:
+        if any(c.get('name') == WATCH_CUE for c in tree.iter('cue')):
+            raise PlotError(f'{script}: has a cue {WATCH_CUE} of its own')
+        below = roots[0].find('cues')
+        if below is None:
+            below = ET.SubElement(roots[0], 'cues')
+        below.append(step_watch(steps, slot, new, watch))
     return '<?xml version="1.0" encoding="utf-8"?>\n' + HEADER + ET.tostring(tree, encoding='unicode') + '\n'
 
 
@@ -263,7 +530,9 @@ def _entry(plot_id, plot, slot, root, faction=None, module=None, links=None):
         out['module'] = module
     if links:
         out['links'] = check_links(links, plot['script'], int(slot))
-    out['sha256'] = sha256_text(copy_text(tree, out['script'], out['cue'], out['slot'], faction, plot.get('set'), module, links))
+    out['watch'] = WATCH   # entries without it (made before 3 Dec) are copied as they were
+    out['sha256'] = sha256_text(copy_text(tree, out['script'], out['cue'], out['slot'], faction, plot.get('set'), module, links,
+                                          WATCH))
     return out
 
 
@@ -345,7 +614,7 @@ def check_entry(e):
           e.get('faction') in (None, f"x4lan_player{e['slot']}") and
           (e.get('module') is None or (isinstance(e['module'], str) and START.fullmatch(e['module']))) and
           (not plot.get('follows') or e.get('module') == plot['follows']) and
-          (e['id'] != STORY or e.get('module') is not None) and
+          (e['id'] != STORY or e.get('module') is not None) and watch_form(e.get('watch')) and
           re.fullmatch(r'[0-9a-f]{64}', e.get('sha256') or '') and isinstance(e.get('sources'), list) and e['sources'] and
           all(isinstance(x, list) and len(x) == 2 and isinstance(x[0], str) and (x[0] == 'base' or x[0] in STOCK_EXTENSIONS) and
               re.fullmatch(r'[0-9a-f]{64}', x[1] or '') for x in e['sources']))
@@ -405,11 +674,34 @@ def generate(entries, root):
         if sources != e['sources']:
             raise PlotError(f"{e['file']}: this PC's game files are not the session's (another game version or set of DLCs: "
                             f"{[x[0] for x in sources]} here, {[x[0] for x in e['sources']]} in the session)")
-        made = copy_text(tree, e['script'], e['cue'], e['slot'], e.get('faction'), plot.get('set'), e.get('module'), e.get('links'))
+        made = copy_text(tree, e['script'], e['cue'], e['slot'], e.get('faction'), plot.get('set'), e.get('module'), e.get('links'),
+                         e.get('watch'))
         if sha256_text(made) != e['sha256']:
             raise PlotError(f"{e['file']}: the copy made on this PC is not the session's (another launcher version)")
         files[e['target']] = made
     return files
+
+
+def watched(e, root):
+    """An entry made before (no 'watch', or an older form of it) as it is made now, for a game continued from a save of
+    its session (src/lockstep/launcher/milestone.py): the same copy with the cue that looks after its waiting steps
+    (step_watch, form WATCH), and that copy's hash. Only when this PC's game data makes the entry's own copy (its
+    sources, and its hash as it was made); else PlotError, and the continue keeps the entry as it was. An entry in form
+    WATCH comes back unchanged."""
+    check_entry(e)
+    if e.get('watch') == WATCH:
+        return e
+    plot = plot_of(e)
+    tree, sources = stock_tree(root, plot)
+    if sources != e['sources']:
+        raise PlotError(f"{e['file']}: this PC's game files are not the session's")
+    args = (e['script'], e['cue'], e['slot'], e.get('faction'), plot.get('set'), e.get('module'), e.get('links'))
+    if sha256_text(copy_text(tree, *args, e.get('watch'))) != e['sha256']:
+        raise PlotError(f"{e['file']}: the session's copy was made by another launcher version")
+    tree, _ = stock_tree(root, plot)
+    out = dict(e, watch=WATCH)
+    out['sha256'] = sha256_text(copy_text(tree, *args, WATCH))
+    return out
 
 
 def write(files, extension_dir):
@@ -421,3 +713,36 @@ def write(files, extension_dir):
         path.parent.mkdir(parents=True, exist_ok=True)
         path.write_bytes(text.encode('utf-8'))
     return sorted(files)
+
+
+def held_report(entries, root):
+    """held_objects() of a session's copies (entries: its recipe), as lines: copy, kind, cue, object, origin, guard; the
+    unguarded ones marked '!'."""
+    files = generate(entries, root)
+    copied = {e['script'] for e in entries}
+    lines = []
+    for e in entries:
+        tree = ET.fromstring(files[e['target']].split('-->', 1)[1])
+        rows = held_objects(tree, copied)
+        loose = set(unguarded(rows))
+        lines += [f"{'!' if r in loose else ' '} {e['copy']} {r.kind} {r.cue} {r.what} {r.origin} {r.guard or '-'}" for r in rows]
+    return lines
+
+
+def main(argv=None):
+    import argparse
+    ap = argparse.ArgumentParser(description='Story copies per player (made by the launcher on each PC).')
+    sub = ap.add_subparsers(dest='command', required=True)
+    held = sub.add_parser('held', help="what a session's copies hold of objects, and which the step watch looks after "
+                                       "('!': nothing does)")
+    held.add_argument('overlay', type=Path, help="the session's play overlay (its md-copies.json)")
+    held.add_argument('--gamedata', type=Path, required=True, help="this PC's unpacked game data (the launcher's cache)")
+    args = ap.parse_args(argv)
+    try:
+        print('\n'.join(held_report(read_recipe(args.overlay), args.gamedata)))
+    except PlotError as error:
+        raise SystemExit(f'plot copies: {error}') from None
+
+
+if __name__ == '__main__':
+    main()

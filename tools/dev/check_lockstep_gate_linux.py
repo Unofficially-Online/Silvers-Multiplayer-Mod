@@ -520,7 +520,7 @@ def engine_scenario(build, name, peers, clients, lookahead, ticks, extras, game0
         seen = []
         for text in outputs:
             engine = re.search(r'ENGINE_GRAVIDAR_ZONES lost=(\d+) hash=([0-9a-f]+)', text)
-            stop = re.search(r'GRAVIDAR_WIDE_STOP mode=sort armed=1 installed=0 active=0 restored=1 .*? sorts=(\d+) settles=(\d+) sectors=(\d+) moved=(\d+) unmapped=(\d+) order=([0-9a-f]+) permuted=0 stage=\S+ failures=0', text)
+            stop = re.search(r'GRAVIDAR_WIDE_STOP mode=sort armed=1 installed=0 active=0 restored=1 .*? sorts=(\d+) settles=(\d+) sectors=(\d+) moved=(\d+) unnamed=(\d+) order=([0-9a-f]+) permuted=0 stage=\S+ failures=0 ', text)
             if not engine or not stop or engine[1] != '0' or int(stop[1]) < 80 or int(stop[2]) < 80 or int(stop[5]) == 0:
                 raise AssertionError(f'{name}: zone groups, settle or status wrong: {engine and engine.group(0)} {re.findall(r"GRAVIDAR_WIDE_STOP .*", text)[:1]}')
             seen.append((engine[2], stop[6], int(stop[4])))

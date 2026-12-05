@@ -258,7 +258,11 @@ TIMELINES = 'ego_dlc_timelines'
 
 
 def gamedata(path=None):
-    path = Path(path) if path else ROOT / '.local/x4ls/gamedata'
+    """The unpacked tree to read: a folder given (a tree, or a launcher cache: its newest tree), else this checkout's
+    launcher cache (src/lockstep/launcher/gamedata.py: one tree per set of catalogs in it)."""
+    sys.path.insert(0, str(ROOT / 'src'))
+    from lockstep.launcher.gamedata import current
+    path = current(Path(path) if path else ROOT / '.local/x4ls/gamedata')
     if not (path / 'base/md').is_dir():
         raise SystemExit(f'{path}: no unpacked game data (run `python tools/x4ls.py starts` once: it unpacks it)')
     return path

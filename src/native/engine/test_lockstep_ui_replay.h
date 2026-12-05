@@ -38,10 +38,28 @@ static void test_uirep_target_set(void *association,const void *offset,unsigned 
     test_uirep_log('T',association,flag,0);memcpy(test_uirep_offset_seen,offset,UIREP_OFFSET);uirep_set_hint(0xdead);
 }
 static void test_uirep_target_clear(void *association) {test_uirep_log('C',association,0,0);uirep_set_hint(0xbeef);}
+/* AutopilotStart's place (4 Dec): a temporary zone (0x7a02, no portable ID) in a sector (0x7a03), the same rotated (0x7a04),
+ * a zone in no known sector (0x7a05), a component without a runtime ID (test_uirep_noid). */
+static __attribute__((aligned(16))) unsigned char test_uirep_zone[0x100],test_uirep_sector[0x100],test_uirep_rotated[0x100],test_uirep_lost[0x100],
+    test_uirep_noid[0x100],test_uirep_macro[0x40];
 static void *test_uirep_find(void *map,uint64_t id,unsigned flags) {
     assert(flags==4 && map==(void*)test_uirep_drive);
     if(id==0x7001) return test_uirep_target;
+    if(id==0x7a02) return test_uirep_zone;
+    if(id==0x7a03) return test_uirep_sector;
+    if(id==0x7a04) return test_uirep_rotated;
+    if(id==0x7a05) return test_uirep_lost;
     return NULL;
+}
+static const char *test_uirep_class_of(uint64_t id) {return id==0x7a03?"sector":id>=0x7a02 && id<=0x7a05?"zone":"ship";}
+static uint64_t test_uirep_context(uint64_t id,const char *klass,unsigned char self) {
+    assert(!strcmp(klass,"sector") && !self);return id==0x7a02 || id==0x7a04?0x7a03:0;
+}
+static uirep_posrot test_uirep_position(uint64_t id,uint64_t space) {
+    assert(space==0x7a03);   /* the target's place in its sector's frame */
+    uirep_posrot at={100.0f,200.0f,300.0f,0,0,0};
+    if(id==0x7a04) at.yaw=0.5f;
+    return at;
 }
 static unsigned char test_uirep_p1[0x7000],*test_uirep_universe;
 static int test_uirep_enter(unsigned k) {
@@ -54,7 +72,7 @@ static int test_uirep_leave(unsigned k) {
     if(test_uirep_universe) {void *p=test_uirep_p1;memcpy(test_uirep_universe+VPS_SINGLETON,&p,8);}
     pstk_scope_slot=0;test_uirep_log('}',NULL,k,0);return test_uirep_leave_ok;
 }
-static uint64_t test_uirep_portable(uint64_t runtime) {return runtime==0x7001?0x123456^test_uirep_portable_salt:0;}
+static uint64_t test_uirep_portable(uint64_t runtime) {return runtime==0x7001?0x123456^test_uirep_portable_salt:runtime==0x7a03?0x654321:0;}
 static uint64_t test_uirep_forward(uint64_t a,uint64_t b,uint64_t c,uint64_t d,uint64_t e,uint64_t f,uint64_t g,uint64_t h) {
     test_uirep_log('F',(void*)(uintptr_t)a,b,c);assert(d==4 && e==5 && f==6);(void)g;(void)h;return 77;
 }
@@ -431,6 +449,8 @@ static void test_ui_replay(void) {
         /* Stop predicts its answer through the check-only variant: one forward with the flag set, then it is queued. */
         assert(uirep_call_ap_stop((uint64_t)(uintptr_t)test_uirep_p1,1,0,1,0,0,0,0)==57 && test_uirep_count('K')==3 &&
                test_uirep_call_args[4]==1 && uirep_queue_count==2);
+        /* both captured calls noted with their callers (act=...:a:51 start, :a:52 stop) */
+        {char text[UIREP_ACT_ROWS*(48+9*UIREP_ACT_FRAMES)];assert(uirep_act_text(text,sizeof(text))>0 && strstr(text,":a:51:") && strstr(text,":a:52:"));}
         /* Another player, an unknown component, a long string: refused, nothing runs, nothing queued. */
         LONG64 refused=uirep_refused;
         assert(!uirep_call_quickdock((uint64_t)(uintptr_t)test_uirep_player,0,0,0,0,0,0,0) && uirep_refused==refused+1);
@@ -464,6 +484,56 @@ static void test_ui_replay(void) {
         length=uirep_take(310,UIREP_SECTION_MAX,section);assert(uirep_stage(1,section,length,311,&why));test_uirep_call_count=0;
         assert(uirep_frame(313,&why) && test_uirep_count('K')==1 && test_uirep_calls[0].a==test_uirep_p1 && test_uirep_calls[0].scope==0 && !test_uirep_count('{'));
         stats.slot=2;
+        /* AutopilotStart on a target the other clients cannot name (live 4 Dec: Shift+A on a course to a temporary zone of
+         * the simulation's, refused 48 times as 'unmapped'): sent as its sector and the place in the sector's frame;
+         * a rotated target with an offset, a zone in no known sector, a component without a runtime ID and none at all
+         * stay refused, each saying why. */
+        {   uirep_fn.class_of=test_uirep_class_of;uirep_fn.context=test_uirep_context;uirep_fn.position=test_uirep_position;
+            const uint64_t ids[4]={0x7a02,0x7a03,0x7a04,0x7a05};unsigned char *parts[4]={test_uirep_zone,test_uirep_sector,test_uirep_rotated,test_uirep_lost};
+            for(unsigned i=0;i<4;i++) {memset(parts[i],0,0x100);memcpy(parts[i]+UIREP_ID,&ids[i],8);}
+            memset(test_uirep_noid,0,sizeof(test_uirep_noid));
+            {   /* the zone's macro: an MSVC string held in place ('tempzone', 8 of 15) */
+                memset(test_uirep_macro,0,sizeof(test_uirep_macro));memcpy(test_uirep_macro+0x20,"tempzone",8);
+                uint64_t size=8,capacity=15;memcpy(test_uirep_macro+0x30,&size,8);memcpy(test_uirep_macro+0x38,&capacity,8);
+                void *m=test_uirep_macro;memcpy(test_uirep_zone+0x60,&m,8);}
+            uirep_queue_head=uirep_queue_count=0;test_uirep_call_count=0;
+            LONG64 refused=uirep_refused,placed=uirep_ap_placed;
+            __attribute__((aligned(16))) float off[4]={10.0f,20.0f,30.0f,0.0f},none[4]={0,0,0,0};
+            uirep_ui_depth=1;
+            assert(uirep_call_ap_start((uint64_t)(uintptr_t)test_uirep_p1,(uint64_t)(uintptr_t)test_uirep_zone,(uint64_t)(uintptr_t)off,1,0,3,0,0)==1 &&
+                   uirep_queue_count==1 && uirep_ap_placed==placed+1 && uirep_refused==refused && !test_uirep_call_count);
+            assert(strstr(uirep_ap_last,"no_portable/id=7a02/class=zone/macro=tempzone/sector=7a03/at=110/220/330"));
+            /* rotated: with no offset its place is its position; with one, refused */
+            assert(uirep_call_ap_start((uint64_t)(uintptr_t)test_uirep_p1,(uint64_t)(uintptr_t)test_uirep_rotated,(uint64_t)(uintptr_t)none,1,0,3,0,0)==1 &&
+                   uirep_queue_count==2 && uirep_ap_placed==placed+2);
+            LONG64 rotated=uirep_ap_rotated,unnamed=uirep_ap_unnamed;
+            assert(!uirep_call_ap_start((uint64_t)(uintptr_t)test_uirep_p1,(uint64_t)(uintptr_t)test_uirep_rotated,(uint64_t)(uintptr_t)off,1,0,3,0,0) &&
+                   uirep_ap_rotated==rotated+1 && uirep_refused==refused+1);
+            assert(!uirep_call_ap_start((uint64_t)(uintptr_t)test_uirep_p1,(uint64_t)(uintptr_t)test_uirep_lost,(uint64_t)(uintptr_t)off,1,0,3,0,0) &&
+                   uirep_ap_unnamed==unnamed+1 && uirep_refused==refused+2);
+            assert(!uirep_call_ap_start((uint64_t)(uintptr_t)test_uirep_p1,(uint64_t)(uintptr_t)test_uirep_noid,(uint64_t)(uintptr_t)off,1,0,3,0,0) && uirep_refused==refused+3);
+            assert(!uirep_call_ap_start((uint64_t)(uintptr_t)test_uirep_p1,0,(uint64_t)(uintptr_t)off,1,0,3,0,0) && uirep_refused==refused+4);
+            assert(uirep_queue_count==2 && !test_uirep_call_count);
+            {char text[1024];assert(uirep_refusals_text(text,sizeof(text)));
+             assert(strstr(text,":AutopilotStart:rotated:no_portable/id=7a04/class=zone/macro=-/sector=7a03"));
+             assert(strstr(text,":AutopilotStart:unmapped:no_portable/id=7a05/class=zone/macro=-/sector=none"));
+             assert(strstr(text,":AutopilotStart:unmapped:no_runtime_id/class=-/macro=-"));
+             assert(strstr(text,":AutopilotStart:unmapped:null"));}
+            {char status[2048];assert(uirep_status(status,sizeof(status))>0 && strstr(status," ap_place=") && strstr(status,"last_ap="));}
+            /* other component arguments say why too (RequestDockAt's I: a runtime ID nobody has) */
+            assert(!uirep_call_dockat(0x9999,0,0,0,0,0,0,0));
+            {char text[256];assert(uirep_refusals_text(text,sizeof(text)) && strstr(text,":RequestDockAt:unmapped:gone/id=9999"));}
+            uirep_ui_depth=0;
+            /* On the wire, applied in slot 2's scope: the sector and the place, on every client alike */
+            length=uirep_take(315,UIREP_SECTION_MAX,section);assert(length && section[3]==2 && !uirep_queue_count);
+            assert(uirep_stage(2,section,length,316,&why));
+            memset(test_uirep_call_vector,0,16);test_uirep_call_count=0;
+            assert(uirep_frame(318,&why) && test_uirep_count('K')==2);
+            /* the last applied: the rotated target without an offset, at its position */
+            {const float want[4]={100.0f,200.0f,300.0f,0.0f};
+             assert(test_uirep_call_args[1]==(uint64_t)(uintptr_t)test_uirep_sector && !memcmp(test_uirep_call_vector,want,16));}
+            uirep_fn.class_of=NULL;uirep_fn.context=NULL;uirep_fn.position=NULL;
+        }
         /* The receipt: autopilot on and the weapon groups, from the canonical bank for slot 1 and slot 2's store. */
         {   static __attribute__((aligned(16))) unsigned char ship1[0x700],ship2[0x700];
             pilot_slot saved_slots[2];memcpy(saved_slots,pilot_slots,sizeof(saved_slots));

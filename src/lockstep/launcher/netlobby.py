@@ -49,6 +49,10 @@ from . import extension, game, hoststarts, instance, lobby, netkit, netplay, net
 PUMP_S = 0.2
 START_MENU_WAIT_S = 240
 LATE_OFFER_WAIT_S = 780   # a drop-in joiner: the files go from the saver's PC to the master first (as lobby.join_running)
+# The X4 log rows of the extension's first UI state: the page file ran with the page's config (READY), or with the
+# session's (SESSION_FILES: that state has no page). play_session waits for one before it writes the session's config.
+PAGE_ROWS = (b'[X4LAN] LOBBY READY', b'[X4LAN] LOBBY SESSION_FILES')
+PAGE_WAIT_MARGIN_S = 5    # the page then hears 'session' and runs the session's files before the load second
 
 
 @dataclass(frozen=True)
@@ -162,6 +166,16 @@ class LobbyGame:
         self.form_files = set()    # the files of the form it runs now (its overlay's, its plot copies)
         self.story = False
         self.seed = session.SESSION_SEED
+        self.leave = ()            # the installed DLCs this X4's view leaves out (its form's save was made without them)
+
+    def leave_out(self, form):
+        """The installed DLCs X4 leaves out for this form: the ones its save was made without (game.leave_out_for). A save
+        that uses a DLC this PC does not run leaves out nothing here: the join's DLC check says that to a joiner."""
+        try:
+            return game.leave_out_for(form.snapshot, self.install, lambda text: self.log(f'lobby: {text}')) if form.snapshot else ()
+        except SystemExit as error:
+            self.log(f'lobby: {error}')
+            return ()
 
     @property
     def log_path(self):
@@ -202,6 +216,8 @@ class LobbyGame:
             overlay = Path(form.overlay)
             try:
                 why = self.refusal(overlay, form.seed())
+                if why is None and self.leave_out(form) != self.leave:   # the DLCs X4 runs are fixed at its start
+                    why = 'the session\'s save was made with other DLCs than this X4 runs'
             except (OSError, ValueError, SystemExit) as error:
                 why = f'the session could not be read ({error})'
             if why is not None:
@@ -349,7 +365,8 @@ class LobbyGame:
         started: its process."""
         if self.view.exists():
             game.remove_view(self.view)
-        game.create_view(self.install, self.view)
+        self.leave = self.leave_out(form)
+        game.create_view(self.install, self.view, leave_out=self.leave)
         if str(self.view) not in self.record['views']:
             self.record['views'].append(str(self.view))
         extensions = self.view / 'extensions'
@@ -1057,13 +1074,58 @@ def play_options(o, start):
                            ticks=last + session.PLAY_TAIL_TICKS, tick_hz=tick_hz, lookahead=lookahead, timeout=o.timeout,
                            width=o.width, height=o.height, play=True, stall_drop_ms=1000 * o.stall_drop,
                            close_when_over=o.close_when_over, ended_waits=getattr(o, 'player_closes', False), port=start.port,
-                           adaptive=start.adaptive, window=start.window)
+                           adaptive=start.adaptive, window=start.window, own_window=lobby.own_settings(o) is not None)
+
+
+def page_ran(log_path, limit=64 << 20):
+    """The page row of X4's first UI state in its log (PAGE_ROWS), or None: read from the start (the row is among its
+    first ones), at most `limit` bytes."""
+    try:
+        with open(log_path, 'rb') as f:
+            done, tail = 0, b''
+            while done < limit:
+                chunk = f.read(1 << 20)
+                if not chunk:
+                    return None
+                text = tail + chunk
+                for row in PAGE_ROWS:
+                    if row in text:
+                        return row.decode()
+                tail, done = text[-64:], done + len(chunk)
+    except OSError:
+        return None
+    return None
+
+
+def wait_for_page(lobby_game, deadline, log, poll_s=0.5):
+    """Until this lane's X4 has built its first UI state with the extension (PAGE_ROWS), at most until `deadline`.
+    Live 3 Dec 2026 (0.25.2): an X4 started again for a story session's load order, and a joiner's first X4 when the
+    join was quick, came up after the session's config was in place: that UI state had no page, and the player saw X4's
+    main menu until the load instead of the Multiplayer page with the join's state. Written once the page is there,
+    the config is read when the page hears 'session' (its --show opens it then). True when the page ran."""
+    proc, path = getattr(lobby_game, 'proc', None), getattr(lobby_game, 'log_path', None)
+    if proc is None or path is None:
+        return False
+    waited = time.time()
+    while True:
+        row = page_ran(path)
+        if row is not None:
+            if time.time() - waited >= 1:
+                log(f'lobby: X4 built its menu ({row.split()[-1]}) {time.time() - waited:.0f} s after the start: '
+                    'the session\'s config now')
+            return row.endswith('READY')
+        if proc.poll() is not None or time.time() >= deadline:
+            log('lobby: no menu of this X4 yet: the session\'s config now (its first UI state has no page)')
+            return False
+        time.sleep(poll_s)
 
 
 def play_session(o, flow, lobby_game, start, relay, run_dir, log):
-    """The start: the session into config.lua (before the page hears 'session'), then x4ls play's monitor."""
+    """The start: the session into config.lua (once X4's first UI state has the page, before the page hears 'session'),
+    then x4ls play's monitor."""
     if not Form(start.overlay, start.snapshot, start.clients).same(lobby_game.form):
         raise SystemExit('the session to load is not the one this X4 runs (the flow installs it before the start)')
+    wait_for_page(lobby_game, start.arm_at - PAGE_WAIT_MARGIN_S, log)
     text = lobby.session_config(start.overlay, lobby_game.files, start.slot, start.port, start.token, start.clients,
                                 lobby_game.profile_id, start.arm_at, start.relay_host, adaptive=start.adaptive,
                                 window=start.window, chat_name=getattr(o, 'chat_name', None))
@@ -1131,7 +1193,7 @@ def late_join(o, flow, lobby_game, start, log):
                                       steam_fix=o.steam_fix, timeout=o.timeout, close_when_over=o.close_when_over,
                                       player_closes=getattr(o, 'player_closes', False),
                                       same_pc=same_pc, running=running if in_place else None,
-                                      client_hook=flow.client_line)
+                                      client_hook=flow.client_line, own_settings=lobby.own_settings(o))
     try:
         if running is not None:
             try:

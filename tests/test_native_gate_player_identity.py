@@ -663,7 +663,14 @@ class MdScriptTests(unittest.TestCase):
                           ('add', "/aiscript/attention[@min='visible']/actions/label[@name='start']", 'after'),
                           ('add', "/aiscript/attention[@min='unknown']/actions/label[@name='start']", 'after'),
                           ('add', "/aiscript/attention[@min='visible']/actions/label[@name='finish']", 'after'),
-                          ('add', "/aiscript/attention[@min='unknown']/actions/label[@name='finish']", 'after')])
+                          ('add', "/aiscript/attention[@min='unknown']/actions/label[@name='finish']", 'after'),
+                          # a continued game's new player objects (tools/dev/native_gate_player_refs.py): the order starts
+                          # over at its label start on the continue MD's signal to the protected ship, as for a new pilot
+                          ('add', '/aiscript/interrupts', None)])
+        handler = escort[15][0]
+        self.assertEqual([(c.tag, c.attrib) for c in handler.find('conditions')],
+                         [('event_object_signalled', {'object': '$target', 'param': "'x4lan_player_repoint'"})])
+        self.assertEqual([(c.tag, c.attrib) for c in handler.find('actions')], [('abort_called_scripts', {'resume': 'start'})])
         noted = [ET.tostring(e, encoding='unicode') for e in escort[10:13]]
         self.assertEqual(len(set(n.split('>', 1)[1] for n in noted)), 1)   # the same note at the three places
         note = escort[10]
@@ -785,6 +792,22 @@ class MdScriptTests(unittest.TestCase):
     def test_md_validates_against_game_schema(self):
         schema = etree.XMLSchema(etree.parse(str(MD_XSD)))
         self.assertTrue(schema.validate(etree.parse(str(MD))), schema.error_log)
+
+
+class StockPatchTests(unittest.TestCase):
+    def test_every_patch_of_a_stock_script_is_a_diff_of_ours_and_no_copy(self):
+        # AGENTS.md: never modify or redistribute Egosoft files. Every overlay file at a stock script's path is one of our
+        # XML diff patches (X4 applies it to its own file at load): <diff> with add/replace/remove operations only, and
+        # no whole script (<mdscript>/<aiscript>) inside, which would be a copy of the stock file.
+        sys.path.insert(0, str(DEV))
+        import native_gate_defaults as defaults
+        for name, source in defaults.MD_PATCHES.items():
+            with self.subTest(name=name):
+                diff = ET.fromstring((DEV / source).read_text(encoding='utf-8'))
+                self.assertEqual(diff.tag, 'diff')
+                self.assertTrue(len(diff) > 0)
+                self.assertEqual({e.tag for e in diff} - {'add', 'replace', 'remove'}, set())
+                self.assertEqual([e.tag for e in diff.iter() if e.tag in ('mdscript', 'aiscript')], [])
 
 
 class ProbeHookTests(unittest.TestCase):
@@ -1224,8 +1247,18 @@ class PlayersBuilderTests(unittest.TestCase):
         creates = root.findall('.//create_ship')
         # two suits: beside the living ship it leaves (its airlock, its transporter), or where a dead ship was
         self.assertEqual([c.get('name') for c in creates], ['$suit', '$suit', '$ship', '$ship'])
-        self.assertEqual(creates[0].get('macro'), 'player.entity.spacesuitmacro')   # stock's way to an entity's suit
-        self.assertEqual(creates[1].get('macro'), 'player.entity.spacesuitmacro')
+        # the slot's own player's suit macro and a loadout of its own suit wares, as X4's eject builds a player's suit
+        # (the gate's answer, handed over by the probe); stock's way to an entity's suit without it
+        suit = [c for c in root.find('cues') if c.get('name') == 'Suit'][0]
+        self.assertEqual(creates[0].get('macro'), '$macro')
+        self.assertEqual(creates[1].get('macro'), '$macro')
+        self.assertEqual(suit.find('.//set_value[@name="$macro"]').get('exact'), 'player.entity.spacesuitmacro')
+        self.assertEqual([c.find('loadout').attrib for c in creates[:2]], [{'loadout': '$loadout'}] * 2)
+        generated = suit.findall('.//generate_loadout')
+        self.assertEqual([(g.get('wares'), g.get('level'), g.get('variation')) for g in generated], [('$wares', '1.0', '0'), (None, '1.0', '0')])
+        self.assertEqual((generated[0].find('quantity').attrib, generated[0].find('quality').attrib), ({'level': '1.0', 'variation': '0'},) * 2)
+        self.assertIsNone(suit.find('.//create_loadout'))   # no "standard issue" repair laser any more: the player's own wares
+        self.assertIsNone(suit.find('.//apply_loadout'))
         self.assertEqual(creates[0].find('position').get('object'), '$a.$object')   # relative to the ship, half its size below
         self.assertIn('$a.$object.size', creates[0].find('position').get('y'))
         self.assertIsNone(creates[1].find('position').get('object'))
@@ -1244,7 +1277,8 @@ class PlayersBuilderTests(unittest.TestCase):
         teleport = root.find('.//teleport_player')
         self.assertEqual((teleport.get('control'), teleport.get('instant'), teleport.get('force')), ('true', 'true', 'true'))
         probe = (DEV / 'native_gate_probe.lua').read_text(encoding='utf-8')
-        for name in ("'X4LAN_PilotRespawn','Note'", "'X4LAN_PilotRespawn','Respawn'", "'X4LAN_PilotRespawn','Suit'", "'X4LAN_PilotRespawn.Ship'", "'X4LAN_PilotRespawn.Suit'"):
+        for name in ("'X4LAN_PilotRespawn','Note'", "'X4LAN_PilotRespawn','Respawn'", "'X4LAN_PilotRespawn','Suit'", "'X4LAN_PilotRespawn.Ship'", "'X4LAN_PilotRespawn.Suit'",
+                     'gate.pilot_suit_wares(slot)'):
             self.assertIn(name, probe)
 
     def test_hit_claims_choice_replaces_the_base(self):

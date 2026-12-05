@@ -253,8 +253,11 @@ Standard width, one column.
   (`loading`). A step without a fraction sweeps the bar; `progress.text` (optional) replaces the step's name, for
   example "Uploading the game for the others (31 MB)".
 - `loading` counts down: "The game loads in 14 s" in the status line and the bar from `progress = {what = 'load',
-  done}` (the launcher has the seconds; X4's UI Lua has no wall clock).
-- `session`: the status line "Starting the game..." and no buttons; the page runs the session as now.
+  done}` (the launcher has the seconds; X4's UI Lua has no wall clock). Each loading state also says them as
+  `load_in`; the page keeps the last loading line with X4's clock at its arrival and counts its seconds down itself.
+- `session`: no buttons; the page runs the session as now and reads no state any more, so the status line goes on
+  counting the last loading line down to 0 (4 Dec: it stood still at its last second until the load); "Starting the
+  game..." when no loading state came before.
 - The button says what it does: Cancel while preparing or joining, Leave while loading (`CANCEL` both times, as now).
 
 ### Game view: hosting, waiting
@@ -433,6 +436,14 @@ separate games). Now any end of the session on a client is one path (`native_gat
   waits on its page until it is closed.
 - The launcher (`session.monitor_play`) counts a `SESSION_ENDED` client as stopped (a probe error wrote no `STOP` row
   before, so a session whose clients all stopped that way was never over) and reports `session_ended` and `to_page`.
+- Back in X4's start menu after the game (4 Dec): a player who leaves by X4's own Exit to the main menu (after Leave,
+  after the session's end, or while it runs) gets an X4 whose new UI state runs the session's config (the lobby's
+  session branch sets `X4LAN_LOBBY_AFTER_LOAD`), so the lobby's page is not installed there; until 0.25.2 that main
+  menu had no Multiplayer entry at all (3 Dec). Now the probe's page is the entry there (`mp_menu_back_at_start`: a
+  lobby's session, the start menu, that flag), named Multiplayer, in its ended view: "Your multiplayer game is over in
+  this X4." with Back to the Multiplayer page (`SESSION_LEAVE to=page`, X4 quits and the launcher starts it again on the
+  page: that X4 holds the gate and plays no other game) and Quit X4. Nothing is said or sent before the player opens
+  it (no second `SESSION_ENDED`, no `LEAVE`); the start menu before a load and test clients (no lobby) have no entry.
 - Test switch: `native_gate_stop_test = {tick = T, kind = 'error'|'stop', slot = 'pK'}` (slot absent: every client)
   ends the session at step T as a probe error (or `gate.stop()`) does.
 
@@ -477,6 +488,8 @@ phase 2, each optional:
 - `game = {name, start, public, players_max, open = {slots}, address}` in hosting and waiting (built: the master's
   and the LAN host's hosting, a master join's waiting; the LAN address only for a LAN host).
 - `slot`: this PC's slot in waiting and loading too (the session has it already).
+- `load_in`: in loading, the seconds to the common load of the status line (the page's own countdown, also through
+  `session`).
 - `master = 'ok'|'down'|'none'`: whether the X4 Online server answers (idle and browsing).
 - `notice = {level = 'info'|'warning'|'error', text = '...'}`: a note the player must read in any phase (for example
   "No X4 Online server for this release: games on your network, by invite code or by address only.").

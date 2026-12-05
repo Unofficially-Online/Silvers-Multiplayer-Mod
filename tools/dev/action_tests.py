@@ -52,6 +52,8 @@ Scenarios (the snapshot is the two-player one: both ships side by side in a sect
           exchange between two ships of the player's).
   tradeloop each player puts a fleet courier on repeat orders (the behaviour page) and gives it a buy at one station
           and a sale at another (the trade menu's loop Confirm); the courier buys, sells and buys again.
+  loopcollect each player puts a fleet fighter on repeat orders with Collect drops in radius and Fly and wait; it
+          collects the player's drop, waits, and the next round collects a second drop.
   hostile each player marks a neutral freighter as hostile (the interact menu's "Mark as hostile" and the Yes of
           X4's question).
   rules   each player makes a blacklist, a fight rule and a trade rule for the faction (the global orders of the
@@ -83,7 +85,11 @@ Scenarios (the snapshot is the two-player one: both ships side by side in a sect
           at the Argon headquarters NLN-075 first: the representative has its shop only while X4 gives it an office
           there. --players 2: player 2 alone at the headquarters, player 1 stays out.
   itemtrader each player docks at a station, comms an item trader of its docks, opens its wares, buys one piece and ends
-          the conversation; checks that player's own inventory.
+          the conversation; checks that player's own inventory. --sell: sells one piece of the player's own wares instead.
+  research player 2 (--players) opens the Research menu of the shared headquarters, starts the first research offered
+          and closes the menu (a session made with x4ls new-session --plot 1=hq_ready).
+  empbomb player 2 (--players) gets out in its spacesuit, sets the suit's bomb launcher to EMP bombs, launches one at an
+          unarmed Xenon fighter 60 m in front of its ship and detonates it with the secondary trigger.
   hack    each player docks, gets up, takes the transporter to the station's Security Office and hacks one of its
           control panels (the question's Yes) with a Security Decryption System from its own inventory.
   course_offers each player plots a course (the map's Plot course) and keeps it while X4's generic offers are made for
@@ -117,10 +123,44 @@ Scenarios (the snapshot is the two-player one: both ships side by side in a sect
           X4's own rule); then far apart in other clusters at 6x. Every client reads the session's SETA every 10 ticks:
           the same on all, the rule kept, 6/30 s of game time a tick at full speed. --alone K: only player K asks
           (nothing may change); --clients 3: three players.
+  seatsplit players 2 and 3 (warped into other clusters, player 1 seated in Argon Prime) get up and sit down again (the
+          seat's look and click), aim with the aim assist at a target of their own from their seats, then go out in
+          their suits and aim from there (--clients 3 for both). Their first-person controllers' base must be their
+          seats on every client (lockstep_fpc_base.h, the 3 Dec split at 10805); --set "native_gate_fpc_base='observe'"
+          is the control.
+  getupkey every player (players 2 and 3 warped into other clusters) stands up with the get-up key, presses it again
+          while standing (nothing, for player 1 as for players 2..N), sits down by the seat's look and click, stands up,
+          presses it again, goes out in its spacesuit and flies home (--clients 3 by default; the trigger audit of 4 Dec:
+          the press while standing sat players 2 and 3 down).
   apxtalk one player flies its course on its autopilot while the other engages and stops its own, starts one on a ship
           that then leaves the world ("Target is invalid"), travels, sends a long-range scan and fights two Xenon
           fighters; then the other way round. The flying player's autopilot and activity stay as they were, each screen
-          shows its own player's notices and cockpit tint only (0.25.1 two-PC game of 3 Dec).
+          shows its own player's notices and cockpit tint only (0.25.1 two-PC game of 3 Dec). --clients 3: three players,
+          player 3 and player 2 act in turn while the other two fly their courses (0.25.2 three-player game of 3 Dec).
+  highway_laps (three clients) players 2 and 3 ride the highways of the gate chain Argon Prime .. True Sight round and
+          round in opposite directions on X4's autopilot (hop by hop, the map's "Autopilot" on the next sector's gate
+          onward), player 1 far away; after every highway exit the
+          stick, stand-up, sit-down and autopilot again. Every ride must end in an exit, the HUD's speed stay a sane
+          number, the highway players' table never fill, no stall over a second; the laps done are reported (0.25.2
+          game of 3 Dec: after 16 rides the players stuck at a highway's start).
+  leave   player 2 (and player 3 with --clients 3) is put into another cluster, flies with its HUD, then leaves the
+          game from the Escape menu: Exit to main menu (player 2), Quit (player 3); player 1 plays on. Each leaver's
+          X4 must not crash, player 2's must reach the start menu and keep running, player 3's end with 0, and the
+          HUD boxes' Lua state must have ended under the module (HUD_BOXES_EARLIER closed=1; 0.25.2 game of 3 Dec: the
+          next frame called into the closed state).
+  empire  each player in a cluster of its own (players 1 and 3 warped away) opens the Player Information menu on its
+          client: Empire Overview, Statistics, Transaction Log, Account Management; takes money out of its station's
+          account (the slider, Confirm), presses Accept Estimate and Confirm, and assigns a fleet courier and a fleet
+          miner to that station ("Trade for commander", "Mine for commander"). --clients 3: a third player.
+  magnet  each player in a cluster of its own drops cargo and takes it back with the container magnet (the key held:
+          input state LOOTMAGNET); player 2's must come back as player 1's does. --clients 3: a third player.
+
+--elsewhere K (any scenario): player K is put into a cluster of its own at the start and does nothing there; the
+others play the scenario far from it and the checks are theirs (every live test with the players far apart, 3 Dec).
+  close   player 1 is put into another cluster; player 2 docks, steps out on foot and opens its Player Information and
+          the trade view in turn; then both X4 windows are closed, client 2's first, client 1's --after seconds later
+          (while it waits for the dropped peer). Each X4 must end within seconds with no crash (4 Dec: one crashed at
+          the close, the other stayed alive without a window).
 
 How a scenario runs: every client's plan (native_gate_ui_replay_script) holds the fixtures (X4's docking computer on
 the players' ships, the money) and one `chain` for its own player: steps that each begin when the one before has ended
@@ -142,6 +182,7 @@ second station, cargo after the sale, the account's moves the same on both clien
 checks passed, 1 a check failed, 2 the run itself did not work.
 """
 import argparse
+import json
 import os
 import re
 import subprocess
@@ -211,6 +252,14 @@ def parse(log):
         if m:          # the contacts of players 2..N's ships: answered in their own scope / X4's call as it was (the last row)
             out['contact'] = (int(m.group(1)), int(m.group(2)))
             continue
+        m = re.search(r' bar=(\d+)/(\d+)/(\d+)/(\d+)', line) if 'computer=' in line else None
+        if m:          # the autopilot's bar (lockstep_pilot_death.h): installed, shown, hidden, another player's left out (the last row)
+            out['bar'] = tuple(int(v) for v in m.groups())
+        m = re.search(r' hold=(\d+)/(\d+)/(\d+)/(\d+)', line) if 'computer=' in line else None
+        if m:          # the autopilot's hold on the flight input: installed, own, another player's kept, steering bytes changed (the last
+            # row; installed as it was while the session ran: the row after the gate's restore at its end says 0)
+            hold = tuple(int(v) for v in m.groups())
+            out['hold'] = (max(hold[0], out.get('hold', (0,))[0]),) + hold[1:]
         m = re.search(r'UI_REPLAY_STATUS tick=\d+ .* act=(\S+)', line)
         if m:          # the last activity starts and stops: captured, or X4's own outside the replay, with their callers
             out.setdefault('act', set()).update(m.group(1).split(';'))
@@ -285,14 +334,19 @@ class Checks:
         print('%-9s %-4s %s' % (name, 'note', detail))
 
 
+WINDOW_END_LEAD = 30
+
+
 def window_end_stops(stops, last):
     """One client's stop lines without those of a session that ran its whole window (left to end by itself, e.g. on
     another test PC): the relay's stop (1) at the window's last tick is how every client closes, and the lines after
-    it (its notice, the pilot's stop) follow from it."""
+    it (its notice, the pilot's stop) follow from it. A client stops a few ticks after the relay's last row when the
+    relay emulates a round trip (150 ms: tick 12644 for the row 12640, 4 Dec; 10844 against 10840): up to WINDOW_END_LEAD
+    ticks (one second) after it."""
     done = re.search(r' tick=(\d+) failure=none done=True', last or '')
     if not done:
         return list(stops)
-    ends = {int(done.group(1)), int(done.group(1)) + 1}
+    ends = set(range(int(done.group(1)), int(done.group(1)) + WINDOW_END_LEAD + 1))
     for i, x in enumerate(stops):
         m = re.search(r'STOP slot=\S+ completed=(\d+) reason=1 ', x)
         if m and int(m.group(1)) in ends:
@@ -300,9 +354,11 @@ def window_end_stops(stops, last):
     return list(stops)
 
 
-def common_checks(check, clients, logs, run_dir):
+def common_checks(check, clients, logs, run_dir, expected=(), expected_stops=()):
     last, mismatch, errors = rig.relay_state(run_dir)
+    errors = [x for x in errors if not any(re.search(pattern, x) for pattern in expected)]   # a scenario's own (Leave)
     stops = [x for c in clients.values() for x in window_end_stops(c['stops'], last)]
+    stops = [x for x in stops if not any(re.search(pattern, x) for pattern in expected_stops)]   # a scenario's own (Close)
     check('running', not stops and not errors, stops[0] if stops else errors[0][:200] if errors else 'no stop, no relay error; ' + last[:60])
     for k in PLAYERS:
         end = clients[k]['end']
@@ -2668,6 +2724,106 @@ class TradeLoop:
             check.note('money', 'the account read %s at tick %d and %s at tick %d' % (rig.field(rows[0][2], 'money'), rows[0][0], rig.field(rows[-1][2], 'money'), rows[-1][0]))
 
 
+# ---- repeat orders: collect drops, fly and wait ---------------------------------------------------------------------
+class LoopCollect:
+    """Each player puts a fleet fighter on repeat orders (the behaviour page's "Repeat orders") with two orders: Collect
+    drops in radius around the player's ship, then Fly and wait (MoveWait) 1.5 km from it for 20 s. The player drops
+    cargo, the fighter collects it, flies and waits; the player drops again, and the queue's next round collects that
+    too. Checked: both orders in the looped queue on both clients, the first drop and the second collected, the queue's
+    current order back at the collection after the wait (the loop went round)."""
+    name = 'loopcollect'
+    minutes = 10
+    marks = ('collected', 'second_drop', 'again')
+    SHIPS, SECTOR, WARE, HELD, DROPPED = Wing.SUBS, Wing.SECTOR, Orders2.WARE, Orders2.HELD, Orders2.DROPPED
+    sets = ("native_gate_ui_replay_fleet={'%s','%s'}" % (Wing.SUBS[1], Wing.SUBS[2]), 'native_gate_battle_engage=false')
+    WAIT_S = 20
+    LIMIT = 16000
+
+    @staticmethod
+    def options(s):
+        pass
+
+    @staticmethod
+    def chain(k, a):
+        ship, sector, ware = LoopCollect.SHIPS[k], LoopCollect.SECTOR, LoopCollect.WARE
+        left = LoopCollect.HELD - LoopCollect.DROPPED
+        return [
+            ('look_start', 'op', 'ship_look', ship),
+            ('entry_loop', 'op', 'menu_entry', 'MapMenu', 'buttonConfirmTradeLoop'),
+            ('entry_collect', 'op', 'menu_entry', 'InteractMenu', 'orderCollectRadius'),
+            ('cargo_start', 'op', 'cargo', ware, ship),
+            ('rest', 'op', 'input', 'action', 0x7b, 0),           # the player's ship stops: the drops lie where it drops them
+            ('clear', 'op', 'clear', ship),
+            ('settle', 'wait', 150),
+            # the behaviour page's "Repeat orders", then the two orders into the loop
+            ('loop', 'op', 'behaviour_loop', ship),
+            ('loop_wait', 'wait', 30),
+            ('collect', 'op', 'order', ship, 'CollectDropsInRadius', (('destination', ('at', sector, k)),)),
+            ('collect_wait', 'wait', 20),
+            ('movewait', 'op', 'order', ship, 'MoveWait', (('destination', ('at', sector, k, 0, 0, 1500)), ('timeout', LoopCollect.WAIT_S))),
+            ('queued', 'try', 'orders=[2-9],.*CollectDropsInRadius.*MoveWait', 10, 300, 'ship_look', ship),
+            ('drop', 'op', 'drop_cargo', ware, LoopCollect.DROPPED),
+            ('dropped', 'try', '^amount=%d ' % left, 10, 300, 'cargo', ware),
+            ('collected', 'try', '^amount=[1-9]', 30, 4500, 'cargo', ware, ship),
+            ('collected_look', 'op', 'ship_look', ship),
+            # the fighter flies off and waits; the second drop comes while it waits, for the next round to take
+            ('round_wait', 'wait', 600),
+            ('second_cargo', 'op', 'cargo', ware, ship),
+            ('second_drop', 'op', 'drop_cargo', ware, LoopCollect.DROPPED),
+            ('second_dropped', 'try', '^amount=%d ' % (left - LoopCollect.DROPPED), 10, 300, 'cargo', ware),
+            ('second_seen', 'try', '^drops=[1-9]', 5, 150, 'drops_look'),
+            ('again', 'poll', '^drops=0 ', 30, 4500, 'drops_look'),        # the next round took them
+            ('again_cargo', 'op', 'cargo', ware, ship),
+            ('look_end', 'op', 'ship_look', ship),
+        ]
+
+    @staticmethod
+    def watch(a):
+        return [('ship_look', LoopCollect.SHIPS[k]) for k in PLAYERS if k in LoopCollect.SHIPS] +                [('cargo', LoopCollect.WARE, LoopCollect.SHIPS[k]) for k in PLAYERS if k in LoopCollect.SHIPS]
+
+    @staticmethod
+    def plan(a):
+        kit = [(40, 'hold_stock', k, LoopCollect.WARE, LoopCollect.HELD) for k in PLAYERS]
+        return [kit + [(120 + 30 * (k - 1), 'chain', LoopCollect.LIMIT, LoopCollect.chain(k, a))] for k in PLAYERS]
+
+    @staticmethod
+    def report(check, clients, a):
+        def amount(row):
+            v = rig.field(row['text'], 'amount') if row else None
+            return int(v) if v and v.isdigit() else None
+        for k in PLAYERS:
+            c = clients[k]
+            fleet_check(check, c, k, 'look_start', 'fighter')
+            entry_checks(check, c, k, (('loop', 'MapMenu', 'buttonConfirmTradeLoop'), ('collect', 'InteractMenu', 'orderCollectRadius')))
+            made = [[x for x in clients[n]['applied'] if x[1] == k and x[2] in ('order=CollectDropsInRadius', 'order=MoveWait')] for n in sorted(clients)]
+            check('ordered', len(made[0]) == 2 and all(m == made[0] for m in made),
+                  'player %d: the two orders as every client replayed them: %s' % (k, '; '.join('client %d %s' % (n, m) for n, m in zip(sorted(clients), made))))
+            queued = held(c, 'queued', r'MoveWait')
+            check('queued', bool(queued), 'player %d: %s' % (k, 'repeat orders with both orders at tick %d (%s; loop %s)' %
+                  (queued['tick'], rig.field(queued['text'], 'orders'), shown(c, 'loop', 20)) if queued else
+                  'the orders are not in the queue (loop %s, collect %s, move %s; the queue: %s)' %
+                  (shown(c, 'loop', 20), shown(c, 'collect', 40), shown(c, 'movewait', 40), rig.field(shown(c, 'queued', 600), 'orders'))))
+            first = held(c, 'collected', r'^amount=[1-9]')
+            check('collected', bool(first), 'player %d: %s' % (k, 'the fighter holds %s at tick %d (the drop: %s)' % (rig.field(first['text'], 'amount'), first['tick'], shown(c, 'dropped', 40))
+                  if first else 'the first drop was not collected (the drop: %s; the hold: %s)' % (shown(c, 'dropped', 40), shown(c, 'collected', 60))))
+            before, after, gone = last_answer(c, 'second_cargo'), last_answer(c, 'again_cargo'), held(c, 'again', r'^drops=0 ')
+            n0, n1 = amount(before), amount(after)
+            check('again', bool(gone) and n0 is not None and n1 is not None and n1 > n0,
+                  'player %d: the second drop %s; the hold %s -> %s (%s)' % (k, 'taken at tick %d' % gone['tick'] if gone else 'NOT taken (%s)' % shown(c, 'again', 80),
+                                                                            n0, n1, shown(c, 'second_seen', 60)))
+            # the queue's current order through the run (the watch's readings of the fighter): back at the collection after a wait
+            rows = sorted(x for x in c['ops'].get('ship_look', []) if 'CollectDropsInRadius' in x[2] and 'MoveWait' in x[2])
+            seen = []
+            for tick, ok, text in rows:
+                parts = (rig.field(text, 'orders') or '').split(',')
+                if len(parts) > 2 and parts[1].isdigit() and 0 < int(parts[1]) <= len(parts) - 2:
+                    current = parts[1 + int(parts[1])].split('/')[0]
+                    if not seen or seen[-1][1] != current:
+                        seen.append((tick, current))
+            went = any(x[1] == 'MoveWait' and any(y[1] == 'CollectDropsInRadius' for y in seen[i + 1:]) for i, x in enumerate(seen))
+            check('round', went, 'player %d: the current order of the looped queue: %s' % (k, ', '.join('%s at %d' % (x[1], x[0]) for x in seen[:12]) or 'no reading'))
+
+
 # ---- wares from ship to ship ---------------------------------------------------------------------------------------
 class Exchange:
     """Each player has a fleet courier hand part of its cargo to a fleet capital ship (the map's ware exchange)."""
@@ -3796,6 +3952,539 @@ class AimTarget:
                   'player %d: no target at the end: %s' % (k, after['text'] if after else shown(c, 'after')))
 
 
+# ---- players 2..N sit down again and aim from their seats ------------------------------------------------------------
+class SeatSplit:
+    """Players 2 and 3 (far apart: each warped into another cluster, player 1 stays seated in Argon Prime) get up and sit
+    down again (a person's look for the seat and its click, op seat_look: the get-up key does nothing on foot, for player 1
+    as for players 2..N; until 4 Dec the key sat them down, both at the same tick), then aim at a target of their own with
+    the aim assist from their seats (on it: X4's cone and lock; beside it: the cone tested and missed); then they get up
+    again, go out in their suits and aim at the same targets from the suits. The live split of 3 Dec (game e14dd4a7, 10805): a seated slot's first-person controller
+    (made at its first stand-up) took each client's own camera as its base every tick, so the origin of its aim assist
+    cone differed between the clients (lockstep_fpc_base.h). The control run with
+    --set "native_gate_fpc_base='observe'" lets X4's copy through."""
+    name = 'seatsplit'
+    minutes = 4
+    marks = ('look', 'look2')
+    sets = ('native_gate_battle_engage=false',)
+    LIMIT = 6000
+    START = 400
+    GET_UP = 0x115                      # the get-up key: a seated player stands; on foot nothing (pfslot_get_up, X4 for player 1)
+    NAME = 'SS%d'                       # each player's target: an unarmed Xenon fighter without a pilot (it stays put)
+    MACRO = 'ship_xen_s_fighter_02_a_macro'
+    METRES = 600
+    # far apart: slot -> its ship into another cluster (as the seta scenario's), player 1 stays in Argon Prime
+    APART = {2: ('cluster_01_sector001_macro', 12000, 2000, 12000), 3: ('cluster_15_sector001_macro', 12000, 2000, 12000)}
+    WARP_AT = 100
+    # manual aims in the ship's frame (metres right, up, ahead): on the target, and well beside it (about 20 degrees:
+    # the cone is tested at every aim, lockstep_pilot_aim.h paim_cone, its cosine folded into the fire receipt)
+    ON, BESIDE = (0, 0, METRES), (250, 0, 700)
+
+    @staticmethod
+    def options(s):
+        s.add_argument('--clients', type=int, choices=(2, 3), default=2, help='players (clients) of the run (3: players 2 and 3 sit down together)')
+        s.add_argument('--hold', type=int, default=300, help='ticks each aim holds')
+        s.add_argument('--near', action='store_true', help='no warp: every player stays in Argon Prime')
+
+    @staticmethod
+    def aim(k, a, tag):
+        name = SeatSplit.NAME % k
+        return [
+            ('target' + tag, 'op', 'target_named', name, 'xenon'),
+            ('on' + tag, 'op', 'aim_fire', 1) + SeatSplit.ON,
+            ('hold_on' + tag, 'wait', a.hold),
+            ('beside' + tag, 'op', 'aim_fire', 1) + SeatSplit.BESIDE,
+            ('hold_beside' + tag, 'wait', a.hold),
+            ('look' + tag, 'op', 'aim_look'),
+            ('cease' + tag, 'op', 'aim_fire', 0),
+        ]
+
+    # Each seated player looks round in its cockpit on its own client only (local mouselook yaw, then pitch: a person's head,
+    # as in the live game): that client's camera then differs from the others', which X4's copy put into the slot's base.
+    LOOK = ((7, 0.1, 6), (8, -0.1, 4))
+
+    @staticmethod
+    def look_round():
+        steps = []
+        for ident, value, times in SeatSplit.LOOK:
+            for n in range(times):
+                steps += [('look_%d_%d' % (ident, n), 'op', 'input_local', 'range', ident, value), ('look_%d_%d_wait' % (ident, n), 'wait', 5)]
+        return steps + [('looked', 'wait', 30)]
+
+    @staticmethod
+    def chain(k, a):
+        # the target: unarmed (UNARMED 1), no pilot, its hull held at 90 % (FLOOR); made by this player's own chain
+        fixture = [('fixture', 'op', 'friendly', k, SeatSplit.NAME % k, 'xenon', SeatSplit.MACRO, SeatSplit.METRES, 0, 1, 100, 1, 90, 0, 'auto', 1),
+                   ('fixture_wait', 'wait', 60)]
+        if k == 1:      # seated all the time: X4's own player, whose seat makes X4 copy the camera every tick
+            return [('settle', 'wait', 600)] + fixture + SeatSplit.aim(k, a, '')
+        return [
+            ('settle', 'wait', 60),
+            ('stand_up', 'op', 'input', 'action', SeatSplit.GET_UP, 0),
+            ('stand_wait', 'wait', 240),
+            ('sit_down', 'until', '^seat_look result=', 'seat_look', 2400),   # the seat's look and click
+            ('sit_wait', 'wait', 300),
+        ] + SeatSplit.look_round() + fixture + SeatSplit.aim(k, a, '') + [
+            ('stand_up2', 'op', 'input', 'action', SeatSplit.GET_UP, 0),
+            ('stand_wait2', 'wait', 240),
+            ('suit', 'op', 'suit_out'),
+            ('suit_wait', 'wait', 300),
+        ] + SeatSplit.aim(k, a, '2')
+
+    @staticmethod
+    def watch(a):
+        return [('ship_look', k) for k in PLAYERS]
+
+    @staticmethod
+    def plan(a):
+        warps = [] if a.near else [(SeatSplit.WARP_AT, 'sector_warp', j) + SeatSplit.APART[j] for j in PLAYERS if j in SeatSplit.APART]   # canonical
+        return [warps + [(SeatSplit.START, 'chain', SeatSplit.LIMIT, SeatSplit.chain(k, a))] for k in PLAYERS]
+
+    @staticmethod
+    def report(check, clients, a):
+        sat = {}
+        for k in PLAYERS:
+            c = clients[k]
+            for tag in (('',) if k == 1 else ('', '2')):
+                look = last_answer(c, 'look' + tag)
+                check('targeted', bool(look) and not re.search(r'target=0(?:ULL)?\b', look['text']),
+                      'player %d: its target %s: %s' % (k, 'in its suit' if tag else 'in its seat', look['text'] if look else shown(c, 'look' + tag)))
+            if k == 1:
+                continue
+            row = last_answer(c, 'sit_down', 'seat_look result=')
+            sat[k] = row['tick'] if row and 'result=clicked' in row['text'] else None
+            suit = last_answer(c, 'suit')
+            check('suit', bool(suit), 'player %d: out in its suit: %s' % (k, suit['text'][:80] if suit else shown(c, 'suit')))
+        if sat:
+            check('sat', None not in sat.values(), 'players %s sat down again by the seat (tick %s)' %
+                  (','.join(map(str, sorted(sat))), ', '.join('%d: %s' % (k, t) for k, t in sorted(sat.items()))))
+
+    @staticmethod
+    def logs_report(check, logs, a):
+        for n, path in enumerate(logs, 1):
+            lines = rig.read_lines(Path(path))
+            fpc = [x for x in lines if 'NATIVE_GATE FPC_BASE tick=' in x]
+            last = re.sub(r'^.*?NATIVE_GATE ', '', fpc[-1].strip()) if fpc else ''
+            fields = dict(re.findall(r'(\w+)=(\S+)', last))
+            if fields.get('mode') == 'observe':     # the control run: X4's copy of each client's camera let through
+                check.note('fpc_base', 'client %d (observe): %s' % (n, last))
+            else:
+                seated, kept = int(fields.get('slot_seated', '0')), int(fields.get('kept', '0'))
+                check('fpc_base', seated > 0 and fields.get('mode') == 'on',
+                      "client %d: the slots' controllers at their seats got the seat %d times (kept %d): %s" % (n, seated, kept, last or 'no FPC_BASE row'))
+            aim = [x for x in lines if 'NATIVE_GATE PILOT_AIM_STATUS tick=' in x]
+            row = aim[-1] if aim else ''
+            slots = {k: (p, c) for k, p, c in re.findall(r' s(\d)=(\d+)/(\d+)/\d+', row)}   # manual points, cone hits
+            cone = re.search(r' cone=(\S+) cos=(\S+)', row)
+            aimed = [k for k in PLAYERS if k > 1 and all(int(x) > 0 for x in slots.get(str(k), (0, 0)))]
+            check('cone', len(aimed) == len(PLAYERS) - 1, "client %d: players %s aimed beside their targets and in X4's cone (%s, slots %s)" % (
+                n, ','.join(map(str, aimed)) or 'none', 'cone=%s cos=%s' % cone.groups() if cone else 'no aim row',
+                ' '.join('s%s=%s' % (k, '/'.join(v)) for k, v in sorted(slots.items()))))
+
+
+# ---- the trigger audit -------------------------------------------------------------------------------------------------
+class Triggers:
+    """The trigger audit (tools/dev/trigger_audit.py; 4 Dec): every player accepts the fixture mission (kept after zone
+    changes) far from the others, then does the same things in turn: travel, boost, a target and shots at the audit's
+    scouts, the deeds (MD actions in its scope: a signal on its player, an inventory ware in and out, a credit, a
+    relation, a blueprint), a talk with its mission's client, scan mode, a satellite, a stand-up and sit-down; all are
+    warped to other clusters at once, then each targets and shoots again, stands up, goes out in its suit and back, and
+    aborts its mission. The listeners of every player trigger the stock scripts use (native_gate_ui_replay.xml, the
+    TRIG_AUDIT blocks) log what reached the mission each player owns and the global tree nobody owns; the report writes
+    the matrix (.local/trigaudit/live-RUN.json) for `trigger_audit.py table`."""
+    name = 'triggers'
+    minutes = 5
+    marks = ()
+    sets = ('native_gate_battle_engage=false',)
+    START = 400
+    STAGGER = 150                       # player k's chain starts STAGGER * (k - 1) later: each accept takes an offer of its own
+    SATELLITE = 'eq_arg_satellite_01_macro'
+    GET_UP, BOOST = 0x115, 0x11         # the get-up action (pfslot_get_up), INPUT_STATE_BOOST
+    # far apart: players 2 and 3 into other clusters before the accepts (player 1 stays in Argon Prime), then every player
+    # into yet another cluster at the same tick while each one's chain waits (W2: sector, zone and cluster changes)
+    APART = {2: ('cluster_01_sector001_macro', 12000, 2000, 12000), 3: ('cluster_15_sector001_macro', 12000, 2000, 12000)}
+    APART2 = {1: ('cluster_31_sector001_macro', 12000, 2000, 12000), 2: ('cluster_04_sector002_macro', 12000, 2000, 12000),
+              3: ('cluster_01_sector001_macro', -12000, 2000, -12000)}
+    WARP_AT = 150
+    PARK = 600                          # the wait in every chain around the second warp (at least 2 * STAGGER + margin)
+
+    @staticmethod
+    def options(s):
+        s.add_argument('--clients', type=int, choices=(2, 3), default=3, help='players (clients) of the run (3: slot 3 too)')
+
+    @staticmethod
+    def first(k):
+        g = Triggers.GET_UP
+        return [
+            ('settle', 'wait', 60),
+            ('accept', 'op', 'offer_accept'),
+            ('accept_wait', 'wait', 120),
+            ('who', 'op', 'ui_ping', k),                            # TRIG_WHO: which player entity is slot k
+            ('who_wait', 'wait', 30),
+            ('briefing', 'op', 'briefing', 'mission'),
+            ('briefing_wait', 'wait', 60),
+            ('briefing_stop', 'op', 'briefing_stop', 'mission'),
+            ('briefing_stop_wait', 'wait', 30),
+            ('active', 'op', 'mis_active'),
+            ('active_wait', 'wait', 30),
+            ('boost', 'op', 'input', 'state', Triggers.BOOST, 1),
+            ('boost_hold', 'wait', 45),
+            ('boost_off', 'op', 'input', 'state', Triggers.BOOST, 0),
+            ('boost_wait', 'wait', 150),
+            ('travel', 'op', 'travel'),
+            ('travel_hold', 'wait', 300),
+            ('travel_stop', 'op', 'travel_stop'),
+            ('rest', 'wait', 600),                                  # at rest again: the audit's scouts come only then
+            ('untarget', 'op', 'target_none'),
+            ('untarget_wait', 'wait', 90),
+            ('fire', 'op', 'aim_fire', 1, 0, 0, 75),                # at the wall of 1 % scouts 75 m ahead (cue AuditDummy)
+            ('fire_hold', 'wait', 240),
+            ('cease', 'op', 'aim_fire', 0),
+            ('cease_wait', 'wait', 60),
+            ('deeds', 'op', 'ui_ping', 100 + k),                    # cue TrigO_Deeds, in this player's scope
+            ('deeds_wait', 'wait', 90),
+            ('chain', 'op', 'ui_ping', 300 + k),                    # cue TrigG_Chain: a step nobody owns started by this player
+            ('chain_wait', 'wait', 90),
+            ('talk', 'op', 'conv_start', 'fixture'),
+            ('talk_wait', 'wait', 90),
+            ('choose', 'op', 'dialog', 1),
+            ('choose_wait', 'wait', 90),
+            ('scan', 'op', 'scan_key'),
+            ('scan_hold', 'wait', 120),
+            ('scan_off', 'op', 'scan_key'),
+            ('scan_wait', 'wait', 60),
+            ('launch', 'op', 'launch', 'satellite', Triggers.SATELLITE),
+            ('launch_wait', 'wait', 90),
+            ('stand', 'op', 'input', 'action', g, 0),
+            ('stand_wait', 'wait', 240),
+            ('sit', 'op', 'input', 'action', g, 0),
+            ('sit_wait', 'wait', 240),
+        ]
+
+    @staticmethod
+    def second(k):
+        g = Triggers.GET_UP
+        return [
+            ('who2', 'op', 'ui_ping', k),
+            ('who2_wait', 'wait', 30),
+            ('untarget2', 'op', 'target_none'),
+            ('untarget2_wait', 'wait', 90),
+            ('fire2', 'op', 'aim_fire', 1, 0, 0, 75),
+            ('fire2_hold', 'wait', 240),
+            ('cease2', 'op', 'aim_fire', 0),
+            ('cease2_wait', 'wait', 60),
+            ('stand2', 'op', 'input', 'action', g, 0),
+            ('stand2_wait', 'wait', 240),
+            ('suit', 'op', 'suit_out'),
+            ('suit_wait', 'wait', 300),
+            ('home', 'op', 'suit_home', 900),
+            ('home_wait', 'wait', 120),
+            ('last', 'op', 'ui_ping', 200 + k),
+            ('last_wait', 'wait', 30),
+            ('abort', 'op', 'mis_abort'),
+            ('abort_wait', 'wait', 60),
+        ]
+
+    @staticmethod
+    def ticks(steps):
+        """How long steps take in a chain (K.chain: an op one tick, or its last scheduled tick + 1; a wait n + 1)."""
+        return sum(s[2] + 1 if s[1] == 'wait' else (s[3] if s[2] == 'suit_home' else 0) + 1 for s in steps)
+
+    @staticmethod
+    def chain(k):
+        return Triggers.first(k) + [('park', 'wait', Triggers.PARK)] + Triggers.second(k)
+
+    @staticmethod
+    def warp2_at():
+        """The second warp: every chain is in its park then (the last player's half a stagger into it)."""
+        return Triggers.START + Triggers.STAGGER * (max(PLAYERS) - 1) + Triggers.ticks(Triggers.first(max(PLAYERS))) + Triggers.STAGGER
+
+    @staticmethod
+    def length(a):
+        last = Triggers.START + Triggers.STAGGER * (max(PLAYERS) - 1) + Triggers.ticks(Triggers.chain(max(PLAYERS)))
+        return max(Triggers.minutes, (last + CAPTURE_EVERY + 600) // 1800 + 1)
+
+    @staticmethod
+    def watch(a):
+        return []
+
+    @staticmethod
+    def plan(a):
+        w2 = Triggers.warp2_at()
+        kit = ([(30, 'god', k) for k in PLAYERS] + [(45, 'launch_stock', k, Triggers.SATELLITE, 2) for k in PLAYERS] +
+               [(60 + 10 * (k - 1), 'mis_fixture', k, 'keep') for k in PLAYERS] +
+               [(Triggers.WARP_AT, 'sector_warp', j) + Triggers.APART[j] for j in PLAYERS if j in Triggers.APART] +
+               [(w2, 'sector_warp', j) + Triggers.APART2[j] for j in PLAYERS])          # canonical: in every plan
+        limit = Triggers.ticks(Triggers.chain(max(PLAYERS))) + 300
+        return [kit + [(Triggers.START + Triggers.STAGGER * (k - 1), 'chain', limit, Triggers.chain(k))] for k in PLAYERS]
+
+    @staticmethod
+    def report(check, clients, a):
+        for k in PLAYERS:
+            row = last_answer(clients[k], 'accept')
+            check('accepted', bool(row), 'player %d: %s' % (k, row['text'][:80] if row else shown(clients[k], 'accept')))
+
+    ROW = re.compile(r'\[X4LAN\] (TRIG_(?:AUDIT|WHO|POLL|HANDLER|DEEDS|GLOBAL_START|CHAIN)\b.*)$')
+
+    @staticmethod
+    def rows(path):
+        return [m.group(1).strip() for m in (Triggers.ROW.search(x) for x in rig.read_lines(Path(path))) if m]
+
+    @staticmethod
+    def run_report(check, logs, run_dir, a):
+        per = [Triggers.rows(p) for p in logs]
+        check('rows', all(per), 'TRIG rows per client: %s' % ', '.join(str(len(r)) for r in per))
+        same = all(r == per[0] for r in per[1:])
+        check('same', same, 'every client logged the same TRIG rows' if same else 'the clients differ: %s' % ', '.join(
+            'client %d first difference at row %s' % (n + 2, next((i for i, (x, y) in enumerate(zip(per[0], r)) if x != y), min(len(per[0]), len(r))))
+            for n, r in enumerate(per[1:]) if r != per[0]))
+        # (e) of the audit: an offer's discovery is the same on every client (lockstep_offer_discovery.h); before the
+        # fix each client raised it on player 1 from its own menus at its own time (run 20261204-170506).
+        found = [[r for r in rows if 'event=event_player_discovered_mission_offer ' in r] for rows in per]
+        check('discovery', all(f == found[0] for f in found[1:]), 'offer discoveries per client: %s, %s; players: %s' % (
+            ', '.join(str(len(f)) for f in found), 'the same rows on every client' if all(f == found[0] for f in found[1:]) else 'they differ',
+            ' '.join(sorted({m.group(1) for m in (re.search(r' player=(\S+)', r) for r in found[0]) if m})) or 'none'))
+        # (c) of the audit: a step nobody owns that player k's ping started binds player k (its LIB_Generic default object
+        # and its poll's player); before the fix both were player 1 for players 2..N (run 20261204-170506, gap B).
+        chain = Triggers.chains(per[0])
+        check('chains', set(chain) >= set(PLAYERS) and all(c['object'] == c['starter'] == c['player'] for c in chain.values()),
+              'per slot: %s' % ('; '.join('%s starter=%s object=%s player=%s' % (k, c['starter'], c['object'], c['player'])
+                                          for k, c in sorted(chain.items())) or 'no TRIG_CHAIN poll rows'))
+        live = Triggers.matrix(per[0])
+        live['run'] = run_dir.name if run_dir else None
+        live['players'] = list(PLAYERS)
+        out = ROOT / '.local/trigaudit' / ('live-%s.json' % (run_dir.name if run_dir else 'report'))
+        out.parent.mkdir(parents=True, exist_ok=True)
+        out.write_text(json.dumps(live, indent=1), encoding='utf-8')
+        who = live['who']
+        check('who', all(str(k) in who for k in PLAYERS), 'player entity per slot: %s' % who)
+        heard = live['heard']
+        for tree in ('owned', 'global'):
+            got = sorted(heard.get(tree, {}).items())
+            check.note(tree, '; '.join('%s %s' % (kind, ','.join('%s:%d' % (s, n) for s, n in sorted(by.items()))) for kind, by in got) or 'nothing')
+        for row in live['handlers'] + live['deeds']:
+            check.note('handler' if 'TRIG_HANDLER' in row else 'deeds', row[:220])
+        check.note('matrix', str(out))
+
+    @staticmethod
+    def chains(rows):
+        # the first TRIG_CHAIN poll row of each slot k: {k: {starter, object, player}}
+        out = {}
+        for row in rows:
+            m = re.match(r'TRIG_CHAIN step=poll k=(\d+) starter=(\S+) object=(\S+) player=(\S+)', row)
+            if m and int(m.group(1)) not in out:
+                out[int(m.group(1))] = dict(starter=m.group(2), object=m.group(3), player=m.group(4))
+        return out
+
+    @staticmethod
+    def matrix(rows):
+        """The rows of one client as {who: {slot: entity}, heard: {tree: {bind/event: {slot: n}}}, ...}: in the owned tree
+        the slot is the mission's owner (whose own action reached it: the row's frame player must be the owner); in the
+        global tree it is the frame's player (whose action the shared listener heard, inside that player's scope)."""
+        field = lambda row, name: (re.search(r'\b%s=(\S*)' % name, row) or [None, None])[1]
+        who = {}
+        for row in rows:
+            if row.startswith('TRIG_WHO tree=owned'):
+                k = int(float(field(row, 'k')))
+                if k < 100:
+                    who.setdefault(str(k), field(row, 'owner'))
+        slot = {entity: k for k, entity in who.items()}
+        heard, wrong, polls = {}, [], {}
+        for row in rows:
+            if row.startswith('TRIG_AUDIT'):
+                tree, bind, event = field(row, 'tree'), field(row, 'bind'), field(row, 'event')
+                owner, player, n = field(row, 'owner'), field(row, 'player'), int(field(row, 'n'))
+                s = slot.get(owner if tree == 'owned' else player, '?' + str(player))
+                by = heard.setdefault(tree, {}).setdefault('%s %s' % (bind, event), {})
+                by[s] = max(by.get(s, 0), n)
+                if tree == 'owned' and owner != player:
+                    wrong.append(row)
+            elif row.startswith('TRIG_POLL'):
+                tree, owner, player = field(row, 'tree'), field(row, 'owner'), field(row, 'player')
+                s = slot.get(owner if tree == 'owned' else player, '?' + str(player))
+                polls.setdefault(tree, {}).setdefault(s, []).append(row)
+        return dict(who=who, heard=heard, wrong_frame=wrong[:50],
+                    polls={t: {s: r[:400] for s, r in by.items()} for t, by in polls.items()},
+                    handlers=[r for r in rows if r.startswith('TRIG_HANDLER')],
+                    deeds=[r for r in rows if r.startswith('TRIG_DEEDS')],
+                    start=[r for r in rows if r.startswith('TRIG_GLOBAL_START')])
+
+
+# ---- research by the menu ---------------------------------------------------------------------------------------------
+class Research:
+    """The acting player (--players, default 2) opens the Research menu of the headquarters the players share, presses
+    Start on the first research it offers, and closes the menu (Escape), as the video's player starts research by click.
+    Needs a session that begins with the headquarters: x4ls new-session --plot 1=hq_ready (its plot makes the station
+    with research open 90 ticks into the session). Checked: the started research among the running ones on that
+    player's client, the menu closed, the clients in sync."""
+    name = 'research'
+    minutes = 6
+    sets = ()
+    marks = ('research', 'research_after', 'research_closed')
+    LIMIT = 6000
+
+    @staticmethod
+    def options(s):
+        s.add_argument('--players', default='2', help="the players who start research, e.g. '2' or '1,2'")
+        s.add_argument('--hold', type=int, default=300, help='ticks the menu stays open after Start')
+
+    @staticmethod
+    def who(a):
+        return [int(x) for x in str(a.players).split(',') if x.strip()]
+
+    @staticmethod
+    def chain(k, a):
+        return [('settle', 'wait', 450 + 900 * (Research.who(a).index(k))),
+                ('research_open', 'op', 'menu_open', 'ResearchMenu'),
+                ('research_wait', 'wait', 60),
+                ('research', 'op', 'research_look'),
+                ('research_go', 'op', 'research_start'),
+                ('research_go_wait', 'wait', 60),
+                ('research_after', 'op', 'research_look'),
+                ('research_hold', 'wait', a.hold),
+                ('research_close', 'op', 'menu_close', 'ResearchMenu'),
+                ('research_close_wait', 'wait', 30),
+                ('research_closed', 'op', 'menu_look', 'ResearchMenu')]
+
+    @staticmethod
+    def watch(a):
+        return []
+
+    @staticmethod
+    def plan(a):
+        return [[(60, 'chain', Research.LIMIT, Research.chain(k, a) if k in Research.who(a) else [('idle', 'wait', 30)])] for k in PLAYERS]
+
+    @staticmethod
+    def report(check, clients, a):
+        for k in PLAYERS:
+            if k not in Research.who(a):
+                check.note('out', 'player %d starts no research (--players %s)' % (k, a.players))
+                continue
+            c = clients[k]
+            before, started, after = last_answer(c, 'research'), last_answer(c, 'research_go'), last_answer(c, 'research_after')
+            ware = rig.field(started['text'], 'started') if started else None
+            check('research', bool(ware) and bool(after) and ('running=' in after['text']) and (ware + ':') in after['text'],
+                  "player %d's Research menu: before %s; Start answered %s; after %s" % (
+                      k, before['text'][:120] if before else 'no row', started['text'][:80] if started else 'no row', after['text'][:160] if after else 'no row'))
+            row = last_answer(c, 'research_closed')
+            check('closed', bool(row) and 'shown=false' in row['text'], "player %d's Research menu after Escape: %s" % (k, row['text'][:80] if row else 'no row'))
+            if ware:     # the shared list: every client's menu reads the research running at the end
+                for n in sorted(clients):
+                    rows = [x for x in clients[n]['steps'].get('research_after', []) + clients[n]['steps'].get('research', []) if x['ok']]
+                    check.note('list', 'client %d: %s' % (n, rows[-1]['text'][:160] if rows else 'its menu was not opened'))
+
+
+# ---- spacesuit EMP bombs ---------------------------------------------------------------------------------------------
+class EmpBomb:
+    """Each acting player (--players, default 2) gets out of its ship in its spacesuit, sets the suit's bomb launcher to
+    EMP bombs in the suit's weapon menu, targets an unarmed Xenon fighter without a pilot 60 m in front of its ship,
+    launches EMP bombs (three short presses of the trigger, the launcher given time to load first), and detonates them
+    with the secondary trigger, as the video's player places EMPs on production modules. The items (the bomb launcher,
+    six EMP bombs) are the fixture's, in the player's inventory before the suit is made from it. With more than one
+    acting player (--players), every one after the first is put into a cluster of its own at the start (PARK's places:
+    players apart). Checked: the launcher set on the player's own suit, bombs out of the player's inventory and in space
+    near it, gone after the detonation."""
+    name = 'empbomb'
+    minutes = 8
+    sets = ()
+    marks = ('suited', 'launched', 'placed', 'detonated')
+    GET_UP = 0x115
+    NAME = 'EMP%d'
+    MACRO = 'ship_xen_s_fighter_02_a_macro'
+    METRES = 60
+    WARE, LAUNCHER = 'bomb_player_limpet_emp_01_mk1', 'weapon_gen_spacesuit_demolition_01_mk1'
+    FIXTURE_AT, START = 330, 150
+    LIMIT = 9000
+
+    @staticmethod
+    def options(s):
+        s.add_argument('--players', default='2', help="the players who take part, e.g. '2' or '2,3'")
+        s.add_argument('--metres', type=int, default=EmpBomb.METRES, help="the target's distance in front of the player's ship")
+        s.add_argument('--clients', type=int, choices=(2, 3), default=2, help='players (clients) of the run: 3 for player 3 too')
+
+    @staticmethod
+    def who(a):
+        return [int(x) for x in str(a.players).split(',') if x.strip()]
+
+    @staticmethod
+    def chain(k, a):
+        name = EmpBomb.NAME % k
+        return [
+            ('rest', 'op', 'input', 'action', 0x7b, 0),
+            ('rest_wait', 'wait', 240),                      # the target is made 60 m in front of the ship at rest (plan)
+            ('target_before', 'op', 'target_named', name, 'xenon'),
+            ('stand_up', 'op', 'input', 'action', EmpBomb.GET_UP, 0),
+            ('stand_wait', 'wait', 240),
+            ('held_before', 'op', 'inv_read', EmpBomb.WARE),
+            ('suit', 'op', 'suit_out'),
+            ('suit_wait', 'wait', 300),
+            ('suited', 'op', 'suit_launcher', 4),
+            ('suited_wait', 'wait', 150),                    # the launcher loads the bombs just set
+            ('launcher_look', 'op', 'hud_weapons'),
+            ('target', 'op', 'target_named', name, 'xenon'),
+            ('target_wait', 'wait', 30),
+            ('bombs_before', 'op', 'bombs_look', 400),
+            ('launch', 'op', 'aim_fire', 1),                  # three presses (one bomb each at most; one held 10 ticks
+            ('launch_hold', 'wait', 20),                     # launched nothing in two live runs)
+            ('launch_off', 'op', 'aim_fire', 0),
+            ('launch_gap', 'wait', 60),
+            ('launch2', 'op', 'aim_fire', 1),
+            ('launch2_hold', 'wait', 20),
+            ('launch2_off', 'op', 'aim_fire', 0),
+            ('launch2_gap', 'wait', 60),
+            ('launch3', 'op', 'aim_fire', 1),
+            ('launch3_hold', 'wait', 20),
+            ('launched', 'op', 'aim_fire', 0),
+            ('flight', 'wait', 300),
+            ('placed', 'op', 'bombs_look', 400),
+            ('held_after', 'op', 'inv_read', EmpBomb.WARE),
+            ('trigger', 'op', 'missile', 1),
+            ('trigger_hold', 'wait', 8),
+            ('trigger_off', 'op', 'missile', 0),
+            ('detonate_wait', 'wait', 150),
+            ('detonated', 'op', 'bombs_look', 400),
+            ('end_look', 'op', 'hud_weapons'),
+            ('settle', 'wait', 300),
+        ]
+
+    @staticmethod
+    def watch(a):
+        return []
+
+    @staticmethod
+    def plan(a):
+        kit = [(45, 'inv_seed', k, ware, n) for k in EmpBomb.who(a) for ware, n in ((EmpBomb.LAUNCHER, 1), (EmpBomb.WARE, 6))]
+        targets = [(EmpBomb.FIXTURE_AT + 30 * (k - 1), 'friendly', k, EmpBomb.NAME % k, 'xenon', EmpBomb.MACRO, a.metres, 0, 100, 100, 1, 90, 0, 'auto', 1)
+                   for k in EmpBomb.who(a)]
+        apart = [(PARK_AT, 'sector_warp', k) + PARK[k] for k in sorted(EmpBomb.who(a))[1:] if k in PARK]   # canonical: every plan
+        return [apart + kit + targets + [(EmpBomb.START + 30 * (k - 1), 'chain', EmpBomb.LIMIT, EmpBomb.chain(k, a) if k in EmpBomb.who(a) else [('idle', 'wait', 30)])]
+                for k in PLAYERS]
+
+    @staticmethod
+    def report(check, clients, a):
+        def count(row, key):
+            v = rig.field(row['text'], key) if row else None
+            return int(v) if v and v.lstrip('-').isdigit() else None
+        for k in PLAYERS:
+            if k not in EmpBomb.who(a):
+                check.note('out', 'player %d takes no part (--players %s)' % (k, a.players))
+                continue
+            c = clients[k]
+            suit = last_answer(c, 'suit')
+            check('suit', bool(suit) and 'zone=' in suit['text'], 'player %d: out in its suit: %s' % (k, shown(c, 'suit', 80)))
+            row = last_answer(c, 'suited')
+            check('launcher', bool(row) and 'ammo=bomb_player_limpet_emp' in row['text'], "player %d: its suit's launcher: %s" % (k, shown(c, 'suited', 160)))
+            before, after = last_answer(c, 'held_before'), last_answer(c, 'held_after')
+            b0 = int(before['text'].rsplit('=', 1)[1]) if before and before['text'].rsplit('=', 1)[1].isdigit() else None
+            b1 = int(after['text'].rsplit('=', 1)[1]) if after and after['text'].rsplit('=', 1)[1].isdigit() else None
+            out = count(last_answer(c, 'placed'), 'bombs'), count(last_answer(c, 'bombs_before'), 'bombs')
+            check('launched', b0 is not None and b1 is not None and b1 < b0,
+                  'player %d: EMP bombs held %s -> %s; bombs near the suit %s -> %s (%s)' % (k, b0, b1, out[1], out[0], shown(c, 'placed', 80)))
+            gone = count(last_answer(c, 'detonated'), 'bombs')
+            check('detonated', out[0] is not None and gone is not None and gone < out[0],
+                  'player %d: bombs near the suit %s before the trigger, %s after (%s)' % (k, out[0], gone, shown(c, 'detonated', 80)))
+            check.note('weapons', 'player %d: %s' % (k, shown(c, 'launcher_look', 200)))
+
+
 # ---- accelerators by hand and on the autopilot -----------------------------------------------------------------------
 class Accelerator:
     """Each player flies through one of Mars' accelerators by hand (put 5 km in front of it, throttle up, nothing else),
@@ -3996,6 +4685,9 @@ class GatesNear:
         s.add_argument('--side-first', type=int, default=1, choices=(1, 2), help='the player who leaves the sector first in the last leg')
         s.add_argument('--side-x', type=int, default=0,
                        help="the gate-local x of the last leg's start (-400: player 1's spot of the first leg, the same zone)")
+        s.add_argument('--look', action='store_true',
+                       help="body_look rows (the gate's trigger body and the player's ship: scene, anchor, body against where X4 "
+                            "would make it) after each teleport, in Getsu Fune after each jump and after the last leg")
         s.add_argument('--leave', type=int, default=0,
                        help='ticks of full throttle after the travel leg, away from the arrival gate, before the last leg (the '
                             're-entry guard X4 keeps for a gate just used)')
@@ -4034,7 +4726,17 @@ class GatesNear:
         # left alone in the sector the first one left (player 1 first: the live 0.25.1 case, p1 through at 467 s, p2
         # stayed and never went through by hand)
         steps += (hand + [('side_stay', 'wait', a.side_hold), ('side_end', 'op', 'place')]) if k == a.side_first else (park + hand)
-        return steps + [('end', 'op', 'place')]
+        steps += [('end', 'op', 'place')]
+        if getattr(a, 'look', False):
+            # after these steps: the gate's trigger body (and this player's ship's) as X4 keeps it
+            after = ('both_settle', 'both_wait', 'btravel_settle', 'btravel_wait', 'side_settle', 'side_jumped', 'park_before', 'park', 'end')
+            looked = []
+            for step in steps:
+                looked.append(step)
+                if step[0] in after:
+                    looked.append((step[0] + '_look', 'op', 'body_look', Gates.JUMPGATE))
+            steps = looked
+        return steps
 
     @staticmethod
     def watch(a):
@@ -4339,7 +5041,7 @@ class ItemTrader:
     name = 'itemtrader'
     minutes = 10
     sets = ()
-    marks = ('bought', 'after', 'bye_look')
+    marks = ('bought', 'sold', 'after', 'bye_look')
     STATION = Trade.BUY
     LIMIT = 16000
     INVENTORY = 1                   # the trader's choice 'Show me your wares' (top left)
@@ -4350,6 +5052,10 @@ class ItemTrader:
         s.add_argument('--type', default='trader', help="the person's type: 'trader' or 'shadyguy'")
         s.add_argument('--players', default='1,2', help="the players who take part, e.g. '2'")
         s.add_argument('--credits', type=int, default=2000000, help='money the fixture adds to the account before the run')
+        s.add_argument('--sell', action='store_true', help="sell one piece of the player's own wares to the trader instead of buying "
+                       '(the fixture gives each player a few of the wares item traders buy)')
+
+    SELL_WARES = ('inv_interfaceunit', 'inv_securitydecryptionsystem', 'inv_decryptionmodule', 'inv_herbicide', 'inv_programmablefieldarray', 'inv_fluxcapacitor')
 
     @staticmethod
     def who(a):
@@ -4368,7 +5074,7 @@ class ItemTrader:
             ('talk_wait', 'wait', 90),
             ('choice', 'op', 'dialog', ItemTrader.INVENTORY),
             ('menu', 'try', 'shown=InventoryTraderMenu', 5, 300, 'trader_look'),
-            ('bought', 'op', 'itemtrader_buy', 1),
+            ('sold', 'op', 'itemtrader_sell', 1) if getattr(a, 'sell', False) else ('bought', 'op', 'itemtrader_buy', 1),
             ('wait', 'wait', 150),
             ('after', 'op', 'inv_total'),
             ('back', 'try', 'shown=none', 5, 300, 'trader_look'),
@@ -4382,6 +5088,8 @@ class ItemTrader:
     @staticmethod
     def plan(a):
         kit = [(30, 'dock_kit', 1), (30, 'dock_kit', 2), (40, 'wallet', a.credits)]
+        if getattr(a, 'sell', False):
+            kit += [(45, 'inv_seed', k, ware, 2) for k in ItemTrader.who(a) for ware in ItemTrader.SELL_WARES]
         return [kit + [(60 + 30 * (k - 1), 'chain', ItemTrader.LIMIT, ItemTrader.chain(k, a) if k in ItemTrader.who(a) else [('idle', 'wait', 30)])]
                 for k in PLAYERS]
 
@@ -4407,12 +5115,14 @@ class ItemTrader:
             check('talked', bool(mine), 'player %d: %s' % (k, "the conversation was this player's" if mine else "not this player's (%s)" % shown(c, 'owned')))
             menu = held(c, 'menu', r'^shown=InventoryTraderMenu')
             check('menu', bool(menu), "player %d: the trader's wares on its own screen: %s" % (k, menu['text'] if menu else shown(c, 'menu')))
-            bought = held(c, 'bought', r'^bought')
-            check('bought', bool(bought), 'player %d: %s' % (k, bought['text'] if bought else 'nothing bought (%s)' % shown(c, 'bought')))
+            word = 'sold' if getattr(a, 'sell', False) else 'bought'
+            done = held(c, word, '^' + word)
+            check(word, bool(done), 'player %d: %s' % (k, done['text'] if done else 'nothing %s (%s)' % (word, shown(c, word))))
             b0, b1 = last_answer(c, 'before'), last_answer(c, 'after')
             n0, n1 = num(b0 and b0['text'], 'pieces'), num(b1 and b1['text'], 'pieces')
             m0, m1 = num(b0 and b0['text'], 'money'), num(b1 and b1['text'], 'money')
-            check('inventory', n0 is not None and n1 == n0 + 1,
+            step = -1 if word == 'sold' else 1
+            check('inventory', n0 is not None and n1 == n0 + step and (word != 'sold' or (m0 is not None and m1 is not None and m1 > m0)),
                   "player %d's own inventory: %s -> %s pieces, money %s -> %s" % (k, n0, n1, m0, m1))
             back = held(c, 'back', r'^shown=none')
             check('closed', bool(back), 'player %d: the menu closed after Confirm (%s)' % (k, back['text'] if back else shown(c, 'back')))
@@ -4977,11 +5687,378 @@ class Modes:
                         check.note('tint', "player 2's %s: client 1 left out %d cockpit tints and %d mode sounds" % (mode, tint, sound))
 
 
+# ---- another player's autopilot and this player's own flight input ----------------------------------------------
+class ApSteer:
+    """The 0.25.2 three-player games of 3 Dec (e14dd4a7fe73d4a2, 8cbc0e33a79f2857), reopened: another player's autopilot
+    took control of a player's ship and turned its mouse steering off. Every player turns its own mouse steering on
+    by its key; then, round by round, one player (the presser) plots a course and presses Shift+A (INPUT_ACTION_TOGGLE_
+    AUTOPILOT through its own client's dispatch, the path its key takes), holds the autopilot and presses Shift+A again,
+    while the other two fly by hand (a steering axis held, their controls on). Rounds S2, S3, S1 side by side in Argon
+    Prime, then player 2 goes to cluster_31 and player 3 to the Asteroid Belt (cluster_100) and rounds F2, F3, F1 run far
+    apart. Checked on every client: its own mouse steering (X4's IsMouseSteeringActive, the crosshair's question) and its
+    flight input's switch (the input object's +0x9062, lockstep_pilot_death.h) stay as they were through every start and
+    stop of another player's; the presser's own go off under its own autopilot and back after it (X4's own player);
+    the other players' autopilot and activity do not change at the presser's start and stop (the receipts' slot column)."""
+    name = 'apsteer'
+    minutes = 6
+    marks = ()
+    sets = ()
+    START = 300
+    ROUND = 900
+    WARP = 150                 # ticks of the warp chain before the far rounds
+    EVERY = 5                  # each client reads its own flight input this often (steer_look)
+    HOLD = 300                 # ticks the presser's autopilot stays on
+    FLY = 640                  # ticks the other players hold their steering axis (the presser's start and stop inside)
+    YAW = 0.2                  # INPUT_RANGE_STEERING_YAW held by the players flying by hand
+    TARGETS = {1: Trade.SELL, 2: Trade.BUY, 3: Trade.SELL}   # the presser's course (stations of the snapshot, Argon Prime)
+    WARPS = {2: '31_sector001', 3: '100_sector001'}          # the far rounds' sectors (player 1 stays in Argon Prime)
+    ROUNDS = (('S', 2), ('S', 3), ('S', 1), ('F', 2), ('F', 3), ('F', 1))
+
+    @staticmethod
+    def options(s):
+        s.add_argument('--rounds', default='S2,S3,S1,F2,F3,F1', help='which rounds run, in order (S: side by side, F: far apart; '
+                                                                     'the number is the presser)')
+        s.add_argument('--clients', type=int, choices=(2, 3), default=3, help='players (clients) of the run')
+
+    @staticmethod
+    def rounds(a):
+        """[(phase, presser, start tick)] of this run; the far rounds after the warp."""
+        out, t, warped = [], ApSteer.START, False
+        for item in getattr(a, 'rounds', 'S2,S3,S1,F2,F3,F1').split(','):
+            phase, presser = item[0], int(item[1:])
+            if presser not in PLAYERS:
+                continue
+            if phase == 'F' and not warped:
+                t += ApSteer.WARP
+                warped = True
+            out.append((phase, presser, t))
+            t += ApSteer.ROUND
+        return out
+
+    @staticmethod
+    def warp_tick(a):
+        far = [t for phase, _, t in ApSteer.rounds(a) if phase == 'F']
+        return far[0] - ApSteer.WARP if far else None
+
+    @staticmethod
+    def length(a):
+        rounds = ApSteer.rounds(a)
+        end = (rounds[-1][2] + ApSteer.ROUND) if rounds else ApSteer.START
+        return getattr(a, 'minutes', None) or max(ApSteer.minutes, int(end / 1800) + 2)
+
+    @staticmethod
+    def chain(k, phase, presser):
+        p = '%s%d_' % (phase, presser)
+        steps = [(p + 'where', 'op', 'place'),
+                 (p + 'steer', 'op', 'steer_set', 1), (p + 'steer_wait', 'wait', 20),
+                 (p + 'steer_on', 'try', 'steer=true ', 5, 150, 'steer_look')]
+        if k == presser:
+            return steps + [
+                (p + 'plot', 'op', 'guidance_set', ApSteer.TARGETS[k]),
+                (p + 'plotted', 'poll', '^guidance=[A-Z]', 5, 300, 'guidance_look', ApSteer.TARGETS[k]),
+                (p + 'by_hand', 'wait', 60),
+                (p + 'before', 'op', 'steer_look'),
+                (p + 'ap', 'op', 'input_local', 'action', 0xb3, 0),                 # Shift+A
+                (p + 'ap_on', 'try', 'autopilot=true ', 5, 300, 'steer_look'),
+                (p + 'ap_hold', 'wait', ApSteer.HOLD),
+                (p + 'ap_key2', 'op', 'input_local', 'action', 0xb3, 0),            # Shift+A again
+                (p + 'ap_off', 'try', 'autopilot=false ', 5, 300, 'steer_look'),
+                (p + 'unplot', 'op', 'guidance_end'),
+                (p + 'after_wait', 'wait', 30),
+                (p + 'after', 'op', 'steer_look'),
+            ]
+        return steps + [
+            (p + 'hand', 'op', 'input', 'range', 1, ApSteer.YAW),                   # INPUT_RANGE_STEERING_YAW held
+            (p + 'fly', 'wait', ApSteer.FLY),
+            (p + 'hand_off', 'op', 'input', 'range', 1, 0.0),
+            (p + 'after', 'op', 'steer_look'),
+        ]
+
+    @staticmethod
+    def watch(a):
+        return [('ship_look', k) for k in PLAYERS]
+
+    @staticmethod
+    def plan(a):
+        last = int(ApSteer.length(a) * 60 * 30) - 160
+        out = []
+        for k in PLAYERS:
+            p = [(100, 'every', ApSteer.EVERY, last, [('steer_look',)])]
+            w = ApSteer.warp_tick(a)
+            if w is not None and k in ApSteer.WARPS:
+                p.append((w, 'chain', ApSteer.WARP - 10, [
+                    ('warp', 'op', 'hostile', k, '', 'xenon', 'ship_xen_s_fighter_02_a_macro', 3000, 0, 0, ApSteer.WARPS[k], 50),
+                    ('warp_wait', 'wait', 100), ('warped', 'op', 'place')]))
+            for phase, presser, t in ApSteer.rounds(a):
+                p.append((t, 'chain', ApSteer.ROUND - 10, ApSteer.chain(k, phase, presser)))
+            out.append(p)
+        return out
+
+    @staticmethod
+    def looks(c):
+        """[(tick, steer, autopilot, input switch or None)] of a client's own readings (steer_look), in order."""
+        out = []
+        for t, ok, r in sorted(c['ops'].get('steer_look', [])):
+            if not ok:
+                continue
+            fields = (rig.field(r, 'input') or '-').split('.')
+            out.append((t, rig.field(r, 'steer'), rig.field(r, 'autopilot'), fields[5] if len(fields) == 7 else None))
+        return out
+
+    @staticmethod
+    def report(check, clients, a):
+        source = next((k for k in PLAYERS if ApXTalk.slots(clients[k])), 1)
+        rows = ApXTalk.slots(clients[source])
+        looks = {k: ApSteer.looks(clients[k]) for k in PLAYERS}
+        for phase, presser, start in ApSteer.rounds(a):
+            p = '%s%d_' % (phase, presser)
+            c = clients[presser]
+            on, off = held(c, p + 'ap_on', 'autopilot=true '), held(c, p + 'ap_off', 'autopilot=false ')
+            check('presser', bool(on and off), 'round %s%d: player %d\'s autopilot %s' % (
+                phase, presser, presser, 'on at tick %d and off at tick %d by its key' % (on['tick'], off['tick']) if on and off else
+                'not on and off by its key (%s / %s)' % (shown(c, p + 'ap_on', 120), shown(c, p + 'ap_off', 120))))
+            # where: side by side (one sector) or far apart (three sectors)
+            sectors = {k: rig.field(shown(clients[k], p + 'where', 200), 'sector') for k in PLAYERS}
+            if phase == 'F':
+                check('apart', len(set(sectors.values())) == len(PLAYERS), 'round %s%d: sectors %s' % (phase, presser, sectors))
+            else:
+                check('near', len(set(sectors.values())) == 1, 'round %s%d: sectors %s' % (phase, presser, sectors))
+            # the presser's start and stop in the slot column (the same on every client)
+            events = []
+            for i in range(1, len(rows)):
+                before, after = rows[i - 1][1], rows[i][1]
+                if start <= rows[i][0] < start + ApSteer.ROUND and len(before) >= presser and len(after) >= presser and \
+                        before[presser - 1][1] != after[presser - 1][1]:
+                    events.append((rows[i][0], after[presser - 1][1]))
+            t_on = next((t for t, v in events if v == '1'), None)
+            t_off = next((t for t, v in events if v == '0' and t_on is not None and t > t_on), None)
+            check('events', t_on is not None and t_off is not None, "round %s%d: player %d's autopilot in the slot column: %s" % (
+                phase, presser, presser, ', '.join('%d:%s' % e for e in events) or 'no change'))
+            if t_on is None or t_off is None:
+                continue
+            for k in PLAYERS:
+                mine = looks[k]
+                before = [x for x in mine if t_on - 40 <= x[0] < t_on]
+                during = [x for x in mine if t_on + 3 <= x[0] < t_off]
+                after = [x for x in mine if t_off + 3 <= x[0] <= t_off + 90]
+                def says(xs):
+                    steer = ''.join('1' if x[1] == 'true' else '0' for x in xs)
+                    switch = ''.join(x[3] or '-' for x in xs)
+                    return 'steer %s, switch %s' % ((steer[:1] + '..' + steer[-1:]) if steer else '-', (switch[:1] + '..' + switch[-1:]) if switch else '-')
+                if k == presser:
+                    # X4's own player: its flight input off under its own autopilot (the switch; X4's IsMouseSteeringActive
+                    # stays true, the stock baseline run of 4 Dec 16:47), back after it; the steering where no switch is read
+                    def off(x):
+                        return x[3] == '0' if x[3] is not None else x[1] == 'false'
+                    ok = bool(during) and all(off(x) for x in during) and bool(after) and not off(after[-1])
+                    check('own', ok, 'round %s%d: client %d (the presser): before %s; under its autopilot %s; after %s' % (
+                        phase, presser, k, says(before), says(during), says(after)))
+                    continue
+                if not before or any(x[1] != 'true' for x in before):
+                    check('setup', False, "round %s%d: client %d's own mouse steering was not on before player %d's start (%s)" % (
+                        phase, presser, k, presser, says(before)))
+                    continue
+                lost = [x for x in during + after if x[1] != 'true' or (x[3] is not None and x[3] != '1')]
+                check('own_steer', not lost, "round %s%d: client %d's own mouse steering through player %d's start (%d) and stop (%d): before %s; "
+                      'during %s; after %s%s' % (phase, presser, k, presser, t_on, t_off, says(before), says(during), says(after),
+                                                 '' if not lost else '; off at tick %d' % lost[0][0]))
+                # the other players' autopilot and activity at the presser's start and stop (the slot column)
+                for t in (t_on, t_off):
+                    was, now = ApXTalk.state_at(rows, t - 1, k), ApXTalk.state_at(rows, t + 20, k)
+                    check('crosstalk', was == now, "round %s%d: player %d's activity/autopilot %s -> %s at player %d's %s (tick %d)" % (
+                        phase, presser, k, '/'.join(was or ('?', '?')), '/'.join(now or ('?', '?')), presser, 'start' if t == t_on else 'stop', t))
+        for k in PLAYERS:
+            hold = clients[k].get('hold')
+            if hold:
+                check('hold', hold[0] == 1 and hold[2] > 0 and hold[3] == 0, 'client %d: hold installed %d, own %d, others\' kept %d, '
+                      'steering bytes changed %d' % (k, hold[0], hold[1], hold[2], hold[3]))
+            else:
+                check.note('hold', 'client %d: no hold= in its PLAYER_SOUND rows (a gate without the hold)' % k)
+
+
+class ApTargets:
+    """Live 4 Dec (the user's hand test, 2 clients, 9.00): player 1 plotted a course to empty space and pressed Shift+A,
+    and nothing happened: X4's toggle called AutopilotStart(player, zone, offset) on a temporary zone of the simulation's
+    that had no portable ID, refused at capture as 'unmapped' 48 times (lockstep_ui_replay.h). Each player plots its
+    course to a kind of target (as the map's and the HUD's "Plot course" do), presses Shift+A (INPUT_ACTION_TOGGLE_
+    AUTOPILOT through its own client's dispatch, the path its key takes), holds the autopilot a while, presses Shift+A
+    again and removes the course. Player 1 in Argon Prime: a station, a ship, a gate, a highway entry, a place off a
+    station in the station's frame (SetGuidance(object, offset): a mission's guidance to a place near an object), open
+    space far from every zone (GetZoneAt finds none: the sector); then in the Asteroid Belt (cluster_100): a place
+    2.5 km off its own ship (the temporary zone its warp put it in: the user's case) and the asteroid nearest it.
+    Player 2 in cluster_31 the whole time (far apart): a place off its own ship and open space. Checked: each Shift+A
+    starts that player's autopilot (its course_look) and the slot column shows it on the other client too; every
+    AutopilotStart refusal of the run (UI_REPLAY_REFUSED_NATIVE, with why and the target's class and macro) and the
+    targets sent as their sector and place (ap_place=, last_ap=) are listed per client."""
+    name = 'aptargets'
+    minutes = 7
+    marks = ()
+    sets = ()
+    SHIP = '000000000006f1e7'          # an Argon destroyer of the snapshot in Argon Prime
+    GATE = '000000000000072d'          # Argon Prime's gate
+    HIGHWAY = '0000000000002694'       # a highway entry gate of Argon Prime
+    WARPS = {1: '100_sector001', 2: '31_sector001'}
+    # (leg, kind, plot op...) in order; 'warp': into WARPS[k] (100 km, 0, -56 km: open space, a temporary zone made there)
+    LEGS = {1: (('st', 'station', 'guidance_set', Trade.SELL), ('sh', 'ship', 'guidance_set', SHIP),
+                ('gt', 'gate', 'guidance_set', GATE), ('hw', 'highway entry', 'guidance_set', HIGHWAY),
+                ('ms', 'place off a station (mission-style guidance)', 'guidance_pos', 'at:' + Trade.BUY, -4000, 0, 3000),
+                ('op', 'open space (no zone: the sector)', 'guidance_pos', 'own', 20000, 30000, 0), 'warp',
+                ('tz', 'place in its own temporary zone', 'guidance_pos', 'own', 2500, 0, 0),
+                ('as', 'asteroid', 'guidance_asteroid')),
+            2: ('warp', ('tz', 'place in its own temporary zone', 'guidance_pos', 'own', 2500, 0, 0),
+                ('op', 'open space (no zone: the sector)', 'guidance_pos', 'own', -20000, 30000, 0))}
+    START = {1: 300, 2: 120}
+    HOLD = 120                         # ticks the autopilot stays on before the second Shift+A
+    LIMIT = 9000
+    FIND = range(900, 9900, 450)       # asteroid_find for slot 1 (every client's plan): the nearest within 30 km
+
+    @staticmethod
+    def options(s):
+        s.add_argument('--legs', default='st,sh,gt,hw,ms,op,tz,as', help='which legs run, in order')
+
+    @staticmethod
+    def chain(k, a):
+        wanted = set(getattr(a, 'legs', 'st,sh,gt,hw,ms,op,tz,as').split(','))
+        steps = [('before', 'op', 'course_look')]
+        for leg in ApTargets.LEGS[k]:
+            if leg == 'warp':
+                steps += [('warp', 'op', 'hostile', k, '', 'xenon', 'ship_xen_s_fighter_02_a_macro', 3000, 0, 0, ApTargets.WARPS[k], 50),
+                          ('warp_wait', 'wait', 120), ('warped', 'op', 'place')]
+                continue
+            name, _, *plot = leg
+            if name not in wanted:
+                continue
+            steps += [
+                (name + '_where', 'op', 'place'),
+                (name + '_plot', 'op') + tuple(plot),
+                (name + '_plotted', 'try', '^guidance=[0-9]', 5, 450 if name == 'as' else 200, 'course_look'),
+                (name + '_wait', 'wait', 30),
+                (name + '_ap', 'op', 'input_local', 'action', 0xb3, 0),                 # Shift+A
+                (name + '_on', 'try', 'autopilot=true', 5, 240, 'course_look'),
+                (name + '_hold', 'wait', ApTargets.HOLD),
+                (name + '_ap2', 'op', 'input_local', 'action', 0xb3, 0),                # Shift+A again
+                (name + '_off', 'try', 'autopilot=false', 5, 150, 'course_look'),
+                (name + '_unplot', 'op', 'guidance_end'),
+                (name + '_rest', 'wait', 60),
+            ]
+        return steps
+
+    @staticmethod
+    def watch(a):
+        return [('ship_look', k) for k in PLAYERS]
+
+    @staticmethod
+    def plan(a):
+        out = []
+        for k in PLAYERS:
+            p = [(t, 'asteroid_find', 1, 30000) for t in ApTargets.FIND]
+            if k in ApTargets.LEGS:
+                p.append((ApTargets.START[k], 'chain', ApTargets.LIMIT, ApTargets.chain(k, a)))
+            out.append(sorted(p, key=lambda e: e[0]))
+        return out
+
+    @staticmethod
+    def report(check, clients, a):
+        wanted = set(getattr(a, 'legs', 'st,sh,gt,hw,ms,op,tz,as').split(','))
+        for k in PLAYERS:
+            if k not in ApTargets.LEGS:
+                continue
+            c = clients[k]
+            others = [j for j in PLAYERS if j != k]
+            for leg in ApTargets.LEGS[k]:
+                if leg == 'warp' or leg[0] not in wanted:
+                    continue
+                name, kind = leg[0], leg[1]
+                plotted = last_answer(c, name + '_plotted', 'guidance=')
+                target = re.sub(r' autopilot=\S+', '', plotted['text'])[:90] if plotted and plotted['text'] != 'gave_up' else None
+                if not target or target.startswith('guidance=none'):
+                    check('plotted', False, 'player %d %s (%s): no course (%s; %s)' % (k, name, kind, shown(c, name + '_plot', 80), shown(c, name + '_plotted', 80)))
+                    continue
+                on = held(c, name + '_on', 'autopilot=true')
+                check('started', bool(on), 'player %d %s (%s, %s): Shift+A %s' % (
+                    k, name, kind, target, 'started its autopilot at tick %d' % on['tick'] if on else 'started nothing (%s)' % shown(c, name + '_on', 80)))
+                if not on:
+                    continue
+                # the other clients see it in the slot column (the receipt: the same on every client)
+                for j in others:
+                    rows = ApXTalk.slots(clients[j])
+                    seen = any(on['tick'] - 30 <= t <= on['tick'] + ApTargets.HOLD + 60 and len(r) >= k and r[k - 1][1] == '1' for t, r in rows)
+                    check('seen', seen, 'player %d %s: its autopilot on in client %d\'s slot column' % (k, name, j))
+
+    @staticmethod
+    def refusals(path):
+        """[(tick, what, why, detail)] of the AutopilotStart (and every other) refusals of a log (UI_REPLAY_REFUSED_NATIVE)."""
+        out = []
+        for line in rig.read_lines(Path(path)):
+            if 'UI_REPLAY_REFUSED_NATIVE ' not in line:
+                continue
+            body = line.split('UI_REPLAY_REFUSED_NATIVE ', 1)[1].split(' ', 1)
+            for item in (body[1] if len(body) > 1 else '').split(','):
+                f = item.strip().split(':', 3)
+                if len(f) >= 3 and f[0].isdigit():
+                    out.append((int(f[0]), f[1], f[2], f[3] if len(f) > 3 else ''))
+        return out
+
+    @staticmethod
+    def placed(lines):
+        """[(tick, (x, y, z))] of each AutopilotStart target sent as its sector and place (the status rows' last_ap, each
+        once; legs are further apart than the status rows)."""
+        out, seen = [], set()
+        for line in lines:
+            m = re.search(r' last_ap=(\d+):\S*/at=(-?[\d.]+)/(-?[\d.]+)/(-?[\d.]+)', line) if 'UI_REPLAY_STATUS ' in line else None
+            if m and m.group(1) not in seen:
+                seen.add(m.group(1))
+                out.append((int(m.group(1)), tuple(float(v) for v in m.groups()[1:])))
+        return out
+
+    @staticmethod
+    def plotted_before(lines, tick):
+        """(leg, (x, y, z)) of the last guidance_pos place this client plotted before `tick` (its chain row), or None."""
+        best = None
+        for line in lines:
+            m = re.search(r'UI_REPLAY_SCRIPT tick=(\d+) .*step=(\w+)_plot n=\d+ at=\d+ ok=true via=\w+ sector=\d+ at=(-?\d+)/(-?\d+)/(-?\d+)', line)
+            if m and int(m.group(1)) <= tick:
+                best = (m.group(2), tuple(float(v) for v in m.groups()[2:]))
+        return best
+
+    @staticmethod
+    def logs_report(check, logs, a):
+        for k, path in zip(PLAYERS, logs):
+            rows = ApTargets.refusals(path)
+            ap = [r for r in rows if r[1] == 'AutopilotStart']
+            for r in ap[:12]:
+                check.note('refused', 'client %d tick %d: AutopilotStart %s %s' % (k, r[0], r[2], r[3]))
+            # a target X4 accepts must not be refused as unmapped (a rotated target with an offset stays refused, loud)
+            check('unmapped', not [r for r in ap if r[2] == 'unmapped' and r[3] != 'null'], 'client %d: %d AutopilotStart refusal(s), %d unmapped' % (
+                k, len(ap), len([r for r in ap if r[2] == 'unmapped'])))
+            lines = rig.read_lines(Path(path))
+            # each target sent as its sector and place: the place the player plotted (guidance_pos's answer before it, in
+            # the sector's frame), not elsewhere (17:37 run: X4's GetObjectPositionInSector answered 0 for a zone, the
+            # course went 96 km off)
+            for tick, place in ApTargets.placed(lines):
+                plot = ApTargets.plotted_before(lines, tick)
+                if plot is None:
+                    check.note('place', 'client %d tick %d: sent its place %s (no plotted place before it)' % (k, tick, '/'.join('%.0f' % v for v in place)))
+                    continue
+                off = sum((a_ - b_) ** 2 for a_, b_ in zip(place, plot[1])) ** 0.5
+                check('place', off < 100, 'client %d tick %d: %s sent as its sector and place %s, plotted %s (%.0f m apart)' % (
+                    k, tick, plot[0], '/'.join('%.0f' % v for v in place), '/'.join('%.0f' % v for v in plot[1]), off))
+            status = [x for x in lines if 'UI_REPLAY_STATUS ' in x and ' ap_place=' in x]
+            if status:
+                m = re.search(r' ap_place=(\S+) last_ap=(\S+)', status[-1])
+                check.note('placed', 'client %d: ap_place (placed/rotated/unnamed) %s, last %s' % (k, m.group(1), m.group(2)) if m else status[-1][-200:])
+            else:
+                check.note('placed', 'client %d: no ap_place= in its status rows (a gate without the fix)' % k)
+            found = [x for x in rig.read_lines(Path(path)) if 'UI_REPLAY_NEAR_ASTEROID ' in x]
+            if found:
+                check.note('asteroid', 'client %d: %s' % (k, found[-1].split('UI_REPLAY_NEAR_ASTEROID ', 1)[1][:200]))
+
+
 # ---- one player's autopilot, travel and scans beside the other's -------------------------------------------------
 class ApXTalk:
-    """The 0.25.1 two-PC game of 3 Dec: "if player 1 engages autopilot it breaks it for player 2", "travel mode keeps
-    canceling", "the orange UI effect doesn't appear for player 2 when they engage travel mode", "player 2's travel vector
-    is warping player 1's", "long range scan sound from player 1 is transmitted to player 2". In each half one player (the
+    """The 0.25.1 two-PC game of 3 Dec: player 1's autopilot broke player 2's, travel mode kept
+    cancelling, player 2 got no orange screen tint in travel mode, player 2's travel vector
+    warped player 1's, and player 1's long-range scan sound reached player 2. In each half one player (the
     holder) flies its plotted course on its autopilot the whole time (it starts when the actor's half begins: the actor
     makes the holder's target), while the other (the actor) engages its own
     autopilot and stops it, starts its autopilot on a ship that then leaves the world (X4's "Target is invalid.
@@ -5008,6 +6085,11 @@ class ApXTalk:
     HOLD = {'A': 3600, 'B': 3900, 'C': 4000, 'D': 4100}
     APART = 300                # ticks the actor waits after the holder's travel drive started, before its own fight
     HALVES = (('A', 1, 2), ('B', 2, 1), ('C', 1, 2), ('D', 2, 1))     # (half, actor, holder)
+    # --clients 3 (the 0.25.2 three-player game of 3 Dec: player 3's autopilot "Autopilot Activated" bar came and went with
+    # player 2's): player 3 acts in A and C, player 2 in B and D, the other two fly their courses meanwhile (player 1 in
+    # every half). Far apart in C (player 3 in the Asteroid Belt, players 1 and 2 in Argon Prime) and in D (player 2 in
+    # cluster_31, player 3 where C left it, player 1 in Argon Prime): three clusters.
+    HALVES3 = (('A', 3, (1, 2)), ('B', 2, (1, 3)), ('C', 3, (1, 2)), ('D', 2, (1, 3)))
     # Every autopilot flies to a fixture ship with no pilot (it stays put) straight ahead: no course to a place (GetZoneAt
     # made temporary zones, and the runtime IDs parted in the second live run, tick 9375, with the courses to places of
     # this test). The holder's is far, so its travel drive runs through the actor's combat and autopilot changes; it lies
@@ -5033,6 +6115,19 @@ class ApXTalk:
     def options(s):
         s.add_argument('--metres', type=int, default=20000, help="how far ahead of the actor's ship its target that leaves appears")
         s.add_argument('--halves', default='ABCD', help="which halves run, in order (A, B: side by side; C, D: other clusters)")
+        s.add_argument('--clients', type=int, choices=(2, 3), default=2, help='players (clients) of the run: 3 adds a third '
+                                                                              '(players 3 and 2 act, the other two hold)')
+
+    @staticmethod
+    def halves(a):
+        """[(half, actor, (holder, ...))] of this run, in order."""
+        table = ApXTalk.HALVES3 if len(PLAYERS) == 3 else tuple((h, x, (y,)) for h, x, y in ApXTalk.HALVES)
+        return [x for x in table if x[0] in getattr(a, 'halves', 'ABCD')]
+
+    @staticmethod
+    def length(a):
+        """The run's minutes: --minutes, else the scenario's (three players: two more, player 1 holds in every half)."""
+        return getattr(a, 'minutes', None) or ApXTalk.minutes + (2 if len(PLAYERS) == 3 else 0)
 
     @staticmethod
     def target(p, k, name, metres):
@@ -5067,22 +6162,25 @@ class ApXTalk:
         ]
 
     @staticmethod
-    def actor(k, half, a):
+    def actor(k, half, a, holders=None):
         p, name = half + '_', ApXTalk.NAME % (half, k)
+        holders = holders or (3 - k,)
         warp = [
             # far apart: this player's ship is put in another cluster first (the hostile fixture's WARP, no ships)
             (p + 'warp', 'op', 'hostile', k, '', 'xenon', 'ship_xen_s_fighter_02_a_macro', 3000, 0, 0, ApXTalk.WARPS[half], 50),
             (p + 'warp_wait', 'wait', 150),
         ] if half in ApXTalk.WARPS else []
-        holder = 3 - k
-        travel = '^slots=1/[^/]*/1/' if holder == 1 else '^slots=[^,]*,1/[^/]*/1/'   # Lua pattern: the holder's travel and autopilot
+        def travel(holder):    # Lua pattern: the holder's travel and autopilot (slot column: slot 1's first, comma between)
+            return '^slots=' + '[^,]*,' * (holder - 1) + '1/[^/]*/1/'
+        def step(name, holder):
+            return p + name + ('' if len(holders) == 1 else str(holder))
         return warp + [
             # the holder's target, far to the right of the holder's ship (FLOOR 0: none): its course starts now
-            (p + 'hold_fixture', 'op', 'friendly', holder, ApXTalk.HOLDER_NAME % (half, holder), 'terran', ApXTalk.MACRO,
-             0, 0, 1, 100, 1, 0, ApXTalk.HOLDER_METRES),
-            (p + 'wait', 'wait', 150),
-            # the holder's travel drive runs (its autopilot under way; the receipts' slot column, the same on both clients)
-            (p + 'holder_travel', 'try', travel, 5, 1800, 'slot_look'),
+            (step('hold_fixture', holder), 'op', 'friendly', holder, ApXTalk.HOLDER_NAME % (half, holder), 'terran', ApXTalk.MACRO,
+             0, 0, 1, 100, 1, 0, ApXTalk.HOLDER_METRES) for holder in holders] + [
+            (p + 'wait', 'wait', 150)] + [
+            # the holder's travel drive runs (its autopilot under way; the receipts' slot column, the same on every client)
+            (step('holder_travel', holder), 'try', travel(holder), 5, 1800, 'slot_look') for holder in holders] + [
             # the holder some km off before the fight starts (its travel drive up to speed)
             (p + 'apart_wait', 'wait', ApXTalk.APART),
             (p + 'where', 'op', 'place'),
@@ -5131,22 +6229,25 @@ class ApXTalk:
 
     @staticmethod
     def chain(k, a):
-        # client 1: actor, holder, actor, holder; client 2: holder, actor, holder, actor (ApXTalk.HALVES)
+        # client 1: actor, holder, actor, holder; client 2: holder, actor, holder, actor (ApXTalk.HALVES); three clients:
+        # ApXTalk.HALVES3
         steps = []
-        for half, actor, holder in ApXTalk.HALVES:
-            if half in getattr(a, 'halves', 'ABCD'):
-                steps += ApXTalk.actor(k, half, a) if k == actor else ApXTalk.holder(k, half)
+        for half, actor, holders in ApXTalk.halves(a):
+            if k == actor:
+                steps += ApXTalk.actor(k, half, a, holders)
+            elif k in holders:
+                steps += ApXTalk.holder(k, half)
         return steps
 
     @staticmethod
     def watch(a):
-        return [('ship_look', 1), ('ship_look', 2)]
+        return [('ship_look', k) for k in PLAYERS]
 
     @staticmethod
     def plan(a):
-        last = int(ApXTalk.minutes * 60 * 30) - 160
+        last = int(ApXTalk.length(a) * 60 * 30) - 160
         look = [(100, 'every', ApXTalk.EVERY, last, [('mode_look',)])]   # each client's own reading (not compared)
-        return [look + [(60, 'chain', ApXTalk.LIMIT, ApXTalk.chain(k, a))] for k in PLAYERS]
+        return [look + [(60, 'chain', max(ApXTalk.LIMIT, last), ApXTalk.chain(k, a))] for k in PLAYERS]
 
     @staticmethod
     def slots(c):
@@ -5220,9 +6321,10 @@ class ApXTalk:
         def number(text, key):
             value = rig.field(text, key) or ''
             return int(value) if value.isdigit() else 0
-        rows = ApXTalk.slots(clients[1]) or ApXTalk.slots(clients[2])
-        check.note('slots', '%d changes of the slot column (%s)' % (len(rows), 'client 1' if ApXTalk.slots(clients[1]) else 'client 2'))
-        for half, actor, holder in [x for x in ApXTalk.HALVES if x[0] in getattr(a, 'halves', 'ABCD')]:
+        source = next((k for k in PLAYERS if ApXTalk.slots(clients[k])), 1)
+        rows = ApXTalk.slots(clients[source])
+        check.note('slots', '%d changes of the slot column (client %d)' % (len(rows), source))
+        for half, actor, holder, first in [(x[0], x[1], y, y == x[2][0]) for x in ApXTalk.halves(a) for y in x[2]]:
             c, h = clients[actor], clients[holder]
             p = half + '_'
             for step, want, did in ((p + 'ap_on', 'autopilot=true ', 'its autopilot on by its key'),
@@ -5230,8 +6332,9 @@ class ApXTalk:
                                     (p + 'travel_on', 'activity=travel ', 'its travel drive on'),
                                     (p + 'lrs_on', 'activity=scan_longrange ', 'its long-range scan mode on')):
                 row = held(c, step, want)
-                check('actor', bool(row), 'half %s, player %d: %s' % (half, actor, '%s at tick %d' % (did, row['tick']) if row else
-                      'not done: %s (read: %s)' % (did, shown(c, step, 150))))
+                if first:
+                    check('actor', bool(row), 'half %s, player %d: %s' % (half, actor, '%s at tick %d' % (did, row['tick']) if row else
+                          'not done: %s (read: %s)' % (did, shown(c, step, 150))))
             if half in ApXTalk.WARPS:   # far apart: the two players' sectors differ
                 there, here = shown(c, p + 'where', 200), shown(h, half + '_h_where', 200)
                 apart = rig.field(there, 'sector') not in (None, rig.field(here, 'sector'))
@@ -5297,12 +6400,13 @@ class ApXTalk:
                     recent = [x for x in own if x[1] and t - 45 <= x[0] < t and (rig.field(x[2], 'activity') in ApXTalk.MODES) != mode]
                     if tinted and not mode and not recent:
                         wrong.append((t, r))
-                if half == 'A':   # once per run
+                if half == 'A' and first:   # once per run
                     check('tint_other', not wrong, "client %d's cockpit: %s" % (k, 'tinted only while its own player had a mode on' if not wrong else
                           'tinted with no own mode at tick %d (%s)' % (wrong[0][0], wrong[0][1][:150])))
             tint = held(c, p + 'travel_tint', r'tint=1 rgb=0\.70\d/0\.3[78]\d/0\.0')
-            check('tint_own', bool(tint), "half %s: player %d's travel drive: %s" % (half, actor, 'its own cockpit orange at tick %d' % tint['tick'] if tint else
-                  'not tinted orange (%s)' % shown(c, p + 'travel_tint', 200)))
+            if first:
+                check('tint_own', bool(tint), "half %s: player %d's travel drive: %s" % (half, actor, 'its own cockpit orange at tick %d' % tint['tick'] if tint else
+                      'not tinted orange (%s)' % shown(c, p + 'travel_tint', 200)))
             other = [r for t, ok, r in looks if ok and held(c, p + 'travel_on', 'activity=travel ') and
                      held(c, p + 'travel_on', 'activity=travel ')['tick'] + 30 <= t <= (last_answer(c, p + 'travel_key2') or {'tick': 0})['tick']]
             check.note('tint', "half %s: client %d during player %d's travel: %s" % (half, holder, actor, ', '.join(sorted(set(
@@ -5353,6 +6457,15 @@ class ApXTalk:
         # in the touching player's own scope now (lockstep_pilot_slots.h pslot_vf22)
         if clients[1].get('contact'):
             check.note('contact', "contacts of player 2's ship answered in its own scope: %d (X4's call as it was: %d)" % clients[1]['contact'])
+        # the autopilot's bar ("Autopilot Activated"): each client shows and hides its own player's only; the other player's
+        # starts and stops are left out on its screen (game 8cbc0e33a79f2857: every start showed it on every screen)
+        for k in PLAYERS:
+            bar = clients[k].get('bar')
+            if not bar:    # a gate before the bar's status
+                check.note('bar', "client %d's autopilot bar: no status row" % k)
+                continue
+            check('bar', bar[0] == 1 and bar[3] > 0, "client %d's autopilot bar: %s" % (k, (
+                "installed, shown %d, hidden %d, the other player's left out %d" % bar[1:]) if bar[0] == 1 else 'not installed'))
         stops = sorted({r for r in clients[1].get('act', ()) if r.count(':') >= 4 and r.split(':')[1] == 's' and r.split(':')[2] == '21'},
                        key=lambda r: int(r.split(':')[0]))
         if stops:      # X4's travel stops outside the replay on client 1, its callers (image RVAs): a diagnostic gate's act= rows
@@ -5521,9 +6634,931 @@ class Highway:
                       'in the highway)' % (k, jump.group(1)))
 
 
+def stall_check(check, logs, run_dir, after=60):
+    """No stall over a second after the start: the relay's STALL rows (a client a second or more behind the others at a
+    tick, native_gate_relay.py) and DROP rows past tick `after`, and each client's SAMPLE_SPIKE rows (a simulation step
+    of native_gate_sample_spike_ms or more, lockstep_sample_profile.h: every client slow at once, which the relay does
+    not see)."""
+    relay = rig.read_lines(Path(run_dir) / 'relay.log') if run_dir else []
+    stalls = [x.strip() for x in relay if re.search(r'NATIVE_GATE (STALL|DROP) slot=\d+ tick=(\d+) ', x) and
+              int(re.search(r' tick=(\d+) ', x).group(1)) > after]
+    spikes = []
+    for k, path in zip(PLAYERS, logs):
+        for line in rig.read_lines(Path(path)):
+            m = re.search(r'SAMPLE_SPIKE tick=(\d+) dur_us=(\d+)', line)
+            if m and int(m.group(1)) > after and int(m.group(2)) >= 1000000:
+                spikes.append('client %d tick %s %.1f s' % (k, m.group(1), int(m.group(2)) / 1e6))
+    armed = any('SAMPLE_SPIKE_ARMED' in line for path in logs[:1] for line in rig.read_lines(Path(path)))
+    check('no_stall', not stalls and not spikes, 'no client a second behind the others%s after tick %d%s' % (
+        ' and no step of a second or more' if armed else '', after, '' if run_dir else ' (no run folder: the relay not read)')
+          if not stalls and not spikes else '%d relay rows, %d steps of 1 s or more; first: %s' % (
+              len(stalls), len(spikes), (stalls + spikes)[0][:160]))
+
+
+class HighwayLaps:
+    """Players 2 and 3 ride the highways of one chain of sectors round and round in opposite directions, player 1 far
+    away (the live 0.25.2 game of 3 Dec, 8cbc0e33a79f2857: players 2 and 3 rode the chain Argon Prime .. True Sight that
+    way, and after 16 rides between them each stopped at its next highway's start, its ship handed to the highway's
+    scene as traffic: "stuck in a gate", no steering, no stand-up; lockstep_highway_players.h). The chain: Argon Prime,
+    Hatikvah's Choice I, Silent Witness I, Profit Center Alpha, Bright Promise, Trinity Sanctum III, Unholy Retribution,
+    Pious Mists II, Pontifex's Claim, Holy Vision, True Sight, one jump gate between each two and a local highway in
+    every sector. Player 2 flies Argon Prime -> Unholy Retribution and back, player 3 True Sight -> Silent Witness I and
+    back (the stretch between them both ways), player 1 waits in Grand Exchange I. Each leg as a person flies it: X4's
+    course to the far end's gate (Plot course) and the autopilot key; X4's autopilot takes the highways and the gates. At
+    every highway exit the autopilot goes off and the player's own controls are tried: the stop key, the stick (the nose
+    must turn), stand up and sit down again, then the autopilot key again (core op highway_legs, K.highway_legs). Checked:
+    every ride ends in an exit (none stuck), the controls after every exit, the HUD's speed (X4's GetPlayerSpeed, the speed
+    bar's number) a sane number in every ride, the highway players' table never full and never holding more live riders
+    than there are (each exit's gate status and the stop row), the legs done (or ended by the window with every ride so far
+    out and checked), every client's census the same (in sync), and no stall over a second. The rides in all are a note:
+    a run is at most 20 minutes of wall time (the user's rule of 4 Dec, launch included; 3 clients far apart play at about
+    0.57x, so 7 game minutes), a few rides each, fewer than the 17 that filled the old table on 3 Dec (the table's reuse of
+    stale entries when full is the gate unit test's, test_lockstep_highway_players.h, synthetic).
+    Snapshot 005 (the action tests' two-player snapshot); --clients 3 (the default); --laps N per rider."""
+    name = 'highway_laps'
+    minutes = 7
+    sets = ('native_gate_battle_engage=false', 'native_gate_sample_profile=10', 'native_gate_sample_spike_ms=1000')
+    marks = (('p_ride', 'legs', r'^ride n=1 '), ('p_check', 'legs', r'^check n=1 '))
+    # Saved IDs in snapshot 005 (save_009.xml.gz): the chain's jump gates (props_gates_anc_gate_macro) by their galaxy
+    # connections (ClusterGateAAAToBBB), the sector macros their legs end in.
+    # rider -> (its start: a gate, and that gate's sector; the hops out; the hops back). The rider is put 3 km in front of
+    # its start gate in the gate's own frame (START_AT, the side a ship enters it from). 3 km along the zone's -z instead
+    # (4 Dec, hotfix, 3 clients) was behind both start gates (each gate's frame turned half round in its zone): X4's
+    # autopilot flew each ship up to the ring's back and went off 0.4 and 0.9 km behind it, no jump. A hop is the
+    # autopilot to the next sector's gate onward (one jump, then across that sector: its local highway); the last hop out
+    # ends at the far end's gate back, the last hop back at the start gate.
+    ROUTES = {
+        # Argon Prime (cluster_14) -> Hatikvah's Choice I (29) -> Silent Witness I (08) -> Profit Center Alpha (34)
+        # -> Bright Promise (09) -> Trinity Sanctum III (18) -> Unholy Retribution (10), and back
+        2: ('%016x' % 0x733, 'cluster_14_sector001',
+            list(map('%016x'.__mod__, (0x77a, 0xa5, 0x6cc, 0x833, 0x4e, 0x879))),
+            list(map('%016x'.__mod__, (0x50, 0x838, 0x6c5, 0xa9, 0x783, 0x733)))),
+        # True Sight (cluster_12) -> Holy Vision (24) -> Pontifex's Claim (11) -> Pious Mists II (22) -> Unholy
+        # Retribution (10) -> Trinity Sanctum III (18) -> Bright Promise (09) -> Profit Center Alpha (34) -> Silent
+        # Witness I (08), and back: the stretch Unholy Retribution .. Silent Witness I against player 2's direction
+        3: ('%016x' % 0xd6, 'cluster_12_sector001',
+            list(map('%016x'.__mod__, (0x629, 0x756, 0x665, 0x879, 0x50, 0x838, 0x6c5, 0xa5))),
+            list(map('%016x'.__mod__, (0x6cc, 0x833, 0x4e, 0x87f, 0x66d, 0x755, 0x622, 0xd6)))),
+    }
+    AWAY = ('cluster_01_sector001_macro', 12000, 2000, 12000)      # player 1: Grand Exchange I, no gate to the chain
+    AWAY_AT = 60
+    START = 120
+    START_AT = [0, 0, -3000]    # the start: 3 km in front of the start gate, in the gate's own frame (goto_obj's list form)
+    OLD_TABLE = 16          # lockstep_highway_players.h HWP_RECORDS: the rides the old table held before it was full
+
+    @staticmethod
+    def options(s):
+        s.add_argument('--clients', type=int, choices=(2, 3), default=3, help='players (clients): 3, two riders (default); 2, player 2 rides alone')
+        s.add_argument('--laps', type=int, default=1, help='laps per rider (a lap: to the far end and back), as many as the window allows')
+        s.add_argument('--p1-rides', action='store_true', help="X4's own player as the reference: player 1 rides player 2's route "
+                       "and player 2 player 3's (with --clients 2: both ride, nobody away)")
+
+    @staticmethod
+    def route(k, a):
+        """The ROUTES key player k rides, or None (it waits): k itself, or with --p1-rides player 1 player 2's and player 2
+        player 3's (X4's own player and a slot player from the same kind of start, side by side)."""
+        if getattr(a, 'p1_rides', False):
+            return {1: 2, 2: 3}.get(k)
+        return k if k in HighwayLaps.ROUTES else None
+
+    @staticmethod
+    def limit(a):
+        return int((getattr(a, 'minutes', None) or HighwayLaps.minutes) * 1800) - HighwayLaps.START - 900
+
+    @staticmethod
+    def chain(k, a):
+        limit = HighwayLaps.limit(a)
+        route = HighwayLaps.route(k, a)
+        if route is None and k != 1:
+            return [('hold', 'wait', limit - 2400), ('end', 'op', 'place')]
+        if route is None:
+            return [('away', 'poll', '^sector=' + HighwayLaps.AWAY[0][:-len('_macro')], 30, 1800, 'place'),
+                    ('hold', 'wait', limit - 2400), ('end', 'op', 'place')]
+        start, sector, out, back = HighwayLaps.ROUTES[route]
+        return [('to_start', 'op', 'goto_obj', start, list(HighwayLaps.START_AT)),
+                ('moved', 'wait', 60),          # the move lands some ticks later (player 2 starts in that sector already)
+                ('placed', 'poll', '^sector=' + sector, 5, 600, 'place'),
+                ('settle', 'wait', 90),
+                ('legs', 'until', '^legs_end', 'highway_legs', list(out), list(back),
+                 2 * max(1, getattr(a, 'laps', 1) or 1), limit - 900),
+                ('after', 'op', 'place')]
+
+    @staticmethod
+    def watch(a):
+        return []
+
+    @staticmethod
+    def plan(a):
+        away = [(HighwayLaps.AWAY_AT, 'sector_warp', 1) + HighwayLaps.AWAY] if 1 in PLAYERS and HighwayLaps.route(1, a) is None else []   # every plan
+        return [away + [(HighwayLaps.START + 30 * (k - 1), 'chain', HighwayLaps.limit(a), HighwayLaps.chain(k, a))] for k in PLAYERS]
+
+    @staticmethod
+    def rows(client):
+        """The legs step's rows by kind: {'ride': [...], 'exit': [...], 'check': [...], 'arrived': [...], 'end': row}; a row
+        is (tick, {field: value}, text)."""
+        out = {'ride': [], 'exit': [], 'check': [], 'arrived': [], 'ap_again': [], 'leg': [], 'hop': [], 'end': None}
+        for r in answers(client, 'legs'):
+            for part in r['text'].split('; '):
+                kind = part.split(' ', 1)[0]
+                fields = dict(re.findall(r'(\w+)=(\S+)', part))
+                if kind == 'legs_end':
+                    out['end'] = (r['tick'], fields, part)
+                elif kind in out:
+                    out[kind].append((r['tick'], fields, part))
+        return out
+
+    @staticmethod
+    def report(check, clients, a):
+        riders = [k for k in PLAYERS if HighwayLaps.route(k, a)]
+        if 1 in PLAYERS and HighwayLaps.route(1, a) is None:
+            away = held(clients[1], 'away', '^sector=' + HighwayLaps.AWAY[0][:-len('_macro')])
+            check('apart', bool(away), 'player 1 away from the chain: %s' % (away['text'][:110] if away else shown(clients[1], 'away')))
+        total = 0
+        for k in riders:
+            c = clients[k]
+            r = HighwayLaps.rows(c)
+            placed = last_answer(c, 'placed')
+            check('placed', bool(placed), 'player %d: at its start gate: %s' % (k, placed['text'][:100] if placed else shown(c, 'placed')))
+            end = r['end']
+            rides, exits = len(r['ride']), len(r['exit'])
+            total += rides
+            why = end[2].split(' why=', 1)[1].split(' hwp=')[0] if end and ' why=' in end[2] else ''
+            stuck = why.startswith('stuck')
+            check('exits', rides > 0 and exits == rides and not stuck, 'player %d: %d rides, %d exits%s' % (
+                k, rides, exits, ': ' + why if stuck else '' if rides else ' (no ride: X4\'s autopilot took no highway)'))
+            bad = [x for x in r['check'] if x[1].get('ok') != 'true']
+            check('controls', bool(r['check']) and not bad and why != 'sit_down', 'player %d: after %d of %d exits the stick turned the ship, '
+                  'the player stood up and sat down again and the autopilot came back%s' % (
+                      k, len(r['check']) - len(bad), exits, '' if not bad else '; first not: ' + bad[0][2][:150]) +
+                  (' (the sit-down failed: %s)' % end[2][:120] if why == 'sit_down' else ''))
+            stand = [x for x in r['check'] if x[1].get('can_stand') != '1']
+            if stand:
+                check.note('can_stand', "player %d: X4's CanPlayerStandUp answered false after %d exits (first: %s)" % (k, len(stand), stand[0][2][:120]))
+            def hud_sane(x):
+                lo, _, hi = x[1].get('hud', '-1/-1').partition('/')
+                return x[1].get('bad') == '0' and 100 <= float(hi) <= K_HUD_MAX
+            odd = [x for x in r['exit'] if not hud_sane(x)]
+            check('hud', bool(r['exit']) and not odd, "player %d: the HUD's speed in every ride a number between 100 m/s and %d km/s (%s)" % (
+                k, K_HUD_MAX // 1000, 'highest %s' % max((x[1].get('hud', '-/-').split('/')[1] for x in r['exit']), key=float) if r['exit'] and not odd else
+                'first not: ' + odd[0][2][:140] if odd else 'no ride'))
+            table = [x for x in r['exit'] + ([end] if end else []) if x[1].get('hwp', '-') != '-']
+            def full(x):
+                part = x[1]['hwp'].split('/')
+                return (part[2] not in ('-', '0')) or (part[0] not in ('-',) and int(part[0]) > len(riders))
+            over = [x for x in table if full(x)]
+            check('table', bool(table) and not over, "player %d: the highway players' table at every exit (live/entries/full/stale/recorded): "
+                  'never full, never more live riders than %d%s' % (k, len(riders), '; last %s' % table[-1][1]['hwp'] if table and not over else
+                                                                   '; first not: ' + over[0][2][:140] if over else ' (no reading)'))
+            legs = int(end[1].get('legs', '0/0').split('/')[0]) if end else 0
+            laps = legs // 2
+            check('laps', bool(end) and end[1].get('ok') == 'true', 'player %d: %d laps (%d legs), %s' % (
+                k, laps, legs, end[2][:160] if end else 'no end of the legs (%s)' % shown(c, 'legs')))
+            if r['ap_again']:
+                check.note('ap_again', "player %d: X4's autopilot was off on the way %d times; its key again" % (k, len(r['ap_again'])))
+        if riders:
+            check.note('rides', 'rides of all players: %d (%s the %d records of the old table: the 3 Dec failure came at the 17th ride)' % (
+                total, 'more than' if total > HighwayLaps.OLD_TABLE else 'not past', HighwayLaps.OLD_TABLE))
+
+    @staticmethod
+    def logs_report(check, logs, a):
+        for k, path in zip(PLAYERS, logs):
+            stop = [x for x in rig.read_lines(Path(path)) if 'HIGHWAY_PLAYERS_STOP' in x]
+            last = stop[-1] if stop else ''
+            m = re.search(r' (?:table_)?full=(\d+)', last)
+            check('table_end', bool(m) and m.group(1) == '0', "client %d: the highway players' stop row: %s" % (
+                k, re.sub(r'^.*HIGHWAY_PLAYERS_STOP ', '', last)[:220] if last else 'none'))
+
+
+K_HUD_MAX = 100000          # native_gate_ui_replay_core.lua K.HWL_HUD_MAX (m/s)
+
+
+class PerfHighway(HighwayLaps):
+    """The highway benchmark (the user, 4 Dec: players riding highways through sectors with many objects are the
+    worst case): highway_laps' rides with the measurement armed. Player 2 rides Argon Prime ->
+    Hatikvah's Choice I -> Silent Witness I -> Profit Center Alpha -> ... on X4's autopilot (the sectors' local highways and
+    the gates between them), with --clients 3 player 3 rides True Sight -> Holy Vision -> Pontifex's Claim -> ... against
+    it, player 1 waits in Grand Exchange I: every player in another sector, two of them crossing a new zone every few
+    seconds. --p1-rides: X4's own player rides too (the reference: what X4 does for its player on the same route).
+    Armed: the frame timing of every tick, the sampler's marks, the attention census every 150 ticks (what stands at each
+    attention level per sector while a rider passes), the region pass rows. Read it with
+      python tools/dev/perf_far.py report RUN --save SNAPSHOT --exe X4.exe --census-every 150 --phases ride:300-LAST
+    (steps a second, the step's mean, p99 and max, the steps over 50 and 100 ms with their ticks, the pass waits, the
+    sectors at a player attention at each census). The scenario's own checks are highway_laps' (every ride ends in an
+    exit, the controls after it, the census equal on every client). Snapshot 005; at most 20 minutes of wall time (7 game
+    minutes)."""
+    name = 'perfhw'
+    sets = ('native_gate_battle_engage=false', 'native_gate_sample_spike_ms=1000', 'native_gate_frame_timing=true', 'native_gate_probe_profile=true',
+            'native_gate_sample_profile=2', 'native_gate_sample_profile_rows=300', 'native_gate_attention_census=150')
+
+
+class LocalHighway:
+    """Players ride local highways in different sectors at once (the user's 0.25.2 game, 3 Dec, as player 3: riding the highways
+    stuttered a lot, the highway ships flashed in the map, the speed was wrong). A local highway lies in a sector; the
+    gate's stand-ins gave X4's per-frame update of a player's highway frame (UniverseFrameUpdate's highway parameter) to the
+    sectors' players by turns, so with players in N sectors each highway frame jumped every N ticks and the own-ship
+    prediction reset once per turn (the user's log: 200 jump resets per 600 ticks with three sectors).
+    Phase 1 (the user's game, --clients 3): player 1 stays parked in Mars, players 2 and 3 are put 5 km in front of an entry
+    gate of a local highway in two other clusters (Argon Prime, cluster_13), throttle up and ride (a person's throttle,
+    nothing else). Phase 2 (--reference): player 1, X4's own player, rides player 2's highway: X4's own HUD speed on that
+    highway, against which player 2's is read. With --clients 2 players 1 and 2 ride in phase 1, and no phase 2.
+    One rider's client opens the map in its ride for --map-ticks (--map, default the last player; 0: none) and its window is
+    recorded at up to 60 frames a second (--capture seconds: an mp4 and a per-frame hash list). Read on each client: the own
+    slot's jump resets and still frames (OWN_PREDICT_STATUS), the HUD's speed in each tick of the ride (OWN_THROTTLE rows: X4's
+    answer to GetPlayerSpeed in m/s, simulated/shown, and its range over the tick's calls; none while the map covers the HUD)
+    against the speed flown between the ride's place answers, and the stand-ins' highway settings (REGION_CAMERA
+    highway_others=set/asked). The local highways of Argon space form a ring: a rider goes on from sector to sector."""
+    name = 'localhw'
+    minutes = 6
+    sets = ('native_gate_own_throttle_rows=1',)
+    marks = (('p_in', 'inside', None),)
+    # Saved IDs of local highway entry gates (generic_highwayentrygate_macro) in the cadet sessions' saves (scanned 3 Dec):
+    # Argon Prime (cluster_14_sector001, zone001) and cluster_13_sector001 (zone003). A save's IDs differ: the release
+    # check's 3-player session of 9.00 (cadet-3p-900) has these, its hotfix one (cadet-3p-hotfix) 29b9 and 283d (--entry).
+    ENTRY = {2: {1: '00000000000029c3', 2: '0000000000002847'},     # cadet-2p (e52c1ee2)
+             3: {2: '00000000000029c4', 3: '0000000000002848'}}     # cadet-3p-900
+    SECTOR = {2: {1: 'cluster_14_sector001', 2: 'cluster_13_sector001'}, 3: {2: 'cluster_14_sector001', 3: 'cluster_13_sector001'}}
+    REFERENCE_AFTER = 2700      # ticks player 1 stays parked before its reference ride (phase 1 is over by then)
+    LIMIT = 10000
+    state = {}
+
+    @staticmethod
+    def options(s):
+        s.add_argument('--clients', type=int, choices=(2, 3), default=2, help='3: player 1 parked, players 2 and 3 ride')
+        s.add_argument('--map', type=int, default=-1, help='the rider whose client opens the map in its ride (default: the last '
+                                                           'player; 0: none)')
+        s.add_argument('--capture', type=int, default=20, help='seconds of window recording of that client once its map is open')
+        s.add_argument('--map-ticks', type=int, default=900, help='how long that map stays open (ticks)')
+        s.add_argument('--entry', action='append', default=[], metavar='K:SAVEDID', help="player K's entry gate (its saved ID in the "
+                       'snapshot, @SECTOR when in another sector than the table one) instead of the table one')
+        s.add_argument('--no-reference', action='store_true', help="with --clients 3: no phase 2 (player 1's ride)")
+
+    @staticmethod
+    def riders():
+        return tuple(sorted(LocalHighway.ENTRY[len(PLAYERS)]))
+
+    @staticmethod
+    def map_rider(a):
+        return PLAYERS[-1] if a.map < 0 else a.map
+
+    @staticmethod
+    def ride(k, a, entry, sector, prefix=''):
+        steps = [
+            (prefix + 'to_entry', 'op', 'goto_obj', entry, [0, 0, -5000]),     # 5 km in front of it, looking at it
+            (prefix + 'before', 'poll', '^sector=' + sector, 5, 300, 'place'),
+            (prefix + 'hold', 'wait', 60),
+            (prefix + 'thrust_on', 'op', 'input', 'state', ACCELERATE, 1),     # a person's throttle, nothing else
+            (prefix + 'inside', 'try', 'highway=highway', 5, 1800, 'place'),
+            (prefix + 'thrust_off', 'op', 'input', 'state', ACCELERATE, 0),
+        ]
+        mapped = not prefix and k == LocalHighway.map_rider(a)
+        if mapped:      # the map for --map-ticks, then the HUD again (its speed bar is not drawn under the map)
+            steps += [('map', 'op', 'menu_open', 'MapMenu'), ('map_wait', 'wait', 30), ('map_look', 'op', 'menu_look', 'MapMenu'),
+                      ('map_held', 'wait', a.map_ticks), ('map_close', 'op', 'menu_close', 'MapMenu')]
+        steps += [(prefix + 'ride', 'wait', 120), (prefix + 'riding', 'op', 'place'), (prefix + 'out', 'try', 'highway=nil', 15, 3000, 'place'),
+                  (prefix + 'after', 'op', 'place')]
+        return steps
+
+    @staticmethod
+    def entries(a):
+        n = len(PLAYERS)
+        given = dict(x.split(':', 1) for x in a.entry)      # K:SAVEDID or K:SAVEDID@SECTOR
+        out = {}
+        for k, e in LocalHighway.ENTRY[n].items():
+            entry, _, sector = given.get(str(k), e).partition('@')
+            out[k] = (entry.rjust(16, '0'), sector or LocalHighway.SECTOR[n][k])
+        return out
+
+    @staticmethod
+    def chain(k, a):
+        entries = LocalHighway.entries(a)
+        if k in entries:
+            return LocalHighway.ride(k, a, *entries[k])
+        steps = [('parked', 'op', 'place'), ('idle', 'wait', LocalHighway.REFERENCE_AFTER)]
+        if not a.no_reference:          # X4's own player on player 2's highway
+            steps += LocalHighway.ride(k, a, *entries[2], prefix='ref_')
+        return steps + [('done', 'op', 'place')]
+
+    @staticmethod
+    def watch(a):
+        return [('ship_look', k) for k in PLAYERS]
+
+    @staticmethod
+    def plan(a):
+        return [[(60 + 30 * (k - 1), 'chain', LocalHighway.LIMIT, LocalHighway.chain(k, a))] for k in PLAYERS]
+
+    @staticmethod
+    def during(a, pids, clients, run_dir):
+        """Once the map rider's map is open: its window recorded (ffmpeg gfxcapture, that window only, no cursor)."""
+        k = LocalHighway.map_rider(a)
+        state = LocalHighway.state
+        if not a.capture or k < 1 or state.get('started') or len(pids) < k or not clients[k]['steps'].get('map_look'):
+            return
+        state['started'] = True
+        import ui_window_input as win
+        try:
+            hwnd = win.window_of(pids[k - 1])
+            graph = 'gfxcapture=hwnd=%d:capture_cursor=0:max_framerate=60,hwdownload,format=bgra,split=2[a][b];[b]scale=480:-2[c]' % hwnd
+            out = run_dir / ('capture-map-p%d' % k)
+            subprocess.Popen(['ffmpeg', '-hide_banner', '-loglevel', 'warning', '-y', '-filter_complex', graph, '-t', str(a.capture),
+                              '-map', '[a]', '-c:v', 'libx264', '-preset', 'veryfast', '-crf', '20', '-pix_fmt', 'yuv420p', '-fps_mode', 'vfr',
+                              str(out) + '.mp4', '-map', '[c]', '-f', 'framemd5', str(out) + '.md5'],
+                             stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL, stderr=open(str(out) + '.log', 'w'))
+            print('recording player %d map: %s.mp4 (%d s)' % (k, out, a.capture), flush=True)
+        except Exception as error:          # a recording is extra: never the run's end
+            print('no recording of player %d window: %s' % (k, error))
+
+    @staticmethod
+    def rides(a):
+        """(player, step prefix) of every ride of the plan."""
+        out = [(k, '') for k in LocalHighway.riders()]
+        if len(PLAYERS) == 3 and not a.no_reference:
+            out.append((1, 'ref_'))
+        return out
+
+    @staticmethod
+    def report(check, clients, a):
+        for k, prefix in LocalHighway.rides(a):
+            c, what = clients[k], 'player %d%s' % (k, ' (reference)' if prefix else '')
+            before, inside, out = last_answer(c, prefix + 'before'), last_answer(c, prefix + 'inside', None), last_answer(c, prefix + 'out')
+            check('placed', bool(before), '%s: in front of its entry gate: %s' % (what, before['text'][:120] if before else shown(c, prefix + 'before')))
+            check('inside', bool(inside) and 'highway=highway' in inside['text'], '%s: in the local highway: %s' % (
+                what, 'at tick %d (%s)' % (inside['tick'], inside['text'][:140]) if inside else 'not (%s)' % shown(c, prefix + 'riding')))
+            check('out', bool(out), '%s: out at the far end: %s' % (what, 'at tick %d' % out['tick'] if out else 'not (%s)' % shown(c, prefix + 'after')))
+        k = LocalHighway.map_rider(a)
+        if k in LocalHighway.riders():
+            check('map', bool(last_answer(clients[k], 'map_look')), 'player %d: the map open in the ride: %s' % (k, shown(clients[k], 'map_look')))
+
+    @staticmethod
+    def speeds(lines, first, last):
+        """OWN_THROTTLE rows of ticks first..last: (tick, simulated m/s, shown m/s, the simulated range's width over the tick's calls)."""
+        out = []
+        for x in lines:
+            m = re.search(r'OWN_THROTTLE tick=(\d+) .*? mps=(\S+?)/(\S+) .*? range=(\S+?)\.\.(\S+?)/', x)
+            if m and first <= int(m.group(1)) <= last:
+                out.append((int(m.group(1)), float(m.group(2)), float(m.group(3)), float(m.group(5)) - float(m.group(4))))
+        return out
+
+    @staticmethod
+    def logs_report(check, logs, a):
+        rides = LocalHighway.rides(a)
+        medians = {}
+        for k, path in zip(PLAYERS, logs):
+            lines = rig.read_lines(Path(path))
+            status = [x for x in lines if 'OWN_PREDICT_STATUS' in x]
+            last = status[-1] if status else ''
+            part = re.search(r' s%d: own=1(.*?)(?= s\d+: |$)' % k, last)
+            def own(key):
+                m = re.search(r' %s=(\S+)' % key, part.group(1)) if part else None
+                return m.group(1) if m else None
+            jump = re.search(r'jump:(\d+)', own('resets') or '')
+            steps = own('frame_steps')
+            region = [x for x in lines if 'REGION_CAMERA' in x and 'standins=' in x]
+            others = re.search(r'highway_others=(\S+)', region[-1]) if region else None
+            standins = re.search(r'standins=(\S+)', region[-1]) if region else None
+            check.note('own_view', 'client %d: own slot jump resets %s, stale %s, frame steps n/still/mean/max %s; stand-ins %s, '
+                       'other highways set/asked %s' % (k, jump.group(1) if jump else '-', own('stale') or '-', steps or '-',
+                                                       standins.group(1) if standins else '-', others.group(1) if others else '-'))
+            if any(r == k for r, _ in rides):
+                if steps:
+                    n, still = (int(x) for x in steps.split('/')[:2])
+                    check('smooth', n > 0 and still * 50 <= n, 'client %d: frames whose drawn own ship stood still at speed: %d of %d '
+                          '(at most 2%%)' % (k, still, n))
+                if jump:
+                    check('no_reset', int(jump.group(1)) <= 10, 'client %d: own-ship jump resets %s (the bug: one per turn of '
+                          'the sectors in the highway)' % (k, jump.group(1)))
+            # The HUD's speed in the ride: X4's GetPlayerSpeed for the own ship (simulated/shown m/s) in every tick between
+            # the step that saw the ship in the highway and the one that saw it out.
+            c = parse(path)
+            for r, prefix in rides:
+                if r != k:
+                    continue
+                inside, out = last_answer(c, prefix + 'inside', None), last_answer(c, prefix + 'out')
+                if not inside or not out:
+                    continue
+                rows = LocalHighway.speeds(lines, inside['tick'] + 30, out['tick'] - 30)
+                if not rows:
+                    check.note('hud_speed', 'client %d%s: no OWN_THROTTLE rows in the ride (ticks %d..%d)' % (k, prefix and ' (reference)', inside['tick'], out['tick']))
+                    continue
+                sim = sorted(abs(x[1]) for x in rows)
+                medians[(k, prefix)] = sim[len(sim) // 2]
+                # The speed it really flew: the ship's sector positions of the ride's place answers (the same sector, the
+                # same highway) apart over game time (30 ticks a second), against the HUD's mean in between.
+                places = []
+                for r in answers(c, prefix + 'riding') + answers(c, prefix + 'out'):
+                    m = re.search(r'sector=(\S+) .*?highway=(\S+) pos=([-\d.]+),([-\d.]+),([-\d.]+) ', r['text'])
+                    if m and m.group(2) != 'nil':
+                        places.append((r['tick'], m.group(1), m.group(2), tuple(float(m.group(i)) for i in (3, 4, 5))))
+                places.sort()
+                ratios = []
+                for (t0, s0, h0, p0), (t1, s1, h1, p1) in zip(places, places[1:]):
+                    if s0 != s1 or h0 != h1 or t1 <= t0:
+                        continue
+                    flown = sum((a - b) ** 2 for a, b in zip(p0, p1)) ** 0.5 * 30.0 / (t1 - t0)
+                    hud = [abs(x[1]) for x in rows if t0 < x[0] <= t1]
+                    if flown > 100 and hud:
+                        ratios.append(sum(hud) / len(hud) / flown)
+                if ratios:
+                    ratios.sort()
+                    check.note('hud_true', 'client %d%s: HUD m/s against the speed flown between place answers (%d spans in one '
+                               'highway): ratio min %.3f median %.3f max %.3f' % (k, prefix and ' (reference)', len(ratios), ratios[0],
+                                                                                 ratios[len(ratios) // 2], ratios[-1]))
+                jumps = [abs(rows[i][1] - rows[i - 1][1]) for i in range(1, len(rows))]
+                check.note('hud_speed', 'client %d%s: HUD m/s in the ride (ticks %d..%d, %d rows): min %.0f median %.0f max %.0f; '
+                           'largest change between two ticks %.0f; widest range within one tick %.0f; shown differs from X4 in %d' % (
+                               k, prefix and ' (reference)', rows[0][0], rows[-1][0], len(rows), sim[0], medians[(k, prefix)], sim[-1],
+                               max(jumps or [0]), max(x[3] for x in rows), sum(1 for x in rows if x[1] != x[2])))
+        if (1, 'ref_') in medians and (2, '') in medians:
+            ref, mine = medians[(1, 'ref_')], medians[(2, '')]
+            check('hud_speed', abs(mine - ref) <= 0.02 * max(ref, 1), "player 2's HUD speed on Argon Prime's highway (median %.0f m/s) "
+                  "against X4's own player's on it (%.0f m/s)" % (mine, ref))
+
+
+class GetsuFields:
+    """Asteroids of Getsu Fune for player 2 far from player 1 (3 Dec report; the fields options of
+    lockstep_region_camera.h). Phase 1: player 2 put inside Getsu Fune's region (region_cluster_48_sector_001, a spline
+    tube of 18 km radius: 10 km along it from its first point), looking along the tube, then back to Mars; player 1
+    waits in Mars. Phase 2: player 1 at the same spot and pose. Pictures of both windows at each look step (marks); the
+    asteroids around the spot as the simulation has them (rp_field, every client) in both phases."""
+    name = 'getsu'
+    minutes = 4
+    sets = ("native_gate_region_camera='sim'", "native_gate_field_fill='views'", "native_gate_field_stores=true")
+    marks = ('p2_look', 'p2_look2', 'p1_look', 'p1_look2')
+    GATE = '000000000000063f'            # Getsu Fune's gate in zone001 (the 2-player hotfix cadet session)
+    MARS = '000000000002343a'            # IDJ-703
+    SPOT, LOOK = [14729, 9391, 12111], [23101, 7157, 17102]
+    SWAP = 3300
+
+    @staticmethod
+    def options(s):
+        pass
+
+    @staticmethod
+    def watch(a):
+        return [('ship_look', k) for k in PLAYERS]
+
+    @staticmethod
+    def chain(k):
+        g, m, me = GetsuFields.GATE, GetsuFields.MARS, 'p%d' % k
+        steps = [('to_spot', 'op', 'rp_goto', g, GetsuFields.SPOT, GetsuFields.LOOK), ('stop', 'op', 'input', 'action', 0x7b, 0),
+                 ('settle', 'wait', 450), (me + '_look', 'op', 'place'), ('settle2', 'wait', 600), (me + '_look2', 'op', 'place')]
+        if k == 2:
+            steps += [('to_mars', 'op', 'goto_obj', m, 2500), ('mars', 'poll', '^sector=cluster_101_sector001', 5, 300, 'place')]
+        return steps + [('stay', 'wait', 600), ('after', 'op', 'place')]
+
+    @staticmethod
+    def plan(a):
+        swap, out = GetsuFields.SWAP, []
+        for k in PLAYERS:
+            p = [(t, 'rp_field', 2 if t < swap else 1, 9000, 'p2' if t < swap else 'p1') for t in (1500, 2400, 3000, 4800, 5700, 6300)]
+            p.append((600 if k == 2 else swap, 'chain', 6500, GetsuFields.chain(k)))
+            out.append(sorted(p, key=lambda e: e[0]))
+        return out
+
+    @staticmethod
+    def report(check, clients, a):
+        for k in PLAYERS:
+            look = last_answer(clients[k], 'p%d_look' % k)
+            check('at_spot', bool(look) and 'cluster_48_sector001' in look['text'], 'player %d at the spot in Getsu Fune: %s' % (
+                k, look['text'][:150] if look else shown(clients[k], 'p%d_look' % k)))
+
+
+class EffectViews:
+    """The Boron lightning regions for the nearest player, not only player 1 (docs/P1_ONLY_CONTENT.md F2; effect_views of
+    lockstep_region_camera.h). Cluster 605's ten <effect> regions (region_lightning_effect, maxdistance 1,500 km: any
+    player in the cluster is near) flash only near view point 1 in X4; with effect_views the distance call answers for the
+    nearest latched view point in the region's cluster and the flash is made in that player's sector. Phase 1 (different
+    clusters): player 2 2.5 km off cluster_605_sector001's gate FRR-952 (zone004) while player 1 waits in Mars. Phase 2
+    (same cluster): player 1 2.5 km off the same sector's gate RXH-194 (zone002). The census of the run is the proof that
+    the answer is every client's; the REGION_CAMERA rows show the calls and how many went to a view point other than 1."""
+    name = 'lightning'
+    minutes = 4
+    sets = ("native_gate_effect_views=true",)
+    marks = ('p2_look', 'p2_look2', 'p1_look', 'p1_look2')
+    # Saved IDs in the 2-player hotfix cadet session (scanned 4 Dec): cluster_605_sector001's gates.
+    GATE = {2: '00000000000005ef', 1: '00000000000005f1'}
+    SECTOR = 'cluster_605_sector001'
+    SWAP = 3000
+    LIMIT = 6500
+
+    @staticmethod
+    def options(s):
+        pass
+
+    @staticmethod
+    def watch(a):
+        return [('ship_look', k) for k in PLAYERS]
+
+    @staticmethod
+    def chain(k):
+        me = 'p%d' % k
+        return [('to_cluster', 'op', 'goto_obj', EffectViews.GATE[k], 2500),
+                ('there', 'poll', '^sector=' + EffectViews.SECTOR, 5, 600, 'place'),
+                ('settle', 'wait', 450), (me + '_look', 'op', 'place'), ('stay', 'wait', 900), (me + '_look2', 'op', 'place')]
+
+    @staticmethod
+    def plan(a):
+        return [[(600 if k == 2 else EffectViews.SWAP, 'chain', EffectViews.LIMIT, EffectViews.chain(k))] for k in PLAYERS]
+
+    @staticmethod
+    def report(check, clients, a):
+        for k in PLAYERS:
+            look = last_answer(clients[k], 'p%d_look' % k)
+            check('in_cluster', bool(look) and EffectViews.SECTOR in look['text'], 'player %d in cluster 605: %s' % (
+                k, look['text'][:150] if look else shown(clients[k], 'p%d_look' % k)))
+
+    @staticmethod
+    def rows(path):
+        """{tick: (on, calls, moved)} of a client's REGION_CAMERA rows (region_sim=...,effect_views:on/calls/moved)."""
+        out = {}
+        for line in rig.read_lines(Path(path)):
+            m = re.search(r'NATIVE_GATE REGION_CAMERA tick=(\d+) .*?,effect_views:(\d+)/(\d+)/(\d+)', line)
+            if m:
+                out[int(m.group(1))] = tuple(int(x) for x in m.group(2, 3, 4))
+        return out
+
+    @staticmethod
+    def logs_report(check, logs, a):
+        rows = [EffectViews.rows(path) for path in logs]
+        for n, r in enumerate(rows, 1):
+            last = r[max(r)] if r else None
+            check('effect_views', bool(last) and last[0] == 1 and last[1] > 0 and last[2] > 0,
+                  'client %d: on/calls/moved %s (moved: calls answered for a view point other than 1)' % (
+                      n, '/'.join(map(str, last)) if last else 'no REGION_CAMERA effect_views row'))
+        common = sorted(set.intersection(*(set(r) for r in rows))) if rows and all(rows) else []
+        differ = [t for t in common if len({r[t] for r in rows}) > 1]
+        check.note('effect_rows', '%d ticks with a row on every client, %d of them with different counts%s' % (
+            len(common), len(differ), ' (first at tick %d: %s)' % (differ[0], ' vs '.join('/'.join(map(str, r[differ[0]])) for r in rows)) if differ else ''))
+
+
+class PerfFar:
+    """What the players' surroundings cost (4 Dec, tools/dev/perf_far.py): the players start together, go apart step by
+    step (a trade station of a busy sector, a third sector, a quiet sector, so that nobody is left at the start), a battle
+    of 31 ships starts around the last one, and at the end everybody is put into the battle. Every phase is measured:
+    ticks per second, the step's parts (the sampler), the universe by attention level (the census, the same on every
+    client), and a picture of every window. --clients 3: battle, trade and quiet in three sectors; 2: battle and trade.
+    The places come from the session's save (perf_far.py ids) unless named.
+    The rows every client must run (the moves by 'hostile', the battle, the gathering) are in player 1's plan only: a row
+    is relayed, so one in every client's plan runs once per client (4 Dec: 93 ships with three clients). Every player's
+    hull has a floor (nobody dies in the battle and comes back at the start).
+    --open K (with --clients 3; play it with x4ls play --open K): slot K is an open slot nobody joins. Its ship is moved
+    with the others (the third sector, then the battle around it) and stays there when the players gather around player
+    1 in phase F: what the surroundings of a slot without a player cost."""
+    name = 'perffar'
+    minutes = 6
+    sets = ('native_gate_frame_timing=true', 'native_gate_probe_profile=true', 'native_gate_sample_profile=2',
+            'native_gate_sample_profile_rows=300', 'native_gate_attention_census=300')
+    marks = tuple('p1_' + x for x in 'ABCDEF')
+    BATTLE = [('Katana', 'terran', 'ter_m_corvette_01_a', 1500, 3), ('Kukri', 'terran', 'ter_s_fighter_01_a', 1400, 6),
+              ('Gladius', 'terran', 'ter_s_heavyfighter_01_a', 1600, 4), ('Raider', 'xenon', 'xen_s_fighter_01_a', 2600, 8),
+              ('Hunter', 'xenon', 'xen_s_fighter_02_a', 2900, 6), ('Reaver', 'xenon', 'xen_m_corvette_01_a', 3300, 3),
+              ('Devastator', 'xenon', 'xen_xl_destroyer_01_a', 5000, 1)]
+    STOP = 0x7b
+
+    @staticmethod
+    def options(s):
+        s.add_argument('--clients', type=int, choices=(2, 3), default=2)
+        s.add_argument('--trade-station', help="player 2's station (its saved ID in the snapshot; default: perf_far.py's pick from the snapshot)")
+        s.add_argument('--quiet-sector', default='cluster_31_sector001_macro')
+        s.add_argument('--battle-sector', default='cluster_42_sector002_macro')
+        s.add_argument('--home-sector', default='cluster_101_sector001_macro', help="the start's sector (left out of the station pick)")
+        s.add_argument('--exe', help="the run's X4.exe (read only): the report compares the census between the clients by class")
+        s.add_argument('--open', type=int, choices=(2, 3), help='the overlay is built with --open K. 3 (with --clients 3): slot 3 is an open slot '
+                       'nobody joins. 2 (with --clients 2): the hot join run: player 1 is put into the quiet sector at tick 300 and stays, '
+                       "slot 2's ship waits at the start for its joiner (x4ls join)")
+
+    @staticmethod
+    def phases():
+        import perf_far
+        return perf_far.PHASES3 if len(PLAYERS) >= 3 else perf_far.PHASES2
+
+    @staticmethod
+    def overlay_args(a):
+        if getattr(a, 'open', None) and len(PLAYERS) != a.open:
+            raise SystemExit('perffar --open K needs --clients K')
+        return ['--open', str(a.open)] if getattr(a, 'open', None) else []
+
+    @staticmethod
+    def station(a):
+        if not getattr(a, 'trade_station', None):
+            import perf_far
+            snapshot = getattr(a, 'snapshot', None)
+            if snapshot is None:
+                return '0' * 16          # a report or a plan without the snapshot: the plan is not run
+            picks = perf_far.pick_places(perf_far.scan_save(snapshot), a.home_sector)
+            a.trade_station = picks['trade_station']
+            print('perffar: player 2 goes to %s (%s, saved ID %s)' % (picks['trade_code'], picks['trade_sector'], a.trade_station.lstrip('0')), flush=True)
+        return a.trade_station.rjust(16, '0')
+
+    @staticmethod
+    def chain(k, a):
+        steps, now = [], [60]
+        def until(t):
+            if t > now[0]:
+                steps.append(('w%d' % t, 'wait', t - now[0]))
+                now[0] = t
+        for name, first, last, _ in PerfFar.phases():
+            if k == 2 and name == 'B':
+                until(first)
+                steps.extend([('to_station', 'op', 'goto_obj', PerfFar.station(a), 3000), ('stop', 'op', 'input', 'action', PerfFar.STOP, 0)])
+            until(last - 240)
+            steps.append(('p%d_%s' % (k, name), 'op', 'place'))
+        return steps
+
+    @staticmethod
+    def watch(a):
+        return []
+
+    @staticmethod
+    def plan(a):
+        at = {name: first for name, first, _, _ in PerfFar.phases()}
+        three = len(PLAYERS) >= 3
+        fighter = ('xenon', 'xen_s_fighter_01_a', 3000, 0, 0)
+        if getattr(a, 'open', None) == 2:        # the hot join run: player 1 away from tick 300, nothing else
+            away = [(300, 'hostile', 1, 'Nobody') + fighter + (a.quiet_sector, 60)]
+            return [sorted((away if k == 1 else []) + [(60, 'chain', 12000, PerfFar.chain(k, a))], key=lambda e: e[0]) for k in PLAYERS]
+        shared = []
+        if three:
+            shared.append((at['C'], 'hostile', 3, 'Nobody') + fighter + (a.battle_sector, 60))
+            shared.append((at['D'], 'hostile', 1, 'Nobody') + fighter + (a.quiet_sector, 60))
+        else:
+            shared.append((at['D'], 'hostile', 1, 'Nobody') + fighter + (a.battle_sector, 60))
+        shared.append((at['B'] - 60, 'hostile', 2, 'Nobody') + fighter + ('', 60))      # player 2's hull floor, where it is
+        fight, opened = 3 if three else 1, getattr(a, 'open', None)
+        for i, (name, faction, macro, metres, count) in enumerate(PerfFar.BATTLE):
+            shared.append((at['E'] + 2 * i, 'hostile', fight, name, faction, macro, metres, count, 0, '', 60))
+        # the gathering: around the battle's player; with an open slot there, around player 1 (the battle stays with the slot)
+        centre = 1 if opened == fight else fight
+        for n, k in enumerate(x for x in PLAYERS if x != centre and x != opened):
+            shared.append((at['F'] + 2 * n, 'slot_near', k, centre, 400 * (n + 1)))
+        return [sorted((shared if k == 1 else []) + [(60, 'chain', 12000, PerfFar.chain(k, a))], key=lambda e: e[0]) for k in PLAYERS]
+
+    @staticmethod
+    def report(check, clients, a):
+        opened = getattr(a, 'open', None)
+        present = [k for k in PLAYERS if k != opened]
+        for k in present:
+            for name, _, _, _ in PerfFar.phases():
+                got = last_answer(clients[k], 'p%d_%s' % (k, name))
+                check.note('place', 'player %d phase %s: %s' % (k, name, got['text'][:110] if got else 'no answer'))
+            start, away, end = (last_answer(clients[k], 'p%d_%s' % (k, x)) for x in 'AEF')
+            sector = lambda r: (re.search(r'sector=(\S+)', r['text']) or [None, None])[1] if r else None
+            check('apart', bool(away) and all(sector(away) != sector(last_answer(clients[j], 'p%d_E' % j)) for j in present if j != k),
+                  'player %d alone in its sector in phase E: %s' % (k, sector(away)))
+            check('together', bool(end) and all(sector(end) == sector(last_answer(clients[j], 'p%d_F' % j)) for j in present),
+                  'player %d with the others in phase F: %s' % (k, sector(end)))
+
+    @staticmethod
+    def logs_report(check, logs, a):
+        import perf_far
+        run = Path(logs[0]).parent.parent if Path(logs[0]).parent.name.startswith('client') else None
+        if run is None:
+            check.note('perf', 'the figures: python tools/dev/perf_far.py report RUN --save SAVE --exe X4.exe')
+            return
+        exe = getattr(a, 'exe', None)
+        r = perf_far.report(run, exe=exe)
+        if exe:
+            check('census_equal', r['census_ticks'] > 0 and not r['census_differ'],
+                  'the attention census on every client: %d counts, %s' % (r['census_ticks'], 'equal' if not r['census_differ'] else 'different at %s' % r['census_differ'][:4]))
+        else:
+            check.note('census', 'not compared between the clients: --exe X4.exe names the classes each client makes for its own picture')
+        perf_far.print_report(r, detail=False)
+
+
+class ZoneHop:
+    """Region cell zones while view points change sector (the user's game of 4 Dec: one zone more on one client right
+    after a sector change, the runtime ID word apart for good at tick 14437; lockstep_tempzone_order.h's record). Both
+    players hop from sector to sector by the sector_warp fixture (canonical: every client's plan) every HOP ticks, player
+    2 one sector behind player 1 and HOP/2 later: never in player 1's sector, but in the one player 1 left HOP/2 before,
+    at the same spot (the region's cells there again, their zones made by player 1's view and now in the sector). Then
+    each player flies by hand through the Asteroid Belt's jump gate CUN-724 into Getsu Fune (player 1 first, player 2
+    while player 1 is warped on to Grand Exchange I), the sectors of the Terran Cadet session (--session, as 'gates'). Checked on each client:
+    the record armed, no ERROR TEMPZONE_UNSYNCED, and against the other client: the runtime ID word of the digest the same
+    at every tick (here a failure, not a note), other_made and the record's counters of TEMPZONE_ORDER the same."""
+    name = 'zonehop'
+    minutes = 7
+    sets = ()
+    marks = ()
+    # (sector macro, x, y, z): sectors of the 4 Dec game and others with asteroid fields, spots off the centre too
+    SECTORS = (('cluster_14_sector001_macro', 0, 0, 0), ('cluster_48_sector001_macro', 14729, 9391, 12111),
+               ('cluster_100_sector001_macro', 0, 0, 0), ('cluster_112_sector001_macro', 20000, 0, -15000),
+               ('cluster_415_sector001_macro', 0, 0, 0), ('cluster_08_sector001_macro', -30000, 0, 10000),
+               ('cluster_47_sector001_macro', 0, 0, 0), ('cluster_29_sector001_macro', 15000, 0, 15000),
+               ('cluster_36_sector001_macro', 0, 0, 0), ('cluster_30_sector001_macro', -20000, 0, -20000),
+               ('cluster_28_sector001_macro', 0, 0, 0), ('cluster_102_sector001_macro', 10000, 0, 0),
+               ('cluster_18_sector001_macro', 0, 0, 0))
+    FIRST2 = ('cluster_01_sector001_macro', 12000, 2000, 12000)     # player 2's first sector (Grand Exchange I)
+    START, HOP = 300, 600
+    JUMPGATE, JUMP_FROM, JUMP_ARRIVE = Gates.JUMPGATE, Gates.JUMP_FROM, Gates.JUMP_ARRIVE
+
+    @staticmethod
+    def options(s):
+        s.add_argument('--hops', type=int, default=len(ZoneHop.SECTORS), help='sectors player 1 visits (player 2 follows one behind)')
+        s.add_argument('--no-gate', action='store_true', help='leave out the jump gate legs')
+
+    @staticmethod
+    def warps(a):
+        """[(tick, slot, (macro, x, y, z))]: every warp of the plan."""
+        z, n, out = ZoneHop, min(a.hops, len(ZoneHop.SECTORS)), []
+        for i in range(n):
+            out.append((z.START + z.HOP * i, 1, z.SECTORS[i]))
+            out.append((z.START + z.HOP * i + z.HOP // 2, 2, z.SECTORS[i - 1] if i else z.FIRST2))
+        return out
+
+    @staticmethod
+    def gate_at(a):
+        """The ticks the gate legs start: player 1, player 2 (player 1 is warped on to its last sector in between)."""
+        end = ZoneHop.START + ZoneHop.HOP * min(a.hops, len(ZoneHop.SECTORS))
+        return end + 300, end + 1500
+
+    @staticmethod
+    def leg(name):
+        return [(name + '_to', 'op', 'goto_obj', ZoneHop.JUMPGATE, [0, 0, -5000]),
+                (name + '_before', 'poll', '^sector=' + ZoneHop.JUMP_FROM, 5, 300, 'place'),
+                (name + '_on', 'op', 'input', 'state', ACCELERATE, 1),
+                (name + '_thrust', 'wait', 200),
+                (name + '_off', 'op', 'input', 'state', ACCELERATE, 0),
+                (name + '_jumped', 'try', '^sector=' + ZoneHop.JUMP_ARRIVE, 15, 2400, 'place')]
+
+    @staticmethod
+    def chain(k, a):
+        """Player k's own readings: its place 90 ticks after each of its warps, then its gate leg."""
+        steps, at = [], 60
+        for i, (tick, slot, _) in enumerate(w for w in ZoneHop.warps(a) if w[1] == k):
+            steps += [('w%d' % i, 'wait', tick + 90 - at), ('at%d' % i, 'op', 'place')]
+            at = tick + 91
+        if not a.no_gate:
+            steps += [('to_gate', 'wait', ZoneHop.gate_at(a)[k - 1] - at)] + ZoneHop.leg('gate')
+        return steps + [('end', 'op', 'place')]
+
+    @staticmethod
+    def watch(a):
+        return []
+
+    @staticmethod
+    def plan(a):
+        warps = [(tick, 'sector_warp', slot) + tuple(where) for tick, slot, where in ZoneHop.warps(a)]
+        if not a.no_gate:   # player 1 on to Grand Exchange I while player 2 takes the gate (canonical: every plan)
+            warps.append((ZoneHop.gate_at(a)[1] - 300, 'sector_warp', 1) + tuple(ZoneHop.FIRST2))
+        return [sorted(warps + [(60, 'chain', 12000 + ZoneHop.gate_at(a)[1], ZoneHop.chain(k, a))], key=lambda e: e[0]) for k in PLAYERS]
+
+    @staticmethod
+    def report(check, clients, a):
+        for k in PLAYERS:
+            c = clients[k]
+            places = [last_answer(c, 'at%d' % i) for i in range(len([w for w in ZoneHop.warps(a) if w[1] == k]))]
+            got = [p['text'].split()[0] for p in places if p]
+            check('hops', len(got) == len(places), 'player %d: %d of %d warps read back (%s)' % (k, len(got), len(places), ', '.join(got)))
+            if not a.no_gate:
+                jumped = last_answer(c, 'gate_jumped', 'sector=' + ZoneHop.JUMP_ARRIVE)
+                check('gate', bool(jumped), 'player %d through CUN-724 into Getsu Fune: %s' % (
+                    k, 'at tick %d' % jumped['tick'] if jumped else 'not (%s)' % shown(c, 'gate_jumped')))
+
+    @staticmethod
+    def logs_report(check, logs, a):
+        fields = ('other_creates', 'other_made', 'other_same', 'record', 'rec_live', 'rec_kinds', 'rec_held', 'rec_dropped',
+                  'rec_unsynced', 'rec_timeout', 'rec_waits', 'failures', 'unsynced_at')
+        last = []
+        for k, path in zip(PLAYERS, logs):
+            lines = rig.read_lines(Path(path))
+            armed = any('TEMPZONE_RECORD_ARMED' in x for x in lines)
+            unsynced = [x for x in lines if 'ERROR TEMPZONE_UNSYNCED' in x or 'ERROR TEMPZONE_TIMEOUT' in x]
+            rows = [x for x in lines if 'NATIVE_GATE TEMPZONE_ORDER ' in x]
+            values = dict(re.findall(r' (\w+)=(\S+)', rows[-1])) if rows else {}
+            last.append(values)
+            check('record', armed, 'client %d: the record armed (TEMPZONE_RECORD_ARMED)' % k)
+            check('unsynced', not unsynced, 'client %d: %s' % (k, unsynced[0].split('NATIVE_GATE ', 1)[-1][:300] if unsynced else
+                                                             'no region zone asked outside the synced pass or before the park'))
+            check.note('tempzones', 'client %d at tick %s: %s' % (k, values.get('tick', '?'), ' '.join('%s=%s' % (f, values.get(f, '?')) for f in fields)))
+        fields = tuple(f for f in fields if f != 'rec_waits')      # a count of each client's own thread timing
+        same = [f for f in fields[:-1] if len({v.get(f) for v in last}) == 1]
+        check('zones', len(same) == len(fields) - 1 and all(v for v in last), 'the clients agree on %s%s' % (
+            ', '.join(same), '' if len(same) == len(fields) - 1 else '; apart: ' + ', '.join(
+                '%s %s' % (f, '/'.join(str(v.get(f)) for v in last)) for f in fields[:-1] if f not in same)))
+        parts = [rig.digest_parts(path) for path in logs]
+        if all(parts):
+            both = sorted(set(parts[0]).intersection(*parts[1:]))
+            rid = [t for t in both if any(parts[0][t].get('rid') != p[t].get('rid') for p in parts[1:])]
+            check('rid', not rid and len(both) > 0, 'the runtime ID word agrees at all %d ticks both clients logged (to %d)' % (
+                len(both), both[-1]) if not rid else 'the runtime ID word differs at %d ticks from tick %d' % (len(rid), rid[0]))
+
+
+class HudBoxes:
+    """The HUD's boxes of players 2..N while another player rides a highway (the user's 0.25.2 game, 3 Dec, as player 3: no
+    station boxes; lockstep_pilot_hud_zone.h). Player 1 rides a local highway in Argon Prime (cluster_14: put 5 km in front of
+    an entry gate, throttle up, nothing else); player 2 waits 2.5 km off Mars' trade station IDJ-703 (cluster_101) and, with
+    --clients 3, player 3 2.5 km off WUG-840 (cluster_13): three clusters. X4 posts changedhighwaysection to its player for
+    every highway section player 1 passes (and changedzone as it goes in and out); on 0.25.2 each one rescanned the HUD's
+    zone scanners of client k to player 1's zone, and the scope pass put them back: every message of the HUD made again.
+    Read on clients 2..N from the placement (tick 900) to the end: the scanners' rescans (PILOT_INPUTS hud_zone), the
+    events the fixed gate deferred (hud_events), and the HUD's target elements (HUD_BOXES links=up/down/back: present =
+    up - down, back = lost and back within 60 calls: churn). With the release gate as --gate-dll (no hud_events) the
+    events_deferred check fails by design: that run is the control."""
+    name = 'hudboxes'
+    minutes = 6
+    sets = ()
+    marks = (('p_in', 'inside', None),)
+    # Saved IDs in the cadet sessions' saves (scanned 3 Dec: the 2- and 3-player hotfix sessions of the highway runs):
+    # the entry gate of cluster_14_sector001 zone001; IDJ-703 (Mars); WUG-840 (cluster_13_sector001).
+    ENTRY = {2: '00000000000029d0', 3: '00000000000029b9'}
+    STATION = {2: {2: '000000000002343a'}, 3: {2: '0000000000024709', 3: '00000000000332f2'}}
+    SECTOR = {2: 'cluster_101_sector001', 3: 'cluster_13_sector001'}
+    FROM = 900                  # the readings' first tick: players 2..N placed and settled
+    LIMIT = 12000
+
+    @staticmethod
+    def options(s):
+        s.add_argument('--clients', type=int, choices=(2, 3), default=2, help='3: player 3 waits at a station of a third cluster')
+        s.add_argument('--entry', help="player 1's entry gate (its saved ID in the snapshot) instead of the table one")
+        s.add_argument('--station', action='append', default=[], metavar='K:SAVEDID', help="player K's station instead of the table one")
+
+    @staticmethod
+    def chain(k, a):
+        n = len(PLAYERS)
+        if k == 1:
+            entry = (a.entry or HudBoxes.ENTRY[n]).rjust(16, '0')
+            return [('hold', 'wait', HudBoxes.FROM),
+                    ('to_entry', 'op', 'goto_obj', entry, [0, 0, -5000]),
+                    ('before', 'poll', '^sector=cluster_14_sector001', 5, 300, 'place'),
+                    ('wait', 'wait', 60),
+                    ('thrust_on', 'op', 'input', 'state', ACCELERATE, 1),
+                    ('inside', 'try', 'highway=highway', 5, 1800, 'place'),
+                    ('thrust_off', 'op', 'input', 'state', ACCELERATE, 0),
+                    ('ride', 'wait', 120), ('riding', 'op', 'place'),
+                    ('out', 'try', 'highway=nil', 15, 3000, 'place'), ('after', 'op', 'place')]
+        given = dict(x.split(':', 1) for x in a.station)
+        station = given.get(str(k), HudBoxes.STATION[n][k]).rjust(16, '0')
+        return [('to_station', 'op', 'goto_obj', station, 2500),
+                ('near', 'poll', '^sector=' + HudBoxes.SECTOR[k], 5, 300, 'place'),
+                ('stay', 'wait', 5400), ('after', 'op', 'place')]
+
+    @staticmethod
+    def watch(a):
+        return [('ship_look', k) for k in PLAYERS]
+
+    @staticmethod
+    def plan(a):
+        return [[(60 + 30 * (k - 1), 'chain', HudBoxes.LIMIT, HudBoxes.chain(k, a))] for k in PLAYERS]
+
+    @staticmethod
+    def report(check, clients, a):
+        for k in PLAYERS:
+            c = clients[k]
+            if k == 1:
+                inside = last_answer(c, 'inside', None)
+                check('inside', bool(inside) and 'highway=highway' in inside['text'], 'player 1: in the highway: %s' % (
+                    'at tick %d' % inside['tick'] if inside else 'not (%s)' % shown(c, 'riding')))
+            else:
+                near = last_answer(c, 'near')
+                check('placed', bool(near), 'player %d: near its station: %s' % (k, near['text'][:120] if near else shown(c, 'near')))
+
+    @staticmethod
+    def rows(path):
+        """[(tick, rescans, events or None, (up, down, back) or None)] of a client's log from HudBoxes.FROM on."""
+        out, boxes = [], {}
+        for line in rig.read_lines(Path(path)):
+            m = re.search(r'NATIVE_GATE HUD_BOXES tick=(\d+) .*? links=(\d+)/(\d+)/(\d+)', line)
+            if m:
+                boxes[int(m.group(1))] = tuple(int(x) for x in m.group(2, 3, 4))
+                continue
+            m = re.search(r'NATIVE_GATE PILOT_INPUTS tick=(\d+) ', line)
+            z = re.search(r' hud_zone=(\d+)/(\d+)/(\d+)/', line) if m else None
+            if not z or int(m.group(1)) < HudBoxes.FROM:
+                continue
+            e = re.search(r' hud_events=(\d+)x?/(\d+)/(\d+)/(\d+)/(\d+)/(\d+)/(\d+)', line)
+            out.append((int(m.group(1)), int(z.group(3)), tuple(int(x) for x in e.groups()) if e else None, None))
+        ticks = sorted(boxes)
+        def box_at(t):
+            before = [b for b in ticks if b <= t]
+            return boxes[before[-1]] if before else None
+        return [(t, r, e, box_at(t)) for t, r, e, _ in out]
+
+    @staticmethod
+    def logs_report(check, logs, a):
+        for k, path in zip(PLAYERS, logs):
+            rows = HudBoxes.rows(path)
+            if len(rows) < 2:
+                check('rows', False, 'client %d: no PILOT_INPUTS hud_zone rows after tick %d' % (k, HudBoxes.FROM))
+                continue
+            (t0, r0, e0, b0), (t1, r1, e1, b1) = rows[0], rows[-1]
+            events = 'zone %d, section %d, deferred %d, skipped %d, forced %d, rng %d' % tuple(
+                (e1[i] - (e0[i] if e0 else 0)) for i in range(1, 7)) if e1 else 'none (no hud_events: a gate without the fix)'
+            links = (b1[0] - b0[0], b1[1] - b0[1], b1[2] - b0[2]) if b0 and b1 else None
+            check.note('hud', 'client %d, ticks %d..%d: rescans %d, events %s, target elements got/lost/back %s, present at the end %s' % (
+                k, t0, t1, r1 - r0, events, '%d/%d/%d' % links if links else '-', b1[0] - b1[1] if b1 else '-'))
+            if k == 1:
+                continue
+            check('events_deferred', bool(e1) and e1[3] - (e0[3] if e0 else 0) > 0,
+                  "client %d: the events of player 1's ride reached the scanners and were not run outside the scope" % k)
+            check('no_churn', r1 - r0 <= 12, 'client %d: the zone scanners rescanned %d times in ticks %d..%d (its own placement '
+                  'only; 0.25.2: one per highway section of player 1)' % (k, r1 - r0, t0, t1))
+            if links:
+                check('boxes_kept', links[2] <= 10 and b1[0] - b1[1] > 0, 'client %d: target elements lost and back within 60 calls %d '
+                      '(the churn), present at the end %d' % (k, links[2], b1[0] - b1[1]))
+
+
 class NearTurn:
     """Each player turns its ship near a large one (the user's 0.24 test, 1 Dec: the HUD's square boxes move at 30 fps, and
-    'close to another ship, when I turn my ship, the ship appears to stutter'): put 1.5 km (player 1) and 2.5 km (player 2)
+    a ship turned close to another ship seemed to stutter): put 1.5 km (player 1) and 2.5 km (player 2)
     off Mars' Terran trade station, at rest, then yaw left and right and pitch by the stick (held, re-sent every 2 ticks as
     a person's stick), four times. Read on each client: HUD_BOXES (move_mean/max: how far the step's box placement was off
     the drawn ship in each frame, i.e. what the boxes showed before; jitter: the biggest box's change of its screen motion
@@ -5598,8 +7633,8 @@ class NearTurn:
 
 
 class NearCap(NearTurn):
-    """Both players turn inside a moving capital's sphere of influence (the user's 0.24 test, 1 Dec, as player 2: 'inside a
-    capital ship's sphere of influence, when I turn my ship, the ship appears to stutter'; X4 carries a small ship in the
+    """Both players turn inside a moving capital's sphere of influence (the user's 0.24 test, 1 Dec, as player 2: a ship
+    turned inside a capital ship's sphere of influence seemed to stutter; X4 carries a small ship in the
     capital's local space there). Each is put 250 m above the deck of Mars' patrolling Terran carrier (player 1 300 m ahead
     of its centre, player 2 300 m behind), at rest, then yaws and pitches as in nearturn. Read as nearturn, and RENDER_DISPLAY
     chain_carried (frames whose camera chain carried a displaced member above the own ship: the capital drawn interpolated).
@@ -5972,7 +8007,1288 @@ class Seta:
             check.note('status', 'last reading: %s' % rows[ticks[-1]])
 
 
-SCENARIOS = {s.name: s for s in (ApXTalk, Bounty, Scene, Gates, GatesNear, Trade, Orders, Orders2, Crew, ShipBuy, Refit, RefitOrder, Repair, Wing, ShipSell, CrewMove, FleetTrade, Deploy, Rules, Systems, Settings, Storage, Exchange, Hostile, TradeLoop, Claim, Mining, WingSet, Routines, DockPair, MapOpen, ConvMenu, MapDrag, Guidance, CourseOffers, CoursePos, AimTarget, Interact, Reps, ItemTrader, Hack, Rooms, Apart, Accelerator, Modes, OtherShipMenus, Highway, NearTurn, NearCap, MapTravel, Explore, Provoke, Seta)}
+class Leave:
+    """Players leave the game from X4's Escape menu while the others play on. Live 3 Dec (0.25.2): a player 2 chose Exit
+    to main menu and its X4 crashed in the next frame: the HUD's boxes (lockstep_hud_boxes.h) called into the target
+    system's Lua state that X4 had just closed with the game's presentations. Player 2 (and with --clients 3 player 3) is
+    put into another cluster at tick 300 (far apart: Argon Prime and cluster_15; player 1 stays), flies there with its
+    HUD for HUD ticks, presses Escape (the top-level menu's back, which opens the options menu) and then the options
+    menu's Exit to main menu (player 2: callbackExit(false), X4's QuitModule) or Quit (player 3, QUIT_AFTER later:
+    callbackExit(true), QuitGame). Player 1 plays on to the capture after its chain. Checked for each leaver from its own
+    log, its crash note and the run's errors.log: its HUD boxes were live before (HUD_BOXES injected, calls counting),
+    its X4 wrote no crash line, player 2's X4 reached the start menu and still runs at the report, player 3's ended with
+    0; the UI loaded at the start menu found the boxes' state ended under the module (HUD_BOXES_EARLIER closed=1: the
+    sentinel's finalizer ran in lua_close) or gone (gone=1), never still kept."""
+    name = 'leave'
+    minutes = 4
+    sets = ()
+    marks = ('esc_look',)
+    APART = {2: ('cluster_01_sector001_macro', 12000, 2000, 12000), 3: ('cluster_15_sector001_macro', 12000, 2000, 12000)}
+    APART_AT = 300
+    HUD = 1200          # ticks a leaver flies with its HUD after it arrived
+    QUIT_AFTER = 1500   # player 3 leaves this much later than player 2
+    STAY = 4200         # player 1's chain: past both leavers and the relay's drops
+    LIMIT = 6000
+    # the run's errors.log lines a leaver makes by leaving: its UI at the start menu refuses a new session; Quit ends X4
+    EXPECTED_ERRORS = (r' client[23] .*NATIVE_GATE ERROR REFUSED code=10', r' client3 X4 exited with 0\s*$')
+
+    @staticmethod
+    def options(s):
+        s.add_argument('--clients', type=int, choices=(2, 3), default=2, help='players (clients) of the run: 3 adds a third, who quits')
+
+    @staticmethod
+    def chain(k, a):
+        if k == 1:
+            return [('stay', 'wait', Leave.STAY), ('here', 'op', 'place')]
+        sector, quits = Leave.APART[k][0].replace('_macro', ''), k == 3
+        return [
+            ('apart', 'poll', '^sector=' + sector, 5, 900, 'place'),
+            ('hud', 'wait', Leave.HUD + (Leave.QUIT_AFTER if quits else 0)),
+            ('before_look', 'op', 'menus_shown'),
+            ('esc', 'op', 'menu_call', 'TopLevelMenu', 'onCloseElement', 'back', 2),      # Escape in flight
+            ('esc_wait', 'try', 'OptionsMenu', 5, 120, 'menus_shown'),
+            ('esc_look', 'op', 'menus_shown'),
+            ('exit', 'op', 'menu_call', 'OptionsMenu', 'callbackExit', quits),          # Exit to main menu / Quit
+        ]
+
+    @staticmethod
+    def watch(a):
+        return []
+
+    @staticmethod
+    def plan(a):
+        warp = [(Leave.APART_AT, 'sector_warp', j) + Leave.APART[j] for j in PLAYERS if j in Leave.APART]   # canonical: every plan
+        return [warp + [(60 + 30 * (k - 1), 'chain', Leave.LIMIT, Leave.chain(k, a))] for k in PLAYERS]
+
+    @staticmethod
+    def report(check, clients, a):
+        for k in PLAYERS[1:]:
+            esc = last_answer(clients[k], 'esc_look')
+            exit_row = last_answer(clients[k], 'exit')
+            check('menu_%d' % k, bool(esc) and 'OptionsMenu' in esc['text'], "player %d's Escape: %s" % (k, esc['text'].strip() if esc else 'no row'))
+            check.note('exit_%d' % k, "player %d's %s: %s" % (k, 'Quit' if k == 3 else 'Exit to main menu', '%s at tick %d' % (
+                exit_row['text'].strip(), exit_row['tick']) if exit_row else 'no row (its UI went with the game)'))
+
+    @staticmethod
+    def run_report(check, logs, run_dir, a):
+        ended = {}
+        for line in rig.read_lines(Path(run_dir) / 'errors.log') if run_dir else []:
+            m = re.search(r'client(\d+) X4 exited with (-?\d+)', line)
+            if m:
+                ended[int(m.group(1))] = int(m.group(2))
+        for k, log in zip(PLAYERS, logs):
+            if k == 1:
+                continue
+            lines = rig.read_lines(log)
+            boxes = [x for x in lines if 'NATIVE_GATE HUD_BOXES tick=' in x]
+            live = boxes and re.search(r' injected=[1-9]', boxes[-1]) and not re.search(r' calls=0 ', boxes[-1])
+            check('boxes_%d' % k, bool(live), "player %d's HUD boxes before it left: %s" % (k, boxes[-1].split('HUD_BOXES ', 1)[1][:160] if boxes else 'no HUD_BOXES row'))
+            note = Path(log).parent / 'x4lan-crash.txt'
+            lines_noted = [x.strip() for x in rig.read_lines(note) if x.strip()] if note.is_file() else []
+            # a crash: the last-chance line, or any access violation in the Lua runtime (the 0.25.2 fault's place); the
+            # first-chance lines of reads that X4 or a guarded gate read handled are a note, and so are the step watch's
+            # STEP_HANG lines (a frame held 2 s or longer: the exit's world teardown is one; their stacks may name Lua),
+            # and the EXIT_NOTE lines of what the gate did at the teardown (a held pass given back, a flush skipped)
+            crashed = [x for x in lines_noted if 'NATIVE_GATE STEP_HANG' not in x and 'NATIVE_GATE EXIT_NOTE' not in x and
+                       ('CRASH_FIRST_CHANCE' not in x or 'lua51_64.dll' in x)]
+            check('no_crash_%d' % k, not crashed, "player %d's crash note: %s" % (k, crashed[0][:200] if crashed else 'no crash line'))
+            if lines_noted and not crashed:
+                check.note('first_chance_%d' % k, "player %d's handled first-chance lines: %s" % (k, ' | '.join(x[:160] for x in lines_noted[:2])))
+            if k == 3:
+                check('quit_%d' % k, ended.get(k) == 0, "player 3's X4 after Quit: %s" % ('exited with %d' % ended[k] if k in ended else 'still running at the report'))
+                continue
+            start = [i for i, x in enumerate(lines) if 'Entering startmenu' in x]
+            earlier = [x for x in lines if 'HUD_BOXES_EARLIER ' in x]
+            # still running at the report (a run here), or ended by the run's end (a run fetched from another test PC: its
+            # errors.log has the stop's exit codes too); an exception code is a crash
+            faulted = k in ended and (ended[k] & 0xffffffff) >= 0xC0000000
+            check('menu_up_%d' % k, len(start) >= 2 and not faulted,
+                  "player %d's X4 at the start menu after Exit: %s; %s" % (k, 'reached' if len(start) >= 2 else 'not reached',
+                                                                           'exited with %#x' % (ended[k] & 0xffffffff) if k in ended else 'still running at the report'))
+            closed = earlier and re.search(r' closed=1 ', earlier[-1])
+            gone = earlier and re.search(r' gone=1 ', earlier[-1])
+            check('state_end_%d' % k, bool(closed or gone), "player %d's boxes at the start menu: %s" % (
+                k, earlier[-1].split('HUD_BOXES_EARLIER ', 1)[1][:200] if earlier else 'no HUD_BOXES_EARLIER row'))
+            # the world's teardown met a pass the stride held and the gate gave it back (MASS_TRAFFIC_EARLIER; a teardown
+            # on a frame without a held pass logs no row: about every second exit)
+            gave = [x for x in lines if 'MASS_TRAFFIC_EARLIER ' in x]
+            if gave:
+                check.note('teardown_%d' % k, "player %d's exit met a held pass: %s" % (
+                    k, re.search(r'stride=\S+ stride_skips=\S+ teardown_gives=\S+', gave[-1]).group(0) if re.search(
+                        r'stride=\S+ stride_skips=\S+ teardown_gives=\S+', gave[-1]) else gave[-1][:160]))
+
+
+class Close:
+    """Both X4 windows closed in turn, player 2 on foot in a station with its menus about. Live 4 Dec (a 2-client game, rc1):
+    the user closed both windows; client 2's X4 crashed at the close (c0000005 at 0x719f77: its own U::Player's scan
+    memory flushed into X4's player after the world's teardown had released it, lockstep_player_gone.h) and client 1's
+    X4, waiting for the dropped peer, stayed alive without a window until it was stopped (X4's shutdown waited for the
+    MoveWorker, whose world teardown waited for a pass the stride held, lockstep_mass_traffic.h's quit site). Player 1 is
+    put into another cluster at tick 300 (far apart); player 2 docks at the station of the station walk tests, gets up,
+    steps out, opens its Player Information and the station's trade view (cargo) VIEWS times each and leaves the last
+    trade view open. After the next world capture the run closes client 2's window (--how: the taskbar's Close window,
+    WM_SYSCOMMAND SC_CLOSE, as the close button and Alt+F4 end; altf4: the keys; close: WM_CLOSE), then client 1's
+    --after seconds later (6: while it waits for the peer, before the relay's drop at 15 s; 25: after the drop). Checked:
+    each X4 ended within EXIT_LIMIT seconds of its close with no exception code, no crash line in either crash note
+    (EXIT_NOTE lines are what the gate did at the quit: notes), player 2 was out of its ship with its views shown. An X4
+    still alive WAIT_LIMIT seconds after its close leaves a minidump of its threads (clientK-stuck.dmp in the run)."""
+    name = 'close'
+    minutes = 9
+    sets = ()
+    marks = ('out', 'trade_up_%d' % 3)
+    STATION = Rooms.STATION
+    GET_UP, BACK = Rooms.GET_UP, Rooms.BACK
+    APART = {1: ('cluster_15_sector001_macro', 12000, 2000, 12000)}
+    APART_AT = 300
+    VIEWS = 3
+    LIMIT = 15000
+    EXIT_LIMIT = 10.0      # seconds from a window's close to its X4's end
+    WAIT_LIMIT = 60.0      # ... and to the minidump of one still alive
+    # the run's errors.log lines the closes make: each X4's end with 0
+    EXPECTED_ERRORS = (r' client[12] X4 exited with 0\s*$',)
+    # the gate's stops the closes make: reason 6 (the window went), the relay's (the peer dropped), the pilot's notes after
+    EXPECTED_STOPS = (r'reason=6\b', r'PILOT_STOP_WHY')
+    state = {}
+
+    @staticmethod
+    def options(s):
+        s.add_argument('--how', choices=('syscommand', 'altf4', 'close'), default='syscommand',
+                       help="how each window is closed: the taskbar's Close window (WM_SYSCOMMAND SC_CLOSE, what the close button "
+                            "and Alt+F4 end in), Alt+F4's keys (WM_SYSKEYDOWN/UP VK_F4 with Alt), or WM_CLOSE")
+        s.add_argument('--after', type=float, default=6.0, help="seconds from client 2's close to client 1's (the relay drops a peer after 15 s)")
+        s.add_argument('--first', type=int, choices=(1, 2), default=2, help='whose window is closed first')
+        s.add_argument('--station', default=Close.STATION, help='saved ID of the station player 2 docks at')
+
+    @staticmethod
+    def chain(k, a):
+        if k == 1:
+            return [('stay', 'wait', 600), ('here', 'op', 'place')]
+        views = []
+        for n in range(1, Close.VIEWS + 1):
+            views += [
+                ('info_%d' % n, 'op', 'menu_open', 'PlayerInfoMenu'),
+                ('info_up_%d' % n, 'poll', '^shown=true', 5, 150, 'menu_look', 'PlayerInfoMenu'),
+                ('info_hold_%d' % n, 'wait', 60),
+                ('info_close_%d' % n, 'op', 'menu_close', 'PlayerInfoMenu'),
+                ('info_gone_%d' % n, 'try', '^shown=false', 5, 150, 'menu_look', 'PlayerInfoMenu'),
+                ('trade_%d' % n, 'op', 'trade_menu_open', a.station),
+                ('trade_up_%d' % n, 'poll', '^shown=true', 5, 300, 'menu_look', 'MapMenu'),
+                ('trade_hold_%d' % n, 'wait', 90),
+            ] + ([] if n == Close.VIEWS else [
+                ('trade_close_%d' % n, 'op', 'menu_close', 'MapMenu'),
+                ('trade_gone_%d' % n, 'try', '^shown=false', 5, 150, 'menu_look', 'MapMenu'),
+            ])
+        return [
+            ('dock', 'until', '^docked', 'ai_dock_station', a.station, 9000),
+            ('settle', 'wait', 150),
+            ('up', 'op', 'input', 'action', Close.GET_UP, 0),
+            ('up_wait', 'wait', 150),
+            ('back_on', 'op', 'input', 'state', Close.BACK, 1),
+            ('back', 'wait', 200),
+            ('back_off', 'op', 'input', 'state', Close.BACK, 0),
+            ('out', 'op', 'foot_where'),
+        ] + views + [('end_look', 'op', 'menus_shown')]
+
+    @staticmethod
+    def watch(a):
+        return []
+
+    @staticmethod
+    def plan(a):
+        warp = [(Close.APART_AT, 'sector_warp', j) + Close.APART[j] for j in PLAYERS if j in Close.APART]   # canonical: every plan
+        kit = [(30, 'dock_kit', k) for k in PLAYERS]
+        return [kit + warp + [(60 + 30 * (k - 1), 'chain', Close.LIMIT, Close.chain(k, a))] for k in PLAYERS]
+
+    @staticmethod
+    def due(a, clients, run_dir):
+        """Whether the relay passed the first world capture after both chains ended (or the chains ended too late for one
+        inside the window)."""
+        if not all(c['end'] for c in clients.values()):
+            return False
+        due = (max(c['end']['tick'] for c in clients.values()) // CAPTURE_EVERY + 1) * CAPTURE_EVERY + 60
+        if due > (a.minutes or Close.minutes) * 1800 - 300:
+            return True
+        reached = [int(m.group(1)) for m in (re.search(r'^NATIVE_GATE tick=(\d+) ', line) for line in rig.read_lines(run_dir / 'relay.log')[-3:]) if m]
+        return bool(reached) and max(reached) >= due
+
+    @staticmethod
+    def during(a, pids, clients, run_dir):
+        """The run loop's hook (every 3 s): after the capture that follows both chains, the closes in a thread of their own."""
+        import threading
+        state = Close.state
+        if state.get('thread') is None and len(pids) >= 2 and Close.due(a, clients, run_dir):
+            state['thread'] = threading.Thread(target=Close.drive, args=(a, list(pids[:2]), state, Path(run_dir)), daemon=True)
+            state['thread'].start()
+
+    @staticmethod
+    def busy(a):
+        return Close.state.get('thread') is not None
+
+    @staticmethod
+    def done(a, wait=0.0):
+        thread = Close.state.get('thread')
+        if thread is not None and wait:
+            thread.join(wait)
+        return thread is not None and not thread.is_alive()
+
+    @staticmethod
+    def post_close(pid, how):
+        """The close posted to that X4's window as Windows posts it (never sent: the main thread may be held). 1 when posted."""
+        import ui_window_input as win
+        hwnd = win.window_of(pid)
+        post = win.u.PostMessageW
+        if how == 'syscommand':
+            return post(hwnd, 0x0112, 0xF060, 0)                 # WM_SYSCOMMAND SC_CLOSE
+        if how == 'close':
+            return post(hwnd, 0x0010, 0, 0)                      # WM_CLOSE
+        else:                                                    # Alt+F4: the keys as a keyboard posts them (Alt down: bit 29)
+            scan = win.u.MapVirtualKeyW(0x73, 0)
+            post(hwnd, 0x0104, 0x12, 1 | (0x38 << 16) | (1 << 29))
+            post(hwnd, 0x0104, 0x73, 1 | (scan << 16) | (1 << 29))
+            post(hwnd, 0x0105, 0x73, 1 | (scan << 16) | (1 << 29) | (3 << 30))
+            return post(hwnd, 0x0101, 0x12, 1 | (0x38 << 16) | (3 << 30))
+
+    @staticmethod
+    def dump(pid, out):
+        """A minidump of an X4 that stayed (MiniDumpNormal: its threads' stacks, a few MB) for the stacks it hangs in."""
+        import ctypes
+        from ctypes import wintypes
+        k32, dbghelp = ctypes.windll.kernel32, ctypes.windll.dbghelp
+        k32.OpenProcess.restype = wintypes.HANDLE
+        k32.OpenProcess.argtypes = [wintypes.DWORD, wintypes.BOOL, wintypes.DWORD]
+        dbghelp.MiniDumpWriteDump.argtypes = [wintypes.HANDLE, wintypes.DWORD, wintypes.HANDLE, ctypes.c_int, ctypes.c_void_p, ctypes.c_void_p, ctypes.c_void_p]
+        h = k32.OpenProcess(0x0400 | 0x0010, False, pid)        # PROCESS_QUERY_INFORMATION | PROCESS_VM_READ
+        if not h:
+            return 'not opened'
+        import msvcrt
+        with open(out, 'wb') as f:
+            ok = dbghelp.MiniDumpWriteDump(h, pid, msvcrt.get_osfhandle(f.fileno()), 0, None, None, None)
+        k32.CloseHandle(h)
+        return 'written' if ok else 'failed'
+
+    @staticmethod
+    def drive(a, pids, state, run_dir):
+        """Closes the first window, the other --after seconds later; each X4's end (50 ms polls) and exit code into
+        <run>/close.json."""
+        import ctypes
+        import json
+        from ctypes import wintypes
+        k32 = ctypes.windll.kernel32
+        k32.OpenProcess.restype = wintypes.HANDLE
+        k32.OpenProcess.argtypes = [wintypes.DWORD, wintypes.BOOL, wintypes.DWORD]
+        k32.WaitForSingleObject.argtypes = [wintypes.HANDLE, wintypes.DWORD]
+        k32.GetExitCodeProcess.argtypes = [wintypes.HANDLE, ctypes.POINTER(wintypes.DWORD)]
+        order = [a.first, 3 - a.first]
+        pid = {1: pids[0], 2: pids[1]}
+        handle = {k: k32.OpenProcess(0x00100000 | 0x1000, False, pid[k]) for k in (1, 2)}   # SYNCHRONIZE | QUERY_LIMITED
+        out = {'how': a.how, 'after': a.after, 'order': order, 'clients': {}}
+        relay_tick = lambda: max([int(m.group(1)) for m in (re.search(r'^NATIVE_GATE tick=(\d+) ', x) for x in rig.read_lines(run_dir / 'relay.log')[-3:]) if m] or [0])
+        try:
+            start = time.time()
+            while True:
+                now = time.time()
+                for i, k in enumerate(order):
+                    c = out['clients'].setdefault(str(k), {'pid': pid[k]})
+                    if 'posted' not in c and (i == 0 or now >= start + a.after):
+                        try:
+                            c['posted_ok'] = Close.post_close(pid[k], a.how)
+                        except (IndexError, OSError) as error:   # no window: X4 already went
+                            c['error'] = 'no window: %s' % error
+                        c['posted'], c['relay_tick'] = time.time(), relay_tick()
+                    if 'posted' in c and 'ended' not in c and handle[k]:
+                        if k32.WaitForSingleObject(handle[k], 0) == 0:
+                            code = wintypes.DWORD()
+                            k32.GetExitCodeProcess(handle[k], ctypes.byref(code))
+                            c['ended'], c['code'] = time.time(), code.value
+                            c['seconds'] = round(c['ended'] - c['posted'], 2)
+                        elif now - c['posted'] > Close.WAIT_LIMIT and 'dump' not in c:
+                            c['dump'] = Close.dump(pid[k], run_dir / ('client%d-stuck.dmp' % k))
+                            c['ended'] = None
+                if all('posted' in out['clients'].get(str(k), {}) and 'ended' in out['clients'][str(k)] for k in order):
+                    break
+                time.sleep(0.05)
+        finally:
+            for h in handle.values():
+                if h:
+                    k32.CloseHandle(h)
+            (run_dir / 'close.json').write_text(json.dumps(out, indent=1), encoding='utf-8')
+
+    @staticmethod
+    def report(check, clients, a):
+        c = clients[2]
+        out = last_answer(c, 'out')
+        check('out', bool(out) and 'docked=' in out['text'], 'player 2 out of its ship: %s' % (out['text'][:200] if out else shown(c, 'out')))
+        for n in range(1, Close.VIEWS + 1):
+            info, trade = held(c, 'info_up_%d' % n, '^shown=true'), held(c, 'trade_up_%d' % n, '^shown=true')
+            check('views', bool(info and trade), "player 2's Player Information and trade view, round %d: %s, %s" % (
+                n, 'shown' if info else shown(c, 'info_up_%d' % n), 'shown' if trade else shown(c, 'trade_up_%d' % n)))
+        check.note('at_close', "player 2's menus at its last step: %s" % shown(c, 'end_look'))
+
+    @staticmethod
+    def run_report(check, logs, run_dir, a):
+        import json
+        try:
+            out = json.loads((Path(run_dir) / 'close.json').read_text(encoding='utf-8'))
+        except (OSError, ValueError, TypeError):
+            check('closed', False, 'no close.json in the run: the windows were not closed by the run')
+            return
+        check.note('how', 'closed by %s, client %d first, the other %.1f s later' % (out['how'], out['order'][0], out['after']))
+        for k, log in zip(PLAYERS, logs):
+            c = out['clients'].get(str(k), {})
+            ended, code = c.get('seconds'), c.get('code')
+            faulted = code is not None and code >= 0xC0000000
+            check('exit_%d' % k, ended is not None and ended <= Close.EXIT_LIMIT and not faulted,
+                  "client %d's X4 after its close (relay at tick %s): %s" % (
+                      k, c.get('relay_tick'), 'ended in %.2f s with %#x' % (ended, code) if ended is not None else
+                      'still alive after %.0f s (minidump %s)' % (Close.WAIT_LIMIT, c.get('dump')) if c.get('dump') else 'not closed (%s)' % c))
+            lines = rig.read_lines(log)
+            note = Path(log).parent / 'x4lan-crash.txt'
+            noted = [x.strip() for x in rig.read_lines(note) if x.strip()] if note.is_file() else []
+            crashed = [x for x in noted if 'NATIVE_GATE STEP_HANG' not in x and 'NATIVE_GATE EXIT_NOTE' not in x and 'CRASH_FIRST_CHANCE' not in x]
+            check('no_crash_%d' % k, not crashed, "client %d's crash note: %s" % (k, crashed[0][:200] if crashed else 'no crash line'))
+            exits = [x.split('NATIVE_GATE ', 1)[-1] for x in noted if 'NATIVE_GATE EXIT_NOTE' in x]
+            check.note('exit_notes_%d' % k, "client %d's exit notes: %s" % (k, ' | '.join(x[:160] for x in exits[:4]) if exits else 'none'))
+            gate_stops = [x.split('[X4LAN] ')[-1] for x in lines if 'NATIVE_GATE STOP' in x]
+            check.note('stop_%d' % k, "client %d's last gate stop: %s" % (k, gate_stops[-1][:200] if gate_stops else 'none'))
+            mass = [x for x in lines if 'MASS_TRAFFIC ' in x and ' quit_site=' in x]
+            if mass:
+                m = re.search(r'teardown_gives=\S+ quit_site=\S+ quit_waits=\S+ quit_gives=\S+', mass[-1])
+                check.note('quit_site_%d' % k, "client %d's mass traffic at its last row: %s" % (k, m.group(0) if m else mass[-1][:160]))
+
+
+# ---- the HUD radar of players 2..N ---------------------------------------------------------------------------------
+class Radar:
+    """The HUD radar of every player (lockstep_render_radar.h; 0.25.2 live, 3 Dec: player 3's radar turned by its ship's
+    whole heading, "the front is the back", whenever the ship flew level, for good after an accelerator). Three players
+    on a Terran Cadet session (--session, three players): player 2 is put in Getsu Fune; player 3 is put 5 km ahead of
+    player 1 (parked in Mars, as the host of that game) and 300 m aside, heading back past it, i.e. at about pi from player
+    1's heading, and flies level there; it switches camera views (external, external target, standard, the camera mode key), the radar's
+    display (separate, off, integrated) and mouse steering while it turns by the stick; then it flies through Mars'
+    accelerator to the Moon by hand and on, level, with the views and the radar display again. Player 1 turns hard by the
+    stick in Mars, player 2 in Getsu Fune. Every client reads its radar's counters (radar_look) at each phase's ends:
+    player 3's and player 2's radar must never be turned by more than the drawn ship's lead (the largest turn written under
+    0.5 rad; other= counts the frames 0.25.2 turned by about the ship's heading), player 1's is turned while it turns
+    (written), no client's by more than the bound (big=0). Pictures of the windows at every phase of player 3.
+    Live 3 Dec (hotfix, 150 ms): client 3 other=2368/3.14, written 318 (largest 114 mrad), big=0 on every client; every
+    client's model verdicts follow player 1's heading (X4's own player on every PC)."""
+    name = 'radar'
+    minutes = 8
+    sets = ()
+    # The three-player cadet session's saved IDs (release check's cadet-3p session; the two-player one's are 9 lower):
+    # Mars' accelerator FMK-315 to the Moon (cluster_102).
+    ACCEL, ARRIVE = '00000000000006e7', 'cluster_102_sector001'
+    AWAY2 = ('cluster_48_sector001_macro', 5000, 0, 5000)          # player 2: Getsu Fune
+    FACE, WARP = 150, 200                                            # the fixtures (every plan)
+    START3 = 300
+    VIEWS = (('ext', 181), ('tgt', 182), ('std', 180), ('mode', 183), ('std2', 180))   # X4's view actions (page 1005)
+    RADAR = ('separate', 'off', 'integrated')
+    MOUSE = 7                                                        # Toggle Mouse Steering
+    TURN_TICKS = 1080                                                # 8 stick turns of 135 ticks
+    # stick turns (held: re-sent every 2 ticks) of players 1 and 2: from tick; player 3's inside its chain's turn_wait
+    TURNS = {1: 900, 2: 2100}
+    LIMIT = 11000
+    marks = ('pi_look', 'ext_look', 'tgt_look', 'std_look', 'mode_look', 'radar_separate_look', 'radar_off_look',
+             'radar_integrated_look', 'turn_look0', 'acc_look', 'acc_ext_look', 'acc_radar_look', 'turn_mid')
+
+    @staticmethod
+    def options(s):
+        s.add_argument('--clients', type=int, choices=(2, 3), default=2, help='players (clients) of the run: 3 for player 3 (the case of 3 Dec)')
+        s.add_argument('--hold', type=int, default=240, help='ticks each view and radar display stays')
+
+    @staticmethod
+    def views(a, prefix=''):
+        steps = []
+        for name, action in Radar.VIEWS:
+            steps += [(prefix + 'cam_' + name, 'op', 'input_local', 'action', action, 0), (prefix + name + '_settle', 'wait', 60),
+                      (prefix + name + '_look', 'op', 'radar_look'), (prefix + name + '_hold', 'wait', a.hold)]
+        return steps
+
+    @staticmethod
+    def chain3(a):
+        steps = [('look0', 'op', 'radar_look'), ('settle', 'wait', 60), ('pi_place', 'op', 'place'),
+                 ('thr_on', 'op', 'input', 'state', ACCELERATE, 1), ('thr', 'wait', 45), ('thr_off', 'op', 'input', 'state', ACCELERATE, 0),
+                 ('level', 'wait', 300), ('pi_look', 'op', 'radar_look'), ('pi_hold', 'wait', a.hold)]
+        steps += Radar.views(a)
+        for mode in Radar.RADAR:
+            steps += [('radar_' + mode, 'op', 'radar_display', mode), ('radar_' + mode + '_settle', 'wait', 60),
+                      ('radar_' + mode + '_look', 'op', 'radar_look'), ('radar_' + mode + '_hold', 'wait', a.hold)]
+        # mouse steering on, the stick's turns (plan entries, inside this wait: Radar.turn3), mouse steering off; then the
+        # accelerator by hand and on
+        steps += [('mouse_on', 'op', 'input_local', 'action', Radar.MOUSE, 0), ('mouse_look', 'op', 'aim_look'),
+                  ('turn_look0', 'op', 'radar_look'), ('turn_wait', 'wait', Radar.TURN_TICKS + 120)]
+        return steps + [
+                ('turn_look1', 'op', 'radar_look'), ('mouse_off', 'op', 'input_local', 'action', Radar.MOUSE, 0),
+                ('mouse_look2', 'op', 'aim_look'),
+                ('to_acc', 'op', 'goto_obj', Radar.ACCEL, [0, 0, -5000]),
+                ('before', 'poll', '^sector=cluster_101_sector001', 5, 300, 'place'),
+                ('acc_look0', 'op', 'radar_look'),
+                ('acc_on', 'op', 'input', 'state', ACCELERATE, 1), ('acc_thr', 'wait', 200), ('acc_off', 'op', 'input', 'state', ACCELERATE, 0),
+                ('jumped', 'try', '^sector=' + Radar.ARRIVE, 15, 2400, 'place'),
+                ('acc_level', 'wait', 300), ('acc_look', 'op', 'radar_look'), ('acc_hold', 'wait', a.hold)] + \
+            Radar.views(a, 'acc_') + \
+            [('acc_radar', 'op', 'radar_display', 'separate'), ('acc_radar_settle', 'wait', 60), ('acc_radar_look', 'op', 'radar_look'),
+             ('acc_radar_hold', 'wait', a.hold), ('acc_after', 'op', 'place'), ('end_look', 'op', 'radar_look')]
+
+    @staticmethod
+    def turns(start):
+        """Eight stick turns from `start` (yaw and pitch, full deflection, 90 ticks each, 45 at rest after), held as a
+        person's stick (re-sent every 2 ticks); a radar reading before and after."""
+        plan, t = [(start - 20, 'radar_look')], start
+        for _ in range(2):
+            for axis, value in ((1, 1.0), (1, -1.0), (2, 1.0), (2, -1.0)):
+                plan += [(t, 'every', 2, t + 90, [['input', 'range', axis, value]]), (t + 92, 'input', 'range', axis, 0.0)]
+                t += 135
+        return plan + [(t + 20, 'radar_look')]
+
+    @staticmethod
+    def offset(steps, name):
+        """Ticks from a chain's start to that step's start (K.chain: an op one tick, a wait of N ticks N + 1)."""
+        t = 0
+        for step in steps:
+            if step[0] == name:
+                return t
+            t += step[2] + 1 if step[1] == 'wait' else 1
+        raise KeyError(name)
+
+    @staticmethod
+    def turn3(a):
+        """The tick player 3's stick turns begin: 60 ticks into its chain's turn_wait."""
+        return Radar.START3 + Radar.offset(Radar.chain3(a), 'turn_wait') + 60
+
+    @staticmethod
+    def watch(a):
+        return [('ship_look', k) for k in PLAYERS]
+
+    @staticmethod
+    def plan(a):
+        # player 3: 5 km ahead of player 1 and 300 m to its right, looking at a point 300 m right of it: heading back
+        # parallel to player 1's (about pi: player 1's saved yaw is about 0), passing it 300 m aside
+        fixtures = [(Radar.FACE, 'slot_face', 3, 1, 5000, 300, 0, 300)] if 3 in PLAYERS else []
+        fixtures += [(Radar.WARP, 'sector_warp', 2) + Radar.AWAY2]
+        plans = []
+        for k in PLAYERS:
+            start = Radar.turn3(a) if k == 3 else Radar.TURNS[k]
+            p = list(fixtures) + [(120, 'radar_look')] + Radar.turns(start)
+            if k == 3:
+                p += [(Radar.START3, 'chain', Radar.LIMIT, Radar.chain3(a))]
+            else:   # a chain for the pictures and a reading in the middle of its turns
+                p += [(start + Radar.TURN_TICKS // 2, 'chain', 600, [('turn_mid', 'op', 'radar_look'), ('turn_rest', 'wait', 30),
+                                                                     ('turn_place', 'op', 'place')])]
+            plans.append(p)
+        return plans
+
+    @staticmethod
+    def report(check, clients, a):
+        def counters(text):
+            out = {}
+            for key in ('written', 'found', 'refill'):
+                m = re.search(r'\b%s=(\d+)' % key, text or '')
+                out[key] = int(m.group(1)) if m else None
+            for key in ('other', 'big', 'lag'):
+                m = re.search(r'\b%s=(\d+)/(\S+)' % key, text or '')
+                out[key], out[key + '_max'] = (int(m.group(1)), float(m.group(2))) if m else (None, None)
+            m = re.search(r'\bmodel=(\d+)/(\d+)/(\d+)', text or '')
+            out['model'] = tuple(int(x) for x in m.groups()) if m else None
+            m = re.search(r'\bd_mrad=\S+/\S+/([\d.]+)', text or '')
+            out['d_max'] = float(m.group(1)) if m else None      # the largest turn written, in mrad
+            return out
+        looks = {k: sorted(clients[k]['ops'].get('radar_look', [])) for k in PLAYERS}
+        steps = {k: sorted(((r['tick'], name, r['text']) for name, rows in clients[k]['steps'].items() for r in rows
+                            if name.endswith('look') or name.endswith('look0') or name.endswith('look1') or name == 'turn_mid'),
+                           key=lambda x: x[0]) for k in PLAYERS}
+        for k in PLAYERS:
+            rows = sorted([(t, 'plan', r) for t, ok, r in looks[k] if ok] + [x for x in steps[k] if 'written=' in x[2]])
+            if not rows:
+                check('radar', False, 'client %d: no radar reading' % k)
+                continue
+            first, last = counters(rows[0][2]), counters(rows[-1][2])
+            check.note('radar', 'client %d: %d readings; at the end %s' % (k, len(rows), rows[-1][2][:260]))
+            prev = first
+            for t, name, text in rows[1:]:
+                now = counters(text)
+                if None in (now['written'], prev['written']):
+                    prev = now
+                    continue
+                check.note('phase', 'client %d to tick %d (%s): written +%d other +%s big +%s found +%s refill +%s  [%s]' % (
+                    k, t, name, now['written'] - prev['written'], (now['other'] or 0) - (prev['other'] or 0),
+                    (now['big'] or 0) - (prev['big'] or 0), (now['found'] or 0) - (prev['found'] or 0),
+                    (now['refill'] or 0) - (prev['refill'] or 0), ' '.join(text.split()[:2])))
+                prev = now
+            check('big', last['big'] == 0, 'client %d: no frame refused for a turn over the bound (big=%s/%s)' % (k, last['big'], last['big_max']))
+            if k == 1:
+                start, end = Radar.TURNS[1], Radar.TURNS[1] + Radar.TURN_TICKS
+                during = [counters(r) for t, _, r in rows if start - 40 <= t <= end + 40]
+                gained = (during[-1]['written'] - during[0]['written']) if len(during) >= 2 else 0
+                check('written', gained > 0, 'client 1: its radar turned to the drawn heading while it turned (written +%d in ticks %d..%d)' % (gained, start, end))
+            else:
+                # the gate may still turn a frame by the drawn ship's lead where its model holds (players 2..N: the full
+                # model, while player 1's heading is about 0); never by the ship's heading, as 0.25.2 did (about 3 rad)
+                check('written', last['d_max'] is not None and last['d_max'] <= 500, 'client %d: no radar frame turned by the gate by more '
+                      'than 0.5 rad (written=%s, largest %s mrad; other=%s/%s: the frames 0.25.2 turned)' % (
+                          k, last['written'], last['d_max'], last['other'], last['other_max']))
+        if 3 in PLAYERS:
+            c = clients[3]
+            pi = last_answer(c, 'pi_place')
+            check('placed', bool(pi), 'player 3: put 5 km ahead of player 1 looking back: %s' % (pi['text'][:120] if pi else shown(c, 'pi_place')))
+            for mode, want in (('separate', 'active=true separate=true'), ('off', 'active=false'), ('integrated', 'active=true separate=false')):
+                row = last_answer(c, 'radar_%s_look' % mode)
+                check('display', bool(row) and row['text'].startswith(want), 'player 3: radar display %s: %s' % (mode, row['text'][:60] if row else 'no reading'))
+            for step, want in (('mouse_look', 'mouse=true'), ('mouse_look2', 'mouse=false')):
+                row = last_answer(c, step)
+                check.note('mouse', 'player 3 %s: %s (want %s)' % (step, row['text'][:80] if row else 'no reading', want))
+            jumped = last_answer(c, 'jumped', 'sector=' + Radar.ARRIVE)
+            check('accel', bool(jumped), 'player 3: by hand through the accelerator to the Moon: %s' % (
+                'at tick %d' % jumped['tick'] if jumped else 'not (%s)' % shown(c, 'acc_look0')))
+            other = counters((last_answer(c, 'end_look') or {}).get('text'))
+            check('other', (other['other'] or 0) > 0, "player 3: frames 0.25.2 would have turned, now left to X4: other=%s/%s" % (other['other'], other['other_max']))
+
+
+# ---- the get-up key on foot: nothing, for every player -----------------------------------------------------------------
+class GetUpKey:
+    """Every player (far apart: players 2 and 3 each warped into another cluster, player 1 stays in Argon Prime) stands up
+    with the get-up key, presses it again while standing, sits down by the seat (a person's look and click, op
+    seat_look; when the look finds no seat, the interact menu's "Take Command of Ship", op seat_menu), stands up once
+    more, presses the key again, goes out in its spacesuit ("Use Spacesuit") and flies home (back aboard on foot, as X4
+    brings its own player home).
+    The second press does nothing for anyone: X4 withdraws GET_UP_ACTION from its own player at the stand-up, and a
+    slot 2..N's key on foot is ignored (lockstep_pilot_foot_slots.h pfslot_get_up, counted walk_keys); only the seat's
+    click sits a player down. The trigger audit of 4 Dec (run 20261204-170506, three clients): the press while standing
+    sat players 2 and 3 back into their seats, player 1 stayed up, and their suit_out was refused (seated)."""
+    name = 'getupkey'
+    minutes = 7
+    marks = ('still_up', 'seated', 'in_suit')
+    sets = ('native_gate_battle_engage=false',)
+    LIMIT = 9000
+    START = 400
+    GET_UP = 0x115                      # INPUT_ACTION_GET_UP
+    APART = SeatSplit.APART             # slot -> its ship into another cluster; player 1 stays in Argon Prime
+    WARP_AT = 100
+
+    @staticmethod
+    def options(s):
+        s.add_argument('--clients', type=int, choices=(2, 3), default=3, help='players (clients) of the run')
+        s.add_argument('--near', action='store_true', help='no warp: every player stays in Argon Prime')
+
+    @staticmethod
+    def chain(k, a):
+        g = GetUpKey.GET_UP
+        return [
+            ('settle', 'wait', 60),
+            ('stand', 'op', 'input', 'action', g, 0),
+            ('stand_wait', 'wait', 240),
+            ('up', 'op', 'foot_where'),
+            ('press', 'op', 'input', 'action', g, 0),           # standing: nothing, for every player
+            ('press_wait', 'wait', 300),
+            ('still_up', 'op', 'foot_where'),
+            ('sit_down', 'until', '^seat_look result=', 'seat_look', 2400),
+            ('sit_settle', 'wait', 60),
+            ('sit_menu', 'op', 'seat_menu'),                     # the look found no seat: the interact menu's way
+            # A ship's NPC pilot back in the chair after the stand-up (716e20's signal) is told to leave by the click and
+            # the player stays on foot; the next click takes the empty chair (X4's ControlPositionAction, for player 1 as
+            # for players 2..N: lockstep_pilot_helm.h). Seated already: nothing.
+            ('sit_menu_wait', 'wait', 300),
+            ('sit_menu2', 'op', 'seat_menu'),
+            ('sit_menu2_wait', 'wait', 300),
+            ('sit_menu3', 'op', 'seat_menu'),
+            ('sit_wait', 'wait', 240),
+            ('seated', 'op', 'foot_where'),
+            ('stand2', 'op', 'input', 'action', g, 0),
+            ('stand2_wait', 'wait', 240),
+            ('press2', 'op', 'input', 'action', g, 0),
+            ('press2_wait', 'wait', 300),
+            ('up2', 'op', 'foot_where'),
+            ('suit', 'op', 'suit_out'),
+            ('suit_wait', 'wait', 300),
+            ('in_suit', 'op', 'foot_where'),
+            ('home', 'op', 'suit_home', 1500),
+            ('home_wait', 'wait', 240),
+            ('back', 'op', 'foot_where'),
+        ]
+
+    @staticmethod
+    def watch(a):
+        return [('ship_look', k) for k in PLAYERS]
+
+    @staticmethod
+    def plan(a):
+        warps = [] if a.near else [(GetUpKey.WARP_AT, 'sector_warp', j) + GetUpKey.APART[j] for j in PLAYERS if j in GetUpKey.APART]
+        return [warps + [(GetUpKey.START, 'chain', GetUpKey.LIMIT, GetUpKey.chain(k, a))] for k in PLAYERS]
+
+    @staticmethod
+    def where(c, name):
+        """That step's foot_where answer as a dict (occupied, container, controlled: X4's own answers on that client)."""
+        row = last_answer(c, name, 'player=')
+        return dict(re.findall(r'(\w+)=(\S+)', row['text'])) if row else None
+
+    @staticmethod
+    def report(check, clients, a):
+        for k in PLAYERS:
+            c = clients[k]
+            w = {n: GetUpKey.where(c, n) for n in ('up', 'still_up', 'seated', 'up2', 'in_suit', 'back')}
+            def occupied(n):
+                return w[n].get('occupied') if w[n] else None
+            def text(n):
+                return ' '.join('%s=%s' % (x, w[n].get(x)) for x in ('occupied', 'container', 'controlled')) if w[n] else shown(c, n)
+            check('stood', occupied('up') == '0', 'player %d: up with the key: %s' % (k, text('up')))
+            check('key_on_foot', occupied('still_up') == '0', 'player %d: the key again while standing, still on foot: %s' % (k, text('still_up')))
+            sit = last_answer(c, 'sit_down', 'seat_look result=')
+            menus = [last_answer(c, n, 'seat_menu result=') for n in ('sit_menu', 'sit_menu2', 'sit_menu3')]
+            clicks = sum(1 for m in menus if m and 'result=performed' in m['text'])
+            how = 'click' if sit and 'result=clicked' in sit['text'] else 'menu x%d' % clicks if clicks else 'none'
+            check('sat', how != 'none' and occupied('seated') not in (None, '0'),
+                  'player %d: sat down by the seat (%s): %s; %s; %s' % (k, how, sit['text'][:400] if sit else shown(c, 'sit_down'),
+                                                                     ' / '.join(m['text'][:160] if m else '-' for m in menus), text('seated')))
+            check('key_on_foot2', occupied('up2') == '0', 'player %d: up again, the key again, still on foot: %s' % (k, text('up2')))
+            suit, seat = occupied('in_suit'), occupied('seated')
+            check('suit', suit not in (None, '0') and suit != seat, 'player %d: out in its suit (%s; its ship %s)' % (k, text('in_suit'), seat))
+            ship = w['up'].get('container') if w['up'] else None
+            check('home', bool(w['back']) and w['back'].get('container') == ship and ship not in (None, '0'),
+                  'player %d: home aboard its ship %s: %s' % (k, ship, text('back')))
+
+    @staticmethod
+    def logs_report(check, logs, a):
+        rows = []
+        for n, path in enumerate(logs, 1):
+            lines = [x for x in rig.read_lines(Path(path)) if ' walk_keys=' in x]
+            last = lines[-1] if lines else ''
+            keys, clicks = re.search(r' walk_keys=(\d+)', last), re.search(r' seat_clicks=(\d+)', last)
+            rows.append((keys and int(keys.group(1)), clicks and int(clicks.group(1))))
+            check.note('foot_keys', 'client %d: walk_keys=%s seat_clicks=%s' % (n, keys and keys.group(1), clicks and clicks.group(1)))
+        others = len(PLAYERS) - 1
+        # a seat its ship's NPC pilot holds takes two clicks (the first sends the NPC away): at least one per player
+        check('walk_keys', all(r[0] == 2 * others and r[1] is not None and r[1] >= others for r in rows) and len(set(rows)) == 1,
+              'every client the same: %d presses of players 2..N on foot ignored and at least %d seat clicks (walk_keys/seat_clicks %s)' %
+              (2 * others, others, ', '.join('%s/%s' % r for r in rows)))
+
+
+# ---- a player's view on another player's escort as it comes into the sector (the 19800 split) -----------------------
+class ViewRead:
+    """The 19800 split of the 0.25.2 game of 3 Dec (game 8cbc0e33, three players, relay): from tick 18440, two ticks
+    after player 2 came into the sector where a cadet wingmate flew with the player it escorts, client 2 alone refreshed
+    a ship's navigation state between the bank swap and the path determinism walk (PATH_DETERMINISM stamps parted, one
+    controller more 'current' a frame); the census differed on the wingmate's timing at 19800 and 21600. A journal replay
+    of that game (no view use of player 2's, only its inputs) stays in sync with and without native_gate_nav_local_hold.
+    Here player 2 leaves Mars and comes back into it twice while it uses its view on a cadet wingmate there: by hand
+    through the Asteroid Belt's accelerator to Mars, then put 1.5 km from the wingmate; each time the wingmate becomes its
+    target at once, the map is opened and centred on it, then the external target view and the cockpit again.
+    --clients 3: on that game's own cadet save (tick 12605: --snapshot and --session of it, its DLC set); the wingmate is
+    player 1's, 1665dd (ProtectShip on player 1's ship), and player 1 flies about by the stick, the wingmate after it
+    (client 2's present stage reads player 1's ship, X4's player ship on every client; on the 2-player session that read
+    refreshed it early). Player 3 stays. --clients 2: on the 0.25.2 release check's two-player hotfix cadet session (tick
+    0: both players and player 1's wingmate 171a69, MoveToObject, at the start in Mars); player 1 stays until the last
+    leg, in which it throttles up (tick PASS) and flies past player 2 at 60 m while client 2 looks at it, its target,
+    from the cockpit (pictures of a ship whose present reads the hold keeps, in motion). Run it twice: --set
+    native_gate_nav_local_hold=false (the release's behaviour) and the default. Pictures of every window at each
+    arrival, with the map, in the target view and in the cockpit."""
+    name = 'viewread'
+    minutes = 7
+    sets = ()
+    MARS, BELT = 'cluster_101_sector001', 'cluster_100_sector001'
+    # by the run's players: the Asteroid Belt's accelerator to Mars and the wingmate (saved IDs of that run's save)
+    BELT_ACC = {3: '000000000006d0d2', 2: '0000000000000a79'}
+    WINGMATE = {3: '00000000001665dd', 2: '0000000000171a69'}
+    VIEW_TARGET, VIEW_COCKPIT = 182, 180  # X4's view actions (page 1005): external target view, cockpit
+    START = 300
+    LIMIT = 15000
+    marks = ('acc_jumped', 'acc_map_look', 'acc_ext_look', 'acc_std_look', 'warp_jumped', 'warp_map_look', 'warp_ext_look',
+             'warp_std_look', 'end') + tuple('pass_look%d' % i for i in range(24))
+
+    @staticmethod
+    def options(s):
+        s.add_argument('--clients', type=int, choices=(2, 3), default=2, help='players (clients) of the run: 3 on the save of the game of 3 Dec, 2 on the two-player cadet session')
+        s.add_argument('--away', type=int, default=600, help='ticks player 2 stays out of Mars before each arrival')
+        s.add_argument('--hold', type=int, default=900, help='ticks the map stays open on the wingmate')
+        s.add_argument('--view', type=int, default=300, help='ticks of the external target view and of the cockpit after it')
+
+    @staticmethod
+    def look(prefix, a):
+        w = ViewRead.WINGMATE[len(PLAYERS)]
+        return [
+            (prefix + '_target', 'op', 'target_obj', w),                 # as a click on it, the tick it is there
+            (prefix + '_map', 'op', 'menu_open', 'MapMenu'),
+            (prefix + '_map_wait', 'wait', 60),
+            (prefix + '_map_zoom', 'op', 'map_zoom', 3000, w),          # the map centred on the wingmate, 3 km out
+            (prefix + '_map_look', 'op', 'menus_shown'),
+            (prefix + '_map_hold', 'wait', a.hold),
+            (prefix + '_map_close', 'op', 'menu_close', 'MapMenu'),
+            (prefix + '_ext', 'op', 'input_local', 'action', ViewRead.VIEW_TARGET, 0),
+            (prefix + '_ext_wait', 'wait', 60),
+            (prefix + '_ext_look', 'op', 'place'),
+            (prefix + '_ext_hold', 'wait', a.view),
+            (prefix + '_std', 'op', 'input_local', 'action', ViewRead.VIEW_COCKPIT, 0),
+            (prefix + '_std_wait', 'wait', 60),
+            (prefix + '_std_look', 'op', 'place'),
+            (prefix + '_std_hold', 'wait', a.view),
+        ]
+
+    @staticmethod
+    def chain2(a):
+        v = ViewRead
+        acc, wing = v.BELT_ACC[len(PLAYERS)], v.WINGMATE[len(PLAYERS)]
+        return [
+            ('belt', 'op', 'goto_obj', acc, [0, 0, -5000]),            # 5 km in front of it, looking at it
+            ('belt_before', 'poll', '^sector=' + v.BELT, 5, 300, 'place'),
+            ('belt_wait', 'wait', a.away),
+            ('acc_on', 'op', 'input', 'state', ACCELERATE, 1),
+            ('acc_thrust', 'wait', 200),
+            ('acc_off', 'op', 'input', 'state', ACCELERATE, 0),
+            ('acc_jumped', 'try', '^sector=' + v.MARS, 2, 2400, 'place'),
+        ] + v.look('acc', a) + [
+            ('away', 'op', 'goto_obj', acc, 5000),
+            ('away_before', 'poll', '^sector=' + v.BELT, 5, 300, 'place'),
+            ('away_wait', 'wait', a.away),
+            ('warp_in', 'op', 'goto_obj', wing, 1500),
+            ('warp_jumped', 'try', '^sector=' + v.MARS, 1, 600, 'place'),
+        ] + v.look('warp', a) + [('end', 'op', 'place')] + (v.flyby() if len(PLAYERS) == 2 else [])
+
+    @staticmethod
+    def watch(a):
+        return [('ship_look', k) for k in PLAYERS]
+
+    @staticmethod
+    def plan(a):
+        plans = []
+        for k in PLAYERS:
+            p = [(120, 'escort_look')]                                          # every client, the same tick
+            if k == 2:
+                p += [(ViewRead.START, 'chain', ViewRead.LIMIT, ViewRead.chain2(a))]
+            else:   # stays; a chain for its pictures and places
+                p += [(ViewRead.START, 'chain', 600, [('stay', 'op', 'place'), ('stay_wait', 'wait', 300), ('end', 'op', 'place')])]
+            if k == 1 and len(PLAYERS) == 3:   # the escorted player flies about (its wingmate follows: a path every tick)
+                p += ViewRead.fly(ViewRead.START + 300, ViewRead.FLY_END)
+            if k == 1 and len(PLAYERS) == 2:   # the fly-by: player 1 throttles up and flies on
+                p += [(ViewRead.PASS, 'input', 'state', ACCELERATE, 1), (ViewRead.PASS + 60, 'input', 'state', ACCELERATE, 0)]
+            plans.append(p)
+        return plans
+
+    # --clients 2, last: player 1's ship, the one client 2's present stage reads (the hold keeps those reads), throttles up
+    # at PASS and flies on; player 2, put 600 m ahead of it and 60 m aside when its chain is over, looks at it from the
+    # cockpit, its target, as it flies past: pictures every PASS_EVERY ticks
+    PASS, PASS_LOOKS, PASS_EVERY = 6100, 24, 15
+    P1SHIP = {2: '00000000000af50b'}
+
+    @staticmethod
+    def flyby():
+        v = ViewRead
+        steps = [('pass_go', 'op', 'goto_obj', v.P1SHIP[2], [60, 0, 600]), ('pass_settle', 'wait', 20),
+                 ('pass_target', 'op', 'target_slot', 1), ('pass_std', 'op', 'input_local', 'action', v.VIEW_COCKPIT, 0),
+                 ('pass_wait', 'wait', 30)]
+        for i in range(v.PASS_LOOKS):
+            steps += [('pass_look%d' % i, 'op', 'place'), ('pass_gap%d' % i, 'wait', v.PASS_EVERY - 2)]
+        return steps
+
+    FLY_END = 9000
+
+    @staticmethod
+    def fly(start, end):
+        """Throttle up a little, then yaw and pitch by half the stick (held: re-sent every 2 ticks) in turn, 300 ticks
+        each with 60 at rest, from `start` to `end`; throttle up again every fourth turn."""
+        plan, t, n = [], start, 0
+        while t + 360 <= end:
+            if n % 4 == 0:
+                plan += [(t, 'input', 'state', ACCELERATE, 1), (t + 30, 'input', 'state', ACCELERATE, 0)]
+            axis, value = ((1, 0.5), (2, 0.4), (1, -0.5), (2, -0.4))[n % 4]
+            plan += [(t + 40, 'every', 2, t + 300, [['input', 'range', axis, value]]), (t + 302, 'input', 'range', axis, 0.0)]
+            t, n = t + 360, n + 1
+        return plan
+
+    @staticmethod
+    def report(check, clients, a):
+        c = clients[2]
+        for leg, what in (('acc', 'by hand through the accelerator'), ('warp', 'put beside the wingmate')):
+            got = last_answer(c, leg + '_jumped', 'sector=' + ViewRead.MARS)
+            check(leg, bool(got), 'player 2: into Mars %s: %s' % (what, 'at tick %d' % got['tick'] if got else 'not (%s)' % shown(c, leg + '_jumped')))
+            target = last_answer(c, leg + '_target')
+            check(leg + '_target', bool(target), 'player 2: the wingmate its target: %s' % (target['text'][:80] if target else shown(c, leg + '_target')))
+            shown_map = last_answer(c, leg + '_map_look')
+            check(leg + '_map', bool(shown_map) and 'MapMenu' in shown_map['text'], 'player 2: the map open: %s' % (
+                shown_map['text'][:80] if shown_map else shown(c, leg + '_map_look')))
+
+
+# ---- the empire's menus and a container magnet (4 Dec: the actions of a long empire game, docs/VIDEO_CHECK.md) -------
+APART = {1: ('cluster_01_sector001_macro', 12000, 2000, 12000), 3: ('cluster_15_sector001_macro', 12000, 2000, 12000)}
+APART_AT = 20          # the canonical warp of players 1 and 3 into other clusters (player 2 stays in the start sector)
+
+
+def apart_warps(a):
+    """The scenarios empire and magnet: players 1 and 3 into other clusters at APART_AT (every client's plan), unless --together."""
+    return [] if getattr(a, 'together', False) else [(APART_AT, 'sector_warp', j) + APART[j] for j in PLAYERS if j in APART]
+
+
+def money_of(text, key='money'):
+    """A number of an own_station row (station=CODE/money=N/subs=N ... estimate=N player=N), or None."""
+    m = re.search(r'(?:^|[ /])%s=(-?\d+)' % key, text or '')
+    return int(m.group(1)) if m else None
+
+
+class Empire:
+    """Each player, in a cluster of its own (player 1 and 3 warped away, player 2 in the start sector), opens the Player
+    Information menu on its own client and goes through Empire Overview, Statistics, Transaction Log and Account
+    Management (the left bar's handler); there it takes money out of its station's account (the slider and Confirm) and
+    presses the station's Accept Estimate and Confirm; then it assigns its fleet courier to that station as "Trade for
+    commander" and its fleet miner as "Mine for commander" (the interact menu's AssignCommander order).
+    --existing STATION --near SECTOR,X,Y,Z --fleet K=TRADER,MINER (a session made from a player's own save): no station
+    fixture; every player is warped beside that existing station of the save and works on it, with ships of the save;
+    --research K: player K also opens the Research menu and starts the first research it offers."""
+    name = 'empire'
+    minutes = 8
+    marks = ('overview', 'stats', 'transactionlog', 'accounts', 'withdrawn', 'estimated', 'station_end')
+    TRADERS, MINERS = Routines.TRADERS, Routines.MINERS
+    sets = Routines.sets
+    READY_AT = 90          # the stations (station_ready below each player's ship: canonical)
+    WITHDRAW = 500000
+    PAGES = (('overview', 'empire'), ('stats', 'stats'), ('transactionlog', 'transactionlog'), ('accounts', 'accounts'))
+    LIMIT = 9000
+
+    @staticmethod
+    def options(s):
+        s.add_argument('--clients', type=int, choices=(2, 3), default=2, help='3: a third player in a third cluster (menus and accounts only)')
+        s.add_argument('--together', action='store_true', help='no warp: every player stays in the start sector')
+        s.add_argument('--hold', type=int, default=150, help='ticks each page stays open')
+        s.add_argument('--existing', metavar='STATION', help="saved ID of a station of the save's player: no station fixture, every player works on it")
+        s.add_argument('--near', metavar='SECTOR,X,Y,Z', help='with --existing: where the players are warped (sector macro, metres in it); player j 1500 m further east')
+        s.add_argument('--fleet', action='append', default=[], metavar='K=TRADER,MINER', help="with --existing: player K's courier and miner (saved IDs of the save's)")
+        s.add_argument('--research', type=int, default=0, metavar='K', help='player K opens the Research menu and starts the first research it offers')
+
+    @staticmethod
+    def fleets(a):
+        """{player: (courier, miner)}: the save's ships of --fleet, else the fixture's."""
+        if getattr(a, 'existing', None):
+            return {int(k): tuple(v.split(',')) for k, v in (f.split('=', 1) for f in a.fleet)}
+        return {k: (Empire.TRADERS[k], Empire.MINERS[k]) for k in Empire.TRADERS}
+
+    @staticmethod
+    def more_sets(a):
+        ships = [s for pair in Empire.fleets(a).values() for s in pair]
+        return ["native_gate_ui_replay_fleet={%s}" % ','.join("'%s'" % s for s in ships)] if getattr(a, 'existing', None) and ships else []
+
+    @staticmethod
+    def chain(k, a):
+        steps = [('station', 'poll', 'same=true', 10, 900, 'own_station'),
+                 ('open', 'op', 'menu_open', 'PlayerInfoMenu', 'empire'),
+                 ('open_wait', 'wait', 30),
+                 ('overview', 'op', 'menu_look', 'PlayerInfoMenu'),
+                 ('overview_hold', 'wait', a.hold)]
+        for name, mode in Empire.PAGES[1:]:          # the left bar's buttons
+            steps += [('to_' + name, 'op', 'menu_call', 'PlayerInfoMenu', 'buttonTogglePlayerInfo', mode),
+                      (name + '_wait', 'wait', 30),
+                      (name, 'op', 'menu_look', 'PlayerInfoMenu'),
+                      (name + '_hold', 'wait', a.hold)]
+        steps += [('before', 'op', 'own_station'),
+                  ('withdraw', 'op', 'account_move', Empire.WITHDRAW),
+                  ('withdraw_wait', 'wait', 60),
+                  ('withdrawn', 'op', 'own_station'),
+                  ('estimate', 'op', 'account_estimate'),
+                  ('estimate_wait', 'wait', 60),
+                  ('estimated', 'op', 'own_station'),
+                  ('close', 'op', 'menu_close', 'PlayerInfoMenu'),
+                  ('close_wait', 'wait', 30),
+                  ('closed', 'op', 'menu_look', 'PlayerInfoMenu')]
+        if k == a.research:
+            steps += [('research_open', 'op', 'menu_open', 'ResearchMenu'),
+                      ('research_wait', 'wait', 60),
+                      ('research', 'op', 'research_look'),
+                      ('research_go', 'op', 'research_start'),
+                      ('research_go_wait', 'wait', 60),
+                      ('research_after', 'op', 'research_look'),
+                      ('research_hold', 'wait', a.hold),
+                      ('research_close', 'op', 'menu_close', 'ResearchMenu'),
+                      ('research_close_wait', 'wait', 30),
+                      ('research_closed', 'op', 'menu_look', 'ResearchMenu')]
+        fleet = Empire.fleets(a)
+        if k in fleet:
+            trader, miner = fleet[k]
+            steps += [('entry_assign', 'op', 'menu_entry', 'InteractMenu', 'buttonAssignCommander'),
+                      ('assign_trade', 'op', 'assign', trader, 'own_station', 'trade'),
+                      ('assign_mine', 'op', 'assign', miner, 'own_station', 'mining'),
+                      ('trader', 'try', 'commander=[1-9]', 10, 900, 'ship_look', trader),
+                      ('miner', 'try', 'commander=[1-9]', 10, 900, 'ship_look', miner)]
+        return steps + [('settle', 'wait', 120), ('station_end', 'op', 'own_station')]
+
+    @staticmethod
+    def watch(a):
+        return [('stations_money',), ('account',)]
+
+    @staticmethod
+    def plan(a):
+        if a.existing:
+            sector, x, y, z = a.near.split(',')
+            fixtures = [(15, 'sector_warp', j, sector, float(x) + 1500 * (j - 1), float(y), float(z)) for j in PLAYERS]
+        else:
+            fixtures = apart_warps(a) + [(40, 'wallet', 1000000)] + [(Empire.READY_AT, 'station_ready', j, (j - 1) * 9000) for j in PLAYERS]
+        return [fixtures + [(200 + 30 * (k - 1), 'chain', Empire.LIMIT, Empire.chain(k, a))] for k in PLAYERS]
+
+    @staticmethod
+    def report(check, clients, a):
+        for k in PLAYERS:
+            c = clients[k]
+            row = last_answer(c, 'station', 'station=')
+            check('station', bool(row) and 'same=true' in row['text'], "player %d's station in its own sector: %s" % (k, shown(c, 'station')))
+            for name, mode in Empire.PAGES:
+                row = last_answer(c, name)
+                ok = bool(row) and 'shown=true' in row['text'] and ('mode=%s ' % mode) in row['text'] + ' '
+                check('page', ok, "player %d's Player Information on %s: %s" % (k, mode, row['text'][:120] if row else 'no row'))
+            before, after, estimated = (last_answer(c, n, 'station=') for n in ('before', 'withdrawn', 'estimated'))
+            took = (money_of(before['text']) - money_of(after['text'])) if before and after else None
+            check('withdraw', shown(c, 'withdraw').startswith('confirmed') and took is not None and took >= Empire.WITHDRAW * 0.95,
+                  "player %d: the slider and Confirm answered %s; the station's account %s -> %s" % (
+                      k, shown(c, 'withdraw', 80), money_of(before['text']) if before else '-', money_of(after['text']) if after else '-'))
+            want = money_of(after['text'], 'estimate') if after else None
+            got = money_of(estimated['text']) if estimated else None
+            check('estimate', shown(c, 'estimate').startswith('confirmed') and want is not None and got is not None and abs(got - want) <= max(1000, want * 0.02),
+                  "player %d: Accept Estimate and Confirm answered %s; the estimate %s, the account after %s" % (k, shown(c, 'estimate', 80), want, got))
+            row = last_answer(c, 'closed')
+            check('closed', bool(row) and 'shown=false' in row['text'], "player %d's menu after Escape: %s" % (k, row['text'][:80] if row else 'no row'))
+            if k == a.research:
+                before, started, after = last_answer(c, 'research'), last_answer(c, 'research_go'), last_answer(c, 'research_after')
+                ware = rig.field(started['text'], 'started') if started else None
+                check('research', bool(ware) and bool(after) and ('running=' in after['text']) and (ware + ':') in after['text'],
+                      "player %d's Research menu: before %s; Start answered %s; after %s" % (
+                          k, before['text'][:120] if before else 'no row', started['text'][:80] if started else 'no row', after['text'][:160] if after else 'no row'))
+                row = last_answer(c, 'research_closed')
+                check('closed', bool(row) and 'shown=false' in row['text'], "player %d's Research menu after Escape: %s" % (k, row['text'][:80] if row else 'no row'))
+            if k in Empire.fleets(a):
+                station = rig.field((last_answer(c, 'station_end', 'station=') or {'text': ''})['text'], 'id')
+                for name, what in (('trader', 'Trade for commander'), ('miner', 'Mine for commander')):
+                    row = last_answer(c, name, 'commander=')
+                    commander = rig.field(row['text'], 'commander') if row else None
+                    check('assigned', bool(station) and commander == station, "player %d's %s (%s): commander %s, its station %s (assign answered %s)" % (
+                        k, name, what, commander, station, shown(c, 'assign_' + ('trade' if name == 'trader' else 'mine'), 40)))
+                end = last_answer(c, 'station_end', 'station=')
+                check.note('station', 'player %d: %s' % (k, end['text'][:160] if end else 'no row'))
+                entry_checks(check, c, k, (('assign', 'InteractMenu', 'buttonAssignCommander'),))
+
+
+class Magnet:
+    """Each player, in a cluster of its own (player 1 and 3 warped away, player 2 in the start sector), drops cargo from
+    its ship (the map's Drop) and takes it back with the container magnet: X4's key held (input state LOOTMAGNET), the
+    drops float to the ship and are collected. Player 1's is X4's own behaviour; player 2's must be the same (playtest of
+    3 Dec: a player could not pick up cargo holding the key)."""
+    name = 'magnet'
+    minutes = 6
+    marks = ('dropped', 'control', 'pull_look', 'regained')
+    WARE, HELD, DROPPED = Deploy.WARE, Deploy.HELD, Deploy.DROPPED
+    LOOTMAGNET = 0x50
+    sets = ()
+    LIMIT = 6000
+
+    @staticmethod
+    def options(s):
+        s.add_argument('--clients', type=int, choices=(2, 3), default=2, help='3: a third player in a third cluster')
+        s.add_argument('--together', action='store_true', help='no warp: every player stays in the start sector')
+        s.add_argument('--drift', type=int, default=150, help='ticks between the drop and the key')
+        s.add_argument('--hold', type=int, default=1200, help='ticks the key may be held for the cargo to come back')
+        s.add_argument('--control', type=int, default=450, help='ticks without the key before it (the drops must stay out)')
+        s.add_argument('--moving', action='store_true', help="no stop first: each ship flies on at its start speed (X4's stop key otherwise)")
+
+    @staticmethod
+    def chain(k, a):
+        rest = [('rest', 'op', 'input', 'action', 0x7b, 0), ('rest_wait', 'wait', 150)] if not a.moving else []
+        return rest + [('at_drop', 'op', 'place'),
+                ('cargo_start', 'op', 'cargo', Magnet.WARE),
+                ('drop', 'op', 'drop_cargo', Magnet.WARE, Magnet.DROPPED),
+                ('dropped', 'try', '^amount=%d ' % (Magnet.HELD - Magnet.DROPPED), 10, 300, 'cargo', Magnet.WARE),
+                ('drift', 'wait', a.drift),
+                ('drops', 'op', 'drops_look'),
+                # the control: without the key the drops stay out (the hold must still read what was left)
+                ('control_wait', 'wait', a.control),
+                ('control', 'op', 'cargo', Magnet.WARE),
+                ('control_drops', 'op', 'drops_look'),
+                ('at_key', 'op', 'place'),
+                ('magnet_on', 'op', 'input', 'state', Magnet.LOOTMAGNET, 1),
+                ('pulling', 'wait', 90),
+                ('pull_look', 'op', 'drops_look'),
+                ('regained', 'try', '^amount=%d ' % Magnet.HELD, 10, a.hold, 'cargo', Magnet.WARE),
+                ('magnet_off', 'op', 'input', 'state', Magnet.LOOTMAGNET, 0),
+                ('settle', 'wait', 60),
+                ('drops_end', 'op', 'drops_look'),
+                ('cargo_end', 'op', 'cargo', Magnet.WARE)]
+
+    @staticmethod
+    def watch(a):
+        return [('cargo', Magnet.WARE, j) for j in PLAYERS]
+
+    @staticmethod
+    def plan(a):
+        fixtures = apart_warps(a) + [(40, 'hold_stock', j, Magnet.WARE, Magnet.HELD) for j in PLAYERS]
+        return [fixtures + [(150 + 30 * (k - 1), 'chain', Magnet.LIMIT, Magnet.chain(k, a))] for k in PLAYERS]
+
+    @staticmethod
+    def report(check, clients, a):
+        for k in PLAYERS:
+            c = clients[k]
+            start = last_answer(c, 'cargo_start')
+            check('fixture', bool(start) and start['text'].startswith('amount=%d ' % Magnet.HELD), "player %d's hold at the start: %s" % (k, shown(c, 'cargo_start', 80)))
+            row = held(c, 'dropped', '^amount=%d ' % (Magnet.HELD - Magnet.DROPPED))
+            check('dropped', bool(row), 'player %d: %s; drops near the ship then: %s' % (
+                k, 'dropped %d at tick %d' % (Magnet.DROPPED, row['tick']) if row else 'the drop answered %s, the hold %s' % (shown(c, 'drop', 40), shown(c, 'dropped', 60)),
+                shown(c, 'drops', 60)))
+            row = last_answer(c, 'control')
+            check('control', bool(row) and row['text'].startswith('amount=%d ' % (Magnet.HELD - Magnet.DROPPED)),
+                  'player %d: %d ticks without the key the hold read %s (drops: %s)' % (k, a.control, shown(c, 'control', 60), shown(c, 'control_drops', 60)))
+            row = held(c, 'regained', '^amount=%d ' % Magnet.HELD)
+            if row:
+                on = last_answer(c, 'magnet_on')
+                check.note('pull', 'player %d: back %d ticks after the key (at the drop: %s; at the key: %s)' % (
+                    k, row['at'] - on['at'], speed_of(c, 'at_drop'), speed_of(c, 'at_key')) if on else 'player %d: no key row' % k)
+            check('magnet', bool(row), 'player %d: %s (the key: %s; drops after 3 s of it: %s; at the end: %s)' % (
+                k, 'the cargo was back in the hold at tick %d' % row['tick'] if row else 'the cargo did not come back (the hold: %s)' % shown(c, 'cargo_end', 60),
+                shown(c, 'magnet_on', 40), shown(c, 'pull_look', 40), shown(c, 'drops_end', 40)))
+
+
+class MagnetPair:
+    """The 3 Dec playtest's case (players 2 and 3 near each other, the host far away): player 1 is warped into another
+    cluster and never presses the key; players 2 and 3 are warped 400 m apart into one sector, stop, drop cargo and hold
+    the container magnet's key (input state LOOTMAGNET) in three phases: both stopped and overlapping (player 3 from 150
+    ticks after player 2), stopped one after the other, then flying (thrust) and overlapping. Every client reads every
+    player's magnet flag (gate.pilot_magnet: Player+0x8a68c) and both holds every 10 ticks: a player's flag must follow
+    its own key alone on every client, and the drops must come back to the holds of players whose key is down.
+    Live 4 Dec (run mp3, player 2 first): the flags followed each player's own key on every client and X4's feedback
+    showed on the key's own client alone, in sync; X4 gave every drop in reach to the magnet that was on first (player 2
+    took player 3's 20 as well, 400 m away), so player 3's key found nothing left; in the moving phase the ships flew
+    at about 260 m/s and the drops lay 2.6 km behind when the key went down. --first 3: player 3 presses first in every
+    phase; the moving phase now flies slower (15 ticks of throttle) and holds the key 1 s after the drop."""
+    name = 'magnetpair'
+    minutes = 4
+    marks = ('on_1', 'held_1', 'off_1', 'on_2', 'held_2', 'on_3', 'held_3')
+    WARE, DROPPED = Deploy.WARE, Deploy.DROPPED
+    HELD = 80              # three drops of 20 each player, whoever's magnet takes them
+    LOOTMAGNET, STOP, THRUST = 0x50, 0x7b, 13
+    PLACES = {1: ('cluster_01_sector001_macro', 12000, 2000, 12000), 2: ('cluster_15_sector001_macro', 5000, 0, 5000),
+              3: ('cluster_15_sector001_macro', 5400, 0, 5000)}
+    HOLD, LAG, EVERY, START = 600, 150, 10, 150
+    sets = ()
+    LIMIT = 7000
+
+    @staticmethod
+    def options(s):
+        s.add_argument('--clients', type=int, choices=(3,), default=3, help='three players: 1 far away, 2 and 3 together')
+        s.add_argument('--hold', type=int, default=MagnetPair.HOLD, help='ticks each key is held')
+        s.add_argument('--first', type=int, choices=(2, 3), default=2, help='the player who presses first in every phase')
+
+    @staticmethod
+    def key(k, phase, a, first):
+        """One player's key in one phase: on, held, off; `first`: this player presses first (else LAG ticks later). Both
+        players' lists take the same ticks (the phases stay aligned)."""
+        on, off = ('on_%d' % phase, 'op', 'input', 'state', MagnetPair.LOOTMAGNET, 1), ('off_%d' % phase, 'op', 'input', 'state', MagnetPair.LOOTMAGNET, 0)
+        held = ('held_%d' % phase, 'op', 'cargo', MagnetPair.WARE)
+        after = ('after_%d' % phase, 'op', 'cargo', MagnetPair.WARE)
+        lag = MagnetPair.LAG if phase != 2 else a.hold + MagnetPair.LAG
+        if first:
+            return [on, ('hold_%d' % phase, 'wait', a.hold), held, off, ('pad_%d' % phase, 'wait', lag), after]
+        return [('lag_%d' % phase, 'wait', lag), on, ('hold_%d' % phase, 'wait', a.hold), held, off, after]
+
+    @staticmethod
+    def chain(k, a):
+        W, first = MagnetPair.WARE, k == getattr(a, 'first', 2)
+        steps = [('stop', 'op', 'input', 'action', MagnetPair.STOP, 0), ('stop_wait', 'wait', 120)]
+        for phase in (1, 2, 3):
+            if phase == 3:
+                steps += [('thrust_on', 'op', 'input', 'state', MagnetPair.THRUST, 1), ('thrust', 'wait', 15),
+                          ('thrust_off', 'op', 'input', 'state', MagnetPair.THRUST, 0), ('thrust_settle', 'wait', 120)]
+            steps += [('at_drop_%d' % phase, 'op', 'place'), ('before_%d' % phase, 'op', 'cargo', W),
+                      ('drop_%d' % phase, 'op', 'drop_cargo', W, MagnetPair.DROPPED), ('drift_%d' % phase, 'wait', 300 if phase != 3 else 30),
+                      ('control_%d' % phase, 'op', 'cargo', W), ('at_key_%d' % phase, 'op', 'place')]
+            steps += MagnetPair.key(k, phase, a, first)
+        return steps + [('stop_end', 'op', 'input', 'action', MagnetPair.STOP, 0), ('end_wait', 'wait', 150), ('cargo_end', 'op', 'cargo', W)]
+
+    @staticmethod
+    def watch(a):
+        return [('cargo', MagnetPair.WARE, j) for j in PLAYERS]
+
+    @staticmethod
+    def plan(a):
+        last = int(MagnetPair.minutes * 60 * 30) - 160
+        fixtures = [(15, 'sector_warp', j) + MagnetPair.PLACES[j] for j in PLAYERS] + \
+            [(40, 'hold_stock', j, MagnetPair.WARE, MagnetPair.HELD) for j in PLAYERS]
+        look = [(100, 'every', MagnetPair.EVERY, last, [('magnet_look',), ('cargo', MagnetPair.WARE, 2), ('cargo', MagnetPair.WARE, 3)])]
+        far = [('far', 'op', 'place'), ('far_wait', 'wait', 4000), ('far_end', 'op', 'place')]   # player 1: only where it is
+        return [fixtures + look + [(MagnetPair.START, 'chain', MagnetPair.LIMIT, MagnetPair.chain(k, a) if k in (2, 3) else far)] for k in PLAYERS]
+
+    @staticmethod
+    def logs_report(check, logs, a):
+        feedback_report(check, logs, (2, 3))
+
+    @staticmethod
+    def flags(text):
+        """{slot: flag} of a magnet_look reading '1=0.0,2=1.1,3=0.0'."""
+        return {int(s): int(f) for s, f, _ in re.findall(r'(\d+)=(\d+)\.(\d+)', text or '')}
+
+    @staticmethod
+    def report(check, clients, a):
+        looks = {n: sorted((t, r) for t, ok, r in clients[n]['ops'].get('magnet_look', []) if ok) for n in PLAYERS}
+        for n in PLAYERS:
+            check('reading', bool(looks[n]) and all(MagnetPair.flags(r) for _, r in looks[n]),
+                  'client %d: %d magnet readings (%s)' % (n, len(looks[n]), looks[n][-1][1] if looks[n] else 'none'))
+        # the flags only: the hum (the second figure) plays on the player's own client and the notice counters are each
+        # client's own (its key: own, another's: kept)
+        flagsat = {n: {t: MagnetPair.flags(r) for t, r in looks[n]} for n in PLAYERS}
+        same = [t for t in flagsat[1] if any(flagsat[n].get(t) not in (None, flagsat[1][t]) for n in PLAYERS)]
+        hums = {n: sorted({int(s) for _, r in looks[n] for s, _, h in re.findall(r'(\d+)=(\d+)\.(\d+)', r) if h == '1'}) for n in PLAYERS}
+        check('same', not same, "every player's magnet flag read the same on every client (the hum played for players: %s)" % (
+            ', '.join('client %d %s' % (n, hums[n] or '-') for n in PLAYERS)) if not same else
+              'the clients read the flags differently at %d ticks, first %d: %s' % (len(same), same[0], ' / '.join(dict(looks[n]).get(same[0], '-') for n in PLAYERS)))
+        windows = {}
+        for k in (2, 3):
+            c = clients[k]
+            windows[k] = []
+            for phase in (1, 2, 3):
+                on, off = last_answer(c, 'on_%d' % phase), last_answer(c, 'off_%d' % phase)
+                if on and off:
+                    windows[k].append((phase, on['tick'], off['tick']))
+        for n in PLAYERS:
+            ones = [t for t, r in looks[n] if MagnetPair.flags(r).get(1)]
+            check('host', not ones, "client %d: player 1's magnet %s" % (n, 'stayed off (player 1 never pressed)' if not ones else 'was on at tick %d' % ones[0]))
+            for k in (2, 3):
+                wrong = []
+                for t, r in looks[n]:
+                    flag = MagnetPair.flags(r).get(k)
+                    inside = any(on + 30 <= t <= off for _, on, off in windows[k])
+                    outside = not any(on - 5 <= t <= off + 30 for _, on, off in windows[k])
+                    if (inside and flag != 1) or (outside and flag != 0):
+                        wrong.append((t, flag, 'held' if inside else 'released'))
+                check('flag', not wrong and bool(windows[k]), "client %d: player %d's magnet %s" % (
+                    n, k, 'followed its own key alone (%s)' % ', '.join('phase %d %d..%d' % w for w in windows[k]) if not wrong else
+                    'read %s at tick %d with its key %s (%d such readings)' % (wrong[0][1], wrong[0][0], wrong[0][2], len(wrong))))
+        for phase, what in ((1, 'stopped, both holding'), (2, 'stopped, one after the other'), (3, 'flying, both holding')):
+            got = {}
+            for k in (2, 3):
+                c = clients[k]
+                control, heldrow, before = last_answer(c, 'control_%d' % phase), last_answer(c, 'held_%d' % phase), last_answer(c, 'before_%d' % phase)
+                amount = lambda row: int(rig.field(row['text'], 'amount') or -1) if row else None
+                got[k] = (amount(before), amount(control), amount(heldrow))
+                check('control', got[k][1] is not None and got[k][0] is not None and got[k][1] == got[k][0] - MagnetPair.DROPPED,
+                      'phase %d (%s), player %d: dropped %d, the hold %s -> %s before its key' % (phase, what, k, MagnetPair.DROPPED, got[k][0], got[k][1]))
+                check.note('speed', 'phase %d, player %d: at the drop %s; at the key %s' % (phase, k, speed_of(c, 'at_drop_%d' % phase), speed_of(c, 'at_key_%d' % phase)))
+            # X4 gives a drop to any magnet in reach: the phase's drops together must reach the holds of the players whose
+            # key was down (each one's own drop back is a note)
+            if all(None not in got[k] for k in (2, 3)):
+                gained = {k: got[k][2] - got[k][1] for k in (2, 3)}
+                check('pickup', sum(gained.values()) == 2 * MagnetPair.DROPPED,
+                      'phase %d (%s): of the %d dropped, player 2 took %d and player 3 took %d with their keys down' % (
+                          phase, what, 2 * MagnetPair.DROPPED, gained[2], gained[3]))
+            else:
+                check('pickup', False, 'phase %d (%s): a hold was not read (%s)' % (phase, what, got))
+            for k in (2, 3):
+                before, control, at_end = got[k]
+                check.note('own', 'phase %d (%s), player %d: %s after %d ticks of its key (before the drop %s; the other player: %s)' % (
+                    phase, what, k, 'its cargo was back, %s' % at_end if None not in got[k] and at_end >= before else 'its hold read %s' % at_end,
+                    a.hold, before, got[5 - k][2]))
+
+
+def feedback_report(check, logs, actors):
+    """X4's input feedback per player (lockstep_input_feedback.h): every client's INPUT_FEEDBACK rows. A row of slot k is
+    'own' on client k and 'held' (no text there; its voice line queued for slot k) on every other client; no call moved
+    the simulation's word (drew=0); each acting slot's inputs reached the feedback on every client the same number of
+    times. Passed rows (this client's own UI, the simulation outside a replay) are listed, not judged."""
+    rows = {n: [] for n in PLAYERS}
+    for n, path in zip(PLAYERS, logs):
+        for _, text in gate_rows(path, ('INPUT_FEEDBACK ',)):
+            f = dict(re.findall(r'(\w+)=(\S+)', text))
+            rows[n].append((int(f.get('tick', 0)), int(f.get('slot', 0)), f.get('kind'), f.get('site'), f.get('caller'), f.get('line'),
+                            int(f.get('drew', 0))))
+    for n in PLAYERS:
+        replayed = [r for r in rows[n] if r[1]]
+        wrong = [r for r in replayed if r[2] != ('own' if r[1] == n else 'held')]
+        check('feedback', bool(replayed) and not wrong, 'client %d: %d replayed feedback calls (%s)%s' % (
+            n, len(replayed), ', '.join('slot %d %s x%d' % (k, kind, sum(1 for r in replayed if r[1] == k and r[2] == kind))
+                                        for k, kind in sorted({(r[1], r[2]) for r in replayed})),
+            '' if not wrong else ': WRONG at tick %d (slot %d %s)' % (wrong[0][0], wrong[0][1], wrong[0][2])))
+        drew = [r for r in rows[n] if r[6]]
+        check('feedback_rng', not drew, 'client %d: %s' % (n, 'no feedback call moved the simulation word' if not drew else
+                                                            '%d calls moved it, first tick %d slot %d' % (len(drew), drew[0][0], drew[0][1])))
+        passed = [r for r in rows[n] if not r[1]]
+        if passed:
+            check.note('feedback_passed', 'client %d: %d calls outside a replay (own UI or simulation): %s' % (
+                n, len(passed), ', '.join('tick %d site %s caller %s line %s' % (r[0], r[3], r[4], r[5]) for r in passed[:4])))
+    for k in actors:
+        counts = {n: sorted((r[0], r[5]) for r in rows[n] if r[1] == k) for n in PLAYERS}
+        check('feedback_same', len({tuple(v) for v in counts.values()}) == 1 and bool(counts[k]),
+              "slot %d's inputs reached the feedback %s" % (k, 'at the same ticks with the same lines on every client (%d calls: %s)' % (
+                  len(counts[k]), ', '.join('%d:%s' % x for x in counts[k][:6])) if len({tuple(v) for v in counts.values()}) == 1 and counts[k] else
+                  'differently: ' + ' / '.join('client %d %d calls' % (n, len(counts[n])) for n in PLAYERS)))
+
+
+class DockFeed:
+    """X4's input feedback per player (4 Dec report: docking requests showed on both players' screens): player 1 docks at MMJ-623
+    in the snapshot's sector while players 2 and 3, together in another cluster (cluster_15), dock at the trading station
+    BAQ-115 (player 3 a little later; every player put about 4 km from its station); player 2 first switches its travel drive and SETA by their keys once each. Before
+    its flight each player presses the dock key (INPUT_ACTION 0xaf, X4's handler calls the action feedback) and asks
+    QuickDock (its feedback too); the flight's own requests are RequestDockAt (MD's answers, per player since 21 Nov).
+    Every client's INPUT_FEEDBACK rows: a call for slot k is 'own' on client k and 'held' (no ticker there, the voice
+    line queued for slot k) on the others; none moved the simulation's word; every player docked."""
+    name = 'dockfeed'
+    minutes = 4
+    sets = ()
+    marks = ('travel_on', 'seta_on', 'dock_key_wait', 'quickdock_wait', ('docked', 'dock', '^docked'))
+    DOCK_KEY = 0xaf
+    FAR_STATION, PAIR_STATION = '0000000000040496', '00000000000130c9'    # MMJ-623 (cluster_14), BAQ-115 (cluster_15)
+    # BAQ-115 at (64302, -38, 46348) in cluster_15_sector001 (its zone at 65059/0/55852, the station 757 m / 9504 m off it);
+    # MMJ-623 at (37605, 1235, 119282) in cluster_14_sector001 (zone003 at 45572/0/108138): each player put about 4 km off
+    PLACES = {1: ('cluster_14_sector001_macro', 34600, 1235, 116300), 2: ('cluster_15_sector001_macro', 61300, 0, 43300),
+              3: ('cluster_15_sector001_macro', 61700, 0, 43300)}
+    LIMIT = 6800
+    FLIGHT = 4000
+
+    @staticmethod
+    def options(s):
+        s.add_argument('--clients', type=int, choices=(3,), default=3, help='three players: 1 far away, 2 and 3 together')
+
+    @staticmethod
+    def chain(k, a):
+        keys = [('dock_key', 'op', 'input', 'action', DockFeed.DOCK_KEY, 0), ('dock_key_wait', 'wait', 90),
+                ('quickdock', 'op', 'quickdock'), ('quickdock_wait', 'wait', 90)]
+        station = DockFeed.FAR_STATION if k == 1 else DockFeed.PAIR_STATION
+        flight = [('dock', 'until', '^docked', 'dock_station', station, DockFeed.FLIGHT), ('docked_look', 'op', 'place')]
+        if k == 1:
+            return [('wait_first', 'wait', 450)] + keys + flight
+        steps = [('start', 'op', 'mode_look')]
+        if k == 2:   # its keys, once each, while player 3 waits beside it
+            for mode, key, word in (('travel', ('op', 'travel_key'), 'activity=travel '), ('seta', ('op', 'seta_key'), 'activity=seta ')):
+                steps += [(mode,) + key, (mode + '_on', 'try', word, 5, 300, 'mode_look'), (mode + '_hold', 'wait', 150),
+                          (mode + '_key2',) + key, (mode + '_off', 'try', 'activity=none ', 5, 300, 'mode_look'), (mode + '_rest', 'wait', 60)]
+        else:
+            steps += [('pair_wait', 'wait', 600)]
+        return steps + keys + flight
+
+    @staticmethod
+    def watch(a):
+        return [('ship_look', j) for j in PLAYERS]
+
+    @staticmethod
+    def plan(a):
+        fixtures = [(15, 'sector_warp', j) + DockFeed.PLACES[j] for j in PLAYERS] + [(30, 'dock_kit', j) for j in PLAYERS] + \
+            [(30, 'inv_seed', 2, Seta.WARE, 1)]
+        return [fixtures + [(120 + 30 * (k - 1), 'chain', DockFeed.LIMIT, DockFeed.chain(k, a))] for k in PLAYERS]
+
+    @staticmethod
+    def report(check, clients, a):
+        for k in PLAYERS:
+            c = clients[k]
+            docked = last_answer(c, 'dock', 'docked')
+            check('docked', bool(docked), 'player %d: %s' % (k, 'docked at %s at tick %d' % (
+                'MMJ-623 (far away)' if k == 1 else 'BAQ-115 (with the other player)', docked['tick']) if docked else 'NOT docked'))
+        for k in PLAYERS:
+            check.note('keys', 'player %d: dock key %s; QuickDock %s' % (k, shown(clients[k], 'dock_key', 80).strip() or '-',
+                                                                       shown(clients[k], 'quickdock', 80).strip() or '-'))
+        c = clients[2]
+        for mode in ('travel', 'seta'):
+            on, off = last_answer(c, mode + '_on'), last_answer(c, mode + '_off')
+            check.note(mode, 'player 2: %s on %s, off %s' % (mode, 'at %d' % on['tick'] if on else 'never seen', 'at %d' % off['tick'] if off else 'never seen'))
+
+    @staticmethod
+    def logs_report(check, logs, a):
+        feedback_report(check, logs, (1, 2, 3))
+
+
+def speed_of(c, step):
+    """'speed=N pos=X,Y,Z' of a place row (the ship's speed in m/s and its place in the sector), or '-'."""
+    row = last_answer(c, step)
+    m = re.search(r'pos=(\S+) speed=(-?\d+)', row['text']) if row else None
+    return 'speed=%s m/s pos=%s' % (m.group(2), m.group(1)) if m else '-'
+
+
+SCENARIOS = {s.name: s for s in (ApXTalk, ApSteer, ApTargets, Bounty, Scene, Gates, GatesNear, Trade, Orders, Orders2, Crew, ShipBuy, Refit, RefitOrder, Repair, Wing, ShipSell, CrewMove, FleetTrade, Deploy, Rules, Systems, Settings, Storage, Exchange, Hostile, TradeLoop, LoopCollect, Claim, Mining, WingSet, Routines, DockPair, MapOpen, ConvMenu, MapDrag, Guidance, CourseOffers, CoursePos, AimTarget, Interact, Reps, ItemTrader, Hack, Rooms, Apart, Accelerator, Modes, OtherShipMenus, Highway, LocalHighway, HudBoxes, GetsuFields, EffectViews, ZoneHop, NearTurn, NearCap, MapTravel, Explore, Provoke, Seta, Leave, Close, Radar, SeatSplit, Research, EmpBomb, GetUpKey, ViewRead, Empire, Magnet, MagnetPair, DockFeed, HighwayLaps, Triggers, PerfFar, PerfHighway)}
 
 
 def ai_docks(plan):
@@ -6032,9 +9348,36 @@ def swap_targets(scenario, args):
     return swapped
 
 
+# --elsewhere K: player K is put into a cluster of its own at the start and does nothing there, while the others play the
+# scenario (the user's rule of 3 Dec: every live test with players far apart; the scenario's checks are the others').
+PARK = {1: ('cluster_01_sector001_macro', 12000, 2000, 12000), 2: ('cluster_15_sector001_macro', 12000, 2000, 12000),
+        3: ('cluster_48_sector001_macro', 5000, 0, 5000)}
+PARK_AT = 15
+
+
+def park_plan(plan, parked):
+    """Each parked player's chain replaced by a look at where it was put; the warps in every client's plan (canonical)."""
+    warps = [(PARK_AT, 'sector_warp', j) + PARK[j] for j in sorted(parked)]
+    out = []
+    for i, client in enumerate(plan):
+        k = i + 1
+        entries = [e for e in client if not (k in parked and len(e) > 1 and e[1] == 'chain')]
+        if k in parked:
+            sector = PARK[k][0][:-len('_macro')]
+            entries.append((PARK_AT + 30, 'chain', 3000, [('parked', 'poll', '^sector=' + sector, 10, 900, 'place'), ('park_look', 'op', 'place')]))
+        out.append(warps + entries)
+    return out
+
+
+def acting(args):
+    """The players whose chains are the scenario's (not --elsewhere)."""
+    return tuple(k for k in PLAYERS if k not in (getattr(args, 'elsewhere', None) or ()))
+
+
 def full_plan(scenario, args, minutes=None):
     """The scenario's plan per client with the watch's readings added to each."""
-    readings = watch_rows(scenario.watch(args), minutes or getattr(args, 'minutes', None) or scenario.minutes)
+    readings = watch_rows(scenario.watch(args), minutes or getattr(args, 'minutes', None) or
+                          (scenario.length(args) if hasattr(scenario, 'length') else scenario.minutes))
     plan = scenario.plan(args)
     if getattr(args, 'swap', False):          # player 2's chain starts when player 1's would have, and the other way round
         starts = [[e[0] for e in client if len(e) > 1 and e[1] == 'chain'] for client in plan]
@@ -6044,6 +9387,8 @@ def full_plan(scenario, args, minutes=None):
         plan = [[(e[0] + ticks,) + tuple(e[1:]) if i == k - 1 and len(e) > 1 and e[1] == 'chain' else e for e in client] for i, client in enumerate(plan)]
     if getattr(args, 'ai_dock', False):
         plan = ai_docks(plan)
+    if getattr(args, 'elsewhere', None):
+        plan = park_plan(plan, set(args.elsewhere))
     return [list(client) + readings for client in plan]
 
 
@@ -6056,12 +9401,23 @@ def delay_value(text):
 
 
 def report(scenario, logs, run_dir, args):
+    global PLAYERS
     clients = {k: parse(path) for k, path in zip(PLAYERS, logs)}
     check = Checks()
-    common_checks(check, clients, logs, run_dir)
-    scenario.report(check, clients, args)
-    if hasattr(scenario, 'logs_report'):
-        scenario.logs_report(check, logs, args)
+    common_checks(check, clients, logs, run_dir, getattr(scenario, 'EXPECTED_ERRORS', ()), getattr(scenario, 'EXPECTED_STOPS', ()))
+    every = PLAYERS
+    if getattr(args, 'elsewhere', None):          # the scenario's checks are those of the players who played it
+        for k in sorted(args.elsewhere):
+            check('parked', bool(held(clients[k], 'parked', '^sector=')), 'player %d in another cluster: %s' % (k, shown(clients[k], 'park_look', 120)))
+        PLAYERS = acting(args)
+    try:
+        scenario.report(check, clients, args)
+        if hasattr(scenario, 'logs_report'):
+            scenario.logs_report(check, logs, args)
+        if hasattr(scenario, 'run_report'):   # a scenario that also reads the run folder (errors.log: how each X4 ended)
+            scenario.run_report(check, logs, run_dir, args)
+    finally:
+        PLAYERS = every
     if getattr(args, 'ai_dock', False):
         ai_dock_note(check, clients, logs)
     if scenario is Guidance:   # what the guidance script heard for players 2..N, on each client (native_gate_player_guidance.xml)
@@ -6071,6 +9427,8 @@ def report(scenario, logs, run_dir, args):
         md_note(check, logs, 'FOOT_AVATAR_GUIDE', 'guide_md')
         md_note(check, logs, 'FOOT_AVATAR_HELD', 'held_md')
         md_note(check, logs, 'FOOT_AVATAR_GUIDE_TRY', 'guide_try_md')
+    if scenario is HighwayLaps:   # no stall over a second (the relay's rows, each client's long steps)
+        stall_check(check, logs, run_dir)
     if scenario is Interact:   # each client's dock menu opens: a person's (via=tab|back) and the automatic ones it kept out
         md_note(check, logs, 'UI_DOCKED_MENU', 'dock_menu')
     if scenario in (Reps, ItemTrader, Crew):   # the conversation's picture on its owner's monitor only (lockstep_md_media.h talk)
@@ -6087,10 +9445,10 @@ def run(scenario, args):
         os.environ['X4LS_FIRST_PROFILE'] = str(args.first_profile)
     sys.path.insert(0, str(ROOT / 'src'))
     from lockstep.launcher import profile          # after X4LS_FIRST_PROFILE: it names the profiles of clients 1 and 2
-    if (ROOT / '.local/x4ls/session.json').exists():
+    if (ROOT / '.local/x4ls/session.json').exists() and not getattr(args, 'overlay_only', None):   # an overlay for another PC starts nothing here
         print('this checkout has a launcher session recorded: run `python tools/x4ls.py clean` first')
         return 2
-    minutes = args.minutes or scenario.minutes
+    minutes = args.minutes or (scenario.length(args) if hasattr(scenario, 'length') else scenario.minutes)   # apxtalk: by its players
     work = ROOT / '.local/action-tests'
     work.mkdir(parents=True, exist_ok=True)
     overlay = work / 'overlay'
@@ -6118,16 +9476,18 @@ def run(scenario, args):
     made = subprocess.run([sys.executable, str(ROOT / 'tools/build_play_overlay.py'), '--snapshot', str(args.snapshot), '--gate-dll', str(args.gate_dll),
                            '--out', str(overlay), '--players', str(len(PLAYERS)), '--mode', args.mode, '--minutes', str(minutes), '--save-every', '0'] +
                           (['--session', str(args.session)] if getattr(args, 'session', None) else []) +
+                          (scenario.overlay_args(args) if hasattr(scenario, 'overlay_args') else []) +
                           [x for extra in sets for x in ('--set', extra)], cwd=ROOT, env=env, capture_output=True, text=True)
-    (work / 'overlay.log').write_text(made.stdout + made.stderr, encoding='utf-8')
+    ((args.overlay_only if getattr(args, 'overlay_only', None) else work) / 'overlay.log').write_text(made.stdout + made.stderr, encoding='utf-8')
     if made.returncode:
         print('the overlay was not built (%s):\n%s' % (work / 'overlay.log', (made.stdout + made.stderr)[-600:]))
         return 2
     if getattr(args, 'overlay_only', None):
         import shutil
         shutil.copyfile(args.snapshot, args.overlay_only / 'session-save.xml.gz')
-        print('overlay %s and its snapshot session-save.xml.gz (%d minutes): play them with 2 clients there, then' % (overlay, minutes))
-        print('  python tools/dev/action_tests.py report %s CLIENT1_LOG CLIENT2_LOG --run RUN_DIR (the same scenario options)' % scenario.name)
+        print('overlay %s and its snapshot session-save.xml.gz (%d minutes): play them with %d clients there, then' % (overlay, minutes, len(PLAYERS)))
+        print('  python tools/dev/action_tests.py report %s %s --run RUN_DIR (the same scenario options)' % (
+            scenario.name, ' '.join('CLIENT%d_LOG' % k for k in PLAYERS)))
         return 0
     before = set((ROOT / '.local/runs').glob('2*')) if (ROOT / '.local/runs').exists() else set()
     command = [sys.executable, str(ROOT / 'tools/x4ls.py'), 'play', '--clients', str(len(PLAYERS)), '--overlay', str(overlay), '--snapshot', str(args.snapshot),
@@ -6148,6 +9508,9 @@ def run(scenario, args):
                 run_dir = fresh[-1] if fresh else None
             errors = [x for x in rig.read_lines(run_dir / 'errors.log') if x.strip()] if run_dir else []
             if host.poll() is not None or (errors and started is None):
+                if started and hasattr(scenario, 'done') and scenario.done(args, wait=Close.WAIT_LIMIT + 15):
+                    outcome = 0          # the scenario ended the clients itself (Close): the host went with them
+                    break
                 print('the session did not get going%s; see %s' % (': ' + errors[0].strip()[:300] if errors else '', work / 'host.log'))
                 break
             if run_dir and started is None and re.search(r'^NATIVE_GATE tick=\d{3,} ', '\n'.join(rig.read_lines(run_dir / 'relay.log')[-3:]), re.M):
@@ -6173,10 +9536,13 @@ def run(scenario, args):
                                 print('no picture of client %d: %s' % (c, error))
             if hasattr(scenario, 'during'):   # a scenario's own input beside the plan (MapDrag: window-message drags)
                 scenario.during(args, pids, clients, run_dir)
-            if any(c['stops'] for c in clients.values()):
+            if hasattr(scenario, 'done') and scenario.done(args):
+                outcome = 0              # the scenario's own end (Close: both windows closed, both X4 gone or dumped)
+                break
+            if any(c['stops'] for c in clients.values()) and not (hasattr(scenario, 'busy') and scenario.busy(args)):
                 outcome = 0
                 break
-            if all(c['end'] for c in clients.values()):
+            if all(c['end'] for c in clients.values()) and not hasattr(scenario, 'done'):
                 # ...and on to the world capture after the last step (every CAPTURE_EVERY ticks): what the actions left
                 # behind is compared between the clients there, not only the players' records on the way
                 due = (max(c['end']['tick'] for c in clients.values()) // CAPTURE_EVERY + 1) * CAPTURE_EVERY + 60
@@ -6219,6 +9585,9 @@ def main(argv=None):
                              help="player K's chain starts TICKS later (who comes second at a shared station, menu or person)")
             one.add_argument('--mode', choices=('coop', 'factions'), default='coop',
                              help="the session's mode: one shared company (coop) or every player's own (factions: own money, ships, stations)")
+            one.add_argument('--elsewhere', action='append', type=int, default=[], metavar='K',
+                             help="player K is put into a cluster of its own at the start (sector_warp, every client's plan) and "
+                                  "does nothing; the others play the scenario far from it, and the checks are theirs")
             one.add_argument('--swap', action='store_true',
                              help="player 1 gets player 2's ships, stations and targets and player 2 player 1's, and player 2's "
                                   "chain starts first (beside a plain run: is a difference between the players the session's or the world's)")

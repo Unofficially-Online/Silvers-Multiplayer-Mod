@@ -174,6 +174,42 @@ class DlcSets(unittest.TestCase):
         self.assertIn('<extension id="ego_dlc_ventures" enabled="false" />', content)
         self.assertNotIn('<extension id="ego_dlc_ventures" enabled="true" />', content)
 
+    def test_a_session_runs_the_dlcs_its_save_was_made_with(self):
+        """Live 4 Dec 2026: a save made with X4LS_DLC_OFF=ego_dlc_mini_01,ego_dlc_mini_02, continued where both are
+        installed: X4 made their sectors at the load, and a station being built there split the clients from tick 1."""
+        self.enterContext(mock.patch.object(game, 'NOT_IN_VIEWS', frozenset({'ego_dlc_ventures'})))   # no X4LS_DLC_OFF of the PC
+        extensions = self.root / 'game/extensions'
+        for name in ('ego_dlc_split', 'ego_dlc_boron', 'ego_dlc_mini_01', 'ego_dlc_mini_02'):
+            (extensions / name).mkdir(parents=True)
+            (extensions / name / 'content.xml').write_text(f'<content id="{name}" version="900">', encoding='utf-8')
+        (self.root / 'game/X4.exe').write_text('exe')
+        save = self.root / 'without-minis.xml'
+        save.write_text(save_text('<patch extension="ego_dlc_split" version="900" name="Split Vendetta"/>\n'
+                                  '<patch extension="ego_dlc_boron" version="900" name="Kingdom End"/>\n'), encoding='utf-8')
+        said = []
+        leave = game.leave_out_for(save, self.root / 'game', said.append)
+        self.assertEqual(leave, ('ego_dlc_mini_01', 'ego_dlc_mini_02'))
+        self.assertEqual(said, ['without-minis.xml was made without Hyperion Pack, Envoy Pack: this session\'s X4 leave them out'])
+        links = []
+        view = game.create_view(self.root / 'game', self.root / 'lanes/c1', leave_out=leave,
+                                junction=lambda target, link: (links.append(link.name), link.mkdir()))
+        self.assertEqual(sorted(name for name in links if name.startswith('ego_dlc_')), ['ego_dlc_boron', 'ego_dlc_split'])
+        self.assertEqual(game.dlc_ids(view), ['ego_dlc_boron', 'ego_dlc_split'])
+        # the save's own set, more or less of it: nothing left out; a save no X4 save, or no save: nothing either
+        same = self.root / 'all.xml'
+        same.write_text(save_text(''.join(f'<patch extension="{n}" version="900" name="{n}"/>\n' for n in
+                                          ('ego_dlc_split', 'ego_dlc_boron', 'ego_dlc_mini_01', 'ego_dlc_mini_02'))), encoding='utf-8')
+        self.assertEqual(game.leave_out_for(same, self.root / 'game', said.append), ())
+        (self.root / 'fake.xml.gz').write_bytes(b'SAVE-1')
+        self.assertEqual(game.leave_out_for(self.root / 'fake.xml.gz', self.root / 'game', said.append), ())
+        self.assertEqual(game.leave_out_for(None, self.root / 'game', said.append), ())
+        # a save made with a DLC this PC does not run: refused before X4 drops what it brought
+        terran = self.root / 'terran.xml'
+        terran.write_text(save_text('<patch extension="ego_dlc_split" version="900" name="Split Vendetta"/>\n'
+                                    '<patch extension="ego_dlc_terran" version="900" name="Cradle of Humanity"/>\n'), encoding='utf-8')
+        with self.assertRaisesRegex(SystemExit, 'Cradle of Humanity'):
+            game.leave_out_for(terran, self.root / 'game', said.append)
+
     def test_mismatch_names_missing_extra_and_other_versions(self):
         used = {'ego_dlc_split': '900', 'ego_dlc_boron': '900', 'ego_dlc_terran': '900'}
         self.assertEqual(game.dlc_mismatch(used, dict(used)), ([], [], []))

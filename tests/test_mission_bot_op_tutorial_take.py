@@ -3,6 +3,7 @@ in-game tutorial through an MD cue of its own, signalled inside that player's sl
 LuaJIT with the bot world's exports (tests/mission_bot_harness.py); the MD is checked for form, for its agreement with
 the Lua op and, when the game data is at hand, for its agreement with the stock tutorial scripts."""
 import os
+import sys
 import re
 import unittest
 import xml.etree.ElementTree as ET
@@ -12,7 +13,9 @@ from mission_bot_harness import ROOT, base
 
 DEV = ROOT / 'tools/dev'
 MD = DEV / 'native_gate_bot_op_tutorial_take.xml'
-GAMEDATA = Path(os.environ.get('X4LAN_GAMEDATA', ROOT.parent / 'X4-Multiplayer-audit/.local/x4ls/gamedata'))
+sys.path.insert(0, str(ROOT / 'src'))
+from lockstep.launcher.gamedata import current as gamedata_tree  # noqa: E402  (the cache's tree)
+GAMEDATA = gamedata_tree(Path(os.environ.get('X4LAN_GAMEDATA', ROOT.parent / 'X4-Multiplayer-audit/.local/x4ls/gamedata')))
 X4RE = Path(os.environ.get('X4LAN_X4RE', ROOT.parent / 'x4-re'))
 
 # The script's tools: slot_signal notes what it is asked (slot, signal name, value, the extra list); slot k's ship is

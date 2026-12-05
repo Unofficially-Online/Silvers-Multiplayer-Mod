@@ -19,7 +19,7 @@ static void test_rf_frametick(void *frame,unsigned char loading) {
 static void test_rf_plan(void) {
     const int64_t f=1000000;int64_t at=0;int late=0;
     /* Room before the deadline: render at the next frame slot, never earlier than one interval after the last frame. */
-    rf_plan_in in={1,100*f/1000,133*f/1000,95*f/1000,f/60,8*f/1000};
+    rf_plan_in in={1,100*f/1000,133*f/1000,95*f/1000,f/60,8*f/1000,0};
     assert(rf_plan(&in,&at,&late)==RF_PLAN_RENDER && at==95*f/1000+f/60 && !late);
     in.last_start=50*f/1000;assert(rf_plan(&in,&at,&late)==RF_PLAN_RENDER && at==in.now);
     /* No room: step (the pace hold waits for the deadline). */

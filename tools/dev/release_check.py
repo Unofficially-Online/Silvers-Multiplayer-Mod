@@ -1130,6 +1130,13 @@ def wait_for_suites(repo, log=print, limit=1800, poll=15):
         time.sleep(poll)
 
 
+def game_args(env=None):
+    """x4ls play's --game from X4LS_PLAY_GAME (another 9.00 install: 2 Dec, the pinned C:/x4-900-pinned after Steam's
+    update of the installed X4), else none (the launcher finds Steam's)."""
+    game = (os.environ if env is None else env).get('X4LS_PLAY_GAME')
+    return ['--game', game] if game else []
+
+
 def play_once(repo, overlay, snapshot, lane, name, first_profile, clients=None, solo=None, log=print, timeout=None, allowed=None,
               until=None):
     """One x4ls play (see play). until(logs) -> True ends the run early (the check has its rows): its X4 are closed, and the
@@ -1146,6 +1153,7 @@ def play_once(repo, overlay, snapshot, lane, name, first_profile, clients=None, 
         cmd += ['--display', lane.display]
     if lane.lanes:
         cmd += ['--lanes', lane.lanes]
+    cmd += game_args()
     host_log = WORK / 'logs' / (name + '.log')
     host_log.parent.mkdir(parents=True, exist_ok=True)
     env = dict(os.environ, X4LS_FIRST_PROFILE=str(first_profile), X4LS_FOCUS_HOLD=str(FOCUS_HOLD))
@@ -1464,7 +1472,7 @@ def census_diff(run, limit=20):
     try:
         sys.path.insert(0, str(ROOT / 'src'))
         from lockstep.launcher import game as launcher_game
-        x4 = launcher_game.find_install() / 'X4.exe'
+        x4 = Path(os.environ['X4LS_PLAY_GAME']) / 'X4.exe' if os.environ.get('X4LS_PLAY_GAME') else launcher_game.find_install() / 'X4.exe'
     except Exception:
         x4 = None
     cmd = [sys.executable, str(DEV / 'census_record_diff.py'), str(Path(run) / 'client1'), str(Path(run) / 'client2'), '--limit', str(limit)]

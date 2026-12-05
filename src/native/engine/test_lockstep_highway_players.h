@@ -1,7 +1,8 @@
 /* Every player's own superhighway (lockstep_highway_players.h): a highway's player is X4's when its ship is in it, else
  * the slot 2..N ship it recorded (first come), else the first seated slot ship in it; the camera calls of its scene,
  * booster and controllers answer that ship, the add / remove tests answer the recorded slot ship as X4's player's, the
- * flight model's ID test the player's ID; slots 2, 3 and 8; the sites by CAS, the tick check, another module's view. */
+ * flight model's ID test the player's ID; slots 2, 3 and 8; many laps of two highway chains with no remove at the far ends (3 Dec:
+ * records of a highway's player hold only while it rides); the sites by CAS, the tick check, another module's view. */
 static unsigned char tdhwp_vt[8],tdhwp_other_vt[8];
 static unsigned char *tdhwp_ships[PILOT_SLOTS+1],*tdhwp_native;
 static unsigned char *tdhwp_slot(unsigned k) {return k<=PILOT_SLOTS?tdhwp_ships[k]:NULL;}
@@ -26,7 +27,7 @@ static void test_highway_players(void) {
     hwp_fn.camera=tdhwp_native_fn;hwp_fn.ship=tdhwp_native_fn;hwp_fn.id=tdhwp_native_id;hwp_fn.highway_vt=tdhwp_vt;hwp_slot_ship=tdhwp_slot;
     pilot_slots[0].object=ships[1];tdhwp_native=ships[1];
     memset(hwp_records,0,sizeof(hwp_records));hwp_installed=1;
-    hwp_calls[0]=hwp_calls[1]=hwp_calls[2]=0;hwp_follow=hwp_players=hwp_ids=hwp_recorded_count=hwp_released=hwp_full=hwp_no_highway=0;
+    hwp_calls[0]=hwp_calls[1]=hwp_calls[2]=0;hwp_follow=hwp_players=hwp_ids=hwp_recorded_count=hwp_released=hwp_full=hwp_no_highway=hwp_stale=hwp_shared=0;
     const unsigned slots[3]={2,3,8};
     for(unsigned j=0;j<3;j++) {
         const unsigned k=slots[j],l=j==2?2:k+1;   /* slot k rides the highway; slot l (another slot) comes later */
@@ -52,36 +53,117 @@ static void test_highway_players(void) {
         out=NULL;hwp_out_rule(10,NULL,&out,npc,highway);assert(out==ships[1]);
         /* the scene's start (slot 701) asks again: the same answer */
         out=NULL;hwp_out_rule(12,NULL,&out,ships[k],highway);assert(out==ships[k]);
-        /* slot l enters the same highway, parented to the scene: its traffic; the camera still slot k's */
-        TDHWP_PUT(ships[l],0x70,scene);
-        out=NULL;hwp_out_rule(10,NULL,&out,ships[l],highway);assert(out==ships[1]);
+        /* slot l enters the same highway (header, two players in one highway): X4's player's ship too, never the scene's
+         * traffic, at slot 129 and at the scene's start; not recorded (slot k stays the scene's player: the camera slot k's) */
+        TDHWP_PUT(ships[l],0x70,highway);
+        {   const LONG64 shared=hwp_shared,players=hwp_players;
+            out=NULL;hwp_out_rule(10,NULL,&out,ships[l],highway);assert(out==ships[l] && hwp_record_of(highway)==ships[k]);
+            out=NULL;hwp_out_rule(12,NULL,&out,ships[l],highway);assert(out==ships[l] && hwp_record_of(highway)==ships[k]);
+            assert(hwp_shared==shared+2 && hwp_players==players);}
         out=NULL;hwp_out_rule(0,NULL,&out,scene,NULL);assert(out==ships[k]);
-        /* the flight model: slot k's ID is the player's, slot l's not, the NPC's not */
+        out=NULL;hwp_out_rule(12,NULL,&out,npc,highway);assert(out==ships[1]);   /* the NPC: the scene's traffic, as X4's */
+        /* the flight model: slot k's ID and slot l's are the player's (each rides as X4's player), the NPC's not */
         {uint64_t id=0;memcpy(&id,ships[k]+8,8);assert(hwp_id_rule(13,NULL,id)==id);
-         memcpy(&id,ships[l]+8,8);assert(hwp_id_rule(14,NULL,id)==0x3f201u);
+         memcpy(&id,ships[l]+8,8);assert(hwp_id_rule(14,NULL,id)==id);
          memcpy(&id,npc+8,8);assert(hwp_id_rule(13,NULL,id)==0x3f201u);}
-        /* slot l leaves: it was not the player (X4's: traffic removed); slot k leaves: the record goes */
+        /* a slot ship out of every highway: X4's ID */
+        {uint64_t id=0;TDHWP_PUT(ships[l],0x70,zone);memcpy(&id,ships[l]+8,8);assert(hwp_id_rule(14,NULL,id)==0x3f201u);TDHWP_PUT(ships[l],0x70,highway);}
+        /* slot l, had it been the traffic (parented to the scene), leaves: it was not the recorded player (X4's: traffic
+         * removed); slot k leaves: the record goes */
+        TDHWP_PUT(ships[l],0x70,scene);
         out=NULL;hwp_out_rule(11,NULL,&out,ships[l],highway);assert(out==ships[1] && hwp_record_of(highway)==ships[k]);
         TDHWP_PUT(ships[k],0x70,zone);
         out=NULL;hwp_out_rule(11,NULL,&out,ships[k],highway);assert(out==ships[k] && !hwp_record_of(highway));
         /* now slot l, still in the scene, is the first slot ship in it: the camera follows it, its next entry records it */
         out=NULL;hwp_out_rule(5,NULL,&out,controller,NULL);assert(out==ships[l]);
-        /* X4's own player in the highway: X4's answers everywhere, and no slot ship is recorded */
-        TDHWP_PUT(ships[1],0x70,highway);
+        /* X4's own player in the highway (the live failure of 3 Dec, localhw: player 1 in, player 2 the same highway 10 s
+         * later): the scene's answers are X4's, no slot ship is recorded, and slot l rides beside it as X4's player's ship
+         * (not the scene's traffic) with the player's flight model */
+        TDHWP_PUT(ships[1],0x70,highway);TDHWP_PUT(ships[l],0x70,highway);
         out=NULL;hwp_out_rule(0,NULL,&out,scene,NULL);assert(out==ships[1]);
-        out=NULL;hwp_out_rule(10,NULL,&out,ships[l],highway);assert(out==ships[1] && !hwp_record_of(highway));
-        {uint64_t id=0;memcpy(&id,ships[l]+8,8);assert(hwp_id_rule(13,NULL,id)==0x3f201u);}
+        out=NULL;hwp_out_rule(10,NULL,&out,ships[l],highway);assert(out==ships[l] && !hwp_record_of(highway));
+        out=NULL;hwp_out_rule(12,NULL,&out,ships[l],highway);assert(out==ships[l] && !hwp_record_of(highway));
+        out=NULL;hwp_out_rule(12,NULL,&out,ships[1],highway);assert(out==ships[1]);
+        out=NULL;hwp_out_rule(5,NULL,&out,controller,NULL);assert(out==ships[1]);
+        {uint64_t id=0;memcpy(&id,ships[l]+8,8);assert(hwp_id_rule(13,NULL,id)==id);
+         memcpy(&id,ships[1]+8,8);assert(hwp_id_rule(13,NULL,id)==id);}
+        /* X4's player rides on (out of the highway): slot l, still in it, is the scene's player now */
+        TDHWP_PUT(ships[1],0x70,zone);
+        out=NULL;hwp_out_rule(0,NULL,&out,scene,NULL);assert(out==ships[l]);
         TDHWP_PUT(ships[1],0x70,zone);TDHWP_PUT(ships[l],0x70,zone);
     }
     /* off: X4's answers */
     hwp_installed=0;{void *out=NULL;TDHWP_PUT(ships[2],0x70,highway);tdhwp_ships[2]=ships[2];hwp_out_rule(0,NULL,&out,scene,NULL);assert(out==ships[1]);
         TDHWP_PUT(ships[2],0x70,zone);}
-    {char row[320];assert(hwp_status(row,sizeof(row)) && !strncmp(row,"installed=0 calls=",18) && strstr(row," players=") && strstr(row," why=- check=-"));}
-    /* the record table full: counted, X4's answer */
+    {char row[512];assert(hwp_status(row,sizeof(row)) && !strncmp(row,"installed=0 calls=",18) && strstr(row," players=") && strstr(row," shared=")
+     && strstr(row," why=- check=-"));}
+    /* The live failure of 3 Dec (header): players 2 and 3 ride a chain of highways in opposite directions, many laps. X4 never
+     * calls slot 130's site for a highway's player (it stays under the highway, not the scene), so each ride ends with the ship
+     * re-parented to a zone and no remove. Every entry must still take the entering slot ship as its highway's player (never
+     * the scene's traffic), the table must never fill, and at most the riding ships' records hold at once. */
+    {   memset(hwp_records,0,sizeof(hwp_records));memset(tdhwp_ships,0,sizeof(tdhwp_ships));hwp_installed=1;
+        tdhwp_ships[2]=ships[2];tdhwp_ships[3]=ships[3];TDHWP_PUT(ships[2],0x70,zone);TDHWP_PUT(ships[3],0x70,zone);
+        enum {CHAIN=9,LAPS=4};   /* tonight's chains had 9 and 7 highways: 4 laps are 2 x 36 rides, more than twice the table */
+        static unsigned char chain[2][CHAIN][0x700],chain_scene[2][CHAIN][0x100];
+        for(unsigned d=0;d<2;d++) for(unsigned i=0;i<CHAIN;i++) {
+            memset(chain[d][i],0,sizeof(chain[d][i]));memcpy(chain[d][i],&vt,8);TDHWP_PUT(chain[d][i],HWP_SCENE,chain_scene[d][i]);
+            memset(chain_scene[d][i],0,sizeof(chain_scene[d][i]));memcpy(chain_scene[d][i],&ovt,8);TDHWP_PUT(chain_scene[d][i],0x70,chain[d][i]);
+        }
+        const LONG64 full0=hwp_full,stale0=hwp_stale,recorded0=hwp_recorded_count,released0=hwp_released;
+        unsigned rides=0;
+        for(unsigned lap=0;lap<LAPS;lap++) for(unsigned step=0;step<CHAIN;step++) for(unsigned p=0;p<2;p++) {
+            /* player 2 forward on chain 0, player 3 backward on chain 1 (the reverse direction's highways) */
+            unsigned char *const ship=ships[2+p],*const h=chain[p][p?CHAIN-1-step:step];
+            TDHWP_PUT(ship,0x70,h);
+            void *out=NULL;hwp_out_rule(10,NULL,&out,ship,h);
+            assert(out==ship && hwp_record_of(h)==ship);                  /* the highway's player, not its traffic */
+            out=NULL;hwp_out_rule(12,NULL,&out,ship,h);assert(out==ship);   /* the scene's start asks again: the same */
+            out=NULL;hwp_out_rule(0,NULL,&out,chain_scene[p][p?CHAIN-1-step:step],NULL);assert(out==ship);   /* its scene follows it */
+            {uint64_t id=0;memcpy(&id,ship+8,8);assert(hwp_id_rule(13,NULL,id)==id);}                       /* its flight model */
+            TDHWP_PUT(ship,0x70,zone);   /* the far end: X4 moves the ship out, no slot 130 for a highway's player */
+            assert(!hwp_record_of(h));   /* the record no longer holds */
+            rides++;
+        }
+        assert(rides==2u*CHAIN*LAPS && rides>2u*HWP_RECORDS);
+        assert(hwp_full==full0 && hwp_released==released0 && hwp_recorded_count==recorded0+rides && hwp_stale>stale0);
+        {char row[512];assert(hwp_status(row,sizeof(row)) && strstr(row," live=0 entries=") && strstr(row," table_full=0 ") && strstr(row," stale="));}
+        /* a highway player 2 rode before (its entry stale, naming player 2): player 3 entering it is its player */
+        {   unsigned char *const h=chain[0][0];
+            TDHWP_PUT(ships[2],0x70,h);void *out=NULL;hwp_out_rule(10,NULL,&out,ships[2],h);assert(out==ships[2]);
+            TDHWP_PUT(ships[2],0x70,zone);
+            TDHWP_PUT(ships[3],0x70,h);out=NULL;hwp_out_rule(10,NULL,&out,ships[3],h);assert(out==ships[3] && hwp_record_of(h)==ships[3]);
+            /* while player 3 rides it, player 2 entering the same highway rides beside it (X4's player's, not its traffic);
+             * player 3 stays the recorded one */
+            TDHWP_PUT(ships[2],0x70,h);out=NULL;hwp_out_rule(10,NULL,&out,ships[2],h);assert(out==ships[2] && hwp_record_of(h)==ships[3]);
+            {char row[512];assert(hwp_status(row,sizeof(row)) && strstr(row," live=1 "));}
+            TDHWP_PUT(ships[2],0x70,zone);TDHWP_PUT(ships[3],0x70,zone);}
+        /* a recorded ship that is gone (its ID differs: the memory reused) is stale too */
+        {   unsigned char *const h=chain[1][0];
+            TDHWP_PUT(ships[2],0x70,h);void *out=NULL;hwp_out_rule(10,NULL,&out,ships[2],h);assert(out==ships[2]);
+            uint64_t id=0,other=0x7777u;memcpy(&id,ships[2]+8,8);memcpy(ships[2]+8,&other,8);
+            assert(!hwp_record_of(h));
+            memcpy(ships[2]+8,&id,8);TDHWP_PUT(ships[3],0x70,h);out=NULL;hwp_out_rule(10,NULL,&out,ships[3],h);   /* ID back: holds */
+            assert(out==ships[3] && hwp_record_of(h)==ships[2]);
+            TDHWP_PUT(ships[2],0x70,zone);TDHWP_PUT(ships[3],0x70,zone);}
+        memset(hwp_records,0,sizeof(hwp_records));memset(tdhwp_ships,0,sizeof(tdhwp_ships));}
+    /* the record table full (16 ships, each in its own highway, all live): counted, X4's answer */
     {   memset(hwp_records,0,sizeof(hwp_records));hwp_installed=1;
-        static unsigned char highways[HWP_RECORDS][0x700];
-        for(unsigned i=0;i<HWP_RECORDS;i++) {memset(highways[i],0,sizeof(highways[i]));memcpy(highways[i],&vt,8);assert(hwp_record_add(highways[i],ships[2]));}
+        static unsigned char highways[HWP_RECORDS][0x700],riders[HWP_RECORDS][0x100];
+        for(unsigned i=0;i<HWP_RECORDS;i++) {
+            memset(highways[i],0,sizeof(highways[i]));memcpy(highways[i],&vt,8);
+            memset(riders[i],0,sizeof(riders[i]));memcpy(riders[i],&ovt,8);{uint64_t id=0x3f400u+i;memcpy(riders[i]+8,&id,8);}TDHWP_PUT(riders[i],0x70,highways[i]);
+            assert(hwp_record_add(highways[i],riders[i]));
+        }
+        TDHWP_PUT(ships[3],0x70,highway);
         const LONG64 full=hwp_full;assert(!hwp_record_add(highway,ships[3]) && hwp_full==full+1);
+        /* its entry: still X4's player's ship, not the traffic (counted shared) */
+        {const LONG64 shared=hwp_shared;void *out=NULL;tdhwp_ships[3]=ships[3];hwp_out_rule(10,NULL,&out,ships[3],highway);tdhwp_ships[3]=NULL;
+         assert(out==ships[3] && hwp_full==full+2 && hwp_shared==shared+1);}
+        {char row[512];assert(hwp_status(row,sizeof(row)) && strstr(row," live=16 entries=16/16 table_full="));}
+        /* one of them leaves its highway: its entry is free for the next */
+        TDHWP_PUT(riders[5],0x70,zone);const LONG64 stale=hwp_stale;
+        assert(hwp_record_add(highway,ships[3]) && hwp_record_of(highway)==ships[3] && hwp_stale==stale+1 && hwp_full==full+2);
+        TDHWP_PUT(ships[3],0x70,zone);
         memset(hwp_records,0,sizeof(hwp_records));}
     /* the sites on a region of the image's shape: ours by CAS, the trampolines (context moves, the rule), the tick check, another
      * module's view of a pinned range reads X4's calls, X4's bytes back */
@@ -115,7 +197,7 @@ static void test_highway_players(void) {
     #undef TDHWP_PUT
     hwp_installed=0;hwp_why="-";hwp_check_why="-";memset(hwp_records,0,sizeof(hwp_records));hwp_slot_ship=NULL;
     hwp_fn.camera=saved_camera;hwp_fn.ship=saved_ship;hwp_fn.id=saved_id;hwp_fn.highway_vt=saved_vt;pilot_slots[0].object=saved_slot1;
-    printf("highway players: a highway's player (X4's, the recorded slot, the first seated slot), the camera calls of its scene, booster and controllers, the add / remove tests, the flight model's ID (slots 2, 3, 8), another highway, no highway, off, the table full, the sites, the check, another module's view tests PASS\n");
+    printf("highway players: a highway's player (X4's, the recorded slot, the first seated slot), the camera calls of its scene, booster and controllers, the add / remove tests, two players in one highway (beside X4's player, beside a slot's), the flight model's ID (slots 2, 3, 8), another highway, no highway, off, laps of two chains with no remove (stale records free), the table full, the sites, the check, another module's view tests PASS\n");
 }
 static void test_highway_players_image(const char *path) {
     FILE *f=fopen(path,"rb");assert(f);IMAGE_DOS_HEADER dos;IMAGE_NT_HEADERS64 nt;IMAGE_SECTION_HEADER sections[32];

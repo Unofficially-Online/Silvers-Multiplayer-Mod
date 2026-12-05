@@ -626,13 +626,16 @@ class Job:
         self.cleanups.append(action)
 
     def wait_until_running(self, start, **fields):
-        """After the start: 'loading' until the backend has written the session's config (Flow.session_running)."""
+        """After the start: 'loading' until the backend has written the session's config (Flow.session_running).
+        load_in: the seconds of the line, which the page counts on by itself once 'session' came (it reads no state
+        then)."""
         while not self.flow.session_started.is_set():
             self.check()
             if self.flow.session_over.is_set():
                 return
             seconds = max(0, start.arm_at - int(time.time()))
-            self.show('loading', f'The game loads in {seconds} s: you are player {start.slot} of {start.clients}.', **fields)
+            self.show('loading', f'The game loads in {seconds} s: you are player {start.slot} of {start.clients}.',
+                      load_in=seconds, **fields)
             self.sleep(LOADING_POLL_S)
 
     def watch(self):

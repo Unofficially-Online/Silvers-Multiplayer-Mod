@@ -108,8 +108,9 @@ def _junction(target, link):
     _winapi.CreateJunction(str(target), str(link))
 
 
-def create_view(game, view, junction=_junction):
-    """Build a view of `game` at `view` (new directory on the same drive)."""
+def create_view(game, view, junction=_junction, leave_out=()):
+    """Build a view of `game` at `view` (new directory on the same drive). leave_out: official DLCs this view does not
+    link either (a session whose save was made without them: leave_out_for)."""
     game, view = Path(game).resolve(), Path(view)
     if view.exists():
         raise SystemExit(f'{view} already exists; remove it with x4ls clean')
@@ -127,7 +128,7 @@ def create_view(game, view, junction=_junction):
     extensions = view / 'extensions'
     extensions.mkdir()
     for dlc in sorted((game / 'extensions').glob('ego_dlc_*')) if (game / 'extensions').is_dir() else []:
-        if dlc.is_dir() and dlc.name not in NOT_IN_VIEWS:
+        if dlc.is_dir() and dlc.name not in NOT_IN_VIEWS and dlc.name not in leave_out:
             junction(dlc, extensions / dlc.name)
     for source in extra_sources(game):
         if not (source / 'content.xml').is_file():
@@ -186,7 +187,13 @@ def dlc_ids(view):
 # ran it), it is installed on some PCs only, and what it loads is that PC's alone. Live 1 Dec 2026: two 0.23.0 games
 # between a PC that ran Ventures (the session save it made names ego_dlc_ventures 127 in its history) and one without it
 # were apart from the first step on, with either PC hosting; two PCs without it agree on that session's first step.
-NOT_IN_VIEWS = frozenset({'ego_dlc_ventures'})
+#
+# X4LS_DLC_OFF (comma separated DLC ids, e.g. ego_dlc_mini_01,ego_dlc_mini_02) leaves more DLCs out the same way: a
+# player who has the Hyperion and Envoy packs plays with a friend who has not (3 Dec 2026). Every player whose PC has a
+# DLC the others lack sets it before the helper or x4ls starts; the host's session is then made without them.
+DLC_OFF_ENV = 'X4LS_DLC_OFF'
+NOT_IN_VIEWS = frozenset({'ego_dlc_ventures'} | {name.strip() for name in os.environ.get(DLC_OFF_ENV, '').split(',')
+                                                 if name.strip().startswith('ego_dlc_')})
 
 
 # The official DLCs a session's world was made with, and the ones this PC would run. A client's view links every
@@ -272,6 +279,27 @@ def dlc_mismatch(save_rows, installed):
     other = sorted(name for name in set(save_rows) & set(installed)
                    if save_rows[name] and installed[name] and save_rows[name] != installed[name])
     return missing, extra, other
+
+
+def leave_out_for(save, game, log=print):
+    """The installed official DLCs the clients of a session from `save` leave out of their views (create_view's
+    leave_out): the ones the save was not made with. X4 adds a DLC's content to a save that lacks it while it loads, and
+    that content's first state depends on each PC's load: live 4 Dec 2026, a continue of a 3 Dec game saved with
+    X4LS_DLC_OFF=ego_dlc_mini_01,ego_dlc_mini_02, loaded where both are installed, made their sectors at the load, and a
+    Paranid station under construction there had 47, 39 or 27 of its modules' turrets and shields at the first step,
+    so the clients were apart from tick 1. Left out, every client loads the save as it was made. SystemExit when the
+    save uses an official DLC this PC does not run (X4 would drop what that DLC brought: another world too). () when
+    the file is no X4 save or names no DLCs."""
+    used = save_dlcs(save) if save else None
+    if used is None:
+        return ()
+    missing, extra, _ = dlc_mismatch(used, installed_dlcs(game))
+    if missing:
+        raise SystemExit(f'{Path(save).name} was made with DLC this PC does not run: {dlc_names(missing)} (installed? '
+                         f'left out by {DLC_OFF_ENV}?); X4 would load it without them, another world')
+    if extra:
+        log(f'{Path(save).name} was made without {dlc_names(extra)}: this session\'s X4 leave them out')
+    return tuple(extra)
 
 
 def is_link_or_reparse(path):

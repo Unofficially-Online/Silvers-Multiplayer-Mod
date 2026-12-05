@@ -72,6 +72,10 @@ static void rfoot_sample(void);
 static int rfoot_enter(void);
 static void rfoot_leave(int entered);
 static void rfoot_frame(void);
+/* What moves on screen frame by frame (lockstep_render_smooth.h, a diagnostic): the step's sample before rshot_sample takes
+ * the bullet notes; the frame's reading right before the original (pres_render_call). Reads only. */
+static void rsm_sample(void);
+static void rsm_frame(void);
 /* Slot 10 inside the presentation scope (lockstep_pilot_present.h); the original alone when off. */
 static void pres_render_call(render_rng_fn original,void *self);
 static volatile LONG render_rng_active;
@@ -99,6 +103,7 @@ static void render_rng_execute(render_rng_fn original,void *self,volatile uint64
     render_rng_entry=caller;++render_rng_calls;++render_rng_frame_calls;
     LARGE_INTEGER slot_begin,slot_end;QueryPerformanceCounter(&slot_begin); /* slot 10's time (gate.render_split) */
     rdisp_sample();
+    rsm_sample();
     rshot_sample();
     rfoot_sample();
     const int presented=predict_present_enter();

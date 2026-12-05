@@ -9,9 +9,9 @@
      PlayerController takes control above it), the pilot as the identity's create step picks it. Slot 1: X4's own
      teleport_player takes the player out of the emergency eject's spacesuit, X4 then removes the suit.
      Slots 2..N: the gate seats the slot's player at the fixed seat tick. Suit (native_gate_pilot_death_suit; also a
-     walking slot 2..N leaving its living ship through the airlock, then in that ship's sector, and equipped with the
-     repair laser):
-     a spacesuit of the player's macro for a dead slot 2..N, created as stock does for an entity
+     walking slot 2..N leaving its living ship through the airlock, then in that ship's sector):
+     a spacesuit of the slot's own player's suit macro for a dead slot 2..N, equipped as X4's eject equips its own
+     player's (a loadout of that player's own suit wares), created as stock does for an entity
      (scenario_transport_refugees), minimum hull 100% as X4's own eject, oxygen paused; the gate seats the
      slot's player in it. X4's eject builds slot 1's. -->
 <mdscript name="X4LAN_PilotRespawn" xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance" xsi:noNamespaceSchemaLocation="md.xsd">
@@ -70,22 +70,56 @@
      <do_if value="@$a.$object.isoperational and @$a.$object.sector.exists">
       <set_value name="$sector" exact="$a.$object.sector"/>
      </do_if>
+     <!-- Its equipment, as X4's eject builds its own player's suit (0x70efd0): a loadout made by 0x509fd0, the function
+          generate_loadout with a ware table calls (0xc2891b), of the player's suit wares, and the suit created with it.
+          The suit macro and the wares are slot k's own player's, read by the gate with X4's own functions on every
+          client at the same tick and handed over by the probe (gate.pilot_suit_wares; lockstep_pilot_death.h
+          psuit_wares): the wares of its inventory tagged equipment (suit engines, lasers, repair laser, bomb launcher)
+          and its suit macro's built-in engine, with their counts. The loadout as the eject asks for it: the player's
+          faction (the slot's ship's owner), quantity and quality level 1, no variation. Without the gate's answer the
+          suit of the macro of player.entity, with the default loadout of that faction at level 1 (before 4 Dec every
+          suit of this cue: its engine and no weapon, then the repair laser added as "standard issue", whatever the
+          player held: a player 2 with a bomb launcher and EMP bombs could launch none, the video check's row 31). The
+          launchers' bombs are the gate's (X4's own step, at the seat: psuit_ammo). -->
+     <set_value name="$macro" exact="player.entity.spacesuitmacro"/>
+     <do_if value="@$a.$suitmacro and @macro.{$a.$suitmacro}">
+      <set_value name="$macro" exact="macro.{$a.$suitmacro}"/>
+     </do_if>
+     <set_value name="$wares" exact="table[]"/>
+     <do_all exact="if $a.$wares? then $a.$wares else 0" counter="$i">
+      <set_value name="$w" exact="@ware.{$a.{'$w' + $i}}"/>
+      <do_if value="typeof $w == datatype.ware and @$a.{'$c' + $i} gt 0">
+       <set_value name="$wares.{$w}" exact="$a.{'$c' + $i}"/>
+      </do_if>
+     </do_all>
+     <set_value name="$loadout" exact="null"/>
+     <do_if value="$wares.keys.count gt 0">
+      <generate_loadout result="$loadouts" macro="$macro" wares="$wares" faction="$n.$owner" level="1.0" variation="0">
+       <quantity level="1.0" variation="0"/>
+       <quality level="1.0" variation="0"/>
+      </generate_loadout>
+      <set_value name="$loadout" exact="@$loadouts.{1}"/>
+     </do_if>
+     <do_if value="not $loadout">
+      <generate_loadout result="$loadouts" macro="$macro" faction="$n.$owner" level="1.0" variation="0"/>
+      <set_value name="$loadout" exact="@$loadouts.{1}"/>
+     </do_if>
      <do_if value="@$a.$object.isoperational and @$a.$object.sector.exists">
       <!-- Out of a living ship (its airlock, its transporter): right beside it, as the plain game puts its own player's
            suit (seen 13 Nov: the ship fills the view above the suit). Half the ship's size below its centre keeps the
            suit out of the hull whatever the model. Until 14 Nov it stood 100 m up like a death's suit: a playtest
            report, the ship was a long way off. -->
-      <create_ship name="$suit" macro="player.entity.spacesuitmacro" sector="$sector" seed="$a.$seed">
+      <create_ship name="$suit" macro="$macro" sector="$sector" seed="$a.$seed">
        <owner exact="$n.$owner" overridenpc="true"/>
-       <loadout><level exact="1.0"/><variation exact="0"/></loadout>
+       <loadout loadout="$loadout"/>
        <position object="$a.$object" y="0m - ($a.$object.size / 2)"/>
        <rotation yaw="($a.$yaw)deg" pitch="($a.$pitch)deg" roll="($a.$roll)deg"/>
       </create_ship>
      </do_if>
      <do_else>
-      <create_ship name="$suit" macro="player.entity.spacesuitmacro" sector="$sector" seed="$a.$seed">
+      <create_ship name="$suit" macro="$macro" sector="$sector" seed="$a.$seed">
        <owner exact="$n.$owner" overridenpc="true"/>
-       <loadout><level exact="1.0"/><variation exact="0"/></loadout>
+       <loadout loadout="$loadout"/>
        <position x="($a.$x)m" y="($a.$y)m" z="($a.$z)m"/>
        <rotation yaw="($a.$yaw)deg" pitch="($a.$pitch)deg" roll="($a.$roll)deg"/>
       </create_ship>
@@ -97,24 +131,19 @@
      <set_value name="$n.$suit" exact="$suit"/>   <!-- the slot's suit, for the Air cue -->
      <debug_text text="'[X4LAN] PILOT_RESPAWN_SUIT slot=%s macro=%s owner=%s sector=%s time=%s'.[$a.$slotname, $suit.macro.id, $suit.owner.id, @$suit.sector.macro.id, player.age]"/>
      <raise_lua_event name="'X4LAN_PilotRespawn.Suit' + $a.$slotname" param="$suit"/>
-     <!-- Its equipment. X4's eject creates its player's suit from a loadout of the player's suit wares; a suit made here
-          has its macro's engine and no weapon (live sx1, sx2). Standard issue: the repair laser on its mount (the suit's
-          mounts: con_primaryweapon_01 repair, _002 bomb launcher, _003 laser), added as stock adds a weapon to the
-          player's ship (scenario_tutorials), then the default weapon groups with the first primary group active: the
-          group index is 0-based (Scripts::ActivateWeaponGroupAction 0xbc8020 hands it to 4e4a70 as it is), and
-          reset_weapongroups puts the repair laser into the first group. Until 24 Nov this said 1: the second group, empty,
-          was active, so a slot 2..N's suit had nothing to fire and its repair laser never claimed a ship (live c2b: the
-          suit at the claim signal, the trigger held 10 s, PILOT_FIRE s2=0/0/n, no repair). -->
-     <create_loadout result="$loadout">
-      <macros>
-       <weapon macro="spacesuit_gen_repairweapon_01_macro" path="../con_primaryweapon_01" optional="1"/>
-      </macros>
-     </create_loadout>
-     <apply_loadout object="$suit" loadout="$loadout" flags="add weapons"/>
+     <!-- The default weapon groups with the first primary group active (the gate then restores the groups the player
+          keeps for a suit, as the eject does: pvehk_equip): the group index is 0-based (Scripts::ActivateWeaponGroupAction
+          0xbc8020 hands it to 4e4a70 as it is). Until 24 Nov this said 1: the second group, empty, was active, so a slot
+          2..N's suit had nothing to fire and its repair laser never claimed a ship (live c2b). -->
      <reset_weapongroups object="$suit"/>
      <activate_weapongroup object="$suit" weapongroup="0" primary="true"/>
      <find_object_component name="$weapons" object="$suit" class="class.weapon" multiple="true"/>
-     <debug_text text="'[X4LAN] PILOT_RESPAWN_SUIT_EQUIP slot=%s range=%s weapons=%s first=%s time=%s'.[$a.$slotname, @$suit.maxcombatrange.all, $weapons.count, @$weapons.{1}.macro.id, player.age]"/>
+     <find_object_component name="$engines" object="$suit" class="class.engine" multiple="true"/>
+     <set_value name="$names" exact="''"/>
+     <do_all exact="$weapons.count" counter="$i">
+      <set_value name="$names" exact="$names + (if $i gt 1 then ',' else '') + $weapons.{$i}.macro.id"/>
+     </do_all>
+     <debug_text text="'[X4LAN] PILOT_RESPAWN_SUIT_EQUIP slot=%s wares=%s/%s loadout=%s weapons=%s macros=%s engine=%s range=%s time=%s'.[$a.$slotname, $wares.keys.count, @$a.$wares, typeof $loadout, $weapons.count, $names, @$engines.{1}.macro.id, @$suit.maxcombatrange.all, player.age]"/>
     </do_if>
     <do_else>
      <debug_text text="'[X4LAN] PILOT_RESPAWN_SUIT slot=%s refused=create_failed'.[$a.$slotname]"/>

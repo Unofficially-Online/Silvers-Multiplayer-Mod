@@ -449,7 +449,7 @@ class HostJob(netplay.Job):
             if not self.flow.session_started.is_set():
                 seconds = max(0, start.arm_at - int(time.time()))
                 self.show('loading', f'The game loads in {seconds} s: you are player 1 of {start.clients}, the host.',
-                          session_network_line(start, game), **fields)
+                          session_network_line(start, game), load_in=seconds, **fields)   # load_in: as the joiner's
                 self.sleep(LOOP_S)
                 continue
             lines = ['You left the session; it goes on for the others.' if left else f'You are player 1 of {start.clients}, the host.',

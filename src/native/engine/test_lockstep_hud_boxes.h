@@ -1,50 +1,56 @@
 /* The HUD's boxes in every drawn frame (lockstep_hud_boxes.h): finding the target system's onUpdate and its private table
  * from the getElapsedTime caller, the chunk run once in its environment, the registry reference, the frame's call and its
- * conditions (thread, reload hold, staleness), the failures that turn it off. A stand-in Lua state; the chunk's own work is
- * tested under LuaJIT (tests/test_native_gate_ui_replay.py, test_the_boxes_chunk_...). */
-enum {THB_NIL,THB_NUM,THB_TABLE,THB_FUNC,THB_STR};
+ * conditions (thread, reload hold, staleness), the failures that turn it off; the state's end (the sentinel's __gc as
+ * lua_close runs it, a replaced sentinel, a state gone without it). A stand-in Lua state; the chunk's own work is tested
+ * under LuaJIT (tests/test_native_gate_ui_replay.py, test_the_boxes_chunk_...). */
+enum {THB_NIL,THB_NUM,THB_TABLE,THB_FUNC,THB_STR,THB_UDATA,THB_LIGHT,THB_CFUNC};
 typedef struct thb_table thb_table;
-typedef struct {int kind;thb_table *table;double num;const char *text;int tag;} thb_value;
+typedef struct thb_udata thb_udata;
+typedef struct {int kind;thb_table *table;double num;const char *text;int tag;void *ptr;} thb_value;
 struct thb_table {const char *keys[8];thb_value values[8];unsigned n;};
+struct thb_udata {uint64_t data;thb_table *meta;};
 static struct {
-    thb_value stack[32];int top;thb_table *env;const char *upnames[4];thb_value upvalues[4];unsigned ups;
-    int load_fails,chunk_fails,call_fails,refs;double results[9];unsigned loads,chunk_runs,calls;
+    thb_value stack[32];int top,base;thb_table *env;const char *upnames[4];thb_value upvalues[4];unsigned ups;
+    int load_fails,chunk_fails,call_fails,cpcall_fails,refs;double results[9];unsigned loads,chunk_runs,calls,cpcalls;
+    thb_table registry,tables[8];unsigned ntables;thb_udata udata[8];unsigned nudata;
+    lua_State *states[2];unsigned gettops;   /* the stand-in states a call may name; gettop calls */
 } thb;
-static thb_value *thb_at(int index) {int at=index<0?thb.top+1+index:index;assert(at>=1 && at<=thb.top);return &thb.stack[at-1];}
+static thb_value *thb_at(int index) {int at=index<0?thb.top+1+index:thb.base+index;assert(at>thb.base && at<=thb.top);return &thb.stack[at-1];}
 static void thb_push(thb_value v) {assert(thb.top<32);thb.stack[thb.top++]=v;}
 static thb_value thb_get(thb_table *t,const char *key) {
     for(unsigned i=0;t && i<t->n;i++) if(!strcmp(t->keys[i],key)) return t->values[i];
-    thb_value nil={THB_NIL,NULL,0,NULL,0};return nil;
+    thb_value nil={THB_NIL,NULL,0,NULL,0,NULL};return nil;
 }
 static void thb_put(thb_table *t,const char *key,thb_value v) {
     for(unsigned i=0;i<t->n;i++) if(!strcmp(t->keys[i],key)) {t->values[i]=v;return;}
     assert(t->n<8);t->keys[t->n]=key;t->values[t->n++]=v;
 }
-static int thb_gettop(lua_State *L) {(void)L;return thb.top;}
-static void thb_settop(lua_State *L,int top) {(void)L;assert(top>=0 && top<=thb.top);thb.top=top;}
+static void thb_state(lua_State *L) {assert(L && (L==thb.states[0] || L==thb.states[1]));}
+static int thb_gettop(lua_State *L) {thb_state(L);++thb.gettops;return thb.top-thb.base;}
+static void thb_settop(lua_State *L,int top) {(void)L;assert(top>=0 && thb.base+top<=thb.top);thb.top=thb.base+top;}
 static int thb_getstack(lua_State *L,int level,pcol_debug *ar) {(void)L;assert(level==1 && ar);return 1;}
-static int thb_getinfo(lua_State *L,const char *what,pcol_debug *ar) {(void)L;(void)ar;assert(!strcmp(what,"f"));thb_value f={THB_FUNC,NULL,0,NULL,1};thb_push(f);return 1;}
-static void thb_getfenv(lua_State *L,int index) {(void)L;assert(thb_at(index)->kind==THB_FUNC);thb_value e={thb.env?THB_TABLE:THB_NIL,thb.env,0,NULL,0};thb_push(e);}
+static int thb_getinfo(lua_State *L,const char *what,pcol_debug *ar) {(void)L;(void)ar;assert(!strcmp(what,"f"));thb_value f={THB_FUNC,NULL,0,NULL,1,NULL};thb_push(f);return 1;}
+static void thb_getfenv(lua_State *L,int index) {(void)L;assert(thb_at(index)->kind==THB_FUNC);thb_value e={thb.env?THB_TABLE:THB_NIL,thb.env,0,NULL,0,NULL};thb_push(e);}
 static int thb_setfenv(lua_State *L,int index) {(void)L;assert(index==-2 && thb_at(-1)->table==thb.env && thb_at(-2)->kind==THB_FUNC);thb.top--;return 1;}
 static void thb_getfield(lua_State *L,int index,const char *key) {(void)L;thb_value t=*thb_at(index);assert(t.kind==THB_TABLE);thb_push(thb_get(t.table,key));}
-static int thb_type(lua_State *L,int index) {(void)L;static const int types[]={0,3,5,6,4};return types[thb_at(index)->kind];}
+static int thb_type(lua_State *L,int index) {(void)L;static const int types[]={0,3,5,6,4,7,2,6};return types[thb_at(index)->kind];}
 static void thb_pushvalue(lua_State *L,int index) {(void)L;thb_push(*thb_at(index));}
-static thb_value thb_boxes_fn={THB_FUNC,NULL,0,NULL,2};
+static thb_value thb_boxes_fn={THB_FUNC,NULL,0,NULL,2,NULL};
 static void thb_rawgeti(lua_State *L,int index,int n) {(void)L;assert(index==HBOX_REGISTRY && n==7);thb_push(thb_boxes_fn);}
 static int thb_loadbuffer(lua_State *L,const char *chunk,size_t size,const char *name) {
     (void)L;assert(!strcmp(name,"=x4lan_hud_boxes") && size==strlen(chunk));++thb.loads;
-    thb_value v={thb.load_fails?THB_STR:THB_FUNC,NULL,0,thb.load_fails?"syntax":NULL,3};thb_push(v);return thb.load_fails?3:0;
+    thb_value v={thb.load_fails?THB_STR:THB_FUNC,NULL,0,thb.load_fails?"syntax":NULL,3,NULL};thb_push(v);return thb.load_fails?3:0;
 }
 static int thb_pcall(lua_State *L,int args,int results,int handler) {
     (void)L;assert(!args && !handler && thb_at(-1)->kind==THB_FUNC);const int tag=thb_at(-1)->tag;thb.top--;
     if(tag==3) {   /* the chunk: X4LAN_BOXES and the marker into its environment */
         assert(!results);++thb.chunk_runs;
-        if(thb.chunk_fails) {thb_value e={THB_STR,NULL,0,"x4lan_hud_boxes:2: attempt to index a nil value",0};thb_push(e);return 2;}
-        thb_put(thb.env,"X4LAN_BOXES",thb_boxes_fn);thb_value one={THB_NUM,NULL,1,NULL,0};thb_put(thb.env,HBOX_MARKER,one);return 0;
+        if(thb.chunk_fails) {thb_value e={THB_STR,NULL,0,"x4lan_hud_boxes:2: attempt to index a nil value",0,NULL};thb_push(e);return 2;}
+        thb_put(thb.env,"X4LAN_BOXES",thb_boxes_fn);thb_value one={THB_NUM,NULL,1,NULL,0,NULL};thb_put(thb.env,HBOX_MARKER,one);return 0;
     }
     assert(tag==2 && results==9);++thb.calls;
-    if(thb.call_fails) {thb_value e={THB_STR,NULL,0,"x4lan_hud_boxes:9: bad argument",0};thb_push(e);return 2;}
-    for(unsigned i=0;i<9;i++) {thb_value v={THB_NUM,NULL,thb.results[i],NULL,0};thb_push(v);}
+    if(thb.call_fails) {thb_value e={THB_STR,NULL,0,"x4lan_hud_boxes:9: bad argument",0,NULL};thb_push(e);return 2;}
+    for(unsigned i=0;i<9;i++) {thb_value v={THB_NUM,NULL,thb.results[i],NULL,0,NULL};thb_push(v);}
     return 0;
 }
 static const char *thb_tolstring(lua_State *L,int index,size_t *n) {(void)L;const char *t=thb_at(index)->text;if(n) *n=t?strlen(t):0;return t;}
@@ -53,16 +59,56 @@ static const char *thb_getupvalue(lua_State *L,int index,int n) {
     if((unsigned)n>thb.ups) return NULL;
     thb_push(thb.upvalues[n-1]);return thb.upnames[n-1];
 }
-static void thb_setfield(lua_State *L,int index,const char *key) {(void)L;thb_value t=*thb_at(index);assert(t.kind==THB_TABLE);thb_put(t.table,key,*thb_at(-1));thb.top--;}
+static void thb_setfield(lua_State *L,int index,const char *key) {
+    (void)L;thb_table *t=index==HBOX_REGISTRY?&thb.registry:thb_at(index)->table;
+    assert(index==HBOX_REGISTRY || thb_at(index)->kind==THB_TABLE);thb_put(t,key,*thb_at(-1));thb.top--;
+}
 static int thb_ref(lua_State *L,int t) {(void)L;assert(t==HBOX_REGISTRY && thb_at(-1)->tag==2);thb.top--;++thb.refs;return 7;}
 static double thb_tonumber(lua_State *L,int index) {(void)L;return thb_at(index)->num;}
+static void *thb_newuserdata(lua_State *L,size_t size) {
+    (void)L;assert(size==sizeof(uint64_t) && thb.nudata<8);thb_udata *u=&thb.udata[thb.nudata++];u->data=0;u->meta=NULL;
+    thb_value v={THB_UDATA,NULL,0,NULL,0,u};thb_push(v);return &u->data;
+}
+static void thb_createtable(lua_State *L,int narr,int nrec) {
+    (void)L;(void)narr;(void)nrec;assert(thb.ntables<8);thb_table *t=&thb.tables[thb.ntables++];memset(t,0,sizeof(*t));
+    thb_value v={THB_TABLE,t,0,NULL,0,NULL};thb_push(v);
+}
+static void thb_pushcclosure(lua_State *L,int (*fn)(lua_State *),int n) {(void)L;assert(!n);thb_value v={THB_CFUNC,NULL,0,NULL,0,(void*)fn};thb_push(v);}
+static int thb_setmetatable(lua_State *L,int index) {
+    (void)L;thb_udata *u=(thb_udata*)thb_at(index)->ptr;assert(thb_at(index)->kind==THB_UDATA && thb_at(-1)->kind==THB_TABLE);
+    u->meta=thb_at(-1)->table;thb.top--;return 1;
+}
+static void *thb_touserdata(lua_State *L,int index) {
+    (void)L;thb_value *v=thb_at(index);
+    return v->kind==THB_UDATA?(void*)&((thb_udata*)v->ptr)->data:v->kind==THB_LIGHT?v->ptr:NULL;
+}
+static int thb_cpcall(lua_State *L,int (*fn)(lua_State *),void *ud) {
+    ++thb.cpcalls;
+    if(thb.cpcall_fails) {thb_value e={THB_STR,NULL,0,"not enough memory",0,NULL};thb_push(e);return 4;}
+    const int base=thb.base,top=thb.top;thb.base=thb.top;
+    thb_value light={THB_LIGHT,NULL,0,NULL,0,ud};thb_push(light);
+    const int r=fn(L);
+    thb.base=base;thb.top=top;return r;
+}
+/* What lua_close does first with a userdata that has a __gc in its metatable (LuaJIT: every one, before any memory goes):
+ * its finalizer, called with it as the only argument. */
+static void thb_finalize(lua_State *L,thb_udata *u) {
+    assert(u && u->meta);thb_value gc=thb_get(u->meta,"__gc");assert(gc.kind==THB_CFUNC);
+    const int base=thb.base,top=thb.top;thb.base=thb.top;
+    thb_value v={THB_UDATA,NULL,0,NULL,0,u};thb_push(v);
+    ((int (*)(lua_State *))gc.ptr)(L);
+    thb.base=base;thb.top=top;
+}
+static thb_udata *thb_sentinel(void) {thb_value v=thb_get(&thb.registry,HBOX_SENTINEL);return v.kind==THB_UDATA?(thb_udata*)v.ptr:NULL;}
 static void test_hud_boxes(void) {
     const __typeof__(pcol_lua) saved_pcol=pcol_lua;const int saved_armed=pcol_armed,saved_installed=pcol_elapsed_installed,saved_uirh=uirh_patched;
-    const DWORD saved_ui=ui_thread;const uint64_t saved_issued=stats.issued;
+    const DWORD saved_ui=ui_thread;const uint64_t saved_issued=stats.issued;const int saved_fast=read_local_fast;
     pcol_lua.gettop=thb_gettop;pcol_lua.settop=thb_settop;pcol_lua.getstack=thb_getstack;pcol_lua.getinfo=thb_getinfo;pcol_lua.getfenv=thb_getfenv;
     pcol_lua.setfenv=thb_setfenv;pcol_lua.getfield=thb_getfield;pcol_lua.type=thb_type;pcol_lua.pushvalue=thb_pushvalue;pcol_lua.rawgeti=thb_rawgeti;
     pcol_lua.loadbuffer=thb_loadbuffer;pcol_lua.pcall=thb_pcall;pcol_lua.tolstring=thb_tolstring;
     hbox_lua.getupvalue=thb_getupvalue;hbox_lua.setfield=thb_setfield;hbox_lua.ref=thb_ref;hbox_lua.tonumber=thb_tonumber;
+    hbox_lua.newuserdata=thb_newuserdata;hbox_lua.createtable=thb_createtable;hbox_lua.pushcclosure=thb_pushcclosure;
+    hbox_lua.setmetatable=thb_setmetatable;hbox_lua.touserdata=thb_touserdata;hbox_lua.cpcall=thb_cpcall;
     static const char chunk[]="X4LAN_BOXES=function() return 0,0,0 end X4LAN_HBOX=1";
     const char *why;
     /* Refused without the colours' getElapsedTime hook, without the marker in the chunk. */
@@ -73,20 +119,26 @@ static void test_hud_boxes(void) {
     static thb_table env,config,colours,priv,list,other_env;
     memset(&thb,0,sizeof(thb));memset(&env,0,sizeof(env));memset(&config,0,sizeof(config));memset(&colours,0,sizeof(colours));
     memset(&priv,0,sizeof(priv));memset(&list,0,sizeof(list));memset(&other_env,0,sizeof(other_env));
-    thb_value t={THB_TABLE,NULL,0,NULL,0};
+    thb_value t={THB_TABLE,NULL,0,NULL,0,NULL};
     t.table=&colours;thb_put(&config,"relationColor",t);t.table=&config;thb_put(&env,"config",t);t.table=&list;thb_put(&priv,"targetElements",t);
-    lua_State *L=(lua_State*)(void*)&thb;ui_thread=GetCurrentThreadId();uirh_patched=1;stats.issued=100;
+    static unsigned char state_a[64],state_b[64];   /* two target system states (memory a frame may read) */
+    lua_State *L=(lua_State*)(void*)state_a,*L2=(lua_State*)(void*)state_b;thb.states[0]=L;thb.states[1]=L2;
+    ui_thread=GetCurrentThreadId();uirh_patched=1;stats.issued=100;
     /* Another script's call (no relationColor): nothing. */
     thb.env=&other_env;hbox_note(L);assert(!hbox_injected && !thb.loads && thb.top==0);
     /* The target system, but a caller without 'private' (another of its functions): nothing. */
     thb.env=&env;thb.ups=1;thb.upnames[0]="config";thb.upvalues[0].kind=THB_TABLE;thb.upvalues[0].table=&config;
     hbox_note(L);assert(!hbox_injected && !thb.loads && thb.top==0);
-    /* Its onUpdate: private into the environment, the chunk run there once, X4LAN_BOXES in the registry. */
+    /* Its onUpdate: private into the environment, the chunk run there once, X4LAN_BOXES in the registry, and the sentinel:
+     * a userdata in the registry, its metatable's __gc this module's, the current generation in it. */
     thb.ups=2;thb.upnames[1]="private";thb.upvalues[1].kind=THB_TABLE;thb.upvalues[1].table=&priv;
     hbox_note(L);
     assert(hbox_injected==1 && thb.loads==1 && thb.chunk_runs==1 && thb.refs==1 && hbox_ref==7 && hbox_L==L && thb.top==0);
     assert(thb_get(&env,"X4LAN_BOX_PRIVATE").table==&priv && hbox_seen_tick==100);
-    stats.issued=101;hbox_note(L);assert(hbox_injected==1 && thb.loads==1 && hbox_seen_tick==101);   /* later calls: seen */
+    thb_udata *first=thb_sentinel();
+    assert(thb.cpcalls==1 && first && first->meta && first->data==hbox_generation && hbox_generation &&
+           thb_get(first->meta,"__gc").ptr==(void*)hbox_sentinel_gc);
+    stats.issued=101;hbox_note(L);assert(hbox_injected==1 && thb.loads==1 && thb.cpcalls==1 && hbox_seen_tick==101);   /* later calls: seen */
     /* Frames: called with the drawn state in place; the stats noted. */
     thb.results[0]=3;thb.results[1]=45;thb.results[2]=30;thb.results[3]=1;thb.results[4]=4;thb.results[5]=2;
     thb.results[6]=5;thb.results[7]=2;thb.results[8]=1;
@@ -96,11 +148,52 @@ static void test_hud_boxes(void) {
     stats.issued=101;uirh_patched=0;hbox_frame();assert(hbox_calls==2 && hbox_unheld==1); /* reloads not held: never */
     uirh_patched=1;ui_thread=GetCurrentThreadId()+1;hbox_frame();assert(hbox_calls==2 && hbox_thread==1);
     ui_thread=GetCurrentThreadId();
+    /* The state ends (X4 leaves the game: lua_close runs the sentinel's finalizer before its memory goes): forgotten at
+     * once, and no later frame touches it (live 3 Dec: lua_gettop on the closed state's memory). */
+    const unsigned gettops=thb.gettops,frames=(unsigned)hbox_frames;
+    thb_finalize(L,first);
+    assert(!hbox_L && hbox_ref==HBOX_NOREF && hbox_closed==1 && !hbox_off && thb.top==0);
+    hbox_frame();hbox_frame();assert(hbox_calls==2 && thb.calls==2 && thb.gettops==gettops && hbox_frames==frames);
+    /* A target system made again (a new state): found and injected anew, a sentinel of the next generation. */
+    hbox_note(L2);
+    thb_udata *second=thb_sentinel();
+    assert(hbox_injected==2 && hbox_L==L2 && hbox_ref==7 && second && second!=first && second->data==hbox_generation && first->data<second->data);
+    hbox_frame();assert(hbox_calls==3);
+    /* The first sentinel's finalizer once more (another generation): nothing changes. */
+    thb_finalize(L,first);assert(hbox_L==L2 && hbox_ref==7 && hbox_closed==1);
+    /* A new arm in the same state (a later session): the new sentinel replaces the old one in the registry; the old
+     * one's finalizer, run as garbage, forgets nothing; the new one's at the close does. */
+    hbox_restore();assert(hbox_arm(chunk,strlen(chunk),&why) && !hbox_L);
+    hbox_note(L2);thb_udata *third=thb_sentinel();
+    assert(hbox_injected==3 && hbox_L==L2 && third && third!=second && third->data==hbox_generation);
+    thb_finalize(L2,second);assert(hbox_L==L2 && hbox_ref==7 && hbox_closed==1);
+    thb_finalize(L2,third);assert(!hbox_L && hbox_ref==HBOX_NOREF && hbox_closed==2);
+    /* A state whose memory is gone without its finalizer (never seen; the guard only): the frame reads its head first, by
+     * either read path, finds it unreadable and turns the module off without a Lua call. */
+    for(int fast=0;fast<2;fast++) {
+        hbox_restore();assert(hbox_arm(chunk,strlen(chunk),&why));hbox_off=0;
+        hbox_note(L2);assert(hbox_L==L2 && hbox_ref==7);
+        unsigned char *page=VirtualAlloc(NULL,4096,MEM_COMMIT|MEM_RESERVE,PAGE_READWRITE);assert(page);
+        assert(VirtualFree(page,0,MEM_RELEASE));
+        read_local_fast=fast;hbox_L=(lua_State*)(void*)page;   /* as if this state's memory went with lua_close */
+        const unsigned before=thb.gettops,calls=thb.calls;const uint64_t gone=hbox_gone;
+        hbox_frame();
+        assert(hbox_gone==gone+1 && hbox_off && !strcmp(hbox_why,"gone") && !hbox_L && hbox_ref==HBOX_NOREF && thb.gettops==before && thb.calls==calls);
+        hbox_frame();assert(hbox_gone==gone+1);
+    }
+    read_local_fast=saved_fast;
+    /* No sentinel (its allocation fails under cpcall): the state is not kept, the module off for the session. */
+    hbox_restore();assert(hbox_arm(chunk,strlen(chunk),&why));
+    thb.cpcall_fails=1;hbox_note(L2);
+    assert(hbox_off && !strcmp(hbox_why,"sentinel") && strstr(hbox_error,"not enough memory") && !hbox_L && hbox_ref==HBOX_NOREF && thb.top==0);
+    thb.cpcall_fails=0;
     /* A failing call turns it off for the session (the step's placement stays X4's). */
+    hbox_restore();assert(hbox_arm(chunk,strlen(chunk),&why));hbox_note(L2);assert(hbox_L==L2 && !hbox_off);
+    const unsigned calls_before=thb.calls;
     thb.call_fails=1;hbox_frame();assert(hbox_off && !strcmp(hbox_why,"call") && strstr(hbox_error,"bad argument") && thb.top==0);
-    thb.call_fails=0;hbox_frame();assert(hbox_calls==2 && thb.calls==3);
-    char out[512];assert(hbox_status(out,sizeof(out))>0 && strstr(out,"off=1 why=call") && strstr(out," moved=6 ") && strstr(out," jitter=2/2/2") &&
-           strstr(out," links=10/4/2"));
+    thb.call_fails=0;hbox_frame();assert(thb.calls==calls_before+1);
+    char out[512];assert(hbox_status(out,sizeof(out))>0 && strstr(out,"off=1 why=call") && strstr(out," injected=6 closed=2 gone=2 ") &&
+           strstr(out," moved=9 ") && strstr(out," jitter=3/2/2") && strstr(out," links=15/6/3"));
     /* A chunk that fails: off at once, nothing kept. */
     hbox_restore();assert(hbox_arm(chunk,strlen(chunk),&why));memset(&env,0,sizeof(env));t.table=&config;thb_put(&env,"config",t);
     thb.chunk_fails=1;hbox_note(L);assert(hbox_off && !strcmp(hbox_why,"chunk") && hbox_ref==HBOX_NOREF && thb.top==0);
@@ -108,6 +201,6 @@ static void test_hud_boxes(void) {
     memset(&hbox_lua,0,sizeof(hbox_lua));pcol_lua=saved_pcol;pcol_armed=saved_armed;pcol_elapsed_installed=saved_installed;uirh_patched=saved_uirh;
     ui_thread=saved_ui;stats.issued=saved_issued;
     hbox_injected=hbox_notes=hbox_frames=hbox_calls=hbox_thread=hbox_stale=hbox_unheld=hbox_moved=hbox_moves_big=hbox_jitter_n=hbox_links_up=hbox_links_down=hbox_links_back=0;hbox_sum=hbox_max=hbox_last_max=hbox_jitter_sq=hbox_jitter_max=0;
-    hbox_off=0;hbox_why="-";hbox_error[0]=0;
-    puts("hud boxes target system find/inject once/registry/frame conditions/failures tests PASS");
+    hbox_closed=hbox_gone=hbox_generation=0;hbox_off=0;hbox_why="-";hbox_error[0]=0;
+    puts("hud boxes target system find/inject once/registry/frame conditions/state end (sentinel, gone)/failures tests PASS");
 }

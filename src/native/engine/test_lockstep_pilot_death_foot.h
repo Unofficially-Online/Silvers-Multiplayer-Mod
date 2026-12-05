@@ -758,6 +758,172 @@ static void test_pdeath_cause(void) {
            "found after the pass PASS\n");
 }
 
+/* The suit's equipment from its player's own things (lockstep_pilot_death.h psuit_wares, psuit_ammo), slots 2, 3 and 8
+ * with X4's functions as fakes that keep X4's ware map as the eject sees it (16-byte entries {ware ^ entry, count ^ low
+ * word}, two inline, grown storage freed through 174f74c): each slot's suit macro and L1 are its own player's (the
+ * inventory's wares that pass the equipment filter, the suit macro's built-in engine added once, a ware held twice
+ * counted twice, by ware id), the bombs go to the launchers only, through X4's tag filter of "bomb", with that player's
+ * chosen bomb; the airlock's equip runs the step. Synthetic: no X4 here. */
+typedef struct {_Alignas(16) unsigned char b[0x200];} test_psuit_object;
+typedef struct {_Alignas(16) unsigned char b[PSUIT_BOMB_CHOSEN+0x10];} test_psuit_player;
+static test_psuit_object test_psuit_wares[8],test_psuit_macros[4],test_psuit_props[4],test_psuit_suits[2],test_psuit_weapons[2],
+    test_psuit_component_props[3];
+static test_psuit_player test_psuit_players[9];
+static void *test_psuit_suit_vtable[PSUIT_IS_CLASS+1];
+static unsigned char test_psuit_filter_equipment[0x48],test_psuit_filter_bomb[0x48],test_psuit_holder[0x700],test_psuit_mask=0x20;
+static unsigned char *test_psuit_holder_at=test_psuit_holder;static uint32_t test_psuit_tag=0x51;
+static struct {void *ware;uint32_t count;} test_psuit_inventory[9][8];static unsigned test_psuit_held[9];
+static _Alignas(64) unsigned char test_psuit_grown[4][0x400];static unsigned test_psuit_grows,test_psuit_releases;static size_t test_psuit_released_bytes;
+static unsigned test_psuit_tags,test_psuit_ammo_calls;static void *test_psuit_ammo_weapon,*test_psuit_ammo_chosen;static char test_psuit_ammo_seen[256];
+static void *test_psuit_built_range[2],*test_psuit_built[3];static unsigned char *test_psuit_suit_list;static unsigned test_psuit_items;
+static void test_psuit_string(unsigned char *at,const char *text) {   /* an MSVC std::string: inline below 16, else on the heap */
+    const uint64_t size=strlen(text),capacity=size<16?15:size;
+    memset(at,0,0x20);memcpy(at+0x10,&size,8);memcpy(at+0x18,&capacity,8);
+    if(size<16) memcpy(at,text,size);else {char *heap=_strdup(text);memcpy(at,&heap,8);}
+}
+static void *test_psuit_ware(unsigned i,const char *id,unsigned char equipment,unsigned char bomb) {
+    unsigned char *w=test_psuit_wares[i].b;memset(w,0,sizeof(test_psuit_wares[i].b));
+    test_psuit_string(w+PSUIT_WARE_ID,id);w[0x140]=(unsigned char)(equipment?4:0);w[0x141]=bomb;return w;
+}
+static void *test_psuit_character(void *macro) {
+    for(unsigned i=0;i<4;i++) if(macro==test_psuit_macros[i].b) return test_psuit_props[i].b;
+    return NULL;
+}
+static void *test_psuit_suit_macro(void *properties) {void *m=NULL;memcpy(&m,(unsigned char*)properties+8,8);return m;}
+static void **test_psuit_built_in(void *macro,unsigned char flag) {assert(!flag && macro);return test_psuit_built_range;}
+static unsigned char *test_psuit_component(void *macro) {
+    if(macro==test_psuit_holder+PSUIT_EMPTY_MACRO) return test_psuit_component_props[2].b;   /* an empty connection: no ware */
+    return macro==(void*)test_psuit_built[0]?test_psuit_component_props[0].b:test_psuit_component_props[1].b;
+}
+static void test_psuit_fill(void *inventory,psuit_map *map,void *filter,unsigned char add) {
+    const unsigned k=(unsigned)(((test_psuit_player*)inventory)-test_psuit_players);   /* the fake inventory is the player itself */
+    assert(!add && map->capacity==2 && !map->count && k<9 && (filter==test_psuit_filter_equipment || filter==test_psuit_filter_bomb));
+    for(unsigned i=0;i<test_psuit_held[k];i++) {
+        const unsigned char *w=test_psuit_inventory[k][i].ware;
+        if(filter==test_psuit_filter_equipment?!((w[0x140]>>2)&1):!w[0x141]) continue;   /* 8ee5b0's bit; the tag filter's */
+        if(map->count==2 && map->capacity==2) {   /* grown as 8f12e0 grows it: out of line, the two moved */
+            unsigned char *heap=test_psuit_grown[test_psuit_grows++];
+            for(unsigned j=0;j<2;j++) {uint64_t q;uint32_t d;memcpy(&q,map->storage+16*j,8);memcpy(&d,map->storage+16*j+8,4);
+                const uint64_t ware=q^(uint64_t)(uintptr_t)(map->storage+16*j),count=((uint32_t)q&0x7fffffffu)^d,nq=ware^(uint64_t)(uintptr_t)(heap+16*j);
+                const uint32_t nd=((uint32_t)nq&0x7fffffffu)^(uint32_t)count;memcpy(heap+16*j,&nq,8);memcpy(heap+16*j+8,&nd,4);}
+            memcpy(map->storage,&heap,8);map->capacity=8;
+        }
+        unsigned char *e=(unsigned char*)psuit_entries(map)+16*map->count;
+        const uint64_t q=(uint64_t)(uintptr_t)w^(uint64_t)(uintptr_t)e;const uint32_t d=((uint32_t)q&0x7fffffffu)^test_psuit_inventory[k][i].count;
+        memcpy(e,&q,8);memcpy(e+8,&d,4);++map->count;
+    }
+}
+static void *test_psuit_tag_filter(uint32_t tag,unsigned char flag) {assert(tag==test_psuit_tag && !flag);++test_psuit_tags;return test_psuit_filter_bomb;}
+static void *test_psuit_ammo(void *weapon,psuit_map *map,void *ware) {
+    psuit_list seen;memset(&seen,0,sizeof(seen));seen.why="-";psuit_take(&seen,map);
+    test_psuit_ammo_weapon=weapon;test_psuit_ammo_chosen=ware;++test_psuit_ammo_calls;
+    assert(psuit_text(&seen,test_psuit_ammo_seen,sizeof(test_psuit_ammo_seen)) || !seen.n);
+    if(!seen.n) test_psuit_ammo_seen[0]=0;
+    return NULL;
+}
+static void *test_psuit_first(void *walk,void *list,void *unused,const unsigned char *mask) {   /* X4's walk: {bucket, -, index} */
+    void *bucket=test_psuit_items?test_psuit_suit_list+0x40:NULL;
+    assert(list==test_psuit_suit_list+8 && !unused && mask==&test_psuit_mask);
+    memset(walk,0,0x28);memcpy(walk,&bucket,8);return walk;
+}
+static void test_psuit_next(void *walk) {
+    uint32_t index;memcpy(&index,(unsigned char*)walk+0x10,4);++index;memcpy((unsigned char*)walk+0x10,&index,4);
+    if(index>=test_psuit_items) memset(walk,0,8);
+}
+static void test_psuit_release(void *memory,size_t bytes,unsigned alignment) {
+    assert(alignment==0x40 && (unsigned char*)memory>=test_psuit_grown[0] && (unsigned char*)memory<(unsigned char*)test_psuit_grown+sizeof(test_psuit_grown));
+    ++test_psuit_releases;test_psuit_released_bytes=bytes;
+}
+static unsigned char test_psuit_is_class(void *component,unsigned klass) {return klass==PSUIT_LAUNCHER && component==test_psuit_weapons[1].b;}
+static void test_psuit_slots(void) {
+    static pslot_slot kept[PILOT_SLOTS+1];
+    const psuit_functions fn_was=psuit_fn;const pvehk_functions groups_was=pvehk_fn;const uint64_t lists=psuit_lists,launchers=psuit_launchers;
+    const unsigned faults=psuit_faults;
+    memcpy(kept,pslots,sizeof(kept));memset(pslots,0,sizeof(pslots));
+    psuit_fn=(psuit_functions){test_psuit_character,test_psuit_suit_macro,test_psuit_built_in,test_psuit_component,test_psuit_fill,
+        test_psuit_tag_filter,test_psuit_ammo,test_psuit_first,test_psuit_next,test_psuit_release,
+        test_psuit_filter_equipment,&test_psuit_tag,&test_psuit_holder_at,&test_psuit_mask};
+    memset(&pvehk_fn,0,sizeof(pvehk_fn));   /* no group tables here: the airlock's equip is the ammunition step alone */
+    void *engine1=test_psuit_ware(0,"engine_gen_spacesuit_01_mk1",1,0),*engine2=test_psuit_ware(1,"engine_gen_spacesuit_01_mk2",1,0),
+         *laser=test_psuit_ware(2,"weapon_gen_spacesuit_laser_01_mk1",1,0),*repair=test_psuit_ware(3,"weapon_gen_spacesuit_repairlaser_01_mk1",1,0),
+         *launcher=test_psuit_ware(4,"weapon_gen_spacesuit_demolition_01_mk1",1,0),*emp=test_psuit_ware(5,"bomb_player_limpet_emp_01_mk1",0,1),
+         *mine=test_psuit_ware(6,"bomb_player_limpet_mine_01_mk1",0,1),*hacker=test_psuit_ware(7,"software_x",0,0);
+    /* two suit macros (slot 3's another race's), each built in: its cockpit (no ware), its engine, an empty connection */
+    static const char *names[2]={"ship_gen_xs_spacesuit_01_a_macro","ship_spl_xs_spacesuit_01_a_macro"};
+    for(unsigned i=0;i<2;i++) {
+        memset(test_psuit_macros[i].b,0,sizeof(test_psuit_macros[i].b));memset(test_psuit_props[i].b,0,sizeof(test_psuit_props[i].b));
+        test_psuit_string(test_psuit_macros[i+2].b+PSUIT_MACRO_ID,names[i]);   /* the suit macros themselves */
+        void *suit_macro=test_psuit_macros[i+2].b;memcpy(test_psuit_props[i].b+8,&suit_macro,8);   /* character i -> suit macro i */
+    }
+    test_psuit_built[0]=(void*)0x5001;test_psuit_built[1]=(void*)0x5002;test_psuit_built[2]=NULL;
+    test_psuit_built_range[0]=test_psuit_built;test_psuit_built_range[1]=test_psuit_built+3;
+    memset(test_psuit_component_props,0,sizeof(test_psuit_component_props));memcpy(test_psuit_component_props[0].b+PSUIT_MACRO_WARE,&engine1,8);
+    /* the suit: a laser and a bomb launcher, found by X4's walk of its components */
+    for(unsigned i=0;i<2;i++) {void *v=test_psuit_suit_vtable;memset(test_psuit_weapons[i].b,0,0x40);memcpy(test_psuit_weapons[i].b,&v,8);}
+    test_psuit_suit_vtable[PSUIT_IS_CLASS]=(void*)test_psuit_is_class;
+    {   static unsigned char list[0x80];static void *items[2];items[0]=test_psuit_weapons[0].b;items[1]=test_psuit_weapons[1].b;
+        void *b=items,*e=items+2,*l=list;memset(list,0,sizeof(list));memcpy(list+0x40,&b,8);memcpy(list+0x48,&e,8);
+        test_psuit_suit_list=list;memset(test_psuit_suits[0].b,0,0x100);memcpy(test_psuit_suits[0].b+PSUIT_COMPONENTS,&l,8);test_psuit_items=2;}
+    const unsigned slots[3]={2,3,8};
+    static const char *want_wares[3]={
+        ("engine_gen_spacesuit_01_mk1:1,engine_gen_spacesuit_01_mk2:1,weapon_gen_spacesuit_demolition_01_mk1:1,"
+         "weapon_gen_spacesuit_laser_01_mk1:1,weapon_gen_spacesuit_repairlaser_01_mk1:1"),
+        "engine_gen_spacesuit_01_mk1:2,weapon_gen_spacesuit_demolition_01_mk1:1",
+        "engine_gen_spacesuit_01_mk1:1"};
+    static const char *want_bombs[3]={"bomb_player_limpet_emp_01_mk1:6,bomb_player_limpet_mine_01_mk1:3","bomb_player_limpet_emp_01_mk1:4",""};
+    memset(test_psuit_held,0,sizeof(test_psuit_held));
+    test_psuit_inventory[2][0].ware=emp;test_psuit_inventory[2][0].count=6;test_psuit_inventory[2][1].ware=laser;test_psuit_inventory[2][1].count=1;
+    test_psuit_inventory[2][2].ware=engine2;test_psuit_inventory[2][2].count=1;test_psuit_inventory[2][3].ware=repair;test_psuit_inventory[2][3].count=1;
+    test_psuit_inventory[2][4].ware=launcher;test_psuit_inventory[2][4].count=1;test_psuit_inventory[2][5].ware=mine;test_psuit_inventory[2][5].count=3;
+    test_psuit_inventory[2][6].ware=hacker;test_psuit_inventory[2][6].count=1;test_psuit_held[2]=7;
+    test_psuit_inventory[3][0].ware=launcher;test_psuit_inventory[3][0].count=1;test_psuit_inventory[3][1].ware=emp;test_psuit_inventory[3][1].count=4;
+    test_psuit_inventory[3][2].ware=engine1;test_psuit_inventory[3][2].count=1;test_psuit_held[3]=3;
+    for(unsigned i=0;i<3;i++) {
+        const unsigned k=slots[i];unsigned char *p=test_psuit_players[k].b;void *character=test_psuit_macros[i==1?1:0].b,*inventory=p;
+        memset(p,0,sizeof(test_psuit_players[k].b));pslots[k].player=p;
+        memcpy(p+PSUIT_CHARACTER,&character,8);
+        if(test_psuit_held[k]) memcpy(p+PSUIT_INVENTORY,&inventory,8);   /* slot 8 holds nothing: no inventory */
+    }
+    /* the chosen bombs: slot 2 none, slot 3 its EMP bombs, slot 8 one it does not hold */
+    {void *none=NULL;memcpy(test_psuit_players[2].b+PSUIT_BOMB_CHOSEN,&none,8);memcpy(test_psuit_players[3].b+PSUIT_BOMB_CHOSEN,&emp,8);
+     memcpy(test_psuit_players[8].b+PSUIT_BOMB_CHOSEN,&mine,8);}
+    for(unsigned i=0;i<3;i++) {
+        const unsigned k=slots[i];psuit_list l;char text[PSUIT_WARES*(PSUIT_ID+12)];
+        test_psuit_grows=test_psuit_releases=0;
+        assert(psuit_wares(k,&l) && !strcmp(l.why,"-") && !strcmp(l.macro,names[i==1?1:0]));
+        assert(psuit_text(&l,text,sizeof(text)) && !strcmp(text,want_wares[i]));
+        assert(test_psuit_releases==test_psuit_grows && (k!=2 || (test_psuit_grows==1 && test_psuit_released_bytes==0x80)));
+        /* its suit seated through the airlock: X4's ammunition step for the launcher alone, from this player's bombs */
+        test_psuit_ammo_calls=test_psuit_tags=test_psuit_grows=test_psuit_releases=0;test_psuit_ammo_weapon=test_psuit_ammo_chosen=NULL;
+        pvehk_equip(k,test_psuit_suits[0].b);
+        assert(test_psuit_ammo_calls==1 && test_psuit_ammo_weapon==test_psuit_weapons[1].b && test_psuit_tags==(k==8?0u:1u) &&
+               !strcmp(test_psuit_ammo_seen,want_bombs[i]) && test_psuit_releases==test_psuit_grows);
+        assert(test_psuit_ammo_chosen==(k==2?NULL:k==3?emp:mine));
+    }
+    assert(psuit_lists==lists+3 && psuit_launchers==launchers+3 && psuit_faults==faults);
+    {char row[4096];snprintf(row,sizeof(row),"suitkit=%llu/%llu/%u",(unsigned long long)psuit_lists,(unsigned long long)psuit_launchers,psuit_faults);
+     char status[4096];assert(pdeath_status(status,sizeof(status)) && strstr(status,row));}
+    /* refused: a slot without a player, slot 1 (X4's own), the functions off, a ware without a readable id, a suit without
+     * weapons (no call), a player without a suit macro */
+    {   psuit_list l;
+        assert(!psuit_wares(4,&l) && !strcmp(l.why,"no_player") && !psuit_wares(1,&l) && !strcmp(l.why,"no_player"));
+        {void *none=NULL,*was;memcpy(&was,test_psuit_players[8].b+PSUIT_CHARACTER,8);memcpy(test_psuit_players[8].b+PSUIT_CHARACTER,&none,8);
+         assert(!psuit_wares(8,&l) && !strcmp(l.why,"no_suit_macro"));memcpy(test_psuit_players[8].b+PSUIT_CHARACTER,&was,8);}
+        {unsigned char kept_id[0x20];memcpy(kept_id,(unsigned char*)laser+PSUIT_WARE_ID,0x20);memset((unsigned char*)laser+PSUIT_WARE_ID+0x10,0,8);
+         test_psuit_grows=test_psuit_releases=0;
+         assert(!psuit_wares(2,&l) && !strcmp(l.why,"ware_id") && test_psuit_releases==test_psuit_grows);
+         memcpy((unsigned char*)laser+PSUIT_WARE_ID,kept_id,0x20);}
+        test_psuit_items=0;test_psuit_ammo_calls=0;assert(!psuit_ammo(3,test_psuit_suits[0].b) && !test_psuit_ammo_calls);test_psuit_items=2;
+        assert(!psuit_ammo(4,test_psuit_suits[0].b) && !psuit_ammo(3,NULL));
+        psuit_fn.fill=NULL;assert(!psuit_wares(3,&l) && !strcmp(l.why,"off"));
+        psuit_fn.ammo=NULL;assert(!psuit_ammo(3,test_psuit_suits[0].b));
+        assert(psuit_lists==lists+3 && psuit_faults==faults);
+    }
+    psuit_fn=fn_was;pvehk_fn=groups_was;psuit_lists=lists;psuit_launchers=launchers;psuit_faults=faults;memcpy(pslots,kept,sizeof(kept));
+    printf("pilot suit equipment (X4's eject: the suit macro and the loadout wares of each slot's own player, the launchers' bombs "
+           "through X4's ammunition step): slots 2, 3, 8 PASS\n");
+}
+
 /* The seating's menu and the conversation of now (lockstep_pilot_death.h pvehk_menu): a seat change of slot k with another
  * player's conversation running opens no menu on any client and cancels nothing; with slot k's own conversation every
  * client cancels it and client k opens the menu; without a conversation, or from another caller, as before. */

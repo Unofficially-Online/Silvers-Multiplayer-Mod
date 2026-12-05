@@ -109,7 +109,10 @@ static int jpass_admit(uint64_t t) {
     ++jpass_steps;
     /* 4 */
     if(mt_synced) {
-        if(mt_stride<=1 || !(t%mt_stride)) {jpass_kick_traffic();jpass_kick_region();}
+        if(mt_stride<=1 || !(t%mt_stride)) {
+            rc_pose_latch(0,0);   /* the view points' poses for the passes, as the MoveWorker copies them before its kicks */
+            jpass_kick_traffic();jpass_kick_region();
+        }
         if(!mt_join(t,MT_TIMEOUT_MS)) return jpass_fail("join");
     }
     ++jpass_steps;

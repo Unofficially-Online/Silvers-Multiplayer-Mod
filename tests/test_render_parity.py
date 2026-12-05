@@ -588,5 +588,27 @@ class ReleaseCheck(unittest.TestCase):
         self.assertIn("'render'", text.split("if args.command == 'all':", 1)[1].split('return code', 1)[0])
 
 
+
+class OverlaySets(unittest.TestCase):
+    """run --set: more overlay settings for every run, after the plan's script (2 Dec: the opt-in field options)."""
+    def test_sets_reach_the_overlay(self):
+        from unittest import mock
+        seen = {}
+        def fake(repo, session, dll, out, players, minutes, sets):
+            seen['sets'] = list(sets)
+            return Path(out)
+        with tempfile.TemporaryDirectory() as tmp:
+            dll = Path(tmp) / 'x4lan_gate_64.dll'
+            dll.write_bytes(b'gate')
+            with mock.patch.object(rp.rc, 'session_overlay', fake), mock.patch.object(rp, 'no_hints', lambda out: None):
+                rp.make_overlay(ROOT, Path(tmp) / 's', dll, 2, 1, IDS, '-t', ["native_gate_field_stores=true"])
+        self.assertTrue(seen['sets'][0].startswith('native_gate_ui_replay_script='))
+        self.assertEqual(seen['sets'][1:], ['native_gate_field_stores=true'])
+        import argparse
+        p = argparse.ArgumentParser()
+        rp.add_run_args(p)
+        args = p.parse_args(['--gate-dll', 'x', '--set', "native_gate_region_camera='sim'", '--set', 'native_gate_field_stores=true'])
+        self.assertEqual(args.set, ["native_gate_region_camera='sim'", 'native_gate_field_stores=true'])
+
 if __name__ == '__main__':
     unittest.main()

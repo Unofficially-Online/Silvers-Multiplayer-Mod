@@ -1368,11 +1368,41 @@ def low_priority():
         pass
 
 
+FIRST_CHANCE = 'NATIVE_GATE CRASH_FIRST_CHANCE'
+# The step watch's lines (lockstep_step_watch.h): X4 held a frame 2 s or longer; slow, not a crash.
+STEP_HANG = 'NATIVE_GATE STEP_HANG'
+# What the gate did while X4 tore its world down or quit (lockstep_mass_traffic.h what=pass_given: a held pass given back
+# at the quit; lockstep_player_gone.h what=player_gone: a player's flush skipped once X4's player was gone): not a crash.
+EXIT_NOTE = 'NATIVE_GATE EXIT_NOTE'
+
+
+def crash_noted(result, run_dir):
+    """A client's crash note that tells of a crash: its X4 did not end with 0 (an exception code such as 0xC0000005, or
+    no exit known), or the note has a line other than the first-chance ones, the step watch's (STEP_HANG*: a frame X4
+    held 2 s or longer, the gate's own thread wrote it, the game went on) and the exit notes (EXIT_NOTE: what the gate
+    did at the world's teardown or the quit). CRASH_FIRST_CHANCE* lines are access
+    violations seen before any handler: one that X4 or a guarded read of the gate handled is a line as well, so a
+    note of those alone beside an exit of 0 is no crash (3 Dec: a player who left the game for the main menu had two
+    handled CRASH_FIRST_CHANCE_GATE lines, went on and quit X4 with 0, and the game's end was reported as a crash)."""
+    exited = result.get('exited') if isinstance(result.get('exited'), dict) else {}
+    for note in sorted(Path(run_dir).glob('client*/x4lan-crash.txt')):
+        if exited.get(note.parent.name) != 0:
+            return True
+        try:
+            lines = note.read_text(encoding='utf-8', errors='replace').splitlines()
+        except OSError:
+            return True
+        if any(line.strip() and FIRST_CHANCE not in line and STEP_HANG not in line and EXIT_NOTE not in line for line in lines):
+            return True
+    return False
+
+
 def game_end_kind(result, run_dir=None):
     """What a finished session's result (session.monitor_play's, netlobby's) says happened: crash (a client's crash
-    note), desync (a digest mismatch), stop (a client's gate stopped), error (it failed), else ended."""
+    note that tells of one, crash_noted), desync (a digest mismatch), stop (a client's gate stopped), error (it
+    failed), else ended."""
     result = result if isinstance(result, dict) else {}
-    if run_dir is not None and any(Path(run_dir).glob('client*/x4lan-crash.txt')):
+    if run_dir is not None and crash_noted(result, run_dir):
         return 'crash'
     if result.get('first_desync') is not None or result.get('first_digest_mismatch') is not None:
         return 'desync'

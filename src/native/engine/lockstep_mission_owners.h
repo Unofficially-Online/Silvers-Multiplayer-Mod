@@ -14,6 +14,8 @@
  *          mission's cue: create_offer cue=, create_mission offercue=) by its runtime ID (+8) for slot k: an ownership
  *          table filled by replayed calls only, so the same on every client (C1 i). Not the cue's root instance (+0x170):
  *          a library mission's root instance can be the manager that made every offer, and a static cue's is its script.
+ *          An accept of an offer another slot owns (gate.mpp_owner) is refused before its scope and call, on every client
+ *          (tools/dev/native_gate_ui_replay_core.lua run_one): each player's menus list only its own and nobody's offers.
  *  frames  every MD frame whose cue is an owned cue or one of its descendants (the parent chain at +0x158, nearest owner
  *          first; the script RNG's MD scopes: a cue's actions, its timed and waiting checks, its event listeners) enters
  *          its slot's scope at the frame's start and leaves it at its end, so the mission's objectives, distances,
@@ -375,25 +377,30 @@ static void mpp_once_check(const unsigned char *cue) {
 static const char *const mpp_place_denied_script[MPP_PLACE_DENIED_SCRIPTS]={"GenericMissions","Guidance","NPC_Instantiation","Signal_Leaks"};
 static const char *const mpp_place_denied_cue="RemoveDueToDistance";   /* md.GenericMissions.OfferOnObject's, copied into each mission's script */
 static uintptr_t mpp_place_scripts_denied[MPP_PLACE_DENIED_SCRIPTS],mpp_place_scripts_allowed[64];
-/* 1: the forward does not hand a place event to this cue (its script or its own name above). */
-static int mpp_place_denied(const unsigned char *cue) {
+/* 1: a cue of the scripts above, or the cue named above (not counted: the chains of the other events ask too,
+ * lockstep_pilot_death.h pvehk_forward_from). */
+static int mpp_script_denied(const unsigned char *cue) {
     uintptr_t def=0,script=0;char name[CUE_PATH_NAME_MAX];uint64_t size=0;int n;
     if(!cue) return 0;
     if(!sample_read(cue+CUE_PATH_DEF,&def,8) || !def) def=(uintptr_t)cue;
     if(sample_read((const void *)(def+CUE_PATH_SCRIPT),&script,8) && script) {
-        for(unsigned i=0;i<MPP_PLACE_DENIED_SCRIPTS;i++) if(mpp_place_scripts_denied[i]==script) {InterlockedIncrement64(&mpp_place_denials);return 1;}
+        for(unsigned i=0;i<MPP_PLACE_DENIED_SCRIPTS;i++) if(mpp_place_scripts_denied[i]==script) return 1;
         const unsigned seen=(unsigned)((script>>4)%64u);
         if(mpp_place_scripts_allowed[seen]!=script && (n=cue_string_with(read_local,script+CUE_PATH_SCRIPT_NAME,name,sizeof(name),&size))>0) {
             for(unsigned i=0;i<MPP_PLACE_DENIED_SCRIPTS;i++)
                 if((size_t)n==strlen(mpp_place_denied_script[i]) && !memcmp(name,mpp_place_denied_script[i],(size_t)n)) {
-                    mpp_place_scripts_denied[i]=script;InterlockedIncrement64(&mpp_place_denials);return 1;
+                    mpp_place_scripts_denied[i]=script;return 1;
                 }
             mpp_place_scripts_allowed[seen]=script;
         }
     }
     n=cue_string_with(read_local,def+CUE_PATH_NAME,name,sizeof(name),&size);
-    if(n>0 && (size_t)n==strlen(mpp_place_denied_cue) && !memcmp(name,mpp_place_denied_cue,(size_t)n)) {InterlockedIncrement64(&mpp_place_denials);return 1;}
-    return 0;
+    return n>0 && (size_t)n==strlen(mpp_place_denied_cue) && !memcmp(name,mpp_place_denied_cue,(size_t)n);
+}
+/* 1: the forward does not hand a place event to this cue (its script or its own name above); counted. */
+static int mpp_place_denied(const unsigned char *cue) {
+    if(!mpp_script_denied(cue)) return 0;
+    InterlockedIncrement64(&mpp_place_denials);return 1;
 }
 /* ---- player 1's own place events, and what a place event starts (place trees) ----
  * Player 1's sector, zone and cluster changes are X4's own posts on player 1's object (lockstep_pilot_death.h
@@ -631,11 +638,13 @@ static int mpp_hook_install(void) {
     return 1;
 }
 static int amw_install(void);static void amw_restore(void);static int amw_status(char *out,size_t cap);   /* lockstep_mission_waypoint.h */
+static int ofd_install(void);static void ofd_restore(void);static int ofd_status(char *out,size_t cap);   /* lockstep_offer_discovery.h */
 /* The session's end (uirep_restore): the two calls go back; the table stays for the last status row. */
 static void mpp_restore_hook(void) {
     if(!mpp_armed) return;
     mpp_sched_uninstall();
     amw_restore();
+    ofd_restore();
     mpp_hook_restored=mpp_hook_uninstall();mpp_generating=0;mpp_depth=0;mpp_depth1=0;mpp_gen1_depth=0;
 }
 /* gate.mpp_generate(k): slot k's generic offers are generated until gate.mpp_generate(0); only inside slot k's call scope. */
@@ -1159,6 +1168,9 @@ static int mpp_status(char *out,size_t cap) {
         (long long)mpp_place1_frames,(long long)mpp_tree_watched,(long long)mpp_tree_claims,(long long)mpp_tree_full,
         (long long)mpp_ai_show_frames,(long long)mpp_ai_show1_frames);
     if(n>0 && (size_t)n<cap) n+=amw_status(out+n,cap-(size_t)n);
+    if(n>0 && (size_t)n<cap) n+=ofd_status(out+n,cap-(size_t)n);
+    if(n>0 && (size_t)n<cap) n+=snprintf(out+n,cap-(size_t)n," chains=%d/%lld",pvehk_chains_on,(long long)pvehk_chain_calls);
     return n;
 }
 #include "lockstep_mission_waypoint.h"   /* player.activemissionwaypoint from each player's simulation active mission */
+#include "lockstep_offer_discovery.h"    /* mission offers discovered in lockstep, by every player */

@@ -7,6 +7,7 @@ import json
 import math
 from pathlib import Path
 import random
+import signal
 import socket
 import struct
 import sys
@@ -60,6 +61,34 @@ DESYNC_REPEAT = 600
 # Old gates ignore a datagram they do not know (protocols 4 and 5), and the relay sends it only with --sync-status.
 SYNC_VERSION = 1
 SYNC_EVERY_S = 1.0
+# The report while a journaled game runs (--input-journal): a light checkpoint every REPORT_LIGHT_S, its states those of
+# the ticks within CHECKPOINT_STATES of the first desync and the last ones (Barrier.light_summary); the full report at
+# the end, indented while it holds at most REPORT_INDENT_TICKS ticks (the C encoder only writes unindented JSON: about
+# 4x faster on the 15 MB report of 3 Dec).
+CHECKPOINT_STATES = 3
+CHECKPOINT_MISMATCHES = 1000     # a split game's mismatch ticks (one per tick once split): the first ones and a count
+SETTLED_MARGIN = 256             # ticks this far below the released one no longer change (counted once, settled_count)
+
+
+def settled_count(owner, key, mapping, keep, released, margin=SETTLED_MARGIN):
+    """How many values of `mapping` (keyed by tick) `keep` holds for, without walking the whole game at each light
+    checkpoint: the ticks more than `margin` below `released` are counted once and cached on `owner` under `key`."""
+    upto, count = getattr(owner, key, (-1, 0))
+    settled = released - margin
+    for tick in range(upto+1, settled+1):
+        value = mapping.get(tick)
+        if value is not None and keep(value):
+            count += 1
+    if settled > upto:
+        setattr(owner, key, (settled, count))
+        upto = settled
+    for tick in range(upto+1, released+margin+1):
+        value = mapping.get(tick)
+        if value is not None and keep(value):
+            count += 1
+    return count
+REPORT_LIGHT_S = 10
+REPORT_INDENT_TICKS = 20000
 
 
 def blob_valid(value):
@@ -68,6 +97,13 @@ def blob_valid(value):
 
 def canonical(value):
     return value.isdecimal() and value.isascii() and str(int(value)) == value
+
+
+def wall_text(seconds):
+    """UTC wall-clock seconds as 2026-12-04T11:32:05.123Z: the at= of the relay's STALL and DROP notices (the gate's
+    STEP_HANG lines in a client's crash note and log use the same form, lockstep_step_watch.h)."""
+    whole, ms = divmod(int(seconds*1000), 1000)
+    return time.strftime('%Y-%m-%dT%H:%M:%S', time.gmtime(whole))+f'.{ms:03d}Z'
 
 
 def permit_carries_inputs(packet):
@@ -143,6 +179,14 @@ class LiveInputs:
 
 
 class Barrier:
+    # The wall clock of the STALL and DROP notices (at=, UTC): the relay's own times are perf_counter seconds, which no
+    # client log can be matched against (3 Dec: a friend's drop at tick 8161 could be placed in his log by its tick only).
+    # Tests set it on the instance.
+    wall = staticmethod(time.time)
+
+    def wall_at(self):
+        return wall_text(self.wall())
+
     def __init__(self, token, ticks=120, hold_tick=10, hold_seconds=3, compare=True, relative_real=False, live_inputs=False,
                  observe=False, clients=2, remote=False, lookahead=0, tick_hz=60, peer_window=None):
         # remote: the caller already restricts sources (--allow-from); state reports may then
@@ -466,7 +510,16 @@ class Barrier:
         notices, self.notices = self.notices, []
         return notices
 
-    def summary(self):
+    def summary(self, light=False):
+        """The report (--report). light: the checkpoint of a journaled run (--input-journal holds every released tick:
+        its states, release time and arrivals): the same fields without the per-tick history (common_ticks, released_at,
+        arrived, every state; protocol 5's permits), so writing it costs the same at any length of game. Its states are
+        those of the ticks within CHECKPOINT_STATES of the first desync and the last CHECKPOINT_STATES released ones.
+        The full history is written at the end (done, failure, SIGTERM): built and encoded in the relay's loop, it grew
+        with the game and held every player for up to 4 s once a minute in the games of 3 Dec (docs/NETPLAY.md,
+        "Hitches")."""
+        if light:
+            return self.light_summary()
         common = [tick for tick, rows in self.states.items() if len(rows) == self.clients]
         return {'scope': 'native FrameTick gate and declared state subset',
                 'protocol_version': self.version, 'clients': self.clients, 'tick_hz': self.tick_hz,
@@ -487,6 +540,36 @@ class Barrier:
                 # Protocol 4 only: the permit window; released_at then names the
                 # tick whose reports released the permit for tick+1+lookahead.
                 **({'lookahead': self.lookahead} if self.lookahead else {}),
+                'common_tick_count': len(common),
+                **self.peer_summary()}
+
+    def light_summary(self):
+        """summary(light=True): every field of the report whose size does not grow with the game's length (the mismatch
+        lists grow only while the game is split), the states of a few ticks and 'checkpoint' (what was left out)."""
+        first = self.mismatches[0] if self.mismatches else None
+        shown = self.mismatches[:CHECKPOINT_MISMATCHES]
+        keep = set(range(max(0, self.released-CHECKPOINT_STATES+1), self.released+1))
+        if first is not None:
+            keep.update(range(first-CHECKPOINT_STATES, first+CHECKPOINT_STATES+1))
+        return {'scope': 'native FrameTick gate and declared state subset',
+                'protocol_version': self.version, 'clients': self.clients, 'tick_hz': self.tick_hz,
+                'real_time_domain': 'elapsed from snapshot admission' if self.relative_real else 'absolute',
+                'verdict': 'fail' if self.failed else 'diverged' if self.mismatches else 'pass' if self.done else 'incomplete',
+                'failure': self.failed, 'observe': self.observe,
+                **({'keep_going': True, 'clock_splits': self.clock_splits[:CHECKPOINT_MISMATCHES]} if self.keep_going else {}),
+                'first_digest_mismatch': first,
+                'digest_mismatch_ticks': shown,
+                'digest_mismatch_slots': {tick: self.mismatch_slots[tick] for tick in shown if tick in self.mismatch_slots},
+                'digest_mismatch_count': len(self.mismatches),
+                'hold_seconds': self.released_at.get(self.hold_tick, 0)-self.arrivals.get(self.hold_tick, 0),
+                'states': {tick: self.states[tick] for tick in sorted(keep) if tick in self.states},
+                **({'lookahead': self.lookahead} if self.lookahead else {}),
+                'common_tick_count': settled_count(self, '_common_counted', self.states,
+                                                   lambda rows: len(rows) == self.clients, self.released),
+                'checkpoint': {'light': True, 'released': self.released,
+                               'left_out': 'common_ticks, released_at, arrived, the other states, the mismatch ticks after '
+                                           f'the first {CHECKPOINT_MISMATCHES} (the input journal holds every released tick; '
+                                           'the full report is written at the end)'},
                 **self.peer_summary()}
 
     def peer_summary(self):
@@ -604,16 +687,18 @@ class DropBarrier(Barrier):
         for s in missing:
             if waited >= self.stall_report and (s, tick) not in self.stall_seen:
                 self.stall_seen.add((s, tick))
-                self.stalls.append({'slot': s, 'tick': tick, 'reported_ms': round(1000*waited, 1)})
-                self.notices.append(f'NATIVE_GATE STALL slot={s} tick={tick} waited_ms={1000*waited:.0f}')
+                at = self.wall_at()
+                self.stalls.append({'slot': s, 'tick': tick, 'reported_ms': round(1000*waited, 1), 'at': at})
+                self.notices.append(f'NATIVE_GATE STALL slot={s} tick={tick} waited_ms={1000*waited:.0f} at={at}')
         if waited < self.stall_drop:
             return []
         out = []
         for s in missing:
             self.dropped[s] = tick
-            self.drops.append({'slot': s, 'tick': tick, 'waited_ms': round(1000*waited, 1)})
+            at = self.wall_at()
+            self.drops.append({'slot': s, 'tick': tick, 'waited_ms': round(1000*waited, 1), 'at': at})
             self.notices.append(f'NATIVE_GATE DROP slot={s} tick={tick} waited_ms={1000*waited:.0f} '
-                                f'remaining={",".join(map(str, self.live()))}')
+                                f'remaining={",".join(map(str, self.live()))} at={at}')
             if s in self.peers:
                 out.append((self.peers[s], self.packet('NGDROP', s, tick)))
         return out+self.advance(now)
@@ -624,8 +709,8 @@ class DropBarrier(Barrier):
             out['stand_in'] = list(self.stand_in)
         return out
 
-    def summary(self):
-        out = super().summary()
+    def summary(self, light=False):
+        out = super().summary(light)
         out['drop'] = {'stall_report_ms': 1000*self.stall_report,
                        'stall_drop_ms': 1000*self.stall_drop if math.isfinite(self.stall_drop) else 0,
                        'stalls': self.stalls, 'drops': self.drops, **({'stand_in': list(self.stand_in)} if self.stand_in else {})}
@@ -671,6 +756,125 @@ class LinkDelay:
 def is_permit(packet):
     """A permit datagram (NGGO, plain or sealed by --wire-crypto: then it is not copied, its nonce is single-use)."""
     return isinstance(packet, (bytes, bytearray)) and packet.startswith(b'NGGO|')
+
+
+class PaceWatch:
+    """Who held the steps (docs/NETPLAY.md "Hitches"). Fed each released tick in order (its release time and when each
+    slot's report of it arrived, the relay's clock), it notes:
+
+      NATIVE_GATE HITCH tick=T gap_ms=G kind=K held_by=S late=1:+3280,2:+3140,3:+3160
+        a release HITCH_S or more after the one before. late: each slot's report after that earlier release (ms);
+        held_by: the slots late by most of the gap, latest first.
+        kind relay:  the relay itself was busy then (a report write it timed, or the late reports read within a few ms
+                     of each other after the gap: queued behind the relay's loop);
+             every:  every slot came late by most of the gap: every PC paused at the same tick (a save: the periodic one,
+                     a milestone's, a player's);
+             slot:   the slot(s) in held_by came late, the others on time: that PC (its X4's step, its link);
+             drop:   released without the slot(s) in held_by, which stopped answering (--stall-drop-ms);
+             hold:   no slot was late: the relay held the release (the start hold).
+      NATIVE_GATE PACE ticks=N steps_per_s=R p50_ms= p90_ms= p99_ms= max_ms= slips=A/B held=1:MS/N,2:MS/N
+        every PACE_S: the steps released, their intervals, slips (intervals over 50 and 100 ms) and per slot the time
+        the releases waited for its report after every other one (MS) in N releases.
+
+    A slow PC shows as held time growing for its slot; a hitch names its kind. Notices are text rows only."""
+    HITCH_S = 0.5
+    PACE_S = 60.0
+    EVERY_SHARE = 0.6        # 'every': each slot at least this share of the gap late
+    TOGETHER_S = 0.005       # 'relay' without a timed busy span: every report within this of each other after the gap
+
+    def __init__(self, tick_hz, hitch_s=HITCH_S, pace_s=PACE_S, keep=False):
+        self.step_s = 1/tick_hz
+        self.hitch_s, self.pace_s = hitch_s, pace_s
+        self.last = None                      # (tick, release time) of the last tick fed
+        self.busy = []                        # the relay's own busy spans (start, end), newest last
+        self.window = None
+        self.notices = []
+        self.hitches = 0
+        self.records = [] if keep else None   # keep: each HITCH and PACE as a dict too (tools/dev/relay_hitches.py)
+        self.slots = set()                    # the slots whose reports the last tick had
+
+    def note_busy(self, start, end):
+        """The relay's loop did something slow from start to end (its clock): a hitch then is the relay's."""
+        self.busy = [span for span in self.busy if span[1] > end - 4*self.pace_s][-16:] + [(start, end)]
+
+    def _relay_busy(self, since, until):
+        return sum(max(0.0, min(b, until) - max(a, since)) for a, b in self.busy)
+
+    def feed(self, tick, released, arrived):
+        if released is None:
+            return
+        if self.window is None:
+            self.window = {'start': released, 'first': tick, 'gaps': [], 'held': {}, 'holds': {}}
+        if self.last is not None and tick == self.last[0]+1:
+            before = self.last[1]
+            gap = released - before
+            self.window['gaps'].append(gap)
+            order = sorted(arrived.items(), key=lambda kv: kv[1])
+            if len(order) >= 2 and gap > 1.2*self.step_s and order[-1][1] > before:
+                slot, at = order[-1]
+                held = at - max(order[-2][1], before)
+                self.window['held'][slot] = self.window['held'].get(slot, 0.0) + held
+                self.window['holds'][slot] = self.window['holds'].get(slot, 0) + 1
+            if gap >= self.hitch_s and order:
+                self.hitch(tick, gap, before, order, sorted(self.slots - set(arrived)))
+        self.slots = set(arrived)
+        self.last = (tick, released)
+        if released - self.window['start'] >= self.pace_s:
+            self.pace(released)
+
+    def hitch(self, tick, gap, before, order, gone=()):
+        late = {slot: at - before for slot, at in order}
+        held = [slot for slot, value in late.items() if value >= self.EVERY_SHARE*gap]
+        arrived = dict(order)
+        # Two PCs do not finish a stall within a few ms of each other: reports read together were queued behind the relay.
+        together = len(held) >= 2 and max(arrived[s] for s in held) - min(arrived[s] for s in held) <= self.TOGETHER_S
+        if gone:
+            kind, held = 'drop', list(gone)   # released without them (--stall-drop-ms): they had stopped answering
+            late.update({slot: gap for slot in gone})
+        elif self._relay_busy(before, before+gap) >= 0.5*gap or together:
+            kind = 'relay'
+        elif not held:
+            kind = 'hold'        # every report was in well before the release: the relay held it (the start hold)
+        elif len(held) == len(order) and len(order) >= 2:
+            kind = 'every'
+        else:
+            kind = 'slot'
+        held_by = sorted(held, key=lambda s: -late[s])
+        self.hitches += 1
+        self.notices.append(f'NATIVE_GATE HITCH tick={tick} gap_ms={1000*gap:.0f} kind={kind} '
+                            f'held_by={",".join(str(slot) for slot in held_by) or "-"} late='
+                            + ','.join(f'{slot}:{1000*value:+.0f}' for slot, value in sorted(late.items())))
+        if self.records is not None:
+            self.records.append({'what': 'hitch', 'tick': tick, 'at': before, 'gap_ms': round(1000*gap), 'kind': kind,
+                                 'held_by': held_by, 'late_ms': {slot: round(1000*value) for slot, value in late.items()}})
+
+    def pace(self, now):
+        window, self.window = self.window, None
+        gaps = sorted(window['gaps'])
+        if not gaps:
+            return
+        def q(share):
+            return 1000*gaps[min(len(gaps)-1, int(share*len(gaps)))]
+        seconds = max(now - window['start'], 1e-9)
+        held = ','.join(f'{slot}:{1000*window["held"][slot]:.0f}/{window["holds"][slot]}' for slot in sorted(window['held']))
+        if self.records is not None:
+            self.records.append({'what': 'pace', 'tick': window['first'], 'at': window['start'], 'ticks': len(gaps),
+                                 'steps_per_s': round(len(gaps)/seconds, 2), 'p50_ms': round(q(.5), 1),
+                                 'p99_ms': round(q(.99), 1), 'max_ms': round(1000*gaps[-1]),
+                                 'slips': [sum(1 for g in gaps if g > .05), sum(1 for g in gaps if g > .1)],
+                                 'held_ms': {slot: round(1000*value) for slot, value in window['held'].items()}})
+        self.notices.append(f'NATIVE_GATE PACE ticks={len(gaps)} from={window["first"]} steps_per_s={len(gaps)/seconds:.1f} '
+                            f'p50_ms={q(.5):.1f} p90_ms={q(.9):.1f} p99_ms={q(.99):.1f} max_ms={1000*gaps[-1]:.0f} '
+                            f'slips={sum(1 for g in gaps if g > .05)}/{sum(1 for g in gaps if g > .1)} held={held or "-"}')
+
+    def flush(self):
+        """The PACE row of the last, shorter window (the end of the game)."""
+        if self.window is not None and self.last is not None:
+            self.pace(self.last[1])
+
+    def take_notices(self):
+        notices, self.notices = self.notices, []
+        return notices
 
 
 def parse_spike(text):
@@ -1024,10 +1228,35 @@ def main():
         print(f'NATIVE_GATE RENDEZVOUS ports={args.rendezvous_port},{args.rendezvous_port+1}', flush=True)
     if wire: print(f'NATIVE_GATE RELAY WIRE_CRYPTO relay_key={wire.relay_public.hex()} clients={args.clients}', flush=True)
     print('NATIVE_GATE RELAY READY', flush=True)
-    def report_text():
-        summary = barrier.summary()
+    def report_text(light=False):
+        summary = barrier.summary(light)
         if wire: summary['wire_crypto'] = wire.summary()
-        return json.dumps(summary, indent=2)+'\n'
+        if light or len(barrier.states) <= REPORT_INDENT_TICKS:
+            return json.dumps(summary, indent=2)+'\n'
+        return json.dumps(summary, separators=(',', ':'))+'\n'
+    pace = PaceWatch(args.tick_hz)
+    full_written = [False]   # the full report of the end (done, failure) is on disk
+
+    def write_report(light):
+        """The report (light: the journaled run's checkpoint), timed: a slow write is a RELAY BUSY row, and a hitch
+        while it ran is the relay's own (PaceWatch)."""
+        started = time.perf_counter()
+        written = atomic_write(args.report, report_text(light))
+        ended = time.perf_counter()
+        pace.note_busy(started, ended)
+        if ended-started >= 0.1:
+            print(f'NATIVE_GATE RELAY BUSY what=report light={int(light)} ms={1000*(ended-started):.0f} '
+                  f'released={barrier.released}', flush=True)
+        if written and not light and (barrier.failed or barrier.done):
+            full_written[0] = True
+        return written
+
+    def terminated(signum, frame):
+        # The master ends its relays with SIGTERM (master/relays.py stop): the loop ends through the finally below,
+        # which writes the full report a journaled run keeps for its end.
+        raise SystemExit(0)
+    try: signal.signal(signal.SIGTERM, terminated)
+    except (ValueError, OSError, AttributeError): pass
     last = None
     last_report = float('-inf')  # perf_counter's origin is arbitrary (Linux: near boot); first report always writes
     last_status, final_written = 0, False
@@ -1040,7 +1269,10 @@ def main():
     # line per tick, without rewriting the history; the full report becomes a checkpoint.
     journal = args.input_journal.open('w', encoding='ascii') if args.input_journal else None
     journaled = -1
-    checkpoint = 60 if journal else 1
+    # Without a journal the full report is the only record: rewritten once a second. With one, a light checkpoint every
+    # REPORT_LIGHT_S (its cost does not grow with the game) and the full report at the end.
+    checkpoint = REPORT_LIGHT_S if journal else 1
+    fed = -1
     # --latency-ms (and jitter, spikes): datagrams wait in each direction, ordered by their due time.
     slot_ms = {int(k): float(v) for k, _, v in (item.partition('=') for item in args.latency_slot_ms.split(',') if item.strip())}
 
@@ -1133,8 +1365,14 @@ def main():
                 journal.flush()
                 journaled = barrier.released
             elif command_release and not journal:
-                if atomic_write(args.report, report_text()):
+                if write_report(False):
                     last_report = time.perf_counter()
+            if barrier.released > fed:   # who held the steps: HITCH and PACE rows
+                for tick in range(fed+1, barrier.released+1):
+                    pace.feed(tick, barrier.released_at.get(tick), barrier.slot_arrivals.get(tick, {}))
+                fed = barrier.released
+                for notice in pace.take_notices():
+                    print(notice, flush=True)
             if args.sync_status and not wire:   # the sync view (presentation only): once a second
                 replies += barrier.sync_packets(time.perf_counter())
             if wire:
@@ -1156,14 +1394,15 @@ def main():
                 # second (every 60 s with --input-journal, which holds every
                 # released tick), immediately on stop/failure, atomic replace.
                 now = time.perf_counter()
-                if now-last_report >= checkpoint or barrier.failed or barrier.done:
-                    written = atomic_write(args.report, report_text())
+                final = bool(barrier.failed or barrier.done)
+                if now-last_report >= checkpoint or final:
+                    written = write_report(journal is not None and not final)
                     # Nothing follows the last report, so it waits out a reader.
                     for _ in range(20):
-                        if written or not (barrier.failed or barrier.done):
+                        if written or not final:
                             break
                         time.sleep(0.1)
-                        written = atomic_write(args.report, report_text())
+                        written = write_report(False)
                     if written:
                         last_report = now
                 diverged = f' first_mismatch={barrier.mismatches[0]} mismatches={len(barrier.mismatches)}' if barrier.mismatches else ''
@@ -1177,7 +1416,11 @@ def main():
                 last_status, final_written = now, final
     finally:
         s.close()
-        if journal: journal.close()
+        if journal:
+            journal.close()
+            if not full_written[0]:   # a journaled run's checkpoints are light: the full report once, at its end
+                try: write_report(False)
+                except Exception as error: print(f'NATIVE_GATE checkpoint not written: {error}', flush=True)
         if rendezvous:
             rendezvous[1].set()
             rendezvous[0].join(1)

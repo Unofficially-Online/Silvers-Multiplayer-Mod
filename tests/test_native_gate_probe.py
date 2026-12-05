@@ -294,11 +294,19 @@ class SnapshotProbeTests(unittest.TestCase):
             self.assertFalse(any('CONFIG_REFUSED' in line for line in lines))
 
     def test_gravidar_overlap_modes(self):
-        # lockstep_gravidar.h: true is 'early'; 'pass' publishes right before the pathing release; the test key takes a mode.
+        # lockstep_gravidar.h: true is 'early'; 'pass' publishes right before the pathing release; 'before'/'after' order the
+        # two passes (diagnostic); 'shadow' runs them side by side, the pathing pass reading the radar as at the publish
+        # (lockstep_gravidar_shadow.h); the test key takes slot/mode pairs.
         for config, slot, expect in (("X4LAN_CONFIG.native_gate_gravidar_overlap='pass'", 'p2', 'pass'),
                                      ('X4LAN_CONFIG.native_gate_gravidar_overlap=true', 'p1', 'early'),
                                      ("X4LAN_CONFIG.native_gate_gravidar_overlap_test={2,'pass'}", 'p2', 'pass'),
-                                     ("X4LAN_CONFIG.native_gate_gravidar_overlap='pass';X4LAN_CONFIG.native_gate_gravidar_overlap_test={1,false}", 'p1', None)):
+                                     ("X4LAN_CONFIG.native_gate_gravidar_overlap='pass';X4LAN_CONFIG.native_gate_gravidar_overlap_test={1,false}", 'p1', None),
+                                     ("X4LAN_CONFIG.native_gate_gravidar_overlap='before'", 'p1', 'before'),
+                                     ("X4LAN_CONFIG.native_gate_gravidar_overlap_test={1,'before',2,'after'}", 'p2', 'after'),
+                                     ("X4LAN_CONFIG.native_gate_gravidar_overlap_test={1,'before',2,'after'}", 'p1', 'before'),
+                                     ("X4LAN_CONFIG.native_gate_gravidar_overlap='pass';X4LAN_CONFIG.native_gate_gravidar_overlap_test={1,'before'}", 'p2', 'pass'),
+                                     ("X4LAN_CONFIG.native_gate_gravidar_overlap='shadow'", 'p2', 'shadow'),
+                                     ("X4LAN_CONFIG.native_gate_gravidar_overlap_test={1,'shadow',2,'after'}", 'p1', 'shadow')):
             self.setUp()
             self.lua.execute('''
               X4LAN_CONFIG.native_gate_serial_pathing=true
@@ -2046,6 +2054,54 @@ class SnapshotProbeTests(unittest.TestCase):
             self.assertEqual(self.lua.globals().loads,0)
             self.assertTrue(any(why in line for line in self.lua.globals().logs.values()),why)
 
+    def test_view_present_arms_after_view_points(self):
+        for value,mode,name in (('true',2,'all'),("'all'",2,'all'),("'left'",1,'left')):
+            self.setUp()
+            self.lua.execute("""
+              X4LAN_CONFIG.native_gate_view_points='players'
+              X4LAN_CONFIG.native_gate_view_present=%s
+              local gate=package.loadlib('gate')();order={}
+              gate.view_points=function(mode) order[#order+1]='view';return 1 end
+              gate.view_points_frame=function() return 1 end
+              gate.view_points_status=function() return 'mode=players' end
+              gate.view_present=function(m,...) assert(select('#',...)==0);order[#order+1]='present:'..m;return 1 end
+            """ % value)
+            self.lua.execute(SOURCE);self.lua.execute('update();update();update()')
+            self.assertEqual(list(self.lua.globals().order.values()),['view','present:%d' % mode]);self.assertEqual(self.lua.globals().loads,1)
+            self.assertTrue(any('VIEW_PRESENT_ARMED mode=%s' % name in line for line in self.lua.globals().logs.values()))
+        # the test form: one slot's client alone runs another mode (this client is p1)
+        for test,want in (("{1,false}",['view']),("{2,false}",['view','present:2']),("{1,'left'}",['view','present:1'])):
+            self.setUp()
+            self.lua.execute("""
+              X4LAN_CONFIG.native_gate_view_points='players'
+              X4LAN_CONFIG.native_gate_view_present=true
+              X4LAN_CONFIG.native_gate_view_present_test=%s
+              local gate=package.loadlib('gate')();order={}
+              gate.view_points=function(mode) order[#order+1]='view';return 1 end
+              gate.view_points_frame=function() return 1 end
+              gate.view_points_status=function() return 'mode=players' end
+              gate.view_present=function(m) order[#order+1]='present:'..m;return 1 end
+            """ % test)
+            self.lua.execute(SOURCE);self.lua.execute('update();update();update()')
+            self.assertEqual(list(self.lua.globals().order.values()),want,test);self.assertEqual(self.lua.globals().loads,1)
+        for config,why in (("X4LAN_CONFIG.native_gate_view_present=true",'view present needs native_gate_view_points'),
+                           ("X4LAN_CONFIG.native_gate_view_points='players';X4LAN_CONFIG.native_gate_view_present_test={1}",'view present test refused'),
+                           ("X4LAN_CONFIG.native_gate_view_points='observe';X4LAN_CONFIG.native_gate_view_present=true",'view present refused'),
+                           ("X4LAN_CONFIG.native_gate_view_points='players';X4LAN_CONFIG.native_gate_view_present=1",'view present refused'),
+                           ("X4LAN_CONFIG.native_gate_view_points='players';X4LAN_CONFIG.native_gate_view_present='some'",'view present refused'),
+                           ("X4LAN_CONFIG.native_gate_view_points='players';X4LAN_CONFIG.native_gate_view_present=true;native=0",'view present refused')):
+            self.setUp()
+            self.lua.execute(config+"""
+              local gate=package.loadlib('gate')()
+              gate.view_points=function() return 1 end
+              gate.view_points_frame=function() return 1 end
+              gate.view_points_status=function() return 'mode=players' end
+              gate.view_present=function() return native or 1 end
+            """)
+            self.lua.execute(SOURCE);self.lua.execute('update();update();update()')
+            self.assertEqual(self.lua.globals().loads,0,why)
+            self.assertTrue(any(why in line for line in self.lua.globals().logs.values()),why)
+
     def test_view_points_mask_arms_after_view_points(self):
         for mask in (0,1,2,15,255):   # bit k-1 = slot k, all eight slots
             self.setUp()
@@ -2100,6 +2156,26 @@ class SnapshotProbeTests(unittest.TestCase):
         self.assertEqual(order[:3],['view','region:sync','camera:view'])
         lines=list(self.lua.globals().logs.values())
         self.assertTrue(any('REGION_CAMERA_ARMED mode=view' in line for line in lines))
+        # 'sim' (2 Dec): the same group with the pass's inputs from the simulation, asked for by its own name.
+        self.setUp()
+        self.lua.execute("""
+          X4LAN_CONFIG.native_gate_view_points='players'
+          X4LAN_CONFIG.native_gate_region_pass='sync'
+          X4LAN_CONFIG.native_gate_region_camera='sim'
+          local gate=package.loadlib('gate')();order={}
+          gate.view_points=function(mode) order[#order+1]='view';return 1 end
+          gate.view_points_frame=function(t) return 1 end
+          gate.view_points_status=function() return 'mode=players' end
+          gate.region_pass=function(mode) order[#order+1]='region:'..mode;return 1 end
+          gate.region_pass_status=function() return 'mode=sync' end
+          gate.region_camera=function(m,...) assert(select('#',...)==0);order[#order+1]='camera:'..m;return 1 end
+          gate.region_camera_frame=function(t) return 1 end
+          gate.region_camera_status=function() return 'mode=view viewpoint=5ca73' end
+        """)
+        self.lua.execute(SOURCE);self.lua.execute('update();update();update()')
+        self.assertEqual(self.lua.globals().loads,1)
+        self.assertEqual(list(self.lua.globals().order.values())[:3],['view','region:sync','camera:sim'])
+        self.assertTrue(any('REGION_CAMERA_ARMED mode=sim' in line for line in self.lua.globals().logs.values()))
         for config,why in (("X4LAN_CONFIG.native_gate_view_points='players';X4LAN_CONFIG.native_gate_region_pass='observe';X4LAN_CONFIG.native_gate_region_camera='view'",'region camera refused'),
                            ("X4LAN_CONFIG.native_gate_region_pass='sync';X4LAN_CONFIG.native_gate_region_camera='view'",'region camera refused'),
                            ("X4LAN_CONFIG.native_gate_view_points='players';X4LAN_CONFIG.native_gate_region_pass='sync';X4LAN_CONFIG.native_gate_region_camera=true",'region camera refused'),
@@ -2794,7 +2870,7 @@ class SnapshotProbeTests(unittest.TestCase):
         self.lua.execute(base+fields+"X4LAN_CONFIG.native_gate_field_fill='everywhere'"+setup)
         self.lua.execute(SOURCE);self.lua.execute('update();update();update()')
         self.assertEqual(self.lua.globals().loads,0)
-        for mode,group in (('view','field_fill'),('block','field_fill_block')):
+        for mode,group in (('view','field_fill'),('views','field_fill_views'),('block','field_fill_block')):
             self.setUp()
             self.lua.execute(base+fields+"X4LAN_CONFIG.native_gate_field_fill='%s'" % mode+setup)
             self.lua.execute(SOURCE);self.lua.execute('update();update();update()')
@@ -2802,6 +2878,37 @@ class SnapshotProbeTests(unittest.TestCase):
             self.assertTrue(any('FIELD_FILL_ARMED mode='+mode in line for line in lines),lines[-8:])
             groups=list(self.lua.globals().groups.values())
             self.assertLess(groups.index('fields'),groups.index(group))
+        # field_stores (2 Dec): after the fill, with region 'sim' and fill 'views' only.
+        sim="X4LAN_CONFIG.native_gate_region_camera='sim';"
+        for config,armed in ((base+fields+sim+"X4LAN_CONFIG.native_gate_field_fill='views';X4LAN_CONFIG.native_gate_field_stores=true",True),
+                             (base+fields+"X4LAN_CONFIG.native_gate_region_camera='view';X4LAN_CONFIG.native_gate_field_fill='views';X4LAN_CONFIG.native_gate_field_stores=true",False),
+                             (base+fields+sim+"X4LAN_CONFIG.native_gate_field_fill='view';X4LAN_CONFIG.native_gate_field_stores=true",False)):
+            self.setUp()
+            self.lua.execute(config+setup)
+            self.lua.execute(SOURCE);self.lua.execute('update();update();update()')
+            lines=list(self.lua.globals().logs.values())
+            if armed:
+                self.assertTrue(any('FIELD_STORES_ARMED mode=true' in line for line in lines),lines[-8:])
+                groups=list(self.lua.globals().groups.values())
+                self.assertLess(groups.index('field_fill_views'),groups.index('field_stores'))
+            else:
+                self.assertEqual(self.lua.globals().loads,0)
+                self.assertTrue(any('field stores refused' in line for line in lines),lines[-8:])
+        # effect_views (4 Dec): after the region camera, with region 'sim' only.
+        for config,armed in ((base+fields+sim+"X4LAN_CONFIG.native_gate_effect_views=true",True),
+                             (base+fields+"X4LAN_CONFIG.native_gate_region_camera='view';X4LAN_CONFIG.native_gate_effect_views=true",False),
+                             (base+fields+sim+"X4LAN_CONFIG.native_gate_effect_views='yes'",False)):
+            self.setUp()
+            self.lua.execute(config+setup)
+            self.lua.execute(SOURCE);self.lua.execute('update();update();update()')
+            lines=list(self.lua.globals().logs.values())
+            if armed:
+                self.assertTrue(any('EFFECT_VIEWS_ARMED mode=true' in line for line in lines),lines[-8:])
+                groups=list(self.lua.globals().groups.values())
+                self.assertLess(groups.index('sim'),groups.index('effect_views'))
+            else:
+                self.assertEqual(self.lua.globals().loads,0)
+                self.assertTrue(any('effect views refused' in line for line in lines),lines[-8:])
 
     def test_world_hash_shields_arm_with_the_world_hash(self):
         setup = '''
@@ -6432,7 +6539,8 @@ class StatusStrideTests(unittest.TestCase):
         fields=dict(item.split('=') for item in rows[1].split()[1:])
         self.assertEqual(list(fields),['ticks']+[f'{name}_us' for name in ('drains','inputs','pilot','modules','sample','capture',
                          'digest','log','actor','health','orders','fleet','bodies',
-                         'world_scan','world_output','record','callers','total')]+['max_total_us'])
+                         'world_scan','world_output','record','callers','m_view','m_region','m_ids','m_trace','m_watch','m_map','m_contact','m_body',
+                         'm_players','m_render','m_speech','m_saves','m_rng','total')]+['max_total_us','alloc_bytes'])
         self.assertEqual(fields['ticks'],'60')
         self.assertTrue(all(value.isdigit() for value in fields.values()))
         self.assertGreater(int(fields['total_us']),0)

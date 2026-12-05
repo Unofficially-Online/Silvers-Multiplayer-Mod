@@ -686,19 +686,67 @@ class HomeTests(unittest.TestCase):
         self.assertIn('action=foot_home_travel_arrived_room=5600', lua.eval('reading(40)'))
         return lua, g
 
-    def test_a_slot_2_on_foot_sits_down_by_its_get_up(self):
-        lua, g = self.back_in_the_cockpit(slot=2)
-        self.assertIn('action=foot_home_seat_by_getup_try=1', lua.eval('reading(50)'))
-        self.assertEqual(calls(g, 'key:277'), [GET_UP])
-        g.W.walking = False
-        row = lua.eval('reading(60)')
-        self.assertIn('action=guidance_autopilot', row)               # seated: the mission's own rules again
-        self.assertNotIn('foot', row)
+    def test_slots_2_to_8_on_foot_sit_down_by_the_seats_click_as_slot_1_never_by_the_get_up_key(self):
+        for slot in (2, 3, 8):                                         # the get-up key does nothing on foot (pfslot_get_up)
+            with self.subTest(slot=slot):
+                lua, g = self.back_in_the_cockpit(slot=slot)
+                self.assertIn('action=foot_home_seat_looks_for_the_seat_try=1', lua.eval('reading(50)'))
+                run(lua, 51, 60)
+                self.assertEqual(calls(g, 'key:29'), ['key:29:1', 'key:29:0', 'key:29:1'])
+                lua.execute('W.cross=77')
+                lua.execute('W.cross_component=5610')
+                lua.execute("W.cross_connection='con_seat'")
+                lua.execute('W.cross_possible=true')
+                rows = run(lua, 61, 69)
+                self.assertTrue(any('MT_BOT dock foot seat found id=77 connection=con_seat' in row for row in rows))
+                g.W.walking = False                                    # the click's seat is applied
+                self.assertEqual(run(lua, 70, 70), ['MT_BOT dock foot seat clicked how=local'])
+                self.assertEqual(calls(g, 'local'), ['local:130:1', 'local:130:0'])
+                self.assertEqual(calls(g, 'key:277'), [])               # no get-up key on foot
+                row = lua.eval('reading(80)')
+                self.assertIn('action=guidance_autopilot', row)        # seated: the mission's own rules again
+                self.assertNotIn('foot', row)
 
-    def test_found_on_foot_in_its_ships_docking_bay_it_sits_down_without_a_transporter(self):
-        lua, g = self.walking_bot(slot=2, bay=4300)                   # the ship is docked in the bay it stands in
-        self.assertIn('action=foot_home_seat_by_getup_try=1', lua.eval('reading(10)'))
-        self.assertEqual(calls(g, 'ui:TransporterFind'), [])
+    def test_found_on_foot_in_its_ships_docking_bay_it_looks_for_its_seat_without_a_transporter(self):
+        for slot in (2, 3, 8):
+            with self.subTest(slot=slot):
+                lua, g = self.walking_bot(slot=slot, bay=4300)         # the ship is docked in the bay it stands in
+                self.assertIn('action=foot_home_seat_looks_for_the_seat_try=1', lua.eval('reading(10)'))
+                self.assertEqual(calls(g, 'ui:TransporterFind'), [])
+                self.assertEqual(calls(g, 'key:277'), [])
+
+    def menu_seat(self, lua, seat=True):
+        """The interact menu's seat (M.ship_seat) and its action (PerformCompSlotPlayerAction)."""
+        lua.execute("""
+          W.menu_seat=%s
+          X4LAN_MISSION_BOT.ship_seat=function(ctx,ship) note('seat_ask:'..tostring(ship));return W.menu_seat end
+          C.PerformCompSlotPlayerAction=function(slot,id) note('perform:'..tostring(slot)..':'..tostring(id));return true end
+        """ % ("{slot=9,id=7,type='use',connection='con_pilot',position='pilot',possible=false}" if seat else 'nil'))
+
+    def test_every_slot_takes_its_seat_by_the_interact_menu_and_again_while_an_npc_pilot_leaves(self):
+        for slot in (1, 2, 3, 8):                                      # slot k as slot 1: no get-up key on foot
+            with self.subTest(slot=slot):
+                lua, g = self.back_in_the_cockpit(slot=slot)
+                self.menu_seat(lua)
+                self.assertIn('action=foot_home_seat_menu_connection=con_pilot_try=1', lua.eval('reading(50)'))
+                self.assertEqual(calls(g, 'perform:'), ['perform:9:7'])
+                rows = run(lua, 51, 110)                               # the NPC pilot was sent away: still on foot
+                self.assertTrue(any('action=foot_home_seat_wait_sit' in row for row in rows), rows)
+                self.assertTrue(any('action=foot_home_seat_menu_connection=con_pilot_try=2' in row for row in rows), rows)
+                self.assertEqual(calls(g, 'perform:'), ['perform:9:7', 'perform:9:7'])
+                g.W.walking = False                                    # the second click took the empty chair
+                rows = run(lua, 111, 140)
+                self.assertTrue(any('action=guidance_autopilot' in row for row in rows), rows)
+                self.assertEqual(calls(g, 'key:29'), [])               # no look, no crosshair click, no get-up key
+                self.assertEqual(calls(g, 'local'), [])
+                self.assertEqual(calls(g, 'key:277'), [])
+
+    def test_no_seat_in_the_menu_falls_back_to_the_look(self):
+        lua, g = self.back_in_the_cockpit(slot=2)
+        self.menu_seat(lua, seat=False)
+        self.assertIn('action=foot_home_seat_looks_for_the_seat_try=1', lua.eval('reading(50)'))
+        self.assertEqual(len(calls(g, 'seat_ask:')), 1)
+        self.assertEqual(calls(g, 'perform:'), [])
 
     def test_slot_1_turns_until_the_crosshair_is_on_its_seat_and_clicks(self):
         lua, g = self.back_in_the_cockpit(slot=1)

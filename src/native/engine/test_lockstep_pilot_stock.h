@@ -140,6 +140,8 @@ static void test_pstk_codec(void) {
 }
 static int test_pstk_travel;   /* uirep_menu_hold_travel's answer in the menu tests */
 static int test_pstk_menu_travel(unsigned k) {(void)k;return test_pstk_travel;}
+static int test_pmag_feedback_n,test_pmag_feedback_state;
+static void test_pmag_feedback(int state) {++test_pmag_feedback_n;test_pmag_feedback_state=state;}   /* the magnet's X4 feedback call */
 static void test_pilot_stock(void) {
     pstk_focus_forced=1;
     test_pstk_codec();
@@ -452,6 +454,39 @@ static void test_pilot_stock(void) {
     for(unsigned i=0;i<PNAT_PATCH_COUNT;i++) assert(!memcmp(region+pnat_patches[i].rva,pnat_patches[i].expected,16));
     assert(pnat_pass(42,controller,test_pnat_refresh,counter,contexts,flight,pnat_authority_stock) && !pilot_controls_owned);
     assert(pnat_status(text,sizeof(text)) && strstr(text," mode=stock ") && strstr(text," stock=replay slot=1 "));
+    {   /* the magnet key's replay: X4's handler for this client's own key, for another state and for another handler; the
+         * restated case only with its pins (none in this image: X4's handler, counted plain) */
+        void *handler=(void*)X4B(pnat_base,PMAG_HANDLER);const unsigned saved_scope=pstk_scope_slot,saved_capture=pstk_capture_slot;
+        const LONG64 own=pmag_own,plain=pmag_plain,kept=pmag_kept;pmag_pins_state=0;
+        pstk_capture_slot=2;pstk_scope_slot=2;assert(!pmag_key_walk(handler,PSTK_STATE,PMAG_STATE,1) && pmag_own==own+1);
+        assert(!pmag_key_walk(handler,PSTK_STATE,0x5a,1) && !pmag_key_walk((void*)test_pstk_state,PSTK_STATE,PMAG_STATE,1) &&
+               !pmag_key_walk(handler,PSTK_ACTION,PMAG_STATE,0) && !pmag_key_walk(handler,PSTK_STATE,PMAG_STATE,2));
+        pstk_scope_slot=3;assert(!pmag_key_walk(handler,PSTK_STATE,PMAG_STATE,1) && pmag_plain==plain+1 && pmag_pins_state==-1);
+        pstk_scope_slot=0;assert(!pmag_key_walk(handler,PSTK_STATE,PMAG_STATE,0) && pmag_plain==plain+2 && pmag_kept==kept);
+        pstk_capture_slot=0;assert(!pmag_key_walk(handler,PSTK_STATE,PMAG_STATE,0) && pmag_own==own+2);   /* client 1, slot 1's key */
+        /* with X4's case and SetLootMagnet's head in the image: another slot's key sets only the flag of the universe's
+         * player (the slot's own in its scope; X4's SetLootMagnet and its hum do not run here), then X4's feedback with the
+         * case's state (2 on, 0x14 off), which lockstep_input_feedback.h answers for the key's player */
+        pmag_feedback_test=test_pmag_feedback;test_pmag_feedback_n=0;
+        static unsigned char magnet_player[PMAG_SOUND+8];memset(magnet_player,0,sizeof(magnet_player));
+        unsigned char *saved_player;memcpy(&saved_player,test_pnat_universe+0x230,8);
+        {void *q=magnet_player;memcpy(test_pnat_universe+0x230,&q,8);}
+        memcpy(pnat_base+PMAG_SET,pmag_set_head,sizeof(pmag_set_head));memcpy(pnat_base+PMAG_CASE,pmag_case_head,sizeof(pmag_case_head));
+        {const unsigned calls[][2]={{PMAG_CASE_CALL,PMAG_SET},{PMAG_FEEDBACK_CALL,PMAG_FEEDBACK}};
+         for(unsigned i=0;i<2;i++) {int32_t rel=(int32_t)(calls[i][1]-(calls[i][0]+5u));pnat_base[calls[i][0]]=0xe8;memcpy(pnat_base+calls[i][0]+1,&rel,4);}}
+        pmag_pins_state=0;pstk_capture_slot=2;pstk_scope_slot=3;
+        assert(pmag_key_walk(handler,PSTK_STATE,PMAG_STATE,1) && magnet_player[PMAG_FLAG]==1 && pmag_kept==kept+1 && pmag_pins_state==1);
+        assert(test_pmag_feedback_n==1 && test_pmag_feedback_state==2);
+        assert(!*(uint32_t*)(magnet_player+PMAG_SOUND));
+        pstk_scope_slot=0;assert(pmag_key_walk(handler,PSTK_STATE,PMAG_STATE,0) && magnet_player[PMAG_FLAG]==0 && pmag_kept==kept+2);   /* slot 1's */
+        assert(test_pmag_feedback_n==2 && test_pmag_feedback_state==0x14);
+        pstk_scope_slot=2;magnet_player[PMAG_FLAG]=0;assert(!pmag_key_walk(handler,PSTK_STATE,PMAG_STATE,1) && magnet_player[PMAG_FLAG]==0);   /* own */
+        assert(test_pmag_feedback_n==2);pmag_feedback_test=NULL;   /* X4's handler runs for its own key: the feedback there */
+        memcpy(test_pnat_universe+0x230,&saved_player,8);
+        memset(pnat_base+PMAG_SET,0,sizeof(pmag_set_head));memset(pnat_base+PMAG_CASE,0,sizeof(pmag_case_head));
+        memset(pnat_base+PMAG_CASE_CALL,0,5);memset(pnat_base+PMAG_FEEDBACK_CALL,0,5);
+        pstk_scope_slot=saved_scope;pstk_capture_slot=saved_capture;pmag_pins_state=0;
+    }
     pnat_armed=0;pnat_mode=0;pstk_capturing=0;pstk_slot=0;pilot_stock_slots=0;pstk_slot_mask=0;pstk_capture_slot=0;pnat_stage="off";
     pnat_failed=0;pnat_fail_stage=NULL;
     pilot_armed=0;pilot_suppress=0;pilot_source=0;pilot_slot_count=0;pilot_delay=0;pilot_controls_owned=0;pilot_failures=0;
@@ -504,6 +539,13 @@ static void test_pilot_stock_image(const char *path) {
         {0x7d4eb5,2,{0x32,0xc0}},{0x7d4d93,7,{0x48,0x8d,0x98,0x30,0x02,0x00,0x00}}};
     for(unsigned i=0;i<sizeof(cont)/sizeof(*cont);i++)
         assert(test_pnat_file_bytes(f,sections,count,cont[i].rva,cont[i].n,bytes) && !memcmp(bytes,cont[i].b,cont[i].n));
+    /* The magnet key's case (pmag_key_walk): movzx edx,bl; mov rcx,r8; call SetLootMagnet, then the feedback's call;
+     * SetLootMagnet's head with the flag's offset. */
+    assert(test_pnat_file_bytes(f,sections,count,PMAG_CASE,6,bytes) && !memcmp(bytes,pmag_case_head,6));
+    {static const unsigned calls[][2]={{PMAG_CASE_CALL,PMAG_SET},{PMAG_FEEDBACK_CALL,PMAG_FEEDBACK}};
+     for(unsigned i=0;i<2;i++) {int32_t rel;assert(test_pnat_file_bytes(f,sections,count,calls[i][0],5,bytes) && bytes[0]==0xe8);
+                                memcpy(&rel,bytes+1,4);assert(X4REL(calls[i][0]+5u,rel)==calls[i][1]);}}
+    assert(test_pnat_file_bytes(f,sections,count,PMAG_SET,sizeof(pmag_set_head),bytes) && !memcmp(bytes,pmag_set_head,sizeof(pmag_set_head)));
     fclose(f);
     printf("pinned native image pilot stock verified (%u functions, d88710 call order, aim slot and call site, view sites)\n",pins);
 }

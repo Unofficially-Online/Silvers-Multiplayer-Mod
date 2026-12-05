@@ -69,6 +69,14 @@ D.ON={
  {'native_gate_world_hash_spread',900,'native_gate_world_hash_stride !native_gate_world_rolling_slices !native_gate_world_nav_stride !native_gate_world_pages_window !native_gate_world_trace_ticks !native_gate_motion_watch_zones !native_gate_hybrid !native_gate_world_static','census read in parts over the 900 ticks before each stride tick (about 1 ms a tick) instead of in one step (0.75-0.9 s every 1800 ticks); the same objects and roots, each object read at its part tick on every client (lockstep_world_hash.h); also in games with open drop-in slots (native_gate_world_hash_join): the capture at a join T+1 stays one full read, at the join only'},
  {'native_gate_world_record',8,'native_gate_world_hash_stride !native_gate_world_rolling_slices','the objects each of the last eight census captures changed, beside the log (x4lan-census-<k>.txt, about 2 MB per capture, made and written on a writer thread): a census split of a live game names its objects (tools/dev/census_record_diff.py, lockstep_world_hash.h)'},
  {'native_gate_path_determinism',3,'native_gate_serial_pathing','navigation stamps and pathing budget fixed'},
+ -- A ship's navigation state (its refresh stamp, bank cursor, re-parent and events) is refreshed by the walk above only, never
+ -- by one client's own view (lockstep_nav_refresh_watch.h NAV_LOCAL_HOLD): game 8cbc0e33 (3 Dec, 0.25.2) parted at the
+ -- census of 19800 when client 2's view refreshed player 3's wingmate before the walk for 3,242 ticks.
+ {'native_gate_nav_local_hold',true,'native_gate_path_determinism','a ship navigation state refreshed by the step walk only, never by one client own view (HUD, UI, render)'},
+ -- A controller the walk finds already current (a reader refreshed it between the bank flip and the walk) gets the walk's own
+ -- stamp (lockstep_path_determinism.h path_det_restamp): the user's 60 Hz game of 4 Dec parted at the census of 12600 on one
+ -- ship's refresh stamp, one step apart, after client 1 alone had refreshed 13 batched controllers before the walk.
+ {'native_gate_nav_walk_stamp',true,'native_gate_path_determinism','a ship navigation stamp is the step walk own time, whoever refreshed it before the walk'},
  -- Pathing batch jobs inline on the pathing thread, in batch order (lockstep_travel_determinism.h), since 11 Nov. The parallel
  -- jobs with a travel snapshot (native_gate_travel_snapshot, the default before) freeze one read between agents; another one
  -- is left: on the eight-slot session a corvette and its five escorts near a far start parted between two clients that had
@@ -80,6 +88,18 @@ D.ON={
  -- 28-29 Nov; a PC hot join with it in sync, 30 Nov pjn3, 10,502 ticks; 30 Nov: 3 PC clients of the 4-player battle
  -- capture with it alone in sync, 8 of 8 censuses); the PC rk9 pathing wait 11.2 -> 4.0 ms a tick.
  {'native_gate_path_parallel',7,'native_gate_travel_determinism native_gate_path_budget !native_gate_travel_snapshot','the pathing agents on the pathing thread and seven helper JobThreads, each formation on one thread in the inline order: the simulation of the inline mode exactly'},
+ -- The gated Gravidar pass beside the pathing pass, read as at its publish (4 Dec, lockstep_gravidar_shadow.h 'shadow'):
+ -- published under the MoveWorker's lock right before the pathing release, joined after the pathing join. While both run,
+ -- the radar refresh (0xeaf660, its lookup 0xeaf85b) reads each active unit as it stood at the publish: a copy made at the
+ -- first read or before the first write (the pass's slot 7), or before the maker replaces it (0x10b2b93). So the pass reads
+ -- what the serial order ('after': the pass after the pathing pass) reads, whatever the threads do. 'pass' (3 Dec) read
+ -- live and split the 4-player battle capture at 3600 and 4160-4220; perf6's 'unit' (per-unit waits) split it at 5983.
+ -- 'shadow' held it: 4 PC clients, 9.00, 150 ms, 6,599 ticks, 3 censuses equal (radarpar u4sh 20261204-210126; the same
+ -- capture with the overlap off in sync too, perf6 u4off). Mixed with 'after' (clients 1+3 'shadow', 2 'after'; the
+ -- hotfix, far apart, player 3 in a region field, 8,999 ticks, 5 censuses equal: mx3 20261204-211705). The Gravidar wait
+ -- of a step there: 3.6 ms ('after') -> 0.33 ms ('shadow'). Every client of a session takes the same value (a mixed
+ -- Windows/Linux session: off, the Linux gate has no twin).
+ {'native_gate_gravidar_overlap','shadow','native_gate_radar_serial native_gate_serial_pathing','the Gravidar pass beside the pathing pass, its radar reads as at the publish (copies on first read, first write and replace): what the serial order reads, about 3 ms less Gravidar wait a step'},
  -- X4 makes its pathing batches from the PC's job thread count (a 32-thread PC: 10 + 20 batches, a 24-thread one 8 + 14) and
  -- deals the ships into them round-robin, so the path budget's full updates went to other ships on another PC. 30 is the
  -- layout every one-PC test ran with (lockstep_worker_layout.h).
@@ -175,6 +195,7 @@ D.ON={
  {'native_gate_character_near',9,'native_gate_character_play=sync native_gate_move_rng native_gate_view_points=players','a station person gets its character in its Moves only while its attention is 9 or more (a player within the nearby radius; the same on every client), else its body asks and gets none'},
  {'native_gate_character_near_activation',10,'native_gate_character_near','a station person is built with its character only while a player is in its interior (attention 10), else it gets it in its first Move near a player: about 1 GB less after a flight past stations (every person of every station passed was built with its character)'},
  {'native_gate_view_points_source','ship','native_gate_view_points','view points at the ships'},
+ {'native_gate_view_present',true,'native_gate_view_points=players','a slot nobody is at (an open slot before its join, a player who left or was dropped) is no view point: nothing around its ship is kept at a player attention'},
  {'native_gate_view_triggers','block','native_gate_view_points','camera triggers blocked in the simulation'},
  {'native_gate_view_cameras',true,'native_gate_view_points native_gate_view_triggers','cameras of simulation cutscenes are viewers on every client: a comm call films its speaker'},
  {'native_gate_view_cameras_animated',true,'native_gate_view_cameras','an animated call camera films its speaker as a still one does (the call video was black)'},
@@ -182,9 +203,24 @@ D.ON={
  {'native_gate_mass_traffic','sync','','mass traffic joined at the gate'},
  {'native_gate_region_pass','sync','','region passes joined at the gate'},
  {'native_gate_pass_stride',2,'native_gate_mass_traffic=sync','traffic and region passes every 2 ticks'},
- {'native_gate_region_camera','view','native_gate_view_points native_gate_region_pass=sync','region camera from the view points'},
+ -- 4 Dec (the user's game: one temporary zone more on one client right after a sector change, the rid part apart for
+ -- good; the third time of this class): a region cell's zone is the simulation's live zone at the cell centre, else the
+ -- zone the region made there that is not in its sector yet, else a new one; never X4's lookup on the published view.
+ {'native_gate_tempzone_record',true,'native_gate_tempzone_order=order native_gate_region_pass=sync','region cell zones decided from the simulation and a record the same on every client, not from the drawn view'},
+ {'native_gate_region_pass_start',true,'native_gate_region_pass=sync','the region pass of a tick is started by the gate at its join and nowhere else: every client runs the same passes (live games had extra passes on one client)'},
+ -- 'sim' (4 Dec, live: Getsu Fune's asteroids drawn for player 2 with player 1 in Mars, in sync): the region pass answers
+ -- for each region store's own view point; 'view' answered for view point 1 only (3 Dec report: belts empty for players 2..N).
+ {'native_gate_region_camera','sim','native_gate_view_points native_gate_region_pass=sync','region camera from the view points, the region pass for each store'},
  {'native_gate_region_fields','view','native_gate_view_points','region fields from the view points'},
- {'native_gate_field_fill','view','native_gate_region_fields','field fill from the view points'},
+ {'native_gate_field_fill','views','native_gate_region_fields','field objects from every view point'},
+ {'native_gate_field_stores',true,'native_gate_region_camera=sim native_gate_field_fill=views','a region store per further player: asteroids, debris and field instances around every player'},
+ -- 4 Dec: the stores' pass cost 42 ms a step with three players in three sectors with fields (a lock and a kernel call
+ -- per cell and region while the gate tick waits for it); as one view cache reader it computes the same in a fraction.
+ {'native_gate_region_reader',true,'native_gate_field_stores','the region pass registered once as a view cache reader (the same pass and results, without a lock and an event call per cell and region)'},
+ -- effect_views (4 Dec, live on a second test PC: 2 clients, hotfix, 150 ms, player 2 in Boron cluster 605 with player 1
+ -- in Mars, then both there; in sync 7,244 ticks, the same 484 calls and 391 answered for view point 2 on both clients):
+ -- an effect field's distance call answers for the nearest latched view point in the region's cluster (docs/P1_ONLY_CONTENT.md F2).
+ {'native_gate_effect_views',true,'native_gate_region_camera=sim','an effect field (the Boron lightning) flashes near the nearest player in its cluster, not only near player 1'},
  {'native_gate_mass_traffic_camera','view','native_gate_view_points native_gate_mass_traffic=sync','mass traffic camera from the view points'},
  {'native_gate_effect_camera','view','native_gate_view_points','effects from the view points'},
  {'native_gate_highway_camera','view','native_gate_view_points','highways from the view points'},
@@ -209,6 +245,7 @@ D.ON={
  {'native_gate_status_phase',true,'native_gate_status_stride','status rows on their own ticks: the statuses every 60 ticks at 20 past, the 300-tick tables at 50 past, neither on a census tick'},
  {'native_gate_trace_stride',60,'','trace rows every 60 ticks instead of every tick'},
  {'native_gate_crash_note',true,'','fail loudly: an unhandled exception leaves a CRASH line (x4lan-crash.txt)'},
+ {'native_gate_step_watch',2000,'native_gate_crash_note','fail loudly: X4 holding the main thread 2 s or longer leaves STEP_HANG lines (both stacks, memory, I/O, CPU, UTC) in x4lan-crash.txt'},
  {'native_gate_lookahead',1,'@wire3','protocol 4: a permit window of 1 tick (render frames, own-ship prediction and wire crypto need a fixed window)'},
  {'native_gate_lookahead_max',4,'native_gate_lookahead=adaptive','adaptive input delay (protocol 5): on only when the session sets native_gate_lookahead=adaptive (relay --adaptive)'},
  {'native_gate_adaptive_forward','@configured','native_gate_lookahead=adaptive','relay forwarding (protocol 5 extension 2): the input lag covers the slowest pair of players, not each round trip; on when the launcher sets it with the relay --adaptive-forward (X4LS_ADAPTIVE_FORWARD)'},
@@ -314,6 +351,7 @@ D.ON={
  {'native_gate_missions_per_player_ai_frames',true,'native_gate_missions_per_player','the autopilot and other scripts of a player 2+ own ship computer, and the turret and repair scripts of the ship that player flies, run as that player'},
  {'native_gate_notices_per_player',true,'native_gate_missions_per_player','the game notices about a player ship (docking, Successfully docked, the station welcome, the bridge lines) are said and shown for that player on its own screen (player 1 docking was heard on both screens, player 2 docking on none)'},
  {'native_gate_mission_waypoint',true,'native_gate_missions_per_player','in a script frame player.activemissionwaypoint is the waypoint of the simulation active mission of that player, the same on every client, not the record of a plotted course of one client (the gate line of the autopilot navigator parted a live game at 5314, 3 Dec; Windows gate, off in mixed sessions)'},
+ {'native_gate_offer_discovery',true,'native_gate_missions_per_player','mission offers are discovered in lockstep by every player (in its own space and radius, each second): the same on every client, not only on the client whose menu listed them (event_player_discovered_mission_offer, the trigger audit of 4 Dec)'},
  {'native_gate_md_media',true,'native_gate_pilot_stock_slots','a mission call on the target monitor starts in the simulation at one tick on every client and shows on its owner client only'},
  {'native_gate_md_fullscreen',true,'native_gate_md_media','a mission full-screen cutscene (a story scene camera shot) shows, with the hidden HUD and its input context, on its owner screen only; the other players keep their own view, HUD and controls'},
  {'native_gate_conversation_slots',true,'native_gate_missions_per_player native_gate_ui_replay~conversation','a conversation belongs to the player who started it: players 2..N talk, answer and hire as player 1 does (one conversation in the world at a time)'},
@@ -333,6 +371,7 @@ D.ON={
  {'native_gate_escort_present',true,'native_gate_player_groups native_gate_ui_replay','a ship that protects a player own ship (a story wingman: the Terran cadet wingmate) shows in the player colour, as an ally, on that player screen only: HUD target, target monitor, map icon and list, radar (presentation only; its owner and relations stay the game ones)'},
  {'native_gate_swarm_seed',true,'native_gate_pilot_stock_slots','swarm missiles keep the same formation on every client (X4 seeds the offsets of a swarm with a memory address, so each client flew its missiles elsewhere)'},
  {'native_gate_shared_listeners',true,'native_gate_pilot_stock_slots','a script no player owns (world plots, story activators, statistics) hears the events of every player, each inside that player scope'},
+ {'native_gate_shared_chains',true,'native_gate_shared_listeners native_gate_missions_per_player','what an event of player 2+ starts in a script no player owns is that player (its later steps: a LIB_Generic handler default object, a poll of player.sector): not player 1 (the trigger audit of 4 Dec, gap B)'},
  {'native_gate_computer_forward',true,'native_gate_shared_listeners native_gate_notices_per_player','a player 2+ ship computer says Autopilot engaged and disengaged to that player (its signals reached no script)'},
  {'native_gate_ui_reload_hold',true,'native_gate_ui_guard','a window resize, a UI scale change or a controller-mode switch no longer ends a player session: X4 reloads its UI after the session'},
  {'native_gate_ui_compslot',true,'native_gate_ui_guard native_gate_pilot_foot_slots','on foot a click works: the pilot seat (sit down) and the transporter terminal (its menu, Use Spacesuit) for every player'},
@@ -343,16 +382,22 @@ D.ON={
  -- A client's map (and HUD radar) asked X4 to republish the poses of what it shows, from its own frame: a look at a far
  -- place republished poses there on that client alone, and its Gravidar saw other contacts there (#117, 30 Nov).
  {'native_gate_map_specs',true,'','a player map or radar no longer refreshes the positions the simulation reads (the radar of a far place looked at on one client saw other contacts there)'},
+ -- X4 plays music and region ambience through one music system per PC, fed by whichever player X4 moves (every
+ -- client heard every player's ambience and combat edges, and player 1's cluster music); the collect sound only for
+ -- player 1's ship (4 Dec, docs/P1_ONLY_CONTENT.md). The sounds a client then starts alone draw from the sound words
+ -- (sound_rng), the combat check's music step from its private word (present_rng): no simulation draw.
+ {'native_gate_local_audio',true,'native_gate_sound_rng=split native_gate_present_rng','each player hears the music, the region ambience (Getsu Fune, nebulae) and the pick-up sound of its own place and ship, not player 1 ones'},
  -- X4 copies each client's own camera into the player's eye base (the FPC's base pose), from which the player's entity is
- -- published: client k's camera put player 1 at slot k's seat, and a fighter's chatter-range check saw it there (#131).
- {'native_gate_fpc_base',true,'','the player position the simulation reads is its seat on every client, not the camera of each client (a fighter radio line started on one client only)'},
+ -- published: client k's camera put player 1 at slot k's seat, and a fighter's chatter-range check saw it there (#131);
+ -- seated players 2..N, once they had stood up, got it every tick as well: their aim assist cone apart (3 Dec, 10805).
+ {'native_gate_fpc_base',true,'','the player positions the simulation reads are their seats on every client, not the camera of each client (a fighter radio line started on one client only; the aim assist of a seated player apart)'},
  {'native_gate_foot_avatars',true,'native_gate_missions_per_player native_gate_pilot_foot_slots','players see each other on foot: a figure stands where each walking player is'},
  {'native_gate_guidance_local',true,'native_gate_pilot_present native_gate_runtime_ids_local native_gate_script_rng native_gate_md_timed_rng','a client own guidance takes local runtime IDs'},
  -- A course to a place in empty space (the map's or the HUD's right-click, Plot course) made a temporary zone on the
  -- plotting client alone (GetZoneAt), and the map's and the course's own route displays made and stamped zones there too:
  -- the showcase's 4-client take of 2 Dec parted at tick 491 on such courses.
  {'native_gate_tempzone_local',true,'native_gate_runtime_ids_local','a course to a place in space is plotted on the sector itself: no temporary zone is made and no zone use stamped for one client display (the map, a course and its route); the flight makes its zones on every client alike'},
- {'native_gate_render_fps',60,'native_gate_lookahead native_gate_tick_hz native_gate_snapshot_sha native_gate_serial_pathing native_gate_radar_serial native_gate_render_rng_split native_gate_mass_traffic=sync native_gate_region_pass=sync native_gate_runtime_ids_local','render-only frames between the steps, up to 60 per second'},
+ {'native_gate_render_fps',240,'native_gate_lookahead native_gate_tick_hz native_gate_snapshot_sha native_gate_serial_pathing native_gate_radar_serial native_gate_render_rng_split native_gate_mass_traffic=sync native_gate_region_pass=sync native_gate_runtime_ids_local','frames drawn between the steps, up to the display refresh rate (at most 240 per second; 60 while the game window is in the background)'},
  {'native_gate_render_midstep',true,'native_gate_render_fps','one more frame drawn in each step, after its pathing join: about twice the frames shown at the 30 Hz tick in a busy scene (display only)'},
  {'native_gate_ui_frames',true,'native_gate_render_fps','the map and the fullscreen menus move in every drawn frame, between the steps too: the map camera, its drag and zoom, the menus (presentation only)'},
  {'native_gate_render_camera','extrapolate','native_gate_render_fps','the camera moves in the render-only frames'},
@@ -382,6 +427,7 @@ D.FAMILY_NEEDS={missiles='native_gate_pilot_fire',missions='guard:missions',conv
 -- Diagnostics and measurement: off by default (they only log, capture, trace, profile, watch or measure). {'key','why'}.
 D.DIAGNOSTIC={
  {'native_gate_navmesh_post_observe','Linux navmesh post attempts during startup and a bounded live tick window'},
+ {'native_gate_overhead_off','measurement of the cost of our own code: {checks=N} the per-tick module checks of the gate on every Nth tick only, {rows=true} no probe rows but errors and the stop'},
  {'native_gate_economy_watch','Linux saved-station deadline observation'},
  {'native_gate_economy_watch_window','Inclusive station deadline observation window'},
  {'native_gate_world_motion_watch','Linux saved-ID Nav evidence; independent of full census bookkeeping'},
@@ -402,6 +448,7 @@ D.DIAGNOSTIC={
  {'native_gate_mp_menu_test','one client opens the Multiplayer session page at tick T and logs the page shown (menu check)'},
  {'native_gate_sound_watch','SOUND_WATCH rows each time one of the listed sounds starts on this client (a warning sound count, read only)'},
  {'native_gate_map_test','one client opens and closes the map at two ticks (input traces: the SPACE context edge)'},
+ {'native_gate_region_pass_start_test','test only: {slot} that client alone keeps the stock start of the region pass at the end of the frame (native_gate_region_pass_start)'},
  {'native_gate_pause_test','one client calls the Lua globals Pause and Unpause at two ticks (pause under the gate, Lua guard check)'},
  {'native_gate_stop_test','the session ends at tick T on one client or all: a deliberate probe error or a gate stop (the ended page and pause check)'},
  {'native_gate_frame_timing','FRAME_TIMING per frame (measurement)'},
@@ -409,8 +456,12 @@ D.DIAGNOSTIC={
  {'native_gate_character_play_noload','measurement only (one client, not deterministic): character play keys the plays but loads nothing (the memory A/B of its sync loads)'},
  {'native_gate_memory_rows','MEMORY rows every N ticks (absent: 1800; false: none): private bytes, working set, heap and VirtualAlloc bytes of the gate, UI Lua (measurement)'},
  {'native_gate_sample_profile','MoveWorker stack sampler (measurement)'},
+ {'native_gate_sample_profile_thread','the sampler follows the region or the mass traffic thread instead of the MoveWorker (measurement)'},
+ {'native_gate_sample_profile_rows','SAMPLE_PROFILE_ROW_AT rows: the rows of the sampler every N ticks too (measurement: a run with phases)'},
+ {'native_gate_attention_census','ATTENTION_CENSUS rows every N ticks: live components by attention level, class and sector (measurement, reads only)'},
  {'native_gate_path_join_rows','PATH_JOIN rows: the parts of every pathing join this many ms or longer (measurement)'},
  {'native_gate_sample_spike_ms','SAMPLE_SPIKE rows: the marks and top functions of every step this long (measurement)'},
+ {'native_gate_sample_profile_dumps','SAMPLE_PROFILE_DUMP rows: every sampler row so far at these ticks, the phases of a run as differences (measurement)'},
  {'native_gate_world_hash_watch','WORLD rows of watched objects'},
  {'native_gate_world_health_ticks','WORLD_HEALTH rows'},
  {'native_gate_world_hash_join','hot join census: one more world capture at the join T+1'},
@@ -493,6 +544,9 @@ D.DIAGNOSTIC={
  {'native_gate_join_shape_refresh','hot join: every client refreshes the fixture body shapes at T+2'},
  {'native_gate_join_jobdump','hot join job raw rows (diagnostic)'},
  {'native_gate_nav_refresh_watch','nav refresh rows: which thread refreshes a navigation controller first after a bank flip (diagnostic)'},
+ {'native_gate_nav_stores','nav refresh stores counted per thread (true; batched: split by the step walk set) (diagnostic)'},
+ {'native_gate_nav_store_owner','nav refresh stores held on every thread but the step walk thread (diagnostic; three runs: it held nothing after the load)'},
+ {'native_gate_nav_early_read','test switch {every=N,count=K}: client 1 alone refreshes K batched controllers before the walk every N ticks (diagnostic)'},
  {'native_gate_nav_refresh_watch_owner','nav refresh rows only for the controller of this runtime ID, each with its stack (diagnostic)'},
  {'native_gate_nav_refresh_watch_handover','nav refresh rows from H-N to H+N around a hot join handover, the window set once H is known (diagnostic)'},
  {'native_gate_spline_calc_watch','spline calc rows: when the spline route calculator runs relative to the gated frames (diagnostic)'},
@@ -500,7 +554,10 @@ D.DIAGNOSTIC={
  {'native_gate_route_queue_watch','route queue rows {from,to}: what each phase point of the route calculator drains, its queues in order by portable keys and the times of the jobs (diagnostic)'},
  {'native_gate_spline_calc_delay','test only: {slot, ms}, the route calculator of that client sleeps ms at every job (a busy PC)'},
  {'native_gate_gravidar_overlap_test','test only: {slot, on} that client runs the Gravidar pass beside the pathing pass (on) or not'},
+ {'native_gate_render_display_test','test only: the display refresh rate the frame cap assumes, the window taken as the foreground one (a test client on a shared test PC)'},
  {'native_gate_render_clock_test','test only: {slot, mode} that client draws with its own display clock (auto, gap, smooth or steady): an A/B of the shown frames in one session (display only)'},
+ {'native_gate_view_present_test','test only: {slot, mode} that client alone runs native_gate_view_present with this mode (false, left, all): a mixed run'},
+ {'native_gate_region_reader_test','test only: {slot} that client alone runs the region pass without the single view cache reader registration (native_gate_region_reader)'},
  {'native_gate_path_parallel_test','test only: {slot, H[, order]} that client runs its pathing batches with H helpers (and the order: size, forward, reverse)'},
  {'native_gate_worker_layout_test','test only: {slot, W} that client lays out its pathing batches and Jolt jobs as for W job threads (another PC); {slot, P, W} first as X4 does for P'},
  {'native_gate_safe_pos_dump','safe pos dump rows: the GetSafePos solver calls in a tick window, every box as given (diagnostic)'},
@@ -608,6 +665,7 @@ D.DIAGNOSTIC={
  {'native_gate_ui_lazy_rows','UI lazy rows'},
  {'native_gate_transition_rows','transition rows'},
  {'native_gate_render_display_rows','render display rows'},
+ {'native_gate_render_smooth_watch','RENDER_SMOOTH rows: which things on screen move in every drawn frame and which once a step (camera, zone, far, near, shots; read only)'},
  {'native_gate_render_foot_rows','the walk trace: a row per drawn frame (camera, figures, animations)'},
  {'native_gate_gravidar_watch','Gravidar contact watch'},
  {'native_gate_gravidar_digest','Gravidar digest rows (read only)'},
@@ -740,7 +798,6 @@ D.EXCLUDED={
  {'native_gate_interrupt_rng','excluded by the keyed script RNG'},
  {'native_gate_boot_rng_anchor','boot RNG anchor experiment'},
  {'native_gate_travel_snapshot','parallel pathing jobs with a per-pass travel snapshot: the alternative to the default native_gate_travel_determinism (mutually exclusive)'},
- {'native_gate_gravidar_overlap','opt-in, NOT a default (30 Nov): the gated Gravidar pass beside the pathing pass (lockstep_gravidar.h) parts the shared runtime ID sequence: 3 PC clients of the 4-player battle capture split at tick 826 on the rid digest part alone (one client 3 allocations short by 860; MoveWorker callers 116922d, 3d2431 and caab18 asked other counts), and a 4-player cross-PC run with it split at 3600 (the motion of created ships). Mixed 2-client runs had been in sync. Mode pass (3 Dec, published right before the pathing release so it runs beside the pathing pass alone) was a default for a day: two clients at 150 ms in the perf battle 22.5 -> 25.5 steps a second, in sync over 18,900 ticks; but the same 4-player capture (3 PC clients + the laptop, 150 ms) split with it: the laptop at 3600, the three PC clients from one another between 4160 and 4220 (RUNTIME_IDS, CREATED_IDENTITIES, GRAVIDAR_KEY, SCRIPT_RNG digests at once; the 5400 census 840 ships apart in motion in the two battle zones). Off again until a control (the capture with it off) and the race are found.'},
  {'native_gate_nav_key','Linux gate only'},
  {'native_gate_warp_exit','Linux gate only: the gate exit sum in the Windows order (Windows is that order); a Linux default after a 0 W vs L census'},
  {'native_gate_flight_limits','Linux gate only: the engine parameters limit words with the hoisted reciprocal (Windows is that order)'},
@@ -767,6 +824,7 @@ D.EXCLUDED={
  {'native_gate_npc_provenance_origin','NPC provenance rows (diagnostic)'},
  {'native_gate_shape_lifetimes','shape lifetime rows (diagnostic)'},
  {'native_gate_player_orders_capture','orders UI capture: excluded by the order block of piloting (one owner of the order menus)'},
+ {'native_gate_parked','the own choice of one client, not a session key: a PC that only hosts draws no step (0) or one of every N (true: 30); x4ls play --parked-host'},
  {'native_gate_safe_pos_order','experiment: the GetSafePos solver boxes sorted at its entry (hot join long soak A/B pending)'},
  {'native_gate_tempzone_live','candidate default (Windows; with tempzone_order order): tempzone grants by the live zones, not the drawn view (mission sweep 23 Nov rid split); live run pending, no Linux twin'},
 }
@@ -775,8 +833,11 @@ D.TUNING={
  {'native_gate_path_parallel_order','the parallel pathing batches schedule: size (probe: largest first), forward or reverse (order tests)'},
  {'native_gate_nav_search_rate','nav search budget: steps a second of a search limit (gate: the built-in rate)'},
  {'native_gate_own_predict_horizon','own-ship prediction cap in ticks (probe: 10)'},
+ {'native_gate_row_detail','log detail (probe: release in play mode, full in test runs): release writes the rows of a frame in few calls and counts the PRESENT_RNG rows without shared IDs (the last 256 written before a stop); full writes every row at once'},
  {'native_gate_own_predict_tau','own-ship correction time constant (probe: 150 ms)'},
  {'native_gate_own_predict_others','own-ship prediction of the other stock slots (probe: on)'},
+ {'native_gate_render_pacing','how the extra frames are capped and placed (gate: even; classic: as before 4 Dec, the A/B; frames: the midstep also on the PC that holds the session back, a measurement)'},
+ {'native_gate_render_background_fps','the frame cap while the game window is not the foreground window (gate: 60)'},
  {'native_gate_render_clock','the display clock of every frame (probe: gap, anchored at each step; smooth: one clock at the steps measured rate; auto: gap on time, smooth behind; steady: one clock at the tick rate); RENDER_PACE measures the drawn time per shown frame (3 Dec: none drew more evenly than gap)'},
  {'native_gate_pilot_pad','device sampler pad (wire runs)'},
  {'native_gate_pilot_invert','device sampler axes (wire runs)'},
@@ -811,9 +872,11 @@ D.STOP_REASONS={[1]='the relay stopped the session',[2]='not the main thread or 
  [169]='region camera (highway rows)',[170]='UI lazy',[171]='supply wants',[172]='loadout order',[173]='order canon',[174]='pick order',
  [175]='macro arena',[176]='path budget',[177]='economy load',[178]='cutscene ready',[179]='fp redirect',[180]='path transforms',
  [181]='body pose',[182]='render frames',[183]='render display',[184]='own-ship prediction',[185]='on foot',[186]='nav mesh',
- [187]='hybrid sectors',[188]='character play',[189]='flight limits',[190]='adaptive plan',[191]='adaptive source',[192]='adaptive quiet',[193]='adaptive dropped',[194]='adaptive pilot',[195]='UI write guard',[196]='speech clock',[197]='safe pos order',[198]='nav refresh watch',[199]='spline calc watch',[247]='fpc base',[243]='SETA',[252]='nav search',[253]='hazard check',[254]='solver init',[255]='map specs',[204]='body1 mass',[205]='body step',[206]='impulse',[207]='impulse',[208]='ik step',[209]='ik wrap',[210]='steer roll',[212]='avoid angle',[213]='pursuit speed',[216]='weave phase',[211]='shape refresh',[219]='contact orient',[221]='player sound',[223]='player sound context',[224]='worker layout',[222]='pilot teleport',[225]='pilot helm',[226]='pilot chair',[230]='render radar',[231]='render shots',[234]='render foot',[240]='player attack',[241]='render midstep',[242]='path parallel',[244]='ui frames'}
+ [187]='hybrid sectors',[188]='character play',[189]='flight limits',[190]='adaptive plan',[191]='adaptive source',[192]='adaptive quiet',[193]='adaptive dropped',[194]='adaptive pilot',[195]='UI write guard',[196]='speech clock',[197]='safe pos order',[198]='nav refresh watch',[199]='spline calc watch',[247]='fpc base',[243]='SETA',[252]='nav search',[253]='hazard check',[254]='solver init',[255]='map specs',[204]='body1 mass',[205]='body step',[206]='impulse',[207]='impulse',[208]='ik step',[209]='ik wrap',[210]='steer roll',[212]='avoid angle',[213]='pursuit speed',[216]='weave phase',[211]='shape refresh',[219]='contact orient',[221]='player sound',[223]='player sound context',[224]='worker layout',[222]='pilot teleport',[225]='pilot helm',[226]='pilot chair',[230]='render radar',[231]='render shots',[234]='render foot',[240]='player attack',[241]='render midstep',[242]='path parallel',[244]='ui frames',[245]='parked host'}
 
 local function on(v) return v~=nil and v~=false end
+-- Keys outside D.ON that only mean something with the extra frames: off on a parked host as well (D.apply).
+D.PARKED_OFF={'native_gate_render_clock','native_gate_render_clock_test','native_gate_render_display_rows','native_gate_render_foot_rows'}
 local function copy(v)
  if type(v)~='table' then return v end
  local out={}
@@ -919,6 +982,16 @@ function D.apply(cfg)
  if type(cfg._native_gate_defaults)=='table' then return cfg._native_gate_defaults end
  local R={version=D.VERSION,applied={},explicit={},offlist={},off={},skipped={},errors={}}
  cfg._native_gate_defaults=R
+ -- native_gate_parked = {slot=K,every=N}: the launcher's line (X4LS_PARKED) or an overlay's, the same on every client;
+ -- only client K is parked (every: the steps per drawn frame, 0 none; absent: 30).
+ if type(cfg.native_gate_parked)=='table' then
+  local p=cfg.native_gate_parked
+  if type(p.slot)~='number' or (p.every~=nil and type(p.every)~='number') then
+   R.errors[#R.errors+1]='native_gate_parked must be true, the steps per drawn frame or {slot=K,every=N}'
+   return R
+  end
+  if cfg.slot=='p'..tostring(p.slot) then cfg.native_gate_parked=p.every or true else cfg.native_gate_parked=nil end
+ end
  if cfg.native_gate_defaults==false then R.bare=true;return R end
  if cfg.native_gate_defaults~=nil and cfg.native_gate_defaults~=true and cfg.native_gate_defaults~=D.VERSION then
   R.errors[#R.errors+1]='native_gate_defaults must be false (the bare gate), true or '..D.VERSION
@@ -969,6 +1042,26 @@ function D.apply(cfg)
   parts[#parts+1]=e[1]..'='..(v==nil and 'off' or canon(v))
  end
  R.stack=table.concat(parts,';')
+ -- A parked host (native_gate_parked, this client's own choice; lockstep_parked.h) draws no extra frames: the render-only
+ -- frames and every key that needs them leave this client's configuration here, after the stack's digest, so the session's
+ -- stack is the same with or without a parked host (they are display only; the simulation keys all stay).
+ if on(cfg.native_gate_parked) then
+  local gone={native_gate_render_fps=true}
+  repeat
+   local more=false
+   for _,e in ipairs(D.ON) do
+    if not gone[e[1]] then
+     for token in e[3]:gmatch('%S+') do
+      local key=token:match('^([%w_]+)')
+      if key and gone[key] then gone[e[1]]=true;more=true;break end
+     end
+    end
+   end
+  until not more
+  R.parked={}
+  for _,e in ipairs(D.ON) do if gone[e[1]] and cfg[e[1]]~=nil then cfg[e[1]]=nil;R.parked[#R.parked+1]=e[1] end end
+  for _,key in ipairs(D.PARKED_OFF) do if cfg[key]~=nil then cfg[key]=nil;R.parked[#R.parked+1]=key end end
+ end
  return R
 end
 
@@ -1027,6 +1120,7 @@ function D.announce(R)
   error('defaults refused: '..table.concat(R.errors,'; '),0)
  end
  D.log('DEFAULTS version='..R.version..' applied='..#R.applied..' explicit='..#R.explicit..' off='..#R.offlist..' skipped='..#R.skipped)
+ if R.parked then D.log('DEFAULTS_PARKED off='..#R.parked..' keys='..table.concat(R.parked,',')) end
  local function rows(head,list)
   local line={}
   for _,key in ipairs(list) do
@@ -1070,9 +1164,16 @@ end
 -- table_full (SCRIPT_RNG and the other per-tick key tables): a scope that found its table full draws from the shared word.
 -- pending_evicted (TEMPZONE_ORDER): a region cell zone left the table of zones not active yet, so a second generation of that
 -- cell makes it again on the client whose region thread asks early (take mine1, 27 Nov: 24 zones twice on one client).
+-- started_outside (REGION_PASS, native_gate_region_pass_start): a region pass began while the gate held the task's ready
+-- byte, so not from the gate's join: a pass the other clients do not run at that moment.
 D.WATCH={failures=true,unmapped=true,fallback=true,unknown=true,unsupported=true,refused=true,swap_refused=true,lost=true,torn=true,load_skipped=true,
- table_full=true,pending_evicted=true}
+ table_full=true,pending_evicted=true,started_outside=true}
 D.WATCH_SUFFIX={'_failures','_unmapped','_refused','_unknown'}
+-- Not degraded, whatever the name: GRAVIDAR_WIDE's 'unmapped' of gates before 4 Dec is the zones without a portable identity in
+-- the radar's zone lists (the region thread's cell zones around a player in a field), added again at every step. In the user's
+-- 60 Hz game it made an ERROR row a second (+6,600) from the moment the player flew into a field. Newer gates call it 'unnamed'
+-- (the sum) and 'unnamed_now' (the level); the status row keeps both for a comparison between the clients.
+D.WATCH_NOT={['GRAVIDAR_WIDE unmapped']=true}
 -- 'lua=a/b/c/d' composites of the UI families (native_gate_ui_replay_core.lua): the names of their parts.
 D.WATCH_LUA={UI_TRADE_STATUS={'captured','applied','skipped','refused'},UI_FACTION_STATUS={'applied','skipped','parts','dropped','refused'}}
 D.WATCH_LUA_ON={skipped=true,dropped=true,refused=true}
@@ -1094,6 +1195,7 @@ function D.watcher()
   local events={}
   local function counter(name,value)
    local id=status..' '..name
+   if D.WATCH_NOT[id] then return end
    local before=W.last[id]
    W.last[id]=value
    if value>(before or 0) then

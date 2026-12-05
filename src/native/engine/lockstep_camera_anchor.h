@@ -342,10 +342,16 @@ static int camfol_chase_valid(double back,double up) {
 }
 /* The latched view point of pilot slot `slot` (1-based), checked against its ID; NULL if none. */
 static void *camfol_target(unsigned slot) {
-    if(!view_latched || slot<1 || slot>VIEW_MAX || view_count<slot) return NULL;
-    void *p=view_points[slot-1];uint64_t id=0;
-    if(!p || !read_local((unsigned char*)p+8,&id,8) || id!=view_ids[slot-1]) return NULL;
+    const int at=slot>=1 && slot<=VIEW_MAX?view_index_of_slot(slot):-1;
+    if(at<0) return NULL;
+    void *p=view_points[at];uint64_t id=0;
+    if(!p || !read_local((unsigned char*)p+8,&id,8) || id!=view_ids[at]) return NULL;
     return p;
+}
+/* Its runtime ID in the list (after camfol_target answered), 0 none. */
+static uint64_t camfol_target_id(unsigned slot) {
+    const int at=slot>=1 && slot<=VIEW_MAX?view_index_of_slot(slot):-1;
+    return at<0?0:view_ids[at];
 }
 static int camfol_apply(uint64_t tick,unsigned slot,double back,double up) {
     if(!stats.active || GetCurrentThreadId()!=ui_thread) return camfol_fail("guard");
@@ -373,7 +379,7 @@ static int camfol_apply(uint64_t tick,unsigned slot,double back,double up) {
         }
         camfol_chase=chase;camfol_local_restored=0;
         memcpy(camfol_original,now,16);memcpy(camfol_written,value,16);camfol_camera=camera;camfol_applied=1;camfol_first=tick;
-        unsigned klass;camfol_key=world_identity_key(view_ids[slot-1],&klass);
+        unsigned klass;camfol_key=world_identity_key(camfol_target_id(slot),&klass);
         camoff_hold(camera);camfol_stage="applied";return 1;
     }
     if(camfol_chase && camfol_refill_state()!=1) return camfol_fail("refill_site");
@@ -424,7 +430,7 @@ static int camfol_apply(uint64_t tick,unsigned slot,double back,double up) {
         void *value[2]={target,target};
         if(!camfol_cas(camera+CAMFOL_ANCHOR,camfol_parked?camfol_original:camfol_written,value)) return camfol_fail("cas");
         memcpy(camfol_written,value,16);++camfol_retargets;
-        unsigned klass;camfol_key=world_identity_key(view_ids[slot-1],&klass);
+        unsigned klass;camfol_key=world_identity_key(camfol_target_id(slot),&klass);
         camfol_stage=camfol_parked?"resumed":"retargeted";camfol_parked=0;camoff_hold(camera);return 1;
     }
     if(camfol_chase && camfol_orbit_input(tick)) {

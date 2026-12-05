@@ -375,7 +375,32 @@ class Queue(unittest.TestCase):
     def test_what_a_game_end_was(self):
         run = self.local / 'runs' / '20261201-120000-lobby1'
         self.assertEqual(report.game_end_kind({'outcome': 'played'}, run), 'crash')   # its client wrote a crash note
-        (run / 'client1' / 'x4lan-crash.txt').unlink()
+        note = run / 'client1' / 'x4lan-crash.txt'
+        self.assertEqual(report.game_end_kind({'outcome': 'played', 'exited': {'client1': 0}}, run), 'crash')   # a CRASH line
+        handled = ('[X4LAN] NATIVE_GATE CRASH_FIRST_CHANCE_GATE tick=12636 code=c0000005 at=x4lan_gate_64.dll+41d5fc\r\n'
+                   '[X4LAN] NATIVE_GATE CRASH_FIRST_CHANCE_GATE tick=12636 code=c0000005 at=x4lan_gate_64.dll+41d5fc\r\n')
+        note.write_text(handled, encoding='utf-8')
+        # first-chance lines only (handled), X4 ended with 0: the game simply ended
+        self.assertEqual(report.game_end_kind({'outcome': 'played', 'exited': {'client1': 0}}, run), 'ended')
+        self.assertEqual(report.game_end_kind({'outcome': 'played', 'exited': {'client1': 0}, 'first_desync': 12}, run), 'desync')
+        # the step watch's lines (a frame X4 held 2 s or longer; its stacks may name Lua) beside an exit of 0: no crash either
+        note.write_text(handled+'[X4LAN] NATIVE_GATE STEP_HANG tick=8161 ms=2010 sample=1 at=2026-12-04T11:32:05.123Z where=frame '
+                        'main=ntdll.dll+9d4f4>9ecbd7 frame=lua51_64.dll+4c3b0\r\n[X4LAN] NATIVE_GATE STEP_HANG_END tick=8161 ms=2260 '
+                        'samples=1 at=2026-12-04T11:32:05.373Z ended=gate\r\n', encoding='utf-8')
+        self.assertEqual(report.game_end_kind({'outcome': 'played', 'exited': {'client1': 0}}, run), 'ended')
+        # what the gate did at the quit's world teardown, beside an exit of 0: no crash; with an exception exit: a crash
+        note.write_text(handled+'[X4LAN] NATIVE_GATE EXIT_NOTE what=pass_given tick=1552 gives=1 waited_ms=31 stride=2 result=0\r\n'
+                        '[X4LAN] NATIVE_GATE EXIT_NOTE what=player_gone tick=1552 site=727533 objects=3 skipped=1 thread=4242\r\n',
+                        encoding='utf-8')
+        self.assertEqual(report.game_end_kind({'outcome': 'played', 'exited': {'client1': 0}}, run), 'ended')
+        self.assertEqual(report.game_end_kind({'outcome': 'played', 'exited': {'client1': 3221225477}}, run), 'crash')
+        note.write_text(handled, encoding='utf-8')
+        # the same lines with an exception exit (or none known) are a crash
+        self.assertEqual(report.game_end_kind({'outcome': 'played', 'exited': {'client1': 3221225477}}, run), 'crash')
+        self.assertEqual(report.game_end_kind({'outcome': 'played'}, run), 'crash')
+        note.write_text('[X4LAN] NATIVE_GATE CRASH_FIRST_CHANCE_OUTSIDE tick=8982 code=c0000005 at=lua51_64.dll+4c3b0\r\n', encoding='utf-8')
+        self.assertEqual(report.game_end_kind({'outcome': 'played', 'exited': {'client1': 3221225477}}, run), 'crash')
+        note.unlink()
         self.assertEqual(report.game_end_kind({'outcome': 'played', 'first_desync': 12}, run), 'desync')
         self.assertEqual(report.game_end_kind({'outcome': 'played', 'stopped': {'client1': 104}}, run), 'stop')
         self.assertEqual(report.game_end_kind({'outcome': 'played', 'stopped': {'client1': 'left'}}, run), 'ended')

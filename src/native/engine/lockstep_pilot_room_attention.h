@@ -62,8 +62,8 @@ static unsigned prat_holder(const unsigned char *room) {
     for(unsigned k=2;k<=PILOT_SLOTS;k++) {
         const pslot_slot *s=&pslots[k];
         unsigned char *at=NULL;
-        if(!s->player || !s->seated || !read_local(s->player+PRAT_PARENT,&at,8)) {
-            continue;
+        if(!s->player || !s->seated || !pilot_slot_someone(k,stats.issued) || !read_local(s->player+PRAT_PARENT,&at,8)) {
+            continue;   /* nobody at the slot (native_gate_view_present): its room is a room of that ship like any other */
         }
         for(unsigned depth=0;at && depth<PRAT_DEPTH;depth++) {
             if(at==room) {
@@ -114,7 +114,7 @@ static void prat_pass(void) {
         unsigned char *room=NULL;
         int32_t level=PRAT_INROOM;
         unsigned char live=0;
-        if(!s->player || !s->seated || !read_local(s->player+PRAT_PARENT,&room,8) || !prat_is_room(room) ||
+        if(!s->player || !s->seated || !pilot_slot_someone(k,stats.issued) || !read_local(s->player+PRAT_PARENT,&room,8) || !prat_is_room(room) ||
            !read_local(room+PRAT_ATTENTION,&level,4) || level>=PRAT_INROOM || !read_local(room+PRAT_LIVE,&live,1) || !live) {
             continue;
         }

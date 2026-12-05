@@ -344,7 +344,7 @@ class SessionStart(unittest.TestCase):
                 calls.append('popen')
         game = netlobby.LobbyGame(self.options, self.folder.path / 'x4', self.folder.path / 'view', 1, self.run_dir,
                                   {'views': []}, lambda: None, lambda text: None)
-        with mock.patch.object(netlobby.game, 'create_view', lambda install, view: None),                 mock.patch.object(netlobby, 'install_page_only', lambda *a, **k: (self.folder.path / 'ext', [])),                 mock.patch.object(netlobby.profile, 'prepare', lambda *a, **k: None),                 mock.patch.object(netlobby.game, 'dlc_ids', lambda view: []),                 mock.patch.object(netlobby.session, 'client_command', lambda *a: ['X4.exe']),                 mock.patch.object(netlobby.session, 'full_speed', lambda proc: None),                 mock.patch.object(netlobby.session, 'release_beside', lambda own, log: calls.append(('beside', set(own)))),                 mock.patch.object(netlobby.subprocess, 'Popen', Proc):
+        with mock.patch.object(netlobby.game, 'create_view', lambda install, view, leave_out=(): None),                 mock.patch.object(netlobby, 'install_page_only', lambda *a, **k: (self.folder.path / 'ext', [])),                 mock.patch.object(netlobby.profile, 'prepare', lambda *a, **k: None),                 mock.patch.object(netlobby.game, 'dlc_ids', lambda view: []),                 mock.patch.object(netlobby.session, 'client_command', lambda *a: ['X4.exe']),                 mock.patch.object(netlobby.session, 'full_speed', lambda proc: None),                 mock.patch.object(netlobby.session, 'release_beside', lambda own, log: calls.append(('beside', set(own)))),                 mock.patch.object(netlobby.subprocess, 'Popen', Proc):
             game.launch(netlobby.Form())
         self.assertEqual(calls, [('beside', set()), 'popen'])
 
@@ -375,6 +375,63 @@ class SessionStart(unittest.TestCase):
                                      arm_at=1800000000, overlay=self.folder.path / 'elsewhere', snapshot=self.snapshot, mode='lan')
         with self.assertRaisesRegex(SystemExit, 'not the one this X4 runs'):
             netlobby.play_session(self.options, flow, game, other, None, self.run_dir, lambda text: None)
+
+    def test_the_config_waits_for_the_page_of_x4s_first_ui_state(self):
+        """Live 3 Dec 2026: an X4 started again for a story session (and a quick joiner's first X4) came up after the
+        session's config was in place, so its first UI state had no page: X4's main menu until the load. The config
+        is written once X4's log has the page's READY row, at most until a few seconds before the load second."""
+        game = FakeGame(self.folder.path / 'game')
+        game.form = netlobby.Form(self.overlay, self.snapshot, 2)
+        kit = netkit.Kit(fakes.release_kit(self.folder.path / 'kit'))
+        flow = netplay.Flow(netplay.FlowConfig(kit=kit, release=kit.release), fakes.FakeBackend(self.folder.path / 'work'),
+                            net=fakes.network(None), log=lambda text: None)
+
+        class Running:
+            def poll(self):
+                return None
+        game.proc = Running()
+        start = netplay.SessionStart(slot=2, clients=2, relay_host='192.168.10.7', port=47000, token='cd' * 16,
+                                     arm_at=int(time.time()) + 60, overlay=self.overlay, snapshot=self.snapshot, mode='lan')
+        config = game.target / 'ui/config.lua'
+        config.write_text('X4LAN_CONFIG.lobby = {files = {}, show = true}\n')
+        seen, lines = {}, []
+
+        def x4_reaches_its_menu():
+            time.sleep(0.6)
+            seen['before_ready'] = config.read_text()
+            with open(game.log_path, 'ab') as f:
+                f.write(b'[General] 0.00 Entering startmenu' + NL.encode() + b'[=ERROR=] 2.10 [X4LAN] LOBBY READY files=72' + NL.encode())
+        import threading
+        writer = threading.Thread(target=x4_reaches_its_menu)
+        writer.start()
+
+        def monitor(play, run_dir, relay, clients, log):
+            seen['config'] = config.read_text()
+            return {'outcome': 'played'}
+        with mock.patch.object(netlobby.session, 'monitor_play', monitor):
+            netlobby.play_session(self.options, flow, game, start, None, self.run_dir, lines.append)
+        writer.join()
+        self.assertNotIn('session = true', seen['before_ready'])   # the page's config until X4's menu was there
+        self.assertIn('session = true', seen['config'])
+        self.assertTrue(any('X4 built its menu (READY)' in line for line in lines), lines)
+        # X4 started with the session's config already (its state has no page) or never logs: no wait past the deadline
+        self.assertIsNone(netlobby.page_ran(self.folder.path / 'none.log'))
+        log = self.folder.path / 'x4.log'
+        log.write_bytes(b'x' * (3 << 20) + b'[=ERROR=] 4.58 [X4LAN] LOBBY SESSION_FILES run=72' + NL.encode())
+        self.assertEqual(netlobby.page_ran(log), '[X4LAN] LOBBY SESSION_FILES')
+        game.log_path = self.folder.path / 'silent.log'
+        began = time.time()
+        self.assertFalse(netlobby.wait_for_page(game, time.time() + 0.5, lines.append, poll_s=0.1))
+        self.assertLess(time.time() - began, 3)
+        self.assertIn('no menu of this X4 yet', lines[-1])
+
+        class Exited:
+            def poll(self):
+                return 1
+        game.proc = Exited()
+        self.assertFalse(netlobby.wait_for_page(game, time.time() + 60, lines.append, poll_s=0.1))
+        game.proc = None   # no X4 of this lane (a test double): nothing to wait for
+        self.assertFalse(netlobby.wait_for_page(game, time.time() + 60, lines.append))
 
     def test_a_drop_in_slot_closes_this_x4_and_hot_joins_the_running_game(self):
         game = FakeGame(self.folder.path / 'game')

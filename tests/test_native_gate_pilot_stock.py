@@ -117,6 +117,9 @@ class StockClient:
             pilot_death_frame=function() local e=death_events;death_events=nil;return e end,
             pilot_death_ship=function(slot,id) calls[#calls+1]='death_ship:'..slot..'/'..id;return 1 end,
             pilot_death_suit=function(slot,id) calls[#calls+1]='death_suit:'..slot..'/'..id;return 1 end,
+            pilot_suit_wares=function(slot)
+              if slot~=2 then return nil,'no_player' end
+              return 'ship_gen_xs_spacesuit_01_a_macro','engine_gen_spacesuit_01_mk1:1,weapon_gen_spacesuit_demolition_01_mk1:1' end,
             pilot_fire=function(mode,mask) calls[#calls+1]='fire:'..mode..'/'..tostring(mask);return 1 end,
             pilot_fire_frame=function() return 'PFIRE_1:'..state.issued end,
             pilot_fire_status=function() return 'mode=script' end,
@@ -414,6 +417,10 @@ class StockProbeTests(unittest.TestCase):
                          ('Suit', '2', 8201, 1, 102, 3, 180))
         # #111: in the sector of that last pose (the fake answers sector 100 for every object), not the start's
         self.assertEqual(event.param.sector, 'lua:100')
+        # its equipment as X4's eject builds a player's suit: the gate's suit macro and wares of the slot's own player
+        self.assertEqual((event.param.suitmacro, event.param.wares, event.param.w1, event.param.c1, event.param.w2, event.param.c2),
+                         ('ship_gen_xs_spacesuit_01_a_macro', 2, 'engine_gen_spacesuit_01_mk1', 1, 'weapon_gen_spacesuit_demolition_01_mk1', 1))
+        self.assertTrue(any('PILOT_RESPAWN_SUIT_WARES slot=2 macro=ship_gen_xs_spacesuit_01_a_macro' in line for line in client.values('logs')))
         # Rare rows are written at once, not held by the status stride.
         self.assertTrue(any(line.endswith(f'PILOT_DEATH tick={WINDOW[0]+1} die:2,suit:2') for line in client.values('logs')))
         lua.execute("registered['X4LAN_PilotRespawn.Suit2'](nil,777)")

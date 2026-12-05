@@ -260,6 +260,31 @@ static void test_view_scenes(void) {
         assert(vsc_zone_scene(test_vsc_zones[0])==main && test_vsc_native_calls==1);
         test_vsc_native_answer=s_b;assert(!vsc_zone_scene(test_vsc_zones[4]) && !vsc_highway_scene(test_vsc_zones[4]));
         test_vsc_native_answer=NULL;assert(!vsc_zone_scene(test_vsc_zones[4]));
+        /* No scene from X4, or its B, for a sector a view point has just entered (before the latch): that sector's table scene
+         * at once when one is free, not in a presentation scope; none free: no scene. View point 4 (ship 3) goes to sector 4;
+         * its scene D is free (released, past the grace). Counted apart: lazyb=B/none. */
+        for(unsigned round=0;round<2;round++) {
+            void *const native=round?s_b:NULL;
+            const uint64_t lazy=vsc_lazy,lazy_b=vsc_lazy_b,lazy_none=vsc_lazy_none,assigns=vsc_assigns;void *const s_d=vsc_entries[2].scene;
+            test_vsc_place(3,4);test_vsc_native_answer=native;
+            assert(!vsc_zone_scene(test_vsc_zones[4]) && vsc_lazy==lazy);                         /* every scene held */
+            vsc_entries[2].sector=NULL;vsc_entries[2].point=NULL;vsc_entries[2].released=0;
+            InterlockedExchange(&pres_open,1);assert(!vsc_zone_scene(test_vsc_zones[4]) && vsc_lazy==lazy);InterlockedExchange(&pres_open,0);
+            assert(vsc_zone_scene(test_vsc_zones[4])==s_d && vsc_lazy==lazy+1 && vsc_assigns==assigns+1);
+            assert(round?(vsc_lazy_b==lazy_b+1 && vsc_lazy_none==lazy_none):(vsc_lazy_none==lazy_none+1 && vsc_lazy_b==lazy_b));
+            assert(vsc_entries[2].sector==test_vsc_sectors[4] && vsc_entries[2].view==3 && vsc_entries[2].point==test_vsc_ships[3] &&
+                   *(void**)((unsigned char*)s_d+0x40)==test_vsc_zones[4]);
+            assert(vsc_highway_scene(test_vsc_zones[4])==s_d && vsc_lazy==lazy+1);               /* the table's from now on */
+            /* The latch keeps it for view point 4 */
+            vsc_latch_home(220+round,test_vsc_sectors[0]);assert(vsc_entries[2].sector==test_vsc_sectors[4] && vsc_entries[2].view==3);
+            {char text[400];vsc_status(text,sizeof(text));assert(strstr(text,",lazyb:"));}
+            /* as it was */
+            test_vsc_place(3,3);vsc_entries[2].sector=test_vsc_sectors[3];vsc_entries[2].released=0;vsc_entries[2].view=3;vsc_entries[2].point=test_vsc_ships[3];
+            {void *anchor=test_vsc_zones[3];memcpy((unsigned char*)s_d+0x40,&anchor,8);}
+            test_vsc_native_answer=NULL;
+        }
+        /* Nobody in the sector: none, as X4 answers. */
+        assert(!vsc_zone_scene(test_vsc_zones[4]));
     }
     /* The step: B, then C and D, at B's time. */
     {

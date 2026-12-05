@@ -290,7 +290,7 @@ static void test_pilot_foot(void) {
         test_pstk_call_count=0;pnat_dispatch_state(map,0x1a,1);
         assert(pstk_build.count==1 && pstk_build.events[0].kind==PSTK_STATE && pstk_build.events[0].id==0x1a && !test_pstk_call_count);
         assert(pfoot_claim_decide(pfoot_getup_index,NULL,&ret)==1 && ret==1 && pstk_build.count==2 && pstk_build.events[1].kind==PSTK_ACTION &&
-               pstk_build.events[1].id==PFOOT_GET_UP && pfslot_getups_claimed==claimed+1);
+               pstk_build.events[1].id==PFOOT_GET_UP && !pstk_build.events[1].value && pfslot_getups_claimed==claimed+1);   /* the key's: a stand-up */
         pfslots[2].walking=1;ret=7;assert(!pfoot_claim_decide(pfoot_getup_index,NULL,&ret) && !ret && pstk_build.count==2);
         pfslots[2].walking=0;pfslot_armed=0;memset(&pstk_build,0,sizeof(pstk_build));
         pstk_capture_slot=slot;pstk_capturing=capturing;pslots[2].controller=saved_controller;pslots[2].seated=saved_seated;}

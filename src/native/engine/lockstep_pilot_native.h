@@ -829,7 +829,7 @@ static int pnat_intact(void) {
     if(pnat_vector_find(pnat_input,(void*)pnat_space,&where)!=1 || pnat_vector_find(pnat_input,X4B(pnat_base,PNAT_SPACE_RVA),NULL)) return 0;
     pnat_vector_entry=where;return 1;
 }
-static int pnat_fail(const char *stage) {pnat_stage=stage;pilot_stage=stage;pnat_failed=1;return 0;}
+static int pnat_fail(const char *stage) {pnat_stage=stage;pilot_stage=stage;pnat_failed=1;InterlockedExchange(&pstk_replay_phase,0);return 0;}
 /* What stock_controller_changed found (the stop's why text, changed=): X4's PlayerController none / the one held /
  * another, its ship, the input object, and whether the pass knew the slot dead, walking or in a suit. */
 static char pnat_changed[96];
@@ -945,6 +945,7 @@ static int pnat_pass(uint64_t tick,unsigned char *controller,pilot_refresh_fn re
         if(!pnat_check(controller,counter,contexts)) return 0;
         if(pnat_mode==PNAT_MODE_STOCK) {
             const char *why="stock";
+            InterlockedExchange(&pstk_replay_phase,1);   /* the replays below, slot 1's to the UI replay's (lockstep_input_feedback.h) */
             if(!pstk_frame(tick,&why)) return pnat_fail(why);
             /* Bodies (lockstep_pilot_foot_body.h): off the tree before any get-up of this tick reaches X4 or a slot's scope. */
             if(pfbody_armed && !pfbody_guard(tick)) return pnat_fail(pfbody_why);
@@ -954,6 +955,7 @@ static int pnat_pass(uint64_t tick,unsigned char *controller,pilot_refresh_fn re
             if((pstk_slot_mask&~1u) && tick>=pstk_first_apply && !pslot_replay(tick)) return pnat_fail(pfoot_failed?pfoot_why:pslot_why);
             if(pfslot_armed) pfslot_frame();   /* slots 2..N on foot: this tick's receipt part */
             if(uirep_armed && !uirep_frame(tick,&why)) return pnat_fail(why);
+            InterlockedExchange(&pstk_replay_phase,0);
             pstk_local_drain(); /* scripted local keys (native_gate_pilot_local_script), after the replay */
         }
         return 1;

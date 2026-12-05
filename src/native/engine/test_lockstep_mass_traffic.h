@@ -22,10 +22,33 @@ static DWORD WINAPI test_mt_region_late(LPVOID task) {
     Sleep(1300);CRITICAL_SECTION *lock=(CRITICAL_SECTION*)((unsigned char*)task+MT_REGION_LOCK);
     EnterCriticalSection(lock);((unsigned char*)task)[MT_REGION_READY]=1;LeaveCriticalSection(lock);return 0;
 }
+/* X4's teardown wait on a task (0x9ecb87..0x9ecbd7): under the lock, ready 0 means a pass runs. */
+static DWORD WINAPI test_mt_teardown_wait(LPVOID task) {
+    unsigned char *t=(unsigned char*)task;CRITICAL_SECTION *lock=(CRITICAL_SECTION*)(t+MT_REGION_LOCK);
+    HANDLE done;memcpy(&done,t+MT_REGION_READY+MT_DONE,sizeof(done));
+    EnterCriticalSection(lock);
+    if(t[MT_REGION_READY]) {LeaveCriticalSection(lock);return 0xbad;}
+    ResetEvent(done);InterlockedExchange((volatile LONG*)(t+MT_REGION_READY+MT_WAITER),1);
+    LeaveCriticalSection(lock);
+    DWORD got=WaitForSingleObject(done,10000);
+    InterlockedExchange((volatile LONG*)(t+MT_REGION_READY+MT_WAITER),0);
+    return got;
+}
+/* In place of the region thread after the join's wake: the pass is done at once (the byte under the lock, parked again),
+ * with the draws of one pass on its word; the wake event must have been set. */
+static unsigned test_mt_own_runs,test_mt_own_unwoken;static uint64_t *test_mt_own_slot;
+static void test_mt_own_pass(unsigned char *task) {
+    HANDLE wake;memcpy(&wake,task+MT_REGION_WAKE,sizeof(wake));
+    if(WaitForSingleObject(wake,0)!=WAIT_OBJECT_0) ++test_mt_own_unwoken;
+    ResetEvent(wake);++test_mt_own_runs;
+    if(test_mt_own_slot) test_mt_own_slot[0x318/8]=render_rng_step(test_mt_own_slot[0x318/8]);
+    EnterCriticalSection((CRITICAL_SECTION*)(task+MT_REGION_LOCK));task[MT_REGION_READY]=1;LeaveCriticalSection((CRITICAL_SECTION*)(task+MT_REGION_LOCK));
+}
 static void test_mt_reset(void) {
     mt_installed=mt_restored=mt_patched=0;mt_active=0;mt_failures=0;mt_stage="idle";
     mt_worker_waits=mt_worker_wakes=mt_try_total=mt_try_failed=mt_frame_try=mt_frame_failed=0;
-    mt_stride=1;mt_stride_skips=0;mt_frame=UINT64_MAX;mt_first_skip=0;mt_pass_reset(&mt_traffic);mt_pass_reset(&mt_region);memset(mt_site_done,0,sizeof(mt_site_done));
+    mt_stride=1;mt_stride_skips=0;mt_teardown_gives=0;mt_region_own=mt_region_own_only=0;mt_region_starts=mt_region_outside=mt_region_outside_tick=0;mt_region_start_test=NULL;mt_frame=UINT64_MAX;mt_first_skip=0;mt_pass_reset(&mt_traffic);mt_pass_reset(&mt_region);memset(mt_site_done,0,sizeof(mt_site_done));
+    mt_quit_done=0;mt_quit_waits=mt_quit_gives=0;
 }
 static void test_mt_write_sites(void) {
     for(unsigned i=0;i<MT_SITES;i++) {
@@ -167,6 +190,42 @@ static void test_mass_traffic(void) {
         mt_join(37,1000);assert(test_mt_task[MT_READY]==0 && mt_traffic.held);
         /* stopped while held: the byte comes back */
         mt_restore();assert(test_mt_task[MT_READY]==1 && !mt_traffic.held);
+        /* X4's world teardown (0x9ec1d0) inside a held frame: the main thread's frame wait gives the byte back as the
+         * park does once appStateFlags & 8 is up, and sets the done event for a waiting teardown. */
+        {
+            HANDLE done=CreateEventW(NULL,TRUE,FALSE,NULL);assert(done);
+            uint32_t *flags=(uint32_t*)(X4P(MT_APP_FLAGS));uint32_t saved_flags=*flags;LONG one=1,zero=0;
+            memcpy(test_mt_task+MT_READY+MT_DONE,&done,sizeof(done));mt_teardown_gives=0;
+            mt_hold(&mt_traffic);assert(test_mt_task[MT_READY]==0 && mt_traffic.held);
+            memcpy(test_mt_task+MT_READY+MT_WAITER,&one,sizeof(one));   /* the teardown waits */
+            *flags=0x20;mt_teardown_watch();   /* no teardown: nothing changes */
+            assert(test_mt_task[MT_READY]==0 && mt_traffic.held && WaitForSingleObject(done,0)==WAIT_TIMEOUT && !mt_teardown_gives);
+            *flags=0x28;mt_teardown_watch();
+            assert(test_mt_task[MT_READY]==1 && !mt_traffic.held && WaitForSingleObject(done,0)==WAIT_OBJECT_0 && mt_teardown_gives==1);
+            mt_teardown_watch();assert(mt_teardown_gives==1);   /* nothing held, nothing given */
+            /* no waiter: the byte alone (the teardown then finds the task idle and does not wait) */
+            ResetEvent(done);memcpy(test_mt_task+MT_READY+MT_WAITER,&zero,sizeof(zero));
+            mt_hold(&mt_traffic);mt_teardown_watch();
+            assert(test_mt_task[MT_READY]==1 && !mt_traffic.held && WaitForSingleObject(done,0)==WAIT_TIMEOUT && mt_teardown_gives==2);
+            {char text[1024];assert(mt_status(text,sizeof(text))>0 && strstr(text," teardown_gives=2"));}
+            /* The hang itself on the region manager: a thread waits as the teardown does (lock, ready 0: reset the
+             * done event, waiter 1, unlock, wait); the main thread's watch ends its wait. */
+            static __declspec(align(16)) unsigned char teardown_region[0x200];
+            memset(teardown_region,0,sizeof(teardown_region));InitializeCriticalSection((CRITICAL_SECTION*)(teardown_region+MT_REGION_LOCK));
+            HANDLE region_done=CreateEventW(NULL,TRUE,TRUE,NULL);assert(region_done);
+            memcpy(teardown_region+MT_REGION_READY+MT_DONE,&region_done,sizeof(region_done));teardown_region[MT_REGION_READY]=1;
+            *(void**)(X4P(MT_REGION_TASK))=teardown_region;mt_region.mode=MT_SYNC;
+            mt_hold(&mt_region);assert(teardown_region[MT_REGION_READY]==0 && mt_region.held);
+            HANDLE waiter=CreateThread(NULL,0,test_mt_teardown_wait,teardown_region,0,NULL);assert(waiter);
+            while(!InterlockedCompareExchange((volatile LONG*)(teardown_region+MT_REGION_READY+MT_WAITER),0,0)) Sleep(1);
+            assert(WaitForSingleObject(waiter,100)==WAIT_TIMEOUT);   /* without the give it would wait for good */
+            mt_teardown_watch();
+            DWORD code=0;assert(WaitForSingleObject(waiter,5000)==WAIT_OBJECT_0 && GetExitCodeThread(waiter,&code) && code==WAIT_OBJECT_0);
+            assert(teardown_region[MT_REGION_READY]==1 && !mt_region.held && mt_teardown_gives==3);
+            CloseHandle(waiter);CloseHandle(region_done);DeleteCriticalSection((CRITICAL_SECTION*)(teardown_region+MT_REGION_LOCK));
+            *(void**)(X4P(MT_REGION_TASK))=NULL;mt_region.mode=MT_OFF;
+            *flags=saved_flags;memset(test_mt_task+MT_READY+MT_WAITER,0,MT_DONE+sizeof(HANDLE)-MT_WAITER);CloseHandle(done);mt_teardown_gives=0;
+        }
         /* Both passes in phase, or the join would still cost the longer one on every tick. */
         {
             static __declspec(align(16)) unsigned char stride_region[0x200];static uint64_t stride_slot[0x80];
@@ -183,6 +242,76 @@ static void test_mass_traffic(void) {
             DeleteCriticalSection((CRITICAL_SECTION*)(stride_region+MT_REGION_LOCK));*(void**)(X4P(MT_REGION_TASK))=NULL;
             /* Region alone is enough to arm it; traffic need not be synced. */
             test_mt_reset();stats.issued=0;mt_region.mode=MT_SYNC;assert(mt_stride_arm(2));
+        }
+        /* region_pass_start: the byte held in every frame, the pass of a stride tick started by the join itself. */
+        {
+            static __declspec(align(16)) unsigned char own_region[0x200];static uint64_t own_slot[0x80];
+            test_mt_reset();memset(own_region,0,sizeof(own_region));memset(own_slot,0,sizeof(own_slot));
+            InitializeCriticalSection((CRITICAL_SECTION*)(own_region+MT_REGION_LOCK));
+            HANDLE wake=CreateEventW(NULL,TRUE,FALSE,NULL);assert(wake);LONG one=1,zero=0;
+            memcpy(own_region+MT_REGION_WAKE,&wake,sizeof(wake));memcpy(own_region+MT_REGION_PARKED,&one,sizeof(one));
+            *(void**)(X4P(MT_REGION_TASK))=own_region;own_region[MT_REGION_READY]=1;*(void**)(X4P(MT_TASK))=test_mt_task;test_mt_task[MT_READY]=1;
+            mt_worker_waits=1;mt_worker_wakes=0;stats.active=1;
+            /* arm: before the first frame, on the UI thread, with the region pass synced */
+            DWORD ui=ui_thread;stats.issued=0;
+            mt_region.mode=MT_OBSERVE;assert(!mt_region_own_arm());mt_region.mode=MT_SYNC;
+            stats.issued=5;assert(!mt_region_own_arm());stats.issued=0;
+            ui_thread=GetCurrentThreadId()+1;assert(!mt_region_own_arm());ui_thread=ui;
+            stats.active=0;assert(!mt_region_own_arm());stats.active=1;
+            assert(mt_stride_arm(2) && mt_region_own_arm() && mt_region_own && mt_region_own_arm());
+            stats.issued=saved_stride_issued;
+            mt_active=1;mt_traffic.mode=MT_SYNC;mt_traffic.slot=(unsigned char*)test_mt_slot;mt_region.slot=(unsigned char*)own_slot;
+            test_mt_own_runs=test_mt_own_unwoken=0;test_mt_own_slot=own_slot;mt_region_start_test=test_mt_own_pass;
+            /* the first join: nothing held yet, the pass X4 started is joined; from then on the byte is held */
+            assert(mt_join(49,1000) && !mt_region_starts && !test_mt_own_runs && own_region[MT_REGION_READY]==0 && mt_region.held);
+            /* no work yet (the world's first frames): no pass on a stride tick either */
+            assert(mt_join(50,1000) && !mt_region_starts && own_region[MT_REGION_READY]==0 && mt_region.held);
+            memcpy(own_region+MT_REGION_WORK,&one,sizeof(one));
+            /* ticks 51..56: a pass on 52, 54, 56 only; the byte 0 after every join; the draws of each pass counted.
+             * Idle for the region camera's installs where the stride had left the byte set: after the join before a stride frame. */
+            for(unsigned i=0;i<6;i++) {
+                const uint64_t before=mt_region.total_draws;
+                assert(mt_join(51+i,1000) && own_region[MT_REGION_READY]==0 && mt_region.held);
+                assert(mt_region_own_only==((52+i)%2==0) && mt_pass_idle(&mt_region,own_region)==((52+i)%2==0) && mt_pass_idle(&mt_traffic,test_mt_task)==((52+i)%2==0));
+                assert(test_mt_own_runs==(i+1)/2 && mt_region_starts==(i+1)/2 && mt_region.total_draws==before+((51+i)%2?0:1));
+            }
+            assert(!test_mt_own_unwoken && !mt_region_outside && mt_region.joins==8);
+            /* the traffic byte keeps the stride's hold: 1 after the join before a stride frame */
+            assert(test_mt_task[MT_READY]==0 && mt_traffic.held);
+            /* removals alone are work; a suspended manager (the world's load and teardown) gets no pass */
+            memcpy(own_region+MT_REGION_WORK,&zero,sizeof(zero));memcpy(own_region+MT_REGION_REMOVALS,&one,sizeof(one));
+            assert(mt_join(58,1000) && mt_region_starts==4);
+            memcpy(own_region+MT_REGION_SUSPENDED,&one,sizeof(one));
+            assert(mt_join(60,1000) && mt_region_starts==4 && mt_region.held && !mt_region_outside);
+            memcpy(own_region+MT_REGION_SUSPENDED,&zero,sizeof(zero));
+            {char text[1024];assert(mt_region_status(text,sizeof(text))>0 && strstr(text," start=join starts=4 started_outside=0 outside_tick=0"));}
+            /* a pass that began while the byte was held: the byte 1 at the join (it ran and parked) ... */
+            own_region[MT_REGION_READY]=1;
+            assert(mt_join(62,1000) && mt_region_outside==1 && mt_region_outside_tick==62 && mt_region_starts==4 && mt_region.held);
+            /* ... or the thread not parked (it still runs): the join waits for it, counted */
+            memcpy(own_region+MT_REGION_PARKED,&zero,sizeof(zero));
+            {
+                HANDLE late=CreateThread(NULL,0,test_mt_region_late,own_region,0,NULL);assert(late);
+                assert(mt_join(64,5000) && mt_region_outside==2 && mt_region_outside_tick==64 && mt_region.busy>=1 && mt_region.held);
+                WaitForSingleObject(late,5000);CloseHandle(late);
+            }
+            memcpy(own_region+MT_REGION_PARKED,&one,sizeof(one));
+            {char text[1024];assert(mt_region_status(text,sizeof(text))>0 && strstr(text," started_outside=2 outside_tick=64"));}
+            /* a byte given back (the teardown watch) is not held: the join takes what it finds and holds again */
+            mt_unhold(&mt_region);assert(own_region[MT_REGION_READY]==1 && !mt_region.held && !mt_region_own_only && mt_pass_idle(&mt_region,own_region));
+            assert(mt_join(66,1000) && mt_region_starts==4 && mt_region_outside==2 && mt_region.held && own_region[MT_REGION_READY]==0);
+            assert(mt_join(68,1000) && mt_region_starts==5);
+            /* stride 1 (reset): a pass at every join */
+            mt_stride=1;assert(mt_join(69,1000) && mt_join(70,1000) && mt_region_starts==7 && mt_region.held);
+            /* the stop gives the byte back */
+            mt_restore();assert(own_region[MT_REGION_READY]==1 && !mt_region.held);
+            /* not armed: the join starts nothing and holds nothing beyond the stride */
+            test_mt_reset();mt_active=1;mt_region.mode=MT_SYNC;mt_region.slot=(unsigned char*)own_slot;mt_worker_waits=1;mt_region_start_test=test_mt_own_pass;
+            test_mt_own_runs=0;assert(mt_join(72,1000) && mt_join(73,1000) && !test_mt_own_runs && !mt_region_starts && own_region[MT_REGION_READY]==1 && !mt_region.held);
+            {char text[1024];assert(mt_region_status(text,sizeof(text))>0 && strstr(text," start=frame starts=0"));}
+            test_mt_own_slot=NULL;CloseHandle(wake);
+            DeleteCriticalSection((CRITICAL_SECTION*)(own_region+MT_REGION_LOCK));*(void**)(X4P(MT_REGION_TASK))=NULL;
+            test_mt_reset();
         }
         stats.issued=saved_stride_issued;
         *(void**)(X4P(MT_TASK))=NULL;test_mt_reset();
@@ -235,6 +364,134 @@ static void test_mass_traffic(void) {
     boot_mode=saved_boot;boot_phase=saved_phase;
     printf("mass traffic try/wait counting, sync/observe join, RNG point, patch/restore/finish and status tests PASS\n");
 }
+/* The MoveWorker's exit path as the test sees it: the teardown's wait on a held task (lock, ready 0: reset the done
+ * event, waiter 1, unlock), then appStateFlags & 8 (X4 sets it first; here after the waiter, so that the give meets a
+ * waiting teardown), then the wait. */
+static DWORD WINAPI test_mt_quit_worker(LPVOID task) {
+    unsigned char *t=(unsigned char*)task;CRITICAL_SECTION *lock=(CRITICAL_SECTION*)(t+MT_REGION_LOCK);
+    HANDLE done;memcpy(&done,t+MT_REGION_READY+MT_DONE,sizeof(done));
+    EnterCriticalSection(lock);
+    if(t[MT_REGION_READY]) {LeaveCriticalSection(lock);return 0xbad;}
+    ResetEvent(done);InterlockedExchange((volatile LONG*)(t+MT_REGION_READY+MT_WAITER),1);
+    LeaveCriticalSection(lock);
+    InterlockedOr((volatile LONG*)(X4P(MT_APP_FLAGS)),(LONG)MT_TEARDOWN);
+    DWORD got=WaitForSingleObject(done,10000);
+    InterlockedExchange((volatile LONG*)(t+MT_REGION_READY+MT_WAITER),0);
+    return got;
+}
+/* X4's shutdown wait for the MoveWorker's thread (0x1226a0a) with a held pass: the quit wait gives the byte back once
+ * the teardown's flag is up and returns with the thread's end (without it the teardown waits for good). A timed wait
+ * ends on time, another thread's passes through, nothing is given without the flag; the site by CAS, refused when its
+ * bytes differ, a foreign value left alone; mt_restore puts it back; the status counts. */
+static void test_mass_traffic_quit(void) {
+    const DWORD saved_main=main_thread;main_thread=GetCurrentThreadId();
+    uint32_t *flags=(uint32_t*)(X4P(MT_APP_FLAGS));const uint32_t saved_flags=*flags;*flags=0x20;
+    test_mt_reset();
+    static __declspec(align(16)) unsigned char region[0x200];memset(region,0,sizeof(region));
+    InitializeCriticalSection((CRITICAL_SECTION*)(region+MT_REGION_LOCK));
+    HANDLE done=CreateEventW(NULL,TRUE,TRUE,NULL),never=CreateEventW(NULL,TRUE,FALSE,NULL),set=CreateEventW(NULL,TRUE,TRUE,NULL);
+    assert(done && never && set);memcpy(region+MT_REGION_READY+MT_DONE,&done,sizeof(done));
+    region[MT_REGION_READY]=1;*(void**)(X4P(MT_REGION_TASK))=region;mt_region.mode=MT_SYNC;
+    mt_hold(&mt_region);assert(!region[MT_REGION_READY] && mt_region.held);
+    HANDLE worker=CreateThread(NULL,0,test_mt_quit_worker,region,0,NULL);assert(worker);
+    ULONGLONG t0=GetTickCount64();
+    assert(mt_quit_wait(worker,INFINITE)==WAIT_OBJECT_0 && GetTickCount64()-t0<5000);
+    DWORD code=0;assert(GetExitCodeThread(worker,&code) && code==WAIT_OBJECT_0);   /* the teardown's wait ended by the give */
+    assert(region[MT_REGION_READY]==1 && !mt_region.held && mt_teardown_gives==1 && mt_quit_waits==1 && mt_quit_gives==1);
+    CloseHandle(worker);
+    /* No teardown flag: nothing given; a timed wait ends on time, a zero wait at once. */
+    *flags=0x20;mt_hold(&mt_region);
+    t0=GetTickCount64();assert(mt_quit_wait(never,40)==WAIT_TIMEOUT && GetTickCount64()-t0>=30);
+    assert(mt_quit_wait(never,0)==WAIT_TIMEOUT && mt_quit_wait(set,0)==WAIT_OBJECT_0);
+    assert(!region[MT_REGION_READY] && mt_region.held && mt_teardown_gives==1 && mt_quit_waits==4 && mt_quit_gives==1);
+    /* Another thread's wait at the site passes through, the flag up or not. */
+    *flags=0x28;main_thread=GetCurrentThreadId()+4;
+    assert(mt_quit_wait(set,INFINITE)==WAIT_OBJECT_0 && mt_quit_waits==4 && mt_region.held && !region[MT_REGION_READY]);
+    main_thread=GetCurrentThreadId();
+    assert(mt_quit_wait(set,INFINITE)==WAIT_OBJECT_0 && mt_quit_waits==5 && !mt_region.held && region[MT_REGION_READY]==1 &&
+           mt_quit_gives==2);
+    /* The site: the shutdown's call as X4 has it, ours by CAS, back by CAS; refused when its bytes differ; a foreign
+     * value stays (and stays marked). */
+    unsigned char *shape=X4P(MT_QUIT_SHAPE);memcpy(shape,mt_quit_shape,sizeof(mt_quit_shape));
+    assert(MT_QUIT_SHAPE+sizeof(mt_quit_shape)-2==MT_QUIT_SITE && ((MT_QUIT_SITE+2)&15u)<=12u);
+    int32_t d=mt_disp_to(MT_QUIT_SITE,X4P(MT_WAIT_IAT));memcpy(shape+sizeof(mt_quit_shape),&d,4);
+    if(!mt_page) mt_page=mt_page_near();assert(mt_page);
+    assert(mt_quit_state()==0 && mt_quit_install() && mt_quit_done && mt_quit_state()==1 && mt_quit_install());
+    void *entry;memcpy(&entry,mt_page+8*MT_SITES,sizeof(entry));assert(entry==(void*)mt_quit_wait);
+    mt_quit_remove();assert(!mt_quit_done && mt_quit_state()==0);
+    assert(mt_quit_install());int32_t foreign=0x01020304;memcpy(X4P(MT_QUIT_SITE)+2,&foreign,4);
+    assert(mt_quit_state()==-1);mt_quit_remove();assert(mt_quit_done);
+    int32_t ours=mt_disp_to(MT_QUIT_SITE,mt_page+8*MT_SITES);memcpy(X4P(MT_QUIT_SITE)+2,&ours,4);
+    mt_restore();assert(!mt_quit_done && mt_quit_state()==0);   /* finish()'s mass traffic restore puts it back */
+    shape[11]^=1;assert(mt_quit_state()==-1 && !mt_quit_install() && !mt_quit_done);shape[11]^=1;
+    {char text[1024];assert(mt_status(text,sizeof(text))>0 && strstr(text," teardown_gives=2 quit_site=0 quit_waits=5 quit_gives=2 player_gone="));}
+    assert(mt_quit_install());
+    {char text[1024];assert(mt_status(text,sizeof(text))>0 && strstr(text," quit_site=1 "));}
+    mt_quit_remove();assert(!mt_quit_done);
+    memset(shape,0,sizeof(mt_quit_shape)+4);*(void**)(X4P(MT_REGION_TASK))=NULL;*flags=saved_flags;main_thread=saved_main;
+    DeleteCriticalSection((CRITICAL_SECTION*)(region+MT_REGION_LOCK));CloseHandle(done);CloseHandle(never);CloseHandle(set);
+    test_mt_reset();
+    puts("mass traffic quit: the shutdown's wait gives a held pass back at the teardown, timed/foreign waits, site CAS PASS");
+}
+/* closed_window (lockstep_gate.c): what the gate's waits take for the window going, from the thread's queue. */
+static void test_closed_window(void) {
+    MSG m;PeekMessageW(&m,NULL,0,0,PM_NOREMOVE);   /* the thread's queue */
+    while(PeekMessageW(&m,NULL,0,0,PM_REMOVE)) {}
+    const DWORD self=GetCurrentThreadId();const LPARAM alt=(LPARAM)1<<29;
+#define TCW_POST(msg,w,l) assert(PostThreadMessageW(self,(msg),(WPARAM)(w),(LPARAM)(l)))
+#define TCW_DRAIN() while(PeekMessageW(&m,NULL,0,0,PM_REMOVE)) {}
+    assert(!closed_window());
+    TCW_POST(WM_CLOSE,0,0);assert(closed_window());TCW_DRAIN();assert(!closed_window());
+    TCW_POST(WM_QUIT,0,0);assert(closed_window());TCW_DRAIN();
+    TCW_POST(WM_SYSCOMMAND,SC_MINIMIZE,0);assert(!closed_window());TCW_DRAIN();
+    TCW_POST(WM_SYSCOMMAND,SC_CLOSE|2,0);assert(closed_window());TCW_DRAIN();   /* the low four bits are the system's */
+    TCW_POST(WM_NCLBUTTONDOWN,HTCLOSE,0);assert(!closed_window());               /* pressed: not yet a click */
+    TCW_POST(WM_NCLBUTTONUP,HTCLOSE,0);assert(closed_window());TCW_DRAIN();
+    TCW_POST(WM_NCLBUTTONDOWN,HTCAPTION,0);TCW_POST(WM_NCLBUTTONUP,HTCLOSE,0);assert(!closed_window());TCW_DRAIN();
+    TCW_POST(WM_SYSKEYDOWN,VK_MENU,alt);TCW_POST(WM_SYSKEYDOWN,VK_F4,alt);assert(!closed_window());   /* Alt's own key first */
+    TCW_POST(WM_SYSKEYUP,VK_F4,alt);assert(closed_window());TCW_DRAIN();         /* F4 let go, Alt still down */
+    TCW_POST(WM_SYSKEYDOWN,VK_F4,alt);assert(closed_window());TCW_DRAIN();       /* Alt went down before the hold */
+    TCW_POST(WM_SYSKEYDOWN,VK_F4,0);TCW_POST(WM_SYSKEYUP,VK_F4,0);assert(!closed_window());TCW_DRAIN();
+    TCW_POST(WM_KEYDOWN,VK_F4,0);assert(!closed_window());TCW_DRAIN();
+    TCW_POST(WM_SYSCOMMAND,SC_CLOSE,0);assert(closed_window() && closed_window());   /* peeked only: X4 still gets it */
+    assert(PeekMessageW(&m,NULL,WM_SYSCOMMAND,WM_SYSCOMMAND,PM_REMOVE) && m.message==WM_SYSCOMMAND && !closed_window());
+    TCW_DRAIN();
+#undef TCW_POST
+#undef TCW_DRAIN
+    puts("closed window: WM_QUIT, WM_CLOSE, SC_CLOSE, a close-button click and Alt+F4 in the queue, peeked only PASS");
+}
+/* The pose site (0xef4771): X4's ReleaseSemaphore(g_semSimDone) call, ours through the page slot by CAS, the latch on
+ * g_semSimDone only while active, then the semaphore released; restore, a foreign value stays. */
+static void test_mass_traffic_pose(void) {
+    unsigned char *site=X4P(MT_POSE_SITE-14u);memcpy(site,"\x45\x33\xc0\x41\x8d\x50\x01\x48\x8b\x0d",10);
+    int32_t d=(int32_t)((intptr_t)X4P(MT_SEM_DONE)-(intptr_t)X4P(MT_POSE_SITE));memcpy(site+10,&d,4);
+    site[14]=0xff;site[15]=0x15;d=mt_disp_to(MT_POSE_SITE,X4P(MT_RELEASE_IAT));memcpy(site+16,&d,4);
+    if(!mt_page) mt_page=mt_page_near();assert(mt_page);
+    mt_pose_done=0;assert(mt_pose_state()==0 && ((MT_POSE_SITE+2u)&15u)<=12u);
+    site[1]^=1;assert(mt_pose_state()==-1 && !mt_pose_install());site[1]^=1;
+    assert(mt_pose_install() && mt_pose_done && mt_pose_state()==1 && mt_pose_install());
+    void *slot;memcpy(&slot,mt_page+8*MT_POSE_SLOT,8);assert(slot==(void*)mt_pose_release);
+    HANDLE done=CreateSemaphoreW(NULL,0,4,NULL),other=CreateSemaphoreW(NULL,0,4,NULL);assert(done && other);
+    void *saved_tasks[2]={*(void**)(X4P(MT_TASK)),*(void**)(X4P(MT_REGION_TASK))};*(void**)(X4P(MT_TASK))=NULL;*(void**)(X4P(MT_REGION_TASK))=NULL;
+    *(HANDLE*)(X4P(MT_SEM_DONE))=done;
+    const int saved_installed=rc_installed;const unsigned saved_latched=view_latched;rc_installed=1;view_latched=0;
+    mt_pose_latches=0;mt_active=0;LONG before=-1;
+    assert(mt_pose_release(done,1,&before) && before==0 && !mt_pose_latches);          /* not active: no copy */
+    mt_active=1;assert(mt_pose_release(other,1,NULL) && !mt_pose_latches);              /* another semaphore */
+    assert(mt_pose_release(done,1,&before) && before==1 && mt_pose_latches==1 && rc_pose_side>=0 && !rc_poses[rc_pose_side].count);
+    assert(WaitForSingleObject(done,0)==WAIT_OBJECT_0 && WaitForSingleObject(done,0)==WAIT_OBJECT_0 && WaitForSingleObject(done,0)==WAIT_TIMEOUT);
+    rc_pose_reset();rc_installed=saved_installed;view_latched=saved_latched;mt_active=0;mt_pose_latches=0;
+    /* mt_check names a changed site; restore by CAS; a foreign value stays. */
+    mt_installed=1;mt_patched=0;mt_failures=0;
+    int32_t foreign=0x01020304;memcpy(site+16,&foreign,4);assert(!mt_check() && !strcmp(mt_stage,"pose_site_changed"));
+    mt_pose_remove();assert(mt_pose_done && mt_pose_state()==-1);
+    d=mt_disp_to(MT_POSE_SITE,mt_page+8*MT_POSE_SLOT);memcpy(site+16,&d,4);
+    mt_pose_remove();assert(!mt_pose_done && mt_pose_state()==0);
+    mt_installed=0;mt_failures=0;mt_stage="idle";
+    *(HANDLE*)(X4P(MT_SEM_DONE))=NULL;CloseHandle(done);CloseHandle(other);memset(site,0,20);
+    *(void**)(X4P(MT_TASK))=saved_tasks[0];*(void**)(X4P(MT_REGION_TASK))=saved_tasks[1];
+    puts("mass traffic pose site: shape, CAS install/remove, latch on g_semSimDone while active, release kept, mt_check PASS");
+}
 static void test_mass_traffic_native_image(const char *path) {
     FILE *file=fopen(path,"rb");assert(file);IMAGE_DOS_HEADER dos;IMAGE_NT_HEADERS64 nt;
     assert(fread(&dos,1,sizeof(dos),file)==sizeof(dos) && dos.e_magic==IMAGE_DOS_SIGNATURE && dos.e_lfanew>0 && dos.e_lfanew<4096);
@@ -252,6 +509,21 @@ static void test_mass_traffic_native_image(const char *path) {
     fclose(file);
     /* Both sites are the original IAT calls; the pins hold. */
     mt_page=NULL;assert(mt_site_state(0)==0 && mt_site_state(1)==0 && mt_pins_ok());
+    /* The quit site: the shutdown (called right after the main loop, which leaves at WM_QUIT) clears g_MoveWorker's
+     * running byte, releases g_semSimStart and waits for the MoveWorker's thread; the MoveWorker's exit path sets
+     * appStateFlags & 8 and calls the world's teardown. */
+    int32_t q;assert(mt_quit_state()==0);
+    assert(!memcmp(X4P(0x12ae9de),"\x83\x7c\x24\x58\x12\x0f\x85",7));
+    memcpy(&q,X4P(0x12adb2c),4);assert(X4P(0x12adb2b)[0]==0xe8 && X4REL(0x12adb30u,q)==0x1226980u);
+    memcpy(&q,X4P(0x122699a),4);assert(!memcmp(X4P(0x1226997),"\x48\x8b\x05",3) && X4REL(0x122699eu,q)==0x38f4ee8u);
+    assert(!memcmp(X4P(0x12269a7),"\x44\x88\x60\x30",4));
+    memcpy(&q,X4P(0x12269b6),4);assert(!memcmp(X4P(0x12269b3),"\x48\x8b\x0d",3) && X4REL(0x12269bau,q)==MT_SEM_START);
+    memcpy(&q,X4P(0xef4899),4);assert(!memcmp(X4P(0xef4897),"\x8b\x0d",2) && X4REL(0xef489du,q)==MT_APP_FLAGS);
+    assert(!memcmp(X4P(0xef489d),"\x8b\xd9\xf7\xd3\x83\xe3\x08",7));
+    memcpy(&q,X4P(0xef48ba),4);assert(!memcmp(X4P(0xef48b8),"\x89\x0d",2) && X4REL(0xef48beu,q)==MT_APP_FLAGS);
+    assert(!memcmp(X4P(0xef493e),"\xb2\x01\xff\x50\x20",5));
+    X4P(0x1226a00)[0]^=1;assert(mt_quit_state()==-1);X4P(0x1226a00)[0]^=1;assert(mt_quit_state()==0);
+    assert(mt_pose_state()==0);   /* the MoveWorker's ReleaseSemaphore(g_semSimDone) before the kicks */
     /* Zone::Move TryEnters g_MassTrafficLock; the MoveWorker waits on g_semSimStart; the kick reads the task. */
     int32_t d;memcpy(&d,X4P(0x834c6a),4);assert(!memcmp(X4P(0x834c67),"\x48\x8d\x0d",3) && X4REL(0x834c6eu,d)==MT_LOCK);
     memcpy(&d,X4P(0xef45e6),4);assert(!memcmp(X4P(0xef45e3),"\x48\x8b\x0d",3) && X4REL(0xef45eau,d)==MT_SEM_START);

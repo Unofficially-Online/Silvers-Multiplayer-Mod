@@ -322,12 +322,20 @@ static void test_pilot_foot_slots_block(unsigned char *region,unsigned char *inp
         pfbody_room(p2,p2,1.0,other,NULL,0,0);assert(s->walk_room==other && test_pfslot_rebases==4);
         pfbody_rebase=saved?saved:test_pfslot_rebase;
     }
-    /* Slot 2's GET_UP while walking sits it down: X4's take in its scope, its PlayerController under the vtable copy again,
-     * the control position back, the seat flag 1, its bank inactive. From another room: under its seat's room first. */
+    /* Slot 2's get-up key while walking does nothing, as X4's own player's (716e20 withdrew GET_UP_ACTION): still walking,
+     * nothing taken, counted ignored and walk_keys (the trigger audit of 4 Dec: it sat players 2 and 3 down, player 1 not).
+     * Its click on its own seat (lockstep_ui_compslot.h: GET_UP with PFOOT_SEAT_CLICK) sits it down: X4's take in its
+     * scope, its PlayerController under the vtable copy again, the control position back, the seat flag 1, its bank
+     * inactive. From another room: under its seat's room first. */
     {   uint64_t tick=20;stats.issued=tick;test_pslot_call_count=0;pstk_slot_frames[1].tick=tick;
         pstk_slot_frames[1].r.events[0]=(pstk_event){PSTK_ACTION,PFOOT_GET_UP,0};
         pfslot_ship_docked_test=test_pfslot_ship_docked;test_pfslot_docked=0;   /* the ship flies: X4's answer in the fixture */
-        assert(pslot_replay(tick) && !f->walking && !s->walking && f->sat==1 && s->controller==test_pslot_c2 && *(void***)test_pslot_c2==&s->vt.slots[0]);
+        {   const LONG64 getups=f->getups,ignored=f->ignored,keys=pfslot_walk_keys,clicks=pfslot_seat_clicks;
+            assert(pslot_replay(tick) && f->walking && s->walking && !s->controller && f->sat==0 && !test_pslot_count('T') && test_pfslot_rebases==4);
+            assert(f->getups==getups+1 && f->ignored==ignored+1 && pfslot_walk_keys==keys+1 && pfslot_seat_clicks==clicks && *(void**)(p2+0x70)==(void*)s->walk_room);
+            assert(!pfslot_getup_due(tick));   /* walking: no stand-up to park the bodies for */
+            pstk_slot_frames[1].r.events[0].value=PFOOT_SEAT_CLICK;}
+        assert(pslot_replay(tick) && pfslot_seat_clicks==1 && !f->walking && !s->walking && f->sat==1 && s->controller==test_pslot_c2 && *(void***)test_pslot_c2==&s->vt.slots[0]);
         assert(*(void**)(p2+0x70)==room && !s->walk_room && test_pfslot_rebases==5 && test_pfslot_rebase_args[2]==(void*)room);
         assert(test_pslot_count('T')==1 && *(int*)(p2+PFSLOT_POSITION)==0x77 && test_pfslot_fpc[PFSLOT_FPC_SEAT]==1 && !f->bank[0x3d] && !p2[PFOOT_PLAYER_FLAG]);
         assert(!pfslot_own_walking() && pfoot_own_seated() && pfslot_claim_ok(2) && !pfslot_any_walking());
@@ -336,19 +344,26 @@ static void test_pilot_foot_slots_block(unsigned char *region,unsigned char *inp
         {char a[64];pfslot_frame();assert(pfslot_frame_text(a,sizeof(a)) && !strcmp(a,"|W2:0:0000000000000000"));}
         /* Up again: the FPC is there already (70eee0 keeps it); the ship's own stand-up connection this time, and its
          * record carries the get-up tag: 716e20's choice, the tagged placement with the record's name (never 717c30). */
+        /* A seat click that finds it seated does nothing (the key's stand-up is the way up); the bodies park for none. */
+        {   const LONG64 getups=f->getups,ignored=f->ignored,stood=f->stood;
+            assert(!pfslot_getup_due(tick) && pslot_replay(tick) && !f->walking && f->stood==stood && f->getups==getups+1 && f->ignored==ignored+1 &&
+                   s->controller==test_pslot_c2 && test_pslot_count('T')==1);}
         tick=21;stats.issued=tick;pstk_slot_frames[1].tick=tick;test_pfslot_ship_found=1;test_pfslot_record_tagged=1;
+        pstk_slot_frames[1].r.events[0].value=0;   /* the key: up again */
+        assert(pfslot_getup_due(tick));
         {const unsigned places=test_pfslot_places;test_pfslot_tagged_places=0;
          assert(pslot_replay(tick) && f->walking && f->stood==2 && f->placed==2 && f->tagged==1 && f->fpc==test_pfslot_fpc && !s->controller);
          float x;memcpy(&x,test_pfslot_fpc+0x100,4);assert(test_pfslot_tagged_places==1 && test_pfslot_places==places && x==7.0f);}
         assert(!test_pchair_count);   /* the get-up's deactivate_chair is X4's own post in 7176f0 */
         test_pfslot_record_tagged=0;}
     /* The status row names each slot: walking/getups/kept/stood/sat/ignored/updates/placed/unplaced. */
-    {   char row[1024];assert(pfslot_status(row,sizeof(row)) && strstr(row," foot_slots=walking foot_slots_why=- foot_slots_hook=1/") && strstr(row," fs2=1/5/2/2/1/0/"));}
+    {   char row[1024];assert(pfslot_status(row,sizeof(row)) && strstr(row," foot_slots=walking foot_slots_why=- foot_slots_hook=1/") && strstr(row," fs2=1/7/2/2/1/2/") &&
+                strstr(row," seat_clicks=2 walk_keys=1"));}
     /* A docked ship's seat (16 Nov). Slot 2 walks; its ship is docked: the sit-down takes no controller, the seat is
      * 'docked'; the get-up from it releases nothing; the ship free again: the take, in its scope; and X4 ending C_2
      * itself (a docking: the destructor's entry hook) runs in slot 2's scope and leaves the seat docked. */
     {   const LONG64 sat=f->sat,stood=f->stood;const unsigned takes=test_pslot_count('T'),releases=test_pslot_count('R');
-        uint64_t tick=22;stats.issued=tick;pstk_slot_frames[1].tick=tick;pstk_slot_frames[1].r.events[0]=(pstk_event){PSTK_ACTION,PFOOT_GET_UP,0};
+        uint64_t tick=22;stats.issued=tick;pstk_slot_frames[1].tick=tick;pstk_slot_frames[1].r.events[0]=(pstk_event){PSTK_ACTION,PFOOT_GET_UP,PFOOT_SEAT_CLICK};
         pfslot_ship_docked_test=test_pfslot_ship_docked;test_pfslot_docked=1;
         test_pfslot_record_tagged=1;test_pchair_count=0;test_pchair_allocs=0;   /* the ship's own seat connection, tagged */
         assert(pslot_replay(tick) && !f->walking && !s->walking && s->docked && s->seated && !s->controller && f->sat==sat+1 && pfslot_dock_sits==1);
@@ -365,10 +380,10 @@ static void test_pilot_foot_slots_block(unsigned char *region,unsigned char *inp
         }
         assert(pfslot_undocked() && s->docked && !s->controller && !pfslot_dock_takes);          /* still docked: nothing */
         {char row[1024];assert(pfslot_status(row,sizeof(row)) && strstr(row," docked=2/0/1/0"));}
-        tick=23;stats.issued=tick;pstk_slot_frames[1].tick=tick;                                 /* up from the docked seat */
+        tick=23;stats.issued=tick;pstk_slot_frames[1].tick=tick;pstk_slot_frames[1].r.events[0].value=0;   /* up from the docked seat */
         assert(pslot_replay(tick) && f->walking && s->walking && !s->docked && !s->controller && f->stood==stood+1 && pfslot_dock_getups==1);
         assert(test_pslot_count('R')==releases);
-        tick=24;stats.issued=tick;pstk_slot_frames[1].tick=tick;                                 /* and down again */
+        tick=24;stats.issued=tick;pstk_slot_frames[1].tick=tick;pstk_slot_frames[1].r.events[0].value=PFOOT_SEAT_CLICK;   /* and down again */
         assert(pslot_replay(tick) && !f->walking && s->docked && !s->controller);
         assert(test_pchair_count==4 && pchairs[2].posted==2 && test_pchair_rows[2].trigger==PCHAIR_CONFIG_DEFAULT && test_pchair_rows[3].trigger==PCHAIR_ACTIVATE);
         test_pfslot_docked=0;                                                                    /* the ship is free: its controls */
@@ -381,10 +396,42 @@ static void test_pilot_foot_slots_block(unsigned char *region,unsigned char *inp
                pslot_ctl_ends_scoped==1 && !pslot_ctl_ends_plain && !pstk_scope_slot && test_pslot_singleton()==p1);
         {unsigned char other[16]={0};pslot_ctl_end(other);assert(test_pslot_ctl_end_calls==2 && test_pslot_ctl_end_slot==0 && pslot_ctl_ends_scoped==1);}   /* not a slot's: X4's call */
         pslot_ctl_end_original=NULL;s->dock_checked=1;
-        test_pfslot_docked=1;tick=25;stats.issued=tick;pstk_slot_frames[1].tick=tick;            /* as the tests below expect it: walking */
+        test_pfslot_docked=1;tick=25;stats.issued=tick;pstk_slot_frames[1].tick=tick;pstk_slot_frames[1].r.events[0].value=0;   /* as the tests below expect it: walking */
         assert(pslot_replay(tick) && f->walking && s->walking && !s->docked);
         test_pfslot_docked=0;
         assert(test_pchair_count==4 && pchairs[2].posted==2);   /* the take after the undocking and the stand-up post nothing */
+    }
+    /* Every slot 2..N alike (slots 3 and PILOT_SLOTS here): the key while walking nothing, a seat click seated nothing, the
+     * key seated without a seat to leave nothing, any other value fails closed; the bodies' guard parks for the key only. */
+    for(unsigned k=3;k<=PILOT_SLOTS;k+=PILOT_SLOTS-3) {
+        pfslot_slot *g=&pfslots[k];pslot_slot *t=&pslots[k];const pfslot_slot gwas=*g;const pslot_slot twas=*t;const pstk_slot_frame frame=pstk_slot_frames[k-1];
+        const unsigned scope=pstk_scope_slot;const LONG64 keys=pfslot_walk_keys,clicks=pfslot_seat_clicks,ignored=g->ignored,getups=g->getups;
+        const char *stage=pfslot_stage,*why=pfslot_why,*foot_why=pfoot_why;const int failed=pfslot_failed,foot_failed=pfoot_failed;
+        pstk_scope_slot=k;g->walking=1;t->walking=1;t->seated=1;t->controller=NULL;t->docked=0;pilot_slots[k-1].dead=0;
+        assert(pfslot_get_up(k,1.0,0) && g->walking && t->walking && g->ignored==ignored+1 && g->getups==getups+1 && pfslot_walk_keys==keys+1 &&
+               pfslot_seat_clicks==clicks && !g->sat);
+        g->walking=0;t->walking=0;
+        assert(pfslot_get_up(k,1.0,PFOOT_SEAT_CLICK) && !g->walking && g->ignored==ignored+2 && pfslot_seat_clicks==clicks+1 && !g->sat && !g->stood);
+        assert(pfslot_get_up(k,1.0,0) && !g->walking && g->ignored==ignored+3 && !g->stood && pfslot_walk_keys==keys+1);   /* no controller, not docked */
+        assert(!pfslot_get_up(k,1.0,2) && pfslot_failed && !strcmp(pfslot_why,"slot_getup_value") && g->getups==getups+3);
+        pfslot_stage=stage;pfslot_why=why;pfoot_why=foot_why;pfslot_failed=failed;pfoot_failed=foot_failed;
+        pstk_slot_frames[k-1].tick=26;pstk_slot_frames[k-1].r.count=1;pstk_slot_frames[k-1].r.events[0]=(pstk_event){PSTK_ACTION,PFOOT_GET_UP,PFOOT_SEAT_CLICK};
+        assert(!pfslot_getup_due(26));
+        pstk_slot_frames[k-1].r.events[0].value=0;assert(pfslot_getup_due(26));
+        g->walking=1;assert(!pfslot_getup_due(26));
+        pstk_slot_frames[k-1]=frame;*g=gwas;*t=twas;pstk_scope_slot=scope;
+    }
+    /* The record: GET_UP carries 0 (the key) or PFOOT_SEAT_CLICK (a seat's click), nothing else, every other action 0; the
+     * seat click is a slot 2..N's only (slot 1's own seat is X4's action: a record of slot 1 with it is refused). */
+    {   pstk_record r,d;unsigned char b[PSTK_HEAD+PSTK_EVENT*2];unsigned n;memset(&r,0,sizeof(r));r.count=1;
+        r.events[0]=(pstk_event){PSTK_ACTION,PFOOT_GET_UP,PFOOT_SEAT_CLICK};n=pstk_encode(&r,b);
+        assert(pstk_decode(b,n,&d) && d.count==1 && d.events[0].kind==PSTK_ACTION && d.events[0].id==PFOOT_GET_UP && d.events[0].value==PFOOT_SEAT_CLICK);
+        assert(pstk_slot_record_ok(&d,2) && pstk_slot_record_ok(&d,3) && pstk_slot_record_ok(&d,PILOT_SLOTS) && !pstk_slot_record_ok(&d,1));
+        {const int armed=pfslot_armed;pfslot_armed=0;assert(!pstk_slot_record_ok(&d,2) && !pstk_slot_record_ok(&d,PILOT_SLOTS));pfslot_armed=armed;}
+        r.events[0].value=0;n=pstk_encode(&r,b);assert(pstk_decode(b,n,&d) && pstk_slot_record_ok(&d,1) && pstk_slot_record_ok(&d,3));
+        r.events[0].value=2;n=pstk_encode(&r,b);assert(!pstk_decode(b,n,&d));
+        r.events[0]=(pstk_event){PSTK_ACTION,PSTK_ACTION_STOP,PFOOT_SEAT_CLICK};n=pstk_encode(&r,b);assert(!pstk_decode(b,n,&d));
+        r.events[0].value=0;n=pstk_encode(&r,b);assert(pstk_decode(b,n,&d));
     }
     /* stop+1: the call site back before the seats go; the walking seat leaves with its pointers only. */
     {   assert(pfslot_pass(41) && !pfslot_hook_installed && region[PFSLOT_CALL_SITE]==0xe8 && !strcmp(pfslot_stage,"released") && !f->walking);

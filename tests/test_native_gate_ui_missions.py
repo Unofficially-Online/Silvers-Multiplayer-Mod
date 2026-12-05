@@ -140,6 +140,55 @@ class CueReferenceTests(unittest.TestCase):
         self.assertEqual(calls[0], calls[1])
         self.assertEqual(calls[0], ['SignalObject:100/accept/id:9001'])
 
+    def test_an_accept_of_another_players_offer_is_refused_on_every_client(self):
+        # Personal missions: offer 9001 is slot 2's (its generation made it), 9002 nobody's. Slot 3's accept of 9001 (a
+        # stale or scripted menu; live r1b 4 Dec, the test op took slot 2's offer) is refused before any scope or call on
+        # every client; slot 2's own accept and slot 3's accept of nobody's offer claim as before; slots 1 and 8 alike.
+        mpp = r'''
+          OWNERS={['9001']=2}
+          mpp_calls={}
+          gate.mpp_owner=function(text) return OWNERS[text] or 0 end
+          gate.mpp_claim=function(k,id) mpp_calls[#mpp_calls+1]='claim:'..k..':'..id;OWNERS[id]=k;return 1 end
+          gate.mpp_scope=function(k) mpp_calls[#mpp_calls+1]='scope:'..k;return 1 end
+          gate.mpp_unscope=function(k) mpp_calls[#mpp_calls+1]='unscope:'..k;return 1 end
+          gate.ui_replay_bypass=function() end
+        '''
+
+        def accept(own, offer):
+            lua, g = session(own, extra='{mpp=true}')
+            lua.execute(mpp)
+            lua.execute(f"LOCAL=1;env.SignalObject(make_id('100'),'accept',make_id('{offer}'))")
+            return lua, g, uirep.values(g.pushed)[0][2]
+
+        for client in (1, 2, 3):
+            lua, g, hex_ = accept(3, 9001)
+            lua2, g2, own_hex = accept(2, 9001)
+            lua.execute(f"DUE={{[50]='3:71:{hex_}',[51]='2:71:{own_hex}',[52]='8:71:{hex_}',[53]='1:71:{hex_}'}}")
+            for tick in (50, 51, 52, 53):
+                lua.execute(f'S.apply({tick})')
+            logs = [line for line in uirep.values(g.logs) if 'UI_REPLAY_APPLIED' in line]
+            self.assertIn('result=refused what=offer_of_slot_2 SignalObject(', logs[0])
+            self.assertIn('result=applied what=SignalObject(', logs[1])
+            self.assertIn('claim=true', logs[1])
+            self.assertIn('result=refused what=offer_of_slot_2', logs[2])
+            self.assertIn('result=refused what=offer_of_slot_2', logs[3])
+            self.assertEqual(uirep.values(g.mpp_calls), ['claim:2:9001', 'scope:2', 'unscope:2'])
+            self.assertEqual(uirep.values(g.stock_calls), ['SignalObject:100/accept/id:9001'])   # slot 2's own accept only
+            self.assertEqual(lua.eval('S.offers_refused'), 3)
+        # nobody's offer: anyone may take it, and from then on it is that player's
+        lua, g, hex_ = accept(3, 9002)
+        lua.execute(f"DUE={{[50]='3:71:{hex_}',[51]='2:71:{hex_}'}};S.apply(50);S.apply(51)")
+        logs = [line for line in uirep.values(g.logs) if 'UI_REPLAY_APPLIED' in line]
+        self.assertIn('result=applied', logs[0])
+        self.assertIn('result=refused what=offer_of_slot_3', logs[1])
+        # without missions per player nothing is refused (slot 1's capture; slots 2+ capture only with it)
+        lua, g = session(1)
+        lua.execute(mpp)
+        lua.execute("LOCAL=1;env.SignalObject(make_id('100'),'accept',make_id('9001'))")
+        hex_ = uirep.values(g.pushed)[0][2]
+        lua.execute(f"DUE={{[50]='1:71:{hex_}'}};S.apply(50)")
+        self.assertIn('result=applied', [line for line in uirep.values(g.logs) if 'UI_REPLAY_APPLIED' in line][0])
+
     def test_a_64_bit_mission_id_is_a_cue_too_gone_and_mismatch(self):
         lua, g = session(1)
         lua.execute('''
@@ -616,6 +665,10 @@ class MissionsPerPlayerProbeTests(ProbeTests):
           gate.mpp_active_set=function(k,id) mpp_calls[#mpp_calls+1]='active:'..k..':'..id..'@'..state.issued;return ACTIVE_REFUSE and 0 or 1 end
           GetNumMissions=function() return state.issued>0 and 6 or 0 end
           GetMissionDetails=function(i) local t=({'plot','plot','guidance','upkeep','plot','plot'})[i];if t then return 10+i,'mission '..(10+i),'',0,'',t end end
+          -- the continue's asks of the saved owners (x4lan_owners_match on the galaxy), answered below as the MD would
+          match_asks={}
+          require('ffi').C.GetPlayerGalaxyID=function() return 77 end
+          SignalObject=function(object,name,value,ask) if name=='x4lan_owners_match' then match_asks[#match_asks+1]=ask end end
         '''
         cont = dict(native_gate_missions_per_player=True, native_gate_script_rng='key', native_gate_plot_owned=[['Story_Yaki_P2', 2]])
 
@@ -627,11 +680,14 @@ class MissionsPerPlayerProbeTests(ProbeTests):
             c.lua.execute('X4LAN_CONFIG.native_gate_clients=%d' % clients)
             for tick in range(1, 40):
                 c.tick(tick, ['', ''])
+                if tick == 2:   # the MD's answers: no saved owner for any of them (the plots are their slots' by name)
+                    c.lua.execute("for _,j in ipairs(match_asks or {}) do registered['X4LAN_Milestones.Match'](nil,j..':0') end")
             return c, c.values('mpp_calls'), c.values('logs')
 
         # the saved one: the 4th of the list, an upkeep mission; after the saved claims, at the same tick
         c, calls, logs = go({2: {'active': [4, 'upkeep']}})
         self.assertEqual(c.errors(), [], logs[-3:])
+        self.assertTrue(any('SAVE_OWNERS restored' in line and 'missions=6/6 ask_failed=0 mission_claimed=0' in line for line in logs))
         self.assertIn('active:2:14@32', calls)
         self.assertLess(calls.index('claim:2:101'), calls.index('active:2:14@32'))
         self.assertTrue(any('CONTINUE_ACTIVE name=c1-t3600 tick=32 missions=6 slots=2:saved:14:upkeep restored=1' in line for line in logs), logs[-3:])

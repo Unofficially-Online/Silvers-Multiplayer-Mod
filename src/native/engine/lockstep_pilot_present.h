@@ -1156,10 +1156,11 @@ static int psctx_check(void) {
     return 0;
 }
 static void hbox_frame(void);   /* lockstep_hud_boxes.h: the HUD's boxes to this frame's projections */
+static void rsm_frame(void);    /* lockstep_render_smooth.h: what this call draws against the previous one (a diagnostic, reads only) */
 static void pres_render_call(render_rng_fn original,void *self) {
-    if(!pres_enter()) {hbox_frame();original(self);return;}
+    if(!pres_enter()) {hbox_frame();rsm_frame();original(self);return;}
     InterlockedIncrement64(&pres_render);
-    __try {hbox_frame();original(self);pres_leave();}
+    __try {hbox_frame();rsm_frame();original(self);pres_leave();}
     __except(pres_fault_filter(GetExceptionInformation(),"render")) {pres_fault_stop();}
 }
 static int pres_local_enter(void) {

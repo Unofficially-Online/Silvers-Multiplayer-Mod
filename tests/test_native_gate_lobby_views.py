@@ -454,6 +454,55 @@ function ReadText(page, line) if page == 1021 and line == 7 then return 'Der Kam
         drawn.press('Leave')
         self.assertEqual(self.requests(g), ['CANCEL', 'CANCEL'])
 
+    def test_the_load_countdown_goes_on_after_session(self):
+        """4 Dec 2026 (live): the page counted "The game loads in N s" while 'loading', but on 'session' it runs the session's
+        files and reads no state any more, so the line drawn last stood still until the load. The status line counts the
+        last loading state's seconds (load_in) down by X4's clock, through 'session', to 0. Synthetic: the widget fake."""
+        files = """
+        files = {}
+        do local inner = loadfile
+         function loadfile(path) if files[path] then return loadstring(files[path]) end return inner(path) end
+        end
+        """
+        lua, g = self.start(extra=files)
+        g.menu.submenuHandler('x4lan_lobby')
+        state = './extensions/x4_lan_lab/lobby/state.lua'
+
+        def status(drawn):   # the status line under the title, as X4 shows it this frame
+            return next(t for t in drawn.texts() if t.startswith('The game loads'))
+
+        g.files[state] = launcher_lobby.state_text(
+            2, 'loading', ['The game loads in 12 s: you are player 2 of 3.'], load_in=12, slot=2, network={'mode': 'relay'})
+        for _ in range(25):   # a state read every 20 frames
+            g.scripts.onUpdate()
+        drawn = fake.Drawn(lua, g)
+        self.clean(g)
+        self.assertEqual(status(drawn), 'The game loads in 12 s: you are player 2 of 3.')
+        g.clock = 103.4
+        self.assertEqual(status(drawn), 'The game loads in 9 s: you are player 2 of 3.')   # the same draw, a later frame
+        g.files['./extensions/x4_lan_lab/ui/config.lua'] = ('X4LAN_CONFIG = {enabled = false, slot = "p2", '
+                                                            'lobby = {files = {}, session = true}}')
+        frames = len(fake.lua_list(g.frames))
+        g.files[state] = launcher_lobby.state_text(3, 'session', ['You are player 2 of 3.'], slot=2, arm_at=1796348767)
+        for _ in range(25):   # a state read every 20 frames
+            g.scripts.onUpdate()
+        self.assertTrue([t for t in self.logs(g) if t.startswith('[X4LAN] LOBBY SESSION ')], self.logs(g))
+        self.assertEqual(len(fake.lua_list(g.frames)), frames)             # 'session' draws nothing new...
+        g.clock = 107.2
+        self.assertEqual(status(drawn), 'The game loads in 5 s: you are player 2 of 3.')   # ...and the line counts on
+        g.clock = 140
+        self.assertEqual(status(drawn), 'The game loads in 0 s: you are player 2 of 3.')
+        # an older launcher's loading state (no load_in): its line as it came; 'session' without a loading state before
+        lua, g = self.start(extra=files)
+        g.menu.submenuHandler('x4lan_lobby')
+        g.files[state] = launcher_lobby.state_text(2, 'loading', ['The game loads in 12 s: you are player 2 of 3.'])
+        for _ in range(25):   # a state read every 20 frames
+            g.scripts.onUpdate()
+        drawn = fake.Drawn(lua, g)
+        g.clock = 105
+        self.assertEqual(status(drawn), 'The game loads in 12 s: you are player 2 of 3.')
+        self.assertIsNone(g.X4LAN_LOBBY.native.load_countdown())
+
     def test_errors_say_what_happened_and_go_back_or_try_again(self):
         lua, g = self.start()
         drawn = self.show(lua, g, state_of(preview('idle')))

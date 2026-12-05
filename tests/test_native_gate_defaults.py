@@ -308,19 +308,23 @@ class TableTests(unittest.TestCase):
                 self.assertTrue(key in defaults.DIAGNOSTIC_KEYS + defaults.EXCLUDED_KEYS + defaults.TUNING_KEYS + defaults.TABLE['session'], key)
         # The stack is Play42P's plus every UI family; the controls stay open 40 minutes (Play42P's run ended at 36000);
         # death draws keyed for every ship ('all', 22 Nov), where Play42P keyed the fixture's actors only (true).
-        self.assertEqual(sorted(differ), ['native_gate_death_rng', 'native_gate_pilot_window', 'native_gate_ui_replay'])
+        # Region content per player (4 Dec): the region camera 'sim' and field objects from every view point, where Play42P
+        # had 'view' (view point 1's region store only).
+        self.assertEqual(sorted(differ), ['native_gate_death_rng', 'native_gate_field_fill', 'native_gate_pilot_window',
+                                          'native_gate_region_camera', 'native_gate_ui_replay'])
+        self.assertEqual((differ['native_gate_region_camera'], differ['native_gate_field_fill']), (("'sim'", "'view'"), ("'views'", "'view'")))
         self.assertEqual(differ['native_gate_death_rng'], ("'all'", 'true'))
         self.assertEqual(set(defaults.modes(play['native_gate_ui_replay'])) - set(defaults.modes(values['native_gate_ui_replay'])), set())
         # What the defaults add to Play42P: the newer features.
         added = sorted(set(rep['applied']) - set(play))
-        self.assertEqual(added, sorted(['native_gate_ui_guard', 'native_gate_pilot_foot', 'native_gate_player_settings_per_slot', 'native_gate_render_fps',
+        self.assertEqual(added, sorted(['native_gate_field_stores', 'native_gate_gravidar_overlap', 'native_gate_offer_discovery', 'native_gate_shared_chains', 'native_gate_step_watch', 'native_gate_effect_views', 'native_gate_region_pass_start', 'native_gate_nav_walk_stamp', 'native_gate_view_present', 'native_gate_region_reader', 'native_gate_ui_guard', 'native_gate_pilot_foot', 'native_gate_player_settings_per_slot', 'native_gate_render_fps',
                                         'native_gate_render_camera', 'native_gate_render_motion', 'native_gate_own_predict',
-                                        'native_gate_own_predict_rows', 'native_gate_player_identity', 'native_gate_pilot_foot_bodies', 'native_gate_foot_avatars', 'native_gate_ui_holds', 'native_gate_view_events', 'native_gate_map_specs', 'native_gate_fpc_base', 'native_gate_swarm_seed', 'native_gate_anim_listeners', 'native_gate_undock_screen', 'native_gate_tempzone_local', 'native_gate_spline_phase', 'native_gate_faction_present', 'native_gate_faction_discover', 'native_gate_company_accounts', 'native_gate_escort_present', 'native_gate_player_colours', 'native_gate_hud_boxes', 'native_gate_move_rng', 'native_gate_body_clock', 'native_gate_body_clock_observe', 'native_gate_character_keep', 'native_gate_character_near', 'native_gate_character_near_activation',
-                                        'native_gate_pilot_foot_slots', 'native_gate_nav_mesh', 'native_gate_character_play', 'native_gate_speech_clock',
+                                        'native_gate_own_predict_rows', 'native_gate_player_identity', 'native_gate_pilot_foot_bodies', 'native_gate_foot_avatars', 'native_gate_ui_holds', 'native_gate_view_events', 'native_gate_map_specs', 'native_gate_local_audio', 'native_gate_fpc_base', 'native_gate_swarm_seed', 'native_gate_anim_listeners', 'native_gate_undock_screen', 'native_gate_tempzone_local', 'native_gate_tempzone_record', 'native_gate_spline_phase', 'native_gate_faction_present', 'native_gate_faction_discover', 'native_gate_company_accounts', 'native_gate_escort_present', 'native_gate_player_colours', 'native_gate_hud_boxes', 'native_gate_move_rng', 'native_gate_body_clock', 'native_gate_body_clock_observe', 'native_gate_character_keep', 'native_gate_character_near', 'native_gate_character_near_activation',
+                                        'native_gate_pilot_foot_slots', 'native_gate_nav_mesh', 'native_gate_nav_local_hold', 'native_gate_character_play', 'native_gate_speech_clock',
                                         'native_gate_cover_slots', 'native_gate_pilot_present_hud_zone', 'native_gate_pilot_present_transit', 'native_gate_highway_players', 'native_gate_pilot_travel', 'native_gate_ship_bodies', 'native_gate_gate_sweep', 'native_gate_turret_assist', 'native_gate_hud_weapons', 'native_gate_anim_clock', 'native_gate_anim_clock_present', 'native_gate_actor_rng_ml', 'native_gate_present_rng', 'native_gate_full_speed', 'native_gate_pilot_present_seat_camera', 'native_gate_pilot_slots_room_attention', 'native_gate_world_record', 'native_gate_pilot_present_walk_camera', 'native_gate_pilot_teleport', 'native_gate_world_hash_spread', 'native_gate_runtime_ids_caller_rows', 'native_gate_view_cameras_animated', 'native_gate_pilot_present_sound', 'native_gate_sound_source', 'native_gate_sound_play_scope', 'native_gate_ship_sound_context', 'native_gate_ship_sound_open', 'native_gate_computer_forward', 'native_gate_ui_lazy', 'native_gate_missions_per_player', 'native_gate_research_per_faction', 'native_gate_missions_per_player_ai_frames', 'native_gate_notices_per_player', 'native_gate_mission_waypoint', 'native_gate_conversation_slots', 'native_gate_pilot_present_walk_hud', 'native_gate_pilot_slots_post', 'native_gate_ui_reload_hold', 'native_gate_ui_compslot', 'native_gate_view_cameras', 'native_gate_md_media', 'native_gate_md_fullscreen', 'native_gate_shared_listeners', 'native_gate_area_jobs', 'native_gate_zone_pending', 'native_gate_player_groups', 'native_gate_scan_long', 'native_gate_scan_mode', 'native_gate_seta', 'native_gate_own_predict_hud', 'native_gate_own_throttle', 'native_gate_hud_ship_refresh', 'native_gate_missions_per_player_offers', 'native_gate_runtime_ids_ui_elements', 'native_gate_pilot_aim', 'native_gate_pilot_aim_assist', 'native_gate_pilot_aim_present', 'native_gate_join_start_money', 'native_gate_speech_local', 'native_gate_travel_determinism', 'native_gate_island_order', 'native_gate_worker_layout', 'native_gate_contact_orient', 'native_gate_pilot_chair', 'native_gate_pilot_helm', 'native_gate_pfslot_seed', 'native_gate_pfslot_settle', 'native_gate_chat', 'native_gate_sync_view', 'native_gate_status_phase', 'native_gate_render_midstep', 'native_gate_ui_frames', 'native_gate_nav_search', 'native_gate_hazard_check', 'native_gate_solver_init', 'native_gate_nav_mesh_pose', 'native_gate_nav_mesh_release', 'native_gate_path_parallel', 'native_gate_view_scenes_anchor']) if 'native_gate_player_identity' not in play else
-                         sorted(['native_gate_render_radar', 'native_gate_render_shots', 'native_gate_render_foot', 'native_gate_ui_guard', 'native_gate_pilot_foot', 'native_gate_player_settings_per_slot', 'native_gate_render_fps',
+                         sorted(['native_gate_field_stores', 'native_gate_gravidar_overlap', 'native_gate_offer_discovery', 'native_gate_shared_chains', 'native_gate_step_watch', 'native_gate_effect_views', 'native_gate_region_pass_start', 'native_gate_nav_walk_stamp', 'native_gate_view_present', 'native_gate_region_reader', 'native_gate_render_radar', 'native_gate_render_shots', 'native_gate_render_foot', 'native_gate_ui_guard', 'native_gate_pilot_foot', 'native_gate_player_settings_per_slot', 'native_gate_render_fps',
                                  'native_gate_render_camera', 'native_gate_render_motion', 'native_gate_own_predict', 'native_gate_own_predict_rows',
-                                 'native_gate_pilot_foot_bodies', 'native_gate_foot_avatars', 'native_gate_ui_holds', 'native_gate_view_events', 'native_gate_map_specs', 'native_gate_fpc_base', 'native_gate_swarm_seed', 'native_gate_anim_listeners', 'native_gate_undock_screen', 'native_gate_tempzone_local', 'native_gate_spline_phase', 'native_gate_faction_present', 'native_gate_faction_discover', 'native_gate_company_accounts', 'native_gate_escort_present', 'native_gate_player_colours', 'native_gate_hud_boxes', 'native_gate_move_rng', 'native_gate_body_clock', 'native_gate_body_clock_observe', 'native_gate_character_keep', 'native_gate_character_near', 'native_gate_character_near_activation', 'native_gate_pilot_foot_slots', 'native_gate_nav_mesh', 'native_gate_character_play', 'native_gate_speech_clock',
+                                 'native_gate_pilot_foot_bodies', 'native_gate_foot_avatars', 'native_gate_ui_holds', 'native_gate_view_events', 'native_gate_map_specs', 'native_gate_local_audio', 'native_gate_fpc_base', 'native_gate_swarm_seed', 'native_gate_anim_listeners', 'native_gate_undock_screen', 'native_gate_tempzone_local', 'native_gate_tempzone_record', 'native_gate_spline_phase', 'native_gate_faction_present', 'native_gate_faction_discover', 'native_gate_company_accounts', 'native_gate_escort_present', 'native_gate_player_colours', 'native_gate_hud_boxes', 'native_gate_move_rng', 'native_gate_body_clock', 'native_gate_body_clock_observe', 'native_gate_character_keep', 'native_gate_character_near', 'native_gate_character_near_activation', 'native_gate_pilot_foot_slots', 'native_gate_nav_mesh', 'native_gate_nav_local_hold', 'native_gate_character_play', 'native_gate_speech_clock',
                                  'native_gate_hud_weapons', 'native_gate_anim_clock', 'native_gate_anim_clock_present', 'native_gate_actor_rng_ml', 'native_gate_present_rng', 'native_gate_full_speed', 'native_gate_cover_slots', 'native_gate_pilot_present_hud_zone', 'native_gate_pilot_present_transit', 'native_gate_highway_players', 'native_gate_pilot_travel', 'native_gate_ship_bodies', 'native_gate_gate_sweep', 'native_gate_turret_assist', 'native_gate_pilot_present_seat_camera', 'native_gate_pilot_slots_room_attention', 'native_gate_world_record', 'native_gate_pilot_present_walk_camera', 'native_gate_pilot_teleport', 'native_gate_world_hash_spread', 'native_gate_runtime_ids_caller_rows', 'native_gate_view_cameras_animated', 'native_gate_pilot_present_sound', 'native_gate_sound_source', 'native_gate_sound_play_scope', 'native_gate_ship_sound_context', 'native_gate_ship_sound_open', 'native_gate_computer_forward', 'native_gate_ui_lazy', 'native_gate_missions_per_player', 'native_gate_research_per_faction', 'native_gate_missions_per_player_ai_frames', 'native_gate_notices_per_player', 'native_gate_mission_waypoint', 'native_gate_conversation_slots', 'native_gate_pilot_present_walk_hud', 'native_gate_pilot_slots_post', 'native_gate_ui_reload_hold', 'native_gate_ui_compslot', 'native_gate_view_cameras', 'native_gate_md_media', 'native_gate_md_fullscreen', 'native_gate_shared_listeners', 'native_gate_area_jobs', 'native_gate_zone_pending', 'native_gate_player_groups', 'native_gate_scan_long', 'native_gate_scan_mode', 'native_gate_seta', 'native_gate_own_predict_hud', 'native_gate_own_throttle', 'native_gate_hud_ship_refresh', 'native_gate_missions_per_player_offers', 'native_gate_runtime_ids_ui_elements', 'native_gate_pilot_aim', 'native_gate_pilot_aim_assist', 'native_gate_pilot_aim_present', 'native_gate_join_start_money', 'native_gate_speech_local', 'native_gate_travel_determinism', 'native_gate_island_order', 'native_gate_worker_layout', 'native_gate_contact_orient', 'native_gate_pilot_chair', 'native_gate_pilot_helm', 'native_gate_pfslot_seed', 'native_gate_pfslot_settle', 'native_gate_chat', 'native_gate_sync_view', 'native_gate_status_phase', 'native_gate_render_midstep', 'native_gate_ui_frames', 'native_gate_nav_search', 'native_gate_hazard_check', 'native_gate_solver_init', 'native_gate_nav_mesh_pose', 'native_gate_nav_mesh_release', 'native_gate_path_parallel', 'native_gate_view_scenes_anchor']))
 
 
@@ -367,7 +371,7 @@ class ApplyTests(unittest.TestCase):
         self.assertEqual(items(cfg.native_gate_pilot_window), [40, 72000])
         self.assertEqual(items(cfg.native_gate_ui_replay), defaults.TABLE['families'])
         self.assertEqual((cfg.native_gate_lookahead, cfg.native_gate_pilot_delay, cfg.native_gate_render_fps, cfg.native_gate_own_predict),
-                         (1, 3, 60, 'present'))
+                         (1, 3, 240, 'present'))
         # Death and on foot arm together (deathfoot merged): death, bodies and slots are all on.
         self.assertTrue(cfg.native_gate_pilot_death)
         self.assertTrue(cfg.native_gate_pilot_foot_bodies)
@@ -384,6 +388,33 @@ class ApplyTests(unittest.TestCase):
         # bound under the fixed window. The log keeps all four DEFAULT_SKIPPED rows (above).
         info = items(lua.globals().info)
         self.assertEqual([line for line in info if 'default feature' in line], [])
+
+    def test_a_parked_host_keeps_the_stack_and_drops_the_extra_frames(self):
+        plain = lua_session()
+        for extra, every in ((',native_gate_parked=true', True), (',native_gate_parked=0', 0), (',native_gate_parked={slot=1,every=45}', 45),
+                             (',native_gate_parked={slot=1}', True)):
+            with self.subTest(extra=extra):
+                lua = lua_session(extra)
+                R, cfg = report(lua), lua.globals().X4LAN_CONFIG
+                self.assertEqual(R.stack, report(plain).stack)   # the boot digest's stack: the same session
+                self.assertEqual(items(R.applied), items(report(plain).applied))
+                self.assertEqual(cfg.native_gate_parked, every)
+                gone = ['native_gate_render_fps', 'native_gate_render_midstep', 'native_gate_ui_frames', 'native_gate_render_camera',
+                        'native_gate_render_motion', 'native_gate_render_shots', 'native_gate_render_foot']
+                self.assertEqual(items(R.parked), gone)
+                for key in gone:
+                    self.assertIsNone(cfg[key], key)
+                # the simulation's keys stay, also the render RNG split the camera's walk needs
+                for key in ('native_gate_render_rng_split', 'native_gate_render_radar', 'native_gate_present_rng', 'native_gate_tick_hz'):
+                    self.assertIsNotNone(cfg[key], key)
+        # the launcher's line names a slot: every other client is as without it
+        other = lua_session(',native_gate_parked={slot=2,every=0}')
+        self.assertIsNone(other.globals().X4LAN_CONFIG.native_gate_parked)
+        self.assertIsNone(report(other).parked)
+        self.assertEqual(other.globals().X4LAN_CONFIG.native_gate_render_fps, 240)
+        self.assertEqual(report(other).stack, report(plain).stack)
+        bad = lua_session(",native_gate_parked={every=3}")
+        self.assertIn('native_gate_parked must be', items(report(bad).errors)[0])
 
     def test_a_default_dropped_for_a_reason_still_shows(self):
         # what a player should know: a default that its dependency switched off (here render_fps=false) is named
@@ -435,7 +466,7 @@ class ApplyTests(unittest.TestCase):
         cfg, R = lua.globals().X4LAN_CONFIG, report(lua)
         # Render frames run under protocol 5 as well (their gap over the adaptive permits): on, with camera and motion.
         self.assertEqual((cfg.native_gate_lookahead_max, cfg.native_gate_pilot_delay, cfg.native_gate_render_fps, cfg.native_gate_render_camera),
-                         (4, None, 60, 'extrapolate'))
+                         (4, None, 240, 'extrapolate'))
         skipped = {s[1]: s[2] for s in items(R.skipped)}
         self.assertNotIn('native_gate_render_fps', skipped)
         for key in ('native_gate_pilot_delay', 'native_gate_wire_crypto', 'native_gate_peer_window'):
@@ -493,6 +524,22 @@ class LoudTests(unittest.TestCase):
         self.assertTrue(any('UI_TRADE_STATUS lua_skipped=1' in l for l in logs))
         self.assertTrue(any('UI_GUARD_STATUS refused=2' in l for l in logs))
         self.assertFalse(any('ui guard' in i for i in items(lua.globals().info)))
+
+    def test_the_radar_lists_unnamed_zones_are_a_level_not_a_degraded_counter(self):
+        # 4 Dec, the user's 60 Hz game: one ERROR DEGRADED row a second (+6,600) once the player was in a field. Synthetic (rows by hand).
+        lua = lua_runtime('nil')
+        lua.execute('W=X4LAN_NATIVE_GATE_DEFAULTS.watcher()')
+        line = lua.globals().W.line
+        new = 'mode=sort armed=1 sorts=%d settles=%d sectors=9 moved=7 unnamed=%d order=00aa permuted=0 stage=armed failures=0 unnamed_now=110 sort_us=%d/412'
+        old = 'mode=sort armed=1 sorts=%d settles=%d sectors=9 moved=7 unmapped=%d order=00aa permuted=0 stage=armed failures=0'
+        for tick in (60, 120, 180):
+            self.assertEqual(len(line('GRAVIDAR_WIDE', tick, new % (tick, tick, tick * 110, tick * 300))), 0)
+            self.assertEqual(len(line('GRAVIDAR_WIDE', tick, old % (tick, tick, tick * 110))), 0)   # an older gate's row
+        self.assertFalse(any('DEGRADED' in l for l in items(lua.globals().logs)))
+        # Its faults stay loud, and so does 'unmapped' in every other row.
+        self.assertEqual(len(line('GRAVIDAR_WIDE', 240, new.replace('failures=0', 'failures=1') % (240, 240, 26400, 72000))), 1)
+        self.assertEqual(len(line('FIND_ORDER', 240, 'armed=1 calls=9 unmapped=1')), 1)
+        self.assertTrue(any('ERROR DEGRADED status=GRAVIDAR_WIDE failures=1 (+1) tick=240' in l for l in items(lua.globals().logs)))
 
     def test_a_skipped_load_set_is_an_error_row(self):
         # More objects at load than the gate notes: no load-created object gets an identity (16 Nov: parted from tick 23).
@@ -579,8 +626,8 @@ class ProbeTests(unittest.TestCase):
         lua.execute('update()')
         logs = items(lua.globals().logs)
         self.assertFalse(any('CONFIG_REFUSED' in l for l in logs), logs[-3:])
-        self.assertTrue(any(l.endswith('DEFAULTS version=1 applied=274 explicit=0 off=0 skipped=5') for l in logs))
-        for row in ('RENDER_FRAMES_ARMED fps=60', 'RENDER_CAMERA_ARMED mode=extrapolate', 'TICK_RATE_ARMED hz=30', 'PLAYER_IDENTITY BOUND slot=p1 mode=coop slots=2'):
+        self.assertTrue(any(l.endswith('DEFAULTS version=1 applied=287 explicit=0 off=0 skipped=5') for l in logs))
+        for row in ('STEP_WATCH_ARMED threshold_ms=2000', 'RENDER_FRAMES_ARMED fps=240', 'RENDER_CAMERA_ARMED mode=extrapolate', 'TICK_RATE_ARMED hz=30', 'PLAYER_IDENTITY BOUND slot=p1 mode=coop slots=2'):
             self.assertTrue(any(row in l for l in logs), row)
         # The stack joins the boot digest; the refused boot is loud: an ERROR row and an info line with the reason.
         boot = [h for h in items(lua.globals().hashed) if h.startswith('SNAPSHOT_BYTES_1|')]
@@ -588,6 +635,37 @@ class ProbeTests(unittest.TestCase):
         self.assertIn('|DEFAULTS_1|' + 'b'*64, boot[0])
         self.assertTrue(logs[-1].endswith('ERROR REFUSED code=10 stage=1'), logs[-1])
         self.assertTrue(any('refused code=10 stage=1 (start refused)' in i for i in items(lua.globals().info)))
+
+    def test_a_parked_host_arms_without_the_extra_frames(self):
+        # Synthetic: the probe's own option logic on a gate mock that grants every arming; no X4.
+        for extra, every in ((',native_gate_parked={slot=1}', 30), (',native_gate_parked={slot=1,every=0}', 0), (',native_gate_parked=true', 30)):
+            with self.subTest(extra=extra):
+                lua = self.probe(extra)
+                lua.execute(PROBE)
+                lua.execute('update()')
+                logs = items(lua.globals().logs)
+                self.assertFalse(any('CONFIG_REFUSED' in l for l in logs), [l for l in logs if 'CONFIG_REFUSED' in l][:1])
+                self.assertTrue(any(l.endswith('DEFAULTS version=1 applied=287 explicit=0 off=0 skipped=5') for l in logs))
+                self.assertTrue(any('DEFAULTS_PARKED off=7 keys=native_gate_render_fps,native_gate_render_midstep,native_gate_ui_frames,'
+                                    'native_gate_render_camera,native_gate_render_motion,native_gate_render_shots,native_gate_render_foot' in l
+                                    for l in logs))
+                self.assertTrue(any(l.endswith('PARKED_ARMED every=%d' % every) for l in logs))
+                for row in ('RENDER_FRAMES_ARMED', 'RENDER_MIDSTEP_ARMED', 'UI_FRAMES_ARMED', 'RENDER_CAMERA_ARMED'):
+                    self.assertFalse(any(row in l for l in logs), row)
+                self.assertTrue(any('TICK_RATE_ARMED hz=30' in l for l in logs))
+                # the same boot data as every other client: the stack's digest is taken before the keys leave
+                boot = [h for h in items(lua.globals().hashed) if h.startswith('SNAPSHOT_BYTES_1|')]
+                plain = self.probe()
+                plain.execute(PROBE)
+                plain.execute('update()')
+                self.assertEqual(boot, [h for h in items(plain.globals().hashed) if h.startswith('SNAPSHOT_BYTES_1|')])
+        # another client of the same session: as without the line
+        lua = self.probe(',native_gate_parked={slot=2}')
+        lua.execute(PROBE)
+        lua.execute('update()')
+        logs = items(lua.globals().logs)
+        self.assertTrue(any('RENDER_FRAMES_ARMED fps=240' in l for l in logs))
+        self.assertFalse(any('PARKED' in l for l in logs))
 
     def test_without_the_defaults_module_the_probe_refuses(self):
         lua = self.probe(files=())

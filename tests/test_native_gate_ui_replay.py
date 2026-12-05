@@ -602,15 +602,19 @@ class SessionTests(unittest.TestCase):
                                 'UI_REPLAY_SCRIPT tick=42 op=target_none ok=true result=nil scope=1',
                                 'UI_REPLAY_SCRIPT tick=43 op=target_slot ok=true result=false scope=0',
                                 'UI_REPLAY_SCRIPT tick=50 op=target_slot ok=true result=false scope=0'])
-        self.assertEqual(dict(g.X4LAN_UI_REPLAY_CORE.SCOPED), {'obj_dist': True, 'interact_on': True, 'interact_rows': True, 'interact_click': True, 'company_look': True, 'fleet_look': True, 'build_look': True, 'account': True, 'ap_toggle': True, 'seat_take': True, 'hud_weapons': True, 'target_slot': True, 'target_obj': True, 'target_none': True, 'target_home': True, 'dock_home': True, 'suit_home': True, 'suit_to': True, 'dock_named': True, 'guidance_slot': True, 'guidance_end': True, 'guidance_set': True, 'guidance_look': True, 'guidance_pos': True, 'course_look': True, 'inv_read': True, 'inv_drop': True,
+        self.assertEqual(dict(g.X4LAN_UI_REPLAY_CORE.SCOPED), {'obj_dist': True, 'body_look': True, 'interact_on': True, 'interact_rows': True, 'interact_click': True, 'company_look': True, 'fleet_look': True, 'build_look': True, 'account': True, 'ap_toggle': True, 'seat_take': True, 'hud_weapons': True, 'target_slot': True, 'target_obj': True, 'target_none': True, 'target_home': True, 'dock_home': True, 'suit_home': True, 'suit_to': True, 'dock_named': True, 'guidance_slot': True, 'guidance_end': True, 'guidance_set': True, 'guidance_look': True, 'guidance_pos': True, 'guidance_asteroid': True, 'course_look': True, 'inv_read': True, 'inv_drop': True,
                                                                   'foot_where': True, 'transport_list': True, 'transport_to': True, 'transport_named': True, 'inv_research_seen': True, 'inv_research_hqs': True,
                                                                   # the shops' and the control panels' clicks (reps, itemtrader, hack)
-                                                                  'trader_pick': True, 'trader_look': True, 'itemtrader_buy': True, 'inv_total': True,
+                                                                  'trader_pick': True, 'trader_look': True, 'itemtrader_buy': True, 'itemtrader_sell': True, 'suit_launcher': True, 'bombs_look': True, 'inv_total': True,
                                                                   'panel_find': True, 'hack_yes': True,
                                                                   # the aim HUD as this client shows it (aim_look: the assist icon, the weapon range)
                                                                   'aim_look': True,
                                                                   # what this client's crosshair names (crosshair_look: the own figure never)
                                                                   'crosshair_look': True,
+                                                                  # the highway laps' legs (highway_legs: this client's own course, autopilot and controls)
+                                                                  'highway_legs': True,
+                                                                  # a person's sit-down on foot (seat_look: this client's own look and click)
+                                                                  'seat_look': True, 'seat_menu': True,
                                                                   # the HUD's top level bar and Back (the Ship Interactions scenario)
                                                                   'toplevel_tab': True, 'menu_back': True,
                                                                   # the wingmate's test: this client's own HUD colours (escort_colour)
@@ -620,7 +624,11 @@ class SessionTests(unittest.TestCase):
                                                                   # the cover's reading and clicks of this client's own docked menu
                                                                   'cover_ui': True, 'cover_button': True, 'stance_set': True,
                                                                   # the mission sweep's look at this client's own player
-                                                                  'own_look': True, 'mode_look': True, 'seta_look': True, 'seta_set': True, 'ap_named': True})
+                                                                  'own_look': True, 'mode_look': True, 'seta_look': True, 'seta_set': True, 'ap_named': True,
+                                                                  # this client's own flight input (the apsteer test)
+                                                                  'steer_look': True, 'steer_set': True,
+                                                                  # this client's own player's station and drops (action tests empire, magnet)
+                                                                  'own_station': True, 'drops_look': True})
 
     def test_the_autopilot_toggle_runs_where_the_huds_click_runs(self):
         """rk15 (25 Nov): client 2's ap_toggle ran in the probe's canonical frame, where ToggleAutoPilot reads slot 1's

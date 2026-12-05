@@ -18,6 +18,7 @@ static void test_camfol_refill(void *camera) {test_camfol_mode_seen=*(volatile L
 static void test_camera_follow(void) {
     uint64_t saved_issued=stats.issued;DWORD saved_ui=ui_thread;uint32_t saved_active=stats.active;
     unsigned saved_latched=view_latched,saved_count=view_count;void *saved_points[VIEW_MAX];uint64_t saved_ids[VIEW_MAX];
+    unsigned char saved_slots[VIEW_MAX];memcpy(saved_slots,view_slots,sizeof(saved_slots));
     memcpy(saved_points,view_points,sizeof(saved_points));memcpy(saved_ids,view_ids,sizeof(saved_ids));
     int saved_verified=camoff_verified,saved_offset=camoff_applied;void *saved_universe=*(void**)(X4P(CAMOFF_UNIVERSE));
     static __declspec(align(16)) unsigned char universe[0x400],camera[0x900],ship2[0x40],ship3[0x40];
@@ -26,6 +27,7 @@ static void test_camera_follow(void) {
     void *original[2]={(void*)0x1111,(void*)0x2222};memcpy(camera+CAMFOL_ANCHOR,original,16);
     *(uint64_t*)(ship2+8)=0x5ca74;*(uint64_t*)(ship3+8)=0x5ca75;
     view_latched=1;view_count=2;view_points[1]=ship2;view_ids[1]=0x5ca74;
+    for(unsigned i=0;i<VIEW_MAX;i++) view_slots[i]=(unsigned char)(i+1);   /* every slot's ship in the list: index = slot-1 */
     stats.active=1;ui_thread=GetCurrentThreadId();camoff_verified=1;camoff_applied=0;
     camfol_applied=camfol_restored=0;camfol_slot=0;camfol_failures=0;camfol_calls=camfol_retargets=camfol_absent=0;camfol_stage="idle";
     /* Key maps (before the first call): virtual keys 1..254, the modifier also 0, no key twice; the default is Ctrl+J/L/I/K/U/O/P. */
@@ -207,6 +209,7 @@ static void test_camera_follow(void) {
     }
     *(void**)(X4P(CAMOFF_UNIVERSE))=saved_universe;camoff_verified=saved_verified;camoff_applied=saved_offset;
     view_latched=saved_latched;view_count=saved_count;memcpy(view_points,saved_points,sizeof(saved_points));memcpy(view_ids,saved_ids,sizeof(saved_ids));
+    memcpy(view_slots,saved_slots,sizeof(saved_slots));
     stats.issued=saved_issued;ui_thread=saved_ui;stats.active=saved_active;
     printf("camera anchor follow/hold/retarget/restore/refusal tests PASS\n");
 }

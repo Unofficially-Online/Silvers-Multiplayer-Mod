@@ -63,16 +63,48 @@ enum {RF_PLAN_STEP,RF_PLAN_RENDER};
 /* What the gate knows when it plans (performance counter units): the permit for the next step,
  * the step's pace deadline (due; now when nothing holds it), the previous frame's start, the
  * frame interval and the expected cost of one render-only frame. */
-typedef struct {int held;int64_t now,due,last_start,interval,estimate;} rf_plan_in;
+typedef struct {int held;int64_t now,due,last_start,interval,estimate,late_interval;} rf_plan_in;
 /* Pure: STEP when the step is due (or nothing fits before it and the permit is here), RENDER
  * with the earliest start otherwise; late=1 when that frame does not fit before the deadline
- * (waiting for a permit). */
+ * (waiting for a permit). A late frame keeps late_interval from the previous frame when that is
+ * the longer one (0: the interval): while the permit is missing the socket is only read between
+ * two frames, so their spacing stays the 60 a second it was measured with whatever the cap. */
 static int rf_plan(const rf_plan_in *in,int64_t *at,int *late) {
     int64_t next=in->last_start+in->interval;if(next<in->now) next=in->now;
     *at=next;*late=0;
     if(next+in->estimate<=in->due) return RF_PLAN_RENDER;
     if(in->held) return RF_PLAN_STEP;
+    if(in->late_interval>in->interval) {next=in->last_start+in->late_interval;if(next<in->now) next=in->now;*at=next;}
     *late=1;return RF_PLAN_RENDER;
+}
+/* ---- pacing (native_gate_render_pacing; docs/PIPELINING.md "Frames and steps") ----
+ * 'even' (the gate's own value): the frame cap is also the display's refresh rate and, while the game window is not the
+ * foreground window, RF_BACKGROUND_FPS; a render-only frame is drawn for the time its picture is shown (the next
+ * render-only frame's start when one more fits before the step, else the step's due time); the midstep frame is drawn
+ * from the presentation of its step's picture and placed in the middle of the hole it fills; the midstep stays on a PC
+ * that is not the one holding the session back (lockstep_render_midstep.h).
+ * 'classic': as before 4 Dec (the A/B): the cap is native_gate_render_fps and X4's own limit, a render-only frame is
+ * drawn for its start + max(interval, estimate), the midstep from its step's FrameTick start at half the period.
+ * 'frames': 'even', and the midstep also on the PC that holds the session back (frames before steps; a measurement). */
+enum {RF_PACING_CLASSIC,RF_PACING_EVEN,RF_PACING_FRAMES};
+#define RF_BACKGROUND_FPS 60u
+#define RF_REFRESH_MIN 50u               /* a display that reports less (0, 1, a remote session's) sets no cap */
+#define RF_REFRESH_MS 2000u
+/* 'even' / 'frames': a step period of up to this many ticks is a period (3.75 steps a second at 30 Hz), a longer one a
+ * stall (a save, a load, a join). 'classic' keeps 2: below 15 steps a second it noted no period at all, so the midstep's
+ * rule and the display clock ran on the last values from before the scene got slow. */
+#define RF_PERIOD_TICKS 8
+static int rf_pacing=RF_PACING_EVEN;
+static unsigned rf_background_fps=RF_BACKGROUND_FPS,rf_refresh,rf_focused=1,rf_refresh_test;   /* rf_refresh_test (test only): the refresh rate to assume */
+/* Pure: the frames a second for the configured cap, X4's limit (0: off), the display's refresh rate (0: unknown) and
+ * the focus. */
+static unsigned rf_cap(unsigned fps,unsigned x4_limit,unsigned refresh,int focused,unsigned background,int pacing) {
+    if(x4_limit && x4_limit<fps) fps=x4_limit;
+    if(pacing!=RF_PACING_CLASSIC) {
+        if(refresh>=RF_REFRESH_MIN && refresh<fps) fps=refresh;
+        if(!focused && background && background<fps) fps=background;
+    }
+    return fps?fps:1;
 }
 static unsigned rf_fps;
 static char rf_reply[GATE_PERMIT_MAX];
@@ -91,6 +123,7 @@ static uint64_t rf_steps,rf_frames,rf_gap_frames,rf_last_gap,rf_max_gap,rf_hist[
 static uint64_t rf_period_us,rf_period_sum_us,rf_period_max_us,rf_main_us,rf_main_sum_us,rf_mw_us,rf_mw_frames,rf_slot10_r_us,rf_slot10_step_us,rf_slot10_r_calls;
 static int64_t rf_mw_started;
 static unsigned rf_eff_fps,rf_x4_limit;
+static int64_t rf_plan_due;   /* the step's due time as the planner saw it when it started the current render-only frame */
 static volatile LONG64 rf_failures;
 static const char *rf_stage="off",*rf_missing="unchecked",*rf_why="-";
 /* What a render-only frame relies on in X4.exe 9.00 (checked once, before the first one). */
@@ -111,20 +144,72 @@ static int rf_fail(const char *why) {if(!strcmp(rf_why,"-")) rf_why=why;rf_stage
 static int64_t rf_qpc(void) {LARGE_INTEGER n;QueryPerformanceCounter(&n);return n.QuadPart;}
 static int64_t rf_freq(void) {static LARGE_INTEGER f;if(!f.QuadPart) QueryPerformanceFrequency(&f);return f.QuadPart;}
 static uint64_t rf_us(int64_t ticks) {int64_t f=rf_freq();return ticks>0 && f?(uint64_t)(ticks*1000000/f):0;}
+/* The game window's display (main thread): its refresh rate and whether the window is the foreground one; looked up
+ * every RF_REFRESH_MS. No window (a test, a headless host): unknown, focused. */
+static BOOL CALLBACK rf_window_of(HWND window,LPARAM out) {
+    RECT r;
+    if(!IsWindowVisible(window) || GetWindow(window,GW_OWNER) || !GetClientRect(window,&r) || r.right-r.left<320 || r.bottom-r.top<200) return TRUE;
+    *(HWND*)out=window;return FALSE;
+}
+static ULONGLONG rf_display_looked;static int rf_display_have;
+static void rf_display_look(void) {
+    const ULONGLONG now=GetTickCount64();
+    if(rf_display_have && now-rf_display_looked<RF_REFRESH_MS) return;
+    rf_display_looked=now;rf_display_have=1;
+    if(rf_refresh_test) {rf_refresh=rf_refresh_test;rf_focused=1;return;}   /* a test's display: that rate, the window in front */
+    HWND window=NULL;EnumThreadWindows(GetCurrentThreadId(),rf_window_of,(LPARAM)&window);
+    if(!window) {rf_refresh=0;rf_focused=1;return;}
+    HWND front=GetForegroundWindow();DWORD pid=0;
+    if(front) GetWindowThreadProcessId(front,&pid);
+    rf_focused=front && pid==GetCurrentProcessId();
+    MONITORINFOEXW info;memset(&info,0,sizeof(info));info.cbSize=sizeof(info);
+    DEVMODEW mode;memset(&mode,0,sizeof(mode));mode.dmSize=sizeof(mode);
+    HMONITOR monitor=MonitorFromWindow(window,MONITOR_DEFAULTTOPRIMARY);
+    rf_refresh=monitor && GetMonitorInfoW(monitor,(MONITORINFO*)&info) && EnumDisplaySettingsW(info.szDevice,ENUM_CURRENT_SETTINGS,&mode)?
+        (unsigned)mode.dmDisplayFrequency:0;
+}
+/* gate.render_pacing(mode[, background fps[, display Hz]]): before the start; afterwards the same values only. The
+ * third argument is a test's (native_gate_render_display_test): the display's refresh rate to assume, the window taken
+ * as the foreground one (a test client on a shared test PC is neither in front nor on the display a player has). */
+static int rf_pacing_arm(int mode,double background,double display,int started) {
+    if(mode!=RF_PACING_CLASSIC && mode!=RF_PACING_EVEN && mode!=RF_PACING_FRAMES) return 0;
+    if(!isfinite(background) || floor(background)!=background || background<0 || background>RF_FPS_MAX) return 0;
+    if(!isfinite(display) || floor(display)!=display || display<0 || display>1000 || (display>0 && display<RF_REFRESH_MIN)) return 0;
+    const unsigned b=background>0?(unsigned)background:RF_BACKGROUND_FPS;
+    if(started) return rf_pacing==mode && rf_background_fps==b && rf_refresh_test==(unsigned)display;
+    rf_pacing=mode;rf_background_fps=b;rf_refresh_test=(unsigned)display;rf_display_have=0;return 1;
+}
 /* gate.render_frames(fps): before the start (after gate.tick_rate); afterwards only the same value. */
 static int rf_configure(double fps,int started) {
     if(!isfinite(fps) || floor(fps)!=fps || fps<=(double)gate_tick_hz || fps>RF_FPS_MAX) return 0;
     if(started) return rf_fps==(unsigned)fps;
     rf_fps=(unsigned)fps;rf_stage="armed";return 1;
 }
-/* The frame interval: the configured cap, and X4's own frame-rate limit when it is on. */
+/* The frame interval: the configured cap, X4's own frame-rate limit when it is on and, with the pacing 'even', the
+ * display's refresh rate and the background cap (rf_cap). */
 static int64_t rf_frame_interval(void) {
-    unsigned char enabled=0;uint32_t limit=0;unsigned fps=rf_fps;
-    if(read_local(X4P(RF_LIMIT_ENABLED),&enabled,1) && enabled && read_local(X4P(RF_LIMIT_FPS),&limit,4)) {
-        rf_x4_limit=limit?limit:60u;if(rf_x4_limit<fps) fps=rf_x4_limit;
-    } else rf_x4_limit=0;
-    if(!fps) fps=1;
-    rf_eff_fps=fps;return rf_freq()/(int64_t)fps;
+    unsigned char enabled=0;uint32_t limit=0;
+    if(read_local(X4P(RF_LIMIT_ENABLED),&enabled,1) && enabled && read_local(X4P(RF_LIMIT_FPS),&limit,4)) rf_x4_limit=limit?limit:60u;
+    else rf_x4_limit=0;
+    if(rf_pacing!=RF_PACING_CLASSIC && GetCurrentThreadId()==main_thread) rf_display_look();
+    rf_eff_fps=rf_cap(rf_fps,rf_x4_limit,rf_refresh,(int)rf_focused,rf_background_fps,rf_pacing);
+    return rf_freq()/(int64_t)rf_eff_fps;
+}
+/* When the picture the current render-only frame builds is shown (the next FrameTick's start; slot 10 reads it):
+ * 'classic': its start + max(interval, estimate). 'even': that when one more render-only frame fits before the step is
+ * due (the planner's rule); a late frame (the step already overdue, the frames go on until its permit comes): the next
+ * late frame's start, 1/60 s on; else the step's due time, where its FrameTick starts (no earlier than this frame's own
+ * end). */
+static int64_t rf_present_estimate(void) {
+    const int64_t ahead=rf_interval>rf_estimate?rf_interval:rf_estimate,next=rf_frame_start+ahead;
+    if(rf_pacing==RF_PACING_CLASSIC) return next;
+    if(rf_plan_due<=rf_frame_start) {   /* a late frame: the next one starts 1/60 s after this one (rf_plan's late spacing) */
+        const int64_t gap=rf_freq()/(int64_t)RF_BACKGROUND_FPS;
+        return gap>ahead?rf_frame_start+gap:next;
+    }
+    if(next+rf_estimate+(int64_t)RF_MARGIN_US*rf_freq()/1000000<=rf_plan_due) return next;
+    const int64_t end=rf_frame_start+rf_estimate;
+    return rf_plan_due>end?rf_plan_due:end;
 }
 /* Protocol 5 is on (lockstep_adaptive.h, included after this file). */
 static int wire_adaptive;
@@ -326,12 +411,14 @@ static unsigned rf_admit(tick_fn original,void *frame,unsigned char loading,char
         if(drift>stats.wait_game_delta) stats.wait_game_delta=drift;
         if(drift>0) return 5;
         int64_t now=rf_qpc(),at=0;int late=0;
-        rf_plan_in in={rf_wire_held(want),now,rf_due(now),rf_last_start,rf_interval,rf_estimate+(int64_t)RF_MARGIN_US*rf_freq()/1000000};
+        rf_plan_in in={rf_wire_held(want),now,rf_due(now),rf_last_start,rf_interval,rf_estimate+(int64_t)RF_MARGIN_US*rf_freq()/1000000,
+            rf_pacing==RF_PACING_CLASSIC?0:rf_freq()/(int64_t)RF_BACKGROUND_FPS};
         /* Only a permit the gap waited for sets the phase: one held at the first look was in time, however late the look. */
         if(!in.held) rf_inputs_missing=1;else if(rf_inputs_missing && !rf_inputs_at) rf_inputs_at=now;
         int plan=rf_plan(&in,&at,&late);
         if(plan==RF_PLAN_STEP) {gate_pace_inputs_at=rf_inputs_at;return rf_wire_take(want);}
-        if(at>now) {rf_poll(at);continue;}
+        if(at>now) {swatch_wait();rf_poll(at);swatch_waited();continue;}   /* lockstep_step_watch.h: a wait, never a hang */
+        rf_plan_due=in.due;
         return rf_render(original,frame,loading,late,at+in.estimate-in.due);
     }
 }
@@ -362,11 +449,12 @@ static void rf_step_counted(void) {
 static int rf_status(char *out,size_t capacity) {
     uint64_t total=rf_steps+rf_frames;
     int n=snprintf(out,capacity,
-        "fps=%u eff_fps=%u x4_limit=%u ready=%d missing=%s stage=%s why=%s steps=%llu rframes=%llu per_step_x100=%llu "
+        "fps=%u eff_fps=%u x4_limit=%u pacing=%s refresh=%u focused=%u background=%u ready=%d missing=%s stage=%s why=%s steps=%llu rframes=%llu per_step_x100=%llu "
         "hist=%llu/%llu/%llu/%llu/%llu last_gap=%llu max_gap=%llu period_us=%llu mean_period_us=%llu max_period_us=%llu "
         "main_us=%llu mw_us=%llu mw_frames=%llu slot10_r_us=%llu slot10_step_us=%llu est_us=%llu interval_us=%llu "
         "late=%llu late_us_max=%llu not_ready=%llu holds=%llu masked=%u failures=%lld restored=%d",
-        rf_fps,rf_eff_fps,rf_x4_limit,strcmp(rf_missing,"-")==0,rf_missing,rf_stage,rf_why,
+        rf_fps,rf_eff_fps,rf_x4_limit,rf_pacing==RF_PACING_CLASSIC?"classic":rf_pacing==RF_PACING_FRAMES?"frames":"even",rf_refresh,rf_focused,rf_background_fps,
+        strcmp(rf_missing,"-")==0,rf_missing,rf_stage,rf_why,
         (unsigned long long)rf_steps,(unsigned long long)rf_frames,(unsigned long long)(rf_steps?total*100/rf_steps:0),
         (unsigned long long)rf_hist[0],(unsigned long long)rf_hist[1],(unsigned long long)rf_hist[2],(unsigned long long)rf_hist[3],(unsigned long long)rf_hist[4],
         (unsigned long long)rf_last_gap,(unsigned long long)rf_max_gap,(unsigned long long)rf_period_us,

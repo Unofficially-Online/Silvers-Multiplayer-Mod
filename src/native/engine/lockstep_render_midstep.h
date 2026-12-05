@@ -151,6 +151,7 @@ static uint64_t rmid_skip_ready,rmid_skip_join,rmid_skip_busy,rmid_skip_streamli
 /* adaptive: the steps' own busy time (main thread writes at the step's start), the midstep's cost in the step (MoveWorker) */
 static volatile LONG64 rmid_busy_us,rmid_busy_mean_us,rmid_step_mid_us;   /* rmid_window_mean_us: lockstep_gate.c (the display clock reads it) */
 static uint64_t rmid_skip_budget,rmid_skip_behind,rmid_predict_us,rmid_busy_notes;
+static uint64_t rmid_slack_frames,rmid_behind_frames,rmid_due_gap,rmid_anchor_gap;   /* pacing 'even' / 'frames' (rmid_fits_paced, rmid_due_plan) */
 static uint64_t rmid_window[RMID_RATE_MAX],rmid_window_sum_us;   /* the last second's step periods (main thread) */
 static unsigned rmid_window_n,rmid_window_at,rmid_window_size;
 static uint64_t rmid_mw_us,rmid_mw_sum_us,rmid_mw_max_us,rmid_slot10_us,rmid_slot10_sum_us,rmid_park_us,rmid_park_sum_us,rmid_park_max_us;
@@ -316,6 +317,32 @@ static int rmid_fits(uint64_t busy_us,uint64_t tick_us,uint64_t window_mean_us,c
     if(busy_us*100>tick_us*RMID_STALL_PCT) {*why="budget";return 0;}
     return 1;
 }
+/* The same with the pacing (lockstep_render_frames.h; pure). 'classic': rmid_fits. 'even': while the session is behind the
+ * midstep is still drawn on a PC that is not the one holding it back: its own work for a step (busy_us: the larger of the
+ * last step's and the moving mean, without the pace hold, the permit wait and the midstep), the midstep's cost (mid_us; none
+ * measured: RMID_COST_US) and RMID_MARGIN_US together within RMID_SLACK_PCT of the session's step period. Such a PC waits
+ * for the others' inputs that long each step, so the midstep's MoveWorker time comes out of its wait and its report still
+ * leaves before the slow PC's: the session's rate is the slow PC's as before (*why "slack", counted). The PC that holds the
+ * session back keeps its rule: behind. 'frames': drawn while behind whatever the cost (a measurement), stall steps apart. */
+#define RMID_SLACK_PCT 85u
+#define RMID_COST_US 3000u
+static int rmid_fits_paced(uint64_t busy_us,uint64_t tick_us,uint64_t window_mean_us,uint64_t mid_us,int pacing,const char **why) {
+    if(pacing==RF_PACING_CLASSIC || !tick_us) return rmid_fits(busy_us,tick_us,window_mean_us,why);
+    const int behind=window_mean_us && window_mean_us*(100-RMID_BEHIND_PCT)>tick_us*100;
+    if(!behind) return rmid_fits(busy_us,tick_us,window_mean_us,why);
+    if(pacing==RF_PACING_FRAMES) {
+        if(busy_us>tick_us*RF_PERIOD_TICKS) {*why="budget";return 0;}
+        *why="frames";return 1;
+    }
+    if(busy_us && (busy_us+(mid_us?mid_us:RMID_COST_US)+RMID_MARGIN_US)*100<=window_mean_us*RMID_SLACK_PCT) {*why="slack";return 1;}
+    *why="behind";return 0;
+}
+/* The display clock's unit (rdisp_unit) after one more step period: a moving mean (1/4), a period never under the tick. Pure. */
+static int64_t rmid_unit_next(int64_t was,int64_t period,int64_t tick) {
+    if(tick<=0 || period<=0) return was;
+    if(period<tick) period=tick;
+    return was>0?(3*was+period)/4:period;
+}
 /* The step's FrameTick is about to run (main thread, gate_step, after the pace hold). */
 static void rmid_step_begin(int64_t at) {
     rmid_step_start=at;
@@ -327,8 +354,9 @@ static void rmid_step_begin(int64_t at) {
         if(us>rmid_step_period_max_us) rmid_step_period_max_us=us;
         /* a stall (a pause, a load, a join) is not a period: up to twice the tick */
         const int64_t tick=gate_tick_hz?rf_freq()/(int64_t)gate_tick_hz:0,was=InterlockedCompareExchange64(&rmid_period,0,0);
-        if(tick>0 && period>0 && period<2*tick) {
+        if(tick>0 && period>0 && period<(rf_pacing==RF_PACING_CLASSIC?2:RF_PERIOD_TICKS)*tick) {
             InterlockedExchange64(&rmid_period,was?(15*was+period)/16:period);
+            InterlockedExchange64(&rmid_unit,rmid_unit_next(InterlockedCompareExchange64(&rmid_unit,0,0),period,tick));
             /* adaptive: the last second's step rate, and the last step's own work (without the idle holds before this
              * FrameTick and without its midstep) */
             rmid_window_note(us,gate_tick_hz);
@@ -414,11 +442,28 @@ static int rmid_due_plan(int64_t now) {
     /* Half way to the next step's picture: the steps' measured period when it is longer than the tick (a busy scene runs
      * below the tick rate), never less than one frame interval after the step's. */
     const int64_t period=InterlockedCompareExchange64(&rmid_period,0,0),half=period>step?period/2:step/2;
-    int64_t due=rmid_step_start+(half>interval?half:interval),ready=now+(rmid_estimate?rmid_estimate:rf_freq()/500);
+    int64_t offset=half,next=rmid_step_start+(period>step?period:step),anchor=rmid_step_start;
+    if(rf_pacing!=RF_PACING_CLASSIC) {
+        /* 'even' (lockstep_render_frames.h). The next picture: when this step's own work is expected to end early enough
+         * for a render-only frame before the next step is due (the planner's rule, with the steps on time), the next
+         * FrameTick is that frame, at the end of the step's work, and the hole to fill is the step's work alone: its
+         * middle. The anchor: the picture this frame continues (step N's, issued reads N for the call) was first shown by
+         * the previous gap's first render-only frame when there was one (rf_gap_first: the render-only frames' own
+         * anchor), else by this step's FrameTick. One anchor for every extra frame of a step: the drawn time never runs
+         * back between a gap's last frame and the midstep (it did with both kinds in one step: the midstep counted from
+         * the FrameTick, up to a whole gap later than the gap's frames). */
+        const int64_t busy=(int64_t)InterlockedCompareExchange64(&rmid_busy_mean_us,0,0)*rf_freq()/1000000;
+        const int64_t margin=(int64_t)RF_MARGIN_US*rf_freq()/1000000;
+        if(busy>0 && rf_estimate>0 && busy+(rmid_estimate>0?rmid_estimate:0)+rf_estimate+margin<=(period>step?period:step)) {
+            offset=busy/2;next=rmid_step_start+busy;++rmid_due_gap;
+        }
+        if(rf_last_gap && rf_gap_first>0 && rf_gap_first<rmid_step_start && rmid_step_start-rf_gap_first<2*rdisp_unit(step)) {anchor=rf_gap_first;++rmid_anchor_gap;}
+    }
+    int64_t due=rmid_step_start+(offset>interval?offset:interval),ready=now+(rmid_estimate?rmid_estimate:rf_freq()/500);
     if(due<ready) due=ready;
-    if(due>rmid_step_start+(period>step?period:step)-interval/2) return 0;   /* too close to the next step's picture */
+    if(due>next-interval/2) return 0;   /* too close to the next picture */
     rmid_due=due;
-    double s=(double)(due-rmid_step_start)/(double)step;
+    double s=(double)(due-anchor)/(double)rdisp_unit(step);   /* lockstep_render_display.h: the tick, or the steps' period below the tick rate */
     rmid_s=s<0?0:s>1?1:s;rmid_present=due;
     return 1;
 }
@@ -449,9 +494,12 @@ static void rmid_after_join(void) {
         const char *why="-";
         const uint64_t tick_us=gate_tick_hz?1000000u/gate_tick_hz:0,busy=(uint64_t)InterlockedCompareExchange64(&rmid_busy_us,0,0);
         rmid_predict_us=busy?busy+(rmid_estimate>0?rf_us(rmid_estimate):0)+RMID_MARGIN_US:0;   /* the room it would need (the row) */
-        if(!rmid_fits(busy,tick_us,(uint64_t)InterlockedCompareExchange64(&rmid_window_mean_us,0,0),&why)) {
+        const uint64_t busy_mean=(uint64_t)InterlockedCompareExchange64(&rmid_busy_mean_us,0,0);
+        if(!rmid_fits_paced(rf_pacing==RF_PACING_CLASSIC || busy>busy_mean?busy:busy_mean,tick_us,(uint64_t)InterlockedCompareExchange64(&rmid_window_mean_us,0,0),
+                            rmid_estimate>0?rf_us(rmid_estimate):0,rf_pacing,&why)) {
             rmid_skip_why(why,!strcmp(why,"behind")?&rmid_skip_behind:&rmid_skip_budget);return;
         }
+        if(!strcmp(why,"slack")) ++rmid_slack_frames;else if(!strcmp(why,"frames")) ++rmid_behind_frames;
     }
     const int64_t begin=rf_qpc();
     if(!rmid_due_plan(begin)) {rmid_skip_why("late",&rmid_skip_late);return;}
@@ -534,6 +582,7 @@ static DWORD rmid_ms_until(int64_t at,DWORD cap) {
  * the truth; the ready event only wakes this thread (a wake with nothing to do waits again). */
 static DWORD WINAPI rmid_wait(HANDLE handle,DWORD ms) {
     HANDLE done=*(HANDLE*)(X4P(RMID_SEM_DONE));
+    if(GetCurrentThreadId()==main_thread) mt_teardown_watch();   /* a world teardown inside a frame with held passes (lockstep_mass_traffic.h) */
     if(handle!=done || GetCurrentThreadId()!=main_thread || !rmid_ready_event) {++rmid_wait_foreign;return WaitForSingleObject(handle,ms);}
     ++rmid_waits;
     const ULONGLONG entered=GetTickCount64();
@@ -595,7 +644,8 @@ static int rmid_status(char *out,size_t capacity) {
         "park_us=%llu park_mean_us=%llu park_max_us=%llu flip_us=%llu flip_mean_us=%llu draw_us=%llu draw_mean_us=%llu "
         "draw_late=%llu draw_late_max_us=%llu early_done=%llu cameras=%u waits=%llu ready=%llu done=%llu timeouts=%llu foreign=%llu "
         "sl=%u%u%u%u tokens=%llu token_errors=%llu "
-        "failures=%ld restored=%d budget_skips=%llu behind_skips=%llu busy_us=%llu busy_mean_us=%llu predict_us=%llu busy_notes=%llu rate_x100=%llu window_n=%u",
+        "failures=%ld restored=%d budget_skips=%llu behind_skips=%llu busy_us=%llu busy_mean_us=%llu predict_us=%llu busy_notes=%llu rate_x100=%llu window_n=%u "
+        "slack_frames=%llu behind_frames=%llu due_gap=%llu anchor_gap=%llu unit_us=%llu",
         rmid_armed,rmid_installed,rmid_stage,rmid_why,rmid_skip,(unsigned long long)rmid_steps,(unsigned long long)rmid_frames,
         (unsigned long long)rmid_draws,(unsigned long long)rmid_flips,(unsigned long long)rmid_cancels,
         (unsigned long long)rmid_skip_ready,(unsigned long long)rmid_skip_join,(unsigned long long)rmid_skip_busy,(unsigned long long)rmid_skip_streamline,
@@ -612,7 +662,9 @@ static int rmid_status(char *out,size_t capacity) {
         (unsigned long long)rmid_tokens,(unsigned long long)rmid_token_errors,(long)rmid_failures,rmid_restored,
         (unsigned long long)rmid_skip_budget,(unsigned long long)rmid_skip_behind,(unsigned long long)InterlockedCompareExchange64(&rmid_busy_us,0,0),
         (unsigned long long)InterlockedCompareExchange64(&rmid_busy_mean_us,0,0),(unsigned long long)rmid_predict_us,(unsigned long long)rmid_busy_notes,
-        (unsigned long long)(InterlockedCompareExchange64(&rmid_window_mean_us,0,0)>0?100000000ull/(uint64_t)InterlockedCompareExchange64(&rmid_window_mean_us,0,0):0),rmid_window_n);
+        (unsigned long long)(InterlockedCompareExchange64(&rmid_window_mean_us,0,0)>0?100000000ull/(uint64_t)InterlockedCompareExchange64(&rmid_window_mean_us,0,0):0),rmid_window_n,
+        (unsigned long long)rmid_slack_frames,(unsigned long long)rmid_behind_frames,(unsigned long long)rmid_due_gap,(unsigned long long)rmid_anchor_gap,
+        (unsigned long long)rf_us(InterlockedCompareExchange64(&rmid_unit,0,0)));
     (void)rmid_skip_off;
     return n>0 && (size_t)n<capacity?n:0;
 }

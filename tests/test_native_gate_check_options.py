@@ -318,6 +318,24 @@ class ViewPointsSourceOptionTests(unittest.TestCase):
         self.assertEqual(self.failures(BASE+self.VIEW+'X4LAN_CONFIG.native_gate_view_points_source = false\n'), [])
 
 
+class ViewPresentOptionTests(unittest.TestCase):
+    """native_gate_view_present (a slot nobody is at is no view point): true, 'all' or 'left', with view points 'players'."""
+    VIEW = "X4LAN_CONFIG.native_gate_view_points = 'players'\n"
+
+    def failures(self, text):
+        return [f['rule'] for f in module.check(text)[1] if 'view_present' in f['rule']]
+
+    def test_values_and_players_mode(self):
+        for value in ('true', "'all'", "'left'", 'false'):
+            with self.subTest(value=value):
+                self.assertEqual(self.failures(BASE+self.VIEW+'X4LAN_CONFIG.native_gate_view_present = %s\n' % value), [])
+        for value in ('1', "'some'", "'observe'"):
+            with self.subTest(value=value):
+                self.assertEqual(len(self.failures(BASE+self.VIEW+'X4LAN_CONFIG.native_gate_view_present = %s\n' % value)), 1)
+        self.assertEqual(len(self.failures(BASE+'X4LAN_CONFIG.native_gate_view_present = true\n')), 1)
+        self.assertEqual(len(self.failures(BASE+"X4LAN_CONFIG.native_gate_view_points = 'observe'\nX4LAN_CONFIG.native_gate_view_present = true\n")), 1)
+
+
 class ViewPointsMaskOptionTests(unittest.TestCase):
     VIEW = "X4LAN_CONFIG.native_gate_view_points = 'players'\n"
 
@@ -382,6 +400,7 @@ class RegionCameraOptionTests(unittest.TestCase):
 
     def test_needs_view_points_the_synced_region_pass_and_snapshot(self):
         self.assertEqual(self.failures(BASE+self.NEEDS+"X4LAN_CONFIG.native_gate_region_camera = 'view'\n"), [])
+        self.assertEqual(self.failures(BASE+self.NEEDS+"X4LAN_CONFIG.native_gate_region_camera = 'sim'\n"), [])   # 2 Dec: the pass's inputs from the simulation
         self.assertEqual(self.failures(BASE+"X4LAN_CONFIG.native_gate_view_points = true\nX4LAN_CONFIG.native_gate_region_pass = true\n"
                                        "X4LAN_CONFIG.native_gate_region_camera = 'view'\n"), [])
         self.assertEqual(len(self.failures(BASE+self.NEEDS+"X4LAN_CONFIG.native_gate_region_camera = 'camera'\n")), 1)
@@ -966,7 +985,7 @@ class SimulationCameraOptionTests(unittest.TestCase):
         view = "X4LAN_CONFIG.native_gate_view_points = 'players'\n"
         join = "X4LAN_CONFIG.native_gate_region_pass = 'sync'\n"
         fields = "X4LAN_CONFIG.native_gate_region_fields = 'view'\n"
-        for mode in ('view', 'block'):
+        for mode in ('view', 'views', 'block'):
             on = "X4LAN_CONFIG.native_gate_field_fill = '%s'\n" % mode
             self.assertEqual(self.failures(BASE+view+join+fields+on, key), [])
             self.assertEqual(len(self.failures(BASE+view+join+on, key)), 1)
@@ -974,6 +993,33 @@ class SimulationCameraOptionTests(unittest.TestCase):
             self.assertEqual(len(self.failures(BASE+view+fields+on, key)), 1)
         self.assertEqual(len(self.failures(BASE+view+join+fields+"X4LAN_CONFIG.native_gate_field_fill = 'all'\n", key)), 1)
         self.assertEqual(self.failures(BASE+"X4LAN_CONFIG.native_gate_field_fill = false\n", key), [])
+
+    def test_field_stores_need_views_and_the_sim_region_camera(self):
+        key = 'native_gate_field_stores'
+        view = "X4LAN_CONFIG.native_gate_view_points = 'players'\n"
+        join = "X4LAN_CONFIG.native_gate_region_pass = 'sync'\n"
+        fields = "X4LAN_CONFIG.native_gate_region_fields = 'view'\n"
+        sim = "X4LAN_CONFIG.native_gate_region_camera = 'sim'\n"
+        views = "X4LAN_CONFIG.native_gate_field_fill = 'views'\n"
+        on = "X4LAN_CONFIG.native_gate_field_stores = true\n"
+        self.assertEqual(self.failures(BASE+view+join+fields+sim+views+on, key), [])
+        self.assertEqual(len(self.failures(BASE+view+join+fields+views+on, key)), 1)
+        self.assertEqual(len(self.failures(BASE+view+join+fields+"X4LAN_CONFIG.native_gate_region_camera = 'view'\n"+views+on, key)), 1)
+        self.assertEqual(len(self.failures(BASE+view+join+fields+sim+"X4LAN_CONFIG.native_gate_field_fill = 'view'\n"+on, key)), 1)
+        self.assertEqual(len(self.failures(BASE+view+join+fields+sim+views+"X4LAN_CONFIG.native_gate_field_stores = 'yes'\n", key)), 1)
+        self.assertEqual(self.failures(BASE+"X4LAN_CONFIG.native_gate_field_stores = false\n", key), [])
+
+    def test_effect_views_need_the_sim_region_camera(self):
+        key = 'native_gate_effect_views'
+        view = "X4LAN_CONFIG.native_gate_view_points = 'players'\n"
+        join = "X4LAN_CONFIG.native_gate_region_pass = 'sync'\n"
+        sim = "X4LAN_CONFIG.native_gate_region_camera = 'sim'\n"
+        on = "X4LAN_CONFIG.native_gate_effect_views = true\n"
+        self.assertEqual(self.failures(BASE+view+join+sim+on, key), [])
+        self.assertEqual(len(self.failures(BASE+view+join+on, key)), 1)
+        self.assertEqual(len(self.failures(BASE+view+join+"X4LAN_CONFIG.native_gate_region_camera = 'view'\n"+on, key)), 1)
+        self.assertEqual(len(self.failures(BASE+view+join+sim+"X4LAN_CONFIG.native_gate_effect_views = 'yes'\n", key)), 1)
+        self.assertEqual(self.failures(BASE+"X4LAN_CONFIG.native_gate_effect_views = false\n", key), [])
 
     def test_world_hash_shields(self):
         key = 'world_hash_shields'

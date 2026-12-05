@@ -38,6 +38,7 @@ SET_TEXT_MAX = 512
 UNSERVED = ('native_gate_wire_crypto', 'native_gate_peer_window')
 DROP_IN_DEFAULT_RTT_MS = 150         # a drop-in game's window when nobody measured the site (session.window_for_rtt)
 DONE_GRACE_S = 10                    # after the session's last tick the clients get their last permits, then the relay ends
+RELAY_TERM_S = 30                    # SIGTERM to the end of the relay's full report (a 2-hour game: ~260 MB of JSON), then kill
 FALLBACK_DEFAULTS = {'native_gate_tick_hz': 30, 'native_gate_lookahead': 1}
 
 
@@ -355,11 +356,17 @@ class RelayGame:
     def stop(self):
         """End the relay and its join file service; the join files are deleted (the folder goes with the game)."""
         if self.process and self.process.poll() is None:
-            self.process.kill()
+            # SIGTERM first: the relay then writes its full report (the checkpoints of a journaled game are light,
+            # native_gate_relay.py REPORT_LIGHT_S), which keep_relay keeps as the game's G- folder.
+            self.process.terminate()
             try:
-                self.process.wait(10)
+                self.process.wait(RELAY_TERM_S)
             except subprocess.TimeoutExpired:
-                pass
+                self.process.kill()
+                try:
+                    self.process.wait(10)
+                except subprocess.TimeoutExpired:
+                    pass
         if self.output:
             self.output.close()
             self.output = None

@@ -1261,7 +1261,8 @@ static void *nmesh_target(unsigned i) {
     }
 }
 static int nmesh_write_stubs(void) {
-    DWORD old,ignored;if(!VirtualProtect(nmesh_stubs,NMESH_STUB_SIZE,PAGE_READWRITE,&old)) return 0;
+    /* executable throughout: the stubs are live once a site points at them (a re-arming, the watch's stubs) */
+    DWORD old,ignored;if(!VirtualProtect(nmesh_stubs,NMESH_STUB_SIZE,PAGE_EXECUTE_READWRITE,&old)) return 0;
     for(unsigned i=0;i<NMESH_SITES;i++) {
         static const unsigned char jump[6]={0xff,0x25,0,0,0,0};void *target=nmesh_target(i);
         if(i==NMESH_WAIT_SITE) memcpy(nmesh_stub(i),&target,8);
@@ -1344,7 +1345,8 @@ static int nmesh_watch_arm(void) {
        memcmp(X4P(NMESH_BOUNDS_SITE),nmesh_bounds_original,sizeof(nmesh_bounds_original))) {nmesh_stage="watch_pins";return 0;}
     if(!nmesh_rel_fits(X4P(NMESH_REQUEST)+5,nmesh_stubs+NMESH_REQ_STUB) || !nmesh_rel_fits(X4P(NMESH_BOUNDS_SITE)+5,nmesh_stubs+NMESH_BOUNDS_STUB))
         {nmesh_stage="watch_reach";return 0;}
-    DWORD old,ignored;if(!VirtualProtect(nmesh_stubs,NMESH_STUB_SIZE,PAGE_READWRITE,&old)) {nmesh_stage="watch_stubs";return 0;}
+    /* executable throughout: the sites' stubs on this page are live */
+    DWORD old,ignored;if(!VirtualProtect(nmesh_stubs,NMESH_STUB_SIZE,PAGE_EXECUTE_READWRITE,&old)) {nmesh_stage="watch_stubs";return 0;}
     static const unsigned char jump[6]={0xff,0x25,0,0,0,0};void *t=(void *)nmesh_req_entry;
     memcpy(nmesh_stubs+NMESH_REQ_STUB,jump,6);memcpy(nmesh_stubs+NMESH_REQ_STUB+6,&t,8);
     t=(void *)nmesh_bounds_entry;memcpy(nmesh_stubs+NMESH_BOUNDS_STUB,jump,6);memcpy(nmesh_stubs+NMESH_BOUNDS_STUB+6,&t,8);
@@ -1401,8 +1403,48 @@ static int nmesh_stubs_owned(void) {
     }
     return 1;
 }
-/* The displacement only: one 16-byte block for the wait site (0x10878db..0x10878de), as before for the call sites. */
+/* A call site whose displacement crosses a 16-byte block (9.00: 0x108793c the generate's call, 0x1088c5d the gather's
+ * link). One aligned 16-byte CAS cannot change it, and two in turn leave a torn displacement between them that X4's
+ * builder can call through: 4 Dec, u4b client 3, at the gate's stop, c0000005 executing X4's 0x108bb90 + 0x10000000
+ * (the low three bytes X4's again, the high byte still the stub's) from 0x108793c. Such a site is rewritten the way
+ * code is patched under running threads: a jump to itself over the call's first two bytes (a thread arriving waits
+ * there), every processor of the process serialized, the far block's bytes, serialized again, then the call with its
+ * new near bytes. A thread that read the old call before the jump has its whole old call; one after it waits. */
+static int nmesh_split(unsigned i) {return nmesh_sites[i].len==5 && (((uintptr_t)X4P(nmesh_sites[i].rva)+1u)&15u)>12u;}
+static int nmesh_split_cas(unsigned i,int32_t expected,int32_t value) {
+    unsigned char *site=X4P(nmesh_sites[i].rva),*nblk=(unsigned char*)((uintptr_t)site&~(uintptr_t)15),*fblk=nblk+16;
+    const unsigned at=(unsigned)(site-nblk),k=15u-at;   /* the opcode at 12..14, k displacement bytes (3..1) in the near block */
+    if(!nmesh_split(i) || at<12u || at>14u) return 0;
+    unsigned char e[4],v[4];memcpy(e,&expected,4);memcpy(v,&value,4);
+    DWORD old,ignored;if(!VirtualProtect(nblk,32,PAGE_EXECUTE_READWRITE,&old)) return 0;
+    unsigned __int128 n0,n1,n2,f0,f1;memcpy(&n0,(const void*)nblk,16);memcpy(&f0,(const void*)fblk,16);
+    unsigned char *nb=(unsigned char*)&n0,*fb=(unsigned char*)&f0;
+    int ok=nb[at]==0xe8 && !memcmp(nb+at+1,e,k) && !memcmp(fb,e+k,4u-k);
+    if(ok && expected!=value) {
+        n1=n0;((unsigned char*)&n1)[at]=0xeb;((unsigned char*)&n1)[at+1]=0xfe;   /* jmp $ */
+        f1=f0;memcpy((unsigned char*)&f1,v+k,4u-k);
+        n2=n0;memcpy((unsigned char*)&n2+at+1,v,k);
+        ok=__sync_val_compare_and_swap((unsigned __int128*)nblk,n0,n1)==n0;
+        if(ok) {
+            FlushProcessWriteBuffers();
+            if(__sync_val_compare_and_swap((unsigned __int128*)fblk,f0,f1)!=f0) {ok=0;n2=n0;}   /* the far block changed: the call as it was */
+            else FlushProcessWriteBuffers();
+            /* the jump is ours: the call goes back over it whatever else the block's other bytes now hold */
+            for(unsigned __int128 now=n1;;) {
+                unsigned __int128 want=now;memcpy((unsigned char*)&want+at,(const unsigned char*)&n2+at,k+1u);
+                unsigned __int128 seen=__sync_val_compare_and_swap((unsigned __int128*)nblk,now,want);
+                if(seen==now) break;
+                now=seen;
+            }
+        }
+    }
+    VirtualProtect(nblk,32,old,&ignored);FlushInstructionCache(GetCurrentProcess(),nblk,32);
+    return ok;
+}
+/* The displacement only: one 16-byte block for the wait site (0x10878db..0x10878de) and the call sites that fit one;
+ * a split call site by nmesh_split_cas. */
 static int nmesh_cas(unsigned i,int32_t expected,int32_t value) {
+    if(nmesh_split(i)) return nmesh_split_cas(i,expected,value);
     unsigned char e[4],v[4];memcpy(e,&expected,4);memcpy(v,&value,4);return view_cas_bytes(nmesh_sites[i].rva+nmesh_sites[i].len-4,e,v,4);
 }
 static int nmesh_unpatch(void) {

@@ -8,8 +8,18 @@ bool IsFullscreenCutsceneActive(void);const char* GetGameStartName(void);]]
 -- The undock step's calls (the docked menu's Undock button, the flight assist key), each declared on its own: X4's UI
 -- may have declared them already.
 for _,line in ipairs({'typedef uint64_t UniverseID;','UniverseID GetPlayerOccupiedShipID(void);',
-  'const char* UndockPlayerShip(bool checkonly);','bool IsFlightAssistActive(void);','void ToggleFlightAssist();'}) do
+  'const char* UndockPlayerShip(bool checkonly);','bool IsFlightAssistActive(void);','void ToggleFlightAssist();',
+  'const char* GetSaveInquiryReason(void);','bool IsConversationActive(void);','size_t GetNumNotifications();'}) do
  pcall(ffi.cdef,line)
+end
+-- Why X4 refuses a save now (its options menu's Save says so in the same words): X4's reason (GetSaveInquiryReason:
+-- possible, prohibited, startmenu, conversationactive, conversationrequest, interactivenotification, gamestartflag, ...),
+-- whether a conversation runs, how many notifications are queued.
+local function save_refusal()
+ local function ask(f) local ok,v=pcall(f) return ok and tostring(v) or '?' end
+ return 'reason='..ask(function() return ffi.string(C.GetSaveInquiryReason()) end)
+  ..' conversation='..ask(function() return C.IsConversationActive() end)
+  ..' notifications='..ask(function() return tonumber(C.GetNumNotifications()) end)
 end
 local path=ffi.string(C.GetSaveFolderPath()):gsub('\\','/'):gsub('/+$','')
 assert(cfg.test_profile=='45841' and path:sub(-#'/45841/save')=='/45841/save','snapshot outside disposable profile')
@@ -32,12 +42,16 @@ local hulls=cfg.native_gate_snapshot_hulls
 assert(hulls==nil or (type(hulls)=='number' and hulls%1==0 and hulls>=1 and hulls<=15),'invalid snapshot hull count')
 local fixed=cfg.native_gate_snapshot_fixed~=false and assert(package.loadlib('./extensions/x4_lan_lab/native/x4lan_fixedtick_64.dll','luaopen_x4lan_fixedtick'))() or nil
 local owner,spawned,ready,refreshed,saving,done,inspecting,nearby
-local hulls_raised,hulls_count,save_wait
+local hulls_raised,hulls_count,save_wait,save_why
 -- Optional: a start whose player stands on a station beside a ship its start docks there (native_gate_session_start.py
 -- base form 'seat'): the overlay's generated MD X4LAN_SessionSeat seats the player in that ship (X4's teleport_player)
 -- before the fixture is spawned beside the station. The value is that ship's macro.
 local seat=cfg.native_gate_snapshot_seat
 assert(seat==nil or (type(seat)=='string' and seat:match('^[a-z0-9_]+$')),'invalid snapshot seat macro')
+-- The longest wait for X4 to allow the save, in game seconds: 180; a test's shorter one (native_gate_snapshot_save_wait,
+-- X4LS_TEST_CAPTURE_SAVE_WAIT: session.capture_save_wait_tail) makes X4's refusal end the capture.
+local save_wait_limit=cfg.native_gate_snapshot_save_wait or 180
+assert(type(save_wait_limit)=='number' and save_wait_limit>0,'invalid snapshot save wait')
 local SEAT_FROM=5        -- game seconds: the start scripts make the ship in their first seconds
 local SEAT_LIMIT=60      -- game seconds of asking: no such ship by then stops the capture
 local SEAT_EVERY=2       -- game seconds between two asks
@@ -270,11 +284,15 @@ local function frame()
  end
  for _,entry in pairs(GetSaveList({[slot]=true}) or {}) do assert(entry.filename~=slot,'snapshot slot occupied') end
  -- A story start can open with talk during which X4 refuses a save (the Terran cadet's wingmate speaks from second 6):
- -- wait for it to end, at most 180 s of game time.
+ -- wait for it to end, at most 180 s of game time (save_wait_limit). The rows say X4's reason (save_refusal; live 4 Dec
+ -- 'cutscene', the wingmate's call on the monitor, for 8.5 s), and again when it changes;
+ -- a capture that ends here is made again with a fresh X4 (session.capture_snapshot).
  if not IsSavingPossible(false) then
-  if not save_wait then save_wait=time;log('SAVE_WAIT time='..string.format('%.17g',time)) end
-  assert(time<save_wait+180,'native saving unavailable')
-  waiting('save_possible','X4 allows no save yet')
+  local why=save_refusal()
+  if not save_wait then save_wait,save_why=time,why;log('SAVE_WAIT time='..string.format('%.17g',time)..' '..why)
+  elseif why~=save_why then save_why=why;log('SAVE_REFUSED time='..string.format('%.17g',time)..' '..why) end   -- another reason
+  assert(time<save_wait+save_wait_limit,'native saving unavailable ('..why..')')
+  waiting('save_possible','X4 allows no save yet: '..why)
   return
  end
  if not C.IsGamePaused() then Pause() end

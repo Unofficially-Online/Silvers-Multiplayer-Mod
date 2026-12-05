@@ -138,6 +138,11 @@ static spl_queue_fn spl_queue_original;   /* tests: in place of the trampoline *
 static unsigned char spl_option_patched[5],spl_next_patched[4][5];
 static volatile LONG64 spl_lines_noted,spl_lines_played,spl_lines_muted,spl_cues_noted,spl_cues_cleared;
 static unsigned mpp_show_slot(void);      /* lockstep_mission_owners.h: the player whose own cue's frame runs now */
+/* The player whose input X4's input feedback answers now (lockstep_input_feedback.h, around its worker): its voice line
+ * is that player's, as a line of the player's own cue is. 0 outside. */
+static unsigned spl_input_owner;
+static unsigned spl_request_slot(void) {const unsigned cue=mpp_show_slot();return cue?cue:spl_input_owner;}
+static int ifb_install(void);static void ifb_restore(void);   /* lockstep_input_feedback.h */
 /* Subtitles for the lines this client hears. A line whose voice X4 does not start (a text line, or a line this module
  * muted) goes into X4's set of text lines (SpeakNextLine 0x561330: its voice handle +0x14 stays 0, 0x5b65f0 inserts the
  * speak data into the set at 0x2f57660), and every frame the universe's update (0x9fdf29 -> 0x563a10) shows the line
@@ -299,7 +304,7 @@ static void spl_speaker_note(uint64_t id,unsigned owner,unsigned kind) {
 static void spl_queue_note(void *data) {
     uint64_t id=0;int state=0;
     if(!spl_armed || !stats.active || GetCurrentThreadId()!=ui_thread || !data || !read_local((unsigned char*)data+8,&id,8) || !id) return;
-    const unsigned owner=mpp_show_slot();
+    const unsigned owner=spl_request_slot();
     if(owner) {spl_speaker_note(id,owner,SPL_KIND_CUE);return;}
     for(unsigned i=0;i<SPL_SPEAKERS;i++) if(spl_speakers[i].id==id && spl_speakers[i].kind==SPL_KIND_CUE) {
         if(read_local((unsigned char*)data+0x10,&state,4) && !state) {memset(&spl_speakers[i],0,sizeof(spl_speakers[i]));InterlockedIncrement64(&spl_cues_cleared);}
@@ -318,7 +323,7 @@ __attribute__((noinline)) static unsigned char spl_queue(void *data,void *lines,
         unsigned flags,void *text) {
     const spl_queue_fn original=spl_queue_original?spl_queue_original:(spl_queue_fn)(void*)(pslot_page+SPL_QUEUE_TRAMPOLINE);
     const int here=spl_armed && stats.active && GetCurrentThreadId()==ui_thread;
-    const unsigned row=here?spl_row(0,data,lines,mpp_show_slot(),-1):0u;
+    const unsigned row=here?spl_row(0,data,lines,spl_request_slot(),-1):0u;
     spl_queue_note(data);
     /* whose request this is, for its cut of another line (spl_cut): its speaker's owner as just noted, else the scope's slot */
     void *const outer_data=spl_request_data;const unsigned outer_owner=spl_request_owner;
@@ -636,6 +641,7 @@ static void spl_dur_scan(unsigned char *begin,unsigned char *end) {
 static void spl_lines_install(void) {
     if(spl_lines_installed || spl_lines_tried || !pslot_page) return;
     spl_lines_tried=1;
+    (void)ifb_install();   /* the input feedback per player (lockstep_input_feedback.h): its voice lines noted through the request's hook */
     spl_queue_install();   /* on its own: the notes it takes are read by the four calls below when they are there */
     spl_cut_install();     /* with the request's hook: the request's player */
     spl_first_install();   /* the same player's lines alone hold a request back */
@@ -655,6 +661,7 @@ static void spl_lines_install(void) {
     while(done) {--done;if(pres_site_uninstall(spl_next_sites[done],SPL_NEXT,spl_next_patched[done])) speak_timer_sites[done].on=0;}
 }
 static void spl_lines_restore(void) {
+    ifb_restore();
     spl_finish_restore();
     spl_first_restore();
     spl_cut_restore();

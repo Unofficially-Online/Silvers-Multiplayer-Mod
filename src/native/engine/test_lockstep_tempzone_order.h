@@ -56,7 +56,7 @@ static void test_tz_pass(unsigned char *sectors[3],const float positions[3][4],c
 #define TEST_TZ_IS_SECTOR 1u
 #define TEST_TZ_IS_ZONE 2u
 #define TEST_TZ_IS_SKIPPED 4u     /* the kind the stock lookup skips (0x33) */
-#define TEST_TZ_CLASSED 8u
+#define TEST_TZ_CLASSED 48u
 static void *test_tz_vtable[TZ_CLASS_SLOT/sizeof(void*)+1];
 static const void *test_tz_class_objects[TEST_TZ_CLASSED];
 static unsigned test_tz_class_sets[TEST_TZ_CLASSED];
@@ -371,6 +371,265 @@ static void test_tz_live(unsigned char *sectors[3],const float positions[3][4],u
     *test_tz_flag()=0;
     *test_tz_slot()=0;
 }
+/* native_gate_tempzone_record, synthetic: two clients' region passes over the same steps, the only difference the moment
+ * each client's main thread publishes the view banks (client A right after a zone joins its sector, client B one step
+ * later). A world of one sector: zones with a centre and a radius (TEST_TZR_RADIUS); FindZoneAt is the live walk (zones
+ * whose live parent is the sector, the nearest centre), X4's own FUN_140785db0 the lookup on the published view words
+ * and the creator. Without the record the clients part at the first cell inside a zone only A shows; with it they ask the
+ * same, make the same and give the same zones, step after step. Then: a second generation of a cell before its event,
+ * the sweep at the MoveWorker's fixed point, a destroyed zone, a zone of a skipped kind, a request outside the synced
+ * pass (counted, its row, X4's answer), the failures (no sector ID, no zone made, no room), the stop and the arming. */
+#define TEST_TZR_ZONES 40u
+#define TEST_TZR_RADIUS 5000.0f
+typedef struct {test_tz_zone_t z;float centre[4];int used;} test_tzr_zone_t;
+static test_tzr_zone_t test_tzr_pool[TEST_TZR_ZONES];
+static unsigned test_tzr_next,test_tzr_creates,test_tzr_natives,test_tzr_zone_ats,test_tzr_skip;
+static unsigned char *test_tzr_sector;
+static int test_tzr_synced,test_tzr_create_none;
+static int test_tzr_synced_now(void) {return test_tzr_synced;}
+static float test_tzr_d2(const float *a,const float *b) {
+    float d=0;
+    for(unsigned i=0;i<3;i++) d+=(a[i]-b[i])*(a[i]-b[i]);
+    return d;
+}
+/* The creator 0x7877d0: a new zone at the transform's position, not in its sector yet (its event to come). */
+static int64_t *test_tzr_create(void *sector,int64_t *out,const void *transform) {
+    const float *t=(const float*)transform;
+    assert(sector && ((uintptr_t)transform&15u)==0);
+    assert(t[4]==1 && t[5]==0 && t[9]==1 && t[14]==1 && t[15]==0 && t[7]==0);   /* the identity rotation */
+    ++test_tzr_creates;
+    if(test_tzr_create_none) {*out=0;return out;}
+    assert(test_tzr_next<TEST_TZR_ZONES);
+    test_tzr_zone_t *z=&test_tzr_pool[test_tzr_next++];
+    test_tz_zone(&z->z,0xa0000u+test_tzr_next,0);
+    test_tz_classed(z->z.bytes,8u+(test_tzr_next-1u),TEST_TZ_IS_ZONE|(test_tzr_skip?TEST_TZ_IS_SKIPPED:0));
+    memcpy(z->centre,t,16);
+    z->used=1;
+    InterlockedIncrement((volatile LONG*)(z->z.bytes+0x40));   /* the reference the factory gives the caller */
+    *out=(int64_t)z->z.bytes;
+    return out;
+}
+/* U::Sector::FindZoneAt: the zones in the sector in the simulation (their live parent), the nearest centre; no reference. */
+static int64_t *test_tzr_zone_at(void *sector,int64_t *out,const void *position) {
+    const float *p=(const float*)position;
+    float best=0;
+    ++test_tzr_zone_ats;
+    assert(((uintptr_t)position&15u)==0);
+    *out=0;
+    for(unsigned i=0;i<test_tzr_next;i++) {
+        test_tzr_zone_t *z=&test_tzr_pool[i];
+        void *parent=NULL;
+        memcpy(&parent,z->z.bytes+TZ_PARENT,8);
+        const float d=test_tzr_d2(p,z->centre);
+        if(parent!=sector || d>TEST_TZR_RADIUS*TEST_TZR_RADIUS) continue;
+        if(!*out || d<best) {*out=(int64_t)z->z.bytes;best=d;}
+    }
+    return out;
+}
+/* X4's own FUN_140785db0: the lookup on the published view (bank TZ_VIEW, not destroyed), else the creator. */
+static int64_t *test_tzr_native(void *sector,int64_t *out,const void *position,unsigned char create) {
+    float best=0;
+    ++test_tzr_natives;
+    *out=0;
+    for(unsigned i=0;i<test_tzr_next;i++) {
+        test_tzr_zone_t *z=&test_tzr_pool[i];
+        const float d=test_tzr_d2((const float*)position,z->centre);
+        if(!tz_active_view(z->z.bytes) || d>TEST_TZR_RADIUS*TEST_TZR_RADIUS) continue;
+        if(!*out || d<best) {*out=(int64_t)z->z.bytes;best=d;}
+    }
+    if(*out) {tz_addref((unsigned char*)*out);return out;}
+    if(!create) return out;
+    float transform[16] __attribute__((aligned(16)))={0,0,0,0, 1,0,0,0, 0,1,0,0, 0,0,1,0};
+    memcpy(transform,position,16);
+    return test_tzr_create(sector,out,transform);
+}
+/* The MoveWorker's step: every zone made so far joins its sector (its AddTempZoneEvent); publish: the views show it. */
+static void test_tzr_attach(int publish) {
+    for(unsigned i=0;i<test_tzr_next;i++) {
+        test_tzr_zone_t *z=&test_tzr_pool[i];
+        memcpy(z->z.bytes+TZ_PARENT,&test_tzr_sector,8);
+        if(publish) for(unsigned b=0;b<4;b++) *(uint32_t*)(z->z.bytes+0x11c+b*0x80)=0x10000;
+    }
+}
+/* One cell request of the region pass (0xee7c7a returns to 0xee7c7f); the answer's runtime ID (0: none) and the
+ * caller's reference given back as the region does when it is done with the cell. */
+static uint64_t test_tzr_ask(float x,float y,float z) {
+    float at[4] __attribute__((aligned(16)))={x,y,z,0};
+    int64_t out=0;
+    uint64_t id=0;
+    assert(tz_find_run(test_tzr_native,(uintptr_t)X4P(0xee7c7f),test_tzr_sector,&out,at,1)==&out);
+    if(out) {memcpy(&id,(unsigned char*)out+8,8);test_tz_release(&out);}
+    return id;
+}
+static void test_tzr_client_reset(int record) {
+    tz_record_clear();tz_record_reset();   /* the previous client's record (its references through the test's release) */
+    test_tz_reset();
+    for(unsigned i=0;i<TEST_TZR_ZONES;i++) memset(&test_tzr_pool[i],0,sizeof(test_tzr_pool[i]));
+    test_tzr_next=test_tzr_creates=test_tzr_natives=test_tzr_zone_ats=test_tzr_skip=0;test_tzr_create_none=0;
+    tz_release_override=test_tz_release;tz_original_override=test_tzr_native;tz_zone_at_override=test_tzr_zone_at;
+    tz_create_override=test_tzr_create;tz_record_synced_override=test_tzr_synced_now;test_tzr_synced=1;
+    tz_mode=TZ_ORDER;tz_installed=1;tz_active=1;tz_record=record;
+    *(uint32_t*)(X4P(TZ_VIEW))=1;*test_tz_flag()=0;*test_tz_slot()=0;
+}
+/* The scenario of one client: lag 0 publishes at the step a zone joins its sector, lag 1 a step later. ids: every answer. */
+static unsigned test_tzr_client(int record,int lag,uint64_t ids[16]) {
+    unsigned n=0;
+    test_tzr_client_reset(record);
+    stats.issued=14400;
+    /* step 1, right after the sector change: two cells; the second's centre lies inside the first's zone (both new) */
+    ids[n++]=test_tzr_ask(0,0,0);
+    ids[n++]=test_tzr_ask(4000,0,0);
+    /* the MoveWorker's step: both zones join the sector; only a client without lag has published since */
+    ++stats.issued;assert(tz_before_release() && tz_unpark());test_tzr_attach(!lag);
+    /* step 2: a new cell inside zone 1 (not its centre) and a repeated one */
+    ids[n++]=test_tzr_ask(0,3000,0);
+    ids[n++]=test_tzr_ask(4000,0,0);
+    ++stats.issued;assert(tz_before_release() && tz_unpark());test_tzr_attach(1);
+    /* step 3: every view shows both zones now */
+    ids[n++]=test_tzr_ask(0,-3000,0);
+    ids[n++]=test_tzr_ask(20000,0,0);   /* far away: a new zone on any client */
+    return n;
+}
+static void test_tz_record(unsigned char *sector) {
+    uint64_t a[16],b[16];
+    test_tzr_sector=sector;
+    ui_thread=GetCurrentThreadId()+1;main_thread=GetCurrentThreadId()+2;path_pass_open=0;   /* the region thread */
+    /* Without the record (other_same only): the clients part at step 2 (B makes a zone where A found zone 1). */
+    test_tzr_client_reset(0);
+    test_tz_classed(sector,0,TEST_TZ_IS_SECTOR);
+    unsigned n=test_tzr_client(0,0,a);
+    const unsigned made_a=test_tzr_next;
+    tz_pending_clear();
+    assert(test_tzr_client(0,1,b)==n);
+    assert(test_tzr_next==made_a+1 && a[2]!=b[2] && a[2]==0xa0001);
+    tz_pending_clear();
+    /* With it: the same answers and the same zones made on both, whatever the publish lag. */
+    n=test_tzr_client(1,0,a);
+    const unsigned made_record=test_tzr_next,natives=test_tzr_natives;
+    assert(!natives && test_tzr_creates==3 && tz_other_made==3 && tz_other_creates==6 && tz_rec_live==3 && !tz_other_same);
+    assert(a[0]==0xa0001 && a[1]==0xa0002 && a[2]==0xa0001 && a[3]==0xa0002 && a[4]==0xa0001 && a[5]==0xa0003);
+    assert(tz_rec_dropped==2 && tz_rec_held==1 && tz_rec_max==2 && !tz_failures);   /* the sweep dropped both once in the sector */
+    {
+        char status[1536];
+        assert(tz_status(status,sizeof(status))>0);
+        assert(strstr(status," record=1 rec_live=3 rec_kinds=0 rec_held=1 rec_max=2 rec_dropped=2 ") &&
+               strstr(status," rec_unsynced=0 unsynced_at=0:- rec_timeout=0 timeout_at=0 ") && strstr(status," other_made=3 "));
+    }
+    /* the callers gave theirs back (the region's cells keep them in the game): zone 3 is held by the record alone */
+    for(unsigned i=0;i<test_tzr_next;i++) assert(test_tz_count(&test_tzr_pool[i].z)==(i==2?1:0));
+    tz_record_clear();
+    for(unsigned i=0;i<test_tzr_next;i++) assert(test_tz_count(&test_tzr_pool[i].z)==0);
+    assert(test_tzr_client(1,1,b)==n && test_tzr_next==made_record && !test_tzr_natives && !memcmp(a,b,sizeof(a[0])*n));
+    tz_record_clear();
+    /* A second generation of a cell before its zone's event: the record's zone, nothing asked of X4, no zone made. */
+    test_tzr_client_reset(1);
+    const uint64_t first=test_tzr_ask(100,200,300);
+    assert(test_tzr_ask(100,200,300)==first && test_tzr_creates==1 && tz_other_same==1 && tz_rec_held==1);
+    assert(test_tz_count(&test_tzr_pool[0].z)==1);   /* the record's: the callers gave theirs back */
+    /* A zone of the kind the stock lookup skips, in the sector: not taken (counted); a cell inside it gets a new zone. */
+    test_tzr_skip=1;
+    const uint64_t skipped=test_tzr_ask(-9000,0,0);
+    test_tzr_skip=0;
+    test_tzr_attach(1);
+    assert(skipped!=first && test_tzr_ask(-9500,0,0)!=skipped && tz_rec_kinds==1 && tz_other_made==3);
+    tz_record_clear();
+    /* A destroyed zone leaves the record at the next request and the cell gets a new one. */
+    test_tzr_client_reset(1);
+    const uint64_t gone=test_tzr_ask(0,0,0);
+    *(uint32_t*)(test_tzr_pool[0].z.bytes+TZ_COMPONENT_FLAGS)|=TZ_DESTROYED;
+    assert(test_tzr_ask(0,0,0)!=gone && tz_rec_dropped==1 && tz_other_made==2 && tz_rec_held==1);
+    assert(!test_tz_count(&test_tzr_pool[0].z));   /* the record's reference back */
+    tz_record_clear();
+    /* Outside the synced pass: the record's zone if it has the cell, else X4's own answer; counted, a row each, the tick. */
+    test_tzr_client_reset(1);
+    stats.issued=777;
+    const uint64_t kept=test_tzr_ask(50,0,0);
+    test_tzr_synced=0;
+    const LONG64 rows=tz_rows;
+    assert(test_tzr_ask(50,0,0)==kept && !test_tzr_natives && tz_rec_unsynced==1 && tz_unsynced_tick==777 && tz_other_same==1);
+    assert(test_tzr_ask(30000,0,0)!=kept && test_tzr_natives==1 && tz_rec_unsynced==2 && tz_other_made==2 && tz_rec_held==2);
+    assert(tz_rows==rows+2);
+    {
+        char row[384];
+        assert(strstr(test_tz_last_row(row,sizeof(row)),"kind=unsynced site=ee7c7f thread=other "));
+    }
+    /* The region thread's park not seen in time: the same old way, counted apart (rec_timeout=), a row of its own. */
+    test_tzr_synced=2;
+    stats.issued=778;
+    assert(test_tzr_ask(50,0,0)==kept && tz_rec_unsynced==2 && tz_rec_timeout==1 && tz_timeout_tick==778 && tz_other_same==2);
+    {
+        char row[384],status[1536];
+        assert(strstr(test_tz_last_row(row,sizeof(row)),"kind=timeout site=ee7c7f thread=other "));
+        assert(tz_status(status,sizeof(status))>0 && strstr(status," rec_unsynced=2 unsynced_at=777:") &&
+               strstr(status," rec_timeout=1 timeout_at=778 rec_waits="));
+    }
+    test_tzr_synced=1;
+    tz_record_clear();
+    /* Failures stop the gate: a sector without its ID, a creator that made nothing, no room. */
+    test_tzr_client_reset(1);
+    {
+        static unsigned char nameless[0x40];
+        float at[4] __attribute__((aligned(16)))={1,2,3,0};
+        int64_t out=0;
+        memcpy(nameless,sector,8);
+        assert(tz_find_run(test_tzr_native,(uintptr_t)X4P(0xee7c7f),nameless,&out,at,1)==&out && test_tzr_natives==1);
+        assert(tz_failures==1 && !strcmp(tz_stage,"record_key"));
+        if(out) test_tz_release(&out);
+    }
+    test_tzr_client_reset(1);
+    test_tzr_create_none=1;
+    assert(!test_tzr_ask(1,1,1) && tz_failures==1 && !strcmp(tz_stage,"record_create") && !tz_rec_held);
+    test_tzr_create_none=0;
+    test_tzr_client_reset(1);
+    test_tz_zone(&test_tzr_pool[0].z,0xa0100,0);
+    for(unsigned i=0;i<TZ_RECORD_LIMIT;i++) {
+        const uint32_t key[3]={i,i+1,i+2};
+        assert(tz_record_add(0x5c0001,key,(int64_t)test_tzr_pool[0].z.bytes));
+    }
+    {
+        const uint32_t key[3]={7,7,7};
+        assert(!tz_record_add(0x5c0001,key,(int64_t)test_tzr_pool[0].z.bytes) && tz_rec_held==TZ_RECORD_LIMIT);
+        /* the table keeps finding every key after a removal (backward shift) */
+        const uint32_t probe[3]={5,6,7};
+        int found=0;
+        int64_t dropped=0;
+        tz_record_enter();
+        const unsigned at=tz_record_slot(0x5c0001,probe,&found);
+        assert(found);
+        tz_record_remove_at(at,&dropped);
+        for(unsigned i=0;i<TZ_RECORD_LIMIT;i++) {
+            const uint32_t again[3]={i,i+1,i+2};
+            tz_record_slot(0x5c0001,again,&found);
+            assert(found==(i!=5));
+        }
+        tz_record_leave();
+        assert(dropped==(int64_t)test_tzr_pool[0].z.bytes && tz_rec_held==TZ_RECORD_LIMIT-1);
+        test_tz_release(&dropped);
+    }
+    tz_record_clear();
+    assert(!tz_rec_held && test_tz_count(&test_tzr_pool[0].z)==0);
+    for(unsigned i=0;i<TZ_RECORD_CAP;i++) assert(!tz_records[i].zone);
+    /* The stop: the record's references back, the record off. */
+    test_tzr_client_reset(1);
+    (void)test_tzr_ask(0,0,0);
+    assert(tz_rec_held==1 && test_tz_count(&test_tzr_pool[0].z)==1);
+    tz_installed=0;
+    tz_restore();
+    assert(!tz_record && !tz_rec_held && !test_tz_count(&test_tzr_pool[0].z));
+    /* Arming: after 'order', before the first admitted frame, on the MoveWorker, FindZoneAt pinned (the zero image refuses). */
+    test_tzr_client_reset(0);
+    stats.issued=0;ui_thread=GetCurrentThreadId();
+    tz_mode=TZ_OBSERVE;assert(!tz_record_arm() && !strcmp(tz_stage,"record_needs_order"));tz_mode=TZ_ORDER;
+    stats.issued=1;assert(!tz_record_arm() && !strcmp(tz_stage,"record_late"));stats.issued=0;
+    assert(!tz_record_arm() && !strcmp(tz_stage,"record_pins") && !tz_record);
+    ui_thread=GetCurrentThreadId()+1;assert(!tz_record_arm());
+    tz_record=1;assert(tz_record_arm()==(int)stats.active);   /* a rerun after a loading-UI reload */
+    tz_record_clear();tz_record_reset();
+    test_tz_reset();
+    tz_create_override=NULL;tz_record_synced_override=NULL;
+    memset(test_tz_class_objects,0,sizeof(test_tz_class_objects));
+    printf("tempzone record (two clients' publish timing apart: same zones; repeat, sweep, destroyed, skipped kind, unsynced, timeout, failures, stop, arming) tests PASS\n");
+}
 static void test_tempzone_order(void) {
     uint64_t saved_issued=stats.issued;DWORD saved_ui=ui_thread,saved_main=main_thread;uint32_t saved_active=stats.active;
     int saved_boot=boot_mode,saved_phase=boot_phase,saved_installed=world_identity_installed;LONG saved_open=path_pass_open;
@@ -560,6 +819,8 @@ static void test_tempzone_order(void) {
     n=tz_row(0,row,sizeof(row));assert(n>0 && n+strlen("[X4LAN] NATIVE_GATE TEMPZONE_ROW \n")<384);
     tz_rows=TZ_RING+2;assert(tz_row(1,row,sizeof(row))>0 && !strcmp(row,"index=1 evicted=1") && !tz_row(TZ_RING+2,row,sizeof(row)));
     test_tz_live(sectors,positions,tls);
+    test_tz_record(sector_c);
+    ui_thread=GetCurrentThreadId()+1;main_thread=GetCurrentThreadId()+2;
     /* Arming: a mode, before the first admitted frame, on the MoveWorker, the pathing join, the identities; pins (zero image refuses). */
     test_tz_reset();stats.active=1;boot_mode=1;boot_phase=0;stats.issued=0;ui_thread=GetCurrentThreadId();world_identity_installed=1;
     assert(!tz_arm(TZ_OFF,1) && !tz_arm(9,1) && !tz_arm(TZ_ORDER,2));stats.issued=1;assert(!tz_arm(TZ_ORDER,1));stats.issued=0;

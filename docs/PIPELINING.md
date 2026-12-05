@@ -63,6 +63,13 @@ g_VbiTable (a NULL entry is skipped, 0xef469b; slot 3 universe update / BuildCac
 8 animation, 10 GameRender::Move), the sound accumulator, g_semSimDone, then the mass traffic (0xef4777) and region
 (0xef47d4) kicks. `path_release` runs before slot 3, so the view banks are still the ones the last FrameTick published.
 
+The g_semSimDone release (0xef4771, `mt_pose_release` in `lockstep_mass_traffic.h`, 4 Dec) first copies every latched
+view point's pose in each frame of its chain (`rc_pose_latch` in `lockstep_region_camera.h`), while no pass runs. The
+traffic and region threads read that copy and never ask a view point's controller: U::PlayerController's pose at a time
+(0xd8a680) writes its time-keyed map on every ask without a lock (the user's crash at 0xe7bc20 on the traffic thread)
+and blends with the asking thread's clock. REGION_PASS's `pose=` counts latches, skips (a pass running), answers from
+the copy, composed answers, X4 answers that reached a view point, asks at another time and stale chains.
+
 ## What slot 10 reads (from `lockstep_render_display.h`)
 
 - View caches of the read bank: `object+0xe0+A*0x80`, A = `*0x38f4ee0` (the MoveWorker's read bank): cached parent
@@ -119,7 +126,36 @@ The handshake:
   0xfa23a0, 0xf9ff40(frame, 1), 0xfa2ba0(frame, al, 0), and X4's frame count +1. The due time is one frame interval
   after the step's FrameTick started, so presents are about T/2 apart. Then WAIT_TIMEOUT back to the main loop:
   frameInFlight stays 1, and the next FrameTick comes with g_semSimDone as before. If g_semSimDone comes first, the
-  frame is drawn first.
+  frame is drawn first. Each entry also gives back the mass traffic and region ready bytes the pass stride holds
+  (lockstep_mass_traffic.h) once X4's world teardown 0x9ec1d0 has set appStateFlags & 8: the teardown runs in a
+  MoveWorker slot and waits without a limit for each task's pass when its ready byte is 0, and the gate tick that
+  gives a held byte back waits for that frame (3 Dec: Exit to main menu at stride 2 hung X4 for good). The byte comes
+  back as the task's own park gives it, with the done event set for a waiting teardown (`teardown_gives=` in the
+  MASS_TRAFFIC row).
+- The quit (4 Dec: both X4 windows of a live game closed while one waited for a dropped peer; that X4 stayed alive
+  without a window). Closing the window, Alt+F4 or Quit ends X4's main loop at its WM_QUIT (0x12ae9de), a frame in
+  flight or not; the shutdown 0x1226980 clears the MoveWorker's running byte, releases g_semSimStart and waits for
+  the MoveWorker's thread without a limit (0x1226a0a). The MoveWorker's exit path (0xef4897) sets appStateFlags & 8 and
+  tears the world down (0xef4940 -> 0x8d2b80 -> 0x9ec1d0), so a held pass is the same hang, but the main loop's frame
+  wait that gives it back never runs again. That wait goes through the mass traffic page as well (the call's bytes from
+  0x12269f4 checked; any other code leaves it X4's): 16 ms waits with the same give between them, an `EXIT_NOTE
+  what=pass_given` line in the crash note for each give (`quit_site=`, `quit_waits=`, `quit_gives=` in the row).
+  The gate's own waits (the relay, a stall) see the close the player asked for while the gate holds the main thread
+  (closed_window: WM_QUIT, WM_CLOSE, WM_SYSCOMMAND SC_CLOSE, the close button's click, Alt+F4) and stop with reason 6.
+- The world's teardown with players 2..N (lockstep_player_gone.h, with the crash note): 0x8d5090 releases the
+  universe's player singleton (0x8d5152) before its last two updates of the objects (0x8e7c90). Players 2..N are
+  U::Player objects that outlive it, and their member flushes hand what they collected to 0x719e90 with the gone
+  player, which reads it without a check (4 Dec: player 2's X4 crashed at 0x719f77 when its window was closed). The
+  four flush calls (0x725d13, 0x727533, 0x7283a3, 0x7294e1) go through a guard that hands nothing while the player is
+  gone (`EXIT_NOTE what=player_gone` in the crash note, the first four times).
+- A call site rewritten while X4's threads run (lockstep_nav_mesh.h nmesh_split_cas): a 5-byte call whose
+  displacement crosses a 16-byte block (9.00: the nav mesh builder's generate call 0x108793c and the gather's link
+  0x1088c5d) cannot change in one CAS, and two CASes in turn leave a torn displacement for a moment (4 Dec, a
+  4-client run: client 3 crashed at the gate's stop executing X4's 0x108bb90 + 0x10000000 from 0x108793c, the low
+  three bytes X4's again and the high byte still the stub's). Such a site is rewritten the way code is patched under
+  running threads: a jump to itself over the call's first two bytes, every processor serialized
+  (FlushProcessWriteBuffers), the far block, serialized again, then the call with its new near bytes. The stubs page
+  stays executable while stubs are written.
 - Display offset: s = (due - the step's FrameTick start) / T, about 0.5 (rdisp's 'gap' and 'steady' clocks).
 - Streamline: on the test PC X4 has Streamline on (byte 0 of `[[0x6cf1908]+0x30]`), so FrameTick's start takes a new
   frame token each frame (slGetNewFrameToken through 0x6b662e0 into state+0x38, the token's first virtual, byte +0x1060
@@ -293,7 +329,11 @@ map's drag and zoom moved at the step rate (about 29 Hz, uneven when steps are b
 
 Built: `lockstep_hud_boxes.h` (native_gate_hud_boxes, a default). In every slot 10 call the target system's boxes go to
 that frame's projections (its own script's placement, re-run for the positions only, in its own Lua; HUD_BOXES status).
-It covers the flight HUD's boxes and icons, not the menus or the map.
+It covers the flight HUD's boxes and icons, not the menus or the map. That Lua state ends when the player leaves the game
+(the Escape menu's Exit to main menu or Quit: X4 closes the target system's state while frames still run); 0.25.2
+called into the closed state in the next frame and X4 crashed (3 Dec). A sentinel in the state's registry, whose `__gc`
+`lua_close` runs first, now forgets the state (HUD_BOXES `closed=`), and a frame reads the state's head before any call
+(`gone=`, the module off).
 
 Built (2 Dec): `lockstep_ui_frames.h`, `native_gate_ui_frames` (a session default; `'observe'` measures only; stop
 reason 244). What the plan above assumed and the binary says otherwise:

@@ -72,6 +72,7 @@ class Options:
     never_focus: bool = False  # with focus False: for the whole session, not only while the clients start (scripted clients)
     display: int | None = None  # tile the client windows on this monitor only (Windows' number, \.\DISPLAY<n>)
     startup: int = 70  # seconds budgeted per client to reach the start menu; snapshot clients then arm together
+    own_window: bool = False  # a player's own X4 (his own settings: display, size, mode): the launcher never moves its window
     steam_fix: bool = False  # re-register Steam's pid before each client (see steam.py); restored at the end
     checkpoint_at: int | None = None  # every client saves save_001 after this tick; the session ends there
     stop_after_desync: int | None = None  # observe: end the session this many ticks after the first mismatch
@@ -140,6 +141,8 @@ class JoinOptions:
     adaptive: bool = False       # the host's relay runs the adaptive window (adaptive_window of the same overlay)
     window: int | None = None    # a drop-in game's measured fixed window (the host's join line / the master's start)
     display: int | None = None   # the client window on this monitor only (as Options.display)
+    own_settings: object = None  # prepare()'s own= for this X4 (profile.FIND_OWN: a player's own settings; then its window
+                                 # is his, Options.own_window); None: test clients (X4LS_TEST_OWN_PROFILE)
     focus: bool = True           # False: the window gives the keyboard focus back while the client starts
     never_focus: bool = False    # with focus False: for the whole session (a scripted client beside a person at work)
     tile_skip: int = 0           # the window's cell on the tiling grid (other sessions' windows hold the cells before it)
@@ -517,10 +520,26 @@ def client_tail(arm_at=None, checkpoint_at=None, relay_host=None, adaptive=False
         tail += adaptive_tail()
     elif window:
         tail += window_tail(window)
-    return tail + test_desync_tail()
+    return tail + test_desync_tail() + parked_tail()
 
 
 TEST_DESYNC = re.compile(r'([1-8]):(\d{1,7})(:world)?')
+PARKED = re.compile(r'([1-8])(?::(\d{1,4}))?')
+
+
+def parked_tail(text=None):
+    """X4LS_PARKED='K' (or 'K:N'): client K is a parked host, an X4 nobody looks at (native_gate_parked,
+    docs/LAUNCHER.md "A parked host"). It simulates every step and draws one step of every N (30 without N: one
+    frame a second; 0: none). Every client of the session gets the same line and only client K acts on it. ''
+    without it."""
+    text = (os.environ.get('X4LS_PARKED', '') if text is None else text).strip()
+    if not text:
+        return ''
+    found = PARKED.fullmatch(text)
+    if not found or (found.group(2) and int(found.group(2)) > 3600):
+        raise SystemExit(f"X4LS_PARKED must be 'slot' or 'slot:steps' (steps 0..3600), not {text!r}")
+    every = f', every = {int(found.group(2))}' if found.group(2) else ''
+    return f'X4LAN_CONFIG.native_gate_parked = {{slot = {found.group(1)}{every}}}\n'
 
 
 def test_desync_tail(text=None):
@@ -933,6 +952,7 @@ def run(o: Options, log=print):
     extension.verify_overlay(o.overlay)
     install = Path(o.game) if o.game else game.find_install()
     game.verify_exe(install)
+    leave = game.leave_out_for(o.snapshot, install, log)   # every client runs the DLCs the session's save was made with
     lanes = Path(o.lanes) if o.lanes else Path(os.path.splitdrive(str(install))[0] + '\\x4ls-lanes')
     run_dir = o.runs / time.strftime('%Y%m%d-%H%M%S')
     run_dir.mkdir(parents=True)
@@ -991,7 +1011,7 @@ def run(o: Options, log=print):
             start_placer(o, clients, placed)
         for k in local:
             view = lanes / f'c{k}'
-            game.create_view(install, view)
+            game.create_view(install, view, leave_out=leave)
             state['views'].append(str(view))
             save_state(o, state)
             profile_id = profile.PROFILES[k - 1]
@@ -1104,6 +1124,7 @@ def join(o: JoinOptions, log=print):
     extension.verify_overlay(o.overlay)
     install = Path(o.game) if o.game else game.find_install()
     game.verify_exe(install)
+    leave = game.leave_out_for(o.snapshot, install, log)   # the DLCs the session's save was made with, as on the host
     if o.arm_at is not None and time.time() > o.arm_at - o.startup:
         raise SystemExit(f'the arm time is {round(o.arm_at - time.time())} s away, less than --startup {o.startup} s: '
                          'the host has to start again')
@@ -1117,13 +1138,13 @@ def join(o: JoinOptions, log=print):
                    height=o.height, timeout=o.timeout, play=True, close_when_over=o.close_when_over,
                    ended_waits=o.player_closes,
                    display=o.display, focus=o.focus, never_focus=o.never_focus and not o.focus, tile_skip=o.tile_skip,
-                   client_hook=o.client_hook)
+                   client_hook=o.client_hook, own_window=o.own_settings is not None)
     import threading
     placed, started = threading.Event(), []
     if play.display or not play.focus:
         start_placer(play, started, placed)   # the window goes to its monitor as soon as it exists, without the focus
     try:
-        game.create_view(install, view)
+        game.create_view(install, view, leave_out=leave)
         state['views'].append(str(view))
         save_state(o, state)
         target = extension.compose(o.overlay, view / 'extensions', o.slot, int(port), o.token, o.clients, profile_id=profile_id,
@@ -1131,10 +1152,12 @@ def join(o: JoinOptions, log=print):
         installed = run_dir / f'client{o.slot}' / 'installed'
         installed.mkdir(parents=True, exist_ok=True)
         shutil.copyfile(target / 'ui/config.lua', installed / 'x4_lan_lab-config.lua')
-        own = profile.test_own_profile(os.environ.get('X4LS_TEST_OWN_PROFILE'), o.slot)
+        own = o.own_settings
+        if own is None:
+            own = profile.test_own_profile(os.environ.get('X4LS_TEST_OWN_PROFILE'), o.slot)
         profile.prepare(profile_id, [*game.dlc_ids(view), extension.EXTENSION_ID], o.width, o.height, o.snapshot, own=own)
         if own:
-            log(f'client {o.slot}: {profile.last_note} (X4LS_TEST_OWN_PROFILE, test)')
+            log(f'client {o.slot}: {profile.last_note}' + ('' if o.own_settings is not None else ' (X4LS_TEST_OWN_PROFILE, test)'))
         if o.steam_fix:
             steam.fix(o.state / 'steam-fix.json')
         if o.same_pc:
@@ -1198,7 +1221,7 @@ def join_running(o: JoinOptions, log=print):
     run_dir.mkdir(parents=True, exist_ok=True)
     play = Options(clients=o.clients, overlay=o.overlay, snapshot=o.snapshot, tick_hz=o.tick_hz, width=o.width,
                    height=o.height, timeout=o.timeout, play=True, close_when_over=o.close_when_over,
-                   ended_waits=o.player_closes, client_hook=o.client_hook)
+                   ended_waits=o.player_closes, client_hook=o.client_hook, own_window=o.own_settings is not None)
     log(f'client {o.slot}: the running X4 pid {running.proc.pid} (profile {running.profile_id}) plays it, relay '
         f'{host}:{port}; it waits in its start menu for the join files')
     running.started()
@@ -1226,16 +1249,64 @@ def capture_failed(text):
                for line in text.splitlines())
 
 
+# X4 allowed the capture no save for 180 s of game time (native_gate_snapshot.lua's 'native saving unavailable', with the
+# reason X4 gave): live 4 Dec at the Terran cadet start, in a host's capture; the next capture of the same start saved at
+# second 17. Such a capture is made again with a fresh X4, up to CAPTURE_TRIES captures in all.
+CAPTURE_SAVE_REFUSED = 'native saving unavailable'
+CAPTURE_TRIES = 3
+# The capture's rows of that wait, said in the runner's output as they come (X4's reason; and new-session's output moves
+# on meanwhile, which a host's page step counts as progress).
+CAPTURE_SAID = ('NATIVE_SNAPSHOT SAVE_WAIT', 'NATIVE_SNAPSHOT SAVE_REFUSED', 'NATIVE_SNAPSHOT WAIT stage=save_possible',
+                CAPTURE_SAVE_REFUSED)
+
+
 def capture_snapshot(out, gamestart='custom_creative', game_dir=None, lanes=None, timeout=900,
                      runs=ROOT / '.local/runs', state_dir=ROOT / '.local/x4ls', log=print, seed=SESSION_SEED, steam_fix=False,
-                     overlay=None, from_save=None, display=None, focus=True):
+                     overlay=None, from_save=None, display=None, focus=True, tries=CAPTURE_TRIES):
     """One client starts `gamestart` with session seed `seed`, spawns the 12-ship gate fixture and saves
     save_009; copied to `out`. The save header carries the seed, so sessions from it use the same one.
     overlay: a capture overlay built elsewhere (x4ls new-session: native_gate_session_start.build_capture, with the
     per-player start hulls); its hull failures end the capture too.
     from_save (x4ls resume): the client loads this save instead of starting a new game (the overlay's capture script in its
     from-save mode: a fresh fixture and hulls in the loaded world) and the result is its save_010.
-    display, focus: the capture window on that monitor, and (focus False) never with the keyboard focus or the cursor."""
+    display, focus: the capture window on that monitor, and (focus False) never with the keyboard focus or the cursor.
+    A capture X4 refused to save (CAPTURE_SAVE_REFUSED) is made again, up to `tries` captures; any other outcome stands."""
+    for attempt in range(1, tries + 1):
+        outcome = capture_once(out, gamestart, game_dir, lanes, timeout, runs, state_dir, log, seed, steam_fix, overlay,
+                               from_save, display, focus)
+        if outcome != 'refused' or attempt == tries:
+            return 'failed' if outcome == 'refused' else outcome
+        log(f'X4 allowed the capture no save (capture {attempt} of {tries}): a fresh capture X4 starts')
+
+
+def capture_save_wait_tail():
+    """The capture config's line of X4LS_TEST_CAPTURE_SAVE_WAIT=S (test only): X4's save refusal ends the capture after S
+    game seconds instead of 180 (native_gate_snapshot_save_wait), so that a live test sees refused captures made again;
+    '' without it."""
+    text = os.environ.get('X4LS_TEST_CAPTURE_SAVE_WAIT', '').strip()
+    if not text:
+        return ''
+    seconds = float(text)
+    if not 0 < seconds <= 3600:
+        raise SystemExit('X4LS_TEST_CAPTURE_SAVE_WAIT: game seconds, more than 0 and at most 3600')
+    return f'X4LAN_CONFIG.native_gate_snapshot_save_wait = {seconds:g}\n'
+
+
+def say_capture_rows(text, said, log):
+    """The CAPTURE_SAID rows among the whole lines of the capture's log `text` after the first `said` lines, each logged
+    as 'capture: <row>'; returns the count of whole lines now said."""
+    lines = text.splitlines()
+    if lines and not text.endswith('\n'):   # X4 is writing the last one
+        lines.pop()
+    for row in lines[said:]:
+        if any(mark in row for mark in CAPTURE_SAID):
+            log('capture: ' + row.split('NATIVE_SNAPSHOT ', 1)[-1].strip())
+    return max(said, len(lines))
+
+
+def capture_once(out, gamestart, game_dir, lanes, timeout, runs, state_dir, log, seed, steam_fix, overlay, from_save,
+                 display, focus):
+    """One capture X4 (capture_snapshot): 'saved', 'failed', 'timeout', or 'refused' (X4 allowed it no save)."""
     sys.path.insert(0, str(ROOT / 'tools/dev'))
     from native_gate_scenarios import build_capture_overlay
     out = Path(out)
@@ -1262,14 +1333,15 @@ def capture_snapshot(out, gamestart='custom_creative', game_dir=None, lanes=None
         game.create_view(install, view)
         state['views'].append(str(view))
         save_state(o, state)
+        wait = capture_save_wait_tail()
         if from_save:
             extension.compose(overlay, view / 'extensions', 1, 0, '0' * 32, 1,
                               extra={'ui/x4ls_autoload.lua': Path(__file__).with_name('autoload.lua')},
-                              config_tail='X4LAN_CONFIG.x4ls_autoload = true\n')
+                              config_tail='X4LAN_CONFIG.x4ls_autoload = true\n' + wait)
         else:
             extension.compose(overlay, view / 'extensions', 1, 0, '0' * 32, 1,
                               extra={'ui/x4ls_autostart.lua': Path(__file__).with_name('autostart.lua')},
-                              config_tail=f'X4LAN_CONFIG.x4ls_autostart = "{gamestart}"\n')
+                              config_tail=f'X4LAN_CONFIG.x4ls_autostart = "{gamestart}"\n' + wait)
         profile.prepare(profile.CAPTURE_PROFILE, [*game.dlc_ids(view), extension.EXTENSION_ID], o.width, o.height,
                         snapshot=from_save)
         if steam_fix:
@@ -1281,7 +1353,7 @@ def capture_snapshot(out, gamestart='custom_creative', game_dir=None, lanes=None
         save_state(o, state)
         log(f'capture client pid {proc.pid}: ' + (f'loading {Path(from_save).name}' if from_save else f'starting {gamestart}') +
             ', waiting for the fixture save')
-        started, outcome = time.time(), 'timeout'
+        started, outcome, said = time.time(), 'timeout', 0
         background, mutex_freed = bool(os.environ.get('X4LS_BACKGROUND')), False
         while time.time() - started < timeout:
             for _ in range(20):   # 2 s; the window kept on its monitor and without the focus meanwhile
@@ -1302,12 +1374,13 @@ def capture_snapshot(out, gamestart='custom_creative', game_dir=None, lanes=None
                     pass
             path = profile.profile_dir(profile.CAPTURE_PROFILE) / log_name
             text = path.read_text(errors='replace') if path.is_file() else ''
+            said = say_capture_rows(text, said, log)
             if 'NATIVE_SNAPSHOT SAVED' in text:
                 time.sleep(5)  # let X4 finish writing the file
                 outcome = 'saved'
                 break
             if capture_failed(text) or proc.poll() is not None:
-                outcome = 'failed'
+                outcome = 'refused' if CAPTURE_SAVE_REFUSED in text else 'failed'
                 break
         if outcome == 'saved':
             out.parent.mkdir(parents=True, exist_ok=True)
@@ -1316,6 +1389,10 @@ def capture_snapshot(out, gamestart='custom_creative', game_dir=None, lanes=None
     finally:
         if proc and proc.poll() is None:
             kill(proc.pid)
+            try:
+                proc.wait(timeout=60)   # gone before another capture (capture_snapshot's next) looks for a running X4
+            except subprocess.TimeoutExpired:
+                pass
         time.sleep(2)
         profile.collect(profile.CAPTURE_PROFILE, log_name, run_dir / 'client1')
         for v in state['views']:
@@ -1358,6 +1435,19 @@ class LogTail:
         self.offset += len(data)
         *full, self.rest = (self.rest + data).split(b'\n')
         return [line.decode('utf-8', 'replace').rstrip('\r') for line in full]
+
+
+def window_move(o, age, tiled):
+    """monitor_play's window placement at `age` seconds after the start: 'display' (on a chosen monitor the windows are
+    moved as soon as they exist, X4 opens them on the primary one, and once more after the main windows are up), 'grid'
+    (without one, once after 20 s onto the grid at the virtual screen's corner: test windows) or None. Never for a
+    player's own X4 (Options.own_window): until 4 Dec its window was moved to the primary display's corner 20 s after
+    its start, wherever the player's own settings had put it (another display, fullscreen, borderless)."""
+    if o.display and not o.borderless and age < 45:
+        return 'display'
+    if not tiled and not o.borderless and not o.own_window and age > 20:
+        return 'grid'
+    return None
 
 
 def monitor_play(o, run_dir, relay, clients, log):
@@ -1447,13 +1537,12 @@ def monitor_play(o, run_dir, relay, clients, log):
                     line = progress(run_dir, tick_hz, armed_at)
                     if line:
                         log(line + (f", {counts['error']} error row(s) in errors.log" if counts.get('error') else ''))
-                # On a chosen monitor the windows are moved as soon as they exist (X4 opens them on the primary one) and once
-                # more after the main windows are up; without one, once after 20 s as before.
                 if not o.focus and time.time() - started < 120:
                     yield_focus({proc.pid for _, _, proc in clients})
-                if o.display and not o.borderless and time.time() - started < 45:
+                move = window_move(o, time.time() - started, tiled)
+                if move == 'display':
                     tile([proc.pid for _, _, proc in clients], o.width, o.height, 2, o.display, o.tile_skip)
-                elif not tiled and not o.borderless and time.time() - started > 20:
+                elif move == 'grid':
                     tiled = tile([proc.pid for _, _, proc in clients], o.width, o.height, 2, o.display, o.tile_skip) == len(clients)
                 for k, _, proc in clients:
                     for line in tails[k].lines():
@@ -1546,7 +1635,7 @@ def monitor(o, run_dir, relay, clients, log):
             if verdict in ('pass', 'fail', 'diverged'):
                 data = json.loads(report.read_text())
                 return {'outcome': {'pass': 'passed', 'diverged': 'diverged'}.get(verdict, 'relay-failed'), 'verdict': verdict,
-                        'common_ticks': len(data.get('common_ticks') or []), 'digest_mismatch_ticks': data.get('digest_mismatch_ticks'),
+                        'common_ticks': data.get('common_tick_count', len(data.get('common_ticks') or [])), 'digest_mismatch_ticks': data.get('digest_mismatch_ticks'),
                         'first_digest_mismatch': data.get('first_digest_mismatch'), 'seconds': round(time.time() - started)}
         if relay.poll() is not None and len(stopped) == len(clients):
             return {'outcome': 'passed' if relay.returncode == 0 else 'relay-failed', 'relay_exit': relay.returncode,

@@ -29,6 +29,8 @@ SESSION_FILES = (SESSION_JSON, SESSION_SAVE, RECIPE)
 GATE_DLL = 'x4lan_gate_64.dll'
 HOST_SESSION_START = 'x4ep1_gamestart_discover'   # the base start of a session a release kit makes (PLAYTEST.md, ns1)
 HOST_SESSION_MODE = 'coop'
+CONTINUE_COPIES = 'c3'   # milestone_key: the story copies' form of a continued session (c2: with the step watch, 3 Dec;
+                         # c3: its form 2, a step holding another player's object too)
 HEX64 = re.compile(r'[0-9a-f]{64}')
 RELEASE = re.compile(r'[0-9a-z][0-9a-z.-]{0,79}')
 # The recipe's values that go into the overlay's config as Lua: a key of the gate and a literal (a number, true/false,
@@ -363,10 +365,13 @@ def count_restarts(text):
 
 
 def milestone_key(kit, milestone, keep_flight=False):
-    """The folder name of a session continued from a milestone save: the save's and this kit's gate DLL's hashes, and the
-    form of the copy (r: the ships at rest, a session made before that is not taken again; f: their flight kept)."""
+    """The folder name of a session continued from a milestone save: the save's and this kit's gate DLL's hashes, the
+    form of the copy (r: the ships at rest, a session made before that is not taken again; f: their flight kept) and the
+    form of its story copies (CONTINUE_COPIES: a session continued before 3 Dec has copies whose waiting steps keep the
+    taken-out player objects, milestone.watch_copies; it is made again, not taken)."""
     dll = kit.gate_dll
-    return f"continue-{'f' if keep_flight else 'r'}-{sha256_file(milestone)[:16]}-{sha256_file(dll)[:8] if dll else 'nogate'}"
+    return (f"continue-{'f' if keep_flight else 'r'}-{sha256_file(milestone)[:16]}-{sha256_file(dll)[:8] if dll else 'nogate'}"
+            f"-{CONTINUE_COPIES}")
 
 
 def milestone_players(milestone, session=None):

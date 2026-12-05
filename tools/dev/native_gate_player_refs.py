@@ -1,0 +1,602 @@
+"""Every mission's reference to a player points at that mission's own player after a continue (user request, 4 Dec 2026:
+every mission must point at the right player).
+
+x4ls continue takes players 2..N's player objects out of the save (X4 loads one player object only; new ones are made at the
+take and named about tick 130, src/lockstep/launcher/milestone.py). Whatever a script kept OF them points at nothing after
+the load, and a story copy's frames before the take ran as player 1, so they could keep player 1's objects. The user's
+continued three-player game of 3 Dec (c1-t36000) held 73 such references in MD cues: 62 generic offers and missions whose
+$X4LAN_Owner (native_gate_generic_offers.xml: whose selection made them; the sector limit counts each player's own) was
+a removed player, so after the load every player 2..N's offers counted as player 1's; player 2's story held player 1's
+ship as $CurrentPlayerShip and player 1's object as a step's $ApproachObject; a shared prelude step held player 3's
+removed object; and 8 upkeep cues nobody owns held players 2 and 3's ships (right: the ship is the mission's subject).
+Outside MD the Terran cadet's wingmate of player 3 (aiscripts/order.fight.protect.ship.xml) held the removed player as
+$leaderpilot and $X4LAN_Escorted, so it flew loose and was not shown as player 3's escort.
+
+The check (scan + judge, also the CLI below) walks the whole save: every MD cue variable (lists, tables and groups
+followed through the save's pools), every AI script's variables and every mission's objective targets, for the slots'
+player objects and ships (the save's sidecar rows). A cue's player is its mission owner (the owner table the probe keeps
+in md.$X4LAN_Owners / md.$X4LAN_OwnerSlots, the cue or its nearest owned ancestor), else its script's (a slot's story copy
+or claimed stock script, native_gate_milestones.script_owners), else nobody's (a shared script: a step any player may
+take). One row per finding:
+  removed        a player object that the continue takes out (slots 2..N)
+  other          another player's object, in a cue of a player's own
+  unowned_other  a player 2..N's ship in a cue nobody owns (named; not wrong: the upkeep missions of that ship)
+Our own MD scripts (X4LAN_*) keep their own references and are not judged.
+
+The repoint (plan, applied by the continue in its one copy of the save, so every client loads the same file):
+  - a ship, or player 1's object (both are in the save): the value is written anew in the copy (fix=save);
+  - a player 2..N's object (made only at the take): the copy carries the cue and the slot in md-level lists
+    (md.$X4LAN_RefCues, $X4LAN_RefSlots, $X4LAN_RefVars, $X4LAN_RefWant: X4 saves and loads cue references so, as
+    md.$X4LAN_Owners), and this session's MD (refs_md, md/x4lan_player_refs.xml, generated from the session's
+    'continue' block so a joiner's overlay has the same) sets each one to global.$X4LAN_Players.{slot} once the probe
+    has named every slot's new object (fix=md). It also checks every entry, both kinds, and writes one row per entry
+    (PLAYER_REF ... result=repointed|right|wrong|gone|changed) and the count (PLAYER_REFS checked= ... wrong=): a value a
+    script set anew to another object meanwhile is left (changed), a cue that ended is gone;
+  - an AI script holding a removed player: the protect order (the wingmate) is started over at its label start by a
+    signal to the ship it protects (md.$X4LAN_RefShips; native_gate_player_escort.xml's handler), which takes its
+    leader pilot and escort list from the player groups again (fix=signal). Another AI script: named (fix=none).
+  - a reference inside a list, table or group: named (fix=none; the user's save held none).
+A hot joiner loads the gate's join save, which keeps every player object: its references stay as the session's (the
+lists and the MD's instance travel in that save until the repoint ran, so a joiner before it repoints with the others).
+
+    python tools/dev/native_gate_player_refs.py check SAVE [--sidecar JSON] [--live]
+(--live: a save of a running session judged as it is, nothing taken out: only another player's objects are findings.)
+"""
+import argparse
+from collections import Counter, namedtuple
+import gzip
+import json
+from pathlib import Path
+import re
+import sys
+import xml.etree.ElementTree as ET
+
+FORMAT = 'X4LAN_PLAYER_REFS_1'
+MD_FILE = 'md/x4lan_player_refs.xml'
+SCRIPT = 'X4LAN_PlayerRefs'
+LISTS = ('$X4LAN_RefCues', '$X4LAN_RefSlots', '$X4LAN_RefVars', '$X4LAN_RefWant', '$X4LAN_RefShips')
+SIGNAL = 'x4lan_player_repoint'
+ESCORT = 'order.fight.protect.ship'
+VAR = re.compile(r'\$[A-Za-z_][A-Za-z0-9_]{0,63}')
+OURS = re.compile(r'(?i)x4lan')
+OWNED_SCRIPT = re.compile(r'_P([2-8])$')
+MAX_SLOTS = 8
+MAX_VARS = 64
+CHECK_INTERVAL = '1s'
+
+REFS = re.compile(rb'^\s*<refs type="(\w+)">')
+REF = re.compile(rb'^\s*<ref id="(\d+)"')
+ELEMENT = re.compile(rb'^\s*<(value|key|member|param)\b([^>]*?)/>')
+ATTR = re.compile(rb'(\w+)="([^"]*)"')
+CUE = re.compile(rb'^\s*<cue id="(\d+)"([^>]*?)(/?)>')
+SCRIPT_LINE = re.compile(rb'^\s*<script id="\d+" name="([^"]+)"[^>]*?(/?)>')
+ENTITY = re.compile(rb'^\s*<entity id="\[0x([0-9a-f]{1,16})\]"')
+COMPONENT = re.compile(rb'^\s*<component\b([^>]*?)(/?)>')
+MISSION = re.compile(rb'^\s*<mission id="(\d+)"')
+OBJ = re.compile(rb'\[0x([0-9a-f]{1,16})\]')
+POOLED = ('list', 'table', 'group')
+
+
+class RefsError(ValueError):
+    pass
+
+
+def _attrs(text):
+    return {k.decode(): v.decode('utf-8', 'replace') for k, v in ATTR.findall(text)}
+
+
+def _obj(value):
+    m = OBJ.search(value.encode() if isinstance(value, str) else value)
+    return int(m.group(1), 16) if m else None
+
+
+def objects_of(slots):
+    """{saved object number: (slot, 'player'|'ship')} from a sidecar's slot rows ({'1': {'player': hex, 'ship': hex}})."""
+    out = {}
+    for k, row in (slots or {}).items():
+        for kind in ('player', 'ship'):
+            if (row or {}).get(kind):
+                out[int(str(row[kind]), 16)] = (int(k), kind)
+    return out
+
+
+MdRef = namedtuple('MdRef', 'line cue var path obj vtype')
+AiRef = namedtuple('AiRef', 'line script entity var obj target')
+MissionRef = namedtuple('MissionRef', 'line mission obj')
+
+
+class Scan:
+    """What one pass over a save finds (scan())."""
+
+    def __init__(self):
+        self.md, self.ai, self.missions = [], [], []
+        self.parent, self.names, self.script_of = {}, {}, {}
+        self.md_vars = {}             # md-level variables: name -> (type, value)
+        self.md_vars_line = None      # the md-level <vars> line (None: the save has none)
+        self.md_end_line = None       # </md>
+        self.list_end_line = None     # the </refs> of the list pool
+        self.max_ref = 0              # the highest pool ID of any pool
+        self.players = []             # saved numbers of every class="player" component
+        self.lists = {}               # list pool ID -> [(type, value)] of its cue and integer entries (the owner table)
+        self.line_ending = b'\n'
+
+
+def scan(save, objects):
+    """One streaming pass over a save (X4 writes one element per line). objects: {saved number: (slot, kind)}."""
+    s = Scan()
+    hits, children = {}, {}           # pool key -> [(path, obj)], pool key -> [(path, child key)]
+    pool, ref, index = None, None, 0
+    in_md, script, cues, md_level = False, None, [], False
+    in_vars = None                    # 'cue', 'md' or None
+    ai_script, ai_entity, ai_rows, ai_target = None, None, [], None
+    mission = None
+    opener = gzip.open if str(save).endswith('.gz') else open
+    with opener(save, 'rb') as source:
+        for n, line in enumerate(source, 1):
+            text = line.strip()
+            if not text:
+                continue
+            head = text[:12]
+            if pool is not None:
+                if text.startswith(b'</refs>'):
+                    if pool == b'list':
+                        s.list_end_line = n
+                        s.line_ending = line[len(line.rstrip(b'\r\n')):] or b'\n'
+                    pool, ref = None, None
+                    continue
+                m = REF.match(text)
+                if m:
+                    s.max_ref = max(s.max_ref, int(m.group(1)))
+                    ref, index = (pool.decode(), m.group(1).decode()), 0
+                    continue
+                if text.startswith(b'</ref>'):
+                    ref = None
+                    continue
+                if ref is None or ref[0] not in POOLED:
+                    continue
+                m = ELEMENT.match(text)
+                if not m:
+                    continue
+                tag, a = m.group(1), _attrs(m.group(2))
+                if tag == b'member':
+                    piece, kind, value = '{group}', 'component', a.get('id')
+                elif tag == b'key':
+                    piece, kind, value = '{key}', a.get('type'), a.get('value')
+                else:
+                    index += 1
+                    piece, kind, value = ('{%d}' % index) if ref[0] == 'list' else '{value}', a.get('type'), a.get('value')
+                if ref[0] == 'list' and kind in ('cue', 'integer'):
+                    s.lists.setdefault(ref[1], []).append((kind, value))
+                elif ref[0] == 'list':
+                    s.lists.setdefault(ref[1], []).append((kind, None))
+                if kind in POOLED and value:
+                    children.setdefault(ref, []).append((piece, (kind, value)))
+                elif value and value.startswith('[0x'):
+                    obj = _obj(value)
+                    if obj in objects:
+                        hits.setdefault(ref, []).append((piece, obj))
+                continue
+            m = REFS.match(text)
+            if m:
+                pool = m.group(1)
+                continue
+            if head.startswith(b'<md>'):
+                in_md = True
+                continue
+            if in_md:
+                if text.startswith(b'</md>'):
+                    in_md, s.md_end_line = False, n
+                    continue
+                m = SCRIPT_LINE.match(text)
+                if m:
+                    script = None if m.group(2) else m.group(1).decode()
+                    continue
+                if text.startswith(b'</script>'):
+                    script = None
+                    continue
+                m = CUE.match(text)
+                if m:
+                    cid = m.group(1).decode()
+                    a = _attrs(m.group(2))
+                    s.parent[cid] = cues[-1] if cues else None
+                    s.names[cid] = a.get('name') or ('ref' if a.get('ref') else '?')
+                    s.script_of[cid] = script
+                    if not m.group(3):
+                        cues.append(cid)
+                    continue
+                if text.startswith(b'</cue>'):
+                    if cues:
+                        cues.pop()
+                    continue
+                if text.startswith(b'<vars>'):
+                    if cues:
+                        in_vars = 'cue'
+                    elif script is None:
+                        in_vars, s.md_vars_line = 'md', n
+                    continue
+                if text.startswith(b'</vars>'):
+                    in_vars = None
+                    continue
+                if in_vars and text.startswith(b'<value '):
+                    a = _attrs(text)
+                    name, vtype, value = a.get('name'), a.get('type'), a.get('value')
+                    if in_vars == 'md':
+                        s.md_vars[name] = (vtype, value)
+                        continue
+                    if not (name and value and cues):
+                        continue
+                    if vtype in POOLED:
+                        s.md.append(MdRef(n, cues[-1], name, None, (vtype, value), vtype))
+                    elif value.startswith('[0x'):
+                        obj = _obj(value)
+                        if obj in objects:
+                            s.md.append(MdRef(n, cues[-1], name, name, obj, vtype))
+                continue
+            m = COMPONENT.match(text)
+            if m:
+                a = _attrs(m.group(1))
+                if a.get('class') == 'player' and a.get('id'):
+                    s.players.append(_obj(a['id']))
+                continue
+            m = ENTITY.match(text)
+            if m:
+                ai_entity = int(m.group(1), 16)
+                continue
+            if text.startswith(b'<script '):
+                m = SCRIPT_LINE.match(text)
+                if m and not m.group(2):
+                    ai_script, ai_rows, ai_target = m.group(1).decode(), [], None
+                continue
+            if ai_script is not None:
+                if text.startswith(b'</script>'):
+                    s.ai += [r._replace(target=ai_target) for r in ai_rows]
+                    ai_script = None
+                    continue
+                if text.startswith(b'<value ') and b'[0x' in text:
+                    a = _attrs(text)
+                    obj = _obj(a.get('value') or '')
+                    if a.get('name') == '$target':
+                        ai_target = obj
+                    if obj in objects:
+                        ai_rows.append(AiRef(n, ai_script, ai_entity, a.get('name'), obj, None))
+                continue
+            if text.startswith(b'<mission '):
+                m = MISSION.match(text)
+                mission = m.group(1).decode() if m else None
+            if mission and b'[0x' in text:
+                for found in OBJ.findall(text):
+                    obj = int(found, 16)
+                    if obj in objects:
+                        s.missions.append(MissionRef(n, mission, obj))
+            if text.startswith(b'</mission>'):
+                mission = None
+    # the pooled values of the cues: followed through the pools (a pool may hold itself: each walked once per value)
+    md = []
+    for r in s.md:
+        if r.path is not None:
+            md.append(r)
+            continue
+        seen, todo = set(), [(r.var, r.obj)]
+        while todo:
+            path, key = todo.pop()
+            if key in seen:
+                continue
+            seen.add(key)
+            md += [MdRef(r.line, r.cue, r.var, path + piece, obj, r.vtype) for piece, obj in hits.get(key, ())]
+            todo += [(path + piece, child) for piece, child in children.get(key, ())]
+    s.md = md
+    return s
+
+
+def owner_table(s):
+    """{cue: slot} of the probe's owner table in this save (md.$X4LAN_Owners and md.$X4LAN_OwnerSlots, in step)."""
+    cues = s.lists.get((s.md_vars.get('$X4LAN_Owners') or (None, None))[1]) or []
+    slots = s.lists.get((s.md_vars.get('$X4LAN_OwnerSlots') or (None, None))[1]) or []
+    out = {}
+    for (kind, value), (skind, slot) in zip(cues, slots):
+        if kind == 'cue' and value and skind == 'integer':
+            out[value] = int(slot or 0)
+    return out
+
+
+def owner(s, cue, table, scripts):
+    """(slot, how) of a cue: the owner table (the cue or its nearest owned ancestor), else its script's slot, else (None, '-')."""
+    at, depth = cue, 0
+    while at and depth < 64:
+        if table.get(at):
+            return table[at], 'table'
+        at, depth = s.parent.get(at), depth + 1
+    name = s.script_of.get(cue) or ''
+    if name in scripts:
+        return int(scripts[name]), 'script'
+    m = OWNED_SCRIPT.search(name)
+    if m:
+        return int(m.group(1)), 'script'
+    return None, '-'
+
+
+def cue_path(s, cue):
+    parts, at = [], cue
+    while at:
+        parts.append(s.names.get(at, '?'))
+        at = s.parent.get(at)
+    return '%s.%s' % (s.script_of.get(cue), '.'.join(reversed(parts)))
+
+
+Finding = namedtuple('Finding', 'why fix where owner how held kind obj cue path var line target')
+
+
+def judge(s, objects, removed, scripts=None, keep=None):
+    """(findings, counts): one Finding per reference that is not its holder's own current object. removed: the saved
+    numbers of the player objects the continue takes out (empty: a save judged as it is). keep: X4's own player object."""
+    table, scripts = owner_table(s), scripts or {}
+    ships = {slot: obj for obj, (slot, kind) in objects.items() if kind == 'ship'}
+    players = {slot: obj for obj, (slot, kind) in objects.items() if kind == 'player'}
+    if keep is not None:
+        players[1] = keep
+    out, counts = [], Counter()
+    for r in s.md:
+        script = s.script_of.get(r.cue) or ''
+        if OURS.search(script):
+            counts['ours'] += 1
+            continue
+        held, kind = objects[r.obj]
+        slot, how = owner(s, r.cue, table, scripts)
+        why, target = None, None
+        if kind == 'player' and r.obj in removed:
+            why, target = 'removed', slot or held
+        elif slot and held != slot:
+            why, target = 'other', slot
+        elif not slot and kind == 'ship' and held != 1:
+            why = 'unowned_other'
+        if why is None:
+            counts['own'] += 1
+            continue
+        if why == 'unowned_other':
+            fix = 'none'
+        elif r.path != r.var:
+            fix = 'unsupported'      # inside a list, table or group
+        elif kind == 'player' and target != 1:
+            fix = 'md'               # a player 2..N's object: made at the take
+        else:
+            fix = 'save'             # a ship, or player 1's object: both in the save
+        if fix == 'save' and (ships if kind == 'ship' else players).get(target) is None:
+            fix = 'unsupported'
+        out.append(Finding(why, fix, 'md', slot, how, held, kind, r.obj, r.cue, cue_path(s, r.cue), r.path, r.line, target))
+    for r in s.ai:
+        if r.obj not in removed:
+            continue
+        held, kind = objects[r.obj]
+        fix = 'signal' if r.script == ESCORT and r.target else 'none'
+        out.append(Finding('removed', fix, 'ai', None, '-', held, kind, r.obj, r.entity, r.script, r.var, r.line, r.target))
+    for r in s.missions:
+        held, kind = objects[r.obj]
+        if r.obj in removed:
+            out.append(Finding('removed', 'none', 'mission', None, '-', held, kind, r.obj, r.mission, cue_path(s, r.mission), 'target',
+                               r.line, None))
+    return out, counts
+
+
+def row(f):
+    """The finding's row (the continue's log, the CLI)."""
+    cue = f.cue if f.where != 'ai' else '0x%x' % f.cue if f.cue is not None else '-'
+    return (f"PLAYER_REF why={f.why} fix={f.fix} where={f.where} owner={f.owner or '-'}/{f.how} holds={f.held}:{f.kind} "
+            f"obj=0x{f.obj:x} cue={cue} path={f.path} var={f.var}"
+            + ((f' target=0x{f.target:x}' if f.where == 'ai' else f' target={f.target}') if f.target else ''))
+
+
+Plan = namedtuple('Plan', 'edits entries vars ships slots findings counts')
+
+
+def plan(s, findings, objects, keep=None):
+    """The copy's edits for these findings: {source line number: bytes to write in its place}, the MD entries
+    [(cue, slot, var index, want)] (want: a saved number, or 0 for the slot's new player object), the variables' names,
+    the ships to signal, the slots whose new objects the MD waits for. Raises RefsError on a save it cannot edit."""
+    ships = {slot: obj for obj, (slot, kind) in objects.items() if kind == 'ship'}
+    players = {slot: obj for obj, (slot, kind) in objects.items() if kind == 'player'}
+    if keep is not None:
+        players[1] = keep
+    rewrites, entries, names, signal = {}, [], [], []
+    for f in findings:
+        if f.fix == 'save':
+            want = (ships if f.kind == 'ship' else players)[f.target]
+            rewrites[f.line] = (f.obj, want)
+        elif f.fix == 'md':
+            want = 0
+        elif f.fix == 'signal':
+            if f.target not in signal:
+                signal.append(f.target)
+            continue
+        else:
+            continue
+        if not VAR.fullmatch(f.var or ''):
+            raise RefsError(f'variable name {f.var!r}')
+        if f.var not in names:
+            names.append(f.var)
+        entries.append((f.cue, f.target, names.index(f.var) + 1, want))
+    if len(names) > MAX_VARS:
+        raise RefsError(f'{len(names)} variable names (at most {MAX_VARS})')
+    slots = sorted({e[1] for e in entries if e[3] == 0})
+    counts = Counter(f.fix for f in findings)
+    edits = {}
+    if entries or signal:
+        if s.list_end_line is None or s.md_end_line is None:
+            raise RefsError('the save has no list pool or no md section')
+        end = s.line_ending
+        first = s.max_ref + 1
+        ids = list(range(first, first + len(LISTS)))
+        columns = ([('cue', e[0]) for e in entries], [('integer', e[1]) for e in entries], [('integer', e[2]) for e in entries],
+                   [('component', e[3]) if e[3] else ('integer', 0) for e in entries], [('component', o) for o in signal])
+        pools = b''
+        for pid, column in zip(ids, columns):
+            if not column:
+                pools += b'<ref id="%d"/>' % pid + end
+                continue
+            pools += b'<ref id="%d">' % pid + end
+            for kind, value in column:
+                if kind == 'component':
+                    pools += b'<value type="component" value="[0x%x]"/>' % value + end
+                elif kind == 'integer' and not value:
+                    pools += b'<value type="integer"/>' + end
+                else:
+                    pools += b'<value type="%s" value="%s"/>' % (kind.encode(), str(value).encode()) + end
+            pools += b'</ref>' + end
+        edits[s.list_end_line] = ('before', pools)
+        values = b''.join(b'<value name="%s" type="list" value="%d"/>' % (name.encode(), pid) + end for name, pid in zip(LISTS, ids))
+        if s.md_vars_line is not None:
+            edits[s.md_vars_line] = ('after', values)
+        else:
+            edits[s.md_end_line] = ('before', b'<vars>' + end + values + b'</vars>' + end)
+        for name in LISTS:
+            if name in s.md_vars:
+                raise RefsError(f'the save holds md.{name} already (a repoint that never ran)')
+    for line, (was, want) in rewrites.items():
+        if line in edits:
+            raise RefsError(f'line {line} edited twice')
+        edits[line] = ('value', was, want)
+    return Plan(edits, entries, names, signal, slots, findings, counts)
+
+
+def rewrite(line, edit):
+    """What the copy writes for a source line with an edit (plan().edits): the line with its value written anew, or the
+    line with lines inserted before or after it."""
+    if edit[0] == 'before':
+        return edit[1] + line
+    if edit[0] == 'after':
+        return line + edit[1]
+    _, was, want = edit
+    old = b'[0x%x]' % was
+    if line.count(old) != 1:
+        raise RefsError(f'a rewritten line does not hold {old.decode()} once: {line[:120]!r}')
+    return line.replace(old, b'[0x%x]' % want)
+
+
+def block(p):
+    """The 'refs' part of a continued session's 'continue' block (session.json; a joiner's overlay makes the MD from it)."""
+    return {'format': FORMAT, 'vars': list(p.vars), 'slots': list(p.slots), 'entries': len(p.entries), 'ships': len(p.ships),
+            'findings': dict(Counter(f'{f.why}:{f.fix}' for f in p.findings))}
+
+
+def check_block(refs):
+    """A session's refs block, checked (its names reach the generated MD)."""
+    if not isinstance(refs, dict) or refs.get('format') != FORMAT:
+        raise RefsError('refs: not a player references block')
+    names = refs.get('vars') or []
+    if not isinstance(names, list) or len(names) > MAX_VARS or not all(isinstance(v, str) and VAR.fullmatch(v) for v in names) \
+            or len(set(names)) != len(names):
+        raise RefsError('refs: vars')
+    slots = refs.get('slots') or []
+    if not isinstance(slots, list) or not all(type(k) is int and 2 <= k <= MAX_SLOTS for k in slots) or len(set(slots)) != len(slots):
+        raise RefsError('refs: slots')
+    for key in ('entries', 'ships'):
+        if type(refs.get(key, 0)) is not int or not 0 <= refs.get(key, 0) <= 100000:
+            raise RefsError(f'refs: {key}')
+    return refs
+
+
+def refs_md(refs):
+    """md/x4lan_player_refs.xml of a continued session (its 'continue' block's refs): once every slot it repoints to has its
+    new player object (the probe's naming, global.$X4LAN_Players), every entry the continue put in the save's lists is
+    set (a player 2..N's object) and checked, one row each and the count; the protected ships are signalled. An instance
+    per set of lists: they are removed at once, so a later continue's lists make a new one."""
+    refs = check_block(refs)
+    names, slots = refs.get('vars') or [], refs.get('slots') or []
+    root = ET.Element('mdscript', {'name': SCRIPT, 'xmlns:xsi': 'http://www.w3.org/2001/XMLSchema-instance',
+                                   'xsi:noNamespaceSchemaLocation': 'md.xsd'})
+    cue = ET.SubElement(ET.SubElement(root, 'cues'), 'cue', {'name': 'Repoint', 'instantiate': 'true', 'checkinterval': CHECK_INTERVAL})
+    ready = ' and '.join([f'md.{LISTS[0]}?', 'global.$X4LAN_Players?'] + [f'@global.$X4LAN_Players.{{{k}}}.exists' for k in slots])
+    ET.SubElement(ET.SubElement(cue, 'conditions'), 'check_value', {'value': ready})
+    a = ET.SubElement(cue, 'actions')
+    for local, name in zip(('$cues', '$slots', '$vars', '$want', '$ships'), LISTS):
+        ET.SubElement(a, 'set_value', {'name': local, 'exact': f'if md.{name}? then md.{name} else []'})
+        ET.SubElement(a, 'remove_value', {'name': f'md.{name}'})
+    ET.SubElement(a, 'set_value', {'name': '$names', 'exact': '[' + ', '.join(f"'{n}'" for n in names) + ']'})
+    for counter in ('$repointed', '$right', '$wrong', '$gone', '$changed', '$signalled'):
+        ET.SubElement(a, 'set_value', {'name': counter, 'exact': '0'})
+    each = ET.SubElement(a, 'do_all', {'exact': '$cues.count', 'counter': '$i'})
+    ET.SubElement(each, 'set_value', {'name': '$c', 'exact': '$cues.{$i}'})
+    ET.SubElement(each, 'set_value', {'name': '$k', 'exact': '@$slots.{$i}'})
+    ET.SubElement(each, 'set_value', {'name': '$w', 'exact': 'if typeof $want.{$i} == datatype.component then $want.{$i} '
+                                                             'else @global.$X4LAN_Players.{$k}'})
+    ET.SubElement(each, 'set_value', {'name': '$was', 'exact': 'null'})
+    ET.SubElement(each, 'set_value', {'name': '$now', 'exact': 'null'})
+    ET.SubElement(each, 'set_value', {'name': '$result', 'exact': "'gone'"})
+    alive = ET.SubElement(each, 'do_if', {'value': 'typeof $c == datatype.cue'})
+    for index, name in enumerate(names, 1):
+        branch = ET.SubElement(alive, 'do_if' if index == 1 else 'do_elseif', {'value': f'@$vars.{{$i}} == {index}'})
+        ET.SubElement(branch, 'set_value', {'name': '$was', 'exact': f'@$c.{name}'})
+        # gone (the removed object reads as null) or another player's object: the slot's own; anything else a script
+        # set meanwhile stays
+        moved = ET.SubElement(branch, 'do_if', {'value': '@$w.exists and $was != $w and (not @$was.exists or '
+                                                         '@global.$X4LAN_Players.indexof.{$was})'})
+        ET.SubElement(moved, 'set_value', {'name': f'$c.{name}', 'exact': '$w'})
+        ET.SubElement(moved, 'set_value', {'name': '$repointed', 'exact': '1', 'operation': 'add'})
+        ET.SubElement(branch, 'set_value', {'name': '$now', 'exact': f'@$c.{name}'})
+    judged = ET.SubElement(alive, 'do_if', {'value': '$now == $w and @$w.exists'})
+    ET.SubElement(judged, 'set_value', {'name': '$result', 'exact': "if $was == $w then 'right' else 'repointed'"})
+    ET.SubElement(judged, 'set_value', {'name': '$right', 'exact': '1', 'operation': 'add'})
+    wrong = ET.SubElement(alive, 'do_elseif', {'value': 'not @$now.exists or @global.$X4LAN_Players.indexof.{$now} or '
+                                                        '@player.entity.$X4LAN_Pilots.{$now}.exists'})
+    ET.SubElement(wrong, 'set_value', {'name': '$result', 'exact': "'wrong'"})
+    ET.SubElement(wrong, 'set_value', {'name': '$wrong', 'exact': '1', 'operation': 'add'})
+    changed = ET.SubElement(alive, 'do_else')
+    ET.SubElement(changed, 'set_value', {'name': '$result', 'exact': "'changed'"})
+    ET.SubElement(changed, 'set_value', {'name': '$changed', 'exact': '1', 'operation': 'add'})
+    gone = ET.SubElement(each, 'do_if', {'value': "$result == 'gone'"})
+    ET.SubElement(gone, 'set_value', {'name': '$gone', 'exact': '1', 'operation': 'add'})
+    ET.SubElement(each, 'debug_text', {'text': "'[X4LAN] PLAYER_REF n=%s slot=%s cue=%s var=%s was=%s now=%s result=%s time=%s'"
+                                               ".[$i, $k, $c, @$names.{@$vars.{$i}}, $was, $now, $result, player.age]"})
+    signal = ET.SubElement(a, 'do_all', {'exact': '$ships.count', 'counter': '$i'})
+    alive = ET.SubElement(signal, 'do_if', {'value': '@$ships.{$i}.exists'})
+    ET.SubElement(alive, 'signal_objects', {'object': '$ships.{$i}', 'param': f"'{SIGNAL}'"})
+    ET.SubElement(alive, 'set_value', {'name': '$signalled', 'exact': '1', 'operation': 'add'})
+    ET.SubElement(a, 'debug_text', {'text': "'[X4LAN] PLAYER_REFS checked=%s repointed=%s right=%s wrong=%s gone=%s changed=%s "
+                                            "ships=%s/%s vars=" + ','.join(names) + " time=%s'.[$cues.count, $repointed, $right, "
+                                            "$wrong, $gone, $changed, $signalled, $ships.count, player.age]"})
+    ET.indent(root, ' ')
+    return ('<?xml version="1.0" encoding="utf-8"?>\n'
+            '<!-- Generated by tools/dev/native_gate_player_refs.py for one continued session (overlay only, never in git). -->\n'
+            + ET.tostring(root, encoding='unicode') + '\n')
+
+
+def write_md(out, session):
+    """The refs MD of a continued session in an overlay folder; [] when its continue block repoints nothing in MD."""
+    refs = ((session or {}).get('continue') or {}).get('refs')
+    if not refs or not (refs.get('entries') or refs.get('ships')):
+        return []
+    path = Path(out) / MD_FILE
+    path.parent.mkdir(parents=True, exist_ok=True)
+    path.write_text(refs_md(refs), encoding='utf-8')
+    return [MD_FILE]
+
+
+def main(argv=None):
+    ap = argparse.ArgumentParser(description=__doc__.split('\n\n')[0])
+    sub = ap.add_subparsers(dest='cmd', required=True)
+    c = sub.add_parser('check', help='every player reference of a save that is not its holder\'s own (one row each, the count)')
+    c.add_argument('save')
+    c.add_argument('--sidecar', help='the save\'s sidecar (default: SAVE without .xml.gz, .json)')
+    c.add_argument('--live', action='store_true', help='judge the save as it is (nothing taken out)')
+    args = ap.parse_args(argv)
+    save = Path(args.save)
+    sidecar = Path(args.sidecar) if args.sidecar else save.with_name(save.name[:-len('.xml.gz')] + '.json')
+    side = json.loads(sidecar.read_text(encoding='utf-8'))
+    objects = objects_of(side.get('slots'))
+    s = scan(save, objects)
+    keep = objects_of({'1': (side.get('slots') or {}).get('1') or {}})
+    keep = next((o for o, (k, kind) in keep.items() if kind == 'player'), None)
+    removed = set() if args.live else {o for o in s.players if o != keep and o in objects}
+    import native_gate_milestones as milestones
+    findings, counts = judge(s, objects, removed, milestones.script_owners((side.get('session') or {}).get('slots')), keep)
+    for f in findings:
+        print(row(f))
+    total = Counter(f.why for f in findings)
+    wrong = sum(n for why, n in total.items() if why != 'unowned_other')
+    print(f"PLAYER_REFS findings={len(findings)} wrong={wrong} " + ' '.join(f'{k}={v}' for k, v in sorted(total.items()))
+          + f" own={counts['own']} ours={counts['ours']}")
+    return 1 if wrong else 0
+
+
+if __name__ == '__main__':
+    sys.path.insert(0, str(Path(__file__).resolve().parent))
+    sys.exit(main())

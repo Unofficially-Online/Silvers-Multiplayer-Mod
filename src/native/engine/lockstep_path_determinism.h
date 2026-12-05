@@ -98,6 +98,38 @@ static unsigned char *path_det_budget_manager;
 static int path_det_budget_applied,path_det_budget_restored;
 static uint64_t path_det_frames,path_det_stamped,path_det_current,path_det_stale,path_det_skipped,path_det_budget_frames;
 static uint64_t path_det_order_hash,path_det_stamp_hash,path_det_last_time,path_det_unmapped,path_det_created;
+/* native_gate_nav_walk_stamp (path_det_restamp, a session default): a controller the walk finds already current (a
+ * reader refreshed it between the bank flip and the walk, at its own thread's time) gets the walk's stamp, the frame's
+ * own game time, as if the walk had refreshed it. The user's 60 Hz game of 4 Dec (two players far apart) parted at the
+ * census of 12600 on one ship's timing root only: the stamp, 215.3497 on client 1, 215.3663 on client 2, one step
+ * apart, everything else equal. PATH_DETERMINISM there: equal at 12440; at 12500 client 1 had found 4 controllers more
+ * already current than client 2 (stamped 122399152 vs 122399156, current 1386102 vs 1386098) and the stamps hash
+ * parted; 13 by 12560. A journal replay of that game (client 1, the real game's inputs) refreshed the ship every
+ * tick and gave client 2's value at 12600: something on client 1 alone refreshed batched controllers before the walk
+ * at another time. The NAV_STORES counts of three runs name no other thread: the reader is client 1's own MoveWorker
+ * (the gate's UI thread) in a phase NAV_LOCAL_HOLD does not cover. Whoever the reader is, the stamp it left is
+ * replaced here; the cursor it set is the walk's (current means cursor = the read bank), the pose it copied is the
+ * same bank's. Counted: restamped (status). Unbatched controllers are not walked: their lazy refresh stays the
+ * reader's. */
+static volatile LONG path_det_restamp;
+static uint64_t path_det_restamped;
+/* native_gate_nav_early_read = {every=N, count=K} (a TEST switch, diagnostic): on client 1 only (stats.slot <= 1), every N
+ * ticks, the walk's first K controllers are refreshed before the walk at a time of client 1's own (the thread's time
+ * one ulp past the last step's), after the bank flip: a deliberate client-local early reader, like the user's game's.
+ * Counted: early_calls, early_refreshed (the cursor moved: the read happened after the flip). */
+static unsigned path_det_early_every,path_det_early_count;
+static uint64_t path_det_early_calls,path_det_early_refreshed;
+static unsigned (*path_det_early_slot_test)(void);
+static void path_det_early(path_det_refresh_fn refresh,unsigned char *tls,unsigned count,double before) {
+    const unsigned slot=path_det_early_slot_test?path_det_early_slot_test():stats.slot;
+    if(!path_det_early_every || slot>1 || !stats.issued || stats.issued%path_det_early_every) return;
+    const double at=nextafter(before,INFINITY);
+    for(unsigned i=0;i<count && i<path_det_early_count;i++) {
+        unsigned char *c=path_det_items[i].controller;const uint32_t cursor=*(volatile uint32_t*)(c+0xc8);
+        memcpy(tls+PATH_DET_TLS_TIME,&at,8);refresh(c);memcpy(tls+PATH_DET_TLS_TIME,&before,8);
+        ++path_det_early_calls;if(*(volatile uint32_t*)(c+0xc8)!=cursor) ++path_det_early_refreshed;
+    }
+}
 /* The batches as walked: list order, batch sizes and cursor positions by saved ID. It must
  * agree between clients for native_gate_path_budget, whose decision follows exactly these. */
 static uint64_t path_det_walk_hash;
@@ -118,6 +150,30 @@ static __attribute__((unused)) int path_det_item_order(const void *a,const void 
  * An LSD radix sort (stable; byte passes whose bytes are all equal skipped, then the class) instead of qsort: on the
  * laptop's rk9 battle a rebuild (41% of the frames) sorted 10,200 items in 0.85 ms. */
 static path_det_item path_det_sort_tmp[PATH_DET_CAPACITY];
+/* NAV_STORES and the store owner (lockstep_nav_refresh_watch.h): the walk's thread (the MoveWorker; 0 before the first
+ * walk), whether it is inside the walk now, and (path_det_set_on, the diagnostic's batched split) the walk's controllers as
+ * a sorted pointer set, published by a flip between two buffers at each rebuild (a reader racing two rebuilds may
+ * misclassify one diagnostic count, nothing else reads it). */
+static volatile DWORD path_det_walk_thread;
+static volatile LONG path_det_walking,path_det_set_on,path_det_set_index;
+static uintptr_t path_det_set[2][PATH_DET_CAPACITY];static volatile LONG path_det_set_count[2];
+static int path_det_ptr_order(const void *a,const void *b) {
+    const uintptr_t x=*(const uintptr_t*)a,y=*(const uintptr_t*)b;return x<y?-1:x>y;
+}
+static void path_det_set_publish(const path_det_item *items,unsigned n) {
+    const LONG next=1-InterlockedCompareExchange(&path_det_set_index,0,0);uintptr_t *set=path_det_set[next];
+    for(unsigned i=0;i<n;i++) set[i]=(uintptr_t)items[i].controller;
+    qsort(set,n,sizeof(*set),path_det_ptr_order);
+    InterlockedExchange(&path_det_set_count[next],(LONG)n);InterlockedExchange(&path_det_set_index,next);
+}
+/* 1: the controller was in the last published walk; 0 not; -1 no set. */
+static int path_det_set_has(uintptr_t controller) {
+    if(!path_det_set_on) return -1;
+    const LONG at=InterlockedCompareExchange(&path_det_set_index,0,0);const uintptr_t *set=path_det_set[at];
+    LONG lo=0,hi=path_det_set_count[at]-1;
+    while(lo<=hi) {const LONG mid=lo+(hi-lo)/2;if(set[mid]==controller) return 1;if(set[mid]<controller) lo=mid+1;else hi=mid-1;}
+    return 0;
+}
 static void path_det_sort_items(path_det_item *items,unsigned n) {
     static uint32_t counts[9][256];
     memset(counts,0,sizeof(counts));
@@ -255,6 +311,7 @@ static int path_det_collect(unsigned char *manager,const unsigned char *nav_vtab
         path_det_seq_valid=0;return 2;
     }
     QueryPerformanceCounter(&sort_end);path_det_sort_us=path_det_elapsed_us(sort_start,sort_end);
+    if(path_det_set_on) path_det_set_publish(path_det_items,n);
     path_det_items_valid=1;return 1;
 }
 static int path_det_refresh_frame(path_det_refresh_fn refresh,path_det_sync_fn sync,unsigned char *manager,
@@ -270,10 +327,11 @@ static int path_det_refresh_frame(path_det_refresh_fn refresh,path_det_sync_fn s
     int ok=0;
     __try {
         double before,now;memcpy(&before,&saved_time,8);
+        if(path_det_early_every) path_det_early(refresh,tls,count,before);   /* the test switch: client 1's own early reader */
         sync();memcpy(&now,tls+PATH_DET_TLS_TIME,8);
         uint32_t bank=*read_bank;path_det_stage="time";
         if(isfinite(now) && now>before && bank<=1) {
-            uint64_t order=0xcbf29ce484222325ULL,stamp=order,stamped=0,current=0,stale=0;path_det_stage="refresh";
+            uint64_t order=0xcbf29ce484222325ULL,stamp=order,stamped=0,current=0,stale=0,restamped=0;path_det_stage="refresh";
             for(unsigned i=0;i<count;i++) {
                 /* Two stages ahead: the controller's lines, then (its pointers read) the bank's state and transition entry. */
                 if(i+16<count) {unsigned char *ahead=path_det_items[i+16].controller;__builtin_prefetch(ahead);__builtin_prefetch(ahead+0xc0);}
@@ -290,6 +348,10 @@ static int path_det_refresh_frame(path_det_refresh_fn refresh,path_det_sync_fn s
                 unsigned char *c=path_det_items[i].controller;
                 uint32_t cursor=*(volatile uint32_t*)(c+0xc8);
                 refresh(c);
+                if(cursor==bank && path_det_restamp) {   /* current before the walk: the reader's stamp becomes the walk's */
+                    uint64_t held,mine;memcpy(&held,c+0xc0,8);memcpy(&mine,&now,8);
+                    if(held!=mine) {memcpy(c+0xc0,&now,8);++restamped;}
+                }
                 uint64_t when;memcpy(&when,c+0xc0,8);uint32_t after=*(volatile uint32_t*)(c+0xc8);double t;memcpy(&t,&when,8);
                 if(cursor==bank) ++current;else if(after==bank && t==now) ++stamped;else ++stale;
                 if(path_det_items[i].klass!=PATH_DET_LOCAL) { /* Only portable keys are comparable across clients. */
@@ -300,7 +362,7 @@ static int path_det_refresh_frame(path_det_refresh_fn refresh,path_det_sync_fn s
                     stamp=path_det_fnv(path_det_fnv(path_det_fnv(stamp,&path_det_items[i].id,8),&when,8),&relation,4);
                 }
             }
-            path_det_stamped+=stamped;path_det_current+=current;path_det_stale+=stale;path_det_skipped+=skipped;
+            path_det_stamped+=stamped;path_det_current+=current;path_det_stale+=stale;path_det_skipped+=skipped;path_det_restamped+=restamped;
             path_det_order_hash=order;path_det_stamp_hash=stamp;memcpy(&path_det_last_time,&now,8);
             path_det_last_count=count;path_det_last_bank=bank;++path_det_frames;path_det_stage="done";ok=1;
         }
@@ -315,8 +377,10 @@ static int path_det_refresh_frame(path_det_refresh_fn refresh,path_det_sync_fn s
 static int path_det_frame(unsigned char *manager) {
     void **slots=*(void***)((unsigned char*)NtCurrentTeb()+0x58);
     if(!slots || !slots[0]) {path_det_stage="tls";return 0;}
-    return path_det_refresh_frame((path_det_refresh_fn)(X4P(PATH_DET_REFRESH)),(path_det_sync_fn)(X4P(PATH_DET_SYNC)),
+    path_det_walk_thread=GetCurrentThreadId();InterlockedExchange(&path_det_walking,1);
+    const int ok=path_det_refresh_frame((path_det_refresh_fn)(X4P(PATH_DET_REFRESH)),(path_det_sync_fn)(X4P(PATH_DET_SYNC)),
         manager,(unsigned char*)slots[0],X4P(PATH_DET_NAV_VTABLE),(const volatile uint32_t*)(X4P(PATH_DET_READ_BANK)));
+    InterlockedExchange(&path_det_walking,0);return ok;
 }
 #endif
 /* Runs on MoveWorker before the pass is released. One manager is tracked; a
@@ -370,10 +434,25 @@ static int path_det_arm(unsigned mask) {
        !path_installed || ((mask&PATH_DET_REFRESH_BIT) && !(path_options&1)) || !path_det_pins()) return 0;
     path_det_mask=mask;InterlockedExchange(&path_det_armed,1);return 1;
 }
+/* gate.path_determinism_restamp(): native_gate_nav_walk_stamp, after the walk is armed (bit 1), before the first admitted
+ * frame, on the UI thread. Again: 1. */
+static int path_det_restamp_arm(void) {
+    if(path_det_restamp) return 1;
+    if(!path_det_armed || !(path_det_mask&PATH_DET_REFRESH_BIT) || !stats.active || stats.issued || GetCurrentThreadId()!=ui_thread) return 0;
+    InterlockedExchange(&path_det_restamp,1);return 1;
+}
+/* gate.path_determinism_early(every, count): the test switch, armed like the restamp. */
+static int path_det_early_arm(unsigned every,unsigned count) {
+    if(!every || every>100000u || !count || count>64u) return 0;
+    if(path_det_early_every) return path_det_early_every==every && path_det_early_count==count;
+    if(!path_det_armed || !(path_det_mask&PATH_DET_REFRESH_BIT) || !stats.active || stats.issued || GetCurrentThreadId()!=ui_thread) return 0;
+    path_det_early_count=count;path_det_early_every=every;return 1;
+}
 static int path_det_status(char *out,size_t capacity) {
     int n=snprintf(out,capacity,"armed=%ld mask=%u frames=%llu count=%u bank=%u time=%016llx stamped=%llu current=%llu stale=%llu skipped=%llu "
         "unmapped=%llu order=%016llx stamps=%016llx budget_frames=%llu budget_applied=%d budget_restored=%d stage=%s failures=%lld "
-        "collect_us=%llu sort_us=%llu refresh_us=%llu total_us=%llu max_total_us=%llu reuses=%llu rebuilds=%llu lookups=%llu id_hits=%llu created=%llu walk=%016llx",
+        "collect_us=%llu sort_us=%llu refresh_us=%llu total_us=%llu max_total_us=%llu reuses=%llu rebuilds=%llu lookups=%llu id_hits=%llu created=%llu walk=%016llx "
+        "restamp=%ld restamped=%llu early=%u:%u early_calls=%llu early_refreshed=%llu",
         path_det_armed,path_det_mask,(unsigned long long)path_det_frames,path_det_last_count,path_det_last_bank,(unsigned long long)path_det_last_time,
         (unsigned long long)path_det_stamped,(unsigned long long)path_det_current,(unsigned long long)path_det_stale,
         (unsigned long long)path_det_skipped,(unsigned long long)path_det_unmapped,(unsigned long long)path_det_order_hash,(unsigned long long)path_det_stamp_hash,
@@ -381,6 +460,7 @@ static int path_det_status(char *out,size_t capacity) {
         (unsigned long long)path_det_collect_us,(unsigned long long)path_det_sort_us,(unsigned long long)path_det_refresh_us,
         (unsigned long long)path_det_total_us,(unsigned long long)path_det_max_total_us,(unsigned long long)path_det_reuses,
         (unsigned long long)path_det_rebuilds,(unsigned long long)path_det_lookups,(unsigned long long)path_det_id_hits,
-        (unsigned long long)path_det_created,(unsigned long long)path_det_walk_hash);
+        (unsigned long long)path_det_created,(unsigned long long)path_det_walk_hash,path_det_restamp,(unsigned long long)path_det_restamped,
+        path_det_early_every,path_det_early_count,(unsigned long long)path_det_early_calls,(unsigned long long)path_det_early_refreshed);
     return n>0 && (size_t)n<capacity?n:0;
 }

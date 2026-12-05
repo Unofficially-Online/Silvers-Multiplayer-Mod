@@ -9,7 +9,7 @@ disposable profile.
 | Command | What it does |
 |---|---|
 | `doctor [--overlay DIR]` | Finds X4 through Steam's library folders, verifies that `X4.exe` is a build the gate accepts (9.00 or its 2 Dec hotfix, [X4-BUILDS.md](X4-BUILDS.md)), and checks that directly started clients can reach Steam |
-| `snapshot --out FILE [--gamestart custom_creative]` | One client starts a new game, spawns the 12-ship gate fixture and saves it; FILE is the starting snapshot |
+| `snapshot --out FILE [--gamestart custom_creative]` | One client starts a new game, spawns the 12-ship gate fixture and saves it; FILE is the starting snapshot. X4 may refuse the save for a while (a story start's first lines): the capture waits up to 180 s of game time and says X4's reason (`capture: SAVE_WAIT ... reason=...`; live 4 Dec at the Terran cadet start: `cutscene`, the wingmate's call, 8.5 s); a capture X4 refused that long is made again with a fresh X4, up to 3 captures (`session.capture_snapshot`, also for `new-session` and `resume`; 4 Dec). Test only: `X4LS_TEST_CAPTURE_SAVE_WAIT=S` ends the wait after S game seconds |
 | `session --clients N --overlay DIR [--snapshot FILE] [--ticks T] [--observe] [--lookahead 1] [--fast] [--steam-fix]` | Starts the relay and N clients, tiles their windows, waits for the relay to finish, collects logs into `.local/runs/<time>/` and cleans up |
 | `play --overlay DIR --snapshot FILE [--stall-drop 15] [--timeout 0]` | A session for people (docs/PLAYTEST.md): desyncs are silent (relay `--observe --keep-going`), error rows go to `errors.log` instead of ending the session, a client that stops or exits is dropped after `--stall-drop` seconds and the others play on; lookahead, tick rate and length come from the overlay (`tools/build_play_overlay.py`) |
 | `play ... --remote-slots K --bind IP --allow-from IP --port P` | The same with slot K on another PC: the relay listens on this PC's address, and the launcher prints the `join` line for the other PC (docs/PLAYTEST.md "Two PCs"); `--close-when-over` ends an unattended run with its session |
@@ -211,6 +211,22 @@ capture X4.
   HUD display options, rumble, Tobii. `inputmap*.xml` (byte for byte but SESSION_PARAMS): key, mouse and
   joystick bindings, inverted yaw/pitch/throttle/strafe/on-foot axes, sensitivities, dead zone. Language follows Steam's (X4 takes it from Steam).
   Not copied: `userdata.xml` (unlocks and progress), `uidata.xml` (menu state), saves, construction plans, loadouts.
+- **The window as in the player's own X4 (4 Dec).** A player's import leaves the launcher base's window settings out
+  (`ownsettings.BASE_WINDOW`: `fullscreen`, `borderless`, `res_width`, `res_height`, `antialiasing`, `vsync`,
+  `confinemouse`; `profile.config_xml` writes a test client's windowed 1280x720): a setting the own `config.xml` lacks
+  has X4's default, as in the own X4 (X4 writes no `res_width`/`res_height` until the player picks a resolution, so a
+  fullscreen or borderless X4 takes its display's size); `adapter`, `gpu` and `autogpu` (the display and the graphics
+  card) come over with the rest. A base value an earlier start wrote and the multiplayer config still holds unchanged
+  is not carried as the player's (the STAMP's `carried` names what came from the multiplayer config); a window the
+  player set in a game stays (an override, or carried). The launcher never moves a player's own X4 window
+  (`session.Options.own_window`: `window_move` put it at the primary display's corner 20 s after its start, wherever
+  it was), and a drop-in join's own X4 imports the settings too (`JoinOptions.own_settings`). Test clients (`--display`,
+  lanes) keep the launcher's fixed window. Live 3 Dec (0.25.2): a player with three displays (2560x1440 main) whose own
+  config said fullscreen without a resolution got a fullscreen 1280x720 X4; he switched it to borderless in the game
+  and the cursor no longer met what it clicked. The gate keeps no window size, client rect or DPI of its own (the only
+  cursor reader, `lockstep_pilot_device.h`, is off by default and asks `GetClientRect` at every sample); whether X4
+  itself mismaps the cursor after a fullscreen to borderless switch at a resolution below the display's in single
+  player has not been checked.
 - **What stays the session's** (dropped from the import, so X4's default holds on every PC as before; `autosave` and
   `uisafemode` are then forced false): autosave and its interval, protected UI mode; `effectdistance`,
   `chardensity`, `trafficdensity`, `gamespeed` (what the simulation does); `nosound`, `speaktargetname` (speech
@@ -241,25 +257,37 @@ capture X4.
   judged from the view point of its sector nearest to it, on every client alike: the shots, impacts and explosions of
   a fight beside player 2 are made, and heard), mass traffic and highways answered for view point 1 when both players
   share a sector.
-- **Changes made in multiplayer (3 Dec).** An option changed in X4's options menu inside a multiplayer game stays
-  for the next games. The profile is wiped at each start, so the launcher keeps its own record in the multiplayer
-  profile, never in the player's: `x4ls-own-settings.json` holds what this start wrote (each `config.xml` setting, each
-  inputmap file's digest) and what the own profile held then; `x4ls-mp-settings.json` holds the overrides (with
-  `x4ls-mp-inputmap.xml` for a changed inputmap file). At the next start, before the wipe, a setting the multiplayer
-  `config.xml` holds with another value than the one written was changed in that game (X4 itself writes the same values
-  back: compared as numbers where they are numbers, and a setting X4 fills in that the start did not write is X4's
-  default, not a change); an inputmap file whose bytes differ from the ones written likewise. Such a change becomes an
-  override and wins over the import at every start, until the player changes the same setting (the same inputmap file)
-  in single player: then the own profile's value no longer matches the one the override was made against, the newer
-  single-player change wins and the override ends. File times cannot tell which is newer (X4 rewrites `config.xml` at
-  every start). The rest comes from the own profile as before; a setting only the multiplayer config has stays.
-  Overrides belong to one own profile (another player's or source's start ignores them).
+- **Changes made in multiplayer (3 Dec; per setting since 4 Dec).** An option changed in X4's options menu inside a
+  multiplayer game stays for the next games: the newest change of each setting wins, from either profile. The profile
+  is wiped at each start, so the launcher keeps its own record in the multiplayer profile, never in the player's:
+  `x4ls-own-settings.json` holds what this start wrote (each `config.xml` setting; per inputmap file each `<param>`
+  value and a digest of the rest, its bindings) and what the own profile held then; `x4ls-mp-settings.json` holds the
+  overrides (`config`, `params` per inputmap file, `bindings` with `x4ls-mp-inputmap.xml` for a file whose keys
+  changed). At the next start, before the wipe, a setting the multiplayer files hold with another value than the one
+  written was changed in that game (X4 itself writes the same values back: compared as numbers where they are numbers,
+  and a setting X4 fills in that the start did not write is X4's default, not a change); an inputmap file's bindings
+  likewise. Such a change becomes an override and wins over the import at every start, until the player changes the
+  same setting (an inputmap param, that file's bindings) in single player: then the own profile's value no longer
+  matches the one the override was made against, the newer single-player change wins and the override ends. A change
+  of another setting leaves it alone (until 4 Dec an inputmap file was one setting: a key bound in single player ended
+  a sensitivity changed in a game). File times cannot tell which is newer (X4 rewrites `config.xml` at every start).
+  The rest comes from the own profile as before; a setting only the multiplayer files have stays. Overrides belong to
+  one own profile (another player's or source's start ignores them); 0.25.2's whole-file inputmap override is read
+  as bindings plus params.
   The session's settings stay enforced whatever was changed in a game (`SESSION_CONFIG`, `FORCED`, `SESSION_PARAMS`);
   a change to one of them is logged ("kept the same for every player (not changed): ...") and the multiplayer page says
-  so under its first lines, with X4's names for them (`ownsettings.held_notice`).
+  so under its first lines, with X4's names for them (`ownsettings.held_notice`), also when the start had not written
+  it (X4 adds a `SESSION_PARAMS` line when the player turns it over, `X4_FILLS` apart: the session settings X4's own
+  config upgrade `0x121d130` writes). Live 3 Dec (a player found that changed settings did not stick): the player turned
+  adaptive mouse steering off in a game, X4 added `mouse_steering_adaptive` to inputmap.xml, and each start took it out
+  again without a word while the log said "inputmap.xml (changed in multiplayer)". A per-player value for these needs
+  the gate to replay each player's input with that player's values (`pstk_settings_using`); until then they are the
+  session's.
   Until 3 Dec the own profile's value always won, so a change made in a game was gone at the next start (a player's
   0.25.1 report: "editing settings doesn't save"); until 1 Dec the newer file won as a whole, so after the first game
-  nothing of the own config came over (volume 0.24 against the own 0.13, 3840x2160 against 2560x1440).
+  nothing of the own config came over (volume 0.24 against the own 0.13, 3840x2160 against 2560x1440). X4 saves
+  `config.xml` at each option change (each `Set...Option` calls the config writer `0x1264c50`; only `-dontsaveconfig`
+  stops it), so how a restart closes X4 loses nothing of it.
 - **Test hook.** `X4LS_TEST_OWN_PROFILE=DIR` (or `K=DIR;K2=DIR2`) gives `x4ls play` test clients an own profile, to
   check that imported settings keep a session in sync.
 - **Probe (1 Dec).** The stock control path fingerprints the user options it reads into the per-tick receipt
@@ -317,6 +345,29 @@ load times.
 Check an overlay offline before a launch: `python tools/dev/gate_preflight.py <overlay>`
 runs the probe's arming under LuaJIT with a permissive fake gate and reports the first
 refused option.
+
+## A parked host (`X4LS_PARKED`, `native_gate_parked`)
+
+A PC that only hosts keeps an X4 nobody looks at: it must simulate every step like the players' clients, but its
+pictures are for no one. `X4LS_PARKED=K` (or `K:N`) in the launcher's environment marks client K as such a host:
+
+- every client of the session gets the line `X4LAN_CONFIG.native_gate_parked = {slot = K, every = N}` and only
+  client K acts on it (an overlay may carry the same line: `tools/build_play_overlay.py --set
+  'native_gate_parked={slot=1,every=30}'`);
+- client K draws one step of every N (30 without N: one frame a second, so the window shows that the session
+  lives; 0: no picture at all). The gate makes FrameTick skip the draw and the present of the other steps, X4's own
+  path for a frame without a picture (`lockstep_parked.h`; stop reason 245 when the branch is not X4's or not the
+  module's any more);
+- the gate's extra frames (the render-only frames between the steps, the midstep frame, the UI in them, the
+  display transforms) are left out on client K. They are display only, and they leave its configuration after the
+  stack's digest was taken, so the session's stack is the same with or without a parked host (`DEFAULTS_PARKED`
+  lists the keys);
+- the simulation is untouched: the MoveWorker's render preparation still runs (the other clients run it too), and
+  the census and the per-tick digests compare a parked host like any client.
+
+The log says `PARKED_ARMED every=N` at the start, `PARKED tick= stage=active stride= patched= skipped= drawn=` on
+the status ticks and `PARKED_STOP` at the stop. At the gate's stop X4's byte is back and the client draws every
+frame again. Measured: docs/OVERHEAD.md.
 
 ## Test clients on other Windows PCs (`tools/dev/laptop_run.py`, test only)
 
@@ -734,6 +785,17 @@ pilots). Switches: `--window`, `--play-mode`, `--no-pace`, `--long`, `--world-sc
     The console says `flight: N player ship(s) at rest (...)`, and `continued-from.json` keeps the counts (`flight`). A kit
     keeps a hosted session per form (`sessions/continue-r-...` at rest, `continue-f-...` flying), so one made before this
     is not taken again.
+  - **A player out in the spacesuit sits in the ship again** (4 Dec; live 3 Dec, 0.25.2: Continue a game refused the
+    cadet milestone saved while players 2 and 3 repaired the satellites, "slot 2: ship 00000000001968fd is not a ship
+    of the save (spacesuit)"). Slot k's row names the ship the player was in, and there it was the suit (X4's
+    `class="spacesuit"`, the player object inside). X4 writes the ship the suit left on the player object
+    (`lastcontrolled="[0x...]"`; the suit's movement is relative to it): slot k is seated there again, as X4 does with
+    its own player who comes home; else in its ship of the session's start, when that is in the save, the players' and
+    no other slot's; neither is refused with that reason. That ship starts at rest with the others. The suit stays in the
+    copy (the players' groups, the story's `$suit` and MD keys name it) at its place, without its player movement like
+    every vessel but player 1's. The console says `slot k: ... was out in its spacesuit <id>: seated in the ship again`,
+    `continued-from.json` keeps `suit` per slot. Player 1 in the suit at the save is still refused (`X4's own player is
+    not in a ship there`).
   - **Every player's active mission comes back** (25 Nov; live rk15: player 2 had no course and Shift+A did nothing
     until the player chose the mission again). The save holds the mission manager's active mission, which is slot 1's;
     slot k's (2..N) is the gate's (lockstep_mission_owners.h 'active': client k's HUD course and Shift+A's target). Each
@@ -760,10 +822,53 @@ pilots). Switches: `--window`, `--play-mode`, `--no-pace`, `--long`, `--world-sc
     (Linux clients, open slots) a person who asks is told that saving is off in this game.
   - **What is not kept** (the gate's own state): players 2..N's player objects (new ones at the take, in their saved
     ships; a player on foot sits again; their encyclopedia, map knowledge and blackboard values of their own are not
-    carried, the Terran stories keep none on the player), the active mission each player 2..N chose, owned frames
+    carried), the active mission each player 2..N chose, owned frames
     before tick 32 (they run as no one's), factions' relations between the players' factions (set again), and every
     per-tick gate state (a new session from tick 0). Refused: a save whose player 1 walks or flies the suit, a ship of
     another faction, two players in one ship, a sidecar whose hash is not the save's, sessions with open slots.
+  - **Story steps that watched a player** (3 Dec, 0.25.2 three-player cadet game continued from a save: player 3's
+    story stayed at "fly to the wreck", the log said `ApproachObject_Failed: ... Component 0x0 does not exist any
+    more` at the load and `Property lookup failed: $ApproachObject.sector` every 2 s). A story waits in md.LIB_Generic
+    libraries (ApproachObject_Handler, ApproachLocation_Handler, ReachedSector, LeftSector, ReachedSameSector) whose
+    watched object defaults to `player.entity` and is kept, in the save too; players 2..N's objects are taken out
+    above, so a step of their story copy that was running at the save watches nothing. Each copy
+    (`native_gate_plot_copies.py`, entries with `watch`) has a cue `X4LAN_StepWatch` under its root cue: every 3 s, in
+    the slot's own frame and once the probe has named the slot's new player object (`global.$X4LAN_Players`, about
+    tick 130), a running step whose object is gone gets `player.entity` (the approach check reads it every 2 s); a
+    step that waits for a sector change of the object is reset as well (the stock scripts' own way to renew a running
+    library), row `PLAYER_REPOINT slot= script= cue= param= was= now=`. The same cue looks after the steps' other
+    objects (a target, a station of the world): one gone for 3 checks in a row without the library noticing makes the
+    step take the library's own failure path (its failure cue signalled, the step cancelled; the story's failure
+    handling follows, as for player 1 when the object is destroyed; a step without one is only named), row
+    `STEP_LOST slot= script= cue= param= object= failure=`. What the copies hold of objects they did not make, and
+    which of them the watch looks after: `python tools/dev/native_gate_plot_copies.py held <overlay> --gamedata <dir>`
+    (`!`: nothing does; the tests keep the cadet story's list, so a new one fails). Sessions made before have
+    copies without it: the continue makes their entries again from this PC's game data when that makes the session's
+    own copies (`story copies: ... made again ...`; else `... kept as made`), and a hosted continue made before is made
+    again (`netkit.CONTINUE_COPIES` in its folder name). Every PC of the game needs a launcher with this (the copies'
+    hashes say so: "another launcher version").
+  - **Every reference to a player** (4 Dec, the user asked that every mission point at the right player;
+    `tools/dev/native_gate_player_refs.py`). The user's continued game of 3 Dec held 73 references in MD cues that were
+    not their mission's own player: 62 generic offers and missions whose `$X4LAN_Owner` was a removed player (after the
+    load every player 2..N's offers counted against player 1's sector limit), player 2's story holding player 1's ship
+    and object, a shared prelude step holding player 3's removed object. Outside MD, player 3's wingmate held the
+    removed player as its leader pilot and escorted player. The continue now checks the whole save: every MD cue
+    variable (lists, tables and groups followed), every AI script's variables and every mission's targets, for each
+    slot's player object and ship. A cue's player is its mission owner (the saved owner table, the cue or its nearest
+    owned ancestor), else its script's (a slot's story copy), else nobody's. One row per finding goes to
+    `OUT/player-refs.txt` with the count in the log (`PLAYER_REF why=removed|other|unowned_other fix=...`); the same
+    check runs on any save with `python tools/dev/native_gate_player_refs.py check SAVE [--live]`. Then it repoints:
+    - a ship, or player 1's object: written anew in the copy;
+    - a player 2..N's object: the copy carries the cues in md-level lists (`md.$X4LAN_RefCues` and its companions, cue
+      references as X4 saves them), and the session's generated MD `md/x4lan_player_refs.xml` (made from the session's
+      `continue.refs`, so a joiner has the same) sets each one to the slot's new object once the probe has named every
+      slot. It checks every entry, one row each (`PLAYER_REF n= slot= cue= var= was= now= result=`), then the count
+      (`PLAYER_REFS checked= repointed= right= wrong= gone= changed= ships=`);
+    - the wingmate's protect order is started over by a signal to the ship it protects (`x4lan_player_repoint`,
+      `native_gate_player_escort.xml`), so it takes its leader pilot and escort list from the player groups again.
+    Upkeep cues nobody owns that hold a player's ship are named but kept (the ship is their subject). A reference
+    inside a list, table or group, or in another AI script, is named only. A hot joiner needs none of this: it loads
+    the gate's join save, which keeps every player object.
 - **Saved games (0.24, 1 Dec): save together, continue later** (`src/lockstep/launcher/savedgames.py`).
   - **Saving.** The Multiplayer session page (Escape) has a Save section: a name box and **Save game** (any player; the
     person's save above: every PC saves at one tick through the input stream; the row under it says "Saving the game on

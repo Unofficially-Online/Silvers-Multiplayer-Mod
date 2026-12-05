@@ -160,6 +160,7 @@ enum {UIREP_S_TARGET_CLEAR=0,UIREP_S_TARGET_SET=1,UIREP_SITES=2};
 _Static_assert((UIREP_HOOKS+UIREP_SITES)*UIREP_STRIDE<=UIREP_PAGE,"the hooks' and sites' strides fit the page");
 typedef void (*uirep_activity_fn)(void *,int,unsigned char);
 typedef uint64_t (*uirep_forward_fn)(uint64_t,uint64_t,uint64_t,uint64_t,uint64_t,uint64_t,uint64_t,uint64_t);
+typedef struct {float x,y,z,yaw,pitch,roll;} uirep_posrot;   /* X4's UIPosRot */
 typedef struct {
     void (*ui_move)(void *);
     uirep_activity_fn start,stop;                  /* 0x9fd120, 0x9fd330 */
@@ -172,11 +173,15 @@ typedef struct {
     int (*enter)(unsigned);                        /* pslot_enter */
     int (*leave)(unsigned);                        /* pslot_leave */
     uint64_t (*portable)(uint64_t);                /* world_identity_portable */
+    const char *(*class_of)(uint64_t);             /* X4's export GetComponentClass(id) */
+    uint64_t (*context)(uint64_t,const char *,unsigned char);   /* GetContextByClass(id, class, include self) */
+    uirep_posrot (*position)(uint64_t,uint64_t);   /* GetPositionalOffset(id, space): its place in that space's frame */
     uirep_forward_fn forward[UIREP_HOOKS];         /* the trampolines of the call hooks */
 } uirep_fns;
 typedef struct {unsigned char op,length;unsigned char data[UIREP_EVENT_MAX];} uirep_event;
 typedef struct {uint64_t tick;unsigned present,length;unsigned char bytes[UIREP_SECTION_MAX];} uirep_staged;
-typedef struct {uint64_t tick;const char *what,*why;} uirep_refusal;
+#define UIREP_DETAIL 120u
+typedef struct {uint64_t tick;const char *what,*why;char detail[UIREP_DETAIL];} uirep_refusal;
 #define UIREP_REFUSALS 32u
 static uirep_fns uirep_fn;
 static const char *uirep_stage_name="off",*uirep_why="-";
@@ -195,6 +200,8 @@ static unsigned uirep_frame_events;
 static volatile LONG64 uirep_captured,uirep_refused,uirep_taken,uirep_staged_count,uirep_applied_native,uirep_applied_lua,uirep_stale,
     uirep_passed,uirep_scope_start,uirep_scope_stop,uirep_scope_refused,uirep_scope_nested,uirep_unavailable,uirep_guard_refused,uirep_target_passed,uirep_lua_errors,
     uirep_waits,uirep_calls_applied,uirep_travel_left;
+static volatile LONG64 uirep_ap_placed,uirep_ap_rotated,uirep_ap_unnamed;   /* AutopilotStart's target sent as its sector and place */
+static char uirep_ap_last[UIREP_DETAIL+48]="-";
 
 /* ---- pins and sites (build 9.00) ---- */
 static void uirep_ui_move(void *self);
@@ -513,6 +520,11 @@ static void uirep_use_image(void) {
     uirep_fn.target_set=(void(*)(void*,const void*,unsigned char))(X4P(0x3e73f0u));uirep_fn.target_clear=(void(*)(void*))(X4P(0x3e7560u));
     uirep_fn.find=(void*(*)(void*,uint64_t,unsigned))(X4P(0xced70u));
     uirep_fn.enter=pslot_enter;uirep_fn.leave=pslot_leave;uirep_fn.portable=world_identity_portable;
+    /* X4's own FFI exports (by name, as the Lua's ffi.C finds them: the same on every build) */
+    HMODULE image=GetModuleHandleW(NULL);
+    uirep_fn.class_of=(const char*(*)(uint64_t))(void(*)(void))GetProcAddress(image,"GetComponentClass");
+    uirep_fn.context=(uint64_t(*)(uint64_t,const char*,unsigned char))(void(*)(void))GetProcAddress(image,"GetContextByClass");
+    uirep_fn.position=(uirep_posrot(*)(uint64_t,uint64_t))(void(*)(void))GetProcAddress(image,"GetPositionalOffset");
 }
 
 static int uirep_fail(const char *why) {uirep_stage_name="failed";if(!strcmp(uirep_why,"-")) uirep_why=why;uirep_failed=1;return 0;}
@@ -523,12 +535,13 @@ static int uirep_local_phase(void) {
     return 1;
 }
 static int uirep_capture_now(void) {return !InterlockedCompareExchange(&uirep_replaying,0,0) && !uirep_stopped && uirep_local_phase();}
-static void uirep_note_refusal(const char *what,const char *why) {
+static void uirep_note_refusal_detail(const char *what,const char *why,const char *detail) {
     InterlockedIncrement64(&uirep_refused);
     if(uirep_refusal_head-uirep_refusal_tail>=UIREP_REFUSALS) return;
     uirep_refusal *r=&uirep_refusals[uirep_refusal_head%UIREP_REFUSALS];
-    r->tick=stats.issued;r->what=what;r->why=why;++uirep_refusal_head;
+    r->tick=stats.issued;r->what=what;r->why=why;snprintf(r->detail,sizeof(r->detail),"%s",detail?detail:"");++uirep_refusal_head;
 }
+static void uirep_note_refusal(const char *what,const char *why) {uirep_note_refusal_detail(what,why,NULL);}
 static void uirep_guard_refuse(unsigned slot) {
     InterlockedIncrement64(&uirep_guard_refused);uirep_note_refusal(uirep_hooks[slot].name,"not_replayed_yet");
 }
@@ -597,7 +610,9 @@ static int uirep_activity_valid(unsigned slot,int activity,int stop) {
 }
 /* Diagnostics (3 Dec, apxtalk: one player's travel stopped by another's hits): the last activity starts and stops this
  * client captured (c) or let X4 run at once outside the replay (s), with the scope slot and the image return addresses
- * above the hook, in UI_REPLAY_STATUS act=tick:c|s:op*16+activity:scope:frames;... (only what fits). */
+ * above the hook, in UI_REPLAY_STATUS act=tick:c|s:op*16+activity:scope:frames;... (only what fits). The autopilot's
+ * captured starts and stops too (a: 0x51 start, 0x52 stop; 3 Dec, game 8cbc0e33a79f2857: player 2's autopilot stopped
+ * 61 and 84 ticks after its starts by a stop of client 2's own, with no log that named the path). */
 #define UIREP_ACT_FRAMES 8u
 #define UIREP_ACT_ROWS 4u
 typedef struct {uint64_t tick;unsigned what,scope,count;char kind;uint32_t frames[UIREP_ACT_FRAMES];} uirep_act_row;
@@ -882,6 +897,89 @@ static uint64_t uirep_orders_clear2(uint64_t id,uint64_t a,uint64_t b,uint64_t c
 }
 /* ---- generic calls ---- */
 static unsigned char *uirep_component(uint64_t runtime);
+/* ---- a component the other clients cannot name: why, and the autopilot's place (4 Dec) ----
+ * Live 4 Dec (the user's hand test, 2 clients, 9.00): player 1 plotted a course to empty space in the map (the interact
+ * menu's "Plot course": GetZoneAt found a temporary zone already there, "Guidance set to space: Empty Space") and pressed
+ * Shift+A 48 times; nothing happened. X4's toggle 0x72bdc0 started the autopilot on the course each time,
+ * AutopilotStart(player, zone, offset in the zone's frame), and each call was refused here at capture as 'unmapped':
+ * the zone was the simulation's (made on every client) but had no portable identity (world_identity_portable: neither
+ * saved nor among the created objects), so the other clients could not be told which component it was.
+ * Now: (1) every refusal of a component argument says why after the reason (UI_REPLAY_REFUSED_NATIVE
+ * tick:what:unmapped:null | no_runtime_id/... | no_portable/id=.../class=.../macro=...[/sector=...]); (2) AutopilotStart
+ * with a target that has a runtime ID but no portable one, whose sector (GetContextByClass) has one, is sent as that
+ * sector and the place in its frame (GetPositionalOffset of the target in the sector plus the offset; not X4's
+ * GetObjectPositionInSector, which answers 0 for a zone: aptargets 4 Dec 17:37 sent a course 96 km off, one step of the
+ * temporary zones' 32 km grid on each axis): the form X4's own course
+ * to a place in empty space takes (lockstep_tempzone_local.h: GetZoneAt answers the sector; the autopilot's sector
+ * branch, get_safe_pos in the sector), replayed on every client alike. An offset on a rotated target (the offset is in
+ * its frame) is not turned: refused, loud (ap_place=placed/rotated/unnamed in the status, the last one with last_ap=). */
+static size_t uirep_macro_name(const unsigned char *component,char *out,size_t cap) {
+    unsigned char *macro=NULL,s[0x20];uint64_t size=0,capacity=0,p=0;out[0]=0;
+    if(!component || !read_local(component+0x60,&macro,8) || !macro || !read_local(macro+0x20,s,sizeof(s))) return 0;
+    memcpy(&p,s,8);memcpy(&size,s+0x10,8);memcpy(&capacity,s+0x18,8);
+    if(!size || capacity<size) return 0;
+    size_t n=size<cap-1?(size_t)size:cap-1;
+    if(capacity<16) {if(size>15) return 0;memcpy(out,s,n);}
+    else if(!read_local((const void*)(uintptr_t)p,out,n)) {out[0]=0;return 0;}
+    out[n]=0;
+    for(size_t i=0;i<n;i++) if(out[i]==',' || out[i]==':' || out[i]==' ') out[i]='_';
+    return n;
+}
+static void uirep_class_name(uint64_t id,char *out,size_t cap) {
+    snprintf(out,cap,"-");
+    if(!id || !uirep_fn.class_of) return;
+    __try {
+        const char *name=uirep_fn.class_of(id);char text[32]={0};
+        if(name && read_local(name,text,sizeof(text)-1)) {text[sizeof(text)-1]=0;snprintf(out,cap,"%s",text[0]?text:"-");}
+    }
+    __except(GetExceptionCode()==EXCEPTION_ACCESS_VIOLATION?EXCEPTION_EXECUTE_HANDLER:EXCEPTION_CONTINUE_SEARCH) {snprintf(out,cap,"fault");}
+}
+static uint64_t uirep_sector_of(uint64_t id) {
+    uint64_t sector=0;
+    if(!id || !uirep_fn.context) return 0;
+    __try {sector=uirep_fn.context(id,"sector",0);}
+    __except(GetExceptionCode()==EXCEPTION_ACCESS_VIOLATION?EXCEPTION_EXECUTE_HANDLER:EXCEPTION_CONTINUE_SEARCH) {sector=0;}
+    return sector;
+}
+/* null | no_runtime_id/class=..../macro=... | no_portable/id=.../class=.../macro=.../sector=<id>|none */
+static void uirep_describe(const unsigned char *component,uint64_t id,char *out,size_t cap) {
+    if(!component && !id) {snprintf(out,cap,"null");return;}
+    char macro[40],klass[32];
+    if(!uirep_macro_name(component,macro,sizeof(macro))) snprintf(macro,sizeof(macro),"-");
+    uirep_class_name(id,klass,sizeof(klass));
+    if(!id) {snprintf(out,cap,"no_runtime_id/class=%s/macro=%s",klass,macro);return;}
+    const uint64_t sector=uirep_sector_of(id);
+    if(!component) snprintf(out,cap,"gone/id=%llx",(unsigned long long)id);
+    else if(sector && uirep_check_of(sector)) snprintf(out,cap,"no_portable/id=%llx/class=%s/macro=%s/sector=%llx",(unsigned long long)id,klass,macro,(unsigned long long)sector);
+    else snprintf(out,cap,"no_portable/id=%llx/class=%s/macro=%s/sector=none",(unsigned long long)id,klass,macro);
+}
+/* AutopilotStart (PCVbbbk): a target with a runtime ID and no portable one becomes its sector, the offset the place
+ * in the sector's frame (args 1 and 2 rewritten to the sector and `place`). 0 = as it was (nameable, or refused by the
+ * generic rule with the reason), else the refusal's reason. */
+static const char *uirep_ap_place(uint64_t a[UIREP_ARGS],float place[4],char *detail,size_t cap) {
+    const unsigned char *target=(const unsigned char*)(uintptr_t)a[1];
+    const uint64_t id=uirep_component_id(target);
+    if(!target || !id || uirep_check_of(id)) return NULL;
+    uirep_describe(target,id,detail,cap);
+    const uint64_t sector_id=uirep_sector_of(id);
+    unsigned char *sector=sector_id?uirep_component(sector_id):NULL;
+    float offset[4]={0,0,0,0};
+    if(!sector || !uirep_check_of(sector_id) || !uirep_fn.position || !a[2] || !read_local((const void*)(uintptr_t)a[2],offset,16)) {
+        InterlockedIncrement64(&uirep_ap_unnamed);return NULL;   /* the generic rule refuses it: unmapped, with the detail */
+    }
+    uirep_posrot at;int fault=0;memset(&at,0,sizeof(at));
+    __try {at=uirep_fn.position(id,sector_id);}
+    __except(GetExceptionCode()==EXCEPTION_ACCESS_VIOLATION?EXCEPTION_EXECUTE_HANDLER:EXCEPTION_CONTINUE_SEARCH) {fault=1;}
+    if(fault) {InterlockedIncrement64(&uirep_ap_unnamed);return "position";}
+    const int offset_moved=offset[0]!=0.0f || offset[1]!=0.0f || offset[2]!=0.0f;
+    const int rotated=fabsf(at.yaw)>1e-4f || fabsf(at.pitch)>1e-4f || fabsf(at.roll)>1e-4f;
+    if(offset_moved && rotated) {InterlockedIncrement64(&uirep_ap_rotated);return "rotated";}
+    place[0]=at.x+offset[0];place[1]=at.y+offset[1];place[2]=at.z+offset[2];place[3]=offset[3];
+    a[1]=(uint64_t)(uintptr_t)sector;a[2]=(uint64_t)(uintptr_t)place;
+    InterlockedIncrement64(&uirep_ap_placed);
+    snprintf(uirep_ap_last,sizeof(uirep_ap_last),"%llu:%s/at=%.0f/%.0f/%.0f",(unsigned long long)stats.issued,detail,place[0],place[1],place[2]);
+    return NULL;
+}
 /* Another player's ship (below): a slot ship that is not slot `slot`'s own. */
 static int uirep_other_slot_ship(uint64_t runtime,unsigned slot);
 static volatile LONG64 uirep_other_ship_refused,uirep_other_ship_skipped;
@@ -916,36 +1014,45 @@ static uint64_t uirep_call(unsigned hook,uint64_t a[UIREP_ARGS]) {
     int k=uirep_spec_checkonly(c->spec);
     if(k>=0 && (a[k]&0xffu)) return uirep_forward(hook,a);   /* a query changes nothing */
     if(uirep_cine_repeat(hook,a)) return 1;                    /* the cutscene manager's target / location again: sent once */
-    unsigned char data[UIREP_EVENT_MAX];unsigned n=0;const char *why=NULL;
+    unsigned char data[UIREP_EVENT_MAX];unsigned n=0;const char *why=NULL;char detail[UIREP_DETAIL]="";
+    uint64_t args[UIREP_ARGS];memcpy(args,a,sizeof(args));     /* what goes on the wire (AutopilotStart's target may become its place) */
+    __attribute__((aligned(16))) float place[4];
+    if(hook==UIREP_H_AP_START) why=uirep_ap_place(args,place,detail,sizeof(detail));
     data[n++]=(unsigned char)hook;
     for(unsigned i=0;c->spec[i] && !why;i++) {
         switch(c->spec[i]) {
-        case 'P': if((unsigned char*)(uintptr_t)a[i]!=pnat_player()) why="not_the_player";break;
+        case 'P': if((unsigned char*)(uintptr_t)args[i]!=pnat_player()) why="not_the_player";break;
         case 'C': {
-            uint64_t id=a[i]?uirep_component_id((const unsigned char*)(uintptr_t)a[i]):0;
-            if(!id || !uirep_check_of(id)) why="unmapped";else {uirep_put_ref(data+n,id);n+=UIREP_REF;}
+            const unsigned char *component=(const unsigned char*)(uintptr_t)args[i];
+            uint64_t id=component?uirep_component_id(component):0;
+            if(!id || !uirep_check_of(id)) {why="unmapped";if(!detail[0]) uirep_describe(component,id,detail,sizeof(detail));}
+            else {uirep_put_ref(data+n,id);n+=UIREP_REF;}
             break;
         }
-        case 'I': if(!a[i] || !uirep_component(a[i]) || !uirep_check_of(a[i])) why="unmapped";else {uirep_put_ref(data+n,a[i]);n+=UIREP_REF;} break;
-        case 'i':   /* a component or 0 */
-            if(!a[i]) {memset(data+n,0,UIREP_REF);n+=UIREP_REF;}
-            else if(!uirep_component(a[i]) || !uirep_check_of(a[i])) why="unmapped";
-            else {uirep_put_ref(data+n,a[i]);n+=UIREP_REF;}
+        case 'I':
+            if(!args[i] || !uirep_component(args[i]) || !uirep_check_of(args[i])) {why="unmapped";uirep_describe(args[i]?uirep_component(args[i]):NULL,args[i],detail,sizeof(detail));}
+            else {uirep_put_ref(data+n,args[i]);n+=UIREP_REF;}
             break;
-        case 'b': data[n++]=(unsigned char)a[i];break;
-        case 'w': for(unsigned b=0;b<4;b++) data[n++]=(unsigned char)(a[i]>>(8*b));break;
-        case 'V': if(!a[i] || !read_local((const void*)(uintptr_t)a[i],data+n,16)) why="vector";else n+=16;break;
+        case 'i':   /* a component or 0 */
+            if(!args[i]) {memset(data+n,0,UIREP_REF);n+=UIREP_REF;}
+            else if(!uirep_component(args[i]) || !uirep_check_of(args[i])) {why="unmapped";uirep_describe(uirep_component(args[i]),args[i],detail,sizeof(detail));}
+            else {uirep_put_ref(data+n,args[i]);n+=UIREP_REF;}
+            break;
+        case 'b': data[n++]=(unsigned char)args[i];break;
+        case 'w': for(unsigned b=0;b<4;b++) data[n++]=(unsigned char)(args[i]>>(8*b));break;
+        case 'V': if(!args[i] || !read_local((const void*)(uintptr_t)args[i],data+n,16)) why="vector";else n+=16;break;
         case 's': {
-            const char *s=(const char*)(uintptr_t)a[i];size_t len=s?strnlen(s,UIREP_STRING_MAX+1):0;
+            const char *s=(const char*)(uintptr_t)args[i];size_t len=s?strnlen(s,UIREP_STRING_MAX+1):0;
             if(!s || len>UIREP_STRING_MAX) why="string";else {data[n++]=(unsigned char)len;memcpy(data+n,s,len);n+=(unsigned)len;}
             break;
         }
         default:break;   /* k, - */
         }
     }
-    if(!why && uirep_call_other_ship(c->spec,hook,a,pstk_capture_slot)) {why="other_slot_ship";InterlockedIncrement64(&uirep_other_ship_refused);}
-    if(why) {uirep_note_refusal(uirep_hooks[hook].name,why);return 0;}
+    if(!why && uirep_call_other_ship(c->spec,hook,args,pstk_capture_slot)) {why="other_slot_ship";InterlockedIncrement64(&uirep_other_ship_refused);}
+    if(why) {uirep_note_refusal_detail(uirep_hooks[hook].name,why,detail);return 0;}
     if(!uirep_push(UIREP_OP_CALL,data,n)) return 0;
+    if(hook==UIREP_H_AP_START || hook==UIREP_H_AP_STOP) uirep_act_note('a',UIREP_OP_CALL,hook==UIREP_H_AP_START?1:2);   /* whose code asked */
     if(c->returns==UIREP_RET_PREDICT && k>=0) {a[k]=1;return uirep_forward(hook,a);}
     return 1;
 }
@@ -1627,7 +1734,7 @@ static int uirep_refusals_text(char *out,size_t capacity) {
     int n=0;out[0]=0;
     while(uirep_refusal_tail!=uirep_refusal_head) {
         const uirep_refusal *r=&uirep_refusals[uirep_refusal_tail%UIREP_REFUSALS];
-        int more=snprintf(out+n,capacity-(size_t)n,"%s%llu:%s:%s",n?",":"",(unsigned long long)r->tick,r->what,r->why);
+        int more=snprintf(out+n,capacity-(size_t)n,"%s%llu:%s:%s%s%s",n?",":"",(unsigned long long)r->tick,r->what,r->why,r->detail[0]?":":"",r->detail);
         if(more<0 || (size_t)more>=capacity-(size_t)n) break;
         n+=more;++uirep_refusal_tail;
     }
@@ -1651,6 +1758,8 @@ static int uirep_status(char *out,size_t capacity) {
         n+=snprintf(out+n,capacity-(size_t)n," target_ui=%lld/%lld target_md=%lld target_route=%s route_faults=%lld",(long long)uirep_target_ui,
             (long long)uirep_target_ui_refused,(long long)uirep_target_md,route,(long long)uirep_route_faults);
     }
+    if(n>0 && (size_t)n<capacity) n+=snprintf(out+n,capacity-(size_t)n," ap_place=%lld/%lld/%lld last_ap=%s",(long long)uirep_ap_placed,
+        (long long)uirep_ap_rotated,(long long)uirep_ap_unnamed,uirep_ap_last);
     if(n>0 && (size_t)n<capacity) n+=uics_status(out+n,capacity-(size_t)n);   /* lockstep_ui_compslot.h */
     if(n>0 && (size_t)n<capacity && uirh_armed) n+=uirh_status(out+n,capacity-(size_t)n);   /* lockstep_ui_reload_hold.h */
     if(n>0 && (size_t)n<capacity) {   /* the last activity starts/stops' callers (diagnostics), when they fit */

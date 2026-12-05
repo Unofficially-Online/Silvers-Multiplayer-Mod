@@ -150,7 +150,40 @@ __attribute__((unused)) static int test_unwind_checked(const char *name) {
 /* The synthetic image: F (push rdi; sub rsp,0x30; jmp S1 | back: add rsp,0x30; pop rdi; ret), F2 whose body jumps to a
  * chained fragment (mov [rsp+0x40],rbx; jmp S2 | back: mov rbx,[rsp+0x40]; jmp F2's epilogue), G (sub rsp,0x28; call T;
  * add rsp,0x28; ret), with .pdata as a compiler writes it; the stubs on a page near it. */
+/* unwind_table_find answers as RtlLookupFunctionEntry over a real table (this program's own): every function's first and
+ * last byte, the bytes between two functions (none), and a walk of this stack through either lookup. */
+static __attribute__((noinline)) unsigned test_unwind_lookup_walk(int own) {
+    CONTEXT c;RtlCaptureContext(&c);unsigned n=0;
+    for(;n<64;n++) {
+        DWORD64 base=0;PRUNTIME_FUNCTION f=own?unwind_lookup(c.Rip,&base):RtlLookupFunctionEntry(c.Rip,&base,NULL);
+        if(!f) break;
+        PVOID data=NULL;DWORD64 establisher=0;RtlVirtualUnwind(UNW_FLAG_NHANDLER,base,c.Rip,f,&c,&data,&establisher,NULL);
+        if(!c.Rip) break;
+    }
+    return n;
+}
+static void test_unwind_lookup(void) {
+    const unsigned char *self=(const unsigned char*)GetModuleHandleW(NULL);
+    const IMAGE_NT_HEADERS64 *nt=(const IMAGE_NT_HEADERS64*)(self+((const IMAGE_DOS_HEADER*)self)->e_lfanew);
+    const IMAGE_DATA_DIRECTORY *d=&nt->OptionalHeader.DataDirectory[IMAGE_DIRECTORY_ENTRY_EXCEPTION];
+    const RUNTIME_FUNCTION *t=(const RUNTIME_FUNCTION*)(self+d->VirtualAddress);const unsigned count=d->Size/sizeof(RUNTIME_FUNCTION);
+    assert(count>100);unsigned checked=0,gaps=0;
+    for(unsigned i=0;i<count;i++) {
+        const uint32_t probes[3]={t[i].BeginAddress,t[i].EndAddress-1u,t[i].EndAddress};
+        for(unsigned k=0;k<3;k++) {
+            DWORD64 base=0;const PRUNTIME_FUNCTION want=RtlLookupFunctionEntry((DWORD64)(uintptr_t)(self+probes[k]),&base,NULL);
+            const RUNTIME_FUNCTION *got=unwind_table_find(t,count,probes[k]);
+            assert(got==want);if(!got) ++gaps;
+            ++checked;
+        }
+    }
+    assert(!unwind_table_find(t,count,0) && !unwind_table_find(t,0,t[0].BeginAddress));
+    /* unwind_lookup: a test's image has no X4 table, so every pc goes through ntdll, and the walk is the same either way */
+    assert(test_unwind_lookup_walk(1)==test_unwind_lookup_walk(0) && unwind_x4_state==2);
+    printf("unwind table lookup: %u pcs over %u functions (%u between functions), as RtlLookupFunctionEntry PASS\n",checked,count,gaps);
+}
 static void test_unwind(void) {
+    test_unwind_lookup();
     unsigned char *prior=image;const uint32_t prior_rva=unwind_pdata_rva,prior_size=unwind_pdata_size;
     unsigned char *fake=VirtualAlloc(NULL,0x20000,MEM_RESERVE|MEM_COMMIT,PAGE_EXECUTE_READWRITE);assert(fake);
     memset(fake,0xcc,0x8000);

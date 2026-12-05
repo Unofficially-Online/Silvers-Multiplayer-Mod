@@ -183,7 +183,7 @@ class ProbeTests(unittest.TestCase):
         sit = SLOTS_H.split('static int pfslot_sit_down(unsigned k) {', 1)[1].split('\n}', 1)[0]
         self.assertLess(sit.index('pfslot_ship_here(k)'), sit.index('if(!phelm_sit(k))'))
         self.assertLess(sit.index('if(!phelm_sit(k))'), sit.index('pfbody_walk_home(k,1);'))
-        up = SLOTS_H.split('static int pfslot_get_up(unsigned k,double now) {', 1)[1].split('\n}', 1)[0]
+        up = SLOTS_H.split('static int pfslot_get_up(unsigned k,double now,uint32_t value) {', 1)[1].split('\n}', 1)[0]
         self.assertLess(up.index('s->controller=NULL;'), up.index('phelm_stand(k);'))
         self.assertLess(up.index('phelm_stand(k);'), up.index('pfslot_stand(k,now,1,&placed)'))
         join = (ENGINE/'lockstep_pilot_join.h').read_text(encoding='utf-8')

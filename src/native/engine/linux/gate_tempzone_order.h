@@ -98,6 +98,13 @@ static void tz_release_ref(int64_t *ref) {
 static uint32_t tz_site(uintptr_t ret) {
     return ret>=(uintptr_t)image && ret<(uintptr_t)LX(LXW_IMAGE_END)?(uint32_t)(ret-(uintptr_t)image):0xffffffffu;
 }
+/* native_gate_tempzone_record: not ported (FindZoneAt, the creator and IsClass are not mapped in this executable), so
+ * tz_record_arm refuses here and the Linux gate binds no gate.tempzone_record. */
+static int tz_record_platform_synced(void) {return 0;}
+static void tz_record_platform_waits(LONG64 *waits,LONG64 *max_us) {*waits=0;*max_us=0;}
+static tz_create_fn tz_record_platform_create(void) {return NULL;}
+static int tz_record_platform_ready(void) {return 0;}
+static unsigned tz_record_platform_stack(uint32_t *out,unsigned n) {(void)out;(void)n;return 0;}
 /* The job context for the grant: TLS game time 0, the keyed word; leave restores both. tls is the thread pointer. */
 static void tz_context_enter(tz_context_t *s,unsigned char *tls,uint64_t seed) {
     const uint64_t zero=0;s->tls=tls;s->seed=s->exit=seed;s->time=s->word=0;
@@ -218,6 +225,7 @@ static int tz_check(void) {
 static void tz_restore(void) {
     InterlockedExchange(&tz_active,0);
     tz_pending_clear(); /* the zones held for a repeated request give their references back, as on Windows */
+    tz_record_clear();tz_record=0;
     tz_unpark(); /* a slot changed meanwhile stays as it is */
     if(!tz_installed) return;
     if(lxtz_patched) {
@@ -246,7 +254,7 @@ static int lua_tempzone_order(lua_State *L) {
     p_lua_pushnumber(L,m!=TZ_OFF && tz_arm(m,path_options));return 1;
 }
 static int lua_tempzone_order_status(lua_State *L) {
-    char out[1152];   /* with the live fields (always 0 here): 907 characters at the widest values */
+    char out[1536];   /* with the live and record fields: about 1150 characters at the widest values */
     int n=0;
     if(accept_ui()) {
         n=tz_status(out,sizeof(out));

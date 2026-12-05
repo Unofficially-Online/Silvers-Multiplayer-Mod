@@ -99,6 +99,9 @@ static char pdeath_events[1024];
 static size_t pdeath_event_length;
 static volatile LONG64 pdeath_game_overs;
 static unsigned pdeath_released,pdeath_retired;   /* how seats ended: whole ship, or the kill already through */
+#define PSUIT_FILTER_VTABLE 0x2b9f320u   /* the eject's ware filter "tagged equipment" (psuit_wares, below) */
+static int psuit_filter_ok(void);
+static void pvehk_equip(unsigned k,unsigned char *suit);   /* a suit's weapon groups and bombs (below) */
 static const struct {unsigned rva,size;const char *sha;} pdeath_pin_table[]={
     {0x518210,1396,"521c1f3b8aee2f13c5ca701477cc2c8c7061ed928f17bb9774072cdf28734906"},  /* the hull at zero */
     {0x710a90,60,"a45746776fb1d406eab65098063421f2423e9c6be634f6320f876859515db7ba"},    /* eject active */
@@ -113,6 +116,18 @@ static const struct {unsigned rva,size;const char *sha;} pdeath_pin_table[]={
     {0x4e4a70,0x2d,"0ba1635085785d8ec7ed4cf3f1aa4dd81b546856c166d0880d5b630378330125"},   /* the active group */
     {0x59bdb0,0xbb,"e263a08b00707549efe1aba1f6b740af0eadfb7bf15096b5fc36bc0a2dd2702e"},   /* the ship macro's data (its group counts) */
     {0x11ded0,0x1e,"cc74f421cb491db7782bd543d0c3555c2d6fc2a8e739ebd1d1463ac642ccbc71"},   /* the install description's end */
+    /* the suit's equipment from its player's own things (psuit_wares, psuit_ammo) */
+    {0x7ab730,0xc1,"8bb1a0ad14efe33d17db98791b5ad8e5d425209dd75dd017cb492f589da6f89f"},   /* a character macro's properties */
+    {0x55fb00,0x65,"70a76fc945eb7e23271cabdb4f0f6653044a7117b8616e8a0387d19caedee719"},   /* ...its spacesuit macro */
+    {0xa2c820,0x1c5,"d3716c7f8a274e10c99b45f8bb851be6fd68d90a9ec979793e86c815f263c260"},  /* a macro's built-in connection macros */
+    {0x490430,0xc1,"e0dab5c898d9ace2b75a829394bc06caf41eac9f2b617b4c12045fcfb6dee462"},   /* a component macro's properties */
+    {0x8eff70,0x258,"2e7f3cbc01bc9a00ff86c9b0250e74189634e5410c9f119a27987e6951636612"},  /* an inventory's wares through a filter */
+    {0x8ee5b0,0x13,"318fefcfbaa7a07dbaecb2d1ab7a0cd1a2ab6dd55a51434fdff3705f0eeee11d"},   /* ...the filter "tagged equipment" */
+    {0x8ee1d0,0xa5,"62a650afd093656c3caea9aea805de7eb5e0e97d9e7083b2338062ec2f0e625b"},   /* ...the filter of a tag (cached) */
+    {0x81e0d0,0x19d,"36815c9b0e6e94354f50f7c3ef6491e15a0e638a1cca4c8eed57da018b584962"},  /* a launcher's ammunition from a ware map */
+    {0x5b2450,0x1c1,"db3f72bd902e04586542892f40cd6b87d50c4d4aafa11ee29492d16d8b4677da"},  /* a component's weapons: the first */
+    {0x126410,0x111,"60be61bd30d4256624467d9a376e5f00f148992390212224392d9a2bc8f13edc"},  /* ...the next */
+    {0x174f74c,8,"4b4906e2929003be6ee4555ff07aa4fb6311a2323b7355e0650563bb6c3bc7d8"},     /* a ware map's storage freed (SMem) */
     /* the suit's start as the eject gives it (pvehk_launch) */
     {0x4e7e50,0x10d,"e48eca9fe3c28e54c564c75265df0309286401c9030b255023bc766422124006"},  /* the eject's place and push */
     {0x3db8a0,0x465,"6e28847e1ab6eb2e206ec564645b32dee94a0fdd2eefe0884bdedad46da1ad90"},  /* ...its pose (GetTransformRelativeTo) */
@@ -129,6 +144,7 @@ static int pdeath_pins(void) {
             if(!(ok=hash_ok(X4P(pdeath_pin_table[i].rva),pdeath_pin_table[i].size,pdeath_pin_table[i].sha))) pin_failed_rva=pdeath_pin_table[i].rva;
         if(ok && !(ok=((void**)(X4P(VPS_PLAYER_VTABLE)))[PDEATH_PLAYER_KILLED_SLOT]==(void*)(X4P(0x7046e0)))) pin_failed_rva=VPS_PLAYER_VTABLE;
         if(ok && !(ok=((void**)(X4P(0x2b789b0u)))[829]==(void*)(X4P(0x6cd8b0)))) pin_failed_rva=0x2b789b0u;   /* SpaceSuit: its movement setter */
+        if(ok && !(ok=psuit_filter_ok())) pin_failed_rva=PSUIT_FILTER_VTABLE;   /* the eject's equipment filter and its test */
         pdeath_pins_checked=ok?1:-1;
     }
     return pdeath_pins_checked==1;
@@ -659,8 +675,17 @@ static void pvehk_deliver_leave(int scope) {if(scope>=2 && scope<=(int)PILOT_SLO
  *     plot the other players run as copies of their own (lockstep_mission_owners.h mpp_script_is_first);
  *   - not the notices about a library that is slot k's faction's alone (research, blueprints, its production:
  *     lockstep_research_owner.h rsch_event_private): the world's scripts take those as the one player faction's;
- *   - inside slot k's scope, so the script's player.entity, player.ship and player.sector are slot k's and what it
- *     starts is seen from that player (an instance it makes stays everybody's unless a claim is on the stack).
+ *   - inside slot k's scope, so the script's player.entity, player.ship and player.sector are slot k's;
+ *   - what it starts is slot k's (chains, native_gate_shared_chains, a session default): the call's frame is a frame of
+ *     slot k's, a root instance made in it is slot k's, a static cue nobody owned that the event made fire is slot k's
+ *     until it waits again, and so are the static cues the frames it starts make fire (lockstep_mission_owners.h, 'a
+ *     place event's first player' and place trees: the same rules, for every forwarded event, not only a place event).
+ *     Their later frames, the steps a script starts there (a LIB_Generic handler's default object, player.entity at
+ *     that step) and its polls (player.sector, player.ship, ... in a cue's check) are slot k's. The trigger audit of 4
+ *     Dec (reports/TRIGGER-AUDIT-20261204.md, gap B): such a step bound player 1 (an approach handler started by
+ *     player 2's event watched player 1's distance; a poll read player 1's sector). The scripts a place event is not
+ *     handed to (mpp_place_denied: one player space or per-client state) still hear the other events, as before, but
+ *     what those start is not claimed.
  * A one-time script goes to whoever triggers it first. X4's immediate posts of a sector, zone or cluster change are not
  * the gate's to deliver: they come through pvehk_place (below), which also hands what they start to slot k.
  * Status shared=on/events/calls/owned/over. */
@@ -686,7 +711,8 @@ static int pvehk_fwd_once(void **vtable) {
     return 0;
 }
 static int pvehk_forward_on;
-static volatile LONG64 pvehk_forward_events,pvehk_forward_calls,pvehk_forward_owned,pvehk_forward_over;
+static int pvehk_chains_on;   /* what a forwarded event starts in a script nobody owns is slot k's (gate.shared_chains) */
+static volatile LONG64 pvehk_forward_events,pvehk_forward_calls,pvehk_forward_owned,pvehk_forward_over,pvehk_chain_calls;
 static unsigned pvehk_forward_slot;   /* the slot whose event is being handed to player 1's listeners now, else 0 (lockstep_mission_owners.h's notices) */
 static unsigned pvehk_place1_open;    /* X4's own place post on player 1 runs now (pvehk_place_post; lockstep_mission_owners.h's place trees) */
 static unsigned mpp_slot_of(const unsigned char *cue);   /* lockstep_mission_owners.h */
@@ -695,6 +721,7 @@ static int rsch_event_private(unsigned k,unsigned type);    /* lockstep_research
 /* lockstep_mission_owners.h, a place event's first player (pvehk_place below): the scripts it is not handed to, a cue's
  * state, the call's frame rule and the claim of a static cue it made fire */
 static int mpp_place_denied(const unsigned char *cue);static uint32_t mpp_cue_state(const unsigned char *cue);
+static int mpp_script_denied(const unsigned char *cue);   /* ...the same scripts, not counted */
 static void mpp_place_call(unsigned k,const unsigned char *cue);static void mpp_place_fired(unsigned k,const unsigned char *cue,uint32_t before);
 static void mpp_once_check(const unsigned char *cue);
 static int pvehk_place_mode;   /* the forward hands over a place event of slot k's player now (pvehk_place_forward) */
@@ -750,8 +777,11 @@ static void pvehk_forward_from(unsigned k,unsigned char *first,unsigned char *ow
             }
             if(pvehk_place_mode && mpp_place_denied(cue)) {InterlockedIncrement64(&pvehk_place_denied);continue;}
             InterlockedIncrement64(&pvehk_forward_calls);
-            const uint32_t before=pvehk_place_mode?mpp_cue_state(cue):0u;
-            if(pvehk_place_mode) mpp_place_call(k,cue);   /* the cue's frame for it is slot k's */
+            /* a chain root: the cue's frame for it is slot k's, what it starts too (place events always) */
+            const int chain=pvehk_place_mode || (pvehk_chains_on && !mpp_script_denied(cue));
+            if(chain && !pvehk_place_mode) InterlockedIncrement64(&pvehk_chain_calls);
+            const uint32_t before=chain?mpp_cue_state(cue):0u;
+            if(chain) mpp_place_call(k,cue);
             /* Twice, for the two forms a script's condition has. An object condition (event_object_... object=
              * "player.entity") holds player 1's object and takes the event from that source; a player condition
              * (event_player_...) takes it from the universe's player, which in this scope is slot k's (the audit:
@@ -762,11 +792,11 @@ static void pvehk_forward_from(unsigned k,unsigned char *first,unsigned char *ow
             if(own && (once || pvehk_forward_lookup_test || ((unsigned char(*)(void*,void*,unsigned))(void*)(X4B(pnat_base,PVEHK_FWD_LISTENS)))(first,cue,type)))
                 ((void(*)(void*,void*,double,unsigned,void*))cv[4])(cue,own,now,type,event);
             pvehk_forward_slot=outer;
-            if(pvehk_place_mode) {mpp_place_call(0,NULL);mpp_place_fired(k,cue,before);}   /* a static cue it made fire: slot k's */
+            if(chain) {mpp_place_call(0,NULL);mpp_place_fired(k,cue,before);}   /* a static cue it made fire: slot k's */
         }
     }
     __except(GetExceptionCode()==EXCEPTION_ACCESS_VIOLATION?EXCEPTION_EXECUTE_HANDLER:EXCEPTION_CONTINUE_SEARCH) {
-        pvehk_forward_on=0;pvehk_forward_slot=0;if(pvehk_place_mode) mpp_place_call(0,NULL);
+        pvehk_forward_on=0;pvehk_forward_slot=0;mpp_place_call(0,NULL);
     }
 }
 /* A slot's player's event: to player 1's object's listeners, in both forms. */
@@ -1238,12 +1268,226 @@ static int pvehk_computer_player_pins(void) {
         X4P(PVEHK_COMPUTER_ATMOSPHERE)[0]==0xe8 && pvehk_call_target(PVEHK_COMPUTER_ATMOSPHERE)==PVEHK_EVENT_POST_NOW &&
         pvehk_lea_target(0x711b63u)==PVEHK_COMPUTER_ATMOSPHERE_NAME && !memcmp(X4P(PVEHK_COMPUTER_ATMOSPHERE_NAME),atmosphere,sizeof(atmosphere));
 }
+/* ---- the autopilot's bar (with the computer forward) ----
+ * 3 Dec, game 8cbc0e33a79f2857, three players: pressing autopilot seemed to turn on the other players' autopilots and
+ * the other way round, and player 2's ended at once with messages to the others. X4 tells its HUD at once from the autopilot's
+ * own routines: AutopilotStart's 0xd9c920 (called at 0x72bfeb; also at 0x731618) sets the autopilot word, calls the UI
+ * controller's ([[0x6cf1520]+0x3b8]) slot 84, 0xb424a0 (ShowUI 'infobar', the UI event 'showInfoBar' 'autopilot': the
+ * bar "Autopilot Activated (Shift+A)" at the bottom of the screen, ui/core/lua/infobar.lua, text 1001/5312) and starts
+ * the sound; AutopilotStop's 0xd9caa0 (0x72bd92) clears the word and calls slot 17, 0xb3ff50 ('hideInfoBar'
+ * 'autopilot'). Slot k's start and stop are applied in slot k's scope on every client (lockstep_ui_replay.h), slot 1's
+ * outside every scope, and the UI controller is each client's own: every player's start showed the bar on every
+ * screen and every player's stop hid it, also over a player's own autopilot that went on flying. Client 3's log of that
+ * game: player 3's autopilot ran from 25477 to 26401 (its own Shift+A at 25474 and 26398); player 2's starts (25645,
+ * 25934) showed the bar on player 3's screen, player 2's stops (25706, 26018) took it off player 3's screen; player 3's
+ * start put it on player 2's screen over no autopilot of player 2's. Nothing else crossed: every call was applied to its
+ * own slot, the ship computer's lines and notices were the owner's (muted and not shown elsewhere).
+ * Each of X4's two calls is reached through `mov rcx,[rcx]; test rcx,rcx; je` (the holder of the UI controller; 8
+ * bytes in one 16-byte block before the call, 0xd9c976 / 0xd9cad4): the first seven become a call of a stub on the
+ * slots' near page (a jump to pvehk_bar_show / pvehk_bar_hide, with the holder) and a short jump past X4's call
+ * (0xd9c987 / 0xd9cae5). The wrapper makes X4's call (the slot's displacement read from X4's own call instruction)
+ * when the bar is this client's player's: inside slot k's scope on client k, outside every slot scope on slot 1's
+ * client, in the presentation scope (the client's own view), off the UI thread (X4's as it was); otherwise it is
+ * another player's and is left out, counted. The autopilot word, the sound (its place: lockstep_pilot_present.h) and
+ * everything else in both routines stay X4's: the bar is presentation only, read by nothing in the simulation.
+ * Pinned: both routines whole. Installed with the computer forward's sites, checked with them every gate tick (221,
+ * why=computer_site_lost), restored with them. Status computer=... bar=installed/shown/hidden/kept. */
+#define PVEHK_BAR_SHOW_FN 0xd9c920u          /* the HUD's autopilot on: the word, the bar, the sound */
+#define PVEHK_BAR_SHOW_FN_SIZE 0x175u
+#define PVEHK_BAR_SHOW_FN_SHA "48784e562f75db370e27850022b5a8fb6cd21d724203859f8b408ebcbe60c720"
+#define PVEHK_BAR_HIDE_FN 0xd9caa0u          /* the HUD's autopilot off: the word, the bar */
+#define PVEHK_BAR_HIDE_FN_SIZE 0x181u
+#define PVEHK_BAR_HIDE_FN_SHA "384cdc709c6133db87332d426748b07d21b85c655d2c36aa33f415cf25cc286d"
+#define PVEHK_BAR_SHOW 0xd9c976u             /* mov rcx,[rcx]; test rcx,rcx; je 0xd9c987; mov rax,[rcx]; call [rax+0x2a0] */
+#define PVEHK_BAR_HIDE 0xd9cad4u             /* mov rcx,[rcx]; test rcx,rcx; je 0xd9cae5; mov rax,[rcx]; call [rax+0x88] */
+#define PVEHK_BAR_CALL 0xbu                  /* X4's call (ff 90 disp32) from the site */
+#define PVEHK_BAR_PAST 0x11u                 /* the instruction after X4's call, from the site */
+#define PVEHK_BAR_SHOW_STUB 0xea0u           /* on the slots' near page (free from 0xea0 to 0xedf, 3 Dec) */
+#define PVEHK_BAR_HIDE_STUB 0xec0u
+static const unsigned char pvehk_bar_original[8]={0x48,0x8b,0x09,0x48,0x85,0xc9,0x74,0x09};   /* mov rcx,[rcx]; test rcx,rcx; je +9 */
+static int pvehk_bar_pins_ok,pvehk_bar_installed;
+static unsigned char pvehk_bar_show_patched[8],pvehk_bar_hide_patched[8];
+static int32_t pvehk_bar_show_disp,pvehk_bar_hide_disp;   /* the UI controller's vtable offsets X4's calls use (0x2a0, 0x88) */
+static volatile LONG64 pvehk_bar_shown,pvehk_bar_hidden,pvehk_bar_kept;
+static int pvehk_bar_pins(void) {
+    return hash_ok(X4P(PVEHK_BAR_SHOW_FN),PVEHK_BAR_SHOW_FN_SIZE,PVEHK_BAR_SHOW_FN_SHA) &&
+        hash_ok(X4P(PVEHK_BAR_HIDE_FN),PVEHK_BAR_HIDE_FN_SIZE,PVEHK_BAR_HIDE_FN_SHA);
+}
+/* Whether the bar X4 is about to show or hide belongs to this client's own player. */
+static int pvehk_bar_own(void) {
+    if(GetCurrentThreadId()!=ui_thread) return 1;
+    const unsigned own=pstk_capture_slot?pstk_capture_slot:1u,scope=pstk_scope_slot;
+    if(scope>=2 && scope<=PILOT_SLOTS) return scope==own;
+    if(InterlockedCompareExchange(&pres_open,0,0)) return 1;
+    return own==1u;
+}
+static void pvehk_bar_call(void **holder,int32_t disp,volatile LONG64 *done) {
+    void *ui=holder?*holder:NULL;
+    if(!ui) return;   /* X4's je: no UI controller, no call */
+    if(pvehk_bar_installed && !pvehk_bar_own()) {InterlockedIncrement64(&pvehk_bar_kept);return;}
+    InterlockedIncrement64(done);
+    void (*const fn)(void*)=*(void(**)(void*))(*(unsigned char**)ui+disp);
+    fn(ui);
+}
+static void pvehk_bar_show(void **holder) {pvehk_bar_call(holder,pvehk_bar_show_disp,&pvehk_bar_shown);}
+static void pvehk_bar_hide(void **holder) {pvehk_bar_call(holder,pvehk_bar_hide_disp,&pvehk_bar_hidden);}
+/* ---- the autopilot's hold on this client's flight input (with the bar) ----
+ * 4 Dec, the same games reopened: another player's autopilot also took this client's player's flight (another
+ * player's autopilot took control of a player's ship and turned its mouse steering off). Game e14dd4a7fe73d4a2,
+ * client 3 (player 3, flying by hand): player 2's autopilot start at 5156 and stop at 5745, start at 6930 and stop at
+ * 7192 were each followed by player 3's own TOGGLEMOUSESTEERING presses (5232, 5305, 5333; 5937; 7043, 7068; 7197,
+ * 7233), its mouse steering gone. With the flight control on (0x2f4b828), AutopilotStart's 0xd9c920 calls the flight
+ * control's release 0xd9c250 (at 0xd9ca77) and AutopilotStop's 0xd9caa0 its take 0xd9c590 (at 0xd9cc0c). Both write
+ * the input object ([0x6cf1560]: this client's own, in no slot's store): the release +0x9064=0 and +0x9062=0
+ * (0xd9c26e, 0xd9c3fd), the take +0x9062=1 and, with the flight control on, +0x9064=1 (0xd9c8df, 0xd9c8ef). +0x9062
+ * is the switch of the player's flight input: X4's mouse steering is on only with it (0xdd200: (+0x9056 or +0x9057)
+ * and +0x9062; the mouse update 0xdc8c0 and the cockpit's handler 0xd84730 read it the same way). Slot k's start and
+ * stop run in slot k's scope on every client, where everything else they touch is slot k's (the flight byte, the
+ * throttle and steering words 0x2f4b750.., the PlayerController): so another player's start switched this client's
+ * player's flight input off (its mouse steering dead, under no autopilot of its own) and another player's stop
+ * switched it on (under this player's own autopilot). The space edge's replay keeps them so already
+ * (pstk_space_replay_slot). Here X4's call is made as it was, and when the start or stop is another player's
+ * (pvehk_bar_own: not this client's slot's scope) +0x9062 and +0x9064 are put back after it; the steering bytes
+ * (+0x9053, +0x9056..+0x9059: neither routine writes them) are compared and a change counted. The release's call
+ * (0xd9ca77, in one 16-byte block) becomes a call of a stub; the take's (0xd9cc0c) crosses a block, so the stop's
+ * three instructions before it from 0xd9cc01 (call 0xd8dd50, the authority test, whose answer is the take's second
+ * argument; movzx edx,al; mov rcx,rbx) become a call of a stub that makes both of X4's calls and a short jump past
+ * the take (0xd9cc11). Installed, checked and restored with the bar. Status bar=... hold=installed/own/kept/steer
+ * input=a.m.n.d.x.f.g (this client's bytes). */
+#define PVEHK_HOLD_RELEASE 0xd9ca77u         /* call 0xd9c250 (the flight control's release) in the HUD's autopilot on */
+#define PVEHK_HOLD_STOP 0xd9cc01u            /* call 0xd8dd50; movzx edx,al; mov rcx,rbx; call 0xd9c590 (the take), to 0xd9cc11 */
+#define PVEHK_HOLD_RELEASE_FN 0xd9c250u
+#define PVEHK_HOLD_TAKE_FN 0xd9c590u
+#define PVEHK_HOLD_AUTHORITY_FN 0xd8dd50u
+#define PVEHK_HOLD_TAKE_CALL 0xbu            /* X4's call of the take, from the stop's site */
+#define PVEHK_HOLD_STOP_PAST 0x10u           /* the instruction after it */
+#define PVEHK_HOLD_RELEASE_STUB 0xcc0u       /* on the slots' near page (free from 0xcc0 to 0xcff, 4 Dec) */
+#define PVEHK_HOLD_TAKE_STUB 0xce0u
+static const unsigned short pvehk_hold_steer_at[5]={0x9053,0x9056,0x9057,0x9058,0x9059};
+static const unsigned char pvehk_hold_stop_middle[6]={0x0f,0xb6,0xd0,0x48,0x8b,0xcb};   /* movzx edx,al; mov rcx,rbx */
+static int pvehk_hold_installed;
+static unsigned char pvehk_hold_release_patched[5],pvehk_hold_stop_original[7],pvehk_hold_stop_patched[7];
+static uint64_t (*pvehk_hold_release_fn)(void*);
+static uint64_t (*pvehk_hold_take_fn)(void*,unsigned char);
+static unsigned char (*pvehk_hold_authority_fn)(void*);
+static volatile LONG64 pvehk_hold_own,pvehk_hold_kept,pvehk_hold_steer;
+/* X4's call; another player's leaves this client's flight input switch as it found it. */
+static uint64_t pvehk_hold_call(void *controller,unsigned char flight,int take) {
+    volatile unsigned char *const input=pnat_input;
+    const int other=pvehk_hold_installed && input && !pvehk_bar_own();
+    unsigned char keep62=0,keep64=0,steer[5]={0};
+    if(other) {keep62=input[0x9062];keep64=input[0x9064];for(unsigned i=0;i<5;i++) steer[i]=input[pvehk_hold_steer_at[i]];}
+    const uint64_t out=take?pvehk_hold_take_fn(controller,flight):pvehk_hold_release_fn(controller);
+    if(!other) {InterlockedIncrement64(&pvehk_hold_own);return out;}
+    input[0x9062]=keep62;input[0x9064]=keep64;InterlockedIncrement64(&pvehk_hold_kept);
+    for(unsigned i=0;i<5;i++) if(input[pvehk_hold_steer_at[i]]!=steer[i]) {InterlockedIncrement64(&pvehk_hold_steer);break;}
+    return out;
+}
+static uint64_t pvehk_hold_release(void *controller) {return pvehk_hold_call(controller,0,0);}
+static uint64_t pvehk_hold_take(void *controller,unsigned char flight) {return pvehk_hold_call(controller,flight,1);}
+/* At 0xd9cc01 (rcx = rbx = the PlayerController): X4's authority test, then its take with that answer. */
+static uint64_t pvehk_hold_stop(void *controller) {return pvehk_hold_take(controller,pvehk_hold_authority_fn(controller));}
+/* The stop's site: the stub (a jump to the wrapper) first, then call stub; jmp short past the take, by CAS. 1 done. */
+static uint32_t pvehk_hold_target(unsigned site) {int32_t rel;memcpy(&rel,X4B(pnat_base,site)+1,4);return X4REL(site+5u,rel);}
+static int pvehk_hold_stop_install(void) {
+    unsigned char *const at=X4B(pnat_base,PVEHK_HOLD_STOP);
+    if(at[0]!=0xe8 || pvehk_hold_target(PVEHK_HOLD_STOP)!=PVEHK_HOLD_AUTHORITY_FN || memcmp(at+5,pvehk_hold_stop_middle,6) ||
+       at[PVEHK_HOLD_TAKE_CALL]!=0xe8 || pvehk_hold_target(PVEHK_HOLD_STOP+PVEHK_HOLD_TAKE_CALL)!=PVEHK_HOLD_TAKE_FN) return 0;
+    DWORD old,ignored;unsigned char *const stub=pslot_page+PVEHK_HOLD_TAKE_STUB;
+    if(!VirtualProtect(pslot_page,PVIEW_PAGE,PAGE_READWRITE,&old)) return 0;
+    memset(stub,0xcc,0x20);pview_abs_jump(stub,(void*)pvehk_hold_stop);
+    if(!VirtualProtect(pslot_page,PVIEW_PAGE,PAGE_EXECUTE_READ,&ignored)) return 0;
+    FlushInstructionCache(GetCurrentProcess(),pslot_page,PVIEW_PAGE);
+    memcpy(pvehk_hold_stop_original,at,7);
+    const int32_t rel=(int32_t)((intptr_t)stub-(intptr_t)(at+5));
+    pvehk_hold_stop_patched[0]=0xe8;memcpy(pvehk_hold_stop_patched+1,&rel,4);
+    pvehk_hold_stop_patched[5]=0xeb;pvehk_hold_stop_patched[6]=(unsigned char)(PVEHK_HOLD_STOP_PAST-7u);   /* jmp short 0xd9cc11 */
+    return pview_cas(PVEHK_HOLD_STOP,pvehk_hold_stop_original,pvehk_hold_stop_patched,7);
+}
+/* Both sites ours, or neither. */
+static void pvehk_hold_install(void) {
+    if(pvehk_hold_installed || !pslot_page) return;
+    pvehk_hold_release_fn=(uint64_t(*)(void*))(X4B(pnat_base,PVEHK_HOLD_RELEASE_FN));
+    pvehk_hold_take_fn=(uint64_t(*)(void*,unsigned char))(X4B(pnat_base,PVEHK_HOLD_TAKE_FN));
+    pvehk_hold_authority_fn=(unsigned char(*)(void*))(X4B(pnat_base,PVEHK_HOLD_AUTHORITY_FN));
+    if(!pres_site_install(PVEHK_HOLD_RELEASE,PVEHK_HOLD_RELEASE_FN,PVEHK_HOLD_RELEASE_STUB,(void*)pvehk_hold_release,pvehk_hold_release_patched)) return;
+    if(!pvehk_hold_stop_install()) {(void)pres_site_uninstall(PVEHK_HOLD_RELEASE,PVEHK_HOLD_RELEASE_FN,pvehk_hold_release_patched);return;}
+    pvehk_hold_installed=1;
+}
+static int pvehk_hold_intact(void) {
+    return !pvehk_hold_installed || (!memcmp(X4B(pnat_base,PVEHK_HOLD_RELEASE),pvehk_hold_release_patched,5) &&
+                                     !memcmp(X4B(pnat_base,PVEHK_HOLD_STOP),pvehk_hold_stop_patched,7));
+}
+static int pvehk_hold_restore(void) {
+    if(!pvehk_hold_installed) return 1;
+    pvehk_hold_installed=0;   /* the wrappers make X4's calls alone from here on */
+    const int a=pres_site_uninstall(PVEHK_HOLD_RELEASE,PVEHK_HOLD_RELEASE_FN,pvehk_hold_release_patched);
+    const int b=pview_cas(PVEHK_HOLD_STOP,pvehk_hold_stop_patched,pvehk_hold_stop_original,7);
+    if(!a || !b) pvehk_hold_installed=1;   /* not ours any more: the check names it */
+    return a && b;
+}
+/* This client's flight input bytes, a.m.n.d.x.f.g = +0x9053 (aim by mouse), +0x9056 (mouse steering), +0x9057,
+ * +0x9058 (direct mouse steering), +0x9059, +0x9062 (the flight input's switch), +0x9064; '-' without the input object. */
+static int pvehk_input_text(char *out,size_t capacity) {
+    volatile unsigned char *const input=pnat_input;
+    const int n=input?snprintf(out,capacity,"%u.%u.%u.%u.%u.%u.%u",input[0x9053],input[0x9056],input[0x9057],input[0x9058],input[0x9059],
+                                input[0x9062],input[0x9064]):snprintf(out,capacity,"-");
+    return n>0 && (size_t)n<capacity?n:0;
+}
+/* One site: the stub (a jump to the wrapper) written first, then call stub; jmp past X4's call, by CAS. 1 done. */
+static int pvehk_bar_site_install(unsigned site,unsigned stub_offset,void *wrapper,int32_t *disp,unsigned char patched[8]) {
+    const unsigned char *const at=X4B(pnat_base,site);
+    if(!pslot_page || memcmp(at,pvehk_bar_original,8) || at[8]!=0x48 || at[9]!=0x8b || at[10]!=0x01 ||
+       at[PVEHK_BAR_CALL]!=0xff || at[PVEHK_BAR_CALL+1]!=0x90) return 0;
+    memcpy(disp,at+PVEHK_BAR_CALL+2,4);
+    if(*disp<0 || *disp>0x2000 || (*disp&7)) return 0;
+    DWORD old,ignored;unsigned char *const stub=pslot_page+stub_offset;
+    if(!VirtualProtect(pslot_page,PVIEW_PAGE,PAGE_READWRITE,&old)) return 0;
+    memset(stub,0xcc,0x20);pview_abs_jump(stub,wrapper);
+    if(!VirtualProtect(pslot_page,PVIEW_PAGE,PAGE_EXECUTE_READ,&ignored)) return 0;
+    FlushInstructionCache(GetCurrentProcess(),pslot_page,PVIEW_PAGE);
+    const int32_t rel=(int32_t)((intptr_t)stub-(intptr_t)(at+5));
+    patched[0]=0xe8;memcpy(patched+1,&rel,4);
+    patched[5]=0xeb;patched[6]=(unsigned char)(PVEHK_BAR_PAST-7u);patched[7]=pvehk_bar_original[7];   /* jmp short past X4's call */
+    return pview_cas(site,pvehk_bar_original,patched,8);
+}
+static void pvehk_bar_install(void) {
+    if(!pvehk_bar_pins_ok || pvehk_bar_installed || !pslot_page) return;
+    if(!pvehk_bar_site_install(PVEHK_BAR_SHOW,PVEHK_BAR_SHOW_STUB,(void*)pvehk_bar_show,&pvehk_bar_show_disp,pvehk_bar_show_patched)) return;
+    if(!pvehk_bar_site_install(PVEHK_BAR_HIDE,PVEHK_BAR_HIDE_STUB,(void*)pvehk_bar_hide,&pvehk_bar_hide_disp,pvehk_bar_hide_patched)) {
+        (void)pview_cas(PVEHK_BAR_SHOW,pvehk_bar_show_patched,pvehk_bar_original,8);return;
+    }
+    pvehk_bar_installed=1;
+    pvehk_hold_install();   /* the flight input's switch: this client's own player's only (inside both routines too) */
+}
+static int pvehk_bar_intact(void) {
+    return (!pvehk_bar_installed || (!memcmp(X4B(pnat_base,PVEHK_BAR_SHOW),pvehk_bar_show_patched,8) &&
+                                     !memcmp(X4B(pnat_base,PVEHK_BAR_HIDE),pvehk_bar_hide_patched,8))) && pvehk_hold_intact();
+}
+/* 1 when nothing of the bar's (and the hold's) is in X4's code any more. */
+static int pvehk_bar_restore(void) {
+    const int held=pvehk_hold_restore();
+    if(!pvehk_bar_installed) return held;
+    pvehk_bar_installed=0;   /* the wrappers make X4's call from here on */
+    const int a=pview_cas(PVEHK_BAR_SHOW,pvehk_bar_show_patched,pvehk_bar_original,8);
+    const int b=pview_cas(PVEHK_BAR_HIDE,pvehk_bar_hide_patched,pvehk_bar_original,8);
+    if(!a || !b) pvehk_bar_installed=1;   /* not ours any more: the check names it */
+    return a && b && held;
+}
+/* gate.shared_chains(1): before the first tick, with the forward armed (native_gate_shared_chains): what a forwarded
+ * event of slot k starts in a script nobody owns is slot k's (pvehk_forward_from). */
+static int pvehk_chains_arm(void) {
+    if(!pvehk_forward_on || !stats.active || stats.issued || GetCurrentThreadId()!=ui_thread) return 0;
+    pvehk_chain_calls=0;pvehk_chains_on=1;return 1;
+}
 /* gate.computer_forward(1): before the first tick, with the forward armed; installed at this module's first pass. */
 static int pvehk_computer_arm(void) {
     if(pvehk_computer_on) return 1;
     if(!pvehk_forward_on || !stats.active || stats.issued || GetCurrentThreadId()!=ui_thread || !pvehk_computer_pins() ||
        memcmp(X4P(PVEHK_COMPUTER_ENGAGED),pvehk_computer_movs,6)) return 0;
     pvehk_computer_player_pins_ok=pvehk_computer_player_pins() && !memcmp(X4P(PVEHK_COMPUTER_HAZARD),pvehk_computer_hazard_movs,6);
+    pvehk_bar_pins_ok=pvehk_bar_pins() && !memcmp(X4P(PVEHK_BAR_SHOW),pvehk_bar_original,8) && !memcmp(X4P(PVEHK_BAR_HIDE),pvehk_bar_original,8);
+    pvehk_bar_shown=pvehk_bar_hidden=pvehk_bar_kept=0;
     pvehk_computer_seen=pvehk_computer_forwarded=pvehk_computer_unscoped=0;pvehk_computer_on=1;return 1;
 }
 /* The player update's two sites (with the autopilot's, after them): each ours by CAS, or neither. */
@@ -1274,13 +1518,15 @@ static void pvehk_computer_install(void) {
     }
     pvehk_computer_installed=1;
     pvehk_computer_player_install();
+    pvehk_bar_install();   /* the autopilot's bar: this client's own player's only */
 }
 static int pvehk_computer_intact(void) {
     return !pvehk_computer_installed || (!memcmp(X4B(pnat_base,PVEHK_COMPUTER_ENGAGED),pvehk_computer_engaged_patched,6) &&
                                          !memcmp(X4B(pnat_base,PVEHK_COMPUTER_DISENGAGED),pvehk_computer_disengaged_patched,5) &&
                                          (!pvehk_computer_hazard_installed || !memcmp(X4B(pnat_base,PVEHK_COMPUTER_HAZARD),pvehk_computer_hazard_patched,6)) &&
                                          (!pvehk_computer_atmosphere_installed || !memcmp(X4B(pnat_base,PVEHK_COMPUTER_ATMOSPHERE),pvehk_computer_atmosphere_patched,5)) &&
-                                         (!pvehk_hazard_click_installed || !memcmp(X4B(pnat_base,PVEHK_HAZARD_CLICK),pvehk_hazard_click_patched,5)));
+                                         (!pvehk_hazard_click_installed || !memcmp(X4B(pnat_base,PVEHK_HAZARD_CLICK),pvehk_hazard_click_patched,5)) &&
+                                         pvehk_bar_intact());
 }
 static void pvehk_computer_restore(void) {
     if(!pvehk_computer_installed) return;
@@ -1297,7 +1543,8 @@ static void pvehk_computer_restore(void) {
     if(pvehk_hazard_click_installed && (e=pres_site_uninstall(PVEHK_HAZARD_CLICK,PVEHK_HAZARD_SOUND,pvehk_hazard_click_patched))) {
         pvehk_hazard_click_installed=0;hzc_click_ours=0;
     }
-    if(!a || !b || !c || !d || !e) pvehk_computer_installed=1;   /* not ours any more: the check names it */
+    const int f=pvehk_bar_restore();
+    if(!a || !b || !c || !d || !e || !f) pvehk_computer_installed=1;   /* not ours any more: the check names it */
 }
 /* ---- player sound: the tick check of this package's sites (stop 221, PSND_STOP_REASON) ----
  * lockstep_pilot_present.h's sound entry and sound source, the computer's two sites above. Status PLAYER_SOUND. */
@@ -1311,10 +1558,15 @@ static int psnd_check(void) {
     return 0;
 }
 static int pvehk_computer_status(char *out,size_t capacity) {
-    const int n=snprintf(out,capacity," computer=%d/%d/%lld/%lld/%lld/%d%d%d/%lld/%lld",pvehk_computer_on,pvehk_computer_installed,(long long)pvehk_computer_seen,
-        (long long)pvehk_computer_forwarded,(long long)pvehk_computer_unscoped,pvehk_computer_hazard_installed,pvehk_computer_atmosphere_installed,
-        pvehk_hazard_click_installed,(long long)pvehk_clicks_moved,(long long)pvehk_clicks_kept);
-    return n>0 && (size_t)n<capacity?n:0;
+    const int n=snprintf(out,capacity," computer=%d/%d/%lld/%lld/%lld/%d%d%d/%lld/%lld bar=%d/%lld/%lld/%lld",pvehk_computer_on,pvehk_computer_installed,
+        (long long)pvehk_computer_seen,(long long)pvehk_computer_forwarded,(long long)pvehk_computer_unscoped,pvehk_computer_hazard_installed,
+        pvehk_computer_atmosphere_installed,pvehk_hazard_click_installed,(long long)pvehk_clicks_moved,(long long)pvehk_clicks_kept,pvehk_bar_installed,
+        (long long)pvehk_bar_shown,(long long)pvehk_bar_hidden,(long long)pvehk_bar_kept);
+    if(n<=0 || (size_t)n>=capacity) return 0;
+    char input[40];if(!pvehk_input_text(input,sizeof(input))) strcpy(input,"-");
+    const int m=snprintf(out+n,capacity-(size_t)n," hold=%d/%lld/%lld/%lld input=%s",pvehk_hold_installed,(long long)pvehk_hold_own,
+                         (long long)pvehk_hold_kept,(long long)pvehk_hold_steer,input);
+    return m>0 && (size_t)m<capacity-(size_t)n?n+m:0;
 }
 /* ---- a slot's player's sector, zone and cluster changes for the scripts nobody owns (with native_gate_shared_listeners) ----
  * MD's event_object_changed_sector / _zone / _cluster object="player.entity" (129 sector and 4 zone listeners in the
@@ -1680,6 +1932,7 @@ static int pdeath_suit_pass(unsigned k,uint64_t tick) {
     if(!d->suit) return pdeath_fail("suit_no_ship");
     unsigned char *suit=pdeath_find(pdeath_map,d->suit,4);
     if(!suit) return pdeath_fail("suit_gone");
+    pvehk_equip(k,suit);   /* its weapon groups and bombs, as X4's eject gives its own player's suit after a death too */
     if(!pslot_seat_ship(k,suit)) {pdeath_why=pslot_why;return 0;}
     d->in_suit=1;pdeath_event("insuit",k);
     return 1;
@@ -1864,13 +2117,12 @@ static void pfbody_place_seat(unsigned k);   /* lockstep_pilot_foot_body.h: P_k'
  * FINDS the suit's weapon of that macro (the filter: vtable 2ac18a0, an empty inline list of four, the macro at +0x40;
  * ended by 11ded0) and 4e54c0(suit,weapon,group,primary) puts it into its group; then the Player's active groups
  * (+0x6a88, +0x6a8c) through 4e4a70(suit,group,primary) where the suit's macro has that many (59bdb0(suit+0x60): +0x10b8,
- * +0x10bc). Slot k's suit: the equipment comes from MD (native_gate_pilot_respawn.xml Suit: the repair laser added on its
- * mount, the default weapon groups; live sx1 and sx2 showed an MD-built suit has its engine and no weapon), and the
- * group restore here runs the same calls on every client at the tick it is seated, from P_k's tables or, while P_k keeps
- * none, from slot 1's player's (simulation state, the same everywhere; empty until a player has left a suit once).
- * Left out: X4's 4e5880 for each weapon the tables left ungrouped (it puts the weapon into the default groups; MD's
- * reset_weapongroups did so for the suit already) and its 81e0d0 step for class 7 weapons. Status airlock=.../weapons grouped/
- * faults. */
+ * +0x10bc). Slot k's suit: the equipment comes from MD (native_gate_pilot_respawn.xml Suit: a loadout of P_k's own suit
+ * wares, psuit_wares below; then the default weapon groups), and the group restore here runs the same calls on every
+ * client at the tick it is seated, from P_k's tables or, while P_k keeps none, from slot 1's player's (simulation state,
+ * the same everywhere; empty until a player has left a suit once); then X4's ammunition step for the bomb launchers
+ * (psuit_ammo). Left out: X4's 4e5880 for each weapon the tables left ungrouped (it puts the weapon into the default
+ * groups; MD's reset_weapongroups did so for the suit already). Status airlock=.../weapons grouped/faults. */
 #define PVEHK_WEAPONS_PRIMARY 0x6a58u
 #define PVEHK_WEAPONS_SECONDARY 0x6a70u
 #define PVEHK_ACTIVE_PRIMARY 0x6a88u
@@ -1934,7 +2186,197 @@ static unsigned pvehk_equip_table(unsigned char *suit,const unsigned char *playe
     }
     return n;
 }
-static void pvehk_equip(unsigned k,unsigned char *suit) {
+/* ---- The suit's equipment from its player's own things, players 2..N [F, pinned: the eject 70efd0 and its callees] ----
+ * X4 builds its player's suit from that player's own wares (70f7ed..70f94c). L1, a ware map (16-byte entries {ware ^ the
+ * entry's address, (count ^ the low word of that) & 0x7fffffff}, two inline, +0x20 capacity, +0x28 count), gets
+ *  - the wares of the player's inventory (Player+0x398) that are tagged "equipment": 8eff70(inventory, L1, filter, 0) with
+ *    the static filter whose test 8ee5b0 reads the ware's tag bit 2 (the bit WareDB::Import names "tagged as equipment");
+ *  - one of each ware of the suit macro's built-in connections: a2c820(macro, 0) lists their macros (an empty one reads
+ *    the macro at [6cf17b8]+0x6f0), 490430(macro)+0x1c8 is a macro's ware: the suit's engine.
+ * 509fd0(loadout, 0, suit macro, 0, L1, the player's faction, level 1 for quantity and quality, no variation) makes the
+ * loadout, 862580 creates the suit with it. The suit macro is 55fb00(7ab730(Player+0x60)): the character's own.
+ * Slot k's suit is MD's (create_ship in native_gate_pilot_respawn.xml Suit). MD's generate_loadout with a ware table is
+ * the same 509fd0 (its call at 0xc2891b), so psuit_wares hands MD the same L1 for P_k, made by X4's own functions, and
+ * P_k's suit macro: gate.pilot_suit_wares(k), raised by the probe with the Suit event on every client at the same tick.
+ * Until 4 Dec that cue gave every such suit the repair laser alone ("standard issue"): a player 2 holding a bomb launcher
+ * and EMP bombs launched none (the video check's row 31), its suit lasers and engines never reached the suit either.
+ * Then the bomb launchers' ammunition (70fb74, 70fd05, 70fe8a): L2, the inventory's wares tagged "bomb" (8ee1d0(tag, 0):
+ * X4's cached filter of a tag; the tag's id the eject reads at 70f835), and for each weapon of the suit (5b2450 and 126410
+ * walk the suit's components, the eject's mask byte) that is a bomb launcher (class 7) 81e0d0(weapon, L2, Player+0x6a38:
+ * the bomb the player chose last) sets its ammunition: that bomb where the player holds it and the launcher takes it,
+ * else the first of L2 the launcher takes; none, and the launcher keeps its macro's bullet (the limpet mine). The eject
+ * does it once per weapon (grouped or not); psuit_ammo does it for slot k's suit on every client at the tick the suit is
+ * seated, after the group restore (pvehk_equip). Both maps' storage, where X4 grew it, goes back through 174f74c as the
+ * eject frees its own (71030f). The eject's other operands are read from its own instructions (pinned whole): the
+ * filter (70f80e), the tag (70f835), the empty connection's macro holder (70f888), the mask (70fd98). Status
+ * suitkit=lists/launchers/faults. */
+#define PSUIT_INVENTORY 0x398u      /* Player: its inventory, a ware map */
+#define PSUIT_CHARACTER 0x60u       /* Component: its macro (a player's: its character) */
+#define PSUIT_BOMB_CHOSEN 0x6a38u   /* Player: the bomb ware chosen last */
+#define PSUIT_MACRO_WARE 0x1c8u     /* a component macro's properties: its ware */
+#define PSUIT_EMPTY_MACRO 0x6f0u    /* ...in the holder an empty connection reads */
+#define PSUIT_COMPONENTS 0xa8u      /* Component: its children (+8: the list the walk takes) */
+#define PSUIT_WARE_ID 0x10u         /* U::Ware: its id (std::string) */
+#define PSUIT_MACRO_ID 0x20u        /* U::Macro: its name (std::string) */
+#define PSUIT_IS_CLASS 572u         /* Component vtable +0x11e0: IsClass(class) */
+#define PSUIT_LAUNCHER 7u           /* ...the bomb launcher's (the eject's test before 81e0d0) */
+#define PSUIT_FILTER_TEST 0x8ee5b0u
+#define PSUIT_WARES 32u
+#define PSUIT_ID 64u
+typedef struct {unsigned char storage[0x20];uint64_t capacity,count;} psuit_map;   /* X4's ware map, as the eject keeps L1 */
+typedef struct {
+    void *(*character)(void *macro);                                   /* 7ab730 */
+    void *(*suit_macro)(void *properties);                             /* 55fb00 */
+    void **(*built_in)(void *macro,unsigned char flag);                /* a2c820: {begin, end} of macro pointers */
+    unsigned char *(*component)(void *macro);                          /* 490430 */
+    void (*fill)(void *inventory,psuit_map *map,void *filter,unsigned char add);   /* 8eff70 */
+    void *(*tag_filter)(uint32_t tag,unsigned char flag);              /* 8ee1d0 */
+    void *(*ammo)(void *weapon,psuit_map *map,void *ware);             /* 81e0d0 */
+    void *(*first)(void *walk,void *list,void *unused,const unsigned char *mask);  /* 5b2450 */
+    void (*next)(void *walk);                                          /* 126410 */
+    void (*release)(void *memory,size_t bytes,unsigned alignment);     /* 174f74c */
+    void *filter;const uint32_t *bomb_tag;unsigned char **empty;const unsigned char *mask;   /* the eject's operands */
+} psuit_functions;
+static psuit_functions psuit_fn;
+static uint64_t psuit_lists,psuit_launchers;static unsigned psuit_faults;
+typedef struct {const void *ware;uint32_t count;char id[PSUIT_ID];} psuit_ware;
+typedef struct {unsigned n;const char *why;char macro[PSUIT_ID];psuit_ware w[PSUIT_WARES];} psuit_list;
+/* The running address a rip-relative operand of the eject reaches: the instruction at the 9.00 RVA rva, its rel32 at
+ * +field, its length. */
+static void *psuit_operand(unsigned rva,unsigned field,unsigned length) {
+    int32_t rel=0;memcpy(&rel,X4P(rva+field),4);return X4P(rva+length)+rel;
+}
+static int psuit_filter_ok(void) {
+    void **vtable=NULL;void *filter=psuit_operand(0x70f80eu,3,7);   /* lea r8,[rip+d32] */
+    return read_local(filter,&vtable,8) && vtable==(void**)(X4P(PSUIT_FILTER_VTABLE)) && vtable[3]==(void*)(X4P(PSUIT_FILTER_TEST));
+}
+static void psuit_use_image(void) {
+    psuit_fn.character=(void*(*)(void*))(X4P(0x7ab730));psuit_fn.suit_macro=(void*(*)(void*))(X4P(0x55fb00));
+    psuit_fn.built_in=(void**(*)(void*,unsigned char))(X4P(0xa2c820));psuit_fn.component=(unsigned char*(*)(void*))(X4P(0x490430));
+    psuit_fn.fill=(void(*)(void*,psuit_map*,void*,unsigned char))(X4P(0x8eff70));psuit_fn.tag_filter=(void*(*)(uint32_t,unsigned char))(X4P(0x8ee1d0));
+    psuit_fn.ammo=(void*(*)(void*,psuit_map*,void*))(X4P(0x81e0d0));
+    psuit_fn.first=(void*(*)(void*,void*,void*,const unsigned char*))(X4P(0x5b2450));psuit_fn.next=(void(*)(void*))(X4P(0x126410));
+    psuit_fn.release=(void(*)(void*,size_t,unsigned))(X4P(0x174f74c));
+    psuit_fn.filter=psuit_operand(0x70f80eu,3,7);                            /* lea r8,[rip+d32] */
+    psuit_fn.bomb_tag=(const uint32_t*)psuit_operand(0x70f835u,2,6);         /* mov ecx,[rip+d32] */
+    psuit_fn.empty=(unsigned char**)psuit_operand(0x70f888u,3,7);            /* mov rcx,[rip+d32] */
+    psuit_fn.mask=(const unsigned char*)psuit_operand(0x70fd98u,3,7);        /* lea r9,[rip+d32] */
+}
+/* An MSVC std::string (inline below 16 bytes of capacity, size +0x10, capacity +0x18) that reads as an identifier. */
+static int psuit_string(const unsigned char *at,char *out,size_t room) {
+    uint64_t size=0,capacity=0;const char *data=(const char*)at;
+    if(!at || !read_local(at+0x10,&size,8) || !read_local(at+0x18,&capacity,8) || !size || size>=room || capacity<size) return 0;
+    if(capacity>=16 && !read_local(at,&data,8)) return 0;
+    if(!data || !read_local(data,out,(size_t)size)) return 0;
+    out[size]=0;
+    for(uint64_t i=0;i<size;i++) {const char c=out[i];if(!((c>='a' && c<='z') || (c>='A' && c<='Z') || (c>='0' && c<='9') || c=='_')) return 0;}
+    return 1;
+}
+static void psuit_map_open(psuit_map *m) {memset(m,0,sizeof(*m));m->capacity=2;}
+static const unsigned char *psuit_entries(const psuit_map *m) {
+    unsigned char *p=NULL;
+    if(m->capacity==2) return m->storage;
+    memcpy(&p,m->storage,8);return p;
+}
+/* The storage X4 grew a map into, freed as the eject frees L1 and L2. */
+static void psuit_map_close(psuit_map *m) {
+    void *p=NULL;
+    if(m->capacity!=2) memcpy(&p,m->storage,8);
+    if(p && psuit_fn.release) psuit_fn.release(p,(size_t)(((m->capacity<<4)+0x3f)&~(uint64_t)0x3f),0x40u);
+    psuit_map_open(m);
+}
+static void psuit_add(psuit_list *l,const void *ware,uint32_t count) {
+    if(!ware || !count) return;
+    for(unsigned i=0;i<l->n;i++) if(l->w[i].ware==ware) {l->w[i].count+=count;return;}   /* as 8f12e0 adds to a ware it holds */
+    if(l->n>=PSUIT_WARES) {l->why="too_many";return;}
+    psuit_ware *w=&l->w[l->n];
+    if(!psuit_string((const unsigned char*)ware+PSUIT_WARE_ID,w->id,sizeof(w->id))) {l->why="ware_id";return;}
+    w->ware=ware;w->count=count;++l->n;
+}
+static void psuit_take(psuit_list *l,const psuit_map *m) {
+    const unsigned char *e=psuit_entries(m);
+    if(m->count>4u*PSUIT_WARES || (m->count && !e)) {l->why="map";return;}
+    for(uint64_t i=0;i<m->count;i++,e+=16) {
+        uint64_t q=0;uint32_t d=0;
+        if(!read_local(e,&q,8) || !read_local(e+8,&d,4)) {l->why="map";return;}
+        psuit_add(l,(const void*)(uintptr_t)(q^(uint64_t)(uintptr_t)e),((uint32_t)q&0x7fffffffu)^d);
+    }
+}
+/* What X4's eject would build slot k's suit from: P_k's suit macro and L1, sorted by ware id (MD makes a table of it). */
+static int psuit_wares(unsigned k,psuit_list *l) {
+    unsigned char *player=k>=2 && k<=PILOT_SLOTS?pslots[k].player:NULL;volatile int ok=0;psuit_map m;
+    memset(l,0,sizeof(*l));l->why="-";psuit_map_open(&m);
+    if(!player) {l->why="no_player";return 0;}
+    if(!psuit_fn.fill || !psuit_fn.filter) {l->why="off";return 0;}
+    __try {
+        void *character=NULL,*inventory=NULL,*suit=NULL;
+        if(read_local(player+PSUIT_CHARACTER,&character,8) && character) suit=psuit_fn.suit_macro(psuit_fn.character(character));
+        if(!suit) l->why="no_suit_macro";
+        else if(!psuit_string((const unsigned char*)suit+PSUIT_MACRO_ID,l->macro,sizeof(l->macro))) l->why="suit_macro_name";
+        else {
+            if(read_local(player+PSUIT_INVENTORY,&inventory,8) && inventory) psuit_fn.fill(inventory,&m,psuit_fn.filter,0);
+            psuit_take(l,&m);
+            psuit_map_close(&m);
+            void **range=psuit_fn.built_in(suit,0),**at=NULL,**end=NULL;
+            if(range && read_local(range,&at,8) && read_local(range+1,&end,8) && at && end>=at && end-at<=64)
+                for(;at<end && !strcmp(l->why,"-");at++) {
+                    void *item=NULL,*ware=NULL;unsigned char *holder=NULL,*properties=NULL;
+                    if(!read_local(at,&item,8)) break;
+                    if(!item) {if(!read_local(psuit_fn.empty,&holder,8) || !holder) continue;item=holder+PSUIT_EMPTY_MACRO;}
+                    if((properties=psuit_fn.component(item)) && read_local(properties+PSUIT_MACRO_WARE,&ware,8) && ware) psuit_add(l,ware,1);
+                }
+            ok=!strcmp(l->why,"-");
+        }
+    }
+    __except(GetExceptionCode()==EXCEPTION_ACCESS_VIOLATION?EXCEPTION_EXECUTE_HANDLER:EXCEPTION_CONTINUE_SEARCH) {l->why="fault";ok=0;++psuit_faults;}
+    if(!ok) return 0;
+    for(unsigned i=1;i<l->n;i++) for(unsigned j=i;j>0 && strcmp(l->w[j-1].id,l->w[j].id)>0;j--) {psuit_ware t=l->w[j];l->w[j]=l->w[j-1];l->w[j-1]=t;}
+    ++psuit_lists;return 1;
+}
+/* "ware:count,..." of a list; its length, 0 when it does not fit. */
+static size_t psuit_text(const psuit_list *l,char *out,size_t capacity) {
+    size_t n=0;
+    if(!capacity) return 0;
+    out[0]=0;
+    for(unsigned i=0;i<l->n;i++) {
+        int more=snprintf(out+n,capacity-n,"%s%s:%u",i?",":"",l->w[i].id,l->w[i].count);
+        if(more<0 || (size_t)more>=capacity-n) {out[0]=0;return 0;}
+        n+=(size_t)more;
+    }
+    return n;
+}
+/* Slot k's suit: X4's ammunition step for each of its bomb launchers, from P_k's bombs. The launchers set. */
+static unsigned psuit_ammo(unsigned k,unsigned char *suit) {
+    unsigned char *player=k>=2 && k<=PILOT_SLOTS?pslots[k].player:NULL;volatile unsigned n=0;volatile int fault=0;psuit_map m;
+    if(!player || !suit || !psuit_fn.ammo) return 0;
+    psuit_map_open(&m);
+    __try {
+        void *inventory=NULL,*chosen=NULL,*list=NULL,*filter=NULL;uint32_t tag=0;_Alignas(16) unsigned char walk[0x28];
+        if(read_local(player+PSUIT_INVENTORY,&inventory,8) && inventory && read_local(psuit_fn.bomb_tag,&tag,4) &&
+           (filter=psuit_fn.tag_filter(tag,0))) psuit_fn.fill(inventory,&m,filter,0);
+        (void)read_local(player+PSUIT_BOMB_CHOSEN,&chosen,8);
+        if(read_local(suit+PSUIT_COMPONENTS,&list,8) && list) {
+            memset(walk,0,sizeof(walk));
+            psuit_fn.first(walk,(unsigned char*)list+8,NULL,psuit_fn.mask);
+            for(unsigned guard=0;guard<256;guard++) {
+                unsigned char *bucket=NULL;void **items=NULL,**last=NULL,*weapon=NULL,**vtable=NULL;uint32_t index=0;
+                memcpy(&bucket,walk,8);
+                if(!bucket) break;
+                memcpy(&index,walk+0x10,4);
+                if(read_local(bucket,&items,8) && read_local(bucket+8,&last,8) && items && last>items && index<(size_t)(last-items))
+                    (void)read_local(items+index,&weapon,8);
+                if(weapon && read_local(weapon,&vtable,8) && vtable &&
+                   ((unsigned char(*)(void*,unsigned))vtable[PSUIT_IS_CLASS])(weapon,PSUIT_LAUNCHER)) {psuit_fn.ammo(weapon,&m,chosen);++n;}
+                psuit_fn.next(walk);
+            }
+        }
+        psuit_map_close(&m);
+    }
+    __except(GetExceptionCode()==EXCEPTION_ACCESS_VIOLATION?EXCEPTION_EXECUTE_HANDLER:EXCEPTION_CONTINUE_SEARCH) {fault=1;}
+    if(fault) ++psuit_faults;
+    psuit_launchers+=n;return n;
+}
+static void pvehk_groups(unsigned k,unsigned char *suit) {
     const unsigned char *from=pslots[k].player;volatile unsigned n=0;int fault=0;
     if(!pvehk_fn.install || !suit) return;
     if(!pvehk_table_any(from,PVEHK_WEAPONS_PRIMARY) && !pvehk_table_any(from,PVEHK_WEAPONS_SECONDARY)) from=pslot_p1;   /* P_k keeps none */
@@ -1952,6 +2394,8 @@ static void pvehk_equip(unsigned k,unsigned char *suit) {
     __except(GetExceptionCode()==EXCEPTION_ACCESS_VIOLATION?EXCEPTION_EXECUTE_HANDLER:EXCEPTION_CONTINUE_SEARCH) {fault=1;}
     pvehk_weapons+=n;if(fault) ++pvehk_equip_faults;
 }
+/* The rest of X4's eject for a suit it built, in its order: the weapon groups, then the launchers' ammunition. */
+static void pvehk_equip(unsigned k,unsigned char *suit) {pvehk_groups(k,suit);(void)psuit_ammo(k,suit);}
 /* The suit's start [F, 9.00]. Seen 28 Nov by the user, watching the satellite check: player 1 left the ship with some
  * velocity, player 2 came out at rest (its suit is MD's, create_ship beside the ship, at rest). X4's eject 0x70efd0
  * (player, emergency, push, ...) has three ways to place the new suit and start it moving; the transporter menu's "Use
@@ -2056,7 +2500,7 @@ static int ptele_undock_key(unsigned k);   /* lockstep_pilot_teleport.h: UNDOCK 
  * ptele_undock_key); DOCK_ACTION (0xaf) and a replayed dock request nothing: X4's dock core (730ff0) asks for the ship
  * the player controls, and a walking player controls none (for a slot's player X4's handler would find the seat's
  * kept vector instead: never run). The spacesuit is the transporter menu's (lockstep_ui_compslot.h 'terminal').
- * GET_UP while walking stays the sit-down (lockstep_pilot_foot_slots.h). */
+ * GET_UP while walking stays lockstep_pilot_foot_slots.h's (the key nothing, the seat click the sit-down). */
 static int pvehk_home_key(unsigned k,unsigned id) {
     if(id!=PFOOT_GET_UP && id!=0xafu && id!=0xd3u) return 0;
     if(pvehk_suited(k)) {
@@ -2276,13 +2720,14 @@ static int pdeath_arm_using(unsigned delay,int suit) {
     pdeath_causes_noted=pdeath_causes_elsewhere=0;
     pdeath_delay=delay;pdeath_suit=suit;pdeath_dead=0;pdeath_failed=0;pdeath_stage="armed";pdeath_why="-";pdeath_event_length=0;pdeath_events[0]=0;
     pdeath_guard_installed=0;pdeath_game_overs=0;pdeath_released=pdeath_retired=0;pvehk_outs=pvehk_homes=pvehk_far=0;pvehk_taken_in=0;pvehk_weapons=0;pvehk_equip_faults=0;
+    psuit_lists=psuit_launchers=0;psuit_faults=0;
     pdeath_armed=1;return 1;
 }
 static int pdeath_arm(unsigned delay,int suit) {
     if(!pdeath_armed) {
         if(stats.issued) return pstk_arm_refuse("death_after_first_tick");
         if(!pdeath_pins()) {snprintf(pstk_arm_why,sizeof(pstk_arm_why),"pins_death:%x",pin_failed_rva);return 0;}
-        pvehk_use_image();
+        pvehk_use_image();psuit_use_image();
     }
     return pdeath_arm_using(delay,suit);
 }
@@ -2344,6 +2789,8 @@ static int pdeath_status(char *out,size_t capacity) {
     if(n>0 && (size_t)n<capacity) n+=snprintf(out+n,capacity-(size_t)n," airlock=%llu/%llu/%llu/%llu/%u",(unsigned long long)pvehk_outs,
                                               (unsigned long long)pvehk_homes,(unsigned long long)pvehk_far,(unsigned long long)pvehk_weapons,
                                               pvehk_equip_faults);   /* slots 2..N: into a suit, home again, asked too far away; suit weapons installed, faults */
+    if(n>0 && (size_t)n<capacity) n+=snprintf(out+n,capacity-(size_t)n," suitkit=%llu/%llu/%u",(unsigned long long)psuit_lists,
+                                              (unsigned long long)psuit_launchers,psuit_faults);   /* slots 2..N: ware lists for MD, launchers given ammunition, faults */
     if(n>0 && (size_t)n<capacity) n+=snprintf(out+n,capacity-(size_t)n," launch=%llu/%llu/%s/%.3f,%.3f,%.3f",(unsigned long long)pvehk_launches,
                                               (unsigned long long)pvehk_launch_skips,pvehk_launch_why,pvehk_launch_velocity[0],pvehk_launch_velocity[1],
                                               pvehk_launch_velocity[2]);   /* slots 2..N: suits started as X4's eject starts them, skipped, why */
