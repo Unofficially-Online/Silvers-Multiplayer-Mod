@@ -83,6 +83,12 @@ SCF_WRAPPER(scf_render,SCF_RENDER,scf_plain_fn,void*,void*)
 static void *scf_wrapper(unsigned i) {return i==SCF_CAMERA?(void*)scf_camera:i==SCF_CACHE?(void*)scf_cache:(void*)scf_render;}
 
 /* ---- the questions ---- */
+/* native_gate_scope_flags = 'active' (default off until proven): the cache question is also answered while a cache build is
+ * active on the frame thread: its count says the function is on the stack, which is what the walk looks for (its innermost
+ * frame lies some ten frames up; the walk reads 32). Every 256th such answer is walked and compared too, all of them with
+ * 'active_verify'. scf_quick then answers 3 (yes, no walk) or 4 (yes, walk and compare). */
+static int scf_active;
+static volatile LONG64 scf_active_yes,scf_active_compared;
 /* 0: walk, as before. 1: the walk could find nothing, it is spared. 2: the same, but this one is walked too and
  * compared (scf_compare). A question from another thread, before ready, or while one of its functions is active: 0. */
 static unsigned scf_quick(unsigned query) {
@@ -90,7 +96,12 @@ static unsigned scf_quick(unsigned query) {
     const DWORD me=scf_thread();
     if((scf_mode!=SCF_ON && scf_mode!=SCF_VERIFY) || !scf_installed || !scf_intact || me!=ui_thread || scf_ready!=me) return 0;
     if(query==SCF_Q_VIEW) {if(scf_depth[SCF_CAMERA] || scf_depth[SCF_RENDER] || !uirep_installed) return 0;}
-    else if(scf_depth[SCF_CACHE]) return 0;
+    else if(scf_depth[SCF_CACHE]) {
+        if(!scf_active) return 0;
+        const LONG64 k=++scf_active_yes;
+        if(scf_mode==SCF_VERIFY || k%SCF_CHECK_EVERY==0) {++scf_active_compared;return 4;}
+        return 3;
+    }
     const LONG64 n=++scf_spared[query];
     if(scf_mode==SCF_VERIFY || n%SCF_CHECK_EVERY==0) {++scf_compared[query];return 2;}
     return 1;
@@ -253,13 +264,13 @@ static int scf_arm(int mode) {
 static int scf_status(char *out,size_t capacity) {
     static const char *const modes[]={"off","on","verify","walk"};
     int n=snprintf(out,capacity,"installed=%d mode=%s ready=%d intact=%d stage=%s camera=%lld/%ld cache=%lld/%ld render=%lld/%ld "
-        "view=%lld/%lld/%lld cache_q=%lld/%lld/%lld failures=%lld last=%u:%u/%u@%llu busy=%u top=%u restored=%d",
+        "view=%lld/%lld/%lld cache_q=%lld/%lld/%lld failures=%lld last=%u:%u/%u@%llu busy=%u top=%u restored=%d active=%d/%lld/%lld",
         scf_installed,modes[scf_mode&3],scf_ready && scf_ready==ui_thread,scf_intact,scf_stage,
         (long long)scf_enters[SCF_CAMERA],(long)scf_depth[SCF_CAMERA],(long long)scf_enters[SCF_CACHE],(long)scf_depth[SCF_CACHE],
         (long long)scf_enters[SCF_RENDER],(long)scf_depth[SCF_RENDER],
         (long long)scf_asked[SCF_Q_VIEW],(long long)scf_spared[SCF_Q_VIEW],(long long)scf_compared[SCF_Q_VIEW],
         (long long)scf_asked[SCF_Q_CACHE],(long long)scf_spared[SCF_Q_CACHE],(long long)scf_compared[SCF_Q_CACHE],
         (long long)InterlockedCompareExchange64(&scf_failures,0,0),scf_last.query,scf_last.walk,scf_last.flags,(unsigned long long)scf_last.tick,
-        scf_busy,scf_top_tries,scf_restored);
+        scf_busy,scf_top_tries,scf_restored,scf_active,(long long)scf_active_yes,(long long)scf_active_compared);
     return n>0 && (size_t)n<capacity?n:0;
 }

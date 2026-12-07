@@ -219,7 +219,7 @@ static void test_path_pass(unsigned char *manager,const test_ppar_world *referen
         if(r==1) {void *new_agent=(void*)0x1234;*(uint64_t*)(manager+PPASS_M_NEW)=1;memcpy(node+0x10,&new_agent,8);*(unsigned char**)(node+8)=sentinel;*(unsigned char**)(sentinel+8)=node;}
         if(how==1) *(unsigned char**)(test_ppar_b[4].ships[2].agent+PPASS_MODEL)=models[1];
         if(how==2) *(uint64_t*)(manager+PPASS_M_MAP+0x28)=35;
-        if(how==3) *(LONG*)(X4P(PPASS_SLOT))=1;
+        *(LONG*)(X4P(PPASS_SLOT))=1;*(int64_t*)(X4P(PPASS_SLOT_ZONE))=how==3?0x77:0;   /* parked (lockstep_tempzone_order.h: every pass), or a zone waits */
         if(how==4) {test_ppar_hold=1;test_ppar_held_count=0;}
         const uint64_t own=ppass_own,moved=ppass_moved,sizes=ppass_sizes,slot=ppass_slot,walk=ppass_walk;
         const uint64_t time=0x4010000000000000ULL;memcpy(test_ppar_tls_block+0x300,&time,8);
@@ -251,7 +251,7 @@ static void test_path_pass(unsigned char *manager,const test_ppar_world *referen
             assert(tpass_runpass==1 && !test_ppar_calls && w.queued==posted && ppass_own==own && WaitForSingleObject(lists,0)!=WAIT_OBJECT_0);
             assert(ppass_moved==moved+(how==1) && ppass_sizes==sizes+(how==2) && ppass_slot==slot+(how==3) && ppass_walk==walk);
         }
-        *(unsigned char**)(test_ppar_b[4].ships[2].agent+PPASS_MODEL)=models[0];*(uint64_t*)(manager+PPASS_M_MAP+0x28)=34;*(LONG*)(X4P(PPASS_SLOT))=0;
+        *(unsigned char**)(test_ppar_b[4].ships[2].agent+PPASS_MODEL)=models[0];*(uint64_t*)(manager+PPASS_M_MAP+0x28)=34;*(LONG*)(X4P(PPASS_SLOT))=0;*(int64_t*)(X4P(PPASS_SLOT_ZONE))=0;
         for(unsigned i=0;i<=PPAR_TOKENS;i++) assert(!ppar_tokens[i].refs);
     }
     stats.active=0;const uint64_t outside=ppass_outside;tpass_runpass=0;ppass_run(manager);assert(tpass_runpass==1 && ppass_outside==outside+1);stats.active=1;
@@ -430,6 +430,15 @@ static void test_path_parallel_image(const char *path) {
     /* lockstep_path_pass.h: its pins and call site; patched on the copy, Run's and RunPass's pins still see X4's bytes. */
     image=test_pmath_map(path);
     assert(ppass_pins());
+    {   /* lockstep_travel_determinism.h's two words in RunPass are armed before this module: its pin sees X4's (rs1, 6 Dec: refused) */
+        const int travel=travel_installed;uint64_t original[2]={travel_original[0],travel_original[1]},patched[2]={travel_patched[0],travel_patched[1]};DWORD old;
+        assert(VirtualProtect(X4P(TRAVEL_SITE_A),0x80,PAGE_EXECUTE_READWRITE,&old));
+        memcpy(&travel_original[0],X4P(TRAVEL_SITE_A),8);memcpy(&travel_original[1],X4P(TRAVEL_SITE_B),8);
+        for(unsigned i=0;i<2;i++) {travel_patched[i]=travel_original[i]^0x0000001200000000ULL;memcpy(i?X4P(TRAVEL_SITE_B):X4P(TRAVEL_SITE_A),&travel_patched[i],8);}
+        travel_installed=0;assert(!ppass_pins());travel_installed=1;assert(ppass_pins());
+        for(unsigned i=0;i<2;i++) memcpy(i?X4P(TRAVEL_SITE_B):X4P(TRAVEL_SITE_A),&travel_original[i],8);
+        travel_installed=travel;memcpy(travel_original,original,16);memcpy(travel_patched,patched,16);assert(ppass_pins());
+    }
     unsigned char *pass_page=ppass_page_near();assert(pass_page);ppass_page=pass_page;assert(ppass_prepare());
     DWORD old;assert(VirtualProtect(X4P(PPASS_CALL),5,PAGE_EXECUTE_READWRITE,&old));
     memcpy(X4P(PPASS_CALL),ppass_patched,5);ppass_installed=1;InterlockedExchange(&ppass_any,1);

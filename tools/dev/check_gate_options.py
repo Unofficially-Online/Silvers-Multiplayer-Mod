@@ -163,6 +163,7 @@ PROBE_OPTIONS = {
 # Probe options that need every one of the listed options (boot bits or keys).
 PROBE_REQUIRES_ALL = {
     'native_gate_cutscene_ready': (('true',), ('native_gate_serial_pathing',)),
+    'native_gate_anim_clock_rest': (('true',), ('native_gate_anim_clock',)),      # lockstep_anim_clock.h: a sequence at rest answered at once
     'native_gate_anim_clock_present': (('true',), ('native_gate_anim_clock',)),   # lockstep_anim_clock.h: the render pass in a presentation scope is drawn
     'native_gate_actor_rng_all': (('true',), ('native_gate_world_identities', 'native_gate_agent_rng', 'native_gate_ship_rng')),
     'native_gate_actor_rng_ml': (('true',), ('native_gate_actor_rng_all',)),   # lockstep_ship.h ship_ml_*

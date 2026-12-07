@@ -136,8 +136,12 @@ typedef struct {
     unsigned char *object,*block,*parent;uint64_t id;
     float pose[16];                             /* the block's first 64 bytes at the step */
     double dp[3],w[3];                          /* motion N-1 -> N: translation, local rotation vector */
-    unsigned char motion,moved,snap;
+    unsigned char motion,moved,snap,other,fresh;   /* other: no ship (lockstep_render_ahead.h asked once); fresh: not there a step ago */
+    unsigned short ahead;                       /* its place there (+1): drawn ahead of the simulation */
 } rdisp_item;
+static void rahead_step(void);                  /* lockstep_render_ahead.h: after the step's sample */
+static unsigned rahead_count;
+static int rahead_shown(unsigned place,double s,rdisp_xf *out);
 typedef struct {unsigned char *slot,*engine,*mine;} rdisp_swap;
 typedef struct {void *object;float pose[12];} rdisp_override_entry;
 typedef struct {uint64_t n;double sum,max;uint64_t bucket[RDISP_BUCKETS];} rdisp_stat;
@@ -506,12 +510,13 @@ static int rdisp_sample_child(unsigned next,unsigned *count,unsigned char *objec
     if(!sample_read(vc,&it->parent,8) || it->parent!=parent || !sample_read(vc+RDISP_VC_BLOCK,&it->block,8) || !it->block ||
        ((uintptr_t)it->block&15) || !sample_read(it->block,it->pose,64) || !rdisp_finite(it->pose) || !sample_read(object+RDISP_ID,&it->id,8)) return 0;
     if(zxf && !rdisp_far_within(zxf,it->pose,RDISP_FAR_M)) {++rdisp_far_beyond;return 0;}
-    it->object=object;it->motion=it->moved=it->snap=0;
+    it->object=object;it->motion=it->moved=it->snap=it->other=0;it->fresh=1;it->ahead=0;
     /* The previous step's pose of the same object (same ID, same parent): the motion N-1 -> N. */
     int k=rdisp_items_valid?rdisp_lookup(rdisp_gen,object):-1;
     if(k>=0) {
         const rdisp_item *p=&rdisp_items[rdisp_gen][k];
         int changed=memcmp(p->pose,it->pose,64)!=0;
+        if(p->id==it->id) {it->other=p->other;it->ahead=p->ahead;it->fresh=0;}
         if(p->id!=it->id || p->parent!=it->parent) ++rdisp_reparented;
         else if(changed || (p->motion && !p->snap)) {
             rdisp_xf a,b;rdisp_xf_from(p->pose,&a);rdisp_xf_from(it->pose,&b);
@@ -934,7 +939,7 @@ static void rdisp_sample(void) {
     LARGE_INTEGER t0,t1;QueryPerformanceCounter(&t0);
     rdisp_bank=bank;++rdisp_samples;
     if(!rdisp_sample_camera(bank)) {++rdisp_sample_fail;rdisp_cam_reset();rdisp_items_reset();}
-    else if(rdisp_motion_mode) rdisp_sample_items(bank);
+    else if(rdisp_motion_mode) {rdisp_sample_items(bank);if(rdisp_items_valid) rahead_step();}
     QueryPerformanceCounter(&t1);
     rdisp_sample_us=rf_us(t1.QuadPart-t0.QuadPart);rdisp_sample_us_sum+=rdisp_sample_us;if(rdisp_sample_us>rdisp_sample_us_max) rdisp_sample_us_max=rdisp_sample_us;
     rdisp_last_tick=stats.issued;
@@ -968,13 +973,14 @@ static void rdisp_apply_items(double s,unsigned *moved,unsigned *swapped,unsigne
     const rdisp_item *items=rdisp_items[rdisp_gen];unsigned count=rdisp_item_count[rdisp_gen];
     for(unsigned i=0;i<count;i++) {
         const rdisp_item *it=&items[i];
-        if(!it->moved) continue;
+        if(!it->moved && !it->ahead) continue;
         ++*moved;
         if(rdisp_is_overridden(it->object) || (rdisp_owns && rdisp_owns(it->object))) {++rdisp_owned;continue;}
         if(rdisp_claimed && rdisp_claimed(it->id)) {++rdisp_claimed_n;continue;}   /* the foot layer draws its figures itself */
         unsigned char *vc=rdisp_vc(it->object,rdisp_bank),*block=NULL;float now[16];
         if(!sample_read(vc+RDISP_VC_BLOCK,&block,8) || block!=it->block || !sample_read(block,now,64) || memcmp(now,it->pose,64)) {++*stale;++rdisp_stale;continue;}
-        rdisp_xf b,d;float shown[16];rdisp_xf_from(it->pose,&b);rdisp_advance(&b,it->dp,it->w,s,&d);
+        rdisp_xf b,d;float shown[16];rdisp_xf_from(it->pose,&b);
+        if(!it->ahead || !rahead_shown(it->ahead,s,&d)) {if(!it->moved) continue;rdisp_advance(&b,it->dp,it->w,s,&d);}
         memcpy(shown,it->pose,64);rdisp_xf_to(&d,shown);
         double moved_m=fabs(s)*rdisp_norm3(it->dp),moved_rad=fabs(s)*rdisp_norm3(it->w);
         if(moved_m>*disp) *disp=moved_m;
@@ -1132,7 +1138,7 @@ static int rdisp_enter(void) {
     /* What this call draws: extrapolate leaves the step frame as simulated; interpolate draws it one step back. The own walk's
      * prediction draws the step frame too while it leads (lockstep_foot_predict.h). */
     if(fpred_armed) fpred_frame(rdisp_s_camera,rdisp_s_time);
-    int items=rdisp_motion_mode && rdisp_items_valid && rdisp_s_world!=0;
+    int items=rdisp_motion_mode && rdisp_items_valid && (rdisp_s_world!=0 || rahead_count);
     int camera=rdisp_camera_mode && (rdisp_s_camera!=0 || fpred_leads());
     if(!items && !camera && !rdisp_override_count) return 0;
     LARGE_INTEGER t0,t1;QueryPerformanceCounter(&t0);

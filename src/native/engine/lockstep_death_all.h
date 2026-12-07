@@ -11,7 +11,7 @@
  * parted by about 1e-4. With this mode the listener runs on a word seeded from the gate tick, the dying ship's
  * portable key (saved ID, or created ID with native_gate_portable_created) and the kill reason, and the caller's word
  * is put back after it: a wreck drifts the same on every client whatever else drew that frame. A ship without a
- * portable key, a kill delivered on another thread or before the admitted frames runs natively (unkeyed=). */
+ * portable key or a kill delivered on another thread runs natively (unkeyed=); one in the load is keyed at tick 0. */
 #define DEATH_ALL_DOMAIN 0x44454154485f414cULL /* "DEATH_AL" */
 static uint64_t death_all_seed(uint64_t tick,uint64_t key,unsigned reason) {
     return lockstep_mix(lockstep_mix(lockstep_mix(DEATH_ALL_DOMAIN^tick)^key)^(uint64_t)reason);

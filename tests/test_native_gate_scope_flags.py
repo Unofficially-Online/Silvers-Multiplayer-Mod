@@ -46,7 +46,8 @@ class ProbeTests(unittest.TestCase):
         self.assertFalse(any('SCOPE_FLAGS' in line for line in logs(runtime)))
 
     def test_on_and_verify_reach_the_gate_and_the_status_is_written(self):
-        for config, mode in (('X4LAN_CONFIG.native_gate_scope_flags=true', 1), ("X4LAN_CONFIG.native_gate_scope_flags='verify'", 2)):
+        for config, mode in (('X4LAN_CONFIG.native_gate_scope_flags=true', 1), ("X4LAN_CONFIG.native_gate_scope_flags='verify'", 2),
+                             ("X4LAN_CONFIG.native_gate_scope_flags='active'", 5), ("X4LAN_CONFIG.native_gate_scope_flags='active_verify'", 6)):
             runtime = lua(config)
             run(runtime)
             self.assertEqual((runtime.globals().flag_calls, runtime.globals().flag_mode), (1, mode), config)

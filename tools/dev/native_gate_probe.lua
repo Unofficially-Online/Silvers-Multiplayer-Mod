@@ -1333,6 +1333,23 @@ function ticklog.status(name,tick,getter,missing)
  if type(value)=='string' and value:sub(-7)==' ...CUT' then ticklog.row_cut(name,tick,#value) end
  if ticklog.watcher then ticklog.watcher.line(name,tick,tostring(value)) end
 end
+-- The path transforms' status and rows. A battle has over a hundred rows a step (0.2 to 0.4 ms of it, 7 Dec), and only a written
+-- status tick's go out: on any other tick the gate is asked for their number alone (-1; an older gate answers nil), unless one
+-- of the row options is on, whose rows are written on every tick (outcome=, ship=).
+function ticklog.path_transforms(tick,cursors)
+ ticklog.status('PATH_TRANSFORMS',tick,gate.path_transforms_status,'path transforms status unavailable')
+ local current=ticklog.tick
+ if current and not current.status and not (cfg.native_gate_path_transforms_rows or cfg.native_gate_path_transforms_dock_rows) then
+  local rows=gate.path_transforms_row(-1)
+  if type(rows)=='number' then cursors.path_transforms=rows;return end
+ end
+ for _=1,4096 do
+  local row=gate.path_transforms_row(cursors.path_transforms)
+  if not row then break end
+  if row:find(' outcome=',1,true) or row:find(' ship=',1,true) then ticklog.write('PATH_TRANSFORMS_ROW '..row) else log('PATH_TRANSFORMS_ROW '..row) end
+  cursors.path_transforms=cursors.path_transforms+1
+ end
+end
 -- A status row the gate cut at its buffer (lockstep_status_row.h: the row did not fit; its front is kept, its end is the
 -- mark ' ...CUT', and the gate counts it). The session goes on: a status row is a line of the log, never a reason to
 -- stop (before 4 Dec the method gave nil there, the assert above failed and the session stopped). One ERROR row per row
@@ -1353,6 +1370,8 @@ end
 function ticklog.unwind(tick)
  if ticklog.scope_flags then ticklog.status('SCOPE_FLAGS',tick,gate.scope_flags_status,'scope flags status unavailable') end
  if ticklog.traffic_signal then ticklog.status('TRAFFIC_SIGNAL',tick,gate.traffic_signal_status,'traffic signal status unavailable') end
+ if ticklog.cpu_home then ticklog.status('CPU_HOME',tick,gate.cpu_home_status,'cpu home status unavailable') end
+ if ticklog.physics_calls then ticklog.status('PHYSICS_CALLS',tick,gate.physics_calls_status,'physics calls status unavailable') end
  if ticklog.radar_walk then ticklog.status('RADAR_WALK',tick,gate.radar_walk_status,'radar walk status unavailable') end
  if ticklog.texture_find then ticklog.status('TEXTURE_FIND',tick,gate.texture_find_status,'texture find status unavailable') end
  if not (cfg.native_gate_unwind_compare or (gate.unwind_fast and gate.unwind_status)) then return end
@@ -1364,7 +1383,7 @@ end
 -- Two measurement switches, armed where their modules are (the calls are in the frame function, the bodies here for its
 -- size). native_gate_unwind_fast: false | true | 'verify'. native_gate_gravidar_plans: false every sort of the radar's zone
 -- lists plans every sector anew (the "before" of lockstep_gravidar_wide.h's kept plans), true the gate's own value.
--- native_gate_scope_flags (a default; lockstep_scope_flags.h): true | 'verify' | false. The gate counts the frame thread's
+-- native_gate_scope_flags (a default, 'active'; lockstep_scope_flags.h): true | 'active' | 'verify' | false. The gate counts the frame thread's
 -- entries into the camera events' function, the cache build and the render's Move, so the two questions that walked the
 -- stack at every call (view_ui_scope, the animation clock's context: 1.0 ms of a step in the far-apart battle, 5 Dec) are
 -- answered without a walk while none of them is active; the walk still decides while one is. Every 256th spared walk is
@@ -1375,13 +1394,14 @@ end
 function ticklog.arm_scope_flags()
  local mode=cfg.native_gate_scope_flags
  if mode==nil or mode==false then return end
- assert(mode==true or mode=='verify','native_gate_scope_flags is true, false or verify')
- if not gate.scope_flags then assert(mode==true,'scope flags unavailable');return end   -- a gate without them: its walks
- local ok=gate.scope_flags(mode=='verify' and 2 or 1)==1
+ local number=({[true]=1,verify=2,active=5,active_verify=6})[mode]
+ assert(number,'native_gate_scope_flags is true, false or verify (or active, active_verify)')
+ if not gate.scope_flags then assert(mode==true or mode=='active','scope flags unavailable');return end   -- a gate without them: its walks
+ local ok=gate.scope_flags(number)==1
  ticklog.scope_flags=ok and gate.scope_flags_status~=nil
  log('SCOPE_FLAGS_ARMED mode='..tostring(mode)..' ok='..tostring(ok)..' '..tostring(gate.scope_flags_status and gate.scope_flags_status()))
  if not ok then
-  assert(mode==true,'scope flags refused')
+  assert(mode==true or mode=='active','scope flags refused')
   log('ERROR SCOPE_FLAGS_REFUSED '..tostring(gate.scope_flags_status and gate.scope_flags_status())..' (the stack walks answer as before)')
  end
 end
@@ -1407,6 +1427,17 @@ function ticklog.arm_traffic_signal()
  ticklog.traffic_signal=ok and gate.traffic_signal_status~=nil
  log('TRAFFIC_SIGNAL_ARMED ok='..tostring(ok)..' '..tostring(gate.traffic_signal_status and gate.traffic_signal_status()))
  if not ok then log('ERROR TRAFFIC_SIGNAL_REFUSED '..tostring(gate.traffic_signal_status and gate.traffic_signal_status())..' (X4 signals as before)') end
+end
+-- native_gate_physics_calls (lockstep_physics_calls.h): true | false. X4's physics without a Sleep(0) after each job and without the
+-- signal of a lock nobody waits for: the same simulation. A refusal is an ERROR row and X4 calls as before.
+function ticklog.arm_physics_calls()
+ local mode=cfg.native_gate_physics_calls
+ if mode==nil or mode==false then return end
+ assert(mode==true,'native_gate_physics_calls is true or false')
+ local ok=gate.physics_calls~=nil and gate.physics_calls()==1
+ ticklog.physics_calls=ok and gate.physics_calls_status~=nil
+ log('PHYSICS_CALLS_ARMED ok='..tostring(ok)..' '..tostring(gate.physics_calls_status and gate.physics_calls_status()))
+ if not ok then log('ERROR PHYSICS_CALLS_REFUSED '..tostring(gate.physics_calls_status and gate.physics_calls_status())..' (X4 calls as before)') end
 end
 -- native_gate_radar_walk (lockstep_radar_walk.h): true | 'check' | false. The radar scan's walk over the published objects with
 -- the next ones fetched ahead: the same objects in the same order; 'check' compares it with X4's own walk. A refusal is an
@@ -1434,6 +1465,7 @@ end
 function ticklog.arm_unwind_fast()
  ticklog.arm_scope_flags()
  ticklog.arm_traffic_signal()
+ ticklog.arm_physics_calls()
  ticklog.arm_radar_walk()
  ticklog.arm_texture_find()
  local mode=cfg.native_gate_unwind_fast
@@ -7283,6 +7315,11 @@ end
 -- solver at every step and the whole solver every N ticks, for replays offline. The body is here, since frame() is at
 -- LuaJIT's size limit.
 function ticklog.arm_own_solver(own,slot)
+ local ahead=own(cfg.native_gate_render_ahead)   -- the ships around drawn ahead too (lockstep_render_ahead.h): true: off until /ahead on; 'on'
+ if ahead then
+  assert(ahead==true or ahead=='on','native_gate_render_ahead must be true or on')
+  log('RENDER_AHEAD_ARMED slot='..slot..' on='..tostring(gate.render_ahead and gate.render_ahead(ahead=='on' and 11 or 10)))
+ end
  local solver=own(cfg.native_gate_own_solver)
  if solver==nil or solver==false then return end
  local every=own(cfg.native_gate_own_solver_state) or 0
@@ -7457,6 +7494,15 @@ function ticklog.path_pass()
  for _,slot in ipairs(check or {}) do if slot==mine then mode='check' end end
  log('PATH_PASS_ARMED mode='..mode)
  return mode
+end
+-- After gate.path_parallel: a client's own pathing choice that the gate could not arm stays off, and the session plays without it.
+function ticklog.path_refused()
+ local text=''
+ for key,status in pairs({path_pass=gate.path_pass_status,path_stamp=gate.path_stamp_status}) do
+  local row=cfg['native_gate_'..key] and status and tostring(status()) or ''
+  if row:find('mode=off',1,true) and ticklog[key]() then text=text..' '..key..'=refused:'..tostring(row:match('stage=(%S+)')) end
+ end
+ return text
 end
 -- gate.path_parallel's third, fourth and fifth arguments (one call in frame(): its size, LuaJIT's limits).
 function ticklog.path_modes() return ticklog.path_lean(),ticklog.path_stamp(),ticklog.path_pass(),cfg.native_gate_path_pass_from_test end
@@ -7977,6 +8023,13 @@ local function frame()
   if cfg.native_gate_full_speed then
    log('FULL_SPEED flags='..tostring(gate.full_speed and gate.full_speed() or 0))
   end
+  -- The cores with the large L3 cache on an X3D processor (a session default; lockstep_cpu_home.h). Never a refusal.
+  -- native_gate_cpu_core: a core of its own for the simulation thread (true | 'turns').
+  if (cfg.native_gate_cpu_home or cfg.native_gate_cpu_core) and gate.cpu_home then
+   local home,own=cfg.native_gate_cpu_home,cfg.native_gate_cpu_core
+   log('CPU_HOME '..tostring(gate.cpu_home(home=='any' and 2 or home and 1 or 0,own=='turns' and 2 or own and 1 or 0)))
+   ticklog.cpu_home=gate.cpu_home_status~=nil
+  end
   if cfg.native_gate_timer_resolution then
    local ms=cfg.native_gate_timer_resolution
    assert(type(ms)=='number' and ms>=1 and ms<=15 and ms==math.floor(ms) and gate.timer_resolution and gate.timer_resolution(ms)==1,'timer resolution refused')
@@ -8199,7 +8252,7 @@ local function frame()
    assert(snapshot and cfg.native_gate_travel_determinism==true and cfg.native_gate_path_budget and type(h)=='number' and h%1==0 and h>=0 and h<=31 and
     (order=='size' or order=='forward' or order=='reverse') and gate.path_parallel and gate.path_parallel(h,order,ticklog.path_modes())==1,
     'path parallel refused '..tostring(gate.path_parallel_status and gate.path_parallel_status()))
-   log('PATH_PARALLEL_ARMED helpers='..h..' order='..order)
+   log('PATH_PARALLEL_ARMED helpers='..h..' order='..order..ticklog.path_refused())
   end
   -- Parallel alternative: wingmen read their leader's pass-start travel flag
   -- from a per-pass snapshot; batch jobs stay on JobThreads. Default off.
@@ -9306,6 +9359,10 @@ local function frame()
    if cfg.native_gate_anim_clock_present then
     assert(gate.anim_clock_present and gate.anim_clock_present(1)==1,'anim clock present refused')
     log('ANIM_CLOCK_PRESENT_ARMED')
+   end
+   if cfg.native_gate_anim_clock_rest then
+    assert(gate.anim_clock_rest and gate.anim_clock_rest(1)==1,'anim clock rest refused')
+    log('ANIM_CLOCK_REST_ARMED')
    end
   end
   -- An animated part's animation file is loaded before the simulation reads it, on every client: a set made in play is made
@@ -11707,17 +11764,7 @@ local function frame()
  if cfg.native_gate_travel_determinism then ticklog.status('TRAVEL_DETERMINISM',tick,gate.travel_determinism_status,'travel determinism status unavailable') end
  if cfg.native_gate_path_parallel~=nil and cfg.native_gate_path_parallel~=false then ticklog.status('PATH_PARALLEL',tick,gate.path_parallel_status,'path parallel status unavailable') end
  if cfg.native_gate_travel_snapshot then ticklog.status('TRAVEL_SNAPSHOT',tick,gate.travel_snapshot_status,'travel snapshot status unavailable') end
- if cfg.native_gate_path_transforms then
-  ticklog.status('PATH_TRANSFORMS',tick,gate.path_transforms_status,'path transforms status unavailable')
-  for _=1,4096 do
-   local row=gate.path_transforms_row(row_cursors.path_transforms)
-   if not row then break end
-   -- formation window rows (outcome=) and every row of the dock rows' option (ship=) are written on every tick, not only
-   -- on written status ticks
-   if row:find(' outcome=',1,true) or row:find(' ship=',1,true) then ticklog.write('PATH_TRANSFORMS_ROW '..row) else log('PATH_TRANSFORMS_ROW '..row) end
-   row_cursors.path_transforms=row_cursors.path_transforms+1
-  end
- end
+ if cfg.native_gate_path_transforms then ticklog.path_transforms(tick,row_cursors) end
  if cfg.native_gate_body_pose then
   ticklog.status('BODY_POSE',tick,gate.body_pose_status,'body pose status unavailable')
   for _=1,4096 do

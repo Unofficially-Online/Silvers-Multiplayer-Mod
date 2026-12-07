@@ -673,7 +673,7 @@ static void paim_track(unsigned slot,float aim[3]) {
     paim_track_state now={stats.issued,slot,target,zone,ship,{s[0],s[1],s[2]},{o[0],o[1],o[2]}};
     const paim_track_state last=paim_track_last;paim_track_last=now;
     if(!last.tick || last.tick+1!=now.tick || last.slot!=slot || last.target!=target || last.zone!=zone || last.ship!=ship) {InterlockedIncrement64(&paim_track_fresh);return;}
-    const double d=(double)pilot_delay,own=paim_drawn_ahead(slot,1),other=paim_drawn_ahead(paim_slot_of_ship(target),0);
+    const double d=(double)pilot_delay,own=paim_drawn_ahead(slot,1),other=paim_slot_of_ship(target)?paim_drawn_ahead(paim_slot_of_ship(target),0):rahead_steps_of(target);
     float drawn[3],then[3],w[3],ds[3],dt[3],a[3],b[3],v[3],r[3];
     for(unsigned i=0;i<3;i++) {
         ds[i]=now.own[i]-last.own[i];dt[i]=now.at[i]-last.at[i];

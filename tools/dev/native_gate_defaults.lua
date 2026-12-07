@@ -99,6 +99,9 @@ D.ON={
  -- walk after the join, so a client may choose (6 Dec, 3 clients: off, on and check, 62-ship battle, far apart, 150 ms, 9,940
  -- ticks, 5 censuses equal, 98 million stamps compared, none differ: 8.48 -> 7.48 ms for the wait and the stamps).
  {'native_gate_path_stamp',true,'native_gate_path_parallel','the walk of the navigation stamps in the wait for the pathing pass, not after it: about 1 ms less a step'},
+ -- The pass's own walks over every agent on its threads (lockstep_path_pass.h): the same simulation, a client's own choice; one that
+ -- cannot arm stays off and the game plays (7 Dec).
+ {'native_gate_path_pass',true,'native_gate_path_parallel','the walks of the pathing pass over every agent on its threads (Windows gate)'},
  -- The gated Gravidar pass beside the pathing pass, read as at its publish (4 Dec, lockstep_gravidar_shadow.h 'shadow'):
  -- published under the MoveWorker's lock right before the pathing release, joined after the pathing join. While both run,
  -- the radar refresh (0xeaf660, its lookup 0xeaf85b) reads each active unit as it stood at the publish: a copy made at the
@@ -120,8 +123,9 @@ D.ON={
  -- The two stack walks asked at every call (which scope the frame thread is in; is a cache build on the stack) took 1.0 ms of a
  -- step in the far-apart battle. The gate counts the entries into the three functions they look for and spares the walk while
  -- none is active (lockstep_scope_flags.h). verify (a string): every spared walk made and compared; false: off.
- {'native_gate_scope_flags',true,'','the scope questions answered by entry counts while their functions are not active, a stack walk only while one is (Windows gate)'},
+ {'native_gate_scope_flags','active','','the scope questions answered by entry counts, inside a cache build too (Windows gate)'},
  -- Three of a PC's own choice, the same simulation (6 Dec: one client with them, one without, in sync).
+ {'native_gate_physics_calls',true,'','the physics step without a Sleep(0) after each job and without the signal of a lock nobody waits for (Windows gate)'},
  {'native_gate_traffic_signal',true,'','the reader locks of mass traffic and the view caches signal only while a writer waits (Windows gate)'},
  {'native_gate_radar_walk',true,'','the radar scan finds its objects with the next ones fetched ahead: the same objects in the same order (Windows gate)'},
  {'native_gate_texture_find',true,'','the UI finds a texture by name where it found it last (Windows gate)'},
@@ -138,6 +142,7 @@ D.ON={
  {'native_gate_script_rng_mask',7,'native_gate_script_rng','script RNG scopes: AI, MD, boot'},
  {'native_gate_script_rng_unmapped','key','native_gate_script_rng','AI owners without a portable ID keyed by marker and rank'},
  {'native_gate_ai_schedule',true,'','AI scripts scheduled in a fixed order'},
+ {'native_gate_gravidar_scanned',true,'native_gate_gravidar_overlap','the radar pass sorts the zones of the sectors it scans alone (the same simulation, a client own choice)'},
  {'native_gate_md_timed_rng',true,'','MD timed cues keyed'},
  {'native_gate_md_resume_rng',true,'','MD resumed cues keyed'},
  {'native_gate_ai_wait_rng',true,'native_gate_world_identities','load-time AI waits keyed'},
@@ -192,6 +197,7 @@ D.ON={
  {'native_gate_speech_clock',true,'','the unpaused clock that times speech lines starts the session at one value on every client'},
  {'native_gate_fast_reads',true,'','small reads by a guarded copy (same values, faster)'},
  {'native_gate_tick_hz',30,'','30 simulation steps per second (the relay runs --tick-hz 30)'},
+ {'native_gate_cpu_home',true,'','on a processor whose L3 caches differ in size (AMD X3D) this X4 runs on the cores of the largest; nothing else is changed anywhere (wall-clock only; lockstep_cpu_home.h)'},
  {'native_gate_full_speed',true,'','this X4 opts out of Windows power throttling: a host whose window is covered or minimized keeps its clocks (wall-clock only; lockstep_timer_resolution.h)'},
  {'native_gate_runtime_ids',true,'native_gate_world_identities','runtime IDs allocated alike on every client'},
  {'native_gate_runtime_ids_barrier',true,'native_gate_runtime_ids','the runtime ID word joins the digest'},
@@ -349,6 +355,7 @@ D.ON={
  -- The render pass inside a client's presentation scope (GameRender::Move of slot k) is what that client draws too (crisis cut:
  -- the guns' step at 2,030 ran there).
  {'native_gate_anim_clock_present',true,'native_gate_anim_clock','the anim clock counts the render pass inside a presentation scope as drawn'},
+ {'native_gate_anim_clock_rest',true,'native_gate_anim_clock','the anim clock answers a sequence at rest at once, on every client alike'},
  -- Every player's cover (disguise) and ship stance: the cover and stance keys and the docked menu's cover and stance for
  -- every slot, client k's menus and HUD read its own player's cover (25 Nov: nobody could put a cover on in a session).
  {'native_gate_cover_slots',true,'native_gate_pilot_slots native_gate_pilot_present native_gate_ui_replay','every player puts on and takes off a cover (disguise) and switches a ship stance as player 1 does: keys, docked menu, notices and HUD'},
@@ -469,6 +476,7 @@ D.ON={
  {'native_gate_join_start_money',true,'native_gate_ui_replay','in coop an open slot start money reaches the shared wallet when its player joins'},
  {'native_gate_hud_ship_refresh',true,'native_gate_pilot_present native_gate_ui_replay','each client radar, crosshair and weapon panel on its own player ship'},
  {'native_gate_own_predict_rows',0,'native_gate_own_predict','no per-step OWN_PREDICT row (diagnostic); OWN_PREDICT_STATUS every 600 ticks stays'},
+ {'native_gate_render_ahead',true,'native_gate_render_motion native_gate_own_predict=present','the ships around drawn ahead as the own one, once the player types /ahead on in the chat (display only)'},
  {'native_gate_chat',true,'@wire3','text chat between the players: the / key opens a box, every client shows each line at the same tick, low on the left of the HUD, and a line for every death of a player (killed by whom); presentation only, never in the declared state (native_gate_chat.lua)'},
  {'native_gate_sync_view',true,'@wire3','the sync view: the session page shows the relay verdict (in sync, out of sync since step N), the digests, the speed, the network and the players, and Ctrl+Shift+S a small box at the top right of the HUD with the same; presentation only (native_gate_syncview.lua)'},
  {'native_gate_save_level',1,'','periodic, milestone and player saves compressed by X4 at deflate level 1 for that save (X4 compresses on one thread the step waits for: 45% of a 13.4 s hold on a 136 MB save); the file stays a standard .xml.gz. The hot-join save keeps X4s own level'},
@@ -825,10 +833,9 @@ D.DIAGNOSTIC={
 }
 -- Neither a feature default nor a diagnostic: fixtures, experiments, alternatives and cross-platform keys. {'key','why'}.
 D.EXCLUDED={
+ {'native_gate_cpu_core','a core of its own for the simulation thread (lockstep_cpu_home.h; wall-clock only): a candidate, off until measured in a session'},
  {'native_gate_gravidar_turn','the radar scans a 20th or 40th of the sectors without a player in a pass, not a tenth (lockstep_gravidar_turn.h; every client alike): off, with native_gate_gravidar_scanned it parted a battle (6 Dec)'},
- {'native_gate_gravidar_scanned','the zone sort of the radar pass for the sectors it scans alone (lockstep_gravidar_players.h): off, with native_gate_gravidar_turn it parted a battle (6 Dec)'},
  {'native_gate_gravidar_players','every player has its sector scanned in every radar pass, as X4 does for player 1 (lockstep_gravidar_players.h; every client alike): proven in sync, off until the other sectors cost less (6 Dec, a busy save: +1.3 ms a step)'},
- {'native_gate_path_pass','the walks of the pathing pass over every agent on its threads (lockstep_path_pass.h): a candidate, off until its live proof'},
  {'native_gate_gravidar_first','the radar pass published before the first drain of the route calculator (lockstep_gravidar.h): a candidate, off until its live proof'},
  {'native_gate_test_privacy_ok','test of the privacy notice: the probe presses the OK of the start-menu notice (docs/X4-BUILDS.md)'},
  {'native_gate_cross_build','X4 builds play together (no X4_BUILD entry in the boot digest): only once a mixed-build census has shown them equal (docs/X4-BUILDS.md)'},

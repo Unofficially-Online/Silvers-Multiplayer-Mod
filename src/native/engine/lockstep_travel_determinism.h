@@ -198,6 +198,23 @@ static int travel_arm(void) {
     if(!travel_site_patched[1]) {travel_restore();travel_installed=0;return 0;}
     InterlockedExchange(&travel_active,1);return 1;
 }
+/* The two words for other modules' pins over RunPass (fp_patch_view): lockstep_path_pass.h pins it whole after this is armed. */
+static int travel_overlaps(const void *source,size_t bytes) {
+    if(!travel_installed || !image || !source || !bytes) return 0;
+    const unsigned char *p=source;
+    return (p<X4P(TRAVEL_SITE_A)+8 && p+bytes>X4P(TRAVEL_SITE_A)) || (p<X4P(TRAVEL_SITE_B)+8 && p+bytes>X4P(TRAVEL_SITE_B));
+}
+static void travel_unpatch_copy(const void *source,void *copy,size_t bytes) {
+    if(!travel_overlaps(source,bytes)) return;
+    const unsigned char *p=source;
+    for(unsigned i=0;i<2;i++) {
+        const unsigned char *at=i?X4P(TRAVEL_SITE_B):X4P(TRAVEL_SITE_A);
+        if(p>=at+8 || p+bytes<=at) continue;
+        const size_t lo=at<p?(size_t)(p-at):0,hi=at+8>p+bytes?(size_t)(p+bytes-at):8;
+        unsigned char *c=(unsigned char*)copy+(at+lo-p);
+        if(!memcmp(c,(const unsigned char*)&travel_patched[i]+lo,hi-lo)) memcpy(c,(const unsigned char*)&travel_original[i]+lo,hi-lo);
+    }
+}
 static int travel_owned(void) {
     return !travel_installed || (*(volatile uint64_t*)(X4P(TRAVEL_SITE_A))==travel_patched[0] &&
         *(volatile uint64_t*)(X4P(TRAVEL_SITE_B))==travel_patched[1]);

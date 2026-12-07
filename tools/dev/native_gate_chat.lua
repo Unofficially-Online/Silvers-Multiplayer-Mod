@@ -225,6 +225,17 @@ function M.flight(which)
  M.notice(now==1 and 'Your ship: the new flight. /flight old for the other one.' or 'Your ship: the old flight. /flight new for the other one.')
  return true,'flight'
 end
+-- /ahead: the ships around this player drawn ahead as its own ship is (lockstep_render_ahead.h): '/ahead on', '/ahead off', or
+-- '/ahead' for the other one. Nobody else's game changes.
+function M.ahead(which)
+ local switch=M.gate and M.gate.render_ahead
+ local ok,now=pcall(function() return switch and switch(-1) end)
+ if not ok or type(now)~='number' then M.notice('This game cannot draw other ships ahead.');return false,'ahead' end
+ which=tostring(which or ''):lower()
+ now=switch(which=='on' and 1 or which=='off' and 0 or 1-now)
+ M.notice(now==1 and 'Other ships: drawn ahead. /ahead off to stop.' or 'Other ships: drawn as simulated. /ahead on to draw them ahead.')
+ return true,'ahead'
+end
 -- What the edit box sends: a line, or a command.
 function M.submit(text)
  text=K.clean(text)
@@ -235,6 +246,7 @@ function M.submit(text)
  if command=='me' then return M.say('me',rest) end
  if command=='name' or command=='nick' then return M.set_name(rest) end
  if command=='flight' then return M.flight(rest) end
+ if command=='ahead' then return M.ahead(rest) end
  if command=='help' or command=='?' or command=='' then
   M.notice('Chat: Enter sends, Esc closes. /me <action>, /name <your name>.')
   return true,'help'

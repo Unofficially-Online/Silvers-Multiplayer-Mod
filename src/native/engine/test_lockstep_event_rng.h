@@ -86,10 +86,20 @@ static void test_event_rng(void) {
     uint64_t draws=event_rng_draws,unknown=event_rng_unknown;test_ev_steps=EVENT_RNG_STEP_CAP+1;
     event_rng_deliver(test_ev_native,station,event,due);assert(event_rng_unknown==unknown+1 && event_rng_draws==draws);
     LONG64 last=event_rng_rows-1;assert(event_rng_row((uint64_t)last,out,sizeof(out))>0 && strstr(out," draws=-1 "));
-    /* Boot and loading frames stay native and are only counted. */
+    /* The load: keyed at tick 0 whatever this process's word, which is put back (a raise too); it counts as boot alone. */
     test_ev_steps=1;boot_phase=2;test_ev_word=0x5555;uint64_t calls=event_rng_calls;event_rng_deliver(test_ev_native,station,event,due);
-    assert(test_ev_seen==0x5555 && event_rng_boot==1 && event_rng_calls==calls);boot_phase=3;
-    stats.active=0;event_rng_deliver(test_ev_native,station,event,due);assert(event_rng_boot==2);stats.active=1;
+    const uint64_t load_seed=event_rng_seed(0,0x43cc2,WORLD_KEY_SAVED,EVENT_RNG_TRADE_EVENT,bits);
+    assert(test_ev_seen==load_seed && test_ev_word==0x5555 && event_rng_boot==1 && event_rng_boot_keyed==1 && event_rng_calls==calls);
+    {   const LONG64 unwound=event_rng_unwound,failures=event_rng_failures;const uint64_t issued=stats.issued;
+        boot_phase=1;stats.issued=0;test_ev_word=0x6666;event_rng_deliver(test_ev_native,station,event,due);
+        assert(test_ev_seen==load_seed && test_ev_word==0x6666 && event_rng_boot_keyed==2);stats.issued=issued;
+        test_ev_raise=1;test_ev_deliver_raising(station,event,due);test_ev_raise=0;
+        assert(test_ev_word==0x6666 && event_rng_unwound==unwound && event_rng_failures==failures);
+        event_rng_mode=EVENT_RNG_OBSERVE;event_rng_deliver(test_ev_native,station,event,due);event_rng_mode=EVENT_RNG_KEY;
+        assert(test_ev_seen==0x6666 && event_rng_boot==4 && event_rng_boot_keyed==3);event_rng_boot=event_rng_boot_keyed=1;
+    }
+    boot_phase=3;
+    test_ev_word=0x5555;stats.active=0;event_rng_deliver(test_ev_native,station,event,due);assert(test_ev_seen==0x5555 && event_rng_boot==2 && event_rng_boot_keyed==1);stats.active=1;
     assert(event_rng_check(1) && !event_rng_check(0) && !strcmp(event_rng_stage,"order"));event_rng_stage="armed";
     /* Unwinding through the listener still restores the caller's word, and fails the gate. */
     test_ev_raise=1;test_ev_word=0x6666;test_ev_deliver_raising(station,event,due);test_ev_raise=0;
@@ -106,7 +116,7 @@ static void test_event_rng(void) {
     calls=event_rng_calls;test_ev_word=0x8888;event_rng_deliver(test_ev_native,gone,event,due);
     assert(test_ev_seen==0x8888 && event_rng_unreadable==1 && event_rng_calls==calls);
     assert(event_rng_status(out,sizeof(out))>0 && strstr(out,"armed=1 mode=key frame=2997 ") && strstr(out," unreadable=1 foreign=0 unwound=0 ") &&
-           strstr(out," boot=2 ") && strstr(out,"stage=armed"));
+           strstr(out," boot=2 boot_keyed=1 ") && strstr(out,"stage=armed"));
     /* Row window: every delivery of its ticks is a row, draws=0 too; outside it only drawn ones. */
     {
         LONG saved_armed=event_rng_armed;event_rng_armed=0;
